@@ -8,4 +8,4 @@
 - rock_boulder_dry_diff_1k.jpg: unknown (cc0, https://polyhaven.com/a/rock_boulder_dry)
 - rock_boulder_dry_nor_gl_1k.jpg: unknown (cc0, https://polyhaven.com/a/rock_boulder_dry)
 - rock_boulder_dry_arm_1k.jpg: unknown (cc0, https://polyhaven.com/a/rock_boulder_dry)
-- rock shape method (studio/src/gen/props.js rockGeo) adapted from infinigen BoulderFactory (BSD-3-Clause, https://github.com/princeton-vl/infinigen)
+- rock shape method (src/gen/props.js rockGeo) adapted from infinigen BoulderFactory (BSD-3-Clause, https://github.com/princeton-vl/infinigen)

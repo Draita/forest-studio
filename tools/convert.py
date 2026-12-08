@@ -1,4 +1,4 @@
-"""Megascans downloads -> studio/assets (1K WebP textures, GLB models) + manifest.json.
+"""Megascans downloads -> assets (1K WebP textures, GLB models) + manifest.json.
 Usage: python tools/convert.py <folder with unzipped Fab/Megascans downloads>
 Texture slot comes from the asset folder/file name (snow, bark, ice), channel from the Megascans suffix.
 Needs Pillow: pip install pillow"""
@@ -6,7 +6,7 @@ import json, re, shutil, sys
 from pathlib import Path
 from PIL import Image
 
-src, out = Path(sys.argv[1]), Path(__file__).resolve().parent.parent / 'studio' / 'assets'
+src, out = Path(sys.argv[1]), Path(__file__).resolve().parent.parent / 'assets'
 SLOT = [('snow', r'snow|footprint|trampled'), ('bark', r'bark|trunk|wood'), ('ice', r'ice|frost|frozen')]
 CH = [('normalMap', r'normal|nrm'), ('roughnessMap', r'rough'), ('map', r'albedo|basecolor|base_color|diffuse|color')]
 pick = lambda rules, s: next((k for k, p in rules if re.search(p, s)), None)
