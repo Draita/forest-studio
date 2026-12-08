@@ -7,7 +7,7 @@ import SavePoints from './ui/SavePoints.svelte';
 import * as SP from './lib/saves.js';
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { pass as scenePass, mrt, output, normalView, packNormalToRGB, unpackRGBToNormal, sample, vec3, vec4, mix, renderOutput, fog as tFog, uniform as tUni, float as tF, exp as tExp, positionView as tPV, texture as tTex, equirectUV, positionWorldDirection as tDir, smoothstep as tSmooth } from 'three/tsl';
+import { pass as scenePass, mrt, output, normalView, packNormalToRGB, unpackRGBToNormal, sample, vec3, vec4, mix, renderOutput, fog as tFog, uniform as tUni, float as tF, exp as tExp, positionView as tPV, texture as tTex, equirectUV, positionWorldDirection as tDir, smoothstep as tSmooth, positionWorld as tPW, cameraPosition as tCP } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -30,7 +30,7 @@ import GUI from 'lil-gui';
 import { createNoise2D, createNoise3D, createNoise4D } from 'simplex-noise';
 import { D2R, mul, sstep, dist3, lerp3, wrapA, nrm3, add3, dot3, cross3, perp3, rot3 } from './lib/util.js';
 import { normTex, whiteBark, coverTex, AS } from './lib/tex.js';
-import { LODK, lodV, lodGeo, cardLOD } from './gen/lod.js';
+import { LODK, lodV, lodGeo, cardLOD, woodLOD } from './gen/lod.js';
 import { grassGeo, moundGeo, propGeo, PROPS, propC, propMake } from './gen/props.js';
 import { PRESETS, REAL, TWIG, needleTex, treeGeo, SCAN, SCANA, RY, HGT, scanBark } from './gen/trees.js';
 
@@ -125,10 +125,10 @@ const [snowN, snowF, snowC, snowA] = (() => {
   a.data.set([e(nx / l), e(ny / l), e(1 / l), 255], o); f.data.set(k ? [e(fn[q * 3]), e(fn[q * 3 + 1]), e(fn[q * 3 + 2]), 255] : [128, 128, 255, 255], o); d.data.set([k, k ? cm[q * 2 + 1] : 255, 0, 255], o);
  }
  const A = Object.assign(document.createElement('canvas'), { width: 256, height: 256 }), ad = A.getContext('2d').createImageData(256, 256), al = normTex(256, (n, u, v) => n(1, 1) * .45 + n(2, 3) * .3 + n(5, 4) * .15 + n(11, 9) * .1, 1).userData.h, [l0, l1] = al.reduce(([a, b], x) => [Math.min(a, x), Math.max(b, x)], [1e9, -1e9]);
- for (let q = 0, rs = mul(77), al2 = normTex(256, n => n(3, 3) * .6 + n(13, 11) * .4, 3).userData.h; q < 65536; q++) { const t = (al[q] - l0) / (l1 - l0 || 1), sp = rs() < .003 ? .5 + rs() * .3 : 1, v = (.84 + .13 * t + .03 * Math.min(1, Math.max(0, (al2[q] - .08) / .06))) * sp; ad.data.set([Math.min(255, v * 255 * (.97 + .03 * t) * (sp < 1 ? 1.08 : 1)) | 0, v * 255 * (.985 + .015 * t) | 0, v * 255 * (sp < 1 ? .9 : 1) | 0, 255], q * 4); } // sharp-edged crust patches, needle/bark specks
+ for (let q = 0, rs = mul(77), al2 = normTex(256, n => n(3, 3) * .6 + n(13, 11) * .4, 3).userData.h; q < 65536; q++) { const t = (al[q] - l0) / (l1 - l0 || 1), sp = rs() < .003 ? .5 + rs() * .3 : 1, v = (.925 + .06 * t + .015 * Math.min(1, Math.max(0, (al2[q] - .08) / .06))) * sp; ad.data.set([Math.min(255, v * 255 * (.97 + .03 * t) * (sp < 1 ? 1.08 : 1)) | 0, v * 255 * (.985 + .015 * t) | 0, v * 255 * (sp < 1 ? .9 : 1) | 0, 255], q * 4); } // sharp-edged crust patches, needle/bark specks
  A.getContext('2d').putImageData(ad, 0, 0); C.push(A);
  return C.map((c, i) => { if (i === 3) { const t = new THREE.CanvasTexture(c); Object.assign(t, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, colorSpace: THREE.SRGBColorSpace }); t.repeat.setScalar(300 / 7.37); return t; } c.getContext('2d').putImageData([a, f, d][i], 0, 0); const t = new THREE.CanvasTexture(c); Object.assign(t, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, colorSpace: THREE.NoColorSpace, anisotropy: 16 }); t.repeat.setScalar(i ? 600 : 300); if (i > 1) Object.assign(t, { generateMipmaps: false, minFilter: THREE.LinearFilter }); return t; });
-})(), snowMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, color: '#f3f5f8', map: snowA, roughness: .85, sheen: .35, sheenRoughness: .7, sheenColor: '#dde8f3', normalMap: snowN, clearcoat: 1, clearcoatMap: snowC, clearcoatRoughness: 1, clearcoatRoughnessMap: snowC, clearcoatNormalMap: snowF });
+})(), snowMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, color: '#f6f8fa', map: snowA, roughness: .85, sheen: .35, sheenRoughness: .7, sheenColor: '#dde8f3', normalMap: snowN, clearcoat: 1, clearcoatMap: snowC, clearcoatRoughness: 1, clearcoatRoughnessMap: snowC, clearcoatNormalMap: snowF });
 // 'Snow texture' slider: 0 = smooth fresh powder, 1 = default wind-worn crust, >1 = rougher
 const snowLook = () => { const k = S.terrain.tex ?? 1; snowMat.normalScale.setScalar(k); snowMat.clearcoat = Math.min(1, k); snowMat.map = k > .05 ? TEX.snow.map ?? snowA : null; snowMat.needsUpdate = true; };
 // external textures (assets/manifest.json or Import): slot -> { map, normalMap, roughnessMap }. Ice takes normal/roughness only (its map is the edge mask)
@@ -141,11 +141,17 @@ function setTex(slot, ch, url) {
   clearTimeout(rebT); rebT = setTimeout(buildTerrain, 150); // one rebuild per batch of textures
  });
 }
-const ripple = normTex(256, (n, u, v) => n(4, 5) * .5 + n(9, 11) * .3 + n(17, 19) * .2, 1.5); ripple.repeat.set(40, 40);
+// water (baked maps, not TSL nodes: the path tracer reads plain material maps). ripple: wind-stretched capillary crests (~4:1) + a fine 2:1 layer, no isotropic blobs
+// to smear reflections into vertical streaks; mipmaps flatten it with distance, so the far water stays a crisp mirror
+const ripple = normTex(512, (n, u, v) => n(5, 20) * .6 + n(11, 44) * .25 + n(40, 80) * .15, .8); ripple.repeat.set(40, 40);
+// body colour over the disc uv: silty brown-grey shallows at the rim, near-black blue-green deep water in the middle (multiplied by the mirror-driven base colour)
+const lakeCol = (() => { const N = 256, n = createNoise2D(mul(57)), c = Object.assign(document.createElement('canvas'), { width: N, height: N }), x = c.getContext('2d'), d = x.createImageData(N, N);
+ for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const u = i / N * 2 - 1, v = j / N * 2 - 1, t = sstep(.3, .8, Math.hypot(u, v) + n(u * 4, v * 4) * .05); d.data.set([38 + 170 * t, 58 + 130 * t, 56 + 104 * t, 255], (j * N + i) * 4); }
+ x.putImageData(d, 0, 0); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
 const wind = (() => { const n = createNoise2D(mul(91)), N = 256, c = Object.assign(document.createElement('canvas'), { width: N, height: N }), x = c.getContext('2d'), d = x.createImageData(N, N), T = 6.2832;
- for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = i / N * T, b = j / N * T, v = n(Math.cos(a) * 1.2 + Math.sin(b) * .7, Math.sin(a) * 1.2 + Math.cos(b) * .9) * .6 + n(i / 20, j / 20) * .4, k = 255 * (.08 + .92 * sstep(-.1, .6, v)) | 0; d.data.set([k, k, k, 255], (j * N + i) * 4); }
+ for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = i / N * T, b = j / N * T, v = n(Math.cos(a) * 1.2 + Math.sin(b) * .7, Math.sin(a) * 1.2 + Math.cos(b) * .9) * .6 + n(i / 20, j / 20) * .4, k = 255 * (.17 + .83 * sstep(-.1, .6, v)) | 0; d.data.set([k, k, k, 255], (j * N + i) * 4); }
  x.putImageData(d, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2); return t; })(); // cat's paws: calm streaks vs ruffled patches
-const waterMat = new THREE.MeshPhysicalMaterial({ roughness: .02, ior: 1.33, metalness: 0, normalMap: ripple, roughnessMap: wind });
+const waterMat = new THREE.MeshPhysicalMaterial({ roughness: .02, ior: 1.33, metalness: 0, map: lakeCol, normalMap: ripple, roughnessMap: wind });
 const terrain = new THREE.Mesh(new THREE.BufferGeometry(), snowMat), water = new THREE.Mesh(new THREE.BufferGeometry(), waterMat);
 terrain.receiveShadow = water.receiveShadow = true; scene.add(terrain, water);
 // elevation map (editor only): height tint + contour lines from the live grid, so sculpted hills read at a glance
@@ -174,21 +180,25 @@ const scAt = (x, z) => { const gx = (x + 450) / 3, gz = (z + 450) / 3, i = Math.
 function scEnc() { const q = Int16Array.from(SC, v => Math.round(v * 100)); if (q.every(v => !v)) return ''; const b = new Uint8Array(q.buffer); let t = ''; for (let i = 0; i < b.length; i += 8192) t += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(t); }
 function scDec(t) { SC = new Float32Array(N1 * N1); if (!t) return; const q = new Int16Array(Uint8Array.from(atob(t), c => c.charCodeAt(0)).buffer); q.forEach((v, i) => SC[i] = v / 100); }
 function H(x, z) {
- const T = S.terrain, k = T.scale; let h = (noise(x * k, z * k) * .7 + noise(x * k * 2.7 + 9, z * k * 2.7) * .3) * T.hills;
- if (T.lake) { const d = Math.hypot(x - T.lakeX, z - T.lakeZ), s = 1 - sstep(T.lakeR * .85, T.lakeR * 1.25, d), ring = 1 - sstep(T.lakeR * 1.2, T.lakeR * 1.8, d); h += (Math.max(h, .4) - h) * ring; h = h * (1 - s) - 2.5 * s; }
- if (T.drifts) { const a = x * .87 + z * .5, b = z * .87 - x * .5; h += T.drifts * .5 * (1 - Math.abs(noise(a / 25 + 71, b / 80))) ** 2 * sstep(-.3, .5, noise(x / 90 + 31, z / 90)) * (T.lake ? sstep(T.lakeR * 1.1, T.lakeR * 1.6, Math.hypot(x - T.lakeX, z - T.lakeZ)) : 1); }
+ const T = S.terrain, k = T.scale; let h = (noise(x * k, z * k) * .7 + noise(x * k * 2.7 + 9, z * k * 2.7) * .3) * T.hills + noise(x / 7 + 3, z / 7 - 5) * .08 + noise(x / 3 - 11, z / 3 + 7) * .03 + noise(x / 1.2 + 23, z / 1.2) * .01; // + small relief (7 / 3 / 1.2 m, cm-dm): no smooth blob field
+ if (T.lake) { // d: distance over a noisy (±6%) shore radius. Profile: drop-off to -2.5, shallow shelf at -1 (water -.8), rounded rise to a snow bank, then the land
+  const dx = x - T.lakeX, dz = z - T.lakeZ, a = Math.atan2(dz, dx), d = Math.hypot(dx, dz) / (T.lakeR * (1 + .045 * noise(Math.cos(a) * 1.5 + 50, Math.sin(a) * 1.5 + 50) + .015 * noise(Math.cos(a) * 5 + 80, Math.sin(a) * 5 - 30)));
+  const lp = -1 + 1.4 * sstep(.97, 1.15, d) - 1.5 * (1 - sstep(.52, .78, d)) + .3 * Math.exp(-(((d - 1.2) / .1) ** 2)); h += (Math.max(h, .4) - h) * (1 - sstep(1.4, 1.9, d)); h = lp + (h - lp) * sstep(1.1, 1.6, d); }
+ if (T.drifts) { const wa = .52 + noise(x / 160 + 5, z / 160 - 3) * .2, a = x * Math.cos(wa) + z * Math.sin(wa), b = z * Math.cos(wa) - x * Math.sin(wa); h += T.drifts * .5 * (1 - Math.abs(noise(a / 25 + 71, b / 80))) ** 2 * sstep(-.3, .5, noise(x / 90 + 31, z / 90)) * (T.lake ? sstep(T.lakeR * 1.1, T.lakeR * 1.6, Math.hypot(x - T.lakeX, z - T.lakeZ)) : 1); } // drift axis wanders ±11° cross-wind
  return h + scAt(x, z);
 }
+// terrain vertex tint: faint wind-packed greyer slabs, breaks the texture repeat (trail patches copy it so their edge doesn't show)
+const tCol = (x, z) => { const c = 1 - .03 * sstep(.2, .7, noise(x / 9 + 13, z / 9 - 7)) - .0175 * sstep(.3, .8, noise(x / 3.5 + 40, z / 3.5)); return [c, c, c * 1.01]; };
 function buildTerrain() {
  snowLook();
  const T = S.terrain; noise = createNoise2D(mul(T.seed * 7919)); if (T.sculpt !== scKey) { scDec(T.sculpt); scKey = T.sculpt; }
  const g = new THREE.PlaneGeometry(900, 900, 300, 300).rotateX(-Math.PI / 2), p = g.attributes.position;
  for (let i = 0; i < p.count; i++) p.setY(i, H(p.getX(i), p.getZ(i)));
- g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: p.count }, (_, i) => { const x = p.getX(i), z = p.getZ(i), c = 1 - .06 * sstep(.2, .7, noise(x / 9 + 13, z / 9 - 7)) - .035 * sstep(.3, .8, noise(x / 3.5 + 40, z / 3.5)); return [c, c, c * 1.01]; }).flat(), 3)); // wind-packed greyer slabs, breaks the texture repeat
+ g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: p.count }, (_, i) => tCol(p.getX(i), p.getZ(i))).flat(), 3));
  g.userData.base = Float32Array.from(p.array); terrain.geometry.dispose(); terrain.geometry = g; carve();
  water.visible = T.lake; water.geometry.dispose(); water.geometry = new THREE.CircleGeometry(T.lakeR * 1.22, 128).rotateX(-Math.PI / 2);
  water.position.set(T.lakeX, -.8, T.lakeZ);
- waterMat.color.setScalar(.02 + (1 - T.mirror) * .08); waterMat.roughness = .03 + (1 - T.mirror) * .25; waterMat.normalScale.setScalar(T.ripples * .2);
+ waterMat.color.setScalar(.06 + (1 - T.mirror) * .12); waterMat.roughness = .045 + (1 - T.mirror) * .25; waterMat.normalScale.setScalar(T.ripples * .2); // mirror .7: wind patches .02-.12 roughness
  clear(shore); if (T.lake) buildShore(T);
  objs.children.forEach(o => { ground(o); build(o); }); if (S.fog) applyFog();
 }
@@ -236,7 +246,7 @@ let RT; const rockMat = () => RT ??= (() => { const L = (ch, srgb) => { const t 
 const snowTwig = url => { const t = new THREE.CanvasTexture(Object.assign(document.createElement('canvas'), { width: 1, height: 1 })); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
  new THREE.ImageLoader().load(url, im => { const w = im.width >> 1, h = im.height >> 1, c = Object.assign(document.createElement('canvas'), { width: w, height: h }), x = c.getContext('2d'); x.drawImage(im, 0, 0, w, h);
   const D = x.getImageData(0, 0, w, h), d = D.data, A = new Uint8Array(w * h).map((_, i) => d[i * 4 + 3]);
-  for (let y = 3; y < h - 3; y++) for (let i = y * w, e = i + w; i < e; i++) { if (Math.sin(i % w * .021 + Math.sin(y * .017) * 3) + Math.sin(y * .029 + Math.sin(i % w * .013) * 2) < -.45) continue; // wind-cleared gaps
+  for (let y = 3; y < h - 3; y++) for (let i = y * w, e = i + w; i < e; i++) { if (Math.sin(i % w * .021 + Math.sin(y * .017) * 3) + Math.sin(y * .029 + Math.sin(i % w * .013) * 2) < .5) continue; // wind-cleared: only ~1/3 of the edges get a rim, so mips don't fuzz grey
    const top = A[i] > 127 && (A[i - w] < 128 || A[i - 2 * w] < 128 || A[i - 3 * w] < 128), cap = A[i] < 128 && (A[i + w] > 127 || A[i + 2 * w] > 127);
    if (top || cap) { const v = 192 + (i * 7919 % 19); d.set([v, v + 5, v + 11, 255], i * 4); } }
   x.putImageData(D, 0, 0); t.image = c; t.needsUpdate = true; dirty('scene'); }); return t; };
@@ -268,9 +278,9 @@ function lodRec(L, cp) {
  L.M.forEach((m, i) => { const d = cp && S.render.lod && !(L.k && mode === 'render') ? lodV.setFromMatrixPosition(m).applyMatrix4(L.par.matrixWorld).distanceToSquared(cp) : 0, l = d < d1 ? 0 : d < d2 ? 1 : 2; if (l === 2 && L.thin && ((i * 2654435761) >>> 0) / 4294967296 >= .4) return; B[l].push(i); });
  L.ms.forEach((im, l) => { const b = B[l]; im.geometry = b.length && l ? L.G[l] ??= (L.lod ?? lodGeo)(L.geo, LODK[l], L.thin) : L.geo; b.forEach((i, j) => { im.setMatrixAt(j, L.M[i]); L.C && im.setColorAt(j, L.C[i]); }); im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; im.count = b.length; im.visible = !!b.length; im.computeBoundingSphere(); });
 }
-// o: k = distance scale, raster only (the trace gets level 0), C = instance colours, lod = simplifier
+// o: k = distance scale, raster only (the trace gets level 0), C = instance colours, lod = simplifier, mats = per-level material override
 function lodInst(par, geo, mat, M, thin, o) {
- const ms = LODK.map(() => { const im = new THREE.InstancedMesh(geo, mat, M.length); im.castShadow = im.receiveShadow = true; par.add(im); return im; }), L = { ms, M, par, geo, thin, G: [geo], ...o };
+ const ms = LODK.map((_, l) => { const im = new THREE.InstancedMesh(geo, o?.mats?.[l] ?? mat, M.length); im.castShadow = im.receiveShadow = true; par.add(im); return im; }), L = { ms, M, par, geo, thin, G: [geo], ...o };
  ms[0].userData.lod = L; lodRec(L, null);
 }
 let lodAt = 0, lodP = null;
@@ -280,28 +290,40 @@ function lodTick(t) { if (t - lodAt < 500) return; const c = active === tcam ? p
 // instance 8 variants of a prop at world points [x, z, scale], sunk slightly into the snow
 function scatterInto(parent, type, color, snow, seed, pts) {
  const gr = type === 'dry grass', V = gr ? 24 : 8, G = [...Array(V)].map((_, i) => propGeo(type, seed + i * 31, snow, gr && i >= 18, color)), M = G.map(() => []), MG = gr && G.map((_, i) => i < 18 ? moundGeo(mul(seed * 5 + i)) : null), r = mul(seed * 17 + 9), inv = parent.matrixWorld.clone().invert(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0), v = new THREE.Vector3();
- const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, side: type === 'dry grass' || type === 'reeds' ? THREE.DoubleSide : THREE.FrontSide, ...(type === 'rocks' && rockMat()) }), smat = (gr || type === 'rocks') && Object.assign(snowMat.clone(), { vertexColors: false });
- pts.forEach(([x, z, sc], i) => { v.set(x, H(x, z) - .03, z).applyMatrix4(inv); q.setFromAxisAngle(Y, r() * 6.283).premultiply(new THREE.Quaternion().setFromAxisAngle(X, (r() - .5) * .25)); M[gr ? (r() < .25 ? 18 + (r() * 6 | 0) : r() * 18 | 0) : i % V].push(new THREE.Matrix4().compose(v, q, new THREE.Vector3().setScalar(sc * (.6 + r() * .8)))); });
+ const thin = gr || type === 'reeds', mat = new THREE[thin ? 'MeshPhysicalMaterial' : 'MeshStandardMaterial']({ vertexColors: true, roughness: .95, side: thin ? THREE.DoubleSide : THREE.FrontSide, ...(type === 'rocks' && rockMat()) }), smat = (gr || type === 'rocks') && Object.assign(snowMat.clone(), { vertexColors: false });
+ if (thin) mat.userData.thin = .12; // render only: faint thin-sheet transmission so backlit blades glow straw instead of going black (cardMats)
+ pts.forEach(([x, z, sc], i) => { v.set(x, Ht(x, z) - .03, z).applyMatrix4(inv); q.setFromAxisAngle(Y, r() * 6.283).premultiply(new THREE.Quaternion().setFromAxisAngle(X, (r() - .5) * .25)); M[gr ? (r() < .25 ? 18 + (r() * 6 | 0) : r() * 18 | 0) : i % V].push(new THREE.Matrix4().compose(v, q, new THREE.Vector3().setScalar(sc * (.6 + r() * .8)))); });
  G.forEach((g, i) => { if (!M[i].length) return; for (const [gg, mm] of [[g, mat], ...(MG?.[i] ? [[MG[i], smat]] : []), ...(g.userData.snow ? [[g.userData.snow, smat]] : [])]) lodInst(parent, gg, mm, M[i], gr || type === 'reeds'); });
 }
-// lake shore: clustered reeds on the waterline plus a frozen rim with a ragged inner edge
+// lake shore: reed clumps on the waterline (~30% out in the shallows / through the ice) and layered ice on the flat water plane:
+// drifted snow on ice at the bank, clear black ice with cracks and bubbles, a ragged grey melt edge breaking into floes; a snow lip hides the bank joint
 function buildShore(T) {
- const r = mul(T.seed * 3 + 1), R = T.lakeR, pts = []; let base = 0;
- const edge = a => { for (let d = R * .7; d < R * 1.8; d += .25) if (H(T.lakeX + Math.cos(a) * d, T.lakeZ + Math.sin(a) * d) > -.75) return d; return R; };
- for (let i = 0; i < T.reeds; i++) { if (r() > .8 || !i) base = r() * 6.283; const a = base + (r() - .5) * .15, d = edge(a) + (r() - .4) * 1.6; pts.push([T.lakeX + Math.cos(a) * d, T.lakeZ + Math.sin(a) * d, .8 + r() * .5]); }
+ const r = mul(T.seed * 3 + 1), R = T.lakeR, pts = []; let base = 0, cs = 1;
+ const edge = (a, st = .25) => { for (let d = R * .7; d < R * 1.8; d += st) if (H(T.lakeX + Math.cos(a) * d, T.lakeZ + Math.sin(a) * d) > -.75) return d; return R; };
+ for (let i = 0; i < T.reeds; i++) { if (r() > .88 || !i) { base = r() * 6.283; cs = .5 + r() * 2; } const a = base + (r() - .5) * .12 * cs, e = edge(a), d = r() < .3 ? e - .3 - r() * 3.5 : e - .2 + r() * 1.5; pts.push([T.lakeX + Math.cos(a) * d, T.lakeZ + Math.sin(a) * d, .7 + r() * .7]); }
  if (pts.length) scatterInto(shore, 'reeds', '#a38d68', 0, T.seed, pts);
  if (T.ice <= 0) return;
- const N = 512, Ro = R * 1.3, ri = R * (1.05 - T.ice * .4) / Ro, cv = Object.assign(document.createElement('canvas'), { width: N, height: N }), x = cv.getContext('2d'), im = x.createImageData(N, N), n2 = createNoise2D(r);
+ // q: radius over the waterline radius at that angle (E: 720 angles), 1 = shore; qe = ragged melt edge (more ice -> further out). Separate colour and roughness canvases
+ const N = 1024, Ro = R * 1.3, n2 = createNoise2D(r), E = Float32Array.from({ length: 721 }, (_, k) => edge(k / 720 * 6.283, .08)), qi = Math.max(0, 1 - T.ice * .45), we = (a, f, o = 0) => n2(Math.cos(a) * f + o, Math.sin(a) * f - o);
+ const C = [0, 1].map(() => Object.assign(document.createElement('canvas'), { width: N, height: N })), [ci, cr] = C.map(c => c.getContext('2d').createImageData(N, N));
  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-  const u = i / N * 2 - 1, v = 1 - j / N * 2, d = Math.hypot(u, v), a = Math.atan2(v, u), e = ri + n2(Math.cos(a) * 3, Math.sin(a) * 3) * .05 + n2(u * 25, v * 25) * .012, t = n2(u * 60, v * 60) * 12;
-  im.data.set([228 + t, 232 + t, 238 + t, d > e && d < .93 + n2(Math.cos(a) * 5 + 9, Math.sin(a) * 5) * .05 + n2(u * 30, v * 30) * .015 ? 255 : 0], (j * N + i) * 4);
+  const u = i / N * 2 - 1, v = 1 - j / N * 2, a = Math.atan2(-v, u), f = (a / 6.283 + 1) % 1 * 720, k = f | 0, q = Math.hypot(u, v) * Ro / (E[k] + (E[k + 1] - E[k]) * (f - k)), o = (j * N + i) * 4, qe = qi + we(a, 3) * .05 + n2(u * 25, v * 25) * .015;
+  if (q > 1.06 || q < qe - .08) continue;
+  const fl = q < qe ? sstep(.2, .3, n2(u * 70, v * 70) - (qe - q) * 8) : 0, al = Math.max(sstep(qe - .004, qe + .004, q), fl) * (1 - sstep(1.02, 1.05, q)); // soft edge (alphaHash) + floes
+  const sn = sstep(-.03, .03, q - 1 + (1 - qi) * (.3 + .12 * we(a, 4, 7)) + n2(u * 60, v * 15) * .05), wh = .5 * sstep(.3, .7, n2(u * 6 + 3, v * 6)), sl = 1 - sstep(qe, qe + .02, q), g = n2(u * 90, v * 90) * 8;
+  const ck = Math.max(sstep(.955, .985, 1 - Math.abs(n2(u * 14, v * 14))), .7 * sstep(.975, .992, 1 - Math.abs(n2(u * 40 + 5, v * 40)))), bb = sstep(.82, .9, n2(u * 260, v * 260)) * sstep(.2, .6, n2(u * 5 + 20, v * 5)) * .6;
+  let c = [30 + 60 * wh, 38 + 60 * wh, 42 + 62 * wh].map((x, m) => x + ([170, 180, 188][m] - x) * Math.max(ck, bb)), ro = .06 + .14 * wh + .3 * ck; // black ice, milky patches, white cracks and bubbles
+  c = c.map((x, m) => x + ([125, 134, 140][m] - x) * sl); ro += (.45 - ro) * sl; c = c.map((x, m) => x + ([236, 239, 244][m] + g - x) * sn); ro += (.85 - ro) * sn; // grey slush at the melt edge, drifted snow toward the bank
+  ci.data.set([...c, 255 * al], o); cr.data.set([0, ro * 255, 0, 255], o);
  }
- x.putImageData(im, 0, 0); const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace;
- const g = new THREE.PlaneGeometry(Ro * 2, Ro * 2, 200, 200).rotateX(-Math.PI / 2), P = g.attributes.position;
- for (let q = 0; q < P.count; q++) P.setY(q, Math.max(0, H(T.lakeX + P.getX(q), T.lakeZ + P.getZ(q)) + .8));
- g.computeVertexNormals();
- const ice = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: tx, alphaTest: .5, roughness: .55, polygonOffset: true, polygonOffsetFactor: -2, ...TEX.ice }));
+ C.forEach((c, m) => c.getContext('2d').putImageData([ci, cr][m], 0, 0)); const [tx, rx] = C.map(c => new THREE.CanvasTexture(c)); tx.colorSpace = THREE.SRGBColorSpace;
+ const ice = new THREE.Mesh(new THREE.PlaneGeometry(Ro * 2, Ro * 2).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: tx, roughnessMap: rx, roughness: 1, alphaHash: true, transparent: true, polygonOffset: true, polygonOffsetFactor: -2, ...TEX.ice })); // transparent: the tracer's stochastic alpha
  ice.position.set(T.lakeX, -.77, T.lakeZ); ice.receiveShadow = true; shore.add(ice);
+ const lc = new THREE.CatmullRomCurve3(Array.from({ length: 240 }, (_, k) => { const a = k / 240 * 6.283, d = E[k * 3] - .1; return new THREE.Vector3(Math.cos(a) * d, 0, Math.sin(a) * d); }), true), lg = new THREE.TubeGeometry(lc, 720, .22, 7, true), lq = lg.attributes.position;
+ for (let q = 0; q < lq.count; q++) lq.setY(q, lq.getY(q) * (.55 + .25 * (n2(lq.getX(q) * .4 + 11, lq.getZ(q) * .4) + 1))); // rounded snow lip on the bank joint, wandering height
+ lg.computeVertexNormals(); const lip = new THREE.Mesh(lg, new THREE.MeshStandardMaterial({ color: '#eef1f5', roughness: .9 })); lip.position.set(T.lakeX, -.8, T.lakeZ); lip.castShadow = lip.receiveShadow = true; shore.add(lip);
+ const gp = [], n0 = shore.children.length; for (let k = 0; k < 60 * T.ice && gp.length < 50; k++) { const a = r() * 6.283, d = E[a / 6.283 * 720 | 0] * (.86 + r() * .11), x = T.lakeX + Math.cos(a) * d, z = T.lakeZ + Math.sin(a) * d, h = H(x, z); if (h > -1.03 && h < -.95) gp.push([x, z, .7 + r() * .6]); }
+ if (gp.length) { scatterInto(shore, 'dry grass', '#9a8662', .6, T.seed + 5, gp); shore.children.slice(n0).forEach(c => c.position.y = .23); } // dry tufts rooted on the -1 shelf, lifted to poke through the ice
 }
 const GRAIN = (() => { const n = createNoise2D(mul(77)), g = new Float32Array(512 * 512); for (let j = 0; j < 512; j++) for (let i = 0; i < 512; i++) { const x = i / 200, z = j / 200; g[j << 9 | i] = n(x * 70, z * 70) * .0012 + n(x * 170 + 7, z * 170) * .0006; } return g; })();
 const segD = (px, pz, ax, az, bx, bz) => { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(px - ax - dx * t, pz - az - dz * t); };
@@ -385,14 +407,15 @@ const KIND = {
 // terrain UV at a world point (bilinear on the arc-length UV grid), so snow meshes laid on the ground tile exactly like it
 const uvAt = (x, z) => { const uv = terrain.geometry.attributes.uv, gx = Math.min(Math.max((x + 450) / 3, 0), 299.999), gz = Math.min(Math.max((z + 450) / 3, 0), 299.999), i = gx | 0, k = gz | 0, fx = gx - i, fz = gz - k, a = k * 301 + i, f = (c, j) => uv.getComponent(j, c);
  return [0, 1].map(j => (f(a, j) * (1 - fx) + f(a + 1, j) * fx) * (1 - fz) + (f(a + 301, j) * (1 - fx) + f(a + 302, j) * fx) * fz); };
-// tree wells: per trunk a snow ring that sinks to bare soil/needles at the trunk, piles into a berm under the crown edge and a drift lobe
+// tree wells: per trunk a snow ring that sinks to bare soil/needles at the trunk (a hollow: the ring rises from terrain level at the trunk to the snow-depth
+// plateau, then the berm; the 3 m terrain grid can't be carved under a ≤6 m ring, so the hollow is relative to the surrounding snow), piles into a berm under the crown edge and a drift lobe
 // downwind; plus fallen cones and twigs. W = [[x, z, crown radius, height]] in world space, returned geometry in o's space
 let SCM, LSM = {}, WELLM, LITM;
 function wellGeo(W, con, k, seed, inv) {
  const r = mul(seed), S_ = [], L = [], wa = Math.atan2(.87, -.5), RG = 12, SG = 40, C = new THREE.Color();
  for (const [x, z, cr, h] of W) {
   const Rw = Math.min(Math.max(cr * (con ? .55 : .4), .7), 4), rt = h / (con ? 70 : 90), hg = (con ? .45 : .14) * k * (.7 + r() * .6), pos = [], col = [], uv = [], id = [];
-  const hm = (con ? .32 : .14) * k * (.7 + r() * .6) * Math.min(1.5, .6 + Rw * .4), surf = (px, pz, d, c) => Ht(px, pz) + .006 + hm * (1 - sstep(0, 1.55, d)) * (.5 + .5 * sstep(.04, .3, d)) * (1 + .25 * Math.max(0, c)) + hg * (1 + .5 * Math.max(0, c) ** 2) * sstep(.22, .8, d) * (1 - sstep(1, 1.5, d)) * (1 + .3 * noise(px * .9 + 17, pz * .9));
+  const hm = (con ? .32 : .14) * k * (.7 + r() * .6) * Math.min(1.5, .6 + Rw * .4), surf = (px, pz, d, c) => Ht(px, pz) + .006 + hm * sstep(.12, .8, d) * (1 - sstep(.95, 1.55, d)) * (1 + .25 * Math.max(0, c)) + hg * (1 + .5 * Math.max(0, c) ** 2) * sstep(.22, .8, d) * (1 - sstep(1, 1.5, d)) * (1 + .3 * noise(px * .9 + 17, pz * .9));
   for (let j = 0; j <= RG; j++) for (let s = 0; s < SG; s++) {
    const t = s / SG * 6.2832, c = Math.cos(t - wa), u = (j / RG) ** 1.3, rad = rt * .7 + u * (Rw * 1.55 - rt * .7), st = 1 + 1 * Math.max(0, c) ** 2, px = x + Math.cos(t) * rad * st, pz = z + Math.sin(t) * rad * st, d = rad / Rw, nz = noise(px * 2.3, pz * 2.3);
    pos.push(px, surf(px, pz, d, c), pz); uv.push(...uvAt(px, pz));
@@ -414,30 +437,34 @@ function wellGeo(W, con, k, seed, inv) {
  WELLM ??= Object.assign(snowMat.clone(), { vertexColors: true }); LITM ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9 });
  return out;
 }
+// snowN slopes box-filtered to 256² (1.2 cm, its ripples without the aliasing grains) for baking into footprint patch normals: [-du, -dv] tilt per texel
+let SNL; const snowSlope = () => SNL ??= (() => { const N = 2048, d = snowN.image.getContext('2d').getImageData(0, 0, N, N).data, o = new Float32Array(256 * 256 * 2);
+ for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const q = (j * N + i) * 4, b = Math.max(.05, d[q + 2] / 127.5 - 1), k = ((j >> 3) * 256 + (i >> 3)) * 2; o[k] += (d[q] / 127.5 - 1) / b / 64; o[k + 1] += (d[q + 1] / 127.5 - 1) / b / 64; } return o; })();
 const builders = {
  trees(o, p) {
   const hw = (REAL[p.preset] ?? 12) * p.scale, hq = hw < 3 ? 10 : 2, hh = Math.abs(p.scale - 1) > .15 && p.scale > 0 ? Math.max(.2, Math.round(hw * hq) / hq) : 0;
-  const r = mul(p.seed * 999 + 7), N = p.pts?.length ?? p.count, V = Math.min(Math.max(N, 1 + (p.pts?.reduce((m, t) => Math.max(m, t[6] ?? -1), -1) ?? -1)), /^Pine/.test(p.preset) ? 6 : 16), G = [...Array(V)].map((_, i) => treeGeo(p.preset, p.seed + i * 17, p.twigs, p.snow, TEX.bark.map || scanBark(p.preset.split(' ')[0]) ? null : new THREE.Color(p.bark === KIND.trees.p.bark && /^(Aspen|Beech|Hornbeam)/.test(p.preset) ? p.preset[0] === 'A' ? '#d9d5cc' : '#a7a59e' : p.bark), hh)), M = G.map(() => []), Mn = G.map(() => []),
+  const r = mul(p.seed * 999 + 7), N = p.pts?.length ?? p.count, V = Math.min(Math.max(N, 1 + (p.pts?.reduce((m, t) => Math.max(m, t[6] ?? -1), -1) ?? -1)), /^Pine/.test(p.preset) ? 12 : 16), G =[...Array(V)].map((_, i) => treeGeo(p.preset, p.seed + i * 17, p.twigs, p.snow, TEX.bark.map || scanBark(p.preset.split(' ')[0]) ? null : new THREE.Color(p.bark === KIND.trees.p.bark && /^(Aspen|Beech|Hornbeam)/.test(p.preset) ? p.preset[0] === 'A' ? '#d9d5cc' : '#8c8a84' : p.bark), hh)), M = G.map(() => []), Mn = G.map(() => []),
    HN = G.map(g => (hh ? hh / p.scale : REAL[p.preset] ?? 12) / (g.b.boundingBox ?? (g.b.computeBoundingBox(), g.b.boundingBox)).max.y);
   if (!N) return;
   const bt = scanBark(p.preset.split(' ')[0]) || barkTex(p.preset.split(' ')[0]), bark = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, map: bt.c, normalMap: bt.n, normalScale: new THREE.Vector2(bt.s, bt.s), ...(bt.a && { aoMap: bt.a, roughnessMap: bt.a, roughness: 1 }), ...(/^Pine/.test(p.preset) && { color: new THREE.Color().setRGB(.92, 1.01, 1.17) }) /* scan is tan-pink; pine bark is grey-brown (~#524840) */, ...TEX.bark });
   ['map', 'normalMap', 'roughnessMap'].forEach(ch => TEX.bark[ch]?.repeat.set(2, 1.5)); // branch uv v is metric (square texels), not 0..1 per section
-  const leaf = p.leaves && new THREE.MeshPhysicalMaterial({ userData: { leaf: /^(Pine|Spruce|Fir)/.test(p.preset) }, color: p.leaf, map: G[0].map, ...(G[0].map?.userData.nor && { normalMap: G[0].map.userData.nor, normalScale: new THREE.Vector2(.8, .8) }), alphaTest: /^Pine/.test(p.preset) ? .35 : .5, side: THREE.DoubleSide, roughness: .85, vertexColors: !!G[0].l?.attributes.color, sheen: .4, sheenRoughness: .6, sheenColor: '#8a9a5c' }), rc = mul(p.seed * 13 + 1);
+  const leaf = p.leaves && new THREE.MeshPhysicalMaterial({ userData: { leaf: /^(Pine|Spruce|Fir)/.test(p.preset) }, color: p.leaf, map: G[0].map, ...(G[0].map?.userData.nor && { normalMap: G[0].map.userData.nor, normalScale: new THREE.Vector2(.8, .8) }), alphaTest: /^Pine/.test(p.preset) ? .35 : .5, side: THREE.DoubleSide, roughness: .85, vertexColors: !!G[0].l?.attributes.color, sheen: /^Pine/.test(p.preset) ? 0 : .4, sheenRoughness: .6, sheenColor: '#8a9a5c' }), rc = mul(p.seed * 13 + 1);
   const inv = o.matrixWorld.clone().invert(), q = new THREE.Quaternion(), v = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), W = [], rk = mul(p.seed * 7 + 3),
    C = !p.pts && N > 3 && ((n, g = Math.sqrt(p.width * p.depth / n) * .55, A = []) => { for (let t = 0; A.length < n && t < n * 30; t++) { const c = [(rk() - .5) * p.width, (rk() - .5) * p.depth]; if (A.every(a => Math.hypot(a[0] - c[0], a[1] - c[1]) > g)) A.push(c); } return A.length ? A : [[0, 0]]; })(Math.ceil(N / 3.5)); // conifers grow in clumps: a dominant tree + smaller ones
   const T = []; // per tree [x, z, size, turn, lean dir, lean, shape, jx, jy, jz] (local): frozen into p.pts on the first single-tree edit, then read back instead of the random draws
   for (let i = 0; i < N; i++) {
    const f = p.pts?.[i]?.length > 2 && p.pts[i], c = C && (i < C.length || rk() > .22) && C[i % C.length], ca = rk() * 6.283, cd = .8 + rk() ** 1.7 * 6; // ~1/5 stand alone between clumps
    v.set(...(p.pts ? [p.pts[i][0], 0, p.pts[i][1]] : c ? (r(), r(), i < C.length ? [c[0], 0, c[1]] : [c[0] + Math.cos(ca) * cd, 0, c[1] + Math.sin(ca) * cd]) : [(r() - .5) * p.width, 0, (r() - .5) * p.depth])).applyMatrix4(o.matrixWorld); v.y = H(v.x, v.z) - .08; const wx = v.x, wz = v.z; v.applyMatrix4(inv);
-   const s = f ? f[6] % V : i % V, k = f ? f[2] : (1 + (r() * 2 - 1) * p.vary) * (c && i >= C.length ? .45 + rk() * .5 : 1), sc = p.scale * HN[s] * k, la = f ? f[4] : r() * 6.283, lt = f ? f[5] : (r() * 2 - 1) * p.lean * D2R, ro = f ? f[3] : r() * 6.283, j = f ? f.slice(7, 10) : [.9 + r() * .2, .85 + r() * .3, .9 + r() * .2], bb = G[s].b.boundingBox;
+   const s = f ? f[6] % V : i % V, k = f ? f[2] : Math.exp(.3 * p.vary * (u => Math.log(u / (1 - u)))(.01 + .98 * r())) * (c && i >= C.length ? .45 + rk() * .5 : 1), sc = p.scale * HN[s] * k, la = f ? f[4] : r() * 6.283, lt = f ? f[5] : (r() * 2 - 1) * p.lean * D2R, ro = f ? f[3] : r() * 6.283, j = f ? f.slice(7, 10) : [.9 + r() * .2, .85 + r() * .3, .9 + r() * .2], bb = G[s].b.boundingBox;
    W.push([wx, wz, sc * Math.max(bb.max.x, -bb.min.x, bb.max.z, -bb.min.z), sc * bb.max.y]); T.push([v.x, v.z, k, ro, la, lt].map((x, n) => +x.toFixed(n < 2 ? 3 : 5)).concat(s, j.map(x => +x.toFixed(4))));
    q.setFromAxisAngle(Y, ro).premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(Math.cos(la), 0, Math.sin(la)), lt));
    M[s].push(new THREE.Matrix4().compose(v, q, new THREE.Vector3(sc * j[0], sc * j[1], sc * j[2]))); if (Math.hypot(wx - pcam.position.x, wz - pcam.position.z) < 35) Mn[s].push(M[s].at(-1)); // close enough to photograph: real snow clumps
   }
-  G.forEach((g, i) => [[g.b, bark], ...(g.t ? [[g.t, twigTex(p.preset.split(' ')[0], (p.snow ?? .5) > .05)]] : []), ...(g.s ? [[g.s, TSNOW ??= new THREE.MeshPhysicalMaterial({ color: '#f3f5f8', roughness: .85, sheen: .35, sheenRoughness: .7, sheenColor: '#dde8f3' })]] : []), ...(leaf ? [[g.l, leaf], ...(g.ls ? [[g.ls, LSM[p.leaf] ??= new THREE.MeshPhysicalMaterial({ userData: { leaf: 1 }, map: snowNeedleTex(p.leaf), alphaTest: .2, side: THREE.DoubleSide, roughness: .85, sheen: .35, sheenRoughness: .7, sheenColor: '#dde8f3' })]] : []), ...(g.sc ? [[g.sc, SCM ??= new THREE.MeshPhysicalMaterial({ color: '#f3f5f8', map: snowCardTex(), alphaTest: .5, side: THREE.DoubleSide, roughness: .85, sheen: .35, sheenRoughness: .7, sheenColor: '#dde8f3' }), Mn[i]]] : [])] : [])].forEach(([geo, mat, L = M[i]]) => {
+  const tsp = p.preset.split(' ')[0], tsn = (p.snow ?? .5) > .05, tw = twigTex(tsp, tsn), twP = tsn && twigTex(tsp, false); // far twig cards use the plain (rimless) texture
+  G.forEach((g, i) => [[g.b, bark], ...(g.t ? [[g.t, tw]] : []), ...(g.s ? [[g.s, TSNOW ??= new THREE.MeshPhysicalMaterial({ color: '#f3f5f8', roughness: .85, sheen: .1, sheenRoughness: .7, sheenColor: '#dde8f3' })]] : []), ...(leaf ? [[g.l, leaf], ...(g.ls ? [[g.ls, LSM[p.leaf] ??= new THREE.MeshPhysicalMaterial({ userData: { leaf: 1 }, map: snowNeedleTex(p.leaf), alphaTest: .2, side: THREE.DoubleSide, roughness: .85, sheen: .1, sheenRoughness: .7, sheenColor: '#dde8f3' })]] : []), ...(g.sc ? [[g.sc, SCM ??= new THREE.MeshPhysicalMaterial({ color: '#f3f5f8', map: snowCardTex(), alphaTest: .5, side: THREE.DoubleSide, roughness: .85, sheen: .1, sheenRoughness: .7, sheenColor: '#dde8f3' }), Mn[i]]] : [])] : [])].forEach(([geo, mat, L = M[i]]) => {
    // editor-only LOD (the path tracer always gets the full trees): cards thinned and tubes/snow simplified past ~70 m at 50 mm
-   if (!L.length) return; const C = (mat === bark || mat === leaf) && L.map(() => { const v = .84 + .3 * rc(), h = (rc() - .5) * .08; return new THREE.Color(v * (1 + h), v, v * (1 - h)); });
-   lodInst(o, geo, mat, L, false, { k: 2, C, lod: mat.alphaTest ? cardLOD : null });
+   if (!L.length) return; const a = mat === bark || mat === leaf || mat === tw ? .3 : .12, C = L.map(() => { const v = 1 - a / 2 + a * rc(), h = a > .2 ? (rc() - .5) * .08 : 0; return new THREE.Color(v * (1 + h), v, v * (1 - h)); }); // per-tree tint on every part (snow only faintly)
+   lodInst(o, geo, mat, L, false, { k: 2, C, lod: mat === bark ? woodLOD : mat.alphaTest ? cardLOD : null, ...(mat === tw && twP && { mats: [tw, twP, twP] }) });
   }));
   o.userData.T = T; o.userData.W = W;
   if (p.well ?? 1) wellGeo(W, /^(Pine|Spruce|Fir)/.test(p.preset), p.well ?? 1, p.seed * 31 + 3, inv).forEach((g, i) => g && o.add(Object.assign(new THREE.Mesh(g, i ? LITM : WELLM), { castShadow: !!i, receiveShadow: true })));
@@ -499,13 +526,14 @@ const builders = {
   const r = mul(p.seed * 31 + 3), P = [], cv = p.path?.length > 1 && trailCurve(p), L = cv ? cv.getLength() : p.length, n = Math.floor(L / p.stride), wn = createNoise2D(mul(p.seed + 5));
   const FL = [...Array(p.walkers)].map(() => .26 + r() * .05); // each walker's shoe length
   for (let k = 0; k < p.walkers; k++) {
-   let x = (k - (p.walkers - 1) / 2) * .9, z = 0, a = 0;
+   let x = (k - (p.walkers - 1) / 2) * .9, z = 0, a = 0, sl = 0;
    for (let i = 0; i < n; i++) {
+    const st = p.stride * (.92 + r() * .16); sl += st; // stride jitter ±8%
     if (cv) { // follow the drawn curve; walkers side by side, meandering by `wander`
-     const t = Math.min(1, (i + .5) * p.stride / L), c = cv.getPointAt(t), d = cv.getTangentAt(t), w = (k - (p.walkers - 1) / 2) * .9 + wn(i * .07, k) * p.wander * .5;
+     const t = Math.min(1, (sl - st / 2) / L), c = cv.getPointAt(t), d = cv.getTangentAt(t), w = (k - (p.walkers - 1) / 2) * .9 + wn(i * .07, k) * p.wander * .5;
      a = Math.atan2(d.x, -d.z); x = c.x + Math.cos(a) * w; z = c.z + Math.sin(a) * w;
-    } else { a += (r() - .5) * p.wander * .5; a *= .96; x += Math.sin(a) * p.stride; z -= Math.cos(a) * p.stride; }
-    const sd = i % 2 ? 1 : -1; P.push({ x: x + Math.cos(a) * sd * .13, z: z + Math.sin(a) * sd * .13, a: a + sd * .07 + (r() - .5) * .12, sd, L: FL[k] * (.97 + r() * .06), k, d: p.depth * (.8 + r() * .4), ch: cv ? Math.floor(i * p.stride / 12) : 0 });
+    } else { a += (r() - .5) * p.wander * .5; a *= .96; x += Math.sin(a) * st; z -= Math.cos(a) * st; }
+    const sd = i % 2 ? 1 : -1; P.push({ x: x + Math.cos(a) * sd * .05, z: z + Math.sin(a) * sd * .05, a: a + sd * .07 + (r() - .5) * .12, sd, L: FL[k] * (.97 + r() * .06), k, d: p.depth * (.8 + r() * .4) * (1 + wn(i * .04 + 50, k + 9) * .35), ch: cv ? Math.floor(sl / 12) : 0 });
    }
   }
   // one fine patch per ~12 m of trail, so long trails keep sharp prints; every patch stamps all prints that reach it
@@ -554,21 +582,21 @@ const builders = {
      FH[row + i] += GRAIN[gz | GX[i]] - b;
     }
    }
-   const cv = mkC(), cx2 = cv.getContext('2d'), im = cx2.createImageData(fx + 1, fz + 1), N32 = new Uint32Array(im.data.buffer);
-   for (let j = 0, S1 = fx + 1; j <= fz; j++) for (let i = 0, k = j * S1, up = j < fz ? S1 : 0, dn = j ? S1 : 0; i <= fx; i++, k++) {
-    const hx = (FH[i < fx ? k + 1 : k] - FH[i ? k - 1 : k]) / (2 * F), hz = (FH[k + up] - FH[k - dn]) / (2 * F), l = 1 / Math.sqrt(hx * hx + hz * hz + 1);
+   const cv = mkC(), cx2 = cv.getContext('2d'), im = cx2.createImageData(fx + 1, fz + 1), N32 = new Uint32Array(im.data.buffer), sl = snowSlope(), sk = S.terrain.tex ?? 1, wo = v.set(x0, 0, z0).applyMatrix4(o.matrixWorld).clone();
+   for (let j = 0, S1 = fx + 1; j <= fz; j++) for (let i = 0, k = j * S1, up = j < fz ? S1 : 0, dn = j ? S1 : 0, sr = (Math.floor((wo.z + j * F) / 3 * 256) & 255) << 8; i <= fx; i++, k++) {
+    const sq = (sr | Math.floor((wo.x + i * F) / 3 * 256) & 255) * 2, hx = (FH[i < fx ? k + 1 : k] - FH[i ? k - 1 : k]) / (2 * F) - sl[sq] * sk, hz = (FH[k + up] - FH[k - dn]) / (2 * F) + sl[sq + 1] * sk, l = 1 / Math.sqrt(hx * hx + hz * hz + 1); // + the terrain's snowN relief, so the patch normal keeps it
     N32[k] = 0xff000000 | (l * 127.5 + 127.5 | 0) << 16 | (hz * l * 127.5 + 127.5 | 0) << 8 | (-hx * l * 127.5 + 127.5 | 0);
    }
    cx2.putImageData(im, 0, 0); const nt = new THREE.CanvasTexture(cv); nt.anisotropy = 8; nt.userData.own = true;
    const g = new THREE.PlaneGeometry(W, D, nx, nz).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, 0, (z0 + z1) / 2), pos = g.attributes.position, col = new Float32Array(pos.count * 3);
    for (let k = 0; k < pos.count; k++) {
     const i = Math.round((pos.getX(k) - x0) / c), j = Math.round((pos.getZ(k) - z0) / c), q = off[id(i, j)] ?? 0, s = (msk[id(i, j)] ?? 0) * .35; // prints darken mostly through occlusion, a faint tint in the colour
-    v.set(pos.getX(k), 0, pos.getZ(k)).applyMatrix4(o.matrixWorld); v.y = Ht(v.x, v.z) + .012 + q; v.applyMatrix4(inv); pos.setY(k, v.y);
-    col.set([1 + (sh.r - 1) * s, 1 + (sh.g - 1) * s, 1 + (sh.b - 1) * s], k * 3);
+    v.set(pos.getX(k), 0, pos.getZ(k)).applyMatrix4(o.matrixWorld); const tc = tCol(v.x, v.z); v.y = Ht(v.x, v.z) + .012 + q; v.applyMatrix4(inv); pos.setY(k, v.y);
+    col.set([(1 + (sh.r - 1) * s) * tc[0], (1 + (sh.g - 1) * s) * tc[1], (1 + (sh.b - 1) * s) * tc[2]], k * 3); // terrain tint underneath, so the patch edge doesn't show
    }
    g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals();
    const mesh = new THREE.Mesh(g, snowMat.clone()); Object.assign(mesh.material, { vertexColors: true, normalMap: nt, normalScale: new THREE.Vector2(1, 1), aoMap: at, aoMapIntensity: 1 });
-   const cl = new Map(); for (const ch of ['map', 'roughnessMap', 'clearcoatMap', 'clearcoatRoughnessMap', 'clearcoatNormalMap']) if (mesh.material[ch]) { const s = mesh.material[ch], t = mesh.material[ch] = cl.get(s) ?? s.clone(); cl.set(s, t); t.repeat.set(W * s.repeat.x / 900, D * s.repeat.y / 900); t.needsUpdate = true; } mesh.receiveShadow = mesh.castShadow = true; o.add(mesh);
+   const cl = new Map(); for (const ch of ['map', 'roughnessMap', 'clearcoatMap', 'clearcoatRoughnessMap', 'clearcoatNormalMap']) if (mesh.material[ch]) { const s = mesh.material[ch], t = mesh.material[ch] = cl.get(s) ?? s.clone(); cl.set(s, t); t.repeat.set(W * s.repeat.x / 900, D * s.repeat.y / 900); t.offset.set(s.repeat.x * (.5 + wo.x / 900), s.repeat.y * (.5 - (wo.z + D) / 900)); t.needsUpdate = true; } mesh.receiveShadow = mesh.castShadow = true; o.add(mesh); // offset: continue the terrain's snow pattern across the patch edge
   }
   carve();
  },
@@ -602,14 +630,17 @@ function del(o) { if (!o?.userData.kind) return; if (sel === o) select(null); cl
 
 // ---------- fog / snowfall ----------
 // three stacked fog slabs (height fraction from, to, density weight): denser near the ground like real valley fog
-const FOGC = tUni(new THREE.Color()), FOGD = tUni(0); let fogD0 = 0; scene.fogNode = tFog(FOGC, tF(1).sub(tExp(tPV.length().negate().mul(FOGD))).max(tSmooth(200, 440, tPV.length()).mul(FOGD.sign()))); // by distance, not view depth, so the haze doesn't shift as the camera turns; the terrain's far edge (450 m) melts fully into the fog
+// editor fog follows the trace's slabs: density along the camera->point ray = mean of the slab weights (SLR, relative to the bottom slab) over the height span it crosses (SLY = slab edges)
+const SLY = tUni(new THREE.Vector4(-4, 6, 27, 66)), SLR = tUni(new THREE.Vector3(1, 1, 1)), fogOD = (() => { const m = tCP.y.add(tPW.y).mul(.5), hh = tCP.y.sub(tPW.y).abs().mul(.5).max(.5), lo = m.sub(hh), hi = m.add(hh), ov = (a, b) => hi.clamp(a, b).sub(lo.clamp(a, b));
+ return ov(SLY.x, SLY.y).mul(SLR.x).add(ov(SLY.y, SLY.z).mul(SLR.y)).add(ov(SLY.z, SLY.w).mul(SLR.z)).div(hh.mul(2)); })();
+const FOGC = tUni(new THREE.Color()), FOGD = tUni(0); let fogD0 = 0; scene.fogNode = tFog(FOGC, tF(1).sub(tExp(tPV.length().negate().mul(FOGD).mul(fogOD))).max(tSmooth(200, 440, tPV.length()).mul(FOGD.sign()))); // by distance, not view depth, so the haze doesn't shift as the camera turns; the terrain's far edge (450 m) melts fully into the fog
 // the edit-view sky gets the same haze, for the fog a ray crosses up to the slab tops (all of it at and below the horizon), so sky and fogged ground meet without a seam
 const FOGH = tUni(0), BGI = tUni(1); scene.backgroundNode = mix(tTex(sky, equirectUV(tDir)).mul(BGI), FOGC, tF(1).sub(tExp(FOGD.mul(-.6).mul(FOGH.div(tDir.y.max(1e-3)).min(440)))));
 const SLABS = [[0, .15, 1.8], [.15, .45, 1], [.45, 1, .4]], fogBoxes = SLABS.map(() => {
  const b = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new FogVolumeNodeMaterial()); b.userData.raster = b.material; b.userData.trace = new FogVolumeMaterial(); scene.add(b); return b;
 });
 // flakes: camera-facing quads with a soft gaussian alpha (no hard edges), so near ones read as soft specks/streaks, not opaque chips
-const flakeMat = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: .15, roughness: .9, transparent: true, opacity: .8, depthWrite: false, side: THREE.DoubleSide, map: (() => {
+const flakeMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .9, transparent: true, opacity: .8, depthWrite: false, side: THREE.DoubleSide, map: (() => {
  const N = 64, c = Object.assign(document.createElement('canvas'), { width: N, height: N }), x = c.getContext('2d'), id = x.createImageData(N, N);
  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const d = Math.hypot(i - N / 2 + .5, j - N / 2 + .5) / (N / 2); id.data.set([255, 255, 255, 255 * Math.exp(-d * d * 5) * (d < 1) | 0], (j * N + i) * 4); }
  x.putImageData(id, 0, 0); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })() });
@@ -620,8 +651,8 @@ function buildSnow() {
  pcam.updateMatrixWorld(); const r = mul(11), tv = Math.tan(pcam.fov * D2R / 2) * 1.15, th = tv * pcam.aspect, m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3();
  snowMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), flakeMat, F.count); const cq = pcam.getWorldQuaternion(new THREE.Quaternion());
  for (let i = 0; i < F.count; i++) {
-  const d = 3 + r() ** 1.2 * F.area; v.set((r() * 2 - 1) * d * th, (r() * 2 - 1) * d * tv, -d).applyMatrix4(pcam.matrixWorld);
-  const z = F.size * .55 * (.4 + r() ** 2 * 1.2); q.copy(cq).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, (F.wind + (r() - .5) * 8) * D2R))); // real flakes 2-5 mm, a few clumps
+  const d = 3 + r() ** .9 * F.area; v.set((r() * 2 - 1) * d * th, (r() * 2 - 1) * d * tv, -d).applyMatrix4(pcam.matrixWorld);
+  const z = F.size * .55 * (.25 + r() ** 2.5 * 1.35) * (d > F.area * .5 ? .7 : 1); q.copy(cq).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, F.streak > 0 ? (F.wind + (r() - .5) * 8) * D2R : r() * 6.2832))); // real flakes 2-5 mm, a few clumps, more tiny far ones; full random roll unless streaked by wind
   snowMesh.setMatrixAt(i, m.compose(v, q, sc.set(z, z * (1 + F.streak * 8), z))); snowMesh.setColorAt(i, new THREE.Color().setScalar(.55 + .45 * r()));
  }
  snowMesh.computeBoundingSphere(); scene.add(snowMesh); dirty('scene');
@@ -629,7 +660,11 @@ function buildSnow() {
 
 // ---------- apply settings ----------
 // editor fog is unlit, so tint it by sky + sun strength (defaults give 1); the path tracer lights its fog for real
-const tintFog = () => { const k = S.sky.intensity * .8 + S.sun.intensity * .57; FOGC.value.set(S.fog.color).multiplyScalar(k); allFog().forEach(b => b.userData.raster.color.set(S.fog.color).multiplyScalar(k)); };
+// fog colour = the picker as a tint on the horizon light (sky bottom + some sun, hue only), so fog and sky meet without a seam
+const fogCol = c => { const b = new THREE.Color(S.sky.bottom).add(new THREE.Color(S.sun.color).multiplyScalar(Math.min(1, S.sun.intensity) * .35)), l = b.r * .2126 + b.g * .7152 + b.b * .0722 || 1; return c.set(S.fog.color).multiply(b.multiplyScalar(1 / l).lerp(new THREE.Color(1, 1, 1), .4)); };
+// trace albedo: tinted colour × glow, capped at 1 (hue kept) - albedo > 1 made a milky veil brighter than the sky; fog bounces carry the multiple scattering
+const fogTr = (m, k) => { fogCol(m.color).multiplyScalar(k); const x = Math.max(m.color.r, m.color.g, m.color.b); if (x > 1) m.color.multiplyScalar(1 / x); };
+const tintFog = () => { const k = (S.sky.intensity * .8 + S.sun.intensity * .57) * Math.min(1, S.fog.glow * 1.4); fogCol(FOGC.value).multiplyScalar(k); allFog().forEach(b => { fogCol(b.userData.raster.color).multiplyScalar(k); fogTr(b.userData.trace, b.userData.tk ?? S.fog.glow); }); };
 const applySky = () => { const k = S.sky; sky.topColor.set(k.top); sky.bottomColor.set(k.bottom); sky.exponent = k.exponent; sky.update(); scene.environmentIntensity = scene.backgroundIntensity = BGI.value = k.intensity; tintFog(); dirty('env'); };
 // shadow box (±60 m) follows the render camera, centred 35 m ahead of it, so shadows stay sharp where you look
 const aimSun = () => { const d = sun.userData.dir; if (!d) return; const c = pcam.getWorldDirection(new THREE.Vector3()).setY(0).normalize().multiplyScalar(35).add(pcam.position); c.y = H(c.x, c.z); sun.target.position.copy(c); sun.position.copy(c).addScaledVector(d, 250); sun.target.updateMatrixWorld(); };
@@ -642,7 +677,7 @@ let pockK = '', slabK = '';
 // pockets are placed again only when their count or the terrain changed; slider ticks just set the material values (no new shaders)
 function buildPockets() {
  const f = S.fog, cp = pcam.position, cd = pcam.getWorldDirection(new THREE.Vector3()), key = [f.pockets, S.terrain.seed, terrain.geometry.id, Math.round(cp.x / 40), Math.round(cp.z / 40), Math.round(Math.atan2(cd.x, cd.z) * 2)].join();
- if (key === pockK) return pockets.children.forEach(b => { for (const m of [b.userData.raster, b.userData.trace]) { m.density = f.density * b.userData.dk; m.color.set(f.color); m.scatterAnisotropy = f.aniso; } b.userData.trace.color.multiplyScalar(f.glow); });
+ if (key === pockK) return pockets.children.forEach(b => { for (const m of [b.userData.raster, b.userData.trace]) { m.density = f.density * b.userData.dk; m.color.set(f.color); m.scatterAnisotropy = f.aniso; } b.userData.tk = f.glow; fogTr(b.userData.trace, f.glow); });
  pockK = key; pockets.children.forEach(b => { b.geometry.dispose(); b.userData.raster.dispose(); b.userData.trace.dispose(); }); pockets.clear();
  const r = mul(S.terrain.seed * 31 + 5), P = [];
  for (let x = -330; x <= 330; x += 30) for (let z = -330; z <= 330; z += 30) {
@@ -658,7 +693,7 @@ function buildPockets() {
    const b = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new FogVolumeNodeMaterial()); b.userData.raster = b.material; b.userData.trace = new FogVolumeMaterial();
    const y0 = p.h - 3, y1 = p.h + ht * hh; b.scale.set(2 * p.R * w * (.8 + r() * .4), y1 - y0, 2 * p.R * w * (.8 + r() * .4)); b.position.set(p.x, (y0 + y1) / 2, p.z); b.rotation.y = r() * 3;
    for (const m of [b.userData.raster, b.userData.trace]) { m.density = f.density * k * d; m.color.set(f.color); m.scatterAnisotropy = f.aniso; }
-   b.userData.trace.color.multiplyScalar(f.glow); b.userData.dk = k * d; pockets.add(b);
+   b.userData.tk = f.glow; fogTr(b.userData.trace, f.glow); b.userData.dk = k * d; pockets.add(b);
   });
  }
  // ground wisps: low, snaking, noise-edged streamers of denser fog; never overlap each other (slab + 2 pocket boxes + 1 wisp = the tracer's 4-volume stack)
@@ -669,17 +704,17 @@ function buildPockets() {
   for (let i = 0; i < P.count; i++) { const vx = P.getX(i), vy = P.getY(i), vz = P.getZ(i), m = 1 + .14 * n3(vx * 1.1 + o, vy * 1.1, vz * 1.1); P.setXYZ(i, vx * a * m, vy * c * m, vz * b * m); }
   const w = new THREE.Mesh(g, new FogVolumeNodeMaterial()); w.userData.raster = w.material; w.userData.trace = new FogVolumeMaterial(); w.position.set(x, H(x, z) + c * .3, z); w.rotation.y = r() * 6.283;
   for (const m of [w.userData.raster, w.userData.trace]) { m.density = f.density * k; m.color.set(f.color); m.scatterAnisotropy = f.aniso; }
-  w.userData.trace.color.multiplyScalar(f.glow); w.userData.dk = k; pockets.add(w);
+  w.userData.tk = f.glow; fogTr(w.userData.trace, f.glow); w.userData.dk = k; pockets.add(w);
  }
 }
 const fogVis = () => { pockets.visible = traced(); allFog().forEach(b => { b.visible = S.fog.on && active === pcam; b.material = b.userData[traced() ? 'trace' : 'raster']; }); }; // editor preview: slabs only, the tracer adds the pockets
 const applyFog = () => {
  const f = S.fog, w = SLABS.map(([a, b, k]) => 1 + (k - 1) * f.falloff), avg = SLABS.reduce((t, [a, b], i) => t + (b - a) * w[i], 0); fogVis();
- fogD0 = f.density * w[0] / avg;
+ fogD0 = f.density * w[0] / avg; SLY.value.set(...[0, .15, .45, 1].map(t => -4 + t * f.height)); SLR.value.set(1, w[1] / w[0], w[2] / w[0]);
  fogBoxes.forEach((b, i) => {
   const [y0, y1] = SLABS[i].map(t => -4 + t * f.height); b.scale.set(880, y1 - y0 - .02, 880); b.position.y = (y0 + y1) / 2;
   for (const m of [b.userData.raster, b.userData.trace]) { m.density = f.density * w[i] / avg * ((f.pockets ?? 0) ? .5 : 1); m.color.set(f.color); m.scatterAnisotropy = f.aniso; }
-  b.userData.trace.color.multiplyScalar(f.glow * [1.4, 1.15, 1][i]); /* albedo > 1 fakes the multiple scattering single-bounce fog misses */
+  b.userData.tk = f.glow * [1.4, 1.15, 1][i]; fogTr(b.userData.trace, b.userData.tk);
  });
  const k0 = pockK + slabK; slabK = [f.on, f.height].join(); buildPockets(); fogVis(); tintFog(); dirty(k0 === pockK + slabK ? 'mat' : 'scene');
 };
@@ -744,9 +779,9 @@ new ResizeObserver(layout).observe($('main'));
 // ---------- path tracer sync ----------
 let rebuildT = 0;
 // render only: cards get stochastic alpha (soft, film-like needle edges, no hard alphaTest cutout); needle cards also pass a little light (thin translucency)
-const cardMats = on => { const S = new Set(); objs.traverse(o => o.material && [o.material].flat().forEach(m => (m.alphaTest || m.userData.at != null) && S.add(m)));
- S.forEach(m => { if (on && m.userData.at == null) { m.userData.at = m.alphaTest; Object.assign(m, { alphaTest: 0, transparent: true }, m.userData.leaf && { transmission: .2, ior: 1, thickness: 0 }); }
-  else if (!on && m.userData.at != null) { Object.assign(m, { alphaTest: m.userData.at, transparent: false }, m.userData.leaf && { transmission: 0 }); delete m.userData.at; } else return; m.needsUpdate = true; }); };
+const cardMats = on => { const S = new Set(); objs.traverse(o => o.material && [o.material].flat().forEach(m => (m.alphaTest || m.userData.at != null || m.userData.thin) && S.add(m)));
+ S.forEach(m => { const t = m.userData.thin; if (on && m.userData.at == null) { m.userData.at = m.alphaTest; Object.assign(m, t ? {} : { alphaTest: 0, transparent: true }, (m.userData.leaf || t) && { transmission: t || .2, ior: 1, thickness: 0 }); }
+  else if (!on && m.userData.at != null) { Object.assign(m, t ? {} : { alphaTest: m.userData.at, transparent: false }, (m.userData.leaf || t) && { transmission: 0 }); delete m.userData.at; } else return; m.needsUpdate = true; }); };
 function dirty(k) {
  wake = performance.now(); if (!pt || !traced()) return;
  if (k === 'scene') { clearTimeout(rebuildT); rebuildT = setTimeout(() => { applyLOD(pcam); cardMats(true); pt.setScene(scene, pcam); }, 300); }

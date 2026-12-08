@@ -4,6 +4,8 @@ import { createNoise3D } from 'simplex-noise';
 import { mul, sstep } from '../lib/util.js';
 
 // procedural plants/props for scatter and shore: vertex colours carry the real albedo (material stays white), clamped below .9 so the path tracer never sees albedo > 1
+// one linear snow albedo for every prop/cap (≈ the terrain snow's mean, texture × colour × vertex tint), so props never read painted white
+export const SNOW = [.82, .845, .87];
 export const cl9 = a => a.map(x => Math.min(.9, Math.max(0, x)));
 // mesh builder: tapered ribbons (normals tilted across the width so flat blades shade round, the Ghost of Tsushima trick) and tubes; winding always matches the stored normal, so DoubleSide back faces never shade black
 export function bld() {
@@ -37,35 +39,43 @@ export function grassGeo(r, sparse, snow, col) {
   // snow rides on a folded blade as a thin ridge
   if (fi != null && snow > .05) { const rad = .002 + .005 * snow * (.6 + r() * .8); Sn.tube(c.slice(fi).map(p => p.clone().setY(p.y + rad * .6)), () => rad, 3, () => [1, 1, 1]); }
  }
- const g = B.geo(); g.userData.snow = Sn.I.length ? Sn.geo() : null; return g;
+ const g = B.geo(), sg = Sn.I.length ? Sn.geo() : null; if (sg) { const P = sg.attributes.position; sg.setAttribute('uv', new THREE.Float32BufferAttribute(Array.from({ length: P.count * 2 }, (_, i) => (i & 1 ? P.getZ(i >> 1) : P.getX(i >> 1)) / 900), 2)); } g.userData.snow = sg; return g;
 }
 // low snow mound hugging a tuft's base
 export function moundGeo(r) {
  const R = .08 + r() * .07, g = new THREE.PlaneGeometry(R * 2.4, R * 2.4, 6, 6).rotateX(-Math.PI / 2), p = g.attributes.position;
  for (let i = 0; i < p.count; i++) { const d = Math.hypot(p.getX(i), p.getZ(i)) / R; p.setY(i, .03 + (d < 1 ? .03 * (1 - d * d) ** 1.5 * (.7 + r() * .6) : -.012)); }
- g.computeVertexNormals(); return g;
+ g.computeVertexNormals(); const u = g.attributes.uv, ox = r(), oz = r(); for (let i = 0; i < u.count; i++) u.setXY(i, ox + p.getX(i) / 900, oz - p.getZ(i) / 900); return g; // terrain-snow UV scale (repeat 300 = 3 m tile), random phase
 }
-// lake-edge reed clump (≤ ~550 tris): phragmites (straw canes, dry ribbon leaves hanging off, drooping fawn plumes, some snapped canes) or cattail (arching strap leaves, some broken, a few stems with brown heads, some fluffing)
+// lake-edge reed clump (~1-2k tris): phragmites (5-sided tapered canes, 4-6 alternating ribbon leaves with the lowest dead, curled or snapped; feathery drooping panicles of
+// branchlets and fine spikelets, buff going silver at the tip; some snapped canes) or cattail (arching strap leaves, some broken, a few stems with brown heads, some fluffing).
+// Each cane picks straw gold, grey-tan or dark brown off the base colour
 export function reedGeo(r, col) {
- const B = bld(), V3 = THREE.Vector3, bc = col.toArray(), cat = r() < .35, la = r() * 6.283, lean = .04 + r() * .1, tint = f => bc.map(x => x * f);
+ const B = bld(), V3 = THREE.Vector3, bc = col.toArray(), cat = r() < .35, la = r() * 6.283, lean = .04 + r() * .1, tint = f => bc.map(x => x * f), lm = (bc[0] + bc[1] + bc[2]) / 3;
+ const pal = () => { const p = r(); return (p < .5 ? bc.map((x, k) => x * [1.18, 1.06, .74][k]) : p < .8 ? bc.map(x => (x + lm) * .47) : bc.map((x, k) => x * [.52, .43, .34][k])).map(x => x * (.88 + r() * .24)); };
  // flat leaf: rises along azimuth b, arches over by droop; brk = snapped and hanging
  const leaf = (p0, b, L, w, up, hz, droop, cf) => { const d = new V3(Math.cos(b), 0, Math.sin(b)), m = 5, tw = (r() - .5) * 2.5, c = [];
   for (let k = 0; k <= m; k++) { const t = k / m, p = p0.clone().addScaledVector(d, L * hz * t).add(new V3(0, L * (up * t - droop * t * t), 0)); p.y = Math.max(.01, p.y); c.push(p); }
   B.rib(c, k => new V3(-d.z * Math.cos(tw * k / m), Math.sin(tw * k / m), d.x * Math.cos(tw * k / m)), k => k === m ? 0 : w * (1 - .6 * (k / m) ** 2), cf, .4); };
  const stem = (b0, h, a, snap, m) => { const ld = la + (r() - .5) * .8, ln = lean + r() * .08, kink = .5 + r() * .3, at = t => b0.clone().add(new V3((Math.cos(ld) * ln * t + Math.cos(a) * .04) * h * t, h * t, (Math.sin(ld) * ln * t + Math.sin(a) * .04) * h * t)), dn = new V3(Math.cos(a + 1) * .5, -.85, Math.sin(a + 1) * .5), c = []; let K;
   for (let k = 0; k <= m; k++) { const t = k / m; if (snap && t > kink) { K ??= at(kink); const p = K.clone().addScaledVector(dn, (t - kink) * h); p.y = Math.max(.02, p.y); c.push(p); } else c.push(at(t)); } return [c, ld]; };
- if (!cat) for (let s = 0, n = 5 + r() * 4 | 0; s < n; s++) {
-  const a = r() * 6.283, rr = .03 + r() * .12, h = 1.3 + r() * .8, snap = r() < .18, f = .85 + r() * .4, m = 5, [c, ld] = stem(new V3(Math.cos(a) * rr, -.05, Math.sin(a) * rr), h, a, snap, m);
-  B.tube(c, k => .0055 - .0025 * k / m, 3, k => tint(f * (.7 + .3 * k / m)));
-  for (let j = 0; j < 2; j++) { const p0 = c[1 + r() * 3 | 0], g = r() * .25, brk = r() < .3; leaf(p0, r() * 6.283, .25 + r() * .2, .012 + r() * .007, .6 + r() * .4, brk ? .5 : 1, (brk ? 2 : .9) + r() * .6, () => tint(f * (.95 + r() * .2)).map(x => x + (.42 - x) * g)); }
-  if (!snap && r() < .85) { const T = c[m], fc = bc.map((x, i) => x * .9 + [.06, .05, .05][i]); // plume: spikelets fan out and droop downwind from an arching panicle axis
-   for (let j = 0; j < 7; j++) { const q = j / 6, p0 = T.clone().add(new V3(Math.cos(ld) * .1 * q, .1 * q - .06 * q * q, Math.sin(ld) * .1 * q)), bb = ld + (r() - .5) * 2.4, dd = new V3(Math.cos(bb) * .5 + Math.cos(ld) * .6, -.3 - r() * .5, Math.sin(bb) * .5 + Math.sin(ld) * .6).normalize(), L = .1 + r() * .08, w = .02 + r() * .012;
-    B.rib([0, .5, 1].map(t => p0.clone().addScaledVector(dd, L * t)), () => new V3(-dd.z, .3, dd.x), k => [w * .4, w, 0][k], () => fc.map(x => x * (.85 + r() * .3)), .5); } }
+ const on = (c, t) => { const q = t * (c.length - 1), i = Math.min(c.length - 2, q | 0); return c[i].clone().lerp(c[i + 1], q - i); };
+ if (!cat) for (let s = 0, n = 5 + r() * 5 | 0; s < n; s++) {
+  const a = r() * 6.283, rr = .03 + r() * .15, h = 1.3 + r() * .9, snap = r() < .18, sc = pal(), m = 8, [c, ld] = stem(new V3(Math.cos(a) * rr, -.05, Math.sin(a) * rr), h, a, snap, m);
+  B.tube(c, k => .0068 - .0038 * k / m, 5, k => sc.map(x => x * (.7 + .3 * k / m)));
+  for (let j = 0, nl = 4 + r() * 3 | 0, b0 = r() * 6.283; j < nl; j++) { const dead = j < 2 && r() < .8, brk = dead && r() < .45, g = dead ? .3 + r() * .3 : r() * .12; // alternating sides, lowest dead: greyed, curled down or snapped
+   leaf(on(c, .08 + .6 * j / nl + r() * .04), b0 + j * Math.PI + (r() - .5) * .6, (brk ? .1 : .28) + r() * .18, .015 + r() * .012, dead ? .15 + r() * .3 : .5 + r() * .4, brk ? .5 : 1, dead ? 1.6 + r() * 1.2 : .7 + r() * .6, () => sc.map(x => x * (.95 + r() * .15) + (.4 - x) * g)); }
+  if (!snap && r() < .85) { const T = c[m], hd = new V3(Math.cos(ld), 0, Math.sin(ld)), Lp = .22 + r() * .14, pc = t => [.4, .31, .21].map((x, k) => (x + ([.64, .6, .54][k] - x) * t) * (.9 + r() * .2)); // panicle: axis rises then droops downwind
+   const ax = [0, 1, 2, 3, 4, 5].map(k => T.clone().addScaledVector(hd, Lp * .6 * k / 5).add(new V3(0, Lp * (.75 * k / 5 - .7 * (k / 5) ** 2), 0)));
+   B.tube(ax, k => .0026 - .0016 * k / 5, 3, k => pc(k / 5));
+   for (let j = 0; j < 9; j++) { const t = .12 + .11 * j, p0 = on(ax, t), bb = ld + (j % 2 ? 1 : -1) * (.5 + r() * .9), L = (.11 - .055 * t) * (.8 + r() * .4), dd = new V3(Math.cos(bb) * .55, -.45 - r() * .4 - t * .3, Math.sin(bb) * .55).addScaledVector(hd, .5).normalize(), P = [0, .5, 1].map(u => p0.clone().addScaledVector(dd, L * u).add(new V3(0, -L * .25 * u * u, 0)));
+    B.rib(P, () => new V3(-dd.z, .2, dd.x), k => [.006, .009, 0][k], k => pc(t * .6 + .2 * k), .5); // branchlet + 3 fine spikelets off it
+    for (let e = 0; e < 3; e++) { const s0 = on(P, .3 + e * .25), sd = dd.clone().add(new V3((r() - .5) * .9, (r() - .3) * .5, (r() - .5) * .9)).normalize(); B.rib([s0, s0.clone().addScaledVector(sd, .025 + r() * .02)], () => new V3(-sd.z, .3, sd.x), k => k ? 0 : .006, () => pc(Math.min(1, t * .7 + .35)), .5); } } }
  } else {
   for (let s = 0, n = 9 + r() * 4 | 0; s < n; s++) { const a = r() * 6.283, brk = r() < .25, f = .8 + r() * .4; leaf(new V3(Math.cos(a) * .06 * r(), -.04, Math.sin(a) * .06 * r()), a + (r() - .5) * .8, .9 + r() * .7, .014 + r() * .008, 1.2 + r() * .7, .3 + r() * .25, brk ? 2.4 + r() : .4 + r() * 1.1, () => tint(f * (.85 + r() * .15)).map(x => x * .92)); }
   for (let s = 0, n = 2 + r() * 3 | 0; s < n; s++) {
-   const a = r() * 6.283, h = 1.1 + r() * .5, m = 5, [c] = stem(new V3(Math.cos(a) * .05, -.04, Math.sin(a) * .05), h, a, false, m), rh = .011 + r() * .005, fl = r() < .35, hl = .15 + r() * .07, T = c[m], d = T.clone().sub(c[m - 1]).normalize(), H0 = T.clone().addScaledVector(d, -.06 - hl);
-   B.tube(c, () => .0045, 3, () => tint(.95));
+   const a = r() * 6.283, h = 1.1 + r() * .5, m = 8, sc = pal(), [c] = stem(new V3(Math.cos(a) * .05, -.04, Math.sin(a) * .05), h, a, false, m), rh = .011 + r() * .005, fl = r() < .35, hl = .15 + r() * .07, T = c[m], d = T.clone().sub(c[m - 1]).normalize(), H0 = T.clone().addScaledVector(d, -.06 - hl);
+   B.tube(c, k => .0055 - .0015 * k / m, 5, k => sc.map(x => x * (.8 + .2 * k / m)));
    B.tube([0, .1, .9, 1].map(q => H0.clone().addScaledVector(d, hl * q)), k => [.005, rh, rh, rh * .7][k], 6, () => r() < (fl ? .4 : .05) ? [.42, .37, .3] : [.1 + r() * .03, .06, .035]);
   }
  }
@@ -95,8 +105,8 @@ export function rockGeo(r, col, snow) {
  g.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(c, x => Math.min(.9, Math.max(0, x))), 3));
  // snow cap: faces touching the mask, lifted along the smooth normal by depth, rim tucked just inside the stone
  let cap = null; if (snow > .02) { const I = g.index.array, M = new Int32Array(n).fill(-1), P = [], C = [], J = []; for (let f = 0; f < I.length; f += 3) { if (Math.max(SN[I[f]], SN[I[f + 1]], SN[I[f + 2]]) < .15) continue;
-   for (let k = 0; k < 3; k++) { const i = I[f + k]; if (M[i] < 0) { M[i] = P.length / 3; v.fromBufferAttribute(p, i).addScaledVector(v.clone().fromBufferAttribute(nr, i), SN[i] * (.1 + .05 * n3(v.x * 3, v.y * 3, v.z * 3)) - .01); P.push(v.x, v.y, v.z); C.push(.86, .88, .91); } J.push(M[i]); } }
-  if (J.length) { cap = new THREE.BufferGeometry(); cap.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); cap.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); cap.setIndex(J); cap.computeVertexNormals(); cap.scale(S, S, S); cap.setAttribute('uv', new THREE.Float32BufferAttribute(P.flatMap((x, i) => i % 3 === 1 ? [] : [x * S]), 2)); } }
+   for (let k = 0; k < 3; k++) { const i = I[f + k]; if (M[i] < 0) { M[i] = P.length / 3; v.fromBufferAttribute(p, i).addScaledVector(v.clone().fromBufferAttribute(nr, i), SN[i] * (.1 + .05 * n3(v.x * 3, v.y * 3, v.z * 3)) - .01); P.push(v.x, v.y, v.z); C.push(...SNOW); } J.push(M[i]); } }
+  if (J.length) { cap = new THREE.BufferGeometry(); cap.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); cap.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); cap.setIndex(J); cap.computeVertexNormals(); cap.scale(S, S, S); cap.setAttribute('uv', new THREE.Float32BufferAttribute(P.flatMap((x, i) => i % 3 === 1 ? [] : [x * S / 900]), 2)); } }
  const out = toCreasedNormals(g, .5).scale(S, S, S), op = out.attributes.position, on = out.attributes.normal, uv = new Float32Array(op.count * 2), U = 2.2;
  for (let i = 0; i < op.count; i++) { const ax = Math.abs(on.getX(i)), ay = Math.abs(on.getY(i)), az = Math.abs(on.getZ(i)), x = op.getX(i) * U, y = op.getY(i) * U, z = op.getZ(i) * U; uv.set(ay > ax && ay > az ? [x, z] : ax > az ? [z, y] : [x, y], i * 2); }
  out.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); out.userData.snow = cap; return out;
@@ -119,7 +129,7 @@ export function propGeo(type, seed, snow, sparse, color = '#7a6c55') {
 export const PROPS = ['fallen log', 'tree stump', 'woodpile', 'bench', 'split-rail fence', 'wire fence', 'signpost', 'lamp post', 'hunting hut', 'sled', 'boulder', 'cairn', 'bird feeder', 'snowman', 'broken branch'], propC = new Map();
 export function propMake(type, seed, snow) {
  const r = mul(seed * 7919 + PROPS.indexOf(type) * 131 + 17), n3 = createNoise3D(r), V3 = THREE.Vector3, M4 = THREE.Matrix4, G = {}, j = (a, b) => a + r() * (b - a), X = new V3(1, 0, 0), Y = new V3(0, 1, 0), sp = r() < .5 ? 'Oak' : 'Ash';
- const mix = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t), SN = [.86, .88, .91], GW = [.4, .37, .33], BK = [.19, .16, .13], IRON = [.05, .055, .05], PALE = [.6, .52, .4], MOSS = [.17, .22, .07], LICH = [.42, .44, .36];
+ const mix = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t), SN = SNOW, GW = [.4, .37, .33], BK = [.19, .16, .13], IRON = [.05, .055, .05], PALE = [.6, .52, .4], MOSS = [.17, .22, .07], LICH = [.42, .44, .36];
  const T = (x, y, z, ry = 0, rx = 0, rz = 0) => new M4().compose(new V3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new V3(1, 1, 1));
  // colour c(v, n) (sRGB, made linear here except snow) in the part's own frame (wood grain along its x), place with m, uv projected per face (1 tile/m) unless the part brings its own; up faces collect snow
  const add = (k, g, c, m, sn = 1) => {

@@ -21,9 +21,18 @@ export function lodGeo(g, k, open) {
 // reordering doesn't matter), each grown about its centre so the crown keeps its cover. Falls back to meshopt for other leaf meshes
 export function cardLOD(g, k) {
  const c = lodC.get(g) ?? lodC.set(g, new Map()).get(g); if (c.has('c' + k)) return c.get('c' + k);
- const I = g.index?.array, P = g.attributes.position, Q = g.userData.cardV ?? 4, kk = k ** .7, ni = []; if (!I || P.count % Q) return lodGeo(g, k, true);
+ const I = g.index?.array, P = g.attributes.position, Q = g.userData.cardV ?? 4, kk = Math.min(1, .4 * (k / .08) ** .35), ni = []; if (!I || P.count % Q) return lodGeo(g, k, true); // ~40% of the cards at LOD2, ~63% at LOD1: a thinner crown, not a blob
  for (let t = 0; t < I.length; t += 3) { const q = I[t] / Q | 0; if ((I[t + 1] / Q | 0) !== q || (I[t + 2] / Q | 0) !== q) return lodGeo(g, k, true); if (((q * 2654435761) >>> 0) / 4294967296 < kk) ni.push(I[t], I[t + 1], I[t + 2]); }
- const out = g.clone(), A = out.attributes.position.array, s = 1 / Math.sqrt(kk);
+ const out = g.clone(), A = out.attributes.position.array, s = Math.min(1.4, 1 / Math.sqrt(kk));
  for (let v = 0; v < A.length; v += Q * 3) for (let d = 0; d < 3; d++) { let m = 0; for (let e = 0; e < Q * 3; e += 3) m += A[v + e + d] / Q; for (let e = 0; e < Q * 3; e += 3) A[v + e + d] = m + (A[v + e + d] - m) * s; }
  out.setIndex(ni); out.userData = { cardV: Q }; out.computeBoundingSphere(); c.set('c' + k, out); return out;
+}
+// tree wood LOD: userData.wl per vertex = branch level + a per-tube hash in [0,1). Trunk/limbs (level <= 2) are kept, whole level 3+ tubes thinned by hash first,
+// then meshopt trims the rest to a wood ratio of max(k, .2): the limb skeleton still reads through the crown far off
+export function woodLOD(g, k) {
+ const c = lodC.get(g) ?? lodC.set(g, new Map()).get(g), W = g.userData.wl, I = g.index?.array; if (c.has('w' + k)) return c.get('w' + k); if (!W || !I) return lodGeo(g, k);
+ const tri = I.length / 3, kw = Math.max(k, .2), ni = []; let n3 = 0; for (let t = 0; t < I.length; t += 3) n3 += W[I[t]] >= 3;
+ const keep = Math.max(.12, Math.min(1, (kw * tri - (tri - n3)) / (n3 || 1))); for (let t = 0; t < I.length; t += 3) { const w = W[I[t]]; if (w < 3 || w % 1 < keep) ni.push(I[t], I[t + 1], I[t + 2]); }
+ const s = new THREE.BufferGeometry(); for (const nm in g.attributes) s.setAttribute(nm, g.attributes[nm]); s.setIndex(ni); s.computeBoundingSphere();
+ const out = lodGeo(s, Math.min(1, kw * tri / (ni.length / 3 || 1))); c.set('w' + k, out); return out;
 }
