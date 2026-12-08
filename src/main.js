@@ -706,7 +706,9 @@ const SLY = tUni(new THREE.Vector4(-4, 2, 9, 26)), SLY4 = tUni(66), SLR = tUni(n
 const FOGC = tUni(new THREE.Color()), FOGD = tUni(0); let fogD0 = 0; scene.fogNode = tFog(FOGC, tF(1).sub(tExp(tPV.length().negate().mul(FOGD).mul(fogOD))).max(tSmooth(200, 440, tPV.length()).mul(FOGD.sign()))); // by distance, not view depth, so the haze doesn't shift as the camera turns; the terrain's far edge (450 m) melts fully into the fog
 // the edit-view sky gets the same haze, for the fog a ray crosses up to the slab tops (FOGK = column mean / bottom density) (all of it at and below the horizon), so sky and fogged ground meet without a seam
 const FOGH = tUni(0), BGI = tUni(1); scene.backgroundNode = mix(tTex(sky, equirectUV(tDir)).mul(BGI), FOGC, tF(1).sub(tExp(FOGD.mul(FOGK).negate().mul(FOGH.div(tDir.y.max(1e-3)).min(440)))));
-const SLABS = [[0, .085, 4], [.085, .185, 1.7], [.185, .43, .8], [.43, 1, .25]], fogBoxes = SLABS.map(() => {
+// fog as visibility: meteorological range V = 3.912 / extinction (2% contrast, Koschmieder) at eye height, i.e. in the bottom slab (density × its normalised weight)
+const fogVis2m = d => 3.912 / (d * SLABS0K), FV = { get m() { return Math.round(fogVis2m(S.fog.density)); }, set m(v) { S.fog.density = +(3.912 / (v * SLABS0K)).toFixed(5); } };
+const SLABS = [[0, .085, 4], [.085, .185, 1.7], [.185, .43, .8], [.43, 1, .25]], SLABS0K = SLABS[0][2] / SLABS.reduce((a, [f, t, w]) => a + w * (t - f), 0), fogBoxes = SLABS.map(() => {
  const b = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new FogVolumeNodeMaterial()); b.userData.raster = b.material; b.userData.trace = new FogVolumeMaterial(); scene.add(b); return b;
 });
 // flakes: camera-facing quads with a soft gaussian alpha (no hard edges), so near ones read as soft specks/streaks, not opaque chips
@@ -979,7 +981,7 @@ function outline() {
 }
 
 // ---------- GUI ----------
-const gui = new GUI({ container: $('adj') }), sync = () => gui.controllersRecursive().forEach(c => c.updateDisplay());
+const gui = new GUI({ container: $('adj') }), sync = () => { gui.controllersRecursive().forEach(c => c.updateDisplay()); realism(); };
 let objGui = null;
 function objPanel() {
  objGui?.destroy(); objGui = null; $('propT').textContent = sel ? (sel === pcam ? 'Camera' : sel.name + (selT >= 0 ? ` · Tree ${selT + 1}` : '')) : ''; if (!sel) return;
@@ -1022,7 +1024,7 @@ const dup = o => { if (!o?.userData.kind) return; select(addObj(o.userData.kind,
  tf.add(S.terrain, 'lakeR', 8, 120, 1).name('Lake radius (m)'); tf.add(S.terrain, 'mirror', ...LIM.terrain.mirror, .01).name('Water mirror'); tf.add(S.terrain, 'ripples', ...LIM.terrain.ripples, .01).name('Ripples'); tf.add(S.terrain, 'ice', 0, 1, .01).name('Shore ice'); tf.add(S.terrain, 'reeds', ...LIM.terrain.reeds, 1).name('Shore reeds'); tf.add({ c: () => { S.terrain.sculpt = ''; buildTerrain(); commit(); } }, 'c').name('Clear sculpted hills'); tf.onFinishChange(re);
  const sk = w.addFolder('Sky'); sk.addColor(S.sky, 'top').name('Zenith'); sk.addColor(S.sky, 'bottom').name('Horizon'); sk.add(S.sky, 'exponent', ...LIM.sky.exponent, .1).name('Falloff'); sk.add(S.sky, 'intensity', ...LIM.sky.intensity, .01).name('Brightness'); sk.onChange(applySky);
  const sn = w.addFolder('Sun'); sn.add(S.sun, 'elev', ...LIM.sun.elev, .5).name('Elevation °'); sn.add(S.sun, 'azim', 0, 360, 1).name('Direction °'); sn.add(S.sun, 'intensity', ...LIM.sun.intensity, .01).name('Strength'); sn.addColor(S.sun, 'color').name('Colour'); sn.onChange(applySun);
- const fg = w.addFolder('Fog volume'); fg.add(S.fog, 'on').name('On'); fg.add(S.fog, 'density', ...LIM.fog.density, .001).name('Density'); fg.addColor(S.fog, 'color').name('Colour'); fg.add(S.fog, 'glow', ...LIM.fog.glow, .01).name('Brightness'); fg.add(S.fog, 'height', ...LIM.fog.height, 1).name('Height (m)'); fg.add(S.fog, 'falloff', 0, 1, .01).name('Ground hugging'); fg.add(S.fog, 'aniso', ...LIM.fog.aniso, .01).name('Sun glow (forward scatter)'); fg.add(S.fog, 'pockets', ...LIM.fog.pockets, 1).name('Valley pockets'); fg.onChange(applyFog);
+ const fg = w.addFolder('Fog volume'); fg.add(S.fog, 'on').name('On'); fg.add(FV, 'm', ...LIM.fog.density.map(fogVis2m).reverse().map(Math.round), 1).name('Visibility (m)'); fg.addColor(S.fog, 'color').name('Colour'); fg.add(S.fog, 'glow', ...LIM.fog.glow, .01).name('Brightness'); fg.add(S.fog, 'height', ...LIM.fog.height, 1).name('Height (m)'); fg.add(S.fog, 'falloff', 0, 1, .01).name('Ground hugging'); fg.add(S.fog, 'aniso', ...LIM.fog.aniso, .01).name('Sun glow (forward scatter)'); fg.add(S.fog, 'pockets', ...LIM.fog.pockets, 1).name('Valley pockets'); fg.onChange(applyFog);
  const sf = w.addFolder('Snowfall'); sf.add(S.snowfall, 'on').name('On'); sf.add(S.snowfall, 'count', ...LIM.snowfall.count, 100).name('Flakes'); sf.add(S.snowfall, 'size', ...LIM.snowfall.size, .001).name('Flake size (m)'); sf.add(S.snowfall, 'area', ...LIM.snowfall.area, 1).name('Depth (m)'); sf.add(S.snowfall, 'streak', ...LIM.snowfall.streak, .01).name('Motion streak'); sf.add(S.snowfall, 'wind', -45, 45, 1).name('Wind angle °'); sf.onFinishChange(buildSnow);
  const c = gui.addFolder('Camera'); c.add(S.cam, 'focal', ...LIM.cam.focal, 1).name('Focal length (mm)'); c.add(S.cam, 'fStop', ...LIM.cam.fStop, .1).name('F-stop'); c.add(S.cam, 'focus', .3, 400, .01).name('Focus distance (m)');
  c.add(S.cam, 'af').name('Autofocus centre'); c.add(S.cam, 'eye', ...LIM.cam.eye, .01).name('Walk eye height (m)'); c.add(S.cam, 'blades', ...LIM.cam.blades, 1).name('Aperture blades'); c.add(S.cam, 'aspect', ['3:2', '4:5', '1:1', '16:9', '2:3', '21:9', ...(S.cam.aspect.match(/^(3:2|4:5|1:1|16:9|2:3|21:9)$/) ? [] : [S.cam.aspect])]).name('Frame').onChange(layout); c.onChange(applyCam);
@@ -1252,7 +1254,16 @@ addEventListener('blur', () => { spacePan(false); if (tool?.alt) tool.alt = fals
 // ---------- undo / redo: JSON snapshots, restored by diff so only changed objects rebuild ----------
 let hist = [], hi = -1;
 const snap = () => JSON.stringify({ s: S, cam: [pcam.position.toArray(), ctlC.target.toArray()], o: objs.children.map(o => [o.userData.uid, o.userData.kind, o.userData.p, o.position.toArray(), o.rotation.y, o.scale.x, o.name]) });
-function commit() { const s = snap(); if (s === hist[hi]) return; hist.splice(hi + 1); hist.push(s); if (hist.length > 100) hist.shift(); hi = hist.length - 1; autosave(); }
+// realism warnings: combinations of individually plausible settings that never occur together in a photo; shown as a chip in the status bar
+function realism() { const V = S.fog.on ? fogVis2m(S.fog.density) : 1e4, f = S.snowfall, sn = S.sun, w = [];
+ if (sn.intensity > 1.2 && V < 80) w.push(`Strong sun through ${Math.round(V)} m fog: fog this thick hides the sun, lower Sun strength`);
+ if (sn.elev < 3 && sn.intensity > 1) w.push('Sun on the horizon is dim and warm: lower Sun strength');
+ if (f.on && sn.intensity > 1.2 && sn.elev > 8) w.push('Falling snow under bright sun: snow falls from overcast skies');
+ if (f.on && f.count > 8000 && V > 300) w.push('Heavy snowfall with clear air: heavy snow brings haze, lower Visibility');
+ if (V < 60 && S.art.contrast > 1.3) w.push('High contrast in thick fog: fog flattens contrast, lower Contrast');
+ if (!S.fog.on) w.push('No fog: winter air always has some haze, distant trees will look pasted on');
+ ui.warn = w; }
+function commit() { realism(); const s = snap(); if (s === hist[hi]) return; hist.splice(hi + 1); hist.push(s); if (hist.length > 100) hist.shift(); hi = hist.length - 1; autosave(); }
 function undo(dir) { const j = hi + dir; if (j < 0 || j >= hist.length) return; hi = j; restore(JSON.parse(hist[j])); autosave(); }
 function restore(st) {
  const t0 = tool && curTool; endTool(); const ch = Object.keys(st.s).filter(k => JSON.stringify(S[k]) !== JSON.stringify(st.s[k])), terr = ch.includes('terrain');

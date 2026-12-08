@@ -110,3 +110,4 @@ main{grid-row:3;background:#262626}#frame{box-shadow:0 0 0 1px #111,0 12px 40px 
 .pdO{display:flex;flex-direction:column;gap:8px}.po{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#c8c8c8}
 .po input[type=number]{width:70px;padding:3px 5px;background:#1d1d1d;border:1px solid #474747;border-radius:3px;color:var(--text);font:inherit}.po input[type=range]{width:120px}
 .seg{display:flex;border:1px solid #474747;border-radius:3px;overflow:hidden}.seg button{padding:3px 9px;border:0;border-radius:0;background:#1d1d1d;color:#c8c8c8;font:inherit;cursor:pointer}.seg button+button{border-left:1px solid #474747}.seg button.on{background:#3d4f66;color:#fff}
+#stWarn{color:#e0b860;cursor:help;white-space:nowrap}
