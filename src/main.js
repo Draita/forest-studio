@@ -1388,7 +1388,7 @@ function setTool(t) {
 }
 document.querySelectorAll('#tools [data-t]').forEach(b => b.onclick = () => setTool(b.dataset.t));
 document.querySelectorAll('.pn>h5').forEach(h => h.onclick = () => h.parentElement.classList.toggle('closed'));
-// camera: fly with WASD/QE, look with right drag, wheel = lens zoom, Ctrl+wheel = move
+// camera: fly with WASD/QE, look with right drag (or left drag with the Camera tool), Shift/Space+drag = move sideways, wheel = move forward, Alt/Ctrl+wheel = lens zoom
 const flyable = () => mode === 'render' || view === 'cam' || (view === 'split' && hoverCam);
 const eyeLevel = () => { const dy = Ht(pcam.position.x, pcam.position.z) + S.cam.eye - pcam.position.y; pcam.position.y += dy; ctlC.target.y += dy; };
 function fly(dt) {
@@ -1403,6 +1403,7 @@ function look(dx, dy) {
  e.y -= dx * k; e.x = Math.max(-1.5, Math.min(1.5, e.x - dy * k)); e.z = 0; pcam.quaternion.setFromEuler(e);
  ctlC.target.copy(pcam.position).add(new V3(0, 0, -dist).applyQuaternion(pcam.quaternion)); dirty('cam');
 }
+function pan(dx, dy) { const k = .03 * pcam.fov / 50, d = new V3(-dx * k, dy * k, 0).applyQuaternion(pcam.quaternion); pcam.position.add(d); ctlC.target.add(d); if (S.cam.walk) eyeLevel(); dirty('cam'); }
 const frame = $('frame'); let wheelT = 0;
 frame.addEventListener('contextmenu', e => e.preventDefault());
 // render mode: wheel zooms and drag pans the finished pixels on screen (like an image viewer), so sampling never restarts; double-click resets
@@ -1418,14 +1419,16 @@ frame.addEventListener('wheel', e => {
   rt = z === 1 ? [0, 0] : [px - (px - rt[0]) * z / rz, py - (py - rt[1]) * z / rz]; rz = z; rView(); return;
  }
  if (e.target.cam !== pcam) return; e.preventDefault(); e.stopPropagation();
- if (e.ctrlKey) { const d = pcam.getWorldDirection(new V3()).multiplyScalar(-Math.sign(e.deltaY) * (e.shiftKey ? 5 : 1)); pcam.position.add(d); ctlC.target.add(d); if (S.cam.walk) eyeLevel(); dirty('cam'); }
+ if (!e.ctrlKey && !e.altKey) { const d = pcam.getWorldDirection(new V3()).multiplyScalar(-Math.max(-4, Math.min(4, e.deltaY * .02)) * (e.shiftKey ? 5 : 1)); pcam.position.add(d); ctlC.target.add(d); if (S.cam.walk) eyeLevel(); dirty('cam'); }
  else { S.cam.focal = Math.round(Math.max(14, Math.min(300, S.cam.focal * Math.exp(-e.deltaY * .0012)))); applyCam(); sync(); }
  clearTimeout(wheelT); wheelT = setTimeout(() => { camSettled(); commit(); }, 400);
 }, { capture: true, passive: false });
 // capture phase: tools and handles take the press before the orbit/gizmo controls see it
 frame.addEventListener('pointerdown', e => {
- const el = e.target.closest?.('.surf'); if (!el || panK) return;
+ const el = e.target.closest?.('.surf'); if (!el) return;
  const stop = () => { e.stopPropagation(); el.setPointerCapture(e.pointerId); down = null; };
+ if (el.cam === pcam && !e.button && (panK || curTool === 'cam')) { drag = { type: panK || e.shiftKey ? 'pan' : 'look', x: e.clientX, y: e.clientY }; return stop(); }
+ if (panK) return;
  if (e.button === 2) { if (el.cam === pcam) { drag = { type: 'look', x: e.clientX, y: e.clientY }; stop(); } return; }
  if (e.button) return;
  if (tool?.type === 'focus') { if (pick(e)?.cam === pcam) { const h = ray.intersectObjects([...objs.children, terrain, water], true)[0]; if (h) { S.cam.af = false; S.cam.focus = +h.distance.toFixed(2); applyCam(); sync(); commit(); } endTool(); } return stop(); }
@@ -1439,7 +1442,7 @@ frame.addEventListener('pointerdown', e => {
  if (tr && e.shiftKey) { const v = hitGround(e); if (v) { tr.userData.p.path.push(loc(tr, v)); build(tr); commit(); } return stop(); }
 }, true);
 frame.addEventListener('pointermove', e => {
- if (drag?.type === 'look') { look(e.clientX - drag.x, e.clientY - drag.y); drag.x = e.clientX; drag.y = e.clientY; return; }
+ if (drag?.type === 'look' || drag?.type === 'pan') { (drag.type === 'look' ? look : pan)(e.clientX - drag.x, e.clientY - drag.y); drag.x = e.clientX; drag.y = e.clientY; return; }
  if (!(drag || tool) || mode !== 'edit' && !drag) return;
  const g = hitGround(e); if (!g) return;
  if (drag?.type === 'pt') { drag.o.userData.p.path[drag.i] = loc(drag.o, g); refreshMarks(); }
