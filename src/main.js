@@ -94,7 +94,7 @@ const tcam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 1500); tcam.up.set(0,
 // pointer surfaces over the canvas: one per viewport, so controls and picking get the right camera and rect
 const sL = $('sL'), sR = $('sR');
 const ctlE = new OrbitControls(ecam, sL), ctlC = new OrbitControls(pcam, sL), ctlT = new OrbitControls(tcam, sL);
-if (location.hash === '#dev') window.fs = { ecam, pcam, ctlE, ctlC, S: () => S, AOP: () => AOP, renderer, scene }; // inspection hook for close-up checks
+if (location.hash === '#dev') window.fs = { ecam, pcam, ctlE, ctlC, S: () => S, AOP: () => AOP, renderer, scene, addObj: (...a) => addObj(...a), applyFog: () => applyFog(), del: o => (del(o), commit()) }; // inspection hook for close-up checks
 ctlE.target.set(0, 2, -20); ctlT.target.set(0, 0, -20); Object.assign(ctlT, { enableRotate: false, screenSpacePanning: true, minZoom: .05, maxZoom: 40 }); for (const c of [ctlE, ctlC, ctlT]) c.mouseButtons = { LEFT: null, MIDDLE: c === ctlT ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN };
 ctlE.enableDamping = ctlC.enableDamping = ctlT.enableDamping = true; ctlC.enabled = ctlT.enabled = false;
 const tc = new TransformControls(ecam, sL); overlay.add(tc.getHelper());
