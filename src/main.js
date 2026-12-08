@@ -16,7 +16,7 @@ import { GenerateMeshBVHWorker } from 'https://cdn.jsdelivr.net/npm/three-mesh-b
 import { OIDNDenoiser } from 'gpt/webgpu/denoise/OIDNDenoiser.js';
 import { initUNetFromURL } from 'oidn-webgpu';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { loadPoses, poseLib, makeRig, applyPose, bakePose } from './gen/pose.js';
+import { loadPoses, poseLib, makeRig, applyPose, bakePose, drawPose } from './gen/pose.js';
 import { poseDialog } from './ui/posedlg.js';
 import { WebGPUPathTracer } from 'gpt/webgpu/WebGPUPathTracer.js';
 import { FogVolumeNodeMaterial } from 'gpt/webgpu/materials/FogVolumeNodeMaterial.js';
@@ -306,42 +306,10 @@ const trailCurve = p => new THREE.CatmullRomCurve3(p.path.map(([x, z]) => new TH
 const PEOPLE = ['woman', 'man', 'child'], WHO0 = { claudia: 'woman', carla: 'woman', eric: 'man', winter: 'man' }, whoOf = w => WHO0[w] ?? (PEOPLE.includes(w) ? w : 'woman');
 const POSES = Object.fromEntries(['stand', 'walk', 'lookup', 'lookback', 'point', 'clasp', 'hold_l', 'hold_r', 'talk', 'walk_hold_l', 'walk_hold_r'].map(k => [k, k])); // label → id; every library pose once it loads
 const RIGS = new Map(), RLOAD = new Set(), PMESH = new Map(), TONE = new Map(), POSEP = loadPoses('assets/people/poses.json');
-// group member 'who:pose', with a trailing ~ for the mirrored pose
-const mem = w => { const [who, p] = w.split(':'), mirror = p.endsWith('~'); return { who, pose: mirror ? p.slice(0, -1) : p, mirror }; };
-// arrangements: [who:pose | 'tree', x, z, rotation °, scale]; +z is where they face
-const GROUPS = {
- 'Mother and child': [['woman:hold_r', 0, 0], ['child:hold_l', -.62, 0]],
- 'Lone walker': [['man:walk', 0, 0]],
- 'Standing alone': [['woman:clasp', 0, 0]],
- 'Looking up at a tree': [['woman:lookup', 0, 0], ['tree', 0, 3.5]],
- 'Parent and child walking': [['woman:walk_hold_r', 0, 0], ['child:walk_hold_l', -.62, 0]],
- 'Walking hand in hand': [['man:walk_hold_r', 0, 0], ['woman:walk_hold_l', -.6, 0]],
- 'Couple standing': [['man:hold_r', 0, 0], ['woman:hold_l', -.6, 0]],
- 'Two talking': [['man:talk', -.55, 0, 90], ['woman:arms_crossed', .55, 0, -90]],
- 'Pointing at the view': [['man:point', 0, 0], ['woman:stand', .7, -.2, -10]],
- 'Child running ahead': [['woman:walk', 0, 0], ['child:run01', -.5, 2.2]],
- 'Three walking': [['man:walk', -.8, .3], ['woman:walk~', 0, 0], ['woman:walk', .8, .4]],
- 'Single file': [['man:walk', 0, 0], ['woman:walk~', .1, -1.7], ['woman:walk', -.05, -3.4]],
- 'Looking back': [['woman:lookback', 0, 0], ['man:walk', .6, -5]],
- 'Family of three': [['man:hold_r', .62, 0], ['woman:hold_l', 0, 0], ['child:stand', -.6, 0]],
- 'Two by a tree': [['man:lookup', -.4, 0], ['woman:clasp', .4, 0, -15], ['tree', 0, 2.8]],
- 'Waiting under a tree': [['woman:pockets', 0, 0], ['tree', .9, -.6, 0, 1.2]],
- 'Distant group': [['man:stand', -1, 0], ['woman:talk', 0, .6, 200], ['woman:arms_crossed', 1, .1, -30], ['man:lookback', .4, -1.2]],
- 'Parting ways': [['man:walk', -.8, 0, -25], ['woman:walk', .8, 0, 25]],
- 'Side by side, looking out': [['woman:clasp', -.35, 0], ['man:pockets', .35, 0]],
- 'Pointing at a tree': [['man:point', 0, 0], ['woman:lookup', .6, 0], ['tree', 0, 6]],
- 'Coming home': [['man:walk_hold_r', 0, 0, 180], ['woman:walk_hold_l', .6, 0, 180]],
- 'Child and adult looking up': [['woman:lookup', 0, 0], ['child:lookup', .5, 0], ['tree', .3, 4]],
- 'Winter walker': [['man:walk', 0, 0]],
- 'Waiting in the cold': [['man:pockets', 0, 0], ['woman:talk', .7, .5, -120]],
- 'Taking a photo': [['woman:photo', 0, 0], ['man:wave', .2, 4.5, 180], ['child:stand', -.5, 4.3, 170]],
- 'Child waving': [['child:wave', 0, 0], ['woman:stand', .6, -.4, -15]],
- 'Crouching child': [['child:crouch', 0, 0], ['man:stand', .7, -.3, -25]],
-};
 const phG = new THREE.CapsuleGeometry(.22, 1.3, 4, 8).translate(0, .87, 0), phM = new THREE.MeshStandardMaterial({ color: '#444' });
 // GLBs ship as base64 .txt page files: the published page can't fetch .glb files or /_blob/ assets, only its own served types
 const loadGLB = path => fetch(path + '.txt').then(r => r.ok ? r.text() : Promise.reject(new Error(r.status))).then(t => gltf.parseAsync(Uint8Array.from(atob(t), c => c.charCodeAt(0)).buffer, '')).catch(() => gltf.loadAsync(path));
-const rebuildPeople = () => objs.children.filter(o => ['person', 'group', 'model'].includes(o.userData.kind)).forEach(build);
+const rebuildPeople = () => objs.children.filter(o => ['person', 'model'].includes(o.userData.kind)).forEach(build);
 const opaque = m => Object.assign(m, { transparent: false, opacity: 1, depthWrite: true, alphaTest: 0, transmission: 0 });
 // a bundled figure's rig, loaded on first use (undefined until then; null if the file has no usable skeleton)
 function personRig(who) {
@@ -364,15 +332,6 @@ function addPerson(o, who, pose, mirror, x, z, r, s, tone) {
  let m = meshGroup(personMeshes(who, pose, mirror), tone); if (!m) { m = new THREE.Mesh(phG, phM); m.scale.setScalar(who === 'child' ? .65 : 1); } // placeholder while loading
  m.position.copy(v); m.rotation.y = r * D2R; m.scale.multiplyScalar(s); o.add(m);
 }
-function explode(o) {
- o.updateMatrixWorld(); const p = o.userData.p;
- for (const [w, x, z, r = 0, sc = 1] of GROUPS[p.variant] ?? []) {
-  const v = o.localToWorld(new THREE.Vector3(x, 0, z));
-  if (w === 'tree') addObj('trees', { count: 1, preset: 'Ash Large', scale: sc }, [v.x, 0, v.z]);
-  else addObj('person', { ...mem(w), tone: p.tone }, [v.x, 0, v.z], o.rotation.y + r * D2R, o.scale.x * sc * p.scale);
- }
- del(o); commit();
-}
 // end grain (rings, radial checks, bark rim), wood grain normals (u along the grain, 1 tile/m), packed-snow lumps; built on first use
 let PT; const propTex = () => PT ??= (() => {
  const N = 256, c = Object.assign(document.createElement('canvas'), { width: N, height: N }), x = c.getContext('2d'), id = x.createImageData(N, N), n2 = createNoise2D(mul(31));
@@ -392,7 +351,6 @@ const KIND = {
  figure: { name: 'Figure', p: { height: 1.75, pose: 'walk', coat: 'coat', hat: false, scarf: true, color: '#1b1a19' } },
  model: { name: 'Model', p: { asset: '', scale: 1, pose: '', mirror: false } },
  person: { name: 'Person', p: { who: 'woman', pose: 'stand', mirror: false, tone: 0 } },
- group: { name: 'People', p: { variant: 'Mother and child', scale: 1, tone: 0 } },
  scatter: { name: 'Scatter', p: { type: 'dry grass', count: 300, width: 20, depth: 10, seed: 1, scale: 1, snow: .6, color: '#7a6c55' } },
  prop: { name: 'Prop', p: { type: 'fallen log', seed: 1, scale: 1, snow: .6 } },
  trail: { name: 'Footprints', p: { length: 14, stride: .75, wander: .25, walkers: 1, seed: 1, color: '#c9d0d6', depth: .09, drag: .5, age: .15 } },
@@ -482,12 +440,7 @@ const builders = {
   const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: p.color, roughness: .9 })); m.castShadow = m.receiveShadow = true; o.add(m);
  },
  person(o, p) { p.who = whoOf(p.who); addPerson(o, p.who, p.pose, p.mirror, 0, 0, 0, 1, p.tone); },
- group(o, p) {
-  for (const [w, x, z, r = 0, sc = 1] of GROUPS[p.variant] ?? []) {
-   if (w !== 'tree') { const m = mem(w); addPerson(o, m.who, m.pose, m.mirror, x, z, r, sc * p.scale, p.tone); continue; }
-   const t = new THREE.Group(); t.position.set(x, 0, z); o.add(t); t.updateMatrixWorld(true); builders.trees(t, { ...KIND.trees.p, preset: 'Ash Large', count: 1, scale: .5 * sc, seed: 3 + x * 7 | 0 });
-  }
- },
+
  model(o, p) {
   const src = MODELS.get(p.asset);
   if (!src) { const m = new THREE.Mesh(new THREE.BoxGeometry(.5, 1.7, .5).translate(0, .85, 0), new THREE.MeshStandardMaterial({ color: '#555' })); return o.add(m); } // placeholder until the file is imported
@@ -586,7 +539,7 @@ const builders = {
   carve();
  },
 };
-const clear = o => o.children.slice().forEach(c => { o.remove(c); if (['model', 'person', 'group'].includes(o.userData.kind)) return; for (const t of [c.material.normalMap, c.material.aoMap]) t?.userData.own && t.dispose(); c.material.dispose(); if (o.userData.kind !== 'trees') c.geometry.dispose(); });
+const clear = o => o.children.slice().forEach(c => { o.remove(c); if (['model', 'person'].includes(o.userData.kind)) return; for (const t of [c.material.normalMap, c.material.aoMap]) t?.userData.own && t.dispose(); c.material.dispose(); if (o.userData.kind !== 'trees') c.geometry.dispose(); });
 function build(o) {
  clear(o); o.updateMatrixWorld(true); builders[o.userData.kind](o, o.userData.p); lodP = null; dirty('scene'); refreshMarks(); warmBVH();
 }
@@ -607,6 +560,7 @@ function warmBVH() {
 }
 const ground = o => o.position.y = H(o.position.x, o.position.z);
 function addObj(kind, p = {}, pos = [0, 0, -10], rot = 0, scale = 1, uid = ++uidN) {
+ if (kind === 'group') { kind = 'person'; p = { tone: p.tone ?? 0 }; } // arrangements are gone: an old file's group layer loads as one person
  const o = new THREE.Group(); o.userData = { kind, p: { ...KIND[kind].p, ...p }, uid }; uidN = Math.max(uidN, uid);
  o.name = KIND[kind].name + ' ' + (objs.children.filter(c => c.userData.kind === kind).length + 1);
  o.position.set(pos[0], 0, pos[2]); o.rotation.y = rot; o.scale.setScalar(scale); objs.add(o); ground(o); build(o); outline(); return o;
@@ -853,10 +807,7 @@ function objPanel() {
    objGui.add(p, 'height', .8, 2.1, .01).name('Height'); objGui.add(p, 'pose', ['stand', 'walk', 'hand in hand']).name('Pose'); objGui.add(p, 'coat', ['coat', 'long coat', 'dress']).name('Clothing');
    objGui.add(p, 'hat').name('Hat'); objGui.add(p, 'scarf').name('Scarf'); objGui.addColor(p, 'color').name('Colour');
   }, person: () => {
-   objGui.add({ e: () => editPose(sel) }, 'e').name('Pose…'); objGui.add(p, 'who', PEOPLE).name('Person'); objGui.add(p, 'pose', POSES).name('Pose'); objGui.add(p, 'mirror').name('Mirror'); objGui.add(p, 'tone', 0, 1, .01).name('Clothing darkness');
-  }, group: () => {
-   objGui.add(p, 'variant', Object.keys(GROUPS)).name('Arrangement'); objGui.add(p, 'scale', .5, 1.3, .01).name('People size'); objGui.add(p, 'tone', 0, 1, .01).name('Clothing darkness');
-   objGui.add({ s: () => explode(sel) }, 's').name('Separate into single people');
+   objGui.add({ e: () => editPose(sel) }, 'e').name('Pose…'); objGui.add(p, 'who', { Woman: 'woman', Man: 'man', Child: 'child' }).name('Figure'); objGui.add(p, 'pose', POSES).name('Pose'); objGui.add(p, 'mirror').name('Mirror'); objGui.add(p, 'tone', 0, 1, .01).name('Clothing darkness');
   }, model: () => {
    objGui.add(p, 'asset', [...MODELS.keys()]).name('Model'); objGui.add(p, 'scale', .01, 10, .01).name('Scale');
    if (modelRig(p.asset)) { objGui.add({ e: () => editPose(sel) }, 'e').name('Pose…'); objGui.add(p, 'pose', { 'As modelled': '', ...POSES }).name('Pose'); objGui.add(p, 'mirror').name('Mirror'); }
@@ -897,7 +848,7 @@ const dup = o => { if (!o?.userData.kind) return; select(addObj(o.userData.kind,
 // ---------- scene presets ----------
 const SCENES = {
  'Return Home': { s: {}, cam: [0, 1.4, 4, .8, 1.1, -15], objs: [
-  ['group', { variant: 'Parent and child walking', tone: .95 }, [.4, 0, -14], Math.PI], ['scatter', { count: 400, width: 40, depth: 25 }, [0, 0, -20], 0],
+  ['person', { who: 'woman', pose: 'walk_hold_r', tone: .95 }, [.4, 0, -14], Math.PI], ['person', { who: 'child', pose: 'walk_hold_l', tone: .95 }, [1.02, 0, -14], Math.PI], ['scatter', { count: 400, width: 40, depth: 25 }, [0, 0, -20], 0],
   ['trail', { length: 17, walkers: 2, wander: .15 }, [.8, 0, 2.2], 0],
   ['trees', { preset: 'Ash Small', count: 7, width: 140, depth: 30 }, [10, 0, -110]], ['trees', { preset: 'Oak Medium', scale: .4 }, [-28, 0, -62]],
   ['trees', { preset: 'Pine Medium', leaves: true, count: 16, width: 120, depth: 26, vary: .4, seed: 3, scale: .45 }, [-22, 0, -96]], ['trees', { preset: 'Pine Large', leaves: true, count: 5, width: 140, depth: 20, vary: .35, seed: 8, scale: .45 }, [8, 0, -128]],
@@ -1070,7 +1021,7 @@ async function editPose(o) {
  const s = o.userData.kind === 'person' ? await personPose(p, live) : await modelPose(p.asset, p, live);
  if (s) { live(o.userData.kind === 'person' ? { who: s.who, pose: s.pose, mirror: s.mirror, tone: s.tone } : { pose: s.pose, mirror: s.mirror, scale: s.scale }); commit(); objPanel(); }
 }
-POSEP.then(L => { for (const k in POSES) delete POSES[k]; L.poses.forEach(p => POSES[p.name] = p.id); rebuildPeople(); objPanel(); }).catch(e => fail('Could not load the pose library: ' + e.message));
+POSEP.then(L => { for (const k in POSES) delete POSES[k]; L.poses.forEach(p => POSES[p.name] = p.id); rebuildPeople(); objPanel(); if (curTool === 'people') toolUI(); }).catch(e => fail('Could not load the pose library: ' + e.message));
 // bundled assets, if present: { textures: { snow: { map, normalMap, roughnessMap }, ... }, models: { name: file } }, paths relative to assets/
 fetch('assets/manifest.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : {}).then(m => {
  for (const [slot, chs] of Object.entries(m.textures || {})) for (const [ch, u] of Object.entries(chs)) TEX[slot] && setTex(slot, ch, 'assets/' + u);
@@ -1171,7 +1122,7 @@ function endTool() {
 function begin(t, tn, h) { endTool(); if (mode !== 'edit') setMode('edit'); tool = t; curTool = tn; toolUI(); hint(h); }
 // click-to-place: a half-transparent copy follows the snow under the pointer
 function startPlace(kind, p, rot = 0) {
- begin({ type: 'place', kind, p, rot }, kind === 'group' || kind === 'person' ? 'people' : 'place', 'Click to place · R turns the next one 45° · Space-drag pans · V to stop');
+ begin({ type: 'place', kind, p, rot }, kind === 'person' ? 'people' : 'place', 'Click to place · R turns the next one 45° · Space-drag pans · V to stop');
  const g = tool.ghost = new THREE.Group(); g.userData = { kind, p: { ...KIND[kind].p, ...p } }; g.rotation.y = rot; g.visible = false; g.position.set(...near()); ground(g); scene.add(g); build(g);
  if (kind !== 'model') g.traverse(c => c.material && (c.material = Object.assign(c.material.clone(), { transparent: true, opacity: .5, depthWrite: false }))); // own copies: people/trees share materials with every placed copy
 }
@@ -1210,9 +1161,6 @@ const BRUSHES0 = [
  { name: 'Grass patch', kind: 'place', obj: 'scatter', p: {} },
  { name: 'Reed bed', kind: 'place', obj: 'scatter', p: { type: 'reeds', count: 500, width: 12, depth: 6 } },
  { name: 'Rock pile', kind: 'place', obj: 'scatter', p: { type: 'rocks', count: 40, width: 6, depth: 6 } },
- { name: 'Walking figure', kind: 'place', obj: 'figure', p: {}, rot: Math.PI },
- { name: 'Standing figure', kind: 'place', obj: 'figure', p: { pose: 'stand', coat: 'long coat', hat: true }, rot: Math.PI },
- { name: 'Child', kind: 'place', obj: 'figure', p: { height: 1.15, color: '#5a2a24' }, rot: Math.PI },
  { name: 'Fallen log', kind: 'place', obj: 'prop', p: { type: 'fallen log' } },
  { name: 'Tree stump', kind: 'place', obj: 'prop', p: { type: 'tree stump' } },
  { name: 'Woodpile', kind: 'place', obj: 'prop', p: { type: 'woodpile' } },
@@ -1238,7 +1186,7 @@ let BRUSHES = [...BRUSHES0, ...JSON.parse(localStorage.getItem('fs-brushes') || 
 const PLK = ['trees', 'scatter', 'figure', 'person', 'prop'], painted = o => isBL(o) && !!o.userData.p.pts, placed = o => PLK.includes(o?.userData?.kind) && !o.userData.p.pts, applyMode = () => curTool === 'move' && placed(sel);
 const catOf = b => b.kind === 'sculpt' || b.kind === 'place' ? b.kind : 'paint', cat = () => curTool === 'sculpt' || curTool === 'place' ? curTool : applyMode() ? 'place' : 'paint';
 const B = Object.fromEntries(['paint', 'sculpt', 'place'].map(c => [c, structuredClone(BRUSHES0.find(b => catOf(b) === c))])), br = () => B[cat()];
-const ER = { what: 'Trees & cover' }, TRL = { walkers: 1, stride: .75, depth: .09, drag: .5, wander: .25, age: .15 }, PP = { variant: 'Mother and child', who: 'woman', pose: 'stand', mirror: false, tone: 0, scale: 1 }; let PL = ['trees', {}, 0];
+const ER = { what: 'Trees & cover' }, TRL = { walkers: 1, stride: .75, depth: .09, drag: .5, wander: .25, age: .15 }, PP = { who: 'woman', pose: 'stand', mirror: false, tone: 0 }; let PL = ['trees', {}, 0];
 function startPaint() { if (sel?.userData.p.pts) B.paint = brushFrom(sel); setTool('brush'); }
 const LOOK = { trees: ['preset', 'scale', 'vary', 'lean', 'twigs', 'snow', 'bark', 'leaves', 'leaf'], scatter: ['type', 'scale', 'snow', 'color'] };
 const brushLook = b => { const d = KIND[b.kind].p, q = { ...Object.fromEntries(LOOK[b.kind].map(k => [k, b[k] ?? d[k]])) }; if (b.kind === 'trees') q.preset = b.species; return q; };
@@ -1306,7 +1254,9 @@ function num(label, o, k, min, max, step, unit = '', cb) {
  l.onpointerdown = e => { l.setPointerCapture(e.pointerId); let x = e.clientX, v = +o[k]; l.onpointermove = m => { v += (m.clientX - x) / 3 * step * (m.shiftKey ? 10 : 1); x = m.clientX; set(v); }; l.onpointerup = l.onpointercancel = () => l.onpointermove = null; }; // Shift = 10x
  return mk('span', { className: 'f' }, [l, i, unit ? mk('em', { textContent: unit }) : '']);
 }
-function choose(label, o, k, opts, cb) { const sl = mk('select'); opts.forEach(v => sl.append(mk('option', { value: v, textContent: v }))); sl.value = o[k]; sl.onchange = () => { o[k] = sl.value; cb?.(o[k]); }; return mk('span', { className: 'f' }, [label ? mk('label', { textContent: label }) : '', sl]); }
+// opts: a list of values, or { label: value }
+function choose(label, o, k, opts, cb) { const sl = mk('select'); (Array.isArray(opts) ? opts.map(v => [v, v]) : Object.entries(opts)).forEach(([t, v]) => sl.append(mk('option', { value: v, textContent: t }))); sl.value = o[k]; sl.onchange = () => { o[k] = sl.value; cb?.(o[k]); }; return mk('span', { className: 'f' }, [label ? mk('label', { textContent: label }) : '', sl]); }
+const chk = (label, o, k, cb) => { const i = mk('input', { type: 'checkbox', checked: !!o[k] }); i.onchange = () => { o[k] = i.checked; cb?.(o[k]); }; return mk('label', { className: 'f' }, [i, label]); };
 const btn = (t, fn, on, title = '') => { const b = mk('button', { textContent: t, title, onclick: fn }); b.classList.toggle('on', !!on); return b; };
 const grp = (...b) => mk('span', { className: 'grp' }, b), dim = t => mk('span', { className: 'd', textContent: t });
 // prop palette icons: line drawings in a 100x100 box, ground at y 82
@@ -1316,14 +1266,6 @@ function thumb(b, px = 92) {
  if (b.kind === 'sculpt') { const g = x.createRadialGradient(m, m, 0, m, m, m * .9); g.addColorStop(0, '#e8e8e8'); g.addColorStop(Math.max(.01, h * .98), '#e8e8e8'); g.addColorStop(1, 'rgba(232,232,232,0)'); x.fillStyle = g; x.fillRect(0, 0, px, px); x.fillStyle = '#1b1b1b'; x.font = `bold ${px * .32}px sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText({ raise: '+', lower: '−', smooth: '≈', flatten: '=' }[b.mode], m, m); return c; }
  if (b.kind === 'place' && b.obj === 'prop') { x.scale(px / 100, px / 100); x.strokeStyle = '#d8d8d8'; x.lineWidth = 3.4; x.lineCap = x.lineJoin = 'round'; x.stroke(new Path2D(PICON[b.p.type] ?? PICON.boulder)); return c; }
  if (b.kind === 'place') { const p = b.p; return thumb(b.obj === 'trees' ? { name: b.name, kind: 'trees', size: p.count > 1 ? Math.min(14, 4 + p.count / 3) : 1, spacing: p.count > 1 ? 2.4 : 9, hard: 60, scale: p.scale } : b.obj === 'scatter' ? { name: b.name, kind: 'scatter', type: p.type, size: 4, spacing: .5, hard: 30 } : { name: b.name, members: [['p', 0, 0, 0, (p.height ?? 1.75) / 1.75]] }, px); }
- if (b.members) { // people arrangement, front view
-  for (const [w, mx, mz, , sc = 1] of [...b.members].sort((p, q) => q[2] - p[2])) {
-   const cx = m + mx * px * .16, by = px * .82 - mz * px * .025, hh = px * .5 * sc * (1 - mz * .03); x.strokeStyle = x.fillStyle = w === 'tree' ? '#8a8a8a' : '#e6e6e6';
-   if (w === 'tree') { x.lineWidth = px * .03; x.beginPath(); x.moveTo(cx, by); x.lineTo(cx, by - px * .62); for (let i = 1; i < 5; i++) { const y = by - px * .12 * i; x.moveTo(cx, y); x.lineTo(cx - px * .1, y - px * .1); x.moveTo(cx, y); x.lineTo(cx + px * .1, y - px * .1); } x.stroke(); continue; }
-   x.beginPath(); x.arc(cx, by - hh * .92, hh * .08, 0, 7); x.fill(); x.fillRect(cx - hh * .1, by - hh * .82, hh * .2, hh * .45); x.fillRect(cx - hh * .08, by - hh * .4, hh * .07, hh * .4); x.fillRect(cx + hh * .01, by - hh * .4, hh * .07, hh * .4);
-  }
-  return c;
- }
  const n = b.kind === 'trees' ? Math.max(1, Math.min(34, Math.round(b.size * b.size / (b.spacing * b.spacing) * 1.3))) : Math.min(90, Math.round(b.size * b.size / (b.spacing * b.spacing) * .5) + 12);
  const P = []; for (let t = 0; t < 400 && P.length < n; t++) { const a = r() * 6.283, d = Math.sqrt(r()); if (d > h && r() > sstep(1, h, d)) continue; P.push([m + Math.cos(a) * d * m * .78, m + Math.sin(a) * d * m * .55 + px * .1]); }
  P.sort((p, q) => p[1] - q[1]).forEach(([px_, py]) => {
@@ -1380,7 +1322,9 @@ function renderBrushes(which) {
  $('bFoot').style.display = which === 'people' ? 'none' : ''; $('pBS').style.display = which === 'people' ? 'none' : '';
  if (which !== 'people') { renderGrid(); ['bSave', 'bRen', 'bDel'].forEach(i => $(i).style.display = applyMode() ? 'none' : ''); if (applyMode()) return $('pBS').style.display = 'none'; return bsUI(); }
  const el = $('brushes'); el.innerHTML = '';
- Object.entries(GROUPS).forEach(([name, members]) => { const t = mk('div', { className: 'bt' + (PP.variant === name ? ' on' : ''), title: name }, [thumb({ name, members }), mk('span', { textContent: name })]); t.onclick = () => { PP.variant = name; setTool('people'); }; el.append(t); });
+ const L = poseLib(), go = () => { setTool('people'); renderBrushes('people'); };
+ el.append(mk('div', { className: 'pfig' }, PEOPLE.map(w => { const b = mk('button', { className: PP.who === w ? 'on' : '', textContent: w[0].toUpperCase() + w.slice(1) }); b.onclick = () => { PP.who = w; go(); }; return b; })));
+ for (const q of L?.poses ?? []) { const cv = mk('canvas', { width: 128, height: 128 }), t = mk('div', { className: 'bt' + (PP.pose === q.id ? ' on' : ''), title: `${q.name} · ${q.cat}` }, [cv, mk('span', { textContent: q.name })]); drawPose(cv, q.id, { mirror: PP.mirror }); t.onclick = () => { PP.pose = q.id; go(); }; t.ondblclick = () => personPose(PP).then(s => s && (Object.assign(PP, s), go())); el.append(t); }
 }
 $('bNew').onclick = () => applyMode() ? newBR({ name: sel.name, kind: 'place', obj: sel.userData.kind, p: structuredClone(sel.userData.p), rot: 0 }, 'Save the selected object as a preset') : newBR();
 $('bSave').onclick = () => { const i = BRUSHES.findIndex(x => x.name === br().name); if (i < 0 || !BRUSHES[i].custom) return newBR(br(), 'Built-in preset: save your version as'); BRUSHES[i] = { ...structuredClone(br()), custom: true }; saveBR(); renderGrid(); hint(`Saved “${br().name}”`); };
@@ -1397,7 +1341,7 @@ function optsUI() {
  O.innerHTML = ''; add(mk('span', { className: 'ti', innerHTML: document.querySelector(`#tools [data-t="${t}"]`).innerHTML + TNAME[t] }));
  if (t === 'move') add(grp(...[['translate', 'Move', 'G'], ['rotate', 'Rotate', 'R'], ['scale', 'Scale', 'S']].map(([m, l, k]) => btn(l, () => { tc.setMode(m); tc.showY = tc.camera !== tcam || m !== 'translate'; optsUI(); }, tc.mode === m, k))), btn('Duplicate', () => dup(sel), 0, 'Ctrl J'), btn('Delete', () => { del(sel); commit(); }, 0, 'Del'), dim(sel ? 'Drag the gizmo, or use the Properties panel' : 'Click an object or a layer to select it'));
  if (t === 'place') { add(choose('Preset', { v: B.place.name }, 'v', BRUSHES.filter(x => x.kind === 'place').map(x => x.name), v => useBrush(BRUSHES.find(x => x.name === v))), ...(MODELS.size ? [choose('Model', { m: '' }, 'm', ['', ...MODELS.keys()], v => v && startPlace('model', { asset: v }, Math.PI))] : []), dim('Click in any view · R turns it · V to stop')); }
- if (t === 'people') add(choose('Arrangement', PP, 'variant', Object.keys(GROUPS), () => setTool('people')), num('Size', PP, 'scale', .5, 1.3, .01, '×', () => setTool('people')), num('Clothing darkness', PP, 'tone', 0, 1, .05, '', () => setTool('people')), mk('span', { className: 'd', textContent: '|' }), btn('Place one person…', async () => { const s = await personPose(PP); if (s) { Object.assign(PP, s); startPlace('person', { who: s.who, pose: s.pose, mirror: s.mirror, tone: s.tone }, Math.PI); } }));
+ if (t === 'people') { const go = () => { setTool('people'); renderBrushes('people'); }; add(choose('Figure', PP, 'who', { Woman: 'woman', Man: 'man', Child: 'child' }, go), choose('Pose', PP, 'pose', POSES, go), chk('Mirror', PP, 'mirror', go), num('Clothing darkness', PP, 'tone', 0, 1, .05, '', go), btn('Pose…', async () => { const s = await personPose(PP); if (s) { Object.assign(PP, s); go(); } }, 0, 'Pick from the pose browser'), dim('Click to place · R turns it · V to stop')); }
  if (t === 'brush' || t === 'sculpt' || t === 'move' && painted(sel)) {
   const ch = mk('button', { className: 'chip', title: 'Brush presets panel' }, [thumb(b, 48), b.name]); if (t === 'move') return add(ch, btn('Paint more', startPaint), dim('Brush settings are in the right panel')); ch.onclick = () => $('pBrush').classList.remove('closed'); add(ch, num('Size', b, 'size', 1, 80, .5, 'm', () => bsGui?.controllersRecursive().forEach(c => c.updateDisplay())), num('Hardness', b, 'hard', 0, 100, 1, '%', re));
   if (t === 'sculpt') add(choose('Mode', b, 'mode', ['raise', 'lower', 'smooth', 'flatten']), num('Strength', b, 'strength', 1, 100, 1, '%'));
@@ -1417,7 +1361,7 @@ function toolUI() {
  optsUI();
 }
 function setTool(t) {
- ({ move: endTool, place: () => startPlace(B.place.obj, structuredClone(B.place.p), B.place.rot ?? 0), people: () => startPlace('group', { variant: PP.variant, scale: PP.scale, tone: PP.tone }, Math.PI),
+ ({ move: endTool, place: () => startPlace(B.place.obj, structuredClone(B.place.p), B.place.rot ?? 0), people: () => startPlace('person', { who: PP.who, pose: PP.pose, mirror: PP.mirror, tone: PP.tone }, Math.PI),
   brush: () => startBrush('brush'), erase: () => startBrush('erase'), sculpt: () => startBrush('sculpt'), trail: () => startDraw(),
   focus: () => { if (view !== 'cam' && view !== 'split') setView('split'); $('fpick').click(); curTool = 'focus'; toolUI(); },
   cam: () => { endTool(); if (mode === 'edit') setView('cam'); curTool = 'cam'; toolUI(); } })[t]();

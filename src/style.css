@@ -102,3 +102,6 @@ main{grid-row:3;background:#262626}#frame{box-shadow:0 0 0 1px #111,0 12px 40px 
 .pdO{display:flex;flex-direction:column;gap:8px}.po{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#c8c8c8}
 .po input[type=number]{width:70px;padding:3px 5px;background:#1d1d1d;border:1px solid #474747;border-radius:3px;color:var(--text);font:inherit}.po input[type=range]{width:120px}
 .seg{display:flex;border:1px solid #474747;border-radius:3px;overflow:hidden}.seg button{padding:3px 9px;border:0;border-radius:0;background:#1d1d1d;color:#c8c8c8;font:inherit;cursor:pointer}.seg button+button{border-left:1px solid #474747}.seg button.on{background:#3d4f66;color:#fff}
+.f input[type=checkbox]{width:auto;margin:0}
+.pfig{grid-column:1/-1;display:flex;gap:3px;margin-bottom:3px}.pfig button{flex:1;padding:4px 0;background:#2a2a2a;border:1px solid #444;color:var(--dim);border-radius:2px;font:inherit;cursor:pointer}.pfig button:hover{color:var(--text)}.pfig button.on{border-color:var(--acc);color:var(--text);background:#2f3a48}
+#brushes .bt canvas{width:64px;height:64px}
