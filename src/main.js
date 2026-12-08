@@ -99,7 +99,7 @@ ctlE.target.set(0, 2, -20); ctlT.target.set(0, 0, -20); Object.assign(ctlT, { en
 ctlE.enableDamping = ctlC.enableDamping = ctlT.enableDamping = true; ctlC.enabled = ctlT.enabled = false;
 const tc = new TransformControls(ecam, sL); overlay.add(tc.getHelper());
 const live = () => mode === 'edit' && S.render.live && view === 'cam', traced = () => mode === 'render' || live();
-let wake = 0, active = ecam, mode = 'edit', pt = null, sel = null, view = '3d', prevView = '3d', VP = { L: [0, 0, 1, 1] }, guides = false, uidN = 0;
+let wake = 0, active = ecam, mode = 'edit', pt = null, sel = null, view = '3d', prevView = '3d', VP = { L: [0, 0, 1, 1] }, guides = false, uidN = 0, selT = -1; // selT: the single tree picked inside the selected Trees layer, -1 = the whole layer
 
 // ---------- terrain ----------
 // snow, 3 × 2048² procedural maps. snowN (tile 3 m, 1.5 mm/texel): wind ripples/sastrugi (normTex lows, upsampled) + clumps + grains.
@@ -417,7 +417,7 @@ function wellGeo(W, con, k, seed, inv) {
 const builders = {
  trees(o, p) {
   const hw = (REAL[p.preset] ?? 12) * p.scale, hq = hw < 3 ? 10 : 2, hh = Math.abs(p.scale - 1) > .15 && p.scale > 0 ? Math.max(.2, Math.round(hw * hq) / hq) : 0;
-  const r = mul(p.seed * 999 + 7), N = p.pts?.length ?? p.count, V = Math.min(N, /^Pine/.test(p.preset) ? 6 : 16), G = [...Array(V)].map((_, i) => treeGeo(p.preset, p.seed + i * 17, p.twigs, p.snow, TEX.bark.map || scanBark(p.preset.split(' ')[0]) ? null : new THREE.Color(p.bark === KIND.trees.p.bark && /^(Aspen|Beech|Hornbeam)/.test(p.preset) ? p.preset[0] === 'A' ? '#d9d5cc' : '#a7a59e' : p.bark), hh)), M = G.map(() => []), Mn = G.map(() => []),
+  const r = mul(p.seed * 999 + 7), N = p.pts?.length ?? p.count, V = Math.min(Math.max(N, 1 + (p.pts?.reduce((m, t) => Math.max(m, t[6] ?? -1), -1) ?? -1)), /^Pine/.test(p.preset) ? 6 : 16), G = [...Array(V)].map((_, i) => treeGeo(p.preset, p.seed + i * 17, p.twigs, p.snow, TEX.bark.map || scanBark(p.preset.split(' ')[0]) ? null : new THREE.Color(p.bark === KIND.trees.p.bark && /^(Aspen|Beech|Hornbeam)/.test(p.preset) ? p.preset[0] === 'A' ? '#d9d5cc' : '#a7a59e' : p.bark), hh)), M = G.map(() => []), Mn = G.map(() => []),
    HN = G.map(g => (hh ? hh / p.scale : REAL[p.preset] ?? 12) / (g.b.boundingBox ?? (g.b.computeBoundingBox(), g.b.boundingBox)).max.y);
   if (!N) return;
   const bt = scanBark(p.preset.split(' ')[0]) || barkTex(p.preset.split(' ')[0]), bark = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, map: bt.c, normalMap: bt.n, normalScale: new THREE.Vector2(bt.s, bt.s), ...(bt.a && { aoMap: bt.a, roughnessMap: bt.a, roughness: 1 }), ...(/^Pine/.test(p.preset) && { color: new THREE.Color().setRGB(.92, 1.01, 1.17) }) /* scan is tan-pink; pine bark is grey-brown (~#524840) */, ...TEX.bark });
@@ -425,18 +425,21 @@ const builders = {
   const leaf = p.leaves && new THREE.MeshPhysicalMaterial({ userData: { leaf: /^(Pine|Spruce|Fir)/.test(p.preset) }, color: p.leaf, map: G[0].map, ...(G[0].map?.userData.nor && { normalMap: G[0].map.userData.nor, normalScale: new THREE.Vector2(.8, .8) }), alphaTest: /^Pine/.test(p.preset) ? .35 : .5, side: THREE.DoubleSide, roughness: .85, vertexColors: !!G[0].l?.attributes.color, sheen: .4, sheenRoughness: .6, sheenColor: '#8a9a5c' }), rc = mul(p.seed * 13 + 1);
   const inv = o.matrixWorld.clone().invert(), q = new THREE.Quaternion(), v = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), W = [], rk = mul(p.seed * 7 + 3),
    C = !p.pts && N > 3 && ((n, g = Math.sqrt(p.width * p.depth / n) * .55, A = []) => { for (let t = 0; A.length < n && t < n * 30; t++) { const c = [(rk() - .5) * p.width, (rk() - .5) * p.depth]; if (A.every(a => Math.hypot(a[0] - c[0], a[1] - c[1]) > g)) A.push(c); } return A.length ? A : [[0, 0]]; })(Math.ceil(N / 3.5)); // conifers grow in clumps: a dominant tree + smaller ones
+  const T = []; // per tree [x, z, size, turn, lean dir, lean, shape, jx, jy, jz] (local): frozen into p.pts on the first single-tree edit, then read back instead of the random draws
   for (let i = 0; i < N; i++) {
-   const c = C && (i < C.length || rk() > .22) && C[i % C.length], ca = rk() * 6.283, cd = .8 + rk() ** 1.7 * 6; // ~1/5 stand alone between clumps
+   const f = p.pts?.[i]?.length > 2 && p.pts[i], c = C && (i < C.length || rk() > .22) && C[i % C.length], ca = rk() * 6.283, cd = .8 + rk() ** 1.7 * 6; // ~1/5 stand alone between clumps
    v.set(...(p.pts ? [p.pts[i][0], 0, p.pts[i][1]] : c ? (r(), r(), i < C.length ? [c[0], 0, c[1]] : [c[0] + Math.cos(ca) * cd, 0, c[1] + Math.sin(ca) * cd]) : [(r() - .5) * p.width, 0, (r() - .5) * p.depth])).applyMatrix4(o.matrixWorld); v.y = H(v.x, v.z) - .08; const wx = v.x, wz = v.z; v.applyMatrix4(inv);
-   const sc = p.scale * HN[i % V] * (1 + (r() * 2 - 1) * p.vary) * (c && i >= C.length ? .45 + rk() * .5 : 1), la = r() * 6.283, lt = (r() * 2 - 1) * p.lean * D2R, bb = G[i % V].b.boundingBox; W.push([wx, wz, sc * Math.max(bb.max.x, -bb.min.x, bb.max.z, -bb.min.z), sc * bb.max.y]);
-   q.setFromAxisAngle(Y, r() * 6.283).premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(Math.cos(la), 0, Math.sin(la)), lt));
-   M[i % V].push(new THREE.Matrix4().compose(v, q, new THREE.Vector3(sc * (.9 + r() * .2), sc * (.85 + r() * .3), sc * (.9 + r() * .2)))); if (Math.hypot(wx - pcam.position.x, wz - pcam.position.z) < 35) Mn[i % V].push(M[i % V].at(-1)); // close enough to photograph: real snow clumps
+   const s = f ? f[6] % V : i % V, k = f ? f[2] : (1 + (r() * 2 - 1) * p.vary) * (c && i >= C.length ? .45 + rk() * .5 : 1), sc = p.scale * HN[s] * k, la = f ? f[4] : r() * 6.283, lt = f ? f[5] : (r() * 2 - 1) * p.lean * D2R, ro = f ? f[3] : r() * 6.283, j = f ? f.slice(7, 10) : [.9 + r() * .2, .85 + r() * .3, .9 + r() * .2], bb = G[s].b.boundingBox;
+   W.push([wx, wz, sc * Math.max(bb.max.x, -bb.min.x, bb.max.z, -bb.min.z), sc * bb.max.y]); T.push([v.x, v.z, k, ro, la, lt].map((x, n) => +x.toFixed(n < 2 ? 3 : 5)).concat(s, j.map(x => +x.toFixed(4))));
+   q.setFromAxisAngle(Y, ro).premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(Math.cos(la), 0, Math.sin(la)), lt));
+   M[s].push(new THREE.Matrix4().compose(v, q, new THREE.Vector3(sc * j[0], sc * j[1], sc * j[2]))); if (Math.hypot(wx - pcam.position.x, wz - pcam.position.z) < 35) Mn[s].push(M[s].at(-1)); // close enough to photograph: real snow clumps
   }
   G.forEach((g, i) => [[g.b, bark], ...(g.t ? [[g.t, twigTex(p.preset.split(' ')[0], (p.snow ?? .5) > .05)]] : []), ...(g.s ? [[g.s, TSNOW ??= new THREE.MeshPhysicalMaterial({ color: '#f3f5f8', roughness: .85, sheen: .35, sheenRoughness: .7, sheenColor: '#dde8f3' })]] : []), ...(leaf ? [[g.l, leaf], ...(g.ls ? [[g.ls, LSM[p.leaf] ??= new THREE.MeshPhysicalMaterial({ userData: { leaf: 1 }, map: snowNeedleTex(p.leaf), alphaTest: .2, side: THREE.DoubleSide, roughness: .85, sheen: .35, sheenRoughness: .7, sheenColor: '#dde8f3' })]] : []), ...(g.sc ? [[g.sc, SCM ??= new THREE.MeshPhysicalMaterial({ color: '#f3f5f8', map: snowCardTex(), alphaTest: .5, side: THREE.DoubleSide, roughness: .85, sheen: .35, sheenRoughness: .7, sheenColor: '#dde8f3' }), Mn[i]]] : [])] : [])].forEach(([geo, mat, L = M[i]]) => {
    // editor-only LOD (the path tracer always gets the full trees): cards thinned and tubes/snow simplified past ~70 m at 50 mm
    if (!L.length) return; const C = (mat === bark || mat === leaf) && L.map(() => { const v = .84 + .3 * rc(), h = (rc() - .5) * .08; return new THREE.Color(v * (1 + h), v, v * (1 - h)); });
    lodInst(o, geo, mat, L, false, { k: 2, C, lod: mat.alphaTest ? cardLOD : null });
   }));
+  o.userData.T = T; o.userData.W = W;
   if (p.well ?? 1) wellGeo(W, /^(Pine|Spruce|Fir)/.test(p.preset), p.well ?? 1, p.seed * 31 + 3, inv).forEach((g, i) => g && o.add(Object.assign(new THREE.Mesh(g, i ? LITM : WELLM), { castShadow: !!i, receiveShadow: true })));
  },
  figure(o, p) {
@@ -794,37 +797,78 @@ const camSettled = () => { aimSun(); if (S.cam.af) applyCam(); if (S.snowfall.on
 ctlC.addEventListener('change', () => { dirty('cam'); });
 ctlC.addEventListener('end', () => { camSettled(); commit(); });
 tc.addEventListener('dragging-changed', e => ctlOn(!e.value));
-tc.addEventListener('objectChange', () => { const o = tc.object; if (o === pcam) { ctlC.target.copy(pcam.position).add(new THREE.Vector3(0, 0, -10).applyQuaternion(pcam.quaternion)); dirty('cam'); } else if (o) { ground(o); dirty('scene'); refreshMarks(); } objGui?.controllersRecursive().forEach(c => c.updateDisplay()); });
-tc.addEventListener('mouseUp', () => { const o = tc.object; if (['trees', 'trail', 'scatter', 'prop'].includes(o?.userData.kind)) build(o); if (o === pcam) camSettled(); commit(); });
+tc.addEventListener('objectChange', () => { const o = tc.object; if (o === pcam) { ctlC.target.copy(pcam.position).add(new THREE.Vector3(0, 0, -10).applyQuaternion(pcam.quaternion)); dirty('cam'); } else if (o === tpx) treeMove(); else if (o) { ground(o); dirty('scene'); refreshMarks(); } objGui?.controllersRecursive().forEach(c => c.updateDisplay()); });
+tc.addEventListener('mouseUp', () => { const o = tc.object === tpx ? sel : tc.object; if (['trees', 'trail', 'scatter', 'prop'].includes(o?.userData.kind)) build(o); if (o === pcam) camSettled(); commit(); });
 let down = null;
 $('frame').addEventListener('pointerdown', e => down = [e.clientX, e.clientY]);
 $('frame').addEventListener('pointerup', e => {
  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4 || tc.dragging || mode === 'render' || e.button || !pick(e)) return;
- let o = ray.intersectObjects(objs.children, true)[0]?.object; while (o && o.parent !== objs) o = o.parent; select(o || null);
+ const h = ray.intersectObjects(objs.children, true)[0]; let o = h?.object; while (o && o.parent !== objs) o = o.parent;
+ if (o?.userData.kind === 'trees' && (e.ctrlKey || e.metaKey || sel === o && selT >= 0)) return selectTree(o, nearT(o, h.point)); // Ctrl-click (Photoshop auto-select) or a click while inside the layer picks one tree
+ !o && selT >= 0 ? select(sel) : select(o || null);
 });
+$('frame').addEventListener('dblclick', e => { if (mode !== 'edit' || tool || !pick(e)) return; const h = ray.intersectObjects(objs.children, true)[0]; let o = h?.object; while (o && o.parent !== objs) o = o.parent; if (o?.userData.kind === 'trees') selectTree(o, nearT(o, h.point)); });
 function select(o) {
- const pv = PLK.includes(sel?.userData?.kind); sel = o; o && mode === 'edit' && !tool && !(o === pcam && active === pcam) ? tc.attach(o) : tc.detach(); outline(); objPanel(); if (curTool === 'move' && (pv || PLK.includes(o?.userData?.kind))) { if (painted(o)) B.paint = brushFrom(o); toolUI(); } else if (curTool === 'brush' && isBL(o)) bsUI(); refreshMarks(); if (!tool && mode === 'edit') hint(selHint());
+ selT = -1; const pv = PLK.includes(sel?.userData?.kind); sel = o; o && mode === 'edit' && !tool && !(o === pcam && active === pcam) ? tc.attach(o) : tc.detach(); outline(); objPanel(); if (curTool === 'move' && (pv || PLK.includes(o?.userData?.kind))) { if (painted(o)) B.paint = brushFrom(o); toolUI(); } else if (curTool === 'brush' && isBL(o)) bsUI(); refreshMarks(); if (!tool && mode === 'edit') hint(selHint());
+}
+// Single trees inside a Trees layer, the Photoshop way: a click picks the layer, Ctrl-click or double-click digs into one tree.
+// The first edit freezes the random layout into p.pts records (see builders.trees), so undo, autosave and reload carry it.
+let tT = 0; const tpx = new THREE.Object3D(), openT = new Set(); scene.add(tpx);
+const TCAP = p => /^Pine/.test(p.preset) ? 6 : 16, trec = (o, i) => o.userData.p.pts?.[i]?.length > 2 ? o.userData.p.pts[i] : o.userData.T[i];
+const nearT = (o, q) => o.userData.W.reduce((b, [x, z], i, W) => Math.hypot(x - q.x, z - q.z) < Math.hypot(W[b][0] - q.x, W[b][1] - q.z) ? i : b, 0);
+function freeze(o) { const p = o.userData.p; if (!p.pts?.every(t => t.length > 2)) p.pts = o.userData.T.map(t => t.slice()); p.count = p.pts.length; return p.pts; }
+const syncPx = o => { const [x, z] = o.userData.W[selT], t = trec(o, selT); tpx.position.set(x, H(x, z), z); tpx.rotation.set(0, t[3] + o.rotation.y, 0); tpx.scale.setScalar(1); tpx.userData.k = t[2]; };
+function selectTree(o, i) {
+ if (!o.userData.W?.[i]) return select(o); if (sel !== o) select(o); selT = i; openT.add(o.userData.uid); syncPx(o);
+ mode === 'edit' && !tool ? tc.attach(tpx) : tc.detach(); outline(); objPanel(); refreshMarks(); hint(`Tree ${i + 1} of ${o.userData.W.length} · drag to move · R turn · S size · Del removes · Esc back to the layer`);
+}
+const liveB = o => { if (performance.now() - tT > 110) { tT = performance.now(); build(o); } };
+function treeMove() { // gizmo on the proxy → the frozen record; the layer itself never moves
+ const o = sel, t = freeze(o)[selT]; tpx.rotation.x = tpx.rotation.z = 0; ground(tpx); o.updateMatrixWorld();
+ const v = o.worldToLocal(new V3(tpx.position.x, o.position.y, tpx.position.z)); t[0] = +v.x.toFixed(3); t[1] = +v.z.toFixed(3);
+ t[3] = +(tpx.rotation.y - o.rotation.y).toFixed(5); t[2] = +Math.max(.05, tpx.userData.k * (tpx.scale.x + tpx.scale.y + tpx.scale.z) / 3).toFixed(4); liveB(o);
+}
+function delTree(o, i) { const P = freeze(o); if (P.length < 2) { del(o); return commit(); } P.splice(i, 1); o.userData.p.count = P.length; build(o); select(o); commit(); }
+function cutTree(o, i, nm) { // Layer via Cut: the tree leaves the group as a one-tree layer at the same spot, same shape and size
+ const t = freeze(o).splice(i, 1)[0], w = o.localToWorld(new V3(t[0], 0, t[1])), n = addObj('trees', { ...structuredClone(o.userData.p), pts: [[0, 0, ...t.slice(2)]], count: 1 }, [w.x, 0, w.z], o.rotation.y, o.scale.x);
+ o.userData.p.count = o.userData.p.pts.length; n.name = nm ?? `${o.name} tree ${i + 1}`; return n;
+}
+function detachTree(o, i) { const n = cutTree(o, i); o.userData.p.pts.length ? build(o) : del(o); outline(); select(n); commit(); }
+function ungroupTrees(o) {
+ const N = o.userData.W?.length ?? 0; if (N < 2 || N > 50 && !confirm(`Split "${o.name}" into ${N} separate layers?`)) return;
+ freeze(o); const made = []; for (let i = N - 1; i >= 0; i--) made.push(cutTree(o, i, `${o.name} ${i + 1}`)); del(o); outline(); select(made[0]); commit(); hint(`Ungrouped into ${N} layers`);
+}
+function treePanel() {
+ const o = sel, cur = () => trec(o, selT), done = () => { build(o); syncPx(o); outline(); commit(); };
+ const m = { get size() { return cur()[2]; }, set size(v) { freeze(o)[selT][2] = v; liveB(o); }, get turn() { return Math.round(((cur()[3] / D2R) % 360 + 540) % 360 - 180); }, set turn(v) { freeze(o)[selT][3] = v * D2R; liveB(o); },
+  get lean() { return +(cur()[5] / D2R).toFixed(1); }, set lean(v) { freeze(o)[selT][5] = v * D2R; liveB(o); } };
+ objGui.add(m, 'size', .3, 2.5, .01).name('Size').onFinishChange(done); objGui.add(m, 'turn', -180, 180, 1).name('Turn °').onFinishChange(done); objGui.add(m, 'lean', -20, 20, .5).name('Lean °').onFinishChange(done);
+ objGui.add({ f: () => { const t = freeze(o)[selT]; t[6] = (t[6] + 1) % TCAP(o.userData.p); done(); } }, 'f').name('Another shape');
+ objGui.add({ f: () => detachTree(o, selT) }, 'f').name('Detach as own layer  (Ctrl+Shift+J)'); objGui.add({ f: () => delTree(o, selT) }, 'f').name('Delete tree  (Del)'); objGui.add({ f: () => select(o) }, 'f').name('Back to the layer  (Esc)');
 }
 // Layers panel: newest on top, eye toggles visibility, double-click renames
 const ICON = { trees: '♣', figure: '♟', person: '♟', group: '⚇', scatter: '⁂', trail: '∴', prop: '⌂', model: '◆', render: '◫' }, EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></svg>';
 function outline() {
- const items = [[pcam, 'Camera', 'render'], ...objs.children.slice().reverse().map(o => [o, o.name, o.userData.kind])];
- $('out').innerHTML = items.map(([o, n, k], i) => `<div class="it${o === sel ? ' sel' : ''}${o.visible ? '' : ' hid'}" data-i="${i}"><b class="eye" title="Show / hide">${i && o.visible ? EYE : ''}</b><i class="ic">${ICON[k] ?? '•'}</i><span title="Double-click to rename">${esc(n)}</span><em>${k}</em></div>`).join('');
+ const items = [[pcam, 'Camera', 'render', -1], ...objs.children.slice().reverse().flatMap(o => { const n = o.userData.kind === 'trees' ? o.userData.W?.length ?? 0 : 0, op = n > 1 && openT.has(o.userData.uid); return [[o, o.name, o.userData.kind, -1, n, op], ...(op ? [...Array(Math.min(n, 300))].map((_, j) => [o, `Tree ${j + 1}`, 'tree', j]) : [])]; })];
+ $('out').innerHTML = items.map(([o, n, k, j, c, op], i) => j >= 0 ? `<div class="it sub${o === sel && selT === j ? ' sel' : ''}${o.visible ? '' : ' hid'}" data-i="${i}"><b class="eye"></b><i class="ic">♣</i><span>${n}</span></div>`
+  : `<div class="it${o === sel ? selT >= 0 ? ' psel' : ' sel' : ''}${o.visible ? '' : ' hid'}" data-i="${i}"><b class="eye" title="Show / hide">${i && o.visible ? EYE : ''}</b>${c > 1 ? `<b class="tw" title="Show the trees">${op ? '▾' : '▸'}</b>` : ''}<i class="ic">${ICON[k] ?? '•'}</i><span title="Double-click to rename">${esc(n)}</span><em>${c > 1 ? c + ' trees' : k}</em></div>`).join('');
  $('out').querySelectorAll('.it').forEach(el => {
-  const o = items[+el.dataset.i][0], sp = el.querySelector('span');
-  el.onclick = e => { if (e.target.closest('.eye') && o !== pcam) { o.visible = !o.visible; dirty('scene'); refreshMarks(); outline(); } else if (!sp.isContentEditable) select(o); };
+  const [o, , , j] = items[+el.dataset.i], sp = el.querySelector('span');
+  if (j >= 0) { el.onclick = () => selectTree(o, j); return; }
+  el.onclick = e => { if (e.target.closest('.eye') && o !== pcam) { o.visible = !o.visible; dirty('scene'); refreshMarks(); outline(); } else if (e.target.closest('.tw')) { const u = o.userData.uid; openT.has(u) ? openT.delete(u) : openT.add(u); outline(); } else if (!sp.isContentEditable) select(o); };
   if (o !== pcam) sp.ondblclick = () => { sp.contentEditable = 'true'; sp.focus(); getSelection().selectAllChildren(sp); };
   sp.onblur = () => { sp.contentEditable = 'false'; o.name = sp.textContent.trim() || o.name; outline(); objPanel(); commit(); };
   sp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); sp.blur(); } };
  });
+ $('out').querySelector('.it.sub.sel')?.scrollIntoView({ block: 'nearest' });
 }
 
 // ---------- GUI ----------
 const gui = new GUI({ container: $('adj') }), sync = () => gui.controllersRecursive().forEach(c => c.updateDisplay());
 let objGui = null;
 function objPanel() {
- objGui?.destroy(); objGui = null; $('propT').textContent = sel ? (sel === pcam ? 'Camera' : sel.name) : ''; if (!sel) return;
- objGui = new GUI({ container: $('props') });
+ objGui?.destroy(); objGui = null; $('propT').textContent = sel ? (sel === pcam ? 'Camera' : sel.name + (selT >= 0 ? ` · Tree ${selT + 1}` : '')) : ''; if (!sel) return;
+ objGui = new GUI({ container: $('props') }); if (selT >= 0) return treePanel();
  const re = () => build(sel), rot = { get y() { return Math.round(sel.rotation.y / D2R); }, set y(v) { sel.rotation.y = v * D2R; } };
  if (sel === pcam) { objGui.add(pcam.position, 'y', .2, 60, .1).name('Height').onChange(() => dirty('cam')).onFinishChange(() => { camSettled(); commit(); }); return; }
  objGui.add(rot, 'y', -180, 180, 1).name('Rotation').onFinishChange(re);
@@ -1043,6 +1087,7 @@ fetch(AS + 'manifest.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : {
 addEventListener('keydown', e => {
  if (e.target.isContentEditable || e.target.closest?.('input,select,textarea,[contenteditable]')) return; const k = e.key.toLowerCase(), ctl = e.ctrlKey || e.metaKey, rp = e.repeat;
  if (ctl && (k === 'z' || k === 'y')) { e.preventDefault(); if (tool?.on) { const h0 = hi; cancelStroke(); if (hi === h0) return; } return undo(k === 'y' || e.shiftKey ? 1 : -1); } // mid-stroke: finish it, then undo takes it back
+ if (ctl && e.shiftKey && (k === 'g' || k === 'j') && mode === 'edit' && sel?.userData.kind === 'trees') { e.preventDefault(); if (!rp) k === 'g' ? ungroupTrees(sel) : selT >= 0 && detachTree(sel, selT); return; } // Photoshop: Ungroup, Layer via Cut
  if (ctl && { s: 1, o: 1, d: 1, j: 1, enter: 1 }[k]) { e.preventDefault(); if (rp) return; return k === 'enter' ? setMode(mode === 'render' ? 'edit' : 'render') : k === 'j' ? mode === 'edit' && sel && dup(sel) : k === 'd' ? select(null) : $(k === 's' ? e.altKey ? 'spOpen' : e.shiftKey ? 'save' : 'spSave' : 'load').click(); }
  if (ctl && (k === '0' || k === '=' || k === '+' || k === '-')) { e.preventDefault(); if (mode === 'render') { k === '0' ? rViewReset() : (rz = Math.min(16, Math.max(1, rz * (k === '-' ? 1 / 1.25 : 1.25))), rz === 1 && (rt = [0, 0]), rView()); } else if (k !== '0') { S.cam.focal = Math.round(Math.max(14, Math.min(300, S.cam.focal * (k === '-' ? 1 / 1.15 : 1.15)))); applyCam(); sync(); commit(); } return; }
  if (k === ' ' && mode === 'edit' && !e.repeat) { e.preventDefault(); return spacePan(true); }
@@ -1051,15 +1096,15 @@ addEventListener('keydown', e => {
  if ((e.code === 'BracketLeft' || e.code === 'BracketRight') && !ctl && mode === 'edit' && ['brush', 'erase', 'sculpt'].includes(curTool)) { e.preventDefault(); const b = curTool === 'erase' ? B.paint : br(), up = e.code === 'BracketRight'; e.shiftKey ? b.hard = Math.max(0, Math.min(100, b.hard + (up ? 10 : -10))) : b.size = +Math.max(1, Math.min(80, b.size * (up ? 1.15 : 1 / 1.15))).toFixed(1); if (tool?.at) ringAt(tool.at); bsGui?.controllersRecursive().forEach(c => c.updateDisplay()); return optsUI(); } // e.code: Shift turns [ into {
  if (tool?.type === 'place' && k === 'r' && !ctl) { if (rp) return; tool.rot += Math.PI / 4; tool.ghost.rotation.y = tool.rot; return; }
  if (e.key === 'F12') { e.preventDefault(); setMode('render'); }
- else if (e.key === 'Escape') tool?.on ? cancelStroke() : tool && (tool.type === 'focus' || tool.type === 'draw' && tool.target) ? endTool() : tool ? select(null) : mode === 'render' ? setMode('edit') : select(null);
+ else if (e.key === 'Escape') tool?.on ? cancelStroke() : tool && (tool.type === 'focus' || tool.type === 'draw' && tool.target) ? endTool() : tool ? select(null) : mode === 'render' ? setMode('edit') : selT >= 0 ? select(sel) : select(null);
  else if (k === 'shift') keys.add(k);
  else if (k.length === 1 && 'wasdqe'.includes(k) && !ctl && flyable()) { keys.add(k); e.preventDefault(); }
  else if (mode !== 'edit') return;
- else if ('1230'.includes(k) && k.length === 1) { setView({ 1: '3d', 2: 'top', 3: 'split', 0: 'cam' }[k]); select(sel); }
+ else if ('1230'.includes(k) && k.length === 1) { setView({ 1: '3d', 2: 'top', 3: 'split', 0: 'cam' }[k]); selT >= 0 ? selectTree(sel, selT) : select(sel); }
  else if (!ctl && !e.altKey && k === 'h') { if (rp) return; EV.on = !EV.on; evApply(); }
  else if (!ctl && !e.altKey && { v: 1, o: 1, y: 1, b: 1, e: 1, u: 1, p: 1, t: 1, i: 1, c: 1 }[k]) rp || setTool({ v: 'move', o: 'place', y: 'people', b: 'brush', e: 'erase', u: 'sculpt', p: 'trail', t: 'trail', i: 'focus', c: 'cam' }[k]);
  else if (k === 'g' || k === 'r' || k === 's') { tc.setMode({ g: 'translate', r: 'rotate', s: 'scale' }[k]); tc.showY = tc.camera !== tcam || tc.mode !== 'translate'; optsUI(); }
- else if (k === 'x' || e.key === 'Delete' || e.key === 'Backspace') { if (!rp && sel && sel !== pcam) { del(sel); commit(); } }
+ else if (k === 'x' || e.key === 'Delete' || e.key === 'Backspace') { if (!rp && sel && sel !== pcam) selT >= 0 ? delTree(sel, selT) : (del(sel), commit()); }
  else if (k === 'd' && e.shiftKey) rp || dup(sel);
  else if (k === 'f' && sel && sel !== pcam) { const { x, z } = sel.position; if (active === ecam) ctlE.target.copy(sel.position); else if (active === tcam) { ctlT.target.set(x, 0, z); tcam.position.set(x, 600, z); } }
 });
@@ -1109,6 +1154,7 @@ function refreshMarks() {
   const p = o.userData.p, k = o.userData.kind, col = o === sel ? ACC : '#a7b4a6'; o.updateMatrixWorld(); if (!o.visible) continue;
   if (p.pts?.length) { const im = new THREE.InstancedMesh(dotG, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: .55, depthTest: false }), p.pts.length), m4 = new THREE.Matrix4(), rr = k === 'trees' ? 2.2 * p.scale / .45 : .35; p.pts.forEach(([x, z], i) => im.setMatrixAt(i, m4.makeScale(rr, 1, rr).setPosition(wp(o, x, z)))); dyn.add(im); }
   const w = p.width / 2, d = p.depth / 2, P = (k === 'trees' || k === 'scatter') && !p.pts && (w || d) ? [[-w, -d], [w, -d], [w, d], [-w, d]] : k === 'trail' && p.path?.length > 1 ? trailCurve(p).getSpacedPoints(64).map(v => [v.x, v.z]) : null;
+  if (o === sel && selT >= 0 && o.userData.W?.[selT]) { const [x, z, r] = o.userData.W[selT], h = ring(ACC); h.position.set(x, Ht(x, z) + .15, z); h.scale.setScalar(Math.max(.8, r * 1.1)); dyn.add(h); }
   if (!P) continue; const line = () => new THREE.Line(new THREE.BufferGeometry().setFromPoints((k === 'trail' ? P : [...P, P[0]]).map(([x, z]) => wp(o, x, z))), lineMat(col));
   dyn.add(line()); if (o === sel && k === 'trail') { hnd.add(line()); p.path.forEach(([x, z], i) => { const h = ring(ACC); h.position.copy(wp(o, x, z)); h.userData.h = i + 1; hnd.add(h); }); }
  }
