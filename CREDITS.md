@@ -1,0 +1,7 @@
+- snow_02_diff_2k.jpg: unknown (cc0, https://polyhaven.com/a/snow_02)
+- snow_02_nor_gl_2k.jpg: unknown (cc0, https://polyhaven.com/a/snow_02)
+- snow_02_rough_2k.jpg: unknown (cc0, https://polyhaven.com/a/snow_02)
+- bark_brown_02_diff_1k.jpg: unknown (cc0, https://polyhaven.com/a/bark_brown_02)
+- bark_brown_02_nor_gl_1k.jpg: unknown (cc0, https://polyhaven.com/a/bark_brown_02)
+- pine_bark_diff_1k.jpg: unknown (cc0, https://polyhaven.com/a/pine_bark)
+- pine_bark_nor_gl_1k.jpg: unknown (cc0, https://polyhaven.com/a/pine_bark)
