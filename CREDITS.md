@@ -5,3 +5,7 @@
 - bark_brown_02_nor_gl_1k.jpg: unknown (cc0, https://polyhaven.com/a/bark_brown_02)
 - pine_bark_diff_1k.jpg: unknown (cc0, https://polyhaven.com/a/pine_bark)
 - pine_bark_nor_gl_1k.jpg: unknown (cc0, https://polyhaven.com/a/pine_bark)
+- rock_boulder_dry_diff_1k.jpg: unknown (cc0, https://polyhaven.com/a/rock_boulder_dry)
+- rock_boulder_dry_nor_gl_1k.jpg: unknown (cc0, https://polyhaven.com/a/rock_boulder_dry)
+- rock_boulder_dry_arm_1k.jpg: unknown (cc0, https://polyhaven.com/a/rock_boulder_dry)
+- rock shape method (studio/src/gen/props.js rockGeo) adapted from infinigen BoulderFactory (BSD-3-Clause, https://github.com/princeton-vl/infinigen)

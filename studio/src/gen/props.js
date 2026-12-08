@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createNoise3D } from 'simplex-noise';
 import { mul, sstep } from '../lib/util.js';
 
@@ -71,21 +71,35 @@ export function reedGeo(r, col) {
  }
  return B.geo();
 }
-// boulder (720 tris): icosphere cut by random planes (flat facets, edges stay rounded by the smooth normals), fbm on top, squashed and sunk a quarter into the ground; grey stone with tonal variation, lichen patches, damp dark base, snow cap pushed up on top-facing faces
+// boulder (2420 tris, ~.3 m radius) after infinigen's BoulderFactory: convex hull of 32 random points (as the radial distance to its support planes), sometimes a smaller block stacked on top (their top-face extrusion), squashed and sunk 15-30 %, then
+// Worley F1 displacement at a coarse and a fine scale (their two voronoi DISPLACE passes) chips the faces, F2-F1 grooves crack them; crease-angle normals keep ridges sharp (their SHARP remesh + bevel).
+// Albedo comes from the scanned map: vertex colour is only a multiplier (tint × cavity × damp base × lichen). Snow is a separate cap shell on up-facing parts in userData.snow (null without snow)
 export function rockGeo(r, col, snow) {
- const n3 = createNoise3D(r), g = mergeVertices(new THREE.IcosahedronGeometry(.3, 5).deleteAttribute('uv').deleteAttribute('normal')), p = g.attributes.position, v = new THREE.Vector3(), V3 = THREE.Vector3, F = [];
- const sq = new V3(.8 + r() * .5, .65 + r() * .3, .8 + r() * .5), cuts = [...Array(4 + r() * 5 | 0)].map(() => [new V3(r() - .5, r() - .25, r() - .5).normalize(), .17 + r() * .09]);
- for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).normalize(); const f = n3(v.x * 1.6, v.y * 1.6, v.z * 1.6); v.multiplyScalar(.3 * (1 + f * .22 + n3(v.x * 4 + 9, v.y * 4, v.z * 4) * .07)); for (const [nn, o] of cuts) { const e = v.dot(nn) - o; if (e > 0) v.addScaledVector(nn, -e * .9); } v.multiplyScalar(1 + n3(v.x * 25, v.y * 25, v.z * 25) * .012).multiply(sq); p.setXYZ(i, v.x, v.y, v.z); F.push(f); }
- g.computeBoundingBox(); const bb = g.boundingBox; g.translate(0, -bb.min.y - (bb.max.y - bb.min.y) * (.15 + r() * .15), 0); g.computeVertexNormals();
- const nr = g.attributes.normal, c = new Float32Array(p.count * 3), uv = new Float32Array(p.count * 2), tn = col.toArray(), gt = .07 + r() * .08, warm = r() * .3, LI = r() < .7 ? [.34, .36, .28] : [.3, .24, .12];
- for (let i = 0; i < p.count; i++) {
-  v.fromBufferAttribute(p, i); const ny = nr.getY(i), ax = Math.abs(nr.getX(i)), ay = Math.abs(ny), az = Math.abs(nr.getZ(i));
-  uv.set(ay > ax && ay > az ? [v.x * 3, v.z * 3] : ax > az ? [v.z * 3, v.y * 3] : [v.x * 3, v.y * 3], i * 2);
-  const cav = .75 + .5 * sstep(-.4, .4, F[i]) + n3(v.x * 12, v.y * 12, v.z * 12) * .12, li = sstep(.45, .7, n3(v.x * 7 + 3, v.y * 7, v.z * 7)) * sstep(-.2, .3, ny) * .6, damp = .55 + .45 * sstep(-.02, .08, v.y), sn = Math.min(1, snow * 1.1) * sstep(.86, 1, ny + n3(v.x * 6, v.y * 6 + 5, v.z * 6) * .3);
-  const st = tn.map((x, k) => (gt * (1 - warm) + x * warm) * cav * damp), lc = st.map((x, k) => x + (LI[k] - x) * li);
-  c.set(lc.map(x => x + (.86 - x) * sn), i * 3); if (sn > .05) p.setY(i, v.y + sn * .025);
- }
- g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.computeVertexNormals(); return g;
+ const n3 = createNoise3D(r), V3 = THREE.Vector3, v = new V3(), sd = r() * 1e6 | 0, S = .3;
+ // convex polytope: 16-23 random support planes of a random point cloud; ext(d, c) = where a ray from the origin along d leaves the body (0 if it misses)
+ const hull = (sc, c) => { const P = [...Array(32)].map(() => new V3(r() * 2 - 1, r() * 2 - 1, r() * 2 - 1).multiply(sc)), m = P.reduce((a, q) => a.add(q), new V3()).divideScalar(32); P.forEach(q => q.sub(m));
+  return { c, H: [...Array(16 + r() * 8 | 0)].map(() => { const n = new V3(r() * 2 - 1, r() * 2 - 1, r() * 2 - 1).normalize(); return [n, Math.max(...P.map(q => q.dot(n))) + n.dot(c)]; }) }; };
+ const ext = ({ H }, d) => { let lo = 0, hi = 1e9, e = 0; for (const [n, o] of H) { const k = n.dot(d); if (Math.abs(k) < 1e-6) { if (o < 0) return 0; } else if (k > 0) { hi = Math.min(hi, o / k); e += Math.exp(-o / k / .07); } else lo = Math.max(lo, o / k); } return hi > lo ? -.07 * Math.log(e) : 0; }; // soft min = bevelled ridges
+ const A = hull(new V3(1, .8, 1), new V3()), B = r() < .45 ? hull(new V3(.4 + r() * .25, .35 + r() * .2, .4 + r() * .25), new V3((r() - .5) * .5, .45 + r() * .2, (r() - .5) * .5)) : null;
+ const hs = (i, j, k, s) => { let h = Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ Math.imul(k, 83492791) ^ Math.imul(s + sd, 668265263); h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
+ const wor = (x, y, z) => { const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z); let f1 = 9, f2 = 9; for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let e = -1; e < 2; e++) { const i = X + a, j = Y + b, k = Z + e, q = Math.hypot(i + hs(i, j, k, 0) - x, j + hs(i, j, k, 1) - y, k + hs(i, j, k, 2) - z); if (q < f1) { f2 = f1; f1 = q; } else if (q < f2) f2 = q; } return [f1, f2]; };
+ const sq = new V3(.85 + r() * .4, .5 + r() * .25, .85 + r() * .4), wc = 2.5 + r() * 2, cr = r() * 9, g = mergeVertices(new THREE.IcosahedronGeometry(1, 10).deleteAttribute('uv').deleteAttribute('normal')), p = g.attributes.position, n = p.count, F = new Float32Array(n);
+ for (let i = 0; i < n; i++) { const d = v.fromBufferAttribute(p, i).normalize().clone(), ra = ext(A, d), rb = B ? ext(B, d) : 0, rad = rb ? .07 * Math.log(Math.exp(ra / .07) + Math.exp(rb / .07)) : ra, [f1, f2] = wor(d.x * wc * rad, d.y * wc * rad, d.z * wc * rad), [h1] = wor(d.x * 11 + 50, d.y * 11, d.z * 11);
+  const crack = sstep(.09, 0, f2 - f1) * sstep(.1, .45, n3(d.x * 1.3 + cr, d.y * 1.3, d.z * 1.3)); F[i] = f1 - crack;
+  v.copy(d).multiplyScalar(rad * (1 + f1 * .035 + h1 * .008 - crack * .03 + n3(d.x * 6, d.y * 6, d.z * 6) * .008)).multiply(sq); p.setXYZ(i, v.x, v.y, v.z); }
+ g.computeBoundingBox(); const bb = g.boundingBox, k = 4.4 / (bb.max.x - bb.min.x + bb.max.z - bb.min.z), base = (bb.min.y + (bb.max.y - bb.min.y) * (.15 + r() * .15)) * k; g.scale(k, k, k).translate(0, -base, 0); g.computeVertexNormals(); // mean width 2.2 (.66 m)
+ // colour multiplier: user tint (half desaturated, cooled to offset the warm scan), dark pits and cracks, damp base, pale lichen on the upper sides; snow mask from the smooth normal
+ const nr = g.attributes.normal, c = new Float32Array(n * 3), SN = new Float32Array(n), cl = col.toArray(), lm = (cl[0] + cl[1] + cl[2]) / 3, tn = cl.map((x, k) => (lm + (x - lm) * .5) / .19 * .45 * [.9, 1, 1.15][k]), LI = r() < .7 ? [.8, .86, .7] : [.85, .7, .45];
+ for (let i = 0; i < n; i++) { v.fromBufferAttribute(p, i); const ny = nr.getY(i), cav = .7 + .45 * sstep(0, .5, F[i]) + n3(v.x * 5, v.y * 5, v.z * 5) * .1, damp = .6 + .4 * sstep(-.05, .25, v.y), li = sstep(.4, .75, n3(v.x * 2.5 + 3, v.y * 2.5, v.z * 2.5)) * sstep(-.3, .4, ny) * .55;
+  SN[i] = Math.min(1, snow * 1.2) * sstep(.72, .95, ny + n3(v.x * 2, v.y * 2 + 5, v.z * 2) * .2); c.set(tn.map((x, k) => { const s = x * cav * damp; return s + (LI[k] * x * 1.3 - s) * li; }), i * 3); }
+ g.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(c, x => Math.min(.9, Math.max(0, x))), 3));
+ // snow cap: faces touching the mask, lifted along the smooth normal by depth, rim tucked just inside the stone
+ let cap = null; if (snow > .02) { const I = g.index.array, M = new Int32Array(n).fill(-1), P = [], C = [], J = []; for (let f = 0; f < I.length; f += 3) { if (Math.max(SN[I[f]], SN[I[f + 1]], SN[I[f + 2]]) < .15) continue;
+   for (let k = 0; k < 3; k++) { const i = I[f + k]; if (M[i] < 0) { M[i] = P.length / 3; v.fromBufferAttribute(p, i).addScaledVector(v.clone().fromBufferAttribute(nr, i), SN[i] * (.1 + .05 * n3(v.x * 3, v.y * 3, v.z * 3)) - .01); P.push(v.x, v.y, v.z); C.push(.86, .88, .91); } J.push(M[i]); } }
+  if (J.length) { cap = new THREE.BufferGeometry(); cap.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); cap.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); cap.setIndex(J); cap.computeVertexNormals(); cap.scale(S, S, S); cap.setAttribute('uv', new THREE.Float32BufferAttribute(P.flatMap((x, i) => i % 3 === 1 ? [] : [x * S]), 2)); } }
+ const out = toCreasedNormals(g, .5).scale(S, S, S), op = out.attributes.position, on = out.attributes.normal, uv = new Float32Array(op.count * 2), U = 2.2;
+ for (let i = 0; i < op.count; i++) { const ax = Math.abs(on.getX(i)), ay = Math.abs(on.getY(i)), az = Math.abs(on.getZ(i)), x = op.getX(i) * U, y = op.getY(i) * U, z = op.getZ(i) * U; uv.set(ay > ax && ay > az ? [x, z] : ax > az ? [z, y] : [x, y], i * 2); }
+ out.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); out.userData.snow = cap; return out;
 }
 // fallen branch (≈200 tris): bent limb lying on the snow, 2-3 forks with twigs, grey-brown bark, snow on the upward faces
 export function branchGeo(r, col, snow) {
@@ -118,6 +132,8 @@ export function propMake(type, seed, snow) {
   if (sn && snow) for (let i = 0; i < n; i++) { v.fromBufferAttribute(P, i); const s = Math.min(1, snow * 1.3) * sn * sstep(.45, .85, N.getY(i) + n3(v.x * 4, v.y * 4, v.z * 4) * .25); if (s > 0) C.set(mix(C.subarray(i * 3, i * 3 + 3), SN, s), i * 3); }
   g.setAttribute('color', new THREE.BufferAttribute(C.map(x => Math.min(.9, Math.max(0, x))), 3)); (G[k] ??= []).push(g); return g;
  };
+ // rock with its snow cap shell (rockGeo userData.snow)
+ const rock = (g, m) => { const c = g.userData.snow; add('rock', g, null, m, 0); if (c) add('snow', c, null, m, 0); };
  // parametric grid f(u, v) -> xyz; closed: u wraps (seam normals averaged)
  const surf = (nu, nv, f, closed) => {
   const P = [], U = [], I = []; for (let b = 0; b <= nv; b++) for (let a = 0; a <= nu; a++) { P.push(...f(a / nu, b / nv)); U.push(a / nu, b / nv); }
@@ -284,11 +300,11 @@ export function propMake(type, seed, snow) {
    if (snow > .02) pil(L * .72, w - .04, snow * j(.03, .06), T((x0 - L / 2) / 2, h + .026 + sk, 0), 4);
    return L * .5;
   },
-  boulder() { const s = j(2, 3.8); add('rock', rockGeo(r, new THREE.Color('#827b70'), snow), null, new M4().makeScale(s, s * j(.8, 1.1), s), 0); return s * .3; },
+  boulder() { const s = j(2, 3.8); rock(rockGeo(r, new THREE.Color('#827b70'), snow), new M4().makeScale(s, s * j(.8, 1.1), s)); return s * .3; },
   cairn() {
    const n = 5 + r() * 2 | 0, S0 = j(1, 1.4); let y = 0;
    for (let i = 0; i < n; i++) { const s = S0 * (1 - i / n * .65) * j(.85, 1.1), sy = s * j(.45, .65), g = rockGeo(r, new THREE.Color('#8a8378'), snow * (i === n - 1 ? .8 : .25)); g.computeBoundingBox(); const b = g.boundingBox, py = i ? y - b.min.y * sy - .03 * S0 : 0;
-    add('rock', g, null, new M4().compose(new V3(j(-.04, .04) * S0, py, j(-.04, .04) * S0), new THREE.Quaternion().setFromEuler(new THREE.Euler(j(-.1, .1), r() * 6.28, j(-.1, .1))), new V3(s, sy, s)), 0); y = py + b.max.y * sy; }
+    rock(g, new M4().compose(new V3(j(-.04, .04) * S0, py, j(-.04, .04) * S0), new THREE.Quaternion().setFromEuler(new THREE.Euler(j(-.1, .1), r() * 6.28, j(-.1, .1))), new V3(s, sy, s))); y = py + b.max.y * sy; }
    return S0 * .35;
   },
   'bird feeder'() {
