@@ -3,9 +3,15 @@
   "configurations": [
     {
       "name": "forest-studio",
-      "runtimeExecutable": "python",
-      "runtimeArgs": ["-m", "http.server", "8766", "--directory", "studio"],
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev"],
       "port": 8766
+    },
+    {
+      "name": "forest-studio-build",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "8767", "--directory", "build"],
+      "port": 8767
     }
   ]
 }

@@ -1,0 +1,16 @@
+{
+  "name": "forest-studio",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 8766 --strictPort",
+    "build": "vite build",
+    "preview": "vite preview --port 8767"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "svelte": "^5.60.2",
+    "vite": "^8.4.2",
+    "vite-plugin-singlefile": "^2.3.4"
+  }
+}
