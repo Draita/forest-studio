@@ -357,7 +357,13 @@ function posed(key, rig, pose, mirror) {
  return PMESH.get(k);
 }
 const personMeshes = (who, pose, mirror) => { const rig = personRig(who); return rig ? posed('who:' + who, rig, pose, mirror) : null; };
-const toneMat = (m, t) => { if (!t) return m; const k = m.uuid + t; if (!TONE.has(k)) { const c = m.clone(); c.color = new THREE.Color().setScalar(1 - t * .92); TONE.set(k, c); } return TONE.get(k); };
+// clothing darkness: darkens a copy of the albedo atlas but keeps skin (pinkish: red well above green, more than green above blue),
+// so a dark-coated figure still has a face and hands; a CPU copy, so the path tracer sees it too
+const toneTex = (t, k) => { const im = t.image, w = im.width, h = im.height, c = Object.assign(document.createElement('canvas'), { width: w, height: h }), x = c.getContext('2d'); x.drawImage(im, 0, 0);
+ const id = x.getImageData(0, 0, w, h), d = id.data;
+ for (let i = 0; i < d.length; i += 4) { const r = d[i], g = d[i + 1], b = d[i + 2], skin = Math.min(1, Math.max(0, ((r - g) - (g - b) - 10) / 18)) * Math.min(1, Math.max(0, (r - 90) / 40)), f = k + (1 - k) * skin; d[i] = r * f; d[i + 1] = g * f; d[i + 2] = b * f; }
+ x.putImageData(id, 0, 0); const n = t.clone(); n.image = c; n.needsUpdate = true; return n; };
+const toneMat = (m, t) => { if (!t) return m; const k = m.uuid + t; if (!TONE.has(k)) { const c = m.clone(), f = 1 - t * .85; if (m.map?.image?.width) c.map = toneTex(m.map, f); else c.color = m.color.clone().multiplyScalar(f); TONE.set(k, c); } return TONE.get(k); };
 const meshGroup = (list, tone = 0, s = 1) => { if (!list) return null; const g = new THREE.Group(); for (const { geometry, material } of list) { const m = new THREE.Mesh(geometry, toneMat(material, tone)); m.castShadow = m.receiveShadow = true; g.add(m); } g.scale.setScalar(s); return g; };
 function addPerson(o, who, pose, mirror, x, z, r, s, tone) {
  who = whoOf(who); const v = new THREE.Vector3(x, 0, z).applyMatrix4(o.matrixWorld); v.y = Ht(v.x, v.z); v.applyMatrix4(o.matrixWorld.clone().invert());
@@ -923,7 +929,7 @@ const SCENES = {
   ['trees', { preset: 'Pine Medium', leaves: true, count: 34, width: 170, depth: 30, scale: .4, vary: .4 }, [0, 0, -125]], ['trees', { preset: 'Pine Small', leaves: true, count: 12, width: 160, depth: 50, scale: .3, vary: .5, seed: 7, well: .4 }, [0, 0, -112]],
   ['scatter', { type: 'dry grass', count: 340, width: 170, depth: 16, seed: 31, scale: 1.3, snow: .22, color: '#4f4536' }, [0, 0, -108]], ['trees', { preset: 'Pine Small', leaves: true, count: 14, width: 170, depth: 12, scale: .22, vary: .55, seed: 32, well: .5 }, [0, 0, -110]], ['trees', { preset: 'Hornbeam Small', count: 10, width: 170, depth: 10, scale: .3, vary: .5, seed: 33, well: .3 }, [0, 0, -107]],
   ['trees', { preset: 'Pine Medium', leaves: false, snow: .15, scale: .38, seed: 11, lean: 9 }, [-22, 0, -108]], ['trees', { preset: 'Oak Medium', scale: .35, seed: 5 }, [7, 0, -30]],
-  ['person', { who: 'woman', pose: 'clasp', tone: .95 }, [3.5, 0, -29], -.4]] },
+  ['person', { who: 'woman', pose: 'walk', tone: .75 }, [3.5, 0, -29], Math.PI / 2 + .3], ['trail', { length: 26, wander: .15 }, [3.3, 0, -28.9], Math.PI / 2 + .3]] },
 };
 function applyState(st) {
  endTool(); objs.children.slice().forEach(del); const d = DEF();
