@@ -5,7 +5,7 @@ import Shots from './ui/Shots.svelte';
 import Status from './ui/Status.svelte';
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { pass as scenePass, mrt, output, normalView, packNormalToRGB, unpackRGBToNormal, sample, vec3, vec4, mix, renderOutput, fog as tFog, uniform as tUni, float as tF, exp as tExp, positionView as tPV } from 'three/tsl';
+import { pass as scenePass, mrt, output, normalView, packNormalToRGB, unpackRGBToNormal, sample, vec3, vec4, mix, renderOutput, fog as tFog, uniform as tUni, float as tF, exp as tExp, positionView as tPV, texture as tTex, equirectUV, positionWorldDirection as tDir, smoothstep as tSmooth } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -589,7 +589,9 @@ function del(o) { if (!o?.userData.kind) return; if (sel === o) select(null); cl
 
 // ---------- fog / snowfall ----------
 // three stacked fog slabs (height fraction from, to, density weight): denser near the ground like real valley fog
-const FOGC = tUni(new THREE.Color()), FOGD = tUni(0); let fogD0 = 0; scene.fogNode = tFog(FOGC, tF(1).sub(tExp(tPV.z.mul(FOGD))));
+const FOGC = tUni(new THREE.Color()), FOGD = tUni(0); let fogD0 = 0; scene.fogNode = tFog(FOGC, tF(1).sub(tExp(tPV.length().negate().mul(FOGD))).max(tSmooth(200, 440, tPV.length()).mul(FOGD.sign()))); // by distance, not view depth, so the haze doesn't shift as the camera turns; the terrain's far edge (450 m) melts fully into the fog
+// the edit-view sky gets the same haze, for the fog a ray crosses up to the slab tops (all of it at and below the horizon), so sky and fogged ground meet without a seam
+const FOGH = tUni(0), BGI = tUni(1); scene.backgroundNode = mix(tTex(sky, equirectUV(tDir)).mul(BGI), FOGC, tF(1).sub(tExp(FOGD.mul(-.6).mul(FOGH.div(tDir.y.max(1e-3)).min(440)))));
 const SLABS = [[0, .15, 1.8], [.15, .45, 1], [.45, 1, .4]], fogBoxes = SLABS.map(() => {
  const b = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new FogVolumeNodeMaterial()); b.userData.raster = b.material; b.userData.trace = new FogVolumeMaterial(); scene.add(b); return b;
 });
@@ -615,7 +617,7 @@ function buildSnow() {
 // ---------- apply settings ----------
 // editor fog is unlit, so tint it by sky + sun strength (defaults give 1); the path tracer lights its fog for real
 const tintFog = () => { const k = S.sky.intensity * .8 + S.sun.intensity * .57; FOGC.value.set(S.fog.color).multiplyScalar(k); allFog().forEach(b => b.userData.raster.color.set(S.fog.color).multiplyScalar(k)); };
-const applySky = () => { const k = S.sky; sky.topColor.set(k.top); sky.bottomColor.set(k.bottom); sky.exponent = k.exponent; sky.update(); scene.environmentIntensity = scene.backgroundIntensity = k.intensity; tintFog(); dirty('env'); };
+const applySky = () => { const k = S.sky; sky.topColor.set(k.top); sky.bottomColor.set(k.bottom); sky.exponent = k.exponent; sky.update(); scene.environmentIntensity = scene.backgroundIntensity = BGI.value = k.intensity; tintFog(); dirty('env'); };
 // shadow box (±60 m) follows the render camera, centred 35 m ahead of it, so shadows stay sharp where you look
 const aimSun = () => { const d = sun.userData.dir; if (!d) return; const c = pcam.getWorldDirection(new THREE.Vector3()).setY(0).normalize().multiplyScalar(35).add(pcam.position); c.y = H(c.x, c.z); sun.target.position.copy(c); sun.position.copy(c).addScaledVector(d, 250); sun.target.updateMatrixWorld(); };
 const applySun = () => { const s = S.sun, e = s.elev * D2R, a = s.azim * D2R; sun.userData.dir = new THREE.Vector3(Math.cos(e) * Math.sin(a), Math.sin(e), Math.cos(e) * Math.cos(a)); aimSun(); sun.intensity = s.intensity; sun.color.set(s.color); sun.visible = s.intensity > 0; tintFog(); dirty('lights'); };
@@ -1477,7 +1479,7 @@ function tweenStep() {
 const AOP = new Map(), aoPipe = cam => AOP.get(cam) ?? AOP.set(cam, (() => { const rp = new THREE.RenderPipeline(renderer), sp = scenePass(scene, cam); sp.setMRT(mrt({ output, normal: packNormalToRGB(normalView) })); const n = sp.getTextureNode('normal'), a = ao(sp.getTextureNode('depth'), sample(uv => unpackRGBToNormal(n.sample(uv))), cam); a.resolutionScale = .5; wake = performance.now() + 5000; const ov = scenePass(overlay, cam).getTextureNode(); rp.outputColorTransform = false; rp.outputNode = mix(renderOutput(sp.getTextureNode('output').mul(vec4(vec3(a.getTextureNode().r), 1))), renderOutput(ov, THREE.NoToneMapping), ov.a); return rp; })()).get(cam); // GTAO: contact darkening under trees, in wells and between rocks, like the traced light
 function pass(cam, r, trc) {
  if (r) { renderer.setViewport(...r); renderer.setScissor(...r); }
- const isP = cam === pcam, isT = cam === tcam; allFog().forEach(b => b.visible = S.fog.on && isP && !!trc); FOGD.value = S.fog.on && isP && !trc ? fogD0 : 0; if (snowMesh) snowMesh.visible = isP;
+ const isP = cam === pcam, isT = cam === tcam; allFog().forEach(b => b.visible = S.fog.on && isP && !!trc); FOGD.value = S.fog.on && isP && !trc ? fogD0 : 0; FOGH.value = Math.max(1, S.fog.height - 4 - cam.position.y); if (snowMesh) snowMesh.visible = isP;
  const A = !trc && S.render.edAO && !r && cam !== tcam && !wantCap; trc ? pt.renderSample() : A || renderer.render(scene, cam);
  if (wantCap && !r) { wantCap = false; return compose(canvas); }
  camProxy.far = isT ? Math.min(150, Math.max(8, S.cam.focus)) : 6; camProxy.updateProjectionMatrix(); camHelper.update(); camHelper.visible = !isP;
