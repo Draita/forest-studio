@@ -208,7 +208,9 @@ const snowNeedleTex = col => SNT.get(col) ?? SNT.set(col, (() => { // far: snow 
  x.drawImage(n, 0, 0); x.globalCompositeOperation = 'multiply'; x.fillStyle = new THREE.Color(col).multiplyScalar(1.25).getStyle(); x.fillRect(0, 0, c.width, c.height);
  x.globalCompositeOperation = 'destination-in'; x.drawImage(n, 0, 0); x.globalCompositeOperation = 'source-over'; snowTw(x, 280, mul(707)); return cvTex(c); })()).get(col);
 let SCT; const snowCardTex = () => SCT ??= (() => { const c = Object.assign(document.createElement('canvas'), { width: 512, height: 512 }); snowTw(c.getContext('2d'), 440, mul(808), 1.3); return cvTex(c); })(); // near: real clumps sitting on the sprays
-const rockN = normTex(256, (n, u, v) => n(3, 1.5, 2) * .5 + n(9, 3, 2) * .35 + Math.abs(n(20, 6, 2)) * .15, 4); // rocks carry box-projected uv at 3 tiles/m
+// scanned rock (Poly Haven rock_boulder_dry, CC0) on box-projected uv (2.2 tiles per rock unit); arm: R = ao, G = roughness. Vertex colour only tints it
+let RT; const rockMat = () => RT ??= (() => { const L = (ch, srgb) => { const t = new THREE.TextureLoader().load(`assets/textures/rock_boulder_dry_${ch}_1k.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8; return t; }, a = L('arm');
+ return { map: L('diff', 1), normalMap: L('nor_gl'), normalScale: new THREE.Vector2(1.5, 1.5), aoMap: a, roughnessMap: a, roughness: 1 }; })();
 const snowTwig = url => { const t = new THREE.CanvasTexture(Object.assign(document.createElement('canvas'), { width: 1, height: 1 })); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
  new THREE.ImageLoader().load(url, im => { const w = im.width >> 1, h = im.height >> 1, c = Object.assign(document.createElement('canvas'), { width: w, height: h }), x = c.getContext('2d'); x.drawImage(im, 0, 0, w, h);
   const D = x.getImageData(0, 0, w, h), d = D.data, A = new Uint8Array(w * h).map((_, i) => d[i * 4 + 3]);
@@ -255,8 +257,8 @@ function applyLOD(cam) { const cp = cam.getWorldPosition(new THREE.Vector3()); l
 function lodTick(t) { if (t - lodAt < 500) return; const c = active === tcam ? pcam : active, p = c.getWorldPosition(lodV); if (lodP && p.distanceTo(lodP) < 2) return; lodAt = t; applyLOD(c); }
 // instance 8 variants of a prop at world points [x, z, scale], sunk slightly into the snow
 function scatterInto(parent, type, color, snow, seed, pts) {
- const gr = type === 'dry grass', V = gr ? 24 : 8, G = [...Array(V)].map((_, i) => propGeo(type, seed + i * 31, snow, gr && i >= 18, color)), M = G.map(() => []), MG = gr && G.map((_, i) => i < 18 ? moundGeo(mul(seed * 5 + i)) : null), smat = gr && Object.assign(snowMat.clone(), { vertexColors: false }), r = mul(seed * 17 + 9), inv = parent.matrixWorld.clone().invert(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0), v = new THREE.Vector3();
- const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: type === 'rocks' ? .85 : .95, side: type === 'dry grass' || type === 'reeds' ? THREE.DoubleSide : THREE.FrontSide, normalMap: type === 'rocks' ? rockN : null });
+ const gr = type === 'dry grass', V = gr ? 24 : 8, G = [...Array(V)].map((_, i) => propGeo(type, seed + i * 31, snow, gr && i >= 18, color)), M = G.map(() => []), MG = gr && G.map((_, i) => i < 18 ? moundGeo(mul(seed * 5 + i)) : null), r = mul(seed * 17 + 9), inv = parent.matrixWorld.clone().invert(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0), v = new THREE.Vector3();
+ const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, side: type === 'dry grass' || type === 'reeds' ? THREE.DoubleSide : THREE.FrontSide, ...(type === 'rocks' && rockMat()) }), smat = (gr || type === 'rocks') && Object.assign(snowMat.clone(), { vertexColors: false });
  pts.forEach(([x, z, sc], i) => { v.set(x, H(x, z) - .03, z).applyMatrix4(inv); q.setFromAxisAngle(Y, r() * 6.283).premultiply(new THREE.Quaternion().setFromAxisAngle(X, (r() - .5) * .25)); M[gr ? (r() < .25 ? 18 + (r() * 6 | 0) : r() * 18 | 0) : i % V].push(new THREE.Matrix4().compose(v, q, new THREE.Vector3().setScalar(sc * (.6 + r() * .8)))); });
  G.forEach((g, i) => { if (!M[i].length) return; for (const [gg, mm] of [[g, mat], ...(MG?.[i] ? [[MG[i], smat]] : []), ...(g.userData.snow ? [[g.userData.snow, smat]] : [])]) lodInst(parent, gg, mm, M[i], gr || type === 'reeds'); });
 }
@@ -344,7 +346,7 @@ let PT; const propTex = () => PT ??= (() => {
  return { ring, wood: normTex(256, (n, u, v) => n(2, 40) * .45 + n(3, 90) * .25 + n(1, 12) * .3, 3), snow: normTex(128, (n, u, v) => n(4, 4) * .6 + n(10, 10) * .4, 1.2) };
 })();
 const PM = { bark: G => { const b = barkTex(G.sp); return { map: b.c, normalMap: b.n, normalScale: new THREE.Vector2(b.s, b.s) }; }, wood: () => ({ normalMap: propTex().wood, normalScale: new THREE.Vector2(.8, .8) }), end: () => ({ map: propTex().ring }),
- snow: () => ({ normalMap: propTex().snow, normalScale: new THREE.Vector2(.6, .6), roughness: .8 }), rock: () => ({ normalMap: rockN, roughness: .85 }), metal: () => ({ roughness: .5, metalness: .5 }), plain: () => ({}) };
+ snow: () => ({ normalMap: propTex().snow, normalScale: new THREE.Vector2(.6, .6), roughness: .8 }), rock: () => rockMat(), metal: () => ({ roughness: .5, metalness: .5 }), plain: () => ({}) };
 const KIND = {
  trees: { name: 'Trees', p: { preset: 'Ash Medium', count: 1, width: 0, depth: 0, seed: 1, scale: 1, vary: .25, lean: 5, twigs: 1.3, snow: .5, well: 1, bark: '#4b4640', leaves: false, leaf: '#56604a' } },
  figure: { name: 'Figure', p: { height: 1.75, pose: 'walk', coat: 'coat', hat: false, scarf: true, color: '#1b1a19' } },
