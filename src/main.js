@@ -307,7 +307,8 @@ const GRAIN = (() => { const n = createNoise2D(mul(77)), g = new Float32Array(51
 const segD = (px, pz, ax, az, bx, bz) => { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(px - ax - dx * t, pz - az - dz * t); };
 const trailCurve = p => new THREE.CatmullRomCurve3(p.path.map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal');
 // Renderpeople scans, posed in Blender and baked to static GLBs (assets/people/<who>_<pose>.glb), loaded on first use
-const PEOPLE = ['claudia', 'carla', 'eric', 'child'], POSES = ['stand', 'walk', 'lookup', 'lookback', 'point', 'clasp', 'hold_l', 'hold_r', 'talk', 'walk_hold_l', 'walk_hold_r'], PMESH = new Map(), PLOAD = new Set(), TONE = new Map();
+// 'winter' is a MakeHuman/MPFB figure in a parka (tools/winter_person/), only posed standing and walking
+const PEOPLE = ['claudia', 'carla', 'eric', 'child', 'winter'], PPOSE = { winter: ['stand', 'walk'] }, pkey = (w, p) => w + '_' + (PPOSE[w] && !PPOSE[w].includes(p) ? (p.startsWith('walk') ? 'walk' : 'stand') : p), POSES = ['stand', 'walk', 'lookup', 'lookback', 'point', 'clasp', 'hold_l', 'hold_r', 'talk', 'walk_hold_l', 'walk_hold_r'], PMESH = new Map(), PLOAD = new Set(), TONE = new Map();
 // arrangements: [who:pose | 'tree', x, z, rotation °, scale]; +z is where they face
 const GROUPS = {
  'Mother and child': [['claudia:hold_r', 0, 0], ['child:hold_l', -.73, 0]],
@@ -332,6 +333,8 @@ const GROUPS = {
  'Pointing at a tree': [['eric:point', 0, 0], ['carla:lookup', .6, 0], ['tree', 0, 6]],
  'Coming home': [['eric:walk_hold_r', 0, 0, 180], ['carla:walk_hold_l', .6, 0, 180]],
  'Child and adult looking up': [['claudia:lookup', 0, 0], ['child:lookup', .5, 0], ['tree', .3, 4]],
+ 'Winter walker': [['winter:walk', 0, 0]],
+ 'Waiting in the cold': [['winter:stand', 0, 0], ['eric:talk', .7, .5, -120]],
 };
 // published copy: the scans are artifact assets (GLB is not a served page file); locally they load from assets/people
 const phG = new THREE.CapsuleGeometry(.22, 1.3, 4, 8).translate(0, .87, 0), phM = new THREE.MeshStandardMaterial({ color: '#444' });
@@ -463,10 +466,10 @@ const builders = {
   const c = .72, g = p.pose === 'hand in hand' ? mergeGeometries([body(s, 0, true, [1, V(.31, .82, .08)]), body(s * c, .62 * s, true, [-1, V((.31 - .62) / c, .82 / c, .08 / c)])]) : body(s, 0, p.pose === 'walk');
   const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: p.color, roughness: .9 })); m.castShadow = m.receiveShadow = true; o.add(m);
  },
- person(o, p) { addPerson(o, p.who + '_' + p.pose, 0, 0, 0, 1, p.tone); },
+ person(o, p) { addPerson(o, pkey(p.who, p.pose), 0, 0, 0, 1, p.tone); },
  group(o, p) {
   for (const [w, x, z, r = 0, sc = 1] of GROUPS[p.variant] ?? []) {
-   if (w !== 'tree') { addPerson(o, w.replace(':', '_'), x, z, r, sc * p.scale, p.tone); continue; }
+   if (w !== 'tree') { addPerson(o, pkey(...w.split(':')), x, z, r, sc * p.scale, p.tone); continue; }
    const t = new THREE.Group(); t.position.set(x, 0, z); o.add(t); t.updateMatrixWorld(true); builders.trees(t, { ...KIND.trees.p, preset: 'Ash Large', count: 1, scale: .5 * sc, seed: 3 + x * 7 | 0 });
   }
  },

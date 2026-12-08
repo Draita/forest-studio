@@ -1,0 +1,104 @@
+# blender -b posed_<pose>.blend --python bake.py -- <out.glb> <tri_target>
+# one mesh, one material, one 1024 albedo atlas (diffuse colour x baked AO), like the scanned people
+import bpy, bmesh, sys, os, math
+import numpy as np
+a = sys.argv[sys.argv.index('--') + 1:]
+OUT, TARGET = a[0], int(a[1])
+NAME = os.path.splitext(os.path.basename(OUT))[0]
+TINT = {'worksuit': (.2, .15, .15, .17), 'boots': (.5, .34, .27, .21), 'hat': (1, .62, .64, .68), 'gloves': (1, .8, .8, .8)}  # saturation, rgb multiply
+dg = bpy.context.evaluated_depsgraph_get()
+objs = []
+for o in [o for o in bpy.data.objects if o.type == 'MESH']:
+    me = bpy.data.meshes.new_from_object(o.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg)
+    me.transform(o.matrix_world)
+    n = bpy.data.objects.new(o.name + '_f', me); bpy.context.collection.objects.link(n); objs.append(n)
+    for k, t in TINT.items():
+        if k in o.name:
+            for m in me.materials:
+                if not m or not m.use_nodes: continue
+                nt = m.node_tree; bs = next(x for x in nt.nodes if x.type == 'BSDF_PRINCIPLED'); inp = bs.inputs['Base Color']
+                mx = nt.nodes.new('ShaderNodeMix'); mx.data_type = 'RGBA'; mx.blend_type = 'MULTIPLY'; mx.inputs['Factor'].default_value = 1
+                if inp.links: nt.links.new(inp.links[0].from_socket, mx.inputs['A'])
+                else: mx.inputs['A'].default_value = inp.default_value
+                mx.inputs['B'].default_value = (*t[1:], 1)
+                hs = nt.nodes.new('ShaderNodeHueSaturation'); hs.inputs['Saturation'].default_value = t[0]
+                nt.links.new(mx.outputs['Result'], hs.inputs['Color']); nt.links.new(hs.outputs['Color'], inp)
+for o in [o for o in bpy.data.objects if o not in objs]: bpy.data.objects.remove(o)
+# every piece needs a source UV called UVMap (procedural ones read the 'rest' attribute, so any UV will do)
+for o in objs:
+    uv = o.data.uv_layers
+    if not uv: uv.new(name='UVMap')
+    uv[0].name = 'UVMap'
+    while len(uv) > 1: uv.remove(uv[1])
+bpy.ops.object.select_all(action='DESELECT')
+for o in objs: o.select_set(True)
+bpy.context.view_layer.objects.active = objs[0]
+bpy.ops.object.join(); ob = bpy.context.active_object; ob.name = NAME
+for v in ob.vertex_groups[:]: ob.vertex_groups.remove(v)
+print('TRIS_HI', sum(len(p.vertices) - 2 for p in ob.data.polygons))
+# atlas UV: smart project, face and hands get extra texels
+at = ob.data.uv_layers.new(name='atlas'); ob.data.uv_layers.active = at; at.active_render = False; ob.data.uv_layers['UVMap'].active_render = True
+bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
+bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=.004, area_weight=0)
+bpy.ops.object.mode_set(mode='OBJECT')
+mats = ob.data.materials
+skin = {i for i, m in enumerate(mats) if m and ('skin' in m.name.lower() or ob.name in m.name or 'Human' == m.name.split('.')[0])}
+print('MATS', [m.name for m in mats], 'SKIN', skin)
+b = bmesh.new(); b.from_mesh(ob.data); uvl = b.loops.layers.uv['atlas']
+for f in b.faces:
+    if f.material_index in skin and f.calc_center_median().z > 1.45:
+        for l in f.loops: l[uvl].uv *= 2.2  # pack_islands keeps relative island sizes
+b.to_mesh(ob.data); b.free()
+bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
+bpy.ops.uv.pack_islands(rotate=True, margin=.004)
+bpy.ops.object.mode_set(mode='OBJECT')
+# bake
+sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.device = 'CPU'; sc.cycles.samples = 16
+W = 1024
+def bake(kind, samples):
+    img = bpy.data.images.new(kind, W, W, alpha=False)
+    for m in mats:
+        nt = m.node_tree; t = nt.nodes.new('ShaderNodeTexImage'); t.image = img; t.name = 'BAKE'
+        for x in nt.nodes: x.select = False
+        t.select = True; nt.nodes.active = t
+    sc.cycles.samples = samples
+    if kind == 'DIFFUSE':
+        bpy.ops.object.bake(type='DIFFUSE', pass_filter={'COLOR'}, margin=6, use_clear=True)
+    else:
+        bpy.ops.object.bake(type='AO', margin=6, use_clear=True)
+    for m in mats: m.node_tree.nodes.remove(m.node_tree.nodes['BAKE'])
+    return np.array(img.pixels[:]).reshape(W, W, 4)
+sc.world = sc.world or bpy.data.worlds.new('w')
+for m in mats:  # metallic/transmission would bake black; the scans are plain albedo
+    bs = next((x for x in m.node_tree.nodes if x.type == 'BSDF_PRINCIPLED'), None)
+    if bs:
+        for k in ('Metallic', 'Transmission Weight', 'Alpha'):
+            s = bs.inputs.get(k)
+            if s and not s.links: s.default_value = 1.0 if k == 'Alpha' else 0.0
+col = bake('DIFFUSE', 1)
+sc.world.light_settings.distance = .25
+ao = bake('AO', 160)
+px = col.copy(); px[..., :3] = col[..., :3] * (ao[..., :1] ** .7)
+out = bpy.data.images.new(NAME + '_dif', W, W, alpha=False); out.pixels = px.ravel()
+out.file_format = 'JPEG'; out.filepath_raw = os.path.join(bpy.app.tempdir, NAME + '_dif.jpg'); out.save()
+# single material
+mat = bpy.data.materials.new(NAME); mat.use_nodes = True; nt = mat.node_tree; bs = nt.nodes['Principled BSDF']
+bs.inputs['Roughness'].default_value = .9
+t = nt.nodes.new('ShaderNodeTexImage'); t.image = out; nt.links.new(t.outputs['Color'], bs.inputs['Base Color'])
+ob.data.materials.clear(); ob.data.materials.append(mat)
+for p in ob.data.polygons: p.material_index = 0
+ob.data.uv_layers.remove(ob.data.uv_layers['UVMap']); ob.data.uv_layers['atlas'].active_render = True
+for a_ in [a_.name for a_ in ob.data.attributes if not a_.name.startswith('.') and a_.name not in ('position', 'sharp_face', 'material_index', 'atlas')]:
+    try: ob.data.attributes.remove(ob.data.attributes[a_])
+    except Exception: pass
+# decimate to the budget, keeping UV seams
+tris = sum(len(p.vertices) - 2 for p in ob.data.polygons)
+d = ob.modifiers.new('dec', 'DECIMATE'); d.ratio = min(1, TARGET / tris); d.delimit = {'UV'}
+bpy.ops.object.modifier_apply(modifier='dec')
+ob.data.shade_smooth()
+ob.data.polygons.foreach_set('use_smooth', [True] * len(ob.data.polygons))
+print('TRIS', sum(len(p.vertices) - 2 for p in ob.data.polygons))
+bpy.ops.object.select_all(action='DESELECT'); ob.select_set(True)
+bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB', use_selection=True, export_image_format='JPEG', export_jpeg_quality=88,
+                          export_animations=False, export_skins=False, export_morph=False, export_attributes=False, export_extras=False)
+print('EXPORTED', OUT)

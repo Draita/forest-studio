@@ -1,0 +1,271 @@
+# Stage 2: MPFB human, rig, MakeHuman clothes, procedural parka + scarf. Saves rigged.blend (rest pose).
+import bpy, bmesh, sys, os, importlib, math
+import numpy as np
+from mathutils import Vector, kdtree
+S = os.path.dirname(os.path.abspath(__file__))
+mp = next(importlib.import_module(m) for m in list(sys.modules) if m.endswith('.mpfb'))
+SV = mp.MPFB_CONTEXTUAL_INFORMATION['SERVICES']
+HS, LS = SV['HumanService'], SV['LocationService']
+U = LS.get_user_data()
+bpy.ops.wm.read_factory_settings(use_empty=True)
+macro = SV['TargetService'].get_default_macro_info_dict()
+macro.update(gender=1.0, age=0.6, muscle=0.5, weight=0.55, height=0.55, proportions=0.6)
+bm = HS.create_human(macro_detail_dict=macro, scale=0.1)
+HS.set_character_skin(os.path.join(U, 'skins/middleage_caucasian_male/middleage_caucasian_male.mhmat'), bm, skin_type='GAMEENGINE')
+rig = HS.add_builtin_rig(bm, 'default')
+def clo(p, t='Clothes'):
+    o = HS.add_mhclo_asset(os.path.join(U, p), bm, asset_type=t, subdiv_levels=0, material_type='MAKESKIN', set_up_rigging=True)
+    print('ADDED', p, o.name, len(o.data.polygons)); return o
+clo('eyebrows/eyebrow001/eyebrow001.mhclo', 'Eyebrows')
+clo('eyes/low-poly/low-poly.mhclo', 'Eyes')
+pants = clo('clothes/male_worksuit01/male_worksuit01.mhclo')
+clo('clothes/punkduck_winter_boots/punkduck_winter_boots.mhclo')
+clo('clothes/toigo_gloves_short/toigo_gloves_short.mhclo')
+clo('clothes/mindfront_knitted_hat_01/mindfront_knitted_hat_01.mhclo')
+
+# bake shape keys/masks of the body into plain geometry (rest pose), keep vertex groups
+dg = bpy.context.evaluated_depsgraph_get()
+MASKS = []
+def freeze(o, keep_arm=True):
+    arm = [m for m in o.modifiers if m.type == 'ARMATURE']
+    for m in arm: m.show_viewport = False
+    for m in o.modifiers:
+        if m.type == 'MASK' and m.vertex_group != 'body': MASKS.append(m.vertex_group); m.show_viewport = False
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(o.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg)
+    o.modifiers.clear(); o.shape_key_clear() if o.data.shape_keys else None
+    old = o.data; o.data = me
+    if keep_arm:
+        m = o.modifiers.new('Armature', 'ARMATURE'); m.object = rig
+for o in [o for o in bpy.data.objects if o.type == 'MESH']: freeze(o)
+for o in bpy.data.objects: print('OBJ', o.name, o.type, len(o.data.polygons) if o.type == 'MESH' else '')
+
+def bone_of(o):
+    names = {g.index: g.name for g in o.vertex_groups}
+    out = []
+    for v in o.data.vertices:
+        best = max(((g.weight, names[g.group]) for g in v.groups if names[g.group] in BONES), default=(0, ''))
+        out.append(best[1])
+    return out
+BONES = set(b.name for b in rig.data.bones)
+TORSO = {'spine01', 'spine02', 'spine03', 'spine04', 'spine05', 'breast.L', 'breast.R', 'clavicle.L', 'clavicle.R', 'shoulder01.L', 'shoulder01.R',
+         'upperarm01.L', 'upperarm01.R', 'upperarm02.L', 'upperarm02.R', 'lowerarm01.L', 'lowerarm01.R', 'lowerarm02.L', 'lowerarm02.R',
+         'pelvis.L', 'pelvis.R', 'root', 'neck01'}
+body = bm
+bb = bone_of(body)
+P = np.array([v.co[:] for v in body.data.vertices]); N = np.array([v.normal[:] for v in body.data.vertices])
+print('ZRANGE', P[:, 2].min(), P[:, 2].max())
+# neck base, hip, knee heights from bones (rest, armature space == world here)
+def bh(n, tail=False): b = rig.data.bones[n]; return rig.matrix_world @ (b.tail_local if tail else b.head_local)
+neck_z = bh('neck01').z; hip_z = bh('pelvis.L', True).z if 'pelvis.L' in BONES else 0.95
+knee_z = bh('lowerleg01.L').z; wrist_L = bh('wrist.L') if 'wrist.L' in BONES else bh('lowerarm02.L', True)
+print('NECK', neck_z, 'HIP', hip_z, 'KNEE', knee_z, 'WRIST', wrist_L)
+
+def copy_groups(src, dst): [dst.vertex_groups.new(name=g.name) for g in src.vertex_groups if g.name in BONES and g.name not in dst.vertex_groups]
+
+# ---- upper parka: torso + arm faces of the body pushed out along normals
+me = body.data
+fs = [p for p in me.polygons if all(bb[i] in TORSO for i in p.vertices) and not (all(bb[i] == 'neck01' for i in p.vertices))]
+vids = sorted({i for p in fs for i in p.vertices}); remap = {v: k for k, v in enumerate(vids)}
+def push(i):
+    b, z = bb[i], P[i, 2]
+    d = .026 if 'arm' in b else .042 if z > hip_z + .05 else .05
+    if b == 'neck01': d = .03
+    if 'lowerarm02' in b: d = .034  # cuffs a touch wider
+    return P[i] + N[i] * d
+cm = bpy.data.meshes.new('parka')
+cm.from_pydata([push(i) for i in vids], [], [[remap[i] for i in p.vertices] for p in fs])
+coat = bpy.data.objects.new('parka', cm); bpy.context.collection.objects.link(coat)
+copy_groups(body, coat)
+gi = {g.index: g.name for g in body.vertex_groups}
+for i in vids:
+    for g in body.data.vertices[i].groups:
+        n = gi[g.group]
+        if n in BONES and g.weight > 0: coat.vertex_groups[n].add([remap[i]], g.weight, 'REPLACE')
+# smooth the shell (removes muscle detail, reads as padded fabric)
+b = bmesh.new(); b.from_mesh(cm)
+for _ in range(6): bmesh.ops.smooth_vert(b, verts=[v for v in b.verts if not v.is_boundary], factor=.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+# collar: extrude the neck opening upward
+loops = []
+bnd = {e for e in b.edges if e.is_boundary}
+seen = set()
+for e in bnd:
+    if e in seen: continue
+    ring, stack = [], [e]
+    while stack:
+        x = stack.pop()
+        if x in seen: continue
+        seen.add(x); ring.append(x)
+        for v in x.verts:
+            stack += [y for y in v.link_edges if y in bnd and y not in seen]
+    loops.append(ring)
+top = max(loops, key=lambda r: sum((e.verts[0].co.z) for e in r) / len(r))
+r = bmesh.ops.extrude_edge_only(b, edges=top)
+nv = [v for v in r['geom'] if isinstance(v, bmesh.types.BMVert)]
+c = sum((v.co for v in nv), Vector()) / len(nv)
+for v in nv:
+    d = (v.co - c); d.z = 0; v.co += d.normalized() * .012 + Vector((0, 0, .075))
+# cut the parka at the hips; the skirt continues from this hem
+Z_CUT = hip_z + .13
+bmesh.ops.delete(b, geom=[f for f in b.faces if f.calc_center_median().z < Z_CUT and abs(f.calc_center_median().x) < .3], context='FACES')
+hem = [v.co.copy() for v in b.verts if v.is_boundary and abs(v.co.z - Z_CUT) < .06 and abs(v.co.x) < .3]
+b.to_mesh(cm); b.free()
+HEM = np.array([h[:] for h in hem]); print('HEM', len(HEM), HEM[:, 2].min(), HEM[:, 2].max())
+# collar verts take the neck/spine05 weights of their source ring (extrude copies weights already)
+
+# ---- coat skirt: rings from hip to just above the knee, hanging over both thighs
+segs, rings = 40, 14
+z0, z1 = Z_CUT + .015, knee_z + .0
+legv = np.array([bb[i] in {'pelvis.L', 'pelvis.R', 'upperleg01.L', 'upperleg01.R', 'upperleg02.L', 'upperleg02.R', 'root', 'spine01'} for i in range(len(P))])
+L = P[legv]; cx, cy = L[:, 0].mean(), L[:, 1].mean()
+verts, prev = [], None
+for k in range(rings):
+    z = z0 + (z1 - z0) * k / (rings - 1)
+    band = L[np.abs(L[:, 2] - z) < .03]
+    ang = np.arctan2(band[:, 1] - cy, band[:, 0] - cx); rad = np.hypot(band[:, 0] - cx, band[:, 1] - cy)
+    rr = []
+    for s in range(segs):
+        a = -math.pi + 2 * math.pi * s / segs
+        dd = np.abs((ang - a + math.pi) % (2 * math.pi) - math.pi)
+        m = dd < .35
+        rr.append((rad[m].max() if m.any() else .15) + .028 + .012 * k / (rings - 1))
+    rr = np.array(rr)
+    if k == 0:  # first ring sits just inside the parka hem
+        ha = np.arctan2(HEM[:, 1] - cy, HEM[:, 0] - cx); hr = np.hypot(HEM[:, 0] - cx, HEM[:, 1] - cy)
+        rr = np.array([hr[np.abs((ha - (-math.pi + 2 * math.pi * s / segs) + math.pi) % (2 * math.pi) - math.pi) < .3].mean() - .006 for s in range(segs)])
+    rr = np.maximum(rr, np.convolve(np.r_[rr[-2:], rr, rr[:2]], np.ones(5) / 5, 'valid'))  # fill the dip between the legs
+    if prev is not None: rr = np.maximum(rr, prev + .002)  # flare, never pinch
+    prev = rr
+    for s in range(segs):
+        a = -math.pi + 2 * math.pi * s / segs
+        verts.append((cx + math.cos(a) * rr[s], cy + math.sin(a) * rr[s], z))
+faces = [[k * segs + s, k * segs + (s + 1) % segs, (k + 1) * segs + (s + 1) % segs, (k + 1) * segs + s] for k in range(rings - 1) for s in range(segs)]
+sm = bpy.data.meshes.new('skirt'); sm.from_pydata(verts, [], faces)
+skirt = bpy.data.objects.new('skirt', sm); bpy.context.collection.objects.link(skirt)
+copy_groups(body, skirt)
+# weights: k-nearest body leg/pelvis verts, then blended to the pelvis at the top and smoothed around each ring
+kd = kdtree.KDTree(len(P)); [kd.insert(P[i], i) for i in range(len(P)) if legv[i]]; kd.balance()
+W = {}
+for vi, co in enumerate(verts):
+    acc = {}
+    for (_, i, dist) in kd.find_n(co, 10):
+        for g in body.data.vertices[i].groups:
+            n = gi[g.group]
+            if n in BONES: acc[n] = acc.get(n, 0) + g.weight / (dist + .01)
+    t = sum(acc.values()); W[vi] = {n: w / t for n, w in acc.items()}
+for it in range(8):  # ring smoothing
+    W2 = {}
+    for vi in W:
+        k, s = divmod(vi, segs); acc = {}
+        for nb in (vi, k * segs + (s + 1) % segs, k * segs + (s - 1) % segs):
+            for n, w in W[nb].items(): acc[n] = acc.get(n, 0) + w / 3
+        W2[vi] = acc
+    W = W2
+for vi in W:
+    k = vi // segs; top = max(0, 1 - k / 4)  # top rings ride with the hips
+    acc = {n: w * (1 - top) for n, w in W[vi].items()}; acc['spine01'] = acc.get('spine01', 0) + top
+    for n, w in acc.items():
+        if w > .01: skirt.vertex_groups[n].add([vi], w, 'REPLACE')
+
+# ---- scarf: a knitted tube round the neck plus a hanging end
+nk = P[np.array([x == 'neck01' for x in bb])]
+nz = neck_z + .035; band = nk[np.abs(nk[:, 2] - nz) < .03]; ncx, ncy = band[:, 0].mean(), band[:, 1].mean()
+nr = np.hypot(band[:, 0] - ncx, band[:, 1] - ncy).max() + .035
+b = bmesh.new()
+SEG, TS = 28, 10
+for i in range(SEG):
+    a = 2 * math.pi * i / SEG
+    for j in range(TS):
+        t = 2 * math.pi * j / TS
+        rr = nr + .03 * math.cos(t) * (1.0 + .25 * math.sin(3 * a))
+        b.verts.new((ncx + math.cos(a) * rr, ncy + math.sin(a) * rr * 1.05, nz + .045 * math.sin(t) - .01 * math.cos(a + 1)))
+b.verts.ensure_lookup_table()
+for i in range(SEG):
+    for j in range(TS):
+        b.faces.new([b.verts[i * TS + j], b.verts[((i + 1) % SEG) * TS + j], b.verts[((i + 1) % SEG) * TS + (j + 1) % TS], b.verts[i * TS + (j + 1) % TS]])
+# hanging end: a slab draped down the chest, slightly to the wearer's right
+chest = P[np.array([x in TORSO for x in bb])]
+def front_y(x, z):
+    m = (np.abs(chest[:, 2] - z) < .03) & (np.abs(chest[:, 0] - x) < .03)
+    return chest[m][:, 1].min() if m.any() else ncy - .15
+W0, T0 = .052, .012
+for side, (xo, ln) in enumerate([(-.05, .30)]):
+    rows = 8; vs = []
+    for k in range(rows):
+        z = nz - .03 - ln * k / (rows - 1); x = xo + .01 * k / rows
+        y = front_y(x, z) - .05 - .01 * side
+        vs.append([b.verts.new((x + dx, y + dy, z)) for dx, dy in ((-W0, 0), (W0, 0), (W0, -T0), (-W0, -T0))])
+    for k in range(rows - 1):
+        for q in range(4):
+            b.faces.new([vs[k][q], vs[k][(q + 1) % 4], vs[k + 1][(q + 1) % 4], vs[k + 1][q]])
+    b.faces.new(vs[-1][::-1])
+scm = bpy.data.meshes.new('scarf'); b.to_mesh(scm); b.free()
+scarf = bpy.data.objects.new('scarf', scm); bpy.context.collection.objects.link(scarf)
+copy_groups(body, scarf)
+kd2 = kdtree.KDTree(len(P)); [kd2.insert(P[i], i) for i in range(len(P)) if bb[i] in {'neck01', 'spine05', 'spine04', 'clavicle.L', 'clavicle.R'}]; kd2.balance()
+for v in scm.vertices:
+    acc = {}
+    for (_, i, dist) in kd2.find_n(v.co, 12):
+        for g in body.data.vertices[i].groups:
+            n = gi[g.group]
+            if n in BONES: acc[n] = acc.get(n, 0) + g.weight / (dist + .01)
+    t = sum(acc.values())
+    for n, w in acc.items(): scarf.vertex_groups[n].add([v.index], w / t, 'REPLACE')
+
+for o in (coat, skirt, scarf):
+    o.data.attributes.new('rest', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', np.array([v.co[:] for v in o.data.vertices]).ravel())
+    m = o.modifiers.new('Armature', 'ARMATURE'); m.object = rig
+    sol = o.modifiers.new('Solidify', 'SOLIDIFY'); sol.thickness = .008 if o is not scarf else .004; sol.offset = -1
+    for p in o.data.polygons: p.use_smooth = True
+    o.parent = rig
+
+# ---- hide what the coat covers
+bdel = [p.index for p in body.data.polygons if all(bb[i] in TORSO - {'neck01', 'lowerarm02.L', 'lowerarm02.R', 'clavicle.L', 'clavicle.R', 'spine05'} for i in p.vertices)
+        or all(P[i, 2] > knee_z + .05 and P[i, 2] < hip_z for i in p.vertices) and all(bb[i] in {'upperleg01.L', 'upperleg01.R', 'upperleg02.L', 'upperleg02.R', 'pelvis.L', 'pelvis.R', 'root'} for i in p.vertices)]
+print('MASKS', MASKS)
+mi = {body.vertex_groups[n].index for n in MASKS if n in body.vertex_groups}
+hid = [any(g.group in mi and g.weight > .5 for g in v.groups) for v in body.data.vertices]
+bdel = sorted(set(bdel) | {p.index for p in body.data.polygons if all(hid[i] for i in p.vertices)})
+b = bmesh.new(); b.from_mesh(body.data); b.faces.ensure_lookup_table()
+bmesh.ops.delete(b, geom=[b.faces[i] for i in bdel], context='FACES'); b.to_mesh(body.data); b.free()
+# trousers: keep only the shin-to-thigh part that can show (below the skirt, tucked into the boots)
+b = bmesh.new(); b.from_mesh(pants.data); b.faces.ensure_lookup_table()
+bmesh.ops.delete(b, geom=[f for f in b.faces if f.calc_center_median().z > hip_z - .05 or f.calc_center_median().z < .36], context='FACES'); b.to_mesh(pants.data); b.free()
+
+# ---- materials for the procedural pieces (rest-space patterns, baked later)
+def fabric(name, col, kind):
+    m = bpy.data.materials.new(name); m.use_nodes = True; nt = m.node_tree; N_ = nt.nodes; Lk = nt.links.new
+    bsdf = N_['Principled BSDF']; bsdf.inputs['Roughness'].default_value = .85
+    at = N_.new('ShaderNodeAttribute'); at.attribute_name = 'rest'
+    sep = N_.new('ShaderNodeSeparateXYZ'); Lk(at.outputs['Vector'], sep.inputs[0])
+    noi = N_.new('ShaderNodeTexNoise'); noi.inputs['Scale'].default_value = 60; noi.inputs['Detail'].default_value = 6; Lk(at.outputs['Vector'], noi.inputs['Vector'])
+    mix = N_.new('ShaderNodeMix'); mix.data_type = 'RGBA'; mix.blend_type = 'MULTIPLY'; mix.inputs['Factor'].default_value = .35
+    mix.inputs['A'].default_value = col; Lk(noi.outputs['Fac'], mix.inputs['B'])
+    out = mix.outputs['Result']
+    def darken(fac_socket, amt):
+        nonlocal out
+        mm = N_.new('ShaderNodeMix'); mm.data_type = 'RGBA'; mm.blend_type = 'MULTIPLY'; Lk(fac_socket, mm.inputs['Factor'])
+        Lk(out, mm.inputs['A']); mm.inputs['B'].default_value = (amt, amt, amt, 1); out = mm.outputs['Result']
+    def band(src, period, width):  # 1 near multiples of period
+        md = N_.new('ShaderNodeMath'); md.operation = 'PINGPONG'; Lk(src, md.inputs[0]); md.inputs[1].default_value = period / 2
+        lt = N_.new('ShaderNodeMath'); lt.operation = 'LESS_THAN'; Lk(md.outputs[0], lt.inputs[0]); lt.inputs[1].default_value = width
+        return lt.outputs[0]
+    if kind == 'parka':
+        darken(band(sep.outputs['Z'], .11, .003), .72)             # quilting seams
+        ax = N_.new('ShaderNodeMath'); ax.operation = 'ABSOLUTE'; Lk(sep.outputs['X'], ax.inputs[0])
+        zp = N_.new('ShaderNodeMath'); zp.operation = 'LESS_THAN'; Lk(ax.outputs[0], zp.inputs[0]); zp.inputs[1].default_value = .006
+        fr = N_.new('ShaderNodeMath'); fr.operation = 'LESS_THAN'; Lk(sep.outputs['Y'], fr.inputs[0]); fr.inputs[1].default_value = -.05
+        both = N_.new('ShaderNodeMath'); both.operation = 'MULTIPLY'; Lk(zp.outputs[0], both.inputs[0]); Lk(fr.outputs[0], both.inputs[1])
+        darken(both.outputs[0], .3)                                   # front zip
+    if kind == 'knit':
+        wv = N_.new('ShaderNodeTexWave'); wv.wave_type = 'RINGS'; wv.inputs['Scale'].default_value = 1; Lk(at.outputs['Vector'], wv.inputs['Vector'])
+        wv.inputs['Scale'].default_value = 180; darken(wv.outputs['Fac'], .75)
+        darken(band(sep.outputs['Z'], .12, .012), .7)                 # stripes on the end
+    Lk(out, bsdf.inputs['Base Color'])
+    return m
+coat.data.materials.append(fabric('parka', (.07, .085, .11, 1), 'parka'))
+skirt.data.materials.append(coat.data.materials[0])
+scarf.data.materials.append(fabric('scarf', (.42, .09, .07, 1), 'knit'))
+
+bpy.ops.wm.save_as_mainfile(filepath=os.path.join(S, 'rigged.blend'))
+print('SAVED')
