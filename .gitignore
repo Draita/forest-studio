@@ -3,3 +3,4 @@ build/
 notify.log
 *.glb.txt
 fab-src/
+.claude/worktrees/
