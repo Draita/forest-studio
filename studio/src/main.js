@@ -20,6 +20,8 @@ import { WebGPUPathTracer } from 'gpt/webgpu/WebGPUPathTracer.js';
 import { FogVolumeNodeMaterial } from 'gpt/webgpu/materials/FogVolumeNodeMaterial.js';
 import { FogVolumeMaterial } from 'gpt/materials/surface/FogVolumeMaterial.js';
 import { PhysicalCamera } from 'gpt/objects/PhysicalCamera.js';
+import 'gpt/webgpu/shims/PhysicalCameraShim.js'; // ray generation with depth of field (not pulled in by the direct WebGPUPathTracer import)
+import { wgslTagFn, rayStruct } from 'three-mesh-bvh/webgpu';
 import { GradientEquirectTexture } from 'gpt/textures/GradientEquirectTexture.js';
 import { Tree, TreePreset } from '@dgreenheck/ez-tree';
 import GUI from 'lil-gui';
@@ -31,6 +33,15 @@ import { grassGeo, moundGeo, propGeo, PROPS, propC, propMake } from './gen/props
 import { PRESETS, REAL, TWIG, needleTex, treeGeo, SCAN, SCANA, RY, HGT, scanBark } from './gen/trees.js';
 
 const $ = id => document.getElementById(id);
+// Gaussian pixel filter: the tracer jitters each camera ray uniformly inside its pixel (a box filter: hard, digitally sharp twig and needle edges);
+// remap that jitter to a Gaussian of sigma PXF px (truncated at 3 sigma), the soft edge response of a real sensor + lens
+const PXF = tUni(.5), camRay0 = PhysicalCamera.prototype.getCameraRayFn;
+PhysicalCamera.prototype.getCameraRayFn = function () { const h = camRay0.call(this), inner = h.fn; h.fn = wgslTagFn/* wgsl */`
+ fn getCameraRayPxf( pixel: vec2u, sample: vec2f, resolution: vec2f, ray: ptr<function, ${ rayStruct }> ) -> bool {
+  let r = min( sqrt( -2.0 * log( max( 1.0 - sample.x, 1e-6 ) ) ), 3.0 ) * ${ PXF }; let a = 6.2831853 * sample.y;
+  let p = vec2f( pixel ) + vec2f( 0.5 ) + r * vec2f( cos( a ), sin( a ) ); let q = floor( p );
+  return ${ inner }( vec2u( max( q, vec2f( 0.0 ) ) ), p - q, resolution, ray );
+ }`; return h; };
 const fail = t => { $('msgT').innerHTML = t; $('msg').style.display = 'grid'; };
 addEventListener('error', e => fail('Something broke: ' + e.message));
 addEventListener('unhandledrejection', e => fail('Something broke: ' + (e.reason?.message || e.reason)));
@@ -53,7 +64,7 @@ const DEF = () => ({
  fog: { on: true, density: .013, color: '#e3e8ee', glow: 1.7, height: 70, aniso: .6, falloff: .7, pockets: 8 },
  snowfall: { on: false, count: 8000, size: .006, area: 45, streak: .15, wind: 10 },
  cam: { focal: 50, fStop: 8, focus: 15, af: true, blades: 6, aspect: '4:5', walk: false, eye: 1.6 },
- render: { samples: 256, bounces: 4, fogBounces: 2, res: 1, exposure: 1.6, tone: 'AgX', speed: 50, denoise: true, outW: 0, outH: 0, lod: true, draft: false, edAO: true, live: false },
+ render: { samples: 256, bounces: 4, fogBounces: 2, res: 1, exposure: 1.6, tone: 'AgX', speed: 50, denoise: true, outW: 0, outH: 0, lod: true, draft: false, edAO: true, live: false, filter: .5 },
  art: { preset: 'Overcast photo', inEditor: false, ...ART['Overcast photo'] },
  shots: [],
 });
@@ -656,7 +667,7 @@ const applyFog = () => {
  const k0 = pockK + slabK; slabK = [f.on, f.height].join(); buildPockets(); fogVis(); tintFog(); dirty(k0 === pockK + slabK ? 'mat' : 'scene');
 };
 const maxS = () => S.render.draft && S.render.denoise ? Math.min(S.render.samples || 16, 16) : S.render.samples; // draft: stop at 16 so the denoiser runs early
-const applyRender = () => { const r = S.render; renderer.toneMapping = THREE[r.tone + 'ToneMapping']; renderer.toneMappingExposure = r.exposure; layout(); if (pt) { pt.renderScale = r.draft || live() ? .5 : 1; pt.maxBounces = r.draft ? Math.min(r.bounces, 3) : r.bounces; pt.maxFogBounces = r.fogBounces; pt.maxSamples = maxS(); rStopped = false; pt.targetFrameTime = r.speed; pt.reset(); } liveSync(); };
+const applyRender = () => { const r = S.render; PXF.value = r.filter ?? .5; renderer.toneMapping = THREE[r.tone + 'ToneMapping']; renderer.toneMappingExposure = r.exposure; layout(); if (pt) { pt.renderScale = r.draft || live() ? .5 : 1; pt.maxBounces = r.draft ? Math.min(r.bounces, 3) : r.bounces; pt.maxFogBounces = r.fogBounces; pt.maxSamples = maxS(); rStopped = false; pt.targetFrameTime = r.speed; pt.reset(); } liveSync(); };
 function applyCam() {
  const c = S.cam; pcam.setFocalLength(c.focal); pcam.fStop = c.fStop; pcam.apertureBlades = c.blades; if (c.af) autofocus(); pcam.focusDistance = c.focus; pcam.updateProjectionMatrix(); dirty('cam'); lensUI();
 }
@@ -844,7 +855,7 @@ const dup = o => { if (!o?.userData.kind) return; select(addObj(o.userData.kind,
  const sf = w.addFolder('Snowfall'); sf.add(S.snowfall, 'on').name('On'); sf.add(S.snowfall, 'count', 100, 20000, 100).name('Flakes'); sf.add(S.snowfall, 'size', .002, .05, .001).name('Flake size'); sf.add(S.snowfall, 'area', 5, 150, 1).name('Depth'); sf.add(S.snowfall, 'streak', 0, 1, .01).name('Motion streak'); sf.add(S.snowfall, 'wind', -45, 45, 1).name('Wind angle'); sf.onFinishChange(buildSnow);
  const c = gui.addFolder('Camera'); c.add(S.cam, 'focal', 12, 300, 1).name('Focal length mm'); c.add(S.cam, 'fStop', .9, 32, .1).name('F-stop'); c.add(S.cam, 'focus', .3, 400, .01).name('Focus distance');
  c.add(S.cam, 'af').name('Autofocus centre'); c.add(S.cam, 'eye', .3, 3, .01).name('Walk eye height'); c.add(S.cam, 'blades', 0, 9, 1).name('Aperture blades'); c.add(S.cam, 'aspect', ['3:2', '4:5', '1:1', '16:9', '2:3', '21:9', ...(S.cam.aspect.match(/^(3:2|4:5|1:1|16:9|2:3|21:9)$/) ? [] : [S.cam.aspect])]).name('Frame').onChange(layout); c.onChange(applyCam);
- const r = gui.addFolder('Render (path traced)'); r.add(S.render, 'samples', 0, 4096, 16).name('Samples (0 = until stopped)'); r.add(S.render, 'bounces', 1, 20, 1).name('Light bounces'); r.add(S.render, 'fogBounces', 0, 8, 1).name('Fog bounces'); r.add(S.render, 'draft').name('Draft (fast)'); r.add(S.render, 'edAO').name('Ambient occlusion while editing').onChange(() => dirty('cam')); r.add(S.render, 'lod').name('LOD (distance)').onChange(() => { lodP = null; dirty('scene'); });
+ const r = gui.addFolder('Render (path traced)'); r.add(S.render, 'samples', 0, 4096, 16).name('Samples (0 = until stopped)'); r.add(S.render, 'bounces', 1, 20, 1).name('Light bounces'); r.add(S.render, 'fogBounces', 0, 8, 1).name('Fog bounces'); r.add(S.render, 'draft').name('Draft (fast)'); r.add(S.render, 'filter', 0, 1.5, .05).name('Pixel filter (soft edges, px)').onChange(v => { PXF.value = v; pt?.reset(); }); r.add(S.render, 'edAO').name('Ambient occlusion while editing').onChange(() => dirty('cam')); r.add(S.render, 'lod').name('LOD (distance)').onChange(() => { lodP = null; dirty('scene'); });
  r.add(S.render, 'res', .5, 2, .25).name('Resolution ×'); r.add(S.render, 'speed', 16, 200, 1).name('GPU ms per frame'); r.add(S.render, 'exposure', .2, 3, .01).name('Exposure'); r.add(S.render, 'tone', ['AgX', 'ACESFilmic', 'Neutral']).name('View transform'); r.add(S.render, 'denoise').name('AI denoise (OIDN)').onChange(setDenoise); r.onFinishChange(applyRender);
  const a = gui.addFolder('Art finish'); a.add(S.art, 'preset', Object.keys(ART)).name('Look').onChange(v => { Object.assign(S.art, ART[v]); sync(); });
  a.add(S.art, 'inEditor').name('Show while editing'); a.add(S.art, 'mono', 0, 1, .01).name('Monochrome'); a.add(S.art, 'sepia', 0, 1, .01).name('Warmth'); a.add(S.art, 'contrast', .5, 2, .01).name('Contrast'); a.add(S.art, 'bright', .5, 1.6, .01).name('Brightness');
