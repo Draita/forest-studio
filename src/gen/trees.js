@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { Tree, TreePreset } from '@dgreenheck/ez-tree';
 import { createNoise3D } from 'simplex-noise';
+import { coverTex } from '../lib/tex.js';
 import { D2R, mul, sstep, dist3, lerp3, wrapA, nrm3, add3, dot3, cross3, perp3, rot3 } from '../lib/util.js';
 
 // every variant gets its own jittered growth parameters, so no two trees share a silhouette.
@@ -88,38 +89,49 @@ export function growBroad(sp, H, r, twigs) {
  let tg; if (CV.length) { tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.Float32BufferAttribute(CV, 3)); tg.setAttribute('uv', new THREE.Float32BufferAttribute(CU, 2)); tg.setIndex(CI); tg.computeVertexNormals(); }
  return { V, UV, ID, rec, R0t: BR[0].rr[0], lg, tg };
 }
-let NTEX; export const needleTex = () => NTEX ??= (() => { // spruce spray: main twig + alternating side twigs, all clothed in short (~2 cm) needles; userData.tw = twig segments
- const W = 512, Hh = 512, c = Object.assign(document.createElement('canvas'), { width: W, height: Hh }), x = c.getContext('2d'), r = mul(606), tw = []; x.lineCap = 'round';
- const twig = (x0, y0, x1, y1, w) => { tw.push([x0, y0, x1, y1]); x.strokeStyle = '#3e342b'; x.lineWidth = w; x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke(); };
- for (let o = 0; o < W; o += 256) { // cards pick one of the 2 sprays and mirror half the time: no repeated clump
-  x.save(); x.beginPath(); x.rect(o, 0, 256, Hh); x.clip(); const n0 = tw.length, a0 = o + 128, a1 = a0 + (r() - .5) * 26, a2 = a1 + (r() - .5) * 30, AX = y => y > Hh / 2 ? a1 + (a0 - a1) * (y - Hh / 2) / (Hh / 2) : a2 + (a1 - a2) * (y - 10) / (Hh / 2 - 10);
-  twig(a0, Hh, a1, Hh / 2, 4); twig(a1, Hh / 2, a2, 10, 3);
-  for (let y = Hh - 18 - r() * 20, s = r() < .5 ? 1 : -1; y > 40; y -= 12 + r() * 36, s = r() < .75 ? -s : s) { if (r() < .12) continue; // irregular spacing, skipped and same-side shoots
-   const L = 256 * .36 * (1 - .5 * (1 - y / Hh)) * (.45 + r() * .6), a = (30 + r() * 40) * D2R, X0 = AX(y), x1 = X0 + s * Math.sin(a) * L, y1 = y - Math.cos(a) * L; twig(X0, y, x1, y1, 2);
-   if (L > 50 && r() < .55) { const t = .35 + r() * .35, bx = X0 + (x1 - X0) * t, by = y + (y1 - y) * t, b = a + (25 + r() * 25) * D2R * (r() < .5 ? 1 : -1), l2 = L * (.25 + r() * .3); twig(bx, by, bx + s * Math.sin(b) * l2, by - Math.cos(b) * l2, 1.4); }
+export const CARDV = 6, CARDI = [0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4]; // conifer card: 6 vertices (base L C R, tip L C R), 4 triangles
+let NTEX; export const needleTex = () => NTEX ??= (() => { // spruce sprays, 4 variants side by side (512 x 1024 cells): main twig + alternating side twigs clothed in tapered ~2 cm needles; userData.tw = twig segments, userData.nor = matching normal map
+ const CW = 512, W = CW * 4, Hh = 1024, K = 2, mk = () => Object.assign(document.createElement('canvas'), { width: W, height: Hh }), c = mk(), cn = mk(), x = c.getContext('2d'), xn = cn.getContext('2d'), r = mul(606), tw = [];
+ x.lineCap = xn.lineCap = 'round'; xn.fillStyle = 'rgb(128,128,255)'; xn.fillRect(0, 0, W, Hh);
+ const twig = (x0, y0, x1, y1, w) => { tw.push([x0, y0, x1, y1]); x.strokeStyle = '#3e342b'; xn.strokeStyle = 'rgb(128,128,255)'; for (const g of [x, xn]) { g.lineWidth = w; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); } };
+ const enc = (vx, vy, vz) => `rgb(${(vx * .5 + .5) * 255 | 0},${(-vy * .5 + .5) * 255 | 0},${(vz * .5 + .5) * 255 | 0})`; // canvas y is down, texture v is up
+ const needle = (px, py, dx, dy, l, w, col, cu) => { // filled sliver: full width at the base, curved, pointed tip; the normal map rounds it like a cylinder
+  const nx = -dy, ny = dx, mx = px + dx * l * .45 + nx * cu, my = py + dy * l * .45 + ny * cu, tx = px + dx * l + nx * cu * 1.6, ty = py + dy * l + ny * cu * 1.6, path = g => { g.beginPath(); g.moveTo(px + nx * w / 2, py + ny * w / 2); g.quadraticCurveTo(mx + nx * w * .4, my + ny * w * .4, tx, ty); g.quadraticCurveTo(mx - nx * w * .4, my - ny * w * .4, px - nx * w / 2, py - ny * w / 2); g.closePath(); g.fill(); };
+  x.fillStyle = col; path(x);
+  const gr = xn.createLinearGradient(px - nx * w / 2, py - ny * w / 2, px + nx * w / 2, py + ny * w / 2); gr.addColorStop(0, enc(-nx * .8, -ny * .8, .6)); gr.addColorStop(.5, enc(0, 0, 1)); gr.addColorStop(1, enc(nx * .8, ny * .8, .6)); xn.fillStyle = gr; path(xn);
+  if (l > 14) { x.strokeStyle = 'rgba(225,235,230,.22)'; x.lineWidth = .8; x.beginPath(); x.moveTo(px + nx * w * .2, py + ny * w * .2); x.quadraticCurveTo(mx + nx * w * .2, my + ny * w * .2, px + dx * l * .85 + nx * cu * 1.4, py + dy * l * .85 + ny * cu * 1.4); x.stroke(); } // pale stomata band
+ };
+ const M = 24 + 26 * K; // every needle ends >= 24 px inside its cell: no cut, straight card edges
+ for (let o = 0; o < W; o += CW) {
+  const n0 = tw.length, a0 = o + CW / 2, a1 = a0 + (r() - .5) * 13 * K, a2 = a1 + (r() - .5) * 15 * K, top = M, AX = y => y > Hh / 2 ? a1 + (a0 - a1) * (y - Hh / 2) / (Hh / 2) : a2 + (a1 - a2) * (y - top) / (Hh / 2 - top);
+  twig(a0, Hh, a1, Hh / 2, 3.5 * K); twig(a1, Hh / 2, a2, top, 2.5 * K);
+  for (let y = Hh - 18 * K - r() * 20 * K, s = r() < .5 ? 1 : -1; y > M + 20; y -= (12 + r() * 36) * K, s = r() < .75 ? -s : s) { if (r() < .12) continue; // irregular spacing, skipped and same-side shoots
+   const a = (42 + r() * 36) * D2R, X0 = AX(y), L = Math.min(CW * .62 * (1 - .45 * (1 - y / Hh)) * (.65 + r() * .45), (CW / 2 - M - Math.abs(X0 - a0)) / Math.sin(a), (y - M) / Math.cos(a)), x1 = X0 + s * Math.sin(a) * L, y1 = y - Math.cos(a) * L; twig(X0, y, x1, y1, 1.8 * K);
+   for (let k2 = L > 30 * K ? 1 + (r() < .5) : 0; k2--;) { const t = .35 + r() * .35, bx = X0 + (x1 - X0) * t, by = y + (y1 - y) * t, b = a + (25 + r() * 25) * D2R * (r() < .5 ? 1 : -1), l2 = Math.min(L * (.25 + r() * .3), (CW / 2 - M - Math.abs(bx - a0)) / Math.max(.2, Math.abs(Math.sin(b))), (by - M) / Math.max(.2, Math.cos(b))); if (l2 > 8) twig(bx, by, bx + s * Math.sin(b) * l2, by - Math.cos(b) * l2, 1.2 * K); }
   }
-  x.strokeStyle = 'rgba(36,46,32,.8)'; x.lineWidth = 26; x.beginPath(); for (const [x0, y0, x1, y1] of tw.slice(n0)) { x.moveTo(x0, y0); x.lineTo(x1, y1); } x.stroke(); // one path: no alpha build-up at joints
   for (const [x0, y0, x1, y1] of tw.slice(n0)) { const L = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / L, uy = (y1 - y0) / L, ph = r() * 6;
-   for (let d = 0; d < L; d += 1.3) { if (r() < .12 + .25 * Math.sin(d * .06 + ph) ** 8) continue; // thin and bald stretches
+   for (let d = 0; d < L; d += 1.3 * K) { if (r() < .12 + .25 * Math.sin(d * .06 / K + ph) ** 8) continue; // thin and bald stretches
     for (const sd of [-1, 1, 0]) { if (!sd && r() < .4) continue; // sd 0: needles pointing at/away from the viewer, foreshortened across the twig (bottlebrush, hides the stem)
-     const a = sd ? (25 + r() * 55) * D2R * sd : r() * 6.283, l = (sd ? 10 + r() * 15 : 3 + r() * 7) * (1 - .3 * d / L), ca = Math.cos(a), sa = Math.sin(a), px = x0 + ux * d, py = y0 + uy * d, g = 120 + r() * 115, st = r() < .2;
-     x.strokeStyle = st ? `rgb(${g * .78 | 0},${g * .93 | 0},${g * .9 | 0})` : `rgb(${g * .84 | 0},${g | 0},${g * .74 | 0})`; x.lineWidth = 1.6 + r() * 1.1; x.beginPath(); x.moveTo(px, py); x.lineTo(px + (ux * ca - uy * sa) * l, py + (ux * sa + uy * ca) * l); x.stroke(); } } }
-  x.restore();
+     const a = sd ? (25 + r() * 55) * D2R * sd : r() * 6.283, l = (sd ? 10 + r() * 15 : 3 + r() * 7) * K * (1 - .3 * d / L), ca = Math.cos(a), sa = Math.sin(a), g = 120 + r() * 115, q = r();
+     needle(x0 + ux * d, y0 + uy * d, ux * ca - uy * sa, ux * sa + uy * ca, l, (1.6 + r() * 1.1) * K * (sd ? 1 : 1.2), q < .05 ? `rgb(${g * .92 | 0},${g * .7 | 0},${g * .45 | 0})` : q < .25 ? `rgb(${g * .78 | 0},${g * .93 | 0},${g * .9 | 0})` : `rgb(${g * .84 | 0},${g | 0},${g * .74 | 0})`, (r() - .5) * l * .12); } } }
  }
- const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.userData.tw = tw; return t;
+ const t = coverTex(c, .35); t.userData.tw = tw; t.userData.k = K;
+ const tn = new THREE.CanvasTexture(cn); tn.anisotropy = 8; t.userData.nor = tn; return t;
 })();
 export function growConifer(H, r, twigs) {
- const j = (a, b) => a + r() * (b - a), Y = [0, 1, 0], BR = [], LV = [], LU = [], LI = [], LF = [], SM = [], lumps = [], gp = .5 * (H / 16) ** .3, jv = sstep(4, 1.5, H), cb = H * j(.03, .3) * (1 - jv), R0 = H / 72 * j(.85, 1.15), rt = .004, F = H < 7 ? Math.max(.3, H / 7) : Math.max(1, H / 16) ** .7; // F: bigger trees, bigger sprays, same card count
+ const j = (a, b) => a + r() * (b - a), Y = [0, 1, 0], BR = [], LV = [], LU = [], LI = [], LF = [], SM = [], CN = [], lumps = [], gp = .5 * (H / 16) ** .3, jv = sstep(4, 1.5, H), cb = H * j(.03, .3) * (1 - jv), R0 = H / 72 * j(.85, 1.15), rt = .004, F = H < 7 ? Math.max(.3, H / 7) : Math.max(1, H / 16) ** .7; // F: bigger trees, bigger sprays, same card count
  const full = j(.6, 1.3), crR = j(.75, 1.2), droop = j(.6, 1.5) * (1 - .7 * jv), thin = r() < .1, brk = r() < .04, Ht = brk ? H * j(.8, .9) : H, bd = [j(-1, 1), 0, j(-1, 1)], bt = j(.04, .12), asA = r() * 6.283, asK = j(.1, .45), shA = r() < .5 ? r() * 6.283 : NaN, wv = [j(1.5, 4), r() * 6.283, j(.08, .25)], dbl = r() < (H < 8 ? .15 : .05); // character
  const tr = y => R0 * Math.max(0, 1 - y / H) ** 1.1 + rt, nT = Math.max(16, Math.round(H / .3)), tp = [[0, 0, 0]]; let d = nrm3([j(-.02, .02), 1, j(-.02, .02)]);
  for (let k = 0; k < nT; k++) { d = nrm3(add3(add3(add3(d, [j(-1, 1), 0, j(-1, 1)], .012), Y, .04), bd, k > nT * .92 ? bt : 0)); tp.push(add3(tp[k], d, H / nT)); }
  { const tq = brk ? tp.filter(p => p[1] <= Ht) : tp; BR.push({ pts: tq, rr: tq.map(p => tr(p[1])), lv: 0, brk }); }
  const at = y => { const f = Math.min(y / H, .999) * nT, k = f | 0; return lerp3(tp[k], tp[k + 1], f - k); };
  const card = (p, d, len, wid, roll, c, t0) => {
-  const vm = [r() < .5 ? 0 : .5, r() < .5 ? 1 : -1], s = rot3(Math.abs(d[1]) < .95 ? nrm3(cross3(d, Y)) : perp3(d), d, roll), g = LV.length / 3, pc = add3(p, d, len * .5), up = Math.abs(nrm3(cross3(s, d))[1]) ** 1.3,
+  const vm = [(r() * 4 | 0) / 4, r() < .5 ? 1 : -1]; let s = rot3(Math.abs(d[1]) < .95 ? nrm3(cross3(d, Y)) : perp3(d), d, roll); const g = LV.length / 3, pc = add3(p, d, len * .5), up = Math.abs(nrm3(cross3(s, d))[1]) ** 1.3,
    sm = Math.min(1, up * (pc[1] > H - 1.2 ? 1 : sstep(-.2, .35, Math.hypot(pc[0], pc[2]) - .8 * H * .29 * Math.max(0, 1 - (pc[1] + gp) / H) ** .95)) * (.6 + .8 * r()));
-  [[-.5, 0, 0], [.5, 0, 0], [.5, 1, 1], [-.5, 1, 1]].forEach(([x, y, f]) => { LV.push(...add3(add3(p, s, x * wid), d, y * len)); LU.push((vm[1] * x + .5) / 2 + vm[0], y); LF.push(Math.min(1, c * (.7 + .5 * up)), Math.min(1, t0 + f * .3), r()); SM.push(sm); });
-  LI.push(g, g + 1, g + 2, g, g + 2, g + 3);
+  const out = nrm3([pc[0], .3 * Math.hypot(pc[0], pc[2]) + .05, pc[2]]); let nc = nrm3(cross3(s, d)); if (dot3(nc, out) < 0) { s = s.map(v => -v); nc = nc.map(v => -v); } // front face outward, so the rounded normals below agree with the side seen from outside
+  // V-folded, arched spray (centre ridge up, tip sagging): never a flat tile, never a line edge-on
+  [[-.5, 0, 0], [0, 0, 0], [.5, 0, 0], [-.5, 1, 1], [0, 1, 1], [.5, 1, 1]].forEach(([x, y, f]) => { LV.push(...add3(add3(add3(add3(p, s, x * wid), d, y * len), nc, x ? 0 : wid * .12), Y, -y * len * .08)); CN.push(...out); LU.push((vm[1] * x + .5) / 4 + vm[0], y); LF.push(Math.min(1, c * (.7 + .5 * up)), Math.min(1, t0 + f * .3), r()); SM.push(sm); });
+  LI.push(...CARDI.map(i => g + i));
  };
  const limb = (y, az, el, L, u, dead) => { if (L < 0) { L = -L; dead = true; }
   const bk = !dead && r() < .05; if (bk) L *= j(.35, .6); L *= 1 + asK * Math.cos(az - asA);
@@ -159,7 +171,8 @@ export function growConifer(H, r, twigs) {
   rec.push({ v0, n, s, lv: b.lv, brk: !!b.brk, dead: !!b.dead, cont: false, tip: true });
  }
  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(LV, 3)); lg.setAttribute('uv', new THREE.Float32BufferAttribute(LU, 2)); lg.setAttribute('lf', new THREE.Float32BufferAttribute(LF, 3)); lg.setAttribute('sn', new THREE.Float32BufferAttribute(SM, 1)); lg.setIndex(LI); lg.computeVertexNormals();
- return { V, UV, ID, rec, R0t: BR[0].rr[0], lg, lumps };
+ { const N = lg.attributes.normal.array; for (let i = 0; i < N.length; i += 3) N.set(nrm3([N[i] * .45 + CN[i] * .55, N[i + 1] * .45 + CN[i + 1] * .55, N[i + 2] * .45 + CN[i + 2] * .55]), i); } // crown-rounded normals: soft volume shading, not a pile of facets
+ lg.userData.cardV = CARDV; return { V, UV, ID, rec, R0t: BR[0].rr[0], lg, lumps };
 }
 // ez-tree path (bushes, trellis): gravitropism per level (rad per section at the branch's base radius; <0 droops)
 export const GRAV = { Pine: [0, -.035, .02, .02, .02] };
@@ -267,13 +280,13 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0) {
   b.setAttribute('color', new THREE.BufferAttribute(c, 3));
   const t = raw.t?.clone(); if (t) { const tn = t.attributes.normal, tc = new Float32Array(tn.count * 3); for (let i = 0; i < tn.count; i++) tc.fill(1 + 2.5 * sstep(.25, .85, Math.abs(tn.getY(i))) * snow * j(.4, 1), i * 3, i * 3 + 3); t.setAttribute('color', new THREE.BufferAttribute(tc, 3)); } // frost on the flatter sprays
   let l = raw.l; if (l?.attributes.lf) { l = l.clone(); const F = l.attributes.lf, lc = new Float32Array(F.count * 3); for (let i = 0; i < F.count; i++) { const c = F.getX(i), tp = F.getY(i), v = (.3 + 1.3 * c ** 1.4) * (.8 + .4 * F.getZ(i)); lc.set([v * (1 + .3 * tp), v * (1 + .22 * tp), v * (1 - .05 * tp)], i * 3); } l.setAttribute('color', new THREE.BufferAttribute(lc, 3)); }
-  let ls, sc; if (l?.attributes.sn && snow > .05 && l.attributes.position.count % 4 === 0) {
-   const A = l.attributes, pk = [[], []], cp = [], cu = [], quads = n => [...Array(n)].flatMap((_, j) => [j * 4, j * 4 + 1, j * 4 + 2, j * 4, j * 4 + 2, j * 4 + 3]);
-   for (let k = 0; k < A.position.count / 4; k++) { const m = A.sn.getX(k * 4) * snow * 2.1, h = Math.abs(Math.sin(k * 12.9898) * 43758.5453) % 1; pk[+(m > h)].push(k);
-    if (m > h + .25) for (let q = 0; q < 4; q++) { const i = k * 4 + q; cp.push(A.position.getX(i), A.position.getY(i) + .012, A.position.getZ(i)); cu.push(A.uv.getX(i), A.uv.getY(i)); } }
-   const sub = ks => { const g = new THREE.BufferGeometry(); for (const n in A) { const a = A[n], s = a.itemSize * 4, o = new Float32Array(ks.length * s); ks.forEach((k, j) => o.set(a.array.subarray(k * s, k * s + s), j * s)); g.setAttribute(n, new THREE.BufferAttribute(o, a.itemSize)); } g.setIndex(quads(ks.length)); return g; };
+  let ls, sc; if (l?.attributes.sn && snow > .05 && l.attributes.position.count % (l.userData.cardV ?? 4) === 0) {
+   const Q = l.userData.cardV ?? 4, QI = Q === 6 ? CARDI : [0, 1, 2, 0, 2, 3], A = l.attributes, pk = [[], []], cp = [], cu = [], quads = n => [...Array(n)].flatMap((_, j) => QI.map(i => j * Q + i));
+   for (let k = 0; k < A.position.count / Q; k++) { const m = A.sn.getX(k * Q) * snow * 2.1, h = Math.abs(Math.sin(k * 12.9898) * 43758.5453) % 1; pk[+(m > h)].push(k);
+    if (m > h + .25) for (let q = 0; q < Q; q++) { const i = k * Q + q; cp.push(A.position.getX(i), A.position.getY(i) + .012, A.position.getZ(i)); cu.push(A.uv.getX(i), A.uv.getY(i)); } }
+   const sub = ks => { const g = new THREE.BufferGeometry(); for (const n in A) { const a = A[n], s = a.itemSize * Q, o = new Float32Array(ks.length * s); ks.forEach((k, j) => o.set(a.array.subarray(k * s, k * s + s), j * s)); g.setAttribute(n, new THREE.BufferAttribute(o, a.itemSize)); } g.setIndex(quads(ks.length)); g.userData.cardV = Q; return g; };
    if (pk[1].length && pk[0].length) { ls = sub(pk[1]); l = sub(pk[0]); }
-   if (cp.length) { sc = new THREE.BufferGeometry(); sc.setAttribute('position', new THREE.Float32BufferAttribute(cp, 3)); sc.setAttribute('uv', new THREE.Float32BufferAttribute(cu, 2)); sc.setIndex(quads(cp.length / 12)); sc.computeVertexNormals(); }
+   if (cp.length) { sc = new THREE.BufferGeometry(); sc.setAttribute('position', new THREE.Float32BufferAttribute(cp, 3)); sc.setAttribute('uv', new THREE.Float32BufferAttribute(cu, 2)); sc.setIndex(quads(cp.length / 3 / Q)); sc.computeVertexNormals(); sc.userData.cardV = Q; }
   }
   // snow ridges: a lumpy crescent along the top of trunk and limbs (level <= 2), thickest on level stretches, thinning out where the branch steepens, merging into the bark at its edges
   let sg; if (snow > .05 && raw.cl.length) {

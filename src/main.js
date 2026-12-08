@@ -27,7 +27,7 @@ import { Tree, TreePreset } from '@dgreenheck/ez-tree';
 import GUI from 'lil-gui';
 import { createNoise2D, createNoise3D, createNoise4D } from 'simplex-noise';
 import { D2R, mul, sstep, dist3, lerp3, wrapA, nrm3, add3, dot3, cross3, perp3, rot3 } from './lib/util.js';
-import { normTex, whiteBark } from './lib/tex.js';
+import { normTex, whiteBark, coverTex } from './lib/tex.js';
 import { LODK, lodV, lodGeo, cardLOD } from './gen/lod.js';
 import { grassGeo, moundGeo, propGeo, PROPS, propC, propMake } from './gen/props.js';
 import { PRESETS, REAL, TWIG, needleTex, treeGeo, SCAN, SCANA, RY, HGT, scanBark } from './gen/trees.js';
@@ -219,10 +219,10 @@ const snowTw = (x, n, r, k = 1) => { const tw = needleTex().userData.tw; for (le
   x.fillStyle = '#b9c4d2'; x.beginPath(); x.ellipse(cx, cy + R * .35, R * 1.6, R * e, an, 0, 6.283); x.fill(); x.fillStyle = '#f5f7fa'; x.beginPath(); x.ellipse(cx, cy, R * 1.45, R * e * .85, an, 0, 6.283); x.fill(); } } };
 const cvTex = c => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }, SNT = new Map();
 const snowNeedleTex = col => SNT.get(col) ?? SNT.set(col, (() => { // far: snow caught among the needles of exposed sprays
- const n = needleTex().image, c = Object.assign(document.createElement('canvas'), { width: n.width, height: n.height }), x = c.getContext('2d');
+ const n = needleTex().userData.cv, c = Object.assign(document.createElement('canvas'), { width: n.width, height: n.height }), x = c.getContext('2d');
  x.drawImage(n, 0, 0); x.globalCompositeOperation = 'multiply'; x.fillStyle = new THREE.Color(col).multiplyScalar(1.25).getStyle(); x.fillRect(0, 0, c.width, c.height);
- x.globalCompositeOperation = 'destination-in'; x.drawImage(n, 0, 0); x.globalCompositeOperation = 'source-over'; snowTw(x, 280, mul(707)); return cvTex(c); })()).get(col);
-let SCT; const snowCardTex = () => SCT ??= (() => { const c = Object.assign(document.createElement('canvas'), { width: 512, height: 512 }); snowTw(c.getContext('2d'), 440, mul(808), 1.3); return cvTex(c); })(); // near: real clumps sitting on the sprays
+ x.globalCompositeOperation = 'destination-in'; x.drawImage(n, 0, 0); x.globalCompositeOperation = 'source-over'; snowTw(x, 560, mul(707), needleTex().userData.k); return coverTex(c, .2, 4); })()).get(col);
+let SCT; const snowCardTex = () => SCT ??= (() => { const n = needleTex().userData.cv, c = Object.assign(document.createElement('canvas'), { width: n.width, height: n.height }); snowTw(c.getContext('2d'), 880, mul(808), 1.3 * needleTex().userData.k); return coverTex(c, .5, 4); })(); // near: real clumps sitting on the sprays
 // scanned rock (Poly Haven rock_boulder_dry, CC0) on box-projected uv (2.2 tiles per rock unit); arm: R = ao, G = roughness. Vertex colour only tints it
 let RT; const rockMat = () => RT ??= (() => { const L = (ch, srgb) => { const t = new THREE.TextureLoader().load(`assets/textures/rock_boulder_dry_${ch}_1k.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8; return t; }, a = L('arm');
  return { map: L('diff', 1), normalMap: L('nor_gl'), normalScale: new THREE.Vector2(1.5, 1.5), aoMap: a, roughnessMap: a, roughness: 1 }; })();
@@ -412,7 +412,7 @@ const builders = {
   if (!N) return;
   const bt = scanBark(p.preset.split(' ')[0]) || barkTex(p.preset.split(' ')[0]), bark = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, map: bt.c, normalMap: bt.n, normalScale: new THREE.Vector2(bt.s, bt.s), ...(bt.a && { aoMap: bt.a, roughnessMap: bt.a, roughness: 1 }), ...(/^Pine/.test(p.preset) && { color: new THREE.Color().setRGB(.92, 1.01, 1.17) }) /* scan is tan-pink; pine bark is grey-brown (~#524840) */, ...TEX.bark });
   ['map', 'normalMap', 'roughnessMap'].forEach(ch => TEX.bark[ch]?.repeat.set(2, 1.5)); // branch uv v is metric (square texels), not 0..1 per section
-  const leaf = p.leaves && new THREE.MeshPhysicalMaterial({ userData: { leaf: /^(Pine|Spruce|Fir)/.test(p.preset) }, color: p.leaf, map: G[0].map, alphaTest: /^Pine/.test(p.preset) ? .2 : .5, side: THREE.DoubleSide, roughness: .85, vertexColors: !!G[0].l?.attributes.color, sheen: .4, sheenRoughness: .6, sheenColor: '#8a9a5c' }), rc = mul(p.seed * 13 + 1);
+  const leaf = p.leaves && new THREE.MeshPhysicalMaterial({ userData: { leaf: /^(Pine|Spruce|Fir)/.test(p.preset) }, color: p.leaf, map: G[0].map, ...(G[0].map?.userData.nor && { normalMap: G[0].map.userData.nor, normalScale: new THREE.Vector2(.8, .8) }), alphaTest: /^Pine/.test(p.preset) ? .35 : .5, side: THREE.DoubleSide, roughness: .85, vertexColors: !!G[0].l?.attributes.color, sheen: .4, sheenRoughness: .6, sheenColor: '#8a9a5c' }), rc = mul(p.seed * 13 + 1);
   const inv = o.matrixWorld.clone().invert(), q = new THREE.Quaternion(), v = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), W = [], rk = mul(p.seed * 7 + 3),
    C = !p.pts && N > 3 && ((n, g = Math.sqrt(p.width * p.depth / n) * .55, A = []) => { for (let t = 0; A.length < n && t < n * 30; t++) { const c = [(rk() - .5) * p.width, (rk() - .5) * p.depth]; if (A.every(a => Math.hypot(a[0] - c[0], a[1] - c[1]) > g)) A.push(c); } return A.length ? A : [[0, 0]]; })(Math.ceil(N / 3.5)); // conifers grow in clumps: a dominant tree + smaller ones
   for (let i = 0; i < N; i++) {

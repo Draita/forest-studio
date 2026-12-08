@@ -39,3 +39,19 @@ export function whiteBark() {
  x.putImageData(id, 0, 0); const t = new THREE.CanvasTexture(c), nt = hNorm(N, h, 3);
  for (const z of [t, nt]) { z.wrapS = z.wrapT = THREE.RepeatWrapping; z.repeat.set(2, 1.5); } t.colorSpace = THREE.NoColorSpace; return { n: nt, c: t, s: .8 };
 }
+// alpha-tested sprite with coverage-preserving mips: each level's alpha is rescaled so the same share of texels passes `cut` as at full size
+// (plain box mips average thin needles to low alpha, so the cutoff erases foliage far off). WebGPU takes hand-made mips only on DataTexture
+export function coverTex(cv, cut, aniso = 8) {
+ let w = cv.width, h = cv.height; const src = cv.getContext('2d').getImageData(0, 0, w, h).data, d = new Uint8Array(w * h * 4), A = cut * 255;
+ for (let y = 0; y < h; y++) d.set(src.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4); // canvas rows top-down, data bottom-up (no flipY)
+ const c0 = d.reduce((n, v, i) => n + ((i & 3) == 3 && v > A), 0) / (w * h), mips = [{ data: d, width: w, height: h }];
+ for (let p = d; w > 1 || h > 1;) {
+  const W = Math.max(1, w >> 1), H = Math.max(1, h >> 1), q = new Uint8Array(W * H * 4), b = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let r = 0, g = 0, bl = 0, a = 0; for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const o = (Math.min(h - 1, 2 * y + j) * w + Math.min(w - 1, 2 * x + i)) * 4, k = p[o + 3]; r += p[o] * k; g += p[o + 1] * k; bl += p[o + 2] * k; a += k; }
+   const o = (y * W + x) * 4; if (a) { q[o] = r / a; q[o + 1] = g / a; q[o + 2] = bl / a; } b[y * W + x] = a / 4; } // colour weighted by alpha: no dark fringe from empty texels
+  let lo = 1, hi = 16; for (let i = 0; i < 14; i++) { const m = (lo + hi) / 2; let n = 0; for (const v of b) n += v * m > A; n / b.length < c0 ? lo = m : hi = m; }
+  for (let i = 0; i < b.length; i++) q[i * 4 + 3] = Math.min(255, b[i] * hi); mips.push({ data: q, width: W, height: H }); p = q; w = W; h = H;
+ }
+ const t = new THREE.DataTexture(d, cv.width, cv.height); Object.assign(t, { mipmaps: mips, generateMipmaps: false, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, colorSpace: THREE.SRGBColorSpace, anisotropy: aniso, needsUpdate: true });
+ t.userData.cv = cv; return t;
+}

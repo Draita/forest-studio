@@ -17,13 +17,13 @@ export function lodGeo(g, k, open) {
  }
  c.set(key, out); return out;
 }
-// foliage LOD, like a tree impostor's thinned card set: a hashed subset of the 4-vertex cards (found by vertex id, so the BVH's triangle
+// foliage LOD, like a tree impostor's thinned card set: a hashed subset of the cards (4 vertices, or userData.cardV) (found by vertex id, so the BVH's triangle
 // reordering doesn't matter), each grown about its centre so the crown keeps its cover. Falls back to meshopt for other leaf meshes
 export function cardLOD(g, k) {
  const c = lodC.get(g) ?? lodC.set(g, new Map()).get(g); if (c.has('c' + k)) return c.get('c' + k);
- const I = g.index?.array, P = g.attributes.position, kk = k ** .7, ni = []; if (!I || P.count % 4) return lodGeo(g, k, true);
- for (let t = 0; t < I.length; t += 3) { const q = I[t] >> 2; if (I[t + 1] >> 2 !== q || I[t + 2] >> 2 !== q) return lodGeo(g, k, true); if (((q * 2654435761) >>> 0) / 4294967296 < kk) ni.push(I[t], I[t + 1], I[t + 2]); }
+ const I = g.index?.array, P = g.attributes.position, Q = g.userData.cardV ?? 4, kk = k ** .7, ni = []; if (!I || P.count % Q) return lodGeo(g, k, true);
+ for (let t = 0; t < I.length; t += 3) { const q = I[t] / Q | 0; if ((I[t + 1] / Q | 0) !== q || (I[t + 2] / Q | 0) !== q) return lodGeo(g, k, true); if (((q * 2654435761) >>> 0) / 4294967296 < kk) ni.push(I[t], I[t + 1], I[t + 2]); }
  const out = g.clone(), A = out.attributes.position.array, s = 1 / Math.sqrt(kk);
- for (let v = 0; v < A.length; v += 12) for (let d = 0; d < 3; d++) { const m = (A[v + d] + A[v + 3 + d] + A[v + 6 + d] + A[v + 9 + d]) / 4; for (let e = 0; e < 12; e += 3) A[v + e + d] = m + (A[v + e + d] - m) * s; }
- out.setIndex(ni); out.userData = {}; out.computeBoundingSphere(); c.set('c' + k, out); return out;
+ for (let v = 0; v < A.length; v += Q * 3) for (let d = 0; d < 3; d++) { let m = 0; for (let e = 0; e < Q * 3; e += 3) m += A[v + e + d] / Q; for (let e = 0; e < Q * 3; e += 3) A[v + e + d] = m + (A[v + e + d] - m) * s; }
+ out.setIndex(ni); out.userData = { cardV: Q }; out.computeBoundingSphere(); c.set('c' + k, out); return out;
 }
