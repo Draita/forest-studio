@@ -48,11 +48,11 @@ export function moundGeo(r) {
  g.computeVertexNormals(); const u = g.attributes.uv, ox = r(), oz = r(); for (let i = 0; i < u.count; i++) u.setXY(i, ox + p.getX(i) / 900, oz - p.getZ(i) / 900); return g; // terrain-snow UV scale (repeat 300 = 3 m tile), random phase
 }
 // lake-edge reed clump (~1-2k tris): phragmites (5-sided tapered canes, 4-6 alternating ribbon leaves with the lowest dead, curled or snapped; feathery drooping panicles of
-// branchlets and fine spikelets, buff going silver at the tip; some snapped canes) or cattail (arching strap leaves, some broken, a few stems with brown heads, some fluffing).
-// Each cane picks straw gold, grey-tan or dark brown off the base colour
+// branchlets and fine spikelets, pale buff going silver at the tip; ~1/4 snapped canes) or cattail (arching strap leaves, some broken, a few stems with brown heads, some fluffing).
+// Clumps vary: ~30% are 1-3 lone canes, the rest 5-13, clump height ×.7-1.3. Each cane picks warm straw gold, bleached straw or dark brown off the base colour
 export function reedGeo(r, col) {
- const B = bld(), V3 = THREE.Vector3, bc = col.toArray(), cat = r() < .35, la = r() * 6.283, lean = .04 + r() * .1, tint = f => bc.map(x => x * f), lm = (bc[0] + bc[1] + bc[2]) / 3;
- const pal = () => { const p = r(); return (p < .5 ? bc.map((x, k) => x * [1.18, 1.06, .74][k]) : p < .8 ? bc.map(x => (x + lm) * .47) : bc.map((x, k) => x * [.52, .43, .34][k])).map(x => x * (.88 + r() * .24)); };
+ const B = bld(), V3 = THREE.Vector3, bc = col.toArray(), cat = r() < .25, la = r() * 6.283, lean = .04 + r() * .1, tint = f => bc.map(x => x * f), hk = .7 + r() * .6, few = r() < .3;
+ const pal = () => { const p = r(); return (p < .55 ? bc.map((x, k) => x * [1.08, 1.02, .82][k]) : p < .85 ? bc.map((x, k) => x * [1.15, 1.15, 1.25][k]) : bc.map((x, k) => x * [.55, .45, .35][k])).map(x => x * (.88 + r() * .24)); };
  // flat leaf: rises along azimuth b, arches over by droop; brk = snapped and hanging
  const leaf = (p0, b, L, w, up, hz, droop, cf) => { const d = new V3(Math.cos(b), 0, Math.sin(b)), m = 5, tw = (r() - .5) * 2.5, c = [];
   for (let k = 0; k <= m; k++) { const t = k / m, p = p0.clone().addScaledVector(d, L * hz * t).add(new V3(0, L * (up * t - droop * t * t), 0)); p.y = Math.max(.01, p.y); c.push(p); }
@@ -60,17 +60,17 @@ export function reedGeo(r, col) {
  const stem = (b0, h, a, snap, m) => { const ld = la + (r() - .5) * .8, ln = lean + r() * .08, kink = .5 + r() * .3, at = t => b0.clone().add(new V3((Math.cos(ld) * ln * t + Math.cos(a) * .04) * h * t, h * t, (Math.sin(ld) * ln * t + Math.sin(a) * .04) * h * t)), dn = new V3(Math.cos(a + 1) * .5, -.85, Math.sin(a + 1) * .5), c = []; let K;
   for (let k = 0; k <= m; k++) { const t = k / m; if (snap && t > kink) { K ??= at(kink); const p = K.clone().addScaledVector(dn, (t - kink) * h); p.y = Math.max(.02, p.y); c.push(p); } else c.push(at(t)); } return [c, ld]; };
  const on = (c, t) => { const q = t * (c.length - 1), i = Math.min(c.length - 2, q | 0); return c[i].clone().lerp(c[i + 1], q - i); };
- if (!cat) for (let s = 0, n = 5 + r() * 5 | 0; s < n; s++) {
-  const a = r() * 6.283, rr = .03 + r() * .15, h = 1.3 + r() * .9, snap = r() < .18, sc = pal(), m = 8, [c, ld] = stem(new V3(Math.cos(a) * rr, -.05, Math.sin(a) * rr), h, a, snap, m);
+ if (!cat) for (let s = 0, n = few ? 1 + r() * 3 | 0 : 5 + r() * 9 | 0; s < n; s++) {
+  const a = r() * 6.283, rr = .03 + r() * (few ? .08 : .2), h = (1.3 + r() * .9) * hk, snap = r() < .26, sc = pal(), m = 8, [c, ld] = stem(new V3(Math.cos(a) * rr, -.05, Math.sin(a) * rr), h, a, snap, m);
   B.tube(c, k => .0068 - .0038 * k / m, 5, k => sc.map(x => x * (.7 + .3 * k / m)));
   for (let j = 0, nl = 4 + r() * 3 | 0, b0 = r() * 6.283; j < nl; j++) { const dead = j < 2 && r() < .8, brk = dead && r() < .45, g = dead ? .3 + r() * .3 : r() * .12; // alternating sides, lowest dead: greyed, curled down or snapped
    leaf(on(c, .08 + .6 * j / nl + r() * .04), b0 + j * Math.PI + (r() - .5) * .6, (brk ? .1 : .28) + r() * .18, .015 + r() * .012, dead ? .15 + r() * .3 : .5 + r() * .4, brk ? .5 : 1, dead ? 1.6 + r() * 1.2 : .7 + r() * .6, () => sc.map(x => x * (.95 + r() * .15) + (.4 - x) * g)); }
-  if (!snap && r() < .85) { const T = c[m], hd = new V3(Math.cos(ld), 0, Math.sin(ld)), Lp = .22 + r() * .14, pc = t => [.4, .31, .21].map((x, k) => (x + ([.64, .6, .54][k] - x) * t) * (.9 + r() * .2)); // panicle: axis rises then droops downwind
+  if (!snap && r() < .9) { const T = c[m], hd = new V3(Math.cos(ld), 0, Math.sin(ld)), Lp = .3 + r() * .2, pc = t => [.52, .42, .29].map((x, k) => (x + ([.82, .77, .68][k] - x) * t) * (.9 + r() * .2)); // panicle (big, pale, so it reads in the render): axis rises then droops downwind
    const ax = [0, 1, 2, 3, 4, 5].map(k => T.clone().addScaledVector(hd, Lp * .6 * k / 5).add(new V3(0, Lp * (.75 * k / 5 - .7 * (k / 5) ** 2), 0)));
-   B.tube(ax, k => .0026 - .0016 * k / 5, 3, k => pc(k / 5));
-   for (let j = 0; j < 9; j++) { const t = .12 + .11 * j, p0 = on(ax, t), bb = ld + (j % 2 ? 1 : -1) * (.5 + r() * .9), L = (.11 - .055 * t) * (.8 + r() * .4), dd = new V3(Math.cos(bb) * .55, -.45 - r() * .4 - t * .3, Math.sin(bb) * .55).addScaledVector(hd, .5).normalize(), P = [0, .5, 1].map(u => p0.clone().addScaledVector(dd, L * u).add(new V3(0, -L * .25 * u * u, 0)));
-    B.rib(P, () => new V3(-dd.z, .2, dd.x), k => [.006, .009, 0][k], k => pc(t * .6 + .2 * k), .5); // branchlet + 3 fine spikelets off it
-    for (let e = 0; e < 3; e++) { const s0 = on(P, .3 + e * .25), sd = dd.clone().add(new V3((r() - .5) * .9, (r() - .3) * .5, (r() - .5) * .9)).normalize(); B.rib([s0, s0.clone().addScaledVector(sd, .025 + r() * .02)], () => new V3(-sd.z, .3, sd.x), k => k ? 0 : .006, () => pc(Math.min(1, t * .7 + .35)), .5); } } }
+   B.tube(ax, k => .003 - .0018 * k / 5, 3, k => pc(k / 5));
+   for (let j = 0; j < 13; j++) { const t = .1 + .068 * j, p0 = on(ax, t), bb = ld + (j % 2 ? 1 : -1) * (.5 + r() * .9), L = (.15 - .07 * t) * (.8 + r() * .4), dd = new V3(Math.cos(bb) * .55, -.45 - r() * .4 - t * .3, Math.sin(bb) * .55).addScaledVector(hd, .5).normalize(), P = [0, .5, 1].map(u => p0.clone().addScaledVector(dd, L * u).add(new V3(0, -L * .25 * u * u, 0)));
+    B.rib(P, () => new V3(-dd.z, .2, dd.x), k => [.012, .016, 0][k], k => pc(t * .6 + .2 * k), .5); // branchlet + 4 fine spikelets off it
+    for (let e = 0; e < 4; e++) { const s0 = on(P, .25 + e * .2), sd = dd.clone().add(new V3((r() - .5) * .9, (r() - .3) * .5, (r() - .5) * .9)).normalize(); B.rib([s0, s0.clone().addScaledVector(sd, .035 + r() * .03)], () => new V3(-sd.z, .3, sd.x), k => k ? 0 : .011, () => pc(Math.min(1, t * .7 + .35)), .5); } } }
  } else {
   for (let s = 0, n = 9 + r() * 4 | 0; s < n; s++) { const a = r() * 6.283, brk = r() < .25, f = .8 + r() * .4; leaf(new V3(Math.cos(a) * .06 * r(), -.04, Math.sin(a) * .06 * r()), a + (r() - .5) * .8, .9 + r() * .7, .014 + r() * .008, 1.2 + r() * .7, .3 + r() * .25, brk ? 2.4 + r() : .4 + r() * 1.1, () => tint(f * (.85 + r() * .15)).map(x => x * .92)); }
   for (let s = 0, n = 2 + r() * 3 | 0; s < n; s++) {

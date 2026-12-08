@@ -5,7 +5,7 @@ import { coverTex, AS } from '../lib/tex.js';
 import { D2R, mul, sstep, dist3, lerp3, wrapA, nrm3, add3, dot3, cross3, perp3, rot3 } from '../lib/util.js';
 
 // every variant gets its own jittered growth parameters, so no two trees share a silhouette.
-// Broadleaves come from growBroad (own generator, Weber-Penn style levels + pipe-model radii); pine/bush/trellis from ez-tree.
+// Broadleaves come from growBroad (own generator: Weber-Penn style level 0/1 skeleton, space-colonized crown, reverse-depth radii); pine/bush/trellis from ez-tree.
 // Then every tube is reshaped: rings packed toward the base, branch collars, blunt bud tips, buttress roots, broken stubs, dead limbs, knots
 // ---------- objects ----------
 export const PRESETS = [...Object.keys(TreePreset), ...['Alder', 'Beech', 'Hornbeam'].flatMap(s => ['Large', 'Medium', 'Small'].map(z => s + ' ' + z))], treeCache = new Map();
@@ -16,8 +16,8 @@ export const REAL = { 'Ash Large': 22, 'Ash Medium': 14, 'Ash Small': 6, 'Aspen 
 // g + gt*t: gravitropism per segment along the branch (<0 sags: ash limbs dip then turn up at the tips); gn: wander per segment; rt: twig tip radius (m); ls: leaf size (m)
 export const TWIG = { Hornbeam: { s: 3, h: .8711, c: [[0,0,.3359,.4041,.1401,.398,.1929,.0034],[.3389,0,.4346,.3503,.7681,.2119,.3418,.1631],[0,.4075,.3223,.3335,.2285,.7354,.0366,.4568],[.3252,.4075,.1748,.1603,.4961,.5056,.3281,.4709],[.5029,.4075,.4199,.1463,.5078,.528,.9194,.5331],[0,.7444,.3301,.1435,.0044,.8346,.3267,.8716],[.333,.7444,.1304,.1396,.3398,.7674,.46,.8784],[.4663,.7444,.1919,.1312,.6538,.75,.4692,.7971],[.6611,.7444,.2974,.1267,.7046,.755,.9546,.8061],[0,.8913,.1108,.1048,.0044,.8957,.1074,.9922],[.1138,.8913,.144,.1003,.2534,.9311,.1167,.9137],[.2607,.8913,.1304,.0689,.3867,.9159,.2637,.9098],[.394,.8913,.1768,.06,.5664,.9098,.397,.8974],[.5737,.8913,.0981,.0291,.5776,.9114,.6685,.8991],[.6748,.8913,.1094,.0252,.7798,.9131,.6777,.9075]] }, Alder: { s: 3, h: 1.0117, c: [[0,0,.2627,.2881,.1162,.2823,.1333,.0029],[.2656,0,.2227,.2823,.3784,.277,.3472,.0029],[.4912,0,.2041,.2785,.5972,.2727,.5737,.0029],[.6982,0,.2119,.278,.8013,.2727,.7705,.0029],[0,.291,.1841,.2761,.1123,.5618,.1196,.2939],[.187,.291,.1089,.264,.2534,.5497,.2925,.2939],[.2988,.291,.2383,.2558,.4067,.5169,.3086,.3089],[.54,.291,.1577,.2302,.5977,.2958,.5522,.5179],[.7007,.291,.1426,.2239,.8105,.5097,.7876,.2939],[.8462,.291,.106,.2017,.8994,.4884,.9268,.2939],[0,.57,.0557,.1955,.0103,.5748,.0459,.7621],[.0586,.57,.0972,.1921,.1211,.7539,.1348,.5729],[.1587,.57,.0737,.1844,.1875,.75,.228,.5729],[.2354,.57,.084,.1771,.2407,.5763,.3159,.7428],[.3223,.57,.0571,.1699,.3442,.5738,.376,.7365],[.3823,.57,.0547,.1699,.4248,.736,.3853,.5729],[.4399,.57,.0303,.168,.4648,.7331,.4619,.5729],[.4731,.57,.0439,.168,.4854,.7331,.5098,.5729],[.52,.57,.0762,.1641,.563,.7297,.5508,.5729],[.5991,.57,.1025,.1636,.6406,.5738,.6416,.7302],[.7046,.57,.0635,.1612,.7285,.5748,.7217,.7278],[.771,.57,.0923,.1597,.8589,.5734,.8047,.7264],[.8662,.57,.0469,.1573,.8896,.5743,.896,.7239],[.916,.57,.0488,.1549,.9409,.7206,.9526,.5729],[0,.7683,.1006,.1496,.0225,.9131,.0786,.778],[.1035,.7683,.0771,.1491,.1436,.7722,.1548,.9141],[.1836,.7683,.0444,.1458,.1924,.7727,.1997,.9107],[.231,.7683,.0923,.14,.2563,.904,.3066,.7717],[.3262,.7683,.0771,.1395,.3652,.9035,.3398,.7712],[.4062,.7683,.0781,.1327,.4419,.7722,.4761,.8953],[.4873,.7683,.0669,.1298,.5171,.8938,.5508,.7712],[.5571,.7683,.0752,.1289,.5972,.8924,.6187,.7712],[.6353,.7683,.0522,.1221,.6572,.7722,.6382,.8871],[.6904,.7683,.0327,.1091,.7061,.8702,.7017,.7712],[.7261,.7683,.0317,.0989,.7407,.7717,.7339,.8639],[.7607,.7683,.02,.0888,.7671,.7732,.7646,.8538],[.7837,.7683,.2109,.0869,.8154,.7973,.9912,.7828],[0,.9208,.0688,.0763,.064,.9252,.0127,.9889],[.0718,.9208,.0361,.0565,.1006,.9725,.0747,.9257],[.1108,.9208,.0854,.0352,.1924,.9291,.1138,.9474]] } };
 export const HAB = {
- Ash: { cb: .26, fork: [2, 3], fa: 30, opp: 1, len: [1, .5, .5, .38, .3], ang: [0, 50, 52, 45, 40], n: [0, 13, 13, 10, 8], g: [0, -.05, -.025, .02, .05], gt: [0, .1, .06, .05, 0], gn: [.03, .08, .12, .15, .15], rt: .0036, ls: .2 },
- Oak: { cb: .17, fork: [3, 4], fh: [.32, .44], fa: 36, opp: 0, len: [1, .62, .55, .42, .3], ang: [0, 64, 55, 50, 45], n: [0, 12, 13, 10, 7], g: [0, -.02, -.01, .01, .03], gt: [0, .03, .03, .02, 0], gn: [.05, .2, .3, .3, .25], rt: .0048, ls: .13 },
+ Ash: { cb: .36, fork: [2, 3], fa: 30, opp: 1, len: [1, .5, .5, .38, .3], ang: [0, 50, 52, 45, 40], n: [0, 13, 13, 10, 8], g: [0, -.05, -.025, .02, .05], gt: [0, .1, .06, .05, 0], gn: [.03, .08, .12, .15, .15], rt: .0036, ls: .2 },
+ Oak: { cb: .27, fork: [3, 4], fh: [.4, .52], fa: 36, opp: 0, len: [1, .62, .55, .42, .3], ang: [0, 64, 55, 50, 45], n: [0, 12, 13, 10, 7], g: [0, -.02, -.01, .01, .03], gt: [0, .03, .03, .02, 0], gn: [.05, .2, .3, .3, .25], rt: .0048, ls: .13 },
  // modelled on the Megascans scans: alder excurrent leader + conical tiers of short level limbs; beech broad dome of upswept limbs, very fine dense twigs; hornbeam several leaders, oval crown, dense twiggy shell
  Alder: { cb: .18, cone: 1, fork: 0, fa: 0, opp: 0, len: [1, .3, .5, .4, .3], ang: [0, 58, 50, 45, 40], n: [0, 18, 11, 8, 7], g: [0, -.01, .015, .03, .04], gt: [0, .05, .03, .02, 0], gn: [.025, .1, .14, .16, .16], rt: .0035, ls: .09 },
  Beech: { cb: .3, fork: [2, 3], fa: 24, opp: 0, len: [1, .55, .48, .4, .32], ang: [0, 42, 48, 50, 45], n: [0, 12, 14, 12, 12], g: [0, .03, .02, .02, .03], gt: [0, .02, .02, .02, .02], gn: [.03, .08, .12, .2, .26], rt: .0026, ls: .08 },
@@ -26,53 +26,96 @@ export const HAB = {
 };
 for (const s of ['Ash', 'Oak', 'Aspen', 'Beech']) TWIG[s] ??= { ...TWIG.Hornbeam, f: 'hornbeam' }; // species without their own scan borrow the hornbeam sprays: the fine twig haze is alpha cards, not tubes
 export function growBroad(sp, H, r, twigs) {
- const h = HAB[sp], tw = TWIG[sp], CV = [], CU = [], CI = [], CN = [], j = (a, b) => a + r() * (b - a), sA = [r() * 6.283, r() * 6.283, j(.1, .35), r() * 6.283], sec = (a, u) => .6 * Math.sin(2 * a + sA[0] + 2 * u) + .4 * Math.sin(3 * a + sA[1] - 3 * u), cyc = H * (h.cb + 1) / 2, BR = [], e = 2.2, rt = h.rt * (H / 14) ** .8, SEG = [.18, .3, .3, .15, .1].map(x => x * Math.max(.6, H / 14) ** .5), LN = h.len.map((_, L) => H * h.len.slice(1, L + 1).reduce((a, x) => a * x, 1));
- const forkH = h.fork && H > 5 ? H * j(...(h.fh ?? [.45, .6])) : H, LVM = H < 2.5 ? 2 : H < 5 ? 3 : 4, Y = [0, 1, 0];
+ const sn = twigs < 0; twigs = Math.abs(twigs); // twigs < 0: dead snag (bare, broken top, no twig sprays)
+ const h = HAB[sp], tw = !sn && TWIG[sp], CV = [], CU = [], CI = [], CN = [], j = (a, b) => a + r() * (b - a), sA = [r() * 6.283, r() * 6.283, j(.1, .35), r() * 6.283], sec = (a, u) => .6 * Math.sin(2 * a + sA[0] + 2 * u) + .4 * Math.sin(3 * a + sA[1] - 3 * u), cyc = H * (h.cb + 1) / 2, BR = [], rt = h.rt * (H / 14) ** .8, SEG = [.18, .3, .3, .15, .1].map(x => x * Math.max(.6, H / 14) ** .5), LN = h.len.map((_, L) => H * h.len.slice(1, L + 1).reduce((a, x) => a * x, 1));
+ const forkH = sn ? H * j(.5, .8) : h.fork && H > 5 ? H * j(...(h.fh ?? [.45, .6])) : H, LVM = H < 2.5 ? 2 : H < 5 || sn ? 3 : 4, Y = [0, 1, 0], SC = LVM === 4, SCN = 1350, TWD = 1.15, gs = () => { let s = 0; for (let q = 6; q--;) s += r(); return s - 3; }; // SC: space colonization grows levels 2-3 from the level 0/1 skeleton
+ const sdir = (dp, L, az) => { const a = (h.ang[L] + j(-12, 12)) * D2R; const cd = nrm3(add3(dp.map(x => x * Math.cos(a)), rot3(perp3(dp), dp, az), Math.sin(a))); return L >= 2 ? nrm3([cd[0], cd[1] * .6, cd[2]]) : cd; }; // plagiotropic: side shoots spread flat
+ const card = (p, d, cl) => { // scanned twig spray: sprite base on the shoot, sprite base->tip along d, plane rolled about d; a near-trunk third get a crossed twin
+  let c, best = 1e9; const want = Math.max(.3, cl * 2.5) * j(.8, 1.25), len = k => Math.hypot(k[6] - k[4], (k[7] - k[5]) * tw.h) * tw.s;
+  for (let q = 0; q < 4; q++) { const k = tw.c[r() * tw.c.length | 0], e = Math.abs(len(k) - want); if (e < best) best = e, c = k; }
+  const sk = Math.min(1.6, Math.max(.7, want / len(c))) * tw.s, ax = c[6] - c[4], ay = (c[7] - c[5]) * tw.h, al = Math.hypot(ax, ay) || 1, a = [ax / al, ay / al], s0 = rot3(Math.abs(d[1]) < .95 ? nrm3(cross3(d, Y)) : perp3(d), d, j(-1, 1));
+  for (const sv of r() < .1 ? [s0, cross3(d, s0)] : [s0]) {
+   const g = CV.length / 3;
+   for (const [x, y] of [[c[0], c[1]], [c[0] + c[2], c[1]], [c[0] + c[2], c[1] + c[3]], [c[0], c[1] + c[3]]]) { const dx = x - c[4], dy = (y - c[5]) * tw.h, f = (dx * a[0] + dy * a[1]) * sk - .02, e = (dx * a[1] - dy * a[0]) * sk; CV.push(p[0] + d[0] * f + sv[0] * e, p[1] + d[1] * f + sv[1] * e, p[2] + d[2] * f + sv[2] * e); CU.push(x, 1 - y); }
+   const P = i => [CV[(g + i) * 3], CV[(g + i) * 3 + 1], CV[(g + i) * 3 + 2]], pc = lerp3(P(0), P(2), .5), out = nrm3([pc[0], (pc[1] - cyc) * .7 + .05, pc[2]]), fn = cross3(add3(P(1), P(0), -1), add3(P(2), P(0), -1));
+   for (let q = 0; q < 4; q++) CN.push(...out); CI.push(...(dot3(fn, out) < 0 ? [g, g + 2, g + 1, g, g + 3, g + 2] : [g, g + 1, g + 2, g, g + 2, g + 3])); // front face outward, so the crown-rounded normals agree with the side seen
+  }
+  return { RL: [cl] }; // a spray counts as a short shoot for the reverse depth
+ };
  const grow = (p, d, len, lv, brk, dead) => {
   const n = Math.max(lv >= 3 ? 2 : 3, Math.round(len / SEG[lv])), sl = len / n, pts = [p], b = { pts, lv, len, kids: [], brk, dead };
   BR.push(b);
-  let bd = [0, 0, 0]; for (let k = 0; k < n; k++) { bd = add3(bd.map(x => x * .6), [j(-1, 1), j(-1, 1), j(-1, 1)], .55); d = nrm3(add3(add3(d, bd, h.gn[lv]), Y, h.g[lv] + h.gt[lv] * k / n)); pts.push(add3(pts[k], d, sl)); } // momentum: bends persist, limbs sweep in arcs
-  if (brk || lv >= LVM) return b;
-  const L = lv + 1, s0 = lv ? [0, .15, .12, .2][lv] : Math.min(.85, h.cb * H / len), cnt = Math.max(1, Math.round(h.n[L] * len / LN[lv] * (L === 4 ? twigs * (tw ? 1.1 : 1) : 1) * (dead ? .3 : 1) * j(.8, 1.2))), m = h.opp ? 2 : 1, G = Math.ceil(cnt / m);
-  const card = (p, d, cl) => { // scanned twig spray: sprite base on the shoot, sprite base->tip along d, plane rolled about d; a near-trunk third get a crossed twin
-   let c, best = 1e9; const want = Math.max(.3, cl * 2.5) * j(.8, 1.25), len = k => Math.hypot(k[6] - k[4], (k[7] - k[5]) * tw.h) * tw.s;
-   for (let q = 0; q < 4; q++) { const k = tw.c[r() * tw.c.length | 0], e = Math.abs(len(k) - want); if (e < best) best = e, c = k; }
-   const sk = Math.min(1.6, Math.max(.7, want / len(c))) * tw.s, ax = c[6] - c[4], ay = (c[7] - c[5]) * tw.h, al = Math.hypot(ax, ay) || 1, a = [ax / al, ay / al], s0 = rot3(Math.abs(d[1]) < .95 ? nrm3(cross3(d, Y)) : perp3(d), d, j(-1, 1));
-   for (const sv of r() < .1 ? [s0, cross3(d, s0)] : [s0]) {
-    const g = CV.length / 3;
-    for (const [x, y] of [[c[0], c[1]], [c[0] + c[2], c[1]], [c[0] + c[2], c[1] + c[3]], [c[0], c[1] + c[3]]]) { const dx = x - c[4], dy = (y - c[5]) * tw.h; CV.push(...add3(add3(add3(p, d, -.02), d, (dx * a[0] + dy * a[1]) * sk), sv, (dx * a[1] - dy * a[0]) * sk)); CU.push(x, 1 - y); }
-    const P = i => CV.slice((g + i) * 3, (g + i) * 3 + 3), pc = lerp3(P(0), P(2), .5), out = nrm3([pc[0], (pc[1] - cyc) * .7 + .05, pc[2]]), fn = cross3(add3(P(1), P(0), -1), add3(P(2), P(0), -1));
-    for (let q = 0; q < 4; q++) CN.push(...out); CI.push(...(dot3(fn, out) < 0 ? [g, g + 2, g + 1, g, g + 3, g + 2] : [g, g + 1, g + 2, g, g + 2, g + 3])); // front face outward, so the crown-rounded normals agree with the side seen
-   }
-   return { rr: [rt * 2.1] }; // a spray feeds many tips: the pipe model keeps the limbs under it stout
-  };
+  let bd = [0, 0, 0]; const zv = rot3(perp3(d), d, r() * 6.283), zz = [0, .04, .14, .3, .38][lv] * j(.6, 1.3), u0 = p[1] / H, pl = lv ? .035 * sstep(.5, .85, u0) : 0, dr = lv ? -.03 * sstep(.2, .45, len / H) * sstep(.6, .3, u0) : 0, m = lv ? .5 : .8, lp = lv ? Y : rot3([j(.03, .12) / n, 0, 0], Y, r() * 6.283);
+  // after Infinigen (Princeton, BSD-3) rand_path: momentum walk, momentum easing looser toward the tip (1 - (1 - m)(k + 1) / n), plus a pull_dir: phototropism on upper limbs, gravity droop on long lower ones
+  for (let k = 0; k < n; k++) { if (lv <= 2) { const tm = 1 - (1 - m) * (k + 1) / n, nw = nrm3(add3(d, [gs(), gs(), gs()], h.gn[lv] * 1.25)); d = nrm3(add3(add3(add3(d.map(x => x * tm), nw, 1 - tm), Y, h.g[lv] + h.gt[lv] * k / n + pl + dr * k / n), lp, lv ? 0 : 1)); }
+   else { bd = add3(bd.map(x => x * .6), [j(-1, 1), j(-1, 1), j(-1, 1)], .55); d = nrm3(add3(add3(add3(d, bd, h.gn[lv]), Y, h.g[lv] + h.gt[lv] * k / n), zv, (k ? k % 2 ? 2 : -2 : -1) * zz * j(.7, 1.3))); } // fine shoots zig-zag bud to bud (sympodial), never straight
+   pts.push(add3(pts[k], d, sl)); }
+  if (brk || lv >= LVM || SC && lv) return b;
+  const L = lv + 1, s0 = lv ? [0, .15, .12, .2][lv] : Math.min(.85, h.cb * H / len), cnt = Math.max(1, Math.round(h.n[L] * len / LN[lv] * (L === 4 ? twigs * (tw ? 1.6 : 1) : L === 3 ? 1.15 : 1) * (dead ? lv ? .3 : .55 : 1) * j(.8, 1.2))), m2 = h.opp ? 2 : 1, G = Math.ceil(cnt / m2);
   const kid = (t, az, cl, cb, cd0) => { // attach a child at t along this branch
-   const fk = Math.min(t, .999) * n, k = fk | 0, pa = lerp3(pts[k], pts[k + 1], fk - k), dp = nrm3(add3(pts[k + 1], pts[k], -1));
-   let cd = cd0; if (!cd) { const a = (h.ang[L] + j(-12, 12)) * D2R; cd = nrm3(add3(dp.map(x => x * Math.cos(a)), rot3(perp3(dp), dp, az), Math.sin(a))); if (L >= 2) cd = nrm3([cd[0], cd[1] * .6, cd[2]]); } // plagiotropic: side shoots spread flat
+   const fk = Math.min(t, .999) * n, k = fk | 0, pa = lerp3(pts[k], pts[k + 1], fk - k), cd = cd0 ?? sdir(nrm3(add3(pts[k + 1], pts[k], -1)), L, az);
    b.kids.push({ k: t >= 1 ? n : k, b: L === 4 && tw ? card(pa, cd, cl) : grow(pa, cd, cl, L, cb, dead || L <= 2 && r() < .05) });
   };
   let phi = r() * 6.283;
   for (let g = 0; g < G; g++) {
-   const t = s0 + (1 - s0) * (g + j(.15, .85)) / G; phi += h.opp ? Math.PI / 2 : 2.4 * j(.9, 1.1);
-   for (let q = 0; q < m; q++) {
-    const bk = L <= 3 && r() < [0, .05, .07, .05][L], u = (pts[0][1] + t * len) / H, cl = (lv ? len * h.len[L] * (1 - .55 * t) : H * h.len[1] * (.35 + .65 * (x => h.cone ? Math.min(1, 1.5 * (1 - x)) : Math.sin(Math.PI * x))(Math.min(1, Math.max(0, .12 + .88 * (u - h.cb) / (1 - h.cb)))))) * j(.75, 1.2); // ellipsoid crown, shoots shorten toward the tip
+   const t = s0 + (1 - s0) * ((g + j(.15, .85)) / G) ** (L === 4 ? .7 : 1); phi += h.opp ? Math.PI / 2 : 2.4 * j(.9, 1.1);
+   for (let q = 0; q < m2; q++) {
+    const bk = L <= 3 && r() < [0, .05, .07, .05][L] * (sn ? 6 : 1), u = (pts[0][1] + t * len) / H, cl = (lv ? len * h.len[L] * (1 - .55 * t) : H * h.len[1] * (.35 + .65 * (x => h.cone ? Math.min(1, 1.5 * (1 - x)) : Math.sin(Math.PI * x))(Math.min(1, Math.max(0, .12 + .88 * (u - h.cb) / (1 - h.cb)))))) * j(.75, 1.2); // ellipsoid crown, shoots shorten toward the tip
     const az = L === 1 ? phi + q * Math.PI : (pp => Math.atan2(pp[2], pp[0]))(pts[Math.round(t * n)]), sv = L <= 2 ? sec(az, u) : 0; if (sv > .5 && !bk) continue; // azimuth-sector gaps and lopsided lobes: no perfect ellipsoid
     kid(t, phi + q * Math.PI + j(-.3, .3), bk ? Math.min(cl * j(.1, .3), j(.2, 1) * H / 14) : L <= 2 ? cl * (1 + sA[2] * Math.cos(az - sA[3]) + .2 * sv) : cl, bk);
    }
   }
+  if (L === 4 && tw) for (let q = 2 + (r() < .5); q--;) kid(1, r() * 6.283, len * h.len[L] * j(.35, .6)); // terminal spray cluster: the crown edge is where the twig haze is densest
   if (!lv) { // lower trunk: a few old snapped-off limbs; deliquescent crowns split into co-dominant leaders
    for (let q = 1 + (r() * 3 | 0); q--;) kid(j(.12, .9) * s0, r() * 6.283, j(.25, .7), true);
-   if (h.fork) for (let q = 0, F = Math.round(j(...h.fork)), a0 = r() * 6.283; q < F; q++) { const a = (h.fa + j(-8, 8)) * D2R, az = a0 + q * 6.283 / F + j(-.4, .4), tf = q ? 1 - j(.03, .16) : 1; kid(tf, 0, (H - forkH * tf) * j(.85, 1.05) / Math.cos(a), false, [Math.sin(a) * Math.cos(az), Math.cos(a), Math.sin(a) * Math.sin(az)]); }
+   if (h.fork && !sn) for (let q = 0, F = Math.round(j(...h.fork)), a0 = r() * 6.283; q < F; q++) { const a = (h.fa + j(-8, 8)) * D2R, az = a0 + q * 6.283 / F + j(-.4, .4), tf = q ? 1 - j(.03, .16) : 1; kid(tf, 0, (H - forkH * tf) * j(.85, 1.05) / Math.cos(a), false, [Math.sin(a) * Math.cos(az), Math.cos(a), Math.sin(a) * Math.sin(az)]); }
   }
   return b;
  };
- grow([0, 0, 0], nrm3([j(-.04, .04), 1, j(-.04, .04)]), forkH, 0, false, false);
- // pipe model (da Vinci): cross-section at any point = sum of the twig cross-sections it feeds, so taper and child/parent ratios come out natural
- for (let q = BR.length - 1; q >= 0; q--) {
-  const b = BR[q], n = b.pts.length - 1, A = Array(n + 1).fill(0); let W = rt ** e * (b.brk ? [1, 300, 30, 5, 1][b.lv] : 1);
-  b.kids.forEach(c => A[c.k] += c.b.rr[0] ** e); b.rr = [];
-  for (let k = n; k >= 0; k--) { W += A[k]; b.rr[k] = W ** (1 / e) * (1 + (b.lv <= 1 ? .2 : .08) * (1 - k / n)); }
+ grow([0, 0, 0], nrm3([j(-.04, .04), 1, j(-.04, .04)]), forkH, 0, false, sn); if (sn) BR[0].brk = true; // snag: snapped leader, jagged pale top
+ if (SC && !sn) { // after Infinigen (Princeton, BSD-3) space_colonization: attractors fill the species' crown envelope (lobes, sector gaps, denser shell); level 2/3 shoots grow from the skeleton toward unclaimed ones
+  const y0 = h.cb * H, D = Math.min(.3, Math.max(.08, H * .011)), KS = D * 1.3, DI = D * 8, NA = Math.min(1500, Math.round(SCN * Math.sqrt(twigs) * (H / 14) ** .4));
+  const AX = [], ck = (x, y, z) => (Math.floor(x / DI) + 512) * 1048576 + (Math.floor(y / DI) + 512) * 1024 + Math.floor(z / DI) + 512, GA = new Map(), KS2 = KS * KS, DI2 = DI * DI;
+  // envelope = the reach the level 2/3 shoots had around the species' level 0/1 skeleton (its tiers, lobes and sector gaps), so the crown keeps each habit's shape and stays irregular
+  const SK = BR.filter(b => b.lv <= 1 && !b.brk && !b.dead), SW = SK.map(b => b.len * (b.lv ? 1 : .35)), SWt = SW.reduce((a, x) => a + x, 0);
+  for (let t = 0; AX.length < NA * 3 && t < NA * 30; t++) { let q = 0; for (let w = r() * SWt; q < SK.length - 1 && (w -= SW[q]) > 0;) q++;
+   const b = SK[q], u = b.lv ? .1 + .9 * r() ** .7 : j(Math.min(.95, y0 / b.len), 1), fk = Math.min(u, .999) * (b.pts.length - 1), k = fk | 0, p = lerp3(b.pts[k], b.pts[k + 1], fk - k), Lc = (b.lv ? b.len * h.len[2] * (1 - .5 * u) * (1 + h.len[3]) : .3 * LN[1] * (1.2 - u)) * j(.8, 1.15);
+   const v = nrm3([gs(), gs() + .35, gs()]), e = r() ** .4, x = p[0] + v[0] * Lc * e, y = p[1] + v[1] * Lc * e, z = p[2] + v[2] * Lc * e, sv = sec(Math.atan2(z, x), y / H);
+   if (y > y0 * .7 && r() < sstep(H * 1.08, H * .9, y) && !(sv > .55 && r() < .7) && r() < .25 + .75 * e * e) { const k2 = ck(x, y, z); (GA.get(k2) ?? GA.set(k2, []).get(k2)).push(AX.length / 3); AX.push(x, y, z); } } // shell-weighted (e ~ r^.4): dense crown edge, sparse shaded interior
+  const nA = AX.length / 3, NP = [], NR = [], NC = [], cm = new Float32Array(nA).fill(1e9), mt = new Int32Array(nA).fill(-1), al = new Uint8Array(nA).fill(1), SX = new Float64Array(3 * 16384);
+  const see = i => { const [x, y, z] = NP[i], cx = Math.floor(x / DI) + 512, cy = Math.floor(y / DI) + 512, cz = Math.floor(z / DI) + 512; // grid: only attractors in the 27 cells around a new node can see it
+   for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) { const L = GA.get((cx + a) * 1048576 + (cy + b) * 1024 + cz + c); if (L) for (const q of L) if (al[q]) { const dx = AX[q * 3] - x, dy = AX[q * 3 + 1] - y, dz = AX[q * 3 + 2] - z, dd = dx * dx + dy * dy + dz * dz; if (dd < KS2) al[q] = 0; else if (dd < DI2 && dd < cm[q]) cm[q] = dd, mt[q] = i; } } };
+  BR.forEach((b, bi) => { if (b.lv <= 1 && !b.brk && !b.dead) b.pts.forEach((p, k) => { if (p[1] > y0 * .8) { NR.push([bi, k]); NC.push(0); NP.push(p); } }); });
+  const S0 = NP.length, NPa = []; for (let i = 0; i < S0; i++) see(i);
+  for (let st = 0; st < 200 && NP.length < 16000; st++) {
+   const tc = []; for (let q = 0; q < nA; q++) if (al[q] && mt[q] >= 0) { const i = mt[q], p = NP[i], w = 1 / Math.sqrt(cm[q]); if (SX[i * 3] === 0 && SX[i * 3 + 1] === 0 && SX[i * 3 + 2] === 0) tc.push(i); for (let d = 0; d < 3; d++) SX[i * 3 + d] += (AX[q * 3 + d] - p[d]) * w; }
+   const n0 = NP.length;
+   for (const i of tc) { const s = [SX[i * 3], SX[i * 3 + 1], SX[i * 3 + 2]], l = Math.hypot(...s); SX.fill(0, i * 3, i * 3 + 3); if (NC[i] >= (i < S0 ? 6 : 3) || l < .2) continue;
+    const dir = nrm3(add3(add3(s.map(x => x / l), Y, .12 + h.g[3]), [gs(), gs(), gs()], .1)); NP.push(add3(NP[i], dir, D * Math.exp(gs() * .15))); NPa.push(i); NC.push(0); NC[i]++; } // mean pull of its attractors + slight phototropism, dir_rand .1, mag_rand .15
+   if (NP.length === n0) break; for (let i = n0; i < NP.length; i++) see(i);
+  }
+  // chains: follow the child with the deepest subtree (reverse depth), the others start side shoots; one level per side step (2, then 3)
+  const NN = NP.length, RLn = new Float32Array(NN), bc = new Int32Array(NN).fill(-1), par = i => NPa[i - S0];
+  for (let i = NN - 1; i >= S0; i--) { const p = par(i); if (p >= S0) { const w = RLn[i] + D; if (w > RLn[p] || bc[p] < 0) RLn[p] = w, bc[p] = i; } }
+  const CH = new Array(NN), CK = new Int32Array(NN);
+  for (let i = S0; i < NN; i++) { const p = par(i); if (p >= S0 && bc[p] === i) continue;
+   const pb = p < S0 ? BR[NR[p][0]] : CH[p], pk = p < S0 ? NR[p][1] : CK[p], ids = [i]; for (let q = i; bc[q] >= 0;) ids.push(q = bc[q]);
+   const F = [NP[p], ...ids.map(q => NP[q])], lv = Math.min(3, pb.lv + 1), m = Math.max(1, Math.round(SEG[lv] / D)), nk = Math.ceil(ids.length / m); for (let q = 1; q < F.length - 1; q++) F[q] = lerp3(F[q], lerp3(F[q - 1], F[q + 1], .5), .5); // one smoothing pass: SC steps are jittery
+   const b = { pts: [...Array(nk + 1)].map((_, x) => F[Math.min(x * m, ids.length)]), lv, len: D * ids.length, kids: [], sc: 1 }; BR.push(b); pb.kids.push({ k: pk, b }); ids.forEach((q, x) => { CH[q] = b; CK[q] = Math.min(nk, Math.round((x + 1) / m)); }); // rings every SEG, not every step
+  }
+  // twig sprays along the new shoots, a cluster on every tip (and on bare skeleton limb tips)
+  if (tw) for (const b of BR) { if (!(b.sc || b.lv === 1 && !b.brk && !b.dead && !b.kids.some(c => c.k === b.pts.length - 1))) continue;
+   const n = b.pts.length - 1, ln = Math.min(b.len, LN[3]), G = Math.round(TWD * h.n[4] * b.len / LN[3] * twigs * j(.8, 1.2) * (b.lv === 2 ? .6 : 1) * (b.sc ? 1 : 0)), pt = t => { const fk = Math.min(t, .999) * n, k = fk | 0; return [k, lerp3(b.pts[k], b.pts[k + 1], fk - k), nrm3(add3(b.pts[k + 1], b.pts[k], -1))]; };
+   let phi = r() * 6.283; for (let g = 0; g < G; g++) { const t = .2 + .8 * ((g + j(.15, .85)) / G) ** .7, [k, pa, dp] = pt(t); b.kids.push({ k, b: card(pa, sdir(dp, 4, phi += 2.4 * j(.9, 1.1)), ln * h.len[4] * (1 - .55 * t) * j(.75, 1.2)) }); }
+   const [, pa, dp] = pt(1); for (let q = 2 + (r() < .5); q--;) b.kids.push({ k: n, b: card(pa, sdir(dp, 4, r() * 6.283), ln * h.len[4] * j(.35, .6)) });
+  }
  }
+ // after Infinigen (Princeton, BSD-3) parse_tree_attributes: reverse depth (here metres to the farthest tip below each node) sets the radius, pipe-model like:
+ // r = rt + (R0 - rt) x^(1.5 - .6x), x = depth / trunk depth: long limbs stay thick, short side shoots are thin at once, smooth taper; trunk ~H/24..33 thick (with the base swell)
+ for (let q = BR.length - 1; q >= 0; q--) { const b = BR[q], n = b.pts.length - 1, A = Array(n + 1).fill(0); b.kids.forEach(c => A[c.k] = Math.max(A[c.k], c.b.RL[0])); b.RL = [];
+  for (let k = n, w = b.brk ? b.lv ? b.len * [0, 3, 2, 1, 0][b.lv] : Math.max(0, H - b.pts[n][1]) : 0; k >= 0; k--) { if (k < n) w += dist3(b.pts[k], b.pts[k + 1]); b.RL[k] = w = Math.max(w, A[k]); } }
+ const RL0 = BR[0].RL[0] || 1, R0 = H / (2 * ({ Oak: 24, Ash: 29, Hornbeam: 30, Alder: 31, Beech: 32 }[sp] ?? 33) * j(.92, 1.08)) / 1.2;
+ for (const b of BR) { const n = b.pts.length - 1; b.rr = b.RL.map((w, k) => { const x = Math.min(1, w / RL0); return (rt + (R0 - rt) * x ** (1.5 - .6 * x)) * (1 + (b.lv ? .08 : .2) * (1 - k / n)); }); }
  const V = [], UV = [], ID = [], rec = [], LV = [], LU = [], LI = [];
  for (const b of BR) {
   const n = b.pts.length - 1, r0 = b.rr[0], s = b.lv ? r0 > .05 ? 12 : r0 > .019 ? 6 : r0 > .009 ? 4 : 3 : 34, v0 = V.length / 3; let N;
@@ -136,11 +179,12 @@ export function growConifer(H, r, twigs) {
   [[-.5, 0, 0], [0, 0, 0], [.5, 0, 0], [-.5, 1, 1], [0, 1, 1], [.5, 1, 1]].forEach(([x, y, f]) => { LV.push(...add3(add3(add3(add3(p, s, x * wid), d, y * len), nc, x ? 0 : wid * .12), Y, -y * len * .08)); CN.push(...out); LU.push((vm[1] * x + .5) / 4 + vm[0], y); LF.push(Math.min(1, c * (.7 + .5 * up)), Math.min(1, t0 + f * .3), r()); SM.push(sm); });
   LI.push(...CARDI.map(i => g + i));
  };
+ // after Infinigen (Princeton, BSD-3): limbs are rand_path momentum walks (momentum .5 easing looser toward the tip) + pull (droop, then upturn); no space colonization on conifers
  const limb = (y, az, el, L, u, dead) => { if (L < 0) { L = -L; dead = true; }
   const bk = !dead && r() < .05; if (bk) L *= j(.35, .6); L *= 1 + asK * Math.cos(az - asA);
   const p0 = at(y), n = Math.max(3, Math.round(L / .28)), sl = L / n, pts = [p0], g0 = (-.03 - .09 * (1 - u)) * droop * j(.6, 1.4) * Math.min(1.6, .6 + L / (H * .2)); let dd = [Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)];
-  for (let k = 0; k < n; k++) { dd = nrm3(add3(add3(dd, [j(-1, 1), j(-1, 1) * .45, j(-1, 1)], .08), Y, g0 * (1 - k / n) + (.1 * u + .04) * (k / n) ** 2)); const q = add3(pts[k], dd, sl); if (q[1] < .07) { q[1] = .07; dd = nrm3([dd[0], Math.max(0, dd[1]), dd[2]]); } pts.push(q); }
-  const rb = Math.min(tr(y) * .55, .003 + L * .022), rr = pts.map((_, k) => rb * (1 - .8 * k / n) * (k ? 1 : 1.45) + rt); BR.push({ pts, rr, lv: 1, dead, brk: dead || bk });
+  for (let k = 0; k < n; k++) { const tm = 1 - .5 * (k + 1) / n; dd = nrm3(add3(add3(dd.map(x => x * tm), nrm3(add3(dd, [j(-1, 1), j(-1, 1) * .45, j(-1, 1)], .22)), 1 - tm), Y, g0 * (1 - k / n) + (.1 * u + .04) * (k / n) ** 2)); const q = add3(pts[k], dd, sl); if (q[1] < .07) { q[1] = .07; dd = nrm3([dd[0], Math.max(0, dd[1]), dd[2]]); } pts.push(q); }
+  const rb = Math.min(tr(y) * .55, .003 + L * .022), rr = pts.map((_, k) => rb * ((1 - k / n) * .85 + .15) ** 1.3 * (k ? 1 : 1.45) + rt); BR.push({ pts, rr, lv: 1, dead, brk: dead || bk }); // radius from reverse depth (length still ahead), as the broadleaves
   if (dead) return;
   const G = Math.max(3, Math.round(L / (.105 * F) * Math.sqrt(twigs) * full * j(.45, 1.3))), pt = t => { const f = Math.min(t, .999) * n, k = f | 0; return [lerp3(pts[k], pts[k + 1], f - k), nrm3(add3(pts[k + 1], pts[k], -1))]; };
   for (let g = 0; g < G; g++) {
@@ -278,7 +322,7 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0) {
     if (lv <= 1) { const wt = Math.min(1, sstep(-.05, .45, ln(X / 1.6 + 3, Y / 14, Z / 1.6 - 4)) * (.35 + .25 * sstep(.2, -.6, ny)) + (!lv && (sp === 'Beech' || sp === 'Hornbeam') ? sstep(.25, .6, ln(X / .5 + 11, Y / 22, Z / .5 + 5)) * .5 : 0)); for (let d = 0; d < 3; d++) col[d] *= 1 - wt * .5; } else for (let d = 0; d < 3; d++) col[d] *= .6 + .14 * sstep(-.5, .6, ny); for (let d = 0; d < 3; d++) col[d] *= .86; } // wet dark stemflow streaks (+ narrow vertical ones down smooth beech/hornbeam trunks); limbs darker, damp undersides
    if (fl % 2) mix(col, DEAD, .6); if (fl >= 2) mix(col, WOOD, .9);
    if (sp === 'Pine') { const f = lv ? [.62, .62, .66] : [.84, .9, .98]; for (let d = 0; d < 3; d++) col[d] *= f[d]; }
-   const dk = (.6 + .4 * sstep(0, 4, Y)) * (lv || !(HAB[sp] || sp === 'Pine') ? 1 : .68 + .32 * sstep(0, 2.4 + ln(X / 4, 7, Z / 4), y)), w = Math.min(1, ((lv <= 2 ? sstep(.3, .85, ny) * .9 : sstep(.15, .7, ny)) * j(.6, 1) + (sb < 6 ? Math.exp(-sb / 2.5) * sstep(-.1, .5, ny) * 1.4 : 0) + (lv ? 0 : sstep(.25, .8, n.getX(i)) * sstep(-.2, .3, ln(X / 2, Y / 5, Z / 2)) * sstep(1, 6, Y) * .9)) * snow * (sp === 'Pine' && lv ? .5 : [1.2, 1, 1, .6, .45][lv])), ST = base ? 2.3 : 7; // vertex colour multiplies the scanned bark (~.4), so white needs > 1
+   const dk = (.6 + .4 * sstep(0, 4, Y)) * (lv || !(HAB[sp] || sp === 'Pine') ? 1 : .68 + .32 * sstep(0, 2.4 + ln(X / 4, 7, Z / 4), y)), w = Math.min(1, ((lv <= 2 ? sstep(.3, .85, ny) * .9 : sstep(.15, .7, ny)) * j(.6, 1) + (sb < 6 ? Math.exp(-sb / 2.5) * sstep(-.1, .5, ny) * 1.4 : 0) + (lv ? 0 : sstep(.25, .8, n.getX(i)) * sstep(-.2, .3, ln(X / 2, Y / 5, Z / 2)) * sstep(1, 6, Y) * .9) + (lv || !HAB[sp] ? 0 : sstep(.1 + .5 * R0, .02, y - .08) * .8)) * snow * (sp === 'Pine' && lv ? .5 : [1.2, 1, 1, .6, .45][lv])), ST = base ? 2.3 : 7; // vertex colour multiplies the scanned bark (~.4), so white needs > 1
    for (let d = 0; d < 3; d++) { const cv = col[d] * dk / (base ? 1 : .45); c[i * 3 + d] = cv + (ST - cv) * w; }
   }
   b.setAttribute('color', new THREE.BufferAttribute(c, 3));
@@ -319,6 +363,10 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0) {
      if (pr >= 0) for (let q = 0; q < NA; q++) { const q1 = (q + 1) % NA; SI.push(pr + q, g + q, pr + q1, pr + q1, g + q, g + q1); }
      pr = g;
     }
+   }
+   if (HAB[sp]) { const g0 = SV.length / 3, NA = 16, h0 = Math.min(.3, .1 + R0 * .9) * Math.min(1, snow * 1.6) * j(.6, 1.2), wd = r() * 6.283; // snow drift flaring the trunk foot: low lumpy collar, deeper on one (windward) side
+    for (let q = 0; q <= 4; q++) { const u = q / 4; for (let i = 0; i < NA; i++) { const a = i / NA * 6.283, ca = Math.cos(a - wd), rd = R0 * (1.1 + u * (1.4 + .5 * Math.max(0, ca))) + u * .12, x = Math.cos(a) * rd, z = Math.sin(a) * rd; SV.push(x, .05 + h0 * (1 - u) ** 1.6 * (1 + .45 * ca) * (1 + .4 * ln(x * 4 + 9, 1, z * 4)), z); }
+     if (q) for (let i = 0; i < NA; i++) { const a = g0 + (q - 1) * NA + i, b = g0 + (q - 1) * NA + (i + 1) % NA; SI.push(a, b, a + NA, b, b + NA, a + NA); } }
    }
    if (SI.length) { sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(SV, 3)); sg.setIndex(SI); sg.computeVertexNormals(); }
   }

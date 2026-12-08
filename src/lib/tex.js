@@ -28,8 +28,10 @@ export function whiteBark() {
  const ink = (i, j, c, f, dh) => { const q = W(j) * N + W(i); for (let d = 0; d < 3; d++) C[q * 3 + d] += (c[d] - C[q * 3 + d]) * f; h[q] -= dh * f; };
  for (let k = 0; k < 420; k++) { // lenticels: 1-6 cm wide, 1-3 mm tall, mostly faint grey, a few dark
   const cx = r() * N, cy = r() * N, w = 6 + r() ** 2.5 * 60, t = .7 + r() * 1.3, dk = .15 + r() ** 2 * .6, sl = (r() - .5) * .04;
-  for (let y = -3; y <= 3; y++) for (let x = -w / 2; x <= w / 2; x++) { const f = (1 - (2 * x / w) ** 6) * Math.exp(-(((y - x * sl) / t) ** 2) * 2); if (f > .02) ink(Math.round(cx + x), Math.round(cy + y), [.3, .27, .25], f * dk, .35); }
+  for (let y = -3; y <= 3; y++) for (let x = -w / 2; x <= w / 2; x++) { const f = (1 - (2 * x / w) ** 6) * Math.exp(-(((y - x * sl) / t) ** 2) * 2); if (f > .02) ink(Math.round(cx + x), Math.round(cy + y), [.12, .1, .09], f * Math.min(1, dk * 1.3), .5); }
  }
+ // after Infinigen (Princeton, BSD-3) shader_bark: very sharp ramp on fine high-detail noise -> crisp near-black fissures (sparse on white bark: higher threshold, mostly short vertical cracks)
+ for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { let a = 0, w = 1, Ws = 0; for (let o = 0; o < 4; o++, w *= .62) a += nz(i, j, 20 << o, 4 << o) * w, Ws += w; const f = sstep(.727, .73, .5 + .9 * a / Ws) * sstep(.1, .5, nz(i, j, 3, 5)); if (f > 0) ink(i, j, [.05, .045, .04], f, .7); }
  for (let k = 0; k < 22; k++) { // black patches: wide, thin, jagged but crisp-edged
   const cx = r() * N, cy = r() * N, w = 25 + r() ** 1.5 * 120, t = 3 + r() * 10, s = r() * 50;
   for (let y = -t * 1.6; y <= t * 1.6; y++) for (let x = -w; x <= w; x++) { const i = Math.round(cx + x), j = Math.round(cy + y), d = (x / w) ** 2 * 4 + (y / t) ** 2 * 1.5 + .6 * nz(W(i), W(j), 10 + s % 9, 6) + .12 * nz(W(i), W(j), 30, 25); if (d < 1) ink(i, j, [.07, .065, .06], sstep(1, .93, d), .5 + .4 * nz(W(i), W(j), 50, 90)); }
