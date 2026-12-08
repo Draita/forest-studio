@@ -29,7 +29,7 @@ import { Tree, TreePreset } from '@dgreenheck/ez-tree';
 import GUI from 'lil-gui';
 import { createNoise2D, createNoise3D, createNoise4D } from 'simplex-noise';
 import { D2R, mul, sstep, dist3, lerp3, wrapA, nrm3, add3, dot3, cross3, perp3, rot3 } from './lib/util.js';
-import { normTex, whiteBark, coverTex } from './lib/tex.js';
+import { normTex, whiteBark, coverTex, AS } from './lib/tex.js';
 import { LODK, lodV, lodGeo, cardLOD } from './gen/lod.js';
 import { grassGeo, moundGeo, propGeo, PROPS, propC, propMake } from './gen/props.js';
 import { PRESETS, REAL, TWIG, needleTex, treeGeo, SCAN, SCANA, RY, HGT, scanBark } from './gen/trees.js';
@@ -49,7 +49,7 @@ PhysicalCamera.prototype.getCameraRayFn = function () { const h = camRay0.call(t
   let p = vec2f( pixel ) + vec2f( 0.5 ) + r * vec2f( cos( a ), sin( a ) ); let q = floor( p );
   return ${ inner }( vec2u( max( q, vec2f( 0.0 ) ) ), p - q, resolution, ray );
  }`; return h; };
-const fail = t => { $('msgT').innerHTML = t; $('msg').style.display = 'grid'; };
+const fail = t => { $('msgT').innerHTML = t + '<p style="text-align:right;margin:14px 0 0"><button>OK</button></p>'; $('msgT').querySelector('button').onclick = () => $('msg').style.display = 'none'; $('msg').style.display = 'grid'; };
 addEventListener('error', e => fail('Something broke: ' + e.message));
 addEventListener('unhandledrejection', e => fail('Something broke: ' + (e.reason?.message || e.reason)));
 if (!navigator.gpu) fail('<b>WebGPU is needed.</b><br>Open this in a recent Chrome or Edge on desktop.');
@@ -231,7 +231,7 @@ const snowNeedleTex = col => SNT.get(col) ?? SNT.set(col, (() => { // far: snow 
  x.globalCompositeOperation = 'destination-in'; x.drawImage(n, 0, 0); x.globalCompositeOperation = 'source-over'; snowTw(x, 560, mul(707), needleTex().userData.k); return coverTex(c, .2, 4); })()).get(col);
 let SCT; const snowCardTex = () => SCT ??= (() => { const n = needleTex().userData.cv, c = Object.assign(document.createElement('canvas'), { width: n.width, height: n.height }); snowTw(c.getContext('2d'), 880, mul(808), 1.3 * needleTex().userData.k); return coverTex(c, .5, 4); })(); // near: real clumps sitting on the sprays
 // scanned rock (Poly Haven rock_boulder_dry, CC0) on box-projected uv (2.2 tiles per rock unit); arm: R = ao, G = roughness. Vertex colour only tints it
-let RT; const rockMat = () => RT ??= (() => { const L = (ch, srgb) => { const t = new THREE.TextureLoader().load(`assets/textures/rock_boulder_dry_${ch}_1k.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8; return t; }, a = L('arm');
+let RT; const rockMat = () => RT ??= (() => { const L = (ch, srgb) => { const t = new THREE.TextureLoader().load(`${AS}textures/rock_boulder_dry_${ch}_1k.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8; return t; }, a = L('arm');
  return { map: L('diff', 1), normalMap: L('nor_gl'), normalScale: new THREE.Vector2(1.5, 1.5), aoMap: a, roughnessMap: a, roughness: 1 }; })();
 const snowTwig = url => { const t = new THREE.CanvasTexture(Object.assign(document.createElement('canvas'), { width: 1, height: 1 })); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
  new THREE.ImageLoader().load(url, im => { const w = im.width >> 1, h = im.height >> 1, c = Object.assign(document.createElement('canvas'), { width: w, height: h }), x = c.getContext('2d'); x.drawImage(im, 0, 0, w, h);
@@ -241,11 +241,11 @@ const snowTwig = url => { const t = new THREE.CanvasTexture(Object.assign(docume
    if (top || cap) { const v = 192 + (i * 7919 % 19); d.set([v, v + 5, v + 11, 255], i * 4); } }
   x.putImageData(D, 0, 0); t.image = c; t.needsUpdate = true; dirty('scene'); }); return t; };
 let TSNOW; const TWT = {}, twigTex = (sp, sn) => TWIG[sp] && (TWT[(TWIG[sp].f ?? sp) + (sn ? '+' : '')] ??= (() => {
- const n = TWIG[sp].f ?? sp.toLowerCase(), L = (f, srgb) => { if (sn && f === '2k') return snowTwig(`assets/textures/${n}_twigs_2k.webp`); const t = new THREE.TextureLoader().load(`assets/textures/${n}_twigs_${f}.${f === '2k' ? 'webp' : 'jpg'}`); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8; return t; };
+ const n = TWIG[sp].f ?? sp.toLowerCase(), L = (f, srgb) => { if (sn && f === '2k') return snowTwig(`${AS}textures/${n}_twigs_2k.webp`); const t = new THREE.TextureLoader().load(`${AS}textures/${n}_twigs_${f}.${f === '2k' ? 'webp' : 'jpg'}`); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8; return t; };
  return new THREE.MeshStandardMaterial({ vertexColors: true, map: L('2k', 1), normalMap: L('nor_gl_2k'), alphaTest: .5, side: THREE.DoubleSide, roughness: .9 });
 })());
 boot('Loading textures…'); await Promise.all(Object.keys(SCANA).map(async sp => { try {
- const im = await new THREE.ImageLoader().loadAsync(`assets/textures/${SCAN[sp]}_arm_1k.jpg`), w = 128, h = 256, c = Object.assign(document.createElement('canvas'), { width: w, height: h }), x = c.getContext('2d'); x.drawImage(im, 0, 0, w, h);
+ const im = await new THREE.ImageLoader().loadAsync(`${AS}textures/${SCAN[sp]}_arm_1k.jpg`), w = 128, h = 256, c = Object.assign(document.createElement('canvas'), { width: w, height: h }), x = c.getContext('2d'); x.drawImage(im, 0, 0, w, h);
  const d = x.getImageData(0, 0, w, h).data, ry = RY[sp] ?? .7; HGT[sp] = (u, v) => d[(((h - 1 - (v * ry % 1 + 1) % 1 * h) | 0) * w + ((u % 1 + 1) % 1 * w | 0)) * 4 + 2] / 255;
 } catch (e) { console.warn('bark height', sp, e); } }));
 const BARK = {}, barkTex = sp => BARK[sp] ??= sp === 'Aspen' ? whiteBark() : (() => {
@@ -339,9 +339,9 @@ const GROUPS = {
 // published copy: the scans are artifact assets (GLB is not a served page file); locally they load from assets/people
 const phG = new THREE.CapsuleGeometry(.22, 1.3, 4, 8).translate(0, .87, 0), phM = new THREE.MeshStandardMaterial({ color: '#444' });
 // GLBs ship as base64 .txt page files: the published page can't fetch .glb files or /_blob/ assets, only its own served types
-const loadGLB = path => fetch(path + '.txt').then(r => r.ok ? r.text() : Promise.reject(new Error(r.status))).then(t => gltf.parseAsync(Uint8Array.from(atob(t), c => c.charCodeAt(0)).buffer, '')).catch(() => gltf.loadAsync(path));
+const loadGLB = path => (AS[0] === 'h' ? Promise.reject() : fetch(path + '.txt')).then(r => r.ok ? r.text() : Promise.reject(new Error(r.status))).then(t => gltf.parseAsync(Uint8Array.from(atob(t), c => c.charCodeAt(0)).buffer, '')).catch(() => gltf.loadAsync(path));
 function personSrc(k) {
- if (!PMESH.has(k) && !PLOAD.has(k)) { PLOAD.add(k); loadGLB(`assets/people/${k}.glb`).then(g => { let m; g.scene.updateMatrixWorld(true); g.scene.traverse(c => c.isMesh && (m = c)); m.geometry.applyMatrix4(m.matrixWorld); Object.assign(m.material, { transparent: false, opacity: 1, depthWrite: true, alphaTest: 0, transmission: 0 }); PMESH.set(k, m); [...objs.children, ...scene.children].filter(o => ['person', 'group'].includes(o.userData.kind)).forEach(build); }).catch(e => fail(`Could not load ${k}: ${e.message}`)); }
+ if (!PMESH.has(k) && !PLOAD.has(k)) { PLOAD.add(k); loadGLB(`${AS}people/${k}.glb`).then(g => { let m; g.scene.updateMatrixWorld(true); g.scene.traverse(c => c.isMesh && (m = c)); m.geometry.applyMatrix4(m.matrixWorld); Object.assign(m.material, { transparent: false, opacity: 1, depthWrite: true, alphaTest: 0, transmission: 0 }); PMESH.set(k, m); [...objs.children, ...scene.children].filter(o => ['person', 'group'].includes(o.userData.kind)).forEach(build); }).catch(e => fail(`Could not load ${k}: ${e.message}`)); }
  return PMESH.get(k);
 }
 const toneMat = (m, t) => { if (!t) return m; const k = m.uuid + t; if (!TONE.has(k)) { const c = m.clone(); c.color = new THREE.Color().setScalar(1 - t * .92); TONE.set(k, c); } return TONE.get(k); };
@@ -1036,9 +1036,9 @@ async function importFiles(files) {
 $('imp').onclick = () => $('impF').click(); $('impF').onchange = e => { importFiles([...e.target.files]); e.target.value = ''; };
 $('main').addEventListener('dragover', e => e.preventDefault()); $('main').addEventListener('drop', e => { e.preventDefault(); importFiles([...e.dataTransfer.files]); });
 // bundled assets, if present: { textures: { snow: { map, normalMap, roughnessMap }, ... }, models: { name: file } }, paths relative to assets/
-fetch('assets/manifest.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : {}).then(m => {
- for (const [slot, chs] of Object.entries(m.textures || {})) for (const [ch, u] of Object.entries(chs)) TEX[slot] && setTex(slot, ch, 'assets/' + u);
- for (const [name, u] of Object.entries(m.models || {})) loadGLB('assets/' + (u.file ?? u)).then(g => addModel(name, g.scene), e => fail(`Could not load ${name}: ${e.message}`));
+fetch(AS + 'manifest.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : {}).then(m => {
+ for (const [slot, chs] of Object.entries(m.textures || {})) for (const [ch, u] of Object.entries(chs)) TEX[slot] && setTex(slot, ch, AS + u);
+ for (const [name, u] of Object.entries(m.models || {})) loadGLB(AS + (u.file ?? u)).then(g => addModel(name, g.scene), e => fail(`Could not load ${name}: ${e.message}`));
 }).catch(() => {});
 addEventListener('keydown', e => {
  if (e.target.isContentEditable || e.target.closest?.('input,select,textarea,[contenteditable]')) return; const k = e.key.toLowerCase(), ctl = e.ctrlKey || e.metaKey, rp = e.repeat;

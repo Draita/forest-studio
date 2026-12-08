@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { Tree, TreePreset } from '@dgreenheck/ez-tree';
 import { createNoise3D } from 'simplex-noise';
-import { coverTex } from '../lib/tex.js';
+import { coverTex, AS } from '../lib/tex.js';
 import { D2R, mul, sstep, dist3, lerp3, wrapA, nrm3, add3, dot3, cross3, perp3, rot3 } from '../lib/util.js';
 
 // every variant gets its own jittered growth parameters, so no two trees share a silhouette.
@@ -324,6 +324,6 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0) {
  return v;
 }
 export const SCAN = { Ash: 'bark_brown_02', Oak: 'bark_brown_02', Pine: 'pine_bark', Alder: 'alder_bark', Hornbeam: 'hornbeam_bark' }, SCANA = { Alder: 1, Hornbeam: 1 }, RY = { Alder: .35, Hornbeam: .21 }, SCANT = {}, HGT = {}, scanBark = sp => SCAN[sp] && (SCANT[sp] ??= (() => {
- const L = (ch, srgb) => { const t = new THREE.TextureLoader().load(`assets/textures/${SCAN[sp]}_${ch}_1k.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, RY[sp] ?? .7); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; };
+ const L = (ch, srgb) => { const t = new THREE.TextureLoader().load(`${AS}textures/${SCAN[sp]}_${ch}_1k.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, RY[sp] ?? .7); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; };
  return { c: L('diff', 1), n: L('nor_gl'), a: SCANA[sp] && L('arm'), s: 1.3 };
 })());

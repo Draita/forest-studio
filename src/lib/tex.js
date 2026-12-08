@@ -55,3 +55,5 @@ export function coverTex(cv, cut, aniso = 8) {
  const t = new THREE.DataTexture(d, cv.width, cv.height); Object.assign(t, { mipmaps: mips, generateMipmaps: false, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, colorSpace: THREE.SRGBColorSpace, anisotropy: aniso, needsUpdate: true });
  t.userData.cv = cv; return t;
 }
+// opened straight from disk (file://) the browser blocks fetching assets/, so they come from the public repo on jsDelivr instead
+export const AS = (location.protocol === 'file:' ? 'https://cdn.jsdelivr.net/gh/Draita/forest-studio@main/' : '') + 'assets/';
