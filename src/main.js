@@ -75,7 +75,22 @@ const DEF = () => ({
  art: { preset: 'Overcast photo', inEditor: false, ...ART['Overcast photo'] },
  shots: [],
 });
-let S = DEF(), noise;
+// plausible ranges for a misty winter photo, [min, max]: the sliders use them, old saves and presets are clamped into them on load
+const LIM = { terrain: { hills: [0, 12], drifts: [0, 1.5], tex: [.3, 1.3], scale: [.004, .02], mirror: [.3, 1], ripples: [0, .8], reeds: [0, 400] },
+ sky: { exponent: [.6, 3], intensity: [.4, 2] }, sun: { elev: [-4, 40], intensity: [0, 2] }, fog: { density: [.002, .06], glow: [.6, 2.2], height: [10, 150], aniso: [.2, .85], pockets: [0, 12] },
+ snowfall: { count: [500, 15000], size: [.003, .015], area: [10, 100], streak: [0, .6] }, cam: { focal: [14, 300], fStop: [1.4, 22], eye: [.5, 2], blades: [5, 9] },
+ render: { bounces: [2, 12], fogBounces: [1, 6], filter: [.3, 1], exposure: [.4, 6.4] }, art: { sepia: [0, .4], contrast: [.8, 1.6], bright: [.8, 1.25], lift: [0, .15], tintAmt: [0, .4], grain: [0, .5], vignette: [0, .6] } };
+// colour pickers stay free, but the colour used is pulled toward its own grey past a chroma cap [cap, hue band °, cap outside the band]: tints, not neon
+const CH = { sky: { top: [.2, 180, 240, .08], bottom: [.2, 180, 240, .08] }, sun: { color: [.4, 15, 60, .06] }, fog: { color: [.1] }, art: { tint: [.3] } };
+const OLIM = { trees: { scale: [.1, 1.6], vary: [0, .6], lean: [0, 12], twigs: [.6, 2] }, figure: { height: [1, 2] }, group: { scale: [.85, 1.15] }, scatter: { scale: [.3, 2] }, prop: { scale: [.5, 1.6] }, trail: { stride: [.3, 1], wander: [0, .6] } },
+ OCH = { trees: { bark: [.25], leaf: [.35] }, scatter: { color: [.25] }, trail: { color: [.12] } };
+const tame = (hex, c, h0 = 0, h1 = 360, c2 = c) => { if (typeof hex !== 'string') return hex; const C = new THREE.Color(hex), v = C.getRGB({}, THREE.SRGBColorSpace), h = C.getHSL({}, THREE.SRGBColorSpace).h * 360, m = h >= h0 && h <= h1 ? c : c2, ch = Math.max(v.r, v.g, v.b) - Math.min(v.r, v.g, v.b); if (ch <= m) return hex;
+ const y = v.r * .2126 + v.g * .7152 + v.b * .0722, k = m / ch; return '#' + C.setRGB(...[v.r, v.g, v.b].map(x => y + (x - y) * k), THREE.SRGBColorSpace).getHexString(); };
+const clampTo = (o, L, C, lo = {}) => { for (const p in L) if (typeof o[p] === 'number') o[p] = Math.min(L[p][1], Math.max(lo[p] ?? L[p][0], o[p])); for (const p in C) if (o[p] != null) o[p] = tame(o[p], ...C[p]); };
+const grainMin = () => S.art.preset === 'Clean' ? 0 : .12; // every look but Clean has a fine film-grain floor
+const clampS = (...ks) => ks.forEach(k => S[k] && clampTo(S[k], LIM[k] ?? {}, CH[k] ?? {}, k === 'art' ? { grain: grainMin() } : {}));
+const tameP = (kind, p) => clampTo(p, OLIM[kind] ?? {}, OCH[kind] ?? {});
+let S = DEF(), noise, grainC = null;
 
 // ---------- renderer / scenes ----------
 const canvas = $('c'), AL = (await navigator.gpu?.requestAdapter())?.limits, renderer = new THREE.WebGPURenderer({ canvas, logarithmicDepthBuffer: true, trackTimestamp: true, requiredLimits: AL && { maxStorageBufferBindingSize: AL.maxStorageBufferBindingSize, maxBufferSize: AL.maxBufferSize } }); // the tracer packs all scene geometry into storage buffers, past the 128 MB default
@@ -148,7 +163,7 @@ function setTex(slot, ch, url) {
 const ripple = normTex(512, (n, u, v) => { let f = 0; for (let o = 0, a = .5, s = 13; o < 5; o++, a *= .5, s *= 1.9) f += n(s, s) * a; return (n(5, 20) * .6 + n(11, 44) * .25 + n(40, 80) * .15) * .6 + f * (.25 + .75 * sstep(-.4, .6, n(3, 3, 1.3))) * .5; }, .8); ripple.repeat.set(40, 40);
 // body colour over the disc uv: silty brown-grey shallows at the rim, near-black blue-green deep water in the middle (multiplied by the mirror-driven base colour)
 const lakeCol = (() => { const N = 256, n = createNoise2D(mul(57)), c = Object.assign(document.createElement('canvas'), { width: N, height: N }), x = c.getContext('2d'), d = x.createImageData(N, N);
- for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const u = i / N * 2 - 1, v = j / N * 2 - 1, t = sstep(.3, .8, Math.hypot(u, v) + n(u * 4, v * 4) * .05); d.data.set([38 + 170 * t, 58 + 130 * t, 56 + 104 * t, 255], (j * N + i) * 4); }
+ for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const u = i / N * 2 - 1, v = j / N * 2 - 1, t = sstep(.3, .8, Math.hypot(u, v) + n(u * 4, v * 4) * .05); d.data.set([38 + 110 * t, 58 + 86 * t, 56 + 66 * t, 255], (j * N + i) * 4); }
  x.putImageData(d, 0, 0); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
 // roughness over the disc uv (shore at radius .82): mostly dead calm (.06) with a few wind-ruffled cat's-paw patches and streaks, fading to calm in the sheltered rim
 // so tree reflections stay crisp at the waterline and only soften with distance (the tracer's own spread), not smeared from the bank down
@@ -156,10 +171,10 @@ const wind = (() => { const n = createNoise2D(mul(91)), N = 512, c = Object.assi
  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const u = i / N * 2 - 1, v = j / N * 2 - 1, rr = Math.hypot(u, v) * 1.22, w = n(u * 1.6, v * 1.6) * .55 + n(u * 5 + 9, v * 5) * .3 + n(u * 9, v * 30 + 3) * .15, k = 255 * (.06 + .94 * sstep(.2, .7, w) * sstep(.97, .55 + .2 * n(u * 3 + 40, v * 3), rr)) | 0; d.data.set([k, k, k, 255], (j * N + i) * 4); }
  x.putImageData(d, 0, 0); return new THREE.CanvasTexture(c); })();
 const waterMat = new THREE.MeshPhysicalMaterial({ roughness: .02, ior: 1.33, metalness: 0, map: lakeCol, normalMap: ripple, roughnessMap: wind, side: THREE.DoubleSide, userData: { c: .144 } });
-// render only (raster keeps the opaque lakeCol look): white transmissive surface, colour only from volume absorption (lakeCol's deep teal hue, mid-sat, 12 m), so the silt bed shows in the
+// render only (raster keeps the opaque lakeCol look): white transmissive surface, colour only from volume absorption (dark teal-brown, 5 m), so the silt bed shows in the
 // shallows and depth goes dark. DoubleSide: the tracer must see the plane from below to leave the volume. after Infinigen (Princeton, BSD-3)
-waterMat.attenuationColor.setHSL(.48, .5, .42);
-const waterPT = on => { const w = waterMat, t = on ? 1 : 0; Object.assign(w, { map: on ? null : lakeCol, thickness: t, attenuationDistance: on ? 12 : Infinity }); w.color.setScalar(on ? 1 : w.userData.c); if (w.transmission !== t) { w.transmission = t; w.needsUpdate = true; } };
+waterMat.attenuationColor.setHSL(.47, .45, .28); // 5 m: dark peaty water, the bed fades within a metre or two
+const waterPT = on => { const w = waterMat, t = on ? 1 : 0; Object.assign(w, { map: on ? null : lakeCol, thickness: t, attenuationDistance: on ? 5 : Infinity }); w.color.setScalar(on ? 1 : w.userData.c); if (w.transmission !== t) { w.transmission = t; w.needsUpdate = true; } };
 const bedMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9 }), TMAT = [snowMat, bedMat]; // lake bed (no snow glints under water)
 const terrain = new THREE.Mesh(new THREE.BufferGeometry(), TMAT), water = new THREE.Mesh(new THREE.BufferGeometry(), waterMat);
 terrain.receiveShadow = water.receiveShadow = true; scene.add(terrain, water);
@@ -192,16 +207,16 @@ const lakeLo = a => sstep(.3, .7, -noise(Math.cos(a) * 3 + 7, Math.sin(a) * 3 + 
 function H(x, z) {
  const T = S.terrain, k = T.scale; let h = (noise(x * k, z * k) * .7 + noise(x * k * 2.7 + 9, z * k * 2.7) * .3) * T.hills + noise(x / 7 + 3, z / 7 - 5) * .08 + noise(x / 3 - 11, z / 3 + 7) * .03 + noise(x / 1.2 + 23, z / 1.2) * .01; // + small relief (7 / 3 / 1.2 m, cm-dm): no smooth blob field
  if (T.lake) { // d: distance over a noisy (±6%) shore radius. Profile: drop-off to -2.5, shallow shelf at -1 (water -.8), rise to a snow bank whose steepness (st) and rim height (bh) wander with angle; low spots (lo) rise late and gently so the water reaches up
-  const dx = x - T.lakeX, dz = z - T.lakeZ, a = Math.atan2(dz, dx), ca = Math.cos(a), sa = Math.sin(a), d = Math.hypot(dx, dz) / (T.lakeR * (1 + .045 * noise(ca * 1.5 + 50, sa * 1.5 + 50) + .015 * noise(ca * 5 + 80, sa * 5 - 30)));
-  const lo = lakeLo(a), st = (.1 + .07 * (noise(ca * 2.2 + 20, sa * 2.2 - 40) + 1)) * (1 + 1.2 * lo), b0 = .97 + .03 * lo, bh = (.3 + .25 * noise(ca * 6 - 9, sa * 6 + 17)) * (1 - .8 * lo);
-  const lp = -1 + (1.4 - .5 * lo) * sstep(b0, b0 + st, d) - 1.5 * (1 - sstep(.52, .78, d)) + bh * Math.exp(-(((d - b0 - st - .04) / .1) ** 2)); h += (Math.max(h, .4) - h) * (1 - sstep(1.4, 1.9, d)); h = lp + (h - lp) * sstep(1.1, 1.6, d); }
+  const dx = x - T.lakeX, dz = z - T.lakeZ, a = Math.atan2(dz, dx), ca = Math.cos(a), sa = Math.sin(a), d = Math.hypot(dx, dz) / (T.lakeR * (1 + .045 * noise(ca * 1.5 + 50, sa * 1.5 + 50) + .015 * noise(ca * 5 + 80, sa * 5 - 30) + .035 * noise(ca * 4 + 31, sa * 4 - 61) + .015 * noise(ca * 7 - 5, sa * 7 + 41))); // + headlands / coves ~10-20 m apart
+  const lo = lakeLo(a), st = (.05 + .17 * sstep(-.5, .6, noise(ca * 2.2 + 20, sa * 2.2 - 40) * .7 + noise(ca * 6 + 3, sa * 6 - 22) * .3)) * (1 + 1.2 * lo), b0 = .97 + .03 * lo, bh = (.15 + .55 * sstep(-.6, .6, noise(ca * 6 - 9, sa * 6 + 17) * .65 + noise(ca * 13 + 4, sa * 13 - 8) * .35)) * (1 - .8 * lo), rs = 1.1 + .7 * sstep(-.4, .5, noise(ca * 3.3 + 71, sa * 3.3 - 12)); // steep low cliffs to gentle slopes, rim height and bank rise wander
+  const lp = -1 + (rs - .5 * lo) * sstep(b0, b0 + st, d) - 1.5 * (1 - sstep(.52, .78, d)) + bh * Math.exp(-(((d - b0 - st - .04) / .1) ** 2)); h += (Math.max(h, .4) - h) * (1 - sstep(1.4, 1.9, d)); h = lp + (h - lp) * sstep(1.1, 1.6, d); }
  if (T.drifts) { const wa = .52 + noise(x / 160 + 5, z / 160 - 3) * .2, a = x * Math.cos(wa) + z * Math.sin(wa), b = z * Math.cos(wa) - x * Math.sin(wa); h += T.drifts * .5 * (1 - Math.abs(noise(a / 25 + 71, b / 80))) ** 2 * sstep(-.3, .5, noise(x / 90 + 31, z / 90)) * (T.lake ? sstep(T.lakeR * 1.1, T.lakeR * 1.6, Math.hypot(x - T.lakeX, z - T.lakeZ)) : 1); } // drift axis wanders ±11° cross-wind
  return h + scAt(x, z);
 }
 // terrain vertex tint: faint wind-packed greyer slabs, breaks the texture repeat (trail patches copy it so their edge doesn't show)
 // + snowfall: snow slides off slopes past ~31° (thins to an earth/rock-grey tint, faded 25-40°) and fills hollows (a touch cleaner); under the lake a dark silt bed. after Infinigen (Princeton, BSD-3)
 const tCol = (x, z) => { const h = Ht(x, z), a = Ht(x + 3, z), b = Ht(x - 3, z), d = Ht(x, z + 3), e = Ht(x, z - 3), sl = sstep(.466, .839, Math.hypot(a - b, d - e) / 6) * .55, c = 1 - .03 * sstep(.2, .7, noise(x / 9 + 13, z / 9 - 7)) - .0175 * sstep(.3, .8, noise(x / 3.5 + 40, z / 3.5)) + .02 * sstep(.03, .25, (a + b + d + e) / 4 - h);
- const w = S.terrain.lake ? sstep(-.8, -.95, h) : 0, k = (c0, r, s) => (c0 + (r - c0) * sl) * (1 - w) + s * w; return [k(c, .45, .17), k(c, .42, .15), k(c * 1.01, .38, .12)]; };
+ const w = S.terrain.lake ? sstep(-.8, -.95, h) : 0, k = (c0, r, s) => (c0 + (r - c0) * sl) * (1 - w) + s * w; return [k(c, .45, .08), k(c, .42, .072), k(c * 1.01, .38, .06)]; };
 function buildTerrain() {
  snowLook();
  const T = S.terrain; noise = createNoise2D(mul(T.seed * 7919)); if (T.sculpt !== scKey) { scDec(T.sculpt); scKey = T.sculpt; }
@@ -313,9 +328,9 @@ function scatterInto(parent, type, color, snow, seed, pts) {
  G.forEach((g, i) => { if (!M[i].length) return; for (const [gg, mm] of [[g, mat], ...(MG?.[i] ? [[MG[i], smat]] : []), ...(g.userData.snow ? [[g.userData.snow, smat]] : [])]) lodInst(parent, gg, mm, M[i], gr || type === 'reeds'); });
 }
 // lake shore, all keyed to E (waterline radius on the rendered terrain at 720 angles): reed beds of every size, clustered rocks / dry grass / fallen branches at the waterline,
-// a dark wet ice-free strip at the bank under an undercut snow lip of wandering height, and ice on the flat water plane: milky and black ice with forking dark cracks, drifted snow patches, a ragged melt edge breaking into floes
-// ice relief, 512² over a 4 m tile (heights in m, k = 1 / 2 texels): 3 cm fine bumps (~8 /m, 3 octaves) + 8 cm broad swells (~1.5 /m, 4 octaves, domain-distorted). after Infinigen (Princeton, BSD-3)
-let ICEN; const iceN = () => ICEN ??= normTex(512, n => { let f = 0, b = 0; for (let o = 0, a = .5, s = 32; o < 3; o++, a *= .5, s *= 2) f += n(s, s) * a; for (let o = 0, a = .5, s = 6, w = 1 + .35 * n(3, 3); o < 4; o++, a *= .5, s *= 2) b += n(s, s, w) * a; return .03 * .25 * f + .08 * .25 * b; }, 64);
+// a dark wet ice-free strip at the bank under an undercut snow lip of wandering height, and ice on the flat water plane: hard-edged zones of black ice (long dark cracks, fracture planes, bubbles), rarer milky ice, soft wind-drifted snow and open-water holes, a ragged melt edge breaking into floes
+// ice relief, 512² over a 3 m tile (heights in m): 3 cm fine bumps (~10 /m, 3 octaves) + 2.5 cm low swells (~4 /m, 3 octaves, domain-distorted); no broad swells, whose 4 m repeat read as stamped scallops under the snow. after Infinigen (Princeton, BSD-3)
+let ICEN; const iceN = () => ICEN ??= normTex(512, n => { let f = 0, b = 0; for (let o = 0, a = .5, s = 32; o < 3; o++, a *= .5, s *= 2) f += n(s, s) * a; for (let o = 0, a = .5, s = 14, w = 1 + .35 * n(3, 3); o < 3; o++, a *= .5, s *= 2) b += n(s, s, w) * a; return .03 * .25 * f + .025 * .25 * b; }, 64);
 function buildShore(T) {
  const r = mul(T.seed * 3 + 1), R = T.lakeR, n2 = createNoise2D(r), we = (a, f, o = 0) => n2(Math.cos(a) * f + o, Math.sin(a) * f - o), X = (a, d) => T.lakeX + Math.cos(a) * d, Z = (a, d) => T.lakeZ + Math.sin(a) * d, K = 720;
  const edge = a => { let d = R * .7; while (d < R * 1.8 && Ht(X(a, d), Z(a, d)) <= -.8) d += .5; d -= .5; while (d < R * 1.8 && Ht(X(a, d), Z(a, d)) <= -.8) d += .04; return d; }; // coarse march, then 4 cm
@@ -326,7 +341,7 @@ function buildShore(T) {
  if (rp.length) scatterInto(shore, 'reeds', '#c9a46a', 0, T.seed, rp);
  // clutter in irregular clusters (1 to k+1 per cluster, cluster count from the shore length): rocks half-buried at the waterline, dry tufts and fallen branches on the bank, some branches trailing into the water
  const clus = (G, k, d0, d1, s0, s1) => { const p = []; for (let g = 0; g < G; g++) { const a0 = r() * 6.283, n = 1 + r() ** 2 * k | 0; for (let m = 0; m < n; m++) { const a = a0 + (r() - .5) * (1 + n * .7) / Ea(a0), d = Ea(a) + d0 + r() * (d1 - d0); p.push([X(a, d), Z(a, d), s0 + r() ** 2 * (s1 - s0)]); } } return p; }, G = Math.max(2, Math.round(R / 5));
- scatterInto(shore, 'rocks', '#7d776e', .5, T.seed + 11, clus(G, 5, -.6, .7, .35, 1.6)); scatterInto(shore, 'dry grass', '#a08a62', .5, T.seed + 13, clus(G * 2, 9, .2, 3, .7, 1.3)); scatterInto(shore, 'branches', '#6b5a48', .4, T.seed + 17, clus(G, 3, -.5, 2.5, .6, 1.2));
+ scatterInto(shore, 'rocks', '#7d776e', .5, T.seed + 11, clus(G * 2, 6, -.8, .8, .4, 2)); scatterInto(shore, 'dry grass', '#a08a62', .5, T.seed + 13, clus(G * 3, 10, .2, 3, .8, 1.5)); // dense / big enough to read at 40-80 m scatterInto(shore, 'branches', '#6b5a48', .4, T.seed + 17, clus(G, 3, -.5, 2.5, .6, 1.2));
  // bank bands draped on the terrain, rows of [radial offset from E, lift, colour] per angle. Wet strip (wd wide, wider in the low spots) from under the water up the bank: the
  // dark contact line the reflection needs. Snow lip on top: overhangs the strip by ov (undercut), height lh and width lw wander, nearly gone in the low spots. Lip uses the terrain snow material + uv
  const band = (f, mat) => { const P = [], C = [], U = [], I = []; let M = 0;
@@ -334,40 +349,46 @@ function buildShore(T) {
   for (let k = 0; k < K; k++) for (let j = 0; j < M - 1; j++) { const p = k * M + j, q = (k + 1) % K * M + j; I.push(p, q, p + 1, p + 1, q, q + 1); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals();
   const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; shore.add(m); };
- const wd = (a, lo) => .15 + .4 * sstep(-.3, .7, we(a, 3.7, 11)) + .35 * lo;
+ const wd = (a, lo) => .3 + .7 * sstep(-.3, .7, we(a, 3.7, 11)) + .4 * lo; // .3-1.4 m: reads as a dark line from across the lake
  band((a, lo) => { const w = wd(a, lo), m = .75 + .25 * we(a, 23, 5), c0 = [.035, .033, .03].map(x => x * m), c1 = [.075, .07, .062].map(x => x * m); return [[-.2, 0, c0], [0, .02, c0], [w * .5, .02, c1], [w + .05, .02, c1]]; }, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .3 }));
- band((a, lo) => { const w = wd(a, lo), lh = Math.max(.03, (.05 + .22 * sstep(-.4, .6, we(a, 2.5, 3)) + .04 * we(a, 9, 1)) * (1 - .85 * lo)), lw = .35 + .3 * (we(a, 5, 2) + 1), ov = Math.min(.12, lh * .6), S = [.97, .97, .98], Ud = [.8, .82, .86];
+ band((a, lo) => { const w = wd(a, lo), lh = Math.max(.04, (.08 + .35 * sstep(-.4, .6, we(a, 2.5, 3)) + .06 * we(a, 9, 1)) * (1 - .85 * lo)), lw = .35 + .3 * (we(a, 5, 2) + 1), ov = Math.min(.22, lh * .7), S = [.97, .97, .98], Ud = [.66, .68, .73];
   return [[w - .02, .025, Ud], [w - ov, lh * .55, Ud], [w + .05, lh * .95, S], [w + lw * .45, lh, S], [w + lw, lh * .35, S], [w + lw * 1.6, .01, S]]; }, snowMat);
  if (T.ice <= 0) return;
  // ice canvas over Ro: q = radius / waterline radius (1 = bank), qe = ragged melt edge (more ice -> further out). Separate colour and roughness canvases
  const N = 1024, Ro = R * 1.3, qi = Math.max(0, 1 - T.ice * .45), pm = N / 2 / Ro, cv = () => Object.assign(document.createElement('canvas'), { width: N, height: N }), cp = (x, z) => [(x / Ro + 1) * N / 2, (z / Ro + 1) * N / 2];
- // crack mask (R = dark crack, G = white fracture face): straight-ish 1-4.5 m segments that kink, fork (≤ 3 deep, thinner) and fade toward the tips; a few long near-straight pressure cracks with white edges
+ // crack mask (R = dark crack, G = faint sub-surface fracture plane): few long near-straight cracks of short jittered dm steps (jagged, heading drifts slowly), width and depth wander along them and taper
+ // at the tips, rare short side branches that end free (no closed cells). Sub-pixel widths fade in intensity instead of thinning, so mips average them without shimmer
  const KC = cv(), kx = KC.getContext('2d'); kx.fillRect(0, 0, N, N); kx.globalCompositeOperation = 'lighter'; kx.lineCap = 'round';
- const crack = (x, z, a, L, w, dp, wb, tw) => { for (let s = 0; s < L;) { const l = Math.min(L - s, 1 + r() * 3.5), x1 = x + Math.cos(a) * l, z1 = z + Math.sin(a) * l, f = (1 - s / L) ** .6;
-   kx.lineWidth = Math.max(.35, w * pm * (.5 + f * .5) * (.7 + r() * .6)); kx.strokeStyle = `rgb(${f * (128 + r() * 127) | 0},${r() < wb ? f * (100 + r() * 155) | 0 : 0},0)`; kx.beginPath(); kx.moveTo(...cp(x, z)); kx.lineTo(...cp(x1, z1)); kx.stroke();
-   if (dp < 3 && r() < .25) crack(x1, z1, a + (r() < .5 ? 1 : -1) * (.45 + r() * .8), (L - s) * (.25 + r() * .5), w * .6, dp + 1, wb, tw);
-   x = x1; z = z1; s += l; a += (r() - .5) * tw; } };
- for (let k = 0, n = 30 + 70 * T.ice; k < n; k++) { const a = r() * 6.283, d = Ea(a) * (qi + r() * (1 - qi)); crack(Math.cos(a) * d, Math.sin(a) * d, r() * 6.283, 3 + r() ** 2 * 16, .05 + r() * .07, 0, .12, .6); }
- for (let k = 0, n = 2 + r() * 3 | 0; k < n; k++) { const a = r() * 6.283, d = Ea(a) * .99; crack(Math.cos(a) * d, Math.sin(a) * d, a + Math.PI + (r() - .5) * 1.4, R * (.5 + r()), .14 + r() * .1, 1, .6, .12); }
- const kd = kx.getImageData(0, 0, N, N).data, C = [cv(), cv()], [ci, cr] = C.map(c => c.getContext('2d').createImageData(N, N)), cw = Math.cos(.52), sw = Math.sin(.52);
+ const seg = (x, z, x1, z1, w, R0, G0) => { const px = w * pm, k = Math.min(1, px / .8); kx.lineWidth = Math.max(.8, px); kx.strokeStyle = `rgb(${R0 * k | 0},${G0 * k | 0},0)`; kx.beginPath(); kx.moveTo(...cp(x, z)); kx.lineTo(...cp(x1, z1)); kx.stroke(); };
+ const crack = (x, z, h, L, w, c0, br) => { const o = r() * 99; for (let s = 0; s < L;) { const l = .2 + r() * .5, j = (r() - .5) * .6, x1 = x + Math.cos(h + j) * l, z1 = z + Math.sin(h + j) * l, tp = sstep(0, .06, s / L) * sstep(1, .7, s / L);
+   seg(x, z, x1, z1, w * tp * (.3 + .7 * sstep(-.6, .6, n2(o, s * .2))), 255 * c0 * tp * (.4 + .6 * sstep(-.5, .5, n2(o + 40, s * .12))), 0);
+   if (r() < .06) { const b = h + (r() < .5 ? 1 : -1) * (1.2 + r() * .6), m = .2 + r() * .6; seg(x1, z1, x1 + Math.cos(b) * m, z1 + Math.sin(b) * m, .12 + r() * .2, 0, 40 + r() * 60); } // fracture plane feathering off the crack
+   if (br && r() < .025) crack(x1, z1, h + (r() < .5 ? 1 : -1) * (.5 + r() * .6), (L - s) * (.1 + r() * .25), w * .6, c0 * .8, 0);
+   x = x1; z = z1; s += l; h += (r() - .5) * .05; } };
+ const ring = () => { const a = r() * 6.283, d = Ea(a) * (qi + r() * (1 - qi)); return [Math.cos(a) * d, Math.sin(a) * d, a]; };
+ for (let k = 0, n = 3 + 9 * T.ice | 0; k < n; k++) { const [x, z, a] = ring(); crack(x, z, r() < .6 ? a + 1.571 + (r() - .5) * .8 : r() * 6.283, 10 + r() * R * .8, .04 + r() * .08, .7 + r() * .3, 1); } // long, mostly along the sheet
+ for (let k = 0, n = 6 + 14 * T.ice | 0; k < n; k++) { const [x, z] = ring(); crack(x, z, r() * 6.283, 1.5 + r() * 5, .015 + r() * .03, .25 + r() * .4, 0); } // short faint ones
+ for (let k = 0, n = 30 + 60 * T.ice | 0; k < n; k++) { const [x, z] = ring(), b = r() * 6.283, m = .3 + r() * 1.2; seg(x, z, x + Math.cos(b) * m, z + Math.sin(b) * m, .1 + r() * .35, 0, 25 + r() * 50); } // loose fracture planes
+ const kd = kx.getImageData(0, 0, N, N).data, C = [cv(), cv()], [ci, cr] = C.map(c => c.getContext('2d').createImageData(N, N)), cw = Math.cos(.52), sw = Math.sin(.52), L = (c, t, f) => c.map((x, m) => x + (t[m] - x) * f);
  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-  const u = i / N * 2 - 1, v = 1 - j / N * 2, a = Math.atan2(-v, u), e = Ea(a), q = Math.hypot(u, v) * Ro / e, o = (j * N + i) * 4, qe = qi + we(a, 3) * .05 + n2(u * 25, v * 25) * .015;
+  const u = i / N * 2 - 1, v = 1 - j / N * 2, a = Math.atan2(-v, u), e = Ea(a), q = Math.hypot(u, v) * Ro / e, o = (j * N + i) * 4, qe = qi + we(a, 3) * .07 + we(a, 9, 4) * .025 + n2(u * 25, v * 25) * .015 + n2(u * 80, v * 80) * .005;
   if (q > 1 || q < qe - .08) continue;
-  // soft melt edge (alphaHash) + warped two-scale floes; ice-free strip of .15-.75 m at the bank
-  const dl = (.15 + .6 * sstep(-.3, .6, we(a, 6, 13))) / e, fl = q < qe ? sstep(.15, .3, n2(u * 30 + n2(u * 8, v * 8 + 50) * .6, v * 30) * .65 + n2(u * 95, v * 95 + 9) * .35 - (qe - q) * 9) : 0, al = Math.max(sstep(qe - .004, qe + .004, q), fl) * (1 - sstep(1 - dl, 1 - dl * .3, q));
-  // milky (wh) vs black ice; cracks dark where milky (open to the black water), pale where the ice is black; bubbles in black ice
-  const wh = sstep(-.35, .45, n2(u * 5 + 3, v * 5) * .7 + n2(u * 17, v * 17 - 8) * .3), dk = kd[o] / 255, wk = kd[o + 1] / 255, bb = sstep(.82, .9, n2(u * 260, v * 260)) * sstep(.2, .6, n2(u * 5 + 20, v * 5)) * .6 * (1 - wh), sl = 1 - sstep(qe, qe + .02, q);
-  let c = [28 + 125 * wh, 36 + 124 * wh, 40 + 126 * wh].map((x, m) => { x += ([20, 27, 31][m] - x) * dk * (.3 + .7 * wh); return x + ([196, 202, 208][m] - x) * Math.max(wk, bb, dk * (1 - wh) * .45); }), ro = .05 + .22 * wh + .15 * dk + .25 * wk;
-  const fr = sstep(-.3, .5, n2(u * 14 + 31, v * 14 - 17) * .75 + n2(u * 48 - 5, v * 48) * .25), cl = (1 - wh) * (1 - fr) * (1 - dk); ro = Math.max(ro, .08 + .92 * fr * (.35 + .65 * wh)); c = c.map((x, m) => x * (1 + ([.65, .69, .95][m] - 1) * cl * .6)); // glossy clear vs frosted patches (roughness ramp .08-1), clear ice tinted pale blue (its 1-2 mm subsurface). after Infinigen (Princeton, BSD-3)
-  c = c.map((x, m) => x + ([125, 134, 140][m] - x) * sl); ro += (.45 - ro) * sl; // grey slush at the melt edge
-  // drifted snow: wind-stretched, domain-warped patches at three scales (no two alike), more toward the bank and with more ice, a thin streaky dusting round each
-  const ru = u * cw + v * sw, rv = v * cw - u * sw, wp = n2(u * 6, v * 6 + 30) * .06, dr = n2((ru + wp) * 9, (rv - wp) * 30) * .5 + n2(ru * 26 + 7, rv * 80) * .2 + n2(u * 3 + 60, v * 3) * .4, tt = .62 - .55 * sstep(qi, 1, q) * T.ice - .2 * T.ice;
-  const sn = Math.max(sstep(tt - .03, tt + .03, dr), .35 * sstep(tt - .2, tt, dr) * (.6 + .4 * n2(ru * 50, rv * 160))), g = n2(ru * 60, rv * 200) * 9;
-  c = c.map((x, m) => x + ([236, 239, 244][m] + g - x) * sn); ro += (.85 - ro) * sn;
+  // hard zones (alpha 0/1 with a texel of AA, never a veil over the water): melt edge + warped two-scale floes beyond it, ragged open-water holes (more toward the melt edge), crisp ice-free strip of .15-.75 m at the bank; thin grey rim on every ice edge
+  const dl = (.15 + .6 * sstep(-.3, .6, we(a, 6, 13))) / e, fl = q < qe ? sstep(.2, .23, n2(u * 30 + n2(u * 8, v * 8 + 50) * .6, v * 30) * .65 + n2(u * 95, v * 95 + 9) * .35 - (qe - q) * 9) : 0;
+  const ho = n2(u * 7 + n2(u * 22, v * 22 + 7) * .3, v * 7 + 13) * .75 + n2(u * 31 + 5, v * 31) * .25, th = .3 + .3 * sstep(qe, qe + .15, q), rim = Math.max(1 - sstep(qe, qe + .006, q), sstep(th - .07, th - .015, ho));
+  const al = Math.max(sstep(qe - .002, qe + .002, q), fl) * (1 - sstep(th - .015, th + .015, ho)) * (1 - sstep(1 - dl - .002, 1 - dl + .002, q));
+  // mostly black ice (~.03 albedo, roughness ~.11: a slightly blurred mirror), rarer milky ice, a few frosted patches; dark cracks of wandering contrast; faint pale fracture planes and bubble clusters inside black ice only
+  const wh = sstep(.15, .65, n2(u * 5 + 3, v * 5) * .7 + n2(u * 17, v * 17 - 8) * .3), dk = kd[o] / 255, fp = kd[o + 1] / 255, bb = sstep(.72, .9, n2(u * 140, v * 140)) * sstep(.2, .6, n2(u * 5 + 20, v * 5)) * .35, fr = sstep(.15, .7, n2(u * 14 + 31, v * 14 - 17) * .75 + n2(u * 48 - 5, v * 48) * .25);
+  let c = L(L(L(L([46 + 72 * wh, 52 + 74 * wh, 56 + 76 * wh], [96, 102, 108], fr * .3), [150, 158, 166], Math.max(fp * .55, bb) * (1 - wh)), [14, 17, 19], dk * (.75 + .25 * wh)), [88, 94, 98], rim * .6), ro = .11 + .03 * n2(u * 40, v * 40) + .25 * wh + .35 * fr * (.4 + .6 * wh) + .15 * dk; ro += (.4 - ro) * rim;
+  // drifted snow, world-space and non-repeating: domain-warped, wind-stretched (3:1) fields at four scales set the cover; soft ~1 m edges thin into a streaky dusting drawn out along the wind (.52 rad, as the terrain drifts); more toward the bank and with more ice
+  const ru = u * cw + v * sw, rv = v * cw - u * sw, pu = ru + n2(u * 4 + 11, v * 4 - 7) * .07, pv = rv + n2(u * 4 - 31, v * 4 + 5) * .07, tt = .62 - .55 * sstep(qi, 1, q) * T.ice - .2 * T.ice;
+  const dr = n2(pu * 4, pv * 12) * .45 + n2(pu * 11 + 7, pv * 33) * .28 + n2(u * 2.2 + 60, v * 2.2) * .35 + n2(pu * 30 - 3, pv * 90) * .1, sk = sstep(-.3, .7, n2(pu * 40 + 17, pv * 170)), g = n2(pu * 60, pv * 150) * 6;
+  const sn = Math.max(sstep(tt, tt + .2, dr) * (.8 + .2 * sk), sstep(tt - .22, tt + .02, dr) * (.08 + .3 * sk));
+  c = L(L(c, [240, 243, 247], dk * sstep(.05, .3, sn) * (1 - sstep(.6, .9, sn)) * .8), [236 + g, 239 + g, 244 + g], sn); ro += (.85 - ro) * sn; // snow caught in the cracks: white lines at drift edges
   ci.data.set([...c, 255 * al], o); cr.data.set([0, ro * 255, 0, 255], o);
  }
- C.forEach((c, m) => c.getContext('2d').putImageData([ci, cr][m], 0, 0)); const [tx, rx] = C.map(c => new THREE.CanvasTexture(c)); tx.colorSpace = THREE.SRGBColorSpace;
- iceN().repeat.setScalar(Ro / 2); // 4 m tiles
+ C.forEach((c, m) => c.getContext('2d').putImageData([ci, cr][m], 0, 0)); const [tx, rx] = C.map(c => new THREE.CanvasTexture(c)); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = rx.anisotropy = 8;
+ iceN().repeat.setScalar(Ro / 1.5); // 3 m tiles, fine relief only (no shapes big enough to read as a repeat)
  const ice = new THREE.Mesh(new THREE.PlaneGeometry(Ro * 2, Ro * 2).rotateX(-Math.PI / 2), new THREE.MeshPhysicalMaterial({ map: tx, roughnessMap: rx, roughness: 1, ior: 1.31, normalMap: iceN(), normalScale: new THREE.Vector2(.6, .6), alphaHash: true, transparent: true, polygonOffset: true, polygonOffsetFactor: -2, ...TEX.ice })); // transparent: the tracer's stochastic alpha
  ice.position.set(T.lakeX, -.77, T.lakeZ); ice.receiveShadow = true; shore.add(ice);
  const gp = [], n0 = shore.children.length; for (let k = 0; k < 60 * T.ice && gp.length < 50; k++) { const a = r() * 6.283, d = Ea(a) * (.86 + r() * .11), x = X(a, d), z = Z(a, d), h = H(x, z); if (h > -1.03 && h < -.95) gp.push([x, z, .7 + r() * .6]); }
@@ -462,13 +483,13 @@ let SCM, LSM = {}, WELLM, LITM;
 function wellGeo(W, con, k, seed, inv) {
  const r = mul(seed), S_ = [], L = [], wa = Math.atan2(.87, -.5), RG = 12, SG = 40, C = new THREE.Color();
  for (const [x, z, cr, h] of W) {
-  const Rw = Math.min(Math.max(cr * (con ? .55 : .4), .7), 4), rt = h / (con ? 70 : 90), hg = (con ? .45 : .14) * k * (.7 + r() * .6), pos = [], col = [], uv = [], id = [];
-  const hm = (con ? .32 : .14) * k * (.7 + r() * .6) * Math.min(1.5, .6 + Rw * .4), surf = (px, pz, d, c) => Ht(px, pz) + .006 + hm * sstep(.12, .8, d) * (1 - sstep(.95, 1.55, d)) * (1 + .25 * Math.max(0, c)) + hg * (1 + .5 * Math.max(0, c) ** 2) * sstep(.22, .8, d) * (1 - sstep(1, 1.5, d)) * (1 + .3 * noise(px * .9 + 17, pz * .9));
+  const Rw = con ? Math.min(Math.max(cr * .55, .7), 4) : Math.min(Math.max(cr * .25, .5), 1.8), rt = h / (con ? 70 : 90), hg = (con ? .45 : .05) * k * (.7 + r() * .6), pos = [], col = [], uv = [], id = []; // broadleaf: small shallow well, a dark inner wall facing the camera, no mound
+  const hm = (con ? .32 : .09) * k * (.7 + r() * .6) * Math.min(1.5, .6 + Rw * .4), surf = (px, pz, d, c) => Ht(px, pz) + .006 + hm * sstep(.12, .8, d) * (1 - sstep(.95, 1.55, d)) * (1 + .25 * Math.max(0, c)) + hg * (1 + .5 * Math.max(0, c) ** 2) * sstep(.22, .8, d) * (1 - sstep(1, 1.5, d)) * (1 + .3 * noise(px * .9 + 17, pz * .9));
   for (let j = 0; j <= RG; j++) for (let s = 0; s < SG; s++) {
    const t = s / SG * 6.2832, c = Math.cos(t - wa), u = (j / RG) ** 1.3, rad = rt * .7 + u * (Rw * 1.55 - rt * .7), st = 1 + 1 * Math.max(0, c) ** 2, px = x + Math.cos(t) * rad * st, pz = z + Math.sin(t) * rad * st, d = rad / Rw, nz = noise(px * 2.3, pz * 2.3);
    pos.push(px, surf(px, pz, d, c), pz); uv.push(...uvAt(px, pz));
-   const soil = C.setRGB(.15 + r() * .08, .11 + r() * .03, .08), m = .3 + .7 * sstep(.05, .24, d + nz * .1); // only a thin, partly snow-dusted soil ring at the trunk
-   C.lerp(new THREE.Color(1, 1, 1), m).multiplyScalar(con && d < 1.5 ? 1 - .12 * (1 - d / 1.5) - .14 * Math.max(0, nz - .35) : 1); col.push(C.r, C.g, C.b);
+   const soil = C.setRGB(.15 + r() * .08, .11 + r() * .03, .08), m = con ? .3 + .7 * sstep(.05, .24, d + nz * .1) : .15 + .85 * sstep(.06, .8, d + nz * .15); // conifer: thin, partly snow-dusted soil ring; broadleaf: litter and wet dark snow up the inner wall (the only part that reads at a grazing view)
+   C.lerp(new THREE.Color(1, 1, 1), m).multiplyScalar(d < 1.5 ? con ? 1 - .12 * (1 - d / 1.5) - .14 * Math.max(0, nz - .35) : 1 - .1 * (1 - d / 1.5) : 1); col.push(C.r, C.g, C.b);
    if (j < RG) { const a = j * SG + s, b = j * SG + (s + 1) % SG; id.push(a, b, a + SG, b, b + SG, a + SG); }
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(id); g.computeVertexNormals(); S_.push(g);
@@ -500,22 +521,22 @@ const builders = {
   ['map', 'normalMap', 'roughnessMap'].forEach(ch => TEX.bark[ch]?.repeat.set(2, 1.5)); // branch uv v is metric (square texels), not 0..1 per section
   const leaf = p.leaves && new THREE.MeshPhysicalMaterial({ userData: { leaf: /^(Pine|Spruce|Fir)/.test(p.preset) }, color: p.leaf, map: G[0].map, ...(G[0].map?.userData.nor && { normalMap: G[0].map.userData.nor, normalScale: new THREE.Vector2(.8, .8) }), alphaTest: /^Pine/.test(p.preset) ? .35 : .5, side: THREE.DoubleSide, roughness: .85, vertexColors: !!G[0].l?.attributes.color, sheen: /^Pine/.test(p.preset) ? 0 : .4, sheenRoughness: .6, sheenColor: '#8a9a5c' }), rc = mul(p.seed * 13 + 1);
   const inv = o.matrixWorld.clone().invert(), q = new THREE.Quaternion(), v = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), W = [], rk = mul(p.seed * 7 + 3),
-   C = !p.pts && N > 3 && ((n, g = Math.sqrt(p.width * p.depth / n) * .55, A = []) => { for (let t = 0; A.length < n && t < n * 30; t++) { const c = [(rk() - .5) * p.width, (rk() - .5) * p.depth]; if (A.every(a => Math.hypot(a[0] - c[0], a[1] - c[1]) > g * (.35 + rk() * .65))) A.push(c); } return A.length ? A : [[0, 0]]; })(Math.ceil(N / 3.5)); // trees grow in clumps (a dominant tree + smaller ones), irregular gaps between them
+   DZ = Math.max(p.depth, p.width * .2), C = !p.pts && N > 3 && ((n, g = Math.sqrt(p.width * DZ / n) * .55, A = []) => { for (let t = 0; A.length < n && t < n * 30; t++) { const c = [(rk() - .5) * p.width, (rk() - .5) * DZ, .7 + rk() * .5]; if (A.every(a => Math.hypot(a[0] - c[0], a[1] - c[1]) > g * (.35 + rk() * .65))) A.push(c); } return A.length ? A : [[0, 0, 1]]; })(Math.ceil(N / 4.5)); // trees grow in clumps (a dominant tree + smaller ones, each clump its own age/size), irregular gaps, staggered in depth even in a narrow layer
   const T = []; // per tree [x, z, size, turn, lean dir, lean, shape, jx, jy, jz] (local): frozen into p.pts on the first single-tree edit, then read back instead of the random draws
   for (let i = 0; i < N; i++) {
-   const f = p.pts?.[i]?.length > 2 && p.pts[i], c = C && (i < C.length || rk() > .22) && C[i % C.length], ca = rk() * 6.283, cd = .8 + rk() ** 1.7 * 6, dz = p.depth * .55; // ~1/5 stand alone between clumps; satellites scatter deeper than wide, inside the layer's depth
+   const f = p.pts?.[i]?.length > 2 && p.pts[i], c = C && (i < C.length || rk() > .14) && C[i % C.length], ca = rk() * 6.283, cd = .6 + rk() ** 1.7 * 5, dz = DZ * .6; // ~1/7 stand alone between clumps; satellites crowd in (crowns overlap) and scatter deeper than wide
    v.set(...(p.pts ? [p.pts[i][0], 0, p.pts[i][1]] : c ? (r(), r(), i < C.length ? [c[0], 0, c[1]] : [c[0] + Math.cos(ca) * cd, 0, Math.min(dz, Math.max(-dz, c[1] + Math.sin(ca) * cd * 1.5))]) : [(r() - .5) * p.width, 0, (r() - .5) * p.depth])).applyMatrix4(o.matrixWorld); v.y = H(v.x, v.z) - .08; const wx = v.x, wz = v.z; v.applyMatrix4(inv);
    const ty = !f && N > 4 ? rk() : 1, s = f ? f[6] >= 100 ? V + Math.min(f[6] - 100, NSG - 1) : f[6] % V : NSG && ty < .07 ? V + i % NSG : i % V; // ~7% dead snags, ~10% saplings
-   const k = f ? f[2] : s >= V ? .75 + rk() * .3 : Math.exp((.3 * p.vary + (N > 4 ? .12 : 0)) * (u => Math.log(u / (1 - u)))(.01 + .98 * r())) * (c && i >= C.length ? .45 + rk() * .5 : 1) * (ty < .17 ? .3 + rk() * .2 : 1), sc = p.scale * HN[s] * k, la = f ? f[4] : r() * 6.283, lt = f ? f[5] : (r() * 2 - 1) * p.lean * D2R, ro = f ? f[3] : r() * 6.283, j = f ? f.slice(7, 10) : [.9 + r() * .2, .85 + r() * .3, .9 + r() * .2], bb = G[s].b.boundingBox;
+   const k = f ? f[2] : s >= V ? .75 + rk() * .3 : Math.exp((.3 * p.vary + (N > 4 ? .12 : 0)) * (u => Math.log(u / (1 - u)))(.01 + .98 * r())) * (c ? c[2] * (i >= C.length ? .45 + rk() * .5 : 1) : 1) * (ty < .17 ? .3 + rk() * .2 : 1), sc = p.scale * HN[s] * k, la = f ? f[4] : r() * 6.283, lt = f ? f[5] : (r() * 2 - 1) * p.lean * D2R, ro = f ? f[3] : r() * 6.283, j = f ? f.slice(7, 10) : [.9 + r() * .2, .85 + r() * .3, .9 + r() * .2], bb = G[s].b.boundingBox;
    W.push([wx, wz, sc * Math.max(bb.max.x, -bb.min.x, bb.max.z, -bb.min.z), sc * bb.max.y]); T.push([v.x, v.z, k, ro, la, lt].map((x, n) => +x.toFixed(n < 2 ? 3 : 5)).concat(s < V ? s : 100 + s - V, j.map(x => +x.toFixed(4))));
    q.setFromAxisAngle(Y, ro).premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(Math.cos(la), 0, Math.sin(la)), lt));
    M[s].push(new THREE.Matrix4().compose(v, q, new THREE.Vector3(sc * j[0], sc * j[1], sc * j[2]))); if (Math.hypot(wx - pcam.position.x, wz - pcam.position.z) < 35) Mn[s].push(M[s].at(-1)); // close enough to photograph: real snow clumps
   }
-  const tsp = p.preset.split(' ')[0], tsn = (p.snow ?? .5) > .05, tw = twigTex(tsp, tsn), twP = tsn && twigTex(tsp, false); // far twig cards use the plain (rimless) texture
+  const tsp = p.preset.split(' ')[0], tsn = (p.snow ?? .5) > .05, tw = twigTex(tsp, tsn), twP = tsn ? twigTex(tsp, false) : tw, twF = twP && (twP.userData.far ??= Object.assign(twP.clone(), { alphaTest: .02, alphaHash: true })); // far twig cards: plain (rimless) texture, hashed alpha: the mip-averaged ~5% twig coverage stays a grey haze instead of failing alphaTest .5 and vanishing
   G.forEach((g, i) => [[g.b, bark], ...(g.t ? [[g.t, tw]] : []), ...(g.s ? [[g.s, TSNOW ??= new THREE.MeshPhysicalMaterial({ color: '#f3f5f8', roughness: .85, sheen: .1, sheenRoughness: .7, sheenColor: '#dde8f3' })]] : []), ...(leaf ? [[g.l, leaf], ...(g.ls ? [[g.ls, LSM[p.leaf] ??= new THREE.MeshPhysicalMaterial({ userData: { leaf: 1 }, map: snowNeedleTex(p.leaf), alphaTest: .2, side: THREE.DoubleSide, roughness: .85, sheen: .1, sheenRoughness: .7, sheenColor: '#dde8f3' })]] : []), ...(g.sc ? [[g.sc, SCM ??= new THREE.MeshPhysicalMaterial({ color: '#f3f5f8', map: snowCardTex(), alphaTest: .5, side: THREE.DoubleSide, roughness: .85, sheen: .1, sheenRoughness: .7, sheenColor: '#dde8f3' }), Mn[i]]] : [])] : [])].forEach(([geo, mat, L = M[i]]) => {
    // editor-only LOD (the path tracer always gets the full trees): cards thinned and tubes/snow simplified past ~70 m at 50 mm
    if (!L.length) return; const a = mat === bark || mat === leaf || mat === tw ? .3 : .12, C = L.map(() => { const v = 1 - a / 2 + a * rc(), h = a > .2 ? (rc() - .5) * .08 : 0; return new THREE.Color(v * (1 + h), v, v * (1 - h)); }); // per-tree tint on every part (snow only faintly)
-   lodInst(o, geo, mat, L, false, { k: 2, C, lod: mat === bark ? woodLOD : mat.alphaTest ? cardLOD : null, ...(mat === tw && twP && { mats: [tw, twP, twP] }) });
+   lodInst(o, geo, mat, L, false, { k: 2, C, lod: mat === bark ? woodLOD : mat.alphaTest ? cardLOD : null, ...(mat === tw && { mats: [tw, twF, twF] }) });
   }));
   o.userData.T = T; o.userData.W = W;
   if (p.well ?? 1) wellGeo(W, /^(Pine|Spruce|Fir)/.test(p.preset), p.well ?? 1, p.seed * 31 + 3, inv).forEach((g, i) => g && o.add(Object.assign(new THREE.Mesh(g, i ? LITM : WELLM), { castShadow: !!i, receiveShadow: true })));
@@ -654,7 +675,7 @@ const builders = {
 };
 const clear = o => o.children.slice().forEach(c => { o.remove(c); if (['model', 'person', 'group'].includes(o.userData.kind)) return; for (const t of [c.material.normalMap, c.material.aoMap]) t?.userData.own && t.dispose(); c.material.dispose(); if (o.userData.kind !== 'trees') c.geometry.dispose(); });
 function build(o) {
- clear(o); o.updateMatrixWorld(true); builders[o.userData.kind](o, o.userData.p); lodP = null; dirty('scene'); refreshMarks(); warmBVH();
+ clear(o); o.updateMatrixWorld(true); tameP(o.userData.kind, o.userData.p); builders[o.userData.kind](o, o.userData.p); lodP = null; dirty('scene'); refreshMarks(); warmBVH();
 }
 // mesh BVHs (shared by picking, autofocus and the path tracer, which skips geometry that has one) are built in workers while editing,
 // like async asset loading, so Render starts without a main-thread build. A result is dropped if the positions changed meanwhile
@@ -699,7 +720,7 @@ const flakeMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .
 let snowMesh = null;
 function buildSnow() {
  if (snowMesh) { scene.remove(snowMesh); snowMesh.dispose(); snowMesh = null; }
- const F = S.snowfall; if (!F.on) return dirty('scene');
+ clampS('snowfall'); const F = S.snowfall; if (!F.on) return dirty('scene');
  pcam.updateMatrixWorld(); const r = mul(11), tv = Math.tan(pcam.fov * D2R / 2) * 1.15, th = tv * pcam.aspect, m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3();
  snowMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), flakeMat, F.count); const cq = pcam.getWorldQuaternion(new THREE.Quaternion());
  for (let i = 0; i < F.count; i++) {
@@ -717,10 +738,10 @@ const fogCol = c => { const b = new THREE.Color(S.sky.bottom).add(new THREE.Colo
 // trace albedo: tinted colour × glow, capped at 1 (hue kept) - albedo > 1 made a milky veil brighter than the sky; fog bounces carry the multiple scattering
 const fogTr = (m, k) => { fogCol(m.color).multiplyScalar(k); const x = Math.max(m.color.r, m.color.g, m.color.b); if (x > 1) m.color.multiplyScalar(1 / x); };
 const tintFog = () => { const k = (S.sky.intensity * .8 + S.sun.intensity * .57) * Math.min(1, S.fog.glow * 1.4); fogCol(FOGC.value).multiplyScalar(k); allFog().forEach(b => { fogCol(b.userData.raster.color).multiplyScalar(k); fogTr(b.userData.trace, b.userData.tk ?? S.fog.glow); }); };
-const applySky = () => { const k = S.sky; sky.topColor.set(k.top); sky.bottomColor.set(k.bottom); sky.exponent = k.exponent; sky.update(); scene.environmentIntensity = scene.backgroundIntensity = BGI.value = k.intensity; tintFog(); dirty('env'); };
+const applySky = () => { clampS('sky'); const k = S.sky; sky.topColor.set(k.top); sky.bottomColor.set(k.bottom); sky.exponent = k.exponent; sky.update(); scene.environmentIntensity = scene.backgroundIntensity = BGI.value = k.intensity; tintFog(); dirty('env'); };
 // shadow box (±60 m) follows the render camera, centred 35 m ahead of it, so shadows stay sharp where you look
 const aimSun = () => { const d = sun.userData.dir; if (!d) return; const c = pcam.getWorldDirection(new THREE.Vector3()).setY(0).normalize().multiplyScalar(35).add(pcam.position); c.y = H(c.x, c.z); sun.target.position.copy(c); sun.position.copy(c).addScaledVector(d, 250); sun.target.updateMatrixWorld(); };
-const applySun = () => { const s = S.sun, e = s.elev * D2R, a = s.azim * D2R; sun.userData.dir = new THREE.Vector3(Math.cos(e) * Math.sin(a), Math.sin(e), Math.cos(e) * Math.cos(a)); aimSun(); sun.intensity = s.intensity; sun.color.set(s.color); sun.visible = s.intensity > 0; tintFog(); dirty('lights'); };
+const applySun = () => { clampS('sun'); const s = S.sun, e = s.elev * D2R, a = s.azim * D2R; sun.userData.dir = new THREE.Vector3(Math.cos(e) * Math.sin(a), Math.sin(e), Math.cos(e) * Math.cos(a)); aimSun(); sun.intensity = s.intensity; sun.color.set(s.color); sun.visible = s.intensity > 0; tintFog(); dirty('lights'); };
 // valley-fog pockets: 2 nested boxes (bigger = thinner) per hollow of the terrain, so fog pools and edges fade instead of a flat sheet.
 // the tracer sums nested volumes (stack of 4: slab + 3 layers), so pockets are kept apart and every layer gets its own material
 const pockets = new THREE.Group(); scene.add(pockets);
@@ -761,7 +782,7 @@ function buildPockets() {
 }
 const fogVis = () => { pockets.visible = traced(); allFog().forEach(b => { b.visible = S.fog.on && active === pcam; b.material = b.userData[traced() ? 'trace' : 'raster']; }); }; // editor preview: slabs only, the tracer adds the pockets
 const applyFog = () => {
- const f = S.fog, w = SLABS.map(([a, b, k]) => 1 + (k - 1) * f.falloff), avg = SLABS.reduce((t, [a, b], i) => t + (b - a) * w[i], 0); fogVis();
+ clampS('fog'); const f = S.fog, w = SLABS.map(([a, b, k]) => 1 + (k - 1) * f.falloff), avg = SLABS.reduce((t, [a, b], i) => t + (b - a) * w[i], 0); fogVis();
  fogD0 = f.density * w[0] / avg; const E = [0, ...SLABS.map(s => s[1])].map(t => -4 + t * f.height); SLY.value.set(...E); SLY4.value = E[4]; SLR.value.set(...w.map(x => x / w[0])); FOGK.value = avg / w[0];
  fogBoxes.forEach((b, i) => {
   const [y0, y1] = SLABS[i].map(t => -4 + t * f.height); b.scale.set(880, y1 - y0 - .02, 880); b.position.y = (y0 + y1) / 2;
@@ -771,9 +792,9 @@ const applyFog = () => {
  const k0 = pockK + slabK; slabK = [f.on, f.height].join(); buildPockets(); fogVis(); tintFog(); dirty(k0 === pockK + slabK ? 'mat' : 'scene');
 };
 const fast = () => S.render.draft || live(), maxS = () => fast() && S.render.denoise ? Math.min(S.render.samples || 16, live() ? 12 : 16) : S.render.samples; // draft / live preview: stop early (16 / 12) so the denoiser runs within seconds
-const applyRender = () => { const r = S.render; PXF.value = r.filter ?? .5; renderer.toneMapping = THREE[r.tone + 'ToneMapping']; renderer.toneMappingExposure = r.exposure; layout(); if (pt) { pt.renderScale = live() ? .4 : r.draft ? .5 : 1; pt.maxBounces = fast() ? Math.min(r.bounces, 3) : r.bounces; pt.maxFogBounces = live() ? Math.min(r.fogBounces, 1) : r.fogBounces; pt.maxSamples = maxS(); rStopped = false; pt.targetFrameTime = r.speed; pt.reset(); } liveSync(); };
+const applyRender = () => { clampS('render'); const r = S.render; PXF.value = r.filter ?? .5; renderer.toneMapping = THREE[r.tone + 'ToneMapping']; renderer.toneMappingExposure = r.exposure; layout(); if (pt) { pt.renderScale = live() ? .4 : r.draft ? .5 : 1; pt.maxBounces = fast() ? Math.min(r.bounces, 3) : r.bounces; pt.maxFogBounces = live() ? Math.min(r.fogBounces, 1) : r.fogBounces; pt.maxSamples = maxS(); rStopped = false; pt.targetFrameTime = r.speed; pt.reset(); } liveSync(); };
 function applyCam() {
- const c = S.cam; pcam.setFocalLength(c.focal); pcam.fStop = c.fStop; pcam.apertureBlades = c.blades; if (c.af) autofocus(); pcam.focusDistance = c.focus; pcam.updateProjectionMatrix(); dirty('cam'); lensUI();
+ clampS('cam'); const c = S.cam; pcam.setFocalLength(c.focal); pcam.fStop = c.fStop; pcam.apertureBlades = c.blades; if (c.af) autofocus(); pcam.focusDistance = c.focus; pcam.updateProjectionMatrix(); dirty('cam'); lensUI();
 }
 const ray = new THREE.Raycaster(), AFR = []; for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) AFR.push([i, j]); AFR.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
 // focus on the subject nearest the frame centre (figures/trees first), else the ground there
@@ -788,8 +809,8 @@ const filt = (blur = true) => { const a = S.art; return `grayscale(${a.mono * .8
 // lift colour: screen-blending a cool colour raises the shadows toward blue (overcast skylight) and leaves the highlights alone.
 // lift = black level in display (sRGB) units: .03 -> 3% (as linear it was decoded to ~19% grey, so nothing in a render could go darker than mid-grey)
 const liftRGB = a => { const c = new THREE.Color(a.liftTint ?? '#ffffff').getRGB({}, THREE.SRGBColorSpace); return `rgb(${[c.r, c.g, c.b].map(v => v * a.lift * 255).join()})`; };
-// film + lens: grain never below a fine base and a faint lens (halation on bright fog, soft corners) on every look but 'Clean'; the vignette slider strengthens the lens
-const film = a => a.preset === 'Clean' ? { g: a.grain, l: 0 } : { g: Math.max(a.grain, .12), l: .6 + a.vignette };
+// film + lens: a faint lens (halation on bright fog, soft corners) on every look but 'Clean'; the vignette slider strengthens it. The grain floor (.12 off Clean) is the slider's minimum, see clampS
+const film = a => ({ g: a.grain, l: a.preset === 'Clean' ? 0 : .6 + a.vignette });
 // halation: the brightest tones (above ~.7, after the grade) blurred wide and warm, screen-blended at low strength. out = small canvas, stretched by CSS or compose
 function lensMap(src, w, h, out = document.createElement('canvas')) {
  out.width = Math.max(1, w / 6 | 0); out.height = Math.max(1, h / 6 | 0); const x = out.getContext('2d');
@@ -799,7 +820,7 @@ function lensMap(src, w, h, out = document.createElement('canvas')) {
 // cos^4 lens falloff as gradient stops (r = 0 centre .. 1 corner), strength set by the layer opacity
 const VIG = Array.from({ length: 9 }, (_, i) => [i / 8, Math.round(255 * Math.cos(Math.atan(i / 8 * 1.1)) ** 4)]);
 function applyArt() {
- const a = S.art, on = mode === 'render' || a.inEditor;
+ clampS('art'); grainC?.min(grainMin()); const a = S.art, on = mode === 'render' || a.inEditor;
  $('frame').classList.toggle('art', on); canvas.style.filter = on ? filt() : '';
  $('lift').style.background = liftRGB(a); gT = -1e9; Object.assign($('tone').style, { background: a.tint, opacity: a.tintAmt });
  const F = film(a); $('paper').style.opacity = a.paper; $('grain').style.opacity = on ? F.g : 0; $('vig').style.opacity = a.vignette; $('bloom').style.opacity = on ? .16 * F.l : 0; $('soft').style.opacity = Math.min(1, F.l);
@@ -967,31 +988,31 @@ function objPanel() {
  objGui?.destroy(); objGui = null; $('propT').textContent = sel ? (sel === pcam ? 'Camera' : sel.name + (selT >= 0 ? ` · Tree ${selT + 1}` : '')) : ''; if (!sel) return;
  objGui = new GUI({ container: $('props') }); if (selT >= 0) return treePanel();
  const re = () => build(sel), rot = { get y() { return Math.round(sel.rotation.y / D2R); }, set y(v) { sel.rotation.y = v * D2R; } };
- if (sel === pcam) { objGui.add(pcam.position, 'y', .2, 60, .1).name('Height').onChange(() => dirty('cam')).onFinishChange(() => { camSettled(); commit(); }); return; }
+ if (sel === pcam) { objGui.add(pcam.position, 'y', .2, 60, .1).name('Height (m)').onChange(() => dirty('cam')).onFinishChange(() => { camSettled(); commit(); }); return; }
  objGui.add(rot, 'y', -180, 180, 1).name('Rotation').onFinishChange(re);
  const p = sel.userData.p, area = (cMax, wMax, dMax) => p.pts ? objGui.add({ b: startPaint }, 'b').name(`Paint more (${p.pts.length} placed)`) : (objGui.add(p, 'count', 1, cMax, 1).name('Count'), objGui.add(p, 'width', 0, wMax, 1).name('Spread width'), objGui.add(p, 'depth', 0, dMax, 1).name('Spread depth'));
  const f = { trees: () => {
    objGui.add(p, 'preset', PRESETS).name('Species'); area(200, 300, 150);
-   objGui.add(p, 'scale', .2, 2, .01).name('Size (1 = real)'); objGui.add(p, 'vary', 0, .8, .01).name('Size variation'); objGui.add(p, 'seed', 1, 999, 1).name('Seed'); objGui.add(p, 'lean', 0, 20, .5).name('Lean °'); objGui.add(p, 'twigs', .5, 2.5, .05).name('Twig density'); objGui.add(p, 'snow', 0, 1, .01).name('Snow on branches');
+   objGui.add(p, 'scale', ...OLIM.trees.scale, .01).name('Size (1 = real)'); objGui.add(p, 'vary', ...OLIM.trees.vary, .01).name('Size variation'); objGui.add(p, 'seed', 1, 999, 1).name('Seed'); objGui.add(p, 'lean', ...OLIM.trees.lean, .5).name('Lean °'); objGui.add(p, 'twigs', ...OLIM.trees.twigs, .05).name('Twig density'); objGui.add(p, 'snow', 0, 1, .01).name('Snow on branches');
    objGui.addColor(p, 'bark').name('Bark'); objGui.add(p, 'leaves').name('Leaves'); objGui.addColor(p, 'leaf').name('Leaf colour');
   }, figure: () => {
-   objGui.add(p, 'height', .8, 2.1, .01).name('Height'); objGui.add(p, 'pose', ['stand', 'walk', 'hand in hand']).name('Pose'); objGui.add(p, 'coat', ['coat', 'long coat', 'dress']).name('Clothing');
+   objGui.add(p, 'height', ...OLIM.figure.height, .01).name('Height (m)'); objGui.add(p, 'pose', ['stand', 'walk', 'hand in hand']).name('Pose'); objGui.add(p, 'coat', ['coat', 'long coat', 'dress']).name('Clothing');
    objGui.add(p, 'hat').name('Hat'); objGui.add(p, 'scarf').name('Scarf'); objGui.addColor(p, 'color').name('Colour');
   }, person: () => {
    objGui.add(p, 'who', PEOPLE).name('Person'); objGui.add(p, 'pose', POSES).name('Pose'); objGui.add(p, 'tone', 0, 1, .01).name('Clothing darkness');
   }, group: () => {
-   objGui.add(p, 'variant', Object.keys(GROUPS)).name('Arrangement'); objGui.add(p, 'scale', .5, 1.3, .01).name('People size'); objGui.add(p, 'tone', 0, 1, .01).name('Clothing darkness');
+   objGui.add(p, 'variant', Object.keys(GROUPS)).name('Arrangement'); objGui.add(p, 'scale', ...OLIM.group.scale, .01).name('People size'); objGui.add(p, 'tone', 0, 1, .01).name('Clothing darkness');
    objGui.add({ s: () => explode(sel) }, 's').name('Separate into single people');
   }, model: () => {
    objGui.add(p, 'asset', [...MODELS.keys()]).name('Model'); objGui.add(p, 'scale', .01, 10, .01).name('Scale');
   }, scatter: () => {
    objGui.add(p, 'type', ['dry grass', 'reeds', 'branches', 'rocks']).name('Type'); area(2000, 200, 200);
-   objGui.add(p, 'scale', .2, 3, .01).name('Size'); objGui.add(p, 'seed', 1, 999, 1).name('Seed'); objGui.add(p, 'snow', 0, 1, .01).name('Snow cover'); objGui.addColor(p, 'color').name('Colour');
+   objGui.add(p, 'scale', ...OLIM.scatter.scale, .01).name('Size'); objGui.add(p, 'seed', 1, 999, 1).name('Seed'); objGui.add(p, 'snow', 0, 1, .01).name('Snow cover'); objGui.addColor(p, 'color').name('Colour');
   }, prop: () => {
-   objGui.add(p, 'type', PROPS).name('Type'); objGui.add(p, 'scale', .3, 3, .01).name('Size (1 = real)'); objGui.add(p, 'seed', 1, 999, 1).name('Seed'); objGui.add(p, 'snow', 0, 1, .01).name('Snow cover');
+   objGui.add(p, 'type', PROPS).name('Type'); objGui.add(p, 'scale', ...OLIM.prop.scale, .01).name('Size (1 = real)'); objGui.add(p, 'seed', 1, 999, 1).name('Seed'); objGui.add(p, 'snow', 0, 1, .01).name('Snow cover');
   }, trail: () => {
-   p.path || objGui.add(p, 'length', 2, 120, 1).name('Length'); objGui.add(p, 'walkers', 1, 4, 1).name('Walkers'); objGui.add(p, 'stride', .4, 1.2, .01).name('Stride');
-   objGui.add(p, 'wander', 0, 1, .01).name('Wander'); objGui.add(p, 'seed', 1, 999, 1).name('Seed'); objGui.addColor(p, 'color').name('Print shade'); objGui.add(p, 'depth', .02, .3, .005).name('Snow depth'); objGui.add(p, 'drag', 0, 1, .01).name('Drag trench'); objGui.add(p, 'age', 0, 1, .01).name('Age (fresh → old)');
+   p.path || objGui.add(p, 'length', 2, 120, 1).name('Length (m)'); objGui.add(p, 'walkers', 1, 4, 1).name('Walkers'); objGui.add(p, 'stride', ...OLIM.trail.stride, .01).name('Stride (m)');
+   objGui.add(p, 'wander', ...OLIM.trail.wander, .01).name('Wander'); objGui.add(p, 'seed', 1, 999, 1).name('Seed'); objGui.addColor(p, 'color').name('Print shade'); objGui.add(p, 'depth', .02, .3, .005).name('Snow depth (m)'); objGui.add(p, 'drag', 0, 1, .01).name('Drag trench'); objGui.add(p, 'age', 0, 1, .01).name('Age (fresh → old)');
    objGui.add({ r: () => startDraw(sel) }, 'r').name(p.path ? 'Redraw path' : 'Draw a path for it'); if (p.path) objGui.add({ f: () => figAtEnd(sel) }, 'f').name('Figure at trail end');
   } };
  f[sel.userData.kind](); if (isBL(sel) && sel.userData.p.pts) objGui.add({ s: () => newBR(brushFrom(sel), 'Save this layer\'s look as brush preset') }, 's').name('Save as brush preset…'); else if (['trees', 'scatter', 'figure', 'person', 'prop'].includes(sel.userData.kind)) objGui.add({ s: () => newBR({ name: sel.name, kind: 'place', obj: sel.userData.kind, p: structuredClone(sel.userData.p), rot: 0 }, 'Save this object as a place preset') }, 's').name('Save as place preset…'); objGui.onFinishChange(e => { if (e.object === p) re(); commit(); });
@@ -1001,20 +1022,20 @@ const dup = o => { if (!o?.userData.kind) return; select(addObj(o.userData.kind,
 {
  const w = gui.addFolder('World');
  const tf = w.addFolder('Terrain'), re = () => buildTerrain();
- tf.add(EV, 'on').name('Elevation map (H)').onChange(evApply).listen(); tf.add(EV, 'step', { auto: 0, '0.5 m': .5, '1 m': 1, '2 m': 2, '5 m': 5, '10 m': 10 }).name('Contour step').onChange(() => EV.on && drawElev()); tf.add(S.terrain, 'hills', 0, 20, .1).name('Hills'); tf.add(S.terrain, 'drifts', 0, 2, .05).name('Wind drifts'); tf.add(S.terrain, 'tex', 0, 1.5, .05).name('Snow texture').onChange(() => { snowLook(); dirty('mat'); }); tf.add(S.terrain, 'scale', .002, .03, .001).name('Hill size'); tf.add(S.terrain, 'seed', 1, 99, 1).name('Seed');
+ tf.add(EV, 'on').name('Elevation map (H)').onChange(evApply).listen(); tf.add(EV, 'step', { auto: 0, '0.5 m': .5, '1 m': 1, '2 m': 2, '5 m': 5, '10 m': 10 }).name('Contour step').onChange(() => EV.on && drawElev()); tf.add(S.terrain, 'hills', ...LIM.terrain.hills, .1).name('Hills'); tf.add(S.terrain, 'drifts', ...LIM.terrain.drifts, .05).name('Wind drifts'); tf.add(S.terrain, 'tex', ...LIM.terrain.tex, .05).name('Snow texture').onChange(() => { snowLook(); dirty('mat'); }); tf.add(S.terrain, 'scale', ...LIM.terrain.scale, .001).name('Hill size'); tf.add(S.terrain, 'seed', 1, 99, 1).name('Seed');
  tf.add(S.terrain, 'lake').name('Lake'); tf.add(S.terrain, 'lakeX', -150, 150, 1).name('Lake X'); tf.add(S.terrain, 'lakeZ', -200, 50, 1).name('Lake Z');
- tf.add(S.terrain, 'lakeR', 8, 120, 1).name('Lake radius'); tf.add(S.terrain, 'mirror', 0, 1, .01).name('Water mirror'); tf.add(S.terrain, 'ripples', 0, 1, .01).name('Ripples'); tf.add(S.terrain, 'ice', 0, 1, .01).name('Shore ice'); tf.add(S.terrain, 'reeds', 0, 600, 1).name('Shore reeds'); tf.add({ c: () => { S.terrain.sculpt = ''; buildTerrain(); commit(); } }, 'c').name('Clear sculpted hills'); tf.onFinishChange(re);
- const sk = w.addFolder('Sky'); sk.addColor(S.sky, 'top').name('Zenith'); sk.addColor(S.sky, 'bottom').name('Horizon'); sk.add(S.sky, 'exponent', .3, 6, .1).name('Falloff'); sk.add(S.sky, 'intensity', 0, 3, .01).name('Strength'); sk.onChange(applySky);
- const sn = w.addFolder('Sun'); sn.add(S.sun, 'elev', -5, 90, .5).name('Elevation'); sn.add(S.sun, 'azim', 0, 360, 1).name('Direction'); sn.add(S.sun, 'intensity', 0, 5, .01).name('Strength'); sn.addColor(S.sun, 'color').name('Colour'); sn.onChange(applySun);
- const fg = w.addFolder('Fog volume'); fg.add(S.fog, 'on').name('On'); fg.add(S.fog, 'density', 0, .12, .001).name('Density'); fg.addColor(S.fog, 'color').name('Colour'); fg.add(S.fog, 'glow', 0, 3, .01).name('Brightness'); fg.add(S.fog, 'height', 5, 200, 1).name('Height'); fg.add(S.fog, 'falloff', 0, 1, .01).name('Ground hugging'); fg.add(S.fog, 'aniso', -.9, .9, .01).name('Forward scatter'); fg.add(S.fog, 'pockets', 0, 16, 1).name('Valley pockets'); fg.onChange(applyFog);
- const sf = w.addFolder('Snowfall'); sf.add(S.snowfall, 'on').name('On'); sf.add(S.snowfall, 'count', 100, 20000, 100).name('Flakes'); sf.add(S.snowfall, 'size', .002, .05, .001).name('Flake size'); sf.add(S.snowfall, 'area', 5, 150, 1).name('Depth'); sf.add(S.snowfall, 'streak', 0, 1, .01).name('Motion streak'); sf.add(S.snowfall, 'wind', -45, 45, 1).name('Wind angle'); sf.onFinishChange(buildSnow);
- const c = gui.addFolder('Camera'); c.add(S.cam, 'focal', 12, 300, 1).name('Focal length mm'); c.add(S.cam, 'fStop', .9, 32, .1).name('F-stop'); c.add(S.cam, 'focus', .3, 400, .01).name('Focus distance');
- c.add(S.cam, 'af').name('Autofocus centre'); c.add(S.cam, 'eye', .3, 3, .01).name('Walk eye height'); c.add(S.cam, 'blades', 0, 9, 1).name('Aperture blades'); c.add(S.cam, 'aspect', ['3:2', '4:5', '1:1', '16:9', '2:3', '21:9', ...(S.cam.aspect.match(/^(3:2|4:5|1:1|16:9|2:3|21:9)$/) ? [] : [S.cam.aspect])]).name('Frame').onChange(layout); c.onChange(applyCam);
- const r = gui.addFolder('Render (path traced)'); r.add(S.render, 'samples', 0, 4096, 16).name('Samples (0 = until stopped)'); r.add(S.render, 'bounces', 1, 20, 1).name('Light bounces'); r.add(S.render, 'fogBounces', 0, 8, 1).name('Fog bounces'); r.add(S.render, 'draft').name('Draft (fast)'); r.add(S.render, 'filter', 0, 1.5, .05).name('Pixel filter (soft edges, px)').onChange(v => { PXF.value = v; pt?.reset(); }); r.add(S.render, 'edAO').name('Ambient occlusion while editing').onChange(() => dirty('cam')); r.add(S.render, 'lod').name('LOD (distance)').onChange(() => { lodP = null; dirty('scene'); });
- r.add(S.render, 'res', .5, 2, .25).name('Resolution ×'); r.add(S.render, 'speed', 16, 200, 1).name('GPU ms per frame'); r.add(S.render, 'exposure', .2, 3, .01).name('Exposure'); r.add(S.render, 'tone', ['AgX', 'ACESFilmic', 'Neutral']).name('View transform'); r.add(S.render, 'denoise').name('AI denoise (OIDN)').onChange(setDenoise); r.onFinishChange(applyRender);
- const a = gui.addFolder('Art finish'); a.add(S.art, 'preset', Object.keys(ART)).name('Look').onChange(v => { Object.assign(S.art, ART[v]); sync(); });
- a.add(S.art, 'inEditor').name('Show while editing'); a.add(S.art, 'mono', 0, 1, .01).name('Monochrome'); a.add(S.art, 'sepia', 0, 1, .01).name('Warmth'); a.add(S.art, 'contrast', .5, 2, .01).name('Contrast'); a.add(S.art, 'bright', .5, 1.6, .01).name('Brightness');
- a.add(S.art, 'lift', 0, .4, .01).name('Lift blacks'); a.addColor(S.art, 'tint').name('Toning'); a.add(S.art, 'tintAmt', 0, 1, .01).name('Toning amount'); a.add(S.art, 'paper', 0, 1, .01).name('Paper'); a.add(S.art, 'grain', 0, 1, .01).name('Grain'); a.add(S.art, 'vignette', 0, 1, .01).name('Vignette'); a.onChange(applyArt);
+ tf.add(S.terrain, 'lakeR', 8, 120, 1).name('Lake radius (m)'); tf.add(S.terrain, 'mirror', ...LIM.terrain.mirror, .01).name('Water mirror'); tf.add(S.terrain, 'ripples', ...LIM.terrain.ripples, .01).name('Ripples'); tf.add(S.terrain, 'ice', 0, 1, .01).name('Shore ice'); tf.add(S.terrain, 'reeds', ...LIM.terrain.reeds, 1).name('Shore reeds'); tf.add({ c: () => { S.terrain.sculpt = ''; buildTerrain(); commit(); } }, 'c').name('Clear sculpted hills'); tf.onFinishChange(re);
+ const sk = w.addFolder('Sky'); sk.addColor(S.sky, 'top').name('Zenith'); sk.addColor(S.sky, 'bottom').name('Horizon'); sk.add(S.sky, 'exponent', ...LIM.sky.exponent, .1).name('Falloff'); sk.add(S.sky, 'intensity', ...LIM.sky.intensity, .01).name('Brightness'); sk.onChange(applySky);
+ const sn = w.addFolder('Sun'); sn.add(S.sun, 'elev', ...LIM.sun.elev, .5).name('Elevation °'); sn.add(S.sun, 'azim', 0, 360, 1).name('Direction °'); sn.add(S.sun, 'intensity', ...LIM.sun.intensity, .01).name('Strength'); sn.addColor(S.sun, 'color').name('Colour'); sn.onChange(applySun);
+ const fg = w.addFolder('Fog volume'); fg.add(S.fog, 'on').name('On'); fg.add(S.fog, 'density', ...LIM.fog.density, .001).name('Density'); fg.addColor(S.fog, 'color').name('Colour'); fg.add(S.fog, 'glow', ...LIM.fog.glow, .01).name('Brightness'); fg.add(S.fog, 'height', ...LIM.fog.height, 1).name('Height (m)'); fg.add(S.fog, 'falloff', 0, 1, .01).name('Ground hugging'); fg.add(S.fog, 'aniso', ...LIM.fog.aniso, .01).name('Sun glow (forward scatter)'); fg.add(S.fog, 'pockets', ...LIM.fog.pockets, 1).name('Valley pockets'); fg.onChange(applyFog);
+ const sf = w.addFolder('Snowfall'); sf.add(S.snowfall, 'on').name('On'); sf.add(S.snowfall, 'count', ...LIM.snowfall.count, 100).name('Flakes'); sf.add(S.snowfall, 'size', ...LIM.snowfall.size, .001).name('Flake size (m)'); sf.add(S.snowfall, 'area', ...LIM.snowfall.area, 1).name('Depth (m)'); sf.add(S.snowfall, 'streak', ...LIM.snowfall.streak, .01).name('Motion streak'); sf.add(S.snowfall, 'wind', -45, 45, 1).name('Wind angle °'); sf.onFinishChange(buildSnow);
+ const c = gui.addFolder('Camera'); c.add(S.cam, 'focal', ...LIM.cam.focal, 1).name('Focal length (mm)'); c.add(S.cam, 'fStop', ...LIM.cam.fStop, .1).name('F-stop'); c.add(S.cam, 'focus', .3, 400, .01).name('Focus distance (m)');
+ c.add(S.cam, 'af').name('Autofocus centre'); c.add(S.cam, 'eye', ...LIM.cam.eye, .01).name('Walk eye height (m)'); c.add(S.cam, 'blades', ...LIM.cam.blades, 1).name('Aperture blades'); c.add(S.cam, 'aspect', ['3:2', '4:5', '1:1', '16:9', '2:3', '21:9', ...(S.cam.aspect.match(/^(3:2|4:5|1:1|16:9|2:3|21:9)$/) ? [] : [S.cam.aspect])]).name('Frame').onChange(layout); c.onChange(applyCam);
+ const r = gui.addFolder('Render (path traced)'); r.add(S.render, 'samples', 0, 4096, 16).name('Samples (0 = until stopped)'); const ra = r.addFolder('Advanced'); ra.add(S.render, 'bounces', ...LIM.render.bounces, 1).name('Light bounces'); ra.add(S.render, 'fogBounces', ...LIM.render.fogBounces, 1).name('Fog bounces'); r.add(S.render, 'draft').name('Draft (fast)'); ra.add(S.render, 'filter', ...LIM.render.filter, .05).name('Pixel filter (soft edges, px)').onChange(v => { PXF.value = v; pt?.reset(); }); r.add(S.render, 'edAO').name('Ambient occlusion while editing').onChange(() => dirty('cam')); r.add(S.render, 'lod').name('LOD (distance)').onChange(() => { lodP = null; dirty('scene'); });
+ r.add(S.render, 'res', .5, 2, .25).name('Resolution ×'); ra.add(S.render, 'speed', 16, 200, 1).name('GPU ms per frame'); ra.close(); r.add({ get ev() { return +Math.log2(S.render.exposure / 1.6).toFixed(2); }, set ev(v) { S.render.exposure = +(1.6 * 2 ** v).toFixed(3); } }, 'ev', -2, 2, .1).name('Exposure (EV)'); // EV 0 = the default 1.6 r.add(S.render, 'tone', ['AgX', 'ACESFilmic', 'Neutral']).name('View transform'); r.add(S.render, 'denoise').name('AI denoise (OIDN)').onChange(setDenoise); r.onFinishChange(applyRender);
+ const a = gui.addFolder('Art finish'); a.add(S.art, 'preset', Object.keys(ART)).name('Look').onChange(v => { Object.assign(S.art, ART[v]); applyArt(); sync(); });
+ a.add(S.art, 'inEditor').name('Show while editing'); a.add(S.art, 'mono', 0, 1, .01).name('Monochrome'); a.add(S.art, 'sepia', ...LIM.art.sepia, .01).name('Warmth'); a.add(S.art, 'contrast', ...LIM.art.contrast, .01).name('Contrast'); a.add(S.art, 'bright', ...LIM.art.bright, .01).name('Brightness');
+ a.add(S.art, 'lift', ...LIM.art.lift, .01).name('Lift blacks'); a.addColor(S.art, 'tint').name('Toning'); a.add(S.art, 'tintAmt', ...LIM.art.tintAmt, .01).name('Toning amount'); grainC = a.add(S.art, 'grain', grainMin(), LIM.art.grain[1], .01).name('Grain'); a.add(S.art, 'vignette', ...LIM.art.vignette, .01).name('Vignette'); const aa = a.addFolder('Advanced'); aa.add(S.art, 'paper', 0, 1, .01).name('Paper texture'); aa.close(); a.onChange(applyArt);
  [tf, sn, sf, r].forEach(f => f.close()); gui.onFinishChange(() => commit());
 }
 
@@ -1052,7 +1073,7 @@ const SCENES = {
 function applyState(st) {
  endTool(); objs.children.slice().forEach(del); const d = DEF();
  if (!st.u) st = { ...st, objs: st.objs.map(o => o[0] === 'trees' ? [o[0], { ...o[1], scale: Math.min(2, (o[1].scale ?? .45) / .45) }, ...o.slice(2)] : o) };
- for (const k in d) Object.assign(S[k], d[k], st.s?.[k] || {});
+ for (const k in d) Object.assign(S[k], d[k], st.s?.[k] || {}); clampS(...Object.keys(d));
  S.shots = structuredClone(st.s?.shots ?? []);
  buildTerrain(); st.objs.forEach(o => addObj(...o));
  const [x, y, z, tx, ty, tz] = st.cam; pcam.position.set(x, y + H(x, z), z); ctlC.target.set(tx, ty + H(tx, tz), tz); pcam.lookAt(ctlC.target);
@@ -1220,7 +1241,7 @@ function commit() { const s = snap(); if (s === hist[hi]) return; hist.splice(hi
 function undo(dir) { const j = hi + dir; if (j < 0 || j >= hist.length) return; hi = j; restore(JSON.parse(hist[j])); autosave(); }
 function restore(st) {
  const t0 = tool && curTool; endTool(); const ch = Object.keys(st.s).filter(k => JSON.stringify(S[k]) !== JSON.stringify(st.s[k])), terr = ch.includes('terrain');
- for (const k of ch) Array.isArray(st.s[k]) ? S[k] = st.s[k] : Object.assign(S[k], st.s[k]);
+ for (const k of ch) Array.isArray(st.s[k]) ? S[k] = st.s[k] : Object.assign(S[k], st.s[k]); clampS(...ch);
  const have = new Map(objs.children.map(o => [o.userData.uid, o])), keep = new Set(st.o.map(r => r[0]));
  have.forEach((o, u) => keep.has(u) || del(o));
  for (const [uid, kind, p, pos, rot, sc, name] of st.o) {
@@ -1456,20 +1477,20 @@ function bsUI() {
  else {
   b.flow ??= 14; tip.add(b, 'spacing', .1, 40, .05).name('Spacing (m)'); tip.add(b, 'flow', 1, 60, 1).name('Flow (dabs/tick)');
   const lk = g.addFolder(b.kind === 'trees' ? 'Trees' : 'Ground cover'), d = KIND[b.kind].p; LOOK[b.kind].forEach(k => b[k] ??= d[k]);
-  if (b.kind === 'trees') { lk.add(b, 'species', PRESETS).name('Species'); lk.add(b, 'scale', .2, 2, .01).name('Tree size (1 = real)'); lk.add(b, 'vary', 0, .8, .01).name('Size jitter'); lk.add(b, 'lean', 0, 20, .5).name('Lean jitter °'); lk.add(b, 'twigs', .5, 2.5, .05).name('Twig density'); lk.add(b, 'snow', 0, 1, .01).name('Snow on branches'); lk.addColor(b, 'bark').name('Bark'); lk.add(b, 'leaves').name('Leaves'); lk.addColor(b, 'leaf').name('Leaf colour'); }
-  else { lk.add(b, 'type', ['dry grass', 'reeds', 'branches', 'rocks']).name('Type'); lk.add(b, 'scale', .2, 3, .05).name('Size'); lk.add(b, 'snow', 0, 1, .01).name('Snow cover'); lk.addColor(b, 'color').name('Colour'); }
+  if (b.kind === 'trees') { lk.add(b, 'species', PRESETS).name('Species'); lk.add(b, 'scale', ...OLIM.trees.scale, .01).name('Tree size (1 = real)'); lk.add(b, 'vary', ...OLIM.trees.vary, .01).name('Size jitter'); lk.add(b, 'lean', ...OLIM.trees.lean, .5).name('Lean jitter °'); lk.add(b, 'twigs', ...OLIM.trees.twigs, .05).name('Twig density'); lk.add(b, 'snow', 0, 1, .01).name('Snow on branches'); lk.addColor(b, 'bark').name('Bark'); lk.add(b, 'leaves').name('Leaves'); lk.addColor(b, 'leaf').name('Leaf colour'); }
+  else { lk.add(b, 'type', ['dry grass', 'reeds', 'branches', 'rocks']).name('Type'); lk.add(b, 'scale', ...OLIM.scatter.scale, .05).name('Size'); lk.add(b, 'snow', 0, 1, .01).name('Snow cover'); lk.addColor(b, 'color').name('Colour'); }
   if (bl) { ft.append(btn('Paint into layer', () => { B.paint = structuredClone(b); setTool('brush'); tool.target = bl; }, 0, 'Next strokes add to the selected layer'), btn('Apply to layer', () => { Object.assign(bl.userData.p, brushLook(b)); build(bl); objPanel(); commit(); }, 0, 'Give the selected layer this brush\'s look')); }
   if (isBL(sel)) ft.append(btn('From layer', () => { B.paint = brushFrom(sel); renderBrushes('brush'); optsUI(); }, 0, 'Load the selected layer\'s look into the brush'));
  }
  g.onFinishChange(done);
 }
-const RNG = { count: [1, 300, 1], width: [0, 300, 1], depth: [0, 150, 1], seed: [1, 999, 1], scale: [.1, 3, .01], vary: [0, .8, .01], lean: [0, 20, .5], twigs: [.5, 2.5, .05], snow: [0, 1, .01], well: [0, 2, .01], height: [.8, 2.1, .01], tone: [0, 1, .01] };
+const RNG = { count: [1, 300, 1], width: [0, 300, 1], depth: [0, 150, 1], seed: [1, 999, 1], scale: [.1, 3, .01], vary: [...OLIM.trees.vary, .01], lean: [...OLIM.trees.lean, .5], twigs: [...OLIM.trees.twigs, .05], snow: [0, 1, .01], well: [0, 2, .01], height: [...OLIM.figure.height, .01], tone: [0, 1, .01] };
 const OPTS = { preset: PRESETS, type: ['dry grass', 'reeds', 'branches', 'rocks'], coat: ['coat', 'long coat', 'dress'], who: PEOPLE }, NAMES = { preset: 'Species', count: 'Count', width: 'Spread width', depth: 'Spread depth', vary: 'Size variation', lean: 'Lean °', twigs: 'Twig density', snow: 'Snow', well: 'Tree well & litter', bark: 'Bark', leaves: 'Leaves', leaf: 'Leaf colour', type: 'Type', color: 'Colour', height: 'Height', pose: 'Pose', coat: 'Clothing', hat: 'Hat', scarf: 'Scarf', who: 'Person', tone: 'Clothing darkness' };
 function placeGui(g, b) {
  const rt = { get r() { return Math.round((b.rot ?? 0) / D2R); }, set r(v) { b.rot = v * D2R; } }, f = g.addFolder({ trees: 'Trees', scatter: 'Ground cover', figure: 'Figure', person: 'Person', prop: 'Prop' }[b.obj] ?? b.obj);
  for (const [k, v] of Object.entries(b.p)) {
   if (k === 'pts') continue; const n = NAMES[k] ?? k[0].toUpperCase() + k.slice(1), op = k === 'pose' ? (b.obj === 'person' ? POSES : ['stand', 'walk', 'hand in hand']) : k === 'type' && b.obj === 'prop' ? PROPS : OPTS[k];
-  op ? f.add(b.p, k, op).name(n) : typeof v === 'boolean' ? f.add(b.p, k).name(n) : typeof v === 'string' && v[0] === '#' ? f.addColor(b.p, k).name(n) : typeof v === 'number' ? f.add(b.p, k, ...(RNG[k] ?? [0, Math.max(1, v * 4), .01])).name(n) : 0;
+  op ? f.add(b.p, k, op).name(n) : typeof v === 'boolean' ? f.add(b.p, k).name(n) : typeof v === 'string' && v[0] === '#' ? f.addColor(b.p, k).name(n) : typeof v === 'number' ? f.add(b.p, k, ...(OLIM[b.obj]?.[k] ? [...OLIM[b.obj][k], .01] : RNG[k] ?? [0, Math.max(1, v * 4), .01])).name(n) : 0;
  }
  f.add(rt, 'r', -180, 180, 1).name('Facing °');
 }
@@ -1509,18 +1530,18 @@ function optsUI() {
  O.innerHTML = ''; add(mk('span', { className: 'ti', innerHTML: document.querySelector(`#tools [data-t="${t}"]`).innerHTML + TNAME[t] }));
  if (t === 'move') add(grp(...[['translate', 'Move', 'G'], ['rotate', 'Rotate', 'R'], ['scale', 'Scale', 'S']].map(([m, l, k]) => btn(l, () => { tc.setMode(m); tc.showY = tc.camera !== tcam || m !== 'translate'; optsUI(); }, tc.mode === m, k))), btn('Duplicate', () => dup(sel), 0, 'Ctrl J'), btn('Delete', () => { del(sel); commit(); }, 0, 'Del'), dim(sel ? 'Drag the gizmo, or use the Properties panel' : 'Click an object or a layer to select it'));
  if (t === 'place') { add(choose('Preset', { v: B.place.name }, 'v', BRUSHES.filter(x => x.kind === 'place').map(x => x.name), v => useBrush(BRUSHES.find(x => x.name === v))), ...(MODELS.size ? [choose('Model', { m: '' }, 'm', ['', ...MODELS.keys()], v => v && startPlace('model', { asset: v }, Math.PI))] : []), dim('Click in any view · R turns it · V to stop')); }
- if (t === 'people') add(choose('Arrangement', PP, 'variant', Object.keys(GROUPS), () => setTool('people')), num('Size', PP, 'scale', .5, 1.3, .01, '×', () => setTool('people')), num('Clothing darkness', PP, 'tone', 0, 1, .05, '', () => setTool('people')), mk('span', { className: 'd', textContent: '|' }), choose('Single', PP, 'who', PEOPLE), choose('', PP, 'pose', POSES), btn('Place one', () => startPlace('person', { who: PP.who, pose: PP.pose, tone: PP.tone }, Math.PI)));
+ if (t === 'people') add(choose('Arrangement', PP, 'variant', Object.keys(GROUPS), () => setTool('people')), num('Size', PP, 'scale', ...OLIM.group.scale, .01, '×', () => setTool('people')), num('Clothing darkness', PP, 'tone', 0, 1, .05, '', () => setTool('people')), mk('span', { className: 'd', textContent: '|' }), choose('Single', PP, 'who', PEOPLE), choose('', PP, 'pose', POSES), btn('Place one', () => startPlace('person', { who: PP.who, pose: PP.pose, tone: PP.tone }, Math.PI)));
  if (t === 'brush' || t === 'sculpt' || t === 'move' && painted(sel)) {
   const ch = mk('button', { className: 'chip', title: 'Brush presets panel' }, [thumb(b, 48), b.name]); if (t === 'move') return add(ch, btn('Paint more', startPaint), dim('Brush settings are in the right panel')); ch.onclick = () => $('pBrush').classList.remove('closed'); add(ch, num('Size', b, 'size', 1, 80, .5, 'm', () => bsGui?.controllersRecursive().forEach(c => c.updateDisplay())), num('Hardness', b, 'hard', 0, 100, 1, '%', re));
   if (t === 'sculpt') add(choose('Mode', b, 'mode', ['raise', 'lower', 'smooth', 'flatten']), num('Strength', b, 'strength', 1, 100, 1, '%'));
-  else if (b.kind === 'trees') add(num('Spacing', b, 'spacing', .5, 40, .1, 'm', re), choose('Species', b, 'species', PRESETS, re), num('Tree size', b, 'scale', .2, 2, .01, '', re), num('Size jitter', b, 'vary', 0, .8, .01, '', re));
-  else add(num('Spacing', b, 'spacing', .1, 10, .05, 'm', re), choose('Type', b, 'type', ['dry grass', 'reeds', 'branches', 'rocks'], re), num('Size', b, 'scale', .2, 3, .05, '×', re));
+  else if (b.kind === 'trees') add(num('Spacing', b, 'spacing', .5, 40, .1, 'm', re), choose('Species', b, 'species', PRESETS, re), num('Tree size', b, 'scale', ...OLIM.trees.scale, .01, '', re), num('Size jitter', b, 'vary', ...OLIM.trees.vary, .01, '', re));
+  else add(num('Spacing', b, 'spacing', .1, 10, .05, 'm', re), choose('Type', b, 'type', ['dry grass', 'reeds', 'branches', 'rocks'], re), num('Size', b, 'scale', ...OLIM.scatter.scale, .05, '×', re));
   if (t === 'brush') add(btn('New group', re, 0, 'Next stroke starts a new layer'));
  }
  if (t === 'erase') add(num('Size', B.paint, 'size', 1, 80, .5, 'm'), choose('Erase', ER, 'what', ['Trees & cover', 'Trees', 'Cover']), dim('Erases painted trees and cover'));
- if (t === 'trail') add(num('Walkers', TRL, 'walkers', 1, 4, 1), num('Stride', TRL, 'stride', .4, 1.2, .01, 'm'), num('Depth', TRL, 'depth', .02, .3, .005, 'm'), num('Drag trench', TRL, 'drag', 0, 1, .01), num('Wander', TRL, 'wander', 0, 1, .01), num('Age', TRL, 'age', 0, 1, .01));
+ if (t === 'trail') add(num('Walkers', TRL, 'walkers', 1, 4, 1), num('Stride', TRL, 'stride', ...OLIM.trail.stride, .01, 'm'), num('Depth', TRL, 'depth', .02, .3, .005, 'm'), num('Drag trench', TRL, 'drag', 0, 1, .01), num('Wander', TRL, 'wander', ...OLIM.trail.wander, .01), num('Age', TRL, 'age', 0, 1, .01));
  if (t === 'focus') add(dim('Click what should be sharp, in the camera view'), choose('Aperture', S.cam, 'fStop', [1.4, 2, 2.8, 4, 5.6, 8, 11, 16, 22].map(String), v => { S.cam.fStop = +v; applyCam(); sync(); commit(); }));
- if (t === 'cam') add(num('Focal', S.cam, 'focal', 14, 300, 1, 'mm', () => { applyCam(); sync(); }), num('Eye height', S.cam, 'eye', .3, 3, .01, 'm'), btn('Walk', () => $('walk').click(), S.cam.walk, 'Keep the camera at eye height above the snow'), btn('Guides', () => { $('guide').click(); optsUI(); }, guides), dim('W A S D fly · Q E down/up · right-drag look · wheel zoom'));
+ if (t === 'cam') add(num('Focal', S.cam, 'focal', 14, 300, 1, 'mm', () => { applyCam(); sync(); }), num('Eye height', S.cam, 'eye', ...LIM.cam.eye, .01, 'm'), btn('Walk', () => $('walk').click(), S.cam.walk, 'Keep the camera at eye height above the snow'), btn('Guides', () => { $('guide').click(); optsUI(); }, guides), dim('W A S D fly · Q E down/up · right-drag look · wheel zoom'));
 }
 function toolUI() {
  document.querySelectorAll('#tools [data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === curTool));
