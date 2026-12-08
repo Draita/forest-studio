@@ -357,13 +357,18 @@ function posed(key, rig, pose, mirror) {
  return PMESH.get(k);
 }
 const personMeshes = (who, pose, mirror) => { const rig = personRig(who); return rig ? posed('who:' + who, rig, pose, mirror) : null; };
-// clothing darkness: darkens a copy of the albedo atlas but keeps skin (pinkish: red well above green, more than green above blue),
-// so a dark-coated figure still has a face and hands; a CPU copy, so the path tracer sees it too
+// clothing darkness: darkens a copy of the albedo atlas but keeps skin (warm hue between red and orange, moderate saturation, fairly light),
+// so a dark-coated figure still has a face and hands while red, tan or brown clothing still darkens; a CPU copy, so the path tracer sees it too.
+// Snaps to 0.05 steps: a slider drag makes at most 20 copies
+const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
 const toneTex = (t, k) => { const im = t.image, w = im.width, h = im.height, c = Object.assign(document.createElement('canvas'), { width: w, height: h }), x = c.getContext('2d'); x.drawImage(im, 0, 0);
  const id = x.getImageData(0, 0, w, h), d = id.data;
- for (let i = 0; i < d.length; i += 4) { const r = d[i], g = d[i + 1], b = d[i + 2], skin = Math.min(1, Math.max(0, ((r - g) - (g - b) - 10) / 18)) * Math.min(1, Math.max(0, (r - 90) / 40)), f = k + (1 - k) * skin; d[i] = r * f; d[i + 1] = g * f; d[i + 2] = b * f; }
+ for (let i = 0; i < d.length; i += 4) {
+  const r = d[i], g = d[i + 1], b = d[i + 2], mx = Math.max(r, g, b), sat = (mx - Math.min(r, g, b)) / (mx || 1), hue = (g - b) / Math.max(r - g, 1); // hue ~0 red, ~1 orange/tan
+  const skin = r - g > 8 ? clamp01((hue - .12) / .1) * clamp01((.85 - hue) / .15) * clamp01((sat - .1) / .06) * clamp01((.62 - sat) / .08) * clamp01((r - 110) / 30) : 0, f = k + (1 - k) * skin;
+  d[i] = r * f; d[i + 1] = g * f; d[i + 2] = b * f; }
  x.putImageData(id, 0, 0); const n = t.clone(); n.image = c; n.needsUpdate = true; return n; };
-const toneMat = (m, t) => { if (!t) return m; const k = m.uuid + t; if (!TONE.has(k)) { const c = m.clone(), f = 1 - t * .85; if (m.map?.image?.width) c.map = toneTex(m.map, f); else c.color = m.color.clone().multiplyScalar(f); TONE.set(k, c); } return TONE.get(k); };
+const toneMat = (m, t) => { t = Math.round(t * 20) / 20; if (!t) return m; const k = m.uuid + t; if (!TONE.has(k)) { const c = m.clone(), f = 1 - t * .85; if (m.map?.image?.width) c.map = toneTex(m.map, f); else c.color = m.color.clone().multiplyScalar(f); TONE.set(k, c); } return TONE.get(k); };
 const meshGroup = (list, tone = 0, s = 1) => { if (!list) return null; const g = new THREE.Group(); for (const { geometry, material } of list) { const m = new THREE.Mesh(geometry, toneMat(material, tone)); m.castShadow = m.receiveShadow = true; g.add(m); } g.scale.setScalar(s); return g; };
 function addPerson(o, who, pose, mirror, x, z, r, s, tone) {
  who = whoOf(who); const v = new THREE.Vector3(x, 0, z).applyMatrix4(o.matrixWorld); v.y = Ht(v.x, v.z); v.applyMatrix4(o.matrixWorld.clone().invert());
