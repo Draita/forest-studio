@@ -1,11 +1,14 @@
-# blender -b posed_<pose>.blend --python bake.py -- <out.glb> <tri_target>
-# one mesh, one material, one 1024 albedo atlas (diffuse colour x baked AO), like the scanned people
-import bpy, bmesh, sys, os, math
+# blender -b <who>_rigged.blend --python bake.py -- <out.glb> <tri_target>
+# one skinned mesh on the MakeHuman default skeleton, one material, one 1024 albedo atlas (diffuse colour x baked AO),
+# in the rest pose; the browser poses it (src/gen/pose.js)
+import bpy, bmesh, sys, os, math, json
 import numpy as np
 a = sys.argv[sys.argv.index('--') + 1:]
 OUT, TARGET = a[0], int(a[1])
 NAME = os.path.splitext(os.path.basename(OUT))[0]
-TINT = {'worksuit': (.2, .15, .15, .17), 'boots': (.5, .34, .27, .21), 'hat': (1, .62, .64, .68), 'gloves': (1, .8, .8, .8)}  # saturation, rgb multiply
+TINT = json.loads(bpy.context.scene.get('tint', '{}'))  # object-name fragment -> saturation, rgb multiply (set by build.py)
+rig = next(o for o in bpy.data.objects if o.type == 'ARMATURE'); rig.data.pose_position = 'REST'; bpy.context.view_layer.update()
+BONES = {b.name for b in rig.data.bones}; HEADZ = (rig.matrix_world @ rig.data.bones['neck02'].head_local).z
 dg = bpy.context.evaluated_depsgraph_get()
 objs = []
 for o in [o for o in bpy.data.objects if o.type == 'MESH']:
@@ -23,7 +26,7 @@ for o in [o for o in bpy.data.objects if o.type == 'MESH']:
                 mx.inputs['B'].default_value = (*t[1:], 1)
                 hs = nt.nodes.new('ShaderNodeHueSaturation'); hs.inputs['Saturation'].default_value = t[0]
                 nt.links.new(mx.outputs['Result'], hs.inputs['Color']); nt.links.new(hs.outputs['Color'], inp)
-for o in [o for o in bpy.data.objects if o not in objs]: bpy.data.objects.remove(o)
+for o in [o for o in bpy.data.objects if o not in objs and o is not rig]: bpy.data.objects.remove(o)
 # every piece needs a source UV called UVMap (procedural ones read the 'rest' attribute, so any UV will do)
 for o in objs:
     uv = o.data.uv_layers
@@ -34,7 +37,7 @@ bpy.ops.object.select_all(action='DESELECT')
 for o in objs: o.select_set(True)
 bpy.context.view_layer.objects.active = objs[0]
 bpy.ops.object.join(); ob = bpy.context.active_object; ob.name = NAME
-for v in ob.vertex_groups[:]: ob.vertex_groups.remove(v)
+for v in [v for v in ob.vertex_groups if v.name not in BONES]: ob.vertex_groups.remove(v)  # keep the skin weights only
 print('TRIS_HI', sum(len(p.vertices) - 2 for p in ob.data.polygons))
 # atlas UV: smart project, face and hands get extra texels
 at = ob.data.uv_layers.new(name='atlas'); ob.data.uv_layers.active = at; at.active_render = False; ob.data.uv_layers['UVMap'].active_render = True
@@ -46,7 +49,7 @@ skin = {i for i, m in enumerate(mats) if m and ('skin' in m.name.lower() or ob.n
 print('MATS', [m.name for m in mats], 'SKIN', skin)
 b = bmesh.new(); b.from_mesh(ob.data); uvl = b.loops.layers.uv['atlas']
 for f in b.faces:
-    if f.material_index in skin and f.calc_center_median().z > 1.45:
+    if f.material_index in skin and f.calc_center_median().z > HEADZ:
         for l in f.loops: l[uvl].uv *= 2.2  # pack_islands keeps relative island sizes
 b.to_mesh(ob.data); b.free()
 bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
@@ -98,7 +101,11 @@ bpy.ops.object.modifier_apply(modifier='dec')
 ob.data.shade_smooth()
 ob.data.polygons.foreach_set('use_smooth', [True] * len(ob.data.polygons))
 print('TRIS', sum(len(p.vertices) - 2 for p in ob.data.polygons))
-bpy.ops.object.select_all(action='DESELECT'); ob.select_set(True)
+print('GROUPS', len(ob.vertex_groups), 'WEIGHTED', sum(1 for v in ob.data.vertices if v.groups))
+ob.parent = rig; ob.matrix_parent_inverse = rig.matrix_world.inverted()  # mesh is already in world space
+am = ob.modifiers.new('Armature', 'ARMATURE'); am.object = rig
+bpy.ops.object.select_all(action='DESELECT'); ob.select_set(True); rig.select_set(True)
 bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB', use_selection=True, export_image_format='JPEG', export_jpeg_quality=88,
-                          export_animations=False, export_skins=False, export_morph=False, export_attributes=False, export_extras=False)
+                          export_animations=False, export_skins=True, export_all_influences=False, export_rest_position_armature=True,
+                          export_morph=False, export_attributes=False, export_extras=False, export_yup=True)
 print('EXPORTED', OUT)
