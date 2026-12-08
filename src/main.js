@@ -3,6 +3,8 @@ import { mount } from 'svelte';
 import { ui } from './ui/bridge.svelte.js';
 import Shots from './ui/Shots.svelte';
 import Status from './ui/Status.svelte';
+import SavePoints from './ui/SavePoints.svelte';
+import * as SP from './lib/saves.js';
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { pass as scenePass, mrt, output, normalView, packNormalToRGB, unpackRGBToNormal, sample, vec3, vec4, mix, renderOutput, fog as tFog, uniform as tUni, float as tF, exp as tExp, positionView as tPV, texture as tTex, equirectUV, positionWorldDirection as tDir, smoothstep as tSmooth } from 'three/tsl';
@@ -33,6 +35,11 @@ import { grassGeo, moundGeo, propGeo, PROPS, propC, propMake } from './gen/props
 import { PRESETS, REAL, TWIG, needleTex, treeGeo, SCAN, SCANA, RY, HGT, scanBark } from './gen/trees.js';
 
 const $ = id => document.getElementById(id);
+// loading overlay (inline in index.html so it shows before any JS): boot(step) shows it, bootDone() fades it once the next frames are drawn
+const boot = t => { $('boot').classList.remove('off'); $('bootT').textContent = t; }, paint = () => new Promise(r => { requestAnimationFrame(() => setTimeout(r)); setTimeout(r, 100); }); // (the timeout: background tabs get no frames)
+const bootDone = () => requestAnimationFrame(() => requestAnimationFrame(() => $('boot').classList.add('off', 'busy')));
+let sceneName = 'Return Home', lastSaved = '', saveT = 0, thumbCb = null; // autosave state (see the save points section at the end)
+const busy = async (t, f) => { boot(t); await paint(); try { f(); } finally { bootDone(); } };
 // Gaussian pixel filter: the tracer jitters each camera ray uniformly inside its pixel (a box filter: hard, digitally sharp twig and needle edges);
 // remap that jitter to a Gaussian of sigma PXF px (truncated at 3 sigma), the soft edge response of a real sensor + lens
 const PXF = tUni(.5), camRay0 = PhysicalCamera.prototype.getCameraRayFn;
@@ -72,7 +79,7 @@ let S = DEF(), noise;
 
 // ---------- renderer / scenes ----------
 const canvas = $('c'), AL = (await navigator.gpu?.requestAdapter())?.limits, renderer = new THREE.WebGPURenderer({ canvas, logarithmicDepthBuffer: true, trackTimestamp: true, requiredLimits: AL && { maxStorageBufferBindingSize: AL.maxStorageBufferBindingSize, maxBufferSize: AL.maxBufferSize } }); // the tracer packs all scene geometry into storage buffers, past the 128 MB default
-await renderer.init();
+boot('Starting WebGPU…'); await renderer.init();
 renderer.shadowMap.enabled = true; renderer.autoClear = false;
 const scene = new THREE.Scene(), overlay = new THREE.Scene(), objs = new THREE.Group(); scene.add(objs);
 const sky = new GradientEquirectTexture(256); sky.mapping = THREE.EquirectangularReflectionMapping;
@@ -237,7 +244,7 @@ let TSNOW; const TWT = {}, twigTex = (sp, sn) => TWIG[sp] && (TWT[(TWIG[sp].f ??
  const n = TWIG[sp].f ?? sp.toLowerCase(), L = (f, srgb) => { if (sn && f === '2k') return snowTwig(`assets/textures/${n}_twigs_2k.webp`); const t = new THREE.TextureLoader().load(`assets/textures/${n}_twigs_${f}.${f === '2k' ? 'webp' : 'jpg'}`); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8; return t; };
  return new THREE.MeshStandardMaterial({ vertexColors: true, map: L('2k', 1), normalMap: L('nor_gl_2k'), alphaTest: .5, side: THREE.DoubleSide, roughness: .9 });
 })());
-await Promise.all(Object.keys(SCANA).map(async sp => { try {
+boot('Loading textures…'); await Promise.all(Object.keys(SCANA).map(async sp => { try {
  const im = await new THREE.ImageLoader().loadAsync(`assets/textures/${SCAN[sp]}_arm_1k.jpg`), w = 128, h = 256, c = Object.assign(document.createElement('canvas'), { width: w, height: h }), x = c.getContext('2d'); x.drawImage(im, 0, 0, w, h);
  const d = x.getImageData(0, 0, w, h).data, ry = RY[sp] ?? .7; HGT[sp] = (u, v) => d[(((h - 1 - (v * ry % 1 + 1) % 1 * h) | 0) * w + ((u % 1 + 1) % 1 * w | 0)) * 4 + 2] / 255;
 } catch (e) { console.warn('bark height', sp, e); } }));
@@ -912,7 +919,7 @@ function applyState(st) {
 const serialize = () => ({ u: 2, s: structuredClone(S), cam: [...pcam.position.toArray(), ...ctlC.target.toArray()].map((v, i) => i % 3 === 1 ? v - H(i < 3 ? pcam.position.x : ctlC.target.x, i < 3 ? pcam.position.z : ctlC.target.z) : v),
  objs: objs.children.map(o => [o.userData.kind, o.userData.p, o.position.toArray(), o.rotation.y, o.scale.x]) });
 $('preset').innerHTML = '<option disabled>Scene presets</option>' + Object.keys(SCENES).map(k => `<option>${k}</option>`).join('');
-$('preset').onchange = e => { applyState(SCENES[e.target.value]); e.target.blur(); };
+$('preset').onchange = e => { const k = e.target.value; e.target.blur(); busy('Building ' + k + '…', () => { sceneName = k; applyState(SCENES[k]); }); };
 
 // ---------- io ----------
 async function saveFile(name, blob) {
@@ -920,9 +927,10 @@ async function saveFile(name, blob) {
  if (d) return d.save({ filename: name, data: blob }).catch(e => e.code !== 'declined' && fail('Could not save here: ' + e.code));
  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
+$('spSave').onclick = () => savePoint(sceneName, true); $('spOpen').onclick = () => { listSaves(); ui.sp = true; };
 $('save').onclick = () => saveFile('forest-scene.json', new Blob([JSON.stringify(serialize())], { type: 'application/json' }));
 $('load').onclick = () => $('file').click();
-$('file').onchange = async e => { const f = e.target.files[0]; if (f) applyState(JSON.parse(await f.text())); e.target.value = ''; };
+$('file').onchange = async e => { const f = e.target.files[0]; if (f) { const st = JSON.parse(await f.text()); busy('Opening ' + f.name + '…', () => { sceneName = f.name.replace(/\.json$/i, ''); applyState(st); }); } e.target.value = ''; };
 let wantCap = false;
 // ---------- AI denoise: the path tracer's own OIDN pass (HDR, with albedo + normal guides), run when sampling stops ----------
 const OIDNW = 'https://cdn.jsdelivr.net/npm/oidn-weights@2.3.0-1/';
@@ -999,7 +1007,7 @@ $('undo').onclick = () => undo(-1); $('redo').onclick = () => undo(1);
 document.querySelectorAll('.vv').forEach(b => b.onclick = () => { setView(b.dataset.v); select(sel); });
 $('mDesel').onclick = () => select(null); $('mDup').onclick = $('lDup').onclick = () => dup(sel); $('mDel').onclick = $('lDel').onclick = () => { del(sel); commit(); };
 $('mGuides').onclick = () => $('guide').click(); $('mRender2').onclick = () => setMode('render');
-$('newS').onclick = () => applyState({ s: {}, cam: SCENES['Return Home'].cam, objs: [] });
+$('newS').onclick = () => { sceneName = 'Empty scene'; applyState({ s: {}, cam: SCENES['Return Home'].cam, objs: [] }); };
 $('mHelp').onclick = () => fail(`<b>Tools</b> (left strip)<br><kbd>V</kbd> move/select · <kbd>O</kbd> place trees, cover, figures · <kbd>Y</kbd> people and poses · <kbd>B</kbd> forest brush · <kbd>E</kbd> eraser · <kbd>U</kbd> sculpt hills · <kbd>P</kbd> trail pen · <kbd>I</kbd> focus picker · <kbd>C</kbd> camera<br>
 Every tool's settings sit in the bar at the top: drag a label sideways to change its value, like Photoshop. <kbd>[</kbd> <kbd>]</kbd> brush size, <kbd>Shift</kbd> <kbd>[</kbd> <kbd>]</kbd> hardness, <kbd>Alt</kbd> flips paint/erase and raise/lower while held, <kbd>Shift</kbd>-drag a label for 10× steps, <kbd>Enter</kbd>/<kbd>Esc</kbd> accept/revert a typed value. Brush presets are in the Brushes panel on the right; <b>＋ New preset</b> saves your own.<br><br>
 <b>Views</b> <kbd>1</kbd> 3D · <kbd>2</kbd> top · <kbd>3</kbd> top + camera · <kbd>0</kbd> camera. In the top view drag the yellow rings to move the camera and its aim.<br>
@@ -1032,7 +1040,7 @@ fetch('assets/manifest.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() :
 addEventListener('keydown', e => {
  if (e.target.isContentEditable || e.target.closest?.('input,select,textarea,[contenteditable]')) return; const k = e.key.toLowerCase(), ctl = e.ctrlKey || e.metaKey, rp = e.repeat;
  if (ctl && (k === 'z' || k === 'y')) { e.preventDefault(); if (tool?.on) { const h0 = hi; cancelStroke(); if (hi === h0) return; } return undo(k === 'y' || e.shiftKey ? 1 : -1); } // mid-stroke: finish it, then undo takes it back
- if (ctl && { s: 1, o: 1, d: 1, j: 1, enter: 1 }[k]) { e.preventDefault(); if (rp) return; return k === 'enter' ? setMode(mode === 'render' ? 'edit' : 'render') : k === 'j' ? mode === 'edit' && sel && dup(sel) : k === 'd' ? select(null) : $(k === 's' ? 'save' : 'load').click(); }
+ if (ctl && { s: 1, o: 1, d: 1, j: 1, enter: 1 }[k]) { e.preventDefault(); if (rp) return; return k === 'enter' ? setMode(mode === 'render' ? 'edit' : 'render') : k === 'j' ? mode === 'edit' && sel && dup(sel) : k === 'd' ? select(null) : $(k === 's' ? e.altKey ? 'spOpen' : e.shiftKey ? 'save' : 'spSave' : 'load').click(); }
  if (ctl && (k === '0' || k === '=' || k === '+' || k === '-')) { e.preventDefault(); if (mode === 'render') { k === '0' ? rViewReset() : (rz = Math.min(16, Math.max(1, rz * (k === '-' ? 1 / 1.25 : 1.25))), rz === 1 && (rt = [0, 0]), rView()); } else if (k !== '0') { S.cam.focal = Math.round(Math.max(14, Math.min(300, S.cam.focal * (k === '-' ? 1 / 1.15 : 1.15)))); applyCam(); sync(); commit(); } return; }
  if (k === ' ' && mode === 'edit' && !e.repeat) { e.preventDefault(); return spacePan(true); }
  if (e.altKey && k >= '1' && k <= '9') { e.preventDefault(); return recall(+k - 1); }
@@ -1058,8 +1066,8 @@ addEventListener('blur', () => { spacePan(false); if (tool?.alt) tool.alt = fals
 // ---------- undo / redo: JSON snapshots, restored by diff so only changed objects rebuild ----------
 let hist = [], hi = -1;
 const snap = () => JSON.stringify({ s: S, cam: [pcam.position.toArray(), ctlC.target.toArray()], o: objs.children.map(o => [o.userData.uid, o.userData.kind, o.userData.p, o.position.toArray(), o.rotation.y, o.scale.x, o.name]) });
-function commit() { const s = snap(); if (s === hist[hi]) return; hist.splice(hi + 1); hist.push(s); if (hist.length > 100) hist.shift(); hi = hist.length - 1; }
-function undo(dir) { const j = hi + dir; if (j < 0 || j >= hist.length) return; hi = j; restore(JSON.parse(hist[j])); }
+function commit() { const s = snap(); if (s === hist[hi]) return; hist.splice(hi + 1); hist.push(s); if (hist.length > 100) hist.shift(); hi = hist.length - 1; autosave(); }
+function undo(dir) { const j = hi + dir; if (j < 0 || j >= hist.length) return; hi = j; restore(JSON.parse(hist[j])); autosave(); }
 function restore(st) {
  const t0 = tool && curTool; endTool(); const ch = Object.keys(st.s).filter(k => JSON.stringify(S[k]) !== JSON.stringify(st.s[k])), terr = ch.includes('terrain');
  for (const k of ch) Array.isArray(st.s[k]) ? S[k] = st.s[k] : Object.assign(S[k], st.s[k]);
@@ -1497,13 +1505,40 @@ let last = 0; ['pointermove', 'pointerdown', 'wheel', 'keydown', 'input', 'chang
 ['click', 'change', 'input', 'wheel', 'keyup'].forEach(e => addEventListener(e, () => setTimeout(() => wake = performance.now(), 30), true)); // any UI action (lens buttons, menus...) wakes the on-demand editor after its handler ran
 renderer.setAnimationLoop(t => {
  const dt = Math.min(.1, (t - last) / 1000); last = t; fly(dt); tweenStep(); if (tool?.type === 'sculpt' && tool.on) sculptAt(dt);
- if (mode === 'render' && pt) { pt.renderSample(); grainTick(t); if (wantCap) { wantCap = false; compose(canvas); } return; }
+ if (mode === 'render' && pt) { pt.renderSample(); grainTick(t); if (wantCap) { wantCap = false; compose(canvas); } return thumbTick(); }
  const L = live() && pt; L || lodTick(t); for (const c of [ctlE, ctlT, ctlC]) if (c.enabled && c.update()) wake = t;
  if (!L && t - wake > 1500 && !tween && !drag && !tool) return grainTick(t); // editor renders on demand: an idle view costs no GPU
  camProxy.position.copy(pcam.position); camProxy.quaternion.copy(pcam.quaternion); camProxy.fov = pcam.fov; camProxy.aspect = pcam.aspect;
  renderer.clear();
  if (VP.R) { renderer.setScissorTest(true); pass(tcam, VP.L); renderer.clearDepth(); pass(pcam, VP.R); renderer.setScissorTest(false); const z = renderer.getSize(new THREE.Vector2()); renderer.setViewport(0, 0, z.x, z.y); }
  else pass(active, undefined, L);
- grainTick(t);
+ grainTick(t); thumbTick();
 });
-applyState(SCENES['Return Home']); $('preset').selectedIndex = 1;
+
+// ---------- autosave / save points (IndexedDB, see lib/saves.js) ----------
+// every committed change is saved ~1.5 s later with a small canvas thumbnail; on launch the newest save point is restored
+const thumbTick = () => { const f = thumbCb; thumbCb = null; f?.(); }; // right after a frame, while the WebGPU canvas still holds it
+const canvasThumb = () => new Promise(r => {
+ const to = setTimeout(() => { thumbCb = null; r(null); }, 1000); wake = performance.now();
+ thumbCb = () => { clearTimeout(to); try { const c = Object.assign(document.createElement('canvas'), { width: 160, height: Math.max(1, 160 * canvas.height / canvas.width | 0) }); c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height); r(c.toDataURL('image/jpeg', .7)); } catch { r(null); } };
+});
+const listSaves = async () => { ui.saves = (await SP.all().catch(() => [])).map(({ state, ...o }) => o); };
+const toast = (t, fresh, ms = fresh ? 12000 : 2500) => { const o = ui.toast = { t, fresh }; setTimeout(() => ui.toast === o && (ui.toast = null), ms); };
+function autosave() { clearTimeout(saveT); saveT = setTimeout(() => savePoint(), 1500); }
+async function savePoint(name, manual) {
+ clearTimeout(saveT); const state = JSON.stringify(serialize()); if (!manual && state === lastSaved) return; lastSaved = state;
+ try { await SP.add({ t: Date.now(), name: name || sceneName, auto: !manual, thumb: await canvasThumb(), state }); if (manual) toast('Saved save point “' + (name || sceneName) + '”'); listSaves(); }
+ catch (e) { console.warn('autosave', e); if (manual) fail('Could not save: ' + e.message); }
+}
+const setPreset = () => { $('preset').selectedIndex = Object.keys(SCENES).indexOf(sceneName) + 1; };
+const fresh = () => { ui.toast = null; busy('Building Return Home…', () => { sceneName = 'Return Home'; applyState(SCENES['Return Home']); setPreset(); }); };
+mount(SavePoints, { target: $('spUI'), props: { fresh,
+ add: n => savePoint(n || sceneName, true),
+ del: async id => { await SP.del(id).catch(() => {}); listSaves(); },
+ restore: async id => { const s = await SP.get(id); if (!s) return; ui.sp = false; busy('Restoring ' + s.name + '…', () => { sceneName = s.name; applyState(JSON.parse(s.state)); setPreset(); }); } } });
+
+boot('Building trees…'); await paint();
+const prev = (await SP.all().catch(() => []))[0];
+try { if (!prev) throw 0; sceneName = prev.name; applyState(JSON.parse(prev.state)); lastSaved = JSON.stringify(serialize()); toast('Restored your last session (' + new Date(prev.t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) + ')', true); }
+catch (e) { if (e) console.warn('restore', e); sceneName = 'Return Home'; applyState(SCENES['Return Home']); }
+setPreset(); listSaves(); bootDone();
