@@ -1,4 +1,8 @@
 import './style.css';
+import { mount } from 'svelte';
+import { ui } from './ui/bridge.svelte.js';
+import Shots from './ui/Shots.svelte';
+import Status from './ui/Status.svelte';
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { pass as scenePass, mrt, output, normalView, packNormalToRGB, unpackRGBToNormal, sample, vec3, vec4, mix, renderOutput, fog as tFog, uniform as tUni, float as tF, exp as tExp, positionView as tPV } from 'three/tsl';
@@ -1069,7 +1073,7 @@ const preview = new THREE.Line(new THREE.BufferGeometry(), lineMat(ACC)), brush 
 const setLine = (l, P) => { l.geometry.dispose(); l.geometry = new THREE.BufferGeometry().setFromPoints(P); };
 const wp = (o, x, z) => { const v = o.localToWorld(new V3(x, 0, z)); v.y = Ht(v.x, v.z) + .1; return v; };
 let tool = null, drag = null, hoverCam = false, flying = false, tween = null, toolGui = null; const keys = new Set();
-const hint = t => { $('stHint').textContent = t; };
+const hint = t => { ui.hint = t; };
 const pathSel = () => sel?.userData.kind === 'trail' && sel.userData.p.path ? sel : null;
 const selHint = () => pathSel() ? 'Drag the points to reshape · Shift-click extends · Alt-click removes a point' : '';
 // spread areas and trail lines on the map; the selected trail's points as handles in every view
@@ -1420,8 +1424,8 @@ frame.addEventListener('pointermove', e => {
 let stT = 0, panK = false; const PANL = new Map();
 function spacePan(on) { if (panK === on) return; panK = on; for (const c of [ctlE, ctlT]) on ? (PANL.set(c, c.mouseButtons.LEFT), c.mouseButtons.LEFT = THREE.MOUSE.PAN) : PANL.has(c) && (c.mouseButtons.LEFT = PANL.get(c)); frame.style.cursor = on ? 'grab' : ''; }
 function cancelStroke() { const t = tool; t.on = false; if (t.type === 'draw') { t.pts = []; setLine(preview, []); } else if (t.type === 'sculpt') sculptEnd(); else strokeEnd(); }
-frame.addEventListener('pointermove', e => { if (mode !== 'edit' || e.timeStamp - stT < 60) return; stT = e.timeStamp; const g = hitGround(e); $('stXY').textContent = g ? `X ${g.x.toFixed(1)}   Z ${g.z.toFixed(1)}   height ${g.y.toFixed(1)} m` : ''; });
-setInterval(() => $('stView').textContent = `${{ '3d': '3D view', top: 'Top view', split: 'Top + camera', cam: 'Camera view' }[view]} · ${S.cam.focal} mm · ${objs.children.length} layers${EV.on ? ` · contours every ${EV.cur} m` : ''}`, 400);
+frame.addEventListener('pointermove', e => { if (mode !== 'edit' || e.timeStamp - stT < 60) return; stT = e.timeStamp; const g = hitGround(e); ui.xy = g ? `X ${g.x.toFixed(1)}   Z ${g.z.toFixed(1)}   height ${g.y.toFixed(1)} m` : ''; });
+setInterval(() => ui.view = `${{ '3d': '3D view', top: 'Top view', split: 'Top + camera', cam: 'Camera view' }[view]} · ${S.cam.focal} mm · ${objs.children.length} layers${EV.on ? ` · contours every ${EV.cur} m` : ''}`, 400);
 frame.addEventListener('pointerup', e => {
  if (drag) { const d = drag; drag = null; d.type === 'pt' ? build(d.o) : camSettled(); commit(); return e.stopPropagation(); }
  if (!tool?.on) return; tool.on = false; e.stopPropagation();
@@ -1441,17 +1445,11 @@ $('guide').onclick = () => { guides = !guides; $('guides').classList.toggle('on'
 // camera shots, saved with the scene in S.shots
 const esc = t => t.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 const shot = () => ({ name: 'Shot ' + (S.shots.length + 1), pos: pcam.position.toArray(), target: ctlC.target.toArray(), cam: { focal: S.cam.focal, fStop: S.cam.fStop, focus: S.cam.focus, af: S.cam.af } });
-function renderShots() {
- $('shots').innerHTML = S.shots.map((s, i) => `<div class="it" data-i="${i}"><span title="Double-click to rename">${esc(s.name)}</span><em>${i < 9 ? 'Alt ' + (i + 1) : ''}</em><b class="u" title="Update to the current camera">↻</b><b class="x" title="Delete">×</b></div>`).join('');
- $('shots').querySelectorAll('.it').forEach(el => {
-  const i = +el.dataset.i, sp = el.querySelector('span'), c = e => e.target.classList;
-  el.onclick = e => c(e).contains('x') ? (S.shots.splice(i, 1), renderShots(), commit()) : c(e).contains('u') ? (S.shots[i] = { ...shot(), name: S.shots[i].name }, commit()) : sp.isContentEditable || recall(i);
-  sp.ondblclick = () => { sp.contentEditable = 'true'; sp.focus(); getSelection().selectAllChildren(sp); };
-  sp.onblur = () => { sp.contentEditable = 'false'; S.shots[i].name = sp.textContent.trim() || S.shots[i].name; renderShots(); commit(); };
-  sp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); sp.blur(); } };
- });
-}
-$('addShot').onclick = () => { S.shots.push(shot()); renderShots(); commit(); };
+function renderShots() { ui.v++; }
+mount(Shots, { target: $('shotsPb'), props: { shots: () => S.shots, recall, add: () => { S.shots.push(shot()); renderShots(); commit(); },
+ update: i => { S.shots[i] = { ...shot(), name: S.shots[i].name }; commit(); }, del: i => { S.shots.splice(i, 1); renderShots(); commit(); },
+ rename: (i, n) => { if (S.shots[i]) S.shots[i].name = n || S.shots[i].name; renderShots(); commit(); } } });
+mount(Status, { target: $('status') });
 function recall(i) {
  const s = S.shots[i]; if (!s) return; const to = () => { Object.assign(S.cam, s.cam); applyCam(); sync(); camSettled(); commit(); };
  if (mode === 'render') { pcam.position.fromArray(s.pos); ctlC.target.fromArray(s.target); pcam.lookAt(ctlC.target); return to(); }
