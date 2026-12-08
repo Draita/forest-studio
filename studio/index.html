@@ -20,7 +20,7 @@
 <div id="app">
 <nav id="menu"><b class="logo">Fs</b>
  <div class="mn"><span>File</span><div><button id="newS">New empty scene</button><button id="load">Open scene… <kbd>Ctrl O</kbd></button><button id="save">Save scene <kbd>Ctrl S</kbd></button><hr><button id="imp" title="GLB/glTF models, or Megascans textures named *snow*/*bark*/*ice* with _Albedo/_Normal/_Roughness">Import model / textures…</button><hr><button id="snap">Export image <kbd>PNG</kbd></button></div></div>
- <div class="mn"><span>Edit</span><div><button id="undo">Undo <kbd>Ctrl Z</kbd></button><button id="redo">Redo <kbd>Ctrl Shift Z</kbd></button><hr><button id="mDup">Duplicate <kbd>Ctrl D</kbd></button><button id="mDel">Delete <kbd>X</kbd></button></div></div>
+ <div class="mn"><span>Edit</span><div><button id="undo">Undo <kbd>Ctrl Z</kbd></button><button id="redo">Redo <kbd>Ctrl Shift Z</kbd></button><hr><button id="mDup">Duplicate <kbd>Ctrl J</kbd></button><button id="mDesel">Deselect <kbd>Ctrl D</kbd></button><button id="mDel">Delete <kbd>Del</kbd></button></div></div>
  <div class="mn"><span>View</span><div><button class="vv" data-v="3d">3D view <kbd>1</kbd></button><button class="vv" data-v="top">Top view <kbd>2</kbd></button><button class="vv" data-v="split">Top + camera <kbd>3</kbd></button><button class="vv" data-v="cam">Camera view <kbd>0</kbd></button><hr><button id="mGuides">Composition guides</button></div></div>
  <div class="mn"><span>Render</span><div><button id="mRender2">Render <kbd>Ctrl Enter</kbd></button><button id="dnBtn">AI denoise now <kbd>N</kbd></button><button id="mStop">Stop / continue <kbd>Space</kbd></button><hr><button id="mCol">Colour / black &amp; white</button></div></div>
  <div class="mn"><span>Help</span><div><button id="mHelp">Tools and shortcuts</button></div></div>
@@ -34,7 +34,7 @@
 <section class="pn" id="pBrush" style="display:none"><h5 id="pBrushT">Brushes</h5><div class="pb"><div id="brushes"></div><div class="pf" id="bFoot"><button id="bNew" title="Create a new preset from the current settings">＋ New</button><button id="bSave" title="Save changes into this preset (built-in presets are saved as a copy)">Save</button><button id="bRen" title="Rename this preset">Rename</button><button id="bDel" title="Delete this preset (built-ins reset to default)">Delete</button></div></div></section>
 <section class="pn" id="pBS" style="display:none"><h5>Brush Settings <i id="bsT"></i></h5><div class="pb"><div id="bset"></div><div class="pf" id="bsFoot"></div></div></section>
 <section class="pn"><h5>Properties <i id="propT"></i></h5><div class="pb" id="props"></div></section>
-<section class="pn"><h5>Layers</h5><div class="pb"><div id="out"></div><div class="pf"><button id="lDup" title="Duplicate layer (Shift D)">Duplicate</button><button id="lDel" title="Delete layer (X)">Delete</button></div></div></section>
+<section class="pn"><h5>Layers</h5><div class="pb"><div id="out"></div><div class="pf"><button id="lDup" title="Duplicate layer (Ctrl J)">Duplicate</button><button id="lDel" title="Delete layer (Del)">Delete</button></div></div></section>
 <section class="pn"><h5>Shots</h5><div class="pb"><div id="shots"></div><div class="pf"><button id="addShot" title="Save the current camera framing">＋ Save shot</button></div></div></section>
 <section class="pn"><h5>Adjustments</h5><div class="pb" id="adj"></div></section>
 </aside>

@@ -978,14 +978,14 @@ $('mEdit').onclick = () => setMode('edit'); $('mRender').onclick = () => setMode
 document.querySelectorAll('#views button').forEach(b => b.onclick = () => { setView(b.dataset.v); select(sel); });
 $('undo').onclick = () => undo(-1); $('redo').onclick = () => undo(1);
 document.querySelectorAll('.vv').forEach(b => b.onclick = () => { setView(b.dataset.v); select(sel); });
-$('mDup').onclick = $('lDup').onclick = () => dup(sel); $('mDel').onclick = $('lDel').onclick = () => { del(sel); commit(); };
+$('mDesel').onclick = () => select(null); $('mDup').onclick = $('lDup').onclick = () => dup(sel); $('mDel').onclick = $('lDel').onclick = () => { del(sel); commit(); };
 $('mGuides').onclick = () => $('guide').click(); $('mRender2').onclick = () => setMode('render');
 $('newS').onclick = () => applyState({ s: {}, cam: SCENES['Return Home'].cam, objs: [] });
 $('mHelp').onclick = () => fail(`<b>Tools</b> (left strip)<br><kbd>V</kbd> move/select · <kbd>O</kbd> place trees, cover, figures · <kbd>Y</kbd> people and poses · <kbd>B</kbd> forest brush · <kbd>E</kbd> eraser · <kbd>U</kbd> sculpt hills · <kbd>P</kbd> trail pen · <kbd>I</kbd> focus picker · <kbd>C</kbd> camera<br>
-Every tool's settings sit in the bar at the top: drag a label sideways to change its value, like Photoshop. <kbd>[</kbd> <kbd>]</kbd> brush size, <kbd>Shift</kbd> <kbd>[</kbd> <kbd>]</kbd> hardness. Brush presets are in the Brushes panel on the right; <b>＋ New preset</b> saves your own.<br><br>
+Every tool's settings sit in the bar at the top: drag a label sideways to change its value, like Photoshop. <kbd>[</kbd> <kbd>]</kbd> brush size, <kbd>Shift</kbd> <kbd>[</kbd> <kbd>]</kbd> hardness, <kbd>Alt</kbd> flips paint/erase and raise/lower while held, <kbd>Shift</kbd>-drag a label for 10× steps, <kbd>Enter</kbd>/<kbd>Esc</kbd> accept/revert a typed value. Brush presets are in the Brushes panel on the right; <b>＋ New preset</b> saves your own.<br><br>
 <b>Views</b> <kbd>1</kbd> 3D · <kbd>2</kbd> top · <kbd>3</kbd> top + camera · <kbd>0</kbd> camera. In the top view drag the yellow rings to move the camera and its aim.<br>
 <b>Camera</b> <kbd>W A S D</kbd> fly, <kbd>Q</kbd>/<kbd>E</kbd> down/up, <kbd>Shift</kbd> faster, right-drag to look (3D view: middle-drag orbits, right-drag pans; left click only selects), wheel zooms the lens, <kbd>Ctrl</kbd>+wheel moves. <kbd>Alt 1-9</kbd> recalls shots.<br>
-<b>Edit</b> <kbd>G</kbd> <kbd>R</kbd> <kbd>S</kbd> move/rotate/scale · <kbd>Ctrl J</kbd> duplicate · <kbd>Ctrl D</kbd> deselect · <kbd>Del</kbd> delete · <kbd>Ctrl Z</kbd> undo · <kbd>Ctrl Shift Z</kbd> redo · <kbd>Space</kbd>-drag pan · <kbd>Ctrl +/-/0</kbd> zoom · <kbd>Ctrl S</kbd> save · <kbd>Ctrl O</kbd> open · <kbd>V</kbd> back to Move · <kbd>Esc</kbd> cancel<br>
+<b>Edit</b> <kbd>G</kbd> <kbd>R</kbd> <kbd>S</kbd> move/rotate/scale · <kbd>Ctrl J</kbd> duplicate · <kbd>Ctrl D</kbd> deselect · <kbd>Del</kbd>/<kbd>Backspace</kbd> delete · <kbd>Ctrl Z</kbd> undo (mid-stroke it takes the stroke back) · <kbd>Ctrl Shift Z</kbd> redo · <kbd>Space</kbd>-drag pan · <kbd>Ctrl +/-/0</kbd> zoom · <kbd>Ctrl S</kbd> save · <kbd>Ctrl O</kbd> open · <kbd>V</kbd> back to Move · <kbd>Esc</kbd> cancel<br>
 <b>Render</b> <kbd>Ctrl Enter</kbd> render / back to edit · <kbd>N</kbd> AI denoise now · <kbd>Space</kbd> stop / continue. The colour button in the render bar switches the finish between colour and black &amp; white.<br><br><span style="color:#8e8e8e">Click to close</span>`);
 const near = () => { const t = (active === pcam ? ctlC : active === tcam ? ctlT : ctlE).target; return [t.x, 0, t.z]; };
 
@@ -1011,30 +1011,30 @@ fetch('assets/manifest.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() :
  for (const [name, u] of Object.entries(m.models || {})) loadGLB('assets/' + (u.file ?? u)).then(g => addModel(name, g.scene), e => fail(`Could not load ${name}: ${e.message}`));
 }).catch(() => {});
 addEventListener('keydown', e => {
- if (e.target.closest?.('input,select,textarea,[contenteditable=true]')) return; const k = e.key.toLowerCase(), ctl = e.ctrlKey || e.metaKey;
- if (ctl && (k === 'z' || k === 'y')) { e.preventDefault(); return undo(k === 'y' || e.shiftKey ? 1 : -1); }
- if (ctl && { s: 1, o: 1, d: 1, j: 1, enter: 1 }[k]) { e.preventDefault(); return k === 'enter' ? setMode(mode === 'render' ? 'edit' : 'render') : k === 'j' ? mode === 'edit' && sel && dup(sel) : k === 'd' ? select(null) : $(k === 's' ? 'save' : 'load').click(); }
+ if (e.target.isContentEditable || e.target.closest?.('input,select,textarea,[contenteditable]')) return; const k = e.key.toLowerCase(), ctl = e.ctrlKey || e.metaKey, rp = e.repeat;
+ if (ctl && (k === 'z' || k === 'y')) { e.preventDefault(); if (tool?.on) { const h0 = hi; cancelStroke(); if (hi === h0) return; } return undo(k === 'y' || e.shiftKey ? 1 : -1); } // mid-stroke: finish it, then undo takes it back
+ if (ctl && { s: 1, o: 1, d: 1, j: 1, enter: 1 }[k]) { e.preventDefault(); if (rp) return; return k === 'enter' ? setMode(mode === 'render' ? 'edit' : 'render') : k === 'j' ? mode === 'edit' && sel && dup(sel) : k === 'd' ? select(null) : $(k === 's' ? 'save' : 'load').click(); }
  if (ctl && (k === '0' || k === '=' || k === '+' || k === '-')) { e.preventDefault(); if (mode === 'render') { k === '0' ? rViewReset() : (rz = Math.min(16, Math.max(1, rz * (k === '-' ? 1 / 1.25 : 1.25))), rz === 1 && (rt = [0, 0]), rView()); } else if (k !== '0') { S.cam.focal = Math.round(Math.max(14, Math.min(300, S.cam.focal * (k === '-' ? 1 / 1.15 : 1.15)))); applyCam(); sync(); commit(); } return; }
  if (k === ' ' && mode === 'edit' && !e.repeat) { e.preventDefault(); return spacePan(true); }
  if (e.altKey && k >= '1' && k <= '9') { e.preventDefault(); return recall(+k - 1); }
  if (mode === 'render' && (k === 'n' || k === ' ')) { e.preventDefault(); return k === 'n' ? denoiseNow() : stopToggle(); }
- if ((k === '[' || k === ']') && ['brush', 'erase', 'sculpt'].includes(curTool)) { const b = curTool === 'erase' ? B.paint : br(), up = k === ']'; e.shiftKey ? b.hard = Math.max(0, Math.min(100, b.hard + (up ? 10 : -10))) : b.size = +Math.max(1, Math.min(80, b.size * (up ? 1.15 : 1 / 1.15))).toFixed(1); if (tool?.at) ringAt(tool.at); return optsUI(); }
- if (tool?.type === 'place' && k === 'r' && !ctl) { tool.rot += Math.PI / 4; tool.ghost.rotation.y = tool.rot; return; }
+ if ((e.code === 'BracketLeft' || e.code === 'BracketRight') && !ctl && mode === 'edit' && ['brush', 'erase', 'sculpt'].includes(curTool)) { e.preventDefault(); const b = curTool === 'erase' ? B.paint : br(), up = e.code === 'BracketRight'; e.shiftKey ? b.hard = Math.max(0, Math.min(100, b.hard + (up ? 10 : -10))) : b.size = +Math.max(1, Math.min(80, b.size * (up ? 1.15 : 1 / 1.15))).toFixed(1); if (tool?.at) ringAt(tool.at); bsGui?.controllersRecursive().forEach(c => c.updateDisplay()); return optsUI(); } // e.code: Shift turns [ into {
+ if (tool?.type === 'place' && k === 'r' && !ctl) { if (rp) return; tool.rot += Math.PI / 4; tool.ghost.rotation.y = tool.rot; return; }
  if (e.key === 'F12') { e.preventDefault(); setMode('render'); }
  else if (e.key === 'Escape') tool?.on ? cancelStroke() : tool && (tool.type === 'focus' || tool.type === 'draw' && tool.target) ? endTool() : tool ? select(null) : mode === 'render' ? setMode('edit') : select(null);
  else if (k === 'shift') keys.add(k);
  else if (k.length === 1 && 'wasdqe'.includes(k) && !ctl && flyable()) { keys.add(k); e.preventDefault(); }
  else if (mode !== 'edit') return;
  else if ('1230'.includes(k) && k.length === 1) { setView({ 1: '3d', 2: 'top', 3: 'split', 0: 'cam' }[k]); select(sel); }
- else if (!ctl && !e.altKey && k === 'h') { EV.on = !EV.on; evApply(); }
- else if (!ctl && !e.altKey && { v: 1, o: 1, y: 1, b: 1, e: 1, u: 1, p: 1, t: 1, i: 1, c: 1 }[k]) setTool({ v: 'move', o: 'place', y: 'people', b: 'brush', e: 'erase', u: 'sculpt', p: 'trail', t: 'trail', i: 'focus', c: 'cam' }[k]);
+ else if (!ctl && !e.altKey && k === 'h') { if (rp) return; EV.on = !EV.on; evApply(); }
+ else if (!ctl && !e.altKey && { v: 1, o: 1, y: 1, b: 1, e: 1, u: 1, p: 1, t: 1, i: 1, c: 1 }[k]) rp || setTool({ v: 'move', o: 'place', y: 'people', b: 'brush', e: 'erase', u: 'sculpt', p: 'trail', t: 'trail', i: 'focus', c: 'cam' }[k]);
  else if (k === 'g' || k === 'r' || k === 's') { tc.setMode({ g: 'translate', r: 'rotate', s: 'scale' }[k]); tc.showY = tc.camera !== tcam || tc.mode !== 'translate'; optsUI(); }
- else if (k === 'x' || e.key === 'Delete' || e.key === 'Backspace') { if (sel && sel !== pcam) { del(sel); commit(); } }
- else if (k === 'd' && e.shiftKey) dup(sel);
+ else if (k === 'x' || e.key === 'Delete' || e.key === 'Backspace') { if (!rp && sel && sel !== pcam) { del(sel); commit(); } }
+ else if (k === 'd' && e.shiftKey) rp || dup(sel);
  else if (k === 'f' && sel && sel !== pcam) { const { x, z } = sel.position; if (active === ecam) ctlE.target.copy(sel.position); else if (active === tcam) { ctlT.target.set(x, 0, z); tcam.position.set(x, 600, z); } }
 });
-addEventListener('keyup', e => { if (e.key === ' ') spacePan(false); keys.delete(e.key.toLowerCase()); if (flying && ![...'wasdqe'].some(c => keys.has(c))) flyEnd(); });
-addEventListener('blur', () => { spacePan(false); keys.clear(); if (flying) flyEnd(); });
+addEventListener('keyup', e => { if (e.key === ' ' && panK && e.target.tagName === 'BUTTON') e.preventDefault(); if (e.key === ' ') spacePan(false); if (e.key === 'Alt' && tool?.alt) tool.alt = false; keys.delete(e.key.toLowerCase()); if (flying && ![...'wasdqe'].some(c => keys.has(c))) flyEnd(); });
+addEventListener('blur', () => { spacePan(false); if (tool?.alt) tool.alt = false; keys.clear(); if (flying) flyEnd(); });
 
 // ---------- undo / redo: JSON snapshots, restored by diff so only changed objects rebuild ----------
 let hist = [], hi = -1;
@@ -1179,12 +1179,12 @@ const brushLook = b => { const d = KIND[b.kind].p, q = { ...Object.fromEntries(L
 const brushFrom = o => { const p = o.userData.p, k = o.userData.kind, b = { ...structuredClone(B.paint.kind === k ? B.paint : BRUSHES.find(x => x.kind === k)), ...Object.fromEntries(LOOK[k].map(q => [q, p[q]])) }; if (k === 'trees') { b.species = p.preset; delete b.preset; } return b; };
 function startBrush(tn) {
  const s = sel?.userData, t = tn === 'brush' && s?.p.pts && s.kind === B.paint.kind ? sel : null;
- begin({ type: tn === 'sculpt' ? 'sculpt' : 'paint', erase: tn === 'erase', target: t, dirty: new Set() }, tn, { brush: 'Drag to paint · Alt-drag erases · [ ] brush size · Shift [ ] hardness', erase: 'Drag to erase painted trees and ground cover', sculpt: 'Drag to sculpt the snow · hold to build up · Alt inverts · [ ] size' }[tn]);
+ begin({ type: tn === 'sculpt' ? 'sculpt' : 'paint', erase: tn === 'erase', target: t, dirty: new Set() }, tn, { brush: 'Drag to paint · Alt-drag erases · [ ] brush size · Shift [ ] hardness', erase: 'Drag to erase painted trees and ground cover · Alt-drag paints · [ ] size', sculpt: 'Drag to sculpt the snow · hold to build up · Alt inverts · [ ] size' }[tn]);
  tools.add(brush);
 }
 const soon = () => tool.pt ??= setTimeout(() => { if (!tool) return; tool.pt = null; tool.dirty.forEach(build); tool.dirty.clear(); }, 120); // throttled rebuild while dragging
 function brushAt(v) {
- const b = B.paint, erase = tool.erase || tool.alt;
+ const b = B.paint, erase = !!tool.erase !== !!tool.alt; // Alt flips paint <-> erase, as in Photoshop
  if (erase) {
   const what = tool.erase ? ER.what : b.kind === 'trees' ? 'Trees' : 'Cover';
   for (const o of objs.children) {
@@ -1233,10 +1233,11 @@ const ringAt = g => setLine(brush, [...Array(65)].map((_, i) => { const a = i / 
 const mk = (tag, props = {}, kids = []) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 // Photoshop scrubby field: drag the label sideways or type a value
 function num(label, o, k, min, max, step, unit = '', cb) {
- const i = mk('input', { type: 'number', min, max, step, value: o[k] }), l = mk('label', { className: 'sc', textContent: label, title: 'Drag sideways to change' });
+ const i = mk('input', { type: 'number', min, max, step, value: o[k] }), l = mk('label', { className: 'sc', textContent: label, title: 'Drag sideways to change · Shift = 10× faster' });
  const set = v => { v = Math.min(max, Math.max(min, Math.round(v / step) * step)); o[k] = +v.toFixed(4); i.value = +v.toFixed(3); cb?.(o[k]); };
- i.onchange = () => set(+i.value);
- l.onpointerdown = e => { l.setPointerCapture(e.pointerId); const x0 = e.clientX, v0 = +o[k]; l.onpointermove = m => set(v0 + Math.round((m.clientX - x0) / 3) * step); l.onpointerup = () => l.onpointermove = null; };
+ i.onchange = () => isFinite(parseFloat(i.value)) ? set(+i.value) : i.value = o[k];
+ i.onkeydown = e => { if (e.key === 'Enter') { i.onchange(); i.blur(); } else if (e.key === 'Escape') { i.value = +(+o[k]).toFixed(3); i.blur(); } };
+ l.onpointerdown = e => { l.setPointerCapture(e.pointerId); let x = e.clientX, v = +o[k]; l.onpointermove = m => { v += (m.clientX - x) / 3 * step * (m.shiftKey ? 10 : 1); x = m.clientX; set(v); }; l.onpointerup = l.onpointercancel = () => l.onpointermove = null; }; // Shift = 10x
  return mk('span', { className: 'f' }, [l, i, unit ? mk('em', { textContent: unit }) : '']);
 }
 function choose(label, o, k, opts, cb) { const sl = mk('select'); opts.forEach(v => sl.append(mk('option', { value: v, textContent: v }))); sl.value = o[k]; sl.onchange = () => { o[k] = sl.value; cb?.(o[k]); }; return mk('span', { className: 'f' }, [label ? mk('label', { textContent: label }) : '', sl]); }
@@ -1328,7 +1329,7 @@ const TNAME = { move: 'Move', place: 'Place', people: 'People', brush: 'Forest b
 function optsUI() {
  const t = curTool, O = $('optL'), add = (...e) => O.append(...e), b = br(), re = () => { if (tool) tool.target = null; renderBrushes(t === 'people' ? 'people' : 'brush'); };
  O.innerHTML = ''; add(mk('span', { className: 'ti', innerHTML: document.querySelector(`#tools [data-t="${t}"]`).innerHTML + TNAME[t] }));
- if (t === 'move') add(grp(...[['translate', 'Move', 'G'], ['rotate', 'Rotate', 'R'], ['scale', 'Scale', 'S']].map(([m, l, k]) => btn(l, () => { tc.setMode(m); tc.showY = tc.camera !== tcam || m !== 'translate'; optsUI(); }, tc.mode === m, k))), btn('Duplicate', () => dup(sel), 0, 'Shift D'), btn('Delete', () => { del(sel); commit(); }, 0, 'X'), dim(sel ? 'Drag the gizmo, or use the Properties panel' : 'Click an object or a layer to select it'));
+ if (t === 'move') add(grp(...[['translate', 'Move', 'G'], ['rotate', 'Rotate', 'R'], ['scale', 'Scale', 'S']].map(([m, l, k]) => btn(l, () => { tc.setMode(m); tc.showY = tc.camera !== tcam || m !== 'translate'; optsUI(); }, tc.mode === m, k))), btn('Duplicate', () => dup(sel), 0, 'Ctrl J'), btn('Delete', () => { del(sel); commit(); }, 0, 'Del'), dim(sel ? 'Drag the gizmo, or use the Properties panel' : 'Click an object or a layer to select it'));
  if (t === 'place') { add(choose('Preset', { v: B.place.name }, 'v', BRUSHES.filter(x => x.kind === 'place').map(x => x.name), v => useBrush(BRUSHES.find(x => x.name === v))), ...(MODELS.size ? [choose('Model', { m: '' }, 'm', ['', ...MODELS.keys()], v => v && startPlace('model', { asset: v }, Math.PI))] : []), dim('Click in any view · R turns it · V to stop')); }
  if (t === 'people') add(choose('Arrangement', PP, 'variant', Object.keys(GROUPS), () => setTool('people')), num('Size', PP, 'scale', .5, 1.3, .01, '×', () => setTool('people')), num('Clothing darkness', PP, 'tone', 0, 1, .05, '', () => setTool('people')), mk('span', { className: 'd', textContent: '|' }), choose('Single', PP, 'who', PEOPLE), choose('', PP, 'pose', POSES), btn('Place one', () => startPlace('person', { who: PP.who, pose: PP.pose, tone: PP.tone }, Math.PI)));
  if (t === 'brush' || t === 'sculpt' || t === 'move' && painted(sel)) {
@@ -1415,7 +1416,7 @@ frame.addEventListener('pointermove', e => {
  else if (drag) { const v = drag.type === 'cam' ? pcam.position : ctlC.target; v.set(g.x, g.y + v.y - Ht(v.x, v.z), g.z); pcam.lookAt(ctlC.target); dirty('cam'); }
  else if (tool.type === 'place') { tool.ghost.position.copy(g); tool.ghost.visible = true; }
  else if (tool.type === 'draw' && tool.on && g.distanceTo(tool.pts.at(-1)) > .4) { tool.pts.push(g); setLine(preview, tool.pts.map(v => v.clone().setY(v.y + .1))); }
- else if (tool.type === 'paint' || tool.type === 'sculpt') { ringAt(g); tool.at = g; if (tool.on && tool.type === 'paint') brushAt(g); }
+ else if (tool.type === 'paint' || tool.type === 'sculpt') { tool.alt = e.altKey; ringAt(g); tool.at = g; if (tool.on && tool.type === 'paint') brushAt(g); }
 });
 let stT = 0, panK = false; const PANL = new Map();
 function spacePan(on) { if (panK === on) return; panK = on; for (const c of [ctlE, ctlT]) on ? (PANL.set(c, c.mouseButtons.LEFT), c.mouseButtons.LEFT = THREE.MOUSE.PAN) : PANL.has(c) && (c.mouseButtons.LEFT = PANL.get(c)); frame.style.cursor = on ? 'grab' : ''; }
