@@ -9,3 +9,11 @@
 - rock_boulder_dry_nor_gl_1k.jpg: unknown (cc0, https://polyhaven.com/a/rock_boulder_dry)
 - rock_boulder_dry_arm_1k.jpg: unknown (cc0, https://polyhaven.com/a/rock_boulder_dry)
 - rock shape method (src/gen/props.js rockGeo) adapted from infinigen BoulderFactory (BSD-3-Clause, https://github.com/princeton-vl/infinigen)
+
+## Winter person (assets/people/winter_stand.glb, winter_walk.glb)
+Built with Blender 5.0 + MPFB 2.0.13 (MakeHuman plugin, GPL-3.0 code; MakeHuman models and their output are CC0, https://extensions.blender.org/add-ons/mpfb/). Parka, coat skirt and scarf are procedural (tools/winter_person/build.py). MakeHuman assets used, from http://static.makehumancommunity.org/assets/assetpacks.html:
+- MPFB base mesh and default rig: CC0 (makehuman system)
+- skin middleage_caucasian_male, eyebrow001, eyes low-poly, clothes male_worksuit01 (trousers only): CC0, MakeHuman system assets pack (makehuman_system_assets_cc0.zip)
+- toigo_gloves_short: CC0, by toigo, Gloves 01 pack (gloves01_cc0.zip)
+- mindfront_knitted_hat_01: CC-BY, by Mindfront, Hats 03 pack (hats03_cc-by.zip)
+- punkduck_winter_boots: CC-BY, by punkduck, Shoes 03 pack (shoes03_ccby.zip)
