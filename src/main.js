@@ -773,7 +773,7 @@ $('frame').addEventListener('pointerup', e => {
  let o = ray.intersectObjects(objs.children, true)[0]?.object; while (o && o.parent !== objs) o = o.parent; select(o || null);
 });
 function select(o) {
- const pv = PLK.includes(sel?.userData?.kind); sel = o; o && mode === 'edit' && !tool && !(o === pcam && active === pcam) ? tc.attach(o) : tc.detach(); outline(); objPanel(); if (curTool === 'move' && (pv || PLK.includes(o?.userData?.kind))) { if (painted(o)) B.paint = brushFrom(o); toolUI(); } else if (curTool === 'brush' && isBL(o)) bsUI(); refreshMarks(); if (!tool && mode === 'edit') hint(selHint());
+ const pv = PLK.includes(sel?.userData?.kind) || !!charOf(sel); sel = o; o && mode === 'edit' && !tool && !(o === pcam && active === pcam) ? tc.attach(o) : tc.detach(); outline(); objPanel(); if (curTool === 'move' && (pv || PLK.includes(o?.userData?.kind) || charOf(o))) { if (painted(o)) B.paint = brushFrom(o); toolUI(); } else if (curTool === 'brush' && isBL(o)) bsUI(); refreshMarks(); if (!tool && mode === 'edit') hint(selHint());
 }
 // Layers panel: newest on top, eye toggles visibility, double-click renames
 const ICON = { trees: '♣', figure: '♟', person: '♟', group: '⚇', scatter: '⁂', trail: '∴', prop: '⌂', model: '◆', render: '◫' }, EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></svg>';
@@ -989,12 +989,12 @@ const near = () => { const t = (active === pcam ? ctlC : active === tcam ? ctlT 
 // import: models become Model objects; texture slot from the file name, channel from the Megascans suffix
 const gltf = new GLTFLoader();
 // stand it on the ground; scans without normals (e.g. Meshy) get smooth ones
-function addModel(name, root) { root.traverse(c => { if (c.isMesh && !c.geometry.attributes.normal) { c.geometry.computeVertexNormals(); c.material.flatShading = false; } if (c.isMesh && !c.material.map) c.material.color.set('#4a4642'); }); root.updateMatrixWorld(true); root.position.y -= new THREE.Box3().setFromObject(root).min.y; MODELS.set(name, root); RIGS.delete('asset:' + name); for (const k of PMESH.keys()) k.startsWith('asset:' + name + '|') && PMESH.delete(k); objs.children.filter(o => o.userData.p?.asset === name).forEach(build); }
+function addModel(name, root) { root.traverse(c => { if (c.isMesh && !c.geometry.attributes.normal) { c.geometry.computeVertexNormals(); c.material.flatShading = false; } if (c.isMesh && !c.material.map) c.material.color.set('#4a4642'); }); root.updateMatrixWorld(true); root.position.y -= new THREE.Box3().setFromObject(root).min.y; MODELS.set(name, root); RIGS.delete('asset:' + name); for (const k of PMESH.keys()) k.startsWith('asset:' + name + '|') && PMESH.delete(k); objs.children.filter(o => o.userData.p?.asset === name).forEach(build); if (curTool === 'people' || charOf(sel)) toolUI(); }
 async function importFiles(files) {
  const skip = [];
  for (const f of files) {
   const n = f.name.toLowerCase();
-  if (/\.(glb|gltf)$/.test(n)) { const g = await gltf.parseAsync(await f.arrayBuffer(), ''); addModel(f.name, g.scene); const st = await modelPose(f.name); if (st) startPlace('model', st, Math.PI); continue; }
+  if (/\.(glb|gltf)$/.test(n)) { const buf = await f.arrayBuffer(); keepModel(f.name, buf.slice(0)); const g = await gltf.parseAsync(buf, ''); addModel(f.name, g.scene); const st = await modelPose(f.name); if (st) { if (modelRig(f.name)) { Object.assign(PP, { who: '@' + f.name, pose: st.pose, mirror: st.mirror, scale: st.scale }); setTool('people'); } else startPlace('model', st, Math.PI); } continue; }
   const slot = /snow/.test(n) ? 'snow' : /bark|trunk|wood/.test(n) ? 'bark' : /ice|frost|frozen/.test(n) ? 'ice' : null, ch = /normal|nrm/.test(n) ? 'normalMap' : /rough/.test(n) ? 'roughnessMap' : /albedo|basecolor|base_color|diffuse|color/.test(n) ? 'map' : null;
   slot && ch ? setTex(slot, ch, URL.createObjectURL(f)) : skip.push(f.name);
  }
@@ -1002,7 +1002,44 @@ async function importFiles(files) {
 }
 $('imp').onclick = () => $('impF').click(); $('impF').onchange = e => { importFiles([...e.target.files]); e.target.value = ''; };
 $('main').addEventListener('dragover', e => e.preventDefault()); $('main').addEventListener('drop', e => { e.preventDefault(); importFiles([...e.dataTransfer.files]); });
+// imported models stay in this browser (IndexedDB, newest 12), so they come back after a reload and in Recent
+const MDB = new Promise(r => { try { const q = indexedDB.open('fs-models', 1); q.onupgradeneeded = () => q.result.createObjectStore('m'); q.onsuccess = () => r(q.result); q.onerror = () => r(null); } catch { r(null); } });
+const mdb = async (mode, fn) => { const d = await MDB; if (!d) return; return new Promise((ok, no) => { const t = d.transaction('m', mode), q = fn(t.objectStore('m')); t.oncomplete = () => ok(q?.result); t.onerror = () => no(t.error); }); };
+async function keepModel(name, buf) {
+ try { await mdb('readwrite', st => st.put({ buf, t: Date.now() }, name)); const ks = await mdb('readonly', st => st.getAllKeys()), vs = await mdb('readonly', st => st.getAll());
+  const old = ks.map((k, i) => [k, vs[i].t]).sort((a, b) => b[1] - a[1]).slice(12); if (old.length) await mdb('readwrite', st => old.forEach(([k]) => st.delete(k))); } catch (e) { console.warn('could not keep model', e); }
+}
+mdb('readonly', st => st.getAllKeys()).then(async ks => { for (const k of ks ?? []) { if (MODELS.has(k)) continue; const v = await mdb('readonly', st => st.get(k)); try { addModel(k, (await gltf.parseAsync(v.buf, '')).scene); } catch { } } });
+// recently placed people and models (figure + pose), newest first
+let RECENT = JSON.parse(localStorage.getItem('fs-recent') || '[]');
+// People panel view, like Photoshop's Brushes panel: thumbnail size / list, folded groups, search
+const PV = Object.assign({ view: 'large', fold: {}, q: '' }, JSON.parse(localStorage.getItem('fs-pview') || '{}')), pvSave = () => localStorage.setItem('fs-pview', JSON.stringify({ view: PV.view, fold: PV.fold }));
+function addRecent(kind, p) {
+ const r = kind === 'person' ? { who: p.who, pose: p.pose, mirror: !!p.mirror, tone: p.tone ?? 0 } : { who: '@' + p.asset, pose: p.pose ?? '', mirror: !!p.mirror, scale: p.scale ?? 1 }, k = r.who + '|' + r.pose + '|' + r.mirror;
+ RECENT = [r, ...RECENT.filter(x => x.who + '|' + x.pose + '|' + x.mirror !== k)].slice(0, 8); localStorage.setItem('fs-recent', JSON.stringify(RECENT));
+}
+// characters: the bundled people plus every imported model with a skeleton we can pose ('@' + file name)
+const charOf = o => o && (o.userData?.kind === 'person' || o.userData?.kind === 'model' && modelRig(o.userData.p.asset)) ? o : null;
+const figures = () => [...FIG, ...[...MODELS.keys()].filter(n => modelRig(n)).map(n => ['@' + n, n.replace(/\.(glb|gltf)$/i, '')])];
+const modelScale = a => { const h = modelRig(a)?.height ?? 1.75; return h > .5 && h < 2.4 ? 1 : +(1.75 / h).toFixed(4); };
+const poseName = id => poseLib()?.poses.find(q => q.id === id)?.name ?? (id ? id : 'As modelled');
+// what the People tool places next
+function placePP() {
+ if (PP.who.startsWith('@')) { const a = PP.who.slice(1); if (!modelRig(a)) PP.who = 'woman'; else return startPlace('model', { asset: a, pose: PP.pose, mirror: PP.mirror, scale: PP.scale ?? modelScale(a) }, Math.PI); }
+ startPlace('person', { who: PP.who, pose: PP.pose || 'stand', mirror: PP.mirror, tone: PP.tone }, Math.PI);
+}
+// the People panel and [ ] act on the selected character: pose, mirror and (people) figure change at once, one undo step each
+function setChar(o, s) { const p = o.userData.p; if (s.who && o.userData.kind === 'person' && !s.who.startsWith('@')) p.who = s.who; if ('pose' in s) p.pose = s.pose; if ('mirror' in s) p.mirror = s.mirror; build(o); commit(); objPanel(); }
+function stepPose(d) {
+ const L = poseLib(); if (!L) return; const P = [...new Set(L.poses.map(q => q.cat))].flatMap(c => L.poses.filter(q => q.cat === c)); // the panel's order
+ const T = curTool === 'move' ? charOf(sel) : null, cur = T ? T.userData.p.pose : PP.pose, i = P.findIndex(q => q.id === cur), q = P[(i + d + P.length) % P.length];
+ if (T) setChar(T, { pose: q.id }); else { PP.pose = q.id; setTool('people'); } renderBrushes('people'); hint(q.name);
+}
 // ---------- pose dialog glue ----------
+async function ppDialog() {
+ const a = PP.who.startsWith('@') && PP.who.slice(1), s = a ? await modelPose(a, { pose: PP.pose, mirror: PP.mirror, scale: PP.scale }) : await personPose(PP);
+ if (!s) return; Object.assign(PP, a ? { pose: s.pose, mirror: s.mirror, scale: s.scale } : s); setTool('people'); renderBrushes('people');
+}
 const FIG = [['woman', 'Woman'], ['man', 'Man'], ['child', 'Child']];
 const personPose = (p, change) => poseDialog({ title: 'Pose — Person', state: { who: whoOf(p.who), pose: p.pose, mirror: !!p.mirror, tone: p.tone ?? 0 }, figures: FIG, tone: true, change,
  preview: s => meshGroup(personMeshes(s.who, s.pose, s.mirror), s.tone) });
@@ -1035,6 +1072,7 @@ addEventListener('keydown', e => {
  if (k === ' ' && mode === 'edit' && !e.repeat) { e.preventDefault(); return spacePan(true); }
  if (e.altKey && k >= '1' && k <= '9') { e.preventDefault(); return recall(+k - 1); }
  if (mode === 'render' && (k === 'n' || k === ' ')) { e.preventDefault(); return k === 'n' ? denoiseNow() : stopToggle(); }
+ if ((e.code === 'BracketLeft' || e.code === 'BracketRight') && !ctl && mode === 'edit' && (curTool === 'people' || curTool === 'move' && charOf(sel))) { e.preventDefault(); return stepPose(e.code === 'BracketRight' ? 1 : -1); }
  if ((e.code === 'BracketLeft' || e.code === 'BracketRight') && !ctl && mode === 'edit' && ['brush', 'erase', 'sculpt'].includes(curTool)) { e.preventDefault(); const b = curTool === 'erase' ? B.paint : br(), up = e.code === 'BracketRight'; e.shiftKey ? b.hard = Math.max(0, Math.min(100, b.hard + (up ? 10 : -10))) : b.size = +Math.max(1, Math.min(80, b.size * (up ? 1.15 : 1 / 1.15))).toFixed(1); if (tool?.at) ringAt(tool.at); bsGui?.controllersRecursive().forEach(c => c.updateDisplay()); return optsUI(); } // e.code: Shift turns [ into {
  if (tool?.type === 'place' && k === 'r' && !ctl) { if (rp) return; tool.rot += Math.PI / 4; tool.ghost.rotation.y = tool.rot; return; }
  if (e.key === 'F12') { e.preventDefault(); setMode('render'); }
@@ -1122,12 +1160,13 @@ function endTool() {
 function begin(t, tn, h) { endTool(); if (mode !== 'edit') setMode('edit'); tool = t; curTool = tn; toolUI(); hint(h); }
 // click-to-place: a half-transparent copy follows the snow under the pointer
 function startPlace(kind, p, rot = 0) {
- begin({ type: 'place', kind, p, rot }, kind === 'person' ? 'people' : 'place', 'Click to place · R turns the next one 45° · Space-drag pans · V to stop');
+ begin({ type: 'place', kind, p, rot }, kind === 'person' || kind === 'model' && modelRig(p.asset) ? 'people' : 'place', 'Click to place · R turns the next one 45° · Space-drag pans · V to stop');
  const g = tool.ghost = new THREE.Group(); g.userData = { kind, p: { ...KIND[kind].p, ...p } }; g.rotation.y = rot; g.visible = false; g.position.set(...near()); ground(g); scene.add(g); build(g);
  if (kind !== 'model') g.traverse(c => c.material && (c.material = Object.assign(c.material.clone(), { transparent: true, opacity: .5, depthWrite: false }))); // own copies: people/trees share materials with every placed copy
 }
 function placeAt(v, more) {
  const { kind, p, rot } = tool, o = addObj(kind, structuredClone(p), [v.x, 0, v.z], rot);
+ if (kind === 'person' || kind === 'model' && modelRig(p.asset)) addRecent(kind, p);
  if (KIND[kind].p.seed !== undefined) tool.p = { ...p, seed: 1 + Math.random() * 998 | 0 };
  select(o); commit();
 }
@@ -1319,13 +1358,54 @@ function newBR(src = br(), ask = 'Name for the new brush preset') {
 }
 function useBrush(b) { if (b.kind === 'place') { B.place = structuredClone(b); return setTool('place'); } const tn = b.kind === 'sculpt' ? 'sculpt' : 'brush'; B[tn === 'sculpt' ? 'sculpt' : 'paint'] = structuredClone(b); if (curTool !== tn) setTool(tn); else { if (tool) tool.target = null; toolUI(); } }
 function renderBrushes(which) {
- $('bFoot').style.display = which === 'people' ? 'none' : ''; $('pBS').style.display = which === 'people' ? 'none' : '';
+ $('bFoot').style.display = which === 'people' ? 'none' : ''; $('pFoot').style.display = $('pMenu').style.display = which === 'people' ? '' : 'none'; $('brushes').className = which === 'people' ? 'pv-' + PV.view : ''; $('pBS').style.display = which === 'people' ? 'none' : '';
  if (which !== 'people') { renderGrid(); ['bSave', 'bRen', 'bDel'].forEach(i => $(i).style.display = applyMode() ? 'none' : ''); if (applyMode()) return $('pBS').style.display = 'none'; return bsUI(); }
  const el = $('brushes'); el.innerHTML = '';
- const L = poseLib(), go = () => { setTool('people'); renderBrushes('people'); };
- el.append(mk('div', { className: 'pfig' }, PEOPLE.map(w => { const b = mk('button', { className: PP.who === w ? 'on' : '', textContent: w[0].toUpperCase() + w.slice(1) }); b.onclick = () => { PP.who = w; go(); }; return b; })));
- for (const q of L?.poses ?? []) { const cv = mk('canvas', { width: 128, height: 128 }), t = mk('div', { className: 'bt' + (PP.pose === q.id ? ' on' : ''), title: `${q.name} · ${q.cat}` }, [cv, mk('span', { textContent: q.name })]); drawPose(cv, q.id, { mirror: PP.mirror }); t.onclick = () => { PP.pose = q.id; go(); }; t.ondblclick = () => personPose(PP).then(s => s && (Object.assign(PP, s), go())); el.append(t); }
+ const L = poseLib(), T = curTool === 'move' ? charOf(sel) : null, tp = T?.userData.p;
+ const cur = T ? { who: T.userData.kind === 'model' ? '@' + tp.asset : tp.who, pose: tp.pose ?? '', mirror: !!tp.mirror } : PP;
+ const set = st => { if (T) setChar(T, st); else { Object.assign(PP, st); setTool('people'); } renderBrushes('people'); };
+ const head = el.appendChild(mk('div', { className: 'phead' })), row = (cls, kids) => head.appendChild(mk('div', { className: 'prow ' + cls }, kids)), b = (t, on, fn, title = '') => { const x = mk('button', { className: on ? 'on' : '', textContent: t, title }); x.onclick = fn; return x; };
+ const sr = mk('input', { type: 'search', placeholder: 'Search poses', value: PV.q, spellcheck: false }); row('psrch', [sr]);
+ // figure: a segmented control, as in Photoshop's options bar; imported rigs join the bundled people
+ const figs = T ? (T.userData.kind === 'person' ? FIG : []) : figures();
+ if (figs.length) row('pfig', figs.map(([w, n]) => b(n, cur.who === w, () => set({ who: w, ...(w.startsWith('@') && !cur.who.startsWith('@') && { scale: modelScale(w.slice(1)) }) }), w.startsWith('@') ? n + ' (imported)' : n)));
+ if (!T) { // recently used figure + pose, like Photoshop's recent brushes strip
+  const rc = RECENT.filter(r => !r.who.startsWith('@') || modelRig(r.who.slice(1)));
+  if (L && rc.length) row('prec', [mk('em', { textContent: 'Recent' }), ...rc.map(r => { const cv = mk('canvas', { width: 64, height: 64 }), fig = figures().find(f => f[0] === r.who)?.[1] ?? r.who.replace(/^@/, ''), t = mk('div', { className: 'rc' + (r.who === cur.who && r.pose === cur.pose && r.mirror === !!cur.mirror ? ' on' : ''), title: `${fig} · ${poseName(r.pose)}${r.mirror ? ' · mirrored' : ''}` }, [cv]); drawPose(cv, r.pose, { mirror: r.mirror }); t.onclick = () => set({ ...r }); return t; })]);
+ }
+ // poses in folders by category: click folds, Alt-click folds them all
+ const cats = [...new Set((L?.poses ?? []).map(q => q.cat))];
+ for (const c of cats) {
+  const qs = L.poses.filter(q => q.cat === c), hd = mk('div', { className: 'pgrp' + (PV.fold[c] ? ' closed' : ''), title: 'Click to open or close · Alt-click: all groups' }, [mk('span', { textContent: c }), mk('i', { textContent: qs.length })]);
+  hd.dataset.c = c; hd.onclick = e => { const v = !PV.fold[c]; (e.altKey ? cats : [c]).forEach(k => PV.fold[k] = v); pvSave(); renderBrushes('people'); }; el.append(hd);
+  for (const q of qs) { const cv = mk('canvas', { width: 128, height: 128 }), t = mk('div', { className: 'bt' + (cur.pose === q.id ? ' on' : ''), title: `${q.name} · ${q.cat}${T ? ' · click applies it to ' + sel.name : ''} · double-click: pose browser` }, [cv, mk('span', { textContent: q.name })]); Object.assign(t.dataset, { p: q.id, c, n: (q.name + ' ' + c).toLowerCase() }); drawPose(cv, q.id, { mirror: cur.mirror }); t.onclick = () => set({ pose: q.id }); t.ondblclick = () => T ? editPose(T) : ppDialog(); el.append(t); }
+ }
+ const none = el.appendChild(mk('div', { className: 'pnone', textContent: 'No poses match' }));
+ const filt = () => { const q = sr.value.trim().toLowerCase(); PV.q = sr.value;
+  el.querySelectorAll('.bt[data-p]').forEach(t => t.style.display = (q ? t.dataset.n.includes(q) : !PV.fold[t.dataset.c]) ? '' : 'none');
+  el.querySelectorAll('.pgrp').forEach(g => g.style.display = !q || el.querySelector(`.bt[data-c="${g.dataset.c}"]:not([style*="none"])`) ? '' : 'none'); none.style.display = q && !el.querySelector('.bt[data-p]:not([style*="none"])') ? '' : 'none'; };
+ sr.oninput = filt; sr.onkeydown = e => { e.stopPropagation(); if (e.key === 'Escape') { sr.value = ''; filt(); sr.blur(); } }; filt();
+ // footer, Photoshop-style icon buttons
+ const F = $('pFoot'); F.innerHTML = '';
+ const fb = (t, title, fn, on) => { const x = mk('button', { textContent: t, title, className: on ? 'on' : '' }); x.onclick = fn; F.append(x); };
+ fb('⇋', 'Mirror (swap left and right)', () => set({ mirror: !cur.mirror }), cur.mirror);
+ F.append(mk('span', { className: 'sp' }));
+ fb('Pose browser…', T ? 'Open ' + sel.name + ' in the pose browser' : 'Pick a pose in the large browser with a 3D preview', () => T ? editPose(T) : ppDialog());
+ if (!T) fb('Import…', 'Import a rigged GLB (Mixamo, VRM, MakeHuman, ...): it gets the pose browser, joins the figures and stays in this browser', () => $('impF').click());
+ const on = el.querySelector('.bt.on:not([style*="none"])'); if (on) { const top = on.offsetTop - head.offsetHeight - 4, bot = on.offsetTop + on.offsetHeight - el.clientHeight; if (el.scrollTop > top) el.scrollTop = top; else if (el.scrollTop < bot) el.scrollTop = bot; }
 }
+// the People panel's flyout menu (☰), like a Photoshop panel menu
+$('pMenu').onclick = e => {
+ e.stopPropagation(); document.querySelector('.flyout')?.remove(); const r = e.currentTarget.getBoundingClientRect(), m = mk('div', { className: 'flyout' });
+ const it = (t, fn, on) => { const x = mk('button', { className: on === undefined ? '' : on ? 'chk on' : 'chk' }, [t]); x.onclick = () => { m.remove(); fn(); }; m.append(x); }, hr = () => m.append(mk('hr')), re = () => renderBrushes('people');
+ it('Import model…', () => $('impF').click()); it('Pose browser…', () => charOf(sel) && curTool === 'move' ? editPose(sel) : ppDialog()); hr();
+ [['small', 'Small thumbnails'], ['large', 'Large thumbnails'], ['list', 'List']].forEach(([v, t]) => it(t, () => { PV.view = v; pvSave(); re(); }, PV.view === v)); hr();
+ it('Open all groups', () => { PV.fold = {}; pvSave(); re(); }); it('Close all groups', () => { (poseLib()?.poses ?? []).forEach(q => PV.fold[q.cat] = true); pvSave(); re(); }); hr();
+ it('Clear recent', () => { RECENT = []; localStorage.removeItem('fs-recent'); re(); });
+ it('Forget imported models', async () => { await mdb('readwrite', st => st.clear()); const used = new Set(objs.children.map(o => o.userData.p?.asset)); for (const k of [...MODELS.keys()]) if (modelRig(k) && !used.has(k)) MODELS.delete(k); if (PP.who.startsWith('@') && !MODELS.has(PP.who.slice(1))) PP.who = 'woman'; toolUI(); });
+ document.body.append(m); m.style.left = Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 4) + 'px'; m.style.top = r.bottom + 2 + 'px';
+ setTimeout(() => addEventListener('pointerdown', function off(ev) { if (!m.contains(ev.target)) { m.remove(); removeEventListener('pointerdown', off, true); } }, true));
+};
 $('bNew').onclick = () => applyMode() ? newBR({ name: sel.name, kind: 'place', obj: sel.userData.kind, p: structuredClone(sel.userData.p), rot: 0 }, 'Save the selected object as a preset') : newBR();
 $('bSave').onclick = () => { const i = BRUSHES.findIndex(x => x.name === br().name); if (i < 0 || !BRUSHES[i].custom) return newBR(br(), 'Built-in preset: save your version as'); BRUSHES[i] = { ...structuredClone(br()), custom: true }; saveBR(); renderGrid(); hint(`Saved “${br().name}”`); };
 $('bRen').onclick = () => renBR();
@@ -1341,7 +1421,7 @@ function optsUI() {
  O.innerHTML = ''; add(mk('span', { className: 'ti', innerHTML: document.querySelector(`#tools [data-t="${t}"]`).innerHTML + TNAME[t] }));
  if (t === 'move') add(grp(...[['translate', 'Move', 'G'], ['rotate', 'Rotate', 'R'], ['scale', 'Scale', 'S']].map(([m, l, k]) => btn(l, () => { tc.setMode(m); tc.showY = tc.camera !== tcam || m !== 'translate'; optsUI(); }, tc.mode === m, k))), btn('Duplicate', () => dup(sel), 0, 'Ctrl J'), btn('Delete', () => { del(sel); commit(); }, 0, 'Del'), dim(sel ? 'Drag the gizmo, or use the Properties panel' : 'Click an object or a layer to select it'));
  if (t === 'place') { add(choose('Preset', { v: B.place.name }, 'v', BRUSHES.filter(x => x.kind === 'place').map(x => x.name), v => useBrush(BRUSHES.find(x => x.name === v))), ...(MODELS.size ? [choose('Model', { m: '' }, 'm', ['', ...MODELS.keys()], v => v && startPlace('model', { asset: v }, Math.PI))] : []), dim('Click in any view · R turns it · V to stop')); }
- if (t === 'people') { const go = () => { setTool('people'); renderBrushes('people'); }; add(choose('Figure', PP, 'who', { Woman: 'woman', Man: 'man', Child: 'child' }, go), choose('Pose', PP, 'pose', POSES, go), chk('Mirror', PP, 'mirror', go), num('Clothing darkness', PP, 'tone', 0, 1, .05, '', go), btn('Pose…', async () => { const s = await personPose(PP); if (s) { Object.assign(PP, s); go(); } }, 0, 'Pick from the pose browser'), dim('Click to place · R turns it · V to stop')); }
+ if (t === 'people') { const go = () => { setTool('people'); renderBrushes('people'); }; add(choose('Figure', PP, 'who', Object.fromEntries(figures().map(([w, n]) => [n, w])), go), choose('Pose', PP, 'pose', POSES, go), chk('Mirror', PP, 'mirror', go), ...(PP.who.startsWith('@') ? [] : [num('Clothing darkness', PP, 'tone', 0, 1, .05, '', go)]), btn('Pose…', ppDialog, 0, 'Pick from the pose browser'), dim('Click to place · R turns it · [ ] steps the pose · V to stop')); }
  if (t === 'brush' || t === 'sculpt' || t === 'move' && painted(sel)) {
   const ch = mk('button', { className: 'chip', title: 'Brush presets panel' }, [thumb(b, 48), b.name]); if (t === 'move') return add(ch, btn('Paint more', startPaint), dim('Brush settings are in the right panel')); ch.onclick = () => $('pBrush').classList.remove('closed'); add(ch, num('Size', b, 'size', 1, 80, .5, 'm', () => bsGui?.controllersRecursive().forEach(c => c.updateDisplay())), num('Hardness', b, 'hard', 0, 100, 1, '%', re));
   if (t === 'sculpt') add(choose('Mode', b, 'mode', ['raise', 'lower', 'smooth', 'flatten']), num('Strength', b, 'strength', 1, 100, 1, '%'));
@@ -1356,12 +1436,12 @@ function optsUI() {
 }
 function toolUI() {
  document.querySelectorAll('#tools [data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === curTool));
- const pb = ['brush', 'sculpt', 'place'].includes(curTool) || curTool === 'move' && (painted(sel) || placed(sel)) ? 'brush' : curTool === 'people' ? 'people' : null; $('pBS').style.display = pb === 'brush' && !applyMode() ? '' : 'none';
- $('pBrush').style.display = pb ? '' : 'none'; if (pb) { $('pBrushT').textContent = pb === 'people' ? 'People' : applyMode() ? 'Presets · click to apply to selection' : { sculpt: 'Sculpt brushes', place: 'Place presets' }[curTool] ?? 'Brushes'; renderBrushes(pb); }
+ const pc = curTool === 'move' && charOf(sel), pb = curTool === 'people' || pc ? 'people' : ['brush', 'sculpt', 'place'].includes(curTool) || curTool === 'move' && (painted(sel) || placed(sel)) ? 'brush' : null; $('pBS').style.display = pb === 'brush' && !applyMode() ? '' : 'none';
+ $('pBrush').style.display = pb ? '' : 'none'; if (pb) { $('pBrushT').textContent = pb === 'people' ? (pc ? `Pose · ${sel.name} · [ ] steps` : 'People') : applyMode() ? 'Presets · click to apply to selection' : { sculpt: 'Sculpt brushes', place: 'Place presets' }[curTool] ?? 'Brushes'; renderBrushes(pb); }
  optsUI();
 }
 function setTool(t) {
- ({ move: endTool, place: () => startPlace(B.place.obj, structuredClone(B.place.p), B.place.rot ?? 0), people: () => startPlace('person', { who: PP.who, pose: PP.pose, mirror: PP.mirror, tone: PP.tone }, Math.PI),
+ ({ move: endTool, place: () => startPlace(B.place.obj, structuredClone(B.place.p), B.place.rot ?? 0), people: placePP,
   brush: () => startBrush('brush'), erase: () => startBrush('erase'), sculpt: () => startBrush('sculpt'), trail: () => startDraw(),
   focus: () => { if (view !== 'cam' && view !== 'split') setView('split'); $('fpick').click(); curTool = 'focus'; toolUI(); },
   cam: () => { endTool(); if (mode === 'edit') setView('cam'); curTool = 'cam'; toolUI(); } })[t]();
