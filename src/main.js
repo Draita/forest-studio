@@ -33,7 +33,7 @@ import { createNoise2D, createNoise3D, createNoise4D } from 'simplex-noise';
 import { D2R, mul, sstep, dist3, lerp3, wrapA, nrm3, add3, dot3, cross3, perp3, rot3 } from './lib/util.js';
 import { normTex, whiteBark, coverTex, AS } from './lib/tex.js';
 import { LODK, lodV, lodGeo, cardLOD, woodLOD, blurMat, voxTree, VOXM } from './gen/lod.js';
-import { grassGeo, moundGeo, propGeo, PROPS, propC, propMake } from './gen/props.js';
+import { bld, grassGeo, moundGeo, propGeo, PROPS, propC, propMake } from './gen/props.js';
 import { PRESETS, REAL, TWIG, needleTex, treeGeo, SCAN, SCANA, RY, HGT, scanBark, dryLeafTex } from './gen/trees.js';
 import { WIND } from './gen/trees.js'; import { lodC } from './gen/lod.js'; import { PRINT, printAtlas, litterAtlas, fernGeo, brambleGeo, spruceGeo } from './gen/life.js';
 
@@ -589,10 +589,10 @@ const uvAt = (x, z) => { const uv = terrain.geometry.attributes.uv, gx = Math.mi
  return [0, 1].map(j => (f(a, j) * (1 - fx) + f(a + 1, j) * fx) * (1 - fz) + (f(a + 301, j) * (1 - fx) + f(a + 302, j) * fx) * fz); };
 // tree wells: per trunk a snow ring that sinks to bare soil/needles at the trunk (a hollow: the ring rises from terrain level at the trunk to the snow-depth
 // plateau, then the berm; the 3 m terrain grid can't be carved under a ≤6 m ring, so the hollow is relative to the surrounding snow), piles into a berm under the crown edge and a drift lobe
-// downwind; plus fallen cones and twigs. W = [[x, z, crown radius, height]] in world space, returned geometry in o's space
-let SCM, LSM = {}, WELLM, LITM, LTRM;
+// downwind; plus the stand-wide debris below. W = [[x, z, crown radius, height]] in world space, returned geometry in o's space
+let SCM, LSM = {}, WELLM, LITM, LTRM, SPRM;
 function wellGeo(W, con, k, seed, inv) {
- const r = mul(seed), S_ = [], L = [], LG = [], UN = NAT().un, wa = Math.atan2(.87, -.5), RG = 12, SG = 40, C = new THREE.Color();
+ const r = mul(seed), S_ = [], L = [], TS = [], UN = NAT().un, wa = Math.atan2(.87, -.5), RG = 12, SG = 40, C = new THREE.Color();
  for (const [x, z, cr, h] of W) {
   const Rw = con ? Math.min(Math.max(cr * .55, .7), 4) : Math.min(Math.max(cr * .25, h * .06, .6), 2.2), rt = h / (con ? 70 : 60), hg = (con ? .45 * Math.min(1, .25 + Rw * .3) : .05) * k * (.7 + r() * .6), pos = [], col = [], uv = [], id = [], bw = r() < (con ? .85 : .55) ? con ? .1 + r() * .22 : .03 + r() * .17 : 0; // broadleaf: soft shallow bowl, feathered rim; conifer berm scales with the well (small trees: no hard-edged hump); bw: width of the bare contact band (0: snow right up to the bark)
   const hm = (con ? .32 : .08) * k * (.7 + r() * .6) * Math.min(1.5, .6 + Rw * .4), surf = (px, pz, d, c) => Ht(px, pz) + .006 + hm * sstep(.12, .8, d) * (1 - sstep(.95, 1.55, d)) * (1 + .25 * Math.max(0, c)) + hg * (1 + .5 * Math.max(0, c) ** 2) * sstep(.22, .8, d) * (1 - sstep(1, 1.5, d)) * (1 + .3 * noise(px * .9 + 17, pz * .9));
@@ -604,23 +604,46 @@ function wellGeo(W, con, k, seed, inv) {
    if (j < RG) { const a = j * SG + s, b = j * SG + (s + 1) % SG; id.push(a, b, a + SG, b, b + SG, a + SG); }
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(id); g.computeVertexNormals(); S_.push(g);
-  if (UN) { const rl = mul(seed * 7 + Math.round(x * 13 + z * 17)); if (rl() < UN * (con ? 1.25 : .9)) { // nature details: litter disc (needles, twigs, bark flakes, drop pits) on the well's own vertices (every other spoke), litterAtlas cell q turned at random
-   const q = con ? rl() * 3 | 0 : 3, ro = rl() * 6.283, co = Math.cos(ro), so = Math.sin(ro), Rd = Math.min(Rw * 1.55, con ? 2.2 : 1.3), H2 = SG / 2, lp = [], lu = [], lc = [], li = []; let JR = 1; while (JR < RG && Math.hypot(pos[JR * SG * 3] - x, pos[JR * SG * 3 + 2] - z) < Rd) JR++; JR++; // litter scale is fixed (atlas cell = a ~4 m disc): rows out to Rd only
-   for (let j = 0; j < JR; j++) for (let s = 0; s < SG; s += 2) { const v = (j * SG + s) * 3, dx = pos[v] - x, dz = pos[v + 2] - z, f = Math.min(1, Rd / (Math.hypot(dx, dz) || 1)) / Rd * .47 * 512;
-    lp.push(pos[v], pos[v + 1] + .008, pos[v + 2]); lu.push(((q & 1) * 512 + 256 + (dx * co - dz * so) * f) / 1024, 1 - ((q >> 1) * 512 + 256 + (dx * so + dz * co) * f) / 1024); lc.push(1 - (1 - col[v]) * .3, 1 - (1 - col[v + 1]) * .3, 1 - (1 - col[v + 2]) * .3);
-    if (j < JR - 1) { const a = j * H2 + s / 2, b = j * H2 + (s / 2 + 1) % H2; li.push(a, b, a + H2, b, b + H2, a + H2); } }
-   const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3)); lg.setAttribute('color', new THREE.Float32BufferAttribute(lc, 3)); lg.setAttribute('uv', new THREE.Float32BufferAttribute(lu, 2)); lg.setIndex(li); lg.computeVertexNormals(); lg.setAttribute('tangent', new THREE.Float32BufferAttribute(Array.from({ length: lp.length / 3 }, () => [co, 0, -so, 1]).flat(), 4)); LG.push(lg); /* analytic tangent (+u): computeTangents leaves zeros on the tiny inner triangles, black under the normal map */ } }
-  for (let n = Math.round((con ? 14 : 3) * k * (.6 + r() * .8)); n-- > 0;) {
-   const t = r() * 6.2832, d = .12 + r() ** .7 * 1.2, px = x + Math.cos(t) * d * Rw, pz = z + Math.sin(t) * d * Rw, cone = con && r() < .6, s = .8 + r() * .5;
-   const e = cone ? new THREE.SphereGeometry(1, 7, 5).scale(.022 * s, .022 * s, .055 * s) : new THREE.CylinderGeometry(.003, .007, .15 + r() * .45, 4).rotateX(Math.PI / 2);
-   e.rotateX((r() - .5) * .4).rotateY(r() * 6.2832).translate(px, surf(px, pz, d, Math.cos(t - wa)) + (cone ? .006 : .002), pz); delete e.attributes.uv;
-   const cc = cone ? [.24, .15, .085] : [.19, .145, .11]; e.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: e.attributes.position.count }, () => cc).flat(), 3)); L.push(e);
-  }
-  for (let n = Math.round((con ? 6 : 5) * k * (.4 + r() * 1.2)); n-- > 0;) { const t = r() * 6.2832, d = .5 + r() * .9, px = x + Math.cos(t) * d * Rw, pz = z + Math.sin(t) * d * Rw, s = .7 + r() * .6;
-   L.push(grassGeo(r, r() < .6, .4, C.setRGB(.36 + r() * .06, .3, .21)).scale(s, s, s).rotateY(r() * 6.2832).translate(px, surf(px, pz, d, Math.cos(t - wa)), pz)); }
+  TS.push({ x, z, Rw, surf, R: con ? Math.max(Rw * 1.1, 1) : Math.max(cr * .8, 1) });
  }
- const out = [mergeGeometries(S_), L.length && mergeGeometries(L), LG.length && mergeGeometries(LG)].map(g => g && g.applyMatrix4(inv));
- WELLM ??= Object.assign(snowMat.clone(), { vertexColors: true }); LITM ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9 }); LTRM ??= new THREE.MeshStandardMaterial({ map: litterAtlas().map, normalMap: litterAtlas().nor, alphaTest: .5, vertexColors: true, roughness: .92 });
+ // stand-wide debris: litter patches, twigs, fallen sprays, lichen, cones and grass, scattered from every tree's drip line (denser under the crown edge, shifted and stretched
+ // downwind) and gated by a world-space patch mask, in clumps; neighbouring trees' litter overlaps, so there are no rings around trunks. Twigs and cones follow the well surfaces
+ const wx = Math.cos(wa), wz = Math.sin(wa), TG = new Map(), gk = (a, b) => a + ',' + b; for (const t of TS) { const q = gk(Math.floor(t.x / 8), Math.floor(t.z / 8)); (TG.get(q) ?? TG.set(q, []).get(q)).push(t); }
+ const hAt = (px, pz) => { let m = Ht(px, pz) + .006; const cx = Math.floor(px / 8), cz = Math.floor(pz / 8); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const t of TG.get(gk(cx + a, cz + b)) ?? []) { const dx = px - t.x, dz = pz - t.z, d = Math.hypot(dx, dz); if (d < t.Rw * 1.55) m = Math.max(m, t.surf(px, pz, d / t.Rw, (dx * wx + dz * wz) / (d || 1))); } return m; };
+ const mask = (px, pz) => sstep(-.15, .45, noise(px * .31 + 5, pz * .31) * .65 + noise(px * 1.1 + 9, pz * 1.1) * .35);
+ const drop = (t, reach = 1) => { for (let i = 0; i < 12; i++) { const a = r() * 6.283, d = Math.sqrt(r()) * 2.1 * reach, u = d * Math.cos(a) * 1.4 + .5, v = d * Math.sin(a), px = t.x + (u * wx - v * wz) * t.R, pz = t.z + (u * wz + v * wx) * t.R; if (r() < sstep(.08, .4, d) * (1 - sstep(.95, 2.1, d)) * mask(px, pz)) return [px, pz]; } return null; };
+ const near = ([px, pz], s) => [px + (r() - .5) * 2 * s, pz + (r() - .5) * 2 * s], SNC = [.8, .82, .85], sn = Math.min(1, k * .8), mx3 = (a, b, f) => a.map((v, i) => v + (b[i] - v) * f), BARK = [[.2, .16, .13], [.27, .23, .19], [.14, .11, .09], [.33, .29, .25]];
+ const twig = ([px, pz], len, rad) => { const B = bld(), col = BARK[r() * 4 | 0].map(v => v * (.85 + r() * .3)); // curved, forked, tapered; one end often sunk in the snow; snow dusting on the top side
+  const limb = (x0, z0, a, Ln, r0, dep) => { const n = Math.max(3, Math.round(Ln / .06)), c = [], bur = r() < .55 ? r() * 3 : 0, bend = (r() - .5) * 1.2;
+   for (let i = 0; i <= n; i++) { const f = i / n; if (i) { a += bend / n + (r() - .5) * .3; x0 += Math.cos(a) * Ln / n; z0 += Math.sin(a) * Ln / n; } const rr = r0 * (1 - .7 * f) + .0008; c.push(new THREE.Vector3(x0, hAt(x0, z0) + rr * (.7 - bur * Math.max(0, 1 - f * 2.5)), z0)); }
+   B.tube(c, i => r0 * (1 - .7 * i / n) + .0008, r0 > .006 ? 5 : 4, (i, nn) => mx3(col.map(v => v * (i === n ? .8 : 1)), SNC, sn * sstep(.4, .95, nn.y) * (.3 + .7 * r())));
+   if (dep < 2) for (let i = 1; i < n; i++) if (r() < .3) limb(c[i].x, c[i].z, a + (r() < .5 ? 1 : -1) * (.4 + r() * .7), Ln * (.2 + r() * .35), r0 * (1 - .7 * i / n) * .7, dep + 1); };
+  limb(px, pz, r() * 6.283, len, rad, 0); return B.geo(); };
+ const cone = ([px, pz], core) => { const s = .8 + r() * .5, e = core ? new THREE.CylinderGeometry(.005, .007, .05 * s, 5).rotateX(Math.PI / 2) : new THREE.SphereGeometry(1, 8, 6).scale(.021 * s, .021 * s, .05 * s), P = e.attributes.position; // spruce cone (scales jittered) or a squirrel-stripped core
+  if (!core) for (let i = 0; i < P.count; i++) { const f = 1 + (r() - .5) * .18; P.setXYZ(i, P.getX(i) * f, P.getY(i) * f, P.getZ(i)); }
+  e.rotateX((r() - .5) * .5).rotateY(r() * 6.283).translate(px, hAt(px, pz) + (core ? .002 : .006 * s), pz); delete e.attributes.uv; e.computeVertexNormals(); const N = e.attributes.normal, cc = core ? [.36, .26, .16] : [.24, .15, .085].map(v => v * (.8 + r() * .4));
+  e.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: P.count }, (_, i) => mx3(cc, SNC, core ? 0 : sn * .6 * sstep(.6, .95, N.getY(i)))).flat(), 3)); return e; };
+ const lichen = ([px, pz]) => { const B = bld(), y = hAt(px, pz), pale = r() < .6, cc = pale ? [.55, .6, .48] : [.16, .15, .13]; // fallen beard lichen tuft: a tangle of fine strands (pale Usnea or dark Bryoria)
+  for (let s = 0, n = 6 + r() * 6 | 0; s < n; s++) { let a = r() * 6.283, X = px, Z = pz; const c = [new THREE.Vector3(X, y + .004, Z)]; for (let i = 0; i < 4; i++) { a += (r() - .5) * 1.4; X += Math.cos(a) * .018; Z += Math.sin(a) * .018; c.push(new THREE.Vector3(X, y + .004 + r() * .012, Z)); } B.tube(c, () => .0012, 3, () => cc.map(v => v * (.85 + r() * .3))); }
+  return B.geo(); };
+ const DP = [], DU = [], DC = [], DT = [], DI = [], SP = [], SU = [], SC = [], SI = [];
+ const patch = ([px, pz], s, q) => { const a = r() * 6.283, ca = Math.cos(a), sa = Math.sin(a), sx = s * (.7 + r() * .6), v0 = DP.length / 3, t = .85 + r() * .15; // litter patch: 4×4 vertices draped on the well / terrain surface
+  for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { const lx = (i / 3 - .5) * sx, ly = (j / 3 - .5) * s, X = px + ca * lx + sa * ly, Z = pz + sa * lx - ca * ly; DP.push(X, hAt(X, Z) + .009, Z); DU.push(((q & 3) + i / 3) / 4, 1 - ((q >> 2) + 1 - j / 3) / 4); DC.push(t, t, t); DT.push(ca, 0, sa, 1); }
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) { const g = v0 + j * 4 + i; DI.push(g, g + 1, g + 4, g + 1, g + 5, g + 4); } };
+ const spray = ([px, pz]) => { const a = r() * 6.283, d = [Math.cos(a), Math.sin(a)], sd = [-d[1], d[0]], len = .22 + r() * .25, wid = len * .75, q = r() * 4 | 0, fl = r() < .5 ? 1 : -1, v0 = SP.length / 3, old = r() < .4 ? .5 + r() * .5 : 0, cc = mx3([.9, 1, .9], [1.25, .8, .45], old); // a spray knocked off by wind: V-folded needle card lying on the snow, the tip lifting a little; older ones gone rusty
+  [[-.5, 0], [0, 0], [.5, 0], [-.5, 1], [0, 1], [.5, 1]].forEach(([x, y]) => { const X = px + d[0] * y * len + sd[0] * x * wid, Z = pz + d[1] * y * len + sd[1] * x * wid; SP.push(X, hAt(X, Z) + .006 + (x ? 0 : .02 * y) + .03 * y * y, Z); SU.push((fl * x + .5) / 4 + q / 4, y); SC.push(...cc); });
+  SI.push(...[0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4].map(i => v0 + i)); L.push(twig([px, pz], len * .4, .003)); };
+ for (const t of TS) { const A = Math.min(4, t.R / 1.5);
+  if (UN) for (let n = Math.round(UN * (con ? 1.6 : .7) * t.R * t.R * (.6 + r() * .8)); n-- > 0;) { const p = drop(t); if (p) patch(p, .5 + r() * .7, con ? r() * 12 | 0 : 12 + (r() * 4 | 0)); }
+  for (let n = Math.round(k * (con ? 3.5 : 1.5) * A * (.5 + r())); n-- > 0;) { const p = drop(t, 1.15); if (p) for (let m = 1 + (r() * 3 | 0); m-- > 0;) L.push(twig(near(p, .35), .1 + r() ** 1.6 * .55, .003 + r() * .006)); }
+  if (con) for (let n = Math.round(k * 1.6 * A * (.3 + r())); n-- > 0;) { const p = drop(t, .8); if (p) for (let m = 2 + (r() * 4 | 0); m-- > 0;) L.push(cone(near(p, .25), r() < .15)); }
+  if (UN && con) for (let n = Math.round(UN * 1.2 * A * r() * 1.5); n-- > 0;) { const p = drop(t, 1.3); if (p) spray(p); }
+  if (UN && r() < UN * .35 * A) { const p = drop(t, 1.2); if (p) L.push(lichen(p)); }
+  for (let n = Math.round((con ? 2 : 3.5) * k * (.4 + r())); n-- > 0;) { const p = drop(t, .9); if (p) for (let m = 1 + (r() < .4); m-- > 0;) { const [px, pz] = near(p, .3), s = .7 + r() * .6; L.push(grassGeo(r, r() < .6, .4, C.setRGB(.36 + r() * .06, .3, .21)).scale(s, s, s).rotateY(r() * 6.2832).translate(px, hAt(px, pz) - .01, pz)); } }
+ }
+ const mk = (P, U, Cc, I, T) => { if (!I.length) return null; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(Cc, 3)); g.setIndex(I); g.computeVertexNormals(); if (T) g.setAttribute('tangent', new THREE.Float32BufferAttribute(T, 4)); return g; };
+ const out = [mergeGeometries(S_), L.length && mergeGeometries(L), mk(DP, DU, DC, DI, DT), mk(SP, SU, SC, SI)].map(g => g && g.applyMatrix4(inv));
+ WELLM ??= Object.assign(snowMat.clone(), { vertexColors: true }); LITM ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9 }); LTRM ??= new THREE.MeshStandardMaterial({ map: litterAtlas().map, normalMap: litterAtlas().nor, alphaTest: .5, vertexColors: true, roughness: .92 }); SPRM ??= new THREE.MeshStandardMaterial({ map: needleTex(), alphaTest: .5, side: THREE.DoubleSide, vertexColors: true, roughness: .85 });
  return out;
 }
 // snowN slopes box-filtered to 256² (1.2 cm, its ripples without the aliasing grains) for baking into footprint patch normals: [-du, -dv] tilt per texel
@@ -824,7 +847,7 @@ const NAT = () => { const n = S.nature ?? DEF().nature, a = n.amount; return { t
 const CON = p => /^(Pine|Spruce|Fir)/.test(p.preset);
 // tree wells + litter (wellGeo); with the layer's wells off, conifer stands still get a faint well while Under trees is on
 function wells(o) { const p = o.userData.wp, W = o.userData.W; o.children.filter(c => c.userData.well).forEach(c => { o.remove(c); c.geometry.dispose(); }); const k = (p.well ?? 1) || (CON(p) ? .35 * NAT().un : 0); if (!W?.length || !k) return;
- o.updateMatrixWorld(true); wellGeo(W, CON(p), k, p.seed * 31 + 3, o.matrixWorld.clone().invert()).forEach((g, i) => g && o.add(Object.assign(new THREE.Mesh(g, [WELLM, LITM, LTRM][i]), { castShadow: i === 1, receiveShadow: true, userData: { well: 1 } }))); }
+ o.updateMatrixWorld(true); wellGeo(W, CON(p), k, p.seed * 31 + 3, o.matrixWorld.clone().invert()).forEach((g, i) => g && o.add(Object.assign(new THREE.Mesh(g, [WELLM, LITM, LTRM, SPRM][i]), { castShadow: i === 1 || i === 3, receiveShadow: true, userData: { well: 1 } }))); }
 // wind plastering: wet snow stuck to the windward side (WIND, as H()'s drifts) of trunks and limbs, rime brightening the windward sprays; baked into the shared tree geometry's
 // vertex colours from a pristine copy (raster and path tracer alike). Snow drives the plaster, fog the rime
 const windK = sn => { const a = NAT().wd, f = S.fog.on ? sstep(.003, .03, S.fog.density) : 0; return [a * Math.min(1, sn * 1.6) * (.8 + .4 * f), a * (.25 * Math.min(1, sn * 2) + .75 * f)]; };
