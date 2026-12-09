@@ -121,7 +121,7 @@ const tcam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 1500); tcam.up.set(0,
 // pointer surfaces over the canvas: one per viewport, so controls and picking get the right camera and rect
 const sL = $('sL'), sR = $('sR');
 const ctlE = new OrbitControls(ecam, sL), ctlC = new OrbitControls(pcam, sL), ctlT = new OrbitControls(tcam, sL);
-if (location.hash === '#dev') window.fs = { ecam, pcam, ctlE, ctlC, S: () => S, AOP: () => AOP, get SCENES() { return SCENES; }, gridNormals: (...a) => gridNormals(...a), applyState: (...a) => applyState(...a), undo: n => undo(n), renderer, scene, addObj: (...a) => addObj(...a), applyFog: () => applyFog(), del: o => (del(o), commit()), life: () => { const t = performance.now(); buildLife(); return performance.now() - t; }, lod: () => ({ lodF, lodKey, lodP, active: active.type, VP }) }; // inspection hook for close-up checks
+if (location.hash === '#dev') window.fs = { ecam, pcam, ctlE, ctlC, S: () => S, AOP: () => AOP, get SCENES() { return SCENES; }, gridNormals: (...a) => gridNormals(...a), buildSnow: () => buildSnow(), applyState: (...a) => applyState(...a), undo: n => undo(n), renderer, scene, addObj: (...a) => addObj(...a), applyFog: () => applyFog(), del: o => (del(o), commit()), life: () => { const t = performance.now(); buildLife(); return performance.now() - t; }, lod: () => ({ lodF, lodKey, lodP, active: active.type, VP }) }; // inspection hook for close-up checks
 ctlE.target.set(0, 2, -20); ctlT.target.set(0, 0, -20); Object.assign(ctlT, { enableRotate: false, screenSpacePanning: true, minZoom: .05, maxZoom: 40 }); for (const c of [ctlE, ctlC, ctlT]) c.mouseButtons = { LEFT: null, MIDDLE: c === ctlT ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN };
 ctlE.enableDamping = ctlC.enableDamping = ctlT.enableDamping = true; ctlC.enabled = ctlT.enabled = false;
 const tc = new TransformControls(ecam, sL); overlay.add(tc.getHelper());
@@ -827,7 +827,7 @@ const builders = {
   carve();
  },
 };
-const clear = o => o.children.slice().forEach(c => { o.remove(c); if ((['model', 'person', 'group'].includes(o.userData.kind) && !c.userData.patch) || !c.material) return; for (const t of [c.material.normalMap, c.material.aoMap, c.material.map, c.material.roughnessMap]) t?.userData.own && t.dispose(); c.material.dispose(); if (o.userData.kind !== 'trees') c.geometry.dispose(); });
+const clear = o => o.children.slice().forEach(c => { o.remove(c); if ((['model', 'person', 'group'].includes(o.userData.kind) && !c.userData.patch) || !c.material) return; for (const k in c.material) { const t = c.material[k]; t?.isTexture && t.userData.own && t.dispose(); } c.material.dispose(); if (o.userData.kind !== 'trees') c.geometry.dispose(); });
 function build(o) {
  clear(o); o.updateMatrixWorld(true); tameP(o.userData.kind, o.userData.p); builders[o.userData.kind](o, o.userData.p); lodP = null; dirty('scene'); lifeQ(); refreshMarks(); warmBVH();
 }
@@ -981,12 +981,12 @@ let snowMesh = null;
 function buildSnow() {
  if (snowMesh) { scene.remove(snowMesh); snowMesh.geometry.dispose(); snowMesh.dispose(); snowMesh = null; }
  clampS('snowfall'); const F = S.snowfall; if (!F.on) return dirty('scene');
- pcam.updateMatrixWorld(); const r = mul(11), tv = Math.tan(pcam.fov * D2R / 2) * 1.15, th = tv * pcam.aspect, m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3();
+ pcam.updateMatrixWorld(); const r = mul(11), tv = Math.tan(pcam.fov * D2R / 2) * 1.15, th = tv * pcam.aspect, m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(), qr = new THREE.Quaternion(), wh = new THREE.Color(1, 1, 1);
  snowMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), flakeMat, F.count); const dd = new Float32Array(F.count), cq = pcam.getWorldQuaternion(new THREE.Quaternion());
  for (let i = 0; i < F.count; i++) {
   const nr = i < F.count * .002, /* a few near (.5-3 m) big soft out-of-focus flakes; the rest even in volume (d ∝ cbrt) */ d = nr ? .5 + r() * 2.5 : Math.cbrt(27 + r() * (F.area ** 3 - 27)); v.set((r() * 2 - 1) * d * th, (r() * 2 - 1) * d * tv, -d).applyMatrix4(pcam.matrixWorld);
-  dd[i] = d; const z = F.size * .55 * (.25 + r() ** 2.5 * 1.35) * (nr ? 2.5 : d > F.area * .5 ? .7 : 1); q.copy(cq).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, F.streak > 0 ? (F.wind + (r() - .5) * 8) * D2R : r() * 6.2832))); // real flakes 2-5 mm, a few clumps, more tiny far ones; full random roll unless streaked by wind
-  snowMesh.setMatrixAt(i, m.compose(v, q, sc.set(z, z + (F.streak > 0 ? .05 * F.streak * (.8 + r() * .4) : 0), z))); snowMesh.setColorAt(i, new THREE.Color(1, 1, 1)); // streak: fall ~1 m/s × shutter (slider = shutter × 10 s); white, sky glow (emissive) so no grey specks in shade
+  dd[i] = d; const z = F.size * .55 * (.25 + r() ** 2.5 * 1.35) * (nr ? 2.5 : d > F.area * .5 ? .7 : 1); const ang = F.streak > 0 ? (F.wind + (r() - .5) * 8) * D2R : r() * 6.2832; q.copy(cq).multiply(qr.set(0, 0, Math.sin(ang / 2), Math.cos(ang / 2))); // real flakes 2-5 mm, a few clumps, more tiny far ones; full random roll unless streaked by wind
+  snowMesh.setMatrixAt(i, m.compose(v, q, sc.set(z, z + (F.streak > 0 ? .05 * F.streak * (.8 + r() * .4) : 0), z))); snowMesh.setColorAt(i, wh); // streak: fall ~1 m/s × shutter (slider = shutter × 10 s); white, sky glow (emissive) so no grey specks in shade
  }
  snowMesh.computeBoundingSphere(); snowMesh.userData.b = { m: snowMesh.instanceMatrix.array.slice(), d: dd, h: tv, q0: pcam.quaternion.clone(), p0: pcam.position.clone() }; snowMesh.frustumCulled = false; scene.add(snowMesh); if (S.anim.t) snowAt(S.anim.t); dirty('scene');
 }
