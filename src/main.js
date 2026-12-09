@@ -179,13 +179,13 @@ export const [snowN, snowF, snowC, snowA, snowR] = (() => {
    for (let q = 0; q < 65536; q++) {
     const u = (q & 255) / 256,
      v = (q >> 8) / 256,
-     ph = 2 * (7 * u + 4 * v) + tn(u, v, 1.5) * 0.5,
+     ph = 2 * (7 * u + 4 * v) + tn(u, v, 1.5) * 1.3 + tn(u + 0.3, v, 3.1) * 0.4, /* strong phase warp: ripples fork and fade, never an even comb (read as sand dunes) */
      pm = sstep(-0.35, 0.35, tn(u + 0.7, v + 0.2, 1.1) * 0.7 + tn(u, v + 0.6, 2.6) * 0.3); /* carved sastrugi field vs smoother rippled powder, in patches: an even comb of ridges read as a uniform grain */
     let a = 0,
      b = 0;
     for (let k = -4; k <= 4; k++) ((a += tn(u + k * cw, v + k * sw, 1.2)), (b += tn(u + k * cw * 0.5 + 0.3, v + k * sw * 0.5, 2.4)));
     lo[q] +=
-     ((Math.sin(T * ph) + 0.35 * Math.sin(2 * T * ph)) * 0.004 * (0.6 + 0.4 * tn(u + 0.5, v, 0.4)) * (1.4 - 0.8 * pm) +
+     ((Math.sin(T * ph) + 0.35 * Math.sin(2 * T * ph)) * 0.0016 * (0.3 + 0.7 * pm) * sstep(-0.2, 0.5, tn(u + 0.5, v, 0.7)) +
       rdg(a / 4, 4) * 0.035 * (0.2 + 1.2 * pm) +
       rdg(b / 4, 4) * 0.012) /
      0.055;
@@ -2072,7 +2072,7 @@ const builders = {
       sd,
       L: FL[k] * (0.97 + r() * 0.06),
       k,
-      d: p.depth * (0.8 + r() * 0.4) * (1 + wn(i * 0.04 + 50, k + 9) * 0.35),
+      d: p.depth * 1.25 * (0.75 + r() * 0.5) * (1 + wn(i * 0.04 + 50, k + 9) * 0.35),
       ch: cv ? Math.floor(sl / 12) : 0
      });
     }
@@ -2185,7 +2185,7 @@ const builders = {
     aim = acx.createImageData(fx + 1, fz + 1);
    const A32 = new Uint32Array(aim.data.buffer);
    for (let k = 0; k < FH.length; k++) {
-    const a = FH[k] < 0 ? (255 * (1 - 0.6 * Math.min(1, -FH[k] / p.depth) ** 0.6)) | 0 : 255;
+    const a = FH[k] < 0 ? (255 * (1 - 0.78 * Math.min(1, -FH[k] / p.depth) ** 0.5)) | 0 : 255;
     A32[k] = 0xff000000 | (a << 16) | (a << 8) | a;
    }
    acx.putImageData(aim, 0, 0);
