@@ -63,11 +63,12 @@ export function capTop(rf, h, { n3, bare = .2, ov = .1, nu = 20, o = 0 }) {
  const Q = [0, .3, .55, .75, .88, .96, 1, 1 + ov * .6, 1 + ov, 1 + ov + 1e-3], rows = Q.map(q => [...Array(nu)].map((_, i) => { const a = i / nu * 6.2832, R = rf(a), x = Math.cos(a) * R, z = -Math.sin(a) * R, kp = keep(n3, x * 2.5, 0, z * 2.5, bare + .3 * Math.min(1, q) ** 4, o), [sc, y] = prof(q, kp, h * (.8 + .25 * n3(x * 9, z * 9, o + 3)), ov), qq = q > 1 + ov ? .97 : q * sc; return new V3(x * qq, y, z * qq); }));
  return sheet(rows, true);
 }
-// pillow on a flat rectangular top (y = 0, w along x, d along z, s = squareness): grid packed towards the rim so the roll-over stays crisp on long rails and seats
-export function pillow(w, d, h, { n3, s = 3, bare = .2, ov = .12, o = 0 }) {
+// pillow on a flat rectangular top (y = 0, w along x, d along z, s = squareness): grid packed towards the rim so the roll-over stays crisp on long rails and seats.
+// nz: share of the depth that is lumpy noise; hf(cx, cz): depth multiplier over the normalised top (±1 at the rim), e.g. a roof slab thin at the ridge with a cornice at the eave; bare < -1: one solid slab, no holes
+export function pillow(w, d, h, { n3, s = 3, bare = .2, ov = .12, o = 0, nz = .25, hf }) {
  const nu = Math.min(22, Math.max(6, w * 9 | 0)), nv = Math.min(12, Math.max(5, d * 14 | 0)), g = t => Math.sign(t) * Math.abs(t) ** .6 * (1 + ov);
  const rows = [...Array(nv + 1)].map((_, b) => [...Array(nu + 1)].map((_, a) => { let cx = g(a / nu * 2 - 1), cz = g(b / nv * 2 - 1); const q0 = (Math.abs(cx) ** s + Math.abs(cz) ** s) ** (1 / s) || 1e-6, q = Math.min(q0, 1 + ov); cx *= q / q0; cz *= q / q0;
-  const x = cx * w / 2, z = cz * d / 2, kp = keep(n3, x * 2.5, 0, z * 2.5, bare + .3 * Math.min(1, q) ** 4, o), [sc, y] = prof(q, kp, h * (.75 + .25 * n3(x * 4 + o, z * 4, o)), ov); return new V3(x * sc, y, z * sc); }));
+  const x = cx * w / 2, z = cz * d / 2, kp = keep(n3, x * 2.5, 0, z * 2.5, bare + .3 * Math.min(1, q) ** 4, o), [sc, y] = prof(q, kp, h * (1 - nz + nz * n3(x * 4 + o, z * 4, o)) * (hf ? hf(cx, cz) : 1), ov); return new V3(x * sc, y, z * sc); }));
  return sheet(rows);
 }
 // ground bank against an object lying or standing in snow: foot = closed loop [x, z, nx, nz] just inside its footprint at y0; rises to h there (hiding the contact line), runs out

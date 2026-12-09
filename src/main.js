@@ -329,9 +329,15 @@ const snowNeedleTex = col => SNT.get(col) ?? SNT.set(col, (() => { // far: snow 
  x.drawImage(n, 0, 0); x.globalCompositeOperation = 'multiply'; x.fillStyle = new THREE.Color(col).multiplyScalar(1.25).getStyle(); x.fillRect(0, 0, c.width, c.height);
  x.globalCompositeOperation = 'destination-in'; x.drawImage(n, 0, 0); x.globalCompositeOperation = 'source-over'; snowTw(x, 560, mul(707), needleTex().userData.k); return coverTex(c, .2, 4); })()).get(col);
 let SCT; const snowCardTex = () => SCT ??= (() => { const n = needleTex().userData.cv, c = Object.assign(document.createElement('canvas'), { width: n.width, height: n.height }); snowTw(c.getContext('2d'), 880, mul(808), 1.3 * needleTex().userData.k); return coverTex(c, .5, 4); })(); // near: real clumps sitting on the sprays
-// scanned rock (Poly Haven rock_08, CC0) on box-projected uv (2.2 tiles per rock unit); arm: R = ao, G = roughness. Vertex colour only tints it
-let RT; const rockMat = () => RT ??= (() => { const L = (ch, srgb) => { const t = new THREE.TextureLoader().load(`${AS}textures/rock_08_${ch}_1k.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8; return t; }, a = L('arm');
- return { map: L('diff', 1), normalMap: L('nor_gl'), normalScale: new THREE.Vector2(1.5, 1.5), aoMap: a, roughnessMap: a, roughness: 1 }; })();
+// scanned Poly Haven (CC0) material set n (diff / nor_gl / arm, 1k): arm R = ao, G = roughness; vertex colour only tints it. rock_08 on the rocks' per-face projected uv (2.2 tiles per rock unit);
+// rough_wood (0.5 m tile, grain along v) on the hut's logs and the feeder post, wood_planks_grey (1.5 m, 5 planks, grain along v) on boards and roofs
+const SMT = {};
+const scanMat = (n, ns = 1) => SMT[n] ??= (() => {
+ const L = (ch, srgb) => { const t = new THREE.TextureLoader().load(`${AS}textures/${n}_${ch}_1k.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8; return t; };
+ const a = L('arm');
+ return { map: L('diff', 1), normalMap: L('nor_gl'), normalScale: new THREE.Vector2(ns, ns), aoMap: a, roughnessMap: a, roughness: 1 };
+})();
+const rockMat = () => scanMat('rock_08', 1.5);
 const snowTwig = (url, tw) => { const t = new THREE.CanvasTexture(Object.assign(document.createElement('canvas'), { width: 1, height: 1 })); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
  new THREE.ImageLoader().load(url, im => { const w = im.width >> 1, h = im.height >> 1, c = Object.assign(document.createElement('canvas'), { width: w, height: h }), x = c.getContext('2d'); x.drawImage(im, 0, 0, w, h);
   const D = x.getImageData(0, 0, w, h), d = D.data, A = new Uint8Array(w * h).map((_, i) => d[i * 4 + 3]), op = (X, Y) => X >= 0 && Y >= 0 && X < w && Y < h && A[(Y | 0) * w + (X | 0)] > 127, rs = mul(919);
@@ -509,7 +515,7 @@ function flightPts(f) {
 // poses plus a few authored ones). Each (figure, pose, mirror) is baked once into plain meshes shared by every copy; old scenes' scan names map over
 const PEOPLE = ['woman', 'man', 'child'], WHO0 = { claudia: 'woman', carla: 'woman', eric: 'man', winter: 'man' }, whoOf = w => WHO0[w] ?? (PEOPLE.includes(w) ? w : 'woman');
 const POSES = Object.fromEntries(['stand', 'walk', 'lookup', 'lookback', 'point', 'clasp', 'hold_l', 'hold_r', 'talk', 'walk_hold_l', 'walk_hold_r'].map(k => [k, k])); // label → id; every library pose once it loads
-const RIGS = new Map(), RLOAD = new Set(), PMESH = new Map(), TONE = new Map(), POSEP = loadPoses('assets/people/poses.json');
+const RIGS = new Map(), RLOAD = new Set(), PMESH = new Map(), TONE = new Map(), POSEP = loadPoses(AS + 'people/poses.json');
 // group member 'who:pose', with a trailing ~ for the mirrored pose
 const mem = w => { const [who, p] = w.split(':'), mirror = p.endsWith('~'); return { who, pose: mirror ? p.slice(0, -1) : p, mirror }; };
 // arrangements: [who:pose | 'tree', x, z, rotation °, scale]; +z is where they face
@@ -663,7 +669,7 @@ const runeTex = rows => {
  return { map, normalMap: hNorm(N, h, 6), alphaTest: .5, roughness: 1 };
 };
 const PM = { bark: G => { const b = barkTex(G.sp); return { map: b.c, normalMap: b.n, normalScale: new THREE.Vector2(b.s, b.s) }; }, scan: G => { const b = scanBark(G.sp) || barkTex(G.sp); return { map: b.c, normalMap: b.n, normalScale: new THREE.Vector2(b.s, b.s) }; }, /* logs/stumps: the trees' scanned bark */ wood: () => ({ normalMap: propTex().wood, normalScale: new THREE.Vector2(.8, .8) }), end: () => ({ map: propTex().ring }),
- snow: () => ({ normalMap: propTex().snow, normalScale: new THREE.Vector2(.6, .6), roughness: .8 }), rock: () => rockMat(), metal: () => ({ roughness: .5, metalness: .5 }), plain: () => ({}),
+ snow: () => ({ normalMap: propTex().snow, normalScale: new THREE.Vector2(.6, .6), roughness: .8 }), rock: () => rockMat(), log: () => scanMat('rough_wood'), plank: () => scanMat('wood_planks_grey'), metal: () => ({ roughness: .5, metalness: .5 }), plain: () => ({}),
  gwood: () => phSet('rough_wood', 2),
  twood: () => phSet('wood_table_worn', 1.5),
  paint: () => phSet('green_metal_rust', 2),
