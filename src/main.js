@@ -87,7 +87,7 @@ const DEF = () => ({
 });
 // plausible ranges for a misty winter photo, [min, max]: the sliders use them, old saves and presets are clamped into them on load
 const LIM = { terrain: { hills: [0, 12], drifts: [0, 1.5], tex: [.3, 1.3], scale: [.004, .02], mirror: [.3, 1], ripples: [0, .8], reeds: [0, 400], streamN: [1, 4] },
- sky: { exponent: [.6, 3], intensity: [.4, 2] }, sun: { elev: [-4, 40], intensity: [0, 2] }, fog: { density: [.002, .06], glow: [.6, 2.2], height: [10, 150], aniso: [.2, .85], pockets: [0, 12] },
+ sky: { exponent: [.6, 3], intensity: [.4, 2] }, sun: { elev: [-4, 40], intensity: [0, 2] }, fog: { density: [.002, .06], falloff: [0, 1], glow: [.6, 2.2], height: [10, 150], aniso: [.2, .85], pockets: [0, 12] },
  snowfall: { count: [500, 15000], size: [.003, .015], area: [10, 100], streak: [0, .6], gust: [0, 1] }, cam: { focal: [14, 300], fStop: [1.4, 22], eye: [.5, 2], blades: [5, 9] },
  render: { bounces: [2, 12], fogBounces: [1, 6], filter: [.3, 1], exposure: [.4, 6.4] }, art: { sepia: [0, .4], contrast: [.8, 1.6], bright: [.8, 1.25], lift: [0, .15], tintAmt: [0, .4], grain: [0, .5], vignette: [0, .6] } };
 LIM.nature = { amount: [0, 1], trackN: [0, 8], underAmt: [0, 1], plantAmt: [0, 2], windAmt: [0, 1], rime: [0, 1] };
@@ -321,7 +321,7 @@ function carve() {
 const snowTw = (x, n, r, k = 1) => { const tw = needleTex().userData.tw; for (let i = 0; i < n; i++) { const [x0, y0, x1, y1] = tw[r() * tw.length | 0], t = r(), an = Math.atan2(y1 - y0, x1 - x0), px = x0 + (x1 - x0) * t, py = y0 + (y1 - y0) * t;
  for (let q = 0, m = 2 + r() * 4 | 0; q < m; q++) { const R = (1.5 + r() ** 2 * 4.5) * k, d = (r() - .5) * 14 * k, cx = px + Math.cos(an) * d + (r() - .5) * 3, cy = py + Math.sin(an) * d - R * .4 + (r() - .5) * 3, e = .45 + r() * .3;
   x.fillStyle = '#b9c4d2'; x.beginPath(); x.ellipse(cx, cy + R * .35, R * 1.6, R * e, an, 0, 6.283); x.fill(); x.fillStyle = '#f5f7fa'; x.beginPath(); x.ellipse(cx, cy, R * 1.45, R * e * .85, an, 0, 6.283); x.fill(); } } };
-const cvTex = c => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }, SNT = new Map();
+const SNT = new Map();
 const snowNeedleTex = col => SNT.get(col) ?? SNT.set(col, (() => { // far: snow caught among the needles of exposed sprays
  const n = needleTex().userData.cv, c = Object.assign(document.createElement('canvas'), { width: n.width, height: n.height }), x = c.getContext('2d');
  x.drawImage(n, 0, 0); x.globalCompositeOperation = 'multiply'; x.fillStyle = new THREE.Color(col).multiplyScalar(1.25).getStyle(); x.fillRect(0, 0, c.width, c.height);
@@ -554,7 +554,7 @@ function posed(key, rig, pose, mirror) {
  return PMESH.get(k);
 }
 const personMeshes = (who, pose, mirror) => { const rig = personRig(who); return rig ? posed('who:' + who, rig, pose, mirror) : null; };
-const toneMat = (m, t) => { if (!t) return m; const k = m.uuid + t; if (!TONE.has(k)) { const c = m.clone(); c.color = new THREE.Color().setScalar(1 - t * .92); TONE.set(k, c); } return TONE.get(k); };
+const toneMat = (m, t) => { if (!t) return m; const k = m.uuid + t.toFixed(2); if (!TONE.has(k)) { const c = m.clone(); c.color = new THREE.Color().setScalar(1 - t * .92); TONE.set(k, c); } return TONE.get(k); };
 const meshGroup = (list, tone = 0, s = 1) => { if (!list) return null; const g = new THREE.Group(); for (const { geometry, material } of list) { const m = new THREE.Mesh(geometry, toneMat(material, tone)); m.castShadow = m.receiveShadow = true; g.add(m); } g.scale.setScalar(s); return g; };
 // print spots of a posed rig's feet (baked-mesh frame): centre a little ahead of the ankle toward the toe, heading ankle -> toe (trail convention: forward = (sin a, -cos a))
 const footAt = (rig, pose, mirror, h) => { applyPose(rig, pose, mirror); rig.root.updateMatrixWorld(true); const w = n => rig.map.get(n)?.getWorldPosition(new THREE.Vector3());
@@ -838,7 +838,7 @@ function warmBVH() {
   if (warmOn || mode !== 'edit') return; warmOn = true;
   // the path tracer computes tangents for every geometry on its first setScene (~2 s on the main thread for Fog Grove): do it here in idle slices instead (terrain skipped: sculpting changes it)
   const TQ = new Set(); scene.traverse(o => o.isMesh && !o.isSkinnedMesh && o !== terrain && !o.geometry.attributes.tangent && o.geometry.attributes.uv && o.geometry.attributes.normal && o.geometry.index && TQ.add(o.geometry));
-  let t = performance.now(); for (const g of TQ) { if (mode !== 'edit') break; g.computeTangents(); if (performance.now() - t > 20) { await new Promise(r => setTimeout(r)); t = performance.now(); } }
+  let t = performance.now(); for (const g of TQ) { if (mode !== 'edit') break; try { g.computeTangents(); } catch {} if (performance.now() - t > 20) { await new Promise(r => setTimeout(r)); t = performance.now(); } }
   const Q = new Set(); scene.traverse(o => o.isMesh && !o.isSkinnedMesh && !o.geometry.boundsTree && o.geometry.attributes.position && Q.add(o.geometry)); if (!Q.size) return warmOn = false;
   const q = [...Q], W = q.slice(0, 3).map(() => new GenerateMeshBVHWorker());
   await Promise.all(W.map(async w => { for (let g; (g = q.shift());) { if (!g.attributes.position) continue; const v = g.attributes.position.version; try { const b = await w.generate(g, { strategy: SAH, targetLeafSize: 5 }); if (g.attributes.position.version === v && !g.boundsTree) g.boundsTree = b; } catch {} } }));
@@ -977,7 +977,7 @@ const flakeMat = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#
  x.putImageData(id, 0, 0); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })() });
 let snowMesh = null;
 function buildSnow() {
- if (snowMesh) { scene.remove(snowMesh); snowMesh.dispose(); snowMesh = null; }
+ if (snowMesh) { scene.remove(snowMesh); snowMesh.geometry.dispose(); snowMesh.dispose(); snowMesh = null; }
  clampS('snowfall'); const F = S.snowfall; if (!F.on) return dirty('scene');
  pcam.updateMatrixWorld(); const r = mul(11), tv = Math.tan(pcam.fov * D2R / 2) * 1.15, th = tv * pcam.aspect, m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3();
  snowMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), flakeMat, F.count); const dd = new Float32Array(F.count), cq = pcam.getWorldQuaternion(new THREE.Quaternion());
@@ -1136,7 +1136,7 @@ const gradeCurve = a => { const c = a.contrast, b = a.bright, hi = (.5 * c + .5)
 // lift colour: screen-blending a cool colour raises the shadows toward blue (overcast skylight) and leaves the highlights alone.
 // lift = black level in display (sRGB) units: .03 -> 3% (as linear it was decoded to ~19% grey, so nothing in a render could go darker than mid-grey)
 const liftRGB = a => { const c = new THREE.Color(a.liftTint ?? '#ffffff').getRGB({}, THREE.SRGBColorSpace); return `rgb(${[c.r, c.g, c.b].map(v => v * a.lift * 255).join()})`; };
-// film + lens: a faint lens (halation on bright fog, soft corners) on every look but 'Clean'; the vignette slider strengthens it. The grain floor (.12 off Clean) is the slider's minimum, see clampS
+// film + lens: a faint lens (halation on bright fog, soft corners) on every look but 'Clean'; the vignette slider strengthens it. Grain can go to 0 on every look (grainMin)
 const film = a => { const l = a.preset === 'Clean' ? 0 : .6 + a.vignette; return { g: a.grain, l, h: .16 * l * (a.preset === 'Overcast photo' ? .5 : 1) }; }; // h = halation strength, half on the overcast look (no bright sources to bloom)
 // halation: only near-white tones (above ~.97 display, after the grade: fog glare, a sun) blurred wide and barely warm, screen-blended at low strength. out = small canvas, stretched by CSS or compose
 // brightness(b) contrast(C) maps .97 -> 0 and 1 -> 1: C = (1 + .97) / (1 - .97), b = .5 + .5 / C (the old .6 / 5 started at .67, so all snow got a warm veil)
@@ -1205,7 +1205,7 @@ function dirty(k) {
 }
 let t0 = 0, stage = '', liveWas = false;
 function ensurePT() {
- if (pt) return; pt = new WebGPUPathTracer(renderer); pt.setBVHWorker(GenerateMeshBVHWorker); pt.dynamicLowRes = true; pt.minSamples = 1; pt.maxTransparentBounces = 48; // alpha depth is counted over the whole path (15 by default): a ray through a twig crown, worse after the water bounce, ran out and died setDenoise();
+ if (pt) return; pt = new WebGPUPathTracer(renderer); pt.setBVHWorker(GenerateMeshBVHWorker); pt.dynamicLowRes = true; pt.minSamples = 1; pt.maxTransparentBounces = 48; /* alpha depth is counted over the whole path (15 by default): a ray through a twig crown, worse after the water bounce, ran out and died */ setDenoise();
  pt.addEventListener('progress', e => { stage = e.stage === 'rendering' ? '' : `${e.stage}… ${Math.round((e.progress || 0) * 100)}%`; });
 }
 function liveSync() { // enter / leave the traced edit preview when the toggle, the view or the mode changes
@@ -1367,7 +1367,7 @@ const dup = o => { if (!o?.userData.kind) return; select(addObj(o.userData.kind,
  const c = gui.addFolder('Camera'); c.add(S.cam, 'focal', ...LIM.cam.focal, 1).name('Focal length (mm)'); c.add(S.cam, 'fStop', ...LIM.cam.fStop, .1).name('F-stop'); c.add(S.cam, 'focus', .3, 400, .01).name('Focus distance (m)');
  c.add(S.cam, 'af').name('Autofocus centre'); c.add(S.cam, 'eye', ...LIM.cam.eye, .01).name('Walk eye height (m)'); c.add(S.cam, 'blades', ...LIM.cam.blades, 1).name('Aperture blades'); c.add(S.cam, 'aspect', ['3:2', '4:5', '1:1', '16:9', '2:3', '21:9', ...(S.cam.aspect.match(/^(3:2|4:5|1:1|16:9|2:3|21:9)$/) ? [] : [S.cam.aspect])]).name('Frame').onChange(layout); c.onChange(applyCam);
  const r = gui.addFolder('Render (path traced)'); r.add(S.render, 'samples', 0, 4096, 16).name('Samples (0 = until stopped)'); const ra = r.addFolder('Advanced'); ra.add(S.render, 'bounces', ...LIM.render.bounces, 1).name('Light bounces'); ra.add(S.render, 'fogBounces', ...LIM.render.fogBounces, 1).name('Fog bounces'); r.add(S.render, 'draft').name('Draft (fast)'); ra.add(S.render, 'filter', ...LIM.render.filter, .05).name('Pixel filter (soft edges, px)').onChange(v => { PXF.value = v; pt?.reset(); }); r.add(S.render, 'edAO').name('Ambient occlusion while editing').onChange(() => dirty('cam')); r.add(S.render, 'lod').name('LOD (distance)').onChange(() => { lodP = null; dirty('scene'); });
- r.add(S.render, 'res', .5, 2, .25).name('Resolution ×'); ra.add(S.render, 'speed', 16, 200, 1).name('GPU ms per frame'); ra.close(); r.add({ get ev() { return +Math.log2(S.render.exposure / 1.6).toFixed(2); }, set ev(v) { S.render.exposure = +(1.6 * 2 ** v).toFixed(3); } }, 'ev', -2, 2, .1).name('Exposure (EV)'); // EV 0 = the default 1.6 r.add(S.render, 'tone', ['AgX', 'ACESFilmic', 'Neutral']).name('View transform'); r.add(S.render, 'denoise').name('AI denoise (OIDN)').onChange(setDenoise); r.onFinishChange(applyRender);
+ r.add(S.render, 'res', .5, 2, .25).name('Resolution ×'); ra.add(S.render, 'speed', 16, 200, 1).name('GPU ms per frame'); ra.close(); r.add({ get ev() { return +Math.log2(S.render.exposure / 1.6).toFixed(2); }, set ev(v) { S.render.exposure = +(1.6 * 2 ** v).toFixed(3); } }, 'ev', -2, 2, .1).name('Exposure (EV)'); /* EV 0 = the default 1.6 */ r.add(S.render, 'tone', ['AgX', 'ACESFilmic', 'Neutral']).name('View transform'); r.add(S.render, 'denoise').name('AI denoise (OIDN)').onChange(setDenoise); r.onFinishChange(applyRender);
  const a = gui.addFolder('Art finish'); a.add(S.art, 'preset', Object.keys(ART)).name('Look').onChange(v => { Object.assign(S.art, ART[v]); applyArt(); sync(); });
  a.add(S.art, 'inEditor').name('Show while editing'); a.add(S.art, 'mono', 0, 1, .01).name('Monochrome'); a.add(S.art, 'sepia', ...LIM.art.sepia, .01).name('Warmth'); a.add(S.art, 'contrast', ...LIM.art.contrast, .01).name('Contrast'); a.add(S.art, 'bright', ...LIM.art.bright, .01).name('Brightness');
  a.add(S.art, 'lift', ...LIM.art.lift, .01).name('Lift blacks'); a.addColor(S.art, 'tint').name('Toning'); a.add(S.art, 'tintAmt', ...LIM.art.tintAmt, .01).name('Toning amount'); grainC = a.add(S.art, 'grain', grainMin(), LIM.art.grain[1], .01).name('Grain'); a.add(S.art, 'vignette', ...LIM.art.vignette, .01).name('Vignette'); const aa = a.addFolder('Advanced'); aa.add(S.art, 'paper', 0, 1, .01).name('Paper texture'); aa.close(); a.onChange(applyArt);
@@ -1445,7 +1445,7 @@ let denoiser = null, rc = null, tDone = 0, rPaused = false, rStopped = false;
 function grainMap(src, w, h, out = document.createElement('canvas')) {
  const s = 4, sw = Math.max(1, w / s | 0), sh = Math.max(1, h / s | 0), lc = Object.assign(document.createElement('canvas'), { width: sw, height: sh }), lx = lc.getContext('2d', { willReadFrequently: true });
  lx.drawImage(src, 0, 0, sw, sh); const L = lx.getImageData(0, 0, sw, sh).data; out.width = w; out.height = h;
- const x = out.getContext('2d'), id = x.createImageData(w, h), d = id.data, r = Math.random, cw = (w >> 1) + 1, co = Float32Array.from({ length: cw * ((h >> 1) + 1) }, () => r() + r() - 1);
+ const x = out.getContext('2d'), id = x.createImageData(w, h), d = id.data, r = mul(w * 7919 + h), cw = (w >> 1) + 1, co = Float32Array.from({ length: cw * ((h >> 1) + 1) }, () => r() + r() - 1);
  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
   const q = (Math.min(sh - 1, j / s | 0) * sw + Math.min(sw - 1, i / s | 0)) * 4, l = (L[q] * .2126 + L[q + 1] * .7152 + L[q + 2] * .0722) / 255;
   const g = (r() + r() + r() - 1.5) * .9 + co[(j >> 1) * cw + (i >> 1)] * .12, v = 128 + g * 120 * (.08 + .92 * Math.min(1, 3.5 * l * (1 - l) ** 1.5)), o = (j * w + i) * 4;
@@ -1624,6 +1624,7 @@ function restore(st) {
  for (const [uid, kind, p, pos, rot, sc, name] of st.o) {
   const o = have.get(uid);
   if (!o) { addObj(kind, p, pos, rot, sc, uid).name = name; continue; }
+  o.name = name;
   if (JSON.stringify([o.userData.p, o.position.toArray(), o.rotation.y, o.scale.x]) === JSON.stringify([p, pos, rot, sc])) continue;
   o.userData.p = p; o.position.fromArray(pos); o.rotation.y = rot; o.scale.setScalar(sc); if (!terr) build(o);
  }
@@ -1692,7 +1693,7 @@ function startPlace(kind, p, rot = 0) {
 }
 function placeAt(v, more) {
  const { kind, p, rot } = tool, o = addObj(kind, structuredClone(p), [v.x, 0, v.z], rot);
- if (KIND[kind].p.seed !== undefined) tool.p = { ...p, seed: 1 + Math.random() * 998 | 0 };
+ if (KIND[kind].p.seed !== undefined) tool.p = { ...p, seed: 1 + (p.seed * 7919 + 13) % 998 | 0 };
  select(o); commit();
 }
 function startDraw(target) { begin({ type: 'draw', pts: [], target }, 'trail', target ? 'Drag a new path for this trail · Esc cancels' : 'Drag on the snow to draw a trail · V to stop (then drag its points to edit)'); setLine(preview, []); tools.add(preview); }
@@ -1782,9 +1783,9 @@ function brushAt(v) {
  }
  let o = tool.target;
  if (!o?.parent) o = tool.target = addObj(b.kind, { pts: [], count: 0, ...brushLook(b) }, [v.x, 0, v.z]);
- const p = o.userData.p, [cx, cz] = loc(o, v), R = b.size / o.scale.x, sp = b.spacing / o.scale.x, h = b.hard / 100;
+ const p = o.userData.p, [cx, cz] = loc(o, v), R = b.size / o.scale.x, sp = b.spacing / o.scale.x, h = b.hard / 100, rb = mul(p.pts.length * 977 + (cx * 31 + cz * 17) * 100 | 0);
  for (let i = 0; i < (b.flow ?? 14); i++) {
-  const a = Math.random() * 6.283, d = R * Math.sqrt(Math.random()); if (d > R * h && Math.random() > sstep(R, R * h, d)) continue; // soft edge: fewer dabs toward the rim
+  const a = rb() * 6.283, d = R * Math.sqrt(rb()); if (d > R * h && rb() > sstep(R, R * h, d)) continue; // soft edge: fewer dabs toward the rim
   const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d; if (p.pts.every(([u, w]) => Math.hypot(u - x, w - z) >= sp)) p.pts.push([+x.toFixed(2), +z.toFixed(2)]);
  }
  p.count = p.pts.length; tool.dirty.add(o); soon();

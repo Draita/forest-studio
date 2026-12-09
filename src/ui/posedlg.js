@@ -119,7 +119,7 @@ export async function poseDialog(opts) {
  D.ok.focus(); requestAnimationFrame(() => sel()?.scrollIntoView({ block: 'center' }));
  if (busy) return out; busy = true;
  try { await view(); } catch (e) { D.wait.textContent = 'No 3D preview: ' + e.message; }
- if (cur && V) { fit(); V.h = 0; show(); V.renderer.setAnimationLoop(() => { V.ctl.update(); V.renderer.render(V.scene, V.cam); }); } else show();
+ if (cur && V) { fit(); V.h = 0; show(); V.renderer.setAnimationLoop(() => { V.ctl.update(); V.renderer.render(V.scene, V.cam); }); } else if (cur) show();
  return out;
 }
 export const poseDialogOpen = () => !!cur;

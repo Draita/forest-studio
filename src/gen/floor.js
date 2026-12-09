@@ -25,7 +25,7 @@ export function floorRules({ TR, ht, depth, wet, sd }) {
  const cover = (x, z) => { let s = 0; eachT(x, z, t => { s += 1 - sstep(.35, 1.1, Math.hypot(x - t[0], z - t[1]) / Math.max(1, t[2])); }); return Math.min(1, s); };
  const slope = (x, z) => Math.hypot(ht(x + .75, z) - ht(x - .75, z), ht(x, z + .75) - ht(x, z - .75)) / 1.5;
  const hollow = (x, z) => { const h = ht(x, z); return sstep(-.02, .12, (ht(x + 2, z) + ht(x - 2, z) + ht(x, z + 2) + ht(x, z - 2)) / 4 - h); };
- const N = k => nz[k] ??= createNoise2D(mul(sd + k.length * 977 + k.charCodeAt(0) * 31));
+ const N = k => nz[k] ??= createNoise2D(mul(sd + k.length * 977 + k.charCodeAt(0) * 31 + k.charCodeAt(1) * 7));
  // density 0..1 of a scatter type at (x, z); cheap tests first so most rejected points cost one noise and a hash lookup
  const dens = (type, x, z) => {
   const q = RULES[type]; if (!q || wet(x, z)) return 0; let d = q.nz ? sstep(q.nz[1], q.nz[2], N(type)(x * q.nz[0], z * q.nz[0])) : 1; if (d < .02) return 0;
@@ -129,7 +129,7 @@ export function buildFloor(ctx) {
  // ---- evergreen fern clumps where the snow is thin: 2.4 m cells in front of the camera, clustered by the noise mask
  const fw = ctx.fw, CS = 2.4; let nf = 0;
  if (amt.pl > .01) for (let iz = Math.floor((cam.z - reach) / CS); iz <= (cam.z + reach) / CS && nf < 260; iz++) for (let ix = Math.floor((cam.x - reach) / CS); ix <= (cam.x + reach) / CS && nf < 260; ix++) {
-  const dx = ix * CS - cam.x, dz = iz * CS - cam.z; if (dx * dx + dz * dz > reach * reach || (fw && dx * fw.x + dz * fw.z < -8)) continue; const r = mul((ix * 73856093 ^ iz * 19349663 ^ sd * 83492791) | 0 ^ 55), x = (ix + r()) * CS, z = (iz + r()) * CS, u = r();
+  const dx = ix * CS - cam.x, dz = iz * CS - cam.z; if (dx * dx + dz * dz > reach * reach || (fw && dx * fw.x + dz * fw.z < -8)) continue; const r = mul(((ix * 73856093 ^ iz * 19349663 ^ sd * 83492791) ^ 55) | 0), x = (ix + r()) * CS, z = (iz + r()) * CS, u = r();
   if (u > .8 * Math.min(1, amt.pl) || u > R.dens('fern', x, z) * .9 || !R.put(x, z, .5)) continue; nf++;
   const s = .7 + r() * .6, m = new M4().compose(pv.set(x, ht(x, z) - Math.min(.12, ctx.depth(x, z) * .3), z), q.setFromEuler(e.set((r() - .5) * .2, r() * 6.283, (r() - .5) * .2)), sc.setScalar(s)); add('fern', r() * 3 | 0, m, col(r, .75, 1));
  }
