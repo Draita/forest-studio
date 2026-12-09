@@ -1,4 +1,4 @@
-import { cvs, lsArr } from './lib/dom.js';
+import { cvs, lsArr, mk } from './lib/dom.js';
 import './style.css';
 import { mount } from 'svelte';
 import { ui } from './ui/bridge.svelte.js';
@@ -3197,6 +3197,11 @@ export function select(o) {
  } else if (curTool === 'brush' && isBL(o)) bsUI();
  refreshMarks();
  if (!tool && mode === 'edit') hint(selHint());
+ curTool === 'move' && optsUI();
+ if (o?.userData.kind === 'trees' && !localStorage.fsTreeHint) {
+  localStorage.fsTreeHint = 1; /* shown once, then remembered */
+  setTimeout(() => toast('Click = whole group · Double-click = one tree', false, 4000));
+ }
 }
 // Single trees inside a Trees layer, the Photoshop way: a click picks the layer, Ctrl-click or double-click digs into one tree.
 // The first edit freezes the random layout into p.pts records (see builders.trees), so undo, autosave and reload carry it.
@@ -3231,6 +3236,7 @@ function selectTree(o, i) {
  outline();
  objPanel();
  refreshMarks();
+ curTool === 'move' && optsUI();
  hint(`Tree ${i + 1} of ${o.userData.W.length} · drag to move · R turn · S size · Del removes · Esc back to the layer`);
 }
 const liveB = o => {
@@ -3293,6 +3299,54 @@ function ungroupTrees(o) {
  commit();
  hint(`Ungrouped into ${N} layers`);
 }
+const shapeNext = o => {
+ const t = freeze(o)[selT];
+ t[6] = (t[6] + 1) % TCAP(o.userData.p);
+ build(o);
+ syncPx(o);
+ outline();
+ commit();
+};
+// the Snow and Size fields of the options bar: the whole layer, or the one tree (its own size)
+export function treeQuick() {
+ const o = sel,
+  p = o.userData.p,
+  one = selT >= 0;
+ let ch = false;
+ const fld = (get, set) => ({
+  get v() {
+   return get();
+  },
+  set v(x) {
+   set(x);
+   ch = true;
+   liveB(o);
+  }
+ });
+ return {
+  one,
+  N: o.userData.W?.length ?? 0,
+  snow: fld(
+   () => p.snow,
+   x => (p.snow = x)
+  ),
+  size: fld(
+   () => (one ? trec(o, selT)[2] : p.scale),
+   x => (one ? (freeze(o)[selT][2] = x) : (p.scale = x))
+  ),
+  sizeR: one ? [0.3, 2.5] : OLIM.trees.scale,
+  edit: () => (one ? select(o) : selectTree(o, nearT(o, ctlE.target))),
+  shape: () => shapeNext(o),
+  done: () => {
+   if (!ch) return;
+   ch = false;
+   build(o);
+   one && syncPx(o);
+   objGui?.controllersRecursive().forEach(c => c.updateDisplay());
+   commit();
+  }
+ };
+}
 function treePanel() {
  const o = sel,
   cur = () => trec(o, selT),
@@ -3329,20 +3383,15 @@ function treePanel() {
  objGui.add(m, 'turn', -180, 180, 1).name('Turn °').onFinishChange(done);
  objGui.add(m, 'lean', -20, 20, 0.5).name('Lean °').onFinishChange(done);
  objGui
-  .add(
-   {
-    f: () => {
-     const t = freeze(o)[selT];
-     t[6] = (t[6] + 1) % TCAP(o.userData.p);
-     done();
-    }
-   },
-   'f'
-  )
+  .add({ f: () => shapeNext(o) }, 'f')
   .name('Another shape');
  objGui.add({ f: () => detachTree(o, selT) }, 'f').name('Detach as own layer  (Ctrl+Shift+J)');
  objGui.add({ f: () => delTree(o, selT) }, 'f').name('Delete tree  (Del)');
  objGui.add({ f: () => select(o) }, 'f').name('Back to the layer  (Esc)');
+ const gs = objGui.addFolder('Group settings (all trees)').close();
+ gs.add({ f: () => select(o) }, 'f').name('Edit group settings');
+ treeShape(gs, o.userData.p);
+ gs.controllersRecursive().slice(1).forEach(c => c.disable());
 }
 // Layers panel: newest on top, eye toggles visibility, double-click renames
 const ICON = { trees: '♣', person: '♟', group: '⚇', scatter: '⁂', trail: '∴', fence: '#', flight: '⤳', prop: '⌂', birds: '⌃', model: '◆', render: '◫' },
@@ -3418,11 +3467,70 @@ export const gui = new GUI({ container: $('adj') }),
   realism();
  };
 let objGui = null;
+// Properties header: what is selected, and for a Trees layer the Group | This tree switch
+function propHead() {
+ const k = sel.userData?.kind ?? 'render',
+  N = sel.userData?.W?.length ?? 0,
+  one = k === 'trees' && selT >= 0,
+  seg = (t, on, fn, off) => {
+   const b = mk('button', { textContent: t, onclick: fn, disabled: !!off, title: off ? 'This layer has no placed trees' : '' });
+   b.classList.toggle('on', on);
+   return b;
+  };
+ return mk('div', { className: 'phd' }, [
+  mk('div', { className: 'pt' }, [mk('i', { className: 'ic', textContent: ICON[k] ?? '•' }), mk('b', { textContent: sel === pcam ? 'Camera' : sel.name }), mk('em', { textContent: k === 'render' ? '' : k })]),
+  ...(k === 'trees'
+   ? [
+      mk('span', { className: 'seg' }, [seg('Group', !one, () => select(sel)), seg('This tree', one, () => selectTree(sel, nearT(sel, ctlE.target)), !N)]),
+      mk('div', { className: 'pi' }, [
+       mk('span', { textContent: one ? `Tree ${selT + 1} of ${N} · ${sel.name}` : `Group · ${N} tree${N === 1 ? '' : 's'}` }),
+       ...(one ? [mk('button', { textContent: '← Back to group', onclick: () => select(sel) })] : [])
+      ])
+     ]
+   : [])
+ ]);
+}
+// selecting opens Properties at the top of the panel column; Adjustments folds away meanwhile
+let psel = null,
+ adjOpen = null;
+function propDock() {
+ const P = $('props').closest('.pn'),
+  A = $('adj').closest('.pn');
+ if (sel) {
+  $('right').prepend(P);
+  P.classList.remove('closed');
+  if (sel !== psel) P.scrollIntoView({ block: 'nearest' });
+  adjOpen ??= !A.classList.contains('closed');
+  A.classList.add('closed');
+ } else {
+  $('out').closest('.pn').before(P);
+  if (adjOpen !== null) A.classList.toggle('closed', !adjOpen);
+  adjOpen = null;
+ }
+ psel = sel;
+}
+// the tree stand's Shape and Snow & colour folders (also shown greyed under "Group settings" in single-tree mode)
+function treeShape(g, p) {
+ const a = g.addFolder('Shape'),
+  b = g.addFolder('Snow & colour');
+ a.add(p, 'preset', PRESETS).name('Species');
+ a.add(p, 'scale', ...OLIM.trees.scale, 0.01).name('Size (1 = real)');
+ a.add(p, 'vary', ...OLIM.trees.vary, 0.01).name('Size variation');
+ a.add(p, 'lean', ...OLIM.trees.lean, 0.5).name('Lean °');
+ a.add(p, 'twigs', ...OLIM.trees.twigs, 0.05).name('Twig density');
+ b.add(p, 'snow', 0, 1, 0.01).name('Snow on branches');
+ b.addColor(p, 'bark').name('Bark');
+ b.add(p, 'leaves').name('Leaves');
+ b.addColor(p, 'leaf').name('Leaf colour');
+}
 export function objPanel() {
  objGui?.destroy();
  objGui = null;
+ $('props').querySelector('.phd')?.remove();
  $('propT').textContent = sel ? (sel === pcam ? 'Camera' : sel.name + (selT >= 0 ? ` · Tree ${selT + 1}` : '')) : '';
+ propDock();
  if (!sel) return;
+ $('props').append(propHead());
  objGui = new GUI({ container: $('props') });
  if (selT >= 0) return treePanel();
  const re = () => build(sel),
@@ -3445,27 +3553,21 @@ export function objPanel() {
    });
   return;
  }
- objGui.add(rot, 'y', -180, 180, 1).name('Rotation').onFinishChange(re);
  const p = sel.userData.p,
-  area = (cMax, wMax, dMax) =>
+  isT = sel.userData.kind === 'trees',
+  rotC = (g = objGui) => g.add(rot, 'y', -180, 180, 1).name('Rotation').onFinishChange(re),
+  area = (cMax, wMax, dMax, g = objGui) =>
    p.pts
-    ? objGui.add({ b: startPaint }, 'b').name(`Paint more (${p.pts.length} placed)`)
-    : (objGui.add(p, 'count', 1, cMax, 1).name('Count'),
-      objGui.add(p, 'width', 0, wMax, 1).name('Spread width'),
-      objGui.add(p, 'depth', 0, dMax, 1).name('Spread depth'));
+    ? g.add({ b: startPaint }, 'b').name(`Paint more (${p.pts.length} placed)`)
+    : (g.add(p, 'count', 1, cMax, 1).name('Count'), g.add(p, 'width', 0, wMax, 1).name('Spread width'), g.add(p, 'depth', 0, dMax, 1).name('Spread depth'));
+ isT || rotC();
  const f = {
   trees: () => {
-   objGui.add(p, 'preset', PRESETS).name('Species');
-   area(200, 300, 150);
-   objGui.add(p, 'scale', ...OLIM.trees.scale, 0.01).name('Size (1 = real)');
-   objGui.add(p, 'vary', ...OLIM.trees.vary, 0.01).name('Size variation');
-   objGui.add(p, 'seed', 1, 999, 1).name('Seed');
-   objGui.add(p, 'lean', ...OLIM.trees.lean, 0.5).name('Lean °');
-   objGui.add(p, 'twigs', ...OLIM.trees.twigs, 0.05).name('Twig density');
-   objGui.add(p, 'snow', 0, 1, 0.01).name('Snow on branches');
-   objGui.addColor(p, 'bark').name('Bark');
-   objGui.add(p, 'leaves').name('Leaves');
-   objGui.addColor(p, 'leaf').name('Leaf colour');
+   treeShape(objGui, p);
+   const ly = objGui.addFolder('Layout');
+   rotC(ly);
+   area(200, 300, 150, ly);
+   ly.add(p, 'seed', 1, 999, 1).name('Seed');
   },
   person: () => {
    objGui.add({ e: () => editPose(sel) }, 'e').name('Pose…');
@@ -5227,7 +5329,9 @@ const selHint = () =>
  pathSel()
   ? 'Drag the points to reshape · Shift-click extends · Alt-click adds or removes a point' +
     (sel.userData.kind === 'flight' ? ' · Shift-drag a point to raise or lower it' : '')
-  : '';
+  : sel?.userData.kind === 'trees'
+    ? 'Click = whole group · Double-click a tree to edit it alone · Esc deselects'
+    : '';
 const flyL = new THREE.Group();
 overlay.add(flyL); // flight paths: edit views only (hidden under a live trace, never in Render)
 // spread areas and trail lines on the map; the selected trail's points as handles in every view
@@ -5286,7 +5390,53 @@ function refreshMarks() {
    });
   }
  }
+ refreshHL();
 }
+// Selection and hover highlight: ground rings under the trees, drawn in the overlay (all editor views, never in the traced frame or an export).
+// Solid accent = what is selected, faint white = what a click would pick. Overlay meshes are not in the scene, so LOD and instancing don't matter.
+const hlG = new THREE.Group();
+overlay.add(hlG);
+let hov = null; // [Trees layer, tree index or -1 for the whole layer] under the pointer
+function hlRings(o, i, col, op) {
+ const W = i >= 0 ? [o.userData.W?.[i]] : (o.userData.W ?? []);
+ if (!o.visible || !W.length || !W[0]) return;
+ const im = new THREE.InstancedMesh(ringG, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, depthTest: false }), W.length),
+  m4 = new THREE.Matrix4();
+ W.forEach(([x, z, r], j) => {
+  const k = Math.max(0.8, r * 1.1);
+  im.setMatrixAt(j, m4.makeScale(k, 1, k).setPosition(x, Ht(x, z) + 0.12, z));
+ });
+ im.frustumCulled = false;
+ hlG.add(im);
+}
+function refreshHL() {
+ hlG.children.forEach(c => {
+  c.dispose();
+  c.material.dispose();
+  c.removeFromParent();
+ });
+ if (sel?.userData.kind === 'trees') hlRings(sel, selT, ACC, 0.85);
+ if (hov && !(hov[0] === sel && hov[1] === selT)) hlRings(hov[0], hov[1], '#ffffff', 0.4);
+ wake = performance.now();
+}
+let hovT = 0;
+$('frame').addEventListener('pointermove', e => {
+ const t = performance.now();
+ if (e.buttons || mode !== 'edit' || tool || tc.dragging || t - hovT < 110) return;
+ hovT = t;
+ let n = null;
+ if (pick(e)) {
+  const h = hit(objs.children);
+  let o = h?.object;
+  while (o && o.parent !== objs) o = o.parent;
+  if (o?.userData.kind === 'trees') n = [o, sel === o && selT >= 0 ? nearT(o, h.point) : -1];
+ }
+ if (n?.[0] !== hov?.[0] || n?.[1] !== hov?.[1]) {
+  hov = n;
+  refreshHL();
+ }
+});
+$('frame').addEventListener('pointerleave', () => hov && ((hov = null), refreshHL()));
 // a flight path: a dashed line through the air; selected: handles at its points, with stems down to the snow
 function flightMarks(o, col) {
  const cv = new THREE.CatmullRomCurve3(flightPts(o), !!o.userData.p.loop, 'centripetal'),
@@ -6598,7 +6748,7 @@ function pass(cam, r, trc) {
  camHelper.update();
  camHelper.visible = !isP;
  marks.visible = isT;
- flyL.visible = !trc;
+ flyL.visible = hlG.visible = !trc;
  tgt.position.copy(ctlC.target);
  camR.position.copy(pcam.position);
  const pxW = (tcam.top - tcam.bottom) / tcam.zoom / (r ?? VP.L)[3];

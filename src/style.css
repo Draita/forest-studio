@@ -160,3 +160,7 @@ main{grid-row:3;background:#262626}#frame{box-shadow:0 0 0 1px #111,0 12px 40px 
 .tlm button.chk::before{content:'✓';position:absolute;left:8px}.tlm kbd{color:var(--dim);font:11px inherit}.tlm hr{border:0;border-top:1px solid #454545;margin:4px 0}
 .tltip{position:fixed;z-index:60;transform:translate(-50%,-150%);background:#111;color:#eee;padding:2px 7px;border-radius:3px;font:11px Consolas,monospace;pointer-events:none;white-space:nowrap}
 .mn .sd{display:flex;justify-content:space-between;align-items:center;padding:3px 16px;color:var(--dim)}.mn .sd input{width:120px}
+
+.phd{padding:8px 10px;border-bottom:1px solid #1e1e1e;display:flex;flex-direction:column;gap:6px}.phd .pt{display:flex;align-items:center;gap:6px}.phd .pt b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.phd .pt em{font-style:normal;color:var(--dim);font-size:11px}
+.phd .ic{font-style:normal;width:22px;height:22px;display:grid;place-items:center;background:#1f1f1f;border:1px solid #444;border-radius:2px;font-size:12px}
+.phd .seg button{flex:1;padding:3px 8px}.phd .seg button:disabled{opacity:.4;cursor:default}.phd .pi{display:flex;align-items:center;gap:6px;color:var(--dim);font-size:11px}.phd .pi span{flex:1}.phd .pi button{padding:1px 8px}

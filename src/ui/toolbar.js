@@ -48,7 +48,8 @@ import {
  applyCam,
  sync,
  guides,
- placed
+ placed,
+ treeQuick
 } from '../main.js';
 
 function lakeGui(tip, b) {
@@ -684,6 +685,17 @@ const TNAME = {
  focus: 'Focus picker',
  cam: 'Camera'
 };
+// Trees layer or single tree selected: quick Snow and Size, switch between the group and one tree
+function treeOpts() {
+ const q = treeQuick(),
+  fin = f => (f.addEventListener('pointerup', q.done), f.addEventListener('change', q.done), f);
+ return [
+  fin(num('Snow', q.snow, 'v', 0, 1, 0.01)),
+  fin(num(q.one ? 'Tree size' : 'Size', q.size, 'v', ...q.sizeR, 0.01)),
+  btn(q.one ? '← Back to group' : 'Edit one tree', q.edit, 0, q.one ? 'Esc' : 'Or double-click a tree'),
+  ...(q.one ? [btn('Another shape', q.shape)] : [])
+ ];
+}
 export function optsUI() {
  const t = curTool,
   O = $('optL'),
@@ -725,7 +737,8 @@ export function optsUI() {
     0,
     'Del'
    ),
-   dim(sel ? 'Drag the gizmo, or use the Properties panel' : 'Click an object or a layer to select it')
+   ...(sel?.userData.kind === 'trees' ? treeOpts() : []),
+   dim(sel?.userData.kind === 'trees' ? 'Double-click a tree to edit it alone' : sel ? 'Drag the gizmo, or use the Properties panel' : 'Click an object or a layer to select it')
   );
  if (t === 'place') {
   add(
