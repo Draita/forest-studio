@@ -409,7 +409,8 @@ export const applyFog = () => {
   avg = fogAvg(w);
  fogVis();
  const fd = fogDens();
- fogD0 = (fd * w[0]) / avg;
+ const pk = f.on && (f.pockets ?? 0); /* the tracer's slab is half density with pockets (the pockets add the rest, but only locally); the editor has no pockets, so at 100% its near field was 2x as foggy as the render: it gets 65% */
+ fogD0 = ((fd * w[0]) / avg) * (pk ? 0.65 : 1);
  const E = FT.map(t => -4 + t * f.height),
   E1 = -4 + 0.085 * f.height;
  // ground mist follows the land: lift every slab top so the dense bottom layer covers the hills around the scene (75th percentile of terrain within 240 m + 2 m), else trees up a slope stand above the haze and read as pasted on
@@ -433,7 +434,7 @@ export const applyFog = () => {
  b.scale.set(D, y1 - y0, D);
  b.position.y = (y0 + y1) / 2; // 2.8 km radius: past the far hills (.5-2.5 km), so farther ridges fade more, like the editor's distance fog
  for (const m of [b.userData.raster, b.userData.trace]) {
-  m.density = fogD0 * (f.on && (f.pockets ?? 0) ? 0.5 : 1);
+  m.density = fogD0 * (pk ? 0.5 / 0.65 : 1);
   m.color.set(f.color);
   m.scatterAnisotropy = f.aniso;
  }
