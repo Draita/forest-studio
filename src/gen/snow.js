@@ -101,6 +101,18 @@ export function ropeSnow(rows, angs, ov, o, nz = () => 0, ts = TS) {
   pr = g;
  });
 }
+// lumpy snow tuft caught on a twig or bough: a squashed, noisy icosphere with a flat underside. Centre p, long axis d, radii a (along), b (across), c (up). Appends to o = { P, I } (+ U when o.U exists)
+const ICO = [];
+export function tuft(o, n3, p, d, a, b, c, ph = 0, det = 1) {
+ const T = ICO[det] ??= (g => ({ P: g.attributes.position.array, I: g.index.array }))(mergeVertices(new THREE.IcosahedronGeometry(1, det).deleteAttribute('uv').deleteAttribute('normal')));
+ const t = nrm3(d), s0 = cross3(t, [0, 1, 0]), sl = Math.hypot(...s0), sd = sl < 1e-3 ? [0, 0, 1] : s0.map(x => x / sl), up = cross3(sd, t), g0 = o.P.length / 3;
+ for (let i = 0; i < T.P.length; i += 3) {
+  const x = T.P[i], y = T.P[i + 1], z = T.P[i + 2], f = 1 + .45 * n3(x * 2 + ph, y * 2, z * 2) + .25 * n3(x * 4.5 + ph, y * 4.5 + 3, z * 4.5), yy = (y < 0 ? y * .3 : y) * c * f, xx = x * a * f, zz = z * b * f;
+  const X = p[0] + t[0] * xx + sd[0] * zz + up[0] * yy, Z = p[2] + t[2] * xx + sd[2] * zz + up[2] * yy;
+  o.P.push(X, p[1] + t[1] * xx + sd[1] * zz + up[1] * yy, Z); o.U?.push(X * TS, Z * TS);
+ }
+ for (const k of T.I) o.I.push(g0 + k);
+}
 // bank feet: around a round base (rf(a) radius), and around a lying limb (C2 = [x, z] centreline, rd(k) half-width) with round ends
 export const ringFoot = (rf, n = 16) => [...Array(n)].map((_, i) => { const a = i / n * 6.2832, c = Math.cos(a), s = Math.sin(a), R = rf(a); return [c * R, s * R, c, s]; });
 export function lineFoot(C2, rd, ne = 4) {
