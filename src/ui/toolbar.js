@@ -1,5 +1,6 @@
 // ---------- toolbar, options bar, brushes panel: scrubby fields, prop palette icons and brush thumbnails, the brush-settings panel, brush presets, the per-tool options bar (optsUI), lake options ----------
 import { mk, lsArr } from '../lib/dom.js';
+import { icon } from '../lib/tiles.js';
 import { PEOPLE } from '../gen/pose.js';
 import GUI from 'lil-gui';
 import { D2R, mul, sstep } from '../lib/util.js';
@@ -212,17 +213,6 @@ const el = (x, y, a, b) => `M${x - a} ${y}a${a} ${b} 0 1 0 ${2 * a} 0a${a} ${b} 
   'flight path': 'M10 80Q28 30 52 52T90 20M80 16l11 3-4 10M28 46Q34 38 40 46Q46 38 52 46',
   'broken branch': 'M8 82H92M12 74L88 64M12 74l-3-6 6 2M40 70L52 52M52 52l8-6M64 67L78 54M70 61l6 4'
  };
-// a line-drawing icon (100x100 path) on a canvas
-function icon(d, px = 48) {
- const c = mk('canvas', { width: px, height: px }),
-  x = c.getContext('2d');
- x.scale(px / 100, px / 100);
- x.strokeStyle = '#d8d8d8';
- x.lineWidth = 3.4;
- x.lineCap = x.lineJoin = 'round';
- x.stroke(new Path2D(d));
- return c;
-}
 // compact picker for lists that can grow: a chip (icon + name + ▾) opening a tile popover with recents, search (over 8 entries) and groups; arrows, Enter and Esc work
 // items: { id, name, tip?, cat?, icon?: px => canvas }
 let PKO, PKS;

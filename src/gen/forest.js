@@ -12,7 +12,7 @@
 //   Geometry seeds are the same for every tile of a species, so the geometry cache is shared: layers only differ in where their trees stand.
 // - Extras: fallen logs and stumps near old trees, outcrops and boulders on steep ground, rocks, dry grass in the clearings, reeds along the river bank.
 import { mul, sstep } from '../lib/util.js';
-import { SKY, M, rg, ri, pk, f1 } from '../inspire.js';
+import { SKY, M, rg, ri, pk, f1 } from './moods.js';
 
 export const FOREST_OPT = { area: 300, trees: 1500, shape: 'rolling', water: 'none', mix: 'mixed', snow: 0.5, clearings: 0.4 };
 export const SHAPES = ['flat', 'rolling', 'round hill', 'ridge', 'valley', 'basin'];
