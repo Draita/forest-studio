@@ -310,7 +310,7 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0) {
    const lobes = lv ? [] : [...Array(3 + (r() * 3 | 0))].map((_, i, a) => ({ a: (i + j(-.25, .25)) / a.length * 6.283, m: j(.5, 1) }));
    const knots = lv > 1 || R.cont && lv ? [] : [...Array(lv ? +(r() < .5) : 3 + (r() * 4 | 0))].map(() => ({ S: j(.08, .75) * Lb, a: j(0, 6.283), z: j(.25, .5) * r0 * (lv ? 1.5 : 1) }));
    if (!lv) NC[0][1] -= .6 * r0; // the root flare runs on into the snow: the foot is anchored, never a cut cylinder standing on it
-   let vv = r(), vprev = 0; const HG = HGT[sp], um = sp === 'Pine' ? Math.max(1, Math.round(6.283 * r0 / .75)) : 1; // spruce: bark tiles ~.75 m around (scale-sized flakes), not one tile per girth if (lv <= (sp === 'Pine' ? 1 : 2)) CL.push({ lv, C: NC, T, n });
+   let vv = r(), vprev = 0; const HG = HGT[sp], um = sp === 'Pine' ? Math.max(1, Math.round(6.283 * r0 / .75)) : 1; if (lv <= (sp === 'Pine' ? 1 : 2)) CL.push({ lv, C: NC, T, n }); // spruce: bark tiles ~.75 m around (scale-sized flakes), not one tile per girth
    for (let k = 0; k <= n; k++) {
     vv += (NS[k] - vprev) * 1.33 * um / (6.283 * Math.max(T[k], 1e-4)); vprev = NS[k]; // metric v: bark texels stay square along the branch
     const sc = T[k] / (RK[k] || 1e-4), a = AXk(k), e = Math.exp(-NS[k] / ((sp === 'Beech' || sp === 'Ash' ? 3.5 : 2.2) * r0)), last = k === n;
