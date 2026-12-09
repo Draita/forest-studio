@@ -5,6 +5,7 @@ import Shots from './ui/Shots.svelte';
 import Status from './ui/Status.svelte';
 import SavePoints from './ui/SavePoints.svelte';
 import Timeline from './ui/Timeline.svelte';
+import { dock } from './ui/dock.js';
 import { anim, animDef, camAt } from './anim.js';
 import * as SP from './lib/saves.js';
 import * as THREE from 'three/webgpu';
@@ -1531,7 +1532,8 @@ $('newS').onclick = () => { sceneName = 'Empty scene'; applyState({ s: {}, cam: 
 $('mHelp').onclick = () => fail(`<b>Tools</b> (left strip)<br><kbd>V</kbd> move/select · <kbd>O</kbd> place trees, cover, figures · <kbd>Y</kbd> people and poses · <kbd>B</kbd> forest brush · <kbd>E</kbd> eraser · <kbd>U</kbd> sculpt hills · <kbd>L</kbd> paint lakes &amp; ice ·<kbd>P</kbd> trail pen · <kbd>I</kbd> focus picker · <kbd>C</kbd> camera<br>
 Every tool's settings sit in the bar at the top: drag a label sideways to change its value, like Photoshop. <kbd>[</kbd> <kbd>]</kbd> brush size, <kbd>Shift</kbd> <kbd>[</kbd> <kbd>]</kbd> hardness, <kbd>Alt</kbd> flips paint/erase and raise/lower while held, <kbd>Shift</kbd>-drag a label for 10× steps, <kbd>Enter</kbd>/<kbd>Esc</kbd> accept/revert a typed value. Brush presets are in the Brushes panel on the right; <b>＋ New preset</b> saves your own.<br><br>
 <b>Views</b> <kbd>1</kbd> 3D · <kbd>2</kbd> top · <kbd>3</kbd> top + camera · <kbd>0</kbd> camera. In the top view drag the yellow rings to move the camera and its aim.<br>
-<b>Camera</b> <kbd>W A S D</kbd> fly, <kbd>Q</kbd>/<kbd>E</kbd> down/up, <kbd>Shift</kbd> faster, right-drag to look (3D view: middle-drag orbits, right-drag pans; left click only selects), wheel zooms the lens, <kbd>Ctrl</kbd>+wheel moves. <kbd>Alt 1-9</kbd> recalls shots.<br>
+<b>Camera</b> <kbd>W A S D</kbd> fly, <kbd>Q</kbd>/<kbd>E</kbd> down/up, <kbd>Shift</kbd> faster, right-drag to look (3D view: middle-drag orbits, right-drag pans; left click only selects; left-drag on the grey area around the canvas orbits or looks), wheel zooms the lens, <kbd>Ctrl</kbd>+wheel moves. <kbd>Alt 1-9</kbd> recalls shots.<br>
+<b>Timeline</b> <kbd>,</kbd>/<kbd>.</kbd> previous/next frame (<kbd>Shift</kbd>: key) · <kbd>K</kbd> key the camera · over the panel: <kbd>Space</kbd> play, <kbd>Del</kbd> delete keys, <kbd>Ctrl</kbd>+wheel zoom. Drag keys to retime, right-click for ease. Drag the panel's top edge to resize it, its grip to float it; drop it on the bottom edge to dock.<br>
 <b>Edit</b> <kbd>G</kbd> <kbd>R</kbd> <kbd>S</kbd> move/rotate/scale · <kbd>Ctrl J</kbd> duplicate · <kbd>Ctrl D</kbd> deselect · <kbd>Del</kbd>/<kbd>Backspace</kbd> delete · <kbd>Ctrl Z</kbd> undo (mid-stroke it takes the stroke back) · <kbd>Ctrl Shift Z</kbd> redo · <kbd>Space</kbd>-drag pan · <kbd>Ctrl +/-/0</kbd> zoom · <kbd>Ctrl S</kbd> save · <kbd>Ctrl O</kbd> open · <kbd>V</kbd> back to Move · <kbd>Esc</kbd> cancel<br>
 <b>Render</b> <kbd>Ctrl Enter</kbd> render / back to edit · <kbd>N</kbd> AI denoise now · <kbd>Space</kbd> stop / continue. The colour button in the render bar switches the finish between colour and black &amp; white.<br><br><span style="color:#8e8e8e">Click to close</span>`);
 const near = () => { const t = (active === pcam ? ctlC : active === tcam ? ctlT : ctlE).target; return [t.x, 0, t.z]; };
@@ -2221,6 +2223,25 @@ frame.addEventListener('pointermove', e => {
  else if (tool.type === 'draw' && tool.on && g.distanceTo(tool.pts.at(-1)) > .4) { tool.pts.push(g); setLine(preview, tool.pts.map(v => v.clone().setY(v.y + .1))); }
  else if (tool.type === 'paint' || tool.type === 'sculpt' || tool.type === 'lake') { tool.alt = e.altKey; ringAt(g); tool.at = g; if (tool.on && tool.type === 'paint') brushAt(g); else if (tool.on && tool.type === 'lake') lakeAt(g); }
 });
+// grey area around the framed canvas: presses and wheel go to the viewport surface beside them (in split view the nearer half), so the camera can be turned without hitting the canvas.
+// A left drag there turns the view (middle button: orbit, top view pan; camera: look), never selects or places; ground-hit tools stay canvas-only
+const grey = e => e.target === $('main') || e.target === frame || e.target === renderer.domElement;
+const greySurf = e => VP.R && e.clientX >= sR.getBoundingClientRect().left - 4 ? sR : sL;
+const fwd = (el, e, init) => el.dispatchEvent(new (e instanceof WheelEvent ? WheelEvent : PointerEvent)(e.type, { bubbles: true, cancelable: true, composed: true, clientX: e.clientX, clientY: e.clientY, screenX: e.screenX, screenY: e.screenY, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey, ...init }));
+$('main').addEventListener('pointerdown', e => {
+ if (!grey(e) || e.pointerType === 'touch') return;
+ const el = greySurf(e);
+ let b = e.button;
+ if (b === 0 && mode === 'edit' && !panK && !(el.cam === pcam && curTool === 'cam')) b = el.cam === pcam ? 2 : 1;
+ e.preventDefault();
+ fwd(el, e, { pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: e.isPrimary, button: b, buttons: [1, 4, 2][b] ?? e.buttons });
+ down = null;
+});
+$('main').addEventListener('wheel', e => {
+ if (!grey(e)) return;
+ e.preventDefault();
+ fwd(greySurf(e), e, { deltaX: e.deltaX, deltaY: e.deltaY, deltaZ: e.deltaZ, deltaMode: e.deltaMode });
+}, { passive: false });
 let stT = 0, panK = false; const PANL = new Map();
 function spacePan(on) { if (panK === on) return; panK = on; for (const c of [ctlE, ctlT]) on ? (PANL.set(c, c.mouseButtons.LEFT), c.mouseButtons.LEFT = THREE.MOUSE.PAN) : PANL.has(c) && (c.mouseButtons.LEFT = PANL.get(c)); frame.style.cursor = on ? 'grab' : ''; }
 function cancelStroke() { const t = tool; t.on = false; if (t.type === 'draw') { t.pts = []; setLine(preview, []); } else if (t.type === 'sculpt') sculptEnd(); else if (t.type === 'lake') lakeEnd(); else strokeEnd(); }
@@ -2272,11 +2293,12 @@ async function animRender({ samples, fmt }) { // every frame to `samples`, denoi
  } catch (e) { fail('Animation render failed: ' + (e.message ?? e)); }
  ui.tl = null; applyRender(); if (was === 'edit') await setMode('edit');
 }
-mount(Timeline, { target: $('tl'), props: { anim, A: () => S.anim,
+mount(Timeline, { target: $('tl'), props: { anim, A: () => S.anim, camKey,
  addKey: () => { const A = S.anim; A.keys = A.keys.filter(k => Math.abs(k.t - A.t) > .5 / A.fps); A.keys.push(camKey()); A.keys.sort((a, b) => a.t - b.t); ui.v++; commit(); },
- delKey: () => { const A = S.anim, n = A.keys.length; A.keys = A.keys.filter(k => Math.abs(k.t - A.t) > 1 / A.fps - 1e-6); if (A.keys.length < n) { ui.v++; commit(); } },
+ edit: f => { f(S.anim); ui.v++; commit(); },
  setup: (k, v) => { const A = S.anim, L = { fps: [1, 60], dur: [.5, 600] }[k]; A[k] = Math.min(L[1], Math.max(L[0], +v || A[k])); if (A.t > A.dur) anim.set(A.dur); ui.v++; commit(); },
  render: animRender, cancel: () => animCancel = true } });
+dock($('dock'));
 function recall(i) {
  const s = S.shots[i]; if (!s) return; const to = () => { Object.assign(S.cam, s.cam); applyCam(); sync(); camSettled(); commit(); };
  if (mode === 'render') { pcam.position.fromArray(s.pos); ctlC.target.fromArray(s.target); pcam.lookAt(ctlC.target); return to(); }

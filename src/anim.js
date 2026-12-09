@@ -1,15 +1,17 @@
 // Animation timeline: scene time t (seconds) + a registry of systems that follow it. S.anim = { fps, dur, t, keys } is saved with the scene.
 // Defaults leave scenes static: nothing runs until anim.set(t) is called (scrub, play or render), and t = 0 with no keys changes nothing.
-// camera key: { t, pos: [x,y,z], target: [x,y,z], focal, focus }. Position and target follow a Catmull-Rom spline through the keys, eased in and out per segment.
+// camera key: { t, pos: [x,y,z], target: [x,y,z], focal, focus, ease? }. Position and target follow a Catmull-Rom spline through the keys, eased in and out per segment.
 export const animDef = () => ({ fps: 24, dur: 10, t: 0, keys: [] });
 const ease = u => u * u * (3 - 2 * u), lerp = (a, b, u) => a + (b - a) * u;
+// per-key interpolation into the next key (k.ease, optional; old saves have none = smooth): smooth eases in and out, linear keeps the speed, hold jumps at the next key
+export const EASE = { smooth: ease, linear: u => u, hold: () => 0 };
 const cr = (p0, p1, p2, p3, u) => p1 + .5 * (u * (p2 - p0) + u * u * (2 * p0 - 5 * p1 + 4 * p2 - p3) + u * u * u * (3 * (p1 - p2) + p3 - p0));
 // camera pose at time t from the keys (sorted by t), or null with no keys. Holds the first / last key outside their range.
 export function camAt(keys, t) {
  const K = [...keys].sort((a, b) => a.t - b.t), n = K.length; if (!n) return null;
  if (t <= K[0].t) return K[0]; if (t >= K[n - 1].t) return K[n - 1];
  let i = 0; while (K[i + 1].t < t) i++;
- const a = K[i], b = K[i + 1], u = ease((t - a.t) / (b.t - a.t)), p0 = K[Math.max(0, i - 1)], p3 = K[Math.min(n - 1, i + 2)], sp = k => [0, 1, 2].map(j => cr(p0[k][j], a[k][j], b[k][j], p3[k][j], u));
+ const a = K[i], b = K[i + 1], u = (EASE[a.ease] ?? ease)((t - a.t) / (b.t - a.t)), p0 = K[Math.max(0, i - 1)], p3 = K[Math.min(n - 1, i + 2)], sp = k => [0, 1, 2].map(j => cr(p0[k][j], a[k][j], b[k][j], p3[k][j], u));
  return { t, pos: sp('pos'), target: sp('target'), focal: lerp(a.focal, b.focal, u), focus: lerp(a.focus, b.focus, u) };
 }
 // store-only zip (PNG is already compressed): files = [{ name, blob }]
@@ -33,13 +35,13 @@ export async function webm(frames, fps) {
  await done; return new Blob(out, { type: 'video/webm' });
 }
 export const anim = {
- S: () => null, fns: new Map(), playing: false, geo: false, prev: 0, busy: false, on: () => { }, /* on(): called after every time change (UI refresh) */
+ S: () => null, fns: new Map(), playing: false, loop: true, geo: false, prev: 0, busy: false, on: () => { }, /* on(): called after every time change (UI refresh) */
  init(getS) { this.S = getS; },
  register(name, fn) { this.fns.set(name, fn); }, unregister(name) { this.fns.delete(name); },
  set(t) { const A = this.S(); this.prev = A.t; A.t = Math.min(A.dur, Math.max(0, t)); this.geo = false; this.fns.forEach(f => f(A.t)); this.on(); return A.t; },
  play() {
   const A = this.S(); if (this.playing) return; this.playing = true; const tk = this.tk = (this.tk | 0) + 1; if (A.t >= A.dur) this.set(0); let last = performance.now(), acc = A.t;
-  const tick = now => { if (!this.playing || this.tk !== tk) return; acc += (now - last) / 1000; last = now; if (acc > A.dur) acc %= A.dur || 1; const q = Math.floor(acc * A.fps) / A.fps; if (q !== A.t) this.set(q); requestAnimationFrame(tick); };
+  const tick = now => { if (!this.playing || this.tk !== tk) return; acc += (now - last) / 1000; last = now; if (acc > A.dur && !this.loop) { this.set(A.dur); return this.pause(); } if (acc > A.dur) acc %= A.dur || 1; const q = Math.floor(acc * A.fps) / A.fps; if (q !== A.t) this.set(q); requestAnimationFrame(tick); };
   requestAnimationFrame(tick); this.on();
  },
  pause() { this.playing = false; this.on(); },
