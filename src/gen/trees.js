@@ -197,12 +197,12 @@ export function growConifer(H, r, twigs) {
  for (let k = 0; k < nT; k++) { d = nrm3(add3(add3(add3(d, [j(-1, 1), 0, j(-1, 1)], .012), Y, .04), bd, k > nT * .92 ? bt : 0)); tp.push(add3(tp[k], d, H / nT)); }
  { const tq = brk ? tp.filter(p => p[1] <= Ht) : tp; BR.push({ pts: tq, rr: tq.map(p => tr(p[1])), lv: 0, brk, dead: sng }); }
  const at = y => { const f = Math.min(y / H, .999) * nT, k = f | 0; return lerp3(tp[k], tp[k + 1], f - k); };
- const card = (p, d, len, wid, roll, c, t0) => { if (sng) return;
+ const card = (p, d, len, wid, roll, c, t0) => { if (sng) return; p = add3(p, d, -len * .06); // base tucked a little behind the attach point, so the spray's stem overlaps its twig instead of starting beside it
   const vm = [(r() * 4 | 0) / 4, r() < .5 ? 1 : -1]; let s = rot3(Math.abs(d[1]) < .95 ? nrm3(cross3(d, Y)) : perp3(d), d, roll); const g = LV.length / 3, pc = add3(p, d, len * .5), up = Math.abs(nrm3(cross3(s, d))[1]) ** 1.3,
    sm = Math.min(1, up * (pc[1] > H - 1.2 ? 1 : sstep(-.2, .35, Math.hypot(pc[0], pc[2]) - .8 * H * .29 * Math.max(0, 1 - (pc[1] + gp) / H) ** .95)) * (.6 + .8 * r()));
   const out = nrm3([pc[0], .3 * Math.hypot(pc[0], pc[2]) + .05, pc[2]]); let nc = nrm3(cross3(s, d)); if (dot3(nc, out) < 0) { s = s.map(v => -v); nc = nc.map(v => -v); } // front face outward, so the rounded normals below agree with the side seen from outside
-  // V-folded, arched spray (centre ridge up, tip sagging): never a flat tile, never a line edge-on
-  [[-.5, 0, 0], [0, 0, 0], [.5, 0, 0], [-.5, 1, 1], [0, 1, 1], [.5, 1, 1]].forEach(([x, y, f]) => { LV.push(...add3(add3(add3(add3(p, s, x * wid), d, y * len), nc, x ? 0 : wid * .12), Y, -y * len * .08)); CN.push(...out); LU.push((vm[1] * x + .5) / 4 + vm[0], y); LF.push(Math.min(1, c * (.7 + .5 * up)), Math.min(1, t0 + f * .3), r()); SM.push(sm); });
+  // V-folded, arched spray (centre ridge rising toward the tip, flat at the stem so it sits on the twig; tip sagging): never a flat tile, never a line edge-on
+  [[-.5, 0, 0], [0, 0, 0], [.5, 0, 0], [-.5, 1, 1], [0, 1, 1], [.5, 1, 1]].forEach(([x, y, f]) => { LV.push(...add3(add3(add3(add3(p, s, x * wid), d, y * len), nc, x ? 0 : y * wid * .12), Y, -y * len * .08)); CN.push(...out); LU.push((vm[1] * x + .5) / 4 + vm[0], y); LF.push(Math.min(1, c * (.7 + .5 * up)), Math.min(1, t0 + f * .3), r()); SM.push(sm); });
   LI.push(...CARDI.map(i => g + i));
  };
  // after Infinigen (Princeton, BSD-3): limbs are rand_path momentum walks (momentum .5 easing looser toward the tip) + pull (droop, then upturn); no space colonization on conifers
@@ -220,7 +220,8 @@ export function growConifer(H, r, twigs) {
    let cd = add3(dp.map(x => x * Math.cos(a)), s, sd * Math.sin(a)); cd = pd ? nrm3([cd[0] * .5, -j(1, 1.5), cd[2] * .5]) : nrm3([cd[0], cd[1] * .3 - j(.05, .85) * (1.2 - u), cd[2]]); if (cd[1] < 0) cl = Math.min(cl, Math.max(.04, (pa[1] - .06) / -cd[1]));
    // branchlet = quadratic arc: leaves the limb level/outward, then sags or hangs along cd (Norway spruce curtains); rod, sprays and snow all follow the arc
    const d0 = (h => nrm3([h[0], h[1] * .3 + (pd ? .02 : .1), h[2]]))(nrm3(add3(dp.map(x => x * Math.cos(a)), s, sd * Math.sin(a)))), P1 = add3(pa, d0, cl * (pd ? .32 : .45)), P2 = add3(P1, cd, cl * (pd ? .68 : .55)), B = f => add3(add3(pa.map(x => x * (1 - f) ** 2), P1, 2 * f * (1 - f)), P2, f * f), BT = f => nrm3(add3(add3(P1, pa, -1).map(x => x * (1 - f)), add3(P2, P1, -1), f));
-   if (cl > .25 * F) { const r0 = Math.max(.003, rr[0] * .35 * (1 - t)), fs = [0, .22, .45, .68, .88]; BR.push({ pts: fs.map(B), rr: fs.map(f => r0 * (1 - f) ** 1.5 + .0011), lv: 2 }); if (!pd && g % 2) lumps.push(Object.assign([.1, .3, .5, .7, .9].map(f => [...B(f), ...BT(f), .05 * F + cl * .12, f, 0, .004]), { sp: 1 })); } // tapered, ends inside its sprays
+   { const r0 = Math.max(.003, rr[0] * .35 * (1 - t)), fs = cl > .25 * F ? [0, .22, .45, .68, .88] : [0, .4, .8]; BR.push({ pts: fs.map(B), rr: fs.map(f => r0 * (1 - f) ** 1.5 + .0011), lv: 2 }); } // every branchlet gets its rod: short ones had none, so their sprays hung in the air off the limb
+   if (cl > .25 * F) { if (!pd && g % 2) lumps.push(Object.assign([.1, .3, .5, .7, .9].map(f => [...B(f), ...BT(f), .05 * F + cl * .12, f, 0, .004]), { sp: 1 })); } // tapered, ends inside its sprays
    const m = Math.max(1, Math.round(cl / (.17 * F)));
    if (t < .22 && r() < .75) { if (r() < .3) { const l = Math.min(cl, .25) * j(.5, 1), e = nrm3(add3(cd, Y, -.6)); BR.push({ pts: [pa, add3(pa, nrm3(add3(cd, e, 1)), l * .5), add3(add3(pa, nrm3(add3(cd, e, 1)), l * .5), e, l * .5)], rr: [.003, .0018, .0011], lv: 2, dead: true, brk: true }); } } // shaded whorl interior: a few short bare dead twigs bending down, green only on the outer shell
    else for (let i = 0; i < m; i++) { const c = Math.min(1, .25 + .75 * t), f = (i + .3) / m, pp = B(f), tg = BT(f); card(pp, nrm3(add3(tg, Y, .04)), .3 * F * j(.8, 1.25), .25 * F * j(.75, 1.25), sd * j(.15, .6), c, i / m); if (r() < .7) card(pp, tg, .26 * F, .16 * F, j(.7, 1.1) * (r() < .5 ? 1 : -1), c * .8, i / m); }
