@@ -1,5 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { mul, sstep } from '../lib/util.js';
+import { mul, sstep, nrm3, add3, cross3 } from '../lib/util.js';
+import { CARDV, CARDI } from './trees.js';
+import { ropeSnow } from './snow.js';
 import { bld } from './props.js';
 import { createNoise2D } from 'simplex-noise';
 
@@ -84,12 +86,28 @@ export function brambleGeo(seed) {
  return B.geo();
 }
 // young spruce (0.8-1.6 m, base at y 0, to be sunk into the snow): leader + whorls of drooping shoots as dark needle ribbons, snow loading their upper side (≈300-450 tris)
-export function spruceGeo(seed) {
- const r = mul(seed * 173 + 11), B = bld(), H = .9 + r() * .7, nw = 6 + r() * 3 | 0, G = [.07, .1, .06], top = new V3(0, H, 0);
+// small spruce poking through the snow: thin wood, the conifer needle atlas on small V-folded cards (alternating along each branch, angled forward and pitched up so
+// they shingle instead of cutting through each other), rounded snow pillows (ropeSnow) on the upper faces scaled by the snow amount sn. Returns { c: cards, w: wood, s: snow }
+export function spruceGeo(seed, sn = 0) {
+ const r = mul(seed * 173 + 11), B = bld(), H = .9 + r() * .7, nw = 6 + r() * 3 | 0, top = new V3(0, H, 0), Y = [0, 1, 0], CP = [], CU = [], CI = [], SN_ = { P: [], I: [], U: [] };
+ const card = (p, d, len) => {
+  const s = nrm3(Math.abs(d[1]) > .95 ? [1, 0, 0] : cross3(d, Y)), wid = len * .83, vm = (r() * 4 | 0) / 4, m = r() < .5 ? 1 : -1, g = CP.length / 3;
+  let n = nrm3(cross3(s, d)); if (n[1] < 0) n = n.map(v => -v);
+  for (const [x, y] of [[-.5, 0], [0, 0], [.5, 0], [-.5, 1], [0, 1], [.5, 1]]) { CP.push(...add3(add3(add3(add3(p, s, x * wid), d, y * len), n, x ? 0 : y * wid * .12), Y, -y * len * .05)); CU.push((m * x + .5) / 4 + vm, y); }
+  CI.push(...CARDI.map(i => g + i));
+ };
  B.tube([new V3(0, 0, 0), new V3(0, H * .5, 0), top], k => .025 * (1 - k * .45), 4, () => [.15, .11, .08]);
  for (let w = 0; w < nw; w++) { const t = (w + .5) / nw, y = H * (.15 + .8 * t), L = (1 - t) * H * .45 + .08, nb = 5 + r() * 2 | 0, a0 = r() * 6.283;
-  for (let b = 0; b < nb; b++) { const a = a0 + b / nb * 6.283 + (r() - .5) * .4, d = new V3(Math.cos(a), 0, Math.sin(a)), sd = new V3(-d.z, 0, d.x), c = [0, .5, 1].map(q => new V3(0, y, 0).addScaledVector(d, L * q).add(new V3(0, -L * (.15 * q + .2 * q * q), 0)));
-   B.rib(c, () => sd.clone(), j => [.06, .13, .04][j] * (L / .3 + .3), j => mix(G.map(v => v * (.8 + r() * .4)), SN, j < 2 && r() < .55 ? .55 + r() * .3 : 0), .5); } }
- B.rib([new V3(0, H * .92, 0), top, top.clone().add(new V3(0, .06, 0))], () => new V3(1, 0, 0), j => [.05, .03, 0][j], () => G);
- return B.geo();
+  for (let b = 0; b < nb; b++) {
+   const a = a0 + b / nb * 6.283 + (r() - .5) * .4, d = [Math.cos(a), 0, Math.sin(a)], sd = [-d[2], 0, d[0]], P = q => [d[0] * L * q, y - L * (.15 * q + .2 * q * q), d[2] * L * q], T = q => nrm3(add3(d, Y, -(.15 + .4 * q)));
+   B.tube([0, .5, 1].map(q => new V3(...P(q))), k => .008 * (1 - k * .7), 3, () => [.15, .11, .08]);
+   const cl = .18 + .06 * r(); let side = r() < .5 ? 1 : -1, lift = 0;
+   for (let q = .15; q < .98; q += cl * .4 / L) { const tq = T(q); for (const sg of [side, -side]) { card(add3(P(q), Y, lift), nrm3(add3(add3(tq, sd, sg * (.6 + .3 * r())), Y, .2)), cl * (1.05 - .3 * q)); lift += .002; } side = -side; } // a pair per step, the two diverge from a shared base: no crossing
+   card(add3(P(.95), Y, lift), nrm3(add3(T(1), Y, .15)), cl);
+   if (sn > .05) ropeSnow([0, .33, .66, 1].map(q => { const W = sn * (.025 + .02 * (1 - q)) * (L / .3 + .3) * (q > 0 && q < 1) * (.6 + .6 * r()); return [...add3(P(q), Y, .025), T(q), W, W * (.5 + .3 * sn), .01]; }), [0, 1.2, 1.94, 3.14, 4.71], sstep(.3, 1, sn), SN_);
+  } }
+ card(top.toArray(), Y, .2);
+ const mk = (P, U, I) => { if (!I.length) return null; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals(); return g; };
+ const c = mk(CP, CU, CI); c.userData.cardV = CARDV;
+ return { c, w: B.geo(), s: mk(SN_.P, SN_.U, SN_.I) };
 }
