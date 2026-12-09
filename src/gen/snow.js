@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createNoise3D } from 'simplex-noise';
-import { sstep, mul } from '../lib/util.js';
+import { sstep, mul, nrm3, add3, cross3 } from '../lib/util.js';
 import { WIND } from './trees.js';
 
 // shared snow for props: one albedo, and the three shapes snow takes on an object (cap along a limb, pillow on a top, bank against a side).
@@ -76,6 +76,28 @@ export function bank(foot, { n3, h, w, wind = 0, lee = .3, y0 = 0, o = 0 }) {
  const U = [0, .12, .3, .55, .8, 1];
  return sheet(U.map(u => foot.map(([x, z, nx, nz]) => { const wv = lee + (1 - lee) * Math.max(0, Math.cos(Math.atan2(nz, nx) - wind)) ** 1.5, W = w * (.45 + .55 * wv) * (1 + .25 * n3(x * 2 + o, 0, z * 2)), Hh = h * (.35 + .65 * wv) * (1 + .3 * n3(x * 3 + o, 1, z * 3));
   return new V3(x + nx * u * W, y0 - .035 + (Hh + .035) * (1 - u) ** 1.8, z + nz * u * W); })), true);
+}
+// snow pillow riding a bough or shoot: a closed ring swept along rows [x, y, z, d (unit tangent), W half-width, Hh height, lf fill down to the wood]. angs: ring angles, ascending
+// (0 = one side, pi/2 = top). ov 0..1: heavy snow bulges past the sides and hangs a lip down over them. Rows with no width are skipped, so the gaps between clumps cost nothing.
+// nz(x, y, z, cx, cy): lumpiness. Writes into o = { P, I, U } (uv in metres * ts, so it tiles like the terrain snow). Cheap enough for every bough of a forest
+export const TS = 1 / 900;
+export function ropeSnow(rows, angs, ov, o, nz = () => 0, ts = TS) {
+ const NA = angs.length; let pr = -1, v = 0;
+ rows.forEach((rw, k) => {
+  const [x, y, z, d, W, Hh, lf] = rw, pv = rows[k - 1];
+  if (pv) v += Math.hypot(x - pv[0], y - pv[1], z - pv[2]);
+  if (!(W > .004 || pv?.[4] > .004 || rows[k + 1]?.[4] > .004)) { pr = -1; return; }
+  const u = nrm3(add3([0, 1, 0], d, -d[1])), s = cross3(d, u), g = o.P.length / 3, per = 2 * W + 2 * Hh;
+  for (const th of angs) {
+   const cx = Math.cos(th), cy = Math.sin(th), m = 1 + .2 * nz(x, y, z, cx, cy), up = cy > -.01;
+   const A = W * m * (up ? Math.sign(cx) * Math.abs(cx) ** .75 * (1 + .1 * ov) : cx * (.75 + .3 * ov));
+   const B = m * (up ? Hh * Math.max(0, cy) ** .55 - Hh * .15 * ov * (1 - cy) ** 2 : -Math.max(W * .3, lf) * (-cy) ** .6 - Hh * .3 * ov * Math.abs(cx));
+   o.P.push(x + s[0] * A + u[0] * B, y + s[1] * A + u[1] * B, z + s[2] * A + u[2] * B);
+   o.U.push(th / 6.2832 * per * ts, v * ts);
+  }
+  if (pr >= 0) for (let q = 0; q < NA; q++) { const q1 = (q + 1) % NA; o.I.push(pr + q, g + q, pr + q1, pr + q1, g + q, g + q1); }
+  pr = g;
+ });
 }
 // bank feet: around a round base (rf(a) radius), and around a lying limb (C2 = [x, z] centreline, rd(k) half-width) with round ends
 export const ringFoot = (rf, n = 16) => [...Array(n)].map((_, i) => { const a = i / n * 6.2832, c = Math.cos(a), s = Math.sin(a), R = rf(a); return [c * R, s * R, c, s]; });
