@@ -6,6 +6,7 @@ import GUI from 'lil-gui';
 import { D2R, mul, sstep } from '../lib/util.js';
 import { PROPS } from '../gen/props.js';
 import { PRESETS } from '../gen/trees.js';
+import { SKPRE, SKSP, smooth } from '../gen/sketchtree.js';
 import { SPECIES } from '../gen/birds.js';
 import { commit } from '../history.js';
 import { S, OLIM, LIM, SHUTTER, SHUTTERS } from '../state.js';
@@ -40,6 +41,9 @@ import {
  MODELS,
  personPose,
  painted,
+ SKT,
+ skPreset,
+ skApply,
  startPaint,
  ER,
  DP,
@@ -763,7 +767,8 @@ const TNAME = {
  lake: 'Lake & ice',
  trail: 'Draw path',
  focus: 'Focus picker',
- cam: 'Camera'
+ cam: 'Camera',
+ sketch: 'Sketch tree'
 };
 // Trees layer or single tree selected: quick Snow and Size, switch between the group and one tree
 function treeOpts() {
@@ -774,6 +779,41 @@ function treeOpts() {
   fin(num(q.one ? 'Tree size' : 'Size', q.size, 'v', ...q.sizeR, 0.01)),
   btn(q.one ? '← Back to group' : 'Edit one tree', q.edit, 0, q.one ? 'Esc' : 'Or double-click a tree'),
   ...(q.one ? [btn('Another shape', q.shape)] : [])
+ ];
+}
+// Sketch tree: presets (icon = the drawn skeleton seen from the side), species and the growth sliders; edits regrow the selected sketch tree
+function skOpts() {
+ const sk = (o => o.userData.p.sk)(sel?.userData.p?.sk ? sel : { userData: { p: {} } }),
+  ch = () => skApply(),
+  ic = n => px => {
+   const c = mk('canvas', { width: px, height: px }),
+    g = c.getContext('2d'),
+    K = SKPRE[n](),
+    Q = K.S.map(s => smooth(s.P, 0.5)),
+    m = Math.max(...Q.flat().map(q => Math.max(q[1], Math.abs(q[0]) * 1.6, Math.abs(q[2]) * 1.6))) || 1;
+   g.fillStyle = '#20262c';
+   g.fillRect(0, 0, px, px);
+   g.strokeStyle = '#b8e07a';
+   g.lineCap = 'round';
+   Q.forEach((P, i) => {
+    g.lineWidth = i ? 1.5 : 3;
+    g.beginPath();
+    P.forEach((q, j) => g[j ? 'lineTo' : 'moveTo'](px / 2 + (q[0] / m) * px * 0.42, px * 0.94 - (q[1] / m) * px * 0.86));
+    g.stroke();
+   });
+   return c;
+  },
+  fin = f => (f.addEventListener('pointerup', ch), f.addEventListener('change', ch), f);
+ return [
+  pick('sketch', Object.keys(SKPRE).map(n => ({ id: n, name: n, icon: ic(n) })), SKT.pr, skPreset, 'Sketch presets'),
+  pick('sketchsp', SKSP.map(n => ({ id: n, name: n })), SKT.sp, v => ((SKT.sp = v), ch(), optsUI()), 'Species'),
+  fin(num('Gnarl', SKT, 'gn', 0, 2, 0.05)),
+  fin(num('Fullness', SKT, 'fu', 0.3, 3, 0.05)),
+  fin(num('Twigs', SKT, 'tw', 0.3, 3, 0.05)),
+  fin(num('Snow', SKT, 'snow', 0, 1, 0.01)),
+  fin(num('Seed', SKT, 'seed', 1, 999, 1)),
+  btn('🎲', () => ((SKT.seed = 1 + Math.floor(Math.random() * 998)), ch(), optsUI()), 0, 'New seed'),
+  dim(sk ? 'Drag from the tree for limbs · Alt-drag a loop for the crown outline' : 'Drag from the snow to draw a trunk')
  ];
 }
 export function optsUI() {
@@ -788,6 +828,7 @@ export function optsUI() {
  pkClose();
  O.innerHTML = '';
  add(mk('span', { className: 'ti', innerHTML: document.querySelector(`#tools [data-t="${t}"]`).innerHTML + TNAME[t] }));
+ if (t === 'sketch') return add(...skOpts());
  if (t === 'move')
   add(
    grp(
@@ -818,7 +859,7 @@ export function optsUI() {
     0,
     'Del'
    ),
-   ...(sel?.userData.kind === 'trees' ? treeOpts() : []),
+   ...(sel?.userData.p?.sk ? skOpts() : sel?.userData.kind === 'trees' ? treeOpts() : []),
    dim(sel?.userData.kind === 'trees' ? 'Double-click a tree to edit it alone' : sel ? 'Drag the gizmo, or use the Properties panel' : 'Click an object or a layer to select it')
   );
  if (t === 'place') {

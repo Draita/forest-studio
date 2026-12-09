@@ -68,6 +68,11 @@ import { buildSnow, applyFog, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, 
 import { vigA, VIG, setDenoise, applyArt, compose, grainTick } from './film.js';
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
 import { rockMat, PM, propMesh } from './gen/propmats.js';
+import { SKPRE, SKSP, smooth as skSm } from './gen/sketchtree.js';
+
+export const SKT = { pr: '', sp: 'Oak', gn: 1, fu: 1, tw: 1.3, snow: 0.5, seed: 7 };
+let skSel = 0,
+ skT = 0; // sketch tree: the options-bar values, the selected stroke, the regrow timer (section below)
 
 export const hooks = {}; // the home screen's callbacks: shown() when a scene starts
 let sceneName = 'Return Home',
@@ -1579,7 +1584,7 @@ const builders = {
    hh = Math.abs(p.scale - 1) > 0.15 && p.scale > 0 ? Math.max(0.2, Math.round(hw * hq) / hq) : 0;
   const r = mul(p.seed * 999 + 7),
    N = p.pts?.length ?? p.count,
-   V = Math.min(Math.max(N, 1 + (p.pts?.reduce((m, t) => Math.max(m, t[6] < 100 ? t[6] : -1), -1) ?? -1)), (sceneTrees() > 2500 ? 8 : /^Pine/.test(p.preset) ? 12 : 16)), /* forest-studio: a forest of thousands needs fewer distinct shapes: each is ~15 s to grow and ~25 MB with its LOD sets */
+   V = p.sk ? 1 : Math.min(Math.max(N, 1 + (p.pts?.reduce((m, t) => Math.max(m, t[6] < 100 ? t[6] : -1), -1) ?? -1)), (sceneTrees() > 2500 ? 8 : /^Pine/.test(p.preset) ? 12 : 16)), /* forest-studio: a forest of thousands needs fewer distinct shapes: each is ~15 s to grow and ~25 MB with its LOD sets */
    bc =
     TEX.bark.map || scanBark(p.preset.split(' ')[0])
      ? null
@@ -1587,11 +1592,11 @@ const builders = {
         p.bark === KIND.trees.p.bark && /^(Aspen|Birch|Beech|Hornbeam)/.test(p.preset) ? (/^(As|Bi)/.test(p.preset) ? '#d9d5cc' : '#8c8a84') : p.bark
        );
   // dead snags, recorded in pts as shape 100+n: 0/1 bare snapped top, 2 weathered grey trunk with broken stubs (conifer: jagged snap), 3 dead and unbroken, leaning 15-35 deg into a neighbour's crown (N > 14)
-  const SGK = /^(Ash|Oak|Aspen|Alder|Beech|Hornbeam|Birch|Pine) /.test(p.preset),
+  const SGK = !p.sk && /^(Ash|Oak|Aspen|Alder|Beech|Hornbeam|Birch|Pine) /.test(p.preset),
    SG0 = Math.max(N > 4 ? 1 + (N > 14) : 0, ...(p.pts ?? []).map(t => (t[6] >= 100 && t[6] < 200 ? t[6] - 99 : 0))),
    NSG0 = SGK ? SG0 : 0,
    /* NSG0: the old snag count, kept so juvenile seeds (and old saves) don't shift */ NSG = SGK ? Math.max(N > 4 ? 1 + (N > 14) + 2 * (N > 10) : 0, SG0) : 0,
-   NJ = /^(Ash|Oak|Aspen|Alder|Beech|Hornbeam|Birch) /.test(p.preset) && hw > 4.5 && (N > 4 || p.pts?.some(t => t[6] >= 200)) ? 3 : 0,
+   NJ = !p.sk && /^(Ash|Oak|Aspen|Alder|Beech|Hornbeam|Birch) /.test(p.preset) && hw > 4.5 && (N > 4 || p.pts?.some(t => t[6] >= 200)) ? 3 : 0,
    HJ = [1.9, 2.9, 3.9].map((x, n) => Math.round(Math.min(x, hw * [0.3, 0.42, 0.55][n]) * 10) / 10), // NJ juveniles grown at their own height (true young form, not a shrunk adult): a multi-stem bush and two saplings
    EC = N > 4 && V > 1 && NJ,
    G = [...Array(V + NSG + NJ)].map((_, i) =>
@@ -1601,15 +1606,16 @@ const builders = {
      i < V ? p.twigs : i < V + NSG ? -Math.max(p.twigs, 0.01) : p.twigs,
      p.snow,
      bc,
-     i < V + NSG ? hh : HJ[i - V - NSG],
-     i >= V + 2 && i < V + NSG ? i - V + 1 : EC && i < V ? 1 + ((i + 1) % 2) : 0
+     p.sk ? p.sk.H : i < V + NSG ? hh : HJ[i - V - NSG],
+     i >= V + 2 && i < V + NSG ? i - V + 1 : EC && i < V ? 1 + ((i + 1) % 2) : 0,
+     p.sk
     )
    ),
    /* EC: odd variants grow as stand-edge trees, even ones as interior trees */ M = G.map(() => []),
    Mn = G.map(() => []),
    HN = G.map(
     (g, i) =>
-     (i >= V + NSG ? HJ[i - V - NSG] / p.scale : hh ? hh / p.scale : (REAL[p.preset] ?? 12)) /
+     p.sk ? 1 : (i >= V + NSG ? HJ[i - V - NSG] / p.scale : hh ? hh / p.scale : (REAL[p.preset] ?? 12)) /
      (i < V || i >= V + NSG ? (g.b.boundingBox ?? (g.b.computeBoundingBox(), g.b.boundingBox)).max.y : hh || (REAL[p.preset] ?? 12))
    );
   if (!N) return;
@@ -3232,6 +3238,8 @@ $('frame').addEventListener('dblclick', e => {
 });
 export function select(o) {
  selT = -1;
+ if (o !== sel) skSel = 0;
+ if (o?.userData.p?.sk) Object.assign(SKT, { sp: o.userData.p.sk.sp, gn: o.userData.p.sk.gn, fu: o.userData.p.sk.fu, tw: o.userData.p.twigs, snow: o.userData.p.snow, seed: o.userData.p.seed });
  const pv = PLK.includes(sel?.userData?.kind);
  sel = o;
  o && mode === 'edit' && !tool && !(o === pcam && active === pcam) ? tc.attach(o) : tc.detach();
@@ -3609,6 +3617,16 @@ export function objPanel() {
  isT || rotC();
  const f = {
   trees: () => {
+   if (p.sk) {
+    objGui.add(p.sk, 'sp', SKSP).name('Species').onChange(v => (p.preset = v + ' Medium'));
+    objGui.add(p.sk, 'gn', 0, 2, 0.05).name('Gnarl');
+    objGui.add(p.sk, 'fu', 0.3, 3, 0.05).name('Crown fullness');
+    objGui.add(p, 'twigs', ...OLIM.trees.twigs, 0.05).name('Twig density');
+    objGui.add(p, 'snow', 0, 1, 0.01).name('Snow on branches');
+    objGui.add(p, 'seed', 1, 999, 1).name('Seed');
+    objGui.add({ s: () => startSketch(sel) }, 's').name('Draw more strokes');
+    return;
+   }
    treeShape(objGui, p);
    const ly = objGui.addFolder('Layout');
    rotC(ly);
@@ -3712,7 +3730,7 @@ export function objPanel() {
    )
    .name('Save as place preset…');
  objGui.onFinishChange(e => {
-  if (e.object === p) re();
+  if (e.object === p || e.object === p.sk) re();
   commit();
  });
  objGui.add({ dup: () => dup(sel) }, 'dup').name('Duplicate');
@@ -4411,7 +4429,7 @@ addEventListener('keydown', e => {
  } else if (e.key === 'Escape')
   tool?.on
    ? cancelStroke()
-   : tool && (tool.type === 'focus' || tool.type === 'place' || (tool.type === 'draw' && tool.target))
+   : tool && (tool.type === 'focus' || tool.type === 'place' || tool.type === 'sketch' || (tool.type === 'draw' && tool.target))
      ? endTool()
      : tool
        ? select(null)
@@ -4432,14 +4450,14 @@ addEventListener('keydown', e => {
   if (rp) return;
   EV.on = !EV.on;
   evApply();
- } else if (!ctl && !e.altKey && { v: 1, o: 1, y: 1, b: 1, e: 1, u: 1, l: 1, p: 1, t: 1, i: 1, c: 1 }[k])
-  rp || setTool({ v: 'move', o: 'place', y: 'people', b: 'brush', e: 'erase', u: 'sculpt', l: 'lake', p: 'trail', t: 'trail', i: 'focus', c: 'cam' }[k]);
+ } else if (!ctl && !e.altKey && { v: 1, o: 1, y: 1, b: 1, e: 1, u: 1, l: 1, p: 1, t: 1, i: 1, c: 1, m: 1 }[k])
+  rp || setTool({ v: 'move', o: 'place', y: 'people', b: 'brush', e: 'erase', u: 'sculpt', l: 'lake', p: 'trail', t: 'trail', i: 'focus', c: 'cam', m: 'sketch' }[k]);
  else if (k === 'g' || k === 'r' || k === 's') {
   tc.setMode({ g: 'translate', r: 'rotate', s: 'scale' }[k]);
   tc.showY = tc.camera !== tcam || tc.mode !== 'translate';
   optsUI();
  } else if (!ctl && (k === 'x' || e.key === 'Delete' || e.key === 'Backspace')) {
-  if (!rp && sel && sel !== pcam) selT >= 0 ? delTree(sel, selT) : (del(sel), commit());
+  if (!rp && sel && sel !== pcam) selT >= 0 ? delTree(sel, selT) : sel.userData.p?.sk && skSel > 0 ? skDel() : (del(sel), commit());
  } else if (k === 'd' && e.shiftKey) rp || dup(sel);
  else if (k === 'f' && sel && sel !== pcam) {
   const { x, z } = sel.position;
@@ -4515,7 +4533,9 @@ const selHint = () =>
  pathSel()
   ? 'Drag the points to reshape · Shift-click extends · Alt-click adds or removes a point' +
     (sel.userData.kind === 'flight' ? ' · Shift-drag a point to raise or lower it' : '')
-  : sel?.userData.kind === 'trees'
+  : sel?.userData.p?.sk
+    ? 'Drag a dot to reshape · click a dot then Del removes that limb · M draws more strokes'
+    : sel?.userData.kind === 'trees'
     ? 'Click = whole group · Double-click a tree to edit it alone · Esc deselects'
     : '';
 const flyL = new THREE.Group();
@@ -4523,7 +4543,7 @@ overlay.add(flyL); // flight paths: edit views only (hidden under a live trace, 
 // spread areas and trail lines on the map; the selected trail's points as handles in every view
 function refreshMarks() {
  [...dyn.children, ...hnd.children, ...flyL.children].forEach(c => {
-  if (c.geometry !== ringG && c.geometry !== dotG) c.geometry.dispose();
+  if (c.geometry !== ringG && c.geometry !== dotG && c.geometry !== skG) c.geometry.dispose();
   c.material.dispose();
   c.removeFromParent();
  });
@@ -4563,6 +4583,7 @@ function refreshMarks() {
    dyn.add(h);
   }
   if (k === 'flight' && p.path?.length > 1) flightMarks(o, col);
+  if (p.sk && o === sel) skMarks(o);
   if (!P) continue;
   const line = () => new THREE.Line(new THREE.BufferGeometry().setFromPoints((PK.includes(k) ? P : [...P, P[0]]).map(([x, z]) => wp(o, x, z))), lineMat(col));
   dyn.add(line());
@@ -4754,6 +4775,274 @@ export function begin(t, tn, h) {
  curTool = tn;
  toolUI();
  hint(h);
+}
+// ---------- sketch tree ----------
+// Draw a tree: drag from the snow = the trunk, a freehand 3D stroke on the vertical plane facing the camera (orbit between strokes for other planes); drag from a point on the tree = a limb that snaps to the
+// nearest point of the skeleton; Alt-drag a loop = crown envelope the grown twigs stay inside. The strokes are saved in p.sk (tree-local metres, see gen/sketchtree.js), so undo, save and duplicate work.
+const skG = new THREE.SphereGeometry(1, 10, 8),
+ skB = o => {
+  o.updateMatrixWorld();
+  return o.worldToLocal(new V3(o.position.x, H(o.position.x, o.position.z) - 0.08, o.position.z));
+ },
+ skW = (o, P, b = skB(o)) => o.localToWorld(new V3(P[0] + b.x, P[1] + b.y, P[2] + b.z)),
+ skL = (o, v, b = skB(o)) => {
+  const l = o.worldToLocal(v.clone());
+  return [l.x - b.x, l.y - b.y, l.z - b.z].map(x => Math.round(x * 100) / 100);
+ },
+ skPlane = (el, c) => {
+  const d = el.cam.getWorldDirection(new V3());
+  return new THREE.Plane().setFromNormalAndCoplanarPoint(Math.abs(d.y) > 0.85 ? new V3(0, 1, 0) : new V3(-d.x, 0, -d.z).normalize(), c);
+ },
+ sd3 = (p, a, b) => {
+  const ab = b.map((x, i) => x - a[i]),
+   l = ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2 || 1,
+   f = Math.min(1, Math.max(0, p.reduce((s, x, i) => s + (x - a[i]) * ab[i], 0) / l));
+  return Math.hypot(...p.map((x, i) => x - a[i] - ab[i] * f));
+ },
+ rdp3 = (P, e) => {
+  let k = 0,
+   m = 0;
+  for (let i = 1; i < P.length - 1; i++) {
+   const d = sd3(P[i], P[0], P.at(-1));
+   if (d > m) {
+    m = d;
+    k = i;
+   }
+  }
+  return m > e ? [...rdp3(P.slice(0, k + 1), e).slice(0, -1), ...rdp3(P.slice(k), e)] : [P[0], P.at(-1)];
+ },
+ skSimp = P => {
+  for (let e = 0.1; ; e *= 1.4) {
+   const S = rdp3(P, e);
+   if (S.length <= 18) return S;
+  }
+ },
+ skP = sk => ({ preset: sk.sp + ' Medium', count: 1, seed: SKT.seed, scale: 1, twigs: SKT.tw, snow: SKT.snow, pts: [[0, 0, 1, 0, 0, 0, 0, 1, 1, 1]], sk }),
+ sceneSnow = () => {
+  const a = objs.children.filter(o => o.userData.kind === 'trees' && !o.userData.p.sk).map(o => o.userData.p.snow ?? 0.5);
+  return a.length ? +(a.reduce((s, x) => s + x, 0) / a.length).toFixed(2) : 0.5;
+ };
+// skeleton samples (world) with the stroke and arc fraction they belong to: where a new limb can start
+function skSnap(o, e, el) {
+ const b = skB(o);
+ let best = null,
+  m = 22;
+ o.userData.p.sk.S.forEach((s, si) => {
+  const Q = skSm(s.P, 0.35);
+  Q.forEach((q, i) => {
+   const v = skW(o, q, b),
+    [x, y] = toScr(v, el),
+    d = Math.hypot(x - e.clientX, y - e.clientY);
+   if (d < m) {
+    m = d;
+    best = { si, t: i / (Q.length - 1), v };
+   }
+  });
+ });
+ return best;
+}
+const skHandle = (e, el) =>
+ hnd.children
+  .filter(c => c.userData.skh)
+  .map(c => [Math.hypot(...toScr(c.position, el).map((x, i) => x - [e.clientX, e.clientY][i])), c])
+  .filter(([d]) => d < 10)
+  .sort((a, b) => a[0] - b[0])[0]?.[1];
+export function startSketch(o) {
+ SKT.snow = sceneSnow();
+ begin(
+  { type: 'sketch', o: o ?? (sel?.userData.p.sk ? sel : null), on: false, pts: [] },
+  'sketch',
+  'Drag from the snow to draw a trunk · drag from the tree for limbs · Alt-drag a loop = crown outline · drag a dot to reshape · Del removes a limb · Esc ends'
+ );
+ setLine(preview, []);
+ tools.add(preview);
+}
+const skPrev = () => setLine(preview, tool.lasso && tool.pts.length > 2 ? [...tool.pts, tool.pts[0]] : tool.pts);
+function skGrab(e, el, h) {
+ skSel = h.userData.skh.si;
+ drag = { type: 'skh', o: sel, ...h.userData.skh, pl: new THREE.Plane().setFromNormalAndCoplanarPoint(el.cam.getWorldDirection(new V3()).negate(), h.position) };
+ refreshMarks();
+}
+function skDown(e, el) {
+ if (!pick(e)) return;
+ let o = tool.o;
+ if (o && !objs.children.includes(o)) o = tool.o = null;
+ const h = sel?.userData.p.sk && skHandle(e, el);
+ if (h) return skGrab(e, el, h);
+ tool.lasso = false;
+ tool.snap = null;
+ let c;
+ if (e.altKey && o) {
+  tool.lasso = true;
+  const b = skB(o),
+   Q = o.userData.p.sk.S.flatMap(s => s.P);
+  c = skW(
+   o,
+   [0, 1, 2].map(d => Q.reduce((s, q) => s + q[d], 0) / Q.length),
+   b
+  );
+  tool.pl = skPlane(el, c);
+  c = ray.ray.intersectPlane(tool.pl, new V3());
+ } else {
+  tool.snap = o && skSnap(o, e, el);
+  c = tool.snap ? tool.snap.v.clone() : hitGround(e);
+  if (!c) return;
+  if (!tool.snap) tool.o = null;
+  tool.pl = skPlane(el, c);
+ }
+ if (!c) return;
+ tool.on = true;
+ tool.pts = [c];
+ tool.s = [e.clientX, e.clientY];
+ skPrev();
+}
+function skMove(e) {
+ if (!pick(e) || Math.hypot(e.clientX - tool.s[0], e.clientY - tool.s[1]) < 5) return;
+ const q = ray.ray.intersectPlane(tool.pl, new V3());
+ if (!q) return;
+ q.y = Math.max(q.y, Ht(q.x, q.z) + 0.05);
+ tool.pts.push(q);
+ tool.s = [e.clientX, e.clientY];
+ skPrev();
+}
+function skDrag(e) {
+ if (!pick(e)) return;
+ const q = ray.ray.intersectPlane(drag.pl, new V3());
+ if (!q) return;
+ q.y = Math.max(q.y, Ht(q.x, q.z) + 0.05);
+ drag.o.userData.p.sk.S[drag.si].P[drag.pi] = skL(drag.o, q);
+ refreshMarks();
+}
+function skEnd() {
+ const t = tool,
+  P = t.pts,
+  o = t.o;
+ t.pts = [];
+ setLine(preview, []);
+ if (P.length < 3 || P.reduce((a, v, i) => a + (i ? v.distanceTo(P[i - 1]) : 0), 0) < 0.6) return;
+ if (t.lasso) {
+  const n = t.pl.normal;
+  if (Math.abs(n.y) > 0.5 || P.length < 4) return;
+  const b = skB(o),
+   w0 = skW(o, [0, 0, 0], b),
+   l0 = o.worldToLocal(w0.clone()),
+   l1 = o.worldToLocal(w0.clone().add(new V3(n.z, 0, -n.x))),
+   uu = [l1.x - l0.x, l1.z - l0.z],
+   ul = Math.hypot(...uu),
+   u = uu.map(x => +(x / ul).toFixed(4)),
+   L = P.map(v => skL(o, v, b)),
+   A = L.map(q => [+(q[0] * u[0] + q[2] * u[1]).toFixed(2), q[1], 0]),
+   ex = Math.max(...A.map(q => q[0])) - Math.min(...A.map(q => q[0]));
+  o.userData.p.sk.E = {
+   u,
+   c: +(L.reduce((s, q) => s + (-q[0] * u[1] + q[2] * u[0]), 0) / L.length).toFixed(2),
+   w: Math.max(2.5, +(ex * 0.35).toFixed(1)),
+   P: skSimp(A).map(q => [q[0], q[1]])
+  };
+  build(o);
+  select(o);
+  refreshMarks();
+  return commit();
+ }
+ if (!o) {
+  const g = P[0],
+   oy = H(g.x, g.z) - 0.08,
+   L = skSimp(P.map(v => [v.x - g.x, v.y - oy, v.z - g.z].map(x => Math.round(x * 100) / 100)));
+  L[0] = [0, 0, 0];
+  const ex = Math.max(...L.map(q => q[1])),
+   hz = Math.max(...L.map(q => Math.hypot(q[0], q[2]))),
+   sk = {
+    v: 1,
+    sp: SKT.sp,
+    H: Math.min(30, Math.max(5, Math.round(Math.max(ex, hz * 0.8) * 11.5) / 10)),
+    gn: SKT.gn,
+    fu: SKT.fu,
+    hd: Math.round(180 / (1 + 0.8 * SKT.gn)) / 10,
+    S: [{ pa: -1, t: 0, P: L }],
+    E: null
+   };
+  t.o = addObj('trees', skP(sk), [g.x, 0, g.z]);
+  select(t.o);
+  refreshMarks();
+  return commit();
+ }
+ const b = skB(o),
+  sk = structuredClone(o.userData.p.sk),
+  L = skSimp(P.map(v => skL(o, v, b)));
+ sk.S.push({ pa: t.snap.si, t: +t.snap.t.toFixed(3), P: L });
+ o.userData.p.sk = sk;
+ build(o);
+ select(o);
+ refreshMarks();
+ commit();
+}
+// handles of the selected sketch tree: the strokes as lines, a dot at every drawn point (the first point of a stroke sits on its parent), the crown outline
+function skMarks(o) {
+ const b = skB(o),
+  sk = o.userData.p.sk,
+  hs = Math.min(0.3, Math.max(0.08, sk.H * 0.012));
+ sk.S.forEach((s, si) => {
+  const col = si === skSel ? '#ffffff' : ACC;
+  hnd.add(
+   new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints(skSm(s.P, 0.3).map(q => skW(o, q, b))),
+    lineMat(col)
+   )
+  );
+  s.P.forEach((q, pi) => {
+   if (!pi) return;
+   const h = new THREE.Mesh(skG, new THREE.MeshBasicMaterial({ color: col, transparent: true, depthTest: false }));
+   h.position.copy(skW(o, q, b));
+   h.scale.setScalar(hs);
+   h.renderOrder = 5;
+   h.userData.skh = { si, pi };
+   hnd.add(h);
+  });
+ });
+ const E = sk.E;
+ if (E)
+  hnd.add(
+   new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints([...E.P, E.P[0]].map(([a, y]) => skW(o, [a * E.u[0] - E.c * E.u[1], y, a * E.u[1] + E.c * E.u[0]], b))),
+    lineMat('#ffd27a')
+   )
+  );
+}
+// Del on a selected limb dot: drops that stroke and every stroke grown from it
+function skDel() {
+ const sk = sel.userData.p.sk,
+  gone = new Set([skSel]),
+  map = [];
+ let n = 0;
+ sk.S.forEach((s, i) => gone.has(s.pa) && gone.add(i));
+ sk.S.forEach((s, i) => gone.has(i) || (map[i] = n++));
+ sk.S = sk.S.filter((s, i) => !gone.has(i));
+ sk.S.forEach(s => s.pa >= 0 && (s.pa = map[s.pa]));
+ skSel = 0;
+ build(sel);
+ commit();
+}
+// options bar / properties edits: written back to the layer after a short pause (a regrow takes a moment)
+export function skApply() {
+ clearTimeout(skT);
+ skT = setTimeout(() => {
+  const o = tool?.type === 'sketch' ? tool.o : sel?.userData.p.sk ? sel : null;
+  if (!o) return;
+  const p = o.userData.p;
+  Object.assign(p.sk, { sp: SKT.sp, gn: SKT.gn, fu: SKT.fu });
+  Object.assign(p, { preset: SKT.sp + ' Medium', twigs: SKT.tw, snow: SKT.snow, seed: SKT.seed });
+  build(o);
+  commit();
+ }, 300);
+}
+export function skPreset(n) {
+ const sk = SKPRE[n]();
+ Object.assign(SKT, { pr: n, sp: sk.sp, gn: sk.gn, fu: sk.fu, tw: sk.tw ?? SKT.tw });
+ const o = addObj('trees', skP(sk), near());
+ select(o);
+ if (tool?.type === 'sketch') tool.o = o;
+ commit();
+ optsUI();
 }
 // click-to-place: a half-transparent copy follows the snow under the pointer
 export function startPlace(kind, p, rot = 0) {
@@ -4959,7 +5248,7 @@ export let BRUSHES = [
  ],
  curTool = 'move';
 export const PLK = ['trees', 'scatter', 'person', 'prop', 'birds'],
- painted = o => isBL(o) && !!o.userData.p.pts,
+ painted = o => isBL(o) && !!o.userData.p.pts && !o.userData.p.sk,
  placed = o => PLK.includes(o?.userData?.kind) && !o.userData.p.pts,
  applyMode = () => curTool === 'move' && placed(sel);
 export const catOf = b => (b.kind === 'sculpt' || b.kind === 'place' || b.kind === 'lake' ? b.kind : 'paint'),
@@ -5252,6 +5541,7 @@ export function setTool(t) {
   sculpt: () => startBrush('sculpt'),
   lake: () => startLake(),
   trail: () => startDraw(),
+  sketch: () => startSketch(),
   focus: () => {
    if (view !== 'cam' && view !== 'split') setView('split');
    $('fpick').click();
@@ -5459,6 +5749,10 @@ frame.addEventListener(
    return stop();
   }
   if (mode !== 'edit') return;
+  if (tool?.type === 'sketch') {
+   skDown(e, el);
+   return stop();
+  }
   const g = tool && hitGround(e);
   if (tool?.type === 'place') {
    if (g) placeAt(g);
@@ -5477,6 +5771,11 @@ frame.addEventListener(
     tool.alt = e.altKey;
     tool.type === 'paint' ? brushAt(g) : tool.type === 'lake' ? lakeAt(g) : sculptStart(g);
    }
+   return stop();
+  }
+  const sh = sel?.userData.p?.sk && skHandle(e, el);
+  if (sh) {
+   skGrab(e, el, sh);
    return stop();
   }
   const tr = pathSel(),
@@ -5542,6 +5841,8 @@ frame.addEventListener('pointermove', e => {
   drag.o.userData.p.path[drag.i][2] = Math.round(Math.max(2, Math.min(300, drag.h0 - (e.clientY - drag.y) * drag.k)));
   return refreshMarks();
  }
+ if (drag?.type === 'skh') return skDrag(e);
+ if (tool?.type === 'sketch') return tool.on && skMove(e);
  const g = hitGround(e);
  if (!g) return;
  if (drag?.type === 'pt') {
@@ -5624,6 +5925,9 @@ export function cancelStroke() {
  if (t.type === 'draw') {
   t.pts = [];
   setLine(preview, []);
+ } else if (t.type === 'sketch') {
+  t.pts = [];
+  setLine(preview, []);
  } else if (t.type === 'sculpt') sculptEnd();
  else if (t.type === 'lake') lakeEnd();
  else strokeEnd();
@@ -5645,7 +5949,7 @@ frame.addEventListener(
   if (drag) {
    const d = drag;
    drag = null;
-   d.type === 'pt' ? build(d.o) : camSettled();
+   d.type === 'pt' || d.type === 'skh' ? build(d.o) : camSettled();
    commit();
    return e.stopPropagation();
   }
@@ -5653,6 +5957,7 @@ frame.addEventListener(
   tool.on = false;
   e.stopPropagation();
   if (tool.type === 'draw') drawPreview();
+  else if (tool.type === 'sketch') skEnd();
   else if (tool.type === 'sculpt') sculptEnd();
   else if (tool.type === 'lake') lakeEnd();
   else strokeEnd();
