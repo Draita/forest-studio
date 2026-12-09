@@ -120,7 +120,7 @@ const tcam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 1500); tcam.up.set(0,
 // pointer surfaces over the canvas: one per viewport, so controls and picking get the right camera and rect
 const sL = $('sL'), sR = $('sR');
 const ctlE = new OrbitControls(ecam, sL), ctlC = new OrbitControls(pcam, sL), ctlT = new OrbitControls(tcam, sL);
-if (location.hash === '#dev') window.fs = { ecam, pcam, ctlE, ctlC, S: () => S, AOP: () => AOP, get SCENES() { return SCENES; }, applyState: (...a) => applyState(...a), undo: n => undo(n), renderer, scene, addObj: (...a) => addObj(...a), applyFog: () => applyFog(), del: o => (del(o), commit()), life: () => { const t = performance.now(); buildLife(); return performance.now() - t; }, lod: () => ({ lodF, lodKey, lodP, active: active.type, VP }) }; // inspection hook for close-up checks
+if (location.hash === '#dev') window.fs = { ecam, pcam, ctlE, ctlC, S: () => S, AOP: () => AOP, get SCENES() { return SCENES; }, gridNormals: (...a) => gridNormals(...a), applyState: (...a) => applyState(...a), undo: n => undo(n), renderer, scene, addObj: (...a) => addObj(...a), applyFog: () => applyFog(), del: o => (del(o), commit()), life: () => { const t = performance.now(); buildLife(); return performance.now() - t; }, lod: () => ({ lodF, lodKey, lodP, active: active.type, VP }) }; // inspection hook for close-up checks
 ctlE.target.set(0, 2, -20); ctlT.target.set(0, 0, -20); Object.assign(ctlT, { enableRotate: false, screenSpacePanning: true, minZoom: .05, maxZoom: 40 }); for (const c of [ctlE, ctlC, ctlT]) c.mouseButtons = { LEFT: null, MIDDLE: c === ctlT ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN };
 ctlE.enableDamping = ctlC.enableDamping = ctlT.enableDamping = true; ctlC.enabled = ctlT.enabled = false;
 const tc = new TransformControls(ecam, sL); overlay.add(tc.getHelper());
@@ -1798,6 +1798,17 @@ function strokeEnd() {
 }
 // sculpt: raise / lower / smooth / flatten the grid offsets under the brush, applied every frame while held
 function sculptStart(g) { tool.at = g; tool.flatY = Ht(g.x, g.z); tool.box = [g.x, g.x, g.z, g.z]; }
+/* same result as computeVertexNormals() on the PlaneGeometry grid (quad a,b,d + b,c,d), but only for vertices i0..i1 x k0..k1: the full 90k-vertex pass cost ~20 ms per sculpt frame */
+function gridNormals(g, i0, i1, k0, k1) {
+ const P = g.attributes.position.array, Nr = g.attributes.normal, A = Nr.array; i0 = Math.max(0, i0); k0 = Math.max(0, k0); i1 = Math.min(N1 - 1, i1); k1 = Math.min(N1 - 1, k1);
+ const add = (o, a, b, c) => { const bx = P[c * 3] - P[b * 3], by = P[c * 3 + 1] - P[b * 3 + 1], bz = P[c * 3 + 2] - P[b * 3 + 2], ax = P[a * 3] - P[b * 3], ay = P[a * 3 + 1] - P[b * 3 + 1], az = P[a * 3 + 2] - P[b * 3 + 2]; A[o] += by * az - bz * ay; A[o + 1] += bz * ax - bx * az; A[o + 2] += bx * ay - by * ax; };
+ for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) {
+  const o = (k * N1 + i) * 3, v = k * N1 + i; A[o] = A[o + 1] = A[o + 2] = 0;
+  for (let cy = k - 1; cy <= k; cy++) for (let cx = i - 1; cx <= i; cx++) { if (cx < 0 || cy < 0 || cx >= N1 - 1 || cy >= N1 - 1) continue; const a = cy * N1 + cx, b = a + N1, c = b + 1, d = a + 1; if (v === a || v === b || v === d) add(o, a, b, d); if (v === b || v === c || v === d) add(o, b, c, d); }
+  const l = Math.hypot(A[o], A[o + 1], A[o + 2]) || 1; A[o] /= l; A[o + 1] /= l; A[o + 2] /= l;
+ }
+ Nr.needsUpdate = true;
+}
 function sculptAt(dt) {
  const b = B.sculpt, v = tool.at, g = terrain.geometry, p = g.attributes.position, base = g.userData.base, R = b.size, h = b.hard / 100, st = b.strength / 100;
  const md = tool.alt ? { raise: 'lower', lower: 'raise' }[b.mode] ?? b.mode : b.mode, bx = tool.box;
@@ -1810,7 +1821,7 @@ function sculptAt(dt) {
   else { const tg = md === 'smooth' ? (base[(a - 1) * 3 + 1] + base[(a + 1) * 3 + 1] + base[(a - N1) * 3 + 1] + base[(a + N1) * 3 + 1]) / 4 : tool.flatY; SC[a] += (tg - cur) * w * Math.min(1, st * dt * 8); }
   const nh = H(x, z); base[a * 3 + 1] = nh; p.setY(a, nh);
  }
- p.needsUpdate = true; g.boundsTree = null; g.computeVertexNormals(); if (EV.on && performance.now() - evT > 150) { evT = performance.now(); drawElev(); }
+ p.needsUpdate = true; g.boundsTree = null; gridNormals(g, i0 - 1, i1 + 1, k0 - 1, k1 + 1); if (EV.on && performance.now() - evT > 150) { evT = performance.now(); drawElev(); }
 }
 function sculptEnd() {
  S.terrain.sculpt = scKey = scEnc(); carve(); const [x0, x1, z0, z1] = tool.box, m = B.sculpt.size + 60;
