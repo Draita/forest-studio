@@ -445,7 +445,7 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0) {
      const nl = ln(x * 2.6 + 3, y * 2.6, z * 2.6 - 2)
      const nm = ln(x * 5 + 9, y * 5 + 1, z * 5)
      const ns = ln(x * 16 + 5, y * 16, z * 16 + 7)
-     const Wl = Math.min(w * (.24 + .22 * snow), .07 + .07 * snow) * sstep(-.4, .05, nl) * sstep(.35, .65, ex) * sstep(.25, .55, t) * (.85 + .3 * ln(x * 9, y * 9, z * 9))
+     const Wl = Math.min(w * (.2 + .18 * snow), .05 + .05 * snow) * sstep(-.2, .15, nl) * sstep(.45, .75, ex) * sstep(.25, .55, t) * (.85 + .3 * ln(x * 9, y * 9, z * 9))
      const Wm = (.035 + .04 * snow + .02 * Math.min(1, w)) * sstep(.05, .45, nm) * sstep(.12, .45, ex) * outer
      const Ws = (.02 + .02 * snow) * sstep(.12, .5, ns) * sstep(.04, .28, ex) * outer
      const W = Math.max(Wl, Wm, Ws) * tpm * bf * (1 - .45 * top)
