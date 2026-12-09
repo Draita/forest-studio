@@ -2,6 +2,13 @@
 
 Forest Studio is a browser editor for misty winter forest photographs. The user lays out terrain, trees, figures, trails and a camera. The editor shows a fast raster preview, and Render produces a progressive path-traced frame. It runs on three.js r187 with WebGPU and TSL, in plain JS modules plus a few Svelte 5 components, built with Vite.
 
+## Working style: save tokens
+These skills live in the user's `~/.claude/skills`. Invoke them at the start of a session when they are available, and follow their rules even where they are not (cloud sessions):
+- **caveman.** Replies are terse: no filler, no pleasantries, fragments are fine, all technical detail kept. Commit messages, PR bodies and security warnings are written normally.
+- **compact-code.** Make the smallest change that fully solves the task, reusing the existing helpers. No drive-by refactors, no speculative options, one-liners where they stay readable.
+- **tier-router.** Keep decisions, design and final answers on the main model. Hand searching, reading many files, bulk mechanical edits and log triage to cheap subagents (`model: "haiku"` for reading, `"sonnet"` for bounded multi-step work). Ask them for file:line references and a short conclusion, not file dumps, and spot-check their edits. Start each subagent prompt with `/caveman`, and add `/compact-code` for prompts that write code.
+- **graphify.** For questions about architecture or how files relate, query the knowledge graph before reading raw files: `/graphify query "<question>"`, `/graphify path "A" "B"`, `/graphify explain "X"`. If `graphify-out/graph.json` doesn't exist yet, build it with `/graphify .`. After big changes, refresh it with `/graphify . --update`. `graphify-out/` is a local cache, so don't commit it. A single targeted lookup ("where is X defined") is still faster with grep.
+
 ## Run, build, deploy
 - **Dev server:** `npm run dev`, then http://localhost:8766/#dev. `.claude/launch.json` has the entry `forest-studio`. The `#dev` hash exposes `window.fs`: `ecam`, `pcam`, `ctlE`, `ctlC`, `S()`, `AOP()`, `renderer`, `scene`, `addObj`, `applyFog`, `del` and `lod`, for console checks.
 - **Build:** `node node_modules/vite/bin/vite.js build` writes one file, `build/index.html` (vite-plugin-singlefile). `forest-studio-build` serves it on port 8767.

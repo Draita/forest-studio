@@ -4,3 +4,4 @@ notify.log
 *.glb.txt
 fab-src/
 .claude/worktrees/
+graphify-out/
