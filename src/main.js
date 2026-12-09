@@ -37,7 +37,7 @@ import { PRESETS, REAL, TWIG, needleTex, treeGeo, SCAN, SCANA, RY, HGT, scanBark
 const $ = id => document.getElementById(id);
 // Gaussian pixel filter: the tracer jitters each camera ray uniformly inside its pixel (a box filter: hard, digitally sharp twig and needle edges);
 // remap that jitter to a Gaussian of sigma PXF px (truncated at 3 sigma), the soft edge response of a real sensor + lens
-const PXF = tUni(.5), camRay0 = PhysicalCamera.prototype.getCameraRayFn;
+const PXF = tUni(.3), camRay0 = PhysicalCamera.prototype.getCameraRayFn;
 PhysicalCamera.prototype.getCameraRayFn = function () { const h = camRay0.call(this), inner = h.fn; h.fn = wgslTagFn/* wgsl */`
  fn getCameraRayPxf( pixel: vec2u, sample: vec2f, resolution: vec2f, ray: ptr<function, ${ rayStruct }> ) -> bool {
   let r = min( sqrt( -2.0 * log( max( 1.0 - sample.x, 1e-6 ) ) ), 3.0 ) * ${ PXF }; let a = 6.2831853 * sample.y;
@@ -66,7 +66,7 @@ const DEF = () => ({
  fog: { on: true, density: .013, color: '#e3e8ee', glow: 1.7, height: 70, aniso: .6, falloff: .7, pockets: 8 },
  snowfall: { on: false, count: 8000, size: .006, area: 45, streak: .15, wind: 10 },
  cam: { focal: 50, fStop: 8, focus: 15, af: true, blades: 6, aspect: '4:5', walk: false, eye: 1.6 },
- render: { samples: 256, bounces: 4, fogBounces: 2, res: 1, exposure: 1.6, tone: 'AgX', speed: 50, denoise: true, outW: 0, outH: 0, lod: true, draft: false, edAO: true, live: false, filter: .5 },
+ render: { samples: 256, bounces: 4, fogBounces: 2, res: 1, exposure: 1.6, tone: 'AgX', speed: 50, denoise: true, outW: 0, outH: 0, lod: true, draft: false, edAO: true, live: false, filter: .3 },
  art: { preset: 'Overcast photo', inEditor: false, ...ART['Overcast photo'] },
  shots: [],
 });
@@ -168,10 +168,13 @@ const N1 = 301; let SC = new Float32Array(N1 * N1), scKey = '';
 const scAt = (x, z) => { const gx = (x + 450) / 3, gz = (z + 450) / 3, i = Math.floor(gx), k = Math.floor(gz); if (i < 0 || k < 0 || i >= 300 || k >= 300) return 0; const fx = gx - i, fz = gz - k, a = k * N1 + i; return (SC[a] * (1 - fx) + SC[a + 1] * fx) * (1 - fz) + (SC[a + N1] * (1 - fx) + SC[a + N1 + 1] * fx) * fz; };
 function scEnc() { const q = Int16Array.from(SC, v => Math.round(v * 100)); if (q.every(v => !v)) return ''; const b = new Uint8Array(q.buffer); let t = ''; for (let i = 0; i < b.length; i += 8192) t += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(t); }
 function scDec(t) { SC = new Float32Array(N1 * N1); if (!t) return; const q = new Int16Array(Uint8Array.from(atob(t), c => c.charCodeAt(0)).buffer); q.forEach((v, i) => SC[i] = v / 100); }
+// lake radius per direction: a wobbling, irregular bank instead of a perfect circle
+const lakeRad = (T, x, z) => { const a = Math.atan2(z - T.lakeZ, x - T.lakeX), c = Math.cos(a), s = Math.sin(a); return T.lakeR * (1 + .07 * noise(c * 1.6 + 50, s * 1.6) + .025 * noise(c * 6 + 80, s * 6)); };
 function H(x, z) {
  const T = S.terrain, k = T.scale; let h = (noise(x * k, z * k) * .7 + noise(x * k * 2.7 + 9, z * k * 2.7) * .3) * T.hills;
- if (T.lake) { const d = Math.hypot(x - T.lakeX, z - T.lakeZ), s = 1 - sstep(T.lakeR * .85, T.lakeR * 1.25, d), ring = 1 - sstep(T.lakeR * 1.2, T.lakeR * 1.8, d); h += (Math.max(h, .4) - h) * ring; h = h * (1 - s) - 2.5 * s; }
- if (T.drifts) { const a = x * .87 + z * .5, b = z * .87 - x * .5; h += T.drifts * .5 * (1 - Math.abs(noise(a / 25 + 71, b / 80))) ** 2 * sstep(-.3, .5, noise(x / 90 + 31, z / 90)) * (T.lake ? sstep(T.lakeR * 1.1, T.lakeR * 1.6, Math.hypot(x - T.lakeX, z - T.lakeZ)) : 1); }
+ if (T.lake) { const d = Math.hypot(x - T.lakeX, z - T.lakeZ), L = lakeRad(T, x, z), s = 1 - sstep(L * .85, L * 1.25, d), ring = 1 - sstep(L * 1.2, L * 1.8, d); h += (Math.max(h, .4) - h) * ring; h = h * (1 - s) - 2.5 * s;
+  h += .35 * Math.exp(-(((d - L * 1.24) / 1.6) ** 2)) * (.4 + .6 * sstep(-.4, .5, noise(x / 5 + 3, z / 5))); } // wind-built cornice lip along the bank, broken in places
+ if (T.drifts) { const a = x * .87 + z * .5, b = z * .87 - x * .5; h += T.drifts * (.07 * noise(a / 7 + 5, b / 20) + .03 * noise(a / 3.5, b / 9 + 2)) * (T.lake ? sstep(T.lakeR * 1.1, T.lakeR * 1.4, Math.hypot(x - T.lakeX, z - T.lakeZ)) : 1); h += T.drifts * .5 * (1 - Math.abs(noise(a / 25 + 71, b / 80))) ** 2 * sstep(-.3, .5, noise(x / 90 + 31, z / 90)) * (T.lake ? sstep(T.lakeR * 1.1, T.lakeR * 1.6, Math.hypot(x - T.lakeX, z - T.lakeZ)) : 1); }
  return h + scAt(x, z);
 }
 function buildTerrain() {
@@ -179,11 +182,14 @@ function buildTerrain() {
  const T = S.terrain; noise = createNoise2D(mul(T.seed * 7919)); if (T.sculpt !== scKey) { scDec(T.sculpt); scKey = T.sculpt; }
  const g = new THREE.PlaneGeometry(900, 900, 300, 300).rotateX(-Math.PI / 2), p = g.attributes.position;
  for (let i = 0; i < p.count; i++) p.setY(i, H(p.getX(i), p.getZ(i)));
- g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: p.count }, (_, i) => { const x = p.getX(i), z = p.getZ(i), c = 1 - .06 * sstep(.2, .7, noise(x / 9 + 13, z / 9 - 7)) - .035 * sstep(.3, .8, noise(x / 3.5 + 40, z / 3.5)); return [c, c, c * 1.01]; }).flat(), 3)); // wind-packed greyer slabs, breaks the texture repeat
+ g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: p.count }, (_, i) => { const x = p.getX(i), z = p.getZ(i), h0 = p.getY(i), c = 1 - .06 * sstep(.2, .7, noise(x / 9 + 13, z / 9 - 7)) - .035 * sstep(.3, .8, noise(x / 3.5 + 40, z / 3.5));
+  const hv = sstep(.03, .3, H(x + 3, z) + H(x - 3, z) + H(x, z + 3) + H(x, z - 3) - 4 * h0); let col = [c * (1 - .07 * hv), c * (1 - .045 * hv), c * (1.01 - .01 * hv)]; // hollows hold soft blue-grey shade
+  if (T.lake) { const d = Math.hypot(x - T.lakeX, z - T.lakeZ), L = lakeRad(T, x, z); if (d > L * .8 && d < L * 1.35) { const sl = Math.hypot(H(x + 1.5, z) - H(x - 1.5, z), H(x, z + 1.5) - H(x, z - 1.5)) / 3, k = sstep(.18, .4, sl) * sstep(-.2, .45, noise(x / 4 + 61, z / 4)) * .8; col = col.map((v, j) => v + ([.3, .26, .21][j] - v) * k); } } // bare soil on the steep, wind-scoured bank
+  return col; }).flat(), 3)); // wind-packed greyer slabs, breaks the texture repeat
  g.userData.base = Float32Array.from(p.array); terrain.geometry.dispose(); terrain.geometry = g; carve();
  water.visible = T.lake; water.geometry.dispose(); water.geometry = new THREE.CircleGeometry(T.lakeR * 1.22, 128).rotateX(-Math.PI / 2);
  water.position.set(T.lakeX, -.8, T.lakeZ);
- waterMat.color.setScalar(.02 + (1 - T.mirror) * .08); waterMat.roughness = .03 + (1 - T.mirror) * .25; waterMat.normalScale.setScalar(T.ripples * .2);
+ waterMat.color.setScalar(.02 + (1 - T.mirror) * .08); waterMat.roughness = .03 + (1 - T.mirror) * .25; waterMat.normalScale.setScalar(T.ripples * .35);
  clear(shore); if (T.lake) buildShore(T);
  objs.children.forEach(o => { ground(o); build(o); }); if (S.fog) applyFog();
 }
@@ -273,30 +279,39 @@ function applyLOD(cam) { const cp = cam.getWorldPosition(new THREE.Vector3()); l
 // editor: re-bucket from the viewing camera (top view uses the render camera) when it moved, at most every 500 ms
 function lodTick(t) { if (t - lodAt < 500) return; const c = active === tcam ? pcam : active, p = c.getWorldPosition(lodV); if (lodP && p.distanceTo(lodP) < 2) return; lodAt = t; applyLOD(c); }
 // instance 8 variants of a prop at world points [x, z, scale], sunk slightly into the snow
+const WLEAN = new THREE.Vector3(.87, 0, .5);
 function scatterInto(parent, type, color, snow, seed, pts) {
  const gr = type === 'dry grass', V = gr ? 24 : 8, G = [...Array(V)].map((_, i) => propGeo(type, seed + i * 31, snow, gr && i >= 18, color)), M = G.map(() => []), MG = gr && G.map((_, i) => i < 18 ? moundGeo(mul(seed * 5 + i)) : null), r = mul(seed * 17 + 9), inv = parent.matrixWorld.clone().invert(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0), v = new THREE.Vector3();
  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, side: type === 'dry grass' || type === 'reeds' ? THREE.DoubleSide : THREE.FrontSide, ...(type === 'rocks' && rockMat()) }), smat = (gr || type === 'rocks') && Object.assign(snowMat.clone(), { vertexColors: false });
- pts.forEach(([x, z, sc], i) => { v.set(x, H(x, z) - .03, z).applyMatrix4(inv); q.setFromAxisAngle(Y, r() * 6.283).premultiply(new THREE.Quaternion().setFromAxisAngle(X, (r() - .5) * .25)); M[gr ? (r() < .25 ? 18 + (r() * 6 | 0) : r() * 18 | 0) : i % V].push(new THREE.Matrix4().compose(v, q, new THREE.Vector3().setScalar(sc * (.6 + r() * .8)))); });
+ pts.forEach(([x, z, sc], i) => { v.set(x, H(x, z) - .03, z).applyMatrix4(inv); q.setFromAxisAngle(Y, r() * 6.283).premultiply(new THREE.Quaternion().setFromAxisAngle(X, (r() - .5) * .25)); if (type === 'reeds') q.premultiply(new THREE.Quaternion().setFromAxisAngle(WLEAN, .06 + r() * .16)); /* reeds all lean downwind */ M[gr ? (r() < .25 ? 18 + (r() * 6 | 0) : r() * 18 | 0) : i % V].push(new THREE.Matrix4().compose(v, q, new THREE.Vector3().setScalar(sc * (.6 + r() * .8)))); });
  G.forEach((g, i) => { if (!M[i].length) return; for (const [gg, mm] of [[g, mat], ...(MG?.[i] ? [[MG[i], smat]] : []), ...(g.userData.snow ? [[g.userData.snow, smat]] : [])]) lodInst(parent, gg, mm, M[i], gr || type === 'reeds'); });
 }
 // lake shore: clustered reeds on the waterline plus a frozen rim with a ragged inner edge
 function buildShore(T) {
- const r = mul(T.seed * 3 + 1), R = T.lakeR, pts = []; let base = 0;
+ const r = mul(T.seed * 3 + 1), R = T.lakeR;
  const edge = a => { for (let d = R * .7; d < R * 1.8; d += .25) if (H(T.lakeX + Math.cos(a) * d, T.lakeZ + Math.sin(a) * d) > -.75) return d; return R; };
- for (let i = 0; i < T.reeds; i++) { if (r() > .8 || !i) base = r() * 6.283; const a = base + (r() - .5) * .15, d = edge(a) + (r() - .4) * 1.6; pts.push([T.lakeX + Math.cos(a) * d, T.lakeZ + Math.sin(a) * d, .8 + r() * .5]); }
- if (pts.length) scatterInto(shore, 'reeds', '#a38d68', 0, T.seed, pts);
+ // reeds in dense clumps of 6-40 stems with open gaps between; each clump its own height, stems mixed straw / grey-brown / pale
+ const RC = ['#a38d68', '#857257', '#bba67f'], P3 = RC.map(() => []);
+ for (let n = 0; n < T.reeds;) { const a0 = r() * 6.283, k = 6 + r() ** 1.5 * 34 | 0, sp = .4 + r() * 1.4, d0 = edge(a0) + (r() - .4) * 1.4, hc = .6 + r() * .7;
+  for (let j = 0; j < k && n < T.reeds; j++, n++) { const a = a0 + (r() - .5) * sp / d0 * 2, d = d0 + (r() - .5) * sp; P3[r() < .55 ? 0 : r() < .6 ? 1 : 2].push([T.lakeX + Math.cos(a) * d, T.lakeZ + Math.sin(a) * d, hc * (.55 + r() * .7)]); } }
+ P3.forEach((q, i) => q.length && scatterInto(shore, 'reeds', RC[i], 0, T.seed + i * 101, q));
+ // the bank shows through: stones and dead grass where the snow lip has broken
+ const SR = [], SG = []; for (let i = 0; i < T.reeds * .4; i++) { const a = r() * 6.283, d = edge(a) + .3 + r() ** 2 * 3; (r() < .45 ? SR : SG).push([T.lakeX + Math.cos(a) * d, T.lakeZ + Math.sin(a) * d, .25 + r() * .35]); }
+ if (SR.length) scatterInto(shore, 'rocks', '#6d675f', .5, T.seed + 7, SR); if (SG.length) scatterInto(shore, 'dry grass', '#7a6c55', .4, T.seed + 9, SG);
  if (T.ice <= 0) return;
- const N = 512, Ro = R * 1.3, ri = R * (1.05 - T.ice * .4) / Ro, cv = Object.assign(document.createElement('canvas'), { width: N, height: N }), x = cv.getContext('2d'), im = x.createImageData(N, N), n2 = createNoise2D(r);
+ const N = 1024, Ro = R * 1.3, ri = R * (1.05 - T.ice * .4) / Ro, cv = Object.assign(document.createElement('canvas'), { width: N, height: N }), x = cv.getContext('2d'), im = x.createImageData(N, N), n2 = createNoise2D(r), rv = Object.assign(document.createElement('canvas'), { width: N, height: N }), rx = rv.getContext('2d'), rm = rx.createImageData(N, N);
  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
   const u = i / N * 2 - 1, v = 1 - j / N * 2, d = Math.hypot(u, v), a = Math.atan2(v, u), e = ri + n2(Math.cos(a) * 3, Math.sin(a) * 3) * .05 + n2(u * 25, v * 25) * .012, t = n2(u * 60, v * 60) * 12;
-  im.data.set([228 + t, 232 + t, 238 + t, d > e && d < .93 + n2(Math.cos(a) * 5 + 9, Math.sin(a) * 5) * .05 + n2(u * 30, v * 30) * .015 ? 255 : 0], (j * N + i) * 4);
+  const fr = sstep(-.25, .35, n2(u * 5 + 3, v * 5) + .5 * sstep(.15, 0, d - e) - .3), ck = Math.max(sstep(.02, 0, Math.abs(n2(u * 6 + 20, v * 6 - 5))) * .7, sstep(.012, 0, Math.abs(n2(u * 15 - 9, v * 15 + 4))) * .45 * sstep(-.2, .3, n2(u * 3, v * 3 + 7))), eb = sstep(.01, 0, d - e);
+  const al = d > e && d < .93 + n2(Math.cos(a) * 5 + 9, Math.sin(a) * 5) * .05 + n2(u * 30, v * 30) * .015 ? 255 : 0; // frosted white vs clear dark ice, hairline cracks, a bright broken edge where the sheet ends
+  im.data.set([0, 1, 2].map(c => Math.min(255, ([122, 134, 146][c] + ([230, 234, 240][c] - [122, 134, 146][c]) * fr + t) * (1 - .35 * ck) + 40 * eb)).concat(al), (j * N + i) * 4); const rg = 255 * (.1 + .6 * fr + .25 * ck) | 0; rm.data.set([rg, rg, rg, 255], (j * N + i) * 4);
  }
- x.putImageData(im, 0, 0); const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace;
+ x.putImageData(im, 0, 0); rx.putImageData(rm, 0, 0); const tx = new THREE.CanvasTexture(cv), trg = new THREE.CanvasTexture(rv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = trg.anisotropy = 8;
  const g = new THREE.PlaneGeometry(Ro * 2, Ro * 2, 200, 200).rotateX(-Math.PI / 2), P = g.attributes.position;
  for (let q = 0; q < P.count; q++) P.setY(q, Math.max(0, H(T.lakeX + P.getX(q), T.lakeZ + P.getZ(q)) + .8));
  g.computeVertexNormals();
- const ice = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: tx, alphaTest: .5, roughness: .55, polygonOffset: true, polygonOffsetFactor: -2, ...TEX.ice }));
- ice.position.set(T.lakeX, -.77, T.lakeZ); ice.receiveShadow = true; shore.add(ice);
+ const ice = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: tx, alphaTest: .5, roughness: 1, roughnessMap: trg, polygonOffset: true, polygonOffsetFactor: -2, ...TEX.ice }));
+ ice.position.set(T.lakeX, -.75, T.lakeZ); ice.receiveShadow = true; shore.add(ice);
 }
 const GRAIN = (() => { const n = createNoise2D(mul(77)), g = new Float32Array(512 * 512); for (let j = 0; j < 512; j++) for (let i = 0; i < 512; i++) { const x = i / 200, z = j / 200; g[j << 9 | i] = n(x * 70, z * 70) * .0012 + n(x * 170 + 7, z * 170) * .0006; } return g; })();
 const segD = (px, pz, ax, az, bx, bz) => { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(px - ax - dx * t, pz - az - dz * t); };
@@ -375,13 +390,13 @@ let SCM, LSM = {}, WELLM, LITM;
 function wellGeo(W, con, k, seed, inv) {
  const r = mul(seed), S_ = [], L = [], wa = Math.atan2(.87, -.5), RG = 12, SG = 40, C = new THREE.Color();
  for (const [x, z, cr, h] of W) {
-  const Rw = Math.min(Math.max(cr * (con ? .55 : .4), .7), 4), rt = h / (con ? 70 : 90), hg = (con ? .45 : .14) * k * (.7 + r() * .6), pos = [], col = [], uv = [], id = [];
-  const hm = (con ? .32 : .14) * k * (.7 + r() * .6) * Math.min(1.5, .6 + Rw * .4), surf = (px, pz, d, c) => Ht(px, pz) + .006 + hm * (1 - sstep(0, 1.55, d)) * (.5 + .5 * sstep(.04, .3, d)) * (1 + .25 * Math.max(0, c)) + hg * (1 + .5 * Math.max(0, c) ** 2) * sstep(.22, .8, d) * (1 - sstep(1, 1.5, d)) * (1 + .3 * noise(px * .9 + 17, pz * .9));
+  const Rw = Math.min(Math.max(cr * (con ? .55 : .4), .7), 4), rt = h / (con ? 70 : 90), hg = (con ? .45 : .22) * k * (.7 + r() * .6), pos = [], col = [], uv = [], id = [];
+  const hm = (con ? .32 : .2) * k * (.7 + r() * .6) * Math.min(1.5, .6 + Rw * .4), surf = (px, pz, d, c) => Ht(px, pz) + .006 + hm * (1 - sstep(0, 1.55, d)) * (.5 + .5 * sstep(.04, .3, d)) * (1 + .25 * Math.max(0, c)) + hg * (1 + .5 * Math.max(0, c) ** 2) * sstep(.22, .8, d) * (1 - sstep(1, 1.5, d)) * (1 + .3 * noise(px * .9 + 17, pz * .9));
   for (let j = 0; j <= RG; j++) for (let s = 0; s < SG; s++) {
    const t = s / SG * 6.2832, c = Math.cos(t - wa), u = (j / RG) ** 1.3, rad = rt * .7 + u * (Rw * 1.55 - rt * .7), st = 1 + 1 * Math.max(0, c) ** 2, px = x + Math.cos(t) * rad * st, pz = z + Math.sin(t) * rad * st, d = rad / Rw, nz = noise(px * 2.3, pz * 2.3);
    pos.push(px, surf(px, pz, d, c), pz); uv.push(...uvAt(px, pz));
-   const soil = C.setRGB(.15 + r() * .08, .11 + r() * .03, .08), m = .3 + .7 * sstep(.05, .24, d + nz * .1); // only a thin, partly snow-dusted soil ring at the trunk
-   C.lerp(new THREE.Color(1, 1, 1), m).multiplyScalar(con && d < 1.5 ? 1 - .12 * (1 - d / 1.5) - .14 * Math.max(0, nz - .35) : 1); col.push(C.r, C.g, C.b);
+   const soil = C.setRGB(.15 + r() * .08, .11 + r() * .03, .08), m = .3 + .7 * sstep(.05, con ? .24 : .32, d + nz * .1); // only a thin, partly snow-dusted soil ring at the trunk
+   C.lerp(new THREE.Color(1, 1, 1), m).multiplyScalar((con && d < 1.5 ? 1 - .12 * (1 - d / 1.5) - .14 * Math.max(0, nz - .35) : 1) * (1 - .16 * (1 - sstep(.1, .75, d + nz * .08)))); // contact shade under the crown col.push(C.r, C.g, C.b);
    if (j < RG) { const a = j * SG + s, b = j * SG + (s + 1) % SG; id.push(a, b, a + SG, b, b + SG, a + SG); }
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(id); g.computeVertexNormals(); S_.push(g);
@@ -662,7 +677,7 @@ const applyFog = () => {
  const k0 = pockK + slabK; slabK = [f.on, f.height].join(); buildPockets(); fogVis(); tintFog(); dirty(k0 === pockK + slabK ? 'mat' : 'scene');
 };
 const maxS = () => S.render.draft && S.render.denoise ? Math.min(S.render.samples || 16, 16) : S.render.samples; // draft: stop at 16 so the denoiser runs early
-const applyRender = () => { const r = S.render; PXF.value = r.filter ?? .5; renderer.toneMapping = THREE[r.tone + 'ToneMapping']; renderer.toneMappingExposure = r.exposure; layout(); if (pt) { pt.renderScale = r.draft || live() ? .5 : 1; pt.maxBounces = r.draft ? Math.min(r.bounces, 3) : r.bounces; pt.maxFogBounces = r.fogBounces; pt.maxSamples = maxS(); rStopped = false; pt.targetFrameTime = r.speed; pt.reset(); } liveSync(); };
+const applyRender = () => { const r = S.render; PXF.value = r.filter ?? .3; renderer.toneMapping = THREE[r.tone + 'ToneMapping']; renderer.toneMappingExposure = r.exposure; layout(); if (pt) { pt.renderScale = r.draft || live() ? .5 : 1; pt.maxBounces = r.draft ? Math.min(r.bounces, 3) : r.bounces; pt.maxFogBounces = r.fogBounces; pt.maxSamples = maxS(); rStopped = false; pt.targetFrameTime = r.speed; pt.reset(); } liveSync(); };
 function applyCam() {
  const c = S.cam; pcam.setFocalLength(c.focal); pcam.fStop = c.fStop; pcam.apertureBlades = c.blades; if (c.af) autofocus(); pcam.focusDistance = c.focus; pcam.updateProjectionMatrix(); dirty('cam'); lensUI();
 }
@@ -877,7 +892,7 @@ const SCENES = {
   cam: [0, 1.6, 6, 1.5, 1.2, -12], objs: [
   ['trees', { preset: 'Aspen Medium', bark: '#d9d5cc', count: 45, width: 150, depth: 26, scale: .5 }, [0, 0, -48]],
   ['person', { who: 'man', pose: 'walk', tone: .95 }, [1.5, 0, -12], Math.PI / 2], ['trail', { length: 30, wander: .1 }, [1.3, 0, -12], Math.PI / 2]] },
- 'Still Water': { s: { terrain: { hills: 3, lake: true, lakeX: 0, lakeZ: -52, lakeR: 42 }, fog: { density: .009 }, sun: { intensity: 0 }, cam: { focal: 40, fStop: 11, aspect: '3:2', af: false, focus: 60 }, art: { preset: 'Etching', ...ART['Etching'] } },
+ 'Still Water': { s: { terrain: { hills: 3, lake: true, lakeX: 0, lakeZ: -52, lakeR: 42 }, fog: { density: .017 }, sun: { intensity: 0 }, cam: { focal: 40, fStop: 11, aspect: '3:2', af: false, focus: 60 }, art: { preset: 'Etching', ...ART['Etching'] } },
   cam: [0, 1.5, 0, 0, 7, -80], objs: [
   ['trees', { preset: 'Ash Medium', count: 16, width: 120, depth: 16 }, [0, 0, -112]], ['trees', { preset: 'Oak Small', count: 6, width: 60, depth: 10, seed: 4 }, [-34, 0, -100]],
   ['trees', { preset: 'Ash Large', scale: .5, seed: 9 }, [20, 0, -94]]] },
