@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { Tree, TreePreset } from '@dgreenheck/ez-tree';
 import { createNoise3D } from 'simplex-noise';
-import { coverTex, AS } from '../lib/tex.js';
+import { coverTex, hNorm, AS } from '../lib/tex.js';
 import { ropeSnow, TS } from './snow.js';
 import { D2R, mul, sstep, dist3, lerp3, wrapA, nrm3, add3, dot3, cross3, perp3, rot3 } from '../lib/util.js';
 
@@ -158,6 +158,17 @@ export function growBroad(sp, H, r, twigs, cls = 0) { // cls: 1 stand-edge tree 
 export const CARDV = 6, CARDI = [0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4]; // conifer card: 6 vertices (base L C R, tip L C R), 4 triangles
 // scanned fir sprays (Poly Haven fir_twigs, CC0): pixel rects [x, y, w, h] of the four big sprays (stem base at the bottom centre); the bark strip on the left and the junk row at the bottom are skipped
 const FIRR = [[310, 405, 352, 392], [646, 459, 337, 394], [190, 44, 252, 279], [664, 38, 299, 344]], imgL = f => new THREE.ImageLoader().loadAsync(`${AS}textures/${f}`).catch(() => null), [FIRI, FIRN] = await Promise.all([imgL('fir_twigs_1k.webp'), imgL('fir_twigs_nor_gl_1k.jpg')]);
+// spruce cone scales (generated): overlapping rounded scales in offset rows, u around (2 repeats), v along (3 repeats); height -> normal map
+let CTEX; export const coneTex = () => CTEX ??= (() => {
+ const N = 128, h = new Float32Array(N * N), c = Object.assign(document.createElement('canvas'), { width: N, height: N }), x = c.getContext('2d'), id = x.createImageData(N, N), r = mul(77);
+ for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+  const v = j / N * 6, row = Math.floor(v), fv = v - row, fu = (i / N * 4 + (row % 2) * .5) % 1, d = Math.hypot((fu - .5) * 1.6, fv - .75), e = Math.max(0, 1 - d), o = (j * N + i) * 4;
+  h[j * N + i] = e ** .6 * (.5 + .5 * fv);
+  const b = .35 + .65 * e * (.6 + .4 * fv) + (r() - .5) * .08;
+  id.data.set([120 * b, 78 * b, 45 * b, 255], o);
+ }
+ x.putImageData(id, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.userData.nor = hNorm(N, h, 3); return t;
+})();
 let NTEX; export const needleTex = () => NTEX ??= (() => { // spruce sprays, 4 variants side by side (512 x 1024 cells): main twig + alternating side twigs clothed in tapered ~2 cm needles; userData.tw = twig segments, userData.nor = matching normal map
  const CW = 512, W = CW * 4, Hh = 1024, K = 2, mk = () => Object.assign(document.createElement('canvas'), { width: W, height: Hh }), c = mk(), cn = mk(), x = c.getContext('2d'), xn = cn.getContext('2d'), r = mul(606), tw = [];
  x.lineCap = xn.lineCap = 'round'; xn.fillStyle = 'rgb(128,128,255)'; xn.fillRect(0, 0, W, Hh);
@@ -254,7 +265,23 @@ export function growConifer(H, r, twigs, wk = 0, snl = 0) { // wk (snags): 3 = s
  }
  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(LV, 3)); lg.setAttribute('uv', new THREE.Float32BufferAttribute(LU, 2)); lg.setAttribute('lf', new THREE.Float32BufferAttribute(LF, 3)); lg.setAttribute('sn', new THREE.Float32BufferAttribute(SM, 1)); lg.setIndex(LI); lg.computeVertexNormals();
  { const N = lg.attributes.normal.array; for (let i = 0; i < N.length; i += 3) N.set(nrm3([N[i] * .45 + CN[i] * .55, N[i + 1] * .45 + CN[i + 1] * .55, N[i + 2] * .45 + CN[i + 2] * .55]), i); } // crown-rounded normals: soft volume shading, not a pile of facets
- lg.userData.cardV = CARDV; return { V, UV, ID, rec, R0t: BR[0].rr[0], lg, lumps };
+ // cones (Norway spruce): long brown cones, 10-15 cm, hanging in clusters near the bough tips of the upper crown; own rng, so the tree keeps its seed
+ const CP = [], CU = [], CI = [], cr = mul(Math.round(R0 * 1e7) + 7);
+ if (!sng && H > 6) for (const bs of lumps) {
+  const u = bs[0][1] / H;
+  if (bs.sp || u < .65 || cr() > (u - .62) * .9) continue;
+  for (let q = 1 + (cr() * 2.6 | 0); q--;) {
+   const [x, y, z, dx, , dz, , , , rr] = bs[Math.min(bs.length - 1, bs.length * (.78 + cr() * .2) | 0)], L = .1 + .05 * cr();
+   const a = nrm3([dx * .3 + cr() * .2 - .1, -1, dz * .3 + cr() * .2 - .1]), e1 = nrm3(cross3(a, [1, 0, 0])), e2 = cross3(a, e1), p0 = [x + (cr() - .5) * .05, y - rr - .01, z + (cr() - .5) * .05], g = CP.length / 3;
+   for (let i = 0; i <= 5; i++) {
+    const f = i / 5, rad = L * .16 * Math.sin(Math.PI * f ** .75) + .002, c = add3(p0, a, f * L);
+    for (let k = 0; k <= 5; k++) { const th = k / 5 * 6.2832; CP.push(...add3(add3(c, e1, Math.cos(th) * rad), e2, Math.sin(th) * rad)); CU.push(k / 2.5, f * 3); }
+    if (i) for (let k = 0; k < 5; k++) { const o = g + (i - 1) * 6 + k; CI.push(o, o + 1, o + 6, o + 1, o + 7, o + 6); }
+   }
+  }
+ }
+ let co; if (CI.length) { co = new THREE.BufferGeometry(); co.setAttribute('position', new THREE.Float32BufferAttribute(CP, 3)); co.setAttribute('uv', new THREE.Float32BufferAttribute(CU, 2)); co.setIndex(CI); co.computeVertexNormals(); }
+ lg.userData.cardV = CARDV; return { V, UV, ID, rec, R0t: BR[0].rr[0], lg, lumps, co };
 }
 // ez-tree path (bushes, trellis): gravitropism per level (rad per section at the branch's base radius; <0 droops)
 export const GRAV = { Pine: [0, -.035, .02, .02, .02] };
@@ -265,8 +292,8 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0) {
   if (!raw) {
   const t = new Tree(), o = t.options, B = o.branch, r = mul(seed * 7717 + 1), j = (a, b) => a + r() * (b - a), G = GRAV[sp];
   o.copy(TreePreset[preset] ?? TreePreset[preset.replace(/^\w+/, 'Ash')]); // new species borrow ash leaves o.seed = seed;
-  let V, UV, ID, rec, R0t, lg, map, tg, lumps, dg;
-  if (sp === 'Pine') { map = needleTex(); ({ V, UV, ID, rec, R0t, lg, lumps } = growConifer(hh || (REAL[preset] ?? 16), r, twigs * (/Small/.test(preset) ? .7 : 1), twigs < 0 ? cls : 0, SL)); }
+  let V, UV, ID, rec, R0t, lg, map, tg, lumps, dg, co;
+  if (sp === 'Pine') { map = needleTex(); ({ V, UV, ID, rec, R0t, lg, lumps, co } = growConifer(hh || (REAL[preset] ?? 16), r, twigs * (/Small/.test(preset) ? .7 : 1), twigs < 0 ? cls : 0, SL)); }
   else if (HAB[sp]) { // ez-tree only supplies the leaf texture here
    B.levels = 0; t.generate(); map = t.leavesMesh.material.map;
    ({ V, UV, ID, rec, R0t, lg, tg, dg } = growBroad(sp, hh || (REAL[preset] ?? 12), r, twigs * (/Small/.test(preset) ? .85 : 1), cls));
@@ -339,7 +366,7 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0) {
   const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(V, 3)); bg.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2)); bg.setIndex(ID); bg.computeVertexNormals();
   const Nn = bg.attributes.normal; for (const { v0, n, s } of rec) for (let k = 0; k <= n; k++) { const a = v0 + k * (s + 1), b = a + s, x = Nn.getX(a) + Nn.getX(b), y = Nn.getY(a) + Nn.getY(b), z = Nn.getZ(a) + Nn.getZ(b), l = Math.hypot(x, y, z) || 1; Nn.setXYZ(a, x / l, y / l, z / l); Nn.setXYZ(b, x / l, y / l, z / l); } // weld the u seam
   bg.computeBoundingBox(); bg.computeBoundingSphere();
-  raw = { b: bg, l: lg, t: tg, d: dg, cl: CL, map, aux: Float32Array.from(AX), wl: Float32Array.from(WL, x => x ?? 9), r0: R0t, lumps }; treeCache.set(rk, raw);
+  raw = { b: bg, l: lg, t: tg, d: dg, cl: CL, map, aux: Float32Array.from(AX), wl: Float32Array.from(WL, x => x ?? 9), r0: R0t, lumps, co }; treeCache.set(rk, raw);
   }
   const b = raw.b.clone(); b.userData.wl = raw.wl; const P = b.attributes.position, n = b.attributes.normal, A = raw.aux, R0 = raw.r0, c = new Float32Array(P.count * 3), r = mul(seed * 31 + 7), j = (a, z) => a + r() * (z - a), ln = createNoise3D(mul(seed + 3));
   // weathering "decals" in vertex colour: moss on the north/lower trunk and limb tops, lichen patches and spots, peeling bark (black scars on aspen), dark knots, grey dead wood, pale broken faces;
@@ -407,7 +434,7 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0) {
      const W = k * (sp1 ? rr * 2 + w * .4 : rr * 1.5 + w * (.17 + .1 * ov) * sstep(.12, .4, t)) * (sp1 ? sstep(-.15, .35, ln(x * 7 + 5, y * 7, z * 7 + 2)) : 1) * sstep(-.05 - .4 * ov, .45 - .2 * ov, ln(x * 5.5 + 11, y * 5.5, z * 5.5 - 3)); // pinches into separate clumps with bare gaps; heavy snow closes them
      const lf = sp1 ? .015 : .02 + .03 * Math.min(1, w);
      any ||= W > .004;
-     RG.push([x, y + rr * .4 + lf - (sp1 ? 0 : .06 * ov * sstep(.75, 1, t)), z, [dx, dy, dz], W, Math.min((sp1 ? .04 : .1) * (.5 + 1.5 * snow * snow), W * (.6 + .6 * snow)), lf]); // sits on the spray layer, fills down to the limb; the tip end sags
+     RG.push([x, y + rr * .4 + lf - (sp1 ? 0 : .06 * ov * sstep(.75, 1, t)), z, [dx, dy, dz], W, Math.min((sp1 ? .04 : .1) * (.5 + 1.5 * snow * snow), W * (.7 + .9 * snow)), lf]); // sits on the spray layer, fills down to the limb; the tip end sags
     });
     if (any) PL.push([RG, sp1]);
    }
