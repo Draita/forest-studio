@@ -37,10 +37,10 @@ export function cardLOD(g, k) {
 // then meshopt trims the rest to a wood ratio of max(k, .2): the limb skeleton still reads through the crown far off
 export function woodLOD(g, k) {
  const c = lodC.get(g) ?? lodC.set(g, new Map()).get(g), W = g.userData.wl, I = g.index?.array; if (c.has('w' + k)) return c.get('w' + k); if (!W || !I) return lodGeo(g, k);
- const tri = I.length / 3, kw = Math.max(k, .2), ni = []; let n3 = 0; for (let t = 0; t < I.length; t += 3) n3 += W[I[t]] >= 3;
+ const tri = I.length / 3, far = k < .2, kw = far ? .07 : Math.max(k, .2), ni = []; let n3 = 0; for (let t = 0; t < I.length; t += 3) n3 += W[I[t]] >= 3;
  const keep = Math.max(.25, Math.min(1, (kw * tri - (tri - n3)) / (n3 || 1))); for (let t = 0; t < I.length; t += 3) { const w = W[I[t]]; if (w < 3 || w % 1 < keep) ni.push(I[t], I[t + 1], I[t + 2]); }
  const s = new THREE.BufferGeometry(); for (const nm in g.attributes) s.setAttribute(nm, g.attributes[nm]); s.setIndex(ni); s.computeBoundingSphere();
- const out = lodGeo(s, Math.min(1, kw * tri / (ni.length / 3 || 1))); c.set('w' + k, out); return out;
+ const out = lodGeo(s, Math.min(1, kw * tri / (ni.length / 3 || 1)), far); c.set('w' + k, out); /* forest-studio: far wood unlocks borders, or LOD2 stays ~LOD1 (tube seams are borders) */ return out;
 }
 // texture read back box-averaged down to ~w columns: per cell [sum rgb*a (sRGB bytes), sum a], so empty texels don't pull the colour; null until loaded
 const texRd = (t, w) => { const im = t?.image; if (!(im?.width > 1) || im.complete === false) return null; const W = im.width, H = im.height; let d = im.data?.length === W * H * 4 && im.data; // DataTexture: raw RGBA

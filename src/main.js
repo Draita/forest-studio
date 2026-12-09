@@ -816,7 +816,8 @@ function lodRec(L, cp) {
 export function lodInst(par, geo, mat, M, thin, o) {
  const ms = (o?.vox?.call ? [...LODK, 0] : LODK).map((_, l) => {
    const im = new THREE.InstancedMesh(geo, l > 2 ? VOXM : (o?.mats?.[l] ?? mat), M.length);
-   im.castShadow = im.receiveShadow = true;
+   im.receiveShadow = true;
+   im.castShadow = l < 2; /* forest-studio: the sun shadow box is +-60 m, so far levels never fill it */
    par.add(im);
    return im;
   }),
