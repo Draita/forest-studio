@@ -111,7 +111,7 @@ const tcam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 1500); tcam.up.set(0,
 // pointer surfaces over the canvas: one per viewport, so controls and picking get the right camera and rect
 const sL = $('sL'), sR = $('sR');
 const ctlE = new OrbitControls(ecam, sL), ctlC = new OrbitControls(pcam, sL), ctlT = new OrbitControls(tcam, sL);
-if (location.hash === '#dev') window.fs = { ecam, pcam, ctlE, ctlC, S: () => S, AOP: () => AOP, renderer, scene, addObj: (...a) => addObj(...a), applyFog: () => applyFog(), del: o => (del(o), commit()) }; // inspection hook for close-up checks
+if (location.hash === '#dev') window.fs = { ecam, pcam, ctlE, ctlC, S: () => S, AOP: () => AOP, renderer, scene, addObj: (...a) => addObj(...a), applyFog: () => applyFog(), del: o => (del(o), commit()), lod: () => ({ lodF, lodKey, lodP, active: active.type, VP }) }; // inspection hook for close-up checks
 ctlE.target.set(0, 2, -20); ctlT.target.set(0, 0, -20); Object.assign(ctlT, { enableRotate: false, screenSpacePanning: true, minZoom: .05, maxZoom: 40 }); for (const c of [ctlE, ctlC, ctlT]) c.mouseButtons = { LEFT: null, MIDDLE: c === ctlT ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN };
 ctlE.enableDamping = ctlC.enableDamping = ctlT.enableDamping = true; ctlC.enabled = ctlT.enabled = false;
 const tc = new TransformControls(ecam, sL); overlay.add(tc.getHelper());
@@ -339,18 +339,21 @@ const BARK = {}, barkTex = sp => BARK[sp] ??= sp === 'Aspen' || sp === 'Birch' ?
 await MeshoptSimplifier.ready;
 function lodRec(L, cp) {
  const f = S.cam.focal / 35 * (L.k ?? 1), d1 = (25 * f) ** 2, d2 = (80 * f) ** 2, B = [[], [], []]; L.par.updateWorldMatrix(true, false);
- L.M.forEach((m, i) => { const d = cp && S.render.lod && !(L.k && mode === 'render') ? lodV.setFromMatrixPosition(m).applyMatrix4(L.par.matrixWorld).distanceToSquared(cp) : 0, l0 = d < d1 ? 0 : d < d2 ? 1 : 2, pl = (L.pl?.length === L.M.length ? L.pl : L.pl = new Int8Array(L.M.length).fill(-1))[i], l = pl < 0 || l0 === pl ? l0 : l0 > pl ? d > (pl ? d2 : d1) * 1.3 ? l0 : pl : d < (l0 ? d2 : d1) * .77 ? l0 : pl; L.pl[i] = l; if (l === 2 && L.thin && ((i * 2654435761) >>> 0) / 4294967296 >= .4) return; B[l].push(i); });
+ const F = cp && lodF, bs = F && (L.geo.boundingSphere ?? (L.geo.computeBoundingSphere(), L.geo.boundingSphere)), sph = lodS;
+ L.M.forEach((m, i) => { const d = cp && S.render.lod && !(L.k && mode === 'render') ? lodV.setFromMatrixPosition(m).applyMatrix4(L.par.matrixWorld).distanceToSquared(cp) : 0, l0 = d < d1 ? 0 : d < d2 ? 1 : 2, pl = (L.pl?.length === L.M.length ? L.pl : L.pl = new Int8Array(L.M.length).fill(-1))[i], l = pl < 0 || l0 === pl ? l0 : l0 > pl ? d > (pl ? d2 : d1) * 1.3 ? l0 : pl : d < (l0 ? d2 : d1) * .77 ? l0 : pl; L.pl[i] = l; if (F && d > 625) { sph.center.copy(lodV); sph.radius = (bs.radius + bs.center.length()) * L.par.matrixWorld.getMaxScaleOnAxis() * m.getMaxScaleOnAxis(); if (!F.intersectsSphere(sph)) return; } if (l === 2 && L.thin && ((i * 2654435761) >>> 0) / 4294967296 >= .4) return; B[l].push(i); });
  L.ms.forEach((im, l) => { const b = B[l]; im.geometry = b.length && l ? L.G[l] ??= (L.lod ?? lodGeo)(L.geo, LODK[l], L.thin) : L.geo; b.forEach((i, j) => { im.setMatrixAt(j, L.M[i]); L.C && im.setColorAt(j, L.C[i]); }); im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; im.count = b.length; im.visible = !!b.length; im.computeBoundingSphere(); });
 }
 // o: k = distance scale, raster only (the trace gets level 0), C = instance colours, lod = simplifier, mats = per-level material override
 function lodInst(par, geo, mat, M, thin, o) {
  const ms = LODK.map((_, l) => { const im = new THREE.InstancedMesh(geo, o?.mats?.[l] ?? mat, M.length); im.castShadow = im.receiveShadow = true; par.add(im); return im; }), L = { ms, M, par, geo, thin, G: [geo], ...o };
- ms[0].userData.lod = L; lodRec(L, null);
+ ms[0].userData.lod = L; lodRec(L, null); lodKey = ''; // re-bucket from the view on the next frame: a new build otherwise stays all level 0 until the camera moves
 }
-let lodAt = 0, lodP = null;
-function applyLOD(cam) { const cp = cam.getWorldPosition(new THREE.Vector3()); lodP = cp.clone(); scene.traverse(o => o.userData.lod && lodRec(o.userData.lod, cp)); warmBVH(); }
-// editor: re-bucket from the viewing camera (top view uses the render camera) when it moved, at most every 500 ms
-function lodTick(t) { if (t - lodAt < 500) return; const c = active === tcam ? pcam : active, p = c.getWorldPosition(lodV); if (lodP && p.distanceTo(lodP) < 2) return; lodAt = t; applyLOD(c); }
+let lodAt = 0, lodP = null, lodKey = '', lodQ = new THREE.Vector3(), lodF = null; const lodS = new THREE.Sphere(), lodFr = new THREE.Frustum(), lodW = new THREE.PerspectiveCamera();
+// editor raster view: instances off screen (a widened frustum, so turning doesn't show pop-in before the next re-bucket) and > 25 m away (near ones still cast shadows into view) are skipped. Never in the trace, the top view or split view
+function applyLOD(cam) { const cp = cam.getWorldPosition(new THREE.Vector3()); lodP = cp.clone(); cam.getWorldDirection(lodQ);
+ lodF = cam.isPerspectiveCamera && mode === 'edit' && !live() && !VP.R && cam === active ? (lodW.copy(cam), lodW.fov = Math.min(150, cam.fov * 1.35 + 12), lodW.aspect = cam.aspect * 1.15, lodW.updateProjectionMatrix(), lodW.updateMatrixWorld(), lodFr.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(lodW.projectionMatrix, lodW.matrixWorldInverse))) : null; scene.traverse(o => o.userData.lod && lodRec(o.userData.lod, cp)); warmBVH(); }
+// editor: re-bucket from the viewing camera (top view uses the render camera) when it moved or turned, at most every 200 ms
+function lodTick(t) { if (t - lodAt < 200) return; const c = active === tcam ? pcam : active, p = c.getWorldPosition(lodV); const k = active.id + '' + !!VP.R + mode + live(); if (k === lodKey && lodP && p.distanceTo(lodP) < 2 && c.getWorldDirection(lodS.center).dot(lodQ) > .985) return; lodKey = k; lodAt = t; applyLOD(c); }
 // instance 8 variants of a prop at world points [x, z, scale], sunk slightly into the snow
 function scatterInto(parent, type, color, snow, seed, pts) {
  const gr = type === 'dry grass', V = gr ? 24 : 8, G = [...Array(V)].map((_, i) => propGeo(type, seed + i * 31, snow, gr && i >= 18, color)), M = G.map(() => []), MG = gr && G.map((_, i) => i < 18 ? moundGeo(mul(seed * 5 + i)) : null), r = mul(seed * 17 + 9), inv = parent.matrixWorld.clone().invert(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0), v = new THREE.Vector3();
@@ -842,9 +845,10 @@ const skyGen = () => { const k = S.sky, t = new THREE.Color(k.top), b = new THRE
   if (si && _sd.y > -.02) { const a = Math.acos(Math.min(1, _sd.dot(d))), w = (pD * Math.exp(-a * a / (2 * sD * sD)) + pG * Math.exp(-a * a / (2 * sG * sG))) * Math.min(1, (_sd.y + .02) / .04); c.r += sc.r * w; c.g += sc.g * w; c.b += sc.b * w; } };
  sky.update(); };
 const applySky = () => { clampS('sky'); const k = S.sky; skyGen(); scene.environmentIntensity = scene.backgroundIntensity = BGI.value = k.intensity; tintFog(); dirty('env'); };
+// a weak overcast sun (< .3) casts no shadow in the preview: its shadows don't show, and the shadow pass redraws every caster
 // shadow box (±60 m) follows the render camera, centred 35 m ahead of it, so shadows stay sharp where you look
 const aimSun = () => { const d = sun.userData.dir; if (!d) return; const c = pcam.getWorldDirection(new THREE.Vector3()).setY(0).normalize().multiplyScalar(35).add(pcam.position); c.y = H(c.x, c.z); sun.target.position.copy(c); sun.position.copy(c).addScaledVector(d, 250); sun.target.updateMatrixWorld(); };
-const applySun = () => { clampS('sun'); const s = S.sun, e = s.elev * D2R, a = s.azim * D2R; sun.userData.dir = new THREE.Vector3(Math.cos(e) * Math.sin(a), Math.sin(e), Math.cos(e) * Math.cos(a)); aimSun(); sun.intensity = s.intensity; sun.color.set(s.color); sun.visible = s.intensity > 0; skyGen(); tintFog(); dirty('lights'); dirty('env'); };
+const applySun = () => { clampS('sun'); const s = S.sun, e = s.elev * D2R, a = s.azim * D2R; sun.userData.dir = new THREE.Vector3(Math.cos(e) * Math.sin(a), Math.sin(e), Math.cos(e) * Math.cos(a)); aimSun(); sun.intensity = s.intensity; sun.color.set(s.color); sun.visible = s.intensity > 0; sun.castShadow = s.intensity >= .3; skyGen(); tintFog(); dirty('lights'); dirty('env'); };
 // valley-fog pockets: 2 nested boxes (bigger = thinner) per hollow of the terrain, so fog pools and edges fade instead of a flat sheet.
 // the tracer sums nested volumes (stack of 4: slab + 3 layers), so pockets are kept apart and every layer gets its own material
 const pockets = new THREE.Group(); scene.add(pockets);
