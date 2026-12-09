@@ -1,0 +1,130 @@
+// Terrain erosion + frozen streams. Both techniques are adapted from Infinigen (Princeton, BSD-3-Clause, https://github.com/princeton-vl/infinigen):
+// its terrain "erosion" element (flow routing, stream-power gullies, sediment deposited where the slope relaxes, thermal talus) and its river / ice-water surfaces.
+// GT.prep(T, noise, H) once per buildTerrain: erosion field (cached per seed + hills + scale), then the stream paths. H() adds GT.dh (erosion) and runs its result through GT.cut (stream bed).
+import { createNoise2D } from 'simplex-noise';
+import { mul, sstep, wrapA } from '../lib/util.js';
+import { SNOW } from './snow.js';
+
+const N1 = 301, NN = N1 * N1, CS = 8, G = 115, lerp = (a, b, t) => a + (b - a) * t, cl = (v, a, b) => Math.min(b, Math.max(a, v));
+let EC = { key: '', f: null }, T0 = null, ST = null, HFN = null;
+const Q = { d: 0, k: 0, i: 0, t: 0 };
+const DX = [1, -1, 0, 0, 1, 1, -1, -1], DZ = [0, 0, 1, -1, 1, -1, 1, -1], DD = [1, 1, 1, 1, 1.414, 1.414, 1.414, 1.414];
+
+// ---------- erosion ----------
+// Heights are normalised (std 8 units, 1 cell = 1 unit) so the same constants work for every hills value; the resulting change is rescaled to a soft 0.15-0.75 m amplitude at the end.
+function erode(T, n) {
+ const key = [T.seed, T.hills, T.scale].join(); if (EC.key === key) return EC.f;
+ const k = T.scale, r = createNoise2D(mul(T.seed * 31 + 7)), hv = new Float32Array(NN); let m = 0, m2 = 0;
+ for (let j = 0, p = 0; j < N1; j++) for (let i = 0; i < N1; i++, p++) { const x = -450 + i * 3, z = -450 + j * 3, v = (n(x * k, z * k) * .7 + n(x * k * 2.7 + 9, z * k * 2.7) * .3) * T.hills + n(x / 14 + 41, z / 14 - 9) * .06 + r(x / 45, z / 45) * .5 + r(x / 17 + 9, z / 17) * .2; hv[p] = v; m += v; m2 += v * v; } // same hills formula as H(), plus a little fixed relief so a flat map still drains
+ m /= NN; const sc = 8 / Math.max(Math.sqrt(m2 / NN - m * m), .05); for (let p = 0; p < NN; p++) hv[p] = (hv[p] - m) * sc;
+ const h0 = hv.slice(), rc = new Int32Array(NN).fill(-1), A = new Float32Array(NN).fill(1), S = new Float32Array(NN);
+ for (let j = 1; j < N1 - 1; j++) for (let i = 1; i < N1 - 1; i++) { const p = j * N1 + i; let b = 1e-5, o = -1; for (let d = 0; d < 8; d++) { const q = p + DZ[d] * N1 + DX[d], s = (hv[p] - hv[q]) / DD[d]; if (s > b) { b = s; o = q; } } rc[p] = o; } // steepest of 8 neighbours; pits and the border keep -1
+ let mn = 1e9, mx = -1e9; for (let p = 0; p < NN; p++) { mn = Math.min(mn, hv[p]); mx = Math.max(mx, hv[p]); }
+ const K = new Float64Array(NN); for (let p = 0; p < NN; p++) K[p] = Math.floor((hv[p] - mn) / (mx - mn || 1) * 1073741823) * 131072 + p; K.sort(); // high -> low from the end
+ const ord = i => { const v = K[NN - 1 - i]; return v - Math.floor(v / 131072) * 131072; };
+ for (let t = 0; t < NN; t++) { const p = ord(t), q = rc[p]; if (q >= 0) A[q] += A[p]; } // drainage area
+ // stream power: erosion ~ sqrt(area) * slope, limited by the carrying capacity; sediment is passed downstream and dropped where the capacity falls (fans at the foot of slopes, in pits)
+ for (let t = 0; t < NN; t++) { const p = ord(t), q = rc[p]; if (q < 0) { hv[p] += S[p]; continue; }
+  const dd = hv[p] - hv[q], sl = dd / (Math.abs(q - p) === N1 || Math.abs(q - p) === 1 ? 1 : 1.414), qa = Math.sqrt(A[p]), cap = .25 * qa * sl; let out = S[p];
+  if (out > cap) { const dp = (out - cap) * .5; hv[p] += dp; out -= dp; } else { const e = Math.min(.03 * qa * sl, cap - out, dd * .4); hv[p] -= e; out += e; }
+  S[q] += out; }
+ // thermal: slopes past the talus (1.6 x the mean slope) slump into their lower neighbours, softening ridges
+ let ms = 0; for (let p = N1; p < NN - N1; p++) ms += Math.abs(hv[p + 1] - hv[p]); const talus = 1.6 * ms / (NN - 2 * N1), dl = new Float32Array(NN);
+ for (let it = 0; it < 6; it++) { dl.fill(0); for (let j = 1; j < N1 - 1; j++) for (let i = 1; i < N1 - 1; i++) { const p = j * N1 + i; for (let d = 0; d < 4; d++) { const q = p + DZ[d] * N1 + DX[d], df = hv[p] - hv[q] - talus; if (df > 0) { dl[p] -= df * .2; dl[q] += df * .2; } } } for (let p = 0; p < NN; p++) hv[p] += dl[p]; }
+ const dv = new Float32Array(NN), ab = []; for (let p = 0; p < NN; p++) { dv[p] = hv[p] - h0[p]; if (p % 5 == 0) ab.push(Math.abs(dv[p])); } ab.sort((a, b) => a - b);
+ const p98 = ab[ab.length * .98 | 0], amp = cl(.15 + .07 * T.hills, .15, .75), f = new Float32Array(NN); // metres
+ if (p98 > 1e-6) for (let p = 0; p < NN; p++) f[p] = 1.6 * amp * Math.tanh(dv[p] / (1.6 * p98));
+ const g = new Float32Array(NN); for (let j = 0; j < N1; j++) for (let i = 0; i < N1; i++) { let s = 0, w = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const x = i + a, z = j + b; if (x < 0 || z < 0 || x >= N1 || z >= N1) continue; const q = (2 - Math.abs(a)) * (2 - Math.abs(b)); s += f[z * N1 + x] * q; w += q; } g[j * N1 + i] = s / w * sstep(0, 12, Math.min(i, j, N1 - 1 - i, N1 - 1 - j)); } // soften, fade out at the map edge
+ EC = { key, f: g }; return g;
+}
+
+// ---------- streams ----------
+function trace(T, H, rnd) {
+ const n2 = createNoise2D(rnd), cand = [];
+ for (let c = 0; c < 160; c++) { const x = (rnd() - .5) * 560, z = (rnd() - .5) * 560; if (T.lake && Math.hypot(x - T.lakeX, z - T.lakeZ) < T.lakeR * 1.5) continue; cand.push([x, z, H(x, z)]); }
+ cand.sort((a, b) => b[2] - a[2]); const st = []; for (const c of cand) if (st.length < T.streamN && st.every(s => Math.hypot(s[0] - c[0], s[1] - c[1]) > 90)) st.push(c); // springs on the highest ground, >90 m apart
+ const out = [], gr = (x, z) => [(H(x + 2, z) - H(x - 2, z)) / 4, (H(x, z + 2) - H(x, z - 2)) / 4];
+ st.forEach(([x, z], q) => {
+  const P = []; let [gx, gz] = gr(x, z), hd = Math.atan2(-gz, -gx);
+  for (let s = 0; s < 380; s++) { P.push([x, z]); [gx, gz] = gr(x, z);
+   if (Math.hypot(gx, gz) > 1e-5) hd += wrapA(Math.atan2(-gz, -gx) - hd) * .06; hd += n2(s / 22, q * 7.3) * .05; x += Math.cos(hd); z += Math.sin(hd);
+   if (Math.abs(x) > 420 || Math.abs(z) > 420 || T.lake && Math.hypot(x - T.lakeX, z - T.lakeZ) < T.lakeR * 1.2) break; // map edge, the lake
+   if (s > 40 && Math.hypot(x - P[s - 40][0], z - P[s - 40][1]) < 12) break; } // circling in a pit
+  if (P.length < 50) return;
+  for (let it = 0; it < 3; it++) for (let i = 1; i < P.length - 1; i++) { P[i] = [0, 1].map(d => P[i - 1][d] * .25 + P[i][d] * .5 + P[i + 1][d] * .25); }
+  const L = P.length, X = Float32Array.from(P, p => p[0]), Z = Float32Array.from(P, p => p[1]), tx = new Float32Array(L), tz = new Float32Array(L), w = new Float32Array(L), bed = new Float32Array(L), raw = Float32Array.from(P, p => H(p[0], p[1]));
+  for (let i = 0; i < L; i++) { const a = Math.max(0, i - 1), b = Math.min(L - 1, i + 1), l = Math.hypot(X[b] - X[a], Z[b] - Z[a]) || 1; tx[i] = (X[b] - X[a]) / l; tz[i] = (Z[b] - Z[a]) / l; }
+  let hm = 1e9; for (let i = 0; i < L; i++) {
+   let s = 0, c = 0; for (let o = -10; o <= 10; o++) { const j = i + o; if (j >= 0 && j < L) { s += raw[j]; c++; } } hm = Math.min(hm - .003, s / c); // centre-line level: smoothed, never rising downstream
+   const dp = cl(.4 + .6 * (.5 + .5 * n2(i / 25, q * 3 + 33)), .4, 1) * sstep(0, 10, i) * sstep(0, 14, L - 1 - i);
+   w[i] = cl(1.5 + 1.5 * sstep(0, L * .8, i) + .35 * n2(i / 30, q * 5 + 77), 1.5, 3); bed[i] = hm - dp; }
+  out.push({ x: X, z: Z, tx, tz, w, bed, n: L });
+ });
+ return out;
+}
+function near(x, z) { // nearest stream segment within 8 m -> Q
+ const cx = (x + 450) / CS | 0, cz = (z + 450) / CS | 0; if (cx < 0 || cz < 0 || cx >= G || cz >= G) return false; const l = ST.cells[cz * G + cx]; if (!l) return false;
+ let bd = 1e9; for (const c of l) { const s = ST.str[c >> 10], i = c & 1023; if (i >= s.n - 1) continue; const ax = s.x[i], az = s.z[i], dx = s.x[i + 1] - ax, dz = s.z[i + 1] - az, t = cl(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1), d = Math.hypot(x - ax - dx * t, z - az - dz * t); if (d < bd) { bd = d; Q.k = c >> 10; Q.i = i; Q.t = t; } }
+ Q.d = bd; return bd < 8.6;
+}
+
+// ice strip texture: u across (-1..1 over the channel), v along. Layers: snow-covered ice (drifts, thicker at the banks), dark clear ice with two crack sets and bubbles,
+// a few open dark-water riffles with a thin grey ice rim. Plain colour / roughness / normal maps (the tracer reads no nodes).
+function iceTex(THREE, n2, L, ae) {
+ const W = 64, Hh = Math.min(2048, Math.max(256, Math.ceil(L / .2))), mk = () => Object.assign(document.createElement('canvas'), { width: W, height: Hh }), [cc, rr, nn] = [0, 1, 2].map(mk), [ic, ir, inn] = [cc, rr, nn].map(c => c.getContext('2d').createImageData(W, Hh)), HI = new Float32Array(W * Hh), col = [0, 0, 0], mix = (r, g, b, f) => { col[0] += (r - col[0]) * f; col[1] += (g - col[1]) * f; col[2] += (b - col[2]) * f; };
+ for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) {
+  const c = (i + .5) / W * 2 - 1, s = (1 - (j + .5) / Hh) * L, ac = Math.abs(c), o = (j * W + i) * 4;
+  const dr = n2(s / 6 + 3, c * 1.3) * .6 + n2(s / 2.2 - 9, c * 3.5) * .3 + n2(s / 40 + 5, .5) * .35 + n2(s / 60 + 2, 7) * .3, thr = .6 - .6 * ac * ac;
+  const rf = n2(s / 3.2 + 40, c * 1.6 + 4) * .7 + n2(s / 9 + 11, c * .8) * .4, th = sstep(.62, .7, rf) * sstep(1, .55, ac), rim = sstep(.57, .62, rf) * (1 - th) * sstep(1, .55, ac);
+  const sn = Math.max(sstep(thr - .05, thr + .2, dr), sstep(.86, .97, ac) * (.65 + .35 * n2(s * 3, 9))) * (1 - th), g = n2(s * 8, c * 20) * 3;
+  const k1 = n2(s * .9 + 7, c * 5), k2 = n2(s * .5 - c * 2.5 + 20, c * 7 + 1), cr = Math.max((1 - Math.abs(k1)) ** 30 * .9, (1 - Math.abs(k2)) ** 30 * .7) * (1 - sn) * (1 - th) * (.5 + .5 * sstep(-.2, .4, n2(s / 7, c))), tn = n2(s / 3 + 3, c * 3) * .6 + n2(s * 2, c * 9) * .4, bb = sstep(.82, .94, n2(s * 9, c * 30)) * .5;
+  col[0] = 38 + 4 * tn; col[1] = 46 + 4 * tn; col[2] = 54 + 4 * tn; mix(165, 175, 184, bb * (1 - sn)); mix(205, 212, 220, cr); mix(88, 98, 106, rim); mix(8, 20, 24, th); mix(SNOW[0] * 255 + g, SNOW[1] * 255 + g, SNOW[2] * 255 + g, sn * .92);
+  let ro = (.1 + .03 * n2(s * 4, c * 10) + .3 * bb + .45 * cr) * (1 - sn) + .85 * sn; ro = ro * (1 - th) + .03 * th; ro += (.4 - ro) * rim;
+  ic.data[o] = col[0]; ic.data[o + 1] = col[1]; ic.data[o + 2] = col[2]; ic.data[o + 3] = 255; ir.data[o + 1] = ro * 255; ir.data[o + 3] = 255; HI[j * W + i] = sn * (.05 + .02 * n2(s * 3, c * 6)) - th * .02 - cr * .004 + rim * .01 + n2(s * 20, c * 40) * .001;
+ }
+ const pa = 2 * ae / W, ps = L / Hh;
+ for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) { const p = j * W + i, gx = (HI[p - (i > 0)] - HI[p + (i < W - 1)]) / (2 * pa), gy = (HI[p + W * (j < Hh - 1)] - HI[p - W * (j > 0)]) / (2 * ps), l = Math.hypot(gx, gy, 1); const d = inn.data; d[p * 4] = (gx / l * .5 + .5) * 255; d[p * 4 + 1] = (gy / l * .5 + .5) * 255; d[p * 4 + 2] = (.5 / l + .5) * 255; d[p * 4 + 3] = 255; }
+ const T = [cc, rr, nn].map((c, m) => { c.getContext('2d').putImageData([ic, ir, inn][m], 0, 0); const t = new THREE.CanvasTexture(c); t.anisotropy = 8; t.colorSpace = m ? THREE.NoColorSpace : THREE.SRGBColorSpace; return t; });
+ return T;
+}
+
+export const GT = {
+ snk: null, ms: 0, lens: () => ST?.str.map(s => s.n),
+ // erosion offset (m) at a point, faded out toward the lake so it never raises ground into it
+ dh(x, z) { const f = EC.f; if (!f || !T0) return 0; const gx = (x + 450) / 3, gz = (z + 450) / 3, i = Math.floor(gx), k = Math.floor(gz); if (i < 0 || k < 0 || i >= 300 || k >= 300) return 0;
+  const fx = gx - i, fz = gz - k, a = k * N1 + i, v = (f[a] * (1 - fx) + f[a + 1] * fx) * (1 - fz) + (f[a + N1] * (1 - fx) + f[a + N1 + 1] * fx) * fz; return T0.lake ? v * sstep(1.3, 2.1, Math.hypot(x - T0.lakeX, z - T0.lakeZ) / T0.lakeR) : v; },
+ // stream bed carved into the height: a smooth bowl (width a, 0.4-1 m deep) below the centre-line level
+ cut(x, z, h) { if (!ST || !near(x, z)) return h; const s = ST.str[Q.k], i = Q.i, t = Q.t, a = lerp(s.w[i], s.w[i + 1], t) / 2, bed = lerp(s.bed[i], s.bed[i + 1], t); return bed < h ? h + (bed - h) * (1 - sstep(a * .7, a + 1.7, Q.d)) : h; },
+ // height as rendered inside the fine stream ribbon (else null: the caller falls back to the 3 m grid)
+ ht(x, z, Hg) { if (!ST?.on || !near(x, z)) return null; const g = Hg(x, z); return g + (HFN(x, z) - g) * (1 - sstep(4, 8.6, Q.d)); },
+ prep(T, noise, H) { 
+  const t0 = performance.now(); T0 = T; ST = null; HFN = H; this.snk = null; EC.f = erode(T, noise); this.ms = performance.now() - t0; if (!T.stream) return;
+  const str = trace(T, H, mul(T.seed * 977 + 13)), cells = new Array(G * G); str.forEach((s, k) => { for (let i = 0; i < s.n; i++) { const cx = (s.x[i] + 450) / CS | 0, cz = (s.z[i] + 450) / CS | 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const x = cx + a, z = cz + b; if (x < 0 || z < 0 || x >= G || z >= G) continue; (cells[z * G + x] ??= []).push(k << 10 | i); } } });
+  if (str.length) ST = { str, cells, on: false };
+ },
+ // fine meshes: snow bank ribbon (undercut cornice along both edges, the bed, blend back into the 3 m grid) and the ice strip. ctx: { THREE, group, Hg, tCol, snow (the lake-skirt snow material), carve }
+ build(c) { 
+  if (!ST) return; const { THREE: TH, group, Hg, tCol, snow } = c, H = HFN, n2 = createNoise2D(mul(T0.seed * 5 + 3)), b0 = c.base; this.snk = []; const sk = new Set();
+  for (let i = 0; i < b0.length / 3; i++) { near(b0[i * 3], b0[i * 3 + 2]) && Q.d < 3.2 && sk.add(i); } this.snk = [...sk]; c.carve(); // vertices within 3.2 m sink 3 m under the ribbon
+  ST.str.forEach(s => {
+   const L = s.n, FAR = [1.3, 2.4, 4.2, 5.4, 6.6, 7.6, 8.6], M = 1 + 2 * (6 + FAR.length), P = new Float32Array(L * M * 3), C = new Float32Array(L * M * 3), U = new Float32Array(L * M * 2), I = new Uint32Array((L - 1) * (M - 1) * 6);
+   for (let i = 0; i < L; i++) {
+    const nx = -s.tz[i], nz = s.tx[i], a = s.w[i] / 2, bed = s.bed[i], at = (o, sg) => [s.x[i] + nx * o * sg, s.z[i] + nz * o * sg];
+    const side = sg => { const [tx, tz] = at(a + 2.6, sg), top = Math.max(H(tx, tz), bed + .3), rows = [[a * .5, bed + .02, 0], [a + .1, bed + .04, 1], [a + .38, bed + .5 * (top - bed), 1], [a - .12, top - .1, 1], [a + .12, top + .04, 0], [a + .55, top + .075, 0]]; // bed, toe, undercut wall, cornice tip (overhangs the ice edge), roll, crest
+     for (const o of FAR) { const [x, z] = at(o, sg), g = Hg(x, z), f = H(x, z); rows.push([o, g + (f - g) * (1 - sstep(4, 8.6, o)) + .01, 0]); } return rows; };
+    const R = side(-1).reverse().map(([o, y, t]) => [-o, y, t]).concat([[0, bed, 1]], side(1));
+    R.forEach(([o, y, t], j) => { const [x, z] = at(o, 1), q = (i * M + j) * 3, col = t ? [.5, .56, .66] : tCol(x, z, y); P.set([x, y, z], q); C.set(col, q); U.set([.5 + x / 900, .5 - z / 900], (i * M + j) * 2); });
+   }
+   for (let i = 0, n = 0; i < L - 1; i++) for (let j = 0; j < M - 1; j++) { const A = i * M + j, B = (i + 1) * M + j; I.set([A, A + 1, B, B, A + 1, B + 1], n); n += 6; }
+   const g = new TH.BufferGeometry(); g.setAttribute('position', new TH.BufferAttribute(P, 3)); g.setAttribute('color', new TH.BufferAttribute(C, 3)); g.setAttribute('uv', new TH.BufferAttribute(U, 2)); g.setIndex(new TH.BufferAttribute(I, 1)); g.computeVertexNormals();
+   const m = new TH.Mesh(g, snow); m.castShadow = m.receiveShadow = true; group.add(m);
+   // ice strip, .09 m over the bed, the full channel width
+   const wa = s.w.reduce((u, v) => u + v, 0) / L / 2, ae = wa + .05, [tx, rx, nx] = iceTex(TH, n2, L, ae), K = 9, IP = new Float32Array(L * K * 3), IU = new Float32Array(L * K * 2), II = new Uint32Array((L - 1) * (K - 1) * 6);
+   for (let i = 0; i < L; i++) { const e = s.w[i] / 2 + .05; for (let j = 0; j < K; j++) { const u = j / (K - 1), o = (u * 2 - 1) * e; IP.set([s.x[i] - s.tz[i] * o, s.bed[i] + .09, s.z[i] + s.tx[i] * o], (i * K + j) * 3); IU.set([u, i / (L - 1)], (i * K + j) * 2); } }
+   for (let i = 0, n = 0; i < L - 1; i++) for (let j = 0; j < K - 1; j++) { const A = i * K + j, B = (i + 1) * K + j; II.set([A, A + 1, B, B, A + 1, B + 1], n); n += 6; }
+   const ig = new TH.BufferGeometry(); ig.setAttribute('position', new TH.BufferAttribute(IP, 3)); ig.setAttribute('uv', new TH.BufferAttribute(IU, 2)); ig.setIndex(new TH.BufferAttribute(II, 1)); ig.computeVertexNormals();
+   const im = new TH.Mesh(ig, new TH.MeshPhysicalMaterial({ map: tx, roughnessMap: rx, roughness: 1, ior: 1.31, normalMap: nx, normalScale: new TH.Vector2(1, 1), polygonOffset: true, polygonOffsetFactor: -2 })); im.receiveShadow = true; group.add(im);
+  });
+  ST.on = true;
+ },
+};

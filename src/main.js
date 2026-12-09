@@ -23,6 +23,7 @@ import { initUNetFromURL } from 'oidn-webgpu';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { loadPoses, poseLib, makeRig, applyPose, bakePose } from './gen/pose.js';
 import { poseDialog } from './ui/posedlg.js';
+import { GT } from './gen/terrain.js';
 import { WebGPUPathTracer } from 'gpt/webgpu/WebGPUPathTracer.js';
 import { FogVolumeNodeMaterial } from 'gpt/webgpu/materials/FogVolumeNodeMaterial.js';
 import { FogVolumeMaterial } from 'gpt/materials/surface/FogVolumeMaterial.js';
@@ -72,7 +73,7 @@ const ART = {
  'Clean': { mono: 0, sepia: 0, contrast: 1, bright: 1, lift: 0, tint: '#ffffff', tintAmt: 0, paper: 0, grain: 0, vignette: 0 },
 };
 const DEF = () => ({
- terrain: { hills: 1.5, drifts: .8, tex: 1, scale: .01, seed: 3, lake: false, lakeX: 0, lakeZ: -50, lakeR: 42, mirror: .7, ripples: .25, ice: .5, reeds: 150, sculpt: '', water: '', frozen: '' },
+ terrain: { hills: 1.5, drifts: .8, tex: 1, scale: .01, seed: 3, lake: false, lakeX: 0, lakeZ: -50, lakeR: 42, mirror: .7, ripples: .25, ice: .5, reeds: 150, sculpt: '', water: '', frozen: '', stream: false, streamN: 1 },
  sky: { top: '#dde4ea', bottom: '#f6f3ec', exponent: 1.5, intensity: 1 },
  sun: { elev: 18, azim: 210, intensity: .35, color: '#fff3e2' },
  fog: { on: true, density: .013, color: '#e3e8ee', glow: 1.7, height: 70, aniso: .6, falloff: .7, pockets: 8 },
@@ -85,7 +86,7 @@ const DEF = () => ({
  anim: animDef(), // timeline: fps, duration, scene time and camera keys (see anim.js)
 });
 // plausible ranges for a misty winter photo, [min, max]: the sliders use them, old saves and presets are clamped into them on load
-const LIM = { terrain: { hills: [0, 12], drifts: [0, 1.5], tex: [.3, 1.3], scale: [.004, .02], mirror: [.3, 1], ripples: [0, .8], reeds: [0, 400] },
+const LIM = { terrain: { hills: [0, 12], drifts: [0, 1.5], tex: [.3, 1.3], scale: [.004, .02], mirror: [.3, 1], ripples: [0, .8], reeds: [0, 400], streamN: [1, 4] },
  sky: { exponent: [.6, 3], intensity: [.4, 2] }, sun: { elev: [-4, 40], intensity: [0, 2] }, fog: { density: [.002, .06], glow: [.6, 2.2], height: [10, 150], aniso: [.2, .85], pockets: [0, 12] },
  snowfall: { count: [500, 15000], size: [.003, .015], area: [10, 100], streak: [0, .6], gust: [0, 1] }, cam: { focal: [14, 300], fStop: [1.4, 22], eye: [.5, 2], blades: [5, 9] },
  render: { bounces: [2, 12], fogBounces: [1, 6], filter: [.3, 1], exposure: [.4, 6.4] }, art: { sepia: [0, .4], contrast: [.8, 1.6], bright: [.8, 1.25], lift: [0, .15], tintAmt: [0, .4], grain: [0, .5], vignette: [0, .6] } };
@@ -259,13 +260,14 @@ const SPS = [Math.cos(-1.91) * 1.06, Math.sin(-1.91) * 1.06], SPT = [Math.cos(-1
 const spit = (px, pz) => { const qx = px - SPS[0], qz = pz - SPS[1], t = (qx * SPU[0] + qz * SPU[1]) / SPL, e = qx * SPU[1] - qz * SPU[0] - .05 * Math.sin(Math.PI * Math.min(1, Math.max(0, t))); return [Math.hypot(e, (t < 0 ? -t : t > 1 ? t - 1 : 0) * SPL), t]; };
 function H(x, z) {
  const T = S.terrain, k = T.scale; let h = (noise(x * k, z * k) * .7 + noise(x * k * 2.7 + 9, z * k * 2.7) * .3) * T.hills + noise(x / 14 + 41, z / 14 - 9) * .06 + (HF ? noise(x / 7 + 3, z / 7 - 5) * .06 + noise(x / 3 - 11, z / 3 + 7) * .03 + noise(x / 1.2 + 23, z / 1.2) * .01 : 0); // + small relief (14 m; 7 / 3 / 1.2 m only where the mesh can hold it (HF: lake-bank skirt), on the 3 m grid they only zig-zag the facets into hard creases)
+ h += GT.dh(x, z); /* eroded gullies and fans, see gen/terrain.js */
  if (T.lake) { // d: distance over a noisy (±6%) shore radius. Profile: drop-off to -2.5, shallow shelf at -1 (water -.8), rise to a snow bank whose steepness (st) and rim height (bh) wander with angle; low spots (lo) rise late and gently so the water reaches up
   const dx = x - T.lakeX, dz = z - T.lakeZ, a = Math.atan2(dz, dx), ca = Math.cos(a), sa = Math.sin(a), d = Math.hypot(dx, dz) / (T.lakeR * (1 + .045 * noise(ca * 1.5 + 50, sa * 1.5 + 50) + .015 * noise(ca * 5 + 80, sa * 5 - 30) + .035 * noise(ca * 4 + 31, sa * 4 - 61) + .015 * noise(ca * 7 - 5, sa * 7 + 41))); // + headlands / coves ~10-20 m apart
   const lo = lakeLo(a), st = (.05 + .17 * sstep(-.5, .6, noise(ca * 2.2 + 20, sa * 2.2 - 40) * .7 + noise(ca * 6 + 3, sa * 6 - 22) * .3)) * (1 + 1.2 * lo), b0 = .97 + .03 * lo, bh = (.15 + .55 * sstep(-.6, .6, noise(ca * 6 - 9, sa * 6 + 17) * .65 + noise(ca * 13 + 4, sa * 13 - 8) * .35)) * (1 - .8 * lo), rs = 1.1 + .7 * sstep(-.4, .5, noise(ca * 3.3 + 71, sa * 3.3 - 12)); // steep low cliffs to gentle slopes, rim height and bank rise wander
   let lp = -1 + (rs - .5 * lo) * sstep(b0, b0 + st, d) - 1.5 * (1 - sstep(.52, .78, d)) + bh * Math.exp(-(((d - b0 - st - .04) / .1) ** 2)); { const [e, t] = spit(dx / T.lakeR, dz / T.lakeR), tc = Math.min(1, Math.max(0, t)); lp = Math.max(lp, -2.5 + (2.4 - .9 * tc + .15 * noise(x / 6 + 17, z / 6)) * Math.exp(-((e * T.lakeR / (4.5 * (1 - .45 * tc))) ** 2.5))); }
   h += (Math.max(h, .4) - h) * (1 - sstep(1.4, 1.9, d)); h = lp + (h - lp) * sstep(1.1, 1.6, d); }
  if (T.drifts) { const wa = .52 + noise(x / 160 + 5, z / 160 - 3) * .2, a = x * Math.cos(wa) + z * Math.sin(wa), b = z * Math.cos(wa) - x * Math.sin(wa); h += T.drifts * .5 * Math.max(0, 1.1 - Math.hypot(noise(a / 25 + 71, b / 80), .1)) ** 2 * sstep(-.3, .5, noise(x / 90 + 31, z / 90)) * (T.lake ? sstep(T.lakeR * 1.1, T.lakeR * 1.6, Math.hypot(x - T.lakeX, z - T.lakeZ)) : 1); } // drift axis wanders ±11° cross-wind
- return lkH(x, z, h + scAt(x, z));
+ return lkH(x, z, GT.cut(x, z, h + scAt(x, z)));
 }
 // terrain vertex tint: faint wind-packed greyer slabs, breaks the texture repeat (trail patches copy it so their edge doesn't show)
 // + snowfall: snow slides off slopes past ~31° (thins to an earth/rock-grey tint, faded 25-40°) and fills hollows (a touch cleaner); under the lake a dark silt bed. after Infinigen (Princeton, BSD-3)
@@ -273,7 +275,7 @@ const tCol = (x, z, h0) => { const h = h0 ?? Ht(x, z), a = Ht(x + 3, z), b = Ht(
  const w = S.terrain.lake ? sstep(-.8, -.95, h) : 0, k = (c0, r, s) => (c0 + (r - c0) * sl) * (1 - w) + s * w; const pa = noise(x / 7 + 3, z / 7 - 11) + noise(x / 2.5 - 9, z / 2.5 + 2) * .3, ro = sstep(.1, .35, pa), ea = sstep(-.1, -.35, pa), P = [0, 1, 2].map(i => [.29, .24, .19][i] * ea + [.46, .46, .47][i] * ro + [.3, .23, .24][i] * (1 - ro - ea)); return [k(c, P[0], .08), k(c, P[1], .072), k(c * 1.01, P[2], .06)]; }; // bare steep ground in patches: earth, rock, heather
 function buildTerrain() {
  snowLook(); BANK = SINK = null;
- const T = S.terrain; noise = createNoise2D(mul(T.seed * 7919)); if (T.sculpt !== scKey) { scDec(T.sculpt); scKey = T.sculpt; }
+ const T = S.terrain; noise = createNoise2D(mul(T.seed * 7919)); if (T.sculpt !== scKey) { scDec(T.sculpt); scKey = T.sculpt; } GT.prep(T, noise, H);
  const g = new THREE.PlaneGeometry(900, 900, 300, 300).rotateX(-Math.PI / 2), p = g.attributes.position;
  for (let i = 0; i < p.count; i++) p.setY(i, H(p.getX(i), p.getZ(i)));
  buildFar(T.seed); g.userData.base = Float32Array.from(p.array); terrain.geometry.dispose(); terrain.geometry = g; // tCol reads the new grid through Ht
@@ -283,12 +285,12 @@ function buildTerrain() {
  water.visible = T.lake; water.geometry.dispose(); water.geometry = new THREE.CircleGeometry(T.lakeR * 1.22, 128).rotateX(-Math.PI / 2);
  water.position.set(T.lakeX, -.8, T.lakeZ);
  waterMat.userData.c = .06 + (1 - T.mirror) * .12; if (!waterMat.transmission) waterMat.color.setScalar(waterMat.userData.c); waterMat.userData.r = .004 + (1 - T.mirror) ** 1.5 * .3; waterMat.userData.ns = T.ripples * .2 * (1.2 - .8 * T.mirror) ** 2; waterPT(!!waterMat.transmission); // mirror .7: calm .003, wind patches ≤ .053; ripple normal .02 (traced: see waterPT)
- clear(shore); if (T.lake) buildShore(T);
+ clear(shore); if (T.lake) buildShore(T); if (T.stream) GT.build({ THREE, group: shore, Hg, tCol, snow: skirtMat(), base: terrain.geometry.userData.base, carve });
  objs.children.forEach(o => { ground(o); build(o); }); if (S.fog) applyFog();
 }
 
 // terrain height exactly as rendered, so patches sit flush on it: the fine lake-bank skirt where it covers (BANK), else the 3 m triangle grid (Hg)
-var BANK = null, SINK = null, HF = false; function Ht(x, z) { return BANK?.(x, z) ?? Hg(x, z); }
+var BANK = null, SINK = null, HF = false; function Ht(x, z) { return BANK?.(x, z) ?? GT.ht(x, z, Hg) ?? Hg(x, z); }
 function Hg(x, z) {
  const gx = (x + 450) / 3, gz = (z + 450) / 3, ix = Math.floor(gx), iz = Math.floor(gz), fx = gx - ix, fz = gz - iz, b = terrain.geometry.userData.base, h = (i, k) => b?.[(k * 301 + i) * 3 + 1] ?? H(-450 + i * 3, -450 + k * 3);
  return fx + fz <= 1 ? h(ix, iz) + (h(ix + 1, iz) - h(ix, iz)) * fx + (h(ix, iz + 1) - h(ix, iz)) * fz
@@ -297,7 +299,7 @@ function Hg(x, z) {
 // sink terrain vertices under each footprint patch; only vertices a full cell inside the patch, so every moved triangle stays covered
 function carve() {
  const g = terrain.geometry, p = g.attributes.position, b = g.userData.base; if (!b) return;
- p.array.set(b); const v = new THREE.Vector3(); SINK?.forEach(i => p.setY(i, b[i * 3 + 1] - 1.5)); // under the fine lake-bank skirt
+ p.array.set(b); const v = new THREE.Vector3(); SINK?.forEach(i => p.setY(i, b[i * 3 + 1] - 1.5)); GT.snk?.forEach(i => p.setY(i, b[i * 3 + 1] - 3)); // under the fine lake-bank skirt / stream ribbon
  for (const o of objs.children) for (const r of o.userData.rects ?? []) {
   const inv = o.matrixWorld.clone().invert();
   for (let i = 0; i < p.count; i++) {
@@ -1352,7 +1354,7 @@ const dup = o => { if (!o?.userData.kind) return; select(addObj(o.userData.kind,
  const w = gui.addFolder('World');
  const tf = w.addFolder('Terrain'), re = () => { buildTerrain(); applyFog(); };
  tf.add(EV, 'on').name('Elevation map (H)').onChange(evApply).listen(); tf.add(EV, 'step', { auto: 0, '0.5 m': .5, '1 m': 1, '2 m': 2, '5 m': 5, '10 m': 10 }).name('Contour step').onChange(() => EV.on && drawElev()); tf.add(S.terrain, 'hills', ...LIM.terrain.hills, .1).name('Hills'); tf.add(S.terrain, 'drifts', ...LIM.terrain.drifts, .05).name('Wind drifts'); tf.add(S.terrain, 'tex', ...LIM.terrain.tex, .05).name('Snow texture').onChange(() => { snowLook(); dirty('mat'); }); tf.add(S.terrain, 'scale', ...LIM.terrain.scale, .001).name('Hill size'); tf.add(S.terrain, 'seed', 1, 99, 1).name('Seed');
- tf.add(S.terrain, 'lake').name('Lake'); tf.add(S.terrain, 'lakeX', -150, 150, 1).name('Lake X'); tf.add(S.terrain, 'lakeZ', -200, 50, 1).name('Lake Z');
+ tf.add(S.terrain, 'lake').name('Lake'); tf.add(S.terrain, 'stream').name('Frozen streams'); tf.add(S.terrain, 'streamN', ...LIM.terrain.streamN, 1).name('Stream count'); tf.add(S.terrain, 'lakeX', -150, 150, 1).name('Lake X'); tf.add(S.terrain, 'lakeZ', -200, 50, 1).name('Lake Z');
  tf.add(S.terrain, 'lakeR', 8, 120, 1).name('Lake radius (m)'); tf.add(S.terrain, 'mirror', ...LIM.terrain.mirror, .01).name('Water mirror'); tf.add(S.terrain, 'ripples', ...LIM.terrain.ripples, .01).name('Ripples'); tf.add(S.terrain, 'ice', 0, 1, .01).name('Shore ice'); tf.add(S.terrain, 'reeds', ...LIM.terrain.reeds, 1).name('Shore reeds'); tf.add({ c: () => { S.terrain.sculpt = ''; buildTerrain(); commit(); } }, 'c').name('Clear sculpted hills'); tf.onFinishChange(re);
  const sk = w.addFolder('Sky'); sk.addColor(S.sky, 'top').name('Zenith'); sk.addColor(S.sky, 'bottom').name('Horizon'); sk.add(S.sky, 'exponent', ...LIM.sky.exponent, .1).name('Falloff'); sk.add(S.sky, 'intensity', ...LIM.sky.intensity, .01).name('Brightness'); sk.onChange(applySky);
  const sn = w.addFolder('Sun'); sn.add(S.sun, 'elev', ...LIM.sun.elev, .5).name('Elevation °'); sn.add(S.sun, 'azim', 0, 360, 1).name('Direction °'); sn.add(S.sun, 'intensity', ...LIM.sun.intensity, .01).name('Strength'); sn.addColor(S.sun, 'color').name('Colour'); sn.onChange(applySun);
