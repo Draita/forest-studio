@@ -26,6 +26,7 @@ Every new feature, and every feature being worked on, must end up photoreal. "It
 4. **Repeat** from step 1. At least 3 rounds; stop only when the audit finds nothing visible. Separate causes before fixing (for example, render once with fog off to tell a material problem from fog).
 5. **Report** with the best final captures per view and the remaining flaws, honestly. Check the cost too: triangle count and frame time against main.
 Browser agents use their own dev-server port and tab, never port 8766 (the user's autosave origin). Keep the Browser pane visible during Render captures: a hidden pane stops requestAnimationFrame and the sample count stalls.
+**Close your page when finished.** Every open tab keeps its WebGPU device, path tracer and render loop alive and eats GPU time from the user and the other agents. When your work is done (or you stop early), close your own tab, stop your dev server and any capture receiver, and confirm nothing of yours still listens on your ports. Also close a tab you no longer need mid-task (for example after a capture round), and reopen it later.
 
 ## Run, build, deploy
 - **Dev server:** `npm run dev`, then http://localhost:8766/#dev. `.claude/launch.json` has the entry `forest-studio`. The `#dev` hash exposes `window.fs`: `ecam`, `pcam`, `ctlE`, `ctlC`, `S()`, `AOP()`, `renderer`, `scene`, `addObj`, `applyFog`, `del` and `lod`, for console checks.
