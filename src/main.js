@@ -636,62 +636,13 @@ const snowCardTex = () =>
   snowTw(c.getContext('2d'), 880, mul(808), 1.3 * needleTex().userData.k);
   return coverTex(c, 0.5, 4);
  })()); // near: real clumps sitting on the sprays
-const snowTwig = (url, tw) => {
- const t = new THREE.CanvasTexture(cvs(1));
- t.colorSpace = THREE.SRGBColorSpace;
- t.anisotropy = 8;
- new THREE.ImageLoader().load(url, im => {
-  const w = im.width >> 1,
-   h = im.height >> 1,
-   c = cvs(w, h),
-   x = c.getContext('2d');
-  x.drawImage(im, 0, 0, w, h);
-  const D = x.getImageData(0, 0, w, h),
-   d = D.data,
-   A = new Uint8Array(w * h).map((_, i) => d[i * 4 + 3]),
-   op = (X, Y) => X >= 0 && Y >= 0 && X < w && Y < h && A[(Y | 0) * w + (X | 0)] > 127,
-   rs = mul(919);
-  for (const c of tw?.c ?? []) {
-   // each spray's rim goes on its +e side (the card turns that side to the sky), not image-up (= toward the twig tip); amount and gaps vary per spray
-   const ax = c[6] - c[4],
-    ay = (c[7] - c[5]) * tw.h,
-    al = Math.hypot(ax, ay) || 1,
-    gx = ay / al / w,
-    gy = (-tw.h * ax) / al / h,
-    gl = Math.hypot(gx, gy) || 1,
-    ux = gx / gl,
-    uy = gy / gl,
-    th = 1 + rs() * 2.5,
-    cov = 0.2 + rs() * 0.9,
-    ph = rs() * 9;
-   for (let Y = (c[1] * h) | 0, Y1 = Math.min(h, ((c[1] + c[3]) * h) | 0); Y < Y1; Y++)
-    for (let X = (c[0] * w) | 0, X1 = Math.min(w, ((c[0] + c[2]) * w) | 0); X < X1; X++) {
-     if (Math.sin(X * 0.021 + Math.sin(Y * 0.017) * 3 + ph) + Math.sin(Y * 0.029 + Math.sin(X * 0.013) * 2) < 1 - cov * 1.6) continue; // wind-cleared gaps
-     const i = Y * w + X,
-      me = A[i] > 127,
-      top = me && (!op(X + ux * th, Y + uy * th) || !op(X + ux * th * 2, Y + uy * th * 2)),
-      cap = !me && op(X - ux * th * 0.8, Y - uy * th * 0.8);
-     if (top || cap) {
-      const v = 192 + ((i * 7919) % 19);
-      d.set([v, v + 5, v + 11, 255], i * 4);
-     }
-    }
-  }
-  x.putImageData(D, 0, 0);
-  t.image = c;
-  t.needsUpdate = true;
-  dirty('scene');
- });
- return t;
-};
 let TSNOW, DLM, CONEM;
 const TWT = {},
  twigTex = (sp, sn) =>
   TWIG[sp] &&
-  (TWT[(TWIG[sp].f ?? sp) + (sn ? '+' : '')] ??= (() => {
+  (TWT[TWIG[sp].f ?? sp] ??= (() => {
    const n = TWIG[sp].f ?? sp.toLowerCase(),
     L = (f, srgb) => {
-     if (sn && f === '2k') return snowTwig(`${AS}textures/${n}_twigs_2k.webp`, TWIG[sp]);
      const t = new THREE.TextureLoader().load(`${AS}textures/${n}_twigs_${f}.${f === '2k' ? 'webp' : 'jpg'}`);
      t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
      t.anisotropy = 8;
@@ -1855,7 +1806,7 @@ const builders = {
        ]
      : []),
     ...(g.co ? [[g.co, (CONEM ??= new THREE.MeshStandardMaterial({ map: coneTex(), normalMap: coneTex().userData.nor, roughness: 0.85 }))]] : []),
-    ...(g.s ? [[g.s, (TSNOW ??= Object.assign(snowMat.clone(), { vertexColors: false }))]] : []),
+    ...(g.s ? [[g.s, (TSNOW ??= snowMat.clone())]] : []),
     ...(leaf
      ? [
         [g.l, leaf],
