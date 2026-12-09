@@ -144,9 +144,12 @@ export function drawMap(cv, seed, o) {
    c.fillStyle = TREE_COL[sp];
    by[sp] = (by[sp] ?? 0) + p.pts.length;
    for (const t of p.pts) {
+    const x = pos[0] + t[0],
+     z = pos[2] + t[1];
+    if ((T.lake && Math.hypot(x - T.lakeX, z - T.lakeZ) < T.lakeR) || wd(x, z) < 0) continue; /* the engine keeps trees out of the water */
     const r = Math.max(0.8, 0.075 * SP[sp].real * t[2] * sc);
     c.beginPath();
-    c.arc(px(pos[0] + t[0]), px(pos[2] + t[1]), r, 0, 7);
+    c.arc(px(x), px(z), r, 0, 7);
     c.fill();
    }
   }
