@@ -74,7 +74,7 @@ export function growBroad(sp, H, r, twigs) {
   return b;
  };
  grow([0, 0, 0], nrm3([j(-.04, .04), 1, j(-.04, .04)]), forkH, 0, false, sn); if (sn) BR[0].brk = true; // snag: snapped leader, jagged pale top
- if (!sn && H > 3 && r() < ({ Hornbeam: .3, Alder: .18 }[sp] ?? .08)) { const a = r() * 6.283, tl = j(7, 18) * D2R, o = H / 80; grow([Math.cos(a) * o, 0, Math.sin(a) * o], [Math.sin(tl) * Math.cos(a), Math.cos(tl), Math.sin(tl) * Math.sin(a)], H * j(.55, .85), 0, false, false); } // occasional second stem from the root collar
+ const BU = !sn && H < 2.6; for (let q = BU ? 2 + (r() * 4 | 0) : !sn && H > 3 && r() < ({ Hornbeam: .3, Alder: .18 }[sp] ?? .08) ? 1 : 0; q--;) { const a = r() * 6.283, tl = (BU ? j(15, 42) : j(7, 18)) * D2R, o = H / (BU ? 25 : 80); grow([Math.cos(a) * o, 0, Math.sin(a) * o], [Math.sin(tl) * Math.cos(a), Math.cos(tl), Math.sin(tl) * Math.sin(a)], H * (BU ? j(.5, .95) : j(.55, .85)), 0, false, false); } // occasional second stem from the root collar; a bush (H < 2.6): 2-5 splayed stems from one stool
  if (SC && !sn) { // after Infinigen (Princeton, BSD-3) space_colonization: attractors fill the species' crown envelope (lobes, sector gaps, denser shell); level 2/3 shoots grow from the skeleton toward unclaimed ones
   const y0 = h.cb * H, D = Math.min(.3, Math.max(.08, H * .011)), KS = D * 1.3, DI = D * 8, NA = Math.min(1500, Math.round(SCN * Math.sqrt(twigs) * (H / 14) ** .4));
   const AX = [], ck = (x, y, z) => (Math.floor(x / DI) + 512) * 1048576 + (Math.floor(y / DI) + 512) * 1024 + Math.floor(z / DI) + 512, GA = new Map(), KS2 = KS * KS, DI2 = DI * DI;
