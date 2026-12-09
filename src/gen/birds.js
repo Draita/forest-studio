@@ -7,7 +7,8 @@ import { mul, sstep } from '../lib/util.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { woodLOD } from './lod.js';
 import { WIND } from './trees.js';
-import { AS } from '../lib/tex.js';
+import { AS, hNorm } from '../lib/tex.js';
+import { cvs } from '../lib/dom.js';
 
 // size s scales the crow-sized model; v = cruise speed (m/s), hz = wingbeat rate
 export const SPECIES = { crow: { s: 1, v: 9.5, hz: 3.2 }, 'small bird': { s: .4, v: 7, hz: 11 } };
@@ -147,9 +148,9 @@ export function perchPoints(objs, p, cx, cz, ground) {
 }
 
 // ---------- the baked crow ----------
-// assets/local/crow.glb(.txt) comes from tools/birds/crow_bake.py: 3 LODs (~2000 / ~500 / ~130 tris), each with 18 poses (p00..p15 wingbeat, glide, perch) as morph targets. The asset is user-supplied and kept out of git, so a missing file just means the procedural crow.
+// assets/local/crow.glb(.txt) comes from tools/birds/crow_bake.py: 3 LODs (~2000 / ~500 / ~130 tris), each with 20 poses (p00..p15 wingbeat, glide, perch upright / head-down / looking sideways) as morph targets. The asset is user-supplied and kept out of git, so a missing file just means the procedural crow.
 let CROW = null, CROWP;
-const NP = 18, CLEG = .146; // poses per LOD; body centre to the feet
+const NP = 20, CLEG = .146; // poses per LOD; body centre to the feet
 export const loadCrow = () => (CROWP ??= (location.protocol === 'file:' ? Promise.reject() : fetch(AS + 'local/crow.glb.txt'))
  .then(r => (r.ok ? r.text() : Promise.reject()))
  .then(t => new GLTFLoader().parseAsync(Uint8Array.from(atob(t), c => c.charCodeAt(0)).buffer, ''))
@@ -164,19 +165,30 @@ export const loadCrow = () => (CROWP ??= (location.protocol === 'file:' ? Promis
     for (let i = 0; i < B.count; i++) for (let c = 0; c < 3; c++) A[i * 3 + c] = B.getComponent(i, c) + d.getComponent(i, c);
     ge.setAttribute('position', new THREE.BufferAttribute(A, 3));
     ge.setAttribute('uv', gb.attributes.uv);
-    ge.setIndex(gb.index);
+    ge.setIndex(gb.index.clone()); /* own copy: a BVH build reorders the index in place, shared between poses it shatters the others */
     ge.computeVertexNormals();
-    out[k === 'glide' ? 16 : k === 'perch' ? 17 : +k.slice(1)] = ge;
+    out[k === 'glide' ? 16 : k.startsWith('perch') ? 17 + (+k.slice(5) || 0) : +k.slice(1)] = ge;
    }
    return out;
   }) };
   return true;
  })
  .catch(() => (console.info('birds: no baked crow (assets/local/crow.glb.txt), using the procedural crow'), false)));
-// the crow's dark plumage: the baked basecolor is near black, so lift it to albedo ~.04 and add a blue-violet sheen; one material per time slot
+// fine feather relief: a normal map from the painted basecolor's own barbs and feather edges (same UVs, so no orientation guesswork), cached
+let CNM;
+const crowNm = () => CNM ??= (() => {
+ const N = 1024, c = cvs(N), x = c.getContext('2d', { willReadFrequently: true });
+ x.drawImage(CROW.map.image, 0, 0, N, N);
+ const d = x.getImageData(0, 0, N, N).data, h = new Float32Array(N * N);
+ for (let i = 0; i < N * N; i++) h[i] = Math.min(1, (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3 / 40);
+ const t = hNorm(N, h, 5);
+ t.flipY = false;
+ return t;
+})();
+// the crow's dark plumage: the baked basecolor is near black, so lift it to albedo ~.02-.03 with a slight blue-violet cast, low specular (a sheen lobe reads as a grey patch against bright snow); one material per time slot
 function crowMat(p) {
- const c = new THREE.Color(p.tint), k = 4.5 * Math.max(.2, (c.r + c.g + c.b) / 3 / .0109);
- return new THREE.MeshPhysicalMaterial({ map: CROW.map, color: new THREE.Color(k, k, k * 1.2), roughness: .42, sheen: .3, sheenRoughness: .4, sheenColor: new THREE.Color(.2, .14, .4), side: THREE.DoubleSide });
+ const c = new THREE.Color(p.tint), k = 3.4 * Math.max(.2, (c.r + c.g + c.b) / 3 / .0109);
+ return new THREE.MeshPhysicalMaterial({ map: CROW.map, color: new THREE.Color(k * .9, k * .95, k * 1.12), roughness: .5, specularIntensity: .55, normalMap: crowNm(), normalScale: new THREE.Vector2(.9, .9), side: THREE.DoubleSide });
 }
 const _CW = new THREE.Vector3();
 /** The baked crow: per time slot, instances are bucketed by (LOD, pose) into InstancedMeshes sharing one geometry per (LOD, pose). LOD from the viewing distance (tree-LOD thresholds, scaled to a crow); each slot copy takes the pose of its own sub-time;
@@ -216,7 +228,7 @@ function crowBuild(o, p, a) {
    }
    for (const S of sets) {
     const r = flying && kb < K ? Math.min(K - 1, Math.round((Math.floor(S.i * kb / K) + .5) * K / kb - .5)) : S.i;
-    const q = !flying ? 17 : F[r].gl[j] > .5 ? 16 : Math.round(F[r].phase[j] * 16) % 16, k = l * NP + q;
+    const q = !flying ? 17 + (X[j].pv | 0) : F[r].gl[j] > .5 ? 16 : Math.round(F[r].phase[j] * 16) % 16, k = l * NP + q;
     _BM.compose(flying ? _CW.fromArray(F[r].pos, j * 3) : _CW.fromArray(X[j].pos), flying ? _Bq.fromArray(F[r].quat, j * 4) : _Bq.fromArray(X[j].quat), _s.setScalar(sc));
     mesh(S, k).setMatrixAt(S.c[k]++, _BM);
    }
@@ -282,8 +294,8 @@ export function buildBirds(o, p, ctx) {
   // no wood around: sit on the snow instead (birds on the ground, a few metres around the object)
   if (!pts.length) for (let i = 0; i < n; i++) { const a = r() * 6.283, d = r() * Math.min(p.spread, 12), x = w.x + Math.cos(a) * d, z = w.z + Math.sin(a) * d; pts.push({ p: new THREE.Vector3(x, ctx.ground(x, z) + .02, z), n: _up.clone() }); }
   for (const { p: q, n: nn } of pts) {
-   const sc = s * (.92 + r() * .16), yaw = r() * 6.283, tilt = new THREE.Quaternion().setFromUnitVectors(_up, nn.clone().lerp(_up, .75).normalize()), qq = new THREE.Quaternion().setFromEuler(new THREE.Euler(-.14, yaw, 0, 'YXZ')).premultiply(tilt),
-    c = q.clone().addScaledVector(_up, (p.species === 'crow' && CROW ? CLEG : LEG) * sc).applyMatrix4(inv); X.push({ pos: c.toArray(), quat: [qq.x, qq.y, qq.z, qq.w], fold: 1, flap: 0, sc });
+   const sc = s * (.92 + r() * .16), yaw = r() * 6.283, tilt = new THREE.Quaternion().setFromUnitVectors(_up, nn.clone().lerp(_up, .75).normalize()), crow = p.species === 'crow' && CROW, pv = crow ? Math.floor(r() * 3) : 0, qq = new THREE.Quaternion().setFromEuler(new THREE.Euler(crow ? 0 : -.14, yaw, 0, 'YXZ')).premultiply(tilt),
+    c = q.clone().addScaledVector(_up, (crow ? CLEG : LEG) * sc).applyMatrix4(inv); X.push({ pos: c.toArray(), quat: [qq.x, qq.y, qq.z, qq.w], fold: 1, flap: 0, sc, pv });
   }
  }
  if (!X.length) return X;

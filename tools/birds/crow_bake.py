@@ -36,18 +36,24 @@ def Rz(a): return Matrix.Rotation(a, 4, 'Z')
 MX = Matrix.Diagonal((-1, 1, 1, 1))
 P_SH, P_EL, P_WR = (0.63, -0.45, 3.29), (2.05, -0.64, 3.34), (3.23, -1.16, 3.51)
 P_HIP, P_KNEE, P_ANK, P_TAIL = (0.34, 0.08, 1.47), (0.30, -0.04, 0.98), (0.35, -0.40, 0.26), (0.0, 1.6, 1.3)
-sm = lambda x: x * x * (3 - 2 * x)
 D = math.radians
+sm = lambda x: x * x * (3 - 2 * x)
+PERCH = {  # wings are always folded the same way; the variants differ in body lean and head
+    'perch': dict(pitch=D(-14), tail=(D(16), D(48)), head=(D(-6), D(0)), hs=.66),
+    'perch1': dict(pitch=D(24), tail=(D(4), D(48)), head=(D(52), D(14)), hs=.66),
+    'perch2': dict(pitch=D(-8), tail=(D(14), D(48)), head=(D(-2), D(72)), hs=.66),
+}
 
 def pose_params(i):
     # wing: sh = (up angle, sweep back, roll), el / wr = (sweep, pitch); leg = (hip, knee, ankle) about x; tail spread
     if i == 'glide':
         return dict(sh=(D(8), D(6), 0), el=(D(-4), 0), wr=(D(3), D(-4)), leg=(D(74), D(34), D(-20)), tail=D(24), lift=0)
-    if i == 'perch':
-        return dict(sh=(D(-5), D(80), D(float(os.environ.get('ROLL', 60)))), el=(D(-155), 0), wr=(D(163), 0), leg=(0, 0, 0), tail=D(4), hs=.75, tuck=D(float(os.environ.get('TUCK', 0))), pit=D(float(os.environ.get('PIT', -40))))  # arm back, forearm forward, hand back along the flank, plane turned vertical
+    if isinstance(i, str) and i.startswith('perch'):
+        # pitch = body about the hip (- = head up), tail = (pitch up, spread closed), head = (pitch down +, yaw to the left +), hs = hand length
+        return dict(PERCH[i])
     ph = i / NPH  # downstroke (fast) 0..0.4, upstroke 0.4..1
     if ph < .4:
-        u = ph / .4; th = D(36) - D(78) * sm(u); vel = -1.0 * (6 * u * (1 - u))  # d(sm)/du peaks at 1.5
+        u = ph / .4; th = D(48) - D(78) * sm(u); vel = -1.0 * (6 * u * (1 - u))  # d(sm)/du peaks at 1.5
         fl = 0.0
     else:
         v = (ph - .4) / .6; th = D(-42) + D(78) * sm(v); vel = 1.0 * (6 * v * (1 - v)) * .67
@@ -65,7 +71,44 @@ def chain(p):
     M3 = M2 @ Tr(P_WR, Rz(p['wr'][0]) @ Ry(-p['wr'][1]) @ Matrix.Diagonal((p.get('hs', 1), 1, 1, 1)))
     return M1, M2, M3
 
+def frame(d, l):
+    d = Vector(d).normalized(); l = Vector(l); l = (l - d * l.dot(d)).normalized(); n = d.cross(l)
+    return Matrix(((d.x, l.x, n.x), (d.y, l.y, n.y), (d.z, l.z, n.z)))
+def aim(d0, d1, l1): return (frame(d1, l1) @ frame(d0, (0, -1, 0)).transposed()).to_4x4()
+# folded wing (left, absolute directions in the rest body frame): upper arm back and down, forearm folded forward along it, hand back along the flank, leading edge up
+FW = dict(a=((.03, .8, -.5), (.3, 0, .95)), f=((-.02, -.8, .55), (.3, 0, .95)), h=((-.05, .84, -.5), (.2, 0, .98)))
+P_NK = (0.0, -0.98, 3.16)
+def perch_mats(p):
+    M = {}
+    Gm = Tr(P_HIP, Rx(p['pitch']))
+    A0, F0, H0 = Vector(P_EL) - Vector(P_SH), Vector(P_WR) - Vector(P_EL), Vector((2.8, .27, -.07))
+    M1 = T(P_SH) @ aim(A0, *FW['a']) @ T(-Vector(P_SH)); E = M1 @ Vector(P_EL)
+    M2 = T(E) @ aim(F0, *FW['f']) @ T(-Vector(P_EL)); W = M2 @ Vector(P_WR)
+    d0 = H0.normalized(); Sd = Matrix.Identity(3) + (p['hs'] - 1) * Matrix(tuple(tuple(d0[i] * d0[j] for j in range(3)) for i in range(3)))
+    M3 = T(W) @ aim(H0, *FW['h']) @ Sd.to_4x4() @ T(-Vector(P_WR))
+    tp, ts = p['tail']; Mt = Gm @ Tr((0.0, 0.96, 1.78), Rx(tp))
+    hp, hy = p['head']; Hd = lambda f: Gm @ Tr(P_NK, Rz(hy * f) @ Rx(hp * f))
+    for s, mx in (('L', Matrix.Identity(4)), ('R', MX)):
+        c = lambda m: mx @ m @ mx
+        for n, m in (('DEF-Wing.', M1), ('DEF-Wing.001.', M2), ('DEF-Wing.002.', M3), ('DEF-w_feather.004.', M1), ('DEF-w_feather.003.', M2), ('DEF-w_feather.002.', M3), ('DEF-w_feather.001.', M3)):
+            M[n + s] = c(Gm @ m)
+        M['DEF-shoulder.' + s] = c(Gm); M['DEF-pelvis.' + s] = c(Gm)
+        M['DEF-t_feather.' + s] = c(Mt @ Tr((0.0, 1.6, 1.3), Rz(-ts) @ Matrix.Diagonal((.6, 1, 1, 1))))
+        I = Matrix.Identity(4)
+        for nm in ('thigh.', 'thigh.%s.001', 'shin.', 'shin.%s.001', 'foot.', 'foot.%s.001', 'toe.', 'toe.%s_end'):
+            M['DEF-' + (nm % s if '%s' in nm else nm + s)] = I
+        for t in ('index', 'middle', 'ring'):
+            for j in '123': M[f'DEF-t_{t}.00{j}.{s}'] = I
+        for j in '12': M[f'DEF-t_thumb.00{j}.{s}'] = I
+        for e in ('topeye', 'bottomeye'): M[f'{e}.{s}'] = Hd(1)
+    for n in ('DEF-spine.003', 'DEF-spine.004', 'DEF-spine.005', 'DEF-spine.006'): M[n] = Gm
+    for n, k in (('DEF-spine', .5), ('DEF-spine.001', .7), ('DEF-spine.002', 1)): M[n] = Mt @ Tr((0.0, 1.6, 1.3), Matrix.Diagonal((k, 1, 1, 1)))
+    M['DEF-neck.001'] = Hd(.35); M['DEF-neck.002'] = Hd(.7)
+    for n in ('DEF-head', 'DEF-beak.001.T', 'DEF-beak.002.T', 'DEF-beak_001.B', 'DEF-beak.002.B'): M[n] = Hd(1)
+    return {k: np.array(v) for k, v in M.items()}
+
 def bone_mats(p):
+    if 'pitch' in p: return perch_mats(p)
     M = {}
     M1, M2, M3 = chain(p)
     for s, mx in (('L', Matrix.Identity(4)), ('R', MX)):
@@ -92,7 +135,6 @@ lum = px @ np.array([.3, .6, .1])
 w = 512
 dark = int(np.argsort(lum)[len(lum) // 4000])  # a dark-ish texel (not the very darkest: border pixels) for the eyes
 EYE_UV = ((dark % w + .5) / w, (dark // w + .5) / w)
-print('EYE_UV', EYE_UV, px[dark])
 
 def decimated(src, tris, xf=None):
     me = src.data.copy()
@@ -113,7 +155,7 @@ def build_lod(li, nb, ne):
     objs = [body]
     if ne:
         eye = decimated(sph, ne, sph.matrix_world)
-        for l in eye.data.uv_layers: pass
+        eye.vertex_groups['DEF-head'].add(list(range(len(eye.data.vertices))), 1.0, 'REPLACE')
         uv = eye.data.uv_layers[0] if eye.data.uv_layers else eye.data.uv_layers.new(name='UVMap')
         for lp in eye.data.loops: uv.data[lp.index].uv = EYE_UV
         uv.name = 'UVMap'
@@ -141,7 +183,6 @@ def coords_for(ob, mats):
     for v in me.vertices:
         for g in v.groups:
             if names[g.group] not in mats[0] and g.weight > .2: um[names[g.group]] = um.get(names[g.group], 0) + 1
-    print('UNMAPPED', um)
     H = np.concatenate([rest, np.ones((n, 1))], 1)
     for pi, M in enumerate(mats):
         for vi, v in enumerate(me.vertices):
@@ -162,15 +203,14 @@ tn = mat.node_tree.nodes.new('ShaderNodeTexImage'); tn.image = img
 mat.node_tree.links.new(tn.outputs['Color'], bs.inputs['Base Color'])
 bs.inputs['Roughness'].default_value = .45
 
-names = [f'p{i:02d}' for i in range(NPH)] + ['glide', 'perch']
-mats = [bone_mats(pose_params(i)) for i in range(NPH)] + [bone_mats(pose_params('glide')), bone_mats(pose_params('perch'))]
+names = [f'p{i:02d}' for i in range(NPH)] + ['glide', 'perch', 'perch1', 'perch2']
+if os.environ.get('ONLY'): names = names[NPH + 1:]; NPH = 0
+mats = [bone_mats(pose_params(i)) for i in range(NPH)] + [bone_mats(pose_params(n)) for n in names[NPH:]]
 xf = lambda a: (a - CEN) * SCALE
 made = []
 for li, (nb, ne) in enumerate(LODS):
     ob = build_lod(li, nb, ne)
     rest, P = coords_for(ob, mats)
-    if li == 0:
-        ti = int(np.argmax(rest[:, 0])); print('TIP rest', rest[ti].round(2), 'glide', P[16][ti].round(2), 'perch', P[17][ti].round(2), 'p00', P[0][ti].round(2))
     # rest = the FBX's spread-wing T pose; the basis is the glide pose so the static mesh is already a believable bird
     ob.data.materials.clear(); ob.data.materials.append(mat)
     for p in ob.data.polygons: p.material_index = 0; p.use_smooth = True
@@ -180,7 +220,6 @@ for li, (nb, ne) in enumerate(LODS):
         k.data.foreach_set('co', xf(P[pi]).ravel())
     ob.data.shape_keys.key_blocks['Basis'].data.foreach_set('co', xf(rest).ravel())
     ob.vertex_groups.clear()
-    print('LOD', li, 'tris', sum(len(p.vertices) - 2 for p in ob.data.polygons), 'verts', len(ob.data.vertices))
     made.append(ob)
 
 for o in [o for o in bpy.data.objects if o not in made]: bpy.data.objects.remove(o)
@@ -195,7 +234,7 @@ if PREV:
     ob = made[0]
     kb = ob.data.shape_keys.key_blocks
     for view in ('side', 'top', 'front'):
-        for nm in (['perch'] if os.environ.get('ONLY') else names):
+        for nm in names:
             for k in kb: k.value = 1.0 if k.name == nm else 0.0
             if view == 'side': cam.location = (3, 0, 0); cam.rotation_euler = (1.5708, 0, 1.5708)
             elif view == 'top': cam.location = (0, 0, 3); cam.rotation_euler = (0, 0, 0)
