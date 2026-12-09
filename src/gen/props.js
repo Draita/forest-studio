@@ -167,7 +167,7 @@ export function propMake(type, seed, snow) {
  // snow (shapes from snow.js): cap along a limb sampled in n rings, pillow on a flat top, round cap on a post / stump top, bank around a post's foot
  const sn = (g, m) => snow > .02 && add('snow', g, SN, m, 0), so = () => r() * 50;
  const capL = (lb, rf, n, o) => sn(capAlong([...Array(n + 1)].map((_, k) => lb.at(k / n)), (k, a) => rf(k / n, a), { n3, r, o: so(), ...o }));
- const pil = (w, d, h, m, s = 3) => sn(pillow(w, d, h, { n3, s, o: so() }), m);
+ const pil = (w, d, h, m, s = 3, ov = .12) => sn(pillow(w, d, h, { n3, s, ov, o: so() }), m);
  const capP = (R, h, p, o) => h > .002 && sn(capTop(typeof R === 'function' ? R : () => R, h, { n3, o: so(), ...o }), T(p.x, p.y, p.z));
  const drift = (x, z, R = .3, rp = .05) => sn(bank(ringFoot(() => rp * .8, 12), { n3, h: .02 + snow * .07, w: R, wind, o: so() }), T(x, 0, z));
  // box beam a -> b (w across, h up), grain along it
@@ -195,7 +195,7 @@ export function propMake(type, seed, snow) {
  // weathered end grain around centre cp (axis ~x): darker heartwood, pale grey sapwood, darker rim; the ring map adds rings and checks
  const endF = (cp, d, R) => { const o = r() * 9, w = new V3(); return v => { w.subVectors(v, cp); const q = w.addScaledVector(d, -w.dot(d)).length() / R; return mix([.42, .36, .31], [.74, .74, .73], sstep(.2, .6, q + .1 * n3(v.x * 14 + o, v.y * 14, v.z * 14))).map(x => x * (.85 + .15 * n3(v.x * 30, v.y * 30, v.z * 30 + o)) * (1 - .3 * sstep(.86, 1, q))); }; };
  const splinter = v => mix(PALE, [.38, .35, .31], .45 + .3 * n3(v.x * 9, v.y * 9, v.z * 9)), endC = [.88, .86, .82];
- const roof = (W, Sl, ridge, pitch, th, c, hs) => { for (const s of [-1, 1]) { const nr = new V3(0, Math.cos(pitch), s * Math.sin(pitch)), dn = new V3(0, -Math.sin(pitch), s * Math.cos(pitch)), m = new M4().makeBasis(X, nr, new V3().crossVectors(X, nr)).setPosition(ridge.clone().addScaledVector(dn, Sl / 2).addScaledVector(nr, th / 2)); add('wood', new THREE.BoxGeometry(W, th, Sl, 4, 1, 4), c, m); if (snow > .02) pil(W - .02, Sl - .02, hs, m.multiply(T(0, th / 2, 0)), 7); } };
+ const roof = (W, Sl, ridge, pitch, th, c, hs) => { for (const s of [-1, 1]) { const nr = new V3(0, Math.cos(pitch), s * Math.sin(pitch)), dn = new V3(0, -Math.sin(pitch), s * Math.cos(pitch)), m = new M4().makeBasis(X, nr, new V3().crossVectors(X, nr)).setPosition(ridge.clone().addScaledVector(dn, Sl / 2).addScaledVector(nr, th / 2)); add('wood', new THREE.BoxGeometry(W, th, Sl, 4, 1, 4), c, m); if (snow > .02) pil(W - .04, Sl - .03, hs, m.multiply(T(0, th / 2, 0)), 7, .015); } }; /* tight overhang: a roof pillow must not drape over the ridge or droop below the eave */
  const B = {
   // ~2.5k tris: scanned bark, tapered, bowed, knobbly; ends weathered end grain (cupped, a torn step, checks) or snapped (splintered face + long splinters);
   // sunk ~40 %, snow cap with bare stretches that rounds over a cut end, lumps fallen off beside it, banked along both flanks (windward more)
@@ -334,8 +334,10 @@ export function propMake(type, seed, snow) {
   },
   cairn() {
    const n = 5 + r() * 2 | 0, S0 = j(1, 1.4); let y = 0;
-   for (let i = 0; i < n; i++) { const s = S0 * (1 - i / n * .65) * j(.85, 1.1), sy = s * j(.45, .65), g = rockGeo(r, new THREE.Color('#8a8378'), snow * (i === n - 1 ? .8 : .25)); g.computeBoundingBox(); const b = g.boundingBox, py = i ? y - b.min.y * sy - .03 * S0 : 0;
-    rock(g, new M4().compose(new V3(j(-.04, .04) * S0, py, j(-.04, .04) * S0), new THREE.Quaternion().setFromEuler(new THREE.Euler(j(-.1, .1), r() * 6.28, j(-.1, .1))), new V3(s, sy, s))); y = py + b.max.y * sy; }
+   for (let i = 0; i < n; i++) { const s = S0 * (1 - i / n * .65) * j(.85, 1.1), sy = s * j(.45, .65), g = rockGeo(r, new THREE.Color('#8a8378'), snow * (i === n - 1 ? .8 : .25), { sink: i ? [.02, .05] : [.2, .3] }), P = g.attributes.position; let lo = 9, hi = -9;
+    for (let k = 0; k < P.count; k++) if (Math.hypot(P.getX(k), P.getZ(k)) < .12) { lo = Math.min(lo, P.getY(k)); hi = Math.max(hi, P.getY(k)); } /* rest on the centre faces, not the bbox: an off-centre knob left the stones floating */
+    const py = i ? y - lo * sy - .015 * S0 : 0;
+    rock(g, new M4().compose(new V3(j(-.04, .04) * S0, py, j(-.04, .04) * S0), new THREE.Quaternion().setFromEuler(new THREE.Euler(j(-.1, .1), r() * 6.28, j(-.1, .1))), new V3(s, sy, s))); y = py + hi * sy; }
    return S0 * .35;
   },
   'bird feeder'() {

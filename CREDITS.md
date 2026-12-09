@@ -5,9 +5,9 @@
 - bark_brown_02_nor_gl_1k.jpg: unknown (cc0, https://polyhaven.com/a/bark_brown_02)
 - pine_bark_diff_1k.jpg: unknown (cc0, https://polyhaven.com/a/pine_bark)
 - pine_bark_nor_gl_1k.jpg: unknown (cc0, https://polyhaven.com/a/pine_bark)
-- rock_boulder_dry_diff_1k.jpg: unknown (cc0, https://polyhaven.com/a/rock_boulder_dry)
-- rock_boulder_dry_nor_gl_1k.jpg: unknown (cc0, https://polyhaven.com/a/rock_boulder_dry)
-- rock_boulder_dry_arm_1k.jpg: unknown (cc0, https://polyhaven.com/a/rock_boulder_dry)
+- rock_08_diff_1k.jpg: unknown (cc0, https://polyhaven.com/a/rock_08)
+- rock_08_nor_gl_1k.jpg: unknown (cc0, https://polyhaven.com/a/rock_08)
+- rock_08_arm_1k.jpg: unknown (cc0, https://polyhaven.com/a/rock_08)
 - rock shape method (src/gen/props.js rockGeo) adapted from infinigen BoulderFactory (BSD-3-Clause, https://github.com/princeton-vl/infinigen); boulder/outcrop (fracture planes, sunk clusters) and the shared snowCoat rule (src/gen/snow.js) follow the same Infinigen boulder and snowy-layer ideas
 - procedural birds (src/gen/birds.js: seeded procedural creatures, boids flocks) and light weather particles (src/gen/weather.js: blown snow, ground drift) follow the approach of Infinigen's creature and weather assets (BSD-3-Clause, https://github.com/princeton-vl/infinigen)
 - tree structure (src/gen/trees.js): space-colonized broadleaf crowns, momentum-walk limbs, and the dead / weathered / snapped / leaning snag forms follow infinigen's tree generators (space_colonization, rand_path, dead-branch handling) (BSD-3-Clause, https://github.com/princeton-vl/infinigen)
