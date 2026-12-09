@@ -184,6 +184,8 @@ export const materialStruct = new StructTypeNode( {
 	graphIndex: 'int',
 	// forest-studio: snow subsurface scattering strength (0 = off), see bsdfEval's diffuse lobe
 	sss: 'float',
+	// forest-studio: motion blur time slot, K * 16 + i + 1 (0 = none), see hitOutsideTimeSlot
+	tslot: 'float',
 	// total size = 296
 }, 'Material' );
 

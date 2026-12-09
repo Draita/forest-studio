@@ -1199,8 +1199,8 @@ export class GLTFShadingModel extends ShadingModel {
 			// forest-studio: snow subsurface scattering strength, from the material's userData
 			floatArray[ index ++ ] = m.userData?.sss ?? 0;
 
-			// padding to the struct's 16 byte alignment
-			index += 1;
+			// forest-studio: motion blur time slot (fills the struct's 16 byte alignment padding)
+			floatArray[ index ++ ] = m.userData?.tslot ?? 0;
 
 		}
 

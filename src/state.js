@@ -60,7 +60,7 @@ export const DEF = () => ({
  sun: { elev: 18, azim: 210, intensity: 0.35, color: '#fff3e2' },
  fog: { on: true, density: 0.013, color: '#e3e8ee', glow: 1.7, height: 70, aniso: 0.6, falloff: 0.7, pockets: 8 },
  snowfall: { on: false, count: 8000, size: 0.006, area: 45, streak: 0.15, wind: 10, ...featSec('defaults', 'snowfall') },
- cam: { focal: 50, fStop: 8, focus: 15, af: true, blades: 6, aspect: '4:5', walk: false, eye: 1.6 },
+ cam: { focal: 50, fStop: 8, focus: 15, af: true, blades: 6, aspect: '4:5', walk: false, eye: 1.6, shutter: 1 / 60, mbPrev: true },
  render: {
   samples: 256,
   bounces: 4,
@@ -95,7 +95,7 @@ export const LIM = {
  sun: { elev: [-4, 40], intensity: [0, 2] },
  fog: { density: [0.002, 0.06], falloff: [0, 1], glow: [0.6, 2.2], height: [10, 150], aniso: [0.2, 0.85], pockets: [0, 12] },
  snowfall: { count: [500, 15000], size: [0.003, 0.015], area: [10, 100], streak: [0, 0.6], ...featSec('lim', 'snowfall') },
- cam: { focal: [14, 300], fStop: [1.4, 22], eye: [0.5, 2], blades: [5, 9] },
+ cam: { focal: [14, 300], fStop: [1.4, 22], eye: [0.5, 2], blades: [5, 9], shutter: [0, 1 / 4] /* s; 0 = off, below 1/4000 is no visible blur */ },
  render: { bounces: [2, 12], fogBounces: [1, 6], filter: [0.3, 1], exposure: [0.4, 6.4] },
  art: { sepia: [0, 0.4], contrast: [0.8, 1.6], bright: [0.8, 1.25], lift: [0, 0.15], tintAmt: [0, 0.4], grain: [0, 0.5], vignette: [0, 0.6] }
 };
@@ -137,3 +137,16 @@ export const grainMin = () => 0; // grain can go to 0 on every look
 export const clampS = (...ks) => ks.forEach(k => S[k] && clampTo(S[k], LIM[k] ?? {}, CH[k] ?? {}, k === 'art' ? { grain: grainMin() } : {}));
 export const tameP = (kind, p) => clampTo(p, OLIM[kind] ?? {}, OCH[kind] ?? {});
 export let S = DEF();
+// shutter dropdown: photo stops, plus the film's 180 degree shutter (half the frame time at the timeline fps). `SHUTTER.v` is the label of S.cam.shutter, set it to change it
+export const A180 = '180° (animation)',
+ SHUTTERS = ['Off', ...[4000, 2000, 1000, 500, 250, 125, 60, 30, 15, 8, 4].map(d => '1/' + d), A180],
+ SHUTTER = {
+  get v() {
+   const s = S.cam.shutter,
+    d = Math.round(1 / s);
+   return !(s > 0) ? 'Off' : SHUTTERS.includes('1/' + d) && Math.abs(1 / d - s) < 1e-6 ? '1/' + d : Math.abs(s - 1 / (2 * S.anim.fps)) < 1e-6 ? A180 : '1/' + d;
+  },
+  set v(l) {
+   S.cam.shutter = l === 'Off' ? 0 : l === A180 ? 1 / (2 * S.anim.fps) : 1 / +l.slice(2);
+  }
+ };

@@ -7,7 +7,7 @@ import { PROPS } from '../gen/props.js';
 import { PRESETS } from '../gen/trees.js';
 import { SPECIES } from '../gen/birds.js';
 import { commit } from '../history.js';
-import { S, OLIM, LIM } from '../state.js';
+import { S, OLIM, LIM, SHUTTER, SHUTTERS } from '../state.js';
 import { $ } from './boot.js';
 import { tcam, tc } from '../view.js';
 import { lkHint, lkClear } from '../water.js';
@@ -857,6 +857,21 @@ export function optsUI() {
     applyCam();
     sync();
    }),
+   choose('Shutter', SHUTTER, 'v', SHUTTERS, () => {
+    applyCam();
+    sync();
+    commit();
+   }),
+   btn(
+    'Blur',
+    () => {
+     S.cam.mbPrev = !S.cam.mbPrev;
+     applyCam();
+     optsUI();
+    },
+    S.cam.mbPrev,
+    'Preview motion blur while editing (Render always blurs)'
+   ),
    num('Eye height', S.cam, 'eye', ...LIM.cam.eye, 0.01, 'm'),
    btn('Walk', () => $('walk').click(), S.cam.walk, 'Keep the camera at eye height above the snow'),
    btn(

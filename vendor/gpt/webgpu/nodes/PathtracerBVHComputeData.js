@@ -6,6 +6,7 @@ import { SkinnedMeshBVH, MeshBVH, SAH, NOT_INTERSECTED, INTERSECTED, STOP_TRAVER
 import { getFogShadowDistanceFn, getHeightFogDepthFn } from './medium.wgsl.js';
 import { ifFeature } from './features.js';
 import { rand1, RNG_INDEX_ALPHA_TEST } from './random.wgsl.js';
+import { hitOutsideTimeSlotFunc as hitOutsideTimeSlot } from './material.wgsl.js';
 
 const _colorVec = new Vector4();
 const _instanceMatrix = /* @__PURE__ */ new Matrix4();
@@ -465,6 +466,13 @@ export class PathtracerBVHComputeData extends BVHComputeData {
 
 							}
 
+							// forest-studio: a moving object's copy for another part of the shutter is passed
+							if ( ${ hitOutsideTimeSlot }( object.materialIndex ) ) {
+
+								continue;
+
+							}
+
 							// forest-studio: pass a partially transparent hit by chance here, hashing the path's alpha sample
 							// with the triangle so each layer gets its own coin; the surface record then treats it as opaque
 							if ( opacity < 1.0 ) {
@@ -538,7 +546,7 @@ export class PathtracerBVHComputeData extends BVHComputeData {
 
 							// faces on either side block the light, past fully transparent and alpha tested surfaces
 							let opacity = ${ getHitOpacity }( object.materialIndex, object.color.a, indices, attributesOffset, triResult.barycoord, 0.0 );
-							if ( opacity <= 0.0 ) {
+							if ( opacity <= 0.0 || ${ hitOutsideTimeSlot }( object.materialIndex ) ) { /* forest-studio: time slot copies of other shutter times are passed */
 
 								continue;
 

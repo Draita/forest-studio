@@ -16,7 +16,8 @@ import * as sobol from './rand/sobol.wgsl.js';
 // the build context if present otherwise fallback to sobol.
 export const rngInit = contextProxyFn( 'random.rngInit', sobol.rngInit );
 export const rngNextBounce = contextProxyFn( 'random.rngNextBounce', sobol.rngNextBounce );
-export const rand1 = contextProxyFn( 'random.rand1', sobol.rand1 );
+export const pathTime = contextProxyFn( 'random.pathTime', sobol.pathTime ); // forest-studio: per path time sample (sobol only)
+export const rand1 =contextProxyFn( 'random.rand1', sobol.rand1 );
 export const rand2 = contextProxyFn( 'random.rand2', sobol.rand2 );
 export const rand3 = contextProxyFn( 'random.rand3', sobol.rand3 );
 export const rand4 = contextProxyFn( 'random.rand4', sobol.rand4 );
