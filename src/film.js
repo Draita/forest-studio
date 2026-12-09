@@ -1,4 +1,5 @@
 // ---------- film: the art grade over the canvas (tone curve, lift, toning, halation, vignette, paper and grain), the OIDN denoiser hookup, grain refresh, and compose (the saved frame with the look baked in) ----------
+import { cvs } from './lib/dom.js';
 import * as THREE from 'three/webgpu';
 import { OIDNDenoiser } from 'gpt/webgpu/denoise/OIDNDenoiser.js';
 import { initUNetFromURL } from 'oidn-webgpu';
@@ -18,7 +19,7 @@ const filt = (blur = true) => {
 // here the overflow past a shoulder (.75) / under a toe (.1) is rolled off into [0, 1] (slope 1 at the knee), so whites keep their gradations and blacks their detail.
 // fsCA: lateral chromatic aberration on the preview canvas (red scaled up, blue down about the centre, as in compose) through a displacement map of x/y ramps
 const fsvg = document.body.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'svg')),
- caMap = Object.assign(document.createElement('canvas'), { width: 256, height: 256 });
+ caMap = cvs(256);
 {
  const x = caMap.getContext('2d'),
   d = x.createImageData(256, 256);
@@ -151,7 +152,7 @@ function grainMap(src, w, h, out = document.createElement('canvas')) {
  const s = 4,
   sw = Math.max(1, (w / s) | 0),
   sh = Math.max(1, (h / s) | 0),
-  lc = Object.assign(document.createElement('canvas'), { width: sw, height: sh }),
+  lc = cvs(sw, sh),
   lx = lc.getContext('2d', { willReadFrequently: true });
  lx.drawImage(src, 0, 0, sw, sh);
  const L = lx.getImageData(0, 0, sw, sh).data;

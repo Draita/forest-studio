@@ -1,4 +1,5 @@
 // ---------- water: lake materials, the round lake's shore (bank skirt, reeds, rocks, ice), painted lakes and ice (masks, basins, ice sheets) and the lake brush ----------
+import { cvs } from './lib/dom.js';
 import * as THREE from 'three/webgpu';
 import { createNoise2D } from 'simplex-noise';
 import { mul, sstep } from './lib/util.js';
@@ -27,7 +28,7 @@ ripple.repeat.set(40, 40);
 const lakeCol = (() => {
  const N = 256,
   n = createNoise2D(mul(57)),
-  c = Object.assign(document.createElement('canvas'), { width: N, height: N }),
+  c = cvs(N),
   x = c.getContext('2d'),
   d = x.createImageData(N, N);
  for (let j = 0; j < N; j++)
@@ -47,7 +48,7 @@ const lakeCol = (() => {
 const wind = (() => {
  const n = createNoise2D(mul(91)),
   N = 512,
-  c = Object.assign(document.createElement('canvas'), { width: N, height: N }),
+  c = cvs(N),
   x = c.getContext('2d'),
   d = x.createImageData(N, N);
  for (let j = 0; j < N; j++)
@@ -403,7 +404,7 @@ export function buildShore(T) {
   Ro = R * 1.3,
   qi = Math.max(0, 1 - T.ice * 0.45),
   pm = N / 2 / Ro,
-  cv = () => Object.assign(document.createElement('canvas'), { width: N, height: N }),
+  cv = () => cvs(N),
   cp = (x, z) => [((x / Ro + 1) * N) / 2, ((z / Ro + 1) * N) / 2];
  // crack mask (R = dark crack, G = faint sub-surface fracture plane): few long near-straight cracks of short jittered dm steps (jagged, heading drifts slowly), width and depth wander along them and taper
  // at the tips, rare short side branches that end free (no closed cells). Sub-pixel widths fade in intensity instead of thinning, so mips average them without shimmer
@@ -1042,7 +1043,7 @@ function lkSheet(y, B) {
    a = k * N1 + i + o;
   return ((I[a] * (1 - fx) + I[a + 1] * fx) * (1 - fz) + (I[a + N1] * (1 - fx) + I[a + N1 + 1] * fx) * fz) / 255;
  };
- const cv = () => Object.assign(document.createElement('canvas'), { width: NW, height: NH }),
+ const cv = () => cvs(NW, NH),
   KC = cv(),
   kx = KC.getContext('2d'),
   cp = (x, z) => [(x - x0) * pm, (z - z0) * pm];

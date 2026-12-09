@@ -1,3 +1,4 @@
+import { cvs, lsArr } from './lib/dom.js';
 import './style.css';
 import { mount } from 'svelte';
 import { ui } from './ui/bridge.svelte.js';
@@ -18,7 +19,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { acceleratedRaycast, SAH } from 'three-mesh-bvh';
 import { GenerateMeshBVHWorker } from 'https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.10.0/src/workers/GenerateMeshBVHWorker.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { loadPoses, poseLib, makeRig, applyPose, bakePose } from './gen/pose.js';
+import { PEOPLE, whoOf, loadPoses, poseLib, makeRig, applyPose, bakePose } from './gen/pose.js';
 import { poseDialog } from './ui/posedlg.js';
 import { GT } from './gen/terrain.js';
 import { WebGPUPathTracer } from 'gpt/webgpu/WebGPUPathTracer.js';
@@ -45,9 +46,10 @@ import { S, tameP, DEF, clampS, grainMin, OLIM, LIM, ART } from './state.js';
 import { $, boot, fail, busy, paint, bootDone } from './ui/boot.js';
 import { ecam, pcam, ctlE, ctlC, renderer, scene, objs, tcam, sky, sun, canvas, sL, sR, tc, ctlT, overlay, camProxy, camHelper } from './view.js';
 import { setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, Hg, Ht, N1, SC, scEnc } from './terrainField.js';
-import { waterMat, waterPT, buildShore, skirtMat, LK, NN, lkHint, lkClear, startLake, lakeAt, lakeEnd } from './water.js';
+import { waterMat, waterPT, buildShore, skirtMat, LK, NN, startLake, lakeAt, lakeEnd } from './water.js';
 import { buildSnow, applyFog, flakeMat, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, snowMesh } from './fog.js';
 import { vigA, VIG, setDenoise, applyArt, compose, grainTick } from './film.js';
+import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
 
 let sceneName = 'Return Home',
  lastSaved = '',
@@ -243,7 +245,7 @@ export const [snowN, snowF, snowC, snowA, snowR] = (() => {
       cm[q * 2 + 1] = g;
      }
   }
-  const C = [0, 1, 2].map(() => Object.assign(document.createElement('canvas'), { width: N, height: N })),
+  const C = [0, 1, 2].map(() => cvs(N)),
    [a, f, d] = C.map(c => c.getContext('2d').createImageData(N, N)),
    e = v => v * 127.5 + 127.5;
   for (let j = 0; j < N; j++)
@@ -261,7 +263,7 @@ export const [snowN, snowF, snowC, snowA, snowR] = (() => {
   // snowA albedo + snowR roughness, 1024² over one 45 m tile (4.4 cm texels, u along the wind): wind crust vs powder in ~20×8 m and ~5×2 m patches with sharp-ish edges.
   // crust = sintered coarser grains: linear albedo -4.5%, a touch bluer, roughness × .6 (glazed); powder bright and matte; + ~.5 m mottling (±3%), 4 cm grain (±2%), rare needle/bark specks
   const G = 1024,
-   [A, R] = [0, 1].map(() => Object.assign(document.createElement('canvas'), { width: G, height: G })),
+   [A, R] = [0, 1].map(() => cvs(G)),
    [ad, rd] = [A, R].map(c => c.getContext('2d').createImageData(G, G)),
    rs = mul(77),
    nz = F => {
@@ -434,7 +436,7 @@ const buildFar = seed => {
 };
 // elevation map (editor only): height tint + contour lines from the live grid, so sculpted hills read at a glance
 export const EV = { on: false, step: 0, cur: 0 },
- evC = Object.assign(document.createElement('canvas'), { width: 1024, height: 1024 }),
+ evC = cvs(1024),
  evTex = new THREE.CanvasTexture(evC);
 evTex.colorSpace = THREE.SRGBColorSpace;
 evTex.anisotropy = 8;
@@ -590,7 +592,7 @@ const snowNeedleTex = col =>
   (() => {
    // far: snow caught among the needles of exposed sprays
    const n = needleTex().userData.cv,
-    c = Object.assign(document.createElement('canvas'), { width: n.width, height: n.height }),
+    c = cvs(n.width, n.height),
     x = c.getContext('2d');
    x.drawImage(n, 0, 0);
    x.globalCompositeOperation = 'multiply';
@@ -607,7 +609,7 @@ let SCT;
 const snowCardTex = () =>
  (SCT ??= (() => {
   const n = needleTex().userData.cv,
-   c = Object.assign(document.createElement('canvas'), { width: n.width, height: n.height });
+   c = cvs(n.width, n.height);
   snowTw(c.getContext('2d'), 880, mul(808), 1.3 * needleTex().userData.k);
   return coverTex(c, 0.5, 4);
  })()); // near: real clumps sitting on the sprays
@@ -628,13 +630,13 @@ const scanMat = (n, ns = 1) =>
  })());
 const rockMat = () => scanMat('rock_08', 1.5);
 const snowTwig = (url, tw) => {
- const t = new THREE.CanvasTexture(Object.assign(document.createElement('canvas'), { width: 1, height: 1 }));
+ const t = new THREE.CanvasTexture(cvs(1));
  t.colorSpace = THREE.SRGBColorSpace;
  t.anisotropy = 8;
  new THREE.ImageLoader().load(url, im => {
   const w = im.width >> 1,
    h = im.height >> 1,
-   c = Object.assign(document.createElement('canvas'), { width: w, height: h }),
+   c = cvs(w, h),
    x = c.getContext('2d');
   x.drawImage(im, 0, 0, w, h);
   const D = x.getImageData(0, 0, w, h),
@@ -704,7 +706,7 @@ await Promise.all(
    const im = await new THREE.ImageLoader().loadAsync(`${AS}textures/${SCAN[sp]}_arm_1k.jpg`),
     w = 128,
     h = 256,
-    c = Object.assign(document.createElement('canvas'), { width: w, height: h }),
+    c = cvs(w, h),
     x = c.getContext('2d');
    x.drawImage(im, 0, 0, w, h);
    const d = x.getImageData(0, 0, w, h).data,
@@ -746,7 +748,7 @@ const BARK = {},
          k * 1.15
         ),
         h = nt.userData.h,
-        c = Object.assign(document.createElement('canvas'), { width: N, height: N }),
+        c = cvs(N),
         x = c.getContext('2d'),
         id = x.createImageData(N, N);
        for (let q = 0; q < N * N; q++) {
@@ -928,10 +930,7 @@ function flightPts(f) {
 }
 // people: rigged MakeHuman figures (tools/people/, assets/people/<who>.glb), posed from the pose library (assets/people/poses.json, CC0 MakeHuman
 // poses plus a few authored ones). Each (figure, pose, mirror) is baked once into plain meshes shared by every copy; old scenes' scan names map over
-const PEOPLE = ['woman', 'man', 'child'],
- WHO0 = { claudia: 'woman', carla: 'woman', eric: 'man', winter: 'man' },
- whoOf = w => WHO0[w] ?? (PEOPLE.includes(w) ? w : 'woman');
-const POSES = Object.fromEntries(
+export const POSES = Object.fromEntries(
  ['stand', 'walk', 'lookup', 'lookback', 'point', 'clasp', 'hold_l', 'hold_r', 'talk', 'walk_hold_l', 'walk_hold_r'].map(k => [k, k])
 ); // label → id; every library pose once it loads
 const RIGS = new Map(),
@@ -946,7 +945,7 @@ const mem = w => {
  return { who, pose: mirror ? p.slice(0, -1) : p, mirror };
 };
 // arrangements: [who:pose | 'tree', x, z, rotation °, scale]; +z is where they face
-const GROUPS = {
+export const GROUPS = {
  'Mother and child': [
   ['woman:hold_r', 0, 0],
   ['child:hold_l', -0.62, 0]
@@ -1167,7 +1166,7 @@ let PT;
 const propTex = () =>
  (PT ??= (() => {
   const N = 256,
-   c = Object.assign(document.createElement('canvas'), { width: N, height: N }),
+   c = cvs(N),
    x = c.getContext('2d'),
    id = x.createImageData(N, N),
    n2 = createNoise2D(mul(31));
@@ -1208,11 +1207,11 @@ const PHT = {},
     a = L('arm');
    let map = L('diff', 1);
    if (grey) {
-    map = new THREE.CanvasTexture(Object.assign(document.createElement('canvas'), { width: 1, height: 1 }));
+    map = new THREE.CanvasTexture(cvs(1));
     Object.assign(map, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, colorSpace: THREE.SRGBColorSpace, anisotropy: 8 });
     map.repeat.set(rep, rep);
     new THREE.ImageLoader().load(`${AS}textures/${id}_diff_1k.jpg`, im => {
-     const c = Object.assign(document.createElement('canvas'), { width: im.width, height: im.height }),
+     const c = cvs(im.width, im.height),
       x = c.getContext('2d');
      x.drawImage(im, 0, 0);
      const D = x.getImageData(0, 0, c.width, c.height),
@@ -1235,7 +1234,7 @@ let CRT;
 const carrotTex = () =>
  (CRT ??= (() => {
   const N = 256,
-   c = Object.assign(document.createElement('canvas'), { width: N, height: N }),
+   c = cvs(N),
    x = c.getContext('2d'),
    id = x.createImageData(N, N),
    h = new Float32Array(N * N),
@@ -1323,7 +1322,7 @@ const RUNE = {
 const runeTex = rows => {
  const N = 1024,
   rh = N / rows.length,
-  mk = () => Object.assign(document.createElement('canvas'), { width: N, height: N }),
+  mk = () => cvs(N),
   cc = mk(),
   hc = mk(),
   cx = cc.getContext('2d'),
@@ -1425,7 +1424,7 @@ const propMesh = (G, k, on) => {
  m.castShadow = m.receiveShadow = k !== 'rune';
  return m;
 };
-const KIND = {
+export const KIND = {
  trees: {
   name: 'Trees',
   p: {
@@ -2448,7 +2447,7 @@ const builders = {
      msk[id(i, j)] = FM[k];
     }
    // occlusion: overcast sky light barely reaches into a print, so its floor reads as a soft blue-grey shadow (the path tracer finds this itself)
-   const mkC = () => Object.assign(document.createElement('canvas'), { width: fx + 1, height: fz + 1 }),
+   const mkC = () => cvs(fx + 1, fz + 1),
     ac = mkC(),
     acx = ac.getContext('2d'),
     aim = acx.createImageData(fx + 1, fz + 1);
@@ -3892,7 +3891,7 @@ export const gui = new GUI({ container: $('adj') }),
   realism();
  };
 let objGui = null;
-function objPanel() {
+export function objPanel() {
  objGui?.destroy();
  objGui = null;
  $('propT').textContent = sel ? (sel === pcam ? 'Camera' : sel.name + (selT >= 0 ? ` · Tree ${selT + 1}` : '')) : '';
@@ -4044,7 +4043,7 @@ function objPanel() {
  objGui.add({ dup: () => dup(sel) }, 'dup').name('Duplicate');
  objGui.add({ d: () => del(sel) }, 'd').name('Delete');
 }
-const dup = o => {
+export const dup = o => {
  if (!o?.userData.kind) return;
  select(
   addObj(
@@ -5462,7 +5461,7 @@ const FIG = [
  ['man', 'Man'],
  ['child', 'Child']
 ];
-const personPose = (p, change) =>
+export const personPose = (p, change) =>
  poseDialog({
   title: 'Pose — Person',
   state: { who: whoOf(p.who), pose: p.pose, mirror: !!p.mirror, tone: p.tone ?? 0 },
@@ -5903,7 +5902,7 @@ export function begin(t, tn, h) {
  hint(h);
 }
 // click-to-place: a half-transparent copy follows the snow under the pointer
-function startPlace(kind, p, rot = 0) {
+export function startPlace(kind, p, rot = 0) {
  begin(
   { type: 'place', kind, p, rot },
   kind === 'group' || kind === 'person' ? 'people' : 'place',
@@ -5928,7 +5927,7 @@ function placeAt(v, more) {
 }
 // the path pen (like Photoshop's pen tool): click points on the snow, or press and drag for a freehand run; double-click or Enter finishes, Backspace drops the last point, Esc the path.
 // DP.type says what the path becomes: a footprint trail (TRL options), a fence (style, post height, spacing) or a flight path for birds (new points DP.fly m above the snow)
-const DP = { type: 'trail', style: 'wire fence', height: 1.2, spacing: 3, fly: 30, loop: false },
+export const DP = { type: 'trail', style: 'wire fence', height: 1.2, spacing: 3, fly: 30, loop: false },
  FENCES = ['wire fence', 'split-rail fence'];
 let fidN = 0;
 const fid = () => 'f' + Date.now().toString(36) + fidN++;
@@ -5943,7 +5942,7 @@ function startDraw(target) {
  tools.add(preview);
 }
 // the smooth curve through the points so far (and the pointer): on the snow, or DP.fly m above it for a flight path
-function drawPreview() {
+export function drawPreview() {
  if (tool?.type !== 'draw') return;
  const air = tool.k === 'flight',
   C = [...tool.pts, ...(tool.at && !tool.on ? [tool.at] : [])];
@@ -6027,7 +6026,7 @@ const LAKEB0 = [
  ['Open water hole', 'ice', 3, 40, 0, 0, 0],
  ['Erase water', 'erase', 8, 70]
 ].map(([name, mode, size, hard, fr = 0, ice = 100, snow = 30]) => ({ name, kind: 'lake', mode, size, hard, frozen: !!fr, ice, snow })); // lake & ice brush presets
-const BRUSHES0 = [
+export const BRUSHES0 = [
  { name: 'Dense stand', kind: 'trees', species: 'Aspen Large', size: 10, spacing: 2.6, hard: 60, scale: 1, vary: 0.3 },
  { name: 'Open woodland', kind: 'trees', species: 'Ash Large', size: 18, spacing: 7, hard: 30, scale: 1, vary: 0.3 },
  { name: 'Tree line', kind: 'trees', species: 'Ash Medium', size: 5, spacing: 3, hard: 80, scale: 1, vary: 0.25 },
@@ -6098,14 +6097,6 @@ const BRUSHES0 = [
         species: PRESETS.includes(b.species) ? b.species : PRESETS[0]
        }
  );
-const lsArr = k => {
- try {
-  const a = JSON.parse(localStorage.getItem(k) || '[]');
-  return Array.isArray(a) ? a.filter(Boolean) : [];
- } catch {
-  return [];
- }
-};
 export let BRUSHES = [
   ...BRUSHES0,
   ...lsArr('fs-brushes')
@@ -6113,30 +6104,30 @@ export let BRUSHES = [
    .map(b => (b.kind === 'trees' && !b.u ? { ...b, scale: Math.min(2, b.scale / 0.45), u: 1 } : b))
  ],
  curTool = 'move';
-const PLK = ['trees', 'scatter', 'person', 'prop', 'birds'],
+export const PLK = ['trees', 'scatter', 'person', 'prop', 'birds'],
  painted = o => isBL(o) && !!o.userData.p.pts,
  placed = o => PLK.includes(o?.userData?.kind) && !o.userData.p.pts,
  applyMode = () => curTool === 'move' && placed(sel);
-const catOf = b => (b.kind === 'sculpt' || b.kind === 'place' || b.kind === 'lake' ? b.kind : 'paint'),
+export const catOf = b => (b.kind === 'sculpt' || b.kind === 'place' || b.kind === 'lake' ? b.kind : 'paint'),
  cat = () => (curTool === 'sculpt' || curTool === 'place' || curTool === 'lake' ? curTool : applyMode() ? 'place' : 'paint');
 export const B = Object.fromEntries(['paint', 'sculpt', 'place', 'lake'].map(c => [c, structuredClone(BRUSHES0.find(b => catOf(b) === c))])),
  br = () => B[cat()];
-const ER = { what: 'Trees & cover' },
+export const ER = { what: 'Trees & cover' },
  TRL = { walkers: 1, stride: 0.75, depth: 0.09, drag: 0.5, wander: 0.25, age: 0.15 },
  PP = { variant: 'Mother and child', who: 'woman', pose: 'stand', mirror: false, tone: 0, scale: 1 };
 let PL = ['trees', {}, 0];
-function startPaint() {
+export function startPaint() {
  if (sel?.userData.p.pts) B.paint = brushFrom(sel);
  setTool('brush');
 }
-const LOOK = { trees: ['preset', 'scale', 'vary', 'lean', 'twigs', 'snow', 'bark', 'leaves', 'leaf'], scatter: ['type', 'scale', 'snow', 'color'] };
-const brushLook = b => {
+export const LOOK = { trees: ['preset', 'scale', 'vary', 'lean', 'twigs', 'snow', 'bark', 'leaves', 'leaf'], scatter: ['type', 'scale', 'snow', 'color'] };
+export const brushLook = b => {
  const d = KIND[b.kind].p,
   q = { ...Object.fromEntries(LOOK[b.kind].map(k => [k, b[k] ?? d[k]])) };
  if (b.kind === 'trees') q.preset = b.species;
  return q;
 };
-const brushFrom = o => {
+export const brushFrom = o => {
  const p = o.userData.p,
   k = o.userData.kind,
   b = { ...structuredClone(B.paint.kind === k ? B.paint : BRUSHES.find(x => x.kind === k)), ...Object.fromEntries(LOOK[k].map(q => [q, p[q]])) };
@@ -6341,7 +6332,7 @@ const ringAt = g =>
   })
  );
 // editor preview: blue = water mask, pale = ice, drawn over the terrain while the tool is active
-const lkC = Object.assign(document.createElement('canvas'), { width: N1, height: N1 }),
+const lkC = cvs(N1),
  lkTex = new THREE.CanvasTexture(lkC);
 lkTex.colorSpace = THREE.SRGBColorSpace;
 const lkTint = new THREE.Mesh(
@@ -6380,839 +6371,7 @@ export function lkTintDraw() {
  lkTex.needsUpdate = true;
  wake = performance.now();
 }
-function lakeGui(tip, b) {
- tip.add(b, 'mode', ['water', 'ice', 'erase']).name('Mode');
- tip.add(b, 'frozen').name('Freeze new water');
- tip.add(b, 'ice', 0, 100, 1).name('Ice %');
- tip.add(b, 'snow', 0, 100, 1).name('Snow on ice %');
-}
-function lakeOpts(add, b) {
- const re = () => {
-   optsUI();
-   bsGui?.controllersRecursive().forEach(c => c.updateDisplay());
-   renderGrid();
-   if (tool?.type === 'lake') hint(lkHint());
-  },
-  ch = mk('button', { className: 'chip', title: 'Brush presets panel' }, [thumb(b, 48), b.name]);
- ch.onclick = () => $('pBrush').classList.remove('closed');
- add(
-  ch,
-  num('Size', b, 'size', 1, 80, 0.5, 'm', () => bsGui?.controllersRecursive().forEach(c => c.updateDisplay())),
-  num('Hardness', b, 'hard', 0, 100, 1, '%', re),
-  choose('Mode', b, 'mode', ['water', 'ice', 'erase'], re)
- );
- if (b.mode === 'water')
-  add(
-   btn(
-    'Frozen',
-    () => {
-     b.frozen = !b.frozen;
-     re();
-    },
-    b.frozen,
-    'Freeze the new water as you paint it'
-   )
-  );
- if (b.mode === 'ice' || (b.mode === 'water' && b.frozen)) add(num('Ice', b, 'ice', 0, 100, 1, '%', re), num('Snow on ice', b, 'snow', 0, 100, 1, '%', re));
- add(btn('Clear all lakes', lkClear, 0, 'Remove every painted lake and the ice on them (Ctrl Z undoes)'));
-}
-function lakeThumb(c, x, b, px) {
- const m = px / 2,
-  h = (b.hard ?? 50) / 100,
-  ic = b.mode === 'ice' || b.frozen,
-  k = b.mode === 'erase' ? '232,232,232' : ic ? (b.ice < 50 ? '96,160,214' : '212,230,242') : '84,150,210',
-  g = x.createRadialGradient(m, m, 0, m, m, m * 0.9);
- g.addColorStop(0, `rgba(${k},1)`);
- g.addColorStop(Math.max(0.01, h * 0.98), `rgba(${k},1)`);
- g.addColorStop(1, `rgba(${k},0)`);
- x.fillStyle = g;
- x.fillRect(0, 0, px, px);
- x.strokeStyle = 'rgba(20,30,40,.75)';
- x.lineWidth = Math.max(1, px * 0.03);
- x.lineCap = 'round';
- x.beginPath();
- if (b.mode === 'erase') {
-  x.moveTo(m * 0.62, m * 0.62);
-  x.lineTo(m * 1.38, m * 1.38);
-  x.moveTo(m * 1.38, m * 0.62);
-  x.lineTo(m * 0.62, m * 1.38);
- } else if (ic && b.ice >= 50) {
-  x.moveTo(m * 0.45, m * 0.85);
-  x.lineTo(m * 0.9, m);
-  x.lineTo(m * 1.1, m * 0.7);
-  x.lineTo(m * 1.55, m * 1.1);
-  x.moveTo(m * 0.9, m);
-  x.lineTo(m * 0.85, m * 1.45);
-  if (b.snow > 50) {
-   x.stroke();
-   x.fillStyle = '#fafcff';
-   x.beginPath();
-   x.ellipse(m * 1.1, m * 1.25, m * 0.35, m * 0.14, -0.3, 0, 7);
-   x.fill();
-   return c;
-  }
- } else
-  for (const y of [0.85, 1.15]) {
-   x.moveTo(m * 0.5, m * y);
-   x.quadraticCurveTo(m * 0.75, m * (y - 0.12), m, m * y);
-   x.quadraticCurveTo(m * 1.25, m * (y + 0.12), m * 1.5, m * y);
-  }
- x.stroke();
- return c;
-}
 // ---------- toolbar, options bar, brushes panel ----------
-const mk = (tag, props = {}, kids = []) => {
- const e = Object.assign(document.createElement(tag), props);
- e.append(...kids);
- return e;
-};
-// Photoshop scrubby field: drag the label sideways or type a value
-function num(label, o, k, min, max, step, unit = '', cb) {
- const i = mk('input', { type: 'number', min, max, step, value: o[k] }),
-  l = mk('label', { className: 'sc', textContent: label, title: 'Drag sideways to change · Shift = 10× faster' });
- const set = v => {
-  v = Math.min(max, Math.max(min, Math.round(v / step) * step));
-  o[k] = +v.toFixed(4);
-  i.value = +v.toFixed(3);
-  cb?.(o[k]);
- };
- i.onchange = () => (isFinite(parseFloat(i.value)) ? set(+i.value) : (i.value = o[k]));
- i.onkeydown = e => {
-  if (e.key === 'Enter') {
-   i.onchange();
-   i.blur();
-  } else if (e.key === 'Escape') {
-   i.value = +(+o[k]).toFixed(3);
-   i.blur();
-  }
- };
- l.onpointerdown = e => {
-  l.setPointerCapture(e.pointerId);
-  let x = e.clientX,
-   v = +o[k];
-  l.onpointermove = m => {
-   v += ((m.clientX - x) / 3) * step * (m.shiftKey ? 10 : 1);
-   x = m.clientX;
-   set(v);
-  };
-  l.onpointerup = l.onpointercancel = () => (l.onpointermove = null);
- }; // Shift = 10x
- return mk('span', { className: 'f' }, [l, i, unit ? mk('em', { textContent: unit }) : '']);
-}
-function choose(label, o, k, opts, cb) {
- const sl = mk('select');
- opts.forEach(v => sl.append(mk('option', { value: v, textContent: v })));
- sl.value = o[k];
- sl.onchange = () => {
-  o[k] = sl.value;
-  cb?.(o[k]);
- };
- return mk('span', { className: 'f' }, [label ? mk('label', { textContent: label }) : '', sl]);
-}
-const btn = (t, fn, on, title = '') => {
- const b = mk('button', { textContent: t, title, onclick: fn });
- b.classList.toggle('on', !!on);
- return b;
-};
-const grp = (...b) => mk('span', { className: 'grp' }, b),
- dim = t => mk('span', { className: 'd', textContent: t });
-// prop palette icons: line drawings in a 100x100 box, ground at y 82
-const el = (x, y, a, b) => `M${x - a} ${y}a${a} ${b} 0 1 0 ${2 * a} 0a${a} ${b} 0 1 0 ${-2 * a} 0`,
- PICON = {
-  'fallen log': 'M8 82H92M14 70Q50 60 86 66M14 80Q50 74 86 78M86 66l-4 5 5 3-1 4' + el(14, 75, 4, 5) + 'M40 63l-6-10M62 62l4-9',
-  'tree stump': 'M8 82H92M34 80V50M66 80V48M34 80Q26 82 18 84M66 80Q74 82 84 84' + el(50, 49, 16, 5) + el(50, 49, 7, 2),
-  woodpile:
-   'M8 82H92' +
-   [0, 1, 2]
-    .map(r =>
-     [0, 1, 2, 3, 4]
-      .slice(0, 5 - r)
-      .map(i => el(22 + i * 14 + r * 7, 74 - r * 12, 6, 6))
-      .join('')
-    )
-    .join(''),
-  bench: 'M8 82H92M18 58H82M18 52H82M24 58V80M76 58V80M24 46V30M76 46V30M20 36H80M20 44H80',
-  'split-rail fence': 'M8 82H92M22 82V34M78 82V34M10 48Q50 45 90 48M10 66Q50 63 90 66',
-  'wire fence': 'M8 82H92M16 82V36M50 82V34M84 82V36M16 44Q33 47 50 42Q67 47 84 44M16 58Q33 61 50 56Q67 61 84 58M16 72Q33 74 50 70Q67 74 84 72',
-  signpost: 'M8 82H92M50 82V18M50 26H80l8 6-8 6H50M50 44H22l-8 6 8 6H50',
-  'lamp post': 'M8 82H92M44 82H56M50 80V30M42 30H58l3-14H39zM38 16H62L50 6z',
-  'hunting hut': 'M8 82H92M20 82V48M80 82V48M12 50L50 22 88 50M44 82V60H56V82M64 58H74V66H64z',
-  sled: 'M8 82H92M16 74H74Q86 74 86 64Q86 56 78 58M20 64H76M28 74V64M64 74V64',
-  boulder: 'M8 82H92M18 82Q16 56 34 46Q50 36 66 44Q84 52 84 82',
-  cairn: 'M8 82H92' + el(50, 74, 24, 8) + el(50, 59, 18, 7) + el(50, 46, 12, 6) + el(50, 35, 7, 5),
-  'bird feeder': 'M8 82H92M50 82V48M30 48H70M32 48V38M68 48V38M24 40L50 24 76 40',
-  snowman: 'M8 82H92' + el(50, 66, 18, 16) + el(50, 38, 13, 12) + el(50, 18, 9, 8) + 'M50 18H62M37 38L20 28M63 38L80 28',
-  'broken branch': 'M8 82H92M12 74L88 64M12 74l-3-6 6 2M40 70L52 52M52 52l8-6M64 67L78 54M70 61l6 4'
- };
-function thumb(b, px = 92) {
- const c = mk('canvas', { width: px, height: px }),
-  x = c.getContext('2d'),
-  r = mul([...b.name].reduce((a, ch) => a + ch.charCodeAt(0), 7)),
-  m = px / 2,
-  h = (b.hard ?? 50) / 100;
- if (b.kind === 'sculpt') {
-  const g = x.createRadialGradient(m, m, 0, m, m, m * 0.9);
-  g.addColorStop(0, '#e8e8e8');
-  g.addColorStop(Math.max(0.01, h * 0.98), '#e8e8e8');
-  g.addColorStop(1, 'rgba(232,232,232,0)');
-  x.fillStyle = g;
-  x.fillRect(0, 0, px, px);
-  x.fillStyle = '#1b1b1b';
-  x.font = `bold ${px * 0.32}px sans-serif`;
-  x.textAlign = 'center';
-  x.textBaseline = 'middle';
-  x.fillText({ raise: '+', lower: '−', smooth: '≈', flatten: '=' }[b.mode], m, m);
-  return c;
- }
- if (b.kind === 'lake') return lakeThumb(c, x, b, px);
- if (b.kind === 'place' && b.obj === 'birds') {
-  x.scale(px / 100, px / 100);
-  x.strokeStyle = '#d8d8d8';
-  x.lineWidth = 3.4;
-  x.lineCap = x.lineJoin = 'round';
-  x.stroke(
-   new Path2D(
-    b.p.kind === 'flying'
-     ? 'M12 40Q22 28 32 40Q40 30 48 40M54 62Q64 50 74 62Q81 53 88 62M30 78Q38 68 46 78Q52 70 58 78'
-     : 'M18 80H82M30 80V62Q30 50 44 48Q54 40 60 46L72 44L62 52Q66 66 58 70V80'
-   )
-  );
-  return c;
- }
- if (b.kind === 'place' && b.obj === 'prop') {
-  x.scale(px / 100, px / 100);
-  x.strokeStyle = '#d8d8d8';
-  x.lineWidth = 3.4;
-  x.lineCap = x.lineJoin = 'round';
-  x.stroke(new Path2D(PICON[b.p.type] ?? PICON.boulder));
-  return c;
- }
- if (b.kind === 'place') {
-  const p = b.p;
-  return thumb(
-   b.obj === 'trees'
-    ? { name: b.name, kind: 'trees', size: p.count > 1 ? Math.min(14, 4 + p.count / 3) : 1, spacing: p.count > 1 ? 2.4 : 9, hard: 60, scale: p.scale }
-    : b.obj === 'scatter'
-      ? { name: b.name, kind: 'scatter', type: p.type, size: 4, spacing: 0.5, hard: 30 }
-      : { name: b.name, members: [['p', 0, 0, 0, (p.height ?? 1.75) / 1.75]] },
-   px
-  );
- }
- if (b.members) {
-  // people arrangement, front view
-  for (const [w, mx, mz, , sc = 1] of [...b.members].sort((p, q) => q[2] - p[2])) {
-   const cx = m + mx * px * 0.16,
-    by = px * 0.82 - mz * px * 0.025,
-    hh = px * 0.5 * sc * (1 - mz * 0.03);
-   x.strokeStyle = x.fillStyle = w === 'tree' ? '#8a8a8a' : '#e6e6e6';
-   if (w === 'tree') {
-    x.lineWidth = px * 0.03;
-    x.beginPath();
-    x.moveTo(cx, by);
-    x.lineTo(cx, by - px * 0.62);
-    for (let i = 1; i < 5; i++) {
-     const y = by - px * 0.12 * i;
-     x.moveTo(cx, y);
-     x.lineTo(cx - px * 0.1, y - px * 0.1);
-     x.moveTo(cx, y);
-     x.lineTo(cx + px * 0.1, y - px * 0.1);
-    }
-    x.stroke();
-    continue;
-   }
-   x.beginPath();
-   x.arc(cx, by - hh * 0.92, hh * 0.08, 0, 7);
-   x.fill();
-   x.fillRect(cx - hh * 0.1, by - hh * 0.82, hh * 0.2, hh * 0.45);
-   x.fillRect(cx - hh * 0.08, by - hh * 0.4, hh * 0.07, hh * 0.4);
-   x.fillRect(cx + hh * 0.01, by - hh * 0.4, hh * 0.07, hh * 0.4);
-  }
-  return c;
- }
- const n =
-  b.kind === 'trees'
-   ? Math.max(1, Math.min(34, Math.round(((b.size * b.size) / (b.spacing * b.spacing)) * 1.3)))
-   : Math.min(90, Math.round(((b.size * b.size) / (b.spacing * b.spacing)) * 0.5) + 12);
- const P = [];
- for (let t = 0; t < 400 && P.length < n; t++) {
-  const a = r() * 6.283,
-   d = Math.sqrt(r());
-  if (d > h && r() > sstep(1, h, d)) continue;
-  P.push([m + Math.cos(a) * d * m * 0.78, m + Math.sin(a) * d * m * 0.55 + px * 0.1]);
- }
- P.sort((p, q) => p[1] - q[1]).forEach(([px_, py]) => {
-  if (b.kind === 'trees') {
-   const tl = px * 0.26 * b.scale * (0.8 + r() * 0.4);
-   x.strokeStyle = '#d8d8d8';
-   x.lineWidth = Math.max(1, px * 0.018);
-   x.beginPath();
-   x.moveTo(px_, py);
-   x.lineTo(px_, py - tl);
-   x.moveTo(px_, py - tl * 0.45);
-   x.lineTo(px_ - tl * 0.22, py - tl * 0.8);
-   x.moveTo(px_, py - tl * 0.6);
-   x.lineTo(px_ + tl * 0.2, py - tl * 0.9);
-   x.stroke();
-  } else {
-   x.fillStyle = '#cfcfcf';
-   x.beginPath();
-   b.type === 'rocks'
-    ? x.arc(px_, py, px * 0.03, 0, 7)
-    : b.type === 'branches'
-      ? x.rect(px_ - px * 0.05, py, px * 0.1, 1.5)
-      : x.rect(px_, py - px * 0.06, 1.2, px * 0.06);
-   x.fill();
-  }
- });
- return c;
-}
-const isBL = o => ['trees', 'scatter'].includes(o?.userData?.kind),
- saveBR = () => localStorage.setItem('fs-brushes', JSON.stringify(BRUSHES.filter(x => x.custom || x.edited)));
-const same = (a, b) => JSON.stringify({ ...a, custom: 0, edited: 0 }) === JSON.stringify({ ...b, custom: 0, edited: 0 });
-let bsGui = null;
-function bsUI() {
- bsGui?.destroy();
- bsGui = null;
- const b = br(),
-  ft = $('bsFoot');
- ft.innerHTML = '';
- $('bsT').textContent = b.name;
- bsGui = new GUI({ container: $('bset') });
- const g = bsGui,
-  done = () => {
-   renderGrid();
-   optsUI();
-  },
-  bl = isBL(sel) && sel.userData.kind === b.kind ? sel : null;
- if (b.kind === 'place') {
-  placeGui(g, b);
-  g.onFinishChange(() => {
-   renderGrid();
-   if (curTool === 'place') startPlace(b.obj, structuredClone(b.p), b.rot ?? 0);
-  });
-  return;
- }
- const tip = g.addFolder('Brush tip');
- tip.add(b, 'size', 1, 80, 0.5).name('Size (m)');
- tip.add(b, 'hard', 0, 100, 1).name('Hardness %');
- if (b.kind === 'lake') lakeGui(tip, b);
- else if (b.kind === 'sculpt') {
-  tip.add(b, 'mode', ['raise', 'lower', 'smooth', 'flatten']).name('Mode');
-  tip.add(b, 'strength', 1, 100, 1).name('Strength %');
- } else {
-  b.flow ??= 14;
-  tip.add(b, 'spacing', 0.1, 40, 0.05).name('Spacing (m)');
-  tip.add(b, 'flow', 1, 60, 1).name('Flow (dabs/tick)');
-  const lk = g.addFolder(b.kind === 'trees' ? 'Trees' : 'Ground cover'),
-   d = KIND[b.kind].p;
-  LOOK[b.kind].forEach(k => (b[k] ??= d[k]));
-  if (b.kind === 'trees') {
-   lk.add(b, 'species', PRESETS).name('Species');
-   lk.add(b, 'scale', ...OLIM.trees.scale, 0.01).name('Tree size (1 = real)');
-   lk.add(b, 'vary', ...OLIM.trees.vary, 0.01).name('Size jitter');
-   lk.add(b, 'lean', ...OLIM.trees.lean, 0.5).name('Lean jitter °');
-   lk.add(b, 'twigs', ...OLIM.trees.twigs, 0.05).name('Twig density');
-   lk.add(b, 'snow', 0, 1, 0.01).name('Snow on branches');
-   lk.addColor(b, 'bark').name('Bark');
-   lk.add(b, 'leaves').name('Leaves');
-   lk.addColor(b, 'leaf').name('Leaf colour');
-  } else {
-   lk.add(b, 'type', ['dry grass', 'reeds', 'branches', 'rocks']).name('Type');
-   lk.add(b, 'scale', ...OLIM.scatter.scale, 0.05).name('Size');
-   lk.add(b, 'snow', 0, 1, 0.01).name('Snow cover');
-   lk.addColor(b, 'color').name('Colour');
-  }
-  if (bl) {
-   ft.append(
-    btn(
-     'Paint into layer',
-     () => {
-      B.paint = structuredClone(b);
-      setTool('brush');
-      tool.target = bl;
-     },
-     0,
-     'Next strokes add to the selected layer'
-    ),
-    btn(
-     'Apply to layer',
-     () => {
-      Object.assign(bl.userData.p, brushLook(b));
-      build(bl);
-      objPanel();
-      commit();
-     },
-     0,
-     "Give the selected layer this brush's look"
-    )
-   );
-  }
-  if (isBL(sel))
-   ft.append(
-    btn(
-     'From layer',
-     () => {
-      B.paint = brushFrom(sel);
-      renderBrushes('brush');
-      optsUI();
-     },
-     0,
-     "Load the selected layer's look into the brush"
-    )
-   );
- }
- g.onFinishChange(done);
-}
-const RNG = {
- count: [1, 300, 1],
- width: [0, 300, 1],
- depth: [0, 150, 1],
- seed: [1, 999, 1],
- scale: [0.1, 3, 0.01],
- vary: [...OLIM.trees.vary, 0.01],
- lean: [...OLIM.trees.lean, 0.5],
- twigs: [...OLIM.trees.twigs, 0.05],
- snow: [0, 1, 0.01],
- well: [0, 2, 0.01],
- height: [1, 2, 0.01],
- tone: [0, 1, 0.01]
-};
-const OPTS = {
-  kind: ['perched', 'flying'],
-  species: Object.keys(SPECIES),
-  preset: PRESETS,
-  type: ['dry grass', 'reeds', 'branches', 'rocks'],
-  coat: ['coat', 'long coat', 'dress'],
-  who: PEOPLE
- },
- NAMES = {
-  preset: 'Species',
-  count: 'Count',
-  width: 'Spread width',
-  depth: 'Spread depth',
-  vary: 'Size variation',
-  lean: 'Lean °',
-  twigs: 'Twig density',
-  snow: 'Snow',
-  well: 'Tree well & litter',
-  bark: 'Bark',
-  leaves: 'Leaves',
-  leaf: 'Leaf colour',
-  type: 'Type',
-  color: 'Colour',
-  height: 'Height',
-  pose: 'Pose',
-  coat: 'Clothing',
-  hat: 'Hat',
-  scarf: 'Scarf',
-  who: 'Person',
-  tone: 'Clothing darkness',
-  tint: 'Plumage tint',
-  alt: 'Altitude (m)',
-  t: 'Time t (s)'
- };
-function placeGui(g, b) {
- const rt = {
-   get r() {
-    return Math.round((b.rot ?? 0) / D2R);
-   },
-   set r(v) {
-    b.rot = v * D2R;
-   }
-  },
-  f = g.addFolder({ trees: 'Trees', scatter: 'Ground cover', person: 'Person', prop: 'Prop', birds: 'Birds' }[b.obj] ?? b.obj);
- for (const [k, v] of Object.entries(b.p)) {
-  if (k === 'pts') continue;
-  const n = NAMES[k] ?? k[0].toUpperCase() + k.slice(1),
-   op = k === 'pose' ? (b.obj === 'person' ? POSES : ['stand', 'walk', 'hand in hand']) : k === 'type' && b.obj === 'prop' ? PROPS : OPTS[k];
-  op
-   ? f.add(b.p, k, op).name(n)
-   : typeof v === 'boolean'
-     ? f.add(b.p, k).name(n)
-     : typeof v === 'string' && v[0] === '#'
-       ? f.addColor(b.p, k).name(n)
-       : typeof v === 'number'
-         ? f.add(b.p, k, ...(OLIM[b.obj]?.[k] ? [...OLIM[b.obj][k], 0.01] : (RNG[k] ?? [0, Math.max(1, v * 4), 0.01]))).name(n)
-         : 0;
- }
- f.add(rt, 'r', -180, 180, 1).name('Facing °');
-}
-function renderGrid() {
- const el = $('brushes');
- el.innerHTML = '';
- const list = BRUSHES.filter(b => catOf(b) === cat());
- if (applyMode())
-  return (
-   el.append(mk('div', { className: 'bgr' })),
-   BRUSHES.filter(b => b.kind === 'place' && b.obj === sel.userData.kind).forEach(b => {
-    const t = mk('div', { className: 'bt', title: 'Apply “' + b.name + '” to ' + sel.name }, [thumb(b), mk('span', { textContent: b.name })]);
-    t.onclick = () => {
-     Object.assign(sel.userData.p, structuredClone(b.p));
-     build(sel);
-     objPanel();
-     commit();
-    };
-    el.lastChild.append(t);
-   })
-  );
- // like Photoshop's brush panel: recently used strip on top, a name filter, then the presets in collapsible groups (yours, built-in)
- const tile = (b, sm) => {
-  const on = br().name === b.name,
-   t = mk(
-    'div',
-    {
-     className: 'bt' + (sm ? ' sm' : '') + (on ? ' on' : '') + (on && !same(b, br()) ? ' mod' : ''),
-     title: b.name + (b.custom ? ' (yours)' : '') + (sm ? '' : ' · double-click to rename')
-    },
-    [thumb(on ? br() : b), ...(sm ? [] : [mk('span', { textContent: b.name })])]
-   );
-  t.onclick = () => useBrush(b);
-  t.ondblclick = () => b.custom && renBR(b);
-  return t;
- };
- const rec = BRREC.map(n => list.find(b => b.name === n))
-   .filter(Boolean)
-   .slice(0, 8),
-  q = BRQ.toLowerCase(),
-  f = list.filter(b => b.name.toLowerCase().includes(q));
- if (rec.length)
-  el.append(
-   mk(
-    'div',
-    { className: 'brec' },
-    rec.map(b => tile(b, 1))
-   )
-  );
- const qi = mk('input', { className: 'bq', placeholder: 'Search brushes', value: BRQ });
- qi.oninput = () => {
-  BRQ = qi.value;
-  renderGrid();
-  const n = $('brushes').querySelector('.bq');
-  n.focus();
-  n.setSelectionRange(n.value.length, n.value.length);
- };
- el.append(qi);
- [
-  ['Yours', f.filter(b => b.custom)],
-  ['Built-in', f.filter(b => !b.custom)]
- ].forEach(([g, L]) => {
-  if (!L.length) return;
-  const h = mk('div', { className: 'bg' + (BRCL.has(g) ? ' cl' : ''), textContent: g + ' (' + L.length + ')' });
-  h.onclick = () => {
-   BRCL.has(g) ? BRCL.delete(g) : BRCL.add(g);
-   renderGrid();
-  };
-  el.append(h);
-  if (!BRCL.has(g))
-   el.append(
-    mk(
-     'div',
-     { className: 'bgr' },
-     L.map(b => tile(b))
-    )
-   );
- });
- if (!f.length) el.append(mk('div', { className: 'bg', textContent: 'No brush matches “' + BRQ + '”' }));
-}
-function renBR(b = BRUSHES.find(x => x.name === br().name)) {
- if (!b?.custom) return hint('Built-in presets keep their name: Save makes a copy you can rename');
- const n = prompt('Rename brush preset', b.name)?.trim();
- if (!n || n === b.name) return;
- if (BRUSHES.some(x => x.name === n)) return hint('A preset with that name exists');
- if (br().name === b.name) br().name = n;
- b.name = n;
- saveBR();
- renderBrushes('brush');
- optsUI();
-}
-function newBR(src = br(), ask = 'Name for the new brush preset') {
- let n = prompt(ask, src.name + ' 2')?.trim();
- if (!n) return;
- while (BRUSHES.some(x => x.name === n)) n += ' 2';
- const b = { ...structuredClone(src), name: n, custom: true };
- delete b.edited;
- BRUSHES.push(b);
- B[catOf(b)] = structuredClone(b);
- saveBR();
- if (!['brush', 'sculpt', 'place', 'lake'].includes(curTool) && !isBL(sel)) setTool({ sculpt: 'sculpt', place: 'place', lake: 'lake' }[b.kind] ?? 'brush');
- else (renderBrushes('brush'), optsUI());
- hint(`Saved brush “${n}”`);
-}
-let BRREC = lsArr('fs-brush-recent'),
- BRQ = '',
- BRCL = new Set(); // recently used brush names (newest first), search text, collapsed groups
-function useBrush(b) {
- BRREC = [b.name, ...BRREC.filter(n => n !== b.name)].slice(0, 24);
- localStorage.setItem('fs-brush-recent', JSON.stringify(BRREC));
- if (b.kind === 'place') {
-  B.place = structuredClone(b);
-  return setTool('place');
- }
- const tn = b.kind === 'sculpt' || b.kind === 'lake' ? b.kind : 'brush';
- B[tn === 'brush' ? 'paint' : tn] = structuredClone(b);
- if (curTool !== tn) setTool(tn);
- else {
-  if (tool) tool.target = null;
-  toolUI();
- }
-}
-function renderBrushes(which) {
- $('bFoot').style.display = which === 'people' ? 'none' : '';
- $('pBS').style.display = which === 'people' ? 'none' : '';
- if (which !== 'people') {
-  renderGrid();
-  ['bSave', 'bRen', 'bDel'].forEach(i => ($(i).style.display = applyMode() ? 'none' : ''));
-  if (applyMode()) return ($('pBS').style.display = 'none');
-  return bsUI();
- }
- const el = mk('div', { className: 'bgr' });
- $('brushes').replaceChildren(el);
- Object.entries(GROUPS).forEach(([name, members]) => {
-  const t = mk('div', { className: 'bt' + (PP.variant === name ? ' on' : ''), title: name }, [thumb({ name, members }), mk('span', { textContent: name })]);
-  t.onclick = () => {
-   PP.variant = name;
-   setTool('people');
-  };
-  el.append(t);
- });
-}
-$('bNew').onclick = () =>
- applyMode()
-  ? newBR({ name: sel.name, kind: 'place', obj: sel.userData.kind, p: structuredClone(sel.userData.p), rot: 0 }, 'Save the selected object as a preset')
-  : newBR();
-$('bSave').onclick = () => {
- const i = BRUSHES.findIndex(x => x.name === br().name);
- if (i < 0 || !BRUSHES[i].custom) return newBR(br(), 'Built-in preset: save your version as');
- BRUSHES[i] = { ...structuredClone(br()), custom: true };
- saveBR();
- renderGrid();
- hint(`Saved “${br().name}”`);
-};
-$('bRen').onclick = () => renBR();
-$('bDel').onclick = () => {
- const i = BRUSHES.findIndex(x => x.name === br().name);
- if (i < 0) return;
- const b = BRUSHES[i];
- if (!b.custom) {
-  const d = BRUSHES0.find(x => x.name === b.name);
-  B[catOf(b)] = structuredClone(d);
-  hint('Built-in preset reset to default');
- } else {
-  if (!confirm(`Delete brush preset “${b.name}”?`)) return;
-  BRUSHES.splice(i, 1);
-  saveBR();
-  const nx = BRUSHES.find(x => catOf(x) === catOf(b));
-  B[catOf(b)] = structuredClone(nx);
- }
- renderBrushes('brush');
- optsUI();
-};
-const TNAME = {
- move: 'Move',
- place: 'Place',
- people: 'People',
- brush: 'Forest brush',
- erase: 'Eraser',
- sculpt: 'Sculpt terrain',
- lake: 'Lake & ice',
- trail: 'Draw path',
- focus: 'Focus picker',
- cam: 'Camera'
-};
-function optsUI() {
- const t = curTool,
-  O = $('optL'),
-  add = (...e) => O.append(...e),
-  b = br(),
-  re = () => {
-   if (tool) tool.target = null;
-   renderBrushes(t === 'people' ? 'people' : 'brush');
-  };
- O.innerHTML = '';
- add(mk('span', { className: 'ti', innerHTML: document.querySelector(`#tools [data-t="${t}"]`).innerHTML + TNAME[t] }));
- if (t === 'move')
-  add(
-   grp(
-    ...[
-     ['translate', 'Move', 'G'],
-     ['rotate', 'Rotate', 'R'],
-     ['scale', 'Scale', 'S']
-    ].map(([m, l, k]) =>
-     btn(
-      l,
-      () => {
-       tc.setMode(m);
-       tc.showY = tc.camera !== tcam || m !== 'translate';
-       optsUI();
-      },
-      tc.mode === m,
-      k
-     )
-    )
-   ),
-   btn('Duplicate', () => dup(sel), 0, 'Ctrl J'),
-   btn(
-    'Delete',
-    () => {
-     del(sel);
-     commit();
-    },
-    0,
-    'Del'
-   ),
-   dim(sel ? 'Drag the gizmo, or use the Properties panel' : 'Click an object or a layer to select it')
-  );
- if (t === 'place') {
-  add(
-   choose(
-    'Preset',
-    { v: B.place.name },
-    'v',
-    BRUSHES.filter(x => x.kind === 'place').map(x => x.name),
-    v => useBrush(BRUSHES.find(x => x.name === v))
-   ),
-   ...(MODELS.size ? [choose('Model', { m: '' }, 'm', ['', ...MODELS.keys()], v => v && startPlace('model', { asset: v }, Math.PI))] : []),
-   dim('Click in any view · R turns it · V to stop')
-  );
- }
- if (t === 'people')
-  add(
-   choose('Arrangement', PP, 'variant', Object.keys(GROUPS), () => setTool('people')),
-   num('Size', PP, 'scale', ...OLIM.group.scale, 0.01, '×', () => setTool('people')),
-   num('Clothing darkness', PP, 'tone', 0, 1, 0.05, '', () => setTool('people')),
-   mk('span', { className: 'd', textContent: '|' }),
-   btn('Place one person…', async () => {
-    const s = await personPose(PP);
-    if (s) {
-     Object.assign(PP, s);
-     startPlace('person', { who: s.who, pose: s.pose, mirror: s.mirror, tone: s.tone }, Math.PI);
-    }
-   })
-  );
- if (t === 'brush' || t === 'sculpt' || (t === 'move' && painted(sel))) {
-  const ch = mk('button', { className: 'chip', title: 'Brush presets panel' }, [thumb(b, 48), b.name]);
-  if (t === 'move') return add(ch, btn('Paint more', startPaint), dim('Brush settings are in the right panel'));
-  ch.onclick = () => $('pBrush').classList.remove('closed');
-  add(
-   ch,
-   num('Size', b, 'size', 1, 80, 0.5, 'm', () => bsGui?.controllersRecursive().forEach(c => c.updateDisplay())),
-   num('Hardness', b, 'hard', 0, 100, 1, '%', re)
-  );
-  if (t === 'sculpt') add(choose('Mode', b, 'mode', ['raise', 'lower', 'smooth', 'flatten']), num('Strength', b, 'strength', 1, 100, 1, '%'));
-  else if (b.kind === 'trees')
-   add(
-    num('Spacing', b, 'spacing', 0.5, 40, 0.1, 'm', re),
-    choose('Species', b, 'species', PRESETS, re),
-    num('Tree size', b, 'scale', ...OLIM.trees.scale, 0.01, '', re),
-    num('Size jitter', b, 'vary', ...OLIM.trees.vary, 0.01, '', re)
-   );
-  else
-   add(
-    num('Spacing', b, 'spacing', 0.1, 10, 0.05, 'm', re),
-    choose('Type', b, 'type', ['dry grass', 'reeds', 'branches', 'rocks'], re),
-    num('Size', b, 'scale', ...OLIM.scatter.scale, 0.05, '×', re)
-   );
-  if (t === 'brush') add(btn('New group', re, 0, 'Next stroke starts a new layer'));
- }
- if (t === 'lake') lakeOpts(add, b);
- if (t === 'erase')
-  add(num('Size', B.paint, 'size', 1, 80, 0.5, 'm'), choose('Erase', ER, 'what', ['Trees & cover', 'Trees', 'Cover']), dim('Erases painted trees and cover'));
- if (t === 'trail') {
-  const k = tool?.k ?? DP.type,
-   chip = (c, l) =>
-    btn(
-     l,
-     () => {
-      DP.type = c;
-      if (tool?.type === 'draw' && !tool.target) {
-       tool.k = c;
-       drawPreview();
-      }
-      optsUI();
-     },
-     k === c
-    );
-  add(grp(chip('trail', 'Trail'), chip('fence', 'Fence'), chip('flight', 'Flight path')));
-  if (k === 'trail')
-   add(
-    num('Walkers', TRL, 'walkers', 1, 4, 1),
-    num('Stride', TRL, 'stride', ...OLIM.trail.stride, 0.01, 'm'),
-    num('Depth', TRL, 'depth', 0.02, 0.3, 0.005, 'm'),
-    num('Drag trench', TRL, 'drag', 0, 1, 0.01),
-    num('Wander', TRL, 'wander', ...OLIM.trail.wander, 0.01),
-    num('Age', TRL, 'age', 0, 1, 0.01)
-   );
-  if (k === 'fence')
-   add(
-    choose('Style', DP, 'style', FENCES),
-    num('Height', DP, 'height', ...OLIM.fence.height, 0.05, 'm'),
-    num('Post spacing', DP, 'spacing', ...OLIM.fence.spacing, 0.1, 'm')
-   );
-  if (k === 'flight')
-   add(
-    num('Height', DP, 'fly', 2, 300, 1, 'm', drawPreview),
-    btn(
-     'Loop',
-     () => {
-      DP.loop = !DP.loop;
-      optsUI();
-     },
-     DP.loop,
-     'Close the new flight path into a loop'
-    ),
-    dim('New points fly this high above the snow')
-   );
- }
- if (t === 'focus')
-  add(
-   dim('Click what should be sharp, in the camera view'),
-   choose('Aperture', S.cam, 'fStop', [1.4, 2, 2.8, 4, 5.6, 8, 11, 16, 22].map(String), v => {
-    S.cam.fStop = +v;
-    applyCam();
-    sync();
-    commit();
-   })
-  );
- if (t === 'cam')
-  add(
-   num('Focal', S.cam, 'focal', 14, 300, 1, 'mm', () => {
-    applyCam();
-    sync();
-   }),
-   num('Eye height', S.cam, 'eye', ...LIM.cam.eye, 0.01, 'm'),
-   btn('Walk', () => $('walk').click(), S.cam.walk, 'Keep the camera at eye height above the snow'),
-   btn(
-    'Guides',
-    () => {
-     $('guide').click();
-     optsUI();
-    },
-    guides
-   ),
-   dim('W A S D fly · Q E down/up · right-drag look · wheel zoom')
-  );
-}
-function toolUI() {
- document.querySelectorAll('#tools [data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === curTool));
- const pb =
-  ['brush', 'sculpt', 'place', 'lake'].includes(curTool) || (curTool === 'move' && (painted(sel) || placed(sel)))
-   ? 'brush'
-   : curTool === 'people'
-     ? 'people'
-     : null;
- $('pBS').style.display = pb === 'brush' && !applyMode() ? '' : 'none';
- $('pBrush').style.display = pb ? '' : 'none';
- if (pb) {
-  $('pBrushT').textContent =
-   pb === 'people'
-    ? 'People'
-    : applyMode()
-      ? 'Presets · click to apply to selection'
-      : ({ sculpt: 'Sculpt brushes', place: 'Place presets', lake: 'Lake & ice brushes' }[curTool] ?? 'Brushes');
-  renderBrushes(pb);
- }
- optsUI();
-}
 export function setTool(t) {
  ({
   move: endTool,
@@ -7978,7 +7137,7 @@ const canvasThumb = () =>
   thumbCb = () => {
    clearTimeout(to);
    try {
-    const c = Object.assign(document.createElement('canvas'), { width: 160, height: Math.max(1, ((160 * canvas.height) / canvas.width) | 0) });
+    const c = cvs(160, Math.max(1, ((160 * canvas.height) / canvas.width) | 0));
     c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height);
     r(c.toDataURL('image/jpeg', 0.7));
    } catch {

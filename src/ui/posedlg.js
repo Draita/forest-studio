@@ -1,10 +1,10 @@
 // Pose dialog, in the manner of a Photoshop filter dialog: library on the left, a big live preview, options and OK/Cancel
 // on the right. Enter = OK, Esc = Cancel, arrows walk the grid, double-click a pose = OK, drag the title bar to move it.
+import { mk } from '../lib/dom.js';
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { poseLib, drawPose } from '../gen/pose.js';
 
-const mk = (t, a = {}, kids = []) => { const e = Object.assign(document.createElement(t), a); e.append(...kids); return e; };
 let D = null, V = null, cur = null; // DOM (built once), 3D view, the open dialog
 
 function dom() {

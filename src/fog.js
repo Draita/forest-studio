@@ -1,4 +1,5 @@
 // ---------- fog / snowfall: height-falloff fog (editor TSL node + traced volumes), valley pockets, visibility, falling snow ----------
+import { cvs } from './lib/dom.js';
 import * as THREE from 'three/webgpu';
 import { mix, fog as tFog, uniform as tUni, float as tF, exp as tExp, positionView as tPV, texture as tTex, equirectUV, positionWorldDirection as tDir, smoothstep as tSmooth, positionWorld as tPW, cameraPosition as tCP, renderGroup } from 'three/tsl';
 import { FogVolumeNodeMaterial } from 'gpt/webgpu/materials/FogVolumeNodeMaterial.js';
@@ -92,7 +93,7 @@ export const flakeMat = new THREE.MeshStandardMaterial({
  side: THREE.DoubleSide,
  map: (() => {
   const N = 64,
-   c = Object.assign(document.createElement('canvas'), { width: N, height: N }),
+   c = cvs(N),
    x = c.getContext('2d'),
    id = x.createImageData(N, N);
   for (let j = 0; j < N; j++)

@@ -203,3 +203,7 @@ export function drawPose(cv, id, { mirror = false, yaw = .5, fg = '#e8e8e8', bg 
  x.fillStyle = fg; x.beginPath(); x.arc(hx + ux / ul * sc * .1, hy + uy / ul * sc * .1, sc * .12, 0, 7); x.fill();
  return cv;
 }
+// the stock figures, and old save names mapped onto them
+export const PEOPLE = ['woman', 'man', 'child'],
+ WHO0 = { claudia: 'woman', carla: 'woman', eric: 'man', winter: 'man' },
+ whoOf = w => WHO0[w] ?? (PEOPLE.includes(w) ? w : 'woman');
