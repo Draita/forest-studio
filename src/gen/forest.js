@@ -14,9 +14,12 @@
 import { mul, sstep } from '../lib/util.js';
 import { SKY, M, rg, ri, pk, f1 } from './moods.js';
 
-export const FOREST_OPT = { area: 300, trees: 1500, shape: 'rolling', water: 'none', mix: 'mixed', snow: 0.5, clearings: 0.4 };
+// mix: 'spruce' | 'mixed' | 'broadleaf' | 'birch' (the species follow the site), or 'custom' with weights { spruce, beech, hornbeam, birch, alder } in percent
+// riverW: metres (0 = by map size); frozen: 'auto' | 'yes' | 'no' (the river's ice); weather: 'auto' | 'clear' | 'mist' | 'fog' | 'snowfall'; sun: 'auto' | 'dawn' | 'morning' | 'midday' | 'dusk' | 'overcast'
+export const FOREST_OPT = { area: 300, trees: 1500, shape: 'rolling', water: 'none', mix: 'mixed', snow: 0.5, clearings: 0.4, riverW: 0, frozen: 'auto', weather: 'auto', sun: 'auto', weights: null };
+export const SPECIES = ['spruce', 'beech', 'hornbeam', 'birch', 'alder'];
 export const SHAPES = ['flat', 'rolling', 'round hill', 'ridge', 'valley', 'basin'];
-const SP = {
+export const SP = {
  spruce: { preset: 'Pine Large', real: 26, h: 30, d: [2.5, 4], name: 'Spruce' },
  beech: { preset: 'Beech Large', real: 28, h: 27, d: [4, 7], name: 'Beech' },
  hornbeam: { preset: 'Hornbeam Large', real: 18, h: 21, d: [3.8, 6], name: 'Hornbeam' },
@@ -31,7 +34,7 @@ const hs = (i, j, s) => {
  h = Math.imul(h ^ (h >>> 13), 1274126177);
  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
-const vn = (x, z, s = 0) => {
+export const vn = (x, z, s = 0) => {
  const i = Math.floor(x),
   j = Math.floor(z),
   u = x - i,
@@ -48,6 +51,8 @@ const norm = o => {
  O.trees = Math.round(cl(+O.trees || 0, 50, 6000));
  O.snow = cl(+O.snow, 0, 1);
  O.clearings = cl(+O.clearings, 0, 1);
+ O.riverW = +O.riverW ? cl(+O.riverW, 4, 14) : 0;
+ if (O.mix === 'custom' && !SPECIES.some(k => O.weights?.[k] > 0)) O.mix = 'spruce';
  return O;
 };
 // landform and water: the terrain section of the state
@@ -78,7 +83,9 @@ export function forestTerrain(seed, o = {}) {
  }
  const w = O.water;
  if (w === 'river' || w === 'both') {
-  Object.assign(t, { river: true, riverW: f1(A <= 150 ? rg(r, [4, 6]) : A <= 300 ? rg(r, [5, 8]) : rg(r, [7, 12]), 1), riverIce: r() < 0.7 });
+  const rw = f1(A <= 150 ? rg(r, [4, 6]) : A <= 300 ? rg(r, [5, 8]) : rg(r, [7, 12]), 1),
+   ice = r() < 0.7;
+  Object.assign(t, { river: true, riverW: O.riverW || rw, riverIce: O.frozen === 'yes' || (O.frozen !== 'no' && ice) });
  }
  if (w === 'lake' || w === 'both') {
   const R = Math.round(cl(A * rg(r, [0.07, 0.1]), 14, Math.min(90, A / 3.2))),
@@ -153,7 +160,9 @@ export function forest(seed, o = {}, env) {
   hhi = Math.max(hhi, q.h);
  }
  const mix = O.mix;
+const wt = O.weights;
  const CAT = {
+  custom: () => Object.fromEntries(SPECIES.map(k => [k, Math.max(0, +wt?.[k] || 0) / 100])),
   spruce: q => ({ spruce: 1, beech: 0.04, hornbeam: 0.02, birch: 0.12, alder: 0 }),
   mixed: q => ({ spruce: 0.35 + 0.6 * q.e + 0.5 * Math.min(1, q.s * 2.5) + 0.3 * q.nf, beech: 0.65 * (1 - q.e) + 0.1, hornbeam: 0.25 * (1 - q.e), birch: 0.15, alder: 0 }),
   broadleaf: q => ({ spruce: 0.06 + 0.15 * q.e, beech: 0.8 * (1 - q.e) + 0.25, hornbeam: 0.45, birch: 0.1, alder: 0 }),
@@ -464,7 +473,7 @@ export function forest(seed, o = {}, env) {
  }
  objs.push(...props);
  // ---- mood: a foggy grove for the dark woods, a thin mist for the light ones; the fog never thins below what hides the map edge
- const m = M[mix === 'spruce' || mix === 'mixed' ? 'foggy grove' : 'birch edge in thin mist'],
+ const m = M[mix === 'spruce' || mix === 'mixed' || (mix === 'custom' && wt.spruce >= 40) ? 'foggy grove' : 'birch edge in thin mist'],
   sky = SKY[m.sky],
   art = pk(r, m.art),
   s = {
@@ -475,7 +484,15 @@ export function forest(seed, o = {}, env) {
    cam: { focal: ri(r, [35, 50]), fStop: f1(rg(r, [4, 8]), 1), aspect: '3:2', af: false, focus: f1(foc, 1), eye: 1.7 },
    art: { preset: art }
   };
- if (O.snow > 0.85) s.snowfall = { on: true, count: ri(r, [5000, 9000]), size: f1(rg(r, [0.006, 0.009]), 4), area: ri(r, [35, 50]), streak: f1(rg(r, [0.1, 0.3])) };
+ // weather and time of day override the mood's fog and sun
+ const WX = { clear: [[0.004, 0.007], 1.7], mist: [[0.009, 0.013], 1], fog: [[0.022, 0.03], 0.6], snowfall: [[0.014, 0.02], 0.5] }[O.weather],
+  SUN = { dawn: [[3, 7], 0.5, '#ffd9bc'], morning: [[12, 17], 0.55, '#fff0dc'], midday: [[22, 27], 0.6, '#fff6e8'], dusk: [[2, 5], 0.45, '#ffc8a0'], overcast: [[18, 24], 0.08, '#fff3e2'] }[O.sun];
+ if (WX) {
+  s.fog.density = f1(rg(r, WX[0]), 4);
+  s.sun.intensity = f1(Math.min(2, s.sun.intensity * WX[1]));
+ }
+ if (SUN) Object.assign(s.sun, { elev: f1(rg(r, SUN[0]), 1), intensity: SUN[1], color: SUN[2] });
+ if (O.weather === 'snowfall' || (O.weather === 'auto' && O.snow > 0.85)) s.snowfall = { on: true, count: ri(r, [5000, 9000]), size: f1(rg(r, [0.006, 0.009]), 4), area: ri(r, [35, 50]), streak: f1(rg(r, [0.1, 0.3])) };
  // cam heights are relative to the ground (applyState adds H)
  return { u: 2, mood: 'random forest', s, cam: [f1(cx, 1), 1.7, f1(cz, 1), f1(cx + fx * 28, 1), 2.1, f1(cz + fz * 28, 1)], objs, info: { trees: P.length, props: props.length, scatter: [...SC.values()].reduce((a, v) => a + v.p.length, 0), layers: objs.filter(o => o[0] === 'trees').length } };
 }
