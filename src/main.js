@@ -2934,7 +2934,7 @@ export function dirty(k) {
    reset: () => pt.reset(),
    xf: () => pt.updateTransforms()
   })[k]();
-  if (tcl && ckey && cullKey() !== ckey) dirty('scene'); /* the culled set no longer matches the view / sun */
+  if (k !== 'scene' && tcl && ckey && cullKey() !== ckey) dirty('scene'); /* the culled set no longer matches the view / sun */
 }
 let gpuErr = 0,
  t0 = 0,
@@ -3976,7 +3976,14 @@ if (window.fs)
   applyState: (...a) => (hooks.shown?.(), applyState(...a)),
   growForest: (...a) => (hooks.shown?.(), growForest(...a)),
   setMode: (...a) => setMode(...a),
-  ptScene: () => ptScene()
+  ptScene: () => ptScene(),
+  grab: () => new Promise(r => (wantCap = c => c.toBlob(r, 'image/png'))),
+  snapNow: () => new Promise(r => compose(canvas, true).toBlob(r, 'image/png')),
+  edSnap: () =>
+   new Promise(r => {
+    wantCap = c => c.toBlob(r, 'image/png');
+    pass(pcam);
+   })
  });
 // ---------- io ----------
 export async function saveFile(name, blob) {
