@@ -680,11 +680,11 @@ export const BARK = {},
 await MeshoptSimplifier.ready;
 function lodRec(L, cp) {
  // R: the trace keeps full geometry, but twig cards past ~40 m (L.tb) go on a prefiltered-alpha twin (blurMat). V: editor raster may drop whole trees to voxel stand-ins (level 3) far out
- const fc = S.cam.focal / 35,
+ const fc = lodFC ?? S.cam.focal / 35, // zoom of the camera actually viewing (the editor camera is a 50° lens, not the render focal)
   f = fc * (L.k ?? 1),
   R = L.k && mode === 'render',
   V = cp && L.vox && mode === 'edit' && !live() && !VP.R && active !== tcam,
-  D = [(25 * f) ** 2, (80 * f) ** 2, V ? (160 * f) ** 2 : Infinity],
+  D = [(30 * f) ** 2, (110 * f) ** 2, V ? (240 * f) ** 2 : Infinity], // high and sky views see the whole stand past 80 m: simplified crowns and voxels read as grey fuzz there
   B = [[], [], [], []];
  L.par.updateWorldMatrix(true, false);
  const F = cp && lodF,
@@ -753,6 +753,7 @@ export function lodInst(par, geo, mat, M, thin, o) {
  lodKey = ''; // re-bucket from the view on the next frame: a new build otherwise stays all level 0 until the camera moves
 }
 let lodAt = 0,
+ lodFC = null,
  lodP = null,
  lodKey = '',
  lodQ = new THREE.Vector3(),
@@ -810,6 +811,7 @@ function traceCull(p, d, bs, sc) {
 // editor raster view: instances off screen (a widened frustum, so turning doesn't show pop-in before the next re-bucket) and > 25 m away (near ones still cast shadows into view) are skipped. Never in the trace, the top view or split view
 function applyLOD(cam) {
  const cp = cam.getWorldPosition(new THREE.Vector3());
+ lodFC = cam.isPerspectiveCamera ? Math.max(1, 0.3443 / Math.tan((cam.fov * Math.PI) / 360)) : null; // 1 = a 35 mm lens (37.8° vertical); long lenses keep detail further, wide ones no less than 35 mm
  lodP = cp.clone();
  cam.getWorldDirection(lodQ);
  lodF =
