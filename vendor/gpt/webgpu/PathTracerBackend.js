@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { StorageBufferAttribute, TimestampQuery } from 'three/webgpu';
 import { uniform } from 'three/tsl';
 import { ZeroOutKernel } from './compute/ZeroOutKernel.js';
-import { createAuxTarget, createOutputTarget, createSampleCountTarget } from './compute/targets.js';
+import { createAuxTarget, createOutputTarget, createSampleCountTarget, createVarianceTarget } from './compute/targets.js';
 import { AUX_LAYERS } from './nodes/auxiliary.wgsl.js';
 import {
 	PrimeSampleCountersKernel,
@@ -48,6 +48,14 @@ export class PathTracerBackend {
 		// stop taking samples once a pixel reaches this count. zero means no limit.
 		this.maxSamples = 0;
 
+		// Adaptive sampling (wavefront only): a pixel whose standard error, in display-referred luminance, is under this
+		// stops taking samples once it has "minAdaptiveSamples". zero turns it off.
+		this.noiseTarget = 0;
+		this.minAdaptiveSamples = 16;
+
+		// the next pass over the pixels takes the converged flags off, for a changed noise target
+		this.clearConverged = false;
+
 		// whether the kernels are compiling, during which nothing renders
 		this.compiling = false;
 
@@ -68,6 +76,7 @@ export class PathTracerBackend {
 
 		this.outputTarget = createOutputTarget( 'Output' );
 		this.sampleCountTarget = createSampleCountTarget( 'Sample Count' );
+		this.varianceTarget = createVarianceTarget( 'Variance' );
 
 		this.sampleCountClearKernel = new ZeroOutKernel().setWorkgroupSize( 8, 8, 1 );
 		this.outputTargetClearKernel = new ZeroOutKernel().setWorkgroupSize( 8, 8, 1 );
@@ -212,12 +221,15 @@ export class PathTracerBackend {
 
 		this.outputTarget.dispose();
 		this.sampleCountTarget.dispose();
+		this.varianceTarget.dispose();
 
 		this.outputTarget = this.outputTarget.clone();
 		this.sampleCountTarget = this.sampleCountTarget.clone();
+		this.varianceTarget = this.varianceTarget.clone();
 
 		this.outputTarget.setSize( w, h, this.outputTarget.depth );
 		this.sampleCountTarget.setSize( w, h );
+		this.varianceTarget.setSize( w, h, this.varianceTarget.depth );
 		this.auxTarget?.setSize( w, h, AUX_LAYERS );
 
 		this.reset();
@@ -470,6 +482,7 @@ export class PathTracerBackend {
 
 		this.outputTarget.dispose();
 		this.sampleCountTarget.dispose();
+		this.varianceTarget.dispose();
 		this.sampleCountClearKernel.dispose();
 		this.outputTargetClearKernel.dispose();
 		this.auxTargetClearKernel.dispose();

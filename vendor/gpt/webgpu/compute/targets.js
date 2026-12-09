@@ -31,6 +31,19 @@ export function createSampleCountTarget( name = '' ) {
 
 }
 
+// the per pixel running mean and sum of squared deviations (Welford) of the tone mapped luminance, one layer each,
+// which adaptive sampling reads the noise estimate from
+export function createVarianceTarget( name = '' ) {
+
+	const target = new StorageArrayTexture( 1, 1, 2 );
+	target.format = RedFormat;
+	target.type = FloatType;
+	target.name = name;
+	target.generateMipmaps = false;
+	return target;
+
+}
+
 // the denoiser's first hit albedo and normal, packed as halves into the layers. See "auxiliary.wgsl.js"
 export function createAuxTarget( name = '' ) {
 

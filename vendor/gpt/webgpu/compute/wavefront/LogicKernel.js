@@ -1,6 +1,6 @@
 import { StorageBufferAttribute } from 'three/webgpu';
 import { ComputeKernel } from '../ComputeKernel.js';
-import { createAuxTarget, createOutputTarget, createSampleCountTarget } from '../targets.js';
+import { createAuxTarget, createOutputTarget, createSampleCountTarget, createVarianceTarget } from '../targets.js';
 import { loadOutputFn, storeOutputFn } from '../../nodes/output.wgsl.js';
 import { blendAuxFn, AUX_LAYERS } from '../../nodes/auxiliary.wgsl.js';
 import { uniform, storage, textureStore, globalId } from 'three/tsl';
@@ -37,6 +37,9 @@ export class LogicKernel extends ComputeKernel {
 			outputTarget: textureStore( createOutputTarget() ).toReadWrite(),
 			sampleCountTarget: textureStore( createSampleCountTarget() ).toReadWrite(),
 
+			// the per pixel mean and squared deviations of the sample luminance, for adaptive sampling
+			varianceTarget: textureStore( createVarianceTarget() ).toReadWrite(),
+
 			// the per pixel first hit albedo and normal, as running means like the color
 			auxTarget: textureStore( createAuxTarget() ).toReadWrite(),
 
@@ -48,6 +51,7 @@ export class LogicKernel extends ComputeKernel {
 			transmissiveBackground: uniform( TRANSMISSIVE_BACKGROUND_OVERLAY ),
 			accumulateAux: uniform( 0, 'uint' ),
 			lowResMode: uniform( 0, 'uint' ),
+			adaptive: uniform( 0, 'uint' ),
 
 			rayDataStorage: storage( new StorageBufferAttribute( 1, 1 ), rayDataStruct ),
 			rayIntersectionsStorage: storage( new StorageBufferAttribute( 1, 1 ), intersectionResultStruct ),
@@ -81,6 +85,7 @@ export class LogicKernel extends ComputeKernel {
 				transmissiveBackground: u32,
 				accumulateAux: u32,
 				lowResMode: u32,
+				adaptive: u32,
 
 				globalId: vec3u
 			) -> void {
@@ -355,6 +360,29 @@ export class LogicKernel extends ComputeKernel {
 					let blendedColor = ${ weightedAlphaBlendFn }( prevColor, resultColor, 1.0 / f32( sampleCount ) );
 					textureStore( ${ params.sampleCountTarget }, indexUV, vec4( ${ SAMPLE_DISPATCHED_FLAG }u | sampleCount ) );
 					${ storeOutputFn }( ${ params.outputTarget }, colorIndex, blendedColor );
+
+					// Welford's running mean and squared deviations of the display-referred luminance, the noise estimate
+					// adaptive sampling retires pixels by
+					if ( adaptive != 0u ) {
+
+						let luminance = max( dot( resultColor.rgb, vec3f( 0.2126, 0.7152, 0.0722 ) ), 0.0 );
+						let value = pow( luminance / ( 1.0 + luminance ), 0.4545 );
+						var mean = 0.0;
+						var squares = 0.0;
+						if ( sampleCount > 1u ) {
+
+							mean = textureLoad( ${ params.varianceTarget }, indexUV, 0 ).r;
+							squares = textureLoad( ${ params.varianceTarget }, indexUV, 1 ).r;
+
+						}
+
+						let delta = value - mean;
+						mean += delta / f32( sampleCount );
+						squares += delta * ( value - mean );
+						textureStore( ${ params.varianceTarget }, indexUV, 0, vec4f( mean ) );
+						textureStore( ${ params.varianceTarget }, indexUV, 1, vec4f( squares ) );
+
+					}
 
 					// the auxiliary images are blended the same way, in the same row order
 					if ( accumulateAux != 0u ) {

@@ -420,6 +420,31 @@ export class WebGPUPathTracer extends EventDispatcher {
 	}
 
 	/**
+	 * Adaptive sampling (wavefront only): the standard error of a pixel's mean, in display-referred luminance, under
+	 * which it stops taking samples, once it has 16, so the rays go to the pixels still noisy. A pixel only retires
+	 * while its neighbours are about as quiet, so there are no blotch edges. Retired pixels count as finished, so
+	 * with a `maxSamples` the render completes when all are. `0` is off.
+	 * @type {number}
+	 * @default 0
+	 */
+	get noiseTarget() {
+
+		return this._pathTracer.noiseTarget;
+
+	}
+
+	set noiseTarget( v ) {
+
+		const pt = this._pathTracer;
+		if ( pt.noiseTarget === v ) return;
+		pt.clearConverged = pt.noiseTarget > 0; /* nothing to reopen when it was off */
+		pt.noiseTarget = v;
+		this._denoiser?.reset();
+		this._lastSampleCounts.finished = 0;
+
+	}
+
+	/**
 	 * Whether every pixel has reached {@link WebGPUPathTracer#maxSamples} and an attached denoiser
 	 * has finished, as of the last measurement. Always false while rendering indefinitely.
 	 * @type {boolean}
@@ -644,11 +669,12 @@ export class WebGPUPathTracer extends EventDispatcher {
 	 */
 	useMegakernel( value ) {
 
-		const maxSamples = this._pathTracer.maxSamples;
+		const { maxSamples, noiseTarget } = this._pathTracer;
 
 		this._pathTracer.dispose();
 		this._pathTracer = value ? new MegaKernelPathTracer( this._renderer ) : new WaveFrontPathTracer( this._renderer );
 		this._pathTracer.maxSamples = maxSamples;
+		this._pathTracer.noiseTarget = noiseTarget;
 		this._timingCount = 0;
 		this._pathTracer.setBVHData( this._bvhData );
 		this._pathTracer.setLightsInfo( this._lightsInfo );
