@@ -176,8 +176,8 @@ const waterMat = new THREE.MeshPhysicalMaterial({ roughness: .02, ior: 1.33, met
 // render only (raster keeps the opaque lakeCol look): white transmissive surface, colour only from volume absorption (dark teal-brown, 5 m), so the silt bed shows in the
 // shallows and depth goes dark. DoubleSide: the tracer must see the plane from below to leave the volume. after Infinigen (Princeton, BSD-3)
 waterMat.attenuationColor.setHSL(.47, .45, .28); // 5 m: dark peaty water, the bed fades within a metre or two
-// the tracer samples the ripple map unfiltered (no mips), so far off the full-strength ripples tilt grazing reflections by degrees: tree crowns smeared into blobs while trunks stayed sharp. Traced: ripples at 6%, roughness 30% (grazing GGX lobes stretch vertically too)
-const waterPT = on => { const w = waterMat, t = on ? 1 : 0; Object.assign(w, { map: on ? null : lakeCol, thickness: t, attenuationDistance: on ? 5 : Infinity }); w.color.setScalar(on ? 1 : w.userData.c); w.normalScale.setScalar((w.userData.ns ?? .02) * (on ? .06 : 1)); w.roughness = (w.userData.r ?? .02) * (on ? .3 : 1); if (w.transmission !== t) { w.transmission = t; w.needsUpdate = true; } };
+// the tracer samples the ripple map unfiltered (no mips), so far off the full-strength ripples tilt grazing reflections by degrees: tree crowns smeared into blobs while trunks stayed sharp. Traced: ripples at 1.5%, roughness 10% (grazing GGX lobes stretch vertically too): even 6% jittered reflected rays ~25 cm at 100 m, dissolving twig crowns into haze
+const waterPT = on => { const w = waterMat, t = on ? 1 : 0; Object.assign(w, { map: on ? null : lakeCol, thickness: t, attenuationDistance: on ? 5 : Infinity }); w.color.setScalar(on ? 1 : w.userData.c); w.normalScale.setScalar((w.userData.ns ?? .02) * (on ? .015 : 1)); w.roughness = (w.userData.r ?? .02) * (on ? .1 : 1); if (w.transmission !== t) { w.transmission = t; w.needsUpdate = true; } };
 const bedMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9 }), TMAT = [snowMat, bedMat]; // lake bed (no snow glints under water)
 const terrain = new THREE.Mesh(new THREE.BufferGeometry(), TMAT), water = new THREE.Mesh(new THREE.BufferGeometry(), waterMat);
 terrain.receiveShadow = water.receiveShadow = true; scene.add(terrain, water);
@@ -339,21 +339,21 @@ function buildShore(T) {
  const r = mul(T.seed * 3 + 1), R = T.lakeR, n2 = createNoise2D(r), we = (a, f, o = 0) => n2(Math.cos(a) * f + o, Math.sin(a) * f - o), X = (a, d) => T.lakeX + Math.cos(a) * d, Z = (a, d) => T.lakeZ + Math.sin(a) * d, K = 720;
  const edge = a => { let d = R * .7; while (d < R * 1.8 && Ht(X(a, d), Z(a, d)) <= -.8) d += .5; d -= .5; while (d < R * 1.8 && Ht(X(a, d), Z(a, d)) <= -.8) d += .04; return d; }; // coarse march, then 4 cm
  const E = Float32Array.from({ length: K + 1 }, (_, k) => edge(k / K * 6.283)), Ea = a => { const f = ((a / 6.283) % 1 + 1) % 1 * K, k = f | 0; return E[k] + (E[k + 1] - E[k]) * (f - k); };
- // fine bank skirt over E-5 .. E+14 m (~.3 m × .15-1.8 m cells): the 3 m grid drew the bank as straight-edged wedges. Redrawn from H at full detail, shifted into coves / points (sh, ±1.8 m, ~10-25 m apart),
+ // fine bank skirt over E-5 .. E+14 m (~.3 m × .15-1.8 m cells): the 3 m grid drew the bank as straight-edged wedges. Redrawn from H at full detail, shifted into coves / points (sh, ±3 m, ~10-30 m apart),
  // plus crumbly lumps at the waterline, small wind drifts and dm relief; blended back into the grid at both edges. Grid vertices a full cell inside sink 1.5 m (SINK, in carve), Ht reads the skirt (BANK)
  const E0 = E.slice(), E0a = a => { const f = ((a / 6.283) % 1 + 1) % 1 * K, k = f | 0; return E0[k] + (E0[k + 1] - E0[k]) * (f - k); }, wc = Math.cos(.52), ws = Math.sin(.52);
- const kk = s => sstep(-5, -1.5, s) * sstep(14, 9, s), sh = a => Math.tanh((we(a, R * .22, 21) * .6 + we(a, R * .6, 7) * .4) * 1.6) * 1.8; // smooth (no clamp, no ~5 m term): shifting a steep bank faster than this cut angular cliffs with straight edges
+ const kk = s => sstep(-5, -1.5, s) * sstep(14, 9, s), sh = a => Math.tanh((we(a, R / 16, 21) * .65 + we(a, R / 6, 7) * .35) * 1.6) * 3; // points / bays ±3 m, features ~16 / 6 m of arc (we(a, f): noise unit = R / f m) (water disc reaches 1.22 R); smooth (no clamp, no ~5 m term): shifting a steep bank faster than this cut angular cliffs with straight edges
  const hb = (x, z) => { const dx = x - T.lakeX, dz = z - T.lakeZ, r0 = Math.hypot(dx, dz), a = Math.atan2(dz, dx), s = r0 - E0a(a); if (!(s >= -5 && s <= 14)) return null;
   const w = kk(s), q = (r0 - sh(a) * w) / r0, sb = s - sh(a) * w, up = sstep(-.3, .5, sb), ru = x * wc + z * ws, rv = z * wc - x * ws, g = Hg(x, z);
-  const lump = Math.max(0, n2(x * 1.1 + 40, z * 1.1) * .75 + n2(x * 2.6, z * 2.6 - 9) * .25) ** 1.5 * .32 * sstep(3.5, .8, sb), drift = (1 - Math.abs(n2(ru / 2.5 + 7, rv / 8))) ** 3 * .22 * sstep(.8, 3, sb), fine = n2(x * 2.2 - 30, z * 2.2) * .035 + n2(x * 5.5, z * 5.5 + 60) * .015 + n2(x * .6 + 13, z * .6) * .12;
-  // snow lip: a step 2-45 cm up just above the waterline, height wandering at 1-10 m, bitten out where blocks broke off; the dark wet strip drapes its face
-  const lh = (.05 + .4 * sstep(-.35, .6, n2(x * .3 + 5, z * .3 - 8) * .7 + n2(x * 1.1, z * 1.1 + 21) * .3)) * (1 - .9 * sstep(.25, .5, n2(x * .9 - 44, z * .9))), lip = lh * sstep(.1, .45, sb) * (1 - .6 * sstep(.6, 2.5, sb));
+  const lump = (n2(x * .7 + 40, z * .7) * .5 + .5) ** 2 * .28 * sstep(3.5, .8, sb), drift = (1 - n2(ru / 2.5 + 7, rv / 8) ** 2) ** 3 * .2 * sstep(.8, 3, sb), fine = n2(x * 2.2 - 30, z * 2.2) * .03 + n2(x * .6 + 13, z * .6) * .12; // all rounded (no max / abs creases), nothing finer than ~1.5 m: the rows can't hold it without facets
+  // snow lip: a rounded roll (~.8 m wide) just above the waterline, 3-30 cm, height wandering at 3-10 m, slumped low in places; never a riser
+  const lh = (.03 + .27 * sstep(-.35, .6, n2(x * .3 + 5, z * .3 - 8) * .7 + n2(x * .7, z * .7 + 21) * .3)) * (1 - .8 * sstep(-.1, .6, n2(x * .4 - 44, z * .4))), lip = lh * Math.exp(-(((sb - .55) / .4) ** 2));
   HF = true; const Hr = (ox, oz) => H(T.lakeX + dx * q + ox, T.lakeZ + dz * q + oz), hf = Hr(0, 0), sl = Math.hypot(Hr(.6, 0) - Hr(-.6, 0), Hr(0, .6) - Hr(0, -.6)) / 1.2; HF = false;
-  const cru = (n2(x * 1.7 - 13, z * 1.7 + 5) * .6 + Math.max(0, n2(x * .8 + 3, z * .8 - 50)) * .7 + n2(x * 4.5, z * 4.5 - 2) * .2) * .38 * sstep(.2, .7, sl); // steep banks slump and crumble (±40 cm at 1-4 m): no smooth wedge with a ruler crest
+  const cru = (n2(x * .5 - 13, z * .5 + 5) * .65 + n2(x * 1.1 + 3, z * 1.1 - 50) * .35) * .3 * sstep(.2, .7, sl); // steep banks slump (±30 cm, rounded, 3-6 m): breaks the ruler crest without facets
   return g + (hf + up * (lump + drift + fine + cru) + lip - g) * w; };
- { const KS = Math.min(2400, Math.ceil(6.283 * R / .3)), SR = [-5, -3.6, -2.5, -1.7, -1.1, -.7, -.4, -.2, -.05, .1, .25, .4, .55, .7, .9, 1.1, 1.35, 1.6, 1.9, 2.25, 2.65, 3.1, 3.6, 4.2, 4.9, 5.7, 6.6, 7.6, 8.7, 9.9, 11.2, 12.6, 14], M = SR.length, P = new Float32Array(KS * M * 3), C = new Float32Array(KS * M * 3), U = new Float32Array(KS * M * 2), I = new Uint32Array(KS * (M - 1) * 6);
+ { const KS = Math.min(2400, Math.ceil(6.283 * R / .3)), SR = [-5, -3.6, -2.5, -1.7, -1.1, -.7, -.4, -.2, -.05, ...Array.from({ length: 11 }, (_, i) => .1 + i * .15), ...Array.from({ length: 8 }, (_, i) => 1.9 + i * .3), ...Array.from({ length: 20 }, (_, i) => 4.5 + i * .5)], M = SR.length, P = new Float32Array(KS * M * 3), C = new Float32Array(KS * M * 3), U = new Float32Array(KS * M * 2), I = new Uint32Array(KS * (M - 1) * 6);
   for (let k = 0; k < KS; k++) { const a = k / KS * 6.283, e = E0a(a), h0 = sh(a); SR.forEach((s, j) => { const d = e + s + h0 * kk(s), x = X(a, d), z = Z(a, d), o = k * M + j; P.set([x, 0, z], o * 3); U.set([.5 + x / 900, .5 - z / 900], o * 2); }); }
-  BANK = hb; for (let o = 0; o < KS * M; o++) { const x = P[o * 3], z = P[o * 3 + 2], c = tCol(x, z, P[o * 3 + 1] = Ht(x, z)), s = SR[o % M], e = sstep(.5, .65, n2(x * .45 + 70, z * .45) * .7 + n2(x * 2, z * 2 - 33) * .3) * sstep(-.1, .2, s) * sstep(2.2, .6, s), k = 1 - .1 * sstep(-.3, .8, n2(x * .12 - 9, z * .12 + 4));
+  BANK = hb; for (let o = 0; o < KS * M; o++) { const x = P[o * 3], z = P[o * 3 + 2], c = tCol(x, z, P[o * 3 + 1] = Ht(x, z)), s = SR[o % M], e = sstep(.45, .65, n2(x * .45 + 70, z * .45) * .7 + n2(x * 2, z * 2 - 33) * .3) * sstep(.1, .45, n2(x * .07 - 3, z * .07 + 8)) * sstep(-.1, .2, s) * sstep(2.2, .6, s), k = 1 - .1 * sstep(-.3, .8, n2(x * .12 - 9, z * .12 + 4));
    C.set(c.map((v, i) => (v * k) + ([.07, .062, .05][i] - v * k) * e), o * 3); } // tint from the skirt's own height (silt only under water), broad tonal patches, earth showing through near the water
   for (let k = 0, n = 0; k < KS; k++) for (let j = 0; j < M - 1; j++) { const p = k * M + j, q = (k + 1) % KS * M + j; I.set([p, q, p + 1, p + 1, q, q + 1], n); n += 6; }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('color', new THREE.BufferAttribute(C, 3)); g.setAttribute('uv', new THREE.BufferAttribute(U, 2)); g.setIndex(new THREE.BufferAttribute(I, 1)); g.computeVertexNormals(); const Nn = g.attributes.normal.array; for (let o = 0; o < KS * M; o++) { const f = .7 + .3 * sstep(.35, .85, Nn[o * 3 + 1]); for (let i = 0; i < 3; i++) C[o * 3 + i] *= f; } // steep faces (lip, lumps) a shade greyer
@@ -366,7 +366,7 @@ function buildShore(T) {
  if (rp.length) scatterInto(shore, 'reeds', '#c9a46a', 0, T.seed, rp);
  // clutter in irregular clusters (1 to k+1 per cluster, cluster count from the shore length): rocks half-buried at the waterline, dry tufts and fallen branches on the bank, some branches trailing into the water
  const clus = (G, k, d0, d1, s0, s1) => { const p = []; for (let g = 0; g < G; g++) { const a0 = r() * 6.283, n = 1 + r() ** 2 * k | 0; for (let m = 0; m < n; m++) { const a = a0 + (r() - .5) * (1 + n * .7) / Ea(a0), d = Ea(a) + d0 + r() * (d1 - d0); p.push([X(a, d), Z(a, d), s0 + r() ** 2 * (s1 - s0)]); } } return p; }, G = Math.max(2, Math.round(R / 5));
- scatterInto(shore, 'rocks', '#d2cdc4', .85, T.seed + 11, clus(G * 2, 6, -.8, .6, .2, .75).map(p => [...p, p[2] * .3])); // mid-grey under the dark scan, snow-capped, small, a third buried scatterInto(shore, 'dry grass', '#a08a62', .5, T.seed + 13, clus(G * 3, 10, .2, 3, .8, 1.5)); // dense / big enough to read at 40-80 m scatterInto(shore, 'branches', '#6b5a48', .4, T.seed + 17, clus(G, 3, -.5, 2.5, .6, 1.2));
+ scatterInto(shore, 'rocks', '#d2cdc4', .85, T.seed + 11, clus(G, 9, -2, 3.5, .15, 1.1).map(p => [...p, p[2] * .3])); // mid-grey under the dark scan, snow-capped, small, a third buried scatterInto(shore, 'dry grass', '#a08a62', .5, T.seed + 13, clus(G * 2, 16, -.2, 6, .5, 1.7)); // fewer, bigger, deeper clusters: gaps between, some up the bank / in the water, mixed sizes // dense / big enough to read at 40-80 m scatterInto(shore, 'branches', '#6b5a48', .4, T.seed + 17, clus(G, 3, -.5, 2.5, .6, 1.2));
  // bank bands draped on the terrain, rows of [radial offset from E, lift, colour] per angle. Wet strip (wd wide, wider in the low spots) from under the water up the bank: the
  // dark contact line the reflection needs. It drapes the skirt's snow lip face
  const band = (f, mat) => { const P = [], C = [], U = [], I = []; let M = 0;
@@ -407,10 +407,10 @@ function buildShore(T) {
   const wh = sstep(.15, .65, n2(u * 5 + 3, v * 5) * .7 + n2(u * 17, v * 17 - 8) * .3), dk = kd[o] / 255, fp = kd[o + 1] / 255, bb = sstep(.72, .9, n2(u * 140, v * 140)) * sstep(.2, .6, n2(u * 5 + 20, v * 5)) * .35, fr = sstep(.15, .7, n2(u * 14 + 31, v * 14 - 17) * .75 + n2(u * 48 - 5, v * 48) * .25);
   let c = L(L(L(L([46 + 72 * wh, 52 + 74 * wh, 56 + 76 * wh], [96, 102, 108], fr * .3), [150, 158, 166], Math.max(fp * .55, bb) * (1 - wh)), [14, 17, 19], dk * (.75 + .25 * wh)), [44, 50, 54], rim * .75), ro = .11 + .03 * n2(u * 40, v * 40) + .25 * wh + .35 * fr * (.4 + .6 * wh) + .15 * dk; ro += (.4 - ro) * rim;
   // drifted snow, world-space and non-repeating: domain-warped, wind-stretched (3:1) fields at four scales set the cover; soft ~1 m edges thin into a streaky dusting drawn out along the wind (.52 rad, as the terrain drifts); more toward the bank and with more ice
-  const ru = u * cw + v * sw, rv = v * cw - u * sw, pu = ru + n2(u * 4 + 11, v * 4 - 7) * .07, pv = rv + n2(u * 4 - 31, v * 4 + 5) * .07, tt = .62 - .55 * sstep(qi, 1, q) * T.ice - .2 * T.ice;
-  const dr = n2(pu * 4, pv * 12) * .45 + n2(pu * 11 + 7, pv * 33) * .28 + n2(u * 2.2 + 60, v * 2.2) * .35 + n2(pu * 30 - 3, pv * 90) * .1, sk = sstep(-.3, .7, n2(pu * 40 + 17, pv * 170)), g = n2(pu * 60, pv * 150) * 6;
+  const ru = u * cw + v * sw, rv = v * cw - u * sw, pu = ru + n2(u * 4 + 11, v * 4 - 7) * .07, pv = rv + n2(u * 4 - 31, v * 4 + 5) * .07, tt = .72 - .5 * sstep(qi, 1, q) * T.ice - .2 * T.ice;
+  const dr = n2(pu * 4, pv * 8) * .45 + n2(pu * 11 + 7, pv * 22) * .28 + n2(u * 2.2 + 60, v * 2.2) * .35 + n2(pu * 30 - 3, pv * 90) * .1, sk = sstep(-.3, .7, n2(pu * 40 + 17, pv * 170)), g = n2(pu * 60, pv * 150) * 6;
   const sn = Math.max(sstep(tt, tt + .2, dr) * (.8 + .2 * sk), sstep(tt - .22, tt + .02, dr) * (.08 + .3 * sk), es * (1 - .8 * rim) * (.45 + .55 * sk) * sstep(-.6, .3, n2(pu * 9 + 3, pv * 27)));
-  c = L(L(c, [240, 243, 247], dk * sstep(.05, .3, sn) * (1 - sstep(.6, .9, sn)) * .8), [236 + g, 239 + g, 244 + g], sn); ro += (.85 - ro) * sn; // snow caught in the cracks: white lines at drift edges
+  c = L(L(c, [240, 243, 247], dk * sstep(.05, .3, sn) * (1 - sstep(.6, .9, sn)) * .8), [214 + g, 220 + g, 228 + g], sn * (.75 + .25 * sk)); ro += (.85 - ro) * sn; // snow caught in the cracks: white lines at drift edges
   ci.data.set([...c, 255 * al], o); cr.data.set([0, ro * 255, 0, 255], o);
   HI[j * N + i] = al * (.07 - .035 * rim) + sn * (.1 + .05 * sk) + g * .002 + n2(u * 420, v * 420) * .005; // m: slabs ~7 cm with a sagging wet rim, snow piled on them, dm grain
  }
@@ -419,7 +419,10 @@ function buildShore(T) {
  const NC = cv(), nd = NC.getContext('2d').createImageData(N, N), tl = Ro * 2 / N * 2; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const p = j * N + i, gx = (HI[p - (i > 0)] - HI[p + (i < N - 1)]) / tl, gy = (HI[p + N * (j < N - 1)] - HI[p - N * (j > 0)]) / tl, l = Math.hypot(gx, gy, 1); nd.data.set([(gx / l * .5 + .5) * 255, (gy / l * .5 + .5) * 255, (.5 / l + .5) * 255, 255], p * 4); }
  NC.getContext('2d').putImageData(nd, 0, 0); const nx = new THREE.CanvasTexture(NC); nx.colorSpace = THREE.NoColorSpace; nx.anisotropy = 8;
  const ice = new THREE.Mesh(new THREE.PlaneGeometry(Ro * 2, Ro * 2).rotateX(-Math.PI / 2), new THREE.MeshPhysicalMaterial({ map: tx, roughnessMap: rx, roughness: 1, ior: 1.31, normalMap: nx, normalScale: new THREE.Vector2(1, 1), alphaHash: true, transparent: true, polygonOffset: true, polygonOffsetFactor: -2, ...TEX.ice })); // transparent: the tracer's stochastic alpha
- ice.position.set(T.lakeX, -.77, T.lakeZ); ice.receiveShadow = true; shore.add(ice);
+ ice.position.set(T.lakeX, -.73, T.lakeZ); ice.receiveShadow = true; shore.add(ice);
+ // thickness: the same outline 6 cm lower in dark wet blue-grey, so every floe and hole edge shows a side face and a wet edge where it meets the water
+ { const sc = cv(), sx = sc.getContext('2d'), sd = sx.createImageData(N, N), D = sd.data, A = ci.data; for (let p = 0; p < N * N * 4; p += 4) { D[p] = 34; D[p + 1] = 42; D[p + 2] = 48; D[p + 3] = A[p + 3]; } sx.putImageData(sd, 0, 0); const st = new THREE.CanvasTexture(sc); st.colorSpace = THREE.SRGBColorSpace; st.anisotropy = 8;
+  const sm = new THREE.Mesh(ice.geometry, new THREE.MeshPhysicalMaterial({ map: st, roughness: .12, ior: 1.31, alphaHash: true, transparent: true, polygonOffset: true, polygonOffsetFactor: -1 })); sm.position.set(T.lakeX, -.79, T.lakeZ); shore.add(sm); }
  const gp = [], n0 = shore.children.length; for (let k = 0; k < 60 * T.ice && gp.length < 50; k++) { const a = r() * 6.283, d = Ea(a) * (.86 + r() * .11), x = X(a, d), z = Z(a, d), h = H(x, z); if (h > -1.03 && h < -.95) gp.push([x, z, .7 + r() * .6]); }
  if (gp.length) { scatterInto(shore, 'dry grass', '#9a8662', .6, T.seed + 5, gp); shore.children.slice(n0).forEach(c => c.position.y = .23); } // dry tufts rooted on the -1 shelf, lifted to poke through the ice
 }
@@ -910,7 +913,7 @@ function dirty(k) {
 }
 let t0 = 0, stage = '', liveWas = false;
 function ensurePT() {
- if (pt) return; pt = new WebGPUPathTracer(renderer); pt.setBVHWorker(GenerateMeshBVHWorker); pt.dynamicLowRes = true; pt.minSamples = 1; setDenoise();
+ if (pt) return; pt = new WebGPUPathTracer(renderer); pt.setBVHWorker(GenerateMeshBVHWorker); pt.dynamicLowRes = true; pt.minSamples = 1; pt.maxTransparentBounces = 48; // alpha depth is counted over the whole path (15 by default): a ray through a twig crown, worse after the water bounce, ran out and died setDenoise();
  pt.addEventListener('progress', e => { stage = e.stage === 'rendering' ? '' : `${e.stage}… ${Math.round((e.progress || 0) * 100)}%`; });
 }
 function liveSync() { // enter / leave the traced edit preview when the toggle, the view or the mode changes
@@ -1144,11 +1147,12 @@ function grainMap(src, w, h, out = document.createElement('canvas')) {
  const x = out.getContext('2d'), id = x.createImageData(w, h), d = id.data, r = Math.random, cw = (w >> 1) + 1, co = Float32Array.from({ length: cw * ((h >> 1) + 1) }, () => r() + r() - 1);
  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
   const q = (Math.min(sh - 1, j / s | 0) * sw + Math.min(sw - 1, i / s | 0)) * 4, l = (L[q] * .2126 + L[q + 1] * .7152 + L[q + 2] * .0722) / 255;
-  const g = (r() + r() + r() - 1.5) * .9 + co[(j >> 1) * cw + (i >> 1)] * .25, v = 128 + g * 120 * (.3 + .7 * Math.min(1, 1.6 * (1 - l) ** 1.2)), o = (j * w + i) * 4;
+  const g = (r() + r() + r() - 1.5) * .9 + co[(j >> 1) * cw + (i >> 1)] * .12, v = 128 + g * 120 * (.08 + .92 * Math.min(1, 3.5 * l * (1 - l) ** 1.5)), o = (j * w + i) * 4;
   d[o] = d[o + 1] = d[o + 2] = v; d[o + 3] = 255;
  }
  x.putImageData(id, 0, 0); return out;
 }
+// grain peaks in the mid-tones and nearly vanishes in bright fog and snow, as on real film (speckle over pale mist reads as render noise)
 // grain + halation are rebuilt from the shown frame every 1.5 s, so they sit on top of the denoised image (luminance-only grain, 1 grain ≈ 1 px up to 2400 px)
 let gT = -1e9; const grainTick = t => { const F = film(S.art); if (!(F.g || F.l) || !(mode === 'render' || S.art.inEditor) || t - gT < 1500) return; gT = t; const k = Math.min(1, 2400 / Math.max(canvas.width, canvas.height)); if (F.g) grainMap(canvas, canvas.width * k | 0, canvas.height * k | 0, $('grain')); if (F.l) lensMap(canvas, canvas.width, canvas.height, $('bloom')); };
 function setDenoise() {
