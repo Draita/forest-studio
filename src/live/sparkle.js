@@ -1,0 +1,65 @@
+/* Snow sparkle: geometric specular AA plus stochastic glints for TSL materials.
+ * Opt-in. Nothing in the app imports this yet.
+ * roughnessAA: screen-space normal-variance widening of roughness, reimplemented from
+ *   Tokuyoshi & Kaplanyan 2019, "Improved Geometric Specular Antialiasing" (I3D), which builds
+ *   on Kaplanyan et al. 2016, "Filtering Distributions of Normals for Shading Antialiasing" (HPG).
+ * glint: per-cell random microfacet normal on a world-space grid (~3 mm cells), a discrete
+ *   stochastic microfacet idea after Jakob et al. 2014, "Discrete Stochastic Microfacet Models".
+ *   Pure function of world position: no time, no Math.random, so it is stable frame to frame.
+ */
+import {
+  Fn, float, vec3, dFdx, dFdy, normalView, normalWorld, positionWorld, cameraPosition,
+  normalize, reflect, dot, pow, clamp, min, floor, fract, select
+} from 'three/tsl';
+
+const SIGMA2 = 0.5;   /* variance scale, Tokuyoshi & Kaplanyan 2019 */
+const KAPPA = 0.18;   /* kernel roughness clamp */
+const CELLS = 300;    /* grid cells per metre: 1/300 m = 3.3 mm */
+const SHARP = 300;    /* exponent of the sun lobe on the micro normal */
+
+/* Hoskins hash (Dave Hoskins, "Hash without Sine"), vec3 -> [0,1) */
+export const hash13 = Fn(([p]) => {
+  const p3 = fract(p.mul(vec3(0.1031, 0.103, 0.0973)));
+  const q = p3.add(dot(p3, p3.zyx.add(31.32)));
+  return fract(q.x.add(q.y).mul(q.z));
+});
+
+/* Specular AA: widen alpha^2 by the screen-space normal variance. Returns roughness. */
+export const roughnessAA = Fn(({ roughness, normal }) => {
+  const dnx = dFdx(normal);
+  const dny = dFdy(normal);
+  const variance = dot(dnx, dnx).add(dot(dny, dny)).mul(SIGMA2);
+  const kernel = min(variance.mul(2), KAPPA);
+  const alpha = roughness.mul(roughness);
+  const alpha2 = clamp(alpha.mul(alpha).add(kernel), 0, 1);
+  return pow(alpha2, 0.25);
+});
+
+/* Stochastic snow glint: scalar intensity, 0 except in cells whose random micro normal
+ * reflects the sun into the eye. density = fraction of cells that sparkle. */
+export const glint = ({ roughness, worldPos = positionWorld, density = 1, size = 0.25, sunDir }) => {
+  const cell = floor(worldPos.mul(CELLS));
+  const h1 = hash13(cell);
+  const h2 = hash13(cell.add(vec3(17.1, 3.7, 9.2)));
+  const h3 = hash13(cell.add(vec3(5.3, 11.9, 2.1)));
+  const h4 = hash13(cell.add(vec3(23.4, 7.7, 13.6)));
+  const dir = vec3(h1.mul(2).sub(1), h2.mul(2).sub(1), h3.mul(2).sub(1));
+  const spread = min(float(size).mul(roughness), 0.5);
+  const micro = normalize(normalWorld.add(dir.mul(spread)));
+  const view = normalize(cameraPosition.sub(worldPos));
+  const r = reflect(view.negate(), micro);
+  const lobe = clamp(dot(r, normalize(vec3(sunDir))), 0, 1);
+  const on = select(h4.lessThan(float(density)), 1, 0);
+  return pow(lobe, SHARP).mul(on);
+};
+
+/* Opt-in helper: sets roughnessNode (AA) and adds sun glint to emissiveNode. */
+export const applySnowSparkle = (material, { sunDir, strength = 1, sunColor = vec3(1, 0.95, 0.85), density = 1, size = 0.25 } = {}) => {
+  const base = material.roughnessNode || float(material.roughness);
+  material.roughnessNode = roughnessAA({ roughness: base, normal: normalView });
+  const g = glint({ roughness: base, density, size, sunDir });
+  const sun = vec3(sunColor).mul(g).mul(float(strength));
+  material.emissiveNode = material.emissiveNode ? material.emissiveNode.add(sun) : sun;
+  material.needsUpdate = true;
+  return material;
+};
