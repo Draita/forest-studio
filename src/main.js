@@ -62,7 +62,7 @@ import { $, boot, fail, busy, paint, bootDone } from './ui/boot.js';
 import { ecam, pcam, ctlE, ctlC, renderer, scene, objs, tcam, sky, sun, canvas, sL, sR, tc, ctlT, overlay, camProxy, camHelper } from './view.js';
 import { snDepth, setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, bumpN, Hg, Ht, N1, SC, scEnc } from './terrainField.js';
 import { waterMat, waterPT, buildShore, skirtMat, LK, startLake, lakeAt, lakeEnd } from './water.js';
-import { buildSnow, applyFog, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, snowMesh } from './fog.js';
+import { buildSnow, applyFog, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, AIR, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, snowMesh } from './fog.js';
 import { vigA, VIG, setDenoise, applyArt, compose, grainTick } from './film.js';
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
 import { rockMat, PM, propMesh } from './gen/propmats.js';
@@ -781,11 +781,16 @@ function lodRec(L, cp) {
  const F = cp && lodF,
   bs = F && (L.geo.boundingSphere ?? (L.geo.computeBoundingSphere(), L.geo.boundingSphere)),
   sph = lodS,
-  tb = R && cp && L.tb && blurMat(L.tb);
+  tb = R && cp && L.tb && blurMat(L.tb),
+  TC = R && cp && tcl,
+  tbs = TC && (L.geo.boundingSphere ?? (L.geo.computeBoundingSphere(), L.geo.boundingSphere));
  let vg; // voxel geometry built on first need
  L.M.forEach((m, i) => {
-  const d = cp && ((S.render.lod && !R) || tb) ? lodV.setFromMatrixPosition(m).applyMatrix4(L.par.matrixWorld).distanceToSquared(cp) : 0;
-  if (R) return B[tb && d > (40 * fc) ** 2 ? 1 : 0].push(i);
+  const d = cp && ((S.render.lod && !R) || tb || TC) ? lodV.setFromMatrixPosition(m).applyMatrix4(L.par.matrixWorld).distanceToSquared(cp) : 0;
+  if (R) {
+   const c = TC ? traceCull(lodV, d, tbs, m.getMaxScaleOnAxis() * L.par.matrixWorld.getMaxScaleOnAxis()) : 0;
+   return c < 0 || B[c ? 2 : tb && d > (40 * fc) ** 2 ? 1 : 0].push(i);
+  }
   const l0 = d < D[0] ? 0 : d < D[1] ? 1 : d < D[2] ? 2 : 3,
    pl = (L.pl?.length === L.M.length ? L.pl : (L.pl = new Int8Array(L.M.length).fill(-1)))[i],
    l = pl < 0 || l0 === pl ? l0 : l0 > pl ? (d > D[pl] * 1.3 ? l0 : pl) : d < D[l0] * 0.77 ? l0 : pl;
@@ -801,7 +806,8 @@ function lodRec(L, cp) {
  L.ms.forEach((im, l) => {
   const b = B[l];
   if (l === 1 && L.tb) im.material = tb || (L.mats?.[1] ?? L.mat);
-  im.geometry = b.length && l && !R ? (l > 2 ? vg : (L.G[l] ??= (L.lod ?? lodGeo)(L.geo, LODK[l], L.thin))) : L.geo;
+  if (l === 2 && L.mats) im.material = R ? tb || L.mat : L.mats[2]; /* trace proxies wear the full-alpha card material (the blurred twin for twig cards) */
+  im.geometry = b.length && l && (!R || l === 2) ? (l > 2 ? vg : (L.G[l] ??= (L.lod ?? lodGeo)(L.geo, LODK[l], L.thin))) : L.geo;
   b.forEach((i, j) => {
    im.setMatrixAt(j, L.M[i]);
    L.C && im.setColorAt(j, L.C[i]);
@@ -832,10 +838,57 @@ let lodAt = 0,
  lodP = null,
  lodKey = '',
  lodQ = new THREE.Vector3(),
- lodF = null;
+ lodF = null,
+ tcl = null; // trace culling state (render mode, camera frame only), see traceCull
 const lodS = new THREE.Sphere(),
  lodFr = new THREE.Frustum(),
  lodW = new THREE.PerspectiveCamera();
+// forest-studio, tracer culling: the trace gets every tree at level 0 (and bounds its BVH, storage buffers and setScene time by the whole forest). Per instance: inside the camera frustum widened 25 %,
+// within 30 m, or casting its shadow (sun-extruded, <= 100 m) into that frustum -> level 0, as before; otherwise a LOD2 proxy (sky occlusion and bounce stay roughly right); past ~1.8x the fog
+// visibility and not a caster -> dropped. Off for animation (the camera moves between frames: the scene is built once) and with fs.noCull
+const tcFr = new THREE.Frustum(),
+ tcW = new THREE.PerspectiveCamera(),
+ tcP = new THREE.Vector3(),
+ tcS = new THREE.Sphere();
+const cullKey = () => {
+ const s = S.sun,
+  p = pcam.position,
+  q = pcam.quaternion;
+ return [p.x, p.y, p.z, q.x * 100, q.y * 100, q.z * 100, pcam.fov, pcam.aspect, s.elev, s.azim, S.fog.on ? S.fog.density * 1e3 : 0, S.render.lod].map(v => Math.round(v * 20)).join();
+};
+let ckey = '';
+function traceCullSetup(cam, cp) {
+ if (mode !== 'render' || cam !== pcam || arBusy || window.fs?.noCull) return (ckey = ''), null;
+ ckey = cullKey();
+ tcW.copy(cam);
+ tcW.fov = Math.min(150, cam.fov * 1.25);
+ tcW.far = 6000;
+ tcW.updateProjectionMatrix();
+ tcW.updateMatrixWorld();
+ tcFr.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(tcW.projectionMatrix, tcW.matrixWorldInverse));
+ const dr = sun.userData.dir,
+  h = Math.hypot(dr.x, dr.z) || 1,
+  vis = (S.fog.on ? fogVis2m(S.fog.density) : AIR) * 1.8;
+ return { sx: -dr.x / h, sz: -dr.z / h, tn: Math.max(0.05, dr.y / h), vis2: vis * vis, sun: sun.visible };
+}
+// world position p, squared camera distance d, geometry bounds bs, instance scale sc: 0 level 0, 2 proxy, -1 drop
+function traceCull(p, d, bs, sc) {
+ if (d < 900) return 0;
+ const r = bs.radius * sc,
+  t = tcl;
+ tcS.center.copy(p);
+ tcS.radius = r;
+ if (tcFr.intersectsSphere(tcS)) return 0;
+ if (t.sun) {
+  const len = Math.min(100, ((bs.center.y + bs.radius) * sc) / t.tn);
+  tcS.radius = r * 0.7;
+  for (let k = 1; k <= 4; k++) {
+   tcS.center.set(p.x + (t.sx * len * k) / 4, p.y, p.z + (t.sz * len * k) / 4);
+   if (tcFr.intersectsSphere(tcS)) return 0;
+  }
+ }
+ return d > t.vis2 ? -1 : 2;
+}
 // editor raster view: instances off screen (a widened frustum, so turning doesn't show pop-in before the next re-bucket) and > 25 m away (near ones still cast shadows into view) are skipped. Never in the trace, the top view or split view
 function applyLOD(cam) {
  const cp = cam.getWorldPosition(new THREE.Vector3());
@@ -850,6 +903,7 @@ function applyLOD(cam) {
      lodW.updateMatrixWorld(),
      lodFr.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(lodW.projectionMatrix, lodW.matrixWorldInverse)))
    : null;
+ tcl = traceCullSetup(cam, cp);
  scene.traverse(o => o.userData.lod && lodRec(o.userData.lod, cp));
  warmBVH();
 }
@@ -1211,12 +1265,13 @@ const uvAt = (x, z) => {
 // plateau, then the berm; the 3 m terrain grid can't be carved under a ≤6 m ring, so the hollow is relative to the surrounding snow), piles into a berm under the crown edge and a drift lobe
 // downwind; plus the stand-wide debris below. W = [[x, z, crown radius, height]] in world space, returned geometry in o's space
 let SCM,
+ DWM = {},
  LSM = {},
  WELLM,
  LITM,
  LTRM,
  SPRM;
-function wellGeo(W, con, k, seed, inv) {
+function wellGeo(W, con, k, seed, inv, dk0 = 1) {
  const r = mul(seed),
   S_ = [],
   L = [],
@@ -1473,7 +1528,8 @@ function wellGeo(W, con, k, seed, inv) {
   L.push(twig([px, pz], len * 0.4, 0.003));
  };
  for (const t of TS) {
-  const A = Math.min(4, t.R / 1.5);
+  const A = Math.min(4, t.R / 1.5),
+   dk = Math.hypot(t.x - pcam.position.x, t.z - pcam.position.z) < 50 ? 1 : dk0 * dk0; /* forest-studio: big scenes keep full litter near the camera only */
   // conifer: shed needles and twigs heaped right around the trunk, inside the well where the crown kept the snow off (the drop() scatter leaves the trunk itself clear)
   if (con && k > 0.05) {
    for (let n = 3 + ((r() * 3) | 0); n-- > 0;) {
@@ -1488,21 +1544,21 @@ function wellGeo(W, con, k, seed, inv) {
    }
   }
   if (UN)
-   for (let n = Math.round(UN * (con ? 1.6 : 0.7) * t.R * t.R * (0.6 + r() * 0.8)); n-- > 0;) {
+   for (let n = Math.round(UN * (con ? 1.6 : 0.7) * t.R * t.R * (0.6 + r() * 0.8) * dk); n-- > 0;) {
     const p = drop(t);
     if (p) patch(p, 0.5 + r() * 0.7, con ? (r() * 12) | 0 : 12 + ((r() * 4) | 0));
    }
-  for (let n = Math.round(k * (con ? 3.5 : 1.5) * A * (0.5 + r())); n-- > 0;) {
+  for (let n = Math.round(k * (con ? 3.5 : 1.5) * A * (0.5 + r()) * dk); n-- > 0;) {
    const p = drop(t, 1.15);
    if (p) for (let m = 1 + ((r() * 3) | 0); m-- > 0;) L.push(twig(near(p, 0.35), 0.1 + r() ** 1.6 * 0.55, 0.003 + r() * 0.006));
   }
   if (con)
-   for (let n = Math.round(k * 1.6 * A * (0.3 + r())); n-- > 0;) {
+   for (let n = Math.round(k * 1.6 * A * (0.3 + r()) * dk); n-- > 0;) {
     const p = drop(t, 0.8);
     if (p) for (let m = 2 + ((r() * 4) | 0); m-- > 0;) L.push(cone(near(p, 0.25), r() < 0.15));
    }
   if (UN && con)
-   for (let n = Math.round(UN * 1.2 * A * r() * 1.5); n-- > 0;) {
+   for (let n = Math.round(UN * 1.2 * A * r() * 1.5 * dk); n-- > 0;) {
     const p = drop(t, 1.3);
     if (p) spray(p);
    }
@@ -1510,7 +1566,7 @@ function wellGeo(W, con, k, seed, inv) {
    const p = drop(t, 1.2);
    if (p) L.push(lichen(p));
   }
-  for (let n = Math.round((con ? 2 : 3.5) * k * (0.4 + r())); n-- > 0;) {
+  for (let n = Math.round((con ? 2 : 3.5) * k * (0.4 + r()) * dk); n-- > 0;) {
    const p = drop(t, 0.9);
    if (p)
     for (let m = 1 + (r() < 0.4); m-- > 0;) {
@@ -1567,7 +1623,7 @@ const builders = {
    hh = Math.abs(p.scale - 1) > 0.15 && p.scale > 0 ? Math.max(0.2, Math.round(hw * hq) / hq) : 0;
   const r = mul(p.seed * 999 + 7),
    N = p.pts?.length ?? p.count,
-   V = Math.min(Math.max(N, 1 + (p.pts?.reduce((m, t) => Math.max(m, t[6] < 100 ? t[6] : -1), -1) ?? -1)), /^Pine/.test(p.preset) ? 12 : 16),
+   V = Math.min(Math.max(N, 1 + (p.pts?.reduce((m, t) => Math.max(m, t[6] < 100 ? t[6] : -1), -1) ?? -1)), (sceneTrees() > 2500 ? 8 : /^Pine/.test(p.preset) ? 12 : 16)), /* forest-studio: a forest of thousands needs fewer distinct shapes: each is ~15 s to grow and ~25 MB with its LOD sets */
    bc =
     TEX.bark.map || scanBark(p.preset.split(' ')[0])
      ? null
@@ -1870,7 +1926,8 @@ const builders = {
   );
   if (N > 4 && p.scale > 0.45) {
    // deadwood: a few fallen logs, ~5% stumps and branch litter among the stand (the placeable props), half sunk in the snow
-   const rd = mul(p.seed * 53 + 11),
+   const DW = {},
+    rd = mul(p.seed * 53 + 11),
     ws = new THREE.Vector3().setFromMatrixScale(o.matrixWorld).x || 1,
     sn = Math.min(1, (p.snow ?? 0.5) * 2),
     put = (type, d0, d1) => {
@@ -1890,25 +1947,29 @@ const builders = {
      const ps = new THREE.Vector3(x, lo - (type === 'tree stump' ? 0.02 : 0.06), z).applyMatrix4(inv),
       ry = rd() * 6.283,
       sc = (0.8 + rd() * 0.4) / ws; // meshes straight under the layer (its clear() expects meshes)
+     const mx = new THREE.Matrix4().compose(ps, q.setFromAxisAngle(Y, ry), new THREE.Vector3(sc, sc, sc));
      for (const k in G.g) {
-      const m = Object.assign(new THREE.Mesh(G.g[k], new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, ...(PM[k] ?? PM.snow)(G) })), {
-       castShadow: true,
-       receiveShadow: true
-      });
-      m.position.copy(ps);
-      m.rotation.y = ry;
-      m.scale.setScalar(sc);
-      o.add(m);
+      /* forest-studio: one InstancedMesh + shared material per prop part (was a Mesh and a material per item: ~0.35 per tree, thousands in a forest) */
+      const e = (DW[key + k] ??= { g: G.g[k], m: (DWM[key + k] ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, ...(PM[k] ?? PM.snow)(G) })), L: [] });
+      e.L.push(mx);
      }
     };
    for (let q = Math.round(N / 14 + rd() * 1.2); q-- > 0;) put('fallen log', 1.5, 6);
    for (let q = Math.round(N * 0.05 + rd() * 0.7); q-- > 0;) put('tree stump', 2, 7);
    for (let q = Math.round(N / 6 + (rd() * N) / 6); q-- > 0;) put('broken branch', 0.6, 4);
+   for (const k in DW) {
+    const { g, m, L } = DW[k],
+     im = Object.assign(new THREE.InstancedMesh(g, m, L.length), { castShadow: true, receiveShadow: true });
+    L.forEach((x, i) => im.setMatrixAt(i, x));
+    im.computeBoundingSphere();
+    o.add(im);
+   }
   }
   o.userData.T = T;
   o.userData.W = W;
   o.userData.wp = p;
-  wells(o); // tree wells, + litter (nature details)
+  wells(o);
+ // tree wells, + litter (nature details)
  },
  person(o, p) {
   // own footprints leading up from behind, the last two under the feet (pose, mirror); sized from the figure: step .42 h, shoe .15 h, track ±9 cm (less for a child); figure sunk .6 × print depth
@@ -2343,7 +2404,7 @@ const clear = (o, kind = o.userData.kind) =>
    t?.isTexture && t.userData.own && t.dispose();
   }
   c.material.dispose();
-  if (kind !== 'trees') c.geometry.dispose();
+  if (kind !== 'trees' || c.userData.well) c.geometry.dispose(); /* forest-studio: a layer's well/litter geometry is its own (the old code leaked it on delete) */
  });
 // tree / prop geometry caches, bounded: past the high-water mark the oldest entries no mesh in the scene uses are dropped and their geometry (and LOD twins) freed
 let trimT = 0,
@@ -2511,6 +2572,14 @@ export const NAT = () => {
  };
 };
 const CON = p => /^(Pine|Spruce|Fir)/.test(p.preset);
+// forest-studio: litter density falls with the scene's tree count (1 up to ~900 trees, 0.4 at 6k): wells + debris were ~0.12 MB and ~6 ms per tree, the bulk of a big forest's memory and build time
+let NTH = 0;
+const sceneTrees = () => {
+ let n = 0;
+ objs.children.forEach(c => c.userData.kind === 'trees' && (n += c.userData.p.pts?.length ?? c.userData.p.count));
+ return Math.max(n, NTH);
+};
+const debrisK = () => Math.max(0.4, Math.min(1, Math.sqrt(900 / Math.max(sceneTrees(), 1))));
 // tree wells + litter (wellGeo); with the layer's wells off, conifer stands still get a faint well while Under trees is on
 function wells(o) {
  const p = o.userData.wp,
@@ -2524,7 +2593,7 @@ function wells(o) {
  const k = (p.well ?? 1) || (CON(p) ? 0.35 * NAT().un : 0);
  if (!W?.length || !k) return;
  o.updateMatrixWorld(true);
- wellGeo(W, CON(p), k, p.seed * 31 + 3, o.matrixWorld.clone().invert()).forEach(
+ wellGeo(W, CON(p), k, p.seed * 31 + 3, o.matrixWorld.clone().invert(), debrisK()).forEach(
   (g, i) =>
    g && o.add(Object.assign(new THREE.Mesh(g, [WELLM, LITM, LTRM, SPRM][i]), { castShadow: i === 1 || i === 3, receiveShadow: true, userData: { well: 1 } }))
  );
@@ -2982,6 +3051,9 @@ const ptScene = () =>
   applyLOD(pcam);
   cardMats(true);
   return pt.setScene(scene, pcam);
+ }).catch(e => {
+  if (e?.tooLarge) fail(e.message); /* forest-studio: the tracer refuses scenes past the GPU buffer limit (vendor/gpt) */
+  throw e;
  }));
 export function dirty(k) {
  wake = performance.now();
@@ -2998,6 +3070,7 @@ export function dirty(k) {
    reset: () => pt.reset(),
    xf: () => pt.updateTransforms()
   })[k]();
+  if (tcl && ckey && cullKey() !== ckey) dirty('scene'); /* the culled set no longer matches the view / sun */
 }
 let t0 = 0,
  stage = '',
@@ -4784,6 +4857,7 @@ function applyState(st, keepHist) {
  /* keepHist: stay one undoable step instead of starting a new history */
  endTool();
  objs.children.slice().forEach(del);
+ NTH = st?.objs?.reduce?.((n, o) => n + (o?.[0] === 'trees' ? (o[1]?.pts?.length ?? o[1]?.count ?? 0) : 0), 0) ?? 0; /* the whole scene's tree count, known before its layers are built */
  const d = DEF();
  if (!st || typeof st !== 'object') st = {};
  st = {
@@ -4800,6 +4874,7 @@ function applyState(st, keepHist) {
  S.anim.keys = arr(st.s?.anim?.keys);
  buildTerrain();
  st.objs.forEach(o => addObj(...o));
+ NTH = 0;
  objs.children.filter(o => o.userData.kind === 'birds').forEach(build); /* perched birds read the trees layers, which may come later in the list */
  const [x, y, z, tx, ty, tz] = st.cam;
  pcam.position.set(x, y + H(x, z), z);
@@ -4881,7 +4956,7 @@ const doForest = (seed, o) =>
   const i = growForest(seed, o);
   toast(i.trees + ' trees in ' + i.layers + ' layers, seed ' + seed);
  });
-if (window.fs) window.fs.growForest = growForest;
+if (window.fs) Object.assign(window.fs, { growForest, setMode: (...a) => setMode(...a), ptScene: () => ptScene() });
 $('forest').onclick = () => forestDialog(FOREST_OPT, doForest);
 $('inspire').onclick = e => doInspire(Math.floor(Math.random() * 100000), e.shiftKey);
 $('inSeed').onkeydown = e => e.key === 'Enter' && (e.target.blur(), doInspire(Math.max(0, Math.floor(+e.target.value) || 0), e.shiftKey));
