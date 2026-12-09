@@ -1200,6 +1200,35 @@ export class WebGPUPathTracer extends EventDispatcher {
 
 		} );
 
+		// forest-studio: the scene's geometry is packed into a few storage buffers (~40 B per vertex, 12 per index triangle, ~14 per triangle of BVH). A scene past the device's
+		// maxStorageBufferBindingSize / maxBufferSize used to hang in compile; refuse it here with a message the app shows instead
+		{
+
+			const limits = this._renderer.backend?.device?.limits, geos = new Set(); let verts = 0, tris = 0;
+			scene.traverse( c => {
+
+				const g = c.geometry;
+				if ( c.isMesh && c.visible && g?.attributes.position && ! geos.has( g ) ) {
+
+					geos.add( g );
+					verts += g.attributes.position.count;
+					tris += ( g.index ? g.index.count : g.attributes.position.count ) / 3;
+
+				}
+
+			} );
+			const need = Math.max( verts * 40, tris * 12, tris * 14 ), lim = Math.min( limits?.maxStorageBufferBindingSize ?? Infinity, limits?.maxBufferSize ?? Infinity );
+			this.sceneStats = { verts, tris, geometries: geos.size, bytes: need, limit: lim };
+			if ( need > lim ) {
+
+				const e = new Error( `This scene is too large for the path tracer: ${ ( verts / 1e6 ).toFixed( 1 ) } M vertices, ${ ( tris / 1e6 ).toFixed( 1 ) } M triangles need ~${ Math.round( need / 1048576 ) } MB in one GPU buffer, the device allows ${ Math.round( lim / 1048576 ) } MB. Remove trees or tree layers, or lower the tree count.` );
+				e.tooLarge = true;
+				throw e;
+
+			}
+
+		}
+
 		// Build TLAS and compute functions
 		const { _shadingModel: shadingModel } = this;
 		const bvhData = new PathtracerBVHComputeData( scene, shadingModel );
