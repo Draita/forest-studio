@@ -32,7 +32,7 @@ const cm = (v, o) => `<feColorMatrix in="SourceGraphic" values="${v} 0 0 0 1 0" 
  dm = (i, o) => `<feDisplacementMap in="${i}" in2="m" xChannelSelector="R" yChannelSelector="G" result="${o}"/>`;
 fsvg.innerHTML = `<filter id="fsGrade" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncR type="table"/><feFuncG type="table"/><feFuncB type="table"/></feComponentTransfer></filter>
 <filter id="fsCA" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feImage href="${caMap.toDataURL()}" preserveAspectRatio="none" result="m"/>${cm('1 0 0 0 0 0 0 0 0 0 0 0 0 0 0', 'cr')}${cm('0 0 0 0 0 0 1 0 0 0 0 0 0 0 0', 'cg')}${cm('0 0 0 0 0 0 0 0 0 0 0 0 1 0 0', 'cb')}${dm('cr', 'r')}${dm('cb', 'b')}
-<feComposite in="r" in2="cg" operator="arithmetic" k2="1" k3="1" result="rg"/><feComposite in="rg" in2="b" operator="arithmetic" k2="1" k3="1"/></filter>`;
+<feComposite in="r" in2="cg" operator="arithmetic" k2="1" k3="1" result="rg"/><feComposite in="b" in2="cb" operator="over" result="b2"/><feComposite in="rg" in2="b2" operator="arithmetic" k2="1" k3="1"/></filter>`; /* b over the unshifted cb: blue sampled outward past the edge was transparent, a yellow/purple edge strip */
 const gradeCurve = a => {
  const c = a.contrast,
   b = a.bright,
@@ -222,6 +222,7 @@ export function compose(src, ret) {
      t.width = w;
      t.height = h;
      const y = t.getContext('2d');
+     y.drawImage(c, 0, 0, w, h); /* unscaled underlay: the shrunk blue copy left a transparent border that multiply turned pure #00f, a blue/purple frame-edge fringe */
      y.drawImage(c, (w - w * sc) / 2, (h - h * sc) / 2, w * sc, h * sc);
      y.globalCompositeOperation = 'multiply';
      y.fillStyle = m;

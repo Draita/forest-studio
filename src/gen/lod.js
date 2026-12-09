@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
+import { sstep } from '../lib/util.js';
 
 export const LODK = [1, .3, .08], lodC = new WeakMap(), lodV = new THREE.Vector3();
 // open = thin ribbons (grass blades): unlock borders, or nothing can collapse
@@ -50,11 +51,12 @@ const AVG = new WeakMap(), BLR = new WeakMap(), sum = o => { const s = [0, 0, 0,
 // mean texel colour (linear, alpha-weighted) and mean coverage of a card texture
 const texAvg = t => { if (!t || AVG.has(t)) return AVG.get(t); const r = texRd(t, 16), s = r && sum(r.o); if (r && !s[3]) s[3] = 1; if (r) AVG.set(t, { c: new THREE.Color().setRGB(s[0] / s[3] / 255, s[1] / s[3] / 255, s[2] / s[3] / 255, THREE.SRGBColorSpace), a: s[3] / (r.o.length / 4 * r.n) });
  else if (t.image?.width > 1 && t.image.complete !== false) AVG.set(t, null); return AVG.get(t); }; // undefined: not loaded yet, null: unreadable
-// trace-only twin of a twig card material for far trees: alpha box-filtered to ~128 px (fractional coverage, colour un-premultiplied, empty cells get the mean colour so
+// trace-only twin of a twig card material for far trees: alpha box-filtered to ~256 px, then contrast-curved (.04-.7 -> 0-1) so shoots and the gaps between them stay crisp
+// instead of averaging into an even translucent haze (the far stand read soft and rubbery at the fog edge) (fractional coverage, colour un-premultiplied, empty cells get the mean colour so
 // bilinear taps don't bleed dark). The tracer treats transparent alpha as a pass-through probability, so a far crown converges to its true coverage instead of
 // hundreds of hard needle cutouts per pixel that the denoiser smears into grain. Built fresh, not cloned: cardMats tags materials through userData
-export function blurMat(m) { if (BLR.has(m)) return BLR.get(m); const r = texRd(m.map, 128); if (!r) return null; const { o, cw, ch, n } = r, s = sum(o), c = Object.assign(document.createElement('canvas'), { width: cw, height: ch }), x = c.getContext('2d'), D = x.createImageData(cw, ch);
- for (let k = 0; k < o.length; k += 4) { const a = o[k + 3], e = a > n * .004, q = e ? a : s[3]; D.data.set([(e ? o[k] : s[0]) / q, (e ? o[k + 1] : s[1]) / q, (e ? o[k + 2] : s[2]) / q, Math.round(a / n * 255)], k); }
+export function blurMat(m) { if (BLR.has(m)) return BLR.get(m); const r = texRd(m.map, 256); if (!r) return null; const { o, cw, ch, n } = r, s = sum(o), c = Object.assign(document.createElement('canvas'), { width: cw, height: ch }), x = c.getContext('2d'), D = x.createImageData(cw, ch);
+ for (let k = 0; k < o.length; k += 4) { const a = o[k + 3], e = a > n * .004, q = e ? a : s[3]; D.data.set([(e ? o[k] : s[0]) / q, (e ? o[k + 1] : s[1]) / q, (e ? o[k + 2] : s[2]) / q, Math.round(sstep(.04, .7, a / n) * 255)], k); }
  x.putImageData(D, 0, 0); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = m.map.wrapS; t.wrapT = m.map.wrapT;
  const b = new THREE.MeshStandardMaterial({ vertexColors: m.vertexColors, color: m.color, side: m.side, roughness: m.roughness, map: t, transparent: true }); BLR.set(m, b); return b; }
 export const VOXM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, alphaHash: true });

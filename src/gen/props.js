@@ -3,6 +3,7 @@ import { mergeGeometries, mergeVertices, toCreasedNormals } from 'three/addons/u
 import { createNoise3D } from 'simplex-noise';
 import { mul, sstep } from '../lib/util.js';
 import { SNOW, snowCoat, capAlong, capTop, pillow, bank, ringFoot, lineFoot } from './snow.js';
+import { WIND } from './trees.js';
 export { SNOW, snowCoat };
 
 // procedural plants/props for scatter and shore: vertex colours carry the real albedo (material stays white), clamped below .9 so the path tracer never sees albedo > 1
@@ -89,15 +90,16 @@ export function rockGeo(r, col, snow, o = {}) { // o.sink = [lo, hi] share of th
  // convex polytope: 16-23 random support planes of a random point cloud; ext(d, c) = where a ray from the origin along d leaves the body (0 if it misses)
  const hull = (sc, c) => { const P = [...Array(32)].map(() => new V3(r() * 2 - 1, r() * 2 - 1, r() * 2 - 1).multiply(sc)), m = P.reduce((a, q) => a.add(q), new V3()).divideScalar(32); P.forEach(q => q.sub(m));
   return { c, H: [...Array(16 + r() * 8 | 0)].map(() => { const n = new V3(r() * 2 - 1, r() * 2 - 1, r() * 2 - 1).normalize(); return [n, Math.max(...P.map(q => q.dot(n))) + n.dot(c)]; }) }; };
- const ext = ({ H }, d) => { let lo = 0, hi = 1e9, e = 0; for (const [n, o] of H) { const k = n.dot(d); if (Math.abs(k) < 1e-6) { if (o < 0) return 0; } else if (k > 0) { hi = Math.min(hi, o / k); e += Math.exp(-o / k / .07); } else lo = Math.max(lo, o / k); } return hi > lo ? -.07 * Math.log(e) : 0; }; // soft min = bevelled ridges
+ const ext = ({ H }, d) => { let lo = 0, hi = 1e9, e = 0; for (const [n, o] of H) { const k = n.dot(d); if (Math.abs(k) < 1e-6) { if (o < 0) return 0; } else if (k > 0) { hi = Math.min(hi, o / k); e += Math.exp(-o / k / .045); } else lo = Math.max(lo, o / k); } return hi > lo ? -.045 * Math.log(e) : 0; }; // soft min = bevelled ridges (.045: crisp arrises, .07 read as rubbery)
  const A = hull(new V3(1, .8, 1), new V3()), B = r() < .45 ? hull(new V3(.4 + r() * .25, .35 + r() * .2, .4 + r() * .25), new V3((r() - .5) * .5, .45 + r() * .2, (r() - .5) * .5)) : null;
  for (let q = 0; q < (o.cut | 0); q++) A.H.push([new V3(r() * 2 - 1, r() * 1.2 - .4, r() * 2 - 1).normalize(), .4 + r() * .3]); // split along a crack: a big flat face
+ const SC = [...Array(2 + r() * 3 | 0)].map(() => [new V3(r() * 2 - 1, r() * 1.4 - .5, r() * 2 - 1).normalize(), .72 + r() * .18, .04 + r() * .05]); // 2-4 shallow conchoidal flake scars: dished bites out of the ridges, so the outline is not a smooth pebble
  const hs = (i, j, k, s) => { let h = Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ Math.imul(k, 83492791) ^ Math.imul(s + sd, 668265263); h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
  const wor = (x, y, z) => { const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z); let f1 = 9, f2 = 9; for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let e = -1; e < 2; e++) { const i = X + a, j = Y + b, k = Z + e, q = Math.hypot(i + hs(i, j, k, 0) - x, j + hs(i, j, k, 1) - y, k + hs(i, j, k, 2) - z); if (q < f1) { f2 = f1; f1 = q; } else if (q < f2) f2 = q; } return [f1, f2]; };
  const sq = new V3(.85 + r() * .4, .5 + r() * .25, .85 + r() * .4), wc = 2.5 + r() * 2, cr = r() * 9, g = mergeVertices(new THREE.IcosahedronGeometry(1, 10).deleteAttribute('uv').deleteAttribute('normal')), p = g.attributes.position, n = p.count, F = new Float32Array(n);
- for (let i = 0; i < n; i++) { const d = v.fromBufferAttribute(p, i).normalize().clone(), ra = ext(A, d), rb = B ? ext(B, d) : 0, rad = rb ? .07 * Math.log(Math.exp(ra / .07) + Math.exp(rb / .07)) : ra, [f1, f2] = wor(d.x * wc * rad, d.y * wc * rad, d.z * wc * rad), [h1] = wor(d.x * 11 + 50, d.y * 11, d.z * 11);
+ for (let i = 0; i < n; i++) { const d = v.fromBufferAttribute(p, i).normalize().clone(), ra = ext(A, d), rb = B ? ext(B, d) : 0, rad = (rb ? .045 * Math.log(Math.exp(ra / .045) + Math.exp(rb / .045)) : ra) * (1 - SC.reduce((a, [D, c, e]) => a + e * sstep(c, c + .2, d.dot(D)), 0)), [f1, f2] = wor(d.x * wc * rad, d.y * wc * rad, d.z * wc * rad), [h1] = wor(d.x * 11 + 50, d.y * 11, d.z * 11);
   const crack = sstep(.09, 0, f2 - f1) * sstep(.1, .45, n3(d.x * 1.3 + cr, d.y * 1.3, d.z * 1.3)); F[i] = f1 - crack;
-  v.copy(d).multiplyScalar(rad * (1 + f1 * .035 + h1 * .008 - crack * .03 + n3(d.x * 6, d.y * 6, d.z * 6) * .008)).multiply(sq); p.setXYZ(i, v.x, v.y, v.z); }
+  v.copy(d).multiplyScalar(rad * (1 + f1 * .045 + h1 * .008 - crack * .03 + n3(d.x * 6, d.y * 6, d.z * 6) * .008)).multiply(sq); p.setXYZ(i, v.x, v.y, v.z); }
  g.computeBoundingBox(); const bb = g.boundingBox, k = 4.4 / (bb.max.x - bb.min.x + bb.max.z - bb.min.z), sk = o.sink ?? [.15, .3], base = (bb.min.y + (bb.max.y - bb.min.y) * (sk[0] + r() * (sk[1] - sk[0]))) * k; g.scale(k, k, k).translate(0, -base, 0); g.computeVertexNormals(); // mean width 2.2 (.66 m)
  // NS: the normal field blurred over the mesh (6 neighbour passes), so the snow mask and the uv charts follow the rock's big shape, not its chips
  const I0 = g.index.array, NS = Float32Array.from(g.attributes.normal.array);
@@ -107,14 +109,55 @@ export function rockGeo(r, col, snow, o = {}) { // o.sink = [lo, hi] share of th
   for (let i = 0; i < n * 3; i += 3) { const l = Math.hypot(A[i], A[i + 1], A[i + 2]) || 1; NS[i] = A[i] / l; NS[i + 1] = A[i + 1] / l; NS[i + 2] = A[i + 2] / l; }
  }
  // colour multiplier: user tint (half desaturated, cooled to offset the warm scan), dark pits and cracks, damp base, pale lichen on the upper sides; snow mask from the blurred normal
- const nr = g.attributes.normal, c = new Float32Array(n * 3), SN = new Float32Array(n), cl = col.toArray(), lm = (cl[0] + cl[1] + cl[2]) / 3, tn = cl.map((x, k) => (lm + (x - lm) * .5) / .19 * .45 * [.9, 1, 1.15][k]), LI = r() < .7 ? [.8, .86, .7] : [.85, .7, .45];
+ const nr = g.attributes.normal, c = new Float32Array(n * 3), SN = new Float32Array(n), cl = col.toArray(), lm = (cl[0] + cl[1] + cl[2]) / 3, tn = cl.map((x, k) => (lm + (x - lm) * .5) / (lm || 1) * .75 * (lm / .19) ** .4 * [.9, 1, 1.15][k]), LI = r() < .7 ? [.8, .86, .7] : [.85, .7, .45];
  for (let i = 0; i < n; i++) { v.fromBufferAttribute(p, i); const ny = nr.getY(i), cav = .7 + .45 * sstep(0, .5, F[i]) + n3(v.x * 5, v.y * 5, v.z * 5) * .1, damp = .6 + .4 * sstep(-.05, .25, v.y), li = sstep(.4, .75, n3(v.x * 2.5 + 3, v.y * 2.5, v.z * 2.5)) * sstep(-.3, .4, ny) * .55;
-  SN[i] = Math.min(1, snow * 1.2) * sstep(.68, .93, NS[i * 3 + 1] + n3(v.x * 1.2, v.y * 1.2 + 5, v.z * 1.2) * .1); c.set(tn.map((x, k) => { const s = x * cav * damp; return s + (LI[k] * x * 1.3 - s) * li; }), i * 3); }
+  const mo = sstep(-.1, .45, n3(v.x * 3.3 + 9, v.y * 3.3, v.z * 3.3) + .25 * n3(v.x * 11, v.y * 11 + 4, v.z * 11)) * sstep(.45, -.1, ny) * sstep(.5, .05, v.y) * .8; /* moss on low, sky-shaded sides (dark green over the scan) */
+  SN[i] = Math.min(1, snow * 1.2) * sstep(.68, .93, NS[i * 3 + 1] + n3(v.x * 1.2, v.y * 1.2 + 5, v.z * 1.2) * .1); c.set(tn.map((x, k) => { const s = x * cav * damp; const s2 = s + (LI[k] * x * 1.3 - s) * li; return s2 + ([.3, .46, .2][k] - s2) * mo; }), i * 3); }
  g.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(c, x => Math.min(.9, Math.max(0, x))), 3));
- // snow cap: faces touching the mask, lifted along the blurred normal by a depth that ramps up smoothly from a rim tucked just inside the stone (one soft continuous cap, no cut-out edge)
- let cap = null; if (snow > .02) { const I = g.index.array, M = new Int32Array(n).fill(-1), P = [], C = [], J = []; for (let f = 0; f < I.length; f += 3) { if (Math.max(SN[I[f]], SN[I[f + 1]], SN[I[f + 2]]) < .03) continue;
-   for (let k = 0; k < 3; k++) { const i = I[f + k]; if (M[i] < 0) { M[i] = P.length / 3; const nx = NS[i * 3], nz = NS[i * 3 + 2], hl = Math.hypot(nx, nz) || 1, ov = .03 * sstep(.1, .35, SN[i]) * sstep(.75, .35, SN[i]); v.fromBufferAttribute(p, i).addScaledVector(new V3(nx, NS[i * 3 + 1], nz), Math.sqrt(sstep(.03, .5, SN[i])) * (.07 + .03 * n3(v.x * 1.5, v.y * 1.5, v.z * 1.5)) - .012); v.x += nx / hl * ov; v.z += nz / hl * ov; P.push(v.x, v.y, v.z); /* sqrt of a smooth ramp: thick right up to a rounded lip, then down into the stone; the lip band pushed out ~1 cm, a slight overhang */ C.push(...SNOW); } J.push(M[i]); } }
-  if (J.length) { cap = new THREE.BufferGeometry(); cap.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); cap.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); cap.setIndex(J); cap.computeVertexNormals(); cap.scale(S, S, S); cap.setAttribute('uv', new THREE.Float32BufferAttribute(P.flatMap((x, i) => i % 3 === 1 ? [] : [x * S / 900]), 2)); } }
+ // snow cap: faces touching the mask, lifted along the blurred normal by a depth that ramps up smoothly from a rim tucked just inside the stone (one soft continuous cap, no cut-out edge).
+ // The depth follows SB (the mask blurred again over the mesh), so the cap domes up towards the middle of the snow field instead of a flat plate of even thickness, with lumps on top
+ let cap = null;
+ if (snow > .02) {
+  const I = g.index.array, M = new Int32Array(n).fill(-1), P = [], C = [], J = [];
+  let SB = Float32Array.from(SN);
+  for (let it = 0; it < 10; it++) {
+   const A = Float32Array.from(SB), W = new Float32Array(n).fill(1);
+   for (let f = 0; f < I.length; f += 3) for (let k = 0; k < 3; k++) { const a = I[f + k], b = I[f + (k + 1) % 3]; A[a] += SB[b]; A[b] += SB[a]; W[a]++; W[b]++; }
+   SB = A.map((x, i) => x / W[i]);
+  }
+  for (let f = 0; f < I.length; f += 3) {
+   if (Math.max(SN[I[f]], SN[I[f + 1]], SN[I[f + 2]]) < .03) continue;
+   for (let k = 0; k < 3; k++) {
+    const i = I[f + k];
+    if (M[i] < 0) {
+     M[i] = P.length / 3;
+     const nx = NS[i * 3], nz = NS[i * 3 + 2], hl = Math.hypot(nx, nz) || 1, ov = .03 * sstep(.1, .35, SN[i]) * sstep(.75, .35, SN[i]);
+     v.fromBufferAttribute(p, i);
+     const th = Math.sqrt(sstep(.03, .45, SN[i])) * (.035 + .1 * sstep(.1, .9, SB[i]) * Math.min(1, snow * 1.3)) * (1 + .35 * n3(v.x * 2.2 + 7, v.y * 2.2, v.z * 2.2) + .12 * n3(v.x * 6, v.y * 6 + 2, v.z * 6));
+     v.addScaledVector(new V3(nx, NS[i * 3 + 1], nz), th - .012); /* sqrt of a smooth ramp: rounded lip, then down into the stone; the lip band pushed out ~1 cm, a slight overhang */
+     v.x += nx / hl * ov;
+     v.z += nz / hl * ov;
+     P.push(v.x, v.y, v.z);
+     C.push(...SNOW);
+    }
+    J.push(M[i]);
+   }
+  }
+  // contact drift: a bank against the stone's ground line (its footprint at y 0, per 15° sector), heavier on the windward side, hiding the hard stone/snow seam
+  const RF = new Float32Array(24);
+  for (let i = 0; i < n; i++) { const y = p.getY(i); if (y > -.06 && y < .12) { const a = (Math.atan2(p.getZ(i), p.getX(i)) / 6.2832 + 1) * 24 | 0; RF[a % 24] = Math.max(RF[a % 24], Math.hypot(p.getX(i), p.getZ(i))); } }
+  const R0 = Math.max(...RF), RS = RF.map((x, a) => ((RF[(a + 23) % 24] || R0) + 2 * (x || R0) + (RF[(a + 1) % 24] || R0)) / 4), gs = [];
+  if (J.length) { const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); cg.setIndex(J); gs.push(cg); }
+  if (o.bank !== false && R0 > 0) gs.push(bank(ringFoot(a => RS[Math.round(a / 6.2832 * 24 - .5 + 24) % 24] * .9, 24), { n3, h: .08 + .3 * Math.min(1, snow), w: .4 + .45 * snow + R0 * .15, wind: WIND, lee: .35, o: 3 }));
+  if (gs.length) {
+   cap = mergeGeometries(gs.map(q => (q.deleteAttribute('normal'), q)));
+   cap.computeVertexNormals();
+   cap.scale(S, S, S);
+   const cp = cap.attributes.position;
+   cap.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: cp.count }, () => SNOW).flat(), 3));
+   cap.setAttribute('uv', new THREE.Float32BufferAttribute(Array.from({ length: cp.count * 2 }, (_, i) => (i & 1 ? cp.getZ(i >> 1) : cp.getX(i >> 1)) / 900), 2));
+  }
+ }
  // uv: box projection chosen per triangle from the blurred normal (out is g unindexed, vertex i = g.index[i]), so charts are large and no triangle straddles two projections (no smeared streaks)
  const out = toCreasedNormals(g, .5).scale(S, S, S), op = out.attributes.position, uv = new Float32Array(op.count * 2), U = 2.2;
  for (let f = 0; f < op.count; f += 3) {
@@ -438,7 +481,7 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
   },
   cairn() {
    const n = 5 + r() * 2 | 0, S0 = j(1, 1.4); let y = 0;
-   for (let i = 0; i < n; i++) { const s = S0 * (1 - i / n * .65) * j(.85, 1.1), sy = s * j(.45, .65), g = rockGeo(r, new THREE.Color('#8a8378'), snow * (i === n - 1 ? .8 : .25), { sink: i ? [.02, .05] : [.2, .3] }), P = g.attributes.position; let lo = 9, hi = -9;
+   for (let i = 0; i < n; i++) { const s = S0 * (1 - i / n * .65) * j(.85, 1.1), sy = s * j(.45, .65), g = rockGeo(r, new THREE.Color('#8a8378'), snow * (i === n - 1 ? .8 : .25), { sink: i ? [.02, .05] : [.2, .3], bank: !i }), P = g.attributes.position; let lo = 9, hi = -9;
     for (let k = 0; k < P.count; k++) if (Math.hypot(P.getX(k), P.getZ(k)) < .12) { lo = Math.min(lo, P.getY(k)); hi = Math.max(hi, P.getY(k)); } /* rest on the centre faces, not the bbox: an off-centre knob left the stones floating */
     const py = i ? y - lo * sy - .015 * S0 : 0;
     rock(g, new M4().compose(new V3(j(-.04, .04) * S0, py, j(-.04, .04) * S0), new THREE.Quaternion().setFromEuler(new THREE.Euler(j(-.1, .1), r() * 6.28, j(-.1, .1))), new V3(s, sy, s))); y = py + hi * sy; }

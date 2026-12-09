@@ -97,14 +97,15 @@ export function spruceGeo(seed, sn = 0) {
   CI.push(...CARDI.map(i => g + i));
  };
  B.tube([new V3(0, 0, 0), new V3(0, H * .5, 0), top], k => .025 * (1 - k * .45), 4, () => [.15, .11, .08]);
- for (let w = 0; w < nw; w++) { const t = (w + .5) / nw, y = H * (.15 + .8 * t), L = (1 - t) * H * .45 + .08, nb = 5 + r() * 2 | 0, a0 = r() * 6.283;
+ for (let w = 0; w < nw; w++) { const t = (w + .5 + (r() - .5) * .7) / nw, y = H * (.15 + .8 * t), L = ((1 - t) * H * .45 + .08) * (.7 + .6 * r()), nb = 4 + r() * 3 | 0, a0 = r() * 6.283; // uneven whorl spacing and length; some shoots missing or browsed short
   for (let b = 0; b < nb; b++) {
-   const a = a0 + b / nb * 6.283 + (r() - .5) * .4, d = [Math.cos(a), 0, Math.sin(a)], sd = [-d[2], 0, d[0]], P = q => [d[0] * L * q, y - L * (.15 * q + .2 * q * q), d[2] * L * q], T = q => nrm3(add3(d, Y, -(.15 + .4 * q)));
+   if (r() < .12) continue;
+   const a = a0 + b / nb * 6.283 + (r() - .5) * .7, d = [Math.cos(a), 0, Math.sin(a)], sd = [-d[2], 0, d[0]], Lq = L * (r() < .15 ? .5 : .75 + .4 * r()), dr = .6 + .8 * r(), P = q => [d[0] * Lq * q, y - Lq * (.15 * q + .2 * q * q) * dr, d[2] * Lq * q], T = q => nrm3(add3(d, Y, -(.15 + .4 * q)));
    B.tube([0, .5, 1].map(q => new V3(...P(q))), k => .008 * (1 - k * .7), 3, () => [.15, .11, .08]);
    const cl = .18 + .06 * r(); let side = r() < .5 ? 1 : -1, lift = 0;
-   for (let q = .15; q < .98; q += cl * .4 / L) { const tq = T(q); for (const sg of [side, -side]) { card(add3(P(q), Y, lift), nrm3(add3(add3(tq, sd, sg * (.6 + .3 * r())), Y, .2)), cl * (1.05 - .3 * q)); lift += .002; } side = -side; } // a pair per step, the two diverge from a shared base: no crossing
+   for (let q = .15; q < .98; q += cl * .4 / Lq) { const tq = T(q); for (const sg of [side, -side]) { card(add3(P(q), Y, lift), nrm3(add3(add3(tq, sd, sg * (.6 + .3 * r())), Y, .2)), cl * (1.05 - .3 * q)); lift += .002; } side = -side; } // a pair per step, the two diverge from a shared base: no crossing
    card(add3(P(.95), Y, lift), nrm3(add3(T(1), Y, .15)), cl);
-   if (sn > .05) ropeSnow([0, .33, .66, 1].map(q => { const W = sn * (.025 + .02 * (1 - q)) * (L / .3 + .3) * (q > 0 && q < 1) * (.6 + .6 * r()); return [...add3(P(q), Y, .025), T(q), W, W * (.5 + .3 * sn), .01]; }), [0, 1.2, 1.94, 3.14, 4.71], sstep(.3, 1, sn), SN_);
+   if (sn > .05) ropeSnow([0, .33, .66, 1].map(q => { const W = sn * (.025 + .02 * (1 - q)) * (Lq / .3 + .3) * (q > 0 && q < 1) * (.6 + .6 * r()); return [...add3(P(q), Y, .025), T(q), W, W * (.5 + .3 * sn), .01]; }), [0, 1.2, 1.94, 3.14, 4.71], sstep(.3, 1, sn), SN_);
   } }
  card(top.toArray(), Y, .2);
  const mk = (P, U, I) => { if (!I.length) return null; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals(); return g; };

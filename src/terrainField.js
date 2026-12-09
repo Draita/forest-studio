@@ -190,10 +190,30 @@ export function carve() {
  lifeQ();
  p.needsUpdate = true;
  g.computeVertexNormals();
+ for (let i = 0, N = g.attributes.normal.array; i < p.count; i++) bumpN(N, i, b[i * 3], b[i * 3 + 2], p.getY(i));
  g.computeBoundingSphere();
  g.boundsTree = null;
  warmBVH();
  if (EV.on) drawElev();
+}
+// snow settling relief as shading only (the 3 m grid can't carry it as height; finer octaves in H() crease the facets): uneven settling hummocks ~8-15 m and low
+// wind dunes stretched across the drift wind (.52 rad), ±10 cm, tilt each grid normal by their gradient; editor and tracer both read the vertex normals
+const hb = (x, z) => {
+ const a = x * 0.8678 + z * 0.4969,
+  b = z * 0.8678 - x * 0.4969;
+ return noise(x / 7 + 13, z / 7 - 29) * 0.065 + noise(x / 4.2 - 7, z / 4.2 + 3) * 0.03 + noise(a / 5.5 + 61, b / 16) * 0.07;
+};
+export function bumpN(A, i, x, z, h) {
+ if (h < -0.7) return;
+ const gx = (hb(x + 0.5, z) - hb(x - 0.5, z)) * S.terrain.tex,
+  gz = (hb(x, z + 0.5) - hb(x, z - 0.5)) * S.terrain.tex,
+  nx = A[i * 3] - gx * A[i * 3 + 1],
+  ny = A[i * 3 + 1],
+  nz = A[i * 3 + 2] - gz * A[i * 3 + 1],
+  l = Math.hypot(nx, ny, nz);
+ A[i * 3] = nx / l;
+ A[i * 3 + 1] = ny / l;
+ A[i * 3 + 2] = nz / l;
 }
 // snow depth (m) at x, z for a stand's snow amount sn: base + the drifts' share of H
 export const snDepth = (x, z, sn) => {

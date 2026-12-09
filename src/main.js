@@ -58,7 +58,7 @@ import { FEATURES } from './features.js';
 import { S, tameP, DEF, clampS, grainMin, OLIM, LIM, ART } from './state.js';
 import { $, boot, fail, busy, paint, bootDone } from './ui/boot.js';
 import { ecam, pcam, ctlE, ctlC, renderer, scene, objs, tcam, sky, sun, canvas, sL, sR, tc, ctlT, overlay, camProxy, camHelper } from './view.js';
-import { snDepth, setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, Hg, Ht, N1, SC, scEnc } from './terrainField.js';
+import { snDepth, setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, bumpN, Hg, Ht, N1, SC, scEnc } from './terrainField.js';
 import { waterMat, waterPT, buildShore, skirtMat, LK, startLake, lakeAt, lakeEnd } from './water.js';
 import { buildSnow, applyFog, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, snowMesh } from './fog.js';
 import { vigA, VIG, setDenoise, applyArt, compose, grainTick } from './film.js';
@@ -166,13 +166,14 @@ export const [snowN, snowF, snowC, snowA, snowR] = (() => {
    for (let q = 0; q < 65536; q++) {
     const u = (q & 255) / 256,
      v = (q >> 8) / 256,
-     ph = 2 * (7 * u + 4 * v) + tn(u, v, 1.5) * 0.5;
+     ph = 2 * (7 * u + 4 * v) + tn(u, v, 1.5) * 0.5,
+     pm = sstep(-0.35, 0.35, tn(u + 0.7, v + 0.2, 1.1) * 0.7 + tn(u, v + 0.6, 2.6) * 0.3); /* carved sastrugi field vs smoother rippled powder, in patches: an even comb of ridges read as a uniform grain */
     let a = 0,
      b = 0;
     for (let k = -4; k <= 4; k++) ((a += tn(u + k * cw, v + k * sw, 1.2)), (b += tn(u + k * cw * 0.5 + 0.3, v + k * sw * 0.5, 2.4)));
     lo[q] +=
-     ((Math.sin(T * ph) + 0.35 * Math.sin(2 * T * ph)) * 0.004 * (0.6 + 0.4 * tn(u + 0.5, v, 0.4)) +
-      (1 - Math.min(1, Math.abs(a / 4))) ** 4 * 0.035 +
+     ((Math.sin(T * ph) + 0.35 * Math.sin(2 * T * ph)) * 0.004 * (0.6 + 0.4 * tn(u + 0.5, v, 0.4)) * (1.4 - 0.8 * pm) +
+      (1 - Math.min(1, Math.abs(a / 4))) ** 4 * 0.035 * (0.2 + 1.2 * pm) +
       (1 - Math.min(1, Math.abs(b / 4))) ** 4 * 0.012) /
      0.055;
    }
@@ -1235,14 +1236,15 @@ function wellGeo(W, con, k, seed, inv) {
    surf = (px, pz, d, c) =>
     Ht(px, pz) +
     0.006 +
-    hm * sstep(0.12, 0.8, d) * (1 - sstep(0.95, 1.55, d)) * (1 + 0.25 * Math.max(0, c)) +
-    hg * (1 + 0.5 * Math.max(0, c) ** 2) * sstep(0.22, 0.8, d) * (1 - sstep(1, 1.5, d)) * (1 + 0.3 * noise(px * 0.9 + 17, pz * 0.9));
+    hm * sstep(0.12, 0.8, d) * (1 - sstep(0.95, 2.2, d)) * (1 + 0.25 * Math.max(0, c)) +
+    hg * (1 + 0.5 * Math.max(0, c) ** 2) * sstep(0.22, 0.8, d) * (1 - sstep(1, 2.3, d)) * (1 + 0.3 * noise(px * 0.9 + 17, pz * 0.9)) +
+    (bw ? 0 : 0.05 * k) * Math.exp(-(((d * Rw - rt) / 0.08) ** 2)); /* outer flank runs out over ~1.3 Rw (the old .5 Rw ramp stood as a cliff with the texture streaked down it); no melt band: a small collar of snow banked against the bark */
   for (let j = 0; j <= RG; j++)
    for (let s = 0; s < SG; s++) {
     const t = (s / SG) * 6.2832,
      c = Math.cos(t - wa),
      u = (j / RG) ** 1.7,
-     rad = rt * 0.7 + u * (Rw * 1.55 - rt * 0.7),
+     rad = rt * 0.7 + u * (Rw * 2.4 - rt * 0.7),
      st = 1 + 1 * Math.max(0, c) ** 2,
      px = x + Math.cos(t) * rad * st,
      pz = z + Math.sin(t) * rad * st,
@@ -1272,7 +1274,7 @@ function wellGeo(W, con, k, seed, inv) {
   g.setIndex(id);
   g.computeVertexNormals();
   S_.push(g);
-  TS.push({ x, z, Rw, surf, R: con ? Math.max(Rw * 1.1, 1) : Math.max(cr * 0.8, 1) });
+  TS.push({ x, z, Rw, rt, surf, R: con ? Math.max(Rw * 1.1, 1) : Math.max(cr * 0.8, 1) });
  }
  // stand-wide debris: litter patches, twigs, fallen sprays, lichen, cones and grass, scattered from every tree's drip line (denser under the crown edge, shifted and stretched
  // downwind) and gated by a world-space patch mask, in clumps; neighbouring trees' litter overlaps, so there are no rings around trunks. Twigs and cones follow the well surfaces
@@ -1294,7 +1296,7 @@ function wellGeo(W, con, k, seed, inv) {
      const dx = px - t.x,
       dz = pz - t.z,
       d = Math.hypot(dx, dz);
-     if (d < t.Rw * 1.55) m = Math.max(m, t.surf(px, pz, d / t.Rw, (dx * wx + dz * wz) / (d || 1)));
+     if (d < t.Rw * 2.4) m = Math.max(m, t.surf(px, pz, d / t.Rw, (dx * wx + dz * wz) / (d || 1)));
     }
   return m;
  };
@@ -1469,6 +1471,19 @@ function wellGeo(W, con, k, seed, inv) {
  };
  for (const t of TS) {
   const A = Math.min(4, t.R / 1.5);
+  // conifer: shed needles and twigs heaped right around the trunk, inside the well where the crown kept the snow off (the drop() scatter leaves the trunk itself clear)
+  if (con && k > 0.05) {
+   for (let n = 3 + ((r() * 3) | 0); n-- > 0;) {
+    const a = r() * 6.283,
+     d = t.rt + 0.05 + r() * Math.min(0.6, t.Rw * 0.3);
+    patch([t.x + Math.cos(a) * d, t.z + Math.sin(a) * d], 0.3 + r() * 0.3, (r() * 12) | 0);
+   }
+   for (let n = 2 + ((r() * 3) | 0); n-- > 0;) {
+    const a = r() * 6.283,
+     d = t.rt + 0.1 + r() * Math.min(0.9, t.Rw * 0.4);
+    L.push(twig([t.x + Math.cos(a) * d, t.z + Math.sin(a) * d], 0.08 + r() * 0.25, 0.002 + r() * 0.004));
+   }
+  }
   if (UN)
    for (let n = Math.round(UN * (con ? 1.6 : 0.7) * t.R * t.R * (0.6 + r() * 0.8)); n-- > 0;) {
     const p = drop(t);
@@ -5733,6 +5748,7 @@ function gridNormals(g, i0, i1, k0, k1) {
    A[o] /= l;
    A[o + 1] /= l;
    A[o + 2] /= l;
+   bumpN(A, v, P[v * 3], P[v * 3 + 2], P[v * 3 + 1]);
   }
  Nr.needsUpdate = true;
 }
