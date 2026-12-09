@@ -92,8 +92,8 @@ export function ropeSnow(rows, angs, ov, o, nz = () => 0, ts = TS) {
   const u = nrm3(add3([0, 1, 0], d, -d[1])), s = cross3(d, u), g = o.P.length / 3, per = 2 * W + 2 * Hh;
   for (const th of angs) {
    const cx = Math.cos(th), cy = Math.sin(th), m = 1 + .2 * nz(x, y, z, cx, cy), up = cy > -.01;
-   const A = W * m * (up ? Math.sign(cx) * Math.abs(cx) ** .75 * (1 + .1 * ov) : cx * (.75 + .3 * ov));
-   const B = m * (up ? Hh * Math.max(0, cy) ** .55 - Hh * .15 * ov * (1 - cy) ** 2 : -Math.max(W * .3, lf) * (-cy) ** .6 - Hh * .3 * ov * Math.abs(cx));
+   const A = W * m * (up ? Math.sign(cx) * Math.abs(cx) ** .9 * (1 + .1 * ov) : cx * (.75 + .3 * ov));
+   const B = m * (up ? Hh * Math.max(0, cy) ** .85 - Hh * .15 * ov * (1 - cy) ** 2 : -Math.max(Hh * .8, W * .3, lf) * (-cy) ** .6 - Hh * .3 * ov * Math.abs(cx));
    o.P.push(x + s[0] * A + u[0] * B, y + s[1] * A + u[1] * B, z + s[2] * A + u[2] * B);
    o.U.push(th / 6.2832 * per * ts, v * ts);
   }

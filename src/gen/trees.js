@@ -388,22 +388,22 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0) {
    if (fl % 2) mix(col, DEAD, .6); if (fl >= 2) mix(col, WOOD, .9);
    if (WE && !(fl >= 2)) { const pl = sstep(.5, .66, ln(X / 1.2 + 31, Y * 1.3, Z / 1.2 - 17)), cr = sstep(.07, 0, Math.abs(ln(X * 1.5 + 5, Y / 5, Z * 1.5 - 8))) * (lv ? .5 : 1); mix(col, [.46, .45, .44], .75); mix(col, [.6, .56, .5], pl * .6 * (1 - cr)); mix(col, [.16, .15, .14], Math.max(cr * .85, sstep(.62, .7, ln(X * 2 - 9, Y * 2.4, Z * 2 + 4)) * .5)); } // weathered silver-grey: peeling flakes of paler wood, dark checks and cracks along the grain
    if (sp === 'Pine') { const f = lv ? [.52, .5, .5] : [.6, .56, .55], ao = lv ? .45 + .55 * Math.min(1, (sb < 99 ? sb : 60) / 60) : 1 - .45 * sstep(.8, 2.2, y); for (let d = 0; d < 3; d++) col[d] *= f[d] * ao; if (lv) mix(col, [.42, .47, .36], sstep(.5, .75, ln(X * 3 + 7, Y * 3, Z * 3)) * .35); } // limbs darker and lichened; trunk and inner limbs shaded inside the crown (vertex AO, raster and path traced)
-   const dk = (.6 + .4 * sstep(0, 4, Y)) * (lv || !(HAB[sp] || sp === 'Pine') ? 1 : .5 + .5 * sstep(0, 2 + ln(X / 4, 7, Z / 4), y)), w = Math.min(1, ((lv <= 2 ? sstep(.3, .85, ny) * .9 : sstep(.15, .7, ny)) * j(.6, 1) + (sb < 6 ? Math.exp(-sb / 2.5) * sstep(-.1, .5, ny) * 1.4 : 0) + (lv ? 0 : sstep(.25, .8, n.getX(i) * WC + n.getZ(i) * WS) * sstep(-.2, .3, ln(X / 2, Y / 5, Z / 2)) * sstep(1, 6, Y) * .9)) * snow * (sp === 'Pine' && lv ? .3 * sstep(-.3, .3, ln(X * 1.5 + 21, Y * 1.5, Z * 1.5)) : [1.2, 1, 1, .6, .45][lv])), ST = base ? 2.3 : 7; // vertex colour multiplies the scanned bark (~.4), so white needs > 1
+   const dk = (.6 + .4 * sstep(0, 4, Y)) * (lv || !(HAB[sp] || sp === 'Pine') ? 1 : .5 + .5 * sstep(0, 2 + ln(X / 4, 7, Z / 4), y)), w = Math.min(1, ((lv <= 2 ? sstep(.6, .93, ny) * .9 : sstep(.15, .7, ny)) * j(.6, 1) + (sb < 6 ? Math.exp(-sb / 2.5) * sstep(-.1, .5, ny) * 1.4 : 0) + (lv ? 0 : sstep(.25, .8, n.getX(i) * WC + n.getZ(i) * WS) * sstep(-.2, .3, ln(X / 2, Y / 5, Z / 2)) * sstep(1, 6, Y) * .9)) * snow * (sp === 'Pine' && lv ? .3 * sstep(-.3, .3, ln(X * 1.5 + 21, Y * 1.5, Z * 1.5)) : [1.2, 1, 1, .6, .45][lv])), ST = base ? 2.3 : 7; // vertex colour multiplies the scanned bark (~.4), so white needs > 1
    for (let d = 0; d < 3; d++) { const cv = col[d] * dk / (base ? 1 : .45); c[i * 3 + d] = cv + (ST - cv) * w; }
   }
   b.setAttribute('color', new THREE.BufferAttribute(c, 3));
   let t = raw.t?.clone(); if (t) { const tn = t.attributes.normal, tp = t.attributes.position, tY = raw.b.boundingBox.max.y || 1, tc = new Float32Array(tn.count * 3); for (let i = 0; i < tn.count; i++) { const f = 1 + .15 * sstep(.45, .95, Math.abs(tn.getY(i))) * sstep(.2, .9, tp.getY(i) / tY) * Math.min(1, snow * 1.4) * j(.5, 1); const tn0 = TWIG[sp]?.tint ?? [.74, .76, .86]; tc.set(tn0.map(x => x * f), i * 3); } t.setAttribute('color', new THREE.BufferAttribute(tc, 3)); } // cool purplish grey (winter twigs, not olive leaf mass; value ~ wet bark), light frost on flat, exposed upper sprays (<= x1.15: crowns stay darker than the fog)
-  let l = raw.l; if (l?.attributes.lf) { l = l.clone(); const F = l.attributes.lf, lc = new Float32Array(F.count * 3); for (let i = 0; i < F.count; i++) { const c = F.getX(i), tp = F.getY(i), z = F.getZ(i), v = (.32 + 1.4 * c ** 1.6) * (.8 + .4 * z), br = sstep(.6, .3, c) * (.3 + .7 * ((z * 7.31) % 1)); lc.set([v * (.78 + .12 * tp + .5 * br), v * (1.18 + .1 * tp + .05 * br), v * (.9 - .05 * tp - .25 * br + (z < .25 ? .1 : 0))].map(x => Math.min(1.15, x)), i * 3); /* interior AO, older inner sprays browner, a few bluer */ } l.setAttribute('color', new THREE.BufferAttribute(lc, 3)); }
+  let l = raw.l; if (l?.attributes.lf) { l = l.clone(); const F = l.attributes.lf, lc = new Float32Array(F.count * 3); for (let i = 0; i < F.count; i++) { const c = F.getX(i), tp = F.getY(i), z = F.getZ(i), v = (.32 + 1.4 * c ** 1.6) * (.8 + .4 * z), br = sstep(.6, .3, c) * (.3 + .7 * ((z * 7.31) % 1)), frost = sp === 'Pine' ? l.attributes.sn.getX(i) * Math.min(1, snow * 1.4) * (.3 + .7 * tp) * .8 * sstep(.15, .5, c) : 0; lc.set([v * (.78 + .12 * tp + .5 * br), v * (1.18 + .1 * tp + .05 * br), v * (.9 - .05 * tp - .25 * br + (z < .25 ? .1 : 0))].map(x => Math.min(1.15, x)).map((x, d) => x + ([4.2, 4.6, 5.2][d] - x) * frost), i * 3); /* interior AO, older inner sprays browner, a few bluer */ } l.setAttribute('color', new THREE.BufferAttribute(lc, 3)); }
   // snow ridges: a lumpy crescent along the top of trunk and limbs (level <= 2), thickest on level stretches, thinning out where the branch steepens, merging into the bark at its edges
   let sg; if (snow > .05 && raw.cl.length) {
    const SV = [], SI = [], SU = [], NA = sp === 'Pine' ? 7 : 5;
    for (const { C, T, n: nk } of sp === 'Pine' ? [] : raw.cl) {
     let row0 = -1;
     for (let k = 0; k <= nk; k += nk > 10 && sp !== 'Pine' ? 2 : 1) { // long limbs: every other ring is plenty for a soft ridge
-     const a = nrm3(add3(C[Math.min(k + 1, nk)], C[Math.max(k - 1, 0)], -1)), up = add3([0, 1, 0], a, -a[1]), ul = Math.hypot(...up), m = sstep(.97, .45, Math.abs(a[1])) * sstep(0, 3, k) * sstep(nk, nk - 4, k) * sstep(-.75, -.3, ln(C[k][0] * 1.3 + 7, C[k][1] * 1.3, C[k][2] * 1.3 - 5)); // tapered runs, wind-cleared gaps
+     const a = nrm3(add3(C[Math.min(k + 1, nk)], C[Math.max(k - 1, 0)], -1)), up = add3([0, 1, 0], a, -a[1]), ul = Math.hypot(...up), m = sstep(.75, .22, Math.abs(a[1])) * sstep(0, 3, k) * sstep(nk, nk - 4, k) * sstep(-.75, -.3, ln(C[k][0] * 1.3 + 7, C[k][1] * 1.3, C[k][2] * 1.3 - 5)); // tapered runs, wind-cleared gaps
      if (ul < .05 || m <= 0) { row0 = -1; continue; }
      const u = up.map(x => x / ul), sd = cross3(a, u), th = Math.min(T[k] < .03 ? .055 : .16, T[k] * 1.6, snow * (.05 + 1.1 * T[k]) * (.55 + .9 * (ln(C[k][0] * 3, C[k][1] * 3, C[k][2] * 3) * .5 + .5)) * m), g = SV.length / 3;
-     for (let q = 0; q < NA; q++) { const ph = (q / (NA - 1) * 2 - 1) * 1.25, d = add3(u.map(x => x * Math.cos(ph)), sd, Math.sin(ph)), rr = T[k] * 1.03 + .002 + th * Math.max(0, Math.cos(ph * 1.25)) ** .7; SV.push(...add3(C[k], d, rr)); }
+     for (let q = 0; q < NA; q++) { const ph = (q / (NA - 1) * 2 - 1) * 1, d = add3(u.map(x => x * Math.cos(ph)), sd, Math.sin(ph)), rr = T[k] * 1.03 + .002 + th * Math.max(0, Math.cos(ph * 1.5)) ** .7; SV.push(...add3(C[k], d, rr)); }
      if (row0 >= 0) for (let q = 0; q < NA - 1; q++) SI.push(row0 + q, row0 + q + 1, g + q, row0 + q + 1, g + q + 1, g + q);
      row0 = g;
     }
@@ -445,14 +445,14 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0) {
      const nl = ln(x * 2.6 + 3, y * 2.6, z * 2.6 - 2)
      const nm = ln(x * 5 + 9, y * 5 + 1, z * 5)
      const ns = ln(x * 16 + 5, y * 16, z * 16 + 7)
-     const Wl = w * (.24 + .22 * snow) * sstep(-.4, .05, nl) * sstep(.35, .65, ex) * sstep(.25, .55, t) * (.85 + .3 * ln(x * 9, y * 9, z * 9))
-     const Wm = (.05 + .07 * snow + .03 * Math.min(1, w)) * sstep(.05, .45, nm) * sstep(.12, .45, ex) * outer
+     const Wl = Math.min(w * (.2 + .18 * snow), .05 + .05 * snow) * sstep(-.2, .15, nl) * sstep(.45, .75, ex) * sstep(.25, .55, t) * (.85 + .3 * ln(x * 9, y * 9, z * 9))
+     const Wm = (.035 + .04 * snow + .02 * Math.min(1, w)) * sstep(.05, .45, nm) * sstep(.12, .45, ex) * outer
      const Ws = (.02 + .02 * snow) * sstep(.12, .5, ns) * sstep(.04, .28, ex) * outer
      const W = Math.max(Wl, Wm, Ws) * tpm * bf * (1 - .45 * top)
-     const Hh = W < .016 ? 0 : (W === Wl * tpm * bf * (1 - .45 * top) ? Math.min(.3 * snow, W * .85) : W * (Wm > Ws ? .85 : .95))
+     const Hh = W < .02 ? 0 : (W === Wl * tpm * bf * (1 - .45 * top) ? Math.min(.3 * snow, W * 1.05) : W * (Wm > Ws ? 1 : 1.05))
      const lf = .015 + .03 * Math.min(1, w)
      any ||= W > .012
-     RG.push([x, y + rr * .4 + lf - .012 - (.03 + .07 * snow) * sstep(.6, 1, t) * (Wl > Wm ? 1 : .3), z, [dx / dl, dy / dl, dz / dl], W < .012 ? 0 : W, Hh, lf])
+     RG.push([x, y + rr * .4 + lf - .012 - (.03 + .07 * snow) * sstep(.6, 1, t) * (Wl > Wm ? 1 : .3), z, [dx / dl, dy / dl, dz / dl], W < .02 ? 0 : W, Hh, lf])
     })
     if (any) PL.push([RG, 0])
    }
@@ -468,7 +468,7 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0) {
      if (q) for (let i = 0; i < NA; i++) { const a = g0 + (q - 1) * NA + i, b = g0 + (q - 1) * NA + (i + 1) % NA; SI.push(a, b, a + NA, b, b + NA, a + NA); } }
    }
    fillU();
-   const mk = (P, I, U) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals(); const N = g.attributes.normal, CC = new Float32Array(N.count * 3); for (let i = 0; i < N.count; i++) { const k = (.6 + .4 * sstep(-.4, .5, N.getY(i))) * (.93 + .07 * ln(P[i * 3] * 6, P[i * 3 + 1] * 6, P[i * 3 + 2] * 6)); CC.set([k * .93, k * .96, k], i * 3); } g.setAttribute('color', new THREE.BufferAttribute(CC, 3)); return g; }; /* shade by facing: soft cool underside, bright top (path tracer reads it as albedo) */
+   const mk = (P, I, U) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals(); const N = g.attributes.normal, CC = new Float32Array(N.count * 3); for (let i = 0; i < N.count; i++) { const k = (.5 + .5 * sstep(-.5, .5, N.getY(i))) * (.93 + .07 * ln(P[i * 3] * 6, P[i * 3 + 1] * 6, P[i * 3 + 2] * 6)); CC.set([k * .93, k * .96, k], i * 3); } g.setAttribute('color', new THREE.BufferAttribute(CC, 3)); return g; }; /* shade by facing: soft cool underside, bright top (path tracer reads it as albedo) */
    if (SI.length) { sg = mk(SV, SI, SU); if (PL.length) sg.userData.lo = LO.map(o => mk(o.P, o.I, o.U)); } // lo: editor LOD 1/2 pillows
   }
   v = { ...raw, b, t, s: sg, l }; treeCache.set(k, v);

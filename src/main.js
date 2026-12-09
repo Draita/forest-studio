@@ -576,66 +576,6 @@ export function buildTerrain() {
  if (S.fog) applyFog();
 }
 
-// conifer (spruce/fir habit, after infinigen's pine config): straight high-momentum leader ending in a bare spike, whorls of 4-6 near-horizontal
-// limbs every 35-60 cm, limb length shrinking ~linearly to the top (cone), limbs sag then turn up at the tip; flat 2nd-order shoots alternate
-// left/right in the horizontal plane and carry the needle cards, so foliage forms flat shelves with gaps between whorls instead of round puffs.
-// lf per card vertex = [depth in the crown 0 core..1 outer, tip 0..1, random]; lumps = snow rest points on the shelves [x, y, z, width, yaw]
-// spruce shoot sprite for the conifer cards: twig up the middle (v = base..tip), dense needles angled ~50 deg forward on both sides plus
-// foreshortened ones over the twig; thick enough that alpha coverage survives the mip chain (thin needles vanish under alphaTest far off)
-const snowTw = (x, n, r, k = 1) => {
- const tw = needleTex().userData.tw;
- for (let i = 0; i < n; i++) {
-  const [x0, y0, x1, y1] = tw[(r() * tw.length) | 0],
-   t = r(),
-   an = Math.atan2(y1 - y0, x1 - x0),
-   px = x0 + (x1 - x0) * t,
-   py = y0 + (y1 - y0) * t;
-  for (let q = 0, m = (2 + r() * 4) | 0; q < m; q++) {
-   const R = (1.5 + r() ** 2 * 4.5) * k,
-    d = (r() - 0.5) * 14 * k,
-    cx = px + Math.cos(an) * d + (r() - 0.5) * 3,
-    cy = py + Math.sin(an) * d - R * 0.4 + (r() - 0.5) * 3,
-    e = 0.45 + r() * 0.3;
-   x.fillStyle = '#b9c4d2';
-   x.beginPath();
-   x.ellipse(cx, cy + R * 0.35, R * 1.6, R * e, an, 0, 6.283);
-   x.fill();
-   x.fillStyle = '#f5f7fa';
-   x.beginPath();
-   x.ellipse(cx, cy, R * 1.45, R * e * 0.85, an, 0, 6.283);
-   x.fill();
-  }
- }
-};
-const SNT = new Map();
-const snowNeedleTex = col =>
- SNT.get(col) ??
- SNT.set(
-  col,
-  (() => {
-   // far: snow caught among the needles of exposed sprays
-   const n = needleTex().userData.cv,
-    c = cvs(n.width, n.height),
-    x = c.getContext('2d');
-   x.drawImage(n, 0, 0);
-   x.globalCompositeOperation = 'multiply';
-   x.fillStyle = new THREE.Color(col).multiplyScalar(1.25).getStyle();
-   x.fillRect(0, 0, c.width, c.height);
-   x.globalCompositeOperation = 'destination-in';
-   x.drawImage(n, 0, 0);
-   x.globalCompositeOperation = 'source-over';
-   snowTw(x, 560, mul(707), needleTex().userData.k);
-   return coverTex(c, 0.2, 4);
-  })()
- ).get(col);
-let SCT;
-const snowCardTex = () =>
- (SCT ??= (() => {
-  const n = needleTex().userData.cv,
-   c = cvs(n.width, n.height);
-  snowTw(c.getContext('2d'), 880, mul(808), 1.3 * needleTex().userData.k);
-  return coverTex(c, 0.5, 4);
- })()); // near: real clumps sitting on the sprays
 let TSNOW, DLM, CONEM;
 const TWT = {},
  twigTex = (sp, sn) =>
@@ -1220,9 +1160,7 @@ const uvAt = (x, z) => {
 // tree wells: per trunk a snow ring that sinks to bare soil/needles at the trunk (a hollow: the ring rises from terrain level at the trunk to the snow-depth
 // plateau, then the berm; the 3 m terrain grid can't be carved under a ≤6 m ring, so the hollow is relative to the surrounding snow), piles into a berm under the crown edge and a drift lobe
 // downwind; plus the stand-wide debris below. W = [[x, z, crown radius, height]] in world space, returned geometry in o's space
-let SCM,
- DWM = {},
- LSM = {},
+let DWM = {},
  WELLM,
  LITM,
  LTRM,
@@ -1606,7 +1544,6 @@ const builders = {
     )
    ),
    /* EC: odd variants grow as stand-edge trees, even ones as interior trees */ M = G.map(() => []),
-   Mn = G.map(() => []),
    HN = G.map(
     (g, i) =>
      (i >= V + NSG ? HJ[i - V - NSG] / p.scale : hh ? hh / p.scale : (REAL[p.preset] ?? 12)) /
@@ -1776,7 +1713,6 @@ const builders = {
    );
    q.setFromAxisAngle(Y, ro).premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(Math.cos(la), 0, Math.sin(la)), lt));
    M[s].push(new THREE.Matrix4().compose(v, q, new THREE.Vector3(sc * j[0], sc * j[1], sc * j[2])));
-   if (Math.hypot(wx - pcam.position.x, wz - pcam.position.z) < 35) Mn[s].push(M[s].at(-1)); // close enough to photograph: real snow clumps
   }
   const tsp = p.preset.split(' ')[0],
    tsn = (p.snow ?? 0.5) > 0.05,
@@ -1789,7 +1725,6 @@ const builders = {
    [
     [g.b, bark],
     ...(g.t ? [[g.t, twP]] : []),
-    ...(g.ts ? [[g.ts, tw]] : []),
     ...(g.d
      ? [
         [
@@ -1807,46 +1742,7 @@ const builders = {
      : []),
     ...(g.co ? [[g.co, (CONEM ??= new THREE.MeshStandardMaterial({ map: coneTex(), normalMap: coneTex().userData.nor, roughness: 0.85 }))]] : []),
     ...(g.s ? [[g.s, (TSNOW ??= snowMat.clone())]] : []),
-    ...(leaf
-     ? [
-        [g.l, leaf],
-        ...(g.ls
-         ? [
-            [
-             g.ls,
-             (LSM[p.leaf] ??= new THREE.MeshPhysicalMaterial({
-              userData: { leaf: 1 },
-              map: snowNeedleTex(p.leaf),
-              alphaTest: 0.2,
-              side: THREE.DoubleSide,
-              roughness: 0.85,
-              sheen: 0.1,
-              sheenRoughness: 0.7,
-              sheenColor: '#dde8f3'
-             }))
-            ]
-           ]
-         : []),
-        ...(g.sc
-         ? [
-            [
-             g.sc,
-             (SCM ??= new THREE.MeshPhysicalMaterial({
-              color: '#f3f5f8',
-              map: snowCardTex(),
-              alphaTest: 0.5,
-              side: THREE.DoubleSide,
-              roughness: 0.85,
-              sheen: 0.1,
-              sheenRoughness: 0.7,
-              sheenColor: '#dde8f3'
-             })),
-             Mn[i]
-            ]
-           ]
-         : [])
-       ]
-     : [])
+    ...(leaf ? [[g.l, leaf]] : [])
    ].forEach(([geo, mat, L = M[i]]) => {
     // editor-only LOD (the path tracer always gets the full trees): cards thinned and tubes/snow simplified past ~70 m at 50 mm
     if (!L.length || !geo.attributes.position.count) return;
@@ -1867,10 +1763,8 @@ const builders = {
         g.b,
         [
          [g.t, twP],
-         [g.ts, tw],
-         [g.l, leaf],
-         [g.ls, LSM[p.leaf]],
-         [g.s, TSNOW],
+          [g.l, leaf],
+          [g.s, TSNOW],
          [g.d, DLM]
         ].filter(([a, m]) => m && a?.attributes.position.count)
        )),
@@ -2610,7 +2504,7 @@ const windG = (G, bc, sn) => {
    g.b.userData.ws = [0, ST, sn];
    windCol(g.b, 0, kb, ST);
   }
-  for (const t of [g.t, g.ts, g.l])
+  for (const t of [g.t, g.l])
    if (t) {
     t.userData.ws = [1, 0, sn];
     windCol(t, 1, kr, 0, ri);
