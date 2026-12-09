@@ -2847,8 +2847,32 @@ export const applySun = () => {
  dirty('lights');
  dirty('env');
 };
-const fast = () => S.render.draft || live(),
- maxS = () => (fast() && S.render.denoise ? Math.min(S.render.samples || 16, live() ? 12 : 16) : S.render.samples); // draft / live preview: stop early (16 / 12) so the denoiser runs within seconds
+// Live preview: crude (0.4 scale, 12 spp, 3 bounces, 1 fog bounce) only while the view or scene is changing; still for 0.7 s, it switches to the full Render settings and keeps refining
+let liveHi = false,
+ liveHT = 0;
+const lo = () => live() && !liveHi,
+ fast = () => S.render.draft || lo(),
+ maxS = () => (fast() && S.render.denoise ? Math.min(S.render.samples || 16, lo() ? 12 : 16) : S.render.samples); // draft / live preview: stop early (16 / 12) so the denoiser runs within seconds
+const ptQ = () => {
+ const r = S.render;
+ pt.renderScale = lo() ? 0.4 : r.draft ? 0.5 : 1;
+ pt.maxBounces = fast() ? Math.min(r.bounces, 3) : r.bounces;
+ pt.maxFogBounces = lo() ? Math.min(r.fogBounces, 1) : r.fogBounces;
+ pt.maxSamples = maxS();
+};
+const liveQ = () => {
+ clearTimeout(liveHT);
+ liveHT = setTimeout(() => {
+  liveHi = true;
+  if (pt && live()) {
+   ptQ();
+   pt.reset();
+  }
+ }, 700);
+ if (!liveHi) return;
+ liveHi = false;
+ ptQ();
+};
 /* adaptive sampling targets: the standard error a pixel retires under; it stops the render once every pixel has */
 const NOISE = { None: 0, Low: 0.01, Medium: 0.02, High: 0.04 };
 export const applyRender = () => {
@@ -2860,10 +2884,7 @@ export const applyRender = () => {
  renderer.toneMappingExposure = r.exposure;
  layout();
  if (pt) {
-  pt.renderScale = live() ? 0.4 : r.draft ? 0.5 : 1;
-  pt.maxBounces = fast() ? Math.min(r.bounces, 3) : r.bounces;
-  pt.maxFogBounces = live() ? Math.min(r.fogBounces, 1) : r.fogBounces;
-  pt.maxSamples = maxS();
+  ptQ();
   pt.noiseTarget = r.noise;
   rStopped = false;
   pt.targetFrameTime = r.speed;
@@ -3020,6 +3041,7 @@ const ptScene = () =>
 export function dirty(k) {
  wake = performance.now();
  if (!pt || !traced()) return;
+ if (live()) liveQ();
  if (k === 'scene') {
   clearTimeout(rebuildT);
   rebuildT = setTimeout(() => ptScene().catch(e => console.warn('setScene', e)), 300);
@@ -3061,7 +3083,9 @@ function liveSync() {
  fogVis();
  if (on) {
   ensurePT();
+  liveHi = false;
   applyRender();
+  liveQ();
   clearTimeout(rebuildT);
   applyLOD(pcam);
   cardMats(true);
@@ -3493,7 +3517,11 @@ export function outline() {
     sp.contentEditable = 'false';
     o.name = sp.textContent.trim() || o.name;
     outline();
-    objPanel();
+    // only the panel title shows the name: a full rebuild here destroyed the dropdown whose click ended the rename, so its pick jumped back
+    if (o === sel) {
+     $('propT').textContent = o.name + (selT >= 0 ? ` · Tree ${selT + 1}` : '');
+     $('props').querySelector('.phd .pt b')?.replaceChildren(o.name);
+    }
     commit();
    };
    sp.onkeydown = e => {
@@ -3512,7 +3540,17 @@ export const gui = new GUI({ container: $('adj') }),
   gui.controllersRecursive().forEach(c => c.updateDisplay());
   realism();
  };
-let objGui = null;
+let objGui = null,
+ pkOpen = null,
+ pObj = null;
+$('props').addEventListener(
+ 'pointerdown',
+ e => {
+  if (e.target.tagName === 'SELECT') pkOpen = e.target;
+ },
+ true
+);
+$('props').addEventListener('change', () => (pkOpen = null), true);
 // Properties header: what is selected, and for a Trees layer the Group | This tree switch
 function propHead() {
  const k = sel.userData?.kind ?? 'render',
@@ -3570,6 +3608,16 @@ function treeShape(g, p) {
  b.addColor(p, 'leaf').name('Leaf colour');
 }
 export function objPanel() {
+ // one of the panel's native dropdowns is open on the same object: rebuilding now orphans it and the pick lands on the destroyed select (jumps back); rebuild once it closes
+ if (pkOpen?.isConnected && document.activeElement === pkOpen && sel === pObj) {
+  const s = pkOpen;
+  pkOpen = null;
+  s.addEventListener('change', objPanel, { once: true });
+  s.addEventListener('blur', objPanel, { once: true });
+  return;
+ }
+ pkOpen = null;
+ pObj = sel;
  objGui?.destroy();
  objGui = null;
  $('props').querySelector('.phd')?.remove();
@@ -5814,7 +5862,8 @@ frame.addEventListener(
    drag = { type: h.userData.h };
    return stop();
   }
-  if (tr && (e.shiftKey || e.altKey)) {
+  // a real left press only: presses forwarded from the grey margin arrive as orbit / pan buttons and must not drop points outside the canvas
+  if (tr && !e.button && (e.shiftKey || e.altKey)) {
    const v = hitGround(e);
    if (v) addPt(tr, v, e.altKey);
    return stop();
@@ -5969,7 +6018,8 @@ frame.addEventListener(
 // lens bar, guides, walk
 function lensUI() {
  document.querySelectorAll('#lens [data-f]').forEach(b => b.classList.toggle('on', +b.dataset.f === Math.round(S.cam.focal)));
- $('fst').value = S.cam.fStop;
+ // the slider and Inspire me set any f-stop; show the nearest stop (in log terms) instead of a blank box
+ $('fst').value = [...$('fst').options].reduce((b, o) => (Math.abs(Math.log(o.value / S.cam.fStop)) < Math.abs(Math.log(b.value / S.cam.fStop)) ? o : b)).value;
  $('walk').classList.toggle('on', S.cam.walk);
  $('guide').classList.toggle('on', guides);
 }
