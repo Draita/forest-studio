@@ -4289,6 +4289,23 @@ $('snap').onclick = $('snapF').onclick = e => {
  if (view === 'split' && mode === 'edit') setView('cam');
  wantCap = e.currentTarget.id === 'snapF' ? 'film' : true;
 };
+// raw export: the trace's linear light (denoised once settled) before AgX and the art grade, exposure baked in, as a half-float EXR, so highlights keep their full range for grading elsewhere
+$('snapR').onclick = async () => {
+ if (mode !== 'render' || !pt) return toast('Raw export works in Render mode');
+ const rt = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+ pt.renderTo(rt);
+ const w = rt.width,
+  h = rt.height,
+  src = await renderer.readRenderTargetPixelsAsync(rt, 0, 0, w, h),
+  st = src.length / h, /* row stride: WebGPU may pad rows */
+  d = new Float32Array(w * h * 4),
+  k = renderer.toneMappingExposure;
+ rt.dispose();
+ for (let y = 0; y < h; y++) for (let i = 0; i < w * 4; i++) d[(h - 1 - y) * w * 4 + i] = i % 4 === 3 ? 1 : THREE.DataUtils.fromHalfFloat(src[y * st + i]) * k; /* WebGPU reads rows top-down, the exporter writes them bottom-up */
+ const { EXRExporter } = await import('three/addons/exporters/EXRExporter.js');
+ const exr = await new EXRExporter().parse(new THREE.DataTexture(d, w, h, THREE.RGBAFormat, THREE.FloatType));
+ saveFile('forest-studio-' + new Date().toISOString().slice(0, 19).replace(/:/g, '-') + '-raw.exr', new Blob([exr], { type: 'image/x-exr' }));
+};
 // a capture request: a callback gets the composed canvas, 'film' saves the film layer alone, true saves the graded PNG
 const cap = f => (typeof f === 'function' ? f(compose(canvas, true)) : compose(canvas, false, f === 'film'));
 // ---------- buttons / keys ----------
