@@ -1,0 +1,152 @@
+// Froxel volumetric fog for the Live preview (replaces scene.fogNode haze while Live is on).
+// After Wronski, "Volumetric Fog: Unified Compute Shader-Based Solution to Atmospheric Scattering" (Assassin's Creed 4, SIGGRAPH 2014),
+// with the analytic slice integral of Hillaire 2015 / 2020 (Frostbite, energy conserving), the multi-scatter octave approximation of
+// Wrenninge 2010 (a = b = c = 0.5), and the TSL compute + Storage3DTexture usage of three.js r187 webgpu_compute_texture_3d (MIT, three.js authors).
+// Grid 160x90x64, exponential depth slices 0.5..300 m. Pass 1: per-froxel density (the fog.js height falloff, as fogOD) + in-scatter
+// (sun x shadow map x dual-lobe HG, plus sky ambient), jittered inside the slice per frame and blended 0.9 with the reprojected previous froxel.
+// Pass 2: front-to-back integration along z -> (inscatter rgb, transmittance a). apply() = colour * T + inscatter at the pixel's depth.
+//
+// CALLER: the editor haze is scene.fogNode (fog.js applyFog). While Live runs do
+//   const fogOn = scene.fogNode; scene.fogNode = null;   // before the first Live render
+// and on Live exit  scene.fogNode = fogOn; fx.dispose();  (applyFog may reassign it, so also re-run applyFog on exit). Never apply both: haze would count twice.
+// Per frame before rp.render(): fx.update(cam). In the chain: c = fx.apply(c) (pass the raw depth sample as depthNode at creation or as 2nd arg).
+import * as THREE from 'three/webgpu';
+import { Fn, float, vec2, vec3, vec4, uvec3, uniform, instanceIndex, textureStore, texture, texture3D, texture3DLevel, hash, exp, log, max, mix, dot, normalize, pow, Loop, select, screenUV, perspectiveDepthToViewZ } from 'three/tsl';
+import { FB0, FTOP, FKK, FOGD, FOGC } from '../fog.js';
+
+const W = 160;
+const H = 90;
+const D = 64;
+const NEAR = 0.5;
+const FAR = 300;
+const LR = Math.log(FAR / NEAR);
+const OCT = 3;
+const SM = 2048; // sun shadow map size (texel offset for the 4-tap PCF)
+
+// HG phase incl. 1/4pi
+const hg = (c, g) => float(1 - g * g).div(float(1 + g * g).sub(c.mul(2 * g)).max(1e-3).pow(1.5)).mul(0.0795775);
+// dual lobe (g .7 w .7, g -.3 w .3), summed over multi-scatter octaves: octave i has g*0.5^i, weight 0.5^i (Wrenninge 2010)
+const phaseMS = (c) => {
+  let s = float(0);
+  for (let i = 0; i < OCT; i++) {
+    const f = Math.pow(0.5, i);
+    s = s.add(hg(c, 0.7 * f).mul(0.7).add(hg(c, -0.3 * f).mul(0.3)).mul(f));
+  }
+  return s;
+};
+
+export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, ambient = null }) {
+  const mk = () => {
+    const t = new THREE.Storage3DTexture(W, H, D);
+    t.type = THREE.HalfFloatType;
+    t.format = THREE.RGBAFormat;
+    t.minFilter = t.magFilter = THREE.LinearFilter;
+    t.generateMipmaps = false;
+    return t;
+  };
+  const scat = [mk(), mk()]; // pass 1 output, ping-pong (history = the other one)
+  const integ = mk(); // pass 2 output: rgb inscatter, a transmittance
+  const frame = uniform(0, 'uint');
+  const ready = uniform(0);
+  const first = uniform(1);
+  const camW = uniform(new THREE.Matrix4());
+  const projInv = uniform(new THREE.Matrix4());
+  const prevVP = uniform(new THREE.Matrix4());
+  const shM = uniform(new THREE.Matrix4());
+  const toSun = uniform(new THREE.Vector3());
+  const sunCol = uniform(new THREE.Color());
+  const amb = uniform(ambient || new THREE.Color(0.25, 0.3, 0.4));
+  const camPos = uniform(new THREE.Vector3());
+  const sliceZ = (s) => float(NEAR).mul(pow(float(FAR / NEAR), s.div(D))); // exponential slices
+  let cs = null;
+
+  const build = () => {
+    const sdt = shadow.shadow.map?.depthTexture; // absent until the sun has rendered a shadow once: lit everywhere meanwhile
+    const flipY = renderer.coordinateSystem === THREE.WebGPUCoordinateSystem;
+    const visAt = (wp) => {
+      if (!sdt) return float(1);
+      const s = shM.mul(vec4(wp, 1));
+      const p = s.xyz.div(s.w);
+      const uv = vec2(p.x, flipY ? p.y.oneMinus() : p.y);
+      const inside = uv.x.greaterThan(0).and(uv.x.lessThan(1)).and(uv.y.greaterThan(0)).and(uv.y.lessThan(1)).and(p.z.lessThan(1));
+      let v = float(0);
+      for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+        const d = texture(sdt, uv.add(vec2(dx, dy).mul(0.5 / SM))).level(0).r;
+        v = v.add(select(p.z.sub(0.002).lessThanEqual(d), 0.25, 0));
+      }
+      return select(inside, v, 1);
+    };
+    const pass1 = (hist, out) => Fn(() => {
+      const id = instanceIndex;
+      const x = id.mod(W);
+      const y = id.div(W).mod(H);
+      const z = id.div(W * H);
+      const sf = float(z).add(hash(id.add(frame.mul(7919)))); // jittered fractional slice
+      const vz = sliceZ(sf);
+      const ndc = vec2(float(x).add(0.5).div(W), float(y).add(0.5).div(H)).mul(2).sub(1);
+      const vd = projInv.mul(vec4(ndc, 1, 1));
+      const vp = vd.xyz.div(vd.w).div(vd.z.negate()).mul(vz); // view-space position at view depth vz
+      const wp = camW.mul(vec4(vp, 1)).xyz;
+      const rd = normalize(wp.sub(camPos)); // camera -> froxel; toSun = scene -> sun, so dot = 1 looking into the sun (forward lobe)
+      const sigma = select(wp.y.greaterThanEqual(FB0).and(wp.y.lessThanEqual(FTOP)), FOGD.mul(FKK.mul(wp.y.sub(FB0)).negate().exp()), 0);
+      const L = sunCol.mul(visAt(wp)).mul(phaseMS(dot(rd, toSun))).add(amb.mul(0.0795775)); // sun + isotropic sky ambient
+      const cur = vec4(L.mul(FOGC).mul(sigma), sigma);
+      const pc = prevVP.mul(vec4(wp, 1)); // where this world point was last frame
+      const pn = pc.xyz.div(pc.w);
+      const puv = vec3(pn.x.mul(0.5).add(0.5), pn.y.mul(-0.5).add(0.5), log(max(pc.w, NEAR).div(NEAR)).div(LR));
+      const ok = puv.x.greaterThan(0).and(puv.x.lessThan(1)).and(puv.y.greaterThan(0)).and(puv.y.lessThan(1)).and(puv.z.greaterThan(0)).and(puv.z.lessThan(1)).and(pc.w.greaterThan(0)).and(first.lessThan(0.5));
+      textureStore(out, uvec3(x, y, z), select(ok, mix(cur, texture3DLevel(hist, puv, 0), 0.9), cur)).toWriteOnly();
+    })().compute(W * H * D, [64]);
+    const pass2 = (src) => Fn(() => {
+      const id = instanceIndex;
+      const x = id.mod(W);
+      const y = id.div(W);
+      const acc = vec3(0).toVar();
+      const T = float(1).toVar();
+      Loop(D, ({ i }) => {
+        const s = texture3DLevel(src, vec3(float(x).add(0.5).div(W), float(y).add(0.5).div(H), float(i).add(0.5).div(D)), 0);
+        const sg = max(s.a, 1e-5);
+        const Ts = exp(sg.negate().mul(sliceZ(float(i).add(1)).sub(sliceZ(float(i)))));
+        acc.addAssign(T.mul(s.rgb.sub(s.rgb.mul(Ts)).div(sg))); // Hillaire 2015: analytic integral over the slice
+        T.mulAssign(Ts);
+        textureStore(integ, uvec3(x, y, i), vec4(acc, T)).toWriteOnly();
+      });
+    })().compute(W * H, [64]);
+    return [[pass1(scat[1], scat[0]), pass2(scat[0])], [pass1(scat[0], scat[1]), pass2(scat[1])]];
+  };
+
+  const prev = new THREE.Matrix4();
+  const update = (c = cam) => {
+    c.updateMatrixWorld();
+    if (!cs && shadow.shadow.map?.depthTexture) cs = build(); // wait one frame for the shadow map
+    if (!cs) return;
+    camW.value.copy(c.matrixWorld);
+    projInv.value.copy(c.projectionMatrixInverse);
+    camPos.value.copy(c.position);
+    toSun.value.copy(sun.position).sub(sun.target.position).normalize();
+    sunCol.value.copy(sun.color).multiplyScalar(sun.intensity);
+    shM.value.copy(shadow.shadow.matrix);
+    prevVP.value.copy(prev);
+    first.value = frame.value === 0 ? 1 : 0;
+    ready.value = frame.value > 0 ? 1 : 0;
+    const [a, b] = cs[frame.value & 1];
+    renderer.compute(a);
+    renderer.compute(b);
+    prev.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
+    frame.value++;
+  };
+
+  // apply(colorNode, rawDepth?) -> fogged colour; rawDepth = non-linear depth at the pixel (lqPipe: depth.sample(screenUV)).
+  // Until the grid exists apply passes the colour through unfogged.
+  const apply = (colorNode, dNode = depthNode) => {
+    const vz = perspectiveDepthToViewZ(dNode, cam.near, cam.far).negate().clamp(NEAR, FAR);
+    const f = mix(vec4(0, 0, 0, 1), texture3D(integ, vec3(screenUV.x, screenUV.y.oneMinus(), log(vz.div(NEAR)).div(LR))), ready);
+    return colorNode.mul(f.a).add(f.rgb);
+  };
+
+  const dispose = () => {
+    for (const t of [...scat, integ]) t.dispose();
+    cs = null;
+  };
+  return { apply, update, dispose };
+}
