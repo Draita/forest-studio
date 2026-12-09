@@ -98,17 +98,28 @@ export function rockGeo(r, col, snow) {
   const crack = sstep(.09, 0, f2 - f1) * sstep(.1, .45, n3(d.x * 1.3 + cr, d.y * 1.3, d.z * 1.3)); F[i] = f1 - crack;
   v.copy(d).multiplyScalar(rad * (1 + f1 * .035 + h1 * .008 - crack * .03 + n3(d.x * 6, d.y * 6, d.z * 6) * .008)).multiply(sq); p.setXYZ(i, v.x, v.y, v.z); }
  g.computeBoundingBox(); const bb = g.boundingBox, k = 4.4 / (bb.max.x - bb.min.x + bb.max.z - bb.min.z), base = (bb.min.y + (bb.max.y - bb.min.y) * (.15 + r() * .15)) * k; g.scale(k, k, k).translate(0, -base, 0); g.computeVertexNormals(); // mean width 2.2 (.66 m)
- // colour multiplier: user tint (half desaturated, cooled to offset the warm scan), dark pits and cracks, damp base, pale lichen on the upper sides; snow mask from the smooth normal
+ // NS: the normal field blurred over the mesh (6 neighbour passes), so the snow mask and the uv charts follow the rock's big shape, not its chips
+ const I0 = g.index.array, NS = Float32Array.from(g.attributes.normal.array);
+ for (let it = 0; it < 6; it++) {
+  const A = Float32Array.from(NS);
+  for (let f = 0; f < I0.length; f += 3) for (let k = 0; k < 3; k++) { const a = I0[f + k] * 3, b = I0[f + (k + 1) % 3] * 3; for (let q = 0; q < 3; q++) { A[a + q] += NS[b + q]; A[b + q] += NS[a + q]; } }
+  for (let i = 0; i < n * 3; i += 3) { const l = Math.hypot(A[i], A[i + 1], A[i + 2]) || 1; NS[i] = A[i] / l; NS[i + 1] = A[i + 1] / l; NS[i + 2] = A[i + 2] / l; }
+ }
+ // colour multiplier: user tint (half desaturated, cooled to offset the warm scan), dark pits and cracks, damp base, pale lichen on the upper sides; snow mask from the blurred normal
  const nr = g.attributes.normal, c = new Float32Array(n * 3), SN = new Float32Array(n), cl = col.toArray(), lm = (cl[0] + cl[1] + cl[2]) / 3, tn = cl.map((x, k) => (lm + (x - lm) * .5) / .19 * .45 * [.9, 1, 1.15][k]), LI = r() < .7 ? [.8, .86, .7] : [.85, .7, .45];
  for (let i = 0; i < n; i++) { v.fromBufferAttribute(p, i); const ny = nr.getY(i), cav = .7 + .45 * sstep(0, .5, F[i]) + n3(v.x * 5, v.y * 5, v.z * 5) * .1, damp = .6 + .4 * sstep(-.05, .25, v.y), li = sstep(.4, .75, n3(v.x * 2.5 + 3, v.y * 2.5, v.z * 2.5)) * sstep(-.3, .4, ny) * .55;
-  SN[i] = Math.min(1, snow * 1.2) * sstep(.72, .95, ny + n3(v.x * 2, v.y * 2 + 5, v.z * 2) * .2); c.set(tn.map((x, k) => { const s = x * cav * damp; return s + (LI[k] * x * 1.3 - s) * li; }), i * 3); }
+  SN[i] = Math.min(1, snow * 1.2) * sstep(.68, .93, NS[i * 3 + 1] + n3(v.x * 1.2, v.y * 1.2 + 5, v.z * 1.2) * .1); c.set(tn.map((x, k) => { const s = x * cav * damp; return s + (LI[k] * x * 1.3 - s) * li; }), i * 3); }
  g.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(c, x => Math.min(.9, Math.max(0, x))), 3));
- // snow cap: faces touching the mask, lifted along the smooth normal by depth, rim tucked just inside the stone
- let cap = null; if (snow > .02) { const I = g.index.array, M = new Int32Array(n).fill(-1), P = [], C = [], J = []; for (let f = 0; f < I.length; f += 3) { if (Math.max(SN[I[f]], SN[I[f + 1]], SN[I[f + 2]]) < .15) continue;
-   for (let k = 0; k < 3; k++) { const i = I[f + k]; if (M[i] < 0) { M[i] = P.length / 3; const nx = nr.getX(i), nz = nr.getZ(i), hl = Math.hypot(nx, nz) || 1, ov = .05 * sstep(.05, .35, SN[i]) * sstep(.75, .35, SN[i]); v.fromBufferAttribute(p, i).addScaledVector(v.clone().fromBufferAttribute(nr, i), Math.sqrt(SN[i]) * (.1 + .05 * n3(v.x * 3, v.y * 3, v.z * 3)) - .01); v.x += nx / hl * ov; v.z += nz / hl * ov; P.push(v.x, v.y, v.z); /* sqrt: thick right up to a rounded lip; the lip band pushed out ~1.5 cm, a slight overhang */ C.push(...SNOW); } J.push(M[i]); } }
+ // snow cap: faces touching the mask, lifted along the blurred normal by a depth that ramps up smoothly from a rim tucked just inside the stone (one soft continuous cap, no cut-out edge)
+ let cap = null; if (snow > .02) { const I = g.index.array, M = new Int32Array(n).fill(-1), P = [], C = [], J = []; for (let f = 0; f < I.length; f += 3) { if (Math.max(SN[I[f]], SN[I[f + 1]], SN[I[f + 2]]) < .03) continue;
+   for (let k = 0; k < 3; k++) { const i = I[f + k]; if (M[i] < 0) { M[i] = P.length / 3; const nx = NS[i * 3], nz = NS[i * 3 + 2], hl = Math.hypot(nx, nz) || 1, ov = .03 * sstep(.1, .35, SN[i]) * sstep(.75, .35, SN[i]); v.fromBufferAttribute(p, i).addScaledVector(new V3(nx, NS[i * 3 + 1], nz), Math.sqrt(sstep(.03, .5, SN[i])) * (.07 + .03 * n3(v.x * 1.5, v.y * 1.5, v.z * 1.5)) - .012); v.x += nx / hl * ov; v.z += nz / hl * ov; P.push(v.x, v.y, v.z); /* sqrt of a smooth ramp: thick right up to a rounded lip, then down into the stone; the lip band pushed out ~1 cm, a slight overhang */ C.push(...SNOW); } J.push(M[i]); } }
   if (J.length) { cap = new THREE.BufferGeometry(); cap.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); cap.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); cap.setIndex(J); cap.computeVertexNormals(); cap.scale(S, S, S); cap.setAttribute('uv', new THREE.Float32BufferAttribute(P.flatMap((x, i) => i % 3 === 1 ? [] : [x * S / 900]), 2)); } }
- const out = toCreasedNormals(g, .5).scale(S, S, S), op = out.attributes.position, on = out.attributes.normal, uv = new Float32Array(op.count * 2), U = 2.2;
- for (let i = 0; i < op.count; i++) { const ax = Math.abs(on.getX(i)), ay = Math.abs(on.getY(i)), az = Math.abs(on.getZ(i)), x = op.getX(i) * U, y = op.getY(i) * U, z = op.getZ(i) * U; uv.set(ay > ax && ay > az ? [x, z] : ax > az ? [z, y] : [x, y], i * 2); }
+ // uv: box projection chosen per triangle from the blurred normal (out is g unindexed, vertex i = g.index[i]), so charts are large and no triangle straddles two projections (no smeared streaks)
+ const out = toCreasedNormals(g, .5).scale(S, S, S), op = out.attributes.position, uv = new Float32Array(op.count * 2), U = 2.2;
+ for (let f = 0; f < op.count; f += 3) {
+  const a = [0, 1, 2].map(q => Math.abs(NS[I0[f] * 3 + q] + NS[I0[f + 1] * 3 + q] + NS[I0[f + 2] * 3 + q])), d = a.indexOf(Math.max(...a));
+  for (let i = f; i < f + 3; i++) { const x = op.getX(i) * U, y = op.getY(i) * U, z = op.getZ(i) * U; uv.set(d === 1 ? [x, z] : d === 0 ? [z, y] : [x, y], i * 2); }
+ }
  out.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); out.userData.snow = cap; return out;
 }
 // fallen branch (≈200 tris): bent limb lying on the snow, 2-3 forks with twigs, grey-brown bark, snow on the upward faces
@@ -135,12 +146,23 @@ export function propMake(type, seed, snow) {
  const add = (k, g, c, m, sn = 1) => {
   for (const a in g.attributes) if (!['position', 'normal', 'uv', 'color'].includes(a)) g.deleteAttribute(a);
   if (g.index) g = g.toNonIndexed(); if (!g.attributes.normal) g.computeVertexNormals();
-  const P = g.attributes.position, N = g.attributes.normal, n = P.count, v = new V3(), w = new V3(), C = g.attributes.color?.array ?? new Float32Array(n * 3), U = ['bark', 'scan', 'rock', 'end'].includes(k) && g.attributes.uv ? null : new Float32Array(n * 2);
+  const P = g.attributes.position, N = g.attributes.normal, n = P.count, v = new V3(), w = new V3(), C = g.attributes.color?.array ?? new Float32Array(n * 3), U = ['bark', 'scan', 'rock', 'end', 'log', 'plank'].includes(k) && g.attributes.uv ? null : new Float32Array(n * 2);
   for (let i = 0; i < n; i++) { v.fromBufferAttribute(P, i); w.fromBufferAttribute(N, i); if (c) { const q = typeof c === 'function' ? c(v, w) : c; C.set(k === 'snow' ? q : q.map(x => x ** 2.2), i * 3); }
    if (U) { const ax = Math.abs(w.x), ay = Math.abs(w.y), az = Math.abs(w.z); U.set(ay > ax && ay > az ? [v.x, v.z] : ax > az ? [v.z, v.y] : [v.x, v.y], i * 2); } }
   if (U) g.setAttribute('uv', new THREE.BufferAttribute(U, 2)); if (m) g.applyMatrix4(m);
   if (sn && snow) for (let i = 0; i < n; i++) { v.fromBufferAttribute(P, i); const s = Math.min(1, snow * 1.3) * sn * sstep(.45, .85, N.getY(i) + n3(v.x * 4, v.y * 4, v.z * 4) * .25); if (s > 0) C.set(mix(C.subarray(i * 3, i * 3 + 3), SN, s), i * 3); }
   g.setAttribute('color', new THREE.BufferAttribute(C.map(x => Math.min(.9, Math.max(0, x))), 3)); (G[k] ??= []).push(g); return g;
+ };
+ // uv for the scanned wood (grain along v): grain along local axis ax, s m per tile, across = the face's other axis; one: fit one of the 5 planks of wood_planks_grey across the part (seams stay off a board)
+ const guv = (g, ax, s, one) => {
+  g.computeBoundingBox();
+  const P = g.attributes.position, N = g.attributes.normal, sz = g.boundingBox.getSize(new V3()).toArray(), pk = r() * 5 | 0, o = r() * 9, U = new Float32Array(P.count * 2);
+  for (let i = 0; i < P.count; i++) {
+   const p = [P.getX(i), P.getY(i), P.getZ(i)], n = [N.getX(i), N.getY(i), N.getZ(i)].map(Math.abs), d = n.indexOf(Math.max(...n)), c = [0, 1, 2].find(q => q !== ax && q !== d), l = d === ax ? 3 - ax - c : ax;
+   U.set([one ? .2 * (pk + .5 + .92 * p[c] / sz[c]) : p[c] / s, (p[l] + o) / s], i * 2);
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
+  return g;
  };
  // rock with its snow cap shell (rockGeo userData.snow)
  const rock = (g, m) => { const c = g.userData.snow; add('rock', g, null, m, 0); if (c) add('snow', c, null, m, 0); };
@@ -174,10 +196,10 @@ export function propMake(type, seed, snow) {
  // box beam a -> b (w across, h up), grain along it
  const bm = (k, a, b, w, h, c, up = Y, sn = 1, M) => {
   a = new V3(...a); b = new V3(...b); const x = b.clone().sub(a), L = x.length(); x.normalize(); const z = new V3().crossVectors(x, up); if (z.lengthSq() < 1e-6) z.crossVectors(x, X); z.normalize();
-  const m = new M4().makeBasis(x, new V3().crossVectors(z, x), z).setPosition(a.add(b).multiplyScalar(.5)); return add(k, new THREE.BoxGeometry(L, h, w, Math.max(1, Math.ceil(L * 3)), 1, 1), c, M ? M.clone().multiply(m) : m, sn);
+  const m = new M4().makeBasis(x, new V3().crossVectors(z, x), z).setPosition(a.add(b).multiplyScalar(.5)); const bx = new THREE.BoxGeometry(L, h, w, Math.max(1, Math.ceil(L * 3)), 1, 1); return add(k, k === 'plank' ? guv(bx, 0, .6, 1) : bx, c, M ? M.clone().multiply(m) : m, sn);
  };
  // prism: polygon in the (y, z) plane extruded along x; smooth(y, z) at an edge midpoint = round (bark) edge; caps -> group ck, uv around the log centre / uvR
- const prism = (k, poly, L, c, m, ck = k, cc = c, smooth, uvR) => {
+ const prism = (k, poly, L, c, m, ck = k, cc = c, smooth, uvR, sn = 1) => {
   if (poly.reduce((s, p, i) => { const q = poly[(i + 1) % poly.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) < 0) poly = poly.slice().reverse();
   const n = poly.length, h = L / 2, cy = poly.reduce((s, p) => s + p[0], 0) / n, cz = poly.reduce((s, p) => s + p[1], 0) / n, P = [], Nn = [], Pc = [], Nc = [], Uc = [];
   for (let i = 0; i < n; i++) {
@@ -186,7 +208,7 @@ export function propMake(type, seed, snow) {
    for (const [x, y, z] of [[h, cy, cz], [h, y0, z0], [h, y1, z1], [-h, cy, cz], [-h, y1, z1], [-h, y0, z0]]) { Pc.push(x, y, z); Nc.push(Math.sign(x), 0, 0); Uc.push(.5 + y / (uvR || 1) * .5, .5 + z / (uvR || 1) * .5); }
   }
   const mk = (p, nn, u) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nn, 3)); if (u) g.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2)); return g; };
-  add(k, mk(P, Nn), c, m); add(ck, mk(Pc, Nc, uvR && Uc), cc, m);
+  add(k, mk(P, Nn), c, m, sn); add(ck, mk(Pc, Nc, uvR && Uc), cc, m, sn);
  };
  // weathered wood colour, grain along axis ax of the part's frame; bark with moss on the shaded sides and lichen spots
  const wc = (b, f = 1, ax = 0) => { const o = r() * 99, t = f * j(.85, 1.12); return v => { const p = [v.x, v.y, v.z], g = n3(p[ax] * .7 + o, p[(ax + 1) % 3] * 18, p[(ax + 2) % 3] * 18), q = n3(v.x * 5, v.y * 5 + o, v.z * 5); return b.map(x => x * t * (1 + .15 * g + .08 * q)); }; };
@@ -196,7 +218,16 @@ export function propMake(type, seed, snow) {
  // weathered end grain around centre cp (axis ~x): darker heartwood, pale grey sapwood, darker rim; the ring map adds rings and checks
  const endF = (cp, d, R) => { const o = r() * 9, w = new V3(); return v => { w.subVectors(v, cp); const q = w.addScaledVector(d, -w.dot(d)).length() / R; return mix([.42, .36, .31], [.74, .74, .73], sstep(.2, .6, q + .1 * n3(v.x * 14 + o, v.y * 14, v.z * 14))).map(x => x * (.85 + .15 * n3(v.x * 30, v.y * 30, v.z * 30 + o)) * (1 - .3 * sstep(.86, 1, q))); }; };
  const splinter = v => mix(PALE, [.38, .35, .31], .45 + .3 * n3(v.x * 9, v.y * 9, v.z * 9)), endC = [.88, .86, .82];
- const roof = (W, Sl, ridge, pitch, th, c, hs) => { for (const s of [-1, 1]) { const nr = new V3(0, Math.cos(pitch), s * Math.sin(pitch)), dn = new V3(0, -Math.sin(pitch), s * Math.cos(pitch)), m = new M4().makeBasis(X, nr, new V3().crossVectors(X, nr)).setPosition(ridge.clone().addScaledVector(dn, Sl / 2).addScaledVector(nr, th / 2)); add('wood', new THREE.BoxGeometry(W, th, Sl, 4, 1, 4), c, m); if (snow > .02) pil(W - .02, Sl - .02, hs, m.multiply(T(0, th / 2, 0)), 7); } };
+ // pitched roof of scanned planks running down the slope; snow: one solid slab per half (no bare holes), thin at the ridge, full by mid-slope, a soft cornice rolling over the eave
+ const roof = (W, Sl, ridge, pitch, th, c, hs) => {
+  for (const s of [-1, 1]) {
+   const nr = new V3(0, Math.cos(pitch), s * Math.sin(pitch)), dn = new V3(0, -Math.sin(pitch), s * Math.cos(pitch)), m = new M4().makeBasis(X, nr, new V3().crossVectors(X, nr)).setPosition(ridge.clone().addScaledVector(dn, Sl / 2).addScaledVector(nr, th / 2));
+   add('plank', guv(new THREE.BoxGeometry(W, th, Sl, 4, 1, 4), 2, 1.5), c, m, 0);
+   // local z runs ridge -> eave for s = 1, eave -> ridge for s = -1
+   const hf = (cx, cz) => { const e = s * cz; return (.3 + .7 * sstep(-1, -.3, e)) * (1 + .3 * sstep(.4, 1, e)); };
+   if (snow > .02) sn(pillow(W - .02, Sl - .02, hs, { n3, bare: -2, s: 14, ov: .1, nz: .1, hf, o: so() }), m.multiply(T(0, th / 2, 0)));
+  }
+ };
  const B = {
   // ~2.5k tris: scanned bark, tapered, bowed, knobbly; ends weathered end grain (cupped, a torn step, checks) or snapped (splintered face + long splinters);
   // sunk ~40 %, snow cap with bare stretches that rounds over a cut end, lumps fallen off beside it, banked along both flanks (windward more)
@@ -226,21 +257,35 @@ export function propMake(type, seed, snow) {
    sn(bank(ringFoot(a => R * .85), { n3, h: .04 + snow * j(.08, .14), w: R + j(.15, .3), wind, o: so() })); // roots break through it
    return R * 1.2;
   },
+  // split logs on two rails between posts. Snow: one continuous cap over the stack, following its real top (envelope of the logs, gaps bridged by a sag) and rolling over
+  // the log ends; only logs open to the sky take snow on their up faces, none inside the stack
   woodpile() {
    const W = j(1.3, 2.3), Hp = j(.7, 1), L = j(.3, .42), c = (v, w) => { const rd = Math.hypot(v.y, v.z) || 1; return (w.y * v.y + w.z * v.z) / rd > .7 ? BK.map(x => x * j(.8, 1.3)) : splinter(v); };
+   const lg = [], E = new Float32Array(Math.ceil(W / .02) + 21).fill(-9), bi = x => Math.min(E.length - 1, Math.max(0, Math.round((x + W / 2 + .2) / .02)));
    let y = .02, ty = 0;
    while (y < Hp) {
     const rr = j(.1, .14);
     for (let x = -W / 2 + rr * .6; x < W / 2 - rr * .5; x += rr * j(1.05, 1.3)) {
      if (y + rr > Hp && r() < .4) continue; const Rl = rr * j(.9, 1.15), sa = j(1.3, 2.1), mid = r() * 6.28, pts = [[.12 * Rl * Math.cos(mid), .12 * Rl * Math.sin(mid)], ...[0, 1, 2, 3].map(k => { const a = mid - sa / 2 + k * sa / 3; return [Rl * Math.cos(a), Rl * Math.sin(a)]; })];
      const cy = pts.reduce((s, p) => s + p[0], 0) / 5, cz = pts.reduce((s, p) => s + p[1], 0) / 5;
-     prism('wood', pts, L * j(.9, 1.1), c, new M4().makeRotationY(Math.PI / 2).setPosition(x - cz, y + rr * .45 - cy, j(-.03, .03)), 'end', endC.map(q => q * j(.8, 1)), (a, b) => Math.hypot(a, b) > Rl * .8, Rl);
+     // [poly, length, x, y, z, end colour, radius]; poly (y, z) -> world (y, x) under the quarter turn
+     const lo = [pts, L * j(.9, 1.1), x - cz, y + rr * .45 - cy, j(-.03, .03), endC.map(q => q * j(.8, 1)), Rl];
+     lg.push(lo);
+     pts.forEach((p, i) => { const q = pts[(i + 1) % 5]; for (let t = 0; t < 1; t += .25) { const k = bi(lo[2] + p[1] + (q[1] - p[1]) * t); E[k] = Math.max(E[k], lo[3] + p[0] + (q[0] - p[0]) * t); } });
     }
     ty = y + rr * .5; y += rr * j(.78, .88);
    }
+   // top of the stack at x: the log envelope, gaps bridged with a sag of 6 m⁻¹ · dx²
+   const Sx = x => { const i0 = bi(x); let m = -9; for (let k = 0; k < E.length; k++) m = Math.max(m, E[k] - 6 * ((k - i0) * .02) ** 2); return m; };
+   for (const [pts, Ll, px, py, pz, ec, Rl] of lg) prism('wood', pts, Ll, c, new M4().makeRotationY(Math.PI / 2).setPosition(px, py, pz), 'end', ec, (a, b) => Math.hypot(a, b) > Rl * .8, Rl, Math.max(...pts.map(p => py + p[0])) > Sx(px) - .06 ? .6 : 0);
    for (const s of [-1, 1]) { limb('wood', new V3(-W / 2 - .1, .04, s * L * .3), new V3(W / 2 + .1, .04, s * L * .3), () => .04, wc(GW, .8), { nu: 7, nv: 2 });
     for (const t of [-1, 1]) { const p = new V3(s * (W / 2 + .06), ty + .08, t * L * .3); limb('wood', new V3(p.x, -.15, p.z), p, () => .035, wc(GW, .9, 1), { nu: 7, nv: 2, sn: 1 }); capP(.04, snow * .04, p); } }
-   if (snow > .02) pil(W * .96, L * 1.15, snow * j(.07, .14), T(0, ty, 0), 4);
+   if (snow > .02) {
+    const g = pillow(W * .98, L * 1.12, snow * j(.07, .14), { n3, s: 4, bare: -2, nz: .15, o: so() }), P = g.attributes.position;
+    for (let i = 0; i < P.count; i++) P.setY(i, P.getY(i) + Sx(Math.max(-W / 2, Math.min(W / 2, P.getX(i)))));
+    g.computeVertexNormals();
+    sn(g);
+   }
    sn(bank(lineFoot([-W / 2, 0, W / 2].map(x => [x, 0]), () => L * .42, 5), { n3, h: .03 + snow * j(.06, .12), w: j(.2, .35), wind, o: so() }));
    return W * .5;
   },
@@ -295,19 +340,26 @@ export function propMake(type, seed, snow) {
    add('plain', new THREE.SphereGeometry(.04, 10, 8), [.8, .78, .7], T(0, y0 + .15, 0), 0); bm('metal', [-.28, H - .45, 0], [.28, H - .45, 0], .025, .025, c); drift(0, 0, .35, .17);
    return .3;
   },
+  // log cabin: debarked weathered logs (scanned rough_wood, vertex colour only tints) notched at the corners with weathered end grain; gables, door, shutters and roof of scanned planks (wood_planks_grey)
   'hunting hut'() {
-   const W = j(2.2, 2.8), D = j(1.8, 2.3), Hw = j(1.7, 2), rl = j(.085, .105), pitch = j(.55, .75), Hr = Hw + D / 2 * Math.tan(pitch), sk = -.12, lt = [.34, .29, .23];
+   const W = j(2.2, 2.8), D = j(1.8, 2.3), Hw = j(1.7, 2), rl = j(.085, .105), pitch = j(.55, .75), Hr = Hw + D / 2 * Math.tan(pitch), sk = -.12, lt = [.82, .76, .68];
    for (let y = sk + rl, i = 0; y < Hw; y += rl * .95, i++) { // log walls, front/back and side courses half a log apart so the corners interlock
     const sd = i % 2, o = .22, rr = rl * j(.9, 1.1), rf = (v, q) => rr * (1 + .05 * n3(Math.cos(q) * 2, Math.sin(q) * 2, v * 3 + y * 7 + sd));
-    for (const s of [-1, 1]) { const lb = limb('wood', sd ? new V3(s * W / 2, y, -D / 2 - o) : new V3(-W / 2 - o, y, s * D / 2), sd ? new V3(s * W / 2, y, D / 2 + o) : new V3(W / 2 + o, y, s * D / 2), rf, wc(lt, j(.8, 1.1), sd ? 2 : 0), { nu: 6, nv: 2, sn: .6 }); disc('end', lb, 0, rf, () => 0, endC, 6); disc('end', lb, 1, rf, () => 0, endC, 6); }
+    for (const s of [-1, 1]) {
+     const lb = limb('log', sd ? new V3(s * W / 2, y, -D / 2 - o) : new V3(-W / 2 - o, y, s * D / 2), sd ? new V3(s * W / 2, y, D / 2 + o) : new V3(W / 2 + o, y, s * D / 2), rf, wc(lt, j(.8, 1.1), sd ? 2 : 0), { nu: 10, nv: 2, sn: .4, tex: 2 });
+     for (const e of [0, 1]) disc('end', lb, e, rf, (a, q) => -.006 * q * q, endF(lb.at(e), lb.d, rr), 10);
+    }
    }
-   for (const s of [-1, 1]) for (let z = -D / 2 + .07; z < D / 2; z += .14) bm('wood', [s * W / 2, Hw - .1, z], [s * W / 2, Hw + (Hr - Hw) * (1 - Math.abs(z) / (D / 2 + .05)), z], .14, .03, wc([.3, .26, .21], j(.85, 1.1)));
-   roof(W + .6, D / 2 / Math.cos(pitch) + .4, new V3(0, Hr + .06, 0), pitch, .05, wc([.22, .2, .18]), snow * j(.16, .3)); bm('wood', [-W / 2 - .3, Hr + .1, 0], [W / 2 + .3, Hr + .1, 0], .1, .05, wc(lt));
-   const dx = j(-.25, .25) * W, zf = D / 2 + rl + .015, dh = j(1.5, 1.7), dc = [.3, .25, .19];
-   for (let x = -.3; x < .36; x += .12) bm('wood', [dx + x, sk, zf], [dx + x, sk + dh, zf], .03, .115, wc(dc, j(.8, 1.1)));
-   for (const y of [.35, dh - .3]) bm('wood', [dx - .36, sk + y, zf + .025], [dx + .36, sk + y, zf + .025], .025, .1, wc(dc)); bm('wood', [dx - .3, sk + .4, zf + .025], [dx + .3, sk + dh - .35, zf + .025], .025, .09, wc(dc)); bm('metal', [dx + .28, sk + .9, zf + .045], [dx + .28, sk + 1, zf + .045], .02, .02, IRON);
+   for (const s of [-1, 1]) for (let z = -D / 2 + .07; z < D / 2; z += .14) bm('plank', [s * W / 2, Hw - .1, z], [s * W / 2, Hw + (Hr - Hw) * (1 - Math.abs(z) / (D / 2 + .05)), z], .14, .03, wc([.95, .92, .88], j(.85, 1.1)));
+   roof(W + .6, D / 2 / Math.cos(pitch) + .4, new V3(0, Hr + .06, 0), pitch, .05, wc([.82, .8, .78]), snow * j(.16, .3));
+   bm('plank', [-W / 2 - .3, Hr + .1, 0], [W / 2 + .3, Hr + .1, 0], .1, .05, wc([.8, .78, .75]));
+   const dx = j(-.25, .25) * W, zf = D / 2 + rl + .015, dh = j(1.5, 1.7), dc = [1, .93, .85];
+   for (let x = -.3; x < .36; x += .12) bm('plank', [dx + x, sk, zf], [dx + x, sk + dh, zf], .03, .115, wc(dc, j(.8, 1.1)));
+   for (const y of [.35, dh - .3]) bm('plank', [dx - .36, sk + y, zf + .025], [dx + .36, sk + y, zf + .025], .025, .1, wc(dc));
+   bm('plank', [dx - .3, sk + .4, zf + .025], [dx + .3, sk + dh - .35, zf + .025], .025, .09, wc(dc));
+   bm('metal', [dx + .28, sk + .9, zf + .045], [dx + .28, sk + 1, zf + .045], .02, .02, IRON);
    const wz = j(-.2, .2) * D, wx = W / 2 + rl + .01, wy = sk + 1.15; add('glass', new THREE.BoxGeometry(.01, .4, .5), [1, 1, 1], T(wx, wy, wz), 0);
-   for (const s of [-1, 1]) { bm('wood', [wx + .02, wy + s * .22, wz - .3], [wx + .02, wy + s * .22, wz + .3], .04, .05, wc(dc)); bm('wood', [wx + .02, wy - .25, wz + s * .27], [wx + .02, wy + .25, wz + s * .27], .04, .05, wc(dc, 1, 1)); }
+   for (const s of [-1, 1]) { bm('plank', [wx + .02, wy + s * .22, wz - .3], [wx + .02, wy + s * .22, wz + .3], .04, .05, wc(dc)); bm('plank', [wx + .02, wy - .25, wz + s * .27], [wx + .02, wy + .25, wz + s * .27], .04, .05, wc(dc, 1, 1)); }
    if (r() < .6) { const p = new V3(W * .25, Hr + .45, -D * .2); limb('metal', new V3(p.x, Hw - .5, p.z), p, () => .06, [.12, .11, .1], { nu: 10, nv: 1, sn: .5 }); capP(.07, snow * .04, p); }
    return Math.max(W, D) * .5;
   },
@@ -325,17 +377,17 @@ export function propMake(type, seed, snow) {
   boulder() { const s = j(2, 3.8); rock(rockGeo(r, new THREE.Color('#827b70'), snow), new M4().makeScale(s, s * j(.8, 1.1), s)); return s * .3; },
   cairn() {
    const n = 5 + r() * 2 | 0, S0 = j(1, 1.4); let y = 0;
-   for (let i = 0; i < n; i++) { const s = S0 * (1 - i / n * .65) * j(.85, 1.1), sy = s * j(.45, .65), g = rockGeo(r, new THREE.Color('#8a8378'), snow * (i === n - 1 ? .8 : .25)); g.computeBoundingBox(); const b = g.boundingBox, py = i ? y - b.min.y * sy - .03 * S0 : 0;
+   for (let i = 0; i < n; i++) { const s = S0 * (1 - i / n * .65) * j(.85, 1.1), sy = s * j(.45, .65), g = rockGeo(r, new THREE.Color('#8a8378'), snow * (i === n - 1 ? .8 : .25)); g.computeBoundingBox(); const b = g.boundingBox.clone(), py = i ? y - b.min.y * sy * .35 - .03 * S0 : 0; /* the buried underside mostly sunk into the stone below, so it sits rather than balancing on its lowest point */
     rock(g, new M4().compose(new V3(j(-.04, .04) * S0, py, j(-.04, .04) * S0), new THREE.Quaternion().setFromEuler(new THREE.Euler(j(-.1, .1), r() * 6.28, j(-.1, .1))), new V3(s, sy, s))); y = py + b.max.y * sy; }
    return S0 * .35;
   },
   'bird feeder'() {
-   const H = j(1.4, 1.65), c = wc([.42, .33, .24], j(.8, 1.05)), pw = .4, pd = .32, pitch = .6;
-   limb('wood', new V3(0, -.25, 0), new V3(0, H, 0), () => .035, wc(GW, 1, 1), { nu: 8, nv: 2 }); drift(0, 0, .25, .035);
-   bm('wood', [-pw / 2, H + .0125, 0], [pw / 2, H + .0125, 0], pd, .025, c);
-   for (const s of [-1, 1]) { bm('wood', [-pw / 2, H + .04, s * (pd / 2 - .008)], [pw / 2, H + .04, s * (pd / 2 - .008)], .015, .03, c); bm('wood', [s * (pw / 2 - .008), H + .04, -pd / 2 + .015], [s * (pw / 2 - .008), H + .04, pd / 2 - .015], .015, .03, c); bm('wood', [0, H - .18, 0], [0, H, s * .12], .02, .025, c);
-    for (const t of [-1, 1]) bm('wood', [s * (pw / 2 - .03), H + .025, t * (pd / 2 - .03)], [s * (pw / 2 - .03), H + .22, t * (pd / 2 - .03)], .022, .022, c); }
-   roof(pw + .12, (pd / 2 + .06) / Math.cos(pitch), new V3(0, H + .23 + (pd / 2 - .03) * Math.tan(pitch), 0), pitch, .016, wc([.3, .25, .2]), snow * j(.04, .08));
+   const H = j(1.4, 1.65), c = wc([.95, .88, .8], j(.8, 1.05)), pw = .4, pd = .32, pitch = .6;
+   limb('log', new V3(0, -.25, 0), new V3(0, H, 0), () => .035, wc([.85, .8, .75], 1, 1), { nu: 8, nv: 2, tex: 2 }); drift(0, 0, .25, .035);
+   bm('plank', [-pw / 2, H + .0125, 0], [pw / 2, H + .0125, 0], pd, .025, c);
+   for (const s of [-1, 1]) { bm('plank', [-pw / 2, H + .04, s * (pd / 2 - .008)], [pw / 2, H + .04, s * (pd / 2 - .008)], .015, .03, c); bm('plank', [s * (pw / 2 - .008), H + .04, -pd / 2 + .015], [s * (pw / 2 - .008), H + .04, pd / 2 - .015], .015, .03, c); bm('plank', [0, H - .18, 0], [0, H, s * .12], .02, .025, c);
+    for (const t of [-1, 1]) bm('plank', [s * (pw / 2 - .03), H + .025, t * (pd / 2 - .03)], [s * (pw / 2 - .03), H + .22, t * (pd / 2 - .03)], .022, .022, c); }
+   roof(pw + .12, (pd / 2 + .06) / Math.cos(pitch), new V3(0, H + .23 + (pd / 2 - .03) * Math.tan(pitch), 0), pitch, .016, wc([.85, .8, .75]), snow * j(.04, .08));
    add('plain', surf(6, 5, (u, v) => [(u - .5) * (pw - .05), H + .026 + .012 * Math.sqrt(Math.max(0, (1 - Math.abs(2 * u - 1) ** 3) * (1 - Math.abs(2 * v - 1) ** 3))) * (.6 + .4 * n3(u * 20, v * 20, 1)), (v - .5) * (pd - .05)]), v => mix([.3, .23, .14], [.55, .5, .4], sstep(.3, .6, n3(v.x * 60, v.y * 60, v.z * 60))), null, 0);
    return .3;
   },
