@@ -3551,11 +3551,56 @@ $('props').addEventListener(
  true
 );
 $('props').addEventListener('change', () => (pkOpen = null), true);
-// every dropdown lets go of focus once picked: a select left focused failed to take a second mouse pick, and ate shortcut keys as type-ahead
+// every dropdown lets go of focus once picked, so shortcut keys don't land in it as type-ahead
 document.addEventListener('change', e => {
  const s = e.target;
  if (s.tagName === 'SELECT') setTimeout(() => document.activeElement === s && s.blur());
 });
+// mouse clicks on any dropdown open an in-page list instead of the browser's native popup, which refused a second pick for the user; touch and keyboard keep the native picker
+let ddTouch = false,
+ ddBox = null;
+const ddClose = () => {
+ ddBox?.remove();
+ ddBox = null;
+};
+document.addEventListener('pointerdown', e => {
+ ddTouch = e.pointerType === 'touch';
+ if (ddBox && !ddBox.contains(e.target)) ddClose();
+}, true);
+document.addEventListener('mousedown', e => {
+ const s = e.target;
+ if (s.tagName !== 'SELECT' || s.disabled || ddTouch || e.button) return;
+ e.preventDefault();
+ if (ddBox?.sel === s) return ddClose();
+ ddClose();
+ const r = s.getBoundingClientRect(),
+  b = (ddBox = document.createElement('div'));
+ b.sel = s;
+ b.className = 'ddList';
+ [...s.options].forEach((o, i) => {
+  const it = document.createElement('div');
+  it.textContent = o.text;
+  it.className = i === s.selectedIndex ? 'on' : '';
+  if (o.disabled) it.style.opacity = 0.4;
+  else
+   it.onclick = () => {
+    ddClose();
+    if (s.selectedIndex === i) return;
+    s.selectedIndex = i;
+    s.dispatchEvent(new Event('input', { bubbles: true }));
+    s.dispatchEvent(new Event('change', { bubbles: true }));
+   };
+  b.append(it);
+ });
+ document.body.append(b);
+ const h = Math.min(b.scrollHeight, 360),
+  up = r.bottom + h > innerHeight && r.top > innerHeight - r.bottom;
+ Object.assign(b.style, { left: r.left + 'px', minWidth: r.width + 'px', maxHeight: h + 'px', top: (up ? r.top - h : r.bottom) + 'px' });
+ b.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
+}, true);
+addEventListener('keydown', e => e.key === 'Escape' && ddBox && ddClose(), true);
+addEventListener('blur', ddClose);
+addEventListener('resize', ddClose);
 // Properties header: what is selected, and for a Trees layer the Group | This tree switch
 function propHead() {
  const k = sel.userData?.kind ?? 'render',
