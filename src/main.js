@@ -3551,6 +3551,11 @@ $('props').addEventListener(
  true
 );
 $('props').addEventListener('change', () => (pkOpen = null), true);
+// every dropdown lets go of focus once picked: a select left focused failed to take a second mouse pick, and ate shortcut keys as type-ahead
+document.addEventListener('change', e => {
+ const s = e.target;
+ if (s.tagName === 'SELECT') setTimeout(() => document.activeElement === s && s.blur());
+});
 // Properties header: what is selected, and for a Trees layer the Group | This tree switch
 function propHead() {
  const k = sel.userData?.kind ?? 'render',
