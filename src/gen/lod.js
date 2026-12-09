@@ -5,11 +5,12 @@ import { sstep } from '../lib/util.js';
 
 export const LODK = [1, .3, .08], lodC = new WeakMap(), lodV = new THREE.Vector3();
 // open = thin ribbons (grass blades): unlock borders, or nothing can collapse
-export function lodGeo(g, k, open) {
- const c = lodC.get(g) ?? lodC.set(g, new Map()).get(g), key = k + (open ? 'o' : ''); if (c.has(key)) return c.get(key);
+// err: allowed deviation as a fraction of the mesh size (default .1; wood passes far less, or a 0.6 m trunk on a 20 m tree collapses into a flat 3-sided prism)
+export function lodGeo(g, k, open, err) {
+ const c = lodC.get(g) ?? lodC.set(g, new Map()).get(g), key = k + (open ? 'o' : '') + (err ?? ''); if (c.has(key)) return c.get(key);
  const s = g.index ? g : mergeVertices(g.clone()), I = s.index.array, P = s.attributes.position, tri = I.length / 3; let out = g;
  if (tri > 40) {
-  const [ni] = MeshoptSimplifier.simplify(I, P.array, 3, Math.max(3, Math.floor(tri * k) * 3), open ? .2 : .1, open ? [] : ['LockBorder']), rm = new Int32Array(P.count).fill(-1); let n = 0;
+  const [ni] = MeshoptSimplifier.simplify(I, P.array, 3, Math.max(3, Math.floor(tri * k) * 3), err ?? (open ? .2 : .1), open ? [] : ['LockBorder']), rm = new Int32Array(P.count).fill(-1); let n = 0;
   if (ni.length < I.length * .9) {
    const idx = Uint32Array.from(ni, v => rm[v] < 0 ? (rm[v] = n++) : rm[v]); out = new THREE.BufferGeometry();
    for (const nm in s.attributes) { const a = s.attributes[nm], z = a.itemSize, arr = new a.array.constructor(n * z); for (let v = 0; v < rm.length; v++) if (rm[v] >= 0) arr.set(a.array.subarray(v * z, v * z + z), rm[v] * z); out.setAttribute(nm, new THREE.BufferAttribute(arr, z, a.normalized)); }
@@ -42,7 +43,7 @@ export function woodLOD(g, k) {
  const tri = I.length / 3, far = k < .2, kw = far ? .07 : Math.max(k, .2), ni = []; let n3 = 0; for (let t = 0; t < I.length; t += 3) n3 += W[I[t]] >= 3;
  const keep = Math.max(.25, Math.min(1, (kw * tri - (tri - n3)) / (n3 || 1))); for (let t = 0; t < I.length; t += 3) { const w = W[I[t]]; if (w < 3 || w % 1 < keep) ni.push(I[t], I[t + 1], I[t + 2]); }
  const s = new THREE.BufferGeometry(); for (const nm in g.attributes) s.setAttribute(nm, g.attributes[nm]); s.setIndex(ni); s.computeBoundingSphere();
- const out = lodGeo(s, Math.min(1, kw * tri / (ni.length / 3 || 1)), far); c.set('w' + k, out); /* forest-studio: far wood unlocks borders, or LOD2 stays ~LOD1 (tube seams are borders) */ return out;
+ const out = lodGeo(s, Math.min(1, kw * tri / (ni.length / 3 || 1)), far, far ? .012 : .001); c.set('w' + k, out); /* forest-studio: far wood unlocks borders, or LOD2 stays ~LOD1 (tube seams are borders) */ return out;
 }
 // texture read back box-averaged down to ~w columns: per cell [sum rgb*a (sRGB bytes), sum a], so empty texels don't pull the colour; null until loaded
 const texRd = (t, w) => { const im = t?.image; if (!(im?.width > 1) || im.complete === false) return null; const W = im.width, H = im.height; let d = im.data?.length === W * H * 4 && im.data; // DataTexture: raw RGBA
