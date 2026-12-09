@@ -3,12 +3,12 @@
 // Layout lives in a camera frame: u = right of the view axis, v = distance ahead. Bands: framing trees (near), flanking stands around a gap (middle), a tree wall (background).
 import { mul } from './lib/util.js';
 import { REAL } from './gen/trees.js';
-const rg = (r, [a, b]) => a + (b - a) * r(), ri = (r, v) => Math.round(rg(r, v)), pk = (r, a) => a[r() * a.length | 0], f1 = (x, n = 2) => +x.toFixed(n);
-const SKY = { cool: ['#dde4ea', '#f6f3ec', '#e3e8ee'], dawn: ['#c9d2e0', '#f1ddd0', '#e9e1dd'], snow: ['#cfd6dc', '#e4e7ea', '#d8dde2'], pale: ['#c9d8e8', '#f2f1ec', '#e6ebf0'] }; // top, horizon, fog
+export const rg = (r, [a, b]) => a + (b - a) * r(), ri = (r, v) => Math.round(rg(r, v)), pk = (r, a) => a[r() * a.length | 0], f1 = (x, n = 2) => +x.toFixed(n);
+export const SKY = { cool: ['#dde4ea', '#f6f3ec', '#e3e8ee'], dawn: ['#c9d2e0', '#f1ddd0', '#e9e1dd'], snow: ['#cfd6dc', '#e4e7ea', '#d8dde2'], pale: ['#c9d8e8', '#f2f1ec', '#e6ebf0'] }; // top, horizon, fog
 const CON = ['Pine Small', 'Pine Medium', 'Pine Large'], BIR = ['Birch Medium', 'Birch Large', 'Aspen Medium'], MIX = ['Birch Medium', 'Aspen Medium', 'Alder Medium'], BRD = ['Beech Medium', 'Oak Medium', 'Hornbeam Medium', 'Ash Medium'], SHORE = ['Birch Large', 'Alder Large', 'Ash Large'];
 const FIG = [['group', { variant: 'Standing alone', tone: .95 }], ['group', { variant: 'Lone walker', tone: .95 }], ['person', { who: 'man', pose: 'stand', mirror: false, tone: .95 }], ['group', { variant: 'Mother and child', tone: .95 }], ['group', { variant: 'Parent and child walking', tone: .95 }]];
 // per mood: ranges are [min, max], all inside LIM. con: share of conifer stands, br: broadleaf pool; dens: tree count factor; gap: half-width of the middle gap as a share of the visible half-width
-const M = {
+export const M = {
  'foggy grove': { sky: 'cool', hills: [1, 3], sun: [[10, 20], [.1, .25]], fog: [[.018, .026], [50, 90], [8, 11]], art: ['Foggy Field', 'Overcast photo'], focal: [40, 60], f: [5.6, 8], ar: ['4:5', '3:2'], eye: [1.5, 1.7], D: [24, 38], subj: 'tree', con: .75, br: MIX, dens: [.9, 1.2], gap: .4, trail: .5, grass: .6 },
  'still lake at dawn': { sky: 'dawn', hills: [2, 4], sun: [[-2, 4], [.35, .8]], fog: [[.004, .008], [40, 80], [2, 5]], lake: [30, 44], art: ['Etching', 'Colour film', 'Foggy Field'], focal: [35, 50], f: [8, 11], ar: ['3:2', '16:9'], eye: [1.4, 1.6], subj: 'shore', con: .3, br: SHORE, dens: [.9, 1.2], gap: .5 },
  'open hill line': { sky: 'pale', hills: [6, 8], scale: [.007, .009], sun: [[12, 24], [.3, .55]], fog: [[.009, .012], [70, 120], [3, 6]], art: ['Overcast photo', 'Return Home'], focal: [60, 100], f: [8, 11], ar: ['3:2', '16:9'], eye: [1.7, 2], D: [22, 32], subj: 'figure', con: .8, br: BRD, dens: [.45, .75], gap: .6, grass: .8 },
