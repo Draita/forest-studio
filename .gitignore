@@ -6,3 +6,4 @@ fab-src/
 .claude/worktrees/
 graphify-out/
 assets/local/
+agent_log.md

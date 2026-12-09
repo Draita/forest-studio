@@ -26,6 +26,12 @@ Every new feature, and every feature being worked on, must end up photoreal. "It
 4. **Repeat** from step 1. At least 3 rounds; stop only when the audit finds nothing visible. Separate causes before fixing (for example, render once with fog off to tell a material problem from fog).
 5. **Report** with the best final captures per view and the remaining flaws, honestly. Check the cost too: triangle count and frame time against main.
 Browser agents use their own dev-server port and tab, never port 8766 (the user's autosave origin). Keep the Browser pane visible during Render captures: a hidden pane stops requestAnimationFrame and the sample count stalls.
+**One browser at a time.** Only one agent may have a browser tab or a localhost dev server open, because several WebGPU tabs at once choke the user's GPU. The lock is `C:\Users\Thijmen\Documents\forest-studio\agent_log.md` (always this absolute path in the main checkout, also from a worktree; it is gitignored):
+- Before opening any tab or starting a dev server, read it. `browser_used [x]` means taken: open nothing, do other work (code, builds) and check again every few minutes. `browser_used [o]` means free: set it to `[x]` with `owner:` (your task name) and `since:` (the time), then read it back to make sure you got it.
+- Hold it as briefly as possible, for example one capture round, then release it. When done, close your tab, stop your server and set it back to `[o]`, `owner: -`, `since: -`. Release it too if you stop early or fail.
+- A lock older than 90 minutes with no tab of its owner open is stale: ask the main agent before taking it over.
+- The user's own dev server on port 8766 doesn't count.
+
 **Close your page when finished.** Every open tab keeps its WebGPU device, path tracer and render loop alive and eats GPU time from the user and the other agents. When your work is done (or you stop early), close your own tab, stop your dev server and any capture receiver, and confirm nothing of yours still listens on your ports. Also close a tab you no longer need mid-task (for example after a capture round), and reopen it later.
 
 ## Run, build, deploy
