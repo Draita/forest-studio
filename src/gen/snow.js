@@ -20,7 +20,7 @@ export function sheet(rows, wrap) {
 }
 const merge = gs => mergeGeometries(gs.filter(Boolean).map(g => g.index ? g.toNonIndexed() : g));
 // share of snow still lying (0 = slid / blown off): two octaves thresholded so ~`bare` of the surface is clear, with a short ramp so the patches end raggedly
-export const keep = (n3, x, y, z, bare, o = 0) => { const t = (bare - .5) * .75; return sstep(t - .05, t + .07, n3(x + o, y, z) * .75 + n3(x * 3.9, y * 3.9 + o, z * 3.9) * .25); };
+export const keep = (n3, x, y, z, bare, o = 0, w0 = .05, w1 = .07) => { const t = (bare - .5) * .75; return sstep(t - w0, t + w1, n3(x + o, y, z) * .75 + n3(x * 3.9, y * 3.9 + o, z * 3.9) * .25); };
 // fallen-off lump of snow lying on the ground (squashed, lumpy icosphere, 80 tris)
 export function lump(n3, p, s, o = 0) {
  const g = mergeVertices(new THREE.IcosahedronGeometry(1, 1).deleteAttribute('uv').deleteAttribute('normal')), P = g.attributes.position, v = new V3();
@@ -30,7 +30,8 @@ export function lump(n3, p, s, o = 0) {
 // snow riding a limb: C centreline (V3[]), rad(k, a) its surface radius at point k, angle a from the top. A crescent ±A rad thick where the limb lies level (exposure), lumpy;
 // bare stretches where it slid or blew off (mask over arc length, also varying across so the ends are ragged), there the sheet sinks just inside the bark. Its edge stands proud
 // as a rounded lip, then tucks into the bark. ends[i]: round over that end of the limb as a small pillow (cut ends), else thin out. drop: ground y for lumps fallen off bare stretches
-export function capAlong(C, rad, { n3, r, th, A = 1.05, bare = .3, nA = 9, ends = [0, 0], drop, o = 0 }) {
+// soft: [w0, w1] widens the bare-patch ramp so the cover thins out gradually instead of ending in a hard edge; edge: thickness share left at the flank (.3 default, higher = a rounder pillow wrapping down the sides)
+export function capAlong(C, rad, { n3, r, th, A = 1.05, bare = .3, nA = 9, ends = [0, 0], drop, o = 0, soft, edge = .3 }) {
  const n = C.length - 1, rows = [], gs = [], H = [], fr = [], S = C.map((p, k) => k ? p.distanceTo(C[k - 1]) : 0); let kp0 = 1;
  for (let k = 1; k <= n; k++) S[k] += S[k - 1];
  for (let k = 0; k <= n; k++) {
@@ -38,7 +39,7 @@ export function capAlong(C, rad, { n3, r, th, A = 1.05, bare = .3, nA = 9, ends 
   const t = C[Math.min(k + 1, n)].clone().sub(C[Math.max(k - 1, 0)]).normalize(), u = Y.clone().addScaledVector(t, -t.y); u.lengthSq() < 1e-4 ? u.set(1, 0, 0) : u.normalize();
   const sd = new V3().crossVectors(t, u), ex = sstep(.95, .45, Math.abs(t.y)) * (ends[0] ? 1 : sstep(0, .07, s)) * (ends[1] ? 1 : sstep(S[n], S[n] - .07, s)), row = [], hs = [];
   for (let q = -1; q <= nA; q++) {
-   const f = Math.min(1, Math.max(-1, q / (nA - 1) * 2 - 1)), a = f * A * (q < 0 || q === nA ? 1.1 : 1), kp = keep(n3, s * 1.1, f * .35, 0, bare, o) * ex, h = th * kp * (.3 + .7 * Math.sqrt(1 - f ** 4)) * (.75 + .4 * n3(s * 7, f * 2, o + 9));
+   const f = Math.min(1, Math.max(-1, q / (nA - 1) * 2 - 1)), a = f * A * (q < 0 || q === nA ? 1.1 : 1), kp = keep(n3, s * 1.1, f * .35, 0, bare, o, ...(soft || [.05, .07])) * ex, h = th * kp * (edge + (1 - edge) * Math.sqrt(1 - f ** 4)) * (.75 + .4 * n3(s * 7, f * 2, o + 9));
    const R = rad(k, a) + (q < 0 || q === nA ? -.005 : -.004 + sstep(0, .006, h) * (.007 + h)); hs.push(kp);
    row.push(C[k].clone().addScaledVector(u, Math.cos(a) * R).addScaledVector(sd, Math.sin(a) * R));
   }
@@ -49,7 +50,7 @@ export function capAlong(C, rad, { n3, r, th, A = 1.05, bare = .3, nA = 9, ends 
  }
  // round over the cut ends: one row out past the end face at mid-thickness, one tucked back into it
  for (const e of [0, 1]) if (ends[e]) { const k = e ? n : 0, [t, u, sd] = fr[k], sg = e ? 1 : -1, ex = [], tk = [];
-  for (let q = -1; q <= nA; q++) { const f = Math.min(1, Math.max(-1, q / (nA - 1) * 2 - 1)), a = f * A, h = th * H[k][q + 1] * (.3 + .7 * Math.sqrt(1 - f ** 4)), R = rad(k, a), dir = u.clone().multiplyScalar(Math.cos(a)).addScaledVector(sd, Math.sin(a));
+  for (let q = -1; q <= nA; q++) { const f = Math.min(1, Math.max(-1, q / (nA - 1) * 2 - 1)), a = f * A, h = th * H[k][q + 1] * (edge + (1 - edge) * Math.sqrt(1 - f ** 4)), R = rad(k, a), dir = u.clone().multiplyScalar(Math.cos(a)).addScaledVector(sd, Math.sin(a));
    ex.push(C[k].clone().addScaledVector(t, sg * h * .5).addScaledVector(dir, R + h * .45 - .004)); tk.push(C[k].clone().addScaledVector(t, -sg * .006).addScaledVector(dir, R * .7 + h * .3)); }
   e ? rows.push(ex, tk) : rows.unshift(tk, ex); }
  return merge([sheet(rows), ...gs]);
