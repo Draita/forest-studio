@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { Tree, TreePreset } from '@dgreenheck/ez-tree';
 import { createNoise3D } from 'simplex-noise';
 import { coverTex, hNorm, AS } from '../lib/tex.js';
-import { ropeSnow, TS } from './snow.js';
+import { tuft, TS } from './snow.js';
 import { skBuild, skEnv, skKey } from './sketchtree.js';
 import { D2R, mul, sstep, dist3, lerp3, wrapA, nrm3, add3, dot3, cross3, perp3, rot3 } from '../lib/util.js';
 
@@ -200,8 +200,32 @@ let NTEX; export const needleTex = () => NTEX ??= (() => { // spruce sprays, 4 v
      const a = sd ? (25 + r() * 55) * D2R * sd : r() * 6.283, l = (sd ? 10 + r() * 15 : 3 + r() * 7) * K * (1 - .3 * d / L), ca = Math.cos(a), sa = Math.sin(a), g = 70 + r() * 80, q = r(); /* dark blue-green spruce, not light yellow-green: no glow in fog */
      needle(x0 + ux * d, y0 + uy * d, ux * ca - uy * sa, ux * sa + uy * ca, l, (1.6 + r() * 1.1) * K * (sd ? 1 : 1.2), q < .05 ? `rgb(${g * .92 | 0},${g * .7 | 0},${g * .45 | 0})` : q < .25 ? `rgb(${g * .72 | 0},${g * .9 | 0},${g * .96 | 0})` : `rgb(${g * .76 | 0},${g | 0},${g * .86 | 0})`, (r() - .5) * l * .12); } } }
  }
- const t = coverTex(c, .35); t.userData.tw = tw; t.userData.k = K;
+ const t = coverTex(c, .35); t.userData.tw = tw; t.userData.k = K; t.userData.cn = cn;
  const tn = new THREE.CanvasTexture(cn); tn.anisotropy = 8; t.userData.nor = tn; return t;
+})();
+// frosted twin of the spray atlas (8 cells: the 4 clean ones, then the same sprays dusted): snow settles on the flat tops of the needles, in the forks and at the twig tips, where small
+// tufts bury the stem and leave the needles standing out of them. Cards pick the dusted half by exposure (treeGeo), so snow sits IN the sprays, not on them as chips
+let FTEX; export const frostTex = () => FTEX ??= (() => {
+ const t0 = needleTex(), cv = t0.userData.cv, cn = t0.userData.cn, W = cv.width, Hh = cv.height, mk = () => Object.assign(document.createElement('canvas'), { width: W * 2, height: Hh }), C = mk(), N = mk(), x = C.getContext('2d'), xn = N.getContext('2d'), r = mul(808);
+ for (const [g, s] of [[x, cv], [xn, cn]]) { g.drawImage(s, 0, 0); g.drawImage(s, W, 0); }
+ const hs = (a, b) => { const n = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return n - Math.floor(n); }, vn = (a, b) => { const i = Math.floor(a), j = Math.floor(b), fa = a - i, fb = b - j, u = fa * fa * (3 - 2 * fa), v = fb * fb * (3 - 2 * fb); return (hs(i, j) * (1 - u) + hs(i + 1, j) * u) * (1 - v) + (hs(i, j + 1) * (1 - u) + hs(i + 1, j + 1) * u) * v; };
+ const B = Object.assign(document.createElement('canvas'), { width: W, height: Hh }), bx = B.getContext('2d');
+ for (const [x0, y0, x1, y1] of t0.userData.tw) { // tufts at the twig tips and forks (a stem end, or part-way along a side shoot), long along the twig, flat underneath
+  const L = Math.hypot(x1 - x0, y1 - y0); if (L < 24) continue;
+  for (const [f, pr] of [[1, .6], [.62, .3], [.3, .12]]) { if (r() > pr) continue;
+   const R = 7 + r() ** 1.6 * 24, cx = x0 + (x1 - x0) * f, cy = y0 + (y1 - y0) * f, an = Math.atan2(y1 - y0, x1 - x0), gr = bx.createLinearGradient(cx, cy - R, cx, cy + R * .7); gr.addColorStop(0, 'rgb(238,244,250)'); gr.addColorStop(.6, 'rgb(214,226,240)'); gr.addColorStop(1, 'rgb(150,168,195)');
+   bx.fillStyle = gr; bx.beginPath(); for (let k = 0; k <= 16; k++) { const a = k / 16 * 6.2832, rr = 1 + .32 * Math.sin(a * 3 + cx) + .18 * Math.sin(a * 5 + cy), px = Math.cos(a) * R * 1.45 * rr, py = Math.sin(a) * R * .8 * rr * (Math.sin(a) > 0 ? .55 : 1); const X = cx + px * Math.cos(an) - py * Math.sin(an), Y = cy + px * Math.sin(an) + py * Math.cos(an); k ? bx.lineTo(X, Y) : bx.moveTo(X, Y); } bx.closePath(); bx.fill();
+  }
+ }
+ const cd = x.getImageData(W, 0, W, Hh), nd = xn.getImageData(W, 0, W, Hh), bd = bx.getImageData(0, 0, W, Hh), D = cd.data, ND = nd.data, BD = bd.data, SN = [236, 243, 250];
+ for (let y = 0; y < Hh; y++) for (let a = 0; a < W; a++) { const i = (y * W + a) * 4, bm = BD[i + 3] / 255, al = D[i + 3]; let fr = 0;
+  if (al > 8) { const sl = Math.hypot(ND[i] - 128, ND[i + 1] - 128) / 128; fr = (.14 + .8 * vn(a / 40, y / 40) ** 1.3) * Math.max(0, 1 - sl * 1.7) * (.55 + .45 * hs(a * .5, y * .5)); fr = Math.min(.96, fr * fr * 2.2); }
+  if (bm > .02) { const poke = al > 140 && hs(a / 2.3, y / 2.3) < .4 * (1 - bm * .3); // some needles stand out of the tuft
+   if (!poke) { for (let d = 0; d < 3; d++) D[i + d] = D[i + d] * (1 - bm) + BD[i + d] * bm; D[i + 3] = Math.max(al, BD[i + 3]); ND[i] = 128; ND[i + 1] = 128; ND[i + 2] = 255; continue; } }
+  if (fr > .01) for (let d = 0; d < 3; d++) D[i + d] += (SN[d] - D[i + d]) * fr;
+ }
+ x.putImageData(cd, W, 0); xn.putImageData(nd, W, 0);
+ const t = coverTex(C, .35); t.userData.nor = Object.assign(new THREE.CanvasTexture(N), { anisotropy: 8 }); return t;
 })();
 export function growConifer(H, r, twigs, wk = 0, snl = 0) { // wk (snags): 3 = snapped low with a jagged splintered break, 4 = dead but unbroken (the leaning tree); snl: snow load 0..1, presses the boughs down (no extra r() calls: the same seed keeps its tree)
  const sng = twigs < 0; twigs = Math.abs(twigs) || .01; // twigs < 0: dead snag, bare grey limbs, often snapped
@@ -295,7 +319,7 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0, sk) {
   const t = new Tree(), o = t.options, B = o.branch, r = mul(seed * 7717 + 1), j = (a, b) => a + r() * (b - a), G = GRAV[sp];
   o.copy(TreePreset[preset] ?? TreePreset[preset.replace(/^\w+/, 'Ash')]); // new species borrow ash leaves o.seed = seed;
   let V, UV, ID, rec, R0t, lg, map, tg, lumps, dg, co;
-  if (sp === 'Pine') { map = needleTex(); ({ V, UV, ID, rec, R0t, lg, lumps, co } = growConifer(hh || (REAL[preset] ?? 16), r, twigs * (/Small/.test(preset) ? .7 : 1), twigs < 0 ? cls : 0, SL)); }
+  if (sp === 'Pine') { map = frostTex(); ({ V, UV, ID, rec, R0t, lg, lumps, co } = growConifer(hh || (REAL[preset] ?? 16), r, twigs * (/Small/.test(preset) ? .7 : 1), twigs < 0 ? cls : 0, SL)); }
   else if (HAB[sp]) { // ez-tree only supplies the leaf texture here
    B.levels = 0; t.generate(); map = t.leavesMesh.material.map;
    ({ V, UV, ID, rec, R0t, lg, tg, dg } = growBroad(sp, hh || (REAL[preset] ?? 12), r, twigs * (/Small/.test(preset) ? .85 : 1), cls, sk));
@@ -396,7 +420,9 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0, sk) {
   }
   b.setAttribute('color', new THREE.BufferAttribute(c, 3));
   let t = raw.t?.clone(); if (t) { const tn = t.attributes.normal, tp = t.attributes.position, tY = raw.b.boundingBox.max.y || 1, tc = new Float32Array(tn.count * 3); for (let i = 0; i < tn.count; i++) { const f = 1 + .15 * sstep(.45, .95, Math.abs(tn.getY(i))) * sstep(.2, .9, tp.getY(i) / tY) * Math.min(1, snow * 1.4) * j(.5, 1); const tn0 = TWIG[sp]?.tint ?? [.74, .76, .86]; tc.set(tn0.map(x => x * f), i * 3); } t.setAttribute('color', new THREE.BufferAttribute(tc, 3)); } // cool purplish grey (winter twigs, not olive leaf mass; value ~ wet bark), light frost on flat, exposed upper sprays (<= x1.15: crowns stay darker than the fog)
-  let l = raw.l; if (l?.attributes.lf) { l = l.clone(); const F = l.attributes.lf, lc = new Float32Array(F.count * 3); for (let i = 0; i < F.count; i++) { const c = F.getX(i), tp = F.getY(i), z = F.getZ(i), v = (.32 + 1.4 * c ** 1.6) * (.8 + .4 * z), br = sstep(.6, .3, c) * (.3 + .7 * ((z * 7.31) % 1)), frost = sp === 'Pine' ? l.attributes.sn.getX(i) * Math.min(1, snow * 1.4) * (.3 + .7 * tp) * .8 * sstep(.15, .5, c) : 0; lc.set([v * (.78 + .12 * tp + .5 * br), v * (1.18 + .1 * tp + .05 * br), v * (.9 - .05 * tp - .25 * br + (z < .25 ? .1 : 0))].map(x => Math.min(1.15, x)).map((x, d) => x + ([4.2, 4.6, 5.2][d] - x) * frost), i * 3); /* interior AO, older inner sprays browner, a few bluer */ } l.setAttribute('color', new THREE.BufferAttribute(lc, 3)); }
+  let l = raw.l; if (l?.attributes.lf) { l = l.clone(); const F = l.attributes.lf, S1 = l.attributes.sn, UVl = l.attributes.uv, lc = new Float32Array(F.count * 3), hh = q => ((Math.imul(q + 1, 2654435761) >>> 0) / 4294967296); for (let i = 0; i < F.count; i++) { const c = F.getX(i), tp = F.getY(i), z = F.getZ(i), v = (.32 + 1.4 * c ** 1.6) * (.8 + .4 * z), br = sstep(.6, .3, c) * (.3 + .7 * ((z * 7.31) % 1)); lc.set([v * (.78 + .12 * tp + .5 * br), v * (1.18 + .1 * tp + .05 * br), v * (.9 - .05 * tp - .25 * br + (z < .25 ? .1 : 0))].map(x => Math.min(1.15, x)), i * 3); /* interior AO, older inner sprays browner, a few bluer */
+   if (sp === 'Pine') { const q = i / CARDV | 0, i0 = q * CARDV, fp = Math.min(1, snow * 1.3) * S1.getX(i0) * (.3 + .7 * F.getY(i0 + 3)) * sstep(.12, .45, F.getX(i0)) * 1.5; UVl.setX(i, UVl.getX(i) * .5 + (hh(q) < fp ? .5 : 0)); } } // dusted half of the atlas for the exposed, up-facing outer sprays
+   l.setAttribute('color', new THREE.BufferAttribute(lc, 3)); }
   // snow ridges: a lumpy crescent along the top of trunk and limbs (level <= 2), thickest on level stretches, thinning out where the branch steepens, merging into the bark at its edges
   let sg; if (snow > .05 && raw.cl.length) {
    const SV = [], SI = [], SU = [], NA = sp === 'Pine' ? 7 : 5;
@@ -421,58 +447,38 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0, sk) {
    // bough pillows (Norway spruce after snowfall): a thick rounded pillow on the top of each bough, heavier on its outer half, rolling over the sides and slumping over the tip in heavy
    // snow, pinching into separate clumps in light snow; small clumps on the side shoots. ov: overhang share, grows with the snow
    const ov = .3 + .5 * snow, PL = [], fillU = () => { while (SU.length / 2 < SV.length / 3) { const i = SU.length / 2; SU.push(SV[i * 3] * TS, SV[i * 3 + 2] * TS); } };
-   // shelf snow (spruce after a fall, as photographed): one continuous rounded pillow along the top of each exposed, near-level bough, thickest over the outer two thirds of its spray shelf;
-   // none where another whorl lies right above, thin on the steep boughs and the narrow top whorls; no side-shoot clumps (those read as floating chips)
-   const tH = raw.b.boundingBox.max.y || 1
-   for (const bs0 of raw.lumps ?? []) {
-    /* resample to ~6 cm rows, so small clumps get their own outline */
-    const bs = []
-    bs0.forEach((a, i) => {
-     bs.push(a)
-     const b = bs0[i + 1]
-     if (!b) return
-     const k = Math.min(16, Math.floor(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / .05))
-     for (let q = 1; q <= k; q++) bs.push(a.map((v, j) => v + (b[j] - v) * q / (k + 1)))
-    })
-    const RG = [], bf = .75 + .5 * (ln(bs[0][0] * 3 + 4, bs[0][1], bs[0][2] * 3) * .5 + .5)
-    let any = 0
-    bs.forEach(([x, y, z, dx, dy, dz, w, t, dr, rr]) => {
-     const dl = Math.hypot(dx, dy, dz) || 1
-     const sh = shf(x, y, z)
-     const wv = .8 + .4 * Math.max(0, (x * WX + z * WZ) / (Math.hypot(x, z) || 1))
-     const top = sstep(.8, .97, y / tH)
-     const ex = (1 - sh * 1.1) * sstep(.8, .4, Math.abs(dy / dl)) * wv * (.5 + .5 * snow)
-     const tpm = sstep(0, .05, t) * sstep(1.01, .94, t)
-     const outer = .4 + .6 * sstep(.05, .5, t)
-     /* three scales: a few big shelf pillows on the most exposed outer boughs, medium clumps, many small ones caught on spray tips (noise lobes along and across the bough) */
-     const nl = ln(x * 2.6 + 3, y * 2.6, z * 2.6 - 2)
-     const nm = ln(x * 5 + 9, y * 5 + 1, z * 5)
-     const ns = ln(x * 16 + 5, y * 16, z * 16 + 7)
-     const Wl = Math.min(w * (.2 + .18 * snow), .05 + .05 * snow) * sstep(-.2, .15, nl) * sstep(.45, .75, ex) * sstep(.25, .55, t) * (.85 + .3 * ln(x * 9, y * 9, z * 9))
-     const Wm = (.035 + .04 * snow + .02 * Math.min(1, w)) * sstep(.05, .45, nm) * sstep(.12, .45, ex) * outer
-     const Ws = (.02 + .02 * snow) * sstep(.12, .5, ns) * sstep(.04, .28, ex) * outer
-     const W = Math.max(Wl, Wm, Ws) * tpm * bf * (1 - .45 * top)
-     const Hh = W < .02 ? 0 : (W === Wl * tpm * bf * (1 - .45 * top) ? Math.min(.3 * snow, W * 1.05) : W * (Wm > Ws ? 1 : 1.05))
-     const lf = .015 + .03 * Math.min(1, w)
-     any ||= W > .012
-     RG.push([x, y + rr * .4 + lf - .012 - (.03 + .07 * snow) * sstep(.6, 1, t) * (Wl > Wm ? 1 : .3), z, [dx / dl, dy / dl, dz / dl], W < .02 ? 0 : W, Hh, lf])
-    })
-    if (any) PL.push([RG, 0])
+   // snow caught in the needle tufts (spruce after a fall, as photographed): lumpy clumps of every size sit where the sprays are densest, at the tips of the branchlets and along the boughs, half buried
+   // in the needles that stand out of them; the rest of the sprays carry a fine dusting (the dusted half of the atlas, frostTex). No continuous pillows: those read as cotton balls and paper chips
+   const tH = raw.b.boundingBox.max.y || 1, sc = Math.min(1, snow * 1.3), LO1 = { P: [], I: [], U: [] }, LO2 = { P: [], I: [], U: [] }, SO = { P: SV, I: SI }
+   const put = (p, d, a, b, c) => { const ph = r() * 50; tuft(SO, ln, p, d, a, b, c, ph, 1); if (a > .045) tuft(LO1, ln, p, d, a, b, c, ph, 0); if (a > .09) tuft(LO2, ln, p, d, a, b, c, ph, 0) }
+   for (const L of raw.lumps ?? []) {
+    if (L.sp) { /* branchlet arc: samples f .1 .9; clumps at its outer half, where the card sprays are */
+     for (const [x, y, z, tx, ty, tz, S, f] of L) {
+      if (f < .45) continue
+      const ex = (1 - shf(x, y, z) * 1.1) * sstep(.85, .35, Math.abs(ty)) * (1 - .4 * sstep(.8, 1, y / tH)), g = sstep(-.35, .25, ln(x * 2.2 + 4, y * 2.2, z * 2.2)), wv = .85 + .3 * Math.max(0, (x * WX + z * WZ) / (Math.hypot(x, z) || 1))
+      if (r() > ex * sc * (.3 + .9 * g) * wv * (.5 + f * .8)) continue
+      const s0 = Math.min(.07, S * (.25 + .55 * r() ** 1.5) * (.5 + .5 * sc))
+      put([x, y + s0 * .22, z], [tx, ty, tz], s0 * (1 + .4 * r()), s0 * (.7 + .3 * r()), s0 * (.7 + .3 * r()))
+     }
+    } else { /* bough: rows every ~10 cm; a few tufts along the top of the exposed ones, rarely a big drift where the whole shelf is loaded */
+     const bf = .7 + .6 * (ln(L[0][0] * 3 + 4, L[0][1], L[0][2] * 3) * .5 + .5)
+     for (const [x, y, z, dx, dy, dz, w, t, dr, rr] of L) {
+      const dl = Math.hypot(dx, dy, dz) || 1, ex = (1 - shf(x, y, z) * 1.1) * sstep(.8, .4, Math.abs(dy / dl)) * (.5 + .5 * sstep(.05, .5, t)) * (1 - .5 * sstep(.8, .97, y / tH)), g = sstep(-.3, .3, ln(x * 3 + 7, y * 3, z * 3 - 2))
+      if (ex < .15 || r() > ex * sc * bf * (.35 + .9 * g)) continue
+      const big = r() < .05 * sc * ex, s0 = big ? Math.min(.11, w * (.4 + .4 * r())) : Math.min(.06, w * (.12 + .3 * r() ** 1.4) + .012)
+      put([x, y + rr + s0 * .12, z], [dx, dy, dz], s0 * (big ? 1.3 : 1.1), s0 * (big ? 1 : .8), s0 * (big ? .85 : .8))
+     }
+    }
    }
-   fillU();
-   const AN = [[0, .7, 1.57, 2.44, 3.14, 4.1, 4.71, 5.33], [0, 1.05, 2.1, 3.14, 4.19, 5.24], [0, 1.05, 2.1, 3.14, 4.71], [0, 1.57, 3.14, 4.71]], nz = (x, y, z, cx, cy) => 1.8 * ln(x * 9 + cx * 2, y * 9 + cy * 2, z * 9), LO = [1, 2].map(() => ({ P: [], I: [], U: [] }));
-   for (const [RG, sp1] of PL) {
-    ropeSnow(RG, AN[sp1 ? 1 : 0], ov, { P: SV, I: SI, U: SU }, nz);
-    if (!sp1) ropeSnow(RG.filter((_, i) => i % 3 === 0 || i === RG.length - 1), AN[2], ov, LO[0], nz); // LOD1: boughs only, every other row, 5-sided
-    if (!sp1 && RG.some(g => g[4] > .09)) ropeSnow(RG.filter((_, i) => i % 6 === 0 || i === RG.length - 1), AN[3], ov, LO[1], nz); // LOD2: the big pillows only
-   }
+   fillU()
+   const LO = [LO1, LO2]
    if (HAB[sp]) { const g0 = SV.length / 3, NA = 16, h0 = Math.min(.18, .05 + R0 * .7) * Math.min(1, snow * 1.6) * j(.7, 1.2), wd = (r(), WIND); // snow banked on the windward side of the foot, a long low tail; leeward the dark wet foot and root flare stay bare
     for (let q = 0; q <= 4; q++) { const u = q / 4; for (let i = 0; i < NA; i++) { const a = i / NA * 6.283, ca = Math.cos(a - wd), w = .12 + .88 * Math.max(0, ca) ** 1.5, rd = R0 * (1.05 + u * (1.6 + 2.2 * w)) + u * (.08 + .3 * w), x = Math.cos(a) * rd, z = Math.sin(a) * rd; SV.push(x, .04 + h0 * (1 - u) ** 1.8 * w * (1 + .4 * ln(x * 4 + 9, 1, z * 4)), z); }
      if (q) for (let i = 0; i < NA; i++) { const a = g0 + (q - 1) * NA + i, b = g0 + (q - 1) * NA + (i + 1) % NA; SI.push(a, b, a + NA, b, b + NA, a + NA); } }
    }
    fillU();
    const mk = (P, I, U) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals(); const N = g.attributes.normal, CC = new Float32Array(N.count * 3); for (let i = 0; i < N.count; i++) { const k = (.5 + .5 * sstep(-.5, .5, N.getY(i))) * (.93 + .07 * ln(P[i * 3] * 6, P[i * 3 + 1] * 6, P[i * 3 + 2] * 6)); CC.set([k * .93, k * .96, k], i * 3); } g.setAttribute('color', new THREE.BufferAttribute(CC, 3)); return g; }; /* shade by facing: soft cool underside, bright top (path tracer reads it as albedo) */
-   if (SI.length) { sg = mk(SV, SI, SU); if (PL.length) sg.userData.lo = LO.map(o => mk(o.P, o.I, o.U)); } // lo: editor LOD 1/2 pillows
+   if (SI.length) { sg = mk(SV, SI, SU); if (LO1.I.length) sg.userData.lo = LO.map(o => mk(o.P, o.I, o.U)); } // lo: editor LOD 1/2 pillows
   }
   v = { ...raw, b, t, s: sg, l }; treeCache.set(k, v);
  }
