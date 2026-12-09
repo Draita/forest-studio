@@ -20,6 +20,7 @@ import {
 // the async compile state of a compute node. A node with no state has not been requested.
 const COMPILE_STARTED = 0;
 const COMPILE_COMPLETE = 1;
+const COMPILE_FAILED = 2;
 
 export class PathTracerBackend {
 
@@ -174,25 +175,59 @@ export class PathTracerBackend {
 
 		}
 
-		// TODO: three.js resolves a second "compileComputeAsync" call for a pipeline still compiling
-		// immediately. If it returned the pending compile instead, this state tracking could be removed.
+		// forest-studio: three.js resolves a "compileComputeAsync" call at once for a pipeline another call is still compiling.
+		// A rebuild (Live: every scene or camera sync) requested new nodes with the same WGSL while the previous compile was
+		// in flight, so they were marked compiled and the dispatch got an undefined GPU pipeline ("setPipeline ... not of type
+		// GPUComputePipeline"); a failed node build was swallowed here and rethrown, uncaught, by the dispatch ("this.proxyNode
+		// .setup is not a function"). So one compile runs at a time, one call per node, and a node only counts as compiled once
+		// its GPU pipeline exists. A node whose build or pipeline failed reports one error and isn't dispatched.
 		const computeNodes = kernels.map( kernel => kernel.kernel );
 		const requested = computeNodes.filter( computeNode => ! _compileState.has( computeNode ) );
-		if ( this.compiling && requested.length > 0 ) {
+		this._kernelNodes = computeNodes;
+		if ( this.compiling && requested.length > 0 && ! this._compilePromise ) {
 
 			// requested on the second call to let a frame present before the compile blocks the main thread
 			requested.forEach( computeNode => _compileState.set( computeNode, COMPILE_STARTED ) );
-			renderer.compileComputeAsync( requested )
-				.catch( () => {
+			// one call: three.js' async node builds yield mid-build, and overlapping calls interleave on shared nodes
+			// ("redeclaration of 'bvh_GeometryStruct'", "childNode.build is not a function")
+			let reason = null;
+			this._compilePromise = renderer.compileComputeAsync( requested ).catch( err => {
 
-					// a failed compile is retried, and reported, by the dispatch
+				reason = err;
 
-				} )
-				.finally( () => {
+			} ).then( () => {
 
-					requested.forEach( computeNode => _compileState.set( computeNode, COMPILE_COMPLETE ) );
+				this._compilePromise = null;
+				requested.forEach( ( computeNode, i ) => {
+
+					const pipeline = renderer._pipelines.get( computeNode ).pipeline;
+					const gpu = pipeline && renderer.backend.get( pipeline );
+					if ( gpu?.error || ( reason && ! pipeline ) ) {
+
+						// the nodes build in order, so a thrown build is the first node without a pipeline
+						_compileState.set( computeNode, COMPILE_FAILED );
+						if ( this._kernelNodes.includes( computeNode ) ) {
+
+							console.error( `PathTracer: kernel ${ computeNode.name || i } failed to compile; nothing renders until the scene changes.`, gpu?.error ? '' : reason );
+
+						}
+
+						reason = null;
+
+					} else if ( gpu?.pipeline ) {
+
+						_compileState.set( computeNode, COMPILE_COMPLETE );
+
+					} else {
+
+						// not built after a failed one, or another call's pipeline still pending: requested again
+						_compileState.delete( computeNode );
+
+					}
 
 				} );
+
+			} );
 
 		}
 
