@@ -23,7 +23,7 @@
 - knitted_fleece_diff_1k.jpg: unknown (cc0, https://polyhaven.com/a/knitted_fleece)
 - knitted_fleece_nor_gl_1k.jpg: unknown (cc0, https://polyhaven.com/a/knitted_fleece)
 - knitted_fleece_arm_1k.jpg: unknown (cc0, https://polyhaven.com/a/knitted_fleece)
-- Snowman carrot and signpost rune textures: procedural canvas (src/main.js carrotTex, runeTex); runes are Younger Futhark letterforms.
+- Snowman carrot and signpost rune textures: procedural canvas (src/gen/propmats.js carrotTex, runeTex); runes are Younger Futhark letterforms.
 - rock shape method (src/gen/props.js rockGeo) adapted from infinigen BoulderFactory (BSD-3-Clause, https://github.com/princeton-vl/infinigen); boulder/outcrop (fracture planes, sunk clusters) and the shared snowCoat rule (src/gen/snow.js) follow the same Infinigen boulder and snowy-layer ideas
 - procedural birds (src/gen/birds.js: seeded procedural creatures, boids flocks) and light weather particles (src/gen/weather.js: blown snow, ground drift) follow the approach of Infinigen's creature and weather assets (BSD-3-Clause, https://github.com/princeton-vl/infinigen)
 - tree structure (src/gen/trees.js): space-colonized broadleaf crowns, momentum-walk limbs, and the dead / weathered / snapped / leaning snag forms follow infinigen's tree generators (space_colonization, rand_path, dead-branch handling) (BSD-3-Clause, https://github.com/princeton-vl/infinigen)
@@ -42,7 +42,7 @@ Rigged figures built with Blender 5.0 + MPFB 2.0.13 (MakeHuman plugin, GPL-3.0 c
 
 Pose library (tools/people/poses.py): the everyday poses are authored there; the rest are converted from the CC0 MakeHuman pose packs makehuman_system_poses, poses01 (sitting) and poses03 (standing), by the MakeHuman community (callharvey3d, anrico, sohh and others), http://static.makehumancommunity.org/assets/assetpacks.html.
 
-- **three-gpu-pathtracer** 0.0.30 (MIT, Garrett Johnson): vendored in `vendor/gpt/` and modified so fog volumes can fade with height (`heightFalloff` / `heightBase` on FogVolumeMaterial). License in `vendor/gpt/LICENSE`.
+- **three-gpu-pathtracer** 0.0.30 (MIT, Garrett Johnson): vendored in `vendor/gpt/` and modified so fog volumes can fade with height (`heightFalloff` / `heightBase` on FogVolumeMaterial), nested fog volumes sum in the medium stack (4 deep), and snow gets a subsurface wrap term in the shading model. License in `vendor/gpt/LICENSE`.
 
 - forest floor (src/gen/floor.js: fallen logs, stumps, moss, mushrooms, ferns, and the density-rule + spatial-hash placement) after the tree-floor scatter of infinigen (Princeton, BSD-3-Clause, https://github.com/princeton-vl/infinigen)
 - terrain erosion and frozen streams (src/gen/terrain.js) adapted from infinigen's terrain erosion and river / ice-water surfaces (BSD-3-Clause, https://github.com/princeton-vl/infinigen)

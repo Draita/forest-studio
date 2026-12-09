@@ -1,0 +1,65 @@
+import * as THREE from 'three/webgpu';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { PhysicalCamera } from 'gpt/objects/PhysicalCamera.js';
+import { GradientEquirectTexture } from 'gpt/textures/GradientEquirectTexture.js';
+import { $, boot, fail } from './ui/boot.js';
+
+// ---------- renderer / scenes: the WebGPU renderer, scene graph, cameras (edit, physical render camera, top) and their controls ----------
+export const canvas = $('c'),
+ AL = (await navigator.gpu?.requestAdapter())?.limits,
+ renderer = new THREE.WebGPURenderer({
+  canvas,
+  logarithmicDepthBuffer: true,
+  trackTimestamp: true,
+  requiredLimits: AL && { maxStorageBufferBindingSize: AL.maxStorageBufferBindingSize, maxBufferSize: AL.maxBufferSize }
+ }); // the tracer packs all scene geometry into storage buffers, past the 128 MB default
+boot('Starting WebGPU…');
+await renderer.init();
+renderer.backend?.device?.lost?.then(i => {
+ if (i.reason === 'destroyed') return;
+ renderer.setAnimationLoop(null);
+ fail('The GPU connection was lost' + (i.message ? ': ' + i.message : '') + '. Your scene is autosaved: reload the page to continue.');
+});
+renderer.shadowMap.enabled = true;
+renderer.autoClear = false;
+export const scene = new THREE.Scene(),
+ overlay = new THREE.Scene(),
+ objs = new THREE.Group();
+scene.add(objs);
+export const sky = new GradientEquirectTexture(256);
+sky.mapping = THREE.EquirectangularReflectionMapping;
+scene.background = scene.environment = sky;
+export const sun = new THREE.DirectionalLight();
+sun.castShadow = true;
+Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, far: 600 });
+sun.shadow.mapSize.set(4096, 4096);
+sun.shadow.bias = -0.0005;
+sun.shadow.normalBias = 0.03;
+sun.shadow.radius = 3;
+scene.add(sun, sun.target);
+export const ecam = new THREE.PerspectiveCamera(50, 1, 0.5, 3000);
+ecam.position.set(30, 22, 40);
+export const pcam = new PhysicalCamera(50, 1, 0.05, 3000);
+scene.add(pcam);
+export const camProxy = new THREE.PerspectiveCamera(50, 1, 0.3, 6),
+ camHelper = new THREE.CameraHelper(camProxy);
+overlay.add(camHelper);
+// top view: orthographic, north (-z) up; up = -z keeps OrbitControls off its pole
+export const tcam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 1500);
+tcam.up.set(0, 0, -1);
+tcam.position.set(0, 600, -20);
+// pointer surfaces over the canvas: one per viewport, so controls and picking get the right camera and rect
+export const sL = $('sL'),
+ sR = $('sR');
+export const ctlE = new OrbitControls(ecam, sL),
+ ctlC = new OrbitControls(pcam, sL),
+ ctlT = new OrbitControls(tcam, sL);
+ctlE.target.set(0, 2, -20);
+ctlT.target.set(0, 0, -20);
+Object.assign(ctlT, { enableRotate: false, screenSpacePanning: true, minZoom: 0.05, maxZoom: 40 });
+for (const c of [ctlE, ctlC, ctlT]) c.mouseButtons = { LEFT: null, MIDDLE: c === ctlT ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN };
+ctlE.enableDamping = ctlC.enableDamping = ctlT.enableDamping = true;
+ctlC.enabled = ctlT.enabled = false;
+export const tc = new TransformControls(ecam, sL);
+overlay.add(tc.getHelper());
