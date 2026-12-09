@@ -2930,7 +2930,8 @@ export function layout() {
   W = m.clientWidth - 40,
   Hh = m.clientHeight - 40,
   one = view === 'cam' || mode === 'render';
- const cw = Math.floor(Math.min(one ? W : W / 2 - 4, Hh * a)),
+ if (W < 16 || Hh < 16) return; // view squeezed to nothing (tiny window, docked panels): a negative size reset the canvas to 300×150 against 1×1 render targets, and every frame threw GPU validation errors
+ const cw = Math.max(1, Math.floor(Math.min(one ? W : W / 2 - 4, Hh * a))),
   ch = Math.floor(cw / a),
   w = one ? cw : W,
   h = one ? ch : Hh;
