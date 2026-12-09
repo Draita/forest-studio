@@ -437,8 +437,8 @@ export class WebGPUPathTracer extends EventDispatcher {
 
 		const pt = this._pathTracer;
 		if ( pt.noiseTarget === v ) return;
+		pt.clearConverged = pt.noiseTarget > 0; /* nothing to reopen when it was off */
 		pt.noiseTarget = v;
-		pt.clearConverged = true;
 		this._denoiser?.reset();
 		this._lastSampleCounts.finished = 0;
 
