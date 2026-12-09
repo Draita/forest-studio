@@ -5,7 +5,7 @@ import { createNoise2D } from 'simplex-noise';
 import { mul, sstep } from '../lib/util.js';
 import { normTex, hNorm, AS } from '../lib/tex.js';
 import { scanBark } from './trees.js';
-import { dirty, barkTex } from '../main.js';
+import { dirty, barkTex, snowMat } from '../main.js';
 
 // scanned Poly Haven (CC0) material set n (diff / nor_gl / arm, 1k): arm R = ao, G = roughness; vertex colour only tints it. rock_08 on the rocks' per-face projected uv (2.2 tiles per rock unit);
 // rough_wood (0.5 m tile, grain along v) on the hut's logs and the feeder post, wood_planks_grey (1.5 m, 5 planks, grain along v) on boards and roofs
@@ -22,7 +22,7 @@ const scanMat = (n, ns = 1) =>
   const a = L('arm');
   return { map: L('diff', 1), normalMap: L('nor_gl'), normalScale: new THREE.Vector2(ns, ns), aoMap: a, roughnessMap: a, roughness: 1 };
  })());
-export const rockMat = () => scanMat('rock_08', 1.5);
+export const rockMat = () => scanMat('rock_08', 2.2);
 // end grain (rings, radial checks, bark rim), wood grain normals (u along the grain, 1 tile/m), packed-snow lumps; built on first use
 let PT;
 const propTex = () =>
@@ -281,6 +281,8 @@ export const propMesh = (G, k, on) => {
       color: '#e8eef0',
       ...(on && { emissive: '#ffcf9a', emissiveIntensity: 0.6 })
      })
+   : k === 'rsnow'
+   ? Object.assign(snowMat.clone(), { vertexColors: true })
    : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, ...PM[k](G, on) })
  );
  m.castShadow = m.receiveShadow = k !== 'rune';

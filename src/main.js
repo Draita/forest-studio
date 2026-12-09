@@ -1957,6 +1957,31 @@ const builders = {
  },
  // one mesh per material from the (type, seed, snow) cache; sunk to the lowest ground point under its footprint so it never floats on a slope
  prop(o, p) {
+  // rock snow (caps, contact drift) on the ground snow's own terms: world-aligned uv and tint (tCol) like the terrain, normals bent to the terrain's within 5 cm of it, so the drift runs out without a seam
+  const snowFit = (m, o) => {
+   o.updateWorldMatrix(true, false);
+   m.updateMatrix();
+   const g = m.geometry,
+    P = g.attributes.position,
+    N = g.attributes.normal,
+    M = o.matrixWorld.clone().multiply(m.matrix),
+    q = o.getWorldQuaternion(new THREE.Quaternion()).invert(),
+    v = new THREE.Vector3(),
+    w = new THREE.Vector3(),
+    U = new Float32Array(P.count * 2),
+    C = new Float32Array(P.count * 3);
+   for (let i = 0; i < P.count; i++) {
+    v.fromBufferAttribute(P, i).applyMatrix4(M);
+    const h = Ht(v.x, v.z),
+     t = sstep(0, 0.05, v.y - h);
+    w.set(Ht(v.x - 1.5, v.z) - Ht(v.x + 1.5, v.z), 3, Ht(v.x, v.z - 1.5) - Ht(v.x, v.z + 1.5)).normalize().applyQuaternion(q);
+    N.setXYZ(i, ...w.multiplyScalar(1 - t).addScaledVector(new THREE.Vector3().fromBufferAttribute(N, i), t).normalize().toArray());
+    U.set([0.5 + v.x / 900, 0.5 - v.z / 900], i * 2);
+    C.set(tCol(v.x, v.z, h), i * 3);
+   }
+   g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
+   g.setAttribute('color', new THREE.BufferAttribute(C, 3));
+  };
   const key = p.type + '|' + p.seed + '|' + p.snow;
   let G = propC.get(key);
   if (!G) {
@@ -1973,6 +1998,7 @@ const builders = {
    const m = propMesh(G, k, on);
    m.scale.setScalar(p.scale);
    m.position.y = y;
+   if (k === 'rsnow') snowFit(m, o);
    o.add(m);
   }
   // lit lamp, editor only (hidden for the tracer, which lights from the glowing bulb): warm ~2700 K point light, inverse-square
