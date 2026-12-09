@@ -167,8 +167,24 @@ export function buildShore(T) {
   while (d > R * 0.4 && Ht(X(a, d), Z(a, d)) > -0.8) d -= 0.04;
   return d + 0.04;
  }; // coarse march in from the land (past the spit), then 4 cm
- const E = Float32Array.from({ length: K + 1 }, (_, k) => edge((k / K) * 6.283)),
-  Ea = a => {
+ const E = Float32Array.from({ length: K + 1 }, (_, k) => edge((k / K) * 6.283));
+ {
+  // the march crosses -0.8 anywhere along a gentle slope: single angles jump by a metre or more, and the skirt window / lip / waterline rows then tore radial grooves and sawtooth spikes into the bank. Median (kills spikes), then a few binomial passes (angles wrap, E[K] = E[0])
+  for (let pass = 0; pass < 2; pass++) {
+   const m = E.slice(0, K);
+   for (let k = 0; k < K; k++) {
+    const w = [];
+    for (let j = -4; j <= 4; j++) w.push(m[(k + j + K) % K]);
+    E[k] = w.sort((p, q) => p - q)[4];
+   }
+  }
+  for (let pass = 0; pass < 6; pass++) {
+   const m = E.slice(0, K);
+   for (let k = 0; k < K; k++) E[k] = (m[(k + K - 1) % K] + 2 * m[k] + m[(k + 1) % K]) / 4;
+  }
+  E[K] = E[0];
+ }
+ const Ea = a => {
    const f = ((((a / 6.283) % 1) + 1) % 1) * K,
     k = f | 0;
    return E[k] + (E[k + 1] - E[k]) * (f - k);
@@ -203,19 +219,21 @@ export function buildShore(T) {
   const Hr = (ox, oz) => H(T.lakeX + dx * q + ox, T.lakeZ + dz * q + oz);
   // snow lip: a rounded roll (~.8 m wide) just above the waterline, 3-30 cm, height wandering at 3-10 m, slumped low in places; never a riser
   const lh =
-    (0.03 + 0.27 * sstep(-0.35, 0.6, n2(x * 0.3 + 5, z * 0.3 - 8) * 0.7 + n2(x * 0.7, z * 0.7 + 21) * 0.3)) *
-    (1 - 0.8 * sstep(-0.1, 0.6, n2(x * 0.4 - 44, z * 0.4))),
-   c0 = 0.75 + 0.25 * n2(x * 0.2 + 9, z * 0.2 - 3),
-   t = (sb - c0) / (sb > c0 ? 1.6 : 0.35),
-   lip = lh * 1.3 * (sb > c0 ? 0.5 + 0.5 * Math.cos(Math.PI * Math.min(1, t)) : Math.max(0, 1 - (-t) ** 2.5)); // drift crest: long windward slope, rounded crest (cosine, no cusp: the old (1 - t)^2 roof drew sawtooth peaks), convex cornice lip dropping to the water
+    (0.04 + 0.12 * sstep(-0.35, 0.6, n2(x * 0.17 + 5, z * 0.17 - 8) * 0.8 + n2(x * 0.35, z * 0.35 + 21) * 0.2)) *
+    (1 - 0.6 * sstep(-0.1, 0.6, n2(x * 0.25 - 44, z * 0.25))),
+   c0 = 0.8 + 0.3 * n2(x * 0.12 + 9, z * 0.12 - 3),
+   t = (sb - c0) / (sb > c0 ? 2.4 : 0.9),
+   lip = lh * (sb > c0 ? 0.5 + 0.5 * Math.cos(Math.PI * Math.min(1, t)) : Math.sqrt(Math.max(0, 1 - t * t))); // drift crest: long windward slope, rounded crest (cosine, no cusp: the old (1 - t)^2 roof drew sawtooth peaks), convex cornice lip dropping to the water
   CS = sb < c0 ? sstep(0.15, 0.45, -t) * sstep(1.1, 0.85, -t) * sstep(0.05, 0.2, lh) : 0; // shade under the lip
+  const calm = sstep(1.8, 0.5, Math.abs(sb)); // at the waterline the dm-scale relief goes: a +-5 cm ripple around the ice / water plane cut it into polygon shards and a sawtooth line
   setHF(true);
-  const hf = Hr(0, 0);
+  let hf = Hr(0, 0);
   setHF(false);
+  if (calm > 0) hf += (Hr(0, 0) - hf) * calm;
   if (!up) return g + (hf + lip - g) * w; // under the waterline the bank relief (and its 4 slope samples, ~80% of the cost) is multiplied by up = 0
   const ru = x * wc + z * ws,
    rv = z * wc - x * ws;
-  const lump = (n2(x * 0.7 + 40, z * 0.7) * 0.5 + 0.5) ** 2 * 0.28 * sstep(3.5, 0.8, sb),
+  const lump = (n2(x * 0.3 + 40, z * 0.3) * 0.5 + 0.5) ** 2 * 0.14 * sstep(3.5, 0.8, sb),
    drift = (1 - n2(ru / 2.5 + 7, rv / 8) ** 2) ** 3 * 0.2 * sstep(0.8, 3, sb),
    bk = 1.2 * sstep(0.25, 0.7, we(a, R / 14, 31)) * sstep(0.3, 3.5, sb),
    /* raised bank sections 0-1.2 m, ~14 m of arc */ fine = n2(x * 2.2 - 30, z * 2.2) * 0.03 + n2(x * 0.6 + 13, z * 0.6) * 0.12; // all rounded (no max / abs creases), nothing finer than ~1.5 m: the rows can't hold it without facets
@@ -223,7 +241,7 @@ export function buildShore(T) {
   const sl = Math.hypot(Hr(0.6, 0) - Hr(-0.6, 0), Hr(0, 0.6) - Hr(0, -0.6)) / 1.2;
   setHF(false);
   const cru = (n2(x * 0.5 - 13, z * 0.5 + 5) * 0.65 + n2(x * 1.1 + 3, z * 1.1 - 50) * 0.35) * 0.3 * sstep(0.2, 0.7, sl); // steep banks slump (±30 cm, rounded, 3-6 m): breaks the ruler crest without facets
-  return g + (hf + up * (lump + drift + fine + cru + bk) + lip - g) * w;
+  return g + (hf + up * ((lump + fine + cru) * (1 - 0.85 * calm) + drift + bk) + lip - g) * w;
  };
  {
   const KS = Math.min(2400, Math.ceil((6.283 * R) / 0.3)),
