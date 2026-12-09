@@ -113,7 +113,7 @@ export const OLIM = {
   scatter: { scale: [0.3, 2] },
   prop: { scale: [0.5, 1.6] },
   trail: { stride: [0.3, 1], wander: [0, 0.6] },
-  birds: { count: [1, 150], spread: [2, 300], alt: [5, 300], t: [0, 300], follow: [0, 1], pace: [0.5, 2] },
+  birds: { count: [1, 300], spread: [2, 300], alt: [5, 300], t: [0, 300], follow: [0, 1], pace: [0.5, 2] },
   fence: { height: [0.6, 2], spacing: [1.5, 6] }
  },
  OCH = { trees: { bark: [0.25], leaf: [0.35] }, scatter: { color: [0.25] }, trail: { color: [0.12] } };

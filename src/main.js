@@ -849,7 +849,7 @@ function applyLOD(cam) {
      lodW.updateMatrixWorld(),
      lodFr.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(lodW.projectionMatrix, lodW.matrixWorldInverse)))
    : null;
- scene.traverse(o => o.userData.lod && lodRec(o.userData.lod, cp));
+ scene.traverse(o => (o.userData.lod && lodRec(o.userData.lod, cp), o.userData.bv?.()));
  warmBVH();
 }
 // editor: re-bucket from the viewing camera (top view uses the render camera) when it moved or turned, at most every 200 ms
@@ -2030,7 +2030,7 @@ const builders = {
  birds(o, p) {
   const f = p.route ? objs.children.find(c => c.userData.kind === 'flight' && c.userData.p.id === p.route) : null; /* was `p.route &&`: '' (no route) is not nullish, so f?.userData.p threw */
   blurKey = `${S.cam.shutter}|${S.cam.mbPrev}`;
-  buildBirds(o, p, { objs, ground: Ht, route: f?.userData.p.path?.length > 1 && { pts: flightPts(f), loop: f.userData.p.loop }, shutter: S.cam.shutter, preview: S.cam.mbPrev });
+  buildBirds(o, p, { objs, ground: Ht, route: f?.userData.p.path?.length > 1 && { pts: flightPts(f), loop: f.userData.p.loop }, shutter: S.cam.shutter, preview: S.cam.mbPrev, again: () => build(o), view: () => ({ pos: (mode === 'render' || active === tcam ? pcam : active).getWorldPosition(new THREE.Vector3()), focal: S.cam.focal }) });
  }, // perched on the trees layers' limb tops, or a flock stepped to p.t (gen/birds.js)
  scatter(o, p) {
   // clumped placement: most points land near the previous clump centre

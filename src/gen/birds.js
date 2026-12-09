@@ -4,8 +4,10 @@
 // a later animation or timeline can call it every frame; the raster view and the path tracer both just see the frame for p.t.
 import * as THREE from 'three/webgpu';
 import { mul, sstep } from '../lib/util.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { woodLOD } from './lod.js';
 import { WIND } from './trees.js';
+import { AS } from '../lib/tex.js';
 
 // size s scales the crow-sized model; v = cruise speed (m/s), hz = wingbeat rate
 export const SPECIES = { crow: { s: 1, v: 9.5, hz: 3.2 }, 'small bird': { s: .4, v: 7, hz: 11 } };
@@ -19,7 +21,7 @@ const flockKey = (p, R) => [p.seed, p.count, p.species, p.spread, p.alt, p.pace 
 // the route goal at time t: a point riding the curve at cruise speed, a little ahead of the flock; held at the end unless the path loops
 const goalU = (st, t) => { const s = st.cv * t + st.S * 1.5; return st.loop ? s / st.L % 1 : Math.min(1, s / st.L); };
 function init(p, ground, key, R) {
- const n = Math.min(150, Math.max(1, p.count | 0)), sp = SPECIES[p.species] ?? SPECIES.crow, r = mul((p.seed | 0) * 7919 + 13), S = Math.max(2, p.spread), h0 = Math.PI / 2 - (WIND + Math.PI) + (r() - .5) * .6; /* flocks start heading downwind: the wind blows toward -(cos WIND, sin WIND), yaw h = (sin h, cos h) */
+ const n = Math.min(300, Math.max(1, p.count | 0)), sp = SPECIES[p.species] ?? SPECIES.crow, r = mul((p.seed | 0) * 7919 + 13), S = Math.max(2, p.spread), h0 = Math.PI / 2 - (WIND + Math.PI) + (r() - .5) * .6; /* flocks start heading downwind: the wind blows toward -(cos WIND, sin WIND), yaw h = (sin h, cos h) */
  const st = { key, g: ground, n, sp, S, step: 0, h0, x: new Float32Array(n * 3), v: new Float32Array(n * 3), a: new Float32Array(n * 3), ph: new Float32Array(n), off: new Float32Array(n), dy: new Float32Array(n) };
  st.cv = sp.v * (p.pace ?? 1);
  let c0 = new THREE.Vector3(0, p.alt, 0);
@@ -83,33 +85,38 @@ export function flockAt(p, t = p.t ?? 0, ground = Z0, route = null) {
  while ((C.step + 1) * DT <= t + 1e-9) { stepOnce(C, p, C.step * DT, DT, C.x, C.v, b0, b1); [C.x, b0] = [b0, C.x]; [C.v, b1] = [b1, C.v]; C.step++; C.hist.push({ s: C.step, x: C.x.slice(), v: C.v.slice(), a: C.a.slice() }); C.hist.length > 12 && C.hist.shift(); }
  let X = C.x, V = C.v; const r = t - C.step * DT;
  if (r > 1e-6) { X = b0; V = b1; stepOnce(C, p, C.step * DT, r, C.x, C.v, X, V); } // the part-step goes to scratch copies: the cached state only moves in whole DT steps
- const pos = Float32Array.from(X), vel = Float32Array.from(V), quat = new Float32Array(n * 4), phase = new Float32Array(n), flap = new Float32Array(n);
+ const pos = Float32Array.from(X), vel = Float32Array.from(V), quat = new Float32Array(n * 4), phase = new Float32Array(n), flap = new Float32Array(n), gl = new Float32Array(n);
  for (let i = 0; i < n; i++) {
   const i3 = i * 3, sx = V[i3], sy = V[i3 + 1], sz = V[i3 + 2], sc = Math.hypot(sx, sy, sz) || 1, yaw = Math.atan2(sx, sz), pitch = Math.asin(Math.max(-1, Math.min(1, sy / sc)));
   const aLeft = C.a[i3] * Math.cos(yaw) - C.a[i3 + 2] * Math.sin(yaw), roll = Math.max(-.6, Math.min(.6, -aLeft * .08)); // bank into the turn (left wing down when turning left)
   _q.setFromEuler(_e.set(-pitch, yaw, roll)); quat.set([_q.x, _q.y, _q.z, _q.w], i * 4);
   const ph = ((t * sp.hz + C.off[i]) % 1 + 1) % 1; phase[i] = ph;
   const glide = sstep(.15, .45, Math.sin(t * .35 + C.ph[i])) * (1 - sstep(-.1, .25, pitch)); // some birds glide with wings set, mostly on the way down
-  flap[i] = (.18 * glide + (1 - glide) * Math.sin(ph * 6.2832) * 1.05) * (.35 + .65 * sstep(-.35, .2, pitch));
+  gl[i] = glide; flap[i] = (.18 * glide + (1 - glide) * Math.sin(ph * 6.2832) * 1.05) * (.35 + .65 * sstep(-.35, .2, pitch));
  }
- return { n, pos, vel, quat, phase, flap, hz: sp.hz };
+ return { n, pos, vel, quat, phase, flap, gl, hz: sp.hz };
 }
 
 // ---------- geometry: body, head, beak, tail, (legs), two wings. Origin = body centre, forward +z, up +y, the left wing reaches +x ----------
 const flat = (g, col = 1) => { g = g.index ? g.toNonIndexed() : g; g.computeVertexNormals(); g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(col), 3)); g.deleteAttribute('uv'); return g; };
 const ell = (rx, ry, rz, x, y, z, col = 1, ws = 7, hs = 5) => flat(new THREE.SphereGeometry(1, ws, hs).scale(rx, ry, rz).translate(x, y, z), col);
 export const LEG = .17; // body centre to the feet
-export function birdGeo(legs = false) {
- const tail = new THREE.BoxGeometry(.06, .014, .26, 1, 1, 2); { const P = tail.attributes.position; for (let i = 0; i < P.count; i++) if (P.getZ(i) < 0) P.setX(i, P.getX(i) * 2.4); } tail.translate(0, .005, -.3);
+// tl: tail end shape, + = notched (small birds: the middle of the end edge pulled in), - = rounded fan (crows: the middle pushed out)
+export function birdGeo(legs = false, tl = 0) {
+ const tail = new THREE.BoxGeometry(.06, .014, .26, 2, 1, 2); { const P = tail.attributes.position; for (let i = 0; i < P.count; i++) if (P.getZ(i) < 0) { if (!P.getX(i)) P.setZ(i, P.getZ(i) + tl); P.setX(i, P.getX(i) * 2.4); } } tail.translate(0, .005, -.3);
  const beak = new THREE.ConeGeometry(.024, .1, 4).rotateX(Math.PI / 2).translate(0, .05, .315), g = [ell(.075, .08, .21, 0, 0, 0, 1, 8, 6), ell(.05, .05, .06, 0, .06, .2), flat(beak, .4), flat(tail, .9)];
  if (legs) for (const sx of [-1, 1]) g.push(flat(new THREE.CylinderGeometry(.008, .007, .1, 4).translate(sx * .035, -.12, .02), .3), flat(new THREE.BoxGeometry(.03, .01, .06).translate(sx * .035, -.17, .04), .3));
  return mergeParts(g);
 }
 const mergeParts = L => { const P = [], Cc = []; for (const g of L) { P.push(...g.attributes.position.array); Cc.push(...g.attributes.color.array); } const m = new THREE.BufferGeometry(); m.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); m.setAttribute('color', new THREE.Float32BufferAttribute(Cc, 3)); m.computeVertexNormals(); return m; };
-// wing in the xz plane reaching +x (mirror = the right wing); a fan of feathered-edge triangles with a little camber
-export function wingGeo(mirror = false) {
- const R = [[0, .06], [.2, .075], [.42, .03], [.56, -.1], [.45, -.19], [.3, -.17], [.15, -.15], [0, -.1]], P = [], c = [.2, .012, -.03];
- for (let i = 0; i < R.length; i++) { const a = R[i], b = R[(i + 1) % R.length]; P.push(...c, a[0], a[0] > .1 && a[0] < .4 ? .008 : 0, a[1], b[0], b[0] > .1 && b[0] < .4 ? .008 : 0, b[1]); }
+// a wing in two parts so it can fold at the wrist: part 0 = the arm (shoulder to wrist, with the scalloped secondaries), part 1 = the hand (origin at the wrist, six fingered primaries, longest at the leading edge). In the xz plane reaching +x; mirror = the right wing.
+// Each part is a fan from a centre over a ring of tips and notches, with a little camber.
+const WRING = [
+ [[0, .06], [.14, .07], [.28, .045], [.28, -.13], [.25, -.15], [.21, -.12], [.18, -.16], [.14, -.125], [.1, -.15], [.06, -.115], [0, -.12]],
+ [[0, .045], [.2, .04], [.36, -.01], [.28, -.035], [.32, -.075], [.24, -.09], [.27, -.125], [.19, -.125], [.2, -.16], [.13, -.14], [.13, -.18], [.07, -.14], [0, -.12]]];
+export function wingGeo(mirror = false, part = 0) {
+ const R = WRING[part], P = [], c = part ? [.07, .01, -.04] : [.14, .012, -.03], cm = (x, z) => (z > 0 ? 0 : (x > .02 ? .008 : 0));
+ for (let i = 0; i < R.length; i++) { const a = R[i], b = R[(i + 1) % R.length]; P.push(...c, a[0], cm(a[0], a[1]), a[1], b[0], cm(b[0], b[1]), b[1]); }
  let g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); if (mirror) { g.scale(-1, 1, 1); const A = g.attributes.position.array; for (let i = 0; i < A.length; i += 9) for (let k = 0; k < 3; k++) { const t = A[i + 3 + k]; A[i + 3 + k] = A[i + 6 + k]; A[i + 6 + k] = t; } }
  g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(P.length).fill(1), 3)); g.computeVertexNormals(); return g;
 }
@@ -139,14 +146,113 @@ export function perchPoints(objs, p, cx, cz, ground) {
  return out;
 }
 
+// ---------- the baked crow ----------
+// assets/local/crow.glb(.txt) comes from tools/birds/crow_bake.py: 3 LODs (~2000 / ~500 / ~130 tris), each with 18 poses (p00..p15 wingbeat, glide, perch) as morph targets. The asset is user-supplied and kept out of git, so a missing file just means the procedural crow.
+let CROW = null, CROWP;
+const NP = 18, CLEG = .146; // poses per LOD; body centre to the feet
+export const loadCrow = () => (CROWP ??= (location.protocol === 'file:' ? Promise.reject() : fetch(AS + 'local/crow.glb.txt'))
+ .then(r => (r.ok ? r.text() : Promise.reject()))
+ .then(t => new GLTFLoader().parseAsync(Uint8Array.from(atob(t), c => c.charCodeAt(0)).buffer, ''))
+ .then(g => {
+  const ms = [];
+  g.scene.traverse(c => c.isMesh && ms.push(c));
+  ms.sort((a, b) => b.geometry.attributes.position.count - a.geometry.attributes.position.count);
+  CROW = { map: ms[0].material.map, lod: ms.map(m => {
+   const gb = m.geometry, B = gb.attributes.position, out = [];
+   for (const k in m.morphTargetDictionary) {
+    const d = gb.morphAttributes.position[m.morphTargetDictionary[k]], A = new Float32Array(B.count * 3), ge = new THREE.BufferGeometry();
+    for (let i = 0; i < B.count; i++) for (let c = 0; c < 3; c++) A[i * 3 + c] = B.getComponent(i, c) + d.getComponent(i, c);
+    ge.setAttribute('position', new THREE.BufferAttribute(A, 3));
+    ge.setAttribute('uv', gb.attributes.uv);
+    ge.setIndex(gb.index);
+    ge.computeVertexNormals();
+    out[k === 'glide' ? 16 : k === 'perch' ? 17 : +k.slice(1)] = ge;
+   }
+   return out;
+  }) };
+  return true;
+ })
+ .catch(() => (console.info('birds: no baked crow (assets/local/crow.glb.txt), using the procedural crow'), false)));
+// the crow's dark plumage: the baked basecolor is near black, so lift it to albedo ~.04 and add a blue-violet sheen; one material per time slot
+function crowMat(p) {
+ const c = new THREE.Color(p.tint), k = 4.5 * Math.max(.2, (c.r + c.g + c.b) / 3 / .0109);
+ return new THREE.MeshPhysicalMaterial({ map: CROW.map, color: new THREE.Color(k, k, k * 1.2), roughness: .42, sheen: .3, sheenRoughness: .4, sheenColor: new THREE.Color(.2, .14, .4), side: THREE.DoubleSide });
+}
+const _CW = new THREE.Vector3();
+/** The baked crow: per time slot, instances are bucketed by (LOD, pose) into InstancedMeshes sharing one geometry per (LOD, pose). LOD from the viewing distance (tree-LOD thresholds, scaled to a crow); each slot copy takes the pose of its own sub-time;
+ * a bird far or slow enough on screen uses fewer distinct sub-times (K per bird from the pixel motion), which only quantises its smear. ctx.view() = { pos (world), focal }. o.userData.bv() re-buckets when the camera moves. */
+function crowBuild(o, p, a) {
+ const { X, K, mid, flying, ctx, poses, sh, dither } = a, n = X.length, sp = SPECIES.crow, lv = new Int8Array(n).fill(-1);
+ let F = a.F;
+ const sets = Array.from({ length: K }, (_, i) => {
+  const m = crowMat(p), g = new THREE.Group();
+  if (K > 1) { m.userData.tslot = K * 16 + i + 1; if (dither) { m.alphaHash = true; m.opacity = 1 / K; } }
+  g.userData.ed = i === mid || dither;
+  g.visible = g.userData.ed;
+  o.add(g);
+  return { i, m, g, im: [], c: new Int16Array(3 * NP) };
+ });
+ const mesh = (S, k) => (S.im[k] ??= (() => {
+  const im = new THREE.InstancedMesh(CROW.lod[k / NP | 0][k % NP], S.m, n);
+  im.castShadow = S.i === mid;
+  im.frustumCulled = false;
+  S.g.add(im);
+  return im;
+ })());
+ const at = (j, r) => (flying ? _CW.fromArray(F[r].pos, j * 3) : _CW.fromArray(X[j].pos));
+ function refresh() {
+  const v = ctx.view?.(), fc = (v?.focal ?? 35) / 35, fpx = 37.5 * (v?.focal ?? 35);
+  sets.forEach(S => S.c.fill(0));
+  for (let j = 0; j < n; j++) {
+   const sc = X[j].sc, d2 = v ? at(j, mid).applyMatrix4(o.matrixWorld).distanceToSquared(v.pos) : 0, f = 13.75 * fc * sc, D = [f * f, (f * 3.2) ** 2], pl = lv[j];
+   const l0 = d2 < D[0] ? 0 : d2 < D[1] ? 1 : 2, l = pl < 0 || l0 === pl ? l0 : l0 > pl ? (d2 > D[pl] * 1.3 ? l0 : pl) : d2 < D[l0] * .77 ? l0 : pl;
+   lv[j] = l;
+   let kb = K;
+   if (flying && K > 1) {
+    const q = F[mid].vel, px = Math.max(Math.hypot(q[j * 3], q[j * 3 + 1], q[j * 3 + 2]) * sh, .45 * sc * Math.min(2.1, 6.2832 * sp.hz * sh * 1.05)) / (Math.sqrt(d2) + .5) * fpx;
+    kb = Math.min(K, Math.max(1, Math.ceil(px / 3)));
+    if (!(kb % 2)) kb++;
+    kb = Math.min(K, kb);
+   }
+   for (const S of sets) {
+    const r = flying && kb < K ? Math.min(K - 1, Math.round((Math.floor(S.i * kb / K) + .5) * K / kb - .5)) : S.i;
+    const q = !flying ? 17 : F[r].gl[j] > .5 ? 16 : Math.round(F[r].phase[j] * 16) % 16, k = l * NP + q;
+    _BM.compose(flying ? _CW.fromArray(F[r].pos, j * 3) : _CW.fromArray(X[j].pos), flying ? _Bq.fromArray(F[r].quat, j * 4) : _Bq.fromArray(X[j].quat), _s.setScalar(sc));
+    mesh(S, k).setMatrixAt(S.c[k]++, _BM);
+   }
+  }
+  for (const S of sets) S.im.forEach((im, k) => { im.count = S.c[k]; im.visible = S.c[k] > 0; im.instanceMatrix.needsUpdate = true; });
+ }
+ refresh();
+ o.userData.birds = X;
+ o.userData.bv = refresh;
+ o.userData.tick = (o, t) => {
+  if (!flying) return true;
+  if (birdK(p, ctx.shutter) !== K) return false;
+  F = poses(t);
+  refresh();
+  return true;
+ };
+ return X;
+}
+
 // ---------- the builder ----------
 let PL; const plumage = (c, k) => { PL ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55, side: THREE.DoubleSide }); const m = PL.clone(); m.color.set(c).multiplyScalar(k); return m; };
 const GEO = {}; // shared geometries (not disposed with the object: clear() disposes per-mesh geometry, so build clones)
 const _BM = new THREE.Matrix4(), _BW = new THREE.Matrix4(), _Bq = new THREE.Quaternion(), _Bqa = new THREE.Quaternion(), _Ba = new THREE.Euler(), _Bw = new THREE.Vector3();
-// instance j of the mesh triple ims = [body, left wing, right wing]: hinge at the shoulder; folded: swept back along the flank, else spread and lifted by the wingbeat angle
+// instance j of ims = [body, left arm, left hand, right arm, right hand]: the arm hinges at the shoulder (folded: swept back along the flank, else spread and lifted by the wingbeat angle);
+// the hand hinges at the wrist and lags the arm (more bend the higher the wing), so the wing bends in the wingbeat instead of flapping flat
+const _BH = new THREE.Matrix4();
 function put(ims, j, b) {
  _BM.compose(_v.fromArray(b.pos), _Bq.fromArray(b.quat), _s.setScalar(b.sc)); ims[0].setMatrixAt(j, _BM);
- [1, -1].forEach((side, k) => { _Bqa.setFromEuler(_Ba.set(0, side * b.fold * 1.45, side * (b.fold * -.55 + (1 - b.fold) * b.flap), 'ZYX')); _BW.compose(_n.set(side * .07, .03, .02), _Bqa, _Bw.setScalar(1 - .3 * b.fold)); ims[k + 1].setMatrixAt(j, _BW.premultiply(_BM)); });
+ [1, -1].forEach((side, k) => {
+  _Bqa.setFromEuler(_Ba.set(0, side * b.fold * 1.45, side * (b.fold * -.55 + (1 - b.fold) * b.flap), 'ZYX'));
+  _BW.compose(_n.set(side * .07, .03, .02), _Bqa, _Bw.setScalar(1 - .3 * b.fold));
+  ims[1 + 2 * k].setMatrixAt(j, _BH.multiplyMatrices(_BM, _BW));
+  _Bqa.setFromEuler(_Ba.set(0, side * (b.fold * -.3 + (1 - b.fold) * .1 * Math.abs(b.flap)), side * (1 - b.fold) * .55 * b.flap, 'ZYX'));
+  _BW.multiply(_BH.compose(_n.set(side * .28, 0, -.01), _Bqa, _Bw.set(1, 1, 1)));
+  ims[2 + 2 * k].setMatrixAt(j, _BH.multiplyMatrices(_BM, _BW));
+ });
 }
 const MBK = 15; // most motion blur time slots; odd and < 16 (tslot packs K * 16 + i + 1), so the middle slot sits exactly at the shutter centre (= p.t, what K = 1 shows)
 /** Motion blur time slots K (odd, 1..MBK) of a flock for a shutter time (s). Flying birds only. From the nominal top speed against the body length (one copy per tenth of a body) and the wing sweep (one per ~6 degrees), so the copies blend into a smear; a function of (p, shutter) alone, so a timeline tick never changes it. */
@@ -160,7 +266,7 @@ export function birdK(p, shutter) {
  * and lets its rays hit only the set whose slot [i / K, (i + 1) / K) holds it (vendor/gpt, hitOutsideTimeSlot): exact motion blur. cardMats shows every set to the tracer.
  * Returns the transforms at the shutter centre: [{ pos, quat, fold, flap, sc }] in o's frame. o.userData.tick(o, t) re-poses all sets in place (false = K changed, rebuild). */
 export function buildBirds(o, p, ctx) {
- const sp = SPECIES[p.species] ?? SPECIES.crow, n = Math.min(150, Math.max(1, p.count | 0)), s = sp.s, r = mul((p.seed | 0) * 31 + 5), inv = o.matrixWorld.clone().invert(), X = [];
+ const sp = SPECIES[p.species] ?? SPECIES.crow, n = Math.min(300, Math.max(1, p.count | 0)), s = sp.s, r = mul((p.seed | 0) * 31 + 5), inv = o.matrixWorld.clone().invert(), X = [];
  const gl = (x, z) => { _v.set(x, 0, z).applyMatrix4(o.matrixWorld); return (ctx.ground(_v.x, _v.z) - o.position.y) / (o.scale.x || 1); };
  const flying = p.kind === 'flying', K = birdK(p, ctx.shutter), sh = ctx.shutter || 0, mid = K >> 1, scl = [];
  const route = ctx.route && { loop: ctx.route.loop, pts: ctx.route.pts.map(v => v.clone().applyMatrix4(inv)) };
@@ -177,12 +283,16 @@ export function buildBirds(o, p, ctx) {
   if (!pts.length) for (let i = 0; i < n; i++) { const a = r() * 6.283, d = r() * Math.min(p.spread, 12), x = w.x + Math.cos(a) * d, z = w.z + Math.sin(a) * d; pts.push({ p: new THREE.Vector3(x, ctx.ground(x, z) + .02, z), n: _up.clone() }); }
   for (const { p: q, n: nn } of pts) {
    const sc = s * (.92 + r() * .16), yaw = r() * 6.283, tilt = new THREE.Quaternion().setFromUnitVectors(_up, nn.clone().lerp(_up, .75).normalize()), qq = new THREE.Quaternion().setFromEuler(new THREE.Euler(-.14, yaw, 0, 'YXZ')).premultiply(tilt),
-    c = q.clone().addScaledVector(_up, LEG * sc).applyMatrix4(inv); X.push({ pos: c.toArray(), quat: [qq.x, qq.y, qq.z, qq.w], fold: 1, flap: 0, sc });
+    c = q.clone().addScaledVector(_up, (p.species === 'crow' && CROW ? CLEG : LEG) * sc).applyMatrix4(inv); X.push({ pos: c.toArray(), quat: [qq.x, qq.y, qq.z, qq.w], fold: 1, flap: 0, sc });
   }
  }
  if (!X.length) return X;
- const k = flying ? 0 : 1; GEO[k] ??= birdGeo(!!k); GEO.wl ??= wingGeo(false); GEO.wr ??= wingGeo(true);
- const G = [GEO[k], GEO.wl, GEO.wr].map(g => g.clone()), dither = K > 1 && ctx.preview, SL = []; // one geometry set shared by all slots: one BLAS in the tracer
+ if (p.species === 'crow') {
+  if (CROW) return crowBuild(o, p, { X, K, mid, flying, ctx, poses, F, sh, dither: K > 1 && ctx.preview });
+  loadCrow().then(ok => ok && o.parent && ctx.again?.()); // procedural stand-in until the baked crow arrives
+ }
+ const k = (flying ? 'f' : 'p') + p.species; GEO[k] ??= birdGeo(!flying, p.species === 'crow' ? -.03 : .06); GEO.al ??= wingGeo(false, 0); GEO.hl ??= wingGeo(false, 1); GEO.ar ??= wingGeo(true, 0); GEO.hr ??= wingGeo(true, 1);
+ const G = [GEO[k], GEO.al, GEO.hl, GEO.ar, GEO.hr].map(g => g.clone()), dither = K > 1 && ctx.preview, SL = []; // one geometry set shared by all slots: one BLAS in the tracer
  for (let i = 0; i < K; i++) {
   const m = plumage(p.tint, 1), ed = i === mid || dither; // ed: shown in the editor view
   if (K > 1) { m.userData.tslot = K * 16 + i + 1; if (dither) { m.alphaHash = true; m.opacity = 1 / K; } }
