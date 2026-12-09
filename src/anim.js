@@ -29,8 +29,8 @@ export async function webm(frames, fps) {
  const bm = await createImageBitmap(frames[0]), c = Object.assign(document.createElement('canvas'), { width: bm.width, height: bm.height }), x = c.getContext('2d'), mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m));
  if (!mime) throw new Error('This browser cannot record WebM');
  const rec = new MediaRecorder(c.captureStream(fps), { mimeType: mime, videoBitsPerSecond: Math.min(60e6, bm.width * bm.height * fps * .4) }), out = [], done = new Promise(r => rec.onstop = r); rec.ondataavailable = e => e.data.size && out.push(e.data); rec.start();
- for (const f of frames) { const b = await createImageBitmap(f), t = performance.now(); x.drawImage(b, 0, 0); b.close(); await new Promise(r => setTimeout(r, Math.max(0, 1000 / fps - (performance.now() - t)))); }
- rec.stop(); await done; return new Blob(out, { type: 'video/webm' });
+ try { for (const f of frames) { const b = await createImageBitmap(f), t = performance.now(); x.drawImage(b, 0, 0); b.close(); await new Promise(r => setTimeout(r, Math.max(0, 1000 / fps - (performance.now() - t)))); } } finally { if (rec.state !== 'inactive') rec.stop(); }
+ await done; return new Blob(out, { type: 'video/webm' });
 }
 export const anim = {
  S: () => null, fns: new Map(), playing: false, geo: false, prev: 0, busy: false, on: () => { }, /* on(): called after every time change (UI refresh) */
@@ -38,8 +38,8 @@ export const anim = {
  register(name, fn) { this.fns.set(name, fn); }, unregister(name) { this.fns.delete(name); },
  set(t) { const A = this.S(); this.prev = A.t; A.t = Math.min(A.dur, Math.max(0, t)); this.geo = false; this.fns.forEach(f => f(A.t)); this.on(); return A.t; },
  play() {
-  const A = this.S(); if (this.playing) return; this.playing = true; if (A.t >= A.dur) this.set(0); let last = performance.now(), acc = A.t;
-  const tick = now => { if (!this.playing) return; acc += (now - last) / 1000; last = now; if (acc > A.dur) acc %= A.dur || 1; const q = Math.floor(acc * A.fps) / A.fps; if (q !== A.t) this.set(q); requestAnimationFrame(tick); };
+  const A = this.S(); if (this.playing) return; this.playing = true; const tk = this.tk = (this.tk | 0) + 1; if (A.t >= A.dur) this.set(0); let last = performance.now(), acc = A.t;
+  const tick = now => { if (!this.playing || this.tk !== tk) return; acc += (now - last) / 1000; last = now; if (acc > A.dur) acc %= A.dur || 1; const q = Math.floor(acc * A.fps) / A.fps; if (q !== A.t) this.set(q); requestAnimationFrame(tick); };
   requestAnimationFrame(tick); this.on();
  },
  pause() { this.playing = false; this.on(); },

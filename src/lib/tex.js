@@ -3,7 +3,7 @@ import { createNoise4D } from 'simplex-noise';
 import { mul, sstep } from './util.js';
 
 export function normTex(N, f, k = 2) {
- const n4 = createNoise4D(mul(N + k * 97)), h = new Float32Array(N * N), T = 6.2832, c = Object.assign(document.createElement('canvas'), { width: N, height: N }), x = c.getContext('2d'), id = x.createImageData(N, N);
+ const n4 = createNoise4D(mul(N + k * 97)), h = new Float32Array(N * N), T = 6.2832;
  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = i / N * T, b = j / N * T; h[j * N + i] = f((u, v, s = 1) => n4(Math.cos(a) * u * s, Math.sin(a) * u * s, Math.cos(b) * v * s, Math.sin(b) * v * s), i / N, j / N); }
  return hNorm(N, h, k);
 }
