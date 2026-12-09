@@ -4857,7 +4857,6 @@ $('rS').onchange = e => {
  commit();
 };
 $('rSave').onclick = () => $('snap').click();
-$('rSaveF').onclick = () => $('snapF').click();
 function setOut(w, h) {
  w = Math.min(8192, Math.max(0, w | 0));
  h = Math.min(8192, Math.max(0, h | 0));
@@ -4883,7 +4882,7 @@ $('snap').onclick = $('snapF').onclick = e => {
  if (view === 'split' && mode === 'edit') setView('cam');
  wantCap = e.currentTarget.id === 'snapF' ? 'film' : true;
 };
-// a capture request: a callback gets the composed canvas, 'film' saves the clean image + film layer pair, true saves the graded PNG
+// a capture request: a callback gets the composed canvas, 'film' saves the film layer alone, true saves the graded PNG
 const cap = f => (typeof f === 'function' ? f(compose(canvas, true)) : compose(canvas, false, f === 'film'));
 // ---------- buttons / keys ----------
 $('mEdit').onclick = () => setMode('edit');

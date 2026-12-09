@@ -203,7 +203,7 @@ export function setDenoise() {
  }
  pt.setDenoiser(S.render.denoise ? denoiser : null);
 }
-// split: save the clean image (everything but grain) + the film layer, grain on 50% grey for a Hard Light layer on top. Exact: grain is the last step, and hard light at opacity a = hard light of lerp(grey, layer, a).
+// split: save only the film layer, grain on 50% grey for a Hard Light layer on top. Exact: grain is the last step, and hard light at opacity a = hard light of lerp(grey, layer, a).
 // halation (warm, screen-blended before the later steps), soft corners and vignette are not neutral or not last, so they stay in the clean image
 export function compose(src, ret, split) {
  const ex = mode === 'render' && S.render.outW,
@@ -287,8 +287,7 @@ export function compose(src, ret, split) {
  if (ret) return c;
  const nm = `forest-studio-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}`,
   sv = (c, n) => c.toBlob(b => saveFile(nm + n + '.png', b), 'image/png');
- sv(c, split ? '-clean' : '');
- if (!split) return;
+ if (!split) return sv(c, '');
  const g = document.createElement('canvas'),
   y = g.getContext('2d'),
   a = art ? film(A).g : 0;
