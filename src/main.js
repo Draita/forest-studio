@@ -1071,9 +1071,9 @@ const ray = new THREE.Raycaster(), AFR = []; for (let i = -4; i <= 4; i++) for (
 // focus on the subject nearest the frame centre (figures/trees first), else the ground there
 function autofocus() {
  pcam.updateMatrixWorld(); let h = null; ray.firstHitOnly = true; // nearest-to-centre ray first, stop at the first hit (the old loop cast all 81 rays through every instanced tree, ~3 s on Fog Grove)
- for (const [i, j] of AFR) { ray.setFromCamera({ x: i * .05, y: j * .05 }, pcam); const k = ray.intersectObjects(objs.children, true)[0]; if (k) { h = k; break; } }
+ for (const [i, j] of AFR) { ray.setFromCamera({ x: i * .05, y: j * .05 }, pcam); const k = ray.intersectObjects(objs.children, true).find(h => shown(h.object)); if (k) { h = k; break; } }
  ray.firstHitOnly = false;
- if (!h) { ray.setFromCamera({ x: 0, y: 0 }, pcam); h = ray.intersectObjects([terrain, water])[0]; }
+ if (!h) { ray.setFromCamera({ x: 0, y: 0 }, pcam); h = hit([terrain, water], false); }
  if (h) { S.cam.focus = +h.distance.toFixed(2); gui?.controllersRecursive().forEach(c => c.updateDisplay()); } }
 // mono keeps ~12% chroma: warm reeds and blue-grey ice still read through a b&w grade
 const filt = (blur = true) => { const a = S.art; return `grayscale(${a.mono * .88}) sepia(${a.sepia}) url(#fsGrade)${blur && a.soft && mode === 'render' ? ` blur(${a.soft}px)` : ''}`; };
@@ -1211,11 +1211,11 @@ let down = null;
 $('frame').addEventListener('pointerdown', e => down = [e.clientX, e.clientY]);
 $('frame').addEventListener('pointerup', e => {
  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4 || tc.dragging || mode === 'render' || e.button || !pick(e)) return;
- const h = ray.intersectObjects(objs.children, true)[0]; let o = h?.object; while (o && o.parent !== objs) o = o.parent;
+ const h = hit(objs.children); let o = h?.object; while (o && o.parent !== objs) o = o.parent;
  if (o?.userData.kind === 'trees' && (e.ctrlKey || e.metaKey || sel === o && selT >= 0)) return selectTree(o, nearT(o, h.point)); // Ctrl-click (Photoshop auto-select) or a click while inside the layer picks one tree
  !o && selT >= 0 ? select(sel) : select(o || null);
 });
-$('frame').addEventListener('dblclick', e => { if (mode !== 'edit' || tool || !pick(e)) return; const h = ray.intersectObjects(objs.children, true)[0]; let o = h?.object; while (o && o.parent !== objs) o = o.parent; if (o?.userData.kind === 'trees') selectTree(o, nearT(o, h.point)); });
+$('frame').addEventListener('dblclick', e => { if (mode !== 'edit' || tool || !pick(e)) return; const h = hit(objs.children); let o = h?.object; while (o && o.parent !== objs) o = o.parent; if (o?.userData.kind === 'trees') selectTree(o, nearT(o, h.point)); });
 function select(o) {
  selT = -1; const pv = PLK.includes(sel?.userData?.kind); sel = o; o && mode === 'edit' && !tool && !(o === pcam && active === pcam) ? tc.attach(o) : tc.detach(); outline(); objPanel(); if (curTool === 'move' && (pv || PLK.includes(o?.userData?.kind))) { if (painted(o)) B.paint = brushFrom(o); toolUI(); } else if (curTool === 'brush' && isBL(o)) bsUI(); refreshMarks(); if (!tool && mode === 'edit') hint(selHint());
 }
@@ -1613,6 +1613,11 @@ function pick(e) {
  const el = e.target.closest?.('.surf'); if (!el?.cam) return null; const b = el.getBoundingClientRect(); el.cam.updateMatrixWorld();
  ray.setFromCamera(new THREE.Vector2((e.clientX - b.left) / b.width * 2 - 1, -(e.clientY - b.top) / b.height * 2 + 1), el.cam); return el;
 }
+// first hit a person would see: skips hidden objects (incl. inactive LOD levels) and the see-through parts of alpha-cut cards (needles, twigs, litter), so clicks go through foliage gaps
+var ALC; function alphaAt(t, uv) { ALC ??= new WeakMap(); const im = t.image; if (!im?.width) return 1; let d = ALC.get(im); if (!d && im.data?.length === im.width * im.height * 4) ALC.set(im, d = { w: im.width, h: im.height, a: im.data, s: im.data instanceof Uint8Array || im.data instanceof Uint8ClampedArray ? 255 : 1 }); if (!d) { const w = Math.min(512, im.width), hh = Math.max(1, Math.round(im.height * w / im.width)), c = new OffscreenCanvas(w, hh), x = c.getContext('2d'); try { x.drawImage(im, 0, 0, w, hh); d = { w, h: hh, a: x.getImageData(0, 0, w, hh).data }; } catch { d = { w: 0 }; } ALC.set(im, d); } if (!d.w) return 1; const q = t.transformUv(uv.clone()); const y = Math.min(d.h - 1, q.y * d.h | 0); return d.a[(y * d.w + Math.min(d.w - 1, q.x * d.w | 0)) * 4 + 3] / (d.s ?? 255); }
+function shown(o) { for (; o; o = o.parent) if (!o.visible) return false; return true; }
+function solid(h) { if (!shown(h.object)) return false; const m = Array.isArray(h.object.material) ? h.object.material[h.face?.materialIndex ?? 0] : h.object.material; if (!m?.visible) return false; const t = m.map ?? m.alphaMap; return !(t && h.uv && (m.alphaTest > 0 || m.transparent || m.alphaHash)) || alphaAt(t, h.uv) >= (m.alphaTest || .5); }
+function hit(L, rec = true) { return ray.intersectObjects(L, rec).find(solid); } // hoisted: autofocus can run before this line
 // ray against the height field: march, then bisect (no triangle raycast against the 180k-triangle terrain)
 function hitGround(e) {
  if (!pick(e)) return null; const o = ray.ray.origin, d = ray.ray.direction, at = t => o.clone().addScaledVector(d, t), on = q => (q.y = Ht(q.x, q.z), q);
@@ -2104,7 +2109,7 @@ frame.addEventListener('pointermove', e => { if (!rpan) return; e.stopImmediateP
 frame.addEventListener('pointerup', e => { if (!rpan) return; e.stopImmediatePropagation(); rpan = null; }, { capture: true });
 frame.addEventListener('dblclick', e => { if (mode === 'render') { e.stopImmediatePropagation(); rViewReset(); } }, { capture: true });
 // double-click a person or a rigged model: the pose dialog
-frame.addEventListener('dblclick', e => { if (mode !== 'edit' || tool || !pick(e)) return; let o = ray.intersectObjects(objs.children, true)[0]?.object; while (o && o.parent !== objs) o = o.parent; const k = o?.userData.kind; if (k === 'person' || k === 'model' && modelRig(o.userData.p.asset)) { select(o); editPose(o); } });
+frame.addEventListener('dblclick', e => { if (mode !== 'edit' || tool || !pick(e)) return; let o = hit(objs.children)?.object; while (o && o.parent !== objs) o = o.parent; const k = o?.userData.kind; if (k === 'person' || k === 'model' && modelRig(o.userData.p.asset)) { select(o); editPose(o); } });
 frame.addEventListener('wheel', e => {
  if (mode === 'render') {
   e.preventDefault(); e.stopPropagation(); const b = frame.getBoundingClientRect(), px = e.clientX - (b.left + b.width / 2 - rt[0]), py = e.clientY - (b.top + b.height / 2 - rt[1]), z = Math.min(16, Math.max(1, rz * Math.exp(-e.deltaY * .0015)));
@@ -2123,7 +2128,7 @@ frame.addEventListener('pointerdown', e => {
  if (panK) return;
  if (e.button === 2) { if (el.cam === pcam) { drag = { type: 'look', x: e.clientX, y: e.clientY }; stop(); } return; }
  if (e.button) return;
- if (tool?.type === 'focus') { if (pick(e)?.cam === pcam) { const h = ray.intersectObjects([...objs.children, terrain, water], true)[0]; if (h) { S.cam.af = false; S.cam.focus = +h.distance.toFixed(2); applyCam(); sync(); commit(); } endTool(); } return stop(); }
+ if (tool?.type === 'focus') { if (pick(e)?.cam === pcam) { const h = hit([...objs.children, terrain, water]); if (h) { S.cam.af = false; S.cam.focus = +h.distance.toFixed(2); applyCam(); sync(); commit(); } endTool(); } return stop(); }
  if (mode !== 'edit') return;
  const g = tool && hitGround(e);
  if (tool?.type === 'place') { if (g) placeAt(g); return stop(); }
