@@ -393,7 +393,7 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0) {
   }
   b.setAttribute('color', new THREE.BufferAttribute(c, 3));
   let t = raw.t?.clone(); if (t) { const tn = t.attributes.normal, tp = t.attributes.position, tY = raw.b.boundingBox.max.y || 1, tc = new Float32Array(tn.count * 3); for (let i = 0; i < tn.count; i++) { const f = 1 + .15 * sstep(.45, .95, Math.abs(tn.getY(i))) * sstep(.2, .9, tp.getY(i) / tY) * Math.min(1, snow * 1.4) * j(.5, 1); const tn0 = TWIG[sp]?.tint ?? [.74, .76, .86]; tc.set(tn0.map(x => x * f), i * 3); } t.setAttribute('color', new THREE.BufferAttribute(tc, 3)); } // cool purplish grey (winter twigs, not olive leaf mass; value ~ wet bark), light frost on flat, exposed upper sprays (<= x1.15: crowns stay darker than the fog)
-  let l = raw.l; if (l?.attributes.lf) { l = l.clone(); const F = l.attributes.lf, lc = new Float32Array(F.count * 3); for (let i = 0; i < F.count; i++) { const c = F.getX(i), tp = F.getY(i), z = F.getZ(i), v = (.22 + 1.4 * c ** 1.6) * (.8 + .4 * z), br = sstep(.6, .3, c) * (.3 + .7 * ((z * 7.31) % 1)); lc.set([v * (.82 + .12 * tp + .5 * br), v * (1.16 + .1 * tp + .05 * br), v * (.98 - .05 * tp - .25 * br + (z < .25 ? .1 : 0))].map(x => Math.min(1.15, x)), i * 3); /* interior AO, older inner sprays browner, a few bluer */ } l.setAttribute('color', new THREE.BufferAttribute(lc, 3)); }
+  let l = raw.l; if (l?.attributes.lf) { l = l.clone(); const F = l.attributes.lf, lc = new Float32Array(F.count * 3); for (let i = 0; i < F.count; i++) { const c = F.getX(i), tp = F.getY(i), z = F.getZ(i), v = (.32 + 1.4 * c ** 1.6) * (.8 + .4 * z), br = sstep(.6, .3, c) * (.3 + .7 * ((z * 7.31) % 1)); lc.set([v * (.78 + .12 * tp + .5 * br), v * (1.18 + .1 * tp + .05 * br), v * (.9 - .05 * tp - .25 * br + (z < .25 ? .1 : 0))].map(x => Math.min(1.15, x)), i * 3); /* interior AO, older inner sprays browner, a few bluer */ } l.setAttribute('color', new THREE.BufferAttribute(lc, 3)); }
   // snow ridges: a lumpy crescent along the top of trunk and limbs (level <= 2), thickest on level stretches, thinning out where the branch steepens, merging into the bark at its edges
   let sg; if (snow > .05 && raw.cl.length) {
    const SV = [], SI = [], SU = [], NA = sp === 'Pine' ? 7 : 5;
@@ -428,7 +428,7 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0) {
      bs.push(a)
      const b = bs0[i + 1]
      if (!b) return
-     const k = Math.min(6, Math.floor(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / .06))
+     const k = Math.min(16, Math.floor(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / .05))
      for (let q = 1; q <= k; q++) bs.push(a.map((v, j) => v + (b[j] - v) * q / (k + 1)))
     })
     const RG = [], bf = .75 + .5 * (ln(bs[0][0] * 3 + 4, bs[0][1], bs[0][2] * 3) * .5 + .5)
@@ -445,11 +445,11 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0) {
      const nl = ln(x * 2.6 + 3, y * 2.6, z * 2.6 - 2)
      const nm = ln(x * 5 + 9, y * 5 + 1, z * 5)
      const ns = ln(x * 16 + 5, y * 16, z * 16 + 7)
-     const Wl = w * (.3 + .26 * snow) * sstep(-.3, .15, nl) * sstep(.4, .7, ex) * sstep(.25, .55, t) * (.85 + .3 * ln(x * 9, y * 9, z * 9))
+     const Wl = w * (.24 + .22 * snow) * sstep(-.4, .05, nl) * sstep(.35, .65, ex) * sstep(.25, .55, t) * (.85 + .3 * ln(x * 9, y * 9, z * 9))
      const Wm = (.05 + .07 * snow + .03 * Math.min(1, w)) * sstep(.05, .45, nm) * sstep(.12, .45, ex) * outer
      const Ws = (.02 + .02 * snow) * sstep(.12, .5, ns) * sstep(.04, .28, ex) * outer
      const W = Math.max(Wl, Wm, Ws) * tpm * bf * (1 - .45 * top)
-     const Hh = W < .016 ? 0 : (W === Wl * tpm * bf * (1 - .45 * top) ? Math.min(.18 * snow, W * .65) : W * (Wm > Ws ? .6 : .72))
+     const Hh = W < .016 ? 0 : (W === Wl * tpm * bf * (1 - .45 * top) ? Math.min(.3 * snow, W * .85) : W * (Wm > Ws ? .85 : .95))
      const lf = .015 + .03 * Math.min(1, w)
      any ||= W > .012
      RG.push([x, y + rr * .4 + lf - .012 - (.03 + .07 * snow) * sstep(.6, 1, t) * (Wl > Wm ? 1 : .3), z, [dx / dl, dy / dl, dz / dl], W < .012 ? 0 : W, Hh, lf])
@@ -457,7 +457,7 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0) {
     if (any) PL.push([RG, 0])
    }
    fillU();
-   const AN = [[0, .7, 1.57, 2.44, 3.14, 4.1, 4.71, 5.33], [0, 1.05, 2.1, 3.14, 4.19, 5.24], [0, 1.05, 2.1, 3.14, 4.71], [0, 1.57, 3.14, 4.71]], nz = (x, y, z, cx, cy) => 2.2 * ln(x * 9 + cx * 2, y * 9 + cy * 2, z * 9), LO = [1, 2].map(() => ({ P: [], I: [], U: [] }));
+   const AN = [[0, .7, 1.57, 2.44, 3.14, 4.1, 4.71, 5.33], [0, 1.05, 2.1, 3.14, 4.19, 5.24], [0, 1.05, 2.1, 3.14, 4.71], [0, 1.57, 3.14, 4.71]], nz = (x, y, z, cx, cy) => 1.8 * ln(x * 9 + cx * 2, y * 9 + cy * 2, z * 9), LO = [1, 2].map(() => ({ P: [], I: [], U: [] }));
    for (const [RG, sp1] of PL) {
     ropeSnow(RG, AN[sp1 ? 1 : 0], ov, { P: SV, I: SI, U: SU }, nz);
     if (!sp1) ropeSnow(RG.filter((_, i) => i % 3 === 0 || i === RG.length - 1), AN[2], ov, LO[0], nz); // LOD1: boughs only, every other row, 5-sided
