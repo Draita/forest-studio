@@ -45,7 +45,16 @@ export const DEF = () => ({
   water: '',
   frozen: '',
   stream: false,
-  streamN: 1
+  streamN: 1,
+  shape: 'none',
+  shapeH: 25,
+  shapeR: 120,
+  shapeX: 0,
+  shapeZ: 0,
+  shapeA: 0,
+  river: false,
+  riverW: 8,
+  riverIce: true
  },
  sky: { top: '#dde4ea', bottom: '#f6f3ec', exponent: 1.5, intensity: 1 },
  sun: { elev: 18, azim: 210, intensity: 0.35, color: '#fff3e2' },
@@ -81,7 +90,7 @@ export const DEF = () => ({
 });
 // plausible ranges for a misty winter photo, [min, max]: the sliders use them, old saves and presets are clamped into them on load
 export const LIM = {
- terrain: { hills: [0, 12], drifts: [0, 1.5], tex: [0.3, 1.3], scale: [0.004, 0.02], mirror: [0.3, 1], ripples: [0, 0.8], reeds: [0, 400], streamN: [1, 4] },
+ terrain: { hills: [0, 12], drifts: [0, 1.5], tex: [0.3, 1.3], scale: [0.004, 0.02], mirror: [0.3, 1], ripples: [0, 0.8], reeds: [0, 400], streamN: [1, 4], shapeH: [0, 80], shapeR: [30, 400], riverW: [4, 14] },
  sky: { exponent: [0.6, 3], intensity: [0.4, 2] },
  sun: { elev: [-4, 40], intensity: [0, 2] },
  fog: { density: [0.002, 0.06], falloff: [0, 1], glow: [0.6, 2.2], height: [10, 150], aniso: [0.2, 0.85], pockets: [0, 12] },
