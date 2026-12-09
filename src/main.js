@@ -1691,6 +1691,7 @@ const BRUSHES0 = [
  { name: 'Hunting hut', kind: 'place', obj: 'prop', p: { type: 'hunting hut' } },
  { name: 'Sled', kind: 'place', obj: 'prop', p: { type: 'sled' } },
  { name: 'Boulder', kind: 'place', obj: 'prop', p: { type: 'boulder' } },
+ { name: 'Outcrop', kind: 'place', obj: 'prop', p: { type: 'outcrop' } },
  { name: 'Cairn', kind: 'place', obj: 'prop', p: { type: 'cairn' } },
  { name: 'Bird feeder', kind: 'place', obj: 'prop', p: { type: 'bird feeder' } },
  { name: 'Snowman', kind: 'place', obj: 'prop', p: { type: 'snowman' } },

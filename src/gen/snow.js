@@ -1,6 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { sstep } from '../lib/util.js';
+import { createNoise3D } from 'simplex-noise';
+import { sstep, mul } from '../lib/util.js';
+import { WIND } from './trees.js';
 
 // shared snow for props: one albedo, and the three shapes snow takes on an object (cap along a limb, pillow on a top, bank against a side).
 // Every builder returns a plain geometry (position + normal, faces up, local frame); the caller colours it SNOW and places it. n3 = simplex 3D, r = rng, o = noise phase
@@ -82,4 +84,31 @@ export function lineFoot(C2, rd, ne = 4) {
  const side = (k, s) => { const [tx, tz] = tg(k), R = rd(k); return [C2[k][0] - tz * s * R, C2[k][1] + tx * s * R, -tz * s, tx * s]; };
  const end = (k, s) => { const [tx, tz] = tg(k), R = rd(k); for (let i = 1; i < ne; i++) { const a = i / ne * Math.PI, nx = -tz * Math.cos(a) * s + tx * Math.sin(a) * s, nz = tx * Math.cos(a) * s + tz * Math.sin(a) * s; F.push([C2[k][0] + nx * R, C2[k][1] + nz * R, nx, nz]); } };
  for (let k = 0; k <= n; k++) F.push(side(k, 1)); end(n, 1); for (let k = n; k >= 0; k--) F.push(side(k, -1)); end(0, -1); return F;
+}
+// one snow-coat rule for every rock and prop (snow gathering per Infinigen's snowy-layer idea, https://github.com/princeton-vl/infinigen, BSD-3): per-vertex weight w in 0..1 from
+//  - up-facing: normal.y against `up` (the y where snow starts to hold; full cover at up + .4), lee faces hold it a bit steeper, windward a bit flatter
+//  - shelter: AO-like, the mesh's own height field (max y in the neighbouring cells of a coarse xz grid) minus the vertex y; ledges under an overhang or in a hollow get less
+//  - wind: more on the lee side, less on the windward (wind = the angle the snow comes from, atan2(z, x) like the foot banks; default WIND from trees.js)
+// amount scales it (1 = full, lower raises the threshold). cap (default on, smooth indexed meshes in y-up frame) also returns a thin lumpy shell over the faces holding snow (th = thickness at full cover, coloured SNOW);
+// cap:false = weights only (props blend them into vertex colour). n3: reuse a noise instead of seeding one. Returns { w: Float32Array(count), cap: BufferGeometry | null }
+export function snowCoat(geo, { up = .45, wind = WIND, amount = 1, seed = 1, cap = true, th = .1, n3 } = {}) {
+ n3 ??= createNoise3D(mul(seed * 31 + 7)); if (!geo.attributes.normal) geo.computeVertexNormals();
+ const P = geo.attributes.position, N = geo.attributes.normal, n = P.count, w = new Float32Array(n), v = new V3(); geo.computeBoundingBox();
+ const bb = geo.boundingBox, R = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z, 1e-3), cs = R / 7, K = (i, j) => i * 4096 + j, top = new Map();
+ for (let i = 0; i < n; i++) { const k = K(Math.floor(P.getX(i) / cs), Math.floor(P.getZ(i) / cs)); top.set(k, Math.max(top.get(k) ?? -1e9, P.getY(i))); }
+ const lo = up + .25 * (1 - amount);
+ for (let i = 0; i < n; i++) {
+  v.fromBufferAttribute(P, i); const ny = N.getY(i), hz = Math.sqrt(Math.max(0, 1 - ny * ny)), c = Math.cos(Math.atan2(N.getZ(i), N.getX(i)) - wind), ci = Math.floor(v.x / cs), cj = Math.floor(v.z / cs);
+  let hm = v.y; for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) hm = Math.max(hm, top.get(K(ci + a, cj + b)) ?? -1e9);
+  const shelter = 1 - .7 * sstep(.06, .35, (hm - v.y) / R), t = ny - .12 * hz * c + n3(v.x * 4, v.y * 4, v.z * 4) * .25;
+  w[i] = Math.min(1, amount * 1.15) * sstep(lo, lo + .4, t) * shelter * (1 - .3 * hz * c);
+ }
+ if (!cap || amount < .02) return { w, cap: null };
+ // shell: faces touching the weight, vertices lifted along the smooth normal by depth (sqrt: thick right up to a rounded lip), the lip band pushed out a little, rim tucked just inside
+ const I = geo.index.array, M = new Int32Array(n).fill(-1), Q = [], J = [], C = [];
+ for (let f = 0; f < I.length; f += 3) { if (Math.max(w[I[f]], w[I[f + 1]], w[I[f + 2]]) < .15) continue;
+  for (let k = 0; k < 3; k++) { const i = I[f + k]; if (M[i] < 0) { M[i] = Q.length / 3; const nx = N.getX(i), nz = N.getZ(i), hl = Math.hypot(nx, nz) || 1, ov = th * .5 * sstep(.05, .35, w[i]) * sstep(.75, .35, w[i]);
+    v.fromBufferAttribute(P, i).addScaledVector(v.clone().fromBufferAttribute(N, i), Math.sqrt(w[i]) * th * (1 + .5 * n3(v.x * 3, v.y * 3, v.z * 3)) - th * .1); v.x += nx / hl * ov; v.z += nz / hl * ov; Q.push(v.x, v.y, v.z); C.push(...SNOW); } J.push(M[i]); } }
+ if (!J.length) return { w, cap: null };
+ const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(Q, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(J); g.computeVertexNormals(); return { w, cap: g };
 }
