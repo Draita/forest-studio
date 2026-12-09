@@ -12,6 +12,7 @@ import { CameraMediumKernel } from './compute/wavefront/CameraMediumKernel.js';
 import { QueueLengthToDispatchKernel } from './compute/wavefront/QueueLengthToDispatchKernel.js';
 import { ResetSlotsKernel } from './compute/wavefront/ResetSlotsKernel.js';
 import { PixelQueueRebuildDispatchKernel } from './compute/wavefront/PixelQueueRebuildDispatchKernel.js';
+import { ClearConvergedKernel } from './compute/wavefront/ClearConvergedKernel.js';
 import { RebuildPixelQueueKernel } from './compute/wavefront/RebuildPixelQueueKernel.js';
 import { ZeroOutBufferKernel } from './compute/ZeroOutBufferKernel.js';
 import { CopyBufferKernel } from './compute/CopyBufferKernel.js';
@@ -104,6 +105,7 @@ export class WaveFrontPathTracer extends PathTracerBackend {
 		// rebuilds the pixel queue after each pass through it
 		this.pixelQueueRebuildDispatchKernel = new PixelQueueRebuildDispatchKernel( 8 ).setWorkgroupSize( 1, 1, 1 );
 		this.rebuildPixelQueueKernel = new RebuildPixelQueueKernel().setWorkgroupSize( 8, 8, 1 );
+		this.clearConvergedKernel = new ClearConvergedKernel().setWorkgroupSize( 8, 8, 1 );
 
 		this.cameraRayKernel.pixelQueueInfo = this.pixelQueueInfo;
 		this.populatePixelIndicesKernel.pixelQueueInfo = this.pixelQueueInfo;
@@ -272,6 +274,7 @@ export class WaveFrontPathTracer extends PathTracerBackend {
 		this.zeroDispatchKernel.dispose();
 		this.pixelQueueRebuildDispatchKernel.dispose();
 		this.rebuildPixelQueueKernel.dispose();
+		this.clearConvergedKernel.dispose();
 
 	}
 
@@ -444,6 +447,7 @@ export class WaveFrontPathTracer extends PathTracerBackend {
 			this.copyRayDataKernel,
 			this.pixelQueueRebuildDispatchKernel,
 			this.rebuildPixelQueueKernel,
+			this.clearConvergedKernel,
 		] );
 
 	}
@@ -535,6 +539,15 @@ export class WaveFrontPathTracer extends PathTracerBackend {
 			const budgetIterations = Math.round( this.frameBudget / activeSlots );
 			const iter = Math.min( MAX_SAMPLE_ITERATIONS, Math.max( minIterations, budgetIterations ) );
 
+			// a changed noise target reopens the retired pixels, which the sample counts then pick up on the next pass over them
+			if ( this.clearConverged ) {
+
+				this.clearConverged = false;
+				this.clearConvergedKernel.sampleCountTarget = this.sampleCountTarget;
+				this.dispatch( this.clearConvergedKernel, this.clearConvergedKernel.getDispatchSize( targetDimensions.x, targetDimensions.y ) );
+
+			}
+
 			// the path steps this update runs
 			let updateWork = 0;
 			for ( let i = 0; i < iter; i ++ ) {
@@ -545,6 +558,8 @@ export class WaveFrontPathTracer extends PathTracerBackend {
 				logicKernel.auxTarget = this.auxTarget ?? this._auxPlaceholder;
 				logicKernel.accumulateAux = this.auxTarget ? 1 : 0;
 				logicKernel.lowResMode = this.lowResMode ? 1 : 0;
+				logicKernel.varianceTarget = this.varianceTarget;
+				logicKernel.adaptive = this.noiseTarget > 0 ? 1 : 0;
 
 				// Step 1: resolve last frame's trace results — accumulate NEE / emission / env, terminate
 				// finished paths into the output, and pick the next NEE light for each live path
@@ -626,6 +641,9 @@ export class WaveFrontPathTracer extends PathTracerBackend {
 				rebuildPixelQueueKernel.pixelQueue = this.pixelQueue;
 				rebuildPixelQueueKernel.sampleCountTarget = this.sampleCountTarget;
 				rebuildPixelQueueKernel.maxSamples = this.maxSamples;
+				rebuildPixelQueueKernel.varianceTarget = this.varianceTarget;
+				rebuildPixelQueueKernel.noiseTarget = this.lowResMode ? 0 : this.noiseTarget;
+				rebuildPixelQueueKernel.minAdaptiveSamples = this.minAdaptiveSamples;
 				rebuildPixelQueueKernel.targetDimensions.copy( targetDimensions );
 				this.dispatch( rebuildPixelQueueKernel, pixelQueueRebuildDispatchKernel.outputDispatch );
 
