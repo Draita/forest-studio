@@ -27,6 +27,7 @@ import {
 import { diffuseColor as tDiff, normalWorld as tNW, max as tMax, dot as tDot } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { lqPipe, LQE, LQT } from './live/pipe.js';
+import { planarSet } from './live/planar.js';
 import { ddgi } from './live/gi.js';
 import { applySnowSparkle } from './live/sparkle.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -3143,6 +3144,7 @@ const lqSheen = new Map(),
    lqSheen.forEach(([s, r], m) => ((m.sheen = s), (m.sheenRoughness = r)));
    lqSheen.clear();
   }
+  planarSet(lqWas && S.render.lq.planar, waterMat);
  };
 /* Live GI needs the tracer's BVH: keep a path-tracer scene built in edit mode. cardMats(true) swaps the water / card materials for the tracer's during setScene, back afterwards */
 const lqOn = () => lqWas && S.render.lq.gi !== false;
@@ -4111,7 +4113,7 @@ export const dup = o => {
  r.onFinishChange(applyRender);
  const lg = gui.addFolder('Live quality');
  const LQG = new Proxy({}, { get: (_, k) => S.render.lq[k], set: (_, k, v) => ((S.render.lq[k] = v), true) }); /* S.render.lq is replaced on load: bind through S */
- for (const [k, n] of [['ssgi', 'Global illumination + AO'], ['ssr', 'Reflections (water, ice)'], ['vol', 'Volumetric fog + sun shafts'], ['bloom', 'Bloom'], ['sparkle', 'Snow sparkle'], ['gi', 'Probe GI (DDGI + screen probes)'], ['froxel', 'Froxel fog'], ['dof', 'Depth of field + motion blur'], ['sharpen', 'Sharpen']])
+ for (const [k, n] of [['ssgi', 'Global illumination + AO'], ['ssr', 'Reflections (water, ice)'], ['planar', 'Planar water reflections'],['vol', 'Volumetric fog + sun shafts'], ['bloom', 'Bloom'], ['sparkle', 'Snow sparkle'], ['gi', 'Probe GI (DDGI + screen probes)'], ['froxel', 'Froxel fog'], ['dof', 'Depth of field + motion blur'], ['sharpen', 'Sharpen']])
   lg.add(LQG, k).name(n).onChange(() => (lqReset(), lqMats()));
  lg.add(LQG, 'scale', ...LIM.render.lq.scale, 0.25).name('Resolution ×').onChange(lqReset);
  lg.close();
