@@ -1,0 +1,150 @@
+// Procedural low-poly birds (object kind 'birds'): perched crows / small birds on the limb tops of the trees layers, and flying flocks that read as silhouettes in fog.
+// Flocking after the boids rules (separation, alignment, cohesion); the idea of placing animals procedurally from seeds follows Infinigen (princeton-vl/infinigen, BSD-3-Clause).
+// The engine renders one still frame, so the flock is a deterministic simulation stepped from the seed to a time t (p.t). `flockAt(p, t, ground)` is pure in (p, t, ground):
+// a later animation or timeline can call it every frame; the raster view and the path tracer both just see the frame for p.t.
+import * as THREE from 'three/webgpu';
+import { mul, sstep } from '../lib/util.js';
+import { woodLOD } from './lod.js';
+import { WIND } from './trees.js';
+
+// size s scales the crow-sized model; v = cruise speed (m/s), hz = wingbeat rate
+export const SPECIES = { crow: { s: 1, v: 9.5, hz: 3.2 }, 'small bird': { s: .4, v: 7, hz: 11 } };
+export const BIRDS_P = { kind: 'perched', species: 'crow', tint: '#1b1b1f', count: 5, seed: 1, t: 8, spread: 30, alt: 40 };
+const DT = .1, Z0 = () => 0;
+
+// ---------- flock: boids stepped deterministically, then read out as transforms + wing phases ----------
+let C = null; // one cached simulation: calling flockAt with a later t continues it, an earlier t or other parameters restarts it (same numbers either way)
+const flockKey = p => [p.seed, p.count, p.species, p.spread, p.alt].join();
+function init(p, ground, key) {
+ const n = Math.min(150, Math.max(1, p.count | 0)), sp = SPECIES[p.species] ?? SPECIES.crow, r = mul((p.seed | 0) * 7919 + 13), S = Math.max(2, p.spread), h0 = Math.PI / 2 - (WIND + Math.PI) + (r() - .5) * .6; /* flocks start heading downwind: the wind blows toward -(cos WIND, sin WIND), yaw h = (sin h, cos h) */
+ const st = { key, g: ground, n, sp, S, step: 0, h0, x: new Float32Array(n * 3), v: new Float32Array(n * 3), a: new Float32Array(n * 3), ph: new Float32Array(n), off: new Float32Array(n), dy: new Float32Array(n) };
+ for (let i = 0; i < n; i++) {
+  const sp_ = sp.v * (.85 + r() * .3), h = h0 + (r() - .5) * .5;
+  st.x.set([(r() * 2 - 1) * S, p.alt + (r() * 2 - 1) * S * .25, (r() * 2 - 1) * S], i * 3); st.v.set([Math.sin(h) * sp_, (r() - .5) * 1.5, Math.cos(h) * sp_], i * 3);
+  st.ph[i] = r() * 6.2832; st.off[i] = r(); st.dy[i] = (r() * 2 - 1) * S * .2;
+ }
+ return st;
+}
+// one boids step of dt from state (x, v) at time t into (ox, ov); acc (per bird) is kept for the bank angle
+function stepOnce(st, p, t, dt, x, v, ox, ov) {
+ const { n, sp, S, g, a } = st, R2 = (S * 1.2 + 6) ** 2, rs = 2.2 * sp.s + S * .2, A = S * 2.2 + 25, w = sp.v / A, goalPh = st.h0, maxA = sp.v * 1.3, clear = 8 + S * .1;
+ const gx = A * Math.cos(w * t + goalPh) , gz = A * Math.sin(w * t + goalPh), gy = p.alt + S * .15 * Math.sin(w * t * 1.7 + goalPh);
+ for (let i = 0; i < n; i++) {
+  const i3 = i * 3; let cx = 0, cy = 0, cz = 0, vx = 0, vy = 0, vz = 0, sx = 0, sy = 0, sz = 0, k = 0;
+  for (let j = 0; j < n; j++) {
+   if (j === i) continue; const j3 = j * 3, dx = x[j3] - x[i3], dy = x[j3 + 1] - x[i3 + 1], dz = x[j3 + 2] - x[i3 + 2], d2 = dx * dx + dy * dy + dz * dz; if (d2 > R2) continue;
+   k++; cx += dx; cy += dy; cz += dz; vx += v[j3]; vy += v[j3 + 1]; vz += v[j3 + 2];
+   if (d2 < rs * rs) { const f = (rs / Math.sqrt(d2 + 1e-4) - 1); sx -= dx * f; sy -= dy * f; sz -= dz * f; }
+  }
+  let ax = sx * 2.2, ay = sy * 2.2, az = sz * 2.2;
+  if (k) { ax += (vx / k - v[i3]) * 1.1 + cx / k * .2; ay += (vy / k - v[i3 + 1]) * 1.1 + cy / k * .2; az += (vz / k - v[i3 + 2]) * 1.1 + cz / k * .2; }
+  // gentle goal: a slow loop around the flock's origin, plus a per-bird wander
+  const ux = gx - x[i3], uz = gz - x[i3 + 2], ul = Math.hypot(ux, uz) || 1; ax += ux / ul * maxA * .22; az += uz / ul * maxA * .22;
+  ax += Math.sin(t * .7 + st.ph[i]) * 1.2; az += Math.cos(t * .53 + st.ph[i] * 1.7) * 1.2;
+  // stay in an altitude band around p.alt (+ own offset) and well above the terrain
+  const ty = gy + st.dy[i], fl = g(x[i3], x[i3 + 2]) + clear; ay += (ty - x[i3 + 1]) * .12; if (x[i3 + 1] < fl) ay += (fl - x[i3 + 1]) * 1.5 + 2;
+  const al = Math.hypot(ax, ay, az); if (al > maxA) { const m = maxA / al; ax *= m; ay *= m; az *= m; }
+  a[i3] = ax; a[i3 + 1] = ay; a[i3 + 2] = az;
+  let nx = v[i3] + ax * dt, ny = v[i3 + 1] + ay * dt, nz = v[i3 + 2] + az * dt; const sc = Math.min(sp.v * 1.3, Math.max(sp.v * .7, Math.hypot(nx, ny, nz)));
+  ny = Math.max(-.5 * sc, Math.min(.5 * sc, ny)); const m = sc / (Math.hypot(nx, ny, nz) || 1); nx *= m; ny *= m; nz *= m;
+  ov[i3] = nx; ov[i3 + 1] = ny; ov[i3 + 2] = nz; ox[i3] = x[i3] + nx * dt; ox[i3 + 1] = x[i3 + 1] + ny * dt; ox[i3 + 2] = x[i3 + 2] + nz * dt;
+ }
+}
+const _e = new THREE.Euler(0, 0, 0, 'YXZ'), _q = new THREE.Quaternion();
+/** Flock state at time t (s). p: { count, species, seed, spread, alt } (t is the second argument, so a timeline can drive it); ground(x, z) = terrain height in the same (local) frame, default 0.
+ * Returns { n, pos: Float32Array(3n), vel: Float32Array(3n), quat: Float32Array(4n) (x y z w, forward +z, up +y), phase: Float32Array(n) (wingbeat phase, turns 0..1),
+ * flap: Float32Array(n) (wing lift angle, rad: + = tips up, from the phase, glide-aware), hz }. Deterministic: same (p, t, ground) gives the same numbers, whatever was called before. */
+export function flockAt(p, t = p.t ?? 0, ground = Z0) {
+ const key = flockKey(p); t = Math.max(0, t);
+ if (!C || C.key !== key || C.g !== ground || C.step * DT > t + 1e-9) C = init(p, ground, key);
+ const { n, sp } = C; let b0 = new Float32Array(n * 3), b1 = new Float32Array(n * 3);
+ while ((C.step + 1) * DT <= t + 1e-9) { stepOnce(C, p, C.step * DT, DT, C.x, C.v, b0, b1); [C.x, b0] = [b0, C.x]; [C.v, b1] = [b1, C.v]; C.step++; }
+ let X = C.x, V = C.v; const r = t - C.step * DT;
+ if (r > 1e-6) { X = b0; V = b1; stepOnce(C, p, C.step * DT, r, C.x, C.v, X, V); } // the part-step goes to scratch copies: the cached state only moves in whole DT steps
+ const pos = Float32Array.from(X), vel = Float32Array.from(V), quat = new Float32Array(n * 4), phase = new Float32Array(n), flap = new Float32Array(n);
+ for (let i = 0; i < n; i++) {
+  const i3 = i * 3, sx = V[i3], sy = V[i3 + 1], sz = V[i3 + 2], sc = Math.hypot(sx, sy, sz) || 1, yaw = Math.atan2(sx, sz), pitch = Math.asin(Math.max(-1, Math.min(1, sy / sc)));
+  const aLeft = C.a[i3] * Math.cos(yaw) - C.a[i3 + 2] * Math.sin(yaw), roll = Math.max(-.6, Math.min(.6, -aLeft * .08)); // bank into the turn (left wing down when turning left)
+  _q.setFromEuler(_e.set(-pitch, yaw, roll)); quat.set([_q.x, _q.y, _q.z, _q.w], i * 4);
+  const ph = ((t * sp.hz + C.off[i]) % 1 + 1) % 1; phase[i] = ph;
+  const glide = sstep(.15, .45, Math.sin(t * .35 + C.ph[i])) * (1 - sstep(-.1, .25, pitch)); // some birds glide with wings set, mostly on the way down
+  flap[i] = (.18 * glide + (1 - glide) * Math.sin(ph * 6.2832) * 1.05) * (.35 + .65 * sstep(-.35, .2, pitch));
+ }
+ return { n, pos, vel, quat, phase, flap, hz: sp.hz };
+}
+
+// ---------- geometry: body, head, beak, tail, (legs), two wings. Origin = body centre, forward +z, up +y, the left wing reaches +x ----------
+const flat = (g, col = 1) => { g = g.index ? g.toNonIndexed() : g; g.computeVertexNormals(); g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(col), 3)); g.deleteAttribute('uv'); return g; };
+const ell = (rx, ry, rz, x, y, z, col = 1, ws = 7, hs = 5) => flat(new THREE.SphereGeometry(1, ws, hs).scale(rx, ry, rz).translate(x, y, z), col);
+export const LEG = .17; // body centre to the feet
+export function birdGeo(legs = false) {
+ const tail = new THREE.BoxGeometry(.06, .014, .26, 1, 1, 2); { const P = tail.attributes.position; for (let i = 0; i < P.count; i++) if (P.getZ(i) < 0) P.setX(i, P.getX(i) * 2.4); } tail.translate(0, .005, -.3);
+ const beak = new THREE.ConeGeometry(.024, .1, 4).rotateX(Math.PI / 2).translate(0, .05, .315), g = [ell(.075, .08, .21, 0, 0, 0, 1, 8, 6), ell(.05, .05, .06, 0, .06, .2), flat(beak, .4), flat(tail, .9)];
+ if (legs) for (const sx of [-1, 1]) g.push(flat(new THREE.CylinderGeometry(.008, .007, .1, 4).translate(sx * .035, -.12, .02), .3), flat(new THREE.BoxGeometry(.03, .01, .06).translate(sx * .035, -.17, .04), .3));
+ return mergeParts(g);
+}
+const mergeParts = L => { const P = [], Cc = []; for (const g of L) { P.push(...g.attributes.position.array); Cc.push(...g.attributes.color.array); } const m = new THREE.BufferGeometry(); m.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); m.setAttribute('color', new THREE.Float32BufferAttribute(Cc, 3)); m.computeVertexNormals(); return m; };
+// wing in the xz plane reaching +x (mirror = the right wing); a fan of feathered-edge triangles with a little camber
+export function wingGeo(mirror = false) {
+ const R = [[0, .06], [.2, .075], [.42, .03], [.56, -.1], [.45, -.19], [.3, -.17], [.15, -.15], [0, -.1]], P = [], c = [.2, .012, -.03];
+ for (let i = 0; i < R.length; i++) { const a = R[i], b = R[(i + 1) % R.length]; P.push(...c, a[0], a[0] > .1 && a[0] < .4 ? .008 : 0, a[1], b[0], b[0] > .1 && b[0] < .4 ? .008 : 0, b[1]); }
+ let g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); if (mirror) { g.scale(-1, 1, 1); const A = g.attributes.position.array; for (let i = 0; i < A.length; i += 9) for (let k = 0; k < 3; k++) { const t = A[i + 3 + k]; A[i + 3 + k] = A[i + 6 + k]; A[i + 6 + k] = t; } }
+ g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(P.length).fill(1), 3)); g.computeVertexNormals(); return g;
+}
+
+// ---------- perches: the tops of limbs in the trees layers ----------
+// bark geometry candidates (outer limb tops: normal pointing up, away from the trunk axis, high up the tree), cached per geometry
+const CAND = new WeakMap();
+function tops(g) {
+ if (CAND.has(g)) return CAND.get(g); const P = g.attributes.position, N = g.attributes.normal, bb = g.boundingBox ?? (g.computeBoundingBox(), g.boundingBox), H = bb.max.y || 1, R = Math.max(bb.max.x, -bb.min.x, bb.max.z, -bb.min.z) || 1, out = [];
+ if (N) for (let i = 0; i < P.count; i++) { const ny = N.getY(i); if (ny < .8) continue; const y = P.getY(i), s = .5 * Math.hypot(P.getX(i), P.getZ(i)) / R + .5 * y / H; if (s > .38) out.push(i); }
+ CAND.set(g, out); return out;
+}
+// the wood parts of the trees layers in `objs`: { geo (level 0 bark), M (instance matrices in the layer), par }
+const woodOf = objs => { const L = []; for (const o of objs.children) if (o.userData.kind === 'trees' && o.visible) for (const c of o.children) { const l = c.userData.lod; if (l?.lod === woodLOD && l.M?.length) L.push(l); } return L; };
+
+const _m = new THREE.Matrix4(), _v = new THREE.Vector3(), _n = new THREE.Vector3(), _s = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+/** Perch points in world space: [{ p: Vector3 (the foot point on the wood), n: Vector3 }]. At most `count`, within `spread` m of (cx, cz), at least 1.5 m above the ground. */
+export function perchPoints(objs, p, cx, cz, ground) {
+ const L = woodOf(objs), r = mul((p.seed | 0) * 911 + 3), T = []; objs.updateMatrixWorld(true);
+ for (const l of L) { const cands = tops(l.geo); if (!cands.length) continue; l.M.forEach((m, i) => { _m.multiplyMatrices(l.par.matrixWorld, m); _v.setFromMatrixPosition(_m); if (Math.hypot(_v.x - cx, _v.z - cz) < p.spread) T.push([l, i, cands]); }); }
+ const out = [];
+ for (let tries = 0; T.length && out.length < p.count && tries < p.count * 40; tries++) {
+  const [l, i, cands] = T[r() * T.length | 0], vi = cands[r() * cands.length | 0], P = l.geo.attributes.position, N = l.geo.attributes.normal;
+  _m.multiplyMatrices(l.par.matrixWorld, l.M[i]); const q = new THREE.Vector3(P.getX(vi), P.getY(vi), P.getZ(vi)).applyMatrix4(_m), nn = _n.set(N.getX(vi), N.getY(vi), N.getZ(vi)).transformDirection(_m).clone();
+  if (q.y - ground(q.x, q.z) < 1.5 || nn.y < .6 || out.some(o => o.p.distanceTo(q) < .4)) continue; out.push({ p: q.addScaledVector(nn, .012), n: nn });
+ }
+ return out;
+}
+
+// ---------- the builder ----------
+let PL; const plumage = (c, k) => { PL ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55, side: THREE.DoubleSide }); const m = PL.clone(); m.color.set(c).multiplyScalar(k); return m; };
+const GEO = {}; // shared geometries (not disposed with the object: clear() disposes per-mesh geometry, so build clones)
+/** Fill group o from p. ctx = { objs (scene layers), ground(x, z) world terrain height }. Returns the transforms used: [{ pos, quat, wing: { fold, flap } }] in o's frame. */
+export function buildBirds(o, p, ctx) {
+ const sp = SPECIES[p.species] ?? SPECIES.crow, n = Math.min(150, Math.max(1, p.count | 0)), s = sp.s, r = mul((p.seed | 0) * 31 + 5), inv = o.matrixWorld.clone().invert(), X = [];
+ const gl = (x, z) => { _v.set(x, 0, z).applyMatrix4(o.matrixWorld); return (ctx.ground(_v.x, _v.z) - o.position.y) / (o.scale.x || 1); };
+ const flying = p.kind === 'flying';
+ if (flying) { const f = flockAt(p, p.t, gl); for (let i = 0; i < f.n; i++) X.push({ pos: [f.pos[i * 3], f.pos[i * 3 + 1], f.pos[i * 3 + 2]], quat: [...f.quat.subarray(i * 4, i * 4 + 4)], fold: 0, flap: f.flap[i], sc: s * (.92 + r() * .16) }); }
+ else {
+  const w = o.getWorldPosition(new THREE.Vector3()), pts = perchPoints(ctx.objs, { ...p, count: n }, w.x, w.z, ctx.ground);
+  // no wood around: sit on the snow instead (birds on the ground, a few metres around the object)
+  if (!pts.length) for (let i = 0; i < n; i++) { const a = r() * 6.283, d = r() * Math.min(p.spread, 12), x = w.x + Math.cos(a) * d, z = w.z + Math.sin(a) * d; pts.push({ p: new THREE.Vector3(x, ctx.ground(x, z) + .02, z), n: _up.clone() }); }
+  for (const { p: q, n: nn } of pts) {
+   const sc = s * (.92 + r() * .16), yaw = r() * 6.283, tilt = new THREE.Quaternion().setFromUnitVectors(_up, nn.clone().lerp(_up, .75).normalize()), qq = new THREE.Quaternion().setFromEuler(new THREE.Euler(-.14, yaw, 0, 'YXZ')).premultiply(tilt),
+    c = q.clone().addScaledVector(_up, LEG * sc).applyMatrix4(inv); X.push({ pos: c.toArray(), quat: [qq.x, qq.y, qq.z, qq.w], fold: 1, flap: 0, sc });
+  }
+ }
+ if (!X.length) return X;
+ const k = flying ? 0 : 1; GEO[k] ??= birdGeo(!!k); GEO.wl ??= wingGeo(false); GEO.wr ??= wingGeo(true);
+ const mat = plumage(p.tint, 1), mk = (g, m) => { const im = new THREE.InstancedMesh(g.clone(), m, X.length); im.castShadow = true; im.receiveShadow = false; im.frustumCulled = false; return im; };
+ const body = mk(GEO[k], mat), wl = mk(GEO.wl, mat), wr = mk(GEO.wr, mat), M = new THREE.Matrix4(), W = new THREE.Matrix4(), q = new THREE.Quaternion(), qa = new THREE.Quaternion();
+ const _a = new THREE.Euler(), _w = new THREE.Vector3();
+ X.forEach((b, i) => {
+  M.compose(_v.fromArray(b.pos), q.fromArray(b.quat), _s.setScalar(b.sc)); body.setMatrixAt(i, M);
+  for (const [im, side] of [[wl, 1], [wr, -1]]) { // hinge at the shoulder; folded: swept back along the flank, else spread and lifted by the wingbeat angle
+   qa.setFromEuler(_a.set(0, side * b.fold * 1.45, side * (b.fold * -.55 + (1 - b.fold) * b.flap), 'ZYX')); W.compose(_n.set(side * .07, .03, .02), qa, _w.setScalar(1 - .3 * b.fold)); im.setMatrixAt(i, W.premultiply(M));
+  }
+ });
+ [body, wl, wr].forEach(im => { im.instanceMatrix.needsUpdate = true; o.add(im); }); o.userData.birds = X; return X;
+}

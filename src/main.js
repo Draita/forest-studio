@@ -36,7 +36,7 @@ import { LODK, lodV, lodGeo, cardLOD, woodLOD, blurMat, voxTree, VOXM } from './
 import { bld, grassGeo, moundGeo, propGeo, PROPS, propC, propMake } from './gen/props.js';
 import { floorRules, buildFloor } from './gen/floor.js';
 import { PRESETS, REAL, TWIG, needleTex, treeGeo, SCAN, SCANA, RY, HGT, scanBark, dryLeafTex } from './gen/trees.js';
-import { WIND } from './gen/trees.js'; import { lodC } from './gen/lod.js'; import { PRINT, printAtlas, litterAtlas, fernGeo, brambleGeo, spruceGeo } from './gen/life.js';
+import { buildBirds, BIRDS_P, SPECIES } from './gen/birds.js'; import { buildWeather } from './gen/weather.js'; import { WIND } from './gen/trees.js'; import { lodC } from './gen/lod.js'; import { PRINT, printAtlas, litterAtlas, fernGeo, brambleGeo, spruceGeo } from './gen/life.js';
 
 const $ = id => document.getElementById(id);
 // loading overlay (inline in index.html so it shows before any JS): boot(step) shows it, bootDone() fades it once the next frames are drawn
@@ -73,7 +73,7 @@ const DEF = () => ({
  sky: { top: '#dde4ea', bottom: '#f6f3ec', exponent: 1.5, intensity: 1 },
  sun: { elev: 18, azim: 210, intensity: .35, color: '#fff3e2' },
  fog: { on: true, density: .013, color: '#e3e8ee', glow: 1.7, height: 70, aniso: .6, falloff: .7, pockets: 8 },
- snowfall: { on: false, count: 8000, size: .006, area: 45, streak: .15, wind: 10 },
+ snowfall: { on: false, count: 8000, size: .006, area: 45, streak: .15, wind: 10, blow: false, drift: false, gust: .5 },
  cam: { focal: 50, fStop: 8, focus: 15, af: true, blades: 6, aspect: '4:5', walk: false, eye: 1.6 },
  render: { samples: 256, bounces: 4, fogBounces: 2, res: 1, exposure: 1.6, tone: 'AgX', speed: 50, denoise: true, outW: 0, outH: 0, lod: true, draft: false, edAO: true, live: false, filter: .5 },
  art: { preset: 'Overcast photo', inEditor: false, ...ART['Overcast photo'] },
@@ -83,12 +83,12 @@ const DEF = () => ({
 // plausible ranges for a misty winter photo, [min, max]: the sliders use them, old saves and presets are clamped into them on load
 const LIM = { terrain: { hills: [0, 12], drifts: [0, 1.5], tex: [.3, 1.3], scale: [.004, .02], mirror: [.3, 1], ripples: [0, .8], reeds: [0, 400] },
  sky: { exponent: [.6, 3], intensity: [.4, 2] }, sun: { elev: [-4, 40], intensity: [0, 2] }, fog: { density: [.002, .06], glow: [.6, 2.2], height: [10, 150], aniso: [.2, .85], pockets: [0, 12] },
- snowfall: { count: [500, 15000], size: [.003, .015], area: [10, 100], streak: [0, .6] }, cam: { focal: [14, 300], fStop: [1.4, 22], eye: [.5, 2], blades: [5, 9] },
+ snowfall: { count: [500, 15000], size: [.003, .015], area: [10, 100], streak: [0, .6], gust: [0, 1] }, cam: { focal: [14, 300], fStop: [1.4, 22], eye: [.5, 2], blades: [5, 9] },
  render: { bounces: [2, 12], fogBounces: [1, 6], filter: [.3, 1], exposure: [.4, 6.4] }, art: { sepia: [0, .4], contrast: [.8, 1.6], bright: [.8, 1.25], lift: [0, .15], tintAmt: [0, .4], grain: [0, .5], vignette: [0, .6] } };
 LIM.nature = { amount: [0, 1], trackN: [0, 8], underAmt: [0, 1], plantAmt: [0, 2], windAmt: [0, 1] };
 // colour pickers stay free, but the colour used is pulled toward its own grey past a chroma cap [cap, hue band °, cap outside the band]: tints, not neon
 const CH = { sky: { top: [.2, 180, 240, .08], bottom: [.2, 180, 240, .08] }, sun: { color: [.4, 15, 60, .06] }, fog: { color: [.1] }, art: { tint: [.3] } };
-const OLIM = { trees: { scale: [.1, 1.6], vary: [0, .6], lean: [0, 12], twigs: [.6, 2] }, group: { scale: [.85, 1.15] }, scatter: { scale: [.3, 2] }, prop: { scale: [.5, 1.6] }, trail: { stride: [.3, 1], wander: [0, .6] } },
+const OLIM = { trees: { scale: [.1, 1.6], vary: [0, .6], lean: [0, 12], twigs: [.6, 2] }, group: { scale: [.85, 1.15] }, scatter: { scale: [.3, 2] }, prop: { scale: [.5, 1.6] }, trail: { stride: [.3, 1], wander: [0, .6] }, birds: { count: [1, 150], spread: [2, 300], alt: [5, 300], t: [0, 300] } },
  OCH = { trees: { bark: [.25], leaf: [.35] }, scatter: { color: [.25] }, trail: { color: [.12] } };
 const tame = (hex, c, h0 = 0, h1 = 360, c2 = c) => { if (typeof hex !== 'string') return hex; const C = new THREE.Color(hex), v = C.getRGB({}, THREE.SRGBColorSpace), h = C.getHSL({}, THREE.SRGBColorSpace).h * 360, m = h >= h0 && h <= h1 ? c : c2, ch = Math.max(v.r, v.g, v.b) - Math.min(v.r, v.g, v.b); if (ch <= m) return hex;
  const y = v.r * .2126 + v.g * .7152 + v.b * .0722, k = m / ch; return '#' + C.setRGB(...[v.r, v.g, v.b].map(x => y + (x - y) * k), THREE.SRGBColorSpace).getHexString(); };
@@ -583,6 +583,7 @@ const KIND = {
  group: { name: 'People', p: { variant: 'Mother and child', scale: 1, tone: 0 } },
  scatter: { name: 'Scatter', p: { type: 'dry grass', count: 300, width: 20, depth: 10, seed: 1, scale: 1, snow: .6, color: '#7a6c55' } },
  prop: { name: 'Prop', p: { type: 'fallen log', seed: 1, scale: 1, snow: .6 } },
+ birds: { name: 'Birds', p: BIRDS_P },
  trail: { name: 'Footprints', p: { length: 14, stride: .75, wander: .25, walkers: 1, seed: 1, color: '#c9d0d6', depth: .09, drag: .5, age: .15 } },
 };
 // terrain UV at a world point (bilinear on the arc-length UV grid), so snow meshes laid on the ground tile exactly like it
@@ -718,6 +719,7 @@ const builders = {
   for (const k in G.g) { const m = new THREE.Mesh(G.g[k].clone(), k === 'glass' ? new THREE.MeshPhysicalMaterial({ transmission: 1, roughness: .04, ior: 1.5, thickness: .004, color: '#e8eef0' }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, ...PM[k](G) }));
    m.scale.setScalar(p.scale); m.position.y = Math.max(-.5, lo - o.position.y) / s; m.castShadow = m.receiveShadow = true; o.add(m); }
  },
+ birds(o, p) { buildBirds(o, p, { objs, ground: Ht }); }, // perched on the trees layers' limb tops, or a flock stepped to p.t (gen/birds.js)
  scatter(o, p) {
   // clumped placement: most points land near the previous clump centre
   const r = mul(p.seed * 77 + 1); let cx = 0, cz = 0;
@@ -930,11 +932,13 @@ function buildLife() {
   if (a.tr) lifeTracks(TR, ob, rho, a.tr, s); if (a.pl) lifePlants(TR, ob, rho, a.pl, s, R_);
   window.fsLife = { ms: performance.now() - t0 };
  }
- lodKey = ''; dirty('scene');
+ weatherSync(); lodKey = ''; dirty('scene');
 }
+// light weather (gen/weather.js): blown snow and ground drift ride in LIFE, rebuilt with it (trees, camera, snowfall settings)
+const weatherSync = () => { const g = buildWeather(S.snowfall, { objs, Ht, flake: flakeMat, cam: pcam, WIND }); g && LIFE.add(g); };
 const lifeQ = () => { clearTimeout(lifeT); lifeT = setTimeout(buildLife, 400); };
 // on commit / undo: re-well, re-plaster or rebuild only what the changed settings touch
-function natSync() { const a = NAT(), K = { u: a.un, w: [a.wd, S.fog.on, S.fog.density].join(), l: JSON.stringify([S.nature, S.snowfall.on, S.snowfall.count]) };
+function natSync() { const a = NAT(), K = { u: a.un, w: [a.wd, S.fog.on, S.fog.density].join(), l: JSON.stringify([S.nature, S.snowfall.on, S.snowfall.count, S.snowfall.blow, S.snowfall.drift, S.snowfall.gust, S.snowfall.wind]) };
  if (NK.u != null && K.u !== NK.u) { objs.traverse(o => o.userData.wp && wells(o)); dirty('scene'); } if (NK.w != null && K.w !== NK.w) windSync(); if (K.l !== NK.l) lifeQ(); NK = K; }
 
 
@@ -1268,7 +1272,7 @@ function treePanel() {
  objGui.add({ f: () => detachTree(o, selT) }, 'f').name('Detach as own layer  (Ctrl+Shift+J)'); objGui.add({ f: () => delTree(o, selT) }, 'f').name('Delete tree  (Del)'); objGui.add({ f: () => select(o) }, 'f').name('Back to the layer  (Esc)');
 }
 // Layers panel: newest on top, eye toggles visibility, double-click renames
-const ICON = { trees: '♣', person: '♟', group: '⚇', scatter: '⁂', trail: '∴', prop: '⌂', model: '◆', render: '◫' }, EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></svg>';
+const ICON = { trees: '♣', person: '♟', group: '⚇', scatter: '⁂', trail: '∴', prop: '⌂', birds: '⌃', model: '◆', render: '◫' }, EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></svg>';
 function outline() {
  const items = [[pcam, 'Camera', 'render', -1], ...objs.children.slice().reverse().flatMap(o => { const n = o.userData.kind === 'trees' ? o.userData.W?.length ?? 0 : 0, op = n > 1 && openT.has(o.userData.uid); return [[o, o.name, o.userData.kind, -1, n, op], ...(op ? [...Array(Math.min(n, 300))].map((_, j) => [o, `Tree ${j + 1}`, 'tree', j]) : [])]; })];
  $('out').innerHTML = items.map(([o, n, k, j, c, op], i) => j >= 0 ? `<div class="it sub${o === sel && selT === j ? ' sel' : ''}${o.visible ? '' : ' hid'}" data-i="${i}"><b class="eye"></b><i class="ic">♣</i><span>${n}</span></div>`
@@ -1311,6 +1315,9 @@ function objPanel() {
    objGui.add(p, 'scale', ...OLIM.scatter.scale, .01).name('Size'); objGui.add(p, 'seed', 1, 999, 1).name('Seed'); objGui.add(p, 'snow', 0, 1, .01).name('Snow cover'); objGui.addColor(p, 'color').name('Colour');
   }, prop: () => {
    objGui.add(p, 'type', PROPS).name('Type'); objGui.add(p, 'scale', ...OLIM.prop.scale, .01).name('Size (1 = real)'); objGui.add(p, 'seed', 1, 999, 1).name('Seed'); objGui.add(p, 'snow', 0, 1, .01).name('Snow cover');
+  }, birds: () => {
+   objGui.add(p, 'kind', ['perched', 'flying']).name('Kind'); objGui.add(p, 'species', Object.keys(SPECIES)).name('Species'); objGui.addColor(p, 'tint').name('Plumage tint'); objGui.add(p, 'count', ...OLIM.birds.count, 1).name('Count'); objGui.add(p, 'seed', 1, 999, 1).name('Seed');
+   objGui.add(p, 'spread', ...OLIM.birds.spread, 1).name('Flock spread (m)'); objGui.add(p, 'alt', ...OLIM.birds.alt, 1).name('Altitude (m)'); objGui.add(p, 't', ...OLIM.birds.t, .1).name('Time t (s)');
   }, trail: () => {
    p.path || objGui.add(p, 'length', 2, 120, 1).name('Length (m)'); objGui.add(p, 'walkers', 1, 4, 1).name('Walkers'); objGui.add(p, 'stride', ...OLIM.trail.stride, .01).name('Stride (m)');
    objGui.add(p, 'wander', ...OLIM.trail.wander, .01).name('Wander'); objGui.add(p, 'seed', 1, 999, 1).name('Seed'); objGui.addColor(p, 'color').name('Print shade'); objGui.add(p, 'depth', .02, .3, .005).name('Snow depth (m)'); objGui.add(p, 'drag', 0, 1, .01).name('Drag trench'); objGui.add(p, 'age', 0, 1, .01).name('Age (fresh → old)');
@@ -1329,7 +1336,7 @@ const dup = o => { if (!o?.userData.kind) return; select(addObj(o.userData.kind,
  const sk = w.addFolder('Sky'); sk.addColor(S.sky, 'top').name('Zenith'); sk.addColor(S.sky, 'bottom').name('Horizon'); sk.add(S.sky, 'exponent', ...LIM.sky.exponent, .1).name('Falloff'); sk.add(S.sky, 'intensity', ...LIM.sky.intensity, .01).name('Brightness'); sk.onChange(applySky);
  const sn = w.addFolder('Sun'); sn.add(S.sun, 'elev', ...LIM.sun.elev, .5).name('Elevation °'); sn.add(S.sun, 'azim', 0, 360, 1).name('Direction °'); sn.add(S.sun, 'intensity', ...LIM.sun.intensity, .01).name('Strength'); sn.addColor(S.sun, 'color').name('Colour'); sn.onChange(applySun);
  const fg = w.addFolder('Fog volume'); fg.add(S.fog, 'on').name('Mist'); fg.add(FV, 'm', ...LIM.fog.density.map(fogVis2m).reverse().map(Math.round), 1).name('Visibility (m)'); fg.addColor(S.fog, 'color').name('Colour'); fg.add(S.fog, 'glow', ...LIM.fog.glow, .01).name('Brightness'); fg.add(S.fog, 'height', ...LIM.fog.height, 1).name('Height (m)'); fg.add(S.fog, 'falloff', 0, 1, .01).name('Ground hugging'); fg.add(S.fog, 'aniso', ...LIM.fog.aniso, .01).name('Sun glow (forward scatter)'); fg.add(S.fog, 'pockets', ...LIM.fog.pockets, 1).name('Valley pockets'); fg.onChange(applyFog);
- const sf = w.addFolder('Snowfall'); sf.add(S.snowfall, 'on').name('On'); sf.add(S.snowfall, 'count', ...LIM.snowfall.count, 100).name('Flakes'); sf.add(S.snowfall, 'size', ...LIM.snowfall.size, .001).name('Flake size (m)'); sf.add(S.snowfall, 'area', ...LIM.snowfall.area, 1).name('Depth (m)'); sf.add(S.snowfall, 'streak', ...LIM.snowfall.streak, .01).name('Motion streak'); sf.add(S.snowfall, 'wind', -45, 45, 1).name('Wind angle °'); sf.onFinishChange(buildSnow);
+ const sf = w.addFolder('Snowfall'); sf.add(S.snowfall, 'on').name('On'); sf.add(S.snowfall, 'count', ...LIM.snowfall.count, 100).name('Flakes'); sf.add(S.snowfall, 'size', ...LIM.snowfall.size, .001).name('Flake size (m)'); sf.add(S.snowfall, 'area', ...LIM.snowfall.area, 1).name('Depth (m)'); sf.add(S.snowfall, 'streak', ...LIM.snowfall.streak, .01).name('Motion streak'); sf.add(S.snowfall, 'wind', -45, 45, 1).name('Wind angle °'); sf.add(S.snowfall, 'blow').name('Snow blown off crowns'); sf.add(S.snowfall, 'drift').name('Ground drift'); sf.add(S.snowfall, 'gust', ...LIM.snowfall.gust, .01).name('Wind strength'); sf.onFinishChange(() => { buildSnow(); lifeQ(); });
  const nd = w.addFolder('Nature details'), N_ = S.nature; nd.add(N_, 'amount', ...LIM.nature.amount, .01).name('Amount'); nd.add(N_, 'tracks').name('Tracks'); nd.add(N_, 'trackN', ...LIM.nature.trackN, 1).name('  Count'); nd.add(N_, 'under').name('Under trees'); nd.add(N_, 'underAmt', ...LIM.nature.underAmt, .01).name('  Amount'); nd.add(N_, 'plants').name('Ground plants'); nd.add(N_, 'plantAmt', ...LIM.nature.plantAmt, .05).name('  Density'); nd.add(N_, 'floor').name('Logs, stumps, moss, ferns'); nd.add(N_, 'wind').name('Wind snow'); nd.add(N_, 'windAmt', ...LIM.nature.windAmt, .01).name('  Amount'); nd.add({ r: () => { N_.reroll = (N_.reroll + 1) % 1000; commit(); } }, 'r').name('Re-roll tracks'); nd.close();
  const c = gui.addFolder('Camera'); c.add(S.cam, 'focal', ...LIM.cam.focal, 1).name('Focal length (mm)'); c.add(S.cam, 'fStop', ...LIM.cam.fStop, .1).name('F-stop'); c.add(S.cam, 'focus', .3, 400, .01).name('Focus distance (m)');
  c.add(S.cam, 'af').name('Autofocus centre'); c.add(S.cam, 'eye', ...LIM.cam.eye, .01).name('Walk eye height (m)'); c.add(S.cam, 'blades', ...LIM.cam.blades, 1).name('Aperture blades'); c.add(S.cam, 'aspect', ['3:2', '4:5', '1:1', '16:9', '2:3', '21:9', ...(S.cam.aspect.match(/^(3:2|4:5|1:1|16:9|2:3|21:9)$/) ? [] : [S.cam.aspect])]).name('Frame').onChange(layout); c.onChange(applyCam);
@@ -1379,7 +1386,7 @@ function applyState(st) {
  if (!st.u) st = { ...st, objs: st.objs.map(o => o[0] === 'trees' ? [o[0], { ...o[1], scale: Math.min(2, (o[1].scale ?? .45) / .45) }, ...o.slice(2)] : o) };
  for (const k in d) Object.assign(S[k], d[k], st.s?.[k] || {}); clampS(...Object.keys(d));
  S.shots = structuredClone(st.s?.shots ?? []);
- buildTerrain(); st.objs.forEach(o => addObj(...o));
+ buildTerrain(); st.objs.forEach(o => addObj(...o)); objs.children.filter(o => o.userData.kind === 'birds').forEach(build); /* perched birds read the trees layers, which may come later in the list */
  const [x, y, z, tx, ty, tz] = st.cam; pcam.position.set(x, y + H(x, z), z); ctlC.target.set(tx, ty + H(tx, tz), tz); pcam.lookAt(ctlC.target);
  ecam.position.set(x + 25, y + 18 + H(x, z), z + 30); ctlE.target.copy(ctlC.target);
  applySky(); applySun(); applyFog(); applyRender(); applyCam(); buildSnow(); applyArt(); layout(); sync(); setView('cam');
@@ -1687,6 +1694,8 @@ const BRUSHES0 = [
  { name: 'Pine', kind: 'place', obj: 'trees', p: { preset: 'Pine Medium' } },
  { name: 'Grove', kind: 'place', obj: 'trees', p: { count: 25, width: 80, depth: 20 } },
  { name: 'Small copse', kind: 'place', obj: 'trees', p: { preset: 'Aspen Large', count: 8, width: 15, depth: 10 } },
+ { name: 'Perched crows', kind: 'place', obj: 'birds', p: { kind: 'perched', count: 4 } },
+ { name: 'Bird flock', kind: 'place', obj: 'birds', p: { kind: 'flying', count: 14, spread: 18, alt: 40 } },
  { name: 'Grass patch', kind: 'place', obj: 'scatter', p: {} },
  { name: 'Reed bed', kind: 'place', obj: 'scatter', p: { type: 'reeds', count: 500, width: 12, depth: 6 } },
  { name: 'Rock pile', kind: 'place', obj: 'scatter', p: { type: 'rocks', count: 40, width: 6, depth: 6 } },
@@ -1717,7 +1726,7 @@ const BRUSHES0 = [
  ...LAKEB0,
 ].map(b => b.obj === 'figure' ? { ...b, obj: 'person', p: { who: 'man', pose: b.p?.pose === 'stand' ? 'stand' : 'walk' } } : b).map(b => b.kind === 'place' ? { ...b, p: { ...KIND[b.obj].p, ...b.p, ...(b.obj === 'trees' && { preset: PRESETS.includes(b.p.preset ?? KIND.trees.p.preset) ? b.p.preset ?? KIND.trees.p.preset : PRESETS[0] }) } } : b.kind === 'sculpt' || b.kind === 'lake' ? b : { flow: 14, ...Object.fromEntries((b.kind === 'trees' ? ['vary', 'lean', 'twigs', 'snow', 'bark', 'leaves', 'leaf'] : ['snow', 'color']).map(k => [k, KIND[b.kind].p[k]])), ...b, species: PRESETS.includes(b.species) ? b.species : PRESETS[0] });
 let BRUSHES = [...BRUSHES0, ...JSON.parse(localStorage.getItem('fs-brushes') || '[]').map(b => b.kind === 'trees' && !b.u ? { ...b, scale: Math.min(2, b.scale / .45), u: 1 } : b)], curTool = 'move';
-const PLK = ['trees', 'scatter', 'person', 'prop'], painted = o => isBL(o) && !!o.userData.p.pts, placed = o => PLK.includes(o?.userData?.kind) && !o.userData.p.pts, applyMode = () => curTool === 'move' && placed(sel);
+const PLK = ['trees', 'scatter', 'person', 'prop', 'birds'], painted = o => isBL(o) && !!o.userData.p.pts, placed = o => PLK.includes(o?.userData?.kind) && !o.userData.p.pts, applyMode = () => curTool === 'move' && placed(sel);
 const catOf = b => b.kind === 'sculpt' || b.kind === 'place' || b.kind === 'lake' ? b.kind : 'paint', cat = () => curTool === 'sculpt' || curTool === 'place' || curTool === 'lake' ? curTool : applyMode() ? 'place' : 'paint';
 const B = Object.fromEntries(['paint', 'sculpt', 'place', 'lake'].map(c => [c, structuredClone(BRUSHES0.find(b => catOf(b) === c))])), br = () => B[cat()];
 const ER = { what: 'Trees & cover' }, TRL = { walkers: 1, stride: .75, depth: .09, drag: .5, wander: .25, age: .15 }, PP = { variant: 'Mother and child', who: 'woman', pose: 'stand', mirror: false, tone: 0, scale: 1 }; let PL = ['trees', {}, 0];
@@ -1978,6 +1987,7 @@ function thumb(b, px = 92) {
  const c = mk('canvas', { width: px, height: px }), x = c.getContext('2d'), r = mul([...b.name].reduce((a, ch) => a + ch.charCodeAt(0), 7)), m = px / 2, h = (b.hard ?? 50) / 100;
  if (b.kind === 'sculpt') { const g = x.createRadialGradient(m, m, 0, m, m, m * .9); g.addColorStop(0, '#e8e8e8'); g.addColorStop(Math.max(.01, h * .98), '#e8e8e8'); g.addColorStop(1, 'rgba(232,232,232,0)'); x.fillStyle = g; x.fillRect(0, 0, px, px); x.fillStyle = '#1b1b1b'; x.font = `bold ${px * .32}px sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText({ raise: '+', lower: '−', smooth: '≈', flatten: '=' }[b.mode], m, m); return c; }
  if (b.kind === 'lake') return lakeThumb(c, x, b, px);
+ if (b.kind === 'place' && b.obj === 'birds') { x.scale(px / 100, px / 100); x.strokeStyle = '#d8d8d8'; x.lineWidth = 3.4; x.lineCap = x.lineJoin = 'round'; x.stroke(new Path2D(b.p.kind === 'flying' ? 'M12 40Q22 28 32 40Q40 30 48 40M54 62Q64 50 74 62Q81 53 88 62M30 78Q38 68 46 78Q52 70 58 78' : 'M18 80H82M30 80V62Q30 50 44 48Q54 40 60 46L72 44L62 52Q66 66 58 70V80')); return c; }
  if (b.kind === 'place' && b.obj === 'prop') { x.scale(px / 100, px / 100); x.strokeStyle = '#d8d8d8'; x.lineWidth = 3.4; x.lineCap = x.lineJoin = 'round'; x.stroke(new Path2D(PICON[b.p.type] ?? PICON.boulder)); return c; }
  if (b.kind === 'place') { const p = b.p; return thumb(b.obj === 'trees' ? { name: b.name, kind: 'trees', size: p.count > 1 ? Math.min(14, 4 + p.count / 3) : 1, spacing: p.count > 1 ? 2.4 : 9, hard: 60, scale: p.scale } : b.obj === 'scatter' ? { name: b.name, kind: 'scatter', type: p.type, size: 4, spacing: .5, hard: 30 } : { name: b.name, members: [['p', 0, 0, 0, (p.height ?? 1.75) / 1.75]] }, px); }
  if (b.members) { // people arrangement, front view
@@ -2017,9 +2027,9 @@ function bsUI() {
  g.onFinishChange(done);
 }
 const RNG = { count: [1, 300, 1], width: [0, 300, 1], depth: [0, 150, 1], seed: [1, 999, 1], scale: [.1, 3, .01], vary: [...OLIM.trees.vary, .01], lean: [...OLIM.trees.lean, .5], twigs: [...OLIM.trees.twigs, .05], snow: [0, 1, .01], well: [0, 2, .01], height: [1, 2, .01], tone: [0, 1, .01] };
-const OPTS = { preset: PRESETS, type: ['dry grass', 'reeds', 'branches', 'rocks'], coat: ['coat', 'long coat', 'dress'], who: PEOPLE }, NAMES = { preset: 'Species', count: 'Count', width: 'Spread width', depth: 'Spread depth', vary: 'Size variation', lean: 'Lean °', twigs: 'Twig density', snow: 'Snow', well: 'Tree well & litter', bark: 'Bark', leaves: 'Leaves', leaf: 'Leaf colour', type: 'Type', color: 'Colour', height: 'Height', pose: 'Pose', coat: 'Clothing', hat: 'Hat', scarf: 'Scarf', who: 'Person', tone: 'Clothing darkness' };
+const OPTS = { kind: ['perched', 'flying'], species: Object.keys(SPECIES), preset: PRESETS, type: ['dry grass', 'reeds', 'branches', 'rocks'], coat: ['coat', 'long coat', 'dress'], who: PEOPLE }, NAMES = { preset: 'Species', count: 'Count', width: 'Spread width', depth: 'Spread depth', vary: 'Size variation', lean: 'Lean °', twigs: 'Twig density', snow: 'Snow', well: 'Tree well & litter', bark: 'Bark', leaves: 'Leaves', leaf: 'Leaf colour', type: 'Type', color: 'Colour', height: 'Height', pose: 'Pose', coat: 'Clothing', hat: 'Hat', scarf: 'Scarf', who: 'Person', tone: 'Clothing darkness', tint: 'Plumage tint', alt: 'Altitude (m)', t: 'Time t (s)' };
 function placeGui(g, b) {
- const rt = { get r() { return Math.round((b.rot ?? 0) / D2R); }, set r(v) { b.rot = v * D2R; } }, f = g.addFolder({ trees: 'Trees', scatter: 'Ground cover', person: 'Person', prop: 'Prop' }[b.obj] ?? b.obj);
+ const rt = { get r() { return Math.round((b.rot ?? 0) / D2R); }, set r(v) { b.rot = v * D2R; } }, f = g.addFolder({ trees: 'Trees', scatter: 'Ground cover', person: 'Person', prop: 'Prop', birds: 'Birds' }[b.obj] ?? b.obj);
  for (const [k, v] of Object.entries(b.p)) {
   if (k === 'pts') continue; const n = NAMES[k] ?? k[0].toUpperCase() + k.slice(1), op = k === 'pose' ? (b.obj === 'person' ? POSES : ['stand', 'walk', 'hand in hand']) : k === 'type' && b.obj === 'prop' ? PROPS : OPTS[k];
   op ? f.add(b.p, k, op).name(n) : typeof v === 'boolean' ? f.add(b.p, k).name(n) : typeof v === 'string' && v[0] === '#' ? f.addColor(b.p, k).name(n) : typeof v === 'number' ? f.add(b.p, k, ...(OLIM[b.obj]?.[k] ? [...OLIM[b.obj][k], .01] : RNG[k] ?? [0, Math.max(1, v * 4), .01])).name(n) : 0;
