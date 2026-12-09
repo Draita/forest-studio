@@ -89,7 +89,7 @@ const OLIM = { trees: { scale: [.1, 1.6], vary: [0, .6], lean: [0, 12], twigs: [
 const tame = (hex, c, h0 = 0, h1 = 360, c2 = c) => { if (typeof hex !== 'string') return hex; const C = new THREE.Color(hex), v = C.getRGB({}, THREE.SRGBColorSpace), h = C.getHSL({}, THREE.SRGBColorSpace).h * 360, m = h >= h0 && h <= h1 ? c : c2, ch = Math.max(v.r, v.g, v.b) - Math.min(v.r, v.g, v.b); if (ch <= m) return hex;
  const y = v.r * .2126 + v.g * .7152 + v.b * .0722, k = m / ch; return '#' + C.setRGB(...[v.r, v.g, v.b].map(x => y + (x - y) * k), THREE.SRGBColorSpace).getHexString(); };
 const clampTo = (o, L, C, lo = {}) => { for (const p in L) if (typeof o[p] === 'number') o[p] = Math.min(L[p][1], Math.max(lo[p] ?? L[p][0], o[p])); for (const p in C) if (o[p] != null) o[p] = tame(o[p], ...C[p]); };
-const grainMin = () => S.art.preset === 'Clean' ? 0 : .12; // every look but Clean has a fine film-grain floor
+const grainMin = () => 0; // grain can go to 0 on every look
 const clampS = (...ks) => ks.forEach(k => S[k] && clampTo(S[k], LIM[k] ?? {}, CH[k] ?? {}, k === 'art' ? { grain: grainMin() } : {}));
 const tameP = (kind, p) => clampTo(p, OLIM[kind] ?? {}, OCH[kind] ?? {});
 let S = DEF(), noise, grainC = null;
@@ -190,14 +190,17 @@ const waterPT = on => { const w = waterMat, t = on ? 1 : 0; Object.assign(w, { m
 const bedMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9 }), TMAT = [snowMat, bedMat]; // lake bed (no snow glints under water)
 const terrain = new THREE.Mesh(new THREE.BufferGeometry(), TMAT), water = new THREE.Mesh(new THREE.BufferGeometry(), waterMat);
 terrain.receiveShadow = water.receiveShadow = true; scene.add(terrain, water);
-// far hills: a ring .46-3 km out (the terrain stops at ±450 m: a ruler-straight horizon in thin fog). Low hills rising to ~150 m at 3 km; dark forest with a jagged treeline
-// (crowns ~4 m apart) on the near rows, thinning out with distance to pale snowy slopes; one cheap matte material, 7k verts / 12k tris. The fog slabs fade it by distance
+// far hills: 5 ridge layers .46-2.5 km out (the terrain stops at ±450 m: a ruler-straight horizon in thin fog), rising to ~120 m; snowy slopes with a jagged dark treeline on
+// the crests, patchy, crowns ~3 m apart near; one cheap matte material, ~31k verts / 46k tris. The fog fades it by distance
 const farHills = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide })); scene.add(farHills);
-const buildFar = seed => { const n = createNoise2D(mul(seed * 13 + 5)), r = mul(seed + 99), K = 1024, RR = [460, 650, 800, 1100, 1600, 2300, 3000], M = RR.length, P = [], C = [], I = [];
- for (let k = 0; k < K; k++) { const a = k / K * 6.2832, ca = Math.cos(a), sa = Math.sin(a), hl = (u, f) => n(ca * f + u, sa * f - u);
-  RR.forEach((R, j) => { const t = Math.max(0, (R - 650) / 2350), fo = j ? sstep(-.3, .3, hl(11, 9) * .7 + hl(5, 30) * .3 + .45 - t * 1.1) : 0, y = j ? 2 + t * 140 * (.4 + .6 * sstep(-.5, .7, hl(3, 4 + j * .3))) + 25 * t * hl(7 + j, 12) + fo * (13 + 6 * hl(19, R / 15) + (j < 3 ? r() * 6 : 0)) : -8;
-   P.push(ca * R, y, sa * R); C.push(.62 + (.045 - .62) * fo, .66 + (.055 - .66) * fo, .7 + (.055 - .7) * fo); }); }
- for (let k = 0; k < K; k++) for (let j = 0; j < M - 1; j++) { const p = k * M + j, q = (k + 1) % K * M + j; I.push(p, q, p + 1, p + 1, q, q + 1); }
+const buildFar = seed => { const n = createNoise2D(mul(seed * 13 + 5)), r = mul(seed + 99), K = 1536, RR = [520, 780, 1150, 1700, 2500], P = [], C = [], I = [], W = [.86, .89, .92], D = [.05, .06, .055];
+ // layered ridges, near to far, each taller so it shows above the one in front: solid snow slope + a thin jagged dark treeline on the crest (hard colour edge, duplicated verts, no long fades)
+ RR.forEach((R, j) => { const t = j / (RR.length - 1), b0 = P.length / 3;
+  for (let k = 0; k <= K; k++) { const a = k / K * 6.2832, ca = Math.cos(a), sa = Math.sin(a), hl = (u, f) => n(ca * f + u + j * 7, sa * f - u - j * 3);
+   const c = 6 + t * 95 * (.35 + .65 * sstep(-.6, .8, hl(3, 3 + j * .4))) + (8 + 18 * t) * hl(7, 11) + 4 * hl(9, 40), fo = sstep(-.15, .2, hl(11, 7 + j) * .8 + hl(5, 25) * .2 + .35 - t * .5);
+   const T = fo * (11 + 4 * hl(19, 60)) * (1 - t * .3), tip = T ? (k & 1 ? 1 : -.35) * (2 + r() * 3) * (1 - t * .6) : 0, Rb = R - 60 - 40 * t, add = (rr, y, col) => { P.push(ca * rr, y, sa * rr); C.push(...col); };
+   add(Rb, -12, W); add(R, c - T, W); add(R, c - T, D); add(R, c + Math.max(0, T * .25 + tip), D); }
+  for (let k = 0; k < K; k++) { const p = b0 + k * 4, q = p + 4; I.push(p, q, p + 1, p + 1, q, q + 1, p + 2, q + 2, p + 3, p + 3, q + 2, q + 3); } });
  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(I); g.computeVertexNormals(); farHills.geometry.dispose(); farHills.geometry = g; };
 // elevation map (editor only): height tint + contour lines from the live grid, so sculpted hills read at a glance
 const EV = { on: false, step: 0, cur: 0 }, evC = Object.assign(document.createElement('canvas'), { width: 1024, height: 1024 }), evTex = new THREE.CanvasTexture(evC);
@@ -794,7 +797,7 @@ function del(o) { if (!o?.userData.kind) return; if (sel === o) select(null); cl
 // editor fog follows the trace's slabs: density along the camera->point ray = mean of the slab weights (SLR, relative to the bottom slab) over the height span it crosses (SLY + SLY4 = slab edges)
 const SLY = tUni(new THREE.Vector4(-4, 2, 9, 26)), SLY4 = tUni(66), SLR = tUni(new THREE.Vector4(1, 1, 1, 1)), FOGK = tUni(.6), fogOD = (() => { const m = tCP.y.add(tPW.y).mul(.5), hh = tCP.y.sub(tPW.y).abs().mul(.5).max(.5), lo = m.sub(hh), hi = m.add(hh), ov = (a, b) => hi.clamp(a, b).sub(lo.clamp(a, b));
  return ov(SLY.x, SLY.y).mul(SLR.x).add(ov(SLY.y, SLY.z).mul(SLR.y)).add(ov(SLY.z, SLY.w).mul(SLR.z)).add(ov(SLY.w, SLY4).mul(SLR.w)).div(hh.mul(2)); })();
-const FOGC = tUni(new THREE.Color()), FOGD = tUni(0); let fogD0 = 0; scene.fogNode = tFog(FOGC, tF(1).sub(tExp(tPV.length().negate().mul(FOGD).mul(fogOD))).max(tSmooth(200, 440, tPV.length()).mul(FOGD.sign()))); // by distance, not view depth, so the haze doesn't shift as the camera turns; the terrain's far edge (450 m) melts fully into the fog
+const FOGC = tUni(new THREE.Color()), FOGD = tUni(0); let fogD0 = 0; scene.fogNode = tFog(FOGC, tF(1).sub(tExp(tPV.length().negate().mul(FOGD).mul(fogOD))).max(tSmooth(2400, 3100, tPV.length()).mul(FOGD.sign()))); // by distance, not view depth, so the haze doesn't shift as the camera turns; the terrain's far edge (450 m) melts fully into the fog
 // the edit-view sky gets the same haze, for the fog a ray crosses up to the slab tops (FOGK = column mean / bottom density) (all of it at and below the horizon), so sky and fogged ground meet without a seam
 const FOGH = tUni(0), BGI = tUni(1); scene.backgroundNode = mix(tTex(sky, equirectUV(tDir)).mul(BGI), FOGC, tF(1).sub(tExp(FOGD.mul(FOGK).negate().mul(FOGH.div(tDir.y.max(1e-3)).min(440)))));
 // fog as visibility: meteorological range V = 3.912 / extinction (2% contrast, Koschmieder) at eye height, i.e. in the bottom slab (density × its normalised weight)
