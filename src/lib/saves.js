@@ -23,6 +23,7 @@ const db = new Promise((ok, no) => {
  };
  r.onsuccess = () => ok(r.result);
  r.onerror = () => no(r.error);
+ r.onblocked = () => no(new Error('the scene store is held open by another Forest Studio tab'));
 });
 const wait = q =>
  new Promise((ok, no) => {

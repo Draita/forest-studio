@@ -54,7 +54,7 @@ const openId = id => withEngine(m => m.openSave(id));
 // ---------- New dialog ----------
 const openNew = async tab => {
  if (!dlg) {
-  const th = await SP.thumbs();
+  const th = await Promise.race([SP.thumbs().catch(() => ({})), new Promise(r => setTimeout(r, 1500, {}))]); // storage blocked or stalled (Brave Shields, an old tab holding the db): open without cached thumbnails instead of never
   dlg = newDialog(Object.fromEntries(Object.entries(th).map(([k, v]) => [k, v.data])));
   engineP.then(m => m.presetThumbs((k, d) => dlg.setThumb(k, d))).catch(() => {});
  }

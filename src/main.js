@@ -4598,16 +4598,17 @@ function refreshMarks() {
 }
 // Selection and hover highlight: ground rings under the trees, drawn in the overlay (all editor views, never in the traced frame or an export).
 // Solid accent = what is selected, faint white = what a click would pick. Overlay meshes are not in the scene, so LOD and instancing don't matter.
-const hlG = new THREE.Group();
+const hlG = new THREE.Group(),
+ hlRingG = new THREE.RingGeometry(0.88, 1, 40).rotateX(-Math.PI / 2); // thin outline: the thick handle ring stacked into a white blanket over dense stands
 overlay.add(hlG);
 let hov = null; // [Trees layer, tree index or -1 for the whole layer] under the pointer
 function hlRings(o, i, col, op) {
  const W = i >= 0 ? [o.userData.W?.[i]] : (o.userData.W ?? []);
  if (!o.visible || !W.length || !W[0]) return;
- const im = new THREE.InstancedMesh(ringG, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, depthTest: false }), W.length),
+ const im = new THREE.InstancedMesh(hlRingG, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: W.length > 1 ? op * 0.6 : op, depthTest: false, depthWrite: false }), W.length),
   m4 = new THREE.Matrix4();
  W.forEach(([x, z, r], j) => {
-  const k = Math.max(0.8, r * 1.1);
+  const k = Math.min(3, Math.max(0.6, r * 0.55)); // about half the crown: neighbours' rings no longer overlap into a mesh
   im.setMatrixAt(j, m4.makeScale(k, 1, k).setPosition(x, Ht(x, z) + 0.12, z));
  });
  im.frustumCulled = false;
@@ -4620,7 +4621,7 @@ function refreshHL() {
   c.removeFromParent();
  });
  if (sel?.userData.kind === 'trees') hlRings(sel, selT, ACC, 0.85);
- if (hov && !(hov[0] === sel && hov[1] === selT)) hlRings(hov[0], hov[1], '#ffffff', 0.4);
+ if (hov && !(hov[0] === sel && hov[1] === selT)) hlRings(hov[0], hov[1], '#ffffff', 0.3);
  wake = performance.now();
 }
 let hovT = 0;
