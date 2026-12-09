@@ -207,8 +207,112 @@ const el = (x, y, a, b) => `M${x - a} ${y}a${a} ${b} 0 1 0 ${2 * a} 0a${a} ${b} 
   cairn: 'M8 82H92' + el(50, 74, 24, 8) + el(50, 59, 18, 7) + el(50, 46, 12, 6) + el(50, 35, 7, 5),
   'bird feeder': 'M8 82H92M50 82V48M30 48H70M32 48V38M68 48V38M24 40L50 24 76 40',
   snowman: 'M8 82H92' + el(50, 66, 18, 16) + el(50, 38, 13, 12) + el(50, 18, 9, 8) + 'M50 18H62M37 38L20 28M63 38L80 28',
+  trail: 'M8 82H92' + el(22, 74, 4, 6) + el(34, 62, 4, 6) + el(48, 70, 4, 6) + el(60, 56, 4, 6) + el(74, 64, 4, 6) + el(84, 46, 4, 6),
+  'flight path': 'M10 80Q28 30 52 52T90 20M80 16l11 3-4 10M28 46Q34 38 40 46Q46 38 52 46',
   'broken branch': 'M8 82H92M12 74L88 64M12 74l-3-6 6 2M40 70L52 52M52 52l8-6M64 67L78 54M70 61l6 4'
  };
+// a line-drawing icon (100x100 path) on a canvas
+function icon(d, px = 48) {
+ const c = mk('canvas', { width: px, height: px }),
+  x = c.getContext('2d');
+ x.scale(px / 100, px / 100);
+ x.strokeStyle = '#d8d8d8';
+ x.lineWidth = 3.4;
+ x.lineCap = x.lineJoin = 'round';
+ x.stroke(new Path2D(d));
+ return c;
+}
+// compact picker for lists that can grow: a chip (icon + name + ▾) opening a tile popover with recents, search (over 8 entries) and groups; arrows, Enter and Esc work
+// items: { id, name, tip?, cat?, icon?: px => canvas }
+let PKO, PKS;
+const pkClose = () => {
+ PKO?.remove();
+ PKO = null;
+ document.removeEventListener('pointerdown', PKS, true);
+};
+function pick(key, items, cur, onPick, label = '') {
+ const it = items.find(i => i.id === cur) ?? items[0],
+  ch = mk('button', { className: 'chip', title: (label ? label + ': ' : '') + 'click to choose' }, [it?.icon?.(48) ?? '', it?.name ?? '', mk('i', { className: 'car', textContent: '▾' })]);
+ ch.onclick = () => {
+  if (PKO) return pkClose();
+  const big = items.length > 8,
+   cats = [...new Set(items.map(i => i.cat))],
+   cl = new Set(),
+   rk = 'fs-pick-' + key,
+   rec = lsArr(rk),
+   qi = mk('input', { className: 'bq', placeholder: 'Search ' + (label || 'list').toLowerCase() + '…' }),
+   body = mk('div'),
+   r = ch.getBoundingClientRect(),
+   box = (PKO = mk('div', { className: 'pk' }, big ? [qi, body] : [body])),
+   tiles = () => [...box.querySelectorAll('.bt')],
+   go = i => {
+    pkClose();
+    localStorage.setItem(rk, JSON.stringify([i.id, ...rec.filter(n => n !== i.id)].slice(0, 8)));
+    onPick(i.id);
+   },
+   tile = (i, sm) => {
+    const t = mk('div', { className: 'bt' + (sm ? ' sm' : '') + (i.id === cur ? ' on' : ''), tabIndex: 0, title: i.name + (i.tip ? ' · ' + i.tip : '') }, [i.icon?.(48) ?? '', ...(sm ? [] : [mk('span', { textContent: i.name })])]);
+    if (sm && !i.icon) t.append(mk('span', { textContent: i.name }));
+    t.it = i;
+    t.onclick = () => go(i);
+    return t;
+   },
+   draw = () => {
+    const q = qi.value.toLowerCase(),
+     f = items.filter(i => i.name.toLowerCase().includes(q)),
+     rl = rec.map(n => items.find(i => i.id === n)).filter(Boolean);
+    body.replaceChildren();
+    if (big && !q && rl.length) body.append(mk('div', { className: 'brec' }, rl.map(i => tile(i, 1))));
+    cats.forEach(c => {
+     const L = f.filter(i => i.cat === c);
+     if (!L.length) return;
+     if (cats.length > 1) {
+      const h = mk('div', { className: 'bg' + (cl.has(c) && !q ? ' cl' : ''), textContent: c + ' (' + L.length + ')' });
+      h.onclick = () => (cl.has(c) ? cl.delete(c) : cl.add(c), draw());
+      body.append(h);
+     }
+     if (!cl.has(c) || q) body.append(mk('div', { className: 'bgr' }, L.map(i => tile(i))));
+    });
+    if (!f.length) body.append(mk('div', { className: 'bg', textContent: 'No match for “' + qi.value + '”' }));
+   },
+  PKS = e => !box.contains(e.target) && !ch.contains(e.target) && pkClose();
+  qi.oninput = draw;
+  draw();
+  box.style.width = Math.min(big ? 5 : items.length, 5) * 76 + 14 + 'px';
+  box.style.left = Math.max(4, Math.min(r.left, innerWidth - 4 - parseFloat(box.style.width))) + 'px';
+  box.style.top = r.bottom + 2 + 'px';
+  box.style.maxHeight = innerHeight - r.bottom - 12 + 'px';
+  box.onkeydown = e => {
+   const T = tiles(),
+    a = document.activeElement,
+    i = T.indexOf(a);
+   e.stopPropagation();
+   if (e.key === 'Escape') {
+    pkClose();
+    return ch.focus();
+   }
+   if (e.key === 'Enter' && i >= 0) return go(a.it), e.preventDefault();
+   if (e.key.startsWith('Arrow') && T.length) {
+    e.preventDefault();
+    if (a === qi && e.key !== 'ArrowDown') return;
+    const c = a.getBoundingClientRect(),
+     dx = { ArrowLeft: -1, ArrowRight: 1 }[e.key],
+     down = e.key === 'ArrowDown' ? 1 : -1;
+    if (i < 0) return T[0].focus();
+    if (dx) return T[Math.max(0, Math.min(T.length - 1, i + dx))].focus();
+    const rows = T.filter(t => (t.getBoundingClientRect().top - c.top) * down > 4);
+    if (!rows.length) return down < 0 ? qi.focus() : 0;
+    const row = rows.reduce((m, t) => (Math.abs(t.getBoundingClientRect().top - c.top) < Math.abs(m.getBoundingClientRect().top - c.top) ? t : m)),
+     near = rows.filter(t => Math.abs(t.getBoundingClientRect().top - row.getBoundingClientRect().top) < 4);
+    near.reduce((m, t) => (Math.abs(t.getBoundingClientRect().left - c.left) < Math.abs(m.getBoundingClientRect().left - c.left) ? t : m)).focus();
+   } else if (big && e.key.length === 1 && a !== qi && !e.ctrlKey && !e.metaKey) qi.focus();
+  };
+  document.body.append(box);
+  document.addEventListener('pointerdown', PKS, true);
+  (big ? qi : tiles().find(t => t.classList.contains('on')) ?? tiles()[0])?.focus();
+ };
+ return ch;
+}
 function thumb(b, px = 92) {
  const c = mk('canvas', { width: px, height: px }),
   x = c.getContext('2d'),
@@ -230,28 +334,14 @@ function thumb(b, px = 92) {
   return c;
  }
  if (b.kind === 'lake') return lakeThumb(c, x, b, px);
- if (b.kind === 'place' && b.obj === 'birds') {
-  x.scale(px / 100, px / 100);
-  x.strokeStyle = '#d8d8d8';
-  x.lineWidth = 3.4;
-  x.lineCap = x.lineJoin = 'round';
-  x.stroke(
-   new Path2D(
-    b.p.kind === 'flying'
-     ? 'M12 40Q22 28 32 40Q40 30 48 40M54 62Q64 50 74 62Q81 53 88 62M30 78Q38 68 46 78Q52 70 58 78'
-     : 'M18 80H82M30 80V62Q30 50 44 48Q54 40 60 46L72 44L62 52Q66 66 58 70V80'
-   )
+ if (b.kind === 'place' && b.obj === 'birds')
+  return icon(
+   b.p.kind === 'flying'
+    ? 'M12 40Q22 28 32 40Q40 30 48 40M54 62Q64 50 74 62Q81 53 88 62M30 78Q38 68 46 78Q52 70 58 78'
+    : 'M18 80H82M30 80V62Q30 50 44 48Q54 40 60 46L72 44L62 52Q66 66 58 70V80',
+   px
   );
-  return c;
- }
- if (b.kind === 'place' && b.obj === 'prop') {
-  x.scale(px / 100, px / 100);
-  x.strokeStyle = '#d8d8d8';
-  x.lineWidth = 3.4;
-  x.lineCap = x.lineJoin = 'round';
-  x.stroke(new Path2D(PICON[b.p.type] ?? PICON.boulder));
-  return c;
- }
+ if (b.kind === 'place' && b.obj === 'prop') return icon(PICON[b.p.type] ?? PICON.boulder, px);
  if (b.kind === 'place') {
   const p = b.p;
   return thumb(
@@ -693,6 +783,7 @@ export function optsUI() {
    if (tool) tool.target = null;
    renderBrushes(t === 'people' ? 'people' : 'brush');
   };
+ pkClose();
  O.innerHTML = '';
  add(mk('span', { className: 'ti', innerHTML: document.querySelector(`#tools [data-t="${t}"]`).innerHTML + TNAME[t] }));
  if (t === 'move')
@@ -729,12 +820,12 @@ export function optsUI() {
   );
  if (t === 'place') {
   add(
-   choose(
-    'Preset',
-    { v: B.place.name },
-    'v',
-    BRUSHES.filter(x => x.kind === 'place').map(x => x.name),
-    v => useBrush(BRUSHES.find(x => x.name === v))
+   pick(
+    'place',
+    BRUSHES.filter(x => x.kind === 'place').map(x => ({ id: x.name, name: x.name, cat: { trees: 'Trees', scatter: 'Cover', prop: 'Props', birds: 'Birds' }[x.obj] ?? 'Other', tip: x.custom ? 'yours' : '', icon: px => thumb(x, px) })),
+    B.place.name,
+    v => useBrush(BRUSHES.find(x => x.name === v)),
+    'Preset'
    ),
    ...(MODELS.size ? [choose('Model', { m: '' }, 'm', ['', ...MODELS.keys()], v => v && startPlace('model', { asset: v }, Math.PI))] : []),
    dim('Click in any view · R turns it · V to stop')
@@ -742,7 +833,13 @@ export function optsUI() {
  }
  if (t === 'people')
   add(
-   choose('Arrangement', PP, 'variant', Object.keys(GROUPS), () => setTool('people')),
+   pick(
+    'people',
+    Object.entries(GROUPS).map(([name, members]) => ({ id: name, name, icon: px => thumb({ name, members }, px) })),
+    PP.variant,
+    v => ((PP.variant = v), setTool('people')),
+    'Arrangement'
+   ),
    num('Size', PP, 'scale', ...OLIM.group.scale, 0.01, '×', () => setTool('people')),
    num('Clothing darkness', PP, 'tone', 0, 1, 0.05, '', () => setTool('people')),
    mk('span', { className: 'd', textContent: '|' }),
@@ -767,7 +864,13 @@ export function optsUI() {
   else if (b.kind === 'trees')
    add(
     num('Spacing', b, 'spacing', 0.5, 40, 0.1, 'm', re),
-    choose('Species', b, 'species', PRESETS, re),
+    pick(
+     'species',
+     PRESETS.map(id => ({ id, name: id })),
+     b.species,
+     v => ((b.species = v), re(), optsUI()),
+     'Species'
+    ),
     num('Tree size', b, 'scale', ...OLIM.trees.scale, 0.01, '', re),
     num('Size jitter', b, 'vary', ...OLIM.trees.vary, 0.01, '', re)
    );
@@ -784,20 +887,27 @@ export function optsUI() {
   add(num('Size', B.paint, 'size', 1, 80, 0.5, 'm'), choose('Erase', ER, 'what', ['Trees & cover', 'Trees', 'Cover']), dim('Erases painted trees and cover'));
  if (t === 'trail') {
   const k = tool?.k ?? DP.type,
-   chip = (c, l) =>
-    btn(
-     l,
-     () => {
-      DP.type = c;
-      if (tool?.type === 'draw' && !tool.target) {
-       tool.k = c;
-       drawPreview();
-      }
-      optsUI();
-     },
-     k === c
-    );
-  add(grp(chip('trail', 'Trail'), chip('fence', 'Fence'), chip('flight', 'Flight path')));
+   types = [
+    ['trail', 'Trail', 'trail', 'Footprint trail: walkers leave tracks in the snow'],
+    ['fence', 'Fence', 'wire fence', 'Posts and rails or wire along the path'],
+    ['flight', 'Flight path', 'flight path', 'A camera or bird route flying above the snow']
+   ];
+  add(
+   pick(
+    'path',
+    types.map(([id, name, ic, tip]) => ({ id, name, tip, icon: px => icon(PICON[ic], px) })),
+    k,
+    c => {
+     DP.type = c;
+     if (tool?.type === 'draw' && !tool.target) {
+      tool.k = c;
+      drawPreview();
+     }
+     optsUI();
+    },
+    'Path type'
+   )
+  );
   if (k === 'trail')
    add(
     num('Walkers', TRL, 'walkers', 1, 4, 1),
@@ -809,7 +919,13 @@ export function optsUI() {
    );
   if (k === 'fence')
    add(
-    choose('Style', DP, 'style', FENCES),
+    pick(
+     'fence',
+     FENCES.map(id => ({ id, name: id, icon: px => icon(PICON[id], px) })),
+     DP.style,
+     v => (DP.style = v) && optsUI(),
+     'Style'
+    ),
     num('Height', DP, 'height', ...OLIM.fence.height, 0.05, 'm'),
     num('Post spacing', DP, 'spacing', ...OLIM.fence.spacing, 0.1, 'm')
    );
