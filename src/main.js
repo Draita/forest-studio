@@ -51,6 +51,7 @@ import { inspire } from './inspire.js';
 import { SCENES } from './scenes.js';
 import { SKY } from './gen/moods.js';
 import { gz } from './lib/gz.js';
+import { dng } from './lib/dng.js';
 import { forest, forestTerrain } from './gen/forest.js';
 import { cardRime } from './gen/frost.js';
 import { buildBirds, BIRDS_P, SPECIES } from './gen/birds.js';
@@ -4289,8 +4290,8 @@ $('snap').onclick = $('snapF').onclick = e => {
  if (view === 'split' && mode === 'edit') setView('cam');
  wantCap = e.currentTarget.id === 'snapF' ? 'film' : true;
 };
-// raw export: the trace's linear light (denoised once settled) before AgX and the art grade, exposure baked in, as a half-float EXR, so highlights keep their full range for grading elsewhere
-$('snapR').onclick = async () => {
+// raw export: the trace's linear light (denoised once settled) before AgX and the art grade, exposure baked in, so highlights keep their full range for grading elsewhere: a half-float EXR, or a linear float DNG that opens in Camera Raw / Lightroom like a camera raw photo
+const rawOut = async dngOut => {
  if (mode !== 'render' || !pt) return toast('Raw export works in Render mode');
  const rt = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
  pt.renderTo(rt);
@@ -4298,14 +4299,19 @@ $('snapR').onclick = async () => {
   h = rt.height,
   src = await renderer.readRenderTargetPixelsAsync(rt, 0, 0, w, h),
   st = src.length / h, /* row stride: WebGPU may pad rows */
-  d = new Float32Array(w * h * 4),
+  n = dngOut ? 3 : 4,
+  d = new Float32Array(w * h * n),
   k = renderer.toneMappingExposure;
  rt.dispose();
- for (let y = 0; y < h; y++) for (let i = 0; i < w * 4; i++) d[(h - 1 - y) * w * 4 + i] = i % 4 === 3 ? 1 : THREE.DataUtils.fromHalfFloat(src[y * st + i]) * k; /* WebGPU reads rows top-down, the exporter writes them bottom-up */
+ for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < n; c++) d[((dngOut ? y : h - 1 - y) * w + x) * n + c] = c === 3 ? 1 : THREE.DataUtils.fromHalfFloat(src[y * st + x * 4 + c]) * k; /* WebGPU reads rows top-down; DNG stores them top-down, the EXR exporter bottom-up */
+ const stamp = 'forest-studio-' + new Date().toISOString().slice(0, 19).replace(/:/g, '-') + '-raw';
+ if (dngOut) return saveFile(stamp + '.dng', new Blob([dng(w, h, d)], { type: 'image/x-adobe-dng' }));
  const { EXRExporter } = await import('three/addons/exporters/EXRExporter.js');
  const exr = await new EXRExporter().parse(new THREE.DataTexture(d, w, h, THREE.RGBAFormat, THREE.FloatType));
- saveFile('forest-studio-' + new Date().toISOString().slice(0, 19).replace(/:/g, '-') + '-raw.exr', new Blob([exr], { type: 'image/x-exr' }));
+ saveFile(stamp + '.exr', new Blob([exr], { type: 'image/x-exr' }));
 };
+$('snapR').onclick = () => rawOut(false);
+$('snapD').onclick = () => rawOut(true);
 // a capture request: a callback gets the composed canvas, 'film' saves the film layer alone, true saves the graded PNG
 const cap = f => (typeof f === 'function' ? f(compose(canvas, true)) : compose(canvas, false, f === 'film'));
 // ---------- buttons / keys ----------
