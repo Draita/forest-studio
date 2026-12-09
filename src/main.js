@@ -315,9 +315,15 @@ const snowNeedleTex = col => SNT.get(col) ?? SNT.set(col, (() => { // far: snow 
  x.drawImage(n, 0, 0); x.globalCompositeOperation = 'multiply'; x.fillStyle = new THREE.Color(col).multiplyScalar(1.25).getStyle(); x.fillRect(0, 0, c.width, c.height);
  x.globalCompositeOperation = 'destination-in'; x.drawImage(n, 0, 0); x.globalCompositeOperation = 'source-over'; snowTw(x, 560, mul(707), needleTex().userData.k); return coverTex(c, .2, 4); })()).get(col);
 let SCT; const snowCardTex = () => SCT ??= (() => { const n = needleTex().userData.cv, c = Object.assign(document.createElement('canvas'), { width: n.width, height: n.height }); snowTw(c.getContext('2d'), 880, mul(808), 1.3 * needleTex().userData.k); return coverTex(c, .5, 4); })(); // near: real clumps sitting on the sprays
-// scanned rock (Poly Haven rock_boulder_dry, CC0) on box-projected uv (2.2 tiles per rock unit); arm: R = ao, G = roughness. Vertex colour only tints it
-let RT; const rockMat = () => RT ??= (() => { const L = (ch, srgb) => { const t = new THREE.TextureLoader().load(`${AS}textures/rock_boulder_dry_${ch}_1k.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8; return t; }, a = L('arm');
- return { map: L('diff', 1), normalMap: L('nor_gl'), normalScale: new THREE.Vector2(1.5, 1.5), aoMap: a, roughnessMap: a, roughness: 1 }; })();
+// scanned Poly Haven (CC0) material set n (diff / nor_gl / arm, 1k): arm R = ao, G = roughness; vertex colour only tints it. rock_boulder_dry on the rocks' per-face projected uv (2.2 tiles per rock unit);
+// rough_wood (0.5 m tile, grain along v) on the hut's logs and the feeder post, wood_planks_grey (1.5 m, 5 planks, grain along v) on boards and roofs
+const SMT = {};
+const scanMat = (n, ns = 1) => SMT[n] ??= (() => {
+ const L = (ch, srgb) => { const t = new THREE.TextureLoader().load(`${AS}textures/${n}_${ch}_1k.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8; return t; };
+ const a = L('arm');
+ return { map: L('diff', 1), normalMap: L('nor_gl'), normalScale: new THREE.Vector2(ns, ns), aoMap: a, roughnessMap: a, roughness: 1 };
+})();
+const rockMat = () => scanMat('rock_boulder_dry', 1.5);
 const snowTwig = (url, tw) => { const t = new THREE.CanvasTexture(Object.assign(document.createElement('canvas'), { width: 1, height: 1 })); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
  new THREE.ImageLoader().load(url, im => { const w = im.width >> 1, h = im.height >> 1, c = Object.assign(document.createElement('canvas'), { width: w, height: h }), x = c.getContext('2d'); x.drawImage(im, 0, 0, w, h);
   const D = x.getImageData(0, 0, w, h), d = D.data, A = new Uint8Array(w * h).map((_, i) => d[i * 4 + 3]), op = (X, Y) => X >= 0 && Y >= 0 && X < w && Y < h && A[(Y | 0) * w + (X | 0)] > 127, rs = mul(919);
@@ -574,7 +580,7 @@ let PT; const propTex = () => PT ??= (() => {
  return { ring, wood: normTex(256, (n, u, v) => n(2, 40) * .45 + n(3, 90) * .25 + n(1, 12) * .3, 3), snow: normTex(128, (n, u, v) => n(4, 4) * .6 + n(10, 10) * .4, 1.2) };
 })();
 const PM = { bark: G => { const b = barkTex(G.sp); return { map: b.c, normalMap: b.n, normalScale: new THREE.Vector2(b.s, b.s) }; }, scan: G => { const b = scanBark(G.sp) || barkTex(G.sp); return { map: b.c, normalMap: b.n, normalScale: new THREE.Vector2(b.s, b.s) }; }, /* logs/stumps: the trees' scanned bark */ wood: () => ({ normalMap: propTex().wood, normalScale: new THREE.Vector2(.8, .8) }), end: () => ({ map: propTex().ring }),
- snow: () => ({ normalMap: propTex().snow, normalScale: new THREE.Vector2(.6, .6), roughness: .8 }), rock: () => rockMat(), metal: () => ({ roughness: .5, metalness: .5 }), plain: () => ({}) };
+ snow: () => ({ normalMap: propTex().snow, normalScale: new THREE.Vector2(.6, .6), roughness: .8 }), rock: () => rockMat(), log: () => scanMat('rough_wood'), plank: () => scanMat('wood_planks_grey'), metal: () => ({ roughness: .5, metalness: .5 }), plain: () => ({}) };
 const KIND = {
  trees: { name: 'Trees', p: { preset: 'Ash Medium', count: 1, width: 0, depth: 0, seed: 1, scale: 1, vary: .25, lean: 5, twigs: 1.3, snow: .5, well: 1, bark: '#4b4640', leaves: false, leaf: '#56604a' } },
  model: { name: 'Model', p: { asset: '', scale: 1, pose: '', mirror: false } },

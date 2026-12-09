@@ -8,6 +8,12 @@
 - rock_boulder_dry_diff_1k.jpg: unknown (cc0, https://polyhaven.com/a/rock_boulder_dry)
 - rock_boulder_dry_nor_gl_1k.jpg: unknown (cc0, https://polyhaven.com/a/rock_boulder_dry)
 - rock_boulder_dry_arm_1k.jpg: unknown (cc0, https://polyhaven.com/a/rock_boulder_dry)
+- rough_wood_diff_1k.jpg: Rob Tuytel (cc0, https://polyhaven.com/a/rough_wood)
+- rough_wood_nor_gl_1k.jpg: Rob Tuytel (cc0, https://polyhaven.com/a/rough_wood)
+- rough_wood_arm_1k.jpg: Rob Tuytel (cc0, https://polyhaven.com/a/rough_wood)
+- wood_planks_grey_diff_1k.jpg: Rob Tuytel (cc0, https://polyhaven.com/a/wood_planks_grey)
+- wood_planks_grey_nor_gl_1k.jpg: Rob Tuytel (cc0, https://polyhaven.com/a/wood_planks_grey)
+- wood_planks_grey_arm_1k.jpg: Rob Tuytel (cc0, https://polyhaven.com/a/wood_planks_grey)
 - rock shape method (src/gen/props.js rockGeo) adapted from infinigen BoulderFactory (BSD-3-Clause, https://github.com/princeton-vl/infinigen)
 
 ## People (assets/people/man.glb, woman.glb, child.glb, poses.json)
