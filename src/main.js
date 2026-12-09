@@ -34,6 +34,7 @@ import { D2R, mul, sstep, dist3, lerp3, wrapA, nrm3, add3, dot3, cross3, perp3, 
 import { normTex, whiteBark, coverTex, AS } from './lib/tex.js';
 import { LODK, lodV, lodGeo, cardLOD, woodLOD, blurMat, voxTree, VOXM } from './gen/lod.js';
 import { bld, grassGeo, moundGeo, propGeo, PROPS, propC, propMake } from './gen/props.js';
+import { floorRules, buildFloor } from './gen/floor.js';
 import { PRESETS, REAL, TWIG, needleTex, treeGeo, SCAN, SCANA, RY, HGT, scanBark, dryLeafTex } from './gen/trees.js';
 import { WIND } from './gen/trees.js'; import { lodC } from './gen/lod.js'; import { PRINT, printAtlas, litterAtlas, fernGeo, brambleGeo, spruceGeo } from './gen/life.js';
 
@@ -76,7 +77,7 @@ const DEF = () => ({
  cam: { focal: 50, fStop: 8, focus: 15, af: true, blades: 6, aspect: '4:5', walk: false, eye: 1.6 },
  render: { samples: 256, bounces: 4, fogBounces: 2, res: 1, exposure: 1.6, tone: 'AgX', speed: 50, denoise: true, outW: 0, outH: 0, lod: true, draft: false, edAO: true, live: false, filter: .5 },
  art: { preset: 'Overcast photo', inEditor: false, ...ART['Overcast photo'] },
- nature: { amount: 1, tracks: true, trackN: 3, under: true, underAmt: .8, plants: true, plantAmt: 1, wind: true, windAmt: .7, reroll: 0 }, // automatic life layer (see "nature details")
+ nature: { amount: 1, tracks: true, trackN: 3, under: true, underAmt: .8, plants: true, plantAmt: 1, floor: true, wind: true, windAmt: .7, reroll: 0 }, // automatic life layer (see "nature details")
  shots: [],
 });
 // plausible ranges for a misty winter photo, [min, max]: the sliders use them, old saves and presets are clamped into them on load
@@ -892,30 +893,42 @@ function lifeTracks(TR, ob, rho, n, sn) {
 // plants poking through the snow, from a density map: dead grass with seed heads in the open, bent dead bracken and bramble stems at forest edges, half-buried young spruces
 // around big spruces. Per 3 m cell seeded by its index (stable), within 60 m in front of the camera; deeper snow (base + drifts) sinks them to their tips. Instanced, editor LOD
 const PLC = new Map(); let PLM, SPM;
-function lifePlants(TR, ob, rho, amt, sn) {
+const snDepth = (x, z, sn) => { const T0 = S.terrain, d0 = T0.drifts, h = H(x, z); T0.drifts = 0; const h0 = H(x, z); T0.drifts = d0; return .08 + .3 * sn + Math.min(1, Math.max(0, h - h0)) * .8; };
+function lifePlants(TR, ob, rho, amt, sn, R_) {
  const sk = Math.round(sn * 4) / 4, G = PLC.get(sk) ?? PLC.set(sk, { g: [...Array(6)].map((_, i) => grassGeo(mul(900 + i * 37), true, sn, new THREE.Color('#7a6c55'))), f: [0, 1, 2, 3].map(fernGeo), b: [0, 1, 2].map(brambleGeo), s: [0, 1, 2].map(spruceGeo) }).get(sk), M = {}; for (const k in G) M[k] = G[k].map(() => []);
  const c = pcam.position, fw = pcam.getWorldDirection(new THREE.Vector3()), R = 60, CS = 3, sd = S.terrain.seed, big = hashQ(TR.filter(t => t[4] && t[3] > 6), 12), q = new THREE.Quaternion(), e = new THREE.Euler(), T0 = S.terrain;
- const depth = (x, z) => { const d0 = T0.drifts, h = H(x, z); T0.drifts = 0; const h0 = H(x, z); T0.drifts = d0; return .08 + .3 * sn + Math.min(1, Math.max(0, h - h0)) * .8; };
+ const depth = (x, z) => snDepth(x, z, sn);
  for (let iz = Math.floor((c.z - R) / CS); iz <= (c.z + R) / CS; iz++) for (let ix = Math.floor((c.x - R) / CS); ix <= (c.x + R) / CS; ix++) {
   const dx = ix * CS - c.x, dz = iz * CS - c.z; if (dx * dx + dz * dz > R * R || dx * fw.x + dz * fw.z < -8) continue; const r = mul((ix * 73856093 ^ iz * 19349663 ^ sd * 83492791) | 0);
   for (const [k, rate] of [['g', .55], ['g', .55], ['f', .35], ['b', .2], ['s', .2]]) {
    const x = (ix + r()) * CS, z = (iz + r()) * CS, u = r(), ry = r() * 6.283, sc = .75 + r() * .5, vi = r() * G[k].length | 0; if (u > .95 * amt) continue;
    const rh = rho(x, z), d = k === 'g' ? 1 - sstep(.1, 1, rh) : k === 's' ? (() => { let y = 0; big(x, z, t => { const dd = Math.hypot(x - t[0], z - t[1]); if (dd > t[2]) y += Math.exp(-(((dd - t[2] * 1.8) / (t[2] * .8)) ** 2)); }); return Math.min(1, y); })() : sstep(.08, .5, rh) * (1 - sstep(1, 2.2, rh));
-   if (u > d * rate * amt || wet(x, z)) continue; let hit = 0; ob(x, z, t => hit ||= Math.hypot(x - t[0], z - t[1]) < t[2] + .2); if (hit) continue;
-   const dp = depth(x, z), sink = k === 'g' ? Math.min(.25, dp * .6) : k === 'f' ? Math.min(.35, dp * .7) : k === 'b' ? Math.min(.2, dp * .5) : Math.min(.7 * 1.2 * sc, .2 + dp * 1.5);
+   if (u > d * rate * amt * R_.dens('plant', x, z) || wet(x, z)) continue; let hit = 0; ob(x, z, t => hit ||= Math.hypot(x - t[0], z - t[1]) < t[2] + .2); if (hit) continue;
+   if (!R_.put(x, z, k === 'g' ? .2 : k === 'f' ? .3 : .45)) continue; const dp = depth(x, z), sink = k === 'g' ? Math.min(.25, dp * .6) : k === 'f' ? Math.min(.35, dp * .7) : k === 'b' ? Math.min(.2, dp * .5) : Math.min(.7 * 1.2 * sc, .2 + dp * 1.5);
    q.setFromEuler(e.set((r() - .5) * .15, ry, (r() - .5) * .15)); M[k][vi].push(new THREE.Matrix4().compose(new THREE.Vector3(x, Ht(x, z) - sink, z), q, new THREE.Vector3().setScalar(sc)));
   }
  }
  PLM ??= new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .95, side: THREE.DoubleSide }); SPM ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, side: THREE.DoubleSide });
  const out = new THREE.Group(); out.name = 'plants'; LIFE.add(out); out.updateMatrixWorld(true); for (const k in G) G[k].forEach((g, i) => M[k][i].length && lodInst(out, g, k === 's' ? SPM : PLM, M[k][i], k !== 's'));
 }
+// forest floor (src/gen/floor.js, after Infinigen): fallen logs and stumps from the stands, moss / mushrooms / evergreen ferns by shade, snow depth and hollows, one rule set + spatial hash shared with the plants
+const FLW = {};
+function lifeFloor(R_, ST, TR, amt, sn) {
+ const out = new THREE.Group(); out.name = 'floor'; LIFE.add(out);
+ const t0 = performance.now(); window.fsFloor = buildFloor({ R: R_, stands: ST, TR, amt, cam: pcam.position, fw: pcam.getWorldDirection(new THREE.Vector3()), ht: Ht, depth: (x, z) => snDepth(x, z, sn), sd: S.terrain.seed * 101 + (S.nature.reroll | 0) * 7919, out,
+  wood: (k, G) => FLW[k + G.sp] ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, ...PM[k](G) }) });
+ window.fsFloor.ms = performance.now() - t0;
+}
 function buildLife() {
  LIFE.children.slice().forEach(c => { LIFE.remove(c); c.traverse(m => m.isInstancedMesh ? m.dispose() : m.isMesh && m.geometry.dispose()); }); lifeC = pcam.position.clone(); const a = NAT();
- if (a.tr || a.pl) {
-  const TR = [], O = [], sn = []; objs.traverse(o => { if (o.userData.wp && o.userData.W) { const c = CON(o.userData.wp); sn.push(o.userData.wp.snow ?? .5); o.userData.W.forEach(w => { TR.push([...w, c]); O.push([w[0], w[1], .45 + w[3] * .012]); }); } });
+ if (a.tr || a.pl || a.un) {
+  const TR = [], O = [], sn = [], ST = []; objs.traverse(o => { if (o.userData.wp && o.userData.W) { const c = CON(o.userData.wp); sn.push(o.userData.wp.snow ?? .5); ST.push({ W: o.userData.W, con: c, sn: o.userData.wp.snow ?? .5, seed: o.userData.wp.seed | 0 }); o.userData.W.forEach(w => { TR.push([...w, c]); O.push([w[0], w[1], .45 + w[3] * .012]); }); } });
   for (const o of objs.children) if (['prop', 'person', 'group', 'model'].includes(o.userData.kind)) { const b = new THREE.Box3().setFromObject(o), s = b.getSize(new THREE.Vector3()), m = b.getCenter(new THREE.Vector3()); O.push([m.x, m.z, Math.max(s.x, s.z) / 2 + .4]); }
   const tq = hashQ(TR, 12), rho = (x, z) => { let s = 0; tq(x, z, t => { const d2 = (x - t[0]) ** 2 + (z - t[1]) ** 2; if (d2 < 144) s += Math.exp(-d2 / 25) * Math.min(1.5, .4 + t[2] / 3); }); return s; }, ob = hashQ(O, 8), s = sn.length ? sn.reduce((a, b) => a + b) / sn.length : .5;
-  if (a.tr) lifeTracks(TR, ob, rho, a.tr, s); if (a.pl) lifePlants(TR, ob, rho, a.pl, s);
+  const t0 = performance.now(), R_ = floorRules({ TR, ht: Ht, depth: (x, z) => snDepth(x, z, s), wet, sd: S.terrain.seed * 101 + (S.nature.reroll | 0) * 7919 }), fl = S.nature.floor !== false;
+  if (fl && (a.un || a.pl)) lifeFloor(R_, ST, TR, { un: a.un, pl: a.pl }, s);
+  if (a.tr) lifeTracks(TR, ob, rho, a.tr, s); if (a.pl) lifePlants(TR, ob, rho, a.pl, s, R_);
+  window.fsLife = { ms: performance.now() - t0 };
  }
  lodKey = ''; dirty('scene');
 }
@@ -1317,7 +1330,7 @@ const dup = o => { if (!o?.userData.kind) return; select(addObj(o.userData.kind,
  const sn = w.addFolder('Sun'); sn.add(S.sun, 'elev', ...LIM.sun.elev, .5).name('Elevation °'); sn.add(S.sun, 'azim', 0, 360, 1).name('Direction °'); sn.add(S.sun, 'intensity', ...LIM.sun.intensity, .01).name('Strength'); sn.addColor(S.sun, 'color').name('Colour'); sn.onChange(applySun);
  const fg = w.addFolder('Fog volume'); fg.add(S.fog, 'on').name('Mist'); fg.add(FV, 'm', ...LIM.fog.density.map(fogVis2m).reverse().map(Math.round), 1).name('Visibility (m)'); fg.addColor(S.fog, 'color').name('Colour'); fg.add(S.fog, 'glow', ...LIM.fog.glow, .01).name('Brightness'); fg.add(S.fog, 'height', ...LIM.fog.height, 1).name('Height (m)'); fg.add(S.fog, 'falloff', 0, 1, .01).name('Ground hugging'); fg.add(S.fog, 'aniso', ...LIM.fog.aniso, .01).name('Sun glow (forward scatter)'); fg.add(S.fog, 'pockets', ...LIM.fog.pockets, 1).name('Valley pockets'); fg.onChange(applyFog);
  const sf = w.addFolder('Snowfall'); sf.add(S.snowfall, 'on').name('On'); sf.add(S.snowfall, 'count', ...LIM.snowfall.count, 100).name('Flakes'); sf.add(S.snowfall, 'size', ...LIM.snowfall.size, .001).name('Flake size (m)'); sf.add(S.snowfall, 'area', ...LIM.snowfall.area, 1).name('Depth (m)'); sf.add(S.snowfall, 'streak', ...LIM.snowfall.streak, .01).name('Motion streak'); sf.add(S.snowfall, 'wind', -45, 45, 1).name('Wind angle °'); sf.onFinishChange(buildSnow);
- const nd = w.addFolder('Nature details'), N_ = S.nature; nd.add(N_, 'amount', ...LIM.nature.amount, .01).name('Amount'); nd.add(N_, 'tracks').name('Tracks'); nd.add(N_, 'trackN', ...LIM.nature.trackN, 1).name('  Count'); nd.add(N_, 'under').name('Under trees'); nd.add(N_, 'underAmt', ...LIM.nature.underAmt, .01).name('  Amount'); nd.add(N_, 'plants').name('Ground plants'); nd.add(N_, 'plantAmt', ...LIM.nature.plantAmt, .05).name('  Density'); nd.add(N_, 'wind').name('Wind snow'); nd.add(N_, 'windAmt', ...LIM.nature.windAmt, .01).name('  Amount'); nd.add({ r: () => { N_.reroll = (N_.reroll + 1) % 1000; commit(); } }, 'r').name('Re-roll tracks'); nd.close();
+ const nd = w.addFolder('Nature details'), N_ = S.nature; nd.add(N_, 'amount', ...LIM.nature.amount, .01).name('Amount'); nd.add(N_, 'tracks').name('Tracks'); nd.add(N_, 'trackN', ...LIM.nature.trackN, 1).name('  Count'); nd.add(N_, 'under').name('Under trees'); nd.add(N_, 'underAmt', ...LIM.nature.underAmt, .01).name('  Amount'); nd.add(N_, 'plants').name('Ground plants'); nd.add(N_, 'plantAmt', ...LIM.nature.plantAmt, .05).name('  Density'); nd.add(N_, 'floor').name('Logs, stumps, moss, ferns'); nd.add(N_, 'wind').name('Wind snow'); nd.add(N_, 'windAmt', ...LIM.nature.windAmt, .01).name('  Amount'); nd.add({ r: () => { N_.reroll = (N_.reroll + 1) % 1000; commit(); } }, 'r').name('Re-roll tracks'); nd.close();
  const c = gui.addFolder('Camera'); c.add(S.cam, 'focal', ...LIM.cam.focal, 1).name('Focal length (mm)'); c.add(S.cam, 'fStop', ...LIM.cam.fStop, .1).name('F-stop'); c.add(S.cam, 'focus', .3, 400, .01).name('Focus distance (m)');
  c.add(S.cam, 'af').name('Autofocus centre'); c.add(S.cam, 'eye', ...LIM.cam.eye, .01).name('Walk eye height (m)'); c.add(S.cam, 'blades', ...LIM.cam.blades, 1).name('Aperture blades'); c.add(S.cam, 'aspect', ['3:2', '4:5', '1:1', '16:9', '2:3', '21:9', ...(S.cam.aspect.match(/^(3:2|4:5|1:1|16:9|2:3|21:9)$/) ? [] : [S.cam.aspect])]).name('Frame').onChange(layout); c.onChange(applyCam);
  const r = gui.addFolder('Render (path traced)'); r.add(S.render, 'samples', 0, 4096, 16).name('Samples (0 = until stopped)'); const ra = r.addFolder('Advanced'); ra.add(S.render, 'bounces', ...LIM.render.bounces, 1).name('Light bounces'); ra.add(S.render, 'fogBounces', ...LIM.render.fogBounces, 1).name('Fog bounces'); r.add(S.render, 'draft').name('Draft (fast)'); ra.add(S.render, 'filter', ...LIM.render.filter, .05).name('Pixel filter (soft edges, px)').onChange(v => { PXF.value = v; pt?.reset(); }); r.add(S.render, 'edAO').name('Ambient occlusion while editing').onChange(() => dirty('cam')); r.add(S.render, 'lod').name('LOD (distance)').onChange(() => { lodP = null; dirty('scene'); });
