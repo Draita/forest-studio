@@ -170,7 +170,7 @@ export function recognise(bones) {
  const shoulderTop = m.get('clavicle.L') ?? aL;
  let chest = shoulderTop.parent;
  while (chest && !isAnc(chest, m.get('clavicle.R') ?? aR) && chest !== hips) chest = chest.parent;
- const sp = chainBetween(hips, neck && isAnc(hips, neck) ? neck : chest);
+ const sp = neck && isAnc(hips, neck) ? chainBetween(hips, neck) : chest ? chainBetween(hips, chest) : [];
  if (chest && !sp.includes(chest) && chest !== hips && !neck) sp.push(chest);
  const MS = ['spine05', 'spine04', 'spine03', 'spine02', 'spine01'];
  sp.forEach((b, i) => {

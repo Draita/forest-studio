@@ -5,6 +5,7 @@ import {
  tool,
  curTool,
  endTool,
+ cancelStroke,
  del,
  addObj,
  build,
@@ -36,7 +37,15 @@ addEventListener('pointermove', e => (hovS = e.target.closest?.('.surf')), true)
 // split view: Ctrl+Z over a pane undoes only that pane's kind of change (camera pane: camera pose/settings, top pane: everything else), newer changes to the other kind stay.
 // Applied as a new history step; pp[p] walks each pane's cursor back so repeated presses keep going instead of toggling
 const part = (st, p) => JSON.stringify(p === 'c' ? [st.s.cam, st.cam] : [{ ...st.s, cam: 0 }, st.o]);
+// a brush / sculpt / lake stroke still held (Ctrl+Z, the Undo button, pointer released outside the window): finish it as its own step first, so undo takes back exactly that stroke; true if it changed nothing (the press only ends it)
+const midStroke = () => {
+ if (!tool?.on) return false;
+ const h0 = hi;
+ cancelStroke();
+ return hi === h0;
+};
 export function undoPane(p) {
+ if (midStroke()) return;
  const H = hist.map(h => JSON.parse(h));
  let j = Math.min(pp[p] ?? hi, hi);
  while (j > 0 && part(H[j], p) === part(H[j - 1], p)) j--;
@@ -86,6 +95,7 @@ export function resetHist() {
  hi = -1;
 }
 export function undo(dir) {
+ if (midStroke()) return;
  pp = {};
  const j = hi + dir;
  if (j < 0 || j >= hist.length) return;

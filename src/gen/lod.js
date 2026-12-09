@@ -48,7 +48,7 @@ const texRd = (t, w) => { const im = t?.image; if (!(im?.width > 1) || im.comple
  for (let y = 0; y < H; y++) for (let X = 0, r = (y / f | 0) * cw; X < W; X++) { const i = (y * W + X) * 4, a = d[i + 3] / 255, k = (r + (X / f | 0)) * 4; o[k] += d[i] * a; o[k + 1] += d[i + 1] * a; o[k + 2] += d[i + 2] * a; o[k + 3] += a; } return { o, cw, ch, n: f * f }; };
 const AVG = new WeakMap(), BLR = new WeakMap(), sum = o => { const s = [0, 0, 0, 0]; for (let k = 0; k < o.length; k++) s[k & 3] += o[k]; return s; };
 // mean texel colour (linear, alpha-weighted) and mean coverage of a card texture
-const texAvg = t => { if (!t || AVG.has(t)) return AVG.get(t); const r = texRd(t, 16), s = r && sum(r.o); if (r) AVG.set(t, { c: new THREE.Color().setRGB(s[0] / s[3] / 255, s[1] / s[3] / 255, s[2] / s[3] / 255, THREE.SRGBColorSpace), a: s[3] / (r.o.length / 4 * r.n) });
+const texAvg = t => { if (!t || AVG.has(t)) return AVG.get(t); const r = texRd(t, 16), s = r && sum(r.o); if (r && !s[3]) s[3] = 1; if (r) AVG.set(t, { c: new THREE.Color().setRGB(s[0] / s[3] / 255, s[1] / s[3] / 255, s[2] / s[3] / 255, THREE.SRGBColorSpace), a: s[3] / (r.o.length / 4 * r.n) });
  else if (t.image?.width > 1 && t.image.complete !== false) AVG.set(t, null); return AVG.get(t); }; // undefined: not loaded yet, null: unreadable
 // trace-only twin of a twig card material for far trees: alpha box-filtered to ~128 px (fractional coverage, colour un-premultiplied, empty cells get the mean colour so
 // bilinear taps don't bleed dark). The tracer treats transparent alpha as a pass-through probability, so a far crown converges to its true coverage instead of

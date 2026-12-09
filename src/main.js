@@ -46,20 +46,20 @@ import { normTex, whiteBark, coverTex, AS } from './lib/tex.js';
 import { LODK, lodV, lodGeo, cardLOD, woodLOD, blurMat, voxTree, VOXM } from './gen/lod.js';
 import { bld, grassGeo, moundGeo, propGeo, PROPS, propC, propMake } from './gen/props.js';
 import { floorRules } from './gen/floor.js';
-import { PRESETS, REAL, TWIG, needleTex, coneTex, treeGeo, SCAN, SCANA, RY, HGT, scanBark, dryLeafTex } from './gen/trees.js';
+import { PRESETS, REAL, TWIG, needleTex, coneTex, treeGeo, treeCache, SCAN, SCANA, RY, HGT, scanBark, dryLeafTex } from './gen/trees.js';
 import { inspire } from './inspire.js';
 import { cardRime } from './gen/frost.js';
 import { buildBirds, BIRDS_P, SPECIES } from './gen/birds.js';
 import { WIND } from './gen/trees.js';
 import { lodC } from './gen/lod.js';
 import { litterAtlas } from './gen/life.js';
-import { undo, commit, realism, resetHist, hi, hovS, undoPane } from './history.js';
+import { undo, commit, realism, resetHist, hovS, undoPane } from './history.js';
 import { FEATURES } from './features.js';
 import { S, tameP, DEF, clampS, grainMin, OLIM, LIM, ART } from './state.js';
 import { $, boot, fail, busy, paint, bootDone } from './ui/boot.js';
 import { ecam, pcam, ctlE, ctlC, renderer, scene, objs, tcam, sky, sun, canvas, sL, sR, tc, ctlT, overlay, camProxy, camHelper } from './view.js';
 import { snDepth, setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, Hg, Ht, N1, SC, scEnc } from './terrainField.js';
-import { waterMat, waterPT, buildShore, skirtMat, LK, NN, startLake, lakeAt, lakeEnd } from './water.js';
+import { waterMat, waterPT, buildShore, skirtMat, LK, startLake, lakeAt, lakeEnd } from './water.js';
 import { buildSnow, applyFog, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, snowMesh } from './fog.js';
 import { vigA, VIG, setDenoise, applyArt, compose, grainTick } from './film.js';
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
@@ -1920,6 +1920,7 @@ const builders = {
     continue;
    }
    const t = new THREE.Group();
+   t.userData.sub = 1;
    t.position.set(x, 0, z);
    o.add(t);
    t.updateMatrixWorld(true);
@@ -1946,7 +1947,6 @@ const builders = {
   if (!G) {
    G = propMake(p.type, p.seed, p.snow);
    propC.set(key, G);
-   if (propC.size > 80) propC.delete(propC.keys().next().value);
   }
   const s = o.scale.x,
    R = G.r * p.scale * s;
@@ -2288,17 +2288,55 @@ const builders = {
   carve();
  }
 };
-const clear = o =>
+// people / model meshes share cached geometry and materials (PMESH, MODELS): only their own snow patches, placeholders and a People group's trees (userData.sub, freed like a Trees layer) are disposed
+const clear = (o, kind = o.userData.kind) =>
  o.children.slice().forEach(c => {
   o.remove(c);
-  if ((['model', 'person', 'group'].includes(o.userData.kind) && !c.userData.patch) || !c.material) return;
+  if (c.userData.sub) return clear(c, 'trees');
+  if ((['model', 'person', 'group'].includes(kind) && !c.userData.patch) || !c.material) return;
   for (const k in c.material) {
    const t = c.material[k];
    t?.isTexture && t.userData.own && t.dispose();
   }
   c.material.dispose();
-  if (o.userData.kind !== 'trees') c.geometry.dispose();
+  if (kind !== 'trees') c.geometry.dispose();
  });
+// tree / prop geometry caches, bounded: past the high-water mark the oldest entries no mesh in the scene uses are dropped and their geometry (and LOD twins) freed
+let trimT = 0,
+ trimHi = 0;
+function trimCaches() {
+ const n = treeCache.size + propC.size;
+ if (n <= Math.max(400, trimHi)) return;
+ const used = new Set(),
+  geos = v => Object.values(v.g ?? v).filter(g => g?.isBufferGeometry),
+  drop = [];
+ scene.traverse(c => {
+  if (c.geometry) used.add(c.geometry);
+  if (c.userData.lod) used.add(c.userData.lod.geo);
+ });
+ for (const [C, cap] of [
+  [treeCache, 320],
+  [propC, 80]
+ ])
+  for (const [k, v] of C) {
+   if (C.size <= cap) break;
+   if (geos(v).some(g => used.has(g))) continue;
+   C.delete(k);
+   drop.push(v);
+  }
+ for (const C of [treeCache, propC]) for (const v of C.values()) geos(v).forEach(g => used.add(g));
+ for (const v of drop) {
+  for (const g of geos(v)) {
+   if (used.has(g)) continue;
+   used.add(g);
+   lodC.get(g)?.forEach(l => l !== g && !used.has(l) && l.dispose());
+   g.userData.lo?.forEach(l => l?.dispose?.());
+   g.dispose();
+  }
+  v.rt?.dispose();
+ }
+ trimHi = treeCache.size + propC.size + 60; // everything left is in use: wait for real growth before the next scene walk
+}
 export function build(o) {
  clear(o);
  o.updateMatrixWorld(true);
@@ -2309,6 +2347,8 @@ export function build(o) {
  lifeQ();
  refreshMarks();
  warmBVH();
+ clearTimeout(trimT);
+ trimT = setTimeout(trimCaches, 2000);
 }
 // mesh BVHs (shared by picking, autofocus and the path tracer, which skips geometry that has one) are built in workers while editing,
 // like async asset loading, so Render starts without a main-thread build. A result is dropped if the positions changed meanwhile
@@ -4868,7 +4908,11 @@ async function importFiles(files) {
  for (const f of files) {
   const n = f.name.toLowerCase();
   if (/\.(glb|gltf)$/.test(n)) {
-   const g = await gltf.parseAsync(await f.arrayBuffer(), '');
+   const g = await gltf.parseAsync(await f.arrayBuffer(), '').catch(() => null);
+   if (!g) {
+    skip.push(f.name);
+    continue;
+   } // a broken file is skipped like an unknown one, the rest still import
    addModel(f.name, g.scene);
    const st = await modelPose(f.name);
    if (st) startPlace('model', st, Math.PI);
@@ -4969,14 +5013,9 @@ addEventListener('keydown', e => {
  } // path pen: Enter finishes, Backspace drops the last point, Esc drops the path, a second Esc the tool
  if (ctl && (k === 'z' || k === 'y')) {
   e.preventDefault();
-  if (tool?.on) {
-   const h0 = hi;
-   cancelStroke();
-   if (hi === h0) return;
-  }
   const rd = k === 'y' || e.shiftKey;
   return !rd && VP.R && hovS ? undoPane(hovS === sR ? 'c' : 's') : undo(rd ? 1 : -1);
- } // mid-stroke: finish it, then undo takes it back
+ } // mid-stroke: undo finishes it, then takes it back (history.js midStroke)
  if (ctl && e.shiftKey && (k === 'g' || k === 'j') && mode === 'edit' && sel?.userData.kind === 'trees') {
   e.preventDefault();
   if (!rp) k === 'g' ? ungroupTrees(sel) : selT >= 0 && detachTree(sel, selT);
@@ -5015,6 +5054,7 @@ addEventListener('keydown', e => {
  }
  if (mode === 'render' && (k === 'n' || k === ' ')) {
   e.preventDefault();
+  if (rp) return;
   return k === 'n' ? denoiseNow() : stopToggle();
  }
  if ((e.code === 'BracketLeft' || e.code === 'BracketRight') && !ctl && mode === 'edit' && ['brush', 'erase', 'sculpt', 'lake'].includes(curTool)) {
@@ -5040,7 +5080,7 @@ addEventListener('keydown', e => {
  } else if (e.key === 'Escape')
   tool?.on
    ? cancelStroke()
-   : tool && (tool.type === 'focus' || (tool.type === 'draw' && tool.target))
+   : tool && (tool.type === 'focus' || tool.type === 'place' || (tool.type === 'draw' && tool.target))
      ? endTool()
      : tool
        ? select(null)
@@ -5067,7 +5107,7 @@ addEventListener('keydown', e => {
   tc.setMode({ g: 'translate', r: 'rotate', s: 'scale' }[k]);
   tc.showY = tc.camera !== tcam || tc.mode !== 'translate';
   optsUI();
- } else if (k === 'x' || e.key === 'Delete' || e.key === 'Backspace') {
+ } else if (!ctl && (k === 'x' || e.key === 'Delete' || e.key === 'Backspace')) {
   if (!rp && sel && sel !== pcam) selT >= 0 ? delTree(sel, selT) : (del(sel), commit());
  } else if (k === 'd' && e.shiftKey) rp || dup(sel);
  else if (k === 'f' && sel && sel !== pcam) {
@@ -5787,22 +5827,37 @@ Object.defineProperty(lkTint, 'geometry', { get: () => terrain.geometry, set() {
 lkTint.raycast = () => {};
 lkTint.renderOrder = 2;
 scene.add(lkTint);
-export function lkTintDraw() {
+// r = [i0, i1, k0, k1]: a brush dab's grid rectangle, merged and redrawn once per frame (pointermove fires faster); no r: the whole grid now
+let lkQ = 0,
+ lkR = null;
+export function lkTintDraw(r, now) {
+ if (r && !now) {
+  lkR = lkR ? [Math.min(lkR[0], r[0]), Math.max(lkR[1], r[1]), Math.min(lkR[2], r[2]), Math.max(lkR[3], r[3])] : r;
+  lkQ ||= requestAnimationFrame(() => {
+   lkQ = 0;
+   const b = lkR;
+   lkR = null;
+   lkTintDraw(b, 1);
+  });
+  return;
+ }
  const x = lkC.getContext('2d'),
   im = (LK.img ??= x.createImageData(N1, N1)),
   d = im.data,
   W = LK.W,
-  I = LK.I;
- for (let a = 0; a < NN; a++) {
-  const w = W[a] / 255,
-   c = I[a] / 255,
-   o = a * 4;
-  d[o] = 40 + 200 * c;
-  d[o + 1] = 125 + 115 * c;
-  d[o + 2] = 240;
-  d[o + 3] = Math.max(w * 130, c * 170);
- }
- x.putImageData(im, 0, 0);
+  I = LK.I,
+  [i0, i1, k0, k1] = r ?? [0, N1 - 1, 0, N1 - 1];
+ for (let k = k0; k <= k1; k++)
+  for (let a = k * N1 + i0; a <= k * N1 + i1; a++) {
+   const w = W[a] / 255,
+    c = I[a] / 255,
+    o = a * 4;
+   d[o] = 40 + 200 * c;
+   d[o + 1] = 125 + 115 * c;
+   d[o + 2] = 240;
+   d[o + 3] = Math.max(w * 130, c * 170);
+  }
+ x.putImageData(im, 0, 0, i0, k0, i1 - i0 + 1, k1 - k0 + 1);
  lkTex.needsUpdate = true;
  wake = performance.now();
 }
@@ -6183,7 +6238,7 @@ function spacePan(on) {
   on ? (PANL.set(c, c.mouseButtons.LEFT), (c.mouseButtons.LEFT = THREE.MOUSE.PAN)) : PANL.has(c) && (c.mouseButtons.LEFT = PANL.get(c));
  frame.style.cursor = on ? 'grab' : '';
 }
-function cancelStroke() {
+export function cancelStroke() {
  const t = tool;
  t.on = false;
  if (t.type === 'draw') {
@@ -6348,15 +6403,17 @@ anim.register('follow', t => {
  }
 });
 const camKey = () => ({ t: S.anim.t, pos: pcam.position.toArray(), target: ctlC.target.toArray(), focal: S.cam.focal, focus: S.cam.focus });
-let animCancel = false;
+let animCancel = false,
+ arBusy = false;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function animRender({ samples, fmt }) {
  // every frame to `samples`, denoised, captured; static geometry stays put: camera frames use updateCamera, flakes a transform refit, only birds / p.t objects rebuild the scene
- if (anim.busy) return;
+ if (anim.busy || arBusy) return;
+ arBusy = true; /* anim.busy is only set once renderSeq starts: a second click during setMode would start a second run */
  animCancel = false;
  const was = mode;
- if (mode !== 'render') await setMode('render');
  try {
+  if (mode !== 'render') await setMode('render');
   const out = await anim.renderSeq({
    fmt,
    cancelled: () => animCancel,
@@ -6383,6 +6440,7 @@ async function animRender({ samples, fmt }) {
  }
  ui.tl = null;
  applyRender();
+ arBusy = false;
  if (was === 'edit') await setMode('edit');
 }
 mount(Timeline, {
@@ -6565,11 +6623,11 @@ const thumbTick = () => {
 const canvasThumb = () =>
  new Promise(r => {
   const to = setTimeout(() => {
-   thumbCb = null;
+   if (thumbCb === cb) thumbCb = null; /* a newer request may own it */
    r(null);
   }, 1000);
   wake = performance.now();
-  thumbCb = () => {
+  const cb = () => {
    clearTimeout(to);
    try {
     const c = cvs(160, Math.max(1, ((160 * canvas.height) / canvas.width) | 0));
@@ -6579,6 +6637,7 @@ const canvasThumb = () =>
     r(null);
    }
   };
+  thumbCb = cb;
  });
 const listSaves = async () => {
  ui.saves = (await SP.all().catch(() => [])).map(({ state, ...o }) => o);
@@ -6602,6 +6661,7 @@ async function savePoint(name, manual) {
   listSaves();
  } catch (e) {
   console.warn('autosave', e);
+  if (!manual) lastSaved = ''; /* retry on the next change */
   if (manual) fail('Could not save: ' + e.message);
  }
 }

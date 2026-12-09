@@ -195,16 +195,12 @@ export function buildShore(T) {
    s = r0 - E0a(a);
   if (!(s >= -16 && s <= 14)) return null;
   const w = kk(s),
-   q = (r0 - sh(a) * w) / r0,
-   sb = s - sh(a) * w,
+   ha = sh(a) * w,
+   q = (r0 - ha) / r0,
+   sb = s - ha,
    up = sstep(-0.3, 0.5, sb),
-   ru = x * wc + z * ws,
-   rv = z * wc - x * ws,
    g = Hg(x, z);
-  const lump = (n2(x * 0.7 + 40, z * 0.7) * 0.5 + 0.5) ** 2 * 0.28 * sstep(3.5, 0.8, sb),
-   drift = (1 - n2(ru / 2.5 + 7, rv / 8) ** 2) ** 3 * 0.2 * sstep(0.8, 3, sb),
-   bk = 1.2 * sstep(0.25, 0.7, we(a, R / 14, 31)) * sstep(0.3, 3.5, sb),
-   /* raised bank sections 0-1.2 m, ~14 m of arc */ fine = n2(x * 2.2 - 30, z * 2.2) * 0.03 + n2(x * 0.6 + 13, z * 0.6) * 0.12; // all rounded (no max / abs creases), nothing finer than ~1.5 m: the rows can't hold it without facets
+  const Hr = (ox, oz) => H(T.lakeX + dx * q + ox, T.lakeZ + dz * q + oz);
   // snow lip: a rounded roll (~.8 m wide) just above the waterline, 3-30 cm, height wandering at 3-10 m, slumped low in places; never a riser
   const lh =
     (0.03 + 0.27 * sstep(-0.35, 0.6, n2(x * 0.3 + 5, z * 0.3 - 8) * 0.7 + n2(x * 0.7, z * 0.7 + 21) * 0.3)) *
@@ -214,9 +210,17 @@ export function buildShore(T) {
    lip = lh * 1.3 * (sb > c0 ? Math.max(0, 1 - t) ** 2 : Math.max(0, 1 - (-t) ** 2.5)); // drift crest: long windward slope, sharp crest, convex cornice lip dropping to the water
   CS = sb < c0 ? sstep(0.15, 0.45, -t) * sstep(1.1, 0.85, -t) * sstep(0.05, 0.2, lh) : 0; // shade under the lip
   setHF(true);
-  const Hr = (ox, oz) => H(T.lakeX + dx * q + ox, T.lakeZ + dz * q + oz),
-   hf = Hr(0, 0),
-   sl = Math.hypot(Hr(0.6, 0) - Hr(-0.6, 0), Hr(0, 0.6) - Hr(0, -0.6)) / 1.2;
+  const hf = Hr(0, 0);
+  setHF(false);
+  if (!up) return g + (hf + lip - g) * w; // under the waterline the bank relief (and its 4 slope samples, ~80% of the cost) is multiplied by up = 0
+  const ru = x * wc + z * ws,
+   rv = z * wc - x * ws;
+  const lump = (n2(x * 0.7 + 40, z * 0.7) * 0.5 + 0.5) ** 2 * 0.28 * sstep(3.5, 0.8, sb),
+   drift = (1 - n2(ru / 2.5 + 7, rv / 8) ** 2) ** 3 * 0.2 * sstep(0.8, 3, sb),
+   bk = 1.2 * sstep(0.25, 0.7, we(a, R / 14, 31)) * sstep(0.3, 3.5, sb),
+   /* raised bank sections 0-1.2 m, ~14 m of arc */ fine = n2(x * 2.2 - 30, z * 2.2) * 0.03 + n2(x * 0.6 + 13, z * 0.6) * 0.12; // all rounded (no max / abs creases), nothing finer than ~1.5 m: the rows can't hold it without facets
+  setHF(true);
+  const sl = Math.hypot(Hr(0.6, 0) - Hr(-0.6, 0), Hr(0, 0.6) - Hr(0, -0.6)) / 1.2;
   setHF(false);
   const cru = (n2(x * 0.5 - 13, z * 0.5 + 5) * 0.65 + n2(x * 1.1 + 3, z * 1.1 - 50) * 0.35) * 0.3 * sstep(0.2, 0.7, sl); // steep banks slump (±30 cm, rounded, 3-6 m): breaks the ruler crest without facets
   return g + (hf + up * (lump + drift + fine + cru + bk) + lip - g) * w;
@@ -786,7 +790,7 @@ function lkPrep() {
     L.ring = Math.min(L.ring, circ[a] ? Math.max(g0(a), -0.65) : g0(a));
    } // the round lake's water counts as ground at its level, so a lake dug beside it joins it
   for (const L of lakes) {
-   L.y = L.ring - 0.15;
+   L.y = (isFinite(L.ring) ? L.ring : 0) - 0.15; // no dry cell in reach (water everywhere): ground level
    L.dm = Math.min(4, 0.4 + L.w * 0.12 + Math.sqrt((L.n * 9) / Math.PI) * 0.015);
    L.sh = Math.min(1.5 + L.w * 0.08, L.w * 0.35);
    L.dw = Math.max(2.5, L.w * 0.5);
@@ -1280,7 +1284,7 @@ export function lakeAt(v) {
    }
   }
  if (md === 'ice' || md === 'thaw') hint(any && !wh ? 'Ice only forms on water: this is dry land. Paint water first (Mode: water), then freeze it' : lkHint());
- lkTintDraw();
+ lkTintDraw([i0, i1, k0, k1]);
 }
 export function lakeEnd() {
  const T = S.terrain;

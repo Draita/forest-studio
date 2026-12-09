@@ -168,20 +168,26 @@ export function carve() {
  GT.snk?.forEach(i => p.setY(i, b[i * 3 + 1] - 3)); // under the fine lake-bank skirt / stream ribbon
  for (const o of objs.children)
   for (const r of o.userData.rects ?? []) {
-   const inv = o.matrixWorld.clone().invert();
-   for (let i = 0; i < p.count; i++) {
-    const x = b[i * 3],
-     z = b[i * 3 + 2];
-    if (Math.abs(x - o.position.x) > r.R || Math.abs(z - o.position.z) > r.R) continue;
-    v.set(x, 0, z).applyMatrix4(inv);
-    if (v.x > r.x0 + 4.3 && v.x < r.x1 - 4.3 && v.z > r.z0 + 4.3 && v.z < r.z1 - 4.3) p.setY(i, b[i * 3 + 1] - 0.4);
-   }
+   const inv = o.matrixWorld.clone().invert(),
+    g0 = c => Math.max(0, Math.floor((c - r.R + 450) / 3)),
+    g1 = c => Math.min(N1 - 1, Math.ceil((c + r.R + 450) / 3)); // only the grid vertices within R of the object, not all 90k per rect
+   for (let k = g0(o.position.z), k1 = g1(o.position.z); k <= k1; k++)
+    for (let j = g0(o.position.x), j1 = g1(o.position.x); j <= j1; j++) {
+     const i = k * N1 + j,
+      x = b[i * 3],
+      z = b[i * 3 + 2];
+     if (Math.abs(x - o.position.x) > r.R || Math.abs(z - o.position.z) > r.R) continue;
+     v.set(x, 0, z).applyMatrix4(inv);
+     if (v.x > r.x0 + 4.3 && v.x < r.x1 - 4.3 && v.z > r.z0 + 4.3 && v.z < r.z1 - 4.3) p.setY(i, b[i * 3 + 1] - 0.4);
+    }
   }
- // planar world-XZ UVs (matches tree wells / bough snow); per-row arc-length UVs sheared and left a seam cross through the centre lines
+ // planar world-XZ UVs (matches tree wells / bough snow), once per grid; per-row arc-length UVs sheared and left a seam cross through the centre lines
  const uv = g.attributes.uv;
- for (let i = 0; i < p.count; i++) uv.setXY(i, 0.5 + b[i * 3] / 900, 0.5 - b[i * 3 + 2] / 900);
+ if (!g.userData.uvW) {
+  for (let i = 0; i < p.count; i++) uv.setXY(i, 0.5 + b[i * 3] / 900, 0.5 - b[i * 3 + 2] / 900);
+  uv.needsUpdate = g.userData.uvW = true;
+ }
  lifeQ();
- uv.needsUpdate = true;
  p.needsUpdate = true;
  g.computeVertexNormals();
  g.computeBoundingSphere();
