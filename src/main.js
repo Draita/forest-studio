@@ -120,7 +120,7 @@ const tcam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 1500); tcam.up.set(0,
 // pointer surfaces over the canvas: one per viewport, so controls and picking get the right camera and rect
 const sL = $('sL'), sR = $('sR');
 const ctlE = new OrbitControls(ecam, sL), ctlC = new OrbitControls(pcam, sL), ctlT = new OrbitControls(tcam, sL);
-if (location.hash === '#dev') window.fs = { ecam, pcam, ctlE, ctlC, S: () => S, AOP: () => AOP, renderer, scene, addObj: (...a) => addObj(...a), applyFog: () => applyFog(), del: o => (del(o), commit()), life: () => { const t = performance.now(); buildLife(); return performance.now() - t; }, lod: () => ({ lodF, lodKey, lodP, active: active.type, VP }) }; // inspection hook for close-up checks
+if (location.hash === '#dev') window.fs = { ecam, pcam, ctlE, ctlC, S: () => S, AOP: () => AOP, get SCENES() { return SCENES; }, applyState: (...a) => applyState(...a), undo: n => undo(n), renderer, scene, addObj: (...a) => addObj(...a), applyFog: () => applyFog(), del: o => (del(o), commit()), life: () => { const t = performance.now(); buildLife(); return performance.now() - t; }, lod: () => ({ lodF, lodKey, lodP, active: active.type, VP }) }; // inspection hook for close-up checks
 ctlE.target.set(0, 2, -20); ctlT.target.set(0, 0, -20); Object.assign(ctlT, { enableRotate: false, screenSpacePanning: true, minZoom: .05, maxZoom: 40 }); for (const c of [ctlE, ctlC, ctlT]) c.mouseButtons = { LEFT: null, MIDDLE: c === ctlT ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN };
 ctlE.enableDamping = ctlC.enableDamping = ctlT.enableDamping = true; ctlC.enabled = ctlT.enabled = false;
 const tc = new TransformControls(ecam, sL); overlay.add(tc.getHelper());
@@ -821,12 +821,12 @@ const builders = {
    { const nA = g.attributes.normal, qi = o.getWorldQuaternion(new THREE.Quaternion()).invert(), n = new THREE.Vector3(), dl = new THREE.Vector3(), gs = (x, z, e) => [(Ht(x - e, z) - Ht(x + e, z)) / (2 * e), (Ht(x, z - e) - Ht(x, z + e)) / (2 * e)];
     for (let k = 0; k < pos.count; k++) { v.set(pos.getX(k), 0, pos.getZ(k)).applyMatrix4(o.matrixWorld); const [sx, sz] = gs(v.x, v.z, 3), [fx0, fz0] = gs(v.x, v.z, .05); dl.set(sx - fx0, 0, sz - fz0).applyQuaternion(qi); n.fromBufferAttribute(nA, k).add(dl).normalize(); nA.setXYZ(k, n.x, n.y, n.z); } }
    const mesh = new THREE.Mesh(g, snowMat.clone()); Object.assign(mesh.material, { vertexColors: true, normalMap: nt, normalScale: new THREE.Vector2(1, 1), aoMap: at, aoMapIntensity: 1 });
-   const cl = new Map(); for (const ch of ['map', 'roughnessMap', 'clearcoatMap', 'clearcoatRoughnessMap', 'clearcoatNormalMap']) if (mesh.material[ch]) { const s = mesh.material[ch], t = mesh.material[ch] = cl.get(s) ?? s.clone(); cl.set(s, t); t.repeat.set(W * s.repeat.x / 900, D * s.repeat.y / 900); t.offset.set(s.repeat.x * (.5 + wo.x / 900), s.repeat.y * (.5 - (wo.z + D) / 900)); t.needsUpdate = true; } mesh.receiveShadow = mesh.castShadow = true; o.add(mesh); // offset: continue the terrain's snow pattern across the patch edge
+   const cl = new Map(); for (const ch of ['map', 'roughnessMap', 'clearcoatMap', 'clearcoatRoughnessMap', 'clearcoatNormalMap']) if (mesh.material[ch]) { const s = mesh.material[ch], t = mesh.material[ch] = cl.get(s) ?? s.clone(); cl.set(s, t); t.userData.own = true; t.repeat.set(W * s.repeat.x / 900, D * s.repeat.y / 900); t.offset.set(s.repeat.x * (.5 + wo.x / 900), s.repeat.y * (.5 - (wo.z + D) / 900)); t.needsUpdate = true; } mesh.receiveShadow = mesh.castShadow = true; mesh.userData.patch = true; o.add(mesh); // offset: continue the terrain's snow pattern across the patch edge
   }
   carve();
  },
 };
-const clear = o => o.children.slice().forEach(c => { o.remove(c); if (['model', 'person', 'group'].includes(o.userData.kind) || !c.material) return; for (const t of [c.material.normalMap, c.material.aoMap, c.material.map, c.material.roughnessMap]) t?.userData.own && t.dispose(); c.material.dispose(); if (o.userData.kind !== 'trees') c.geometry.dispose(); });
+const clear = o => o.children.slice().forEach(c => { o.remove(c); if ((['model', 'person', 'group'].includes(o.userData.kind) && !c.userData.patch) || !c.material) return; for (const t of [c.material.normalMap, c.material.aoMap, c.material.map, c.material.roughnessMap]) t?.userData.own && t.dispose(); c.material.dispose(); if (o.userData.kind !== 'trees') c.geometry.dispose(); });
 function build(o) {
  clear(o); o.updateMatrixWorld(true); tameP(o.userData.kind, o.userData.p); builders[o.userData.kind](o, o.userData.p); lodP = null; dirty('scene'); lifeQ(); refreshMarks(); warmBVH();
 }
