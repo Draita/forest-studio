@@ -3228,7 +3228,7 @@ $('frame').addEventListener('dblclick', e => {
 export function select(o) {
  selT = -1;
  if (o !== sel) skSel = 0;
- if (o?.userData.p?.sk) Object.assign(SKT, { sp: o.userData.p.sk.sp, gn: o.userData.p.sk.gn, fu: o.userData.p.sk.fu, tw: o.userData.p.twigs, snow: o.userData.p.snow, seed: o.userData.p.seed });
+ if (o?.userData.p?.sk) Object.assign(SKT, { pr: o.userData.p.sk.pr ?? '', sp: o.userData.p.sk.sp, gn: o.userData.p.sk.gn, fu: o.userData.p.sk.fu, tw: o.userData.p.twigs, snow: o.userData.p.snow, seed: o.userData.p.seed });
  const pv = PLK.includes(sel?.userData?.kind);
  sel = o;
  o && mode === 'edit' && !tool && !(o === pcam && active === pcam) ? tc.attach(o) : tc.detach();
@@ -4606,7 +4606,7 @@ function hlRings(o, i, col, op) {
  const im = new THREE.InstancedMesh(ringG, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, depthTest: false }), W.length),
   m4 = new THREE.Matrix4();
  W.forEach(([x, z, r], j) => {
-  const k = Math.max(0.8, r * 1.1);
+  const k = Math.max(0.8, o.userData.p.sk ? Math.min(r * 0.5, 1 + o.userData.p.sk.H * 0.2) : r * 1.1); /* a sketch tree's bounding radius is its whole spread: ring the foot instead */
   im.setMatrixAt(j, m4.makeScale(k, 1, k).setPosition(x, Ht(x, z) + 0.12, z));
  });
  im.frustumCulled = false;
@@ -5032,7 +5032,7 @@ export function skApply() {
  }, 300);
 }
 export function skPreset(n) {
- const sk = SKPRE[n]();
+ const sk = { ...SKPRE[n](), pr: n };
  Object.assign(SKT, { pr: n, sp: sk.sp, gn: sk.gn, fu: sk.fu, tw: sk.tw ?? SKT.tw });
  const o = addObj('trees', skP(sk), near());
  select(o);

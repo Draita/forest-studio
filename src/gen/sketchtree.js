@@ -1,4 +1,4 @@
-import { sstep, dist3, lerp3, nrm3, add3, cross3, perp3 } from '../lib/util.js';
+import { sstep, dist3, lerp3, nrm3, add3, cross3, perp3, rot3, D2R } from '../lib/util.js';
 
 // Sketch trees: the user draws the skeleton, growBroad (trees.js) grows the twig haze, bark and snow on it.
 // sk = { v, sp, H, gn, fu, S: [{ pa, t, P }], E }
@@ -48,6 +48,9 @@ export const skEnv = sk => {
   return ins;
  };
 };
+// Habit of what is grown on the drawn strokes: sb sub-limb density, tw twig density, fl flattening of the twigs into pads (0..1), up phototropism, dr droop, ang the sub-limb angle range (deg), gn wobble of fine growth
+const SKG = { Oak: { sb: 1, tw: 1, fl: 0, up: 0.1, dr: 0, ang: [30, 62], gn: 1 }, Beech: { sb: 0.8, tw: 1.2, fl: 0.1, up: 0.12, dr: 0, ang: [26, 55], gn: 1 }, Hornbeam: { sb: 0.9, tw: 1.3, fl: 0.2, up: 0.1, dr: 0, ang: [28, 55], gn: 1 }, Alder: { sb: 0.6, tw: 1, fl: 0.1, up: 0.05, dr: 0.05, ang: [50, 85], gn: 0.8 } };
+const GD = { sb: 0.8, tw: 1, fl: 0.1, up: 0.1, dr: 0, ang: [28, 58], gn: 1 };
 // the strokes as branches for growBroad: parents before children, children hang on the parent's ring nearest their start
 export const skBuild = (sk, SEG, r) => {
  const BR = [];
@@ -71,8 +74,85 @@ export const skBuild = (sk, SEG, r) => {
   BR.push(b);
   if (par) par.kids.push({ k, b });
  });
+ skGrow(sk, BR, SEG, r, g);
  return BR;
 };
+// after the drawn skeleton: generated sub-limbs (level 1, momentum walks like growBroad's grow), then fine twigs (levels 2 and 3) so the crown has the limb, branch and twig hierarchy of a real tree
+// (drawn strokes alone are only a handful of tubes); the twigs get the card sprays (sc) that growBroad puts on its space-colonized shoots
+function skGrow(sk, BR, SEG, r, gn) {
+ const H = sk.H, ht = (H / 14) ** 0.4, hb = { ...GD, ...SKG[sk.sp], ...sk.G }, dn = Math.max(0.3, sk.fu ?? 1), env = skEnv(sk), U = BR.length;
+ const gs = () => {
+  let s = 0;
+  for (let q = 6; q--;) s += r();
+  return s - 3;
+ };
+ const j = (a, b) => a + r() * (b - a);
+ const ok = (p, lv) => p[1] > 0.2 && (lv < 2 || !sk.E || env(...p));
+ // a walk of len metres from ring k of par; w = wobble, fl = how flat it is pressed
+ const walk = (par, k, d, len, lv, w, fl, sc) => {
+  const n = Math.max(2, Math.round(len / SEG[lv])), sl = len / n, pts = [par.pts[k]];
+  let bd = [0, 0, 0];
+  for (let i = 0; i < n; i++) {
+   const tm = 1 - ((1 - 0.5) * (i + 1)) / n;
+   if (lv >= 2) {
+    bd = add3(bd.map(x => x * 0.6), [j(-1, 1), j(-1, 1), j(-1, 1)], 0.55);
+    d = nrm3(add3(add3(d, bd, w * 0.5), [0, 1, 0], hb.up * 0.5 - hb.dr));
+   } else {
+    d = nrm3(add3(add3(d.map(x => x * tm), nrm3(add3(d, [gs(), gs(), gs()], w * 1.25)), 1 - tm), [0, 1, 0], hb.up * (1 - i / n) * 0.35 - hb.dr * (i / n)));
+   }
+   if (fl) d = nrm3([d[0], d[1] * (1 - fl), d[2]]);
+   const p = add3(pts[i], d, sl);
+   if (p[1] < 0.2) {
+    d[1] = Math.abs(d[1]);
+    p[1] = 0.2;
+   }
+   pts.push(p);
+  }
+  if (lv >= 2 && !ok(pts.at(-1), lv)) return null;
+  const b = { pts, lv, len, kids: [], brk: false, dead: false };
+  if (sc) b.sc = 1;
+  BR.push(b);
+  par.kids.push({ k, b });
+  return b;
+ };
+ const tan = (P, k) => nrm3(add3(P[Math.min(k + 1, P.length - 1)], P[Math.max(k - 1, 0)], -1));
+ // direction of a side shoot: the parent's tangent turned by a (rad) about the parent, azimuth az
+ const side = (T, a, az) => nrm3(add3(T.map(x => x * Math.cos(a)), rot3(perp3(T), T, az), Math.sin(a)));
+ const sub = (par, t0, depth) => {
+  const cnt = Math.round(hb.sb * dn * ((par.len * (1 - t0)) / (par.lv ? 1.7 : 1.5)) * (depth ? 0.7 : 1));
+  let phi = r() * 6.283;
+  for (let q = 0; q < cnt; q++) {
+   const t = t0 + (1 - t0) * ((q + j(0.15, 0.85)) / cnt) ** 0.85, k = Math.min(par.pts.length - 2, Math.round(t * (par.pts.length - 1))), T = tan(par.pts, k);
+   phi += 2.4 * j(0.8, 1.2);
+   const len = Math.min(H * 0.38, par.len * (1 - t) * j(0.34, 0.62) * (depth ? 0.75 : 1) + 0.3), p0 = par.pts[k];
+   if (len < (depth ? 0.7 : 1) || p0[1] < 1) continue;
+   const d = side(T, j(...hb.ang) * D2R, phi), b = walk(par, k, d, len, 1, 0.2 * hb.gn * gn, hb.fl * 0.5, 0);
+   if (b && depth < 1) sub(b, 0.15, depth + 1);
+  }
+ };
+ for (let i = 0; i < U; i++) sub(BR[i], i ? 0.1 : 0.5, 0);
+ // twigs: a budget keeps a big crown from exploding
+ // bulk: pipe-model weight (like extra tips) hung on the drawn limbs and sub-limbs, so what carries the crown is thick, as old trees' limbs are
+ for (let i = 0; i < BR.length; i++) {
+  const b = BR[i];
+  if (i && b.lv === 1) b.kids.push({ k: Math.floor(b.pts.length / 2), b: { N: [(i < U ? 10 : 3) * b.len * (sk.bk ?? 1)] } });
+ }
+ const L1 = BR.filter(b => b.lv === 1), tot = L1.reduce((a, b) => a + b.len, 0), rho = Math.min(2.2 * hb.tw * dn ** 0.6, 2600 / Math.max(1, tot * 1.6));
+ for (const par of L1) {
+  const cnt = Math.round(par.len * rho);
+  let phi = r() * 6.283;
+  for (let q = 0; q < cnt; q++) {
+   const t = 0.12 + 0.88 * ((q + j(0.15, 0.85)) / cnt) ** 0.8, k = Math.min(par.pts.length - 2, Math.round(t * (par.pts.length - 1))), T = tan(par.pts, k);
+   phi += 2.4 * j(0.8, 1.2);
+   const len = j(0.5, 1.5) * (1 - 0.4 * t) * ht, d = side(T, j(32, 62) * D2R, phi), b = walk(par, k, d, len, 2, 0.5 * hb.gn, hb.fl, 0);
+   if (!b) continue;
+   for (let m = Math.round(len * 4 * hb.tw); m-- > 0; ) {
+    const u = j(0.25, 1), kk = Math.min(b.pts.length - 2, Math.round(u * (b.pts.length - 1)));
+    walk(b, kk, side(tan(b.pts, kk), j(30, 65) * D2R, r() * 6.283), j(0.22, 0.55) * ht, 3, 0.6 * hb.gn, hb.fl, 1);
+   }
+  }
+ }
+}
 
 // ---------- presets ----------
 // built from a few control points; limbs hang at arc fraction t of their parent and are given as offsets from there
@@ -80,41 +160,50 @@ const arcPt = (P, t) => {
  const S = arc(P);
  return at(P, S, S.at(-1) * t);
 };
-const mk = (sp, H, gn, fu, hd, trunk, limbs, E) => {
+const mk = (sp, H, gn, fu, hd, trunk, limbs, E, G, bk) => {
  const S = [{ pa: -1, t: 0, P: trunk }];
  for (const [pa, t, off] of limbs) {
   const a = arcPt(S[pa].P, t);
   S.push({ pa, t, P: [a, ...off.map(o => add3(a, o))] });
  }
- return { v: 1, sp, H, gn, fu, hd, S: S.map(s => ({ ...s, P: s.P.map(p => p.map(x => Math.round(x * 100) / 100)) })), E: E ?? null };
+ return { v: 1, sp, H, gn, fu, hd, G, bk, S: S.map(s => ({ ...s, P: s.P.map(p => p.map(x => Math.round(x * 100) / 100)) })), E: E ?? null };
 };
 export const SKPRE = {
- 'Gnarled oak': () => mk('Oak', 14, 1.2, 1, 9, [[0, 0, 0], [0.5, 2, 0.2], [1.4, 4.2, 0.1], [1.2, 6, 0]], [
-  [0, 1, [[-2.5, 2.2, 0.4], [-5.5, 3.6, 0.2], [-8, 6.5, 0.8], [-9.5, 9, 0.2]]],
-  [0, 1, [[2.2, 2.6, -0.3], [4.6, 3.2, 0], [6.4, 5.8, 0.6], [6.8, 9, 0.4]]],
-  [0, 0.97, [[-0.2, 2.8, -0.5], [0.3, 5.4, -0.3], [-0.8, 8, 0.2]]],
-  [1, 0.5, [[-1.3, 2.4, 1.4], [-2.8, 4, 2], [-4.4, 5.6, 2.4]]],
-  [2, 0.55, [[2.4, 1.4, -1.5], [4.4, 2, -2.6], [6.8, 1.6, -3.4]]],
-  [1, 0.8, [[-0.8, 3, -1.4], [-1.6, 5.4, -2.2]]],
-  [2, 0.85, [[2.4, 3.2, 1.8], [3.4, 5, 3.4]]],
- ]),
- 'Windswept cypress': () => mk('Hornbeam', 11, 0.9, 1.5, 11, [[0, 0, 0], [1.4, 1.2, 0.1], [3.2, 2.4, 0], [5.6, 3.8, 0.2], [7.4, 4.6, 0]], [
-  [0, 0.9, [[2.6, 1.1, 0.5], [5.2, 1.4, 1.2], [7.8, 1.2, 1.4]]],
-  [0, 0.85, [[2, 2.3, -0.6], [4.4, 3.4, -1.6], [7, 4, -2.2]]],
-  [0, 1, [[2.4, 0.6, 0.2], [4.6, 0.3, 0.2], [7.4, 0.4, -0.4]]],
-  [2, 0.6, [[2, 0.5, 1.6], [4.6, 0.6, 2.8]]],
- ], { u: [1, 0], c: 0, w: 4, P: [[-1.4, 2.2], [1.5, 4.4], [5, 5.2], [9.6, 5.8], [11.6, 4.8], [11.4, 3], [8.2, 3.2], [5.4, 2.4], [2.6, 1.2], [-0.5, 1.6]] }),
- 'Twisted laurel': () => mk('Beech', 10, 1.8, 0.8, 7, [[0, 0, 0], [-0.3, 1.5, 0.2], [0.5, 3.2, 0], [0.2, 4.6, -0.2]], [
-  [0, 1, [[-2.4, 2.4, 0.4], [-4, 5, 0.6], [-3.2, 7.6, 0.2], [-4.6, 9.4, 0]]],
-  [0, 1, [[2.6, 1.6, -0.2], [3.4, 4, 0], [4, 6, -0.6], [5.6, 6.6, 0.6]]],
-  [0, 0.96, [[-1, 1.8, -0.8], [0.4, 4, -1.2], [0, 6.4, -0.8]]],
-  [2, 0.6, [[2, 0.6, 0.6], [4.2, -0.2, 1.2], [5.6, 1.2, 1.4]]],
-  [1, 0.7, [[1.4, 1, 0.8], [2.6, 2.4, 1.4]]],
- ]),
- 'Leaning pine': () => mk('Alder', 16, 0.5, 1, 24, [[0, 0, 0], [0.5, 4, 0], [1.4, 8, 0.2], [2.6, 12, 0], [3.6, 15.4, 0]], [
-  [0, 0.45, [[2.6, 0.8, 0.4], [4.8, 0.2, 0.4]]],
-  [0, 0.6, [[-2, 1, -0.4], [-4, 0.4, -0.6]]],
-  [0, 0.75, [[2, 0.6, -0.6], [3.8, 0, -0.6]]],
-  [0, 0.88, [[-1.4, 0.8, 0.3], [-2.6, 0.5, 0.3]]],
- ]),
+ 'Gnarled oak': () =>
+  mk('Oak', 14, 1.2, 1, 7.5, [[0, 0, 0], [0.5, 2, 0.2], [1.4, 4.2, 0.1], [1.2, 6, 0]], [
+   [0, 1, [[-2.5, 2.2, 0.4], [-5.5, 3.6, 0.2], [-8, 6.5, 0.8], [-9.5, 9, 0.2]]],
+   [0, 1, [[2.2, 2.6, -0.3], [4.6, 3.2, 0], [6.4, 5.8, 0.6], [6.8, 9, 0.4]]],
+   [0, 0.97, [[-0.2, 2.8, -0.5], [0.3, 5.4, -0.3], [-0.8, 8, 0.2]]],
+   [1, 0.5, [[-1.3, 2.4, 1.4], [-2.8, 4, 2], [-4.4, 5.6, 2.4]]],
+   [2, 0.55, [[2.4, 1.4, -1.5], [4.4, 2, -2.6], [6.8, 1.6, -3.4]]],
+   [1, 0.8, [[-0.8, 3, -1.4], [-1.6, 5.4, -2.2]]],
+   [2, 0.85, [[2.4, 3.2, 1.8], [3.4, 5, 3.4]]]
+  ]),
+ // after the wind-sheared Monterey cypress: a trunk leaning hard to one side, a flat dense canopy swept the same way, foliage in layered pads (flattened twigs, many of them)
+ 'Windswept cypress': () =>
+  mk('Hornbeam', 11, 0.8, 2.2, 6.5, [[0, 0, 0], [0.9, 1.8, 0.1], [2.4, 3.2, 0], [4.6, 4.2, 0.2], [6.6, 4.8, 0]], [
+   [0, 0.9, [[2.6, 1.1, 0.5], [5.2, 1.5, 1.2], [8.2, 1.4, 1.4], [11, 0.9, 1.2]]],
+   [0, 0.85, [[2, 2.3, -0.6], [4.6, 3, -1.6], [7.4, 3.2, -2.2], [10, 2.4, -2]]],
+   [0, 1, [[2.4, 0.9, 0.2], [5, 0.9, 0.2], [8.2, 0.5, -0.4], [11.6, -0.3, -0.2]]],
+   [0, 0.7, [[1.4, 1.4, 1.2], [3.6, 1.8, 2.6], [6.4, 1.2, 3.4]]],
+   [0, 0.7, [[1.2, 1.2, -1.4], [3.2, 1.4, -2.8], [6, 0.8, -3.8]]],
+   [2, 0.6, [[2, 0.5, 1.6], [4.6, 0.6, 2.8]]]
+  ], { u: [1, 0], c: 0, w: 5, P: [[-1.2, 2.4], [2, 4.6], [6, 6], [10.4, 6.2], [14, 4.8], [14.4, 2.6], [10.5, 1.9], [6.4, 2.2], [2.6, 1.6], [-0.4, 1.8]] }, { sb: 0.7, tw: 3, fl: 0.82, up: 0, dr: 0.05, ang: [38, 75], gn: 0.8 }, 1.3),
+ // after the fog laurel of Madeira: a massive contorted trunk, thick limbs twisting in hooks, moss-dark, the crown a hazy mass
+ 'Twisted laurel': () =>
+  mk('Beech', 10, 1.9, 1.3, 5.2, [[0, 0, 0], [-0.4, 1.4, 0.3], [0.7, 2.8, 0], [0.1, 4.2, -0.3], [0.9, 5.2, 0]], [
+   [0, 1, [[-2.4, 1.6, 0.4], [-3.6, 4, 0.6], [-2.4, 6.2, 0.2], [-4.2, 8.4, 0]]],
+   [0, 1, [[2.2, 1.2, -0.2], [3.4, 3, 0], [5.2, 3.2, -0.6], [6.4, 4.8, 0.6]]],
+   [0, 0.96, [[-1, 1.8, -0.8], [0.4, 4, -1.2], [0, 6.4, -0.8]]],
+   [2, 0.6, [[2, 0.6, 0.6], [4.2, -0.2, 1.2], [5.6, 1.2, 1.4]]],
+   [1, 0.7, [[1.4, 1, 0.8], [2.6, 2.4, 1.4]]]
+  ], null, { sb: 0.9, tw: 1.3, fl: 0.15, up: 0.12, dr: 0, ang: [40, 85], gn: 1.6 }, 1.5),
+ // needs a needle-card path in trees.js to read as a pine: here only the habit (straight lean, short drooping whorl limbs, dense twigs) is right
+ 'Leaning pine': () =>
+  mk('Alder', 16, 0.5, 1.6, 24, [[0, 0, 0], [0.5, 4, 0], [1.4, 8, 0.2], [2.6, 12, 0], [3.6, 15.4, 0]], [
+   [0, 0.45, [[2.6, 0.8, 0.4], [4.8, 0.2, 0.4]]],
+   [0, 0.6, [[-2, 1, -0.4], [-4, 0.4, -0.6]]],
+   [0, 0.75, [[2, 0.6, -0.6], [3.8, 0, -0.6]]],
+   [0, 0.88, [[-1.4, 0.8, 0.3], [-2.6, 0.5, 0.3]]]
+  ], null, { sb: 1.1, tw: 2.2, fl: 0.45, up: 0, dr: 0.12, ang: [60, 88], gn: 0.6 })
 };
