@@ -207,7 +207,7 @@ export function buildShore(T) {
     (1 - 0.8 * sstep(-0.1, 0.6, n2(x * 0.4 - 44, z * 0.4))),
    c0 = 0.75 + 0.25 * n2(x * 0.2 + 9, z * 0.2 - 3),
    t = (sb - c0) / (sb > c0 ? 1.6 : 0.35),
-   lip = lh * 1.3 * (sb > c0 ? Math.max(0, 1 - t) ** 2 : Math.max(0, 1 - (-t) ** 2.5)); // drift crest: long windward slope, sharp crest, convex cornice lip dropping to the water
+   lip = lh * 1.3 * (sb > c0 ? 0.5 + 0.5 * Math.cos(Math.PI * Math.min(1, t)) : Math.max(0, 1 - (-t) ** 2.5)); // drift crest: long windward slope, rounded crest (cosine, no cusp: the old (1 - t)^2 roof drew sawtooth peaks), convex cornice lip dropping to the water
   CS = sb < c0 ? sstep(0.15, 0.45, -t) * sstep(1.1, 0.85, -t) * sstep(0.05, 0.2, lh) : 0; // shade under the lip
   setHF(true);
   const hf = Hr(0, 0);
@@ -374,14 +374,17 @@ export function buildShore(T) {
    U = [],
    I = [];
   let M = 0;
+  const bad = new Uint8Array(K); // columns where the waterline jumps (pits behind the lip) or the strip climbs the bank top: no quad there, it stretched into flat dark shards over the snow
   for (let k = 0; k < K; k++) {
    const a = (k / K) * 6.283,
     e = E[k],
     rows = f(a, lakeLo(a));
    M = rows.length;
+   if (Math.abs(E[k + 1] - e) > 0.5 || Math.abs(E[(k + K - 1) % K] - e) > 0.5) bad[k] = 1;
    rows.forEach(([dd, dy, c]) => {
     const x = X(a, e + dd),
      z = Z(a, e + dd);
+    if (Ht(x, z) > 0.2) bad[k] = 1;
     P.push(x, Math.max(Ht(x, z), -0.83) + dy, z);
     C.push(...c);
     U.push(0.5 + x / 900, 0.5 - z / 900);
@@ -389,6 +392,7 @@ export function buildShore(T) {
   }
   for (let k = 0; k < K; k++)
    for (let j = 0; j < M - 1; j++) {
+    if (bad[k] || bad[(k + 1) % K]) continue;
     const p = k * M + j,
      q = ((k + 1) % K) * M + j;
     I.push(p, q, p + 1, p + 1, q, q + 1);
@@ -516,8 +520,9 @@ export function buildShore(T) {
    const tn = n2(u * 3 + 3, v * 3) * 0.6 + n2(u * 9, v * 9 - 8) * 0.4,
     dk = kd[o] / 255,
     bb = sstep(0.8, 0.92, n2(u * 170, v * 170)) * 0.5 + sstep(0.9, 0.97, n2(u * 420 + 7, v * 420)) * 0.35;
-   let c = L(L(L([40 + 4 * tn, 46 + 4 * tn, 51 + 4 * tn], [150, 158, 166], bb), [200, 207, 215], dk), [44, 50, 54], rim * 0.75),
-    ro = 0.1 + 0.03 * n2(u * 40, v * 40) + 0.3 * bb + 0.45 * dk;
+   const fv2 = sstep(0.45, 0.8, n2(u * 13 + 4, v * 13 - 2) * 0.6 + n2(u * 41, v * 41 + 6) * 0.4) * 0.45; // grey frost veils drifting over the black ice
+   let c = L(L(L(L([36 + 9 * tn, 44 + 9 * tn, 50 + 8 * tn], [92, 102, 112], fv2), [150, 158, 166], bb), [200, 207, 215], dk), [44, 50, 54], rim * 0.75),
+    ro = 0.1 + 0.03 * n2(u * 40, v * 40) + 0.3 * bb + 0.45 * dk + 0.25 * fv2;
    ro += (0.4 - ro) * rim;
    // drifted snow, world-space: domain-warped, wind-stretched (2:1) soft patches with ~2 m soft edges (.52 rad, as the terrain drifts); more toward the bank and with more ice; piled against slab edges
    const ru = u * cw + v * sw,
@@ -531,9 +536,19 @@ export function buildShore(T) {
    const sn = Math.max(sstep(tt - 0.05, tt + 0.3, dr), es * (1 - 0.8 * rim) * (0.45 + 0.55 * sk) * sstep(-0.6, 0.3, n2(pu * 9 + 3, pv * 27)));
    c = L(c, [214 + g, 220 + g, 228 + g], sn * (0.7 + 0.3 * sk));
    ro += (0.85 - ro) * sn;
+   // shore shelf: ice grown on the bank is thick, grey-white and snow-dusted (0.8-3 m wide), ended by a tide crack (dark core, white frost either side) that follows the bank, as in real lake photos
+   const shw = (0.8 + 2.2 * sstep(-0.3, 0.6, we(a, 5, 17))) / e,
+    qt = 1 - dl - shw,
+    sf = sstep(qt, qt + shw * 0.5, q) * sstep(1 - dl + 0.002, 1 - dl - 0.004, q),
+    dt = Math.abs(q - qt) * e,
+    tk = (1 - sstep(0.02, 0.1, dt)) * sstep(0.12, 0.35, n2(a * 9, 3.3) * 0.5 + 0.5 + n2(u * 60, v * 60) * 0.2),
+    fr = (1 - sstep(0.1, 0.34, dt)) * (1 - tk) * sstep(0.1, 0.5, n2(a * 14 + 9, 1.7) * 0.5 + 0.5);
+   c = L(c, [172 + g, 180 + g, 190 + g], sf * (0.55 + 0.35 * sk) * (1 - sn * 0.5));
+   c = L(L(c, [190, 198, 208], fr * 0.6), [14, 18, 22], tk * 0.85);
+   ro += (0.55 - ro) * sf * (1 - tk) + (0.5 - ro) * fr;
    ci.data.set([...c, 255 * al], o);
    cr.data.set([0, ro * 255, 0, 255], o);
-   HI[j * N + i] = al * (0.07 - 0.035 * rim + dk * 0.04) + sn * (0.1 + 0.05 * sk) + n2(u * 420, v * 420) * 0.003; // m: slabs ~7 cm with a sagging wet rim, raised ridges, snow piled on them, dm grain
+   HI[j * N + i] = al * (0.07 - 0.035 * rim + dk * 0.04 + sf * 0.03 - tk * 0.03) + sn * (0.1 + 0.05 * sk) + n2(u * 420, v * 420) * 0.003; // m: slabs ~7 cm with a sagging wet rim, raised ridges, snow piled on them, dm grain
   }
  C.forEach((c, m) => c.getContext('2d').putImageData([ci, cr][m], 0, 0));
  const [tx, rx] = C.map(c => new THREE.CanvasTexture(c));
