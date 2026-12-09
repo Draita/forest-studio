@@ -182,38 +182,63 @@ function rvTex(THREE, n2, L, ae, rocks) {
    fz = sstep(0.3, 0.55, n2(s / 70 + 11, 5) * 0.8 + n2(s / 23, 2) * 0.3),
    rif = sstep(0.5, 0.75, n2(s / 18 + 40, 3)),
    swL = (0.35 + 1.1 * (0.5 + 0.5 * n2(s / 45 + 3, 1)) + 0.5 * n2(s / 2.6, 4) + 0.2 * n2(s / 0.9, 9)) * (1 - 0.5 * rif) + fz * ae * 2,
-   swR = (0.35 + 1.1 * (0.5 + 0.5 * n2(s / 45 + 83, 1)) + 0.5 * n2(s / 2.6, 14) + 0.2 * n2(s / 0.9, 19)) * (1 - 0.5 * rif) + fz * ae * 2;
+   swR = (0.35 + 1.1 * (0.5 + 0.5 * n2(s / 45 + 83, 1)) + 0.5 * n2(s / 2.6, 14) + 0.2 * n2(s / 0.9, 19)) * (1 - 0.5 * rif) + fz * ae * 2,
+   wan = 0.3 * n2(s / 9, 21); // the current wanders sideways, so the streaks bend with it
   for (let i = 0; i < W; i++) {
    const c = ((i + 0.5) / W) * 2 - 1,
     x = c * ae,
     bd = (1 - Math.abs(c)) * ae,
-    sw = (c < 0 ? swL : swR) + 0.15 * n2(s * 1.7, bd * 2),
-    m = sstep(sw + 0.08, sw - 0.08, bd),
-    rim = m * (1 - sstep(sw - 0.35, sw - 0.1, bd)),
+    sw = (c < 0 ? swL : swR) + 0.15 * n2(s * 1.7, bd * 2) + 0.07 * n2(s * 6 + 3, bd * 7),
+    d = bd - sw,
+    m = sstep(sw + 0.06, sw - 0.06, bd),
     p = j * W + i,
     o = p * 4,
     wk = WK[p],
     calm = CA[p],
+    xw = x + wan + 0.12 * n2(s / 3, x * 0.8 + 5),
+    // flow streaks: three anisotropic octaves, long along the current and narrow across it (the capillary one only shows where the water is fast)
+    st1 = n2(s / 1.6, xw / 0.09),
+    st2 = n2(s / 0.55 + 13, xw / 0.05),
+    st3 = n2(s / 0.25 + 31, xw / 0.028),
+    amp = (0.35 + 0.65 * sstep(0.2, 1.8, d)) * (1 + 1.6 * rif) * (1 - 0.7 * calm),
+    rp = 0.5 * st1 + 0.3 * st2 + 0.2 * st3,
+    fn = n2(s / 1.1 + 70, xw / 0.22) * 0.6 + n2(s / 0.35, xw / 0.07) * 0.4,
+    // foam: lacy in riffles and wakes, a faint line where the current meets the ice
+    fo = Math.min(1, rif * sstep(0.1, 0.55, fn) * 0.85 + wk * sstep(-0.2, 0.5, fn) * 0.9 + sstep(0.7, 0.1, d) * sstep(0.5, 0.8, n2(s / 2.2 + 90, x / 0.3)) * 0.45 * (1 - fz)) * (1 - m),
+    // slush and frazil pans drifting in the slack water beside the shelf
+    sl = (1 - m) * sstep(0.1, 0.7, n2(s / 0.8 + 120, x / 0.6)) * sstep(1.1, 0.1, d) * (1 - rif) * 0.7,
     sh = Math.exp(-bd / 0.9) * (0.35 + 0.3 * n2(s / 5, 3)),
-    sn = sstep(sw - 0.25, sw - 0.6, bd) * (0.92 - 0.25 * sstep(0.3, 0.8, n2(s * 1.3, bd * 3))) * (1 - fz * 0.55 * sstep(0.1, 0.5, n2(s / 3, x / 1.2 + 4))),
-    amp = (0.35 + 0.65 * sstep(0.2, 1.8, bd - sw)) * (1 + 1.6 * rif) * (1 - 0.7 * calm),
-    rp = n2(s / 2.2, x / 0.35) * 0.5 + n2(s / 0.9 + 17, x / 0.15) * 0.25 + n2(s / 6, x / 0.8) * 0.25,
+    thin = m * (1 - sstep(sw - 0.3, sw - 0.08, bd)),
+    lip = m * sstep(sw - 0.09, sw - 0.03, bd) * (1 - sstep(sw - 0.03, sw + 0.02, bd)),
+    crk = sstep(0.93, 0.99, 1 - Math.abs(n2(s * 1.3, x * 1.3 + 9))) * thin,
+    sn = sstep(sw - 0.25 - 0.15 * n2(s * 2.2, x * 3), sw - 0.6, bd) * (0.92 - 0.25 * sstep(0.3, 0.8, n2(s * 1.3, bd * 3))) * (1 - fz * 0.55 * sstep(0.1, 0.5, n2(s / 3, x / 1.2 + 4))),
     ti = n2(s * 2, x * 3) * 6,
     g = n2(s * 6, x * 12) * 3,
+    wb = 1 + 0.5 * (st1 * 0.6 + st2 * 0.4) * (1 - m),
     k = sh * 0.6 * (1 - m);
-   let R = 11 + 5 * rp * amp + 15 * wk,
-    G = 19 + 5 * rp * amp + 18 * wk,
-    B = 23 + 5 * rp * amp + 20 * wk;
+   // open water: near-black teal-brown that streaks lighter and darker along the flow, silty at the edge
+   let R = 11 * wb + 15 * wk,
+    G = 19 * wb + 18 * wk,
+    B = 22 * wb + 20 * wk;
    R += (44 - R) * k;
    G += (46 - G) * k;
    B += (40 - B) * k;
-   // shelf: blue-grey ice under snow, glassy rim
+   R += (118 - R) * sl;
+   G += (130 - G) * sl;
+   B += (136 - B) * sl;
+   R += (158 - R) * fo;
+   G += (166 - G) * fo;
+   B += (168 - B) * fo;
+   // shelf: blue-grey ice under snow, a dark glassy rim with hairline cracks and a frosty lip
    R += (60 + ti - R) * m;
    G += (72 + ti - G) * m;
    B += (80 + ti - B) * m;
-   R += (96 - R) * rim * 0.7;
-   G += (110 - G) * rim * 0.7;
-   B += (118 - B) * rim * 0.7;
+   R += (30 + 90 * crk - R) * thin;
+   G += (42 + 90 * crk - G) * thin;
+   B += (48 + 90 * crk - B) * thin;
+   R += (150 - R) * lip * 0.4;
+   G += (164 - G) * lip * 0.4;
+   B += (168 - B) * lip * 0.4;
    R += (SN[0] + g - R) * sn * m;
    G += (SN[1] + g - G) * sn * m;
    B += (SN[2] + g - B) * sn * m;
@@ -221,12 +246,13 @@ function rvTex(THREE, n2, L, ae, rocks) {
    ic.data[o + 1] = G;
    ic.data[o + 2] = B;
    ic.data[o + 3] = 255;
-   let ro = 0.045 + 0.05 * rif + 0.08 * wk + 0.03 * Math.abs(rp) * amp;
+   let ro = 0.04 + 0.05 * rif + 0.08 * wk + 0.03 * Math.abs(st3) * amp;
+   ro += (0.7 - ro) * Math.max(fo, sl);
    ro = ro * (1 - m) + (0.85 * sn + 0.25 * (1 - sn)) * m;
-   ro += (0.2 - ro) * rim * 0.6;
+   ro += (0.08 - ro) * thin * (1 - sn);
    ir.data[o + 1] = ro * 255;
    ir.data[o + 3] = 255;
-   HI[p] = m * (0.05 + 0.02 * n2(s * 3, x * 5) + sn * 0.015 * n2(s * 9, x * 18)) + (1 - m) * (rp * 0.008 * amp + wk * 0.015) - rim * 0.01;
+   HI[p] = m * (0.05 - 0.03 * thin + 0.02 * n2(s * 3, x * 5) + sn * 0.015 * n2(s * 9, x * 18)) + (1 - m) * ((rp * 0.012 + rif * n2(s / 0.8 + 50, xw / 0.35) * 0.03) * amp + wk * 0.015 + (fo + sl) * 0.012 * st3);
   }
  }
  for (let j = 0; j < Hh; j++)
@@ -340,10 +366,11 @@ export const GT = {
    const L = s.n, FAR = [1.3, 2.4, 4.2, 5.4, 6.6, 7.6, 8.6].map(o => o + s.ex), M = 1 + 2 * (6 + FAR.length), P = new Float32Array(L * M * 3), C = new Float32Array(L * M * 3), U = new Float32Array(L * M * 2), I = new Uint32Array((L - 1) * (M - 1) * 6);
    for (let i = 0; i < L; i++) {
     const nx = -s.tz[i], nz = s.tx[i], a = s.w[i] / 2, bed = s.bed[i], at = (o, sg) => [s.x[i] + nx * o * sg, s.z[i] + nz * o * sg];
-    const side = sg => { const [tx, tz] = at(a + 2.6, sg), top = Math.max(H(tx, tz), bed + .3), rows = [[a * .5, bed + .02, 0], [a + .1, bed + .04, 1], [a + .38, bed + .5 * (top - bed), 1], [a - .12, top - .1, 1], [a + .12, top + .04, 0], [a + .55, top + .075, 0]]; // bed, toe, undercut wall, cornice tip (overhangs the ice edge), roll, crest
-     for (const o of FAR) { const [x, z] = at(o, sg), g = Hg(x, z), f = H(x, z); rows.push([o, g + (f - g) * (1 - sstep(4 + s.ex, 8.6 + s.ex, o)) + .01, 0]); } return rows; };
-    const R = side(-1).reverse().map(([o, y, t]) => [-o, y, t]).concat([[0, bed, 1]], side(1));
-    R.forEach(([o, y, t], j) => { const [x, z] = at(o, 1), q = (i * M + j) * 3, hh = y - bed, kk = sstep(.08, .3, hh), ps = sstep(.1, .5, n2(i / 6, o * .7 + 9) + .25 * n2(i / 1.7, o * 2)), col = t ? [.1, .085, .07].map((v, d) => v + kk * [.13, .08, .06][d] + (([.5, .56, .66][d] - v - kk * [.13, .08, .06][d]) * ps * kk * .8)) : tCol(x, z, y); P.set([x, y, z], q); C.set(col, q); U.set([.5 + x / 900, .5 - z / 900], (i * M + j) * 2); });
+    const side = sg => { const [tx, tz] = at(a + 2.6, sg), top = Math.max(H(tx, tz), bed + .3), rows = [[a * .5, bed + .02, 0], [a + .1, bed + .04, 1], [a + .38, bed + .5 * (top - bed), 1], [a - .12 - .3 * sstep(.35, .75, n2(i / 7 + sg * 30, 4)), top - .1, 1], [a + .12, top + .04, 0], [a + .55, top + .075, 0]]; // bed, toe, undercut wall, cornice tip (overhangs the ice edge), roll, crest
+     /* uv unrolls the wall: u = arc length out from the channel, so the snow texture is not smeared down the steep face (it fades back to the true offset out on the flat) */ let ar = 0, po = 0, py = bed; rows.forEach(r => { ar += Math.hypot(r[0] - po, r[1] - py); po = r[0]; py = r[1]; r.push(ar); }); const dl = ar - (a + .55);
+     for (const o of FAR) { const [x, z] = at(o, sg), g = Hg(x, z), f = H(x, z); rows.push([o, g + (f - g) * (1 - sstep(4 + s.ex, 8.6 + s.ex, o)) + .01, 0, o + dl * (1 - Math.min(1, Math.max(0, (o - a - .55) / (8.6 + s.ex - a - .55))))]); } return rows; };
+    const R = side(-1).reverse().map(([o, y, t, u]) => [-o, y, t, -u]).concat([[0, bed, 1, 0]], side(1));
+    R.forEach(([o, y, t, u], j) => { const [x, z] = at(o, 1), [ux, uz] = at(u, 1), q = (i * M + j) * 3, hh = y - bed, kk = sstep(.08, .3, hh), ps = sstep(.1, .5, n2(i / 6, o * .7 + 9) + .25 * n2(i / 1.7, o * 2)), col = t ? [.1, .085, .07].map((v, d) => v + kk * [.13, .08, .06][d] + (([.5, .56, .66][d] - v - kk * [.13, .08, .06][d]) * ps * kk * .8)) : tCol(x, z, y); P.set([x, y, z], q); C.set(col, q); U.set([.5 + ux / 900, .5 - uz / 900], (i * M + j) * 2); });
    }
    for (let i = 0, n = 0; i < L - 1; i++) for (let j = 0; j < M - 1; j++) { const A = i * M + j, B = (i + 1) * M + j; I.set([A, A + 1, B, B, A + 1, B + 1], n); n += 6; }
    const g = new TH.BufferGeometry(); g.setAttribute('position', new TH.BufferAttribute(P, 3)); g.setAttribute('color', new TH.BufferAttribute(C, 3)); g.setAttribute('uv', new TH.BufferAttribute(U, 2)); g.setIndex(new TH.BufferAttribute(I, 1)); g.computeVertexNormals();
@@ -353,7 +380,7 @@ export const GT = {
    for (let i = 0; i < L; i++) { const e = s.w[i] / 2 + (s.open ? .35 : .05); for (let j = 0; j < K; j++) { const u = j / (K - 1), o = (u * 2 - 1) * e; IP.set([s.x[i] - s.tz[i] * o, s.bed[i] + (s.open ? .75 : .09), s.z[i] + s.tx[i] * o], (i * K + j) * 3); IU.set([u, i / (L - 1)], (i * K + j) * 2); } }
    for (let i = 0, n = 0; i < L - 1; i++) for (let j = 0; j < K - 1; j++) { const A = i * K + j, B = (i + 1) * K + j; II.set([A, A + 1, B, B, A + 1, B + 1], n); n += 6; }
    const ig = new TH.BufferGeometry(); ig.setAttribute('position', new TH.BufferAttribute(IP, 3)); ig.setAttribute('uv', new TH.BufferAttribute(IU, 2)); ig.setIndex(new TH.BufferAttribute(II, 1)); ig.computeVertexNormals();
-   const im = new TH.Mesh(ig, s.open ? new TH.MeshPhysicalMaterial({ map: tx, roughnessMap: rx, roughness: 1, metalness: 0, ior: 1.33, normalMap: nx, normalScale: new TH.Vector2(.8, .8), polygonOffset: true, polygonOffsetFactor: -2 }) : new TH.MeshPhysicalMaterial({ map: tx, roughnessMap: rx, roughness: 1, ior: 1.31, normalMap: nx, normalScale: new TH.Vector2(1, 1), polygonOffset: true, polygonOffsetFactor: -2 })); im.receiveShadow = true; group.add(im);
+   const im = new TH.Mesh(ig, s.open ? new TH.MeshPhysicalMaterial({ map: tx, roughnessMap: rx, roughness: 1, metalness: 0, ior: 1.33, normalMap: nx, normalScale: new TH.Vector2(2, 2), polygonOffset: true, polygonOffsetFactor: -2 }) : new TH.MeshPhysicalMaterial({ map: tx, roughnessMap: rx, roughness: 1, ior: 1.31, normalMap: nx, normalScale: new TH.Vector2(1, 1), polygonOffset: true, polygonOffsetFactor: -2 })); im.receiveShadow = true; group.add(im);
    if (rocks.length) { const rm = new TH.Mesh(rvRockGeo(TH, rocks, s, n2, s.open ? .75 : .09), snow); rm.castShadow = rm.receiveShadow = true; group.add(rm); }
   });
   ST.on = true;
