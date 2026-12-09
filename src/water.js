@@ -1173,17 +1173,6 @@ function lkSheet(y, B) {
     fp = kd[o + 1] / 255,
     bb = sstep(0.72, 0.9, n2(x * 3, z * 3)) * sstep(0.2, 0.6, n2(x / 12 + 20, z / 12)) * 0.35,
     fr = sstep(0.15, 0.7, n2(x / 4.5 + 31, z / 4.5 - 17) * 0.75 + n2(x / 1.4 - 5, z / 1.4) * 0.25);
-   let c = L(
-     L(
-      L(L([46 + 72 * wh, 52 + 74 * wh, 56 + 76 * wh], [96, 102, 108], fr * 0.3), [150, 158, 166], Math.max(fp * 0.55, bb) * (1 - wh)),
-      [14, 17, 19],
-      dk * (0.75 + 0.25 * wh)
-     ),
-     [88, 94, 98],
-     rim * 0.6
-    ),
-    ro = 0.11 + 0.03 * n2(x * 1.5, z * 1.5) + 0.25 * wh + 0.35 * fr * (0.4 + 0.6 * wh) + 0.15 * dk;
-   ro += (0.4 - ro) * rim;
    // snow from the brush's Snow on ice: wind-stretched (3:1, .52 rad like the terrain drifts) domain-warped fields, soft edges thinning to a streaky dusting
    const ru = x * cw + z * sw,
     rv = z * cw - x * sw,
@@ -1194,6 +1183,17 @@ function lkSheet(y, B) {
     sk = sstep(-0.3, 0.7, n2(pu / 1.4 + 17, pv / 0.33)),
     g = n2(pu, pv / 0.4) * 6;
    const sn = Math.max(sstep(tt, tt + 0.2, dr) * (0.8 + 0.2 * sk), sstep(tt - 0.22, tt + 0.02, dr) * (0.08 + 0.3 * sk) * sstep(0, 0.15, sv));
+   let c = L(
+     L(
+      L(L([46 + 72 * wh, 52 + 74 * wh, 56 + 76 * wh], [96, 102, 108], fr * 0.3), [150, 158, 166], Math.max(fp * 0.55, bb) * (1 - wh)),
+      [14, 17, 19],
+      dk * (0.75 + 0.25 * wh) * (1 - sstep(0.1, 0.45, sn)) /* snow buries cracks: no dark lines through the cover */
+     ),
+     [88, 94, 98],
+     rim * 0.6
+    ),
+    ro = 0.11 + 0.03 * n2(x * 1.5, z * 1.5) + 0.25 * wh + 0.35 * fr * (0.4 + 0.6 * wh) + 0.15 * dk;
+   ro += (0.4 - ro) * rim;
    c = L(L(c, [240, 243, 247], dk * sstep(0.05, 0.3, sn) * (1 - sstep(0.6, 0.9, sn)) * 0.8), [236 + g, 239 + g, 244 + g], sn);
    ro += (0.85 - ro) * sn;
    ci.data.set([...c, 255 * al], o);
