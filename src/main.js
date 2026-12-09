@@ -778,14 +778,23 @@ function lodRec(L, cp) {
 // o: k = distance scale, raster only (the trace gets level 0), C = instance colours, lod = simplifier, mats = per-level material override, tb = card material to prefilter for far trace instances,
 // vox = voxel stand-in level 3 (a geometry getter, or true: this part just drops out there)
 export function lodInst(par, geo, mat, M, thin, o) {
- const ms = (o?.vox?.call ? [...LODK, 0] : LODK).map((_, l) => {
-   const im = new THREE.InstancedMesh(geo, l > 2 ? VOXM : (o?.mats?.[l] ?? mat), M.length);
+ /* a rebuilt layer takes back its old InstancedMeshes (same geometry, material and level set, room for the new count) instead of making ~230 new ones: new meshes cost ~100 ms of render-object setup in the next frame */
+ const pool = par.userData.pool,
+  key = geo.id + '|' + mat.id + '|' + (o?.mats ?? []).map(m => m.id) + (o?.vox?.call ? 'v' : ''),
+  old = pool?.get(key);
+ let ms = old?.every(m => m.instanceMatrix.count >= M.length) && old;
+ if (ms) {
+  pool.delete(key);
+  ms.forEach(m => par.add(m));
+ } else
+  ms = (o?.vox?.call ? [...LODK, 0] : LODK).map((_, l) => {
+   const im = new THREE.InstancedMesh(geo, l > 2 ? VOXM : (o?.mats?.[l] ?? mat), pool ? Math.ceil(M.length * 1.25) + 4 : M.length); /* spare room: painting grows a layer */
    im.receiveShadow = true;
    im.castShadow = l < 2; /* forest-studio: the sun shadow box is +-60 m, so far levels never fill it */
    par.add(im);
    return im;
-  }),
-  L = { ms, M, par, geo, mat, thin, G: [geo], ...o };
+  });
+ const L = { ms, M, par, geo, mat, thin, G: [geo], key, ...o };
  ms[0].userData.lod = L;
  lodRec(L, null);
  lodKey = ''; // re-bucket from the view on the next frame: a new build otherwise stays all level 0 until the camera moves
@@ -1227,7 +1236,9 @@ let SCM,
  LITM,
  LTRM,
  SPRM;
-function wellGeo(W, con, k, seed, inv, dk0 = 1) {
+/* a generator so the layer rebuild can run it in time slices (it yields at every tree once past the deadline WD); wellGeo runs it to the end */
+let WD = Infinity;
+function* wellGen(W, con, k, seed, inv, dk0 = 1) {
  const r = mul(seed),
   S_ = [],
   L = [],
@@ -1238,6 +1249,7 @@ function wellGeo(W, con, k, seed, inv, dk0 = 1) {
   SG = 40,
   C = new THREE.Color();
  for (const [x, z, cr, h] of W) {
+  if (performance.now() > WD) yield;
   const Rw = con ? Math.min(Math.max(cr * 0.55, 0.7), 4) : Math.min(Math.max(cr * 0.25, h * 0.06, 0.6), 2.2),
    rt = h / (con ? 70 : 60),
    hg = (con ? 0.45 * Math.min(1, 0.25 + Rw * 0.3) : 0.05) * k * (0.7 + r() * 0.6),
@@ -1484,6 +1496,7 @@ function wellGeo(W, con, k, seed, inv, dk0 = 1) {
   L.push(twig([px, pz], len * 0.4, 0.003));
  };
  for (const t of TS) {
+  if (performance.now() > WD) yield;
   const A = Math.min(4, t.R / 1.5),
    dk = Math.hypot(t.x - pcam.position.x, t.z - pcam.position.z) < 50 ? 1 : dk0 * dk0; /* forest-studio: big scenes keep full litter near the camera only */
   // conifer: shed needles and twigs heaped right around the trunk, inside the well where the crown kept the snow off (the drop() scatter leaves the trunk itself clear)
@@ -1555,6 +1568,13 @@ function wellGeo(W, con, k, seed, inv, dk0 = 1) {
  SPRM ??= new THREE.MeshStandardMaterial({ map: needleTex(), alphaTest: 0.5, side: THREE.DoubleSide, vertexColors: true, roughness: 0.85 });
  return out;
 }
+function wellGeo(...a) {
+ WD = Infinity;
+ const it = wellGen(...a);
+ let s;
+ while (!(s = it.next()).done);
+ return s.value;
+}
 // snowN slopes box-filtered to 256² (1.2 cm, its ripples without the aliasing grains) for baking into footprint patch normals: [-du, -dv] tilt per texel
 let SNL;
 const snowSlope = () =>
@@ -1572,6 +1592,14 @@ const snowSlope = () =>
    }
   return o;
  })());
+// a layer's bark / leaf material survives its rebuilds while its settings are unchanged (the meshes taken back by lodInst keep it, and the renderer keeps its compiled state)
+const layerMat = (o, name, Cls, opts) => {
+ const k = Object.entries(opts)
+   .map(([n, v]) => n + (v?.isTexture ? v.uuid : v?.isVector2 ? v.x + ',' + v.y : v?.isColor ? v.getHex() : v && typeof v === 'object' ? JSON.stringify(v) : v))
+   .join(),
+  c = (o.userData.mc ??= {});
+ return (c[name]?.k === k ? c[name] : (c[name] = { k, m: new Cls(opts) })).m;
+};
 const builders = {
  trees(o, p) {
   const hw = (REAL[p.preset] ?? 12) * p.scale,
@@ -1615,7 +1643,8 @@ const builders = {
   if (!N) return;
   windG(G, bc, p.snow ?? 0.5); // nature details: wind plastering
   const bt = scanBark(p.preset.split(' ')[0]) || barkTex(p.preset.split(' ')[0]),
-   bark = new THREE.MeshStandardMaterial({
+   bark = layerMat(o, 'bark', THREE.MeshStandardMaterial, {
+    userData: { layer: 1 },
     vertexColors: true,
     roughness: 0.95,
     map: bt.c,
@@ -1627,8 +1656,8 @@ const builders = {
   ['map', 'normalMap', 'roughnessMap'].forEach(ch => TEX.bark[ch]?.repeat.set(2, 1.5)); // branch uv v is metric (square texels), not 0..1 per section
   const leaf =
     p.leaves &&
-    new THREE.MeshPhysicalMaterial({
-     userData: { leaf: /^(Pine|Spruce|Fir)/.test(p.preset) },
+    layerMat(o, 'leaf', THREE.MeshPhysicalMaterial, {
+     userData: { leaf: /^(Pine|Spruce|Fir)/.test(p.preset), layer: 1 },
      color: p.leaf,
      map: G[0].map,
      ...(G[0].map?.userData.nor && { normalMap: G[0].map.userData.nor, normalScale: new THREE.Vector2(0.8, 0.8) }),
@@ -2356,11 +2385,14 @@ const clear = (o, kind = o.userData.kind) =>
   o.remove(c);
   if (c.userData.sub) return clear(c, 'trees');
   if ((['model', 'person', 'group'].includes(kind) && !c.userData.patch) || !c.material) return;
-  for (const k in c.material) {
-   const t = c.material[k];
-   t?.isTexture && t.userData.own && t.dispose();
+  if (kind !== 'trees' || c.material.userData.layer) {
+   /* a trees layer disposes only its own bark and leaf materials: twig, snow, well and prop materials are shared module caches, and disposing one makes every layer using it recompile */
+   for (const k in c.material) {
+    const t = c.material[k];
+    t?.isTexture && t.userData.own && t.dispose();
+   }
+   c.material.dispose();
   }
-  c.material.dispose();
   if (kind !== 'trees' || c.userData.well) c.geometry.dispose(); /* forest-studio: a layer's well/litter geometry is its own (the old code leaked it on delete) */
  });
 // tree / prop geometry caches, bounded: past the high-water mark the oldest entries no mesh in the scene uses are dropped and their geometry (and LOD twins) freed
@@ -2400,10 +2432,22 @@ function trimCaches() {
  trimHi = treeCache.size + propC.size + 60; // everything left is in use: wait for real growth before the next scene walk
 }
 export function build(o) {
+ const old = lazyW() ? o.children.filter(c => c.userData.well) : []; /* the old wells stay until the sliced rebuild replaces them */
+ old.forEach(c => o.remove(c));
+ const pool = (o.userData.pool = o.userData.kind === 'trees' ? new Map() : null);
+ pool && o.children.slice().forEach(c => c.userData.lod?.key && (pool.set(c.userData.lod.key, c.userData.lod.ms), c.userData.lod.ms.forEach(m => o.remove(m))));
  clear(o);
  o.updateMatrixWorld(true);
  tameP(o.userData.kind, o.userData.p);
  builders[o.userData.kind](o, o.userData.p);
+ old.forEach(c => (WJ.has(o) ? o.add(c) : c.geometry.dispose()));
+ if (pool) {
+  const used = new Set(o.children.map(c => c.material)),
+   tmp = new THREE.Group();
+  pool.forEach(ms => ms.forEach(m => used.has(m.material) || tmp.add(m))); /* meshes nobody took back: free their own materials */
+  clear(tmp, 'trees');
+  o.userData.pool = null;
+ }
  lodP = null;
  dirty('scene');
  lifeQ();
@@ -2538,22 +2582,55 @@ const sceneTrees = () => {
 };
 const debrisK = () => Math.max(0.4, Math.min(1, Math.sqrt(900 / Math.max(sceneTrees(), 1))));
 // tree wells + litter (wellGeo); with the layer's wells off, conifer stands still get a faint well while Under trees is on
-function wells(o) {
- const p = o.userData.wp,
-  W = o.userData.W;
+// while a brush stroke is held (and in its closing rebuild) a layer keeps its old wells and the new ones are made in 6 ms slices once the stroke is over: the wells of a 350-tree layer cost ~600 ms per rebuild
+const WJ = new Map(),
+ WW = [];
+let WT = 0;
+const lazyW = () => tool?.type === 'paint' && (tool.on || tool.fin);
+function wellPump() {
+ clearTimeout(WT);
+ if (lazyW()) return;
+ if (!WJ.size) return WW.splice(0).forEach(f => f());
+ WT = setTimeout(() => {
+  WD = performance.now() + 6;
+  for (const [o, j] of WJ) {
+   if (!o.parent) WJ.delete(o);
+   else {
+    const r = j.it.next();
+    if (r.done) {
+     WJ.delete(o);
+     putWells(o, r.value);
+     dirty('scene');
+    }
+   }
+   if (performance.now() > WD) break;
+  }
+  wellPump();
+ });
+}
+const wellsIdle = () => WJ.size && new Promise(r => (WW.push(r), wellPump()));
+const putWells = (o, G) => {
  o.children
   .filter(c => c.userData.well)
   .forEach(c => {
    o.remove(c);
    c.geometry.dispose();
   });
- const k = (p.well ?? 1) || (CON(p) ? 0.35 * NAT().un : 0);
- if (!W?.length || !k) return;
- o.updateMatrixWorld(true);
- wellGeo(W, CON(p), k, p.seed * 31 + 3, o.matrixWorld.clone().invert(), debrisK()).forEach(
+ G?.forEach(
   (g, i) =>
    g && o.add(Object.assign(new THREE.Mesh(g, [WELLM, LITM, LTRM, SPRM][i]), { castShadow: i === 1 || i === 3, receiveShadow: true, userData: { well: 1 } }))
  );
+};
+function wells(o) {
+ const p = o.userData.wp,
+  W = o.userData.W,
+  k = (p.well ?? 1) || (CON(p) ? 0.35 * NAT().un : 0);
+ WJ.delete(o);
+ if (!W?.length || !k) return putWells(o);
+ o.updateMatrixWorld(true);
+ const a = [W, CON(p), k, p.seed * 31 + 3, o.matrixWorld.clone().invert(), debrisK()];
+ if (lazyW()) WJ.set(o, { it: wellGen(...a) });
+ else putWells(o, wellGeo(...a));
 }
 // wind plastering: wet snow stuck to the windward side (WIND, as H()'s drifts) of trunks and limbs, rime brightening the windward sprays; baked into the shared tree geometry's
 // vertex colours from a pristine copy (raster and path tracer alike). Snow drives the plaster, fog the rime
@@ -2714,7 +2791,7 @@ function buildLife() {
 }
 export const lifeQ = () => {
  clearTimeout(lifeT);
- lifeT = setTimeout(buildLife, 400);
+ lifeT = setTimeout(() => (lazyW() ? lifeQ() : buildLife()), 400); /* not while a brush stroke is held: it would rebuild the tracks and plants under every pause */
 };
 // on commit / undo: re-well, re-plaster or rebuild only what the changed settings touch
 export function natSync() {
@@ -3011,7 +3088,7 @@ const cardMats = on => {
 /* setScene calls run one after another: two overlapping builds mutated cards and LOD under each other */
 let PTQ = Promise.resolve();
 const ptScene = () =>
- (PTQ = PTQ.catch(() => {}).then(() => {
+ (PTQ = PTQ.catch(() => {}).then(wellsIdle).then(() => {
   applyLOD(pcam);
   cardMats(true);
   return pt.setScene(scene, pcam);
@@ -5055,6 +5132,7 @@ function brushAt(v) {
 function strokeEnd() {
  clearTimeout(tool.pt);
  tool.pt = null;
+ tool.fin = true;
  tool.dirty.forEach(build);
  tool.dirty.clear();
  objs.children
@@ -5066,6 +5144,8 @@ function strokeEnd() {
  if (tool.target) select(tool.target);
  outline();
  commit();
+ tool.fin = false;
+ wellPump();
 }
 // sculpt: raise / lower / smooth / flatten the grid offsets under the brush, applied every frame while held
 function sculptStart(g) {
@@ -6008,13 +6088,18 @@ const canvasThumb = (w = 320, ms = 1000) =>
   wake = performance.now();
   const cb = () => {
    clearTimeout(to);
-   try {
-    const c = cvs(w, Math.max(1, ((w * canvas.height) / canvas.width) | 0));
-    c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height);
-    r(c.toDataURL('image/jpeg', 0.72));
-   } catch {
-    r(null);
-   }
+   /* createImageBitmap + convertToBlob: drawImage / toDataURL on the WebGPU canvas stall the main thread for 150-800 ms waiting for the GPU readback */
+   const h = Math.max(1, ((w * canvas.height) / canvas.width) | 0);
+   createImageBitmap(canvas, { resizeWidth: w, resizeHeight: h, resizeQuality: 'medium' })
+    .then(async b => {
+     const c = new OffscreenCanvas(w, h);
+     c.getContext('2d').drawImage(b, 0, 0);
+     b.close();
+     const f = new FileReader();
+     f.onload = () => r(f.result);
+     f.readAsDataURL(await c.convertToBlob({ type: 'image/jpeg', quality: 0.72 }));
+    })
+    .catch(() => r(null));
   };
   thumbCb = cb;
  });
