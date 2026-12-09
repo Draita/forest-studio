@@ -99,7 +99,7 @@ const fogBoxes = [0].map(() => {
 export const flakeMat = new THREE.MeshStandardMaterial({
  color: '#ffffff',
  emissive: '#c8d0dc',
- emissiveIntensity: 0.35,
+ emissiveIntensity: 0.6,
  roughness: 0.9,
  transparent: true,
  opacity: 0.85,
@@ -113,7 +113,7 @@ export const flakeMat = new THREE.MeshStandardMaterial({
   for (let j = 0; j < N; j++)
    for (let i = 0; i < N; i++) {
     const d = Math.hypot(i - N / 2 + 0.5, j - N / 2 + 0.5) / (N / 2);
-    id.data.set([255, 255, 255, (255 * Math.exp(-d * d * 5) * (d < 1)) | 0], (j * N + i) * 4);
+    id.data.set([255, 255, 255, (255 * Math.exp(-d * d * 3.2) * (1 - d * d) ** 2 * (d < 1)) | 0], (j * N + i) * 4);
    }
   x.putImageData(id, 0, 0);
   const t = new THREE.CanvasTexture(c);
@@ -147,12 +147,15 @@ export function buildSnow() {
   cq = pcam.getWorldQuaternion(new THREE.Quaternion());
  for (let i = 0; i < F.count; i++) {
   const nr = i < F.count * 0.002,
-   /* a few near (.5-3 m) big soft out-of-focus flakes; the rest even in volume (d ∝ cbrt) */ d = nr
+   md = !nr && i < F.count * 0.07,
+   /* a few near (.5-3 m) big soft out-of-focus flakes, a thin band at 3-12 m (the flakes that read as flakes in photographs: 2-4 px, sharp enough to see); the rest even in volume (d ∝ cbrt) */ d = nr
     ? 0.5 + r() * 2.5
-    : Math.cbrt(27 + r() * (F.area ** 3 - 27));
+    : md
+     ? 3 + r() * 9
+     : Math.cbrt(27 + r() * (F.area ** 3 - 27));
   v.set((r() * 2 - 1) * d * th, (r() * 2 - 1) * d * tv, -d).applyMatrix4(pcam.matrixWorld);
   dd[i] = d;
-  const z = F.size * 0.55 * (0.25 + r() ** 2.5 * 1.35) * (nr ? 2.5 : d > F.area * 0.5 ? 0.7 : 1);
+  const z = F.size * 0.9 *(0.25 + r() ** 2.5 * 1.35) * (nr ? 2.5 : d > F.area * 0.5 ? 0.7 : 1);
   const ang = F.streak > 0 ? (F.wind + (r() - 0.5) * 8) * D2R : r() * 6.2832;
   q.copy(cq).multiply(qr.set(0, 0, Math.sin(ang / 2), Math.cos(ang / 2))); // real flakes 2-5 mm, a few clumps, more tiny far ones; full random roll unless streaked by wind
   snowMesh.setMatrixAt(i, m.compose(v, q, sc.set(z, z + (F.streak > 0 ? 0.05 * F.streak * (0.8 + r() * 0.4) : 0), z)));
