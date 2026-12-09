@@ -40,7 +40,7 @@ import { LODK, lodV, lodGeo, cardLOD, woodLOD, blurMat, voxTree, VOXM } from './
 import { bld, grassGeo, moundGeo, propGeo, PROPS, propC, propMake } from './gen/props.js';
 import { floorRules, buildFloor } from './gen/floor.js';
 import { PRESETS, REAL, TWIG, needleTex, treeGeo, SCAN, SCANA, RY, HGT, scanBark, dryLeafTex } from './gen/trees.js';
-import { buildBirds, BIRDS_P, SPECIES } from './gen/birds.js'; import { buildWeather } from './gen/weather.js'; import { WIND } from './gen/trees.js'; import { lodC } from './gen/lod.js'; import { PRINT, printAtlas, litterAtlas, fernGeo, brambleGeo, spruceGeo } from './gen/life.js';
+import { cardRime, frostTints, frostTint, frostPT, iceLife } from './gen/frost.js'; import { buildBirds, BIRDS_P, SPECIES } from './gen/birds.js'; import { buildWeather } from './gen/weather.js'; import { WIND } from './gen/trees.js'; import { lodC } from './gen/lod.js'; import { PRINT, printAtlas, litterAtlas, fernGeo, brambleGeo, spruceGeo } from './gen/life.js';
 
 const $ = id => document.getElementById(id);
 // loading overlay (inline in index.html so it shows before any JS): boot(step) shows it, bootDone() fades it once the next frames are drawn
@@ -81,7 +81,7 @@ const DEF = () => ({
  cam: { focal: 50, fStop: 8, focus: 15, af: true, blades: 6, aspect: '4:5', walk: false, eye: 1.6 },
  render: { samples: 256, bounces: 4, fogBounces: 2, res: 1, exposure: 1.6, tone: 'AgX', speed: 50, denoise: true, outW: 0, outH: 0, lod: true, draft: false, edAO: true, live: false, filter: .5 },
  art: { preset: 'Overcast photo', inEditor: false, ...ART['Overcast photo'] },
- nature: { amount: 1, tracks: true, trackN: 3, under: true, underAmt: .8, plants: true, plantAmt: 1, floor: true, wind: true, windAmt: .7, reroll: 0 }, // automatic life layer (see "nature details")
+ nature: { amount: 1, tracks: true, trackN: 3, under: true, underAmt: .8, plants: true, plantAmt: 1, floor: true, wind: true, windAmt: .7, rime: .5, reroll: 0 }, // automatic life layer (see "nature details")
  shots: [],
  anim: animDef(), // timeline: fps, duration, scene time and camera keys (see anim.js)
 });
@@ -90,7 +90,7 @@ const LIM = { terrain: { hills: [0, 12], drifts: [0, 1.5], tex: [.3, 1.3], scale
  sky: { exponent: [.6, 3], intensity: [.4, 2] }, sun: { elev: [-4, 40], intensity: [0, 2] }, fog: { density: [.002, .06], glow: [.6, 2.2], height: [10, 150], aniso: [.2, .85], pockets: [0, 12] },
  snowfall: { count: [500, 15000], size: [.003, .015], area: [10, 100], streak: [0, .6], gust: [0, 1] }, cam: { focal: [14, 300], fStop: [1.4, 22], eye: [.5, 2], blades: [5, 9] },
  render: { bounces: [2, 12], fogBounces: [1, 6], filter: [.3, 1], exposure: [.4, 6.4] }, art: { sepia: [0, .4], contrast: [.8, 1.6], bright: [.8, 1.25], lift: [0, .15], tintAmt: [0, .4], grain: [0, .5], vignette: [0, .6] } };
-LIM.nature = { amount: [0, 1], trackN: [0, 8], underAmt: [0, 1], plantAmt: [0, 2], windAmt: [0, 1] };
+LIM.nature = { amount: [0, 1], trackN: [0, 8], underAmt: [0, 1], plantAmt: [0, 2], windAmt: [0, 1], rime: [0, 1] };
 // colour pickers stay free, but the colour used is pulled toward its own grey past a chroma cap [cap, hue band °, cap outside the band]: tints, not neon
 const CH = { sky: { top: [.2, 180, 240, .08], bottom: [.2, 180, 240, .08] }, sun: { color: [.4, 15, 60, .06] }, fog: { color: [.1] }, art: { tint: [.3] } };
 const OLIM = { trees: { scale: [.1, 1.6], vary: [0, .6], lean: [0, 12], twigs: [.6, 2] }, group: { scale: [.85, 1.15] }, scatter: { scale: [.3, 2] }, prop: { scale: [.5, 1.6] }, trail: { stride: [.3, 1], wander: [0, .6] }, birds: { count: [1, 150], spread: [2, 300], alt: [5, 300], t: [0, 300] } },
@@ -120,7 +120,7 @@ const tcam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 1500); tcam.up.set(0,
 // pointer surfaces over the canvas: one per viewport, so controls and picking get the right camera and rect
 const sL = $('sL'), sR = $('sR');
 const ctlE = new OrbitControls(ecam, sL), ctlC = new OrbitControls(pcam, sL), ctlT = new OrbitControls(tcam, sL);
-if (location.hash === '#dev') window.fs = { ecam, pcam, ctlE, ctlC, S: () => S, AOP: () => AOP, renderer, scene, addObj: (...a) => addObj(...a), applyFog: () => applyFog(), del: o => (del(o), commit()), lod: () => ({ lodF, lodKey, lodP, active: active.type, VP }) }; // inspection hook for close-up checks
+if (location.hash === '#dev') window.fs = { ecam, pcam, ctlE, ctlC, S: () => S, AOP: () => AOP, renderer, scene, addObj: (...a) => addObj(...a), applyFog: () => applyFog(), del: o => (del(o), commit()), life: () => { const t = performance.now(); buildLife(); return performance.now() - t; }, lod: () => ({ lodF, lodKey, lodP, active: active.type, VP }) }; // inspection hook for close-up checks
 ctlE.target.set(0, 2, -20); ctlT.target.set(0, 0, -20); Object.assign(ctlT, { enableRotate: false, screenSpacePanning: true, minZoom: .05, maxZoom: 40 }); for (const c of [ctlE, ctlC, ctlT]) c.mouseButtons = { LEFT: null, MIDDLE: c === ctlT ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN };
 ctlE.enableDamping = ctlC.enableDamping = ctlT.enableDamping = true; ctlC.enabled = ctlT.enabled = false;
 const tc = new TransformControls(ecam, sL); overlay.add(tc.getHelper());
@@ -857,21 +857,21 @@ function del(o) { if (!o?.userData.kind) return; if (sel === o) select(null); cl
 // ---------- nature details: an automatic life layer from what the scene already has (seed, trees, wind, snow, terrain, lakes); S.nature only sets amounts ----------
 // tracks and plants live in LIFE (outside objs: never saved, rebuilt ~0.4 s after any change); litter rides on the tree wells (wells), wind plastering on the shared tree geometry's colours (windG)
 const LIFE = new THREE.Group(); scene.add(LIFE); let lifeT = 0, lifeC = null, NK = {}, PRM;
-const NAT = () => { const n = S.nature ?? DEF().nature, a = n.amount; return { tr: n.tracks ? a * n.trackN : 0, un: n.under ? a * n.underAmt : 0, pl: n.plants ? a * n.plantAmt : 0, wd: n.wind ? a * n.windAmt : 0 }; };
+const NAT = () => { const n = S.nature ?? DEF().nature, a = n.amount; return { tr: n.tracks ? a * n.trackN : 0, un: n.under ? a * n.underAmt : 0, pl: n.plants ? a * n.plantAmt : 0, wd: n.wind ? a * n.windAmt : 0, ri: a * (n.rime ?? .5) }; };
 const CON = p => /^(Pine|Spruce|Fir)/.test(p.preset);
 // tree wells + litter (wellGeo); with the layer's wells off, conifer stands still get a faint well while Under trees is on
 function wells(o) { const p = o.userData.wp, W = o.userData.W; o.children.filter(c => c.userData.well).forEach(c => { o.remove(c); c.geometry.dispose(); }); const k = (p.well ?? 1) || (CON(p) ? .35 * NAT().un : 0); if (!W?.length || !k) return;
  o.updateMatrixWorld(true); wellGeo(W, CON(p), k, p.seed * 31 + 3, o.matrixWorld.clone().invert()).forEach((g, i) => g && o.add(Object.assign(new THREE.Mesh(g, [WELLM, LITM, LTRM, SPRM][i]), { castShadow: i === 1 || i === 3, receiveShadow: true, userData: { well: 1 } }))); }
 // wind plastering: wet snow stuck to the windward side (WIND, as H()'s drifts) of trunks and limbs, rime brightening the windward sprays; baked into the shared tree geometry's
 // vertex colours from a pristine copy (raster and path tracer alike). Snow drives the plaster, fog the rime
-const windK = sn => { const a = NAT().wd, f = S.fog.on ? sstep(.003, .03, S.fog.density) : 0; return [a * Math.min(1, sn * 1.6) * (.8 + .4 * f), a * (.25 * Math.min(1, sn * 2) + .75 * f)]; };
-function windCol(g, kind, k, ST) { const c = g?.attributes.color; if (!c || g.userData.wk === k) return; const c0 = g.userData.c0 ??= c.array.slice(), P = g.attributes.position, N = g.attributes.normal, wc = Math.cos(WIND), ws = Math.sin(WIND), top = (g.boundingBox ?? (g.computeBoundingBox(), g.boundingBox)).max.y || 1;
+const windK = sn => { const a = NAT().wd, f = S.fog.on ? sstep(.003, .03, S.fog.density) : 0; return [a * Math.min(1, sn * 1.6) * (.8 + .4 * f), a * (.25 * Math.min(1, sn * 2) + .75 * f), NAT().ri * f]; }; // + rime (freezing fog, S.nature.rime): feathery windward crown tips (frost.js)
+function windCol(g, kind, k, ST, R = 0) { const c = g?.attributes.color, kk = k + '|' + R; if (!c || g.userData.wk === kk) return; const c0 = g.userData.c0 ??= c.array.slice(), P = g.attributes.position, N = g.attributes.normal, wc = Math.cos(WIND), ws = Math.sin(WIND), top = (g.boundingBox ?? (g.computeBoundingBox(), g.boundingBox)).max.y || 1, bb = g.boundingBox, rad = Math.max(bb.max.x, -bb.min.x, bb.max.z, -bb.min.z) || 1;
  for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i) / top, z = P.getZ(i), q = i * 3;
-  if (kind) { const f = 1 + k * .35 * sstep(.05, .7, (x * wc + z * ws) / (Math.hypot(x, z) + .02 * top)) * sstep(.1, .6, y); for (let d = 0; d < 3; d++) c.array[q + d] = c0[q + d] * f; }
+  if (kind) { const f = 1 + k * .35 * sstep(.05, .7, (x * wc + z * ws) / (Math.hypot(x, z) + .02 * top)) * sstep(.1, .6, y); const rm = R ? Math.min(.7, R * .6 * cardRime(x, y, z, rad, top)) : 0; for (let d = 0; d < 3; d++) { const v = c0[q + d] * f; c.array[q + d] = v + (1.7 - v) * rm; } }
   else { const w = Math.min(.7, k * sstep(.1, .7, N.getX(i) * wc + N.getZ(i) * ws) * sstep(-.6, .1, N.getY(i)) * sstep(.02, .12, y) * (.55 + .45 * Math.sin(x * 9.1 / top * 10 + y * 23) * Math.sin(z * 8.7 / top * 10 - y * 19))); for (let d = 0; d < 3; d++) c.array[q + d] = c0[q + d] + (ST - c0[q + d]) * w; } }
- c.needsUpdate = true; g.userData.wk = k; lodC.delete(g); }
-const windG = (G, bc, sn) => { const [kb, kr] = windK(sn), ST = bc ? 2.3 : 7; G.forEach(g => { if (g.b) { g.b.userData.ws = [0, ST, sn]; windCol(g.b, 0, kb, ST); } for (const t of [g.t, g.ts, g.l]) if (t) { t.userData.ws = [1, 0, sn]; windCol(t, 1, kr, 0); } }); };
-function windSync() { objs.traverse(m => { const L = m.userData.lod, w = L?.geo.userData.ws; if (!w) return; windCol(L.geo, w[0], windK(w[2])[w[0]], w[1]); L.G = [L.geo]; }); lodKey = ''; lodP = null; dirty('scene'); }
+ c.needsUpdate = true; g.userData.wk = kk; lodC.delete(g); }
+const windG = (G, bc, sn) => { const [kb, kr, ri] = windK(sn), ST = bc ? 2.3 : 7; G.forEach(g => { if (g.b) { g.b.userData.ws = [0, ST, sn]; windCol(g.b, 0, kb, ST); } for (const t of [g.t, g.ts, g.l]) if (t) { t.userData.ws = [1, 0, sn]; windCol(t, 1, kr, 0, ri); } }); };
+function windSync() { objs.traverse(m => { const L = m.userData.lod, w = L?.geo.userData.ws; if (!w) return; windCol(L.geo, w[0], windK(w[2])[w[0]], w[1], w[0] ? windK(w[2])[2] : 0); L.G = [L.geo]; }); lodKey = ''; lodP = null; dirty('scene'); }
 // water: the lake basin or a painted lake's cells
 const wet = (x, z) => S.terrain.lake && Ht(x, z) < -.65 || LK?.wv?.[Math.round((z + 450) / 3) * N1 + Math.round((x + 450) / 3)] >= 0;
 // spatial hash over [x, z, ...] rows: q(x, z, f) visits rows in the 3×3 cells around (x, z)
@@ -908,7 +908,7 @@ function lifeTracks(TR, ob, rho, n, sn) {
 const PLC = new Map(); let PLM, SPM;
 const snDepth = (x, z, sn) => { const T0 = S.terrain, d0 = T0.drifts, h = H(x, z); T0.drifts = 0; const h0 = H(x, z); T0.drifts = d0; return .08 + .3 * sn + Math.min(1, Math.max(0, h - h0)) * .8; };
 function lifePlants(TR, ob, rho, amt, sn, R_) {
- const sk = Math.round(sn * 4) / 4, G = PLC.get(sk) ?? PLC.set(sk, { g: [...Array(6)].map((_, i) => grassGeo(mul(900 + i * 37), true, sn, new THREE.Color('#7a6c55'))), f: [0, 1, 2, 3].map(fernGeo), b: [0, 1, 2].map(brambleGeo), s: [0, 1, 2].map(spruceGeo) }).get(sk), M = {}; for (const k in G) M[k] = G[k].map(() => []);
+ const sk = Math.round(sn * 4) / 4, G = PLC.get(sk) ?? PLC.set(sk, { g: [...Array(6)].map((_, i) => grassGeo(mul(900 + i * 37), true, sn, new THREE.Color('#7a6c55'))), f: [0, 1, 2, 3].map(fernGeo), b: [0, 1, 2].map(brambleGeo), s: [0, 1, 2].map(spruceGeo) }).get(sk), M = {}; G.g.forEach(g => frostTint(g, Math.min(1, NAT().ri * (S.fog.on ? sstep(.003, .03, S.fog.density) : 0)), 0)); for (const k in G) M[k] = G[k].map(() => []);
  const c = pcam.position, fw = pcam.getWorldDirection(new THREE.Vector3()), R = 60, CS = 3, sd = S.terrain.seed, big = hashQ(TR.filter(t => t[4] && t[3] > 6), 12), q = new THREE.Quaternion(), e = new THREE.Euler(), T0 = S.terrain;
  const depth = (x, z) => snDepth(x, z, sn);
  for (let iz = Math.floor((c.z - R) / CS); iz <= (c.z + R) / CS; iz++) for (let ix = Math.floor((c.x - R) / CS); ix <= (c.x + R) / CS; ix++) {
@@ -943,13 +943,16 @@ function buildLife() {
   if (a.tr) lifeTracks(TR, ob, rho, a.tr, s); if (a.pl) lifePlants(TR, ob, rho, a.pl, s, R_);
   window.fsLife = { ms: performance.now() - t0 };
  }
- weatherSync(); lodKey = ''; dirty('scene');
+ weatherSync(); frostLife(); lodKey = ''; dirty('scene');
 }
 // light weather (gen/weather.js): blown snow and ground drift ride in LIFE, rebuilt with it (trees, camera, snowfall settings)
 const weatherSync = () => { const g = buildWeather(S.snowfall, { objs, Ht, flake: flakeMat, cam: pcam, WIND }); g && LIFE.add(g); };
+// rime on grass / reed tips and fence faces, icicles (frost.js); icicles only while there is snow, scaled by the nature amount
+function frostLife() { const a = NAT(), f = S.fog.on ? sstep(.003, .03, S.fog.density) : 0; frostTints(objs, Math.min(1, a.ri * f)); let sn = 0, n = 0; objs.traverse(o => { const p = o.userData.wp; p && (sn += p.snow ?? .5, n++); }); sn = n ? sn / n : .5;
+ if (a.ri && sn > .05) { const m = iceLife({ objs, cam: pcam.position, Ht, wet, amt: Math.min(1, a.ri * sn * 1.6), seed: S.terrain.seed * 53 + (S.nature.reroll | 0) }); m && LIFE.add(m); } }
 const lifeQ = () => { clearTimeout(lifeT); lifeT = setTimeout(buildLife, 400); };
 // on commit / undo: re-well, re-plaster or rebuild only what the changed settings touch
-function natSync() { const a = NAT(), K = { u: a.un, w: [a.wd, S.fog.on, S.fog.density].join(), l: JSON.stringify([S.nature, S.snowfall.on, S.snowfall.count, S.snowfall.blow, S.snowfall.drift, S.snowfall.gust, S.snowfall.wind]) };
+function natSync() { const a = NAT(), K = { u: a.un, w: [a.wd, a.ri, S.fog.on, S.fog.density].join(), l: JSON.stringify([S.nature, S.snowfall.on, S.snowfall.count, S.snowfall.blow, S.snowfall.drift, S.snowfall.gust, S.snowfall.wind, S.fog.on, S.fog.density]) };
  if (NK.u != null && K.u !== NK.u) { objs.traverse(o => o.userData.wp && wells(o)); dirty('scene'); } if (NK.w != null && K.w !== NK.w) windSync(); if (K.l !== NK.l) lifeQ(); NK = K; }
 
 
@@ -1192,7 +1195,7 @@ new ResizeObserver(layout).observe($('main'));
 // ---------- path tracer sync ----------
 let rebuildT = 0;
 // render only: cards get stochastic alpha (soft, film-like needle edges, no hard alphaTest cutout); needle cards also pass a little light (thin translucency)
-const cardMats = on => { waterPT(on); const S = new Set(); objs.traverse(o => o.material && [o.material].flat().forEach(m => (m.alphaTest || m.userData.at != null || m.userData.thin) && S.add(m)));
+const cardMats = on => { waterPT(on); frostPT(on); const S = new Set(); objs.traverse(o => o.material && [o.material].flat().forEach(m => (m.alphaTest || m.userData.at != null || m.userData.thin) && S.add(m)));
  S.forEach(m => { const t = m.userData.thin; if (on && m.userData.at == null) { m.userData.at = m.alphaTest; Object.assign(m, t ? {} : { alphaTest: 0, transparent: true }, (m.userData.leaf || t) && { transmission: t || .2, ior: 1, thickness: 0 }); }
   else if (!on && m.userData.at != null) { Object.assign(m, t ? {} : { alphaTest: m.userData.at, transparent: false }, (m.userData.leaf || t) && { transmission: 0 }); delete m.userData.at; } else return; m.needsUpdate = true; }); };
 function dirty(k) {
@@ -1360,7 +1363,7 @@ const dup = o => { if (!o?.userData.kind) return; select(addObj(o.userData.kind,
  const sn = w.addFolder('Sun'); sn.add(S.sun, 'elev', ...LIM.sun.elev, .5).name('Elevation °'); sn.add(S.sun, 'azim', 0, 360, 1).name('Direction °'); sn.add(S.sun, 'intensity', ...LIM.sun.intensity, .01).name('Strength'); sn.addColor(S.sun, 'color').name('Colour'); sn.onChange(applySun);
  const fg = w.addFolder('Fog volume'); fg.add(S.fog, 'on').name('Mist'); fg.add(FV, 'm', ...LIM.fog.density.map(fogVis2m).reverse().map(Math.round), 1).name('Visibility (m)'); fg.addColor(S.fog, 'color').name('Colour'); fg.add(S.fog, 'glow', ...LIM.fog.glow, .01).name('Brightness'); fg.add(S.fog, 'height', ...LIM.fog.height, 1).name('Height (m)'); fg.add(S.fog, 'falloff', 0, 1, .01).name('Ground hugging'); fg.add(S.fog, 'aniso', ...LIM.fog.aniso, .01).name('Sun glow (forward scatter)'); fg.add(S.fog, 'pockets', ...LIM.fog.pockets, 1).name('Valley pockets'); fg.onChange(applyFog);
  const sf = w.addFolder('Snowfall'); sf.add(S.snowfall, 'on').name('On'); sf.add(S.snowfall, 'count', ...LIM.snowfall.count, 100).name('Flakes'); sf.add(S.snowfall, 'size', ...LIM.snowfall.size, .001).name('Flake size (m)'); sf.add(S.snowfall, 'area', ...LIM.snowfall.area, 1).name('Depth (m)'); sf.add(S.snowfall, 'streak', ...LIM.snowfall.streak, .01).name('Motion streak'); sf.add(S.snowfall, 'wind', -45, 45, 1).name('Wind angle °'); sf.add(S.snowfall, 'blow').name('Snow blown off crowns'); sf.add(S.snowfall, 'drift').name('Ground drift'); sf.add(S.snowfall, 'gust', ...LIM.snowfall.gust, .01).name('Wind strength'); sf.onFinishChange(() => { buildSnow(); lifeQ(); });
- const nd = w.addFolder('Nature details'), N_ = S.nature; nd.add(N_, 'amount', ...LIM.nature.amount, .01).name('Amount'); nd.add(N_, 'tracks').name('Tracks'); nd.add(N_, 'trackN', ...LIM.nature.trackN, 1).name('  Count'); nd.add(N_, 'under').name('Under trees'); nd.add(N_, 'underAmt', ...LIM.nature.underAmt, .01).name('  Amount'); nd.add(N_, 'plants').name('Ground plants'); nd.add(N_, 'plantAmt', ...LIM.nature.plantAmt, .05).name('  Density'); nd.add(N_, 'floor').name('Logs, stumps, moss, ferns'); nd.add(N_, 'wind').name('Wind snow'); nd.add(N_, 'windAmt', ...LIM.nature.windAmt, .01).name('  Amount'); nd.add({ r: () => { N_.reroll = (N_.reroll + 1) % 1000; commit(); } }, 'r').name('Re-roll tracks'); nd.close();
+ const nd = w.addFolder('Nature details'), N_ = S.nature; nd.add(N_, 'amount', ...LIM.nature.amount, .01).name('Amount'); nd.add(N_, 'tracks').name('Tracks'); nd.add(N_, 'trackN', ...LIM.nature.trackN, 1).name('  Count'); nd.add(N_, 'under').name('Under trees'); nd.add(N_, 'underAmt', ...LIM.nature.underAmt, .01).name('  Amount'); nd.add(N_, 'plants').name('Ground plants'); nd.add(N_, 'plantAmt', ...LIM.nature.plantAmt, .05).name('  Density'); nd.add(N_, 'floor').name('Logs, stumps, moss, ferns'); nd.add(N_, 'wind').name('Wind snow'); nd.add(N_, 'windAmt', ...LIM.nature.windAmt, .01).name('  Amount'); nd.add(N_, 'rime', ...LIM.nature.rime, .01).name('Rime and icicles'); nd.add({ r: () => { N_.reroll = (N_.reroll + 1) % 1000; commit(); } }, 'r').name('Re-roll tracks'); nd.close();
  const c = gui.addFolder('Camera'); c.add(S.cam, 'focal', ...LIM.cam.focal, 1).name('Focal length (mm)'); c.add(S.cam, 'fStop', ...LIM.cam.fStop, .1).name('F-stop'); c.add(S.cam, 'focus', .3, 400, .01).name('Focus distance (m)');
  c.add(S.cam, 'af').name('Autofocus centre'); c.add(S.cam, 'eye', ...LIM.cam.eye, .01).name('Walk eye height (m)'); c.add(S.cam, 'blades', ...LIM.cam.blades, 1).name('Aperture blades'); c.add(S.cam, 'aspect', ['3:2', '4:5', '1:1', '16:9', '2:3', '21:9', ...(S.cam.aspect.match(/^(3:2|4:5|1:1|16:9|2:3|21:9)$/) ? [] : [S.cam.aspect])]).name('Frame').onChange(layout); c.onChange(applyCam);
  const r = gui.addFolder('Render (path traced)'); r.add(S.render, 'samples', 0, 4096, 16).name('Samples (0 = until stopped)'); const ra = r.addFolder('Advanced'); ra.add(S.render, 'bounces', ...LIM.render.bounces, 1).name('Light bounces'); ra.add(S.render, 'fogBounces', ...LIM.render.fogBounces, 1).name('Fog bounces'); r.add(S.render, 'draft').name('Draft (fast)'); ra.add(S.render, 'filter', ...LIM.render.filter, .05).name('Pixel filter (soft edges, px)').onChange(v => { PXF.value = v; pt?.reset(); }); r.add(S.render, 'edAO').name('Ambient occlusion while editing').onChange(() => dirty('cam')); r.add(S.render, 'lod').name('LOD (distance)').onChange(() => { lodP = null; dirty('scene'); });
