@@ -148,11 +148,11 @@ function put(ims, j, b) {
  _BM.compose(_v.fromArray(b.pos), _Bq.fromArray(b.quat), _s.setScalar(b.sc)); ims[0].setMatrixAt(j, _BM);
  [1, -1].forEach((side, k) => { _Bqa.setFromEuler(_Ba.set(0, side * b.fold * 1.45, side * (b.fold * -.55 + (1 - b.fold) * b.flap), 'ZYX')); _BW.compose(_n.set(side * .07, .03, .02), _Bqa, _Bw.setScalar(1 - .3 * b.fold)); ims[k + 1].setMatrixAt(j, _BW.premultiply(_BM)); });
 }
-const MBK = 11; // most motion blur time slots; odd, so the middle slot sits exactly at the shutter centre (= p.t, what K = 1 shows)
-/** Motion blur time slots K (odd, 1..MBK) of a flock for a shutter time (s). Flying birds only. From the nominal top speed against the body length (one copy per quarter body) and the wing sweep (one per ~15 degrees); a function of (p, shutter) alone, so a timeline tick never changes it. */
+const MBK = 15; // most motion blur time slots; odd and < 16 (tslot packs K * 16 + i + 1), so the middle slot sits exactly at the shutter centre (= p.t, what K = 1 shows)
+/** Motion blur time slots K (odd, 1..MBK) of a flock for a shutter time (s). Flying birds only. From the nominal top speed against the body length (one copy per tenth of a body) and the wing sweep (one per ~6 degrees), so the copies blend into a smear; a function of (p, shutter) alone, so a timeline tick never changes it. */
 export function birdK(p, shutter) {
  if (!(shutter > 0) || p.kind !== 'flying') return 1;
- const sp = SPECIES[p.species] ?? SPECIES.crow, k = Math.ceil(Math.max(sp.v * (p.pace ?? 1) * 1.3 * shutter / (.25 * .42 * sp.s), Math.min(2.1, 6.2832 * sp.hz * shutter * 1.05) / .2618));
+ const sp = SPECIES[p.species] ?? SPECIES.crow, k = Math.ceil(Math.max(sp.v * (p.pace ?? 1) * 1.3 * shutter / (.1 * .42 * sp.s), Math.min(2.1, 6.2832 * sp.hz * shutter * 1.05) / .105));
  return Math.min(MBK, Math.max(1, k % 2 ? k : k + 1));
 }
 /** Fill group o from p. ctx = { objs (scene layers), ground(x, z) world terrain height, route: { pts: [Vector3] world, loop } or null, shutter (s, 0 = off), preview (editor shows every copy dithered, else only the middle one) }.
