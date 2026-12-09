@@ -26,6 +26,8 @@ import {
 } from 'three/tsl';
 import { diffuseColor as tDiff, normalWorld as tNW, max as tMax, dot as tDot } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
+import { lqPipe } from './live/pipe.js';
+import { applySnowSparkle } from './live/sparkle.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -127,10 +129,13 @@ if (location.hash === '#dev')
    return performance.now() - t;
   },
   lodNow: () => applyLOD(active === tcam ? pcam : active),
+  lqReset: () => (lqReset(), lqMats()),
+  lqPipes: c => lqPipes(c),
   lod: () => ({ lodF, lodKey, lodP, active: active.type, VP })
  }; // inspection hook for close-up checks
 export const live = () => mode === 'edit' && S.render.live && (view === 'cam' || view === 'split'),
  traced = () => mode === 'render' || live();
+let lq = false; // Live preview quality: edit mode with the real-time SSGI / SSR / fog / TAA pipeline (S.render.lq)
 export let wake = 0,
  active = ecam,
  mode = 'edit',
@@ -3098,14 +3103,60 @@ function liveSync() {
   wake = performance.now();
  }
 }
+// Live quality: edit mode plus the real-time pipeline (see live/pipe.js). Shadows go VSM, snow gets sparkle, clothing sheen
+let lqWas = false,
+ shadow0 = null;
+const lqSheen = new Map(),
+ lqUI = () => {
+  $('mEdit').classList.toggle('on', mode === 'edit' && !lq);
+  $('mLive').classList.toggle('on', mode === 'edit' && lq);
+ },
+ lqMats = () => {
+  snowMat.roughnessNode = null;
+  snowMat.emissiveNode = sssN;
+  if (lqWas && S.render.lq.sparkle) applySnowSparkle(snowMat, { sunDir: sunU, strength: 1.2 });
+  snowMat.needsUpdate = true;
+  objs.traverse(o => {
+   const m = o.isMesh && o.material;
+   if (!m?.isMeshPhysicalMaterial) return;
+   let p = o;
+   while (p && !p.userData.kind) p = p.parent;
+   if (lqWas && p?.userData.kind === 'person' && !lqSheen.has(m)) {
+    lqSheen.set(m, [m.sheen, m.sheenRoughness]);
+    m.sheen = 0.5;
+    m.sheenRoughness = 0.6;
+   }
+  });
+  if (!lqWas) {
+   lqSheen.forEach(([s, r], m) => ((m.sheen = s), (m.sheenRoughness = r)));
+   lqSheen.clear();
+  }
+ };
+function lqSync() {
+ const on = lq && mode === 'edit';
+ lqUI();
+ if (on === lqWas) return;
+ lqWas = on;
+ shadow0 ??= renderer.shadowMap.type;
+ renderer.shadowMap.type = on ? THREE.VSMShadowMap : shadow0;
+ scene.traverse(o => o.material && [o.material].flat().forEach(m => (m.needsUpdate = true)));
+ lqMats();
+ if (!on) lqReset();
+ wake = performance.now();
+}
+function setLq(on) {
+ lq = on;
+ if (on && mode !== 'edit') return setMode('edit');
+ lqSync();
+}
 async function setMode(m) {
  if (m === mode) return;
  mode = m;
  rPaused = false;
  if (pt) pt.pause = false;
  $('app').classList.toggle('rendering', m === 'render');
- $('mEdit').classList.toggle('on', m === 'edit');
  $('mRender').classList.toggle('on', m === 'render');
+ lqSync();
  evApply();
  if (m === 'render') {
   prevView = view;
@@ -4000,6 +4051,12 @@ export const dup = o => {
  /* EV 0 = the default 1.6 */ r.add(S.render, 'tone', ['AgX', 'ACESFilmic', 'Neutral']).name('View transform');
  r.add(S.render, 'denoise').name('AI denoise (OIDN)').onChange(setDenoise);
  r.onFinishChange(applyRender);
+ const lg = gui.addFolder('Live quality');
+ const LQG = new Proxy({}, { get: (_, k) => S.render.lq[k], set: (_, k, v) => ((S.render.lq[k] = v), true) }); /* S.render.lq is replaced on load: bind through S */
+ for (const [k, n] of [['ssgi', 'Global illumination + AO'], ['ssr', 'Reflections (water, ice)'], ['vol', 'Volumetric fog + sun shafts'], ['bloom', 'Bloom'], ['sparkle', 'Snow sparkle']])
+  lg.add(LQG, k).name(n).onChange(() => (lqReset(), lqMats()));
+ lg.add(LQG, 'scale', ...LIM.render.lq.scale, 0.25).name('Resolution ×').onChange(lqReset);
+ lg.close();
  const a = gui.addFolder('Art finish');
  a.add(S.art, 'preset', Object.keys(ART))
   .name('Look')
@@ -4309,7 +4366,8 @@ $('snapR').onclick = async () => {
 // a capture request: a callback gets the composed canvas, 'film' saves the film layer alone, true saves the graded PNG
 const cap = f => (typeof f === 'function' ? f(compose(canvas, true)) : compose(canvas, false, f === 'film'));
 // ---------- buttons / keys ----------
-$('mEdit').onclick = () => setMode('edit');
+$('mEdit').onclick = () => (setLq(false), setMode('edit'));
+$('mLive').onclick = () => setLq(true);
 $('mRender').onclick = () => setMode('render');
 document.querySelectorAll('#views button').forEach(
  b =>
@@ -4556,7 +4614,8 @@ addEventListener('keydown', e => {
  else if (k.length === 1 && 'wasdqe'.includes(k) && !ctl && flyable()) {
   keys.add(k);
   e.preventDefault();
- } else if (mode !== 'edit') return;
+ } else if (mode === 'edit' && e.shiftKey && !ctl && !e.altKey && k === 'l') setLq(!lq);
+ else if (mode !== 'edit') return;
  else if ('1230'.includes(k) && k.length === 1) {
   setView({ 1: '3d', 2: 'top', 3: 'split', 0: 'cam' }[k]);
   selT >= 0 ? selectTree(sel, selT) : select(sel);
@@ -6309,6 +6368,14 @@ function tweenStep() {
   f();
  }
 }
+// Live quality: one pipeline per camera, rebuilt when a toggle changes
+const LQP = new Map(),
+ lqPipes = cam => LQP.get(cam) ?? LQP.set(cam, lqPipe({ renderer, scene, overlay, cam, sun, q: { ...S.render.lq, scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)) } })).get(cam);
+function lqReset() {
+ LQP.forEach(p => p.dispose());
+ LQP.clear();
+ wake = performance.now();
+}
 // one viewport: scene, then overlay (gizmo, helpers, marks) on top
 const AOP = new Map(),
  aoPipe = cam =>
@@ -6344,8 +6411,9 @@ function pass(cam, r, trc) {
  FOGD.value = isP && !trc ? fogD0 : 0;
  FOGH.value = Math.max(1, S.fog.height - 4 - cam.position.y);
  if (snowMesh) snowMesh.visible = isP;
- const A = !trc && S.render.edAO && !r && cam !== tcam && !wantCap;
- trc ? pt.renderSample() : A || renderer.render(scene, cam);
+ const Q = lq && mode === 'edit' && !trc && !r && cam !== tcam && !wantCap,
+  A = !trc && S.render.edAO && !r && cam !== tcam && !wantCap;
+ trc ? pt.renderSample() : A || Q || renderer.render(scene, cam);
  if (wantCap && !r) {
   const f = wantCap;
   wantCap = false;
@@ -6367,6 +6435,10 @@ function pass(cam, r, trc) {
    y = 50 + (Math.tan(x) / Math.tan((pcam.fov * D2R) / 2)) * 50;
   $('hz').style.top = y + '%';
   $('hz').style.display = y > 0 && y < 100 ? '' : 'none';
+ }
+ if (Q) {
+  wake = performance.now(); /* TAA converges over frames: keep drawing while Live is on */
+  return lqPipes(cam).render();
  }
  if (A) return aoPipe(cam).render();
  renderer.clearDepth();

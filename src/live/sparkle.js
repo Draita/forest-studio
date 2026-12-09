@@ -1,5 +1,5 @@
 /* Snow sparkle: geometric specular AA plus stochastic glints for TSL materials.
- * Opt-in. Nothing in the app imports this yet.
+ * Opt-in: main.js applies it to the terrain snow in Live quality.
  * roughnessAA: screen-space normal-variance widening of roughness, reimplemented from
  *   Tokuyoshi & Kaplanyan 2019, "Improved Geometric Specular Antialiasing" (I3D), which builds
  *   on Kaplanyan et al. 2016, "Filtering Distributions of Normals for Shading Antialiasing" (HPG).
@@ -9,7 +9,7 @@
  */
 import {
   Fn, float, vec3, dFdx, dFdy, normalView, normalWorld, positionWorld, cameraPosition,
-  normalize, reflect, dot, pow, clamp, min, floor, fract, select
+  normalize, reflect, dot, pow, clamp, min, max, floor, fract, select, fwidth, length, log2, exp2, ceil, materialRoughness
 } from 'three/tsl';
 
 const SIGMA2 = 0.5;   /* variance scale, Tokuyoshi & Kaplanyan 2019 */
@@ -38,7 +38,11 @@ export const roughnessAA = Fn(({ roughness, normal }) => {
 /* Stochastic snow glint: scalar intensity, 0 except in cells whose random micro normal
  * reflects the sun into the eye. density = fraction of cells that sparkle. */
 export const glint = ({ roughness, worldPos = positionWorld, density = 1, size = 0.25, sunDir }) => {
-  const cell = floor(worldPos.mul(CELLS));
+  /* cell size follows the pixel footprint (power-of-two steps, so cells never pop): far snow gets coarse glints instead of sub-pixel shimmer */
+  const ideal = 1 / CELLS;
+  const fp = length(fwidth(worldPos));
+  const cs = exp2(ceil(log2(max(fp.mul(1.5).div(ideal), 1)))).mul(ideal);
+  const cell = floor(worldPos.div(cs));
   const h1 = hash13(cell);
   const h2 = hash13(cell.add(vec3(17.1, 3.7, 9.2)));
   const h3 = hash13(cell.add(vec3(5.3, 11.9, 2.1)));
@@ -55,7 +59,7 @@ export const glint = ({ roughness, worldPos = positionWorld, density = 1, size =
 
 /* Opt-in helper: sets roughnessNode (AA) and adds sun glint to emissiveNode. */
 export const applySnowSparkle = (material, { sunDir, strength = 1, sunColor = vec3(1, 0.95, 0.85), density = 1, size = 0.25 } = {}) => {
-  const base = material.roughnessNode || float(material.roughness);
+  const base = material.roughnessNode || materialRoughness;
   material.roughnessNode = roughnessAA({ roughness: base, normal: normalView });
   const g = glint({ roughness: base, density, size, sunDir });
   const sun = vec3(sunColor).mul(g).mul(float(strength));

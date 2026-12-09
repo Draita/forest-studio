@@ -56,6 +56,7 @@ export const DEF = () => ({
   draft: false,
   edAO: true,
   live: false,
+  lq: { ssgi: true, ssr: true, vol: true, bloom: true, sparkle: true, scale: 1 },
   filter: 0.5
  },
  art: { preset: 'Overcast photo', inEditor: false, ...ART['Overcast photo'] },
@@ -75,7 +76,7 @@ export const LIM = {
  fog: { density: [0.002, 0.06], falloff: [0, 1], glow: [0.6, 2.2], height: [10, 150], aniso: [0.2, 0.85], pockets: [0, 12] },
  snowfall: { count: [500, 15000], size: [0.003, 0.015], area: [10, 100], streak: [0, 0.6], ...featSec('lim', 'snowfall') },
  cam: { focal: [14, 300], fStop: [1.4, 22], eye: [0.5, 2], blades: [5, 9], shutter: [0, 1 / 4] /* s; 0 = off, below 1/4000 is no visible blur */ },
- render: { bounces: [2, 12], fogBounces: [1, 6], filter: [0.3, 1], exposure: [0.4, 6.4] },
+ render: { bounces: [2, 12], fogBounces: [1, 6], filter: [0.3, 1], exposure: [0.4, 6.4], lq: { scale: [0.5, 1] } },
  art: { sepia: [0, 0.4], contrast: [0.8, 1.6], bright: [0.8, 1.25], lift: [0, 0.15], tintAmt: [0, 0.4], grain: [0, 0.5], vignette: [0, 0.6] }
 };
 LIM.nature = { amount: [0, 1], ...featSec('lim', 'nature') };
