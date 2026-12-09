@@ -41,3 +41,43 @@ export function woodLOD(g, k) {
  const s = new THREE.BufferGeometry(); for (const nm in g.attributes) s.setAttribute(nm, g.attributes[nm]); s.setIndex(ni); s.computeBoundingSphere();
  const out = lodGeo(s, Math.min(1, kw * tri / (ni.length / 3 || 1))); c.set('w' + k, out); return out;
 }
+// texture read back box-averaged down to ~w columns: per cell [sum rgb*a (sRGB bytes), sum a], so empty texels don't pull the colour; null until loaded
+const texRd = (t, w) => { const im = t?.image; if (!(im?.width > 1) || im.complete === false) return null; const W = im.width, H = im.height; let d = im.data?.length === W * H * 4 && im.data; // DataTexture: raw RGBA
+ if (!d) try { const x = Object.assign(document.createElement('canvas'), { width: W, height: H }).getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0); d = x.getImageData(0, 0, W, H).data; } catch { return null; }
+ const f = Math.max(1, W / w | 0), cw = Math.ceil(W / f), ch = Math.ceil(H / f), o = new Float64Array(cw * ch * 4);
+ for (let y = 0; y < H; y++) for (let X = 0, r = (y / f | 0) * cw; X < W; X++) { const i = (y * W + X) * 4, a = d[i + 3] / 255, k = (r + (X / f | 0)) * 4; o[k] += d[i] * a; o[k + 1] += d[i + 1] * a; o[k + 2] += d[i + 2] * a; o[k + 3] += a; } return { o, cw, ch, n: f * f }; };
+const AVG = new WeakMap(), BLR = new WeakMap(), sum = o => { const s = [0, 0, 0, 0]; for (let k = 0; k < o.length; k++) s[k & 3] += o[k]; return s; };
+// mean texel colour (linear, alpha-weighted) and mean coverage of a card texture
+const texAvg = t => { if (!t || AVG.has(t)) return AVG.get(t); const r = texRd(t, 16), s = r && sum(r.o); if (r) AVG.set(t, { c: new THREE.Color().setRGB(s[0] / s[3] / 255, s[1] / s[3] / 255, s[2] / s[3] / 255, THREE.SRGBColorSpace), a: s[3] / (r.o.length / 4 * r.n) });
+ else if (t.image?.width > 1 && t.image.complete !== false) AVG.set(t, null); return AVG.get(t); }; // undefined: not loaded yet, null: unreadable
+// trace-only twin of a twig card material for far trees: alpha box-filtered to ~128 px (fractional coverage, colour un-premultiplied, empty cells get the mean colour so
+// bilinear taps don't bleed dark). The tracer treats transparent alpha as a pass-through probability, so a far crown converges to its true coverage instead of
+// hundreds of hard needle cutouts per pixel that the denoiser smears into grain. Built fresh, not cloned: cardMats tags materials through userData
+export function blurMat(m) { if (BLR.has(m)) return BLR.get(m); const r = texRd(m.map, 128); if (!r) return null; const { o, cw, ch, n } = r, s = sum(o), c = Object.assign(document.createElement('canvas'), { width: cw, height: ch }), x = c.getContext('2d'), D = x.createImageData(cw, ch);
+ for (let k = 0; k < o.length; k += 4) { const a = o[k + 3], e = a > n * .004, q = e ? a : s[3]; D.data.set([(e ? o[k] : s[0]) / q, (e ? o[k + 1] : s[1]) / q, (e ? o[k + 2] : s[2]) / q, Math.round(a / n * 255)], k); }
+ x.putImageData(D, 0, 0); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = m.map.wrapS; t.wrapT = m.map.wrapT;
+ const b = new THREE.MeshStandardMaterial({ vertexColors: m.vertexColors, color: m.color, side: m.side, roughness: m.roughness, map: t, transparent: true }); BLR.set(m, b); return b; }
+export const VOXM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, alphaHash: true });
+// editor-only far stand-in for a whole tree (cached per bark geometry): crown cards splatted into a ~12-cell grid as optical depth (card area x mean texture coverage
+// per cell face area); every cell past ~6% opacity becomes a box carrying that opacity as hashed vertex alpha (an opaque blob read as a black brick, the crown is a
+// see-through haze); faces only culled against near-opaque neighbours. Colour = each set's mean texel colour x vertex colour (snowy sets stay pale), darker where
+// denser. Trunk: one thin box from the base vertices of the bark
+export function voxTree(b, parts) {
+ const c = lodC.get(b) ?? lodC.set(b, new Map()).get(b); if (c.has('v')) return c.get('v'); let ok = true;
+ const bb = new THREE.Box3(); parts.forEach(([g]) => bb.union((g.boundingBox ?? g.computeBoundingBox(), g.boundingBox))); const sz = bb.getSize(new THREE.Vector3()), cs = Math.max(sz.x, sz.y, sz.z, .1) / 12, n = [0, 1, 2].map(a => Math.max(1, Math.ceil(sz.getComponent(a) / cs))), G = new Float32Array(n[0] * n[1] * n[2] * 4), id = (x, y, z) => (z * n[1] + y) * n[0] + x;
+ for (const [g, m] of parts) { const t0 = texAvg(m.map), av = t0 ?? (m.map && t0 === undefined && (ok = false), m.map ? { c: new THREE.Color(.35, .33, .3), a: .3 } : { c: new THREE.Color(1, 1, 1), a: 1 }), P = g.attributes.position.array, CA = g.attributes.color, I = g.index?.array, nt = I ? I.length / 3 : P.length / 9, v = [0, 0, 0].map(() => new THREE.Vector3()), e = new THREE.Vector3(), u = new THREE.Vector3();
+  for (let t = 0; t < nt; t++) { const ix = [0, 1, 2].map(j => I ? I[t * 3 + j] : t * 3 + j); ix.forEach((q, j) => v[j].fromArray(P, q * 3)); const w = e.subVectors(v[1], v[0]).cross(u.subVectors(v[2], v[0])).length() / 2 * av.a / cs / cs / 4;
+   const vc = CA ? [CA.getX(ix[0]), CA.getY(ix[0]), CA.getZ(ix[0])] : [1, 1, 1]; for (let s = 0; s < 4; s++) { e.copy(v[0]).add(v[1]).add(v[2]).multiplyScalar(1 / 3); if (s < 3) e.lerp(v[s], .6); // centroid + 3 points toward the corners: big cards spread over their cells
+    const k = id(...[0, 1, 2].map(a => Math.min(n[a] - 1, (e.getComponent(a) - bb.min.getComponent(a)) / cs | 0))) * 4; G[k] += w; G[k + 1] += w * vc[0] * av.c.r * m.color.r; G[k + 2] += w * vc[1] * av.c.g * m.color.g; G[k + 3] += w * vc[2] * av.c.b * m.color.b; } } }
+ const on = (x, y, z) => x >= 0 && y >= 0 && z >= 0 && x < n[0] && y < n[1] && z < n[2] && G[id(x, y, z) * 4] > .15, op = (x, y, z) => on(x, y, z) && G[id(x, y, z) * 4] > 5, pos = [], nor = [], col = [], quad = (o, a, b2, N, C) => { for (const [s, t] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) { pos.push(o[0] + a[0] * s + b2[0] * t, o[1] + a[1] * s + b2[1] * t, o[2] + a[2] * s + b2[2] * t); nor.push(...N); col.push(...C); } };
+ const box = (p0, p1, C, skip) => [[0, 1], [0, -1], [1, 1], [1, -1], [2, 1], [2, -1]].forEach(([a, s], f) => { if (skip?.(a, s)) return; const b1 = (a + 1) % 3, b2 = (a + 2) % 3, o = [...p0], A = [0, 0, 0], B2 = [0, 0, 0], N = [0, 0, 0]; N[a] = s; if (s > 0) o[a] = p1[a]; A[b1] = p1[b1] - p0[b1]; B2[b2] = p1[b2] - p0[b2]; s > 0 ? quad(o, A, B2, N, C) : quad(o, B2, A, N, C); });
+ for (let z = 0; z < n[2]; z++) for (let y = 0; y < n[1]; y++) for (let x = 0; x < n[0]; x++) { if (!on(x, y, z)) continue; const k = id(x, y, z) * 4, od = G[k], dk = .8 + .2 * Math.exp(-od * .5), p0 = [x, y, z].map((q, a) => bb.min.getComponent(a) + q * cs);
+  box(p0, p0.map(q => q + cs), [1, 2, 3].map(j => G[k + j] / od * dk).concat(1 - Math.exp(-od * .35)), (a, s) => op(x, y, z) && op(...[x, y, z].map((q, j) => q + (j === a ? s : 0)))); }
+ // trunk: base ring (lowest 8% of the bark) gives centre and radius; up to mid-crown, where the voxels hide it
+ const BP = b.attributes.position, bbb = b.boundingBox ?? (b.computeBoundingBox(), b.boundingBox), y8 = bbb.min.y + (bbb.max.y - bbb.min.y) * .08; let cx = 0, cz = 0, m = 0, r = 0;
+ for (let i = 0; i < BP.count; i++) if (BP.getY(i) < y8) { cx += BP.getX(i); cz += BP.getZ(i); m++; } cx /= m || 1; cz /= m || 1; for (let i = 0; i < BP.count; i++) if (BP.getY(i) < y8) r += Math.hypot(BP.getX(i) - cx, BP.getZ(i) - cz) / m;
+ const bc = b.attributes.color, tc = [.3, .27, .24].map((q, j) => q * (bc ? [bc.getX(0), bc.getY(0), bc.getZ(0)][j] : 1)).concat(1), ty = parts.length ? bb.min.y + sz.y * .55 : bbb.max.y * .9, rr = Math.max(r * .9, .03);
+ if (m) box([cx - rr, bbb.min.y, cz - rr], [cx + rr, ty, cz + rr], tc, a => a === 1);
+ const out = new THREE.BufferGeometry(); out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); out.setAttribute('color', new THREE.Float32BufferAttribute(col, 4)); out.computeBoundingSphere();
+ if (ok) c.set('v', out); return out;
+}

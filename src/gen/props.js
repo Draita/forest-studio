@@ -2,10 +2,10 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries, mergeVertices, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createNoise3D } from 'simplex-noise';
 import { mul, sstep } from '../lib/util.js';
+import { SNOW, capAlong, capTop, pillow, bank, ringFoot, lineFoot } from './snow.js';
+export { SNOW };
 
 // procedural plants/props for scatter and shore: vertex colours carry the real albedo (material stays white), clamped below .9 so the path tracer never sees albedo > 1
-// one linear snow albedo for every prop/cap (≈ the terrain snow's mean, texture × colour × vertex tint), so props never read painted white
-export const SNOW = [.82, .845, .87];
 export const cl9 = a => a.map(x => Math.min(.9, Math.max(0, x)));
 // mesh builder: tapered ribbons (normals tilted across the width so flat blades shade round, the Ghost of Tsushima trick) and tubes; winding always matches the stored normal, so DoubleSide back faces never shade black
 export function bld() {
@@ -128,14 +128,14 @@ export function propGeo(type, seed, snow, sparse, color = '#7a6c55') {
 // ---------- props: single placeable objects at real size (m), weathered, snow on up-facing surfaces, sunk a little; geometry cached per type+seed+snow, one merged mesh per material ----------
 export const PROPS = ['fallen log', 'tree stump', 'woodpile', 'bench', 'split-rail fence', 'wire fence', 'signpost', 'lamp post', 'hunting hut', 'sled', 'boulder', 'cairn', 'bird feeder', 'snowman', 'broken branch'], propC = new Map();
 export function propMake(type, seed, snow) {
- const r = mul(seed * 7919 + PROPS.indexOf(type) * 131 + 17), n3 = createNoise3D(r), V3 = THREE.Vector3, M4 = THREE.Matrix4, G = {}, j = (a, b) => a + r() * (b - a), X = new V3(1, 0, 0), Y = new V3(0, 1, 0), sp = r() < .5 ? 'Oak' : 'Ash';
+ const r = mul(seed * 7919 + PROPS.indexOf(type) * 131 + 17), n3 = createNoise3D(r), wind = seed * 2.39996 % 6.2832, V3 = THREE.Vector3, M4 = THREE.Matrix4, G = {}, j = (a, b) => a + r() * (b - a), X = new V3(1, 0, 0), Y = new V3(0, 1, 0), sp = r() < .5 ? 'Oak' : 'Ash';
  const mix = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t), SN = SNOW, GW = [.4, .37, .33], BK = [.19, .16, .13], IRON = [.05, .055, .05], PALE = [.6, .52, .4], MOSS = [.17, .22, .07], LICH = [.42, .44, .36];
  const T = (x, y, z, ry = 0, rx = 0, rz = 0) => new M4().compose(new V3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new V3(1, 1, 1));
  // colour c(v, n) (sRGB, made linear here except snow) in the part's own frame (wood grain along its x), place with m, uv projected per face (1 tile/m) unless the part brings its own; up faces collect snow
  const add = (k, g, c, m, sn = 1) => {
   for (const a in g.attributes) if (!['position', 'normal', 'uv', 'color'].includes(a)) g.deleteAttribute(a);
   if (g.index) g = g.toNonIndexed(); if (!g.attributes.normal) g.computeVertexNormals();
-  const P = g.attributes.position, N = g.attributes.normal, n = P.count, v = new V3(), w = new V3(), C = g.attributes.color?.array ?? new Float32Array(n * 3), U = ['bark', 'rock', 'end'].includes(k) && g.attributes.uv ? null : new Float32Array(n * 2);
+  const P = g.attributes.position, N = g.attributes.normal, n = P.count, v = new V3(), w = new V3(), C = g.attributes.color?.array ?? new Float32Array(n * 3), U = ['bark', 'scan', 'rock', 'end'].includes(k) && g.attributes.uv ? null : new Float32Array(n * 2);
   for (let i = 0; i < n; i++) { v.fromBufferAttribute(P, i); w.fromBufferAttribute(N, i); if (c) { const q = typeof c === 'function' ? c(v, w) : c; C.set(k === 'snow' ? q : q.map(x => x ** 2.2), i * 3); }
    if (U) { const ax = Math.abs(w.x), ay = Math.abs(w.y), az = Math.abs(w.z); U.set(ay > ax && ay > az ? [v.x, v.z] : ax > az ? [v.z, v.y] : [v.x, v.y], i * 2); } }
   if (U) g.setAttribute('uv', new THREE.BufferAttribute(U, 2)); if (m) g.applyMatrix4(m);
@@ -156,7 +156,7 @@ export function propMake(type, seed, snow) {
  const limb = (k, p0, p1, rf, c, o = {}) => {
   const d = p1.clone().sub(p0), L = d.length(); d.normalize(); const e1 = (Math.abs(d.y) < .95 ? Y.clone().addScaledVector(d, -d.y) : X.clone().addScaledVector(d, -d.x)).normalize(), e2 = new V3().crossVectors(d, e1), bw = o.bow ?? new V3();
   const at = v => p0.clone().addScaledVector(d, L * v).addScaledVector(bw, Math.sin(Math.PI * v)), g = surf(o.nu ?? 8, o.nv ?? 4, (u, v) => { const a = -u * 6.2832, R = rf(v, a); return at(v).addScaledVector(e1, Math.cos(a) * R).addScaledVector(e2, Math.sin(a) * R).toArray(); }, true);
-  const uv = g.attributes.uv, nr = Math.max(1, Math.round(rf(.5, 0) * 25)); for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * nr, uv.getY(i) * L);
+  const uv = g.attributes.uv, nr = Math.max(1, Math.round(rf(.5, 0) * (o.tex ? 6.2832 * o.tex : 25))), sv = L * (o.tex ?? 1); for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * nr, uv.getY(i) * sv); // tex: tiles per metre (scanned bark), else the procedural bark's repeat
   add(k, g, c, null, o.sn ?? 0); return { at, d, e1, e2, L };
  };
  // end cap of a limb (end 0/1): off(angle, rho) pushes it out along the axis (splinters); polar uv onto the end-grain texture
@@ -165,8 +165,12 @@ export function propMake(type, seed, snow) {
   const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) { const a = s * uv.getX(i) * 6.2832 + rot, q = uv.getY(i) * .5; uv.setXY(i, .5 + q * Math.cos(a), .5 + q * Math.sin(a)); }
   add(k, g, c, null, k === 'end' ? .7 : 1);
  };
- // snow lying along the top of a limb, half-width A radians
- const drape = (lb, rf, A, hf, nu = 24) => add('snow', surf(nu, 6, (u, v) => { const a = (2 * v - 1) * A, R = rf(u, a) + .004 + hf(u, a); return lb.at(u).addScaledVector(lb.e1, Math.cos(a) * R).addScaledVector(lb.e2, Math.sin(a) * R).toArray(); }), SN, null, 0);
+ // snow (shapes from snow.js): cap along a limb sampled in n rings, pillow on a flat top, round cap on a post / stump top, bank around a post's foot
+ const sn = (g, m) => snow > .02 && add('snow', g, SN, m, 0), so = () => r() * 50;
+ const capL = (lb, rf, n, o) => sn(capAlong([...Array(n + 1)].map((_, k) => lb.at(k / n)), (k, a) => rf(k / n, a), { n3, r, o: so(), ...o }));
+ const pil = (w, d, h, m, s = 3) => sn(pillow(w, d, h, { n3, s, o: so() }), m);
+ const capP = (R, h, p, o) => h > .002 && sn(capTop(typeof R === 'function' ? R : () => R, h, { n3, o: so(), ...o }), T(p.x, p.y, p.z));
+ const drift = (x, z, R = .3, rp = .05) => sn(bank(ringFoot(() => rp * .8, 12), { n3, h: .02 + snow * .07, w: R, wind, o: so() }), T(x, 0, z));
  // box beam a -> b (w across, h up), grain along it
  const bm = (k, a, b, w, h, c, up = Y, sn = 1, M) => {
   a = new V3(...a); b = new V3(...b); const x = b.clone().sub(a), L = x.length(); x.normalize(); const z = new V3().crossVectors(x, up); if (z.lengthSq() < 1e-6) z.crossVectors(x, X); z.normalize();
@@ -184,35 +188,42 @@ export function propMake(type, seed, snow) {
   const mk = (p, nn, u) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nn, 3)); if (u) g.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2)); return g; };
   add(k, mk(P, Nn), c, m); add(ck, mk(Pc, Nc, uvR && Uc), cc, m);
  };
- // snow: pillow on a flat surface (local y up, w along x, d along z; s = squareness), round cap, low drift around a post
- const pil = (w, d, h, m, s = 3) => { const o = r() * 50; add('snow', surf(Math.min(18, Math.max(4, w * 9 | 0)), Math.min(12, Math.max(3, d * 9 | 0)), (u, v) => { const x = (u - .5) * w, z = (v - .5) * d, e = Math.max(0, (1 - Math.abs(2 * u - 1) ** s) * (1 - Math.abs(2 * v - 1) ** s)); return [x, h * Math.sqrt(e) * (.75 + .25 * n3(x * 4 + o, z * 4, o)) + .003, z]; }), SN, m, 0); };
- const capP = (R, h, p, prof = q => Math.sqrt(1 - q ** 3)) => h > .002 && add('snow', surf(12, 3, (u, v) => { const a = u * 6.2832, x = v * R * Math.cos(a), z = -v * R * Math.sin(a); return [x + p.x, p.y + .003 + h * prof(v) * (.8 + .2 * n3(x * 9, z * 9, 3)), z + p.z]; }), SN, null, 0);
- const drift = (x, z, R = .3) => capP(R, .02 + snow * .07, new V3(x, -.03, z), q => (1 - q) ** 2);
  // weathered wood colour, grain along axis ax of the part's frame; bark with moss on the shaded sides and lichen spots
  const wc = (b, f = 1, ax = 0) => { const o = r() * 99, t = f * j(.85, 1.12); return v => { const p = [v.x, v.y, v.z], g = n3(p[ax] * .7 + o, p[(ax + 1) % 3] * 18, p[(ax + 2) % 3] * 18), q = n3(v.x * 5, v.y * 5 + o, v.z * 5); return b.map(x => x * t * (1 + .15 * g + .08 * q)); }; };
  const bc = (moss = .6, b = BK) => { const o = r() * 99; return (v, w) => { const t = .7 + .6 * (n3(v.x * 6 + o, v.y * 6, v.z * 6) * .5 + .5), m = moss * sstep(.15, .55, n3(v.x * 2.2, v.y * 3 + o, v.z * 2.2)) * sstep(-.7, 0, w.y) * (1 - sstep(.6, .95, w.y)), l = sstep(.5, .75, n3(v.x * 8 + o, v.y * 8, v.z * 8)) * .7; return mix(mix(b.map(x => x * t), MOSS, m), LICH, l * (1 - m)).map(x => x * (.7 + .3 * sstep(0, .12, v.y))); }; };
+ // multiplier over the scanned bark (its own albedo): tone patches, darker damp underside, moss on the shaded flanks
+ const sk = (moss = .6) => { const o = r() * 99; return (v, w) => { const t = .6 + .4 * (n3(v.x * 1.6 + o, v.y * 1.6, v.z * 1.6) * .5 + .5), m = moss * sstep(.1, .5, n3(v.x * 2.2, v.y * 3 + o, v.z * 2.2)) * sstep(-.7, 0, w.y) * (1 - sstep(.6, .95, w.y)); return mix([.95, .9, .86].map(x => x * t), [.5, .66, .28], m).map(x => x * (.62 + .38 * sstep(-.02, .14, v.y))); }; };
+ // weathered end grain around centre cp (axis ~x): darker heartwood, pale grey sapwood, darker rim; the ring map adds rings and checks
+ const endF = (cp, d, R) => { const o = r() * 9, w = new V3(); return v => { w.subVectors(v, cp); const q = w.addScaledVector(d, -w.dot(d)).length() / R; return mix([.42, .36, .31], [.74, .74, .73], sstep(.2, .6, q + .1 * n3(v.x * 14 + o, v.y * 14, v.z * 14))).map(x => x * (.85 + .15 * n3(v.x * 30, v.y * 30, v.z * 30 + o)) * (1 - .3 * sstep(.86, 1, q))); }; };
  const splinter = v => mix(PALE, [.38, .35, .31], .45 + .3 * n3(v.x * 9, v.y * 9, v.z * 9)), endC = [.88, .86, .82];
  const roof = (W, Sl, ridge, pitch, th, c, hs) => { for (const s of [-1, 1]) { const nr = new V3(0, Math.cos(pitch), s * Math.sin(pitch)), dn = new V3(0, -Math.sin(pitch), s * Math.cos(pitch)), m = new M4().makeBasis(X, nr, new V3().crossVectors(X, nr)).setPosition(ridge.clone().addScaledVector(dn, Sl / 2).addScaledVector(nr, th / 2)); add('wood', new THREE.BoxGeometry(W, th, Sl, 4, 1, 4), c, m); if (snow > .02) pil(W - .02, Sl - .02, hs, m.multiply(T(0, th / 2, 0)), 7); } };
  const B = {
+  // ~2.5k tris: scanned bark, tapered, bowed, knobbly; ends weathered end grain (cupped, a torn step, checks) or snapped (splintered face + long splinters);
+  // sunk ~40 %, snow cap with bare stretches that rounds over a cut end, lumps fallen off beside it, banked along both flanks (windward more)
   'fallen log'() {
-   const L = j(2, 4), R0 = j(.13, .24), tp = .28, nn = (a, v, f, s, o = 0) => n3(Math.cos(a) * f + o, Math.sin(a) * f, v * L * s), rf = (v, a) => R0 * (1 - tp * v) * (1 + .06 * nn(a, v, 1.5, 1) + .025 * nn(a, v, 5, 5, 9));
-   const lb = limb('bark', new V3(-L / 2, R0 * .72, 0), new V3(L / 2, R0 * (1 - tp) * .72, 0), rf, bc(.8), { nu: 14, nv: Math.round(L * 5), bow: new V3(0, 0, j(-.15, .15)) });
-   const brk = e => disc('wood', lb, e, rf, (a, q) => R0 * (1 - q ** 1.4) * (j(.5, 1.3) * Math.max(0, nn(a, 0, 1.3, 1, 4 + e)) + .5 * Math.abs(nn(a, 0, 6, 1, 7 + e))), splinter, 28, 4);
-   r() < .5 ? disc('end', lb, 0, rf, (a, q) => .004 * n3(Math.cos(a) * 3, Math.sin(a) * 3, q), endC) : brk(0); brk(1);
+   const L = j(2, 4), R0 = j(.13, .24), tp = j(.18, .3), kn = r() * 9, nn = (a, v, f, s, o = 0) => n3(Math.cos(a) * f + o, Math.sin(a) * f, v * L * s), rf = (v, a) => R0 * (1 - tp * v) * (1 + .06 * nn(a, v, 1.5, 1) + .025 * nn(a, v, 5, 5, 9) + .07 * sstep(.5, .85, nn(a, v, 2.5, 2.5, kn)));
+   const lb = limb('scan', new V3(-L / 2, R0 * .6, 0), new V3(L / 2, R0 * (1 - tp) * .6, 0), rf, sk(.8), { nu: 16, nv: Math.round(L * 5), bow: new V3(0, j(-.04, .02), j(-.2, .2)), tex: 1.4 });
+   const brk = e => { disc('wood', lb, e, rf, (a, q) => R0 * (1 - q ** 1.4) * (j(.5, 1.3) * Math.max(0, nn(a, 0, 1.3, 1, 4 + e)) + .5 * Math.abs(nn(a, 0, 6, 1, 7 + e))), splinter, 24, 4);
+    for (let i = 0, n = 2 + r() * 3 | 0, s = e ? 1 : -1; i < n; i++) { const a = j(-2.6, 2.6), q = j(.45, .9), b = lb.at(e).addScaledVector(lb.e1, Math.cos(a) * rf(e, a) * q).addScaledVector(lb.e2, Math.sin(a) * rf(e, a) * q), w = R0 * j(.05, .1); // long splinters off the break
+     limb('wood', b.clone().addScaledVector(lb.d, -s * .02), b.addScaledVector(lb.d, s * j(.12, .35) * R0 / .18).addScaledVector(lb.e1, j(-.03, .04)), v => w * (1 - v) + .001, splinter, { nu: 3, nv: 1 }); } };
+   const cut = e => { const s0 = r() * 6.28, cp = lb.at(e); disc('end', lb, e, rf, (a, q) => (1 - q ** 4) * R0 * (.04 * n3(Math.cos(a) * 3, Math.sin(a) * 3, q * 2 + e) - .025 * q - (Math.sin(a + s0) > .35 && q > .3 ? .06 : 0)), endF(cp, lb.d, rf(e, 0)), 20, 4); return 1; }; // cupped, a torn-out step across one side
+   const ce = [0, 1].map(e => r() < .45 ? cut(e) : (brk(e), 0));
    for (let i = 0, n = 2 + r() * 4 | 0; i < n; i++) { // snapped-off side branches, never underneath
     const v = j(.12, .9), a = j(-1.8, 1.8), dir = lb.e1.clone().multiplyScalar(Math.cos(a)).addScaledVector(lb.e2, Math.sin(a)), b0 = lb.at(v).addScaledVector(dir, rf(v, a) * .7), rs = R0 * j(.15, .3), tip = b0.clone().addScaledVector(dir.addScaledVector(lb.d, j(.1, .7)).normalize(), j(.1, .45)); tip.y = Math.max(tip.y, .03);
-    limb('bark', b0, tip, q => rs * (1 - .4 * q) * (q > .99 ? .2 : 1), bc(.4), { nu: 7, nv: 3 });
+    limb('scan', b0, tip, q => rs * (1 - .4 * q) * (q > .99 ? .2 : 1), sk(.4), { nu: 7, nv: 3, tex: 1.4 });
    }
-   if (snow > .02) { const A = j(.8, 1.15), th = snow * j(.05, .09); drape(lb, rf, A, (t, a) => th * (1 - (a / A) ** 2) ** .6 * sstep(0, .07, t) * sstep(1, .93, t) * (.6 + .4 * (n3(t * L * 2, a * 2, 5) + 1))); }
+   const nc = Math.round(L * 10); capL(lb, rf, nc, { th: snow * j(.06, .1) * Math.sqrt(R0 / .18), A: j(.95, 1.15), bare: j(.2, .4), ends: ce, drop: 0 });
+   const C2 = [...Array(nc / 2 + 1 | 0)].map((_, k) => { const p = lb.at(k / (nc / 2 | 0)); return [p.x, p.z]; }); sn(bank(lineFoot(C2, k => R0 * (1 - tp * k / (C2.length - 1)) * .6), { n3, h: .03 + snow * j(.06, .11) * R0 / .18, w: R0 + j(.15, .3), wind, lee: .25, o: so() }));
    return L * .4;
   },
   'tree stump'() {
    const R = j(.17, .36), Hh = j(.3, .6), nl = 4 + r() * 3 | 0, ph = r() * 6, snap = r() < .35, y = v => -.15 + v * (Hh + .15);
    const rf = (v, a) => R * (1 + .35 * sstep(.2, -.05, y(v)) * (.25 + .75 * Math.max(0, Math.cos(a * nl + ph)) ** 2)) * (1 + .05 * n3(Math.cos(a) * 2, Math.sin(a) * 2, v * 3));
-   const lb = limb('bark', new V3(0, -.15, 0), new V3(0, Hh, 0), rf, bc(.7), { nu: 20, nv: 7 });
-   for (let k = 0; k < nl; k++) { const a = (k * 6.2832 - ph) / nl, d = new V3(Math.cos(a), 0, -Math.sin(a)); limb('bark', d.clone().multiplyScalar(R * .9).setY(.05), d.clone().multiplyScalar(R + j(.15, .4)).setY(-.14), q => R * .3 * (1 - .7 * q), bc(.5), { nu: 7, nv: 3 }); }
-   if (!snap) { disc('end', lb, 1, rf, (a, q) => .005 * n3(Math.cos(a) * 3, Math.sin(a) * 3, q * 2), endC, 20); capP(R * .85, snow * j(.05, .1), new V3(0, Hh, 0)); }
+   const lb = limb('scan', new V3(0, -.15, 0), new V3(0, Hh, 0), rf, sk(.7), { nu: 20, nv: 7, tex: 1.4 });
+   for (let k = 0; k < nl; k++) { const a = (k * 6.2832 - ph) / nl, d = new V3(Math.cos(a), 0, -Math.sin(a)); limb('scan', d.clone().multiplyScalar(R * .9).setY(.05), d.clone().multiplyScalar(R + j(.15, .4)).setY(-.14), q => R * .3 * (1 - .7 * q), sk(.5), { nu: 7, nv: 3, tex: 1.4 }); }
+   if (!snap) { disc('end', lb, 1, rf, (a, q) => (1 - q ** 4) * R * (.03 * n3(Math.cos(a) * 3, Math.sin(a) * 3, q * 2) - .02 * q), endF(lb.at(1), Y, R), 20, 3); capP(a => rf(1, a) * .98, snow * j(.05, .1), new V3(0, Hh, 0), { bare: j(.1, .3) }); } // weathered top, pillow rolling over its rim
    else disc('wood', lb, 1, rf, (a, q) => (1 - q ** 1.5) * (R * j(.8, 1.6) * Math.max(0, n3(Math.cos(a) * 1.2, Math.sin(a) * 1.2, 3)) + R * .35 * Math.abs(n3(Math.cos(a) * 7, Math.sin(a) * 7, 8))), splinter, 30, 5);
+   sn(bank(ringFoot(a => R * .85), { n3, h: .04 + snow * j(.08, .14), w: R + j(.15, .3), wind, o: so() })); // roots break through it
    return R * 1.2;
   },
   woodpile() {
@@ -230,6 +241,7 @@ export function propMake(type, seed, snow) {
    for (const s of [-1, 1]) { limb('wood', new V3(-W / 2 - .1, .04, s * L * .3), new V3(W / 2 + .1, .04, s * L * .3), () => .04, wc(GW, .8), { nu: 7, nv: 2 });
     for (const t of [-1, 1]) { const p = new V3(s * (W / 2 + .06), ty + .08, t * L * .3); limb('wood', new V3(p.x, -.15, p.z), p, () => .035, wc(GW, .9, 1), { nu: 7, nv: 2, sn: 1 }); capP(.04, snow * .04, p); } }
    if (snow > .02) pil(W * .96, L * 1.15, snow * j(.07, .14), T(0, ty, 0), 4);
+   sn(bank(lineFoot([-W / 2, 0, W / 2].map(x => [x, 0]), () => L * .42, 5), { n3, h: .03 + snow * j(.06, .12), w: j(.2, .35), wind, o: so() }));
    return W * .5;
   },
   bench() {
@@ -247,7 +259,7 @@ export function propMake(type, seed, snow) {
   },
   'split-rail fence'() {
    const Ls = j(2.6, 3.2), nr = r() < .5 ? 2 : 3;
-   for (const s of [-1, 1]) { const x = s * Ls / 2, rp = j(.065, .085), t = new V3(x + j(-.05, .05), j(1.05, 1.3), j(-.05, .05)); limb('wood', new V3(x, -.15, 0), t, (v, a) => rp * (1 + .1 * n3(Math.cos(a) * 2, Math.sin(a) * 2, v * 4 + x)) * (v > .99 ? .55 : 1), wc(GW, .85, 1), { nu: 9, nv: 4, sn: 1 }); capP(rp * .6, snow * .05, t); drift(x, 0); }
+   for (const s of [-1, 1]) { const x = s * Ls / 2, rp = j(.065, .085), t = new V3(x + j(-.05, .05), j(1.05, 1.3), j(-.05, .05)); limb('wood', new V3(x, -.15, 0), t, (v, a) => rp * (1 + .1 * n3(Math.cos(a) * 2, Math.sin(a) * 2, v * 4 + x)) * (v > .99 ? .55 : 1), wc(GW, .85, 1), { nu: 9, nv: 4, sn: 1 }); capP(rp * .6, snow * .05, t); drift(x, 0, .3, rp); }
    for (let i = 0; i < nr; i++) {
     const y = .38 + i * .55 / (nr - 1) + j(-.04, .04), rr = j(.055, .075), poly = [0, 1, 2, 3, 4].map(k => { const a = Math.PI + k * Math.PI / 4; return [rr * Math.sin(a) * .8, rr * Math.cos(a)]; }), m = T(j(-.05, .05), y, j(-.03, .03), j(-.03, .03), j(-.15, .15), j(-.02, .02));
     prism('wood', poly, Ls + j(.25, .4), wc(GW, j(.8, 1.1)), m, 'wood', wc(GW, .7), (a, b) => Math.hypot(a, b) > rr * .5); if (snow > .02) pil(Ls + .2, rr * 1.7, snow * j(.025, .045), m, 3);
@@ -256,7 +268,7 @@ export function propMake(type, seed, snow) {
   },
   'wire fence'() {
    const Ls = j(3.5, 5), hw = [.25, .5, .75, 1].slice(r() < .5 ? 0 : 1), barb = r() < .6, P = [], rust = [.22, .17, .13];
-   for (let i = 0; i < 3; i++) { const x = (i / 2 - .5) * Ls, rp = j(.045, .06), b = new V3(x, -.15, 0), t = new V3(x + j(-.06, .06), j(1.1, 1.3), j(-.05, .05)); limb('wood', b, t, (v, a) => rp * (1 + .12 * n3(Math.cos(a) * 2, Math.sin(a) * 2, v * 5 + i)) * (v > .99 ? .6 : 1), wc([.3, .27, .23], 1, 1), { nu: 8, nv: 4, sn: 1 }); P.push([b, t, rp]); capP(rp * .8, snow * .05, t); drift(x, 0, .25); }
+   for (let i = 0; i < 3; i++) { const x = (i / 2 - .5) * Ls, rp = j(.045, .06), b = new V3(x, -.15, 0), t = new V3(x + j(-.06, .06), j(1.1, 1.3), j(-.05, .05)); limb('wood', b, t, (v, a) => rp * (1 + .12 * n3(Math.cos(a) * 2, Math.sin(a) * 2, v * 5 + i)) * (v > .99 ? .6 : 1), wc([.3, .27, .23], 1, 1), { nu: 8, nv: 4, sn: 1 }); P.push([b, t, rp]); capP(rp * .8, snow * .05, t); drift(x, 0, .25, rp); }
    const at = (i, h) => { const [b, t, rp] = P[i]; return b.clone().lerp(t, (h + .15) / (t.y + .15)).add(new V3(0, 0, rp)); };
    for (const h of hw) for (let i = 0; i < 2; i++) {
     const a = at(i, h), b = at(i + 1, h), sg = j(.01, .04); limb('metal', a, b, () => .0019, rust, { nu: 3, nv: 8, bow: new V3(0, -sg, 0) });
@@ -266,7 +278,7 @@ export function propMake(type, seed, snow) {
   },
   signpost() {
    const H = j(1.9, 2.3), c0 = [[.4, .36, .3], [.66, .63, .56], [.6, .48, .2], [.25, .3, .22]][r() * 4 | 0], ink = c0[0] > .5 ? [.1, .09, .08] : [.75, .72, .65];
-   bm('wood', [0, -.25, 0], [0, H, 0], .09, .09, wc(GW)); add('wood', new THREE.ConeGeometry(.075, .07, 4, 1).rotateY(Math.PI / 4), wc(GW), T(0, H + .035, 0)); capP(.04, snow * .03, new V3(0, H + .055, 0)); drift(0, 0);
+   bm('wood', [0, -.25, 0], [0, H, 0], .09, .09, wc(GW)); add('wood', new THREE.ConeGeometry(.075, .07, 4, 1).rotateY(Math.PI / 4), wc(GW), T(0, H + .035, 0)); capP(.04, snow * .03, new V3(0, H + .055, 0)); drift(0, 0, .3, .06);
    for (let i = 0, nb = 2 + (r() < .5); i < nb; i++) {
     const y = H - .14 - i * j(.17, .2), Lb = j(.55, .8), hb = j(.12, .15), th = .025, m = T(0, y, 0, r() * 6.28).multiply(T(.045 + th / 2 + .002, 0, 0)), col = wc(c0, j(.85, 1.05), 2);
     prism('wood', [[-hb / 2, -.06], [-hb / 2, Lb - hb / 2], [0, Lb], [hb / 2, Lb - hb / 2], [hb / 2, -.06]], th, col, m, 'wood', col);
@@ -280,7 +292,7 @@ export function propMake(type, seed, snow) {
    add('glass', q4(new THREE.CylinderGeometry(.16, .11, .34, 4, 1, true)), [1, 1, 1], T(0, y0 + .17, 0), 0);
    for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) bm('metal', [.11 * a * .707, y0, .11 * b * .707], [.16 * a * .707, y0 + .34, .16 * b * .707], .018, .018, c);
    add('metal', q4(new THREE.CylinderGeometry(.19, .17, .03, 4)), c, T(0, y0 + .355, 0)); add('metal', q4(new THREE.CylinderGeometry(.02, .25, .17, 4)), c, T(0, y0 + .455, 0)); add('metal', new THREE.SphereGeometry(.03, 8, 6), c, T(0, y0 + .57, 0));
-   add('plain', new THREE.SphereGeometry(.04, 10, 8), [.8, .78, .7], T(0, y0 + .15, 0), 0); bm('metal', [-.28, H - .45, 0], [.28, H - .45, 0], .025, .025, c); drift(0, 0, .35);
+   add('plain', new THREE.SphereGeometry(.04, 10, 8), [.8, .78, .7], T(0, y0 + .15, 0), 0); bm('metal', [-.28, H - .45, 0], [.28, H - .45, 0], .025, .025, c); drift(0, 0, .35, .17);
    return .3;
   },
   'hunting hut'() {
@@ -319,7 +331,7 @@ export function propMake(type, seed, snow) {
   },
   'bird feeder'() {
    const H = j(1.4, 1.65), c = wc([.42, .33, .24], j(.8, 1.05)), pw = .4, pd = .32, pitch = .6;
-   limb('wood', new V3(0, -.25, 0), new V3(0, H, 0), () => .035, wc(GW, 1, 1), { nu: 8, nv: 2 }); drift(0, 0, .25);
+   limb('wood', new V3(0, -.25, 0), new V3(0, H, 0), () => .035, wc(GW, 1, 1), { nu: 8, nv: 2 }); drift(0, 0, .25, .035);
    bm('wood', [-pw / 2, H + .0125, 0], [pw / 2, H + .0125, 0], pd, .025, c);
    for (const s of [-1, 1]) { bm('wood', [-pw / 2, H + .04, s * (pd / 2 - .008)], [pw / 2, H + .04, s * (pd / 2 - .008)], .015, .03, c); bm('wood', [s * (pw / 2 - .008), H + .04, -pd / 2 + .015], [s * (pw / 2 - .008), H + .04, pd / 2 - .015], .015, .03, c); bm('wood', [0, H - .18, 0], [0, H, s * .12], .02, .025, c);
     for (const t of [-1, 1]) bm('wood', [s * (pw / 2 - .03), H + .025, t * (pd / 2 - .03)], [s * (pw / 2 - .03), H + .22, t * (pd / 2 - .03)], .022, .022, c); }
@@ -352,7 +364,7 @@ export function propMake(type, seed, snow) {
     const sb = limb('bark', b0, e, q => rs * (1 - .75 * q), c, { nu: 6, nv: 3, bow: new V3(0, j(-.04, .06), 0) });
     for (let k = 0, m = 1 + r() * 3 | 0; k < m; k++) { const p0 = sb.at(j(.35, .9)), e2 = p0.clone().addScaledVector(dd.clone().add(new V3(j(-.8, .8), j(0, .7), j(-.8, .8))).normalize(), j(.08, .25)); e2.y = Math.max(e2.y, .01); limb('bark', p0, e2, t => rs * .35 * (1 - .8 * t), c, { nu: 4, nv: 2 }); }
    }
-   if (snow > .02) { const A = j(.7, 1), th = snow * j(.025, .045); drape(lb, rf, A, (t, a) => th * (1 - (a / A) ** 2) ** .6 * sstep(0, .1, t) * sstep(1, .9, t) * (.5 + .5 * (n3(t * L * 3, a, 7) + 1)), 20); }
+   capL(lb, rf, Math.round(L * 8), { th: snow * j(.025, .045), A: j(.7, 1), bare: j(.25, .45), nA: 7 });
    return L * .4;
   },
  };

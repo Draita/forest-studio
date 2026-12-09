@@ -62,7 +62,9 @@ main{grid-row:3;background:#262626}#frame{box-shadow:0 0 0 1px #111,0 12px 40px 
 .pn{border-bottom:1px solid #161616}.pn>h5{margin:0;padding:6px 10px;background:#262626;font-size:11px;font-weight:600;color:#d0d0d0;cursor:pointer;display:flex;gap:6px;user-select:none}
 .pn>h5:before{content:'▾';color:var(--dim)}.pn.closed>h5:before{content:'▸'}.pn.closed>.pb{display:none}.pn>h5 i{font-style:normal;color:var(--dim);font-weight:400;overflow:hidden;text-overflow:ellipsis}
 .pf{display:flex;justify-content:flex-end;gap:4px;padding:4px 8px;border-top:1px solid #1e1e1e}.pf button{padding:1px 8px}
-#brushes{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:3px;padding:6px;max-height:300px;overflow:auto}
+#brushes{padding:6px;max-height:340px;overflow:auto}.bgr{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:3px}
+.brec{display:flex;gap:3px;padding-bottom:6px;margin-bottom:6px;border-bottom:1px solid #1e1e1e;overflow-x:auto}.bt.sm{padding:2px}.bt.sm canvas{width:30px;height:30px}
+.bq{width:100%;box-sizing:border-box;margin-bottom:4px}.bg{padding:3px 2px;color:var(--dim);font-size:11px;cursor:pointer;user-select:none}.bg:before{content:'▾ ';font-size:9px}.bg.cl:before{content:'▸ '}.bg:hover{color:var(--text)}
 .bt{display:flex;flex-direction:column;align-items:center;gap:3px;padding:4px 2px;border:1px solid transparent;border-radius:3px;cursor:pointer;font-size:10.5px;color:var(--dim);text-align:center;line-height:1.15}
 .bt:hover{background:var(--hi);color:var(--text)}.bt.on{border-color:var(--acc);background:#283a4f;color:#fff}.bt.mod span:after{content:" *";color:var(--acc)}.bt canvas{width:46px;height:46px;background:#1b1b1b;border-radius:2px}
 #props:empty:after{content:'Select a layer, or click an object in the view.';display:block;padding:10px 12px;color:var(--dim)}
