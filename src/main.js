@@ -3034,7 +3034,7 @@ export function dirty(k) {
    reset: () => pt.reset(),
    xf: () => pt.updateTransforms()
   })[k]();
-  if (tcl && ckey && cullKey() !== ckey) dirty('scene'); /* the culled set no longer matches the view / sun */
+  if (k !== 'scene' && tcl && ckey && cullKey() !== ckey) dirty('scene'); /* the culled set no longer matches the view / sun */
 }
 let gpuErr = 0,
  t0 = 0,
