@@ -1,0 +1,286 @@
+/* Screen-space probe final gather (Lumen style) for the Live pipeline, in TSL compute.
+ * Ideas: SimLumen (ShawnTSH1229, MIT, https://github.com/ShawnTSH1229/SimLumen): screen probes on depth, octahedral
+ *   radiance per probe, structured importance sampling (BRDF x last-frame lighting), spatial filter, SH, per-pixel
+ *   integration of the nearby probes. Wright, "Lumen: Real-Time Global Illumination in Unreal Engine 5", SIGGRAPH 2022.
+ * Reimplemented from the descriptions; no HLSL copied.
+ *
+ * Contract (all buffers are those of the frame that was just rendered: call update() AFTER the scene pass):
+ *   depthNode / colorNode / velocityNode: TextureNodes of the scene pass; normalNode: node with .sample(uv) -> view-space unit normal in .xyz.
+ *   cache.sample(posW, nrmW) -> vec3 world radiance (DDGI); null -> ambient.
+ *   bvhTrace(origin, dir, maxT) -> { hit, t, radiance } (object or TSL struct); null -> skipped.
+ * node = indirect diffuse radiance per pixel (irradiance / PI): multiply by albedo and add.
+ * Per frame: probe every 16 px, 8x8 octahedral radiance, ~32 rays (importance-picked texels), 3x3 probe filter, L1 SH.
+ */
+import * as THREE from 'three/webgpu';
+import {
+  Fn, Loop, If, Break, bool, select, float, vec2, vec3, vec4, ivec2, uvec2, uniform, instanceIndex, texture, textureStore, hash,
+  getViewPosition, getScreenPosition, screenUV, normalize, dot, max, min, abs, floor, clamp, exp, pow, mix, length, smoothstep
+} from 'three/tsl';
+
+const CELL = 16;
+const NT = 64; /* octahedral texels per probe (8x8) */
+const RAYS = 32;
+const STEPS = 16;
+const CW = 160;
+const CH = 90; /* probe-grid capacity: 2560x1440 */
+const MAXL = 24;
+const DW = (4 * Math.PI) / NT; /* texel solid angle (octahedral map is near uniform) */
+const Y0 = 0.282095;
+const Y1 = 0.488603;
+
+const mkTex = (w, h, type) => {
+  const t = new THREE.StorageTexture(w, h);
+  t.type = type;
+  t.minFilter = t.magFilter = THREE.NearestFilter;
+  return t;
+};
+const ld = (t, x, y) => texture(t).load(ivec2(x, y));
+const lum = c => dot(c, vec3(0.2126, 0.7152, 0.0722));
+const pick = (r, k) => (typeof r.get === 'function' ? r.get(k) : r[k]);
+/* octahedral square [0,1]^2 -> unit direction (Cigolle et al. 2014, "A Survey of Efficient Representations for Independent Unit Vectors") */
+const octDec = Fn(([e]) => {
+  const f = e.mul(2).sub(1);
+  const z = float(1).sub(abs(f.x)).sub(abs(f.y));
+  const t = max(z.negate(), 0);
+  return normalize(vec3(f.x.add(select(f.x.greaterThanEqual(0), t.negate(), t)), f.y.add(select(f.y.greaterThanEqual(0), t.negate(), t)), z));
+});
+const texC = t => vec2(t.mod(8), floor(t.div(8))).add(0.5).div(8);
+const texXY = (t, cx, cy) => [cx.mul(8).add(t.mod(8)), cy.mul(8).add(floor(t.div(8)))];
+/* structured importance weight: cosine x last-frame radiance of that direction (floor keeps unseen directions alive) */
+const wgt = (cs, h) => max(cs, 0).mul(clamp(lum(h), 0, 4).add(0.3));
+
+export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, velocityNode, cache = null, bvhTrace = null }) {
+  const ambient = uniform(new THREE.Color(0.3, 0.38, 0.5));
+  const maxT = uniform(24);
+  const frame = uniform(0);
+  const pw = uniform(1);
+  const ph = uniform(1);
+  const res = uniform(new THREE.Vector2(1, 1));
+  const V = uniform(cam.matrixWorldInverse);
+  const P = uniform(cam.projectionMatrix);
+  const PI = uniform(cam.projectionMatrixInverse);
+  const W = uniform(cam.matrixWorld);
+  const meta = [0, 1].map(() => mkTex(CW * 3, CH, THREE.FloatType)); /* per probe: [pos, valid] [nrm, viewDepth] [prevCell.xy, histValid, pdfTotal] */
+  const rad = [0, 1].map(() => mkTex(CW * 8, CH * 8, THREE.HalfFloatType));
+  const sh = mkTex(CW * 6, CH, THREE.FloatType); /* per probe: 4 SH coeffs (rgb), [pos, valid], [nrm, viewDepth] */
+
+  const D = uv => depthNode.sample(uv).r;
+  const vpos = uv => getViewPosition(uv, D(uv), PI);
+  const toW = v => W.mul(vec4(v, 1)).xyz;
+  const nW = uv => normalize(W.mul(vec4(normalNode.sample(uv).xyz, 0)).xyz);
+  const isSky = d => (renderer.reversedDepthBuffer ? d.lessThan(1e-6) : d.greaterThan(0.999999));
+  const probe = () => {
+    const i = instanceIndex.toFloat();
+    const y = floor(i.div(pw));
+    return [i, i.sub(y.mul(pw)), y];
+  };
+  const inGrid = (x, y) => x.greaterThanEqual(0).and(y.greaterThanEqual(0)).and(x.lessThan(pw)).and(y.lessThan(ph));
+
+  /* A: place a probe on depth, find its history probe (velocity), build the importance normaliser */
+  const passA = (r, w) =>
+    Fn(() => {
+      const [i, px, py] = probe();
+      const s = i.mul(4).add(frame.mul(100003));
+      const pix = vec2(px, py).add(vec2(hash(s), hash(s.add(1))).mul(0.8).add(0.1)).mul(CELL);
+      const uv = min(pix.div(res), vec2(0.9999));
+      const ok = pix.x.lessThan(res.x).and(pix.y.lessThan(res.y)).and(isSky(D(uv)).not());
+      const vp = vpos(uv);
+      const pos = toW(vp);
+      const n = nW(uv);
+      const vd = vp.z.negate();
+      const v = velocityNode.sample(uv).xy;
+      const pc = floor(uv.sub(vec2(v.x, v.y.negate()).mul(0.5)).mul(res).div(CELL)); /* velocity = ndc(cur) - ndc(prev) */
+      const pin = inGrid(pc.x, pc.y);
+      const cx = clamp(pc.x, 0, pw.sub(1));
+      const cy = clamp(pc.y, 0, ph.sub(1));
+      const m0 = ld(meta[r], cx.mul(3), cy);
+      const m1 = ld(meta[r], cx.mul(3).add(1), cy);
+      const dp = pos.sub(m0.xyz);
+      const hv = ok
+        .and(pin)
+        .and(m0.w.greaterThan(0.5))
+        .and(abs(dot(m1.xyz, dp)).lessThan(vd.mul(0.03).add(0.05)))
+        .and(dot(n, m1.xyz).greaterThan(0.85))
+        .and(length(dp).lessThan(vd.mul(0.06).add(0.1)));
+      const tot = float(0).toVar();
+      If(hv, () => {
+        Loop(NT, ({ i: k }) => {
+          const t = k.toFloat();
+          const [tx, ty] = texXY(t, cx, cy);
+          tot.addAssign(wgt(dot(n, octDec(texC(t))), ld(rad[r], tx, ty).rgb));
+        });
+      });
+      textureStore(meta[w], uvec2(px.mul(3), py), vec4(pos, select(ok, float(1), float(0))));
+      textureStore(meta[w], uvec2(px.mul(3).add(1), py), vec4(n, vd));
+      textureStore(meta[w], uvec2(px.mul(3).add(2), py), vec4(cx, cy, select(hv, float(1), float(0)), tot));
+    })();
+
+  /* C: one thread per probe texel: importance-gated ray (screen march -> BVH -> cache), temporal blend with the reprojected history */
+  const passC = (r, w) =>
+    Fn(() => {
+      const g = instanceIndex.toFloat();
+      const pi = floor(g.div(NT));
+      const t = g.sub(pi.mul(NT));
+      const py = floor(pi.div(pw));
+      const px = pi.sub(py.mul(pw));
+      const m0 = ld(meta[w], px.mul(3), py);
+      const m1 = ld(meta[w], px.mul(3).add(1), py);
+      const m2 = ld(meta[w], px.mul(3).add(2), py);
+      const pos = m0.xyz;
+      const n = m1.xyz;
+      const vd = m1.w;
+      const hv = m2.z.greaterThan(0.5);
+      const s = g.mul(4).add(frame.mul(100003)).add(7);
+      const tc = texC(t);
+      const d = octDec(tc.add(vec2(hash(s), hash(s.add(1))).sub(0.5).mul(0.9 / 8)));
+      const cs = dot(n, octDec(tc));
+      const [hx, hy] = texXY(t, m2.x, m2.y);
+      const hr = ld(rad[r], hx, hy).rgb;
+      const p = select(hv, clamp(wgt(cs, hr).mul(RAYS).div(max(m2.w, 1e-3)), 0.125, 1), float(1));
+      const go = m0.w.greaterThan(0.5).and(cs.greaterThan(0.02)).and(hash(s.add(2)).lessThan(p));
+      const L = vec3(0).toVar();
+      If(go, () => {
+        const o = pos.add(n.mul(vd.mul(0.004).add(0.03)));
+        const hit = bool(false).toVar();
+        const huv = vec2(0).toVar();
+        const j0 = hash(s.add(3));
+        Loop(STEPS, ({ i: k }) => {
+          /* geometric steps: fine near the surface, coarse far away (cheap stand-in for a depth hierarchy) */
+          const tt = float(0.1).mul(pow(maxT.div(0.1), k.toFloat().add(j0).div(STEPS)));
+          const vp = V.mul(vec4(o.add(d.mul(tt)), 1)).xyz;
+          const uv = getScreenPosition(vp, P);
+          If(uv.x.lessThan(0).or(uv.x.greaterThan(1)).or(uv.y.lessThan(0)).or(uv.y.greaterThan(1)).or(vp.z.greaterThan(-0.05)), () => {
+            Break();
+          });
+          const dz = vpos(uv).z.sub(vp.z); /* > 0: ray is behind the visible surface */
+          If(dz.greaterThan(0.02).and(dz.lessThan(tt.mul(0.4).add(0.2))).and(dot(nW(uv), d).lessThan(0.2)), () => {
+            hit.assign(true);
+            huv.assign(uv);
+            Break();
+          });
+        });
+        If(hit, () => {
+          L.assign(colorNode.sample(huv).rgb);
+        }).Else(() => {
+          const e = o.add(d.mul(maxT));
+          const far = () => (cache ? cache.sample(e, d.negate()) : ambient);
+          if (bvhTrace) {
+            const b = bvhTrace(o, d, maxT);
+            If(pick(b, 'hit'), () => {
+              L.assign(pick(b, 'radiance'));
+            }).Else(() => {
+              L.assign(far());
+            });
+          } else L.assign(far());
+        });
+        L.assign(min(L, vec3(MAXL)));
+      });
+      const out = select(go, select(hv, mix(hr, L, 0.25), L), select(hv.and(cs.greaterThan(0.02)), hr, vec3(0)));
+      const [wx, wy] = texXY(t, px, py);
+      textureStore(rad[w], uvec2(wx, wy), vec4(out, 1));
+    })();
+
+  /* E: 3x3 probe spatial filter (plane + normal weights) folded into the L1 SH projection */
+  const passE = w =>
+    Fn(() => {
+      const [, px, py] = probe();
+      const m0 = ld(meta[w], px.mul(3), py);
+      const m1 = ld(meta[w], px.mul(3).add(1), py);
+      const c = [0, 1, 2, 3].map(() => vec3(0).toVar());
+      const ws = float(0).toVar();
+      If(m0.w.greaterThan(0.5), () => {
+        Loop(9 * NT, ({ i: k }) => {
+          const kf = k.toFloat();
+          const nb = floor(kf.div(NT));
+          const t = kf.sub(nb.mul(NT));
+          const ny = floor(nb.div(3));
+          const qx = px.add(nb.sub(ny.mul(3))).sub(1);
+          const qy = py.add(ny).sub(1);
+          const cx = clamp(qx, 0, pw.sub(1));
+          const cy = clamp(qy, 0, ph.sub(1));
+          const a0 = ld(meta[w], cx.mul(3), cy);
+          const a1 = ld(meta[w], cx.mul(3).add(1), cy);
+          const q = abs(dot(m1.xyz, a0.xyz.sub(m0.xyz))).div(m1.w.mul(0.03).add(0.05));
+          const wt = select(inGrid(qx, qy).and(a0.w.greaterThan(0.5)), exp(q.mul(q).negate()).mul(pow(max(dot(m1.xyz, a1.xyz), 0), 8)), float(0));
+          const [tx, ty] = texXY(t, cx, cy);
+          const Lr = ld(rad[w], tx, ty).rgb.mul(wt);
+          const d = octDec(texC(t));
+          c[0].addAssign(Lr.mul(Y0));
+          c[1].addAssign(Lr.mul(Y1).mul(d.y));
+          c[2].addAssign(Lr.mul(Y1).mul(d.z));
+          c[3].addAssign(Lr.mul(Y1).mul(d.x));
+          ws.addAssign(select(t.lessThan(0.5), wt, float(0)));
+        });
+      });
+      const k = float(DW).div(max(ws, 1e-4));
+      for (let j = 0; j < 4; j++) textureStore(sh, uvec2(px.mul(6).add(j), py), vec4(c[j].mul(k), 0));
+      textureStore(sh, uvec2(px.mul(6).add(4), py), m0);
+      textureStore(sh, uvec2(px.mul(6).add(5), py), m1);
+    })();
+
+  const passes = [0, 1].map(r => [passA(r, 1 - r), passC(r, 1 - r), passE(1 - r)].map(f => f.compute(1)));
+
+  /* per pixel: bilinear over the 4 nearest probes, weighted by plane distance, normal and validity; SH(n) -> irradiance / PI */
+  const node = Fn(() => {
+    const uv = screenUV;
+    const vp = getViewPosition(uv, D(uv), PI);
+    const pos = toW(vp);
+    const n = nW(uv);
+    const vd = vp.z.negate();
+    const f = uv.mul(res).div(CELL).sub(0.5);
+    const b = floor(f);
+    const fr = f.sub(b);
+    const acc = vec3(0).toVar();
+    const ws = float(0).toVar();
+    Loop(4, ({ i: k }) => {
+      const o = vec2(k.toFloat().mod(2), floor(k.toFloat().div(2)));
+      const qx = b.x.add(o.x);
+      const qy = b.y.add(o.y);
+      const cx = clamp(qx, 0, pw.sub(1));
+      const cy = clamp(qy, 0, ph.sub(1));
+      const a0 = ld(sh, cx.mul(6).add(4), cy);
+      const a1 = ld(sh, cx.mul(6).add(5), cy);
+      const q = abs(dot(a1.xyz, pos.sub(a0.xyz))).div(vd.mul(0.04).add(0.04));
+      const wt = mix(fr.x.oneMinus(), fr.x, o.x)
+        .mul(mix(fr.y.oneMinus(), fr.y, o.y))
+        .mul(select(inGrid(qx, qy).and(a0.w.greaterThan(0.5)), exp(q.mul(q).negate()).mul(pow(max(dot(n, a1.xyz), 0), 4)), float(0)));
+      const c0 = ld(sh, cx.mul(6), cy).rgb;
+      const c1 = ld(sh, cx.mul(6).add(1), cy).rgb;
+      const c2 = ld(sh, cx.mul(6).add(2), cy).rgb;
+      const c3 = ld(sh, cx.mul(6).add(3), cy).rgb;
+      /* L1 irradiance / PI: c0*Y0 + 2/3 * sum c1m*Y1m(n) */
+      const e = c0.mul(Y0).add(c1.mul(n.y).add(c2.mul(n.z)).add(c3.mul(n.x)).mul(Y1 * (2 / 3)));
+      acc.addAssign(max(e, 0).mul(wt));
+      ws.addAssign(wt);
+    });
+    return mix(ambient, acc.div(max(ws, 1e-4)), smoothstep(0, 0.05, ws));
+  })();
+
+  let n = 0;
+  const sz = new THREE.Vector2();
+  return {
+    node,
+    ambient,
+    maxT,
+    update() {
+      if (renderer._initialized === false) return;
+      renderer.getDrawingBufferSize(sz);
+      res.value.copy(sz);
+      const gw = Math.min(CW, Math.ceil(sz.x / CELL));
+      const gh = Math.min(CH, Math.ceil(sz.y / CELL));
+      pw.value = gw;
+      ph.value = gh;
+      frame.value = n & 0xffff;
+      const [a, c, e] = passes[n & 1];
+      a.count = gw * gh;
+      c.count = gw * gh * NT;
+      e.count = gw * gh;
+      renderer.compute([a, c, e]);
+      n++;
+    },
+    dispose() {
+      for (const t of [...meta, ...rad, sh]) t.dispose();
+      for (const p of passes.flat()) p.dispose?.();
+    }
+  };
+}
