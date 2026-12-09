@@ -189,3 +189,13 @@ export function carve() {
  warmBVH();
  if (EV.on) drawElev();
 }
+// snow depth (m) at x, z for a stand's snow amount sn: base + the drifts' share of H
+export const snDepth = (x, z, sn) => {
+ const T0 = S.terrain,
+  d0 = T0.drifts,
+  h = H(x, z);
+ T0.drifts = 0;
+ const h0 = H(x, z);
+ T0.drifts = d0;
+ return 0.08 + 0.3 * sn + Math.min(1, Math.max(0, h - h0)) * 0.8;
+};

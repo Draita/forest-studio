@@ -32,22 +32,22 @@ import { D2R, mul, sstep } from './lib/util.js';
 import { normTex, whiteBark, coverTex, AS } from './lib/tex.js';
 import { LODK, lodV, lodGeo, cardLOD, woodLOD, blurMat, voxTree, VOXM } from './gen/lod.js';
 import { bld, grassGeo, moundGeo, propGeo, PROPS, propC, propMake } from './gen/props.js';
-import { floorRules, buildFloor } from './gen/floor.js';
+import { floorRules } from './gen/floor.js';
 import { PRESETS, REAL, TWIG, needleTex, treeGeo, SCAN, SCANA, RY, HGT, scanBark, dryLeafTex } from './gen/trees.js';
 import { inspire } from './inspire.js';
-import { cardRime, frostTints, frostTint, frostPT, iceLife } from './gen/frost.js';
+import { cardRime } from './gen/frost.js';
 import { buildBirds, BIRDS_P, SPECIES } from './gen/birds.js';
-import { buildWeather } from './gen/weather.js';
 import { WIND } from './gen/trees.js';
 import { lodC } from './gen/lod.js';
-import { PRINT, printAtlas, litterAtlas, fernGeo, brambleGeo, spruceGeo } from './gen/life.js';
+import { litterAtlas } from './gen/life.js';
 import { undo, commit, realism, resetHist, hi, hovS, undoPane } from './history.js';
+import { FEATURES } from './features.js';
 import { S, tameP, DEF, clampS, grainMin, OLIM, LIM, ART } from './state.js';
 import { $, boot, fail, busy, paint, bootDone } from './ui/boot.js';
 import { ecam, pcam, ctlE, ctlC, renderer, scene, objs, tcam, sky, sun, canvas, sL, sR, tc, ctlT, overlay, camProxy, camHelper } from './view.js';
-import { setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, Hg, Ht, N1, SC, scEnc } from './terrainField.js';
+import { snDepth, setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, Hg, Ht, N1, SC, scEnc } from './terrainField.js';
 import { waterMat, waterPT, buildShore, skirtMat, LK, NN, startLake, lakeAt, lakeEnd } from './water.js';
-import { buildSnow, applyFog, flakeMat, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, snowMesh } from './fog.js';
+import { buildSnow, applyFog, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, snowMesh } from './fog.js';
 import { vigA, VIG, setDenoise, applyArt, compose, grainTick } from './film.js';
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
 import { rockMat, PM, propMesh } from './gen/propmats.js';
@@ -798,7 +798,7 @@ function lodRec(L, cp) {
 }
 // o: k = distance scale, raster only (the trace gets level 0), C = instance colours, lod = simplifier, mats = per-level material override, tb = card material to prefilter for far trace instances,
 // vox = voxel stand-in level 3 (a geometry getter, or true: this part just drops out there)
-function lodInst(par, geo, mat, M, thin, o) {
+export function lodInst(par, geo, mat, M, thin, o) {
  const ms = (o?.vox?.call ? [...LODK, 0] : LODK).map((_, l) => {
    const im = new THREE.InstancedMesh(geo, l > 2 ? VOXM : (o?.mats?.[l] ?? mat), M.length);
    im.castShadow = im.receiveShadow = true;
@@ -2399,13 +2399,12 @@ export function del(o) {
 }
 // ---------- nature details: an automatic life layer from what the scene already has (seed, trees, wind, snow, terrain, lakes); S.nature only sets amounts ----------
 // tracks and plants live in LIFE (outside objs: never saved, rebuilt ~0.4 s after any change); litter rides on the tree wells (wells), wind plastering on the shared tree geometry's colours (windG)
-const LIFE = new THREE.Group();
+export const LIFE = new THREE.Group();
 scene.add(LIFE);
 let lifeT = 0,
  lifeC = null,
- NK = {},
- PRM;
-const NAT = () => {
+ NK = {};
+export const NAT = () => {
  const n = S.nature ?? DEF().nature,
   a = n.amount;
  return {
@@ -2510,9 +2509,9 @@ function windSync() {
  dirty('scene');
 }
 // water: the lake basin or a painted lake's cells
-const wet = (x, z) => (S.terrain.lake && Ht(x, z) < -0.65) || LK?.wv?.[Math.round((z + 450) / 3) * N1 + Math.round((x + 450) / 3)] >= 0;
+export const wet = (x, z) => (S.terrain.lake && Ht(x, z) < -0.65) || LK?.wv?.[Math.round((z + 450) / 3) * N1 + Math.round((x + 450) / 3)] >= 0;
 // spatial hash over [x, z, ...] rows: q(x, z, f) visits rows in the 3×3 cells around (x, z)
-const hashQ = (L, c) => {
+export const hashQ = (L, c) => {
  const m = new Map();
  for (const t of L) {
   const k = Math.floor(t[0] / c) * 7919 + Math.floor(t[1] / c);
@@ -2524,7 +2523,7 @@ const hashQ = (L, c) => {
   for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) m.get(a * 7919 + b)?.forEach(f);
  };
 };
-const smooth = (A, w) => {
+export const smooth = (A, w) => {
  const B = A.slice();
  for (let k = 0; k < A.length; k++) {
   let s = 0,
@@ -2538,270 +2537,6 @@ const smooth = (A, w) => {
  }
  return A;
 };
-// animal tracks. Each trail's start, heading, length, species and wander come from the seed only (base path, 1 m steps, independent of the terrain); a lateral offset then
-// pulls it toward forest edges and bends it around trunks and objects with short smoothing windows, so an obstacle only reshapes the stretch near it; water ends it with a U-turn
-function lifeTracks(TR, ob, rho, n, sn) {
- const sd = S.terrain.seed * 101 + (S.nature.reroll | 0) * 7919,
-  xs = TR.map(t => t[0]).concat(pcam.position.x),
-  zs = TR.map(t => t[1]).concat(pcam.position.z),
-  cl = (v, a) => Math.min(a + 200, Math.max(a - 200, v));
- const X0 = Math.floor(cl(Math.min(...xs) - 20, pcam.position.x) / 40) * 40,
-  X1 = Math.ceil(cl(Math.max(...xs) + 20, pcam.position.x) / 40) * 40,
-  Z0 = Math.floor(cl(Math.min(...zs) - 20, pcam.position.z) / 40) * 40,
-  Z1 = Math.ceil(cl(Math.max(...zs) + 20, pcam.position.z) / 40) * 40;
- const NT = Math.round(n * Math.min(3, Math.max(0.6, ((X1 - X0) * (Z1 - Z0)) / 1e4))),
-  snF = S.snowfall.on ? 0.25 + (0.4 * S.snowfall.count) / 15000 : 0,
-  P = [],
-  U = [],
-  C = [],
-  I = [];
- for (let i = 0; i < NT; i++) {
-  const r = mul(sd + i * 7717),
-   wn = createNoise2D(mul(sd + i * 31 + 1)),
-   sp = ['fox', 'hare', 'deer'][(r() * 3) | 0],
-   K = (50 + r() * 90) | 0,
-   B = [],
-   Nm = [];
-  let x = X0 + r() * (X1 - X0),
-   z = Z0 + r() * (Z1 - Z0),
-   a = r() * 6.283;
-  for (let k = 0; k < K; k++) {
-   a += wn(k / 30, 0) * 0.1 + wn(k / 8, 7) * 0.06;
-   B.push([x, z]);
-   Nm.push([-Math.sin(a), Math.cos(a)]);
-   x += Math.cos(a);
-   z += Math.sin(a);
-  }
-  const off = smooth(
-   smooth(
-    B.map(([bx, bz], k) => {
-     const rr = rho(bx, bz),
-      gx = (rho(bx + 1.5, bz) - rho(bx - 1.5, bz)) / 3,
-      gz = (rho(bx, bz + 1.5) - rho(bx, bz - 1.5)) / 3,
-      gn = gx * Nm[k][0] + gz * Nm[k][1];
-     return Math.max(-6, Math.min(6, ((0.7 - rr) * gn) / (gn * gn + 0.004))) * sstep(0.02, 0.15, rr + Math.hypot(gx, gz) * 4) * 0.8;
-    }),
-    10
-   ),
-   10
-  );
-  for (let it = 0; it < 6; it++) {
-   const ps = B.map(([bx, bz], k) => {
-    const [nx, nz] = Nm[k],
-     px = bx + nx * off[k],
-     pz = bz + nz * off[k];
-    let s0 = 0;
-    ob(px, pz, ([ox, oz, c]) => {
-     const dx = px - ox,
-      dz = pz - oz,
-      s = dx * nx + dz * nz,
-      al = dx * nz - dz * nx,
-      nd = Math.sqrt(Math.max(0, c * c - al * al)) - Math.abs(s);
-     if (nd > 0) s0 += (s >= 0 ? 1 : -1) * nd;
-    });
-    return s0;
-   });
-   if (!ps.some(v => v)) break;
-   smooth(ps, 3).forEach((v, k) => (off[k] += v * 1.5));
-  }
-  let Q = B.map(([bx, bz], k) => [bx + Nm[k][0] * off[k], bz + Nm[k][1] * off[k]]);
-  const k0 = Q.findIndex(q => wet(...q));
-  if (k0 >= 0) {
-   if (k0 < 10) continue;
-   const bk = [];
-   for (let j = 1; j < Math.min(30, k0 - 2); j++) {
-    const q = Q[k0 - 2 - j],
-     nn = Nm[k0 - 2 - j],
-     o = 2 * sstep(0, 5, j);
-    bk.push([q[0] + nn[0] * o, q[1] + nn[1] * o]);
-   }
-   Q = Q.slice(0, k0 - 1).concat(bk);
-  }
-  const rp = mul(sd + i * 13 + 5),
-   PR = PRINT[sp],
-   base = 0.1 + r() * 0.45 + snF,
-   cum = [0];
-  for (let k = 1; k < Q.length; k++) cum.push(cum[k - 1] + Math.hypot(Q[k][0] - Q[k - 1][0], Q[k][1] - Q[k - 1][1]));
-  for (let s = rp() * PR.step, seg = 0, side = 1; s < cum.at(-1); s += PR.step * (0.88 + rp() * 0.24)) {
-   while (cum[seg + 1] < s) seg++;
-   const A = Q[seg],
-    Bq = Q[seg + 1],
-    L = cum[seg + 1] - cum[seg] || 1,
-    t = (s - cum[seg]) / L,
-    hj = (rp() - 0.5) * (sp === 'hare' ? 0.3 : 0.08),
-    f0x = (Bq[0] - A[0]) / L,
-    f0z = (Bq[1] - A[1]) / L,
-    fx = f0x * Math.cos(hj) - f0z * Math.sin(hj),
-    fz = f0x * Math.sin(hj) + f0z * Math.cos(hj);
-   const lat = sp === 'deer' ? (side = -side) * 0.07 : (rp() - 0.5) * (sp === 'fox' ? 0.03 : 0.06),
-    px = A[0] + (Bq[0] - A[0]) * t - fz * lat,
-    pz = A[1] + (Bq[1] - A[1]) * t + fx * lat,
-    row = Math.round(Math.min(1, Math.max(0, base + wn(s / 25, 3) * 0.25)) * 2),
-    h = PR.q / 2,
-    b = P.length / 3,
-    tc = tCol(px, pz);
-   if (wet(px, pz)) continue;
-   for (let j = 0; j < 3; j++)
-    for (let k = 0; k < 3; k++) {
-     const u = (k - 1) * h,
-      v = (j - 1) * h,
-      wx = px - fz * u + fx * v,
-      wz = pz + fx * u + fz * v;
-     P.push(wx, Ht(wx, wz) + 0.01, wz);
-     U.push((PR.c + 0.02 + k * 0.48) / 3, 1 - (row + 1) / 3 + (0.02 + j * 0.48) / 3);
-     C.push(...tc);
-    }
-   for (let j = 0; j < 2; j++)
-    for (let k = 0; k < 2; k++) {
-     const v0 = b + j * 3 + k;
-     I.push(v0, v0 + 1, v0 + 3, v0 + 1, v0 + 4, v0 + 3);
-    }
-  }
- }
- if (!I.length) return;
- const g = new THREE.BufferGeometry();
- g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
- g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
- g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
- g.setIndex(I);
- g.computeVertexNormals();
- PRM ??= new THREE.MeshPhysicalMaterial({
-  map: printAtlas().map,
-  normalMap: printAtlas().nor,
-  alphaTest: 0.5,
-  vertexColors: true,
-  color: snowMat.color,
-  roughness: snowMat.roughness,
-  sheen: snowMat.sheen,
-  sheenRoughness: snowMat.sheenRoughness,
-  sheenColor: snowMat.sheenColor,
-  polygonOffset: true,
-  polygonOffsetFactor: -2,
-  polygonOffsetUnits: -2
- });
- LIFE.add(Object.assign(new THREE.Mesh(g, PRM), { receiveShadow: true, name: 'tracks' }));
-}
-// plants poking through the snow, from a density map: dead grass with seed heads in the open, bent dead bracken and bramble stems at forest edges, half-buried young spruces
-// around big spruces. Per 3 m cell seeded by its index (stable), within 60 m in front of the camera; deeper snow (base + drifts) sinks them to their tips. Instanced, editor LOD
-const PLC = new Map();
-let PLM, SPM;
-const snDepth = (x, z, sn) => {
- const T0 = S.terrain,
-  d0 = T0.drifts,
-  h = H(x, z);
- T0.drifts = 0;
- const h0 = H(x, z);
- T0.drifts = d0;
- return 0.08 + 0.3 * sn + Math.min(1, Math.max(0, h - h0)) * 0.8;
-};
-function lifePlants(TR, ob, rho, amt, sn, R_) {
- const sk = Math.round(sn * 4) / 4,
-  G =
-   PLC.get(sk) ??
-   PLC.set(sk, {
-    g: [...Array(6)].map((_, i) => grassGeo(mul(900 + i * 37), true, sn, new THREE.Color('#7a6c55'))),
-    f: [0, 1, 2, 3].map(fernGeo),
-    b: [0, 1, 2].map(brambleGeo),
-    s: [0, 1, 2].map(spruceGeo)
-   }).get(sk),
-  M = {};
- G.g.forEach(g => frostTint(g, Math.min(1, NAT().ri * (S.fog.on ? sstep(0.003, 0.03, S.fog.density) : 0)), 0));
- for (const k in G) M[k] = G[k].map(() => []);
- const c = pcam.position,
-  fw = pcam.getWorldDirection(new THREE.Vector3()),
-  R = 60,
-  CS = 3,
-  sd = S.terrain.seed,
-  big = hashQ(
-   TR.filter(t => t[4] && t[3] > 6),
-   12
-  ),
-  q = new THREE.Quaternion(),
-  e = new THREE.Euler(),
-  T0 = S.terrain;
- const depth = (x, z) => snDepth(x, z, sn);
- for (let iz = Math.floor((c.z - R) / CS); iz <= (c.z + R) / CS; iz++)
-  for (let ix = Math.floor((c.x - R) / CS); ix <= (c.x + R) / CS; ix++) {
-   const dx = ix * CS - c.x,
-    dz = iz * CS - c.z;
-   if (dx * dx + dz * dz > R * R || dx * fw.x + dz * fw.z < -8) continue;
-   const r = mul(((ix * 73856093) ^ (iz * 19349663) ^ (sd * 83492791)) | 0);
-   for (const [k, rate] of [
-    ['g', 0.55],
-    ['g', 0.55],
-    ['f', 0.35],
-    ['b', 0.2],
-    ['s', 0.2]
-   ]) {
-    const x = (ix + r()) * CS,
-     z = (iz + r()) * CS,
-     u = r(),
-     ry = r() * 6.283,
-     sc = 0.75 + r() * 0.5,
-     vi = (r() * G[k].length) | 0;
-    if (u > 0.95 * amt) continue;
-    const rh = rho(x, z),
-     d =
-      k === 'g'
-       ? 1 - sstep(0.1, 1, rh)
-       : k === 's'
-         ? (() => {
-            let y = 0;
-            big(x, z, t => {
-             const dd = Math.hypot(x - t[0], z - t[1]);
-             if (dd > t[2]) y += Math.exp(-(((dd - t[2] * 1.8) / (t[2] * 0.8)) ** 2));
-            });
-            return Math.min(1, y);
-           })()
-         : sstep(0.08, 0.5, rh) * (1 - sstep(1, 2.2, rh));
-    if (u > d * rate * amt * R_.dens('plant', x, z) || wet(x, z)) continue;
-    let hit = 0;
-    ob(x, z, t => (hit ||= Math.hypot(x - t[0], z - t[1]) < t[2] + 0.2));
-    if (hit) continue;
-    if (!R_.put(x, z, k === 'g' ? 0.2 : k === 'f' ? 0.3 : 0.45)) continue;
-    const dp = depth(x, z),
-     sink =
-      k === 'g'
-       ? Math.min(0.25, dp * 0.6)
-       : k === 'f'
-         ? Math.min(0.35, dp * 0.7)
-         : k === 'b'
-           ? Math.min(0.2, dp * 0.5)
-           : Math.min(0.7 * 1.2 * sc, 0.2 + dp * 1.5);
-    q.setFromEuler(e.set((r() - 0.5) * 0.15, ry, (r() - 0.5) * 0.15));
-    M[k][vi].push(new THREE.Matrix4().compose(new THREE.Vector3(x, Ht(x, z) - sink, z), q, new THREE.Vector3().setScalar(sc)));
-   }
-  }
- PLM ??= new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide });
- SPM ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
- const out = new THREE.Group();
- out.name = 'plants';
- LIFE.add(out);
- out.updateMatrixWorld(true);
- for (const k in G) G[k].forEach((g, i) => M[k][i].length && lodInst(out, g, k === 's' ? SPM : PLM, M[k][i], k !== 's'));
-}
-// forest floor (src/gen/floor.js, after Infinigen): fallen logs and stumps from the stands, moss / mushrooms / evergreen ferns by shade, snow depth and hollows, one rule set + spatial hash shared with the plants
-const FLW = {};
-function lifeFloor(R_, ST, TR, amt, sn) {
- const out = new THREE.Group();
- out.name = 'floor';
- LIFE.add(out);
- const t0 = performance.now();
- window.fsFloor = buildFloor({
-  R: R_,
-  stands: ST,
-  TR,
-  amt,
-  cam: pcam.position,
-  fw: pcam.getWorldDirection(new THREE.Vector3()),
-  ht: Ht,
-  depth: (x, z) => snDepth(x, z, sn),
-  sd: S.terrain.seed * 101 + (S.nature.reroll | 0) * 7919,
-  out,
-  wood: (k, G) => (FLW[k + G.sp] ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, ...PM[k](G) }))
- });
- window.fsFloor.ms = performance.now() - t0;
-}
 function buildLife() {
  LIFE.children.slice().forEach(c => {
   LIFE.remove(c);
@@ -2809,6 +2544,7 @@ function buildLife() {
  });
  lifeC = pcam.position.clone();
  const a = NAT();
+ let st = null;
  if (a.tr || a.pl || a.un) {
   const TR = [],
    O = [],
@@ -2844,39 +2580,16 @@ function buildLife() {
    ob = hashQ(O, 8),
    s = sn.length ? sn.reduce((a, b) => a + b) / sn.length : 0.5;
   const t0 = performance.now(),
-   R_ = floorRules({ TR, ht: Ht, depth: (x, z) => snDepth(x, z, s), wet, sd: S.terrain.seed * 101 + (S.nature.reroll | 0) * 7919 }),
-   fl = S.nature.floor !== false;
-  if (fl && (a.un || a.pl)) lifeFloor(R_, ST, TR, { un: a.un, pl: a.pl }, s);
-  if (a.tr) lifeTracks(TR, ob, rho, a.tr, s);
-  if (a.pl) lifePlants(TR, ob, rho, a.pl, s, R_);
-  window.fsLife = { ms: performance.now() - t0 };
+   R_ = floorRules({ TR, ht: Ht, depth: (x, z) => snDepth(x, z, s), wet, sd: S.terrain.seed * 101 + (S.nature.reroll | 0) * 7919 });
+  st = { TR, ob, rho, s, R_, ST, t0 };
  }
- weatherSync();
- frostLife();
+ // the registered layers (src/features.js); early ones first
+ for (const f of FEATURES.filter(f => f.early).concat(FEATURES.filter(f => !f.early))) {
+  f.life?.({ a, st });
+  if (st && f.key === 'plants') window.fsLife = { ms: performance.now() - st.t0 };
+ }
  lodKey = '';
  dirty('scene');
-}
-// light weather (gen/weather.js): blown snow and ground drift ride in LIFE, rebuilt with it (trees, camera, snowfall settings)
-const weatherSync = () => {
- const g = buildWeather(S.snowfall, { objs, Ht, flake: flakeMat, cam: pcam, WIND });
- g && LIFE.add(g);
-};
-// rime on grass / reed tips and fence faces, icicles (frost.js); icicles only while there is snow, scaled by the nature amount
-function frostLife() {
- const a = NAT(),
-  f = S.fog.on ? sstep(0.003, 0.03, S.fog.density) : 0;
- frostTints(objs, Math.min(1, a.ri * f));
- let sn = 0,
-  n = 0;
- objs.traverse(o => {
-  const p = o.userData.wp;
-  p && ((sn += p.snow ?? 0.5), n++);
- });
- sn = n ? sn / n : 0.5;
- if (a.ri && sn > 0.05) {
-  const m = iceLife({ objs, cam: pcam.position, Ht, wet, amt: Math.min(1, a.ri * sn * 1.6), seed: S.terrain.seed * 53 + (S.nature.reroll | 0) });
-  m && LIFE.add(m);
- }
 }
 export const lifeQ = () => {
  clearTimeout(lifeT);
@@ -3151,7 +2864,7 @@ const parkBlank = on =>
 const cardMats = on => {
  waterPT(on);
  parkBlank(on);
- frostPT(on);
+ FEATURES.forEach(f => f.pt?.(on));
  objs.traverse(o => o.userData.lamp && (o.visible = !on));
  /* lit lamps: the tracer lights from the emissive bulb, not the editor point light */ const S = new Set();
  objs.traverse(o => o.material && [o.material].flat().forEach(m => (m.alphaTest || m.userData.at != null || m.userData.thin) && S.add(m)));
@@ -3853,9 +3566,7 @@ export const dup = o => {
  sf.add(S.snowfall, 'area', ...LIM.snowfall.area, 1).name('Depth (m)');
  sf.add(S.snowfall, 'streak', ...LIM.snowfall.streak, 0.01).name('Motion streak');
  sf.add(S.snowfall, 'wind', -45, 45, 1).name('Wind angle °');
- sf.add(S.snowfall, 'blow').name('Snow blown off crowns');
- sf.add(S.snowfall, 'drift').name('Ground drift');
- sf.add(S.snowfall, 'gust', ...LIM.snowfall.gust, 0.01).name('Wind strength');
+ FEATURES.forEach(f => f.gui?.snowfall?.(sf, S.snowfall));
  sf.onFinishChange(() => {
   buildSnow();
   lifeQ();
@@ -3863,16 +3574,7 @@ export const dup = o => {
  const nd = w.addFolder('Nature details'),
   N_ = S.nature;
  nd.add(N_, 'amount', ...LIM.nature.amount, 0.01).name('Amount');
- nd.add(N_, 'tracks').name('Tracks');
- nd.add(N_, 'trackN', ...LIM.nature.trackN, 1).name('  Count');
- nd.add(N_, 'under').name('Under trees');
- nd.add(N_, 'underAmt', ...LIM.nature.underAmt, 0.01).name('  Amount');
- nd.add(N_, 'plants').name('Ground plants');
- nd.add(N_, 'plantAmt', ...LIM.nature.plantAmt, 0.05).name('  Density');
- nd.add(N_, 'floor').name('Logs, stumps, moss, ferns');
- nd.add(N_, 'wind').name('Wind snow');
- nd.add(N_, 'windAmt', ...LIM.nature.windAmt, 0.01).name('  Amount');
- nd.add(N_, 'rime', ...LIM.nature.rime, 0.01).name('Rime and icicles');
+ FEATURES.forEach(f => f.gui?.nature?.(nd, N_));
  nd
   .add(
    {

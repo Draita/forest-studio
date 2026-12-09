@@ -1,3 +1,4 @@
+import { featSec } from './features.js';
 import { animDef } from './anim.js';
 import * as THREE from 'three/webgpu';
 
@@ -49,7 +50,7 @@ export const DEF = () => ({
  sky: { top: '#dde4ea', bottom: '#f6f3ec', exponent: 1.5, intensity: 1 },
  sun: { elev: 18, azim: 210, intensity: 0.35, color: '#fff3e2' },
  fog: { on: true, density: 0.013, color: '#e3e8ee', glow: 1.7, height: 70, aniso: 0.6, falloff: 0.7, pockets: 8 },
- snowfall: { on: false, count: 8000, size: 0.006, area: 45, streak: 0.15, wind: 10, blow: false, drift: false, gust: 0.5 },
+ snowfall: { on: false, count: 8000, size: 0.006, area: 45, streak: 0.15, wind: 10, ...featSec('defaults', 'snowfall') },
  cam: { focal: 50, fStop: 8, focus: 15, af: true, blades: 6, aspect: '4:5', walk: false, eye: 1.6 },
  render: {
   samples: 256,
@@ -72,16 +73,7 @@ export const DEF = () => ({
  art: { preset: 'Overcast photo', inEditor: false, ...ART['Overcast photo'] },
  nature: {
   amount: 1,
-  tracks: true,
-  trackN: 3,
-  under: true,
-  underAmt: 0.8,
-  plants: true,
-  plantAmt: 1,
-  floor: true,
-  wind: true,
-  windAmt: 0.7,
-  rime: 0.5,
+  ...featSec('defaults', 'nature'),
   reroll: 0
  }, // automatic life layer (see "nature details")
  shots: [],
@@ -93,12 +85,12 @@ export const LIM = {
  sky: { exponent: [0.6, 3], intensity: [0.4, 2] },
  sun: { elev: [-4, 40], intensity: [0, 2] },
  fog: { density: [0.002, 0.06], falloff: [0, 1], glow: [0.6, 2.2], height: [10, 150], aniso: [0.2, 0.85], pockets: [0, 12] },
- snowfall: { count: [500, 15000], size: [0.003, 0.015], area: [10, 100], streak: [0, 0.6], gust: [0, 1] },
+ snowfall: { count: [500, 15000], size: [0.003, 0.015], area: [10, 100], streak: [0, 0.6], ...featSec('lim', 'snowfall') },
  cam: { focal: [14, 300], fStop: [1.4, 22], eye: [0.5, 2], blades: [5, 9] },
  render: { bounces: [2, 12], fogBounces: [1, 6], filter: [0.3, 1], exposure: [0.4, 6.4] },
  art: { sepia: [0, 0.4], contrast: [0.8, 1.6], bright: [0.8, 1.25], lift: [0, 0.15], tintAmt: [0, 0.4], grain: [0, 0.5], vignette: [0, 0.6] }
 };
-LIM.nature = { amount: [0, 1], trackN: [0, 8], underAmt: [0, 1], plantAmt: [0, 2], windAmt: [0, 1], rime: [0, 1] };
+LIM.nature = { amount: [0, 1], ...featSec('lim', 'nature') };
 // colour pickers stay free, but the colour used is pulled toward its own grey past a chroma cap [cap, hue band °, cap outside the band]: tints, not neon
 const CH = {
  sky: { top: [0.2, 180, 240, 0.08], bottom: [0.2, 180, 240, 0.08] },

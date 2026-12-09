@@ -1,0 +1,112 @@
+import * as THREE from 'three/webgpu';
+import { mul, sstep } from '../lib/util.js';
+import { grassGeo } from '../gen/props.js';
+import { frostTint } from '../gen/frost.js';
+import { fernGeo, brambleGeo, spruceGeo } from '../gen/life.js';
+import { S, LIM } from '../state.js';
+import { pcam } from '../view.js';
+import { NAT, hashQ, wet, LIFE, lodInst } from '../main.js';
+import { Ht, snDepth } from '../terrainField.js';
+// plants poking through the snow, from a density map: dead grass with seed heads in the open, bent dead bracken and bramble stems at forest edges, half-buried young spruces
+// around big spruces. Per 3 m cell seeded by its index (stable), within 60 m in front of the camera; deeper snow (base + drifts) sinks them to their tips. Instanced, editor LOD
+const PLC = new Map();
+let PLM, SPM;
+export function lifePlants(TR, ob, rho, amt, sn, R_) {
+ const sk = Math.round(sn * 4) / 4,
+  G =
+   PLC.get(sk) ??
+   PLC.set(sk, {
+    g: [...Array(6)].map((_, i) => grassGeo(mul(900 + i * 37), true, sn, new THREE.Color('#7a6c55'))),
+    f: [0, 1, 2, 3].map(fernGeo),
+    b: [0, 1, 2].map(brambleGeo),
+    s: [0, 1, 2].map(spruceGeo)
+   }).get(sk),
+  M = {};
+ G.g.forEach(g => frostTint(g, Math.min(1, NAT().ri * (S.fog.on ? sstep(0.003, 0.03, S.fog.density) : 0)), 0));
+ for (const k in G) M[k] = G[k].map(() => []);
+ const c = pcam.position,
+  fw = pcam.getWorldDirection(new THREE.Vector3()),
+  R = 60,
+  CS = 3,
+  sd = S.terrain.seed,
+  big = hashQ(
+   TR.filter(t => t[4] && t[3] > 6),
+   12
+  ),
+  q = new THREE.Quaternion(),
+  e = new THREE.Euler(),
+  T0 = S.terrain;
+ const depth = (x, z) => snDepth(x, z, sn);
+ for (let iz = Math.floor((c.z - R) / CS); iz <= (c.z + R) / CS; iz++)
+  for (let ix = Math.floor((c.x - R) / CS); ix <= (c.x + R) / CS; ix++) {
+   const dx = ix * CS - c.x,
+    dz = iz * CS - c.z;
+   if (dx * dx + dz * dz > R * R || dx * fw.x + dz * fw.z < -8) continue;
+   const r = mul(((ix * 73856093) ^ (iz * 19349663) ^ (sd * 83492791)) | 0);
+   for (const [k, rate] of [
+    ['g', 0.55],
+    ['g', 0.55],
+    ['f', 0.35],
+    ['b', 0.2],
+    ['s', 0.2]
+   ]) {
+    const x = (ix + r()) * CS,
+     z = (iz + r()) * CS,
+     u = r(),
+     ry = r() * 6.283,
+     sc = 0.75 + r() * 0.5,
+     vi = (r() * G[k].length) | 0;
+    if (u > 0.95 * amt) continue;
+    const rh = rho(x, z),
+     d =
+      k === 'g'
+       ? 1 - sstep(0.1, 1, rh)
+       : k === 's'
+         ? (() => {
+            let y = 0;
+            big(x, z, t => {
+             const dd = Math.hypot(x - t[0], z - t[1]);
+             if (dd > t[2]) y += Math.exp(-(((dd - t[2] * 1.8) / (t[2] * 0.8)) ** 2));
+            });
+            return Math.min(1, y);
+           })()
+         : sstep(0.08, 0.5, rh) * (1 - sstep(1, 2.2, rh));
+    if (u > d * rate * amt * R_.dens('plant', x, z) || wet(x, z)) continue;
+    let hit = 0;
+    ob(x, z, t => (hit ||= Math.hypot(x - t[0], z - t[1]) < t[2] + 0.2));
+    if (hit) continue;
+    if (!R_.put(x, z, k === 'g' ? 0.2 : k === 'f' ? 0.3 : 0.45)) continue;
+    const dp = depth(x, z),
+     sink =
+      k === 'g'
+       ? Math.min(0.25, dp * 0.6)
+       : k === 'f'
+         ? Math.min(0.35, dp * 0.7)
+         : k === 'b'
+           ? Math.min(0.2, dp * 0.5)
+           : Math.min(0.7 * 1.2 * sc, 0.2 + dp * 1.5);
+    q.setFromEuler(e.set((r() - 0.5) * 0.15, ry, (r() - 0.5) * 0.15));
+    M[k][vi].push(new THREE.Matrix4().compose(new THREE.Vector3(x, Ht(x, z) - sink, z), q, new THREE.Vector3().setScalar(sc)));
+   }
+  }
+ PLM ??= new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide });
+ SPM ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
+ const out = new THREE.Group();
+ out.name = 'plants';
+ LIFE.add(out);
+ out.updateMatrixWorld(true);
+ for (const k in G) G[k].forEach((g, i) => M[k][i].length && lodInst(out, g, k === 's' ? SPM : PLM, M[k][i], k !== 's'));
+}
+// registry entry (src/features.js): defaults, limits and GUI rows per state section, the LIFE builder, the path-tracer switch
+export default {
+ key: 'plants',
+ defaults: { nature: { plants: true, plantAmt: 1 } },
+ lim: { nature: { plantAmt: [0, 2] } },
+ gui: {
+  nature: (f, n) => {
+   f.add(n, 'plants').name('Ground plants');
+   f.add(n, 'plantAmt', ...LIM.nature.plantAmt, 0.05).name('  Density');
+  }
+ },
+ life: ({ a, st }) => st && a.pl && lifePlants(st.TR, st.ob, st.rho, a.pl, st.s, st.R_)
+};
