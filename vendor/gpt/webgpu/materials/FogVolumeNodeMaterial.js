@@ -44,7 +44,7 @@ export class FogVolumeNodeMaterial extends MeshBasicNodeMaterial {
 		this.depthTest = false;
 		this.depthWrite = false;
 
-		const density = uniform( 0 ).onObjectUpdate( ( { material } ) => material.density );
+		const density = uniform( 0 ).onObjectUpdate( ( { material } ) => material?.density ?? 0 );
 		const boxMin = uniform( new Vector3() ).onObjectUpdate( ( { object } ) => getBoundingBox( object ).min );
 		const boxMax = uniform( new Vector3() ).onObjectUpdate( ( { object } ) => getBoundingBox( object ).max );
 
@@ -75,7 +75,12 @@ export class FogVolumeNodeMaterial extends MeshBasicNodeMaterial {
 
 }
 
+const _noBox = { min: new Vector3(), max: new Vector3() };
+
 function getBoundingBox( object ) {
+
+	// forest-studio: compute kernels (Live GI cache) run the uniform updates without an object
+	if ( ! object ) return _noBox;
 
 	const { geometry } = object;
 	if ( geometry.boundingBox === null ) {
