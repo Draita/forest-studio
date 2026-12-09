@@ -104,7 +104,7 @@ export const getHeightFogDepthFn = wgslTagFn/* wgsl */`
 	fn getHeightFogDepth( extinction: vec3f, hk: f32, hy: f32, oy: f32, dy: f32, t0: f32, t1: f32 ) -> vec3f {
 
 		let len = t1 - t0;
-		return extinction * exp( - hk * ( oy + dy * t0 - hy ) ) * len * ${ fogEFn }( hk * dy * len );
+		return extinction * exp( clamp( - hk * ( oy + dy * t0 - hy ), - 60.0, 60.0 ) ) * len * ${ fogEFn }( hk * dy * len );
 
 	}
 
@@ -115,7 +115,7 @@ export const setMediumRayFn = wgslTagFn/* wgsl */`
 
 	fn setMediumRay( medium: ptr<function, ${ mediumStruct }>, origin: vec3f, direction: vec3f ) -> void {
 
-		medium.hs = exp( - medium.hk * ( origin.y - medium.hy ) );
+		medium.hs = exp( clamp( - medium.hk * ( origin.y - medium.hy ), - 60.0, 60.0 ) );
 		medium.hb = medium.hk * direction.y;
 
 	}
@@ -518,7 +518,7 @@ export const sampleMediumDistanceFn = wgslTagFn/* wgsl */`
 
 		// forest-studio: inverts the optical depth of exponential height fog. A ray climbing out of it may never gather
 		// the sampled depth, and passes through
-		let a = extinction * medium.hs;
+		let a = max( extinction * medium.hs, 1e-30 );
 		let depth = - log( 1.0 - u.y );
 		let x = depth * medium.hb / a;
 		if ( x >= 1.0 ) {
