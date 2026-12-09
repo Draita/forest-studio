@@ -1,5 +1,5 @@
+import { provide } from './home.js'; /* first, so the home screen is drawn before the engine's own top-level awaits start */
 import { cvs, lsArr, mk } from './lib/dom.js';
-import './style.css';
 import { mount } from 'svelte';
 import { ui } from './ui/bridge.svelte.js';
 import Shots from './ui/Shots.svelte';
@@ -49,8 +49,9 @@ import { floorRules } from './gen/floor.js';
 import { PRESETS, REAL, TWIG, needleTex, coneTex, treeGeo, treeCache, SCAN, SCANA, RY, HGT, scanBark, dryLeafTex } from './gen/trees.js';
 import { inspire } from './inspire.js';
 import { SCENES } from './scenes.js';
-import { forest, forestTerrain, FOREST_OPT } from './gen/forest.js';
-import { forestDialog } from './ui/forestdlg.js';
+import { SKY } from './gen/moods.js';
+import { gz } from './lib/gz.js';
+import { forest, forestTerrain } from './gen/forest.js';
 import { cardRime } from './gen/frost.js';
 import { buildBirds, BIRDS_P, SPECIES } from './gen/birds.js';
 import { WIND } from './gen/trees.js';
@@ -59,7 +60,7 @@ import { litterAtlas } from './gen/life.js';
 import { undo, commit, realism, resetHist, hovS, undoPane } from './history.js';
 import { FEATURES } from './features.js';
 import { S, tameP, DEF, clampS, grainMin, OLIM, LIM, ART, SHUTTER, SHUTTERS } from './state.js';
-import { $, boot, fail, busy, paint, bootDone } from './ui/boot.js';
+import { $, boot, fail, busy, paint } from './ui/boot.js';
 import { ecam, pcam, ctlE, ctlC, renderer, scene, objs, tcam, sky, sun, canvas, sL, sR, tc, ctlT, overlay, camProxy, camHelper } from './view.js';
 import { snDepth, setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, bumpN, Hg, Ht, N1, SC, scEnc } from './terrainField.js';
 import { waterMat, waterPT, buildShore, skirtMat, LK, startLake, lakeAt, lakeEnd } from './water.js';
@@ -68,7 +69,10 @@ import { vigA, VIG, setDenoise, applyArt, compose, grainTick } from './film.js';
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
 import { rockMat, PM, propMesh } from './gen/propmats.js';
 
+export const hooks = {}; // the home screen's callbacks: shown() when a scene starts
 let sceneName = 'Return Home',
+ sceneId = '',
+ scened = false,
  lastSaved = '',
  saveT = 0,
  thumbCb = null; // autosave state (see the save points section at the end)
@@ -4020,35 +4024,19 @@ const serialize = () => ({
  ),
  objs: objs.children.map(o => [o.userData.kind, o.userData.p, o.position.toArray(), o.rotation.y, o.scale.x])
 });
-$('preset').innerHTML =
- '<option disabled>Scene presets</option>' +
- Object.keys(SCENES)
-  .map(k => `<option>${k}</option>`)
-  .join('');
-$('preset').onchange = e => {
- const k = e.target.value;
- e.target.blur();
- busy('Building ' + k + '…', () => {
-  sceneName = k;
-  applyState(SCENES[k]);
- });
+// New scene (src/home.js, src/ui/newdlg.js): the dialog hands over a spec ({ type: 'preset' | 'forest' | 'inspire' | 'blank', ... }); one applyState builds it, with a fresh history.
+// Inspire (src/inspire.js): seed + mood -> a framed scene
+const doInspire = (seed, mood) => {
+ const st = inspire(seed, { mood }),
+  a = st.s.art.preset;
+ st.s.art = { preset: a, ...ART[a] };
+ sceneName = 'Inspired ' + seed + ' · ' + st.mood;
+ applyState(st);
+ toast(st.mood + ', seed ' + seed);
 };
-
-// Inspire me (src/inspire.js): seed -> mood -> whole scene, one undoable step; Shift keeps the camera. Like presets, it replaces the scene without asking
-const doInspire = (seed, keep) =>
- busy('Inspiring ' + seed + '…', () => {
-  const st = inspire(seed, {
-    cam: keep && { x: pcam.position.x, z: pcam.position.z, tx: ctlC.target.x, tz: ctlC.target.z, s: { ...S.cam }, rel: serialize().cam }
-   }),
-   a = st.s.art.preset;
-  st.s.art = { preset: a, ...ART[a] };
-  sceneName = 'Inspired ' + seed + ' · ' + st.mood;
-  applyState(st, true);
-  $('inSeed').value = seed;
-  toast(st.mood + ', seed ' + seed);
- });
-// Random forest (src/gen/forest.js): the landform and water are built first so the generator can read the heights, then one applyState = one undo step
-const growForest = (seed, o) => {
+// Random forest (src/gen/forest.js): the landform and water are built first so the generator can read the heights, then one applyState.
+// keep: one undoable step inside the open scene (the dev hook); otherwise a new history
+const growForest = (seed, o, keep = true) => {
  const t0 = performance.now();
  objs.children.slice().forEach(del);
  Object.assign(S.terrain, DEF().terrain, forestTerrain(seed, o));
@@ -4059,18 +4047,74 @@ const growForest = (seed, o) => {
  st.s.art = { preset: a, ...ART[a] };
  sceneName = 'Forest ' + seed;
  const t2 = performance.now();
- applyState(st, true);
+ applyState(st, keep);
  return { ...st.info, terrainMs: Math.round(t1 - t0), genMs: Math.round(t2 - t1), buildMs: Math.round(performance.now() - t2), cam: st.cam };
 };
-const doForest = (seed, o) =>
- busy('Growing forest ' + seed + '…', () => {
-  const i = growForest(seed, o);
-  toast(i.trees + ' trees in ' + i.layers + ' layers, seed ' + seed);
+// Blank: an empty snow field; ground relief and sky choice
+const blankScene = o => {
+ const sk = SKY[o.sky] ?? SKY.cool;
+ return {
+  u: 2,
+  s: { terrain: { hills: { flat: 0.3, gentle: 1.5, hilly: 4 }[o.ground] ?? 1.5, drifts: 0.8 }, sky: { top: sk[0], bottom: sk[1] }, fog: { color: sk[2] } },
+  cam: SCENES['Return Home'].cam,
+  objs: []
+ };
+};
+// scene session: scened turns autosave on (nothing is saved before a scene is picked), sceneId groups the autosaves of one scene
+const startScene = (name, id) => {
+ sceneName = name;
+ sceneId = id || Math.random().toString(36).slice(2, 10);
+ scened = true;
+ hooks.shown?.();
+};
+// the engine builds one thing at a time: scene changes and the preset thumbnails queue here
+let lock = Promise.resolve(),
+ thumbStop = false; /* picking a scene stops the preset thumbnails (they need the empty editor) */
+const exclusive = f => {
+ const p = lock.then(f);
+ lock = p.catch(() => {});
+ return p;
+};
+export const createScene = async spec => {
+ thumbStop = true;
+ await flush();
+ return exclusive(() =>
+  busy(spec.type === 'preset' ? 'Building ' + spec.name + '…' : 'Growing the scene…', () => {
+   startScene(spec.type === 'preset' ? spec.name : spec.type === 'blank' ? 'Blank scene' : '');
+   if (spec.type === 'preset') applyState(SCENES[spec.name]);
+   else if (spec.type === 'blank') applyState(blankScene(spec));
+   else if (spec.type === 'inspire') doInspire(spec.seed, spec.mood);
+   else {
+    const i = growForest(spec.seed, spec.opts, false);
+    toast(i.trees + ' trees in ' + i.layers + ' layers, seed ' + spec.seed);
+   }
+   lastSaved = '';
+  })
+ );
+};
+export const openState = async (name, st, id, saved) => {
+ thumbStop = true;
+ await flush();
+ return exclusive(() =>
+  busy('Opening ' + name + '…', () => {
+   startScene(name, id);
+   applyState(st);
+   lastSaved = saved ? JSON.stringify(serialize()) : '';
+  })
+ );
+};
+// a save point or autosave by id
+export const openSave = async id => {
+ const s = await SP.get(id);
+ if (s) await openState(s.name, JSON.parse(s.state), s.sid, true);
+};
+if (window.fs)
+ Object.assign(window.fs, {
+  applyState: (...a) => (hooks.shown?.(), applyState(...a)),
+  growForest: (...a) => (hooks.shown?.(), growForest(...a)),
+  setMode: (...a) => setMode(...a),
+  ptScene: () => ptScene()
  });
-if (window.fs) Object.assign(window.fs, { growForest, setMode: (...a) => setMode(...a), ptScene: () => ptScene() });
-$('forest').onclick = () => forestDialog(FOREST_OPT, doForest);
-$('inspire').onclick = e => doInspire(Math.floor(Math.random() * 100000), e.shiftKey);
-$('inSeed').onkeydown = e => e.key === 'Enter' && (e.target.blur(), doInspire(Math.max(0, Math.floor(+e.target.value) || 0), e.shiftKey));
 // ---------- io ----------
 export async function saveFile(name, blob) {
  const d = window.claude?.use ? await window.claude.use('downloads').catch(() => null) : null;
@@ -4081,38 +4125,13 @@ export async function saveFile(name, blob) {
  a.click();
  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
-$('spSave').onclick = () => savePoint(sceneName, true);
-$('spOpen').onclick = () => {
- listSaves();
- ui.sp = true;
-};
+$('spSave').onclick = () => scened && savePoint(sceneName, true);
 // .forest scene file: the scene JSON, gzipped. Opening also takes plain .json (older exports): gzip is detected by its 1f 8b magic
-const gz = (b, how) => new Response(new Blob([b]).stream().pipeThrough(how)).blob();
 $('save').onclick = async () =>
  saveFile(
   sceneName.replace(/[\\/:*?"<>|]+/g, '-') + '.forest',
   new Blob([await gz(JSON.stringify(serialize()), new CompressionStream('gzip'))], { type: 'application/x-forest-scene' })
  );
-$('load').onclick = () => $('file').click();
-$('file').onchange = async e => {
- const f = e.target.files[0];
- if (f) {
-  let st;
-  try {
-   const b = new Uint8Array(await f.arrayBuffer());
-   st = JSON.parse(b[0] === 0x1f && b[1] === 0x8b ? await (await gz(b, new DecompressionStream('gzip'))).text() : new TextDecoder().decode(b));
-   if (!st || typeof st !== 'object') throw new Error('empty');
-  } catch (er) {
-   e.target.value = '';
-   return fail('Not a forest scene: ' + er.message);
-  }
-  busy('Opening ' + f.name + '…', () => {
-   sceneName = f.name.replace(/\.(forest|json)$/i, '');
-   applyState(st);
-  });
- }
- e.target.value = '';
-};
 let wantCap = false;
 // ---------- AI denoise: the path tracer's own OIDN pass (HDR, with albedo + normal guides), run when sampling stops ----------
 let rc = null,
@@ -4233,10 +4252,6 @@ $('mDel').onclick = $('lDel').onclick = () => {
 };
 $('mGuides').onclick = () => $('guide').click();
 $('mRender2').onclick = () => setMode('render');
-$('newS').onclick = () => {
- sceneName = 'Empty scene';
- applyState({ s: {}, cam: SCENES['Return Home'].cam, objs: [] });
-};
 $('mHelp').onclick = () =>
  fail(`<b>Tools</b> (left strip)<br><kbd>V</kbd> move/select · <kbd>O</kbd> place trees, cover, figures · <kbd>Y</kbd> people and poses · <kbd>B</kbd> forest brush · <kbd>E</kbd> eraser · <kbd>U</kbd> sculpt hills · <kbd>L</kbd> paint lakes &amp; ice ·<kbd>P</kbd> trail pen · <kbd>I</kbd> focus picker · <kbd>C</kbd> camera<br>
 Every tool's settings sit in the bar at the top: drag a label sideways to change its value, like Photoshop. <kbd>[</kbd> <kbd>]</kbd> brush size, <kbd>Shift</kbd> <kbd>[</kbd> <kbd>]</kbd> hardness, <kbd>Alt</kbd> flips paint/erase and raise/lower while held, <kbd>Shift</kbd>-drag a label for 10× steps, <kbd>Enter</kbd>/<kbd>Esc</kbd> accept/revert a typed value. Brush presets are in the Brushes panel on the right; <b>＋ New preset</b> saves your own.<br><br>
@@ -4395,7 +4410,7 @@ addEventListener('keydown', e => {
      ? mode === 'edit' && sel && dup(sel)
      : k === 'd'
        ? select(null)
-       : $(k === 's' ? (e.altKey ? 'spOpen' : e.shiftKey ? 'save' : 'spSave') : 'load').click();
+       : $(k === 's' ? (e.altKey ? 'mHome' : e.shiftKey ? 'save' : 'spSave') : 'load').click();
  }
  if (ctl && (k === '0' || k === '=' || k === '+' || k === '-')) {
   e.preventDefault();
@@ -6027,104 +6042,84 @@ renderer.setAnimationLoop(t => {
 });
 
 // ---------- autosave / save points (IndexedDB, see lib/saves.js) ----------
-// every committed change is saved ~1.5 s later with a small canvas thumbnail; on launch the newest save point is restored
+// every committed change is saved ~1.5 s later with a small canvas thumbnail (320 px). Nothing is saved before a scene is picked on the home screen (src/home.js).
 const thumbTick = () => {
  const f = thumbCb;
  thumbCb = null;
  f?.();
 }; // right after a frame, while the WebGPU canvas still holds it
-const canvasThumb = () =>
+const canvasThumb = (w = 320, ms = 1000) =>
  new Promise(r => {
   const to = setTimeout(() => {
    if (thumbCb === cb) thumbCb = null; /* a newer request may own it */
    r(null);
-  }, 1000);
+  }, ms);
   wake = performance.now();
   const cb = () => {
    clearTimeout(to);
    try {
-    const c = cvs(160, Math.max(1, ((160 * canvas.height) / canvas.width) | 0));
+    const c = cvs(w, Math.max(1, ((w * canvas.height) / canvas.width) | 0));
     c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height);
-    r(c.toDataURL('image/jpeg', 0.7));
+    r(c.toDataURL('image/jpeg', 0.72));
    } catch {
     r(null);
    }
   };
   thumbCb = cb;
  });
-const listSaves = async () => {
- ui.saves = (await SP.all().catch(() => [])).map(({ state, ...o }) => o);
-};
 const toast = (t, fresh, ms = fresh ? 12000 : 2500) => {
  const o = (ui.toast = { t, fresh });
  setTimeout(() => ui.toast === o && (ui.toast = null), ms);
 };
 export function autosave() {
+ if (!scened) return;
  clearTimeout(saveT);
  saveT = setTimeout(() => savePoint(), 1500);
 }
+const treeCount = () => objs.children.reduce((n, o) => n + (o.userData.kind === 'trees' ? (o.userData.p.pts?.length ?? o.userData.p.count ?? 0) : 0), 0);
 async function savePoint(name, manual) {
  clearTimeout(saveT);
+ if (!scened) return;
  const state = JSON.stringify(serialize());
  if (!manual && state === lastSaved) return;
  lastSaved = state;
  try {
-  await SP.add({ t: Date.now(), name: name || sceneName, auto: !manual, thumb: await canvasThumb(), state });
+  await SP.add({ t: Date.now(), name: name || sceneName, auto: !manual, thumb: await canvasThumb(), sid: sceneId, trees: treeCount(), state });
   if (manual) toast('Saved save point “' + (name || sceneName) + '”');
-  listSaves();
  } catch (e) {
   console.warn('autosave', e);
   if (!manual) lastSaved = ''; /* retry on the next change */
   if (manual) fail('Could not save: ' + e.message);
  }
 }
-const setPreset = () => {
- $('preset').selectedIndex = Object.keys(SCENES).indexOf(sceneName) + 1;
-};
-const fresh = () => {
- ui.toast = null;
- busy('Building Return Home…', () => {
-  sceneName = 'Return Home';
-  applyState(SCENES['Return Home']);
-  setPreset();
- });
-};
-mount(SavePoints, {
- target: $('spUI'),
- props: {
-  fresh,
-  add: n => savePoint(n || sceneName, true),
-  del: async id => {
-   await SP.del(id).catch(() => {});
-   listSaves();
-  },
-  restore: async id => {
-   const s = await SP.get(id);
-   if (!s) return;
-   ui.sp = false;
-   busy('Restoring ' + s.name + '…', () => {
-    sceneName = s.name;
-    applyState(JSON.parse(s.state));
-    setPreset();
-   });
-  }
- }
-});
+// save what is pending (before the scene is replaced, or the home screen lists the saves)
+export const flush = () => savePoint();
+export const hasScene = () => scened;
+mount(SavePoints, { target: $('spUI') });
 
-boot('Building trees…');
-await paint();
-const prev = (await SP.all().catch(() => []))[0];
-try {
- if (!prev) throw 0;
- sceneName = prev.name;
- applyState(JSON.parse(prev.state));
- lastSaved = JSON.stringify(serialize());
- toast('Restored your last session (' + new Date(prev.t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) + ')', true);
-} catch (e) {
- if (e) console.warn('restore', e);
- sceneName = 'Return Home';
- applyState(SCENES['Return Home']);
-}
-setPreset();
-listSaves();
-bootDone();
+// preset thumbnails: each preset drawn once into the still empty editor (only while no scene is open) and cached in IndexedDB; the New dialog shows them as they arrive
+export const presetThumbs = async onThumb => {
+ const have = await SP.thumbs();
+ for (const k of Object.keys(SCENES)) {
+  const len = JSON.stringify(SCENES[k]).length;
+  if (have[k]?.len === len) continue;
+  if (thumbStop) return;
+  const data = await exclusive(async () => {
+   if (scened || thumbStop) return 0;
+   applyState(SCENES[k]);
+   await paint();
+   await new Promise(r => setTimeout(r, 500));
+   return canvasThumb(320, 8000);
+  });
+  if (data === 0) return;
+  if (!data) continue;
+  await SP.thumbPut({ name: k, data, len });
+  onThumb(k, data);
+ }
+};
+
+// the engine starts out with an empty field; the home screen (src/home.js) picks the scene
+applyState({ s: {}, cam: SCENES['Return Home'].cam, objs: [] });
+
+// hand the engine to the home screen
+provide({ createScene, openState, openSave, flush, hasScene, presetThumbs, hooks });

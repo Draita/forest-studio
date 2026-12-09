@@ -1,9 +1,12 @@
 // DOM lookup, the boot overlay and the error message box (shared by main.js and the ui modules)
 export const $ = id => document.getElementById(id);
 // loading overlay (inline in index.html so it shows before any JS): boot(step) shows it, bootDone() fades it once the next frames are drawn
+// bg.hold: the engine is loading behind the home screen, so boot() reports its steps to bg.fn (a thin progress line) instead of covering the page
+export const bg = { hold: false, fn: null };
 export const boot = t => {
-  $('boot').classList.remove('off');
   $('bootT').textContent = t;
+  bg.fn?.(t);
+  if (!bg.hold) $('boot').classList.remove('off');
  },
  paint = () =>
   new Promise(r => {
