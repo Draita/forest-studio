@@ -126,7 +126,7 @@ export function propGeo(type, seed, snow, sparse, color = '#7a6c55') {
 }
 // ---------- props: single placeable objects at real size (m), weathered, snow on up-facing surfaces, sunk a little; geometry cached per type+seed+snow, one merged mesh per material ----------
 export const PROPS = ['fallen log', 'tree stump', 'woodpile', 'bench', 'split-rail fence', 'wire fence', 'signpost', 'lamp post', 'hunting hut', 'sled', 'boulder', 'cairn', 'bird feeder', 'snowman', 'broken branch', 'outcrop'], propC = new Map();
-export function propMake(type, seed, snow) {
+export function propMake(type, seed, snow, run) { // run: a drawn fence, see fenceRun
  const r = mul(seed * 7919 + PROPS.indexOf(type) * 131 + 17), n3 = createNoise3D(r), wind = seed * 2.39996 % 6.2832, V3 = THREE.Vector3, M4 = THREE.Matrix4, G = {}, j = (a, b) => a + r() * (b - a), X = new V3(1, 0, 0), Y = new V3(0, 1, 0), sp = r() < .5 ? 'Oak' : 'Ash';
  const mix = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t), SN = SNOW, GW = [.4, .37, .33], BK = [.19, .16, .13], IRON = [.05, .055, .05], PALE = [.6, .52, .4], MOSS = [.17, .22, .07], LICH = [.42, .44, .36];
  const T = (x, y, z, ry = 0, rx = 0, rz = 0) => new M4().compose(new V3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new V3(1, 1, 1));
@@ -169,7 +169,7 @@ export function propMake(type, seed, snow) {
  const capL = (lb, rf, n, o) => sn(capAlong([...Array(n + 1)].map((_, k) => lb.at(k / n)), (k, a) => rf(k / n, a), { n3, r, o: so(), ...o }));
  const pil = (w, d, h, m, s = 3, ov = .12) => sn(pillow(w, d, h, { n3, s, ov, o: so() }), m);
  const capP = (R, h, p, o) => h > .002 && sn(capTop(typeof R === 'function' ? R : () => R, h, { n3, o: so(), ...o }), T(p.x, p.y, p.z));
- const drift = (x, z, R = .3, rp = .05) => sn(bank(ringFoot(() => rp * .8, 12), { n3, h: .02 + snow * .07, w: R, wind, o: so() }), T(x, 0, z));
+ const drift = (x, z, R = .3, rp = .05, y = 0) => sn(bank(ringFoot(() => rp * .8, 12), { n3, h: .02 + snow * .07, w: R, wind, o: so() }), T(x, y, z));
  // box beam a -> b (w across, h up), grain along it
  const bm = (k, a, b, w, h, c, up = Y, sn = 1, M) => {
   a = new V3(...a); b = new V3(...b); const x = b.clone().sub(a), L = x.length(); x.normalize(); const z = new V3().crossVectors(x, up); if (z.lengthSq() < 1e-6) z.crossVectors(x, X); z.normalize();
@@ -379,6 +379,37 @@ export function propMake(type, seed, snow) {
    return L * .4;
   },
  };
- const fr = B[type](), g = {}; for (const k in G) g[k] = mergeGeometries(G[k]);
+ // a drawn fence (main.js kind 'fence'): the same posts, rails and wires as the two fence props, along run = { pts: [[x, y, z]] post feet on the ground, h: post height }.
+ // A few seeded posts lean, wires sag between posts, rails rest on them, snow caps and foot drifts as on the props
+ const fenceRun = rail => {
+  const { pts, h: H } = run, k = H / 1.2, rust = [.22, .17, .13], barb = r() < .6, nr = r() < .5 ? 2 : 3;
+  const hw = [.25, .5, .75, 1].slice(r() < .5 ? 0 : 1).map(y => y * k);
+  const Q = pts.map(([x, y, z], i) => {
+   const rp = rail ? j(.065, .085) : j(.045, .06), lean = r() < .15 ? j(.08, .22) : j(0, .03), a = r() * 6.2832;
+   const b = new V3(x, y - .15, z), t = new V3(x + Math.cos(a) * lean * H, y + H * j(.94, 1.06), z + Math.sin(a) * lean * H);
+   limb('wood', b, t, (v, q) => rp * (1 + .1 * n3(Math.cos(q) * 2, Math.sin(q) * 2, v * 4 + i)) * (v > .99 ? .6 : 1), wc(rail ? GW : [.3, .27, .23], rail ? .85 : 1, 1), { nu: rail ? 9 : 8, nv: 4, sn: 1 });
+   capP(rp * .7, snow * .05, t);
+   drift(x, z, .28, rp, y);
+   return [b, t, rp];
+  });
+  // a point on post i at height y above its foot, pushed sideways by side (wires are stapled to the post's face)
+  const at = (i, y, side) => { const [b, t, rp] = Q[i]; return b.clone().lerp(t, (y + .15) / (t.y - b.y)).addScaledVector(side, rp); };
+  for (let i = 0; i + 1 < Q.length; i++) {
+   const d = Q[i + 1][0].clone().sub(Q[i][0]).setY(0).normalize(), s = new V3(-d.z, 0, d.x), o = new V3();
+   if (rail) for (let q = 0; q < nr; q++) {
+    const y = (.38 + q * .55 / (nr - 1)) * k + j(-.04, .04), a = at(i, y, o), b = at(i + 1, y, o), rr = j(.055, .075), L = a.distanceTo(b), x = b.clone().sub(a).normalize(), zz = new V3().crossVectors(x, Y).normalize();
+    const poly = [0, 1, 2, 3, 4].map(n => { const an = Math.PI + n * Math.PI / 4; return [rr * Math.sin(an) * .8, rr * Math.cos(an)]; }), m = new M4().makeBasis(x, new V3().crossVectors(zz, x), zz).setPosition(a.add(b).multiplyScalar(.5));
+    prism('wood', poly, L + j(.25, .4), wc(GW, j(.8, 1.1)), m, 'wood', wc(GW, .7), (u, v) => Math.hypot(u, v) > rr * .5);
+    if (snow > .02) pil(L + .2, rr * 1.7, snow * j(.025, .045), m, 3);
+   }
+   else for (const y of hw) {
+    const a = at(i, y, s), b = at(i + 1, y, s), sg = j(.01, .03) * a.distanceTo(b) / 2;
+    limb('metal', a, b, () => .0019, rust, { nu: 3, nv: 8, bow: new V3(0, -sg, 0) });
+    if (barb && y === hw.at(-1)) for (let t = .05; t < .97; t += .13 / a.distanceTo(b)) { const c = a.clone().lerp(b, t).add(new V3(0, -sg * Math.sin(Math.PI * t), 0)); for (let n = 0; n < 2; n++) { const e = new V3(j(-.3, .3), j(-1, 1), j(-1, 1)).normalize().multiplyScalar(.012); limb('metal', c.clone().sub(e), c.clone().add(e), () => .0012, rust, { nu: 3, nv: 1 }); } }
+   }
+  }
+  return 0;
+ };
+ const fr = run ? fenceRun(type === 'split-rail fence') : B[type](), g = {}; for (const k in G) g[k] = mergeGeometries(G[k]);
  return { g, sp, r: fr };
 }
