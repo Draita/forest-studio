@@ -124,6 +124,8 @@ export function propGeo(type, seed, snow, sparse, color = '#7a6c55') {
  const r = mul(seed * 613 + 5), col = new THREE.Color(color);
  return type === 'dry grass' ? grassGeo(r, sparse, snow, col) : type === 'rocks' ? rockGeo(r, col, snow) : type === 'branches' ? branchGeo(r, col, snow) : reedGeo(r, col);
 }
+// signpost place names, Old Norse-like, spelled for the 16 Younger Futhark runes (main.js RUNE): þ thorn, R = yr, ':' word divider
+export const RUNEW = ['birka', 'hiþabu', 'skuhr', 'ulfstaþir', 'tunsbirk', 'haukaþal', 'kuþhaim', 'nurþrsta', 'fiskibu', 'stainbru', 'miþkarþ', 'hulmr', 'asbu', 'uiþir', 'sikþun', 'kaupaukR', 'raunis', 'bruhus', 'iarnbiri', 'skukr'];
 // ---------- props: single placeable objects at real size (m), weathered, snow on up-facing surfaces, sunk a little; geometry cached per type+seed+snow, one merged mesh per material ----------
 export const PROPS = ['fallen log', 'tree stump', 'woodpile', 'bench', 'split-rail fence', 'wire fence', 'signpost', 'lamp post', 'hunting hut', 'sled', 'boulder', 'cairn', 'bird feeder', 'snowman', 'broken branch', 'outcrop'], propC = new Map();
 export function propMake(type, seed, snow, run) { // run: a drawn fence, see fenceRun
@@ -134,9 +136,9 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
  const add = (k, g, c, m, sn = 1) => {
   for (const a in g.attributes) if (!['position', 'normal', 'uv', 'color'].includes(a)) g.deleteAttribute(a);
   if (g.index) g = g.toNonIndexed(); if (!g.attributes.normal) g.computeVertexNormals();
-  const P = g.attributes.position, N = g.attributes.normal, n = P.count, v = new V3(), w = new V3(), C = g.attributes.color?.array ?? new Float32Array(n * 3), U = ['bark', 'scan', 'rock', 'end'].includes(k) && g.attributes.uv ? null : new Float32Array(n * 2);
+  const P = g.attributes.position, N = g.attributes.normal, n = P.count, v = new V3(), w = new V3(), C = g.attributes.color?.array ?? new Float32Array(n * 3), U = ['bark', 'scan', 'rock', 'end', 'carrot', 'knit', 'rune'].includes(k) && g.attributes.uv ? null : new Float32Array(n * 2);
   for (let i = 0; i < n; i++) { v.fromBufferAttribute(P, i); w.fromBufferAttribute(N, i); if (c) { const q = typeof c === 'function' ? c(v, w) : c; C.set(k === 'snow' ? q : q.map(x => x ** 2.2), i * 3); }
-   if (U) { const ax = Math.abs(w.x), ay = Math.abs(w.y), az = Math.abs(w.z); U.set(ay > ax && ay > az ? [v.x, v.z] : ax > az ? [v.z, v.y] : [v.x, v.y], i * 2); } }
+   if (U) { const ax = Math.abs(w.x), ay = Math.abs(w.y), az = Math.abs(w.z); const q = ay > ax && ay > az ? [v.x, v.z] : ax > az ? [v.z, v.y] : [v.x, v.y]; U.set(k === 'gwood' ? q.reverse() : q, i * 2); } } /* gwood: the scan's grain runs along v */
   if (U) g.setAttribute('uv', new THREE.BufferAttribute(U, 2)); if (m) g.applyMatrix4(m);
   if (sn && snow) { const { w } = snowCoat(g, { amount: Math.min(1, snow * 1.3) * sn, n3, cap: false }); for (let i = 0; i < n; i++) if (w[i] > 0) C.set(mix(C.subarray(i * 3, i * 3 + 3), SN, w[i]), i * 3); } // the shared snow-coat rule: up-facing, sheltered, lee side
   g.setAttribute('color', new THREE.BufferAttribute(C.map(x => Math.min(.9, Math.max(0, x))), 3)); (G[k] ??= []).push(g); return g;
@@ -196,6 +198,11 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
  const endF = (cp, d, R) => { const o = r() * 9, w = new V3(); return v => { w.subVectors(v, cp); const q = w.addScaledVector(d, -w.dot(d)).length() / R; return mix([.42, .36, .31], [.74, .74, .73], sstep(.2, .6, q + .1 * n3(v.x * 14 + o, v.y * 14, v.z * 14))).map(x => x * (.85 + .15 * n3(v.x * 30, v.y * 30, v.z * 30 + o)) * (1 - .3 * sstep(.86, 1, q))); }; };
  const splinter = v => mix(PALE, [.38, .35, .31], .45 + .3 * n3(v.x * 9, v.y * 9, v.z * 9)), endC = [.88, .86, .82];
  const roof = (W, Sl, ridge, pitch, th, c, hs) => { for (const s of [-1, 1]) { const nr = new V3(0, Math.cos(pitch), s * Math.sin(pitch)), dn = new V3(0, -Math.sin(pitch), s * Math.cos(pitch)), m = new M4().makeBasis(X, nr, new V3().crossVectors(X, nr)).setPosition(ridge.clone().addScaledVector(dn, Sl / 2).addScaledVector(nr, th / 2)); add('wood', new THREE.BoxGeometry(W, th, Sl, 4, 1, 4), c, m); if (snow > .02) pil(W - .04, Sl - .03, hs, m.multiply(T(0, th / 2, 0)), 7, .015); } }; /* tight overhang: a roof pillow must not drape over the ridge or droop below the eave */
+ // multiplier over a scanned map (it brings its own albedo): soft tone patches around b, scaled by f
+ const tm = (f = 1, b = [.95, .95, .95]) => { const o = r() * 99, t = f * j(.88, 1.06); return v => b.map(x => x * t * (1 + .1 * n3(v.x * 3 + o, v.y * 3, v.z * 3))); };
+ // lamp: light position (main.js adds the editor light, glows the bulb); signpost: carved rune lines per board face, drawn into a texture in main.js
+ let lt = null;
+ const rune = [];
  const B = {
   // ~2.5k tris: scanned bark, tapered, bowed, knobbly; ends weathered end grain (cupped, a torn step, checks) or snapped (splintered face + long splinters);
   // sunk ~40 %, snow cap with bare stretches that rounds over a cut end, lumps fallen off beside it, banked along both flanks (windward more)
@@ -244,16 +251,35 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
    return W * .5;
   },
   bench() {
-   const Lb = j(1.4, 1.9), iron = r() < .4, arm = iron || r() < .5, xl = Lb / 2 - j(.1, .18), fk = iron ? 'metal' : 'wood', fc = (ax = 0) => iron ? IRON : wc(GW, .9, ax), yS = .45 - j(0, .04), dd = new V3(0, .45, -.1).normalize(), nf = new V3(0, .1, .45).normalize();
+   // weathered grey slats (rough_wood scan) on wooden or green-painted cast-iron ends, steel braces from the legs to the seat rail, bolt heads over the ends, snow on each slat
+   const Lb = j(1.4, 1.9), iron = r() < .4, arm = iron || r() < .5, xl = Lb / 2 - j(.1, .18), fk = iron ? 'paint' : 'gwood', fc = () => iron ? tm(1, [.55, .6, .55]) : tm(.9), yS = .45 - j(0, .04), dd = new V3(0, .45, -.1).normalize(), nf = new V3(0, .1, .45).normalize();
+   const stl = tm(.5);
+   const bolt = (p, d) => add('steel', new THREE.SphereGeometry(.009, 8, 4, 0, 6.2832, 0, Math.PI / 2), stl, new M4().compose(p, new THREE.Quaternion().setFromUnitVectors(Y, d), new V3(1, .5, 1)), 0);
    for (const s of [-1, 1]) {
-    const x = s * xl; bm(fk, [x, -.08, .19], [x, yS - .02, .19], .055, .055, fc()); bm(fk, [x, -.08, -.18], [x, yS, -.2], .055, .055, fc()); bm(fk, [x, yS, -.2], [x, yS + .45, -.3], .055, .045, fc());
-    bm(fk, [x, yS - .04, .25], [x, yS - .04, -.25], .045, .065, fc()); bm(fk, [x, .13, .19], [x, .13, -.19], .035, .035, fc());
-    if (arm) { bm(fk, [x, yS + .2, .23], [x, yS + .22, -.24], .05, .035, fc()); bm(fk, [x, yS - .02, .2], [x, yS + .2, .2], .035, .035, fc()); }
+    const x = s * xl;
+    bm(fk, [x, -.08, .19], [x, yS - .02, .19], .055, .055, fc());
+    bm(fk, [x, -.08, -.18], [x, yS, -.2], .055, .055, fc());
+    bm(fk, [x, yS, -.2], [x, yS + .45, -.3], .055, .045, fc());
+    bm(fk, [x, yS - .04, .25], [x, yS - .04, -.25], .045, .065, fc());
+    bm(fk, [x, .13, .19], [x, .13, -.19], .035, .035, fc());
+    if (arm) {
+     bm(fk, [x, yS + .2, .23], [x, yS + .22, -.24], .05, .035, fc());
+     bm(fk, [x, yS - .02, .2], [x, yS + .2, .2], .035, .035, fc());
+    }
+    for (const z of [.19, -.19]) bm('steel', [x - s * .034, yS - .24, z * .95], [x - s * .034, yS - .07, z * .3], .006, .03, stl, Y, 0);
+    for (const z of [.165, .055, -.055, -.165]) bolt(new V3(x, yS + .032, z), Y);
    }
    bm(fk, [-xl, .13, 0], [xl, .13, 0], .035, .035, fc());
-   for (const z of [.165, .055, -.055, -.165]) { const t = yS + .016 + j(-.004, .004); bm('wood', [-Lb / 2 + j(0, .02), t, z], [Lb / 2 - j(0, .02), t, z], .09, .032, wc(GW, j(.8, 1.1))); }
-   for (const t of r() < .5 ? [.4, .8] : [.3, .6, .9]) { const p = new V3(0, yS, -.2).addScaledVector(dd, .46 * t).addScaledVector(nf, .04); bm('wood', [-Lb / 2, p.y, p.z], [Lb / 2, p.y, p.z], .025, .09, wc(GW, j(.8, 1.1)), dd); }
-   if (snow > .02) pil(Lb - .03, .41, snow * j(.05, .1), T(0, yS + .032, 0), 4);
+   for (const z of [.165, .055, -.055, -.165]) {
+    const t = yS + .016 + j(-.004, .004);
+    bm('gwood', [-Lb / 2 + j(0, .02), t, z], [Lb / 2 - j(0, .02), t, z], .09, .032, tm(j(.82, 1.05)));
+    pil(Lb - .05, .082, snow * j(.04, .08), T(0, t + .016, z), 4);
+   }
+   for (const t of r() < .5 ? [.4, .8] : [.3, .6, .9]) {
+    const p = new V3(0, yS, -.2).addScaledVector(dd, .46 * t).addScaledVector(nf, .04);
+    bm('gwood', [-Lb / 2, p.y, p.z], [Lb / 2, p.y, p.z], .025, .09, tm(j(.82, 1.05)), dd);
+    for (const s of [-1, 1]) bolt(p.clone().setX(s * xl).addScaledVector(nf, .0125), nf);
+   }
    return Lb * .5;
   },
   'split-rail fence'() {
@@ -276,22 +302,41 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
    return Ls * .5;
   },
   signpost() {
-   const H = j(1.9, 2.3), c0 = [[.4, .36, .3], [.66, .63, .56], [.6, .48, .2], [.25, .3, .22]][r() * 4 | 0], ink = c0[0] > .5 ? [.1, .09, .08] : [.75, .72, .65];
-   bm('wood', [0, -.25, 0], [0, H, 0], .09, .09, wc(GW)); add('wood', new THREE.ConeGeometry(.075, .07, 4, 1).rotateY(Math.PI / 4), wc(GW), T(0, H + .035, 0)); capP(.04, snow * .03, new V3(0, H + .055, 0)); drift(0, 0, .3, .06);
-   for (let i = 0, nb = 2 + (r() < .5); i < nb; i++) {
-    const y = H - .14 - i * j(.17, .2), Lb = j(.55, .8), hb = j(.12, .15), th = .025, m = T(0, y, 0, r() * 6.28).multiply(T(.045 + th / 2 + .002, 0, 0)), col = wc(c0, j(.85, 1.05), 2);
-    prism('wood', [[-hb / 2, -.06], [-hb / 2, Lb - hb / 2], [0, Lb], [hb / 2, Lb - hb / 2], [hb / 2, -.06]], th, col, m, 'wood', col);
-    for (let z = .06; z < Lb - hb * .6 - .04;) { const lw = j(.022, .045); if (r() < .18) { z += .04; continue; } for (const s of [-1, 1]) bm('plain', [s * (th / 2 + .0015), 0, z], [s * (th / 2 + .0015), 0, z + lw], .003, .045, ink, Y, 0, m); z += lw + j(.006, .012); } // painted lettering
+   // weathered grey post (rough_wood scan) leaning a little, 2-3 arrow boards bolted on, each face carved with a seeded Younger Futhark place name (rune decal: main.js draws the grooves), snow along the top edges
+   const H = j(1.9, 2.3), Ln = T(0, 0, 0, 0, j(-.05, .05), j(-.05, .05)), stl = tm(.5), nb = 2 + (r() < .5);
+   const rw = () => RUNEW[r() * RUNEW.length | 0] + (r() < .3 ? ':' + RUNEW[r() * RUNEW.length | 0] : '');
+   bm('gwood', [0, -.25, 0], [0, H, 0], .1, .1, tm(.9), Y, 1, Ln);
+   add('gwood', new THREE.ConeGeometry(.08, .07, 4, 1).rotateY(Math.PI / 4), tm(.85), Ln.clone().multiply(T(0, H + .035, 0)));
+   capP(.045, snow * .03, new V3(0, H + .06, 0).applyMatrix4(Ln));
+   drift(0, 0, .3, .06);
+   for (let i = 0; i < nb; i++) {
+    const y = H - .16 - i * j(.17, .2), Lb = j(.6, .85), hb = j(.12, .15), th = .028, Lt = Lb - hb * .6 - .1, m = Ln.clone().multiply(T(0, y, 0, r() * 6.28)).multiply(T(.05 + th / 2 + .002, 0, 0, 0, j(-.04, .04)));
+    prism('gwood', [[-hb / 2, -.06], [-hb / 2, Lb - hb / 2], [0, Lb], [hb / 2, Lb - hb / 2], [hb / 2, -.06]], th, tm(j(.8, 1)), m);
+    for (const s of [1, -1]) {
+     const g = new THREE.PlaneGeometry(Lt, hb * .66).rotateY(s * Math.PI / 2).translate(s * (th / 2 + .0012), 0, .04 + Lt / 2), uv = g.attributes.uv, row = rune.length;
+     for (let k = 0; k < uv.count; k++) uv.setY(k, (nb * 2 - 1 - row + uv.getY(k)) / (nb * 2));
+     rune.push({ t: rw(), a: Lt / (hb * .66), s: r() * 1e4 | 0 });
+     add('rune', g, [1, 1, 1], m, 0);
+     for (const yy of [-.25, .25]) add('steel', new THREE.CylinderGeometry(.009, .009, .006, 8).rotateZ(Math.PI / 2), stl, m.clone().multiply(T(s * (th / 2 + .003), yy * hb, 0)), 0);
+    }
+    pil(th + .012, Lb - hb / 2 + .05, snow * j(.02, .04), m.clone().multiply(T(0, hb / 2, (Lb - hb / 2 - .06) / 2)), 3);
    }
    return .5;
   },
   'lamp post'() {
-   const H = j(2.9, 3.4), y0 = H + .2, c = v => IRON.map(x => x * (1 + .4 * n3(v.x * 9, v.y * 3, v.z * 9))), q4 = g => g.rotateY(Math.PI / 4);
-   add('metal', new THREE.LatheGeometry([[.17, -.1], [.17, .08], [.14, .1], [.13, .2], [.1, .24], [.09, .4], [.07, .5], [.075, .56], [.055, .62], [.045, H - .1], [.06, H - .06], [.06, H], [.035, H + .03], [.04, H + .12], [.11, H + .16], [.12, H + .19], [0, y0]].map(([a, b]) => new THREE.Vector2(a, b)), 12), c, null, .6);
+   // green-painted cast iron with rust wear (green_metal_rust scan), four glass panes round a frosted bulb; lt marks the bulb for the "Light on" option
+   const H = j(2.9, 3.4), y0 = H + .2, c = tm(1, [.62, .68, .62]), q4 = g => g.rotateY(Math.PI / 4);
+   add('paint', new THREE.LatheGeometry([[.17, -.1], [.17, .08], [.14, .1], [.13, .2], [.1, .24], [.09, .4], [.07, .5], [.075, .56], [.055, .62], [.045, H - .1], [.06, H - .06], [.06, H], [.035, H + .03], [.04, H + .12], [.11, H + .16], [.12, H + .19], [0, y0]].map(([a, b]) => new THREE.Vector2(a, b)), 12), c, null, .6);
    add('glass', q4(new THREE.CylinderGeometry(.16, .11, .34, 4, 1, true)), [1, 1, 1], T(0, y0 + .17, 0), 0);
-   for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) bm('metal', [.11 * a * .707, y0, .11 * b * .707], [.16 * a * .707, y0 + .34, .16 * b * .707], .018, .018, c);
-   add('metal', q4(new THREE.CylinderGeometry(.19, .17, .03, 4)), c, T(0, y0 + .355, 0)); add('metal', q4(new THREE.CylinderGeometry(.02, .25, .17, 4)), c, T(0, y0 + .455, 0)); add('metal', new THREE.SphereGeometry(.03, 8, 6), c, T(0, y0 + .57, 0));
-   add('plain', new THREE.SphereGeometry(.04, 10, 8), [.8, .78, .7], T(0, y0 + .15, 0), 0); bm('metal', [-.28, H - .45, 0], [.28, H - .45, 0], .025, .025, c); drift(0, 0, .35, .17);
+   for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) bm('paint', [.11 * a * .707, y0, .11 * b * .707], [.16 * a * .707, y0 + .34, .16 * b * .707], .018, .018, c);
+   add('paint', q4(new THREE.CylinderGeometry(.19, .17, .03, 4)), c, T(0, y0 + .355, 0));
+   add('paint', q4(new THREE.CylinderGeometry(.02, .25, .17, 4)), c, T(0, y0 + .455, 0));
+   add('paint', new THREE.SphereGeometry(.03, 8, 6), c, T(0, y0 + .57, 0));
+   add('steel', new THREE.CylinderGeometry(.022, .026, .05, 10), tm(.45), T(0, y0 + .025, 0), 0);
+   add('bulb', new THREE.SphereGeometry(.045, 14, 10).scale(1, 1.35, 1), [1, .97, .9], T(0, y0 + .12, 0), 0);
+   lt = [0, y0 + .12, 0];
+   bm('paint', [-.28, H - .45, 0], [.28, H - .45, 0], .025, .025, c);
+   drift(0, 0, .35, .17);
    return .3;
   },
   'hunting hut'() {
@@ -311,12 +356,17 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
    return Math.max(W, D) * .5;
   },
   sled() {
-   const L = j(.8, 1.1), w = j(.36, .42), Rc = j(.1, .125), h = Rc * 2, x0 = L / 2 - Rc * .6, c = wc([.5, .38, .25], j(.75, 1.05)), sk = -.015, run = [];
+   // worn varnished wood (wood_table_worn scan), steel runner strips with rust (rusty_metal_02 scan), bolt heads where the slats cross the bars
+   const L = j(.8, 1.1), w = j(.36, .42), Rc = j(.1, .125), h = Rc * 2, x0 = L / 2 - Rc * .6, c = tm(j(.8, 1)), sk = -.015, run = [], stl = tm(.5);
    for (let i = 0; i <= 3; i++) run.push([-L / 2 + (x0 + L / 2) * i / 3, .02]); for (let i = 1; i <= 7; i++) { const t = i / 7 * Math.PI * .95; run.push([x0 + Math.sin(t) * Rc, .02 + (1 - Math.cos(t)) * Rc]); }
-   for (const s of [-1, 1]) { const z = s * (w / 2 - .02); for (let i = 0; i < run.length - 1; i++) bm('wood', [run[i][0], run[i][1] + sk, z], [run[i + 1][0], run[i + 1][1] + sk, z], .028, .045, c);
-    bm('metal', [-L / 2, .002 + sk, z], [x0 + .05, .002 + sk, z], .02, .006, [.3, .3, .3]); for (const x of [-L / 2 + .1, x0 - .22]) bm('wood', [x, .04 + sk, z], [x, h + sk, z * .95], .03, .035, c); }
-   for (let k = 0; k < 4; k++) { const z = (k / 3 - .5) * (w - .07); bm('wood', [-L / 2 + .02, h + .015 + sk, z], [x0 + .02, h + .015 + sk, z], .065, .02, wc([.55, .42, .28], j(.8, 1.05))); }
-   for (const x of [-L / 2 + .1, x0 - .22, x0]) bm('wood', [x, h - .01 + sk, -w / 2], [x, h - .01 + sk, w / 2], .035, .03, c); bm('wood', [x0 + Rc * .95, Rc + sk, -w / 2 + .02], [x0 + Rc * .95, Rc + sk, w / 2 - .02], .025, .025, c);
+   for (const s of [-1, 1]) { const z = s * (w / 2 - .02); for (let i = 0; i < run.length - 1; i++) bm('twood', [run[i][0], run[i][1] + sk, z], [run[i + 1][0], run[i + 1][1] + sk, z], .028, .045, c);
+    bm('steel', [-L / 2, .002 + sk, z], [x0 + .05, .002 + sk, z], .02, .006, stl); for (const x of [-L / 2 + .1, x0 - .22]) bm('twood', [x, .04 + sk, z], [x, h + sk, z * .95], .03, .035, c); }
+   for (let k = 0; k < 4; k++) {
+    const z = (k / 3 - .5) * (w - .07);
+    bm('twood', [-L / 2 + .02, h + .015 + sk, z], [x0 + .02, h + .015 + sk, z], .065, .02, tm(j(.85, 1.05)));
+    for (const x of [-L / 2 + .1, x0 - .22, x0]) add('steel', new THREE.SphereGeometry(.007, 8, 4, 0, 6.2832, 0, Math.PI / 2).scale(1, .5, 1), stl, T(x, h + .025 + sk, z), 0);
+   }
+   for (const x of [-L / 2 + .1, x0 - .22, x0]) bm('twood', [x, h - .01 + sk, -w / 2], [x, h - .01 + sk, w / 2], .035, .03, c); bm('twood', [x0 + Rc * .95, Rc + sk, -w / 2 + .02], [x0 + Rc * .95, Rc + sk, w / 2 - .02], .025, .025, c);
    limb('plain', new V3(x0 + Rc, Rc + sk, 0), new V3(x0 + j(.4, .7), .005, j(-.3, .3)), () => .006, r() < .5 ? [.5, .14, .1] : [.45, .4, .3], { nu: 4, nv: 8, bow: new V3(0, -.04, 0) });
    if (snow > .02) pil(L * .72, w - .04, snow * j(.03, .06), T((x0 - L / 2) / 2, h + .026 + sk, 0), 4);
    return L * .5;
@@ -358,11 +408,32 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
    ball(R1, 5, y1, .5); ball(R2, 4, y2, .25); ball(R3, 4, y3, .05);
    const on = (c, R, x, y) => c.clone().addScaledVector(new V3(x, y, Math.sqrt(Math.max(0, 1 - x * x - y * y))), R * .96), coal = (p, s) => add('plain', new THREE.IcosahedronGeometry(s, 0), [.03, .03, .03], new M4().compose(p, new THREE.Quaternion().setFromEuler(new THREE.Euler(r() * 6, r() * 6, r() * 6)), new V3(1, j(.7, 1), j(.7, 1))), 0);
    for (const s of [-1, 1]) coal(on(hc, R3, s * .33, .28), R3 * .11); for (let k = 0, n = 5 + r() * 3 | 0; k < n; k++) { const t = (k / (n - 1) - .5) * 1.1; coal(on(hc, R3, t * .55, -.36 + .5 * t * t), R3 * .055); } for (const y of [.5, .15, -.2]) coal(on(mc, R2, j(-.03, .03), y), R2 * .08);
-   const nl = R3 * j(.7, 1.1); add('plain', new THREE.ConeGeometry(R3 * .13, nl, 8, 3).translate(0, nl / 2, 0), v => mix([.78, .32, .06], [.5, .2, .05], .5 + .5 * Math.sin(v.y * 140)), new M4().compose(on(hc, R3, 0, .02), new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2 + j(.05, .25), j(-.2, .2), 0)), new V3(1, 1, 1)), 0);
+   // carrot nose: tapered root drooping a little and bent sideways; colour, rings and ridges come from the carrot texture (u around, v base to tip)
+   const nl = R3 * j(.7, 1.1), nr0 = R3 * .13, bx = j(-.12, .12) * nl, bz = j(.02, .12) * nl;
+   const nose = surf(12, 12, (u, v) => { const a = u * 6.2832, rr = nr0 * (1 - v) ** .8 * (1 + .06 * n3(v * 7, Math.cos(a), Math.sin(a) + o)); return [bx * v * v + Math.cos(a) * rr, v * nl - .02, bz * v * v + Math.sin(a) * rr]; }, true);
+   add('carrot', nose, [1, 1, 1], new M4().compose(on(hc, R3, 0, .02), new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2 + j(.05, .25), j(-.2, .2), 0)), new V3(1, 1, 1)), 0);
    for (const s of [-1, 1]) { const b0 = mc.clone().add(new V3(s * R2 * .85, R2 * .2, 0)), d = new V3(s * .85, j(.25, .6), j(-.3, .3)).normalize(), ln = j(.35, .55), arm = limb('bark', b0, b0.clone().addScaledVector(d, ln), v => .014 * (1 - .6 * v), bc(0, [.22, .18, .14]), { nu: 5, nv: 3, bow: new V3(0, j(-.05, .05), j(-.05, .05)) });
     for (let k = 0; k < 2; k++) { const p = arm.at(j(.5, .85)); limb('bark', p, p.clone().addScaledVector(d.clone().add(new V3(j(-.6, .6), j(.2, .8), j(-.6, .6))).normalize(), j(.1, .2)), v => .006 * (1 - .6 * v), bc(0, [.22, .18, .14]), { nu: 4, nv: 2 }); } }
-   const acc = r(), sc = [[.5, .08, .06], [.15, .25, .4], [.2, .35, .18]][r() * 3 | 0], knit = v => sc.map(x => x * (.8 + .2 * Math.sin(v.x * 80)));
-   if (acc < .45) { add('plain', new THREE.TorusGeometry(R3 * .82, .04, 6, 18), knit, T(0, y3 - R3 * .72, 0, 0, Math.PI / 2), 0); bm('plain', [R3 * .35, y3 - R3 * .75, R3 * .7], [R3 * .45, y3 - R3 * .75 - .25, R3 * .85], .015, .08, knit, Y, 0); }
+   const acc = r(), sc = [[.5, .08, .06], [.15, .25, .4], [.2, .35, .18]][r() * 3 | 0];
+   if (acc < .45) {
+    // knitted scarf (knitted_fleece scan, metric uv: KT m per tile): a soft thick band round the neck, sagging at the front, a knot off to one side, two tails over the belly with fringed ends; half have cream stripes on the tails
+    const yn = y3 - R3 * .64, rn = R3 * .95, tk = .03, hh = .05, ak = Math.PI / 2 + (r() < .5 ? -1 : 1) * j(.5, .8), st = r() < .5 ? [.85, .82, .74] : null, KT = .25;
+    const kuv = (g, su, sv) => { const u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * su, u.getY(i) * sv); return g; };
+    const band = surf(40, 8, (u, v) => { const a = u * 6.2832, b = Math.PI + v * 6.2832, f = 1 + .18 * n3(Math.cos(a) * 2, Math.sin(a) * 2, o), R = rn + tk * f * Math.cos(b); return [Math.cos(a) * R, yn + hh * f * Math.sin(b) - .025 * sstep(.5, 1, Math.cos(a - ak)), Math.sin(a) * R]; }, true);
+    add('knit', kuv(band, rn * 6.28 / KT, (tk + hh) * 3.4 / KT), sc, null, 0);
+    const kg = mergeVertices(new THREE.IcosahedronGeometry(.042, 3).deleteAttribute('normal')), kp = kg.attributes.position, w = new V3();
+    for (let i = 0; i < kp.count; i++) { w.fromBufferAttribute(kp, i); w.multiplyScalar(1 + .1 * n3(w.x * 25, w.y * 25 + o, w.z * 25)); kp.setXYZ(i, w.x * .95, w.y * 1.15, w.z * .7); }
+    kg.computeVertexNormals();
+    add('knit', kuv(kg, .27 / KT, .14 / KT), sc, T(Math.cos(ak) * (rn + tk + .018), yn - .012, Math.sin(ak) * (rn + tk + .018), Math.PI / 2 - ak), 0);
+    for (const [da, Lt, sw] of [[-.13, j(.28, .36), j(-.25, .05)], [.13, j(.36, .46), j(-.05, .25)]]) {
+     const a0 = ak + da, ctr = v => { const y = yn - .035 - v * Lt, R = (y > y2 ? Math.sqrt(Math.max(0, R2 * R2 - (y - y2) ** 2)) : R2) * 1.05 + .01; return [a0 + sw * v, y, Math.max(R, rn + tk + .012 - v * .3)]; };
+     const tail = surf(10, 24, (u, v) => { const [a, y, R] = ctr(v), cu = Math.cos(u * 6.2832), su = Math.sin(u * 6.2832), ex = Math.sign(cu) * Math.abs(cu) ** .5 * (.03 + .012 * v), ey = Math.sign(su) * Math.abs(su) ** .5 * .008; return [Math.cos(a) * (R + ey) - Math.sin(a) * ex, y, Math.sin(a) * (R + ey) + Math.cos(a) * ex]; }, true);
+     const band3 = p => st && ((yn - p.y) / .04 | 0) % 3 === 2 ? st : sc;
+     add('knit', kuv(tail, .09 / KT, Lt / KT), band3, null, 0);
+     const [a, y, R] = ctr(1);
+     for (let k = 0; k < 7; k++) { const e = (k / 6 - .5) * .075, p = new V3(Math.cos(a) * R - Math.sin(a) * e, y + .004, Math.sin(a) * R + Math.cos(a) * e); limb('knit', p, p.clone().add(new V3(j(-.01, .01), -j(.035, .055), j(-.01, .01))), q => .0045 * (1 - .4 * q), st && k % 2 ? st : sc, { nu: 4, nv: 2 }); }
+    }
+   }
    if (acc > .55) add('metal', new THREE.CylinderGeometry(R3 * .62, R3 * .75, R3 * .85, 16), [.15, .13, .12], T(j(-.03, .03), y3 + R3 * .95, 0, 0, j(-.2, .2), j(-.2, .2)), .8);
    return R1;
   },
@@ -411,5 +482,5 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
   return 0;
  };
  const fr = run ? fenceRun(type === 'split-rail fence') : B[type](), g = {}; for (const k in G) g[k] = mergeGeometries(G[k]);
- return { g, sp, r: fr };
+ return { g, sp, r: fr, lt, rune };
 }

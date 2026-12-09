@@ -36,7 +36,7 @@ import { Tree, TreePreset } from '@dgreenheck/ez-tree';
 import GUI from 'lil-gui';
 import { createNoise2D, createNoise3D, createNoise4D } from 'simplex-noise';
 import { D2R, mul, sstep, dist3, lerp3, wrapA, nrm3, add3, dot3, cross3, perp3, rot3 } from './lib/util.js';
-import { normTex, whiteBark, coverTex, AS } from './lib/tex.js';
+import { normTex, hNorm, whiteBark, coverTex, AS } from './lib/tex.js';
 import { LODK, lodV, lodGeo, cardLOD, woodLOD, blurMat, voxTree, VOXM } from './gen/lod.js';
 import { bld, grassGeo, moundGeo, propGeo, PROPS, propC, propMake } from './gen/props.js';
 import { floorRules, buildFloor } from './gen/floor.js';
@@ -592,11 +592,90 @@ let PT; const propTex = () => PT ??= (() => {
  x.putImageData(id, 0, 0); const ring = new THREE.CanvasTexture(c); ring.colorSpace = THREE.SRGBColorSpace;
  return { ring, wood: normTex(256, (n, u, v) => n(2, 40) * .45 + n(3, 90) * .25 + n(1, 12) * .3, 3), snow: normTex(128, (n, u, v) => n(4, 4) * .6 + n(10, 10) * .4, 1.2) };
 })();
+// scanned Poly Haven sets (CC0) on the props: diff / nor_gl / arm (ao, rough, metal) at 1k; rep = tiles per metre of the props' metric uv; grey: the diffuse as a grey detail map (mean ~.78) so vertex colours set the hue (the knit)
+const PHT = {}, phSet = (id, rep = 1, grey) => PHT[id] ??= (() => {
+ const L = (ch, srgb) => { const t = new THREE.TextureLoader().load(`${AS}textures/${id}_${ch}_1k.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8; return t; }, a = L('arm');
+ let map = L('diff', 1);
+ if (grey) {
+  map = new THREE.CanvasTexture(Object.assign(document.createElement('canvas'), { width: 1, height: 1 }));
+  Object.assign(map, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, colorSpace: THREE.SRGBColorSpace, anisotropy: 8 });
+  map.repeat.set(rep, rep);
+  new THREE.ImageLoader().load(`${AS}textures/${id}_diff_1k.jpg`, im => {
+   const c = Object.assign(document.createElement('canvas'), { width: im.width, height: im.height }), x = c.getContext('2d');
+   x.drawImage(im, 0, 0);
+   const D = x.getImageData(0, 0, c.width, c.height), d = D.data, l = i => d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11;
+   let m = 0;
+   for (let i = 0; i < d.length; i += 4) m += l(i);
+   m /= d.length / 4;
+   for (let i = 0; i < d.length; i += 4) d.fill(Math.min(255, l(i) / m * 200), i, i + 3);
+   x.putImageData(D, 0, 0);
+   map.image = c;
+   map.needsUpdate = true;
+   dirty('scene');
+  });
+ }
+ return { map, normalMap: L('nor_gl'), aoMap: a, roughnessMap: a, metalnessMap: a, roughness: 1, metalness: 1 };
+})();
+// snowman's carrot (no carrot scan on Poly Haven): orange root, pale streaks along it, ~26 uneven growth rings as shallow grooves fading round the circumference (u around, v along)
+let CRT; const carrotTex = () => CRT ??= (() => {
+ const N = 256, c = Object.assign(document.createElement('canvas'), { width: N, height: N }), x = c.getContext('2d'), id = x.createImageData(N, N), h = new Float32Array(N * N), n2 = createNoise2D(mul(77)), rr = mul(78);
+ const rings = [...Array(26)].map((_, k) => [(k + .5 + (rr() - .5) * .7) / 26, .4 + rr() * .6, rr() * 9]);
+ for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+  const a = i / N * 6.2832, v = j / N, ca = Math.cos(a), sa = Math.sin(a), st = n2(ca * 2 + v * 3, sa * 2) * .5 + n2(ca * 7 + v * 40, sa * 7) * .3;
+  let g = 0;
+  for (const [p, dp, o] of rings) { const q = Math.abs(v - p) * N; if (q < 4) g = Math.max(g, dp * sstep(4, 0, q) * sstep(-.3, .3, n2(ca * 1.5 + o, sa * 1.5))); }
+  h[j * N + i] = st * .25 - g;
+  const t = (1 + st * .12) * (1 - .4 * g);
+  id.data.set([235 * t, 115 * t * (1 - .15 * g), 30 * t, 255], (j * N + i) * 4);
+ }
+ x.putImageData(id, 0, 0);
+ const map = new THREE.CanvasTexture(c);
+ map.colorSpace = THREE.SRGBColorSpace;
+ return { map, normalMap: hNorm(N, h, 5), roughness: .55 };
+})();
+// carved runes on the signpost boards: one row per board face ({ t: text, a: face aspect, s: seed }), Younger Futhark staves as polylines in glyph units (stave x = 0, height 1, y down);
+// colour = dark weathered groove, alpha = the cut (decal, alphaTest), normal map from the blurred cut (V-shaped grooves)
+const RUNE = { f: [[0, 0, 0, 1], [0, .35, .35, .1], [0, .6, .35, .35]], u: [[0, 1, 0, 0, .35, .4, .35, 1]], þ: [[0, 0, 0, 1], [0, .3, .3, .5, 0, .7]], o: [[0, 0, 0, 1], [0, .2, -.3, .45], [0, .45, -.3, .7]], r: [[0, 1, 0, 0, .33, .22, 0, .45, .33, 1]], k: [[0, 0, 0, 1], [0, .4, .33, .1]],
+ h: [[0, 0, 0, 1], [-.3, .25, .3, .65], [.3, .25, -.3, .65]], n: [[0, 0, 0, 1], [-.25, .35, .25, .6]], i: [[0, 0, 0, 1]], a: [[0, 0, 0, 1], [-.25, .6, .25, .35]], s: [[-.15, 0, -.15, .45, .15, .55, .15, 1]], t: [[0, 0, 0, 1], [-.3, .3, 0, 0, .3, .3]],
+ b: [[0, 1, 0, 0, .3, .25, 0, .5, .3, .75, 0, 1]], m: [[0, 0, 0, 1], [-.3, 0, 0, .35, .3, 0]], l: [[0, 0, 0, 1], [0, 0, .33, .35]], R: [[0, 0, 0, 1], [-.3, 1, 0, .65, .3, 1]], ':': [] };
+const runeTex = rows => {
+ const N = 1024, rh = N / rows.length, mk = () => Object.assign(document.createElement('canvas'), { width: N, height: N }), cc = mk(), hc = mk(), cx = cc.getContext('2d'), hx = hc.getContext('2d');
+ hx.fillStyle = '#000';
+ hx.fillRect(0, 0, N, N);
+ rows.forEach(({ t, a, s }, k) => {
+  const rj = mul(s + 1), gl = [...t], adv = .62, wu = gl.length * adv, sx0 = .66 * N / a, sx = Math.min(sx0, N * .92 / wu), sy = rh * .66 * sx / sx0, ox = (N - wu * sx) / 2 + sx * adv / 2, oy = k * rh + (rh - sy) / 2;
+  const ln = [];
+  gl.forEach((ch, q) => {
+   if (ch === ':') { ln.push([[q * adv, .35], [q * adv, .35]], [[q * adv, .7], [q * adv, .7]]); return; }
+   for (const P of RUNE[ch] ?? []) ln.push(P.reduce((A, _, e) => e % 2 ? A : [...A, [q * adv + P[e] + (rj() - .5) * .04, P[e + 1] + (rj() - .5) * .04]], []));
+  });
+  for (const [ctx, w, col] of [[cx, .1, '#2a2119'], [hx, .16, '#fff']]) {
+   ctx.strokeStyle = col;
+   ctx.lineCap = ctx.lineJoin = 'round';
+   ctx.lineWidth = w * sx;
+   ctx.filter = ctx === hx ? `blur(${(sx * .04).toFixed(1)}px)` : 'none';
+   for (const P of ln) { ctx.beginPath(); P.forEach(([px, py], e) => ctx[e ? 'lineTo' : 'moveTo'](ox + px * sx, oy + py * sy)); if (P.length < 3 && P[0][0] === P.at(-1)[0] && P[0][1] === P.at(-1)[1]) ctx.lineTo(ox + P[0][0] * sx + .5, oy + P[0][1] * sy); ctx.stroke(); }
+  }
+ });
+ const hd = hx.getImageData(0, 0, N, N).data, h = new Float32Array(N * N).map((_, i) => -hd[i * 4] / 255), map = new THREE.CanvasTexture(cc);
+ map.colorSpace = THREE.SRGBColorSpace;
+ map.anisotropy = 8;
+ return { map, normalMap: hNorm(N, h, 6), alphaTest: .5, roughness: 1 };
+};
 const PM = { bark: G => { const b = barkTex(G.sp); return { map: b.c, normalMap: b.n, normalScale: new THREE.Vector2(b.s, b.s) }; }, scan: G => { const b = scanBark(G.sp) || barkTex(G.sp); return { map: b.c, normalMap: b.n, normalScale: new THREE.Vector2(b.s, b.s) }; }, /* logs/stumps: the trees' scanned bark */ wood: () => ({ normalMap: propTex().wood, normalScale: new THREE.Vector2(.8, .8) }), end: () => ({ map: propTex().ring }),
- snow: () => ({ normalMap: propTex().snow, normalScale: new THREE.Vector2(.6, .6), roughness: .8 }), rock: () => rockMat(), metal: () => ({ roughness: .5, metalness: .5 }), plain: () => ({}) };
-const propMesh = (G, k) => {
- const m = new THREE.Mesh(G.g[k].clone(), k === 'glass' ? new THREE.MeshPhysicalMaterial({ transmission: 1, roughness: .04, ior: 1.5, thickness: .004, color: '#e8eef0' }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, ...PM[k](G) }));
- m.castShadow = m.receiveShadow = true;
+ snow: () => ({ normalMap: propTex().snow, normalScale: new THREE.Vector2(.6, .6), roughness: .8 }), rock: () => rockMat(), metal: () => ({ roughness: .5, metalness: .5 }), plain: () => ({}),
+ gwood: () => phSet('rough_wood', 2),
+ twood: () => phSet('wood_table_worn', 1.5),
+ paint: () => phSet('green_metal_rust', 2),
+ steel: () => phSet('rusty_metal_02', 3),
+ knit: () => phSet('knitted_fleece', 1, 1),
+ carrot: () => carrotTex(),
+ rune: G => G.rt ??= runeTex(G.rune),
+ // lamp bulb: frosted; "Light on" makes it a warm emitter (the tracer samples it as an area light; the editor adds a point light in builders.prop)
+ bulb: (G, on) => on ? { roughness: .4, emissive: '#ffb468', emissiveIntensity: 40 } : { roughness: .4 } };
+const propMesh = (G, k, on) => {
+ const m = new THREE.Mesh(G.g[k].clone(), k === 'glass' ? new THREE.MeshPhysicalMaterial({ transmission: 1, roughness: .04, ior: 1.5, thickness: .004, color: '#e8eef0', ...(on && { emissive: '#ffcf9a', emissiveIntensity: .6 }) }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, ...PM[k](G, on) }));
+ m.castShadow = m.receiveShadow = k !== 'rune';
  return m;
 };
 const KIND = {
@@ -741,7 +820,10 @@ const builders = {
  prop(o, p) {
   const key = p.type + '|' + p.seed + '|' + p.snow; let G = propC.get(key); if (!G) { G = propMake(p.type, p.seed, p.snow); propC.set(key, G); if (propC.size > 80) propC.delete(propC.keys().next().value); }
   const s = o.scale.x, R = G.r * p.scale * s; let lo = Ht(o.position.x, o.position.z); for (let k = 0; k < 8; k++) lo = Math.min(lo, Ht(o.position.x + Math.cos(k * .785) * R, o.position.z + Math.sin(k * .785) * R));
-  for (const k in G.g) { const m = propMesh(G, k); m.scale.setScalar(p.scale); m.position.y = Math.max(-.5, lo - o.position.y) / s; o.add(m); }
+  const on = !!(p.light && G.lt), y = Math.max(-.5, lo - o.position.y) / s;
+  for (const k in G.g) { const m = propMesh(G, k, on); m.scale.setScalar(p.scale); m.position.y = y; o.add(m); }
+  // lit lamp, editor only (hidden for the tracer, which lights from the glowing bulb): warm ~2700 K point light, inverse-square
+  if (on) o.add(Object.assign(new THREE.PointLight('#ffb070', 1.6, 0, 2), { userData: { lamp: 1 } })).children.at(-1).position.set(G.lt[0] * p.scale, G.lt[1] * p.scale + y, G.lt[2] * p.scale);
  },
  // a drawn fence: posts every p.spacing m along the path, feet on the rendered snow; the parts come from the fence props (props.js fenceRun)
  fence(o, p) {
@@ -1223,7 +1305,7 @@ new ResizeObserver(layout).observe($('main'));
 // ---------- path tracer sync ----------
 let rebuildT = 0;
 // render only: cards get stochastic alpha (soft, film-like needle edges, no hard alphaTest cutout); needle cards also pass a little light (thin translucency)
-const cardMats = on => { waterPT(on); frostPT(on); const S = new Set(); objs.traverse(o => o.material && [o.material].flat().forEach(m => (m.alphaTest || m.userData.at != null || m.userData.thin) && S.add(m)));
+const cardMats = on => { waterPT(on); frostPT(on); objs.traverse(o => o.userData.lamp && (o.visible = !on)); /* lit lamps: the tracer lights from the emissive bulb, not the editor point light */ const S = new Set(); objs.traverse(o => o.material && [o.material].flat().forEach(m => (m.alphaTest || m.userData.at != null || m.userData.thin) && S.add(m)));
  S.forEach(m => { const t = m.userData.thin; if (on && m.userData.at == null) { m.userData.at = m.alphaTest; Object.assign(m, t ? {} : { alphaTest: 0, transparent: true }, (m.userData.leaf || t) && { transmission: t || .2, ior: 1, thickness: 0 }); }
   else if (!on && m.userData.at != null) { Object.assign(m, t ? {} : { alphaTest: m.userData.at, transparent: false }, (m.userData.leaf || t) && { transmission: 0 }); delete m.userData.at; } else return; m.needsUpdate = true; }); };
 /* setScene calls run one after another: two overlapping builds mutated cards and LOD under each other */
@@ -1370,7 +1452,8 @@ function objPanel() {
    objGui.add(p, 'type', ['dry grass', 'reeds', 'branches', 'rocks']).name('Type'); area(2000, 200, 200);
    objGui.add(p, 'scale', ...OLIM.scatter.scale, .01).name('Size'); objGui.add(p, 'seed', 1, 999, 1).name('Seed'); objGui.add(p, 'snow', 0, 1, .01).name('Snow cover'); objGui.addColor(p, 'color').name('Colour');
   }, prop: () => {
-   objGui.add(p, 'type', PROPS).name('Type'); objGui.add(p, 'scale', ...OLIM.prop.scale, .01).name('Size (1 = real)'); objGui.add(p, 'seed', 1, 999, 1).name('Seed'); objGui.add(p, 'snow', 0, 1, .01).name('Snow cover');
+   objGui.add(p, 'type', PROPS).name('Type').onFinishChange(() => setTimeout(objPanel)); objGui.add(p, 'scale', ...OLIM.prop.scale, .01).name('Size (1 = real)'); objGui.add(p, 'seed', 1, 999, 1).name('Seed'); objGui.add(p, 'snow', 0, 1, .01).name('Snow cover');
+   if (p.type === 'lamp post') objGui.add(Object.assign(p, { light: !!p.light }), 'light').name('Light on');
   }, birds: () => {
    objGui.add(p, 'kind', ['perched', 'flying']).name('Kind'); objGui.add(p, 'species', Object.keys(SPECIES)).name('Species'); objGui.addColor(p, 'tint').name('Plumage tint'); objGui.add(p, 'count', ...OLIM.birds.count, 1).name('Count'); objGui.add(p, 'seed', 1, 999, 1).name('Seed');
    objGui.add(p, 'spread', ...OLIM.birds.spread, 1).name('Flock spread (m)'); objGui.add(p, 'alt', ...OLIM.birds.alt, 1).name('Altitude (m)'); objGui.add(p, 't', ...OLIM.birds.t, .1).name('Time t (s)');
