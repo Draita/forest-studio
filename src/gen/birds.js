@@ -9,25 +9,39 @@ import { WIND } from './trees.js';
 
 // size s scales the crow-sized model; v = cruise speed (m/s), hz = wingbeat rate
 export const SPECIES = { crow: { s: 1, v: 9.5, hz: 3.2 }, 'small bird': { s: .4, v: 7, hz: 11 } };
-export const BIRDS_P = { kind: 'perched', species: 'crow', tint: '#1b1b1f', count: 5, seed: 1, t: 8, spread: 30, alt: 40 };
+export const BIRDS_P = { kind: 'perched', species: 'crow', tint: '#1b1b1f', count: 5, seed: 1, t: 8, spread: 30, alt: 40, route: '', follow: .7, pace: 1 }; // route: id of a flight path (main.js kind 'flight') the flock follows; follow 0-1 = how tightly; pace = speed factor
 const DT = .1, Z0 = () => 0;
 
 // ---------- flock: boids stepped deterministically, then read out as transforms + wing phases ----------
 let C = null; // one cached simulation: calling flockAt with a later t continues it, an earlier t or other parameters restarts it (same numbers either way)
-const flockKey = p => [p.seed, p.count, p.species, p.spread, p.alt].join();
-function init(p, ground, key) {
+// R = { pts: [Vector3] in the flock's frame, loop } (a drawn flight path) or null
+const flockKey = (p, R) => [p.seed, p.count, p.species, p.spread, p.alt, p.pace ?? 1, R ? [p.follow, R.loop, ...R.pts.flatMap(v => [v.x, v.y, v.z])].join() : ''].join();
+// the route goal at time t: a point riding the curve at cruise speed, a little ahead of the flock; held at the end unless the path loops
+const goalU = (st, t) => { const s = st.cv * t + st.S * 1.5; return st.loop ? s / st.L % 1 : Math.min(1, s / st.L); };
+function init(p, ground, key, R) {
  const n = Math.min(150, Math.max(1, p.count | 0)), sp = SPECIES[p.species] ?? SPECIES.crow, r = mul((p.seed | 0) * 7919 + 13), S = Math.max(2, p.spread), h0 = Math.PI / 2 - (WIND + Math.PI) + (r() - .5) * .6; /* flocks start heading downwind: the wind blows toward -(cos WIND, sin WIND), yaw h = (sin h, cos h) */
  const st = { key, g: ground, n, sp, S, step: 0, h0, x: new Float32Array(n * 3), v: new Float32Array(n * 3), a: new Float32Array(n * 3), ph: new Float32Array(n), off: new Float32Array(n), dy: new Float32Array(n) };
+ st.cv = sp.v * (p.pace ?? 1);
+ let c0 = new THREE.Vector3(0, p.alt, 0);
+ if (R) {
+  st.R = new THREE.CatmullRomCurve3(R.pts, !!R.loop, 'centripetal');
+  st.L = Math.max(1, st.R.getLength());
+  st.loop = !!R.loop;
+  c0 = st.R.getPointAt(0);
+  const d = st.R.getTangentAt(0);
+  st.h0 = Math.atan2(d.x, d.z);
+ }
  for (let i = 0; i < n; i++) {
-  const sp_ = sp.v * (.85 + r() * .3), h = h0 + (r() - .5) * .5;
-  st.x.set([(r() * 2 - 1) * S, p.alt + (r() * 2 - 1) * S * .25, (r() * 2 - 1) * S], i * 3); st.v.set([Math.sin(h) * sp_, (r() - .5) * 1.5, Math.cos(h) * sp_], i * 3);
+  const sp_ = st.cv * (.85 + r() * .3), h = (R ? st.h0 : h0) + (r() - .5) * .5;
+  st.x.set([c0.x + (r() * 2 - 1) * S, c0.y + (r() * 2 - 1) * S * .25, c0.z + (r() * 2 - 1) * S], i * 3); st.v.set([Math.sin(h) * sp_, (r() - .5) * 1.5, Math.cos(h) * sp_], i * 3);
   st.ph[i] = r() * 6.2832; st.off[i] = r(); st.dy[i] = (r() * 2 - 1) * S * .2;
  }
  return st;
 }
 // one boids step of dt from state (x, v) at time t into (ox, ov); acc (per bird) is kept for the bank angle
 function stepOnce(st, p, t, dt, x, v, ox, ov) {
- const { n, sp, S, g, a } = st, R2 = (S * 1.2 + 6) ** 2, rs = 2.2 * sp.s + S * .2, A = S * 2.2 + 25, w = sp.v / A, goalPh = st.h0, maxA = sp.v * 1.3, clear = 8 + S * .1;
+ const { n, sp, S, g, a } = st, R2 = (S * 1.2 + 6) ** 2, rs = 2.2 * sp.s + S * .2, A = S * 2.2 + 25, w = st.cv / A, goalPh = st.h0, maxA = st.cv * 1.3, clear = 8 + S * .1;
+ const q = st.R?.getPointAt(goalU(st, t)), f = st.R ? p.follow ?? .7 : 0;
  const gx = A * Math.cos(w * t + goalPh) , gz = A * Math.sin(w * t + goalPh), gy = p.alt + S * .15 * Math.sin(w * t * 1.7 + goalPh);
  for (let i = 0; i < n; i++) {
   const i3 = i * 3; let cx = 0, cy = 0, cz = 0, vx = 0, vy = 0, vz = 0, sx = 0, sy = 0, sz = 0, k = 0;
@@ -39,24 +53,26 @@ function stepOnce(st, p, t, dt, x, v, ox, ov) {
   let ax = sx * 2.2, ay = sy * 2.2, az = sz * 2.2;
   if (k) { ax += (vx / k - v[i3]) * 1.1 + cx / k * .2; ay += (vy / k - v[i3 + 1]) * 1.1 + cy / k * .2; az += (vz / k - v[i3 + 2]) * 1.1 + cz / k * .2; }
   // gentle goal: a slow loop around the flock's origin, plus a per-bird wander
-  const ux = gx - x[i3], uz = gz - x[i3 + 2], ul = Math.hypot(ux, uz) || 1; ax += ux / ul * maxA * .22; az += uz / ul * maxA * .22;
-  ax += Math.sin(t * .7 + st.ph[i]) * 1.2; az += Math.cos(t * .53 + st.ph[i] * 1.7) * 1.2;
+  // on a flight path the goal rides the curve instead, each bird aiming at its own spot beside it (follow = pull strength)
+  const qx = q ? q.x + Math.cos(st.ph[i]) * S * .4 * st.off[i] : gx, qz = q ? q.z + Math.sin(st.ph[i]) * S * .4 * st.off[i] : gz;
+  const ux = qx - x[i3], uz = qz - x[i3 + 2], ul = Math.hypot(ux, uz) || 1, pull = maxA * (.22 + .8 * f), wa = 1.2 * (1 - .6 * f); ax += ux / ul * pull; az += uz / ul * pull;
+  ax += Math.sin(t * .7 + st.ph[i]) * wa; az += Math.cos(t * .53 + st.ph[i] * 1.7) * wa;
   // stay in an altitude band around p.alt (+ own offset) and well above the terrain
-  const ty = gy + st.dy[i], fl = g(x[i3], x[i3 + 2]) + clear; ay += (ty - x[i3 + 1]) * .12; if (x[i3 + 1] < fl) ay += (fl - x[i3 + 1]) * 1.5 + 2;
+  const ty = q ? q.y + st.dy[i] * (1 - .5 * f) : gy + st.dy[i], fl = g(x[i3], x[i3 + 2]) + clear; ay += (ty - x[i3 + 1]) * (.12 + .3 * f); if (x[i3 + 1] < fl) ay += (fl - x[i3 + 1]) * 1.5 + 2;
   const al = Math.hypot(ax, ay, az); if (al > maxA) { const m = maxA / al; ax *= m; ay *= m; az *= m; }
   a[i3] = ax; a[i3 + 1] = ay; a[i3 + 2] = az;
-  let nx = v[i3] + ax * dt, ny = v[i3 + 1] + ay * dt, nz = v[i3 + 2] + az * dt; const sc = Math.min(sp.v * 1.3, Math.max(sp.v * .7, Math.hypot(nx, ny, nz)));
+  let nx = v[i3] + ax * dt, ny = v[i3 + 1] + ay * dt, nz = v[i3 + 2] + az * dt; const sc = Math.min(st.cv * 1.3, Math.max(st.cv * .7, Math.hypot(nx, ny, nz)));
   ny = Math.max(-.5 * sc, Math.min(.5 * sc, ny)); const m = sc / (Math.hypot(nx, ny, nz) || 1); nx *= m; ny *= m; nz *= m;
   ov[i3] = nx; ov[i3 + 1] = ny; ov[i3 + 2] = nz; ox[i3] = x[i3] + nx * dt; ox[i3 + 1] = x[i3 + 1] + ny * dt; ox[i3 + 2] = x[i3 + 2] + nz * dt;
  }
 }
 const _e = new THREE.Euler(0, 0, 0, 'YXZ'), _q = new THREE.Quaternion();
-/** Flock state at time t (s). p: { count, species, seed, spread, alt } (t is the second argument, so a timeline can drive it); ground(x, z) = terrain height in the same (local) frame, default 0.
+/** Flock state at time t (s). p: { count, species, seed, spread, alt, pace, follow }; route = { pts: [Vector3] (flock frame), loop } to fly along a drawn path, boids rules kept (t is the second argument, so a timeline can drive it); ground(x, z) = terrain height in the same (local) frame, default 0.
  * Returns { n, pos: Float32Array(3n), vel: Float32Array(3n), quat: Float32Array(4n) (x y z w, forward +z, up +y), phase: Float32Array(n) (wingbeat phase, turns 0..1),
  * flap: Float32Array(n) (wing lift angle, rad: + = tips up, from the phase, glide-aware), hz }. Deterministic: same (p, t, ground) gives the same numbers, whatever was called before. */
-export function flockAt(p, t = p.t ?? 0, ground = Z0) {
- const key = flockKey(p); t = Math.max(0, t);
- if (!C || C.key !== key || C.g !== ground || C.step * DT > t + 1e-9) C = init(p, ground, key);
+export function flockAt(p, t = p.t ?? 0, ground = Z0, route = null) {
+ const key = flockKey(p, route); t = Math.max(0, t);
+ if (!C || C.key !== key || C.g !== ground || C.step * DT > t + 1e-9) C = init(p, ground, key, route);
  const { n, sp } = C; let b0 = new Float32Array(n * 3), b1 = new Float32Array(n * 3);
  while ((C.step + 1) * DT <= t + 1e-9) { stepOnce(C, p, C.step * DT, DT, C.x, C.v, b0, b1); [C.x, b0] = [b0, C.x]; [C.v, b1] = [b1, C.v]; C.step++; }
  let X = C.x, V = C.v; const r = t - C.step * DT;
@@ -120,12 +136,13 @@ export function perchPoints(objs, p, cx, cz, ground) {
 // ---------- the builder ----------
 let PL; const plumage = (c, k) => { PL ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55, side: THREE.DoubleSide }); const m = PL.clone(); m.color.set(c).multiplyScalar(k); return m; };
 const GEO = {}; // shared geometries (not disposed with the object: clear() disposes per-mesh geometry, so build clones)
-/** Fill group o from p. ctx = { objs (scene layers), ground(x, z) world terrain height }. Returns the transforms used: [{ pos, quat, wing: { fold, flap } }] in o's frame. */
+/** Fill group o from p. ctx = { objs (scene layers), ground(x, z) world terrain height, route: { pts: [Vector3] world, loop } or null }. Returns the transforms used: [{ pos, quat, wing: { fold, flap } }] in o's frame. */
 export function buildBirds(o, p, ctx) {
  const sp = SPECIES[p.species] ?? SPECIES.crow, n = Math.min(150, Math.max(1, p.count | 0)), s = sp.s, r = mul((p.seed | 0) * 31 + 5), inv = o.matrixWorld.clone().invert(), X = [];
  const gl = (x, z) => { _v.set(x, 0, z).applyMatrix4(o.matrixWorld); return (ctx.ground(_v.x, _v.z) - o.position.y) / (o.scale.x || 1); };
  const flying = p.kind === 'flying';
- if (flying) { const f = flockAt(p, p.t, gl); for (let i = 0; i < f.n; i++) X.push({ pos: [f.pos[i * 3], f.pos[i * 3 + 1], f.pos[i * 3 + 2]], quat: [...f.quat.subarray(i * 4, i * 4 + 4)], fold: 0, flap: f.flap[i], sc: s * (.92 + r() * .16) }); }
+ const route = ctx.route && { loop: ctx.route.loop, pts: ctx.route.pts.map(v => v.clone().applyMatrix4(inv)) };
+ if (flying) { const f = flockAt(p, p.t, gl, route); for (let i = 0; i < f.n; i++) X.push({ pos: [f.pos[i * 3], f.pos[i * 3 + 1], f.pos[i * 3 + 2]], quat: [...f.quat.subarray(i * 4, i * 4 + 4)], fold: 0, flap: f.flap[i], sc: s * (.92 + r() * .16) }); }
  else {
   const w = o.getWorldPosition(new THREE.Vector3()), pts = perchPoints(ctx.objs, { ...p, count: n }, w.x, w.z, ctx.ground);
   // no wood around: sit on the snow instead (birds on the ground, a few metres around the object)

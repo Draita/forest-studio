@@ -94,7 +94,7 @@ const LIM = { terrain: { hills: [0, 12], drifts: [0, 1.5], tex: [.3, 1.3], scale
 LIM.nature = { amount: [0, 1], trackN: [0, 8], underAmt: [0, 1], plantAmt: [0, 2], windAmt: [0, 1], rime: [0, 1] };
 // colour pickers stay free, but the colour used is pulled toward its own grey past a chroma cap [cap, hue band °, cap outside the band]: tints, not neon
 const CH = { sky: { top: [.2, 180, 240, .08], bottom: [.2, 180, 240, .08] }, sun: { color: [.4, 15, 60, .06] }, fog: { color: [.1] }, art: { tint: [.3] } };
-const OLIM = { trees: { scale: [.1, 1.6], vary: [0, .6], lean: [0, 12], twigs: [.6, 2] }, group: { scale: [.85, 1.15] }, scatter: { scale: [.3, 2] }, prop: { scale: [.5, 1.6] }, trail: { stride: [.3, 1], wander: [0, .6] }, birds: { count: [1, 150], spread: [2, 300], alt: [5, 300], t: [0, 300] } },
+const OLIM = { trees: { scale: [.1, 1.6], vary: [0, .6], lean: [0, 12], twigs: [.6, 2] }, group: { scale: [.85, 1.15] }, scatter: { scale: [.3, 2] }, prop: { scale: [.5, 1.6] }, trail: { stride: [.3, 1], wander: [0, .6] }, birds: { count: [1, 150], spread: [2, 300], alt: [5, 300], t: [0, 300], follow: [0, 1], pace: [.5, 2] }, fence: { height: [.6, 2], spacing: [1.5, 6] } },
  OCH = { trees: { bark: [.25], leaf: [.35] }, scatter: { color: [.25] }, trail: { color: [.12] } };
 const tame = (hex, c, h0 = 0, h1 = 360, c2 = c) => { if (typeof hex !== 'string') return hex; const C = new THREE.Color(hex), v = C.getRGB({}, THREE.SRGBColorSpace), h = C.getHSL({}, THREE.SRGBColorSpace).h * 360, m = h >= h0 && h <= h1 ? c : c2, ch = Math.max(v.r, v.g, v.b) - Math.min(v.r, v.g, v.b); if (ch <= m) return hex;
  const y = v.r * .2126 + v.g * .7152 + v.b * .0722, k = m / ch; return '#' + C.setRGB(...[v.r, v.g, v.b].map(x => y + (x - y) * k), THREE.SRGBColorSpace).getHexString(); };
@@ -499,7 +499,12 @@ function buildShore(T) {
 }
 const GRAIN = (() => { const n = createNoise2D(mul(77)), g = new Float32Array(512 * 512); for (let j = 0; j < 512; j++) for (let i = 0; i < 512; i++) { const x = i / 200, z = j / 200; g[j << 9 | i] = n(x * 70, z * 70) * .0012 + n(x * 170 + 7, z * 170) * .0006; } return g; })();
 const segD = (px, pz, ax, az, bx, bz) => { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(px - ax - dx * t, pz - az - dz * t); };
-const trailCurve = p => new THREE.CatmullRomCurve3(p.path.map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal');
+const trailCurve = p => new THREE.CatmullRomCurve3(p.path.map(([x, z, h = 0]) => new THREE.Vector3(x, h, z)), !!p.loop, 'centripetal'); /* also fences and flight paths: points [x, z] or [x, z, h above the snow] */
+// a flight path's control points in world space: [x, z, h] in its frame, h m above the rendered snow
+function flightPts(f) {
+ f.updateMatrixWorld();
+ return f.userData.p.path.map(([x, z, h = 30]) => { const v = f.localToWorld(new THREE.Vector3(x, 0, z)); v.y = Ht(v.x, v.z) + h; return v; });
+}
 // people: rigged MakeHuman figures (tools/people/, assets/people/<who>.glb), posed from the pose library (assets/people/poses.json, CC0 MakeHuman
 // poses plus a few authored ones). Each (figure, pose, mirror) is baked once into plain meshes shared by every copy; old scenes' scan names map over
 const PEOPLE = ['woman', 'man', 'child'], WHO0 = { claudia: 'woman', carla: 'woman', eric: 'man', winter: 'man' }, whoOf = w => WHO0[w] ?? (PEOPLE.includes(w) ? w : 'woman');
@@ -589,6 +594,11 @@ let PT; const propTex = () => PT ??= (() => {
 })();
 const PM = { bark: G => { const b = barkTex(G.sp); return { map: b.c, normalMap: b.n, normalScale: new THREE.Vector2(b.s, b.s) }; }, scan: G => { const b = scanBark(G.sp) || barkTex(G.sp); return { map: b.c, normalMap: b.n, normalScale: new THREE.Vector2(b.s, b.s) }; }, /* logs/stumps: the trees' scanned bark */ wood: () => ({ normalMap: propTex().wood, normalScale: new THREE.Vector2(.8, .8) }), end: () => ({ map: propTex().ring }),
  snow: () => ({ normalMap: propTex().snow, normalScale: new THREE.Vector2(.6, .6), roughness: .8 }), rock: () => rockMat(), metal: () => ({ roughness: .5, metalness: .5 }), plain: () => ({}) };
+const propMesh = (G, k) => {
+ const m = new THREE.Mesh(G.g[k].clone(), k === 'glass' ? new THREE.MeshPhysicalMaterial({ transmission: 1, roughness: .04, ior: 1.5, thickness: .004, color: '#e8eef0' }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, ...PM[k](G) }));
+ m.castShadow = m.receiveShadow = true;
+ return m;
+};
 const KIND = {
  trees: { name: 'Trees', p: { preset: 'Ash Medium', count: 1, width: 0, depth: 0, seed: 1, scale: 1, vary: .25, lean: 5, twigs: 1.3, snow: .5, well: 1, bark: '#4b4640', leaves: false, leaf: '#56604a' } },
  model: { name: 'Model', p: { asset: '', scale: 1, pose: '', mirror: false } },
@@ -597,6 +607,8 @@ const KIND = {
  scatter: { name: 'Scatter', p: { type: 'dry grass', count: 300, width: 20, depth: 10, seed: 1, scale: 1, snow: .6, color: '#7a6c55' } },
  prop: { name: 'Prop', p: { type: 'fallen log', seed: 1, scale: 1, snow: .6 } },
  birds: { name: 'Birds', p: BIRDS_P },
+ fence: { name: 'Fence', p: { style: 'wire fence', height: 1.2, spacing: 3, seed: 1, snow: .6 } },
+ flight: { name: 'Flight path', p: { loop: false, id: '' } },
  trail: { name: 'Footprints', p: { length: 14, stride: .75, wander: .25, walkers: 1, seed: 1, color: '#c9d0d6', depth: .09, drag: .5, age: .15 } },
 };
 // terrain UV at a world point (bilinear on the arc-length UV grid), so snow meshes laid on the ground tile exactly like it
@@ -729,10 +741,21 @@ const builders = {
  prop(o, p) {
   const key = p.type + '|' + p.seed + '|' + p.snow; let G = propC.get(key); if (!G) { G = propMake(p.type, p.seed, p.snow); propC.set(key, G); if (propC.size > 80) propC.delete(propC.keys().next().value); }
   const s = o.scale.x, R = G.r * p.scale * s; let lo = Ht(o.position.x, o.position.z); for (let k = 0; k < 8; k++) lo = Math.min(lo, Ht(o.position.x + Math.cos(k * .785) * R, o.position.z + Math.sin(k * .785) * R));
-  for (const k in G.g) { const m = new THREE.Mesh(G.g[k].clone(), k === 'glass' ? new THREE.MeshPhysicalMaterial({ transmission: 1, roughness: .04, ior: 1.5, thickness: .004, color: '#e8eef0' }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, ...PM[k](G) }));
-   m.scale.setScalar(p.scale); m.position.y = Math.max(-.5, lo - o.position.y) / s; m.castShadow = m.receiveShadow = true; o.add(m); }
+  for (const k in G.g) { const m = propMesh(G, k); m.scale.setScalar(p.scale); m.position.y = Math.max(-.5, lo - o.position.y) / s; o.add(m); }
  },
- birds(o, p) { buildBirds(o, p, { objs, ground: Ht }); }, // perched on the trees layers' limb tops, or a flock stepped to p.t (gen/birds.js)
+ // a drawn fence: posts every p.spacing m along the path, feet on the rendered snow; the parts come from the fence props (props.js fenceRun)
+ fence(o, p) {
+  if (!(p.path?.length > 1)) return;
+  const cv = trailCurve(p), n = Math.max(1, Math.round(cv.getLength() / p.spacing)), sy = o.scale.y || 1;
+  const pts = [...Array(n + 1)].map((_, i) => { const c = cv.getPointAt(i / n), w = o.localToWorld(c.clone()); return [c.x, (Ht(w.x, w.z) - o.position.y) / sy, c.z]; });
+  const G = propMake(p.style, p.seed, p.snow, { pts, h: p.height });
+  for (const k in G.g) o.add(propMesh(G, k));
+ },
+ // a flight path renders nothing (its dashed line is an edit overlay, see flightMarks); birds that follow it rebuild
+ flight(o, p) {
+  objs.children.forEach(b => b.userData.kind === 'birds' && p.id && b.userData.p.route === p.id && build(b));
+ },
+ birds(o, p) { const f = p.route && objs.children.find(c => c.userData.kind === 'flight' && c.userData.p.id === p.route); buildBirds(o, p, { objs, ground: Ht, route: f?.userData.p.path?.length > 1 && { pts: flightPts(f), loop: f.userData.p.loop } }); }, // perched on the trees layers' limb tops, or a flock stepped to p.t (gen/birds.js)
  scatter(o, p) {
   // clumped placement: most points land near the previous clump centre
   const r = mul(p.seed * 77 + 1); let cx = 0, cz = 0;
@@ -1256,7 +1279,7 @@ ctlC.addEventListener('change', () => { dirty('cam'); });
 ctlC.addEventListener('end', () => { camSettled(); commit(); });
 tc.addEventListener('dragging-changed', e => ctlOn(!e.value));
 tc.addEventListener('objectChange', () => { const o = tc.object; if (o === pcam) { ctlC.target.copy(pcam.position).add(new THREE.Vector3(0, 0, -10).applyQuaternion(pcam.quaternion)); dirty('cam'); } else if (o === tpx) treeMove(); else if (o) { ground(o); dirty('scene'); refreshMarks(); } objGui?.controllersRecursive().forEach(c => c.updateDisplay()); });
-tc.addEventListener('mouseUp', () => { const o = tc.object === tpx ? sel : tc.object; if (['trees', 'trail', 'scatter', 'prop'].includes(o?.userData.kind)) build(o); if (o === pcam) camSettled(); commit(); });
+tc.addEventListener('mouseUp', () => { const o = tc.object === tpx ? sel : tc.object; if (['trees', 'trail', 'scatter', 'prop', 'fence', 'flight'].includes(o?.userData.kind)) build(o); if (o === pcam) camSettled(); commit(); });
 let down = null;
 $('frame').addEventListener('pointerdown', e => down = [e.clientX, e.clientY]);
 $('frame').addEventListener('pointerup', e => {
@@ -1305,7 +1328,7 @@ function treePanel() {
  objGui.add({ f: () => detachTree(o, selT) }, 'f').name('Detach as own layer  (Ctrl+Shift+J)'); objGui.add({ f: () => delTree(o, selT) }, 'f').name('Delete tree  (Del)'); objGui.add({ f: () => select(o) }, 'f').name('Back to the layer  (Esc)');
 }
 // Layers panel: newest on top, eye toggles visibility, double-click renames
-const ICON = { trees: '♣', person: '♟', group: '⚇', scatter: '⁂', trail: '∴', prop: '⌂', birds: '⌃', model: '◆', render: '◫' }, EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></svg>';
+const ICON = { trees: '♣', person: '♟', group: '⚇', scatter: '⁂', trail: '∴', fence: '#', flight: '⤳', prop: '⌂', birds: '⌃', model: '◆', render: '◫' }, EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></svg>';
 function outline() {
  const items = [[pcam, 'Camera', 'render', -1], ...objs.children.slice().reverse().flatMap(o => { const n = o.userData.kind === 'trees' ? o.userData.W?.length ?? 0 : 0, op = n > 1 && openT.has(o.userData.uid); return [[o, o.name, o.userData.kind, -1, n, op], ...(op ? [...Array(Math.min(n, 300))].map((_, j) => [o, `Tree ${j + 1}`, 'tree', j]) : [])]; })];
  $('out').innerHTML = items.map(([o, n, k, j, c, op], i) => j >= 0 ? `<div class="it sub${o === sel && selT === j ? ' sel' : ''}${o.visible ? '' : ' hid'}" data-i="${i}"><b class="eye"></b><i class="ic">♣</i><span>${n}</span></div>`
@@ -1351,6 +1374,24 @@ function objPanel() {
   }, birds: () => {
    objGui.add(p, 'kind', ['perched', 'flying']).name('Kind'); objGui.add(p, 'species', Object.keys(SPECIES)).name('Species'); objGui.addColor(p, 'tint').name('Plumage tint'); objGui.add(p, 'count', ...OLIM.birds.count, 1).name('Count'); objGui.add(p, 'seed', 1, 999, 1).name('Seed');
    objGui.add(p, 'spread', ...OLIM.birds.spread, 1).name('Flock spread (m)'); objGui.add(p, 'alt', ...OLIM.birds.alt, 1).name('Altitude (m)'); objGui.add(p, 't', ...OLIM.birds.t, .1).name('Time t (s)');
+   const fl = objs.children.filter(c => c.userData.kind === 'flight');
+   objGui.add(p, 'route', { None: '', ...Object.fromEntries(fl.map(c => [c.name, c.userData.p.id])) }).name('Follow flight path');
+   objGui.add(p, 'follow', ...OLIM.birds.follow, .01).name('Follow strength');
+   objGui.add(p, 'pace', ...OLIM.birds.pace, .01).name('Speed ×');
+  }, fence: () => {
+   objGui.add(p, 'style', FENCES).name('Style');
+   objGui.add(p, 'height', ...OLIM.fence.height, .01).name('Post height (m)');
+   objGui.add(p, 'spacing', ...OLIM.fence.spacing, .1).name('Post spacing (m)');
+   objGui.add(p, 'seed', 1, 999, 1).name('Seed');
+   objGui.add(p, 'snow', 0, 1, .01).name('Snow cover');
+   objGui.add({ r: () => startDraw(sel) }, 'r').name('Redraw path');
+  }, flight: () => {
+   objGui.add(p, 'loop').name('Loop');
+   const pf = objGui.addFolder('Point heights above the snow (m)');
+   p.path.forEach((q, i) => pf.add(q, 2, 2, 300, 1).name('Point ' + (i + 1)));
+   pf.onFinishChange(re);
+   objGui.add({ b: () => flockOn(sel) }, 'b').name('Add a flock on this path');
+   objGui.add({ r: () => startDraw(sel) }, 'r').name('Redraw path');
   }, trail: () => {
    p.path || objGui.add(p, 'length', 2, 120, 1).name('Length (m)'); objGui.add(p, 'walkers', 1, 4, 1).name('Walkers'); objGui.add(p, 'stride', ...OLIM.trail.stride, .01).name('Stride (m)');
    objGui.add(p, 'wander', ...OLIM.trail.wander, .01).name('Wander'); objGui.add(p, 'seed', 1, 999, 1).name('Seed'); objGui.addColor(p, 'color').name('Print shade'); objGui.add(p, 'depth', .02, .3, .005).name('Snow depth (m)'); objGui.add(p, 'drag', 0, 1, .01).name('Drag trench'); objGui.add(p, 'age', 0, 1, .01).name('Age (fresh → old)');
@@ -1359,7 +1400,7 @@ function objPanel() {
  f[sel.userData.kind](); if (isBL(sel) && sel.userData.p.pts) objGui.add({ s: () => newBR(brushFrom(sel), 'Save this layer\'s look as brush preset') }, 's').name('Save as brush preset…'); else if (['trees', 'scatter', 'person', 'prop'].includes(sel.userData.kind)) objGui.add({ s: () => newBR({ name: sel.name, kind: 'place', obj: sel.userData.kind, p: structuredClone(sel.userData.p), rot: 0 }, 'Save this object as a place preset') }, 's').name('Save as place preset…'); objGui.onFinishChange(e => { if (e.object === p) re(); commit(); });
  objGui.add({ dup: () => dup(sel) }, 'dup').name('Duplicate'); objGui.add({ d: () => del(sel) }, 'd').name('Delete');
 }
-const dup = o => { if (!o?.userData.kind) return; select(addObj(o.userData.kind, structuredClone(o.userData.p), [o.position.x + 3, 0, o.position.z], o.rotation.y, o.scale.x)); commit(); };
+const dup = o => { if (!o?.userData.kind) return; select(addObj(o.userData.kind, { ...structuredClone(o.userData.p), ...(o.userData.p.id && { id: fid() }) }, [o.position.x + 3, 0, o.position.z], o.rotation.y, o.scale.x)); commit(); };
 {
  const w = gui.addFolder('World');
  const tf = w.addFolder('Terrain'), re = () => { buildTerrain(); applyFog(); };
@@ -1581,6 +1622,7 @@ fetch(AS + 'manifest.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : {
 }).catch(() => {});
 addEventListener('keydown', e => {
  if (e.target.isContentEditable || e.target.closest?.('input,select,textarea,[contenteditable]')) return; const k = e.key.toLowerCase(), ctl = e.ctrlKey || e.metaKey, rp = e.repeat;
+ if (tool?.type === 'draw' && !ctl && { enter: 1, backspace: 1, escape: 1 }[k]) { e.preventDefault(); return k === 'enter' ? finishDraw() : k === 'backspace' ? (tool.pts.pop(), drawPreview()) : tool.pts.length ? cancelStroke() : endTool(); } // path pen: Enter finishes, Backspace drops the last point, Esc drops the path, a second Esc the tool
  if (ctl && (k === 'z' || k === 'y')) { e.preventDefault(); if (tool?.on) { const h0 = hi; cancelStroke(); if (hi === h0) return; } const rd = k === 'y' || e.shiftKey; return !rd && VP.R && hovS ? undoPane(hovS === sR ? 'c' : 's') : undo(rd ? 1 : -1); } // mid-stroke: finish it, then undo takes it back
  if (ctl && e.shiftKey && (k === 'g' || k === 'j') && mode === 'edit' && sel?.userData.kind === 'trees') { e.preventDefault(); if (!rp) k === 'g' ? ungroupTrees(sel) : selT >= 0 && detachTree(sel, selT); return; } // Photoshop: Ungroup, Layer via Cut
  if (ctl && { s: 1, o: 1, d: 1, j: 1, enter: 1 }[k]) { e.preventDefault(); if (rp) return; return k === 'enter' ? setMode(mode === 'render' ? 'edit' : 'render') : k === 'j' ? mode === 'edit' && sel && dup(sel) : k === 'd' ? select(null) : $(k === 's' ? e.altKey ? 'spOpen' : e.shiftKey ? 'save' : 'spSave' : 'load').click(); }
@@ -1654,19 +1696,33 @@ const setLine = (l, P) => { l.geometry.dispose(); l.geometry = new THREE.BufferG
 const wp = (o, x, z) => { const v = o.localToWorld(new V3(x, 0, z)); v.y = Ht(v.x, v.z) + .1; return v; };
 let tool = null, drag = null, hoverCam = false, flying = false, tween = null, toolGui = null; const keys = new Set();
 const hint = t => { ui.hint = t; };
-const pathSel = () => sel?.userData.kind === 'trail' && sel.userData.p.path ? sel : null;
-const selHint = () => pathSel() ? 'Drag the points to reshape · Shift-click extends · Alt-click removes a point' : '';
+const PK = ['trail', 'fence', 'flight'], pathSel = () => PK.includes(sel?.userData.kind) && sel.userData.p.path ? sel : null;
+const selHint = () => pathSel() ? 'Drag the points to reshape · Shift-click extends · Alt-click adds or removes a point' + (sel.userData.kind === 'flight' ? ' · Shift-drag a point to raise or lower it' : '') : '';
+const flyL = new THREE.Group(); overlay.add(flyL); // flight paths: edit views only (hidden under a live trace, never in Render)
 // spread areas and trail lines on the map; the selected trail's points as handles in every view
 function refreshMarks() {
- [...dyn.children, ...hnd.children].forEach(c => { if (c.geometry !== ringG && c.geometry !== dotG) c.geometry.dispose(); c.material.dispose(); c.removeFromParent(); });
+ [...dyn.children, ...hnd.children, ...flyL.children].forEach(c => { if (c.geometry !== ringG && c.geometry !== dotG) c.geometry.dispose(); c.material.dispose(); c.removeFromParent(); });
  for (const o of objs.children) {
   const p = o.userData.p, k = o.userData.kind, col = o === sel ? ACC : '#a7b4a6'; o.updateMatrixWorld(); if (!o.visible) continue;
   if (p.pts?.length) { const im = new THREE.InstancedMesh(dotG, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: .55, depthTest: false }), p.pts.length), m4 = new THREE.Matrix4(), rr = k === 'trees' ? 2.2 * p.scale / .45 : .35; p.pts.forEach(([x, z], i) => im.setMatrixAt(i, m4.makeScale(rr, 1, rr).setPosition(wp(o, x, z)))); dyn.add(im); }
-  const w = p.width / 2, d = p.depth / 2, P = (k === 'trees' || k === 'scatter') && !p.pts && (w || d) ? [[-w, -d], [w, -d], [w, d], [-w, d]] : k === 'trail' && p.path?.length > 1 ? trailCurve(p).getSpacedPoints(64).map(v => [v.x, v.z]) : null;
+  const w = p.width / 2, d = p.depth / 2, P = (k === 'trees' || k === 'scatter') && !p.pts && (w || d) ? [[-w, -d], [w, -d], [w, d], [-w, d]] : (k === 'trail' || k === 'fence') && p.path?.length > 1 ? trailCurve(p).getSpacedPoints(64).map(v => [v.x, v.z]) : null;
   if (o === sel && selT >= 0 && o.userData.W?.[selT]) { const [x, z, r] = o.userData.W[selT], h = ring(ACC); h.position.set(x, Ht(x, z) + .15, z); h.scale.setScalar(Math.max(.8, r * 1.1)); dyn.add(h); }
-  if (!P) continue; const line = () => new THREE.Line(new THREE.BufferGeometry().setFromPoints((k === 'trail' ? P : [...P, P[0]]).map(([x, z]) => wp(o, x, z))), lineMat(col));
-  dyn.add(line()); if (o === sel && k === 'trail') { hnd.add(line()); p.path.forEach(([x, z], i) => { const h = ring(ACC); h.position.copy(wp(o, x, z)); h.userData.h = i + 1; hnd.add(h); }); }
+  if (k === 'flight' && p.path?.length > 1) flightMarks(o, col);
+  if (!P) continue; const line = () => new THREE.Line(new THREE.BufferGeometry().setFromPoints((PK.includes(k) ? P : [...P, P[0]]).map(([x, z]) => wp(o, x, z))), lineMat(col));
+  dyn.add(line()); if (o === sel && PK.includes(k)) { hnd.add(line()); p.path.forEach(([x, z], i) => { const h = ring(ACC); h.position.copy(wp(o, x, z)); h.userData.h = i + 1; hnd.add(h); }); }
  }
+}
+// a flight path: a dashed line through the air; selected: handles at its points, with stems down to the snow
+function flightMarks(o, col) {
+ const cv = new THREE.CatmullRomCurve3(flightPts(o), !!o.userData.p.loop, 'centripetal'), n = Math.min(800, Math.max(32, Math.round(cv.getLength() / 1.5))) * 2;
+ flyL.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(cv.getSpacedPoints(n - 1)), lineMat(col)));
+ if (o !== sel) return;
+ cv.points.forEach((v, i) => {
+  const h = ring(ACC);
+  h.position.copy(v);
+  h.userData.h = i + 1;
+  hnd.add(h, new THREE.Line(new THREE.BufferGeometry().setFromPoints([v, new V3(v.x, Ht(v.x, v.z), v.z)]), lineMat(ACC)));
+ });
 }
 function pick(e) {
  const el = e.target.closest?.('.surf'); if (!el?.cam) return null; const b = el.getBoundingClientRect(); el.cam.updateMatrixWorld();
@@ -1704,13 +1760,62 @@ function placeAt(v, more) {
  if (KIND[kind].p.seed !== undefined) tool.p = { ...p, seed: 1 + (p.seed * 7919 + 13) % 998 | 0 };
  select(o); commit();
 }
-function startDraw(target) { begin({ type: 'draw', pts: [], target }, 'trail', target ? 'Drag a new path for this trail · Esc cancels' : 'Drag on the snow to draw a trail · V to stop (then drag its points to edit)'); setLine(preview, []); tools.add(preview); }
-function finishDraw() {
- const { pts, target: T } = tool, P = rdp(pts, .25); endTool(); if (P.length < 2 || P[0].distanceTo(P.at(-1)) + pts.length * .1 < 1) return T || startDraw();
- if (T) { T.userData.p.path = P.map(v => loc(T, v)); build(T); select(T); }
- else { const a = P[0]; select(addObj('trail', { ...TRL, path: P.map(v => [+(v.x - a.x).toFixed(2), +(v.z - a.z).toFixed(2)]) }, [a.x, 0, a.z], 0)); }
- commit(); if (!T) startDraw();
+// the path pen (like Photoshop's pen tool): click points on the snow, or press and drag for a freehand run; double-click or Enter finishes, Backspace drops the last point, Esc the path.
+// DP.type says what the path becomes: a footprint trail (TRL options), a fence (style, post height, spacing) or a flight path for birds (new points DP.fly m above the snow)
+const DP = { type: 'trail', style: 'wire fence', height: 1.2, spacing: 3, fly: 30, loop: false }, FENCES = ['wire fence', 'split-rail fence'];
+let fidN = 0;
+const fid = () => 'f' + Date.now().toString(36) + fidN++;
+function startDraw(target) {
+ const k = target?.userData.kind ?? DP.type;
+ begin({ type: 'draw', pts: [], target, k }, 'trail', `Click points for the ${{ trail: 'trail', fence: 'fence', flight: 'flight path' }[k]} · drag for freehand · double-click or Enter finishes · Backspace removes the last point · Esc cancels`);
+ setLine(preview, []);
+ tools.add(preview);
 }
+// the smooth curve through the points so far (and the pointer): on the snow, or DP.fly m above it for a flight path
+function drawPreview() {
+ if (tool?.type !== 'draw') return;
+ const air = tool.k === 'flight', C = [...tool.pts, ...(tool.at && !tool.on ? [tool.at] : [])];
+ const cv = new THREE.CatmullRomCurve3(C.map(v => new V3(v.x, air ? v.y + DP.fly : 0, v.z)), false, 'centripetal');
+ setLine(preview, C.length > 1 ? cv.getSpacedPoints(Math.min(400, C.length * 16)).map(v => air ? v : v.setY(Ht(v.x, v.z) + .1)) : []);
+}
+function finishDraw() {
+ const { pts, target: T, k } = tool, P = pts.length > 2 ? rdp(pts, .25) : pts;
+ if (P.length < 2 || P[0].distanceTo(P.at(-1)) + P.length * .1 < 1) return T ? endTool() : cancelStroke();
+ const air = k === 'flight', pt = (o, v) => air ? [...loc(o, v), DP.fly] : loc(o, v);
+ endTool();
+ if (T) {
+  T.userData.p.path = P.map(v => pt(T, v));
+  build(T);
+  select(T);
+ } else {
+  const a = P[0], p = k === 'fence' ? { style: DP.style, height: DP.height, spacing: DP.spacing, seed: 1 + objs.children.length * 37 % 998 } : air ? { loop: DP.loop, id: fid() } : { ...TRL };
+  p.path = P.map(v => [+(v.x - a.x).toFixed(2), +(v.z - a.z).toFixed(2), ...(air ? [DP.fly] : [])]);
+  select(addObj(k, p, [a.x, 0, a.z], 0));
+ }
+ commit();
+ if (!T) startDraw();
+}
+// Shift-click appends a point to the selected path; Alt-click near its line inserts one into the nearest segment (flight points take their neighbours' height)
+function addPt(o, v, ins) {
+ const P = o.userData.p.path, q = loc(o, v);
+ let i = P.length;
+ if (ins) {
+  let m = 5;
+  P.forEach((a, j) => { const b = P[j + 1], d = b && segD(q[0], q[1], a[0], a[1], b[0], b[1]); if (b && d < m) { m = d; i = j + 1; } });
+  if (i === P.length) return;
+ }
+ if (P[0].length > 2) q.push(ins ? (P[i - 1][2] + P[i][2]) / 2 : P.at(-1)[2]);
+ P.splice(i, 0, q);
+ build(o);
+ commit();
+}
+// a flying flock that follows flight path f, starting at its first point
+function flockOn(f) {
+ const v = flightPts(f)[0];
+ select(addObj('birds', { kind: 'flying', count: 14, spread: 12, route: f.userData.p.id }, [v.x, 0, v.z]));
+ commit();
+}
+if (window.fs) Object.assign(window.fs, { DP, objs, build, startDraw, finishDraw, drawPreview, addPt, flockOn, sel: () => sel, tool: () => tool }); // dev: drive the path pen from the console
 function figAtEnd(o) { o.updateMatrixWorld(); const c = trailCurve(o.userData.p), e = o.localToWorld(c.getPointAt(1)), d = c.getTangentAt(1).transformDirection(o.matrixWorld); select(addObj('person', { who: 'man', pose: 'walk' }, [e.x, 0, e.z], Math.atan2(d.x, d.z))); commit(); }
 // ---------- brushes (Photoshop-style presets): forest/cover paint, eraser, terrain sculpt ----------
 const LAKEB0 = [['Pond', 'water', 5, 60], ['Lake', 'water', 16, 50], ['Frozen pond', 'water', 6, 60, 1, 100, 45], ['Ice sheet', 'ice', 14, 40, 0, 100, 10], ['Snowy ice', 'ice', 12, 30, 0, 100, 85], ['Broken ice', 'ice', 10, 20, 0, 55, 20], ['Open water hole', 'ice', 3, 40, 0, 0, 0], ['Erase water', 'erase', 8, 70]]
@@ -2124,7 +2229,7 @@ $('bDel').onclick = () => {
  else { if (!confirm(`Delete brush preset “${b.name}”?`)) return; BRUSHES.splice(i, 1); saveBR(); const nx = BRUSHES.find(x => catOf(x) === catOf(b)); B[catOf(b)] = structuredClone(nx); }
  renderBrushes('brush'); optsUI();
 };
-const TNAME = { move: 'Move', place: 'Place', people: 'People', brush: 'Forest brush', erase: 'Eraser', sculpt: 'Sculpt terrain', lake: 'Lake & ice', trail: 'Trail pen', focus: 'Focus picker', cam: 'Camera' };
+const TNAME = { move: 'Move', place: 'Place', people: 'People', brush: 'Forest brush', erase: 'Eraser', sculpt: 'Sculpt terrain', lake: 'Lake & ice', trail: 'Draw path', focus: 'Focus picker', cam: 'Camera' };
 function optsUI() {
  const t = curTool, O = $('optL'), add = (...e) => O.append(...e), b = br(), re = () => { if (tool) tool.target = null; renderBrushes(t === 'people' ? 'people' : 'brush'); };
  O.innerHTML = ''; add(mk('span', { className: 'ti', innerHTML: document.querySelector(`#tools [data-t="${t}"]`).innerHTML + TNAME[t] }));
@@ -2140,7 +2245,13 @@ function optsUI() {
  }
  if (t === 'lake') lakeOpts(add, b);
  if (t === 'erase') add(num('Size', B.paint, 'size', 1, 80, .5, 'm'), choose('Erase', ER, 'what', ['Trees & cover', 'Trees', 'Cover']), dim('Erases painted trees and cover'));
- if (t === 'trail') add(num('Walkers', TRL, 'walkers', 1, 4, 1), num('Stride', TRL, 'stride', ...OLIM.trail.stride, .01, 'm'), num('Depth', TRL, 'depth', .02, .3, .005, 'm'), num('Drag trench', TRL, 'drag', 0, 1, .01), num('Wander', TRL, 'wander', ...OLIM.trail.wander, .01), num('Age', TRL, 'age', 0, 1, .01));
+ if (t === 'trail') {
+  const k = tool?.k ?? DP.type, chip = (c, l) => btn(l, () => { DP.type = c; if (tool?.type === 'draw' && !tool.target) { tool.k = c; drawPreview(); } optsUI(); }, k === c);
+  add(grp(chip('trail', 'Trail'), chip('fence', 'Fence'), chip('flight', 'Flight path')));
+  if (k === 'trail') add(num('Walkers', TRL, 'walkers', 1, 4, 1), num('Stride', TRL, 'stride', ...OLIM.trail.stride, .01, 'm'), num('Depth', TRL, 'depth', .02, .3, .005, 'm'), num('Drag trench', TRL, 'drag', 0, 1, .01), num('Wander', TRL, 'wander', ...OLIM.trail.wander, .01), num('Age', TRL, 'age', 0, 1, .01));
+  if (k === 'fence') add(choose('Style', DP, 'style', FENCES), num('Height', DP, 'height', ...OLIM.fence.height, .05, 'm'), num('Post spacing', DP, 'spacing', ...OLIM.fence.spacing, .1, 'm'));
+  if (k === 'flight') add(num('Height', DP, 'fly', 2, 300, 1, 'm', drawPreview), btn('Loop', () => { DP.loop = !DP.loop; optsUI(); }, DP.loop, 'Close the new flight path into a loop'), dim('New points fly this high above the snow'));
+ }
  if (t === 'focus') add(dim('Click what should be sharp, in the camera view'), choose('Aperture', S.cam, 'fStop', [1.4, 2, 2.8, 4, 5.6, 8, 11, 16, 22].map(String), v => { S.cam.fStop = +v; applyCam(); sync(); commit(); }));
  if (t === 'cam') add(num('Focal', S.cam, 'focal', 14, 300, 1, 'mm', () => { applyCam(); sync(); }), num('Eye height', S.cam, 'eye', ...LIM.cam.eye, .01, 'm'), btn('Walk', () => $('walk').click(), S.cam.walk, 'Keep the camera at eye height above the snow'), btn('Guides', () => { $('guide').click(); optsUI(); }, guides), dim('W A S D fly · Q E down/up · right-drag look · wheel zoom'));
 }
@@ -2207,20 +2318,39 @@ frame.addEventListener('pointerdown', e => {
  if (mode !== 'edit') return;
  const g = tool && hitGround(e);
  if (tool?.type === 'place') { if (g) placeAt(g); return stop(); }
- if (tool?.type === 'draw' || tool?.type === 'paint' || tool?.type === 'sculpt' || tool?.type === 'lake') { if (g) { tool.on = true; tool.alt = e.altKey; tool.type === 'draw' ? tool.pts = [g] : tool.type === 'paint' ? brushAt(g) : tool.type === 'lake' ? lakeAt(g) : sculptStart(g); } return stop(); }
+ if (tool?.type === 'draw') {
+  if (g && !(tool.pts.length && g.distanceTo(tool.pts.at(-1)) < .3)) tool.pts.push(g);
+  tool.on = !!g;
+  tool.dn = [e.clientX, e.clientY];
+  drawPreview();
+  return stop();
+ }
+ if (tool?.type === 'paint' || tool?.type === 'sculpt' || tool?.type === 'lake') { if (g) { tool.on = true; tool.alt = e.altKey; tool.type === 'paint' ? brushAt(g) : tool.type === 'lake' ? lakeAt(g) : sculptStart(g); } return stop(); }
  const tr = pathSel(), h = [...(el.cam === tcam ? [tgt, camR] : []), ...hnd.children.filter(c => c.userData.h)].find(c => { const [x, y] = toScr(c.position, el); return Math.hypot(x - e.clientX, y - e.clientY) < 10; });
- if (h && typeof h.userData.h === 'number') { const P = tr.userData.p.path; if (!e.altKey) drag = { type: 'pt', i: h.userData.h - 1, o: tr }; else if (P.length > 2) { P.splice(h.userData.h - 1, 1); build(tr); commit(); } return stop(); }
+ if (h && typeof h.userData.h === 'number') {
+  const P = tr.userData.p.path, i = h.userData.h - 1, air = P[i].length > 2, c = el.cam;
+  // flight points: drag in the plane at their height; Shift-drag raises or lowers them (metres per pixel at the point's distance)
+  if (!e.altKey) drag = { type: 'pt', i, o: tr, air, wy: h.position.y, up: air && e.shiftKey, y: e.clientY, h0: P[i][2], k: c.isOrthographicCamera ? .25 : h.position.distanceTo(c.position) * 2 * Math.tan(c.fov * D2R / 2) / el.clientHeight };
+  else if (P.length > 2) { P.splice(i, 1); build(tr); commit(); }
+  return stop();
+ }
  if (h) { drag = { type: h.userData.h }; return stop(); }
- if (tr && e.shiftKey) { const v = hitGround(e); if (v) { tr.userData.p.path.push(loc(tr, v)); build(tr); commit(); } return stop(); }
+ if (tr && (e.shiftKey || e.altKey)) { const v = hitGround(e); if (v) addPt(tr, v, e.altKey); return stop(); }
 }, true);
+frame.addEventListener('dblclick', e => { if (tool?.type !== 'draw') return; e.stopImmediatePropagation(); finishDraw(); }, { capture: true });
 frame.addEventListener('pointermove', e => {
  if (drag?.type === 'look' || drag?.type === 'pan') { (drag.type === 'look' ? look : pan)(e.clientX - drag.x, e.clientY - drag.y); drag.x = e.clientX; drag.y = e.clientY; return; }
  if (!(drag || tool) || mode !== 'edit' && !drag) return;
+ if (drag?.up) { drag.o.userData.p.path[drag.i][2] = Math.round(Math.max(2, Math.min(300, drag.h0 - (e.clientY - drag.y) * drag.k))); return refreshMarks(); }
  const g = hitGround(e); if (!g) return;
- if (drag?.type === 'pt') { drag.o.userData.p.path[drag.i] = loc(drag.o, g); refreshMarks(); }
+ if (drag?.type === 'pt') { const P = drag.o.userData.p.path, q = drag.air && ray.ray.intersectPlane(new THREE.Plane(new V3(0, 1, 0), -drag.wy), new V3()); P[drag.i] = [...loc(drag.o, q || g), ...P[drag.i].slice(2)]; refreshMarks(); }
  else if (drag) { const v = drag.type === 'cam' ? pcam.position : ctlC.target; v.set(g.x, g.y + v.y - Ht(v.x, v.z), g.z); pcam.lookAt(ctlC.target); dirty('cam'); }
  else if (tool.type === 'place') { tool.ghost.position.copy(g); tool.ghost.visible = true; }
- else if (tool.type === 'draw' && tool.on && g.distanceTo(tool.pts.at(-1)) > .4) { tool.pts.push(g); setLine(preview, tool.pts.map(v => v.clone().setY(v.y + .1))); }
+ else if (tool.type === 'draw') {
+  tool.at = g;
+  if (tool.on && Math.hypot(e.clientX - tool.dn[0], e.clientY - tool.dn[1]) > 6 && g.distanceTo(tool.pts.at(-1)) > .5) tool.pts.push(g);
+  drawPreview();
+ }
  else if (tool.type === 'paint' || tool.type === 'sculpt' || tool.type === 'lake') { tool.alt = e.altKey; ringAt(g); tool.at = g; if (tool.on && tool.type === 'paint') brushAt(g); else if (tool.on && tool.type === 'lake') lakeAt(g); }
 });
 // grey area around the framed canvas: presses and wheel go to the viewport surface beside them (in split view the nearer half), so the camera can be turned without hitting the canvas.
@@ -2250,7 +2380,7 @@ setInterval(() => ui.view = `${{ '3d': '3D view', top: 'Top view', split: 'Top +
 frame.addEventListener('pointerup', e => {
  if (drag) { const d = drag; drag = null; d.type === 'pt' ? build(d.o) : camSettled(); commit(); return e.stopPropagation(); }
  if (!tool?.on) return; tool.on = false; e.stopPropagation();
- if (tool.type === 'draw') finishDraw(); else if (tool.type === 'sculpt') sculptEnd(); else if (tool.type === 'lake') lakeEnd(); else strokeEnd();
+ if (tool.type === 'draw') drawPreview(); else if (tool.type === 'sculpt') sculptEnd(); else if (tool.type === 'lake') lakeEnd(); else strokeEnd();
 }, true);
 // lens bar, guides, walk
 function lensUI() {
@@ -2316,7 +2446,7 @@ function pass(cam, r, trc) {
  const A = !trc && S.render.edAO && !r && cam !== tcam && !wantCap; trc ? pt.renderSample() : A || renderer.render(scene, cam);
  if (wantCap && !r) { wantCap = false; return compose(canvas); }
  camProxy.far = isT ? Math.min(150, Math.max(8, S.cam.focus)) : 6; camProxy.updateProjectionMatrix(); camHelper.update(); camHelper.visible = !isP;
- marks.visible = isT; tgt.position.copy(ctlC.target); camR.position.copy(pcam.position);
+ marks.visible = isT; flyL.visible = !trc; tgt.position.copy(ctlC.target); camR.position.copy(pcam.position);
  const pxW = (tcam.top - tcam.bottom) / tcam.zoom / (r ?? VP.L)[3];
  [tgt, camR, ...hnd.children.filter(c => c.userData.h)].forEach(h => h.scale.setScalar(isT ? 7 * pxW : h.position.distanceTo(cam.position) * .012));
  tc.getHelper().visible = !!tc.object && tc.camera === cam;
