@@ -9,6 +9,15 @@ These skills live in the user's `~/.claude/skills`. Invoke them at the start of 
 - **tier-router.** Keep decisions, design and final answers on the main model. Hand searching, reading many files, bulk mechanical edits and log triage to cheap subagents (`model: "haiku"` for reading, `"sonnet"` for bounded multi-step work). Ask them for file:line references and a short conclusion, not file dumps, and spot-check their edits. Start each subagent prompt with `/caveman`, and add `/compact-code` for prompts that write code.
 - **graphify.** For questions about architecture or how files relate, query the knowledge graph before reading raw files: `/graphify query "<question>"`, `/graphify path "A" "B"`, `/graphify explain "X"`. If `graphify-out/graph.json` doesn't exist yet, build it with `/graphify .`. After big changes, refresh it with `/graphify . --update`. `graphify-out/` is a local cache, so don't commit it. A single targeted lookup ("where is X defined") is still faster with grep.
 
+## Delegate to subagents (save tokens)
+The main agent plans, decides, reviews and writes the answer. Everything else goes to subagents.
+- **Reading and searching** (finding code, reading more than 2 files, tracing how something works): an Explore subagent on a cheap model (`haiku`, or `sonnet` when it needs reasoning across files). Ask for file:line refs and a short conclusion, never file dumps.
+- **Implementing** a planned change: a `sonnet` subagent in its own worktree. Give it the plan, the files it owns and how to verify; ask for a report of 10 lines or less (commit hash, what changed, what was checked).
+- **Browser checks** (load, console, captures, render timings) and **log triage**: a subagent that returns numbers and image paths.
+- **Parallel work**: independent pieces go to several subagents in one message, never two on the same files.
+- **Main agent only**: design, root-cause reasoning, reviewing results (spot-check the diff), merging, commit messages, talking to the user.
+- Don't spawn a subagent for one grep or one small edit.
+
 ## Run, build, deploy
 - **Dev server:** `npm run dev`, then http://localhost:8766/#dev. `.claude/launch.json` has the entry `forest-studio`. The `#dev` hash exposes `window.fs`: `ecam`, `pcam`, `ctlE`, `ctlC`, `S()`, `AOP()`, `renderer`, `scene`, `addObj`, `applyFog`, `del` and `lod`, for console checks.
 - **Build:** `node node_modules/vite/bin/vite.js build` writes one file, `build/index.html` (vite-plugin-singlefile). `forest-studio-build` serves it on port 8767.
