@@ -9,6 +9,7 @@
 - rock_boulder_dry_nor_gl_1k.jpg: unknown (cc0, https://polyhaven.com/a/rock_boulder_dry)
 - rock_boulder_dry_arm_1k.jpg: unknown (cc0, https://polyhaven.com/a/rock_boulder_dry)
 - rock shape method (src/gen/props.js rockGeo) adapted from infinigen BoulderFactory (BSD-3-Clause, https://github.com/princeton-vl/infinigen)
+- wind bend (src/gen/wind.js windBend) after infinigen's wind_rotation (src/infinigen/assets/scatters/utils/wind.py: rotation about the axis perpendicular to the wind, scaled by a noise field), frozen into the tree geometry (BSD-3-Clause, https://github.com/princeton-vl/infinigen)
 
 ## People (assets/people/man.glb, woman.glb, child.glb, poses.json)
 Rigged figures built with Blender 5.0 + MPFB 2.0.13 (MakeHuman plugin, GPL-3.0 code; MakeHuman models and their output are CC0, https://extensions.blender.org/add-ons/mpfb/). Parka, coat skirt and scarf are procedural (tools/people/build.py). MakeHuman assets used, from http://static.makehumancommunity.org/assets/assetpacks.html:

@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { Tree, TreePreset } from '@dgreenheck/ez-tree';
 import { createNoise3D } from 'simplex-noise';
 import { coverTex, AS } from '../lib/tex.js';
+import { WIND, windKey, windBend } from './wind.js';
 import { D2R, mul, sstep, dist3, lerp3, wrapA, nrm3, add3, dot3, cross3, perp3, rot3 } from '../lib/util.js';
 
 // every variant gets its own jittered growth parameters, so no two trees share a silhouette.
@@ -255,7 +256,7 @@ export function growConifer(H, r, twigs) {
 // ez-tree path (bushes, trellis): gravitropism per level (rad per section at the branch's base radius; <0 droops)
 export const GRAV = { Pine: [0, -.035, .02, .02, .02] };
 export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0) {
- const k = [preset, seed, twigs, snow, base?.getHexString() ?? 'map', hh, cls].join('|'); let v = treeCache.get(k);
+ const k = [preset, seed, twigs, snow, base?.getHexString() ?? 'map', hh, cls, windKey()].join('|'); let v = treeCache.get(k);
  if (!v) {
   const rk = [preset, seed, twigs, hh, cls].join('|'), sp = preset.split(' ')[0]; let raw = treeCache.get(rk);
   if (!raw) {
@@ -339,7 +340,7 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0) {
   // weathering "decals" in vertex colour: moss on the north/lower trunk and limb tops, lichen patches and spots, peeling bark (black scars on aspen), dark knots, grey dead wood, pale broken faces;
   // damp and darker near the ground; snow on up-facing bark and lodged in branch crotches
   const bc = base ? base.toArray() : [.45, .45, .45], mix = (x, y, f) => { for (let d = 0; d < 3; d++) x[d] += (y[d] - x[d]) * f; };
-  const WB = sp === 'Aspen' || sp === 'Birch', WC = Math.cos(WIND), WS = Math.sin(WIND), LI = [.62, .66, .55], SPOT = [.74, .76, .7], MOSS = [.27, .32, .16], KNOT = [.1, .09, .08], DEAD = sp === 'Pine' ? [.3, .28, .26] : [.52, .51, .49], WOOD = [.62, .55, .44], PEEL = WB ? [.12, .11, .1] : sp === 'Pine' ? [.55, .33, .22] : [.5, .4, .3];
+  const WB = sp === 'Aspen' || sp === 'Birch', WC = Math.cos(WIND.a), WS = Math.sin(WIND.a), LI = [.62, .66, .55], SPOT = [.74, .76, .7], MOSS = [.27, .32, .16], KNOT = [.1, .09, .08], DEAD = sp === 'Pine' ? [.3, .28, .26] : [.52, .51, .49], WOOD = [.62, .55, .44], PEEL = WB ? [.12, .11, .1] : sp === 'Pine' ? [.55, .33, .22] : [.5, .4, .3];
   for (let i = 0; i < P.count; i++) {
    const x = P.getX(i), y = P.getY(i), z = P.getZ(i), ny = n.getY(i), lv = A[i * 4], sb = A[i * 4 + 1], fl = A[i * 4 + 2], kn = A[i * 4 + 3], X = x / R0, Y = y / R0, Z = z / R0, col = bc.slice();
    if (!SCAN[sp]) mix(col, LI, sstep(.35, .75, ln(X / 3, Y / 6, Z / 3)) * .5);
@@ -396,7 +397,7 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0) {
      pr = g;
     }
    }
-   if (HAB[sp]) { const g0 = SV.length / 3, NA = 16, h0 = Math.min(.18, .05 + R0 * .7) * Math.min(1, snow * 1.6) * j(.7, 1.2), wd = (r(), WIND); // snow banked on the windward side of the foot, a long low tail; leeward the dark wet foot and root flare stay bare
+   if (HAB[sp]) { const g0 = SV.length / 3, NA = 16, h0 = Math.min(.18, .05 + R0 * .7) * Math.min(1, snow * 1.6) * j(.7, 1.2), wd = (r(), WIND.a); // snow banked on the windward side of the foot, a long low tail; leeward the dark wet foot and root flare stay bare
     for (let q = 0; q <= 4; q++) { const u = q / 4; for (let i = 0; i < NA; i++) { const a = i / NA * 6.283, ca = Math.cos(a - wd), w = .12 + .88 * Math.max(0, ca) ** 1.5, rd = R0 * (1.05 + u * (1.6 + 2.2 * w)) + u * (.08 + .3 * w), x = Math.cos(a) * rd, z = Math.sin(a) * rd; SV.push(x, .04 + h0 * (1 - u) ** 1.8 * w * (1 + .4 * ln(x * 4 + 9, 1, z * 4)), z); }
      if (q) for (let i = 0; i < NA; i++) { const a = g0 + (q - 1) * NA + i, b = g0 + (q - 1) * NA + (i + 1) % NA; SI.push(a, b, a + NA, b, b + NA, a + NA); } }
    }
@@ -408,11 +409,12 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0) {
    const sub = ks => { const g = new THREE.BufferGeometry(); for (const nm in t.attributes) { const a = t.attributes[nm], z = a.itemSize * 4, o = new Float32Array(ks.length * z); ks.forEach((q, i) => o.set(a.array.subarray(q * z, q * z + z), i * z)); g.setAttribute(nm, new THREE.BufferAttribute(o, a.itemSize)); } g.setIndex([...Array(ks.length)].flatMap((_, i) => [0, 1, 2, 0, 2, 3].map(e => i * 4 + e))); g.userData.cardV = 4; return g; };
    if (pk[1].length && pk[0].length) { ts = sub(pk[1]); t = sub(pk[0]); } else if (pk[1].length) { ts = t; t = null; }
   }
-  v = { ...raw, b, t, ts, s: sg, l, ls, sc }; treeCache.set(k, v);
+  v = { ...raw, b, t, ts, s: sg, l, ls, sc };
+  if (WIND.f > 0) for (const n of ['b', 't', 'ts', 'l', 'ls', 'sc', 'd']) if (v[n]) { const g = v[n] === raw[n] ? Object.assign(v[n].clone(), { userData: { ...v[n].userData } }) : v[n]; v[n] = windBend(g, raw.b.boundingBox.max.y || 1); } // wind bend: crowns stream downwind, trunks bow in a gale; geometry shared with raw is copied first (the foot bank s stays on the ground)
+  treeCache.set(k, v);
  }
  return v;
 }
-export const WIND = .52; // one prevailing wind (rad, as the terrain drifts): plastered trunk snow and the foot bank on its side for every tree
 let DLT; export const dryLeafTex = () => DLT ??= (() => { // 2x2 atlas of curled dead leaves (tan, brown-veined, base at the bottom of each cell)
  const N = 256, c = Object.assign(document.createElement('canvas'), { width: N, height: N }), x = c.getContext('2d'), r = mul(4242);
  for (let q = 0; q < 4; q++) { const cx = (q & 1) * N / 2 + N / 4, by = (q >> 1) * N / 2, H = N / 2, Wd = H * (.28 + r() * .12), sh = [[.62, .5, .38], [.7, .55, .4], [.55, .42, .3], [.66, .58, .44]][q];
