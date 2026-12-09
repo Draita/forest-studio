@@ -101,10 +101,10 @@ function river(T, H, rnd) {
  return { x: X, z: Z, tx, tz, w, bed, n: L, river: true, open: !T.riverIce, ex: Math.max(0, wm / 2 - 1.5) };
 }
 
-function near(x, z) { // nearest stream segment within 8 m -> Q
+function near(x, z, R = 8.6) { // nearest stream segment within R m (8.6 + a river's extra half-width) -> Q
  const cx = (x + 450) / CS | 0, cz = (z + 450) / CS | 0; if (cx < 0 || cz < 0 || cx >= G || cz >= G) return false; const l = ST.cells[cz * G + cx]; if (!l) return false;
  let bd = 1e9; for (const c of l) { const s = ST.str[c >> 11], i = c & 2047; if (i >= s.n - 1) continue; const ax = s.x[i], az = s.z[i], dx = s.x[i + 1] - ax, dz = s.z[i + 1] - az, t = cl(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1), d = Math.hypot(x - ax - dx * t, z - az - dz * t); if (d < bd) { bd = d; Q.k = c >> 11; Q.i = i; Q.t = t; } }
- Q.d = bd; Q.ex = ST.str[Q.k]?.ex ?? 0; return bd < 8.6 + Q.ex; // a river's fine ribbon reaches ex further out (its half-width less a stream's)
+ Q.d = bd; Q.ex = ST.str[Q.k]?.ex ?? 0; return bd < R + Q.ex; // a river's fine ribbon reaches ex further out (its half-width less a stream's)
 }
 
 // ice strip texture: u across (-1..1 over the channel), v along. Layers: snow-covered ice (drifts, thicker at the banks), dark clear ice with two crack sets and bubbles,
@@ -127,6 +127,183 @@ function iceTex(THREE, n2, L, ae) {
  return T;
 }
 
+// ---------- river: open water bake, channel boulders ----------
+// Rocks in the channel: [s (m along), x (m across from the centre line), radius]. Shared by the water bake (V wakes behind them) and the boulder mesh (snow-capped).
+function rvRocks(s, rnd) {
+ const out = [];
+ let d = 8 + rnd() * 20;
+ while (d < s.n - 6) {
+  const k = 1 + ((rnd() * 2.4) | 0);
+  for (let j = 0; j < k; j++) {
+   const ss = d + (rnd() - 0.5) * 6,
+    a = s.w[Math.min(s.n - 1, ss | 0)] / 2,
+    r = 0.35 + rnd() ** 2 * 0.9;
+   out.push([ss, (rnd() * 2 - 1) * Math.max(0, a - r - 0.4), r]);
+  }
+  d += 12 + rnd() * 40;
+ }
+ return out;
+}
+// Open-water strip bake (u across -1..1 over the channel, v along the flow). Near-black sky-mirroring water with silty shallows at the edge; flow ripples stretched along the current
+// (stronger in riffles, calm behind rocks, V-shaped wakes off every rock); a ragged shelf of snow-covered ice along both banks that thickens in slow reaches and closes the channel in frozen stretches,
+// its outer rim thin and glassy. Plain colour / roughness / normal maps (the tracer reads no nodes). Ripple layering after Infinigen's water (BSD-3); shelf ice after river photographs.
+function rvTex(THREE, n2, L, ae, rocks) {
+ const W = 128,
+  Hh = Math.min(2048, Math.max(256, Math.ceil(L / 0.5))),
+  mk = () => Object.assign(document.createElement('canvas'), { width: W, height: Hh }),
+  cvs3 = [mk(), mk(), mk()],
+  [ic, ir, inn] = cvs3.map(c => c.getContext('2d').createImageData(W, Hh)),
+  HI = new Float32Array(W * Hh),
+  WK = new Float32Array(W * Hh),
+  CA = new Float32Array(W * Hh),
+  ps = L / Hh,
+  px = (2 * ae) / W,
+  SN = SNOW.map(v => v * 255);
+ // wakes: two arms at 0.9 r + 0.3 dt either side of each rock, 20 m long, with a calm tongue between
+ for (const [sr, xr, r] of rocks) {
+  for (let dt = 0.3; dt < 20; dt += ps) {
+   const j = Math.round((1 - (sr + dt) / L) * Hh - 0.5);
+   if (j < 0 || j >= Hh) continue;
+   const am = r * 0.9 + 0.3 * dt,
+    fd = (1 - dt / 20) * sstep(0, 0.8, dt),
+    wd = 0.16 + 0.02 * dt;
+   for (let i = 0; i < W; i++) {
+    const x = (((i + 0.5) / W) * 2 - 1) * ae,
+     ax = Math.abs(x - xr),
+     da = Math.abs(ax - am),
+     p = j * W + i;
+    WK[p] = Math.max(WK[p], Math.exp(-((da / wd) ** 2)) * fd);
+    CA[p] = Math.max(CA[p], sstep(am, am * 0.4, ax) * fd);
+   }
+  }
+ }
+ for (let j = 0; j < Hh; j++) {
+  const s = (1 - (j + 0.5) / Hh) * L,
+   fz = sstep(0.3, 0.55, n2(s / 70 + 11, 5) * 0.8 + n2(s / 23, 2) * 0.3),
+   rif = sstep(0.5, 0.75, n2(s / 18 + 40, 3)),
+   swL = (0.35 + 1.1 * (0.5 + 0.5 * n2(s / 45 + 3, 1)) + 0.5 * n2(s / 2.6, 4) + 0.2 * n2(s / 0.9, 9)) * (1 - 0.5 * rif) + fz * ae * 2,
+   swR = (0.35 + 1.1 * (0.5 + 0.5 * n2(s / 45 + 83, 1)) + 0.5 * n2(s / 2.6, 14) + 0.2 * n2(s / 0.9, 19)) * (1 - 0.5 * rif) + fz * ae * 2;
+  for (let i = 0; i < W; i++) {
+   const c = ((i + 0.5) / W) * 2 - 1,
+    x = c * ae,
+    bd = (1 - Math.abs(c)) * ae,
+    sw = (c < 0 ? swL : swR) + 0.15 * n2(s * 1.7, bd * 2),
+    m = sstep(sw + 0.08, sw - 0.08, bd),
+    rim = m * (1 - sstep(sw - 0.35, sw - 0.1, bd)),
+    p = j * W + i,
+    o = p * 4,
+    wk = WK[p],
+    calm = CA[p],
+    sh = Math.exp(-bd / 0.9) * (0.35 + 0.3 * n2(s / 5, 3)),
+    sn = sstep(sw - 0.25, sw - 0.6, bd) * (0.92 - 0.25 * sstep(0.3, 0.8, n2(s * 1.3, bd * 3))) * (1 - fz * 0.55 * sstep(0.1, 0.5, n2(s / 3, x / 1.2 + 4))),
+    amp = (0.35 + 0.65 * sstep(0.2, 1.8, bd - sw)) * (1 + 1.6 * rif) * (1 - 0.7 * calm),
+    rp = n2(s / 2.2, x / 0.35) * 0.5 + n2(s / 0.9 + 17, x / 0.15) * 0.25 + n2(s / 6, x / 0.8) * 0.25,
+    ti = n2(s * 2, x * 3) * 6,
+    g = n2(s * 6, x * 12) * 3,
+    k = sh * 0.6 * (1 - m);
+   let R = 11 + 5 * rp * amp + 15 * wk,
+    G = 19 + 5 * rp * amp + 18 * wk,
+    B = 23 + 5 * rp * amp + 20 * wk;
+   R += (44 - R) * k;
+   G += (46 - G) * k;
+   B += (40 - B) * k;
+   // shelf: blue-grey ice under snow, glassy rim
+   R += (60 + ti - R) * m;
+   G += (72 + ti - G) * m;
+   B += (80 + ti - B) * m;
+   R += (96 - R) * rim * 0.7;
+   G += (110 - G) * rim * 0.7;
+   B += (118 - B) * rim * 0.7;
+   R += (SN[0] + g - R) * sn * m;
+   G += (SN[1] + g - G) * sn * m;
+   B += (SN[2] + g - B) * sn * m;
+   ic.data[o] = R;
+   ic.data[o + 1] = G;
+   ic.data[o + 2] = B;
+   ic.data[o + 3] = 255;
+   let ro = 0.045 + 0.05 * rif + 0.08 * wk + 0.03 * Math.abs(rp) * amp;
+   ro = ro * (1 - m) + (0.85 * sn + 0.25 * (1 - sn)) * m;
+   ro += (0.2 - ro) * rim * 0.6;
+   ir.data[o + 1] = ro * 255;
+   ir.data[o + 3] = 255;
+   HI[p] = m * (0.05 + 0.02 * n2(s * 3, x * 5) + sn * 0.015 * n2(s * 9, x * 18)) + (1 - m) * (rp * 0.008 * amp + wk * 0.015) - rim * 0.01;
+  }
+ }
+ for (let j = 0; j < Hh; j++)
+  for (let i = 0; i < W; i++) {
+   const p = j * W + i,
+    gx = (HI[p - (i > 0)] - HI[p + (i < W - 1)]) / (2 * px),
+    gy = (HI[p + W * (j < Hh - 1)] - HI[p - W * (j > 0)]) / (2 * ps),
+    l = Math.hypot(gx, gy, 1),
+    d = inn.data;
+   d[p * 4] = (gx / l * 0.5 + 0.5) * 255;
+   d[p * 4 + 1] = (gy / l * 0.5 + 0.5) * 255;
+   d[p * 4 + 2] = (0.5 / l + 0.5) * 255;
+   d[p * 4 + 3] = 255;
+  }
+ return cvs3.map((c, m) => {
+  c.getContext('2d').putImageData([ic, ir, inn][m], 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.anisotropy = 8;
+  t.colorSpace = m ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+  return t;
+ });
+}
+// Boulders in the channel: smooth deformed spheres, wet dark rock below, a snow pillow on every upward face (the same normal-based cap as the field rocks). One merged geometry,
+// vertex colours, world uv like the bank ribbon.
+function rvRockGeo(TH, rocks, s, n2, y0) {
+ const P = [],
+  C = [],
+  U = [],
+  I = [];
+ rocks.forEach(([ss, x, r], k) => {
+  const g = new TH.SphereGeometry(1, 16, 10),
+   p = g.attributes.position,
+   i = Math.min(s.n - 2, ss | 0),
+   cx = s.x[i] - s.tz[i] * x,
+   cz = s.z[i] + s.tx[i] * x,
+   wy = s.bed[i] + y0,
+   sx = r * (1 + 0.4 * n2(k, 1)),
+   sy = r * (0.5 + 0.3 * n2(k, 2)),
+   sz = r * (1 + 0.4 * n2(k, 3));
+  for (let v = 0; v < p.count; v++) {
+   const vx = p.getX(v),
+    vy = p.getY(v),
+    vz = p.getZ(v),
+    d = 1 + 0.2 * n2(vx * 1.6 + k * 7, vy * 1.6 + vz * 1.6) + 0.07 * n2(vx * 5 + k, vz * 5);
+   p.setXYZ(v, cx + vx * d * sx, wy - 0.12 * r + Math.max(vy * d, -0.5) * sy + sy * 0.45, cz + vz * d * sz);
+  }
+  g.computeVertexNormals();
+  const nr = g.attributes.normal,
+   w = [];
+  for (let v = 0; v < p.count; v++) w.push(sstep(0.12, 0.5, nr.getY(v) + 0.3 * n2(p.getX(v) * 3 + k, p.getZ(v) * 3)));
+  for (let v = 0; v < p.count; v++) {
+   const q = 0.09 * Math.sqrt(r) * w[v];
+   p.setXYZ(v, p.getX(v) + nr.getX(v) * q, p.getY(v) + nr.getY(v) * q, p.getZ(v) + nr.getZ(v) * q);
+  }
+  const base = P.length / 3,
+   tn = 0.8 + 0.4 * n2(k * 3, 7);
+  for (let v = 0; v < p.count; v++) {
+   const px = p.getX(v),
+    py = p.getY(v),
+    pz = p.getZ(v),
+    wet = 0.55 + 0.45 * sstep(wy + 0.1, wy + 0.5, py),
+    q = w[v];
+   P.push(px, py, pz);
+   C.push(0.2 * tn * wet + (SNOW[0] - 0.2 * tn * wet) * q, 0.19 * tn * wet + (SNOW[1] - 0.19 * tn * wet) * q, 0.18 * tn * wet + (SNOW[2] - 0.18 * tn * wet) * q);
+   U.push(0.5 + px / 900, 0.5 - pz / 900);
+  }
+  for (const idx of g.index.array) I.push(base + idx);
+ });
+ const g = new TH.BufferGeometry();
+ g.setAttribute('position', new TH.BufferAttribute(new Float32Array(P), 3));
+ g.setAttribute('color', new TH.BufferAttribute(new Float32Array(C), 3));
+ g.setAttribute('uv', new TH.BufferAttribute(new Float32Array(U), 2));
+ g.setIndex(new TH.BufferAttribute(new Uint32Array(I), 1));
+ g.computeVertexNormals();
+ return g;
+}
+
 export const GT = {
  snk: null, ms: 0, lens: () => ST?.str.map(s => s.n),
  // the river's centre line every 4 m: [x, z, normal x, normal z, half width]
@@ -139,7 +316,14 @@ export const GT = {
  dh(x, z) { const f = EC.f; if (!f || !T0) return 0; const gx = (x + 450) / 3, gz = (z + 450) / 3, i = Math.floor(gx), k = Math.floor(gz); if (i < 0 || k < 0 || i >= 300 || k >= 300) return 0;
   const fx = gx - i, fz = gz - k, a = k * N1 + i, v = (f[a] * (1 - fx) + f[a + 1] * fx) * (1 - fz) + (f[a + N1] * (1 - fx) + f[a + N1 + 1] * fx) * fz; return T0.lake ? v * sstep(1.3, 2.1, Math.hypot(x - T0.lakeX, z - T0.lakeZ) / T0.lakeR) : v; },
  // stream bed carved into the height: a smooth bowl (width a, 0.4-1 m deep) below the centre-line level
- cut(x, z, h) { if (!ST || !near(x, z)) return h; const s = ST.str[Q.k], i = Q.i, t = Q.t, a = lerp(s.w[i], s.w[i + 1], t) / 2, bed = lerp(s.bed[i], s.bed[i + 1], t); return bed < h ? h + (bed - h) * (1 - sstep(a * .7, a + 1.7, Q.d)) : h; },
+ cut(x, z, h) {
+  if (!ST || !near(x, z, 16)) return h;
+  const s = ST.str[Q.k], i = Q.i, t = Q.t, a = lerp(s.w[i], s.w[i + 1], t) / 2, bed = lerp(s.bed[i], s.bed[i + 1], t);
+  if (!s.river && Q.d >= 8.6) return h;
+  // a river runs in a floodplain: ground within ~15 m is pulled down toward a bank plane 1.4 m over the bed that rises 9 % outward, so the water is never hidden in a slot between hills
+  if (s.river) { const f = bed + 1.4 + .09 * Math.max(0, Q.d - a); if (h > f) h += (f - h) * (1 - sstep(a + 3, 15.5, Q.d)); }
+  return bed < h ? h + (bed - h) * (1 - sstep(a * .7, a + 1.7, Q.d)) : h;
+ },
  // height as rendered inside the fine stream ribbon (else null: the caller falls back to the 3 m grid)
  ht(x, z, Hg) { if (!ST?.on || !near(x, z)) return null; const g = Hg(x, z); return g + (HFN(x, z) - g) * (1 - sstep(4 + Q.ex, 8.6 + Q.ex, Q.d)); },
  prep(T, noise, H) { 
@@ -159,17 +343,18 @@ export const GT = {
     const side = sg => { const [tx, tz] = at(a + 2.6, sg), top = Math.max(H(tx, tz), bed + .3), rows = [[a * .5, bed + .02, 0], [a + .1, bed + .04, 1], [a + .38, bed + .5 * (top - bed), 1], [a - .12, top - .1, 1], [a + .12, top + .04, 0], [a + .55, top + .075, 0]]; // bed, toe, undercut wall, cornice tip (overhangs the ice edge), roll, crest
      for (const o of FAR) { const [x, z] = at(o, sg), g = Hg(x, z), f = H(x, z); rows.push([o, g + (f - g) * (1 - sstep(4 + s.ex, 8.6 + s.ex, o)) + .01, 0]); } return rows; };
     const R = side(-1).reverse().map(([o, y, t]) => [-o, y, t]).concat([[0, bed, 1]], side(1));
-    R.forEach(([o, y, t], j) => { const [x, z] = at(o, 1), q = (i * M + j) * 3, col = t ? [.5, .56, .66] : tCol(x, z, y); P.set([x, y, z], q); C.set(col, q); U.set([.5 + x / 900, .5 - z / 900], (i * M + j) * 2); });
+    R.forEach(([o, y, t], j) => { const [x, z] = at(o, 1), q = (i * M + j) * 3, hh = y - bed, kk = sstep(.08, .3, hh), ps = sstep(.1, .5, n2(i / 6, o * .7 + 9) + .25 * n2(i / 1.7, o * 2)), col = t ? [.1, .085, .07].map((v, d) => v + kk * [.13, .08, .06][d] + (([.5, .56, .66][d] - v - kk * [.13, .08, .06][d]) * ps * kk * .8)) : tCol(x, z, y); P.set([x, y, z], q); C.set(col, q); U.set([.5 + x / 900, .5 - z / 900], (i * M + j) * 2); });
    }
    for (let i = 0, n = 0; i < L - 1; i++) for (let j = 0; j < M - 1; j++) { const A = i * M + j, B = (i + 1) * M + j; I.set([A, A + 1, B, B, A + 1, B + 1], n); n += 6; }
    const g = new TH.BufferGeometry(); g.setAttribute('position', new TH.BufferAttribute(P, 3)); g.setAttribute('color', new TH.BufferAttribute(C, 3)); g.setAttribute('uv', new TH.BufferAttribute(U, 2)); g.setIndex(new TH.BufferAttribute(I, 1)); g.computeVertexNormals();
    const m = new TH.Mesh(g, snow); m.castShadow = m.receiveShadow = true; group.add(m);
    // ice strip, .09 m over the bed, the full channel width
-   const wa = s.w.reduce((u, v) => u + v, 0) / L / 2, ae = wa + .05, [tx, rx, nx] = s.open ? [] : iceTex(TH, n2, L, ae), K = 9, IP = new Float32Array(L * K * 3), IU = new Float32Array(L * K * 2), II = new Uint32Array((L - 1) * (K - 1) * 6);
+   const wa = s.w.reduce((u, v) => u + v, 0) / L / 2, ae = wa + (s.open ? .35 : .05), rocks = s.river ? rvRocks(s, mul(T0.seed * 131 + 7)) : [], [tx, rx, nx] = s.open ? rvTex(TH, n2, L, ae, rocks) : iceTex(TH, n2, L, ae), K = 9, IP = new Float32Array(L * K * 3), IU = new Float32Array(L * K * 2), II = new Uint32Array((L - 1) * (K - 1) * 6);
    for (let i = 0; i < L; i++) { const e = s.w[i] / 2 + (s.open ? .35 : .05); for (let j = 0; j < K; j++) { const u = j / (K - 1), o = (u * 2 - 1) * e; IP.set([s.x[i] - s.tz[i] * o, s.bed[i] + (s.open ? .75 : .09), s.z[i] + s.tx[i] * o], (i * K + j) * 3); IU.set([u, i / (L - 1)], (i * K + j) * 2); } }
    for (let i = 0, n = 0; i < L - 1; i++) for (let j = 0; j < K - 1; j++) { const A = i * K + j, B = (i + 1) * K + j; II.set([A, A + 1, B, B, A + 1, B + 1], n); n += 6; }
    const ig = new TH.BufferGeometry(); ig.setAttribute('position', new TH.BufferAttribute(IP, 3)); ig.setAttribute('uv', new TH.BufferAttribute(IU, 2)); ig.setIndex(new TH.BufferAttribute(II, 1)); ig.computeVertexNormals();
-   const im = new TH.Mesh(ig, s.open ? new TH.MeshPhysicalMaterial({ color: '#1c252b', roughness: .04, metalness: 0, ior: 1.33, polygonOffset: true, polygonOffsetFactor: -2 }) : new TH.MeshPhysicalMaterial({ map: tx, roughnessMap: rx, roughness: 1, ior: 1.31, normalMap: nx, normalScale: new TH.Vector2(1, 1), polygonOffset: true, polygonOffsetFactor: -2 })); im.receiveShadow = true; group.add(im);
+   const im = new TH.Mesh(ig, s.open ? new TH.MeshPhysicalMaterial({ map: tx, roughnessMap: rx, roughness: 1, metalness: 0, ior: 1.33, normalMap: nx, normalScale: new TH.Vector2(.8, .8), polygonOffset: true, polygonOffsetFactor: -2 }) : new TH.MeshPhysicalMaterial({ map: tx, roughnessMap: rx, roughness: 1, ior: 1.31, normalMap: nx, normalScale: new TH.Vector2(1, 1), polygonOffset: true, polygonOffsetFactor: -2 })); im.receiveShadow = true; group.add(im);
+   if (rocks.length) { const rm = new TH.Mesh(rvRockGeo(TH, rocks, s, n2, s.open ? .75 : .09), snow); rm.castShadow = rm.receiveShadow = true; group.add(rm); }
   });
   ST.on = true;
  },
