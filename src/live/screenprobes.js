@@ -17,12 +17,12 @@ import {
   getViewPosition, getScreenPosition, screenUV, normalize, dot, max, min, abs, floor, clamp, exp, pow, mix, length, smoothstep
 } from 'three/tsl';
 
-const CELL = 16;
+const CELL = 8;
 const NT = 64; /* octahedral texels per probe (8x8) */
-const RAYS = 32;
+const RAYS = 64;
 const STEPS = 16;
-const CW = 160;
-const CH = 90; /* probe-grid capacity: 2560x1440 */
+const CW = 320;
+const CH = 180; /* probe-grid capacity: 2560x1440 */
 const MAXL = 24;
 const DW = (4 * Math.PI) / NT; /* texel solid angle (octahedral map is near uniform) */
 const Y0 = 0.282095;

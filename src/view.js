@@ -12,7 +12,7 @@ export const canvas = $('c'),
   canvas,
   logarithmicDepthBuffer: true,
   trackTimestamp: true,
-  requiredLimits: AL && { maxStorageBufferBindingSize: AL.maxStorageBufferBindingSize, maxBufferSize: AL.maxBufferSize }
+  requiredLimits: AL && { maxStorageBufferBindingSize: AL.maxStorageBufferBindingSize, maxBufferSize: AL.maxBufferSize, maxStorageBuffersPerShaderStage: AL.maxStorageBuffersPerShaderStage, maxSampledTexturesPerShaderStage: AL.maxSampledTexturesPerShaderStage }
  }); // the tracer packs all scene geometry into storage buffers, past the 128 MB default
 boot('Starting WebGPU…');
 await renderer.init();

@@ -11,17 +11,17 @@
 // and on Live exit  scene.fogNode = fogOn; fx.dispose();  (applyFog may reassign it, so also re-run applyFog on exit). Never apply both: haze would count twice.
 // Per frame before rp.render(): fx.update(cam). In the chain: c = fx.apply(c) (pass the raw depth sample as depthNode at creation or as 2nd arg).
 import * as THREE from 'three/webgpu';
-import { Fn, float, vec2, vec3, vec4, uvec3, uniform, instanceIndex, textureStore, texture, texture3D, texture3DLevel, hash, exp, log, max, mix, dot, normalize, pow, Loop, select, screenUV, perspectiveDepthToViewZ } from 'three/tsl';
+import { Fn, float, vec2, vec3, vec4, ivec2, uvec3, uniform, instanceIndex, textureStore, texture, texture3D, texture3DLevel, hash, exp, log, max, mix, dot, normalize, pow, Loop, select, screenUV, perspectiveDepthToViewZ } from 'three/tsl';
 import { FB0, FTOP, FKK, FOGD, FOGC } from '../fog.js';
 
-const W = 160;
-const H = 90;
-const D = 64;
+const W = 240;
+const H = 135;
+const D = 96;
 const NEAR = 0.5;
 const FAR = 300;
 const LR = Math.log(FAR / NEAR);
 const OCT = 3;
-const SM = 2048; // sun shadow map size (texel offset for the 4-tap PCF)
+let SM = 4096; // sun shadow map size (texel offset for the 4-tap PCF), read from sun.shadow.mapSize in build()
 
 // HG phase incl. 1/4pi
 const hg = (c, g) => float(1 - g * g).div(float(1 + g * g).sub(c.mul(2 * g)).max(1e-3).pow(1.5)).mul(0.0795775);
@@ -57,10 +57,12 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
   const sunCol = uniform(new THREE.Color());
   const amb = uniform(ambient || new THREE.Color(0.25, 0.3, 0.4));
   const camPos = uniform(new THREE.Vector3());
+  const fogD = uniform(0); // FOGD is a renderGroup uniform that compute passes may not refresh: mirror it here
   const sliceZ = (s) => float(NEAR).mul(pow(float(FAR / NEAR), s.div(D))); // exponential slices
   let cs = null;
 
   const build = () => {
+    SM = shadow.shadow.mapSize.x;
     const sdt = shadow.shadow.map?.depthTexture; // absent until the sun has rendered a shadow once: lit everywhere meanwhile
     const flipY = renderer.coordinateSystem === THREE.WebGPUCoordinateSystem;
     const visAt = (wp) => {
@@ -71,7 +73,7 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
       const inside = uv.x.greaterThan(0).and(uv.x.lessThan(1)).and(uv.y.greaterThan(0)).and(uv.y.lessThan(1)).and(p.z.lessThan(1));
       let v = float(0);
       for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-        const d = texture(sdt, uv.add(vec2(dx, dy).mul(0.5 / SM))).level(0).r;
+        const d = texture(sdt).load(ivec2(uv.mul(SM).add(vec2(dx, dy).mul(0.5)).floor())).r;
         v = v.add(select(p.z.sub(0.002).lessThanEqual(d), 0.25, 0));
       }
       return select(inside, v, 1);
@@ -88,7 +90,7 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
       const vp = vd.xyz.div(vd.w).div(vd.z.negate()).mul(vz); // view-space position at view depth vz
       const wp = camW.mul(vec4(vp, 1)).xyz;
       const rd = normalize(wp.sub(camPos)); // camera -> froxel; toSun = scene -> sun, so dot = 1 looking into the sun (forward lobe)
-      const sigma = select(wp.y.greaterThanEqual(FB0).and(wp.y.lessThanEqual(FTOP)), FOGD.mul(FKK.mul(wp.y.sub(FB0)).negate().exp()), 0);
+      const sigma = select(wp.y.greaterThanEqual(FB0).and(wp.y.lessThanEqual(FTOP)), fogD.mul(FKK.mul(wp.y.sub(FB0)).negate().exp()), 0);
       const L = sunCol.mul(visAt(wp)).mul(phaseMS(dot(rd, toSun))).add(amb.mul(0.0795775)); // sun + isotropic sky ambient
       const cur = vec4(L.mul(FOGC).mul(sigma), sigma);
       const pc = prevVP.mul(vec4(wp, 1)); // where this world point was last frame
@@ -123,6 +125,7 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
     camW.value.copy(c.matrixWorld);
     projInv.value.copy(c.projectionMatrixInverse);
     camPos.value.copy(c.position);
+    fogD.value = FOGD.value;
     toSun.value.copy(sun.position).sub(sun.target.position).normalize();
     sunCol.value.copy(sun.color).multiplyScalar(sun.intensity);
     shM.value.copy(shadow.shadow.matrix);

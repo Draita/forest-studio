@@ -25,12 +25,12 @@ const DX = 16,
  PP = DX * DY * DZ /* probes per cascade */,
  NC = 3,
  NP = PP * NC,
- RAYS = 64,
+ RAYS = 128,
  IRN = 8,
  DPN = 16,
  SP = [2, 8, 32],
  HYST = 0.97,
- ROUND = 8,
+ ROUND = 4,
  DEPTH_SHARP = 50,
  MAXD = 2.5 /* depth clamp, in probe spacings */;
 
@@ -370,7 +370,7 @@ export function ddgi({ renderer, scene, sun, sky }) {
    if (!on || !renderer._initialized || !bvh?.bvh || !bvh.fns?.raycastFirstHit || !sm) return;
    if (bvh !== curB || sm !== curS) {
     kTrace?.dispose();
-    kTrace = new ComputeKernel(traceF({ globalId }), { context: { bvhData: bvh, shadingModel: sm } });
+    kTrace = new ComputeKernel(traceF({ globalId }), { context: { bvhData: bvh, shadingModel: sm, camera: bd._cameraUniforms ?? bd.cameraUniforms } });
     curB = bvh;
     curS = sm;
    }

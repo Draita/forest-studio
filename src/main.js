@@ -26,7 +26,8 @@ import {
 } from 'three/tsl';
 import { diffuseColor as tDiff, normalWorld as tNW, max as tMax, dot as tDot } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
-import { lqPipe } from './live/pipe.js';
+import { lqPipe, LQE, LQT } from './live/pipe.js';
+import { ddgi } from './live/gi.js';
 import { applySnowSparkle } from './live/sparkle.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
@@ -130,6 +131,7 @@ if (location.hash === '#dev')
   },
   lodNow: () => applyLOD(active === tcam ? pcam : active),
   lqReset: () => (lqReset(), lqMats()),
+  lqDbg: () => ({ fogD: FOGD.value, fogD0, LQT, LQE, giOk: lqGiOk, fog: !!scene.fogNode, env: scene.environmentIntensity, bounce: bounce.visible, gi: giObj }),
   lqPipes: c => lqPipes(c),
   lod: () => ({ lodF, lodKey, lodP, active: active.type, VP })
  }; // inspection hook for close-up checks
@@ -2741,6 +2743,7 @@ export function natSync() {
 // (15% + 30% of the sun light's irradiance; texel -> direction as the tracer's equirectUvToDirection, not Spherical), so a low sun reads through the fog and the env adds a soft penumbra to the tracer's hard directional shadow
 const lumC = c => c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722,
  _sd = new THREE.Vector3();
+const LQSKY = { zenith: new THREE.Color(), horizon: new THREE.Color(), k: 1 }; /* sky radiance for the Live GI cache */
 const skyGen = () => {
  const k = S.sky,
   t = new THREE.Color(k.top),
@@ -2810,6 +2813,9 @@ const skyGen = () => {
    .multiplyScalar(Es / (lumC(bn.clone().lerp(tn, 0.5)) || 1))
    .add(sc.clone().multiplyScalar(Eu / (lumC(sc) || 1)))
    .multiply(new THREE.Color(0.965, 0.973, 0.98));
+ LQSKY.zenith.copy(tn).multiplyScalar(Lz);
+ LQSKY.horizon.copy(bn).multiplyScalar(Lz / 3);
+ LQSKY.k = k.intensity;
  bounce.intensity = lumC(g);
  bounce.groundColor.copy(g.multiplyScalar(1 / (bounce.intensity || 1)));
 };
@@ -3045,6 +3051,11 @@ const ptScene = () =>
  }));
 export function dirty(k) {
  wake = performance.now();
+ if (pt && !traced() && lqOn() && k === 'scene') {
+  clearTimeout(rebuildT);
+  rebuildT = setTimeout(() => lqScene().catch(e => console.warn('lq setScene', e)), 300);
+  return;
+ }
  if (!pt || !traced()) return;
  if (live()) liveQ();
  if (k === 'scene') {
@@ -3132,16 +3143,62 @@ const lqSheen = new Map(),
    lqSheen.clear();
   }
  };
+/* Live GI needs the tracer's BVH: keep a path-tracer scene built in edit mode. cardMats(true) swaps the water / card materials for the tracer's during setScene, back afterwards */
+const lqOn = () => lqWas && S.render.lq.gi !== false;
+let giObj = null,
+ lqGiOk = false;
+const lqGi = () => (giObj ??= ddgi({ renderer, scene, sun, sky: LQSKY })),
+ lqScene = () =>
+  (PTQ = PTQ.catch(() => {}).then(wellsIdle).then(async () => {
+   if (!lqOn()) return;
+   ensurePT();
+   applyLOD(pcam);
+   cardMats(true);
+   const fg = allFog();
+   fg.forEach(b => ((b.material = b.userData.trace), (b.visible = false))); /* the raster volume material's screen-depth graph can't compile in a compute kernel */
+   try {
+    await pt.setScene(scene, pcam);
+    lqGi().update(pcam, pt); /* the cache kernel builds its material graphs on first use: do it while the tracer's materials are on, not the raster TSL ones */
+    lqGiOk = true;
+   } finally {
+    if (!traced()) fg.forEach(b => (b.material = b.userData.raster));
+    if (!traced()) cardMats(false);
+    lodP = null;
+    wake = performance.now();
+   }
+  })),
+ fogOn = scene.fogNode,
+ lqFog = () => {
+  const w = lqWas && S.render.lq.froxel !== false ? null : fogOn;
+  if (scene.fogNode === w) return;
+  scene.fogNode = w;
+  scene.traverse(o => o.material && [o.material].flat().forEach(m => (m.needsUpdate = true)));
+ };
 function lqSync() {
  const on = lq && mode === 'edit';
  lqUI();
  if (on === lqWas) return;
  lqWas = on;
+ lqFog();
+ if (on && S.render.lq.gi !== false) {
+  ensurePT();
+  clearTimeout(rebuildT);
+  rebuildT = setTimeout(() => lqScene().catch(e => console.warn('lq setScene', e)), 100);
+ }
+ if (!on) lqGiOk = false;
  shadow0 ??= renderer.shadowMap.type;
  renderer.shadowMap.type = on ? THREE.VSMShadowMap : shadow0;
  scene.traverse(o => o.material && [o.material].flat().forEach(m => (m.needsUpdate = true)));
  lqMats();
- if (!on) lqReset();
+ if (!on) {
+  lqReset();
+  scene.environmentIntensity = S.sky.intensity;
+  bounce.visible = true;
+  if (pt) {
+   pt.updateEnvironment(); /* the tracer's scene was built (or updated) while Live had the env and the hemisphere stand-in turned down */
+   pt.updateLights();
+  }
+ }
  wake = performance.now();
 }
 function setLq(on) {
@@ -4053,7 +4110,7 @@ export const dup = o => {
  r.onFinishChange(applyRender);
  const lg = gui.addFolder('Live quality');
  const LQG = new Proxy({}, { get: (_, k) => S.render.lq[k], set: (_, k, v) => ((S.render.lq[k] = v), true) }); /* S.render.lq is replaced on load: bind through S */
- for (const [k, n] of [['ssgi', 'Global illumination + AO'], ['ssr', 'Reflections (water, ice)'], ['vol', 'Volumetric fog + sun shafts'], ['bloom', 'Bloom'], ['sparkle', 'Snow sparkle']])
+ for (const [k, n] of [['ssgi', 'Global illumination + AO'], ['ssr', 'Reflections (water, ice)'], ['vol', 'Volumetric fog + sun shafts'], ['bloom', 'Bloom'], ['sparkle', 'Snow sparkle'], ['gi', 'Probe GI (DDGI + screen probes)'], ['froxel', 'Froxel fog'], ['dof', 'Depth of field + motion blur'], ['sharpen', 'Sharpen']])
   lg.add(LQG, k).name(n).onChange(() => (lqReset(), lqMats()));
  lg.add(LQG, 'scale', ...LIM.render.lq.scale, 0.25).name('Resolution ×').onChange(lqReset);
  lg.close();
@@ -6370,8 +6427,18 @@ function tweenStep() {
 }
 // Live quality: one pipeline per camera, rebuilt when a toggle changes
 const LQP = new Map(),
- lqPipes = cam => LQP.get(cam) ?? LQP.set(cam, lqPipe({ renderer, scene, overlay, cam, sun, q: { ...S.render.lq, scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)) } })).get(cam);
+ lqPipes = cam => {
+  const key = [S.cam.focal, S.cam.fStop, renderer.domElement.width].join();
+  if (LQP.get(cam)?.key !== key && LQP.has(cam)) {
+   LQP.get(cam).dispose();
+   LQP.delete(cam);
+  }
+  return LQP.get(cam) ?? ((p => ((p.key = key), LQP.set(cam, p), p))(lqPipeNew(cam)));
+ },
+ lqPipeNew = cam => lqPipe({ renderer, scene, overlay, cam, sun, isCam: cam === pcam, gi: S.render.lq.gi !== false ? lqGi() : null, giReady: () => lqGiOk, q: { gi: true, froxel: true, dof: true, sharpen: true, ...S.render.lq, scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)) } });
 function lqReset() {
+ lqFog();
+ if (lqWas && S.render.lq.gi !== false && !lqGiOk) dirty('scene');
  LQP.forEach(p => p.dispose());
  LQP.clear();
  wake = performance.now();
@@ -6413,6 +6480,10 @@ function pass(cam, r, trc) {
  if (snowMesh) snowMesh.visible = isP;
  const Q = lq && mode === 'edit' && !trc && !r && cam !== tcam && !wantCap,
   A = !trc && S.render.edAO && !r && cam !== tcam && !wantCap;
+ if (!Q) {
+  scene.environmentIntensity = S.sky.intensity;
+  bounce.visible = true;
+ }
  trc ? pt.renderSample() : A || Q || renderer.render(scene, cam);
  if (wantCap && !r) {
   const f = wantCap;
@@ -6438,6 +6509,10 @@ function pass(cam, r, trc) {
  }
  if (Q) {
   wake = performance.now(); /* TAA converges over frames: keep drawing while Live is on */
+  const gOn = lqGiOk && S.render.lq.gi !== false;
+  scene.environmentIntensity = S.sky.intensity * (gOn ? LQE.env : 1); /* the cache supplies the sky light and the bounce: the env and the hemisphere stand-in would count twice */
+  bounce.visible = !gOn;
+  if (gOn) giObj?.update(cam, pt);
   return lqPipes(cam).render();
  }
  if (A) return aoPipe(cam).render();
