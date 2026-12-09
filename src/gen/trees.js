@@ -8,9 +8,9 @@ import { D2R, mul, sstep, dist3, lerp3, wrapA, nrm3, add3, dot3, cross3, perp3, 
 // Broadleaves come from growBroad (own generator: Weber-Penn style level 0/1 skeleton, space-colonized crown, reverse-depth radii); pine/bush/trellis from ez-tree.
 // Then every tube is reshaped: rings packed toward the base, branch collars, blunt bud tips, buttress roots, broken stubs, dead limbs, knots
 // ---------- objects ----------
-export const PRESETS = [...Object.keys(TreePreset), ...['Alder', 'Beech', 'Hornbeam'].flatMap(s => ['Large', 'Medium', 'Small'].map(z => s + ' ' + z))], treeCache = new Map();
+export const PRESETS = [...Object.keys(TreePreset), ...['Alder', 'Beech', 'Hornbeam', 'Birch'].flatMap(s => ['Large', 'Medium', 'Small'].map(z => s + ' ' + z))], treeCache = new Map();
 // real heights (m) per species at scale 1, so trees sit right next to the 1.8 m people
-export const REAL = { 'Ash Large': 22, 'Ash Medium': 14, 'Ash Small': 6, 'Aspen Large': 20, 'Aspen Medium': 12, 'Aspen Small': 5, 'Oak Large': 20, 'Oak Medium': 12, 'Oak Small': 6, 'Pine Large': 26, 'Pine Medium': 16, 'Pine Small': 7, 'Alder Large': 20, 'Alder Medium': 12, 'Alder Small': 5, 'Beech Large': 28, 'Beech Medium': 16, 'Beech Small': 6, 'Hornbeam Large': 18, 'Hornbeam Medium': 11, 'Hornbeam Small': 5, 'Bush 1': 2.2, 'Bush 2': 1.8, 'Bush 3': 1.3, Trellis: 2.5 };
+export const REAL = { 'Birch Large': 20, 'Birch Medium': 14, 'Birch Small': 6, 'Ash Large': 22, 'Ash Medium': 14, 'Ash Small': 6, 'Aspen Large': 20, 'Aspen Medium': 12, 'Aspen Small': 5, 'Oak Large': 20, 'Oak Medium': 12, 'Oak Small': 6, 'Pine Large': 26, 'Pine Medium': 16, 'Pine Small': 7, 'Alder Large': 20, 'Alder Medium': 12, 'Alder Small': 5, 'Beech Large': 28, 'Beech Medium': 16, 'Beech Small': 6, 'Hornbeam Large': 18, 'Hornbeam Medium': 11, 'Hornbeam Small': 5, 'Bush 1': 2.2, 'Bush 2': 1.8, 'Bush 3': 1.3, Trellis: 2.5 };
 // broadleaf habits, levels 0 trunk .. 4 twigs. cb crown base (fraction of height); fork: co-dominant leaders where the trunk splits (deliquescent), fa their angle;
 // opp: opposite decussate buds (ash) vs 137.5 deg alternate; len: child length / parent; ang: branching angle; n: children per nominal parent length;
 // g + gt*t: gravitropism per segment along the branch (<0 sags: ash limbs dip then turn up at the tips); gn: wander per segment; rt: twig tip radius (m); ls: leaf size (m)
@@ -22,20 +22,25 @@ export const HAB = {
  Alder: { cb: .18, cone: 1, fork: 0, fa: 0, opp: 0, len: [1, .3, .5, .4, .3], ang: [0, 58, 50, 45, 40], n: [0, 18, 11, 8, 7], g: [0, -.01, .015, .03, .04], gt: [0, .05, .03, .02, 0], gn: [.025, .1, .14, .16, .16], rt: .0035, ls: .09 },
  Beech: { cb: .38, fork: [2, 3], fa: 24, opp: 0, len: [1, .55, .48, .4, .32], ang: [0, 42, 48, 50, 45], n: [0, 12, 14, 12, 12], g: [0, .03, .02, .02, .03], gt: [0, .02, .02, .02, .02], gn: [.03, .08, .12, .2, .26], rt: .0026, ls: .08 },
  Hornbeam: { cb: .2, fork: [3, 5], fh: [.22, .34], fa: 34, opp: 0, len: [1, .62, .52, .42, .32], ang: [0, 50, 52, 48, 45], n: [0, 15, 13, 9, 8], g: [0, .025, .02, .02, .03], gt: [0, .02, .02, .02, .02], gn: [.05, .14, .18, .22, .25], rt: .0028, ls: .08 },
+ Birch: { cb: .3, fork: 0, fa: 0, opp: 0, weep: 1, len: [1, .42, .5, .45, .35], ang: [0, 42, 48, 40, 30], n: [0, 16, 12, 9, 8], g: [0, .05, -.05, -.25, -.3], gt: [0, .02, -.06, -.08, 0], gn: [.025, .09, .12, .12, .12], rt: .0018, ls: .06 }, // birch: slender excurrent stem, oval crown, limbs rising then the fine shoots hanging in curtains
  Aspen: { cb: .46, fork: 0, fa: 0, opp: 0, len: [1, .33, .45, .38, .28], ang: [0, 50, 45, 40, 35], n: [0, 18, 10, 7, 6], g: [0, .02, .03, .03, .03], gt: [0, .02, .02, .02, 0], gn: [.02, .06, .09, .12, .12], rt: .0036, ls: .07 },
 };
-for (const s of ['Ash', 'Oak', 'Aspen', 'Beech']) TWIG[s] ??= { ...TWIG.Hornbeam, f: 'hornbeam' }; // species without their own scan borrow the hornbeam sprays: the fine twig haze is alpha cards, not tubes
-export function growBroad(sp, H, r, twigs) {
+for (const [s, k, tint] of [['Ash', 1.3, [.8, .81, .79]], ['Oak', 1.2, [.8, .72, .66]], ['Aspen', 1.05, [.8, .8, .75]], ['Beech', .85, [.77, .7, .71]], ['Birch', .72, [.64, .55, .58]]]) TWIG[s] ??= { ...TWIG.Hornbeam, f: 'hornbeam', s: TWIG.Hornbeam.s * k, tint }; // per species: spray scale (coarse ash/oak shoots, fine beech/birch) and bark tint of the shoots // species without their own scan borrow the hornbeam sprays: the fine twig haze is alpha cards, not tubes
+export function growBroad(sp, H, r, twigs, cls = 0) { // cls: 1 stand-edge tree (low live limbs), 2 interior tree (high crown base, pruned stubs)
  const sn = twigs < 0; twigs = Math.abs(twigs); // twigs < 0: dead snag (bare, broken top, no twig sprays)
- const h = HAB[sp], tw = !sn && TWIG[sp], CV = [], CU = [], CI = [], CN = [], j = (a, b) => a + r() * (b - a), sA = [r() * 6.283, r() * 6.283, j(.15, .5), r() * 6.283], sec = (a, u) => .6 * Math.sin(2 * a + sA[0] + 2 * u) + .4 * Math.sin(3 * a + sA[1] - 3 * u), cyc = H * (h.cb + 1) / 2, BR = [], rt = h.rt * (H / 14) ** .8, SEG = [.18, .3, .3, .15, .1].map(x => x * Math.max(.6, H / 14) ** .5), LN = h.len.map((_, L) => H * h.len.slice(1, L + 1).reduce((a, x) => a * x, 1));
+ const h = HAB[sp], hcb = h.cb * (cls === 1 ? .45 : cls === 2 ? 1.35 : 1), tw = !sn && TWIG[sp], CV = [], CU = [], CI = [], CN = [], j = (a, b) => a + r() * (b - a), sA = [r() * 6.283, r() * 6.283, j(.15, .5), r() * 6.283], sec = (a, u) => .6 * Math.sin(2 * a + sA[0] + 2 * u) + .4 * Math.sin(3 * a + sA[1] - 3 * u), cyc = H * (hcb + 1) / 2, BR = [], rt = h.rt * (H / 14) ** .8, SEG = [.18, .3, .3, .15, .1].map(x => x * Math.max(.6, H / 14) ** .5), LN = h.len.map((_, L) => H * h.len.slice(1, L + 1).reduce((a, x) => a * x, 1));
  const FK = !sn && h.fork && H > 5 && r() < ({ Ash: .4, Oak: .6, Beech: .45, Hornbeam: .7 }[sp] ?? .5), forkH = sn ? H * j(.5, .8) : FK ? H * j(...(h.fh ?? [.35, .62])) : h.fork ? H * j(.86, 1) : H, // per tree: co-dominant fork (unequal leaders) or a decurrent leader with limbs at staggered heights
    LVM = H < 2.5 ? 2 : H < 5 || sn ? 3 : 4, LT = Math.max(3, LVM), Y = [0, 1, 0], SC = LVM === 4, SCN = 1350, TWD = 2.2, gs = () => { let s = 0; for (let q = 6; q--;) s += r(); return s - 3; }; // SC: space colonization grows levels 2-3 from the level 0/1 skeleton
  const sdir = (dp, L, az) => { const a = (h.ang[L] + j(-12, 12)) * D2R; const cd = nrm3(add3(dp.map(x => x * Math.cos(a)), rot3(perp3(dp), dp, az), Math.sin(a))); return L >= 2 ? nrm3([cd[0], cd[1] * .6, cd[2]]) : cd; }; // plagiotropic: side shoots spread flat
+ const ML = !sn && H < 5 && /^(Beech|Hornbeam|Oak)$/.test(sp), DV = [], DU = [], DI = [], dry = (p, m) => { for (; m--;) { // marcescent: young beech/hornbeam/oak keep a few dead curled leaves all winter, hanging off the shoots
+   const ls = (sp === 'Oak' ? j(.07, .11) : j(.045, .08)), ax = nrm3([gs(), -1.2 - r(), gs()]), sd = nrm3(cross3(ax, [gs(), gs(), gs()])), nn = cross3(ax, sd), c = r() * 4 | 0, u0 = (c & 1) * .5, v0 = (c >> 1) * .5, cu = j(.25, .6), g = DV.length / 3, b = add3(p, [gs(), gs(), gs()], .02);
+   for (const [x, y, z] of [[0, 0, 0], [-.5, .5, cu], [0, 1, cu * .4], [.5, .5, cu]]) DV.push(...add3(add3(add3(b, ax, y * ls), sd, x * ls * .7), nn, z * ls * .5)); DU.push(u0 + .25, v0, u0, v0 + .25, u0 + .25, v0 + .5, u0 + .5, v0 + .25); DI.push(g, g + 1, g + 2, g, g + 2, g + 3); } }; // kite folded along the midrib, edges curled up
  const card = (p, d, cl) => { // scanned twig spray: sprite base on the shoot, sprite base->tip along d, plane rolled about d; a near-trunk third get a crossed twin
-  let c, best = 1e9; const want = Math.min(1, Math.max(.28, cl * 2.4)) * j(.8, 1.25), len = k => Math.hypot(k[6] - k[4], (k[7] - k[5]) * tw.h) * tw.s;
+  if (h.weep) d = nrm3(add3(d, [0, -1, 0], 1.6)); let c, best = 1e9; const want = Math.min(1, Math.max(.28, cl * 2.4)) * j(.8, 1.25), len = k => Math.hypot(k[6] - k[4], (k[7] - k[5]) * tw.h) * tw.s;
   for (let q = 0; q < 4; q++) { const k = tw.c[r() * tw.c.length | 0], e = Math.abs(len(k) - want); if (e < best) best = e, c = k; }
-  const sk = Math.min(1.8, Math.max(.75, want / len(c))) * tw.s, ax = c[6] - c[4], ay = (c[7] - c[5]) * tw.h, al = Math.hypot(ax, ay) || 1, a = [ax / al, ay / al], s0 = rot3(Math.abs(d[1]) < .95 ? nrm3(cross3(d, Y)) : perp3(d), d, j(-1, 1));
-  for (const sv of r() < .1 ? [s0, cross3(d, s0)] : [s0]) {
+  const sk = Math.min(1.8, Math.max(.75, want / len(c))) * tw.s, ax = c[6] - c[4], ay = (c[7] - c[5]) * tw.h, al = Math.hypot(ax, ay) || 1, a = [ax / al, ay / al], s0 = rot3(Math.abs(d[1]) < .95 ? nrm3(cross3(d, Y)) : perp3(d), d, j(-1, 1)), up = v => v[1] < 0 ? v.map(x => -x) : v;
+  if (ML && r() < .22) dry(add3(p, d, want * j(.3, .9)), 1 + (r() * 2 | 0));
+  for (const sv of (r() < .1 ? [s0, cross3(d, s0)] : [s0]).map(up)) { // the spray's +e side (where the snow rim is baked) faces the sky
    const g = CV.length / 3;
    for (const [x, y] of [[c[0], c[1]], [c[0] + c[2], c[1]], [c[0] + c[2], c[1] + c[3]], [c[0], c[1] + c[3]]]) { const dx = x - c[4], dy = (y - c[5]) * tw.h, f = (dx * a[0] + dy * a[1]) * sk - .02, e = (dx * a[1] - dy * a[0]) * sk; CV.push(p[0] + d[0] * f + sv[0] * e, p[1] + d[1] * f + sv[1] * e, p[2] + d[2] * f + sv[2] * e); CU.push(x, 1 - y); }
    const P = i => [CV[(g + i) * 3], CV[(g + i) * 3 + 1], CV[(g + i) * 3 + 2]], pc = lerp3(P(0), P(2), .5), out = nrm3([pc[0], (pc[1] - cyc) * .7 + .05, pc[2]]), fn = cross3(add3(P(1), P(0), -1), add3(P(2), P(0), -1));
@@ -51,8 +56,8 @@ export function growBroad(sp, H, r, twigs) {
   for (let k = 0; k < n; k++) { if (lv <= 2) { const tm = 1 - (1 - m) * (k + 1) / n, nw = nrm3(add3(d, [gs(), gs(), gs()], h.gn[lv] * 1.25)); d = nrm3(add3(add3(add3(d.map(x => x * tm), nw, 1 - tm), Y, h.g[lv] + h.gt[lv] * k / n + pl + dr * k / n), lp, lv ? 0 : 1)); if (lv && k) d = nrm3(add3(d, [gs(), gs(), gs()], .16)); } // limbs kink a little at every node, never ruler-straight
    else { bd = add3(bd.map(x => x * .6), [j(-1, 1), j(-1, 1), j(-1, 1)], .55); d = nrm3(add3(add3(add3(d, bd, h.gn[lv]), Y, h.g[lv] + h.gt[lv] * k / n), zv, (k ? k % 2 ? 2 : -2 : -1) * zz * j(.7, 1.3))); } // fine shoots zig-zag bud to bud (sympodial), never straight
    pts.push(add3(pts[k], d, sl)); }
-  if (brk || lv >= LVM || SC && lv) return b;
-  const L = lv + 1, s0 = lv ? [0, .15, .12, .2][lv] : Math.min(.85, h.cb * H / len), cnt = Math.max(1, Math.round(h.n[L] * len / LN[lv] * (L === LT ? twigs * (tw ? 1.6 : 1) : L === 3 ? 1.15 : 1) * (dead ? lv ? .3 : .55 : 1) * j(.8, 1.2))), m2 = h.opp ? 2 : 1, G = Math.ceil(cnt / m2);
+  if (brk || lv >= LVM || SC && lv) { if (ML && lv && lv >= LVM - 1 && !brk && r() < .3) dry(pts[n], 1 + (r() * 2 | 0)); return b; } // bushes (no spray level): dead leaves on the shoot tips
+  const L = lv + 1, s0 = lv ? [0, .15, .12, .2][lv] : Math.min(.85, hcb * H / len), cnt = Math.max(1, Math.round(h.n[L] * len / LN[lv] * (L === LT ? twigs * (tw ? 1.6 : 1) : L === 3 ? 1.15 : 1) * (dead ? lv ? .3 : .55 : 1) * j(.8, 1.2))), m2 = h.opp ? 2 : 1, G = Math.ceil(cnt / m2);
   const kid = (t, az, cl, cb, cd0) => { // attach a child at t along this branch
    const fk = Math.min(t, .999) * n, k = fk | 0, pa = lerp3(pts[k], pts[k + 1], fk - k), cd = cd0 ?? sdir(nrm3(add3(pts[k + 1], pts[k], -1)), L, az);
    b.kids.push({ k: t >= 1 ? n : k, b: L === LT && tw ? card(pa, cd, cl) : grow(pa, cd, cl, L, cb, dead || L <= 2 && r() < .05) });
@@ -61,14 +66,14 @@ export function growBroad(sp, H, r, twigs) {
   for (let g = 0; g < G; g++) {
    const t = s0 + (1 - s0) * ((g + j(.15, .85)) / G) ** (L === LT ? .7 : 1); phi += h.opp ? Math.PI / 2 : 2.4 * j(.9, 1.1);
    for (let q = 0; q < m2; q++) {
-    const bk = L <= 3 && r() < [0, .05, .07, .05][L] * (sn ? 6 : 1), u = (pts[0][1] + t * len) / H, cl = (lv ? len * h.len[L] * (1 - .55 * t) : H * h.len[1] * (.35 + .65 * (x => h.cone ? Math.min(1, 1.5 * (1 - x)) : Math.sin(Math.PI * x))(Math.min(1, Math.max(0, .12 + .88 * (u - h.cb) / (1 - h.cb)))))) * j(.75, 1.2); // ellipsoid crown, shoots shorten toward the tip
+    const bk = L <= 3 && r() < [0, .05, .07, .05][L] * (sn ? 6 : 1), u = (pts[0][1] + t * len) / H, cl = (lv ? len * h.len[L] * (1 - .55 * t) : H * h.len[1] * (cls === 2 ? .82 : cls === 1 ? 1.12 : 1) * (.35 + .65 * (x => h.cone ? Math.min(1, 1.5 * (1 - x)) : Math.sin(Math.PI * x))(Math.min(1, Math.max(0, .12 + .88 * (u - hcb) / (1 - hcb)))))) * j(.75, 1.2); // ellipsoid crown, shoots shorten toward the tip
     const az = L === 1 ? phi + q * Math.PI : (pp => Math.atan2(pp[2], pp[0]))(pts[Math.round(t * n)]), sv = L <= 2 ? sec(az, u) : 0; if (sv > .5 && !bk) continue; // azimuth-sector gaps and lopsided lobes: no perfect ellipsoid
     kid(t, phi + q * Math.PI + j(-.3, .3), bk ? Math.min(cl * j(.1, .3), j(.2, 1) * H / 14) : L <= 2 ? cl * (1 + sA[2] * Math.cos(az - sA[3]) + .2 * sv) : cl, bk);
    }
   }
   if (L === LT && tw) for (let q = 2 + (r() < .5); q--;) kid(1, r() * 6.283, len * h.len[L] * j(.35, .6)); // terminal spray cluster: the crown edge is where the twig haze is densest
   if (!lv) { // lower trunk: a few old snapped-off limbs; deliquescent crowns split into co-dominant leaders
-   for (let q = 1 + (r() * 3 | 0); q--;) kid(j(.12, .9) * s0, r() * 6.283, j(.25, .7) * Math.min(1, H / 12), true); // stub length scales with the tree: a sapling has no 70 cm snags
+   for (let q = 1 + (r() * 3 | 0) + (cls === 2 ? 3 : 0); q--;) kid(j(.12, .9) * s0, r() * 6.283, j(.25, .7) * Math.min(1, H / 12), true); // stub length scales with the tree: a sapling has no 70 cm snags
    if (FK && b === BR[0]) for (let q = 0, F = Math.round(j(...h.fork)), a0 = r() * 6.283; q < F; q++) { const a = (q ? h.fa + j(-8, 16) : j(3, 14)) * D2R, az = a0 + q * 6.283 / F + j(-.9, .9), tf = q ? 1 - j(.04, .3) : 1; kid(tf, 0, (H - forkH * tf) * (q ? j(.55, .92) : j(.92, 1.05)) / Math.cos(a), false, [Math.sin(a) * Math.cos(az), Math.cos(a), Math.sin(a) * Math.sin(az)]); } // one dominant leader, the others leave lower, leaner and shorter: no slingshot
   }
   return b;
@@ -76,7 +81,7 @@ export function growBroad(sp, H, r, twigs) {
  grow([0, 0, 0], nrm3([j(-.04, .04), 1, j(-.04, .04)]), forkH, 0, false, sn); if (sn) BR[0].brk = true; // snag: snapped leader, jagged pale top
  const BU = !sn && H < 2.6; for (let q = BU ? 2 + (r() * 4 | 0) : !sn && H > 3 && r() < ({ Hornbeam: .3, Alder: .18 }[sp] ?? .08) ? 1 : 0; q--;) { const a = r() * 6.283, tl = (BU ? j(15, 42) : j(7, 18)) * D2R, o = H / (BU ? 25 : 80); grow([Math.cos(a) * o, 0, Math.sin(a) * o], [Math.sin(tl) * Math.cos(a), Math.cos(tl), Math.sin(tl) * Math.sin(a)], H * (BU ? j(.5, .95) : j(.55, .85)), 0, false, false); } // occasional second stem from the root collar; a bush (H < 2.6): 2-5 splayed stems from one stool
  if (SC && !sn) { // after Infinigen (Princeton, BSD-3) space_colonization: attractors fill the species' crown envelope (lobes, sector gaps, denser shell); level 2/3 shoots grow from the skeleton toward unclaimed ones
-  const y0 = h.cb * H, D = Math.min(.3, Math.max(.08, H * .011)), KS = D * 1.3, DI = D * 8, NA = Math.min(1500, Math.round(SCN * Math.sqrt(twigs) * (H / 14) ** .4));
+  const y0 = hcb * H, D = Math.min(.3, Math.max(.08, H * .011)), KS = D * 1.3, DI = D * 8, NA = Math.min(1500, Math.round(SCN * Math.sqrt(twigs) * (H / 14) ** .4));
   const AX = [], ck = (x, y, z) => (Math.floor(x / DI) + 512) * 1048576 + (Math.floor(y / DI) + 512) * 1024 + Math.floor(z / DI) + 512, GA = new Map(), KS2 = KS * KS, DI2 = DI * DI;
   // envelope = the reach the level 2/3 shoots had around the species' level 0/1 skeleton (its tiers, lobes and sector gaps), so the crown keeps each habit's shape and stays irregular
   const SK = BR.filter(b => b.lv <= 1 && !b.brk && !b.dead), SW = SK.map(b => b.len * (b.lv ? 1 : .35)), SWt = SW.reduce((a, x) => a + x, 0);
@@ -112,12 +117,21 @@ export function growBroad(sp, H, r, twigs) {
    const [, pa, dp] = pt(1); for (let q = 2; q--;) b.kids.push({ k: n, b: card(pa, sdir(dp, 4, r() * 6.283), ln * h.len[4] * j(.6, .95)) });
   }
  }
+ const WSP = { Oak: 1, Hornbeam: .8, Beech: .5 }[sp]; // water sprouts: thin straight epicormic shoots in tufts on the trunk below the crown and on the upper side of big limbs, most on open stand edges
+ if (WSP && !sn && H > 5) for (const b of BR.filter(b => b.lv <= 1 && !b.brk && !b.dead && !b.sc && b.len > H * .15)) for (let q = Math.round(WSP * (b.lv ? .4 : 2.5) * (cls === 1 ? 2.2 : cls === 2 ? .5 : 1) * j(0, 2)); q-- > 0;) {
+  const n = b.pts.length - 1, t = b.lv ? j(.1, .55) : j(.12, Math.max(.2, Math.min(.95, hcb * H / b.len))), fk = t * n, k = fk | 0, pa = lerp3(b.pts[k], b.pts[k + 1], fk - k), az = r() * 6.283;
+  for (let m = 1 + (r() * 3 | 0); m--;) { const a2 = az + j(-.5, .5), o = [Math.cos(a2), 0, Math.sin(a2)]; b.kids.push({ k, b: grow(pa, nrm3(add3(add3(Y, o, j(.2, .5)), [gs(), gs(), gs()], .06)), j(.3, 1.3) * Math.min(1, H / 12), 3, false, false) }); }
+ }
+ if ((sn || H > 8) && r() < (sn ? .3 : .2)) { // hanging snapped limb: a broken stub with the torn-off piece dangling from it, dead and bare
+  const b = BR[0], n = b.pts.length - 1, t = j(Math.min(.8, hcb * H / b.len), .92), fk = t * n, k = fk | 0, pa = lerp3(b.pts[k], b.pts[k + 1], fk - k), az = r() * 6.283, o = [Math.cos(az), 0, Math.sin(az)], st = grow(pa, nrm3(add3(o, Y, .35)), j(.3, .7) * Math.min(1, H / 12), 1, true, true);
+  b.kids.push({ k, b: st }, { k, b: grow(st.pts.at(-1), nrm3([o[0] * .35 + j(-.15, .15), -1, o[2] * .35 + j(-.15, .15)]), j(1.2, 3.5) * Math.min(1.2, H / 14), 2, true, true) });
+ }
  // pipe model (da Vinci): N = twig sprays / bare tips carried above each ring, r = rt N^e, e = ln(R0 / rt) / ln(N0) (~.4, i.e. r^2.5 conserved at forks): a limb carrying 3% of the crown is
  // ~.25 of the trunk, co-dominant leaders ~.6, tips exactly rt. Broken / dead limbs keep the bulk of the shoots they lost. Trunk H/D ~27..36 at the foot (open-grown shore/park trees, before the butt swell and root flare)
  let NT = 0; for (const b of BR) NT += b.kids.reduce((a, c) => a + !c.b.pts, 0) + !b.kids.length; NT = Math.max(NT, 8);
  for (let q = BR.length - 1; q >= 0; q--) { const b = BR[q], n = b.pts.length - 1, A = Array(n + 1).fill(0), F = NT * [.35, 1 / 14, 1 / 90, 1 / 400, 1 / 900][b.lv]; b.kids.forEach(c => A[c.k] += c.b.N[0]); b.N = [];
   for (let k = n, w = b.brk ? F : A[n] ? 0 : 1; k >= 0; k--) { w += A[k]; b.N[k] = b.dead ? Math.max(w, F * .5) : w; } }
- const R0 = H / (2 * ({ Oak: 27, Ash: 33, Hornbeam: 30, Alder: 36, Beech: 35 }[sp] ?? 34) * j(.92, 1.08)) / 1.2, ex = Math.log(R0 / rt) / Math.log(Math.max(2, BR[0].N[0]));
+ const R0 = H / (2 * ({ Oak: 27, Ash: 33, Hornbeam: 30, Alder: 36, Beech: 35, Birch: 46 }[sp] ?? 34) * j(.92, 1.08)) / 1.2, ex = Math.log(R0 / rt) / Math.log(Math.max(2, BR[0].N[0]));
  for (const b of BR) { const n = b.pts.length - 1; b.rr = b.N.map((w, k) => Math.min(R0, rt * Math.max(1, w) ** ex) * (b.lv ? 1 + .08 * (1 - k / n) : 1 + .22 * (1 - k / n) + .35 * Math.exp(-b.pts[k][1] / (.05 * H)))); } // trunk: steady taper + butt swell into the root flare
  const V = [], UV = [], ID = [], rec = [], LV = [], LU = [], LI = [];
  for (const b of BR) {
@@ -136,7 +150,8 @@ export function growBroad(sp, H, r, twigs) {
  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(LV, 3)); lg.setAttribute('uv', new THREE.Float32BufferAttribute(LU, 2)); lg.setIndex(LI); lg.computeVertexNormals();
  let tg; if (CV.length) { tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.Float32BufferAttribute(CV, 3)); tg.setAttribute('uv', new THREE.Float32BufferAttribute(CU, 2)); tg.setIndex(CI); tg.computeVertexNormals();
   const N = tg.attributes.normal.array; for (let i = 0; i < N.length; i += 3) N.set(nrm3([N[i] + CN[i], N[i + 1] + CN[i + 1], N[i + 2] + CN[i + 2]]), i); } // crown-outward normal blend (.5), as the conifer cards
- return { V, UV, ID, rec, R0t: BR[0].rr[0], lg, tg };
+ let dg; if (DV.length) { dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.Float32BufferAttribute(DV, 3)); dg.setAttribute('uv', new THREE.Float32BufferAttribute(DU, 2)); dg.setIndex(DI); dg.computeVertexNormals(); dg.userData.cardV = 4; }
+ return { V, UV, ID, rec, R0t: BR[0].rr[0], lg, tg, dg };
 }
 export const CARDV = 6, CARDI = [0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4]; // conifer card: 6 vertices (base L C R, tip L C R), 4 triangles
 // scanned fir sprays (Poly Haven fir_twigs, CC0): pixel rects [x, y, w, h] of the four big sprays (stem base at the bottom centre); the bark strip on the left and the junk row at the bottom are skipped
@@ -235,18 +250,18 @@ export function growConifer(H, r, twigs) {
 }
 // ez-tree path (bushes, trellis): gravitropism per level (rad per section at the branch's base radius; <0 droops)
 export const GRAV = { Pine: [0, -.035, .02, .02, .02] };
-export function treeGeo(preset, seed, twigs, snow, base, hh = 0) {
- const k = [preset, seed, twigs, snow, base?.getHexString() ?? 'map', hh].join('|'); let v = treeCache.get(k);
+export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0) {
+ const k = [preset, seed, twigs, snow, base?.getHexString() ?? 'map', hh, cls].join('|'); let v = treeCache.get(k);
  if (!v) {
-  const rk = [preset, seed, twigs, hh].join('|'), sp = preset.split(' ')[0]; let raw = treeCache.get(rk);
+  const rk = [preset, seed, twigs, hh, cls].join('|'), sp = preset.split(' ')[0]; let raw = treeCache.get(rk);
   if (!raw) {
   const t = new Tree(), o = t.options, B = o.branch, r = mul(seed * 7717 + 1), j = (a, b) => a + r() * (b - a), G = GRAV[sp];
   o.copy(TreePreset[preset] ?? TreePreset[preset.replace(/^\w+/, 'Ash')]); // new species borrow ash leaves o.seed = seed;
-  let V, UV, ID, rec, R0t, lg, map, tg, lumps;
+  let V, UV, ID, rec, R0t, lg, map, tg, lumps, dg;
   if (sp === 'Pine') { map = needleTex(); ({ V, UV, ID, rec, R0t, lg, lumps } = growConifer(hh || (REAL[preset] ?? 16), r, twigs * (/Small/.test(preset) ? .7 : 1))); }
   else if (HAB[sp]) { // ez-tree only supplies the leaf texture here
    B.levels = 0; t.generate(); map = t.leavesMesh.material.map;
-   ({ V, UV, ID, rec, R0t, lg, tg } = growBroad(sp, hh || (REAL[preset] ?? 12), r, twigs * (/Small/.test(preset) ? .85 : 1)));
+   ({ V, UV, ID, rec, R0t, lg, tg, dg } = growBroad(sp, hh || (REAL[preset] ?? 12), r, twigs * (/Small/.test(preset) ? .85 : 1), cls));
   } else {
   // real radius ratios (trunk ~1/40 of height, shoots ~1 cm): the presets are ~3x too thick, which is what made twigs read as thorns
   B.radius[0] *= .62; for (const L in B.radius) if (+L) B.radius[L] = Math.min(B.radius[L], [0, .48, .5, .42, .5][L] ?? .5) * j(.9, 1.1);
@@ -314,31 +329,32 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0) {
   const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(V, 3)); bg.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2)); bg.setIndex(ID); bg.computeVertexNormals();
   const Nn = bg.attributes.normal; for (const { v0, n, s } of rec) for (let k = 0; k <= n; k++) { const a = v0 + k * (s + 1), b = a + s, x = Nn.getX(a) + Nn.getX(b), y = Nn.getY(a) + Nn.getY(b), z = Nn.getZ(a) + Nn.getZ(b), l = Math.hypot(x, y, z) || 1; Nn.setXYZ(a, x / l, y / l, z / l); Nn.setXYZ(b, x / l, y / l, z / l); } // weld the u seam
   bg.computeBoundingBox(); bg.computeBoundingSphere();
-  raw = { b: bg, l: lg, t: tg, cl: CL, map, aux: Float32Array.from(AX), wl: Float32Array.from(WL, x => x ?? 9), r0: R0t, lumps }; treeCache.set(rk, raw);
+  raw = { b: bg, l: lg, t: tg, d: dg, cl: CL, map, aux: Float32Array.from(AX), wl: Float32Array.from(WL, x => x ?? 9), r0: R0t, lumps }; treeCache.set(rk, raw);
   }
   const b = raw.b.clone(); b.userData.wl = raw.wl; const P = b.attributes.position, n = b.attributes.normal, A = raw.aux, R0 = raw.r0, c = new Float32Array(P.count * 3), r = mul(seed * 31 + 7), j = (a, z) => a + r() * (z - a), ln = createNoise3D(mul(seed + 3));
   // weathering "decals" in vertex colour: moss on the north/lower trunk and limb tops, lichen patches and spots, peeling bark (black scars on aspen), dark knots, grey dead wood, pale broken faces;
   // damp and darker near the ground; snow on up-facing bark and lodged in branch crotches
   const bc = base ? base.toArray() : [.45, .45, .45], mix = (x, y, f) => { for (let d = 0; d < 3; d++) x[d] += (y[d] - x[d]) * f; };
-  const LI = [.62, .66, .55], SPOT = [.74, .76, .7], MOSS = [.27, .32, .16], KNOT = [.1, .09, .08], DEAD = sp === 'Pine' ? [.3, .28, .26] : [.52, .51, .49], WOOD = [.62, .55, .44], PEEL = sp === 'Aspen' ? [.12, .11, .1] : sp === 'Pine' ? [.55, .33, .22] : [.5, .4, .3];
+  const WB = sp === 'Aspen' || sp === 'Birch', WC = Math.cos(WIND), WS = Math.sin(WIND), LI = [.62, .66, .55], SPOT = [.74, .76, .7], MOSS = [.27, .32, .16], KNOT = [.1, .09, .08], DEAD = sp === 'Pine' ? [.3, .28, .26] : [.52, .51, .49], WOOD = [.62, .55, .44], PEEL = WB ? [.12, .11, .1] : sp === 'Pine' ? [.55, .33, .22] : [.5, .4, .3];
   for (let i = 0; i < P.count; i++) {
    const x = P.getX(i), y = P.getY(i), z = P.getZ(i), ny = n.getY(i), lv = A[i * 4], sb = A[i * 4 + 1], fl = A[i * 4 + 2], kn = A[i * 4 + 3], X = x / R0, Y = y / R0, Z = z / R0, col = bc.slice();
    if (!SCAN[sp]) mix(col, LI, sstep(.35, .75, ln(X / 3, Y / 6, Z / 3)) * .5);
    if (lv <= 2 && !SCAN[sp]) mix(col, SPOT, sstep(.62, .72, ln(X * 2 + 40, Y * 2, Z * 2)) * .7);
-   if (lv <= 1 && sp !== 'Aspen' && !SCAN[sp]) mix(col, PEEL, sstep(.6, .68, ln(X / 1.5 + 17, Y * 1.6, Z / 1.5 - 9)) * .8);
-   if (lv && sp === 'Aspen') mix(col, [.17, .15, .14], [0, .3, .62, .88, .92][lv]); // only trunk and big limbs are white: thin aspen branches are grey-brown
-   if (!lv && sp === 'Aspen') mix(col, [.09, .085, .08], sstep(.15, .55, sstep(7, 1, Y + 3 * ln(X * 1.2, Y / 2, Z * 1.2)) + .25 * ln(X * 4, Y * 6, Z * 4)) * .95);
+   if (lv <= 1 && !WB && !SCAN[sp]) mix(col, PEEL, sstep(.6, .68, ln(X / 1.5 + 17, Y * 1.6, Z / 1.5 - 9)) * .8);
+   if (sp === 'Birch' && lv <= 1) mix(col, [.08, .075, .07], sstep(.56, .7, ln(X / 2 + 3, Y * 5, Z / 2 - 7)) * .9); // birch: dark horizontal lenticel dashes
+   if (lv && WB) mix(col, [.17, .15, .14], [0, .3, .62, .88, .92][lv]); // only trunk and big limbs are white: thin aspen branches are grey-brown
+   if (!lv && WB) mix(col, [.09, .085, .08], sstep(.15, .55, sstep(7, 1, Y + 3 * ln(X * 1.2, Y / 2, Z * 1.2)) + .25 * ln(X * 4, Y * 6, Z * 4)) * .95);
    const mm = (lv === 0 ? sstep(12, 0, Y) * (.5 - .5 * n.getZ(i)) : lv === 1 ? sstep(.2, .9, ny) * .6 : 0) * (.6 + .8 * (ln(X / 2 + 9, Y / 3, Z / 2 + 9) * .5 + .5));
-   mix(col, MOSS, sstep(.35, .75, mm) * (sp === 'Aspen' ? .25 : .85)); mix(col, KNOT, kn * .8);
-   if (HAB[sp] && sp !== 'Aspen') { if (lv) mix(col, LI, sstep(.5, .7, ln(X * 1.2 + 5, Y * 1.2, Z * 1.2)) * .35); if (lv <= 2) mix(col, [.3, .37, .2], sstep(-.1, .7, -n.getZ(i)) * (lv ? .45 : .3)); // crust lichen, algae on the north side
+   mix(col, MOSS, sstep(.35, .75, mm) * (WB ? .25 : .85)); mix(col, KNOT, kn * .8);
+   if (HAB[sp] && !WB) { if (lv) mix(col, LI, sstep(.5, .7, ln(X * 1.2 + 5, Y * 1.2, Z * 1.2)) * .35); if (lv <= 2) mix(col, [.3, .37, .2], sstep(-.1, .7, -n.getZ(i)) * (lv ? .45 : .3)); // crust lichen, algae on the north side
     if (lv <= 1) { const wt = Math.min(1, sstep(-.05, .45, ln(X / 1.6 + 3, Y / 14, Z / 1.6 - 4)) * (.35 + .25 * sstep(.2, -.6, ny)) + (!lv && (sp === 'Beech' || sp === 'Hornbeam') ? sstep(.25, .6, ln(X / .5 + 11, Y / 22, Z / .5 + 5)) * .5 : 0)); for (let d = 0; d < 3; d++) col[d] *= 1 - wt * .5; } else for (let d = 0; d < 3; d++) col[d] *= .6 + .14 * sstep(-.5, .6, ny); for (let d = 0; d < 3; d++) col[d] *= .86; } // wet dark stemflow streaks (+ narrow vertical ones down smooth beech/hornbeam trunks); limbs darker, damp undersides
    if (fl % 2) mix(col, DEAD, .6); if (fl >= 2) mix(col, WOOD, .9);
    if (sp === 'Pine') { const f = lv ? [.52, .5, .5] : [.8, .8, .82], ao = lv ? .45 + .55 * Math.min(1, (sb < 99 ? sb : 60) / 60) : 1 - .45 * sstep(.8, 2.2, y); for (let d = 0; d < 3; d++) col[d] *= f[d] * ao; if (lv) mix(col, [.42, .47, .36], sstep(.5, .75, ln(X * 3 + 7, Y * 3, Z * 3)) * .35); } // limbs darker and lichened; trunk and inner limbs shaded inside the crown (vertex AO, raster and path traced)
-   const dk = (.6 + .4 * sstep(0, 4, Y)) * (lv || !(HAB[sp] || sp === 'Pine') ? 1 : .5 + .5 * sstep(0, 2 + ln(X / 4, 7, Z / 4), y)), w = Math.min(1, ((lv <= 2 ? sstep(.3, .85, ny) * .9 : sstep(.15, .7, ny)) * j(.6, 1) + (sb < 6 ? Math.exp(-sb / 2.5) * sstep(-.1, .5, ny) * 1.4 : 0) + (lv ? 0 : sstep(.25, .8, n.getX(i)) * sstep(-.2, .3, ln(X / 2, Y / 5, Z / 2)) * sstep(1, 6, Y) * .9)) * snow * (sp === 'Pine' && lv ? .5 : [1.2, 1, 1, .6, .45][lv])), ST = base ? 2.3 : 7; // vertex colour multiplies the scanned bark (~.4), so white needs > 1
+   const dk = (.6 + .4 * sstep(0, 4, Y)) * (lv || !(HAB[sp] || sp === 'Pine') ? 1 : .5 + .5 * sstep(0, 2 + ln(X / 4, 7, Z / 4), y)), w = Math.min(1, ((lv <= 2 ? sstep(.3, .85, ny) * .9 : sstep(.15, .7, ny)) * j(.6, 1) + (sb < 6 ? Math.exp(-sb / 2.5) * sstep(-.1, .5, ny) * 1.4 : 0) + (lv ? 0 : sstep(.25, .8, n.getX(i) * WC + n.getZ(i) * WS) * sstep(-.2, .3, ln(X / 2, Y / 5, Z / 2)) * sstep(1, 6, Y) * .9)) * snow * (sp === 'Pine' && lv ? .5 : [1.2, 1, 1, .6, .45][lv])), ST = base ? 2.3 : 7; // vertex colour multiplies the scanned bark (~.4), so white needs > 1
    for (let d = 0; d < 3; d++) { const cv = col[d] * dk / (base ? 1 : .45); c[i * 3 + d] = cv + (ST - cv) * w; }
   }
   b.setAttribute('color', new THREE.BufferAttribute(c, 3));
-  const t = raw.t?.clone(); if (t) { const tn = t.attributes.normal, tp = t.attributes.position, tY = raw.b.boundingBox.max.y || 1, tc = new Float32Array(tn.count * 3); for (let i = 0; i < tn.count; i++) { const f = 1 + .15 * sstep(.45, .95, Math.abs(tn.getY(i))) * sstep(.2, .9, tp.getY(i) / tY) * Math.min(1, snow * 1.4) * j(.5, 1); tc.set([.74 * f, .76 * f, .86 * f], i * 3); } t.setAttribute('color', new THREE.BufferAttribute(tc, 3)); } // cool purplish grey (winter twigs, not olive leaf mass; value ~ wet bark), light frost on flat, exposed upper sprays (<= x1.15: crowns stay darker than the fog)
+  let t = raw.t?.clone(); if (t) { const tn = t.attributes.normal, tp = t.attributes.position, tY = raw.b.boundingBox.max.y || 1, tc = new Float32Array(tn.count * 3); for (let i = 0; i < tn.count; i++) { const f = 1 + .15 * sstep(.45, .95, Math.abs(tn.getY(i))) * sstep(.2, .9, tp.getY(i) / tY) * Math.min(1, snow * 1.4) * j(.5, 1); const tn0 = TWIG[sp]?.tint ?? [.74, .76, .86]; tc.set(tn0.map(x => x * f), i * 3); } t.setAttribute('color', new THREE.BufferAttribute(tc, 3)); } // cool purplish grey (winter twigs, not olive leaf mass; value ~ wet bark), light frost on flat, exposed upper sprays (<= x1.15: crowns stay darker than the fog)
   let l = raw.l; if (l?.attributes.lf) { l = l.clone(); const F = l.attributes.lf, lc = new Float32Array(F.count * 3); for (let i = 0; i < F.count; i++) { const c = F.getX(i), tp = F.getY(i), z = F.getZ(i), v = (.22 + 1.4 * c ** 1.6) * (.8 + .4 * z), br = sstep(.6, .3, c) * (.3 + .7 * ((z * 7.31) % 1)); lc.set([v * (1 + .3 * tp + .5 * br), v * (1 + .22 * tp + .05 * br), v * (1 - .05 * tp - .25 * br + (z < .25 ? .1 : 0))].map(x => Math.min(1.2, x)), i * 3); /* interior AO, older inner sprays browner, a few bluer */ } l.setAttribute('color', new THREE.BufferAttribute(lc, 3)); }
   let ls, sc; if (l?.attributes.sn && snow > .05 && l.attributes.position.count % (l.userData.cardV ?? 4) === 0) {
    const Q = l.userData.cardV ?? 4, QI = Q === 6 ? CARDI : [0, 1, 2, 0, 2, 3], A = l.attributes, pk = [[], []], cp = [], cu = [], quads = n => [...Array(n)].flatMap((_, j) => QI.map(i => j * Q + i));
@@ -376,16 +392,32 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0) {
      pr = g;
     }
    }
-   if (HAB[sp]) { const g0 = SV.length / 3, NA = 16, h0 = Math.min(.18, .05 + R0 * .7) * Math.min(1, snow * 1.6) * j(.7, 1.2), wd = r() * 6.283; // snow banked on the windward side of the foot, a long low tail; leeward the dark wet foot and root flare stay bare
+   if (HAB[sp]) { const g0 = SV.length / 3, NA = 16, h0 = Math.min(.18, .05 + R0 * .7) * Math.min(1, snow * 1.6) * j(.7, 1.2), wd = (r(), WIND); // snow banked on the windward side of the foot, a long low tail; leeward the dark wet foot and root flare stay bare
     for (let q = 0; q <= 4; q++) { const u = q / 4; for (let i = 0; i < NA; i++) { const a = i / NA * 6.283, ca = Math.cos(a - wd), w = .12 + .88 * Math.max(0, ca) ** 1.5, rd = R0 * (1.05 + u * (1.6 + 2.2 * w)) + u * (.08 + .3 * w), x = Math.cos(a) * rd, z = Math.sin(a) * rd; SV.push(x, .04 + h0 * (1 - u) ** 1.8 * w * (1 + .4 * ln(x * 4 + 9, 1, z * 4)), z); }
      if (q) for (let i = 0; i < NA; i++) { const a = g0 + (q - 1) * NA + i, b = g0 + (q - 1) * NA + (i + 1) % NA; SI.push(a, b, a + NA, b, b + NA, a + NA); } }
    }
    if (SI.length) { sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(SV, 3)); sg.setIndex(SI); sg.computeVertexNormals(); }
   }
-  v = { ...raw, b, t, s: sg, l, ls, sc }; treeCache.set(k, v);
+  let ts; if (t && snow > .05 && !t.index.array.some((x, q) => (x >> 2) !== (t.index.array[q - q % 6] >> 2))) { // snow-crusted sprays: upper, sky-facing cards (their up side carries the baked rim) get the snowy atlas, a varying share by height and exposure; the rest stay plain
+   const P = t.attributes.position, Nn = t.attributes.normal, tY = raw.b.boundingBox.max.y || 1, pk = [[], []];
+   for (let q = 0; q < P.count / 4; q++) { const y = P.getY(q * 4) / tY, ny = Nn.getY(q * 4), hq = Math.abs(Math.sin(q * 78.233 + seed) * 43758.5453) % 1; pk[+(snow * 1.5 * (.35 + .65 * sstep(.15, .85, y)) * (.55 + .45 * ny) > hq)].push(q); }
+   const sub = ks => { const g = new THREE.BufferGeometry(); for (const nm in t.attributes) { const a = t.attributes[nm], z = a.itemSize * 4, o = new Float32Array(ks.length * z); ks.forEach((q, i) => o.set(a.array.subarray(q * z, q * z + z), i * z)); g.setAttribute(nm, new THREE.BufferAttribute(o, a.itemSize)); } g.setIndex([...Array(ks.length)].flatMap((_, i) => [0, 1, 2, 0, 2, 3].map(e => i * 4 + e))); g.userData.cardV = 4; return g; };
+   if (pk[1].length && pk[0].length) { ts = sub(pk[1]); t = sub(pk[0]); } else if (pk[1].length) { ts = t; t = null; }
+  }
+  v = { ...raw, b, t, ts, s: sg, l, ls, sc }; treeCache.set(k, v);
  }
  return v;
 }
+export const WIND = .52; // one prevailing wind (rad, as the terrain drifts): plastered trunk snow and the foot bank on its side for every tree
+let DLT; export const dryLeafTex = () => DLT ??= (() => { // 2x2 atlas of curled dead leaves (tan, brown-veined, base at the bottom of each cell)
+ const N = 256, c = Object.assign(document.createElement('canvas'), { width: N, height: N }), x = c.getContext('2d'), r = mul(4242);
+ for (let q = 0; q < 4; q++) { const cx = (q & 1) * N / 2 + N / 4, by = (q >> 1) * N / 2, H = N / 2, Wd = H * (.28 + r() * .12), sh = [[.62, .5, .38], [.7, .55, .4], [.55, .42, .3], [.66, .58, .44]][q];
+  x.save(); x.beginPath(); x.moveTo(cx, by + H * .04); for (let k = 0; k <= 20; k++) { const t = k / 20, w = Math.sin(Math.PI * t ** .8) * Wd * (1 + .12 * Math.sin(t * 40) * (q === 2 ? 2 : 1)); x.lineTo(cx - w, by + H * (.04 + .9 * t)); } for (let k = 20; k >= 0; k--) { const t = k / 20, w = Math.sin(Math.PI * t ** .8) * Wd * (1 + .12 * Math.sin(t * 40 + 1) * (q === 2 ? 2 : 1)); x.lineTo(cx + w, by + H * (.04 + .9 * t)); } x.closePath(); x.clip();
+  const g = x.createLinearGradient(cx - Wd, 0, cx + Wd, 0); g.addColorStop(0, `rgb(${sh.map(v => v * 180 | 0)})`); g.addColorStop(.5, `rgb(${sh.map(v => v * 255 | 0)})`); g.addColorStop(1, `rgb(${sh.map(v => v * 150 | 0)})`); x.fillStyle = g; x.fillRect(cx - Wd, by, 2 * Wd, H);
+  x.strokeStyle = `rgba(70,45,25,.55)`; x.lineWidth = 2; x.beginPath(); x.moveTo(cx, by + H * .02); x.lineTo(cx, by + H * .94); for (let k = 1; k < 7; k++) { const y = by + H * (.1 + k * .12); x.moveTo(cx, y); x.lineTo(cx - Wd * .8, y - H * .08); x.moveTo(cx, y); x.lineTo(cx + Wd * .8, y - H * .08); } x.lineWidth = 1; x.stroke();
+  for (let k = 0; k < 30; k++) { x.fillStyle = `rgba(60,38,20,${.1 + r() * .25})`; x.beginPath(); x.arc(cx + (r() - .5) * 2 * Wd, by + r() * H, 1 + r() * 4, 0, 6.283); x.fill(); } x.restore(); }
+ const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+})();
 export const SCAN = { Ash: 'bark_brown_02', Oak: 'bark_brown_02', Pine: 'fir_bark', Alder: 'alder_bark', Hornbeam: 'hornbeam_bark' }, SCANA = { Alder: 1, Hornbeam: 1 }, RY = { Alder: .35, Hornbeam: .21 }, SCANT = {}, HGT = {}, scanBark = sp => SCAN[sp] && (SCANT[sp] ??= (() => {
  const L = (ch, srgb) => { const t = new THREE.TextureLoader().load(`${AS}textures/${SCAN[sp]}_${ch}_1k.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, RY[sp] ?? .7); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; };
  return { c: L('diff', 1), n: L('nor_gl'), a: (SCANA[sp] || sp === 'Pine') && L('arm'), s: 1.3 }; // Pine (a spruce) wears the fir scan, arm = ao/roughness (its B is empty, so no HGT height)
