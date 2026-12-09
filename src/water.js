@@ -207,7 +207,7 @@ export function buildShore(T) {
     (1 - 0.8 * sstep(-0.1, 0.6, n2(x * 0.4 - 44, z * 0.4))),
    c0 = 0.75 + 0.25 * n2(x * 0.2 + 9, z * 0.2 - 3),
    t = (sb - c0) / (sb > c0 ? 1.6 : 0.35),
-   lip = lh * 1.3 * (sb > c0 ? Math.max(0, 1 - t) ** 2 : Math.max(0, 1 - (-t) ** 2.5)); // drift crest: long windward slope, sharp crest, convex cornice lip dropping to the water
+   lip = lh * 1.3 * (sb > c0 ? 0.5 + 0.5 * Math.cos(Math.PI * Math.min(1, t)) : Math.max(0, 1 - (-t) ** 2.5)); // drift crest: long windward slope, rounded crest (cosine, no cusp: the old (1 - t)^2 roof drew sawtooth peaks), convex cornice lip dropping to the water
   CS = sb < c0 ? sstep(0.15, 0.45, -t) * sstep(1.1, 0.85, -t) * sstep(0.05, 0.2, lh) : 0; // shade under the lip
   setHF(true);
   const hf = Hr(0, 0);
