@@ -915,8 +915,8 @@ const FOGC = rUni(new THREE.Color()), FOGD = rUni(0); let fogD0 = 0; scene.fogNo
 const FOGH = rUni(0), BGI = rUni(1); scene.backgroundNode = mix(tTex(sky, equirectUV(tDir)).mul(BGI), FOGC, tF(1).sub(tExp(FOGD.mul(FOGK).negate().mul(FOGH.div(tDir.y.max(1e-3)).min(440)))));
 // fog as visibility: meteorological range V = 3.912 / extinction (2% contrast, Koschmieder) at eye height, i.e. in the bottom slab (density × its normalised weight)
 const fogK = () => { const w = fogW(S.fog.falloff); return w[0] / fogAvg(w); }, fogVis2m = d => 3.912 / (d * fogK()), FV = { get m() { return Math.round(fogVis2m(S.fog.density)); }, set m(v) { S.fog.density = +(3.912 / (v * fogK())).toFixed(5); } };
-// the tracer's fog volumes are uniform, so it gets the profile as 12 thin stacked slabs (each profile segment cut in FSUB parts, each slab = mean weight over it): small density steps between neighbours, no visible line
-const FSUB = [2, 3, 2, 2, 1, 1, 1], SLABS = FSUB.flatMap((n, j) => [...Array(n)].map((_, k) => [j, k / n, (k + 1) / n])), fogBoxes = SLABS.map(() => { // [segment, from, to]; round slabs (48-gon): a square's corners made the horizon haze thicker looking diagonally
+// the tracer's fog volumes are uniform, so it gets the profile as 8 stacked slabs (FB = boundaries in knot units, placed where the density changes fastest; each slab = height-mean weight): steps no sharper than 12 even slabs, 1/3 fewer crossings per ray
+const FB = [0, 1.25, 2, 2.5, 3.25, 3.75, 4, 6, 7], SLABS = FB.slice(1).map((p, i) => [FB[i], p]), pA = (A, p) => { const j = Math.min(p | 0, A.length - 2); return A[j] + (A[j + 1] - A[j]) * (p - j); }, fogBoxes = SLABS.map(() => { // [segment, from, to]; round slabs (48-gon): a square's corners made the horizon haze thicker looking diagonally
  const b = new THREE.Mesh(new THREE.CylinderGeometry(.5, .5, 1, 48), new FogVolumeNodeMaterial()); b.userData.raster = b.material; b.userData.trace = new FogVolumeMaterial(); scene.add(b); return b;
 });
 // flakes: camera-facing quads with a soft gaussian alpha (no hard edges), so near ones read as soft specks/streaks, not opaque chips
@@ -1019,8 +1019,8 @@ const applyFog = () => {
  const hs = []; for (let x = -240; x <= 240; x += 30) for (let z = -240; z <= 240; z += 30) hs.push(Ht(ctlC.target.x + x, ctlC.target.z + z)); hs.sort((a, b) => a - b);
  const lift = Math.max(0, hs[Math.floor(hs.length * .75)] + 2 - E1); for (let i = 1; i < E.length; i++) E[i] += lift; FT.forEach((_, i) => { FY[i].value = E[i]; FR[i].value = w[i] / w[0]; }); FS.forEach((s, j) => s.value = (FR[j + 1].value - FR[j].value) / Math.max(1e-3, E[j + 1] - E[j])); FOGK.value = avg / w[0];
  fogBoxes.forEach((b, i) => {
-  const [j, u0, u1] = SLABS[i], at = (A, u) => A[j] + (A[j + 1] - A[j]) * u, y0 = at(E, u0), y1 = at(E, u1), tm = at(FT, (u0 + u1) / 2), D = 5600; b.scale.set(D, y1 - y0 - .02, D); b.position.y = (y0 + y1) / 2; // 2.8 km radius: past the far hills (.5-2.5 km), so farther ridges fade more, like the editor's distance fog
-  for (const m of [b.userData.raster, b.userData.trace]) { m.density = fd * (at(w, u0) + at(w, u1)) / 2 / avg * (f.on && (f.pockets ?? 0) ? .5 : 1); m.color.set(f.color); m.scatterAnisotropy = f.aniso; }
+  const [p0, p1] = SLABS[i], y0 = pA(E, p0), y1 = pA(E, p1), tm = pA(FT, (p0 + p1) / 2), D = 5600, ps = [p0, ...FT.map((_, k) => k).filter(k => k > p0 && k < p1), p1], wm = ps.reduce((a, p, k) => k ? a + (pA(E, p) - pA(E, ps[k - 1])) * (pA(w, p) + pA(w, ps[k - 1])) / 2 : 0, 0) / (y1 - y0); b.scale.set(D, y1 - y0 - .02, D); b.position.y = (y0 + y1) / 2; // 2.8 km radius: past the far hills (.5-2.5 km), so farther ridges fade more, like the editor's distance fog
+  for (const m of [b.userData.raster, b.userData.trace]) { m.density = fd * wm / avg * (f.on && (f.pockets ?? 0) ? .5 : 1); m.color.set(f.color); m.scatterAnisotropy = f.aniso; }
   b.userData.tk = f.glow * (1 + .4 * Math.max(0, 1 - tm / .7) ** 1.6); fogTr(b.userData.trace, b.userData.tk);
  });
  const k0 = pockK + slabK; slabK = [f.on, f.height, lift.toFixed(1)].join(); buildPockets(); fogVis(); tintFog(); dirty(k0 === pockK + slabK ? 'mat' : 'scene');
