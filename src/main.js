@@ -106,6 +106,7 @@ let S = DEF(), noise, grainC = null;
 // ---------- renderer / scenes ----------
 const canvas = $('c'), AL = (await navigator.gpu?.requestAdapter())?.limits, renderer = new THREE.WebGPURenderer({ canvas, logarithmicDepthBuffer: true, trackTimestamp: true, requiredLimits: AL && { maxStorageBufferBindingSize: AL.maxStorageBufferBindingSize, maxBufferSize: AL.maxBufferSize } }); // the tracer packs all scene geometry into storage buffers, past the 128 MB default
 boot('Starting WebGPU…'); await renderer.init();
+renderer.backend?.device?.lost?.then(i => { if (i.reason === 'destroyed') return; renderer.setAnimationLoop(null); fail('The GPU connection was lost' + (i.message ? ': ' + i.message : '') + '. Your scene is autosaved: reload the page to continue.'); });
 renderer.shadowMap.enabled = true; renderer.autoClear = false;
 const scene = new THREE.Scene(), overlay = new THREE.Scene(), objs = new THREE.Group(); scene.add(objs);
 const sky = new GradientEquirectTexture(256); sky.mapping = THREE.EquirectangularReflectionMapping;
@@ -835,14 +836,15 @@ function build(o) {
 THREE.Mesh.prototype.raycast = acceleratedRaycast; let warmT = 0, warmOn = false;
 function warmBVH() {
  clearTimeout(warmT); warmT = setTimeout(async () => {
-  if (warmOn || mode !== 'edit') return; warmOn = true;
+  if (mode !== 'edit') return; if (warmOn) return warmBVH(); /* a pass is running: retry after it, so geometry built meanwhile still gets a BVH */ warmOn = true; let W = [];
+  try {
   // the path tracer computes tangents for every geometry on its first setScene (~2 s on the main thread for Fog Grove): do it here in idle slices instead (terrain skipped: sculpting changes it)
   const TQ = new Set(); scene.traverse(o => o.isMesh && !o.isSkinnedMesh && o !== terrain && !o.geometry.attributes.tangent && o.geometry.attributes.uv && o.geometry.attributes.normal && o.geometry.index && TQ.add(o.geometry));
   let t = performance.now(); for (const g of TQ) { if (mode !== 'edit') break; try { g.computeTangents(); } catch {} if (performance.now() - t > 20) { await new Promise(r => setTimeout(r)); t = performance.now(); } }
-  const Q = new Set(); scene.traverse(o => o.isMesh && !o.isSkinnedMesh && !o.geometry.boundsTree && o.geometry.attributes.position && Q.add(o.geometry)); if (!Q.size) return warmOn = false;
-  const q = [...Q], W = q.slice(0, 3).map(() => new GenerateMeshBVHWorker());
+  const Q = new Set(); scene.traverse(o => o.isMesh && !o.isSkinnedMesh && !o.geometry.boundsTree && o.geometry.attributes.position && Q.add(o.geometry)); if (!Q.size) return;
+  const q = [...Q]; W = q.slice(0, 3).map(() => new GenerateMeshBVHWorker());
   await Promise.all(W.map(async w => { for (let g; (g = q.shift());) { if (!g.attributes.position) continue; const v = g.attributes.position.version; try { const b = await w.generate(g, { strategy: SAH, targetLeafSize: 5 }); if (g.attributes.position.version === v && !g.boundsTree) g.boundsTree = b; } catch {} } }));
-  W.forEach(w => w.dispose()); warmOn = false;
+  } finally { W.forEach(w => w.dispose()); warmOn = false; }
  }, 600);
 }
 const ground = o => o.position.y = H(o.position.x, o.position.z);
@@ -1198,9 +1200,11 @@ let rebuildT = 0;
 const cardMats = on => { waterPT(on); frostPT(on); const S = new Set(); objs.traverse(o => o.material && [o.material].flat().forEach(m => (m.alphaTest || m.userData.at != null || m.userData.thin) && S.add(m)));
  S.forEach(m => { const t = m.userData.thin; if (on && m.userData.at == null) { m.userData.at = m.alphaTest; Object.assign(m, t ? {} : { alphaTest: 0, transparent: true }, (m.userData.leaf || t) && { transmission: t || .2, ior: 1, thickness: 0 }); }
   else if (!on && m.userData.at != null) { Object.assign(m, t ? {} : { alphaTest: m.userData.at, transparent: false }, (m.userData.leaf || t) && { transmission: 0 }); delete m.userData.at; } else return; m.needsUpdate = true; }); };
+/* setScene calls run one after another: two overlapping builds mutated cards and LOD under each other */
+let PTQ = Promise.resolve(); const ptScene = () => PTQ = PTQ.catch(() => {}).then(() => { applyLOD(pcam); cardMats(true); return pt.setScene(scene, pcam); });
 function dirty(k) {
  wake = performance.now(); if (!pt || !traced()) return;
- if (k === 'scene') { clearTimeout(rebuildT); rebuildT = setTimeout(() => { applyLOD(pcam); cardMats(true); pt.setScene(scene, pcam); }, 300); }
+ if (k === 'scene') { clearTimeout(rebuildT); rebuildT = setTimeout(() => ptScene().catch(e => console.warn('setScene', e)), 300); }
  else ({ cam: () => pt.updateCamera(), env: () => pt.updateEnvironment(), lights: () => pt.updateLights(), mat: () => pt.updateMaterials(), reset: () => pt.reset(), xf: () => pt.updateTransforms() })[k]();
 }
 let t0 = 0, stage = '', liveWas = false;
@@ -1210,7 +1214,7 @@ function ensurePT() {
 }
 function liveSync() { // enter / leave the traced edit preview when the toggle, the view or the mode changes
  const on = live(); $('live').classList.toggle('on', !!S.render.live); if (on === liveWas) return; liveWas = on; fogVis();
- if (on) { ensurePT(); applyRender(); clearTimeout(rebuildT); applyLOD(pcam); cardMats(true); if (S.fog.on) buildPockets(); fogVis(); pt.setScene(scene, pcam); }
+ if (on) { ensurePT(); applyRender(); clearTimeout(rebuildT); applyLOD(pcam); cardMats(true); if (S.fog.on) buildPockets(); fogVis(); ptScene(); }
  else if (mode === 'edit') { cardMats(false); lodP = null; wake = performance.now(); }
 }
 async function setMode(m) {
@@ -1221,7 +1225,7 @@ async function setMode(m) {
    ensurePT();
   }
   liveWas = false;
-  applyRender(); rbarUI(); $('hud').textContent = 'Building scene…'; clearTimeout(rebuildT); applyLOD(pcam); cardMats(true); await pt.setScene(scene, pcam); t0 = performance.now();
+  applyRender(); rbarUI(); $('hud').textContent = 'Building scene…'; clearTimeout(rebuildT); applyLOD(pcam); cardMats(true); await ptScene(); t0 = performance.now();
  } else { lodP = null; cardMats(false); $('hud').textContent = ''; rViewReset(); setView(prevView); select(sel); }
  applyArt();
 }
@@ -2258,7 +2262,7 @@ async function animRender({ samples, fmt }) { // every frame to `samples`, denoi
  try {
   const out = await anim.renderSeq({ fmt, cancelled: () => animCancel, progress: (i, n, m) => ui.tl = i < n || m ? { i, n, m } : null,
    async setFrame() {
-    clearTimeout(rebuildT); if (anim.geo) { applyLOD(pcam); cardMats(true); await pt.setScene(scene, pcam); }
+    clearTimeout(rebuildT); if (anim.geo) { applyLOD(pcam); cardMats(true); await ptScene(); }
     pt.pause = rPaused = false; rStopped = false; pt.maxSamples = Math.max(1, samples | 0); pt.updateCamera(); const t = performance.now();
     while (!pt.complete && !animCancel && performance.now() - t < 6e5) await sleep(30);
    }, grab: () => new Promise(r => wantCap = c => c.toBlob(r, 'image/png')) });
