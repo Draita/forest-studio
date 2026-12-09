@@ -1415,7 +1415,7 @@ function applyState(st, keepHist) { /* keepHist: stay one undoable step instead 
  endTool(); objs.children.slice().forEach(del); const d = DEF(); if (!st || typeof st !== 'object') st = {}; st = { ...st, objs: (Array.isArray(st.objs) ? st.objs : []).filter(o => Array.isArray(o) && KIND[o[0] === 'figure' ? 'person' : o[0]] && o[1] && typeof o[1] === 'object'), cam: Array.isArray(st.cam) && st.cam.length > 5 ? st.cam : SCENES['Return Home'].cam };
  if (!st.u) st = { ...st, objs: st.objs.map(o => o[0] === 'trees' ? [o[0], { ...o[1], scale: Math.min(2, (o[1].scale ?? .45) / .45) }, ...o.slice(2)] : o) };
  for (const k in d) Object.assign(S[k], d[k], st.s?.[k] || {}); clampS(...Object.keys(d));
- S.shots = structuredClone(st.s?.shots ?? []); S.anim.keys = structuredClone(st.s?.anim?.keys ?? []);
+ const arr = x => Array.isArray(x) ? structuredClone(x) : []; S.shots = arr(st.s?.shots); S.anim.keys = arr(st.s?.anim?.keys);
  buildTerrain(); st.objs.forEach(o => addObj(...o)); objs.children.filter(o => o.userData.kind === 'birds').forEach(build); /* perched birds read the trees layers, which may come later in the list */
  const [x, y, z, tx, ty, tz] = st.cam; pcam.position.set(x, y + H(x, z), z); ctlC.target.set(tx, ty + H(tx, tz), tz); pcam.lookAt(ctlC.target);
  ecam.position.set(x + 25, y + 18 + H(x, z), z + 30); ctlE.target.copy(ctlC.target);
