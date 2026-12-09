@@ -904,5 +904,26 @@ export const SCENES = {
    ],
    ['person', { 'who': 'man', 'pose': 'walk', 'mirror': false, 'tone': 0.95 }, [-0.6, -0.027709917500823928, -3], 3.141592653589793, 1]
   ]
- } // dense spruce wall, open fog field, walker on a curving trail (built in the app, scenes/forest-path.json)
+ }, // dense spruce wall, open fog field, walker on a curving trail (built in the app, scenes/forest-path.json)
+ 'Two Pines': {
+  s: {
+   terrain: { hills: 2.4, drifts: 1, scale: 0.006, seed: 5 },
+   sky: { top: '#1c1d1f', bottom: '#8f9296', exponent: 0.8, intensity: 0.8 },
+   sun: { elev: 14, azim: 200, intensity: 0.35 },
+   fog: { density: 0.006, color: '#8d9093', height: 60, falloff: 0.5 },
+   snowfall: { on: true, count: 15000, size: 0.012, area: 60, streak: 0.1 },
+   cam: { focal: 50, fStop: 8, aspect: '3:2', af: false, focus: 70, eye: 1.7 },
+   render: { exposure: 1.6 },
+   art: { preset: 'Etching', ...ART['Etching'], sepia: 0, tintAmt: 0, contrast: 1.35, bright: 1.05, lift: 0.02, grain: 0.4, vignette: 0.5 }
+  },
+  cam: [0, 1.7, 0, 0, 6, -70],
+  objs: [
+   ['trees', { preset: 'Pine Medium', leaves: true, scale: 0.78, seed: 12, vary: 0.1, lean: 2, well: 1 }, [0.5, 0, -72]],
+   ['trees', { preset: 'Pine Medium', leaves: true, scale: 0.72, seed: 17, vary: 0.1, lean: 2, well: 1 }, [-12, 0, -66]],
+   ['person', { who: 'man', pose: 'walk', tone: 0.95 }, [-4.2, 0, -58], 0],
+   ['person', { who: 'woman', pose: 'walk', tone: 0.95 }, [-3.4, 0, -58], 0],
+   ['fence', { style: 'wire fence', height: 1.2, spacing: 4, seed: 3, snow: 0.8, path: [[14, -46], [24, -47], [34, -49], [44, -50]] }, [0, 0, 0], 0],
+   ['trees', { preset: 'Pine Small', leaves: true, scale: 0.9, seed: 31 }, [38, 0, -110]]
+  ]
+ }
 };
