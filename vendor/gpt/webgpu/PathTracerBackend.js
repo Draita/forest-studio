@@ -200,7 +200,7 @@ export class PathTracerBackend {
 				this._compilePromise = null;
 				requested.forEach( ( computeNode, i ) => {
 
-					const pipeline = renderer._pipelines.get( computeNode ).pipeline;
+					const pipeline = renderer._pipelines?.get( computeNode )?.pipeline;
 					const gpu = pipeline && renderer.backend.get( pipeline );
 					if ( gpu?.error || ( reason && ! pipeline ) ) {
 
