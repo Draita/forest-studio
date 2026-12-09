@@ -145,7 +145,8 @@ export let wake = 0,
 // greying the diffuse snow. Sparse discrete microfacets as in Wang & Bowles 2016 "A Robust and Flexible Real-Time Sparkle Effect"
 // and Zirr & Kaplanyan 2016. the tracer's atlas has no mips: far off, lone crystals keep glinting in the sun's mirror direction (the editor mipmaps snowC: no shimmer)
 export const [snowN, snowF, snowC, snowA, snowR] = (() => {
-  const N = 2048,
+  const rdg = (x, p) => Math.max(0, (1 - Math.sqrt(x * x + 0.04)) / 0.8) ** p, /* ridged noise with rounded creases: |x| gave knife-edge V lines (mitred chevrons at grazing light); n(2,7) ran axis-aligned streaks, off the wind */
+   N = 2048,
    M = N - 1,
    px = 3 / N,
    r = mul(4242),
@@ -154,11 +155,11 @@ export const [snowN, snowF, snowC, snowA, snowR] = (() => {
     (n, u, v) =>
      n(1, 1) * 0.18 +
      n(2, 2) * 0.12 +
-     (1 - Math.abs(n(3, 3))) ** 2 * 0.3 +
+     rdg(n(3, 3), 2) * 0.3 +
      n(5, 5) * 0.17 +
      n(9, 9) * 0.08 +
-     (1 - Math.abs(n(2, 7))) ** 3 * 0.14 +
-     (1 - Math.abs(n(25, 25))) ** 4 * 0.05 +
+     rdg(n(5, 6), 3) * 0.14 +
+     rdg(n(25, 25), 4) * 0.05 +
      n(40, 40) * 0.025,
     1
    ).userData.h;
@@ -180,8 +181,8 @@ export const [snowN, snowF, snowC, snowA, snowR] = (() => {
     for (let k = -4; k <= 4; k++) ((a += tn(u + k * cw, v + k * sw, 1.2)), (b += tn(u + k * cw * 0.5 + 0.3, v + k * sw * 0.5, 2.4)));
     lo[q] +=
      ((Math.sin(T * ph) + 0.35 * Math.sin(2 * T * ph)) * 0.004 * (0.6 + 0.4 * tn(u + 0.5, v, 0.4)) * (1.4 - 0.8 * pm) +
-      (1 - Math.min(1, Math.abs(a / 4))) ** 4 * 0.035 * (0.2 + 1.2 * pm) +
-      (1 - Math.min(1, Math.abs(b / 4))) ** 4 * 0.012) /
+      rdg(a / 4, 4) * 0.035 * (0.2 + 1.2 * pm) +
+      rdg(b / 4, 4) * 0.012) /
      0.055;
    }
    // + irregular micro relief (lo unit = 5.5 cm): broken wind-crust plates (Voronoi cells ~25 cm, each lifted/tilted 1-3 mm, 2 mm cracks) in ~1 m crust patches,
@@ -230,20 +231,27 @@ export const [snowN, snowF, snowC, snowA, snowR] = (() => {
    fn = new Float32Array(N * N * 3),
    cm = new Uint8Array(N * N * 2),
    id = (i, j) => (j & M) * N + (i & M);
+  // Catmull-Rom 256 -> 2048 (separable): bilinear heights gave piecewise-constant normals, 8-texel blocks that read as mitred hatching at grazing light
+  const CR = [...Array(8)].map((_, f) => {
+    const t = f / 8;
+    return [(-t * t * t + 2 * t * t - t) / 2, (3 * t * t * t - 5 * t * t + 2) / 2, (-3 * t * t * t + 4 * t * t + t) / 2, (t * t * t - t * t) / 2];
+   }),
+   hx = new Float32Array(N * 256);
+  for (let j = 0; j < 256; j++)
+   for (let i = 0; i < N; i++) {
+    const c = CR[i & 7],
+     x0 = (i >> 3) - 1;
+    hx[j * N + i] = c[0] * lo[j * 256 + (x0 & 255)] + c[1] * lo[j * 256 + ((x0 + 1) & 255)] + c[2] * lo[j * 256 + ((x0 + 2) & 255)] + c[3] * lo[j * 256 + ((x0 + 3) & 255)];
+   }
   for (let j = 0; j < N; j++)
    for (let i = 0; i < N; i++) {
-    // bilinear 256 -> 2048 + clumps (3x3 blur of w, ~4 mm) + single-texel grains
-    const x = i / 8,
-     y = j / 8,
-     x0 = x | 0,
-     y0 = y | 0,
-     fx = x - x0,
-     fy = y - y0,
-     L = (a, b) => lo[(b & 255) * 256 + (a & 255)];
+    // + clumps (3x3 blur of w, ~4 mm) + single-texel grains
+    const c = CR[j & 7],
+     y0 = (j >> 3) - 1;
     let b = 0;
     for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) b += w[id(i + u, j + v)];
     h[j * N + i] =
-     ((L(x0, y0) * (1 - fx) + L(x0 + 1, y0) * fx) * (1 - fy) + (L(x0, y0 + 1) * (1 - fx) + L(x0 + 1, y0 + 1) * fx) * fy) * 0.055 +
+     (c[0] * hx[(y0 & 255) * N + i] + c[1] * hx[((y0 + 1) & 255) * N + i] + c[2] * hx[((y0 + 2) & 255) * N + i] + c[3] * hx[((y0 + 3) & 255) * N + i]) * 0.055 +
      (b / 9 - 0.5) * 0.002 +
      (w[id(i * 7 + 3, j * 5 + 1)] - 0.5) * 0.0007;
    }
@@ -916,7 +924,7 @@ const GRAIN = (() => {
   for (let i = 0; i < 512; i++) {
    const x = i / 200,
     z = j / 200;
-   g[(j << 9) | i] = n(x * 70, z * 70) * 0.0012 + n(x * 170 + 7, z * 170) * 0.0006;
+   g[(j << 9) | i] = n(x * 26, z * 26) * 0.0012 + n(x * 48 + 7, z * 48) * 0.0004; /* >= 2 cm features: the patch samples at ~1 cm, 6-14 mm noise aliased into mitred moire lines */
   }
  return g;
 })();
@@ -2286,10 +2294,20 @@ const builders = {
     sk = S.terrain.tex ?? 1,
     wo = v.set(x0, 0, z0).applyMatrix4(o.matrixWorld).clone();
    for (let j = 0, S1 = fx + 1; j <= fz; j++)
-    for (let i = 0, k = j * S1, up = j < fz ? S1 : 0, dn = j ? S1 : 0, sr = (Math.floor(((wo.z + j * F) / 3) * 256) & 255) << 8; i <= fx; i++, k++) {
-     const sq = (sr | (Math.floor(((wo.x + i * F) / 3) * 256) & 255)) * 2,
-      hx = (FH[i < fx ? k + 1 : k] - FH[i ? k - 1 : k]) / (2 * F) - sl[sq] * sk,
-      hz = (FH[k + up] - FH[k - dn]) / (2 * F) + sl[sq + 1] * sk,
+    for (let i = 0, k = j * S1, up = j < fz ? S1 : 0, dn = j ? S1 : 0, zz = ((wo.z + j * F) / 3) * 256 - 0.5, z0 = Math.floor(zz), tz = zz - z0; i <= fx; i++, k++) {
+     /* bilinear over the 256² slopes: nearest gave 1.2 cm blocks that lit as mitred hatching */
+     const xx = ((wo.x + i * F) / 3) * 256 - 0.5,
+      x0 = Math.floor(xx),
+      tx = xx - x0,
+      sm = c => {
+       const a = (((z0 & 255) << 8) | (x0 & 255)) * 2 + c,
+        b = (((z0 & 255) << 8) | ((x0 + 1) & 255)) * 2 + c,
+        e = ((((z0 + 1) & 255) << 8) | (x0 & 255)) * 2 + c,
+        f = ((((z0 + 1) & 255) << 8) | ((x0 + 1) & 255)) * 2 + c;
+       return (sl[a] * (1 - tx) + sl[b] * tx) * (1 - tz) + (sl[e] * (1 - tx) + sl[f] * tx) * tz;
+      },
+      hx = (FH[i < fx ? k + 1 : k] - FH[i ? k - 1 : k]) / (2 * F) - sm(0) * sk,
+      hz = (FH[k + up] - FH[k - dn]) / (2 * F) + sm(1) * sk,
       l = 1 / Math.sqrt(hx * hx + hz * hz + 1); // + the terrain's snowN relief, so the patch normal keeps it
      N32[k] = 0xff000000 | (((l * 127.5 + 127.5) | 0) << 16) | (((hz * l * 127.5 + 127.5) | 0) << 8) | ((-hx * l * 127.5 + 127.5) | 0);
     }
