@@ -226,7 +226,7 @@ const pkClose = () => {
  document.removeEventListener('pointerdown', PKS, true);
 };
 function pick(key, items, cur, onPick, label = '') {
- const it = items.find(i => i.id === cur) ?? items[0],
+ const it = items.find(i => i.id === cur) ?? (cur === null ? { name: label || 'Choose…' } : items[0]),
   ch = mk('button', { className: 'chip', title: (label ? label + ': ' : '') + 'click to choose' }, [it?.icon?.(48) ?? '', it?.name ?? '', mk('i', { className: 'car', textContent: '▾' })]);
  ch.onclick = () => {
   if (PKO) return pkClose();
@@ -805,7 +805,7 @@ function skOpts() {
   },
   fin = f => (f.addEventListener('pointerup', ch), f.addEventListener('change', ch), f);
  return [
-  pick('sketch', Object.keys(SKPRE).map(n => ({ id: n, name: n, icon: ic(n) })), SKT.pr, skPreset, 'Sketch presets'),
+  pick('sketch', Object.keys(SKPRE).map(n => ({ id: n, name: n, icon: ic(n) })), SKT.pr || null, skPreset, 'Sketch presets'),
   pick('sketchsp', SKSP.map(n => ({ id: n, name: n })), SKT.sp, v => ((SKT.sp = v), ch(), optsUI()), 'Species'),
   fin(num('Gnarl', SKT, 'gn', 0, 2, 0.05)),
   fin(num('Fullness', SKT, 'fu', 0.3, 3, 0.05)),

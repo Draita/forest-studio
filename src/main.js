@@ -3231,7 +3231,7 @@ $('frame').addEventListener('dblclick', e => {
 export function select(o) {
  selT = -1;
  if (o !== sel) skSel = 0;
- if (o?.userData.p?.sk) Object.assign(SKT, { sp: o.userData.p.sk.sp, gn: o.userData.p.sk.gn, fu: o.userData.p.sk.fu, tw: o.userData.p.twigs, snow: o.userData.p.snow, seed: o.userData.p.seed });
+ if (o?.userData.p?.sk) Object.assign(SKT, { pr: o.userData.p.sk.pr ?? '', sp: o.userData.p.sk.sp, gn: o.userData.p.sk.gn, fu: o.userData.p.sk.fu, tw: o.userData.p.twigs, snow: o.userData.p.snow, seed: o.userData.p.seed });
  const pv = PLK.includes(sel?.userData?.kind);
  sel = o;
  o && mode === 'edit' && !tool && !(o === pcam && active === pcam) ? tc.attach(o) : tc.detach();
@@ -5036,7 +5036,7 @@ export function skApply() {
  }, 300);
 }
 export function skPreset(n) {
- const sk = SKPRE[n]();
+ const sk = { ...SKPRE[n](), pr: n };
  Object.assign(SKT, { pr: n, sp: sk.sp, gn: sk.gn, fu: sk.fu, tw: sk.tw ?? SKT.tw });
  const o = addObj('trees', skP(sk), near());
  select(o);
