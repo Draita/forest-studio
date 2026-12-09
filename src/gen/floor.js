@@ -49,10 +49,48 @@ const clean = g => { for (const a of Object.keys(g.attributes)) if (!['position'
 let TPL;
 const tpl = () => TPL ??= (() => {
  const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
- // moss cushion (~80 tris): a flattened, lumpy dome, darker at the foot, paler yellow-green on top
- const moss = [0, 1, 2].map(s => { const r = mul(s * 31 + 5), g = new THREE.IcosahedronGeometry(1, 1); g.deleteAttribute('uv'); g.deleteAttribute('normal'); const P = g.attributes.position;
-  for (let i = 0; i < P.count; i++) { const k = 1 + (Math.sin(P.getX(i) * 7.3 + s * 3) * Math.cos(P.getZ(i) * 6.1 - s) * .5 + (r() - .5)) * .12; P.setXYZ(i, P.getX(i) * k * (1 + s * .15), Math.max(-.1, P.getY(i)) * .45 * k, P.getZ(i) * k * (1.1 - s * .1)); }
-  const m = mergeVertices(g, 1e-4); m.computeVertexNormals(); return colorize(m, (p, n) => mix([.55, .72, .4], [.95, 1, .7], sstep(0, .4, p.y) * (.7 + .3 * Math.sin(p.x * 23 + p.z * 17))).map(v => v * (.8 + .2 * n.y))); });
+ // moss carpet patch (~110 tris, smooth indexed, normals from the true thin shape so instancing keeps them clean): an irregular soft-edged pad, 1 unit = radius, ~0.3 thick at the middle and sunk below the bark at the rim.
+ // s = 0 round, 1 and 2 elongated (strips); dark winter olive, tiny hue and value patchwork (no pale tops)
+ const moss = [0, 1, 2].map(s => {
+  const rr = mul(s * 31 + 5)
+  const nz = createNoise2D(mul(s * 17 + 3))
+  const nc = createNoise2D(mul(s * 29 + 11))
+  const SEG = 16
+  const RING = 4
+  const el = [1, 1.7, 2.6][s]
+  const pos = [0, .3, 0]
+  const idx = []
+  for (let k = 1; k <= RING; k++) {
+   for (let j = 0; j < SEG; j++) {
+    const th = j / SEG * 6.2832
+    const rho = k / RING
+    const edge = 1 + .22 * nz(Math.cos(th) * 1.2 + s * 5, Math.sin(th) * 1.2) + (rr() - .5) * .06 * rho
+    const x = Math.cos(th) * rho * edge * el
+    const z = Math.sin(th) * rho * edge
+    const y = .3 * (1 - rho ** 2.2) - .22 * rho ** 5 + .06 * nz(x * 3.1 + s * 7, z * 3.1) * (1 - rho)
+    pos.push(x, y, z)
+   }
+  }
+  for (let j = 0; j < SEG; j++) {
+   idx.push(0, 1 + (j + 1) % SEG, 1 + j)
+  }
+  for (let k = 1; k < RING; k++) {
+   for (let j = 0; j < SEG; j++) {
+    const a = 1 + (k - 1) * SEG + j
+    const b = 1 + (k - 1) * SEG + (j + 1) % SEG
+    idx.push(a, b, a + SEG, b, b + SEG, a + SEG)
+   }
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setIndex(idx)
+  g.computeVertexNormals()
+  return colorize(g, (p, n) => {
+   const t = sstep(-.5, .5, nc(p.x * 9 + s, p.z * 9))
+   const e = .8 + .2 * sstep(-.1, .25, p.y)
+   return mix([.042, .056, .019], [.1, .12, .034], t).map((v, i) => v * e * (i === 0 ? 1 + .12 * (1 - t) : 1))
+  })
+ })
  // mushroom cluster: 3-5 small caps on stems (stem pale, cap per instance tint via vertex colour), tiny (cap 1-3.5 cm)
  const mush = [0, 1, 2].map(s => { const r = mul(s * 17 + 3), parts = [], cap = [[.55, .38, .26], [.8, .55, .3], [.62, .6, .55]][s], n = 3 + (r() * 3 | 0);
   for (let i = 0; i < n; i++) { const R = .012 + r() * .024, H = .02 + r() * .05, x = (r() - .5) * .08, z = (r() - .5) * .08, lean = (r() - .5) * .3;
@@ -92,13 +130,24 @@ export function buildFloor(ctx) {
  const { R, stands, TR, amt, cam, ht, sd, out, wood } = ctx, T = tpl(), reach = ctx.reach ?? 60, rnd = mul(sd + 4321), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new V3(), pv = new V3(), nv = new V3(), hv = new V3();
  const IM = new Map(), LI = new Map(), add = (k, i, m, col) => { const g = T[k][i]; (IM.get(g) ?? IM.set(g, []).get(g)).push([m, col]); }, add2 = (v, m) => (LI.get(v) ?? LI.set(v, []).get(v)).push(m);
  const col = (r, a, b) => new THREE.Color().setRGB(a + (b - a) * r(), a + (b - a) * r() * .5 + .05, a + (b - a) * r() * .4);
+ const mossCol = r => { const v = .8 + r() * .35; return new THREE.Color(v, v * (.94 + r() * .1), v * (.88 + r() * .2)); }
  const mkTrans = (p, qq, s) => new M4().compose(p, qq, sc.setScalar(s));
  // surface point sampler on a placed log/stump scan mesh: random vertex, world position + normal
  const surf = (g, p0, qq, s, f) => { const P = g.attributes.position, N = g.attributes.normal, i = rnd() * P.count | 0; pv.fromBufferAttribute(P, i).multiplyScalar(s).applyQuaternion(qq).add(p0); nv.fromBufferAttribute(N, i).applyQuaternion(qq); if (pv.y > ht(pv.x, pv.z) + .03) f(pv, nv); };
- const decorate = (v, p0, qq, s, rot) => { const g = v.G.g.scan, uu = amt.un, L = v.L * s;
-  for (let n = 0, t = 0, N = Math.round(L * (rot ? 9 : 5) * uu) + 1; n < N && t < N * 12; t++) surf(g, p0, qq, s, (p, nn) => { if (rnd() > sstep(-.1, .6, -nn.z) * (1 - sstep(.5, .9, nn.y))) return; n++;
-   const y = nv.clone(), x = new V3().crossVectors(y, Math.abs(y.y) < .95 ? Y : new V3(1, 0, 0)).normalize(), z = new V3().crossVectors(x, y), m = bas(x, y, z).multiply(new M4().makeRotationY(rnd() * 6.283)), r = (.06 + rnd() * .12) * Math.sqrt(s) * (rot ? 1.3 : 1);
-   m.scale(sc.set(r * (1 + rnd() * .5), r * (.6 + rnd() * .6), r)).setPosition(p.clone().addScaledVector(y, -.01)); add('moss', rnd() * 3 | 0, m, col(rnd, .55, .85)); });
+ const decorate = (v, p0, qq, s, rot, sn) => { const g = v.G.g.scan, uu = amt.un, L = v.L * s;
+  for (let n = 0, t = 0, N = Math.round(L * (rot ? 14 : 10) * uu * (1 - .35 * sn)) + 1; n < N && t < N * 12; t++) {
+   surf(g, p0, qq, s, (p, nn) => {
+    if (rnd() > sstep(-.1, .6, -nn.z) * (1 - sstep(.45, .8, nn.y))) return
+    n++
+    const y = nv.clone()
+    const x = new V3().crossVectors(y, Math.abs(y.y) < .95 ? Y : new V3(1, 0, 0)).normalize()
+    const z = new V3().crossVectors(x, y)
+    const m = bas(x, y, z).multiply(new M4().makeRotationY(rot ? rnd() * 6.283 : (rnd() - .5) * .8))
+    const r = (.035 + rnd() * .05) * Math.sqrt(s) * (rot ? 1.3 : 1)
+    m.scale(sc.setScalar(r)).setPosition(p.clone().addScaledVector(y, -.012))
+    add('moss', rnd() * 3 | 0, m, mossCol(rnd))
+   })
+  }
   for (let n = 0, t = 0, N = Math.floor(rnd() * (1.2 + L * (rot ? .9 : .4)) * uu * (rot ? 2 : 1)); n < N && t < N * 20; t++) surf(g, p0, qq, s, (p, nn) => { if (nn.y > .55 || nn.y < -.3 || Math.hypot(nn.x, nn.z) < .5) return; n++;
    hv.set(nn.x, 0, nn.z).normalize(); const m = bas(hv.clone(), Y, new V3().crossVectors(hv, Y)).setPosition(p.clone().addScaledVector(hv, -.012)), r = Math.sqrt(s) * (.7 + rnd() * .8); m.scale(sc.set(r, r, r)); add('brk', rnd() * 2 | 0, m, new THREE.Color().setScalar(.8 + rnd() * .25)); }); };
  // ---- logs fall away from a stand, stumps stand in it and at its edge
@@ -110,19 +159,19 @@ export function buildFloor(ctx) {
    const x = t[0] + dx * D, z = t[1] + dz * D; if (R.dens('log', x, z) < r()) continue; const pts = [-.5, -.25, 0, .25, .5].map(f => [x + dx * L * f, z + dz * L * f]); if (pts.some(p => R.near(...p) < .12 || (R.slope(...p) > .8))) continue;
    const rad = .35 + .25 * s; if (!pts.every(p => R.free(p[0], p[1], rad))) continue; pts.forEach(p => R.take(p[0], p[1], rad));
    const h0 = ht(pts[0][0], pts[0][1]), h1 = ht(pts[4][0], pts[4][1]), hm = Math.max(ht(x, z), ht(pts[1][0], pts[1][1]), ht(pts[3][0], pts[3][1])), chord = (h0 + h1) / 2, phi = clamp(Math.atan2(h1 - h0, L), -.35, .35);
-   q.setFromEuler(e.set(0, -away, phi)); const p0 = new V3(x, chord + .5 * Math.max(0, hm - chord) - .03, z); add2(v, mkTrans(p0, q, s)); decorate(v, p0, q.clone(), s, false); break;
+   q.setFromEuler(e.set(0, -away, phi)); const p0 = new V3(x, chord + .5 * Math.max(0, hm - chord) - .03, z); add2(v, mkTrans(p0, q, s)); decorate(v, p0, q.clone(), s, false, st.sn ?? .5); break;
   }
   for (let i = 0, N = Math.min(8, Math.floor(amt.un * (.15 + n / 30) + r())); i < N; i++) for (let tr = 0; tr < 6; tr++) {
    const t = pick(r() < .5), a = r() * 6.283, s = clamp(mh / 14, .55, 1.7) * (.8 + r() * .5), D = trunkR(t) + .9 + r() * (1.5 + t[3] * .15), x = t[0] + Math.cos(a) * D, z = t[1] + Math.sin(a) * D;
    if (R.dens('stump', x, z) < r() || R.near(x, z) < .5 * s || !R.put(x, z, .4 + .3 * s)) continue;
-   const vi = r() * NV.stump | 0, v = V.get('stump', vi); q.setFromAxisAngle(Y, r() * 6.283); const p0 = new V3(x, ht(x, z) - .02, z); add2(v, mkTrans(p0, q, s)); decorate(v, p0, q.clone(), s, r() < .5); break;
+   const vi = r() * NV.stump | 0, v = V.get('stump', vi); q.setFromAxisAngle(Y, r() * 6.283); const p0 = new V3(x, ht(x, z) - .02, z); add2(v, mkTrans(p0, q, s)); decorate(v, p0, q.clone(), s, r() < .5, st.sn ?? .5); break;
   }
  }
  // ---- trunk bases within reach: moss cushions on the north side (-z, away from the sun in the northern forest), small mushrooms
  for (const t of TR) {
   const dx = t[0] - cam.x, dz = t[1] - cam.z; if (dx * dx + dz * dz > reach * reach || t[3] < 3) continue; const r = mul((t[0] * 7919 | 0) ^ (t[1] * 104729 | 0) ^ sd), rt = trunkR(t), sz = Math.min(1.6, t[3] / 12);
-  for (let i = 0, N = Math.floor(amt.un * (.6 + r() * 1.4) + r() * .5); i < N; i++) { const a = -1.5708 + (r() + r() - 1) * 1.1, D = rt * (1.1 + r() * .5), x = t[0] + Math.cos(a) * D, z = t[1] + Math.sin(a) * D, rr = (.07 + r() * .12) * (.5 + sz * .6);
-   if (r() > R.dens('moss', x, z) * 1.6 || !R.put(x, z, rr * 1.2)) continue; const m = bas(new V3(1, 0, 0), Y, new V3(0, 0, 1)).multiply(new M4().makeRotationY(r() * 6.283)); m.scale(sc.set(rr * (1 + r() * .6), rr * (.7 + r() * .8), rr)).setPosition(x, ht(x, z) - .005, z); add('moss', r() * 3 | 0, m, col(r, .5, .85)); }
+  for (let i = 0, N = Math.floor(amt.un * (.6 + r() * 1.4) + r() * .5); i < N; i++) { const a = -1.5708 + (r() + r() - 1) * 1.1, D = rt * (1.1 + r() * .5), x = t[0] + Math.cos(a) * D, z = t[1] + Math.sin(a) * D, rr = (.04 + r() * .06) * (.5 + sz * .6);
+   if (r() > R.dens('moss', x, z) * 1.6 || !R.put(x, z, rr * 1.2)) continue; const m = bas(new V3(1, 0, 0), Y, new V3(0, 0, 1)).multiply(new M4().makeRotationY(r() * 6.283)); m.scale(sc.setScalar(rr)).setPosition(x, ht(x, z) - .01, z); add('moss', r() * 3 | 0, m, mossCol(r)); }
   for (let i = 0, N = Math.floor(amt.pl * (.25 + r() * .5) + r() * .3); i < N; i++) { const a = -1.5708 + (r() + r() - 1) * 1.9, D = rt + .12 + r() * .9 * sz, x = t[0] + Math.cos(a) * D, z = t[1] + Math.sin(a) * D;
    if (r() > R.dens('mush', x, z) * 1.4 || !R.put(x, z, .18)) continue; const m = new M4().makeRotationY(r() * 6.283).setPosition(x, ht(x, z) - .005, z); m.scale(sc.set(1, 1, 1).multiplyScalar(.7 + r() * .7)); m.setPosition(x, ht(x, z) - .005, z); add('mush', r() * 3 | 0, m, new THREE.Color().setScalar(.85 + r() * .15)); }
  }
