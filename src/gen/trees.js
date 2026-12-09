@@ -393,16 +393,7 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0) {
   }
   b.setAttribute('color', new THREE.BufferAttribute(c, 3));
   let t = raw.t?.clone(); if (t) { const tn = t.attributes.normal, tp = t.attributes.position, tY = raw.b.boundingBox.max.y || 1, tc = new Float32Array(tn.count * 3); for (let i = 0; i < tn.count; i++) { const f = 1 + .15 * sstep(.45, .95, Math.abs(tn.getY(i))) * sstep(.2, .9, tp.getY(i) / tY) * Math.min(1, snow * 1.4) * j(.5, 1); const tn0 = TWIG[sp]?.tint ?? [.74, .76, .86]; tc.set(tn0.map(x => x * f), i * 3); } t.setAttribute('color', new THREE.BufferAttribute(tc, 3)); } // cool purplish grey (winter twigs, not olive leaf mass; value ~ wet bark), light frost on flat, exposed upper sprays (<= x1.15: crowns stay darker than the fog)
-  let l = raw.l; if (l?.attributes.lf) { l = l.clone(); const F = l.attributes.lf, lc = new Float32Array(F.count * 3); for (let i = 0; i < F.count; i++) { const c = F.getX(i), tp = F.getY(i), z = F.getZ(i), v = (.22 + 1.4 * c ** 1.6) * (.8 + .4 * z), br = sstep(.6, .3, c) * (.3 + .7 * ((z * 7.31) % 1)); lc.set([v * (1 + .3 * tp + .5 * br), v * (1 + .22 * tp + .05 * br), v * (1 - .05 * tp - .25 * br + (z < .25 ? .1 : 0))].map(x => Math.min(1.2, x)), i * 3); /* interior AO, older inner sprays browner, a few bluer */ } l.setAttribute('color', new THREE.BufferAttribute(lc, 3)); }
-  let ls, sc; if (l?.attributes.sn && snow > .05 && l.attributes.position.count % (l.userData.cardV ?? 4) === 0) {
-   const Q = l.userData.cardV ?? 4, QI = Q === 6 ? CARDI : [0, 1, 2, 0, 2, 3], A = l.attributes, pk = [[], []], cp = [], cu = [], quads = n => [...Array(n)].flatMap((_, j) => QI.map(i => j * Q + i));
-   for (let k = 0; k < A.position.count / Q; k++) { const m = A.sn.getX(k * Q) * snow * (2.1 - .9 * sstep(.5, 1, snow)), h = Math.abs(Math.sin(k * 12.9898) * 43758.5453) % 1; pk[+(m > h)].push(k);
-    if (m > h + .25) { const P = A.position, i0 = k * Q, e = [0, 1, 2].map(c => P.getComponent(i0 + 1, c) - P.getComponent(i0, c)), f = [0, 1, 2].map(c => P.getComponent(i0 + Q - 1, c) - P.getComponent(i0, c)), cn = nrm3(cross3(e, f)), lo = .012 * Math.sign(cn[1] || 1); // lifted along the card's face normal to its up side: straight up left ~6 mm on steep cards
-    for (let q = 0; q < Q; q++) { const i = k * Q + q; cp.push(P.getX(i) + cn[0] * lo, P.getY(i) + cn[1] * lo, P.getZ(i) + cn[2] * lo); cu.push(A.uv.getX(i), A.uv.getY(i)); } } }
-   const sub = ks => { const g = new THREE.BufferGeometry(); for (const n in A) { const a = A[n], s = a.itemSize * Q, o = new Float32Array(ks.length * s); ks.forEach((k, j) => o.set(a.array.subarray(k * s, k * s + s), j * s)); g.setAttribute(n, new THREE.BufferAttribute(o, a.itemSize)); } g.setIndex(quads(ks.length)); g.userData.cardV = Q; return g; };
-   if (pk[1].length && pk[0].length) { ls = sub(pk[1]); l = sub(pk[0]); }
-   if (cp.length) { sc = new THREE.BufferGeometry(); sc.setAttribute('position', new THREE.Float32BufferAttribute(cp, 3)); sc.setAttribute('uv', new THREE.Float32BufferAttribute(cu, 2)); sc.setIndex(quads(cp.length / 3 / Q)); sc.computeVertexNormals(); sc.userData.cardV = Q; }
-  }
+  let l = raw.l; if (l?.attributes.lf) { l = l.clone(); const F = l.attributes.lf, lc = new Float32Array(F.count * 3); for (let i = 0; i < F.count; i++) { const c = F.getX(i), tp = F.getY(i), z = F.getZ(i), v = (.22 + 1.4 * c ** 1.6) * (.8 + .4 * z), br = sstep(.6, .3, c) * (.3 + .7 * ((z * 7.31) % 1)); lc.set([v * (.95 + .12 * tp + .5 * br), v * (1.08 + .1 * tp + .05 * br), v * (.95 - .05 * tp - .25 * br + (z < .25 ? .1 : 0))].map(x => Math.min(1.15, x)), i * 3); /* interior AO, older inner sprays browner, a few bluer */ } l.setAttribute('color', new THREE.BufferAttribute(lc, 3)); }
   // snow ridges: a lumpy crescent along the top of trunk and limbs (level <= 2), thickest on level stretches, thinning out where the branch steepens, merging into the bark at its edges
   let sg; if (snow > .05 && raw.cl.length) {
    const SV = [], SI = [], SU = [], NA = sp === 'Pine' ? 7 : 5;
@@ -426,17 +417,30 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0) {
    const WX = Math.cos(WIND), WZ = Math.sin(WIND), BP = (raw.lumps ?? []).filter(b => !b.sp).flat().sort((a, b) => a[1] - b[1]), shf = (x, y, z) => { let lo = 0, hi = BP.length, m = 0; while (lo < hi) { const md = lo + hi >> 1; BP[md][1] <= y + .05 ? lo = md + 1 : hi = md; } for (let i = lo; i < BP.length && BP[i][1] < y + 3.5; i++) { const q = BP[i]; m = Math.max(m, (1 - Math.hypot(q[0] - x, q[2] - z) / q[6]) * (1 - (q[1] - y) / 4)); } return m; }; // shelter: boughs up to 3.5 m above
    // bough pillows (Norway spruce after snowfall): a thick rounded pillow on the top of each bough, heavier on its outer half, rolling over the sides and slumping over the tip in heavy
    // snow, pinching into separate clumps in light snow; small clumps on the side shoots. ov: overhang share, grows with the snow
-   const ov = sstep(.3, 1, snow), PL = [], fillU = () => { while (SU.length / 2 < SV.length / 3) { const i = SU.length / 2; SU.push(SV[i * 3] * TS, SV[i * 3 + 2] * TS); } };
-   for (const bs of raw.lumps ?? []) { const sp1 = bs.sp, s1 = sp1 && shf(...bs[2]), n = bs.length, RG = []; let any = 0;
+   const ov = .3 + .5 * snow, PL = [], fillU = () => { while (SU.length / 2 < SV.length / 3) { const i = SU.length / 2; SU.push(SV[i * 3] * TS, SV[i * 3 + 2] * TS); } };
+   // shelf snow (spruce after a fall, as photographed): one continuous rounded pillow along the top of each exposed, near-level bough, thickest over the outer two thirds of its spray shelf;
+   // none where another whorl lies right above, thin on the steep boughs and the narrow top whorls; no side-shoot clumps (those read as floating chips)
+   const tH = raw.b.boundingBox.max.y || 1
+   for (const bs of raw.lumps ?? []) {
+    if (bs.sp) continue
+    const n = bs.length, RG = []
+    let any = 0
     bs.forEach(([x, y, z, dx, dy, dz, w, t, dr, rr], i) => {
-     const sh = sp1 ? s1 : shf(x, y, z), wv = .8 + .4 * Math.max(0, (x * WX + z * WZ) / (Math.hypot(x, z) || 1)), cl = ln(x * 1.7 + 3, y * 1.7, z * 1.7 - 2);
-     const k = (i && i < n - 1) * snow * wv * Math.max(0, 1 - sh * 1.15) * sstep(.8, .4, Math.abs(dy)) * (sp1 ? Math.sin(i / (n - 1) * 3.1416) : sstep(0, .1, t) * (.4 + .6 * sstep(.15, .6, t)) * sstep(1, .8 + .12 * ov, t) * sstep(-.25 - .3 * ov, .15, cl) * (.7 + .5 * (cl * .5 + .5)));
-     const W = k * (sp1 ? rr * 2 + w * .4 : rr * 1.5 + w * (.17 + .1 * ov) * sstep(.12, .4, t)) * (sp1 ? sstep(-.15, .35, ln(x * 7 + 5, y * 7, z * 7 + 2)) : 1) * sstep(-.05 - .4 * ov, .45 - .2 * ov, ln(x * 5.5 + 11, y * 5.5, z * 5.5 - 3)); // pinches into separate clumps with bare gaps; heavy snow closes them
-     const lf = sp1 ? .015 : .02 + .03 * Math.min(1, w);
-     any ||= W > .004;
-     RG.push([x, y + rr * .4 + lf - (sp1 ? 0 : .06 * ov * sstep(.75, 1, t)), z, [dx, dy, dz], W, Math.min((sp1 ? .04 : .1) * (.5 + 1.5 * snow * snow), W * (.7 + .9 * snow)), lf]); // sits on the spray layer, fills down to the limb; the tip end sags
-    });
-    if (any) PL.push([RG, sp1]);
+     const sh = shf(x, y, z)
+     const wv = .8 + .4 * Math.max(0, (x * WX + z * WZ) / (Math.hypot(x, z) || 1))
+     const cl = ln(x * 1.7 + 3, y * 1.7, z * 1.7 - 2)
+     const top = sstep(.8, .97, y / tH)
+     const ex = (1 - sh * 1.1) * sstep(.8, .4, Math.abs(dy)) * wv
+     const pr = sstep(.1, .4, ex * (.45 + .55 * snow) * (.4 + .6 * sstep(.05, .5, t)))
+     const tp = sstep(0, .08, t) * sstep(1.01, .92, t) * (.5 + .5 * sstep(.08, .55, t))
+     let W = pr * tp * w * (.36 + .3 * snow) * (.88 + .22 * cl) * (1 - .45 * top)
+     W *= sstep(.03, .09, W)
+     const lf = .02 + .03 * Math.min(1, w)
+     const Hh = Math.min(.2 * snow * (.6 + .4 * pr), W * .7) * (.9 + .2 * cl)
+     any ||= W > .004
+     RG.push([x, y + rr * .4 + lf - (.03 + .07 * snow) * sstep(.6, 1, t), z, [dx, dy, dz], W, Hh, lf])
+    })
+    if (any) PL.push([RG, 0])
    }
    fillU();
    const AN = [[0, .7, 1.57, 2.44, 3.14, 4.1, 4.71, 5.33], [0, 1.05, 2.1, 3.14, 4.19, 5.24], [0, 1.05, 2.1, 3.14, 4.71], [0, 1.57, 3.14, 4.71]], nz = (x, y, z, cx, cy) => ln(x * 9 + cx * 2, y * 9 + cy * 2, z * 9), LO = [1, 2].map(() => ({ P: [], I: [], U: [] }));
@@ -453,13 +457,7 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0) {
    const mk = (P, I, U) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals(); return g; };
    if (SI.length) { sg = mk(SV, SI, SU); if (PL.length) sg.userData.lo = LO.map(o => mk(o.P, o.I, o.U)); } // lo: editor LOD 1/2 pillows
   }
-  let ts; if (t && snow > .05 && !t.index.array.some((x, q) => (x >> 2) !== (t.index.array[q - q % 6] >> 2))) { // snow-crusted sprays: upper, sky-facing cards (their up side carries the baked rim) get the snowy atlas, a varying share by height and exposure; the rest stay plain
-   const P = t.attributes.position, Nn = t.attributes.normal, tY = raw.b.boundingBox.max.y || 1, pk = [[], []];
-   for (let q = 0; q < P.count / 4; q++) { const y = P.getY(q * 4) / tY, ny = Nn.getY(q * 4), hq = Math.abs(Math.sin(q * 78.233 + seed) * 43758.5453) % 1; pk[+(snow * 1.5 * (.35 + .65 * sstep(.15, .85, y)) * (.55 + .45 * ny) > hq)].push(q); }
-   const sub = ks => { const g = new THREE.BufferGeometry(); for (const nm in t.attributes) { const a = t.attributes[nm], z = a.itemSize * 4, o = new Float32Array(ks.length * z); ks.forEach((q, i) => o.set(a.array.subarray(q * z, q * z + z), i * z)); g.setAttribute(nm, new THREE.BufferAttribute(o, a.itemSize)); } g.setIndex([...Array(ks.length)].flatMap((_, i) => [0, 1, 2, 0, 2, 3].map(e => i * 4 + e))); g.userData.cardV = 4; return g; };
-   if (pk[1].length && pk[0].length) { ts = sub(pk[1]); t = sub(pk[0]); } else if (pk[1].length) { ts = t; t = null; }
-  }
-  v = { ...raw, b, t, ts, s: sg, l, ls, sc }; treeCache.set(k, v);
+  v = { ...raw, b, t, s: sg, l }; treeCache.set(k, v);
  }
  return v;
 }
