@@ -1,5 +1,7 @@
 import { ui } from './ui/bridge.svelte.js';
-import { S, pcam, ctlC, objs, fogVis2m, AIR, natSync, autosave, tool, curTool, endTool, clampS, del, addObj, build, buildTerrain, applyFog, applySky, applySun, applyRender, applyArt, buildSnow, applyCam, layout, dirty, sync, outline, renderShots, select, sel, setTool } from './main.js';
+import { fogVis2m, AIR, natSync, autosave, tool, curTool, endTool, del, addObj, build, buildTerrain, applyFog, applySky, applySun, applyRender, applyArt, buildSnow, applyCam, layout, dirty, sync, outline, renderShots, select, sel, setTool } from './main.js';
+import { pcam, ctlC, objs } from './view.js';
+import { S, clampS } from './state.js';
 
 // ---------- undo / redo: JSON snapshots, restored by diff so only changed objects rebuild ----------
 export let hist = [],

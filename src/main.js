@@ -6,10 +6,9 @@ import Status from './ui/Status.svelte';
 import SavePoints from './ui/SavePoints.svelte';
 import Timeline from './ui/Timeline.svelte';
 import { dock } from './ui/dock.js';
-import { anim, animDef, camAt } from './anim.js';
+import { anim, camAt } from './anim.js';
 import * as SP from './lib/saves.js';
 import * as THREE from 'three/webgpu';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {
  pass as scenePass,
  mrt,
@@ -37,7 +36,6 @@ import {
 } from 'three/tsl';
 import { diffuseColor as tDiff, normalWorld as tNW, max as tMax, dot as tDot } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
-import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -55,7 +53,6 @@ import { FogVolumeMaterial } from 'gpt/materials/surface/FogVolumeMaterial.js';
 import { PhysicalCamera } from 'gpt/objects/PhysicalCamera.js';
 import 'gpt/webgpu/shims/PhysicalCameraShim.js'; // ray generation with depth of field (not pulled in by the direct WebGPUPathTracer import)
 import { wgslTagFn, rayStruct } from 'three-mesh-bvh/webgpu';
-import { GradientEquirectTexture } from 'gpt/textures/GradientEquirectTexture.js';
 import GUI from 'lil-gui';
 import { createNoise2D, createNoise3D, createNoise4D } from 'simplex-noise';
 import { D2R, mul, sstep } from './lib/util.js';
@@ -72,32 +69,14 @@ import { WIND } from './gen/trees.js';
 import { lodC } from './gen/lod.js';
 import { PRINT, printAtlas, litterAtlas, fernGeo, brambleGeo, spruceGeo } from './gen/life.js';
 import { undo, commit, realism, resetHist, hi, hovS, undoPane } from './history.js';
+import { S, tameP, DEF, clampS, grainMin, OLIM, LIM, ART } from './state.js';
+import { $, boot, fail, busy, paint, bootDone } from './ui/boot.js';
+import { ecam, pcam, ctlE, ctlC, renderer, scene, objs, tcam, sky, sun, canvas, sL, sR, tc, ctlT, overlay, camProxy, camHelper } from './view.js';
 
-const $ = id => document.getElementById(id);
-// loading overlay (inline in index.html so it shows before any JS): boot(step) shows it, bootDone() fades it once the next frames are drawn
-const boot = t => {
-  $('boot').classList.remove('off');
-  $('bootT').textContent = t;
- },
- paint = () =>
-  new Promise(r => {
-   requestAnimationFrame(() => setTimeout(r));
-   setTimeout(r, 100);
-  }); // (the timeout: background tabs get no frames)
-const bootDone = () => requestAnimationFrame(() => requestAnimationFrame(() => $('boot').classList.add('off', 'busy')));
 let sceneName = 'Return Home',
  lastSaved = '',
  saveT = 0,
  thumbCb = null; // autosave state (see the save points section at the end)
-const busy = async (t, f) => {
- boot(t);
- await paint();
- try {
-  f();
- } finally {
-  bootDone();
- }
-};
 // Gaussian pixel filter: the tracer jitters each camera ray uniformly inside its pixel (a box filter: hard, digitally sharp twig and needle edges);
 // remap that jitter to a Gaussian of sigma PXF px (truncated at 3 sigma), the soft edge response of a real sensor + lens
 const PXF = tUni(0.5),
@@ -113,203 +92,10 @@ PhysicalCamera.prototype.getCameraRayFn = function () {
  }`;
  return h;
 };
-const fail = t => {
- $('msgT').innerHTML = t + '<p style="text-align:right;margin:14px 0 0"><button>OK</button></p>';
- $('msgT').querySelector('button').onclick = () => ($('msg').style.display = 'none');
- $('msg').style.display = 'grid';
-};
-addEventListener('error', e => fail('Something broke: ' + e.message));
-addEventListener('unhandledrejection', e => fail('Something broke: ' + (e.reason?.message || e.reason)));
-if (!navigator.gpu) fail('<b>WebGPU is needed.</b><br>Open this in a recent Chrome or Edge on desktop.');
 
-// ---------- settings ----------
-const ART = {
- 'Overcast photo': {
-  mono: 0,
-  sepia: 0,
-  contrast: 1.05,
-  bright: 1.03,
-  lift: 0.07,
-  liftTint: '#9fbbe3',
-  tint: '#f3e4cf',
-  tintAmt: 0.07,
-  paper: 0,
-  grain: 0.22,
-  vignette: 0.22,
-  soft: 0.3,
-  ca: 0.6
- },
- 'Return Home': { mono: 1, sepia: 0.22, contrast: 1.12, bright: 1.04, lift: 0.07, tint: '#c7b59b', tintAmt: 0.22, paper: 0, grain: 0, vignette: 0 },
- 'Snowfall Silver': { mono: 1, sepia: 0, contrast: 1.04, bright: 1.07, lift: 0.1, tint: '#a9b5bd', tintAmt: 0.15, paper: 0, grain: 0, vignette: 0 },
- 'Etching': { mono: 1, sepia: 0.08, contrast: 1.6, bright: 1.02, lift: 0.03, tint: '#9a8c74', tintAmt: 0.18, paper: 0, grain: 0, vignette: 0 },
- 'Foggy Field': { mono: 0.85, sepia: 0.2, contrast: 0.9, bright: 0.96, lift: 0.12, tint: '#6d7666', tintAmt: 0.3, paper: 0, grain: 0, vignette: 0 },
- 'Colour film': { mono: 0, sepia: 0.06, contrast: 1.06, bright: 1.02, lift: 0.04, tint: '#ffffff', tintAmt: 0, paper: 0, grain: 0, vignette: 0 },
- 'Clean': { mono: 0, sepia: 0, contrast: 1, bright: 1, lift: 0, tint: '#ffffff', tintAmt: 0, paper: 0, grain: 0, vignette: 0 }
-};
-const DEF = () => ({
- terrain: {
-  hills: 1.5,
-  drifts: 0.8,
-  tex: 1,
-  scale: 0.01,
-  seed: 3,
-  lake: false,
-  lakeX: 0,
-  lakeZ: -50,
-  lakeR: 42,
-  mirror: 0.7,
-  ripples: 0.25,
-  ice: 0.5,
-  reeds: 150,
-  sculpt: '',
-  water: '',
-  frozen: '',
-  stream: false,
-  streamN: 1
- },
- sky: { top: '#dde4ea', bottom: '#f6f3ec', exponent: 1.5, intensity: 1 },
- sun: { elev: 18, azim: 210, intensity: 0.35, color: '#fff3e2' },
- fog: { on: true, density: 0.013, color: '#e3e8ee', glow: 1.7, height: 70, aniso: 0.6, falloff: 0.7, pockets: 8 },
- snowfall: { on: false, count: 8000, size: 0.006, area: 45, streak: 0.15, wind: 10, blow: false, drift: false, gust: 0.5 },
- cam: { focal: 50, fStop: 8, focus: 15, af: true, blades: 6, aspect: '4:5', walk: false, eye: 1.6 },
- render: {
-  samples: 256,
-  bounces: 4,
-  fogBounces: 2,
-  res: 1,
-  exposure: 1.6,
-  tone: 'AgX',
-  speed: 50,
-  denoise: true,
-  noise: 0,
-  outW: 0,
-  outH: 0,
-  lod: true,
-  draft: false,
-  edAO: true,
-  live: false,
-  filter: 0.5
- },
- art: { preset: 'Overcast photo', inEditor: false, ...ART['Overcast photo'] },
- nature: {
-  amount: 1,
-  tracks: true,
-  trackN: 3,
-  under: true,
-  underAmt: 0.8,
-  plants: true,
-  plantAmt: 1,
-  floor: true,
-  wind: true,
-  windAmt: 0.7,
-  rime: 0.5,
-  reroll: 0
- }, // automatic life layer (see "nature details")
- shots: [],
- anim: animDef() // timeline: fps, duration, scene time and camera keys (see anim.js)
-});
-// plausible ranges for a misty winter photo, [min, max]: the sliders use them, old saves and presets are clamped into them on load
-const LIM = {
- terrain: { hills: [0, 12], drifts: [0, 1.5], tex: [0.3, 1.3], scale: [0.004, 0.02], mirror: [0.3, 1], ripples: [0, 0.8], reeds: [0, 400], streamN: [1, 4] },
- sky: { exponent: [0.6, 3], intensity: [0.4, 2] },
- sun: { elev: [-4, 40], intensity: [0, 2] },
- fog: { density: [0.002, 0.06], falloff: [0, 1], glow: [0.6, 2.2], height: [10, 150], aniso: [0.2, 0.85], pockets: [0, 12] },
- snowfall: { count: [500, 15000], size: [0.003, 0.015], area: [10, 100], streak: [0, 0.6], gust: [0, 1] },
- cam: { focal: [14, 300], fStop: [1.4, 22], eye: [0.5, 2], blades: [5, 9] },
- render: { bounces: [2, 12], fogBounces: [1, 6], filter: [0.3, 1], exposure: [0.4, 6.4] },
- art: { sepia: [0, 0.4], contrast: [0.8, 1.6], bright: [0.8, 1.25], lift: [0, 0.15], tintAmt: [0, 0.4], grain: [0, 0.5], vignette: [0, 0.6] }
-};
-LIM.nature = { amount: [0, 1], trackN: [0, 8], underAmt: [0, 1], plantAmt: [0, 2], windAmt: [0, 1], rime: [0, 1] };
-// colour pickers stay free, but the colour used is pulled toward its own grey past a chroma cap [cap, hue band °, cap outside the band]: tints, not neon
-const CH = {
- sky: { top: [0.2, 180, 240, 0.08], bottom: [0.2, 180, 240, 0.08] },
- sun: { color: [0.4, 15, 60, 0.06] },
- fog: { color: [0.1] },
- art: { tint: [0.3] }
-};
-const OLIM = {
-  trees: { scale: [0.1, 1.6], vary: [0, 0.6], lean: [0, 12], twigs: [0.6, 2] },
-  group: { scale: [0.85, 1.15] },
-  scatter: { scale: [0.3, 2] },
-  prop: { scale: [0.5, 1.6] },
-  trail: { stride: [0.3, 1], wander: [0, 0.6] },
-  birds: { count: [1, 150], spread: [2, 300], alt: [5, 300], t: [0, 300], follow: [0, 1], pace: [0.5, 2] },
-  fence: { height: [0.6, 2], spacing: [1.5, 6] }
- },
- OCH = { trees: { bark: [0.25], leaf: [0.35] }, scatter: { color: [0.25] }, trail: { color: [0.12] } };
-const tame = (hex, c, h0 = 0, h1 = 360, c2 = c) => {
- if (typeof hex !== 'string') return hex;
- const C = new THREE.Color(hex),
-  v = C.getRGB({}, THREE.SRGBColorSpace),
-  h = C.getHSL({}, THREE.SRGBColorSpace).h * 360,
-  m = h >= h0 && h <= h1 ? c : c2,
-  ch = Math.max(v.r, v.g, v.b) - Math.min(v.r, v.g, v.b);
- if (ch <= m) return hex;
- const y = v.r * 0.2126 + v.g * 0.7152 + v.b * 0.0722,
-  k = m / ch;
- return '#' + C.setRGB(...[v.r, v.g, v.b].map(x => y + (x - y) * k), THREE.SRGBColorSpace).getHexString();
-};
-const clampTo = (o, L, C, lo = {}) => {
- for (const p in L) if (typeof o[p] === 'number') o[p] = Math.min(L[p][1], Math.max(lo[p] ?? L[p][0], o[p]));
- for (const p in C) if (o[p] != null) o[p] = tame(o[p], ...C[p]);
-};
-const grainMin = () => 0; // grain can go to 0 on every look
-export const clampS = (...ks) => ks.forEach(k => S[k] && clampTo(S[k], LIM[k] ?? {}, CH[k] ?? {}, k === 'art' ? { grain: grainMin() } : {}));
-const tameP = (kind, p) => clampTo(p, OLIM[kind] ?? {}, OCH[kind] ?? {});
-export let S = DEF(),
- noise,
+let noise,
  grainC = null;
 
-// ---------- renderer / scenes ----------
-const canvas = $('c'),
- AL = (await navigator.gpu?.requestAdapter())?.limits,
- renderer = new THREE.WebGPURenderer({
-  canvas,
-  logarithmicDepthBuffer: true,
-  trackTimestamp: true,
-  requiredLimits: AL && { maxStorageBufferBindingSize: AL.maxStorageBufferBindingSize, maxBufferSize: AL.maxBufferSize }
- }); // the tracer packs all scene geometry into storage buffers, past the 128 MB default
-boot('Starting WebGPU…');
-await renderer.init();
-renderer.backend?.device?.lost?.then(i => {
- if (i.reason === 'destroyed') return;
- renderer.setAnimationLoop(null);
- fail('The GPU connection was lost' + (i.message ? ': ' + i.message : '') + '. Your scene is autosaved: reload the page to continue.');
-});
-renderer.shadowMap.enabled = true;
-renderer.autoClear = false;
-export const scene = new THREE.Scene(),
- overlay = new THREE.Scene(),
- objs = new THREE.Group();
-scene.add(objs);
-const sky = new GradientEquirectTexture(256);
-sky.mapping = THREE.EquirectangularReflectionMapping;
-scene.background = scene.environment = sky;
-const sun = new THREE.DirectionalLight();
-sun.castShadow = true;
-Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, far: 600 });
-sun.shadow.mapSize.set(4096, 4096);
-sun.shadow.bias = -0.0005;
-sun.shadow.normalBias = 0.03;
-sun.shadow.radius = 3;
-scene.add(sun, sun.target);
-const ecam = new THREE.PerspectiveCamera(50, 1, 0.5, 3000);
-ecam.position.set(30, 22, 40);
-export const pcam = new PhysicalCamera(50, 1, 0.05, 3000);
-scene.add(pcam);
-const camProxy = new THREE.PerspectiveCamera(50, 1, 0.3, 6),
- camHelper = new THREE.CameraHelper(camProxy);
-overlay.add(camHelper);
-// top view: orthographic, north (-z) up; up = -z keeps OrbitControls off its pole
-const tcam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 1500);
-tcam.up.set(0, 0, -1);
-tcam.position.set(0, 600, -20);
-// pointer surfaces over the canvas: one per viewport, so controls and picking get the right camera and rect
-const sL = $('sL'),
- sR = $('sR');
-export const ctlE = new OrbitControls(ecam, sL),
- ctlC = new OrbitControls(pcam, sL),
- ctlT = new OrbitControls(tcam, sL);
 if (location.hash === '#dev')
  window.fs = {
   ecam,
@@ -339,14 +125,6 @@ if (location.hash === '#dev')
   },
   lod: () => ({ lodF, lodKey, lodP, active: active.type, VP })
  }; // inspection hook for close-up checks
-ctlE.target.set(0, 2, -20);
-ctlT.target.set(0, 0, -20);
-Object.assign(ctlT, { enableRotate: false, screenSpacePanning: true, minZoom: 0.05, maxZoom: 40 });
-for (const c of [ctlE, ctlC, ctlT]) c.mouseButtons = { LEFT: null, MIDDLE: c === ctlT ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN };
-ctlE.enableDamping = ctlC.enableDamping = ctlT.enableDamping = true;
-ctlC.enabled = ctlT.enabled = false;
-const tc = new TransformControls(ecam, sL);
-overlay.add(tc.getHelper());
 const live = () => mode === 'edit' && S.render.live && (view === 'cam' || view === 'split'),
  traced = () => mode === 'render' || live();
 export let wake = 0,
