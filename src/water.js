@@ -8,7 +8,25 @@ import { commit } from './history.js';
 import { S } from './state.js';
 import { scene, objs } from './view.js';
 import { bil, setLakeH, setBank, setSink, noise, H, tCol, carve, Hg, Ht, setHF, SINK, SPS, SPU, SPL, lakeLo, N1 } from './terrainField.js';
-import { snowMat, shore, terrain, scatterInto, TEX, dirty, warmBVH, buildTerrain, ground, build, B, begin, tools, brush, lkTintDraw, tool, hint } from './main.js';
+import {
+ snowMat,
+ shore,
+ terrain,
+ scatterInto,
+ TEX,
+ dirty,
+ warmBVH,
+ buildTerrain,
+ ground,
+ build,
+ B,
+ begin,
+ tools,
+ brush,
+ lkTintDraw,
+ tool,
+ hint
+} from './main.js';
 
 // water (baked maps, not TSL nodes: the path tracer reads plain material maps). ripple: wind-stretched capillary crests (~4:1) + a fine 2:1 layer, no isotropic blobs
 // to smear reflections into vertical streaks; mipmaps flatten it with distance, so the far water stays a crisp mirror

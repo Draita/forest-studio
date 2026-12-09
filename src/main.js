@@ -10,7 +10,20 @@ import { dock } from './ui/dock.js';
 import { anim, camAt } from './anim.js';
 import * as SP from './lib/saves.js';
 import * as THREE from 'three/webgpu';
-import { pass as scenePass, mrt, output, normalView, packNormalToRGB, unpackRGBToNormal, sample, vec3, vec4, mix, renderOutput, uniform as tUni } from 'three/tsl';
+import {
+ pass as scenePass,
+ mrt,
+ output,
+ normalView,
+ packNormalToRGB,
+ unpackRGBToNormal,
+ sample,
+ vec3,
+ vec4,
+ mix,
+ renderOutput,
+ uniform as tUni
+} from 'three/tsl';
 import { diffuseColor as tDiff, normalWorld as tNW, max as tMax, dot as tDot } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';

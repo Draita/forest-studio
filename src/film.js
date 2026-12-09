@@ -276,4 +276,3 @@ export function compose(src, ret) {
  if (ret) return c;
  c.toBlob(b => saveFile(`forest-studio-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.png`, b), 'image/png');
 }
-

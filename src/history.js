@@ -1,5 +1,27 @@
 import { ui } from './ui/bridge.svelte.js';
-import { natSync, autosave, tool, curTool, endTool, del, addObj, build, buildTerrain, applySky, applySun, applyRender, applyCam, layout, dirty, sync, outline, renderShots, select, sel, setTool } from './main.js';
+import {
+ natSync,
+ autosave,
+ tool,
+ curTool,
+ endTool,
+ del,
+ addObj,
+ build,
+ buildTerrain,
+ applySky,
+ applySun,
+ applyRender,
+ applyCam,
+ layout,
+ dirty,
+ sync,
+ outline,
+ renderShots,
+ select,
+ sel,
+ setTool
+} from './main.js';
 import { applyArt } from './film.js';
 import { fogVis2m, AIR, applyFog, buildSnow } from './fog.js';
 import { pcam, ctlC, objs } from './view.js';
@@ -124,4 +146,3 @@ function restore(st) {
  select(objs.children.includes(sel) ? sel : null);
  if (t0 && t0 !== 'focus' && t0 !== 'cam') setTool(t0);
 }
-

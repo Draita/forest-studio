@@ -1,7 +1,21 @@
 // ---------- fog / snowfall: height-falloff fog (editor TSL node + traced volumes), valley pockets, visibility, falling snow ----------
 import { cvs } from './lib/dom.js';
 import * as THREE from 'three/webgpu';
-import { mix, fog as tFog, uniform as tUni, float as tF, exp as tExp, positionView as tPV, texture as tTex, equirectUV, positionWorldDirection as tDir, smoothstep as tSmooth, positionWorld as tPW, cameraPosition as tCP, renderGroup } from 'three/tsl';
+import {
+ mix,
+ fog as tFog,
+ uniform as tUni,
+ float as tF,
+ exp as tExp,
+ positionView as tPV,
+ texture as tTex,
+ equirectUV,
+ positionWorldDirection as tDir,
+ smoothstep as tSmooth,
+ positionWorld as tPW,
+ cameraPosition as tCP,
+ renderGroup
+} from 'three/tsl';
 import { FogVolumeNodeMaterial } from 'gpt/webgpu/materials/FogVolumeNodeMaterial.js';
 import { FogVolumeMaterial } from 'gpt/materials/surface/FogVolumeMaterial.js';
 import { createNoise3D } from 'simplex-noise';

@@ -11,7 +11,45 @@ import { S, OLIM, LIM } from '../state.js';
 import { $ } from './boot.js';
 import { tcam, tc } from '../view.js';
 import { lkHint, lkClear } from '../water.js';
-import { tool, hint, BRUSHES, br, sel, curTool, startPlace, KIND, LOOK, B, setTool, brushLook, build, objPanel, brushFrom, POSES, catOf, cat, applyMode, GROUPS, PP, BRUSHES0, dup, del, MODELS, personPose, painted, startPaint, ER, DP, drawPreview, TRL, FENCES, applyCam, sync, guides, placed } from '../main.js';
+import {
+ tool,
+ hint,
+ BRUSHES,
+ br,
+ sel,
+ curTool,
+ startPlace,
+ KIND,
+ LOOK,
+ B,
+ setTool,
+ brushLook,
+ build,
+ objPanel,
+ brushFrom,
+ POSES,
+ catOf,
+ cat,
+ applyMode,
+ GROUPS,
+ PP,
+ BRUSHES0,
+ dup,
+ del,
+ MODELS,
+ personPose,
+ painted,
+ startPaint,
+ ER,
+ DP,
+ drawPreview,
+ TRL,
+ FENCES,
+ applyCam,
+ sync,
+ guides,
+ placed
+} from '../main.js';
 
 function lakeGui(tip, b) {
  tip.add(b, 'mode', ['water', 'ice', 'erase']).name('Mode');
