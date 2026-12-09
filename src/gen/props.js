@@ -50,7 +50,7 @@ export function moundGeo(r) {
 }
 // lake-edge reed clump (~1-2k tris): phragmites (5-sided tapered canes, 4-6 alternating ribbon leaves with the lowest dead, curled or snapped; feathery drooping panicles of
 // branchlets and fine spikelets, pale buff going silver at the tip; ~1/4 snapped canes) or cattail (arching strap leaves, some broken, a few stems with brown heads, some fluffing).
-// Clumps vary: ~30% are 1-3 lone canes, the rest 5-13, clump height ×.7-1.3. Each cane picks warm straw gold, bleached straw or dark brown off the base colour
+// Clumps vary: ~30% are 1-3 lone canes, the rest 8-18, clump height ×.7-1.3. Each cane picks warm straw gold, bleached straw or dark brown off the base colour
 export function reedGeo(r, col) {
  const B = bld(), V3 = THREE.Vector3, bc = col.toArray(), cat = r() < .25, la = r() * 6.283, lean = .04 + r() * .1, tint = f => bc.map(x => x * f), hk = .7 + r() * .6, few = r() < .3;
  const pal = () => { const p = r(); return (p < .55 ? bc.map((x, k) => x * [1.08, 1.02, .82][k]) : p < .85 ? bc.map((x, k) => x * [1.15, 1.15, 1.25][k]) : bc.map((x, k) => x * [.55, .45, .35][k])).map(x => x * (.88 + r() * .24)); };
@@ -61,7 +61,7 @@ export function reedGeo(r, col) {
  const stem = (b0, h, a, snap, m) => { const ld = la + (r() - .5) * .8, ln = lean + r() * .08, kink = .5 + r() * .3, at = t => b0.clone().add(new V3((Math.cos(ld) * ln * t + Math.cos(a) * .04) * h * t, h * t, (Math.sin(ld) * ln * t + Math.sin(a) * .04) * h * t)), dn = new V3(Math.cos(a + 1) * .5, -.85, Math.sin(a + 1) * .5), c = []; let K;
   for (let k = 0; k <= m; k++) { const t = k / m; if (snap && t > kink) { K ??= at(kink); const p = K.clone().addScaledVector(dn, (t - kink) * h); p.y = Math.max(.02, p.y); c.push(p); } else c.push(at(t)); } return [c, ld]; };
  const on = (c, t) => { const q = t * (c.length - 1), i = Math.min(c.length - 2, q | 0); return c[i].clone().lerp(c[i + 1], q - i); };
- if (!cat) for (let s = 0, n = few ? 1 + r() * 3 | 0 : 5 + r() * 9 | 0; s < n; s++) {
+ if (!cat) for (let s = 0, n = few ? 1 + r() * 3 | 0 : 8 + r() * 11 | 0; s < n; s++) {
   const a = r() * 6.283, rr = .03 + r() * (few ? .08 : .2), h = (1.3 + r() * .9) * hk, snap = r() < .26, sc = pal(), m = 8, [c, ld] = stem(new V3(Math.cos(a) * rr, -.05, Math.sin(a) * rr), h, a, snap, m);
   B.tube(c, k => .0068 - .0038 * k / m, 5, k => sc.map(x => x * (.7 + .3 * k / m)));
   for (let j = 0, nl = 4 + r() * 3 | 0, b0 = r() * 6.283; j < nl; j++) { const dead = j < 2 && r() < .8, brk = dead && r() < .45, g = dead ? .3 + r() * .3 : r() * .12; // alternating sides, lowest dead: greyed, curled down or snapped
