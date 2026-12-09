@@ -1311,7 +1311,13 @@ new ResizeObserver(layout).observe($('main'));
 // ---------- path tracer sync ----------
 let rebuildT = 0;
 // render only: cards get stochastic alpha (soft, film-like needle edges, no hard alphaTest cutout); needle cards also pass a little light (thin translucency)
-const cardMats = on => { waterPT(on); frostPT(on); objs.traverse(o => o.userData.lamp && (o.visible = !on)); /* lit lamps: the tracer lights from the emissive bulb, not the editor point light */ const S = new Set(); objs.traverse(o => o.material && [o.material].flat().forEach(m => (m.alphaTest || m.userData.at != null || m.userData.thin) && S.add(m)));
+// the tracer's texture atlas reads every map's image: park maps still loading (or missing, image null) while rendering, restore them after
+const TEXK = ['map', 'normalMap', 'roughnessMap', 'aoMap', 'metalnessMap', 'emissiveMap', 'alphaMap', 'bumpMap', 'transmissionMap'];
+const parkBlank = on => scene.traverse(o => [o.material ?? []].flat().forEach(m => {
+ if (on) for (const k of TEXK) if (m[k]?.isTexture && !m[k].image) { (m.userData.park ??= {})[k] = m[k]; m[k] = null; m.needsUpdate = true; }
+ if (!on && m.userData.park) { Object.assign(m, m.userData.park); delete m.userData.park; m.needsUpdate = true; }
+}));
+const cardMats = on => { waterPT(on); parkBlank(on); frostPT(on); objs.traverse(o => o.userData.lamp && (o.visible = !on)); /* lit lamps: the tracer lights from the emissive bulb, not the editor point light */ const S = new Set(); objs.traverse(o => o.material && [o.material].flat().forEach(m => (m.alphaTest || m.userData.at != null || m.userData.thin) && S.add(m)));
  S.forEach(m => { const t = m.userData.thin; if (on && m.userData.at == null) { m.userData.at = m.alphaTest; Object.assign(m, t ? {} : { alphaTest: 0, transparent: true }, (m.userData.leaf || t) && { transmission: t || .2, ior: 1, thickness: 0 }); }
   else if (!on && m.userData.at != null) { Object.assign(m, t ? {} : { alphaTest: m.userData.at, transparent: false }, (m.userData.leaf || t) && { transmission: 0 }); delete m.userData.at; } else return; m.needsUpdate = true; }); };
 /* setScene calls run one after another: two overlapping builds mutated cards and LOD under each other */
