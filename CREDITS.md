@@ -20,3 +20,5 @@ Rigged figures built with Blender 5.0 + MPFB 2.0.13 (MakeHuman plugin, GPL-3.0 c
 - punkduck_winter_boots, punkduck_female_knee_boots: CC-BY, by punkduck, Shoes 03 pack (shoes03_ccby.zip)
 
 Pose library (tools/people/poses.py): the everyday poses are authored there; the rest are converted from the CC0 MakeHuman pose packs makehuman_system_poses, poses01 (sitting) and poses03 (standing), by the MakeHuman community (callharvey3d, anrico, sohh and others), http://static.makehumancommunity.org/assets/assetpacks.html.
+
+- **three-gpu-pathtracer** 0.0.30 (MIT, Garrett Johnson): vendored in `vendor/gpt/` and modified so fog volumes can fade with height (`heightFalloff` / `heightBase` on FogVolumeMaterial). License in `vendor/gpt/LICENSE`.

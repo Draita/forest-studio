@@ -10,7 +10,7 @@ const CDN = /^(three|three-mesh-bvh|gpt|@dgreenheck\/ez-tree|lil-gui|simplex-noi
 const MAP = JSON.parse(readFileSync('index.html', 'utf8').match(/<script type="importmap">([\s\S]*?)<\/script>/)[1]).imports;
 const url = id => MAP[id] ?? Object.entries(MAP).filter(([k]) => k.endsWith('/') && id.startsWith(k)).map(([k, v]) => v + id.slice(k.length))[0];
 let dev = false;
-const cdn = { name: 'importmap-cdn', enforce: 'pre', configResolved: c => { dev = c.command === 'serve'; }, resolveId: id => CDN.test(id) ? { id: dev ? url(id) ?? id : id, external: true } : null };
+const cdn = { name: 'importmap-cdn', enforce: 'pre', configResolved: c => { dev = c.command === 'serve'; }, resolveId: id => CDN.test(id) ? { id: dev ? url(id)?.replace(/^\.\//, '/') ?? id : id, external: true } : null };
 
 export default defineConfig({
   plugins: [cdn, svelte(), viteSingleFile()],
