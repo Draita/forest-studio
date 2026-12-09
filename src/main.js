@@ -9,31 +9,7 @@ import { dock } from './ui/dock.js';
 import { anim, camAt } from './anim.js';
 import * as SP from './lib/saves.js';
 import * as THREE from 'three/webgpu';
-import {
- pass as scenePass,
- mrt,
- output,
- normalView,
- packNormalToRGB,
- unpackRGBToNormal,
- sample,
- vec3,
- vec4,
- mix,
- renderOutput,
- fog as tFog,
- uniform as tUni,
- float as tF,
- exp as tExp,
- positionView as tPV,
- texture as tTex,
- equirectUV,
- positionWorldDirection as tDir,
- smoothstep as tSmooth,
- positionWorld as tPW,
- cameraPosition as tCP,
- renderGroup
-} from 'three/tsl';
+import { pass as scenePass, mrt, output, normalView, packNormalToRGB, unpackRGBToNormal, sample, vec3, vec4, mix, renderOutput, uniform as tUni } from 'three/tsl';
 import { diffuseColor as tDiff, normalWorld as tNW, max as tMax, dot as tDot } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -41,20 +17,16 @@ import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.j
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { acceleratedRaycast, SAH } from 'three-mesh-bvh';
 import { GenerateMeshBVHWorker } from 'https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.10.0/src/workers/GenerateMeshBVHWorker.js';
-import { OIDNDenoiser } from 'gpt/webgpu/denoise/OIDNDenoiser.js';
-import { initUNetFromURL } from 'oidn-webgpu';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { loadPoses, poseLib, makeRig, applyPose, bakePose } from './gen/pose.js';
 import { poseDialog } from './ui/posedlg.js';
 import { GT } from './gen/terrain.js';
 import { WebGPUPathTracer } from 'gpt/webgpu/WebGPUPathTracer.js';
-import { FogVolumeNodeMaterial } from 'gpt/webgpu/materials/FogVolumeNodeMaterial.js';
-import { FogVolumeMaterial } from 'gpt/materials/surface/FogVolumeMaterial.js';
 import { PhysicalCamera } from 'gpt/objects/PhysicalCamera.js';
 import 'gpt/webgpu/shims/PhysicalCameraShim.js'; // ray generation with depth of field (not pulled in by the direct WebGPUPathTracer import)
 import { wgslTagFn, rayStruct } from 'three-mesh-bvh/webgpu';
 import GUI from 'lil-gui';
-import { createNoise2D, createNoise3D, createNoise4D } from 'simplex-noise';
+import { createNoise2D, createNoise4D } from 'simplex-noise';
 import { D2R, mul, sstep } from './lib/util.js';
 import { normTex, hNorm, whiteBark, coverTex, AS } from './lib/tex.js';
 import { LODK, lodV, lodGeo, cardLOD, woodLOD, blurMat, voxTree, VOXM } from './gen/lod.js';
@@ -74,6 +46,8 @@ import { $, boot, fail, busy, paint, bootDone } from './ui/boot.js';
 import { ecam, pcam, ctlE, ctlC, renderer, scene, objs, tcam, sky, sun, canvas, sL, sR, tc, ctlT, overlay, camProxy, camHelper } from './view.js';
 import { setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, Hg, Ht, N1, SC, scEnc } from './terrainField.js';
 import { waterMat, waterPT, buildShore, skirtMat, LK, NN, lkHint, lkClear, startLake, lakeAt, lakeEnd } from './water.js';
+import { buildSnow, applyFog, flakeMat, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, snowMesh } from './fog.js';
+import { vigA, VIG, setDenoise, applyArt, compose, grainTick } from './film.js';
 
 let sceneName = 'Return Home',
  lastSaved = '',
@@ -95,7 +69,7 @@ PhysicalCamera.prototype.getCameraRayFn = function () {
  return h;
 };
 
-let grainC = null;
+export let grainC = null;
 
 if (location.hash === '#dev')
  window.fs = {
@@ -126,7 +100,7 @@ if (location.hash === '#dev')
   },
   lod: () => ({ lodF, lodKey, lodP, active: active.type, VP })
  }; // inspection hook for close-up checks
-const live = () => mode === 'edit' && S.render.live && (view === 'cam' || view === 'split'),
+export const live = () => mode === 'edit' && S.render.live && (view === 'cam' || view === 'split'),
  traced = () => mode === 'render' || live();
 export let wake = 0,
  active = ecam,
@@ -3204,201 +3178,7 @@ export function natSync() {
  NK = K;
 }
 
-// ---------- fog / snowfall ----------
-// fog density by height: exp(-k (y - base)) from -4 m to the fog height, the same in the editor and the tracer (vendor/gpt patched to integrate it exactly). FT / FKN / fogW only set the
-// falloff (from the old hand-tuned profile) and the normalisation that keeps the density slider's total column of fog
-// render-group uniforms: written every render call. Default (object-group) uniforms only reach the GPU when the mesh/material changes, so the fog froze at its load-time value and a split view's top pass (FOGD 0) never differed
-const FT = [0, 0.06, 0.14, 0.3, 0.6, 0.7, 0.85, 1],
- FKN = [4.4, 3.4, 1.7, 0.85, 0.3, 0.27, 0.22, 0.2],
- fogW = fo => FT.map((t, i) => (1 + (FKN[i] - 1) * fo) * (t <= 0.7 ? 1 : (s => s * s * (3 - 2 * s))((1 - t) / 0.3))),
- fogAvg = w => w.reduce((a, x, i) => (i ? a + ((FT[i] - FT[i - 1]) * (x + w[i - 1])) / 2 : 0), 0);
-const rUni = v => tUni(v).setGroup(renderGroup),
- FB0 = rUni(-4),
- FTOP = rUni(66),
- FKK = rUni(0.04),
- FOGK = rUni(0.6),
- fogOD = (() => {
-  const m = tCP.y.add(tPW.y).mul(0.5),
-   hh = tCP.y.sub(tPW.y).abs().mul(0.5).max(0.5),
-   a = m.sub(hh).clamp(FB0, FTOP),
-   b = m.add(hh).clamp(FB0, FTOP),
-   x = b.sub(a).mul(FKK).max(1e-5);
-  return tExp(a.sub(FB0).mul(FKK).negate())
-   .mul(b.sub(a))
-   .mul(tF(1).sub(tExp(x.negate())).div(x))
-   .div(hh.mul(2));
- })(); // mean of exp(-k (y - base)) over the height span the camera->point ray crosses (0 outside the layer)
-const FOGC = rUni(new THREE.Color()),
- FOGD = rUni(0);
-let fogD0 = 0;
-scene.fogNode = tFog(
- FOGC,
- tF(1)
-  .sub(tExp(tPV.length().negate().mul(FOGD).mul(fogOD)))
-  .max(tSmooth(2400, 3100, tPV.length()).mul(FOGD.sign()))
-); // by distance, not view depth, so the haze doesn't shift as the camera turns; the terrain's far edge (450 m) melts fully into the fog
-// the edit-view sky gets the same haze, for the fog a ray crosses up to the slab tops (FOGK = column mean / bottom density) (all of it at and below the horizon), so sky and fogged ground meet without a seam
-const FOGH = rUni(0),
- BGI = rUni(1);
-scene.backgroundNode = mix(
- tTex(sky, equirectUV(tDir)).mul(BGI),
- FOGC,
- tF(1).sub(
-  tExp(
-   FOGD.mul(FOGK)
-    .negate()
-    .mul(FOGH.div(tDir.y.max(1e-3)).min(440))
-  )
- )
-);
-// fog as visibility: meteorological range V = 3.912 / extinction (2% contrast, Koschmieder) at eye height, i.e. in the bottom slab (density × its normalised weight)
-export const fogK = () => {
-  const w = fogW(S.fog.falloff);
-  return w[0] / fogAvg(w);
- },
- fogVis2m = d => 3.912 / (d * fogK()),
- FV = {
-  get m() {
-   return Math.round(fogVis2m(S.fog.density));
-  },
-  set m(v) {
-   S.fog.density = +(3.912 / (v * fogK())).toFixed(5);
-  }
- };
-// the tracer's fog: a single round layer (48-gon: a square's corners made the horizon haze thicker looking diagonally) with height falloff (vendor/gpt, patched: heightFalloff / heightBase)
-let fogFall = [0.04, -4];
-const fogBoxes = [0].map(() => {
- const b = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1, 48), new FogVolumeNodeMaterial());
- b.userData.raster = b.material;
- b.userData.trace = new FogVolumeMaterial();
- scene.add(b);
- return b;
-});
-// flakes: camera-facing quads with a soft gaussian alpha (no hard edges), so near ones read as soft specks/streaks, not opaque chips
-const flakeMat = new THREE.MeshStandardMaterial({
- color: '#ffffff',
- emissive: '#c8d0dc',
- emissiveIntensity: 0.35,
- roughness: 0.9,
- transparent: true,
- opacity: 0.85,
- depthWrite: false,
- side: THREE.DoubleSide,
- map: (() => {
-  const N = 64,
-   c = Object.assign(document.createElement('canvas'), { width: N, height: N }),
-   x = c.getContext('2d'),
-   id = x.createImageData(N, N);
-  for (let j = 0; j < N; j++)
-   for (let i = 0; i < N; i++) {
-    const d = Math.hypot(i - N / 2 + 0.5, j - N / 2 + 0.5) / (N / 2);
-    id.data.set([255, 255, 255, (255 * Math.exp(-d * d * 5) * (d < 1)) | 0], (j * N + i) * 4);
-   }
-  x.putImageData(id, 0, 0);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
- })()
-});
-let snowMesh = null;
-export function buildSnow() {
- if (snowMesh) {
-  scene.remove(snowMesh);
-  snowMesh.geometry.dispose();
-  snowMesh.dispose();
-  snowMesh = null;
- }
- clampS('snowfall');
- const F = S.snowfall;
- if (!F.on) return dirty('scene');
- pcam.updateMatrixWorld();
- const r = mul(11),
-  tv = Math.tan((pcam.fov * D2R) / 2) * 1.15,
-  th = tv * pcam.aspect,
-  m = new THREE.Matrix4(),
-  q = new THREE.Quaternion(),
-  v = new THREE.Vector3(),
-  sc = new THREE.Vector3(),
-  qr = new THREE.Quaternion(),
-  wh = new THREE.Color(1, 1, 1);
- snowMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), flakeMat, F.count);
- const dd = new Float32Array(F.count),
-  cq = pcam.getWorldQuaternion(new THREE.Quaternion());
- for (let i = 0; i < F.count; i++) {
-  const nr = i < F.count * 0.002,
-   /* a few near (.5-3 m) big soft out-of-focus flakes; the rest even in volume (d ∝ cbrt) */ d = nr
-    ? 0.5 + r() * 2.5
-    : Math.cbrt(27 + r() * (F.area ** 3 - 27));
-  v.set((r() * 2 - 1) * d * th, (r() * 2 - 1) * d * tv, -d).applyMatrix4(pcam.matrixWorld);
-  dd[i] = d;
-  const z = F.size * 0.55 * (0.25 + r() ** 2.5 * 1.35) * (nr ? 2.5 : d > F.area * 0.5 ? 0.7 : 1);
-  const ang = F.streak > 0 ? (F.wind + (r() - 0.5) * 8) * D2R : r() * 6.2832;
-  q.copy(cq).multiply(qr.set(0, 0, Math.sin(ang / 2), Math.cos(ang / 2))); // real flakes 2-5 mm, a few clumps, more tiny far ones; full random roll unless streaked by wind
-  snowMesh.setMatrixAt(i, m.compose(v, q, sc.set(z, z + (F.streak > 0 ? 0.05 * F.streak * (0.8 + r() * 0.4) : 0), z)));
-  snowMesh.setColorAt(i, wh); // streak: fall ~1 m/s × shutter (slider = shutter × 10 s); white, sky glow (emissive) so no grey specks in shade
- }
- snowMesh.computeBoundingSphere();
- snowMesh.userData.b = { m: snowMesh.instanceMatrix.array.slice(), d: dd, h: tv, q0: pcam.quaternion.clone(), p0: pcam.position.clone() };
- snowMesh.frustumCulled = false;
- scene.add(snowMesh);
- if (S.anim.t) snowAt(S.anim.t);
- dirty('scene');
-}
-// timeline: flakes fall and sway, drift with the wind roll, and ride along with the camera (its rotation and move since the build) so the frame stays full; each wraps in a band around its own start, so t = 0 is exactly the built layout
-const hsh = i => (Math.sin(i * 12.9898) * 43758.5453) % 1,
- wrapB = (s, h) => {
-  s %= 2 * h;
-  return s > h ? s - 2 * h : s;
- };
-function snowAt(t) {
- const m = snowMesh,
-  b = m?.userData.b;
- if (!b) return;
- const A = m.instanceMatrix.array,
-  dq = pcam.quaternion.clone().multiply(b.q0.clone().invert()),
-  v = new V3(),
-  a = S.snowfall.wind * D2R,
-  cx = Math.cos(a),
-  cz = Math.sin(a);
- for (let i = 0; i < m.count; i++) {
-  const o = i * 16,
-   h = 1 + b.d[i] * b.h * 1.2,
-   r = Math.abs(hsh(i)),
-   r2 = Math.abs(hsh(i + 0.5)),
-   fall = wrapB((0.7 + 0.5 * r) * t, h),
-   dr = wrapB((0.3 + 0.5 * r2) * t, h) + 0.12 * Math.sin(t * 1.3 + i);
-  for (let c = 0; c < 3; c++) {
-   v.fromArray(b.m, o + c * 4)
-    .applyQuaternion(dq)
-    .toArray(A, o + c * 4);
-  }
-  v.set(b.m[o + 12] - b.p0.x, b.m[o + 13] - b.p0.y, b.m[o + 14] - b.p0.z).applyQuaternion(dq);
-  A[o + 12] = pcam.position.x + v.x + dr * cx;
-  A[o + 13] = pcam.position.y + v.y - fall;
-  A[o + 14] = pcam.position.z + v.z + dr * cz;
- }
- m.instanceMatrix.needsUpdate = true;
- dirty('xf');
-}
-
 // ---------- apply settings ----------
-// editor fog is unlit, so tint it by sky + sun strength (defaults give 1); the path tracer lights its fog for real
-// fog colour = the picker as a tint on the horizon light (sky bottom + some sun, hue only), so fog and sky meet without a seam
-const fogCol = c => {
- const b = new THREE.Color(S.sky.bottom).add(new THREE.Color(S.sun.color).multiplyScalar(Math.min(1, S.sun.intensity) * 0.35)),
-  l = b.r * 0.2126 + b.g * 0.7152 + b.b * 0.0722 || 1;
- return c.set(S.fog.color).multiply(b.multiplyScalar(1 / l).lerp(new THREE.Color(1, 1, 1), 0.4));
-};
-// trace albedo: neutral water droplets (white, .995), the traced sky + sun light colours the fog for real (a tint here counted that colour twice and made the other channels absorb); glow < 1 dims it. The picker tint stays on the editor preview
-const fogTr = (m, k) => m.color.setScalar(0.995 * Math.min(1, k));
-const tintFog = () => {
- const k = (S.sky.intensity * 0.8 + S.sun.intensity * 0.57) * Math.min(1, S.fog.glow * 1.4);
- fogCol(FOGC.value).multiplyScalar(k);
- allFog().forEach(b => {
-  fogCol(b.userData.raster.color).multiplyScalar(k);
-  fogTr(b.userData.trace, b.userData.tk ?? S.fog.glow);
- });
-};
 // sky radiance = CIE overcast luminance L(h) = Lz(1 + 2 sin h)/3 (zenith 3x the horizon; the fog makes the bright horizon), hue blended horizon -> zenith from the pickers,
 // Lz set so the ground gets the same irradiance as the old horizon-bright gradient (exposure holds). Plus the sun seen through cloud: a soft ~1° disc and a ~5° aureole
 // (15% + 30% of the sun light's irradiance; texel -> direction as the tracer's equirectUvToDirection, not Spherical), so a low sun reads through the fog and the env adds a soft penumbra to the tracer's hard directional shadow
@@ -3515,231 +3295,6 @@ export const applySun = () => {
  dirty('lights');
  dirty('env');
 };
-// valley-fog pockets: 2 nested domes (bigger = thinner) per hollow of the terrain, so fog pools and edges fade instead of a flat sheet.
-// the tracer sums nested volumes (stack of 4: slab + 3 layers), so pockets are kept apart and every layer gets its own material
-const pockets = new THREE.Group();
-scene.add(pockets);
-export const allFog = () => [...fogBoxes, ...pockets.children],
- AIR = 1200,
- fogShow = b => S.fog.on || fogBoxes.includes(b); // fog off still leaves clear winter air (~1.2 km visibility, no pockets): real air always fades distance
-const fogDens = () => (S.fog.on ? S.fog.density : 3.912 / (AIR * fogK()));
-let pockK = '',
- slabK = '';
-// pockets are placed again only when their count or the terrain changed; slider ticks just set the material values (no new shaders)
-function buildPockets() {
- const f = S.fog,
-  cp = pcam.position,
-  cd = pcam.getWorldDirection(new THREE.Vector3()),
-  key = [f.pockets, S.terrain.seed, terrain.geometry.id, Math.round(cp.x / 40), Math.round(cp.z / 40), Math.round(Math.atan2(cd.x, cd.z) * 2)].join();
- if (key === pockK)
-  return pockets.children.forEach(b => {
-   for (const m of [b.userData.raster, b.userData.trace]) {
-    m.density = f.density * b.userData.dk;
-    m.color.set(f.color);
-    m.scatterAnisotropy = f.aniso;
-   }
-   b.userData.tk = f.glow;
-   fogTr(b.userData.trace, f.glow);
-   fogHF(b);
-  });
- pockK = key;
- pockets.children.forEach(b => {
-  b.geometry.dispose();
-  b.userData.raster.dispose();
-  b.userData.trace.dispose();
- });
- pockets.clear();
- const r = mul(S.terrain.seed * 31 + 5),
-  P = [];
- for (let x = -330; x <= 330; x += 30)
-  for (let z = -330; z <= 330; z += 30) {
-   const px = x + (r() - 0.5) * 20,
-    pz = z + (r() - 0.5) * 20,
-    h = H(px, pz);
-   let s = 0,
-    low = true;
-   for (let a = 0; a < 8; a++) {
-    const n = H(px + Math.cos(a * 0.785) * 30, pz + Math.sin(a * 0.785) * 30);
-    s += n - h;
-    if (n < h) low = false;
-   }
-   if (low || r() < 0.12) P.push({ x: px, z: pz, h, d: s / 8 + r() * 0.3 });
-  }
- P.sort((a, b) => b.d - a.d);
- const keep = [];
- for (const p of P) {
-  if (keep.length >= (f.pockets ?? 0)) break;
-  p.R = 15 + r() * 45;
-  if (keep.every(q => Math.hypot(p.x - q.x, p.z - q.z) > 2.1 * (p.R + q.R))) keep.push(p);
- }
- for (const p of keep) {
-  const k = 0.8 + r() * 2.2,
-   ht = 3 + r() * 9;
-  [
-   [2, 2.2, 0.3],
-   [1, 1.1, 0.55]
-  ].forEach(([w, hh, d]) => {
-   // domes (ellipsoids centred on the ground): the path through one thins to 0 at its rim and top, where a box's flat top and walls cut a hard line
-   const b = new THREE.Mesh(new THREE.SphereGeometry(0.5, 32, 16), new FogVolumeNodeMaterial());
-   b.userData.raster = b.material;
-   b.userData.trace = new FogVolumeMaterial();
-   const y1 = p.h + ht * hh,
-    y0 = 2 * p.h - y1;
-   b.scale.set(2 * p.R * w * (0.8 + r() * 0.4), y1 - y0, 2 * p.R * w * (0.8 + r() * 0.4));
-   b.position.set(p.x, (y0 + y1) / 2, p.z);
-   b.rotation.y = r() * 3;
-   for (const m of [b.userData.raster, b.userData.trace]) {
-    m.density = f.density * k * d;
-    m.color.set(f.color);
-    m.scatterAnisotropy = f.aniso;
-   }
-   b.userData.tk = f.glow;
-   fogTr(b.userData.trace, f.glow);
-   b.userData.dk = k * d;
-   b.userData.hy = p.h;
-   fogHF(b);
-   pockets.add(b);
-  });
- }
- // ground wisps (28-128 m out: the near field stays clear so close trunks keep their darks, the banks step the depth): low, snaking, noise-edged streamers of denser fog; never overlap each other (slab + 2 pocket boxes + 1 wisp = the tracer's 4-volume stack)
- const n3 = createNoise3D(mul(S.terrain.seed * 13 + 1)),
-  W = [];
- for (let t = 0; W.length < (f.pockets ?? 0) && t < 3000; t++) {
-  const a = 6 + r() ** 1.5 * 12,
-   R = a * 1.6,
-   dd = 28 + r() * 100,
-   an = Math.atan2(cd.x, cd.z) + (r() - 0.5) * 1.6,
-   x = cp.x + Math.sin(an) * dd,
-   z = cp.z + Math.cos(an) * dd;
-  if (W.every(w => Math.hypot(w.x - x, w.z - z) > w.R + R)) W.push({ x, z, a, R });
- }
- for (const { x, z, a } of W) {
-  const g = new THREE.IcosahedronGeometry(1, 2),
-   P = g.attributes.position,
-   b = a * (0.3 + r() * 0.25),
-   c = 0.5 + r() * Math.min(2.2, a * 0.2),
-   ph = r() * 6.283,
-   o = r() * 99,
-   k = 1.5 + r() * 3;
-  for (let i = 0; i < P.count; i++) {
-   const vx = P.getX(i),
-    vy = P.getY(i),
-    vz = P.getZ(i),
-    m = 1 + 0.14 * n3(vx * 1.1 + o, vy * 1.1, vz * 1.1);
-   P.setXYZ(i, vx * a * m, vy * c * m, vz * b * m);
-  }
-  const w = new THREE.Mesh(g, new FogVolumeNodeMaterial());
-  w.userData.raster = w.material;
-  w.userData.trace = new FogVolumeMaterial();
-  w.position.set(x, H(x, z) + c * 0.3, z);
-  w.rotation.y = r() * 6.283;
-  for (const m of [w.userData.raster, w.userData.trace]) {
-   m.density = f.density * k;
-   m.color.set(f.color);
-   m.scatterAnisotropy = f.aniso;
-  }
-  w.userData.tk = f.glow;
-  fogTr(w.userData.trace, f.glow);
-  w.userData.dk = k;
-  w.userData.hy = H(x, z);
-  fogHF(w);
-  pockets.add(w);
- }
- // distant fog banks (their near end 160 m+ out, up to 1.4 km: past the wisps so the tracer's 4-volume stack never overflows): long flat lenses lying low along the far land, thicker in
- // the valleys, so ridges behind each other separate into layers of haze instead of one even fade. Same height falloff as the main layer, so they thin upward too
- for (let i = 0, t = 0; i < Math.ceil((f.pockets ?? 0) * 0.75) && t < 200; t++) {
-  const L = 140 + r() * 380,
-   dd = 160 + L / 2 + r() ** 0.8 * 900,
-   an = Math.atan2(cd.x, cd.z) + (r() - 0.5) * 2.2,
-   x = cp.x + Math.sin(an) * dd,
-   z = cp.z + Math.cos(an) * dd,
-   Wd = L * (0.25 + r() * 0.3),
-   ht = 10 + r() * 22;
-  if (pockets.children.some(o => o.userData.bank && Math.hypot(o.position.x - x, o.position.z - z) < (o.userData.bank + L) * 0.5)) continue;
-  const g = new THREE.IcosahedronGeometry(0.5, 3),
-   P = g.attributes.position,
-   o = r() * 99;
-  for (let j = 0; j < P.count; j++) {
-   const vx = P.getX(j),
-    vy = P.getY(j),
-    vz = P.getZ(j),
-    m = 1 + 0.18 * n3(vx * 2 + o, vy * 2, vz * 2);
-   P.setXYZ(j, vx * L * m, vy * ht * 2 * m, vz * Wd * m);
-  }
-  const b = new THREE.Mesh(g, new FogVolumeNodeMaterial()),
-   y = Math.min(H(x, z), H(x + 60, z), H(x - 60, z), H(x, z + 60), H(x, z - 60)),
-   k = 0.6 + r() * 1.6;
-  b.userData.raster = b.material;
-  b.userData.trace = new FogVolumeMaterial();
-  b.position.set(x, y, z);
-  b.rotation.y = an + Math.PI / 2 + (r() - 0.5) * 0.8;
-  for (const m of [b.userData.raster, b.userData.trace]) {
-   m.density = f.density * k;
-   m.color.set(f.color);
-   m.scatterAnisotropy = f.aniso;
-  }
-  b.userData.tk = f.glow;
-  fogTr(b.userData.trace, f.glow);
-  Object.assign(b.userData, { dk: k, hy: y, bank: L });
-  fogHF(b);
-  pockets.add(b);
-  i++;
- }
-}
-// pockets, wisps and banks share the main layer's falloff (from their own ground): the tracer sums volumes with one falloff exactly
-const fogHF = b => Object.assign(b.userData.trace, { heightFalloff: fogFall[0], heightBase: b.userData.hy });
-const fogVis = () => {
- pockets.visible = traced();
- allFog().forEach(b => {
-  b.visible = fogShow(b) && active === pcam;
-  b.material = b.userData[traced() ? 'trace' : 'raster'];
- });
-}; // editor preview: slabs only, the tracer adds the pockets
-export const applyFog = () => {
- clampS('fog');
- const f = S.fog,
-  w = fogW(f.falloff),
-  avg = fogAvg(w);
- fogVis();
- const fd = fogDens();
- fogD0 = (fd * w[0]) / avg;
- const E = FT.map(t => -4 + t * f.height),
-  E1 = -4 + 0.085 * f.height;
- // ground mist follows the land: lift every slab top so the dense bottom layer covers the hills around the scene (75th percentile of terrain within 240 m + 2 m), else trees up a slope stand above the haze and read as pasted on
- const hs = [];
- for (let x = -240; x <= 240; x += 30) for (let z = -240; z <= 240; z += 30) hs.push(Ht(ctlC.target.x + x, ctlC.target.z + z));
- hs.sort((a, b) => a - b);
- const lift = Math.max(0, hs[Math.floor(hs.length * 0.75)] + 2 - E1);
- for (let i = 1; i < E.length; i++) E[i] += lift;
- // one fog layer whose density falls off exponentially with height (the tracer integrates it exactly: no slab steps). The falloff follows the profile's drop from the ground to 60% of its height, and at least
- // to 1/6 at the top so the layer's lid never reads as an edge; ground density stays fd * w0 / avg, so eye-level visibility (the slider) is unchanged
- const y0 = E[0],
-  y1 = E[7],
-  k = Math.max(Math.log(w[0] / w[4]) / (E[4] - y0), Math.log(6) / (y1 - y0)),
-  D = 5600,
-  b = fogBoxes[0];
- FB0.value = y0;
- FTOP.value = y1;
- FKK.value = k;
- FOGK.value = (1 - Math.exp(-k * (y1 - y0))) / (k * (y1 - y0));
- fogFall = [k, y0];
- b.scale.set(D, y1 - y0, D);
- b.position.y = (y0 + y1) / 2; // 2.8 km radius: past the far hills (.5-2.5 km), so farther ridges fade more, like the editor's distance fog
- for (const m of [b.userData.raster, b.userData.trace]) {
-  m.density = fogD0 * (f.on && (f.pockets ?? 0) ? 0.5 : 1);
-  m.color.set(f.color);
-  m.scatterAnisotropy = f.aniso;
- }
- Object.assign(b.userData.trace, { heightFalloff: k, heightBase: y0 });
- b.userData.tk = f.glow * 1.3;
- fogTr(b.userData.trace, b.userData.tk); // the old bottom slabs glowed up to 1.4x: most of the fog's light now scatters near the ground
- const k0 = pockK + slabK;
- slabK = [f.on, f.height, lift.toFixed(1)].join();
- buildPockets();
- fogVis();
- tintFog();
- dirty(k0 === pockK + slabK ? 'mat' : 'scene');
-};
 const fast = () => S.render.draft || live(),
  maxS = () => (fast() && S.render.denoise ? Math.min(S.render.samples || 16, live() ? 12 : 16) : S.render.samples); // draft / live preview: stop early (16 / 12) so the denoiser runs within seconds
 /* adaptive sampling targets: the standard error a pixel retires under; it stops the render once every pixel has */
@@ -3809,142 +3364,6 @@ function autofocus() {
   gui?.controllersRecursive().forEach(c => c.updateDisplay());
  }
 }
-// mono keeps ~12% chroma: warm reeds and blue-grey ice still read through a b&w grade
-const filt = (blur = true) => {
- const a = S.art;
- return `grayscale(${a.mono * 0.88}) sepia(${a.sepia}) url(#fsGrade)${blur && a.soft && mode === 'render' ? ` blur(${a.soft}px)` : ''}`;
-};
-// contrast + brightness as one tone curve (an SVG table, display units): CSS contrast()/brightness() clipped snow above ~.95 and crushed the darks to 0;
-// here the overflow past a shoulder (.75) / under a toe (.1) is rolled off into [0, 1] (slope 1 at the knee), so whites keep their gradations and blacks their detail.
-// fsCA: lateral chromatic aberration on the preview canvas (red scaled up, blue down about the centre, as in compose) through a displacement map of x/y ramps
-const fsvg = document.body.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'svg')),
- caMap = Object.assign(document.createElement('canvas'), { width: 256, height: 256 });
-{
- const x = caMap.getContext('2d'),
-  d = x.createImageData(256, 256);
- for (let i = 0; i < 65536; i++) d.data.set([i % 256, i >> 8, 0, 255], i * 4);
- x.putImageData(d, 0, 0);
-}
-fsvg.setAttribute('style', 'position:absolute;width:0;height:0;pointer-events:none');
-fsvg.setAttribute('aria-hidden', 'true');
-const cm = (v, o) => `<feColorMatrix in="SourceGraphic" values="${v} 0 0 0 1 0" result="${o}"/>`,
- dm = (i, o) => `<feDisplacementMap in="${i}" in2="m" xChannelSelector="R" yChannelSelector="G" result="${o}"/>`;
-fsvg.innerHTML = `<filter id="fsGrade" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncR type="table"/><feFuncG type="table"/><feFuncB type="table"/></feComponentTransfer></filter>
-<filter id="fsCA" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feImage href="${caMap.toDataURL()}" preserveAspectRatio="none" result="m"/>${cm('1 0 0 0 0 0 0 0 0 0 0 0 0 0 0', 'cr')}${cm('0 0 0 0 0 0 1 0 0 0 0 0 0 0 0', 'cg')}${cm('0 0 0 0 0 0 0 0 0 0 0 0 1 0 0', 'cb')}${dm('cr', 'r')}${dm('cb', 'b')}
-<feComposite in="r" in2="cg" operator="arithmetic" k2="1" k3="1" result="rg"/><feComposite in="rg" in2="b" operator="arithmetic" k2="1" k3="1"/></filter>`;
-const gradeCurve = a => {
- const c = a.contrast,
-  b = a.bright,
-  hi = (0.5 * c + 0.5) * b,
-  lo = (0.5 - 0.5 * c) * b,
-  K = 0.75,
-  k0 = 0.1;
- const f = u =>
-  u > K && hi > 1
-   ? K + (u - K) / (1 + ((u - K) * (hi - 1)) / ((1 - K) * (hi - K)))
-   : u < k0 && lo < 0
-     ? k0 - (k0 - u) / (1 + ((k0 - u) * -lo) / (k0 * (k0 - lo)))
-     : Math.min(1, Math.max(0, u));
- const v = Array.from({ length: 65 }, (_, i) => f(((i / 64 - 0.5) * c + 0.5) * b).toFixed(4)).join(' ');
- fsvg.querySelectorAll('#fsGrade feComponentTransfer > *').forEach(e => e.setAttribute('tableValues', v));
-};
-// lift colour: screen-blending a cool colour raises the shadows toward blue (overcast skylight) and leaves the highlights alone.
-// lift = black level in display (sRGB) units: .03 -> 3% (as linear it was decoded to ~19% grey, so nothing in a render could go darker than mid-grey)
-const liftRGB = a => {
- const c = new THREE.Color(a.liftTint ?? '#ffffff').getRGB({}, THREE.SRGBColorSpace);
- return `rgb(${[c.r, c.g, c.b].map(v => v * a.lift * 255).join()})`;
-};
-// film + lens: a faint lens (halation on bright fog, soft corners) on every look but 'Clean'; the vignette slider strengthens it. Grain can go to 0 on every look (grainMin)
-const film = a => {
- const l = a.preset === 'Clean' ? 0 : 0.6 + a.vignette;
- return { g: a.grain, l, h: 0.16 * l * (a.preset === 'Overcast photo' ? 0.5 : 1) };
-}; // h = halation strength, half on the overcast look (no bright sources to bloom)
-// halation: only near-white tones (above ~.97 display, after the grade: fog glare, a sun) blurred wide and barely warm, screen-blended at low strength. out = small canvas, stretched by CSS or compose
-// brightness(b) contrast(C) maps .97 -> 0 and 1 -> 1: C = (1 + .97) / (1 - .97), b = .5 + .5 / C (the old .6 / 5 started at .67, so all snow got a warm veil)
-function lensMap(src, w, h, out = document.createElement('canvas')) {
- out.width = Math.max(1, (w / 6) | 0);
- out.height = Math.max(1, (h / 6) | 0);
- const x = out.getContext('2d');
- x.filter = `${filt(false)} brightness(.5076) contrast(65.7) blur(${Math.max(1, out.width / 90)}px)`;
- x.drawImage(src, 0, 0, out.width, out.height);
- x.filter = 'none';
- x.globalCompositeOperation = 'multiply';
- x.fillStyle = '#fff6ef';
- x.fillRect(0, 0, out.width, out.height);
- x.globalCompositeOperation = 'source-over';
- return out;
-}
-// cos^4 lens falloff as gradient stops (r = 0 centre .. 1 corner), strength set by the layer opacity
-const VIG = Array.from({ length: 9 }, (_, i) => [i / 8, Math.round(255 * Math.cos(Math.atan((i / 8) * 1.1)) ** 4)]);
-// vignette opacity: the slider times the lens: wider angle (cos^4 falls faster) and wider aperture (optical vignetting) darken the corners more; 1 at 50 mm f/5.6
-const vigA = () => S.art.vignette * Math.min(1.8, Math.max(0.5, (50 / S.cam.focal) ** 0.4 * (5.6 / S.cam.fStop) ** 0.3));
-// toning = a white-balance gain, not a 'color' blend (that replaced the hue, so blue shadows went warm too): the tint scaled to max channel 1, multiplied at 2x the amount
-const toneHex = a => {
-  const c = new THREE.Color(a.tint),
-   m = Math.max(c.r, c.g, c.b) || 1;
-  return '#' + c.multiplyScalar(1 / m).getHexString();
- },
- toneA = a => Math.min(1, a.tintAmt * 2);
-export function applyArt() {
- clampS('art');
- grainC?.min(grainMin());
- const a = S.art,
-  on = mode === 'render' || a.inEditor;
- gradeCurve(a);
- $('frame').classList.toggle('art', on);
- canvas.style.filter = on ? filt() + (a.ca ? ' url(#fsCA)' : '') : '';
- const k = (a.ca ?? 0) * 1e-3 * (canvas.clientWidth || 1000);
- fsvg.querySelectorAll('#fsCA feDisplacementMap').forEach((e, i) => e.setAttribute('scale', i ? k : -k)); // red sampled inward (scaled up), blue outward
- $('lift').style.background = liftRGB(a);
- gT = -1e9;
- Object.assign($('tone').style, { background: toneHex(a), opacity: toneA(a), mixBlendMode: 'multiply' });
- const F = film(a);
- $('paper').style.opacity = a.paper;
- $('grain').style.opacity = on ? F.g : 0;
- $('vig').style.opacity = vigA();
- $('bloom').style.opacity = on ? F.h : 0;
- $('soft').style.opacity = Math.min(1, F.l);
-}
-
-// paper + grain textures, generated once
-const paper = document.createElement('canvas'),
- grain = document.createElement('canvas');
-{
- paper.width = paper.height = 1024;
- const x = paper.getContext('2d'),
-  r = mul(5),
-  id = x.createImageData(1024, 1024),
-  lo = createNoise2D(r);
- for (let i = 0; i < 1024 * 1024; i++) {
-  const px = i % 1024,
-   py = (i / 1024) | 0,
-   v = 236 + lo(px / 160, py / 160) * 7 + lo(px / 30, py / 30) * 3 + (r() - 0.5) * 14;
-  id.data.set([v + 4, v + 1, v - 6, 255], i * 4);
- }
- x.putImageData(id, 0, 0);
- for (let i = 0; i < 2600; i++) {
-  x.strokeStyle = `rgba(${r() < 0.5 ? '90,80,60' : '255,255,250'},${0.05 + r() * 0.08})`;
-  x.lineWidth = 0.6 + r();
-  x.beginPath();
-  const px = r() * 1024,
-   py = r() * 1024,
-   a = r() * 6.3,
-   l = 4 + r() * 22;
-  x.moveTo(px, py);
-  x.quadraticCurveTo(px + (Math.cos(a + 1) * l) / 2, py + (Math.sin(a + 1) * l) / 2, px + Math.cos(a) * l, py + Math.sin(a) * l);
-  x.stroke();
- }
- grain.width = grain.height = 256;
- const g = grain.getContext('2d'),
-  gd = g.createImageData(256, 256);
- for (let i = 0; i < 65536; i++) {
-  const v = 128 + (r() + r() + r() - 1.5) * 120;
-  gd.data.set([v, v, v, 255], i * 4);
- }
- g.putImageData(gd, 0, 0);
- $('paper').style.backgroundImage = `url(${paper.toDataURL('image/jpeg', 0.9)})`;
-}
-
 // ---------- layout ----------
 // camera view/render: canvas = camera frame. 3D/top: canvas fills the area. split: top on the left, camera frame on the right
 let layKey = '';
@@ -5816,7 +5235,7 @@ const doInspire = (seed, keep) =>
 $('inspire').onclick = e => doInspire(Math.floor(Math.random() * 100000), e.shiftKey);
 $('inSeed').onkeydown = e => e.key === 'Enter' && (e.target.blur(), doInspire(Math.max(0, Math.floor(+e.target.value) || 0), e.shiftKey));
 // ---------- io ----------
-async function saveFile(name, blob) {
+export async function saveFile(name, blob) {
  const d = window.claude?.use ? await window.claude.use('downloads').catch(() => null) : null;
  if (d) return d.save({ filename: name, data: blob }).catch(e => e.code !== 'declined' && fail('Could not save here: ' + e.code));
  const a = document.createElement('a');
@@ -5859,60 +5278,10 @@ $('file').onchange = async e => {
 };
 let wantCap = false;
 // ---------- AI denoise: the path tracer's own OIDN pass (HDR, with albedo + normal guides), run when sampling stops ----------
-const OIDNW = 'https://cdn.jsdelivr.net/npm/oidn-weights@2.3.0-1/';
-let denoiser = null,
- rc = null,
+let rc = null,
  tDone = 0,
  rPaused = false,
  rStopped = false;
-function grainMap(src, w, h, out = document.createElement('canvas')) {
- const s = 4,
-  sw = Math.max(1, (w / s) | 0),
-  sh = Math.max(1, (h / s) | 0),
-  lc = Object.assign(document.createElement('canvas'), { width: sw, height: sh }),
-  lx = lc.getContext('2d', { willReadFrequently: true });
- lx.drawImage(src, 0, 0, sw, sh);
- const L = lx.getImageData(0, 0, sw, sh).data;
- out.width = w;
- out.height = h;
- const x = out.getContext('2d'),
-  id = x.createImageData(w, h),
-  d = id.data,
-  r = mul(w * 7919 + h),
-  cw = (w >> 1) + 1,
-  co = Float32Array.from({ length: cw * ((h >> 1) + 1) }, () => r() + r() - 1);
- for (let j = 0; j < h; j++)
-  for (let i = 0; i < w; i++) {
-   const q = (Math.min(sh - 1, (j / s) | 0) * sw + Math.min(sw - 1, (i / s) | 0)) * 4,
-    l = (L[q] * 0.2126 + L[q + 1] * 0.7152 + L[q + 2] * 0.0722) / 255;
-   const g = (r() + r() + r() - 1.5) * 0.9 + co[(j >> 1) * cw + (i >> 1)] * 0.12,
-    v = 128 + g * 120 * (0.08 + 0.92 * Math.min(1, 3.5 * l * (1 - l) ** 1.5)),
-    o = (j * w + i) * 4;
-   d[o] = d[o + 1] = d[o + 2] = v;
-   d[o + 3] = 255;
-  }
- x.putImageData(id, 0, 0);
- return out;
-}
-// grain peaks in the mid-tones and nearly vanishes in bright fog and snow, as on real film (speckle over pale mist reads as render noise)
-// grain + halation are rebuilt from the shown frame every 1.5 s, so they sit on top of the denoised image (luminance-only grain, 1 grain ≈ 1 px up to 2400 px)
-let gT = -1e9;
-const grainTick = t => {
- const F = film(S.art);
- if (!(F.g || F.l) || !(mode === 'render' || S.art.inEditor) || t - gT < 1500) return;
- gT = t;
- const k = Math.min(1, 2400 / Math.max(canvas.width, canvas.height));
- if (F.g) grainMap(canvas, (canvas.width * k) | 0, (canvas.height * k) | 0, $('grain'));
- if (F.l) lensMap(canvas, canvas.width, canvas.height, $('bloom'));
-};
-function setDenoise() {
- if (!pt) return;
- if (S.render.denoise && !denoiser) {
-  denoiser = new OIDNDenoiser({ initUNetFromURL, auxWeightsUrl: OIDNW + 'rt_hdr_alb_nrm.tza', colorWeightsUrl: OIDNW + 'rt_hdr.tza' });
-  denoiser.addEventListener('error', e => fail('AI denoise failed: ' + (e.error?.message ?? e.message ?? 'unknown error')));
- }
- pt.setDenoiser(S.render.denoise ? denoiser : null);
-}
 // stop sampling at the current count; the attached denoiser then runs on what is there
 function denoiseNow() {
  if (mode !== 'render') return setMode('render');
@@ -5998,87 +5367,6 @@ $('snap').onclick = () => {
  if (view === 'split' && mode === 'edit') setView('cam');
  wantCap = true;
 };
-function compose(src, ret) {
- const ex = mode === 'render' && S.render.outW,
-  w = ex ? S.render.outW : src.width,
-  h = ex ? S.render.outH : src.height,
-  c = document.createElement('canvas'),
-  x = c.getContext('2d'),
-  A = S.art,
-  art = mode === 'render' || A.inEditor;
- c.width = w;
- c.height = h;
- if (art) x.filter = filt();
- x.drawImage(src, 0, 0, w, h);
- x.filter = 'none';
- if (art) {
-  const L = (op, a, f) => {
-   x.globalCompositeOperation = op;
-   x.globalAlpha = a;
-   f();
-  };
-  if (A.ca) {
-   const k = A.ca * 1e-3,
-    ch = (sc, m) => {
-     const t = document.createElement('canvas');
-     t.width = w;
-     t.height = h;
-     const y = t.getContext('2d');
-     y.drawImage(c, (w - w * sc) / 2, (h - h * sc) / 2, w * sc, h * sc);
-     y.globalCompositeOperation = 'multiply';
-     y.fillStyle = m;
-     y.fillRect(0, 0, w, h);
-     return t;
-    },
-    R_ = ch(1 + k, '#f00'),
-    G_ = ch(1, '#0f0'),
-    B_ = ch(1 - k, '#00f');
-   x.globalCompositeOperation = 'copy';
-   x.drawImage(R_, 0, 0);
-   x.globalCompositeOperation = 'lighter';
-   x.drawImage(G_, 0, 0);
-   x.drawImage(B_, 0, 0);
-  }
-  const F = film(A);
-  if (F.l) {
-   L('screen', F.h, () => x.drawImage(lensMap(src, w, h), 0, 0, w, h)); // halation, then corners softened: a blurred copy masked by a radial ramp (as #soft)
-   const t = document.createElement('canvas'),
-    y = t.getContext('2d'),
-    b = (1.2 * w) / (canvas.clientWidth || w),
-    gr = y.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.hypot(w, h) / 2);
-   t.width = w;
-   t.height = h;
-   y.filter = `blur(${b}px)`;
-   y.drawImage(c, 0, 0);
-   y.filter = 'none';
-   gr.addColorStop(0.55, '#0000');
-   gr.addColorStop(1, '#000');
-   y.globalCompositeOperation = 'destination-in';
-   y.fillStyle = gr;
-   y.fillRect(0, 0, w, h);
-   L('source-over', Math.min(1, F.l), () => x.drawImage(t, 0, 0));
-  }
-  L('screen', 1, () => {
-   x.fillStyle = liftRGB(A);
-   x.fillRect(0, 0, w, h);
-  });
-  L('multiply', toneA(A), () => {
-   x.fillStyle = toneHex(A);
-   x.fillRect(0, 0, w, h);
-  });
-  L('multiply', A.paper, () => x.drawImage(paper, 0, 0, w, h));
-  L('overlay', F.g, () => x.drawImage(grainMap(c, w, h), 0, 0));
-  L('multiply', vigA(), () => {
-   const g = x.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.hypot(w, h) / 2);
-   VIG.forEach(([t, v]) => g.addColorStop(t, `rgb(${v},${v},${v})`));
-   x.fillStyle = g;
-   x.fillRect(0, 0, w, h);
-  });
- }
- if (ret) return c;
- c.toBlob(b => saveFile(`forest-studio-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.png`, b), 'image/png');
-}
-
 // ---------- buttons / keys ----------
 $('mEdit').onclick = () => setMode('edit');
 $('mRender').onclick = () => setMode('render');
@@ -6372,7 +5660,7 @@ addEventListener('blur', () => {
 });
 
 // ---------- viewport tools: place, draw trail, paint, handles, focus pick ----------
-const V3 = THREE.Vector3,
+export const V3 = THREE.Vector3,
  ACC = '#b8e07a',
  lineMat = c => new THREE.LineBasicMaterial({ color: c, transparent: true, opacity: 0.85, depthTest: false });
 export const marks = new THREE.Group(),

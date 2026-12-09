@@ -1,5 +1,7 @@
 import { ui } from './ui/bridge.svelte.js';
-import { fogVis2m, AIR, natSync, autosave, tool, curTool, endTool, del, addObj, build, buildTerrain, applyFog, applySky, applySun, applyRender, applyArt, buildSnow, applyCam, layout, dirty, sync, outline, renderShots, select, sel, setTool } from './main.js';
+import { natSync, autosave, tool, curTool, endTool, del, addObj, build, buildTerrain, applySky, applySun, applyRender, applyCam, layout, dirty, sync, outline, renderShots, select, sel, setTool } from './main.js';
+import { applyArt } from './film.js';
+import { fogVis2m, AIR, applyFog, buildSnow } from './fog.js';
 import { pcam, ctlC, objs } from './view.js';
 import { S, clampS } from './state.js';
 
