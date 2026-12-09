@@ -364,7 +364,19 @@ export class GLTFShadingModel extends ShadingModel {
 					// is carried by the glass lobe above
 					let diffuseVdotH = sqrt( saturate( 0.5 * ( 1.0 + dot( ctx.V, ctx.L ) ) ) );
 					let reflection = ${ this.diffuseBrdf }( NdotV, NdotL, diffuseVdotH, surf );
-					let diffuse = ( 1.0 - surf.transmission ) * reflection;
+					var diffuse = ( 1.0 - surf.transmission ) * reflection;
+
+					// forest-studio: snow subsurface scattering, cheap diffusion approximation. Light that enters snow
+					// scatters a few cm and leaves nearby, so the lobe wraps past the terminator (wider for blue, red is
+					// absorbed first), which also softens normal-map detail, and each bounce loses some red so hollows and
+					// shadows turn blue. The factor is capped so cos-weighted samples near the horizon stay firefly free
+					if ( surf.sss > 0.0 ) {
+
+						let w = surf.sss * vec3f( 0.2, 0.45, 0.8 );
+						diffuse *= min( ( vec3f( NdotL ) + w ) / ( 1.0 + w ) / max( NdotL, 0.05 ), vec3f( 3.0 ) ) *
+							( vec3f( 1.0 ) - surf.sss * vec3f( 0.10, 0.04, 0.0 ) );
+
+					}
 
 					result += attenuation * diffuse;
 
@@ -1184,8 +1196,11 @@ export class GLTFShadingModel extends ShadingModel {
 			// graphIndex - offset 293
 			intArray[ index ++ ] = this.materialGraphs.getGraphIndex( m );
 
+			// forest-studio: snow subsurface scattering strength, from the material's userData
+			floatArray[ index ++ ] = m.userData?.sss ?? 0;
+
 			// padding to the struct's 16 byte alignment
-			index += 2;
+			index += 1;
 
 		}
 

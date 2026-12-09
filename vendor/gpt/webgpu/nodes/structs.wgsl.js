@@ -182,6 +182,8 @@ export const materialStruct = new StructTypeNode( {
 	// offset 293 floats
 	// -1 without material graphs
 	graphIndex: 'int',
+	// forest-studio: snow subsurface scattering strength (0 = off), see bsdfEval's diffuse lobe
+	sss: 'float',
 	// total size = 296
 }, 'Material' );
 
@@ -253,6 +255,9 @@ export const surfaceRecordStruct = new StructTypeNode( {
 	// specular
 	specularColor: 'vec3f',
 	specularIntensity: 'f32',
+
+	// forest-studio: snow subsurface scattering strength
+	sss: 'f32',
 }, 'SurfaceRecord' );
 
 // Result of importance-sampling the environment map: a world-space direction,

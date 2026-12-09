@@ -438,6 +438,7 @@ export const getSurfaceRecordFunc = ( {
 
 		surf.metalness = metalness;
 		surf.diffuseRoughness = material.diffuseRoughness;
+		surf.sss = material.sss;
 		surf.color = albedo.rgb;
 		surf.emission = emission;
 		surf.opacity = albedo.a;
