@@ -47,3 +47,4 @@ Pose library (tools/people/poses.py): the everyday poses are authored there; the
 - forest floor (src/gen/floor.js: fallen logs, stumps, moss, mushrooms, ferns, and the density-rule + spatial-hash placement) after the tree-floor scatter of infinigen (Princeton, BSD-3-Clause, https://github.com/princeton-vl/infinigen)
 - terrain erosion and frozen streams (src/gen/terrain.js) adapted from infinigen's terrain erosion and river / ice-water surfaces (BSD-3-Clause, https://github.com/princeton-vl/infinigen)
 - **Google Filament** (Apache-2.0, https://github.com/google/filament): specular and multi-bounce AO plus screen-space contact shadow math in `src/live/filament.js`, ported from GLSL to three.js TSL.
+- **DDGI** (Majercik et al., "Dynamic Diffuse Global Illumination with Ray-Traced Irradiance Fields", JCGT 2019) reimplemented in `src/live/gi.js`, tracing on the path tracer's BVH with the WGSL traversal of **three-mesh-bvh** (MIT, Garrett Johnson).
