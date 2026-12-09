@@ -138,6 +138,8 @@ function skGrow(sk, BR, SEG, r, gn) {
   if (i && b.lv === 1) b.kids.push({ k: Math.floor(b.pts.length / 2), b: { N: [(i < U ? 10 : 3) * b.len * (sk.bk ?? 1)] } });
  }
  const L1 = BR.filter(b => b.lv === 1), tot = L1.reduce((a, b) => a + b.len, 0), rho = Math.min(2.2 * hb.tw * dn ** 0.6, 2600 / Math.max(1, tot * 1.6));
+ // fine twigs get a budget too (about 2400): each carries card sprays and snow, and a dense habit (cypress, tw 3) grew 5000+ and froze the page for a minute
+ const f3 = Math.min(1, 2400 / Math.max(1, tot * rho * 0.3 * ht * 4 * hb.tw));
  for (const par of L1) {
   const cnt = Math.round(par.len * rho);
   let phi = r() * 6.283;
@@ -146,7 +148,7 @@ function skGrow(sk, BR, SEG, r, gn) {
    phi += 2.4 * j(0.8, 1.2);
    const len = j(0.5, 1.5) * (1 - 0.4 * t) * ht, d = side(T, j(32, 62) * D2R, phi), b = walk(par, k, d, len, 2, 0.5 * hb.gn, hb.fl, 0);
    if (!b) continue;
-   for (let m = Math.round(len * 4 * hb.tw); m-- > 0; ) {
+   for (let m = Math.round(len * 4 * hb.tw * f3); m-- > 0; ) {
     const u = j(0.25, 1), kk = Math.min(b.pts.length - 2, Math.round(u * (b.pts.length - 1)));
     walk(b, kk, side(tan(b.pts, kk), j(30, 65) * D2R, r() * 6.283), j(0.22, 0.55) * ht, 3, 0.6 * hb.gn, hb.fl, 1);
    }
