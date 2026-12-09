@@ -48,6 +48,8 @@ import { bld, grassGeo, moundGeo, propGeo, PROPS, propC, propMake } from './gen/
 import { floorRules } from './gen/floor.js';
 import { PRESETS, REAL, TWIG, needleTex, coneTex, treeGeo, treeCache, SCAN, SCANA, RY, HGT, scanBark, dryLeafTex } from './gen/trees.js';
 import { inspire } from './inspire.js';
+import { forest, forestTerrain, FOREST_OPT } from './gen/forest.js';
+import { forestDialog } from './ui/forestdlg.js';
 import { cardRime } from './gen/frost.js';
 import { buildBirds, BIRDS_P, SPECIES } from './gen/birds.js';
 import { WIND } from './gen/trees.js';
@@ -561,7 +563,7 @@ export function buildTerrain() {
  waterPT(!!waterMat.transmission); // mirror .7: calm .003, wind patches ≤ .053; ripple normal .02 (traced: see waterPT)
  clear(shore);
  if (T.lake) buildShore(T);
- if (T.stream) GT.build({ THREE, group: shore, Hg, tCol, snow: skirtMat(), base: terrain.geometry.userData.base, carve });
+ if (T.stream || T.river) GT.build({ THREE, group: shore, Hg, tCol, snow: skirtMat(), base: terrain.geometry.userData.base, carve });
  objs.children.forEach(o => {
   ground(o);
   build(o);
@@ -2470,7 +2472,7 @@ export function addObj(kind, p = {}, pos = [0, 0, -10], rot = 0, scale = 1, uid 
  const o = new THREE.Group();
  o.userData = { kind, p: { ...KIND[kind].p, ...p }, uid };
  uidN = Math.max(uidN, uid);
- o.name = KIND[kind].name + ' ' + (objs.children.filter(c => c.userData.kind === kind).length + 1);
+ o.name = p.name ?? KIND[kind].name + ' ' + (objs.children.filter(c => c.userData.kind === kind).length + 1); /* p.name: generated layers (Random forest) keep their own label */
  o.position.set(pos[0], 0, pos[2]);
  o.rotation.y = rot;
  o.scale.setScalar(scale);
@@ -3712,6 +3714,15 @@ export const dup = o => {
  tf.add(S.terrain, 'lake').name('Lake');
  tf.add(S.terrain, 'stream').name('Frozen streams');
  tf.add(S.terrain, 'streamN', ...LIM.terrain.streamN, 1).name('Stream count');
+ tf.add(S.terrain, 'river').name('River');
+ tf.add(S.terrain, 'riverW', ...LIM.terrain.riverW, 0.5).name('River width (m)');
+ tf.add(S.terrain, 'riverIce').name('River frozen');
+ tf.add(S.terrain, 'shape', ['none', 'flat', 'rolling', 'round hill', 'ridge', 'valley', 'basin']).name('Landform');
+ tf.add(S.terrain, 'shapeH', ...LIM.terrain.shapeH, 1).name('Landform height (m)');
+ tf.add(S.terrain, 'shapeR', ...LIM.terrain.shapeR, 5).name('Landform radius (m)');
+ tf.add(S.terrain, 'shapeX', -450, 450, 5).name('Landform X');
+ tf.add(S.terrain, 'shapeZ', -450, 450, 5).name('Landform Z');
+ tf.add(S.terrain, 'shapeA', 0, 3.1416, 0.01).name('Landform angle');
  tf.add(S.terrain, 'lakeX', -150, 150, 1).name('Lake X');
  tf.add(S.terrain, 'lakeZ', -200, 50, 1).name('Lake Z');
  tf.add(S.terrain, 'lakeR', 8, 120, 1).name('Lake radius (m)');
@@ -4850,6 +4861,28 @@ const doInspire = (seed, keep) =>
   $('inSeed').value = seed;
   toast(st.mood + ', seed ' + seed);
  });
+// Random forest (src/gen/forest.js): the landform and water are built first so the generator can read the heights, then one applyState = one undo step
+const growForest = (seed, o) => {
+ const t0 = performance.now();
+ objs.children.slice().forEach(del);
+ Object.assign(S.terrain, DEF().terrain, forestTerrain(seed, o));
+ buildTerrain();
+ const t1 = performance.now(),
+  st = forest(seed, o, { H, wd: (x, z) => GT.wd(x, z), rpts: () => GT.rpts() }),
+  a = st.s.art.preset;
+ st.s.art = { preset: a, ...ART[a] };
+ sceneName = 'Forest ' + seed;
+ const t2 = performance.now();
+ applyState(st, true);
+ return { ...st.info, terrainMs: Math.round(t1 - t0), genMs: Math.round(t2 - t1), buildMs: Math.round(performance.now() - t2), cam: st.cam };
+};
+const doForest = (seed, o) =>
+ busy('Growing forest ' + seed + '…', () => {
+  const i = growForest(seed, o);
+  toast(i.trees + ' trees in ' + i.layers + ' layers, seed ' + seed);
+ });
+if (window.fs) window.fs.growForest = growForest;
+$('forest').onclick = () => forestDialog(FOREST_OPT, doForest);
 $('inspire').onclick = e => doInspire(Math.floor(Math.random() * 100000), e.shiftKey);
 $('inSeed').onkeydown = e => e.key === 'Enter' && (e.target.blur(), doInspire(Math.max(0, Math.floor(+e.target.value) || 0), e.shiftKey));
 // ---------- io ----------

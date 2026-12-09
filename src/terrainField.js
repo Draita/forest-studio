@@ -56,14 +56,41 @@ const spit = (px, pz) => {
 // painted lakes' height change: water.js registers lkH here (identity until then)
 let lakeH = (x, z, h) => h;
 export const setLakeH = f => (lakeH = f);
+// large smooth landforms for the forest generator, added on top of the hills (never negative, so nothing drowns): 'rolling' soft long swells (shapeR = swell size), 'round hill' a gaussian dome,
+// 'ridge' a line of high ground along angle shapeA (tapering at its ends), 'valley' a flat floor along the line with walls rising to shapeH, 'basin' the same around a point. 'flat' only damps the noise hills (see H).
+// Hill and ridge fade out toward the map edge so they meet the far hills; valley and basin walls fade too, closing the form at the edge.
+const shapeAt = (x, z, T) => {
+ const R = T.shapeR,
+  dx = x - T.shapeX,
+  dz = z - T.shapeZ,
+  ca = Math.cos(T.shapeA),
+  sa = Math.sin(T.shapeA),
+  u = dx * ca + dz * sa,
+  d = Math.abs(dz * ca - dx * sa),
+  f = 1 - sstep(360, 450, Math.max(Math.abs(x), Math.abs(z)));
+ switch (T.shape) {
+  case 'rolling':
+   return T.shapeH * (noise(x / R + 17, z / R - 5) * 0.35 + noise((x * 2.3) / R - 9, (z * 2.3) / R + 4) * 0.15 + 0.5) * f;
+  case 'round hill':
+   return T.shapeH * Math.exp(-((dx * dx + dz * dz) / (R * R))) * f;
+  case 'ridge':
+   return T.shapeH * Math.exp(-((d / R) ** 2) - (u / (4 * R)) ** 2) * (0.8 + 0.2 * noise(u / (R * 1.5) + 5, 3)) * f;
+  case 'valley':
+   return T.shapeH * sstep(0.3 * R, 1.5 * R, d) * f;
+  case 'basin':
+   return T.shapeH * sstep(0.3 * R, 1.5 * R, Math.hypot(dx, dz)) * f;
+ }
+ return 0;
+};
 export function H(x, z) {
  const T = S.terrain,
   k = T.scale;
  let h =
-  (noise(x * k, z * k) * 0.7 + noise(x * k * 2.7 + 9, z * k * 2.7) * 0.3) * T.hills +
+  (noise(x * k, z * k) * 0.7 + noise(x * k * 2.7 + 9, z * k * 2.7) * 0.3) * T.hills * (T.shape === 'flat' ? 0.2 : 1) +
   noise(x / 14 + 41, z / 14 - 9) * 0.06 +
   (HF ? noise(x / 7 + 3, z / 7 - 5) * 0.06 + noise(x / 3 - 11, z / 3 + 7) * 0.03 + noise(x / 1.2 + 23, z / 1.2) * 0.01 : 0); // + small relief (14 m; 7 / 3 / 1.2 m only where the mesh can hold it (HF: lake-bank skirt), on the 3 m grid they only zig-zag the facets into hard creases)
  h += GT.dh(x, z); /* eroded gullies and fans, see gen/terrain.js */
+ if (T.shape && T.shape !== 'none') h += shapeAt(x, z, T);
  if (T.lake) {
   // d: distance over a noisy (±6%) shore radius. Profile: drop-off to -2.5, shallow shelf at -1 (water -.8), rise to a snow bank whose steepness (st) and rim height (bh) wander with angle; low spots (lo) rise late and gently so the water reaches up
   const dx = x - T.lakeX,
