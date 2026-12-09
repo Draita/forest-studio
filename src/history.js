@@ -1,0 +1,123 @@
+import { ui } from './ui/bridge.svelte.js';
+import { S, pcam, ctlC, objs, fogVis2m, AIR, natSync, autosave, tool, curTool, endTool, clampS, del, addObj, build, buildTerrain, applyFog, applySky, applySun, applyRender, applyArt, buildSnow, applyCam, layout, dirty, sync, outline, renderShots, select, sel, setTool } from './main.js';
+
+// ---------- undo / redo: JSON snapshots, restored by diff so only changed objects rebuild ----------
+export let hist = [],
+ hi = -1,
+ pp = {},
+ hovS = null;
+addEventListener('pointermove', e => (hovS = e.target.closest?.('.surf')), true);
+// split view: Ctrl+Z over a pane undoes only that pane's kind of change (camera pane: camera pose/settings, top pane: everything else), newer changes to the other kind stay.
+// Applied as a new history step; pp[p] walks each pane's cursor back so repeated presses keep going instead of toggling
+const part = (st, p) => JSON.stringify(p === 'c' ? [st.s.cam, st.cam] : [{ ...st.s, cam: 0 }, st.o]);
+export function undoPane(p) {
+ const H = hist.map(h => JSON.parse(h));
+ let j = Math.min(pp[p] ?? hi, hi);
+ while (j > 0 && part(H[j], p) === part(H[j - 1], p)) j--;
+ if (j <= 0) return;
+ const st = JSON.parse(snap()),
+  b = H[j - 1];
+ p === 'c' ? Object.assign(st, { cam: b.cam, s: { ...st.s, cam: b.s.cam } }) : Object.assign(st, { o: b.o, s: { ...b.s, cam: st.s.cam } });
+ restore(st);
+ const k = pp;
+ commit();
+ pp = { ...k, [p]: j - 1 };
+}
+const snap = () =>
+ JSON.stringify({
+  s: S,
+  cam: [pcam.position.toArray(), ctlC.target.toArray()],
+  o: objs.children.map(o => [o.userData.uid, o.userData.kind, o.userData.p, o.position.toArray(), o.rotation.y, o.scale.x, o.name])
+ });
+// realism warnings: combinations of individually plausible settings that never occur together in a photo; shown as a chip in the status bar
+export function realism() {
+ const V = S.fog.on ? fogVis2m(S.fog.density) : AIR,
+  f = S.snowfall,
+  sn = S.sun,
+  w = [];
+ if (sn.intensity > 1.2 && V < 80) w.push(`Strong sun through ${Math.round(V)} m fog: fog this thick hides the sun, lower Sun strength`);
+ if (sn.elev < 3 && sn.intensity > 1) w.push('Sun on the horizon is dim and warm: lower Sun strength');
+ if (f.on && sn.intensity > 1.2 && sn.elev > 8) w.push('Falling snow under bright sun: snow falls from overcast skies');
+ if (f.on && f.count > 8000 && V > 300) w.push('Heavy snowfall with clear air: heavy snow brings haze, lower Visibility');
+ if (V < 60 && S.art.contrast > 1.3) w.push('High contrast in thick fog: fog flattens contrast, lower Contrast');
+ ui.warn = w;
+}
+export function commit() {
+ natSync();
+ realism();
+ const s = snap();
+ if (s === hist[hi]) return;
+ pp = {};
+ hist.splice(hi + 1);
+ hist.push(s);
+ if (hist.length > 100) hist.shift();
+ hi = hist.length - 1;
+ autosave();
+}
+// a loaded scene starts a new history
+export function resetHist() {
+ hist = [];
+ hi = -1;
+}
+export function undo(dir) {
+ pp = {};
+ const j = hi + dir;
+ if (j < 0 || j >= hist.length) return;
+ hi = j;
+ restore(JSON.parse(hist[j]));
+ autosave();
+}
+function restore(st) {
+ const t0 = tool && curTool;
+ endTool();
+ const ch = Object.keys(st.s).filter(k => JSON.stringify(S[k]) !== JSON.stringify(st.s[k])),
+  terr = ch.includes('terrain');
+ for (const k of ch) Array.isArray(st.s[k]) ? (S[k] = st.s[k]) : Object.assign(S[k], st.s[k]);
+ clampS(...ch);
+ const have = new Map(objs.children.map(o => [o.userData.uid, o])),
+  keep = new Set(st.o.map(r => r[0]));
+ have.forEach((o, u) => keep.has(u) || del(o));
+ for (const [uid, kind, p, pos, rot, sc, name] of st.o) {
+  const o = have.get(uid);
+  if (!o) {
+   addObj(kind, p, pos, rot, sc, uid).name = name;
+   continue;
+  }
+  o.name = name;
+  if (JSON.stringify([o.userData.p, o.position.toArray(), o.rotation.y, o.scale.x]) === JSON.stringify([p, pos, rot, sc])) continue;
+  o.userData.p = p;
+  o.position.fromArray(pos);
+  o.rotation.y = rot;
+  o.scale.setScalar(sc);
+  if (!terr) build(o);
+ }
+ if (terr) {
+  buildTerrain();
+  applyFog();
+ }
+ pcam.position.fromArray(st.cam[0]);
+ ctlC.target.fromArray(st.cam[1]);
+ pcam.lookAt(ctlC.target);
+ const fn = {
+  sky: applySky,
+  sun: applySun,
+  fog: applyFog,
+  render: applyRender,
+  art: applyArt,
+  snowfall: buildSnow,
+  cam: () => {
+   applyCam();
+   layout();
+  }
+ };
+ ch.forEach(k => fn[k]?.());
+ if (!ch.includes('snowfall') && S.snowfall.on) buildSnow();
+ natSync();
+ dirty('cam');
+ sync();
+ outline();
+ renderShots();
+ select(objs.children.includes(sel) ? sel : null);
+ if (t0 && t0 !== 'focus' && t0 !== 'cam') setTool(t0);
+}
+

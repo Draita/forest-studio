@@ -38,7 +38,7 @@ import {
 import { diffuseColor as tDiff, normalWorld as tNW, max as tMax, dot as tDot } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { acceleratedRaycast, SAH } from 'three-mesh-bvh';
@@ -56,10 +56,9 @@ import { PhysicalCamera } from 'gpt/objects/PhysicalCamera.js';
 import 'gpt/webgpu/shims/PhysicalCameraShim.js'; // ray generation with depth of field (not pulled in by the direct WebGPUPathTracer import)
 import { wgslTagFn, rayStruct } from 'three-mesh-bvh/webgpu';
 import { GradientEquirectTexture } from 'gpt/textures/GradientEquirectTexture.js';
-import { Tree, TreePreset } from '@dgreenheck/ez-tree';
 import GUI from 'lil-gui';
 import { createNoise2D, createNoise3D, createNoise4D } from 'simplex-noise';
-import { D2R, mul, sstep, dist3, lerp3, wrapA, nrm3, add3, dot3, cross3, perp3, rot3 } from './lib/util.js';
+import { D2R, mul, sstep } from './lib/util.js';
 import { normTex, hNorm, whiteBark, coverTex, AS } from './lib/tex.js';
 import { LODK, lodV, lodGeo, cardLOD, woodLOD, blurMat, voxTree, VOXM } from './gen/lod.js';
 import { bld, grassGeo, moundGeo, propGeo, PROPS, propC, propMake } from './gen/props.js';
@@ -72,6 +71,7 @@ import { buildWeather } from './gen/weather.js';
 import { WIND } from './gen/trees.js';
 import { lodC } from './gen/lod.js';
 import { PRINT, printAtlas, litterAtlas, fernGeo, brambleGeo, spruceGeo } from './gen/life.js';
+import { undo, commit, realism, resetHist, hi, hovS, undoPane } from './history.js';
 
 const $ = id => document.getElementById(id);
 // loading overlay (inline in index.html so it shows before any JS): boot(step) shows it, bootDone() fades it once the next frames are drawn
@@ -254,9 +254,9 @@ const clampTo = (o, L, C, lo = {}) => {
  for (const p in C) if (o[p] != null) o[p] = tame(o[p], ...C[p]);
 };
 const grainMin = () => 0; // grain can go to 0 on every look
-const clampS = (...ks) => ks.forEach(k => S[k] && clampTo(S[k], LIM[k] ?? {}, CH[k] ?? {}, k === 'art' ? { grain: grainMin() } : {}));
+export const clampS = (...ks) => ks.forEach(k => S[k] && clampTo(S[k], LIM[k] ?? {}, CH[k] ?? {}, k === 'art' ? { grain: grainMin() } : {}));
 const tameP = (kind, p) => clampTo(p, OLIM[kind] ?? {}, OCH[kind] ?? {});
-let S = DEF(),
+export let S = DEF(),
  noise,
  grainC = null;
 
@@ -278,7 +278,7 @@ renderer.backend?.device?.lost?.then(i => {
 });
 renderer.shadowMap.enabled = true;
 renderer.autoClear = false;
-const scene = new THREE.Scene(),
+export const scene = new THREE.Scene(),
  overlay = new THREE.Scene(),
  objs = new THREE.Group();
 scene.add(objs);
@@ -295,7 +295,7 @@ sun.shadow.radius = 3;
 scene.add(sun, sun.target);
 const ecam = new THREE.PerspectiveCamera(50, 1, 0.5, 3000);
 ecam.position.set(30, 22, 40);
-const pcam = new PhysicalCamera(50, 1, 0.05, 3000);
+export const pcam = new PhysicalCamera(50, 1, 0.05, 3000);
 scene.add(pcam);
 const camProxy = new THREE.PerspectiveCamera(50, 1, 0.3, 6),
  camHelper = new THREE.CameraHelper(camProxy);
@@ -307,7 +307,7 @@ tcam.position.set(0, 600, -20);
 // pointer surfaces over the canvas: one per viewport, so controls and picking get the right camera and rect
 const sL = $('sL'),
  sR = $('sR');
-const ctlE = new OrbitControls(ecam, sL),
+export const ctlE = new OrbitControls(ecam, sL),
  ctlC = new OrbitControls(pcam, sL),
  ctlT = new OrbitControls(tcam, sL);
 if (location.hash === '#dev')
@@ -349,7 +349,7 @@ const tc = new TransformControls(ecam, sL);
 overlay.add(tc.getHelper());
 const live = () => mode === 'edit' && S.render.live && (view === 'cam' || view === 'split'),
  traced = () => mode === 'render' || live();
-let wake = 0,
+export let wake = 0,
  active = ecam,
  mode = 'edit',
  pt = null,
@@ -946,7 +946,7 @@ const tCol = (x, z, h0) => {
   P = [0, 1, 2].map(i => [0.29, 0.24, 0.19][i] * ea + [0.46, 0.46, 0.47][i] * ro + [0.3, 0.23, 0.24][i] * (1 - ro - ea));
  return [k(c, P[0], 0.08), k(c, P[1], 0.072), k(c * 1.01, P[2], 0.06)];
 }; // bare steep ground in patches: earth, rock, heather
-function buildTerrain() {
+export function buildTerrain() {
  snowLook();
  BANK = SINK = null;
  const T = S.terrain;
@@ -3568,7 +3568,7 @@ const clear = o =>
   c.material.dispose();
   if (o.userData.kind !== 'trees') c.geometry.dispose();
  });
-function build(o) {
+export function build(o) {
  clear(o);
  o.updateMatrixWorld(true);
  tameP(o.userData.kind, o.userData.p);
@@ -3640,7 +3640,7 @@ function warmBVH() {
  }, 600);
 }
 const ground = o => (o.position.y = H(o.position.x, o.position.z));
-function addObj(kind, p = {}, pos = [0, 0, -10], rot = 0, scale = 1, uid = ++uidN) {
+export function addObj(kind, p = {}, pos = [0, 0, -10], rot = 0, scale = 1, uid = ++uidN) {
  if (kind === 'figure') {
   const h = p.height ?? 1.75,
    who = h < 1.4 ? 'child' : p.coat === 'coat' || !p.coat ? 'man' : 'woman',
@@ -3667,7 +3667,7 @@ function addObj(kind, p = {}, pos = [0, 0, -10], rot = 0, scale = 1, uid = ++uid
  outline();
  return o;
 }
-function del(o) {
+export function del(o) {
  if (!o?.userData.kind) return;
  if (sel === o) select(null);
  clear(o);
@@ -4163,7 +4163,7 @@ const lifeQ = () => {
  lifeT = setTimeout(buildLife, 400);
 };
 // on commit / undo: re-well, re-plaster or rebuild only what the changed settings touch
-function natSync() {
+export function natSync() {
  const a = NAT(),
   K = {
    u: a.un,
@@ -4227,7 +4227,7 @@ scene.backgroundNode = mix(
  )
 );
 // fog as visibility: meteorological range V = 3.912 / extinction (2% contrast, Koschmieder) at eye height, i.e. in the bottom slab (density × its normalised weight)
-const fogK = () => {
+export const fogK = () => {
   const w = fogW(S.fog.falloff);
   return w[0] / fogAvg(w);
  },
@@ -4276,7 +4276,7 @@ const flakeMat = new THREE.MeshStandardMaterial({
  })()
 });
 let snowMesh = null;
-function buildSnow() {
+export function buildSnow() {
  if (snowMesh) {
   scene.remove(snowMesh);
   snowMesh.geometry.dispose();
@@ -4453,7 +4453,7 @@ const skyGen = () => {
 };
 const bounce = new THREE.HemisphereLight(0, 0xffffff, 0);
 scene.add(bounce);
-const applySky = () => {
+export const applySky = () => {
  clampS('sky');
  const k = S.sky;
  skyGen();
@@ -4472,7 +4472,7 @@ const aimSun = () => {
  sun.position.copy(c).addScaledVector(d, 250);
  sun.target.updateMatrixWorld();
 };
-const applySun = () => {
+export const applySun = () => {
  clampS('sun');
  const s = S.sun,
   e = s.elev * D2R,
@@ -4494,7 +4494,7 @@ const applySun = () => {
 // the tracer sums nested volumes (stack of 4: slab + 3 layers), so pockets are kept apart and every layer gets its own material
 const pockets = new THREE.Group();
 scene.add(pockets);
-const allFog = () => [...fogBoxes, ...pockets.children],
+export const allFog = () => [...fogBoxes, ...pockets.children],
  AIR = 1200,
  fogShow = b => S.fog.on || fogBoxes.includes(b); // fog off still leaves clear winter air (~1.2 km visibility, no pockets): real air always fades distance
 const fogDens = () => (S.fog.on ? S.fog.density : 3.912 / (AIR * fogK()));
@@ -4670,7 +4670,7 @@ const fogVis = () => {
   b.material = b.userData[traced() ? 'trace' : 'raster'];
  });
 }; // editor preview: slabs only, the tracer adds the pockets
-const applyFog = () => {
+export const applyFog = () => {
  clampS('fog');
  const f = S.fog,
   w = fogW(f.falloff),
@@ -4719,7 +4719,7 @@ const fast = () => S.render.draft || live(),
  maxS = () => (fast() && S.render.denoise ? Math.min(S.render.samples || 16, live() ? 12 : 16) : S.render.samples); // draft / live preview: stop early (16 / 12) so the denoiser runs within seconds
 /* adaptive sampling targets: the standard error a pixel retires under; it stops the render once every pixel has */
 const NOISE = { None: 0, Low: 0.01, Medium: 0.02, High: 0.04 };
-const applyRender = () => {
+export const applyRender = () => {
  clampS('render');
  const r = S.render;
  r.noise = Object.values(NOISE).reduce((a, v) => (Math.abs(v - r.noise) < Math.abs(a - r.noise) ? v : a), 0);
@@ -4744,7 +4744,7 @@ const gauge = () => {
  pcam.filmGauge = Math.min(36, 24 * Math.max(pcam.aspect, 1 / pcam.aspect));
  pcam.setFocalLength(S.cam.focal);
 };
-function applyCam() {
+export function applyCam() {
  clampS('cam');
  const c = S.cam;
  gauge();
@@ -4860,7 +4860,7 @@ const toneHex = a => {
   return '#' + c.multiplyScalar(1 / m).getHexString();
  },
  toneA = a => Math.min(1, a.tintAmt * 2);
-function applyArt() {
+export function applyArt() {
  clampS('art');
  grainC?.min(grainMin());
  const a = S.art,
@@ -4923,7 +4923,7 @@ const paper = document.createElement('canvas'),
 // ---------- layout ----------
 // camera view/render: canvas = camera frame. 3D/top: canvas fills the area. split: top on the left, camera frame on the right
 let layKey = '';
-function layout() {
+export function layout() {
  const m = $('main'),
   [aw, ah] = S.cam.aspect.split(':').map(Number),
   a = aw / ah,
@@ -5010,7 +5010,7 @@ const ptScene = () =>
   cardMats(true);
   return pt.setScene(scene, pcam);
  }));
-function dirty(k) {
+export function dirty(k) {
  wake = performance.now();
  if (!pt || !traced()) return;
  if (k === 'scene') {
@@ -5214,7 +5214,7 @@ $('frame').addEventListener('dblclick', e => {
  while (o && o.parent !== objs) o = o.parent;
  if (o?.userData.kind === 'trees') selectTree(o, nearT(o, h.point));
 });
-function select(o) {
+export function select(o) {
  selT = -1;
  const pv = PLK.includes(sel?.userData?.kind);
  sel = o;
@@ -5378,7 +5378,7 @@ function treePanel() {
 const ICON = { trees: '♣', person: '♟', group: '⚇', scatter: '⁂', trail: '∴', fence: '#', flight: '⤳', prop: '⌂', birds: '⌃', model: '◆', render: '◫' },
  EYE =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></svg>';
-function outline() {
+export function outline() {
  const items = [
   [pcam, 'Camera', 'render', -1],
   ...objs.children
@@ -5442,7 +5442,7 @@ function outline() {
 }
 
 // ---------- GUI ----------
-const gui = new GUI({ container: $('adj') }),
+export const gui = new GUI({ container: $('adj') }),
  sync = () => {
   gui.controllersRecursive().forEach(c => c.updateDisplay());
   realism();
@@ -6750,7 +6750,7 @@ function applyState(st, keepHist) {
  tcam.updateProjectionMatrix();
  select(null);
  renderShots();
- keepHist || ((hist = []), (hi = -1));
+ keepHist || resetHist();
  commit();
 }
 const serialize = () => ({
@@ -7346,121 +7346,6 @@ addEventListener('blur', () => {
  if (flying) flyEnd();
 });
 
-// ---------- undo / redo: JSON snapshots, restored by diff so only changed objects rebuild ----------
-let hist = [],
- hi = -1,
- pp = {},
- hovS = null;
-addEventListener('pointermove', e => (hovS = e.target.closest?.('.surf')), true);
-// split view: Ctrl+Z over a pane undoes only that pane's kind of change (camera pane: camera pose/settings, top pane: everything else), newer changes to the other kind stay.
-// Applied as a new history step; pp[p] walks each pane's cursor back so repeated presses keep going instead of toggling
-const part = (st, p) => JSON.stringify(p === 'c' ? [st.s.cam, st.cam] : [{ ...st.s, cam: 0 }, st.o]);
-function undoPane(p) {
- const H = hist.map(h => JSON.parse(h));
- let j = Math.min(pp[p] ?? hi, hi);
- while (j > 0 && part(H[j], p) === part(H[j - 1], p)) j--;
- if (j <= 0) return;
- const st = JSON.parse(snap()),
-  b = H[j - 1];
- p === 'c' ? Object.assign(st, { cam: b.cam, s: { ...st.s, cam: b.s.cam } }) : Object.assign(st, { o: b.o, s: { ...b.s, cam: st.s.cam } });
- restore(st);
- const k = pp;
- commit();
- pp = { ...k, [p]: j - 1 };
-}
-const snap = () =>
- JSON.stringify({
-  s: S,
-  cam: [pcam.position.toArray(), ctlC.target.toArray()],
-  o: objs.children.map(o => [o.userData.uid, o.userData.kind, o.userData.p, o.position.toArray(), o.rotation.y, o.scale.x, o.name])
- });
-// realism warnings: combinations of individually plausible settings that never occur together in a photo; shown as a chip in the status bar
-function realism() {
- const V = S.fog.on ? fogVis2m(S.fog.density) : AIR,
-  f = S.snowfall,
-  sn = S.sun,
-  w = [];
- if (sn.intensity > 1.2 && V < 80) w.push(`Strong sun through ${Math.round(V)} m fog: fog this thick hides the sun, lower Sun strength`);
- if (sn.elev < 3 && sn.intensity > 1) w.push('Sun on the horizon is dim and warm: lower Sun strength');
- if (f.on && sn.intensity > 1.2 && sn.elev > 8) w.push('Falling snow under bright sun: snow falls from overcast skies');
- if (f.on && f.count > 8000 && V > 300) w.push('Heavy snowfall with clear air: heavy snow brings haze, lower Visibility');
- if (V < 60 && S.art.contrast > 1.3) w.push('High contrast in thick fog: fog flattens contrast, lower Contrast');
- ui.warn = w;
-}
-function commit() {
- natSync();
- realism();
- const s = snap();
- if (s === hist[hi]) return;
- pp = {};
- hist.splice(hi + 1);
- hist.push(s);
- if (hist.length > 100) hist.shift();
- hi = hist.length - 1;
- autosave();
-}
-function undo(dir) {
- pp = {};
- const j = hi + dir;
- if (j < 0 || j >= hist.length) return;
- hi = j;
- restore(JSON.parse(hist[j]));
- autosave();
-}
-function restore(st) {
- const t0 = tool && curTool;
- endTool();
- const ch = Object.keys(st.s).filter(k => JSON.stringify(S[k]) !== JSON.stringify(st.s[k])),
-  terr = ch.includes('terrain');
- for (const k of ch) Array.isArray(st.s[k]) ? (S[k] = st.s[k]) : Object.assign(S[k], st.s[k]);
- clampS(...ch);
- const have = new Map(objs.children.map(o => [o.userData.uid, o])),
-  keep = new Set(st.o.map(r => r[0]));
- have.forEach((o, u) => keep.has(u) || del(o));
- for (const [uid, kind, p, pos, rot, sc, name] of st.o) {
-  const o = have.get(uid);
-  if (!o) {
-   addObj(kind, p, pos, rot, sc, uid).name = name;
-   continue;
-  }
-  o.name = name;
-  if (JSON.stringify([o.userData.p, o.position.toArray(), o.rotation.y, o.scale.x]) === JSON.stringify([p, pos, rot, sc])) continue;
-  o.userData.p = p;
-  o.position.fromArray(pos);
-  o.rotation.y = rot;
-  o.scale.setScalar(sc);
-  if (!terr) build(o);
- }
- if (terr) {
-  buildTerrain();
-  applyFog();
- }
- pcam.position.fromArray(st.cam[0]);
- ctlC.target.fromArray(st.cam[1]);
- pcam.lookAt(ctlC.target);
- const fn = {
-  sky: applySky,
-  sun: applySun,
-  fog: applyFog,
-  render: applyRender,
-  art: applyArt,
-  snowfall: buildSnow,
-  cam: () => {
-   applyCam();
-   layout();
-  }
- };
- ch.forEach(k => fn[k]?.());
- if (!ch.includes('snowfall') && S.snowfall.on) buildSnow();
- natSync();
- dirty('cam');
- sync();
- outline();
- renderShots();
- select(objs.children.includes(sel) ? sel : null);
- if (t0 && t0 !== 'focus' && t0 !== 'cam') setTool(t0);
-}
-
 // ---------- viewport tools: place, draw trail, paint, handles, focus pick ----------
 const V3 = THREE.Vector3,
  ACC = '#b8e07a',
@@ -7496,7 +7381,7 @@ const wp = (o, x, z) => {
  v.y = Ht(v.x, v.z) + 0.1;
  return v;
 };
-let tool = null,
+export let tool = null,
  drag = null,
  hoverCam = false,
  flying = false,
@@ -7681,7 +7566,7 @@ const loc = (o, v) => {
  const l = o.worldToLocal(v.clone());
  return [+l.x.toFixed(2), +l.z.toFixed(2)];
 };
-function endTool() {
+export function endTool() {
  if (tool?.ghost) {
   clear(tool.ghost);
   tool.ghost.removeFromParent();
@@ -7908,7 +7793,7 @@ const lsArr = k => {
   return [];
  }
 };
-let BRUSHES = [
+export let BRUSHES = [
   ...BRUSHES0,
   ...lsArr('fs-brushes')
    .filter(b => typeof b === 'object')
@@ -9714,7 +9599,7 @@ function toolUI() {
  }
  optsUI();
 }
-function setTool(t) {
+export function setTool(t) {
  ({
   move: endTool,
   place: () => startPlace(B.place.obj, structuredClone(B.place.p), B.place.rot ?? 0),
@@ -10187,7 +10072,7 @@ const shot = () => ({
  target: ctlC.target.toArray(),
  cam: { focal: S.cam.focal, fStop: S.cam.fStop, focus: S.cam.focus, af: S.cam.af }
 });
-function renderShots() {
+export function renderShots() {
  ui.v++;
 }
 mount(Shots, {
@@ -10494,7 +10379,7 @@ const toast = (t, fresh, ms = fresh ? 12000 : 2500) => {
  const o = (ui.toast = { t, fresh });
  setTimeout(() => ui.toast === o && (ui.toast = null), ms);
 };
-function autosave() {
+export function autosave() {
  clearTimeout(saveT);
  saveT = setTimeout(() => savePoint(), 1500);
 }
