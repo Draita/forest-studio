@@ -1742,7 +1742,7 @@ const builders = {
        ]
      : []),
     ...(g.co ? [[g.co, (CONEM ??= new THREE.MeshStandardMaterial({ map: coneTex(), normalMap: coneTex().userData.nor, roughness: 0.85 }))]] : []),
-    ...(g.s ? [[g.s, (TSNOW ??= Object.assign(snowMat.clone(), { vertexColors: false }))]] : []),
+    ...(g.s ? [[g.s, (TSNOW ??= snowMat.clone())]] : []),
     ...(leaf
      ? [
         [g.l, leaf],
