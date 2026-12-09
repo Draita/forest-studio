@@ -396,7 +396,7 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0) {
   let l = raw.l; if (l?.attributes.lf) { l = l.clone(); const F = l.attributes.lf, lc = new Float32Array(F.count * 3); for (let i = 0; i < F.count; i++) { const c = F.getX(i), tp = F.getY(i), z = F.getZ(i), v = (.22 + 1.4 * c ** 1.6) * (.8 + .4 * z), br = sstep(.6, .3, c) * (.3 + .7 * ((z * 7.31) % 1)); lc.set([v * (1 + .3 * tp + .5 * br), v * (1 + .22 * tp + .05 * br), v * (1 - .05 * tp - .25 * br + (z < .25 ? .1 : 0))].map(x => Math.min(1.2, x)), i * 3); /* interior AO, older inner sprays browner, a few bluer */ } l.setAttribute('color', new THREE.BufferAttribute(lc, 3)); }
   let ls, sc; if (l?.attributes.sn && snow > .05 && l.attributes.position.count % (l.userData.cardV ?? 4) === 0) {
    const Q = l.userData.cardV ?? 4, QI = Q === 6 ? CARDI : [0, 1, 2, 0, 2, 3], A = l.attributes, pk = [[], []], cp = [], cu = [], quads = n => [...Array(n)].flatMap((_, j) => QI.map(i => j * Q + i));
-   for (let k = 0; k < A.position.count / Q; k++) { const m = A.sn.getX(k * Q) * snow * (2.1 - .9 * sstep(.5, 1, snow)), h = Math.abs(Math.sin(k * 12.9898) * 43758.5453) % 1; pk[+(m > h)].push(k);
+   for (let k = 0; k < A.position.count / Q; k++) { const m = A.sn.getX(k * Q) * snow * (2.8 - 1.3 * sstep(.5, 1, snow)), h = Math.abs(Math.sin(k * 12.9898) * 43758.5453) % 1; pk[+(m > h)].push(k);
     if (m > h + .25) { const P = A.position, i0 = k * Q, e = [0, 1, 2].map(c => P.getComponent(i0 + 1, c) - P.getComponent(i0, c)), f = [0, 1, 2].map(c => P.getComponent(i0 + Q - 1, c) - P.getComponent(i0, c)), cn = nrm3(cross3(e, f)), lo = .012 * Math.sign(cn[1] || 1); // lifted along the card's face normal to its up side: straight up left ~6 mm on steep cards
     for (let q = 0; q < Q; q++) { const i = k * Q + q; cp.push(P.getX(i) + cn[0] * lo, P.getY(i) + cn[1] * lo, P.getZ(i) + cn[2] * lo); cu.push(A.uv.getX(i), A.uv.getY(i)); } } }
    const sub = ks => { const g = new THREE.BufferGeometry(); for (const n in A) { const a = A[n], s = a.itemSize * Q, o = new Float32Array(ks.length * s); ks.forEach((k, j) => o.set(a.array.subarray(k * s, k * s + s), j * s)); g.setAttribute(n, new THREE.BufferAttribute(o, a.itemSize)); } g.setIndex(quads(ks.length)); g.userData.cardV = Q; return g; };
@@ -409,9 +409,9 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0) {
    for (const { C, T, n: nk } of sp === 'Pine' ? [] : raw.cl) {
     let row0 = -1;
     for (let k = 0; k <= nk; k += nk > 10 && sp !== 'Pine' ? 2 : 1) { // long limbs: every other ring is plenty for a soft ridge
-     const a = nrm3(add3(C[Math.min(k + 1, nk)], C[Math.max(k - 1, 0)], -1)), up = add3([0, 1, 0], a, -a[1]), ul = Math.hypot(...up), m = sstep(.97, .45, Math.abs(a[1])) * sstep(0, 3, k) * sstep(nk, nk - 4, k) * sstep(-.45, -.1, ln(C[k][0] * 1.3 + 7, C[k][1] * 1.3, C[k][2] * 1.3 - 5)); // tapered runs, wind-cleared gaps
+     const a = nrm3(add3(C[Math.min(k + 1, nk)], C[Math.max(k - 1, 0)], -1)), up = add3([0, 1, 0], a, -a[1]), ul = Math.hypot(...up), m = sstep(.97, .45, Math.abs(a[1])) * sstep(0, 3, k) * sstep(nk, nk - 4, k) * sstep(-.75, -.3, ln(C[k][0] * 1.3 + 7, C[k][1] * 1.3, C[k][2] * 1.3 - 5)); // tapered runs, wind-cleared gaps
      if (ul < .05 || m <= 0) { row0 = -1; continue; }
-     const u = up.map(x => x / ul), sd = cross3(a, u), th = Math.min(T[k] < .03 ? .04 : .12, T[k] * 1.2, snow * (.03 + .7 * T[k]) * (.55 + .9 * (ln(C[k][0] * 3, C[k][1] * 3, C[k][2] * 3) * .5 + .5)) * m), g = SV.length / 3;
+     const u = up.map(x => x / ul), sd = cross3(a, u), th = Math.min(T[k] < .03 ? .055 : .16, T[k] * 1.6, snow * (.05 + 1.1 * T[k]) * (.55 + .9 * (ln(C[k][0] * 3, C[k][1] * 3, C[k][2] * 3) * .5 + .5)) * m), g = SV.length / 3;
      for (let q = 0; q < NA; q++) { const ph = (q / (NA - 1) * 2 - 1) * 1.25, d = add3(u.map(x => x * Math.cos(ph)), sd, Math.sin(ph)), rr = T[k] * 1.03 + .002 + th * Math.max(0, Math.cos(ph * 1.25)) ** .7; SV.push(...add3(C[k], d, rr)); }
      if (row0 >= 0) for (let q = 0; q < NA - 1; q++) SI.push(row0 + q, row0 + q + 1, g + q, row0 + q + 1, g + q + 1, g + q);
      row0 = g;
@@ -426,15 +426,15 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0) {
    const WX = Math.cos(WIND), WZ = Math.sin(WIND), BP = (raw.lumps ?? []).filter(b => !b.sp).flat().sort((a, b) => a[1] - b[1]), shf = (x, y, z) => { let lo = 0, hi = BP.length, m = 0; while (lo < hi) { const md = lo + hi >> 1; BP[md][1] <= y + .05 ? lo = md + 1 : hi = md; } for (let i = lo; i < BP.length && BP[i][1] < y + 3.5; i++) { const q = BP[i]; m = Math.max(m, (1 - Math.hypot(q[0] - x, q[2] - z) / q[6]) * (1 - (q[1] - y) / 4)); } return m; }; // shelter: boughs up to 3.5 m above
    // bough pillows (Norway spruce after snowfall): a thick rounded pillow on the top of each bough, heavier on its outer half, rolling over the sides and slumping over the tip in heavy
    // snow, pinching into separate clumps in light snow; small clumps on the side shoots. ov: overhang share, grows with the snow
-   const ov = sstep(.3, 1, snow), PL = [], fillU = () => { while (SU.length / 2 < SV.length / 3) { const i = SU.length / 2; SU.push(SV[i * 3] * TS, SV[i * 3 + 2] * TS); } };
+   const ov = sstep(.3, 1, snow), sc = Math.min(1, snow * 1.6), PL = [], fillU = () => { while (SU.length / 2 < SV.length / 3) { const i = SU.length / 2; SU.push(SV[i * 3] * TS, SV[i * 3 + 2] * TS); } };
    for (const bs of raw.lumps ?? []) { const sp1 = bs.sp, s1 = sp1 && shf(...bs[2]), n = bs.length, RG = []; let any = 0;
     bs.forEach(([x, y, z, dx, dy, dz, w, t, dr, rr], i) => {
      const sh = sp1 ? s1 : shf(x, y, z), wv = .8 + .4 * Math.max(0, (x * WX + z * WZ) / (Math.hypot(x, z) || 1)), cl = ln(x * 1.7 + 3, y * 1.7, z * 1.7 - 2);
-     const k = (i && i < n - 1) * snow * wv * Math.max(0, 1 - sh * 1.15) * sstep(.8, .4, Math.abs(dy)) * (sp1 ? Math.sin(i / (n - 1) * 3.1416) : sstep(0, .1, t) * (.4 + .6 * sstep(.15, .6, t)) * sstep(1, .8 + .12 * ov, t) * sstep(-.25 - .3 * ov, .15, cl) * (.7 + .5 * (cl * .5 + .5)));
-     const W = k * (sp1 ? rr * 2 + w * .4 : rr * 1.5 + w * (.17 + .1 * ov) * sstep(.12, .4, t)) * (sp1 ? sstep(-.15, .35, ln(x * 7 + 5, y * 7, z * 7 + 2)) : 1) * sstep(-.05 - .4 * ov, .45 - .2 * ov, ln(x * 5.5 + 11, y * 5.5, z * 5.5 - 3)); // pinches into separate clumps with bare gaps; heavy snow closes them
+     const k = (i && i < n - 1) * sc * wv * Math.max(0, 1 - sh * 1.15) * sstep(.8, .4, Math.abs(dy)) * (sp1 ? Math.sin(i / (n - 1) * 3.1416) : sstep(0, .1, t) * (.4 + .6 * sstep(.15, .6, t)) * sstep(1, .8 + .12 * ov, t) * sstep(-.5 - .3 * ov, 0, cl) * (.7 + .5 * (cl * .5 + .5)));
+     const W = k * (sp1 ? rr * 2 + w * .4 : rr * 1.5 + w * (.26 + .12 * ov) * sstep(.12, .4, t)) * (sp1 ? sstep(-.15, .35, ln(x * 7 + 5, y * 7, z * 7 + 2)) : 1) * sstep(-.4 - .4 * ov, .2 - .2 * ov, ln(x * 5.5 + 11, y * 5.5, z * 5.5 - 3)); // pinches into separate clumps with bare gaps; heavy snow closes them
      const lf = sp1 ? .015 : .02 + .03 * Math.min(1, w);
      any ||= W > .004;
-     RG.push([x, y + rr * .4 + lf - (sp1 ? 0 : .06 * ov * sstep(.75, 1, t)), z, [dx, dy, dz], W, Math.min((sp1 ? .04 : .1) * (.5 + 1.5 * snow * snow), W * (.7 + .9 * snow)), lf]); // sits on the spray layer, fills down to the limb; the tip end sags
+     RG.push([x, y + rr * .4 + lf - (sp1 ? 0 : .06 * ov * sstep(.75, 1, t)), z, [dx, dy, dz], W, Math.min((sp1 ? .05 : .16) * (.6 + 1.6 * sc * sc), W * (.8 + .9 * sc)), lf]); // sits on the spray layer, fills down to the limb; the tip end sags
     });
     if (any) PL.push([RG, sp1]);
    }
@@ -455,7 +455,7 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0) {
   }
   let ts; if (t && snow > .05 && !t.index.array.some((x, q) => (x >> 2) !== (t.index.array[q - q % 6] >> 2))) { // snow-crusted sprays: upper, sky-facing cards (their up side carries the baked rim) get the snowy atlas, a varying share by height and exposure; the rest stay plain
    const P = t.attributes.position, Nn = t.attributes.normal, tY = raw.b.boundingBox.max.y || 1, pk = [[], []];
-   for (let q = 0; q < P.count / 4; q++) { const y = P.getY(q * 4) / tY, ny = Nn.getY(q * 4), hq = Math.abs(Math.sin(q * 78.233 + seed) * 43758.5453) % 1; pk[+(snow * 1.5 * (.35 + .65 * sstep(.15, .85, y)) * (.55 + .45 * ny) > hq)].push(q); }
+   for (let q = 0; q < P.count / 4; q++) { const y = P.getY(q * 4) / tY, ny = Nn.getY(q * 4), hq = Math.abs(Math.sin(q * 78.233 + seed) * 43758.5453) % 1; pk[+(snow * 2 * (.35 + .65 * sstep(.15, .85, y)) * (.55 + .45 * ny) > hq)].push(q); }
    const sub = ks => { const g = new THREE.BufferGeometry(); for (const nm in t.attributes) { const a = t.attributes[nm], z = a.itemSize * 4, o = new Float32Array(ks.length * z); ks.forEach((q, i) => o.set(a.array.subarray(q * z, q * z + z), i * z)); g.setAttribute(nm, new THREE.BufferAttribute(o, a.itemSize)); } g.setIndex([...Array(ks.length)].flatMap((_, i) => [0, 1, 2, 0, 2, 3].map(e => i * 4 + e))); g.userData.cardV = 4; return g; };
    if (pk[1].length && pk[0].length) { ts = sub(pk[1]); t = sub(pk[0]); } else if (pk[1].length) { ts = t; t = null; }
   }

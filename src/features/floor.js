@@ -24,7 +24,7 @@ export function lifeFloor(R_, ST, TR, amt, sn) {
   depth: (x, z) => snDepth(x, z, sn),
   sd: S.terrain.seed * 101 + (S.nature.reroll | 0) * 7919,
   out,
-  wood: (k, G) => (FLW[k + G.sp] ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, ...PM[k](G) }))
+  wood: (k, G) => (FLW[k + G.sp] ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, ...(PM[k] ?? PM.snow)(G) }))
  });
  window.fsFloor.ms = performance.now() - t0;
 }

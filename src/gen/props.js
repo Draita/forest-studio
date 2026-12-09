@@ -234,7 +234,7 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
   for (const a in g.attributes) if (!['position', 'normal', 'uv', 'color'].includes(a)) g.deleteAttribute(a);
   if (g.index) g = g.toNonIndexed(); if (!g.attributes.normal) g.computeVertexNormals();
   const P = g.attributes.position, N = g.attributes.normal, n = P.count, v = new V3(), w = new V3(), C = g.attributes.color?.array ?? new Float32Array(n * 3), U = ['bark', 'scan', 'rock', 'rsnow', 'end', 'carrot', 'knit', 'rune', 'log', 'plank'].includes(k) && g.attributes.uv ? null : new Float32Array(n * 2);
-  for (let i = 0; i < n; i++) { v.fromBufferAttribute(P, i); w.fromBufferAttribute(N, i); if (c) { const q = typeof c === 'function' ? c(v, w) : c; C.set(k === 'snow' ? q : q.map(x => x ** 2.2), i * 3); }
+  for (let i = 0; i < n; i++) { v.fromBufferAttribute(P, i); w.fromBufferAttribute(N, i); if (c) { const q = typeof c === 'function' ? c(v, w) : c; C.set(k === 'snow' || k === 'rsnow' ? q : q.map(x => x ** 2.2), i * 3); }
    if (U) { const ax = Math.abs(w.x), ay = Math.abs(w.y), az = Math.abs(w.z); const q = ay > ax && ay > az ? [v.x, v.z] : ax > az ? [v.z, v.y] : [v.x, v.y]; U.set(k === 'gwood' ? q.reverse() : q, i * 2); } } /* gwood: the scan's grain runs along v */
   if (U) g.setAttribute('uv', new THREE.BufferAttribute(U, 2)); if (m) g.applyMatrix4(m);
   if (sn && snow) { const { w } = snowCoat(g, { amount: Math.min(1, snow * 1.3) * sn, n3, cap: false }); for (let i = 0; i < n; i++) if (w[i] > 0) C.set(mix(C.subarray(i * 3, i * 3 + 3), SN, w[i]), i * 3); } // the shared snow-coat rule: up-facing, sheltered, lee side
@@ -275,8 +275,11 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
   add(k, g, c, null, k === 'end' ? .7 : 1);
  };
  // snow (shapes from snow.js): cap along a limb sampled in n rings, pillow on a flat top, round cap on a post / stump top, bank around a post's foot
- const sn = (g, m) => snow > .02 && add('snow', g, SN, m, 0), so = () => r() * 50;
+ const sn = (g, m) => snow > .02 && add('snow', g, SN, m, 0), so = () => r() * 50,
+  /* rsnow: the terrain's snow material (world uv, terrain tint and normals set per placement in main.js builders.prop), so snow lying on the ground and on a log match */
+  snT = (g, m) => snow > .02 && add('rsnow', g, SN, m, 0);
  const capL = (lb, rf, n, o) => sn(capAlong([...Array(n + 1)].map((_, k) => lb.at(k / n)), (k, a) => rf(k / n, a), { n3, r, o: so(), ...o }));
+ const capT = (C, rad, o) => snT(capAlong(C, rad, { n3, r, o: so(), ...o }));
  const pil = (w, d, h, m, s = 3, ov = .12) => sn(pillow(w, d, h, { n3, s, ov, o: so() }), m);
  const capP = (R, h, p, o) => h > .002 && sn(capTop(typeof R === 'function' ? R : () => R, h, { n3, o: so(), ...o }), T(p.x, p.y, p.z));
  const drift = (x, z, R = .3, rp = .05, y = 0) => sn(bank(ringFoot(() => rp * .8, 12), { n3, h: .02 + snow * .07, w: R, wind, o: so() }), T(x, y, z));
@@ -334,9 +337,10 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
    for (let i = 0, n = 2 + r() * 4 | 0; i < n; i++) { // snapped-off side branches, never underneath
     const v = j(.12, .9), a = j(-1.8, 1.8), dir = lb.e1.clone().multiplyScalar(Math.cos(a)).addScaledVector(lb.e2, Math.sin(a)), b0 = lb.at(v).addScaledVector(dir, rf(v, a) * .7), rs = R0 * j(.15, .3), tip = b0.clone().addScaledVector(dir.addScaledVector(lb.d, j(.1, .7)).normalize(), j(.1, .45)); tip.y = Math.max(tip.y, .03);
     limb('scan', b0, tip, q => rs * (1 - .4 * q) * (q > .99 ? .2 : 1), sk(.4), { nu: 7, nv: 3, tex: 1.4 });
+    if (snow > .02) capT([...Array(7)].map((_, k) => b0.clone().lerp(tip, k / 6)), k => rs * (1 - .4 * k / 6), { th: Math.min(snow * j(.08, .13), rs * 2), A: 1.3, bare: .1, nA: 7, ends: [0, 1], soft: [.2, .25], edge: .5 });
    }
-   const nc = Math.round(L * 10); capL(lb, rf, nc, { th: snow * j(.06, .1) * Math.sqrt(R0 / .18), A: j(.95, 1.15), bare: j(.2, .4), ends: ce, drop: 0 });
-   const C2 = [...Array(nc / 2 + 1 | 0)].map((_, k) => { const p = lb.at(k / (nc / 2 | 0)); return [p.x, p.z]; }); sn(bank(lineFoot(C2, k => R0 * (1 - tp * k / (C2.length - 1)) * .6), { n3, h: .03 + snow * j(.06, .11) * R0 / .18, w: R0 + j(.15, .3), wind, lee: .25, o: so() }));
+   const nc = Math.round(L * 10); capT([...Array(nc + 1)].map((_, k) => lb.at(k / nc)), (k, a) => rf(k / nc, a), { th: snow * j(.15, .22) * Math.sqrt(R0 / .18), A: j(1.15, 1.3), bare: j(.05, .15), nA: 11, ends: ce, drop: 0, soft: [.2, .25], edge: .4 });
+   const C2 = [...Array(nc / 2 + 1 | 0)].map((_, k) => { const p = lb.at(k / (nc / 2 | 0)); return [p.x, p.z]; }); snT(bank(lineFoot(C2, k => R0 * (1 - tp * k / (C2.length - 1)) * .6), { n3, h: .03 + snow * j(.1, .16) * R0 / .18, w: R0 + j(.15, .3), wind, lee: .25, o: so() }));
    return L * .4;
   },
   'tree stump'() {

@@ -1888,7 +1888,7 @@ const builders = {
       ry = rd() * 6.283,
       sc = (0.8 + rd() * 0.4) / ws; // meshes straight under the layer (its clear() expects meshes)
      for (const k in G.g) {
-      const m = Object.assign(new THREE.Mesh(G.g[k], new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, ...PM[k](G) })), {
+      const m = Object.assign(new THREE.Mesh(G.g[k], new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, ...(PM[k] ?? PM.snow)(G) })), {
        castShadow: true,
        receiveShadow: true
       });
@@ -4018,7 +4018,7 @@ const SCENES = {
      'vary': 0.35,
      'lean': 2,
      'twigs': 1.3,
-     'snow': 0.05,
+     'snow': 0.6,
      'well': 0,
      'bark': '#2a2622',
      'leaves': true,
@@ -4149,7 +4149,7 @@ const SCENES = {
      'vary': 0.35,
      'lean': 2,
      'twigs': 1.3,
-     'snow': 0.05,
+     'snow': 0.6,
      'well': 0,
      'bark': '#2a2622',
      'leaves': true,
@@ -4329,7 +4329,7 @@ const SCENES = {
      'vary': 0.35,
      'lean': 2,
      'twigs': 1.3,
-     'snow': 0.05,
+     'snow': 0.6,
      'well': 0,
      'bark': '#2a2622',
      'leaves': true,
