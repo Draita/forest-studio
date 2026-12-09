@@ -8,6 +8,7 @@ import { gz } from './lib/gz.js';
 import * as SP from './lib/saves.js';
 import { newDialog } from './ui/newdlg.js';
 import { SCENES } from './scenes.js';
+addEventListener('contextmenu', e => e.target.closest?.('input, textarea, [contenteditable]') || e.preventDefault()); // no browser menu anywhere (home included, before the engine loads); text fields keep copy and paste
 
 bg.hold = true;
 const q = new URLSearchParams(location.search),

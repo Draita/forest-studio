@@ -5613,7 +5613,6 @@ function pan(dx, dy) {
 }
 const frame = $('frame');
 let wheelT = 0;
-addEventListener('contextmenu', e => e.target.closest('input, textarea, [contenteditable]') || e.preventDefault()); // like Photoshop: no browser menu over the app, only in text fields
 // render mode: wheel zooms and drag pans the finished pixels on screen (like an image viewer), so sampling never restarts; double-click resets
 let rz = 1,
  rt = [0, 0],
