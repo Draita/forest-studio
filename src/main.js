@@ -4,6 +4,8 @@ import { ui } from './ui/bridge.svelte.js';
 import Shots from './ui/Shots.svelte';
 import Status from './ui/Status.svelte';
 import SavePoints from './ui/SavePoints.svelte';
+import Timeline from './ui/Timeline.svelte';
+import { anim, animDef, camAt } from './anim.js';
 import * as SP from './lib/saves.js';
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -78,6 +80,7 @@ const DEF = () => ({
  art: { preset: 'Overcast photo', inEditor: false, ...ART['Overcast photo'] },
  nature: { amount: 1, tracks: true, trackN: 3, under: true, underAmt: .8, plants: true, plantAmt: 1, wind: true, windAmt: .7, reroll: 0 }, // automatic life layer (see "nature details")
  shots: [],
+ anim: animDef(), // timeline: fps, duration, scene time and camera keys (see anim.js)
 });
 // plausible ranges for a misty winter photo, [min, max]: the sliders use them, old saves and presets are clamped into them on load
 const LIM = { terrain: { hills: [0, 12], drifts: [0, 1.5], tex: [.3, 1.3], scale: [.004, .02], mirror: [.3, 1], ripples: [0, .8], reeds: [0, 400] },
@@ -949,14 +952,26 @@ function buildSnow() {
  if (snowMesh) { scene.remove(snowMesh); snowMesh.dispose(); snowMesh = null; }
  clampS('snowfall'); const F = S.snowfall; if (!F.on) return dirty('scene');
  pcam.updateMatrixWorld(); const r = mul(11), tv = Math.tan(pcam.fov * D2R / 2) * 1.15, th = tv * pcam.aspect, m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3();
- snowMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), flakeMat, F.count); const cq = pcam.getWorldQuaternion(new THREE.Quaternion());
+ snowMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), flakeMat, F.count); const dd = new Float32Array(F.count), cq = pcam.getWorldQuaternion(new THREE.Quaternion());
  for (let i = 0; i < F.count; i++) {
   const nr = i < F.count * .002, /* a few near (.5-3 m) big soft out-of-focus flakes; the rest even in volume (d ∝ cbrt) */ d = nr ? .5 + r() * 2.5 : Math.cbrt(27 + r() * (F.area ** 3 - 27)); v.set((r() * 2 - 1) * d * th, (r() * 2 - 1) * d * tv, -d).applyMatrix4(pcam.matrixWorld);
-  const z = F.size * .55 * (.25 + r() ** 2.5 * 1.35) * (nr ? 2.5 : d > F.area * .5 ? .7 : 1); q.copy(cq).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, F.streak > 0 ? (F.wind + (r() - .5) * 8) * D2R : r() * 6.2832))); // real flakes 2-5 mm, a few clumps, more tiny far ones; full random roll unless streaked by wind
+  dd[i] = d; const z = F.size * .55 * (.25 + r() ** 2.5 * 1.35) * (nr ? 2.5 : d > F.area * .5 ? .7 : 1); q.copy(cq).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, F.streak > 0 ? (F.wind + (r() - .5) * 8) * D2R : r() * 6.2832))); // real flakes 2-5 mm, a few clumps, more tiny far ones; full random roll unless streaked by wind
   snowMesh.setMatrixAt(i, m.compose(v, q, sc.set(z, z + (F.streak > 0 ? .05 * F.streak * (.8 + r() * .4) : 0), z))); snowMesh.setColorAt(i, new THREE.Color(1, 1, 1)); // streak: fall ~1 m/s × shutter (slider = shutter × 10 s); white, sky glow (emissive) so no grey specks in shade
  }
- snowMesh.computeBoundingSphere(); scene.add(snowMesh); dirty('scene');
+ snowMesh.computeBoundingSphere(); snowMesh.userData.b = { m: snowMesh.instanceMatrix.array.slice(), d: dd, h: tv, q0: pcam.quaternion.clone(), p0: pcam.position.clone() }; snowMesh.frustumCulled = false; scene.add(snowMesh); if (S.anim.t) snowAt(S.anim.t); dirty('scene');
 }
+// timeline: flakes fall and sway, drift with the wind roll, and ride along with the camera (its rotation and move since the build) so the frame stays full; each wraps in a band around its own start, so t = 0 is exactly the built layout
+const hsh = i => Math.sin(i * 12.9898) * 43758.5453 % 1, wrapB = (s, h) => { s %= 2 * h; return s > h ? s - 2 * h : s; };
+function snowAt(t) {
+ const m = snowMesh, b = m?.userData.b; if (!b) return; const A = m.instanceMatrix.array, dq = pcam.quaternion.clone().multiply(b.q0.clone().invert()), v = new V3(), a = S.snowfall.wind * D2R, cx = Math.cos(a), cz = Math.sin(a);
+ for (let i = 0; i < m.count; i++) {
+  const o = i * 16, h = 1 + b.d[i] * b.h * 1.2, r = Math.abs(hsh(i)), r2 = Math.abs(hsh(i + .5)), fall = wrapB((.7 + .5 * r) * t, h), dr = wrapB((.3 + .5 * r2) * t, h) + .12 * Math.sin(t * 1.3 + i);
+  for (let c = 0; c < 3; c++) { v.fromArray(b.m, o + c * 4).applyQuaternion(dq).toArray(A, o + c * 4); }
+  v.set(b.m[o + 12] - b.p0.x, b.m[o + 13] - b.p0.y, b.m[o + 14] - b.p0.z).applyQuaternion(dq); A[o + 12] = pcam.position.x + v.x + dr * cx; A[o + 13] = pcam.position.y + v.y - fall; A[o + 14] = pcam.position.z + v.z + dr * cz;
+ }
+ m.instanceMatrix.needsUpdate = true; dirty('xf');
+}
+
 
 // ---------- apply settings ----------
 // editor fog is unlit, so tint it by sky + sun strength (defaults give 1); the path tracer lights its fog for real
@@ -1158,7 +1173,7 @@ const cardMats = on => { waterPT(on); const S = new Set(); objs.traverse(o => o.
 function dirty(k) {
  wake = performance.now(); if (!pt || !traced()) return;
  if (k === 'scene') { clearTimeout(rebuildT); rebuildT = setTimeout(() => { applyLOD(pcam); cardMats(true); pt.setScene(scene, pcam); }, 300); }
- else ({ cam: () => pt.updateCamera(), env: () => pt.updateEnvironment(), lights: () => pt.updateLights(), mat: () => pt.updateMaterials(), reset: () => pt.reset() })[k]();
+ else ({ cam: () => pt.updateCamera(), env: () => pt.updateEnvironment(), lights: () => pt.updateLights(), mat: () => pt.updateMaterials(), reset: () => pt.reset(), xf: () => pt.updateTransforms() })[k]();
 }
 let t0 = 0, stage = '', liveWas = false;
 function ensurePT() {
@@ -1365,7 +1380,7 @@ function applyState(st) {
  endTool(); objs.children.slice().forEach(del); const d = DEF();
  if (!st.u) st = { ...st, objs: st.objs.map(o => o[0] === 'trees' ? [o[0], { ...o[1], scale: Math.min(2, (o[1].scale ?? .45) / .45) }, ...o.slice(2)] : o) };
  for (const k in d) Object.assign(S[k], d[k], st.s?.[k] || {}); clampS(...Object.keys(d));
- S.shots = structuredClone(st.s?.shots ?? []);
+ S.shots = structuredClone(st.s?.shots ?? []); S.anim.keys = structuredClone(st.s?.anim?.keys ?? []);
  buildTerrain(); st.objs.forEach(o => addObj(...o));
  const [x, y, z, tx, ty, tz] = st.cam; pcam.position.set(x, y + H(x, z), z); ctlC.target.set(tx, ty + H(tx, tz), tz); pcam.lookAt(ctlC.target);
  ecam.position.set(x + 25, y + 18 + H(x, z), z + 30); ctlE.target.copy(ctlC.target);
@@ -1445,7 +1460,7 @@ function setOut(w, h) {
 $('rRes').onchange = e => { if (e.target.value !== 'c') setOut(...e.target.value.split('x').map(Number)); else $('rW').focus(); };
 $('rW').onchange = $('rH').onchange = () => setOut(+$('rW').value, +$('rH').value);
 $('snap').onclick = () => { if (view === 'split' && mode === 'edit') setView('cam'); wantCap = true; };
-function compose(src) {
+function compose(src, ret) {
  const ex = mode === 'render' && S.render.outW, w = ex ? S.render.outW : src.width, h = ex ? S.render.outH : src.height, c = document.createElement('canvas'), x = c.getContext('2d'), A = S.art, art = mode === 'render' || A.inEditor;
  c.width = w; c.height = h; if (art) x.filter = filt(); x.drawImage(src, 0, 0, w, h); x.filter = 'none';
  if (art) {
@@ -1461,6 +1476,7 @@ function compose(src) {
   L('overlay', F.g, () => x.drawImage(grainMap(c, w, h), 0, 0));
   L('multiply', vigA(), () => { const g = x.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.hypot(w, h) / 2); VIG.forEach(([t, v]) => g.addColorStop(t, `rgb(${v},${v},${v})`)); x.fillStyle = g; x.fillRect(0, 0, w, h); });
  }
+ if (ret) return c;
  c.toBlob(b => saveFile(`forest-studio-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.png`, b), 'image/png');
 }
 
@@ -2177,6 +2193,33 @@ mount(Shots, { target: $('shotsPb'), props: { shots: () => S.shots, recall, add:
  update: i => { S.shots[i] = { ...shot(), name: S.shots[i].name }; commit(); }, del: i => { S.shots.splice(i, 1); renderShots(); commit(); },
  rename: (i, n) => { if (S.shots[i]) S.shots[i].name = n || S.shots[i].name; renderShots(); commit(); } } });
 mount(Status, { target: $('status') });
+// ---------- animation timeline (anim.js, ui/Timeline.svelte): systems register fn(t) and follow the scene time ----------
+anim.init(() => S.anim); anim.on = () => ui.v++;
+anim.register('cam', t => { const k = camAt(S.anim.keys, t); if (!k) return; pcam.position.fromArray(k.pos); ctlC.target.fromArray(k.target); pcam.lookAt(ctlC.target); S.cam.focal = k.focal; S.cam.af || (S.cam.focus = k.focus); aimSun(); applyCam(); anim.playing || sync(); anim.busy || !lifeC || pcam.position.distanceTo(lifeC) < 15 || lifeQ(); });
+anim.register('snow', snowAt);
+// generic follow: any object whose p has a numeric `t` gets p.t = t0 + scene time (t0 = its own start, re-read whenever p.t was edited or restored), then rebuilds (a full tracer scene rebuild)
+// or, if its builder set o.userData.tick(o, t), only updates in place (transform refit only). Birds just need a `t` in p
+anim.register('follow', t => { for (const o of objs.children) { const u = o.userData, p = u.p; if (typeof p?.t !== 'number') continue; if (u.tw !== p.t) u.t0 = p.t - anim.prev; const n = u.t0 + t; if (n === p.t) continue; p.t = u.tw = n; if (u.tick) { u.tick(o, n); dirty('xf'); } else { build(o); anim.geo = true; } } });
+const camKey = () => ({ t: S.anim.t, pos: pcam.position.toArray(), target: ctlC.target.toArray(), focal: S.cam.focal, focus: S.cam.focus });
+let animCancel = false; const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function animRender({ samples, fmt }) { // every frame to `samples`, denoised, captured; static geometry stays put: camera frames use updateCamera, flakes a transform refit, only birds / p.t objects rebuild the scene
+ if (anim.busy) return; animCancel = false; const was = mode; if (mode !== 'render') await setMode('render');
+ try {
+  const out = await anim.renderSeq({ fmt, cancelled: () => animCancel, progress: (i, n, m) => ui.tl = i < n || m ? { i, n, m } : null,
+   async setFrame() {
+    clearTimeout(rebuildT); if (anim.geo) { applyLOD(pcam); cardMats(true); await pt.setScene(scene, pcam); }
+    pt.pause = rPaused = false; rStopped = false; pt.maxSamples = Math.max(1, samples | 0); pt.updateCamera(); const t = performance.now();
+    while (!pt.complete && !animCancel && performance.now() - t < 6e5) await sleep(30);
+   }, grab: () => new Promise(r => wantCap = c => c.toBlob(r, 'image/png')) });
+  if (out) await saveFile(`forest-studio-anim-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.${out.ext}`, out.blob);
+ } catch (e) { fail('Animation render failed: ' + (e.message ?? e)); }
+ ui.tl = null; applyRender(); if (was === 'edit') await setMode('edit');
+}
+mount(Timeline, { target: $('tl'), props: { anim, A: () => S.anim,
+ addKey: () => { const A = S.anim; A.keys = A.keys.filter(k => Math.abs(k.t - A.t) > .5 / A.fps); A.keys.push(camKey()); A.keys.sort((a, b) => a.t - b.t); ui.v++; commit(); },
+ delKey: () => { const A = S.anim, n = A.keys.length; A.keys = A.keys.filter(k => Math.abs(k.t - A.t) > 1 / A.fps - 1e-6); if (A.keys.length < n) { ui.v++; commit(); } },
+ setup: (k, v) => { const A = S.anim, L = { fps: [1, 60], dur: [.5, 600] }[k]; A[k] = Math.min(L[1], Math.max(L[0], +v || A[k])); if (A.t > A.dur) anim.set(A.dur); ui.v++; commit(); },
+ render: animRender, cancel: () => animCancel = true } });
 function recall(i) {
  const s = S.shots[i]; if (!s) return; const to = () => { Object.assign(S.cam, s.cam); applyCam(); sync(); camSettled(); commit(); };
  if (mode === 'render') { pcam.position.fromArray(s.pos); ctlC.target.fromArray(s.target); pcam.lookAt(ctlC.target); return to(); }
@@ -2208,7 +2251,7 @@ let last = 0; ['pointermove', 'pointerdown', 'wheel', 'keydown', 'input', 'chang
 ['click', 'change', 'input', 'wheel', 'keyup'].forEach(e => addEventListener(e, () => setTimeout(() => wake = performance.now(), 30), true)); // any UI action (lens buttons, menus...) wakes the on-demand editor after its handler ran
 renderer.setAnimationLoop(t => {
  const dt = Math.min(.1, (t - last) / 1000); last = t; fly(dt); tweenStep(); if (tool?.type === 'sculpt' && tool.on) sculptAt(dt);
- if (mode === 'render' && pt) { pt.renderSample(); grainTick(t); if (wantCap) { wantCap = false; compose(canvas); } return thumbTick(); }
+ if (mode === 'render' && pt) { pt.renderSample(); grainTick(t); if (wantCap) { const f = wantCap; wantCap = false; typeof f === 'function' ? f(compose(canvas, true)) : compose(canvas); } return thumbTick(); }
  const L = live() && pt; L || lodTick(t); for (const c of [ctlE, ctlT, ctlC]) if (c.enabled && c.update()) wake = t;
  if (!L && t - wake > 1500 && !tween && !drag && !tool) return grainTick(t); // editor renders on demand: an idle view costs no GPU
  camProxy.position.copy(pcam.position); camProxy.quaternion.copy(pcam.quaternion); camProxy.fov = pcam.fov; camProxy.aspect = pcam.aspect;
