@@ -148,36 +148,43 @@ const paper = document.createElement('canvas'),
 
 const OIDNW = 'https://cdn.jsdelivr.net/npm/oidn-weights@2.3.0-1/';
 let denoiser = null;
-function grainMap(src, w, h, out = document.createElement('canvas')) {
- const s = 4,
-  sw = Math.max(1, (w / s) | 0),
-  sh = Math.max(1, (h / s) | 0),
-  lc = cvs(sw, sh),
-  lx = lc.getContext('2d', { willReadFrequently: true });
- lx.drawImage(src, 0, 0, sw, sh);
- const L = lx.getImageData(0, 0, sw, sh).data;
+// film grain, encoded for a hard-light blend (layer above .5 screens, below .5 multiplies): each pixel's change dd = T(l)·n is divided by what hard light does at that tone (2B down, 2(1-B) up),
+// so the result is B + dd at full opacity and B + a·dd at opacity a: additive grain whose strength follows the tone, strongest in shadows and low mids (film/sensor), fading over bright fog and snow.
+// the same map on 50% grey is the exported film layer (Photoshop Hard Light over the clean image). texture: fine 1 px grains everywhere plus soft 2-3 px clumps in the darks that give way to finer grain in the lights.
+// f = CSS filter for the tone read (the preview reads the raw canvas, so it applies the grade)
+function grainMap(src, w, h, out = document.createElement('canvas'), f = 'none') {
  out.width = w;
  out.height = h;
- const x = out.getContext('2d'),
-  id = x.createImageData(w, h),
+ const x = out.getContext('2d', { willReadFrequently: true });
+ x.filter = f;
+ x.drawImage(src, 0, 0, w, h);
+ x.filter = 'none';
+ const id = x.getImageData(0, 0, w, h),
   d = id.data,
   r = mul(w * 7919 + h),
-  cw = (w >> 1) + 1,
-  co = Float32Array.from({ length: cw * ((h >> 1) + 1) }, () => r() + r() - 1);
+  cw = (w >> 1) + 2,
+  co = Float32Array.from({ length: cw * ((h >> 1) + 2) }, () => r() + r() + r() - 1.5);
  for (let j = 0; j < h; j++)
   for (let i = 0; i < w; i++) {
-   const q = (Math.min(sh - 1, (j / s) | 0) * sw + Math.min(sw - 1, (i / s) | 0)) * 4,
-    l = (L[q] * 0.2126 + L[q + 1] * 0.7152 + L[q + 2] * 0.0722) / 255;
-   const g = (r() + r() + r() - 1.5) * 0.9 + co[(j >> 1) * cw + (i >> 1)] * 0.12,
-    v = 128 + g * 120 * (0.08 + 0.92 * Math.min(1, 3.5 * l * (1 - l) ** 1.5)),
-    o = (j * w + i) * 4;
-   d[o] = d[o + 1] = d[o + 2] = v;
+   const o = (j * w + i) * 4,
+    l = (d[o] * 0.2126 + d[o + 1] * 0.7152 + d[o + 2] * 0.0722) / 255,
+    u = i / 2,
+    v = j / 2,
+    iu = u | 0,
+    iv = v | 0,
+    fu = u - iu,
+    fv = v - iv,
+    q = iv * cw + iu;
+   const c = (co[q] * (1 - fu) + co[q + 1] * fu) * (1 - fv) + (co[q + cw] * (1 - fu) + co[q + cw + 1] * fu) * fv, // clumps: bilinear half-res noise (std .5 x .75)
+    m = 0.6 * (1 - l) ** 1.5; // clump weight: shadows .6, highlights 0
+   const n = ((1 - m) * (r() + r() + r() - 1.5) + m * 1.33 * c) / (0.5 * Math.hypot(1 - m, m)),
+    dd = d[o + 3] && 0.2 * ((0.3 + 3 * l) * (1 - l) ** 2 + 0.03) * n; // unit noise x tone response: peak ~l .25, half at black, ~1/20 at white; none where the canvas read back empty (tracer still building)
+   d[o] = d[o + 1] = d[o + 2] = 255 * Math.min(1, Math.max(0, 0.5 + (dd < 0 ? dd / (2 * Math.max(l, 0.004)) : dd / (2 * Math.max(1 - l, 0.004)))));
    d[o + 3] = 255;
   }
  x.putImageData(id, 0, 0);
  return out;
 }
-// grain peaks in the mid-tones and nearly vanishes in bright fog and snow, as on real film (speckle over pale mist reads as render noise)
 // grain + halation are rebuilt from the shown frame every 1.5 s, so they sit on top of the denoised image (luminance-only grain, 1 grain ≈ 1 px up to 2400 px)
 let gT = -1e9;
 export const grainTick = t => {
@@ -185,7 +192,7 @@ export const grainTick = t => {
  if (!(F.g || F.l) || !(mode === 'render' || S.art.inEditor) || t - gT < 1500) return;
  gT = t;
  const k = Math.min(1, 2400 / Math.max(canvas.width, canvas.height));
- if (F.g) grainMap(canvas, (canvas.width * k) | 0, (canvas.height * k) | 0, $('grain'));
+ if (F.g) grainMap(canvas, (canvas.width * k) | 0, (canvas.height * k) | 0, $('grain'), filt(false));
  if (F.l) lensMap(canvas, canvas.width, canvas.height, $('bloom'));
 };
 export function setDenoise() {
@@ -196,7 +203,9 @@ export function setDenoise() {
  }
  pt.setDenoiser(S.render.denoise ? denoiser : null);
 }
-export function compose(src, ret) {
+// split: save the clean image (everything but grain) + the film layer, grain on 50% grey for a Hard Light layer on top. Exact: grain is the last step, and hard light at opacity a = hard light of lerp(grey, layer, a).
+// halation (warm, screen-blended before the later steps), soft corners and vignette are not neutral or not last, so they stay in the clean image
+export function compose(src, ret, split) {
  const ex = mode === 'render' && S.render.outW,
   w = ex ? S.render.outW : src.width,
   h = ex ? S.render.outH : src.height,
@@ -266,14 +275,28 @@ export function compose(src, ret) {
    x.fillRect(0, 0, w, h);
   });
   L('multiply', A.paper, () => x.drawImage(paper, 0, 0, w, h));
-  L('overlay', F.g, () => x.drawImage(grainMap(c, w, h), 0, 0));
   L('multiply', vigA(), () => {
    const g = x.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.hypot(w, h) / 2);
    VIG.forEach(([t, v]) => g.addColorStop(t, `rgb(${v},${v},${v})`));
    x.fillStyle = g;
    x.fillRect(0, 0, w, h);
   });
+  if (F.g && !split) L('hard-light', F.g, () => x.drawImage(grainMap(c, w, h), 0, 0));
+  L('source-over', 1, () => 0);
  }
  if (ret) return c;
- c.toBlob(b => saveFile(`forest-studio-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.png`, b), 'image/png');
+ const nm = `forest-studio-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}`,
+  sv = (c, n) => c.toBlob(b => saveFile(nm + n + '.png', b), 'image/png');
+ sv(c, split ? '-clean' : '');
+ if (!split) return;
+ const g = document.createElement('canvas'),
+  y = g.getContext('2d'),
+  a = art ? film(A).g : 0;
+ g.width = w;
+ g.height = h;
+ y.fillStyle = '#808080';
+ y.fillRect(0, 0, w, h);
+ y.globalAlpha = a;
+ if (a) y.drawImage(grainMap(c, w, h), 0, 0);
+ sv(g, '-film-hardlight');
 }

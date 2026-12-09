@@ -4857,6 +4857,7 @@ $('rS').onchange = e => {
  commit();
 };
 $('rSave').onclick = () => $('snap').click();
+$('rSaveF').onclick = () => $('snapF').click();
 function setOut(w, h) {
  w = Math.min(8192, Math.max(0, w | 0));
  h = Math.min(8192, Math.max(0, h | 0));
@@ -4878,10 +4879,12 @@ $('rRes').onchange = e => {
  else $('rW').focus();
 };
 $('rW').onchange = $('rH').onchange = () => setOut(+$('rW').value, +$('rH').value);
-$('snap').onclick = () => {
+$('snap').onclick = $('snapF').onclick = e => {
  if (view === 'split' && mode === 'edit') setView('cam');
- wantCap = true;
+ wantCap = e.currentTarget.id === 'snapF' ? 'film' : true;
 };
+// a capture request: a callback gets the composed canvas, 'film' saves the clean image + film layer pair, true saves the graded PNG
+const cap = f => (typeof f === 'function' ? f(compose(canvas, true)) : compose(canvas, false, f === 'film'));
 // ---------- buttons / keys ----------
 $('mEdit').onclick = () => setMode('edit');
 $('mRender').onclick = () => setMode('render');
@@ -6587,8 +6590,9 @@ function pass(cam, r, trc) {
  const A = !trc && S.render.edAO && !r && cam !== tcam && !wantCap;
  trc ? pt.renderSample() : A || renderer.render(scene, cam);
  if (wantCap && !r) {
+  const f = wantCap;
   wantCap = false;
-  return compose(canvas);
+  return cap(f);
  }
  camProxy.far = isT ? Math.min(150, Math.max(8, S.cam.focus)) : 6;
  camProxy.updateProjectionMatrix();
@@ -6628,14 +6632,14 @@ renderer.setAnimationLoop(t => {
   if (wantCap) {
    const f = wantCap;
    wantCap = false;
-   typeof f === 'function' ? f(compose(canvas, true)) : compose(canvas);
+   cap(f);
   }
   return thumbTick();
  }
  const L = live() && pt;
  L || lodTick(t);
  for (const c of [ctlE, ctlT, ctlC]) if (c.enabled && c.update()) wake = t;
- if (!L && t - wake > 1500 && !tween && !drag && !tool) return grainTick(t); // editor renders on demand: an idle view costs no GPU
+ if (!L && t - wake > 1500 && !tween && !drag && !tool) return; // editor renders on demand: an idle view costs no GPU (and its canvas reads back blank, so grain is rebuilt only on drawn frames)
  camProxy.position.copy(pcam.position);
  camProxy.quaternion.copy(pcam.quaternion);
  camProxy.fov = pcam.fov;
