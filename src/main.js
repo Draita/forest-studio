@@ -3080,13 +3080,16 @@ export function dirty(k) {
   })[k]();
   if (tcl && ckey && cullKey() !== ckey) dirty('scene'); /* the culled set no longer matches the view / sun */
 }
-let t0 = 0,
+let gpuErr = 0,
+ t0 = 0,
  stage = '',
  liveWas = false;
 function ensurePT() {
  if (pt) return;
  pt = new WebGPUPathTracer(renderer);
  pt.setBVHWorker(GenerateMeshBVHWorker);
+ /* forest-studio: a GPU validation error while tracing (an oversized texture, a bad bind group) used to leave "compiling…" up forever with only console noise */
+ renderer.backend.device.addEventListener('uncapturederror', e => gpuErr++ || fail('The path tracer hit a GPU error: ' + e.error.message.slice(0, 300) + ' Try fewer trees.'));
  pt.dynamicLowRes = true;
  pt.minSamples = 1;
  pt.maxTransparentBounces = 48;
@@ -3145,7 +3148,10 @@ async function setMode(m) {
   clearTimeout(rebuildT);
   applyLOD(pcam);
   cardMats(true);
-  await ptScene();
+   await ptScene().catch(e => {
+   if (!e?.tooLarge) throw e;
+   return setMode('edit');
+  }); /* already reported through fail() */
   t0 = performance.now();
  } else {
   lodP = null;

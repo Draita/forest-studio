@@ -72,6 +72,16 @@ export class EmissiveTrianglesInfo {
 
 		} );
 
+		// forest-studio: the light tree texture is 4 texels per emissive triangle in rows of 8192, and a texture taller than the device's
+		// maxTextureDimension2D (8192 unless requested) used to make an invalid bind group, so the compile never finished. Refuse with a message instead
+		if ( emissiveTriangleCount * 4 > 8192 * 8192 ) {
+
+			const e = new Error( `This scene has ${ ( emissiveTriangleCount / 1e6 ).toFixed( 1 ) } M emissive triangles (instances count), more than the path tracer can light-sample. Remove emissive objects or trees, or lower the tree count.` );
+			e.tooLarge = true;
+			throw e;
+
+		}
+
 		// write the emissive triangles
 		// TODO: point the tree's leaves at the bvh's geometry data instead so it isn't duplicated here
 		const trianglesUint32 = new Uint32Array( emissiveTriangleCount * 4 );

@@ -876,7 +876,10 @@ export class GLTFShadingModel extends ShadingModel {
 
 		}
 
-		if ( material.emissiveNode ) {
+		// forest-studio: the snow material's emissiveNode (userData.sss) is a faint wrap term on every snow surface, not a light. Weighting it 1
+		// made every snow triangle of a big forest (31 M with instances) an emissive triangle: a light tree and textures past maxTextureDimension2D,
+		// an invalid bind group and a compile that never finished. It still emits through the graph, it just isn't sampled as a light
+		if ( material.emissiveNode && ! material.userData?.sss ) {
 
 			return 1;
 
