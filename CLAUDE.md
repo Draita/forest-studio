@@ -18,6 +18,15 @@ The main agent plans, decides, reviews and writes the answer. Everything else go
 - **Main agent only**: design, root-cause reasoning, reviewing results (spot-check the diff), merging, commit messages, talking to the user.
 - Don't spawn a subagent for one grep or one small edit.
 
+## Photorealism loop (required for every visual feature)
+Every new feature, and every feature being worked on, must end up photoreal. "It renders" is not done. Run this loop until a harsh audit finds no visible flaw:
+1. **Capture.** Take screenshots in the path-traced Render (Render mode, ≥128 spp, after the OIDN denoise), 1200×900, not only the editor view. Cover close (2–8 m), mid (10–20 m) and wide (40+ m), plus the relevant settings (shutter, fog on and off, snow amount). Save to the scratchpad and keep the before shots.
+2. **Audit.** Write a harsh critique (`rN_notes.md`) against what real photographs of the subject look like: shape and silhouette, scale variety, colour and value (too bright, too grey, too uniform), edges (square, hard, flat), floating or intersecting parts, repetition, how it holds up at distance and LOD. List the flaws worst first.
+3. **Fix** the worst flaws in the generators, not by retuning presets or slider defaults.
+4. **Repeat** from step 1. At least 3 rounds; stop only when the audit finds nothing visible. Separate causes before fixing (for example, render once with fog off to tell a material problem from fog).
+5. **Report** with the best final captures per view and the remaining flaws, honestly. Check the cost too: triangle count and frame time against main.
+Browser agents use their own dev-server port and tab, never port 8766 (the user's autosave origin). Keep the Browser pane visible during Render captures: a hidden pane stops requestAnimationFrame and the sample count stalls.
+
 ## Run, build, deploy
 - **Dev server:** `npm run dev`, then http://localhost:8766/#dev. `.claude/launch.json` has the entry `forest-studio`. The `#dev` hash exposes `window.fs`: `ecam`, `pcam`, `ctlE`, `ctlC`, `S()`, `AOP()`, `renderer`, `scene`, `addObj`, `applyFog`, `del` and `lod`, for console checks.
 - **Build:** `node node_modules/vite/bin/vite.js build` writes one file, `build/index.html` (vite-plugin-singlefile). `forest-studio-build` serves it on port 8767.
