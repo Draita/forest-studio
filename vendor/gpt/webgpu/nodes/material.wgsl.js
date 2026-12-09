@@ -24,6 +24,7 @@ import {
 import { constants, hitRecordStruct, surfaceRecordStruct, transmissionFresnelStruct } from './structs.wgsl.js';
 import { wgslTagFn, contextProxy, contextProxyFn } from 'three-mesh-bvh/webgpu';
 import { ifFeature } from './features.js';
+import { pathTime } from './random.wgsl.js';
 
 const evaluateMaterialGraph = /* @__PURE__ */ contextProxyFn( 'shadingModel.materialGraphs.evaluateFn' );
 
@@ -718,6 +719,26 @@ const sampleTrianglePoint = /* @__PURE__ */ contextProxyFn( 'bvhData.fns.sampleT
 const sampleTexel = /* @__PURE__ */ contextProxyFn( 'shadingModel.fns.sampleTexel' );
 const getUvFromChannel = /* @__PURE__ */ contextProxyFn( 'bvhData.fns.getUvFromChannel' );
 const getColor = /* @__PURE__ */ contextProxyFn( 'bvhData.fns.getColor' );
+
+// forest-studio: motion blur by time slots. A material with tslot = K * 16 + i + 1 holds the i-th of K copies of a moving object,
+// each valid for the path whose time sample falls in [ i / K, ( i + 1 ) / K ); traversal passes through the others
+export const hitOutsideTimeSlotFunc = wgslTagFn/* wgsl */ `
+
+	fn hitOutsideTimeSlot( materialIndex: u32 ) -> bool {
+
+		let ts = ${ materialsStorage }[ materialIndex ].tslot;
+		if ( ts <= 0.0 ) {
+
+			return false;
+
+		}
+
+		let k = floor( ts / 16.0 );
+		return floor( ${ pathTime }() * k ) != ts - k * 16.0 - 1.0;
+
+	}
+
+`;
 
 // TODO: run the material's graphs here too. Traversal alpha tests the material's own opacity, while the surface record
 // alpha tests the graph's, so shadows ignore graph opacity and Discard, and a point the material's opacity cuts is cut

@@ -295,6 +295,17 @@ const sobolInitFunc = wgslTagFn/* wgsl */`
 	}
 `;
 
+// forest-studio: the path's time sample for motion blur, constant over all its bounces and shadow rays (no bounce index in it):
+// a golden ratio sequence over the sample index, rotated per pixel (Cranley-Patterson), so a pixel's samples cover the shutter evenly
+const sobolPathTimeFunc = wgslTagFn/* wgsl */`
+	fn sobolPathTime() -> f32 {
+
+		let x = ${ sobolPathIndex } * 0x9e3779b9u + ${ sobolHashFunc }( ${ sobolPixelIndex } );
+		return f32( x >> 8u ) * ( 1.0 / 16777216.0 );
+
+	}
+`;
+
 const sobolNextBounceFunc = wgslTagFn/* wgsl */`
 	fn sobolNextBounce() -> void {
 
@@ -307,6 +318,7 @@ const sobolNextBounceFunc = wgslTagFn/* wgsl */`
 export {
 	sobolInitFunc as rngInit,
 	sobolNextBounceFunc as rngNextBounce,
+	sobolPathTimeFunc as pathTime,
 	sobolRand1Func as rand1,
 	sobolRand2Func as rand2,
 	sobolRand3Func as rand3,

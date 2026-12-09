@@ -55,7 +55,7 @@ import { lodC } from './gen/lod.js';
 import { litterAtlas } from './gen/life.js';
 import { undo, commit, realism, resetHist, hovS, undoPane } from './history.js';
 import { FEATURES } from './features.js';
-import { S, tameP, DEF, clampS, grainMin, OLIM, LIM, ART } from './state.js';
+import { S, tameP, DEF, clampS, grainMin, OLIM, LIM, ART, SHUTTER, SHUTTERS } from './state.js';
 import { $, boot, fail, busy, paint, bootDone } from './ui/boot.js';
 import { ecam, pcam, ctlE, ctlC, renderer, scene, objs, tcam, sky, sun, canvas, sL, sR, tc, ctlT, overlay, camProxy, camHelper } from './view.js';
 import { snDepth, setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, bumpN, Hg, Ht, N1, SC, scEnc } from './terrainField.js';
@@ -2026,8 +2026,9 @@ const builders = {
   objs.children.forEach(b => b.userData.kind === 'birds' && p.id && b.userData.p.route === p.id && build(b));
  },
  birds(o, p) {
-  const f = p.route && objs.children.find(c => c.userData.kind === 'flight' && c.userData.p.id === p.route);
-  buildBirds(o, p, { objs, ground: Ht, route: f?.userData.p.path?.length > 1 && { pts: flightPts(f), loop: f.userData.p.loop } });
+  const f = p.route ? objs.children.find(c => c.userData.kind === 'flight' && c.userData.p.id === p.route) : null; /* was `p.route &&`: '' (no route) is not nullish, so f?.userData.p threw */
+  blurKey = `${S.cam.shutter}|${S.cam.mbPrev}`;
+  buildBirds(o, p, { objs, ground: Ht, route: f?.userData.p.path?.length > 1 && { pts: flightPts(f), loop: f.userData.p.loop }, shutter: S.cam.shutter, preview: S.cam.mbPrev });
  }, // perched on the trees layers' limb tops, or a flock stepped to p.t (gen/birds.js)
  scatter(o, p) {
   // clumped placement: most points land near the previous clump centre
@@ -2850,9 +2851,15 @@ const gauge = () => {
  pcam.filmGauge = Math.min(36, 24 * Math.max(pcam.aspect, 1 / pcam.aspect));
  pcam.setFocalLength(S.cam.focal);
 };
+let blurKey = '';
 export function applyCam() {
  clampS('cam');
  const c = S.cam;
+ const bk = `${c.shutter}|${c.mbPrev}`;
+ if (bk !== blurKey) {
+  /* shutter or blur preview changed: the flocks' time slot copies depend on them */ blurKey = bk;
+  objs.children.forEach(b => b.userData.kind === 'birds' && b.userData.p.kind === 'flying' && build(b));
+ }
  gauge();
  $('vig').style.opacity = vigA();
  pcam.fStop = c.fStop;
@@ -2958,6 +2965,7 @@ const cardMats = on => {
  parkBlank(on);
  FEATURES.forEach(f => f.pt?.(on));
  objs.traverse(o => o.userData.lamp && (o.visible = !on));
+ objs.traverse(o => o.userData.ed !== undefined && (o.visible = on || o.userData.ed)); /* bird motion blur copies: the tracer sees every time slot, the editor only the shown ones */
  /* lit lamps: the tracer lights from the emissive bulb, not the editor point light */ const S = new Set();
  objs.traverse(o => o.material && [o.material].flat().forEach(m => (m.alphaTest || m.userData.at != null || m.userData.thin) && S.add(m)));
  S.forEach(m => {
@@ -3682,6 +3690,8 @@ export const dup = o => {
  const c = gui.addFolder('Camera');
  c.add(S.cam, 'focal', ...LIM.cam.focal, 1).name('Focal length (mm)');
  c.add(S.cam, 'fStop', ...LIM.cam.fStop, 0.1).name('F-stop');
+ c.add(SHUTTER, 'v', SHUTTERS).name('Shutter (motion blur)');
+ c.add(S.cam, 'mbPrev').name('Preview motion blur');
  c.add(S.cam, 'focus', 0.3, 400, 0.01).name('Focus distance (m)');
  c.add(S.cam, 'af').name('Autofocus centre');
  c.add(S.cam, 'eye', ...LIM.cam.eye, 0.01).name('Walk eye height (m)');
@@ -6428,7 +6438,7 @@ anim.register('cam', t => {
 });
 anim.register('snow', snowAt);
 // generic follow: any object whose p has a numeric `t` gets p.t = t0 + scene time (t0 = its own start, re-read whenever p.t was edited or restored), then rebuilds (a full tracer scene rebuild)
-// or, if its builder set o.userData.tick(o, t), only updates in place (transform refit only). Birds just need a `t` in p
+// or, if its builder set o.userData.tick(o, t) and that returns true, only updates in place (transform refit only; false = rebuild). Birds just need a `t` in p
 anim.register('follow', t => {
  for (const o of objs.children) {
   const u = o.userData,
@@ -6438,10 +6448,8 @@ anim.register('follow', t => {
   const n = u.t0 + t;
   if (n === p.t) continue;
   p.t = u.tw = n;
-  if (u.tick) {
-   u.tick(o, n);
-   dirty('xf');
-  } else {
+  if (u.tick?.(o, n) ?? false) dirty('xf');
+  else {
    build(o);
    anim.geo = true;
   }
