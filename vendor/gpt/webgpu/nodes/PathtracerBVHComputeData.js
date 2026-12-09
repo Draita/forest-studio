@@ -5,6 +5,7 @@ import { float, uint } from 'three/tsl';
 import { SkinnedMeshBVH, MeshBVH, SAH, NOT_INTERSECTED, INTERSECTED, STOP_TRAVERSAL, OrientedBox } from 'three-mesh-bvh';
 import { getFogShadowDistanceFn, getHeightFogDepthFn } from './medium.wgsl.js';
 import { ifFeature } from './features.js';
+import { rand1, RNG_INDEX_ALPHA_TEST } from './random.wgsl.js';
 
 const _colorVec = new Vector4();
 const _instanceMatrix = /* @__PURE__ */ new Matrix4();
@@ -461,6 +462,22 @@ export class PathtracerBVHComputeData extends BVHComputeData {
 							if ( opacity <= 0.0 ) {
 
 								continue;
+
+							}
+
+							// forest-studio: pass a partially transparent hit by chance here, hashing the path's alpha sample
+							// with the triangle so each layer gets its own coin; the surface record then treats it as opaque
+							if ( opacity < 1.0 ) {
+
+								var h = bitcast<u32>( ${ rand1 }( ${ RNG_INDEX_ALPHA_TEST } ) ) ^ ( ti * 0x9e3779b9u ) ^ ( ${ currentObjectIndex } * 0x85ebca6bu );
+								h = ( h ^ ( h >> 16u ) ) * 0x7feb352du;
+								h = ( h ^ ( h >> 15u ) ) * 0x846ca68bu;
+								h = h ^ ( h >> 16u );
+								if ( f32( h >> 8u ) * ( 1.0 / 16777216.0 ) >= opacity ) {
+
+									continue;
+
+								}
 
 							}
 
