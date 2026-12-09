@@ -272,7 +272,9 @@ export const getMediumStackAtPointFn = wgslTagFn/* wgsl */`
 
 		var ray: ${ rayStruct };
 		ray.origin = point;
-		ray.direction = vec3f( 0.0, 0.0, 1.0 );
+		// forest-studio: straight up, out of the terrain and forest at once (any direction works for closed volumes); along
+		// +z the ray skimmed the ground through the whole scene's BVH, up to 8 times, for every camera ray
+		ray.direction = vec3f( 0.0, 1.0, 0.0 );
 		ray.maxDist = 0.0;
 
 		var stack = ${ getEmptyMediumStackFn }();
