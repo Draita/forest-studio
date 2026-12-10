@@ -280,7 +280,8 @@ function pick(key, items, cur, onPick, label = '') {
      if (!cl.has(c) || q) body.append(mk('div', { className: 'bgr' }, L.map(i => tile(i))));
     });
     if (!f.length) body.append(mk('div', { className: 'bg', textContent: 'No match for “' + qi.value + '”' }));
-   },
+   };
+  /* module PKS (not a new const), so pkClose can remove it */
   PKS = e => !box.contains(e.target) && !ch.contains(e.target) && pkClose();
   qi.oninput = draw;
   draw();
