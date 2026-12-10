@@ -3399,6 +3399,7 @@ tc.addEventListener('objectChange', () => {
  }
  objGui?.controllersRecursive().forEach(c => c.updateDisplay());
 });
+tc.addEventListener('mouseDown', () => tc.object?.userData.kind === 'birds' && !tc.object.userData.p.org && centreFlock(tc.object));
 tc.addEventListener('mouseUp', () => {
  const o = tc.object === tpx ? sel : tc.object;
  if (['trees', 'trail', 'scatter', 'prop', 'fence', 'flight', 'birds'].includes(o?.userData.kind)) build(o);
@@ -5387,7 +5388,7 @@ function centreFlock(o, at) {
  X.forEach(b => c.add(new V3(...b.pos)));
  c.divideScalar(X.length);
  p.org = c.toArray();
- o.position.copy(at);
+ o.position.copy(at ?? o.localToWorld(c)); /* no `at`: keep the birds where they are (a flock from an old save or script, centred before the gizmo turns it) */
  build(o);
 }
 function placeAt(v, air) {
