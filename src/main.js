@@ -2257,7 +2257,8 @@ const builders = {
    nt.userData.own = true;
    const g = new THREE.PlaneGeometry(W, D, nx, nz).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, 0, (z0 + z1) / 2),
     pos = g.attributes.position,
-    col = new Float32Array(pos.count * 3);
+    col = new Float32Array(pos.count * 3),
+    wt = new Uint8Array(pos.count); // vertices over water: a trail patch must never cover a lake, river or ice
    for (let k = 0; k < pos.count; k++) {
     const i = Math.round((pos.getX(k) - x0) / c),
      j = Math.round((pos.getZ(k) - z0) / c),
@@ -2266,11 +2267,18 @@ const builders = {
     v.set(pos.getX(k), 0, pos.getZ(k)).applyMatrix4(o.matrixWorld);
     const tc = tCol(v.x, v.z);
     v.y = Ht(v.x, v.z) + 0.012 + q;
+    wt[k] = wet(v.x, v.z) ? 1 : 0;
     v.applyMatrix4(inv);
     pos.setY(k, v.y);
     col.set([(1 + (sh.r - 1) * s) * tc[0], (1 + (sh.g - 1) * s) * tc[1], (1 + (sh.b - 1) * s) * tc[2]], k * 3); // terrain tint underneath, so the patch edge doesn't show
    }
    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+   {
+    const ia = g.index.array,
+     keep = [];
+    for (let t = 0; t < ia.length; t += 3) if (!(wt[ia[t]] && wt[ia[t + 1]] && wt[ia[t + 2]])) keep.push(ia[t], ia[t + 1], ia[t + 2]);
+    if (keep.length < ia.length) g.setIndex(keep);
+   }
    g.computeVertexNormals();
    // the terrain shades with normals smoothed over its 3 m cells; the patch's own fine facets lit the same slope differently (a light trapezoid with hard edges). Swap the facet slope for the smoothed one
    {
