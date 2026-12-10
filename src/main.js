@@ -5517,7 +5517,7 @@ function flockOn(f) {
  select(addObj('birds', { kind: 'flying', count: 14, spread: 12, route: f.userData.p.id }, [v.x, 0, v.z]));
  commit();
 }
-if (window.fs) Object.assign(window.fs, { DP, objs, build, startDraw, finishDraw, drawPreview, addPt, flockOn, clearRiver, sel: () => sel, tool: () => tool }); // dev: drive the path pen from the console
+if (window.fs) Object.assign(window.fs, { DP, objs, build, startDraw, finishDraw, drawPreview, addPt, flockOn, clearRiver, startPlace, sel: () => sel, tool: () => tool }); // dev: drive the path pen from the console
 function figAtEnd(o) {
  o.updateMatrixWorld();
  const c = trailCurve(o.userData.p),
