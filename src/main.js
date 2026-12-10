@@ -4406,6 +4406,22 @@ $('snap').onclick = $('snapF').onclick = e => {
  if (view === 'split' && mode === 'edit') setView('cam');
  wantCap = e.currentTarget.id === 'snapF' ? 'film' : true;
 };
+// Live video: the canvas as Live draws it, WebM at 30 fps and 12 Mbps; click again to stop and save
+let recLive = null;
+$('recLive').onclick = () => {
+ if (recLive) return recLive.stop();
+ const mime = ['video/webm;codecs=vp9', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m)), out = [];
+ recLive = new MediaRecorder(canvas.captureStream(30), { mimeType: mime, videoBitsPerSecond: 12e6 });
+ recLive.ondataavailable = e => e.data.size && out.push(e.data);
+ recLive.onstop = () => {
+  const name = `forest-studio-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}-live.webm`;
+  recLive = null;
+  $('recLive').classList.remove('on');
+  saveFile(name, new Blob(out, { type: 'video/webm' }));
+ };
+ recLive.start();
+ $('recLive').classList.add('on');
+};
 // raw export: the trace's linear light (denoised once settled) before AgX and the art grade, exposure baked in, so highlights keep their full range for grading elsewhere: a half-float EXR, or a linear float DNG that opens in Camera Raw / Lightroom like a camera raw photo
 const rawOut = async dngOut => {
  if (mode !== 'render' || !pt) return toast('Raw export works in Render mode');
@@ -6486,14 +6502,14 @@ function pass(cam, r, trc) {
  FOGD.value = isP && !trc ? fogD0 : 0;
  FOGH.value = Math.max(1, S.fog.height - 4 - cam.position.y);
  if (snowMesh) snowMesh.visible = isP;
- const Q = lq && mode === 'edit' && !trc && !r && cam !== tcam && !wantCap,
+ const Q = lq && mode === 'edit' && !trc && !r && cam !== tcam,
   A = !trc && S.render.edAO && !r && cam !== tcam && !wantCap;
  if (!Q) {
   scene.environmentIntensity = S.sky.intensity;
   bounce.visible = true;
  }
  trc ? pt.renderSample() : A || Q || renderer.render(scene, cam);
- if (wantCap && !r) {
+ if (wantCap && !r && !Q) {
   const f = wantCap;
   wantCap = false;
   return cap(f);
@@ -6521,7 +6537,13 @@ function pass(cam, r, trc) {
   scene.environmentIntensity = S.sky.intensity * (gOn ? LQE.env : 1); /* the cache supplies the sky light and the bounce: the env and the hemisphere stand-in would count twice */
   bounce.visible = !gOn;
   if (gOn) giObj?.update(cam, pt);
-  return lqPipes(cam).render();
+  const out = lqPipes(cam).render(); /* export after the Live pipeline has drawn, so the file is what Live shows */
+  if (wantCap) {
+   const f = wantCap;
+   wantCap = false;
+   cap(f);
+  }
+  return out;
  }
  if (A) return aoPipe(cam).render();
  renderer.clearDepth();
