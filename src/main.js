@@ -27,6 +27,7 @@ import {
 import { diffuseColor as tDiff, normalWorld as tNW, max as tMax, dot as tDot, float as tFloat } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { lqPipe, LQE, LQT, LQA } from './live/pipe.js';
+import { FXT, ambT, fogDk } from './live/froxel.js';
 import { planarSet } from './live/planar.js';
 import { ddgi } from './live/gi.js';
 import { applySnowSparkle } from './live/sparkle.js';
@@ -134,7 +135,7 @@ if (location.hash === '#dev')
   },
   lodNow: () => applyLOD(active === tcam ? pcam : active),
   lqReset: () => (lqReset(), lqMats()),
-  lqDbg: () => ({ fogD: FOGD.value, fogD0, LQT, LQE, giOk: lqGiOk, fog: !!scene.fogNode, env: scene.environmentIntensity, bounce: bounce.visible, gi: giObj }),
+  lqDbg: () => ({ ambT, fogDk, cardNode: n => ((lqAN = n === undefined ? LQA : n), lqCards()), FXT, fogD: FOGD.value, fogD0, LQT, LQE, giOk: lqGiOk, fog: !!scene.fogNode, env: scene.environmentIntensity, bounce: bounce.visible, gi: giObj }),
   lqPipes: c => lqPipes(c),
   lod: () => ({ lodF, lodKey, lodP, active: active.type, VP })
  }; // inspection hook for close-up checks
@@ -2258,7 +2259,8 @@ const builders = {
    nt.userData.own = true;
    const g = new THREE.PlaneGeometry(W, D, nx, nz).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, 0, (z0 + z1) / 2),
     pos = g.attributes.position,
-    col = new Float32Array(pos.count * 3);
+    col = new Float32Array(pos.count * 3),
+    wt = new Uint8Array(pos.count); // vertices over water: a trail patch must never cover a lake, river or ice
    for (let k = 0; k < pos.count; k++) {
     const i = Math.round((pos.getX(k) - x0) / c),
      j = Math.round((pos.getZ(k) - z0) / c),
@@ -2267,11 +2269,18 @@ const builders = {
     v.set(pos.getX(k), 0, pos.getZ(k)).applyMatrix4(o.matrixWorld);
     const tc = tCol(v.x, v.z);
     v.y = Ht(v.x, v.z) + 0.012 + q;
+    wt[k] = wet(v.x, v.z) ? 1 : 0;
     v.applyMatrix4(inv);
     pos.setY(k, v.y);
     col.set([(1 + (sh.r - 1) * s) * tc[0], (1 + (sh.g - 1) * s) * tc[1], (1 + (sh.b - 1) * s) * tc[2]], k * 3); // terrain tint underneath, so the patch edge doesn't show
    }
    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+   {
+    const ia = g.index.array,
+     keep = [];
+    for (let t = 0; t < ia.length; t += 3) if (!(wt[ia[t]] && wt[ia[t + 1]] && wt[ia[t + 2]])) keep.push(ia[t], ia[t + 1], ia[t + 2]);
+    if (keep.length < ia.length) g.setIndex(keep);
+   }
    g.computeVertexNormals();
    // the terrain shades with normals smoothed over its 3 m cells; the patch's own fine facets lit the same slope differently (a light trapezoid with hard edges). Swap the facet slope for the smoothed one
    {
@@ -3120,6 +3129,7 @@ function liveSync() {
 // Live quality: edit mode plus the real-time pipeline (see live/pipe.js). Shadows go VSM, snow gets sparkle, clothing sheen
 let lqWas = false,
  shadow0 = null;
+let lqAN = LQA;
 const lqSheen = new Map(),
  /* Live: cards (alpha-tested) get a per-pixel temporal noise threshold instead of the hard cut (shadows keep material.alphaTest), so TRAA resolves soft edges like the tracer's stochastic alpha */
  lqCards = () =>
@@ -3127,7 +3137,7 @@ const lqSheen = new Map(),
    if (!o.isMesh) return;
    [o.material].flat().forEach(m => {
     if (!m || !(m.alphaTest > 0 || m.userData.at != null)) return;
-    const w = lqWas ? LQA : null;
+    const w = lqWas ? lqAN : null;
     if (m.alphaTestNode === w) return;
     m.alphaTestNode = w;
     m.needsUpdate = true;
@@ -3145,6 +3155,13 @@ const lqSheen = new Map(),
   objs.traverse(o => {
    const m = o.isMesh && o.material;
    if (!m?.isMeshPhysicalMaterial) return;
+   /* a person's trail patch is snow, not clothing: no sheen (glowed as a pale square at grazing angles), and it follows snowMat's Live nodes like the terrain */
+   if (o.userData.patch) {
+    m.roughnessNode = snowMat.roughnessNode;
+    m.emissiveNode = snowMat.emissiveNode;
+    m.needsUpdate = true;
+    return;
+   }
    let p = o;
    while (p && !p.userData.kind) p = p.parent;
    if (lqWas && p?.userData.kind === 'person' && !lqSheen.has(m)) {
