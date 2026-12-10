@@ -464,6 +464,7 @@ export function bsUI() {
    lk.add(b, 'vary', ...OLIM.trees.vary, 0.01).name('Size jitter');
    lk.add(b, 'lean', ...OLIM.trees.lean, 0.5).name('Lean jitter °');
    lk.add(b, 'twigs', ...OLIM.trees.twigs, 0.05).name('Twig density');
+   lk.add(b, 'branches', ...OLIM.trees.branches, 0.05).name('Branch density');
    lk.add(b, 'snow', 0, 1, 0.01).name('Snow on branches');
    lk.addColor(b, 'bark').name('Bark');
    lk.add(b, 'leaves').name('Leaves');
@@ -524,6 +525,7 @@ const RNG = {
  vary: [...OLIM.trees.vary, 0.01],
  lean: [...OLIM.trees.lean, 0.5],
  twigs: [...OLIM.trees.twigs, 0.05],
+ branches: [...OLIM.trees.branches, 0.05],
  snow: [0, 1, 0.01],
  well: [0, 2, 0.01],
  height: [1, 2, 0.01],

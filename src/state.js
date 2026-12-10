@@ -89,7 +89,7 @@ const CH = {
  art: { tint: [0.3] }
 };
 export const OLIM = {
-  trees: { scale: [0.1, 1.6], vary: [0, 0.6], lean: [0, 12], twigs: [0.6, 2] },
+  trees: { scale: [0.1, 1.6], vary: [0, 0.6], lean: [0, 12], twigs: [0.6, 2], branches: [0.5, 3] },
   group: { scale: [0.85, 1.15] },
   scatter: { scale: [0.3, 2] },
   prop: { scale: [0.5, 1.6] },

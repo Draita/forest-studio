@@ -1162,6 +1162,7 @@ export const KIND = {
    vary: 0.25,
    lean: 5,
    twigs: 1.3,
+   branches: 1,
    snow: 0.5,
    well: 1,
    bark: '#4b4640',
@@ -1595,7 +1596,8 @@ const builders = {
      bc,
      p.sk ? p.sk.H : i < V + NSG ? hh : HJ[i - V - NSG],
      i >= V + 2 && i < V + NSG ? i - V + 1 : EC && i < V ? 1 + ((i + 1) % 2) : 0,
-     p.sk
+     p.sk,
+     p.branches ?? 1
     )
    ),
    /* EC: odd variants grow as stand-edge trees, even ones as interior trees */ M = G.map(() => []),
@@ -3823,6 +3825,7 @@ function treeShape(g, p) {
  a.add(p, 'vary', ...OLIM.trees.vary, 0.01).name('Size variation');
  a.add(p, 'lean', ...OLIM.trees.lean, 0.5).name('Lean °');
  a.add(p, 'twigs', ...OLIM.trees.twigs, 0.05).name('Twig density');
+ a.add(p, 'branches', ...OLIM.trees.branches, 0.05).name('Branch density');
  b.add(p, 'snow', 0, 1, 0.01).name('Snow on branches');
  b.addColor(p, 'bark').name('Bark');
  b.add(p, 'leaves').name('Leaves');
@@ -3883,6 +3886,7 @@ export function objPanel() {
     objGui.add(p.sk, 'gn', 0, 2, 0.05).name('Gnarl');
     objGui.add(p.sk, 'fu', 0.3, 3, 0.05).name('Crown fullness');
     objGui.add(p, 'twigs', ...OLIM.trees.twigs, 0.05).name('Twig density');
+    objGui.add(p, 'branches', ...OLIM.trees.branches, 0.05).name('Branch density');
     objGui.add(p, 'snow', 0, 1, 0.01).name('Snow on branches');
     objGui.add(p, 'seed', 1, 999, 1).name('Seed');
     objGui.add({ s: () => startSketch(sel) }, 's').name('Draw more strokes');
@@ -5603,7 +5607,7 @@ export const BRUSHES0 = [
      : {
         flow: 14,
         ...Object.fromEntries(
-         (b.kind === 'trees' ? ['vary', 'lean', 'twigs', 'snow', 'bark', 'leaves', 'leaf'] : ['snow', 'color']).map(k => [k, KIND[b.kind].p[k]])
+         (b.kind === 'trees' ? ['vary', 'lean', 'twigs', 'branches', 'snow', 'bark', 'leaves', 'leaf'] : ['snow', 'color']).map(k => [k, KIND[b.kind].p[k]])
         ),
         ...b,
         species: PRESETS.includes(b.species) ? b.species : PRESETS[0]
@@ -5632,7 +5636,7 @@ export function startPaint() {
  if (sel?.userData.p.pts) B.paint = brushFrom(sel);
  setTool('brush');
 }
-export const LOOK = { trees: ['preset', 'scale', 'vary', 'lean', 'twigs', 'snow', 'bark', 'leaves', 'leaf'], scatter: ['type', 'scale', 'snow', 'color'] };
+export const LOOK = { trees: ['preset', 'scale', 'vary', 'lean', 'twigs', 'branches', 'snow', 'bark', 'leaves', 'leaf'], scatter: ['type', 'scale', 'snow', 'color'] };
 export const brushLook = b => {
  const d = KIND[b.kind].p,
   q = { ...Object.fromEntries(LOOK[b.kind].map(k => [k, b[k] ?? d[k]])) };
