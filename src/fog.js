@@ -61,13 +61,16 @@ scene.fogNode = tFog(
 ); // by distance, not view depth, so the haze doesn't shift as the camera turns; the terrain's far edge (450 m) melts fully into the fog
 // the edit-view sky gets the same haze, for the fog a ray crosses up to the slab tops (FOGK = column mean / bottom density) (all of it at and below the horizon), so sky and fogged ground meet without a seam
 export const FOGH = rUni(0),
- BGI = rUni(1);
+ BGI = rUni(1),
+ BGF = rUni(1),
+ BGD = rUni(1); /* likewise the haze density scale (Live: the tracer's thinner slab) */ /* scale of the sky haze colour: 1 in the editor, Live dims it by the fog layer's diffuse transmission (live/froxel.js ambT) */
 scene.backgroundNode = mix(
  tTex(sky, equirectUV(tDir)).mul(BGI),
- FOGC,
+ FOGC.mul(BGF),
  tF(1).sub(
   tExp(
-   FOGD.mul(FOGK)
+   FOGD.mul(BGD)
+    .mul(FOGK)
     .negate()
     .mul(FOGH.div(tDir.y.max(1e-3)).min(440))
   )
