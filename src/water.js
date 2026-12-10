@@ -1,6 +1,7 @@
 // ---------- water: lake materials, the round lake's shore (bank skirt, reeds, rocks, ice), painted lakes and ice (masks, basins, ice sheets) and the lake brush ----------
 import { cvs } from './lib/dom.js';
 import * as THREE from 'three/webgpu';
+import { texture as tTex, vec4 as tVec4 } from 'three/tsl';
 import { createNoise2D } from 'simplex-noise';
 import { mul, sstep } from './lib/util.js';
 import { normTex } from './lib/tex.js';
@@ -110,6 +111,8 @@ export const waterPT = on => {
 // lake shore, all keyed to E (waterline radius on the rendered terrain at 720 angles): reed beds of every size, clustered rocks / dry grass / fallen branches at the waterline,
 // a dark wet ice-free strip at the bank under an undercut snow lip of wandering height, and ice on the flat water plane: hard-edged zones of black ice (long dark cracks, fracture planes, bubbles), rarer milky ice, soft wind-drifted snow and open-water holes, a ragged melt edge breaking into floes
 // ice relief, 512² over a 3 m tile (heights in m): 3 cm fine bumps (~10 /m, 3 octaves) + 2.5 cm low swells (~4 /m, 3 octaves, domain-distorted); no broad swells, whose 4 m repeat read as stamped scallops under the snow. after Infinigen (Princeton, BSD-3)
+/* the ice canvases hold no colour under alpha 0 (the canvas premultiplies), so bilinear taps at a floe edge darken the rim; the hashed alpha then stipples that dark rim. Un-premultiply after the filter. */
+const iceCol = t => ((s => tVec4(s.rgb.div(s.a.max(0.02)).min(1), s.a))(tTex(t)));
 let ICEN;
 const iceN = () =>
  (ICEN ??= normTex(
@@ -599,6 +602,7 @@ export function buildShore(T) {
    ior: 1.31,
    normalMap: nx,
    normalScale: new THREE.Vector2(1, 1),
+   colorNode: iceCol(tx),
    alphaHash: true,
    transparent: true,
    polygonOffset: true,
@@ -631,6 +635,7 @@ export function buildShore(T) {
    ice.geometry,
    new THREE.MeshPhysicalMaterial({ map: st, roughness: 0.12, ior: 1.31, alphaHash: true, transparent: true, polygonOffset: true, polygonOffsetFactor: -1 })
   );
+  sm.material.userData.skirt = true; /* Live drops it: its 6 cm side face is under a pixel, but hashed against the top sheet it shows as a dark stipple along every floe edge */
   sm.position.set(T.lakeX, -0.79, T.lakeZ);
   shore.add(sm);
  }
@@ -1220,6 +1225,7 @@ function lkSheet(y, B) {
    ior: 1.31,
    normalMap: nm,
    normalScale: new THREE.Vector2(0.6, 0.6),
+   colorNode: iceCol(tx),
    alphaHash: true,
    transparent: true,
    polygonOffset: true,

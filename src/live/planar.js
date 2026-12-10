@@ -2,7 +2,8 @@
 // (https://raw.githubusercontent.com/mrdoob/three.js/r187/examples/webgpu_reflection.html): reflector({ resolutionScale }),
 // target.rotateX(-Math.PI / 2), uvNode offset by a normal map. Fresnel blend and the height pick are ours.
 import * as THREE from 'three/webgpu';
-import { reflector, texture, float, select, positionWorld, positionView, normalView } from 'three/tsl';
+import { reflector, texture, float, select, positionWorld, positionView, normalView, cameraPosition, exp, mix } from 'three/tsl';
+import { FB0, FTOP, FKK, FOGD, FOGC } from '../fog.js';
 import { scene } from '../view.js';
 
 let REF = [];
@@ -41,7 +42,17 @@ export function planarSet(on, mat) {
  const V = positionView.negate().normalize();
  const fr = float(0.02).add(float(0.98).mul(float(1).sub(normalView.dot(V).abs()).pow(5))); /* Schlick, F0 .02 */
  const col = R[1] ? select(positionWorld.y.sub(H[0]).abs().lessThan(positionWorld.y.sub(H[1]).abs()), R[0].rgb, R[1].rgb) : R[0].rgb;
- mat.emissiveNode = col.mul(fr).mul(0.9);
+ /* the mirror image is fog-free (Live has no scene fog; the pipe fogs the water pixel by its view distance only): fog it by the rest of the reflected path, taken as one more view distance, with the same height-span law as the pipe */
+ const cy = cameraPosition.y;
+ const wy = positionWorld.y;
+ const m = cy.add(wy).mul(0.5);
+ const hh = cy.sub(wy).abs().mul(0.5).max(0.5);
+ const a = m.sub(hh).clamp(FB0, FTOP);
+ const b = m.add(hh).clamp(FB0, FTOP);
+ const xx = b.sub(a).mul(FKK).max(1e-5);
+ const od = exp(a.sub(FB0).mul(FKK).negate()).mul(b.sub(a)).mul(float(1).sub(exp(xx.negate())).div(xx)).div(hh.mul(2));
+ const Tr = exp(positionView.length().negate().mul(FOGD).mul(od));
+ mat.emissiveNode = mix(FOGC, col, Tr).mul(fr).mul(0.9);
  mat.roughness = 0.45; /* the Live pass writes an SSR weight only for roughness < .35: water stops reflecting twice */
  mat.needsUpdate = true;
 }

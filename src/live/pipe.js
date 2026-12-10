@@ -66,7 +66,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  let ind = null;
  if (q.gi && gi) {
   probes = screenProbes({ renderer, cam, depthNode: depthP, normalNode: normal, colorNode: col, velocityNode: vel, cache: gi, thinNode: dif.a });
-  ind = dif.rgb.mul(probes.node.mul(LQT.giK).min(LQT.giMax)); /* albedo x irradiance / pi; the scene colour has its env ambient and hemisphere bounce turned down while this runs */
+  ind = dif.rgb.mul(probes.node.mul(LQT.giK).min(LQT.giMax)).mul(sky.oneMinus()); /* albedo x irradiance / pi; the scene colour has its env ambient and hemisphere bounce turned down while this runs */
  }
  if (q.ssgi) {
   const g = ssgi(col, depth, normal, cam);

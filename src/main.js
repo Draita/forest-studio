@@ -24,7 +24,7 @@ import {
  renderOutput,
  uniform as tUni
 } from 'three/tsl';
-import { diffuseColor as tDiff, normalWorld as tNW, max as tMax, dot as tDot } from 'three/tsl';
+import { diffuseColor as tDiff, normalWorld as tNW, max as tMax, dot as tDot, float as tFloat } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { lqPipe, LQE, LQT, LQA } from './live/pipe.js';
 import { planarSet } from './live/planar.js';
@@ -3157,6 +3157,15 @@ const lqSheen = new Map(),
    lqSheen.clear();
   }
   planarSet(lqWas && S.render.lq.planar, waterMat);
+  scene.traverse(
+   o =>
+    o.isMesh &&
+    [o.material].flat().forEach(m => {
+     if (!m?.userData?.skirt) return;
+     m.alphaTestNode = lqWas ? tFloat(2) : null;
+     m.needsUpdate = true;
+    })
+  );
  };
 /* Live GI needs the tracer's BVH: keep a path-tracer scene built in edit mode. cardMats(true) swaps the water / card materials for the tracer's during setScene, back afterwards */
 const lqOn = () => lqWas && S.render.lq.gi !== false;
