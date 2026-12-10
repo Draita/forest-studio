@@ -12,12 +12,12 @@
 //   each frame, after pt has a built scene:  gi.update(editCam, pt)    // pt = the WebGPUPathTracer; reads pt._bvhData and pt._shadingModel (main.js ensurePT, `pt = new WebGPUPathTracer`)
 //   in a material: colorNode = ... .add(albedo.mul(gi.sample(positionWorld, normalWorld, cameraPosition.sub(positionWorld).normalize())))
 import * as THREE from 'three/webgpu';
-import { storage, uniform, globalId } from 'three/tsl';
+import { storage, uniform, globalId, Fn, float, exp, dot } from 'three/tsl';
 import { wgslTagFn as W, contextProxy, contextProxyFn, rayStruct } from 'three-mesh-bvh/webgpu';
 import { ComputeKernel } from 'gpt/webgpu/compute/ComputeKernel.js';
 import { hitRecordStruct } from 'gpt/webgpu/nodes/structs.wgsl.js';
 import { rngInit } from 'gpt/webgpu/nodes/random.wgsl.js';
-import { FOGD, FKK, FB0, FTOP } from '../fog.js';
+import { FOGD, FKK, FB0, FTOP, FOGC } from '../fog.js';
 
 const DX = 16,
  DY = 8,
@@ -66,6 +66,8 @@ export function ddgi({ renderer, scene, sun, sky }) {
   skyZ: uniform(new THREE.Color()),
   skyH: uniform(new THREE.Color()),
   fog: uniform(new THREE.Vector4()) /* FOGD, FKK, FB0, FTOP copied from fog.js: render-group uniforms don't update inside compute */,
+  fogC: uniform(new THREE.Color()) /* FOGC: the haze colour = in-scatter radiance at infinity */,
+  thin: uniform(0.4) /* share of a thin card's light that comes through from the other side */,
   on: uniform(1)
  };
 
@@ -214,6 +216,24 @@ export function ddgi({ renderer, scene, sun, sky }) {
    return exp( -length( b - a ) * f.x * od );
   }
  `;
+ // fog in-scatter radiance per unit extinction, along a ray that travels in direction d: froxel.js pass 1 (ambient 4 pi * 1/(4 pi) = 1, sun x dual-lobe HG summed over 3 multi-scatter octaves) x FOGC
+ const hg = W`
+  fn dg_hg( c: f32, g: f32 ) -> f32 {
+   return ( 1.0 - g * g ) / pow( max( 1.0 + g * g - 2.0 * g * c, 1e-3 ), 1.5 ) * 0.0795775;
+  }
+ `;
+ const fogL = W`
+  fn dg_fl( d: vec3f ) -> vec3f {
+   let c = dot( d, ${u.sunD} );
+   var s = 0.0;
+   var f = 1.0;
+   for ( var i = 0; i < 3; i = i + 1 ) {
+    s = s + f * ( 0.7 * ${hg}( c, 0.7 * f ) + 0.3 * ${hg}( c, -0.3 * f ) );
+    f = f * 0.5;
+   }
+   return ${u.fogC} * ( 1.0 + ${u.sunL} * ${Math.PI} * s );
+  }
+ `;
  const skyF = W`
   fn dg_sky( d: vec3f ) -> vec3f {
    return mix( ${u.skyH}, ${u.skyZ}, sqrt( clamp( d.y, 0.0, 1.0 ) ) ) * select( 1.0, 0.6, d.y < 0.0 );
@@ -276,12 +296,16 @@ export function ddgi({ renderer, scene, sun, sky }) {
      var sh: ${rcOut};
      if ( ! ${rcShadow}( sr, &sh ) ) { vis = ( 1.0 - sh.occlusion ) * ${fog}( hp, hp + ${u.sunD} * 300.0 ); }
     }
-    let gi = ${smp}( hp, n, -dir );
+    var gi = ${smp}( hp, n, -dir );
+    let tr = clamp( sf.transmission, 0.0, 1.0 );
+    if ( tr > 0.02 ) { gi = mix( gi, ${smp}( hp, -n, -dir ), ${u.thin} * min( tr * 5.0, 1.0 ) ); } /* a thin card is lit from both sides */
     rad = sf.color * ( 1.0 - sf.metalness ) * ( ${u.sunL} * ( nl * vis ) + gi ) + sf.emission;
-    rad = rad * ${fog}( org, hp );
-    dist = min( hr.dist, ms );
+    let tf = ${fog}( org, hp );
+    rad = rad * tf + ( 1.0 - tf ) * ${fogL}( dir );
+    dist = select( min( hr.dist, ms ), ms, tr > 0.02 ); /* thin cards don't occlude the probe's visibility (Chebyshev), else every probe inside a crown is shut and the cards go dark */
    } else {
-    rad = ${skyF}( dir ) * ${fog}( org, org + dir * 600.0 );
+    let tf = ${fog}( org, org + dir * 600.0 );
+    rad = ${skyF}( dir ) * tf + ( 1.0 - tf ) * ${fogL}( dir );
    }
    ${raysRW}[ idx ] = vec4f( min( rad, vec3f( 64.0 ) ), dist );
   }
@@ -386,6 +410,7 @@ export function ddgi({ renderer, scene, sun, sky }) {
    u.skyZ.value.copy(_c.set(sky?.zenith ?? (scene.background?.isColor ? scene.background : 0x9fb4c8))).multiplyScalar(k);
    u.skyH.value.copy(_c.set(sky?.horizon ?? 0xc9d3dc)).multiplyScalar(k);
    u.fog.value.set(FOGD.value, FKK.value, FB0.value, FTOP.value);
+   u.fogC.value.copy(FOGC.value);
    /* a fresh quasi-random rotation of the ray set each frame (golden-ratio sequence): the probes see different directions over time */
    u.rot.value.setFromMatrix4(_m.makeRotationFromEuler(_e.set(frame * 2.399963, frame * 1.618034, frame * 0.754878)));
    u.batch.value = frame % ROUND;
@@ -394,6 +419,28 @@ export function ddgi({ renderer, scene, sun, sky }) {
    renderer.compute(kBlend.kernel, [Math.ceil((NP * (IRN * IRN + DPN * DPN)) / 64), 1, 1]);
    renderer.compute(kSeen.kernel, [Math.ceil(NP / 64), 1, 1]);
   },
+  u,
+  /* TSL twins of dg_fog / dg_fl for the screen probes: T between two world points, and the in-scatter radiance for light travelling along d (u.fog etc. are mirrored, so they update inside compute) */
+  fogT: Fn(([a, b]) => {
+   const f = u.fog;
+   const m = a.y.add(b.y).mul(0.5);
+   const hh = b.y.sub(a.y).abs().mul(0.5).max(0.5);
+   const lo = m.sub(hh).clamp(f.z, f.w);
+   const hi = m.add(hh).clamp(f.z, f.w);
+   const x = hi.sub(lo).mul(f.y).max(1e-5);
+   const od = exp(lo.sub(f.z).mul(f.y).negate()).mul(hi.sub(lo)).mul(float(1).sub(exp(x.negate())).div(x)).div(hh.mul(2));
+   return exp(b.sub(a).length().negate().mul(f.x).mul(od));
+  }),
+  fogL: Fn(([d]) => {
+   const c = dot(d, u.sunD);
+   const hgT = (g) => float(1 - g * g).div(float(1 + g * g).sub(c.mul(2 * g)).max(1e-3).pow(1.5)).mul(0.0795775);
+   let s = float(0);
+   for (let i = 0; i < 3; i++) {
+    const k = Math.pow(0.5, i);
+    s = s.add(hgT(0.7 * k).mul(0.7).add(hgT(-0.3 * k).mul(0.3)).mul(k));
+   }
+   return u.fogC.mul(float(1).add(u.sunL.mul(Math.PI).mul(s)));
+  }),
   /* TSL: (posW, nrmW, viewW = nrmW) -> vec3, the mean incoming radiance (E / pi): multiply by albedo only */
   sample: (p, n, v) => smp({ pos: p, n, view: v ?? n }).mul(u.on),
   setEnabled(v) {

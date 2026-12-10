@@ -60,6 +60,7 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
   const fogD = uniform(0); // FOGD is a renderGroup uniform that compute passes may not refresh: mirror it here
   const sliceZ = (s) => float(NEAR).mul(pow(float(FAR / NEAR), s.div(D))); // exponential slices
   let cs = null;
+  let csT = null; // the shadow depth texture the compute graph was built on: a shadow-map type switch (VSM) destroys it, so the graph is rebuilt on the new one
 
   const build = () => {
     SM = shadow.shadow.mapSize.x;
@@ -120,7 +121,13 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
   const prev = new THREE.Matrix4();
   const update = (c = cam) => {
     c.updateMatrixWorld();
-    if (!cs && shadow.shadow.map?.depthTexture) cs = build(); // wait one frame for the shadow map
+    const sdt = shadow.shadow.map?.depthTexture;
+    if (sdt !== csT) {
+      cs?.flat().forEach((k) => k.dispose?.());
+      cs = sdt ? build() : null; // wait one frame for the shadow map
+      csT = sdt;
+      first.value = 1;
+    }
     if (!cs) return;
     camW.value.copy(c.matrixWorld);
     projInv.value.copy(c.projectionMatrixInverse);
