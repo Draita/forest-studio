@@ -33,7 +33,8 @@ export const DEF = () => ({
   shapeA: 0,
   river: false,
   riverW: 8,
-  riverIce: true
+  riverIce: true,
+  riverPath: [] /* drawn river centre line [[x, z], ...] (pen tool); empty = the procedural course */
  },
  sky: { top: '#dde4ea', bottom: '#f6f3ec', exponent: 1.5, intensity: 1 },
  sun: { elev: 18, azim: 210, intensity: 0.35, color: '#fff3e2' },
@@ -114,7 +115,12 @@ const clampTo = (o, L, C, lo = {}) => {
  for (const p in C) if (o[p] != null) o[p] = tame(o[p], ...C[p]);
 };
 export const grainMin = () => 0; // grain can go to 0 on every look
-export const clampS = (...ks) => ks.forEach(k => S[k] && clampTo(S[k], LIM[k] ?? {}, CH[k] ?? {}, k === 'art' ? { grain: grainMin() } : {}));
+export const clampS = (...ks) =>
+ ks.forEach(k => {
+  if (!S[k]) return;
+  clampTo(S[k], LIM[k] ?? {}, CH[k] ?? {}, k === 'art' ? { grain: grainMin() } : {});
+  if (k === 'terrain') S.terrain.riverPath = (Array.isArray(S.terrain.riverPath) ? S.terrain.riverPath : []).filter(p => p?.length > 1 && isFinite(p[0]) && isFinite(p[1])).slice(0, 200);
+ });
 export const tameP = (kind, p) => clampTo(p, OLIM[kind] ?? {}, OCH[kind] ?? {});
 export let S = DEF();
 // shutter dropdown: photo stops, plus the film's 180 degree shutter (half the frame time at the timeline fps). `SHUTTER.v` is the label of S.cam.shutter, set it to change it

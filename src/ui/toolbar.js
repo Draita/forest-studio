@@ -48,6 +48,7 @@ import {
  ER,
  DP,
  drawPreview,
+ clearRiver,
  TRL,
  FENCES,
  applyCam,
@@ -214,6 +215,7 @@ const el = (x, y, a, b) => `M${x - a} ${y}a${a} ${b} 0 1 0 ${2 * a} 0a${a} ${b} 
   'bird feeder': 'M8 82H92M50 82V48M30 48H70M32 48V38M68 48V38M24 40L50 24 76 40',
   snowman: 'M8 82H92' + el(50, 66, 18, 16) + el(50, 38, 13, 12) + el(50, 18, 9, 8) + 'M50 18H62M37 38L20 28M63 38L80 28',
   trail: 'M8 82H92' + el(22, 74, 4, 6) + el(34, 62, 4, 6) + el(48, 70, 4, 6) + el(60, 56, 4, 6) + el(74, 64, 4, 6) + el(84, 46, 4, 6),
+  river: 'M8 82H92M30 12Q58 28 40 46T58 80M42 12Q70 28 52 46T70 80',
   'flight path': 'M10 80Q28 30 52 52T90 20M80 16l11 3-4 10M28 46Q34 38 40 46Q46 38 52 46',
   'broken branch': 'M8 82H92M12 74L88 64M12 74l-3-6 6 2M40 70L52 52M52 52l8-6M64 67L78 54M70 61l6 4'
  };
@@ -934,7 +936,8 @@ export function optsUI() {
    types = [
     ['trail', 'Trail', 'trail', 'Footprint trail: walkers leave tracks in the snow'],
     ['fence', 'Fence', 'wire fence', 'Posts and rails or wire along the path'],
-    ['flight', 'Flight path', 'flight path', 'A camera or bird route flying above the snow']
+    ['flight', 'Flight path', 'flight path', 'A camera or bird route flying above the snow'],
+    ['river', 'River', 'river', 'Draw the river course: it follows a smooth curve through your points (replaces the procedural river)']
    ];
   add(
    pick(
@@ -972,6 +975,11 @@ export function optsUI() {
     ),
     num('Height', DP, 'height', ...OLIM.fence.height, 0.05, 'm'),
     num('Post spacing', DP, 'spacing', ...OLIM.fence.spacing, 0.1, 'm')
+   );
+  if (k === 'river')
+   add(
+    btn('Clear drawn course', clearRiver, 0, 'Go back to the procedural river course'),
+    dim('The river follows your points; width and frozen are under World > Terrain')
    );
   if (k === 'flight')
    add(

@@ -4804,6 +4804,7 @@ tgt.userData.h = 'tgt';
 camR.userData.h = 'cam';
 marks.add(tgt, camR);
 export const preview = new THREE.Line(new THREE.BufferGeometry(), lineMat(ACC)),
+ rvLine = new THREE.Line(new THREE.BufferGeometry(), lineMat('#7ec8ff')),
  brush = new THREE.Line(new THREE.BufferGeometry(), lineMat('#ffffff'));
 const setLine = (l, P) => {
  l.geometry.dispose();
@@ -5052,6 +5053,7 @@ const loc = (o, v) => {
  return [+l.x.toFixed(2), +l.z.toFixed(2)];
 };
 export function endTool() {
+ rvLine.removeFromParent();
  if (tool?.ghost) {
   clear(tool.ghost);
   tool.ghost.removeFromParent();
@@ -5390,14 +5392,38 @@ function startDraw(target, kind, flock) {
  begin(
   { type: 'draw', pts: [], target, k, flock },
   'trail',
-  `Click points for the ${{ trail: 'trail', fence: 'fence', flight: 'flight path' }[k]} · drag for freehand · double-click or Enter finishes · Backspace removes the last point · Esc cancels`
+  `Click points for the ${{ trail: 'trail', fence: 'fence', flight: 'flight path', river: 'river course' }[k]} · drag for freehand · double-click or Enter finishes · Backspace removes the last point · Esc cancels`
  );
  setLine(preview, []);
  tools.add(preview);
+ rvShow(k === 'river');
+}
+// the drawn river course (S.terrain.riverPath) as a blue line while the River pen is active; "Clear drawn course" goes back to the procedural river
+function rvShow(on) {
+ const P = S.terrain.riverPath;
+ if (!on || P.length < 2) return rvLine.removeFromParent();
+ const cv = new THREE.CatmullRomCurve3(
+  P.map(q => new V3(q[0], 0, q[1])),
+  false,
+  'centripetal'
+ );
+ setLine(
+  rvLine,
+  cv.getSpacedPoints(Math.min(400, P.length * 16)).map(v => v.setY(Ht(v.x, v.z) + 0.3))
+ );
+ tools.add(rvLine);
+}
+export function clearRiver() {
+ S.terrain.riverPath = [];
+ rvShow(false);
+ buildTerrain();
+ applyFog();
+ commit();
 }
 // the smooth curve through the points so far (and the pointer): on the snow, or DP.fly m above it for a flight path
 export function drawPreview() {
  if (tool?.type !== 'draw') return;
+ if ((tool.k === 'river') !== !!rvLine.parent) rvShow(tool.k === 'river');
  const air = tool.k === 'flight',
   C = [...tool.pts, ...(tool.at && !tool.on ? [tool.at] : [])];
  const cv = new THREE.CatmullRomCurve3(
@@ -5409,8 +5435,17 @@ export function drawPreview() {
 }
 function finishDraw() {
  const { pts, target: T, k, flock } = tool,
-  P = pts.length > 2 ? rdp(pts, 0.25) : pts;
+  P = pts.length > 2 ? rdp(pts, k === 'river' ? 2 : 0.25) : pts;
  if (P.length < 2 || P[0].distanceTo(P.at(-1)) + P.length * 0.1 < 1) return T ? endTool() : cancelStroke();
+ if (k === 'river') {
+  endTool();
+  S.terrain.riverPath = P.slice(0, 200).map(v => [+v.x.toFixed(1), +v.z.toFixed(1)]);
+  S.terrain.river = true;
+  buildTerrain();
+  applyFog();
+  commit();
+  return;
+ }
  const air = k === 'flight',
   pt = (o, v) => (air ? [...loc(o, v), DP.fly] : loc(o, v));
  endTool();
@@ -5465,7 +5500,7 @@ function flockOn(f) {
  select(addObj('birds', { kind: 'flying', count: 14, spread: 12, route: f.userData.p.id }, [v.x, 0, v.z]));
  commit();
 }
-if (window.fs) Object.assign(window.fs, { DP, objs, build, startDraw, finishDraw, drawPreview, addPt, flockOn, sel: () => sel, tool: () => tool }); // dev: drive the path pen from the console
+if (window.fs) Object.assign(window.fs, { DP, objs, build, startDraw, finishDraw, drawPreview, addPt, flockOn, clearRiver, sel: () => sel, tool: () => tool }); // dev: drive the path pen from the console
 function figAtEnd(o) {
  o.updateMatrixWorld();
  const c = trailCurve(o.userData.p),

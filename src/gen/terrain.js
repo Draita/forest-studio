@@ -63,10 +63,31 @@ function trace(T, H, rnd) {
  return out;
 }
 // ---------- river ----------
+// centripetal Catmull-Rom through points [x, z] (as THREE.CatmullRomCurve3 draws it in the pen overlay), ~2 m apart, kept on the map
+function crSample(pts) {
+ const Pp = pts.map(p => [cl(p[0], -440, 440), cl(p[1], -440, 440)]), n = Pp.length, out = [Pp[0]], g = i => Pp[cl(i, 0, n - 1)];
+ for (let i = 0; i < n - 1; i++) {
+  let p0 = g(i - 1), p1 = g(i), p2 = g(i + 1), p3 = g(i + 2);
+  if (i === 0) p0 = [2 * p1[0] - p2[0], 2 * p1[1] - p2[1]];
+  if (i === n - 2) p3 = [2 * p2[0] - p1[0], 2 * p2[1] - p1[1]];
+  const d = (a, b) => Math.max(1e-4, Math.hypot(a[0] - b[0], a[1] - b[1]) ** .5), t0 = 0, t1 = t0 + d(p0, p1), t2 = t1 + d(p1, p2), t3 = t2 + d(p2, p3), m = Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / 2);
+  for (let k = 1; k <= m; k++) {
+   const t = t1 + (t2 - t1) * k / m;
+   out.push([0, 1].map(c => {
+    const a1 = lerp(p0[c], p1[c], (t - t0) / (t1 - t0)), a2 = lerp(p1[c], p2[c], (t - t1) / (t2 - t1)), a3 = lerp(p2[c], p3[c], (t - t2) / (t3 - t2)), b1 = lerp(a1, a2, (t - t0) / (t2 - t0)), b2 = lerp(a2, a3, (t - t1) / (t3 - t1));
+    return lerp(b1, b2, (t - t1) / (t2 - t1));
+   }));
+  }
+ }
+ return out;
+}
 // One river from a map edge to the opposite edge (or, with a lake, into the lake), carved wider and deeper than a stream (T.riverW wide, 1.2-1.8 m deep; T.riverIce: ice strip or dark open water).
 // Route: Dijkstra over a 12 m grid of H. Cost = distance, climbs charged 14x, a little for height above the low ground, low-frequency noise so seeds differ. Then Chaikin-smoothed, resampled at 1 m, meandered, and given a bed that never rises downstream.
 function river(T, H, rnd) {
  const n2 = createNoise2D(rnd), CG = 12, NG = 76, NN2 = NG * NG, h = new Float32Array(NN2), W = T.riverW ?? 8, lk = T.lake, R2 = T.lakeR * 1.35, p0 = i => -450 + i * CG;
+ let P;
+ if (T.riverPath?.length > 1) P = crSample(T.riverPath); // a drawn course (S.terrain.riverPath): a smooth curve through the points, no meanders
+ else {
  for (let j = 0; j < NG; j++) for (let i = 0; i < NG; i++) h[j * NG + i] = H(p0(i), p0(j));
  const lo = Float32Array.from(h).sort()[NN2 * .2 | 0], ax = T.shape === 'valley' || T.shape === 'ridge' ? Math.abs(Math.cos(T.shapeA)) >= Math.abs(Math.sin(T.shapeA)) : rnd() < .5, t0 = (rnd() - .5) * 500, t1 = (rnd() - .5) * 500;
  const at = (a, b) => ax ? b * NG + a : a * NG + b; // a along the river's axis, b across
@@ -82,12 +103,13 @@ function river(T, H, rnd) {
  let best = -1, bd = 1e12; // goal: the lake's disc, or the far edge near a random point
  for (let v = 0; v < NN2; v++) { const i = v % NG, j = v / NG | 0, x = p0(i), z = p0(j); if (lk ? Math.hypot(x - T.lakeX, z - T.lakeZ) > R2 : (ax ? i : j) !== NG - 1) continue; const c = dist[v] + (lk ? 0 : Math.abs((ax ? z : x) - t1) * .4); if (c < bd) { bd = c; best = v; } }
  if (best < 0) return null;
- let P = []; for (let v = best; v >= 0; v = prev[v]) P.push([p0(v % NG), p0(v / NG | 0)]); P.reverse();
+ P = []; for (let v = best; v >= 0; v = prev[v]) P.push([p0(v % NG), p0(v / NG | 0)]); P.reverse();
  if (lk) { const k = P.findIndex(q => Math.hypot(q[0] - T.lakeX, q[1] - T.lakeZ) < T.lakeR * 1.22); if (k > 0) P = P.slice(0, k + 1); }
  for (let it = 0; it < 3; it++) { const Q2 = [P[0]]; for (let i = 0; i < P.length - 1; i++) { const a = P[i], b = P[i + 1]; Q2.push([.75 * a[0] + .25 * b[0], .75 * a[1] + .25 * b[1]], [.25 * a[0] + .75 * b[0], .25 * a[1] + .75 * b[1]]); } Q2.push(P.at(-1)); P = Q2; }
+ }
  let R = [P[0]], acc = 0; for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]); while (acc + 1 <= l && R.length < 2040) { acc += 1; R.push([a[0] + (b[0] - a[0]) * acc / l, a[1] + (b[1] - a[1]) * acc / l]); } acc -= l; if (R.length >= 2040) break; } // 1 m steps
- const L0 = R.length; if (L0 < 80) return null;
- R = R.map((q, i) => { const a = R[Math.max(0, i - 2)], b = R[Math.min(L0 - 1, i + 2)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, o = 9 * n2(i / 80, 7) * sstep(0, 50, i) * sstep(0, 50, L0 - 1 - i); return [q[0] - (b[1] - a[1]) / l * o, q[1] + (b[0] - a[0]) / l * o]; }); // meanders
+ const L0 = R.length; if (L0 < (T.riverPath?.length > 1 ? 45 : 80)) return null;
+ R = R.map((q, i) => { const a = R[Math.max(0, i - 2)], b = R[Math.min(L0 - 1, i + 2)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, o = (T.riverPath?.length > 1 ? 0 : 9) * n2(i / 80, 7) * sstep(0, 50, i) * sstep(0, 50, L0 - 1 - i); return [q[0] - (b[1] - a[1]) / l * o, q[1] + (b[0] - a[0]) / l * o]; }); // meanders
  for (let it = 0; it < 6; it++) for (let i = 1; i < L0 - 1; i++) R[i] = [0, 1].map(d => R[i - 1][d] * .25 + R[i][d] * .5 + R[i + 1][d] * .25);
  const ev = (a, b) => { let s = 0; for (let i = a; i < b; i++) s += H(R[i][0], R[i][1]); return s / (b - a); };
  if (ev(0, 40) < ev(L0 - 40, L0)) R.reverse(); // flows from the higher end
