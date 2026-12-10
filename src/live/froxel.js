@@ -155,11 +155,11 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
   };
 
   // apply(colorNode, rawDepth?) -> fogged colour; rawDepth = non-linear depth at the pixel (lqPipe: depth.sample(screenUV)).
-  // Until the grid exists apply passes the colour through unfogged.
-  const apply = (colorNode, dNode = depthNode) => {
+  // Until the grid exists apply returns fb (the caller's analytic fog), so a rebuilt pipeline does not flash unfogged.
+  const apply = (colorNode, dNode = depthNode, fb = colorNode) => {
     const vz = perspectiveDepthToViewZ(dNode, cam.near, cam.far).negate().clamp(NEAR, FAR);
-    const f = mix(vec4(0, 0, 0, 1), texture3D(integ, vec3(screenUV.x, screenUV.y.oneMinus(), log(vz.div(NEAR)).div(LR))), ready);
-    return colorNode.mul(f.a).add(f.rgb);
+    const f = texture3D(integ, vec3(screenUV.x, screenUV.y.oneMinus(), log(vz.div(NEAR)).div(LR)));
+    return mix(fb, colorNode.mul(f.a).add(f.rgb), ready);
   };
 
   const dispose = () => {

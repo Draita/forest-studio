@@ -112,7 +112,8 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  let fx = null;
  if (q.froxel) {
   fx = froxelFog({ renderer, cam, sun, depthNode: dp, ambient: new THREE.Color(4 * Math.PI, 4 * Math.PI, 4 * Math.PI) });
-  const fogged = mix(mix(FOGC, c, T), fx.apply(vec4(c, 1), dp).rgb, LQT.fxK); /* c * T + in-scatter at the pixel's depth (sun shafts, ambient), T = the editor law; fxK 0 = the editor's plain haze (A/B handle) */
+  const fa = mix(FOGC, c, T);
+  const fogged = mix(fa, fx.apply(vec4(c, 1), dp, vec4(fa, 1)).rgb, LQT.fxK); /* c * T + in-scatter at the pixel's depth (sun shafts, ambient), T = the editor law; fxK 0 = the editor's plain haze (A/B handle) */
   const te = exp(len.sub(300).max(0).negate().mul(FOGD).mul(od)); /* the grid ends at 300 m: past it the old law carries on, so far hills melt into the haze as in the editor */
   c = mix(mix(fogged, FOGC, float(1).sub(te)), c, sky);
  } else if (q.vol) {
