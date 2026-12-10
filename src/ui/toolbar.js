@@ -246,7 +246,7 @@ function pick(key, items, cur, onPick, label = '') {
    cl = new Set(),
    rk = 'fs-pick-' + key,
    rec = lsArr(rk),
-   qi = mk('input', { className: 'bq', placeholder: 'Search ' + (label || 'list').toLowerCase() + '…' }),
+   qi = mk('input', { type: 'search', className: 'bq', placeholder: 'Search ' + (label || 'list').toLowerCase() + '…' }),
    body = mk('div'),
    r = ch.getBoundingClientRect(),
    box = (PKO = mk('div', { className: 'pk' }, big ? [qi, body] : [body])),
@@ -646,7 +646,7 @@ function renderGrid() {
     rec.map(b => tile(b, 1))
    )
   );
- const qi = mk('input', { className: 'bq', placeholder: 'Search brushes', value: BRQ });
+ const qi = mk('input', { type: 'search', className: 'bq', placeholder: 'Search brushes', value: BRQ });
  qi.oninput = () => {
   BRQ = qi.value;
   renderGrid();
