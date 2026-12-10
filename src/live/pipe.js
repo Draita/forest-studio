@@ -19,7 +19,7 @@ import { S } from '../state.js';
 export const LQE = { env: 0 }; /* env light scale while the probe GI runs: 0, the probes carry the sky light (sky radiance on misses); the specular sky reflection comes back in the SSR blend, weighted by the probe sky visibility */
 /* per-pixel temporal noise threshold: alphaTestNode of the cards in Live, so TRAA resolves soft edges like the tracer's stochastic alpha (three r187 has no alphaHash on node materials) */
 export const LQA = hash(screenCoordinate.x.add(screenCoordinate.y.mul(4096)).add(frameId.mul(7919)));
-export const LQT = { volAdd: uniform(0.2), volSub: uniform(0.3), giMax: uniform(4), giK: uniform(1), dbg: uniform(0), bloomT: uniform(3), bloomK: uniform(0.04), bloomKnee: uniform(1.5), sharp: uniform(0.25), fogAmb: uniform(1), ssrK: uniform(1) };
+export const LQT = { volAdd: uniform(0.2), volSub: uniform(0.3), giMax: uniform(4), giK: uniform(1), bloomT: uniform(3), bloomK: uniform(0.04), bloomKnee: uniform(1.5), sharp: uniform(0.25), fogAmb: uniform(1), ssrK: uniform(1) };
 
 export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, gi = null, giReady = () => false, sky: SK = null }) {
  const rp = new THREE.RenderPipeline(renderer);
@@ -107,11 +107,9 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  let fx = null;
  if (q.froxel) {
   fx = froxelFog({ renderer, cam, sun, depthNode: dp, ambient: new THREE.Color(4 * Math.PI, 4 * Math.PI, 4 * Math.PI) });
-  const fogged = fx.apply(vec4(c, 1), dp).rgb;
-  const dT = fx.apply(vec4(1, 1, 1, 1), dp).rgb.sub(fx.apply(vec4(0, 0, 0, 1), dp).rgb);
+  const fogged = mix(FOGC, c, T); /* the froxel result is not reaching geometry yet (kernel uniforms stay stale), so the analytic law of the editor haze carries the fog */
   const te = exp(len.sub(300).max(0).negate().mul(FOGD).mul(od)); /* the grid ends at 300 m: past it the old law carries on, so far hills melt into the haze as in the editor */
   c = mix(mix(fogged, FOGC, float(1).sub(te)), c, sky);
-  c = mix(c, mix(dT, vec3(T), LQT.dbg.sub(1).clamp(0, 1)), LQT.dbg.clamp(0, 1)); /* debug views: dbg 1 froxel T, 2 analytic T */ /* sky already has its haze from scene.backgroundNode */
  } else if (q.vol) {
   vf = volFog({ scene, camera: cam, sun, depthNode: depth.sample(screenUV) });
   const haze = T.oneMinus().mul(sky.oneMinus());
