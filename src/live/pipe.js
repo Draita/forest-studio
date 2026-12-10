@@ -12,7 +12,7 @@ import { froxelFog, ambT, fogDk } from './froxel.js';
 import { screenProbes } from './screenprobes.js';
 import { camFx } from './camfx.js';
 import { multiBounceAO, SpecularAO_Lagarde } from './filament.js';
-import { FB0, FTOP, FKK, FOGD, FOGC, FOGH, FOGK, BGF, BGD } from '../fog.js';
+import { FB0, FTOP, FKK, FOGD, FOGC, FOGH, FOGK, BGF, BGD, BGS } from '../fog.js';
 import { S } from '../state.js';
 
 /* tuning handles (console: (await import('/src/live/pipe.js')).LQT.giMax.value = ...). volAdd / volSub only act in the volFog fallback (q.froxel false) */
@@ -153,6 +153,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   render: () => {
    BGF.value = ambT(cam.position.y);
    BGD.value = fogDk();
+   BGS.value = 1;
    if (probes && giReady()) probes.update();
    fx?.update(cam);
    vf?.update(cam);
@@ -161,6 +162,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   dispose: () => {
    BGF.value = 1;
    BGD.value = 1;
+   BGS.value = 0;
    if (vf) scene.remove(vf.mesh);
    fx?.dispose();
    probes?.dispose();
