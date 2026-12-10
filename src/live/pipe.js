@@ -2,7 +2,7 @@
 // -> froxel fog (sun shafts, height falloff) -> DOF + motion blur -> bloom -> TRAA -> light sharpen -> overlay mix.
 // Follows three.js r187 examples webgpu_postprocessing_ssgi / ssr / traa (MIT, three.js authors).
 import * as THREE from 'three/webgpu';
-import { pass, mrt, output, normalView, diffuseColor, velocity, roughness, packNormalToRGB, unpackRGBToNormal, sample, vec2, vec3, vec4, mix, smoothstep, renderOutput, screenUV, screenSize, uniform, float, exp, dot, normalize, getViewPosition, convertToTexture, hash, frameId, screenCoordinate, materialAlphaTest, reflect } from 'three/tsl';
+import { step, pass, mrt, output, normalView, diffuseColor, velocity, roughness, packNormalToRGB, unpackRGBToNormal, sample, vec2, vec3, vec4, mix, smoothstep, renderOutput, screenUV, screenSize, uniform, float, exp, dot, normalize, getViewPosition, convertToTexture, hash, frameId, projectionDepth, screenCoordinate, materialAlphaTest, reflect } from 'three/tsl';
 import { ssgi } from 'three/addons/tsl/display/SSGINode.js';
 import { ssr } from 'three/addons/tsl/display/SSRNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
@@ -19,7 +19,7 @@ import { S } from '../state.js';
 export const LQE = { env: 0 }; /* env light scale while the probe GI runs: 0, the probes carry the sky light (sky radiance on misses); the specular sky reflection comes back in the SSR blend, weighted by the probe sky visibility */
 /* per-pixel temporal noise threshold: alphaTestNode of the cards in Live, so TRAA resolves soft edges like the tracer's stochastic alpha (three r187 has no alphaHash on node materials) */
 export const LQA = hash(screenCoordinate.x.add(screenCoordinate.y.mul(4096)).add(frameId.mul(7919)));
-export const LQT = { volAdd: uniform(0.2), volSub: uniform(0.3), giMax: uniform(4), giK: uniform(1), bloomT: uniform(3), bloomK: uniform(0.04), bloomKnee: uniform(1.5), sharp: uniform(0.25), fogAmb: uniform(1), ssrK: uniform(1) };
+export const LQT = { volAdd: uniform(0.2), volSub: uniform(0.3), giMax: uniform(4), giK: uniform(1), bloomT: uniform(3), bloomK: uniform(0.04), bloomKnee: uniform(1.5), sharp: uniform(0.25), fogAmb: uniform(1), ssrK: uniform(1), fxK: uniform(1) };
 
 export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, gi = null, giReady = () => false, sky: SK = null }) {
  const rp = new THREE.RenderPipeline(renderer);
@@ -42,9 +42,14 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  const camP = uniform(new THREE.Vector3()).onRenderUpdate(() => camP.value.setFromMatrixPosition(cam.matrixWorld));
  const camM = uniform(new THREE.Matrix4()).onRenderUpdate(() => camM.value.copy(cam.matrixWorld));
  const EXP = uniform(1).onRenderUpdate(() => (EXP.value = renderer.toneMappingExposure));
- const dp = depth.sample(screenUV).r;
+ /* the renderer runs a logarithmic depth buffer (view.js): the pass depth texture holds log depth, which projectionDepth turns into the perspective depth that getViewPosition / perspectiveDepthToViewZ expect (the three SSR / SSGI nodes do the same internally) */
+ const camN = uniform(cam.near).onRenderUpdate(() => (camN.value = cam.near));
+ const camF = uniform(cam.far).onRenderUpdate(() => (camF.value = cam.far));
+ const depthP = sample(uv => vec4(projectionDepth(depth.sample(uv).r, camN, camF)));
+ const dpRaw = depth.sample(screenUV).r;
+ const dp = depthP.sample(screenUV).r;
  const vp = getViewPosition(screenUV, dp, cam.projectionMatrixInverse);
- const sky = dp.greaterThanEqual(0.9999).select(1, 0);
+ const sky = dpRaw.greaterThanEqual(0.9999).select(1, 0);
  /* fog transmittance per pixel, same law as fog.js (distance, mean density over the height span), from the depth buffer */
  const wy = camM.mul(vec4(vp, 1)).y;
  const m = camP.y.add(wy).mul(0.5);
@@ -60,7 +65,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  let probes = null;
  let ind = null;
  if (q.gi && gi) {
-  probes = screenProbes({ renderer, cam, depthNode: depth, normalNode: normal, colorNode: col, velocityNode: vel, cache: gi, thinNode: dif.a });
+  probes = screenProbes({ renderer, cam, depthNode: depthP, normalNode: normal, colorNode: col, velocityNode: vel, cache: gi, thinNode: dif.a });
   ind = dif.rgb.mul(probes.node.mul(LQT.giK).min(LQT.giMax)); /* albedo x irradiance / pi; the scene colour has its env ambient and hemisphere bounce turned down while this runs */
  }
  if (q.ssgi) {
@@ -107,7 +112,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  let fx = null;
  if (q.froxel) {
   fx = froxelFog({ renderer, cam, sun, depthNode: dp, ambient: new THREE.Color(4 * Math.PI, 4 * Math.PI, 4 * Math.PI) });
-  const fogged = mix(FOGC, c, T); /* the froxel result is not reaching geometry yet (kernel uniforms stay stale), so the analytic law of the editor haze carries the fog */
+  const fogged = mix(mix(FOGC, c, T), fx.apply(vec4(c, 1), dp).rgb, LQT.fxK); /* c * T + in-scatter at the pixel's depth (sun shafts, ambient), T = the editor law; fxK 0 = the editor's plain haze (A/B handle) */
   const te = exp(len.sub(300).max(0).negate().mul(FOGD).mul(od)); /* the grid ends at 300 m: past it the old law carries on, so far hills melt into the haze as in the editor */
   c = mix(mix(fogged, FOGC, float(1).sub(te)), c, sky);
  } else if (q.vol) {
@@ -140,6 +145,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  rp.outputColorTransform = false;
  rp.outputNode = mix(renderOutput(n), renderOutput(ov, THREE.NoToneMapping), ov.a);
  return {
+  fx,
   render: () => {
    if (probes && giReady()) probes.update();
    fx?.update(cam);
