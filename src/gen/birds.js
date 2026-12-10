@@ -283,7 +283,13 @@ export function buildBirds(o, p, ctx) {
  const gl = (x, z) => { _v.set(x - org[0], 0, z - org[2]).applyMatrix4(o.matrixWorld); return (ctx.ground(_v.x, _v.z) - o.position.y) / (o.scale.x || 1) + org[1]; };
  const flying = p.kind === 'flying', K = birdK(p, ctx.shutter), sh = ctx.shutter || 0, mid = K >> 1, scl = [];
  const route = ctx.route && { loop: ctx.route.loop, pts: ctx.route.pts.map(v => v.clone().applyMatrix4(inv).add(_v.fromArray(org))) };
- const poses = t => Array.from({ length: K }, (_, i) => { const f = flockAt(p, Math.max(0, t + ((i + .5) / K - .5) * sh), gl, route); for (let k = 0; k < f.pos.length; k++) f.pos[k] -= org[k % 3]; return f; }); // ascending in time, which the cached simulation likes; shifted from the simulation frame into the group's
+ // Free flocks use the same local flight simulation wherever the user places them.
+ const ground = p.anchor && !route ? Z0 : gl;
+ const poses = t => Array.from({ length: K }, (_, i) => {
+  const f = flockAt(p, Math.max(0, t + ((i + .5) / K - .5) * sh), ground, route);
+  for (let k = 0; k < f.pos.length; k++) f.pos[k] -= org[k % 3];
+  return f;
+ });
  const bird = (f, j) => ({ pos: f.pos.subarray(j * 3, j * 3 + 3), quat: f.quat.subarray(j * 4, j * 4 + 4), fold: 0, flap: f.flap[j], sc: scl[j] });
  let F;
  if (flying) {

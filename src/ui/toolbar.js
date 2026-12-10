@@ -36,8 +36,6 @@ import {
  GROUPS,
  PP,
  BRUSHES0,
- dup,
- del,
  MODELS,
  personPose,
  painted,
@@ -55,7 +53,18 @@ import {
  sync,
  guides,
  placed,
- treeQuick
+ treeQuick,
+ flightPaths,
+ flockRoute,
+ flockHeight,
+ setFlockPath,
+ flockOn,
+ repositionFlock,
+ updatePlacePreview,
+ startDraw,
+ finishDraw,
+ select,
+ backToEditor
 } from '../main.js';
 
 function lakeGui(tip, b) {
@@ -781,8 +790,36 @@ function treeOpts() {
  return [
   fin(num('Snow', q.snow, 'v', 0, 1, 0.01)),
   fin(num(q.one ? 'Tree size' : 'Size', q.size, 'v', ...q.sizeR, 0.01)),
-  btn(q.one ? '← Back to group' : 'Edit one tree', q.edit, 0, q.one ? 'Esc' : 'Or double-click a tree'),
   ...(q.one ? [btn('Another shape', q.shape)] : [])
+ ];
+}
+function birdOpts(o) {
+ const path = flockRoute(o);
+ const paths = flightPaths();
+ const picker = mk('select', { ariaLabel: 'Flight path' }, [
+  mk('option', { value: '', textContent: 'Free flight' }),
+  ...paths.map(f => mk('option', { value: f.userData.uid, textContent: f.name }))
+ ]);
+ picker.value = path?.userData.uid ?? '';
+ picker.onchange = () => setFlockPath(o, paths.find(f => String(f.userData.uid) === picker.value));
+ const saveField = field => {
+  field.addEventListener('pointerup', commit);
+  field.addEventListener('change', commit);
+  field.addEventListener('keydown', e => { if (e.key === 'Enter') commit(); });
+  return field;
+ };
+ return [
+  ...(paths.length ? [mk('label', { className: 'f' }, [document.createTextNode('Flight path'), picker])] : []),
+  ...(path
+   ? [
+      btn('Edit path', () => select(path)),
+      saveField(num('Flight time', o.userData.p, 't', ...OLIM.birds.t, 0.1, 's', () => build(o)))
+     ]
+   : [
+      saveField(num('Height', flockHeight(o), 'value', 2, 300, 1, 'm')),
+      btn('Reposition', () => repositionFlock(o)),
+      btn('Draw flight path', () => startDraw(null, 'flight', o))
+     ])
  ];
 }
 // Sketch tree: presets (icon = the drawn skeleton seen from the side), species and the growth sliders; edits regrow the selected sketch tree
@@ -831,11 +868,23 @@ export function optsUI() {
   };
  pkClose();
  O.innerHTML = '';
+ if ($('app').classList.contains('rendering')) return add(btn('← Back to edit', backToEditor, 0, 'Esc'));
+ if (t !== 'move') add(btn('← Back to Move', backToEditor, 0, 'Esc'));
  add(mk('span', { className: 'ti', innerHTML: document.querySelector(`#tools [data-t="${t}"]`).innerHTML + TNAME[t] }));
  if (t === 'sketch') return add(...skOpts());
- if (t === 'move')
+ if (t === 'move') {
+  const kind = sel?.userData.kind;
+  const flying = kind === 'birds' && sel.userData.p.kind === 'flying';
+  if (sel) add(btn('Deselect', () => select(null), 0, 'Ctrl+D'));
+  if (flying) add(...birdOpts(sel));
+  if (kind === 'flight') {
+   const drawn = sel.userData.p.path?.length > 1;
+   if (drawn) add(btn('Add flock', () => flockOn(sel)));
+   add(btn(drawn ? 'Redraw path' : 'Draw path', () => startDraw(sel)));
+  }
+  if (!sel) add(btn('Place birds', () => useBrush(BRUSHES0.find(b => b.name === 'Bird flock'))));
   add(
-   grp(
+   ...(!flockRoute(sel) ? [grp(
     ...[
      ['translate', 'Move', 'G'],
      ['rotate', 'Rotate', 'R'],
@@ -852,20 +901,11 @@ export function optsUI() {
       k
      )
     )
-   ),
-   btn('Duplicate', () => dup(sel), 0, 'Ctrl J'),
-   btn(
-    'Delete',
-    () => {
-     del(sel);
-     commit();
-    },
-    0,
-    'Del'
-   ),
+   )] : []),
    ...(sel?.userData.p?.sk ? skOpts() : sel?.userData.kind === 'trees' ? treeOpts() : []),
-   dim(sel?.userData.kind === 'trees' ? 'Double-click a tree to edit it alone' : sel ? 'Drag the gizmo, or use the Properties panel' : 'Click an object or a layer to select it')
+    ...(!flying && kind !== 'flight' ? [dim(kind === 'trees' ? 'Double-click a tree to edit it alone' : sel ? 'Drag the gizmo, or use the Properties panel' : 'Click an object or a layer to select it')] : [])
   );
+ }
  if (t === 'place') {
   add(
    pick(
@@ -876,7 +916,9 @@ export function optsUI() {
     'Preset'
    ),
    ...(MODELS.size ? [choose('Model', { m: '' }, 'm', ['', ...MODELS.keys()], v => v && startPlace('model', { asset: v }, Math.PI))] : []),
-   dim('Click in any view · R turns it · V to stop')
+   ...(tool?.airborne
+     ? [num('Height', tool, 'height', 2, 300, 1, 'm', () => updatePlacePreview())]
+    : [dim('Click in any view · R turns it · V to stop')])
   );
  }
  if (t === 'people')
@@ -941,7 +983,7 @@ export function optsUI() {
     ['flight', 'Flight path', 'flight path', 'A camera or bird route flying above the snow'],
     ['river', 'River', 'river', 'Draw the river course: it follows a smooth curve through your points (replaces the procedural river)']
    ];
-  add(
+  if (!tool?.flock && !tool?.target) add(
    pick(
     'path',
     types.map(([id, name, ic, tip]) => ({ id, name, tip, icon: px => icon(PICON[ic], px) })),
@@ -951,6 +993,7 @@ export function optsUI() {
      if (tool?.type === 'draw' && !tool.target) {
       tool.k = c;
       drawPreview();
+       if (c === 'flight') hint('Click two or more points, then choose Finish path');
      }
      optsUI();
     },
@@ -985,8 +1028,8 @@ export function optsUI() {
    );
   if (k === 'flight')
    add(
-    num('Height', DP, 'fly', 2, 300, 1, 'm', drawPreview),
-    btn(
+    num('Height', tool?.fly === undefined ? DP : tool, 'fly', 2, 300, 1, 'm', drawPreview),
+    ...(!tool?.target ? [btn(
      'Loop',
      () => {
       DP.loop = !DP.loop;
@@ -994,20 +1037,11 @@ export function optsUI() {
      },
      DP.loop,
      'Close the new flight path into a loop'
-    ),
-    dim('New points fly this high above the snow')
+    )] : []),
+    btn('Finish path', finishDraw)
    );
  }
- if (t === 'focus')
-  add(
-   dim('Click what should be sharp, in the camera view'),
-   choose('Aperture', S.cam, 'fStop', [1.4, 2, 2.8, 4, 5.6, 8, 11, 16, 22].map(String), v => {
-    S.cam.fStop = +v;
-    applyCam();
-    sync();
-    commit();
-   })
-  );
+ if (t === 'focus') add(dim('Click what should be sharp in the camera view'));
  if (t === 'cam')
   add(
    num('Focal', S.cam, 'focal', 14, 300, 1, 'mm', () => {

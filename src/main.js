@@ -59,7 +59,7 @@ import { gz } from './lib/gz.js';
 import { dng } from './lib/dng.js';
 import { forest, forestTerrain } from './gen/forest.js';
 import { cardRime } from './gen/frost.js';
-import { buildBirds, BIRDS_P, SPECIES, loadCrow } from './gen/birds.js';
+import { buildBirds, BIRDS_P, SPECIES, loadCrow, flockAt } from './gen/birds.js';
 loadCrow().catch(() => {}); /* fetch + parse the baked crow at boot, so a flock placed later is not a still procedural stand-in until it arrives */
 import { WIND } from './gen/trees.js';
 import { lodC } from './gen/lod.js';
@@ -915,6 +915,14 @@ function flightPts(f) {
   v.y = Ht(v.x, v.z) + h;
   return v;
  });
+}
+export function flightPaths() {
+ return objs.children.filter(o => o.userData.kind === 'flight' && o.userData.p.path?.length > 1);
+}
+const flyingBirds = o => o?.userData.kind === 'birds' && o.userData.p.kind === 'flying';
+export const flockRoute = o => flyingBirds(o) && findFlightPath(o.userData.p.route);
+function findFlightPath(id) {
+ return id ? objs.children.find(f => f.userData.kind === 'flight' && f.userData.p.id === id && f.userData.p.path?.length > 1) : undefined;
 }
 // people: rigged MakeHuman figures (tools/people/, assets/people/<who>.glb), posed from the pose library (assets/people/poses.json, CC0 MakeHuman
 // poses plus a few authored ones). Each (figure, pose, mirror) is baked once into plain meshes shared by every copy; old scenes' scan names map over
@@ -1998,9 +2006,10 @@ const builders = {
   objs.children.forEach(b => b.userData.kind === 'birds' && p.id && b.userData.p.route === p.id && build(b));
  },
  birds(o, p) {
-  const f = p.route ? objs.children.find(c => c.userData.kind === 'flight' && c.userData.p.id === p.route) : null; /* was `p.route &&`: '' (no route) is not nullish, so f?.userData.p threw */
+   const f = flockRoute(o);
   blurKey = `${S.cam.shutter}|${S.cam.mbPrev}`;
-  buildBirds(o, p, { objs, ground: Ht, route: f?.userData.p.path?.length > 1 && { pts: flightPts(f), loop: f.userData.p.loop }, shutter: S.cam.shutter, preview: S.cam.mbPrev, again: () => build(o), view: () => ({ pos: (mode === 'render' || active === tcam ? pcam : active).getWorldPosition(new THREE.Vector3()), focal: S.cam.focal }) });
+   buildBirds(o, p, { objs, ground: Ht, route: f && { pts: flightPts(f), loop: f.userData.p.loop }, shutter: S.cam.shutter, preview: S.cam.mbPrev, again: () => o === tool?.ghost ? buildPlaceGhost(o) : build(o), view: () => ({ pos: (mode === 'render' || active === tcam ? pcam : active).getWorldPosition(new THREE.Vector3()), focal: S.cam.focal }) });
+   o.userData.birdsT = p.t;
  }, // perched on the trees layers' limb tops, or a flock stepped to p.t (gen/birds.js)
  scatter(o, p) {
   // clumped placement: most points land near the previous clump centre
@@ -2457,7 +2466,7 @@ export function warmBVH() {
   }
  }, 600);
 }
-export const ground = o => (o.userData.p?.org ? o.position.y : (o.position.y = H(o.position.x, o.position.z))); /* a flock with p.org hangs in the air: its origin is the flock centre */
+export const ground = o => (flyingBirds(o) && o.userData.p.org ? o.position.y : (o.position.y = H(o.position.x, o.position.z)));
 export function addObj(kind, p = {}, pos = [0, 0, -10], rot = 0, scale = 1, uid = ++uidN) {
  if (kind === 'figure') {
   const h = p.height ?? 1.75,
@@ -2476,7 +2485,7 @@ export function addObj(kind, p = {}, pos = [0, 0, -10], rot = 0, scale = 1, uid 
  o.userData = { kind, p: { ...KIND[kind].p, ...p }, uid };
  uidN = Math.max(uidN, uid);
  o.name = p.name ?? KIND[kind].name + ' ' + (objs.children.filter(c => c.userData.kind === kind).length + 1); /* p.name: generated layers (Random forest) keep their own label */
- o.position.set(pos[0], 0, pos[2]);
+ o.position.set(pos[0], pos[1] ?? 0, pos[2]);
  o.rotation.y = rot;
  o.scale.setScalar(scale);
  objs.add(o);
@@ -2487,9 +2496,16 @@ export function addObj(kind, p = {}, pos = [0, 0, -10], rot = 0, scale = 1, uid 
 }
 export function del(o) {
  if (!o?.userData.kind) return;
+ const selectedFollower = flockRoute(sel) === o;
+ if (o.userData.kind === 'flight') {
+  for (const b of objs.children) {
+   if (flockRoute(b) === o) changeFlockPath(b, null);
+  }
+ }
  if (sel === o) select(null);
  clear(o);
  objs.remove(o);
+ if (selectedFollower) select(sel);
  if (o.userData.rects) carve();
  outline();
  dirty('scene');
@@ -2974,13 +2990,16 @@ let layKey = '';
 export function layout() {
  const m = $('main'),
   [aw, ah] = S.cam.aspect.split(':').map(Number),
-  a = aw / ah,
+  outW = Math.min(8192, S.render.outW | 0),
+  outH = Math.min(8192, S.render.outH | 0),
+  fixed = mode === 'render' && outW > 0 && outH > 0,
+  a = fixed ? outW / outH : aw / ah,
   W = m.clientWidth - 40,
   Hh = m.clientHeight - 40,
   one = view === 'cam' || mode === 'render';
  if (W < 16 || Hh < 16) return; // view squeezed to nothing (tiny window, docked panels): a negative size reset the canvas to 300×150 against 1×1 render targets, and every frame threw GPU validation errors
  const cw = Math.max(1, Math.floor(Math.min(one ? W : W / 2 - 4, Hh * a))),
-  ch = Math.floor(cw / a),
+  ch = Math.max(1, Math.min(Hh, Math.floor(cw / a))),
   w = one ? cw : W,
   h = one ? ch : Hh;
  const key = [mode, view, S.cam.aspect, S.render.res, S.render.outW, S.render.outH].join();
@@ -2989,8 +3008,13 @@ export function layout() {
   return;
  } // window resize while rendering: rescale on screen only, keep the samples
  layKey = key;
- renderer.setPixelRatio(mode === 'render' && S.render.outW ? Math.min(8192, S.render.outW, 8192 * a) / cw : devicePixelRatio * S.render.res);
- renderer.setSize(w, h);
+ if (fixed) {
+  renderer.setDrawingBufferSize(outW, outH, 1);
+  Object.assign(renderer.domElement.style, { width: w + 'px', height: h + 'px' });
+ } else {
+  renderer.setPixelRatio(devicePixelRatio * S.render.res);
+  renderer.setSize(w, h);
+ }
  VP = view === 'split' && !one ? { L: [0, 0, w - cw - 8, h], R: [w - cw, ((h - ch) / 2) | 0, cw, ch] } : { L: [0, 0, w, h] };
  const C = VP.R ?? (one ? VP.L : null),
   box = (el, r) => r && Object.assign(el.style, { left: r[0] + 'px', top: r[1] + 'px', width: r[2] + 'px', height: r[3] + 'px' });
@@ -3280,7 +3304,7 @@ async function setMode(m) {
  lqSync();
  evApply();
  if (m === 'render') {
-  prevView = view;
+  prevView = tool?.returnView ?? view;
   endTool();
   setView('cam');
   tc.detach();
@@ -3315,8 +3339,10 @@ async function setMode(m) {
 }
 setInterval(async () => {
  if (mode !== 'render' || !pt) return;
- const c = await pt.getSampleCountsAsync?.().catch(() => null),
-  n = c ? Math.floor(c.avg) : 0,
+ const renderSize = layKey;
+ const c = await pt.getSampleCountsAsync?.().catch(() => null);
+ if (mode !== 'render' || renderSize !== layKey) return;
+ const n = c ? Math.floor(c.avg) : 0,
   tg = pt.maxSamples,
   done = pt.complete,
   now = performance.now();
@@ -3401,21 +3427,22 @@ tc.addEventListener('objectChange', () => {
  }
  objGui?.controllersRecursive().forEach(c => c.updateDisplay());
 });
-tc.addEventListener('mouseDown', () => tc.object?.userData.kind === 'birds' && !tc.object.userData.p.org && centreFlock(tc.object));
 tc.addEventListener('mouseUp', () => {
  const o = tc.object === tpx ? sel : tc.object;
  if (['trees', 'trail', 'scatter', 'prop', 'fence', 'flight', 'birds'].includes(o?.userData.kind)) build(o);
  if (o === pcam) camSettled();
+ if (flyingBirds(o) && curTool === 'move') optsUI();
  commit();
 });
 let down = null;
 $('frame').addEventListener('pointerdown', e => (down = [e.clientX, e.clientY]));
 $('frame').addEventListener('pointerup', e => {
- if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4 || tc.dragging || mode === 'render' || e.button || !pick(e)) return;
+ if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4 || tc.dragging || tool || mode === 'render' || e.button || !pick(e)) return;
  const h = hit(objs.children);
  let o = h?.object;
  while (o && o.parent !== objs) o = o.parent;
  if (o?.userData.kind === 'trees' && (e.ctrlKey || e.metaKey || (sel === o && selT >= 0))) return selectTree(o, nearT(o, h.point)); // Ctrl-click (Photoshop auto-select) or a click while inside the layer picks one tree
+ o ??= hit(flyL.children)?.object.userData.path;
  !o && selT >= 0 ? select(sel) : select(o || null);
 });
 $('frame').addEventListener('dblclick', e => {
@@ -3431,8 +3458,11 @@ export function select(o) {
  if (o?.userData.p?.sk) Object.assign(SKT, { pr: o.userData.p.sk.pr ?? '', sp: o.userData.p.sk.sp, gn: o.userData.p.sk.gn, fu: o.userData.p.sk.fu, tw: o.userData.p.twigs, snow: o.userData.p.snow, seed: o.userData.p.seed });
  const pv = PLK.includes(sel?.userData?.kind);
  sel = o;
- o && mode === 'edit' && !tool && !(o === pcam && active === pcam) ? tc.attach(o) : tc.detach();
- outline();
+ if (mode === 'edit' && flyingBirds(o) && !flockRoute(o) && !o.userData.p.anchor) {
+  anchorFlockAt(o, flockCentre(o));
+ }
+ selectionGizmo();
+ outline(true);
  objPanel();
  if (curTool === 'move' && (pv || PLK.includes(o?.userData?.kind))) {
   if (painted(o)) B.paint = brushFrom(o);
@@ -3445,6 +3475,9 @@ export function select(o) {
   localStorage.fsTreeHint = 1; /* shown once, then remembered */
   setTimeout(() => toast('Click = whole group · Double-click = one tree', false, 4000));
  }
+}
+function selectionGizmo() {
+ sel && mode === 'edit' && !tool && !flockRoute(sel) && !(sel === pcam && active === pcam) ? tc.attach(sel) : tc.detach();
 }
 // Single trees inside a Trees layer, the Photoshop way: a click picks the layer, Ctrl-click or double-click digs into one tree.
 // The first edit freezes the random layout into p.pts records (see builders.trees), so undo, autosave and reload carry it.
@@ -3476,7 +3509,7 @@ function selectTree(o, i) {
  openT.add(o.userData.uid);
  syncPx(o);
  mode === 'edit' && !tool ? tc.attach(tpx) : tc.detach();
- outline();
+ outline(true);
  objPanel();
  refreshMarks();
  curTool === 'move' && optsUI();
@@ -3578,7 +3611,6 @@ export function treeQuick() {
    x => (one ? (freeze(o)[selT][2] = x) : (p.scale = x))
   ),
   sizeR: one ? [0.3, 2.5] : OLIM.trees.scale,
-  edit: () => (one ? select(o) : selectTree(o, nearT(o, ctlE.target))),
   shape: () => shapeNext(o),
   done: () => {
    if (!ch) return;
@@ -3630,7 +3662,6 @@ function treePanel() {
   .name('Another shape');
  objGui.add({ f: () => detachTree(o, selT) }, 'f').name('Detach as own layer  (Ctrl+Shift+J)');
  objGui.add({ f: () => delTree(o, selT) }, 'f').name('Delete tree  (Del)');
- objGui.add({ f: () => select(o) }, 'f').name('Back to the layer  (Esc)');
  const gs = objGui.addFolder('Group settings (all trees)').close();
  gs.add({ f: () => select(o) }, 'f').name('Edit group settings');
  treeShape(gs, o.userData.p);
@@ -3640,11 +3671,16 @@ function treePanel() {
 const ICON = { trees: '♣', person: '♟', group: '⚇', scatter: '⁂', trail: '∴', fence: '#', flight: '⤳', prop: '⌂', birds: '⌃', model: '◆', render: '◫' },
  EYE =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></svg>';
-export function outline() {
+export function outline(reveal = false) {
+ const out = $('out');
+ const query = $('layerFilter').value.trim().toLowerCase();
+ const layers = objs.children.filter(o => !query || `${o.name} ${KIND[o.userData.kind].name}`.toLowerCase().includes(query));
+ const total = objs.children.length;
+ $('layerCount').textContent = query ? `${layers.length} of ${total}` : String(total);
+ $('lDup').disabled = $('lDel').disabled = !sel || sel === pcam;
  const items = [
-  [pcam, 'Camera', 'render', -1],
-  ...objs.children
-   .slice()
+  ...(!query || 'camera'.includes(query) ? [[pcam, 'Camera', 'render', -1]] : []),
+  ...layers
    .reverse()
    .flatMap(o => {
     const n = o.userData.kind === 'trees' ? (o.userData.W?.length ?? 0) : 0,
@@ -3652,14 +3688,14 @@ export function outline() {
     return [[o, o.name, o.userData.kind, -1, n, op], ...(op ? [...Array(Math.min(n, 300))].map((_, j) => [o, `Tree ${j + 1}`, 'tree', j]) : [])];
    })
  ];
- $('out').innerHTML = items
+ out.innerHTML = items
   .map(([o, n, k, j, c, op], i) =>
    j >= 0
     ? `<div class="it sub${o === sel && selT === j ? ' sel' : ''}${o.visible ? '' : ' hid'}" data-i="${i}"><b class="eye"></b><i class="ic">♣</i><span>${n}</span></div>`
-    : `<div class="it${o === sel ? (selT >= 0 ? ' psel' : ' sel') : ''}${o.visible ? '' : ' hid'}" data-i="${i}"><b class="eye" title="Show / hide">${i && o.visible ? EYE : ''}</b>${c > 1 ? `<b class="tw" title="Show the trees">${op ? '▾' : '▸'}</b>` : ''}<i class="ic">${ICON[k] ?? '•'}</i><span title="Double-click to rename">${esc(n)}</span><em>${c > 1 ? c + ' trees' : k}</em></div>`
+    : `<div class="it${o === sel ? (selT >= 0 ? ' psel' : ' sel') : ''}${o.visible ? '' : ' hid'}" data-i="${i}"><b class="eye" title="Show / hide">${o !== pcam && o.visible ? EYE : ''}</b>${c > 1 ? `<b class="tw" title="Show the trees">${op ? '▾' : '▸'}</b>` : ''}<i class="ic">${ICON[k] ?? '•'}</i><span title="Double-click to rename">${esc(n)}</span><em>${c > 1 ? c + ' trees' : k}</em></div>`
   )
-  .join('');
- $('out')
+  .join('') || '<p class="layer-empty">No matching layers</p>';
+ out
   .querySelectorAll('.it')
   .forEach(el => {
    const [o, , , j] = items[+el.dataset.i],
@@ -3704,13 +3740,32 @@ export function outline() {
     }
    };
   });
- $('out').querySelector('.it.sub.sel')?.scrollIntoView({ block: 'nearest' });
+ if (!reveal) return;
+ const row = out.querySelector('.it.sel') ?? out.querySelector('.it.psel');
+ if (!row) return;
+ const list = out.getBoundingClientRect();
+ const active = row.getBoundingClientRect();
+ if (active.top < list.top) out.scrollTop -= list.top - active.top;
+ else if (active.bottom > list.bottom) out.scrollTop += active.bottom - list.bottom;
 }
+$('layerFilter').addEventListener('input', () => {
+ $('out').scrollTop = 0;
+ outline();
+});
+$('layerFilter').addEventListener('keydown', e => {
+ if (e.key !== 'Escape') return;
+ e.preventDefault();
+ e.stopPropagation();
+ e.target.value = '';
+ e.target.blur();
+ outline(true);
+});
 
 // ---------- GUI ----------
 export const gui = new GUI({ container: $('adj') }),
  sync = () => {
   gui.controllersRecursive().forEach(c => c.updateDisplay());
+  renderResolutionUI();
   realism();
  };
 let objGui = null,
@@ -3742,7 +3797,7 @@ document.addEventListener('pointerdown', e => {
 }, true);
 document.addEventListener('mousedown', e => {
  const s = e.target;
- if (s.tagName !== 'SELECT' || s.disabled || ddTouch || e.button) return;
+ if (s.tagName !== 'SELECT' || s.disabled || s.id === 'rRes' || ddTouch || e.button) return;
  e.preventDefault();
  if (ddBox?.sel === s) return ddClose();
  ddClose();
@@ -3771,7 +3826,12 @@ document.addEventListener('mousedown', e => {
  Object.assign(b.style, { left: r.left + 'px', minWidth: r.width + 'px', maxHeight: h + 'px', top: (up ? r.top - h : r.bottom) + 'px' });
  b.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
 }, true);
-addEventListener('keydown', e => e.key === 'Escape' && ddBox && ddClose(), true);
+addEventListener('keydown', e => {
+ if (e.key !== 'Escape' || !ddBox) return;
+ e.preventDefault();
+ e.stopImmediatePropagation();
+ ddClose();
+}, true);
 addEventListener('blur', ddClose);
 addEventListener('resize', ddClose);
 // Properties header: what is selected, and for a Trees layer the Group | This tree switch
@@ -3785,35 +3845,30 @@ function propHead() {
    return b;
   };
  return mk('div', { className: 'phd' }, [
+  mk('button', { type: 'button', className: 'prop-back', textContent: one ? '← Back to group' : '← Back to layers', onclick: () => {
+   if (mode === 'edit' && (tool || curTool !== 'move')) backToEditor();
+   if (one) select(sel);
+   else {
+    select(null);
+    $('pLayers').classList.remove('closed');
+    $('right').scrollTop = 0;
+   }
+  } }),
   mk('div', { className: 'pt' }, [mk('i', { className: 'ic', textContent: ICON[k] ?? '•' }), mk('b', { textContent: sel === pcam ? 'Camera' : sel.name }), mk('em', { textContent: k === 'render' ? '' : k })]),
   ...(k === 'trees'
    ? [
       mk('span', { className: 'seg' }, [seg('Group', !one, () => select(sel)), seg('This tree', one, () => selectTree(sel, nearT(sel, ctlE.target)), !N)]),
-      mk('div', { className: 'pi' }, [
-       mk('span', { textContent: one ? `Tree ${selT + 1} of ${N} · ${sel.name}` : `Group · ${N} tree${N === 1 ? '' : 's'}` }),
-       ...(one ? [mk('button', { textContent: '← Back to group', onclick: () => select(sel) })] : [])
-      ])
+      mk('div', { className: 'pi', textContent: one ? `Tree ${selT + 1} of ${N} · ${sel.name}` : `Group · ${N} tree${N === 1 ? '' : 's'}` })
      ]
    : [])
  ]);
 }
-// selecting opens Properties at the top of the panel column; Adjustments folds away meanwhile
-let psel = null,
- adjOpen = null;
+// Keep the panel order fixed so selecting a layer never moves the other panels.
+let psel = null;
 function propDock() {
  const P = $('props').closest('.pn'),
-  A = $('adj').closest('.pn');
- if (sel) {
-  $('right').prepend(P);
-  P.classList.remove('closed');
-  if (sel !== psel) P.scrollIntoView({ block: 'nearest' });
-  adjOpen ??= !A.classList.contains('closed');
-  A.classList.add('closed');
- } else {
-  $('out').closest('.pn').before(P);
-  if (adjOpen !== null) A.classList.toggle('closed', !adjOpen);
-  adjOpen = null;
- }
+  changed = sel !== psel;
+ if (changed) P.classList.toggle('closed', !sel);
  psel = sel;
 }
 // the tree stand's Shape and Snow & colour folders (also shown greyed under "Group settings" in single-tree mode)
@@ -3878,7 +3933,7 @@ export function objPanel() {
    p.pts
     ? g.add({ b: startPaint }, 'b').name(`Paint more (${p.pts.length} placed)`)
     : (g.add(p, 'count', 1, cMax, 1).name('Count'), g.add(p, 'width', 0, wMax, 1).name('Spread width'), g.add(p, 'depth', 0, dMax, 1).name('Spread depth'));
- isT || rotC();
+  if (!isT && !flockRoute(sel)) rotC();
  const f = {
   trees: () => {
    if (p.sk) {
@@ -3939,19 +3994,27 @@ export function objPanel() {
    if (p.type === 'lamp post') objGui.add(Object.assign(p, { light: !!p.light }), 'light').name('Light on');
   },
   birds: () => {
-   objGui.add(p, 'kind', ['perched', 'flying']).name('Kind');
+   const o = sel;
+   objGui.add({ kind: p.kind }, 'kind', ['perched', 'flying']).name('Kind').onFinishChange(kind => {
+    p.kind = kind;
+    if (kind === 'flying' && !flockRoute(o)) anchorFlockAt(o, new V3(o.position.x, Ht(o.position.x, o.position.z) + p.alt, o.position.z));
+    else {
+     ground(o);
+     build(o);
+    }
+    select(o);
+    commit();
+   });
    objGui.add(p, 'species', Object.keys(SPECIES)).name('Species');
    objGui.addColor(p, 'tint').name('Plumage tint');
    objGui.add(p, 'count', ...OLIM.birds.count, 1).name('Count');
-   objGui.add(p, 'seed', 1, 999, 1).name('Seed');
    objGui.add(p, 'spread', ...OLIM.birds.spread, 1).name('Flock spread (m)');
-   objGui.add(p, 'alt', ...OLIM.birds.alt, 1).name('Altitude (m)');
-   objGui.add(p, 't', ...OLIM.birds.t, 0.1).name('Time t (s)');
-   const fl = objs.children.filter(c => c.userData.kind === 'flight');
-   objGui.add(p, 'route', { None: '', ...Object.fromEntries(fl.map(c => [c.name, c.userData.p.id])) }).name('Follow flight path');
-   objGui.add(p, 'follow', ...OLIM.birds.follow, 0.01).name('Follow strength');
-   objGui.add(p, 'pace', ...OLIM.birds.pace, 0.01).name('Speed ×');
-   objGui.add({ r: () => startDraw(null, 'flight', sel) }, 'r').name('Draw a flight path');
+   const advanced = objGui.addFolder('Advanced').close();
+   advanced.add(p, 'seed', 1, 999, 1).name('Seed');
+   if (!flyingBirds(o)) return;
+   if (!flockRoute(o)) advanced.add(p, 't', ...OLIM.birds.t, 0.1).name('Pose time (s)');
+   advanced.add(p, 'pace', ...OLIM.birds.pace, 0.01).name('Speed ×');
+   if (flockRoute(o)) advanced.add(p, 'follow', ...OLIM.birds.follow, 0.01).name('Follow strength');
   },
   fence: () => {
    objGui.add(p, 'style', FENCES).name('Style');
@@ -3963,11 +4026,11 @@ export function objPanel() {
   },
   flight: () => {
    objGui.add(p, 'loop').name('Loop');
-   const pf = objGui.addFolder('Point heights above the snow (m)');
-   p.path.forEach((q, i) => pf.add(q, 2, 2, 300, 1).name('Point ' + (i + 1)));
-   pf.onFinishChange(re);
-   objGui.add({ b: () => flockOn(sel) }, 'b').name('Add a flock on this path');
-   objGui.add({ r: () => startDraw(sel) }, 'r').name('Redraw path');
+   if (p.path?.length) {
+    const pf = objGui.addFolder('Point heights above the snow (m)');
+    p.path.forEach((q, i) => pf.add(q, 2, 2, 300, 1).name('Point ' + (i + 1)));
+    pf.onFinishChange(re);
+   }
   },
   trail: () => {
    p.path || objGui.add(p, 'length', 2, 120, 1).name('Length (m)');
@@ -3996,11 +4059,10 @@ export function objPanel() {
    )
    .name('Save as place preset…');
  objGui.onFinishChange(e => {
+   if (e.object === p && flyingBirds(sel) && p.anchor && !flockRoute(sel)) anchorFlock(p);
   if (e.object === p || e.object === p.sk) re();
   commit();
  });
- objGui.add({ dup: () => dup(sel) }, 'dup').name('Duplicate');
- objGui.add({ d: () => del(sel) }, 'd').name('Delete');
 }
 export const dup = o => {
  if (!o?.userData.kind) return;
@@ -4008,7 +4070,7 @@ export const dup = o => {
   addObj(
    o.userData.kind,
    { ...structuredClone(o.userData.p), ...(o.userData.p.id && { id: fid() }) },
-   [o.position.x + 3, 0, o.position.z],
+    [o.position.x + 3, o.position.y, o.position.z],
    o.rotation.y,
    o.scale.x
   )
@@ -4156,7 +4218,7 @@ export const dup = o => {
    lodP = null;
    dirty('scene');
   });
- r.add(S.render, 'res', 0.5, 2, 0.25).name('Resolution ×');
+ r.add(S.render, 'res', 0.5, 2, 0.25).name('Screen scale ×');
  ra.add(S.render, 'speed', 16, 200, 1).name('GPU ms per frame');
  ra.close();
  r.add(
@@ -4212,6 +4274,10 @@ export const dup = o => {
 function applyState(st, keepHist) {
  /* keepHist: stay one undoable step instead of starting a new history */
  endTool();
+ if (!keepHist) {
+  $('layerFilter').value = '';
+  $('out').scrollTop = 0;
+ }
  objs.children.slice().forEach(del);
  NTH = st?.objs?.reduce?.((n, o) => n + (o?.[0] === 'trees' ? (o[1]?.pts?.length ?? o[1]?.count ?? 0) : 0), 0) ?? 0; /* the whole scene's tree count, known before its layers are built */
  const d = DEF();
@@ -4427,17 +4493,20 @@ function rbarUI() {
  $('rS').value = S.render.samples;
  $('rCol').textContent = S.art.mono < 0.5 ? 'Black & white' : 'Colour';
  $('rDn').disabled = !!pt?.complete && S.render.denoise;
- const { outW: w, outH: h } = S.render,
-  k = `${w}x${h}`;
- $('rRes').value = [...$('rRes').options].some(o => o.value === k) ? k : 'c';
- if (document.activeElement !== $('rW') && document.activeElement !== $('rH')) {
-  $('rW').value = w || '';
-  $('rH').value = h || '';
- }
 }
-$('dnBtn').onclick = $('rDn').onclick = denoiseNow;
-$('mStop').onclick = $('rStop').onclick = stopToggle;
-$('mCol').onclick = $('rCol').onclick = colourToggle;
+function renderResolutionUI() {
+ const picker = $('rRes');
+ const current = $('rCurrentSize');
+ const { outW, outH } = S.render;
+ const value = outW && outH ? `${outW}x${outH}` : '0x0';
+ const preset = Array.from(picker.options).some(option => option.value === value);
+ current.hidden = preset;
+ if (!preset) current.textContent = `${outW} × ${outH}`;
+ picker.value = preset ? value : current.value;
+}
+$('rDn').onclick = denoiseNow;
+$('rStop').onclick = stopToggle;
+$('rCol').onclick = colourToggle;
 $('rS').onchange = e => {
  S.render.samples = +e.target.value;
  rStopped = false;
@@ -4447,26 +4516,48 @@ $('rS').onchange = e => {
 };
 $('rSave').onclick = () => $('snap').click();
 function setOut(w, h) {
- w = Math.min(8192, Math.max(0, w | 0));
- h = Math.min(8192, Math.max(0, h | 0));
- Object.assign(S.render, w && h ? { outW: w, outH: h } : { outW: 0, outH: 0 });
+ if (w === S.render.outW && h === S.render.outH) return;
+ Object.assign(S.render, { outW: w, outH: h });
  if (w && h) {
   const g = (a, b) => (b ? g(b, a % b) : a),
    d = g(w, h);
   S.cam.aspect = `${w / d}:${h / d}`;
  }
+ if (mode === 'render' && pt) {
+  pt.pause = rPaused = false;
+  rStopped = false;
+  pt.maxSamples = maxS();
+  rc = null;
+  t0 = performance.now();
+  tDone = 0;
+  $('rProg').firstChild.style.width = '0%';
+ }
  layout();
  dirty('cam');
- dirty('reset');
  rbarUI();
  sync();
  commit();
 }
+const rSizeDialog = $('rSizeDialog');
 $('rRes').onchange = e => {
- if (e.target.value !== 'c') setOut(...e.target.value.split('x').map(Number));
- else $('rW').focus();
+ const value = e.target.value;
+ if (value !== 'c') {
+  if (value !== 'current') setOut(...value.split('x').map(Number));
+  return;
+ }
+ $('rW').value = Math.min(8192, Math.max(64, S.render.outW || renderer.domElement.width));
+ $('rH').value = Math.min(8192, Math.max(64, S.render.outH || renderer.domElement.height));
+ rSizeDialog.showModal();
+ $('rW').select();
 };
-$('rW').onchange = $('rH').onchange = () => setOut(+$('rW').value, +$('rH').value);
+$('rSizeForm').onsubmit = e => {
+ e.preventDefault();
+ if (!e.currentTarget.reportValidity()) return;
+ setOut($('rW').valueAsNumber, $('rH').valueAsNumber);
+ rSizeDialog.close();
+};
+$('rSizeCancel').onclick = () => rSizeDialog.close();
+rSizeDialog.onclose = renderResolutionUI;
 $('snap').onclick = $('snapF').onclick = e => {
  if (view === 'split' && mode === 'edit') setView('cam');
  wantCap = e.currentTarget.id === 'snapF' ? 'film' : true;
@@ -4533,12 +4624,14 @@ document.querySelectorAll('.vv').forEach(
 );
 $('mDesel').onclick = () => select(null);
 $('mDup').onclick = $('lDup').onclick = () => dup(sel);
-$('mDel').onclick = $('lDel').onclick = () => {
+function deleteSelection() {
+ if (!sel || sel === pcam) return;
+ if (selT >= 0) return delTree(sel, selT);
+ if (sel.userData.p?.sk && skSel > 0) return skDel();
  del(sel);
  commit();
-};
-$('mGuides').onclick = () => $('guide').click();
-$('mRender2').onclick = () => setMode('render');
+}
+$('mDel').onclick = $('lDel').onclick = deleteSelection;
 $('mHelp').onclick = () =>
  fail(`<b>Tools</b> (left strip)<br><kbd>V</kbd> move/select · <kbd>O</kbd> place trees, cover, figures · <kbd>Y</kbd> people and poses · <kbd>B</kbd> forest brush · <kbd>E</kbd> eraser · <kbd>U</kbd> sculpt hills · <kbd>L</kbd> paint lakes &amp; ice ·<kbd>P</kbd> trail pen · <kbd>I</kbd> focus picker · <kbd>C</kbd> camera<br>
 Every tool's settings sit in the bar at the top: drag a label sideways to change its value, like Photoshop. <kbd>[</kbd> <kbd>]</kbd> brush size, <kbd>Shift</kbd> <kbd>[</kbd> <kbd>]</kbd> hardness, <kbd>Alt</kbd> flips paint/erase and raise/lower while held, <kbd>Shift</kbd>-drag a label for 10× steps, <kbd>Enter</kbd>/<kbd>Esc</kbd> accept/revert a typed value. Brush presets are in the Brushes panel on the right; <b>＋ New preset</b> saves your own.<br><br>
@@ -4670,14 +4763,14 @@ fetch(AS + 'manifest.json', { cache: 'no-cache' })
  })
  .catch(() => {});
 addEventListener('keydown', e => {
- if (e.target.isContentEditable || e.target.closest?.('input,select,textarea,[contenteditable]')) return;
+ if (e.target.isContentEditable || e.target.closest?.('input,select,textarea,[contenteditable],dialog[open]')) return;
  const k = e.key.toLowerCase(),
   ctl = e.ctrlKey || e.metaKey,
   rp = e.repeat;
- if (tool?.type === 'draw' && !ctl && { enter: 1, backspace: 1, escape: 1 }[k]) {
+ if (tool?.type === 'draw' && !ctl && (k === 'enter' || k === 'backspace')) {
   e.preventDefault();
-  return k === 'enter' ? finishDraw() : k === 'backspace' ? (tool.pts.pop(), drawPreview()) : tool.pts.length ? cancelStroke() : endTool();
- } // path pen: Enter finishes, Backspace drops the last point, Esc drops the path, a second Esc the tool
+  return k === 'enter' ? finishDraw() : (tool.pts.pop(), drawPreview());
+ }
  if (ctl && (k === 'z' || k === 'y')) {
   e.preventDefault();
   const rd = k === 'y' || e.shiftKey;
@@ -4744,18 +4837,9 @@ addEventListener('keydown', e => {
  if (e.key === 'F12') {
   e.preventDefault();
   setMode('render');
- } else if (e.key === 'Escape')
-  tool?.on
-   ? cancelStroke()
-   : tool && (tool.type === 'focus' || tool.type === 'place' || tool.type === 'sketch' || (tool.type === 'draw' && tool.target))
-     ? endTool()
-     : tool
-       ? select(null)
-       : mode === 'render'
-         ? setMode('edit')
-         : selT >= 0
-           ? select(sel)
-           : select(null);
+ } else if (e.key === 'Escape') {
+  if (!rp) backToEditor();
+ }
  else if (k === 'shift') keys.add(k);
  else if (k.length === 1 && 'wasdqe'.includes(k) && !ctl && flyable()) {
   keys.add(k);
@@ -4776,7 +4860,7 @@ addEventListener('keydown', e => {
   tc.showY = tc.camera !== tcam || tc.mode !== 'translate';
   optsUI();
  } else if (!ctl && (k === 'x' || e.key === 'Delete' || e.key === 'Backspace')) {
-  if (!rp && sel && sel !== pcam) selT >= 0 ? delTree(sel, selT) : sel.userData.p?.sk && skSel > 0 ? skDel() : (del(sel), commit());
+ if (!rp) deleteSelection();
  } else if (k === 'd' && e.shiftKey) rp || dup(sel);
  else if (k === 'f' && sel && sel !== pcam) {
   const { x, z } = sel.position;
@@ -4850,7 +4934,9 @@ export const hint = t => {
 const PK = ['trail', 'fence', 'flight'],
  pathSel = () => (PK.includes(sel?.userData.kind) && sel.userData.p.path ? sel : null);
 const selHint = () =>
- pathSel()
+ flyingBirds(sel)
+  ? flockRoute(sel) ? 'Use Edit path to move the flight points' : 'Drag the arrows to move the flock · use Flight path to give it a route'
+  : pathSel()
   ? 'Drag the points to reshape · Shift-click extends · Alt-click adds or removes a point' +
     (sel.userData.kind === 'flight' ? ' · Shift-drag a point to raise or lower it' : '')
   : sel?.userData.p?.sk
@@ -4862,6 +4948,7 @@ const flyL = new THREE.Group();
 overlay.add(flyL); // flight paths: edit views only (hidden under a live trace, never in Render)
 // spread areas and trail lines on the map; the selected trail's points as handles in every view
 function refreshMarks() {
+ const activeRoute = flockRoute(sel);
  [...dyn.children, ...hnd.children, ...flyL.children].forEach(c => {
   if (c.geometry !== ringG && c.geometry !== dotG && c.geometry !== skG) c.geometry.dispose();
   c.material.dispose();
@@ -4902,7 +4989,7 @@ function refreshMarks() {
    h.scale.setScalar(Math.max(0.8, r * 1.1));
    dyn.add(h);
   }
-  if (k === 'flight' && p.path?.length > 1) flightMarks(o, col);
+  if (k === 'flight' && p.path?.length > 1) flightMarks(o, o === activeRoute ? ACC : col);
   if (p.sk && o === sel) skMarks(o);
   if (!P) continue;
   const line = () => new THREE.Line(new THREE.BufferGeometry().setFromPoints((PK.includes(k) ? P : [...P, P[0]]).map(([x, z]) => wp(o, x, z))), lineMat(col));
@@ -4969,7 +5056,9 @@ $('frame').addEventListener('pointerleave', () => hov && ((hov = null), refreshH
 function flightMarks(o, col) {
  const cv = new THREE.CatmullRomCurve3(flightPts(o), !!o.userData.p.loop, 'centripetal'),
   n = Math.min(800, Math.max(32, Math.round(cv.getLength() / 1.5))) * 2;
- flyL.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(cv.getSpacedPoints(n - 1)), lineMat(col)));
+ const line = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(cv.getSpacedPoints(n - 1)), lineMat(col));
+ line.userData.path = o;
+ flyL.add(line);
  if (o !== sel) return;
  cv.points.forEach((v, i) => {
   const h = ring(ACC);
@@ -5076,6 +5165,7 @@ const loc = (o, v) => {
 };
 export function endTool() {
  rvLine.removeFromParent();
+ const returnView = tool?.returnView;
  if (tool?.ghost) {
   clear(tool.ghost);
   tool.ghost.removeFromParent();
@@ -5087,14 +5177,25 @@ export function endTool() {
  toolGui = null;
  $('tool').classList.remove('on');
  curTool = 'move';
+ if (returnView && mode === 'edit' && view !== returnView) setView(returnView);
+ selectionGizmo();
  toolUI();
  hint(selHint());
+}
+export function backToEditor() {
+ if (mode === 'render') return setMode('edit');
+ if (tool || curTool !== 'move') {
+  if (tool?.on && ['paint', 'sculpt', 'lake'].includes(tool.type)) cancelStroke();
+  return endTool();
+ }
+ if (sel) select(selT >= 0 ? sel : null);
 }
 export function begin(t, tn, h) {
  endTool();
  if (mode !== 'edit') setMode('edit');
  tool = t;
  curTool = tn;
+ selectionGizmo();
  toolUI();
  hint(h);
 }
@@ -5366,39 +5467,129 @@ export function skPreset(n) {
  commit();
  optsUI();
 }
-// click-to-place: a half-transparent copy follows the snow under the pointer
-export function startPlace(kind, p, rot = 0) {
+// The preview and the placed object use the same point and pose.
+export function startPlace(kind, p, rot = 0, target = null) {
+ const airborne = kind === 'birds' && p.kind === 'flying';
+ const height = target ? flockHeight(target).value : p.alt ?? BIRDS_P.alt;
  begin(
-  { type: 'place', kind, p, rot },
+  { type: 'place', kind, p, rot, airborne, height, target },
   kind === 'group' || kind === 'person' ? 'people' : 'place',
-  'Click to place · R turns the next one 45° · Space-drag pans · V to stop'
+  airborne ? 'Move the preview, then click to place the flock · Esc cancels' : 'Click to place · R turns the next one 45° · Space-drag pans · V to stop'
  );
  const g = (tool.ghost = new THREE.Group());
  g.userData = { kind, p: { ...KIND[kind].p, ...p } };
+ if (airborne) {
+  g.userData.p.route = '';
+  anchorFlock(g.userData.p);
+ }
  g.rotation.y = rot;
+ if (target) g.scale.copy(target.scale);
  g.visible = false;
  g.position.set(...near());
  ground(g);
  scene.add(g);
- build(g);
- if (kind !== 'model') g.traverse(c => c.material && (c.material = Object.assign(c.material.clone(), { transparent: true, opacity: 0.5, depthWrite: false }))); // own copies: people/trees share materials with every placed copy
+ buildPlaceGhost(g);
 }
-// a flying flock: group origin = flock centre. Build once with the simulation origin at (0,0,0) to find where the centre lands, then make that point the origin and put it at `at`
-function centreFlock(o, at) {
- const p = o.userData.p,
-  X = o.userData.birds;
- if (p.kind !== 'flying' || p.route || !X?.length) return;
- const c = new V3(0, 0, 0);
- X.forEach(b => c.add(new V3(...b.pos)));
- c.divideScalar(X.length);
+function buildPlaceGhost(g) {
+ build(g);
+ const kind = g.userData.kind;
+ if (kind === 'model') return;
+ const materials = new Map();
+ g.traverse(c => {
+  if (!c.material) return;
+  const m = c.material;
+  if (!materials.has(m)) materials.set(m, Object.assign(kind === 'birds' ? m : m.clone(), { transparent: true, opacity: 0.5, depthWrite: false }));
+  c.material = materials.get(m);
+ });
+}
+function anchorFlock(p) {
+ tameP('birds', p);
+ const { n, pos } = flockAt(p);
+ const c = new V3();
+ const v = new V3();
+ for (let i = 0; i < pos.length; i += 3) c.add(v.fromArray(pos, i));
+ c.divideScalar(n);
  p.org = c.toArray();
- o.position.copy(at ?? o.localToWorld(c)); /* no `at`: keep the birds where they are (a flock from an old save or script, centred before the gizmo turns it) */
+ p.anchor = true;
+}
+function flockCentre(o) {
+ if (o.userData.birdsT !== o.userData.p.t) build(o);
+ const birds = o.userData.birds;
+ if (!birds?.length) return o.position.clone();
+ const c = new V3();
+ for (const b of birds) c.add(new V3(...b.pos));
+ return o.localToWorld(c.divideScalar(birds.length));
+}
+function anchorFlockAt(o, at) {
+ const p = o.userData.p;
+ p.route = '';
+ anchorFlock(p);
+ o.position.copy(at);
  build(o);
 }
-function placeAt(v, air) {
+export function flockHeight(o) {
+ return {
+  get value() {
+   return Math.round(o.position.y - Ht(o.position.x, o.position.z));
+  },
+  set value(height) {
+   o.position.y = Ht(o.position.x, o.position.z) + height;
+   dirty('scene');
+   objGui?.controllersRecursive().forEach(c => c.updateDisplay());
+  }
+ };
+}
+export function repositionFlock(o) {
+ startPlace('birds', o.userData.p, o.rotation.y, o);
+}
+function updatePlacePoint(e) {
+ const g = hitGround(e);
+ if (!tool.airborne) return g;
+ if (!e.target.closest?.('.surf')?.cam) return null;
+ tool.placeRay = ray.ray.clone();
+ tool.placeGround = g;
+ return birdPlacementPoint();
+}
+function birdPlacementPoint() {
+ const r = tool.placeRay;
+ if (!r) return null;
+ const g = tool.placeGround;
+ const q = r.at(80, new V3());
+ const height = (g?.y ?? Ht(q.x, q.z)) + tool.height;
+ const t = (height - r.origin.y) / r.direction.y;
+ if (t > 0 && t <= (g ? g.distanceTo(r.origin) + 1 : 160)) {
+  r.at(t, q);
+  if (q.y >= Ht(q.x, q.z) + 2) return q;
+  r.at(80, q);
+ }
+ if (g) return new V3(g.x, height, g.z);
+ q.y = Math.max(q.y, Ht(q.x, q.z) + 2);
+ return q;
+}
+export function updatePlacePreview(v = birdPlacementPoint()) {
+ if (!v) {
+  tool.ghost.visible = false;
+  return;
+ }
+ tool.ghost.position.copy(v);
+ tool.ghost.visible = true;
+ wake = performance.now();
+}
+function placeAt(v) {
+ if (tool.airborne) {
+  const { target, ghost, rot } = tool;
+  const o = target ?? addObj('birds', structuredClone(ghost.userData.p), v.toArray(), rot);
+  if (target) {
+   target.rotation.y = rot;
+   anchorFlockAt(target, v);
+  }
+  endTool();
+  select(o);
+  commit();
+  return;
+ }
  const { kind, p, rot } = tool,
   o = addObj(kind, structuredClone(p), [v.x, 0, v.z], rot);
- if (kind === 'birds') centreFlock(o, air ? v : new V3(v.x, v.y + (p.alt ?? 40), v.z));
  if (KIND[kind].p.seed !== undefined) tool.p = { ...p, seed: (1 + ((p.seed * 7919 + 13) % 998)) | 0 };
  select(o);
  commit();
@@ -5409,12 +5600,14 @@ export const DP = { type: 'trail', style: 'wire fence', height: 1.2, spacing: 3,
  FENCES = ['wire fence', 'split-rail fence'];
 let fidN = 0;
 const fid = () => 'f' + Date.now().toString(36) + fidN++;
-function startDraw(target, kind, flock) {
+export function startDraw(target, kind, flock) {
  const k = target?.userData.kind ?? kind ?? DP.type;
+ const c = flock && flockCentre(flock);
+ const fly = c ? Math.max(2, Math.min(300, Math.round(c.y - Ht(c.x, c.z)))) : k === 'flight' ? target?.userData.p.path?.[0]?.[2] : undefined;
  begin(
-  { type: 'draw', pts: [], target, k, flock },
+  { type: 'draw', pts: [], target, k, flock, fly },
   'trail',
-  `Click points for the ${{ trail: 'trail', fence: 'fence', flight: 'flight path', river: 'river course' }[k]} · drag for freehand · double-click or Enter finishes · Backspace removes the last point · Esc cancels`
+  k === 'flight' ? 'Click two or more points, then choose Finish path' : `Click points for the ${{ trail: 'trail', fence: 'fence', river: 'river course' }[k]} · drag for freehand · double-click or Enter finishes · Backspace removes the last point · Esc cancels`
  );
  setLine(preview, []);
  tools.add(preview);
@@ -5449,15 +5642,17 @@ export function drawPreview() {
  const air = tool.k === 'flight',
   C = [...tool.pts, ...(tool.at && !tool.on ? [tool.at] : [])];
  const cv = new THREE.CatmullRomCurve3(
-  C.map(v => new V3(v.x, air ? v.y + DP.fly : 0, v.z)),
+  C.map(v => new V3(v.x, air ? v.y + (tool.fly ?? DP.fly) : 0, v.z)),
   false,
   'centripetal'
  );
  setLine(preview, C.length > 1 ? cv.getSpacedPoints(Math.min(400, C.length * 16)).map(v => (air ? v : v.setY(Ht(v.x, v.z) + 0.1))) : []);
 }
-function finishDraw() {
- const { pts, target: T, k, flock } = tool,
+export function finishDraw() {
+ if (tool?.type !== 'draw') return;
+ const { pts, target: T, k, flock, fly = DP.fly } = tool,
   P = pts.length > 2 ? rdp(pts, k === 'river' ? 2 : 0.25) : pts;
+ if (k === 'flight' && (P.length < 2 || P[0].distanceTo(P.at(-1)) + P.length * 0.1 < 1)) return hint('Add two points a little farther apart to finish the flight path');
  if (P.length < 2 || P[0].distanceTo(P.at(-1)) + P.length * 0.1 < 1) return T ? endTool() : cancelStroke();
  if (k === 'river') {
   endTool();
@@ -5469,7 +5664,7 @@ function finishDraw() {
   return;
  }
  const air = k === 'flight',
-  pt = (o, v) => (air ? [...loc(o, v), DP.fly] : loc(o, v));
+  pt = (o, v) => (air ? [...loc(o, v), fly] : loc(o, v));
  endTool();
  if (T) {
   T.userData.p.path = P.map(v => pt(T, v));
@@ -5483,16 +5678,13 @@ function finishDraw() {
      : air
        ? { loop: DP.loop, id: fid() }
        : { ...TRL };
-  p.path = P.map(v => [+(v.x - a.x).toFixed(2), +(v.z - a.z).toFixed(2), ...(air ? [DP.fly] : [])]);
+  p.path = P.map(v => [+(v.x - a.x).toFixed(2), +(v.z - a.z).toFixed(2), ...(air ? [fly] : [])]);
   const f = addObj(k, p, [a.x, 0, a.z], 0);
-  if (flock) {
-   flock.userData.p.route = p.id;
-   build(flock);
-  }
+  if (flock) changeFlockPath(flock, f);
   select(flock ?? f);
  }
  commit();
- if (!T && !flock) startDraw();
+ if (!air && !T && !flock) startDraw();
 }
 // Shift-click appends a point to the selected path; Alt-click near its line inserts one into the nearest segment (flight points take their neighbours' height)
 function addPt(o, v, ins) {
@@ -5517,9 +5709,24 @@ function addPt(o, v, ins) {
  commit();
 }
 // a flying flock that follows flight path f, starting at its first point
-function flockOn(f) {
+export function flockOn(f) {
  const v = flightPts(f)[0];
- select(addObj('birds', { kind: 'flying', count: 14, spread: 12, route: f.userData.p.id }, [v.x, 0, v.z]));
+ f.userData.p.id ||= fid();
+ select(addObj('birds', { kind: 'flying', count: 14, spread: 12, t: 0, route: f.userData.p.id }, [v.x, 0, v.z]));
+ commit();
+}
+function changeFlockPath(o, f) {
+ if (f) {
+  f.userData.p.id ||= fid();
+  const p = o.userData.p;
+  p.route = f.userData.p.id;
+  p.t = 0;
+  build(o);
+ } else anchorFlockAt(o, flockCentre(o));
+}
+export function setFlockPath(o, f) {
+ changeFlockPath(o, f);
+ select(o);
  commit();
 }
 if (window.fs) Object.assign(window.fs, { DP, objs, build, startDraw, finishDraw, drawPreview, addPt, flockOn, clearRiver, startPlace, sel: () => sel, tool: () => tool }); // dev: drive the path pen from the console
@@ -5919,10 +6126,9 @@ export function setTool(t) {
   trail: () => startDraw(),
   sketch: () => startSketch(),
   focus: () => {
+   const returnView = tool?.returnView ?? view;
+   begin({ type: 'focus', returnView }, 'focus', 'Click what should be sharp in the camera view');
    if (view !== 'cam' && view !== 'split') setView('split');
-   $('fpick').click();
-   curTool = 'focus';
-   toolUI();
   },
   cam: () => {
    endTool();
@@ -6118,8 +6324,8 @@ frame.addEventListener(
      applyCam();
      sync();
      commit();
-    }
-    endTool();
+      endTool();
+     }
    }
    return stop();
   }
@@ -6128,17 +6334,12 @@ frame.addEventListener(
    skDown(e, el);
    return stop();
   }
-  const g = tool && hitGround(e);
   if (tool?.type === 'place') {
-   if (g) placeAt(g);
-   else if (tool.kind === 'birds' && tool.p.kind === 'flying' && ray.ray) {
-    /* sky click: the flock sits on the mouse ray, 80 m out, at least 10 m over the snow */
-    const q = ray.ray.at(80, new V3());
-    q.y = Math.max(q.y, Ht(q.x, q.z) + 10);
-    placeAt(q, true);
-   }
+    const point = updatePlacePoint(e);
+    if (point) placeAt(point);
    return stop();
   }
+   const g = tool && hitGround(e);
   if (tool?.type === 'draw') {
    if (g && !(tool.pts.length && g.distanceTo(tool.pts.at(-1)) < 0.3)) tool.pts.push(g);
    tool.on = !!g;
@@ -6225,6 +6426,7 @@ frame.addEventListener('pointermove', e => {
  }
  if (drag?.type === 'skh') return skDrag(e);
  if (tool?.type === 'sketch') return tool.on && skMove(e);
+ if (!drag && tool?.type === 'place') return updatePlacePreview(updatePlacePoint(e));
  const g = hitGround(e);
  if (!g) return;
  if (drag?.type === 'pt') {
@@ -6237,9 +6439,6 @@ frame.addEventListener('pointermove', e => {
   v.set(g.x, g.y + v.y - Ht(v.x, v.z), g.z);
   pcam.lookAt(ctlC.target);
   dirty('cam');
- } else if (tool.type === 'place') {
-  tool.ghost.position.copy(g);
-  tool.ghost.visible = true;
  } else if (tool.type === 'draw') {
   tool.at = g;
   if (tool.on && Math.hypot(e.clientX - tool.dn[0], e.clientY - tool.dn[1]) > 6 && g.distanceTo(tool.pts.at(-1)) > 0.5) tool.pts.push(g);
@@ -6352,7 +6551,7 @@ function lensUI() {
  // the slider and Inspire me set any f-stop; show the nearest stop (in log terms) instead of a blank box
  $('fst').value = [...$('fst').options].reduce((b, o) => (Math.abs(Math.log(o.value / S.cam.fStop)) < Math.abs(Math.log(b.value / S.cam.fStop)) ? o : b)).value;
  $('walk').classList.toggle('on', S.cam.walk);
- $('guide').classList.toggle('on', guides);
+ $('mGuides').textContent = guides ? 'Hide composition guides' : 'Show composition guides';
 }
 document.querySelectorAll('#lens [data-f]').forEach(
  b =>
@@ -6368,11 +6567,6 @@ $('fst').onchange = e => {
  applyCam();
  sync();
  commit();
-};
-$('fpick').onclick = () => {
- endTool();
- tool = { type: 'focus' };
- hint('Click on what should be sharp');
 };
 $('live').onclick = () => {
  S.render.live = !S.render.live;
@@ -6390,7 +6584,7 @@ $('walk').onclick = () => {
  lensUI();
  commit();
 };
-$('guide').onclick = () => {
+$('mGuides').onclick = () => {
  guides = !guides;
  $('guides').classList.toggle('on', guides && mode !== 'render' && (view === 'cam' || view === 'split'));
  lensUI();
