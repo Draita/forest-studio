@@ -2,7 +2,7 @@
 // After Wronski, "Volumetric Fog: Unified Compute Shader-Based Solution to Atmospheric Scattering" (Assassin's Creed 4, SIGGRAPH 2014),
 // with the analytic slice integral of Hillaire 2015 / 2020 (Frostbite, energy conserving), the multi-scatter octave approximation of
 // Wrenninge 2010 (a = b = c = 0.5), and the TSL compute + Storage3DTexture usage of three.js r187 webgpu_compute_texture_3d (MIT, three.js authors).
-// Grid 160x90x64, exponential depth slices 0.5..300 m. Pass 1: per-froxel density (the fog.js height falloff, as fogOD) + in-scatter
+// Grid 240x135x96, exponential depth slices 0.5..300 m. Pass 1: per-froxel density (the fog.js height falloff, as fogOD) + in-scatter
 // (sun x shadow map x dual-lobe HG, plus sky ambient), jittered inside the slice per frame and blended 0.9 with the reprojected previous froxel.
 // Pass 2: front-to-back integration along z -> (inscatter rgb, transmittance a). apply() = colour * T + inscatter at the pixel's depth.
 //
@@ -11,7 +11,7 @@
 // and on Live exit  scene.fogNode = fogOn; fx.dispose();  (applyFog may reassign it, so also re-run applyFog on exit). Never apply both: haze would count twice.
 // Per frame before rp.render(): fx.update(cam). In the chain: c = fx.apply(c) (pass the raw depth sample as depthNode at creation or as 2nd arg).
 import * as THREE from 'three/webgpu';
-import { Fn, float, vec2, vec3, vec4, ivec2, uvec3, uniform, instanceIndex, textureStore, texture, texture3D, texture3DLevel, hash, exp, log, max, mix, dot, normalize, pow, Loop, select, screenUV, perspectiveDepthToViewZ } from 'three/tsl';
+import { Fn, float, vec2, vec3, vec4, ivec2, uvec3, uniform, instanceIndex, textureStore, texture, texture3D, texture3DLevel, hash, exp, log, max, mix, dot, normalize, pow, Loop, select, screenUV, perspectiveDepthToViewZ, renderGroup } from 'three/tsl';
 import { FB0, FTOP, FKK, FOGD, FOGC } from '../fog.js';
 
 const W = 240;
@@ -47,7 +47,7 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
   const scat = [mk(), mk()]; // pass 1 output, ping-pong (history = the other one)
   const integ = mk(); // pass 2 output: rgb inscatter, a transmittance
   const frame = uniform(0, 'uint');
-  const ready = uniform(0);
+  const ready = uniform(0).setGroup(renderGroup); // read by apply() in the pipeline's output quad: an object-group uniform set from update() never reached it (stuck at 0 = the fog never showed), render-group ones are written every render call
   const first = uniform(1);
   const camW = uniform(new THREE.Matrix4());
   const projInv = uniform(new THREE.Matrix4());
@@ -57,9 +57,14 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
   const sunCol = uniform(new THREE.Color());
   const amb = uniform(ambient || new THREE.Color(0.25, 0.3, 0.4));
   const camPos = uniform(new THREE.Vector3());
-  const fogD = uniform(0); // FOGD is a renderGroup uniform that compute passes may not refresh: mirror it here
+  const fogD = uniform(0); // FOGD, FOGC and the height falloff are renderGroup uniforms that compute passes do not refresh (the kernel kept their load-time values, FOGC black = fog without in-scatter): mirror them here
+  const fogC = uniform(new THREE.Color());
+  const fb0 = uniform(0);
+  const ftop = uniform(0);
+  const fkk = uniform(0);
   const sliceZ = (s) => float(NEAR).mul(pow(float(FAR / NEAR), s.div(D))); // exponential slices
   let cs = null;
+  let csT = null; // the shadow depth texture the compute graph was built on: a shadow-map type switch (VSM) destroys it, so the graph is rebuilt on the new one
 
   const build = () => {
     SM = shadow.shadow.mapSize.x;
@@ -87,12 +92,12 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
       const vz = sliceZ(sf);
       const ndc = vec2(float(x).add(0.5).div(W), float(y).add(0.5).div(H)).mul(2).sub(1);
       const vd = projInv.mul(vec4(ndc, 1, 1));
-      const vp = vd.xyz.div(vd.w).div(vd.z.negate()).mul(vz); // view-space position at view depth vz
+      const vp = vd.xyz.div(vd.z.negate()).mul(vz); // view-space position at view depth vz
       const wp = camW.mul(vec4(vp, 1)).xyz;
       const rd = normalize(wp.sub(camPos)); // camera -> froxel; toSun = scene -> sun, so dot = 1 looking into the sun (forward lobe)
-      const sigma = select(wp.y.greaterThanEqual(FB0).and(wp.y.lessThanEqual(FTOP)), fogD.mul(FKK.mul(wp.y.sub(FB0)).negate().exp()), 0);
+      const sigma = select(wp.y.greaterThanEqual(fb0).and(wp.y.lessThanEqual(ftop)), fogD.mul(fkk.mul(wp.y.sub(fb0)).negate().exp()), 0);
       const L = sunCol.mul(visAt(wp)).mul(phaseMS(dot(rd, toSun))).add(amb.mul(0.0795775)); // sun + isotropic sky ambient
-      const cur = vec4(L.mul(FOGC).mul(sigma), sigma);
+      const cur = vec4(L.mul(fogC).mul(sigma), sigma);
       const pc = prevVP.mul(vec4(wp, 1)); // where this world point was last frame
       const pn = pc.xyz.div(pc.w);
       const puv = vec3(pn.x.mul(0.5).add(0.5), pn.y.mul(-0.5).add(0.5), log(max(pc.w, NEAR).div(NEAR)).div(LR));
@@ -120,12 +125,22 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
   const prev = new THREE.Matrix4();
   const update = (c = cam) => {
     c.updateMatrixWorld();
-    if (!cs && shadow.shadow.map?.depthTexture) cs = build(); // wait one frame for the shadow map
+    const sdt = shadow.shadow.map?.depthTexture;
+    if (sdt !== csT) {
+      cs?.flat().forEach((k) => k.dispose?.());
+      cs = sdt ? build() : null; // wait one frame for the shadow map
+      csT = sdt;
+      first.value = 1;
+    }
     if (!cs) return;
     camW.value.copy(c.matrixWorld);
     projInv.value.copy(c.projectionMatrixInverse);
     camPos.value.copy(c.position);
     fogD.value = FOGD.value;
+    fogC.value.copy(FOGC.value);
+    fb0.value = FB0.value;
+    ftop.value = FTOP.value;
+    fkk.value = FKK.value;
     toSun.value.copy(sun.position).sub(sun.target.position).normalize();
     sunCol.value.copy(sun.color).multiplyScalar(sun.intensity);
     shM.value.copy(shadow.shadow.matrix);
@@ -140,11 +155,11 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
   };
 
   // apply(colorNode, rawDepth?) -> fogged colour; rawDepth = non-linear depth at the pixel (lqPipe: depth.sample(screenUV)).
-  // Until the grid exists apply passes the colour through unfogged.
-  const apply = (colorNode, dNode = depthNode) => {
+  // Until the grid exists apply returns fb (the caller's analytic fog), so a rebuilt pipeline does not flash unfogged.
+  const apply = (colorNode, dNode = depthNode, fb = colorNode) => {
     const vz = perspectiveDepthToViewZ(dNode, cam.near, cam.far).negate().clamp(NEAR, FAR);
-    const f = mix(vec4(0, 0, 0, 1), texture3D(integ, vec3(screenUV.x, screenUV.y.oneMinus(), log(vz.div(NEAR)).div(LR))), ready);
-    return colorNode.mul(f.a).add(f.rgb);
+    const f = texture3D(integ, vec3(screenUV.x, screenUV.y.oneMinus(), log(vz.div(NEAR)).div(LR)));
+    return mix(fb, colorNode.mul(f.a).add(f.rgb), ready);
   };
 
   const dispose = () => {

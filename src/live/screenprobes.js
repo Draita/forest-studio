@@ -8,6 +8,8 @@
  *   depthNode / colorNode / velocityNode: TextureNodes of the scene pass; normalNode: node with .sample(uv) -> view-space unit normal in .xyz.
  *   cache.sample(posW, nrmW) -> vec3 world radiance (DDGI); null -> ambient.
  *   bvhTrace(origin, dir, maxT) -> { hit, t, radiance } (object or TSL struct); null -> skipped.
+ *   thinNode: 0..1 per pixel, thin foliage cards: part of their irradiance comes from the other side (cache.u.thin).
+ * Rays carry the fog: radiance = T * L_hit + (1 - T) * L_fog (cache.fogT / cache.fogL, the froxel's law), so shadows inside fog get the haze's fill light.
  * node = indirect diffuse radiance per pixel (irradiance / PI): multiply by albedo and add.
  * Per frame: probe every 16 px, 8x8 octahedral radiance, ~32 rays (importance-picked texels), 3x3 probe filter, L1 SH.
  */
@@ -49,7 +51,7 @@ const texXY = (t, cx, cy) => [cx.mul(8).add(t.mod(8)), cy.mul(8).add(floor(t.div
 /* structured importance weight: cosine x last-frame radiance of that direction (floor keeps unseen directions alive) */
 const wgt = (cs, h) => max(cs, 0).mul(clamp(lum(h), 0, 4).add(0.3));
 
-export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, velocityNode, cache = null, bvhTrace = null }) {
+export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, velocityNode, cache = null, bvhTrace = null, thinNode = null }) {
   const ambient = uniform(new THREE.Color(0.3, 0.38, 0.5));
   const maxT = uniform(24);
   const frame = uniform(0);
@@ -159,11 +161,16 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
             Break();
           });
         });
+        const fogged = (c, b) => {
+          if (!cache?.fogT) return c;
+          const T = cache.fogT(o, b);
+          return c.mul(T).add(cache.fogL(d).mul(T.oneMinus()));
+        };
         If(hit, () => {
-          L.assign(colorNode.sample(huv).rgb);
+          L.assign(fogged(colorNode.sample(huv).rgb, toW(vpos(huv))));
         }).Else(() => {
           const e = o.add(d.mul(maxT));
-          const far = () => (cache ? cache.sample(e, d.negate()) : ambient);
+          const far = () => (cache ? fogged(cache.sample(e, d.negate()), e) : ambient);
           if (bvhTrace) {
             const b = bvhTrace(o, d, maxT);
             If(pick(b, 'hit'), () => {
@@ -249,7 +256,8 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
       const c2 = ld(sh, cx.mul(6).add(2), cy).rgb;
       const c3 = ld(sh, cx.mul(6).add(3), cy).rgb;
       /* L1 irradiance / PI: c0*Y0 + 2/3 * sum c1m*Y1m(n) */
-      const e = c0.mul(Y0).add(c1.mul(n.y).add(c2.mul(n.z)).add(c3.mul(n.x)).mul(Y1 * (2 / 3)));
+      const odd = c1.mul(n.y).add(c2.mul(n.z)).add(c3.mul(n.x)).mul(Y1 * (2 / 3));
+      const e = c0.mul(Y0).add(odd.mul(thinNode && cache?.u ? float(1).sub(thinNode.mul(cache.u.thin).mul(2)) : 1)); /* a thin card: (1-k) E(n) + k E(-n) = c0 Y0 + (1-2k) odd */
       acc.addAssign(max(e, 0).mul(wt));
       ws.addAssign(wt);
     });

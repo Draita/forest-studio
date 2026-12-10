@@ -2,7 +2,7 @@
 // -> froxel fog (sun shafts, height falloff) -> DOF + motion blur -> bloom -> TRAA -> light sharpen -> overlay mix.
 // Follows three.js r187 examples webgpu_postprocessing_ssgi / ssr / traa (MIT, three.js authors).
 import * as THREE from 'three/webgpu';
-import { pass, mrt, output, normalView, diffuseColor, velocity, roughness, packNormalToRGB, unpackRGBToNormal, sample, vec2, vec3, vec4, mix, smoothstep, renderOutput, screenUV, screenSize, uniform, float, exp, dot, normalize, getViewPosition, convertToTexture } from 'three/tsl';
+import { step, pass, mrt, output, normalView, diffuseColor, velocity, roughness, packNormalToRGB, unpackRGBToNormal, sample, vec2, vec3, vec4, mix, smoothstep, renderOutput, screenUV, screenSize, uniform, float, exp, dot, normalize, getViewPosition, convertToTexture, hash, frameId, projectionDepth, screenCoordinate, materialAlphaTest, reflect } from 'three/tsl';
 import { ssgi } from 'three/addons/tsl/display/SSGINode.js';
 import { ssr } from 'three/addons/tsl/display/SSRNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
@@ -11,21 +11,23 @@ import { volFog } from './volfog.js';
 import { froxelFog } from './froxel.js';
 import { screenProbes } from './screenprobes.js';
 import { camFx } from './camfx.js';
-import { multiBounceAO } from './filament.js';
-import { FB0, FTOP, FKK, FOGD, FOGC } from '../fog.js';
+import { multiBounceAO, SpecularAO_Lagarde } from './filament.js';
+import { FB0, FTOP, FKK, FOGD, FOGC, FOGH, FOGK } from '../fog.js';
 import { S } from '../state.js';
 
 /* tuning handles (console: (await import('/src/live/pipe.js')).LQT.giMax.value = ...). volAdd / volSub only act in the volFog fallback (q.froxel false) */
-export const LQE = { env: 0.3 }; /* env light scale while the probe GI runs (console: LQE.env = ...) */
-export const LQT = { volAdd: uniform(0.2), volSub: uniform(0.3), giMax: uniform(4), giK: uniform(1), bloomT: uniform(3), sharp: uniform(0.25), fogAmb: uniform(1), ssrK: uniform(1) };
+export const LQE = { env: 0 }; /* env light scale while the probe GI runs: 0, the probes carry the sky light (sky radiance on misses); the specular sky reflection comes back in the SSR blend, weighted by the probe sky visibility */
+/* per-pixel temporal noise threshold: alphaTestNode of the cards in Live, so TRAA resolves soft edges like the tracer's stochastic alpha (three r187 has no alphaHash on node materials) */
+export const LQA = hash(screenCoordinate.x.add(screenCoordinate.y.mul(4096)).add(frameId.mul(7919)));
+export const LQT = { volAdd: uniform(0.2), volSub: uniform(0.3), giMax: uniform(4), giK: uniform(1), bloomT: uniform(3), bloomK: uniform(0.04), bloomKnee: uniform(1.5), sharp: uniform(0.25), fogAmb: uniform(1), ssrK: uniform(1), fxK: uniform(1) };
 
-export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, gi = null, giReady = () => false }) {
+export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, gi = null, giReady = () => false, sky: SK = null }) {
  const rp = new THREE.RenderPipeline(renderer);
  const sp = pass(scene, cam);
  sp.setMRT(
   mrt({
    output,
-   diffuseColor,
+   diffuseColor: vec4(diffuseColor.rgb, materialAlphaTest.greaterThan(0).select(1, 0)) /* a: thin foliage card (alpha-tested), lit from both sides by the probes */,
    normal: vec4(packNormalToRGB(normalView), smoothstep(0.1, 0.35, roughness).oneMinus().mul(0.8)) /* a: reflection weight, only low roughness (water, ice) reflects; kept in this attachment because 5 would exceed 32 bytes per sample */,
    velocity
   })
@@ -40,9 +42,14 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  const camP = uniform(new THREE.Vector3()).onRenderUpdate(() => camP.value.setFromMatrixPosition(cam.matrixWorld));
  const camM = uniform(new THREE.Matrix4()).onRenderUpdate(() => camM.value.copy(cam.matrixWorld));
  const EXP = uniform(1).onRenderUpdate(() => (EXP.value = renderer.toneMappingExposure));
- const dp = depth.sample(screenUV).r;
+ /* the renderer runs a logarithmic depth buffer (view.js): the pass depth texture holds log depth, which projectionDepth turns into the perspective depth that getViewPosition / perspectiveDepthToViewZ expect (the three SSR / SSGI nodes do the same internally) */
+ const camN = uniform(cam.near).onRenderUpdate(() => (camN.value = cam.near));
+ const camF = uniform(cam.far).onRenderUpdate(() => (camF.value = cam.far));
+ const depthP = sample(uv => vec4(projectionDepth(depth.sample(uv).r, camN, camF)));
+ const dpRaw = depth.sample(screenUV).r;
+ const dp = depthP.sample(screenUV).r;
  const vp = getViewPosition(screenUV, dp, cam.projectionMatrixInverse);
- const sky = dp.greaterThanEqual(0.9999).select(1, 0);
+ const sky = dpRaw.greaterThanEqual(0.9999).select(1, 0);
  /* fog transmittance per pixel, same law as fog.js (distance, mean density over the height span), from the depth buffer */
  const wy = camM.mul(vec4(vp, 1)).y;
  const m = camP.y.add(wy).mul(0.5);
@@ -54,14 +61,16 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  const len = vp.length();
  const T = mix(exp(len.negate().mul(FOGD).mul(od)), 1, sky);
  let c = col.rgb;
+ let aoV = float(1);
  let probes = null;
  let ind = null;
  if (q.gi && gi) {
-  probes = screenProbes({ renderer, cam, depthNode: depth, normalNode: normal, colorNode: col, velocityNode: vel, cache: gi });
+  probes = screenProbes({ renderer, cam, depthNode: depthP, normalNode: normal, colorNode: col, velocityNode: vel, cache: gi, thinNode: dif.a });
   ind = dif.rgb.mul(probes.node.mul(LQT.giK).min(LQT.giMax)); /* albedo x irradiance / pi; the scene colour has its env ambient and hemisphere bounce turned down while this runs */
  }
  if (q.ssgi) {
   const g = ssgi(col, depth, normal, cam);
+  aoV = g.getAONode();
   g.sliceCount.value = 3;
   g.stepCount.value = 12;
   g.resolutionScale = q.scale; /* pass-level scale breaks the depth copies, so only the heavy passes scale */
@@ -80,15 +89,33 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const fr = float(0.02).add(float(0.98).mul(float(1).sub(nov).pow(5)));
   const refl = r.rgb.div(nrm.a.max(0.05)).div(float(1).sub(nov.mul(nov)).max(0.05));
   const hit = r.a.min(1);
-  c = mix(c, refl, hit.mul(fr).mul(nrm.a.div(0.8)).mul(LQT.ssrK).clamp(0, 1));
+  const rough = nrm.a.div(0.8).oneMinus().mul(0.25).add(0.1);
+  /* a miss reflects the sky (the env map is off in Live): sky radiance x haze along the reflected ray x sky visibility, which comes from the probes (their irradiance over the unoccluded sky irradiance) */
+  let skyRefl = vec3(0);
+  if (SK) {
+   const sz = uniform(new THREE.Color()).onRenderUpdate(() => sz.value.copy(SK.zenith).multiplyScalar(SK.k));
+   const sh = uniform(new THREE.Color()).onRenderUpdate(() => sh.value.copy(SK.horizon).multiplyScalar(SK.k));
+   const skyAt = d => mix(sh, sz, d.y.clamp(0, 1).sqrt()).mul(d.y.lessThan(0).select(0.6, 1));
+   const Rw = camM.mul(vec4(reflect(vp.normalize(), N), 0)).xyz.normalize();
+   const haze = float(1).sub(exp(FOGD.mul(FOGK).mul(FOGH.div(Rw.y.max(1e-3)).min(440)).negate()));
+   const Nw = camM.mul(vec4(N, 0)).xyz.normalize();
+   const eSky = skyAt(vec3(0, 1, 0)).mul(Nw.y.mul(0.5).add(0.5)).add(sh.mul(Nw.y.negate().mul(0.5).add(0.5)).mul(0.6)); /* hemisphere sky radiance for this normal, unoccluded */
+   const lum = x => dot(x, vec3(0.2126, 0.7152, 0.0722));
+   const vis = probes ? lum(probes.node).div(lum(eSky).max(1e-3)).clamp(0, 1) : float(1);
+   skyRefl = mix(skyAt(Rw), FOGC, haze).mul(vis);
+  }
+  const sao = q.ssgi ? SpecularAO_Lagarde(nov, aoV, rough) : float(1);
+  const wf = fr.mul(nrm.a.div(0.8)).mul(LQT.ssrK).mul(sao).clamp(0, 1);
+  c = mix(c, mix(skyRefl, refl, hit), wf);
  }
  let vf = null;
  let fx = null;
  if (q.froxel) {
   fx = froxelFog({ renderer, cam, sun, depthNode: dp, ambient: new THREE.Color(4 * Math.PI, 4 * Math.PI, 4 * Math.PI) });
-  const fogged = fx.apply(vec4(c, 1), dp).rgb;
+  const fa = mix(FOGC, c, T);
+  const fogged = mix(fa, fx.apply(vec4(c, 1), dp, vec4(fa, 1)).rgb, LQT.fxK); /* c * T + in-scatter at the pixel's depth (sun shafts, ambient), T = the editor law; fxK 0 = the editor's plain haze (A/B handle) */
   const te = exp(len.sub(300).max(0).negate().mul(FOGD).mul(od)); /* the grid ends at 300 m: past it the old law carries on, so far hills melt into the haze as in the editor */
-  c = mix(mix(fogged, FOGC, float(1).sub(te)), c, sky); /* sky already has its haze from scene.backgroundNode */
+  c = mix(mix(fogged, FOGC, float(1).sub(te)), c, sky);
  } else if (q.vol) {
   vf = volFog({ scene, camera: cam, sun, depthNode: depth.sample(screenUV) });
   const haze = T.oneMinus().mul(sky.oneMinus());
@@ -101,7 +128,12 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const sh = uniform(0).onRenderUpdate(() => (sh.value = S.cam.shutter));
   n = vec4(camFx({ cam, colorNode: convertToTexture(n), depthNode: dp, velocityNode: vel.sample(screenUV).xy, focusDist: fd, fStop: fs, shutter: sh, samples: 12, focalMm: S.cam.focal, widthPx: renderer.domElement.width, s0: S.cam.focus, n0: S.cam.fStop }).rgb, col.a);
  }
- if (q.bloom) n = vec4(n.rgb.add(bloom(n, 0.15, 0.4, 1.0).rgb), n.a);
+ if (q.bloom) {
+  /* only true highlights (sun disk and glints, ice / water speculars): the threshold is a post-exposure luminance (LQT.bloomT), well above exposed snow white, with a wide soft knee */
+  const bl = bloom(n, LQT.bloomK, 0.2, LQT.bloomT.div(EXP));
+  bl.smoothWidth = LQT.bloomKnee.div(EXP);
+  n = vec4(n.rgb.add(bl.rgb), n.a);
+ }
  n = traa(n, depth, vel, cam);
  if (q.sharpen) {
   const t = convertToTexture(n);
@@ -114,6 +146,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  rp.outputColorTransform = false;
  rp.outputNode = mix(renderOutput(n), renderOutput(ov, THREE.NoToneMapping), ov.a);
  return {
+  fx,
   render: () => {
    if (probes && giReady()) probes.update();
    fx?.update(cam);

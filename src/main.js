@@ -26,7 +26,7 @@ import {
 } from 'three/tsl';
 import { diffuseColor as tDiff, normalWorld as tNW, max as tMax, dot as tDot } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
-import { lqPipe, LQE, LQT } from './live/pipe.js';
+import { lqPipe, LQE, LQT, LQA } from './live/pipe.js';
 import { planarSet } from './live/planar.js';
 import { ddgi } from './live/gi.js';
 import { applySnowSparkle } from './live/sparkle.js';
@@ -3055,7 +3055,7 @@ export function dirty(k) {
  wake = performance.now();
  if (pt && !traced() && lqOn() && k === 'scene') {
   clearTimeout(rebuildT);
-  rebuildT = setTimeout(() => lqScene().catch(e => console.warn('lq setScene', e)), 300);
+  rebuildT = setTimeout(() => lqScene().catch(lqErr), 300);
   return;
  }
  if (!pt || !traced()) return;
@@ -3120,6 +3120,18 @@ function liveSync() {
 let lqWas = false,
  shadow0 = null;
 const lqSheen = new Map(),
+ /* Live: cards (alpha-tested) get a per-pixel temporal noise threshold instead of the hard cut (shadows keep material.alphaTest), so TRAA resolves soft edges like the tracer's stochastic alpha */
+ lqCards = () =>
+  objs.traverse(o => {
+   if (!o.isMesh) return;
+   [o.material].flat().forEach(m => {
+    if (!m || !(m.alphaTest > 0 || m.userData.at != null)) return;
+    const w = lqWas ? LQA : null;
+    if (m.alphaTestNode === w) return;
+    m.alphaTestNode = w;
+    m.needsUpdate = true;
+   });
+  }),
  lqUI = () => {
   $('mEdit').classList.toggle('on', mode === 'edit' && !lq);
   $('mLive').classList.toggle('on', mode === 'edit' && lq);
@@ -3148,12 +3160,30 @@ const lqSheen = new Map(),
  };
 /* Live GI needs the tracer's BVH: keep a path-tracer scene built in edit mode. cardMats(true) swaps the water / card materials for the tracer's during setScene, back afterwards */
 const lqOn = () => lqWas && S.render.lq.gi !== false;
+/* the DDGI kernel binds 41 sampled textures and 9 storage buffers next to the tracer's own: below that the pipeline fails to build, so GI goes off with a toast instead */
+const lqLimitsOk = () => {
+ const L = renderer.backend?.device?.limits;
+ return !L || (L.maxSampledTexturesPerShaderStage >= 41 && L.maxStorageBuffersPerShaderStage >= 9);
+};
+function lqErr(e) {
+ console.warn('lq setScene', e);
+ if (S.render.lq.gi === false) return;
+ S.render.lq.gi = false;
+ lqGiOk = false;
+ lqReset();
+ toast('Live GI is off: this GPU or browser cannot build the GI cache');
+}
 let giObj = null,
  lqGiOk = false;
 const lqGi = () => (giObj ??= ddgi({ renderer, scene, sun, sky: LQSKY })),
  lqScene = () =>
   (PTQ = PTQ.catch(() => {}).then(wellsIdle).then(async () => {
    if (!lqOn()) return;
+   if (!lqLimitsOk()) {
+    S.render.lq.gi = false;
+    lqReset();
+    return toast('Live GI is off: this GPU has too few texture / buffer slots (needs 41 / 9)');
+   }
    ensurePT();
    applyLOD(pcam);
    cardMats(true);
@@ -3166,6 +3196,7 @@ const lqGi = () => (giObj ??= ddgi({ renderer, scene, sun, sky: LQSKY })),
    } finally {
     if (!traced()) fg.forEach(b => (b.material = b.userData.raster));
     if (!traced()) cardMats(false);
+    lqCards();
     lodP = null;
     wake = performance.now();
    }
@@ -3186,13 +3217,14 @@ function lqSync() {
  if (on && S.render.lq.gi !== false) {
   ensurePT();
   clearTimeout(rebuildT);
-  rebuildT = setTimeout(() => lqScene().catch(e => console.warn('lq setScene', e)), 100);
+  rebuildT = setTimeout(() => lqScene().catch(lqErr), 100);
  }
  if (!on) lqGiOk = false;
  shadow0 ??= renderer.shadowMap.type;
  renderer.shadowMap.type = on ? THREE.VSMShadowMap : shadow0;
  scene.traverse(o => o.material && [o.material].flat().forEach(m => (m.needsUpdate = true)));
  lqMats();
+ lqCards();
  if (!on) {
   lqReset();
   scene.environmentIntensity = S.sky.intensity;
@@ -6459,7 +6491,7 @@ const LQP = new Map(),
   }
   return LQP.get(cam) ?? ((p => ((p.key = key), LQP.set(cam, p), p))(lqPipeNew(cam)));
  },
- lqPipeNew = cam => lqPipe({ renderer, scene, overlay, cam, sun, isCam: cam === pcam, gi: S.render.lq.gi !== false ? lqGi() : null, giReady: () => lqGiOk, q: { gi: true, froxel: true, dof: true, sharpen: true, ...S.render.lq, scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)) } });
+ lqPipeNew = cam => lqPipe({ renderer, scene, overlay, cam, sun, isCam: cam === pcam, gi: S.render.lq.gi !== false ? lqGi() : null, giReady: () => lqGiOk, sky: LQSKY, q: { gi: true, froxel: true, dof: true, sharpen: true, ...S.render.lq, scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)) } });
 function lqReset() {
  lqFog();
  if (lqWas && S.render.lq.gi !== false && !lqGiOk) dirty('scene');

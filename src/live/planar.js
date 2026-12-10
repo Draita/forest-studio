@@ -6,6 +6,7 @@ import { reflector, texture, float, select, positionWorld, positionView, normalV
 import { scene } from '../view.js';
 
 let REF = [];
+let R0 = null; /* water roughness while planar is off */
 /* on: Live planar on. mat: waterMat (shared by every flat water mesh, so the tracer keeps its own material). One reflector per water height, the two most used heights; the fragment picks the nearer one */
 export function planarSet(on, mat) {
  REF.forEach(r => {
@@ -23,6 +24,8 @@ export function planarSet(on, mat) {
   });
  const H = [...hs].sort((a, b) => b[1] - a[1]).slice(0, 2).map(e => e[0]);
  mat.emissiveNode = null;
+ R0 ??= mat.roughness;
+ mat.roughness = R0;
  mat.needsUpdate = true;
  if (!H.length) return;
  const ripple = texture(mat.normalMap).xy.sub(0.5).mul(0.06); /* the example's floorNormalOffset: normal map nudges the mirror uv */
@@ -39,5 +42,6 @@ export function planarSet(on, mat) {
  const fr = float(0.02).add(float(0.98).mul(float(1).sub(normalView.dot(V).abs()).pow(5))); /* Schlick, F0 .02 */
  const col = R[1] ? select(positionWorld.y.sub(H[0]).abs().lessThan(positionWorld.y.sub(H[1]).abs()), R[0].rgb, R[1].rgb) : R[0].rgb;
  mat.emissiveNode = col.mul(fr).mul(0.9);
+ mat.roughness = 0.45; /* the Live pass writes an SSR weight only for roughness < .35: water stops reflecting twice */
  mat.needsUpdate = true;
 }
