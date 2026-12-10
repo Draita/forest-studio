@@ -2445,7 +2445,7 @@ export function warmBVH() {
   }
  }, 600);
 }
-export const ground = o => (o.position.y = H(o.position.x, o.position.z));
+export const ground = o => (o.userData.p?.org ? o.position.y : (o.position.y = H(o.position.x, o.position.z))); /* a flock with p.org hangs in the air: its origin is the flock centre */
 export function addObj(kind, p = {}, pos = [0, 0, -10], rot = 0, scale = 1, uid = ++uidN) {
  if (kind === 'figure') {
   const h = p.height ?? 1.75,
@@ -3383,7 +3383,7 @@ tc.addEventListener('objectChange', () => {
 });
 tc.addEventListener('mouseUp', () => {
  const o = tc.object === tpx ? sel : tc.object;
- if (['trees', 'trail', 'scatter', 'prop', 'fence', 'flight'].includes(o?.userData.kind)) build(o);
+ if (['trees', 'trail', 'scatter', 'prop', 'fence', 'flight', 'birds'].includes(o?.userData.kind)) build(o);
  if (o === pcam) camSettled();
  commit();
 });
@@ -3928,6 +3928,7 @@ export function objPanel() {
    objGui.add(p, 'route', { None: '', ...Object.fromEntries(fl.map(c => [c.name, c.userData.p.id])) }).name('Follow flight path');
    objGui.add(p, 'follow', ...OLIM.birds.follow, 0.01).name('Follow strength');
    objGui.add(p, 'pace', ...OLIM.birds.pace, 0.01).name('Speed ×');
+   objGui.add({ r: () => startDraw(null, 'flight', sel) }, 'r').name('Draw a flight path');
   },
   fence: () => {
    objGui.add(p, 'style', FENCES).name('Style');
@@ -5357,9 +5358,22 @@ export function startPlace(kind, p, rot = 0) {
  build(g);
  if (kind !== 'model') g.traverse(c => c.material && (c.material = Object.assign(c.material.clone(), { transparent: true, opacity: 0.5, depthWrite: false }))); // own copies: people/trees share materials with every placed copy
 }
-function placeAt(v, more) {
+// a flying flock: group origin = flock centre. Build once with the simulation origin at (0,0,0) to find where the centre lands, then make that point the origin and put it at `at`
+function centreFlock(o, at) {
+ const p = o.userData.p,
+  X = o.userData.birds;
+ if (p.kind !== 'flying' || p.route || !X?.length) return;
+ const c = new V3(0, 0, 0);
+ X.forEach(b => c.add(new V3(...b.pos)));
+ c.divideScalar(X.length);
+ p.org = c.toArray();
+ o.position.copy(at);
+ build(o);
+}
+function placeAt(v, air) {
  const { kind, p, rot } = tool,
   o = addObj(kind, structuredClone(p), [v.x, 0, v.z], rot);
+ if (kind === 'birds') centreFlock(o, air ? v : new V3(v.x, v.y + (p.alt ?? 40), v.z));
  if (KIND[kind].p.seed !== undefined) tool.p = { ...p, seed: (1 + ((p.seed * 7919 + 13) % 998)) | 0 };
  select(o);
  commit();
@@ -5370,10 +5384,10 @@ export const DP = { type: 'trail', style: 'wire fence', height: 1.2, spacing: 3,
  FENCES = ['wire fence', 'split-rail fence'];
 let fidN = 0;
 const fid = () => 'f' + Date.now().toString(36) + fidN++;
-function startDraw(target) {
- const k = target?.userData.kind ?? DP.type;
+function startDraw(target, kind, flock) {
+ const k = target?.userData.kind ?? kind ?? DP.type;
  begin(
-  { type: 'draw', pts: [], target, k },
+  { type: 'draw', pts: [], target, k, flock },
   'trail',
   `Click points for the ${{ trail: 'trail', fence: 'fence', flight: 'flight path' }[k]} · drag for freehand · double-click or Enter finishes · Backspace removes the last point · Esc cancels`
  );
@@ -5393,7 +5407,7 @@ export function drawPreview() {
  setLine(preview, C.length > 1 ? cv.getSpacedPoints(Math.min(400, C.length * 16)).map(v => (air ? v : v.setY(Ht(v.x, v.z) + 0.1))) : []);
 }
 function finishDraw() {
- const { pts, target: T, k } = tool,
+ const { pts, target: T, k, flock } = tool,
   P = pts.length > 2 ? rdp(pts, 0.25) : pts;
  if (P.length < 2 || P[0].distanceTo(P.at(-1)) + P.length * 0.1 < 1) return T ? endTool() : cancelStroke();
  const air = k === 'flight',
@@ -5412,10 +5426,15 @@ function finishDraw() {
        ? { loop: DP.loop, id: fid() }
        : { ...TRL };
   p.path = P.map(v => [+(v.x - a.x).toFixed(2), +(v.z - a.z).toFixed(2), ...(air ? [DP.fly] : [])]);
-  select(addObj(k, p, [a.x, 0, a.z], 0));
+  const f = addObj(k, p, [a.x, 0, a.z], 0);
+  if (flock) {
+   flock.userData.p.route = p.id;
+   build(flock);
+  }
+  select(flock ?? f);
  }
  commit();
- if (!T) startDraw();
+ if (!T && !flock) startDraw();
 }
 // Shift-click appends a point to the selected path; Alt-click near its line inserts one into the nearest segment (flight points take their neighbours' height)
 function addPt(o, v, ins) {
@@ -6054,6 +6073,12 @@ frame.addEventListener(
   const g = tool && hitGround(e);
   if (tool?.type === 'place') {
    if (g) placeAt(g);
+   else if (tool.kind === 'birds' && tool.p.kind === 'flying' && ray.ray) {
+    /* sky click: the flock sits on the mouse ray, 80 m out, at least 10 m over the snow */
+    const q = ray.ray.at(80, new V3());
+    q.y = Math.max(q.y, Ht(q.x, q.z) + 10);
+    placeAt(q, true);
+   }
    return stop();
   }
   if (tool?.type === 'draw') {

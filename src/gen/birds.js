@@ -279,10 +279,11 @@ export function birdK(p, shutter) {
  * Returns the transforms at the shutter centre: [{ pos, quat, fold, flap, sc }] in o's frame. o.userData.tick(o, t) re-poses all sets in place (false = K changed, rebuild). */
 export function buildBirds(o, p, ctx) {
  const sp = SPECIES[p.species] ?? SPECIES.crow, n = Math.min(300, Math.max(1, p.count | 0)), s = sp.s, r = mul((p.seed | 0) * 31 + 5), inv = o.matrixWorld.clone().invert(), X = [];
- const gl = (x, z) => { _v.set(x, 0, z).applyMatrix4(o.matrixWorld); return (ctx.ground(_v.x, _v.z) - o.position.y) / (o.scale.x || 1); };
+ const org = p.org ?? [0, 0, 0]; /* p.org: the flock simulation's origin in the group's frame; the group origin is the flock centre, so the gizmo turns it about itself (no p.org = old saves: group on the ground, same world place) */
+ const gl = (x, z) => { _v.set(x - org[0], 0, z - org[2]).applyMatrix4(o.matrixWorld); return (ctx.ground(_v.x, _v.z) - o.position.y) / (o.scale.x || 1) + org[1]; };
  const flying = p.kind === 'flying', K = birdK(p, ctx.shutter), sh = ctx.shutter || 0, mid = K >> 1, scl = [];
- const route = ctx.route && { loop: ctx.route.loop, pts: ctx.route.pts.map(v => v.clone().applyMatrix4(inv)) };
- const poses = t => Array.from({ length: K }, (_, i) => flockAt(p, Math.max(0, t + ((i + .5) / K - .5) * sh), gl, route)); // ascending in time, which the cached simulation likes
+ const route = ctx.route && { loop: ctx.route.loop, pts: ctx.route.pts.map(v => v.clone().applyMatrix4(inv).add(_v.fromArray(org))) };
+ const poses = t => Array.from({ length: K }, (_, i) => { const f = flockAt(p, Math.max(0, t + ((i + .5) / K - .5) * sh), gl, route); for (let k = 0; k < f.pos.length; k++) f.pos[k] -= org[k % 3]; return f; }); // ascending in time, which the cached simulation likes; shifted from the simulation frame into the group's
  const bird = (f, j) => ({ pos: f.pos.subarray(j * 3, j * 3 + 3), quat: f.quat.subarray(j * 4, j * 4 + 4), fold: 0, flap: f.flap[j], sc: scl[j] });
  let F;
  if (flying) {
