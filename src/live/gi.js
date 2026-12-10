@@ -18,6 +18,7 @@ import { ComputeKernel } from 'gpt/webgpu/compute/ComputeKernel.js';
 import { hitRecordStruct } from 'gpt/webgpu/nodes/structs.wgsl.js';
 import { rngInit } from 'gpt/webgpu/nodes/random.wgsl.js';
 import { FOGD, FKK, FB0, FTOP, FOGC } from '../fog.js';
+import { fogDk, ambT } from './froxel.js';
 
 const DX = 16,
  DY = 8,
@@ -409,8 +410,8 @@ export function ddgi({ renderer, scene, sun, sky }) {
    const k = sky?.k ?? 1;
    u.skyZ.value.copy(_c.set(sky?.zenith ?? (scene.background?.isColor ? scene.background : 0x9fb4c8))).multiplyScalar(k);
    u.skyH.value.copy(_c.set(sky?.horizon ?? 0xc9d3dc)).multiplyScalar(k);
-   u.fog.value.set(FOGD.value, FKK.value, FB0.value, FTOP.value);
-   u.fogC.value.copy(FOGC.value);
+   u.fog.value.set(FOGD.value * fogDk(), FKK.value, FB0.value, FTOP.value); /* the same extinction and fog light as the Live fog (pipe.js), so the cache sees what the pixels see */
+   u.fogC.value.copy(FOGC.value).multiplyScalar(ambT(cam.position.y));
    /* a fresh quasi-random rotation of the ray set each frame (golden-ratio sequence): the probes see different directions over time */
    u.rot.value.setFromMatrix4(_m.makeRotationFromEuler(_e.set(frame * 2.399963, frame * 1.618034, frame * 0.754878)));
    u.batch.value = frame % ROUND;
