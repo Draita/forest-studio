@@ -3144,6 +3144,13 @@ const lqSheen = new Map(),
   objs.traverse(o => {
    const m = o.isMesh && o.material;
    if (!m?.isMeshPhysicalMaterial) return;
+   /* a person's trail patch is snow, not clothing: no sheen (glowed as a pale square at grazing angles), and it follows snowMat's Live nodes like the terrain */
+   if (o.userData.patch) {
+    m.roughnessNode = snowMat.roughnessNode;
+    m.emissiveNode = snowMat.emissiveNode;
+    m.needsUpdate = true;
+    return;
+   }
    let p = o;
    while (p && !p.userData.kind) p = p.parent;
    if (lqWas && p?.userData.kind === 'person' && !lqSheen.has(m)) {
