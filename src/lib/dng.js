@@ -1,7 +1,11 @@
 // Linear floating-point DNG (Adobe DNG 1.4 spec): one uncompressed LinearRaw RGB image in IFD0, 32-bit float samples,
-// camera space = linear sRGB/Rec.709 under D65, so Camera Raw / Lightroom / Affinity open it as a raw photo with unclipped highlights (1.0 = white)
-// rgb: Float32Array, w*h*3, rows top-down
+// camera space = linear sRGB/Rec.709 under D65, so Camera Raw / Lightroom / Affinity open it as a raw photo.
+// Raw converters clip at 1.0 (sensor saturation), so the data is scaled to peak at 1 and BaselineExposure lifts it back: same brightness, highlights recoverable
+// rgb: Float32Array, w*h*3, rows top-down (scaled in place)
 export function dng(w, h, rgb) {
+ let mx = 1e-6;
+ for (const v of rgb) if (v > mx && v < Infinity) mx = v; /* a half-float Inf would zero the image */
+ for (let i = 0; i < rgb.length; i++) rgb[i] /= mx;
  const xyzToSrgb = [3.2406, -1.5372, -0.4986, -0.9689, 1.8758, 0.0415, 0.0557, -0.204, 1.057];
  const name = 'Forest Studio\0';
  const E = [
@@ -24,6 +28,7 @@ export function dng(w, h, rgb) {
   [50708, 2, name], /* UniqueCameraModel */
   [50721, 10, xyzToSrgb], /* ColorMatrix1: XYZ -> camera (linear sRGB) */
   [50728, 5, [1, 1, 1]], /* AsShotNeutral: equal RGB is white */
+  [50730, 10, [Math.log2(mx)]], /* BaselineExposure: undo the scale to 1 */
   [50778, 3, [21]] /* CalibrationIlluminant1: D65 */
  ];
  const size = (t, v) => v.length * { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 10: 8 }[t];
