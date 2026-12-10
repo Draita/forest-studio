@@ -34,6 +34,12 @@ npm run build
 
 This writes one self-contained file, `build/index.html`, using vite-plugin-singlefile. `npm run preview` serves the build on port 8767.
 
+## Low-token Claude workflow
+
+- For a patch you already have, run `py tools/claude_pipeline.py local change.patch` from PowerShell. Omit the patch to check staged and unstaged diffs and build. This runs locally with zero model calls. Runtime and visual checks still apply when relevant.
+- For a scoped edit, start `py tools/claude_pipeline.py claude` and name the relevant files and acceptance checks. This starts fresh at low effort with file, search, and shell tools. Use the normal `claude` command for browser, connector, or deeper engineering work. If TokenEconomizer is installed, it can reuse verified repo facts and propose pruning unused tools. Use RTK for verbose terminal output.
+- Compare two fresh Claude Code transcript files for the same task after verifying equivalent results. Run `py tools/claude_pipeline.py compare baseline.jsonl candidate.jsonl`. It counts ordinary input, cache reads and writes, and output, including subagent logs stored beside those sessions. It exits successfully only if the candidate is at or below 1% of baseline. This measures raw tokens across both runs.
+
 ## Project layout
 
 | Path | Contents |

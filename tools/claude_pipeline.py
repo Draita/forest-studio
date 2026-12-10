@@ -1,0 +1,114 @@
+"""Run local patch checks, start a lean Claude session, or compare token usage."""
+
+import argparse
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+
+ROOT = Path(__file__).resolve().parents[1]
+TOKEN_FIELDS = (
+    "input_tokens",
+    "cache_creation_input_tokens",
+    "cache_read_input_tokens",
+    "output_tokens",
+)
+
+
+def run_local(patch):
+    if patch:
+        subprocess.run(["git", "apply", "--", str(patch.resolve())], cwd=ROOT, check=True)
+    for args in (["git", "diff", "--check"], ["git", "diff", "--cached", "--check"]):
+        subprocess.run(args, cwd=ROOT, check=True)
+    build = subprocess.run(
+        ["node", "node_modules/vite/bin/vite.js", "build"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if build.returncode:
+        print(build.stdout, end="", file=sys.stderr)
+        print(build.stderr, end="", file=sys.stderr)
+        return build.returncode
+    print("Diff checks and build passed. Model tokens used: 0.")
+    if build.stderr.strip():
+        print(build.stderr, end="", file=sys.stderr)
+    return 0
+
+
+def run_claude():
+    claude = shutil.which("claude")
+    if not claude:
+        raise FileNotFoundError("Claude Code CLI is missing from PATH.")
+    return subprocess.run(
+        [
+            claude,
+            "--effort", "low",
+            "--strict-mcp-config",
+            "--tools", "Read,Edit,Write,Glob,Grep,Bash,PowerShell",
+        ],
+        cwd=ROOT,
+        check=False,
+    ).returncode
+
+
+def session_tokens(transcript):
+    subagents = transcript.with_suffix("") / "subagents"
+    requests = {}
+    for path in [transcript, *sorted(subagents.glob("*.jsonl"))]:
+        with path.open(encoding="utf-8-sig") as file:
+            for line in file:
+                if not line.strip():
+                    continue
+                entry = json.loads(line)
+                message = entry.get("message", {})
+                if entry.get("type") != "assistant" or message.get("model") == "<synthetic>":
+                    continue
+                if message.get("id") and message.get("usage"):
+                    requests[message["id"]] = sum(message["usage"].get(key, 0) for key in TOKEN_FIELDS)
+    total = sum(requests.values())
+    if total <= 0:
+        raise ValueError(f"No metered requests in {transcript}")
+    return total
+
+
+def compare(baseline, candidate):
+    original = session_tokens(baseline)
+    current = session_tokens(candidate)
+    budget = original // 100
+    print(f"Baseline: {original:,} tokens")
+    print(f"Candidate: {current:,} tokens")
+    print(f"100x budget: {budget:,} tokens")
+    print(f"Measured reduction: {original / current:.2f}x")
+    passed = current <= budget
+    print("100x target met." if passed else "100x target missed.")
+    return 0 if passed else 1
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    local = commands.add_parser("local", help="Apply an optional patch and check locally")
+    local.add_argument("patch", type=Path, nargs="?")
+    commands.add_parser("claude", help="Start a fresh Claude session for a scoped edit")
+    audit = commands.add_parser("compare", help="Check the 100x target for equivalent tasks")
+    audit.add_argument("baseline", type=Path)
+    audit.add_argument("candidate", type=Path)
+    args = parser.parse_args()
+    try:
+        if args.command == "local":
+            return run_local(args.patch)
+        if args.command == "claude":
+            return run_claude()
+        return compare(args.baseline, args.candidate)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        print(error, file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
