@@ -58,7 +58,8 @@ import { gz } from './lib/gz.js';
 import { dng } from './lib/dng.js';
 import { forest, forestTerrain } from './gen/forest.js';
 import { cardRime } from './gen/frost.js';
-import { buildBirds, BIRDS_P, SPECIES } from './gen/birds.js';
+import { buildBirds, BIRDS_P, SPECIES, loadCrow } from './gen/birds.js';
+loadCrow(); /* fetch + parse the baked crow at boot, so a flock placed later is not a still procedural stand-in until it arrives */
 import { WIND } from './gen/trees.js';
 import { lodC } from './gen/lod.js';
 import { litterAtlas } from './gen/life.js';
