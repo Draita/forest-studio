@@ -63,10 +63,12 @@ scene.fogNode = tFog(
 export const FOGH = rUni(0),
  BGI = rUni(1),
  BGF = rUni(1),
- BGD = rUni(1); /* likewise the haze density scale (Live: the tracer's thinner slab) */ /* scale of the sky haze colour: 1 in the editor, Live dims it by the fog layer's diffuse transmission (live/froxel.js ambT) */
+ BGD = rUni(1),
+ BGS = rUni(0); /* Live: the haze veil never darkens the sky (the tracer's in-scatter is lit by the same env, so fog only adds light to the sky) */ /* likewise the haze density scale (Live: the tracer's thinner slab) */ /* scale of the sky haze colour: 1 in the editor, Live dims it by the fog layer's diffuse transmission (live/froxel.js ambT) */
+const skyC = tTex(sky, equirectUV(tDir)).mul(BGI);
 scene.backgroundNode = mix(
- tTex(sky, equirectUV(tDir)).mul(BGI),
- FOGC.mul(BGF),
+ skyC,
+ mix(FOGC.mul(BGF), FOGC.mul(BGF).max(skyC), BGS),
  tF(1).sub(
   tExp(
    FOGD.mul(BGD)
