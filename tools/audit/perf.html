@@ -1,0 +1,38 @@
+<!doctype html>
+<!-- Speed check: /tools/audit/perf.html?scene=Fog%20Grove|Hill%20Line. Per preset: visible triangles (instances counted) and editor GPU frame ms
+     (median of 40 timed renders). Posts one JSON line per preset to tools/audit/server.py (8793) as shots/_done.txt. Run through shot.py --perf. -->
+<meta charset="utf-8" />
+<title>Forest Studio perf</title>
+<iframe id="f" src="/#dev" style="width:1200px;height:900px;border:0"></iframe>
+<script type="module">
+ const q = new URLSearchParams(location.search),
+  f = document.getElementById('f'),
+  sleep = ms => new Promise(r => setTimeout(r, ms)),
+  out = [];
+ while (!f.contentWindow.fs?.setMode) await sleep(200);
+ await sleep(3000);
+ const fs = f.contentWindow.fs,
+  dev = fs.renderer.backend.device;
+ for (const sc of (q.get('scene') ?? 'Fog Grove').split('|')) {
+  await fs.setMode('edit');
+  fs.applyState(structuredClone(fs.SCENES[sc]));
+  await sleep(10000); // layers, LOD and scatter settle
+  let tri = 0;
+  fs.scene.traverseVisible(o => {
+   if (!o.isMesh) return;
+   const g = o.geometry;
+   tri += ((g.index ? g.index.count : g.attributes.position?.count ?? 0) / 3) * (o.isInstancedMesh ? o.count : 1);
+  });
+  const ms = [];
+  for (let i = 0; i < 45; i++) {
+   const t = performance.now();
+   fs.renderer.render(fs.scene, fs.ecam);
+   await dev.queue.onSubmittedWorkDone();
+   i >= 5 && ms.push(performance.now() - t);
+  }
+  ms.sort((a, b) => a - b);
+  out.push(JSON.stringify({ scene: sc, tri: Math.round(tri), ms: +ms[ms.length >> 1].toFixed(2) }));
+ }
+ await fetch('http://localhost:8793/shots/_done.txt', { method: 'POST', body: out.join('\n') });
+ document.title = 'DONE';
+</script>

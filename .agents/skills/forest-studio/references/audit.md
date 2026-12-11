@@ -21,6 +21,7 @@ py tools/audit/shot.py --round 2 --spp 64 --out <dir>
 py tools/audit/shot.py --round 2 --spp 64 --out <dir> river lake
 ```
 - A run that saves no new image for `--stall` seconds (default 900, 0 = off) stops itself, prints the last image and the page error, and exits 2.
+- Speed check: `py tools/audit/shot.py --perf "Fog Grove" "Hill Line" ...` prints one JSON line per preset: visible triangles (instances counted) and editor GPU frame ms (median of 40). The first preset of a run is warm-up noise: repeat it. For a baseline, run the same files from a `main` worktree on `--port 8807`.
 - Renders every part in `tools/audit/scenes.js`, or only the parts named. Each part gets 5 views: `close`, `mid`, `wide`, plus `held1`/`held2`, which are random cameras around the mid view.
 - Output: `<dir>/<round>/<part>/<view>.png` (1200×900) and `<view>_crop.jpg` (600×600 centre).
 - Every round adds `round*101` to each object's seed, so fixes can't target one specific tree. The held-out views change every round.

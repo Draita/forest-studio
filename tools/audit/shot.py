@@ -14,6 +14,7 @@ a.add_argument('--out', default=os.path.join(ROOT, 'shots'))
 a.add_argument('--port', type=int, default=8806)
 a.add_argument('--round', type=int, help='run an audit capture round (all parts, or the scenes given as part names)')
 a.add_argument('--show', action='store_true')
+a.add_argument('--perf', action='store_true', help='speed check (perf.html): triangles + editor frame ms per preset, no images')
 a.add_argument('--no-open', action='store_true')
 a.add_argument('--stall', type=int, default=900, help='seconds with no new image before the run counts as stuck (0 = off)')
 EDGE = next((p for p in [r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', r'C:\Program Files\Microsoft\Edge\Application\msedge.exe', shutil.which('msedge') or ''] if p and os.path.exists(p)), None)
@@ -89,7 +90,7 @@ prof = tempfile.mkdtemp(prefix='fs-shot-')
 browser = None
 try:
     time.sleep(3)
-    url = f'http://localhost:{o.port}/tools/audit/shot.html?' + urllib.parse.urlencode({'round': o.round, 'parts': '|'.join(o.scenes), 'spp': o.spp} if o.round else {'scene': '|'.join(o.scenes or ['Fog Grove']), 'spp': o.spp})
+    url = f'http://localhost:{o.port}/tools/audit/{"perf" if o.perf else "shot"}.html?' + urllib.parse.urlencode({'round': o.round, 'parts': '|'.join(o.scenes), 'spp': o.spp} if o.round else {'scene': '|'.join(o.scenes or ['Fog Grove']), 'spp': o.spp})
     print(url, flush=True)
     if o.show or (not o.no_open and not EDGE):
         webbrowser.open(url)
@@ -102,7 +103,7 @@ try:
         n = newest(out)
         if n != seen:
             seen, last = n, time.time()
-        elif o.stall and time.time() - last > o.stall:
+        elif o.stall and not o.perf and time.time() - last > o.stall:
             stuck = True
             break
     if stuck:
