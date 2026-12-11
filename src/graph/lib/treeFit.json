@@ -2,7 +2,7 @@
  "pine-small": {
   "height": 7,
   "whorls": {
-   "lengthRel": 0.135
+   "lengthRel": 0.165
   },
   "needles": {
    "density": 86.2
@@ -20,7 +20,7 @@
  "pine-large": {
   "height": 26.04,
   "whorls": {
-   "lengthRel": 0.164
+   "lengthRel": 0.184
   },
   "needles": {
    "density": 19.9

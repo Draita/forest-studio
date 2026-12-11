@@ -1,9 +1,10 @@
 /*
  * sinks/groupGeo.js - a species group tree (lib/treeGroups.js growGroup -> tree.treeOutput geometry) as a variant of main.js builders.trees: the same { b, l, map } object gen/trees.js treeGeo returns,
- * so placement, LOD, wind and wells stay the builder's. part 0 (bark) -> b, parts 1 / 2 (needles / leaves) -> l (drawn when the layer's Leaves is on).
+ * so placement, LOD, wind and wells stay the builder's. part 0 (bark) -> b, parts 1 / 2 (needles / leaves) -> l (drawn when the layer's Leaves is on), 3 (snow cover) -> s, 4 (cones) -> co.
  *
- *   groupVariant(p, seed, hh, bc, host) -> { b, l, map, grp: true } | null     host = { needleTex, twigTex }: the card textures of the conifer needles and the broadleaf twig cards
- * Vertex colours as sinks/tree.js applyTree: the bark tint bc (Color | null) and the layer's snow on up-facing normals.
+ *   groupVariant(p, seed, hh, bc, host) -> { b, l, s, co, map, grp: true } | null     host = { needleTex, twigTex, frostTex }: the card textures of the conifer needles (frostTex: clean + dusted halves) and the broadleaf twig cards
+ * Like gen/trees.js treeGeo: bark vertex colour = bark tint bc + snow on up-facing normals, b.userData.wl (branch level + a per-tube hash, for woodLOD), cards shaded by crown depth (dark inside, pale
+ * tips) with userData.cardV (cardLOD), the conifer cards of the exposed, up-facing sprays on the dusted half of the atlas by the layer's snow, snow cover shaded by facing.
  */
 import * as THREE from 'three/webgpu';
 import { growGroup, foliageOf } from '../lib/treeGroups.js';
@@ -13,10 +14,14 @@ const sst = (a, b, x) => {
  return t * t * (3 - 2 * t);
 };
 
+const hs = q => (Math.imul(q + 1, 2654435761) >>> 0) / 4294967296;
+const cardCols = { 6: [0, 0, 0, 1, 1, 1], 4: [0, 0, 1, 1] };
+
 export function groupVariant(p, seed, hh, bc, host) {
  const geo = growGroup(p, seed, hh);
  if (!geo) return null;
  const snow = p.snow ?? 0.5;
+ const con = foliageOf(p) === 'needle';
  const n = geo.position.length / 3;
  const part = geo.attrs.part;
  const col = new Float32Array(n * 3);
@@ -25,9 +30,12 @@ export function groupVariant(p, seed, hh, bc, host) {
   const w = snow * sst(0.2, 0.75, geo.normal[3 * i + 1]) * (part[i] === 0 ? 0.85 : 0.7);
   for (let d = 0; d < 3; d++) col[3 * i + d] = (part[i] === 0 ? tint[d] : 1) * (1 - w) + w;
  }
- const out = [null, null];
- const idx = [[], []];
- for (let k = 0; k < geo.index.length; k += 3) idx[part[geo.index[k]] === 0 ? 0 : 1].push(geo.index[k], geo.index[k + 1], geo.index[k + 2]);
+ const out = [null, null, null, null];
+ const idx = [[], [], [], []];
+ const PART = [0, 1, 1, 2, 3];
+ for (let k = 0; k < geo.index.length; k += 3) idx[PART[part[geo.index[k]] | 0] ?? 1].push(geo.index[k], geo.index[k + 1], geo.index[k + 2]);
+ let top = 1;
+ for (let i = 0; i < n; i++) if (part[i] === 0) top = Math.max(top, geo.position[3 * i + 1]);
  /* each part gets its own compact vertex set (the LOD, the far stand-in and the bounds read every vertex of a geometry) */
  idx.forEach((I, q) => {
   const map = new Int32Array(n).fill(-1);
@@ -44,14 +52,72 @@ export function groupVariant(p, seed, hh, bc, host) {
   g.setAttribute('uv', take(geo.uv, 2));
   g.setAttribute('color', take(col, 3));
   /* the Tree Output wind attributes ride along for sinks/windsway.js bakeTreeWind (lib/windbake.js bakeAttrs) */
-  g.userData.nodeWind = { pivot: take(geo.attrs.pivot, 3).array, level: take(geo.attrs.level, 1).array, stiffness: take(geo.attrs.stiffness, 1).array, phase: take(geo.attrs.phase, 1).array };
+  if (q === 0) g.userData.nodeWind = { pivot: take(geo.attrs.pivot, 3).array, level: take(geo.attrs.level, 1).array, stiffness: take(geo.attrs.stiffness, 1).array, phase: take(geo.attrs.phase, 1).array };
   if (m) g.setIndex(new THREE.BufferAttribute(Uint32Array.from(I, v => map[v]), 1));
+  if (m && q === 0) {
+   /* woodLOD: branch level + a per-tube hash in [0, 1) per vertex */
+   const lv = take(geo.attrs.level, 1).array;
+   const cu = take(geo.attrs.curve, 1).array;
+   g.userData.wl = Float32Array.from(lv, (l, i) => Math.min(9, Math.round(l)) + hs(cu[i] | 0) * 0.999);
+  }
+  if (m && q === 1) shadeCards(g, con ? 6 : 4, con, snow, top);
+  if (m && q === 2) {
+   /* snow cover: shade by facing, soft cool underside and a bright top (the path tracer reads it as albedo) */
+   const N = g.attributes.normal;
+   const P = g.attributes.position;
+   const c = g.attributes.color;
+   for (let i = 0; i < N.count; i++) {
+    const k = ((con ? 0.5 : 0.62) + (con ? 0.5 : 0.38) * sst(-0.5, 0.5, N.getY(i))) * (0.93 + 0.07 * Math.sin(P.getX(i) * 37 + P.getY(i) * 23 + P.getZ(i) * 29));
+    c.setXYZ(i, ...(con ? [k * 0.93, k * 0.96, k] : [k * 0.96, k * 0.975, k]));
+   }
+  }
+  if (m && q === 3) g.deleteAttribute('color');
   g.computeBoundingBox();
   g.computeBoundingSphere();
   out[q] = m ? g : null;
  });
  if (!out[0]) return null;
- const con = foliageOf(p) === 'needle';
- const map = con ? host.needleTex() : (host.twigTex(/^(Bush|Trellis)/.test(p.preset) ? 'Oak' : p.preset.split(' ')[0], false)?.map ?? null);
- return { b: out[0], l: out[1] || new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3)), map, grp: true };
+ const map = con ? (host.frostTex ?? host.needleTex)() : (host.twigTex(/^(Bush|Trellis)/.test(p.preset) ? 'Oak' : p.preset.split(' ')[0], false)?.map ?? null);
+ return { b: out[0], l: out[1] || new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3)), s: out[2] || undefined, co: out[3] || undefined, map, grp: true };
+}
+
+/* the card colours of gen/trees.js treeGeo: dark inside the crown, pale at the tips, a few older sprays browner; conifer sprays of the exposed, up-facing outer crown take the dusted half of the atlas
+   (frostTex: UV x halved, +.5 dusted), the share by the layer's snow. Card q = vertices q * Q .. q * Q + Q - 1 (a card's vertices are consecutive) */
+function shadeCards(g, Q, con, snow, top) {
+ const P = g.attributes.position;
+ const U = g.attributes.uv;
+ const C = g.attributes.color;
+ const tip = cardCols[Q];
+ /* crown radius per height band: the outermost card of the band */
+ const NB = 12;
+ const rad = new Float32Array(NB).fill(0.2);
+ const band = y => Math.min(NB - 1, Math.max(0, Math.floor((y / top) * NB)));
+ for (let i = 0; i < P.count; i++) rad[band(P.getY(i))] = Math.max(rad[band(P.getY(i))], Math.hypot(P.getX(i), P.getZ(i)));
+ const crownR = (x, y) => rad[band(y)] * 0.8;
+ for (let i0 = 0; i0 < P.count; i0 += Q) {
+  const q = i0 / Q;
+  let cx = 0;
+  let cy = 0;
+  let cz = 0;
+  for (let e = 0; e < Q; e++) (cx += P.getX(i0 + e) / Q), (cy += P.getY(i0 + e) / Q), (cz += P.getZ(i0 + e) / Q);
+  const c = Math.min(1, Math.hypot(cx, cz) / crownR(cx, cy));
+  const z = hs(q * 7 + 1);
+  const br = sst(0.6, 0.3, c) * (0.3 + 0.7 * ((z * 7.31) % 1));
+  for (let e = 0; e < Q; e++) {
+   const tp = tip[e];
+   const v = (con ? 0.2 + 1.3 * c ** 1.8 : 0.32 + 1.4 * c ** 1.6) * (0.8 + 0.4 * z);
+   C.setXYZ(i0 + e, ...[v * (0.78 + 0.12 * tp + 0.5 * br), v * (1.18 + 0.1 * tp + 0.05 * br), v * (0.9 - 0.05 * tp - 0.25 * br + (z < 0.25 ? 0.1 : 0))].map(x => Math.min(1.15, x)));
+  }
+  if (con) {
+   /* the card's up-facing exposure from its own geometry */
+   const a = [P.getX(i0 + 2) - P.getX(i0), P.getY(i0 + 2) - P.getY(i0), P.getZ(i0 + 2) - P.getZ(i0)];
+   const b = [P.getX(i0 + 3) - P.getX(i0), P.getY(i0 + 3) - P.getY(i0), P.getZ(i0 + 3) - P.getZ(i0)];
+   const nl = Math.hypot(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]) || 1;
+   const ex = sst(0.25, 0.8, Math.abs((a[2] * b[0] - a[0] * b[2]) / nl)) * (0.6 + 0.4 * Math.min(1, cy / top));
+   const fp = Math.min(1, snow * 1.3) * ex * 0.33 * sst(0.12, 0.45, c);
+   const dust = hs(q) < fp ? 0.5 : 0;
+   for (let e = 0; e < Q; e++) U.setX(i0 + e, U.getX(i0 + e) * 0.5 + dust);
+  }
+ }
+ g.userData.cardV = Q;
 }

@@ -71,6 +71,23 @@
    "group": "alder"
   },
   {
+   "id": "cover",
+   "type": "tree.snowCover",
+   "v": 1,
+   "params": {
+    "amount": 0,
+    "level": 1,
+    "size": 1,
+    "foot": 1,
+    "rate": 0.07
+   },
+   "pos": [
+    1700,
+    120
+   ],
+   "group": "alder"
+  },
+  {
    "id": "leaves",
    "type": "tree.leaves",
    "v": 1,
@@ -329,6 +346,16 @@
     "curves"
    ],
    "to": [
+    "cover",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "stiff",
+    "curves"
+   ],
+   "to": [
     "leaves",
     "curves"
    ]
@@ -371,6 +398,16 @@
    "to": [
     "out",
     "leaves"
+   ]
+  },
+  {
+   "from": [
+    "cover",
+    "geometry"
+   ],
+   "to": [
+    "out",
+    "snow"
    ]
   },
   {

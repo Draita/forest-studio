@@ -1,6 +1,6 @@
 /*
- * tree/treeOutput - merge bark, needle and leaf geometry into one tree mesh and give every vertex what a wind shader needs.
- * Per-vertex attrs: pivot (3: root point of the curve the vertex belongs to), level, stiffness (along the curve), phase, part (0 bark, 1 needles, 2 leaves), plus curve and t.
+ * tree/treeOutput - merge bark, needle, leaf, snow and cone geometry into one tree mesh and give every vertex what a wind shader needs.
+ * Per-vertex attrs: pivot (3: root point of the curve the vertex belongs to), level, stiffness (along the curve), phase, part (0 bark, 1 needles, 2 leaves, 3 snow, 4 cones), plus curve and t.
  */
 import { defineNode } from '../../core/define.js';
 import { T } from '../../core/types.js';
@@ -14,10 +14,10 @@ export default defineNode({
  domain: 'tree',
  version: 1,
  cost: 'slow',
- inputs: { curves: T.Curves, bark: T.Geometry, needles: T.Geometry, leaves: T.Geometry },
+ inputs: { curves: T.Curves, bark: T.Geometry, needles: T.Geometry, leaves: T.Geometry, snow: T.Geometry, cones: T.Geometry },
  outputs: { geometry: T.Geometry },
  run(i) {
-  const parts = [i.bark, i.needles, i.leaves].filter(ok);
+  const parts = [i.bark, i.needles, i.leaves, i.snow, i.cones].filter(ok);
   let nv = 0;
   let ni = 0;
   for (const g of parts) {

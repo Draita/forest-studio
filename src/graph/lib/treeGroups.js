@@ -124,6 +124,8 @@ function treeGraph(kind, p, seed, hh) {
   else if (n.type === 'tree.leaves') n.params.along *= f;
   else if (n.type === 'tree.branchLevel' && n.params.level === 1) n.params.count = Math.max(1, Math.round(n.params.count * b));
   else if (n.id === 'trunk' && hh > 0) n.params.height = hh * kH;
+  /* the layer's snow: tufts on the limbs and the foot bank (tree.snowCover), a panel edit of the node wins */
+  else if (n.type === 'tree.snowCover') n.params.amount = p.gp?.[n.id]?.amount ?? p.snow ?? 0.5;
  }
  const g = createGraph(seed | 0);
  for (const n of nodes) add(g, n.type, { id: n.id, params: n.params, pos: n.pos }, registry);
