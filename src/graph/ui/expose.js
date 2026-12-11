@@ -34,8 +34,16 @@ export function exposeToGui(gui, title = 'World Graph') {
    ctls.push(c);
   }
  };
+ let sig = '';
+ const signature = () => JSON.stringify(store.g.exposed);
  rebuild();
- const off = subscribe(k => (k === 'rev' ? rebuild() : ctls.forEach(c => c.updateDisplay())));
+ sig = signature();
+ /* the pin buttons fire 'pv' (no structure change), so compare the exposed list too */
+ const off = subscribe(k => {
+  const n = signature();
+  if (k === 'rev' || n !== sig) (sig = n), rebuild();
+  else ctls.forEach(c => c.updateDisplay());
+ });
  return () => (off(), folder?.destroy());
 }
 export const exposedCount = () => (st.rev, store.g.exposed.length);

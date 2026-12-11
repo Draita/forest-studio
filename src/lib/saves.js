@@ -73,3 +73,11 @@ export const dup = async id => {
 };
 export const thumbs = async () => Object.fromEntries((await run(['thumbs'], 'readonly', t => wait(t.getAll()))).map(o => [o.name, o]));
 export const thumbPut = o => run(['thumbs'], 'readwrite', t => void t.put(o));
+// The world graph stored in a scene's state (state.graph): { v, g }, v = GRAPH_SAVE_V. Wrapper nodes are rebuilt from S on load; the user's own nodes, links, groups and exposed sliders come from g.
+export const GRAPH_SAVE_V = 1;
+export const packGraph = g => ({ v: GRAPH_SAVE_V, g: JSON.parse(JSON.stringify(g)) });
+export const unpackGraph = o => {
+ if (!o || typeof o !== 'object' || !o.g) return null;
+ if (o.v > GRAPH_SAVE_V) console.warn(`saved graph v${o.v} is newer than this build (v${GRAPH_SAVE_V}), ignored`);
+ return o.v >= 1 && o.v <= GRAPH_SAVE_V ? o.g : null;
+};

@@ -86,6 +86,7 @@ import { rockMat, PM, propMesh, clothMat } from './gen/propmats.js';
 import { buildStreets } from './gen/streets.js';
 import { sceneHash } from './devhash.js';
 import { createWorld } from './graph/world.js';
+import { wireGraph } from './graph/ui/wire.js';
 import { makeBuildingSpec } from './graph/lib/buildingPipeline.js';
 import { buildingMesh } from './gen/buildings.js';
 import { STYLE_IDS } from './graph/nodes/building/styles/index.js';
@@ -655,6 +656,7 @@ function evApply() {
 }
 export const shore = new THREE.Group();
 scene.add(shore);
+let GW; /* the node-graph panel wiring (graph/ui/wire.js), set once the panel is mounted */
 /* the scene's terrain, lake, streams and fog build through the world graph (graph/world.js): S -> migrateState -> evaluator -> sinks */
 export const world = createWorld({
  S,
@@ -2122,7 +2124,7 @@ const builders = {
    c = Math.cos(o.rotation.y),
    n = Math.sin(o.rotation.y),
    ground = { sample: (x, z) => Ht(o.position.x + x * c * s + z * n * s, o.position.z - x * n * s + z * c * s) };
-  const key = JSON.stringify([p, Math.round(Ht(o.position.x, o.position.z) * 20), Math.round(o.rotation.y * 100), s]);
+  const key = JSON.stringify([p, Math.round(Ht(o.position.x, o.position.z) * 20), Math.round(o.rotation.y * 100), s, Math.round(o.position.x * 20), Math.round(o.position.z * 20)]);
   let G = o.userData.bc?.key === key ? o.userData.bc.G : null;
   if (!G) {
    const spec = makeBuildingSpec({ ...p, x: 0, z: 0, rot: 0 }, ground);
@@ -2210,7 +2212,13 @@ const builders = {
  streets(o, p) {
   const ox = o.position.x,
    oz = o.position.z,
-   R = buildStreets(p, { Ht: (x, z) => Ht(x + ox, z + oz), tCol: (x, z, h) => tCol(x + ox, z + oz, h) }),
+   /* layer-local x/z to world, through the layer's rotation and scale */
+   c = Math.cos(o.rotation.y),
+   n = Math.sin(o.rotation.y),
+   sc = o.scale.x,
+   wx = (x, z) => ox + (x * c + z * n) * sc,
+   wz = (x, z) => oz + (z * c - x * n) * sc,
+   R = buildStreets(p, { Ht: (x, z) => Ht(wx(x, z), wz(x, z)), tCol: (x, z, h) => tCol(wx(x, z), wz(x, z), h) }),
    G = { g: R.g, pv: { seed: p.seed, dust: p.snow * 0.5 } };
   for (const k in R.g) {
    const m = propMesh(G, k, !!p.light);
@@ -4567,12 +4575,14 @@ function applyState(st, keepHist) {
  };
  if (!st.u)
   st = { ...st, objs: st.objs.map(o => (o[0] === 'trees' ? [o[0], { ...o[1], scale: Math.min(2, (o[1].scale ?? 0.45) / 0.45) }, ...o.slice(2)] : o)) };
+ GW?.load(st);
  for (const k in d) Object.assign(S[k], d[k], st.s?.[k] || {});
  clampS(...Object.keys(d));
  const arr = x => (Array.isArray(x) ? structuredClone(x) : []);
  S.shots = arr(st.s?.shots);
  S.anim.keys = arr(st.s?.anim?.keys);
  buildTerrain();
+ GW?.synced();
  st.objs.forEach(o => addObj(...o));
  NTH = 0;
  objs.children.filter(o => o.userData.kind === 'birds').forEach(build); /* perched birds read the trees layers, which may come later in the list */
@@ -4603,6 +4613,7 @@ function applyState(st, keepHist) {
 const serialize = () => ({
  u: 2,
  s: structuredClone(S),
+ graph: GW?.pack(),
  cam: [...pcam.position.toArray(), ...ctlC.target.toArray()].map((v, i) =>
   i % 3 === 1 ? v - H(i < 3 ? pcam.position.x : ctlC.target.x, i < 3 ? pcam.position.z : ctlC.target.z) : v
  ),
@@ -5059,6 +5070,7 @@ fetch(AS + 'manifest.json', { cache: 'no-cache' })
  })
  .catch(() => {});
 addEventListener('keydown', e => {
+ if (GW?.hot()) return; /* the node graph panel owns its keys (Delete, G, R, S, V, P ...) */
  if (e.target.isContentEditable || e.target.closest?.('input,select,textarea,[contenteditable],dialog[open]')) return;
  const k = e.key.toLowerCase(),
   ctl = e.ctrlKey || e.metaKey,
@@ -6978,6 +6990,27 @@ mount(Shots, {
 });
 mount(Status, { target: $('status') });
 mount(Canvas, { target: $('graphPanel') });
+GW = wireGraph({
+ world,
+ gui,
+ panel: () => $('graphPanel'),
+ sync,
+ commit,
+ rebuild: {
+  terrain: () => {
+   buildTerrain();
+   applyFog();
+  },
+  sky: applySky,
+  sun: applySun,
+  fog: () => world.atmosphere('fog'),
+  snow: () => {
+   world.atmosphere('snow');
+   lifeQ();
+  }
+ }
+});
+GW.synced();
 fieldPreview.attach(scene, Ht);
 // ---------- animation timeline (anim.js, ui/Timeline.svelte): systems register fn(t) and follow the scene time ----------
 anim.init(() => S.anim);
@@ -7285,7 +7318,8 @@ renderer.setAnimationLoop(t => {
  L || lodTick(t);
  if (S.wind.sway > 0) {
   windTime.value = t / 1000;
-  wake = t;
+  /* only a trees layer sways: with none, an idle editor keeps its on-demand rendering */
+  if (objs.children.some(o => o.userData.kind === 'trees')) wake = t;
  }
  for (const c of [ctlE, ctlT, ctlC]) if (c.enabled && c.update()) wake = t;
  if (!L && t - wake > 1500 && !tween && !drag && !tool) return; // editor renders on demand: an idle view costs no GPU (and its canvas reads back blank, so grain is rebuilt only on drawn frames)

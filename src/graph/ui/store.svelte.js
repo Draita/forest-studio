@@ -16,13 +16,14 @@ export const LAYERS = [
 ];
 export const layerOf = domain => LAYERS.find(l => l.d.includes(domain))?.k ?? null;
 // st is the reactive record; the graph itself (store.g) stays a plain object so exec() and xyflow work on it directly
+const freshLayers = () => Object.fromEntries(LAYERS.map(l => [l.k, { eye: true, solo: false, op: 1 }]));
 export const st = $state({
  rev: 0,
  pv: 0,
  path: [] /* [{ t: 'd', id: layerKey } | { t: 'g', id: groupId }] */,
  sel: [],
  hidden: {},
- layers: Object.fromEntries(LAYERS.map(l => [l.k, { eye: true, solo: false, op: 1 }])),
+ layers: freshLayers(),
  undoN: 0,
  redoN: 0
 });
@@ -35,6 +36,9 @@ let evc = null,
  lastKey = '',
  lastT = 0;
 const fire = k => {
+ /* a group that no longer exists (undo of its creation, ungroup) cannot stay in the breadcrumb path */
+ const bad = st.path.findIndex(p => p.t === 'g' && !(p.id in store.g.groups));
+ if (bad >= 0) st.path = st.path.slice(0, bad);
  if (k === 'rev') st.rev++;
  st.pv++;
  st.undoN = U.length;
@@ -46,8 +50,12 @@ export const defOf = id => registry.get(nodeOf(store.g, id)?.type);
 export function setGraph(g) {
  store.g = g;
  U.length = R.length = 0;
+ lastKey = '';
+ evc = null;
  st.path = [];
  st.sel = [];
+ st.hidden = {};
+ st.layers = freshLayers();
  fire('rev');
 }
 // run a command: apply it, keep its inverse for undo (a repeated key within 0.7 s, like a slider drag, stays one step)
@@ -61,10 +69,20 @@ export function run(cmd, struct = true, key = '') {
  fire(struct ? 'rev' : 'pv');
  return inv;
 }
+/* node moves are not graph commands: { mv: [[id, [x, y]]...] } swaps positions and returns the opposite move */
+const play = c => {
+ if (!c.mv) return exec(store.g, c);
+ return { mv: c.mv.map(([id, p]) => {
+  const n = nodeOf(store.g, id),
+   o = n ? [...n.pos] : p;
+  if (n) n.pos = [...p];
+  return [id, o];
+ }) };
+};
 export function undo() {
  const c = U.pop();
  if (!c) return false;
- R.push(exec(store.g, c));
+ R.push(play(c));
  lastKey = '';
  fire('rev');
  return true;
@@ -72,7 +90,7 @@ export function undo() {
 export function redo() {
  const c = R.pop();
  if (!c) return false;
- U.push(exec(store.g, c));
+ U.push(play(c));
  lastKey = '';
  fire('rev');
  return true;
@@ -83,6 +101,7 @@ const freeId = (base, taken) => {
 export function addNode(type, pos = [0, 0]) {
  const id = freeId(type.split('.').pop(), x => !!nodeOf(store.g, x));
  const inv = gAdd(store.g, type, { id, pos: [Math.round(pos[0]), Math.round(pos[1])] }, registry);
+ lastKey = '';
  /* a node added inside a group joins it: the inverse (remove) still undoes it */
  const grp = [...st.path].reverse().find(p => p.t === 'g');
  if (grp) nodeOf(store.g, id).group = grp.id;
@@ -109,10 +128,33 @@ export const toggleHidden = ids => {
  for (const id of ids) st.hidden[id] = !st.hidden[id];
  fire('rev');
 };
-export const setPos = (id, x, y) => {
- const n = nodeOf(store.g, id);
- if (n) n.pos = [Math.round(x), Math.round(y)];
-};
+// move nodes (one undo step): moves = [[id, x, y]...]
+export function moveNodes(moves) {
+ const mv = [],
+  inv = [];
+ for (const [id, x, y] of moves) {
+  const n = nodeOf(store.g, id),
+   p = [Math.round(x), Math.round(y)];
+  if (!n || (n.pos[0] === p[0] && n.pos[1] === p[1])) continue;
+  inv.push([id, [...n.pos]]);
+  mv.push([id, p]);
+ }
+ if (!mv.length) return;
+ play({ mv });
+ U.push({ mv: inv });
+ R.length = 0;
+ lastKey = '';
+ fire('pv');
+}
+export const setPos = (id, x, y) => moveNodes([[id, x, y]]);
+// a group card drags as one: its member nodes keep their offsets from each other
+export function moveGroup(gid, x, y) {
+ const ms = store.g.nodes.filter(n => n.group === gid);
+ if (!ms.length) return;
+ const cx = ms.reduce((a, n) => a + n.pos[0], 0) / ms.length,
+  cy = ms.reduce((a, n) => a + n.pos[1], 0) / ms.length;
+ moveNodes(ms.map(n => [n.id, n.pos[0] + x - cx, n.pos[1] + y - cy]));
+}
 // layer state read by the sinks: visible (eye and solo logic) and the strength
 export const layerVisible = k => {
  const L = st.layers;
@@ -132,4 +174,4 @@ export function peek(id, sock) {
   return null;
  }
 }
-globalThis.fsGraph = { st, store, run, undo, redo, addNode, setParam, linkNodes, groupNodes, ungroupId, setGraph, peek, removeAll, toggleHidden };
+globalThis.fsGraph = { moveNodes, st, store, run, undo, redo, addNode, setParam, linkNodes, groupNodes, ungroupId, setGraph, peek, removeAll, toggleHidden };
