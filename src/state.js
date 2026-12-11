@@ -1,6 +1,8 @@
 import { featSec } from './features.js';
 import { animDef } from './anim.js';
 import * as THREE from 'three/webgpu';
+import { RANGE } from './graph/lib/legacyParams.js';
+export { migrateState } from './graph/migrate.js';
 
 // ---------- settings ----------
 import { ART } from './art.js';
@@ -36,6 +38,8 @@ export const DEF = () => ({
   riverIce: true,
   riverPath: [] /* drawn river centre line [[x, z], ...] (pen tool); empty = the procedural course */
  },
+ /* the world graph (JSON string) once it was edited in the Node Graph panel, '' = the default world; history.js snapshots it with the rest of S, so sculpt, panel and graph share one undo */
+ graph: '',
  sky: { top: '#dde4ea', bottom: '#f6f3ec', exponent: 1.5, intensity: 1 },
  sun: { elev: 18, azim: 210, intensity: 0.35, color: '#fff3e2' },
  fog: { on: true, density: 0.013, color: '#e3e8ee', glow: 1.7, height: 70, aniso: 0.6, falloff: 0.7, pockets: 8 },
@@ -70,7 +74,9 @@ export const DEF = () => ({
  shots: [],
  anim: animDef() // timeline: fps, duration, scene time and camera keys (see anim.js)
 });
-// plausible ranges for a misty winter photo, [min, max]: the sliders use them, old saves and presets are clamped into them on load
+// plausible ranges for a misty winter photo, [min, max]: the sliders use them, old saves and presets are clamped into them on load.
+// A key whose slider is a node param of the world graph (RANGE in graph/lib/legacyParams.js) takes its limits from that param; the numbers below are the fallback
+const nodeLim = (sec, o, key = k => k) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, RANGE[sec]?.[key(k)]?.slice(0, 2) ?? v]));
 export const LIM = {
  terrain: { hills: [0, 12], drifts: [0, 1.5], tex: [0.3, 1.3], scale: [0.004, 0.02], mirror: [0.3, 1], ripples: [0, 0.8], reeds: [0, 400], streamN: [1, 4], shapeH: [0, 80], shapeR: [30, 400], riverW: [4, 14] },
  sky: { exponent: [0.6, 3], intensity: [0.4, 2] },
@@ -81,6 +87,9 @@ export const LIM = {
  render: { bounces: [2, 12], fogBounces: [1, 6], filter: [0.3, 1], exposure: [0.4, 6.4], lq: { scale: [0.5, 1] } },
  art: { sepia: [0, 0.4], contrast: [0.8, 1.6], bright: [0.8, 1.25], lift: [0, 0.15], tintAmt: [0, 0.4], grain: [0, 0.5], vignette: [0, 0.6] }
 };
+for (const k of ['terrain', 'sky', 'fog']) LIM[k] = nodeLim(k, LIM[k]);
+LIM.sun = nodeLim('sky', LIM.sun, k => 'sun' + k[0].toUpperCase() + k.slice(1));
+LIM.snowfall = nodeLim('snowfall', LIM.snowfall);
 LIM.wind = { sway: [0, 2], strength: [0, 3] };
 LIM.nature = { amount: [0, 1], ...featSec('lim', 'nature') };
 // colour pickers stay free, but the colour used is pulled toward its own grey past a chroma cap [cap, hue band °, cap outside the band]: tints, not neon

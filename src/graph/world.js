@@ -17,7 +17,7 @@
  * world.wind()                 the atmosphere.windField output of the last run (T.Wind) or null; main.js feeds it to the tree sway shader (sinks/windsway.js setWind)
  * GT keeps module state (erosion grid, stream cells) that H reads, so the terrain node is forced to run again whenever its params differ from the ones GT.prep last ran with (an undo can hit the cache with a stale GT).
  */
-import { loadGraph, nodeOf, linkId } from './core/graph.js';
+import { loadGraph, nodeOf, linkId, upstream } from './core/graph.js';
 import { createEvaluator } from './core/eval.js';
 import { WorkerPool } from './core/worker.js';
 import { registry } from './core/registry.js';
@@ -133,8 +133,14 @@ export function createWorld(h) {
   pull,
   run,
   runAsync,
-  /* fill the cache off-thread (the scheduler's slow tier calls this after an edit) */
-  warm: () => runAsync().catch(e => console.warn('world graph warm', e)),
+  /* fill the cache off-thread (the scheduler's slow tier calls this after an edit): only the pure 'slow' nodes whose whole upstream is pure, so nothing here touches the legacy host */
+  warm() {
+   pull();
+   const ids = g.nodes.filter(n => registry.get(n.type)?.cost === 'slow' && !n.type.startsWith('legacy.') && ![...upstream(g, [n.id])].some(u => nodeOf(g, u)?.type.startsWith('legacy.')) && !LAYER.test(n.id)).map(n => n.id);
+   if (!ids.length || !getPool()) return Promise.resolve(null);
+   if (!ev || evG !== g || evSeed !== g.seed) prep(false);
+   return ev.ev.evaluateAsync({ targets: ids, seed: g.seed, pool: getPool() }).catch(e => console.warn('world graph warm', e));
+  },
   last: () => last,
   evaluator: () => ev,
   setGraph(json) {

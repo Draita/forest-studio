@@ -16,6 +16,7 @@ import {
  applyCam,
  layout,
  dirty,
+ world,
  sync,
  outline,
  renderShots,
@@ -27,8 +28,20 @@ import { applyArt } from './film.js';
 import { fogVis2m, AIR, applyFog, buildSnow } from './fog.js';
 import { pcam, ctlC, objs } from './view.js';
 import { S, clampS } from './state.js';
+import { createGraph } from './graph/core/graph.js';
+import { sched } from './graph/core/scheduler.js';
+import { store, replace as replaceGraph, useHistory, isEdited, clearEdited } from './graph/ui/store.svelte.js';
 
 // ---------- undo / redo: JSON snapshots, restored by diff so only changed objects rebuild ----------
+// The world graph is part of the snapshot (S.graph = its JSON once it was edited), so sculpt, panel and Node Graph edits share this one history:
+// graph/ui/store.svelte.js undo / redo / commit go through useHistory below instead of keeping their own stacks.
+export const graphHook = {
+ get: () => (isEdited() ? JSON.stringify(store.g) : S.graph),
+ set: j => {
+  world.setGraph(j ? JSON.parse(j) : createGraph(1));
+  replaceGraph(world.graph(), !!j);
+ }
+};
 export let hist = [],
  hi = -1,
  pp = {},
@@ -80,6 +93,7 @@ export function realism() {
 export function commit() {
  natSync();
  realism();
+ S.graph = graphHook.get();
  const s = snap();
  if (s === hist[hi]) return;
  pp = {};
@@ -88,27 +102,32 @@ export function commit() {
  if (hist.length > 100) hist.shift();
  hi = hist.length - 1;
  autosave();
+ sched.request('slow', () => world.warm(), 'warm');
 }
 // a loaded scene starts a new history
 export function resetHist() {
+ clearEdited();
  hist = [];
  hi = -1;
 }
 export function undo(dir) {
- if (midStroke()) return;
+ if (midStroke()) return false;
  pp = {};
  const j = hi + dir;
- if (j < 0 || j >= hist.length) return;
+ if (j < 0 || j >= hist.length) return false;
  hi = j;
  restore(JSON.parse(hist[j]));
  autosave();
+ return true;
 }
+export const counts = () => [hi, hist.length - 1 - hi];
+useHistory({ commit, undo, counts });
 function restore(st) {
  const t0 = tool && curTool;
  endTool();
  const ch = Object.keys(st.s).filter(k => JSON.stringify(S[k]) !== JSON.stringify(st.s[k])),
   terr = ch.includes('terrain');
- for (const k of ch) Array.isArray(st.s[k]) ? (S[k] = st.s[k]) : Object.assign(S[k], st.s[k]);
+ for (const k of ch) (Array.isArray(st.s[k]) || typeof st.s[k] !== 'object' ? (S[k] = st.s[k]) : Object.assign(S[k], st.s[k]));
  clampS(...ch);
  const have = new Map(objs.children.map(o => [o.userData.uid, o])),
   keep = new Set(st.o.map(r => r[0]));
@@ -135,6 +154,7 @@ function restore(st) {
  ctlC.target.fromArray(st.cam[1]);
  pcam.lookAt(ctlC.target);
  const fn = {
+  graph: () => graphHook.set(S.graph),
   sky: applySky,
   sun: applySun,
   fog: applyFog,

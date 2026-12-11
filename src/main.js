@@ -3633,7 +3633,7 @@ function applyState(st, keepHist) {
  if (!st.u)
   st = { ...st, objs: st.objs.map(o => (o[0] === 'trees' ? [o[0], { ...o[1], scale: Math.min(2, (o[1].scale ?? 0.45) / 0.45) }, ...o.slice(2)] : o)) };
  GW?.load(st);
- for (const k in d) Object.assign(S[k], d[k], st.s?.[k] || {});
+ for (const k in d) k === 'graph' ? (S.graph = '') : Object.assign(S[k], d[k], st.s?.[k] || {});
  clampS(...Object.keys(d));
  const arr = x => (Array.isArray(x) ? structuredClone(x) : []);
  S.shots = arr(st.s?.shots);
@@ -3670,7 +3670,7 @@ function applyState(st, keepHist) {
 }
 const serialize = () => ({
  u: 2,
- s: structuredClone(S),
+ s: { ...structuredClone(S), graph: '' },
  graph: GW?.pack(),
  cam: [...pcam.position.toArray(), ...ctlC.target.toArray()].map((v, i) =>
   i % 3 === 1 ? v - H(i < 3 ? pcam.position.x : ctlC.target.x, i < 3 ? pcam.position.z : ctlC.target.z) : v
