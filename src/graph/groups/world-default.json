@@ -171,7 +171,7 @@
   },
   {
    "id": "tree",
-   "type": "legacy.tree",
+   "type": "tree.layer",
    "v": 1,
    "params": {
     "preset": "Ash Medium",

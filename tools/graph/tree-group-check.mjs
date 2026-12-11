@@ -1,11 +1,12 @@
 /*
- * tree-group-check - the live tree layers grown from their Pine / Oak group (src/graph/lib/treeGroups.js) instead of the legacy treeGeo.
+ * tree-group-check - every live tree layer is grown from its species group (src/graph/lib/treeGroups.js, src/graph/groups/TREES.md), no legacy tree node left in the default graph.
  *   node tools/graph/tree-group-check.mjs
- * 1. migrate.buildWorld with tree layers: every Pine / broadleaf layer gets its group (layerN.* nodes, group named after the layer, exposed sliders), ez-tree and drawn layers stay legacy.tree only, loads without warnings
- * 2. old saves: a layer without p.grp / p.gp keeps grp off and its legacy.tree params; the world without layers is unchanged
- * 3. growGroup is deterministic per seed, differs per seed, and an edit of a group node (p.gp) changes the tree; twigs / branches density scale the cards and limbs
- * 4. L3: Pine / Oak grown through the live path vs the legacy treeGeo numbers (tools/graph/legacyTrees.json, means over 24 seeds): triangles, width, top.
- *    Medium is the fitted shape (tight limits); Small / Large reuse it at another height (loose limits).
+ * 1. migrate.buildWorld with tree layers: every layer of every species (conifer, broadleaf, bush, trellis) gets its group (layerN.* nodes, group named after the layer, exposed sliders); drawn layers (p.sk) stay a bare tree.layer; loads without warnings
+ * 2. old saves: layers without p.grp / p.gp / p.parts still load and get a group; the default world has no legacy.tree / legacy.ezTree
+ * 3. growGroup is deterministic per seed, differs per seed, an edit of a group node (p.gp) changes the tree, twigs / branches density scale the cards and limbs
+ * 4. swapping: Oak crown / foliage / bark on a Pine trunk evaluates and builds, and differs from both parents
+ * 5. L3: every species x size grown through the live path vs the legacy treeGeo numbers (tools/graph/legacyTrees.json, means over 24 seeds): triangles, width, top.
+ *    Medium is tight, Small / Large looser, Bush (ez-tree, raw units) loosest on triangles.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -17,8 +18,10 @@ const reg = await loadNodes();
 const G = await imp('src/graph/core/graph.js');
 const { hashAny } = await imp('src/graph/core/types.js');
 const { buildWorld } = await imp('src/graph/migrate.js');
-const { growGroup, editTree, groupOf } = await imp('src/graph/lib/treeGroups.js');
+const { growGroup, editTree, groupOf, swapPart, groupParts, foliageOf, SPECIES_LIST } = await imp('src/graph/lib/treeGroups.js');
 const legacy = JSON.parse(readFileSync(join(rootDir, 'tools/graph/legacyTrees.json'), 'utf8'));
+const SIZES = ['Medium', 'Small', 'Large'];
+const NAME = { pine: 'Pine', spruce: 'Spruce', fir: 'Fir', oak: 'Oak', ash: 'Ash', aspen: 'Aspen', birch: 'Birch', alder: 'Alder', beech: 'Beech', hornbeam: 'Hornbeam' };
 
 export function treeGroupCheck(ok) {
  const P = (preset, extra = {}) => ({ preset, count: 5, width: 20, depth: 20, seed: 3, scale: 1, vary: 0.25, lean: 5, twigs: 1.3, branches: 1, snow: 0.5, well: 1, bark: '#4b4640', leaves: false, leaf: '#56604a', ...extra });
@@ -27,23 +30,29 @@ export function treeGroupCheck(ok) {
   ['trees', P('Pine Medium'), [0, 0, 0], 0, 1, 'Pine stand'],
   ['trees', P('Birch Large'), [5, 0, 5], 0.5, 1, 'Birches'],
   ['trees', P('Bush Small'), [1, 0, 1], 0, 1, 'Shrub'],
-  ['trees', P('Oak Medium', { sk: { S: [{ P: [] }], g: {} } }), [0, 0, 0], 0, 1, 'Drawn']
+  ['trees', P('Oak Medium', { sk: { S: [{ P: [] }], g: {} } }), [0, 0, 0], 0, 1, 'Drawn'],
+  ['trees', P('Trellis'), [0, 0, 3], 0, 1, 'Trellis'],
+  ['trees', P('Spruce Large', { parts: { foliage: 'oak' } }), [0, 0, 6], 0, 1, 'Mixed']
  ];
  const { graph, warnings } = G.loadGraph(buildWorld({}, { objs }), reg);
  ok(!warnings.length, 'tree-group: world with layers loads with warnings ' + warnings);
  const grp = id => graph.nodes.filter(n => n.group === id);
  ok(grp('layer1').length === 8 && grp('layer2').length === 10, `tree-group: layer groups have ${grp('layer1').length} / ${grp('layer2').length} nodes (want 8 / 10)`);
- ok(!grp('layer3').length && !grp('layer4').length, 'tree-group: ez-tree and drawn layers must stay legacy.tree only');
+ ok(grp('layer3').length > 0 && grp('layer5').length > 0, 'tree-group: bush and trellis layers have no group');
+ ok(!grp('layer4').length, 'tree-group: a drawn layer must not get a group');
  ok(graph.groups.layer1?.name === 'Pine stand' && graph.groups.layer2?.name === 'Birches', 'tree-group: groups are named after the layers');
- ok(G.nodeOf(graph, 'layer1').type === 'legacy.tree' && G.nodeOf(graph, 'layer3').type === 'legacy.ezTree', 'tree-group: layer node types');
+ ok(graph.nodes.filter(n => /^layer\d$/.test(n.id)).every(n => n.type === 'tree.layer'), 'tree-group: layer node types');
+ ok(!graph.nodes.some(n => n.type === 'legacy.tree' || n.type === 'legacy.ezTree'), 'tree-group: legacy tree node in the graph');
  ok(graph.links.some(l => l.from[0] === 'layer1.out' && l.to[0] === 'layer1' && l.to[1] === 'tree'), 'tree-group: group output is wired to the layer (tree sink)');
  for (const k of ['scale', 'vary', 'lean', 'twigs', 'branches', 'snow', 'bark', 'leaf']) ok(graph.exposed.some(e => e.node === 'layer1' && e.param === k && e.label.startsWith('Pine stand')), 'tree-group: layer param not exposed: ' + k);
  ok(graph.exposed.some(e => e.node === 'layer1.trunk' && e.param === 'height'), 'tree-group: group slider (trunk height) not exposed');
+ const mixed = G.nodeOf(graph, 'layer6.leaves');
+ ok(mixed && !G.nodeOf(graph, 'layer6.needles'), 'tree-group: a swapped foliage part did not reach the layer group');
  /* 2 */
- ok(G.nodeOf(graph, 'layer1').params.grp === false, 'tree-group: an old save starts on the legacy tree (grp off)');
  const g2 = G.loadGraph(buildWorld({}, { objs: [['trees', P('Pine Medium', { grp: true, gp: { whorls: { count: 6 } } }), [0, 0, 0], 0, 1]] }), reg).graph;
- ok(G.nodeOf(g2, 'layer1').params.grp === true && G.nodeOf(g2, 'layer1.whorls').params.count === 6, 'tree-group: p.grp / p.gp reach the graph');
- ok(!buildWorld({}).nodes.some(n => /^layer/.test(n.id)), 'tree-group: the default world has no layers');
+ ok(G.nodeOf(g2, 'layer1.whorls').params.count === 6 && G.nodeOf(g2, 'layer1').type === 'tree.layer', 'tree-group: an old save (p.grp / p.gp) does not load into the group');
+ const def = buildWorld({});
+ ok(!def.nodes.some(n => /^layer/.test(n.id)) && !def.nodes.some(n => n.type === 'legacy.tree' || n.type === 'legacy.ezTree'), 'tree-group: the default world has layers or legacy tree nodes');
  /* 3 */
  const pp = P('Pine Medium', { twigs: 1, snow: 0 });
  const A = growGroup(pp, 4, 0);
@@ -53,18 +62,41 @@ export function treeGroupCheck(ok) {
  ok(hashAny(A.position) !== hashAny(C.position), 'tree-group: another seed gives the same tree');
  const e = { ...pp };
  editTree(e, 'whorls', 'lengthRel', 0.3);
- ok(e.grp === true && hashAny(growGroup(e, 4, 0).position) !== hashAny(A.position), 'tree-group: a group node edit does not change the tree');
+ ok(!e.grp && hashAny(growGroup(e, 4, 0).position) !== hashAny(A.position), 'tree-group: a group node edit does not change the tree');
  ok(growGroup({ ...pp, twigs: 2 }, 4, 0).index.length > A.index.length, 'tree-group: twig density does not add needles');
  ok(growGroup({ ...pp, branches: 2 }, 4, 0).index.length !== A.index.length, 'tree-group: branch density does not change the limbs');
- ok(groupOf('Ash Large') === 'oak' && groupOf('Pine Small') === 'pine' && groupOf('Bush Small') === null, 'tree-group: species -> group');
+ ok(groupOf('Ash Large') === 'ash' && groupOf('Pine Small') === 'pine' && groupOf('Bush Small') === 'bush' && groupOf('Trellis') === 'trellis' && groupOf('Nope') === null, 'tree-group: species -> group');
  /* 4 */
- for (const [kind, preset] of [['pine', 'Pine'], ['oak', 'Oak']])
-  for (const size of ['Medium', 'Small', 'Large']) {
-   const L = legacy[kind][size];
+ for (const slot of ['crown', 'foliage', 'bark']) {
+  const q = { ...pp };
+  swapPart(q, slot, 'oak');
+  const parts = groupParts('pine', q);
+  const geo = growGroup(q, 4, 0);
+  ok(geo && geo.index.length > 0 && !geo.position.some(v => !Number.isFinite(v)), `tree-group: oak ${slot} on a pine trunk builds nothing`);
+  ok(hashAny(geo.position) !== hashAny(A.position), `tree-group: swapping the ${slot} changes nothing`);
+  ok(parts.nodes.some(n => n.id === 'trunk' && n.type === 'tree.trunk'), 'tree-group: the host trunk is gone after a swap');
+ }
+ const all = { ...pp };
+ for (const s of ['crown', 'foliage', 'bark']) swapPart(all, s, 'oak');
+ ok(foliageOf(all) === 'leaf' && foliageOf(pp) === 'needle', 'tree-group: foliageOf does not follow the swapped foliage');
+ const oakOnPine = growGroup(all, 4, 0);
+ ok(oakOnPine && oakOnPine.index.length > 0, 'tree-group: oak branches on a pine trunk do not build');
+ swapPart(all, 'crown', null);
+ swapPart(all, 'foliage', null);
+ swapPart(all, 'bark', null);
+ ok(!all.parts && hashAny(growGroup(all, 4, 0).position) === hashAny(A.position), 'tree-group: swapping the own parts back does not restore the tree');
+ for (const k of SPECIES_LIST) ok(growGroup(P(k === 'trellis' ? 'Trellis' : `${k[0].toUpperCase()}${k.slice(1)} Medium`, { twigs: 1, snow: 0 }), 1, 0)?.index.length > 0, `tree-group: ${k} builds nothing`);
+ /* 5 */
+ const rows = [];
+ for (const [kind, name] of Object.entries(NAME)) rows.push([kind, name, legacy[kind] || legacy[['spruce', 'fir'].includes(kind) ? 'pine' : kind]]);
+ rows.push(['bush', 'Bush', legacy.bush]);
+ for (const [kind, name, table] of rows)
+  for (const size of kind === 'bush' ? ['1', '2', '3'] : SIZES) {
+   const L = table[size];
    const m = { tris: 0, width: 0, top: 0 };
    const N = 24;
    for (let s = 1; s <= N; s++) {
-    const geo = growGroup(P(`${preset} ${size}`, { twigs: 1, snow: 0 }), s, L.H);
+    const geo = growGroup(P(`${name} ${size}`, { twigs: 1, snow: 0 }), s, L.H);
     const lo = [1e9, 1e9, 1e9];
     const hi = [-1e9, -1e9, -1e9];
     for (let k = 0; k < geo.position.length; k += 3)
@@ -77,7 +109,7 @@ export function treeGroupCheck(ok) {
     m.top += hi[1] / N;
    }
    const dev = { tris: m.tris / L.tris - 1, width: m.width / L.width - 1, top: m.top / L.top - 1 };
-   const tol = size === 'Medium' ? { tris: 0.07, width: 0.05, top: 0.08 } : { tris: 0.8, width: 0.5, top: 0.12 };
+   const tol = kind === 'bush' ? { tris: 0.8, width: 0.2, top: 0.12 } : size === 'Medium' ? { tris: 0.07, width: 0.05, top: 0.08 } : { tris: 0.8, width: 0.5, top: 0.12 };
    console.log(`tree-group ${kind}-${size.toLowerCase().padEnd(6)} tris ${(dev.tris * 100).toFixed(1)}%  width ${(dev.width * 100).toFixed(1)}%  top ${(dev.top * 100).toFixed(1)}%`);
    for (const k of Object.keys(tol)) ok(Math.abs(dev[k]) <= tol[k], `tree-group ${kind}-${size}: ${k} deviates ${(dev[k] * 100).toFixed(1)}% from the legacy tree (limit ${tol[k] * 100}%)`);
   }

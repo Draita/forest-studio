@@ -1,5 +1,5 @@
 /*
- * sinks/trees.js - applies legacy.tree / legacy.ezTree layers: grows each plan's variants with treeGeo (gen/trees.js: growBroad, growConifer, sketch skeletons, ez-tree presets)
+ * sinks/trees.js - applies tree.layer (and old legacy.tree / legacy.ezTree) layers: grows each plan's variants with treeGeo (gen/trees.js: growBroad, growConifer, sketch skeletons, ez-tree presets)
  * and hands them to the layer builder, which keeps placement, materials and lodInst exactly as main.js builders.trees does (that part stays in main.js for phase 0:
  * it is ~250 lines of scene glue around wells, snags, juveniles and the stand lattice; it moves into sinks/trees.js once the tree nodes are split).
  *
@@ -22,7 +22,7 @@ const made = new Map();
 
 export function apply(outputs, ctx) {
  const { graph, host } = ctx;
- const layers = [...pick(outputs, graph, 'legacy.tree'), ...pick(outputs, graph, 'legacy.ezTree')];
+ const layers = ['tree.layer', 'legacy.tree', 'legacy.ezTree'].flatMap(t => pick(outputs, graph, t));
  const plaster = pick(outputs, graph, 'legacy.windPlaster')[0]?.out.plaster ?? null;
  const alive = new Set();
  for (const n of layers) {

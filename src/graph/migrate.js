@@ -5,13 +5,13 @@
  *                                                  set from oldS / opts (missing values = today's defaults, copied below from state.js DEF() and features/*.js)
  * migrateState(oldS, opts) = buildWorld            every saved state and built-in preset becomes a graph this way
  * buildWorldFine(oldS, opts) = buildWorld(oldS, { ...opts, fine: true })   the same world with the fine nodes of terrain / water / atmosphere / env instead of the legacy.* wrappers (same exposed sliders)
- * opts: { fine: true (see above), trees: KIND.trees.p overrides, objs: [[kind, p, pos, rotY, scale, name], ...] (scene objects; every 'trees' entry becomes a tree node; a Pine / Oak species also gets its group, see below), forest: { seed, ...FOREST_OPT options } (adds the legacy.forest options) }
+ * opts: { fine: true (see above), trees: KIND.trees.p overrides, objs: [[kind, p, pos, rotY, scale, name], ...] (scene objects; every 'trees' entry becomes a tree node; every species gets its group, see below), forest: { seed, ...FOREST_OPT options } (adds the legacy.forest options) }
  *
  * Wiring (socket names are the contract with the legacy.terrain / erosion / water / fog / snowfall / sky wrappers):
  *   terrain.terrain -> erosion.terrain -> water.terrain ; erosion.terrain -> forest.terrain
  *   forest.scene -> floor / tracks / wells / plants .stands ;  floor, tracks, wells, plants, weather, frost -> life ;  life -> windPlaster.life ;  fog.fog -> windPlaster.fog
- * Tree layers: layerN = the N-th trees entry of opts.objs, a legacy.tree node carrying the layer's settings. When the species has a group (lib/treeGroups.js: Pine for conifers, Oak for broadleaf) the group's nodes sit beside it as layerN.<node> (node.group = layerN, named after the layer),
- *   layerN.out.geometry -> layerN.tree, and the layer's size / variation / lean / twig + branch density / snow / bark / leaf colour are exposed with the group's own sliders. p.gp (node overrides) and p.grp (grow from the group) ride in the node's data / grp param.
+ * Tree layers: layerN = the N-th trees entry of opts.objs, a tree.layer node carrying the layer's settings. Every species has a group (lib/treeGroups.js) the group's nodes sit beside it as layerN.<node> (node.group = layerN, named after the layer),
+ *   layerN.out.geometry -> layerN.tree, and the layer's size / variation / lean / twig + branch density / snow / bark / leaf colour are exposed with the group's own sliders. p.gp (node overrides) and p.parts (swapped parts) and p.species ride in the node's data param.
  * Exposed (graph-level sliders) are the keys the panels edit today, so the lil-gui panel can be built from `exposed`.
  */
 import { GRAPH_VERSION } from './core/graph.js';
@@ -31,7 +31,6 @@ export const WORLD_DEFAULTS = {
 };
 
 const pickKeys = (o, keys) => Object.fromEntries(keys.filter(k => o[k] !== undefined).map(k => [k, o[k]]));
-const EZ = /^(Bush|Trellis)/;
 const WK = { spruce: 'wSpruce', beech: 'wBeech', hornbeam: 'wHornbeam', birch: 'wBirch', alder: 'wAlder' };
 
 /* which fine node owns each S.terrain slider (the graph panel lists them under the same names as the legacy terrain node) */
@@ -122,9 +121,8 @@ export function buildWorld(oldS = {}, opts = {}) {
 
  const tp = { ...D.trees, ...(opts.trees || {}) };
  const tnode = (id, p, x, y, extra = {}) => {
-  const ez = EZ.test(p.preset);
   const keys = Object.keys(D.trees);
-  node(id, ez ? 'legacy.ezTree' : 'legacy.tree', { ...pickKeys(p, keys), ...(Object.keys(extra).length ? pickKeys(p, Object.keys(p).filter(k => !keys.includes(k) && k !== 'pts' && k !== 'sk' && k !== 'gp' && k !== 'grp' && k !== 'name')) : {}), ...extra }, x, y);
+  node(id, 'tree.layer', { ...pickKeys(p, keys), ...(Object.keys(extra).length ? pickKeys(p, Object.keys(p).filter(k => !keys.includes(k) && k !== 'pts' && k !== 'sk' && k !== 'gp' && k !== 'grp' && k !== 'parts' && k !== 'species' && k !== 'name')) : {}), ...extra }, x, y);
   return keys;
  };
  /* the template tree is the default world's one tree; a scene with its own objects has none */
@@ -135,10 +133,10 @@ export function buildWorld(oldS = {}, opts = {}) {
   if (kind !== 'trees') continue;
   n++;
   /* frozen positions and a drawn skeleton ride in the `data` asset param (JSON), the object's position and heading in x / z / rot */
-  const data = { ref: '', params: JSON.parse(JSON.stringify({ ...(p.pts && { pts: ArrayBuffer.isView(p.pts) ? Array.from(p.pts) : p.pts }), ...(p.sk && { sk: p.sk }), ...(p.gp && { gp: p.gp }) })) };
+  const data = { ref: '', params: JSON.parse(JSON.stringify({ ...(p.pts && { pts: ArrayBuffer.isView(p.pts) ? Array.from(p.pts) : p.pts }), ...(p.sk && { sk: p.sk }), ...(p.gp && { gp: p.gp }), ...(p.parts && { parts: p.parts }), ...(p.species && { species: p.species }) })) };
   const id = 'layer' + n;
-  const gk = !EZ.test(p.preset) && !p.sk && groupOf(p.preset);
-  tnode(id, { ...tp, ...p }, 780, 260 + 200 * n, { x: pos?.[0] ?? 0, z: pos?.[2] ?? 0, rot: ((rot || 0) * 180) / Math.PI, data, ...(gk && p.grp && { grp: true }) });
+  const gk = !p.sk && (p.species || groupOf(p.preset));
+  tnode(id, { ...tp, ...p }, 780, 260 + 200 * n, { x: pos?.[0] ?? 0, z: pos?.[2] ?? 0, rot: ((rot || 0) * 180) / Math.PI, data });
   if (!gk) continue;
   const name = trees[n - 1][5] || p.name || id;
   const gr = groupParts(gk, p);

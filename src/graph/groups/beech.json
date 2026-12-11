@@ -1,0 +1,437 @@
+{
+ "version": 1,
+ "seed": 1,
+ "nodes": [
+  {
+   "id": "bark",
+   "type": "tree.bark",
+   "v": 1,
+   "params": {
+    "sidesTrunk": 64,
+    "sidesThick": 12,
+    "sidesMid": 6,
+    "sidesThin": 4,
+    "thick": 0.05,
+    "mid": 0.019,
+    "trunkStep": 0.12,
+    "caps": true
+   },
+   "pos": [
+    1700,
+    -120
+   ],
+   "group": "beech"
+  },
+  {
+   "id": "boughs",
+   "type": "tree.branchLevel",
+   "v": 1,
+   "params": {
+    "level": 2,
+    "mode": "alternate",
+    "count": 1,
+    "spacing": 0.308,
+    "offset": 137.5,
+    "start": 0.1,
+    "end": 0.95,
+    "angle": 48,
+    "angleTop": 43,
+    "angleJitter": 14,
+    "length": 0,
+    "lengthRel": 0.29,
+    "childRatio": 0.48,
+    "shorten": 0.5,
+    "variation": 0.3,
+    "asymmetry": 0,
+    "segment": 0.25,
+    "momentum": 0.6,
+    "wander": 0.12,
+    "gravity": 0.02,
+    "gravityTop": 0.04,
+    "tipUp": 0.05,
+    "kink": 0.15,
+    "flat": 0,
+    "stubs": 0,
+    "useMask": false,
+    "mask": {
+     "cx": 0,
+     "cz": 0,
+     "rMin": 0,
+     "rMax": 10,
+     "a0": 0,
+     "a1": 360,
+     "hMin": 0,
+     "hMax": 100
+    }
+   },
+   "pos": [
+    720,
+    0
+   ],
+   "group": "beech"
+  },
+  {
+   "id": "leaves",
+   "type": "tree.leaves",
+   "v": 1,
+   "params": {
+    "level": 3,
+    "size": 0.218,
+    "sizeJitter": 0.3,
+    "along": 6,
+    "span": 0.35,
+    "max": 8000
+   },
+   "pos": [
+    1700,
+    0
+   ],
+   "group": "beech"
+  },
+  {
+   "id": "limbs",
+   "type": "tree.branchLevel",
+   "v": 1,
+   "params": {
+    "level": 1,
+    "mode": "spiral",
+    "count": 1,
+    "spacing": 0.65,
+    "offset": 137.5,
+    "start": 0,
+    "end": 1,
+    "angle": 42,
+    "angleTop": 29,
+    "angleJitter": 14,
+    "length": 0,
+    "lengthRel": 0.683,
+    "childRatio": 0,
+    "shorten": 0.55,
+    "variation": 0.3,
+    "asymmetry": 0.2,
+    "segment": 0.45,
+    "momentum": 0.7,
+    "wander": 0.1,
+    "gravity": 0.03,
+    "gravityTop": 0.06,
+    "tipUp": 0,
+    "kink": 0.15,
+    "flat": 0,
+    "stubs": 0,
+    "useMask": false,
+    "mask": {
+     "cx": 0,
+     "cz": 0,
+     "rMin": 0,
+     "rMax": 10,
+     "a0": 0,
+     "a1": 360,
+     "hMin": 0,
+     "hMax": 100
+    }
+   },
+   "pos": [
+    480,
+    0
+   ],
+   "group": "beech"
+  },
+  {
+   "id": "out",
+   "type": "tree.treeOutput",
+   "v": 1,
+   "params": {},
+   "pos": [
+    1960,
+    0
+   ],
+   "group": "beech"
+  },
+  {
+   "id": "radius",
+   "type": "curve.pipeRadius",
+   "v": 1,
+   "params": {
+    "mode": "pipe",
+    "tip": 0.0026,
+    "baseRadius": 0,
+    "slenderness": 35,
+    "flare": 0.225,
+    "flareHeight": 0.6,
+    "limbRatio": 0.2,
+    "limbPerMeter": 0.016,
+    "taperExp": 1.8
+   },
+   "pos": [
+    1200,
+    0
+   ],
+   "group": "beech"
+  },
+  {
+   "id": "silhouette",
+   "type": "tree.silhouette",
+   "v": 1,
+   "params": {
+    "crownBase": 0.38,
+    "crownTop": 0.7,
+    "profile": {
+     "pts": [
+      [
+       0,
+       0.6
+      ],
+      [
+       0.35,
+       1
+      ],
+      [
+       0.7,
+       0.85
+      ],
+      [
+       1,
+       0.3
+      ]
+     ]
+    }
+   },
+   "pos": [
+    240,
+    0
+   ],
+   "group": "beech"
+  },
+  {
+   "id": "stiff",
+   "type": "tree.stiffness",
+   "v": 1,
+   "params": {
+    "trunk": 1,
+    "perLevel": 0.55,
+    "tipFloor": 0.15
+   },
+   "pos": [
+    1440,
+    0
+   ],
+   "group": "beech"
+  },
+  {
+   "id": "trunk",
+   "type": "tree.trunk",
+   "v": 1,
+   "params": {
+    "height": 16,
+    "segment": 0.4,
+    "wander": 0.024,
+    "up": 0.04,
+    "sweep": 0.05,
+    "topBend": 0.08,
+    "lean": 0.04,
+    "leaders": 2,
+    "forkHeight": 0.4,
+    "forkAngle": 30
+   },
+   "pos": [
+    0,
+    0
+   ],
+   "group": "beech"
+  },
+  {
+   "id": "twigs",
+   "type": "tree.branchLevel",
+   "v": 1,
+   "params": {
+    "level": 3,
+    "mode": "alternate",
+    "count": 1,
+    "spacing": 0.308,
+    "offset": 137.5,
+    "start": 0.1,
+    "end": 1,
+    "angle": 50,
+    "angleTop": 45,
+    "angleJitter": 14,
+    "length": 0,
+    "lengthRel": 0.29,
+    "childRatio": 0.4,
+    "shorten": 0.4,
+    "variation": 0.3,
+    "asymmetry": 0,
+    "segment": 0.2,
+    "momentum": 0.55,
+    "wander": 0.2,
+    "gravity": 0.02,
+    "gravityTop": 0.04,
+    "tipUp": 0.05,
+    "kink": 0.1,
+    "flat": 0,
+    "stubs": 0,
+    "useMask": false,
+    "mask": {
+     "cx": 0,
+     "cz": 0,
+     "rMin": 0,
+     "rMax": 10,
+     "a0": 0,
+     "a1": 360,
+     "hMin": 0,
+     "hMax": 100
+    }
+   },
+   "pos": [
+    960,
+    0
+   ],
+   "group": "beech"
+  }
+ ],
+ "links": [
+  {
+   "from": [
+    "stiff",
+    "curves"
+   ],
+   "to": [
+    "bark",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "limbs",
+    "curves"
+   ],
+   "to": [
+    "boughs",
+    "parents"
+   ]
+  },
+  {
+   "from": [
+    "stiff",
+    "curves"
+   ],
+   "to": [
+    "leaves",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "silhouette",
+    "curves"
+   ],
+   "to": [
+    "limbs",
+    "parents"
+   ]
+  },
+  {
+   "from": [
+    "bark",
+    "geometry"
+   ],
+   "to": [
+    "out",
+    "bark"
+   ]
+  },
+  {
+   "from": [
+    "stiff",
+    "curves"
+   ],
+   "to": [
+    "out",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "leaves",
+    "geometry"
+   ],
+   "to": [
+    "out",
+    "leaves"
+   ]
+  },
+  {
+   "from": [
+    "twigs",
+    "curves"
+   ],
+   "to": [
+    "radius",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "trunk",
+    "curves"
+   ],
+   "to": [
+    "silhouette",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "radius",
+    "curves"
+   ],
+   "to": [
+    "stiff",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "boughs",
+    "curves"
+   ],
+   "to": [
+    "twigs",
+    "parents"
+   ]
+  }
+ ],
+ "groups": {
+  "beech": {
+   "id": "beech",
+   "name": "Beech",
+   "exposed": [
+    {
+     "node": "leaves",
+     "param": "size",
+     "label": "Leaf size"
+    },
+    {
+     "node": "limbs",
+     "param": "count",
+     "label": "Limbs per ring"
+    },
+    {
+     "node": "limbs",
+     "param": "lengthRel",
+     "label": "Limb length"
+    },
+    {
+     "node": "silhouette",
+     "param": "crownBase",
+     "label": "Crown base"
+    },
+    {
+     "node": "trunk",
+     "param": "height",
+     "label": "Height"
+    }
+   ]
+  }
+ },
+ "exposed": []
+}
