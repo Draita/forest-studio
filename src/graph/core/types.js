@@ -2,7 +2,7 @@
  * types.js - socket types and value utilities (pure, no three.js, runs in Node).
  *
  * T.<Name> descriptor: { id, color, default (getter, fresh value each read), hash(v), clone(v), check(v), random(rng) }
- * Names: Field Points Curves Asset Geometry Material Volume Env Wind Number Vec3 Color Enum Bool Stroke Curve1D Region Mask Any
+ * Names: Field Points Curves Polygons BuildingSpec Asset Geometry Material Volume Env Wind Number Vec3 Color Enum Bool Stroke Curve1D Region Mask Any
  *   Field / Mask  TiledField (see tiles.js), sample(x, z)
  *   Points        { n, P:F32(3n), N:F32(3n), rot:F32(n), scale:F32(n), id:U32(n), attrs:{} }          makePoints(n)
  *   Curves        { count, offsets:U32(count+1), P:F32(3m), radius:F32(m), parent:I32(count), t:F32(count), attrs:{} }   makeCurves(count, m)
@@ -150,7 +150,11 @@ export const unpack = v => {
 export const makePoints = (n = 0) => ({ n, P: new Float32Array(3 * n), N: new Float32Array(3 * n), rot: new Float32Array(n), scale: new Float32Array(n).fill(1), id: new Uint32Array(n), attrs: {} });
 export const makeCurves = (count = 0, m = 0) => ({ count, offsets: new Uint32Array(count + 1), P: new Float32Array(3 * m), radius: new Float32Array(m), parent: new Int32Array(count).fill(-1), t: new Float32Array(count), attrs: {} });
 
-const isObj = v => v !== null && typeof v === 'object';
+export const makePolygons = (rings = []) => ({ rings, attrs: {} });
+/* a minimal valid BuildingSpec (see docs/city-generator.md section 2); the building nodes fill the rest in */
+export const makeSpec = (o = {}) => ({ id: '', seed: 0, style: 'plasterTown', footprint: [], base: 0, plinth: 0.3, floors: [], roof: null, walls: [], modules: [], ...o });
+
+const isObj = v !== null && typeof v === 'object';
 const f32 = (v, k) => v[k] instanceof Float32Array;
 const mk = (id, color, def, check, extra = {}) => {
  const d = {
@@ -200,6 +204,27 @@ export const T = {
     for (let j = 1; j < per; j++) for (let d = 0; d < 3; d++) c.P[3 * j + d] = c.P[d];
    }
    return c;
+  }
+ }),
+ Polygons: mk('Polygons', '#aed581', () => makePolygons(), v => isObj(v) && Array.isArray(v.rings) && v.rings.every(r => r instanceof Float32Array), {
+  random: (rng, n = Math.floor(rng() * 4)) => {
+   const rings = [];
+   for (let i = 0; i < n; i++) {
+    const cx = (rng() - 0.5) * 20;
+    const cz = (rng() - 0.5) * 20;
+    const w = 2 + rng() * 10;
+    const d = 2 + rng() * 10;
+    rings.push(Float32Array.of(cx - w / 2, cz - d / 2, cx + w / 2, cz - d / 2, cx + w / 2, cz + d / 2, cx - w / 2, cz + d / 2));
+   }
+   return makePolygons(rings);
+  }
+ }),
+ BuildingSpec: mk('BuildingSpec', '#ffcc80', () => makeSpec(), v => isObj(v) && Array.isArray(v.footprint) && Array.isArray(v.floors), {
+  random: rng => {
+   const w = 3 + rng() * 10;
+   const d = 3 + rng() * 10;
+   const fl = 1 + Math.floor(rng() * 3);
+   return makeSpec({ seed: Math.floor(rng() * 1e6), footprint: [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]], floors: Array.from({ length: fl }, () => ({ h: 2.4 + rng(), inset: 0, jetty: 0 })) });
   }
  }),
  Asset: mk('Asset', '#ffb74d', () => ({ ref: '', params: {} }), isObj),
