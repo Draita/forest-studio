@@ -419,7 +419,7 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0, sk, br
    if (fl % 2) mix(col, DEAD, .6); if (fl >= 2) mix(col, WOOD, .9);
    if (WE && !(fl >= 2)) { const pl = sstep(.5, .66, ln(X / 1.2 + 31, Y * 1.3, Z / 1.2 - 17)), cr = sstep(.07, 0, Math.abs(ln(X * 1.5 + 5, Y / 5, Z * 1.5 - 8))) * (lv ? .5 : 1); mix(col, [.46, .45, .44], .75); mix(col, [.6, .56, .5], pl * .6 * (1 - cr)); mix(col, [.16, .15, .14], Math.max(cr * .85, sstep(.62, .7, ln(X * 2 - 9, Y * 2.4, Z * 2 + 4)) * .5)); } // weathered silver-grey: peeling flakes of paler wood, dark checks and cracks along the grain
    if (sp === 'Pine') { const f = lv ? [.52, .5, .5] : [.6, .56, .55], ao = lv ? .45 + .55 * Math.min(1, (sb < 99 ? sb : 60) / 60) : 1 - .45 * sstep(.8, 2.2, y); for (let d = 0; d < 3; d++) col[d] *= f[d] * ao; if (lv) mix(col, [.42, .47, .36], sstep(.5, .75, ln(X * 3 + 7, Y * 3, Z * 3)) * .35); } // limbs darker and lichened; trunk and inner limbs shaded inside the crown (vertex AO, raster and path traced)
-   const dk = (.6 + .4 * sstep(0, 4, Y)) * (lv || !(HAB[sp] || sp === 'Pine') ? 1 : .5 + .5 * sstep(0, 2 + ln(X / 4, 7, Z / 4), y)), w = Math.min(1, ((lv <= 2 ? sstep(.6, .93, ny) * .9 : sstep(.15, .7, ny)) * j(.6, 1) + (sb < 6 ? Math.exp(-sb / 2.5) * sstep(-.1, .5, ny) * 1.4 : 0) + (lv ? 0 : sstep(.25, .8, n.getX(i) * WC + n.getZ(i) * WS) * sstep(-.2, .3, ln(X / 2, Y / 5, Z / 2)) * sstep(1, 6, Y) * .9)) * snow * (sp === 'Pine' && lv ? .3 * sstep(-.3, .3, ln(X * 1.5 + 21, Y * 1.5, Z * 1.5)) : [1.2, 1, 1, .6, .45][lv])), ST = base ? 2.3 : 7; // vertex colour multiplies the scanned bark (~.4), so white needs > 1
+   const dk = (.6 + .4 * sstep(0, 4, Y)) * (lv || !(HAB[sp] || sp === 'Pine') ? 1 : .5 + .5 * sstep(0, 2 + ln(X / 4, 7, Z / 4), y)), w = Math.min(1, ((lv <= 2 ? sstep(.6, .93, ny) * .9 : sstep(.15, .7, ny)) * j(.6, 1) + (sb < 6 ? Math.exp(-sb / 2.5) * sstep(-.1, .5, ny) * 1.4 : 0) + (lv ? 0 : sstep(.25, .8, n.getX(i) * WC + n.getZ(i) * WS) * sstep(BA[sp] ? .05 : -.2, BA[sp] ? .5 : .3, ln(X / 2, Y / 5, Z / 2)) * sstep(1, 6, Y) * (BA[sp] ? .4 : .9))) * snow * (sp === 'Pine' && lv ? .3 * sstep(-.3, .3, ln(X * 1.5 + 21, Y * 1.5, Z * 1.5)) : [1.2, 1, 1, .6, .45][lv])), ST = base ? 2.3 : 7; // vertex colour multiplies the scanned bark (~.4), so white needs > 1
    for (let d = 0; d < 3; d++) { const cv = col[d] * dk / (base ? 1 : .45); c[i * 3 + d] = cv + (ST - cv) * w; }
   }
   b.setAttribute('color', new THREE.BufferAttribute(c, 3));
@@ -502,7 +502,7 @@ let DLT; export const dryLeafTex = () => DLT ??= (() => { // 2x2 atlas of curled
 })();
 // procedural oak / ash bark: one tileable height field (a torus in 4D simplex noise, so it wraps around the trunk and along the tile) feeds the albedo, the normal map and the trunk displacement.
 // Warped ridged octaves, stretched along the trunk, give deep furrows (oak) or sheared diamond fissured plates (ash); the tile is 3 girths tall so it never reads as a repeat
-const BP = { Oak: { f: 1, sh: 0, c0: [34, 29, 26], c1: [118, 105, 94] }, Ash: { f: 1.35, sh: 2, c0: [50, 46, 42], c1: [136, 128, 118] } };
+const BP = { Oak: { f: 1, sh: 0, c0: [46, 40, 36], c1: [104, 92, 82] }, Ash: { f: 1.35, sh: 2, c0: [52, 48, 44], c1: [118, 111, 102] } };
 const BW = 512;
 const BH = 1536;
 const OCT = [[.55, .3, 1], [1.2, .55, .55], [2.6, 1, .3], [5.5, 2, .16]];
@@ -523,10 +523,10 @@ const barkH = (sp, u, v, no = 4) => {
   const [ru, rv, w] = OCT[o];
   const rr = ru * q.f;
   const e = 1 - Math.abs(n[o](Math.cos(wa) * rr, Math.sin(wa) * rr, Math.cos(wb) * rv, Math.sin(wb) * rv));
-  s += w * e * e;
+  s += w * e ** 3;
   t += w;
  }
- return Math.min(1, Math.max(0, (s / t - .2) / .5));
+ return Math.min(1, Math.max(0, (s / t - .08) / .35));
 };
 const BTX = {};
 const BA = { Oak: .045, Ash: .03 }; // furrow depth (m) the trunk silhouette carries, capped by the limb radius
@@ -541,10 +541,10 @@ const procBark = sp => BTX[sp] ??= (() => {
   for (let x = 0; x < BW; x++) {
    const i = y * BW + x;
    const h = H[i];
-   const ca = h ** 1.3 * .85 + (h > .5 ? .15 : 0);
+   const ca = h ** 1.8;
    const tone = .78 + .44 * (tn(Math.cos(x / BW * 6.283) * .8, Math.sin(x / BW * 6.283) * .8, Math.cos(y / BH * 6.283) * .6, Math.sin(y / BH * 6.283) * .6) * .5 + .5);
-   const dx = (H[y * BW + (x + 1) % BW] - H[y * BW + (x + BW - 1) % BW]) * 5.5;
-   const dy = (H[((y + 1) % BH) * BW + x] - H[((y + BH - 1) % BH) * BW + x]) * 5.5; // row y runs along +v (up)
+   const dx = (H[y * BW + (x + 1) % BW] - H[y * BW + (x + BW - 1) % BW]) * 12;
+   const dy = (H[((y + 1) % BH) * BW + x] - H[((y + BH - 1) % BH) * BW + x]) * 12; // row y runs along +v (up)
    const l = Math.hypot(dx, dy, 1);
    for (let d = 0; d < 3; d++) D[i * 4 + d] = (q.c0[d] + (q.c1[d] - q.c0[d]) * ca) * tone;
    N[i * 4] = 127.5 - dx / l * 127.5;
@@ -566,7 +566,7 @@ const procBark = sp => BTX[sp] ??= (() => {
   t.needsUpdate = true;
   return t;
  };
- return { c: T(D, 1), n: T(N, 0), a: null, s: 1.5 };
+ return { c: T(D, 1), n: T(N, 0), a: null, s: 2 };
 })();
 export const SCAN = { Ash: 'bark_brown_02', Oak: 'bark_brown_02', Pine: 'fir_bark', Alder: 'alder_bark', Hornbeam: 'hornbeam_bark' }, SCANA = { Alder: 1, Hornbeam: 1 }, RY = { Alder: .35, Hornbeam: .21, Oak: .25, Ash: .25 }, SCANT = {}, HGT = {}, scanBark = sp => BP[sp] ? procBark(sp) : SCAN[sp] && (SCANT[sp] ??= (() => {
  const L = (ch, srgb) => { const t = new THREE.TextureLoader().load(`${AS}textures/${SCAN[sp]}_${ch}_1k.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, RY[sp] ?? .7); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; };
