@@ -474,6 +474,7 @@ bakeGroundNormal(
 )
  .then(t => {
   groundN = t;
+  SNL = null; // footprint patches rebuilt later read the big bake
   t.repeat.setScalar(900 / GT_TILE);
   if (TEX.snow.normalMap) return;
   snowMat.normalMap = t;
@@ -1640,17 +1641,26 @@ function wellGeo(...a) {
  return s.value;
 }
 // snowN slopes box-filtered to 1024² (1.2 cm, 12 m tile, its ripples without the aliasing grains) for baking into footprint patch normals: [-du, -dv] tilt per texel
-let SNL;
+// once the ground bake (24 m tile, 4096²) exists the patches take their relief from it too, so the footprint patches, which cover the terrain, do not repeat every 12 m
+let SNL,
+ SPAN = 12,
+ SNM = 1024,
+ SNB = 10;
 const snowSlope = () =>
  (SNL ??= (() => {
-  const N = 2048,
-   d = snowN.image.getContext('2d').getImageData(0, 0, N, N).data,
-   o = new Float32Array(1024 * 1024 * 2);
+  const src = groundN?.image ?? snowN.image,
+   N = src.width,
+   M = N >> 1,
+   d = src.getContext('2d').getImageData(0, 0, N, N).data,
+   o = new Float32Array(M * M * 2);
+  SPAN = groundN ? GT_TILE : 12;
+  SNM = M;
+  SNB = Math.log2(M);
   for (let j = 0; j < N; j++)
    for (let i = 0; i < N; i++) {
     const q = (j * N + i) * 4,
      b = Math.max(0.05, d[q + 2] / 127.5 - 1),
-     k = ((j >> 1) * 1024 + (i >> 1)) * 2;
+     k = ((j >> 1) * M + (i >> 1)) * 2;
     o[k] += (d[q] / 127.5 - 1) / b / 4;
     o[k + 1] += (d[q + 1] / 127.5 - 1) / b / 4;
    }
@@ -2350,16 +2360,17 @@ const builders = {
     sk = S.terrain.tex ?? 1,
     wo = v.set(x0, 0, z0).applyMatrix4(o.matrixWorld).clone();
    for (let j = 0, S1 = fx + 1; j <= fz; j++)
-    for (let i = 0, k = j * S1, up = j < fz ? S1 : 0, dn = j ? S1 : 0, zz = ((wo.z + j * F) / 12) * 1024 - 0.5, z0 = Math.floor(zz), tz = zz - z0; i <= fx; i++, k++) {
+    for (let i = 0, k = j * S1, up = j < fz ? S1 : 0, dn = j ? S1 : 0, zz = ((wo.z + j * F) / SPAN) * SNM - 0.5, z0 = Math.floor(zz), tz = zz - z0; i <= fx; i++, k++) {
      /* bilinear over the 1024² slopes: nearest gave 1.2 cm blocks that lit as mitred hatching */
-     const xx = ((wo.x + i * F) / 12) * 1024 - 0.5,
+     const xx = ((wo.x + i * F) / SPAN) * SNM - 0.5,
       x0 = Math.floor(xx),
       tx = xx - x0,
       sm = c => {
-       const a = (((z0 & 1023) << 10) | (x0 & 1023)) * 2 + c,
-        b = (((z0 & 1023) << 10) | ((x0 + 1) & 1023)) * 2 + c,
-        e = ((((z0 + 1) & 1023) << 10) | (x0 & 1023)) * 2 + c,
-        f = ((((z0 + 1) & 1023) << 10) | ((x0 + 1) & 1023)) * 2 + c;
+       const m = SNM - 1,
+        a = (((z0 & m) << SNB) | (x0 & m)) * 2 + c,
+        b = (((z0 & m) << SNB) | ((x0 + 1) & m)) * 2 + c,
+        e = ((((z0 + 1) & m) << SNB) | (x0 & m)) * 2 + c,
+        f = ((((z0 + 1) & m) << SNB) | ((x0 + 1) & m)) * 2 + c;
        return (sl[a] * (1 - tx) + sl[b] * tx) * (1 - tz) + (sl[e] * (1 - tx) + sl[f] * tx) * tz;
       },
       hx = (FH[i < fx ? k + 1 : k] - FH[i ? k - 1 : k]) / (2 * F) - sm(0) * sk,
