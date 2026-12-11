@@ -154,7 +154,7 @@ export const makePolygons = (rings = []) => ({ rings, attrs: {} });
 /* a minimal valid BuildingSpec (see docs/city-generator.md section 2); the building nodes fill the rest in */
 export const makeSpec = (o = {}) => ({ id: '', seed: 0, style: 'plasterTown', footprint: [], base: 0, plinth: 0.3, floors: [], roof: null, walls: [], modules: [], ...o });
 
-const isObj = v !== null && typeof v === 'object';
+const isObj = v => v !== null && typeof v === 'object';
 const f32 = (v, k) => v[k] instanceof Float32Array;
 const mk = (id, color, def, check, extra = {}) => {
  const d = {

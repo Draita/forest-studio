@@ -66,7 +66,8 @@ export default defineNode({
  },
  outputs: { spec: SPEC },
  run(i, ctx) {
-  const s = i.spec || fallbackSpec(ctx.rng);
+  /* the socket default is an empty BuildingSpec: treat it like "no spec" */
+  const s = i.spec && i.spec.footprint && i.spec.footprint.length >= 3 ? i.spec : fallbackSpec(ctx.rng);
   const base = s.footprint;
   let floors = (s.floors || []).map(f => ({ ...f }));
   /* optional storey count override: repeat the last upper floor */
