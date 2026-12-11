@@ -398,7 +398,13 @@ const bakeCloth = (m, img, meshes) => {
   const g = d[o + 1];
   const b = d[o + 2];
   const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-  const val = 0.86 + 0.28 * f;
+  // skin (warm, light) keeps its own colour and stays smooth; cloth gets the folds
+  const skin = r > g * 1.1 && g > b * 1.04 && r > 120 && lum > 100;
+  if (skin) {
+   hf[k] = 0;
+   continue;
+  }
+  const val = 0.72 + 0.5 * f;
   const dirt = sstep(0.4, 0, yn) * (0.45 + 0.55 * cNoise(pos[k * 3] * 14 / hy * 1.7, pos[k * 3 + 2] * 14 / hy * 1.7 + yn * 5)) * 0.45;
   const cr = (lum + (r - lum) * 0.88) * val;
   const cg = (lum + (g - lum) * 0.88) * val;
@@ -420,7 +426,7 @@ const bakeCloth = (m, img, meshes) => {
  nc.height = H;
  const nctx = nc.getContext('2d');
  const nd = nctx.createImageData(W, H);
- const S = 22;
+ const S = 40;
  const hAt = (x, y) => {
   const xx = Math.min(W - 1, Math.max(0, x));
   const yy = Math.min(H - 1, Math.max(0, y));
@@ -434,7 +440,8 @@ const bakeCloth = (m, img, meshes) => {
    let ny = 0;
    if (cov[k]) {
     nx = -(hAt(x + 1, y) - hAt(x - 1, y)) * 0.5 * S;
-    ny = -(hAt(x, y + 1) - hAt(x, y - 1)) * 0.5 * S * (flip ? 1 : -1);
+    // three.js normal maps are +Y = +v (OpenGL): ny = -dh/dv, and v runs against the canvas rows when flipY is on
+    ny = -(hAt(x, y + 1) - hAt(x, y - 1)) * 0.5 * S * (flip ? -1 : 1);
    }
    const il = 1 / Math.hypot(nx, ny, 1);
    nd.data[o] = (nx * il * 0.5 + 0.5) * 255;
@@ -449,6 +456,23 @@ const bakeCloth = (m, img, meshes) => {
  nt.wrapS = m.map.wrapS;
  nt.wrapT = m.map.wrapT;
  nt.anisotropy = m.map.anisotropy;
+ // roughness (G channel): creases and hems matte, raised folds a touch smoother; skin and uncovered texels stay at the base value
+ const rc = document.createElement('canvas');
+ rc.width = W;
+ rc.height = H;
+ const rctx = rc.getContext('2d');
+ const rd = rctx.createImageData(W, H);
+ for (let k = 0; k < W * H; k++) {
+  const v = cov[k] && hf[k] ? 255 * Math.min(1, 0.78 + 0.22 * (1 - Math.min(1, hf[k]))) : 255 * 0.85;
+  rd.data[k * 4] = rd.data[k * 4 + 1] = rd.data[k * 4 + 2] = v;
+  rd.data[k * 4 + 3] = 255;
+ }
+ rctx.putImageData(rd, 0, 0);
+ const rt = new THREE.CanvasTexture(rc);
+ rt.flipY = flip;
+ rt.wrapS = m.map.wrapS;
+ rt.wrapT = m.map.wrapT;
+ m.roughnessMap = rt;
  m.map = tex;
  m.normalMap = nt;
  m.normalScale = new THREE.Vector2(1, 1);

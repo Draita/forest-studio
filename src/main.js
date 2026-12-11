@@ -1191,7 +1191,7 @@ const footAt = (rig, pose, mirror, h) => {
 function addPerson(o, who, pose, mirror, x, z, r, s, tone) {
  who = whoOf(who);
  const v = new THREE.Vector3(x, 0, z).applyMatrix4(o.matrixWorld);
- v.y = Ht(v.x, v.z);
+ v.y = Ht(v.x, v.z) - 0.03 * s; // soles sit a little in the snow so the boots meet it instead of floating on it
  v.applyMatrix4(o.matrixWorld.clone().invert());
  let m = meshGroup(personMeshes(who, pose, mirror), tone);
  if (!m) {
