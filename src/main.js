@@ -82,6 +82,7 @@ import { vigA, VIG, setDenoise, applyArt, compose, grainTick } from './film.js';
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
 import { rockMat, PM, propMesh, clothMat } from './gen/propmats.js';
 import { buildStreets } from './gen/streets.js';
+import { sceneHash } from './devhash.js';
 import { SKPRE, SKSP, smooth as skSm } from './gen/sketchtree.js';
 
 export const SKT = { pr: '', sp: 'Oak', gn: 1, fu: 1, tw: 1.3, snow: 0.5, seed: 7 };
@@ -141,6 +142,7 @@ if (location.hash === '#dev')
    return performance.now() - t;
   },
   lodNow: () => applyLOD(active === tcam ? pcam : active),
+  sceneHash: () => sceneHash(scene),
   lqReset: () => (lqReset(), lqMats()),
   lqDbg: () => ({ LQD, ambT, fogDk, cardNode: n => ((lqAN = n === undefined ? LQA : n), lqCards()), FXT, fogD: FOGD.value, fogD0, LQT, LQE, LQB, giOk: lqGiOk, fog: !!scene.fogNode, env: scene.environmentIntensity, bounce: bounce.visible, gi: giObj }),
   lqPipes: c => lqPipes(c),
