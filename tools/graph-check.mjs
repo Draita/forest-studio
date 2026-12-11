@@ -305,6 +305,13 @@ if (!only) {
  ok(moved > 0 && moved < all, `branch profile demo: ${moved} of ${all} points moved over 6 seeds (want some, not all)`);
 }
 
+/* L3: the fine world graph equals the legacy wrapper nodes (own process: it registers a module hook for gen/terrain.js); skip with --no-l3 */
+if (!process.argv.includes('--no-l3') && !process.argv.some(a => a.startsWith('--only'))) {
+ const { spawnSync } = await import('node:child_process');
+ const r = spawnSync(process.execPath, [join(rootDir, 'tools/graph/world-fine-check.mjs')], { stdio: 'inherit' });
+ ok(r.status === 0, 'world-fine-check failed');
+}
+
 if (fails.length) {
  console.error(`graph-check: ${fails.length} failure(s)`);
  process.exit(1);
