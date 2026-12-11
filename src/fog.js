@@ -235,6 +235,8 @@ scene.add(pockets);
 export const allFog = () => [...fogBoxes, ...pockets.children],
  AIR = 1200,
  fogShow = b => S.fog.on || fogBoxes.includes(b); // fog off still leaves clear winter air (~1.2 km visibility, no pockets): real air always fades distance
+// forward-scatter glow: the traced sun lights the fog, a mild forward bias (0 -> 0.22) brightens fog looking toward the sun and leaves it flatter away from it
+const fogAn = a => Math.min(0.9, a + 0.22 * (1 - a));
 const fogDens = () => (S.fog.on ? S.fog.density : 3.912 / (AIR * fogK()));
 let pockK = '',
  slabK = '';
@@ -249,7 +251,7 @@ export function buildPockets() {
    for (const m of [b.userData.raster, b.userData.trace]) {
     m.density = f.density * b.userData.dk;
     m.color.set(f.color);
-    m.scatterAnisotropy = f.aniso;
+    m.scatterAnisotropy = fogAn(f.aniso);
    }
    b.userData.tk = f.glow;
    fogTr(b.userData.trace, f.glow);
@@ -304,7 +306,7 @@ export function buildPockets() {
    for (const m of [b.userData.raster, b.userData.trace]) {
     m.density = f.density * k * d;
     m.color.set(f.color);
-    m.scatterAnisotropy = f.aniso;
+    m.scatterAnisotropy = fogAn(f.aniso);
    }
    b.userData.tk = f.glow;
    fogTr(b.userData.trace, f.glow);
@@ -320,7 +322,7 @@ export function buildPockets() {
  for (let t = 0; W.length < (f.pockets ?? 0) && t < 3000; t++) {
   const a = 6 + r() ** 1.5 * 12,
    R = a * 1.6,
-   dd = 28 + r() * 100,
+   dd = 20 + r() * 108,
    an = Math.atan2(cd.x, cd.z) + (r() - 0.5) * 1.6,
    x = cp.x + Math.sin(an) * dd,
    z = cp.z + Math.cos(an) * dd;
@@ -333,12 +335,12 @@ export function buildPockets() {
    c = 0.5 + r() * Math.min(2.2, a * 0.2),
    ph = r() * 6.283,
    o = r() * 99,
-   k = 1.5 + r() * 3;
+   k = 1.8 + r() * 3.6; // patchier: denser banks, thinner slab between
   for (let i = 0; i < P.count; i++) {
    const vx = P.getX(i),
     vy = P.getY(i),
     vz = P.getZ(i),
-    m = 1 + 0.14 * n3(vx * 1.1 + o, vy * 1.1, vz * 1.1);
+    m = 1 + 0.3 * n3(vx * 1.1 + o, vy * 1.1, vz * 1.1);
    P.setXYZ(i, vx * a * m, vy * c * m, vz * b * m);
   }
   const w = new THREE.Mesh(g, new FogVolumeNodeMaterial());
@@ -349,7 +351,7 @@ export function buildPockets() {
   for (const m of [w.userData.raster, w.userData.trace]) {
    m.density = f.density * k;
    m.color.set(f.color);
-   m.scatterAnisotropy = f.aniso;
+   m.scatterAnisotropy = fogAn(f.aniso);
   }
   w.userData.tk = f.glow;
   fogTr(w.userData.trace, f.glow);
@@ -381,7 +383,7 @@ export function buildPockets() {
   }
   const b = new THREE.Mesh(g, new FogVolumeNodeMaterial()),
    y = Math.min(H(x, z), H(x + 60, z), H(x - 60, z), H(x, z + 60), H(x, z - 60)),
-   k = 0.6 + r() * 1.6;
+   k = 0.5 + r() * 2.2;
   b.userData.raster = b.material;
   b.userData.trace = new FogVolumeMaterial();
   b.position.set(x, y, z);
@@ -389,7 +391,7 @@ export function buildPockets() {
   for (const m of [b.userData.raster, b.userData.trace]) {
    m.density = f.density * k;
    m.color.set(f.color);
-   m.scatterAnisotropy = f.aniso;
+   m.scatterAnisotropy = fogAn(f.aniso);
   }
   b.userData.tk = f.glow;
   fogTr(b.userData.trace, f.glow);
@@ -440,9 +442,9 @@ export const applyFog = () => {
  b.scale.set(D, y1 - y0, D);
  b.position.y = (y0 + y1) / 2; // 2.8 km radius: past the far hills (.5-2.5 km), so farther ridges fade more, like the editor's distance fog
  for (const m of [b.userData.raster, b.userData.trace]) {
-  m.density = fogD0 * (pk ? 0.5 / 0.65 : 1);
+  m.density = fogD0 * (pk ? 0.42 / 0.65 : 1);
   m.color.set(f.color);
-  m.scatterAnisotropy = f.aniso;
+  m.scatterAnisotropy = fogAn(f.aniso);
  }
  Object.assign(b.userData.trace, { heightFalloff: k, heightBase: y0 });
  b.userData.tk = f.glow * 1.3;
