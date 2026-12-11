@@ -1,0 +1,250 @@
+{
+ "version": 1,
+ "seed": 1,
+ "nodes": [
+  {
+   "id": "align",
+   "type": "scatter.align",
+   "v": 1,
+   "params": {
+    "normal": "surface",
+    "blend": 0.3,
+    "yaw": "random",
+    "tilt": 10
+   },
+   "pos": [
+    780,
+    0
+   ]
+  },
+  {
+   "id": "dens",
+   "type": "field.noise",
+   "v": 1,
+   "params": {
+    "size": 100,
+    "res": 50,
+    "scale": 30,
+    "octaves": 1,
+    "gain": 0.5
+   },
+   "pos": [
+    0,
+    150
+   ]
+  },
+  {
+   "id": "fern",
+   "type": "scatter.instanceOnPoints",
+   "v": 1,
+   "params": {
+    "asset": {
+     "ref": "asset:fern",
+     "params": {}
+    },
+    "scaleMin": 0.5,
+    "scaleMax": 1,
+    "variants": 3
+   },
+   "pos": [
+    1040,
+    0
+   ]
+  },
+  {
+   "id": "jitter",
+   "type": "scatter.jitter",
+   "v": 1,
+   "params": {
+    "position": 0.3,
+    "yaw": 180,
+    "scale": 0.3
+   },
+   "pos": [
+    520,
+    0
+   ]
+  },
+  {
+   "id": "logs",
+   "type": "ground.logs",
+   "v": 1,
+   "params": {
+    "kind": "log",
+    "amount": 3,
+    "heightPerScale": 25,
+    "logLength": 4
+   },
+   "pos": [
+    260,
+    0
+   ]
+  },
+  {
+   "id": "often",
+   "type": "field.remap",
+   "v": 1,
+   "params": {
+    "inMin": 0,
+    "inMax": 1,
+    "outMin": 0.9,
+    "outMax": 1,
+    "clamp": true,
+    "curve": {
+     "pts": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ]
+    }
+   },
+   "pos": [
+    260,
+    150
+   ]
+  },
+  {
+   "id": "trees",
+   "type": "scatter.scatterOnField",
+   "v": 1,
+   "params": {
+    "count": 80,
+    "minDist": 4,
+    "thin": true,
+    "oversample": 3,
+    "keep": 2.5,
+    "cell": 0,
+    "lmax": 0,
+    "minCell": 0.1,
+    "tolerance": 0.015,
+    "seed": 0
+   },
+   "pos": [
+    0,
+    0
+   ]
+  }
+ ],
+ "links": [
+  {
+   "from": [
+    "jitter",
+    "points"
+   ],
+   "to": [
+    "align",
+    "points"
+   ]
+  },
+  {
+   "from": [
+    "align",
+    "points"
+   ],
+   "to": [
+    "fern",
+    "points"
+   ]
+  },
+  {
+   "from": [
+    "logs",
+    "points"
+   ],
+   "to": [
+    "jitter",
+    "points"
+   ]
+  },
+  {
+   "from": [
+    "often",
+    "field"
+   ],
+   "to": [
+    "logs",
+    "density"
+   ]
+  },
+  {
+   "from": [
+    "trees",
+    "points"
+   ],
+   "to": [
+    "logs",
+    "trees"
+   ]
+  },
+  {
+   "from": [
+    "dens",
+    "field"
+   ],
+   "to": [
+    "often",
+    "field"
+   ]
+  },
+  {
+   "from": [
+    "often",
+    "field"
+   ],
+   "to": [
+    "trees",
+    "density"
+   ]
+  }
+ ],
+ "groups": {},
+ "exposed": [
+  {
+   "node": "fern",
+   "param": "scaleMax",
+   "label": "Max size"
+  },
+  {
+   "node": "logs",
+   "param": "amount",
+   "label": "Logs"
+  },
+  {
+   "node": "trees",
+   "param": "count",
+   "label": "Trees"
+  }
+ ],
+ "meta": {
+  "name": "fernsOnLogs",
+  "title": "Ferns on logs",
+  "domain": "foliage",
+  "inputs": {
+   "height": [
+    [
+     "align",
+     "height"
+    ]
+   ]
+  },
+  "outputs": {
+   "points": [
+    "fern",
+    "points"
+   ],
+   "asset": [
+    "fern",
+    "asset"
+   ],
+   "logs": [
+    "logs",
+    "points"
+   ]
+  }
+ }
+}

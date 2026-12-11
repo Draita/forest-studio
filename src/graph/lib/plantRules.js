@@ -4,11 +4,13 @@ import { sstep } from '../../lib/util.js';
 
 export const CELL = 3;
 export const KINDS = ['grass', 'fern', 'bramble', 'spruce'];
-export const VARIANTS = [6, 4, 3, 3];
+export const VARIANTS = [6, 4, 3, 3, 3];
+/* optional kind 4 (foliage.seedling): a sixth slot per cell, only when foliage.plantPoints `seedlings` > 0 (default 0: the five slots and every stream stay as they were) */
+export const SEEDLING_SLOT = [4, 0.25];
 export const SLOTS = [[0, 0.55], [0, 0.55], [1, 0.35], [2, 0.2], [3, 0.2]];
 export const MAXU = 0.95;
 /* snow depth (m) sinks the plant to its tips; the spruce also scales with its size */
-export const sinkOf = (kind, dp, sc) => (kind === 0 ? Math.min(0.25, dp * 0.6) : kind === 1 ? Math.min(0.35, dp * 0.7) : kind === 2 ? Math.min(0.2, dp * 0.5) : Math.min(0.7 * 1.2 * sc, 0.2 + dp * 1.5));
+export const sinkOf = (kind, dp, sc) => (kind === 4 ? Math.min(0.2, dp * 0.6) : kind === 0 ? Math.min(0.25, dp * 0.6) : kind === 1 ? Math.min(0.35, dp * 0.7) : kind === 2 ? Math.min(0.2, dp * 0.5) : Math.min(0.7 * 1.2 * sc, 0.2 + dp * 1.5));
 /* clearance round a trunk / prop before a plant of this kind fits (R_.put in the ground reserve) */
 export const REACH = [0.2, 0.3, 0.45, 0.45];
 
@@ -72,7 +74,7 @@ export function fitPlants(p, env) {
   y[k] = env.ground(x, z) - sinkOf(kd, env.depth(x, z), p.scale[k]);
   if (u > MAXU * env.amount) continue;
   const d = kd === 3 ? env.big(x, z) : densityOf(kd, env.rho(x, z), 0);
-  density[k] = d * SLOTS[kd === 0 ? 0 : kd + 1][1] * env.amount;
+  density[k] = d * (kd === 4 ? SEEDLING_SLOT : SLOTS[kd === 0 ? 0 : kd + 1])[1] * env.amount;
   if (u > density[k] || env.wet(x, z) || env.hit(x, z)) continue;
   keep[k] = 1;
  }

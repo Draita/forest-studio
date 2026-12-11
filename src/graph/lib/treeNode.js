@@ -1,5 +1,5 @@
 /*
- * treeNode.js - factory of the tree layer nodes: tree.layer (the live one) and the two old wrappers legacy.tree / legacy.ezTree (kept so old saves load; same layer spec). Every layer grows from its species group (lib/treeGroups.js).
+ * treeNode.js - factory of the tree layer node tree.layer (the old legacy.tree / legacy.ezTree saves load as tree.layer, see lib/aliases.js). Every layer grows from its species group (lib/treeGroups.js).
  * A node = one 'trees' layer (KIND.trees.p of main.js plus its transform). Output `layer` = { kind, id, p, pos, rot, scale, plan }:
  *   p     the layer settings exactly as today's S objs hold them (preset, count, width, depth, seed, scale, vary, lean, twigs, branches, snow, well, bark, leaves, leaf, + pts / sk when linked)
  *   plan  treePlan(): the variant list = the argument tuples of treeGeo (gen/trees.js, which grows growBroad / growConifer / sketch skeletons); sinks/trees.js runs them.

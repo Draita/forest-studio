@@ -574,6 +574,36 @@
    ]
   },
   {
+   "id": "outLod",
+   "type": "output.lod",
+   "v": 1,
+   "params": {},
+   "pos": [
+    520,
+    1000
+   ]
+  },
+  {
+   "id": "outScene",
+   "type": "output.scene",
+   "v": 1,
+   "params": {},
+   "pos": [
+    1560,
+    1000
+   ]
+  },
+  {
+   "id": "outWind",
+   "type": "output.wind",
+   "v": 1,
+   "params": {},
+   "pos": [
+    520,
+    880
+   ]
+  },
+  {
    "id": "paint",
    "type": "water.lakePaint",
    "v": 1,
@@ -678,6 +708,45 @@
    "pos": [
     780,
     0
+   ]
+  },
+  {
+   "id": "seedlingAsset",
+   "type": "foliage.seedling",
+   "v": 1,
+   "params": {},
+   "pos": [
+    1300,
+    2100
+   ]
+  },
+  {
+   "id": "seedlingInst",
+   "type": "scatter.instanceOnPoints",
+   "v": 1,
+   "params": {
+    "scaleMin": 1,
+    "scaleMax": 1,
+    "variants": 3
+   },
+   "pos": [
+    1820,
+    2100
+   ]
+  },
+  {
+   "id": "seedlingKind",
+   "type": "scatter.filter",
+   "v": 1,
+   "params": {
+    "mode": "attr",
+    "attr": "kind",
+    "min": 4,
+    "max": 4
+   },
+   "pos": [
+    1560,
+    2100
    ]
   },
   {
@@ -900,7 +969,7 @@
   },
   {
    "id": "windPlaster",
-   "type": "ground.windPlaster",
+   "type": "atmosphere.windPlaster",
    "v": 1,
    "params": {
     "wind": true,
@@ -1445,6 +1514,36 @@
   },
   {
    "from": [
+    "plantKeep",
+    "points"
+   ],
+   "to": [
+    "seedlingKind",
+    "points"
+   ]
+  },
+  {
+   "from": [
+    "seedlingKind",
+    "points"
+   ],
+   "to": [
+    "seedlingInst",
+    "points"
+   ]
+  },
+  {
+   "from": [
+    "seedlingAsset",
+    "asset"
+   ],
+   "to": [
+    "seedlingInst",
+    "asset"
+   ]
+  },
+  {
+   "from": [
     "floor",
     "feature"
    ],
@@ -1561,6 +1660,106 @@
    "to": [
     "frostPlace",
     "fog"
+   ]
+  },
+  {
+   "from": [
+    "windField",
+    "wind"
+   ],
+   "to": [
+    "outWind",
+    "wind"
+   ]
+  },
+  {
+   "from": [
+    "mesh",
+    "mesh"
+   ],
+   "to": [
+    "outScene",
+    "terrain"
+   ]
+  },
+  {
+   "from": [
+    "shore",
+    "lake"
+   ],
+   "to": [
+    "outScene",
+    "water"
+   ]
+  },
+  {
+   "from": [
+    "sun",
+    "env"
+   ],
+   "to": [
+    "outScene",
+    "sky"
+   ]
+  },
+  {
+   "from": [
+    "fog",
+    "fog"
+   ],
+   "to": [
+    "outScene",
+    "atmosphere"
+   ]
+  },
+  {
+   "from": [
+    "snowfall",
+    "snow"
+   ],
+   "to": [
+    "outScene",
+    "snow"
+   ]
+  },
+  {
+   "from": [
+    "outWind",
+    "wind"
+   ],
+   "to": [
+    "outScene",
+    "wind"
+   ]
+  },
+  {
+   "from": [
+    "windPlaster",
+    "plaster"
+   ],
+   "to": [
+    "outScene",
+    "ground"
+   ]
+  },
+  {
+   "from": [
+    "life",
+    "life"
+   ],
+   "to": [
+    "outScene",
+    "foliage"
+   ]
+  },
+  {
+   "from": [
+    "tree",
+    "layer"
+   ],
+   "to": [
+    "outScene",
+    "trees"
    ]
   }
  ],

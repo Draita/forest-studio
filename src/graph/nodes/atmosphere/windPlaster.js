@@ -1,4 +1,4 @@
-/* ground.windPlaster - wet snow stuck to the windward side of trunks and limbs, rime on the windward crown tips (main.js windK). Fine replacement of
+/* atmosphere.windPlaster - wet snow stuck to the windward side of trunks and limbs, rime on the windward crown tips (main.js windK). Fine replacement of
    legacy.windPlaster with the same output; sinks/wind.js bakes the strengths into the tree geometry's vertex colours. Pure: no three.js.
    Inputs: `life` (legacy.life: the nature amount and the rime strength a.ri), `fog` (the S.fog section: { on, density }; unlinked = fog on at density 0.013, the default).
    Output `layers` = [{ sn, k: [bark, twig, rime] }] per stand (stands input). Output `plaster` = { on, wd, ri, fogOn, fogDensity, k0: [wood, twig, rime] for a layer with snow 1 }; the sink calls windK(wd, ri, fogOn, fogDensity, layerSnow) per tree layer. */
@@ -7,9 +7,9 @@ import { T } from '../../core/types.js';
 import { windK } from '../../lib/legacy.js';
 
 export default defineNode({
- id: 'ground.windPlaster',
+ id: 'atmosphere.windPlaster',
  title: 'Wind Plaster',
- domain: 'ground',
+ domain: 'atmosphere',
  version: 1,
  cost: 'fast',
  inputs: {

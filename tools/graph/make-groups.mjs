@@ -182,3 +182,41 @@ build('legacyFloor', {
  X('logs', 'amount', 'Logs');
  X('stumps', 'amount', 'Stumps');
 });
+
+/* phase 4 principle 2 proof: any asset fits any instance socket. Moss on old branch points, ferns on log points: same instanceOnPoints, different point source and asset */
+build('mossOnLimbs', { title: 'Moss on limbs', domain: 'foliage', inputs: { height: [['align', 'height']] }, outputs: { points: ['moss', 'points'], asset: ['moss', 'asset'], limbs: ['limbs', 'curves'] } }, ({ N, L, X }) => {
+ N('trunk', 'tree.trunk', { height: 12, segment: 0.3 }, 0, 0);
+ N('limbs', 'tree.branchLevel', { level: 1, mode: 'spiral', count: 6, spacing: 0.7, start: 0.1, end: 0.8, angle: 80, lengthRel: 0.3, gravity: 0.1 }, 1, 0);
+ N('old', 'scatter.pointsOnCurve', { mode: 'random', count: 6 }, 2, 0);
+ N('jitter', 'scatter.jitter', { position: 0.05, yaw: 180, scale: 0.3 }, 3, 0);
+ N('align', 'scatter.align', { normal: 'surface', blend: 0.2, yaw: 'random', tilt: 40 }, 4, 0);
+ N('moss', 'scatter.instanceOnPoints', { asset: FERN, scaleMin: 0.12, scaleMax: 0.3, variants: 3 }, 5, 0);
+ L('trunk', 'curves', 'limbs', 'parents');
+ L('limbs', 'curves', 'old', 'curves');
+ L('old', 'points', 'jitter', 'points');
+ L('jitter', 'points', 'align', 'points');
+ L('align', 'points', 'moss', 'points');
+ X('old', 'count', 'Moss per limb');
+ X('moss', 'scaleMax', 'Max size');
+ X('limbs', 'count', 'Limbs');
+});
+
+build('fernsOnLogs', { title: 'Ferns on logs', domain: 'foliage', inputs: { height: [['align', 'height']] }, outputs: { points: ['fern', 'points'], asset: ['fern', 'asset'], logs: ['logs', 'points'] } }, ({ N, L, X }) => {
+ N('trees', 'scatter.scatterOnField', { count: 80, minDist: 4, thin: true }, 0, 0);
+ N('dens', 'field.noise', { size: 100, res: 50, scale: 30, octaves: 1 }, 0, 1);
+ N('often', 'field.remap', { inMin: 0, inMax: 1, outMin: 0.9, outMax: 1, clamp: true }, 1, 1);
+ N('logs', 'ground.logs', { amount: 3, kind: 'log' }, 1, 0);
+ N('jitter', 'scatter.jitter', { position: 0.3, yaw: 180, scale: 0.3 }, 2, 0);
+ N('align', 'scatter.align', { normal: 'surface', blend: 0.3, yaw: 'random', tilt: 10 }, 3, 0);
+ N('fern', 'scatter.instanceOnPoints', { asset: FERN, scaleMin: 0.5, scaleMax: 1, variants: 3 }, 4, 0);
+ L('dens', 'field', 'often', 'field');
+ L('often', 'field', 'logs', 'density');
+ L('often', 'field', 'trees', 'density');
+ L('trees', 'points', 'logs', 'trees');
+ L('logs', 'points', 'jitter', 'points');
+ L('jitter', 'points', 'align', 'points');
+ L('align', 'points', 'fern', 'points');
+ X('trees', 'count', 'Trees');
+ X('logs', 'amount', 'Logs');
+ X('fern', 'scaleMax', 'Max size');
+});

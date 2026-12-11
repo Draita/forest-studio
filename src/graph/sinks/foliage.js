@@ -31,10 +31,12 @@ export function plantInstances(outputs, ctx) {
   const idx = Array.from(r.keep.keys()).filter(k => r.keep[k]);
   kept.attrs.density = Float32Array.from(idx, k => r.density[k]);
   idx.forEach((k, j) => (kept.P[3 * j + 1] = r.y[k]));
-  return KINDS.map((_, kd) => take(kept, Array.from(kept.attrs.kind.keys()).filter(j => kept.attrs.kind[j] === kd)));
+  const per = [...KINDS, 'seedling'].map((_, kd) => take(kept, Array.from(kept.attrs.kind.keys()).filter(j => kept.attrs.kind[j] === kd)));
+  return per[4].n ? per : per.slice(0, 4); /* the optional seedling kind rides along only when it has points */
  }
  const out = KINDS.map(k => outputs.get(k + 'Inst')?.points);
- return out.every(Boolean) ? out : null;
+ const sd = outputs.get('seedlingInst')?.points;
+ return out.every(Boolean) ? (sd?.n ? [...out, sd] : out) : null;
 }
 
 export function apply(outputs, ctx) {

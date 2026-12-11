@@ -10,6 +10,7 @@ import { needleTex } from '../gen/trees.js';
 import { cardLOD } from '../gen/lod.js';
 import { Ht, snDepth } from '../terrainField.js';
 import { registerGrassSway } from '../graph/sinks/windsway.js';
+import { seedlingGeo } from '../graph/lib/foliageGeo.js';
 // plants poking through the snow, from a density map: dead grass with seed heads in the open, bent dead bracken and bramble stems at forest edges, half-buried young spruces
 // around big spruces. Per 3 m cell seeded by its index (stable), within 60 m in front of the camera; deeper snow (base + drifts) sinks them to their tips. Instanced, editor LOD
 const PLC = new Map();
@@ -25,6 +26,17 @@ export function lifePlants(TR, ob, rho, amt, sn, R_, inst) {
     s: [0, 1, 2].map(i => spruceGeo(i, sn))
    }).get(sk),
   M = {};
+ /* the optional seedling kind (foliage.seedling, only when the graph places any): plain geometry -> BufferGeometry, sunk and tilted like the other plants */
+ if (inst?.[4]?.n)
+  G.e ??= [0, 1, 2].map(i => {
+   const s = seedlingGeo(i, i % 2),
+    g = new THREE.BufferGeometry();
+   g.setAttribute('position', new THREE.BufferAttribute(s.position, 3));
+   g.setAttribute('normal', new THREE.BufferAttribute(s.normal, 3));
+   g.setAttribute('color', new THREE.BufferAttribute(s.color, 3));
+   g.setIndex(new THREE.BufferAttribute(s.index, 1));
+   return g;
+  });
  G.g.forEach(g => frostTint(g, Math.min(1, NAT().ri * (S.fog.on ? sstep(0.003, 0.03, S.fog.density) : 0)), 0));
  for (const k in G) M[k] = G[k].map(() => []);
  const c = pcam.position,
@@ -95,14 +107,14 @@ export function lifePlants(TR, ob, rho, amt, sn, R_, inst) {
  /* placement from the graph (sinks/foliage.js): inst[kind] = Points kept by the plant nodes (P, rot = yaw, scale, attrs variant / tiltX / tiltZ / u / density); only the camera cull and the ground reserve stay here */
  if (inst)
   inst.forEach((p, k) => {
-   const key = 'gfbs'[k];
+   const key = 'gfbse'[k];
    for (let j = 0; j < p.n; j++) {
     const x = p.P[3 * j],
      z = p.P[3 * j + 2],
      dx = x - c.x,
      dz = z - c.z;
     if (dx * dx + dz * dz > R * R || dx * fw.x + dz * fw.z < -8) continue;
-    if (p.attrs.u[j] > p.attrs.density[j] * R_.dens('plant', x, z) || !R_.put(x, z, k === 0 ? 0.2 : k === 1 ? 0.3 : 0.45)) continue;
+    if (p.attrs.u[j] > p.attrs.density[j] * R_.dens('plant', x, z) || !R_.put(x, z, k === 0 || k === 4 ? 0.2 : k === 1 ? 0.3 : 0.45)) continue;
     q.setFromEuler(e.set(p.attrs.tiltX[j], p.rot[j], p.attrs.tiltZ[j]));
     M[key][Math.min(p.attrs.variant[j], G[key].length - 1)].push(new THREE.Matrix4().compose(new THREE.Vector3(x, p.P[3 * j + 1], z), q, new THREE.Vector3().setScalar(p.scale[j])));
    }

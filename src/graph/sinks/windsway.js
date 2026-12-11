@@ -34,6 +34,9 @@ const U = {
  a0: uniform(0),
  a1: uniform(360)
 };
+/* the cantilever height (tallest baked tree) and the sway setting the shader runs with: what the tracer's keyframe poses (sinks/shutter.js) must use too */
+export const windH = () => U.H.value;
+export const swayValue = () => U.sway.value;
 let swayOn = false;
 const grassMats = new Set();
 /* w: a T.Wind value (atmosphere/windField output); sway: the setting, 0 = off */

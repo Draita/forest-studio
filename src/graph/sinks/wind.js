@@ -20,7 +20,7 @@ export function windCol(g, kind, k, ST, R = 0) {
  if (!c || g.userData.wk === kk) return;
  const c0 = (g.userData.c0 ??= c.array.slice());
  const bb = g.boundingBox ?? (g.computeBoundingBox(), g.boundingBox);
- /* the amounts (k, ST, R) come from ground.windPlaster; the maths is lib/plasterBake.js, the sink only writes the attribute */
+ /* the amounts (k, ST, R) come from atmosphere.windPlaster; the maths is lib/plasterBake.js, the sink only writes the attribute */
  plasterInto(c.array, c0, g.attributes.position.array, g.attributes.normal?.array, kind, k, ST, R, { minX: bb.min.x, maxX: bb.max.x, minY: bb.min.y, maxY: bb.max.y, minZ: bb.min.z, maxZ: bb.max.z });
  c.needsUpdate = true;
  g.userData.wk = kk;

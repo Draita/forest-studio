@@ -124,6 +124,37 @@ for (const name of Object.keys(groups)) {
  ok(meanFern > meanMap + 0.15, `${name}: ferns do not follow moisture (${meanFern.toFixed(2)} vs ${meanMap.toFixed(2)})`);
 }
 
+/* 2b. principle 2: moss/ferns ride on old branch points and log points, and every asset node fits every instance socket */
+{
+ const heightFn = (x, z) => 4 * Math.sin(x / 40) * Math.cos(z / 55) + 0.02 * x;
+ const feeds = { height: fieldFrom(heightFn, 50, 1) };
+ const moss = runGroup('mossOnLimbs', {}, feeds);
+ const logs = runGroup('fernsOnLogs', {}, feeds);
+ ok(moss.out.points.n > 10, `mossOnLimbs: too few instances (${moss.out.points.n})`);
+ ok(logs.out.logs.n > 0 && logs.out.points.n === logs.out.logs.n, `fernsOnLogs: ${logs.out.points.n} ferns on ${logs.out.logs.n} logs`);
+ ok(moss.out.asset.ref === 'asset:fern' && logs.out.asset.ref === 'asset:fern', 'moss / fern asset ref');
+ console.log(`demo principle 2: ${moss.out.points.n} moss on limbs, ${logs.out.points.n} ferns on logs`);
+ const assets = ['foliage.grass', 'foliage.fern', 'foliage.bramble', 'foliage.spruce', 'foliage.seedling'];
+ const sources = { limbs: moss.out.points, logs: logs.out.logs };
+ let cells = 0;
+ for (const a of assets) {
+  for (const [sname, pts] of Object.entries(sources)) {
+   store.set('trees', pts);
+   const g = G.createGraph(1);
+   G.add(g, 'harness.points', { id: 'src' }, registry);
+   G.add(g, a, { id: 'asset' }, registry);
+   G.add(g, 'scatter.instanceOnPoints', { id: 'inst' }, registry);
+   G.link(g, 'src', 'points', 'inst', 'points', registry);
+   G.link(g, 'asset', 'asset', 'inst', 'asset', registry);
+   const r = new Evaluator(g, { reg: registry, checkPurity: true }).evaluate({ seed: 1 });
+   const o = r.out.get('inst');
+   ok(!Object.keys(r.errors).length && o && o.points.n === pts.n && o.asset.ref === r.out.get('asset').asset.ref, `${a} x ${sname}: ${JSON.stringify(r.errors)}`);
+   cells++;
+  }
+ }
+ console.log(`asset x socket matrix: ${cells} cells ok`);
+}
+
 /* 3a. L3 forest */
 {
  const tol = groups.legacyForest.meta.tolerance;

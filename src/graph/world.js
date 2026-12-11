@@ -31,9 +31,10 @@ import * as atmosphereSink from './sinks/atmosphere.js';
 import * as skySink from './sinks/sky.js';
 import * as groundSink from './sinks/ground.js';
 import * as foliageSink from './sinks/foliage.js';
+import * as outputSink from './sinks/output.js';
 
 /* nodes migrate.js owns and may remove again (the forest generator, the template tree, one node per tree layer) */
-const OWNED = /^(forest|tree|layer\d+(\..+)?|plant(Pts|Fit|Keep)|(grass|fern|bramble|spruce)(Asset|Kind|Inst))$/;
+const OWNED = /^(forest|tree|layer\d+(\..+)?|plant(Pts|Fit|Keep)|(grass|fern|bramble|spruce|seedling)(Asset|Kind|Inst))$/;
 const LAYER = /^layer\d+(\.|$)/;
 const SUN = { sunElev: 'elev', sunAzim: 'azim', sunIntensity: 'intensity', sunColor: 'color' };
 
@@ -63,7 +64,7 @@ export function createWorld(h) {
   for (const n of f.nodes) {
    const old = nodeOf(g, n.id);
    if (!old) g.nodes.push(n);
-   else if (old.type === n.type) old.params = n.id === 'windField' ? { ...old.params, ...n.params } : n.params; /* the wind node also holds the region / shelter the S.wind slider set does not */
+   else if (old.type === n.type) old.params = n.id === 'windField' || n.id === 'outLod' ? { ...old.params, ...n.params } : n.params; /* the wind node also holds the region / shelter the S.wind slider set does not */
   }
   g.nodes = g.nodes.filter(n => !OWNED.test(n.id) || ids.has(n.id));
   const have = new Set(g.nodes.map(n => n.id));
@@ -179,8 +180,9 @@ export function createWorld(h) {
    const ctx = { graph: g, host, life: null, force: true };
    groundSink.apply(o, ctx);
    foliageSink.apply(o, ctx);
+   outputSink.apply(o, ctx);
   },
-  wind: () => last?.out.get('windField')?.wind ?? null,
+  wind: () => last?.out.get('outWind')?.wind ?? last?.out.get('windField')?.wind ?? null,
   push(id, k, v) {
    const S = h.S;
    if (id === 'windField') {

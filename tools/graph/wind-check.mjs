@@ -207,6 +207,38 @@ export async function windCheck(ok, fail) {
  /* a region mask calms the wind inside, leaves the rest */
  const sh = { ...w, shelter: 0.8, region: { cx: 0, cz: 0, rMin: 0, rMax: 10, a0: 0, a1: 360 } };
  ok(Math.abs(windMask(sh, 3, 0) - 0.2) < 1e-6 && windMask(sh, 30, 0) === 1, 'wind region mask');
+ /* autocorrelation of the 60 s signal: decorrelates (< 0.2) well before 20 s and never comes back (no peak above 0.8 after that) */
+ {
+  const c = sig.map(x => x - mean);
+  const ac0 = c.reduce((s, x) => s + x * x, 0);
+  const ac = lag => c.reduce((s, x, i) => (i + lag < c.length ? s + x * c[i + lag] : s), 0) / ac0;
+  let first = -1;
+  let back = 0;
+  for (let lag = 1; lag <= 600; lag++) {
+   const a = ac(lag);
+   if (first < 0 && a < 0.2) first = lag;
+   else if (first >= 0) back = Math.max(back, a);
+  }
+  ok(first > 0 && first / 30 < 20, `wind autocorrelation stays above 0.2 until ${(first / 30).toFixed(1)} s`);
+  ok(back < 0.8, `wind autocorrelation returns to ${back.toFixed(2)} after decorrelating (the signal repeats)`);
+  console.log(`L8 wind autocorrelation: below 0.2 at ${(first / 30).toFixed(1)} s, later peak ${back.toFixed(2)}`);
+ }
+ /* the Region is honoured by every consumer: snowfall / weather scale by ampAt, tree and grass shaders apply the same mask */
+ {
+  const { setWindNow, windNow, ampAt } = await imp('src/graph/lib/windstate.js');
+  const keep = windNow();
+  setWindNow({ ...sh, amp: 2 });
+  ok(Math.abs(ampAt(3, 0) - 0.4) < 1e-6 && ampAt(30, 0) === 2, 'ampAt applies the region shelter');
+  setWindNow({ ...w, amp: 2 });
+  ok(ampAt(3, 0) === 2, 'ampAt without a shelter is the plain amp');
+  setWindNow(keep);
+  const { readFileSync } = await import('node:fs');
+  const src = f => readFileSync(join(rootDir, f), 'utf8');
+  const sway = src('src/graph/sinks/windsway.js');
+  ok((sway.match(/U\.shelter/g) || []).length >= 2, 'windsway.js: tree and grass shaders must both apply the shelter mask');
+  ok(/ampAt\(/.test(src('src/fog.js')) && !/windNow\(\)\.amp/.test(src('src/fog.js')), 'fog.js snowfall must scale by ampAt (region aware)');
+  ok(/ampAt\(/.test(src('src/gen/weather.js')), 'weather.js must scale by ampAt (region aware)');
+ }
  /* a tree grown from nodes: bakeAttrs from the Tree Output attributes (pivot, level, stiffness) sways like the geometry bake of the same tree */
  {
   const nb = bark.n;
@@ -233,6 +265,46 @@ export async function windCheck(ok, fail) {
   }
   ok(hit > 0.99 * Math.ceil(nb / 7) && s2 > 0.5 * s1 && s2 < 2 * s1, `bakeAttrs: levels ${hit}, mean sway ${(s2 / s1).toFixed(2)}x the geometry bake (want 0.5..2)`);
   ok(nbk.data[17] > 0 && bakeCards(tree.cards, nbk).orphans === 0, 'bakeAttrs: cards must find a host');
+ }
+ /* tracer time sampling: K pose keyframes (lib/windkeys.js) are the shader's sway at slot times, static at keys = 1 */
+ {
+  const { slotTimes, fitKeys, swayPose } = await imp('src/graph/lib/windkeys.js');
+  const { packWind } = await imp('src/graph/lib/windbake.js');
+  const wind = packWind(bark.data);
+  const times = slotTimes(10, 0.5, 5);
+  ok(Math.abs(times[2] - 10) < 1e-12 && Math.abs(times[0] - 9.8) < 1e-9 && Math.abs(times[4] - 10.2) < 1e-9, `slotTimes: ${times}`);
+  ok(fitKeys(9, 1000, 1e6) === 9 && fitKeys(9, 1e6, 3e6) === 3 && fitKeys(9, 1e6, 0.5e6) === 1 && fitKeys(1, 5, 1e6) === 1 && fitKeys(4, 5, 1e6) % 2 === 1, 'fitKeys budget');
+  const H = tree.H;
+  const base = { pos: tree.position, wind };
+  const at = t => swayPose(base, w, 1, t, H);
+  /* one instance at the origin == the per-vertex swayDisp the shader mirrors (unpacked records, same H) */
+  const p8 = at(8.7);
+  let worst = 0;
+  const oo = [0, 0, 0];
+  for (let v = 0; v < bark.n; v += 5) {
+   swayDisp({ x: P[v * 3], y: P[v * 3 + 1], z: P[v * 3 + 2], ...rec(bark.data, v), H }, w, 1, 8.7, oo);
+   for (let d = 0; d < 3; d++) worst = Math.max(worst, Math.abs(p8[v * 3 + d] - (P[v * 3 + d] + oo[d])));
+  }
+  ok(worst < 2e-4, `windkeys pose differs from swayDisp by ${worst}`);
+  /* poses across the shutter differ, a zero shutter or sway 0 gives one pose / the rest pose */
+  const a = at(times[0]);
+  const b = at(times[4]);
+  let diff = 0;
+  for (let k = 0; k < a.length; k++) diff = Math.max(diff, Math.abs(a[k] - b[k]));
+  ok(diff > 1e-3, `keyframes over a shutter are identical (${diff})`);
+  const z = swayPose(base, w, 0, 3, H);
+  ok(z.every((x, k) => x === Math.fround(tree.position[k])), 'sway 0 keyframe is the rest pose');
+  /* an instance moved 40 m along the wind samples another phase, and a slot's instances stay in the mesh frame */
+  const mats = new Float32Array(32);
+  for (const o of [0, 16]) for (let d = 0; d < 4; d++) mats[o + d * 5] = 1;
+  mats[16 + 12] = 40 * w.dir[0];
+  mats[16 + 14] = 40 * w.dir[1];
+  const two = swayPose({ ...base, mats, n: 2 }, w, 1, 8.7, H);
+  const V = tree.position.length / 3;
+  let moved = 0;
+  for (let v = 0; v < V; v += 9) moved = Math.max(moved, Math.abs(two[(V + v) * 3] - 40 * w.dir[0] - (two[v * 3])));
+  ok(moved > 1e-3, 'a moved instance must sway with its own phase');
+  ok(Math.abs(two[3 * 10] - p8[3 * 10]) < 1e-6, 'instance 0 equals the single pose');
  }
  void SWAY;
  console.log(`L8 wind: ${bark.tubes.length} tubes, ${card.cards} cards baked in ${ms.toFixed(0)} ms; tip ${tipMax.toFixed(2)} m of ${tree.H} m, step ${maxStep.toFixed(3)} m, rms limb ${avg(1).toFixed(3)} branch ${avg(2).toFixed(3)} twig ${avg(3).toFixed(3)} card ${avg('card').toFixed(3)}, min repeat diff ${(worst * 100).toFixed(0)}%`);

@@ -191,7 +191,7 @@ export function buildWorld(oldS = {}, opts = {}) {
   layerGroup(id, trees[n - 1][5] || p.name || id, p, 260 + 400 * n);
  }
 
- const G = fine ? { floor: 'ground.floor', tracks: 'ground.trackPlan', wells: 'ground.wellPlan', frost: 'ground.frost', windPlaster: 'ground.windPlaster' } : {};
+ const G = fine ? { floor: 'ground.floor', tracks: 'ground.trackPlan', wells: 'ground.wellPlan', frost: 'ground.frost', windPlaster: 'atmosphere.windPlaster' } : {};
  const gt = (k, t) => G[k] || t;
  node('floor', gt('floor', 'legacy.floor'), { floor: nat.floor }, 780, 740);
  node('tracks', gt('tracks', 'legacy.tracks'), pickKeys(nat, ['tracks', 'trackN']), 780, 860);
@@ -229,7 +229,7 @@ export function buildWorld(oldS = {}, opts = {}) {
   link('paint', 'height', 'plantFit', 'height');
   link('paint', 'mask', 'plantFit', 'mask');
   link('plantFit', 'points', 'plantKeep', 'points');
-  [['grass', 'foliage.grass', 6], ['fern', 'foliage.fern', 4], ['bramble', 'foliage.bramble', 3], ['spruce', 'foliage.spruce', 3]].forEach(([k, type, nv], j) => {
+  [['grass', 'foliage.grass', 6], ['fern', 'foliage.fern', 4], ['bramble', 'foliage.bramble', 3], ['spruce', 'foliage.spruce', 3], ['seedling', 'foliage.seedling', 3]].forEach(([k, type, nv], j) => {
    node(k + 'Asset', type, {}, 1300, 1620 + 120 * j);
    node(k + 'Kind', 'scatter.filter', { mode: 'attr', attr: 'kind', min: j, max: j }, 1560, 1620 + 120 * j);
    node(k + 'Inst', 'scatter.instanceOnPoints', { scaleMin: 1, scaleMax: 1, variants: nv }, 1820, 1620 + 120 * j);
@@ -248,6 +248,15 @@ export function buildWorld(oldS = {}, opts = {}) {
  link('fog', 'fog', 'windPlaster', 'fog');
  if (fine) for (const f of ['floorPlace', 'trackQuads', 'frostPlace']) link('life', 'life', f, 'life');
  if (fine) link('fog', 'fog', 'frostPlace', 'fog');
+ /* output nodes (fine world): the wind state and the LOD setting the sinks read, and the scene that collects every domain; defaults change nothing */
+ if (fine) {
+  node('outWind', 'output.wind', {}, 520, 880);
+  node('outLod', 'output.lod', {}, 520, 1000);
+  node('outScene', 'output.scene', {}, 1560, 1000);
+  link('windField', 'wind', 'outWind', 'wind');
+  for (const [from, socket, to] of [['mesh', 'mesh', 'terrain'], ['shore', 'lake', 'water'], ['sun', 'env', 'sky'], ['fog', 'fog', 'atmosphere'], ['snowfall', 'snow', 'snow'], ['outWind', 'wind', 'wind'], ['windPlaster', 'plaster', 'ground'], ['life', 'life', 'foliage']]) link(from, socket, 'outScene', to);
+  if (!opts.objs) link('tree', 'layer', 'outScene', 'trees');
+ }
 
  return { version: GRAPH_VERSION, seed: terrain.seed | 0, nodes: nodes.sort((a, b) => (a.id < b.id ? -1 : 1)), links, groups, exposed };
 }
