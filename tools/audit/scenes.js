@@ -78,6 +78,11 @@ export const PARTS = {
   ],
   views: V([0, 1.1, -2.6, 0, 0.3, -5], [0, 1.6, 2, 0, 0.8, -9], [0, 3, 32, 0, 1.5, -14])
  },
+ street: {
+  s: S({ sun: { intensity: 1.2, elev: 6, azim: 250 }, sky: { top: '#2b3a58', bottom: '#d9a27c', intensity: 0.5 } }), // dusk: lit lamps against a low sun
+  objs: [['streets', { era: 'old', layout: 'cross', seed: 4, snow: 0.8, lamps: true, furniture: true, light: true, houses: true }, [0, 0, 0], 0]],
+  views: V([-3, 1.5, 6, 0, 1.5, -6], [-14, 1.8, 14, 0, 2.2, -8], [-40, 14, 50, 0, 0, 0])
+ },
  atmosphere: {
   preset: 'Fog Grove',
   views: V([0, 1.6, 8, 0, 5, -40], [-14, 1.7, -6, 6, 3, -40], [0, 4, 30, 0, 5, -60]) // mid from a side spot: same framing x2 read as "fog layered on one photo"

@@ -1,0 +1,446 @@
+/*
+ * streets.js - the street sink: planned ribbons (lib/streetPlan.js) + furniture (lib/streetPlace.js) -> plain BufferGeometry per material key, grounded on Ht.
+ * Pure of the editor: terrain access comes in as deps { Ht, tCol }, so tools can call it too. Returns { g: {key: geo}, lamps, walks, specs, junctions, stats }.
+ * Keys are PM keys (propmats.js): cobble setts herringbone fan asphalt pavers granite slush mark (paving, metric uv, one texture tile per PAVE_TILE m), rsnow (world uv + tCol colour),
+ * plus the prop keys of streetProps.js. Snow is geometry (a cover mesh whose vertices sink under the stones where the mask is low), never alpha, so the path tracer sees it.
+ *
+ * Credits: ribbon-along-a-polyline with a cross-section profile and a junction patch from the ring of the arms' corners follows godot-road-generator (TheDuckCow, MIT) and
+ * RoadArchitect (MicroGSD, MIT) in concept; the ruts / trodden-centre snow mask idea follows SnowTrail-style deformation (concept only). All code here is our own.
+ */
+import * as THREE from 'three/webgpu';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createNoise3D } from 'simplex-noise';
+import { mul, sstep } from '../lib/util.js';
+import { curvesToList, planStreets, findJunctions, junctionPoly, resample, insideOther, demoCurves } from '../lib/streetPlan.js';
+import { placeFurniture } from '../lib/streetPlace.js';
+import { streetProp } from './streetProps.js';
+import { bank, lineFoot, SNOW } from './snow.js';
+
+const WORLD = (x, z) => [0.5 + x / 900, 0.5 - z / 900];
+/* mesh accumulator for one key */
+class Acc {
+ constructor() {
+  this.P = [];
+  this.U = [];
+  this.C = [];
+  this.I = [];
+ }
+ v(x, y, z, u, w, c = [1, 1, 1]) {
+  this.P.push(x, y, z);
+  this.U.push(u, w);
+  this.C.push(...c);
+  return this.P.length / 3 - 1;
+ }
+ /* rows of vertex indices -> triangles, flipped as a whole so the normals point up */
+ grid(rows, skip) {
+  const I = [];
+  for (let k = 1; k < rows.length; k++) {
+   if (skip?.[k - 1] || skip?.[k]) continue;
+   for (let i = 1; i < rows[k].length; i++) {
+    const a = rows[k - 1][i - 1];
+    const b = rows[k - 1][i];
+    const c = rows[k][i - 1];
+    const d = rows[k][i];
+    I.push(a, c, b, b, c, d);
+   }
+  }
+  let s = 0;
+  for (let i = 0; i < I.length; i += 3) {
+   const [a, b, c] = [I[i] * 3, I[i + 1] * 3, I[i + 2] * 3];
+   const P = this.P;
+   s += (P[b + 2] - P[a + 2]) * (P[c] - P[a]) - (P[b] - P[a]) * (P[c + 2] - P[a + 2]);
+  }
+  if (s < 0) for (let i = 0; i < I.length; i += 3) [I[i + 1], I[i + 2]] = [I[i + 2], I[i + 1]];
+  this.I.push(...I);
+ }
+ geo() {
+  if (!this.I.length) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(this.P, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(this.U, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(this.C, 3));
+  g.setIndex(this.I);
+  g.computeVertexNormals();
+  return g;
+ }
+}
+const lerp = (a, b, t) => a + (b - a) * t;
+const mixc = (a, b, t) => a.map((x, i) => lerp(x, b[i], t));
+
+/* ---------- cross-section ---------- */
+/* surface dy at lateral offset o (m, + = left) before junction flattening */
+function dyAt(sp, o) {
+ const hw = sp.width / 2;
+ const a = Math.abs(o);
+ if (sp.era === 'old') {
+  if (sp.gutter === 'center') return 0.03 - 0.1 * Math.exp(-((a / 0.4) ** 2)) - 0.03 * (1 - (a / hw) ** 2);
+  return 0.03 * (1 - (a / hw) ** 2) - (a > hw - 0.55 ? 0.04 : 0);
+ }
+ return 0.07 * (1 - (a / hw) ** 2) - (a > hw - 0.4 ? 0.03 : 0);
+}
+/* carriageway profile: [offset, key] breakpoints (each key covers up to the next) */
+function breaks(sp) {
+ const hw = sp.width / 2;
+ if (sp.era === 'old' && sp.gutter === 'edge') return [[-hw, 'cobble'], [-hw + 0.5, sp.surface], [hw - 0.5, 'cobble'], [hw, null]];
+ if (sp.era === 'modern' && sp.surface === 'asphalt') return [[-hw, 'granite'], [-hw + 0.4, sp.surface], [hw - 0.4, 'granite'], [hw, null]];
+ return [[-hw, sp.surface], [hw, null]];
+}
+const kerbH = sp => (sp.era === 'old' ? 0.1 : 0.14);
+
+export function buildStreets(P, deps) {
+ const { Ht, tCol } = deps;
+ const rng = mul((P.seed | 0) * 7 + 1);
+ const n3 = createNoise3D(mul((P.seed | 0) * 13 + 5));
+ const snow = Math.max(0, Math.min(1, P.snow ?? 0.7));
+ const list = P.list ?? curvesToList(P.curves) ?? demoCurves(P.layout ?? 'cross', P.seed);
+ const specs = planStreets(list.length ? list : demoCurves(P.layout ?? 'cross', P.seed), { era: P.era ?? 'old', coreX: P.coreX ?? 0, coreZ: P.coreZ ?? 0, coreR: P.coreR ?? 60, seed: P.seed | 0 });
+ const J = findJunctions(specs);
+ const A = {};
+ const acc = k => (A[k] ??= new Acc());
+ const Y0 = 0.05;
+ const flat = (x, z) => {
+  let m = 0;
+  for (const j of J) m = Math.max(m, 1 - sstep(j.R * 0.85, j.R * 1.25, Math.hypot(x - j.x, z - j.z)));
+  return m;
+ };
+ const gy = (x, z, dy) => Ht(x, z) + Y0 + dy * (1 - flat(x, z));
+ const frame = S =>
+  S.map((p, i) => {
+   const a = S[Math.max(0, i - 1)];
+   const b = S[Math.min(S.length - 1, i + 1)];
+   const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+   return { ...p, tx: (b.x - a.x) / l, tz: (b.z - a.z) / l };
+  });
+ const walks = [];
+ const stats = { streets: specs.length, junctions: J.length, tris: 0 };
+
+ specs.forEach((sp, si) => {
+  const hw = sp.width / 2;
+  const S = frame(resample(sp.pts, 1.5));
+  const R = mul(sp.seed * 3 + 1);
+  const blocked = S.map(p => insideOther(specs, si, p.x - p.tz * (hw + 0.5), p.z + p.tx * (hw + 0.5), 0.05) || insideOther(specs, si, p.x + p.tz * (hw + 0.5), p.z - p.tx * (hw + 0.5), 0.05));
+  const L = S[S.length - 1].s;
+  /* carriageway: strips along the breakpoints, subdivided to ~1.2 m across */
+  const br = breaks(sp);
+  for (let b = 0; b + 1 < br.length; b++) {
+   const [o0, key] = br[b];
+   const o1 = br[b + 1][0];
+   const n = Math.max(1, Math.ceil((o1 - o0) / 1.2));
+   const rows = S.map(p => {
+    const row = [];
+    for (let k = 0; k <= n; k++) {
+     const o = lerp(o0, o1, k / n);
+     const x = p.x - p.tz * o;
+     const z = p.z + p.tx * o;
+     const rut = sp.era === 'old' ? Math.exp(-(((Math.abs(o) - 0.8) / 0.3) ** 2)) * (0.5 + 0.5 * sstep(-0.2, 0.3, n3(p.s * 0.03, 3, sp.seed))) : Math.exp(-(((Math.abs(o) - 0.9) / 0.4) ** 2)) * 0.5;
+     const dirt = 1 - 0.28 * rut * (0.4 + snow * 0.6) - 0.1 * (n3(x * 0.8, z * 0.8, 2) * 0.5 + 0.5) * (sp.era === 'old' ? 1 : 0.5);
+     row.push(acc(key).v(x, gy(x, z, dyAt(sp, o)), z, p.s, o, [dirt, dirt, dirt]));
+    }
+    return row;
+   });
+   acc(key).grid(rows);
+  }
+  /* kerb + sidewalk, each side */
+  if (sp.kerb) {
+   for (const side of [1, -1]) {
+    const kh = kerbH(sp);
+    const kw = 0.18;
+    const sw = sp.sidewalk || 0;
+    const prof = [[hw, 0, 'granite'], [hw, kh, 'granite'], [hw + kw, kh, sw ? 'pavers' : 'granite']];
+    if (sw) prof.push([hw + kw + sw, kh, null]);
+    for (let b = 0; b + 1 < prof.length; b++) {
+     const [o0, d0, key] = prof[b];
+     const [o1, d1] = prof[b + 1];
+     const rows = S.map(p => {
+      return [[o0, d0], [o1, d1]].map(([o, d]) => {
+       const x = p.x - p.tz * o * side;
+       const z = p.z + p.tx * o * side;
+       const base = Ht(x, z) + Y0 + dyAt(sp, hw) * (1 - flat(x, z));
+       const wob = 1 + 0.06 * n3(p.s * 0.5, side, 7);
+       return acc(key).v(x, base + d * wob, z, p.s, o0 === o1 ? d : o, [0.95, 0.95, 0.95]);
+      });
+     });
+     acc(key).grid(rows, blocked);
+    }
+   }
+  }
+  /* snow cover: finer grid over the carriageway, ruts / trodden centre / fresh edges, ploughed on modern streets */
+  if (snow > 0.02) {
+   const SS = frame(resample(sp.pts, 0.75));
+   const nc = Math.max(4, Math.ceil((hw * 2) / 0.3));
+   const sn = acc('rsnow');
+   const rows = SS.map(p => {
+    const row = [];
+    for (let k = 0; k <= nc; k++) {
+     const o = lerp(-hw, hw, k / nc);
+     const a = Math.abs(o);
+     const x = p.x - p.tz * o;
+     const z = p.z + p.tx * o;
+     let d = snow * 0.1 * (0.6 + 0.4 * (n3(x * 0.4, z * 0.4, 11) * 0.5 + 0.5));
+     const tc = tCol(x, z, Ht(x, z));
+     let col = tc;
+     if (sp.era === 'old') {
+      const traffic = 0.4 + 0.6 * sstep(-0.3, 0.4, n3(p.s * 0.02, 5, sp.seed));
+      const rut = Math.exp(-(((a - 0.8) / 0.26) ** 2)) * traffic;
+      const trod = Math.exp(-((o / 0.55) ** 2)) * (0.6 + 0.4 * n3(p.s * 0.1, 9, 1));
+      d *= (1 - 0.95 * rut) * (1 - 0.55 * trod) * (1 + 0.35 * sstep(hw - 1.1, hw - 0.3, a));
+      col = mixc(mixc(tc, [0.6, 0.57, 0.52], rut * 0.7), [0.72, 0.75, 0.8], trod * 0.5);
+     } else {
+      /* ploughed: carriageway nearly clear, a slushy windrow at the gutter */
+      const wheel = Math.exp(-(((a - 1) / 0.5) ** 2));
+      d *= 0.12 * (1 - 0.9 * wheel) + 0.7 * sstep(hw - 1.2, hw - 0.3, a);
+      col = mixc(tc, [0.58, 0.58, 0.6], 0.5 + 0.3 * wheel);
+     }
+     const sy = gy(x, z, dyAt(sp, o));
+     const y = sy - 0.035 + (d + 0.035) * sstep(0, 0.03, d);
+     const [u, v] = WORLD(x, z);
+     row.push(sn.v(x, y, z, u, v, col));
+    }
+    return row;
+   });
+   sn.grid(rows);
+  }
+  /* banks along the carriageway edges; modern: ploughed grey and higher */
+  if (snow > 0.15 && sp.cls !== 'plaza') {
+   const E = resample(sp.pts, 2);
+   const F = frame(E);
+   for (const side of [1, -1]) {
+    let run = [];
+    const flush = () => {
+     if (run.length >= 3) {
+      const foot = lineFoot(run.map(p => [p[0], p[1]]), () => (sp.era === 'old' ? 0.32 : 0.4), 3);
+      const g = bank(foot, { n3, h: snow * (sp.era === 'old' ? 0.28 : 0.5), w: sp.era === 'old' ? 0.5 : 0.7, wind: P.wind ?? 0.6, lee: 0.35, y0: 0, o: sp.seed % 50 });
+      const Pa = g.attributes.position;
+      const U = new Float32Array(Pa.count * 2);
+      const C = new Float32Array(Pa.count * 3);
+      for (let i = 0; i < Pa.count; i++) {
+       const x = Pa.getX(i);
+       const z = Pa.getZ(i);
+       Pa.setY(i, Pa.getY(i) + Ht(x, z) + Y0 + 0.03);
+       U.set(WORLD(x, z), i * 2);
+       C.set(sp.era === 'old' ? SNOW : mixc(SNOW, [0.5, 0.51, 0.53], 0.55), i * 3);
+      }
+      g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
+      g.setAttribute('color', new THREE.BufferAttribute(C, 3));
+      (A.__banks ??= []).push(g);
+     }
+     run = [];
+    };
+    F.forEach((p, i) => {
+     const o = hw + (sp.era === 'old' ? 0.35 : 0.25);
+     const x = p.x - p.tz * o * side;
+     const z = p.z + p.tx * o * side;
+     if (insideOther(specs, si, x, z, 0.0) || insideOther(specs, si, x - p.tz * side * 0.5, z + p.tx * side * 0.5, 0.0) || flat(x, z) > 0.05) flush();
+     else run.push([x, z]);
+    });
+    flush();
+   }
+  }
+  /* modern: markings and slush strips */
+  if (sp.markings) {
+   const W = acc('mark');
+   const at = s => {
+    let i = 1;
+    while (i < S.length - 1 && S[i].s < s) i++;
+    const a = S[i - 1];
+    const b = S[i];
+    const t = (s - a.s) / (b.s - a.s || 1);
+    return { x: lerp(a.x, b.x, t), z: lerp(a.z, b.z, t), tx: lerp(a.tx, b.tx, t), tz: lerp(a.tz, b.tz, t) };
+   };
+   const piece = (o, w, s0, s1) => {
+    const rows = [];
+    const n = Math.max(1, Math.ceil((s1 - s0) / 1.5));
+    for (let k = 0; k <= n; k++) {
+     const p = at(lerp(s0, s1, k / n));
+     rows.push([-w / 2, w / 2].map(d => {
+      const x = p.x - p.tz * (o + d);
+      const z = p.z + p.tx * (o + d);
+      return W.v(x, gy(x, z, dyAt(sp, o + d) + 0.012), z, 0.5, 0.5, [1, 1, 1]);
+     }));
+    }
+    const m = at((s0 + s1) / 2);
+    if (!insideOther(specs, si, m.x, m.z, 0.0) && flat(m.x, m.z) < 0.05) W.grid(rows);
+   };
+   for (let s = 2; s < L - 4; s += 9) if (n3(s * 0.2, 1, sp.seed) < 0.6) piece(0, 0.12, s, s + 3 - 1.2 * Math.max(0, n3(s * 0.3, 2, sp.seed)));
+   if (sp.cls === 'main') {
+    for (const side of [1, -1]) {
+     for (let s = 0; s < L - 2; s += 5) if (n3(s * 0.25, side, sp.seed + 3) < 0.5) piece(side * (hw - 0.55), 0.12, s, Math.min(L, s + 4.4));
+    }
+   }
+  }
+  if (sp.era === 'modern' && snow > 0.05) {
+   const SL = acc('slush');
+   for (const side of [1, -1]) {
+    const rows = S.map(p => {
+     const wi = 0.5 + 0.5 * (n3(p.s * 0.08, side, 4) * 0.5 + 0.5);
+     return [hw - 0.15 - wi, hw - 0.1].map(o => {
+      const x = p.x - p.tz * o * side;
+      const z = p.z + p.tx * o * side;
+      return SL.v(x, gy(x, z, dyAt(sp, o) + 0.01), z, p.s, o, [1, 1, 1]);
+     });
+    });
+    SL.grid(rows, blocked);
+   }
+  }
+  /* trodden path for footprints: old streets, along the horse path */
+  if (sp.era === 'old' && snow > 0.2 && sp.cls !== 'plaza') walks.push(S.map(p => [p.x - p.tz * 0.35, p.z + p.tx * 0.35, 0]));
+  void R;
+ });
+
+ /* junction patches */
+ for (const j of J) {
+  const ring = junctionPoly(j);
+  const big = j.arms.reduce((m, a) => (a.hw > m.hw ? a : m), j.arms[0]);
+  const sp = specs[big.spec];
+  const ax = Math.cos(big.a);
+  const az = Math.sin(big.a);
+  const key = sp.surface;
+  const a = acc(key);
+  const rows = [[0, 0, 0], [0.4, 0.4, 0.4], [0.75, 0.75, 0.75], [1, 1, 1]].map(([f], r) =>
+   (r === 0 ? [ring[0]] : ring).map(c => {
+    const x = lerp(j.x, c[0], f);
+    const z = lerp(j.z, c[1], f);
+    const dx = x - j.x;
+    const dz = z - j.z;
+    return a.v(x, Ht(x, z) + Y0 + 0.012, z, dx * ax + dz * az, -dx * az + dz * ax, [0.95, 0.95, 0.95]);
+   })
+  );
+  const I = [];
+  for (let i = 0; i < ring.length; i++) {
+   const i2 = (i + 1) % ring.length;
+   I.push(rows[0][0], rows[1][i], rows[1][i2]);
+   for (let r = 1; r < 3; r++) I.push(rows[r][i], rows[r + 1][i], rows[r][i2], rows[r][i2], rows[r + 1][i], rows[r + 1][i2]);
+  }
+  /* wind the patch upward */
+  let s = 0;
+  for (let i = 0; i < I.length; i += 3) {
+   const [p, q, w] = [I[i] * 3, I[i + 1] * 3, I[i + 2] * 3];
+   s += (a.P[q + 2] - a.P[p + 2]) * (a.P[w] - a.P[p]) - (a.P[q] - a.P[p]) * (a.P[w + 2] - a.P[p + 2]);
+  }
+  if (s < 0) for (let i = 0; i < I.length; i += 3) [I[i + 1], I[i + 2]] = [I[i + 2], I[i + 1]];
+  a.I.push(...I);
+  /* zebra crossings at the mouths of modern arms */
+  if (sp.markings) {
+   const W = acc('mark');
+   for (const arm of j.arms) {
+    const asp = specs[arm.spec];
+    if (!asp.markings || arm.hw < 2.2) continue;
+    const dx = Math.cos(arm.a);
+    const dz = Math.sin(arm.a);
+    const D = j.R * 0.62 + 3.2;
+    for (let o = -arm.hw + 0.9; o <= arm.hw - 0.9; o += 1) {
+     if (n3(o * 3, arm.a, 1) > 0.7) continue;
+     const cx = j.x + dx * D - dz * o;
+     const cz = j.z + dz * D + dx * o;
+     const q = [[-1.5, -0.25], [1.5, -0.25], [-1.5, 0.25], [1.5, 0.25]].map(([l, w]) => {
+      const x = cx + dx * l - dz * w;
+      const z = cz + dz * l + dx * w;
+      return W.v(x, Ht(x, z) + Y0 + 0.02, z, 0.5, 0.5, [1, 1, 1]);
+     });
+     W.grid([[q[0], q[1]], [q[2], q[3]]]);
+    }
+   }
+  }
+ }
+
+ /* demo houses: scale and wall anchors for the standalone scene */
+ const walls = [];
+ if (P.houses) {
+  const H = acc('plank');
+  const roof = acc('plain');
+  const boxes = [];
+  specs.forEach((sp, si) => {
+   if (sp.cls === 'plaza' || sp.cls === 'court') return;
+   const S = frame(resample(sp.pts, 1));
+   const R = mul(sp.seed * 5 + 2);
+   for (const side of [1, -1]) {
+    for (let s = 6 + R() * 6; s < S[S.length - 1].s - 6; s += 9 + R() * 6) {
+     const p = S.find(q => q.s >= s);
+     const w = 6 + R() * 3;
+     const d = 7 + R() * 2;
+     const o = sp.width / 2 + (sp.sidewalk || 0) + 2.2 + d / 2;
+     const cx = p.x - p.tz * o * side;
+     const cz = p.z + p.tx * o * side;
+     const yaw = Math.atan2(p.tx, p.tz);
+     if (insideOther(specs, si, cx, cz, -d)) continue;
+     if (boxes.some(b => Math.hypot(b.x - cx, b.z - cz) < (w + b.w) * 0.6 + 2)) continue;
+     boxes.push({ x: cx, z: cz, w, d, yaw, side, tx: p.tx, tz: p.tz, hh: 5.2 + R() * 1.6, col: [0.55 + R() * 0.25, 0.45 + R() * 0.2, 0.35 + R() * 0.15] });
+    }
+   }
+  });
+  for (const b of boxes) {
+   const g = new THREE.BoxGeometry(b.w, b.hh, b.d).translate(0, b.hh / 2, 0).rotateY(b.yaw);
+   const pr = new THREE.ConeGeometry(Math.hypot(b.w, b.d) / 2 + 0.4, 2.6, 4, 1).rotateY(Math.PI / 4).scale(1, 1, 1).translate(0, b.hh + 1.3, 0).rotateY(b.yaw);
+   const base = Ht(b.x, b.z);
+   for (const [gg, a, c] of [[g, H, b.col], [pr, roof, [0.32, 0.2, 0.17]]]) {
+    gg.translate(b.x, base, b.z);
+    const gi = gg.toNonIndexed();
+    const Pp = gi.attributes.position;
+    const Nn = gi.attributes.normal;
+    for (let i = 0; i < Pp.count; i++) {
+     const ax = Math.abs(Nn.getX(i));
+     const az = Math.abs(Nn.getZ(i));
+     const uv = ax > az ? [Pp.getZ(i), Pp.getY(i)] : az > 0.01 ? [Pp.getX(i), Pp.getY(i)] : [Pp.getX(i), Pp.getZ(i)];
+     const k = a.v(Pp.getX(i), Pp.getY(i), Pp.getZ(i), uv[0] * 0.5, uv[1] * 0.5, c.map(x => x ** 2.2));
+     void k;
+    }
+    for (let i = 0; i < Pp.count; i += 3) a.I.push(a.P.length / 3 - Pp.count + i, a.P.length / 3 - Pp.count + i + 1, a.P.length / 3 - Pp.count + i + 2);
+   }
+   /* facade facing the street (the side nearest the street axis) */
+   const nx = -b.tz * b.side;
+   const nz = b.tx * b.side;
+   const fx = b.x - nx * b.d / 2;
+   const fz = b.z - nz * b.d / 2;
+   walls.push([fx - b.tx * b.w / 2, fz - b.tz * b.w / 2, fx + b.tx * b.w / 2, fz + b.tz * b.w / 2]);
+  }
+ }
+
+ /* furniture */
+ const pts = P.points ?? placeFurniture(specs, J, { lamps: P.lamps ?? true, furniture: P.furniture ?? true, lampSpacing: P.lampSpacing ?? 30, density: P.density ?? 1, walls: P.walls ?? walls, anchors: P.anchors ?? [] }, rng);
+ const parts = {};
+ const lamps = [];
+ const M = new THREE.Matrix4();
+ for (const o of pts) {
+  const G = streetProp(o.type, o.v ?? 0, o.scale ?? 1);
+  if (!G) continue;
+  const y = Ht(o.x, o.z);
+  M.makeRotationY(o.rot).setPosition(o.x, y, o.z);
+  for (const k in G.g) {
+   const g = G.g[k].clone().applyMatrix4(M);
+   if (k === 'rsnow') {
+    const Pp = g.attributes.position;
+    const U = new Float32Array(Pp.count * 2);
+    const C = new Float32Array(Pp.count * 3);
+    for (let i = 0; i < Pp.count; i++) {
+     const x = Pp.getX(i);
+     const z = Pp.getZ(i);
+     U.set(WORLD(x, z), i * 2);
+     C.set(tCol(x, z, y), i * 3);
+    }
+    g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
+    g.setAttribute('color', new THREE.BufferAttribute(C, 3));
+   }
+   (parts[k] ??= []).push(g);
+  }
+  if (G.lt) {
+   const c = Math.cos(o.rot);
+   const s = Math.sin(o.rot);
+   lamps.push({ x: o.x + G.lt[0] * c + G.lt[2] * s, y: y + G.lt[1], z: o.z - G.lt[0] * s + G.lt[2] * c, k: G.lk });
+  }
+ }
+ const g = {};
+ for (const k in A) {
+  if (k === '__banks') continue;
+  const gg = A[k].geo();
+  if (gg) (parts[k] ??= []).unshift(gg);
+ }
+ for (const b of A.__banks ?? []) (parts.rsnow ??= []).push(b);
+ for (const k in parts) {
+  const m = mergeGeometries(parts[k].map(x => (x.index ? x.toNonIndexed() : x)));
+  if (m) g[k] = m;
+  stats.tris += m ? m.attributes.position.count / 3 : 0;
+ }
+ stats.props = pts.length;
+ stats.lamps = lamps.length;
+ return { g, lamps, walks, specs, junctions: J, walls, stats };
+}

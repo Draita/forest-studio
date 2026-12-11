@@ -904,5 +904,11 @@ export const SCENES = {
    ],
    ['person', { 'who': 'man', 'pose': 'walk', 'mirror': false, 'tone': 0.95 }, [-0.6, -0.027709917500823928, -3], 3.141592653589793, 1]
   ]
- } // dense spruce wall, open fog field, walker on a curving trail (built in the app, scenes/forest-path.json)
+ }, // dense spruce wall, open fog field, walker on a curving trail (built in the app, scenes/forest-path.json)
+ // an old-town street at dusk: cobbled lane and cross street, snow ruts, lit lanterns and hanging lamps (street layer, gen/streets.js)
+ Dusk: {
+  s: { sky: { top: '#2b3a58', bottom: '#d9a27c', exponent: 1.2, intensity: 0.55 }, sun: { elev: 3, azim: 250, intensity: 0.12, color: '#ff9f6a' }, fog: { density: 0.014, color: '#8a8fa6', glow: 1.2, pockets: 4 }, render: { exposure: 2.2 }, cam: { focal: 35, aspect: '4:5' } },
+  cam: [-18, 1.7, 14, 0, 2.6, -8],
+  objs: [['streets', { era: 'old', layout: 'cross', seed: 4, snow: 0.8, lamps: true, furniture: true, light: true, houses: true }, [0, 0, 0], 0]]
+ }
 };
