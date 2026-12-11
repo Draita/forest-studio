@@ -272,8 +272,8 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
   add(k, g, c, null, o.sn ?? 0); return { at, d, e1, e2, L };
  };
  // end cap of a limb (end 0/1): off(angle, rho) pushes it out along the axis (splinters); polar uv onto the end-grain texture
- const disc = (k, lb, end, rf, off, c, nu = 14, nv = 1) => {
-  const { at, d, e1, e2 } = lb, s = end ? 1 : -1, cp = at(end), rot = r() * 6.28, g = surf(nu, nv, (u, v) => { const a = s * u * 6.2832, R = rf(end, a) * v; return cp.clone().addScaledVector(e1, Math.cos(a) * R).addScaledVector(e2, Math.sin(a) * R).addScaledVector(d, s * off(a, v)).toArray(); });
+ const disc = (k, lb, end, rf, off, c, nu = 14, nv = 1, rot = r() * 6.28) => {
+  const { at, d, e1, e2 } = lb, s = end ? 1 : -1, cp = at(end), g = surf(nu, nv, (u, v) => { const a = s * u * 6.2832, R = rf(end, a) * v; return cp.clone().addScaledVector(e1, Math.cos(a) * R).addScaledVector(e2, Math.sin(a) * R).addScaledVector(d, s * off(a, v)).toArray(); });
   const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) { const a = s * uv.getX(i) * 6.2832 + rot, q = uv.getY(i) * .5; uv.setXY(i, .5 + q * Math.cos(a), .5 + q * Math.sin(a)); }
   add(k, g, c, null, k === 'end' ? .7 : 1);
  };
@@ -283,7 +283,7 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
   snT = (g, m) => snow > .02 && add('rsnow', g, SN, m, 0);
  const capL = (lb, rf, n, o) => sn(capAlong([...Array(n + 1)].map((_, k) => lb.at(k / n)), (k, a) => rf(k / n, a), { n3, r, o: so(), ...o }));
  const capT = (C, rad, o) => snT(capAlong(C, rad, { n3, r, o: so(), ...o }));
- const pil = (w, d, h, m, s = 3, ov = .12) => sn(pillow(w, d, h, { n3, s, ov, o: so() }), m);
+ const pil = (w, d, h, m, s = 3, ov = .12, po = {}) => sn(pillow(w, d, h, { n3, s, ov, o: so(), ...po }), m);
  const capP = (R, h, p, o) => h > .002 && sn(capTop(typeof R === 'function' ? R : () => R, h, { n3, o: so(), ...o }), T(p.x, p.y, p.z));
  const drift = (x, z, R = .3, rp = .05, y = 0) => sn(bank(ringFoot(() => rp * .8, 12), { n3, h: .02 + snow * .07, w: R, wind, o: so() }), T(x, y, z));
  // box beam a -> b (w across, h up), grain along it
@@ -291,6 +291,60 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
   a = new V3(...a); b = new V3(...b); const x = b.clone().sub(a), L = x.length(); x.normalize(); const z = new V3().crossVectors(x, up); if (z.lengthSq() < 1e-6) z.crossVectors(x, X); z.normalize();
   const m = new M4().makeBasis(x, new V3().crossVectors(z, x), z).setPosition(a.add(b).multiplyScalar(.5)); const bx = new THREE.BoxGeometry(L, h, w, Math.max(1, Math.ceil(L * 3)), 1, 1); return add(k, k === 'plank' ? guv(bx, 0, .6, 1) : bx, c, M ? M.clone().multiply(m) : m, sn);
  };
+ // hash noise that never touches the seeded rng, so adding weathering cannot shift existing placements
+ const hh = (a, b = 0) => {
+  const q = Math.sin(a * 12.9898 + b * 78.233 + seed * 3.17) * 43758.5453;
+  return q - Math.floor(q);
+ };
+ // per-board weathering on a colour: value and warm/cool shift per board, dark grain streaks along the board
+ const wear = (c, id) => {
+  const val = .78 + .34 * hh(id, 1);
+  const tint = [1 + .08 * (hh(id, 2) - .5), 1, 1 - .1 * (hh(id, 2) - .5)];
+  return (v, w) => {
+   const q = typeof c === 'function' ? c(v, w) : c;
+   const st = 1 + .12 * n3(v.x * .6 + id, v.y * 26, v.z * 26);
+   return q.map((x, i) => x * val * tint[i] * st);
+  }
+ }
+ // weathered board a -> b: rounded (superellipse) section, bow, lean, slight twist and wobble; metal and paint stay straight beams
+ const wbm = (k, a, b, w, h, c, up = Y, sn = 1, M, e = 6) => {
+  if (!['gwood', 'wood', 'plank', 'twood'].includes(k)) return bm(k, a, b, w, h, c, up, sn, M);
+  const id = a[0] * 7.3 + a[1] * 13.1 + a[2] * 5.7 + b[0] * 3.9 + b[1] * 2.3
+  a = new V3(...a);
+  b = new V3(...b);
+  const x = b.clone().sub(a)
+  const L = x.length()
+  x.normalize()
+  const z = new V3().crossVectors(x, up)
+  if (z.lengthSq() < 1e-6) z.crossVectors(x, X);
+  z.normalize()
+  const m = new M4().makeBasis(x, new V3().crossVectors(z, x), z).setPosition(a.add(b).multiplyScalar(.5))
+  const sg = (t, p) => Math.sign(t) * Math.abs(t) ** p
+  const wy = (hh(id, 3) - .5) * .014 * Math.min(L, 2)
+  const wz = (hh(id, 4) - .5) * .012 * Math.min(L, 2)
+  const tw = (hh(id, 5) - .5) * .07
+  const sec = (an, t, sc) => {
+   let yy = sg(Math.cos(an), 2 / e) * h / 2 * sc
+   let zz = sg(Math.sin(an), 2 / e) * w / 2 * sc
+   const wob = .05 * Math.min(w, h) * n3(t * 4 + id, Math.cos(an), Math.sin(an))
+   yy += wob;
+   zz += wob;
+   const ta = tw * (t - .5)
+   const y2 = yy * Math.cos(ta) - zz * Math.sin(ta)
+   const z2 = yy * Math.sin(ta) + zz * Math.cos(ta)
+   const bw = Math.sin(Math.PI * t)
+   return [(t - .5) * L, y2 + wy * bw, z2 + wz * bw]
+  }
+  const nx = Math.max(2, Math.min(14, Math.ceil(L * 6)))
+  const body = surf(16, nx, (u, t) => sec(-u * 6.2832, t, 1), true)
+  const cap = ec => surf(16, 2, (u, v) => sec((ec ? 1 : -1) * u * 6.2832, ec, v))
+  const wc2 = wear(c, id)
+  const mm = M ? M.clone().multiply(m) : m
+  const bg = add(k, k === 'plank' ? guv(body, 0, .6, 1) : body, wc2, mm, sn)
+  add(k, cap(0), wc2, mm, sn)
+  add(k, cap(1), wc2, mm, sn)
+  return bg
+ }
  // prism: polygon in the (y, z) plane extruded along x; smooth(y, z) at an edge midpoint = round (bark) edge; caps -> group ck, uv around the log centre / uvR
  const prism = (k, poly, L, c, m, ck = k, cc = c, smooth, uvR, sn = 1) => {
   if (poly.reduce((s, p, i) => { const q = poly[(i + 1) % poly.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) < 0) poly = poly.slice().reverse();
@@ -341,10 +395,13 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
    const ce = [0, 1].map(e => r() < .45 ? cut(e) : (brk(e), 0));
    for (let i = 0, n = 2 + r() * 4 | 0; i < n; i++) { // snapped-off side branches, never underneath
     const v = j(.12, .9), a = j(-1.8, 1.8), dir = lb.e1.clone().multiplyScalar(Math.cos(a)).addScaledVector(lb.e2, Math.sin(a)), b0 = lb.at(v).addScaledVector(dir, rf(v, a) * .7), rs = R0 * j(.15, .3), tip = b0.clone().addScaledVector(dir.addScaledVector(lb.d, j(.1, .7)).normalize(), j(.1, .45)); tip.y = Math.max(tip.y, .03);
-    limb('scan', b0, tip, q => rs * (1 - .4 * q) * (q > .99 ? .2 : 1), sk(.4), { nu: 7, nv: 3, tex: 1.4 });
-    if (snow > .02) capT([...Array(7)].map((_, k) => b0.clone().lerp(tip, k / 6)), k => rs * (1 - .4 * k / 6), { th: Math.min(snow * j(.08, .13), rs * 2), A: 1.3, bare: .1, nA: 7, ends: [0, 1], soft: [.2, .25], edge: .5 });
+    const kk = hh(i, 8) * 9
+    const srf = (q, an) => rs * (1.4 - .85 * q ** .8) * (1 + .12 * n3(Math.cos(an) * 2 + kk, Math.sin(an) * 2, q * 3))
+    const sl = limb('scan', b0, tip, srf, bk(sk(.4)), { nu: 12, nv: 6, tex: 1.4, bow: new V3((hh(i, 9) - .5) * .03, (hh(i, 10) - .5) * .02, 0) })
+    disc('wood', sl, 1, srf, (an, q) => (1 - q ** 1.4) * rs * (.5 * Math.max(0, n3(Math.cos(an) * 1.5 + kk, Math.sin(an) * 1.5, 5)) + .3 * Math.abs(n3(Math.cos(an) * 6, Math.sin(an) * 6, kk))), splinter, 12, 3, 0)
+    if (snow > .02) capT([...Array(7)].map((_, k) => b0.clone().lerp(tip, k / 6)), (k, an) => srf(k / 6, an), { th: Math.min(snow * j(.08, .13), rs * 2), A: 1.3, bare: .1, nA: 12, ends: [0, 1], soft: [.2, .25], edge: .5 });
    }
-   const nc = Math.round(L * 10); capT([...Array(nc + 1)].map((_, k) => lb.at(k / nc)), (k, a) => rf(k / nc, a), { th: snow * j(.15, .22) * Math.sqrt(R0 / .18), A: j(1.15, 1.3), bare: j(.05, .15), nA: 11, ends: ce, drop: 0, soft: [.2, .25], edge: .4 });
+   const nc = Math.round(L * 24); capT([...Array(nc + 1)].map((_, k) => lb.at(k / nc)), (k, a) => rf(k / nc, a), { th: snow * j(.15, .22) * Math.sqrt(R0 / .18), A: j(1.15, 1.3), bare: j(.05, .15), nA: 24, ends: ce, drop: 0, soft: [.35, .45], edge: .45 });
    const C2 = [...Array(nc / 2 + 1 | 0)].map((_, k) => { const p = lb.at(k / (nc / 2 | 0)); return [p.x, p.z]; }); snT(bank(lineFoot(C2, k => R0 * (1 - tp * k / (C2.length - 1)) * .6), { n3, h: .03 + snow * j(.1, .16) * R0 / .18, w: R0 + j(.15, .3), wind, lee: .25, o: so() }));
    return L * .4;
   },
@@ -397,43 +454,47 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
    const bolt = (p, d) => add('steel', new THREE.SphereGeometry(.009, 8, 4, 0, 6.2832, 0, Math.PI / 2), stl, new M4().compose(p, new THREE.Quaternion().setFromUnitVectors(Y, d), new V3(1, .5, 1)), 0);
    for (const s of [-1, 1]) {
     const x = s * xl;
-    bm(fk, [x, -.08, .19], [x, yS - .02, .19], .055, .055, fc());
-    bm(fk, [x, -.08, -.18], [x, yS, -.2], .055, .055, fc());
-    bm(fk, [x, yS, -.2], [x, yS + .45, -.3], .055, .045, fc());
-    bm(fk, [x, yS - .04, .25], [x, yS - .04, -.25], .045, .065, fc());
-    bm(fk, [x, .13, .19], [x, .13, -.19], .035, .035, fc());
+    wbm(fk, [x, -.08, .19], [x, yS - .02, .19], .055, .055, fc());
+    wbm(fk, [x, -.08, -.18], [x, yS, -.2], .055, .055, fc());
+    wbm(fk, [x, yS, -.2], [x, yS + .45, -.3], .055, .045, fc());
+    wbm(fk, [x, yS - .04, .25], [x, yS - .04, -.25], .045, .065, fc());
+    wbm(fk, [x, .13, .19], [x, .13, -.19], .035, .035, fc());
     if (arm) {
-     bm(fk, [x, yS + .2, .23], [x, yS + .22, -.24], .05, .035, fc());
-     bm(fk, [x, yS - .02, .2], [x, yS + .2, .2], .035, .035, fc());
+     wbm(fk, [x, yS + .2, .23], [x, yS + .22, -.24], .05, .035, fc());
+     wbm(fk, [x, yS - .02, .2], [x, yS + .2, .2], .035, .035, fc());
     }
     for (const z of [.19, -.19]) bm('steel', [x - s * .034, yS - .24, z * .95], [x - s * .034, yS - .07, z * .3], .006, .03, stl, Y, 0);
     for (const z of [.165, .055, -.055, -.165]) bolt(new V3(x, yS + .032, z), Y);
    }
-   bm(fk, [-xl, .13, 0], [xl, .13, 0], .035, .035, fc());
+   wbm(fk, [-xl, .13, 0], [xl, .13, 0], .035, .035, fc());
    for (const z of [.165, .055, -.055, -.165]) {
     const t = yS + .016 + j(-.004, .004);
-    bm('gwood', [-Lb / 2 + j(0, .02), t, z], [Lb / 2 - j(0, .02), t, z], .09, .032, tm(j(.82, 1.05)));
-    pil(Lb - .05, .082, snow * j(.04, .08), T(0, t + .016, z), 4);
+    wbm('gwood', [-Lb / 2 + j(0, .02), t, z], [Lb / 2 - j(0, .02), t, z], .09, .032, tm(j(.82, 1.05)));
+    pil(Lb - .05, .082, snow * j(.04, .08), T(0, t + .016, z), 4, .12, { nz: .55, bare: .3 });
    }
    for (const t of r() < .5 ? [.4, .8] : [.3, .6, .9]) {
     const p = new V3(0, yS, -.2).addScaledVector(dd, .46 * t).addScaledVector(nf, .04);
-    bm('gwood', [-Lb / 2, p.y, p.z], [Lb / 2, p.y, p.z], .025, .09, tm(j(.82, 1.05)), dd);
+    wbm('gwood', [-Lb / 2, p.y, p.z], [Lb / 2, p.y, p.z], .025, .09, tm(j(.82, 1.05)), dd);
     for (const s of [-1, 1]) bolt(p.clone().setX(s * xl).addScaledVector(nf, .0125), nf);
    }
    return Lb * .5;
   },
   'split-rail fence'() {
    const Ls = j(2.6, 3.2), nr = r() < .5 ? 2 : 3;
-   for (const s of [-1, 1]) { const x = s * Ls / 2, rp = j(.065, .085), t = new V3(x + j(-.05, .05), j(1.05, 1.3), j(-.05, .05)); limb('wood', new V3(x, -.15, 0), t, (v, a) => rp * (1 + .1 * n3(Math.cos(a) * 2, Math.sin(a) * 2, v * 4 + x)) * (v > .99 ? .55 : 1), wc(GW, .85, 1), { nu: 9, nv: 4, sn: 1 }); capP(rp * .6, snow * .05, t); drift(x, 0, .3, rp); }
+   for (const s of [-1, 1]) { const x = s * Ls / 2, rp = j(.065, .085), t = new V3(x + j(-.05, .05), j(1.05, 1.3), j(-.05, .05)); limb('wood', new V3(x, -.15, 0), t, (v, a) => rp * (1 + .1 * n3(Math.cos(a) * 2, Math.sin(a) * 2, v * 4 + x)) * (v > .99 ? .55 : 1), wc(GW, .85, 1), { nu: 9, nv: 4, sn: 1, bow: new V3(hh(x, 6) * .06 - .03, 0, hh(x, 7) * .06 - .03) }); capP(rp * .6, snow * .05, t); drift(x, 0, .3, rp); }
    for (let i = 0; i < nr; i++) {
-    const y = .38 + i * .55 / (nr - 1) + j(-.04, .04), rr = j(.055, .075), poly = [0, 1, 2, 3, 4].map(k => { const a = Math.PI + k * Math.PI / 4; return [rr * Math.sin(a) * .8, rr * Math.cos(a)]; }), m = T(j(-.05, .05), y, j(-.03, .03), j(-.03, .03), j(-.15, .15), j(-.02, .02));
-    prism('wood', poly, Ls + j(.25, .4), wc(GW, j(.8, 1.1)), m, 'wood', wc(GW, .7), (a, b) => Math.hypot(a, b) > rr * .5); if (snow > .02) pil(Ls + .2, rr * 1.7, snow * j(.025, .045), m, 3);
+    const y = .38 + i * .55 / (nr - 1) + j(-.04, .04), rr = j(.055, .075), m = T(j(-.05, .05), y, j(-.03, .03), j(-.03, .03), j(-.15, .15), j(-.02, .02));
+    const rl = Ls + j(.25, .4)
+    const rc = wc(GW, j(.8, 1.1))
+    wc(GW, .7)
+    wbm('wood', [-rl / 2, 0, 0], [rl / 2, 0, 0], rr * 1.5, rr * 1.9, rc, Y, 1, m, 3.2)
+    if (snow > .02) pil(Ls + .2, rr * 1.7, snow * j(.025, .045), m, 3, .12, { nz: .5, bare: .35 });
    }
    return Ls * .5;
   },
   'wire fence'() {
    const Ls = j(3.5, 5), hw = [.25, .5, .75, 1].slice(r() < .5 ? 0 : 1), barb = r() < .6, P = [], rust = [.22, .17, .13];
-   for (let i = 0; i < 3; i++) { const x = (i / 2 - .5) * Ls, rp = j(.045, .06), b = new V3(x, -.15, 0), t = new V3(x + j(-.06, .06), j(1.1, 1.3), j(-.05, .05)); limb('wood', b, t, (v, a) => rp * (1 + .12 * n3(Math.cos(a) * 2, Math.sin(a) * 2, v * 5 + i)) * (v > .99 ? .6 : 1), wc([.3, .27, .23], 1, 1), { nu: 8, nv: 4, sn: 1 }); P.push([b, t, rp]); capP(rp * .8, snow * .05, t); drift(x, 0, .25, rp); }
+   for (let i = 0; i < 3; i++) { const x = (i / 2 - .5) * Ls, rp = j(.045, .06), b = new V3(x, -.15, 0), t = new V3(x + j(-.06, .06), j(1.1, 1.3), j(-.05, .05)); limb('wood', b, t, (v, a) => rp * (1 + .12 * n3(Math.cos(a) * 2, Math.sin(a) * 2, v * 5 + i)) * (v > .99 ? .6 : 1), wc([.3, .27, .23], 1, 1), { nu: 8, nv: 4, sn: 1, bow: new V3(hh(x, 6) * .05 - .025, 0, hh(x, 7) * .05 - .025) }); P.push([b, t, rp]); capP(rp * .8, snow * .05, t); drift(x, 0, .25, rp); }
    const at = (i, h) => { const [b, t, rp] = P[i]; return b.clone().lerp(t, (h + .15) / (t.y + .15)).add(new V3(0, 0, rp)); };
    for (const h of hw) for (let i = 0; i < 2; i++) {
     const a = at(i, h), b = at(i + 1, h), sg = j(.01, .04); limb('metal', a, b, () => .0019, rust, { nu: 3, nv: 8, bow: new V3(0, -sg, 0) });
@@ -485,15 +546,15 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
    for (let y = sk + rl, i = 0; y < Hw; y += rl * .95, i++) { // log walls, front/back and side courses half a log apart so the corners interlock
     const sd = i % 2, o = .22, rr = rl * j(.9, 1.1), rf = (v, q) => rr * (1 + .05 * n3(Math.cos(q) * 2, Math.sin(q) * 2, v * 3 + y * 7 + sd));
     for (const s of [-1, 1]) {
-     const lb = limb('log', sd ? new V3(s * W / 2, y, -D / 2 - o) : new V3(-W / 2 - o, y, s * D / 2), sd ? new V3(s * W / 2, y, D / 2 + o) : new V3(W / 2 + o, y, s * D / 2), rf, wc(lt, j(.8, 1.1), sd ? 2 : 0), { nu: 10, nv: 2, sn: .4, tex: 2 });
+     const lb = limb('log', sd ? new V3(s * W / 2, y, -D / 2 - o) : new V3(-W / 2 - o, y, s * D / 2), sd ? new V3(s * W / 2, y, D / 2 + o) : new V3(W / 2 + o, y, s * D / 2), rf, wc(lt, j(.8, 1.1), sd ? 2 : 0), { nu: 10, nv: 3, sn: .4, tex: 2, bow: new V3(0, (hh(y * 91, s + 2 * sd) - .5) * .02, (hh(y * 57, s + 3 * sd) - .5) * .025) });
      for (const e of [0, 1]) disc('end', lb, e, rf, (a, q) => -.006 * q * q, endF(lb.at(e), lb.d, rr), 10);
     }
    }
-   for (const s of [-1, 1]) for (let z = -D / 2 + .07; z < D / 2; z += .14) bm('plank', [s * W / 2, Hw - .1, z], [s * W / 2, Hw + (Hr - Hw) * (1 - Math.abs(z) / (D / 2 + .05)), z], .14, .03, wc([.95, .92, .88], j(.85, 1.1)));
+   for (const s of [-1, 1]) for (let z = -D / 2 + .07; z < D / 2; z += .14) wbm('plank', [s * W / 2, Hw - .1, z + (hh(z * 31, s) - .5) * .012], [s * W / 2 + (hh(z * 17, s) - .5) * .015, Hw + (Hr - Hw) * (1 - Math.abs(z) / (D / 2 + .05)) - hh(z * 13, s + 5) * .05, z], .125 + .012 * hh(z * 23, s), .03, wc([.95, .92, .88], j(.85, 1.1)));
    roof(W + .6, D / 2 / Math.cos(pitch) + .4, new V3(0, Hr + .06, 0), pitch, .05, wc([.82, .8, .78]), snow * j(.16, .3));
    bm('plank', [-W / 2 - .3, Hr + .1, 0], [W / 2 + .3, Hr + .1, 0], .1, .05, wc([.8, .78, .75]));
    const dx = j(-.25, .25) * W, zf = D / 2 + rl + .015, dh = j(1.5, 1.7), dc = [1, .93, .85];
-   for (let x = -.3; x < .36; x += .12) bm('plank', [dx + x, sk, zf], [dx + x, sk + dh, zf], .03, .115, wc(dc, j(.8, 1.1)));
+   for (let x = -.3; x < .36; x += .12) wbm('plank', [dx + x, sk, zf], [dx + x + (hh(x * 29, 1) - .5) * .012, sk + dh - hh(x * 19, 2) * .04, zf], .03, .105 + .012 * hh(x * 11, 3), wc(dc, j(.8, 1.1)));
    for (const y of [.35, dh - .3]) bm('plank', [dx - .36, sk + y, zf + .025], [dx + .36, sk + y, zf + .025], .025, .1, wc(dc));
    bm('plank', [dx - .3, sk + .4, zf + .025], [dx + .3, sk + dh - .35, zf + .025], .025, .09, wc(dc));
    bm('metal', [dx + .28, sk + .9, zf + .045], [dx + .28, sk + 1, zf + .045], .02, .02, IRON);
