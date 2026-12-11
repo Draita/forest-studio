@@ -1,0 +1,36 @@
+<!doctype html>
+<!-- Auto render + export: /tools/audit/shot.html?scene=Fog%20Grove&spp=20 (scene = preset or audit part; several with |).
+     Needs tools/audit/server.py on 8793 (shot.py starts it); images land in <out_dir>/shots/. -->
+<meta charset="utf-8" />
+<title>Forest Studio shot</title>
+<style>
+ body { margin: 0; background: #111; color: #ccc; font: 13px sans-serif; }
+ iframe { width: 1200px; height: 900px; border: 0; display: block; }
+ #s { padding: 6px 10px; }
+</style>
+<div id="s">loading…</div>
+<iframe id="f" src="/#dev"></iframe>
+<script type="module">
+ const q = new URLSearchParams(location.search),
+  scenes = (q.get('scene') ?? 'Fog Grove').split('|'),
+  spp = +(q.get('spp') ?? 20),
+  f = document.getElementById('f'),
+  s = document.getElementById('s'),
+  sleep = ms => new Promise(r => setTimeout(r, ms));
+ /* the iframe may load before this module runs: poll instead of onload */
+ while (!f.contentWindow.fs?.setMode) await sleep(200);
+ await sleep(3000);
+ const A = await f.contentWindow.eval("import('/tools/audit/capture.js')"),
+  out = [];
+ for (const sc of scenes) {
+  s.textContent = `rendering ${sc} at ${spp} spp…`;
+  try {
+   out.push(await A.shot(sc, spp));
+  } catch (e) {
+   out.push('ERR ' + sc + ': ' + e.message);
+  }
+ }
+ await fetch('http://localhost:8793/shots/_done.txt', { method: 'POST', body: out.join('\n') });
+ s.textContent = 'done: ' + out.join(', ');
+ document.title = 'DONE';
+</script>
