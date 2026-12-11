@@ -118,7 +118,7 @@ function river(T, H, rnd) {
  let hm = 1e9, wm = 0; const lakeEnd = lk && Math.hypot(X[L - 1] - T.lakeX, Z[L - 1] - T.lakeZ) < T.lakeR * 1.5;
  for (let i = 0; i < L; i++) {
   let s = 0, c = 0; for (let o = -25; o <= 25; o++) { const j = i + o; if (j >= 0 && j < L) { s += raw[j]; c++; } } hm = Math.min(hm - .003, s / c);
-  w[i] = cl(W * (.85 + .3 * (.5 + .5 * n2(i / 60, 21))) * (.85 + .3 * i / L), 3.5, 15); wm = Math.max(wm, w[i]);
+  w[i] = cl(W * (.85 + .3 * (.5 + .5 * n2(i / 60, 21))) * (.85 + .3 * i / L) * (1 + .1 * n2(i / 11, 51) + .05 * n2(i / 3.5, 52)), 3.5, 15); /* + ragged width, so the banks are never parallel */ wm = Math.max(wm, w[i]);
   bed[i] = hm - (1.2 + .6 * (.5 + .5 * n2(i / 40, 41))) * (lakeEnd ? sstep(0, 12, L - 1 - i) : 1); }
  return { x: X, z: Z, tx, tz, w, bed, n: L, river: true, open: !T.riverIce, ex: Math.max(0, wm / 2 - 1.5) };
 }
@@ -219,13 +219,18 @@ function rvTex(THREE, n2, L, ae, rocks) {
     sh = Math.exp(-bd / 0.9) * (0.35 + 0.3 * n2(s / 5, 3)),
     sn = sstep(sw - 0.25, sw - 0.6, bd) * (0.92 - 0.25 * sstep(0.3, 0.8, n2(s * 1.3, bd * 3))) * (1 - fz * 0.55 * sstep(0.1, 0.5, n2(s / 3, x / 1.2 + 4))),
     amp = (0.35 + 0.65 * sstep(0.2, 1.8, bd - sw)) * (1 + 1.6 * rif) * (1 - 0.7 * calm),
-    rp = n2(s / 2.2, x / 0.35) * 0.5 + n2(s / 0.9 + 17, x / 0.15) * 0.25 + n2(s / 6, x / 0.8) * 0.25,
+    wx = x + 0.45 * n2(s / 7 + 5, x / 1.6) + 0.12 * n2(s / 1.8, x / 0.5),
+    ws = s + 0.6 * n2(s / 3.3 + 9, x / 0.9),
+    rp = n2(ws / 2.2, wx / 0.35) * 0.35 + n2(ws / 0.9 + 17, wx / 0.15) * 0.2 + n2(ws / 6, wx / 0.8) * 0.2 + n2(ws / 14 + 3, wx / 2.2) * 0.3 + n2(ws / 0.45 + 31, wx / 0.09) * 0.12,
+    dp = sstep(0.3, 2.2, bd - sw),
     ti = n2(s * 2, x * 3) * 6,
     g = n2(s * 6, x * 12) * 3,
     k = sh * 0.6 * (1 - m);
-   let R = 11 + 5 * rp * amp + 15 * wk,
-    G = 19 + 5 * rp * amp + 18 * wk,
-    B = 23 + 5 * rp * amp + 20 * wk;
+   const dk = 1 - 0.4 * dp,
+    rr = 8 * rp * amp;
+   let R = (11 + rr) * dk + 15 * wk,
+    G = (19 + rr) * dk + 18 * wk,
+    B = (23 + rr) * dk + 20 * wk;
    R += (44 - R) * k;
    G += (46 - G) * k;
    B += (40 - B) * k;
@@ -248,7 +253,7 @@ function rvTex(THREE, n2, L, ae, rocks) {
    ro += (0.2 - ro) * rim * 0.6;
    ir.data[o + 1] = ro * 255;
    ir.data[o + 3] = 255;
-   HI[p] = m * (0.05 + 0.02 * n2(s * 3, x * 5) + sn * 0.015 * n2(s * 9, x * 18)) + (1 - m) * (rp * 0.008 * amp + wk * 0.015) - rim * 0.01;
+   HI[p] = m * (0.05 + 0.02 * n2(s * 3, x * 5) + sn * 0.015 * n2(s * 9, x * 18)) + (1 - m) * (rp * 0.014 * amp + wk * 0.015) - rim * 0.01;
   }
  }
  for (let j = 0; j < Hh; j++)
@@ -362,10 +367,26 @@ export const GT = {
    const L = s.n, FAR = [1.3, 2.4, 4.2, 5.4, 6.6, 7.6, 8.6].map(o => o + s.ex), M = 1 + 2 * (6 + FAR.length), P = new Float32Array(L * M * 3), C = new Float32Array(L * M * 3), U = new Float32Array(L * M * 2), I = new Uint32Array((L - 1) * (M - 1) * 6);
    for (let i = 0; i < L; i++) {
     const nx = -s.tz[i], nz = s.tx[i], a = s.w[i] / 2, bed = s.bed[i], at = (o, sg) => [s.x[i] + nx * o * sg, s.z[i] + nz * o * sg];
-    const side = sg => { const [tx, tz] = at(a + 2.6, sg), top = Math.max(H(tx, tz), bed + .3), rows = [[a * .5, bed + .02, 0], [a + .1, bed + .04, 1], [a + .38, bed + .5 * (top - bed), 1], [a - .12, top - .1, 1], [a + .12, top + .04, 0], [a + .55, top + .075, 0]]; // bed, toe, undercut wall, cornice tip (overhangs the ice edge), roll, crest
-     for (const o of FAR) { const [x, z] = at(o, sg), g = Hg(x, z), f = H(x, z); rows.push([o, g + (f - g) * (1 - sstep(4 + s.ex, 8.6 + s.ex, o)) + .01, 0]); } return rows; };
+    const side = sg => {
+     /* ragged bank: the edge wanders in and out, mostly inward so the snow lip overhangs the water */
+     const bn = n2(i / 9, sg * 7.3 + 2) * .5 + n2(i / 2.7, sg * 3.1 + 4) * .2,
+      ab = a + (bn - .35) * .4,
+      lip = .12 + .22 * (.5 + .5 * n2(i / 6, sg * 5.1 + 8)),
+      sl = .3 + .2 * (.5 + .5 * n2(i / 8, sg * 4.4 + 1)),
+      [tx, tz] = at(a + 2.6, sg),
+      top = Math.max(H(tx, tz), bed + .3) + .1 * n2(i / 5, sg * 2.3 + 6),
+      rows = [[a * .5, bed + .02, 0], [ab + .1, bed + .04, 1], [ab + sl, bed + .5 * (top - bed), 1], [ab - lip, top - .1, 1], [ab + .12, top + .04, 0], [ab + .55, top + .075, 0]]; /* bed, toe, undercut wall, cornice tip (overhangs the water edge), roll, crest */
+     for (const o of FAR) {
+      const [x, z] = at(o, sg),
+       g = Hg(x, z),
+       f = H(x, z),
+       fl = 1 - sstep(4 + s.ex, 8.6 + s.ex, o);
+      rows.push([o, g + (f - g) * fl + .01 + .07 * n2(x / 2.3, z / 2.3) * fl, 0]);
+     }
+     return rows;
+    };
     const R = side(-1).reverse().map(([o, y, t]) => [-o, y, t]).concat([[0, bed, 1]], side(1));
-    R.forEach(([o, y, t], j) => { const [x, z] = at(o, 1), q = (i * M + j) * 3, hh = y - bed, kk = sstep(.08, .3, hh), ps = sstep(.1, .5, n2(i / 6, o * .7 + 9) + .25 * n2(i / 1.7, o * 2)), col = t ? [.1, .085, .07].map((v, d) => v + kk * [.13, .08, .06][d] + (([.5, .56, .66][d] - v - kk * [.13, .08, .06][d]) * ps * kk * .8)) : tCol(x, z, y); P.set([x, y, z], q); C.set(col, q); U.set([.5 + x / 900, .5 - z / 900], (i * M + j) * 2); });
+    R.forEach(([o, y, t], j) => { const [x, z] = at(o, 1), q = (i * M + j) * 3, hh = y - bed, kk = sstep(.08, .3, hh), ps = sstep(.1, .5, n2(i / 6, o * .7 + 9) + .25 * n2(i / 1.7, o * 2)), col0 = t ? [.1, .085, .07].map((v, d) => v + kk * [.13, .08, .06][d] + (([.5, .56, .66][d] - v - kk * [.13, .08, .06][d]) * ps * kk * .8)) : tCol(x, z, y), wet = t ? (1 - sstep(.12, .42, Math.abs(hh - .75))) * (.55 + .45 * n2(i / 3, o * .5 + 3)) * .8 : 0, col = col0.map(v => v + (.04 - v) * wet); P.set([x, y, z], q); C.set(col, q); U.set([.5 + x / 900, .5 - z / 900], (i * M + j) * 2); });
    }
    for (let i = 0, n = 0; i < L - 1; i++) for (let j = 0; j < M - 1; j++) { const A = i * M + j, B = (i + 1) * M + j; I.set([A, A + 1, B, B, A + 1, B + 1], n); n += 6; }
    const g = new TH.BufferGeometry(); g.setAttribute('position', new TH.BufferAttribute(P, 3)); g.setAttribute('color', new TH.BufferAttribute(C, 3)); g.setAttribute('uv', new TH.BufferAttribute(U, 2)); g.setIndex(new TH.BufferAttribute(I, 1)); g.computeVertexNormals();
