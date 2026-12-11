@@ -328,14 +328,9 @@ export function buildPockets() {
    z = cp.z + Math.cos(an) * dd;
   if (W.every(w => Math.hypot(w.x - x, w.z - z) > w.R + R)) W.push({ x, z, a, R });
  }
- for (const { x, z, a } of W) {
+ const mkW = (x, z, a, b, c, o, k, rot) => {
   const g = new THREE.IcosahedronGeometry(1, 2),
-   P = g.attributes.position,
-   b = a * (0.3 + r() * 0.25),
-   c = 0.5 + r() * Math.min(2.2, a * 0.2),
-   ph = r() * 6.283,
-   o = r() * 99,
-   k = 1.8 + r() * 3.6; // patchier: denser banks, thinner slab between
+   P = g.attributes.position;
   for (let i = 0; i < P.count; i++) {
    const vx = P.getX(i),
     vy = P.getY(i),
@@ -347,7 +342,7 @@ export function buildPockets() {
   w.userData.raster = w.material;
   w.userData.trace = new FogVolumeMaterial();
   w.position.set(x, H(x, z) + c * 0.3, z);
-  w.rotation.y = r() * 6.283;
+  w.rotation.y = rot;
   for (const m of [w.userData.raster, w.userData.trace]) {
    m.density = f.density * k;
    m.color.set(f.color);
@@ -359,6 +354,33 @@ export function buildPockets() {
   w.userData.hy = H(x, z);
   fogHF(w);
   pockets.add(w);
+ };
+ for (const { x, z, a } of W) {
+  const b = a * (0.3 + r() * 0.25),
+   c = 0.5 + r() * Math.min(2.2, a * 0.2),
+   ph = r() * 6.283,
+   o = r() * 99,
+   k = 1.8 + r() * 3.6; // patchier: denser banks, thinner slab between
+  mkW(x, z, a, b, c, o, k, r() * 6.283);
+ }
+ // depth layering (own hash RNG, no r() draws): the slab is thin near the viewer so close trunks keep contrast; many more small/medium pockets between the trunks (8-125 m, non-overlapping with every other wisp so the tracer's
+ // 4-volume stack never overflows) with a wide density range (some near-clear, some banks) and denser the farther out, so far trunks fade while near ones stay dark. Count 2x the pockets slider on top of the base wisps
+ const hr = (i, j) => {
+  const v = Math.sin(i * 127.1 + j * 311.7 + S.terrain.seed * 17.3) * 43758.5453;
+  return v - Math.floor(v);
+ };
+ for (let t = 0, n = 0; n < 2 * (f.pockets ?? 0) && t < 1500; t++) {
+  const a = 3 + hr(t, 1) ** 1.5 * 9,
+   R = a * 1.6,
+   dd = 8 + hr(t, 2) ** 1.3 * 117,
+   an = Math.atan2(cd.x, cd.z) + (hr(t, 3) - 0.5) * 1.8,
+   x = cp.x + Math.sin(an) * dd,
+   z = cp.z + Math.cos(an) * dd;
+  if (!W.every(w => Math.hypot(w.x - x, w.z - z) > w.R + R)) continue;
+  W.push({ x, z, a, R });
+  n++;
+  const k = (0.4 + hr(t, 4) ** 1.4 * 5) * (0.5 + dd / 60); // far pockets denser: near field stays crisp, distance fades
+  mkW(x, z, a, a * (0.35 + hr(t, 5) * 0.4), 0.8 + hr(t, 6) * Math.min(3.5, a * 0.45), hr(t, 7) * 99, k, hr(t, 8) * 6.283);
  }
  // distant fog banks (their near end 160 m+ out, up to 1.4 km: past the wisps so the tracer's 4-volume stack never overflows): long flat lenses lying low along the far land, thicker in
  // the valleys, so ridges behind each other separate into layers of haze instead of one even fade. Same height falloff as the main layer, so they thin upward too
@@ -442,7 +464,7 @@ export const applyFog = () => {
  b.scale.set(D, y1 - y0, D);
  b.position.y = (y0 + y1) / 2; // 2.8 km radius: past the far hills (.5-2.5 km), so farther ridges fade more, like the editor's distance fog
  for (const m of [b.userData.raster, b.userData.trace]) {
-  m.density = fogD0 * (pk ? 0.42 / 0.65 : 1);
+  m.density = fogD0 * (pk ? 0.3 / 0.65 : 1);
   m.color.set(f.color);
   m.scatterAnisotropy = fogAn(f.aniso);
  }
