@@ -1,0 +1,33 @@
+<!doctype html>
+<!-- Live vs Render audit page: /tools/live-audit/page.html?round=1&scenes=Fog%20Grove|Hill%20Line&spp=64&pt=1. run.py starts it. -->
+<meta charset="utf-8" />
+<title>Live audit</title>
+<style>
+ body { margin: 0; background: #111; color: #ccc; font: 13px sans-serif; }
+ iframe { width: 2000px; height: 1300px; border: 0; display: block; }
+</style>
+<div id="s">loading…</div>
+<iframe id="f" src="/#dev"></iframe>
+<script type="module">
+ const q = new URLSearchParams(location.search);
+ const f = document.getElementById('f');
+ const s = document.getElementById('s');
+ const sleep = ms => new Promise(r => setTimeout(r, ms));
+ while (!f.contentWindow.fs?.setLq) await sleep(200);
+ await sleep(3000);
+ const A = await f.contentWindow.eval("import('/tools/live-audit/capture.js')");
+ let out;
+ try {
+  /* variants: name=js pairs split by ';;' -- each runs its js in the app, then captures into <round>/<name> */
+  const V = q.get('vars') ? q.get('vars').split(';;').map(v => [v.slice(0, v.indexOf('=')), v.slice(v.indexOf('=') + 1)]) : [['', '']];
+  out = [];
+  for (const [n, js] of V) {
+   f.contentWindow.__var = js; /* capture.js runs it after the scene and Live are up */
+   out.push(...(await A.run(n ? q.get('round') + '/' + n : q.get('round'), q.get('scenes').split('|'), +(q.get('spp') ?? 64), q.get('pt') !== '0', +(q.get('settle') ?? 40))));
+  }
+ } catch (e) {
+  out = ['ERR ' + e.message + '\n' + e.stack];
+ }
+ await fetch('http://localhost:8794/_done.txt', { method: 'POST', body: out.join('\n') });
+ s.textContent = 'done';
+</script>
