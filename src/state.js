@@ -98,7 +98,8 @@ export const OLIM = {
   building: { floors: [0, 5], pitch: [0, 80], party: [0, 15] },
   trail: { stride: [0.3, 1], wander: [0, 0.6] },
   birds: { count: [1, 300], spread: [2, 300], alt: [5, 300], t: [0, 300], follow: [0, 1], pace: [0.5, 2] },
-  fence: { height: [0.6, 2], spacing: [1.5, 6] }
+  fence: { height: [0.6, 2], spacing: [1.5, 6] },
+  town: { radius: [30, 400], cells: [6, 300], gates: [1, 8], lanes: [0, 1], streetW: [3, 12] }
  },
  OCH = { trees: { bark: [0.25], leaf: [0.35] }, scatter: { color: [0.25] }, trail: { color: [0.12] } };
 const tame = (hex, c, h0 = 0, h1 = 360, c2 = c) => {

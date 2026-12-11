@@ -910,5 +910,10 @@ export const SCENES = {
   s: { sky: { top: '#2b3a58', bottom: '#d9a27c', exponent: 1.2, intensity: 0.55 }, sun: { elev: 3, azim: 250, intensity: 0.12, color: '#ff9f6a' }, fog: { density: 0.014, color: '#8a8fa6', glow: 1.2, pockets: 4 }, render: { exposure: 2.2 }, cam: { focal: 35, aspect: '4:5' } },
   cam: [-18, 1.7, 14, 0, 2.6, -8],
   objs: [['streets', { era: 'old', layout: 'cross', seed: 4, snow: 0.8, lamps: true, furniture: true, light: true, houses: true }, [0, 0, 0], 0]]
- }
+ },
+ 'Snowy old town': {
+  s: { fog: { density: 0.006 } },
+  cam: [0, 1.7, 150, 0, 6, 0],
+  objs: [['town', { seed: 3, radius: 160, cells: 110, wall: true, gates: 4 }, [0, 0, 0], 0]]
+ } // a walled medieval town on flat snow (town layer, graph town-old.json); walk in through a gate
 };
