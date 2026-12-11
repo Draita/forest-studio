@@ -32,7 +32,7 @@ py tools/audit/shot.py --round 2 --spp 64 --out <dir> river lake
    py tools/audit/batch.py <batch_dir> <key.json> <dir>/2/river/*.png assets/local/refs/river_*.jpg
    ```
    Keep `key.json` outside `<batch_dir>`.
-2. Start 3 fresh Sonnet agents, each with no project context, with the same prompt: "Some images in <batch_dir> are real photos and some are CGI renders. For each say REAL or FAKE, confidence 0-100, and if FAKE list the concrete visual tells (what, where in frame)."
+2. Token-lean gating: first ONE fresh Haiku auditor (images at 800 px, views close/mid/held1 only). Only if it says REAL for every render, run 3 fresh Sonnet auditors on all 5 views (then the Opus final judge). Passed parts are not re-audited until the whole-scene check. Each auditor has no project context and gets the same prompt: "Some images in <batch_dir> are real photos and some are CGI renders. For each say REAL or FAKE, confidence 0-100, and if FAKE list the concrete visual tells (what, where in frame)."
 3. Score against `key.json`. A render counts as REAL only at confidence ≥ 80. A part passes when all 3 auditors call every view REAL. Throw out an audit that calls more than 1 in 4 real photos FAKE, and run it again.
 4. Rank the FAKE tells by how many auditors named them. Give the top 1-3 to a fixer agent that owns only that part's files, works in its own worktree, and runs `py tools/claude_pipeline.py local`. Merge into the `realism` branch, then do the next round.
 - New randomness in fixes must not shift existing seeds: use a hash or a separate RNG, never extra `r()` draws.
