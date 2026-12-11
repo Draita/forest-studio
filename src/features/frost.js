@@ -1,5 +1,5 @@
 import { sstep } from '../lib/util.js';
-import { frostTints, iceLife, frostPT } from '../gen/frost.js';
+import { frostTints, iceLife, icicleMesh, frostPT } from '../gen/frost.js';
 import { S, LIM } from '../state.js';
 import { pcam, objs } from '../view.js';
 import { Ht } from '../terrainField.js';
@@ -21,6 +21,12 @@ export function frostLife() {
   const m = iceLife({ objs, cam: pcam.position, Ht, wet, amt: Math.min(1, a.ri * sn * 1.6), seed: S.terrain.seed * 53 + (S.nature.reroll | 0) });
   m && LIFE.add(m);
  }
+}
+// rime tint and icicles from ground.frostPlace outputs (tint { k }, icicles { pts }); the sink calls this
+export function frostPlaced({ tint, icicles }) {
+ frostTints(objs, tint.k);
+ const m = icicleMesh(icicles.pts);
+ m && LIFE.add(m);
 }
 // registry entry (src/features.js): defaults, limits and GUI rows per state section, the LIFE builder, the path-tracer switch
 export default {

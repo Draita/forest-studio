@@ -4,7 +4,7 @@
  * buildWorld(oldS = {}, opts = {}) -> graph JSON   the default world graph with every slider of S.terrain, S.sky, S.sun, S.fog, S.snowfall, S.nature and KIND.trees.p
  *                                                  set from oldS / opts (missing values = today's defaults, copied below from state.js DEF() and features/*.js)
  * migrateState(oldS, opts) = buildWorld            every saved state and built-in preset becomes a graph this way
- * buildWorldFine(oldS, opts) = buildWorld(oldS, { ...opts, fine: true })   the same world with the fine nodes of terrain / water / atmosphere / env instead of the legacy.* wrappers (same exposed sliders)
+ * buildWorldFine(oldS, opts) = buildWorld(oldS, { ...opts, fine: true })   the same world with the fine nodes of terrain / water / atmosphere / env / ground (floor, tracks, wells, frost, wind plaster) instead of the legacy.* wrappers (same exposed sliders)
  * opts: { fine: true (see above), trees: KIND.trees.p overrides, objs: [[kind, p, pos, rotY, scale, name], ...] (scene objects; every 'trees' entry becomes a tree node; every species gets its group, see below), forest: { seed, ...FOREST_OPT options } (adds the legacy.forest options) }
  *
  * Wiring (socket names are the contract with the legacy.terrain / erosion / water / fog / snowfall / sky wrappers):
@@ -187,27 +187,40 @@ export function buildWorld(oldS = {}, opts = {}) {
   layerGroup(id, trees[n - 1][5] || p.name || id, p, 260 + 400 * n);
  }
 
- node('floor', 'legacy.floor', { floor: nat.floor }, 780, 740);
- node('tracks', 'legacy.tracks', pickKeys(nat, ['tracks', 'trackN']), 780, 860);
- node('wells', 'legacy.wells', pickKeys(nat, ['under', 'underAmt']), 780, 980);
+ const G = fine ? { floor: 'ground.floor', tracks: 'ground.trackPlan', wells: 'ground.wellPlan', frost: 'ground.frost', windPlaster: 'ground.windPlaster' } : {};
+ const gt = (k, t) => G[k] || t;
+ node('floor', gt('floor', 'legacy.floor'), { floor: nat.floor }, 780, 740);
+ node('tracks', gt('tracks', 'legacy.tracks'), pickKeys(nat, ['tracks', 'trackN']), 780, 860);
+ node('wells', gt('wells', 'legacy.wells'), pickKeys(nat, ['under', 'underAmt']), 780, 980);
  node('plants', 'legacy.plants', pickKeys(nat, ['plants', 'plantAmt']), 780, 1100);
  node('weather', fine ? 'atmosphere.weather' : 'legacy.weather', pickKeys(snow, ['blow', 'drift', 'gust']), 780, 1220);
- node('frost', 'legacy.frost', pickKeys(nat, ['rime']), 780, 1340);
+ node('frost', gt('frost', 'legacy.frost'), pickKeys(nat, ['rime']), 780, 1340);
  expose('floor', ['floor']);
  expose('tracks', ['tracks', 'trackN']);
  expose('wells', ['under', 'underAmt']);
  expose('plants', ['plants', 'plantAmt']);
  expose('weather', ['blow', 'drift', 'gust']);
  expose('frost', ['rime']);
- if (opts.forest) for (const f of ['floor', 'tracks', 'wells', 'plants']) link('forest', 'scene', f, 'stands');
+ if (fine) {
+  /* fine ground: forest.stands turns the forest scene into the stand rows the placement nodes read; they output matrices / quads / points, the sinks only build meshes */
+  node('stands', 'forest.stands', {}, 520, 740);
+  node('floorPlace', 'ground.floorPlace', {}, 1040, 740);
+  node('trackQuads', 'ground.trackQuads', {}, 1040, 860);
+  node('frostPlace', 'ground.frostPlace', {}, 1040, 1340);
+  if (opts.forest) link('forest', 'scene', 'stands', 'scene');
+  for (const f of ['floor', 'tracks', 'wells', 'frost', 'floorPlace', 'trackQuads', 'frostPlace', 'windPlaster']) link('stands', 'stands', f, 'stands');
+  if (opts.forest) link('forest', 'scene', 'plants', 'stands');
+ } else if (opts.forest) for (const f of ['floor', 'tracks', 'wells', 'plants']) link('forest', 'scene', f, 'stands');
 
  node('life', 'legacy.life', pickKeys(nat, ['amount', 'reroll']), 1040, 1000);
  expose('life', ['amount', 'reroll']);
  for (const f of ['floor', 'tracks', 'wells', 'plants', 'weather', 'frost']) link(f, 'feature', 'life', f);
- node('windPlaster', 'legacy.windPlaster', pickKeys(nat, ['wind', 'windAmt']), 1300, 1000);
+ node('windPlaster', gt('windPlaster', 'legacy.windPlaster'), pickKeys(nat, ['wind', 'windAmt']), 1300, 1000);
  expose('windPlaster', ['wind', 'windAmt']);
  link('life', 'life', 'windPlaster', 'life');
  link('fog', 'fog', 'windPlaster', 'fog');
+ if (fine) for (const f of ['floorPlace', 'trackQuads', 'frostPlace']) link('life', 'life', f, 'life');
+ if (fine) link('fog', 'fog', 'frostPlace', 'fog');
 
  return { version: GRAPH_VERSION, seed: terrain.seed | 0, nodes: nodes.sort((a, b) => (a.id < b.id ? -1 : 1)), links, groups, exposed };
 }
