@@ -258,7 +258,7 @@ export function growConifer(H, r, twigs, wk = 0, snl = 0, br = 1) { // br: branc
   const p0 = at(y), Lk = stub ? Math.min(L, .05 + .2 * hash2(y * 7.3, az * 3.1)) : L, n = Math.max(3, Math.round(L / .28)), ld = dead ? 0 : snl * Math.min(1, L / (H * .15)) * (1 - .6 * u) * (.4 + 1.2 * hash2(y * 13.7, az * 5.3)), /* uneven load: some boughs bowed under it, some shed it */ sl = Lk / n, pts = [p0], pts0 = ld ? [p0] : pts, g00 = (-.03 - .09 * (1 - u)) * droop * j(.6, 1.4) * Math.min(1.6, .6 + L / (H * .2)) * (1 + .6 * sstep(.08, .24, L / H)), g0 = g00 - .05 * ld, e1 = el - ld * .3, dv = e => [Math.cos(e) * Math.cos(az), Math.sin(e), Math.cos(e) * Math.sin(az)]; let dd = dv(e1), dd0 = dv(el); // ld: snow load presses the bough; pts0 = the same walk unloaded, which sets the counts below so the seed keeps its tree
   for (let k = 0; k < n; k++) { const tm = 1 - .5 * (k + 1) / n, rv = [j(-1, 1), j(-1, 1) * .45, j(-1, 1)], w = k && r() < .5 && [j(-1, 1), j(-1, 1), j(-1, 1)], st = (d, g, P) => { d = nrm3(add3(add3(d.map(x => x * tm), nrm3(add3(d, rv, .22)), 1 - tm), Y, g * (1 - k / n) + (.12 * u + .07) * (k / n) ** 2)); if (w) d = nrm3(add3(d, w, .12)); const q = add3(P[k], d, sl); if (q[1] < .07) { q[1] = .07; d = nrm3([d[0], Math.max(0, d[1]), d[2]]); } P.push(q); return d; };
    dd = st(dd, g0, pts); if (ld) dd0 = st(dd0, g00, pts0); }
-  const rb = dead ? Math.min(tr(y) * .3, .012 + L * .07) : Math.min(tr(y) * .2, .003 + L * .016), rr = pts.map((_, k) => stub ? rb * (.5 + .25 * hash2(y * 2.9, az)) * (1 - .3 * k / n) * (k ? 1 : 1.4) + rt : rb * ((1 - k / n) * .9 + .1) ** 1.8 * (k ? 1 : 1.5) + rt); /* stubs: thin, blunt-ended, not tapered cones */ // excurrent: side branches ~.2 of the trunk there, fast taper, collar at the base
+  const rb = dead ? Math.min(tr(y) * .3, .012 + L * .07) : Math.min(tr(y) * .2, .003 + L * .016), rr = pts.map((_, k) => stub ? rb * (.35 + .2 * hash2(y * 2.9, az)) * (1 - .55 * k / n) * (k ? 1 : 1.4) + rt : rb * ((1 - k / n) * .9 + .1) ** 1.8 * (k ? 1 : 1.5) + rt); /* stubs: thin, narrowing to a snapped end, not thick flat-cut posts */ // excurrent: side branches ~.2 of the trunk there, fast taper, collar at the base
   BR.push({ pts, rr, lv: 1, dead, brk: dead || bk }); // radius from reverse depth (length still ahead), as the broadleaves
   if (dead) return;
   const G = Math.max(3, Math.round(L / (.105 * F) * Math.sqrt(twigs) * full * j(.45, 1.3) * br ** .5)), pt = t => { const f = Math.min(t, .999) * n, k = f | 0; return [lerp3(pts[k], pts[k + 1], f - k), nrm3(add3(pts[k + 1], pts[k], -1))]; }, pt0 = t => { const f = Math.min(t, .999) * n, k = f | 0; return [lerp3(pts0[k], pts0[k + 1], f - k), nrm3(add3(pts0[k + 1], pts0[k], -1))]; };
@@ -396,7 +396,7 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0, sk, br
       f *= 1 + tp * (.05 + .045 * hash2(r0 * 313, 1.9)) * (Math.cos(nl * an + hs[0] + z * .05) + .6 * Math.cos((nl + 1) * an + hs[1] - z * .07)) * sstep(0, 1.5, z);
       const cr = Lb * (.3 + .5 * hash2(r0 * 521, 8.1)), kb = .01 * r0 * Math.exp(-(((z - cr) / (4 * r0)) ** 2)) * (hash2(r0 * 77, 2.2) < .5 ? 1 : -1), sw = .006 * r0 * sstep(0, 3, z) * tp;
       sx = sw * (Math.sin(z * .55 + hs[2]) + .5 * Math.sin(z * 1.7 + hs[3])) + kb * Math.cos(hs[4]); sz = sw * (Math.cos(z * .47 + hs[5]) + .5 * Math.cos(z * 1.9 + hs[0])) + kb * Math.sin(hs[4]); }
-     const jag = last && R.brk ? T[k] * j(-1.1, .35) : 0, id = at(k, i);
+     const jag = last && R.brk ? T[k] * j(-.6, .25) : 0, id = at(k, i);
      for (let d = 0; d < 3; d++) V[id + d] = NC[k][d] + ox[d] * f + a[d] * jag + (d === 0 ? sx : d === 2 ? sz : 0);
      UV[id / 3 * 2] = i / s * um + uo; UV[id / 3 * 2 + 1] = vv; WL[id / 3] = wl; if (bu) { UV[id / 3 * 2] = bu[0]; UV[id / 3 * 2 + 1] = bu[1]; } ax(id / 3,[lv, lv && !R.cont ? NS[k] / r0 : 99, (R.dead ? 1 : 0) + (last && R.brk ? 2 : 0), kn]);
     }
@@ -468,10 +468,10 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0, sk, br
     }
    }
    for (const { C, T, n: nk, brk } of raw.cl) if (brk && T[nk] > .008) { // snow on a break: only where the stub points up (snow cannot sit on a sideways end), a thin ragged crust, ragged radius, drifted to the windward side, base following the slope of the break plane
-    const c = C[nk], hc = Math.min(.06, .005 + T[nk] * .3) * Math.min(1, snow * 1.5) * j(.5, 1.1), ax = nrm3(add3(c, C[Math.max(nk - 1, 0)], -1)); if (ax[1] < .35 || hash2(c[0] * 31, c[2] * 17 + c[1]) < .4) continue; /* smaller, softer, and not every stub wears one */
-    const R = T[nk] * 1.1, g0 = SV.length / 3, NB = 14, nz = (i, q, f) => ln(c[0] * 11 + i * f, c[1] * 9 + q, c[2] * 9);
+    const c = add3(C[nk], nrm3(add3(C[nk], C[Math.max(nk - 1, 0)], -1)), -.2 * T[nk]), hc = Math.min(.06, .005 + T[nk] * .3) * Math.min(1, snow * 1.5) * j(.5, 1.1), ax = nrm3(add3(c, C[Math.max(nk - 1, 0)], -1)); if (ax[1] < .35 || hash2(c[0] * 31, c[2] * 17 + c[1]) < .4) continue; /* smaller, softer, and not every stub wears one; centred on the jagged end (pulled back ~.2 T), skirt sunk into it so it never hovers */
+    const R = T[nk] * .95, g0 = SV.length / 3, NB = 14, nz = (i, q, f) => ln(c[0] * 11 + i * f, c[1] * 9 + q, c[2] * 9);
     for (let q = 0; q < 3; q++) for (let i = 0; i < NB; i++) { const an = i / NB * 6.2832, rr = R * [1, .86, .5][q] * (1 + .2 * nz(i, q, 1.9)), dx = Math.cos(an) * rr, dz = Math.sin(an) * rr, dr = .45 + .8 * Math.max(0, Math.cos(an - WIND)), hh = hc * [0, .6, .9][q] * (.55 + .5 * (nz(i, 5, 1.3) * .5 + .5)) * dr;
-     SV.push(c[0] + dx, c[1] - T[nk] * (q ? -.05 : .5) - Math.max(-.04, Math.min(.04, (ax[0] * dx + ax[2] * dz) / ax[1])) + hh, c[2] + dz); }
+     SV.push(c[0] + dx, c[1] - T[nk] * (q ? .1 : .75) - Math.max(-.04, Math.min(.04, (ax[0] * dx + ax[2] * dz) / ax[1])) + hh, c[2] + dz); }
     SV.push(c[0] + R * .1, c[1] + hc * .75, c[2]); for (let q = 0; q < 2; q++) for (let i = 0; i < NB; i++) { const a = g0 + q * NB + i, b = g0 + q * NB + (i + 1) % NB; SI.push(a, a + NB, b, b, a + NB, b + NB); }
     for (let i = 0; i < NB; i++) SI.push(g0 + 2 * NB + i, g0 + 3 * NB, g0 + 2 * NB + (i + 1) % NB);
    }
