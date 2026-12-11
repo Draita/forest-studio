@@ -170,7 +170,7 @@ function rvRocks(s, rnd) {
 // (stronger in riffles, calm behind rocks, V-shaped wakes off every rock); a ragged shelf of snow-covered ice along both banks that thickens in slow reaches and closes the channel in frozen stretches,
 // its outer rim thin and glassy. Plain colour / roughness / normal maps (the tracer reads no nodes). Ripple layering after Infinigen's water (BSD-3); shelf ice after river photographs.
 function rvTex(THREE, n2, L, ae, rocks) {
- const W = 128,
+ const W = 256,
   Hh = Math.min(2048, Math.max(256, Math.ceil(L / 0.5))),
   mk = () => Object.assign(document.createElement('canvas'), { width: W, height: Hh }),
   cvs3 = [mk(), mk(), mk()],
@@ -210,7 +210,7 @@ function rvTex(THREE, n2, L, ae, rocks) {
     x = c * ae,
     bd = (1 - Math.abs(c)) * ae,
     sw = (c < 0 ? swL : swR) + 0.15 * n2(s * 1.7, bd * 2),
-    m = sstep(sw + 0.08, sw - 0.08, bd),
+    m = sstep(sw + 0.03, sw - 0.03, bd),
     rim = m * (1 - sstep(sw - 0.35, sw - 0.1, bd)),
     p = j * W + i,
     o = p * 4,
@@ -225,7 +225,12 @@ function rvTex(THREE, n2, L, ae, rocks) {
     dp = sstep(0.3, 2.2, bd - sw),
     ti = n2(s * 2, x * 3) * 6,
     g = n2(s * 6, x * 12) * 3,
-    k = sh * 0.6 * (1 - m);
+    k = sh * 0.6 * (1 - m),
+    /* clear shallows: the stony bed shows through next to the bank and the water darkens smoothly with depth */
+    shal = (1 - m) * (1 - sstep(0.05, 1.7, bd - sw)),
+    sv = n2(s * 2.6 + 60, x * 2.6) * 0.6 + n2(s * 7, x * 7 + 5) * 0.4,
+    stone = sstep(0.1, 0.32, sv) * shal,
+    pb = (0.5 + 0.5 * n2(s * 15, x * 15)) * 14;
    const dk = 1 - 0.4 * dp,
     rr = 8 * rp * amp;
    let R = (11 + rr) * dk + 15 * wk,
@@ -234,6 +239,15 @@ function rvTex(THREE, n2, L, ae, rocks) {
    R += (44 - R) * k;
    G += (46 - G) * k;
    B += (40 - B) * k;
+   {
+    const tr = shal * 0.8,
+     sr = 52 + pb + 40 * stone,
+     sgc = 49 + pb + 38 * stone,
+     sb = 43 + pb + 34 * stone;
+    R += (sr - R) * tr;
+    G += (sgc - G) * tr;
+    B += (sb - B) * tr;
+   }
    // shelf: blue-grey ice under snow, glassy rim
    R += (60 + ti - R) * m;
    G += (72 + ti - G) * m;
@@ -249,11 +263,12 @@ function rvTex(THREE, n2, L, ae, rocks) {
    ic.data[o + 2] = B;
    ic.data[o + 3] = 255;
    let ro = 0.045 + 0.05 * rif + 0.08 * wk + 0.03 * Math.abs(rp) * amp;
+   ro += (0.4 - ro) * stone * 0.6;
    ro = ro * (1 - m) + (0.85 * sn + 0.25 * (1 - sn)) * m;
    ro += (0.2 - ro) * rim * 0.6;
    ir.data[o + 1] = ro * 255;
    ir.data[o + 3] = 255;
-   HI[p] = m * (0.05 + 0.02 * n2(s * 3, x * 5) + sn * 0.015 * n2(s * 9, x * 18)) + (1 - m) * (rp * 0.014 * amp + wk * 0.015) - rim * 0.01;
+   HI[p] = m * (0.05 + 0.02 * n2(s * 3, x * 5) + sn * 0.015 * n2(s * 9, x * 18)) + (1 - m) * (rp * 0.014 * amp * (1 - shal * 0.6) + wk * 0.015 + stone * 0.035 + shal * 0.004 * n2(s * 15, x * 15)) - rim * 0.01;
   }
  }
  for (let j = 0; j < Hh; j++)
@@ -364,29 +379,66 @@ export const GT = {
   if (!ST) return; const { THREE: TH, group, Hg, tCol, snow } = c, H = HFN, n2 = createNoise2D(mul(T0.seed * 5 + 3)), b0 = c.base; this.snk = []; const sk = new Set();
   for (let i = 0; i < b0.length / 3; i++) { near(b0[i * 3], b0[i * 3 + 2]) && Q.d < 3.2 + Q.ex && sk.add(i); } this.snk = [...sk]; c.carve(); // vertices within 3.2 m sink 3 m under the ribbon
   ST.str.forEach(s => {
-   const L = s.n, FAR = [1.3, 2.4, 4.2, 5.4, 6.6, 7.6, 8.6].map(o => o + s.ex), M = 1 + 2 * (6 + FAR.length), P = new Float32Array(L * M * 3), C = new Float32Array(L * M * 3), U = new Float32Array(L * M * 2), I = new Uint32Array((L - 1) * (M - 1) * 6);
+   const L = s.n, FAR = [1.3, 2.4, 4.2, 5.4, 6.6, 7.6, 8.6].map(o => o + s.ex), M = 1 + 2 * (8 + FAR.length), P = new Float32Array(L * M * 3), C = new Float32Array(L * M * 3), U = new Float32Array(L * M * 2), I = new Uint32Array((L - 1) * (M - 1) * 6);
    for (let i = 0; i < L; i++) {
     const nx = -s.tz[i], nz = s.tx[i], a = s.w[i] / 2, bed = s.bed[i], at = (o, sg) => [s.x[i] + nx * o * sg, s.z[i] + nz * o * sg];
     const side = sg => {
-     /* ragged bank: the edge wanders in and out, mostly inward so the snow lip overhangs the water */
+     /* ragged bank: the edge wanders in and out, mostly inward so the snow lip overhangs the water. cb breaks the cornice in places: the snow has fallen away and dark soil shows */
      const bn = n2(i / 9, sg * 7.3 + 2) * .5 + n2(i / 2.7, sg * 3.1 + 4) * .2,
       ab = a + (bn - .35) * .4,
-      lip = .12 + .22 * (.5 + .5 * n2(i / 6, sg * 5.1 + 8)),
+      cb = sstep(.55, .78, n2(i / 6 + 40, sg * 2.9 + 13)),
+      lip = (.12 + .22 * (.5 + .5 * n2(i / 6, sg * 5.1 + 8))) * (1 - .8 * cb),
       sl = .3 + .2 * (.5 + .5 * n2(i / 8, sg * 4.4 + 1)),
       [tx, tz] = at(a + 2.6, sg),
       top = Math.max(H(tx, tz), bed + .3) + .1 * n2(i / 5, sg * 2.3 + 6),
-      rows = [[a * .5, bed + .02, 0], [ab + .1, bed + .04, 1], [ab + sl, bed + .5 * (top - bed), 1], [ab - lip, top - .1, 1], [ab + .12, top + .04, 0], [ab + .55, top + .075, 0]]; /* bed, toe, undercut wall, cornice tip (overhangs the water edge), roll, crest */
-     for (const o of FAR) {
-      const [x, z] = at(o, sg),
+      hg = top - bed,
+      wob = (f, k) => .16 * n2(i / 1.8 + k * 5, f * 4 + sg * 3 + k),
+      ledge = (f, k) => .07 * hg * n2(i / 2.4 + k * 9, f * 3 + sg),
+      [cx, cz] = at(ab + .55 + cb * .3, sg),
+      crest = .5 * (top + H(cx, cz)) + .05 + .05 * n2(i / 4, sg * 1.9 + 3) - cb * .1,
+      rows = [
+       [a * .5, bed + .02, 1, 0],
+       [ab + .1, bed + .04, 1, 0],
+       [ab + .1 + (sl - .1) * .5 + wob(.2, 1), bed + .22 * hg + ledge(.2, 1), 1, .05],
+       [ab + sl + wob(.4, 2), bed + .5 * hg + ledge(.5, 2), 1, .25],
+       [ab + sl * .5 - lip * .4 + wob(.7, 3), bed + .76 * hg + ledge(.8, 3), 1, .5],
+       [ab - lip, top - .1 - cb * .22, 1, .85 * (1 - cb) + .1],
+       [ab + .12 + cb * .3, top + .04 - cb * .1, 0, 1],
+       [ab + .55 + cb * .3, crest, 0, 1]]; /* bed, toe, three undercut wall rows, cornice tip (overhangs the water edge), roll, crest. The 4th value is the snow cover on the wall */
+     FAR.forEach((o, fi) => {
+      const o2 = Math.max(o, ab + .85 + fi * .3),
+       [x, z] = at(o2, sg),
        g = Hg(x, z),
        f = H(x, z),
-       fl = 1 - sstep(4 + s.ex, 8.6 + s.ex, o);
-      rows.push([o, g + (f - g) * fl + .01 + .07 * n2(x / 2.3, z / 2.3) * fl, 0]);
-     }
+       fl = 1 - sstep(4 + s.ex, 8.6 + s.ex, o2);
+      rows.push([o2, g + (f - g) * fl + .01 + .07 * n2(x / 2.3, z / 2.3) * fl, 0, 0]);
+     });
      return rows;
     };
-    const R = side(-1).reverse().map(([o, y, t]) => [-o, y, t]).concat([[0, bed, 1]], side(1));
-    R.forEach(([o, y, t], j) => { const [x, z] = at(o, 1), q = (i * M + j) * 3, hh = y - bed, kk = sstep(.08, .3, hh), ps = sstep(.1, .5, n2(i / 6, o * .7 + 9) + .25 * n2(i / 1.7, o * 2)), col0 = t ? [.1, .085, .07].map((v, d) => v + kk * [.13, .08, .06][d] + (([.5, .56, .66][d] - v - kk * [.13, .08, .06][d]) * ps * kk * .8)) : tCol(x, z, y), wet = t ? (1 - sstep(.12, .42, Math.abs(hh - .75))) * (.55 + .45 * n2(i / 3, o * .5 + 3)) * .8 : 0, col = col0.map(v => v + (.04 - v) * wet); P.set([x, y, z], q); C.set(col, q); U.set([.5 + x / 900, .5 - z / 900], (i * M + j) * 2); });
+    const R = side(-1).reverse().map(([o, y, t, sc]) => [-o, y, t, sc]).concat([[0, bed, 1, 0]], side(1));
+    R.forEach(([o, y, t, sc], j) => {
+     const [x, z] = at(o, 1),
+      q = (i * M + j) * 3,
+      hh = y - bed,
+      kk = sstep(.08, .3, hh);
+     let col0 = tCol(x, z, y);
+     if (t) {
+      /* bank face: dark soil in strata with rusty root seams, snow draped in patches that thickens toward the cornice */
+      const st = n2(i / 11 + 70, hh * 7 + o * .3),
+       pt = n2(i / 1.4 + 20, hh * 5 + o * 2),
+       rt = sstep(.62, .78, n2(i / .8 + 90, hh * 4 + o)),
+       sf = sstep(.35, .65, pt + (sc - .5) * 1.5) * kk * .85;
+      col0 = [.1, .085, .07].map((v, d) => {
+       const sv = (v + kk * [.13, .08, .06][d] * (.7 + .5 * st)) * (1 - .5 * rt);
+       return sv + ([.5, .56, .66][d] - sv) * sf;
+      });
+     }
+     const wet = t ? (1 - sstep(.12, .42, Math.abs(hh - .75))) * (.55 + .45 * n2(i / 3, o * .5 + 3)) * .8 : 0,
+      col = col0.map(v => v + (.04 - v) * wet);
+     P.set([x, y, z], q);
+     C.set(col, q);
+     U.set([.5 + x / 900, .5 - z / 900], (i * M + j) * 2);
+    });
    }
    for (let i = 0, n = 0; i < L - 1; i++) for (let j = 0; j < M - 1; j++) { const A = i * M + j, B = (i + 1) * M + j; I.set([A, A + 1, B, B, A + 1, B + 1], n); n += 6; }
    const g = new TH.BufferGeometry(); g.setAttribute('position', new TH.BufferAttribute(P, 3)); g.setAttribute('color', new TH.BufferAttribute(C, 3)); g.setAttribute('uv', new TH.BufferAttribute(U, 2)); g.setIndex(new TH.BufferAttribute(I, 1)); g.computeVertexNormals();
