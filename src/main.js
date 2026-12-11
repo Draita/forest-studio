@@ -40,7 +40,7 @@ import { GenerateMeshBVHWorker } from 'https://cdn.jsdelivr.net/npm/three-mesh-b
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { PEOPLE, whoOf, loadPoses, poseLib, makeRig, applyPose, bakePose } from './gen/pose.js';
 import { poseDialog } from './ui/posedlg.js';
-import { GT } from './gen/terrain.js';
+import { GT, bakeGroundNormal, GT_TILE } from './gen/terrain.js';
 import { WebGPUPathTracer } from 'gpt/webgpu/WebGPUPathTracer.js';
 import { PhysicalCamera } from 'gpt/objects/PhysicalCamera.js';
 import 'gpt/webgpu/shims/PhysicalCameraShim.js'; // ray generation with depth of field (not pulled in by the direct WebGPUPathTracer import)
@@ -462,8 +462,27 @@ const SSS = 0.6,
 const sssMat = m => ((m.userData.sss = SSS), (m.emissiveNode = sssN), m);
 sssMat(snowMat);
 snowMat.clone = function () {
- return sssMat(THREE.MeshPhysicalMaterial.prototype.clone.call(this));
+ const c = sssMat(THREE.MeshPhysicalMaterial.prototype.clone.call(this));
+ if (c.normalMap === groundN) c.normalMap = snowN; // clones (rocks, props) keep the 12 m tile their uv expects; only the terrain takes the big ground bake
+ return c;
 }; // every snow clone (rocks, wells, props, skirt) keeps the look
+let groundN = null;
+// the terrain's own non-repeating normal (bakeGroundNormal in src/gen/terrain.js): swapped in once the scans have loaded and the bake is done, unless an imported snow normal map is in use
+bakeGroundNormal(
+ THREE,
+ snowN.image,
+ ['snow_field_aerial', 'snow_03', 'snow_02'].map(n => `${AS}textures/${n}_nor_gl_2k.jpg`)
+)
+ .then(t => {
+  groundN = t;
+  SNL = null; // footprint patches rebuilt later read the big bake
+  t.repeat.setScalar(900 / GT_TILE);
+  if (TEX.snow.normalMap) return;
+  snowMat.normalMap = t;
+  snowMat.needsUpdate = true;
+  dirty('scene');
+ })
+ .catch(e => console.warn('ground normal bake failed', e));
 snowMat.roughnessMap = snowR; // crust / powder roughness, same tile as snowA (glossy crust .85 × .6, matte powder)
 const snowLook = () => {
  const k = S.terrain.tex ?? 1;
@@ -1624,17 +1643,26 @@ function wellGeo(...a) {
  return s.value;
 }
 // snowN slopes box-filtered to 1024² (1.2 cm, 12 m tile, its ripples without the aliasing grains) for baking into footprint patch normals: [-du, -dv] tilt per texel
-let SNL;
+// once the ground bake (24 m tile, 4096²) exists the patches take their relief from it too, so the footprint patches, which cover the terrain, do not repeat every 12 m
+let SNL,
+ SPAN = 12,
+ SNM = 1024,
+ SNB = 10;
 const snowSlope = () =>
  (SNL ??= (() => {
-  const N = 2048,
-   d = snowN.image.getContext('2d').getImageData(0, 0, N, N).data,
-   o = new Float32Array(1024 * 1024 * 2);
+  const src = groundN?.image ?? snowN.image,
+   N = src.width,
+   M = N >> 1,
+   d = src.getContext('2d').getImageData(0, 0, N, N).data,
+   o = new Float32Array(M * M * 2);
+  SPAN = groundN ? GT_TILE : 12;
+  SNM = M;
+  SNB = Math.log2(M);
   for (let j = 0; j < N; j++)
    for (let i = 0; i < N; i++) {
     const q = (j * N + i) * 4,
      b = Math.max(0.05, d[q + 2] / 127.5 - 1),
-     k = ((j >> 1) * 1024 + (i >> 1)) * 2;
+     k = ((j >> 1) * M + (i >> 1)) * 2;
     o[k] += (d[q] / 127.5 - 1) / b / 4;
     o[k + 1] += (d[q + 1] / 127.5 - 1) / b / 4;
    }
@@ -2334,16 +2362,17 @@ const builders = {
     sk = S.terrain.tex ?? 1,
     wo = v.set(x0, 0, z0).applyMatrix4(o.matrixWorld).clone();
    for (let j = 0, S1 = fx + 1; j <= fz; j++)
-    for (let i = 0, k = j * S1, up = j < fz ? S1 : 0, dn = j ? S1 : 0, zz = ((wo.z + j * F) / 12) * 1024 - 0.5, z0 = Math.floor(zz), tz = zz - z0; i <= fx; i++, k++) {
+    for (let i = 0, k = j * S1, up = j < fz ? S1 : 0, dn = j ? S1 : 0, zz = ((wo.z + j * F) / SPAN) * SNM - 0.5, z0 = Math.floor(zz), tz = zz - z0; i <= fx; i++, k++) {
      /* bilinear over the 1024² slopes: nearest gave 1.2 cm blocks that lit as mitred hatching */
-     const xx = ((wo.x + i * F) / 12) * 1024 - 0.5,
+     const xx = ((wo.x + i * F) / SPAN) * SNM - 0.5,
       x0 = Math.floor(xx),
       tx = xx - x0,
       sm = c => {
-       const a = (((z0 & 1023) << 10) | (x0 & 1023)) * 2 + c,
-        b = (((z0 & 1023) << 10) | ((x0 + 1) & 1023)) * 2 + c,
-        e = ((((z0 + 1) & 1023) << 10) | (x0 & 1023)) * 2 + c,
-        f = ((((z0 + 1) & 1023) << 10) | ((x0 + 1) & 1023)) * 2 + c;
+       const m = SNM - 1,
+        a = (((z0 & m) << SNB) | (x0 & m)) * 2 + c,
+        b = (((z0 & m) << SNB) | ((x0 + 1) & m)) * 2 + c,
+        e = ((((z0 + 1) & m) << SNB) | (x0 & m)) * 2 + c,
+        f = ((((z0 + 1) & m) << SNB) | ((x0 + 1) & m)) * 2 + c;
        return (sl[a] * (1 - tx) + sl[b] * tx) * (1 - tz) + (sl[e] * (1 - tx) + sl[f] * tx) * tz;
       },
       hx = (FH[i < fx ? k + 1 : k] - FH[i ? k - 1 : k]) / (2 * F) - sm(0) * sk,
