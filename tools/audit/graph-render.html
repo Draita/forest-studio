@@ -1,0 +1,30 @@
+<!doctype html>
+<!-- L6 render diff capture page: /tools/audit/graph-render.html?round=r1[&scene=river|ash]. Needs tools/audit/server.py on 8793 (shot.py --graph r1 starts everything). See graph-render.js. -->
+<meta charset="utf-8" />
+<title>Forest Studio graph render</title>
+<style>
+ body { margin: 0; background: #111; color: #ccc; font: 13px sans-serif; }
+ iframe { width: 1200px; height: 900px; border: 0; display: block; }
+ #s { padding: 6px 10px; }
+</style>
+<div id="s">loading…</div>
+<iframe id="f" src="/#dev"></iframe>
+<script type="module">
+ const q = new URLSearchParams(location.search),
+  f = document.getElementById('f'),
+  s = document.getElementById('s'),
+  sleep = ms => new Promise(r => setTimeout(r, ms));
+ while (!f.contentWindow.fs?.setMode) await sleep(200);
+ await sleep(3000);
+ let out;
+ try {
+  s.textContent = 'capturing ' + q.get('round') + '…';
+  const A = await f.contentWindow.eval("import('/tools/audit/graph-render.js')");
+  out = await A.run(q.get('round') ?? 'r1', q.get('scene') ? q.get('scene').split('|') : []);
+ } catch (e) {
+  out = ['ERR ' + e.message];
+ }
+ await fetch('http://localhost:8793/shots/_done.txt', { method: 'POST', body: out.join('\n') });
+ s.textContent = 'done: ' + out.length + ' images';
+ document.title = 'DONE';
+</script>

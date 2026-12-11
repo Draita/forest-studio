@@ -3,10 +3,16 @@
  *   node tools/graph-check.mjs            run everything, exit 1 on any failure
  *   node tools/graph-check.mjs --bless    also (re)write tools/graph/golden.json from the current default graph
  *   node tools/graph-check.mjs --only=field.noise   L2 for one node
+ *   node tools/graph-check.mjs --update   --bless plus: rewrite the L1 scene hashes (golden.json `scenes`) and the L5 baseline (perf-baseline.json); only for an intended change of output / speed
+ *   skip flags: --no-l1 (scene golden, ~40 s) --no-l4 (migrate round-trip, ~6 s) --no-l5 (perf, ~30 s) --no-l3 (fine-world equivalence)
+ * Browser loops (not run here, need a page): L6 render diff (tools/audit/graph-render.js + graph-render-diff.mjs), L7 critique notes (tools/audit/critique.mjs), L9 UI loop (tools/audit/graph-ui.js)
  * L2 node contract   every registered node: default/min/max/zero/random params x 50 seeds, random + empty socket inputs; no throw, no NaN/Infinity,
  *                    declared output types, deterministic (same ctx twice), inputs not mutated, median time inside its cost tier, examples[]
  * L1 golden          default graph x 5 seeds, hash of every node output vs tools/graph/golden.json; worker result == main-thread result; cache behaviour
- * L4 round-trip      save/load hash, every command + undo + redo hash, group/ungroup hash
+ * L4 round-trip      save/load hash, every command + undo + redo hash, group/ungroup hash;
+ *                    migrateState vs buildWorldLegacy over every preset + the old-format saves in tools/graph/saves (tools/graph/migrate-roundtrip.mjs)
+ * L1 scenes          every preset + audit scene x 5 seeds: geometry / instance / field hashes (tools/graph/golden-scenes.mjs, golden.json `scenes`)
+ * L5 perf            per-node ms, build ms, triangles, instances, heap vs tools/graph/perf-baseline.json, >10% = fail (tools/graph/perf-check.mjs)
  */
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -26,7 +32,8 @@ const G = await imp('src/graph/core/graph.js');
 const { buildDefaultGraph } = await import('./graph/defaultGraph.mjs');
 
 const args = process.argv.slice(2);
-const bless = args.includes('--bless');
+const update = args.includes('--update');
+const bless = args.includes('--bless') || update;
 const only = (args.find(a => a.startsWith('--only=')) || '').slice(7);
 const fails = [];
 const fail = m => {
@@ -176,7 +183,8 @@ ok(new Set(SEEDS.map(s => JSON.stringify(golden[s]))).size === SEEDS.length, 'di
 
 const goldenPath = join(rootDir, 'tools/graph/golden.json');
 if (bless) {
- writeFileSync(goldenPath, JSON.stringify({ graph: 'default', seeds: golden }, null, 1) + '\n');
+ const prev = existsSync(goldenPath) ? JSON.parse(readFileSync(goldenPath, 'utf8')) : {};
+ writeFileSync(goldenPath, JSON.stringify({ graph: 'default', seeds: golden, ...(prev.scenes && { scenes: prev.scenes }) }, null, 1) + '\n');
  console.log('blessed tools/graph/golden.json');
 } else if (!existsSync(goldenPath)) fail('tools/graph/golden.json missing: run node tools/graph-check.mjs --bless');
 else {
@@ -330,6 +338,23 @@ if (!process.argv.some(a => a.startsWith('--only'))) {
  const { spawnSync } = await import('node:child_process');
  const r = spawnSync(process.execPath, [join(rootDir, 'tools/graph/atmos-fine-check.mjs')], { stdio: 'inherit' });
  ok(r.status === 0, 'atmos-fine-check failed');
+}
+
+/* ---------- L1 scene golden, L4 migrate round-trip, L5 perf (own steps, each can be skipped) ---------- */
+if (!args.some(a => a.startsWith('--only'))) {
+ const { spawnSync } = await import('node:child_process');
+ const node = (flags, file, ...rest) => spawnSync(process.execPath, [...flags, join(rootDir, file), ...rest], { stdio: 'inherit' });
+ if (!args.includes('--no-l1')) {
+  const g = await import('./graph/golden-scenes.mjs');
+  const r = g.sceneGolden({ fail, update });
+  if (update) {
+   const prev = JSON.parse(readFileSync(goldenPath, 'utf8'));
+   writeFileSync(goldenPath, JSON.stringify({ ...prev, scenes: r.got }, null, 1) + '\n');
+   console.log('blessed tools/graph/golden.json scenes');
+  }
+ }
+ if (!args.includes('--no-l4')) ok(node([], 'tools/graph/migrate-roundtrip.mjs').status === 0, 'migrate-roundtrip (L4) failed');
+ if (!args.includes('--no-l5')) ok(node(['--expose-gc'], 'tools/graph/perf-check.mjs', ...(update ? ['--update'] : [])).status === 0, 'perf-check (L5) failed');
 }
 
 if (fails.length) {
