@@ -164,7 +164,8 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  }
  const ov = pass(overlay, cam).getTextureNode();
  rp.outputColorTransform = false;
- rp.outputNode = mix(renderOutput(n), renderOutput(ov, THREE.NoToneMapping), ov.a);
+ const dz = LQN.add(fract(LQN.mul(7.13).add(0.37))).sub(1).div(255); /* ~1 level of triangular dither after the sRGB encode: the 8-bit canvas stepped the smooth fog and sky gradients into visible contour bands (the tracer's noise dithers them) */
+ rp.outputNode = mix(renderOutput(n).add(vec4(vec3(dz), 0)), renderOutput(ov, THREE.NoToneMapping), ov.a);
  return {
   fx,
   render: () => {
