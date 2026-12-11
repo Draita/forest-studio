@@ -288,3 +288,24 @@ export const propMesh = (G, k, on) => {
  m.castShadow = m.receiveShadow = k !== 'rune';
  return m;
 };
+
+// people's clothing: the figures' one baked material becomes matte cloth (roughness 1, a sheen fuzz lobe) with a soft low-frequency fold normal in place of a uniform noise overlay; cached per source material
+let CF;
+const foldNorm = () =>
+ (CF ??= normTex(128, (n, u, v) => n(1, 3) * 0.7 + n(2, 2.5) * 0.3 + n(1, 7) * 0.12, 4));
+const CLOTH = new WeakMap();
+export const clothMat = src => {
+ if (!CLOTH.has(src)) {
+  const m = new THREE.MeshPhysicalMaterial({ map: src.map, color: src.color, side: src.side });
+  m.roughness = 1;
+  m.metalness = 0;
+  m.sheen = 0.6;
+  m.sheenRoughness = 0.5;
+  m.sheenColor = new THREE.Color('#9aa3ad');
+  m.normalMap = foldNorm();
+  m.normalMap.repeat.set(6, 6);
+  m.normalScale = new THREE.Vector2(0.45, 0.45);
+  CLOTH.set(src, m);
+ }
+ return CLOTH.get(src);
+};
