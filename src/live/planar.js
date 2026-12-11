@@ -10,6 +10,7 @@ import { S } from '../state.js';
 let REF = [];
 let R0 = null; /* water roughness while planar is off */
 let ICE = []; /* ice sheets lying on a mirrored water level: they reflect through the same mirror */
+let EM = new Set(); /* the materials that read a mirror (water, mirrored ice); sparkle.js wraps their emissiveNode later, so the material is the key */
 /* on: Live planar on. mat: waterMat (shared by every flat water mesh, so the tracer keeps its own material). One reflector per water height, the two most used heights; the fragment picks the nearer one */
 export function planarSet(on, mat) {
  REF.forEach(r => {
@@ -17,6 +18,7 @@ export function planarSet(on, mat) {
   r.dispose();
  });
  REF = [];
+ EM = new Set();
  ICE.forEach(m => {
   m.emissiveNode = null;
   m.roughnessNode = null;
@@ -53,11 +55,18 @@ export function planarSet(on, mat) {
   r.uvNode = r.uvNode.add(ripple);
   r.getDepthNode().uvNode = r.uvNode;
   /* the mirror pass draws the scene as the Live scene pass does: no env light (the probe GI supplies it in the post pass, which the mirror never gets), so every reflected bank and tree was dark. Give the mirror the sky ambient back for its own draw */
-  const ub = r.updateBefore.bind(r);
-  r.updateBefore = f => {
+  /* the frame calls the base node's updateBefore (r.reflector), never the texture node's: a wrapper on r itself never ran */
+  const ub = r.reflector.updateBefore.bind(r.reflector);
+  r.reflector.updateBefore = f => {
    const e = scene.environmentIntensity;
    scene.environmentIntensity = S.sky.intensity;
+   /* the water and the mirrored ice sample the mirrors: drawn into one, they bind the target it writes (a WebGPU usage error that drops the frame, whenever they are in the mirror's view). The example hides reflector.target,
+      here an empty Object3D, so every mesh whose material reads a mirror is hidden for the mirror's draw, found again each time (scene rebuilds swap the meshes) */
+   const hid = [];
+   scene.traverse(o => o.isMesh && o.visible && EM.has(o.material) && hid.push(o));
+   hid.forEach(o => (o.visible = false));
    ub(f);
+   hid.forEach(o => (o.visible = true));
    scene.environmentIntensity = e;
   };
   return r;
@@ -91,6 +100,7 @@ export function planarSet(on, mat) {
   m.needsUpdate = true;
   ICE.push(m);
  });
+ EM = new Set([mat, ...ICE]);
  mat.roughness = 0.45; /* the Live pass writes an SSR weight only for roughness < .35: water stops reflecting twice */
  mat.needsUpdate = true;
 }

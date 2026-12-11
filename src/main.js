@@ -3306,12 +3306,14 @@ function liveSync() {
 let lqWas = false,
  shadow0 = null;
 let lqAN = LQA;
+const lqHide = tFloat(0).greaterThan(1); /* a maskNode that drops every fragment */
 const lqSheen = new Map(),
  /* Live: cards (alpha-tested) get a per-pixel temporal noise threshold instead of the hard cut (shadows keep material.alphaTest), so TRAA resolves soft edges like the tracer's stochastic alpha */
  lqCards = () =>
   objs.traverse(o => {
    if (!o.isMesh) return;
    [o.material].flat().forEach(m => {
+    if (m?.userData.tslot && (m.alphaHash || m.userData.ah)) return lqSlot(m);
     if (!m || !(m.alphaTest > 0 || m.userData.at != null)) return;
     const w = lqWas ? lqAN : null;
     if (m.alphaTestNode === w) return;
@@ -3319,6 +3321,21 @@ const lqSheen = new Map(),
     m.needsUpdate = true;
    });
   }),
+ /* Live: the editor's bird motion blur is K time-slot copies dithered by alphaHash (birds.js, tslot = K * 16 + i + 1). Live's TRAA can't resolve that noise on a bird that moves every frame
+    (grainy birds), so Live draws only the middle slot, solid, and its camera pass blurs the motion */
+ lqSlot = m => {
+  const t = m.userData.tslot - 1,
+   k = t >> 4,
+   ah = !lqWas,
+   op = lqWas ? 1 : 1 / k,
+   mk = lqWas && (t & 15) !== k >> 1 ? lqHide : null;
+  m.userData.ah = true;
+  if (m.alphaHash === ah && m.opacity === op && m.maskNode === mk) return;
+  m.alphaHash = ah;
+  m.opacity = op;
+  m.maskNode = mk;
+  m.needsUpdate = true;
+ },
  lqUI = () => {
   $('mEdit').classList.toggle('on', mode === 'edit' && !lq);
   $('mLive').classList.toggle('on', mode === 'edit' && lq);
