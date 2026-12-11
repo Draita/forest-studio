@@ -7,7 +7,7 @@ import Status from './ui/Status.svelte';
 import SavePoints from './ui/SavePoints.svelte';
 import Timeline from './ui/Timeline.svelte';
 import { panels, reveal, togglePanels, cycleScreen, ctxMenu } from './ui/dock.js';
-import { SPL, SPLN, CAMN, SHN, normPanes, fromView, cells, fit, chrome } from './ui/panes.js';
+import { SPL, SPLN, CAMN, SHN, normPanes, fromView, cells, fit, chrome, layoutMenu } from './ui/panes.js';
 import { anim, camAt } from './anim.js';
 import * as SP from './lib/saves.js';
 import * as THREE from 'three/webgpu';
@@ -4835,6 +4835,7 @@ document.querySelectorAll('#views button').forEach(
   })
 );
 document.querySelectorAll('#paneL button').forEach(b => (b.onclick = () => setPanes({ ...PN, s: b.dataset.s })));
+layoutMenu();
 $('undo').onclick = () => undo(-1);
 $('redo').onclick = () => undo(1);
 document.querySelectorAll('.vv').forEach(

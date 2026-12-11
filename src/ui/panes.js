@@ -93,3 +93,23 @@ export function chrome(host, C, D, P, on) {
   host.append(d);
  }
 }
+// the layout picker in the options bar: one button showing the current layout (the .on item main.js marks), its list opens on hover or click/tap
+export function layoutMenu(dd = document.getElementById('paneDD')) {
+ const cur = dd.firstElementChild,
+  list = dd.lastElementChild,
+  open = on => {
+   dd.classList.toggle('open', on);
+   if (!on) return;
+   const r = cur.getBoundingClientRect();
+   list.style.top = r.bottom + 'px';
+   list.style.left = Math.min(r.left, innerWidth - list.offsetWidth - 4) + 'px';
+  },
+  sync = () => (cur.innerHTML = (list.querySelector('.on') ?? list.firstElementChild).querySelector('svg').outerHTML);
+ dd.onpointerenter = e => e.pointerType === 'mouse' && open(true);
+ dd.onpointerleave = e => e.pointerType === 'mouse' && open(false);
+ cur.onclick = e => open(e.pointerType === 'mouse' || !dd.classList.contains('open'));
+ list.addEventListener('click', () => open(false));
+ addEventListener('pointerdown', e => !dd.contains(e.target) && open(false), true);
+ new MutationObserver(sync).observe(list, { subtree: true, attributes: true, attributeFilter: ['class'] });
+ sync();
+}

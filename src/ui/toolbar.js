@@ -884,7 +884,6 @@ export function optsUI() {
    if (drawn) add(btn('Add flock', () => flockOn(sel)));
    add(btn(drawn ? 'Redraw path' : 'Draw path', () => startDraw(sel)));
   }
-  if (!sel) add(btn('Place birds', () => useBrush(BRUSHES0.find(b => b.name === 'Bird flock'))));
   add(
    ...(!flockRoute(sel) ? [grp(
     ...[
