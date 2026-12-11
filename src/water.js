@@ -514,6 +514,31 @@ export function buildShore(T) {
    m = 0.3 + r() * 1.2;
   seg(x, z, x + Math.cos(b) * m, z + Math.sin(b) * m, 0.1 + r() * 0.35, 0, 25 + r() * 50);
  } // loose fracture planes
+ /* fracture network (Voronoi edges on an integer hash, so it never touches the seeded RNG): irregular polygons of varying size, in patches over the sheet; Fx returns edge distance and cell id */
+ const hh = (x, y, t) => {
+  let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(t, 2246822519);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+ };
+ const Fx = (x, y, t) => {
+  const ix = Math.floor(x),
+   iy = Math.floor(y);
+  let f1 = 9,
+   f2 = 9,
+   id = 0;
+  for (let dy = -1; dy <= 1; dy++)
+   for (let dx = -1; dx <= 1; dx++) {
+    const cx = ix + dx,
+     cy = iy + dy,
+     d = Math.hypot(cx + hh(cx, cy, t) - x, cy + hh(cx, cy, t + 7) - y);
+    if (d < f1) {
+     f2 = f1;
+     f1 = d;
+     id = hh(cx, cy, t + 13);
+    } else if (d < f2) f2 = d;
+   }
+  return [f2 - f1, id];
+ };
  const HI = new Float32Array(N * N),
   kd = kx.getImageData(0, 0, N, N).data,
   C = [cv(), cv()],
@@ -535,7 +560,8 @@ export function buildShore(T) {
    const dl = (0.15 + 0.6 * sstep(-0.3, 0.6, we(a, 6, 13))) / e,
     fv = q < qe ? n2(u * 30 + n2(u * 8, v * 8 + 50) * 0.6, v * 30) * 0.65 + n2(u * 95, v * 95 + 9) * 0.35 - (qe - q) * 9 : -1,
     fl = sstep(0.2, 0.23, fv);
-   const ho = n2(u * 7 + n2(u * 22, v * 22 + 7) * 0.3, v * 7 + 13) * 0.75 + n2(u * 31 + 5, v * 31) * 0.25,
+   /* ragged, angular hole outlines: ridged creases and fine grain on the field */
+   const ho = n2(u * 7 + n2(u * 22, v * 22 + 7) * 0.3, v * 7 + 13) * 0.75 + n2(u * 31 + 5, v * 31) * 0.25 + (1 - Math.abs(n2(u * 70 + 3, v * 70))) * 0.05 + n2(u * 150, v * 150 + 4) * 0.02,
     th = 0.3 + 0.3 * sstep(qe, qe + 0.15, q),
     rim = Math.max(1 - sstep(qe, qe + 0.006, q), sstep(th - 0.07, th - 0.015, ho), sstep(0.255, 0.232, fv) * fl);
    // edge band inside every ice edge (melt edge, floes, holes): wind-blown snow piles against the lip, so the slabs read thick
@@ -543,8 +569,15 @@ export function buildShore(T) {
    const al = Math.max(sstep(qe - 0.002, qe + 0.002, q), fl) * (1 - sstep(th - 0.015, th + 0.015, ho)) * (1 - sstep(1 - dl - 0.002, 1 - dl + 0.002, q));
    // even dark-grey black ice (~.03 albedo, roughness ~.1), faint broad tone; a few long white leads / pressure ridges (kd R); sparse bubble and frost dots (no milky / frosted blotches)
    const tn = n2(u * 3 + 3, v * 3) * 0.6 + n2(u * 9, v * 9 - 8) * 0.4,
-    dk = kd[o] / 255,
-    bb = sstep(0.8, 0.92, n2(u * 170, v * 170)) * 0.5 + sstep(0.9, 0.97, n2(u * 420 + 7, v * 420)) * 0.35;
+    wu = u * 22 + n2(u * 9, v * 9 + 5) * 1.2,
+    wv = v * 22 + n2(u * 9 - 4, v * 9) * 1.2,
+    sc = n2(u * 2.3 + 41, v * 2.3 - 17),
+    [fe, fid] = sc > 0 ? Fx(wu * 2.4, wv * 2.4, 3) : Fx(wu, wv, 1),
+    fp = sstep(-0.2, 0.35, n2(u * 3.1 - 9, v * 3.1 + 23)),
+    fk = (1 - sstep(0.015, 0.07, fe)) * fp * (0.35 + 0.65 * sstep(-0.3, 0.5, n2(u * 60, v * 60))),
+    dk = Math.max(kd[o] / 255, fk * 0.6),
+    bc = sstep(-0.1, 0.5, n2(u * 5 + 70, v * 5 - 3)),
+    bb = (sstep(0.8, 0.92, n2(u * 170, v * 170)) * 0.5 + sstep(0.9, 0.97, n2(u * 420 + 7, v * 420)) * 0.35) * (0.25 + 1.5 * bc) + sstep(0.55, 0.75, n2(u * 130 + 9, v * 260)) * 0.45 * bc * (1 - dk);
    const fv2 = sstep(0.45, 0.8, n2(u * 13 + 4, v * 13 - 2) * 0.6 + n2(u * 41, v * 41 + 6) * 0.4) * 0.45; // grey frost veils drifting over the black ice
    let c = L(L(L(L([36 + 9 * tn, 44 + 9 * tn, 50 + 8 * tn], [92, 102, 112], fv2), [150, 158, 166], bb), [200, 207, 215], dk), [44, 50, 54], rim * 0.75),
     ro = 0.1 + 0.03 * n2(u * 40, v * 40) + 0.3 * bb + 0.45 * dk + 0.25 * fv2;
@@ -573,7 +606,7 @@ export function buildShore(T) {
    ro += (0.55 - ro) * sf * (1 - tk) + (0.5 - ro) * fr;
    ci.data.set([...c, 255 * al], o);
    cr.data.set([0, ro * 255, 0, 255], o);
-   HI[j * N + i] = al * (0.07 - 0.035 * rim + dk * 0.04 + sf * 0.03 - tk * 0.03) + sn * (0.1 + 0.05 * sk) + n2(u * 420, v * 420) * 0.003; // m: slabs ~7 cm with a sagging wet rim, raised ridges, snow piled on them, dm grain
+   HI[j * N + i] = al * (0.07 - 0.035 * rim + dk * 0.04 + sf * 0.03 - tk * 0.03) + sn * (0.1 + 0.05 * sk) + n2(u * 420, v * 420) * 0.003 + al * fp * ((fid - 0.5) * 0.02 - fk * 0.012) + (1 - Math.abs(n2(u * 90, v * 90 + 2))) * 0.01 * (sn + fk) + (1 - Math.abs(n2(u * 230 + 5, v * 230))) * 0.006 * sn; // m: slabs ~7 cm with a sagging wet rim, raised ridges, snow piled on them, dm grain
   }
  C.forEach((c, m) => c.getContext('2d').putImageData([ci, cr][m], 0, 0));
  const [tx, rx] = C.map(c => new THREE.CanvasTexture(c));
