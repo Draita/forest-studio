@@ -1097,9 +1097,11 @@ function personRig(who) {
   RLOAD.add(k);
   loadGLB(`${AS}people/${who}.glb`)
    .then(g => {
-    g.scene.traverse(c => {
-     if (!c.isMesh) return;
-     c.material = clothMat(opaque(c.material));
+    g.scene.updateMatrixWorld(true);
+    const ms = [];
+    g.scene.traverse(c => c.isMesh && ms.push(c));
+    ms.forEach(c => {
+     c.material = clothMat(opaque(c.material), ms);
     });
     RIGS.set(k, makeRig(g.scene));
     rebuildPeople();
