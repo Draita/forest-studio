@@ -71,6 +71,6 @@ export const PARTS = {
  },
  atmosphere: {
   preset: 'Fog Grove',
-  views: V([0, 1.6, 8, 0, 5, -40], [0, 1.6, 8, 0, 3, -20], [0, 4, 30, 0, 5, -60])
+  views: V([0, 1.6, 8, 0, 5, -40], [-14, 1.7, -6, 6, 3, -40], [0, 4, 30, 0, 5, -60]) // mid from a side spot: same framing x2 read as "fog layered on one photo"
  }
 };
