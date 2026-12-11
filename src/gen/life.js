@@ -21,7 +21,7 @@ const cut = c => { const W = c.width, H = c.height, d = c.getContext('2d').getIm
 
 // animal prints, 3 species (columns: fox, deer, hare) × 3 ages (rows: crisp, softened, half snowed in); a cell spans the quad PRINT[sp].q metres, forward = +v
 // fox: one oval print (4 toes + pad) on a straight dotted line; deer: a slot pair (hind foot registering in the fore), cloven halves; hare: the 4-print group, long hind feet ahead side by side, fore feet behind in line
-export const PRINT = { fox: { c: 0, q: .14, step: .33 }, deer: { c: 1, q: .2, step: .56 }, hare: { c: 2, q: .44, step: 1.35 } };
+import { PRINT } from '../graph/lib/trackPlace.js'; export { PRINT }; // the table lives with the pure track placement
 let PA; export const printAtlas = () => PA ??= (() => {
  const N = 128, A = 3 * N, cv = Object.assign(document.createElement('canvas'), { width: A, height: A }), ncv = Object.assign(document.createElement('canvas'), { width: A, height: A }), cx = cv.getContext('2d'), nx = ncv.getContext('2d'), r = mul(77);
  const ell = (X, Y, x0, y0, rx, ry, a = 0) => { const u = X - x0, v = Y - y0, c = Math.cos(a), s = Math.sin(a); return Math.hypot((u * c + v * s) / rx, (v * c - u * s) / ry); };

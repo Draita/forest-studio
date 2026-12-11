@@ -517,32 +517,9 @@ function windSync() {
 // water: the lake basin or a painted lake's cells
 export const wet = (x, z) => (S.terrain.lake && Ht(x, z) < -0.65) || LK?.wv?.[Math.round((z + 450) / 3) * N1 + Math.round((x + 450) / 3)] >= 0;
 // spatial hash over [x, z, ...] rows: q(x, z, f) visits rows in the 3×3 cells around (x, z)
-export const hashQ = (L, c) => {
- const m = new Map();
- for (const t of L) {
-  const k = Math.floor(t[0] / c) * 7919 + Math.floor(t[1] / c);
-  (m.get(k) ?? m.set(k, []).get(k)).push(t);
- }
- return (x, z, f) => {
-  const i = Math.floor(x / c),
-   j = Math.floor(z / c);
-  for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) m.get(a * 7919 + b)?.forEach(f);
- };
-};
-export const smooth = (A, w) => {
- const B = A.slice();
- for (let k = 0; k < A.length; k++) {
-  let s = 0,
-   n = 0;
-  for (let j = Math.max(0, k - w); j <= Math.min(A.length - 1, k + w); j++) {
-   const f = w + 1 - Math.abs(j - k);
-   s += B[j] * f;
-   n += f;
-  }
-  A[k] = s / n;
- }
- return A;
-};
+import { hashQ } from './graph/lib/trackPlace.js';
+export { hashQ };
+export { smooth } from './graph/lib/trackPlace.js';
 export function buildLife() {
  LIFE.children.slice().forEach(c => {
   LIFE.remove(c);
