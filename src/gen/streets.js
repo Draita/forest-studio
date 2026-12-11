@@ -32,8 +32,9 @@ class Acc {
   return this.P.length / 3 - 1;
  }
  /* rows of vertex indices -> triangles, flipped as a whole so the normals point up */
- grid(rows, skip) {
+ grid(rows, skip, face) {
   const I = [];
+  const R = [];
   for (let k = 1; k < rows.length; k++) {
    if (skip?.[k - 1] || skip?.[k]) continue;
    for (let i = 1; i < rows[k].length; i++) {
@@ -42,13 +43,24 @@ class Acc {
     const c = rows[k][i - 1];
     const d = rows[k][i];
     I.push(a, c, b, b, c, d);
+    R.push(k, k);
    }
   }
   let s = 0;
   for (let i = 0; i < I.length; i += 3) {
    const [a, b, c] = [I[i] * 3, I[i + 1] * 3, I[i + 2] * 3];
    const P = this.P;
-   s += (P[b + 2] - P[a + 2]) * (P[c] - P[a]) - (P[b] - P[a]) * (P[c + 2] - P[a + 2]);
+   if (face) {
+    /* vertical risers: no "up", so wind toward the wanted horizontal normal face[row] = [x, z] */
+    const ux = P[b] - P[a];
+    const uy = P[b + 1] - P[a + 1];
+    const uz = P[b + 2] - P[a + 2];
+    const vx = P[c] - P[a];
+    const vy = P[c + 1] - P[a + 1];
+    const vz = P[c + 2] - P[a + 2];
+    const f = face[R[i / 3]];
+    s += (uy * vz - uz * vy) * f[0] + (ux * vy - uy * vx) * f[1];
+   } else s += (P[b + 2] - P[a + 2]) * (P[c] - P[a]) - (P[b] - P[a]) * (P[c + 2] - P[a + 2]);
   }
   if (s < 0) for (let i = 0; i < I.length; i += 3) [I[i + 1], I[i + 2]] = [I[i + 2], I[i + 1]];
   this.I.push(...I);
@@ -160,7 +172,8 @@ export function buildStreets(P, deps) {
        return acc(key).v(x, base + d * wob, z, p.s, o0 === o1 ? d : o, [0.95, 0.95, 0.95]);
       });
      });
-     acc(key).grid(rows, blocked);
+     /* risers (same offset, vertical) face the carriageway: toward -o along this side's lateral axis */
+     acc(key).grid(rows, blocked, o0 === o1 ? S.map(p => [p.tz * side, -p.tx * side]) : undefined);
     }
    }
   }
