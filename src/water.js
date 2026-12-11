@@ -557,7 +557,7 @@ export function buildShore(T) {
     qe = qi + we(a, 3) * 0.07 + we(a, 9, 4) * 0.025 + n2(u * 25, v * 25) * 0.015 + n2(u * 80, v * 80) * 0.005;
    if (q > 1 || q < qe - 0.08) continue;
    // hard zones (alpha 0/1 with a texel of AA, never a veil over the water): melt edge + warped two-scale floes beyond it, ragged open-water holes (more toward the melt edge), crisp ice-free strip of .15-.75 m at the bank; thin grey rim on every ice edge
-   const dl = (0.15 + 0.6 * sstep(-0.3, 0.6, we(a, 6, 13))) / e,
+   const dl = Math.max(0.06, 0.15 + 0.6 * sstep(-0.3, 0.6, we(a, 6, 13)) + n2(u * 18 + 5, v * 18) * 0.2 + n2(u * 60, v * 60 + 9) * 0.07) / e, // warped by two noises so the strip's outer edge wanders instead of following the ring
     fv = q < qe ? n2(u * 30 + n2(u * 8, v * 8 + 50) * 0.6, v * 30) * 0.65 + n2(u * 95, v * 95 + 9) * 0.35 - (qe - q) * 9 : -1,
     fl = sstep(0.2, 0.23, fv);
    /* ragged, angular hole outlines: ridged creases and fine grain on the field */
@@ -566,7 +566,7 @@ export function buildShore(T) {
     rim = Math.max(1 - sstep(qe, qe + 0.006, q), sstep(th - 0.07, th - 0.015, ho), sstep(0.255, 0.232, fv) * fl);
    // edge band inside every ice edge (melt edge, floes, holes): wind-blown snow piles against the lip, so the slabs read thick
    const es = Math.max(sstep(qe + 0.03, qe + 0.006, q) * (q >= qe), sstep(0.34, 0.25, fv) * fl, sstep(th - 0.16, th - 0.05, ho));
-   const al = Math.max(sstep(qe - 0.002, qe + 0.002, q), fl) * (1 - sstep(th - 0.015, th + 0.015, ho)) * (1 - sstep(1 - dl - 0.002, 1 - dl + 0.002, q));
+   const al = Math.max(sstep(qe - 0.002, qe + 0.002, q), fl) * (1 - sstep(th - 0.022, th + 0.022, ho)) * (1 - sstep(1 - dl - 0.005, 1 - dl + 0.005, q)); // ramps 3-4 texels wide: the hashed alpha dithers them, a 1-texel ramp stair-stepped
    // even dark-grey black ice (~.03 albedo, roughness ~.1), faint broad tone; a few long white leads / pressure ridges (kd R); sparse bubble and frost dots (no milky / frosted blotches)
    const tn = n2(u * 3 + 3, v * 3) * 0.6 + n2(u * 9, v * 9 - 8) * 0.4,
     wu = u * 22 + n2(u * 9, v * 9 + 5) * 1.2,
@@ -600,12 +600,13 @@ export function buildShore(T) {
    ro += (0.85 - ro) * sn;
    // shore shelf: ice grown on the bank is thick, grey-white and snow-dusted (0.8-3 m wide), ended by a tide crack (dark core, white frost either side) that follows the bank, as in real lake photos
    const shw = (0.8 + 2.2 * sstep(-0.3, 0.6, we(a, 5, 17))) / e,
-    qt = 1 - dl - shw,
-    sf = sstep(qt, qt + shw * 0.5, q) * sstep(1 - dl + 0.002, 1 - dl - 0.004, q),
+    qt = 1 - dl - shw + (n2(u * 14 + 2, v * 14) * 0.35 + n2(u * 55, v * 55 + 4) * 0.12) / e, // the tide crack meanders (m / e)
+    sf = sstep(qt, qt + shw * 0.5, q) * sstep(1 - dl + 0.004, 1 - dl - 0.012, q),
     dt = Math.abs(q - qt) * e,
-    tk = (1 - sstep(0.02, 0.1, dt)) * sstep(0.12, 0.35, n2(a * 9, 3.3) * 0.5 + 0.5 + n2(u * 60, v * 60) * 0.2),
+    tk = (1 - sstep(0.07, 0.26, dt)) * sstep(0.12, 0.35, n2(a * 9, 3.3) * 0.5 + 0.5 + n2(u * 60, v * 60) * 0.2) * (0.55 + 0.45 * n2(u * 40 + 3, v * 40)), // crack >= 2 texels wide (sub-texel width aliased into a dotted line) and broken up
     fr = (1 - sstep(0.1, 0.34, dt)) * (1 - tk) * sstep(0.1, 0.5, n2(a * 14 + 9, 1.7) * 0.5 + 0.5);
-   c = L(c, [172 + g, 180 + g, 190 + g], sf * (0.55 + 0.35 * sk) * (1 - sn * 0.5));
+   const gs = n2(u * 110, v * 110 + 1) * 9 + n2(u * 28, v * 28 + 2) * 12 + n2(u * 9 + 6, v * 9) * 10; // shelf mottling: not one flat tone
+   c = L(c, [172 + g + gs, 180 + g + gs, 190 + g + gs], sf * Math.min(1, 0.5 + 0.3 * sk + 0.2 * n2(u * 16 + 8, v * 16)) * (1 - sn * 0.5));
    c = L(L(c, [190, 198, 208], fr * 0.6), [14, 18, 22], tk * 0.85);
    ro += (0.55 - ro) * sf * (1 - tk) + (0.5 - ro) * fr;
    ci.data.set([...c, 255 * al], o);
