@@ -401,9 +401,10 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0, sk, br
      UV[id / 3 * 2] = i / s * um + uo; UV[id / 3 * 2 + 1] = vv; WL[id / 3] = wl; if (bu) { UV[id / 3 * 2] = bu[0]; UV[id / 3 * 2 + 1] = bu[1]; } ax(id / 3,[lv, lv && !R.cont ? NS[k] / r0 : 99, (R.dead ? 1 : 0) + (last && R.brk ? 2 : 0), kn]);
     }
     if (last && R.tip) { // cap: dome on a bud tip, recessed splintered face on a broken stub
-     const ci = V.length / 3, tp = NC[n].map((x, d) => x + a[d] * T[n] * (R.brk ? -.25 : .7));
-     WL[V.length / 3] = wl; V.push(...tp); UV.push(.5, vv + .05); AX.push(lv, 99, (R.dead ? 1 : 0) + (R.brk ? 2 : 0), 0);
-     for (let i = 0; i < s; i++) ID.push(v0 + n * w + i, ci, v0 + n * w + i + 1);
+     const ci = V.length / 3, tp = NC[n].map((x, d) => x + a[d] * T[n] * (R.brk ? -.25 : .7)), e1 = perp3(a), e2 = cross3(a, e1), ks = um / (6.283 * Math.max(T[n], 1e-4)), fl = (R.dead ? 1 : 0) + (R.brk ? 2 : 0);
+     for (let i = 0; i < s; i++) { const id = at(n, i), q = [0, 1, 2].map(d => V[id + d] - tp[d]); WL[V.length / 3] = wl; V.push(V[id], V[id + 1], V[id + 2]); UV.push(uo + dot3(q, e1) * ks, vv + dot3(q, e2) * ks); AX.push(lv, 99, fl, 0); } // own ring with planar UVs: sharing the side ring's bark UVs smeared the whole texture across the end face
+     WL[V.length / 3] = wl; V.push(...tp); UV.push(uo, vv); AX.push(lv, 99, fl, 0);
+     for (let i = 0; i < s; i++) ID.push(ci + i, ci + s, ci + (i + 1) % s);
     }
    }
   }
