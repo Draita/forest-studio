@@ -37,7 +37,7 @@ export default defineNode({
   const rng = ctx.rng;
   const V = w.verts;
   const N = V.length;
-  const wallEdges = new Set(i.wall && i.wall.edges || []);
+  const wallEdges = new Set(i.wall && i.wall.enabled ? i.wall.edges || [] : []);
   const gates = (i.wall && i.wall.gates || []).map(g => g.v);
   const adj = Array.from({ length: N }, () => []);
   const seen = new Set();
