@@ -143,10 +143,19 @@ function treeGraph(kind, p, seed, hh) {
   if (n.type === 'tree.needles') (n.params.density *= (Math.sqrt(f) * cnt) / sz), (n.params.length *= sz), (n.params.width *= sz);
   else if (n.type === 'tree.leaves') n.params.along *= f;
   else if (n.type === 'tree.branchLevel' && n.params.level === 1) (n.params.count = Math.max(1, Math.round(n.params.count * b))), (n.params.lengthRel *= wide2), (n.params.mode === 'rings' && rel < 1 && (n.params.spacing *= rel ** 0.3));
-  else if (n.id === 'trunk' && hh > 0) n.params.height = hh * kH * (con || kind === 'bush' || kind === 'trellis' ? 1 : 1 + (kind === 'oak' ? 0.22 : 0.1) * sstep(9, 3, hh));
+  else if (n.id === 'trunk' && hh > 0) {
+   n.params.height = hh * kH * (con || kind === 'bush' || kind === 'trellis' ? 1 : 1 + (kind === 'oak' ? 0.22 : 0.1) * sstep(9, 3, hh));
+   /* legacy growBroad oak: 60 % of trees over 5 m split into 3-4 co-dominant leaders at .4-.52 of the height, the wide sprawling crown */
+   if (kind === 'oak' && !n.params.leaders && !p.gp?.trunk?.leaders && hh > 8) {
+    const u = (Math.imul(seed | 0, 0x9e3779b1) >>> 0) / 4294967296, v = (Math.imul((seed | 0) ^ 0x5bd1e995, 0x85ebca6b) >>> 0) / 4294967296;
+    if (u < 0.6) (n.params.leaders = v < 0.5 ? 3 : 4), (n.params.forkHeight = 0.4 + 0.12 * v), (n.params.forkAngle = 44);
+   }
+  }
   /* the layer's snow: tufts on the limbs and the foot bank (tree.snowCover), a panel edit of the node wins */
   else if (n.type === 'tree.snowCover') (n.params.amount = p.gp?.[n.id]?.amount ?? p.snow ?? 0.5), (n.params.step = rel < 1 ? Math.max(0.012, n.params.step * rel ** 1.5) : n.params.step), (n.params.rate = (con ? 0.95 : 1) * (hh > 0 ? n.params.rate * (1 + (con ? 8 : kind === 'oak' ? 4.5 : 9) * sstep(con ? 6 : 9, 3, hh)) : n.params.rate));
  }
+ /* a forked oak's upper limbs reach out level like the lower ones (legacy ang 64 on every limb), not up into a vase */
+ if (kind === 'oak' && nodes.some(n => n.id === 'trunk' && n.params.forkAngle === 44)) for (const n of nodes) if (n.type === 'tree.branchLevel' && n.params.level === 1 && !p.gp?.[n.id]?.angleTop) n.params.angleTop = (n.params.angle + n.params.angleTop) / 2;
  const g = createGraph(seed | 0);
  for (const n of nodes) add(g, n.type, { id: n.id, params: n.params, pos: n.pos }, registry);
  for (const l of links) link(g, l.from[0], l.from[1], l.to[0], l.to[1], registry);
