@@ -96,6 +96,7 @@ import { buildStreets } from './gen/streets.js';
 import { sceneHash } from './devhash.js';
 import { createWorld } from './graph/world.js';
 import { sched } from './graph/core/scheduler.js';
+import { spawnWorker } from './graph/core/spawn.js';
 import { groundEnv, plantEnv } from './features/groundEnv.js';
 import { lifeFloorPlaced } from './features/floor.js';
 import { trackMesh } from './features/tracks.js';
@@ -340,6 +341,7 @@ export const world = createWorld({
  GT,
  createNoise2D,
  lakeH: lkH,
+ spawnWorker,
  /* host.ground / host.plantEnv: the scene env of the ground placement nodes and the plant fit (features/groundEnv.js) */
  ground: groundEnv,
  plantEnv,

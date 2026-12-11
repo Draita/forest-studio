@@ -3,7 +3,7 @@
  *
  * const ev = new Evaluator(graph, { reg = registry, cacheBytes = 256MB, budget = {total, depth}, checkPurity = false });
  * ev.evaluate({ targets?: [nodeIds], seed?, time?, tile? }) -> result          (sync, main thread)
- * await ev.evaluateAsync({ ...same, pool })                                    ('slow' nodes run in the WorkerPool of worker.js)
+ * await ev.evaluateAsync({ ...same, pool })                                    ('slow' nodes run in the WorkerPool of worker.js; a pool whose worker dies gets pool.broken = true and the rest runs on the main thread)
  *   result = { out: Map(nodeId -> { output: value }), keys: Map(nodeId -> key), ran: [ids computed], hits: [ids from cache],
  *              errors: { nodeId: message }, ms: { nodeId: ms }, budget: Budget }
  * createEvaluator(graph, registry = registry, { seed, ...EvaluatorOptions }) -> { run(outputNodeId?), runAsync(outputNodeId?, pool?), markDirty(id), get(nodeId, socket), result }
@@ -214,12 +214,21 @@ export class Evaluator {
    else if (p.hit) this._hit(S, id, p.hit);
    else try {
     /* legacy.* nodes read the main-thread legacyHost (GT, noise, lakeH), which a worker does not have */
-    if (o.pool && p.def.cost === 'slow' && !p.def.id.startsWith('legacy.')) {
+    if (o.pool && !o.pool.broken && p.def.cost === 'slow' && !p.def.id.startsWith('legacy.')) {
      const t0 = performance.now();
-     const { out, used } = await o.pool.run(p.def.id, p.i, { seed: S.seed, nodeId: id, time: p.ctx.time, tile: S.tile, budgetLeft: S.budget.left });
-     S.budget.charge(used, id);
-     p.ctx.budget.used = used;
-     this._done(S, id, p, out, performance.now() - t0);
+     let w = null;
+     try {
+      w = await o.pool.run(p.def.id, p.i, { seed: S.seed, nodeId: id, time: p.ctx.time, tile: S.tile, budgetLeft: S.budget.left });
+     } catch (e) {
+      /* a worker that could not start or died (no Worker, a module that does not load there): this and every later node run on the main thread */
+      if (!/^worker error/.test(e && e.message)) throw e;
+      o.pool.broken = true;
+     }
+     if (w) {
+      S.budget.charge(w.used, id);
+      p.ctx.budget.used = w.used;
+      this._done(S, id, p, w.out, performance.now() - t0);
+     } else this._runSync(S, id, p);
     } else this._runSync(S, id, p);
    } catch (e) {
     this._fail(S, id, e);
