@@ -443,12 +443,18 @@ const wt = O.weights;
      cc = [
       [rg(gc, [-2.5, 2.5]), rg(gc, [-2.5, 2.5])],
       [rg(gc, [-2.5, 2.5]), rg(gc, [-2.5, 2.5])]
-     ];
+     ],
+     /* Poisson-like gaps: a coarse-cell hash empties ~40% of 3-cell blocks, the rest keep fat clumps with a few strays (hash only, the r draws are unchanged) */
+     bh = mul((Math.floor(x / (gs * 2.5)) * 73856093) ^ (Math.floor(z / (gs * 2.5)) * 19349663) ^ 5381),
+     bare = bh() < 0.4,
+     tc = 0.12 + gc() * 0.3;
     for (let i = 0; i < 6; i++) {
      const ox = rg(r, [-3, 3]),
       oz = rg(r, [-3, 3]),
       k = i % 2,
-      tight = i < 4 ? 0.3 : 1;
+      tight = i < 5 ? tc : 1;
+     if (bare && i < 5) continue;
+     if (!bare && i === 5 && gc() < 0.5) continue;
      addSc('dry grass', x + cc[k][0] * (1 - tight) + ox * tight, z + cc[k][1] * (1 - tight) + oz * tight);
     }
     nGrass += 6;
