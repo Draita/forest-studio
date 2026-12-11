@@ -97,6 +97,7 @@ function placeholder(s, gy) {
 function realOne(s, gy, ground, snow) {
  const field = { sample: (x, z) => ground(x, z) + gy };
  const spec = specFromLot(s, field);
+ if (!spec) return false; /* degenerate lot: no building */
  const G = buildingMesh(spec, snow);
  const g = new THREE.Group();
  for (const k in G.g) {
@@ -115,6 +116,7 @@ function buildOne(s, gy, ground, snow) {
   if (!warned) console.warn('town: buildingMesh failed, using the placeholder for', s.id, e);
   warned = true;
  }
+ if (g === false) g = new THREE.Group();
  g ||= placeholder(s, gy);
  g.userData.town = s.id;
  return g;
