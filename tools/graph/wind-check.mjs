@@ -207,6 +207,38 @@ export async function windCheck(ok, fail) {
  /* a region mask calms the wind inside, leaves the rest */
  const sh = { ...w, shelter: 0.8, region: { cx: 0, cz: 0, rMin: 0, rMax: 10, a0: 0, a1: 360 } };
  ok(Math.abs(windMask(sh, 3, 0) - 0.2) < 1e-6 && windMask(sh, 30, 0) === 1, 'wind region mask');
+ /* autocorrelation of the 60 s signal: decorrelates (< 0.2) well before 20 s and never comes back (no peak above 0.8 after that) */
+ {
+  const c = sig.map(x => x - mean);
+  const ac0 = c.reduce((s, x) => s + x * x, 0);
+  const ac = lag => c.reduce((s, x, i) => (i + lag < c.length ? s + x * c[i + lag] : s), 0) / ac0;
+  let first = -1;
+  let back = 0;
+  for (let lag = 1; lag <= 600; lag++) {
+   const a = ac(lag);
+   if (first < 0 && a < 0.2) first = lag;
+   else if (first >= 0) back = Math.max(back, a);
+  }
+  ok(first > 0 && first / 30 < 20, `wind autocorrelation stays above 0.2 until ${(first / 30).toFixed(1)} s`);
+  ok(back < 0.8, `wind autocorrelation returns to ${back.toFixed(2)} after decorrelating (the signal repeats)`);
+  console.log(`L8 wind autocorrelation: below 0.2 at ${(first / 30).toFixed(1)} s, later peak ${back.toFixed(2)}`);
+ }
+ /* the Region is honoured by every consumer: snowfall / weather scale by ampAt, tree and grass shaders apply the same mask */
+ {
+  const { setWindNow, windNow, ampAt } = await imp('src/graph/lib/windstate.js');
+  const keep = windNow();
+  setWindNow({ ...sh, amp: 2 });
+  ok(Math.abs(ampAt(3, 0) - 0.4) < 1e-6 && ampAt(30, 0) === 2, 'ampAt applies the region shelter');
+  setWindNow({ ...w, amp: 2 });
+  ok(ampAt(3, 0) === 2, 'ampAt without a shelter is the plain amp');
+  setWindNow(keep);
+  const { readFileSync } = await import('node:fs');
+  const src = f => readFileSync(join(rootDir, f), 'utf8');
+  const sway = src('src/graph/sinks/windsway.js');
+  ok((sway.match(/U\.shelter/g) || []).length >= 2, 'windsway.js: tree and grass shaders must both apply the shelter mask');
+  ok(/ampAt\(/.test(src('src/fog.js')) && !/windNow\(\)\.amp/.test(src('src/fog.js')), 'fog.js snowfall must scale by ampAt (region aware)');
+  ok(/ampAt\(/.test(src('src/gen/weather.js')), 'weather.js must scale by ampAt (region aware)');
+ }
  /* a tree grown from nodes: bakeAttrs from the Tree Output attributes (pivot, level, stiffness) sways like the geometry bake of the same tree */
  {
   const nb = bark.n;
