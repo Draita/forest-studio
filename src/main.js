@@ -95,6 +95,7 @@ import { rockMat, PM, propMesh, clothMat } from './gen/propmats.js';
 import { buildStreets } from './gen/streets.js';
 import { sceneHash } from './devhash.js';
 import { createWorld } from './graph/world.js';
+import { sched } from './graph/core/scheduler.js';
 import { groundEnv, plantEnv } from './features/groundEnv.js';
 import { lifeFloorPlaced } from './features/floor.js';
 import { trackMesh } from './features/tracks.js';
@@ -2034,8 +2035,7 @@ export const applySun = () => {
  world.sky('sun');
 };
 // Live preview: crude (0.4 scale, 12 spp, 3 bounces, 1 fog bounce) only while the view or scene is changing; still for 0.7 s, it switches to the full Render settings and keeps refining
-let liveHi = false,
- liveHT = 0;
+let liveHi = false;
 const lo = () => live() && !liveHi,
  fast = () => S.render.draft || lo(),
  maxS = () => (fast() && S.render.denoise ? Math.min(S.render.samples || 16, lo() ? 12 : 16) : S.render.samples); // draft / live preview: stop early (16 / 12) so the denoiser runs within seconds
@@ -2047,14 +2047,18 @@ const ptQ = () => {
  pt.maxSamples = maxS();
 };
 const liveQ = () => {
- clearTimeout(liveHT);
- liveHT = setTimeout(() => {
-  liveHi = true;
-  if (pt && live()) {
-   ptQ();
-   pt.reset();
-  }
- }, 700);
+ sched.request(
+  'tracer',
+  () => {
+   liveHi = true;
+   if (pt && live()) {
+    ptQ();
+    pt.reset();
+   }
+  },
+  'live',
+  700
+ );
  if (!liveHi) return;
  liveHi = false;
  ptQ();
@@ -2193,7 +2197,6 @@ function fitCam(q) {
 new ResizeObserver(layout).observe($('main'));
 
 // ---------- path tracer sync ----------
-let rebuildT = 0;
 // render only: cards get stochastic alpha (soft, film-like needle edges, no hard alphaTest cutout); needle cards also pass a little light (thin translucency)
 // the tracer's texture atlas reads every map's image: park maps still loading (or missing, image null) while rendering, restore them after
 const TEXK = ['map', 'normalMap', 'roughnessMap', 'aoMap', 'metalnessMap', 'emissiveMap', 'alphaMap', 'bumpMap', 'transmissionMap'];
@@ -2248,15 +2251,13 @@ const ptScene = () =>
 export function dirty(k) {
  wake = performance.now();
  if (pt && !traced() && lqOn() && k === 'scene') {
-  clearTimeout(rebuildT);
-  rebuildT = setTimeout(() => lqScene().catch(lqErr), 300);
+  sched.request('tracer', () => lqScene().catch(lqErr), 'rebuild');
   return;
  }
  if (!pt || !traced()) return;
  if (live()) liveQ();
  if (k === 'scene') {
-  clearTimeout(rebuildT);
-  rebuildT = setTimeout(() => ptScene().catch(e => console.warn('setScene', e)), 300);
+  sched.request('tracer', () => ptScene().catch(e => console.warn('setScene', e)), 'rebuild');
  } else
   ({
    cam: () => pt.updateCamera(),
@@ -2316,7 +2317,7 @@ function liveSync() {
   liveHi = false;
   applyRender();
   liveQ();
-  clearTimeout(rebuildT);
+  sched.cancel('rebuild');
   applyLOD(pcam);
   cardMats(true);
   if (S.fog.on) buildPockets();
@@ -2468,8 +2469,7 @@ function lqSync() {
  lqFog();
  if (on && S.render.lq.gi !== false) {
   ensurePT();
-  clearTimeout(rebuildT);
-  rebuildT = setTimeout(() => lqScene().catch(lqErr), 100);
+  sched.request('tracer', () => lqScene().catch(lqErr), 'rebuild', 100);
  }
  if (!on) lqGiOk = false;
  shadow0 ??= renderer.shadowMap.type;
@@ -2521,7 +2521,7 @@ async function setMode(m) {
   applyRender();
   rbarUI();
   $('hud').textContent = 'Building scene…';
-  clearTimeout(rebuildT);
+  sched.cancel('rebuild');
   applyLOD(pcam);
   cardMats(true);
    await ptScene().catch(e => {
@@ -2670,11 +2670,13 @@ SURF.forEach(el => {
  );
 });
 const camSettled = () => {
- if (lifeC && pcam.position.distanceTo(lifeC) > 15) lifeQ();
+ /* view-tier jobs run when the camera settles: the life layer follows the camera past 15 m */
+ if (lifeC && pcam.position.distanceTo(lifeC) > 15) sched.request('view', lifeQ, 'life.view');
  aimSun();
  if (S.cam.af) applyCam();
  if (S.snowfall.on) buildSnow();
  objs.traverse(o => o.userData.relight?.());
+ sched.camSettled();
 };
 ctlC.addEventListener('change', () => {
  dirty('cam');
@@ -5796,7 +5798,7 @@ async function animRender({ samples, fmt }) {
    cancelled: () => animCancel,
    progress: (i, n, m) => (ui.tl = i < n || m ? { i, n, m } : null),
    async setFrame() {
-    clearTimeout(rebuildT);
+    sched.cancel('rebuild');
     if (anim.geo) {
      applyLOD(pcam);
      cardMats(true);

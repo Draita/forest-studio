@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mul, sstep } from './lib/util.js';
+import { sched } from './graph/core/scheduler.js';
 import { bld, grassGeo } from './gen/props.js';
 import { floorRules } from './gen/floor.js';
 import { needleTex, WIND } from './gen/trees.js';
@@ -368,8 +369,7 @@ function wellGeo(...a) {
 export const LIFE = new THREE.Group();
 scene.add(LIFE);
 export let lifeC = null;
-let lifeT = 0,
- NK = {};
+let NK = {};
 export const NAT = () => {
  const n = S.nature ?? DEF().nature,
   a = n.amount;
@@ -584,10 +584,7 @@ export const setLifeSink = f => (lifeSink = f);
 export function buildLife() {
  lifeSink?.();
 }
-export const lifeQ = () => {
- clearTimeout(lifeT);
- lifeT = setTimeout(() => (lazyW() ? lifeQ() : buildLife()), 400); /* not while a brush stroke is held: it would rebuild the tracks and plants under every pause */
-};
+export const lifeQ = () => sched.request('life', () => (lazyW() ? lifeQ() : buildLife()), 'life'); /* 400 ms; not while a brush stroke is held: it would rebuild the tracks and plants under every pause */
 // on commit / undo: re-well, re-plaster or rebuild only what the changed settings touch
 export function natSync() {
  const a = NAT(),
