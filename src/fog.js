@@ -233,6 +233,25 @@ export const tintFog = () => {
 const pockets = new THREE.Group();
 scene.add(pockets);
 export const allFog = () => [...fogBoxes, ...pockets.children],
+ /* the pockets, wisps and banks as ellipsoids for the Live froxel fog: per volume 3 rows of the world -> unit-sphere map (its mesh's bounding box) and (density, ground height); empty when the fog is off, as in the tracer */
+ fogVols = (n, fr) => {
+  if (!S.fog.on) return [];
+  const sp = new THREE.Sphere();
+  return pockets.children.filter(b => {
+   const g = b.geometry;
+   g.boundingSphere ?? g.computeBoundingSphere();
+   b.updateMatrixWorld();
+   return fr.intersectsSphere(sp.copy(g.boundingSphere).applyMatrix4(b.matrixWorld));
+  }).slice(0, n).map(b => {
+   const g = b.geometry;
+   g.boundingBox ?? g.computeBoundingBox();
+   const c = g.boundingBox.getCenter(new THREE.Vector3());
+   const h = g.boundingBox.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+   const M = new THREE.Matrix4().multiplyMatrices(b.matrixWorld, new THREE.Matrix4().makeTranslation(c.x, c.y, c.z).scale(h)).invert();
+   const e = M.elements;
+   return [0, 1, 2].map(r => new THREE.Vector4(e[r], e[4 + r], e[8 + r], e[12 + r])).concat([new THREE.Vector4(S.fog.density * b.userData.dk, b.userData.hy, 0, 0)]);
+  });
+ },
  AIR = 1200,
  fogShow = b => S.fog.on || fogBoxes.includes(b); // fog off still leaves clear winter air (~1.2 km visibility, no pockets): real air always fades distance
 // forward-scatter glow: the traced sun lights the fog, a mild forward bias (0 -> 0.22) brightens fog looking toward the sun and leaves it flatter away from it

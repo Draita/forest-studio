@@ -8,7 +8,10 @@ import { mul } from './lib/util.js';
 import { S, clampS, grainMin } from './state.js';
 import { $, fail } from './ui/boot.js';
 import { canvas } from './view.js';
-import { mode, grainC, pt, saveFile } from './main.js';
+import { mode, lq, grainC, pt, saveFile } from './main.js';
+
+/* the art grade shows in Render, in Live, and in the plain editor when 'Show while editing' is on */
+const artOn = () => mode === 'render' || (lq && mode === 'edit') || S.art.inEditor;
 
 // mono keeps ~12% chroma: warm reeds and blue-grey ice still read through a b&w grade
 const filt = (blur = true) => {
@@ -90,7 +93,7 @@ export function applyArt() {
  clampS('art');
  grainC?.min(grainMin());
  const a = S.art,
-  on = mode === 'render' || a.inEditor;
+  on = artOn();
  gradeCurve(a);
  $('frame').classList.toggle('art', on);
  canvas.style.filter = on ? filt() + (a.ca ? ' url(#fsCA)' : '') : '';
@@ -220,7 +223,7 @@ function grainMap(src, w, h, out = document.createElement('canvas'), f = 'none')
 let gT = -1e9;
 export const grainTick = t => {
  const F = film(S.art);
- if (!(F.g || F.l) || !(mode === 'render' || S.art.inEditor) || t - gT < 1500) return;
+ if (!(F.g || F.l) || !artOn() || t - gT < 1500) return;
  gT = t;
  const k = Math.min(1, 2400 / Math.max(canvas.width, canvas.height));
  if (F.g) grainMap(canvas, (canvas.width * k) | 0, (canvas.height * k) | 0, $('grain'), filt(false));
@@ -243,7 +246,7 @@ export function compose(src, ret, split) {
   c = document.createElement('canvas'),
   x = c.getContext('2d'),
   A = S.art,
-  art = mode === 'render' || A.inEditor;
+  art = artOn();
  c.width = w;
  c.height = h;
  if (art) x.filter = filt();

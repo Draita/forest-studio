@@ -57,7 +57,7 @@ export const DEF = () => ({
   draft: false,
   edAO: true,
   live: false,
-  lq: { ssgi: true, ssr: true, planar: true, vol: true, bloom: true, sparkle: true, scale: 1, gi: true, froxel: true, dof: true, sharpen: true },
+  lq: { ssgi: true, ssr: true, planar: true, vol: true, bloom: true, sparkle: true, scale: 1, gi: true, froxel: true, dof: true, sharpen: true, contact: true, fogblur: true },
   filter: 0.5
  },
  art: { preset: 'Overcast photo', inEditor: false, ...ART['Overcast photo'] },
