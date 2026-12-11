@@ -1,0 +1,956 @@
+{
+ "version": 1,
+ "seed": 3,
+ "nodes": [
+  {
+   "id": "erosion",
+   "type": "terrain.erode",
+   "v": 1,
+   "params": {},
+   "pos": [
+    260,
+    0
+   ]
+  },
+  {
+   "id": "floor",
+   "type": "legacy.floor",
+   "v": 1,
+   "params": {
+    "floor": true
+   },
+   "pos": [
+    780,
+    740
+   ]
+  },
+  {
+   "id": "fog",
+   "type": "atmosphere.fog",
+   "v": 1,
+   "params": {
+    "on": true,
+    "density": 0.013,
+    "color": "#e3e8ee",
+    "glow": 1.7,
+    "height": 70,
+    "aniso": 0.6,
+    "falloff": 0.7
+   },
+   "pos": [
+    260,
+    520
+   ]
+  },
+  {
+   "id": "forest",
+   "type": "legacy.forest",
+   "v": 1,
+   "params": {
+    "seed": 1,
+    "area": 300,
+    "trees": 1500,
+    "shape": "rolling",
+    "water": "none",
+    "mix": "mixed",
+    "snow": 0.5,
+    "clearings": 0.4,
+    "riverW": 0,
+    "frozen": "auto",
+    "weather": "auto",
+    "sun": "auto",
+    "wSpruce": 0,
+    "wBeech": 0,
+    "wHornbeam": 0,
+    "wBirch": 0,
+    "wAlder": 0
+   },
+   "pos": [
+    520,
+    260
+   ]
+  },
+  {
+   "id": "frost",
+   "type": "legacy.frost",
+   "v": 1,
+   "params": {
+    "rime": 0.5
+   },
+   "pos": [
+    780,
+    1340
+   ]
+  },
+  {
+   "id": "frozen",
+   "type": "water.ice",
+   "v": 1,
+   "params": {
+    "ice": 0.5,
+    "frozen": ""
+   },
+   "pos": [
+    1300,
+    160
+   ]
+  },
+  {
+   "id": "landform",
+   "type": "terrain.shape",
+   "v": 1,
+   "params": {
+    "shapeH": 25,
+    "shapeR": 120,
+    "shapeX": 0,
+    "shapeZ": 0,
+    "shapeA": 0,
+    "drifts": 0.8
+   },
+   "pos": [
+    520,
+    0
+   ]
+  },
+  {
+   "id": "life",
+   "type": "legacy.life",
+   "v": 1,
+   "params": {
+    "amount": 1,
+    "reroll": 0
+   },
+   "pos": [
+    1040,
+    1000
+   ]
+  },
+  {
+   "id": "mesh",
+   "type": "terrain.mesh",
+   "v": 1,
+   "params": {
+    "tex": 1
+   },
+   "pos": [
+    1560,
+    0
+   ]
+  },
+  {
+   "id": "paint",
+   "type": "water.lakePaint",
+   "v": 1,
+   "params": {
+    "water": ""
+   },
+   "pos": [
+    1300,
+    0
+   ]
+  },
+  {
+   "id": "plants",
+   "type": "legacy.plants",
+   "v": 1,
+   "params": {
+    "plants": true,
+    "plantAmt": 1
+   },
+   "pos": [
+    780,
+    1100
+   ]
+  },
+  {
+   "id": "pockets",
+   "type": "atmosphere.pockets",
+   "v": 1,
+   "params": {
+    "pockets": 8
+   },
+   "pos": [
+    0,
+    520
+   ]
+  },
+  {
+   "id": "rivers",
+   "type": "terrain.riverCarve",
+   "v": 1,
+   "params": {
+    "stream": false,
+    "streamN": 1,
+    "river": false,
+    "riverW": 8,
+    "riverIce": true,
+    "riverPath": []
+   },
+   "pos": [
+    1040,
+    0
+   ]
+  },
+  {
+   "id": "sculpt",
+   "type": "terrain.sculpt",
+   "v": 1,
+   "params": {
+    "sculpt": ""
+   },
+   "pos": [
+    780,
+    0
+   ]
+  },
+  {
+   "id": "shore",
+   "type": "water.shore",
+   "v": 1,
+   "params": {
+    "mirror": 0.7,
+    "ripples": 0.25,
+    "reeds": 150
+   },
+   "pos": [
+    1560,
+    160
+   ]
+  },
+  {
+   "id": "sky",
+   "type": "env.sky",
+   "v": 1,
+   "params": {
+    "top": "#dde4ea",
+    "bottom": "#f6f3ec",
+    "exponent": 1.5,
+    "intensity": 1
+   },
+   "pos": [
+    0,
+    300
+   ]
+  },
+  {
+   "id": "snowfall",
+   "type": "atmosphere.snowfall",
+   "v": 1,
+   "params": {
+    "on": false,
+    "count": 8000,
+    "size": 0.006,
+    "area": 45,
+    "streak": 0.15,
+    "wind": 10
+   },
+   "pos": [
+    0,
+    740
+   ]
+  },
+  {
+   "id": "sun",
+   "type": "env.sun",
+   "v": 1,
+   "params": {
+    "elev": 18,
+    "azim": 210,
+    "intensity": 0.35,
+    "color": "#fff3e2"
+   },
+   "pos": [
+    260,
+    300
+   ]
+  },
+  {
+   "id": "terrain",
+   "type": "terrain.noise",
+   "v": 1,
+   "params": {
+    "hills": 1.5,
+    "scale": 0.01,
+    "seed": 3,
+    "shape": "none",
+    "lake": false,
+    "lakeX": 0,
+    "lakeZ": -50,
+    "lakeR": 42
+   },
+   "pos": [
+    0,
+    0
+   ]
+  },
+  {
+   "id": "tracks",
+   "type": "legacy.tracks",
+   "v": 1,
+   "params": {
+    "tracks": true,
+    "trackN": 3
+   },
+   "pos": [
+    780,
+    860
+   ]
+  },
+  {
+   "id": "tree",
+   "type": "legacy.tree",
+   "v": 1,
+   "params": {
+    "preset": "Ash Medium",
+    "count": 1,
+    "width": 0,
+    "depth": 0,
+    "seed": 1,
+    "scale": 1,
+    "vary": 0.25,
+    "lean": 5,
+    "twigs": 1.3,
+    "branches": 1,
+    "snow": 0.5,
+    "well": 1,
+    "bark": "#4b4640",
+    "leaves": false,
+    "leaf": "#56604a"
+   },
+   "pos": [
+    780,
+    260
+   ]
+  },
+  {
+   "id": "weather",
+   "type": "legacy.weather",
+   "v": 1,
+   "params": {
+    "blow": false,
+    "drift": false,
+    "gust": 0.5
+   },
+   "pos": [
+    780,
+    1220
+   ]
+  },
+  {
+   "id": "wells",
+   "type": "legacy.wells",
+   "v": 1,
+   "params": {
+    "under": true,
+    "underAmt": 0.8
+   },
+   "pos": [
+    780,
+    980
+   ]
+  },
+  {
+   "id": "windPlaster",
+   "type": "legacy.windPlaster",
+   "v": 1,
+   "params": {
+    "wind": true,
+    "windAmt": 0.7
+   },
+   "pos": [
+    1300,
+    1000
+   ]
+  }
+ ],
+ "links": [
+  {
+   "from": [
+    "terrain",
+    "height"
+   ],
+   "to": [
+    "erosion",
+    "height"
+   ]
+  },
+  {
+   "from": [
+    "erosion",
+    "height"
+   ],
+   "to": [
+    "landform",
+    "height"
+   ]
+  },
+  {
+   "from": [
+    "landform",
+    "height"
+   ],
+   "to": [
+    "sculpt",
+    "height"
+   ]
+  },
+  {
+   "from": [
+    "sculpt",
+    "height"
+   ],
+   "to": [
+    "rivers",
+    "height"
+   ]
+  },
+  {
+   "from": [
+    "rivers",
+    "height"
+   ],
+   "to": [
+    "paint",
+    "height"
+   ]
+  },
+  {
+   "from": [
+    "paint",
+    "height"
+   ],
+   "to": [
+    "mesh",
+    "height"
+   ]
+  },
+  {
+   "from": [
+    "paint",
+    "height"
+   ],
+   "to": [
+    "shore",
+    "height"
+   ]
+  },
+  {
+   "from": [
+    "sky",
+    "env"
+   ],
+   "to": [
+    "sun",
+    "sky"
+   ]
+  },
+  {
+   "from": [
+    "pockets",
+    "pockets"
+   ],
+   "to": [
+    "fog",
+    "pockets"
+   ]
+  },
+  {
+   "from": [
+    "forest",
+    "scene"
+   ],
+   "to": [
+    "floor",
+    "stands"
+   ]
+  },
+  {
+   "from": [
+    "forest",
+    "scene"
+   ],
+   "to": [
+    "tracks",
+    "stands"
+   ]
+  },
+  {
+   "from": [
+    "forest",
+    "scene"
+   ],
+   "to": [
+    "wells",
+    "stands"
+   ]
+  },
+  {
+   "from": [
+    "forest",
+    "scene"
+   ],
+   "to": [
+    "plants",
+    "stands"
+   ]
+  },
+  {
+   "from": [
+    "floor",
+    "feature"
+   ],
+   "to": [
+    "life",
+    "floor"
+   ]
+  },
+  {
+   "from": [
+    "tracks",
+    "feature"
+   ],
+   "to": [
+    "life",
+    "tracks"
+   ]
+  },
+  {
+   "from": [
+    "wells",
+    "feature"
+   ],
+   "to": [
+    "life",
+    "wells"
+   ]
+  },
+  {
+   "from": [
+    "plants",
+    "feature"
+   ],
+   "to": [
+    "life",
+    "plants"
+   ]
+  },
+  {
+   "from": [
+    "weather",
+    "feature"
+   ],
+   "to": [
+    "life",
+    "weather"
+   ]
+  },
+  {
+   "from": [
+    "frost",
+    "feature"
+   ],
+   "to": [
+    "life",
+    "frost"
+   ]
+  },
+  {
+   "from": [
+    "life",
+    "life"
+   ],
+   "to": [
+    "windPlaster",
+    "life"
+   ]
+  },
+  {
+   "from": [
+    "fog",
+    "fog"
+   ],
+   "to": [
+    "windPlaster",
+    "fog"
+   ]
+  }
+ ],
+ "groups": {},
+ "exposed": [
+  {
+   "node": "terrain",
+   "param": "hills",
+   "label": "hills"
+  },
+  {
+   "node": "landform",
+   "param": "drifts",
+   "label": "drifts"
+  },
+  {
+   "node": "mesh",
+   "param": "tex",
+   "label": "tex"
+  },
+  {
+   "node": "terrain",
+   "param": "scale",
+   "label": "scale"
+  },
+  {
+   "node": "terrain",
+   "param": "seed",
+   "label": "seed"
+  },
+  {
+   "node": "terrain",
+   "param": "lake",
+   "label": "lake"
+  },
+  {
+   "node": "terrain",
+   "param": "lakeX",
+   "label": "lakeX"
+  },
+  {
+   "node": "terrain",
+   "param": "lakeZ",
+   "label": "lakeZ"
+  },
+  {
+   "node": "terrain",
+   "param": "lakeR",
+   "label": "lakeR"
+  },
+  {
+   "node": "shore",
+   "param": "mirror",
+   "label": "mirror"
+  },
+  {
+   "node": "shore",
+   "param": "ripples",
+   "label": "ripples"
+  },
+  {
+   "node": "frozen",
+   "param": "ice",
+   "label": "ice"
+  },
+  {
+   "node": "shore",
+   "param": "reeds",
+   "label": "reeds"
+  },
+  {
+   "node": "sculpt",
+   "param": "sculpt",
+   "label": "sculpt"
+  },
+  {
+   "node": "paint",
+   "param": "water",
+   "label": "water"
+  },
+  {
+   "node": "frozen",
+   "param": "frozen",
+   "label": "frozen"
+  },
+  {
+   "node": "rivers",
+   "param": "stream",
+   "label": "stream"
+  },
+  {
+   "node": "rivers",
+   "param": "streamN",
+   "label": "streamN"
+  },
+  {
+   "node": "terrain",
+   "param": "shape",
+   "label": "shape"
+  },
+  {
+   "node": "landform",
+   "param": "shapeH",
+   "label": "shapeH"
+  },
+  {
+   "node": "landform",
+   "param": "shapeR",
+   "label": "shapeR"
+  },
+  {
+   "node": "landform",
+   "param": "shapeX",
+   "label": "shapeX"
+  },
+  {
+   "node": "landform",
+   "param": "shapeZ",
+   "label": "shapeZ"
+  },
+  {
+   "node": "landform",
+   "param": "shapeA",
+   "label": "shapeA"
+  },
+  {
+   "node": "rivers",
+   "param": "river",
+   "label": "river"
+  },
+  {
+   "node": "rivers",
+   "param": "riverW",
+   "label": "riverW"
+  },
+  {
+   "node": "rivers",
+   "param": "riverIce",
+   "label": "riverIce"
+  },
+  {
+   "node": "sky",
+   "param": "top",
+   "label": "top"
+  },
+  {
+   "node": "sky",
+   "param": "bottom",
+   "label": "bottom"
+  },
+  {
+   "node": "sky",
+   "param": "exponent",
+   "label": "exponent"
+  },
+  {
+   "node": "sky",
+   "param": "intensity",
+   "label": "intensity"
+  },
+  {
+   "node": "fog",
+   "param": "on",
+   "label": "on"
+  },
+  {
+   "node": "fog",
+   "param": "density",
+   "label": "density"
+  },
+  {
+   "node": "fog",
+   "param": "color",
+   "label": "color"
+  },
+  {
+   "node": "fog",
+   "param": "glow",
+   "label": "glow"
+  },
+  {
+   "node": "fog",
+   "param": "height",
+   "label": "height"
+  },
+  {
+   "node": "fog",
+   "param": "aniso",
+   "label": "aniso"
+  },
+  {
+   "node": "fog",
+   "param": "falloff",
+   "label": "falloff"
+  },
+  {
+   "node": "pockets",
+   "param": "pockets",
+   "label": "pockets"
+  },
+  {
+   "node": "snowfall",
+   "param": "on",
+   "label": "on"
+  },
+  {
+   "node": "snowfall",
+   "param": "count",
+   "label": "count"
+  },
+  {
+   "node": "snowfall",
+   "param": "size",
+   "label": "size"
+  },
+  {
+   "node": "snowfall",
+   "param": "area",
+   "label": "area"
+  },
+  {
+   "node": "snowfall",
+   "param": "streak",
+   "label": "streak"
+  },
+  {
+   "node": "snowfall",
+   "param": "wind",
+   "label": "wind"
+  },
+  {
+   "node": "tree",
+   "param": "preset",
+   "label": "preset"
+  },
+  {
+   "node": "tree",
+   "param": "count",
+   "label": "count"
+  },
+  {
+   "node": "tree",
+   "param": "width",
+   "label": "width"
+  },
+  {
+   "node": "tree",
+   "param": "depth",
+   "label": "depth"
+  },
+  {
+   "node": "tree",
+   "param": "seed",
+   "label": "seed"
+  },
+  {
+   "node": "tree",
+   "param": "scale",
+   "label": "scale"
+  },
+  {
+   "node": "tree",
+   "param": "vary",
+   "label": "vary"
+  },
+  {
+   "node": "tree",
+   "param": "lean",
+   "label": "lean"
+  },
+  {
+   "node": "tree",
+   "param": "twigs",
+   "label": "twigs"
+  },
+  {
+   "node": "tree",
+   "param": "branches",
+   "label": "branches"
+  },
+  {
+   "node": "tree",
+   "param": "snow",
+   "label": "snow"
+  },
+  {
+   "node": "tree",
+   "param": "well",
+   "label": "well"
+  },
+  {
+   "node": "tree",
+   "param": "bark",
+   "label": "bark"
+  },
+  {
+   "node": "tree",
+   "param": "leaves",
+   "label": "leaves"
+  },
+  {
+   "node": "tree",
+   "param": "leaf",
+   "label": "leaf"
+  },
+  {
+   "node": "floor",
+   "param": "floor",
+   "label": "floor"
+  },
+  {
+   "node": "tracks",
+   "param": "tracks",
+   "label": "tracks"
+  },
+  {
+   "node": "tracks",
+   "param": "trackN",
+   "label": "trackN"
+  },
+  {
+   "node": "wells",
+   "param": "under",
+   "label": "under"
+  },
+  {
+   "node": "wells",
+   "param": "underAmt",
+   "label": "underAmt"
+  },
+  {
+   "node": "plants",
+   "param": "plants",
+   "label": "plants"
+  },
+  {
+   "node": "plants",
+   "param": "plantAmt",
+   "label": "plantAmt"
+  },
+  {
+   "node": "weather",
+   "param": "blow",
+   "label": "blow"
+  },
+  {
+   "node": "weather",
+   "param": "drift",
+   "label": "drift"
+  },
+  {
+   "node": "weather",
+   "param": "gust",
+   "label": "gust"
+  },
+  {
+   "node": "frost",
+   "param": "rime",
+   "label": "rime"
+  },
+  {
+   "node": "life",
+   "param": "amount",
+   "label": "amount"
+  },
+  {
+   "node": "life",
+   "param": "reroll",
+   "label": "reroll"
+  },
+  {
+   "node": "windPlaster",
+   "param": "wind",
+   "label": "wind"
+  },
+  {
+   "node": "windPlaster",
+   "param": "windAmt",
+   "label": "windAmt"
+  }
+ ]
+}
