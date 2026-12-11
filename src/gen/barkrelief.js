@@ -1,6 +1,6 @@
 // Bark relief: the path tracer reads no displacement map, so the trunk's furrows are real geometry. A height map (Poly Haven bark_brown_02 disp, CC0;
 // pine_bark disp for spruce) is decoded once; ring vertices move along the radius by height x amplitude, with the
-// same UVs as the colour / normal maps. Per-trunk hashed offset, scale and a meandering shear keep the 1 m vertical streaks from repeating.
+// same UVs as the colour / normal maps. Per-trunk hashed offset and scale keep the 1 m vertical streaks from repeating.
 const HM = {}, S2 = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
 export const BARK_Z = 3.2, BARK_DX = 78; // relief zone (m above the foot) and the extra rings the trunk gets there (~4 cm apart)
 const AMP = { Oak: .045, Ash: .04, Pine: .032 }; // peak-to-peak depth (m) before the radius cap: oak furrows ~1 cm deep, spruce plates a bit more
@@ -20,13 +20,10 @@ export function barkH(sp, U, V, ry = .7) { // bilinear height 0..1 at the textur
  return (g(x0, y0) * (1 - tx) + g(x0 + 1, y0) * tx) * (1 - ty) + (g(x0, y0 + 1) * (1 - tx) + g(x0 + 1, y0 + 1) * tx) * ty;
 }
 const hh = (a, b) => { let x = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263); x = Math.imul(x ^ x >>> 13, 1274126177); return ((x ^ x >>> 16) >>> 0) / 4294967296; };
-// UV warp for one tube: (u around, v along) -> texture (U, V). Seamless: the u shift depends on v only, the v warp on integer harmonics of u.
+// UV for one tube: (u around, v along) -> texture (U, V), with a hashed per-tube offset and length scale.
 export function barkUV(seed, ri) {
- const q = i => hh(seed * 7 + 13, ri * 31 + i), p = i => q(i) * 6.283, sv = .85 + .35 * q(3), fv = 1 + .6 * q(4);
- return (u, v) => [
-  u + q(1) + .25 * Math.sin(v * 1.1 * fv + p(5)) + .1 * Math.sin(v * 2.9 + p(6)),
-  v * sv + q(2) * 8 + .12 * Math.sin(v * .8 + p(7)) + .05 * Math.sin(6.283 * u + p(8)) + .03 * Math.sin(12.566 * u + p(9))
- ];
+ const q = i => hh(seed * 7 + 13, ri * 31 + i), sv = .85 + .35 * q(3);
+ return (u, v) => [u + q(1), v * sv + q(2) * 8]; // offset + scale only: a sideways wave along v drew chevrons and swirled the plates
 }
 // amplitude in metres at ring radius T, arc length s from the foot: capped by the radius, fading out above the relief zone
 export const barkAmp = (sp, T, s) => Math.min(AMP[sp] ?? .02, .12 * T) * (1 - S2(BARK_Z, BARK_Z * 2, s));
