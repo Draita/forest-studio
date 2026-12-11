@@ -42,15 +42,16 @@ export function grassGeo(r, sparse, snow, col) {
   const a = r() * 6.283, rr = R0 * Math.sqrt(r()), bx = Math.cos(a) * rr, bz = Math.sin(a) * rr, head = r() < .1, h = H0 * hs * (.8 + hh() * .4) * (head ? 1.1 + r() * .4 : .4 + r() * r() * 1.1 + r() * .25);
   const fold = !head && r() < .12 + snow * .12, broke = !fold && !head && r() < .15, out = .05 + rr / R0 * .3 + r() * .12, dx = Math.cos(a) * out + Math.cos(la) * lw, dz = Math.sin(a) * out + Math.sin(la) * lw;
   const dr = (head ? r() * .15 : .1 + rr / R0 * .35 + r() * .45) * cu, kink = .3 + r() * .35, fa = a + (r() - .5) * 1.2, fd = new V3(Math.cos(fa) * .85, -.45 - r() * .4, Math.sin(fa) * .85).normalize(), sa = Math.atan2(dz, dx) + Math.PI / 2 + (r() - .5) * 1.2, tw = (r() - .5) * 2.5;
-  const w0 = (head ? .0025 : .004 + r() * .005) * ws * (.8 + hh() * .4), tone = .9 + r() * .6, gr = r() * .3, ht = (r() - .5) * .3, end = broke ? .55 + r() * .3 : 1, c = [], at = q => new V3(bx + dx * h * q * (1 + dr * q), h * q * (1 - dr * .5 * q), bz + dz * h * q * (1 + dr * q)); let K, fi;
+  const w0 = (head ? .0025 : .004 + r() * .005) * ws * (.6 + hh() * .9), tone = .9 + r() * .6, gr = r() * .3, ht = (r() - .5) * .3, end = broke ? .55 + r() * .3 : 1, c = [], lat = (hh() - .5) * (head ? .1 : .7) * cu, wv = hh() * 6.283, at = q => { const sw = h * (lat * q * q + .05 * Math.sin(q * 7 + wv) * q), l = Math.hypot(dx, dz) || 1; return new V3(bx + dx * h * q * (1 + dr * q) - dz / l * sw, h * q * (1 - dr * .5 * q), bz + dz * h * q * (1 + dr * q) + dx / l * sw); }; let K, fi;
   for (let k = 0; k <= seg; k++) { const t = k / seg * end; let p; if (fold && t > kink) { K ??= at(kink); fi ??= k - 1; p = K.clone().addScaledVector(fd, (t - kink) * h); p.y = Math.max(sink + .006, p.y); } else p = at(t); c.push(p.setY(p.y - sink)); }
   const body = bc.map((x, i) => { const l = (bc[0] + bc[1] + bc[2]) / 3; return (x + (l - x) * gr) * tone * (1 + ht * [1, 0, -1.5][i]); }), cf = k => { const t = k / seg * end, m = .5 + .5 * sstep(0, .35, t), b = sstep(.5, 1, t) * (.5 + tp * .3); return body.map((x, i) => x * m + (pale[i] - x * m) * b); };
-  B.rib(c, k => new V3(Math.cos(sa + tw * k / seg), 0, Math.sin(sa + tw * k / seg)), k => k === seg && !broke ? 0 : w0 * (1 - tp * (k / seg) ** 1.4), cf);
+  B.rib(c, k => new V3(Math.cos(sa + tw * k / seg), 0, Math.sin(sa + tw * k / seg)), k => k === seg && !broke ? 0 : w0 * (k ? 1.15 : .8) * (1 - tp * (k / seg) ** 1.4), cf);
   if (head) { const T = c[seg], d = T.clone().sub(c[seg - 1]).normalize(), hl = .07 + r() * .05, hc = body.map(x => x * .7), sp = [0, .35, .7, 1].map(q => T.clone().addScaledVector(d, hl * q)), hw = [.003, .006, .004, 0];
    for (const sv of [new V3(1, 0, 0), new V3(0, 0, 1)]) B.rib(sp, () => sv.clone(), k => hw[k], () => hc, .3); }
   // snow rides on a folded blade as a thin ridge
   if (fi != null && snow > .05) { const rad = .002 + .005 * snow * (.6 + r() * .8); Sn.tube(c.slice(fi).map(p => p.clone().setY(p.y + rad * .6)), () => rad, 3, () => [1, 1, 1]); }
  }
+ if (snow > .05) { const rc = R0 * (1.1 + hh() * .5), ph0 = hh() * 6.283, cy = -sink + sink * .9, rd = .012 + .012 * snow * (.6 + hh() * .8); Sn.tube([...Array(8)].map((_, k) => { const q = ph0 + k / 7 * 6.283, w = 1 + .3 * Math.sin(k * 2.3 + ph0); return new V3(Math.cos(q) * rc * w, cy, Math.sin(q) * rc * w); }), () => rd, 4, () => [1, 1, 1]); }
  const g = B.geo(), sg = Sn.I.length ? Sn.geo() : null; if (sg) { const P = sg.attributes.position; sg.setAttribute('uv', new THREE.Float32BufferAttribute(Array.from({ length: P.count * 2 }, (_, i) => (i & 1 ? P.getZ(i >> 1) : P.getX(i >> 1)) / 900), 2)); } g.userData.snow = sg; return g;
 }
 // low snow mound hugging a tuft's base
@@ -224,14 +225,14 @@ export function rockGeo(r, col, snow, o = {}) { // o.sink = [lo, hi] share of th
 // fallen branch (≈200 tris): bent limb lying on the snow, 2-3 forks with twigs, grey-brown bark, snow on the upward faces
 export function branchGeo(r, col, snow) {
  const B = bld(), V3 = THREE.Vector3, L = .8 + r() * .5, tn = col.toArray(), bk = tn.map((x, k) => .025 + x * .15 + [.01, .005, 0][k]);
- const cf = (f, sc = r()) => (k, nn) => { const s = snow * sc * sstep(.75, 1, nn.y); return bk.map(x => x * f + (.86 - x * f) * s); };
- const lim = (p0, d, len, r0, m, sides, y0, fx) => { const bend = new V3(r() - .5, (r() - .3) * .4, r() - .5).multiplyScalar(len * .25), c = [...Array(m + 1)].map((_, k) => { const p = p0.clone().addScaledVector(d, len * k / m).addScaledVector(bend, Math.sin(k / m * Math.PI)); p.y = Math.max(p.y, y0); fx?.(p, k / m); return p; }); B.tube(c, k => r0 * (1 - .8 * (k / m) ** 1.2), sides, cf(.8 + r() * .4)); return c; };
+ const cf = (f, sc = r()) => { const q = (L * 977 + f * 313) % 6.283; return (k, nn) => { const s = Math.min(1, snow * (.4 + sc) * sstep(.35, .9, nn.y)), st = .78 + .22 * Math.sin(Math.atan2(nn.x, nn.z) * 5 + k * 1.7 + q) * Math.sin(k * 3.1 + q * 2), kn = Math.sin(k * 5.3 + q) > .86 ? .55 : 1; return bk.map(x => x * f * st * kn + (.86 - x * f * st * kn) * s); }; };
+ const lim = (p0, d, len, r0, m, sides, y0, fx) => { const bend = new V3(r() - .5, (r() - .3) * .4, r() - .5).multiplyScalar(len * .25), c = [...Array(m + 1)].map((_, k) => { const p = p0.clone().addScaledVector(d, len * k / m).addScaledVector(bend, Math.sin(k / m * Math.PI)); p.y = Math.max(p.y, y0); fx?.(p, k / m); return p; }); const kk = (len * 1e3 | 0) % m; B.tube(c, k => r0 * (1 - .8 * (k / m) ** 1.2) * (k === kk && k > 0 ? 1.45 : 1 + .12 * Math.sin(k * 2.9 + len * 40)), sides, cf(.8 + r() * .4)); return c; };
  const r0 = .018 + r() * .01;
  /* contact with the snow: a separate hash RNG (never shifts r). Lying limbs sink partly in, undulating along the length, with a sideways wobble; about 1 in 3 is propped at an angle, one end buried, the other raised */
  const hh = mul((L * 1e5 + r0 * 1e7) | 0),
   prop = hh() < .35,
   rise = .25 + hh() * .45,
-  dip = .01 + hh() * .02,
+  dip = .018 + hh() * .025,
   ph = hh() * 6.283,
   wob = (hh() - .5) * .12;
  const fx = (p, t) => {
@@ -239,7 +240,7 @@ export function branchGeo(r, col, snow) {
   if (prop) p.y += rise * L * t - .03 * (1 - t);
   else p.y -= dip * (.5 + .5 * Math.sin(t * 7 + ph));
  };
- const main = lim(new V3(-L / 2, 0, 0), new V3(1, 0, (r() - .5) * .3).normalize(), L, r0, 6, 5, (prop ? .02 : .006) + r0 * .2, fx);
+ const main = lim(new V3(-L / 2, 0, 0), new V3(1, 0, (r() - .5) * .3).normalize(), L, r0, 8, 5, (prop ? .02 : .006) + r0 * .2, fx);
  for (let i = 0, n = 2 + r() * 2 | 0; i < n; i++) { const fc = lim(main[1 + r() * 4 | 0], new V3(.7, .15 + r() * .35, (r() < .5 ? 1 : -1) * (.5 + r() * .5)).normalize(), .2 + r() * .3, .008, 4, 4, .03);
   for (let j = 0; j < 2; j++) if (r() < .7) lim(fc[1 + r() * 2 | 0], new V3(.6, .3 + r() * .4, (r() - .5) * 1.6).normalize(), .06 + r() * .12, .0035, 3, 3, .03); }
  return B.geo();
