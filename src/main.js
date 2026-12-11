@@ -201,9 +201,10 @@ export const [snowN, snowF, snowC, snowA, snowR] = (() => {
      ph2 = 2 * (20 * u + 12 * v) + tn(u + 0.1, v + 0.4, 7.6) * 1.7 + tn(u + 0.6, v + 0.2, 3.1) * 3.6, /* second and third ripple trains on other integer lattices (still tile, still near the .52 rad wind): spacings in ratio 1 : 1.38 : .58, so no one wavelength repeats */
      ph3 = 2 * (48 * u + 28 * v) + tn(u + 0.8, v + 0.1, 9.2) * 2.1 + tn(u + 0.35, v + 0.75, 3.4) * 3,
      /* each train gets its own patchy amplitude (zero in ~40% of the area) and its crests are broken by an elongated mask */
-     g1 = sstep(-0.1, 0.45, tn(u + 0.45, v + 0.3, 2.3)) * (0.35 + 0.65 * sstep(-0.35, 0.3, tn(u + 0.05, v + 0.9, 14))),
-     g2 = sstep(-0.3, 0.3, tn(u + 0.9, v + 0.65, 2.9)) * (0.3 + 0.7 * sstep(-0.3, 0.3, tn(u + 0.4, v + 0.15, 17))),
-     g3 = sstep(0, 0.5, tn(u + 0.25, v + 0.5, 3.3)) * (0.3 + 0.7 * sstep(-0.3, 0.3, tn(u + 0.7, v + 0.35, 21))),
+     zA = sstep(0.1, 0.5, tn(u + 0.15, v + 0.6, 1.3) * 0.75 + tn(u + 0.5, v + 0.1, 2.9) * 0.25), zB = sstep(0.15, 0.55, tn(u + 0.7, v + 0.35, 1.1) * 0.75 + tn(u + 0.2, v + 0.85, 3.3) * 0.25), zC = sstep(0.2, 0.6, tn(u + 0.4, v + 0.75, 1.5) * 0.75 + tn(u + 0.85, v + 0.4, 2.4) * 0.25), /* r5: three separate big zone masks (~25-30% each, so ~60-70% of the tile has no ripples) pick which wavelength lives where (lattices 20/28/48 = 2.4x range) */
+     g1 = zA * sstep(-0.1, 0.45, tn(u + 0.45, v + 0.3, 2.3)) * (0.35 + 0.65 * sstep(-0.35, 0.3, tn(u + 0.05, v + 0.9, 14))),
+     g2 = zB * sstep(-0.3, 0.3, tn(u + 0.9, v + 0.65, 2.9)) * (0.3 + 0.7 * sstep(-0.3, 0.3, tn(u + 0.4, v + 0.15, 17))),
+     g3 = zC * sstep(0, 0.5, tn(u + 0.25, v + 0.5, 3.3)) * (0.3 + 0.7 * sstep(-0.3, 0.3, tn(u + 0.7, v + 0.35, 21))),
      rm = 0.45 + 0.55 * sstep(-0.4, 0.4, tn(u + 0.2, v + 0.9, 1.8)), /* low-frequency roughness mask: wide smooth areas between rippled ones */
      pm = sstep(-0.35, 0.35, tn(u + 0.7, v + 0.2, 2.2) * 0.7 + tn(u, v + 0.6, 5.2) * 0.3); /* carved sastrugi field vs smoother rippled powder, in patches: an even comb of ridges read as a uniform grain */
     let a = 0,
@@ -211,8 +212,10 @@ export const [snowN, snowF, snowC, snowA, snowR] = (() => {
     for (let k = -4; k <= 4; k++) ((a += tn(u + k * cw, v + k * sw, 4.8)), (b += tn(u + k * cw * 0.5 + 0.3, v + k * sw * 0.5, 9.6)));
     wl[q] =
      (((Math.sin(T * ph) + 0.35 * Math.sin(2 * T * ph)) * g1 * 1.25 + 0.7 * Math.sin(T * ph2) * g2 * 1.2 + 0.4 * Math.sin(T * ph3) * g3 * 1.2) * 0.0011 * rm * (0.3 + 0.7 * pm) * sstep(-0.2, 0.5, tn(u + 0.5, v, 1.4)) +
-      rdg(a / 4, 4) * 0.035 * (0.2 + 1.2 * pm) +
-      rdg(b / 4, 4) * 0.012) /
+      rdg(a / 4, 4) * 0.035 * (0.2 + 1.2 * pm) * (0.15 + 0.85 * Math.max(zA, zB, zC)) +
+      rdg(b / 4, 4) * 0.012 * (0.2 + 0.8 * Math.max(zA, zB, zC)) +
+      /* r5: broad soft drifts, 0.5-3 m, ~1-2 cm tall: dominate the smooth mid-range */
+      (tn(u + 0.3, v + 0.2, 0.8) * 0.5 + tn(u + 0.6, v + 0.7, 1.6) * 0.32 + tn(u + 0.1, v + 0.45, 3.2) * 0.18) * 0.03) /
      0.055;
    }
    for (let j = 0; j < L; j++) {
@@ -269,7 +272,8 @@ export const [snowN, snowF, snowC, snowA, snowR] = (() => {
     const x = rp() * L,
      y = rp() * L,
      R = 1.3 + rp() ** 2 * 2.2,
-     dp = (rp() < 0.7 ? -1 : 0.8) * (0.03 + 0.05 * rp());
+     pk = sstep(0.05, 0.4, tn(x / L + 0.35, y / L + 0.15, 2.1) * 0.7 + tn(x / L, y / L + 0.5, 5) * 0.3), /* r5: pocks/clumps cluster in patches instead of a uniform stipple */
+     dp = (rp() < 0.7 ? -1 : 0.8) * (0.03 + 0.05 * rp()) * (0.1 + 0.9 * pk);
     for (let j = Math.floor(y - 2 * R); j <= y + 2 * R; j++)
      for (let i = Math.floor(x - 2 * R); i <= x + 2 * R; i++) {
       const t = Math.hypot(i - x, j - y) / R;
