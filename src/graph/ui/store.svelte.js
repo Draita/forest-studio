@@ -1,0 +1,135 @@
+// World Graph UI state: the graph JSON being edited, undo/redo through the graph.js inverse commands, the layer rows, selection, hidden nodes.
+// gs.rev bumps on structure changes (nodes, links, groups), gs.pv on every change including params. Listeners get 'rev' | 'pv'.
+import { createGraph, exec, nodeOf, add as gAdd, linkId } from '../core/graph.js';
+import { registry } from '../core/registry.js';
+import { createEvaluator } from '../core/eval.js';
+
+// layer rows: key, title, the node domains that belong to it. Domains outside every row (field, curve, math...) show in every view
+export const LAYERS = [
+ { k: 'terrain', t: 'Terrain', d: ['terrain'] },
+ { k: 'water', t: 'Water', d: ['water'] },
+ { k: 'forest', t: 'Forest', d: ['forest', 'tree', 'scatter', 'legacy'] },
+ { k: 'ground', t: 'Ground', d: ['ground'] },
+ { k: 'foliage', t: 'Foliage', d: ['foliage'] },
+ { k: 'atmosphere', t: 'Atmosphere', d: ['atmosphere'] },
+ { k: 'sky', t: 'Sky', d: ['env', 'sky'] }
+];
+export const layerOf = domain => LAYERS.find(l => l.d.includes(domain))?.k ?? null;
+// st is the reactive record; the graph itself (store.g) stays a plain object so exec() and xyflow work on it directly
+export const st = $state({
+ rev: 0,
+ pv: 0,
+ path: [] /* [{ t: 'd', id: layerKey } | { t: 'g', id: groupId }] */,
+ sel: [],
+ hidden: {},
+ layers: Object.fromEntries(LAYERS.map(l => [l.k, { eye: true, solo: false, op: 1 }])),
+ undoN: 0,
+ redoN: 0
+});
+export const store = { g: createGraph(1) };
+const U = [],
+ R = [],
+ subs = new Set();
+let evc = null,
+ evPv = -1,
+ lastKey = '',
+ lastT = 0;
+const fire = k => {
+ if (k === 'rev') st.rev++;
+ st.pv++;
+ st.undoN = U.length;
+ st.redoN = R.length;
+ for (const f of subs) f(k);
+};
+export const subscribe = f => (subs.add(f), () => subs.delete(f));
+export const defOf = id => registry.get(nodeOf(store.g, id)?.type);
+export function setGraph(g) {
+ store.g = g;
+ U.length = R.length = 0;
+ st.path = [];
+ st.sel = [];
+ fire('rev');
+}
+// run a command: apply it, keep its inverse for undo (a repeated key within 0.7 s, like a slider drag, stays one step)
+export function run(cmd, struct = true, key = '') {
+ const inv = exec(store.g, cmd);
+ const now = performance.now();
+ if (!(key && key === lastKey && now - lastT < 700 && U.length)) U.push(inv);
+ lastKey = key;
+ lastT = now;
+ R.length = 0;
+ fire(struct ? 'rev' : 'pv');
+ return inv;
+}
+export function undo() {
+ const c = U.pop();
+ if (!c) return false;
+ R.push(exec(store.g, c));
+ lastKey = '';
+ fire('rev');
+ return true;
+}
+export function redo() {
+ const c = R.pop();
+ if (!c) return false;
+ U.push(exec(store.g, c));
+ lastKey = '';
+ fire('rev');
+ return true;
+}
+const freeId = (base, taken) => {
+ for (let n = 1; ; n++) if (!taken(`${base}${n}`)) return `${base}${n}`;
+};
+export function addNode(type, pos = [0, 0]) {
+ const id = freeId(type.split('.').pop(), x => !!nodeOf(store.g, x));
+ const inv = gAdd(store.g, type, { id, pos: [Math.round(pos[0]), Math.round(pos[1])] }, registry);
+ /* a node added inside a group joins it: the inverse (remove) still undoes it */
+ const grp = [...st.path].reverse().find(p => p.t === 'g');
+ if (grp) nodeOf(store.g, id).group = grp.id;
+ U.push(inv);
+ R.length = 0;
+ fire('rev');
+ return id;
+}
+export const setParam = (id, name, value) => run({ op: 'setParam', id, name, value }, false, `${id}.${name}`);
+export const linkNodes = (a, as, b, bs) => run({ op: 'link', link: { from: [a, as], to: [b, bs] } });
+export function groupNodes(ids, name) {
+ ids = ids.filter(id => nodeOf(store.g, id));
+ if (!ids.length) return null;
+ const id = freeId('group', x => x in store.g.groups);
+ run({ op: 'group', id, name: name || `Group ${id.slice(5)}`, nodes: ids });
+ return id;
+}
+export const ungroupId = id => id in store.g.groups && run({ op: 'ungroup', id });
+export const removeAll = (nodeIds, linkIds = []) => {
+ const cmds = [...linkIds.filter(l => store.g.links.some(k => linkId(k) === l)).map(id => ({ op: 'unlink', id })), ...nodeIds.map(id => ({ op: 'remove', id }))];
+ if (cmds.length) run({ op: 'batch', cmds });
+};
+export const toggleHidden = ids => {
+ for (const id of ids) st.hidden[id] = !st.hidden[id];
+ fire('rev');
+};
+export const setPos = (id, x, y) => {
+ const n = nodeOf(store.g, id);
+ if (n) n.pos = [Math.round(x), Math.round(y)];
+};
+// layer state read by the sinks: visible (eye and solo logic) and the strength
+export const layerVisible = k => {
+ const L = st.layers;
+ return L[k].eye && (!Object.values(L).some(l => l.solo) || L[k].solo);
+};
+export const layerStrength = k => st.layers[k].op;
+// the value of a node output (evaluates the graph once per change; for field preview)
+export function peek(id, sock) {
+ try {
+  if (!evc || evPv !== st.pv) {
+   evc = createEvaluator(store.g, registry, {});
+   evc.run();
+   evPv = st.pv;
+  }
+  return evc.get(id, sock);
+ } catch {
+  return null;
+ }
+}
+globalThis.fsGraph = { st, store, run, undo, redo, addNode, setParam, linkNodes, groupNodes, ungroupId, setGraph, peek, removeAll, toggleHidden };

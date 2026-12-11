@@ -7,6 +7,7 @@ import { D2R, mul, sstep } from '../lib/util.js';
 import { PROPS } from '../gen/props.js';
 import { PRESETS } from '../gen/trees.js';
 import { SKPRE, SKSP, smooth } from '../gen/sketchtree.js';
+import { tdOpts } from './treeDraw.js';
 import { SPECIES } from '../gen/birds.js';
 import { commit } from '../history.js';
 import { S, OLIM, LIM, SHUTTER, SHUTTERS } from '../state.js';
@@ -873,7 +874,7 @@ export function optsUI() {
  if ($('app').classList.contains('rendering')) return add(btn('← Back to edit', backToEditor, 0, 'Esc'));
  if (t !== 'move') add(btn('← Back to Move', backToEditor, 0, 'Esc'));
  add(mk('span', { className: 'ti', innerHTML: document.querySelector(`#tools [data-t="${t}"]`).innerHTML + TNAME[t] }));
- if (t === 'sketch') return add(...skOpts());
+ if (t === 'sketch') return add(...(sel?.userData.p?.sk && !sel.userData.p.sk.g ? skOpts() : tdOpts(() => sel, o => (build(o), commit()))));
  if (t === 'move') {
   const kind = sel?.userData.kind;
   const flying = kind === 'birds' && sel.userData.p.kind === 'flying';

@@ -2,6 +2,7 @@
 import * as THREE from 'three/webgpu';
 import { GT } from './gen/terrain.js';
 import { sstep } from './lib/util.js';
+import { makeTerrain, SPS, SPT, SPL, SPU } from './graph/lib/terrainH.js';
 import { S } from './state.js';
 import { objs } from './view.js';
 import { terrain, lifeQ, warmBVH, EV, drawElev } from './main.js';
@@ -39,124 +40,20 @@ export function scDec(t) {
  const q = new Int16Array(Uint8Array.from(atob(t), c => c.charCodeAt(0)).buffer);
  q.forEach((v, i) => (SC[i] = v / 100));
 }
-export const lakeLo = a => sstep(0.2, 0.8, -noise(Math.cos(a) * 3 + 7, Math.sin(a) * 3 + 3)); // low spots of the lake bank by angle (H and buildShore share it)
-// spit: a low point (top ~70 cm above the water at the root, ~5 m wide, slight bend) from the far bank toward the default camera, crossing the water diagonally, its tip sinking into a shoal.
-// Root / tip in lakeR units from the lake centre; spit() -> [distance from its axis (lakeR units), t along it]
-export const SPS = [Math.cos(-1.91) * 1.06, Math.sin(-1.91) * 1.06],
- SPT = [Math.cos(-1.7) * 0.48, Math.sin(-1.7) * 0.48],
- SPL = Math.hypot(SPT[0] - SPS[0], SPT[1] - SPS[1]),
- SPU = [(SPT[0] - SPS[0]) / SPL, (SPT[1] - SPS[1]) / SPL];
-const spit = (px, pz) => {
- const qx = px - SPS[0],
-  qz = pz - SPS[1],
-  t = (qx * SPU[0] + qz * SPU[1]) / SPL,
-  e = qx * SPU[1] - qz * SPU[0] - 0.05 * Math.sin(Math.PI * Math.min(1, Math.max(0, t)));
- return [Math.hypot(e, (t < 0 ? -t : t > 1 ? t - 1 : 0) * SPL), t];
-};
+/* H, tCol and lakeLo are graph/lib/terrainH.js (one copy of the height function, also what the legacy.terrain node runs); rebuilt when the noise, the settings object, the sculpt grid or the lake hook is swapped */
+let TH, thN, thT, thS, thL;
+const th = () => (TH && thN === noise && thT === S.terrain && thS === SC && thL === lakeH ? TH : (thN = noise, thT = S.terrain, thS = SC, thL = lakeH, (TH = { ...makeTerrain(S.terrain, { noise, SC, GT, lakeH, scAt, hf: () => HF }), tc: null })));
+export const lakeLo = a => th().lakeLo(a);
+// spit constants (the lake spit itself is in terrainH): root / tip in lakeR units from the lake centre
+export { SPS, SPT, SPL, SPU };
 // painted lakes' height change: water.js registers lkH here (identity until then)
 let lakeH = (x, z, h) => h;
 export const setLakeH = f => (lakeH = f);
-// large smooth landforms for the forest generator, added on top of the hills (never negative, so nothing drowns): 'rolling' soft long swells (shapeR = swell size), 'round hill' a gaussian dome,
-// 'ridge' a line of high ground along angle shapeA (tapering at its ends), 'valley' a flat floor along the line with walls rising to shapeH, 'basin' the same around a point. 'flat' only damps the noise hills (see H).
-// Hill and ridge fade out toward the map edge so they meet the far hills; valley and basin walls fade too, closing the form at the edge.
-const shapeAt = (x, z, T) => {
- const R = T.shapeR,
-  dx = x - T.shapeX,
-  dz = z - T.shapeZ,
-  ca = Math.cos(T.shapeA),
-  sa = Math.sin(T.shapeA),
-  u = dx * ca + dz * sa,
-  d = Math.abs(dz * ca - dx * sa),
-  f = 1 - sstep(360, 450, Math.max(Math.abs(x), Math.abs(z)));
- switch (T.shape) {
-  case 'rolling':
-   return T.shapeH * (noise(x / R + 17, z / R - 5) * 0.35 + noise((x * 2.3) / R - 9, (z * 2.3) / R + 4) * 0.15 + 0.5) * f;
-  case 'round hill':
-   return T.shapeH * Math.exp(-((dx * dx + dz * dz) / (R * R))) * f;
-  case 'ridge':
-   return T.shapeH * Math.exp(-((d / R) ** 2) - (u / (4 * R)) ** 2) * (0.8 + 0.2 * noise(u / (R * 1.5) + 5, 3)) * f;
-  case 'valley':
-   return T.shapeH * sstep(0.3 * R, 1.5 * R, d) * f;
-  case 'basin':
-   return T.shapeH * sstep(0.3 * R, 1.5 * R, Math.hypot(dx, dz)) * f;
- }
- return 0;
-};
 export function H(x, z) {
- const T = S.terrain,
-  k = T.scale;
- let h =
-  (noise(x * k, z * k) * 0.7 + noise(x * k * 2.7 + 9, z * k * 2.7) * 0.3) * T.hills * (T.shape === 'flat' ? 0.2 : 1) +
-  noise(x / 14 + 41, z / 14 - 9) * 0.06 +
-  (HF ? noise(x / 7 + 3, z / 7 - 5) * 0.06 + noise(x / 3 - 11, z / 3 + 7) * 0.03 + noise(x / 1.2 + 23, z / 1.2) * 0.01 : 0); // + small relief (14 m; 7 / 3 / 1.2 m only where the mesh can hold it (HF: lake-bank skirt), on the 3 m grid they only zig-zag the facets into hard creases)
- h += GT.dh(x, z); /* eroded gullies and fans, see gen/terrain.js */
- if (T.shape && T.shape !== 'none') h += shapeAt(x, z, T);
- if (T.lake) {
-  // d: distance over a noisy (±6%) shore radius. Profile: drop-off to -2.5, shallow shelf at -1 (water -.8), rise to a snow bank whose steepness (st) and rim height (bh) wander with angle; low spots (lo) rise late and gently so the water reaches up
-  const dx = x - T.lakeX,
-   dz = z - T.lakeZ,
-   a = Math.atan2(dz, dx),
-   ca = Math.cos(a),
-   sa = Math.sin(a),
-   d =
-    Math.hypot(dx, dz) /
-    (T.lakeR *
-     (1 +
-      0.045 * noise(ca * 1.5 + 50, sa * 1.5 + 50) +
-      0.015 * noise(ca * 5 + 80, sa * 5 - 30) +
-      0.035 * noise(ca * 4 + 31, sa * 4 - 61) +
-      0.015 * noise(ca * 7 - 5, sa * 7 + 41))); // + headlands / coves ~10-20 m apart
-  const lo = lakeLo(a),
-   st = (0.05 + 0.17 * sstep(-0.5, 0.6, noise(ca * 2.2 + 20, sa * 2.2 - 40) * 0.7 + noise(ca * 6 + 3, sa * 6 - 22) * 0.3)) * (1 + 1.2 * lo),
-   b0 = 0.97 + 0.03 * lo,
-   bh = (0.15 + 0.55 * sstep(-0.6, 0.6, noise(ca * 6 - 9, sa * 6 + 17) * 0.65 + noise(ca * 13 + 4, sa * 13 - 8) * 0.35)) * (1 - 0.8 * lo),
-   rs = 1.1 + 0.7 * sstep(-0.4, 0.5, noise(ca * 3.3 + 71, sa * 3.3 - 12)); // steep low cliffs to gentle slopes, rim height and bank rise wander
-  let lp = -1 + (rs - 0.5 * lo) * sstep(b0, b0 + st, d) - 1.5 * (1 - sstep(0.52, 0.78, d)) + bh * Math.exp(-(((d - b0 - st - 0.04) / 0.1) ** 2));
-  {
-   const [e, t] = spit(dx / T.lakeR, dz / T.lakeR),
-    tc = Math.min(1, Math.max(0, t));
-   lp = Math.max(lp, -2.5 + (2.4 - 0.9 * tc + 0.15 * noise(x / 6 + 17, z / 6)) * Math.exp(-(((e * T.lakeR) / (4.5 * (1 - 0.45 * tc))) ** 2.5)));
-  }
-  h += (Math.max(h, 0.4) - h) * (1 - sstep(1.4, 1.9, d));
-  h = lp + (h - lp) * sstep(1.1, 1.6, d);
- }
- if (T.drifts) {
-  const wa = 0.52 + noise(x / 160 + 5, z / 160 - 3) * 0.2,
-   a = x * Math.cos(wa) + z * Math.sin(wa),
-   b = z * Math.cos(wa) - x * Math.sin(wa);
-  h +=
-   T.drifts *
-   0.5 *
-   Math.max(0, 1.1 - Math.hypot(noise(a / 25 + 71, b / 80), 0.1)) ** 2 *
-   sstep(-0.3, 0.5, noise(x / 90 + 31, z / 90)) *
-   (T.lake ? sstep(T.lakeR * 1.1, T.lakeR * 1.6, Math.hypot(x - T.lakeX, z - T.lakeZ)) : 1);
- } // drift axis wanders ±11° cross-wind
- return lakeH(x, z, GT.cut(x, z, h + scAt(x, z)));
+ return th().H(x, z);
 }
-// terrain vertex tint: faint wind-packed greyer slabs, breaks the texture repeat (trail patches copy it so their edge doesn't show)
-// + snowfall: snow slides off slopes past ~31° (thins to an earth/rock-grey tint, faded 25-40°) and fills hollows (a touch cleaner); under the lake a dark silt bed. after Infinigen (Princeton, BSD-3)
-export const tCol = (x, z, h0) => {
- const h = h0 ?? Ht(x, z),
-  a = Ht(x + 3, z),
-  b = Ht(x - 3, z),
-  d = Ht(x, z + 3),
-  e = Ht(x, z - 3),
-  sl = sstep(0.466, 0.839, Math.hypot(a - b, d - e) / 6) * (0.35 + 0.4 * sstep(-0.4, 0.4, noise(x / 6 + 61, z / 6 - 3))),
-  c =
-   1.015 +
-   0.012 * noise(x / 13.7 + 5, z / 13.7 - 2) -
-   0.035 * sstep(0.1, 0.8, noise(x / 55 + 91, z / 55 - 37)) -
-   0.03 * sstep(0.2, 0.7, noise(x / 9 + 13, z / 9 - 7)) -
-   0.0175 * sstep(0.3, 0.8, noise(x / 3.5 + 40, z / 3.5)) +
-   0.02 * sstep(0.03, 0.25, (a + b + d + e) / 4 - h);
- const w = S.terrain.lake ? sstep(-0.8, -0.95, h) : 0,
-  k = (c0, r, s) => (c0 + (r - c0) * sl) * (1 - w) + s * w;
- const pa = noise(x / 7 + 3, z / 7 - 11) + noise(x / 2.5 - 9, z / 2.5 + 2) * 0.3,
-  ro = sstep(0.1, 0.35, pa),
-  ea = sstep(-0.1, -0.35, pa),
-  P = [0, 1, 2].map(i => [0.29, 0.24, 0.19][i] * ea + [0.46, 0.46, 0.47][i] * ro + [0.3, 0.23, 0.24][i] * (1 - ro - ea));
- return [k(c, P[0], 0.08), k(c, P[1], 0.072), k(c * 1.01, P[2], 0.06)];
-}; // bare steep ground in patches: earth, rock, heather
+// terrain vertex tint, see terrainH.tCol (Ht = the rendered height below)
+export const tCol = (x, z, h0) => (th().tc ||= th().tCol(Ht))(x, z, h0);
 // terrain height exactly as rendered, so patches sit flush on it: the fine lake-bank skirt where it covers (BANK), else the 3 m triangle grid (Hg)
 export var BANK = null,
  SINK = null,

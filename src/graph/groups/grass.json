@@ -1,0 +1,274 @@
+{
+ "version": 1,
+ "seed": 1,
+ "nodes": [
+  {
+   "id": "cover",
+   "type": "field.remap",
+   "v": 1,
+   "params": {
+    "inMin": 0.3,
+    "inMax": 0.65,
+    "outMin": 0,
+    "outMax": 1,
+    "clamp": true,
+    "curve": {
+     "pts": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ]
+    }
+   },
+   "pos": [
+    260,
+    0
+   ]
+  },
+  {
+   "id": "density",
+   "type": "field.math",
+   "v": 1,
+   "params": {
+    "op": "mul",
+    "k": 0
+   },
+   "pos": [
+    520,
+    0
+   ]
+  },
+  {
+   "id": "flat",
+   "type": "field.remap",
+   "v": 1,
+   "params": {
+    "inMin": 0.3,
+    "inMax": 0.8,
+    "outMin": 1,
+    "outMax": 0,
+    "clamp": true,
+    "curve": {
+     "pts": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ]
+    }
+   },
+   "pos": [
+    260,
+    150
+   ]
+  },
+  {
+   "id": "jitter",
+   "type": "scatter.jitter",
+   "v": 1,
+   "params": {
+    "position": 0.05,
+    "yaw": 180,
+    "scale": 0.3
+   },
+   "pos": [
+    1040,
+    0
+   ]
+  },
+  {
+   "id": "meadow",
+   "type": "field.noise",
+   "v": 1,
+   "params": {
+    "size": 100,
+    "res": 100,
+    "scale": 7,
+    "octaves": 2,
+    "gain": 0.5
+   },
+   "pos": [
+    0,
+    0
+   ]
+  },
+  {
+   "id": "scatter",
+   "type": "scatter.scatterOnField",
+   "v": 1,
+   "params": {
+    "count": 2500,
+    "minDist": 0.15,
+    "thin": true,
+    "oversample": 3,
+    "keep": 2.5,
+    "cell": 0,
+    "lmax": 0,
+    "minCell": 0.1,
+    "tolerance": 0.015,
+    "seed": 0
+   },
+   "pos": [
+    780,
+    0
+   ]
+  },
+  {
+   "id": "slope",
+   "type": "field.slope",
+   "v": 1,
+   "params": {
+    "unit": "rise/run",
+    "d": 0.75
+   },
+   "pos": [
+    0,
+    150
+   ]
+  },
+  {
+   "id": "tufts",
+   "type": "scatter.instanceOnPoints",
+   "v": 1,
+   "params": {
+    "asset": {
+     "ref": "asset:grass",
+     "params": {}
+    },
+    "scaleMin": 0.8,
+    "scaleMax": 1.4,
+    "variants": 4
+   },
+   "pos": [
+    1300,
+    0
+   ]
+  }
+ ],
+ "links": [
+  {
+   "from": [
+    "meadow",
+    "field"
+   ],
+   "to": [
+    "cover",
+    "field"
+   ]
+  },
+  {
+   "from": [
+    "cover",
+    "field"
+   ],
+   "to": [
+    "density",
+    "a"
+   ]
+  },
+  {
+   "from": [
+    "flat",
+    "field"
+   ],
+   "to": [
+    "density",
+    "b"
+   ]
+  },
+  {
+   "from": [
+    "slope",
+    "slope"
+   ],
+   "to": [
+    "flat",
+    "field"
+   ]
+  },
+  {
+   "from": [
+    "scatter",
+    "points"
+   ],
+   "to": [
+    "jitter",
+    "points"
+   ]
+  },
+  {
+   "from": [
+    "density",
+    "field"
+   ],
+   "to": [
+    "scatter",
+    "density"
+   ]
+  },
+  {
+   "from": [
+    "jitter",
+    "points"
+   ],
+   "to": [
+    "tufts",
+    "points"
+   ]
+  }
+ ],
+ "groups": {},
+ "exposed": [
+  {
+   "node": "meadow",
+   "param": "scale",
+   "label": "Meadow size"
+  },
+  {
+   "node": "scatter",
+   "param": "count",
+   "label": "Tufts"
+  },
+  {
+   "node": "tufts",
+   "param": "scaleMax",
+   "label": "Max size"
+  }
+ ],
+ "meta": {
+  "name": "grass",
+  "title": "Grass",
+  "domain": "foliage",
+  "inputs": {
+   "height": [
+    [
+     "slope",
+     "height"
+    ],
+    [
+     "scatter",
+     "height"
+    ]
+   ]
+  },
+  "outputs": {
+   "points": [
+    "tufts",
+    "points"
+   ],
+   "asset": [
+    "tufts",
+    "asset"
+   ]
+  }
+ }
+}

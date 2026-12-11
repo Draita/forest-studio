@@ -16,6 +16,6 @@ const cdn = { name: 'importmap-cdn', enforce: 'pre', configResolved: c => { dev 
 
 export default defineConfig({
   plugins: [cdn, svelte(), viteSingleFile()],
-  optimizeDeps: { exclude: ['three', 'three-mesh-bvh', 'lil-gui', 'simplex-noise', 'oidn-webgpu', '@dgreenheck/ez-tree'], noDiscovery: true },
+  optimizeDeps: { exclude: ['three', 'three-mesh-bvh', 'lil-gui', 'simplex-noise', 'oidn-webgpu', '@dgreenheck/ez-tree'], noDiscovery: true, include: ['straight-skeleton', 'earcut', 'js-angusj-clipper'] },
   build: { outDir: 'build', emptyOutDir: true, target: 'es2022', rollupOptions: { external: id => CDN.test(id) && !id.startsWith('gpt/') } },
 });

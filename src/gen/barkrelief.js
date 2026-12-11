@@ -1,7 +1,8 @@
 // Bark relief: the path tracer reads no displacement map, so the trunk's furrows are real geometry. A height map (Poly Haven bark_brown_02 disp, CC0;
 // pine_bark disp for spruce) is decoded once; ring vertices move along the radius by height x amplitude, with the
 // same UVs as the colour / normal maps. Per-trunk hashed offset and scale keep the 1 m vertical streaks from repeating.
-const HM = {}, S2 = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+import { sstep, catmull } from '../lib/util.js';
+const HM = {};
 export const BARK_Z = 3.2, BARK_DX = 78; // relief zone (m above the foot) and the extra rings the trunk gets there (~4 cm apart)
 const AMP = { Oak: .045, Ash: .04, Pine: .032 }; // peak-to-peak depth (m) before the radius cap: oak furrows ~1 cm deep, spruce plates a bit more
 export const barkOn = sp => !!HM[sp];
@@ -26,14 +27,14 @@ export function barkUV(seed, ri) {
  return (u, v) => [u + q(1), v * sv + q(2) * 8]; // offset + scale only: a sideways wave along v drew chevrons and swirled the plates
 }
 // amplitude in metres at ring radius T, arc length s from the foot: capped by the radius, fading out above the relief zone
-export const barkAmp = (sp, T, s) => Math.min(AMP[sp] ?? .02, .12 * T) * (1 - S2(BARK_Z, BARK_Z * 2, s));
+export const barkAmp = (sp, T, s) => Math.min(AMP[sp] ?? .02, .12 * T) * (1 - sstep(BARK_Z, BARK_Z * 2, s));
 // extra rings for the trunk (lv 0) so the bottom metres are dense enough to carry the relief; Catmull-Rom through the original nodes
 export function barkDense(b, sp) {
  if (!barkOn(sp) || b.lv) return;
  const P = b.pts, R = b.rr, n = P.length - 1, m = n + BARK_DX, np = [], nr = [];
  for (let i = 0; i <= m; i++) {
-  const f = i / m * n, k = Math.min(n - 1, f | 0), t = f - k, a = P[Math.max(k - 1, 0)], c = P[k], d = P[k + 1], e = P[Math.min(k + 2, n)], t2 = t * t, t3 = t2 * t;
-  np.push(c.map((_, j) => .5 * (2 * c[j] + (d[j] - a[j]) * t + (2 * a[j] - 5 * c[j] + 4 * d[j] - e[j]) * t2 + (3 * c[j] - a[j] - 3 * d[j] + e[j]) * t3)));
+  const f = i / m * n, k = Math.min(n - 1, f | 0), t = f - k;
+  np.push(catmull(P[Math.max(k - 1, 0)], P[k], P[k + 1], P[Math.min(k + 2, n)], t));
   nr.push(R[k] * (1 - t) + R[k + 1] * t);
  }
  b.pts = np; b.rr = nr;

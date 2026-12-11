@@ -1,0 +1,92 @@
+<script>
+ // One node, built only from its defineNode() definition: sockets become handles, parameters become the widget their helper names.
+ import { Handle, Position } from '@xyflow/svelte';
+ import { T } from '../core/types.js';
+ import { nodeOf, isLinked } from '../core/graph.js';
+ import { st, store, setParam, run, layerOf, layerVisible } from './store.svelte.js';
+ import { registry } from '../core/registry.js';
+ import { fieldPreview } from './FieldPreview.js';
+ import { peek } from './store.svelte.js';
+ import Slider from './widgets/Slider.svelte';
+ import Enum from './widgets/Enum.svelte';
+ import Toggle from './widgets/Toggle.svelte';
+ import Color from './widgets/Color.svelte';
+ import CurveEditor from './widgets/CurveEditor.svelte';
+ import RegionRing from './widgets/RegionRing.svelte';
+ import StrokeDraw from './widgets/StrokeDraw.svelte';
+ import PaintMask from './widgets/PaintMask.svelte';
+ import AssetPicker from './widgets/AssetPicker.svelte';
+
+ let { id, selected = false } = $props();
+ const W = { slider: Slider, select: Enum, toggle: Toggle, color: Color, draw: StrokeDraw, curve: CurveEditor, ring: RegionRing, picker: AssetPicker, paint: PaintMask };
+ const node = $derived((st.pv, nodeOf(store.g, id)));
+ const def = $derived(node && registry.get(node.type));
+ const lay = $derived(def && layerOf(def.domain));
+ const dim = $derived(lay && !layerVisible(lay));
+ const col = n => T[n]?.color ?? '#888';
+ const exposed = name => (st.pv, store.g.exposed.some(e => e.node === id && e.param === name));
+ const toggleExpose = name => run({ op: 'expose', node: id, param: name, label: exposed(name) ? null : `${def.title} ${name}` }, false);
+ const linked = name => (st.pv, isLinked(store.g, id, name));
+ const hover = (sock, on) => {
+  if (!on) return fieldPreview.hide();
+  const v = peek(id, sock);
+  if (v) fieldPreview.show(v);
+ };
+</script>
+
+{#if node}
+ <div class="card" class:sel={selected} class:dim style="--dc:{def ? col(Object.values(def.outs)[0]?.id) : '#a55'}">
+  <div class="hd" title={node.type}>
+   <b>{def?.title ?? node.type}</b>
+   <small>{def?.domain ?? '?'}</small>
+   {#if def}<em title="cost tier">{def.cost}</em>{/if}
+  </div>
+  {#if !def}
+   <div class="row err">unknown node type {node.type}</div>
+  {:else}
+   {#each Object.values(def.ins) as inp (inp.name)}
+    <div class="row">
+     {#if inp.param}
+      {#if inp.desc.socketable}<Handle type="target" position={Position.Left} id={inp.name} style="background:{col(inp.type)}" />{/if}
+      <span class="lb">{inp.name}</span>
+      {#if linked(inp.name)}
+       <span class="lk">linked</span>
+      {:else}
+       {@const Wd = W[inp.desc.widget]}
+       {#if Wd}<Wd value={node.params[inp.name]} p={inp.desc} nodeId={id} name={inp.name} onchange={v => setParam(id, inp.name, v)} />{/if}
+      {/if}
+      <button class="pin nodrag" class:on={exposed(inp.name)} title="Expose in the quick panel" onclick={() => toggleExpose(inp.name)}>◆</button>
+     {:else}
+      <Handle type="target" position={Position.Left} id={inp.name} style="background:{col(inp.type)}" />
+      <span class="lb">{inp.name}</span><small>{inp.type}</small>
+     {/if}
+    </div>
+   {/each}
+   {#each Object.entries(def.outs) as [name, t] (name)}
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="row out" onpointerenter={() => (t.id === 'Field' || t.id === 'Mask') && hover(name, true)} onpointerleave={() => hover(name, false)}>
+     <small>{t.id}</small><span class="lb">{name}</span>
+     <Handle type="source" position={Position.Right} id={name} style="background:{col(t.id)}" />
+    </div>
+   {/each}
+  {/if}
+ </div>
+{/if}
+
+<style>
+ .card { min-width: 210px; background: #26292c; color: #dde; border: 1px solid #3a3d40; border-left: 4px solid var(--dc); border-radius: 5px; font-size: 11px; box-shadow: 0 2px 8px #0006; }
+ .card.sel { border-color: #7ab; box-shadow: 0 0 0 1px #7ab, 0 2px 8px #0006; }
+ .card.dim { opacity: 0.45; }
+ .hd { display: flex; align-items: baseline; gap: 6px; padding: 4px 8px; background: #2f3336; border-radius: 4px 4px 0 0; }
+ .hd b { font-size: 12px; }
+ .hd small { opacity: 0.55; flex: 1; }
+ .hd em { font-style: normal; font-size: 9px; padding: 0 4px; border: 1px solid #555; border-radius: 6px; opacity: 0.7; }
+ .row { position: relative; display: flex; align-items: center; gap: 6px; padding: 3px 8px; min-height: 20px; }
+ .row.out { justify-content: flex-end; }
+ .row.err { color: #f88; }
+ .lb { opacity: 0.8; min-width: 38px; }
+ small { opacity: 0.45; font-size: 9px; }
+ .lk { opacity: 0.5; font-style: italic; flex: 1; }
+ .pin { margin-left: auto; background: none; border: 0; color: #666; font-size: 9px; cursor: pointer; padding: 0 2px; }
+ .pin.on { color: #fc4; }
+</style>
