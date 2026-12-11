@@ -11,6 +11,7 @@ import { SPECIES } from '../gen/birds.js';
 import { commit } from '../history.js';
 import { S, OLIM, LIM, SHUTTER, SHUTTERS } from '../state.js';
 import { $ } from './boot.js';
+import { reveal } from './dock.js';
 import { tcam, tc } from '../view.js';
 import { lkHint, lkClear } from '../water.js';
 import {
@@ -81,7 +82,7 @@ function lakeOpts(add, b) {
    if (tool?.type === 'lake') hint(lkHint());
   },
   ch = mk('button', { className: 'chip', title: 'Brush presets panel' }, [thumb(b, 48), b.name]);
- ch.onclick = () => $('pBrush').classList.remove('closed');
+ ch.onclick = () => reveal('brushes');
  add(
   ch,
   num('Size', b, 'size', 1, 80, 0.5, 'm', () => bsGui?.controllersRecursive().forEach(c => c.updateDisplay())),
@@ -945,7 +946,7 @@ export function optsUI() {
  if (t === 'brush' || t === 'sculpt' || (t === 'move' && painted(sel))) {
   const ch = mk('button', { className: 'chip', title: 'Brush presets panel' }, [thumb(b, 48), b.name]);
   if (t === 'move') return add(ch, btn('Paint more', startPaint), dim('Brush settings are in the right panel'));
-  ch.onclick = () => $('pBrush').classList.remove('closed');
+  ch.onclick = () => reveal('brushes');
   add(
    ch,
    num('Size', b, 'size', 1, 80, 0.5, 'm', () => bsGui?.controllersRecursive().forEach(c => c.updateDisplay())),

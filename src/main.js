@@ -6,7 +6,7 @@ import Shots from './ui/Shots.svelte';
 import Status from './ui/Status.svelte';
 import SavePoints from './ui/SavePoints.svelte';
 import Timeline from './ui/Timeline.svelte';
-import { dock } from './ui/dock.js';
+import { panels, reveal, togglePanels, cycleScreen, ctxMenu } from './ui/dock.js';
 import { anim, camAt } from './anim.js';
 import * as SP from './lib/saves.js';
 import * as THREE from 'three/webgpu';
@@ -3866,9 +3866,7 @@ function propHead() {
 // Keep the panel order fixed so selecting a layer never moves the other panels.
 let psel = null;
 function propDock() {
- const P = $('props').closest('.pn'),
-  changed = sel !== psel;
- if (changed) P.classList.toggle('closed', !sel);
+ if (sel && sel !== psel) reveal('props');
  psel = sel;
 }
 // the tree stand's Shape and Snow & colour folders (also shown greyed under "Group settings" in single-tree mode)
@@ -6139,7 +6137,6 @@ export function setTool(t) {
  })[t]();
 }
 document.querySelectorAll('#tools [data-t]').forEach(b => (b.onclick = () => setTool(b.dataset.t)));
-document.querySelectorAll('.pn>h5').forEach(h => (h.onclick = () => h.parentElement.classList.toggle('closed')));
 // camera: fly with WASD/QE, look with right drag (or left drag with the Camera tool), Shift/Space+drag = move sideways, wheel = move forward, Alt/Ctrl+wheel = lens zoom
 const flyable = () => mode === 'render' || view === 'cam' || (view === 'split' && hoverCam);
 const eyeLevel = () => {
@@ -6734,7 +6731,13 @@ mount(Timeline, {
   cancel: () => (animCancel = true)
  }
 });
-dock($('dock'));
+// panels and workspaces (ui/dock.js). A workspace keeps the panel layout and the viewport panes
+const WS = {
+ Edit: { layout: { L: { g: [{ t: ['tools'] }] }, R: { w: 300, g: [{ t: ['layers', 'shots'], h: 280 }, { t: ['props', 'brushes', 'bset'], h: 340 }, { t: ['adjust'], h: 380 }] }, B: { g: [{ t: ['render'] }, { t: ['timeline'], h: 170 }, { t: ['status'] }] } }, panes: { s: '1', p: [{ c: 'cam', sh: 'ed' }] } },
+ Render: { layout: { L: { g: [{ t: ['tools'] }] }, R: { w: 320, g: [{ t: ['adjust', 'props'], h: 620 }, { t: ['shots', 'layers'], h: 300 }] }, B: { g: [{ t: ['render'] }, { t: ['status'] }] } }, panes: { s: '1', p: [{ c: 'cam', sh: 'render' }] } },
+ Compare: { layout: { L: { g: [{ t: ['tools'] }] }, R: { w: 280, g: [{ t: ['layers', 'props', 'shots'], h: 420 }, { t: ['adjust', 'brushes', 'bset'], h: 420 }] }, B: { g: [{ t: ['render'] }, { t: ['status'] }] } }, panes: { s: 'h2', p: [{ c: 'cam', sh: 'live' }, { c: 'cam', sh: 'render' }] } }
+};
+panels({ host: $('app'), store: $('pnStore'), regions: { L: $('dkL'), R: $('dkR'), B: $('dkB') }, float: $('dkF'), main: $('main'), menu: $('mWin'), presets: WS });
 function recall(i) {
  const s = S.shots[i];
  if (!s) return;
