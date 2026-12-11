@@ -16,7 +16,7 @@ const registry = await loadNodes();
 const { hashAny } = await imp('src/graph/core/types.js');
 const { Evaluator } = await imp('src/graph/core/eval.js');
 const G = await imp('src/graph/core/graph.js');
-const { buildWorld, buildWorldFine } = await imp('src/graph/migrate.js');
+const { buildWorldLegacy, buildWorldFine } = await imp('src/graph/migrate.js');
 const { SCENES } = await imp('src/scenes.js');
 
 const fails = [];
@@ -49,7 +49,7 @@ const run = (json, tag) => {
 };
 
 for (const c of cases) {
- const legacy = run(buildWorld(c.S), c.name + ' legacy');
+ const legacy = run(buildWorldLegacy(c.S), c.name + ' legacy');
  const fine = run(buildWorldFine(c.S), c.name + ' fine');
  for (const id of IDS) {
   const a = legacy.out.get(id);
