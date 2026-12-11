@@ -37,7 +37,7 @@ export function applyTree(o, geo, o2) {
   color: new THREE.BufferAttribute(col, 3)
  };
  const idx = [[], [], []];
- for (let k = 0; k < geo.index.length; k += 3) idx[Math.min(2, part[geo.index[k]] | 0)].push(geo.index[k], geo.index[k + 1], geo.index[k + 2]);
+ for (let k = 0; k < geo.index.length; k += 3) idx[part[geo.index[k]] | 0]?.push(geo.index[k], geo.index[k + 1], geo.index[k + 2]); /* parts 3 (snow) and 4 (cones) are the layer builder's (groupGeo.js) */
  const made = [];
  idx.forEach((I, q) => {
   const mat = [mats.bark, mats.needles, mats.leaves][q];

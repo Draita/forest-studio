@@ -32,6 +32,7 @@ export default defineNode({
   const list = toList(i.curves);
   const G = newGeo();
   let made = 0;
+  const rod = [];
   for (let c = 0; c < list.length; c++) {
    const b = list[c];
    if ((b.at.level || 0) !== i.level || b.pts.length < 2 || b.at.dead) continue;
@@ -52,12 +53,17 @@ export default defineNode({
     const out = nrm3([a.p[0], 0.2, a.p[2]]);
     if (i.rods) {
      const e = add3(a.p, d, Lc * 0.35);
+     rod.push([G.P.length / 3]);
      tube(G, { pts: [a.p, e], rr: [0.004, 0.0025] }, c, 3, false);
+     rod[rod.length - 1].push(G.P.length / 3);
     }
     sprayCard(G, r, c, t, add3(a.p, d, Lc * 0.3), d, Lc * 0.7, i.width * jit(r, 0.8, 1.15), r() * 6.283, out);
     made++;
    }
   }
-  return { geometry: geoOut(G, 1) };
+  /* the stems are wood: part 0, so the spray cards stay consecutive sets of 6 vertices (cardLOD) */
+  const geo = geoOut(G, 1);
+  for (const [a, b] of rod) geo.attrs.part.fill(0, a, b);
+  return { geometry: geo };
  }
 });

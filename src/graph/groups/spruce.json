@@ -23,6 +23,39 @@
    "group": "spruce"
   },
   {
+   "id": "cones",
+   "type": "tree.cones",
+   "v": 1,
+   "params": {
+    "level": 1,
+    "minHeight": 0.65,
+    "rate": 0.9,
+    "length": 0.1
+   },
+   "pos": [
+    1440,
+    240
+   ],
+   "group": "spruce"
+  },
+  {
+   "id": "cover",
+   "type": "tree.snowCover",
+   "v": 1,
+   "params": {
+    "amount": 0,
+    "level": 1,
+    "size": 1,
+    "foot": 1,
+    "rate": 0.5
+   },
+   "pos": [
+    1440,
+    120
+   ],
+   "group": "spruce"
+  },
+  {
    "id": "needles",
    "type": "tree.needles",
    "v": 1,
@@ -231,6 +264,26 @@
     "curves"
    ],
    "to": [
+    "cones",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "stiff",
+    "curves"
+   ],
+   "to": [
+    "cover",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "stiff",
+    "curves"
+   ],
+   "to": [
     "needles",
     "curves"
    ]
@@ -243,6 +296,16 @@
    "to": [
     "out",
     "bark"
+   ]
+  },
+  {
+   "from": [
+    "cones",
+    "geometry"
+   ],
+   "to": [
+    "out",
+    "cones"
    ]
   },
   {
@@ -263,6 +326,16 @@
    "to": [
     "out",
     "needles"
+   ]
+  },
+  {
+   "from": [
+    "cover",
+    "geometry"
+   ],
+   "to": [
+    "out",
+    "snow"
    ]
   },
   {

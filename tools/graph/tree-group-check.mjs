@@ -38,7 +38,7 @@ export function treeGroupCheck(ok) {
  const { graph, warnings } = G.loadGraph(buildWorld({}, { objs }), reg);
  ok(!warnings.length, 'tree-group: world with layers loads with warnings ' + warnings);
  const grp = id => graph.nodes.filter(n => n.id.startsWith(id + '.'));
- ok(grp('layer1').length === 9 && grp('layer2').length === 11, `tree-group: layer groups have ${grp('layer1').length} / ${grp('layer2').length} nodes (want 9 / 11)`);
+ ok(grp('layer1').length === 11 && grp('layer2').length === 12, `tree-group: layer groups have ${grp('layer1').length} / ${grp('layer2').length} nodes (want 11 / 12: the snow cover and cones nodes ride along)`);
  ok(grp('layer3').length > 0 && grp('layer5').length > 0, 'tree-group: bush and trellis layers have no group');
  ok(grp('layer4').some(n => n.id === 'layer4.sketch' && n.type === 'tree.sketchSkeleton'), 'tree-group: a drawn layer has its Drawn group (sketchSkeleton)');
  ok(graph.groups.layer1?.name === 'Pine stand' && graph.groups.layer2?.name === 'Birches', 'tree-group: groups are named after the layers');
