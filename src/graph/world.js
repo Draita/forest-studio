@@ -93,6 +93,7 @@ export function createWorld(h) {
    return g;
   },
   terrain() {
+   terrainSink.prelude(h.terrainCtx());
    const o = run().out;
    terrainSink.apply(o.get('terrain'), h.terrainCtx());
    waterSink.apply(o.get('water'), h.waterCtx());
