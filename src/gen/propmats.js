@@ -404,7 +404,10 @@ const bakeCloth = (m, img, meshes) => {
    hf[k] = 0;
    continue;
   }
-  const val = 0.72 + 0.5 * f;
+  // bright cloth (scarf / collar band) reads as a flat pale strip: pull it down and give it knit ribs plus a slow stripe
+  const bright = sstep(120, 190, lum);
+  const rib = 1 - bright * (0.3 + 0.16 * Math.sin(pos[k * 3 + 1] * 520) + 0.1 * Math.sin(pos[k * 3 + 1] * 90 + sd));
+  const val = (0.72 + 0.5 * f) * rib;
   const dirt = sstep(0.4, 0, yn) * (0.45 + 0.55 * cNoise(pos[k * 3] * 14 / hy * 1.7, pos[k * 3 + 2] * 14 / hy * 1.7 + yn * 5)) * 0.45;
   const cr = (lum + (r - lum) * 0.88) * val;
   const cg = (lum + (g - lum) * 0.88) * val;
@@ -484,8 +487,8 @@ export const clothMat = (src, meshes = []) => {
   const m = new THREE.MeshPhysicalMaterial({ map: src.map, color: src.color, side: src.side });
   m.roughness = 1;
   m.metalness = 0;
-  m.sheen = 0.8;
-  m.sheenRoughness = 0.45;
+  m.sheen = 0.3;
+  m.sheenRoughness = 0.85;
   m.sheenColor = new THREE.Color('#9aa3ad');
   CLOTH.set(src, m);
   const mine = meshes.filter(o => o.material === src && o.geometry.attributes.uv);
