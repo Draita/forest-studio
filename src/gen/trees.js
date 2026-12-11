@@ -3,6 +3,7 @@ import { Tree, TreePreset } from '@dgreenheck/ez-tree';
 import { createNoise3D, createNoise4D } from 'simplex-noise';
 import { coverTex, hNorm, AS } from '../lib/tex.js';
 import { tuft, TS } from './snow.js';
+import { barkOn, barkUV, barkDense, barkSt, barkRelief } from './barkrelief.js';
 import { skBuild, skEnv, skKey } from './sketchtree.js';
 import { D2R, mul, sstep, dist3, lerp3, wrapA, nrm3, add3, dot3, cross3, perp3, rot3 } from '../lib/util.js';
 
@@ -138,7 +139,8 @@ export function growBroad(sp, H, r, twigs, cls = 0, sk, br = 1) { // br: branch 
  for (const b of BR) { const n = b.pts.length - 1; b.rr = b.N.map((w, k) => Math.min(R0, rt * Math.max(1, w) ** ex) * (b.lv ? 1 + .08 * (1 - k / n) : 1 + .22 * (1 - k / n) + .35 * Math.exp(-b.pts[k][1] / (.05 * H)))); } // trunk: steady taper + butt swell into the root flare
  const V = [], UV = [], ID = [], rec = [], LV = [], LU = [], LI = [];
  for (const b of BR) {
-  const n = b.pts.length - 1, r0 = b.rr[0], s = b.lv ? r0 > .05 ? 12 : r0 > .019 ? 6 : r0 > .009 ? 4 : 3 : 34, v0 = V.length / 3; let N;
+  barkDense(b, sp); // trunk: extra rings for the bark relief
+  const n = b.pts.length - 1, r0 = b.rr[0], s = b.lv ? r0 > .05 ? 12 : r0 > .019 ? 6 : r0 > .009 ? 4 : 3 : barkOn(sp) ? 64 : 34, v0 = V.length / 3; let N;
   for (let k = 0; k <= n; k++) {
    const T = nrm3(add3(b.pts[Math.min(k + 1, n)], b.pts[Math.max(k - 1, 0)], -1)); N = N ? nrm3(add3(N, T, -dot3(N, T))) : perp3(T); const Bn = cross3(N, T); // parallel-transport frame
    for (let i = 0; i <= s; i++) { const a = 6.283 * i / s; V.push(...add3(add3(b.pts[k], N, Math.cos(a) * b.rr[k]), Bn, Math.sin(a) * b.rr[k])); UV.push(i / s, 0); }
@@ -288,7 +290,8 @@ export function growConifer(H, r, twigs, wk = 0, snl = 0, br = 1) { // br: branc
  if (dbl && !brk) limb(Ht * j(.72, .88), r() * 6.283, 1.2, H * j(.1, .2), .9, false); // second leader
  const V = [], UV = [], ID = [], rec = [];
  for (const b of BR) {
-  const n = b.pts.length - 1, r0 = b.rr[0], s = b.lv ? r0 > .03 ? 8 : r0 > .012 ? 5 : 3 : 32, v0 = V.length / 3; let N;
+  barkDense(b, 'Pine'); // trunk: extra rings for the bark relief
+  const n = b.pts.length - 1, r0 = b.rr[0], s = b.lv ? r0 > .03 ? 8 : r0 > .012 ? 5 : 3 : barkOn('Pine') ? 56 : 32, v0 = V.length / 3; let N;
   for (let k = 0; k <= n; k++) {
    const T = nrm3(add3(b.pts[Math.min(k + 1, n)], b.pts[Math.max(k - 1, 0)], -1)); N = N ? nrm3(add3(N, T, -dot3(N, T))) : perp3(T); const Bn = cross3(N, T);
    for (let i = 0; i <= s; i++) { const a = 6.283 * i / s; V.push(...add3(add3(b.pts[k], N, Math.cos(a) * b.rr[k]), Bn, Math.sin(a) * b.rr[k])); UV.push(i / s, 0); }
@@ -362,9 +365,10 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0, sk, br
   for (const [ri, R] of rec.entries()) {
    const { v0, n, s, lv } = R, wl = lv + ((ri * 2654435761) >>> 0) / 4294967296 * .999, w = s + 1, C = [], O = [], S = [0], at = (k, i) => (v0 + k * w + i) * 3;
    for (let k = 0; k <= n; k++) { const c = [0, 1, 2].map(d => { let a = 0; for (let i = 0; i < s; i++) a += V[at(k, i) + d]; return a / s; }); C.push(c); O.push([...Array(w)].map((_, i) => [0, 1, 2].map(d => V[at(k, i) + d] - c[d]))); if (k) S.push(S[k - 1] + dist3(c, C[k - 1])); }
+   const RL = !lv && barkOn(sp), BU = lv <= 2 && barkOn(sp) && barkUV(seed, ri); // bark relief: trunk geometry from the height map, anti-tiled UVs on trunk and limbs
    // pack rings toward the base (where collars, flare and crotches need them), resampled along the original centre line
    const Lb = S[n] || 1e-6, p = lv ? 1.35 : 1.3, NC = [], NO = [], NS = [];
-   for (let k = 0, q = 0; k <= n; k++) { const st = Lb * (k / n) ** p; while (q < n - 1 && S[q + 1] < st) q++; const f = Math.min(1, Math.max(0, (st - S[q]) / ((S[q + 1] - S[q]) || 1))); NC.push(lerp3(C[q], C[q + 1], f)); NO.push(O[q].map((x, i) => lerp3(x, O[q + 1][i], f))); NS.push(st); }
+   for (let k = 0, q = 0; k <= n; k++) { const st = barkSt(Lb, n, k, p, RL); while (q < n - 1 && S[q + 1] < st) q++; const f = Math.min(1, Math.max(0, (st - S[q]) / ((S[q + 1] - S[q]) || 1))); NC.push(lerp3(C[q], C[q + 1], f)); NO.push(O[q].map((x, i) => lerp3(x, O[q + 1][i], f))); NS.push(st); }
    if (lv > 1 || R.sc) { NC.splice(0, n + 1, ...C); NO.splice(0, n + 1, ...O); NS.splice(0, n + 1, ...S); } // thin shoots keep their own rings: resampling cut the corners of the long space-colonized segments, leaving the twig sprays up to 20 cm off the wood
    const RK = NO.map(ring => ring.slice(0, s).reduce((a, x) => a + Math.hypot(...x), 0) / s), r0 = RK[0] || 1e-4, T = RK.map((x, k) => x * (lv && !R.cont && k ? 1 + .35 * Math.exp(-Math.max(0, NS[k] - 2 * r0) / (1.5 * r0)) : 1) * (HAB[sp] && lv >= 3 && !R.cont && k < 2 ? 2.4 - 1.1 * k : 1)); // twigs and sprouts: a flared root where they leave the trunk, tapering over the first segment, never a bare wire stuck in the bark // branch collar swelling where the limb leaves its parent
    if (R.tip) T[n] = T[n - 1] * (R.brk ? .8 : .6); // blunt bud tip / broken end, closed by a cap below
@@ -381,9 +385,10 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0, sk, br
     for (let i = 0; i < w; i++) {
      const ox = NO[k][i], an = Math.atan2(ox[2], ox[0]); let f = sc, kn = 0;
      if (!lv && sp === 'Hornbeam') f *= 1 + .07 * Math.sin(an * 5 + lobes[0].a + .4 * Math.sin(NS[k] * .7)) * (1 - .6 * NS[k] / Lb); // fluted, sinewy trunk
-     if (HG && lv <= 1 && !(last && R.tip)) f += (HG(i / s, vv) - .5) * Math.min(BA[sp] ?? .018, (BA[sp] ? .2 : .1) * T[k]) / (RK[k] || 1e-4); // scanned bark height: furrowed silhouette
-     else if (!HG && lv <= 1 && !(last && R.tip) && (sp === 'Ash' || sp === 'Oak')) f += (Math.abs(Math.sin(an * (lv ? 5 : 11) + 1.3 * Math.sin(vv * (sp === 'Oak' ? 1.4 : 2.6) + an * 2))) - .62) * Math.min(.014, .07 * T[k]) / (RK[k] || 1e-4); // interlaced ridges, narrow furrows
-     if (sp === 'Pine' && !HG && lv <= 1 && !(last && R.tip)) f += (Math.abs(Math.sin(an * (lv ? 4 : 9) + 1.6 * Math.sin(vv * 1.7 + an * 3))) * (.55 + .45 * Math.sin(vv * 5.3 + an * 2)) - .5) * Math.min(.022, .1 * T[k]) / (RK[k] || 1e-4); // spruce / pine: scaly plated bark, fissures between the plates
+     const bu = BU && BU(i / s * um + uo, vv); if (RL && !(last && R.tip)) f += barkRelief(sp, bu[0], bu[1], RY[sp] ?? .7, T[k], NS[k], RK[k] || 1e-4);
+     if (!RL && HG && lv <= 1 && !(last && R.tip)) f += (HG(i / s, vv) - .5) * Math.min(BA[sp] ?? .018, (BA[sp] ? .2 : .1) * T[k]) / (RK[k] || 1e-4); // scanned bark height: furrowed silhouette
+     else if (!HG && !RL && lv <= 1 && !(last && R.tip) && (sp === 'Ash' || sp === 'Oak')) f += (Math.abs(Math.sin(an * (lv ? 5 : 11) + 1.3 * Math.sin(vv * (sp === 'Oak' ? 1.4 : 2.6) + an * 2))) - .62) * Math.min(.014, .07 * T[k]) / (RK[k] || 1e-4); // interlaced ridges, narrow furrows
+     if (sp === 'Pine' && !HG && !RL && lv <= 1 && !(last && R.tip)) f += (Math.abs(Math.sin(an * (lv ? 4 : 9) + 1.6 * Math.sin(vv * 1.7 + an * 3))) * (.55 + .45 * Math.sin(vv * 5.3 + an * 2)) - .5) * Math.min(.022, .1 * T[k]) / (RK[k] || 1e-4); // spruce / pine: scaly plated bark, fissures between the plates
      if (!lv) f *= 1 + e * ((sp === 'Pine' ? .25 : .45) + (sp === 'Pine' ? 1.1 : .8) * lobes.reduce((m, L) => Math.max(m, L.m * Math.exp(-((wrapA(an - L.a) / ((sp === 'Pine' ? .32 : .45) * L.w)) ** 2))), 0));
      for (const K of knots) { const dd = Math.hypot((NS[k] - K.S) / K.z, wrapA(an - K.a) * RK[k] / (K.z * .7)); f *= 1 + (sp === 'Pine' ? .2 : .1) * Math.exp(-((dd - .9) ** 2) / .08) - (sp === 'Pine' ? .16 : .08) * Math.exp(-dd * dd / .25); kn = Math.max(kn, Math.exp(-dd * dd / .6)); }
      let sx = 0, sz = 0; // trunk only (hash, no r()): 2-4 lobe cross-section drifting along the height, a slow sweep and a local crook, so the outline is never a straight round column
@@ -393,7 +398,7 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0, sk, br
       sx = sw * (Math.sin(z * .55 + hs[2]) + .5 * Math.sin(z * 1.7 + hs[3])) + kb * Math.cos(hs[4]); sz = sw * (Math.cos(z * .47 + hs[5]) + .5 * Math.cos(z * 1.9 + hs[0])) + kb * Math.sin(hs[4]); }
      const jag = last && R.brk ? T[k] * j(-1.1, .35) : 0, id = at(k, i);
      for (let d = 0; d < 3; d++) V[id + d] = NC[k][d] + ox[d] * f + a[d] * jag + (d === 0 ? sx : d === 2 ? sz : 0);
-     UV[id / 3 * 2] = i / s * um + uo; UV[id / 3 * 2 + 1] = vv; WL[id / 3] = wl; ax(id / 3,[lv, lv && !R.cont ? NS[k] / r0 : 99, (R.dead ? 1 : 0) + (last && R.brk ? 2 : 0), kn]);
+     UV[id / 3 * 2] = i / s * um + uo; UV[id / 3 * 2 + 1] = vv; WL[id / 3] = wl; if (bu) { UV[id / 3 * 2] = bu[0]; UV[id / 3 * 2 + 1] = bu[1]; } ax(id / 3,[lv, lv && !R.cont ? NS[k] / r0 : 99, (R.dead ? 1 : 0) + (last && R.brk ? 2 : 0), kn]);
     }
     if (last && R.tip) { // cap: dome on a bud tip, recessed splintered face on a broken stub
      const ci = V.length / 3, tp = NC[n].map((x, d) => x + a[d] * T[n] * (R.brk ? -.25 : .7));
