@@ -34,7 +34,8 @@ const U = {
  a1: uniform(360)
 };
 /* w: a T.Wind value (atmosphere/windField output); sway: the setting, 0 = off */
-export function setWind(w = WIND_DEFAULT(), sway = 0) {
+export function setWind(w0 = WIND_DEFAULT(), sway = 0) {
+ const w = { ...WIND_DEFAULT(), ...w0 };
  U.sway.value = sway;
  U.dx.value = w.dir[0];
  U.dz.value = w.dir[1];
@@ -115,7 +116,6 @@ let bakedH = 0;
 /* tree: a treeGeo() result. Idempotent; returns the milliseconds spent. */
 export function bakeTreeWind(tree) {
  if (!tree?.b || baked.has(tree)) return 0;
- baked.add(tree);
  const t0 = performance.now();
  const b = tree.b;
  const bark = bakeBark({ position: b.attributes.position.array, index: b.index.array, wl: b.userData.wl, aux: tree.aux });
@@ -128,5 +128,6 @@ export function bakeTreeWind(tree) {
   const index = g.index?.array ?? Uint32Array.from({ length: P.length / 3 }, (_, i) => i);
   attach(g, bakeCards({ position: P, index }, bark).data);
  }
+ baked.add(tree);
  return performance.now() - t0;
 }
