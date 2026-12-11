@@ -36,10 +36,10 @@ export function contactShadow({ cam, sun, depthP, vp, camN, camF, steps = 12 }) 
 }
 
 /* fogTex: texture node of vec4(fogged colour, T) where T is the pixel's fog transmittance (1 = clear). Returns the spread colour */
-export function fogBlur({ fogTex, radius = 0.006, taps = 12 }) {
+export function fogBlur({ tex, sAt, s0, radius = 0.006, taps = 12 }) {
  return Fn(() => {
-  const c0 = fogTex.sample(screenUV);
-  const s = float(1).sub(c0.a).clamp(0, 1); /* scattered fraction at this pixel */
+  const c0 = tex.sample(screenUV);
+  const s = s0.clamp(0, 1); /* scattered fraction at this pixel */
   const r = s.mul(radius); /* radius as a fraction of the frame height */
   const rot = ign().mul(6.2831853);
   const acc = vec3(0).toVar();
@@ -47,13 +47,12 @@ export function fogBlur({ fogTex, radius = 0.006, taps = 12 }) {
   Loop(taps, ({ i }) => {
    const k = float(i).add(0.5).div(taps);
    const a = float(i).mul(2.39996323).add(rot); /* golden-angle spiral (Vogel disc) */
-   const o = vec2(cos(a), sin(a)).mul(k.sqrt()).mul(vec2(r.mul(screenSize.y).div(screenSize.x), r)); /* round in pixels */
-   const t = fogTex.sample(screenUV.add(o));
-   const w = float(1).sub(t.a).add(0.05); /* a tap only spreads light it scattered itself: a sharp near trunk does not smear over the haze behind it */
-   acc.addAssign(t.rgb.mul(w));
+   const uv = screenUV.add(vec2(cos(a), sin(a)).mul(k.sqrt()).mul(vec2(r.mul(screenSize.y).div(screenSize.x), r))); /* round in pixels */
+   const w = sAt(uv).add(0.05); /* a tap only spreads light it scattered itself: a sharp near trunk does not smear over the haze behind it */
+   acc.addAssign(tex.sample(uv).rgb.mul(w));
    wsum.addAssign(w);
   });
   const b = acc.div(max(wsum, 1e-4));
-  return mix(c0.rgb, b, min(s, 0.85)); /* weight s, not s^2: the tracer's mid-distance plants (T ~.6) already read soft */ /* the unscattered T part stays sharp; only the multiply scattered remainder is spread */
+  return mix(c0.rgb, b, min(s, 0.85)); /* weight s, not s^2: the tracer's mid-distance plants (T ~.6) already read soft; the unscattered T part stays sharp */
  })();
 }

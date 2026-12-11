@@ -56,21 +56,23 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  const camN = uniform(cam.near).onRenderUpdate(() => (camN.value = cam.near));
  const camF = uniform(cam.far).onRenderUpdate(() => (camF.value = cam.far));
  const depthP = sample(uv => vec4(projectionDepth(depth.sample(uv).r, camN, camF)));
- const dpRaw = depth.sample(screenUV).r;
- const dp = depthP.sample(screenUV).r;
- const vp = getViewPosition(screenUV, dp, cam.projectionMatrixInverse);
- const sky = dpRaw.greaterThanEqual(0.9999).select(1, 0);
- /* fog transmittance per pixel, same law as fog.js (distance, mean density over the height span), from the depth buffer */
- const wy = camM.mul(vec4(vp, 1)).y;
- const m = camP.y.add(wy).mul(0.5);
- const hh = camP.y.sub(wy).abs().mul(0.5).max(0.5);
- const a = m.sub(hh).clamp(FB0, FTOP);
- const b = m.add(hh).clamp(FB0, FTOP);
- const xx = b.sub(a).mul(FKK).max(1e-5);
- const od = exp(a.sub(FB0).mul(FKK).negate()).mul(b.sub(a)).mul(float(1).sub(exp(xx.negate())).div(xx)).div(hh.mul(2));
- const len = vp.length();
  const FDl = uniform(0).onRenderUpdate(() => (FDl.value = FOGD.value * fogDk())); /* Live extinction: the editor's FOGD scaled to the tracer's slab */
- const T = mix(exp(len.negate().mul(FDl).mul(od)), 1, sky);
+ /* fog transmittance at a screen uv, same law as fog.js (distance, mean density over the height span), from the depth buffer: the fog blur weighs its taps with it */
+ const fogAt = uv => {
+  const dpRaw = depth.sample(uv).r;
+  const vp = getViewPosition(uv, depthP.sample(uv).r, cam.projectionMatrixInverse);
+  const wy = camM.mul(vec4(vp, 1)).y;
+  const m = camP.y.add(wy).mul(0.5);
+  const hh = camP.y.sub(wy).abs().mul(0.5).max(0.5);
+  const a = m.sub(hh).clamp(FB0, FTOP);
+  const b = m.add(hh).clamp(FB0, FTOP);
+  const xx = b.sub(a).mul(FKK).max(1e-5);
+  const od = exp(a.sub(FB0).mul(FKK).negate()).mul(b.sub(a)).mul(float(1).sub(exp(xx.negate())).div(xx)).div(hh.mul(2));
+  const sky = dpRaw.greaterThanEqual(0.9999).select(1, 0);
+  return { vp, sky, len: vp.length(), od, T: mix(exp(vp.length().negate().mul(FDl).mul(od)), 1, sky) };
+ };
+ const dp = depthP.sample(screenUV).r;
+ const { vp, sky, len, od, T } = fogAt(screenUV);
  let c = col.rgb;
  let aoV = float(1);
  let probes = null;
@@ -138,7 +140,6 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const haze = T.oneMinus().mul(sky.oneMinus());
   c = c.sub(FOGC.mul(haze).mul(LQT.volSub)).add(vf.node.rgb.mul(LQT.volAdd)); /* fallback: the editor haze is on, the volume replaces part of it and adds the sun shafts */
  }
- if (q.fogblur) c = fogBlur({ fogTex: convertToTexture(vec4(c, T)), radius: LQT.fbr }); /* thick fog spreads a far object's image as well as fading it */
  let n = vec4(c, col.a);
  if (q.dof && isCam) {
   const fd = uniform(15).onRenderUpdate(() => (fd.value = S.cam.focus));
@@ -153,12 +154,13 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   n = vec4(n.rgb.add(bl.rgb), n.a);
  }
  n = traa(n, depth, vel, cam);
- if (q.sharpen) {
+ if (q.sharpen || q.fogblur) {
+  /* one texture for both: thick fog spreads a far object's image as well as fading it (the blur's own copy of the frame cost ~48 ms on Hill Line, as the extra pass re-ran upstream work), then a light sharpen that fades with fog */
   const t = convertToTexture(n);
   const px = vec2(1).div(screenSize);
   const nb = t.sample(screenUV.add(vec2(px.x, 0))).rgb.add(t.sample(screenUV.sub(vec2(px.x, 0))).rgb).add(t.sample(screenUV.add(vec2(0, px.y))).rgb).add(t.sample(screenUV.sub(vec2(0, px.y))).rgb);
-  const cc = t.sample(screenUV).rgb;
-  n = vec4(cc.add(cc.mul(4).sub(nb).mul(LQT.sharp.mul(T.mul(T)))).max(0), 1); /* sharpen 0.1 and fades with fog (T^2): Render (denoised) has about half Live's edge energy on Forest Path (mean |dx| 1.45 vs 2.98 at 0.25), and fogged plants read soft there */
+  const cc = q.fogblur ? fogBlur({ tex: t, sAt: uv => fogAt(uv).T.oneMinus(), s0: T.oneMinus(), radius: LQT.fbr, taps: 8 }) : t.sample(screenUV).rgb;
+  n = q.sharpen ? vec4(cc.add(cc.mul(4).sub(nb).mul(LQT.sharp.mul(T.mul(T)))).max(0), 1) : vec4(cc, 1); /* sharpen 0.1 and fades with fog (T^2): Render (denoised) has about half Live's edge energy on Forest Path (mean |dx| 1.45 vs 2.98 at 0.25), and fogged plants read soft there */
  }
  const ov = pass(overlay, cam).getTextureNode();
  rp.outputColorTransform = false;
