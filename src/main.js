@@ -708,7 +708,7 @@ await Promise.all(
   }
  })
 );
-await Promise.all([[['Oak', 'Ash'], 'bark_brown_02_disp_2k.jpg'], ['Pine', 'fir_bark_diff_1k.jpg', 1]].map(([sp, f, lum]) => loadBark(sp, `${AS}textures/${f}`, lum).catch(e => console.warn('bark relief', sp, e))));
+await Promise.all([[['Oak', 'Ash'], 'bark_brown_02_disp_2k.jpg'], ['Pine', 'pine_bark_disp_2k.jpg']].map(([sp, f, lum]) => loadBark(sp, `${AS}textures/${f}`, lum).catch(e => console.warn('bark relief', sp, e))));
 export const BARK = {},
  barkTex = sp =>
   (BARK[sp] ??=
