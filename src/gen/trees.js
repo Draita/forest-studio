@@ -525,7 +525,8 @@ let DLT; export const dryLeafTex = () => DLT ??= (() => { // 2x2 atlas of curled
 })();
 // procedural oak / ash bark: one tileable height field (a torus in 4D simplex noise, so it wraps around the trunk and along the tile) feeds the albedo, the normal map and the trunk displacement.
 // Warped ridged octaves, stretched along the trunk, give deep furrows (oak) or sheared diamond fissured plates (ash); the tile is 3 girths tall so it never reads as a repeat
-const BP = { Pine: { f: 2.4, sh: 3, lo: .15, hi: .88, c0: [50, 43, 38], c1: [134, 118, 104] }, Oak: { f: 1, sh: 0, lo: .22, hi: .9, c0: [40, 35, 31], c1: [122, 108, 96] }, Ash: { f: 1.35, sh: 2, lo: .15, hi: .88, c0: [44, 41, 38], c1: [132, 124, 114] } };
+const BP = {}; // round 6: every species wears a scanned bark; the procedural field read as streaks (spruce) and camo worms (oak/ash) up close
+const BPX = { Oak: { f: 1, sh: 0, lo: .22, hi: .9, c0: [40, 35, 31], c1: [122, 108, 96] }, Ash: { f: 1.35, sh: 2, lo: .15, hi: .88, c0: [44, 41, 38], c1: [132, 124, 114] }, Pine: { f: 2.4, sh: 3, lo: .15, hi: .88, c0: [50, 43, 38], c1: [134, 118, 104] } }; // kept for a later retry
 const BW = 768;
 const BH = 2304; // 3:1 tile, 2.25x the texels: ~2.6 mm/texel on a 2 m girth, so the small plates and crevices resolve
 // octave: [rings around, rings along the 3-girth tile, weight]. Along = 1.2x around, so a feature is only ~2.5x longer than wide in the world (the old 5-8x streaked it); the last octave is ~2 cm plates on a 2 m girth
@@ -600,8 +601,8 @@ const procBark = sp => BTX[sp] ??= (() => {
  };
  return { c: T(D, 1), n: T(N, 0), a: T(AR, 0), s: 2 };
 })();
-export const SCAN = { Ash: 'bark_brown_02', Oak: 'bark_brown_02', Pine: 'fir_bark', Alder: 'alder_bark', Hornbeam: 'hornbeam_bark' }, SCANA = { Alder: 1, Hornbeam: 1 }, RY = { Alder: .35, Hornbeam: .21, Oak: .25, Ash: .25, Pine: .25 }, SCANT = {}, HGT = {}, scanBark = sp => BP[sp] ? procBark(sp) : SCAN[sp] && (SCANT[sp] ??= (() => {
+export const SCAN = { Ash: 'bark_brown_02', Oak: 'bark_brown_02', Pine: 'pine_bark', Alder: 'alder_bark', Hornbeam: 'hornbeam_bark' }, SCANA = { Alder: 1, Hornbeam: 1 }, RY = { Alder: .35, Hornbeam: .21, Oak: .25, Ash: .25, Pine: .25 }, SCANT = {}, HGT = {}, scanBark = sp => BP[sp] ? procBark(sp) : SCAN[sp] && (SCANT[sp] ??= (() => {
  const L = (ch, srgb) => { const t = new THREE.TextureLoader().load(`${AS}textures/${SCAN[sp]}_${ch}_1k.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, RY[sp] ?? .7); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; };
  return { c: L('diff', 1), n: L('nor_gl'), a: (SCANA[sp] || sp === 'Pine') && L('arm'), s: 1.3 }; // Pine (a spruce) wears the fir scan, arm = ao/roughness (its B is empty, so no HGT height)
 })());
-for (const sp of ['Oak', 'Ash', 'Pine']) HGT[sp] = (u, v) => barkH(sp, u, v * RY[sp], sp === 'Pine' ? 2 : 3);
+for (const sp of Object.keys(BP)) HGT[sp] = (u, v) => barkH(sp, u, v * RY[sp], sp === 'Pine' ? 2 : 3);
