@@ -17,8 +17,10 @@
  import StrokeDraw from './widgets/StrokeDraw.svelte';
  import PaintMask from './widgets/PaintMask.svelte';
  import AssetPicker from './widgets/AssetPicker.svelte';
+ import Thumb from './widgets/Thumb.svelte';
 
  let { id, selected = false } = $props();
+ let thumb = $state(false);
  const W = { slider: Slider, select: Enum, toggle: Toggle, color: Color, draw: StrokeDraw, curve: CurveEditor, ring: RegionRing, picker: AssetPicker, paint: PaintMask };
  const node = $derived((st.pv, nodeOf(store.g, id)));
  /* a fresh copy of the params on every change: the node object is mutated in place, so the widgets would never see an undo */
@@ -48,7 +50,9 @@
    <b>{def?.title ?? node.type}</b>
    <small>{def?.domain ?? '?'}</small>
    {#if def}<em title="cost tier">{def.cost}</em>{/if}
+   {#if def && Object.keys(def.outs).length}<button class="pin nodrag" class:on={thumb} title="Output thumbnail, instance count and budget share (runs the graph once more)" onclick={() => (thumb = !thumb)}>▣</button>{/if}
   </div>
+  {#if def && thumb}<Thumb {id} {def} />{/if}
   {#if !def}
    <div class="row err">unknown node type {node.type}</div>
   {:else}

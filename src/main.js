@@ -7,6 +7,8 @@ import Status from './ui/Status.svelte';
 import SavePoints from './ui/SavePoints.svelte';
 import Timeline from './ui/Timeline.svelte';
 import Canvas from './graph/ui/Canvas.svelte';
+import { initGraphDraw } from './graph/ui/viewportDraw.js';
+import { initLayerView } from './graph/sinks/layerView.js';
 import { fieldPreview } from './graph/ui/FieldPreview.js';
 import { panels, reveal, togglePanels, cycleScreen, ctxMenu } from './ui/dock.js';
 import { SPL, SPLN, CAMN, SHN, normPanes, fromView, cells, fit, chrome, layoutMenu } from './ui/panes.js';
@@ -5744,6 +5746,8 @@ GW = wireGraph({
 });
 GW.synced();
 fieldPreview.attach(scene, Ht);
+initGraphDraw({ scene, Ht, ground: hitGround, rayOf: e => (pick(e) ? ray.ray : null), startBrush, setBrushSize: r => (B.paint.size = r), wake: () => (wake = performance.now()) });
+initLayerView({ scene, wake: () => (wake = performance.now()), roots: { terrain: () => [terrain], water: () => [water, shore], forest: () => objs.children.filter(o => ['trees', 'scatter', 'birds'].includes(o.userData.kind)), ground: () => LIFE.children.filter(o => o.name !== 'plants'), foliage: () => LIFE.children.filter(o => o.name === 'plants') } });
 // ---------- animation timeline (anim.js, ui/Timeline.svelte): systems register fn(t) and follow the scene time ----------
 anim.init(() => S.anim);
 anim.on = () => ui.v++;

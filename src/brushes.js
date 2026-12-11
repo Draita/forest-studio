@@ -7,6 +7,7 @@ import { PRESETS } from './gen/trees.js';
 import { H, Ht, N1, SC, bumpN, carve, setScKey, scEnc } from './terrainField.js';
 import { LK } from './water.js';
 import { commit } from './history.js';
+import { gpActive, gpDab, gpEnd, gpRelease } from './graph/ui/viewportDraw.js';
 import { tool, sel, mode, live, curTool, B, br, ER, begin, select, outline, build, addObj, del, dirty, terrain, EV, drawElev, preview, V3, ground, smooth, KIND, brush, tools, brushLook } from './main.js';
 // brush presets, paint / sculpt strokes and the lake-mask tint, moved out of main.js; main hooks in through init(ctx)
 let X = {};
@@ -131,7 +132,8 @@ lkTint.raycast = () => {};
 lkTint.renderOrder = 2;
 scene.add(lkTint);
 }
-export function startBrush(tn) {
+export function startBrush(tn, fromGraph) {
+ fromGraph || gpRelease(); /* a paint node of the world graph takes the brush only when the graph asked for it */
  const s = sel?.userData,
   t = tn === 'brush' && s?.p.pts && s.kind === B.paint.kind ? sel : null;
  begin(
@@ -155,6 +157,7 @@ const soon = () =>
 export function brushAt(v) {
  const b = B.paint,
   erase = !!tool.erase !== !!tool.alt; // Alt flips paint <-> erase, as in Photoshop
+ if (gpActive()) return gpDab(v, erase, b.size); // a world graph paint node is active: the dab goes into its mask
  if (erase) {
   const what = tool.erase ? ER.what : b.kind === 'trees' ? 'Trees' : 'Cover';
   for (const o of objs.children) {
@@ -193,6 +196,7 @@ export function brushAt(v) {
  soon();
 }
 export function strokeEnd() {
+ if (gpActive()) return gpEnd(), (tool.fin = false);
  clearTimeout(tool.pt);
  tool.pt = null;
  tool.fin = true;

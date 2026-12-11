@@ -1,26 +1,32 @@
 <script>
  // The Svelte Flow surface for the graph level in st.path: root (nodes plus group cards), inside a group, or one layer's nodes.
- // Tab add-node search, Ctrl+G / Ctrl+Shift+G group / ungroup, Ctrl+Z / Ctrl+Y undo / redo, H hide, Delete.
+ // Tab add-node + saved group search, Ctrl+G / Ctrl+Shift+G group / ungroup, Ctrl+Z / Ctrl+Y undo / redo, H hide, Delete, B brush (draw / paint the selected node in the viewport), V move (leave drawing),
+ // Alt-drag copies the dragged nodes, right-click menu (Save group, Ungroup, Duplicate, Hide).
  import { untrack, tick } from 'svelte';
  import { SvelteFlow, Background, Controls, useSvelteFlow } from '@xyflow/svelte';
  import '@xyflow/svelte/dist/style.css';
  import { T, canLink } from '../core/types.js';
  import { linkId, nodeOf } from '../core/graph.js';
  import { registry } from '../core/registry.js';
- import { st, store, layerOf, groupChain, addNode, linkNodes, moveNodes, moveGroup, removeAll, groupNodes, ungroupId, undo, redo, toggleHidden } from './store.svelte.js';
+ import { st, store, layerOf, groupChain, addNode, linkNodes, moveNodes, moveGroup, removeAll, groupNodes, ungroupId, undo, redo, toggleHidden, run, duplicateNodes } from './store.svelte.js';
+ import { listGroups, saveGroup, importGroupFile, instantiateCmd } from '../lib/groupLib.js';
  import NodeCard from './NodeCard.svelte';
  import GroupCard from './GroupCard.svelte';
 
  const nodeTypes = { card: NodeCard, group: GroupCard };
  let nodes = $state.raw([]),
   edges = $state.raw([]),
-  host,
+  host = $state(),
   hov = false,
   mouse = null,
   pal = $state(null),
   q = $state(''),
   pi = $state(0),
-  pin = $state();
+  pin = $state(),
+  menu = $state(null),
+  fileIn,
+  alt = null,
+  libN = $state(0);
  const { screenToFlowPosition, fitView } = useSvelteFlow();
 
  // the id a node has on the current level, or null when this level does not show it
@@ -100,7 +106,19 @@
   removeAll(ids, es.filter(e => !ids.includes(e.source) && !ids.includes(e.target)).map(e => e.id));
   rebuild();
  };
+ const onnodedragstart = ({ event }) => (alt = event?.altKey ? true : null);
  const onnodedragstop = ({ nodes: ns }) => {
+  /* Alt-drag: the nodes stay where they were and a copy lands where they were dropped */
+  if (alt) {
+   alt = null;
+   const ids = ns.filter(n => !n.id.startsWith('g:')),
+    o = ids[0] && nodeOf(store.g, ids[0].id);
+   if (o) {
+    const n = duplicateNodes(ids.map(x => x.id), ids[0].position.x - o.pos[0], ids[0].position.y - o.pos[1]);
+    if (n.length) st.sel = n;
+   }
+   return rebuild();
+  }
   const gs = ns.filter(n => n.id.startsWith('g:'));
   moveNodes(ns.filter(n => !n.id.startsWith('g:')).map(n => [n.id, n.position.x, n.position.y]));
   gs.forEach(n => moveGroup(n.id.slice(2), n.position.x, n.position.y));
@@ -120,7 +138,42 @@
   if (!gs.length && last?.t === 'g') gs.push(last.id), (st.path = st.path.slice(0, -1));
   gs.forEach(ungroupId);
  }
- export const actions = { group: doGroup, ungroup: doUngroup, undo, redo, hide: () => toggleHidden(st.sel.filter(s => !s.startsWith('g:'))), add: openPal };
+ /* the group an action means: the selected group card, else the group that is open */
+ const targetGroup = () => st.sel.find(s => s.startsWith('g:'))?.slice(2) ?? (st.path.at(-1)?.t === 'g' ? st.path.at(-1).id : null);
+ function doSave(gid = targetGroup()) {
+  if (!gid) return console.warn('Save group: select a group card (or open a group) first');
+  const name = saveGroup(store.g, gid);
+  if (name) libN++;
+ }
+ function doImport() {
+  fileIn?.click();
+ }
+ async function imported(e) {
+  for (const f of e.currentTarget.files) {
+   try {
+    await importGroupFile(f);
+    libN++;
+   } catch (x) {
+    console.warn('import group:', x.message);
+   }
+  }
+  e.currentTarget.value = '';
+ }
+ function doDup(ids = st.sel.filter(s => !s.startsWith('g:'))) {
+  const n = duplicateNodes(ids, 40, 40);
+  if (n.length) st.sel = n;
+ }
+ /* B / V: B starts the viewport brush or stroke of the selected node, V goes back to moving nodes */
+ function brushKey() {
+  const id = st.sel.find(s => !s.startsWith('g:')),
+   d = id && registry.get(nodeOf(store.g, id)?.type);
+  if (!d) return;
+  const p = Object.values(d.params).find(q => q.widget === 'paint') && Object.entries(d.params).find(([, q]) => q.widget === 'paint')?.[0];
+  const q = Object.entries(d.params).find(([, x]) => x.widget === 'draw')?.[0];
+  if (p) dispatchEvent(new CustomEvent('fs-graph-paint', { detail: { nodeId: id, param: p } }));
+  else if (q) dispatchEvent(new CustomEvent('fs-graph-stroke', { detail: { nodeId: id, param: q } }));
+ }
+ export const actions = { saveGroup: doSave, importGroup: doImport, duplicate: doDup, group: doGroup, ungroup: doUngroup, undo, redo, hide: () => toggleHidden(st.sel.filter(s => !s.startsWith('g:'))), add: openPal };
 
  function openPal() {
   /* the pointer position when it is over the canvas, else the middle of it */
@@ -131,12 +184,15 @@
   pi = 0;
   tick().then(() => pin?.focus());
  }
- const list = $derived(
-  registry
-   .list()
-   .filter(d => `${d.title} ${d.domain} ${d.id}`.toLowerCase().includes(q.toLowerCase()))
-   .slice(0, 40)
- );
+ /* nodes and saved groups in one list; a group entry carries .json */
+ const list = $derived.by(() => {
+  libN;
+  const f = q.toLowerCase(),
+   gs = listGroups()
+    .filter(x => `${x.name} group`.toLowerCase().includes(f))
+    .map(x => ({ id: x.key, title: x.name, domain: 'group · ' + x.src, json: x.json }));
+  return [...gs, ...registry.list().filter(d => `${d.title} ${d.domain} ${d.id}`.toLowerCase().includes(f))].slice(0, 40);
+ });
  function palKey(e) {
   e.stopPropagation();
   if (e.key === 'Escape') pal = null;
@@ -149,7 +205,12 @@
  }
  function pick(d) {
   if (!d) return;
-  addNode(d.id, [pal.x, pal.y]);
+  if (d.json) {
+   const last = st.path.at(-1);
+   const r = instantiateCmd(store.g, d.json, { name: d.title, pos: [Math.round(pal.x), Math.round(pal.y)], parent: last?.t === 'g' ? last.id : null });
+   run(r.cmd);
+   st.sel = ['g:' + r.id];
+  } else addNode(d.id, [pal.x, pal.y]);
   pal = null;
  }
  function key(e) {
@@ -165,6 +226,9 @@
   else if (c && k === 'y') redo();
   else if (c && k === 'g') e.shiftKey ? doUngroup() : doGroup();
   else if (k === 'h' && !c) actions.hide();
+  else if (k === 'b' && !c) brushKey();
+  else if (k === 'v' && !c) dispatchEvent(new CustomEvent('fs-graph-end'));
+  else if (c && k === 'd') doDup();
   else hit = false;
   if (hit) e.preventDefault(), e.stopPropagation();
  }
@@ -176,15 +240,28 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="fl" bind:this={host} onpointerenter={() => (hov = true)} onpointerleave={() => (hov = false)} onpointermove={e => (mouse = [e.clientX, e.clientY])}>
- <SvelteFlow bind:nodes bind:edges {nodeTypes} {isValidConnection} {onconnect} {ondelete} {onnodedragstop} {onselectionchange} colorMode="dark" minZoom={0.2} maxZoom={1.6} deleteKey={['Delete', 'Backspace']} proOptions={{ hideAttribution: true }}>
+ <SvelteFlow bind:nodes bind:edges {nodeTypes} {isValidConnection} {onconnect} {ondelete} {onnodedragstart} {onnodedragstop} onnodecontextmenu={({ event, node }) => (event.preventDefault(), (menu = { x: event.clientX, y: event.clientY, id: node.id }))} onpanecontextmenu={({ event }) => (event.preventDefault(), (menu = null))} onpaneclick={() => (menu = null)} {onselectionchange} colorMode="dark" minZoom={0.2} maxZoom={1.6} deleteKey={['Delete', 'Backspace']} proOptions={{ hideAttribution: true }}>
   <Background gap={20} />
   <Controls showLock={false} />
  </SvelteFlow>
  {#if !nodes.length}<div class="empty">{st.path.length ? 'Press Tab to add a node' : 'Double-click a layer on the left to open its nodes, or press Tab to add one'}</div>{/if}
+ {#if menu}
+  <div class="ctx" style="left:{menu.x - host.getBoundingClientRect().left}px;top:{menu.y - host.getBoundingClientRect().top}px">
+   {#if menu.id.startsWith('g:')}
+    <button onclick={() => (doSave(menu.id.slice(2)), (menu = null))}>Save group</button>
+    <button onclick={() => (ungroupId(menu.id.slice(2)), (menu = null))}>Ungroup</button>
+   {:else}
+    <button onclick={() => (doDup([menu.id]), (menu = null))}>Duplicate</button>
+    <button onclick={() => (toggleHidden([menu.id]), (menu = null))}>Hide</button>
+    <button onclick={() => (removeAll([menu.id]), (menu = null))}>Delete</button>
+   {/if}
+  </div>
+ {/if}
+ <input type="file" accept=".json,application/json" multiple hidden bind:this={fileIn} onchange={imported} />
  {#if pal}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="pal" onkeydown={palKey}>
-   <input bind:this={pin} bind:value={q} placeholder="Add node…" oninput={() => (pi = 0)} onblur={() => setTimeout(() => (pal = null), 120)} />
+   <input bind:this={pin} bind:value={q} placeholder="Add node or group…" oninput={() => (pi = 0)} onblur={() => setTimeout(() => (pal = null), 120)} />
    {#each list as d, i (d.id)}
     <button class:on={i === pi} onpointerdown={e => (e.preventDefault(), pick(d))}><b>{d.title}</b><small>{d.domain}</small></button>
    {:else}
@@ -203,5 +280,8 @@
  .pal button { display: flex; justify-content: space-between; background: none; border: 0; color: #dde; padding: 5px 9px; font-size: 12px; cursor: pointer; text-align: left; }
  .pal button.on, .pal button:hover { background: #3a4a5a; }
  .pal small { opacity: 0.5; }
+ .ctx { position: absolute; z-index: 30; display: flex; flex-direction: column; min-width: 120px; background: #26292c; border: 1px solid #4a4e52; border-radius: 6px; box-shadow: 0 6px 24px #000a; overflow: hidden; }
+ .ctx button { background: none; border: 0; color: #dde; padding: 5px 10px; font-size: 12px; text-align: left; cursor: pointer; }
+ .ctx button:hover { background: #3a4a5a; }
  .pal i { padding: 8px 9px; opacity: 0.5; font-size: 12px; }
 </style>

@@ -4,16 +4,20 @@ import { createGraph, exec, nodeOf, add as gAdd, linkId } from '../core/graph.js
 import { registry } from '../core/registry.js';
 import { createEvaluator } from '../core/eval.js';
 
-// layer rows: key, title, the node domains that belong to it. Domains outside every row (field, curve, math...) show in every view
-export const LAYERS = [
- { k: 'terrain', t: 'Terrain', d: ['terrain'] },
- { k: 'water', t: 'Water', d: ['water'] },
- { k: 'forest', t: 'Forest', d: ['forest', 'tree', 'scatter', 'legacy'] },
- { k: 'ground', t: 'Ground', d: ['ground'] },
- { k: 'foliage', t: 'Foliage', d: ['foliage'] },
- { k: 'atmosphere', t: 'Atmosphere', d: ['atmosphere'] },
- { k: 'sky', t: 'Sky', d: ['env', 'sky'] }
-];
+// layer rows config: key -> { t: title, d: the node domains that belong to it, i: icon, o: order }. Domains outside every row (field, curve, math...) show in every view.
+// Add a row here (and a roots entry for it in sinks/layerView.js) to get a new layer; nothing else in the UI names a layer.
+export const LAYER_CONFIG = {
+ terrain: { t: 'Terrain', d: ['terrain'], i: '⛰', o: 0 },
+ water: { t: 'Water', d: ['water'], i: '💧', o: 1 },
+ forest: { t: 'Forest', d: ['forest', 'tree', 'scatter', 'legacy'], i: '🌲', o: 2 },
+ ground: { t: 'Ground', d: ['ground'], i: '🍂', o: 3 },
+ foliage: { t: 'Foliage', d: ['foliage'], i: '🌿', o: 4 },
+ atmosphere: { t: 'Atmosphere', d: ['atmosphere'], i: '🌫', o: 5 },
+ sky: { t: 'Sky', d: ['env', 'sky'], i: '☁', o: 6 }
+};
+export const LAYERS = Object.entries(LAYER_CONFIG)
+ .sort((a, b) => a[1].o - b[1].o)
+ .map(([k, c]) => ({ k, ...c }));
 export const layerOf = domain => LAYERS.find(l => l.d.includes(domain))?.k ?? null;
 // st is the reactive record; the graph itself (store.g) stays a plain object so exec() and xyflow work on it directly
 const freshLayers = () => Object.fromEntries(LAYERS.map(l => [l.k, { eye: true, solo: false, op: 1 }]));
@@ -175,6 +179,26 @@ export const layerVisible = k => {
  return L[k].eye && (!Object.values(L).some(l => l.solo) || L[k].solo);
 };
 export const layerStrength = k => st.layers[k].op;
+/* eye / solo / strength edits go through here so the sinks (sinks/layerView.js, a store subscriber) follow */
+export function setLayer(k, patch) {
+ Object.assign(st.layers[k], patch);
+ for (const f of subs) f('layer');
+}
+/* a copy of the nodes (one undo step) with fresh ids: links between them are kept, links from outside nodes keep feeding the copy. Returns the new ids */
+export function duplicateNodes(ids, dx = 0, dy = 0) {
+ const sel = ids.map(id => nodeOf(store.g, id)).filter(Boolean);
+ if (!sel.length) return [];
+ const map = {},
+  taken = id => !!nodeOf(store.g, id) || Object.values(map).includes(id),
+  cmds = [];
+ for (const n of sel) {
+  map[n.id] = freeId(n.type.split('.').pop(), taken);
+  cmds.push({ op: 'add', node: { ...JSON.parse(JSON.stringify(n)), id: map[n.id], pos: [Math.round(n.pos[0] + dx), Math.round(n.pos[1] + dy)] } });
+ }
+ for (const l of store.g.links) if (map[l.to[0]]) cmds.push({ op: 'link', link: { from: [map[l.from[0]] ?? l.from[0], l.from[1]], to: [map[l.to[0]], l.to[1]] } });
+ run({ op: 'batch', cmds });
+ return Object.values(map);
+}
 // the value of a node output (evaluates the graph once per change; for field preview)
 export function peek(id, sock) {
  try {
@@ -188,4 +212,11 @@ export function peek(id, sock) {
   return null;
  }
 }
-globalThis.fsGraph = { setRef, groupChain, moveNodes, st, store, run, undo, redo, addNode, setParam, linkNodes, groupNodes, ungroupId, setGraph, peek, removeAll, toggleHidden };
+/* the outputs of one node plus its share of the instance budget: { out, used, total } (null when the node did not run) */
+export function peekNode(id) {
+ peek(id);
+ const r = evc?.result,
+  out = r?.out.get(id);
+ return out ? { out, used: r.budget?.shares.get(id) ?? 0, total: r.budget?.total ?? 0 } : null;
+}
+globalThis.fsGraph = { setLayer, duplicateNodes, setRef, groupChain, moveNodes, st, store, run, undo, redo, addNode, setParam, linkNodes, groupNodes, ungroupId, setGraph, peek, removeAll, toggleHidden };

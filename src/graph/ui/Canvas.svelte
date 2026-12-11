@@ -2,7 +2,7 @@
  // The "Node Graph" panel: breadcrumbs (World > Foliage > group), the layers panel (one row per domain: eye, solo, strength) and the Svelte Flow canvas.
  // Canvas library: @xyflow/svelte (Svelte Flow, MIT), see CREDITS.md.
  import { SvelteFlowProvider } from '@xyflow/svelte';
- import { st, store, LAYERS, layerOf, undo, redo } from './store.svelte.js';
+ import { st, store, LAYERS, layerOf, undo, redo, setLayer } from './store.svelte.js';
  import { registry } from '../core/registry.js';
  import Flow from './Flow.svelte';
 
@@ -30,6 +30,8 @@
   <button onclick={() => flow?.actions.add()} title="Add node (Tab)">+ Node</button>
   <button onclick={() => flow?.actions.group()} title="Group selection (Ctrl+G)">Group</button>
   <button onclick={() => flow?.actions.ungroup()} title="Ungroup (Ctrl+Shift+G)">Ungroup</button>
+  <button onclick={() => flow?.actions.saveGroup()} title="Save the selected group to the group library (also downloads src/graph/groups/<name>.json)">Save group</button>
+  <button onclick={() => flow?.actions.importGroup()} title="Import a group .json into the library (then Tab searches it)">Import</button>
   <button onclick={undo} disabled={!st.undoN} title="Undo (Ctrl+Z)">↶</button>
   <button onclick={redo} disabled={!st.redoN} title="Redo (Ctrl+Y)">↷</button>
  </div>
@@ -39,11 +41,11 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="ly" class:off={!st.layers[l.k].eye} class:on={st.path[0]?.id === l.k} ondblclick={() => (st.path = [{ t: 'd', id: l.k }])} title="Double-click to go inside">
      <div class="r1">
-      <button class:a={st.layers[l.k].eye} onclick={() => (st.layers[l.k].eye = !st.layers[l.k].eye)} title="Show / hide">👁</button>
-      <button class:a={st.layers[l.k].solo} onclick={() => (st.layers[l.k].solo = !st.layers[l.k].solo)} title="Solo">S</button>
-      <b>{l.t}</b><small>{count(l.k)}</small>
+      <button class:a={st.layers[l.k].eye} onclick={() => setLayer(l.k, { eye: !st.layers[l.k].eye })} title="Show / hide">👁</button>
+      <button class:a={st.layers[l.k].solo} onclick={() => setLayer(l.k, { solo: !st.layers[l.k].solo })} title="Solo">S</button>
+      <span class="ic">{l.i}</span><b>{l.t}</b><small>{count(l.k)}</small>
      </div>
-     <input type="range" min="0" max="1" step="0.01" bind:value={st.layers[l.k].op} title="Strength {Math.round(st.layers[l.k].op * 100)}%" />
+     <input type="range" min="0" max="1" step="0.01" value={st.layers[l.k].op} oninput={e => setLayer(l.k, { op: +e.currentTarget.value })} title="Strength {Math.round(st.layers[l.k].op * 100)}%" />
     </div>
    {/each}
   </aside>
@@ -70,6 +72,7 @@
  .ly.off b, .ly.off small { opacity: 0.4; }
  .r1 { display: flex; align-items: center; gap: 3px; }
  .r1 b { flex: 1; font-weight: 500; }
+ .ic { font-size: 11px; opacity: 0.8; }
  .r1 small { opacity: 0.45; }
  .r1 button { padding: 0 4px; font-size: 10px; opacity: 0.5; }
  .r1 button.a { opacity: 1; background: #3a5a7a; }

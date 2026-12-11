@@ -16,6 +16,7 @@ const ramp = t => {
  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
 };
 
+export const heat = ramp;
 export function fieldToTexture(field, { lo, hi, max = 512, alpha = 215 } = {}) {
  const sx = Math.max(1, Math.ceil(field.nx / max)),
   sz = Math.max(1, Math.ceil(field.nz / max)),
