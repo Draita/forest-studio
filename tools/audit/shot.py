@@ -39,7 +39,7 @@ try:
     print(open(done).read() if os.path.exists(done) else 'timed out', '\n->', os.path.join(out, 'shots'))
 finally:
     if browser:
-        browser.terminate()
+        subprocess.run(['taskkill', '/PID', str(browser.pid), '/T', '/F'], capture_output=True)  # terminate() leaves Edge's child tree holding VRAM
         time.sleep(1)
     shutil.rmtree(prof, ignore_errors=True)
     vite.terminate()
