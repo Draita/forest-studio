@@ -438,7 +438,19 @@ const wt = O.weights;
    if (wetMode && shore(x, z) < 2) continue;
    const c = clearAt(x, z);
    if (nGrass < 2500 && t2 < c * 0.35) {
-    for (let i = 0; i < 6; i++) addSc('dry grass', x + rg(r, [-3, 3]), z + rg(r, [-3, 3]));
+    /* clumping: pull each tuft toward one of two clump centres (own hash RNG; the r draws stay exactly as before so seeds do not shift) */
+    const gc = mul((Math.round(x * 100) * 73856093) ^ (Math.round(z * 100) * 19349663)),
+     cc = [
+      [rg(gc, [-2.5, 2.5]), rg(gc, [-2.5, 2.5])],
+      [rg(gc, [-2.5, 2.5]), rg(gc, [-2.5, 2.5])]
+     ];
+    for (let i = 0; i < 6; i++) {
+     const ox = rg(r, [-3, 3]),
+      oz = rg(r, [-3, 3]),
+      k = i % 2,
+      tight = i < 4 ? 0.3 : 1;
+     addSc('dry grass', x + cc[k][0] * (1 - tight) + ox * tight, z + cc[k][1] * (1 - tight) + oz * tight);
+    }
     nGrass += 6;
    }
    if (nRock < 400 && t < 0.06 + 0.8 * sstep(0.22, 0.5, slopeAt(x, z))) {
