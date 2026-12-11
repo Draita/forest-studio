@@ -69,17 +69,17 @@ export function moundGeo(r) {
 // Clumps vary: ~30% are 1-3 lone canes, the rest 8-18, clump height ×.7-1.3. Each cane picks warm straw gold, bleached straw or dark brown off the base colour
 export function reedGeo(r, col) {
  const B = bld(), V3 = THREE.Vector3, bc = col.toArray(), cat = r() < .25, la = r() * 6.283, lean = .04 + r() * .1, tint = f => bc.map(x => x * f), hk = .7 + r() * .6, few = r() < .3;
- const pal = () => { const p = r(); return (p < .55 ? bc.map((x, k) => x * [1.08, 1.02, .82][k]) : p < .85 ? bc.map((x, k) => x * [1.15, 1.15, 1.25][k]) : bc.map((x, k) => x * [.55, .45, .35][k])).map(x => x * (.88 + r() * .24)); };
+ const pal = () => { const p = r(); return (p < .35 ? bc.map((x, k) => x * [1.08, 1.02, .82][k]) : p < .6 ? bc.map((x, k) => x * [1.15, 1.15, 1.25][k]) : p < .8 ? bc.map((x, k) => x * [.8, .78, .75][k]) : bc.map((x, k) => x * [.55, .45, .35][k])).map(x => x * (.75 + r() * .5)); };
  // flat leaf: rises along azimuth b, arches over by droop; brk = snapped and hanging
  const leaf = (p0, b, L, w, up, hz, droop, cf) => { const d = new V3(Math.cos(b), 0, Math.sin(b)), m = 5, tw = (r() - .5) * 2.5, c = [];
   for (let k = 0; k <= m; k++) { const t = k / m, p = p0.clone().addScaledVector(d, L * hz * t).add(new V3(0, L * (up * t - droop * t * t), 0)); p.y = Math.max(.01, p.y); c.push(p); }
   B.rib(c, k => new V3(-d.z * Math.cos(tw * k / m), Math.sin(tw * k / m), d.x * Math.cos(tw * k / m)), k => k === m ? 0 : w * (1 - .6 * (k / m) ** 2), cf, .4); };
- const stem = (b0, h, a, snap, m) => { const ld = la + (r() - .5) * .8, ln = lean + r() * .08, kink = .5 + r() * .3, hq = mul((h * 1e5 | 0) ^ (la * 1e5 | 0)), bw = (hq() - .4) * .5, bd = hq() * 6.283, sg = hq() * .12, /* own stream: per-stem bow and top sag, no shared draws */
+ const stem = (b0, h, a, snap, m) => { const ld = la + (r() - .5) * 2, ln = lean + r() * .16, kink = .5 + r() * .3, hq = mul((h * 1e5 | 0) ^ (la * 1e5 | 0)), bw = (hq() - .4) * 1.1, bd = hq() * 6.283, sg = hq() * .25, /* own stream: per-stem bow and top sag, no shared draws */
   at = t => b0.clone().add(new V3((Math.cos(ld) * ln * t + Math.cos(a) * .04 + Math.cos(bd) * bw * t) * h * t + Math.cos(ld) * sg * h * t ** 3, h * t - sg * h * t ** 3 * .5, (Math.sin(ld) * ln * t + Math.sin(a) * .04 + Math.sin(bd) * bw * t) * h * t + Math.sin(ld) * sg * h * t ** 3)), dn = new V3(Math.cos(a + 1) * .5, -.85, Math.sin(a + 1) * .5), c = []; let K;
   for (let k = 0; k <= m; k++) { const t = k / m; if (snap && t > kink) { K ??= at(kink); const p = K.clone().addScaledVector(dn, (t - kink) * h); p.y = Math.max(.02, p.y); c.push(p); } else c.push(at(t)); } return [c, ld]; };
  const on = (c, t) => { const q = t * (c.length - 1), i = Math.min(c.length - 2, q | 0); return c[i].clone().lerp(c[i + 1], q - i); };
  if (!cat) for (let s = 0, n = few ? 1 + r() * 3 | 0 : 8 + r() * 11 | 0; s < n; s++) {
-  const a = r() * 6.283, rr = .03 + r() * (few ? .08 : .2), h = (1.3 + r() * .9) * hk, snap = r() < .26, sc = pal(), m = 8, [c, ld] = stem(new V3(Math.cos(a) * rr, -.05, Math.sin(a) * rr), h, a, snap, m);
+  const a = r() * 6.283, rr = .03 + r() * (few ? .08 : .2), h = (.9 + r() * 1.5) * hk, snap = r() < .32, sc = pal(), m = 8, [c, ld] = stem(new V3(Math.cos(a) * rr, -.05, Math.sin(a) * rr), h, a, snap, m);
   B.tube(c, k => .0068 - .0038 * k / m, 5, k => sc.map(x => x * (.7 + .3 * k / m)));
   for (let j = 0, nl = 4 + r() * 3 | 0, b0 = r() * 6.283; j < nl; j++) { const dead = j < 2 && r() < .8, brk = dead && r() < .45, g = dead ? .3 + r() * .3 : r() * .12; // alternating sides, lowest dead: greyed, curled down or snapped
    leaf(on(c, .08 + .6 * j / nl + r() * .04), b0 + j * Math.PI + (r() - .5) * .6, (brk ? .1 : .28) + r() * .18, .015 + r() * .012, dead ? .15 + r() * .3 : .5 + r() * .4, brk ? .5 : 1, dead ? 1.6 + r() * 1.2 : .7 + r() * .6, () => sc.map(x => x * (.95 + r() * .15) + (.4 - x) * g)); }
