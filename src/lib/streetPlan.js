@@ -78,27 +78,31 @@ function cutByCircle(pts, cx, cz, r) {
  const runs = [];
  let cur = [pts[0]];
  let inside = D(pts[0], [cx, cz]) < r;
+ const flip = (m, ins) => {
+  cur.push(m);
+  runs.push({ pts: cur, inside: ins });
+  cur = [m];
+ };
  for (let i = 1; i < pts.length; i++) {
   const a = pts[i - 1];
   const b = pts[i];
-  const ib = D(b, [cx, cz]) < r;
-  if (ib !== inside) {
-   const dx = b[0] - a[0];
-   const dz = b[1] - a[1];
-   const fx = a[0] - cx;
-   const fz = a[1] - cz;
-   const A = dx * dx + dz * dz;
-   const B = 2 * (fx * dx + fz * dz);
-   const C = fx * fx + fz * fz - r * r;
-   const disc = Math.max(0, B * B - 4 * A * C);
-   const t0 = (-B - Math.sqrt(disc)) / (2 * A || 1);
-   const t1 = (-B + Math.sqrt(disc)) / (2 * A || 1);
-   const t = Math.min(1, Math.max(0, inside ? t1 : t0));
-   const m = [a[0] + dx * t, a[1] + dz * t];
-   cur.push(m);
-   runs.push({ pts: cur, inside });
-   cur = [m];
-   inside = ib;
+  const dx = b[0] - a[0];
+  const dz = b[1] - a[1];
+  const fx = a[0] - cx;
+  const fz = a[1] - cz;
+  const A = dx * dx + dz * dz;
+  const B = 2 * (fx * dx + fz * dz);
+  const C = fx * fx + fz * fz - r * r;
+  const disc = B * B - 4 * A * C;
+  /* every circle crossing inside the segment (a chord has two), in order along it */
+  const ts = [];
+  if (A > 1e-12 && disc > 0) {
+   const sq = Math.sqrt(disc);
+   for (const t of [(-B - sq) / (2 * A), (-B + sq) / (2 * A)]) if (t > 1e-6 && t < 1 - 1e-6) ts.push(t);
+  }
+  for (const t of ts) {
+   flip([a[0] + dx * t, a[1] + dz * t], inside);
+   inside = !inside;
   }
   cur.push(b);
  }

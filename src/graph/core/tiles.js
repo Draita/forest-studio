@@ -46,6 +46,7 @@ export class TiledField {
  sample(x, z) {
   const u = (x - this.x0) / this.cell - 0.5;
   const v = (z - this.z0) / this.cell - 0.5;
+  if (u !== u || v !== v) return 0;
   const ix = Math.floor(u);
   const iz = Math.floor(v);
   const fx = u - ix;

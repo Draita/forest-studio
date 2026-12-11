@@ -37,7 +37,8 @@ export function scEnc() {
 export function scDec(t) {
  SC = new Float32Array(N1 * N1);
  if (!t) return;
- const q = new Int16Array(Uint8Array.from(atob(t), c => c.charCodeAt(0)).buffer);
+ const b = Uint8Array.from(atob(t), c => c.charCodeAt(0));
+ const q = new Int16Array(b.buffer, 0, b.length >> 1);
  q.forEach((v, i) => (SC[i] = v / 100));
 }
 /* H, tCol and lakeLo are graph/lib/terrainH.js (one copy of the height function, also what the legacy.terrain node runs); rebuilt when the noise, the settings object, the sculpt grid or the lake hook is swapped */

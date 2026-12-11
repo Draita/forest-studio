@@ -12,6 +12,7 @@ const NEEDS_WALL = new Set(['window', 'door', 'shutter', 'sign', 'balcony', 'bra
 
 export function assembleStage(spec, o = {}) {
  const s = normSpec(spec);
+ if (!s) return spec;
  const n = s.footprint.length;
  s.plinth = Math.max(0.3, s.plinth);
  if (!s.floors.length) s.floors = [{ h: 3, inset: 0, jetty: 0 }];

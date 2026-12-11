@@ -43,11 +43,10 @@ export class HeightField extends TiledField {
   this.bake();
   return super.toPlain();
  }
+ /* a baked plain TiledField copy: fn / key must not survive, or sample() would keep returning the source height and the cache key would match it */
  clone() {
-  const h = new HeightField(this.fn, this.key);
-  h.key = this.key;
-  h.tp = this.tp;
-  return h;
+  this.bake();
+  return super.clone();
  }
  toFlat() {
   this.bake();

@@ -1,6 +1,6 @@
 /*
  * building.mass - second stage: floors (count, storey heights, jetty), ground fitting and party walls.
- *   base   = lowest ground height under the footprint (8 samples of the optional `ground` Field; no Field = `groundH`)
+ *   base   = lowest ground height under the footprint (vertices, edge midpoints, centroid of the optional `ground` Field; no Field = `groundH`); walls[i].gy = ground above base along edge i
  *   plinth = (highest - lowest ground) + plinth margin, so the stone foundation always reaches the ground on the uphill side and no corner floats
  * Jetty: floor k >= 1 grows by `jetty` m (edge i stays edge i, party edges stay put) and writes floors[k].footprint, max two jettied floors.
  * partyMask: bit i set = edge i is a party wall (blank, no openings, no roof overhang). Street wall = longest edge (shortest for gable-street styles).
@@ -12,13 +12,29 @@ import { normSpec, mul, styleOf, rr, clamp, fin } from './common.js';
 
 const edgeLen = (r, i) => Math.hypot(r[(i + 1) % r.length][0] - r[i][0], r[(i + 1) % r.length][1] - r[i][1]);
 
+/* every vertex, every edge midpoint, the centroid and the bbox corners */
 export function groundSamples(ring) {
  const c = centroid(ring);
  const b = bbox(ring);
- const pts = ring.slice(0, 8).map(p => [p[0], p[1]]);
+ const pts = [];
+ for (let i = 0; i < ring.length; i++) {
+  const p = ring[i];
+  const q = ring[(i + 1) % ring.length];
+  pts.push([p[0], p[1]], [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]);
+ }
  pts.push([c[0], c[1]]);
  for (const q of [[b.x0, b.z0], [b.x1, b.z1]]) pts.push(q);
- return pts.slice(0, 8);
+ return pts;
+}
+
+/* mean ground height along edge i (ends + middle) relative to `lo`; 0 without a Field */
+function wallGround(field, ring, i, groundH, lo) {
+ if (!field || typeof field.sample !== 'function' || (field.nx === 1 && field.nz === 1)) return 0;
+ const a = ring[i];
+ const b = ring[(i + 1) % ring.length];
+ let t = 0;
+ for (const u of [0, 0.5, 1]) t += fin(field.sample(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u), groundH);
+ return Math.max(0, t / 3 - lo);
 }
 
 /* ground height range under the footprint; a default 1x1 Field means "no ground" */
@@ -36,6 +52,7 @@ export function groundRange(field, ring, groundH) {
 
 export function massStage(spec, o, ground) {
  const s = normSpec(spec);
+ if (!s) return spec;
  const S = styleOf(o.style && o.style !== 'keep' ? o.style : s.style);
  s.style = S.id;
  const rng = mul((s.seed ^ 0x6d1) | 0);
@@ -46,7 +63,7 @@ export function massStage(spec, o, ground) {
  s.base = lo;
  s.plinth = Math.max(0.3, hi - lo + Math.max(0.15, S.plinth * 0.6));
  const np = s.footprint.length;
- s.walls = s.footprint.map((_, i) => ({ a: i, b: (i + 1) % np, party: !!((o.partyMask | 0) >> i & 1), street: false, bands: [] }));
+ s.walls = s.footprint.map((_, i) => ({ a: i, b: (i + 1) % np, party: !!((o.partyMask | 0) >> i & 1), street: false, bands: [], gy: Math.min(s.plinth, wallGround(ground, s.footprint, i, o.groundH, lo)) }));
  /* street wall: longest edge, or the shortest for gable-street styles; never a party wall */
  let si = -1;
  for (let i = 0; i < np; i++) {

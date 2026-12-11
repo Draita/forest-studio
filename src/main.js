@@ -56,16 +56,25 @@ import { bld, grassGeo, moundGeo, propGeo, PROPS, propC, propMake } from './gen/
 import { floorRules } from './gen/floor.js';
 import { PRESETS, REAL, TWIG, needleTex, coneTex, treeGeo, treeCache, SCAN, SCANA, RY, HGT, scanBark, dryLeafTex } from './gen/trees.js';
 import { inspire } from './inspire.js';
+// u:people
 import { SCENES } from './scenes.js';
 import { SKY } from './gen/moods.js';
+import { TEX, MODELS, snowN, snowF, snowC, snowA, snowR, snowMat, sunU, sunC, sssN, groundN, snowLook, setTex, init as initSnowmat } from './snowmat.js';
+export { TEX, MODELS, snowN, snowF, snowC, snowA, snowR, snowMat } from './snowmat.js';
 import { gz } from './lib/gz.js';
 import { dng } from './lib/dng.js';
+import { init as nInit, DWM, lifeC, sceneTrees, wells, windG, lazyW, WJ, wellsIdle, wellPump, buildLife, LIFE, NAT, wet, smooth, hashQ, lifeQ, natSync } from './nature.js';
+export { LIFE, NAT, wet, smooth, hashQ, lifeQ, natSync } from './nature.js';
 import { forest, forestTerrain } from './gen/forest.js';
 import { cardRime } from './gen/frost.js';
+import { init as initBrushes, initLake as initBrushesLake, BRUSHES0, startBrush, brushAt, strokeEnd, sculptStart, sculptEnd, gridNormals, sculptAt, ringAt, lkTintDraw } from './brushes.js';
+export { lkTintDraw, BRUSHES0 } from './brushes.js';
 import { buildBirds, BIRDS_P, SPECIES, loadCrow, flockAt } from './gen/birds.js';
 loadCrow().catch(() => {}); /* fetch + parse the baked crow at boot, so a flock placed later is not a still procedural stand-in until it arrives */
 import { WIND } from './gen/trees.js';
 import { loadBark } from './gen/barkrelief.js';
+import { twigTex, BARK, barkTex, loadBarkTextures } from './gen/barktex.js';
+export { BARK, barkTex };
 import { lodC } from './gen/lod.js';
 import { litterAtlas } from './gen/life.js';
 import { undo, commit, realism, resetHist, hovS, undoPane } from './history.js';
@@ -86,6 +95,7 @@ import { rockMat, PM, propMesh, clothMat } from './gen/propmats.js';
 import { buildStreets } from './gen/streets.js';
 import { sceneHash } from './devhash.js';
 import { createWorld } from './graph/world.js';
+import { wireGraph } from './graph/ui/wire.js';
 import { makeBuildingSpec } from './graph/lib/buildingPipeline.js';
 import { buildingMesh } from './gen/buildings.js';
 import { STYLE_IDS } from './graph/nodes/building/styles/index.js';
@@ -184,349 +194,7 @@ export let wake = 0,
  selT = -1; // selT: the single tree picked inside the selected Trees layer, -1 = the whole layer
 
 // ---------- terrain ----------
-// snow, 3 × 2048² procedural maps. snowN (tile 12 m, 5.9 mm/texel): wind ripples/sastrugi (normTex lows, upsampled) + clumps + grains.
-// Crystals (tile 1.5 m, 0.7 mm/texel): ~10% of the surface is 0.5-2 mm ice plates, mostly lying flat, each texel a facet; they live
-// only in a sparse clearcoat layer (snowF = facet normals, snowC: R = coat, G = roughness) so they glint toward sun/sky without
-// greying the diffuse snow. Sparse discrete microfacets as in Wang & Bowles 2016 "A Robust and Flexible Real-Time Sparkle Effect"
-// and Zirr & Kaplanyan 2016. the tracer's atlas has no mips: far off, lone crystals keep glinting in the sun's mirror direction (the editor mipmaps snowC: no shimmer)
-export const [snowN, snowF, snowC, snowA, snowR] = (() => {
-  const rdg = (x, p) => Math.max(0, (1 - Math.sqrt(x * x + 0.04)) / 0.8) ** p, /* ridged noise with rounded creases: |x| gave knife-edge V lines (mitred chevrons at grazing light); n(2,7) ran axis-aligned streaks, off the wind */
-   N = 2048,
-   M = N - 1,
-   px = 12 / N,
-   L = 1024,
-   r = mul(4242),
-   lo = normTex(
-    L,
-    (n, u, v) =>
-     n(4, 4) * 0.18 +
-     n(8, 8) * 0.12 +
-     rdg(n(12, 12), 2) * 0.3 +
-     n(20, 20) * 0.17 +
-     n(36, 36) * 0.08 +
-     rdg(n(20, 24), 3) * 0.14 +
-     rdg(n(100, 100), 4) * 0.05 +
-     n(160, 160) * 0.025,
-    1
-   ).userData.h;
-  let gm, tnO; /* grain/clump clustering mask, 256² over the tile */
-  {
-   // + wind layer along the drift wind (.52 rad, as H()'s drifts and the skirt map): ripples ~19 cm (crests across the wind on integer lattices, ≈.52 rad, so it still tiles), sastrugi
-   // ridges 2-4 cm tall, ~40 cm wide, stretched to ~1.2 m along the wind (noise averaged over ±60 cm downwind); the 10 cm-1 m scale on all terrain snow, baked into snowN so the tracer sees it.
-   // The tile is 12 m: every feature keeps its size (lattices and noise frequencies x4 on a 4x larger tile) while the patch masks (ripple strength, sastrugi vs powder, fade) vary only x2,
-   // so one 12 m tile holds several differently rippled areas and no single 3 m patch repeats. Computed on a 512² grid (2.3 cm) and bilinearly upsampled into lo (1024², 1.2 cm).
-   const n4 = createNoise4D(mul(521)),
-    T = 6.2832,
-    K = 512,
-    wl = new Float32Array(K * K),
-    tn = (u, v, f) => n4(Math.cos(u * T) * f, Math.sin(u * T) * f, Math.cos(v * T) * f, Math.sin(v * T) * f),
-    cw = Math.cos(0.52) * 0.0125,
-    sw = Math.sin(0.52) * 0.0125;
-   tnO = tn;
-   for (let q = 0; q < K * K; q++) {
-    const u = (q & (K - 1)) / K,
-     v = (q / K | 0) / K,
-     ph = 2 * (28 * u + 16 * v) + tn(u, v, 6) * 1.3 + tn(u + 0.3, v, 12.4) * 0.4 + tn(u + 0.15, v + 0.55, 2.6) * 3.2, /* + metre-scale warp: wavelength and crest direction drift */ /* strong phase warp: ripples fork and fade, never an even comb (read as sand dunes) */
-     ph2 = 2 * (20 * u + 12 * v) + tn(u + 0.1, v + 0.4, 7.6) * 1.7 + tn(u + 0.6, v + 0.2, 3.1) * 3.6, /* second and third ripple trains on other integer lattices (still tile, still near the .52 rad wind): spacings in ratio 1 : 1.38 : .58, so no one wavelength repeats */
-     ph3 = 2 * (48 * u + 28 * v) + tn(u + 0.8, v + 0.1, 9.2) * 2.1 + tn(u + 0.35, v + 0.75, 3.4) * 3,
-     /* each train gets its own patchy amplitude (zero in ~40% of the area) and its crests are broken by an elongated mask */
-     zA = sstep(0.1, 0.5, tn(u + 0.15, v + 0.6, 1.3) * 0.75 + tn(u + 0.5, v + 0.1, 2.9) * 0.25), zB = sstep(0.15, 0.55, tn(u + 0.7, v + 0.35, 1.1) * 0.75 + tn(u + 0.2, v + 0.85, 3.3) * 0.25), zC = sstep(0.2, 0.6, tn(u + 0.4, v + 0.75, 1.5) * 0.75 + tn(u + 0.85, v + 0.4, 2.4) * 0.25), /* r5: three separate big zone masks (~25-30% each, so ~60-70% of the tile has no ripples) pick which wavelength lives where (lattices 20/28/48 = 2.4x range) */
-     g1 = zA * sstep(-0.1, 0.45, tn(u + 0.45, v + 0.3, 2.3)) * (0.35 + 0.65 * sstep(-0.35, 0.3, tn(u + 0.05, v + 0.9, 14))),
-     g2 = zB * sstep(-0.3, 0.3, tn(u + 0.9, v + 0.65, 2.9)) * (0.3 + 0.7 * sstep(-0.3, 0.3, tn(u + 0.4, v + 0.15, 17))),
-     g3 = zC * sstep(0, 0.5, tn(u + 0.25, v + 0.5, 3.3)) * (0.3 + 0.7 * sstep(-0.3, 0.3, tn(u + 0.7, v + 0.35, 21))),
-     rm = 0.45 + 0.55 * sstep(-0.4, 0.4, tn(u + 0.2, v + 0.9, 1.8)), /* low-frequency roughness mask: wide smooth areas between rippled ones */
-     pm = sstep(-0.35, 0.35, tn(u + 0.7, v + 0.2, 2.2) * 0.7 + tn(u, v + 0.6, 5.2) * 0.3); /* carved sastrugi field vs smoother rippled powder, in patches: an even comb of ridges read as a uniform grain */
-    let a = 0,
-     b = 0;
-    for (let k = -4; k <= 4; k++) ((a += tn(u + k * cw, v + k * sw, 4.8)), (b += tn(u + k * cw * 0.5 + 0.3, v + k * sw * 0.5, 9.6)));
-    wl[q] =
-     (((Math.sin(T * ph) + 0.35 * Math.sin(2 * T * ph)) * g1 * 1.25 + 0.7 * Math.sin(T * ph2) * g2 * 1.2 + 0.4 * Math.sin(T * ph3) * g3 * 1.2) * 0.0011 * rm * (0.3 + 0.7 * pm) * sstep(-0.2, 0.5, tn(u + 0.5, v, 1.4)) +
-      rdg(a / 4, 4) * 0.035 * (0.2 + 1.2 * pm) * (0.15 + 0.85 * Math.max(zA, zB, zC)) +
-      rdg(b / 4, 4) * 0.012 * (0.2 + 0.8 * Math.max(zA, zB, zC)) +
-      /* r5: broad soft drifts, 0.5-3 m, ~1-2 cm tall: dominate the smooth mid-range */
-      (tn(u + 0.3, v + 0.2, 0.8) * 0.5 + tn(u + 0.6, v + 0.7, 1.6) * 0.32 + tn(u + 0.1, v + 0.45, 3.2) * 0.18) * 0.03) /
-     0.055;
-   }
-   for (let j = 0; j < L; j++) {
-    const fy = (j + 0.5) / 2 - 0.5,
-     y0 = Math.floor(fy),
-     ty = fy - y0;
-    for (let i = 0; i < L; i++) {
-     const fx = (i + 0.5) / 2 - 0.5,
-      x0 = Math.floor(fx),
-      tx = fx - x0,
-      a0 = (y0 & (K - 1)) * K,
-      a1 = ((y0 + 1) & (K - 1)) * K,
-      c0 = x0 & (K - 1),
-      c1 = (x0 + 1) & (K - 1);
-     lo[j * L + i] += (wl[a0 + c0] * (1 - tx) + wl[a0 + c1] * tx) * (1 - ty) + (wl[a1 + c0] * (1 - tx) + wl[a1 + c1] * tx) * ty;
-    }
-   }
-   // + irregular micro relief (lo unit = 5.5 cm): broken wind-crust plates (jittered-grid Voronoi, cells ~25 cm, each lifted/tilted 1-3 mm, 2 mm cracks) in ~1 m crust patches,
-   // and pocks / clumps 1.5-4 cm (sublimation pits with a raised rim, fallen clumps), not isotropic noise
-   const rp = mul(808),
-    GC = 48,
-    cs = L / GC,
-    sd = Array.from({ length: GC * GC }, (_, s) => [((s % GC) + rp()) * cs, (((s / GC) | 0) + rp()) * cs, (rp() - 0.5) * 0.05, (rp() - 0.5) * 0.004, (rp() - 0.5) * 0.004]),
-    wr = x => x - L * Math.round(x / L);
-   for (let q = 0; q < L * L; q++) {
-    const x = q & (L - 1),
-     y = q >> 10,
-     cm = sstep(0.05, 0.35, tn(x / L + 0.2, y / L, 4.4) * 0.7 + tn(x / L, y / L + 0.4, 10) * 0.3);
-    if (!cm) continue;
-    const gx = Math.floor(x / cs),
-     gy = Math.floor(y / cs);
-    let d1 = 1e9,
-     d2 = 1e9,
-     c = 0,
-     cx = 0,
-     cy = 0;
-    for (let oy = -1; oy <= 1; oy++)
-     for (let ox = -1; ox <= 1; ox++) {
-      const s = (((gy + oy + GC) % GC) * GC) + ((gx + ox + GC) % GC),
-       dx = wr(x - sd[s][0]),
-       dy = wr(y - sd[s][1]),
-       dd = dx * dx + dy * dy;
-      if (dd < d1) {
-       d2 = d1;
-       d1 = dd;
-       c = s;
-       cx = dx;
-       cy = dy;
-      } else if (dd < d2) d2 = dd;
-     }
-    lo[q] += cm * (sd[c][2] + sd[c][3] * cx + sd[c][4] * cy - 0.04 * (1 - sstep(0, 1.5, Math.sqrt(d2) - Math.sqrt(d1))));
-   }
-   for (let p = 0; p < 4160; p++) {
-    const x = rp() * L,
-     y = rp() * L,
-     R = 1.3 + rp() ** 2 * 2.2,
-     pk = sstep(0.05, 0.4, tn(x / L + 0.35, y / L + 0.15, 2.1) * 0.7 + tn(x / L, y / L + 0.5, 5) * 0.3), /* r5: pocks/clumps cluster in patches instead of a uniform stipple */
-     dp = (rp() < 0.7 ? -1 : 0.8) * (0.03 + 0.05 * rp()) * (0.1 + 0.9 * pk);
-    for (let j = Math.floor(y - 2 * R); j <= y + 2 * R; j++)
-     for (let i = Math.floor(x - 2 * R); i <= x + 2 * R; i++) {
-      const t = Math.hypot(i - x, j - y) / R;
-      lo[(j & (L - 1)) * L + (i & (L - 1))] += dp * (Math.exp(-t * t * 1.5) - (dp < 0 ? 0.25 * Math.exp(-((t - 1.3) ** 2) * 4) : 0));
-     }
-   }
-  }
-  const GK = 256,
-   gmA = new Float32Array(GK * GK);
-  for (let q = 0; q < GK * GK; q++) {
-   const u = (q & (GK - 1)) / GK,
-    v = (q / GK | 0) / GK;
-   gmA[q] = sstep(0.12, 0.5, tnO(u + 0.55, v + 0.35, 3.6) * 0.65 + tnO(u + 0.1, v + 0.8, 9.5) * 0.35); /* clusters: ~30% of the area carries grains, the rest is smooth */
-  }
-  gm = (i, j) => {
-   const x = (i / N) * GK - 0.5,
-    y = (j / N) * GK - 0.5,
-    x0 = Math.floor(x),
-    y0 = Math.floor(y),
-    fx = x - x0,
-    fy = y - y0,
-    I = (a, b) => (b & (GK - 1)) * GK + (a & (GK - 1));
-   return (gmA[I(x0, y0)] * (1 - fx) + gmA[I(x0 + 1, y0)] * fx) * (1 - fy) + (gmA[I(x0, y0 + 1)] * (1 - fx) + gmA[I(x0 + 1, y0 + 1)] * fx) * fy;
-  };
-  const h = new Float32Array(N * N),
-   w = Float32Array.from(h, () => r()),
-   fn = new Float32Array(N * N * 3),
-   cm = new Uint8Array(N * N * 2),
-   id = (i, j) => (j & M) * N + (i & M);
-  // Catmull-Rom 1024 -> 2048 (separable): bilinear heights gave piecewise-constant normals, blocks that read as mitred hatching at grazing light
-  const CR = [...Array(2)].map((_, f) => {
-    const t = f / 2;
-    return [(-t * t * t + 2 * t * t - t) / 2, (3 * t * t * t - 5 * t * t + 2) / 2, (-3 * t * t * t + 4 * t * t + t) / 2, (t * t * t - t * t) / 2];
-   }),
-   hx = new Float32Array(N * L);
-  for (let j = 0; j < L; j++)
-   for (let i = 0; i < N; i++) {
-    const c = CR[i & 1],
-     x0 = (i >> 1) - 1;
-    hx[j * N + i] = c[0] * lo[j * L + (x0 & (L - 1))] + c[1] * lo[j * L + ((x0 + 1) & (L - 1))] + c[2] * lo[j * L + ((x0 + 2) & (L - 1))] + c[3] * lo[j * L + ((x0 + 3) & (L - 1))];
-   }
-  for (let j = 0; j < N; j++)
-   for (let i = 0; i < N; i++) {
-    // + clumps (3x3 blur of w, ~4 mm) + single-texel grains
-    const c = CR[j & 1],
-     y0 = (j >> 1) - 1;
-    const gc = 0.12 + 1.5 * gm(i, j);
-    let b = 0;
-    for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) b += w[id(i + u, j + v)];
-    h[j * N + i] =
-     (c[0] * hx[(y0 & (L - 1)) * N + i] + c[1] * hx[((y0 + 1) & (L - 1)) * N + i] + c[2] * hx[((y0 + 2) & (L - 1)) * N + i] + c[3] * hx[((y0 + 3) & (L - 1)) * N + i]) * 0.055 +
-     gc * ((b / 9 - 0.5) * 0.012 + ((w[id(i * 7 + 3, j * 5 + 1)] - 0.5) * 2) ** 3 * 0.0045); /* grain heights x4 with the texel (1.5 -> 5.9 mm); clustered by gm, cubed so only sparse peaks stand out */
-   }
-  for (let c = (N * N * 0.1) / 4; c-- > 0;) {
-   // tilt tail to ~35°, per-texel facet jitter, coat .35-.7, roughness .04-.14 (sharp sun glints). Steeper facets at grazing view had Fresnel ≈ 1: the coat hid the
-   // snow under it and mirrored the dim ground-side env, so crystals read as grey specks; these still catch the low sun from most views, as bright points
-   const x = r() * N,
-    y = r() * N,
-    R = 0.7 + r() ** 3 * 1.8,
-    t = Math.acos(1 - r() ** 2 * 0.18),
-    p = r() * 6.2832,
-    k = (90 + r() * 90) | 0,
-    g = (10 + r() * 26) | 0;
-   for (let v = Math.floor(y - R); v <= y + R; v++)
-    for (let u = Math.floor(x - R); u <= x + R; u++)
-     if ((u + 0.5 - x) ** 2 + (v + 0.5 - y) ** 2 <= R * R) {
-      const q = id(u, v),
-       T = t + (r() - 0.5) * 0.25,
-       P = p + (r() - 0.5) * 0.5;
-      fn.set([Math.sin(T) * Math.cos(P), Math.sin(T) * Math.sin(P), Math.cos(T)], q * 3);
-      cm[q * 2] = k;
-      cm[q * 2 + 1] = g;
-     }
-  }
-  const C = [0, 1, 2].map(() => cvs(N)),
-   [a, f, d] = C.map(c => c.getContext('2d').createImageData(N, N)),
-   e = v => v * 127.5 + 127.5;
-  for (let j = 0; j < N; j++)
-   for (let i = 0; i < N; i++) {
-    const q = j * N + i,
-     o = q * 4,
-     nx = (h[id(i - 1, j)] - h[id(i + 1, j)]) / (2 * px),
-     ny = (h[id(i, j - 1)] - h[id(i, j + 1)]) / (2 * px),
-     l = Math.hypot(nx, ny, 1),
-     k = cm[q * 2];
-    a.data.set([e(nx / l), e(ny / l), e(1 / l), 255], o);
-    f.data.set(k ? [e(fn[q * 3]), e(fn[q * 3 + 1]), e(fn[q * 3 + 2]), 255] : [128, 128, 255, 255], o);
-    d.data.set([k, k ? cm[q * 2 + 1] : 255, 0, 255], o);
-   }
-  // snowA albedo + snowR roughness, 1024² over one 45 m tile (4.4 cm texels, u along the wind): wind crust vs powder in ~20×8 m and ~5×2 m patches with sharp-ish edges.
-  // crust = sintered coarser grains: linear albedo -4.5%, a touch bluer, roughness × .6 (glazed); powder bright and matte; + ~.5 m mottling (±3%), 4 cm grain (±2%), rare needle/bark specks
-  const G = 1024,
-   [A, R] = [0, 1].map(() => cvs(G)),
-   [ad, rd] = [A, R].map(c => c.getContext('2d').createImageData(G, G)),
-   rs = mul(77),
-   nz = F => {
-    const k = F.reduce((a, x) => Math.max(a, Math.abs(x)), 0) || 1;
-    return F.map(x => x / k);
-   },
-   bc = nz(normTex(256, n => n(2, 5) * 0.55 + n(5, 11) * 0.3 + n(11, 23) * 0.15, 1).userData.h),
-   md = nz(normTex(256, n => n(16, 24) * 0.6 + n(37, 53) * 0.4, 3).userData.h),
-   s8 = x => (255 * Math.min(1, x) ** (1 / 2.2)) | 0;
-  for (let q = 0; q < G * G; q++) {
-   const x = (q & 1023) / 4,
-    y = (q >> 10) / 4,
-    x0 = x | 0,
-    y0 = y | 0,
-    fx = x - x0,
-    fy = y - y0,
-    I = (a, b) => (b & 255) * 256 + (a & 255),
-    bl = F => (F[I(x0, y0)] * (1 - fx) + F[I(x0 + 1, y0)] * fx) * (1 - fy) + (F[I(x0, y0 + 1)] * (1 - fx) + F[I(x0 + 1, y0 + 1)] * fx) * fy;
-   const m = sstep(-0.08, 0.22, bl(bc)),
-    t = bl(md),
-    sp = rs() < 0.0004 ? 0.45 + rs() * 0.3 : 1,
-    al = Math.min(1, 0.99 - 0.045 * m + 0.03 * t + 0.04 * (rs() - 0.5)) * sp,
-    k = (255 * Math.max(0.4, Math.min(1, 1 - 0.4 * m + 0.1 * t + 0.14 * (rs() - 0.5)))) | 0;
-   ad.data.set([s8(al * (1 - 0.012 * m) * (sp < 1 ? 1.15 : 1)), s8(al * (1 - 0.005 * m)), s8(al * (sp < 1 ? 0.8 : 1)), 255], q * 4);
-   rd.data.set([k, k, k, 255], q * 4);
-  }
-  A.getContext('2d').putImageData(ad, 0, 0);
-  R.getContext('2d').putImageData(rd, 0, 0);
-  C.push(A, R);
-  return C.map((c, i) => {
-   if (i > 2) {
-    const t = new THREE.CanvasTexture(c);
-    Object.assign(t, {
-     wrapS: THREE.RepeatWrapping,
-     wrapT: THREE.RepeatWrapping,
-     colorSpace: i === 3 ? THREE.SRGBColorSpace : THREE.NoColorSpace,
-     anisotropy: 16,
-     rotation: -0.52
-    });
-    t.repeat.setScalar(20);
-    return t;
-   }
-   c.getContext('2d').putImageData([a, f, d][i], 0, 0);
-   const t = new THREE.CanvasTexture(c);
-   Object.assign(t, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, colorSpace: THREE.NoColorSpace, anisotropy: 16 });
-   t.repeat.setScalar(i ? 600 : 75);
-   return t;
-  }); // snowC mipmapped: in the editor far crystals fade to a faint even coat instead of shimmering; the tracer's atlas has no mips, so traced glints keep going
- })(),
- snowMat = new THREE.MeshPhysicalMaterial({
-  vertexColors: true,
-  color: '#fbfcfd',
-  map: snowA,
-  roughness: 0.85,
-  sheen: 0.35,
-  sheenRoughness: 0.7,
-  sheenColor: '#dde8f3',
-  normalMap: snowN,
-  clearcoat: 1,
-  clearcoatMap: snowC,
-  clearcoatRoughness: 1,
-  clearcoatRoughnessMap: snowC,
-  clearcoatNormalMap: snowF
- });
-// 'Snow texture' slider: 0 = smooth fresh powder, 1 = default wind-worn crust, >1 = rougher
-// snow subsurface scatter (light enters a few cm, comes out wrapped past the terminator and bluer). Render: snow materials carry userData.sss, the patched tracer's diffuse lobe wraps per channel
-// (red least) and loses a little red per bounce (vendor/gpt GLTFShadingModel). Editor: the same wrap as an emissive term from the sun (plain materials only, the tracer ignores the node).
-const SSS = 0.6,
- sunU = tUni(new THREE.Vector3(0, 1, 0)),
- sunC = tUni(new THREE.Color()),
- sssW = tUni(new THREE.Vector3(0.2, 0.45, 0.8).multiplyScalar(SSS)),
- sssN = tDiff.rgb
-  .mul(sunC)
-  .mul(
-   tMax(tDot(tNW, sunU).add(sssW), 0)
-    .div(sssW.add(1))
-    .sub(tMax(tDot(tNW, sunU), 0))
-  )
-  .div(Math.PI);
-const sssMat = m => ((m.userData.sss = SSS), (m.emissiveNode = sssN), m);
-sssMat(snowMat);
-snowMat.clone = function () {
- const c = sssMat(THREE.MeshPhysicalMaterial.prototype.clone.call(this));
- if (c.normalMap === groundN) c.normalMap = snowN; // clones (rocks, props) keep the 12 m tile their uv expects; only the terrain takes the big ground bake
- return c;
-}; // every snow clone (rocks, wells, props, skirt) keeps the look
-let groundN = null;
-// the terrain's own non-repeating normal (bakeGroundNormal in src/gen/terrain.js): swapped in once the scans have loaded and the bake is done, unless an imported snow normal map is in use
-bakeGroundNormal(
- THREE,
- snowN.image,
- ['snow_field_aerial', 'snow_03', 'snow_02'].map(n => `${AS}textures/${n}_nor_gl_2k.jpg`)
-)
- .then(t => {
-  groundN = t;
-  SNL = null; // footprint patches rebuilt later read the big bake
-  t.repeat.setScalar(900 / GT_TILE);
-  if (TEX.snow.normalMap) return;
-  snowMat.normalMap = t;
-  snowMat.needsUpdate = true;
-  dirty('scene');
- })
- .catch(e => console.warn('ground normal bake failed', e));
-snowMat.roughnessMap = snowR; // crust / powder roughness, same tile as snowA (glossy crust .85 × .6, matte powder)
-const snowLook = () => {
- const k = S.terrain.tex ?? 1;
- snowMat.normalScale.setScalar(k);
- snowMat.clearcoat = Math.min(1, k);
- snowMat.map = k > 0.05 ? (TEX.snow.map ?? snowA) : null;
- snowMat.needsUpdate = true;
-};
-// external textures (assets/manifest.json or Import): slot -> { map, normalMap, roughnessMap }. Ice takes normal/roughness only (its map is the edge mask)
-export const TEX = { snow: {}, bark: {}, ice: {} },
- REP = { snow: [300, 300], bark: [2, 6], ice: [40, 40] },
- MODELS = new Map();
-let rebT;
-function setTex(slot, ch, url) {
- if (slot === 'ice' && ch === 'map') return;
- new THREE.TextureLoader().load(url, t => {
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(...REP[slot]);
-  if (ch === 'map') t.colorSpace = THREE.SRGBColorSpace;
-  TEX[slot][ch] = t;
-  if (slot === 'snow') {
-   snowMat[ch] = t;
-   snowMat.needsUpdate = true;
-  }
-  clearTimeout(rebT);
-  rebT = setTimeout(buildTerrain, 150); // one rebuild per batch of textures
- });
-}
+initSnowmat({ resetSNL: () => (SNL = null), buildTerrain: () => buildTerrain() });
 const bedMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }),
  TMAT = [snowMat, bedMat]; // lake bed (no snow glints under water)
 export const terrain = new THREE.Mesh(new THREE.BufferGeometry(), TMAT),
@@ -656,6 +324,7 @@ function evApply() {
 }
 export const shore = new THREE.Group();
 scene.add(shore);
+let GW; /* the node-graph panel wiring (graph/ui/wire.js), set once the panel is mounted */
 /* the scene's terrain, lake, streams and fog build through the world graph (graph/world.js): S -> migrateState -> evaluator -> sinks */
 export const world = createWorld({
  S,
@@ -686,92 +355,7 @@ function swaySync() {
  objs.children.filter(o => o.userData.kind === 'trees').forEach(build);
  dirty('scene');
 }
-const TWT = {},
- twigTex = (sp, sn) =>
-  TWIG[sp] &&
-  (TWT[TWIG[sp].f ?? sp] ??= (() => {
-   const n = TWIG[sp].f ?? sp.toLowerCase(),
-    L = (f, srgb) => {
-     const t = new THREE.TextureLoader().load(`${AS}textures/${n}_twigs_${f}.${f === '2k' ? 'webp' : 'jpg'}`);
-     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-     t.anisotropy = 8;
-     return t;
-    };
-   return new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    map: L('2k', 1),
-    normalMap: L('nor_gl_2k'),
-    alphaTest: 0.5,
-    side: THREE.DoubleSide,
-    roughness: 0.9
-   });
-  })());
-boot('Loading textures…');
-await Promise.all(
- Object.keys(SCANA).map(async sp => {
-  try {
-   const im = await new THREE.ImageLoader().loadAsync(`${AS}textures/${SCAN[sp]}_arm_1k.jpg`),
-    w = 128,
-    h = 256,
-    c = cvs(w, h),
-    x = c.getContext('2d');
-   x.drawImage(im, 0, 0, w, h);
-   const d = x.getImageData(0, 0, w, h).data,
-    ry = RY[sp] ?? 0.7;
-   HGT[sp] = (u, v) => d[(((h - 1 - ((((v * ry) % 1) + 1) % 1) * h) | 0) * w + (((((u % 1) + 1) % 1) * w) | 0)) * 4 + 2] / 255;
-  } catch (e) {
-   console.warn('bark height', sp, e);
-  }
- })
-);
-await Promise.all([[['Oak', 'Ash'], 'bark_brown_02_disp_2k.jpg'], ['Pine', 'pine_bark_disp_2k.jpg']].map(([sp, f, lum]) => loadBark(sp, `${AS}textures/${f}`, lum).catch(e => console.warn('bark relief', sp, e))));
-export const BARK = {},
- barkTex = sp =>
-  (BARK[sp] ??=
-   sp === 'Aspen' || sp === 'Birch'
-    ? whiteBark()
-    : (() => {
-       const [f, k, s, tint] = {
-        Oak: [(n, u, v) => sstep(0.05, 0.4, Math.abs(n(8, 1.5))) * (0.7 + 0.3 * sstep(0.1, 0.4, Math.abs(n(4, 9)))) + 0.1 * n(40, 15), 7, 1.6, [1, 0.97, 0.93]],
-        Aspen: [(n, u, v) => 0.55 + 0.12 * n(3, 2) + 0.06 * n(16, 6) - 0.55 * sstep(0.55, 0.8, n(5, 70)), 3, 0.7, [1, 1, 0.98]],
-        Beech: [(n, u, v) => 0.58 + 0.1 * n(3, 2) + 0.05 * n(18, 7) - 0.2 * sstep(0.6, 0.8, n(4, 30)), 2, 0.5, [1, 1, 1.03]],
-        Hornbeam: [(n, u, v) => 0.5 + 0.18 * n(12, 1.2) + 0.06 * n(36, 9), 3, 0.7, [1, 1, 1.02]],
-        Pine: [(n, u, v) => 0.15 + 0.7 * sstep(0.15, 0.35, Math.abs(n(5, 2))) * sstep(0.1, 0.3, Math.abs(n(3, 6))) + 0.15 * n(40, 20), 6, 1.5, [1, 0.88, 0.8]]
-       }[sp] ?? [(n, u, v) => 0.6 * (1 - Math.abs(n(9, 2))) ** 2 + 0.25 * Math.abs(n(22, 7)) + 0.15 * n(60, 18), 7, 1.5, [1, 1, 0.97]];
-       // after Infinigen (Princeton, BSD-3) shader_bark: dark ramp (~.02 -> .22 linear, i.e. ~1:11) and a very sharp .627 -> .63 ramp on fine 16-detail noise: near-black fissures, cut deep into the height
-       const fz = { Beech: 0.3, Hornbeam: 0.45, Aspen: 0.5 }[sp] ?? 1,
-        CR = new Float32Array(512 * 512);
-       let qi = 0;
-       const N = 512,
-        nt = normTex(
-         N,
-         (n, u, v) => {
-          let a = 0,
-           w = 1,
-           W = 0;
-          for (let o = 0; o < 4; o++, w *= 0.62) ((a += n(20 << o, 4 << o) * w), (W += w));
-          const cr = (CR[qi++] = sstep(0.627, 0.63, 0.5 + (0.9 * a) / W) * fz);
-          return f(n, u, v) - 0.55 * cr;
-         },
-         k * 1.15
-        ),
-        h = nt.userData.h,
-        c = cvs(N),
-        x = c.getContext('2d'),
-        id = x.createImageData(N, N);
-       for (let q = 0; q < N * N; q++) {
-        const hq = Math.min(1, Math.max(0, h[q] + 0.55 * CR[q])),
-         m = (0.1 + 0.95 * hq ** 1.2) * (1 - 0.88 * CR[q]);
-        id.data.set([...tint.map((t, d) => Math.min(255, m * (d ? t ** (1 - 0.6 * hq) * (1 - [0, 0.12, 0.3][d] * (1 - hq)) : 1) * 255) | 0), 255], q * 4);
-       } // darker values run warmer/browner, as the ramp
-       x.putImageData(id, 0, 0);
-       const t = new THREE.CanvasTexture(c);
-       t.wrapS = t.wrapT = THREE.RepeatWrapping;
-       t.colorSpace = THREE.NoColorSpace;
-       nt.repeat.set(2, 1.5);
-       t.repeat.set(2, 1.5);
-       return { n: nt, c: t, s }; // linear: a plain multiplier on the bark colour
-      })());
+await loadBarkTextures();
 // ---------- distance LOD ----------
 // geometry simplified with meshoptimizer (cached per geometry+ratio); each instanced geometry gets 3 InstancedMeshes (full/30%/8%) and applyLOD rebuckets its instance matrices by camera distance
 await MeshoptSimplifier.ready;
@@ -1296,353 +880,6 @@ const uvAt = (x, z) => {
   f = (c, j) => uv.getComponent(j, c);
  return [0, 1].map(j => (f(a, j) * (1 - fx) + f(a + 1, j) * fx) * (1 - fz) + (f(a + 301, j) * (1 - fx) + f(a + 302, j) * fx) * fz);
 };
-// tree wells: per trunk a snow ring that sinks to bare soil/needles at the trunk (a hollow: the ring rises from terrain level at the trunk to the snow-depth
-// plateau, then the berm; the 3 m terrain grid can't be carved under a ≤6 m ring, so the hollow is relative to the surrounding snow), piles into a berm under the crown edge and a drift lobe
-// downwind; plus the stand-wide debris below. W = [[x, z, crown radius, height]] in world space, returned geometry in o's space
-let DWM = {},
- WELLM,
- LITM,
- LTRM,
- SPRM;
-/* a generator so the layer rebuild can run it in time slices (it yields at every tree once past the deadline WD); wellGeo runs it to the end */
-let WD = Infinity;
-function* wellGen(W, con, k, seed, inv, dk0 = 1) {
- const r = mul(seed),
-  S_ = [],
-  L = [],
-  TS = [],
-  UN = NAT().un,
-  wa = Math.atan2(0.87, -0.5),
-  RG = 12,
-  SG = 40,
-  C = new THREE.Color();
- for (const [x, z, cr, h] of W) {
-  if (performance.now() > WD) yield;
-  const Rw = con ? Math.min(Math.max(cr * 0.55, 0.7), 4) : Math.min(Math.max(cr * 0.25, h * 0.06, 0.6), 2.2),
-   rt = h / (con ? 70 : 60),
-   hg = (con ? 0.45 * Math.min(1, 0.25 + Rw * 0.3) : 0.05) * k * (0.7 + r() * 0.6),
-   pos = [],
-   col = [],
-   uv = [],
-   id = [],
-   bw = r() < (con ? 0.85 : 0.55) ? (con ? 0.1 + r() * 0.22 : 0.03 + r() * 0.17) : 0; // broadleaf: soft shallow bowl, feathered rim; conifer berm scales with the well (small trees: no hard-edged hump); bw: width of the bare contact band (0: snow right up to the bark)
-  const hm = (con ? 0.32 : 0.08) * k * (0.7 + r() * 0.6) * Math.min(1.5, 0.6 + Rw * 0.4),
-   surf = (px, pz, d, c) =>
-    Ht(px, pz) +
-    0.006 +
-    hm * sstep(0.12, 0.8, d) * (1 - sstep(0.95, 2.2, d)) * (1 + 0.25 * Math.max(0, c)) +
-    hg * (1 + 0.5 * Math.max(0, c) ** 2) * sstep(0.22, 0.8, d) * (1 - sstep(1, 2.3, d)) * (1 + 0.3 * noise(px * 0.9 + 17, pz * 0.9)) +
-    (bw ? 0 : 0.05 * k) * Math.exp(-(((d * Rw - rt) / 0.08) ** 2)); /* outer flank runs out over ~1.3 Rw (the old .5 Rw ramp stood as a cliff with the texture streaked down it); no melt band: a small collar of snow banked against the bark */
-  for (let j = 0; j <= RG; j++)
-   for (let s = 0; s < SG; s++) {
-    const t = (s / SG) * 6.2832,
-     c = Math.cos(t - wa),
-     u = (j / RG) ** 1.7,
-     rad = rt * 0.7 + u * (Rw * 2.4 - rt * 0.7),
-     st = 1 + 1 * Math.max(0, c) ** 2,
-     px = x + Math.cos(t) * rad * st,
-     pz = z + Math.sin(t) * rad * st,
-     d = rad / Rw,
-     nz = noise(px * 2.3, pz * 2.3);
-    pos.push(px, surf(px, pz, d, c) - (j === RG ? 0.05 : 0), pz);
-    uv.push(...uvAt(px, pz)); // outer rim tucks under the terrain: no visible edge where the grid's triangles and Ht disagree
-    const e = rad - rt,
-     soil = C.setRGB(0.15 + r() * 0.08, 0.11 + r() * 0.03, 0.08),
-     m = bw ? (con ? 0.3 : 0) + (con ? 0.7 : 1) * sstep(bw * 0.3, bw, e + nz * 0.03) : 1; // snow stays white: only a narrow band of earth/needles right at the trunk (a few cm .. ~30 cm, not on every tree); the bowl reads through shading alone
-    C.lerp(new THREE.Color(1, 1, 1), m);
-    if (UN) {
-     const gy = UN * (con ? 0.16 : 0.05) * sstep(1.3, 0.4, d);
-     C.setRGB(C.r * (1 - gy * 0.85), C.g * (1 - gy * 0.95), C.b * (1 - gy * 1.1));
-    }
-    col.push(C.r, C.g, C.b); // nature details: thinner, greyer snow under the crown
-    if (j < RG) {
-     const a = j * SG + s,
-      b = j * SG + ((s + 1) % SG);
-     id.push(a, b, a + SG, b, b + SG, a + SG);
-    }
-   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(id);
-  g.computeVertexNormals();
-  S_.push(g);
-  TS.push({ x, z, Rw, rt, surf, R: con ? Math.max(Rw * 1.1, 1) : Math.max(cr * 0.8, 1) });
- }
- // stand-wide debris: litter patches, twigs, fallen sprays, lichen, cones and grass, scattered from every tree's drip line (denser under the crown edge, shifted and stretched
- // downwind) and gated by a world-space patch mask, in clumps; neighbouring trees' litter overlaps, so there are no rings around trunks. Twigs and cones follow the well surfaces
- const wx = Math.cos(wa),
-  wz = Math.sin(wa),
-  TG = new Map(),
-  gk = (a, b) => a + ',' + b;
- for (const t of TS) {
-  const q = gk(Math.floor(t.x / 8), Math.floor(t.z / 8));
-  (TG.get(q) ?? TG.set(q, []).get(q)).push(t);
- }
- const hAt = (px, pz) => {
-  let m = Ht(px, pz) + 0.006;
-  const cx = Math.floor(px / 8),
-   cz = Math.floor(pz / 8);
-  for (let a = -1; a <= 1; a++)
-   for (let b = -1; b <= 1; b++)
-    for (const t of TG.get(gk(cx + a, cz + b)) ?? []) {
-     const dx = px - t.x,
-      dz = pz - t.z,
-      d = Math.hypot(dx, dz);
-     if (d < t.Rw * 2.4) m = Math.max(m, t.surf(px, pz, d / t.Rw, (dx * wx + dz * wz) / (d || 1)));
-    }
-  return m;
- };
- const mask = (px, pz) => sstep(-0.15, 0.45, noise(px * 0.31 + 5, pz * 0.31) * 0.65 + noise(px * 1.1 + 9, pz * 1.1) * 0.35);
- const drop = (t, reach = 1) => {
-  for (let i = 0; i < 12; i++) {
-   const a = r() * 6.283,
-    d = Math.sqrt(r()) * 2.1 * reach,
-    u = d * Math.cos(a) * 1.4 + 0.5,
-    v = d * Math.sin(a),
-    px = t.x + (u * wx - v * wz) * t.R,
-    pz = t.z + (u * wz + v * wx) * t.R;
-   if (r() < sstep(0.08, 0.4, d) * (1 - sstep(0.95, 2.1, d)) * mask(px, pz)) return [px, pz];
-  }
-  return null;
- };
- const near = ([px, pz], s) => [px + (r() - 0.5) * 2 * s, pz + (r() - 0.5) * 2 * s],
-  SNC = [0.8, 0.82, 0.85],
-  sn = Math.min(1, k * 0.8),
-  mx3 = (a, b, f) => a.map((v, i) => v + (b[i] - v) * f),
-  BARK = [
-   [0.2, 0.16, 0.13],
-   [0.27, 0.23, 0.19],
-   [0.14, 0.11, 0.09],
-   [0.33, 0.29, 0.25]
-  ];
- const twig = ([px, pz], len, rad) => {
-  const B = bld(),
-   col = BARK[(r() * 4) | 0].map(v => v * (0.85 + r() * 0.3)); // curved, forked, tapered; one end often sunk in the snow; snow dusting on the top side
-  const limb = (x0, z0, a, Ln, r0, dep) => {
-   const n = Math.max(3, Math.round(Ln / 0.06)),
-    c = [],
-    bur = r() < 0.55 ? r() * 3 : 0,
-    bend = (r() - 0.5) * 1.2;
-   for (let i = 0; i <= n; i++) {
-    const f = i / n;
-    if (i) {
-     a += bend / n + (r() - 0.5) * 0.3;
-     x0 += (Math.cos(a) * Ln) / n;
-     z0 += (Math.sin(a) * Ln) / n;
-    }
-    const rr = r0 * (1 - 0.7 * f) + 0.0008;
-    c.push(new THREE.Vector3(x0, hAt(x0, z0) + rr * (0.7 - bur * Math.max(0, 1 - f * 2.5)), z0));
-   }
-   B.tube(
-    c,
-    i => r0 * (1 - (0.7 * i) / n) + 0.0008,
-    r0 > 0.006 ? 5 : 4,
-    (i, nn) =>
-     mx3(
-      col.map(v => v * (i === n ? 0.8 : 1)),
-      SNC,
-      sn * sstep(0.4, 0.95, nn.y) * (0.3 + 0.7 * r())
-     )
-   );
-   if (dep < 2)
-    for (let i = 1; i < n; i++)
-     if (r() < 0.3) limb(c[i].x, c[i].z, a + (r() < 0.5 ? 1 : -1) * (0.4 + r() * 0.7), Ln * (0.2 + r() * 0.35), r0 * (1 - (0.7 * i) / n) * 0.7, dep + 1);
-  };
-  limb(px, pz, r() * 6.283, len, rad, 0);
-  return B.geo();
- };
- const cone = ([px, pz], core) => {
-  const s = 0.8 + r() * 0.5,
-   e = core
-    ? new THREE.CylinderGeometry(0.005, 0.007, 0.05 * s, 5).rotateX(Math.PI / 2)
-    : new THREE.SphereGeometry(1, 8, 6).scale(0.021 * s, 0.021 * s, 0.05 * s),
-   P = e.attributes.position; // spruce cone (scales jittered) or a squirrel-stripped core
-  if (!core)
-   for (let i = 0; i < P.count; i++) {
-    const f = 1 + (r() - 0.5) * 0.18;
-    P.setXYZ(i, P.getX(i) * f, P.getY(i) * f, P.getZ(i));
-   }
-  e.rotateX((r() - 0.5) * 0.5)
-   .rotateY(r() * 6.283)
-   .translate(px, hAt(px, pz) + (core ? 0.002 : 0.006 * s), pz);
-  delete e.attributes.uv;
-  e.computeVertexNormals();
-  const N = e.attributes.normal,
-   cc = core ? [0.36, 0.26, 0.16] : [0.24, 0.15, 0.085].map(v => v * (0.8 + r() * 0.4));
-  e.setAttribute(
-   'color',
-   new THREE.Float32BufferAttribute(Array.from({ length: P.count }, (_, i) => mx3(cc, SNC, core ? 0 : sn * 0.6 * sstep(0.6, 0.95, N.getY(i)))).flat(), 3)
-  );
-  return e;
- };
- const lichen = ([px, pz]) => {
-  const B = bld(),
-   y = hAt(px, pz),
-   pale = r() < 0.6,
-   cc = pale ? [0.55, 0.6, 0.48] : [0.16, 0.15, 0.13]; // fallen beard lichen tuft: a tangle of fine strands (pale Usnea or dark Bryoria)
-  for (let s = 0, n = (6 + r() * 6) | 0; s < n; s++) {
-   let a = r() * 6.283,
-    X = px,
-    Z = pz;
-   const c = [new THREE.Vector3(X, y + 0.004, Z)];
-   for (let i = 0; i < 4; i++) {
-    a += (r() - 0.5) * 1.4;
-    X += Math.cos(a) * 0.018;
-    Z += Math.sin(a) * 0.018;
-    c.push(new THREE.Vector3(X, y + 0.004 + r() * 0.012, Z));
-   }
-   B.tube(
-    c,
-    () => 0.0012,
-    3,
-    () => cc.map(v => v * (0.85 + r() * 0.3))
-   );
-  }
-  return B.geo();
- };
- const DP = [],
-  DU = [],
-  DC = [],
-  DT = [],
-  DI = [],
-  SP = [],
-  SU = [],
-  SC = [],
-  SI = [];
- const patch = ([px, pz], s, q) => {
-  const a = r() * 6.283,
-   ca = Math.cos(a),
-   sa = Math.sin(a),
-   sx = s * (0.7 + r() * 0.6),
-   v0 = DP.length / 3,
-   t = 0.85 + r() * 0.15; // litter patch: 4×4 vertices draped on the well / terrain surface
-  for (let j = 0; j < 4; j++)
-   for (let i = 0; i < 4; i++) {
-    const lx = (i / 3 - 0.5) * sx,
-     ly = (j / 3 - 0.5) * s,
-     X = px + ca * lx + sa * ly,
-     Z = pz + sa * lx - ca * ly;
-    DP.push(X, hAt(X, Z) + 0.009, Z);
-    DU.push(((q & 3) + i / 3) / 4, 1 - ((q >> 2) + 1 - j / 3) / 4);
-    DC.push(t, t, t);
-    DT.push(ca, 0, sa, 1);
-   }
-  for (let j = 0; j < 3; j++)
-   for (let i = 0; i < 3; i++) {
-    const g = v0 + j * 4 + i;
-    DI.push(g, g + 1, g + 4, g + 1, g + 5, g + 4);
-   }
- };
- const spray = ([px, pz]) => {
-  const a = r() * 6.283,
-   d = [Math.cos(a), Math.sin(a)],
-   sd = [-d[1], d[0]],
-   len = 0.22 + r() * 0.25,
-   wid = len * 0.75,
-   q = (r() * 4) | 0,
-   fl = r() < 0.5 ? 1 : -1,
-   v0 = SP.length / 3,
-   old = r() < 0.4 ? 0.5 + r() * 0.5 : 0,
-   cc = mx3([0.9, 1, 0.9], [1.25, 0.8, 0.45], old); // a spray knocked off by wind: V-folded needle card lying on the snow, the tip lifting a little; older ones gone rusty
-  [
-   [-0.5, 0],
-   [0, 0],
-   [0.5, 0],
-   [-0.5, 1],
-   [0, 1],
-   [0.5, 1]
-  ].forEach(([x, y]) => {
-   const X = px + d[0] * y * len + sd[0] * x * wid,
-    Z = pz + d[1] * y * len + sd[1] * x * wid;
-   SP.push(X, hAt(X, Z) + 0.006 + (x ? 0 : 0.02 * y) + 0.03 * y * y, Z);
-   SU.push((fl * x + 0.5) / 4 + q / 4, y);
-   SC.push(...cc);
-  });
-  SI.push(...[0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4].map(i => v0 + i));
-  L.push(twig([px, pz], len * 0.4, 0.003));
- };
- for (const t of TS) {
-  if (performance.now() > WD) yield;
-  const A = Math.min(4, t.R / 1.5),
-   dk = Math.hypot(t.x - pcam.position.x, t.z - pcam.position.z) < 50 ? 1 : dk0 * dk0; /* forest-studio: big scenes keep full litter near the camera only */
-  // conifer: shed needles and twigs heaped right around the trunk, inside the well where the crown kept the snow off (the drop() scatter leaves the trunk itself clear)
-  if (con && k > 0.05) {
-   for (let n = 3 + ((r() * 3) | 0); n-- > 0;) {
-    const a = r() * 6.283,
-     d = t.rt + 0.05 + r() * Math.min(0.6, t.Rw * 0.3);
-    patch([t.x + Math.cos(a) * d, t.z + Math.sin(a) * d], 0.3 + r() * 0.3, (r() * 12) | 0);
-   }
-   for (let n = 2 + ((r() * 3) | 0); n-- > 0;) {
-    const a = r() * 6.283,
-     d = t.rt + 0.1 + r() * Math.min(0.9, t.Rw * 0.4);
-    L.push(twig([t.x + Math.cos(a) * d, t.z + Math.sin(a) * d], 0.08 + r() * 0.25, 0.002 + r() * 0.004));
-   }
-  }
-  if (UN)
-   for (let n = Math.round(UN * (con ? 1.6 : 0.7) * t.R * t.R * (0.6 + r() * 0.8) * dk); n-- > 0;) {
-    const p = drop(t);
-    if (p) patch(p, 0.5 + r() * 0.7, con ? (r() * 12) | 0 : 12 + ((r() * 4) | 0));
-   }
-  for (let n = Math.round(k * (con ? 3.5 : 1.5) * A * (0.5 + r()) * dk); n-- > 0;) {
-   const p = drop(t, 1.15);
-   if (p) for (let m = 1 + ((r() * 3) | 0); m-- > 0;) L.push(twig(near(p, 0.35), 0.1 + r() ** 1.6 * 0.55, 0.003 + r() * 0.006));
-  }
-  if (con)
-   for (let n = Math.round(k * 1.6 * A * (0.3 + r()) * dk); n-- > 0;) {
-    const p = drop(t, 0.8);
-    if (p) for (let m = 2 + ((r() * 4) | 0); m-- > 0;) L.push(cone(near(p, 0.25), r() < 0.15));
-   }
-  if (UN && con)
-   for (let n = Math.round(UN * 1.2 * A * r() * 1.5 * dk); n-- > 0;) {
-    const p = drop(t, 1.3);
-    if (p) spray(p);
-   }
-  if (UN && r() < UN * 0.35 * A) {
-   const p = drop(t, 1.2);
-   if (p) L.push(lichen(p));
-  }
-  for (let n = Math.round((con ? 2 : 3.5) * k * (0.4 + r()) * dk); n-- > 0;) {
-   const p = drop(t, 0.9);
-   if (p)
-    for (let m = 1 + (r() < 0.4); m-- > 0;) {
-     const [px, pz] = near(p, 0.3),
-      s = 0.7 + r() * 0.6;
-     L.push(
-      grassGeo(r, r() < 0.6, 0.4, C.setRGB(0.36 + r() * 0.06, 0.3, 0.21))
-       .scale(s, s, s)
-       .rotateY(r() * 6.2832)
-       .translate(px, hAt(px, pz) - 0.01, pz)
-     );
-    }
-  }
- }
- const mk = (P, U, Cc, I, T) => {
-  if (!I.length) return null;
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(Cc, 3));
-  g.setIndex(I);
-  g.computeVertexNormals();
-  if (T) g.setAttribute('tangent', new THREE.Float32BufferAttribute(T, 4));
-  return g;
- };
- const out = [mergeGeometries(S_), L.length && mergeGeometries(L), mk(DP, DU, DC, DI, DT), mk(SP, SU, SC, SI)].map(g => g && g.applyMatrix4(inv));
- WELLM ??= Object.assign(snowMat.clone(), { vertexColors: true });
- LITM ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
- LTRM ??= new THREE.MeshStandardMaterial({ map: litterAtlas().map, normalMap: litterAtlas().nor, alphaTest: 0.5, vertexColors: true, roughness: 0.92 });
- SPRM ??= new THREE.MeshStandardMaterial({ map: needleTex(), alphaTest: 0.5, side: THREE.DoubleSide, vertexColors: true, roughness: 0.85 });
- return out;
-}
-function wellGeo(...a) {
- WD = Infinity;
- const it = wellGen(...a);
- let s;
- while (!(s = it.next()).done);
- return s.value;
-}
 // snowN slopes box-filtered to 1024² (1.2 cm, 12 m tile, its ripples without the aliasing grains) for baking into footprint patch normals: [-du, -dv] tilt per texel
 // once the ground bake (24 m tile, 4096²) exists the patches take their relief from it too, so the footprint patches, which cover the terrain, do not repeat every 12 m
 let SNL,
@@ -2123,7 +1360,7 @@ const builders = {
    c = Math.cos(o.rotation.y),
    n = Math.sin(o.rotation.y),
    ground = { sample: (x, z) => Ht(o.position.x + x * c * s + z * n * s, o.position.z - x * n * s + z * c * s) };
-  const key = JSON.stringify([p, Math.round(Ht(o.position.x, o.position.z) * 20), Math.round(o.rotation.y * 100), s]);
+  const key = JSON.stringify([p, Math.round(Ht(o.position.x, o.position.z) * 20), Math.round(o.rotation.y * 100), s, Math.round(o.position.x * 20), Math.round(o.position.z * 20)]);
   let G = o.userData.bc?.key === key ? o.userData.bc.G : null;
   if (!G) {
    const spec = makeBuildingSpec({ ...p, x: 0, z: 0, rot: 0 }, ground);
@@ -2211,7 +1448,13 @@ const builders = {
  streets(o, p) {
   const ox = o.position.x,
    oz = o.position.z,
-   R = buildStreets(p, { Ht: (x, z) => Ht(x + ox, z + oz), tCol: (x, z, h) => tCol(x + ox, z + oz, h) }),
+   /* layer-local x/z to world, through the layer's rotation and scale */
+   c = Math.cos(o.rotation.y),
+   n = Math.sin(o.rotation.y),
+   sc = o.scale.x,
+   wx = (x, z) => ox + (x * c + z * n) * sc,
+   wz = (x, z) => oz + (z * c - x * n) * sc,
+   R = buildStreets(p, { Ht: (x, z) => Ht(wx(x, z), wz(x, z)), tCol: (x, z, h) => tCol(wx(x, z), wz(x, z), h) }),
    G = { g: R.g, pv: { seed: p.seed, dust: p.snow * 0.5 } };
   for (const k in R.g) {
    const m = propMesh(G, k, !!p.light);
@@ -2723,261 +1966,13 @@ export function del(o) {
  dirty('scene');
  lifeQ();
 }
-// ---------- nature details: an automatic life layer from what the scene already has (seed, trees, wind, snow, terrain, lakes); S.nature only sets amounts ----------
-// tracks and plants live in LIFE (outside objs: never saved, rebuilt ~0.4 s after any change); litter rides on the tree wells (wells), wind plastering on the shared tree geometry's colours (windG)
-export const LIFE = new THREE.Group();
-scene.add(LIFE);
-let lifeT = 0,
- lifeC = null,
- NK = {};
-export const NAT = () => {
- const n = S.nature ?? DEF().nature,
-  a = n.amount;
- return {
-  tr: n.tracks ? a * n.trackN : 0,
-  un: n.under ? a * n.underAmt : 0,
-  pl: n.plants ? a * n.plantAmt : 0,
-  wd: n.wind ? a * n.windAmt : 0,
-  ri: a * (n.rime ?? 0.5)
- };
-};
-const CON = p => /^(Pine|Spruce|Fir)/.test(p.preset);
-// forest-studio: litter density falls with the scene's tree count (1 up to ~900 trees, 0.4 at 6k): wells + debris were ~0.12 MB and ~6 ms per tree, the bulk of a big forest's memory and build time
 let NTH = 0;
-const sceneTrees = () => {
- let n = 0;
- objs.children.forEach(c => c.userData.kind === 'trees' && (n += c.userData.p.pts?.length ?? c.userData.p.count));
- return Math.max(n, NTH);
-};
-const debrisK = () => Math.max(0.4, Math.min(1, Math.sqrt(900 / Math.max(sceneTrees(), 1))));
-// tree wells + litter (wellGeo); with the layer's wells off, conifer stands still get a faint well while Under trees is on
-// while a brush stroke is held (and in its closing rebuild) a layer keeps its old wells and the new ones are made in 6 ms slices once the stroke is over: the wells of a 350-tree layer cost ~600 ms per rebuild
-const WJ = new Map(),
- WW = [];
-let WT = 0;
-const lazyW = () => tool?.type === 'paint' && (tool.on || tool.fin);
-function wellPump() {
- clearTimeout(WT);
- if (lazyW()) return;
- if (!WJ.size) return WW.splice(0).forEach(f => f());
- WT = setTimeout(() => {
-  WD = performance.now() + 6;
-  for (const [o, j] of WJ) {
-   if (!o.parent) WJ.delete(o);
-   else {
-    const r = j.it.next();
-    if (r.done) {
-     WJ.delete(o);
-     putWells(o, r.value);
-     dirty('scene');
-    }
-   }
-   if (performance.now() > WD) break;
-  }
-  wellPump();
- });
-}
-const wellsIdle = () => WJ.size && new Promise(r => (WW.push(r), wellPump()));
-const putWells = (o, G) => {
- o.children
-  .filter(c => c.userData.well)
-  .forEach(c => {
-   o.remove(c);
-   c.geometry.dispose();
-  });
- G?.forEach(
-  (g, i) =>
-   g && o.add(Object.assign(new THREE.Mesh(g, [WELLM, LITM, LTRM, SPRM][i]), { castShadow: i === 1 || i === 3, receiveShadow: true, userData: { well: 1 } }))
- );
-};
-function wells(o) {
- const p = o.userData.wp,
-  W = o.userData.W,
-  k = (p.well ?? 1) || (CON(p) ? 0.35 * NAT().un : 0);
- WJ.delete(o);
- if (!W?.length || !k) return putWells(o);
- o.updateMatrixWorld(true);
- const a = [W, CON(p), k, p.seed * 31 + 3, o.matrixWorld.clone().invert(), debrisK()];
- if (lazyW()) WJ.set(o, { it: wellGen(...a) });
- else putWells(o, wellGeo(...a));
-}
-// wind plastering: wet snow stuck to the windward side (WIND, as H()'s drifts) of trunks and limbs, rime brightening the windward sprays; baked into the shared tree geometry's
-// vertex colours from a pristine copy (raster and path tracer alike). Snow drives the plaster, fog the rime
-const windK = sn => {
- const a = NAT().wd,
-  f = S.fog.on ? sstep(0.003, 0.03, S.fog.density) : 0;
- return [a * Math.min(1, sn * 1.6) * (0.8 + 0.4 * f), a * (0.25 * Math.min(1, sn * 2) + 0.75 * f), NAT().ri * f];
-}; // + rime (freezing fog, S.nature.rime): feathery windward crown tips (frost.js)
-function windCol(g, kind, k, ST, R = 0) {
- const c = g?.attributes.color,
-  kk = k + '|' + R;
- if (!c || g.userData.wk === kk) return;
- const c0 = (g.userData.c0 ??= c.array.slice()),
-  P = g.attributes.position,
-  N = g.attributes.normal,
-  wc = Math.cos(WIND),
-  ws = Math.sin(WIND),
-  top = (g.boundingBox ?? (g.computeBoundingBox(), g.boundingBox)).max.y || 1,
-  bb = g.boundingBox,
-  rad = Math.max(bb.max.x, -bb.min.x, bb.max.z, -bb.min.z) || 1;
- for (let i = 0; i < P.count; i++) {
-  const x = P.getX(i),
-   y = P.getY(i) / top,
-   z = P.getZ(i),
-   q = i * 3;
-  if (kind) {
-   const f = 1 + k * 0.35 * sstep(0.05, 0.7, (x * wc + z * ws) / (Math.hypot(x, z) + 0.02 * top)) * sstep(0.1, 0.6, y);
-   const rm = R ? Math.min(0.7, R * 0.6 * cardRime(x, y, z, rad, top)) : 0;
-   for (let d = 0; d < 3; d++) {
-    const v = c0[q + d] * f;
-    c.array[q + d] = v + (1.7 - v) * rm;
-   }
-  } else {
-   const w = Math.min(
-    0.7,
-    k *
-     sstep(0.1, 0.7, N.getX(i) * wc + N.getZ(i) * ws) *
-     sstep(-0.6, 0.1, N.getY(i)) *
-     sstep(0.02, 0.12, y) *
-     (0.55 + 0.45 * Math.sin(((x * 9.1) / top) * 10 + y * 23) * Math.sin(((z * 8.7) / top) * 10 - y * 19))
-   );
-   for (let d = 0; d < 3; d++) c.array[q + d] = c0[q + d] + (ST - c0[q + d]) * w;
-  }
- }
- c.needsUpdate = true;
- g.userData.wk = kk;
- lodC.delete(g);
-}
-const windG = (G, bc, sn) => {
- const [kb, kr, ri] = windK(sn),
-  ST = bc ? 2.3 : 7;
- G.forEach(g => {
-  if (g.b) {
-   g.b.userData.ws = [0, ST, sn];
-   windCol(g.b, 0, kb, ST);
-  }
-  for (const t of [g.t, g.l])
-   if (t) {
-    t.userData.ws = [1, 0, sn];
-    windCol(t, 1, kr, 0, ri);
-   }
- });
-};
-function windSync() {
- objs.traverse(m => {
-  const L = m.userData.lod,
-   w = L?.geo.userData.ws;
-  if (!w) return;
-  windCol(L.geo, w[0], windK(w[2])[w[0]], w[1], w[0] ? windK(w[2])[2] : 0);
-  L.G = [L.geo];
- });
- lodKey = '';
- lodP = null;
- dirty('scene');
-}
-// water: the lake basin or a painted lake's cells
-export const wet = (x, z) => (S.terrain.lake && Ht(x, z) < -0.65) || LK?.wv?.[Math.round((z + 450) / 3) * N1 + Math.round((x + 450) / 3)] >= 0;
-// spatial hash over [x, z, ...] rows: q(x, z, f) visits rows in the 3×3 cells around (x, z)
-export const hashQ = (L, c) => {
- const m = new Map();
- for (const t of L) {
-  const k = Math.floor(t[0] / c) * 7919 + Math.floor(t[1] / c);
-  (m.get(k) ?? m.set(k, []).get(k)).push(t);
- }
- return (x, z, f) => {
-  const i = Math.floor(x / c),
-   j = Math.floor(z / c);
-  for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) m.get(a * 7919 + b)?.forEach(f);
- };
-};
-export const smooth = (A, w) => {
- const B = A.slice();
- for (let k = 0; k < A.length; k++) {
-  let s = 0,
-   n = 0;
-  for (let j = Math.max(0, k - w); j <= Math.min(A.length - 1, k + w); j++) {
-   const f = w + 1 - Math.abs(j - k);
-   s += B[j] * f;
-   n += f;
-  }
-  A[k] = s / n;
- }
- return A;
-};
-function buildLife() {
- LIFE.children.slice().forEach(c => {
-  LIFE.remove(c);
-  c.traverse(m => (m.isInstancedMesh ? m.dispose() : m.isMesh && m.geometry.dispose()));
- });
- lifeC = pcam.position.clone();
- const a = NAT();
- let st = null;
- if (a.tr || a.pl || a.un) {
-  const TR = [],
-   O = [],
-   sn = [],
-   ST = [];
-  objs.traverse(o => {
-   if (o.userData.wp && o.userData.W) {
-    const c = CON(o.userData.wp);
-    sn.push(o.userData.wp.snow ?? 0.5);
-    ST.push({ W: o.userData.W, con: c, sn: o.userData.wp.snow ?? 0.5, seed: o.userData.wp.seed | 0 });
-    o.userData.W.forEach(w => {
-     TR.push([...w, c]);
-     O.push([w[0], w[1], 0.45 + w[3] * 0.012]);
-    });
-   }
-  });
-  for (const o of objs.children)
-   if (['prop', 'building', 'person', 'group', 'model'].includes(o.userData.kind)) {
-    const b = new THREE.Box3().setFromObject(o),
-     s = b.getSize(new THREE.Vector3()),
-     m = b.getCenter(new THREE.Vector3());
-    O.push([m.x, m.z, Math.max(s.x, s.z) / 2 + 0.4]);
-   }
-  const tq = hashQ(TR, 12),
-   rho = (x, z) => {
-    let s = 0;
-    tq(x, z, t => {
-     const d2 = (x - t[0]) ** 2 + (z - t[1]) ** 2;
-     if (d2 < 144) s += Math.exp(-d2 / 25) * Math.min(1.5, 0.4 + t[2] / 3);
-    });
-    return s;
-   },
-   ob = hashQ(O, 8),
-   s = sn.length ? sn.reduce((a, b) => a + b) / sn.length : 0.5;
-  const t0 = performance.now(),
-   R_ = floorRules({ TR, ht: Ht, depth: (x, z) => snDepth(x, z, s), wet, sd: S.terrain.seed * 101 + (S.nature.reroll | 0) * 7919 });
-  st = { TR, ob, rho, s, R_, ST, t0 };
- }
- // the registered layers (src/features.js); early ones first
- for (const f of FEATURES.filter(f => f.early).concat(FEATURES.filter(f => !f.early))) {
-  f.life?.({ a, st });
-  if (st && f.key === 'plants') window.fsLife = { ms: performance.now() - st.t0 };
- }
- lodKey = '';
- dirty('scene');
-}
-export const lifeQ = () => {
- clearTimeout(lifeT);
- lifeT = setTimeout(() => (lazyW() ? lifeQ() : buildLife()), 400); /* not while a brush stroke is held: it would rebuild the tracks and plants under every pause */
-};
-// on commit / undo: re-well, re-plaster or rebuild only what the changed settings touch
-export function natSync() {
- const a = NAT(),
-  K = {
-   u: a.un,
-   w: [a.wd, a.ri, S.fog.on, S.fog.density].join(),
-   l: JSON.stringify([S.nature, S.snowfall.on, S.snowfall.count, S.snowfall.blow, S.snowfall.drift, S.snowfall.gust, S.snowfall.wind, S.fog.on, S.fog.density])
-  };
- if (NK.u != null && K.u !== NK.u) {
-  objs.traverse(o => o.userData.wp && wells(o));
-  dirty('scene');
- }
- if (NK.w != null && K.w !== NK.w) windSync();
- if (K.l !== NK.l) lifeQ();
- NK = K;
-}
+nInit({
+ uvAt: (x, z) => uvAt(x, z),
+ nth: () => NTH,
+ lodKeyReset: () => (lodKey = ''),
+ lodPReset: () => (lodP = null)
+});
 
 // ---------- apply settings ----------
 // sky radiance = CIE overcast luminance L(h) = Lz(1 + 2 sin h)/3 (zenith 3x the horizon; the fog makes the bright horizon), hue blended horizon -> zenith from the pickers,
@@ -4570,12 +3565,14 @@ function applyState(st, keepHist) {
  };
  if (!st.u)
   st = { ...st, objs: st.objs.map(o => (o[0] === 'trees' ? [o[0], { ...o[1], scale: Math.min(2, (o[1].scale ?? 0.45) / 0.45) }, ...o.slice(2)] : o)) };
+ GW?.load(st);
  for (const k in d) Object.assign(S[k], d[k], st.s?.[k] || {});
  clampS(...Object.keys(d));
  const arr = x => (Array.isArray(x) ? structuredClone(x) : []);
  S.shots = arr(st.s?.shots);
  S.anim.keys = arr(st.s?.anim?.keys);
  buildTerrain();
+ GW?.synced();
  st.objs.forEach(o => addObj(...o));
  NTH = 0;
  objs.children.filter(o => o.userData.kind === 'birds').forEach(build); /* perched birds read the trees layers, which may come later in the list */
@@ -4606,6 +3603,7 @@ function applyState(st, keepHist) {
 const serialize = () => ({
  u: 2,
  s: structuredClone(S),
+ graph: GW?.pack(),
  cam: [...pcam.position.toArray(), ...ctlC.target.toArray()].map((v, i) =>
   i % 3 === 1 ? v - H(i < 3 ? pcam.position.x : ctlC.target.x, i < 3 ? pcam.position.z : ctlC.target.z) : v
  ),
@@ -5062,6 +4060,7 @@ fetch(AS + 'manifest.json', { cache: 'no-cache' })
  })
  .catch(() => {});
 addEventListener('keydown', e => {
+ if (GW?.hot()) return; /* the node graph panel owns its keys (Delete, G, R, S, V, P ...) */
  if (e.target.isContentEditable || e.target.closest?.('input,select,textarea,[contenteditable],dialog[open]')) return;
  const k = e.key.toLowerCase(),
   ctl = e.ctrlKey || e.metaKey,
@@ -6071,93 +5070,7 @@ function figAtEnd(o) {
  commit();
 }
 // ---------- brushes (Photoshop-style presets): forest/cover paint, eraser, terrain sculpt ----------
-const LAKEB0 = [
- ['Pond', 'water', 5, 60],
- ['Lake', 'water', 16, 50],
- ['Frozen pond', 'water', 6, 60, 1, 100, 45],
- ['Ice sheet', 'ice', 14, 40, 0, 100, 10],
- ['Snowy ice', 'ice', 12, 30, 0, 100, 85],
- ['Broken ice', 'ice', 10, 20, 0, 55, 20],
- ['Open water hole', 'ice', 3, 40, 0, 0, 0],
- ['Erase water', 'erase', 8, 70]
-].map(([name, mode, size, hard, fr = 0, ice = 100, snow = 30]) => ({ name, kind: 'lake', mode, size, hard, frozen: !!fr, ice, snow })); // lake & ice brush presets
-export const BRUSHES0 = [
- { name: 'Dense stand', kind: 'trees', species: 'Aspen Large', size: 10, spacing: 2.6, hard: 60, scale: 1, vary: 0.3 },
- { name: 'Open woodland', kind: 'trees', species: 'Ash Large', size: 18, spacing: 7, hard: 30, scale: 1, vary: 0.3 },
- { name: 'Tree line', kind: 'trees', species: 'Ash Medium', size: 5, spacing: 3, hard: 80, scale: 1, vary: 0.25 },
- { name: 'Lone trees', kind: 'trees', species: 'Oak Medium', size: 3, spacing: 25, hard: 100, scale: 1, vary: 0.2 },
- { name: 'Saplings', kind: 'trees', species: 'Aspen Small', size: 6, spacing: 1.6, hard: 40, scale: 0.8, vary: 0.4 },
- { name: 'Pine wood', kind: 'trees', species: 'Pine Medium', size: 12, spacing: 3.2, hard: 50, scale: 1, vary: 0.4 },
- { name: 'Dry grass', kind: 'scatter', type: 'dry grass', size: 4, spacing: 0.5, hard: 30, scale: 1 },
- { name: 'Reeds', kind: 'scatter', type: 'reeds', size: 3, spacing: 0.35, hard: 50, scale: 1 },
- { name: 'Branches', kind: 'scatter', type: 'branches', size: 6, spacing: 1.2, hard: 20, scale: 1 },
- { name: 'Rocks', kind: 'scatter', type: 'rocks', size: 5, spacing: 2, hard: 40, scale: 1 },
- { name: 'Winter ground', kind: 'scatter', type: 'dry grass', size: 10, spacing: 2.2, hard: 15, scale: 0.8 },
- { name: 'Single tree', kind: 'place', obj: 'trees', p: { preset: 'Ash Medium' } },
- { name: 'Big oak', kind: 'place', obj: 'trees', p: { preset: 'Oak Large', scale: 1.1 } },
- { name: 'Young aspen', kind: 'place', obj: 'trees', p: { preset: 'Aspen Small', scale: 0.8 } },
- { name: 'Pine', kind: 'place', obj: 'trees', p: { preset: 'Pine Medium' } },
- { name: 'Grove', kind: 'place', obj: 'trees', p: { count: 25, width: 80, depth: 20 } },
- { name: 'Small copse', kind: 'place', obj: 'trees', p: { preset: 'Aspen Large', count: 8, width: 15, depth: 10 } },
- { name: 'Perched crows', kind: 'place', obj: 'birds', p: { kind: 'perched', count: 4 } },
- { name: 'Bird flock', kind: 'place', obj: 'birds', p: { kind: 'flying', count: 14, spread: 18, alt: 40 } },
- { name: 'Grass patch', kind: 'place', obj: 'scatter', p: {} },
- { name: 'Reed bed', kind: 'place', obj: 'scatter', p: { type: 'reeds', count: 500, width: 12, depth: 6 } },
- { name: 'Rock pile', kind: 'place', obj: 'scatter', p: { type: 'rocks', count: 40, width: 6, depth: 6 } },
- { name: 'Walking man', kind: 'place', obj: 'person', p: { who: 'man', pose: 'walk' }, rot: Math.PI },
- { name: 'Standing woman', kind: 'place', obj: 'person', p: { who: 'woman', pose: 'stand' }, rot: Math.PI },
- { name: 'Child', kind: 'place', obj: 'person', p: { who: 'child', pose: 'stand' }, rot: Math.PI },
- { name: 'Fallen log', kind: 'place', obj: 'prop', p: { type: 'fallen log' } },
- { name: 'Tree stump', kind: 'place', obj: 'prop', p: { type: 'tree stump' } },
- { name: 'Woodpile', kind: 'place', obj: 'prop', p: { type: 'woodpile' } },
- { name: 'Bench', kind: 'place', obj: 'prop', p: { type: 'bench' } },
- { name: 'Rail fence', kind: 'place', obj: 'prop', p: { type: 'split-rail fence' } },
- { name: 'Wire fence', kind: 'place', obj: 'prop', p: { type: 'wire fence' } },
- { name: 'Signpost', kind: 'place', obj: 'prop', p: { type: 'signpost' } },
- { name: 'Lamp post', kind: 'place', obj: 'prop', p: { type: 'lamp post' } },
- { name: 'Old town streets', kind: 'place', obj: 'streets', p: { era: 'old' } },
- { name: 'Modern streets', kind: 'place', obj: 'streets', p: { era: 'modern' } },
- { name: 'Old house', kind: 'place', obj: 'building', p: { style: 'plasterTown' } },
- { name: 'Half-timber', kind: 'place', obj: 'building', p: { style: 'halfTimber' } },
- { name: 'Church', kind: 'place', obj: 'building', p: { style: 'church' } },
- { name: 'Hunting hut', kind: 'place', obj: 'prop', p: { type: 'hunting hut' } },
- { name: 'Sled', kind: 'place', obj: 'prop', p: { type: 'sled' } },
- { name: 'Boulder', kind: 'place', obj: 'prop', p: { type: 'boulder' } },
- { name: 'Outcrop', kind: 'place', obj: 'prop', p: { type: 'outcrop' } },
- { name: 'Cairn', kind: 'place', obj: 'prop', p: { type: 'cairn' } },
- { name: 'Bird feeder', kind: 'place', obj: 'prop', p: { type: 'bird feeder' } },
- { name: 'Snowman', kind: 'place', obj: 'prop', p: { type: 'snowman' } },
- { name: 'Broken branch', kind: 'place', obj: 'prop', p: { type: 'broken branch' } },
- { name: 'Old town', kind: 'place', obj: 'town', p: {} },
- { name: 'Soft hill', kind: 'sculpt', mode: 'raise', size: 30, hard: 10, strength: 40 },
- { name: 'Ridge', kind: 'sculpt', mode: 'raise', size: 10, hard: 50, strength: 60 },
- { name: 'Dip', kind: 'sculpt', mode: 'lower', size: 18, hard: 20, strength: 40 },
- { name: 'Smooth', kind: 'sculpt', mode: 'smooth', size: 15, hard: 30, strength: 60 },
- { name: 'Flatten', kind: 'sculpt', mode: 'flatten', size: 12, hard: 60, strength: 60 },
- ...LAKEB0
-]
- .map(b => (b.obj === 'figure' ? { ...b, obj: 'person', p: { who: 'man', pose: b.p?.pose === 'stand' ? 'stand' : 'walk' } } : b))
- .map(b =>
-  b.kind === 'place'
-   ? {
-      ...b,
-      p: {
-       ...KIND[b.obj].p,
-       ...b.p,
-       ...(b.obj === 'trees' && { preset: PRESETS.includes(b.p.preset ?? KIND.trees.p.preset) ? (b.p.preset ?? KIND.trees.p.preset) : PRESETS[0] })
-      }
-     }
-   : b.kind === 'sculpt' || b.kind === 'lake'
-     ? b
-     : {
-        flow: 14,
-        ...Object.fromEntries(
-         (b.kind === 'trees' ? ['vary', 'lean', 'twigs', 'branches', 'snow', 'bark', 'leaves', 'leaf'] : ['snow', 'color']).map(k => [k, KIND[b.kind].p[k]])
-        ),
-        ...b,
-        species: PRESETS.includes(b.species) ? b.species : PRESETS[0]
-       }
- );
+initBrushes({ setWake: v => (wake = v), wellPump: () => wellPump(), setLine: (l, P) => setLine(l, P), loc: (o, v) => loc(o, v) });
 export let BRUSHES = [
   ...BRUSHES0,
   ...lsArr('fs-brushes')
@@ -6198,259 +5111,7 @@ export const brushFrom = o => {
  }
  return b;
 };
-function startBrush(tn) {
- const s = sel?.userData,
-  t = tn === 'brush' && s?.p.pts && s.kind === B.paint.kind ? sel : null;
- begin(
-  { type: tn === 'sculpt' ? 'sculpt' : 'paint', erase: tn === 'erase', target: t, dirty: new Set() },
-  tn,
-  {
-   brush: 'Drag to paint · Alt-drag erases · [ ] brush size · Shift [ ] hardness',
-   erase: 'Drag to erase painted trees and ground cover · Alt-drag paints · [ ] size',
-   sculpt: 'Drag to sculpt the snow · hold to build up · Alt inverts · [ ] size'
-  }[tn]
- );
- tools.add(brush);
-}
-const soon = () =>
- (tool.pt ??= setTimeout(() => {
-  if (!tool) return;
-  tool.pt = null;
-  tool.dirty.forEach(build);
-  tool.dirty.clear();
- }, 120)); // throttled rebuild while dragging
-function brushAt(v) {
- const b = B.paint,
-  erase = !!tool.erase !== !!tool.alt; // Alt flips paint <-> erase, as in Photoshop
- if (erase) {
-  const what = tool.erase ? ER.what : b.kind === 'trees' ? 'Trees' : 'Cover';
-  for (const o of objs.children) {
-   const k = o.userData.kind,
-    p = o.userData.p;
-   if (!p.pts || !((k === 'trees' && what !== 'Cover') || (k === 'scatter' && what !== 'Trees'))) continue;
-   const [cx, cz] = loc(o, v),
-    R = b.size / o.scale.x,
-    n = p.pts.length;
-   p.pts = p.pts.filter(([x, z]) => Math.hypot(x - cx, z - cz) > R);
-   if (p.pts.length !== n) {
-    p.count = p.pts.length;
-    tool.dirty.add(o);
-   }
-  }
-  return soon();
- }
- let o = tool.target;
- if (!o?.parent) o = tool.target = addObj(b.kind, { pts: [], count: 0, ...brushLook(b) }, [v.x, 0, v.z]);
- const p = o.userData.p,
-  [cx, cz] = loc(o, v),
-  R = b.size / o.scale.x,
-  sp = b.spacing / o.scale.x,
-  h = b.hard / 100,
-  rb = mul((p.pts.length * 977 + (cx * 31 + cz * 17) * 100) | 0);
- for (let i = 0; i < (b.flow ?? 14); i++) {
-  const a = rb() * 6.283,
-   d = R * Math.sqrt(rb());
-  if (d > R * h && rb() > sstep(R, R * h, d)) continue; // soft edge: fewer dabs toward the rim
-  const x = cx + Math.cos(a) * d,
-   z = cz + Math.sin(a) * d;
-  if (p.pts.every(([u, w]) => Math.hypot(u - x, w - z) >= sp)) p.pts.push([+x.toFixed(2), +z.toFixed(2)]);
- }
- p.count = p.pts.length;
- tool.dirty.add(o);
- soon();
-}
-function strokeEnd() {
- clearTimeout(tool.pt);
- tool.pt = null;
- tool.fin = true;
- tool.dirty.forEach(build);
- tool.dirty.clear();
- objs.children
-  .filter(o => o.userData.p.pts && !o.userData.p.pts.length)
-  .forEach(o => {
-   if (tool.target === o) tool.target = null;
-   del(o);
-  });
- if (tool.target) select(tool.target);
- outline();
- commit();
- tool.fin = false;
- wellPump();
-}
-// sculpt: raise / lower / smooth / flatten the grid offsets under the brush, applied every frame while held
-function sculptStart(g) {
- tool.at = g;
- tool.flatY = Ht(g.x, g.z);
- tool.box = [g.x, g.x, g.z, g.z];
-}
-/* same result as computeVertexNormals() on the PlaneGeometry grid (quad a,b,d + b,c,d), but only for vertices i0..i1 x k0..k1: the full 90k-vertex pass cost ~20 ms per sculpt frame */
-function gridNormals(g, i0, i1, k0, k1) {
- const P = g.attributes.position.array,
-  Nr = g.attributes.normal,
-  A = Nr.array;
- i0 = Math.max(0, i0);
- k0 = Math.max(0, k0);
- i1 = Math.min(N1 - 1, i1);
- k1 = Math.min(N1 - 1, k1);
- const add = (o, a, b, c) => {
-  const bx = P[c * 3] - P[b * 3],
-   by = P[c * 3 + 1] - P[b * 3 + 1],
-   bz = P[c * 3 + 2] - P[b * 3 + 2],
-   ax = P[a * 3] - P[b * 3],
-   ay = P[a * 3 + 1] - P[b * 3 + 1],
-   az = P[a * 3 + 2] - P[b * 3 + 2];
-  A[o] += by * az - bz * ay;
-  A[o + 1] += bz * ax - bx * az;
-  A[o + 2] += bx * ay - by * ax;
- };
- for (let k = k0; k <= k1; k++)
-  for (let i = i0; i <= i1; i++) {
-   const o = (k * N1 + i) * 3,
-    v = k * N1 + i;
-   A[o] = A[o + 1] = A[o + 2] = 0;
-   for (let cy = k - 1; cy <= k; cy++)
-    for (let cx = i - 1; cx <= i; cx++) {
-     if (cx < 0 || cy < 0 || cx >= N1 - 1 || cy >= N1 - 1) continue;
-     const a = cy * N1 + cx,
-      b = a + N1,
-      c = b + 1,
-      d = a + 1;
-     if (v === a || v === b || v === d) add(o, a, b, d);
-     if (v === b || v === c || v === d) add(o, b, c, d);
-    }
-   const l = Math.hypot(A[o], A[o + 1], A[o + 2]) || 1;
-   A[o] /= l;
-   A[o + 1] /= l;
-   A[o + 2] /= l;
-   bumpN(A, v, P[v * 3], P[v * 3 + 2], P[v * 3 + 1]);
-  }
- Nr.needsUpdate = true;
-}
-function sculptAt(dt) {
- const b = B.sculpt,
-  v = tool.at,
-  g = terrain.geometry,
-  p = g.attributes.position,
-  base = g.userData.base,
-  R = b.size,
-  h = b.hard / 100,
-  st = b.strength / 100;
- const md = tool.alt ? ({ raise: 'lower', lower: 'raise' }[b.mode] ?? b.mode) : b.mode,
-  bx = tool.box;
- bx[0] = Math.min(bx[0], v.x);
- bx[1] = Math.max(bx[1], v.x);
- bx[2] = Math.min(bx[2], v.z);
- bx[3] = Math.max(bx[3], v.z);
- const i0 = Math.max(1, Math.floor((v.x - R + 450) / 3)),
-  i1 = Math.min(299, Math.ceil((v.x + R + 450) / 3)),
-  k0 = Math.max(1, Math.floor((v.z - R + 450) / 3)),
-  k1 = Math.min(299, Math.ceil((v.z + R + 450) / 3));
- for (let k = k0; k <= k1; k++)
-  for (let i = i0; i <= i1; i++) {
-   const x = -450 + i * 3,
-    z = -450 + k * 3,
-    d = Math.hypot(x - v.x, z - v.z);
-   if (d > R) continue;
-   const w = d < R * h ? 1 : sstep(R, R * h, d),
-    a = k * N1 + i,
-    cur = base[a * 3 + 1];
-   if (md === 'raise' || md === 'lower') SC[a] += (md === 'raise' ? 1 : -1) * w * st * dt * 5;
-   else {
-    const tg = md === 'smooth' ? (base[(a - 1) * 3 + 1] + base[(a + 1) * 3 + 1] + base[(a - N1) * 3 + 1] + base[(a + N1) * 3 + 1]) / 4 : tool.flatY;
-    SC[a] += (tg - cur) * w * Math.min(1, st * dt * 8);
-   }
-   const nh = H(x, z);
-   base[a * 3 + 1] = nh;
-   p.setY(a, nh);
-  }
- p.needsUpdate = true;
- g.boundsTree = null;
- gridNormals(g, i0 - 1, i1 + 1, k0 - 1, k1 + 1);
- if (EV.on && performance.now() - evT > 150) {
-  evT = performance.now();
-  drawElev();
- }
-}
-function sculptEnd() {
- S.terrain.sculpt = setScKey(scEnc());
- carve();
- const [x0, x1, z0, z1] = tool.box,
-  m = B.sculpt.size + 60;
- objs.children.forEach(o => {
-  if (o.position.x > x0 - m && o.position.x < x1 + m && o.position.z > z0 - m && o.position.z < z1 + m) {
-   ground(o);
-   build(o);
-  }
- });
- dirty('scene');
- commit();
-}
-const ringAt = g =>
- setLine(
-  brush,
-  [...Array(65)].map((_, i) => {
-   const a = (i / 64) * 6.283,
-    R = curTool === 'erase' ? B.paint.size : br().size,
-    x = g.x + Math.cos(a) * R,
-    z = g.z + Math.sin(a) * R;
-   return new V3(x, Ht(x, z) + 0.15, z);
-  })
- );
-// editor preview: blue = water mask, pale = ice, drawn over the terrain while the tool is active
-const lkC = cvs(N1),
- lkTex = new THREE.CanvasTexture(lkC);
-lkTex.colorSpace = THREE.SRGBColorSpace;
-const lkTint = new THREE.Mesh(
- terrain.geometry,
- new THREE.MeshBasicMaterial({
-  map: lkTex,
-  transparent: true,
-  depthWrite: false,
-  polygonOffset: true,
-  polygonOffsetFactor: -4,
-  polygonOffsetUnits: -4,
-  fog: false
- })
-);
-Object.defineProperty(lkTint, 'visible', { get: () => tool?.type === 'lake' && mode === 'edit' && !live(), set() {} });
-Object.defineProperty(lkTint, 'geometry', { get: () => terrain.geometry, set() {} });
-lkTint.raycast = () => {};
-lkTint.renderOrder = 2;
-scene.add(lkTint);
-// r = [i0, i1, k0, k1]: a brush dab's grid rectangle, merged and redrawn once per frame (pointermove fires faster); no r: the whole grid now
-let lkQ = 0,
- lkR = null;
-export function lkTintDraw(r, now) {
- if (r && !now) {
-  lkR = lkR ? [Math.min(lkR[0], r[0]), Math.max(lkR[1], r[1]), Math.min(lkR[2], r[2]), Math.max(lkR[3], r[3])] : r;
-  lkQ ||= requestAnimationFrame(() => {
-   lkQ = 0;
-   const b = lkR;
-   lkR = null;
-   lkTintDraw(b, 1);
-  });
-  return;
- }
- const x = lkC.getContext('2d'),
-  im = (LK.img ??= x.createImageData(N1, N1)),
-  d = im.data,
-  W = LK.W,
-  I = LK.I,
-  [i0, i1, k0, k1] = r ?? [0, N1 - 1, 0, N1 - 1];
- for (let k = k0; k <= k1; k++)
-  for (let a = k * N1 + i0; a <= k * N1 + i1; a++) {
-   const w = W[a] / 255,
-    c = I[a] / 255,
-    o = a * 4;
-   d[o] = 40 + 200 * c;
-   d[o + 1] = 125 + 115 * c;
-   d[o + 2] = 240;
-   d[o + 3] = Math.max(w * 130, c * 170);
-  }
- x.putImageData(im, 0, 0, i0, k0, i1 - i0 + 1, k1 - k0 + 1);
- lkTex.needsUpdate = true;
- wake = performance.now();
-}
+initBrushesLake();
 // ---------- toolbar, options bar, brushes panel ----------
 export function setTool(t) {
  ({
@@ -6982,6 +5643,27 @@ mount(Shots, {
 });
 mount(Status, { target: $('status') });
 mount(Canvas, { target: $('graphPanel') });
+GW = wireGraph({
+ world,
+ gui,
+ panel: () => $('graphPanel'),
+ sync,
+ commit,
+ rebuild: {
+  terrain: () => {
+   buildTerrain();
+   applyFog();
+  },
+  sky: applySky,
+  sun: applySun,
+  fog: () => world.atmosphere('fog'),
+  snow: () => {
+   world.atmosphere('snow');
+   lifeQ();
+  }
+ }
+});
+GW.synced();
 fieldPreview.attach(scene, Ht);
 // ---------- animation timeline (anim.js, ui/Timeline.svelte): systems register fn(t) and follow the scene time ----------
 anim.init(() => S.anim);
@@ -7289,7 +5971,8 @@ renderer.setAnimationLoop(t => {
  L || lodTick(t);
  if (S.wind.sway > 0) {
   windTime.value = t / 1000;
-  wake = t;
+  /* only a trees layer sways: with none, an idle editor keeps its on-demand rendering */
+  if (objs.children.some(o => o.userData.kind === 'trees')) wake = t;
  }
  for (const c of [ctlE, ctlT, ctlC]) if (c.enabled && c.update()) wake = t;
  if (!L && t - wake > 1500 && !tween && !drag && !tool) return; // editor renders on demand: an idle view costs no GPU (and its canvas reads back blank, so grain is rebuilt only on drawn frames)

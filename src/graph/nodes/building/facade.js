@@ -16,6 +16,7 @@ export const isFacadeModule = m => OWN.has(m.type) && !(m.type === 'window' && m
 
 export function facadeStage(spec, o) {
  const s = normSpec(spec);
+ if (!s) return spec;
  const S = styleOf(s.style);
  const rng = mul((s.seed ^ 0xfac) | 0);
  const ys = floorYs(s);

@@ -124,7 +124,11 @@ export default defineNode({
     let ez = p[1] + dd[1] * len;
     let bridge = false;
     if (!inb(ex, ez)) continue;
-    if (wet(ex, ez)) {
+    /* water anywhere along the segment (not just its end point) needs a bridge */
+    let wetSeg = wet(ex, ez);
+    for (let k = 1; hasR && !wetSeg && k * 3 < len; k++) wetSeg = wet(p[0] + dd[0] * k * 3, p[1] + dd[1] * k * 3);
+    if (wetSeg && !wet(ex, ez)) bridge = true;
+    else if (wetSeg) {
      let found = false;
      for (let k = 1; k <= 12 && !found; k++) {
       const bx = p[0] + dd[0] * (len + k * 5);
@@ -144,7 +148,7 @@ export default defineNode({
     let hit = null;
     let ht = 2;
     E.forEach((e, ei) => {
-     if (e.a === s.from || e.b === s.from) return;
+     if (e.a === s.from || e.b === s.from || e.bridge) return;
      const X = segX(p, [ex, ez], V[e.a], V[e.b]);
      if (X && X[2] < ht && X[2] > 0.02) {
       ht = X[2];
@@ -177,7 +181,7 @@ export default defineNode({
     let se = -1;
     let sed = i.snap * 0.8;
     E.forEach((e, ei) => {
-     if (e.a === s.from || e.b === s.from) return;
+     if (e.a === s.from || e.b === s.from || e.bridge) return;
      const dd2 = segDist([ex, ez], V[e.a], V[e.b]);
      if (dd2 < sed) {
       sed = dd2;

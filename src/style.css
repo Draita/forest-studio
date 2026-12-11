@@ -1,5 +1,6 @@
 :root{--bg:#121413;--panel:rgba(28,31,29,.92);--line:#2c312d;--text:#dfe3dc;--dim:#8d958b;--acc:#b8e07a}
 *{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px Manrope,system-ui,sans-serif;overflow:hidden}
+body{-webkit-user-select:none;user-select:none}input,textarea,[contenteditable]{-webkit-user-select:text;user-select:text}
 #app{display:grid;grid-template:44px 1fr/220px 1fr 310px;height:100%}
 header{grid-column:1/4;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--line);background:var(--panel)}
 header b{font-weight:700;letter-spacing:.04em;margin-right:10px}header b i{color:var(--acc);font-style:normal}

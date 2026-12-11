@@ -23,7 +23,8 @@ const hash = s => {
  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
  return h >>> 0;
 };
-const sig = s => hash(JSON.stringify([s.footprint, s.base, s.height, s.floors?.length, s.roof?.type, s.roof?.pitch, s.roof?.ridgeDir, s.style, s.seed]));
+/* the whole spec (walls[].party, roof.overhang, floors, plinth, modules...) feeds the cache key */
+const sig = s => hash(JSON.stringify(s));
 
 /* placeholder building: walls extruded from the footprint, a prism / pyramid roof over the oriented bounding box */
 function placeholder(s, gy) {
@@ -96,6 +97,7 @@ function placeholder(s, gy) {
 function realOne(s, gy, ground, snow) {
  const field = { sample: (x, z) => ground(x, z) + gy };
  const spec = specFromLot(s, field);
+ if (!spec) return false; /* degenerate lot: no building */
  const G = buildingMesh(spec, snow);
  const g = new THREE.Group();
  for (const k in G.g) {
@@ -114,12 +116,18 @@ function buildOne(s, gy, ground, snow) {
   if (!warned) console.warn('town: buildingMesh failed, using the placeholder for', s.id, e);
   warned = true;
  }
+ if (g === false) g = new THREE.Group();
  g ||= placeholder(s, gy);
  g.userData.town = s.id;
  return g;
 }
 
-const disposeTree = o => o.traverse(c => c.geometry?.dispose());
+/* per-building materials (propMesh makes fresh ones per mesh) are disposed; the shared mat() cache never is */
+const disposeTree = o =>
+ o.traverse(c => {
+  c.geometry?.dispose();
+  for (const m of [].concat(c.material || [])) if (!Object.values(MAT).includes(m)) m.dispose();
+ });
 
 /* ribbon along polylines draped on the ground: pts [[x,z]], width w, lift above the ground */
 function ribbons(list, ground, lift) {
@@ -138,7 +146,7 @@ function ribbons(list, ground, lift) {
    pos.push(x + nx, ground(x + nx, z + nz) + lift, z + nz, x - nx, ground(x - nx, z - nz) + lift, z - nz);
    if (k) {
     const i = base + (k - 1) * 2;
-    idx.push(i, i + 1, i + 2, i + 1, i + 3, i + 2);
+    idx.push(i, i + 2, i + 1, i + 1, i + 2, i + 3);
    }
   }
  }
@@ -185,14 +193,15 @@ function wallParts(wall) {
   const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
   if (len < 0.1) continue;
   const t = Math.min(0.45, GATE_GAP / len);
+  const sh = t * len;
   const ux = (b[0] - a[0]) / len;
   const uz = (b[1] - a[1]) / len;
   if (gate.has(k)) {
-   a = [a[0] + ux * GATE_GAP, a[1] + uz * GATE_GAP];
+   a = [a[0] + ux * sh, a[1] + uz * sh];
    towers.push({ p: a, r: Math.atan2(-uz, ux) });
   }
   if (gate.has((k + 1) % n)) {
-   b = [b[0] - ux * GATE_GAP, b[1] - uz * GATE_GAP];
+   b = [b[0] - ux * sh, b[1] - uz * sh];
    towers.push({ p: b, r: Math.atan2(-uz, ux) });
   }
   if (t > 0 && Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.5) segs.push([a, b]);
@@ -201,9 +210,9 @@ function wallParts(wall) {
 }
 
 const cellKey = (i, j) => i * 73856093 ^ j * 19349663;
-function gridAdd(grid, x0, z0, x1, z1, item) {
- for (let i = Math.floor(Math.min(x0, x1) / CELL); i <= Math.floor(Math.max(x0, x1) / CELL); i++) {
-  for (let j = Math.floor(Math.min(z0, z1) / CELL); j <= Math.floor(Math.max(z0, z1) / CELL); j++) {
+function gridAdd(grid, x0, z0, x1, z1, item, pad = 0) {
+ for (let i = Math.floor((Math.min(x0, x1) - pad) / CELL); i <= Math.floor((Math.max(x0, x1) + pad) / CELL); i++) {
+  for (let j = Math.floor((Math.min(z0, z1) - pad) / CELL); j <= Math.floor((Math.max(z0, z1) + pad) / CELL); j++) {
    const k = cellKey(i, j);
    const a = grid.get(k);
    if (a) a.push(item);
@@ -236,7 +245,7 @@ export function applyTown(group, town, opts = {}) {
  const live = new Set();
  for (const s of specs) {
   live.add(s.id);
-  const sg = sig(s) ^ Math.round(ground(s.footprint[0][0], s.footprint[0][1]) * 20) ^ (Math.round(gy * 100) | 0) ^ (Math.round(snow * 100) << 12);
+  const sg = hash(sig(s) + '|' + s.footprint.map(q => Math.round(ground(q[0], q[1]) * 20)).join(',') + '|' + Math.round(gy * 100) + '|' + Math.round(snow * 100));
   const old = st.b.get(s.id);
   if (old?.sig === sg) continue;
   if (old) {
@@ -272,9 +281,14 @@ export function applyTown(group, town, opts = {}) {
  const parts = [];
  for (const [a, b] of segs) {
   const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  const x = (a[0] + b[0]) / 2;
-  const z = (a[1] + b[1]) / 2;
-  parts.push(box(x, ground(x, z) + WALL_H / 2 - 0.3, z, len, WALL_H + 0.6, WALL_T, Math.atan2(-(b[1] - a[1]), b[0] - a[0])));
+  const n = Math.max(1, Math.ceil(len / 4));
+  const rot = Math.atan2(-(b[1] - a[1]), b[0] - a[0]);
+  /* short pieces, each seated at its own midpoint, so the wall follows slopes */
+  for (let k = 0; k < n; k++) {
+   const x = a[0] + ((b[0] - a[0]) * (k + 0.5)) / n;
+   const z = a[1] + ((b[1] - a[1]) * (k + 0.5)) / n;
+   parts.push(box(x, ground(x, z) + WALL_H / 2 - 0.3, z, len / n + 0.02, WALL_H + 0.6, WALL_T, rot));
+  }
  }
  for (const t of towers) parts.push(box(t.p[0], ground(t.p[0], t.p[1]) + 3.5, t.p[1], 3.6, 8, 3.6, t.r));
  for (const sp of town?.specials ?? []) {
@@ -299,12 +313,12 @@ export function applyTown(group, town, opts = {}) {
   const zs = p.map(q => q[1]);
   gridAdd(st.grid, Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs), { poly: p });
  }
- for (const [a, b] of segs) gridAdd(st.grid, a[0] - WALL_T, a[1] - WALL_T, b[0] + WALL_T, b[1] + WALL_T, { seg: [a, b], t: WALL_T / 2 });
+ for (const [a, b] of segs) gridAdd(st.grid, a[0], a[1], b[0], b[1], { seg: [a, b], t: WALL_T / 2 }, WALL_T);
  if (S?.edges) {
   for (const e of S.edges) {
    const a = S.verts[e.a];
    const b = S.verts[e.b];
-   gridAdd(st.streetGrid, a[0] - e.w, a[1] - e.w, b[0] + e.w, b[1] + e.w, { seg: [a, b], t: e.w / 2 });
+   gridAdd(st.streetGrid, a[0], a[1], b[0], b[1], { seg: [a, b], t: e.w / 2 }, e.w);
   }
  }
  return st;
