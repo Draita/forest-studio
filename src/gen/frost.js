@@ -44,7 +44,7 @@ function overhangs(job, Ht, rnd, cap) {
   if (y - Ht(x, z) < .1) continue; let air = true; for (let d = .1; d <= .3 && air; d += .06) air = !V.has(vk(x, y - d, z));
   if (!air || !D.some(([dx, dz]) => !V.has(vk(x + dx * .09, y - .03, z + dz * .09)) && !V.has(vk(x + dx * .09, y + .03, z + dz * .09))) || out.some(o => (o[0] - x) ** 2 + (o[2] - z) ** 2 + (o[1] - y) ** 2 < .02)) continue;
   out.push([x, y - .005, z, Math.min(.4, (y - Ht(x, z)) * .9)]); } }
- return out;
+ out.V = V; return out;
 }
 // water banks within R of the camera: dry cells beside water where the ground drops away across the lip (undercut snow lip); [x, y, z, hang limit]
 function banks(cam, wet, Ht, rnd, R) {
@@ -73,9 +73,10 @@ export function iceLife({ objs, cam, Ht, wet, amt, seed }) {
  const jobs = []; objs.children.forEach(o => { const t = o.userData.kind, p = o.userData.p;
   if (t === 'prop' && near(o, 80)) jobs.push([o.children.filter(m => m.isMesh && !m.material.transmission).map(m => [m.geometry, m.matrixWorld]), 18]);
   else if (t === 'scatter' && p.type === 'rocks') o.traverse(m => { const L = m.userData.lod; if (L) L.M.map(M => new THREE.Matrix4().multiplyMatrices(o.matrixWorld, M)).filter(M => new THREE.Vector3().setFromMatrixPosition(M).distanceTo(cam) < 50).slice(0, 30).forEach(M => jobs.push([[[L.geo, M]], 6])); }); });
- jobs.forEach(([j, cap], i) => { const rnd = mul(seed + i * 131); overhangs(j, Ht, rnd, cap).forEach(q => E.push([...q, rnd()])); });
+ jobs.forEach(([j, cap], i) => { const rnd = mul(seed + i * 131), o = overhangs(j, Ht, rnd, cap); o.forEach(q => E.push([...q, rnd(), o.V])); });
  const rb = mul(seed + 77); banks(cam, wet, Ht, rb, 60).forEach(q => E.push([q[0], q[1], q[2], q[3], rb()]));
  const pts = [], r = mul(seed + 5);
- E.forEach(([x, y, z, lim, s0]) => { if (r() > Math.min(1, amt)) return; for (let k = 0, n = 2 + r() * 4 | 0; k < n; k++) { const len = Math.min(lim, .02 + .38 * r() ** 2.2); if (len < .02) continue; pts.push([x + (r() - .5) * .14, y, z + (r() - .5) * .14, len, (s0 * 1e6 + k * 17 + pts.length) | 0]); } });
+ E.forEach(([x, y, z, lim, s0, V]) => { if (r() > Math.min(1, amt)) return; for (let k = 0, n = 2 + r() * 4 | 0; k < n; k++) { const len = Math.min(lim, .02 + .38 * r() ** 2.2); if (len < .02) continue; let px = x + (r() - .5) * .14, pz = z + (r() - .5) * .14; // anchor: the jittered root must still touch the overhang surface, else hang from the edge point itself
+   if (V && ![.015, .045].some(d => V.has(vk(px, y + d, pz)))) { px = x; pz = z; } pts.push([px, y + .01, pz, len, (s0 * 1e6 + k * 17 + pts.length) | 0]); } });
  if (!pts.length) return null; const m = new THREE.Mesh(icicleGeo(pts), ICEM); m.name = 'icicles'; m.castShadow = true; return m;
 }

@@ -272,10 +272,10 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
  // uv for the scanned wood (grain along v): grain along local axis ax, s m per tile, across = the face's other axis; one: fit one of the 5 planks of wood_planks_grey across the part (seams stay off a board)
  const guv = (g, ax, s, one) => {
   g.computeBoundingBox();
-  const P = g.attributes.position, N = g.attributes.normal, sz = g.boundingBox.getSize(new V3()).toArray(), pk = r() * 5 | 0, o = r() * 9, U = new Float32Array(P.count * 2);
+  const P = g.attributes.position, N = g.attributes.normal, sz = g.boundingBox.getSize(new V3()).toArray(), pk = r() * 5 | 0, o = r() * 9, U = new Float32Array(P.count * 2), fl = hh(pk * 7.1 + o, 9) > .5 ? -1 : 1, ss = s * (.85 + .3 * hh(o, 10)), sh = .04 * (hh(o, 11) - .5); // per-board: mirror, grain scale, which part of the plank map
   for (let i = 0; i < P.count; i++) {
    const p = [P.getX(i), P.getY(i), P.getZ(i)], n = [N.getX(i), N.getY(i), N.getZ(i)].map(Math.abs), d = n.indexOf(Math.max(...n)), c = [0, 1, 2].find(q => q !== ax && q !== d), l = d === ax ? 3 - ax - c : ax;
-   U.set([one ? .2 * (pk + .5 + .92 * p[c] / sz[c]) : p[c] / s, (p[l] + o) / s], i * 2);
+   U.set([one ? .2 * (pk + .5 + sh + .86 * fl * (p[c] / sz[c])) : p[c] / s, (p[l] + o) / ss], i * 2);
   }
   g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
   return g;
@@ -294,7 +294,7 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
  const limb = (k, p0, p1, rf, c, o = {}) => {
   const d = p1.clone().sub(p0), L = d.length(); d.normalize(); const e1 = (Math.abs(d.y) < .95 ? Y.clone().addScaledVector(d, -d.y) : X.clone().addScaledVector(d, -d.x)).normalize(), e2 = new V3().crossVectors(d, e1), bw = o.bow ?? new V3();
   const at = v => p0.clone().addScaledVector(d, L * v).addScaledVector(bw, Math.sin(Math.PI * v)), g = surf(o.nu ?? 8, o.nv ?? 4, (u, v) => { const a = -u * 6.2832, R = rf(v, a); return at(v).addScaledVector(e1, Math.cos(a) * R).addScaledVector(e2, Math.sin(a) * R).toArray(); }, true);
-  const uv = g.attributes.uv, nr = Math.max(1, Math.round(rf(.5, 0) * (o.tex ? 6.2832 * o.tex : 25))), sv = L * (o.tex ?? 1); for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * nr, uv.getY(i) * sv); // tex: tiles per metre (scanned bark), else the procedural bark's repeat
+  const uv = g.attributes.uv, nr = Math.max(1, Math.round(rf(.5, 0) * (o.tex ? 6.2832 * o.tex : 25))), sv = L * (o.tex ?? 1); for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * nr + (o.uo ?? 0), uv.getY(i) * sv + (o.vo ?? 0)); // tex: tiles per metre (scanned bark), else the procedural bark's repeat
   add(k, g, c, null, o.sn ?? 0); return { at, d, e1, e2, L };
  };
  // end cap of a limb (end 0/1): off(angle, rho) pushes it out along the axis (splinters); polar uv onto the end-grain texture
@@ -328,8 +328,8 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
   const tint = [1 + .08 * (hh(id, 2) - .5), 1, 1 - .1 * (hh(id, 2) - .5)];
   return (v, w) => {
    const q = typeof c === 'function' ? c(v, w) : c;
-   const st = 1 + .12 * n3(v.x * .6 + id, v.y * 26, v.z * 26);
-   return q.map((x, i) => x * val * tint[i] * st);
+   const st = 1 + .12 * n3(v.x * .6 + id, v.y * 26, v.z * 26), sn2 = 1 - .3 * hh(id, 6) * sstep(.45, .8, n3(v.x * 1.3 + id, 5, v.z * 9)); // water stain: a dark run on part of the board
+   return q.map((x, i) => x * val * tint[i] * st * sn2);
   }
  }
  // weathered board a -> b: rounded (superellipse) section, bow, lean, slight twist and wobble; metal and paint stay straight beams
@@ -416,11 +416,11 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
   // ~2.5k tris: scanned bark, tapered, bowed, knobbly; ends weathered end grain (cupped, a torn step, checks) or snapped (splintered face + long splinters);
   // sunk ~40 %, snow cap with bare stretches that rounds over a cut end, lumps fallen off beside it, banked along both flanks (windward more)
   'fallen log'() {
-   const L = j(2, 4), R0 = j(.13, .24), tp = j(.18, .3), kn = r() * 9, nn = (a, v, f, s, o = 0) => n3(Math.cos(a) * f + o, Math.sin(a) * f, v * L * s), rf = (v, a) => R0 * (1 - tp * v) * (1 + .06 * nn(a, v, 1.5, 1) + .025 * nn(a, v, 5, 5, 9) + .07 * sstep(.5, .85, nn(a, v, 2.5, 2.5, kn)));
+   const L = j(2, 4), R0 = j(.13, .24), tp = j(.18, .3), kn = r() * 9, nn = (a, v, f, s, o = 0) => n3(Math.cos(a) * f + o, Math.sin(a) * f, v * L * s), rf = (v, a) => R0 * (1 - tp * v) * (1 - (.05 + .06 * Math.max(0, nn(a, v, 4, 0, 13))) * Math.max(sstep(.93, 1, v), sstep(.07, 0, v))) * (1 + .06 * nn(a, v, 1.5, 1) + .025 * nn(a, v, 5, 5, 9) + .07 * sstep(.5, .85, nn(a, v, 2.5, 2.5, kn)));
    const lb = limb('scan', new V3(-L / 2, R0 * .6, 0), new V3(L / 2, R0 * (1 - tp) * .6, 0), rf, bk(sk(.8)), { nu: 16, nv: Math.round(L * 5), bow: new V3(0, j(-.04, .02), j(-.2, .2)), tex: 1.4 });
    const brk = e => { disc('wood', lb, e, rf, (a, q) => R0 * (1 - q ** 1.4) * (j(.5, 1.3) * Math.max(0, nn(a, 0, 1.3, 1, 4 + e)) + .5 * Math.abs(nn(a, 0, 6, 1, 7 + e))), splinter, 24, 4);
     for (let i = 0, n = 2 + r() * 3 | 0, s = e ? 1 : -1; i < n; i++) { const a = j(-2.6, 2.6), q = j(.45, .9), b = lb.at(e).addScaledVector(lb.e1, Math.cos(a) * rf(e, a) * q).addScaledVector(lb.e2, Math.sin(a) * rf(e, a) * q), w = R0 * j(.05, .1); // long splinters off the break
-     limb('wood', b.clone().addScaledVector(lb.d, -s * .02), b.addScaledVector(lb.d, s * j(.12, .35) * R0 / .18).addScaledVector(lb.e1, j(-.03, .04)), v => w * (1 - v) + .001, splinter, { nu: 3, nv: 1 }); } };
+     limb('wood', b.clone().addScaledVector(lb.d, -s * .02), b.addScaledVector(lb.d, s * j(.12, .35) * R0 / .18 * .6).addScaledVector(lb.e1, j(-.03, .04)), v => w * (1 - .7 * v) + .004, splinter, { nu: 4, nv: 1 }); } };
    const cut = e => { const s0 = r() * 6.28, cp = lb.at(e); disc('end', lb, e, rf, (a, q) => (1 - q ** 4) * R0 * (.04 * n3(Math.cos(a) * 3, Math.sin(a) * 3, q * 2 + e) - .025 * q - (Math.sin(a + s0) > .35 && q > .3 ? .06 : 0)), endF(cp, lb.d, rf(e, 0)), 20, 4); return 1; }; // cupped, a torn-out step across one side
    const ce = [0, 1].map(e => r() < .45 ? cut(e) : (brk(e), 0));
    for (let i = 0, n = 2 + r() * 4 | 0; i < n; i++) { // snapped-off side branches, never underneath
@@ -484,8 +484,8 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
    const bolt = (p, d) => add('steel', new THREE.SphereGeometry(.009, 8, 4, 0, 6.2832, 0, Math.PI / 2), stl, new M4().compose(p, new THREE.Quaternion().setFromUnitVectors(Y, d), new V3(1, .5, 1)), 0);
    for (const s of [-1, 1]) {
     const x = s * xl;
-    wbm(fk, [x, -.08, .19], [x, yS - .02, .19], .055, .055, fc());
-    wbm(fk, [x, -.08, -.18], [x, yS, -.2], .055, .055, fc());
+    wbm(fk, [x, -.14, .19], [x, yS - .02, .19], .055, .055, fc());
+    wbm(fk, [x, -.14, -.18], [x, yS, -.2], .055, .055, fc());
     wbm(fk, [x, yS, -.2], [x, yS + .45, -.3], .055, .045, fc());
     wbm(fk, [x, yS - .04, .25], [x, yS - .04, -.25], .045, .065, fc());
     wbm(fk, [x, .13, .19], [x, .13, -.19], .035, .035, fc());
@@ -508,6 +508,7 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
     wbm('gwood', [-Lb / 2, p.y, p.z], [Lb / 2, p.y, p.z], .025, .09, tm(j(.82, 1.05)), dd);
     for (const s of [-1, 1]) bolt(p.clone().setX(s * xl).addScaledVector(nf, .0125), nf);
    }
+   for (const s of [-1, 1]) for (const z of [.19, -.18]) if (snow > .02) sn(bank(ringFoot(() => .03, 12), { n3, h: .015 + snow * .04, w: .11, wind, o: hh(s * 7 + z, 21) * 50 }), T(s * xl, 0, z)); // small mound round each foot: legs sit in the snow
    return Lb * .5;
   },
   'split-rail fence'() {
@@ -575,9 +576,9 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
   'hunting hut'() {
    const W = j(2.2, 2.8), D = j(1.8, 2.3), Hw = j(1.7, 2), rl = j(.085, .105), pitch = j(.55, .75), Hr = Hw + D / 2 * Math.tan(pitch), sk = -.12, lt = [.82, .76, .68];
    for (let y = sk + rl, i = 0; y < Hw; y += rl * .95, i++) { // log walls, front/back and side courses half a log apart so the corners interlock
-    const sd = i % 2, o = .22, rr = rl * j(.9, 1.1), rf = (v, q) => rr * (1 + .05 * n3(Math.cos(q) * 2, Math.sin(q) * 2, v * 3 + y * 7 + sd));
+    const sd = i % 2, o = .22, rr = rl * j(.9, 1.1), rf = (v, q) => rr * (1 + .05 * n3(Math.cos(q) * 2, Math.sin(q) * 2, v * 3 + y * 7 + sd)), lw = lc => { const o2 = hh(y * 37, sd + 4) * 9; return (v, w) => { const q = lc(v, w), e = sstep(Hw - .55, Hw, v.y), sf = 1 - sstep(sk + .35, sk + .05, v.y) * .25; return q.map(x => x * (1 - .28 * e * (.4 + .6 * hh(v.x * 5 + v.z * 5, 2))) * sf * (1 + .1 * n3(v.x * 1.4 + o2, v.y * 9, v.z * 1.4))); }; };
     for (const s of [-1, 1]) {
-     const lb = limb('log', sd ? new V3(s * W / 2, y, -D / 2 - o) : new V3(-W / 2 - o, y, s * D / 2), sd ? new V3(s * W / 2, y, D / 2 + o) : new V3(W / 2 + o, y, s * D / 2), rf, wc(lt, j(.8, 1.1), sd ? 2 : 0), { nu: 10, nv: 3, sn: .4, tex: 2, bow: new V3(0, (hh(y * 91, s + 2 * sd) - .5) * .02, (hh(y * 57, s + 3 * sd) - .5) * .025) });
+     const lb = limb('log', sd ? new V3(s * W / 2, y, -D / 2 - o) : new V3(-W / 2 - o, y, s * D / 2), sd ? new V3(s * W / 2, y, D / 2 + o) : new V3(W / 2 + o, y, s * D / 2), rf, lw(wc(lt, j(.8, 1.1), sd ? 2 : 0)), { nu: 10, nv: 3, sn: .4, tex: 1.6 + .8 * hh(y * 53, s + 2 * sd), uo: hh(y * 29, s + 9 * sd) * 7, vo: hh(y * 71, s + 5 * sd) * 11, bow: new V3(0, (hh(y * 91, s + 2 * sd) - .5) * .02, (hh(y * 57, s + 3 * sd) - .5) * .025) });
      for (const e of [0, 1]) disc('end', lb, e, rf, (a, q) => -.006 * q * q, endF(lb.at(e), lb.d, rr), 10);
     }
    }
