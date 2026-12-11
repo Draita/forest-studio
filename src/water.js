@@ -229,9 +229,9 @@ export function buildShore(T) {
    lip = lh * (sb > c0 ? 0.5 + 0.5 * Math.cos(Math.PI * Math.min(1, t)) : Math.sqrt(Math.max(0, 1 - t * t))); // drift crest: long windward slope, rounded crest (cosine, no cusp: the old (1 - t)^2 roof drew sawtooth peaks), convex cornice lip dropping to the water
   CS = sb < c0 ? sstep(0.15, 0.45, -t) * sstep(1.1, 0.85, -t) * sstep(0.05, 0.2, lh) : 0; // shade under the lip
   const calm = sstep(1.8, 0.5, Math.abs(sb)); // at the waterline the dm-scale relief goes: a +-5 cm ripple around the ice / water plane cut it into polygon shards and a sawtooth line
+  let hf;
   setHF(true);
-  let hf = Hr(0, 0);
-  setHF(false);
+  try { hf = Hr(0, 0); } finally { setHF(false); } // a throw must not leave the terrain in skirt mode
   if (calm > 0) hf += (Hr(0, 0) - hf) * calm;
   if (!up) return g + (hf + lip - g) * w; // under the waterline the bank relief (and its 4 slope samples, ~80% of the cost) is multiplied by up = 0
   const ru = x * wc + z * ws,
@@ -240,9 +240,9 @@ export function buildShore(T) {
    drift = (1 - n2(ru / 2.5 + 7, rv / 8) ** 2) ** 3 * 0.2 * sstep(0.8, 3, sb),
    bk = 1.2 * sstep(0.25, 0.7, we(a, R / 14, 31)) * sstep(0.3, 3.5, sb),
    /* raised bank sections 0-1.2 m, ~14 m of arc */ fine = n2(x * 2.2 - 30, z * 2.2) * 0.03 + n2(x * 0.6 + 13, z * 0.6) * 0.12; // all rounded (no max / abs creases), nothing finer than ~1.5 m: the rows can't hold it without facets
+  let sl;
   setHF(true);
-  const sl = Math.hypot(Hr(0.6, 0) - Hr(-0.6, 0), Hr(0, 0.6) - Hr(0, -0.6)) / 1.2;
-  setHF(false);
+  try { sl = Math.hypot(Hr(0.6, 0) - Hr(-0.6, 0), Hr(0, 0.6) - Hr(0, -0.6)) / 1.2; } finally { setHF(false); }
   const cru = (n2(x * 0.5 - 13, z * 0.5 + 5) * 0.65 + n2(x * 1.1 + 3, z * 1.1 - 50) * 0.35) * 0.3 * sstep(0.2, 0.7, sl); // steep banks slump (±30 cm, rounded, 3-6 m): breaks the ruler crest without facets
   return g + (hf + up * ((lump + fine + cru) * (1 - 0.85 * calm) + drift + bk) + lip - g) * w;
  };
