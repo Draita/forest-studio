@@ -22,6 +22,8 @@ export const hashStr = s => {
  return h >>> 0;
 };
 
+export const tileKey = t => t ? `${t.x0},${t.z0},${t.x1},${t.z1}` : '';
+
 const f64 = new Float64Array(1);
 const u32 = new Uint32Array(f64.buffer);
 class Hasher {

@@ -5,9 +5,11 @@
  * (attrs rho, u) for later stages such as forest.speciesMix + scatter.filter. Same placement rule as gen/forest.js.
  * cell > 0 fixes the grid cell, lmax > 0 fixes the acceptance scale (accept when density * lmax > u), e.g. cell 2.4 + lmax 1.11 + thin off = one fern
  * per 2.4 m cell with chance .9 * density, as the floor does.
+ * tiled: with ctx.tile set only the part of the field inside the tile rect is scattered (count scaled by the area share, rng per tile), and only the density /
+ * height inside tile + halo reaches the cache key, so a sculpt re-scatters just the tiles it touched.
  */
 import { defineNode, num, int, bool } from '../../core/define.js';
-import { T, makePoints } from '../../core/types.js';
+import { T, makePoints, hashStr, tileKey } from '../../core/types.js';
 import { mul } from '../../../lib/util.js';
 import { clamp, extent, normalOf, isUnset } from '../../lib/fields.js';
 import { thin } from '../../lib/dart.js';
@@ -18,6 +20,7 @@ export default defineNode({
  domain: 'scatter',
  version: 1,
  cost: 'slow',
+ tiled: 2,
  inputs: {
   density: T.Field,
   height: T.Field,
@@ -42,12 +45,20 @@ export default defineNode({
   expect: o => o.points.n > 150 && o.points.n <= 200 || `expected about 200 points, got ${o.points.n}`
  }],
  run(i, ctx) {
-  const rng = i.seed ? mul(i.seed) : ctx.rng;
+  const rng = i.seed ? mul(ctx.tile ? (i.seed ^ hashStr(tileKey(ctx.tile))) >>> 0 : i.seed) : ctx.rng;
   const d = i.density;
   const e = extent(d);
-  const w = e.x1 - e.x0;
-  const h = e.z1 - e.z0;
-  const count = Math.max(1, Math.round(i.count));
+  const full = (e.x1 - e.x0) * (e.z1 - e.z0);
+  if (ctx.tile) {
+   e.x0 = Math.max(e.x0, ctx.tile.x0);
+   e.z0 = Math.max(e.z0, ctx.tile.z0);
+   e.x1 = Math.min(e.x1, ctx.tile.x1);
+   e.z1 = Math.min(e.z1, ctx.tile.z1);
+  }
+  const w = Math.max(0, e.x1 - e.x0);
+  const h = Math.max(0, e.z1 - e.z0);
+  if (!(w > 0 && h > 0)) return { points: makePoints(0) };
+  const count = Math.max(1, Math.round(ctx.tile ? i.count * w * h / full : i.count));
   /* never more than 400k candidate cells */
   const cs = Math.max(i.cell > 0 ? i.cell : clamp(Math.sqrt(w * h / (i.oversample * count)), i.minCell, Math.max(5, i.minCell)), Math.sqrt(w * h / 400000), 0.01);
   const nx = Math.ceil(w / cs);

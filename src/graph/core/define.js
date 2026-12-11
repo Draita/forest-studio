@@ -17,6 +17,8 @@
  *   migrate(oldParams, oldVersion) -> newParams   called when a saved node has v < version
  *   examples [{ params, inputs?, expect(outputs) -> true | string }]   extra L2 test cases
  *   time     true for wind/sway nodes: ctx.time is set and part of the cache key
+ *   tiled    true | halo in metres (true = 2): the node reads ctx.tile ({ x0, z0, x1, z1 } world rect) and only emits what lies inside it. Its cache key then
+ *            holds the tile and only the Field cells of its inputs within the tile + halo, so a sculpt elsewhere leaves this tile cached (eval.js evaluateTiles)
  * Returns a frozen def with: id title domain version cost run migrate examples time
  *   ins  name -> { name, type:'Field', param:bool, desc }     params  name -> param descriptor     sockets  name -> T.Type
  *   outs name -> T.Type
@@ -68,6 +70,7 @@ export function defineNode(d) {
   version: d.version || 1,
   cost,
   time: !!d.time,
+  tiled: d.tiled === true ? 2 : +d.tiled || 0,
   ins,
   params,
   sockets,
