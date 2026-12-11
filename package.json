@@ -12,5 +12,12 @@
     "svelte": "^5.60.2",
     "vite": "^8.4.2",
     "vite-plugin-singlefile": "^2.3.4"
+  },
+  "dependencies": {
+    "@xyflow/svelte": "^2.1.0",
+    "earcut": "3.2.4",
+    "js-angusj-clipper": "1.3.1",
+    "straight-skeleton": "1.1.0",
+    "d3-delaunay": "^6.0.6"
   }
 }

@@ -253,6 +253,8 @@ else {
  }
 }
 
+/* ---------- L8 wind ---------- */
+await (await import('./graph/wind-check.mjs')).windCheck(ok, fail);
 /* ---------- L3 tree equivalence (Pine / Oak groups vs legacy treeGeo) ---------- */
 /*
  * Legacy numbers (tools/graph/legacyTrees.json) were measured in the browser: src/gen/trees.js needs three.js (CDN importmap), it cannot load in Node. Measure again with tools/graph/legacyTrees.html.

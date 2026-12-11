@@ -143,22 +143,35 @@ for (const c of cases) {
   /* legacy */
   let host = { GT, createNoise2D };
   setLegacyHost(host);
-  const er = run('legacy.erosion', { settings: Ts });
+  run('legacy.terrain', Ts);
   if (c.painted) {
    const noise = createNoise2D(mul(Ts.seed * 7919));
    const H0 = makeTerrain(Ts, { noise, SC: decodeSculpt(Ts.sculpt), GT }).H;
    const D = origLakeDelta(Ts, noise, H0);
    if (!D) fail(`${tag}: the original lkPrep made no lake`);
-   host = { GT, createNoise2D, lakeH: (x, z, h) => (D ? ((d = bil(D, x, z)) => (d === undefined ? h : h + d))() : h) };
+   /* the original ran GT.prep before the lake delta existed: the lake term is off while GT prepares */
+   let prepping = false;
+   const GTp = Object.create(GT);
+   GTp.prep = (T, n, H) =>
+    GT.prep(T, n, (x, z) => {
+     prepping = true;
+     try {
+      return H(x, z);
+     } finally {
+      prepping = false;
+     }
+    });
+   host = { GT: GTp, createNoise2D, lakeH: (x, z, h) => (D && !prepping ? ((d = bil(D, x, z)) => (d === undefined ? h : h + d))() : h) };
    setLegacyHost(host);
   }
-  const te = run('legacy.terrain', { settings: Ts, erosion: er.erosion });
-  const wa = run('legacy.water', { settings: Ts });
+  const te = run('legacy.terrain', Ts);
+  const er = run('legacy.erosion', { terrain: Ts });
+  const wa = run('legacy.water', { terrain: Ts });
   const fogS = sec(S, 'fog');
   const snowS = sec(S, 'snowfall');
-  const lf = run('legacy.fog', { settings: fogS });
-  const ls = run('legacy.snowfall', { settings: Object.fromEntries(['on', 'count', 'size', 'area', 'streak', 'wind'].map(k => [k, snowS[k]])) });
-  const lsky = run('legacy.sky', { sky: sec(S, 'sky'), sun: sec(S, 'sun') });
+  const lf = run('legacy.fog', fogS);
+  const ls = run('legacy.snowfall', snowS);
+  const lsky = run('legacy.sky', (({ elev, azim, intensity, color }) => ({ ...sec(S, 'sky'), sunElev: elev, sunAzim: azim, sunIntensity: intensity, sunColor: color }))(sec(S, 'sun')));
   /* fine */
   const { graph, warnings } = G.loadGraph(buildWorldFine(S), registry);
   if (warnings.length) fail(`${tag}: fine graph warnings ${warnings.slice(0, 2)}`);

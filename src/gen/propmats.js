@@ -6,6 +6,7 @@ import { mul, sstep } from '../lib/util.js';
 import { normTex, hNorm, AS } from '../lib/tex.js';
 import { scanBark } from './trees.js';
 import { dirty, barkTex, snowMat } from '../main.js';
+import { bakePaving } from '../lib/paving.js';
 
 // scanned Poly Haven (CC0) material set n (diff / nor_gl / arm, 1k): arm R = ao, G = roughness; vertex colour only tints it. rock_08 on the rocks' per-face projected uv (2.2 tiles per rock unit);
 // rough_wood (0.5 m tile, grain along v) on the hut's logs and the feeder post, wood_planks_grey (1.5 m, 5 planks, grain along v) on boards and roofs
@@ -242,7 +243,42 @@ const runeTex = rows => {
  map.anisotropy = 8;
  return { map, normalMap: hNorm(N, h, 6), alphaTest: 0.5, roughness: 1 };
 };
+
+// street paving: CPU-baked (lib/paving.js) colour + normal + ao/roughness, uv in metres (repeat = 1 / tile). G.pv = { seed, dust } from the street layer; cached per kind + seed + dust
+const PAVE = new Map();
+const pave = kind => G => {
+ const seed = G.pv?.seed ?? 1;
+ const dust = Math.round((G.pv?.dust ?? 0) * 8) / 8;
+ const key = `${kind}|${seed}|${dust}`;
+ let m = PAVE.get(key);
+ if (!m) {
+  const b = bakePaving(kind, { seed, N: 512, dust });
+  const mkc = (data, srgb) => {
+   const c = cvs(b.N);
+   c.getContext('2d').putImageData(new ImageData(data, b.N, b.N), 0, 0);
+   const t = new THREE.CanvasTexture(c);
+   t.wrapS = t.wrapT = THREE.RepeatWrapping;
+   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+   t.anisotropy = 8;
+   return t;
+  };
+  const map = mkc(b.rgb, true);
+  const ao = mkc(b.arm, false);
+  const nm = hNorm(b.N, b.h, kind === 'asphalt' ? 3 : 5);
+  for (const t of [map, ao, nm]) t.repeat.set(1 / b.tile, 1 / b.tile);
+  m = { map, normalMap: nm, aoMap: ao, roughnessMap: ao, roughness: 1, normalScale: new THREE.Vector2(1, 1) };
+  PAVE.set(key, m);
+ }
+ return { ...m };
+};
 export const PM = {
+ cobble: pave('cobble'), setts: pave('setts'), herringbone: pave('herringbone'), fan: pave('fan'), asphalt: pave('asphalt'), pavers: pave('pavers'), granite: pave('granite'), slush: pave('slush'),
+ mark: () => ({ roughness: 0.7 }),
+ ice: () => ({ roughness: 0.12 }),
+ led: (G, on) => ({ roughness: 0.4, emissive: '#f4f1e6', emissiveIntensity: on ? 30 : 1.5 }),
+ tred: (G, on) => ({ roughness: 0.4, emissive: '#ff2a1a', emissiveIntensity: on ? 8 : 0 }),
+ tamber: () => ({ roughness: 0.4 }),
+ tgreen: () => ({ roughness: 0.4 }),
  bark: G => {
   const b = barkTex(G.sp);
   return { map: b.c, normalMap: b.n, normalScale: new THREE.Vector2(b.s, b.s) };
@@ -267,7 +303,18 @@ export const PM = {
  carrot: () => carrotTex(),
  rune: G => (G.rt ??= runeTex(G.rune)),
  // lamp bulb: frosted; "Light on" makes it a warm emitter (the tracer samples it as an area light; the editor adds a point light in builders.prop)
- bulb: (G, on) => (on ? { roughness: 0.4, emissive: '#ffb468', emissiveIntensity: 40 } : { roughness: 0.4 })
+ bulb: (G, on) => (on ? { roughness: 0.4, emissive: '#ffb468', emissiveIntensity: 40 } : { roughness: 0.4 }),
+ /* buildings (src/gen/buildings.js): scanned CC0 sets, rep = tiles per metre of the metric uv */
+ plaster: () => phSet('plaster_grey_04', 0.66, 1),
+ brick: () => phSet('red_brick_03', 1),
+ stone: () => phSet('stone_wall_04', 0.6),
+ slate: () => phSet('roof_slates_03', 0.34),
+ rtile: () => phSet('clay_roof_tiles_02', 0.4),
+ htimber: () => phSet('rough_wood', 1.4, 1),
+ concrete: () => ({ roughness: 0.95 }),
+ bitumen: () => ({ roughness: 0.85, metalness: 0 }),
+ /* window pane: plain glossy standard material (the path tracer wants plain maps); `on` lights it warm from inside */
+ wglass: (G, on) => ({ roughness: 0.06, metalness: 0.15, ...(on && { emissive: '#ffcf8a', emissiveIntensity: 2.2 }) })
 };
 export const propMesh = (G, k, on) => {
  const m = new THREE.Mesh(

@@ -10,8 +10,9 @@
  */
 import * as THREE from 'three/webgpu';
 
-export function apply(outputs, ctx) {
- const { S, tf, terrain } = ctx;
+/* before the nodes run: buildTerrain's head (the field's noise, bank, sink and sculpt cache that H reads, so a painted lake re-preps on the new seed) */
+export function prelude(ctx) {
+ const { S, tf } = ctx;
  const T = S.terrain;
  ctx.snowLook();
  tf.setBank(null);
@@ -21,6 +22,11 @@ export function apply(outputs, ctx) {
   tf.scDec(T.sculpt);
   tf.setScKey(T.sculpt);
  }
+}
+
+export function apply(outputs, ctx) {
+ const { S, terrain } = ctx;
+ const T = S.terrain;
  const m = outputs.mesh;
  const g = new THREE.BufferGeometry();
  g.setAttribute('position', new THREE.BufferAttribute(m.position.slice(), 3));
