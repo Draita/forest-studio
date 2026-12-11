@@ -405,6 +405,10 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
  };
  // multiplier over a scanned map (it brings its own albedo): soft tone patches around b, scaled by f
  const tm = (f = 1, b = [.95, .95, .95]) => { const o = r() * 99, t = f * j(.88, 1.06); return v => b.map(x => x * t * (1 + .1 * n3(v.x * 3 + o, v.y * 3, v.z * 3))); };
+ // frost on the upper faces of a rail (rime, no extra draws) and a darkened underside where it shades the snow below
+ const frost = (c, k = .55) => (v, w) => { const q = c(v, w), f = k * sstep(.15, .8, w.y) * (.6 + .4 * n3(v.x * 9, v.y * 9, v.z * 9)), d = 1 - .45 * sstep(-.1, -.7, w.y); return mix(q, [.82, .86, .9], f).map(x => x * d); };
+ // worn paint: chips and rust bloom through the flat colour
+ const chip = c => (v, w) => { const q = c(v, w), m = sstep(.35, .62, n3(v.x * 22 + 3, v.y * 22, v.z * 22)) * sstep(-.2, .3, n3(v.x * 3, v.y * 3 + 7, v.z * 3)); return mix(q, [.4, .27, .2], m * .8); };
  // lamp: light position (main.js adds the editor light, glows the bulb); signpost: carved rune lines per board face, drawn into a texture in main.js
  let lt = null;
  const rune = [];
@@ -475,7 +479,7 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
   },
   bench() {
    // weathered grey slats (rough_wood scan) on wooden or green-painted cast-iron ends, steel braces from the legs to the seat rail, bolt heads over the ends, snow on each slat
-   const Lb = j(1.4, 1.9), iron = r() < .4, arm = iron || r() < .5, xl = Lb / 2 - j(.1, .18), fk = iron ? 'paint' : 'gwood', fc = () => iron ? tm(1, [.55, .6, .55]) : tm(.9), yS = .45 - j(0, .04), dd = new V3(0, .45, -.1).normalize(), nf = new V3(0, .1, .45).normalize();
+   const Lb = j(1.4, 1.9), iron = r() < .4, arm = iron || r() < .5, xl = Lb / 2 - j(.1, .18), fk = iron ? 'paint' : 'gwood', fc = () => iron ? chip(tm(1, [.55, .6, .55])) : tm(.9), yS = .45 - j(0, .04), dd = new V3(0, .45, -.1).normalize(), nf = new V3(0, .1, .45).normalize();
    const stl = tm(.5);
    const bolt = (p, d) => add('steel', new THREE.SphereGeometry(.009, 8, 4, 0, 6.2832, 0, Math.PI / 2), stl, new M4().compose(p, new THREE.Quaternion().setFromUnitVectors(Y, d), new V3(1, .5, 1)), 0);
    for (const s of [-1, 1]) {
@@ -495,7 +499,8 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
    wbm(fk, [-xl, .13, 0], [xl, .13, 0], .035, .035, fc());
    for (const z of [.165, .055, -.055, -.165]) {
     const t = yS + .016 + j(-.004, .004);
-    wbm('gwood', [-Lb / 2 + j(0, .02), t, z], [Lb / 2 - j(0, .02), t, z], .09, .032, tm(j(.82, 1.05)));
+    const zq = hh(z, 11) - .5, a0 = j(0, .02), a1 = j(0, .02), c0 = tm(j(.82, 1.05));
+    wbm('gwood', [-Lb / 2 + a0, t + zq * .006, z + zq * .008], [Lb / 2 - a1, t - zq * .006, z - zq * .008], .09 + zq * .008, .032, c0, Y, 1, null, 4);
     pil(Lb - .05, .082, snow * j(.04, .08), T(0, t + .016, z), 4, .12, { nz: .55, bare: .3 });
    }
    for (const t of r() < .5 ? [.4, .8] : [.3, .6, .9]) {
@@ -511,7 +516,7 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
    for (let i = 0; i < nr; i++) {
     const y = .38 + i * .55 / (nr - 1) + j(-.04, .04), rr = j(.055, .075), m = T(j(-.05, .05), y, j(-.03, .03), j(-.03, .03), j(-.15, .15), j(-.02, .02));
     const rl = Ls + j(.25, .4)
-    const rc = wc(GW, j(.8, 1.1))
+    const rc = frost(wc(GW, j(.8, 1.1)))
     wc(GW, .7)
     wbm('wood', [-rl / 2, 0, 0], [rl / 2, 0, 0], rr * 1.5, rr * 1.9, rc, Y, 1, m, 3.2)
     if (snow > .02) pil(Ls + .2, rr * 1.7, snow * j(.025, .045), m, 3, .12, { nz: .5, bare: .35 });
@@ -704,7 +709,7 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
    if (rail) for (let q = 0; q < nr; q++) {
     const y = (.38 + q * .55 / (nr - 1)) * k + j(-.04, .04), a = at(i, y, o), b = at(i + 1, y, o), rr = j(.055, .075), L = a.distanceTo(b), x = b.clone().sub(a).normalize(), zz = new V3().crossVectors(x, Y).normalize();
     const poly = [0, 1, 2, 3, 4].map(n => { const an = Math.PI + n * Math.PI / 4; return [rr * Math.sin(an) * .8, rr * Math.cos(an)]; }), m = new M4().makeBasis(x, new V3().crossVectors(zz, x), zz).setPosition(a.add(b).multiplyScalar(.5));
-    prism('wood', poly, L + j(.25, .4), wc(GW, j(.8, 1.1)), m, 'wood', wc(GW, .7), (u, v) => Math.hypot(u, v) > rr * .5);
+    prism('wood', poly, L + j(.25, .4), frost(wc(GW, j(.8, 1.1))), m, 'wood', wc(GW, .7), (u, v) => Math.hypot(u, v) > rr * .5);
     if (snow > .02) pil(L + .2, rr * 1.7, snow * j(.025, .045), m, 3);
    }
    else for (const y of hw) {
