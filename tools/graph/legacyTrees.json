@@ -1,13 +1,183 @@
 {
- "note": "means over 8 seeds of src/gen/trees.js treeGeo (twigs 1, snow 0, br 1), measured in the browser. tris = bark + leaf/twig cards + cones; top = highest vertex (bbox height also counts buttress roots below ground); width = larger of bbox x/z",
+ "note": "means over 8 seeds of src/gen/trees.js treeGeo (twigs 1, snow 0, br 1), measured in the browser. tris = bark + leaf/twig cards + cones; top = highest vertex (bbox height also counts buttress roots below ground); width = larger of bbox x/z; pine / oak measured in the browser, the other species by tools/graph/legacyMeasure.mjs in Node (no bark relief there: ash gets +13500 triangles, the relief oak shows in the browser; the ez-tree bushes are taken at REAL height: width x REAL / top, top = REAL)",
  "pine": {
-  "Small": { "H": 7, "tris": 19851, "width": 2.25, "top": 7.0 },
-  "Medium": { "H": 16, "tris": 55046, "width": 5.09, "top": 15.97 },
-  "Large": { "H": 26, "tris": 86277, "width": 7.68, "top": 25.99 }
+  "Small": {
+   "H": 7,
+   "tris": 19851,
+   "width": 2.25,
+   "top": 7
+  },
+  "Medium": {
+   "H": 16,
+   "tris": 55046,
+   "width": 5.09,
+   "top": 15.97
+  },
+  "Large": {
+   "H": 26,
+   "tris": 86277,
+   "width": 7.68,
+   "top": 25.99
+  }
  },
  "oak": {
-  "Small": { "H": 6, "tris": 33359, "width": 6.93, "top": 6.51 },
-  "Medium": { "H": 12, "tris": 59285, "width": 14.31, "top": 12.78 },
-  "Large": { "H": 20, "tris": 67252, "width": 23.16, "top": 20.76 }
+  "Small": {
+   "H": 6,
+   "tris": 33359,
+   "width": 6.93,
+   "top": 6.51
+  },
+  "Medium": {
+   "H": 12,
+   "tris": 59285,
+   "width": 14.31,
+   "top": 12.78
+  },
+  "Large": {
+   "H": 20,
+   "tris": 67252,
+   "width": 23.16,
+   "top": 20.76
+  }
+ },
+ "ash": {
+  "Small": {
+   "H": 6,
+   "tris": 34344,
+   "width": 5.29,
+   "top": 6.82
+  },
+  "Medium": {
+   "H": 14,
+   "tris": 55674,
+   "width": 13.87,
+   "top": 15.74
+  },
+  "Large": {
+   "H": 22,
+   "tris": 61076,
+   "width": 19.95,
+   "top": 25.09
+  }
+ },
+ "aspen": {
+  "Small": {
+   "H": 5,
+   "tris": 13894,
+   "width": 2.65,
+   "top": 5.62
+  },
+  "Medium": {
+   "H": 12,
+   "tris": 26752,
+   "width": 5.99,
+   "top": 13.84
+  },
+  "Large": {
+   "H": 20,
+   "tris": 35689,
+   "width": 10.41,
+   "top": 22.86
+  }
+ },
+ "birch": {
+  "Small": {
+   "H": 6,
+   "tris": 19335,
+   "width": 4.02,
+   "top": 7.21
+  },
+  "Medium": {
+   "H": 14,
+   "tris": 34424,
+   "width": 9.33,
+   "top": 16.85
+  },
+  "Large": {
+   "H": 20,
+   "tris": 38834,
+   "width": 12.43,
+   "top": 24.31
+  }
+ },
+ "alder": {
+  "Small": {
+   "H": 5,
+   "tris": 13165,
+   "width": 2.82,
+   "top": 5.15
+  },
+  "Medium": {
+   "H": 12,
+   "tris": 29686,
+   "width": 7.27,
+   "top": 12.56
+  },
+  "Large": {
+   "H": 20,
+   "tris": 34533,
+   "width": 11.79,
+   "top": 20.74
+  }
+ },
+ "beech": {
+  "Small": {
+   "H": 6,
+   "tris": 21566,
+   "width": 4.47,
+   "top": 6.86
+  },
+  "Medium": {
+   "H": 16,
+   "tris": 43046,
+   "width": 11.6,
+   "top": 18.26
+  },
+  "Large": {
+   "H": 28,
+   "tris": 63321,
+   "width": 19.79,
+   "top": 32.09
+  }
+ },
+ "hornbeam": {
+  "Small": {
+   "H": 5,
+   "tris": 19237,
+   "width": 5.27,
+   "top": 6.44
+  },
+  "Medium": {
+   "H": 11,
+   "tris": 37855,
+   "width": 11.57,
+   "top": 11.74
+  },
+  "Large": {
+   "H": 18,
+   "tris": 51818,
+   "width": 18.85,
+   "top": 20.04
+  }
+ },
+ "bush": {
+  "1": {
+   "H": 2.2,
+   "tris": 17058,
+   "width": 2.49,
+   "top": 2.2
+  },
+  "2": {
+   "H": 1.8,
+   "tris": 6397,
+   "width": 1.98,
+   "top": 1.8
+  },
+  "3": {
+   "H": 1.3,
+   "tris": 16292,
+   "width": 2.21,
+   "top": 1.3
+  }
  }
 }

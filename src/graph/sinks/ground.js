@@ -26,7 +26,7 @@ export function apply(outputs, ctx) {
  const plaster = pick(outputs, ctx.graph, 'legacy.windPlaster')[0]?.out.plaster;
  const a = { ...life.a, wd: plaster?.wd ?? 0 };
  /* the stands come from the tree layers and the forest scene, so their params and outputs are part of the key */
- const stands = ['legacy.tree', 'legacy.ezTree', 'legacy.forest'].flatMap(t => pick(outputs, ctx.graph, t).map(m => [m.id, m.node.params, m.out]));
+ const stands = ['tree.layer', 'legacy.tree', 'legacy.ezTree', 'legacy.forest'].flatMap(t => pick(outputs, ctx.graph, t).map(m => [m.id, m.node.params, m.out]));
  const k = hashAny([life, a, stands]);
  if (k === last) return;
  last = k;

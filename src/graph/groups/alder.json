@@ -1,0 +1,466 @@
+{
+ "version": 1,
+ "seed": 1,
+ "nodes": [
+  {
+   "id": "bark",
+   "type": "tree.bark",
+   "v": 1,
+   "params": {
+    "sidesTrunk": 64,
+    "sidesThick": 12,
+    "sidesMid": 6,
+    "sidesThin": 4,
+    "thick": 0.05,
+    "mid": 0.019,
+    "trunkStep": 0.12,
+    "caps": true
+   },
+   "pos": [
+    1700,
+    -120
+   ],
+   "group": "alder"
+  },
+  {
+   "id": "boughs",
+   "type": "tree.branchLevel",
+   "v": 1,
+   "params": {
+    "level": 2,
+    "mode": "alternate",
+    "count": 1,
+    "spacing": 0.308,
+    "offset": 137.5,
+    "start": 0.1,
+    "end": 0.95,
+    "angle": 50,
+    "angleTop": 45,
+    "angleJitter": 14,
+    "length": 0,
+    "lengthRel": 0.29,
+    "childRatio": 0.5,
+    "shorten": 0.5,
+    "variation": 0.3,
+    "asymmetry": 0,
+    "segment": 0.25,
+    "momentum": 0.6,
+    "wander": 0.14,
+    "gravity": 0.015,
+    "gravityTop": 0.045,
+    "tipUp": 0.05,
+    "kink": 0.15,
+    "flat": 0,
+    "stubs": 0,
+    "useMask": false,
+    "mask": {
+     "cx": 0,
+     "cz": 0,
+     "rMin": 0,
+     "rMax": 10,
+     "a0": 0,
+     "a1": 360,
+     "hMin": 0,
+     "hMax": 100
+    }
+   },
+   "pos": [
+    720,
+    0
+   ],
+   "group": "alder"
+  },
+  {
+   "id": "leaves",
+   "type": "tree.leaves",
+   "v": 1,
+   "params": {
+    "level": 3,
+    "size": 0.289,
+    "sizeJitter": 0.3,
+    "along": 6,
+    "span": 0.35,
+    "max": 8000
+   },
+   "pos": [
+    1700,
+    0
+   ],
+   "group": "alder"
+  },
+  {
+   "id": "limbs",
+   "type": "tree.branchLevel",
+   "v": 1,
+   "params": {
+    "level": 1,
+    "mode": "spiral",
+    "count": 1,
+    "spacing": 0.65,
+    "offset": 137.5,
+    "start": 0,
+    "end": 1,
+    "angle": 58,
+    "angleTop": 41,
+    "angleJitter": 14,
+    "length": 0,
+    "lengthRel": 0.683,
+    "childRatio": 0,
+    "shorten": 0.55,
+    "variation": 0.3,
+    "asymmetry": 0.2,
+    "segment": 0.45,
+    "momentum": 0.7,
+    "wander": 0.125,
+    "gravity": -0.01,
+    "gravityTop": 0.065,
+    "tipUp": 0,
+    "kink": 0.15,
+    "flat": 0,
+    "stubs": 0,
+    "useMask": false,
+    "mask": {
+     "cx": 0,
+     "cz": 0,
+     "rMin": 0,
+     "rMax": 10,
+     "a0": 0,
+     "a1": 360,
+     "hMin": 0,
+     "hMax": 100
+    }
+   },
+   "pos": [
+    480,
+    0
+   ],
+   "group": "alder"
+  },
+  {
+   "id": "out",
+   "type": "tree.treeOutput",
+   "v": 1,
+   "params": {},
+   "pos": [
+    1960,
+    0
+   ],
+   "group": "alder"
+  },
+  {
+   "id": "radius",
+   "type": "curve.pipeRadius",
+   "v": 1,
+   "params": {
+    "mode": "pipe",
+    "tip": 0.0035,
+    "baseRadius": 0,
+    "slenderness": 36,
+    "flare": 0.175,
+    "flareHeight": 0.6,
+    "limbRatio": 0.2,
+    "limbPerMeter": 0.016,
+    "taperExp": 1.8
+   },
+   "pos": [
+    1200,
+    0
+   ],
+   "group": "alder"
+  },
+  {
+   "id": "silhouette",
+   "type": "tree.silhouette",
+   "v": 1,
+   "params": {
+    "crownBase": 0.18,
+    "crownTop": 0.7,
+    "profile": {
+     "pts": [
+      [
+       0,
+       1
+      ],
+      [
+       0.35,
+       0.78
+      ],
+      [
+       0.7,
+       0.45
+      ],
+      [
+       1,
+       0.1
+      ]
+     ]
+    }
+   },
+   "pos": [
+    240,
+    0
+   ],
+   "group": "alder"
+  },
+  {
+   "id": "snow",
+   "type": "tree.snowLoad",
+   "v": 1,
+   "params": {
+    "amount": 0,
+    "sag": 0.12
+   },
+   "pos": [
+    1440,
+    0
+   ],
+   "group": "alder"
+  },
+  {
+   "id": "stiff",
+   "type": "tree.stiffness",
+   "v": 1,
+   "params": {
+    "trunk": 1,
+    "perLevel": 0.55,
+    "tipFloor": 0.15
+   },
+   "pos": [
+    1680,
+    0
+   ],
+   "group": "alder"
+  },
+  {
+   "id": "trunk",
+   "type": "tree.trunk",
+   "v": 1,
+   "params": {
+    "height": 12,
+    "segment": 0.4,
+    "wander": 0.02,
+    "up": 0.04,
+    "sweep": 0.05,
+    "topBend": 0.08,
+    "lean": 0.1,
+    "leaders": 0,
+    "forkHeight": 0.4,
+    "forkAngle": 30
+   },
+   "pos": [
+    0,
+    0
+   ],
+   "group": "alder"
+  },
+  {
+   "id": "twigs",
+   "type": "tree.branchLevel",
+   "v": 1,
+   "params": {
+    "level": 3,
+    "mode": "alternate",
+    "count": 1,
+    "spacing": 0.308,
+    "offset": 137.5,
+    "start": 0.1,
+    "end": 1,
+    "angle": 45,
+    "angleTop": 41,
+    "angleJitter": 14,
+    "length": 0,
+    "lengthRel": 0.29,
+    "childRatio": 0.4,
+    "shorten": 0.4,
+    "variation": 0.3,
+    "asymmetry": 0,
+    "segment": 0.2,
+    "momentum": 0.55,
+    "wander": 0.16,
+    "gravity": 0.03,
+    "gravityTop": 0.05,
+    "tipUp": 0.05,
+    "kink": 0.1,
+    "flat": 0,
+    "stubs": 0,
+    "useMask": false,
+    "mask": {
+     "cx": 0,
+     "cz": 0,
+     "rMin": 0,
+     "rMax": 10,
+     "a0": 0,
+     "a1": 360,
+     "hMin": 0,
+     "hMax": 100
+    }
+   },
+   "pos": [
+    960,
+    0
+   ],
+   "group": "alder"
+  }
+ ],
+ "links": [
+  {
+   "from": [
+    "stiff",
+    "curves"
+   ],
+   "to": [
+    "bark",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "limbs",
+    "curves"
+   ],
+   "to": [
+    "boughs",
+    "parents"
+   ]
+  },
+  {
+   "from": [
+    "stiff",
+    "curves"
+   ],
+   "to": [
+    "leaves",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "silhouette",
+    "curves"
+   ],
+   "to": [
+    "limbs",
+    "parents"
+   ]
+  },
+  {
+   "from": [
+    "bark",
+    "geometry"
+   ],
+   "to": [
+    "out",
+    "bark"
+   ]
+  },
+  {
+   "from": [
+    "stiff",
+    "curves"
+   ],
+   "to": [
+    "out",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "leaves",
+    "geometry"
+   ],
+   "to": [
+    "out",
+    "leaves"
+   ]
+  },
+  {
+   "from": [
+    "twigs",
+    "curves"
+   ],
+   "to": [
+    "radius",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "trunk",
+    "curves"
+   ],
+   "to": [
+    "silhouette",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "radius",
+    "curves"
+   ],
+   "to": [
+    "snow",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "snow",
+    "curves"
+   ],
+   "to": [
+    "stiff",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "boughs",
+    "curves"
+   ],
+   "to": [
+    "twigs",
+    "parents"
+   ]
+  }
+ ],
+ "groups": {
+  "alder": {
+   "id": "alder",
+   "name": "Alder",
+   "exposed": [
+    {
+     "node": "leaves",
+     "param": "size",
+     "label": "Leaf size"
+    },
+    {
+     "node": "limbs",
+     "param": "count",
+     "label": "Limbs per ring"
+    },
+    {
+     "node": "limbs",
+     "param": "lengthRel",
+     "label": "Limb length"
+    },
+    {
+     "node": "silhouette",
+     "param": "crownBase",
+     "label": "Crown base"
+    },
+    {
+     "node": "snow",
+     "param": "amount",
+     "label": "Snow load"
+    },
+    {
+     "node": "trunk",
+     "param": "height",
+     "label": "Height"
+    }
+   ]
+  }
+ },
+ "exposed": []
+}

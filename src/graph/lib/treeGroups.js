@@ -1,21 +1,39 @@
 /*
- * treeGroups.js - the Pine / Oak groups (src/graph/groups/pine.json, oak.json) as the live scene's tree source. Pure (no three.js): migrate.js, the checks and main.js share it.
+ * treeGroups.js - the species groups (src/graph/groups/{pine,spruce,fir,oak,ash,aspen,birch,alder,beech,hornbeam,bush,trellis}.json, written by tools/graph/treeGroups.mjs) as the live scene's tree source.
+ * Pure (no three.js): migrate.js, the checks and main.js share it. Every 'trees' layer grows from its species group; see src/graph/groups/TREES.md.
  *
- *   groupOf(preset) -> 'pine' | 'oak' | null    conifer species -> Pine, broadleaf species -> Oak, anything else keeps legacy.tree
- *   groupParts(kind, p) -> { nodes, links, exposed, name }   the group's nodes (template params + the layer's overrides p.gp[nodeId]), links and exposed sliders, local ids
+ *   kindOf(p) -> species key of a layer (p.species or the preset's)
+ *   groupOf(preset) -> species key ('pine', 'oak', 'bush' ...) | null    'Ash Large' -> 'ash', 'Bush 2' -> 'bush', 'Trellis' -> 'trellis'
+ *   groupParts(kind, p) -> { nodes, links, exposed, name }   the group's nodes (template + the size fit + the layer's overrides p.gp[nodeId] + swapped parts p.parts), links and exposed sliders, local ids
  *   growGroup(p, seed, hh) -> treeOutput geometry | null     one tree of the layer: evaluates the group with the layer's twig / branch density, seed and height
- *   editTree(p, local, key, value)   a panel edit of the layer node (local = null) or of one of its group nodes: writes p (p.gp[local][key], p.grp = true)
+ *   editTree(p, local, key, value)   a panel edit of the layer node (local = null) or of one of its group nodes: writes p (p.gp[local][key])
+ *   swapPart(p, slot, species)       use another species' crown | foliage | bark on this layer (species null = the layer's own)
+ *   foliageOf(p) -> 'needle' | 'leaf'   which card texture the layer's foliage wants (follows a swapped foliage part)
  *
- * p.grp (bool) switches the layer from the legacy treeGeo to the group; editing any group node turns it on. p.gp = { nodeId: { param: value } } keeps the edits, so saves and undo carry them.
- * twigs / branches scale needles.density | leaves.along and whorls | limbs count at grow time (their template numbers stay what the panel shows).
+ * p.gp = { nodeId: { param: value } } keeps the edits, p.parts = { crown, foliage, bark } the swapped parts, so saves and undo carry them.
+ * The size fit (lib/treeFit.json, tools/graph/fitSpecies.mjs) is the per-preset Small / Large / Bush n numbers on top of the Medium template: height, limb length, density.
+ * twigs / branches scale needles.density | leaves.along and the level-1 branch count at grow time (their template numbers stay what the panel shows).
  */
 import { createGraph, add, link } from '../core/graph.js';
 import { Evaluator } from '../core/eval.js';
 import { registry } from '../core/registry.js';
+import { REAL } from './legacy.js';
+import FIT from './treeFit.json' with { type: 'json' };
 import pine from '../groups/pine.json' with { type: 'json' };
+import spruce from '../groups/spruce.json' with { type: 'json' };
+import fir from '../groups/fir.json' with { type: 'json' };
 import oak from '../groups/oak.json' with { type: 'json' };
+import ash from '../groups/ash.json' with { type: 'json' };
+import aspen from '../groups/aspen.json' with { type: 'json' };
+import birch from '../groups/birch.json' with { type: 'json' };
+import alder from '../groups/alder.json' with { type: 'json' };
+import beech from '../groups/beech.json' with { type: 'json' };
+import hornbeam from '../groups/hornbeam.json' with { type: 'json' };
+import bush from '../groups/bush.json' with { type: 'json' };
+import trellis from '../groups/trellis.json' with { type: 'json' };
 
-const TPL = { pine, oak };
+const TPL = { pine, spruce, fir, oak, ash, aspen, birch, alder, beech, hornbeam, bush, trellis };
+export const SPECIES_LIST = Object.keys(TPL);
 const TWIG0 = 1;
 export const LAYER_EXPOSED = [
  ['scale', 'Size'],
@@ -26,35 +44,87 @@ export const LAYER_EXPOSED = [
  ['snow', 'Snow'],
  ['bark', 'Bark colour'],
  ['leaf', 'Leaf colour'],
- ['leaves', 'Leaves'],
- ['grp', 'Use graph tree']
+ ['leaves', 'Leaves']
 ];
-const CONIFER = /^Pine/;
-const BROAD = /^(Ash|Aspen|Birch|Oak|Alder|Beech|Hornbeam)/;
-export const groupOf = preset => (CONIFER.test(preset || '') ? 'pine' : BROAD.test(preset || '') ? 'oak' : null);
+/* the slots a part swap replaces: node types of the crown (silhouette + branch levels), the foliage and the bark */
+const SLOT = {
+ crown: new Set(['tree.silhouette', 'tree.branchLevel', 'tree.branchProfile']),
+ foliage: new Set(['tree.needles', 'tree.leaves']),
+ bark: new Set(['tree.bark'])
+};
+export const SLOTS = Object.keys(SLOT);
 const clone = o => JSON.parse(JSON.stringify(o));
+export const groupOf = preset => {
+ const k = String(preset || '').split(' ')[0].toLowerCase();
+ return TPL[k] ? k : null;
+};
+/* the species of a layer: p.species (a group name) wins over the preset's, so a Pine Large can grow as a Spruce */
+export const kindOf = p => (p.species && TPL[p.species] ? p.species : groupOf(p.preset));
+const sizeOf = preset => {
+ const m = /(Small|Medium|Large)$/.exec(preset || '') || /(\d)$/.exec(preset || '');
+ return (m ? m[1] : 'Medium').toLowerCase();
+};
+const CONIFERS = new Set(['pine', 'spruce', 'fir']);
+export const heightOf = preset => REAL[preset] ?? REAL['Pine ' + (/(Small|Medium|Large)$/.exec(preset || '')?.[1] || 'Medium')] ?? 12;
 
-export function groupParts(kind, p = {}) {
+/* a species template with the size fit applied: { nodes, links, exposed, name } */
+function template(kind, preset) {
  const t = TPL[kind];
- const nodes = clone(t.nodes).map(n => ({ ...n, params: { ...n.params, ...(p.gp?.[n.id] || {}) } }));
  const gr = Object.values(t.groups)[0];
- return { nodes, links: clone(t.links), exposed: clone(gr.exposed), name: gr.name };
+ const fit = FIT[`${kind}-${sizeOf(preset)}`] || {};
+ const nodes = clone(t.nodes).map(n => ({ ...n, params: { ...n.params, ...(n.id === 'trunk' && fit.height != null ? { height: fit.height } : {}), ...(fit[n.id] || {}) } }));
+ /* kH: how tall the group's trunk grows per metre of the preset's legacy height (the legacy trees top out above their nominal height) */
+ const kH = nodes.find(n => n.id === 'trunk').params.height / heightOf(preset);
+ return { nodes, links: clone(t.links), exposed: clone(gr.exposed), name: gr.name, kH };
 }
+
+/* the species' crown / foliage / bark replaced by another species' (same node types, same ids for trunk / radius / stiff / out, so the donor's links fit) */
+function swapParts(base, parts, preset) {
+ let { nodes, links, exposed } = base;
+ for (const slot of SLOTS) {
+  const from = parts?.[slot];
+  if (!from || !TPL[from]) continue;
+  const d = template(from, preset);
+  const is = n => SLOT[slot].has(n.type);
+  const drop = new Set(nodes.filter(is).map(n => n.id));
+  const take = new Set(d.nodes.filter(is).map(n => n.id));
+  if (!take.size) continue;
+  nodes = [...nodes.filter(n => !drop.has(n.id)), ...d.nodes.filter(is)];
+  links = [...links.filter(l => !drop.has(l.from[0]) && !drop.has(l.to[0])), ...d.links.filter(l => take.has(l.from[0]) || take.has(l.to[0]))];
+  exposed = [...exposed.filter(e => !drop.has(e.node)), ...d.exposed.filter(e => take.has(e.node))];
+ }
+ /* foliage sits on the deepest branch level of whatever crown it ended up on */
+ const deep = Math.max(1, ...nodes.filter(n => n.type === 'tree.branchLevel').map(n => n.params.level));
+ if (parts && Object.keys(parts).length) for (const n of nodes) if (SLOT.foliage.has(n.type)) n.params.level = deep;
+ return { ...base, nodes, links, exposed: exposed.filter(e => nodes.some(n => n.id === e.node)) };
+}
+
+/* the part (sub group) a node belongs to: crown | foliage | bark | null (trunk, radius, snow load, stiffness, output stay in the species group itself) */
+export const slotOf = n => SLOTS.find(s => SLOT[s].has(n.type)) || null;
+
+/* nodes carry .slot; refs = the species each part comes from (the layer's own unless swapped) */
+export function groupParts(kind, p = {}) {
+ const b = swapParts(template(kind, p.preset), p.parts, p.preset);
+ const nodes = b.nodes.map(n => ({ ...n, slot: slotOf(n), params: { ...n.params, ...(p.gp?.[n.id] || {}) } }));
+ return { ...b, nodes, refs: Object.fromEntries(SLOTS.map(sl => [sl, p.parts?.[sl] && TPL[p.parts[sl]] ? p.parts[sl] : kind])) };
+}
+
+export const foliageOf = p => {
+ const f = p.parts?.foliage && TPL[p.parts.foliage] ? p.parts.foliage : kindOf(p);
+ return CONIFERS.has(f) ? 'needle' : 'leaf';
+};
 
 /* the group's graph for one tree of a layer: node params with the layer's density factors and the variant height applied */
 function treeGraph(kind, p, seed, hh) {
- const { nodes, links } = groupParts(kind, p);
- const by = id => nodes.find(n => n.id === id).params;
+ const { nodes, links, kH } = groupParts(kind, p);
  const f = (p.twigs ?? TWIG0) / TWIG0;
  const b = p.branches ?? 1;
- if (kind === 'pine') {
-  by('needles').density *= f;
-  by('whorls').count = Math.max(1, Math.round(by('whorls').count * b));
- } else {
-  by('leaves').along *= f;
-  by('limbs').count = Math.max(1, Math.round(by('limbs').count * b));
+ for (const n of nodes) {
+  if (n.type === 'tree.needles') n.params.density *= f;
+  else if (n.type === 'tree.leaves') n.params.along *= f;
+  else if (n.type === 'tree.branchLevel' && n.params.level === 1) n.params.count = Math.max(1, Math.round(n.params.count * b));
+  else if (n.id === 'trunk' && hh > 0) n.params.height = hh * kH;
  }
- if (hh > 0) by('trunk').height = hh;
  const g = createGraph(seed | 0);
  for (const n of nodes) add(g, n.type, { id: n.id, params: n.params, pos: n.pos }, registry);
  for (const l of links) link(g, l.from[0], l.from[1], l.to[0], l.to[1], registry);
@@ -63,10 +133,12 @@ function treeGraph(kind, p, seed, hh) {
 
 const evs = new Map();
 export function growGroup(p, seed, hh = 0) {
- const kind = groupOf(p.preset);
+ const kind = kindOf(p);
  if (!kind) return null;
  const g = treeGraph(kind, p, seed, hh);
- const ev = evs.get(kind) || evs.set(kind, new Evaluator(g, { reg: registry })).get(kind);
+ /* one evaluator per species and swap set: its node cache only fits graphs of the same shape */
+ const key = kind + JSON.stringify(p.parts || '');
+ const ev = evs.get(key) || evs.set(key, new Evaluator(g, { reg: registry })).get(key);
  ev.g = g;
  const r = ev.evaluate({ seed: g.seed });
  const out = r.out.get('out');
@@ -78,11 +150,20 @@ export function growGroup(p, seed, hh = 0) {
 }
 
 export function editTree(p, local, key, value) {
+ /* '@part': a part card of the canvas was set to another species (key = slot) */
+ if (local === '@part') return swapPart(p, key, value);
  if (!local) {
   p[key] = value;
   return;
  }
  (p.gp ??= {})[local] = { ...(p.gp[local] || {}), [key]: value };
- p.grp = true;
 }
 
+/* species = null puts the layer's own part back */
+export function swapPart(p, slot, species) {
+ const o = { ...(p.parts || {}) };
+ if (species && TPL[species] && species !== kindOf(p)) o[slot] = species;
+ else delete o[slot];
+ if (Object.keys(o).length) p.parts = o;
+ else delete p.parts;
+}

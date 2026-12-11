@@ -175,7 +175,7 @@ export function tdBuild(o, p, host) {
  const sp = SPECIES[cleanCfg(c).sp];
  const stroke = { pts: sk.S[0].P, strokes: sk.S.slice(1).map(s => ({ pts: s.P, pa: s.pa })) };
  const prev = o.userData.tdEv;
- const r = evalSketchTree(c, stroke, prev);
+ const r = evalSketchTree(c, stroke, prev, undefined, p.gp);
  o.userData.tdEv = r;
  if (Object.keys(r.errors).length) console.warn('tree graph', r.errors);
  disposeTree(o);

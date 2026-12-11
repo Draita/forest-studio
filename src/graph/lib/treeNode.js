@@ -1,9 +1,9 @@
 /*
- * treeNode.js - factory of the two tree wrapper nodes (legacy.tree, legacy.ezTree). Same layer spec, different preset list.
+ * treeNode.js - factory of the tree layer nodes: tree.layer (the live one) and the two old wrappers legacy.tree / legacy.ezTree (kept so old saves load; same layer spec). Every layer grows from its species group (lib/treeGroups.js).
  * A node = one 'trees' layer (KIND.trees.p of main.js plus its transform). Output `layer` = { kind, id, p, pos, rot, scale, plan }:
  *   p     the layer settings exactly as today's S objs hold them (preset, count, width, depth, seed, scale, vary, lean, twigs, branches, snow, well, bark, leaves, leaf, + pts / sk when linked)
  *   plan  treePlan(): the variant list = the argument tuples of treeGeo (gen/trees.js, which grows growBroad / growConifer / sketch skeletons); sinks/trees.js runs them.
- * `tree` takes the geometry of a Pine / Oak group instance (migrate.js wires group.out -> layerN.tree); p.grp (param `grp`) makes the sink grow the layer from that group (lib/treeGroups.js, overrides in data.params.gp).
+ * `tree` takes the geometry of the layer's group instance (migrate.js wires group.out -> layerN.tree); the group's edits ride in data.params.gp, swapped parts in data.params.parts, a species override in data.params.species.
  * Inputs `pts` (frozen positions [x, z, ...] rows) and `sketch` (sketchtree.js sk object) stay null unless linked; a saved layer keeps them in the `data` asset param (data.params.pts, data.params.sk).
  */
 import { defineNode, num, int, enumOf, bool, color, asset } from '../core/define.js';
@@ -11,11 +11,11 @@ import { T } from '../core/types.js';
 import { treePlan, KIND_BARK } from './legacy.js';
 import { skKey } from '../../gen/sketchtree.js';
 
-export const treeNode = (id, title, presets, def) =>
+export const treeNode = (id, title, presets, def, domain = 'legacy') =>
  defineNode({
   id,
   title,
-  domain: 'legacy',
+  domain,
   version: 1,
   cost: 'fast',
   inputs: {
@@ -38,7 +38,6 @@ export const treeNode = (id, title, presets, def) =>
    bark: color(KIND_BARK),
    leaves: bool(false),
    leaf: color('#56604a'),
-   grp: bool(false),
    x: num(0, { min: -450, max: 450, unit: 'm' }),
    z: num(0, { min: -450, max: 450, unit: 'm' }),
    rot: num(0, { min: -360, max: 360, unit: '°' }),
@@ -47,9 +46,10 @@ export const treeNode = (id, title, presets, def) =>
   outputs: { layer: T.Any },
   run(i, ctx) {
    const p = { preset: i.preset, count: i.count, width: i.width, depth: i.depth, seed: i.seed, scale: i.scale, vary: i.vary, lean: i.lean, twigs: i.twigs, branches: i.branches, snow: i.snow, well: i.well, bark: i.bark, leaves: i.leaves, leaf: i.leaf };
-   if (i.grp) p.grp = true;
-   const gp = i.data?.params?.gp;
-   if (gp && typeof gp === 'object') p.gp = gp;
+   const dp = i.data?.params;
+   if (dp?.gp && typeof dp.gp === 'object') p.gp = dp.gp;
+   if (dp?.parts && typeof dp.parts === 'object') p.parts = dp.parts;
+   if (typeof dp?.species === 'string') p.species = dp.species;
    const pts = Array.isArray(i.pts) && i.pts.length ? i.pts : i.data?.params?.pts;
    if (Array.isArray(pts) && pts.length) p.pts = pts;
    const sk = i.sketch ?? i.data?.params?.sk;

@@ -28,7 +28,11 @@ export function wireGraph({ world, gui, panel, rebuild, commit, sync }) {
   rt = 0;
  const need = new Set();
  const snapshot = () => new Map(store.g.nodes.map(n => [n.id, JSON.stringify(n.params)]));
- const structOf = () => JSON.stringify([store.g.nodes.map(n => [n.id, n.type, n.group]), store.g.links, store.g.groups]);
+ /* the part refs are not structure: a swap rebuilds the layer, not the world */
+ const structOf = () => JSON.stringify([store.g.nodes.map(n => [n.id, n.type, n.group]), store.g.links, Object.values(store.g.groups).map(g => [g.id, g.name, g.parent])]);
+ const refsOf = () => new Map(Object.values(store.g.groups).filter(g => g.slot).map(g => [g.id, g.ref]));
+ let refBase = new Map(),
+  swapped = false;
  const flush = () => {
   timer = 0;
   const all = need.has('all'),
@@ -37,11 +41,22 @@ export function wireGraph({ world, gui, panel, rebuild, commit, sync }) {
   for (const k of ['terrain', 'sky', 'sun', 'fog', 'snow', 'wind', 'trees']) if (all || f.has(k)) rebuild[k]?.();
   sync?.();
   commit?.();
+  /* a part was swapped: the layer's nodes are the donor's now, show them */
+  if (swapped) ((swapped = false), api.refresh());
  };
  const onEdit = () => {
   if (quiet) return;
   edited = true;
   const cur = snapshot();
+  for (const [gid, ref] of refsOf()) {
+   const m = LAYER.exec(gid);
+   if (m && refBase.get(gid) !== ref) {
+    rebuild.treeEdit?.(+m[1], '@part', store.g.groups[gid].slot, ref);
+    need.add('trees');
+    swapped = true;
+   }
+  }
+  refBase = refsOf();
   for (const [id, js] of cur) {
    if (base.get(id) === js) continue;
    const node = nodeOf(store.g, id),
@@ -74,7 +89,7 @@ export function wireGraph({ world, gui, panel, rebuild, commit, sync }) {
  };
  subscribe(onEdit);
  exposeToGui(gui);
- return {
+ const api = {
   follow(kind) {
    const k = FOLLOW[kind];
    if (k && st.path[0]?.id !== k) st.path = [{ t: 'd', id: k }];
@@ -92,6 +107,7 @@ export function wireGraph({ world, gui, panel, rebuild, commit, sync }) {
    quiet = false;
    base = snapshot();
    struct = structOf();
+   refBase = refsOf();
   },
   /* the engine's graph changed shape (a layer was added, removed or switched species): show it */
   refresh() {
@@ -104,4 +120,5 @@ export function wireGraph({ world, gui, panel, rebuild, commit, sync }) {
    return !!el && (el.matches(':hover') || el.contains(document.activeElement));
   }
  };
+ return api;
 }
