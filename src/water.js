@@ -363,7 +363,8 @@ export function buildShore(T) {
   } // reed beds along the spit's edges blur its waterline
  if (rp.length) scatterInto(shore, 'reeds', '#c9a46a', 0, T.seed, rp);
  // clutter in irregular clusters (1 to k+1 per cluster, cluster count from the shore length): rocks half-buried at the waterline, dry tufts and fallen branches on the bank, some branches trailing into the water
- const clus = (G, k, d0, d1, s0, s1) => {
+ const rr = r;
+ const clus = (G, k, d0, d1, s0, s1, r = rr) => {
    const p = [];
    for (let g = 0; g < G; g++) {
     const a0 = r() * 6.283,
@@ -379,11 +380,13 @@ export function buildShore(T) {
   G = Math.max(2, Math.round(R / 5));
  /* rocks, broken row: clusters thin out where a slow shore noise is low, sizes are heavy-tailed (mostly pebbles, rare boulders), burial varies from shallow to mostly buried
     (a buried rock is a low snow-capped hump, not a fin), and the radial spread runs from the shallows to well up the bank */
- const rk = clus(G * 2, 7, -3, 7, 0.1, 0.6)
+ clus(G, 9, -2, 3.5, 0.15, 1.1); // burns the draws the old rock layout took, so the dry grass / branches after it lay out as before
+ const rr2 = mul(T.seed * 5 + 77),
+  rk = clus(G * 2, 7, -3, 7, 0.1, 0.6, rr2)
   .filter(p => we(Math.atan2(p[1] - T.lakeZ, p[0] - T.lakeX), 1.3, 31) > -0.15)
   .map(p => {
-   const big = r() < 0.12 ? 1.6 + r() * 1.4 : 1;
-   return [p[0], p[1], p[2] * big, p[2] * big * (0.15 + r() * 0.75)];
+   const big = rr2() < 0.12 ? 1.6 + rr2() * 1.4 : 1;
+   return [p[0], p[1], p[2] * big, p[2] * big * (0.15 + rr2() * 0.75)];
   });
  scatterInto(shore, 'rocks', '#d2cdc4', 0.85, T.seed + 11, rk); // mid-grey under the dark scan, snow-capped
  scatterInto(shore, 'dry grass', '#a08a62', 0.5, T.seed + 13, clus(G * 2, 16, -0.2, 6, 0.5, 1.7)); // fewer, bigger, deeper clusters: gaps between, some up the bank / in the water, mixed sizes // dense / big enough to read at 40-80 m
