@@ -6,7 +6,7 @@
  */
 import { defineNode, num, int, enumOf, bool, region } from '../../core/define.js';
 import { T } from '../../core/types.js';
-import { toList, fromList, pointsAlong, growWalk, jit, lvOf } from '../../lib/curves.js';
+import { toList, fromList, pointsAlong, growWalk, jit, lvOf, treeVar } from '../../lib/curves.js';
 
 export default defineNode({
  id: 'tree.branchLevel',
@@ -42,7 +42,8 @@ export default defineNode({
   flat: num(0, { min: 0, max: 1 }),
   stubs: int(0, { min: 0, max: 8 }),
   useMask: bool(false),
-  mask: region()
+  mask: region(),
+  treeVar: num(0, { min: 0, max: 1 })
  },
  outputs: { curves: T.Curves },
  run(i, ctx) {
@@ -52,6 +53,7 @@ export default defineNode({
   const pts = pointsAlong(list, { level: i.level - 1, mode: i.mode, count: i.count, spacing: i.spacing, offset: i.offset, start: i.start, end: i.end, angle: i.angle, angleTop: i.angleTop, angleJitter: i.angleJitter, useMask: i.useMask, mask: i.mask, max: 700 }, r);
   const n = ctx.budget.take(pts.n);
   const asA = r() * 6.283;
+  const wide = treeVar(ctx.seed, i.treeVar).wide;
   for (let q = 0; q < n; q++) {
    const par = list[Math.round(pts.attrs.parent[q])];
    const Hh = par.at.height || 0;
@@ -61,7 +63,7 @@ export default defineNode({
    const az = Math.atan2(dir[2], dir[0]);
    let len;
    if (i.childRatio > 0) len = pts.attrs.len[q] * i.childRatio * (1 - i.shorten * t);
-   else len = (i.length > 0 ? i.length : i.lengthRel * (Hh || pts.attrs.len[q])) * pts.attrs.sil[q];
+   else len = (i.length > 0 ? i.length : i.lengthRel * wide * (Hh || pts.attrs.len[q])) * pts.attrs.sil[q];
    len *= jit(r, 1 - i.variation, 1 + i.variation * 0.7) * (1 + i.asymmetry * Math.cos(az - asA));
    len = Math.max(len, 0.1);
    const p0 = [pts.P[3 * q], pts.P[3 * q + 1], pts.P[3 * q + 2]];

@@ -4,7 +4,7 @@
  */
 import { defineNode, num, int, bool } from '../../core/define.js';
 import { T } from '../../core/types.js';
-import { toList, newGeo, tube, geoOut, atT, arc, jit, sprayCard, Y } from '../../lib/curves.js';
+import { toList, newGeo, tube, geoOut, atT, arc, jit, sprayCard, Y, treeVar } from '../../lib/curves.js';
 import { add3, nrm3, cross3, D2R } from '../../../lib/util.js';
 
 export default defineNode({
@@ -24,7 +24,8 @@ export default defineNode({
   width: num(0.5, { min: 0.05, max: 3, unit: 'm' }),
   sag: num(0.18, { min: 0, max: 0.6 }),
   rods: bool(true),
-  max: int(6000, { min: 100, max: 20000 })
+  max: int(6000, { min: 100, max: 20000 }),
+  treeVar: num(0, { min: 0, max: 1 })
  },
  outputs: { geometry: T.Geometry },
  run(i, ctx) {
@@ -32,6 +33,7 @@ export default defineNode({
   const list = toList(i.curves);
   const G = newGeo();
   let made = 0;
+  const full = treeVar(ctx.seed, i.treeVar).full;
   const rod = [];
   for (let c = 0; c < list.length; c++) {
    const b = list[c];
@@ -39,7 +41,7 @@ export default defineNode({
    const S = arc(b.pts);
    const L = S[S.length - 1];
    if (L < 0.15) continue;
-   const cnt = Math.max(3, Math.round(L * i.density * jit(r, 0.45, 1.3)));
+   const cnt = Math.max(3, Math.round(L * i.density * full * jit(r, 0.45, 1.3)));
    const n = ctx.budget.take(Math.min(cnt, i.max - made));
    for (let k = 0; k < n; k++) {
     const t = i.start + ((k + 0.5) / n) * (1 - i.start);
