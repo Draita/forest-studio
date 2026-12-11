@@ -3301,12 +3301,14 @@ function liveSync() {
 let lqWas = false,
  shadow0 = null;
 let lqAN = LQA;
+const lqHide = tFloat(0).greaterThan(1); /* a maskNode that drops every fragment */
 const lqSheen = new Map(),
  /* Live: cards (alpha-tested) get a per-pixel temporal noise threshold instead of the hard cut (shadows keep material.alphaTest), so TRAA resolves soft edges like the tracer's stochastic alpha */
  lqCards = () =>
   objs.traverse(o => {
    if (!o.isMesh) return;
    [o.material].flat().forEach(m => {
+    if (m?.userData.tslot && (m.alphaHash || m.userData.ah)) return lqSlot(m);
     if (!m || !(m.alphaTest > 0 || m.userData.at != null)) return;
     const w = lqWas ? lqAN : null;
     if (m.alphaTestNode === w) return;
@@ -3314,6 +3316,21 @@ const lqSheen = new Map(),
     m.needsUpdate = true;
    });
   }),
+ /* Live: the editor's bird motion blur is K time-slot copies dithered by alphaHash (birds.js, tslot = K * 16 + i + 1). Live's TRAA can't resolve that noise on a bird that moves every frame
+    (grainy birds), so Live draws only the middle slot, solid, and its camera pass blurs the motion */
+ lqSlot = m => {
+  const t = m.userData.tslot - 1,
+   k = t >> 4,
+   ah = !lqWas,
+   op = lqWas ? 1 : 1 / k,
+   mk = lqWas && (t & 15) !== k >> 1 ? lqHide : null;
+  m.userData.ah = true;
+  if (m.alphaHash === ah && m.opacity === op && m.maskNode === mk) return;
+  m.alphaHash = ah;
+  m.opacity = op;
+  m.maskNode = mk;
+  m.needsUpdate = true;
+ },
  lqUI = () => {
   $('mEdit').classList.toggle('on', mode === 'edit' && !lq);
   $('mLive').classList.toggle('on', mode === 'edit' && lq);
@@ -7128,9 +7145,10 @@ function lqReset() {
 }
 // one viewport: scene, then overlay (gizmo, helpers, marks) on top
 const AOP = new Map(),
- aoPipe = cam =>
-  AOP.get(cam) ??
-  AOP.set(
+ AOPL = new Map(),
+ aoPipe = (cam, lin) =>
+  (lin ? AOPL : AOP).get(cam) ??
+  (lin ? AOPL : AOP).set(
    cam,
    (() => {
     const rp = new THREE.RenderPipeline(renderer),
@@ -7146,7 +7164,8 @@ const AOP = new Map(),
     wake = performance.now() + 5000;
     const ov = scenePass(overlay, cam).getTextureNode();
     rp.outputColorTransform = false;
-    rp.outputNode = mix(renderOutput(sp.getTextureNode('output').mul(vec4(vec3(a.getTextureNode().r), 1))), renderOutput(ov, THREE.NoToneMapping), ov.a);
+    const c = sp.getTextureNode('output').mul(vec4(vec3(a.getTextureNode().r), 1));
+    rp.outputNode = lin ? mix(c, ov, ov.a) : mix(renderOutput(c), renderOutput(ov, THREE.NoToneMapping), ov.a); /* lin: linear for a pane, the output pass encodes it */
     return rp;
    })()
   ).get(cam); // GTAO: contact darkening under trees, in wells and between rocks, like the traced light
@@ -7154,6 +7173,18 @@ const AOP = new Map(),
 // into the pane rect through the normal output pass, which tone maps and encodes it once (the pipeline's own encoded output got it twice: washed white)
 const PRT = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType }),
  PQ = new THREE.QuadMesh(new THREE.MeshBasicNodeMaterial({ map: PRT.texture, depthTest: false, depthWrite: false }));
+// AO in a pane: drawn straight to the canvas, the next pane's output pass copied its own buffer over it (only the last panes showed),
+// so like Live it renders linear into PRT and PQ draws that through the same output pass as the plain panes
+function aoSub(cam, r) {
+ const z = renderer.getDrawingBufferSize(new THREE.Vector2());
+ PRT.setSize(z.x, z.y);
+ renderer.setRenderTarget(PRT);
+ aoPipe(cam, true).render();
+ renderer.setRenderTarget(null);
+ renderer.setViewport(...r);
+ renderer.setScissor(...r);
+ PQ.render(renderer);
+}
 function pass(cam, r, trc, lv) {
  if (r) {
   renderer.setViewport(...r);
@@ -7167,11 +7198,6 @@ function pass(cam, r, trc, lv) {
  if (snowMesh) snowMesh.visible = isP;
  const Q = lv && lq && mode === 'edit' && !trc && cam !== tcam,
   A = !trc && !Q && S.render.edAO && cam !== tcam && !wantCap;
- // the AO pipeline draws the whole canvas: widen the frustum so the pane rect shows the camera view (the scissor keeps the rest)
- if (A && multi()) {
-  const z = renderer.getSize(new THREE.Vector2());
-  cam.setViewOffset(r[2], r[3], -r[0], -r[1], z.x, z.y);
- }
  if (!Q) {
   scene.environmentIntensity = S.sky.intensity;
   bounce.visible = true;
@@ -7228,6 +7254,7 @@ function pass(cam, r, trc, lv) {
   }
   return out;
  }
+ if (A && multi()) return aoSub(cam, r);
  if (A) return aoPipe(cam).render();
  renderer.clearDepth();
  renderer.render(overlay, cam);
