@@ -581,6 +581,10 @@ export function buildShore(T) {
    const fv2 = sstep(0.45, 0.8, n2(u * 13 + 4, v * 13 - 2) * 0.6 + n2(u * 41, v * 41 + 6) * 0.4) * 0.45; // grey frost veils drifting over the black ice
    let c = L(L(L(L([36 + 9 * tn, 44 + 9 * tn, 50 + 8 * tn], [92, 102, 112], fv2), [150, 158, 166], bb), [200, 207, 215], dk), [44, 50, 54], rim * 0.75),
     ro = 0.1 + 0.03 * n2(u * 40, v * 40) + 0.3 * bb + 0.45 * dk + 0.25 * fv2;
+   // wear: fine wind-direction scratches (thin streaks, sparse) and rough frosted patches, so near ice is not uniformly glossy
+   const scr = sstep(0.82, 0.95, n2(wu * 9 + 3, wv * 0.9 + 1)) * sstep(-0.2, 0.4, n2(u * 7 + 2, v * 7 + 9)) * 0.35,
+    fpt = sstep(0.3, 0.7, n2(u * 11 + 21, v * 11 - 5) * 0.6 + n2(u * 37, v * 37 + 3) * 0.4) * 0.3;
+   ro += scr + fpt + 0.04 * n2(u * 150, v * 150);
    ro += (0.4 - ro) * rim;
    // drifted snow, world-space: domain-warped, wind-stretched (2:1) soft patches with ~2 m soft edges (.52 rad, as the terrain drifts); more toward the bank and with more ice; piled against slab edges
    const ru = u * cw + v * sw,

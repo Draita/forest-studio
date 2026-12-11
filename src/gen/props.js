@@ -69,7 +69,8 @@ export function reedGeo(r, col) {
  const leaf = (p0, b, L, w, up, hz, droop, cf) => { const d = new V3(Math.cos(b), 0, Math.sin(b)), m = 5, tw = (r() - .5) * 2.5, c = [];
   for (let k = 0; k <= m; k++) { const t = k / m, p = p0.clone().addScaledVector(d, L * hz * t).add(new V3(0, L * (up * t - droop * t * t), 0)); p.y = Math.max(.01, p.y); c.push(p); }
   B.rib(c, k => new V3(-d.z * Math.cos(tw * k / m), Math.sin(tw * k / m), d.x * Math.cos(tw * k / m)), k => k === m ? 0 : w * (1 - .6 * (k / m) ** 2), cf, .4); };
- const stem = (b0, h, a, snap, m) => { const ld = la + (r() - .5) * .8, ln = lean + r() * .08, kink = .5 + r() * .3, at = t => b0.clone().add(new V3((Math.cos(ld) * ln * t + Math.cos(a) * .04) * h * t, h * t, (Math.sin(ld) * ln * t + Math.sin(a) * .04) * h * t)), dn = new V3(Math.cos(a + 1) * .5, -.85, Math.sin(a + 1) * .5), c = []; let K;
+ const stem = (b0, h, a, snap, m) => { const ld = la + (r() - .5) * .8, ln = lean + r() * .08, kink = .5 + r() * .3, hq = mul((h * 1e5 | 0) ^ (la * 1e5 | 0)), bw = (hq() - .4) * .5, bd = hq() * 6.283, sg = hq() * .12, /* own stream: per-stem bow and top sag, no shared draws */
+  at = t => b0.clone().add(new V3((Math.cos(ld) * ln * t + Math.cos(a) * .04 + Math.cos(bd) * bw * t) * h * t + Math.cos(ld) * sg * h * t ** 3, h * t - sg * h * t ** 3 * .5, (Math.sin(ld) * ln * t + Math.sin(a) * .04 + Math.sin(bd) * bw * t) * h * t + Math.sin(ld) * sg * h * t ** 3)), dn = new V3(Math.cos(a + 1) * .5, -.85, Math.sin(a + 1) * .5), c = []; let K;
   for (let k = 0; k <= m; k++) { const t = k / m; if (snap && t > kink) { K ??= at(kink); const p = K.clone().addScaledVector(dn, (t - kink) * h); p.y = Math.max(.02, p.y); c.push(p); } else c.push(at(t)); } return [c, ld]; };
  const on = (c, t) => { const q = t * (c.length - 1), i = Math.min(c.length - 2, q | 0); return c[i].clone().lerp(c[i + 1], q - i); };
  if (!cat) for (let s = 0, n = few ? 1 + r() * 3 | 0 : 8 + r() * 11 | 0; s < n; s++) {
