@@ -27,7 +27,7 @@ import {
 } from 'three/tsl';
 import { diffuseColor as tDiff, normalWorld as tNW, max as tMax, dot as tDot, float as tFloat } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
-import { lqPipe, LQE, LQT, LQA } from './live/pipe.js';
+import { lqPipe, LQE, LQT, LQA, LQB, LQD } from './live/pipe.js';
 import { FXT, ambT, fogDk } from './live/froxel.js';
 import { planarSet } from './live/planar.js';
 import { ddgi } from './live/gi.js';
@@ -137,7 +137,7 @@ if (location.hash === '#dev')
   },
   lodNow: () => applyLOD(active === tcam ? pcam : active),
   lqReset: () => (lqReset(), lqMats()),
-  lqDbg: () => ({ ambT, fogDk, cardNode: n => ((lqAN = n === undefined ? LQA : n), lqCards()), FXT, fogD: FOGD.value, fogD0, LQT, LQE, giOk: lqGiOk, fog: !!scene.fogNode, env: scene.environmentIntensity, bounce: bounce.visible, gi: giObj }),
+  lqDbg: () => ({ LQD, ambT, fogDk, cardNode: n => ((lqAN = n === undefined ? LQA : n), lqCards()), FXT, fogD: FOGD.value, fogD0, LQT, LQE, LQB, giOk: lqGiOk, fog: !!scene.fogNode, env: scene.environmentIntensity, bounce: bounce.visible, gi: giObj }),
   lqPipes: c => lqPipes(c),
   lod: () => ({ lodF, lodKey, lodP, active: active.type, PR }),
   panes: P => (P && setPanes(P), structuredClone(PN))
@@ -155,7 +155,7 @@ const eff = () => (mode === 'render' ? normPanes({ s: '1', p: [{ c: 'cam', sh: '
  multi = () => PR.length > 1;
 export const live = () => mode === 'edit' && visP().some(q => q.sh === 'render'),
  traced = () => mode === 'render' || live();
-let lq = false; // Live preview quality: edit mode with the real-time SSGI / SSR / fog / TAA pipeline (S.render.lq)
+export let lq = false; // Live preview quality: edit mode with the real-time SSGI / SSR / fog / TAA pipeline (S.render.lq)
 export let wake = 0,
  active = ecam,
  mode = 'edit',
@@ -778,10 +778,11 @@ export const BARK = {},
 // ---------- distance LOD ----------
 // geometry simplified with meshoptimizer (cached per geometry+ratio); each instanced geometry gets 3 InstancedMeshes (full/30%/8%) and applyLOD rebuckets its instance matrices by camera distance
 await MeshoptSimplifier.ready;
+export const LQLOD = { k: 2 }; /* Live LOD distance scale (console: fs.LQLOD) */
 function lodRec(L, cp) {
  // R: the trace keeps full geometry, but twig cards past ~40 m (L.tb) go on a prefiltered-alpha twin (blurMat). V: editor raster may drop whole trees to voxel stand-ins (level 3) far out
  const fc = lodFC ?? S.cam.focal / 35, // zoom of the camera actually viewing (the editor camera is a 50° lens, not the render focal)
-  f = fc * (L.k ?? 1),
+  f = fc * (L.k ?? 1) * (lq ? LQLOD.k : 1), // Live keeps full trees further: the tracer never simplifies them, and at 110 m+ the simplified crowns read as bare skeletons next to its render
   R = L.k && mode === 'render',
   V = cp && L.vox && mode === 'edit' && !live() && !multi() && active !== tcam,
   D = [(30 * f) ** 2, (110 * f) ** 2, V ? (240 * f) ** 2 : Infinity], // high and sky views see the whole stand past 80 m: simplified crowns and voxels read as grey fuzz there
@@ -932,7 +933,7 @@ function lodTick(t) {
  if (t - lodAt < 200) return;
  const c = active === tcam ? pcam : active,
   p = c.getWorldPosition(lodV);
- const k = active.id + '' + multi() + mode + live();
+ const k = active.id + '' + multi() + mode + live() + lq;
  if (k === lodKey && lodP && p.distanceTo(lodP) < 2 && c.getWorldDirection(lodS.center).dot(lodQ) > 0.985) return;
  lodKey = k;
  lodAt = t;
@@ -3307,6 +3308,12 @@ const lqSheen = new Map(),
   snowMat.emissiveNode = sssN;
   if (lqWas && S.render.lq.sparkle) applySnowSparkle(snowMat, { sunDir: sunU, strength: 1.2 });
   snowMat.needsUpdate = true;
+  /* branch snow (TSNOW) is a clone made at tree build: it follows snowMat's Live nodes like the terrain, else the clumps on the crowns missed the sparkle and read dimmer than the ground */
+  if (TSNOW) {
+   TSNOW.roughnessNode = snowMat.roughnessNode;
+   TSNOW.emissiveNode = snowMat.emissiveNode;
+   TSNOW.needsUpdate = true;
+  }
   objs.traverse(o => {
    const m = o.isMesh && o.material;
    if (!m?.isMeshPhysicalMaterial) return;
@@ -3407,6 +3414,7 @@ function lqSync() {
  scene.traverse(o => o.material && [o.material].flat().forEach(m => (m.needsUpdate = true)));
  lqMats();
  lqCards();
+ applyArt(); /* Live shows the art grade like Render: the look is part of the final image */
  if (!on) {
   lqReset();
   scene.environmentIntensity = S.sky.intensity;
@@ -4436,7 +4444,7 @@ export const dup = o => {
  r.onFinishChange(applyRender);
  const lg = gui.addFolder('Live quality');
  const LQG = new Proxy({}, { get: (_, k) => S.render.lq[k], set: (_, k, v) => ((S.render.lq[k] = v), true) }); /* S.render.lq is replaced on load: bind through S */
- for (const [k, n] of [['ssgi', 'Global illumination + AO'], ['ssr', 'Reflections (water, ice)'], ['planar', 'Planar water reflections'],['vol', 'Volumetric fog + sun shafts'], ['bloom', 'Bloom'], ['sparkle', 'Snow sparkle'], ['gi', 'Probe GI (DDGI + screen probes)'], ['froxel', 'Froxel fog'], ['dof', 'Depth of field + motion blur'], ['sharpen', 'Sharpen']])
+ for (const [k, n] of [['ssgi', 'Global illumination + AO'], ['ssr', 'Reflections (water, ice)'], ['planar', 'Planar water reflections'],['vol', 'Volumetric fog + sun shafts'], ['bloom', 'Bloom'], ['sparkle', 'Snow sparkle'], ['gi', 'Probe GI (DDGI + screen probes)'], ['froxel', 'Froxel fog'], ['dof', 'Depth of field + motion blur'], ['sharpen', 'Sharpen'], ['contact', 'Contact shadows'], ['fogblur', 'Fog blur (multiple scattering)']])
   lg.add(LQG, k).name(n).onChange(() => (lqReset(), lqMats()));
  lg.add(LQG, 'scale', ...LIM.render.lq.scale, 0.25).name('Resolution ×').onChange(lqReset);
  lg.close();
@@ -4624,6 +4632,11 @@ if (window.fs)
   applyState: (...a) => (hooks.shown?.(), applyState(...a)),
   growForest: (...a) => (hooks.shown?.(), growForest(...a)),
   setMode: (...a) => setMode(...a),
+  setLq: on => setLq(on),
+  LQLOD,
+  setView: v => setView(v),
+  layout: () => layout(),
+  pass: () => ((wake = performance.now()), pass(pcam)),
   ptScene: () => ptScene(),
   grab: () => new Promise(r => (wantCap = c => c.toBlob(r, 'image/png'))),
   snapNow: () => new Promise(r => compose(canvas, true).toBlob(r, 'image/png')),
@@ -7001,7 +7014,7 @@ const LQP = new Map(),
   }
   return LQP.get(cam) ?? ((p => ((p.key = key), LQP.set(cam, p), p))(lqPipeNew(cam)));
  },
- lqPipeNew = cam => lqPipe({ renderer, scene, overlay, cam, sun, isCam: cam === pcam, gi: S.render.lq.gi !== false ? lqGi() : null, giReady: () => lqGiOk, sky: LQSKY, q: { gi: true, froxel: true, dof: true, sharpen: true, ...S.render.lq, scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)) } });
+ lqPipeNew = cam => lqPipe({ renderer, scene, overlay, cam, sun, isCam: cam === pcam, gi: S.render.lq.gi !== false ? lqGi() : null, giReady: () => lqGiOk, sky: LQSKY, q: { gi: true, froxel: true, dof: true, sharpen: true, contact: true, fogblur: true, ...S.render.lq, scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)) } });
 function lqReset() {
  lqFog();
  if (lqWas && S.render.lq.gi !== false && !lqGiOk) dirty('scene');
@@ -7097,6 +7110,7 @@ function pass(cam, r, trc, lv) {
    renderer.setRenderTarget(PRT);
   }
   const out = lp.render(); /* export after the Live pipeline has drawn, so the file is what Live shows */
+  grainTick(performance.now());
   if (sub) {
    renderer.setRenderTarget(null);
    renderer.setViewport(...r);
