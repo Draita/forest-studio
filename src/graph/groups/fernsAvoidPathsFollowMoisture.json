@@ -1,0 +1,331 @@
+{
+ "version": 1,
+ "seed": 1,
+ "nodes": [
+  {
+   "id": "align",
+   "type": "scatter.align",
+   "v": 1,
+   "params": {
+    "normal": "surface",
+    "blend": 0.5,
+    "yaw": "random",
+    "tilt": 5
+   },
+   "pos": [
+    1300,
+    0
+   ]
+  },
+  {
+   "id": "allowed",
+   "type": "field.math",
+   "v": 1,
+   "params": {
+    "op": "mul",
+    "k": 0
+   },
+   "pos": [
+    780,
+    0
+   ]
+  },
+  {
+   "id": "fern",
+   "type": "scatter.instanceOnPoints",
+   "v": 1,
+   "params": {
+    "asset": {
+     "ref": "asset:fern",
+     "params": {}
+    },
+    "scaleMin": 0.7,
+    "scaleMax": 1.4,
+    "variants": 3
+   },
+   "pos": [
+    1560,
+    0
+   ]
+  },
+  {
+   "id": "ferns",
+   "type": "scatter.scatterOnField",
+   "v": 1,
+   "params": {
+    "count": 600,
+    "minDist": 0.6,
+    "thin": true,
+    "oversample": 3,
+    "keep": 2.5,
+    "cell": 0,
+    "lmax": 0,
+    "minCell": 0.1,
+    "tolerance": 0.015,
+    "seed": 0
+   },
+   "pos": [
+    1040,
+    0
+   ]
+  },
+  {
+   "id": "moisture",
+   "type": "field.remap",
+   "v": 1,
+   "params": {
+    "inMin": 0.3,
+    "inMax": 0.7,
+    "outMin": 0,
+    "outMax": 1,
+    "clamp": true,
+    "curve": {
+     "pts": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ]
+    }
+   },
+   "pos": [
+    260,
+    0
+   ]
+  },
+  {
+   "id": "offPath",
+   "type": "field.remap",
+   "v": 1,
+   "params": {
+    "inMin": 1.5,
+    "inMax": 5,
+    "outMin": 0,
+    "outMax": 1,
+    "clamp": true,
+    "curve": {
+     "pts": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ]
+    }
+   },
+   "pos": [
+    520,
+    150
+   ]
+  },
+  {
+   "id": "pathDist",
+   "type": "field.distanceTo",
+   "v": 1,
+   "params": {
+    "maxDist": 8,
+    "subtractRadius": false,
+    "size": 100,
+    "res": 32
+   },
+   "pos": [
+    260,
+    150
+   ]
+  },
+  {
+   "id": "paths",
+   "type": "ground.tracks",
+   "v": 1,
+   "params": {
+    "count": 3,
+    "length": 70,
+    "step": 2,
+    "wander": 0.3,
+    "width": 1.2,
+    "area": 80
+   },
+   "pos": [
+    0,
+    150
+   ]
+  },
+  {
+   "id": "wet",
+   "type": "field.noise",
+   "v": 1,
+   "params": {
+    "size": 100,
+    "res": 100,
+    "scale": 18,
+    "octaves": 3,
+    "gain": 0.5
+   },
+   "pos": [
+    0,
+    0
+   ]
+  }
+ ],
+ "links": [
+  {
+   "from": [
+    "ferns",
+    "points"
+   ],
+   "to": [
+    "align",
+    "points"
+   ]
+  },
+  {
+   "from": [
+    "moisture",
+    "field"
+   ],
+   "to": [
+    "allowed",
+    "a"
+   ]
+  },
+  {
+   "from": [
+    "offPath",
+    "field"
+   ],
+   "to": [
+    "allowed",
+    "b"
+   ]
+  },
+  {
+   "from": [
+    "align",
+    "points"
+   ],
+   "to": [
+    "fern",
+    "points"
+   ]
+  },
+  {
+   "from": [
+    "allowed",
+    "field"
+   ],
+   "to": [
+    "ferns",
+    "density"
+   ]
+  },
+  {
+   "from": [
+    "wet",
+    "field"
+   ],
+   "to": [
+    "moisture",
+    "field"
+   ]
+  },
+  {
+   "from": [
+    "pathDist",
+    "dist"
+   ],
+   "to": [
+    "offPath",
+    "field"
+   ]
+  },
+  {
+   "from": [
+    "paths",
+    "curves"
+   ],
+   "to": [
+    "pathDist",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "moisture",
+    "field"
+   ],
+   "to": [
+    "pathDist",
+    "like"
+   ]
+  }
+ ],
+ "groups": {},
+ "exposed": [
+  {
+   "node": "ferns",
+   "param": "count",
+   "label": "Fern count"
+  },
+  {
+   "node": "moisture",
+   "param": "inMin",
+   "label": "Dry cut-off"
+  },
+  {
+   "node": "offPath",
+   "param": "inMax",
+   "label": "Path clearance"
+  },
+  {
+   "node": "paths",
+   "param": "count",
+   "label": "Paths"
+  }
+ ],
+ "meta": {
+  "name": "fernsAvoidPathsFollowMoisture",
+  "title": "Ferns avoid paths, follow moisture",
+  "domain": "foliage",
+  "inputs": {
+   "height": [
+    [
+     "ferns",
+     "height"
+    ],
+    [
+     "align",
+     "height"
+    ],
+    [
+     "paths",
+     "height"
+    ]
+   ]
+  },
+  "outputs": {
+   "points": [
+    "fern",
+    "points"
+   ],
+   "paths": [
+    "paths",
+    "curves"
+   ],
+   "moisture": [
+    "moisture",
+    "field"
+   ],
+   "allowed": [
+    "allowed",
+    "field"
+   ]
+  }
+ }
+}
