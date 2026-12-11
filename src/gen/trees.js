@@ -502,7 +502,7 @@ let DLT; export const dryLeafTex = () => DLT ??= (() => { // 2x2 atlas of curled
 })();
 // procedural oak / ash bark: one tileable height field (a torus in 4D simplex noise, so it wraps around the trunk and along the tile) feeds the albedo, the normal map and the trunk displacement.
 // Warped ridged octaves, stretched along the trunk, give deep furrows (oak) or sheared diamond fissured plates (ash); the tile is 3 girths tall so it never reads as a repeat
-const BP = { Oak: { f: 1, sh: 0, c0: [46, 40, 36], c1: [104, 92, 82] }, Ash: { f: 1.35, sh: 2, c0: [52, 48, 44], c1: [118, 111, 102] } };
+const BP = { Oak: { f: 1, sh: 0, lo: .22, hi: .9, c0: [46, 40, 36], c1: [104, 92, 82] }, Ash: { f: 1.35, sh: 2, lo: .15, hi: .88, c0: [52, 48, 44], c1: [118, 111, 102] } };
 const BW = 512;
 const BH = 1536;
 const OCT = [[.55, .3, 1], [1.2, .55, .55], [2.6, 1, .3], [5.5, 2, .16]];
@@ -526,7 +526,7 @@ const barkH = (sp, u, v, no = 4) => {
   s += w * e ** 3;
   t += w;
  }
- return Math.min(1, Math.max(0, (s / t - .08) / .35));
+ return Math.min(1, Math.max(0, (s / t - q.lo) / (q.hi - q.lo))); // lo..hi = the 2nd..98th percentile of the raw ridged sum, so the height spans 0..1 (the old fixed .08/.35 clamped 87% of it to 1: a flat plateau)
 };
 const BTX = {};
 const BA = { Oak: .045, Ash: .03 }; // furrow depth (m) the trunk silhouette carries, capped by the limb radius
