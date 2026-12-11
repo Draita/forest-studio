@@ -1,5 +1,5 @@
 import { provide } from './home.js'; /* first, so the home screen is drawn before the engine's own top-level awaits start */
-import { cvs, mk } from './lib/dom.js';
+import { cvs, lsArr, mk } from './lib/dom.js';
 import { mount } from 'svelte';
 import { ui } from './ui/bridge.svelte.js';
 import Shots from './ui/Shots.svelte';
@@ -106,9 +106,9 @@ import { wireGraph } from './graph/ui/wire.js';
 import { makeBuildingSpec } from './graph/lib/buildingPipeline.js';
 import { buildingMesh } from './gen/buildings.js';
 import { STYLE_IDS } from './graph/nodes/building/styles/index.js';
-import './graph/nodes/building/roofs/index.js';
-import { SKSP, smooth as skSm } from './gen/sketchtree.js';
-import { tdCard, tdClose, tdForget, tdSp, tdG, tdBuild, tdPanel } from './ui/treeDraw.js';
+import { ROOF_TYPES } from './graph/nodes/building/roofs/index.js';
+import { SKPRE, SKSP, smooth as skSm } from './gen/sketchtree.js';
+import { tdCard, tdClose, tdForget, tdSp, tdG, tdP, tdBuild, tdPanel } from './ui/treeDraw.js';
 import { disposeTree } from './graph/sinks/tree.js';
 
 export const SKT = { pr: '', sp: 'Oak', gn: 1, fu: 1, tw: 1.3, snow: 0.5, seed: 7 };
