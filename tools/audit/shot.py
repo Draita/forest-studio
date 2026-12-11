@@ -17,22 +17,70 @@ a.add_argument('--show', action='store_true')
 a.add_argument('--no-open', action='store_true')
 EDGE = next((p for p in [r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', r'C:\Program Files\Microsoft\Edge\Application\msedge.exe', shutil.which('msedge') or ''] if p and os.path.exists(p)), None)
 o = a.parse_args()
+
+
+def job():
+    """A Windows job that kills every process started through spawn() (vite, sink, Edge and its GPU tree) when this script ends, even on a crash or kill."""
+    if os.name != 'nt':
+        return None
+    import ctypes
+    from ctypes import wintypes as w
+    k = ctypes.WinDLL('kernel32', use_last_error=True)
+    k.CreateJobObjectW.restype = w.HANDLE
+    k.GetCurrentProcess.restype = w.HANDLE
+    k.SetInformationJobObject.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD]
+    k.AssignProcessToJobObject.argtypes = [w.HANDLE, w.HANDLE]
+    class Basic(ctypes.Structure):
+        _fields_ = [('a', ctypes.c_int64), ('b', ctypes.c_int64), ('LimitFlags', w.DWORD), ('c', ctypes.c_size_t), ('d', ctypes.c_size_t), ('e', w.DWORD), ('f', ctypes.c_size_t), ('g', w.DWORD), ('h', w.DWORD)]
+    class Ext(ctypes.Structure):
+        _fields_ = [('Basic', Basic), ('io', ctypes.c_uint64 * 6), ('m', ctypes.c_size_t * 4)]
+    h = k.CreateJobObjectW(None, None)
+    info = Ext()
+    info.Basic.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    k.SetInformationJobObject(h, 9, ctypes.byref(info), ctypes.sizeof(info))  # 9 = JobObjectExtendedLimitInformation
+    return k, h  # the handle stays open for the life of this process
+
+
+JOB = job()
+
+
+def spawn(cmd, **kw):
+    """Start suspended, put it in the job, then resume, so its children are born inside the job.
+    Children of this script itself are not enough: the Store Python runs in a job with silent breakaway."""
+    if not JOB:
+        return subprocess.Popen(cmd, **kw)
+    import ctypes
+    p = subprocess.Popen(cmd, creationflags=0x4, **kw)  # CREATE_SUSPENDED
+    JOB[0].AssignProcessToJobObject(JOB[1], int(p._handle))
+    ctypes.WinDLL('ntdll').NtResumeProcess(ctypes.c_void_p(int(p._handle)))
+    return p
+
+
+def sweep():
+    """Kill headless Edge trees left by earlier runs (throwaway fs-shot- profiles)."""
+    if os.name != 'nt':
+        return
+    q = "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | ? { $_.CommandLine -match 'fs-shot-' -and $_.CommandLine -notmatch '--type=' } | % { taskkill /PID $_.ProcessId /T /F | Out-Null }"
+    subprocess.run(['powershell', '-NoProfile', '-Command', q], capture_output=True)
+
+
+sweep()
 out = os.path.abspath(o.out)
 done = os.path.join(out, 'shots', '_done.txt')
 if os.path.exists(done):
     os.remove(done)
-sink = subprocess.Popen([sys.executable, os.path.join(ROOT, 'tools', 'audit', 'server.py'), out, '8793'], stderr=subprocess.DEVNULL)
-vite = subprocess.Popen(['node', os.path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), '--port', str(o.port), '--strictPort'], cwd=ROOT, stdout=subprocess.DEVNULL)
+sink = spawn([sys.executable, os.path.join(ROOT, 'tools', 'audit', 'server.py'), out, '8793'], stderr=subprocess.DEVNULL)
+vite = spawn(['node', os.path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), '--port', str(o.port), '--strictPort'], cwd=ROOT, stdout=subprocess.DEVNULL)
+prof = tempfile.mkdtemp(prefix='fs-shot-')
+browser = None
 try:
     time.sleep(3)
     url = f'http://localhost:{o.port}/tools/audit/shot.html?' + urllib.parse.urlencode({'round': o.round, 'parts': '|'.join(o.scenes), 'spp': o.spp} if o.round else {'scene': '|'.join(o.scenes or ['Fog Grove']), 'spp': o.spp})
     print(url, flush=True)
-    prof = tempfile.mkdtemp(prefix='fs-shot-')
-    browser = None
     if o.show or (not o.no_open and not EDGE):
         webbrowser.open(url)
     elif not o.no_open:
-        browser = subprocess.Popen([EDGE, '--headless=new', '--enable-unsafe-webgpu', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--no-first-run', '--window-size=1300,1000', '--user-data-dir=' + prof, url], stderr=subprocess.DEVNULL)
+        browser = spawn([EDGE, '--headless=new', '--enable-unsafe-webgpu', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--no-first-run', '--window-size=1300,1000', '--user-data-dir=' + prof, url], stderr=subprocess.DEVNULL)
     t = time.time()
     while not os.path.exists(done) and time.time() - t < 3 * 3600:
         time.sleep(1)
@@ -41,6 +89,6 @@ finally:
     if browser:
         subprocess.run(['taskkill', '/PID', str(browser.pid), '/T', '/F'], capture_output=True)  # terminate() leaves Edge's child tree holding VRAM
         time.sleep(1)
-    shutil.rmtree(prof, ignore_errors=True)
     vite.terminate()
     sink.terminate()
+    shutil.rmtree(prof, ignore_errors=True)
