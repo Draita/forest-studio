@@ -56,11 +56,11 @@ def spawn(cmd, **kw):
     return p
 
 
-def sweep():
-    """Kill headless Edge trees left by earlier runs (throwaway fs-shot- profiles)."""
+def sweep(tag='fs-shot-'):
+    """Kill every Edge process on a throwaway profile: Edge hands the page off to a new process, so the launcher PID's tree is not enough."""
     if os.name != 'nt':
         return
-    q = "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | ? { $_.CommandLine -match 'fs-shot-' -and $_.CommandLine -notmatch '--type=' } | % { taskkill /PID $_.ProcessId /T /F | Out-Null }"
+    q = "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | ? { $_.CommandLine -match '" + tag + "' } | Stop-Process -Id { $_.ProcessId } -Force -ErrorAction SilentlyContinue"
     subprocess.run(['powershell', '-NoProfile', '-Command', q], capture_output=True)
 
 
@@ -87,8 +87,7 @@ try:
     print(open(done).read() if os.path.exists(done) else 'timed out', '\n->', os.path.join(out, 'shots'))
 finally:
     if browser:
-        subprocess.run(['taskkill', '/PID', str(browser.pid), '/T', '/F'], capture_output=True)  # terminate() leaves Edge's child tree holding VRAM
-        time.sleep(1)
+        sweep(os.path.basename(prof))  # this run's profile only; the job also kills it if we die first
     vite.terminate()
     sink.terminate()
     shutil.rmtree(prof, ignore_errors=True)
