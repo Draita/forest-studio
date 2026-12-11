@@ -26,7 +26,7 @@ import {
 } from 'three/tsl';
 import { diffuseColor as tDiff, normalWorld as tNW, max as tMax, dot as tDot, float as tFloat } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
-import { lqPipe, LQE, LQT, LQA, LQB } from './live/pipe.js';
+import { lqPipe, LQE, LQT, LQA, LQB, LQD } from './live/pipe.js';
 import { FXT, ambT, fogDk } from './live/froxel.js';
 import { planarSet } from './live/planar.js';
 import { ddgi } from './live/gi.js';
@@ -135,7 +135,7 @@ if (location.hash === '#dev')
   },
   lodNow: () => applyLOD(active === tcam ? pcam : active),
   lqReset: () => (lqReset(), lqMats()),
-  lqDbg: () => ({ ambT, fogDk, cardNode: n => ((lqAN = n === undefined ? LQA : n), lqCards()), FXT, fogD: FOGD.value, fogD0, LQT, LQE, LQB, giOk: lqGiOk, fog: !!scene.fogNode, env: scene.environmentIntensity, bounce: bounce.visible, gi: giObj }),
+  lqDbg: () => ({ LQD, ambT, fogDk, cardNode: n => ((lqAN = n === undefined ? LQA : n), lqCards()), FXT, fogD: FOGD.value, fogD0, LQT, LQE, LQB, giOk: lqGiOk, fog: !!scene.fogNode, env: scene.environmentIntensity, bounce: bounce.visible, gi: giObj }),
   lqPipes: c => lqPipes(c),
   lod: () => ({ lodF, lodKey, lodP, active: active.type, VP })
  }; // inspection hook for close-up checks

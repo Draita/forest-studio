@@ -19,7 +19,9 @@ import { S } from '../state.js';
 /* Live fog handles (console: fs.lqDbg().FXT). k = 1 is the two-stream law itself: the old 8x dimmed the fog below the snow it hides, so every horizon and far ridge showed as a line (the tracer has none).
  a = .75: the ambient in-scatter took the full sky radiance from every direction; under an overcast layer the lower half is snow (albedo ~.8) and the sky's horizon is darker than its zenith, so the mean is about 3/4 of it (matches the tracer within ~5/255 on Fog Grove and Hill Line).
  kc / L: extra dimming of the analytic fog colour and a global fog light scale, both neutral; s: sun in-scatter scale; sky: sky pixels fogged too */
-export const FXT = { k: 1, kc: 1, d: 1, a: 0.75, s: 1, sky: 1, L: 1, air: 3 };
+export const FXT = { k: 1, kc: 1, d: 1, a: 0.75, s: 1, sky: 1, L: 1, air: 3, ac: 0.75 };
+/* the sky ambient's share: a under fog (an overcast layer: snow below, the horizon darker than the zenith), ac in clear air (fog off: a clear sky brightens toward the horizon, so the haze along low rays takes more of it) */
+export const fxA = () => (S.fog.on ? FXT.a : FXT.ac);
 /* the tracer's fog slab is thinner than the editor haze when valley pockets are on (fog.js applyFog: slab 0.5 vs editor 0.65 of the full density; the pockets add the rest locally), so Live scales the editor's extinction by the same ratio */
 export const fogDk = () => ((S.fog.on && S.fog.pockets ? 0.5 / 0.65 : 1) * FXT.d);
 export const tauAbove = (y, d, k, b0, top) => (d * (Math.exp(-k * (Math.min(Math.max(y, b0), top) - b0)) - Math.exp(-k * (top - b0)))) / Math.max(k, 1e-4);
@@ -179,7 +181,7 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
     ftop.value = FTOP.value;
     fkk.value = FKK.value;
     ambK.value = 0.75 * (1 - S.fog.aniso) * FXT.k;
-    ambS.value = FXT.a;
+    ambS.value = fxA();
     fogS.value.copy(fogA.value).multiplyScalar(S.sky.intensity * 0.8 * Math.min(1, S.fog.glow * 1.4));
     sunS.value = FXT.s;
     const V = fogVols(MAXV, fr.setFromProjectionMatrix(vpM.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse))); /* only the volumes in view: the grid's loop walks every one per froxel */
