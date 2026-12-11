@@ -56,16 +56,21 @@ import { bld, grassGeo, moundGeo, propGeo, PROPS, propC, propMake } from './gen/
 import { floorRules } from './gen/floor.js';
 import { PRESETS, REAL, TWIG, needleTex, coneTex, treeGeo, treeCache, SCAN, SCANA, RY, HGT, scanBark, dryLeafTex } from './gen/trees.js';
 import { inspire } from './inspire.js';
+// u:people
 import { SCENES } from './scenes.js';
 import { SKY } from './gen/moods.js';
+// u:snowmat
 import { gz } from './lib/gz.js';
 import { dng } from './lib/dng.js';
+// u:nature
 import { forest, forestTerrain } from './gen/forest.js';
 import { cardRime } from './gen/frost.js';
+// u:brushes
 import { buildBirds, BIRDS_P, SPECIES, loadCrow, flockAt } from './gen/birds.js';
 loadCrow().catch(() => {}); /* fetch + parse the baked crow at boot, so a flock placed later is not a still procedural stand-in until it arrives */
 import { WIND } from './gen/trees.js';
 import { loadBark } from './gen/barkrelief.js';
+// u:barktex
 import { lodC } from './gen/lod.js';
 import { litterAtlas } from './gen/life.js';
 import { undo, commit, realism, resetHist, hovS, undoPane } from './history.js';
