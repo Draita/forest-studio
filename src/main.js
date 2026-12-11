@@ -3250,6 +3250,24 @@ function ensurePT() {
  pt.setBVHWorker(GenerateMeshBVHWorker);
  /* forest-studio: a GPU validation error while tracing (an oversized texture, a bad bind group) used to leave "compiling…" up forever with only console noise */
  renderer.backend.device.addEventListener('uncapturederror', e => gpuErr++ || fail('The path tracer hit a GPU error: ' + e.error.message.slice(0, 300) + ' Try fewer trees.'));
+ /* the tracer reads every mesh's material, hidden ones too (they stay in its BVH behind a visible flag). A raster fog volume (FogVolumeNodeMaterial: screen depth and uv) can't build in a compute kernel, and the
+    pockets rebuilt during an async setScene, or the editor's material updates, left theirs on: the Live GI kernel bound one depth texture per pocket, 61 sampled textures over the 48 limit, and failed on fragCoord.
+    Every object's tracer material (userData.trace, fog.js) is on while the tracer reads them, the raster one back after */
+ const sm = pt._shadingModel;
+ const um = sm.updateMaterials.bind(sm);
+ sm.updateMaterials = (root, r) => {
+  const sw = [];
+  root.traverse(o => {
+   if (!o.userData.trace || o.material === o.userData.trace) return;
+   sw.push([o, o.material]);
+   o.material = o.userData.trace;
+  });
+  try {
+   return um(root, r);
+  } finally {
+   sw.forEach(([o, m]) => (o.material = m));
+  }
+ };
  pt.dynamicLowRes = true;
  pt.minSamples = 1;
  pt.maxTransparentBounces = 48;
