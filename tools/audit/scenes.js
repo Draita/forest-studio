@@ -57,7 +57,7 @@ export const PARTS = {
    ['group', { variant: 'Parent and child walking', tone: 0.95 }, [0, 0, -6], Math.PI],
    ['trail', { length: 10, walkers: 2, wander: 0.15 }, [0, 0, -4], 0]
   ],
-  views: V([0.4, 1.4, -3.4, 0, 1.1, -6], [0, 1.6, 2, 0, 0.9, -6], [0, 3, 34, 0, 1, -6])
+  views: V([1.5, 1.6, 0, 0, 1, -6], [0, 1.6, 6, 0, 0.9, -6], [0, 3, 34, 0, 1, -6]) // from round 3 people are judged from a distance only (6 m, 12 m, 40 m)
  },
  props: {
   s: S({}),
