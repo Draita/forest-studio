@@ -86,12 +86,12 @@ export function reedGeo(r, col) {
 // Worley F1 displacement at a coarse and a fine scale (their two voronoi DISPLACE passes) chips the faces, F2-F1 grooves crack them; crease-angle normals keep ridges sharp (their SHARP remesh + bevel).
 // Albedo comes from the scanned map: vertex colour is only a multiplier (tint × cavity × damp base × lichen). Snow is a separate cap shell on up-facing parts in userData.snow (null without snow)
 export function rockGeo(r, col, snow, o = {}) { // o.sink = [lo, hi] share of the height below ground (default .15-.3); o.cut = n extra flat fracture planes slicing the block (default 0)
- const n3 = createNoise3D(r), V3 = THREE.Vector3, v = new V3(), sd = r() * 1e6 | 0, S = .3;
+ const n3 = createNoise3D(r), V3 = THREE.Vector3, v = new V3(), sd = r() * 1e6 | 0, S = .3, BV = .1, rq = mul(sd + 9); /* rq: own stream, so the new shape variety leaves the shared draws alone */
  // convex polytope: 16-23 random support planes of a random point cloud; ext(d, c) = where a ray from the origin along d leaves the body (0 if it misses)
  const hull = (sc, c) => { const P = [...Array(32)].map(() => new V3(r() * 2 - 1, r() * 2 - 1, r() * 2 - 1).multiply(sc)), m = P.reduce((a, q) => a.add(q), new V3()).divideScalar(32); P.forEach(q => q.sub(m));
   return { c, P: P.map(q => q.clone().add(c)), H: [...Array(13 + r() * 7 | 0)].map(() => { const n = new V3(r() * 2 - 1, r() * 2 - 1, r() * 2 - 1).normalize(); return [n, Math.max(...P.map(q => q.dot(n))) + n.dot(c)]; }) }; };
  // ext is clamped to the point cloud's own support along d: a direction few planes face left the polytope open there (a thin spike shooting out of the rock and its snow cap)
- const ext = ({ H, P }, d) => { let lo = 0, hi = 1e9, e = 0; for (const [n, o] of H) { const k = n.dot(d); if (Math.abs(k) < 1e-6) { if (o < 0) return 0; } else if (k > 0) { hi = Math.min(hi, o / k); e += Math.exp(-o / k / .055); } else lo = Math.max(lo, o / k); } const sp = Math.max(...P.map(q => q.dot(d))); return hi > lo && sp > 0 ? Math.min(-.055 * Math.log(e), sp * 1.1) : 0; }; // soft min = bevelled ridges (.055: worn arrises, .07 read as rubbery)
+ const ext = ({ H, P }, d) => { let lo = 0, hi = 1e9, e = 0; for (const [n, o] of H) { const k = n.dot(d); if (Math.abs(k) < 1e-6) { if (o < 0) return 0; } else if (k > 0) { hi = Math.min(hi, o / k); e += Math.exp(-o / k / BV); } else lo = Math.max(lo, o / k); } const sp = Math.max(...P.map(q => q.dot(d))); return hi > lo && sp > 0 ? Math.min(-BV * Math.log(e), sp * 1.1) : 0; }; /* soft min = bevelled ridges (BV .1: sub-rounded glacial erratic; .055 was razor edged) */
  const A = hull(new V3(1, 1, 1), new V3()), B = r() < .4 ? hull(new V3(.45 + r() * .25, .4 + r() * .2, .45 + r() * .25), new V3((r() - .5) * .5, .5 + r() * .2, (r() - .5) * .5)) : null;
  for (let q = 0; q < (o.cut | 0); q++) A.H.push([new V3(r() * 2 - 1, r() * 1.2 - .4, r() * 2 - 1).normalize(), .4 + r() * .3]); // split along a crack: a big flat face
  const SC = [...Array(2 + r() * 3 | 0)].map(() => [new V3(r() * 2 - 1, r() * 1.4 - .5, r() * 2 - 1).normalize(), .72 + r() * .18, .04 + r() * .05]); // 2-4 shallow conchoidal flake scars: dished bites out of the ridges, so the outline is not a smooth pebble
@@ -99,13 +99,16 @@ export function rockGeo(r, col, snow, o = {}) { // o.sink = [lo, hi] share of th
  const wor = (x, y, z) => { const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z); let f1 = 9, f2 = 9; for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let e = -1; e < 2; e++) { const i = X + a, j = Y + b, k = Z + e, q = Math.hypot(i + hs(i, j, k, 0) - x, j + hs(i, j, k, 1) - y, k + hs(i, j, k, 2) - z); if (q < f1) { f2 = f1; f1 = q; } else if (q < f2) f2 = q; } return [f1, f2]; };
  // chunky, not a pancake: squash y .8-1.1; sh leans the upper half over one side (an overhang), uc pinches the foot in a little
  const sq = new V3(.85 + r() * .35, .8 + r() * .3, .85 + r() * .35), sh = new V3(r() - .5, 0, r() - .5).multiplyScalar(.35), uc = r() * .08, wc = 2.5 + r() * 2, cr = r() * 9, g = mergeVertices(new THREE.IcosahedronGeometry(1, 10).deleteAttribute('uv').deleteAttribute('normal')), p = g.attributes.position, n = p.count, F = new Float32Array(n), D = [], RA = new Float32Array(n);
- for (let i = 0; i < n; i++) { const d = v.fromBufferAttribute(p, i).normalize().clone(), ra = ext(A, d), rb = B ? ext(B, d) : 0; D.push(d); RA[i] = (rb ? .055 * Math.log(Math.exp(ra / .055) + Math.exp(rb / .055)) : ra) * (1 - SC.reduce((a, [Dn, c, e]) => a + e * sstep(c, c + .2, d.dot(Dn)), 0)); }
- // the radius relaxed over the mesh (3 passes): polytope corners and knife ridges wear round, the big facets stay
- for (let it = 0, E = g.index.array; it < 3; it++) {
+ if (rq() < .35) sq.y *= .55 + rq() * .25; /* some rocks lie flattened */
+ for (let i = 0; i < n; i++) { const d = v.fromBufferAttribute(p, i).normalize().clone(), ra = ext(A, d), rb = B ? ext(B, d) : 0; D.push(d); RA[i] = (rb ? BV * Math.log(Math.exp(ra / BV) + Math.exp(rb / BV)) : ra) * (1 - SC.reduce((a, [Dn, c, e]) => a + e * sstep(c, c + .2, d.dot(Dn)), 0)); }
+ // the radius relaxed over the mesh (6 passes): polytope corners and knife ridges wear round, the big facets stay
+ for (let it = 0, E = g.index.array; it < 6; it++) {
   const A = Float32Array.from(RA), W = new Float32Array(n).fill(1);
   for (let f = 0; f < E.length; f += 3) for (let k = 0; k < 3; k++) { const a = E[f + k], b = E[f + (k + 1) % 3]; A[a] += RA[b]; A[b] += RA[a]; W[a]++; W[b]++; }
   for (let i = 0; i < n; i++) RA[i] = A[i] / W[i];
  }
+ const rm = RA.reduce((a, x) => a + x, 0) / n;
+ for (let i = 0; i < n; i++) RA[i] += (rm - RA[i]) * .22; /* smoother large-scale form: pulled toward the mean radius, so fins and wedges fatten */
  for (let i = 0; i < n; i++) { const d = D[i], rad = RA[i], [f1, f2] = wor(d.x * wc * rad, d.y * wc * rad, d.z * wc * rad), [h1] = wor(d.x * 11 + 50, d.y * 11, d.z * 11);
   const crack = sstep(.09, 0, f2 - f1) * sstep(.1, .45, n3(d.x * 1.3 + cr, d.y * 1.3, d.z * 1.3)); F[i] = f1 - crack;
   v.copy(d).multiplyScalar(rad * (1 + f1 * .045 + h1 * .008 - crack * .03 + n3(d.x * 6, d.y * 6, d.z * 6) * .008)).multiply(sq);
@@ -303,10 +306,12 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
  // weathered wood colour, grain along axis ax of the part's frame; bark with moss on the shaded sides and lichen spots
  const wc = (b, f = 1, ax = 0) => { const o = r() * 99, t = f * j(.85, 1.12); return v => { const p = [v.x, v.y, v.z], g = n3(p[ax] * .7 + o, p[(ax + 1) % 3] * 18, p[(ax + 2) % 3] * 18), q = n3(v.x * 5, v.y * 5 + o, v.z * 5); return b.map(x => x * t * (1 + .15 * g + .08 * q)); }; };
  const bc = (moss = .6, b = BK) => { const o = r() * 99; return (v, w) => { const t = .7 + .6 * (n3(v.x * 6 + o, v.y * 6, v.z * 6) * .5 + .5), m = moss * sstep(.15, .55, n3(v.x * 2.2, v.y * 3 + o, v.z * 2.2)) * sstep(-.7, 0, w.y) * (1 - sstep(.6, .95, w.y)), l = sstep(.5, .75, n3(v.x * 8 + o, v.y * 8, v.z * 8)) * .7; return mix(mix(b.map(x => x * t), MOSS, m), LICH, l * (1 - m)).map(x => x * (.7 + .3 * sstep(0, .12, v.y))); }; };
+ // bark breakage: patches where the bark has fallen away show pale grey wood; moss pads on the upper side (the part's own noise, no extra draws)
+ const bk = (c, f = 1) => { const o = 37.7; return (v, w) => { const b = c(v, w), m = sstep(.55, .75, n3(v.x * 3 + o, v.y * 3, v.z * 3 + 4)) * f, mo = sstep(.2, .6, n3(v.x * 4 + 9, v.y * 4 + o, v.z * 4)) * sstep(.35, .85, w.y) * .55 * f; return mix(mix(b, [.58, .55, .5], m * .8), [.4, .55, .2], mo); }; };
  // multiplier over the scanned bark (its own albedo): tone patches, darker damp underside, moss on the shaded flanks
  const sk = (moss = .6) => { const o = r() * 99; return (v, w) => { const t = .6 + .4 * (n3(v.x * 1.6 + o, v.y * 1.6, v.z * 1.6) * .5 + .5), m = moss * sstep(.1, .5, n3(v.x * 2.2, v.y * 3 + o, v.z * 2.2)) * sstep(-.7, 0, w.y) * (1 - sstep(.6, .95, w.y)); return mix([.95, .9, .86].map(x => x * t), [.5, .66, .28], m).map(x => x * (.62 + .38 * sstep(-.02, .14, v.y))); }; };
  // weathered end grain around centre cp (axis ~x): darker heartwood, pale grey sapwood, darker rim; the ring map adds rings and checks
- const endF = (cp, d, R) => { const o = r() * 9, w = new V3(); return v => { w.subVectors(v, cp); const q = w.addScaledVector(d, -w.dot(d)).length() / R; return mix([.42, .36, .31], [.74, .74, .73], sstep(.2, .6, q + .1 * n3(v.x * 14 + o, v.y * 14, v.z * 14))).map(x => x * (.85 + .15 * n3(v.x * 30, v.y * 30, v.z * 30 + o)) * (1 - .3 * sstep(.86, 1, q))); }; };
+ const endF = (cp, d, R) => { const o = r() * 9, w = new V3(), u = new V3().crossVectors(d, Math.abs(d.y) < .9 ? Y : X).normalize(), t = new V3().crossVectors(d, u); return v => { w.subVectors(v, cp); const ca = Math.atan2(w.dot(u), w.dot(t)), q = w.addScaledVector(d, -w.dot(d)).length() / R, ck = sstep(.05, 0, Math.abs(n3(Math.cos(ca) * 2.2 + o, Math.sin(ca) * 2.2, o * .7))) * sstep(.12, .3, q); /* radial drying checks */ return mix([.42, .36, .31], [.74, .74, .73], sstep(.2, .6, q + .1 * n3(v.x * 14 + o, v.y * 14, v.z * 14))).map(x => x * (.85 + .15 * n3(v.x * 30, v.y * 30, v.z * 30 + o)) * (1 - .3 * sstep(.86, 1, q)) * (1 - .55 * ck)); }; };
  const splinter = v => mix(PALE, [.38, .35, .31], .45 + .3 * n3(v.x * 9, v.y * 9, v.z * 9)), endC = [.88, .86, .82];
  // pitched roof of scanned planks running down the slope; snow: one solid slab per half (no bare holes), thin at the ridge, full by mid-slope, a soft cornice rolling over the eave
  const roof = (W, Sl, ridge, pitch, th, c, hs) => {
@@ -328,7 +333,7 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
   // sunk ~40 %, snow cap with bare stretches that rounds over a cut end, lumps fallen off beside it, banked along both flanks (windward more)
   'fallen log'() {
    const L = j(2, 4), R0 = j(.13, .24), tp = j(.18, .3), kn = r() * 9, nn = (a, v, f, s, o = 0) => n3(Math.cos(a) * f + o, Math.sin(a) * f, v * L * s), rf = (v, a) => R0 * (1 - tp * v) * (1 + .06 * nn(a, v, 1.5, 1) + .025 * nn(a, v, 5, 5, 9) + .07 * sstep(.5, .85, nn(a, v, 2.5, 2.5, kn)));
-   const lb = limb('scan', new V3(-L / 2, R0 * .6, 0), new V3(L / 2, R0 * (1 - tp) * .6, 0), rf, sk(.8), { nu: 16, nv: Math.round(L * 5), bow: new V3(0, j(-.04, .02), j(-.2, .2)), tex: 1.4 });
+   const lb = limb('scan', new V3(-L / 2, R0 * .6, 0), new V3(L / 2, R0 * (1 - tp) * .6, 0), rf, bk(sk(.8)), { nu: 16, nv: Math.round(L * 5), bow: new V3(0, j(-.04, .02), j(-.2, .2)), tex: 1.4 });
    const brk = e => { disc('wood', lb, e, rf, (a, q) => R0 * (1 - q ** 1.4) * (j(.5, 1.3) * Math.max(0, nn(a, 0, 1.3, 1, 4 + e)) + .5 * Math.abs(nn(a, 0, 6, 1, 7 + e))), splinter, 24, 4);
     for (let i = 0, n = 2 + r() * 3 | 0, s = e ? 1 : -1; i < n; i++) { const a = j(-2.6, 2.6), q = j(.45, .9), b = lb.at(e).addScaledVector(lb.e1, Math.cos(a) * rf(e, a) * q).addScaledVector(lb.e2, Math.sin(a) * rf(e, a) * q), w = R0 * j(.05, .1); // long splinters off the break
      limb('wood', b.clone().addScaledVector(lb.d, -s * .02), b.addScaledVector(lb.d, s * j(.12, .35) * R0 / .18).addScaledVector(lb.e1, j(-.03, .04)), v => w * (1 - v) + .001, splinter, { nu: 3, nv: 1 }); } };
@@ -346,7 +351,7 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
   'tree stump'() {
    const R = j(.17, .36), Hh = j(.3, .6), nl = 4 + r() * 3 | 0, ph = r() * 6, snap = r() < .35, y = v => -.15 + v * (Hh + .15);
    const rf = (v, a) => R * (1 + .35 * sstep(.2, -.05, y(v)) * (.25 + .75 * Math.max(0, Math.cos(a * nl + ph)) ** 2)) * (1 + .05 * n3(Math.cos(a) * 2, Math.sin(a) * 2, v * 3));
-   const lb = limb('scan', new V3(0, -.15, 0), new V3(0, Hh, 0), rf, sk(.7), { nu: 20, nv: 7, tex: 1.4 });
+   const lb = limb('scan', new V3(0, -.15, 0), new V3(0, Hh, 0), rf, bk(sk(.7)), { nu: 20, nv: 7, tex: 1.4 });
    for (let k = 0; k < nl; k++) { const a = (k * 6.2832 - ph) / nl, d = new V3(Math.cos(a), 0, -Math.sin(a)); limb('scan', d.clone().multiplyScalar(R * .9).setY(.05), d.clone().multiplyScalar(R + j(.15, .4)).setY(-.14), q => R * .3 * (1 - .7 * q), sk(.5), { nu: 7, nv: 3, tex: 1.4 }); }
    if (!snap) { disc('end', lb, 1, rf, (a, q) => (1 - q ** 4) * R * (.03 * n3(Math.cos(a) * 3, Math.sin(a) * 3, q * 2) - .02 * q), endF(lb.at(1), Y, R), 20, 3); capP(a => rf(1, a) * .98, snow * j(.05, .1), new V3(0, Hh, 0), { bare: j(.1, .3) }); } // weathered top, pillow rolling over its rim
    else disc('wood', lb, 1, rf, (a, q) => (1 - q ** 1.5) * (R * j(.8, 1.6) * Math.max(0, n3(Math.cos(a) * 1.2, Math.sin(a) * 1.2, 3)) + R * .35 * Math.abs(n3(Math.cos(a) * 7, Math.sin(a) * 7, 8))), splinter, 30, 5);
