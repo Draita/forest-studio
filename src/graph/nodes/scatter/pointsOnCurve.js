@@ -5,7 +5,7 @@
  */
 import { defineNode, num, int, enumOf } from '../../core/define.js';
 import { T } from '../../core/types.js';
-import { pointsAlong } from '../../lib/curves.js';
+import { pointsAlong } from '../../lib/curvesample.js';
 
 export default defineNode({
  id: 'scatter.pointsOnCurve',

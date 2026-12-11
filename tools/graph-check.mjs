@@ -255,6 +255,57 @@ else {
 
 /* ---------- L8 wind ---------- */
 await (await import('./graph/wind-check.mjs')).windCheck(ok, fail);
+/* ---------- L3 tree equivalence (Pine / Oak groups vs legacy treeGeo) ---------- */
+/*
+ * Legacy numbers (tools/graph/legacyTrees.json) were measured in the browser: src/gen/trees.js needs three.js (CDN importmap), it cannot load in Node. Measure again with tools/graph/legacyTrees.html.
+ * The graph uses a per-node rng, so streams cannot match the legacy ones: compared are means over 24 seeds. Seed-to-seed spread of the legacy trees alone is +-50% of the triangle count.
+ */
+if (!only) {
+ const { pine, oak } = await import('./graph/treeGroups.mjs');
+ const { measure } = await import('./graph/treeStats.mjs');
+ const presets = JSON.parse(readFileSync(join(rootDir, 'tools/graph/treePresets.json'), 'utf8'));
+ const legacy = JSON.parse(readFileSync(join(rootDir, 'tools/graph/legacyTrees.json'), 'utf8'));
+ const TOL = { tris: 0.07, width: 0.05, top: 0.08 };
+ for (const [key, p] of Object.entries(presets)) {
+  const [kind, size] = key.split('-');
+  const L = legacy[kind][size[0].toUpperCase() + size.slice(1)];
+  const m = measure((kind === 'pine' ? pine : oak)(p.params), Array.from({ length: 24 }, (_, i) => i + 1)).mean;
+  const tris = m.bark + m.needles + m.leaves;
+  const dev = { tris: tris / L.tris - 1, width: m.width / L.width - 1, top: m.top / L.top - 1 };
+  console.log(`L3 ${key.padEnd(12)} tris ${(dev.tris * 100).toFixed(1)}%  width ${(dev.width * 100).toFixed(1)}%  top ${(dev.top * 100).toFixed(1)}%  ${m.ms.toFixed(0)}ms/tree`);
+  for (const k of Object.keys(TOL)) ok(Math.abs(dev[k]) <= TOL[k], `L3 ${key}: ${k} deviates ${(dev[k] * 100).toFixed(1)}% from legacy (limit ${TOL[k] * 100}%)`);
+ }
+}
+
+/* ---------- tree groups load and evaluate ---------- */
+if (!only) {
+ const { readdirSync } = await import('node:fs');
+ const dir = join(rootDir, 'src/graph/groups');
+ for (const f of readdirSync(dir).filter(x => x.endsWith('.json'))) {
+  const { graph, warnings } = G.loadGraph(JSON.parse(readFileSync(join(dir, f), 'utf8')), registry);
+  ok(!warnings.length, `groups/${f}: load warnings ${warnings}`);
+  const r = new Evaluator(graph, { reg: registry }).evaluate({ seed: 3 });
+  ok(!Object.keys(r.errors || {}).length, `groups/${f}: ${JSON.stringify(r.errors)}`);
+  const o = r.out.get('out');
+  if (o) ok(o.geometry.index.length > 0, `groups/${f}: empty geometry`);
+ }
+ /* exit demo: the drawn profile with a 20-50 deg mask lifts only branches heading inside it */
+ const { graph: dg } = G.loadGraph(JSON.parse(readFileSync(join(dir, 'branch-profile.json'), 'utf8')), registry);
+ const lifted = (amount, seed) => {
+  G.setParam(dg, 'profile', 'amount', amount, registry);
+  const c = new Evaluator(dg, { reg: registry }).evaluate({ seed }).out.get('profile').curves;
+  return Array.from(c.P.subarray(0, c.P.length));
+ };
+ let moved = 0;
+ let all = 0;
+ for (let seed = 1; seed <= 6; seed++) {
+  const a = lifted(0, seed);
+  const b = lifted(0.5, seed);
+  all += a.length / 3;
+  for (let k = 0; k < a.length; k += 3) if (Math.abs(a[k + 1] - b[k + 1]) > 1e-4) moved++;
+ }
+ ok(moved > 0 && moved < all, `branch profile demo: ${moved} of ${all} points moved over 6 seeds (want some, not all)`);
+}
 
 if (fails.length) {
  console.error(`graph-check: ${fails.length} failure(s)`);

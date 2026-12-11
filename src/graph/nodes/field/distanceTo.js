@@ -2,7 +2,7 @@
 import { defineNode, num, int, bool } from '../../core/define.js';
 import { T } from '../../core/types.js';
 import { makeLike, segDist } from '../../lib/fields.js';
-import { forSegments } from '../../lib/curves.js';
+import { forSegments } from '../../lib/curvesample.js';
 
 export default defineNode({
  id: 'field.distanceTo',
