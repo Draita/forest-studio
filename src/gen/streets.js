@@ -406,6 +406,8 @@ export function buildStreets(P, deps) {
   const y = Ht(o.x, o.z);
   M.makeRotationY(o.rot).setPosition(o.x, y, o.z);
   for (const k in G.g) {
+   /* the signpost's rune decal needs its text rows (propGeo's rune list), which a street layer does not carry: no decal rather than a crash in runeTex */
+   if (k === 'rune') continue;
    const g = G.g[k].clone().applyMatrix4(M);
    if (k === 'rsnow') {
     const Pp = g.attributes.position;
