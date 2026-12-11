@@ -61,7 +61,7 @@ export const DEF = () => ({
   filter: 0.5
  },
  art: { preset: 'Overcast photo', inEditor: false, ...ART['Overcast photo'] },
- wind: { sway: 0, strength: 1, dir: 30 } /* raster tree sway: 0 = off (the path tracer always renders the static pose) */,
+ wind: { sway: 0, strength: 1, dir: 30, keys: 1 } /* raster tree sway: 0 = off (the path tracer always renders the static pose) */,
  nature: {
   amount: 1,
   ...featSec('defaults', 'nature'),

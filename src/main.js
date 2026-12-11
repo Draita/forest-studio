@@ -80,6 +80,7 @@ import { litterAtlas } from './gen/life.js';
 import { undo, commit, realism, resetHist, hovS, undoPane } from './history.js';
 import { FEATURES } from './features.js';
 import { bakeTreeWind, applySway, setWind, windTime } from './graph/sinks/windsway.js';
+import { shutterPT } from './graph/sinks/shutter.js';
 import { WIND_DEFAULT } from './graph/lib/windfn.js';
 import { applyTown, clearTown, townPush, townStreetAt, specToBuilding } from './graph/sinks/city.js';
 import { runTown } from './graph/sinks/townRun.js';
@@ -2214,6 +2215,8 @@ const parkBlank = on =>
    }
   })
  );
+/* swaying trees: K posed copies over the shutter for the tracer's time sample (S.wind.keys, 1 = off); run last, so the copies carry the tracer's material tweaks */
+const shutterSync = on => shutterPT(on, objs, S.wind.keys || 1, S.cam.shutter);
 const cardMats = on => {
  waterPT(on);
  parkBlank(on);
@@ -2233,6 +2236,7 @@ const cardMats = on => {
   } else return;
   m.needsUpdate = true;
  });
+ shutterSync(on);
 };
 /* setScene calls run one after another: two overlapping builds mutated cards and LOD under each other */
 let PTQ = Promise.resolve();
@@ -3492,6 +3496,7 @@ export const dup = o => {
  wf.add(S.wind, 'sway', ...LIM.wind.sway, 0.05).name('Tree sway (0 = off)').onFinishChange(swaySync);
  wf.add(S.wind, 'strength', ...LIM.wind.strength, 0.05).name('Strength').onChange(applySwayWind);
  wf.add(S.wind, 'dir', -180, 180, 1).name('Direction °').onChange(applySwayWind);
+ wf.add(S.wind, 'keys', 1, 9, 2).name('Blur keyframes (1 = off)').onFinishChange(() => dirty('scene'));
  wf.close();
  const sf = w.addFolder('Snowfall');
  sf.add(S.snowfall, 'on').name('On');

@@ -66,8 +66,11 @@ export const hashPhase = (x, y, z) => {
  * Writes [dx, dy, dz] into out (the wind blows horizontally, the model never moves a vertex vertically).
  */
 export function swayDisp(a, w, sway, t, out = [0, 0, 0]) {
- const tt = scrolled(w, a.x, a.z, t);
- const mk = w.amp * windMask(w, a.x, a.z);
+ /* a.wx / a.wz: the vertex's place after instancing (phase, scroll and region follow it); a.x / a.y / a.z are the tree's own unscaled coordinates (pivots, height). Absent = the same */
+ const wx = a.wx ?? a.x;
+ const wz = a.wz ?? a.z;
+ const tt = scrolled(w, wx, wz, t);
+ const mk = w.amp * windMask(w, wx, wz);
  let m = 0;
  const q = Math.max(0, a.y) / (a.H || 1);
  m += SWAY.k0 * (a.H || 0) * mk * waveAt(w, tt) * q * q;
