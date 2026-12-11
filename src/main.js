@@ -191,12 +191,15 @@ export const [snowN, snowF, snowC, snowA, snowR] = (() => {
     const u = (q & 255) / 256,
      v = (q >> 8) / 256,
      ph = 2 * (7 * u + 4 * v) + tn(u, v, 1.5) * 1.3 + tn(u + 0.3, v, 3.1) * 0.4, /* strong phase warp: ripples fork and fade, never an even comb (read as sand dunes) */
+     ph2 = 2 * (5 * u + 3 * v) + tn(u + 0.1, v + 0.4, 1.9) * 1.7, /* second and third ripple trains on other integer lattices (still tile, still near the .52 rad wind): spacings in ratio 1 : 1.38 : .58, so no one wavelength repeats */
+     ph3 = 2 * (12 * u + 7 * v) + tn(u + 0.8, v + 0.1, 2.3) * 2.1,
+     rm = 0.45 + 0.55 * sstep(-0.4, 0.4, tn(u + 0.2, v + 0.9, 0.9)), /* low-frequency roughness mask: wide smooth areas between rippled ones */
      pm = sstep(-0.35, 0.35, tn(u + 0.7, v + 0.2, 1.1) * 0.7 + tn(u, v + 0.6, 2.6) * 0.3); /* carved sastrugi field vs smoother rippled powder, in patches: an even comb of ridges read as a uniform grain */
     let a = 0,
      b = 0;
     for (let k = -4; k <= 4; k++) ((a += tn(u + k * cw, v + k * sw, 1.2)), (b += tn(u + k * cw * 0.5 + 0.3, v + k * sw * 0.5, 2.4)));
     lo[q] +=
-     ((Math.sin(T * ph) + 0.35 * Math.sin(2 * T * ph)) * 0.0016 * (0.3 + 0.7 * pm) * sstep(-0.2, 0.5, tn(u + 0.5, v, 0.7)) +
+     ((Math.sin(T * ph) + 0.35 * Math.sin(2 * T * ph) + 0.7 * Math.sin(T * ph2) + 0.4 * Math.sin(T * ph3)) * 0.0011 * rm * (0.3 + 0.7 * pm) * sstep(-0.2, 0.5, tn(u + 0.5, v, 0.7)) +
       rdg(a / 4, 4) * 0.035 * (0.2 + 1.2 * pm) +
       rdg(b / 4, 4) * 0.012) /
      0.055;
