@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { buildFloor } from '../gen/floor.js';
+import { buildFloor, floorMeshes } from '../gen/floor.js';
 import { S } from '../state.js';
 import { pcam } from '../view.js';
 import { PM } from '../gen/propmats.js';
@@ -27,6 +27,13 @@ export function lifeFloor(R_, ST, TR, amt, sn) {
   wood: (k, G) => (FLW[k + G.sp] ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, ...(PM[k] ?? PM.snow)(G) }))
  });
  window.fsFloor.ms = performance.now() - t0;
+}
+// the meshes of a ground.floorPlace placement (the sink calls this; the placement already ran in the graph)
+export function lifeFloorPlaced(pl) {
+ const out = new THREE.Group();
+ out.name = 'floor';
+ LIFE.add(out);
+ window.fsFloor = floorMeshes(pl, { out, wood: (k, G) => (FLW[k + G.sp] ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, ...(PM[k] ?? PM.snow)(G) })) });
 }
 // registry entry (src/features.js): defaults, limits and GUI rows per state section, the LIFE builder, the path-tracer switch
 export default {

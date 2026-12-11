@@ -166,7 +166,16 @@ export function buildWorld(oldS = {}, opts = {}) {
  expose('plants', ['plants', 'plantAmt']);
  expose('weather', ['blow', 'drift', 'gust']);
  expose('frost', ['rime']);
- if (opts.forest) for (const f of ['floor', 'tracks', 'wells', 'plants']) link('forest', 'scene', f, 'stands');
+ if (opts.fine) {
+  /* fine ground: forest.stands turns the forest scene into the stand rows the placement nodes read; they output matrices / quads / points, the sinks only build meshes */
+  node('stands', 'forest.stands', {}, 520, 740);
+  node('floorPlace', 'ground.floorPlace', {}, 1040, 740);
+  node('trackQuads', 'ground.trackQuads', {}, 1040, 860);
+  node('frostPlace', 'ground.frostPlace', {}, 1040, 1340);
+  if (opts.forest) link('forest', 'scene', 'stands', 'scene');
+  for (const f of ['floor', 'tracks', 'wells', 'frost', 'floorPlace', 'trackQuads', 'frostPlace', 'windPlaster']) link('stands', 'stands', f, 'stands');
+  if (opts.forest) link('forest', 'scene', 'plants', 'stands');
+ } else if (opts.forest) for (const f of ['floor', 'tracks', 'wells', 'plants']) link('forest', 'scene', f, 'stands');
 
  node('life', 'legacy.life', pickKeys(nat, ['amount', 'reroll']), 1040, 1000);
  expose('life', ['amount', 'reroll']);
@@ -175,6 +184,8 @@ export function buildWorld(oldS = {}, opts = {}) {
  expose('windPlaster', ['wind', 'windAmt']);
  link('life', 'life', 'windPlaster', 'life');
  link('fog', 'fog', 'windPlaster', 'fog');
+ if (opts.fine) for (const f of ['floorPlace', 'trackQuads', 'frostPlace']) link('life', 'life', f, 'life');
+ if (opts.fine) link('fog', 'fog', 'frostPlace', 'fog');
 
  return { version: GRAPH_VERSION, seed: terrain.seed | 0, nodes: nodes.sort((a, b) => (a.id < b.id ? -1 : 1)), links, groups, exposed };
 }

@@ -94,13 +94,15 @@ const FM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, 
 const bas = (x, y, z) => new M4().makeBasis(x, y, z);
 
 // ctx: { R (floorRules), stands [{ W: [[x, z, crown, h]], con, sn, seed }], TR, amt { un, pl }, cam, ht, depth, sd, out (Group), wood (group key, variant G -> material), reach }
-export function buildFloor(ctx) {
- const { out, wood } = ctx, T = tpl();
- // scan mesh of a variant as flat arrays (placeFloor picks surface spots from them)
- const scan = (type, vi, sn) => { const v = variants(sn).get(type, vi), g = v.G.g.scan, P = g.attributes.position, N = g.attributes.normal, n = P.count, pa = new Float32Array(n * 3), na = new Float32Array(n * 3);
+// scan mesh of a variant as flat arrays (placeFloor picks surface spots from them): the host's `scans` for the ground.floorPlace node
+export const floorScan = (type, vi, sn) => { const v = variants(sn).get(type, vi), g = v.G.g.scan, P = g.attributes.position, N = g.attributes.normal, n = P.count, pa = new Float32Array(n * 3), na = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) { pa[3 * i] = P.getX(i); pa[3 * i + 1] = P.getY(i); pa[3 * i + 2] = P.getZ(i); na[3 * i] = N.getX(i); na[3 * i + 1] = N.getY(i); na[3 * i + 2] = N.getZ(i); }
   return { L: v.L, n, P: pa, N: na }; };
- const pl = placeFloor({ ...ctx, cam: ctx.cam, scan });
+// the original entry: place, then build
+export const buildFloor = ctx => floorMeshes(placeFloor({ ...ctx, scan: floorScan }), ctx);
+// the meshes of a placement (ground.floorPlace output / placeFloor result): `out` group, `wood(k, G)` material maker
+export function floorMeshes(pl, { out, wood }) {
+ const T = tpl();
  // ---- meshes: logs/stumps (props.js materials per group) cast shadows; the small stuff is instanced vertex-coloured geometry
  const mat = a => new M4().fromArray(a);
  const inst = (g, mat_, L, cast) => { const im = new THREE.InstancedMesh(g, mat_, L.length); L.forEach((m, i) => im.setMatrixAt(i, mat(m))); im.castShadow = cast; im.receiveShadow = true; im.instanceMatrix.needsUpdate = true; out.add(im); return im; };

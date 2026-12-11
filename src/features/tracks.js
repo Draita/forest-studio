@@ -12,6 +12,10 @@ let PRM;
 export function lifeTracks(TR, ob, rho, n, sn) {
  const sd = S.terrain.seed * 101 + (S.nature.reroll | 0) * 7919;
  const { P, U, C, I } = trackQuads({ TR, ob, rho, n, sd, cam: pcam.position, snowOn: S.snowfall.on, snowCount: S.snowfall.count, wet, ht: Ht, tcol: tCol });
+ trackMesh({ P, U, C, I });
+}
+// the print mesh of ground.trackQuads arrays { P, U, C, I } (the sink calls this; nothing when there are no prints)
+export function trackMesh({ P, U, C, I }) {
  if (!I.length) return;
  const g = new THREE.BufferGeometry();
  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));

@@ -2,7 +2,7 @@
  * world.js - the integration of the world graph into the app (phase 0 exit): the scene is built THROUGH the graph.
  *
  * createWorld(h) -> world     h = main.js hooks (all lazy, called when used):
- *   S, GT, createNoise2D, lakeH            the legacy host (lib/legacyHost.js) and the settings object
+ *   S, GT, createNoise2D, lakeH, ground (() => env of features/groundEnv.js for the ground placement nodes)   the legacy host (lib/legacyHost.js) and the settings object
  *   terrainCtx() / waterCtx() / atmosCtx() / skyCtx()   the ctx objects of sinks/terrain.js, water.js, atmosphere.js, sky.js
  *   worldOpts()                             optional: { objs: [[kind, p, pos, rotY, scale, name], ...] } of the scene's layers (every pull adds the tree layers and their Pine / Oak groups to the graph)
  *   onChange()                              called after a graph edit through the canvas / lil-gui changed S (main.js rebuilds what the key touches)
@@ -38,7 +38,7 @@ export function createWorld(h) {
  let gtKey = '';
  let opts = {};
  let last = null;
- setLegacyHost({ GT: h.GT, createNoise2D: h.createNoise2D, lakeH: h.lakeH });
+ setLegacyHost({ GT: h.GT, createNoise2D: h.createNoise2D, lakeH: h.lakeH, ground: h.ground });
 
  const fresh = () => {
   const r = loadGraph(migrateState(h.S, { ...opts, ...h.worldOpts?.() }), registry);

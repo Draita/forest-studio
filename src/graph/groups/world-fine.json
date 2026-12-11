@@ -25,6 +25,16 @@
    ]
   },
   {
+   "id": "floorPlace",
+   "type": "ground.floorPlace",
+   "v": 1,
+   "params": {},
+   "pos": [
+    1040,
+    740
+   ]
+  },
+  {
    "id": "fog",
    "type": "atmosphere.fog",
    "v": 1,
@@ -79,6 +89,16 @@
    },
    "pos": [
     780,
+    1340
+   ]
+  },
+  {
+   "id": "frostPlace",
+   "type": "ground.frostPlace",
+   "v": 1,
+   "params": {},
+   "pos": [
+    1040,
     1340
    ]
   },
@@ -250,6 +270,16 @@
    ]
   },
   {
+   "id": "stands",
+   "type": "forest.stands",
+   "v": 1,
+   "params": {},
+   "pos": [
+    520,
+    740
+   ]
+  },
+  {
    "id": "sun",
    "type": "env.sun",
    "v": 1,
@@ -281,6 +311,16 @@
    "pos": [
     0,
     0
+   ]
+  },
+  {
+   "id": "trackQuads",
+   "type": "ground.trackQuads",
+   "v": 1,
+   "params": {},
+   "pos": [
+    1040,
+    860
    ]
   },
   {
@@ -460,36 +500,6 @@
     "scene"
    ],
    "to": [
-    "floor",
-    "stands"
-   ]
-  },
-  {
-   "from": [
-    "forest",
-    "scene"
-   ],
-   "to": [
-    "tracks",
-    "stands"
-   ]
-  },
-  {
-   "from": [
-    "forest",
-    "scene"
-   ],
-   "to": [
-    "wells",
-    "stands"
-   ]
-  },
-  {
-   "from": [
-    "forest",
-    "scene"
-   ],
-   "to": [
     "plants",
     "stands"
    ]
@@ -571,6 +581,136 @@
    ],
    "to": [
     "windPlaster",
+    "fog"
+   ]
+  },
+  {
+   "from": [
+    "forest",
+    "scene"
+   ],
+   "to": [
+    "stands",
+    "scene"
+   ]
+  },
+  {
+   "from": [
+    "stands",
+    "stands"
+   ],
+   "to": [
+    "floor",
+    "stands"
+   ]
+  },
+  {
+   "from": [
+    "stands",
+    "stands"
+   ],
+   "to": [
+    "tracks",
+    "stands"
+   ]
+  },
+  {
+   "from": [
+    "stands",
+    "stands"
+   ],
+   "to": [
+    "wells",
+    "stands"
+   ]
+  },
+  {
+   "from": [
+    "stands",
+    "stands"
+   ],
+   "to": [
+    "frost",
+    "stands"
+   ]
+  },
+  {
+   "from": [
+    "stands",
+    "stands"
+   ],
+   "to": [
+    "floorPlace",
+    "stands"
+   ]
+  },
+  {
+   "from": [
+    "stands",
+    "stands"
+   ],
+   "to": [
+    "trackQuads",
+    "stands"
+   ]
+  },
+  {
+   "from": [
+    "stands",
+    "stands"
+   ],
+   "to": [
+    "frostPlace",
+    "stands"
+   ]
+  },
+  {
+   "from": [
+    "stands",
+    "stands"
+   ],
+   "to": [
+    "windPlaster",
+    "stands"
+   ]
+  },
+  {
+   "from": [
+    "life",
+    "life"
+   ],
+   "to": [
+    "floorPlace",
+    "life"
+   ]
+  },
+  {
+   "from": [
+    "life",
+    "life"
+   ],
+   "to": [
+    "trackQuads",
+    "life"
+   ]
+  },
+  {
+   "from": [
+    "life",
+    "life"
+   ],
+   "to": [
+    "frostPlace",
+    "life"
+   ]
+  },
+  {
+   "from": [
+    "fog",
+    "fog"
+   ],
+   "to": [
+    "frostPlace",
     "fog"
    ]
   }

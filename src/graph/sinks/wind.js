@@ -9,9 +9,7 @@
  *       host.lodReset()     lodKey = ''; lodP = null        host.dirty('scene')
  */
 import { hashAny } from '../core/types.js';
-import { sstep } from '../../lib/util.js';
-import { WIND } from '../../gen/trees.js';
-import { cardRime } from '../../gen/frost.js';
+import { plasterInto } from '../lib/plasterBake.js';
 import { lodC } from '../../gen/lod.js';
 import { pick, windK } from '../lib/legacy.js';
 
@@ -21,30 +19,9 @@ export function windCol(g, kind, k, ST, R = 0) {
  const kk = k + '|' + R + '|' + ST;
  if (!c || g.userData.wk === kk) return;
  const c0 = (g.userData.c0 ??= c.array.slice());
- const P = g.attributes.position;
- const N = g.attributes.normal;
- const wc = Math.cos(WIND);
- const ws = Math.sin(WIND);
- const top = (g.boundingBox ?? (g.computeBoundingBox(), g.boundingBox)).max.y || 1;
- const bb = g.boundingBox;
- const rad = Math.max(bb.max.x, -bb.min.x, bb.max.z, -bb.min.z) || 1;
- for (let i = 0; i < P.count; i++) {
-  const x = P.getX(i);
-  const y = P.getY(i) / top;
-  const z = P.getZ(i);
-  const q = i * 3;
-  if (kind) {
-   const f = 1 + k * 0.35 * sstep(0.05, 0.7, (x * wc + z * ws) / (Math.hypot(x, z) + 0.02 * top)) * sstep(0.1, 0.6, y);
-   const rm = R ? Math.min(0.7, R * 0.6 * cardRime(x, y, z, rad, top)) : 0;
-   for (let d = 0; d < 3; d++) {
-    const v = c0[q + d] * f;
-    c.array[q + d] = v + (1.7 - v) * rm;
-   }
-  } else {
-   const w = Math.min(0.7, k * sstep(0.1, 0.7, N.getX(i) * wc + N.getZ(i) * ws) * sstep(-0.6, 0.1, N.getY(i)) * sstep(0.02, 0.12, y) * (0.55 + 0.45 * Math.sin(((x * 9.1) / top) * 10 + y * 23) * Math.sin(((z * 8.7) / top) * 10 - y * 19)));
-   for (let d = 0; d < 3; d++) c.array[q + d] = c0[q + d] + (ST - c0[q + d]) * w;
-  }
- }
+ const bb = g.boundingBox ?? (g.computeBoundingBox(), g.boundingBox);
+ /* the amounts (k, ST, R) come from ground.windPlaster; the maths is lib/plasterBake.js, the sink only writes the attribute */
+ plasterInto(c.array, c0, g.attributes.position.array, g.attributes.normal?.array, kind, k, ST, R, { minX: bb.min.x, maxX: bb.max.x, minY: bb.min.y, maxY: bb.max.y, minZ: bb.min.z, maxZ: bb.max.z });
  c.needsUpdate = true;
  g.userData.wk = kk;
  lodC.delete(g);

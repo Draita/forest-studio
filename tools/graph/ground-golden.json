@@ -16,5 +16,21 @@
  "floor seed 5 un 1 pl 0.3": "1a7da2efa058f3a4",
  "tracks 1": "ab0e82c3a4e2ce63",
  "tracks 2": "38f2fa4108b4bc27",
- "tracks 3": "36c5cfa51f717f2e"
+ "tracks 3": "36c5cfa51f717f2e",
+ "frost pts plain 11": "0c069fb20cfb0551",
+ "frost geo plain 11": "4ca55e8ace6b579f",
+ "frost pts bank 11": "0c069fb20cfb0551",
+ "frost geo bank 11": "4ca55e8ace6b579f",
+ "frost pts plain 12": "830275a2be7e8f7c",
+ "frost geo plain 12": "af7c1dd0f9f0d23f",
+ "frost pts bank 12": "830275a2be7e8f7c",
+ "frost geo bank 12": "af7c1dd0f9f0d23f",
+ "frost pts plain 13": "980d4de8d76d9ff4",
+ "frost geo plain 13": "a6c2b5cad75f01ef",
+ "frost pts bank 13": "980d4de8d76d9ff4",
+ "frost geo bank 13": "a6c2b5cad75f01ef",
+ "frost tint 0 0.7": "c61c7b532d38acdc",
+ "frost tint 1 0.9": "97b741aaacb89d47",
+ "frost tint 1 0.2": "3976527b56f47dbf",
+ "frost cardRime": "271b907bc20659a5"
 }

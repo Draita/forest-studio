@@ -79,6 +79,30 @@ for (const seed of [1, 2, 3]) {
 if (!nq) fail('track quads: nothing placed');
 console.log(`ground-floor-check: trackQuads 3 cases, ${nq} indices`);
 
+/* the chain on a real generated forest: forest.stands -> ground.floorPlace / trackQuads / frostPlace (the nodes of world-fine.json), with a host env of plain functions */
+{
+ const { forest, FOREST_OPT } = await imp('src/gen/forest.js');
+ const N = async f => (await imp('src/graph/nodes/' + f)).default;
+ const [stNode, fpNode, tqNode, frNode] = await Promise.all([N('forest/stands.js'), N('ground/floorPlace.js'), N('ground/trackQuads.js'), N('ground/frostPlace.js')]);
+ const scene = forest(3, { ...FOREST_OPT, area: 200, trees: 400 }, { H: () => 0, wd: () => 99, rpts: () => [] });
+ const { stands } = stNode.run({ scene });
+ const rows = stands.reduce((n, s) => n + s.W.length, 0);
+ if (!stands.length || rows < 100 || stands.some(s => s.W.some(w => w.length < 4 || w.some(v => !Number.isFinite(v))))) fail(`forest.stands: ${stands.length} stands, ${rows} rows`);
+ const slab = { P: new Float32Array([-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1, -1, 0.12, -1, 1, 0.12, -1, 1, 0.12, 1, -1, 0.12, 1]), I: new Uint16Array([0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7]) };
+ const mk = (x, y, z) => ({ ...slab, M: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1] });
+ const life = { amount: 1, a: { un: 0.8, pl: 1, tr: 1.2, ri: 0.5 } };
+ const env = { cam: { x: 0, z: 0 }, fw: { x: 0, z: 1 }, ht, depth, wet, scans: scan, tint: () => [0.8, 0.82, 0.86], snow: { on: true, count: 6000 }, seed: 123, iceSeed: 7, jobs: [[[mk(2, 1.2, 1)], 18]] };
+ const fp = fpNode.run({ stands, life, env, seed: 0, reach: 60 }).placement;
+ const tq = tqNode.run({ stands, life, env, seed: 0, amount: 1 }).quads;
+ const fr = frNode.run({ stands, life, fog: { on: true, density: 0.02 }, env, seed: 0 });
+ if (!(fp.nLogs + fp.nSmall > 0)) fail('ground.floorPlace placed nothing from forest stands');
+ if (!(tq.I.length > 0)) fail('ground.trackQuads made no prints from forest stands');
+ if (!(fr.icicles.pts.length > 0 && fr.tint.k > 0)) fail('ground.frostPlace made no icicles / tint');
+ const again = fpNode.run({ stands, life, env, seed: 0, reach: 60 }).placement;
+ if (hashAny(again) !== hashAny(fp)) fail('ground.floorPlace is not deterministic');
+ console.log(`ground-floor-check: forest.stands ${stands.length} stands ${rows} trees -> ${fp.nLogs} logs ${fp.nSmall} small, ${tq.I.length / 3 | 0} print triangles, ${fr.icicles.pts.length} icicles`);
+}
+
 if (THREE) {
  const T = await import(pathToFileURL(join(THREE, 'build/three.module.js')).href);
  const ref = await imp('tools/graph/ref/floor.ref.js');

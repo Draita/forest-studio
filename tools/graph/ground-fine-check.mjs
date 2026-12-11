@@ -58,7 +58,9 @@ for (const c of cases) {
    fail(`${c.name}: ${id} has no output (${!a ? 'legacy' : 'fine'})`);
    continue;
   }
-  if (hashAny(a) !== hashAny(b)) fail(`${c.name}: ${id} differs: ${JSON.stringify(a).slice(0, 160)} vs ${JSON.stringify(b).slice(0, 160)}`);
+  /* the fine nodes may output more than the legacy ones (placement data); every legacy output must be identical */
+  const bb = Object.fromEntries(Object.keys(a).map(k => [k, b[k]]));
+  if (hashAny(a) !== hashAny(bb)) fail(`${c.name}: ${id} differs: ${JSON.stringify(a).slice(0, 160)} vs ${JSON.stringify(b).slice(0, 160)}`);
  }
  for (const id of Object.keys(NEW)) {
   if (fine.graph.nodes.find(n => n.id === id)?.type !== NEW[id]) fail(`${c.name}: fine ${id} is not ${NEW[id]}`);

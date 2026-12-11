@@ -11,6 +11,7 @@ const u = p => pathToFileURL(p).href;
 export async function resolve(specifier, context, next) {
  if (specifier === 'simplex-noise') return { url: u(join(ROOT, 'src/graph/lib/noise.js')), shortCircuit: true };
  if (specifier === './props.js' && /gen\/floor\.js$|floor\.ref\.js$/.test(context.parentURL || '')) return { url: u(join(ROOT, 'tools/graph/ref/props.stub.js')), shortCircuit: true };
+ if ((specifier === './snow.js' || specifier === './lod.js') && /gen\/frost\.js$/.test(context.parentURL || '')) return { url: u(join(ROOT, 'tools/graph/ref/frost.deps.js')), shortCircuit: true };
  if (THREE && (specifier === 'three' || specifier === 'three/webgpu')) return { url: u(join(THREE, 'build/three.module.js')), shortCircuit: true };
  if (THREE && specifier.startsWith('three/addons/')) return { url: u(join(THREE, 'examples/jsm', specifier.slice(13))), shortCircuit: true };
  return next(specifier, context);

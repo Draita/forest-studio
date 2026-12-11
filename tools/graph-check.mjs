@@ -319,6 +319,8 @@ if (!process.argv.includes('--no-l3') && !process.argv.some(a => a.startsWith('-
  ok(g.status === 0, 'ground-fine-check failed');
  const f = spawnSync(process.execPath, [join(rootDir, 'tools/graph/ground-floor-check.mjs')], { stdio: 'inherit' });
  ok(f.status === 0, 'ground-floor-check failed');
+ const fr = spawnSync(process.execPath, [join(rootDir, 'tools/graph/ground-frost-check.mjs')], { stdio: 'inherit' });
+ ok(fr.status === 0, 'ground-frost-check failed');
 }
 
 if (fails.length) {
