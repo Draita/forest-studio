@@ -95,6 +95,7 @@ export const OLIM = {
   group: { scale: [0.85, 1.15] },
   scatter: { scale: [0.3, 2] },
   prop: { scale: [0.5, 1.6] },
+  building: { floors: [0, 5], pitch: [0, 80], party: [0, 15] },
   trail: { stride: [0.3, 1], wander: [0, 0.6] },
   birds: { count: [1, 300], spread: [2, 300], alt: [5, 300], t: [0, 300], follow: [0, 1], pace: [0.5, 2] },
   fence: { height: [0.6, 2], spacing: [1.5, 6] }

@@ -303,7 +303,18 @@ export const PM = {
  carrot: () => carrotTex(),
  rune: G => (G.rt ??= runeTex(G.rune)),
  // lamp bulb: frosted; "Light on" makes it a warm emitter (the tracer samples it as an area light; the editor adds a point light in builders.prop)
- bulb: (G, on) => (on ? { roughness: 0.4, emissive: '#ffb468', emissiveIntensity: 40 } : { roughness: 0.4 })
+ bulb: (G, on) => (on ? { roughness: 0.4, emissive: '#ffb468', emissiveIntensity: 40 } : { roughness: 0.4 }),
+ /* buildings (src/gen/buildings.js): scanned CC0 sets, rep = tiles per metre of the metric uv */
+ plaster: () => phSet('plaster_grey_04', 0.66, 1),
+ brick: () => phSet('red_brick_03', 1),
+ stone: () => phSet('stone_wall_04', 0.6),
+ slate: () => phSet('roof_slates_03', 0.34),
+ rtile: () => phSet('clay_roof_tiles_02', 0.4),
+ htimber: () => phSet('rough_wood', 1.4, 1),
+ concrete: () => ({ roughness: 0.95 }),
+ bitumen: () => ({ roughness: 0.85, metalness: 0 }),
+ /* window pane: plain glossy standard material (the path tracer wants plain maps); `on` lights it warm from inside */
+ wglass: (G, on) => ({ roughness: 0.06, metalness: 0.15, ...(on && { emissive: '#ffcf8a', emissiveIntensity: 2.2 }) })
 };
 export const propMesh = (G, k, on) => {
  const m = new THREE.Mesh(
