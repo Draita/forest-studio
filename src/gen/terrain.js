@@ -234,9 +234,10 @@ function rvTex(THREE, n2, L, ae, rocks) {
    const dk = 1 - 0.4 * dp,
     rr = 8 * rp * amp;
    /* broad tonal drift (sky mirror patches, lighter shallows toward the bank), stretched along the current */
-   const tv = n2(s / 26 + 7, x / 1.8) * 0.6 + n2(s / 9 + 21, x / 0.7) * 0.4,
+   const tv = n2(s / 12 + 7, x / 1.3) * 0.5 + n2(s / 4 + 21, x / 0.6) * 0.3 + n2(s / 1.6 + 5, x / 0.5) * 0.2,
     sky = (0.5 + 0.5 * tv) * (1 - 0.6 * dp),
     fo = (1 - m) * (Math.exp(-(((bd - sw - 0.04) / 0.1) ** 2)) * sstep(-0.15, 0.3, n2(s * 4, x * 9)) * 0.9 + Math.min(1, wk * 1.3) * sstep(0.1, 0.45, n2(s * 5 + 9, x * 11)) * 0.6);
+   const bk = (1 - m) * Math.exp(-Math.max(0, bd - sw) / 1.1) * (0.5 + 0.5 * sstep(-0.2, 0.5, rp + 0.4 * n2(s / 1.5 + 2, x / 0.4))) * (0.6 + 0.4 * sstep(0.2, 0.7, n2(s / 5 + 14, 3))); // bank mirror, broken by ripples
    let R = (11 + rr + 7 * sky + 5 * tv) * dk + 15 * wk,
     G = (19 + rr + 9 * sky + 5 * tv) * dk + 18 * wk,
     B = (23 + rr + 13 * sky + 6 * tv) * dk + 20 * wk;
@@ -252,6 +253,9 @@ function rvTex(THREE, n2, L, ae, rocks) {
     G += (sgc - G) * tr;
     B += (sb - B) * tr;
    }
+   R += (82 - R) * bk * 0.5;
+   G += (92 - G) * bk * 0.5;
+   B += (100 - B) * bk * 0.5;
    R += (170 - R) * fo * 0.75;
    G += (180 - G) * fo * 0.75;
    B += (186 - B) * fo * 0.75;
@@ -410,8 +414,8 @@ export const GT = {
        [ab + sl + wob(.4, 2), bed + .5 * hg + ledge(.5, 2), 1, .25],
        [ab + sl * .5 - lip * .4 + wob(.7, 3), bed + .76 * hg + ledge(.8, 3), 1, .5],
        [ab - lip, top - .1 - cb * .22, 1, .85 * (1 - cb) + .1],
-       [ab + .12 + cb * .3, top + .04 - cb * .1, 0, 1],
-       [ab + .55 + cb * .3, crest, 0, 1]]; /* bed, toe, three undercut wall rows, cornice tip (overhangs the water edge), roll, crest. The 4th value is the snow cover on the wall */
+       [ab + .12 + cb * .3 + .1 * n2(i / 2.2 + 55, sg * 1.7), top + .04 - cb * .1 + .09 * n2(i / 3.1 + 61, sg * 2.1) + .04 * n2(i / .9, sg + 9), 0, 1],
+       [ab + .55 + cb * .3 + .18 * n2(i / 3.4 + 77, sg * 2.6), crest + .1 * n2(i / 4.3 + 83, sg * 1.3) + .05 * n2(i / 1.3 + 3, sg * 4.1), 0, 1]]; /* bed, toe, three undercut wall rows, cornice tip (overhangs the water edge), roll, crest. The 4th value is the snow cover on the wall */
      FAR.forEach((o, fi) => {
       const o2 = Math.max(o, ab + .85 + fi * .3),
        [x, z] = at(o2, sg),
@@ -432,9 +436,9 @@ export const GT = {
      if (t) {
       /* bank face: dark soil in strata with rusty root seams, snow draped in patches that thickens toward the cornice */
       const st = n2(i / 11 + 70, hh * 7 + o * .3),
-       pt = n2(i / 1.4 + 20, hh * 5 + o * 2),
-       rt = sstep(.62, .78, n2(i / .8 + 90, hh * 4 + o)),
-       sf = sstep(.35, .65, pt + (sc - .5) * 1.5) * kk * .85;
+       pt = .6 * n2(i / 4 + 20, hh * 2.5 + o) + .4 * n2(i / 1.9 + 33, hh * 4 + o * 1.5),
+       rt = sstep(.55, .9, n2(i / 2 + 90, hh * 3 + o)) * .8,
+       sf = sstep(.1, .9, pt + (sc - .5) * 1.5) * kk * .8;
       col0 = [.1, .085, .07].map((v, d) => {
        const sv = (v + kk * [.13, .08, .06][d] * (.7 + .5 * st)) * (1 - .5 * rt);
        return sv + ([.5, .56, .66][d] - sv) * sf;
@@ -455,7 +459,7 @@ export const GT = {
    for (let i = 0; i < L; i++) { const e = s.w[i] / 2 + (s.open ? .35 : .05); for (let j = 0; j < K; j++) { const u = j / (K - 1), o = (u * 2 - 1) * e; IP.set([s.x[i] - s.tz[i] * o, s.bed[i] + (s.open ? .75 : .09), s.z[i] + s.tx[i] * o], (i * K + j) * 3); IU.set([u, i / (L - 1)], (i * K + j) * 2); } }
    for (let i = 0, n = 0; i < L - 1; i++) for (let j = 0; j < K - 1; j++) { const A = i * K + j, B = (i + 1) * K + j; II.set([A, A + 1, B, B, A + 1, B + 1], n); n += 6; }
    const ig = new TH.BufferGeometry(); ig.setAttribute('position', new TH.BufferAttribute(IP, 3)); ig.setAttribute('uv', new TH.BufferAttribute(IU, 2)); ig.setIndex(new TH.BufferAttribute(II, 1)); ig.computeVertexNormals();
-   const im = new TH.Mesh(ig, s.open ? new TH.MeshPhysicalMaterial({ map: tx, roughnessMap: rx, roughness: 1, metalness: 0, ior: 1.33, normalMap: nx, normalScale: new TH.Vector2(.8, .8), polygonOffset: true, polygonOffsetFactor: -2 }) : new TH.MeshPhysicalMaterial({ map: tx, roughnessMap: rx, roughness: 1, ior: 1.31, normalMap: nx, normalScale: new TH.Vector2(1, 1), polygonOffset: true, polygonOffsetFactor: -2 })); im.receiveShadow = true; group.add(im);
+   const im = new TH.Mesh(ig, s.open ? new TH.MeshPhysicalMaterial({ map: tx, roughnessMap: rx, roughness: 1, metalness: 0, ior: 1.33, normalMap: nx, normalScale: new TH.Vector2(1.2, 1.2), polygonOffset: true, polygonOffsetFactor: -2 }) : new TH.MeshPhysicalMaterial({ map: tx, roughnessMap: rx, roughness: 1, ior: 1.31, normalMap: nx, normalScale: new TH.Vector2(1, 1), polygonOffset: true, polygonOffsetFactor: -2 })); im.receiveShadow = true; group.add(im);
    if (rocks.length) { const rm = new TH.Mesh(rvRockGeo(TH, rocks, s, n2, s.open ? .75 : .09), snow); rm.castShadow = rm.receiveShadow = true; group.add(rm); }
   });
   ST.on = true;
