@@ -289,22 +289,77 @@ export const propMesh = (G, k, on) => {
  return m;
 };
 
-// people's clothing: the figures' one baked material becomes matte cloth (roughness 1, a sheen fuzz lobe) with a soft low-frequency fold normal in place of a uniform noise overlay; cached per source material
-let CF;
-const foldNorm = () =>
- (CF ??= normTex(128, (n, u, v) => n(1, 3) * 0.7 + n(2, 2.5) * 0.3 + n(1, 7) * 0.12, 4));
+// people's clothing: the figures' one baked material becomes matte cloth (roughness 1, a sheen fuzz lobe).
+// Folds are procedural in the figure's own space (no UV tiling): vertical drape folds around the body, creases at the waist and across limbs, a very fine weave, a per-figure phase.
+// Also value variation, slight desaturation, dirt toward the hem and a fibre-noise modulated sheen rim (reads on the fur collar). Cached per source material.
 const CLOTH = new WeakMap();
+const CLOTH_NOISE = `
+float cHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float cNoise(vec2 p){vec2 i=floor(p);vec2 f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(cHash(i),cHash(i+vec2(1,0)),f.x),mix(cHash(i+vec2(0,1)),cHash(i+vec2(1,1)),f.x),f.y);}
+float cFold(vec3 q,float H,float sd){
+ float a=atan(q.z,q.x)+sd;
+ float y=q.y/H;
+ float drape=cNoise(vec2(a*5.0,y*2.2+sd))*0.6+cNoise(vec2(a*11.0,y*3.5+sd*2.0))*0.3;
+ float waist=exp(-pow((y-0.55)/0.05,2.0))*cNoise(vec2(a*7.0,y*40.0+sd));
+ float limb=cNoise(vec2(a*3.0+q.y*2.0,y*16.0+sd))*0.25;
+ return drape+waist*0.5+limb;
+}`;
 export const clothMat = src => {
  if (!CLOTH.has(src)) {
   const m = new THREE.MeshPhysicalMaterial({ map: src.map, color: src.color, side: src.side });
   m.roughness = 1;
   m.metalness = 0;
-  m.sheen = 0.6;
-  m.sheenRoughness = 0.5;
+  m.sheen = 0.8;
+  m.sheenRoughness = 0.45;
   m.sheenColor = new THREE.Color('#9aa3ad');
-  m.normalMap = foldNorm();
-  m.normalMap.repeat.set(6, 6);
-  m.normalScale = new THREE.Vector2(0.45, 0.45);
+  const uH = { value: 1.7 };
+  const uSeed = { value: ((parseInt(src.uuid.replace(/-/g, '').slice(0, 6), 16) % 1000) / 1000) * 6.28 };
+  m.userData.uH = uH;
+  m.onBeforeCompile = sh => {
+   sh.uniforms.uH = uH;
+   sh.uniforms.uSeed = uSeed;
+   sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vCObj;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCObj = position;');
+   sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vCObj;\nuniform float uH;\nuniform float uSeed;\n' + CLOTH_NOISE)
+    .replace(
+     '#include <map_fragment>',
+     `#include <map_fragment>
+ float cF = cFold(vCObj, uH, uSeed);
+ float cWeave = 0.5 + 0.5 * sin(vCObj.x * 900.0 + sin(vCObj.z * 600.0)) * sin(vCObj.y * 800.0);
+ float cLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+ diffuseColor.rgb = mix(vec3(cLum), diffuseColor.rgb, 0.88);
+ diffuseColor.rgb *= 0.86 + 0.28 * cF;
+ diffuseColor.rgb *= 0.97 + 0.06 * cWeave;
+ float cHem = vCObj.y / uH;
+ float cDirt = smoothstep(0.4, 0.0, cHem) * (0.45 + 0.55 * cNoise(vCObj.xz * 14.0 + vCObj.y * 5.0));
+ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(cLum) * vec3(0.8, 0.68, 0.52), cDirt * 0.45);`
+    )
+    .replace(
+     '#include <normal_fragment_maps>',
+     `#include <normal_fragment_maps>
+ {
+  vec3 cdx = dFdx(-vViewPosition);
+  vec3 cdy = dFdy(-vViewPosition);
+  float cdhx = dFdx(cF);
+  float cdhy = dFdy(cF);
+  vec3 cr1 = cross(cdy, normal);
+  vec3 cr2 = cross(normal, cdx);
+  float cdet = dot(cdx, cr1);
+  vec3 cg = sign(cdet) * (cdhx * cr1 + cdhy * cr2);
+  normal = normalize(abs(cdet) * normal - 0.05 * uH * cg);
+ }`
+    )
+    .replace(
+     '#include <lights_physical_fragment>',
+     `#include <lights_physical_fragment>
+ #ifdef USE_SHEEN
+ float cFib = cNoise(vCObj.xy * 260.0 + vCObj.zz * 90.0);
+ material.sheenColor *= 0.55 + 0.9 * cFib * (0.6 + 0.8 * cF);
+ #endif`
+    );
+  };
   CLOTH.set(src, m);
  }
  return CLOTH.get(src);

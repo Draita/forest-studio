@@ -1075,7 +1075,9 @@ function personRig(who) {
      if (!c.isMesh) return;
      c.material = clothMat(opaque(c.material));
     });
-    RIGS.set(k, makeRig(g.scene));
+    const rg = makeRig(g.scene);
+    RIGS.set(k, rg);
+    if (rg) g.scene.traverse(c => c.isMesh && c.material.userData.uH && (c.material.userData.uH.value = rg.height));
     rebuildPeople();
    })
    .catch(e => fail(`Could not load ${who}: ${e.message}`));
