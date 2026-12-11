@@ -5,15 +5,18 @@
  *                                                  set from oldS / opts (missing values = today's defaults, copied below from state.js DEF() and features/*.js)
  * migrateState(oldS, opts) = buildWorld            every saved state and built-in preset becomes a graph this way
  * buildWorldFine(oldS, opts) = buildWorld(oldS, { ...opts, fine: true })   the same world with the fine nodes of terrain / water / atmosphere / env instead of the legacy.* wrappers (same exposed sliders)
- * opts: { fine: true (see above), trees: KIND.trees.p overrides, objs: [[kind, p, pos, rotY, scale], ...] (scene objects; every 'trees' entry becomes a tree node), forest: { seed, ...FOREST_OPT options } (adds the legacy.forest options) }
+ * opts: { fine: true (see above), trees: KIND.trees.p overrides, objs: [[kind, p, pos, rotY, scale, name], ...] (scene objects; every 'trees' entry becomes a tree node; a Pine / Oak species also gets its group, see below), forest: { seed, ...FOREST_OPT options } (adds the legacy.forest options) }
  *
  * Wiring (socket names are the contract with the legacy.terrain / erosion / water / fog / snowfall / sky wrappers):
  *   terrain.terrain -> erosion.terrain -> water.terrain ; erosion.terrain -> forest.terrain
  *   forest.scene -> floor / tracks / wells / plants .stands ;  floor, tracks, wells, plants, weather, frost -> life ;  life -> windPlaster.life ;  fog.fog -> windPlaster.fog
+ * Tree layers: layerN = the N-th trees entry of opts.objs, a legacy.tree node carrying the layer's settings. When the species has a group (lib/treeGroups.js: Pine for conifers, Oak for broadleaf) the group's nodes sit beside it as layerN.<node> (node.group = layerN, named after the layer),
+ *   layerN.out.geometry -> layerN.tree, and the layer's size / variation / lean / twig + branch density / snow / bark / leaf colour are exposed with the group's own sliders. p.gp (node overrides) and p.grp (grow from the group) ride in the node's data / grp param.
  * Exposed (graph-level sliders) are the keys the panels edit today, so the lil-gui panel can be built from `exposed`.
  */
 import { GRAPH_VERSION } from './core/graph.js';
 import { LABEL } from './lib/legacyParams.js';
+import { groupOf, groupParts, LAYER_EXPOSED } from './lib/treeGroups.js';
 
 /* today's defaults (state.js DEF(), features/*.js defaults, main.js KIND.trees.p) */
 export const WORLD_DEFAULTS = {
@@ -86,7 +89,8 @@ export function buildWorld(oldS = {}, opts = {}) {
  const nodes = [];
  const links = [];
  const exposed = [];
- const node = (id, type, params, x, y) => nodes.push({ id, type, v: 1, params, pos: [x, y] });
+ const groups = {};
+ const node = (id, type, params, x, y, group) => nodes.push({ id, type, v: 1, params, pos: [x, y], ...(group && { group }) });
  const link = (a, as, b, bs) => links.push({ from: [a, as], to: [b, bs] });
  const expose = (id, keys, sec = '') => keys.forEach(k => exposed.push({ node: id, param: k, label: LABEL[sec]?.[k] || k }));
 
@@ -120,18 +124,32 @@ export function buildWorld(oldS = {}, opts = {}) {
  const tnode = (id, p, x, y, extra = {}) => {
   const ez = EZ.test(p.preset);
   const keys = Object.keys(D.trees);
-  node(id, ez ? 'legacy.ezTree' : 'legacy.tree', { ...pickKeys(p, keys), ...(Object.keys(extra).length ? pickKeys(p, Object.keys(p).filter(k => !keys.includes(k) && k !== 'pts' && k !== 'sk')) : {}), ...extra }, x, y);
+  node(id, ez ? 'legacy.ezTree' : 'legacy.tree', { ...pickKeys(p, keys), ...(Object.keys(extra).length ? pickKeys(p, Object.keys(p).filter(k => !keys.includes(k) && k !== 'pts' && k !== 'sk' && k !== 'gp' && k !== 'grp' && k !== 'name')) : {}), ...extra }, x, y);
   return keys;
  };
  /* the template tree is the default world's one tree; a scene with its own objects has none */
  if (!opts.objs) expose('tree', tnode('tree', tp, 780, 260));
  let n = 0;
- for (const [kind, p, pos, rot] of opts.objs || []) {
+ const trees = (opts.objs || []).filter(o => o[0] === 'trees');
+ for (const [kind, p, pos, rot] of trees) {
   if (kind !== 'trees') continue;
   n++;
   /* frozen positions and a drawn skeleton ride in the `data` asset param (JSON), the object's position and heading in x / z / rot */
-  const data = { ref: '', params: JSON.parse(JSON.stringify({ ...(p.pts && { pts: ArrayBuffer.isView(p.pts) ? Array.from(p.pts) : p.pts }), ...(p.sk && { sk: p.sk }) })) };
-  tnode('layer' + n, { ...tp, ...p }, 780, 260 + 200 * n, { x: pos?.[0] ?? 0, z: pos?.[2] ?? 0, rot: ((rot || 0) * 180) / Math.PI, data });
+  const data = { ref: '', params: JSON.parse(JSON.stringify({ ...(p.pts && { pts: ArrayBuffer.isView(p.pts) ? Array.from(p.pts) : p.pts }), ...(p.sk && { sk: p.sk }), ...(p.gp && { gp: p.gp }) })) };
+  const id = 'layer' + n;
+  const gk = !EZ.test(p.preset) && !p.sk && groupOf(p.preset);
+  tnode(id, { ...tp, ...p }, 780, 260 + 200 * n, { x: pos?.[0] ?? 0, z: pos?.[2] ?? 0, rot: ((rot || 0) * 180) / Math.PI, data, ...(gk && p.grp && { grp: true }) });
+  if (!gk) continue;
+  const name = trees[n - 1][5] || p.name || id;
+  const gr = groupParts(gk, p);
+  for (const m of gr.nodes) node(id + '.' + m.id, m.type, m.params, m.pos[0] + 1560, m.pos[1] + 260 + 400 * n, id);
+  for (const l of gr.links) link(id + '.' + l.from[0], l.from[1], id + '.' + l.to[0], l.to[1]);
+  link(id + '.out', 'geometry', id, 'tree');
+  groups[id] = { id, name, exposed: [] };
+  for (const [k, label] of LAYER_EXPOSED) {
+   exposed.push({ node: id, param: k, label: name + ': ' + label });
+  }
+  for (const e of gr.exposed) exposed.push({ node: id + '.' + e.node, param: e.param, label: name + ': ' + e.label });
  }
 
  node('floor', 'legacy.floor', { floor: nat.floor }, 780, 740);
@@ -156,7 +174,7 @@ export function buildWorld(oldS = {}, opts = {}) {
  link('life', 'life', 'windPlaster', 'life');
  link('fog', 'fog', 'windPlaster', 'fog');
 
- return { version: GRAPH_VERSION, seed: terrain.seed | 0, nodes: nodes.sort((a, b) => (a.id < b.id ? -1 : 1)), links, groups: {}, exposed };
+ return { version: GRAPH_VERSION, seed: terrain.seed | 0, nodes: nodes.sort((a, b) => (a.id < b.id ? -1 : 1)), links, groups, exposed };
 }
 
 /* graph node -> S section: [section, key prefix to strip]; the rest of the node's params are that section's keys (sky also carries S.sun as sun*) */

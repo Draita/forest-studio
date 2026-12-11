@@ -3,6 +3,7 @@
 //   synced()      after the terrain built: the panel shows the engine's graph
 //   pack()        the graph for the scene save, or undefined while it was never edited
 //   hot()         the pointer or focus is in the graph panel (global shortcuts must stay out)
+// A tree layer's nodes (layerN, layerN.<node> of its Pine / Oak group) are different: rebuild.treeEdit(n, local, key, value) records the edit on the layer (lib/treeGroups.js editTree), rebuild.trees() regrows those layers.
 // A panel edit pushes the changed wrapper params into S (world.push), then rebuilds only what the edit reaches, debounced.
 import { createGraph, nodeOf, downstream } from '../core/graph.js';
 import { SECTION_MAP } from '../migrate.js';
@@ -13,6 +14,7 @@ import { exposeToGui } from './expose.js';
 const SUN = new Set(['sunElev', 'sunAzim', 'sunIntensity', 'sunColor']);
 // which rebuild a wrapper node's change needs (the others only update S)
 const KIND = { terrain: 'terrain', sky: 'sky', fog: 'fog', snowfall: 'snow', weather: 'snow' };
+const LAYER = /^layer(\d+)(?:\.(.+))?$/;
 const wrapper = id => id === 'sky' || id in SECTION_MAP;
 
 export function wireGraph({ world, gui, panel, rebuild, commit, sync }) {
@@ -20,7 +22,8 @@ export function wireGraph({ world, gui, panel, rebuild, commit, sync }) {
   quiet = false,
   base = new Map(),
   struct = '',
-  timer = 0;
+  timer = 0,
+  rt = 0;
  const need = new Set();
  const snapshot = () => new Map(store.g.nodes.map(n => [n.id, JSON.stringify(n.params)]));
  const structOf = () => JSON.stringify([store.g.nodes.map(n => [n.id, n.type, n.group]), store.g.links, store.g.groups]);
@@ -29,7 +32,7 @@ export function wireGraph({ world, gui, panel, rebuild, commit, sync }) {
   const all = need.has('all'),
    f = new Set(need);
   need.clear();
-  for (const k of ['terrain', 'sky', 'sun', 'fog', 'snow']) if (all || f.has(k)) rebuild[k]?.();
+  for (const k of ['terrain', 'sky', 'sun', 'fog', 'snow', 'trees']) if (all || f.has(k)) rebuild[k]?.();
   sync?.();
   commit?.();
  };
@@ -41,7 +44,14 @@ export function wireGraph({ world, gui, panel, rebuild, commit, sync }) {
    if (base.get(id) === js) continue;
    const node = nodeOf(store.g, id),
     old = base.has(id) ? JSON.parse(base.get(id)) : {};
-   if (wrapper(id)) {
+   const ly = LAYER.exec(id);
+   if (ly) {
+    for (const k in node.params) {
+     if (k === 'data' || JSON.stringify(node.params[k]) === JSON.stringify(old[k])) continue;
+     rebuild.treeEdit?.(+ly[1], ly[2] || null, k, node.params[k]);
+     need.add('trees');
+    }
+   } else if (wrapper(id)) {
     for (const k in node.params) {
      if (JSON.stringify(node.params[k]) === JSON.stringify(old[k])) continue;
      world.push(id, k, node.params[k]);
@@ -76,6 +86,11 @@ export function wireGraph({ world, gui, panel, rebuild, commit, sync }) {
    quiet = false;
    base = snapshot();
    struct = structOf();
+  },
+  /* the engine's graph changed shape (a layer was added, removed or switched species): show it */
+  refresh() {
+   clearTimeout(rt);
+   rt = setTimeout(() => !need.size && !timer && this.synced(), 400);
   },
   pack: () => (edited ? packGraph(world.graph()) : undefined),
   hot() {

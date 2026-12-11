@@ -95,6 +95,8 @@ import { rockMat, PM, propMesh, clothMat } from './gen/propmats.js';
 import { buildStreets } from './gen/streets.js';
 import { sceneHash } from './devhash.js';
 import { createWorld } from './graph/world.js';
+import { groupOf, editTree } from './graph/lib/treeGroups.js';
+import { groupVariant } from './graph/sinks/groupGeo.js';
 import { wireGraph } from './graph/ui/wire.js';
 import { makeBuildingSpec } from './graph/lib/buildingPipeline.js';
 import { buildingMesh } from './gen/buildings.js';
@@ -324,6 +326,7 @@ function evApply() {
 }
 export const shore = new THREE.Group();
 scene.add(shore);
+const treeDirty = new Set(); /* tree layers edited in the node graph, regrown by the trees hook */
 let GW; /* the node-graph panel wiring (graph/ui/wire.js), set once the panel is mounted */
 /* the scene's terrain, lake, streams and fog build through the world graph (graph/world.js): S -> migrateState -> evaluator -> sinks */
 export const world = createWorld({
@@ -334,7 +337,9 @@ export const world = createWorld({
  terrainCtx: () => ({ S, createNoise2D, mul, terrain, shore, GT, snowLook, buildFar, Hg, tCol, carve, skirtMat, tf: { setNoise, setBank, setSink, scDec, getScKey: () => scKey, setScKey } }),
  waterCtx: () => ({ S, water, waterMat, waterPT, buildShore, clear, shore, circle: (r, n) => new THREE.CircleGeometry(r, n).rotateX(-Math.PI / 2) }),
  atmosCtx: () => ({ S, applyFog, buildSnow }),
- skyCtx: () => ({ sky, sun, bounce, scene, BGI, LQSKY, sunU, sunC, aimSun, tintFog, dirty })
+ skyCtx: () => ({ sky, sun, bounce, scene, BGI, LQSKY, sunU, sunC, aimSun, tintFog, dirty }),
+ /* the tree layers join the graph: every trees layer with its Pine / Oak group (graph/migrate.js) */
+ worldOpts: () => ({ objs: objs.children.filter(o => o.userData.kind === 'trees').map(o => ['trees', { ...o.userData.p, pts: undefined, sk: undefined }, o.position.toArray(), o.rotation.y, o.scale.x, o.name]) })
 });
 export function buildTerrain() {
  world.terrain();
@@ -948,8 +953,10 @@ const builders = {
    NJ = !p.sk && /^(Ash|Oak|Aspen|Alder|Beech|Hornbeam|Birch) /.test(p.preset) && hw > 4.5 && (N > 4 || p.pts?.some(t => t[6] >= 200)) ? 3 : 0,
    HJ = [1.9, 2.9, 3.9].map((x, n) => Math.round(Math.min(x, hw * [0.3, 0.42, 0.55][n]) * 10) / 10), // NJ juveniles grown at their own height (true young form, not a shrunk adult): a multi-stem bush and two saplings
    EC = N > 4 && V > 1 && NJ,
+   /* a layer grown from its Pine / Oak group (p.grp, see graph/lib/treeGroups.js); dead snags stay legacy */
+   gv = (...a) => (p.grp && a[2] >= 0 && groupOf(p.preset) && groupVariant(p, a[1], a[5], a[4], { needleTex, twigTex })) || treeGeo(...a),
    G = [...Array(V + NSG + NJ)].map((_, i) =>
-    treeGeo(
+    gv(
      p.preset,
      p.seed + (i >= V + NSG ? i - NSG + NSG0 : i >= V + 2 ? i + 40 : i) * 17,
      i < V ? p.twigs : i < V + NSG ? -Math.max(p.twigs, 0.01) : p.twigs,
@@ -1854,6 +1861,7 @@ export function build(o) {
  lodP = null;
  dirty('scene');
  lifeQ();
+ o.userData.kind === 'trees' && GW?.refresh(); /* the graph panel lists this layer's tree group */
  refreshMarks();
  warmBVH();
  clearTimeout(trimT);
@@ -1960,6 +1968,7 @@ export function del(o) {
  tdForget(o);
  clear(o);
  objs.remove(o);
+ o.userData.kind === 'trees' && GW?.refresh();
  if (selectedFollower) select(sel);
  if (o.userData.rects) carve();
  outline();
@@ -5653,6 +5662,17 @@ GW = wireGraph({
   terrain: () => {
    buildTerrain();
    applyFog();
+  },
+  /* a panel edit of tree layer n (graph/ui/wire.js): record it on the layer, regrow the touched layers once */
+  treeEdit: (n, local, k, v) => {
+   const o = objs.children.filter(c => c.userData.kind === 'trees')[n - 1];
+   if (!o) return;
+   editTree(o.userData.p, local, k, v);
+   treeDirty.add(o);
+  },
+  trees: () => {
+   treeDirty.forEach(o => o.parent && build(o));
+   treeDirty.clear();
   },
   sky: applySky,
   sun: applySun,

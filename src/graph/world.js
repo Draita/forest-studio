@@ -4,6 +4,7 @@
  * createWorld(h) -> world     h = main.js hooks (all lazy, called when used):
  *   S, GT, createNoise2D, lakeH            the legacy host (lib/legacyHost.js) and the settings object
  *   terrainCtx() / waterCtx() / atmosCtx() / skyCtx()   the ctx objects of sinks/terrain.js, water.js, atmosphere.js, sky.js
+ *   worldOpts()                             optional: { objs: [[kind, p, pos, rotY, scale, name], ...] } of the scene's layers (every pull adds the tree layers and their Pine / Oak groups to the graph)
  *   onChange()                              called after a graph edit through the canvas / lil-gui changed S (main.js rebuilds what the key touches)
  *
  * world.graph()                the persistent graph (S.graph): migrateState(S) for the legacy wrapper nodes, plus whatever nodes / links the user added
@@ -25,7 +26,8 @@ import * as atmosphereSink from './sinks/atmosphere.js';
 import * as skySink from './sinks/sky.js';
 
 /* nodes migrate.js owns and may remove again (the forest generator, the template tree, one node per tree layer) */
-const OWNED = /^(forest|tree|layer\d+)$/;
+const OWNED = /^(forest|tree|layer\d+(\..+)?)$/;
+const LAYER = /^layer\d+(\.|$)/;
 const SUN = { sunElev: 'elev', sunAzim: 'azim', sunIntensity: 'intensity', sunColor: 'color' };
 
 export function createWorld(h) {
@@ -39,7 +41,7 @@ export function createWorld(h) {
  setLegacyHost({ GT: h.GT, createNoise2D: h.createNoise2D, lakeH: h.lakeH });
 
  const fresh = () => {
-  const r = loadGraph(migrateState(h.S, opts), registry);
+  const r = loadGraph(migrateState(h.S, { ...opts, ...h.worldOpts?.() }), registry);
   if (r.warnings.length) console.warn('world graph', r.warnings);
   return r.graph;
  };
@@ -62,6 +64,12 @@ export function createWorld(h) {
   for (const l of f.links) if (!g.links.some(x => linkId(x) === linkId(l))) g.links.push(l);
   for (const e of f.exposed) if (!g.exposed.some(x => x.node === e.node && x.param === e.param)) g.exposed.push(e);
   g.exposed = g.exposed.filter(e => have.has(e.node));
+  for (const k of Object.keys(g.groups)) if (/^layer\d+$/.test(k) && !f.groups[k]) delete g.groups[k];
+  for (const k of Object.keys(f.groups)) g.groups[k] = f.groups[k];
+  for (const e of f.exposed) {
+   const x = g.exposed.find(q => q.node === e.node && q.param === e.param);
+   if (x) x.label = e.label;
+  }
   g.seed = f.seed;
   return g;
  };
@@ -74,7 +82,9 @@ export function createWorld(h) {
   }
   const tk = JSON.stringify(nodeOf(g, 'terrain').params);
   if (tk !== gtKey) ev.markDirty('terrain');
-  const r = ev.run();
+  /* the tree layers (layerN, layerN.*) grow through lib/treeGroups.js, not here: evaluating their geometry on every sky or fog edit would cost seconds in a forest */
+  const ids = g.nodes.map(n => n.id).filter(id => !LAYER.test(id));
+  const r = ids.length < g.nodes.length ? (ev.result = ev.ev.evaluate({ targets: ids, seed: g.seed })) : ev.run();
   /* only a terrain run that succeeded may count as the one GT.prep saw */
   if (!r.errors.terrain) gtKey = tk;
   const bad = Object.entries(r.errors);
