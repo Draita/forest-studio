@@ -413,8 +413,8 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
    const nr = new V3(0, Math.cos(pitch), s * Math.sin(pitch)), dn = new V3(0, -Math.sin(pitch), s * Math.cos(pitch)), m = new M4().makeBasis(X, nr, new V3().crossVectors(X, nr)).setPosition(ridge.clone().addScaledVector(dn, Sl / 2).addScaledVector(nr, th / 2));
    add('plank', guv(new THREE.BoxGeometry(W, th, Sl, 4, 1, 4), 2, 1.5), c, m, 0);
    // local z runs ridge -> eave for s = 1, eave -> ridge for s = -1
-   const hf = (cx, cz) => { const e = s * cz; return (.3 + .7 * sstep(-1, -.3, e)) * (1 + .3 * sstep(.4, 1, e)); };
-   if (snow > .02) sn(pillow(W - .02, Sl - .02, hs, { n3, bare: -2, s: 14, ov: .1, nz: .1, hf, o: so() }), m.multiply(T(0, th / 2, 0)));
+   const hf = (cx, cz) => { const e = s * cz; return (.3 + .7 * sstep(-1, -.3, e)) * (1 + .5 * sstep(.4, 1, e) * (.5 + .9 * (n3(cx * 3.1, s * 4, 2) * .5 + .5))) * (.72 + .5 * (n3(cx * 1.6 + 3, cz * 1.9, s) * .5 + .5)); };
+   if (snow > .02) sn(pillow(W - .02, Sl - .02, hs, { n3, bare: -2, s: 14, ov: .1, nz: .22, hf, o: so() }), m.multiply(T(0, th / 2, 0)));
   }
  };
  // multiplier over a scanned map (it brings its own albedo): soft tone patches around b, scaled by f
@@ -533,7 +533,7 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
     const rl = Ls + j(.25, .4)
     const rc = frost(wc(GW, j(.8, 1.1)))
     wc(GW, .7)
-    wbm('wood', [-rl / 2, 0, 0], [rl / 2, 0, 0], rr * 1.5, rr * 1.9, rc, Y, 1, m, 3.2)
+    wbm('wood', [-rl / 2 + (hh(i, 12) - .5) * .25, 0, 0], [rl / 2 + (hh(i, 13) - .5) * .25, 0, 0], rr * 1.5, rr * 1.9, rc, Y, 1, m, 3.2)
     if (snow > .02) pil(Ls + .2, rr * 1.7, snow * j(.025, .045), m, 3, .12, { nz: .5, bare: .35 });
    }
    return Ls * .5;
@@ -590,7 +590,7 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
   'hunting hut'() {
    const W = j(2.2, 2.8), D = j(1.8, 2.3), Hw = j(1.7, 2), rl = j(.085, .105), pitch = j(.55, .75), Hr = Hw + D / 2 * Math.tan(pitch), sk = -.12, lt = [.82, .76, .68];
    for (let y = sk + rl, i = 0; y < Hw; y += rl * .95, i++) { // log walls, front/back and side courses half a log apart so the corners interlock
-    const sd = i % 2, o = .22, rr = rl * j(.9, 1.1), rf = (v, q) => rr * (1 + .05 * n3(Math.cos(q) * 2, Math.sin(q) * 2, v * 3 + y * 7 + sd)), lw = lc => { const o2 = hh(y * 37, sd + 4) * 9; return (v, w) => { const q = lc(v, w), e = sstep(Hw - .55, Hw, v.y), sf = 1 - sstep(sk + .35, sk + .05, v.y) * .25; return q.map(x => x * (1 - .28 * e * (.4 + .6 * hh(v.x * 5 + v.z * 5, 2))) * sf * (1 + .1 * n3(v.x * 1.4 + o2, v.y * 9, v.z * 1.4))); }; };
+    const sd = i % 2, o = .1 + .2 * hh(y * 43, 7), rr = rl * j(.9, 1.1), rf = (v, q) => rr * (1 + .05 * n3(Math.cos(q) * 2, Math.sin(q) * 2, v * 3 + y * 7 + sd)), lw = lc => { const o2 = hh(y * 37, sd + 4) * 9; return (v, w) => { const q = lc(v, w), e = sstep(Hw - .55, Hw, v.y), sf = 1 - sstep(sk + .35, sk + .05, v.y) * .25; const cr = 1 - .62 * sstep(.3, .85, Math.abs(w.y)) * (w.y < 0 ? 1 : .7); return q.map(x => x * cr * (1 - .28 * e * (.4 + .6 * hh(v.x * 5 + v.z * 5, 2))) * sf * (1 + .1 * n3(v.x * 1.4 + o2, v.y * 9, v.z * 1.4))); }; };
     for (const s of [-1, 1]) {
      const lb = limb('log', sd ? new V3(s * W / 2, y, -D / 2 - o) : new V3(-W / 2 - o, y, s * D / 2), sd ? new V3(s * W / 2, y, D / 2 + o) : new V3(W / 2 + o, y, s * D / 2), rf, lw(wc(lt, j(.8, 1.1), sd ? 2 : 0)), { nu: 10, nv: 3, sn: .4, tex: 1.6 + .8 * hh(y * 53, s + 2 * sd), uo: hh(y * 29, s + 9 * sd) * 7, vo: hh(y * 71, s + 5 * sd) * 11, bow: new V3(0, (hh(y * 91, s + 2 * sd) - .5) * .02, (hh(y * 57, s + 3 * sd) - .5) * .025) });
      for (const e of [0, 1]) disc('end', lb, e, rf, (a, q) => -.006 * q * q, endF(lb.at(e), lb.d, rr), 10);
@@ -723,7 +723,7 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
    const d = Q[i + 1][0].clone().sub(Q[i][0]).setY(0).normalize(), s = new V3(-d.z, 0, d.x), o = new V3();
    if (rail) for (let q = 0; q < nr; q++) {
     const y = (.38 + q * .55 / (nr - 1)) * k + j(-.04, .04), a = at(i, y, o), b = at(i + 1, y, o), rr = j(.055, .075), L = a.distanceTo(b), x = b.clone().sub(a).normalize(), zz = new V3().crossVectors(x, Y).normalize();
-    const poly = [0, 1, 2, 3, 4].map(n => { const an = Math.PI + n * Math.PI / 4; return [rr * Math.sin(an) * .8, rr * Math.cos(an)]; }), m = new M4().makeBasis(x, new V3().crossVectors(zz, x), zz).setPosition(a.add(b).multiplyScalar(.5));
+    const poly = [0, 1, 2, 3, 4].map(n => { const an = Math.PI + n * Math.PI / 4; return [rr * Math.sin(an) * .8, rr * Math.cos(an)]; }), m = new M4().makeBasis(x, new V3().crossVectors(zz, x), zz).setPosition(a.add(b).multiplyScalar(.5).addScaledVector(x, (hh(i * 5.3 + q, 8) - .5) * .22));
     prism('wood', poly, L + j(.25, .4), frost(wc(GW, j(.8, 1.1))), m, 'wood', wc(GW, .7), (u, v) => Math.hypot(u, v) > rr * .5);
     if (snow > .02) pil(L + .2, rr * 1.7, snow * j(.025, .045), m, 3);
    }
