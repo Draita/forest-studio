@@ -1,0 +1,281 @@
+{
+ "version": 1,
+ "seed": 1,
+ "nodes": [
+  {
+   "id": "cand",
+   "type": "scatter.scatterOnField",
+   "v": 1,
+   "params": {
+    "count": 1500,
+    "minDist": 0,
+    "thin": false,
+    "oversample": 3,
+    "keep": 2.5,
+    "cell": 0,
+    "lmax": 0,
+    "minCell": 1.5,
+    "tolerance": 0.015,
+    "seed": 0
+   },
+   "pos": [
+    780,
+    0
+   ]
+  },
+  {
+   "id": "clear",
+   "type": "forest.clearings",
+   "v": 1,
+   "params": {
+    "amount": 0.4,
+    "scale": 85,
+    "seed": 21,
+    "size": 300,
+    "res": 150
+   },
+   "pos": [
+    260,
+    0
+   ]
+  },
+  {
+   "id": "density",
+   "type": "forest.standDensity",
+   "v": 1,
+   "params": {
+    "base": 0.25,
+    "clumpScale": 26,
+    "clumpAmount": 0.45,
+    "clearCut": 0.94,
+    "slopeFrom": 0.4,
+    "slopeTo": 0.75,
+    "stripMin": 4,
+    "stripMax": 10,
+    "size": 300,
+    "res": 150
+   },
+   "pos": [
+    520,
+    0
+   ]
+  },
+  {
+   "id": "edges",
+   "type": "forest.edges",
+   "v": 1,
+   "params": {
+    "width": 0,
+    "size": 300,
+    "res": 150
+   },
+   "pos": [
+    0,
+    0
+   ]
+  },
+  {
+   "id": "mix",
+   "type": "forest.speciesMix",
+   "v": 1,
+   "params": {
+    "mix": "mixed",
+    "wSpruce": 0,
+    "wBeech": 0,
+    "wHornbeam": 0,
+    "wBirch": 0,
+    "wAlder": 0
+   },
+   "pos": [
+    1040,
+    0
+   ]
+  },
+  {
+   "id": "pick",
+   "type": "scatter.filter",
+   "v": 1,
+   "params": {
+    "mode": "dart",
+    "attr": "rho",
+    "min": 0.5,
+    "max": 1000000,
+    "spacing": 2,
+    "count": 1500,
+    "x0": -50,
+    "z0": -50,
+    "x1": 50,
+    "z1": 50
+   },
+   "pos": [
+    1300,
+    0
+   ]
+  }
+ ],
+ "links": [
+  {
+   "from": [
+    "density",
+    "density"
+   ],
+   "to": [
+    "cand",
+    "density"
+   ]
+  },
+  {
+   "from": [
+    "edges",
+    "core"
+   ],
+   "to": [
+    "clear",
+    "like"
+   ]
+  },
+  {
+   "from": [
+    "clear",
+    "clearing"
+   ],
+   "to": [
+    "density",
+    "clearing"
+   ]
+  },
+  {
+   "from": [
+    "edges",
+    "core"
+   ],
+   "to": [
+    "density",
+    "core"
+   ]
+  },
+  {
+   "from": [
+    "clear",
+    "clearing"
+   ],
+   "to": [
+    "mix",
+    "clearing"
+   ]
+  },
+  {
+   "from": [
+    "edges",
+    "core"
+   ],
+   "to": [
+    "mix",
+    "core"
+   ]
+  },
+  {
+   "from": [
+    "cand",
+    "points"
+   ],
+   "to": [
+    "mix",
+    "points"
+   ]
+  },
+  {
+   "from": [
+    "mix",
+    "points"
+   ],
+   "to": [
+    "pick",
+    "points"
+   ]
+  }
+ ],
+ "groups": {},
+ "exposed": [
+  {
+   "node": "cand",
+   "param": "count",
+   "label": "Trees"
+  },
+  {
+   "node": "cand",
+   "param": "seed",
+   "label": "Seed"
+  },
+  {
+   "node": "clear",
+   "param": "amount",
+   "label": "Clearings"
+  },
+  {
+   "node": "edges",
+   "param": "size",
+   "label": "Area"
+  },
+  {
+   "node": "mix",
+   "param": "mix",
+   "label": "Species mix"
+  },
+  {
+   "node": "pick",
+   "param": "count",
+   "label": "Tree cap"
+  }
+ ],
+ "meta": {
+  "name": "legacyForest",
+  "title": "Forest placement (rebuilds legacy.forest)",
+  "domain": "forest",
+  "equivalent": "legacy.forest",
+  "tolerance": {
+   "count": 0.02,
+   "bbox": 0.01
+  },
+  "inputs": {
+   "height": [
+    [
+     "density",
+     "height"
+    ],
+    [
+     "mix",
+     "height"
+    ]
+   ],
+   "shore": [
+    [
+     "density",
+     "shore"
+    ],
+    [
+     "mix",
+     "shore"
+    ]
+   ]
+  },
+  "outputs": {
+   "trees": [
+    "pick",
+    "points"
+   ],
+   "density": [
+    "density",
+    "density"
+   ],
+   "clearing": [
+    "clear",
+    "clearing"
+   ],
+   "core": [
+    "edges",
+    "core"
+   ]
+  }
+ }
+}
