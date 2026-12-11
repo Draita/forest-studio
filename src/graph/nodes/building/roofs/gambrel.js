@@ -6,7 +6,7 @@ import { RAD, rectBox, toWorld, face, pushFace } from './common.js';
 import { skeletonRoof } from './skeleton.js';
 
 export function buildGambrel(ring, p = {}) {
- const bx = rectBox(ring);
+ const bx = rectBox(ring, p.ridgeDir);
  if (!bx.isRect || bx.b < 0.6) return skeletonRoof(ring, p);
  const { a, b } = bx;
  const ov = Math.max(0, p.overhang ?? 0.4);

@@ -12,7 +12,7 @@ import { skeletonRoof } from './skeleton.js';
 const HIP = { gable: 0, half: 0.42, hip: 1 };
 
 export function ridgeRoof(ring, p = {}, mode = 'gable') {
- const bx = rectBox(ring);
+ const bx = rectBox(ring, p.ridgeDir);
  if (!bx.isRect || bx.b < 0.3) return skeletonRoof(ring, p);
  const { a, b } = bx;
  const pitch = Math.max(8, Math.min(75, p.pitch ?? 40));

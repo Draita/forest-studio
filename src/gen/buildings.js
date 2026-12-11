@@ -26,6 +26,7 @@ const ek = (a, b) => {
 };
 
 export function buildingMesh(spec, snow = 0) {
+ if (!spec || !spec.footprint || spec.footprint.length < 3) return { g: {}, r: 0, h: 0, lit: false };
  const S = styleOf(spec.style);
  const rng = mul((spec.seed * 2654435 + 77) | 0);
  const B = new BGeo();
@@ -76,7 +77,7 @@ export function buildingMesh(spec, snow = 0) {
   const A = [e.a[0] + e.nx * o, 0, e.a[1] + e.nz * o];
   const Bp = [e.b[0] + e.nx * o, 0, e.b[1] + e.nz * o];
   const up = h => [[A[0], h, A[2]], [Bp[0], h, Bp[2]]];
-  const lo = up(-0.6);
+  const lo = up(-0.6 - 0.5 * Math.max(0, spec.plinth - 0.5));
   const hi = up(spec.plinth);
   B.quad('stone', lo[0], lo[1], hi[1], hi[0], nn, tint(pal.base, 0.9 + 0.2 * rng()));
  }
@@ -92,8 +93,14 @@ export function buildingMesh(spec, snow = 0) {
    B.quad(pal.wk, [e.a[0], y0, e.a[1]], [e.b[0], y0, e.b[1]], [e.b[0], y1, e.b[1]], [e.a[0], y1, e.a[1]], nn, wallCol(k));
    if (k > 0 && r !== ring(k - 1)) {
     const p = edge(ring(k - 1), i);
-    B.quad(pal.fk, [p.a[0], y0, p.a[1]], [p.b[0], y0, p.b[1]], [e.b[0], y0, e.b[1]], [e.a[0], y0, e.a[1]], [0, -1, 0], pal.timber);
-    B.quad(pal.fk, [e.a[0], y0 - 0.22, e.a[1]], [e.b[0], y0 - 0.22, e.b[1]], [e.b[0], y0, e.b[1]], [e.a[0], y0, e.a[1]], nn, pal.timber);
+    /* rings compared by value (copySpec clones them); the signed offset along the outward normal says jetty (+) or setback (-) */
+    const off = (e.a[0] - p.a[0]) * e.nx + (e.a[1] - p.a[1]) * e.nz;
+    const off2 = (e.b[0] - p.b[0]) * e.nx + (e.b[1] - p.b[1]) * e.nz;
+    if (Math.abs(off) < 1e-3 && Math.abs(off2) < 1e-3 && Math.hypot(e.a[0] - p.a[0], e.a[1] - p.a[1], e.b[0] - p.b[0], e.b[1] - p.b[1]) < 1e-3) continue;
+    if (off + off2 > 0) {
+     B.quad(pal.fk, [p.a[0], y0, p.a[1]], [p.b[0], y0, p.b[1]], [e.b[0], y0, e.b[1]], [e.a[0], y0, e.a[1]], [0, -1, 0], pal.timber);
+     B.quad(pal.fk, [e.a[0], y0 - 0.22, e.a[1]], [e.b[0], y0 - 0.22, e.b[1]], [e.b[0], y0, e.b[1]], [e.a[0], y0, e.a[1]], nn, pal.timber);
+    } else B.quad(pal.fk, [p.a[0], y0, p.a[1]], [p.b[0], y0, p.b[1]], [e.b[0], y0, e.b[1]], [e.a[0], y0, e.a[1]], [0, 1, 0], pal.timber);
    }
   }
  }
@@ -150,6 +157,13 @@ export function buildingMesh(spec, snow = 0) {
     B.poly('rsnow', top, f.normal, SNOW, { concave: true });
     let lo = Infinity;
     for (const q of p) lo = Math.min(lo, q[1]);
+    let ar = 0;
+    for (let i = 0; i < p.length; i++) {
+     const a = p[i];
+     const b = p[(i + 1) % p.length];
+     ar += a[0] * b[2] - b[0] * a[2];
+    }
+    const wind = ar < 0 ? -1 : 1;
     for (let i = 0; i < p.length; i++) {
      const a = p[i];
      const b = p[(i + 1) % p.length];
@@ -157,7 +171,8 @@ export function buildingMesh(spec, snow = 0) {
      if (!free) continue;
      const isEave = f.kind === 'slope' && Math.abs(a[1] - lo) < 1e-3 && Math.abs(b[1] - lo) < 1e-3;
      const d = sub(b, a);
-     const hn = [d[2], 0, -d[0]];
+     /* outward = right of the edge for a CCW (x, z) face, left for a CW one (ridge / gambrel slopes are built both ways) */
+     const hn = [d[2] * wind, 0, -d[0] * wind];
      const hl = Math.hypot(hn[0], hn[2]) || 1;
      const nrm = hn.map(x => x / hl);
      if (isEave) {
@@ -203,7 +218,7 @@ export function buildingMesh(spec, snow = 0) {
   const e = edge(ring(k), m.wall);
   const f = frameOf([e.a[0] + e.dx * m.u, 0, e.a[1] + e.dz * m.u], e.dx, e.dz, e.nx, e.nz);
   if (m.type === 'window' && !MODERN.has(m.var)) window_(B, m, f, pal, lit && rng() < 0.7);
-  else if (m.type === 'door') door_(B, m, f, pal);
+  else if (m.type === 'door') door_(B, { ...m, drop: Math.min(2, Math.max(0, m.y - (((spec.walls || [])[m.wall] || {}).gy || 0))) }, f, pal);
   else if (m.type === 'shutter') shutter_(B, m, f, pal);
   else if (m.type === 'post') post_(B, m, f, pal);
   else if (m.type === 'brace') brace_(B, m, f, pal);
@@ -222,7 +237,8 @@ export function buildingMesh(spec, snow = 0) {
     const u0 = (s / segs) * e.len;
     const u1 = ((s + 1) / segs) * e.len;
     const P = (u, o, y) => [e.a[0] + e.dx * u + e.nx * o, y, e.a[1] + e.dz * u + e.nz * o];
-    const y = spec.plinth;
+    /* sits on the ground along this wall (walls[i].gy, set by building.mass), not on the plinth top where the ground falls away */
+    const y = w && w.gy >= 0 ? Math.min(w.gy, spec.plinth) : spec.plinth;
     B.quad('rsnow', P(u0, 0.04, y + h), P(u1, 0.04, y + h), P(u1, 0.5, y + 0.01), P(u0, 0.5, y + 0.01), [e.nx * 0.5, 0.85, e.nz * 0.5], SNOW);
    }
   }
