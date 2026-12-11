@@ -277,6 +277,9 @@ if (!only) {
  }
 }
 
+/* ---------- live tree layers grown from their Pine / Oak group ---------- */
+if (!only) (await import('./graph/tree-group-check.mjs')).treeGroupCheck(ok);
+
 /* ---------- tree groups load and evaluate ---------- */
 if (!only) {
  const { readdirSync } = await import('node:fs');
