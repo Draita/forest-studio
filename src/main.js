@@ -6,7 +6,8 @@ import Shots from './ui/Shots.svelte';
 import Status from './ui/Status.svelte';
 import SavePoints from './ui/SavePoints.svelte';
 import Timeline from './ui/Timeline.svelte';
-import { dock } from './ui/dock.js';
+import { panels, reveal, togglePanels, cycleScreen, ctxMenu } from './ui/dock.js';
+import { SPL, SPLN, CAMN, SHN, normPanes, fromView, cells, fit, chrome } from './ui/panes.js';
 import { anim, camAt } from './anim.js';
 import * as SP from './lib/saves.js';
 import * as THREE from 'three/webgpu';
@@ -137,9 +138,21 @@ if (location.hash === '#dev')
   lqReset: () => (lqReset(), lqMats()),
   lqDbg: () => ({ ambT, fogDk, cardNode: n => ((lqAN = n === undefined ? LQA : n), lqCards()), FXT, fogD: FOGD.value, fogD0, LQT, LQE, giOk: lqGiOk, fog: !!scene.fogNode, env: scene.environmentIntensity, bounce: bounce.visible, gi: giObj }),
   lqPipes: c => lqPipes(c),
-  lod: () => ({ lodF, lodKey, lodP, active: active.type, VP })
+  lod: () => ({ lodF, lodKey, lodP, active: active.type, PR }),
+  panes: P => (P && setPanes(P), structuredClone(PN))
  }; // inspection hook for close-up checks
-export const live = () => mode === 'edit' && S.render.live && (view === 'cam' || view === 'split'),
+// viewport panes (ui/panes.js): PN is the edit layout, eff() what is on screen (render mode = one camera pane), PR the panes laid out (rects in canvas px)
+const CAMS = { '3d': ecam, top: tcam, cam: pcam },
+ SURF = [sL, sR, document.getElementById('s2'), document.getElementById('s3')];
+let PN = normPanes((() => { try { return JSON.parse(localStorage.getItem('fs.panes')); } catch { return null; } })() ?? { s: '1', p: [{ c: 'cam', sh: 'ed' }] }),
+ PR = [],
+ hovI = 0,
+ inT = 0;
+const eff = () => (mode === 'render' ? normPanes({ s: '1', p: [{ c: 'cam', sh: 'render' }] }) : PN),
+ visP = (E = eff()) => E.p.slice(0, SPL[E.s]),
+ camVis = () => visP().some(q => q.c === 'cam'),
+ multi = () => PR.length > 1;
+export const live = () => mode === 'edit' && visP().some(q => q.sh === 'render'),
  traced = () => mode === 'render' || live();
 let lq = false; // Live preview quality: edit mode with the real-time SSGI / SSR / fog / TAA pipeline (S.render.lq)
 export let wake = 0,
@@ -148,8 +161,7 @@ export let wake = 0,
  pt = null,
  sel = null,
  view = '3d',
- prevView = '3d',
- VP = { L: [0, 0, 1, 1] },
+ prevView = null,
  guides = false,
  uidN = 0,
  selT = -1; // selT: the single tree picked inside the selected Trees layer, -1 = the whole layer
@@ -750,7 +762,7 @@ function lodRec(L, cp) {
  const fc = lodFC ?? S.cam.focal / 35, // zoom of the camera actually viewing (the editor camera is a 50° lens, not the render focal)
   f = fc * (L.k ?? 1),
   R = L.k && mode === 'render',
-  V = cp && L.vox && mode === 'edit' && !live() && !VP.R && active !== tcam,
+  V = cp && L.vox && mode === 'edit' && !live() && !multi() && active !== tcam,
   D = [(30 * f) ** 2, (110 * f) ** 2, V ? (240 * f) ** 2 : Infinity], // high and sky views see the whole stand past 80 m: simplified crowns and voxels read as grey fuzz there
   B = [[], [], [], []];
  L.par.updateWorldMatrix(true, false);
@@ -882,7 +894,7 @@ function applyLOD(cam) {
  lodP = cp.clone();
  cam.getWorldDirection(lodQ);
  lodF =
-  cam.isPerspectiveCamera && mode === 'edit' && !live() && !VP.R && cam === active
+  cam.isPerspectiveCamera && mode === 'edit' && !live() && !multi() && cam === active
    ? (lodW.copy(cam),
      (lodW.fov = Math.min(150, cam.fov * 1.35 + 12)),
      (lodW.aspect = cam.aspect * 1.15),
@@ -899,7 +911,7 @@ function lodTick(t) {
  if (t - lodAt < 200) return;
  const c = active === tcam ? pcam : active,
   p = c.getWorldPosition(lodV);
- const k = active.id + '' + !!VP.R + mode + live();
+ const k = active.id + '' + multi() + mode + live();
  if (k === lodKey && lodP && p.distanceTo(lodP) < 2 && c.getWorldDirection(lodS.center).dot(lodQ) > 0.985) return;
  lodKey = k;
  lodAt = t;
@@ -3058,10 +3070,12 @@ function autofocus() {
  }
 }
 // ---------- layout ----------
-// camera view/render: canvas = camera frame. 3D/top: canvas fills the area. split: top on the left, camera frame on the right
+// one camera pane (and render mode): canvas = camera frame. Otherwise the canvas fills the area and is cut into panes; camera panes letterbox to the frame aspect
 let layKey = '';
+const box = (el, r) => r && Object.assign(el.style, { left: r[0] + 'px', top: r[1] + 'px', width: r[2] + 'px', height: r[3] + 'px' });
 export function layout() {
  const m = $('main'),
+  E = eff(),
   [aw, ah] = S.cam.aspect.split(':').map(Number),
   outW = Math.min(8192, S.render.outW | 0),
   outH = Math.min(8192, S.render.outH | 0),
@@ -3069,13 +3083,13 @@ export function layout() {
   a = fixed ? outW / outH : aw / ah,
   W = m.clientWidth - 40,
   Hh = m.clientHeight - 40,
-  one = view === 'cam' || mode === 'render';
+  one = SPL[E.s] === 1 && E.p[0].c === 'cam';
  if (W < 16 || Hh < 16) return; // view squeezed to nothing (tiny window, docked panels): a negative size reset the canvas to 300×150 against 1×1 render targets, and every frame threw GPU validation errors
- const cw = Math.max(1, Math.floor(Math.min(one ? W : W / 2 - 4, Hh * a))),
+ const cw = Math.max(1, Math.floor(Math.min(W, Hh * a))),
   ch = Math.max(1, Math.min(Hh, Math.floor(cw / a))),
   w = one ? cw : W,
   h = one ? ch : Hh;
- const key = [mode, view, S.cam.aspect, S.render.res, S.render.outW, S.render.outH].join();
+ const key = [mode, JSON.stringify(E), S.cam.aspect, S.render.res, S.render.outW, S.render.outH].join();
  if (mode === 'render' && key === layKey) {
   for (const el of [renderer.domElement, sL]) Object.assign(el.style, { width: cw + 'px', height: ch + 'px' });
   return;
@@ -3088,22 +3102,33 @@ export function layout() {
   renderer.setPixelRatio(devicePixelRatio * S.render.res);
   renderer.setSize(w, h);
  }
- VP = view === 'split' && !one ? { L: [0, 0, w - cw - 8, h], R: [w - cw, ((h - ch) / 2) | 0, cw, ch] } : { L: [0, 0, w, h] };
- const C = VP.R ?? (one ? VP.L : null),
-  box = (el, r) => r && Object.assign(el.style, { left: r[0] + 'px', top: r[1] + 'px', width: r[2] + 'px', height: r[3] + 'px' });
- box(sL, VP.L);
- box(sR, VP.R);
- sR.style.display = VP.R ? 'block' : 'none';
- box($('guides'), C);
- $('guides').classList.toggle('on', !!C && guides && mode !== 'render');
- const ta = VP.L[2] / VP.L[3];
- ecam.aspect = ta;
+ const { C, D } = cells(E, w, h);
+ PR = visP(E).map((q, i) => ({ ...q, i, cam: CAMS[q.c], cell: C[i], r: q.c === 'cam' && !one ? fit(C[i], a) : C[i], el: SURF[i] }));
+ SURF.forEach((el, i) => {
+  const q = PR[i];
+  el.style.display = q ? 'block' : 'none';
+  if (q) box(el, q.r), (el.cam = q.cam), (el.pane = i);
+ });
+ const G = PR.find(q => q.c === 'cam')?.r;
+ box($('guides'), G);
+ $('guides').classList.toggle('on', !!G && guides && mode !== 'render');
+ document.querySelectorAll('#frame .ov').forEach(el => (multi() && G ? box(el, G) : ['left', 'top', 'width', 'height'].forEach(k => (el.style[k] = ''))));
+ chrome($('panes'), C, D, E, { menu: paneMenu, drag: paneDrag });
+ $('panes').hidden = mode === 'render';
  pcam.aspect = a;
  gauge();
- Object.assign(tcam, { left: -60 * ta, right: 60 * ta, top: 60, bottom: -60 });
- [ecam, pcam, tcam].forEach(c => c.updateProjectionMatrix());
+ PR.forEach(fitCam);
+ fitCam(PR[hovI] ?? PR[0]);
  $('vig').style.background = `radial-gradient(circle farthest-corner,${VIG.map(([t, v]) => `rgb(${v},${v},${v}) ${t * 100}%`).join()})`;
  dirty('reset');
+}
+// ecam / tcam take the aspect of the pane they draw (per pass, and the hovered pane's for picking and gizmos)
+function fitCam(q) {
+ if (!q) return;
+ const ta = q.r[2] / q.r[3];
+ if (q.cam === ecam && ecam.aspect !== ta) (ecam.aspect = ta), ecam.updateProjectionMatrix();
+ if (q.cam === tcam && tcam.right !== 60 * ta) Object.assign(tcam, { left: -60 * ta, right: 60 * ta, top: 60, bottom: -60 }).updateProjectionMatrix();
+ if (q.cam === pcam) pcam.updateProjectionMatrix();
 }
 new ResizeObserver(layout).observe($('main'));
 
@@ -3362,10 +3387,12 @@ function lqSync() {
  }
  wake = performance.now();
 }
+// Live: every perspective pane in Editor shading goes Live (and back)
 function setLq(on) {
- lq = on;
- if (on && mode !== 'edit') return setMode('edit');
- lqSync();
+ const P = structuredClone(PN);
+ P.p.forEach(q => (on ? q.sh === 'ed' && q.c !== 'top' && (q.sh = 'live') : q.sh === 'live' && (q.sh = 'ed')));
+ if (mode !== 'edit') return (PN = normPanes(P)), (lq = on), setMode('edit');
+ setPanes(P);
 }
 async function setMode(m) {
  if (m === mode) return;
@@ -3377,9 +3404,9 @@ async function setMode(m) {
  lqSync();
  evApply();
  if (m === 'render') {
-  prevView = tool?.returnView ?? view;
+  prevView = tool?.returnView ?? null;
   endTool();
-  setView('cam');
+  setPanes(PN);
   tc.detach();
   if (S.fog.on) buildPockets();
   fogVis();
@@ -3405,7 +3432,8 @@ async function setMode(m) {
   cardMats(false);
   $('hud').textContent = '';
   rViewReset();
-  setView(prevView);
+  setPanes(prevView ?? PN);
+  prevView = null;
   select(sel);
  }
  applyArt();
@@ -3439,25 +3467,74 @@ setInterval(async () => {
 }, 500);
 
 // ---------- view / selection ----------
-function setView(v) {
- view = v;
- active = { '3d': ecam, top: tcam, split: tcam, cam: pcam }[v];
- sL.cam = active;
- sR.cam = pcam;
- ctlC.connect(v === 'split' ? sR : sL);
- ctlOn();
- tcTo(sL);
- fogVis();
+function setPanes(P) {
+ PN = normPanes(P);
+ localStorage.setItem('fs.panes', JSON.stringify(PN));
+ const E = eff(),
+  f = E.p[E.f];
+ view = f.c;
+ active = CAMS[f.c];
+ if (mode === 'edit') {
+  S.render.live = live();
+  const l = visP().some(q => q.sh === 'live');
+  if (l !== lq) (lq = l), lqSync();
+ }
+ lqUI();
  layout();
+ ctlOn();
+ tcTo(PR[hovI]?.el ?? sL);
+ fogVis();
  liveSync();
  dirty('cam');
- document.querySelectorAll('#views button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
- $('lens').classList.toggle('on', v === 'cam' || v === 'split');
+ document.querySelectorAll('#views button').forEach(b => b.classList.toggle('on', SPL[E.s] === 1 && b.dataset.v === view));
+ document.querySelectorAll('#paneL button').forEach(b => b.classList.toggle('on', b.dataset.s === E.s));
+ $('lens').classList.toggle('on', camVis());
+}
+// a pane object, or the old view names: one view ('3d' | 'top' | 'cam'), 'split' = top beside the camera. With several panes a name sets the pane under the pointer (or the focused one)
+function setView(v) {
+ if (typeof v === 'object' && v) return setPanes(v);
+ if (v === 'split') return setPanes(fromView('split', PN));
+ const P = structuredClone(PN),
+  i = SPL[P.s] === 1 ? 0 : hovS && SURF.includes(hovS) && hovS.style.display !== 'none' ? hovS.pane : P.f,
+  q = P.p[i];
+ if (v !== 'cam' && q.sh === 'render') q.sh = lq ? 'live' : 'ed';
+ q.c = v;
+ P.f = i;
+ setPanes(P);
+}
+function setPane(i, o) {
+ const P = structuredClone(PN),
+  q = P.p[i];
+ if (o.sh === 'render') P.p.forEach(p => p.sh === 'render' && (p.sh = lq ? 'live' : 'ed')), (q.c = 'cam');
+ if (o.c && o.c !== 'cam' && q.sh === 'render') q.sh = lq ? 'live' : 'ed';
+ Object.assign(q, o);
+ P.f = i;
+ setPanes(P);
+}
+const SHT = { ed: 'Fast editor shading', live: 'Real-time near path-traced look', render: 'Path traced, one view at a time (pauses while you work in another view)' };
+function paneMenu(i, k, x, y) {
+ const q = PN.p[i],
+  C = Object.entries(CAMN).map(([c, t], j) => ({ t, k: '120'[j], on: q.c === c, fn: () => setPane(i, { c }) })),
+  H = Object.entries(SHN).map(([sh, t]) => ({ t, on: q.sh === sh, off: sh === 'live' && q.c === 'top', tip: SHT[sh], fn: () => setPane(i, { sh }) })),
+  S2 = Object.entries(SPLN).map(([s2, t]) => ({ t, on: PN.s === s2, fn: () => setPanes({ ...PN, s: s2 }) }));
+ ctxMenu(x, y, k === 'c' ? C : k === 'sh' ? H : [...C, '-', ...H, '-', ...S2]);
+}
+function paneDrag(e, ax) {
+ e.preventDefault();
+ const o = $('panes').getBoundingClientRect(),
+  mv = ev => {
+   PN[ax] = Math.min(0.85, Math.max(0.15, ax === 'x' ? (ev.clientX - o.left) / o.width : (ev.clientY - o.top) / o.height));
+   layout();
+  },
+  up = () => (removeEventListener('pointermove', mv), removeEventListener('pointerup', up), setPanes(PN));
+ addEventListener('pointermove', mv);
+ addEventListener('pointerup', up);
 }
 const ctlOn = (on = true) => {
- ctlE.enabled = on && active === ecam;
- ctlT.enabled = on && active === tcam;
- ctlC.enabled = on && (active === pcam || view === 'split');
+ const u = c => PR.some(q => q.cam === c);
+ ctlE.enabled = on && u(ecam);
+ ctlT.enabled = on && u(tcam);
+ ctlC.enabled = on && u(pcam);
 };
 // gizmo follows the viewport under the pointer (not mid-drag; the render camera is never moved from its own view)
 function tcTo(el) {
@@ -3466,12 +3543,29 @@ function tcTo(el) {
  if (tc.domElement !== el) tc.connect(el);
  tc.showY = el.cam !== tcam || tc.mode !== 'translate';
 }
-[sL, sR].forEach(el => {
+// orbit / fly controls and the gizmo follow the pane under the pointer; a press focuses it
+SURF.forEach(el => {
  el.addEventListener('pointerenter', () => {
+  hovI = el.pane;
   hoverCam = el.cam === pcam;
+  const c = el.cam === ecam ? ctlE : el.cam === tcam ? ctlT : ctlC;
+  if (c.domElement !== el && !(c.state > -1)) c.connect(el);
+  fitCam(PR[el.pane]);
   tcTo(el);
  });
  el.addEventListener('pointerleave', () => (hoverCam = false));
+ el.addEventListener(
+  'pointerdown',
+  () => {
+   if (PN.f === el.pane || !multi() || mode !== 'edit') return;
+   PN.f = el.pane;
+   view = PN.p[el.pane].c;
+   active = el.cam;
+   localStorage.setItem('fs.panes', JSON.stringify(PN));
+   document.querySelectorAll('#panes .pfr').forEach((f, i) => f.classList.toggle('on', i === el.pane));
+  },
+  true
+ );
 });
 const camSettled = () => {
  if (lifeC && pcam.position.distanceTo(lifeC) > 15) lifeQ();
@@ -3939,9 +4033,7 @@ function propHead() {
 // Keep the panel order fixed so selecting a layer never moves the other panels.
 let psel = null;
 function propDock() {
- const P = $('props').closest('.pn'),
-  changed = sel !== psel;
- if (changed) P.classList.toggle('closed', !sel);
+ if (sel && sel !== psel) reveal('props');
  psel = sel;
 }
 // the tree stand's Shape and Snow & colour folders (also shown greyed under "Group settings" in single-tree mode)
@@ -4386,7 +4478,7 @@ function applyState(st, keepHist) {
  applyArt();
  layout();
  sync();
- setView('cam');
+ setPanes(legacyPanes(st));
  ctlT.target.set(tx, 0, tz);
  tcam.position.set(tx, 600, tz);
  tcam.zoom = 1;
@@ -4404,6 +4496,14 @@ const serialize = () => ({
  ),
  objs: objs.children.map(o => [o.userData.kind, o.userData.p, o.position.toArray(), o.rotation.y, o.scale.x])
 });
+// a loaded scene shows its camera: keep the pane layout when it has a camera pane (else one camera view, or the saved old `view`); a saved S.render.live (trace preview) opens a Render pane
+function legacyPanes(st) {
+ const P = st.view ? fromView(st.view, PN) : PN.p.slice(0, SPL[PN.s]).some(q => q.c === 'cam') ? structuredClone(PN) : fromView('cam', PN),
+  v = P.p.slice(0, SPL[P.s]),
+  r = v.some(q => q.sh === 'render');
+ if (S.render.live && !r) (v.find(q => q.c === 'cam') ?? v[0]).sh = 'render';
+ return P;
+}
 // New scene (src/home.js, src/ui/newdlg.js): the dialog hands over a spec ({ type: 'preset' | 'forest' | 'inspire' | 'blank', ... }); one applyState builds it, with a fresh history.
 // Inspire (src/inspire.js): seed + mood -> a framed scene
 const doInspire = (seed, mood) => {
@@ -4632,11 +4732,15 @@ $('rSizeForm').onsubmit = e => {
 $('rSizeCancel').onclick = () => rSizeDialog.close();
 rSizeDialog.onclose = renderResolutionUI;
 $('snap').onclick = $('snapF').onclick = e => {
- if (view === 'split' && mode === 'edit') setView('cam');
+ if (multi() && mode === 'edit') {
+  snapBack = structuredClone(PN);
+  setView(fromView('cam', PN));
+ }
  wantCap = e.currentTarget.id === 'snapF' ? 'film' : true;
 };
 // Live video: the canvas as Live draws it, WebM at 30 fps and 12 Mbps; click again to stop and save
-let recLive = null;
+let recLive = null,
+ snapBack = null;
 $('recLive').onclick = () => {
  if (recLive) return recLive.stop();
  const mime = ['video/webm;codecs=vp9', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m)), out = [];
@@ -4686,6 +4790,7 @@ document.querySelectorAll('#views button').forEach(
    select(sel);
   })
 );
+document.querySelectorAll('#paneL button').forEach(b => (b.onclick = () => setPanes({ ...PN, s: b.dataset.s })));
 $('undo').onclick = () => undo(-1);
 $('redo').onclick = () => undo(1);
 document.querySelectorAll('.vv').forEach(
@@ -4708,7 +4813,7 @@ $('mDel').onclick = $('lDel').onclick = deleteSelection;
 $('mHelp').onclick = () =>
  fail(`<b>Tools</b> (left strip)<br><kbd>V</kbd> move/select · <kbd>O</kbd> place trees, cover, figures · <kbd>Y</kbd> people and poses · <kbd>B</kbd> forest brush · <kbd>E</kbd> eraser · <kbd>U</kbd> sculpt hills · <kbd>L</kbd> paint lakes &amp; ice ·<kbd>P</kbd> trail pen · <kbd>I</kbd> focus picker · <kbd>C</kbd> camera<br>
 Every tool's settings sit in the bar at the top: drag a label sideways to change its value, like Photoshop. <kbd>[</kbd> <kbd>]</kbd> brush size, <kbd>Shift</kbd> <kbd>[</kbd> <kbd>]</kbd> hardness, <kbd>Alt</kbd> flips paint/erase and raise/lower while held, <kbd>Shift</kbd>-drag a label for 10× steps, <kbd>Enter</kbd>/<kbd>Esc</kbd> accept/revert a typed value. Brush presets are in the Brushes panel on the right; <b>＋ New preset</b> saves your own.<br><br>
-<b>Views</b> <kbd>1</kbd> 3D · <kbd>2</kbd> top · <kbd>3</kbd> top + camera · <kbd>0</kbd> camera. In the top view drag the yellow rings to move the camera and its aim.<br>
+<b>Views</b> 1 to 4 panes (layout buttons in the options bar); each pane picks its camera and shading (Editor, Live, Render) in its header or right-click menu; drag the gaps to resize. <kbd>1</kbd> 3D · <kbd>2</kbd> top · <kbd>0</kbd> camera set the pane under the pointer, <kbd>3</kbd> top + camera.<br><b>Panels</b> drag tabs or headers to dock left, right, bottom, tab or float; Window menu shows panels and workspaces. <kbd>Tab</kbd> hides panels, <kbd>F</kbd> cycles screen modes. In the top view drag the yellow rings to move the camera and its aim.<br>
 <b>Camera</b> <kbd>W A S D</kbd> fly, <kbd>Q</kbd>/<kbd>E</kbd> down/up, <kbd>Shift</kbd> faster, right-drag to look (3D view: middle-drag orbits, right-drag pans; left click only selects; left-drag on the grey area around the canvas orbits or looks), wheel zooms the lens, <kbd>Ctrl</kbd>+wheel moves. <kbd>Alt 1-9</kbd> recalls shots.<br>
 <b>Timeline</b> <kbd>,</kbd>/<kbd>.</kbd> previous/next frame (<kbd>Shift</kbd>: key) · <kbd>K</kbd> key the camera · over the panel: <kbd>Space</kbd> play, <kbd>Del</kbd> delete keys, <kbd>Ctrl</kbd>+wheel zoom. Drag keys to retime, right-click for ease. Drag the panel's top edge to resize it, its grip to float it; drop it on the bottom edge to dock.<br>
 <b>Edit</b> <kbd>G</kbd> <kbd>R</kbd> <kbd>S</kbd> move/rotate/scale · <kbd>Ctrl J</kbd> duplicate · <kbd>Ctrl D</kbd> deselect · <kbd>Del</kbd>/<kbd>Backspace</kbd> delete · <kbd>Ctrl Z</kbd> undo (mid-stroke it takes the stroke back) · <kbd>Ctrl Shift Z</kbd> redo · <kbd>Space</kbd>-drag pan · <kbd>Ctrl +/-/0</kbd> zoom · <kbd>Ctrl S</kbd> save · <kbd>Ctrl O</kbd> open · <kbd>V</kbd> back to Move · <kbd>Esc</kbd> cancel<br>
@@ -4844,10 +4949,12 @@ addEventListener('keydown', e => {
   e.preventDefault();
   return k === 'enter' ? finishDraw() : (tool.pts.pop(), drawPreview());
  }
+ if (k === 'tab' && !ctl && !e.altKey) return e.preventDefault(), togglePanels(); // Photoshop: Tab hides the panels, F cycles the screen modes (F with a selection frames it, Shift F always cycles)
+ if (k === 'f' && !ctl && !e.altKey && !rp && (e.shiftKey || !sel || sel === pcam || mode !== 'edit')) return cycleScreen();
  if (ctl && (k === 'z' || k === 'y')) {
   e.preventDefault();
   const rd = k === 'y' || e.shiftKey;
-  return !rd && VP.R && hovS ? undoPane(hovS === sR ? 'c' : 's') : undo(rd ? 1 : -1);
+  return !rd && multi() && hovS?.cam ? undoPane(hovS.cam === pcam ? 'c' : 's') : undo(rd ? 1 : -1);
  } // mid-stroke: undo finishes it, then takes it back (history.js midStroke)
  if (ctl && e.shiftKey && (k === 'g' || k === 'j') && mode === 'edit' && sel?.userData.kind === 'trees') {
   e.preventDefault();
@@ -5250,7 +5357,7 @@ export function endTool() {
  toolGui = null;
  $('tool').classList.remove('on');
  curTool = 'move';
- if (returnView && mode === 'edit' && view !== returnView) setView(returnView);
+ if (returnView && mode === 'edit') setView(returnView);
  selectionGizmo();
  toolUI();
  hint(selHint());
@@ -6199,9 +6306,9 @@ export function setTool(t) {
   trail: () => startDraw(),
   sketch: () => startSketch(),
   focus: () => {
-   const returnView = tool?.returnView ?? view;
+   const returnView = tool?.returnView ?? structuredClone(PN);
    begin({ type: 'focus', returnView }, 'focus', 'Click what should be sharp in the camera view');
-   if (view !== 'cam' && view !== 'split') setView('split');
+   if (!camVis()) setView('split');
   },
   cam: () => {
    endTool();
@@ -6212,9 +6319,8 @@ export function setTool(t) {
  })[t]();
 }
 document.querySelectorAll('#tools [data-t]').forEach(b => (b.onclick = () => setTool(b.dataset.t)));
-document.querySelectorAll('.pn>h5').forEach(h => (h.onclick = () => h.parentElement.classList.toggle('closed')));
 // camera: fly with WASD/QE, look with right drag (or left drag with the Camera tool), Shift/Space+drag = move sideways, wheel = move forward, Alt/Ctrl+wheel = lens zoom
-const flyable = () => mode === 'render' || view === 'cam' || (view === 'split' && hoverCam);
+const flyable = () => mode === 'render' || hoverCam || (!multi() && view === 'cam');
 const eyeLevel = () => {
  const dy = Ht(pcam.position.x, pcam.position.z) + S.cam.eye - pcam.position.y;
  pcam.position.y += dy;
@@ -6527,7 +6633,13 @@ frame.addEventListener('pointermove', e => {
 // grey area around the framed canvas: presses and wheel go to the viewport surface beside them (in split view the nearer half), so the camera can be turned without hitting the canvas.
 // A left drag there turns the view (middle button: orbit, top view pan; camera: look), never selects or places; ground-hit tools stay canvas-only
 const grey = e => e.target === $('main') || e.target === frame || e.target === renderer.domElement;
-const greySurf = e => (VP.R && e.clientX >= sR.getBoundingClientRect().left - 4 ? sR : sL);
+const greySurf = e => {
+ const o = canvas.getBoundingClientRect(),
+  x = e.clientX - o.left,
+  y = e.clientY - o.top,
+  d = ([a, b, w, h]) => Math.hypot(Math.max(a - x, 0, x - a - w), Math.max(b - y, 0, y - b - h));
+ return PR.reduce((m, q) => (d(q.cell) < d(m.cell) ? q : m), PR[0])?.el ?? sL;
+};
 const fwd = (el, e, init) =>
  el.dispatchEvent(
   new (e instanceof WheelEvent ? WheelEvent : PointerEvent)(e.type, {
@@ -6594,7 +6706,7 @@ frame.addEventListener('pointermove', e => {
 });
 setInterval(
  () =>
-  (ui.view = `${{ '3d': '3D view', top: 'Top view', split: 'Top + camera', cam: 'Camera view' }[view]} · ${S.cam.focal} mm · ${objs.children.length} layers${EV.on ? ` · contours every ${EV.cur} m` : ''}`),
+  (ui.view = `${PR.map(q => CAMN[q.c] + (q.sh !== 'ed' ? ' ' + SHN[q.sh] : '')).join(' | ')} · ${S.cam.focal} mm · ${objs.children.length} layers${EV.on ? ` · contours every ${EV.cur} m` : ''}`),
  400
 );
 frame.addEventListener(
@@ -6641,10 +6753,12 @@ $('fst').onchange = e => {
  sync();
  commit();
 };
+// trace preview: the focused camera pane (or the first, or the single view) goes Render; again turns it back
 $('live').onclick = () => {
- S.render.live = !S.render.live;
- if (S.render.live && view !== 'cam' && view !== 'split') setView('cam');
- liveSync();
+ const v = visP(PN),
+  r = v.findIndex(q => q.sh === 'render');
+ if (r >= 0) setPane(r, { sh: lq ? 'live' : 'ed' });
+ else setPane(v[PN.f].c === 'cam' ? PN.f : Math.max(0, v.findIndex(q => q.c === 'cam')), { sh: 'render' });
  commit();
 };
 $('walk').onclick = () => {
@@ -6659,7 +6773,7 @@ $('walk').onclick = () => {
 };
 $('mGuides').onclick = () => {
  guides = !guides;
- $('guides').classList.toggle('on', guides && mode !== 'render' && (view === 'cam' || view === 'split'));
+ $('guides').classList.toggle('on', guides && mode !== 'render' && camVis());
  lensUI();
 };
 // camera shots, saved with the scene in S.shots
@@ -6807,7 +6921,13 @@ mount(Timeline, {
   cancel: () => (animCancel = true)
  }
 });
-dock($('dock'));
+// panels and workspaces (ui/dock.js). A workspace keeps the panel layout and the viewport panes
+const WS = {
+ Edit: { layout: { L: { g: [{ t: ['tools'] }] }, R: { w: 300, g: [{ t: ['layers', 'shots'], h: 280 }, { t: ['props', 'brushes', 'bset'], h: 340 }, { t: ['adjust'], h: 380 }] }, B: { g: [{ t: ['render'] }, { t: ['timeline'], h: 170 }, { t: ['status'] }] } }, panes: { s: '1', p: [{ c: 'cam', sh: 'ed' }] } },
+ Render: { layout: { L: { g: [{ t: ['tools'] }] }, R: { w: 320, g: [{ t: ['adjust', 'props'], h: 620 }, { t: ['shots', 'layers'], h: 300 }] }, B: { g: [{ t: ['render'] }, { t: ['status'] }] } }, panes: { s: '1', p: [{ c: 'cam', sh: 'render' }] } },
+ Compare: { layout: { L: { g: [{ t: ['tools'] }] }, R: { w: 280, g: [{ t: ['layers', 'props', 'shots'], h: 420 }, { t: ['adjust', 'brushes', 'bset'], h: 420 }] }, B: { g: [{ t: ['render'] }, { t: ['status'] }] } }, panes: { s: 'h2', p: [{ c: 'cam', sh: 'live' }, { c: 'cam', sh: 'render' }] } }
+};
+panels({ host: $('app'), store: $('pnStore'), regions: { L: $('dkL'), R: $('dkR'), B: $('dkB') }, float: $('dkF'), main: $('main'), menu: $('mWin'), presets: WS, panes: { get: () => structuredClone(PN), set: P => setPanes(P) } });
 function recall(i) {
  const s = S.shots[i];
  if (!s) return;
@@ -6882,7 +7002,11 @@ const AOP = new Map(),
     return rp;
    })()
   ).get(cam); // GTAO: contact darkening under trees, in wells and between rocks, like the traced light
-function pass(cam, r, trc) {
+// Live in a pane: a pipeline drawn straight to the canvas overwrites the other panes, so it renders linear colour (lin) into a canvas-sized target and PQ draws that
+// into the pane rect through the normal output pass, which tone maps and encodes it once (the pipeline's own encoded output got it twice: washed white)
+const PRT = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType }),
+ PQ = new THREE.QuadMesh(new THREE.MeshBasicNodeMaterial({ map: PRT.texture, depthTest: false, depthWrite: false }));
+function pass(cam, r, trc, lv) {
  if (r) {
   renderer.setViewport(...r);
   renderer.setScissor(...r);
@@ -6893,14 +7017,19 @@ function pass(cam, r, trc) {
  FOGD.value = isP && !trc ? fogD0 : 0;
  FOGH.value = Math.max(1, S.fog.height - 4 - cam.position.y);
  if (snowMesh) snowMesh.visible = isP;
- const Q = lq && mode === 'edit' && !trc && !r && cam !== tcam,
-  A = !trc && S.render.edAO && !r && cam !== tcam && !wantCap;
+ const Q = lv && lq && mode === 'edit' && !trc && cam !== tcam,
+  A = !trc && !Q && S.render.edAO && cam !== tcam && !wantCap;
+ // the AO pipeline draws the whole canvas: widen the frustum so the pane rect shows the camera view (the scissor keeps the rest)
+ if (A && multi()) {
+  const z = renderer.getSize(new THREE.Vector2());
+  cam.setViewOffset(r[2], r[3], -r[0], -r[1], z.x, z.y);
+ }
  if (!Q) {
   scene.environmentIntensity = S.sky.intensity;
   bounce.visible = true;
  }
  trc ? pt.renderSample() : A || Q || renderer.render(scene, cam);
- if (wantCap && !r && !Q) {
+ if (wantCap && !multi() && !Q) {
   const f = wantCap;
   wantCap = false;
   return cap(f);
@@ -6913,7 +7042,7 @@ function pass(cam, r, trc) {
  flyL.visible = hlG.visible = !trc;
  tgt.position.copy(ctlC.target);
  camR.position.copy(pcam.position);
- const pxW = (tcam.top - tcam.bottom) / tcam.zoom / (r ?? VP.L)[3];
+ const pxW = (tcam.top - tcam.bottom) / tcam.zoom / r[3];
  [tgt, camR, ...hnd.children.filter(c => c.userData.h)].forEach(h => h.scale.setScalar(isT ? 7 * pxW : h.position.distanceTo(cam.position) * 0.012));
  tc.getHelper().visible = !!tc.object && tc.camera === cam;
  if (isP && guides) {
@@ -6928,8 +7057,22 @@ function pass(cam, r, trc) {
   scene.environmentIntensity = S.sky.intensity * (gOn ? LQE.env : 1); /* the cache supplies the sky light and the bounce: the env and the hemisphere stand-in would count twice */
   bounce.visible = !gOn;
   if (gOn) giObj?.update(cam, pt);
-  const out = lqPipes(cam).render(); /* export after the Live pipeline has drawn, so the file is what Live shows */
-  if (wantCap) {
+  const sub = multi(),
+   lp = lqPipes(cam);
+  lp.lin(sub);
+  if (sub) {
+   const z = renderer.getDrawingBufferSize(new THREE.Vector2());
+   PRT.setSize(z.x, z.y);
+   renderer.setRenderTarget(PRT);
+  }
+  const out = lp.render(); /* export after the Live pipeline has drawn, so the file is what Live shows */
+  if (sub) {
+   renderer.setRenderTarget(null);
+   renderer.setViewport(...r);
+   renderer.setScissor(...r);
+   PQ.render(renderer);
+  }
+  if (wantCap && !multi()) {
    const f = wantCap;
    wantCap = false;
    cap(f);
@@ -6944,6 +7087,7 @@ function pass(cam, r, trc) {
 // ---------- loop ----------
 let last = 0;
 ['pointermove', 'pointerdown', 'wheel', 'keydown', 'input', 'change'].forEach(e => addEventListener(e, () => (wake = performance.now()), true));
+['pointerdown', 'pointermove', 'wheel', 'keydown'].forEach(e => addEventListener(e, ev => (ev.type !== 'pointermove' || ev.buttons) && (inT = performance.now()), true)); // hands-on input, for the Render pane pause
 ['click', 'change', 'input', 'wheel', 'keyup'].forEach(e => addEventListener(e, () => setTimeout(() => (wake = performance.now()), 30), true)); // any UI action (lens buttons, menus...) wakes the on-demand editor after its handler ran
 renderer.setAnimationLoop(t => {
  const dt = Math.min(0.1, (t - last) / 1000);
@@ -6970,16 +7114,27 @@ renderer.setAnimationLoop(t => {
  camProxy.fov = pcam.fov;
  camProxy.aspect = pcam.aspect;
  renderer.clear();
- if (VP.R) {
-  renderer.setScissorTest(true);
-  if (L) pass(pcam, VP.R, L);
-  pass(tcam, VP.L);
+ // GPU budget: the Render pane stops sampling (keeps its image) while you work in another pane, then resumes
+ if (L) pt.pause = multi() && (t - inT < 400 || !!drag || !!tween) && PR[hovI]?.sh !== 'render';
+ else if (pt?.pause && mode === 'edit') pt.pause = false;
+ $('panes').classList.toggle('paused', !!(L && pt.pause));
+ renderer.setScissorTest(true);
+ for (const q of [...PR].sort((a, b) => (b.sh === 'render') - (a.sh === 'render'))) {
+  fitCam(q);
   renderer.clearDepth();
-  L || pass(pcam, VP.R);
-  renderer.setScissorTest(false);
-  const z = renderer.getSize(new THREE.Vector2());
-  renderer.setViewport(0, 0, z.x, z.y);
- } else pass(active, undefined, L);
+  renderer.setViewport(...q.r);
+  renderer.setScissor(...q.r);
+  if (L) fogVis(q.sh === 'render');
+  pass(q.cam, q.r, L && q.sh === 'render', q.sh === 'live');
+  if (q.cam.view?.enabled) q.cam.clearViewOffset();
+ }
+ if (L) fogVis();
+ renderer.setScissorTest(false);
+ const z = renderer.getSize(new THREE.Vector2());
+ renderer.setViewport(0, 0, z.x, z.y);
+ renderer.setScissor(0, 0, z.x, z.y);
+ fitCam(PR[hovI]);
+ if (snapBack && !wantCap) setView(snapBack), (snapBack = null);
  grainTick(t);
  thumbTick();
 });

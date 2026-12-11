@@ -489,7 +489,7 @@ export class AtlasTexture {
 				texture.matrixAutoUpdate = prevAutoUpdate;
 				texture.matrix.copy( _prevMatrix );
 
-			} else {
+			} else if ( texture.image != null ) { // a map still loading has no image yet: leave its tile empty, its load bumps the hash and repacks
 
 				// Clone the source so we get an independent texture handle
 				const clone = texture.clone();
