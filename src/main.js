@@ -40,7 +40,7 @@ import { GenerateMeshBVHWorker } from 'https://cdn.jsdelivr.net/npm/three-mesh-b
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { PEOPLE, whoOf, loadPoses, poseLib, makeRig, applyPose, bakePose } from './gen/pose.js';
 import { poseDialog } from './ui/posedlg.js';
-import { GT } from './gen/terrain.js';
+import { GT, bakeGroundNormal, GT_TILE } from './gen/terrain.js';
 import { WebGPUPathTracer } from 'gpt/webgpu/WebGPUPathTracer.js';
 import { PhysicalCamera } from 'gpt/objects/PhysicalCamera.js';
 import 'gpt/webgpu/shims/PhysicalCameraShim.js'; // ray generation with depth of field (not pulled in by the direct WebGPUPathTracer import)
@@ -461,8 +461,26 @@ const SSS = 0.6,
 const sssMat = m => ((m.userData.sss = SSS), (m.emissiveNode = sssN), m);
 sssMat(snowMat);
 snowMat.clone = function () {
- return sssMat(THREE.MeshPhysicalMaterial.prototype.clone.call(this));
+ const c = sssMat(THREE.MeshPhysicalMaterial.prototype.clone.call(this));
+ if (c.normalMap === groundN) c.normalMap = snowN; // clones (rocks, props) keep the 3 m tile their uv expects; only the terrain takes the big ground bake
+ return c;
 }; // every snow clone (rocks, wells, props, skirt) keeps the look
+let groundN = null;
+// the terrain's own non-repeating normal (bakeGroundNormal in src/gen/terrain.js): swapped in once the scans have loaded and the bake is done, unless an imported snow normal map is in use
+bakeGroundNormal(
+ THREE,
+ snowN.image,
+ ['snow_field_aerial', 'snow_03', 'snow_02'].map(n => `${AS}textures/${n}_nor_gl_2k.jpg`)
+)
+ .then(t => {
+  groundN = t;
+  t.repeat.setScalar(900 / GT_TILE);
+  if (TEX.snow.normalMap) return;
+  snowMat.normalMap = t;
+  snowMat.needsUpdate = true;
+  dirty('scene');
+ })
+ .catch(e => console.warn('ground normal bake failed', e));
 snowMat.roughnessMap = snowR; // crust / powder roughness, same tile as snowA (glossy crust .85 × .6, matte powder)
 const snowLook = () => {
  const k = S.terrain.tex ?? 1;
