@@ -15,6 +15,7 @@ a.add_argument('--port', type=int, default=8806)
 a.add_argument('--round', type=int, help='run an audit capture round (all parts, or the scenes given as part names)')
 a.add_argument('--show', action='store_true')
 a.add_argument('--no-open', action='store_true')
+a.add_argument('--stall', type=int, default=900, help='seconds with no new image before the run counts as stuck (0 = off)')
 EDGE = next((p for p in [r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', r'C:\Program Files\Microsoft\Edge\Application\msedge.exe', shutil.which('msedge') or ''] if p and os.path.exists(p)), None)
 o = a.parse_args()
 
@@ -64,13 +65,26 @@ def sweep(tag='fs-shot-'):
     subprocess.run(['powershell', '-NoProfile', '-Command', q], capture_output=True)
 
 
+def newest(d):
+    """(mtime, path) of the newest image under d, to spot a stuck run."""
+    m = (0, '')
+    for r, _, fs in os.walk(d):
+        for f in fs:
+            if f.endswith(('.png', '.jpg')):
+                p = os.path.join(r, f)
+                m = max(m, (os.path.getmtime(p), p))
+    return m
+
+
 sweep()
+stuck = False
 out = os.path.abspath(o.out)
 done = os.path.join(out, 'shots', '_done.txt')
 if os.path.exists(done):
     os.remove(done)
 sink = spawn([sys.executable, os.path.join(ROOT, 'tools', 'audit', 'server.py'), out, '8793'], stderr=subprocess.DEVNULL)
-vite = spawn(['node', os.path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), '--port', str(o.port), '--strictPort'], cwd=ROOT, stdout=subprocess.DEVNULL)
+vlog = tempfile.NamedTemporaryFile('w+', prefix='fs-vite-', suffix='.log', delete=False, encoding='utf8')
+vite = spawn(['node', os.path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), '--port', str(o.port), '--strictPort'], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=vlog)
 prof = tempfile.mkdtemp(prefix='fs-shot-')
 browser = None
 try:
@@ -81,13 +95,30 @@ try:
         webbrowser.open(url)
     elif not o.no_open:
         browser = spawn([EDGE, '--headless=new', '--enable-unsafe-webgpu', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--no-first-run', '--window-size=1300,1000', '--user-data-dir=' + prof, url], stderr=subprocess.DEVNULL)
-    t = time.time()
+    t = last = time.time()
+    seen = newest(out)
     while not os.path.exists(done) and time.time() - t < 3 * 3600:
-        time.sleep(1)
-    print(open(done).read() if os.path.exists(done) else 'timed out', '\n->', os.path.join(out, 'shots'))
+        time.sleep(5)
+        n = newest(out)
+        if n != seen:
+            seen, last = n, time.time()
+        elif o.stall and time.time() - last > o.stall:
+            stuck = True
+            break
+    if stuck:
+        # stuck: no new image for --stall s (page exception, GPU hang, endless convergence); say where and why, exit 2
+        vlog.flush()
+        errs = [l.strip() for l in open(vlog.name, encoding='utf8', errors='replace') if 'Unhandled error' in l or 'Error:' in l and 'Pre-transform' not in l]
+        print(f'STUCK: no new image for {o.stall}s. Last image: {seen[1] if seen[1] else "none"}')
+        print('\n'.join(errs[-5:]) or 'no page error logged (GPU hang or slow convergence?)')
+    else:
+        print(open(done).read() if os.path.exists(done) else 'timed out', '\n->', os.path.join(out, 'shots'))
 finally:
     if browser:
         sweep(os.path.basename(prof))  # this run's profile only; the job also kills it if we die first
     vite.terminate()
     sink.terminate()
     shutil.rmtree(prof, ignore_errors=True)
+    vlog.close()
+    os.remove(vlog.name)
+sys.exit(2 if stuck else 0)

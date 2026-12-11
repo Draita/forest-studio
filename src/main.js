@@ -925,7 +925,7 @@ export function scatterInto(parent, type, color, snow, seed, pts) {
    side: thin ? THREE.DoubleSide : THREE.FrontSide,
    ...(type === 'rocks' && rockMat())
   }),
-  smat = (gr || type === 'rocks') && Object.assign(snowMat.clone(), { vertexColors: false });
+  smat = Object.assign(snowMat.clone(), { vertexColors: false }); // any prop geo may carry a snow shell (rocks, grass mounds, stick drifts)
  if (thin) mat.userData.thin = 0.12; // render only: faint thin-sheet transmission so backlit blades glow straw instead of going black (cardMats)
  pts.forEach(([x, z, sc, sk = 0.03], i) => {
   v.set(x, Ht(x, z) - sk, z).applyMatrix4(inv);
