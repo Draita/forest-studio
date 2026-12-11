@@ -4,10 +4,11 @@
  * THREE.Color, the sky texture and the sun light, so they run in sinks/sky.js (skyGen moved there unchanged).
  *   env  Env  { sky: { top, bottom, exponent, intensity }, sun: [x, y, z] (unit vector to the sun),
  *               sunParams: { elev, azim, intensity, color, visible, castShadow } }
- * `sky` is S.sky, `sun` is S.sun (already clamped by clampS('sky') / clampS('sun')).
+ * Params: the S.sky keys plus sunElev / sunAzim / sunIntensity / sunColor (S.sun, already clamped).
  */
 import { defineNode } from '../../core/define.js';
 import { T } from '../../core/types.js';
+import { paramsOf } from '../../lib/legacyParams.js';
 import { D2R } from '../../../lib/util.js';
 
 /* copies of state.js DEF().sky / DEF().sun, only fill keys a settings object leaves out */
@@ -21,15 +22,14 @@ export default defineNode({
  version: 1,
  cost: 'fast',
  inputs: {
-  sky: T.Any,
-  sun: T.Any
+  ...paramsOf('sky', { ...SKY_DEF, sunElev: SUN_DEF.elev, sunAzim: SUN_DEF.azim, sunIntensity: SUN_DEF.intensity, sunColor: SUN_DEF.color })
  },
  outputs: {
   env: T.Env
  },
  run(i) {
-  const k = { ...SKY_DEF, ...(i.sky || {}) };
-  const s = { ...SUN_DEF, ...(i.sun || {}) };
+  const k = i;
+  const s = { elev: i.sunElev, azim: i.sunAzim, intensity: i.sunIntensity, color: i.sunColor };
   const e = s.elev * D2R;
   const a = s.azim * D2R;
   return {

@@ -1,6 +1,6 @@
 /*
  * legacy.erosion - phase 0 wrapper around gen/terrain.js GT.prep (erosion field + stream / river paths).
- * Calls today's GT.prep unchanged, with the pure terrain height function of lib/terrainH.js standing in for terrainField.H.
+ * Samples the GT state legacy.terrain prepared (GT.prep runs there); `terrain` (the normalised settings) passes through.
  * GT keeps its module state (erosion grid, stream cells) exactly as today: legacy.terrain reads it through GT.dh / GT.cut, so link
  * this node's `erosion` output into legacy.terrain (order + cache key). The stream / ice MESHES (GT.build) need three.js: sinks/terrain.js applyStreams().
  * Needs the legacy host (GT, createNoise2D, see lib/legacyHost.js); without it the outputs are empty.
@@ -19,19 +19,19 @@ export default defineNode({
  version: 1,
  cost: 'slow',
  inputs: {
-  settings: T.Any
+  terrain: T.Any
  },
  outputs: {
+  terrain: T.Any,
   erosion: T.Field,
   river: T.Curves
  },
  run(i) {
   const h = legacyHost();
-  if (!h.GT || !h.createNoise2D) return { erosion: T.Field.default, river: T.Curves.default };
-  const Ts = terrainSettings(i.settings);
+  const Ts = terrainSettings(i.terrain);
+  if (!h.GT || !h.createNoise2D) return { terrain: Ts, erosion: T.Field.default, river: T.Curves.default };
   const noise = h.createNoise2D(mul(Ts.seed * 7919));
   const t = makeTerrain(Ts, { noise, SC: decodeSculpt(Ts.sculpt), GT: h.GT, lakeH: h.lakeH });
-  h.GT.prep(Ts, noise, t.H);
   /* GT.dh sampled on the 301x301 terrain vertices (what H adds as erosion) */
   const erosion = new TiledField({ nx: N1, nz: N1, x0: -451.5, z0: -451.5, cell: 3, tile: 32 });
   erosion.fill((x, z) => h.GT.dh(x, z));
@@ -51,6 +51,6 @@ export default defineNode({
    });
    river.attrs.normal = nrm;
   }
-  return { erosion, river };
+  return { terrain: Ts, erosion, river };
  }
 });

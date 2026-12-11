@@ -4,7 +4,8 @@
  *   height  Field    H on the 301x301 vertices (cell centres at -450 + 3 i), y of g.userData.base
  *   mesh    Geometry position (xyz, y = H), uv (planar world XZ), index (non-drowned triangles first), attrs.color (tCol), attrs.groups [start, count, material] x 2
  *           normals are left to the sink: carve() recomputes them, as today.
- * Link legacy.erosion.erosion into `erosion` first: GT keeps module state that H reads (GT.dh / GT.cut), the link fixes the order and the cache key.
+ * Runs GT.prep (erosion field, stream paths) itself first, like buildTerrain: GT keeps module state that H reads (GT.dh / GT.cut), legacy.erosion samples it afterwards.
+ * Every S.terrain key is a param of this node (see lib/legacyParams.js); `terrain` outputs the normalised settings the downstream wrappers take.
  * Needs the legacy host (GT, createNoise2D, optional lakeH); without it the outputs are empty.
  */
 import { defineNode } from '../../core/define.js';
@@ -12,6 +13,8 @@ import { T } from '../../core/types.js';
 import { TiledField } from '../../core/tiles.js';
 import { mul } from '../../../lib/util.js';
 import { legacyHost } from '../../lib/legacyHost.js';
+import { paramsOf } from '../../lib/legacyParams.js';
+import { WORLD_DEFAULTS } from '../../migrate.js';
 import { makeTerrain, decodeSculpt, terrainSettings, N1 } from '../../lib/terrainH.js';
 
 export default defineNode({
@@ -21,19 +24,21 @@ export default defineNode({
  version: 1,
  cost: 'slow',
  inputs: {
-  settings: T.Any,
-  erosion: T.Field
+  ...paramsOf('terrain', WORLD_DEFAULTS.terrain)
  },
  outputs: {
+  terrain: T.Any,
   height: T.Field,
   mesh: T.Geometry
  },
  run(i) {
   const h = legacyHost();
-  if (!h.GT || !h.createNoise2D) return { height: T.Field.default, mesh: T.Geometry.default };
-  const Ts = terrainSettings(i.settings);
+  const Ts = terrainSettings(i);
+  if (!h.GT || !h.createNoise2D) return { terrain: Ts, height: T.Field.default, mesh: T.Geometry.default };
   const noise = h.createNoise2D(mul(Ts.seed * 7919));
-  const t = makeTerrain(Ts, { noise, SC: decodeSculpt(Ts.sculpt), GT: h.GT, lakeH: h.lakeH });
+  const SC = decodeSculpt(Ts.sculpt);
+  h.GT.prep(Ts, noise, makeTerrain(Ts, { noise, SC, GT: h.GT, lakeH: h.lakeH }).H);
+  const t = makeTerrain(Ts, { noise, SC, GT: h.GT, lakeH: h.lakeH });
   /* PlaneGeometry(900, 900, 300, 300).rotateX(-PI/2): x = 3 ix - 450, z = 3 iz - 450, rows along z */
   const n = N1 * N1;
   const pos = new Float32Array(n * 3);
@@ -84,6 +89,6 @@ export default defineNode({
    index,
    attrs: { color, groups: Uint32Array.of(0, A.length, 0, A.length, B.length, 1) }
   };
-  return { height, mesh };
+  return { terrain: Ts, height, mesh };
  }
 });

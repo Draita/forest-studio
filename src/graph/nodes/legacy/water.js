@@ -6,7 +6,7 @@
  *   lake   Volume  items[0] = { kind:'lake', visible, x, z, y, radius, segments, color, roughness, ripple, mirror }   (radius = lakeR * 1.22)
  *   mask   Field   painted water mask on the 301x301 vertices (0 / 1, run-length decoded)
  *   ice    Field   painted ice masks, two layers of 301 rows (rows 0..300 and 301..601)
- * `settings` is S.terrain.
+ * `terrain` is the normalised S.terrain legacy.terrain / legacy.erosion pass on.
  */
 import { defineNode } from '../../core/define.js';
 import { T } from '../../core/types.js';
@@ -35,7 +35,7 @@ export default defineNode({
  version: 1,
  cost: 'fast',
  inputs: {
-  settings: T.Any
+  terrain: T.Any
  },
  outputs: {
   lake: T.Volume,
@@ -43,7 +43,7 @@ export default defineNode({
   ice: T.Field
  },
  run(i) {
-  const Ts = terrainSettings(i.settings);
+  const Ts = terrainSettings(i.terrain);
   const item = {
    kind: 'lake',
    visible: !!Ts.lake,

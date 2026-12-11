@@ -3,6 +3,7 @@
    Sink: sinks/forest.js (growForest in main.js). */
 import { defineNode, num, int, enumOf } from '../../core/define.js';
 import { T } from '../../core/types.js';
+import { legacyHost } from '../../lib/legacyHost.js';
 import { forest, forestTerrain, FOREST_OPT, SHAPES, SPECIES } from '../../../gen/forest.js';
 
 const FLAT = { H: () => 0, wd: () => 99, rpts: () => [] };
@@ -40,7 +41,8 @@ export default defineNode({
  run(i) {
   const o = { area: i.area, trees: i.trees, shape: i.shape, water: i.water, mix: i.mix, snow: i.snow, clearings: i.clearings, riverW: i.riverW, frozen: i.frozen, weather: i.weather, sun: i.sun };
   if (i.mix === 'custom') o.weights = Object.fromEntries(SPECIES.map(k => [k, i['w' + k[0].toUpperCase() + k.slice(1)]]));
-  const env = i.terrain && typeof i.terrain.H === 'function' ? i.terrain : FLAT;
+  /* the built terrain: the legacy host's env { H, wd, rpts } (set by the integration after legacy.terrain ran), flat without one */
+  const env = i.terrain && typeof i.terrain.H === 'function' ? i.terrain : legacyHost().env || FLAT;
   return { scene: forest(i.seed, o, env), terrain: forestTerrain(i.seed, o) };
  }
 });

@@ -12,6 +12,7 @@
  * Exposed (graph-level sliders) are the keys the panels edit today, so the lil-gui panel can be built from `exposed`.
  */
 import { GRAPH_VERSION } from './core/graph.js';
+import { LABEL } from './lib/legacyParams.js';
 
 /* today's defaults (state.js DEF(), features/*.js defaults, main.js KIND.trees.p) */
 export const WORLD_DEFAULTS = {
@@ -43,27 +44,30 @@ export function buildWorld(oldS = {}, opts = {}) {
  const exposed = [];
  const node = (id, type, params, x, y) => nodes.push({ id, type, v: 1, params, pos: [x, y] });
  const link = (a, as, b, bs) => links.push({ from: [a, as], to: [b, bs] });
- const expose = (id, keys, prefix = '') => keys.forEach(k => exposed.push({ node: id, param: k, label: prefix + k }));
+ const expose = (id, keys, sec = '') => keys.forEach(k => exposed.push({ node: id, param: k, label: LABEL[sec]?.[k] || k }));
 
  node('terrain', 'legacy.terrain', { ...terrain, riverPath: (terrain.riverPath || []).map(p => [...p]) }, 0, 0);
- expose('terrain', Object.keys(D.terrain).filter(k => k !== 'riverPath'));
+ expose('terrain', Object.keys(D.terrain).filter(k => !['sculpt', 'water', 'frozen', 'riverPath'].includes(k)), 'terrain');
  node('erosion', 'legacy.erosion', {}, 260, 0);
  node('water', 'legacy.water', {}, 520, 0);
  link('terrain', 'terrain', 'erosion', 'terrain');
  link('erosion', 'terrain', 'water', 'terrain');
 
  node('sky', 'legacy.sky', { ...sky, sunElev: sun.elev, sunAzim: sun.azim, sunIntensity: sun.intensity, sunColor: sun.color }, 0, 300);
- expose('sky', Object.keys(D.sky));
+ expose('sky', [...Object.keys(D.sky), 'sunElev', 'sunAzim', 'sunIntensity', 'sunColor'], 'sky');
  node('fog', 'legacy.fog', { ...fog }, 0, 520);
- expose('fog', Object.keys(D.fog));
+ expose('fog', Object.keys(D.fog), 'fog');
  node('snowfall', 'legacy.snowfall', pickKeys(snow, ['on', 'count', 'size', 'area', 'streak', 'wind']), 0, 740);
- expose('snowfall', ['on', 'count', 'size', 'area', 'streak', 'wind']);
+ expose('snowfall', ['on', 'count', 'size', 'area', 'streak', 'wind'], 'snowfall');
 
- const fo = { ...D.forest, ...(opts.forest || {}) };
- for (const [k, v] of Object.entries(opts.forest?.weights || {})) fo[WK[k]] = v;
- delete fo.weights;
- node('forest', 'legacy.forest', fo, 520, 260);
- link('erosion', 'terrain', 'forest', 'terrain');
+ /* the forest generator only runs for a Forest growth (opts.forest): presets and saves carry their own objects */
+ if (opts.forest) {
+  const fo = { ...D.forest, ...opts.forest };
+  for (const [k, v] of Object.entries(opts.forest.weights || {})) fo[WK[k]] = v;
+  delete fo.weights;
+  node('forest', 'legacy.forest', fo, 520, 260);
+  link('erosion', 'terrain', 'forest', 'terrain');
+ }
 
  const tp = { ...D.trees, ...(opts.trees || {}) };
  const tnode = (id, p, x, y, extra = {}) => {
@@ -72,7 +76,8 @@ export function buildWorld(oldS = {}, opts = {}) {
   node(id, ez ? 'legacy.ezTree' : 'legacy.tree', { ...pickKeys(p, keys), ...extra }, x, y);
   return keys;
  };
- expose('tree', tnode('tree', tp, 780, 260));
+ /* the template tree is the default world's one tree; a scene with its own objects has none */
+ if (!opts.objs) expose('tree', tnode('tree', tp, 780, 260));
  let n = 0;
  for (const [kind, p, pos, rot] of opts.objs || []) {
   if (kind !== 'trees') continue;
@@ -94,7 +99,7 @@ export function buildWorld(oldS = {}, opts = {}) {
  expose('plants', ['plants', 'plantAmt']);
  expose('weather', ['blow', 'drift', 'gust']);
  expose('frost', ['rime']);
- for (const f of ['floor', 'tracks', 'wells', 'plants']) link('forest', 'scene', f, 'stands');
+ if (opts.forest) for (const f of ['floor', 'tracks', 'wells', 'plants']) link('forest', 'scene', f, 'stands');
 
  node('life', 'legacy.life', pickKeys(nat, ['amount', 'reroll']), 1040, 1000);
  expose('life', ['amount', 'reroll']);
@@ -106,5 +111,11 @@ export function buildWorld(oldS = {}, opts = {}) {
 
  return { version: GRAPH_VERSION, seed: terrain.seed | 0, nodes: nodes.sort((a, b) => (a.id < b.id ? -1 : 1)), links, groups: {}, exposed };
 }
+
+/* graph node -> S section: [section, key prefix to strip]; the rest of the node's params are that section's keys (sky also carries S.sun as sun*) */
+export const SECTION_MAP = {
+ terrain: 'terrain', fog: 'fog', snowfall: 'snowfall', sky: 'sky',
+ floor: 'nature', tracks: 'nature', wells: 'nature', plants: 'nature', frost: 'nature', life: 'nature', windPlaster: 'nature', weather: 'snowfall'
+};
 
 export const migrateState = (oldS, opts) => buildWorld(oldS, opts);
