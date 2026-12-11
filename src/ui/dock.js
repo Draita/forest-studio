@@ -94,6 +94,8 @@ function norm(l) {
  return o;
 }
 const save = () => localStorage.setItem(KL, JSON.stringify(L));
+// share of a group stacked in a side region: its own, else the average of its neighbours (a bare 1 used to collapse a reopened or docked panel to nothing)
+const wt = (r, g) => (g.h > 30 ? g.h : L[r].g.map(o => o.h).filter(h => h > 30).reduce((s, h, i, a) => s + h / a.length, 0) || 300);
 
 // ---------- drawing ----------
 function draw() {
@@ -124,6 +126,7 @@ function groupEl(g, r) {
  const tv = g.t.filter(vis),
   act = tv.includes(g.a) ? g.a : tv[0],
   bare = tv.length === 1 && D[act].bare,
+  fit = bare || tv.every(id => D[id].narrow),
   ge = mk('div', 'grp' + (bare ? ' bare ' + D[act].bare : '') + (g.min ? ' min' : '')),
   h = mk('div', 'gh' + (bare ? ' grip' : '')),
   b = mk('div', 'gb');
@@ -147,9 +150,16 @@ function groupEl(g, r) {
   b.append(D[id].el);
  }
  ge.append(h, b);
- if (r === 'F') Object.assign(ge.style, { left: cl(g.x | 0, 0, innerWidth - 80) + 'px', top: cl(g.y | 0, 0, innerHeight - 30) + 'px', width: (g.w || 300) + 'px', height: g.min ? '' : (g.h || 260) + 'px' });
+ if (r === 'F') {
+  /* kept inside the window (on load, resize and drop), so a group moved past an edge can't vanish */
+  g.w = cl(g.w || 300, 160, innerWidth - 8);
+  g.h = cl(g.h || 260, 40, innerHeight - 8);
+  g.x = cl(g.x | 0, 0, innerWidth - g.w);
+  g.y = cl(g.y | 0, 0, innerHeight - 30);
+  Object.assign(ge.style, { left: g.x + 'px', top: g.y + 'px', width: g.w + 'px', height: g.min ? '' : g.h + 'px' });
+ }
  else if (r === 'B') ge.style.height = g.min || bare ? '' : cl(g.h || 170, 40, innerHeight * 0.7) + 'px';
- else ge.style.flex = g.min ? 'none' : `${g.h || 1} 1 0`;
+ else ge.style.flex = g.min || fit ? 'none' : `${wt(r, g)} 1 0`; /* a narrow group (the toolbar) takes its content height in a stack */
  return ge;
 }
 
@@ -184,7 +194,7 @@ export function show(id) {
   nb = h.nb && where(h.nb);
  delete L.hid[id];
  if (nb) nb.g.t.push(id), (nb.g.a = id);
- else arr(h.r).push(h.r === 'F' ? { t: [id], a: id, x: 200, y: 140, w: 300, h: 260 } : { t: [id], a: id, h: h.r === 'B' ? 170 : 1 });
+ else arr(h.r).push(h.r === 'F' ? { t: [id], a: id, x: 200, y: 140, w: 300, h: 260 } : { t: [id], a: id, h: h.r === 'B' ? 170 : 0 });
  draw();
 }
 // bring a panel to the front of its group (and open the group)
@@ -257,7 +267,7 @@ function drop(g, r, id, t, ev, rect) {
   if (t.r === 'B') {
    ng.h = ng.h > 30 ? ng.h : 170;
    L.B.g.unshift(ng);
-  } else L[t.r].g.push(ng);
+  } else (ng.h = wt(t.r, ng)), L[t.r].g.push(ng);
  } else Object.assign(ng, { from: r === 'F' ? ng.from : r, x: ev.clientX - 30, y: ev.clientY - 10, w: cl(rect.width, 220, 520), h: cl(rect.height, 120, innerHeight * 0.6) }), L.F.push(ng);
  prune();
  draw();
@@ -286,8 +296,8 @@ function dragStart(e, ge, id) {
    }
   }
   if (live) {
-   g.x = ev.clientX - ox;
-   g.y = ev.clientY - oy;
+   g.x = cl(ev.clientX - ox, 0, innerWidth - rect.width);
+   g.y = cl(ev.clientY - oy, 0, innerHeight - 30);
    Object.assign(ge.style, { left: g.x + 'px', top: g.y + 'px' });
   } else Object.assign(ghost.style, { left: ev.clientX + 12 + 'px', top: ev.clientY + 8 + 'px' });
   t = target(ev.clientX, ev.clientY, whole ? ge : null);
@@ -337,12 +347,12 @@ function splitDrag(e, sp) {
    sp._a.style.height = g.h + 'px';
   };
  } else {
-  for (const ge of reg.querySelectorAll('.grp')) if (!ge._g.min) (ge._g.h = ge.offsetHeight), (ge.style.flex = `${ge._g.h} 1 0`);
   const a = sp._a,
-   b = sp._b,
-   ha = a._g.h ?? a.offsetHeight,
-   hb = b._g.h ?? b.offsetHeight;
-  if (a._g.min || b._g.min) return;
+   b = sp._b;
+  if (a._g.min || b._g.min || a.style.flex === 'none' || b.style.flex === 'none') return;
+  for (const ge of reg.querySelectorAll('.grp')) if (!ge._g.min && ge.style.flex !== 'none') (ge._g.h = ge.offsetHeight), (ge.style.flex = `${ge._g.h} 1 0`);
+  const ha = a._g.h,
+   hb = b._g.h;
   fn = ev => {
    a._g.h = cl(ha + ev.clientY - y0, 50, ha + hb - 50);
    b._g.h = ha + hb - a._g.h;
@@ -367,7 +377,7 @@ function headMenu(e, ge) {
   tab = e.target.closest('.tab')?.dataset.id ?? (g.t.filter(vis).includes(g.a) ? g.a : g.t.filter(vis)[0]),
   mv = to => () => {
    arr(r).splice(arr(r).indexOf(g), 1);
-   if (to === 'B') g.h = g.h > 30 ? g.h : 170;
+   g.h = to === 'B' ? (g.h > 30 ? g.h : 170) : wt(to, g);
    arr(to).push(g);
    draw();
   };
@@ -386,15 +396,23 @@ function headMenu(e, ge) {
 
 // ---------- workspaces, Window menu, screen modes ----------
 const wsSave = () => localStorage.setItem(KW, JSON.stringify(user));
-export function workspace(name) {
- const w = user[name] ?? C.presets[name];
+export function workspace(name, pre) {
+ const w = (pre && C.presets[name]) || user[name] || C.presets[name];
  if (!w) return;
  L = norm(clone(w.layout));
  L.ws = name;
  draw();
  if (w.panes) C.panes?.set(clone(w.panes));
 }
-export const resetWorkspace = () => workspace(user[L.ws] || C.presets[L.ws] ? L.ws : Object.keys(C.presets)[0]);
+// a preset goes back to its built-in layout (a copy saved under its name used to win, so it never came back); a user workspace to its saved state
+export const resetWorkspace = () => (C.host.classList.remove('nopanels'), workspace(user[L.ws] || C.presets[L.ws] ? L.ws : Object.keys(C.presets)[0], true));
+// everything back to the first preset: panels shown, saved layout dropped, normal screen
+export function resetAll() {
+ localStorage.removeItem(KL);
+ C.host.classList.remove('nopanels', 'scr2');
+ if (scr) (scr = 0), document.fullscreenElement && document.exitFullscreen?.();
+ workspace(Object.keys(C.presets)[0], true);
+}
 function saveWorkspace(name) {
  name = name.trim().slice(0, 40);
  if (!name) return;
@@ -458,7 +476,8 @@ function menu(dd) {
  inp.onkeydown = e => e.key === 'Enter' && sv.click();
  row.append(inp, sv);
  dd.append(row);
- it('Reset workspace', resetWorkspace, { tip: 'Put the panels and viewports back as the workspace was saved' });
+ it('Reset workspace', resetWorkspace, { tip: 'Put the panels and viewports back as this workspace was built (or saved)' });
+ it('Reset all views', resetAll, { tip: 'Default panels and viewports, all panels shown, normal screen' });
  dd.append(mk('hr'));
  it('Hide panels', () => togglePanels(), { k: 'Tab', on: C.host.classList.contains('nopanels') });
  it('Screen mode', cycleScreen, { k: 'F' });
@@ -535,9 +554,28 @@ export function panels(cfg) {
   if (ch) save();
  });
  new MutationObserver(() => cfg.float.querySelectorAll('.grp').forEach(ge => ro.observe(ge))).observe(cfg.float, { childList: true });
+ // a window resize re-clamps the floating groups and region widths
+ let rz = 0;
+ addEventListener('resize', () => (clearTimeout(rz), (rz = setTimeout(draw, 150))));
+ // wheel over a slider or number field scrolls the panel; it adjusts the control only after a click on it, and not mid-scroll
+ const NUM = '.lil-number, input[type=range], input[type=number]';
+ let eng = null,
+  scT = 0;
+ addEventListener('pointerdown', e => (eng = e.target.closest?.(NUM) ?? null), true);
+ addEventListener('scroll', e => e.target.closest?.('.gb') && (scT = performance.now()), true);
+ addEventListener(
+  'wheel',
+  e => {
+   const c = e.target.closest?.('.gb') && e.target.closest(NUM);
+   if (!c || (c === eng && performance.now() - scT > 400)) return;
+   e.stopPropagation();
+   if (e.target.type === 'number') e.target.blur();
+  },
+  true
+ );
  const mn = cfg.menu.parentElement;
  mn.addEventListener('pointerenter', () => menu(cfg.menu));
  menu(cfg.menu);
  draw();
- return { show, hide, toggle, reveal, workspace, resetWorkspace, togglePanels, cycleScreen, get ws() { return L.ws; } };
+ return { show, hide, toggle, reveal, workspace, resetWorkspace, resetAll, togglePanels, cycleScreen, get ws() { return L.ws; } };
 }

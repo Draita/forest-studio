@@ -419,3 +419,13 @@ body.dkDrag,body.dkDrag *{cursor:grabbing!important;user-select:none}
 :focus-visible{outline:1px solid var(--acc);outline-offset:-1px}
 .tab,.ga,.phd button{transition:background .1s,color .1s}
 #views button,#paneL button{min-width:28px}
+/* a tab group shows only its active panel ([hidden] lost to the section's display:flex) */
+.gb>section[hidden]{display:none!important}
+/* mode row: Edit and Render only; the 3D / Top / Split / Camera row gives way to the layout dropdown (keys 1 2 3 0 still work) */
+#mLive[hidden],#views[hidden]{display:none!important}
+/* viewport layout: one button with the current layout, its list opens on hover or click */
+#paneDD{position:relative;flex:none;display:flex}#paneCur{min-width:30px;padding:3px 6px;display:flex;align-items:center;gap:3px}#paneCur::after{content:"▾";font-size:8px;color:#aaa}
+#paneCur svg{width:16px;height:16px}
+#paneL{display:none;position:fixed;z-index:40;flex-direction:column;min-width:150px;padding:4px 0;background:#2f2f2f;border:1px solid #161616;box-shadow:0 10px 30px #000b}
+#paneDD.open #paneL{display:flex}
+#paneL button{display:flex;align-items:center;gap:8px;width:100%;border:0;border-radius:0;background:none;padding:5px 12px;text-align:left}#paneL button:hover{background:var(--acc);color:#fff}#paneL button.on{color:#9fd0ff}
