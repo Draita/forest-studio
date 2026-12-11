@@ -1,10 +1,11 @@
 // Realism audit: one isolated scene per part, three fixed views each (close ~1.5 m, mid ~8 m, wide ~40 m).
 // Same shape as src/scenes.js presets: s = state overrides, objs = [kind, params, position, rotation].
-// Neutral overcast light, no fog and no snowfall unless the part is the atmosphere.
+// Low side sun, no fog and no snowfall unless the part is the atmosphere (round 1 overcast hid flaws).
 const base = {
  fog: { on: false },
  snowfall: { on: false },
- sun: { intensity: 0.2 },
+ sky: { intensity: 0.35 },
+ sun: { intensity: 2, elev: 22, azim: 250 }, // low side sun: flat overcast hid flaws in round 1
  cam: { focal: 50, fStop: 8, af: true, aspect: '4:3' },
  art: { preset: 'None' }
 };
