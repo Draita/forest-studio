@@ -227,6 +227,10 @@ let FTEX; export const frostTex = () => FTEX ??= (() => {
  x.putImageData(cd, W, 0); xn.putImageData(nd, W, 0);
  const t = coverTex(C, .35); t.userData.nor = Object.assign(new THREE.CanvasTexture(N), { anisotropy: 8 }); return t;
 })();
+const hash2 = (a, b) => {
+ const q = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+ return q - Math.floor(q);
+};
 export function growConifer(H, r, twigs, wk = 0, snl = 0, br = 1) { // br: branch density: closer whorls, more limbs per whorl, more branchlets, each a little shorter // wk (snags): 3 = snapped low with a jagged splintered break, 4 = dead but unbroken (the leaning tree); snl: snow load 0..1, presses the boughs down (no extra r() calls: the same seed keeps its tree)
  const sng = twigs < 0; twigs = Math.abs(twigs) || .01; // twigs < 0: dead snag, bare grey limbs, often snapped
  const j = (a, b) => a + r() * (b - a), Y = [0, 1, 0], BR = [], LV = [], LU = [], LI = [], LF = [], SM = [], CN = [], lumps = [], gp = .5 * (H / 16) ** .3, jv = sstep(4, 1.5, H), cb0 = Math.min(H * j(.03, .13), 1.1) * (1 - jv), R0 = H / 66 * j(.85, 1.15), rt = .004, F = H < 7 ? Math.max(.3, H / 7) : Math.max(1, H / 16) ** .7; // F: bigger trees, bigger sprays, same card count
@@ -247,7 +251,7 @@ export function growConifer(H, r, twigs, wk = 0, snl = 0, br = 1) { // br: branc
  // after Infinigen (Princeton, BSD-3): limbs are rand_path momentum walks (momentum .5 easing looser toward the tip) + pull (droop, then upturn); no space colonization on conifers
  const limb = (y, az, el, L, u, dead) => { if (L < 0) { L = -L; dead = true; } dead ||= sng;
   const bk = !dead && r() < .09; if (bk) L *= j(.25, .6); L *= 1 + asK * Math.cos(az - asA);
-  const p0 = at(y), n = Math.max(3, Math.round(L / .28)), ld = dead ? 0 : snl * Math.min(1, L / (H * .15)) * (1 - .6 * u), sl = L / n, pts = [p0], pts0 = ld ? [p0] : pts, g00 = (-.03 - .09 * (1 - u)) * droop * j(.6, 1.4) * Math.min(1.6, .6 + L / (H * .2)), g0 = g00 - .05 * ld, e1 = el - ld * .3, dv = e => [Math.cos(e) * Math.cos(az), Math.sin(e), Math.cos(e) * Math.sin(az)]; let dd = dv(e1), dd0 = dv(el); // ld: snow load presses the bough; pts0 = the same walk unloaded, which sets the counts below so the seed keeps its tree
+  const p0 = at(y), n = Math.max(3, Math.round(L / .28)), ld = dead ? 0 : snl * Math.min(1, L / (H * .15)) * (1 - .6 * u) * (.4 + 1.2 * hash2(y * 13.7, az * 5.3)), /* uneven load: some boughs bowed under it, some shed it */ sl = L / n, pts = [p0], pts0 = ld ? [p0] : pts, g00 = (-.03 - .09 * (1 - u)) * droop * j(.6, 1.4) * Math.min(1.6, .6 + L / (H * .2)), g0 = g00 - .05 * ld, e1 = el - ld * .3, dv = e => [Math.cos(e) * Math.cos(az), Math.sin(e), Math.cos(e) * Math.sin(az)]; let dd = dv(e1), dd0 = dv(el); // ld: snow load presses the bough; pts0 = the same walk unloaded, which sets the counts below so the seed keeps its tree
   for (let k = 0; k < n; k++) { const tm = 1 - .5 * (k + 1) / n, rv = [j(-1, 1), j(-1, 1) * .45, j(-1, 1)], w = k && r() < .5 && [j(-1, 1), j(-1, 1), j(-1, 1)], st = (d, g, P) => { d = nrm3(add3(add3(d.map(x => x * tm), nrm3(add3(d, rv, .22)), 1 - tm), Y, g * (1 - k / n) + (.12 * u + .07) * (k / n) ** 2)); if (w) d = nrm3(add3(d, w, .12)); const q = add3(P[k], d, sl); if (q[1] < .07) { q[1] = .07; d = nrm3([d[0], Math.max(0, d[1]), d[2]]); } P.push(q); return d; };
    dd = st(dd, g0, pts); if (ld) dd0 = st(dd0, g00, pts0); }
   const rb = Math.min(tr(y) * .2, .003 + L * .016), rr = pts.map((_, k) => rb * ((1 - k / n) * .9 + .1) ** 1.8 * (k ? 1 : 1.5) + rt); // excurrent: side branches ~.2 of the trunk there, fast taper, collar at the base
@@ -272,8 +276,8 @@ export function growConifer(H, r, twigs, wk = 0, snl = 0, br = 1) { // br: branc
  };
  for (let y = j(.4, 1.2); y < cb; y += j(.35, 1.1) * (H / 16) ** .3) limb(y, r() * 6.283, j(-.4, .1), r() < .18 ? j(.4, 1.1) * Math.min(1, H / 14) : j(.06, .3) * Math.min(1, H / 10), y / H, true); // shaded-out lower whorls: sparse bare stubs, now and then a longer dead twig
  for (let y = cb, a0 = r() * 6.283; y < Ht - Math.min(.45, H * (.15 + .15 * jv)); y += ((g => g < .14 ? j(.1, .22) : g < .17 ? j(.5, .9) : j(.24, .6))(r())) * (H / 16) ** .3 * j(.7, 1.3) * gs / br ** .6 * (1 + gc[2] * Math.sin(y * gc[0] * 6.283 + gc[1]))) {
-  const u = y / H, Lb = Math.max(Math.min(.12, H * .1), (.55 + .45 * sstep(cb, cb + H * .12, y)) * H * .29 * crR * (1 + wv[2] * Math.sin(u * wv[0] * 6.283 + wv[1])) * (thin ? .7 : 1) * j(.55, 1.25) * (r() < .12 ? .55 : 1) * (1 - u) ** .95), nB = Math.round((3 + (r() * 4 | 0)) * br ** .5); a0 += j(.4, 1.2); if (u > .2 && u < .8 && r() < .07) continue; /* a whorl lost to snow break or browsing */
-  for (let q = 0, az; q < nB; q++) (az = a0 + q * 6.283 / nB + j(-.6, .6), r() < (thin ? .4 : .08) || u < .6 && Math.cos(az - shA) > .5 && r() < .45) || limb(y, az, (-.12 + .75 * u ** 1.6) + j(-.22, .15) + .35 * jv, Lb * j(.55, 1.15) * (u < .7 && r() < .1 ? -.5 : r() < .07 ? 1.3 : 1), u); /* now and then one long flagging bough */
+  const u = y / H, Lb = Math.max(Math.min(.12, H * .1), (.55 + .45 * sstep(cb, cb + H * .12, y)) * H * .29 * crR * (1 + wv[2] * Math.sin(u * wv[0] * 6.283 + wv[1])) * (thin ? .7 : 1) * j(.55, 1.25) * (r() < .12 ? .55 : 1) * (1 - u) ** .95), nB = Math.round((3 + (r() * 4 | 0)) * br ** .5); a0 += j(.4, 1.2); const wd0 = (hash2(y * 9.1, R0 * 977) - .5) * .28; if (u > .2 && u < .8 && r() < .07) continue; /* a whorl lost to snow break or browsing */
+  for (let q = 0, az; q < nB; q++) (az = a0 + q * 6.283 / nB + j(-.6, .6), r() < (thin ? .4 : .08) || u < .6 && Math.cos(az - shA) > .5 && r() < .45) || limb(y, az, (-.12 + .75 * u ** 1.6) + j(-.22, .15) + wd0 + .35 * jv, Lb * j(.55, 1.15) * (u < .7 && r() < .1 ? -.5 : r() < .07 ? 1.3 : 1), u); /* now and then one long flagging bough */
   for (let q = r() * 4 * (1 - jv) | 0; q-- > 0;) limb(y + j(.08, .3), r() * 6.283, .2 * u + j(-.15, .1), Lb * j(.3, .65), u, false); // a few interwhorl shoots
  }
  if (brk) { if (wk === 3) for (let q = 2 + (r() * 3 | 0); q--;) { const a = r() * 6.283, o = tr(Ht) * .6, b = at(Ht - .15), p0 = add3(b, [Math.cos(a), 0, Math.sin(a)], o * j(.2, 1)), L = j(.35, 1.3) * Math.min(1, H / 12), d = nrm3(add3(Y, [Math.cos(a), 0, Math.sin(a)], j(-.15, .3))); BR.push({ pts: [p0, add3(p0, d, L * .5), add3(p0, d, L)], rr: [o * .5, o * .3, .003], lv: 1, dead: true, brk: true }); } /* splinters: long pale wood slivers standing out of the break */ else limb(Ht - .25, r() * 6.283, 1.2, H * .12, .9, false); }
@@ -365,8 +369,8 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0, sk, br
    // buttress roots: 3-5 smooth lobes, ~1.4x radius at the snow line, gone within about a trunk diameter; the base ring sinks into the snow
    const lobes = lv ? [] : [...Array(3 + (r() * 3 | 0))].map((_, i, a) => ({ a: (i + j(-.25, .25)) / a.length * 6.283, m: j(.5, 1) }));
    const knots = lv > 1 || R.cont && lv ? [] : [...Array(lv ? +(r() < .5) : 3 + (r() * 4 | 0))].map(() => ({ S: j(.08, .75) * Lb, a: j(0, 6.283), z: j(.25, .5) * r0 * (lv ? 1.5 : 1) }));
-   if (!lv) NC[0][1] -= .6 * r0; // the root flare runs on into the snow: the foot is anchored, never a cut cylinder standing on it
-   let vv = r(), vprev = 0; const HG = HGT[sp], um = sp === 'Pine' ? Math.max(1, Math.round(6.283 * r0 / .75)) : 1; /* spruce: bark tiles ~.75 m around (scale-sized flakes), not one tile per girth */
+   if (!lv) NC[0][1] -= (sp === 'Pine' ? 1 : .6) * r0; // the root flare runs on into the snow: the foot is anchored, never a cut cylinder standing on it
+   let vv = r(), vprev = 0; const HG = HGT[sp], um = sp === 'Pine' && !BP[sp] ? Math.max(1, Math.round(6.283 * r0 / .75)) : 1; /* spruce: bark tiles ~.75 m around (scale-sized flakes), not one tile per girth */
    if (lv <= (sp === 'Pine' ? 1 : 2)) CL.push({ lv, C: NC, T, n, brk: R.brk });
    for (let k = 0; k <= n; k++) {
     vv += (NS[k] - vprev) * 1.33 * um / (6.283 * Math.max(T[k], 1e-4)); vprev = NS[k]; // metric v: bark texels stay square along the branch
@@ -376,8 +380,8 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0, sk, br
      if (!lv && sp === 'Hornbeam') f *= 1 + .07 * Math.sin(an * 5 + lobes[0].a + .4 * Math.sin(NS[k] * .7)) * (1 - .6 * NS[k] / Lb); // fluted, sinewy trunk
      if (HG && lv <= 1 && !(last && R.tip)) f += (HG(i / s, vv) - .5) * Math.min(BA[sp] ?? .018, (BA[sp] ? .2 : .1) * T[k]) / (RK[k] || 1e-4); // scanned bark height: furrowed silhouette
      else if (!HG && lv <= 1 && !(last && R.tip) && (sp === 'Ash' || sp === 'Oak')) f += (Math.abs(Math.sin(an * (lv ? 5 : 11) + 1.3 * Math.sin(vv * (sp === 'Oak' ? 1.4 : 2.6) + an * 2))) - .62) * Math.min(.014, .07 * T[k]) / (RK[k] || 1e-4); // interlaced ridges, narrow furrows
-     if (sp === 'Pine' && lv <= 1 && !(last && R.tip)) f += (Math.abs(Math.sin(an * (lv ? 4 : 9) + 1.6 * Math.sin(vv * 1.7 + an * 3))) * (.55 + .45 * Math.sin(vv * 5.3 + an * 2)) - .5) * Math.min(.022, .1 * T[k]) / (RK[k] || 1e-4); // spruce / pine: scaly plated bark, fissures between the plates
-     if (!lv) f *= 1 + e * (.25 + .8 * lobes.reduce((m, L) => Math.max(m, L.m * Math.exp(-((wrapA(an - L.a) / .45) ** 2))), 0));
+     if (sp === 'Pine' && !HG && lv <= 1 && !(last && R.tip)) f += (Math.abs(Math.sin(an * (lv ? 4 : 9) + 1.6 * Math.sin(vv * 1.7 + an * 3))) * (.55 + .45 * Math.sin(vv * 5.3 + an * 2)) - .5) * Math.min(.022, .1 * T[k]) / (RK[k] || 1e-4); // spruce / pine: scaly plated bark, fissures between the plates
+     if (!lv) f *= 1 + e * (.25 + (sp === 'Pine' ? 1.1 : .8) * lobes.reduce((m, L) => Math.max(m, L.m * Math.exp(-((wrapA(an - L.a) / (sp === 'Pine' ? .32 : .45)) ** 2))), 0));
      for (const K of knots) { const dd = Math.hypot((NS[k] - K.S) / K.z, wrapA(an - K.a) * RK[k] / (K.z * .7)); f *= 1 + .1 * Math.exp(-((dd - .9) ** 2) / .08) - .08 * Math.exp(-dd * dd / .25); kn = Math.max(kn, Math.exp(-dd * dd / .6)); }
      const jag = last && R.brk ? T[k] * j(-1.1, .35) : 0, id = at(k, i);
      for (let d = 0; d < 3; d++) V[id + d] = NC[k][d] + ox[d] * f + a[d] * jag;
@@ -478,7 +482,7 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0, sk, br
    }
    fillU()
    const LO = [LO1, LO2]
-   if (HAB[sp]) { const g0 = SV.length / 3, NA = 16, h0 = Math.min(.18, .05 + R0 * .7) * Math.min(1, snow * 1.6) * j(.7, 1.2), wd = (r(), WIND); // snow banked on the windward side of the foot, a long low tail; leeward the dark wet foot and root flare stay bare
+   if (HAB[sp] || sp === 'Pine') { const g0 = SV.length / 3, NA = 16, h0 = Math.min(.18, .05 + R0 * .7) * Math.min(1, snow * 1.6) * j(.7, 1.2), wd = (r(), WIND); // snow banked on the windward side of the foot, a long low tail; leeward the dark wet foot and root flare stay bare
     for (let q = 0; q <= 4; q++) { const u = q / 4; for (let i = 0; i < NA; i++) { const a = i / NA * 6.283, ca = Math.cos(a - wd), w = .12 + .88 * Math.max(0, ca) ** 1.5, rd = R0 * (1.05 + u * (1.6 + 2.2 * w)) + u * (.08 + .3 * w), x = Math.cos(a) * rd, z = Math.sin(a) * rd; SV.push(x, .04 + h0 * (1 - u) ** 1.8 * w * (1 + .4 * ln(x * 4 + 9, 1, z * 4)), z); }
      if (q) for (let i = 0; i < NA; i++) { const a = g0 + (q - 1) * NA + i, b = g0 + (q - 1) * NA + (i + 1) % NA; SI.push(a, b, a + NA, b, b + NA, a + NA); } }
    }
@@ -502,7 +506,7 @@ let DLT; export const dryLeafTex = () => DLT ??= (() => { // 2x2 atlas of curled
 })();
 // procedural oak / ash bark: one tileable height field (a torus in 4D simplex noise, so it wraps around the trunk and along the tile) feeds the albedo, the normal map and the trunk displacement.
 // Warped ridged octaves, stretched along the trunk, give deep furrows (oak) or sheared diamond fissured plates (ash); the tile is 3 girths tall so it never reads as a repeat
-const BP = { Oak: { f: 1, sh: 0, lo: .22, hi: .9, c0: [46, 40, 36], c1: [104, 92, 82] }, Ash: { f: 1.35, sh: 2, lo: .15, hi: .88, c0: [52, 48, 44], c1: [118, 111, 102] } };
+const BP = { Pine: { f: 2.4, sh: 3, lo: .15, hi: .88, c0: [58, 50, 44], c1: [122, 108, 96] }, Oak: { f: 1, sh: 0, lo: .22, hi: .9, c0: [46, 40, 36], c1: [104, 92, 82] }, Ash: { f: 1.35, sh: 2, lo: .15, hi: .88, c0: [52, 48, 44], c1: [118, 111, 102] } };
 const BW = 512;
 const BH = 1536;
 const OCT = [[.55, .3, 1], [1.2, .55, .55], [2.6, 1, .3], [5.5, 2, .16]];
@@ -529,7 +533,7 @@ const barkH = (sp, u, v, no = 4) => {
  return Math.min(1, Math.max(0, (s / t - q.lo) / (q.hi - q.lo))); // lo..hi = the 2nd..98th percentile of the raw ridged sum, so the height spans 0..1 (the old fixed .08/.35 clamped 87% of it to 1: a flat plateau)
 };
 const BTX = {};
-const BA = { Oak: .045, Ash: .03 }; // furrow depth (m) the trunk silhouette carries, capped by the limb radius
+const BA = { Oak: .045, Ash: .03, Pine: .02 }; // furrow depth (m) the trunk silhouette carries, capped by the limb radius
 const procBark = sp => BTX[sp] ??= (() => {
  const q = BP[sp];
  const H = new Float32Array(BW * BH);
@@ -568,8 +572,8 @@ const procBark = sp => BTX[sp] ??= (() => {
  };
  return { c: T(D, 1), n: T(N, 0), a: null, s: 2 };
 })();
-export const SCAN = { Ash: 'bark_brown_02', Oak: 'bark_brown_02', Pine: 'fir_bark', Alder: 'alder_bark', Hornbeam: 'hornbeam_bark' }, SCANA = { Alder: 1, Hornbeam: 1 }, RY = { Alder: .35, Hornbeam: .21, Oak: .25, Ash: .25 }, SCANT = {}, HGT = {}, scanBark = sp => BP[sp] ? procBark(sp) : SCAN[sp] && (SCANT[sp] ??= (() => {
+export const SCAN = { Ash: 'bark_brown_02', Oak: 'bark_brown_02', Pine: 'fir_bark', Alder: 'alder_bark', Hornbeam: 'hornbeam_bark' }, SCANA = { Alder: 1, Hornbeam: 1 }, RY = { Alder: .35, Hornbeam: .21, Oak: .25, Ash: .25, Pine: .25 }, SCANT = {}, HGT = {}, scanBark = sp => BP[sp] ? procBark(sp) : SCAN[sp] && (SCANT[sp] ??= (() => {
  const L = (ch, srgb) => { const t = new THREE.TextureLoader().load(`${AS}textures/${SCAN[sp]}_${ch}_1k.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, RY[sp] ?? .7); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; };
  return { c: L('diff', 1), n: L('nor_gl'), a: (SCANA[sp] || sp === 'Pine') && L('arm'), s: 1.3 }; // Pine (a spruce) wears the fir scan, arm = ao/roughness (its B is empty, so no HGT height)
 })());
-for (const sp of ['Oak', 'Ash']) HGT[sp] = (u, v) => barkH(sp, u, v * RY[sp], 2);
+for (const sp of ['Oak', 'Ash', 'Pine']) HGT[sp] = (u, v) => barkH(sp, u, v * RY[sp], 2);
