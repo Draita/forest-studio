@@ -67,6 +67,11 @@ export class Evaluator {
  }
  _put(key, entry, live) {
   entry.bytes = bytesOf(entry.out);
+  const old = this.cache.get(key);
+  if (old) {
+   this.cache.delete(key);
+   this.bytes -= old.bytes;
+  }
   this.cache.set(key, entry);
   this.bytes += entry.bytes;
   for (const [k, e] of this.cache) {
@@ -97,7 +102,7 @@ export class Evaluator {
   const def = this.reg.get(node.type);
   if (!def) return { error: `unknown node type ${node.type}` };
   const linked = {};
-  const keyParts = [id, def.version, S.seed, def.time ? S.time : 0];
+  const keyParts = [id, def.version, S.seed, def.time ? S.time : 0, S.tile];
   const own = {};
   for (const l of this.g.links) {
    if (l.to[0] !== id) continue;
@@ -111,12 +116,13 @@ export class Evaluator {
   r.keys.set(id, key);
   S.live.add(key);
   const hit = this.cache.get(key);
-  if (hit && !this.forced.has(id)) {
+  /* a node that drew from the instance budget is only valid for the budget it saw (bl); a different remainder reruns it */
+  if (hit && !this.forced.has(id) && (hit.bl === undefined || hit.bl === S.budget.left)) {
    this.cache.delete(key);
    this.cache.set(key, hit);
    return { hit };
   }
-  return { def, node, i: buildInputs(def, node, linked), key, ctx: makeCtx(S.seed, id, S.budget.forNode(id), def.time ? S.time : null, S.tile) };
+  return { def, node, i: buildInputs(def, node, linked), key, bl: S.budget.left, ctx: makeCtx(S.seed, id, S.budget.forNode(id), def.time ? S.time : null, S.tile) };
  }
  _hit(S, id, hit) {
   S.budget.charge(hit.used, id);
@@ -125,7 +131,7 @@ export class Evaluator {
  }
  _done(S, id, p, out, ms) {
   checkOutputs(p.def, out);
-  this._put(p.key, { out, used: p.ctx.budget.used }, S.live);
+  this._put(p.key, { out, used: p.ctx.budget.used, bl: p.ctx.budget.used > 0 ? p.bl : undefined }, S.live);
   S.r.out.set(id, out);
   S.r.ran.push(id);
   S.r.ms[id] = ms;
@@ -136,7 +142,8 @@ export class Evaluator {
  }
  _end(S) {
   S.r.budget = S.budget;
-  this.forced.clear();
+  /* only nodes that really produced output in this run lose their forced mark (a targeted run must not clear the rest) */
+  for (const id of S.order) if (S.r.out.has(id)) this.forced.delete(id);
   return S.r;
  }
  _runSync(S, id, p) {
@@ -168,7 +175,8 @@ export class Evaluator {
    if (p.error) this._fail(S, id, p.error);
    else if (p.hit) this._hit(S, id, p.hit);
    else try {
-    if (o.pool && p.def.cost === 'slow') {
+    /* legacy.* nodes read the main-thread legacyHost (GT, noise, lakeH), which a worker does not have */
+    if (o.pool && p.def.cost === 'slow' && !p.def.id.startsWith('legacy.')) {
      const t0 = performance.now();
      const { out, used } = await o.pool.run(p.def.id, p.i, { seed: S.seed, nodeId: id, time: p.ctx.time, tile: S.tile, budgetLeft: S.budget.left });
      S.budget.charge(used, id);

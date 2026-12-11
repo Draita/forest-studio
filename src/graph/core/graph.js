@@ -77,6 +77,18 @@ export function loadGraph(src, reg = registry) {
    warnings.push(`dropped dangling link ${l.to[0]}.${l.to[1]}`);
    continue;
   }
+  const fd = reg.get(nodeOf(g, l.from[0]).type);
+  const td = reg.get(nodeOf(g, l.to[0]).type);
+  if (fd && !fd.outs[l.from[1]] || td && !td.ins[l.to[1]]) {
+   warnings.push(`dropped link to unknown socket ${l.from[0]}.${l.from[1]} -> ${l.to[0]}.${l.to[1]}`);
+   continue;
+  }
+  /* one link per input: a later duplicate replaces the earlier one (as exec 'link' does) */
+  const dup = g.links.findIndex(x => linkId(x) === `${l.to[0]}.${l.to[1]}`);
+  if (dup >= 0) {
+   warnings.push(`duplicate link into ${l.to[0]}.${l.to[1]}: kept the last`);
+   g.links.splice(dup, 1);
+  }
   g.links.push({ from: [...l.from], to: [...l.to] });
  }
  g.links.sort(byLink);

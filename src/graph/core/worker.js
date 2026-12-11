@@ -44,15 +44,28 @@ export class WorkerPool {
     if (d.error) p.reject(new Error(d.error));
     else p.resolve({ out: unpack(d.out), used: d.used });
    });
+   /* a crashed worker never answers: reject what it still owed */
+   const fail = e => {
+    for (const [id, p] of this.pending) {
+     if (p.w !== w) continue;
+     this.pending.delete(id);
+     p.reject(new Error('worker error: ' + (e && (e.message || e.error?.message) || e)));
+    }
+   };
+   if (w.on) w.on('error', fail);
+   else {
+    w.addEventListener('error', fail);
+    w.addEventListener('messageerror', fail);
+   }
    this.workers.push(w);
   }
  }
  run(type, inputs, ctx) {
   return new Promise((resolve, reject) => {
    const id = ++this.n;
-   this.pending.set(id, { resolve, reject });
    const transfer = [];
    const w = this.workers[this.next++ % this.workers.length];
+   this.pending.set(id, { resolve, reject, w });
    w.postMessage({ id, type, inputs: pack(inputs, transfer, true), ctx }, transfer);
   });
  }

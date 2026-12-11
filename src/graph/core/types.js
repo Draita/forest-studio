@@ -132,7 +132,7 @@ export const pack = (v, transfer, copy = false) => {
   transfer.push(a.buffer);
   return a;
  }
- if (v instanceof TiledField) return { $field: pack(v.toPlain(), transfer, copy) };
+ if (v instanceof TiledField) return { $field: pack(v.toPlain(), transfer, copy), tp: v.tp ? pack(v.tp, transfer, copy) : undefined, key: v.key };
  if (Array.isArray(v)) return v.map(x => pack(x, transfer, copy));
  const o = {};
  for (const k of Object.keys(v)) o[k] = pack(v[k], transfer, copy);
@@ -140,7 +140,12 @@ export const pack = (v, transfer, copy = false) => {
 };
 export const unpack = v => {
  if (v === null || typeof v !== 'object' || ArrayBuffer.isView(v)) return v;
- if (v.$field) return TiledField.fromPlain(unpack(v.$field));
+ if (v.$field) {
+  const f = TiledField.fromPlain(unpack(v.$field));
+  if (v.tp) f.tp = unpack(v.tp);
+  if (v.key !== undefined) f.key = v.key;
+  return f;
+ }
  if (Array.isArray(v)) return v.map(unpack);
  const o = {};
  for (const k of Object.keys(v)) o[k] = unpack(v[k]);

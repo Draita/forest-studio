@@ -12,7 +12,6 @@ export default defineNode({
  domain: 'atmosphere',
  version: 1,
  cost: 'fast',
- time: true,
  inputs: {
   direction: num(30, { min: -180, max: 180, step: 1, unit: '°' }),
   strength: num(1, { min: 0, max: 3, step: 0.01 }),

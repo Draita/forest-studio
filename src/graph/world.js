@@ -75,7 +75,8 @@ export function createWorld(h) {
   const tk = JSON.stringify(nodeOf(g, 'terrain').params);
   if (tk !== gtKey) ev.markDirty('terrain');
   const r = ev.run();
-  gtKey = tk;
+  /* only a terrain run that succeeded may count as the one GT.prep saw */
+  if (!r.errors.terrain) gtKey = tk;
   const bad = Object.entries(r.errors);
   if (bad.length) console.error('world graph errors', r.errors);
   last = r;
@@ -105,8 +106,8 @@ export function createWorld(h) {
   atmosphere(which = 'both') {
    const o = run().out;
    const out = {};
-   if (which !== 'snow') out.fog = o.get('fog').fog;
-   if (which !== 'fog') out.snow = o.get('snowfall').snow;
+   if (which !== 'snow' && o.get('fog')) out.fog = o.get('fog').fog;
+   if (which !== 'fog' && o.get('snowfall')) out.snow = o.get('snowfall').snow;
    atmosphereSink.apply(out, h.atmosCtx());
   },
   push(id, k, v) {
