@@ -1,6 +1,7 @@
 """One-command render export: starts the dev server and the upload sink, opens the shot page,
 waits for the path-traced renders and stops everything.
 py tools/audit/shot.py "Fog Grove" ["Hill Line" river ...] [--spp 20] [--out shots_dir] [--port 8806] [--show | --no-open]
+py tools/audit/shot.py --graph r1 [scene ...]   L6 render diff capture (see tools/audit/graph-render.js), then node tools/audit/graph-render-diff.mjs r1
 Scenes are preset names or audit part names (tools/audit/scenes.js). Images land in <out>/shots/<scene>.png.
 Renders in headless Edge (own throwaway profile, works with no window in view); --show opens your default browser instead,
 --no-open only prints the URL."""
@@ -14,6 +15,7 @@ a.add_argument('--out', default=os.path.join(ROOT, 'shots'))
 a.add_argument('--port', type=int, default=8806)
 a.add_argument('--round', type=int, help='run an audit capture round (all parts, or the scenes given as part names)')
 a.add_argument('--show', action='store_true')
+a.add_argument('--graph', metavar='ROUND', help='L6 render diff capture (graph-render.js): close/mid/wide of every graph domain + tree species, editor renders; scene names after it limit the run. Images: <out>/shots/graph/<ROUND>/')
 a.add_argument('--perf', action='store_true', help='speed check (perf.html): triangles + editor frame ms per preset, no images')
 a.add_argument('--no-open', action='store_true')
 a.add_argument('--stall', type=int, default=900, help='seconds with no new image before the run counts as stuck (0 = off)')
@@ -90,7 +92,10 @@ prof = tempfile.mkdtemp(prefix='fs-shot-')
 browser = None
 try:
     time.sleep(3)
-    url = f'http://localhost:{o.port}/tools/audit/{"perf" if o.perf else "shot"}.html?' + urllib.parse.urlencode({'round': o.round, 'parts': '|'.join(o.scenes), 'spp': o.spp} if o.round else {'scene': '|'.join(o.scenes or ['Fog Grove']), 'spp': o.spp})
+    if o.graph:
+        url = f'http://localhost:{o.port}/tools/audit/graph-render.html?' + urllib.parse.urlencode({'round': o.graph, 'scene': '|'.join(o.scenes)})
+    else:
+        url = f'http://localhost:{o.port}/tools/audit/{"perf" if o.perf else "shot"}.html?' + urllib.parse.urlencode({'round': o.round, 'parts': '|'.join(o.scenes), 'spp': o.spp} if o.round else {'scene': '|'.join(o.scenes or ['Fog Grove']), 'spp': o.spp})
     print(url, flush=True)
     if o.show or (not o.no_open and not EDGE):
         webbrowser.open(url)

@@ -39,7 +39,8 @@ def run_local(patch):
         print(graph.stdout, end="", file=sys.stderr)
         print(graph.stderr, end="", file=sys.stderr)
         return graph.returncode
-    print("Diff checks, build and graph-check passed. Model tokens used: 0.")
+    print("Diff checks, build and graph-check passed (L1 scene golden, L4 round-trip, L5 perf included; skip with graph-check --no-l1/--no-l4/--no-l5). Model tokens used: 0.")
+    print("Browser steps, not run here: L6 py tools/audit/shot.py --graph r1 && node tools/audit/graph-render-diff.mjs r1 ; L9 tools/audit/graph-ui.js in #dev (see its header).")
     if build.stderr.strip():
         print(build.stderr, end="", file=sys.stderr)
     return 0
