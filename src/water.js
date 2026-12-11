@@ -101,8 +101,8 @@ export const waterPT = on => {
   t = on ? 1 : 0;
  Object.assign(w, { map: on ? null : lakeCol, thickness: t, attenuationDistance: on ? 5 : Infinity });
  w.color.setScalar(on ? 1 : w.userData.c);
- w.normalScale.setScalar((w.userData.ns ?? 0.02) * (on ? 0.015 : 1));
- w.roughness = (w.userData.r ?? 0.02) * (on ? 0.1 : 1);
+ w.normalScale.setScalar((w.userData.ns ?? 0.02) * (on ? 0.03 : 1)); /* 3%: faint ripple tilt so reflections are not a perfect mirror */
+ w.roughness = (w.userData.r ?? 0.02) * (on ? 0.2 : 1);
  if (w.transmission !== t) {
   w.transmission = t;
   w.needsUpdate = true;
@@ -377,14 +377,15 @@ export function buildShore(T) {
    return p;
   },
   G = Math.max(2, Math.round(R / 5));
- scatterInto(
-  shore,
-  'rocks',
-  '#d2cdc4',
-  0.85,
-  T.seed + 11,
-  clus(G, 9, -2, 3.5, 0.15, 1.1).map(p => [...p, p[2] * 0.3])
- ); // mid-grey under the dark scan, snow-capped, small, a third buried
+ /* rocks, broken row: clusters thin out where a slow shore noise is low, sizes are heavy-tailed (mostly pebbles, rare boulders), burial varies from shallow to mostly buried
+    (a buried rock is a low snow-capped hump, not a fin), and the radial spread runs from the shallows to well up the bank */
+ const rk = clus(G * 2, 7, -3, 7, 0.1, 0.6)
+  .filter(p => we(Math.atan2(p[1] - T.lakeZ, p[0] - T.lakeX), 1.3, 31) > -0.15)
+  .map(p => {
+   const big = r() < 0.12 ? 1.6 + r() * 1.4 : 1;
+   return [p[0], p[1], p[2] * big, p[2] * big * (0.15 + r() * 0.75)];
+  });
+ scatterInto(shore, 'rocks', '#d2cdc4', 0.85, T.seed + 11, rk); // mid-grey under the dark scan, snow-capped
  scatterInto(shore, 'dry grass', '#a08a62', 0.5, T.seed + 13, clus(G * 2, 16, -0.2, 6, 0.5, 1.7)); // fewer, bigger, deeper clusters: gaps between, some up the bank / in the water, mixed sizes // dense / big enough to read at 40-80 m
  scatterInto(shore, 'branches', '#6b5a48', 0.4, T.seed + 17, clus(G, 3, -0.5, 2.5, 0.6, 1.2));
  // bank bands draped on the terrain, rows of [radial offset from E, lift, colour] per angle. Wet strip (wd wide, wider in the low spots) from under the water up the bank: the
