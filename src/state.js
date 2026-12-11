@@ -61,6 +61,7 @@ export const DEF = () => ({
   filter: 0.5
  },
  art: { preset: 'Overcast photo', inEditor: false, ...ART['Overcast photo'] },
+ wind: { sway: 0, strength: 1, dir: 30 } /* raster tree sway: 0 = off (the path tracer always renders the static pose) */,
  nature: {
   amount: 1,
   ...featSec('defaults', 'nature'),
@@ -80,6 +81,7 @@ export const LIM = {
  render: { bounces: [2, 12], fogBounces: [1, 6], filter: [0.3, 1], exposure: [0.4, 6.4], lq: { scale: [0.5, 1] } },
  art: { sepia: [0, 0.4], contrast: [0.8, 1.6], bright: [0.8, 1.25], lift: [0, 0.15], tintAmt: [0, 0.4], grain: [0, 0.5], vignette: [0, 0.6] }
 };
+LIM.wind = { sway: [0, 2], strength: [0, 3] };
 LIM.nature = { amount: [0, 1], ...featSec('lim', 'nature') };
 // colour pickers stay free, but the colour used is pulled toward its own grey past a chroma cap [cap, hue band °, cap outside the band]: tints, not neon
 const CH = {
@@ -93,9 +95,11 @@ export const OLIM = {
   group: { scale: [0.85, 1.15] },
   scatter: { scale: [0.3, 2] },
   prop: { scale: [0.5, 1.6] },
+  building: { floors: [0, 5], pitch: [0, 80], party: [0, 15] },
   trail: { stride: [0.3, 1], wander: [0, 0.6] },
   birds: { count: [1, 300], spread: [2, 300], alt: [5, 300], t: [0, 300], follow: [0, 1], pace: [0.5, 2] },
-  fence: { height: [0.6, 2], spacing: [1.5, 6] }
+  fence: { height: [0.6, 2], spacing: [1.5, 6] },
+  town: { radius: [30, 400], cells: [6, 300], gates: [1, 8], lanes: [0, 1], streetW: [3, 12] }
  },
  OCH = { trees: { bark: [0.25], leaf: [0.35] }, scatter: { color: [0.25] }, trail: { color: [0.12] } };
 const tame = (hex, c, h0 = 0, h1 = 360, c2 = c) => {

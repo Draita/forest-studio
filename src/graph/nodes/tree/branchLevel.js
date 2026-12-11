@@ -1,0 +1,90 @@
+/*
+ * tree/branchLevel - one level of branches: points along every curve of level-1 (rings = whorls, spiral, opposite, alternate, random), each grown as a momentum-walk curve.
+ * Points on Curve + Grow Curve fused, so the Whorls / Pine / Oak groups need one node per level. Reads the silhouette (tree/silhouette) from the trunk when present.
+ * length: metres (0 = lengthRel of the tree height) times the silhouette; childRatio > 0 instead sizes a child from its parent (parent length x ratio x (1 - shorten t)).
+ * mask: azimuth sector (deg), height range and radius of the branch heading that may carry a branch.
+ */
+import { defineNode, num, int, enumOf, bool, region } from '../../core/define.js';
+import { T } from '../../core/types.js';
+import { toList, fromList, pointsAlong, growWalk, jit, lvOf } from '../../lib/curves.js';
+
+export default defineNode({
+ id: 'tree.branchLevel',
+ title: 'Branch Level',
+ domain: 'tree',
+ version: 1,
+ cost: 'slow',
+ inputs: {
+  parents: T.Curves,
+  level: int(1, { min: 1, max: 5 }),
+  mode: enumOf(['rings', 'spiral', 'opposite', 'alternate', 'random'], 'rings'),
+  count: int(5, { min: 1, max: 12 }),
+  spacing: num(0.6, { min: 0.1, max: 3, unit: 'm' }),
+  offset: num(137.5, { min: 0, max: 360, unit: '°' }),
+  start: num(0.15, { min: 0, max: 1 }),
+  end: num(1, { min: 0, max: 1 }),
+  angle: num(95, { min: 0, max: 180, unit: '°' }),
+  angleTop: num(55, { min: 0, max: 180, unit: '°' }),
+  angleJitter: num(12, { min: 0, max: 60, unit: '°' }),
+  length: num(0, { min: 0, max: 30, unit: 'm' }),
+  lengthRel: num(0.29, { min: 0.01, max: 1 }),
+  childRatio: num(0, { min: 0, max: 1.2 }),
+  shorten: num(0.55, { min: 0, max: 0.95 }),
+  variation: num(0.35, { min: 0, max: 0.8 }),
+  asymmetry: num(0.25, { min: 0, max: 0.6 }),
+  segment: num(0.28, { min: 0.05, max: 1, unit: 'm' }),
+  momentum: num(0.5, { min: 0, max: 1 }),
+  wander: num(0.1, { min: 0, max: 1 }),
+  gravity: num(-0.12, { min: -0.4, max: 0.4 }),
+  gravityTop: num(-0.03, { min: -0.4, max: 0.4 }),
+  tipUp: num(0.12, { min: -0.3, max: 1 }),
+  kink: num(0.1, { min: 0, max: 0.5 }),
+  flat: num(0, { min: 0, max: 1 }),
+  stubs: int(0, { min: 0, max: 8 }),
+  useMask: bool(false),
+  mask: region()
+ },
+ outputs: { curves: T.Curves },
+ run(i, ctx) {
+  const r = ctx.rng;
+  const list = toList(i.parents);
+  const nb = list.length;
+  const pts = pointsAlong(list, { level: i.level - 1, mode: i.mode, count: i.count, spacing: i.spacing, offset: i.offset, start: i.start, end: i.end, angle: i.angle, angleTop: i.angleTop, angleJitter: i.angleJitter, useMask: i.useMask, mask: i.mask, max: 700 }, r);
+  const n = ctx.budget.take(pts.n);
+  const asA = r() * 6.283;
+  for (let q = 0; q < n; q++) {
+   const par = list[Math.round(pts.attrs.parent[q])];
+   const Hh = par.at.height || 0;
+   const t = pts.attrs.t[q];
+   const u = pts.attrs.u[q];
+   const dir = [pts.N[3 * q], pts.N[3 * q + 1], pts.N[3 * q + 2]];
+   const az = Math.atan2(dir[2], dir[0]);
+   let len;
+   if (i.childRatio > 0) len = pts.attrs.len[q] * i.childRatio * (1 - i.shorten * t);
+   else len = (i.length > 0 ? i.length : i.lengthRel * (Hh || pts.attrs.len[q])) * pts.attrs.sil[q];
+   len *= jit(r, 1 - i.variation, 1 + i.variation * 0.7) * (1 + i.asymmetry * Math.cos(az - asA));
+   len = Math.max(len, 0.1);
+   const p0 = [pts.P[3 * q], pts.P[3 * q + 1], pts.P[3 * q + 2]];
+   const g = i.gravity + (i.gravityTop - i.gravity) * u;
+   const walk = growWalk(r, p0, dir, len, { seg: i.segment, momentum: i.momentum, wander: i.wander, gravity: g, tipUp: i.tipUp * (0.4 + 0.6 * u), kink: i.kink, flat: i.flat, minY: 0.07 });
+   list.push({ pts: walk, rr: walk.map(() => 0), par: Math.round(pts.attrs.parent[q]), t, at: { level: i.level, age: (par.at.age || 0) + 1, height: Hh }, pa: {} });
+  }
+  /* old snapped-off stubs on the lower trunk: short, dead, thin */
+  for (let s = 0; s < i.stubs; s++) {
+   const par = list.findIndex((b, bi) => bi < nb && lvOf(b) === i.level - 1);
+   if (par < 0) break;
+   const b = list[par];
+   const cb = b.at.crownBase || 0;
+   const y = jit(r, 0.4, Math.max(0.6, cb));
+   const t = Math.min(1, y / Math.max(b.pts[b.pts.length - 1][1], 0.1));
+   const az = r() * 6.283;
+   const p0 = b.pts[Math.min(b.pts.length - 1, Math.round(t * (b.pts.length - 1)))];
+   const el = jit(r, -0.4, 0.1);
+   const d = [Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)];
+   const walk = growWalk(r, p0, d, jit(r, 0.06, 0.3), { seg: 0.1, momentum: 0.6, wander: 0.1, gravity: -0.1 });
+   list.push({ pts: walk, rr: walk.map(() => 0), par, t, at: { level: i.level, age: 1, height: b.at.height || 0, dead: 1, brk: 1 }, pa: {} });
+  }
+  return { curves: fromList(list) };
+ },
+ examples: [{ params: {}, inputs: {}, expect: o => (o.curves.count === 0 ? true : 'no parents, no children') }]
+});

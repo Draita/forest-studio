@@ -1,0 +1,334 @@
+{
+ "version": 1,
+ "seed": 1,
+ "nodes": [
+  {
+   "id": "bark",
+   "type": "tree.bark",
+   "v": 1,
+   "params": {
+    "sidesTrunk": 56,
+    "sidesThick": 8,
+    "sidesMid": 5,
+    "sidesThin": 3,
+    "thick": 0.03,
+    "mid": 0.012,
+    "trunkStep": 0.12,
+    "caps": true
+   },
+   "pos": [
+    1440,
+    -120
+   ],
+   "group": "pine"
+  },
+  {
+   "id": "needles",
+   "type": "tree.needles",
+   "v": 1,
+   "params": {
+    "level": 1,
+    "density": 37.9,
+    "start": 0.06,
+    "angle": 52,
+    "angleJitter": 20,
+    "length": 0.55,
+    "width": 0.5,
+    "sag": 0.18,
+    "rods": true,
+    "max": 12000
+   },
+   "pos": [
+    1440,
+    0
+   ],
+   "group": "pine"
+  },
+  {
+   "id": "out",
+   "type": "tree.treeOutput",
+   "v": 1,
+   "params": {},
+   "pos": [
+    1700,
+    0
+   ],
+   "group": "pine"
+  },
+  {
+   "id": "radius",
+   "type": "curve.pipeRadius",
+   "v": 1,
+   "params": {
+    "mode": "taper",
+    "tip": 0.004,
+    "baseRadius": 0,
+    "slenderness": 33,
+    "flare": 0.55,
+    "flareHeight": 0.6,
+    "limbRatio": 0.2,
+    "limbPerMeter": 0.016,
+    "taperExp": 1.8
+   },
+   "pos": [
+    720,
+    0
+   ],
+   "group": "pine"
+  },
+  {
+   "id": "silhouette",
+   "type": "tree.silhouette",
+   "v": 1,
+   "params": {
+    "crownBase": 0.12,
+    "crownTop": 0.97,
+    "profile": {
+     "pts": [
+      [
+       0,
+       0.885
+      ],
+      [
+       0.25,
+       0.68
+      ],
+      [
+       0.5,
+       0.47
+      ],
+      [
+       0.75,
+       0.26
+      ],
+      [
+       1,
+       0.04
+      ]
+     ]
+    }
+   },
+   "pos": [
+    240,
+    0
+   ],
+   "group": "pine"
+  },
+  {
+   "id": "stiff",
+   "type": "tree.stiffness",
+   "v": 1,
+   "params": {
+    "trunk": 1,
+    "perLevel": 0.55,
+    "tipFloor": 0.15
+   },
+   "pos": [
+    960,
+    0
+   ],
+   "group": "pine"
+  },
+  {
+   "id": "trunk",
+   "type": "tree.trunk",
+   "v": 1,
+   "params": {
+    "height": 16,
+    "segment": 0.3,
+    "wander": 0.012,
+    "up": 0.04,
+    "sweep": 0.025,
+    "topBend": 0.08,
+    "lean": 0,
+    "leaders": 0,
+    "forkHeight": 0.45,
+    "forkAngle": 36
+   },
+   "pos": [
+    0,
+    0
+   ],
+   "group": "pine"
+  },
+  {
+   "id": "whorls",
+   "type": "tree.branchLevel",
+   "v": 1,
+   "params": {
+    "level": 1,
+    "mode": "rings",
+    "count": 4,
+    "spacing": 0.65,
+    "offset": 137.5,
+    "start": 0.12,
+    "end": 1,
+    "angle": 97,
+    "angleTop": 54,
+    "angleJitter": 8,
+    "length": 0,
+    "lengthRel": 0.165,
+    "childRatio": 0,
+    "shorten": 0.55,
+    "variation": 0.35,
+    "asymmetry": 0.2,
+    "segment": 0.28,
+    "momentum": 0.5,
+    "wander": 0.1,
+    "gravity": -0.09,
+    "gravityTop": -0.03,
+    "tipUp": 0.12,
+    "kink": 0.1,
+    "flat": 0,
+    "stubs": 0,
+    "useMask": false,
+    "mask": {
+     "cx": 0,
+     "cz": 0,
+     "rMin": 0,
+     "rMax": 10,
+     "a0": 0,
+     "a1": 360,
+     "hMin": 0,
+     "hMax": 100
+    }
+   },
+   "pos": [
+    480,
+    0
+   ],
+   "group": "pine"
+  }
+ ],
+ "links": [
+  {
+   "from": [
+    "stiff",
+    "curves"
+   ],
+   "to": [
+    "bark",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "stiff",
+    "curves"
+   ],
+   "to": [
+    "needles",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "bark",
+    "geometry"
+   ],
+   "to": [
+    "out",
+    "bark"
+   ]
+  },
+  {
+   "from": [
+    "stiff",
+    "curves"
+   ],
+   "to": [
+    "out",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "needles",
+    "geometry"
+   ],
+   "to": [
+    "out",
+    "needles"
+   ]
+  },
+  {
+   "from": [
+    "whorls",
+    "curves"
+   ],
+   "to": [
+    "radius",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "trunk",
+    "curves"
+   ],
+   "to": [
+    "silhouette",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "radius",
+    "curves"
+   ],
+   "to": [
+    "stiff",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "silhouette",
+    "curves"
+   ],
+   "to": [
+    "whorls",
+    "parents"
+   ]
+  }
+ ],
+ "groups": {
+  "pine": {
+   "id": "pine",
+   "name": "Pine",
+   "exposed": [
+    {
+     "node": "needles",
+     "param": "density",
+     "label": "Needle density"
+    },
+    {
+     "node": "silhouette",
+     "param": "crownBase",
+     "label": "Crown base"
+    },
+    {
+     "node": "trunk",
+     "param": "height",
+     "label": "Height"
+    },
+    {
+     "node": "whorls",
+     "param": "count",
+     "label": "Limbs per whorl"
+    },
+    {
+     "node": "whorls",
+     "param": "lengthRel",
+     "label": "Limb length"
+    },
+    {
+     "node": "whorls",
+     "param": "spacing",
+     "label": "Whorl spacing"
+    }
+   ]
+  }
+ },
+ "exposed": []
+}

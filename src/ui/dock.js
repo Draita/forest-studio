@@ -194,7 +194,7 @@ export function show(id) {
   nb = h.nb && where(h.nb);
  delete L.hid[id];
  if (nb) nb.g.t.push(id), (nb.g.a = id);
- else arr(h.r).push(h.r === 'F' ? { t: [id], a: id, x: 200, y: 140, w: 300, h: 260 } : { t: [id], a: id, h: h.r === 'B' ? 170 : 0 });
+ else arr(h.r).push(h.r === 'F' ? { t: [id], a: id, x: 200, y: 140, w: D[id].fw, h: D[id].fh } : { t: [id], a: id, h: h.r === 'B' ? 170 : 0 });
  draw();
 }
 // bring a panel to the front of its group (and open the group)
@@ -491,7 +491,7 @@ export function panels(cfg) {
   const id = el.dataset.pn,
    lab = el.querySelector('[data-tab]') ?? mk('span', '', el.dataset.title);
   lab.removeAttribute?.('data-tab');
-  D[id] = { id, el, lab, title: el.dataset.title || lab.textContent.trim(), narrow: el.hasAttribute('data-narrow'), bare: el.dataset.bare, when: el.dataset.when, whenT: el.dataset.whenT, home: el.dataset.home };
+  D[id] = { id, el, lab, title: el.dataset.title || lab.textContent.trim(), narrow: el.hasAttribute('data-narrow'), bare: el.dataset.bare, when: el.dataset.when, whenT: el.dataset.whenT, home: el.dataset.home, fw: +el.dataset.fw || 300, fh: +el.dataset.fh || 260 };
   new MutationObserver(refreshSoon).observe(el, { attributes: true, attributeFilter: ['style'] });
  }
  new MutationObserver(refreshSoon).observe(cfg.host, { attributes: true, attributeFilter: ['class'] });

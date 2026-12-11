@@ -6,6 +6,8 @@ import Shots from './ui/Shots.svelte';
 import Status from './ui/Status.svelte';
 import SavePoints from './ui/SavePoints.svelte';
 import Timeline from './ui/Timeline.svelte';
+import Canvas from './graph/ui/Canvas.svelte';
+import { fieldPreview } from './graph/ui/FieldPreview.js';
 import { panels, reveal, togglePanels, cycleScreen, ctxMenu } from './ui/dock.js';
 import { SPL, SPLN, CAMN, SHN, normPanes, fromView, cells, fit, chrome, layoutMenu } from './ui/panes.js';
 import { anim, camAt } from './anim.js';
@@ -54,30 +56,47 @@ import { bld, grassGeo, moundGeo, propGeo, PROPS, propC, propMake } from './gen/
 import { floorRules } from './gen/floor.js';
 import { PRESETS, REAL, TWIG, needleTex, coneTex, treeGeo, treeCache, SCAN, SCANA, RY, HGT, scanBark, dryLeafTex } from './gen/trees.js';
 import { inspire } from './inspire.js';
+// u:people
 import { SCENES } from './scenes.js';
 import { SKY } from './gen/moods.js';
+// u:snowmat
 import { gz } from './lib/gz.js';
 import { dng } from './lib/dng.js';
+// u:nature
 import { forest, forestTerrain } from './gen/forest.js';
 import { cardRime } from './gen/frost.js';
+// u:brushes
 import { buildBirds, BIRDS_P, SPECIES, loadCrow, flockAt } from './gen/birds.js';
 loadCrow().catch(() => {}); /* fetch + parse the baked crow at boot, so a flock placed later is not a still procedural stand-in until it arrives */
 import { WIND } from './gen/trees.js';
 import { loadBark } from './gen/barkrelief.js';
+// u:barktex
 import { lodC } from './gen/lod.js';
 import { litterAtlas } from './gen/life.js';
 import { undo, commit, realism, resetHist, hovS, undoPane } from './history.js';
 import { FEATURES } from './features.js';
+import { bakeTreeWind, applySway, setWind, windTime } from './graph/sinks/windsway.js';
+import { WIND_DEFAULT } from './graph/lib/windfn.js';
+import { applyTown, clearTown, townPush, townStreetAt, specToBuilding } from './graph/sinks/city.js';
+import { runTown } from './graph/sinks/townRun.js';
 import { S, tameP, DEF, clampS, grainMin, OLIM, LIM, ART, SHUTTER, SHUTTERS } from './state.js';
 import { $, boot, fail, busy, paint } from './ui/boot.js';
 import { ecam, pcam, ctlE, ctlC, renderer, scene, objs, tcam, sky, sun, canvas, sL, sR, tc, ctlT, overlay, camProxy, camHelper } from './view.js';
 import { snDepth, setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, bumpN, Hg, Ht, N1, SC, scEnc } from './terrainField.js';
-import { waterMat, waterPT, buildShore, skirtMat, LK, startLake, lakeAt, lakeEnd } from './water.js';
+import { waterMat, waterPT, buildShore, skirtMat, lkH, LK, startLake, lakeAt, lakeEnd } from './water.js';
 import { buildSnow, applyFog, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, AIR, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, snowMesh } from './fog.js';
 import { vigA, VIG, setDenoise, applyArt, compose, grainTick } from './film.js';
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
 import { rockMat, PM, propMesh, clothMat } from './gen/propmats.js';
+import { buildStreets } from './gen/streets.js';
+import { sceneHash } from './devhash.js';
+import { createWorld } from './graph/world.js';
+import { makeBuildingSpec } from './graph/lib/buildingPipeline.js';
+import { buildingMesh } from './gen/buildings.js';
+import { STYLE_IDS } from './graph/nodes/building/styles/index.js';
+import { ROOF_TYPES } from './graph/nodes/building/roofs/index.js';
 import { SKPRE, SKSP, smooth as skSm } from './gen/sketchtree.js';
+import { tdCard, tdSp, tdG, tdP, tdBuild, tdPanel } from './ui/treeDraw.js';
 
 export const SKT = { pr: '', sp: 'Oak', gn: 1, fu: 1, tw: 1.3, snow: 0.5, seed: 7 };
 let skSel = 0,
@@ -136,6 +155,7 @@ if (location.hash === '#dev')
    return performance.now() - t;
   },
   lodNow: () => applyLOD(active === tcam ? pcam : active),
+  sceneHash: () => sceneHash(scene),
   lqReset: () => (lqReset(), lqMats()),
   lqDbg: () => ({ LQD, ambT, fogDk, cardNode: n => ((lqAN = n === undefined ? LQA : n), lqCards()), FXT, fogD: FOGD.value, fogD0, LQT, LQE, LQB, giOk: lqGiOk, fog: !!scene.fogNode, env: scene.environmentIntensity, bounce: bounce.visible, gi: giObj }),
   lqPipes: c => lqPipes(c),
@@ -640,55 +660,36 @@ function evApply() {
 }
 export const shore = new THREE.Group();
 scene.add(shore);
+/* the scene's terrain, lake, streams and fog build through the world graph (graph/world.js): S -> migrateState -> evaluator -> sinks */
+export const world = createWorld({
+ S,
+ GT,
+ createNoise2D,
+ lakeH: lkH,
+ terrainCtx: () => ({ S, createNoise2D, mul, terrain, shore, GT, snowLook, buildFar, Hg, tCol, carve, skirtMat, tf: { setNoise, setBank, setSink, scDec, getScKey: () => scKey, setScKey } }),
+ waterCtx: () => ({ S, water, waterMat, waterPT, buildShore, clear, shore, circle: (r, n) => new THREE.CircleGeometry(r, n).rotateX(-Math.PI / 2) }),
+ atmosCtx: () => ({ S, applyFog, buildSnow }),
+ skyCtx: () => ({ sky, sun, bounce, scene, BGI, LQSKY, sunU, sunC, aimSun, tintFog, dirty })
+});
 export function buildTerrain() {
- snowLook();
- setBank(null);
- setSink(null);
- const T = S.terrain;
- setNoise(createNoise2D(mul(T.seed * 7919)));
- if (T.sculpt !== scKey) {
-  scDec(T.sculpt);
-  setScKey(T.sculpt);
- }
- GT.prep(T, noise, H);
- const g = new THREE.PlaneGeometry(900, 900, 300, 300).rotateX(-Math.PI / 2),
-  p = g.attributes.position;
- for (let i = 0; i < p.count; i++) p.setY(i, H(p.getX(i), p.getZ(i)));
- buildFar(T.seed);
- g.userData.base = Float32Array.from(p.array);
- terrain.geometry.dispose();
- terrain.geometry = g; // tCol reads the new grid through Ht
- g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: p.count }, (_, i) => tCol(p.getX(i), p.getZ(i))).flat(), 3));
- {
-  const ix = g.index.array,
-   A = [],
-   B = [];
-  for (let t = 0; t < ix.length; t += 3) (Math.max(p.getY(ix[t]), p.getY(ix[t + 1]), p.getY(ix[t + 2])) < -0.8 ? B : A).push(ix[t], ix[t + 1], ix[t + 2]);
-  g.setIndex(A.concat(B));
-  g.addGroup(0, A.length, 0);
-  g.addGroup(A.length, B.length, 1);
- } // fully drowned triangles -> silt bed material
- carve();
- water.visible = T.lake;
- water.geometry.dispose();
- water.geometry = new THREE.CircleGeometry(T.lakeR * 1.22, 128).rotateX(-Math.PI / 2);
- water.position.set(T.lakeX, -0.8, T.lakeZ);
- waterMat.userData.c = 0.06 + (1 - T.mirror) * 0.12;
- if (!waterMat.transmission) waterMat.color.setScalar(waterMat.userData.c);
- waterMat.userData.r = 0.004 + (1 - T.mirror) ** 1.5 * 0.3;
- waterMat.userData.ns = T.ripples * 0.2 * (1.2 - 0.8 * T.mirror) ** 2;
- waterPT(!!waterMat.transmission); // mirror .7: calm .003, wind patches ≤ .053; ripple normal .02 (traced: see waterPT)
- clear(shore);
- if (T.lake) buildShore(T);
- if (T.stream || T.river) GT.build({ THREE, group: shore, Hg, tCol, snow: skirtMat(), base: terrain.geometry.userData.base, carve });
+ world.terrain();
  objs.children.forEach(o => {
   ground(o);
   build(o);
  });
- if (S.fog) applyFog();
+ if (S.fog) world.atmosphere('fog');
 }
 
 let TSNOW, DLM, CONEM;
+let swayBuilt = false;
+const applySwayWind = () => setWind({ ...WIND_DEFAULT(), amp: S.wind.strength, dir: [Math.cos((S.wind.dir * Math.PI) / 180), Math.sin((S.wind.dir * Math.PI) / 180)] }, S.wind.sway);
+function swaySync() {
+ applySwayWind();
+ wake = performance.now();
+ if (S.wind.sway > 0 === swayBuilt) return;
+ objs.children.filter(o => o.userData.kind === 'trees').forEach(build);
+ dirty('scene');
+}
 const TWT = {},
  twigTex = (sp, sn) =>
   TWIG[sp] &&
@@ -1277,11 +1278,14 @@ export const KIND = {
  person: { name: 'Person', p: { who: 'woman', pose: 'stand', mirror: false, tone: 0 } },
  group: { name: 'People', p: { variant: 'Mother and child', scale: 1, tone: 0 } },
  scatter: { name: 'Scatter', p: { type: 'dry grass', count: 300, width: 20, depth: 10, seed: 1, scale: 1, snow: 0.6, color: '#7a6c55' } },
+ building: { name: 'Building', p: { style: 'plasterTown', seed: 1, shape: 'auto', w: 0, d: 0, floors: 0, roof: 'auto', pitch: 0, overhang: -1, party: 0, snow: 0.6 } },
  prop: { name: 'Prop', p: { type: 'fallen log', seed: 1, scale: 1, snow: 0.6 } },
  birds: { name: 'Birds', p: BIRDS_P },
  fence: { name: 'Fence', p: { style: 'wire fence', height: 1.2, spacing: 3, seed: 1, snow: 0.6 } },
  flight: { name: 'Flight path', p: { loop: false, id: '' } },
- trail: { name: 'Footprints', p: { length: 14, stride: 0.75, wander: 0.25, walkers: 1, seed: 1, color: '#c9d0d6', depth: 0.09, drag: 0.5, age: 0.15 } }
+ trail: { name: 'Footprints', p: { length: 14, stride: 0.75, wander: 0.25, walkers: 1, seed: 1, color: '#c9d0d6', depth: 0.09, drag: 0.5, age: 0.15 } },
+ streets: { name: 'Streets', p: { era: 'old', layout: 'cross', seed: 1, snow: 0.7, lamps: true, furniture: true, light: false, houses: false, density: 1 } },
+ town: { name: 'Town', p: { seed: 1, era: 'old', radius: 175, cells: 125, wall: true, gates: 4, lanes: 0.4, streetW: 6 } },
 };
 // terrain UV at a world point (bilinear on the arc-length UV grid), so snow meshes laid on the ground tile exactly like it
 const uvAt = (x, z) => {
@@ -1678,7 +1682,19 @@ const layerMat = (o, name, Cls, opts) => {
  return (c[name]?.k === k ? c[name] : (c[name] = { k, m: new Cls(opts) })).m;
 };
 const builders = {
+ // a town: the old-town graph (src/graph/graphs/town-old.json) sampled on the rendered ground and water, drawn by the city sink; layer-local x/z, no rotation or scale
+ town(o, p) {
+  o.rotation.set(0, 0, 0);
+  o.scale.setScalar(1);
+  o.updateMatrixWorld(true);
+  const at = [o.position.x, o.position.z],
+   gy = o.position.y;
+  const t = runTown(p, { H: Ht, wet, at });
+  o.userData.town = t;
+  applyTown(o, t, { ground: (x, z) => Ht(x + at[0], z + at[1]) - gy, groundY: gy });
+ },
  trees(o, p) {
+  if (p.sk?.g) return (tdBuild(o, p, { layerMat, barkTex, twigTex, TEX }), wells(o)); // a drawn tree: grown by the tree graph (ui/treeDraw.js)
   const hw = (REAL[p.preset] ?? 12) * p.scale,
    hq = hw < 3 ? 10 : 2,
    hh = Math.abs(p.scale - 1) > 0.15 && p.scale > 0 ? Math.max(0.2, Math.round(hw * hq) / hq) : 0;
@@ -1891,6 +1907,11 @@ const builders = {
    far = m => m && (m.userData.far ??= Object.assign(m.clone(), { alphaTest: 0.02, alphaHash: true })),
    twF = far(twP),
    twS = far(tw); // far twig cards: plain (rimless) texture, hashed alpha: the mip-averaged ~5% twig coverage stays a grey haze instead of failing alphaTest .5 and vanishing
+  swayBuilt = S.wind.sway > 0; // wind sway (off by default): bake the pivots once per tree shape and give the wood and card materials the sway node
+  if (swayBuilt) {
+   applySwayWind();
+   G.forEach(bakeTreeWind);
+  }
   G.forEach((g, i) =>
    [
     [g.b, bark],
@@ -1944,6 +1965,7 @@ const builders = {
     }); // far levels keep each set's own texture (snowy or plain), hashed alpha
    })
   );
+  [bark, leaf, tw, twP, DLM, CONEM, TSNOW].forEach(m => applySway(m, swayBuilt));
   if (N > 4 && p.scale > 0.45) {
    // deadwood: a few fallen logs, ~5% stumps and branch litter among the stand (the placeable props), half sunk in the snow
    const DW = {},
@@ -2099,6 +2121,51 @@ const builders = {
     .children.at(-1)
     .position.set(G.lt[0] * p.scale, G.lt[1] * p.scale + y, G.lt[2] * p.scale);
  },
+ building(o, p) {
+  /* a BuildingSpec built on the terrain under the object (plinth absorbs the slope); geometry is local, y = 0 at spec.base. Same snow handling as props (rsnow follows the terrain's snow) */
+  const s = o.scale.x,
+   c = Math.cos(o.rotation.y),
+   n = Math.sin(o.rotation.y),
+   ground = { sample: (x, z) => Ht(o.position.x + x * c * s + z * n * s, o.position.z - x * n * s + z * c * s) };
+  const key = JSON.stringify([p, Math.round(Ht(o.position.x, o.position.z) * 20), Math.round(o.rotation.y * 100), s]);
+  let G = o.userData.bc?.key === key ? o.userData.bc.G : null;
+  if (!G) {
+   const spec = makeBuildingSpec({ ...p, x: 0, z: 0, rot: 0 }, ground);
+   G = Object.assign(buildingMesh(spec, p.snow), { spec });
+   o.userData.bc = { key, G };
+  }
+  const snowFit = (m, o) => {
+   o.updateWorldMatrix(true, false);
+   m.updateMatrix();
+   const g = m.geometry,
+    P = g.attributes.position,
+    N = g.attributes.normal,
+    M = o.matrixWorld.clone().multiply(m.matrix),
+    q = o.getWorldQuaternion(new THREE.Quaternion()).invert(),
+    v = new THREE.Vector3(),
+    w = new THREE.Vector3(),
+    U = new Float32Array(P.count * 2),
+    C = new Float32Array(P.count * 3);
+   for (let i = 0; i < P.count; i++) {
+    v.fromBufferAttribute(P, i).applyMatrix4(M);
+    const h = Ht(v.x, v.z),
+     t = sstep(0, 0.05, v.y - h);
+    w.set(Ht(v.x - 1.5, v.z) - Ht(v.x + 1.5, v.z), 3, Ht(v.x, v.z - 1.5) - Ht(v.x, v.z + 1.5)).normalize().applyQuaternion(q);
+    N.setXYZ(i, ...w.multiplyScalar(1 - t).addScaledVector(new THREE.Vector3().fromBufferAttribute(N, i), t).normalize().toArray());
+    U.set([0.5 + v.x / 900, 0.5 - v.z / 900], i * 2);
+    C.set(tCol(v.x, v.z, h), i * 3);
+   }
+   g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
+   g.setAttribute('color', new THREE.BufferAttribute(C, 3));
+  };
+  const y = (G.spec.base - o.position.y) / s;
+  for (const k in G.g) {
+   const m = propMesh(G, k, false);
+   m.position.y = y;
+   if (k === 'rsnow') snowFit(m, o);
+   o.add(m);
+  }
+ },
  // a drawn fence: posts every p.spacing m along the path, feet on the rendered snow; the parts come from the fence props (props.js fenceRun)
  fence(o, p) {
   if (!(p.path?.length > 1)) return;
@@ -2144,6 +2211,36 @@ const builders = {
   scatterInto(o, p.type, p.color, p.snow, p.seed, pts);
  },
  // prints are stamped into a fine snow patch: a heel/toe dent with a pushed-up rim, plus a drag trench between steps
+ // street layer: planned ribbons, junctions, kerbs, snow ruts, banks, lamps and furniture (gen/streets.js); lit lamps = nearest 8 point lights (editor only, the tracer lights from the emissive bulbs)
+ streets(o, p) {
+  const ox = o.position.x,
+   oz = o.position.z,
+   R = buildStreets(p, { Ht: (x, z) => Ht(x + ox, z + oz), tCol: (x, z, h) => tCol(x + ox, z + oz, h) }),
+   G = { g: R.g, pv: { seed: p.seed, dust: p.snow * 0.5 } };
+  for (const k in R.g) {
+   const m = propMesh(G, k, !!p.light);
+   m.position.y = -o.position.y;
+   o.add(m);
+   R.g[k].dispose();
+  }
+  if (p.snow > 0.2) R.walks.slice(0, 3).forEach((w, i) => builders.trail(o, { ...KIND.trail.p, seed: p.seed * 7 + i, path: w.filter((_, j) => j % 3 === 0), depth: 0.05, age: 0.1 }));
+  if (p.light && R.lamps.length) {
+   const L = [...Array(Math.min(8, R.lamps.length))].map(() => o.add(Object.assign(new THREE.PointLight('#ffb070', 1.6, 0, 2), { userData: { lamp: 1 } })).children.at(-1));
+   o.userData.relight = () => {
+    const c = o.worldToLocal(pcam.position.clone());
+    R.lamps
+     .map(l => [l, (l.x - c.x) ** 2 + (l.z - c.z) ** 2 + (l.y - o.position.y - c.y) ** 2])
+     .sort((a, b) => a[1] - b[1])
+     .slice(0, L.length)
+     .forEach(([l], i) => {
+      L[i].position.set(l.x, l.y - o.position.y, l.z);
+      L[i].color.set(l.k === 'cool' ? '#f4f1e6' : '#ffb070');
+      L[i].intensity = l.k === 'cool' ? 8 : 1.6;
+     });
+   };
+   o.userData.relight();
+  } else o.userData.relight = null;
+ },
  trail(o, p) {
   const r = mul(p.seed * 31 + 3),
    P = [],
@@ -2448,7 +2545,7 @@ const builders = {
 };
 // people / model meshes share cached geometry and materials (PMESH, MODELS): only their own snow patches, placeholders and a People group's trees (userData.sub, freed like a Trees layer) are disposed
 const clear = (o, kind = o.userData.kind) =>
- o.children.slice().forEach(c => {
+ kind === 'town' ? clearTown(o) : o.children.slice().forEach(c => {
   o.remove(c);
   if (c.userData.sub) return clear(c, 'trees');
   if ((['model', 'person', 'group'].includes(kind) && !c.userData.patch) || !c.material) return;
@@ -2503,7 +2600,7 @@ export function build(o) {
  old.forEach(c => o.remove(c));
  const pool = (o.userData.pool = o.userData.kind === 'trees' ? new Map() : null);
  pool && o.children.slice().forEach(c => c.userData.lod?.key && (pool.set(c.userData.lod.key, c.userData.lod.ms), c.userData.lod.ms.forEach(m => o.remove(m))));
- clear(o);
+ o.userData.kind === 'town' || clear(o); /* a town layer diffs its buildings by id instead */
  o.updateMatrixWorld(true);
  tameP(o.userData.kind, o.userData.p);
  builders[o.userData.kind](o, o.userData.p);
@@ -2834,7 +2931,7 @@ function buildLife() {
    }
   });
   for (const o of objs.children)
-   if (['prop', 'person', 'group', 'model'].includes(o.userData.kind)) {
+   if (['prop', 'building', 'person', 'group', 'model'].includes(o.userData.kind)) {
     const b = new THREE.Box3().setFromObject(o),
      s = b.getSize(new THREE.Vector3()),
      m = b.getCenter(new THREE.Vector3());
@@ -2888,93 +2985,12 @@ export function natSync() {
 // sky radiance = CIE overcast luminance L(h) = Lz(1 + 2 sin h)/3 (zenith 3x the horizon; the fog makes the bright horizon), hue blended horizon -> zenith from the pickers,
 // Lz set so the ground gets the same irradiance as the old horizon-bright gradient (exposure holds). Plus the sun seen through cloud: a soft ~1° disc and a ~5° aureole
 // (15% + 30% of the sun light's irradiance; texel -> direction as the tracer's equirectUvToDirection, not Spherical), so a low sun reads through the fog and the env adds a soft penumbra to the tracer's hard directional shadow
-const lumC = c => c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722,
- _sd = new THREE.Vector3();
 const LQSKY = { zenith: new THREE.Color(), horizon: new THREE.Color(), k: 1 }; /* sky radiance for the Live GI cache */
-const skyGen = () => {
- const k = S.sky,
-  t = new THREE.Color(k.top),
-  b = new THREE.Color(k.bottom),
-  e = k.exponent,
-  o = new THREE.Color();
- let E = 0;
- for (let i = 0.5; i < 32; i++) {
-  const y = i / 32;
-  E += (lumC(o.lerpColors(b, t, ((y + 1) / 2) ** e)) * y) / 32;
- }
- const Lz = (E * 18) / 7,
-  tn = t.clone().multiplyScalar(1 / (lumC(t) || 1)),
-  bn = b.clone().multiplyScalar(1 / (lumC(b) || 1)),
-  d = sun.userData.dir,
-  sc = new THREE.Color(S.sun.color),
-  si = d && S.sun.intensity > 0 ? S.sun.intensity / k.intensity : 0,
-  sD = 0.01745,
-  sG = 0.0873,
-  sB = 0.26,
-  pD = (0.12 * si) / (6.2832 * sD * sD),
-  pG = (0.25 * si) / (6.2832 * sG * sG * 1.04),
-  pB = (0.08 * si) / (6.2832 * sB * sB * 0.7),
-  Rv = d && new THREE.Vector3(d.z, 0, -d.x).normalize(),
-  Uv = d && new THREE.Vector3().crossVectors(d, Rv),
-  dh = d ? Math.hypot(d.x, d.z) || 1 : 1,
-  wt = 0.025 + 0.025 * Math.min(1, S.sun.intensity / 0.35);
- // the cloud-lit sky: a few % warmer toward the sun's azimuth (low down), cooler blue-grey opposite and at the zenith, luminance kept: warm key light, cool shade.
- // Sun through cloud: ~1° disc, a ~5° aureole stretched along the horizon and lumpy (uneven cloud depth), and a faint ~15° glow sagging toward the horizon (12% + 25% + 8% of the sun's irradiance)
- sky.generationCallback = (polar, uv, coord, c) => {
-  const sp = Math.sin(polar.phi);
-  _sd.set(sp * Math.cos(polar.theta), Math.cos(polar.phi), sp * Math.sin(polar.theta));
-  const y = Math.max(0, _sd.y);
-  c.lerpColors(bn, tn, y ** (e / 1.5)).multiplyScalar((Lz * (1 + 2 * y)) / 3);
-  if (d) {
-   const w = wt * (((_sd.x * d.x + _sd.z * d.z) / dh / (Math.hypot(_sd.x, _sd.z) || 1)) * (1 - y) ** 1.5 - 0.4 * y),
-    L = lumC(c);
-   c.r *= 1 + w;
-   c.g *= 1 + 0.3 * w;
-   c.b *= 1 - 1.1 * w;
-   c.multiplyScalar(L / (lumC(c) || 1));
-  }
-  if (si && _sd.y > -0.02) {
-   const f = _sd.dot(d),
-    ax = Math.atan2(_sd.dot(Rv), f),
-    ay = Math.atan2(_sd.dot(Uv), f),
-    ph = Math.atan2(ay, ax),
-    gx = ax - 0.25 * sG,
-    w =
-     (pD * Math.exp(-(ax * ax + ay * ay) / (2 * sD * sD)) +
-      pG * (1 + 0.22 * Math.sin(2 * ph + 0.7) + 0.14 * Math.sin(3 * ph + 2.1)) * Math.exp(-((gx * gx) / 1.69 + (ay * ay) / 0.64) / (2 * sG * sG)) +
-      pB * Math.exp(-((ax + 0.3 * sB) ** 2 + (ay + 0.15 * sB) ** 2 / 0.49) / (2 * sB * sB))) *
-     Math.min(1, (_sd.y + 0.02) / 0.04);
-   c.r += sc.r * w;
-   c.g += sc.g * w;
-   c.b += sc.b * w;
-  }
- };
- sky.update();
- // editor only (the tracer ignores hemisphere lights and bounces for real): snow bounce. Lit snow (albedo .88) sends up .88 (E_sky + E_sun) / π, the env's lower half only Lz/3:
- // the hemisphere light (dark sky side, snow-coloured ground side) adds the difference, so trunks and branch undersides pick up the bright ground like the trace
- const Es = Math.PI * Lz * k.intensity * 0.351,
-  Eu = S.sun.intensity * Math.max(0, Math.sin(S.sun.elev * D2R)) * 1.45 * 0.88,
-  g = bn
-   .clone()
-   .lerp(tn, 0.5)
-   .multiplyScalar(Es / (lumC(bn.clone().lerp(tn, 0.5)) || 1))
-   .add(sc.clone().multiplyScalar(Eu / (lumC(sc) || 1)))
-   .multiply(new THREE.Color(0.965, 0.973, 0.98));
- LQSKY.zenith.copy(tn).multiplyScalar(Lz);
- LQSKY.horizon.copy(bn).multiplyScalar(Lz / 3);
- LQSKY.k = k.intensity;
- bounce.intensity = lumC(g);
- bounce.groundColor.copy(g.multiplyScalar(1 / (bounce.intensity || 1)));
-};
 const bounce = new THREE.HemisphereLight(0, 0xffffff, 0);
 scene.add(bounce);
 export const applySky = () => {
  clampS('sky');
- const k = S.sky;
- skyGen();
- scene.environmentIntensity = scene.backgroundIntensity = BGI.value = k.intensity;
- tintFog();
- dirty('env');
+ world.sky('sky');
 };
 // a weak overcast sun (< .3) casts no shadow in the preview: its shadows don't show, and the shadow pass redraws every caster
 // shadow box (±60 m) follows the render camera, centred 35 m ahead of it, so shadows stay sharp where you look
@@ -2989,21 +3005,7 @@ const aimSun = () => {
 };
 export const applySun = () => {
  clampS('sun');
- const s = S.sun,
-  e = s.elev * D2R,
-  a = s.azim * D2R;
- sun.userData.dir = new THREE.Vector3(Math.cos(e) * Math.sin(a), Math.sin(e), Math.cos(e) * Math.cos(a));
- aimSun();
- sun.intensity = s.intensity;
- sun.color.set(s.color);
- sun.visible = s.intensity > 0;
- sunU.value.copy(sun.userData.dir);
- sunC.value.copy(sun.color).multiplyScalar(s.intensity);
- sun.castShadow = s.intensity >= 0.3;
- skyGen();
- tintFog();
- dirty('lights');
- dirty('env');
+ world.sky('sun');
 };
 // Live preview: crude (0.4 scale, 12 spp, 3 bounces, 1 fog bounce) only while the view or scene is changing; still for 0.7 s, it switches to the full Render settings and keeps refining
 let liveHi = false,
@@ -3250,6 +3252,24 @@ function ensurePT() {
  pt.setBVHWorker(GenerateMeshBVHWorker);
  /* forest-studio: a GPU validation error while tracing (an oversized texture, a bad bind group) used to leave "compiling…" up forever with only console noise */
  renderer.backend.device.addEventListener('uncapturederror', e => gpuErr++ || fail('The path tracer hit a GPU error: ' + e.error.message.slice(0, 300) + ' Try fewer trees.'));
+ /* the tracer reads every mesh's material, hidden ones too (they stay in its BVH behind a visible flag). A raster fog volume (FogVolumeNodeMaterial: screen depth and uv) can't build in a compute kernel, and the
+    pockets rebuilt during an async setScene, or the editor's material updates, left theirs on: the Live GI kernel bound one depth texture per pocket, 61 sampled textures over the 48 limit, and failed on fragCoord.
+    Every object's tracer material (userData.trace, fog.js) is on while the tracer reads them, the raster one back after */
+ const sm = pt._shadingModel;
+ const um = sm.updateMaterials.bind(sm);
+ sm.updateMaterials = (root, r) => {
+  const sw = [];
+  root.traverse(o => {
+   if (!o.userData.trace || o.material === o.userData.trace) return;
+   sw.push([o, o.material]);
+   o.material = o.userData.trace;
+  });
+  try {
+   return um(root, r);
+  } finally {
+   sw.forEach(([o, m]) => (o.material = m));
+  }
+ };
  pt.dynamicLowRes = true;
  pt.minSamples = 1;
  pt.maxTransparentBounces = 48;
@@ -3286,12 +3306,14 @@ function liveSync() {
 let lqWas = false,
  shadow0 = null;
 let lqAN = LQA;
+const lqHide = tFloat(0).greaterThan(1); /* a maskNode that drops every fragment */
 const lqSheen = new Map(),
  /* Live: cards (alpha-tested) get a per-pixel temporal noise threshold instead of the hard cut (shadows keep material.alphaTest), so TRAA resolves soft edges like the tracer's stochastic alpha */
  lqCards = () =>
   objs.traverse(o => {
    if (!o.isMesh) return;
    [o.material].flat().forEach(m => {
+    if (m?.userData.tslot && (m.alphaHash || m.userData.ah)) return lqSlot(m);
     if (!m || !(m.alphaTest > 0 || m.userData.at != null)) return;
     const w = lqWas ? lqAN : null;
     if (m.alphaTestNode === w) return;
@@ -3299,6 +3321,21 @@ const lqSheen = new Map(),
     m.needsUpdate = true;
    });
   }),
+ /* Live: the editor's bird motion blur is K time-slot copies dithered by alphaHash (birds.js, tslot = K * 16 + i + 1). Live's TRAA can't resolve that noise on a bird that moves every frame
+    (grainy birds), so Live draws only the middle slot, solid, and its camera pass blurs the motion */
+ lqSlot = m => {
+  const t = m.userData.tslot - 1,
+   k = t >> 4,
+   ah = !lqWas,
+   op = lqWas ? 1 : 1 / k,
+   mk = lqWas && (t & 15) !== k >> 1 ? lqHide : null;
+  m.userData.ah = true;
+  if (m.alphaHash === ah && m.opacity === op && m.maskNode === mk) return;
+  m.alphaHash = ah;
+  m.opacity = op;
+  m.maskNode = mk;
+  m.needsUpdate = true;
+ },
  lqUI = () => {
   $('mEdit').classList.toggle('on', mode === 'edit' && !lq);
   $('mLive').classList.toggle('on', mode === 'edit' && lq);
@@ -3611,6 +3648,7 @@ const camSettled = () => {
  aimSun();
  if (S.cam.af) applyCam();
  if (S.snowfall.on) buildSnow();
+ objs.traverse(o => o.userData.relight?.());
 };
 ctlC.addEventListener('change', () => {
  dirty('cam');
@@ -3635,7 +3673,7 @@ tc.addEventListener('objectChange', () => {
 });
 tc.addEventListener('mouseUp', () => {
  const o = tc.object === tpx ? sel : tc.object;
- if (['trees', 'trail', 'scatter', 'prop', 'fence', 'flight', 'birds'].includes(o?.userData.kind)) build(o);
+ if (['trees', 'trail', 'scatter', 'prop', 'fence', 'flight', 'birds', 'streets', 'building', 'town'].includes(o?.userData.kind)) build(o);
  if (o === pcam) camSettled();
  if (flyingBirds(o) && curTool === 'move') optsUI();
  commit();
@@ -3874,7 +3912,7 @@ function treePanel() {
  gs.controllersRecursive().slice(1).forEach(c => c.disable());
 }
 // Layers panel: newest on top, eye toggles visibility, double-click renames
-const ICON = { trees: '♣', person: '♟', group: '⚇', scatter: '⁂', trail: '∴', fence: '#', flight: '⤳', prop: '⌂', birds: '⌃', model: '◆', render: '◫' },
+const ICON = { trees: '♣', person: '♟', group: '⚇', scatter: '⁂', trail: '∴', fence: '#', flight: '⤳', prop: '⌂', building: '⌂', birds: '⌃', streets: '▤', model: '◆', render: '◫', town: '⌂' },
  EYE =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></svg>';
 export function outline(reveal = false) {
@@ -4140,6 +4178,10 @@ export function objPanel() {
   if (!isT && !flockRoute(sel)) rotC();
  const f = {
   trees: () => {
+   if (p.sk?.g) {
+    tdPanel(objGui, sel, o => (build(o), commit()), () => startSketch(sel));
+    return;
+   }
    if (p.sk) {
     objGui.add(p.sk, 'sp', SKSP).name('Species').onChange(v => (p.preset = v + ' Medium'));
     objGui.add(p.sk, 'gn', 0, 2, 0.05).name('Gnarl');
@@ -4197,6 +4239,27 @@ export function objPanel() {
    objGui.add(p, 'snow', 0, 1, 0.01).name('Snow cover');
    if (p.type === 'lamp post') objGui.add(Object.assign(p, { light: !!p.light }), 'light').name('Light on');
   },
+  streets: () => {
+   objGui.add(p, 'era', ['old', 'modern', 'mixed']).name('Era');
+   objGui.add(p, 'layout', ['cross', 'lane', 'avenue']).name('Layout');
+   objGui.add(p, 'seed', 1, 999, 1).name('Seed');
+   objGui.add(p, 'snow', 0, 1, 0.01).name('Snow cover');
+   objGui.add(p, 'lamps').name('Lamps');
+   objGui.add(p, 'light').name('Lamps lit');
+   objGui.add(p, 'furniture').name('Furniture');
+   objGui.add(p, 'density', 0.2, 3, 0.05).name('Furniture density');
+   objGui.add(p, 'houses').name('Demo houses');
+  },
+  building: () => {
+   const rb = () => setTimeout(objPanel);
+   objGui.add(p, 'style', STYLE_IDS).name('Style').onFinishChange(rb);
+   objGui.add(p, 'shape', ['auto', 'rect', 'L', 'T', 'U']).name('Footprint');
+   objGui.add(p, 'floors', 0, 5, 1).name('Floors (0 = style)');
+   objGui.add(p, 'roof', ['auto', ...ROOF_TYPES]).name('Roof');
+   objGui.add(p, 'seed', 1, 999, 1).name('Seed');
+   objGui.add(p, 'snow', 0, 1, 0.01).name('Snow cover');
+   objGui.add(p, 'party', 0, 15, 1).name('Party walls (mask)');
+  },
   birds: () => {
    const o = sel;
    objGui.add({ kind: p.kind }, 'kind', ['perched', 'flying']).name('Kind').onFinishChange(kind => {
@@ -4219,6 +4282,17 @@ export function objPanel() {
    if (!flockRoute(o)) advanced.add(p, 't', ...OLIM.birds.t, 0.1).name('Pose time (s)');
    advanced.add(p, 'pace', ...OLIM.birds.pace, 0.01).name('Speed ×');
    if (flockRoute(o)) advanced.add(p, 'follow', ...OLIM.birds.follow, 0.01).name('Follow strength');
+  },
+  town: () => {
+   objGui.add(p, 'radius', ...OLIM.town.radius, 1).name('Radius (m)');
+   objGui.add(p, 'cells', ...OLIM.town.cells, 1).name('Districts');
+   objGui.add(p, 'wall').name('City wall');
+   objGui.add(p, 'gates', 1, 8, 1).name('Gates');
+   objGui.add(p, 'lanes', 0, 1, 0.01).name('Lanes');
+   objGui.add(p, 'streetW', 3, 12, 0.5).name('Street width (m)');
+   objGui.add(p, 'seed', 1, 999, 1).name('Seed');
+   objGui.add({ r: () => startDraw(sel) }, 'r').name('Draw boundary');
+   objGui.add({ r: () => bakeTown(sel) }, 'r').name('Bake to buildings');
   },
   fence: () => {
    objGui.add(p, 'style', FENCES).name('Style');
@@ -4253,7 +4327,7 @@ export function objPanel() {
  f[sel.userData.kind]();
  if (isBL(sel) && sel.userData.p.pts)
   objGui.add({ s: () => newBR(brushFrom(sel), "Save this layer's look as brush preset") }, 's').name('Save as brush preset…');
- else if (['trees', 'scatter', 'person', 'prop'].includes(sel.userData.kind))
+ else if (['trees', 'scatter', 'person', 'prop', 'building'].includes(sel.userData.kind))
   objGui
    .add(
     {
@@ -4357,7 +4431,12 @@ export const dup = o => {
  fg.add(S.fog, 'falloff', 0, 1, 0.01).name('Ground hugging');
  fg.add(S.fog, 'aniso', ...LIM.fog.aniso, 0.01).name('Sun glow (forward scatter)');
  fg.add(S.fog, 'pockets', ...LIM.fog.pockets, 1).name('Valley pockets');
- fg.onChange(applyFog);
+ fg.onChange(() => world.atmosphere('fog'));
+ const wf = w.addFolder('Wind');
+ wf.add(S.wind, 'sway', ...LIM.wind.sway, 0.05).name('Tree sway (0 = off)').onFinishChange(swaySync);
+ wf.add(S.wind, 'strength', ...LIM.wind.strength, 0.05).name('Strength').onChange(applySwayWind);
+ wf.add(S.wind, 'dir', -180, 180, 1).name('Direction °').onChange(applySwayWind);
+ wf.close();
  const sf = w.addFolder('Snowfall');
  sf.add(S.snowfall, 'on').name('On');
  sf.add(S.snowfall, 'count', ...LIM.snowfall.count, 100).name('Flakes');
@@ -4367,7 +4446,7 @@ export const dup = o => {
  sf.add(S.snowfall, 'wind', -45, 45, 1).name('Wind angle °');
  FEATURES.forEach(f => f.gui?.snowfall?.(sf, S.snowfall));
  sf.onFinishChange(() => {
-  buildSnow();
+  world.atmosphere('snow');
   lifeQ();
  });
  const nd = w.addFolder('Nature details'),
@@ -4508,12 +4587,11 @@ function applyState(st, keepHist) {
  pcam.lookAt(ctlC.target);
  ecam.position.set(x + 25, y + 18 + H(x, z), z + 30);
  ctlE.target.copy(ctlC.target);
- applySky();
- applySun();
- applyFog();
+ world.sky('both');
+ world.atmosphere('fog');
  applyRender();
  applyCam();
- buildSnow();
+ world.atmosphere('snow');
  applyArt();
  layout();
  sync();
@@ -5465,7 +5543,7 @@ const skG = new THREE.SphereGeometry(1, 10, 8),
    if (S.length <= 18) return S;
   }
  },
- skP = sk => ({ preset: sk.sp + ' Medium', count: 1, seed: SKT.seed, scale: 1, twigs: SKT.tw, snow: SKT.snow, pts: [[0, 0, 1, 0, 0, 0, 0, 1, 1, 1]], sk }),
+ skP = sk => ({ preset: sk.sp + ' Medium', count: 1, seed: SKT.seed, scale: 1, twigs: SKT.tw, snow: SKT.snow, pts: [[0, 0, 1, 0, 0, 0, 0, 1, 1, 1]], sk, ...tdP(sk) }),
  sceneSnow = () => {
   const a = objs.children.filter(o => o.userData.kind === 'trees' && !o.userData.p.sk).map(o => o.userData.p.snow ?? 0.5);
   return a.length ? +(a.reduce((s, x) => s + x, 0) / a.length).toFixed(2) : 0.5;
@@ -5495,7 +5573,8 @@ const skHandle = (e, el) =>
   .map(c => [Math.hypot(...toScr(c.position, el).map((x, i) => x - [e.clientX, e.clientY][i])), c])
   .filter(([d]) => d < 10)
   .sort((a, b) => a[0] - b[0])[0]?.[1];
-export function startSketch(o) {
+export function startSketch(o, go) {
+ if (!go && !(o ?? sel)?.userData.p.sk && tdCard({ go: () => startSketch(o, 1), cancel: endTool })) return; // a new tree: the config card first
  SKT.snow = sceneSnow();
  begin(
   { type: 'sketch', o: o ?? (sel?.userData.p.sk ? sel : null), on: false, pts: [] },
@@ -5520,7 +5599,7 @@ function skDown(e, el) {
  tool.lasso = false;
  tool.snap = null;
  let c;
- if (e.altKey && o) {
+ if (e.altKey && o && !o.userData.p.sk.g) {
   tool.lasso = true;
   const b = skB(o),
    Q = o.userData.p.sk.S.flatMap(s => s.P);
@@ -5601,7 +5680,8 @@ function skEnd() {
    hz = Math.max(...L.map(q => Math.hypot(q[0], q[2]))),
    sk = {
     v: 1,
-    sp: SKT.sp,
+    sp: tdSp(),
+    g: tdG(),
     H: Math.min(30, Math.max(5, Math.round(Math.max(ex, hz * 0.8) * 11.5) / 10)),
     gn: SKT.gn,
     fu: SKT.fu,
@@ -5832,7 +5912,7 @@ export function startDraw(target, kind, flock) {
  begin(
   { type: 'draw', pts: [], target, k, flock, fly },
   'trail',
-  k === 'flight' ? 'Click two or more points, then choose Finish path' : `Click points for the ${{ trail: 'trail', fence: 'fence', river: 'river course' }[k]} · drag for freehand · double-click or Enter finishes · Backspace removes the last point · Esc cancels`
+  k === 'flight' ? 'Click two or more points, then choose Finish path' : `Click points for the ${{ trail: 'trail', fence: 'fence', river: 'river course', town: 'town boundary' }[k]} · drag for freehand · double-click or Enter finishes · Backspace removes the last point · Esc cancels`
  );
  setLine(preview, []);
  tools.add(preview);
@@ -5873,6 +5953,30 @@ export function drawPreview() {
  );
  setLine(preview, C.length > 1 ? cv.getSpacedPoints(Math.min(400, C.length * 16)).map(v => (air ? v : v.setY(Ht(v.x, v.z) + 0.1))) : []);
 }
+// a town drawn with the path pen: the layer sits at the boundary's centre and takes its radius; the boundary is kept in p.boundary (layer-local)
+function townFrom(P, T) {
+ endTool();
+ const c = P.reduce((a, v) => a.add(v), new V3()).divideScalar(P.length),
+  r = Math.min(600, Math.max(30, Math.round(Math.max(...P.map(v => Math.hypot(v.x - c.x, v.z - c.z)))))),
+  b = P.map(v => [+(v.x - c.x).toFixed(1), +(v.z - c.z).toFixed(1)]);
+ if (T) T.position.set(c.x, 0, c.z);
+ const o = T ?? addObj('town', {}, [c.x, 0, c.z]);
+ Object.assign(o.userData.p, { radius: r, cells: Math.round(Math.min(400, Math.max(6, 125 * (r / 175) ** 2))), boundary: b });
+ ground(o);
+ build(o);
+ select(o);
+}
+// Bake to buildings: each lot spec becomes its own KIND.building layer (oriented rect on the ridge axis, same style / floors / roof / party walls / seed); the town layer is removed
+function bakeTown(o) {
+ const t = o?.userData.town;
+ if (!t) return;
+ for (const s of t.specs) {
+  const b = specToBuilding(s);
+  addObj('building', b.p, [o.position.x + b.pos[0], 0, o.position.z + b.pos[1]], b.rot);
+ }
+ del(o);
+ commit();
+}
 export function finishDraw() {
  if (tool?.type !== 'draw') return;
  const { pts, target: T, k, flock, fly = DP.fly } = tool,
@@ -5891,6 +5995,10 @@ export function finishDraw() {
  const air = k === 'flight',
   pt = (o, v) => (air ? [...loc(o, v), fly] : loc(o, v));
  endTool();
+ if (k === 'town') {
+  townFrom(P, T);
+  return commit();
+ }
  if (T) {
   T.userData.p.path = P.map(v => pt(T, v));
   build(T);
@@ -6008,6 +6116,11 @@ export const BRUSHES0 = [
  { name: 'Wire fence', kind: 'place', obj: 'prop', p: { type: 'wire fence' } },
  { name: 'Signpost', kind: 'place', obj: 'prop', p: { type: 'signpost' } },
  { name: 'Lamp post', kind: 'place', obj: 'prop', p: { type: 'lamp post' } },
+ { name: 'Old town streets', kind: 'place', obj: 'streets', p: { era: 'old' } },
+ { name: 'Modern streets', kind: 'place', obj: 'streets', p: { era: 'modern' } },
+ { name: 'Old house', kind: 'place', obj: 'building', p: { style: 'plasterTown' } },
+ { name: 'Half-timber', kind: 'place', obj: 'building', p: { style: 'halfTimber' } },
+ { name: 'Church', kind: 'place', obj: 'building', p: { style: 'church' } },
  { name: 'Hunting hut', kind: 'place', obj: 'prop', p: { type: 'hunting hut' } },
  { name: 'Sled', kind: 'place', obj: 'prop', p: { type: 'sled' } },
  { name: 'Boulder', kind: 'place', obj: 'prop', p: { type: 'boulder' } },
@@ -6016,6 +6129,7 @@ export const BRUSHES0 = [
  { name: 'Bird feeder', kind: 'place', obj: 'prop', p: { type: 'bird feeder' } },
  { name: 'Snowman', kind: 'place', obj: 'prop', p: { type: 'snowman' } },
  { name: 'Broken branch', kind: 'place', obj: 'prop', p: { type: 'broken branch' } },
+ { name: 'Old town', kind: 'place', obj: 'town', p: {} },
  { name: 'Soft hill', kind: 'sculpt', mode: 'raise', size: 30, hard: 10, strength: 40 },
  { name: 'Ridge', kind: 'sculpt', mode: 'raise', size: 10, hard: 50, strength: 60 },
  { name: 'Dip', kind: 'sculpt', mode: 'lower', size: 18, hard: 20, strength: 40 },
@@ -6052,7 +6166,7 @@ export let BRUSHES = [
    .map(b => (b.kind === 'trees' && !b.u ? { ...b, scale: Math.min(2, b.scale / 0.45), u: 1 } : b))
  ],
  curTool = 'move';
-export const PLK = ['trees', 'scatter', 'person', 'prop', 'birds'],
+export const PLK = ['trees', 'scatter', 'person', 'prop', 'building', 'birds'],
  painted = o => isBL(o) && !!o.userData.p.pts && !o.userData.p.sk,
  placed = o => PLK.includes(o?.userData?.kind) && !o.userData.p.pts,
  applyMode = () => curTool === 'move' && placed(sel);
@@ -6366,8 +6480,9 @@ export function setTool(t) {
 document.querySelectorAll('#tools [data-t]').forEach(b => (b.onclick = () => setTool(b.dataset.t)));
 // camera: fly with WASD/QE, look with right drag (or left drag with the Camera tool), Shift/Space+drag = move sideways, wheel = move forward, Alt/Ctrl+wheel = lens zoom
 const flyable = () => mode === 'render' || hoverCam || (!multi() && view === 'cam');
+const townLayers = () => objs.children.filter(o => o.userData.kind === 'town' && o.userData.townSink);
 const eyeLevel = () => {
- const dy = Ht(pcam.position.x, pcam.position.z) + S.cam.eye - pcam.position.y;
+ const dy = Ht(pcam.position.x, pcam.position.z) + S.cam.eye + (townLayers().some(o => townStreetAt(o, pcam.position.x - o.position.x, pcam.position.z - o.position.z)) ? 0.05 : 0) - pcam.position.y;
  pcam.position.y += dy;
  ctlC.target.y += dy;
 };
@@ -6385,6 +6500,14 @@ function fly(dt) {
   .addScaledVector(new V3().crossVectors(fw, pcam.up).normalize(), sd * sp);
  if (!S.cam.walk) d.y += up * sp;
  pcam.position.add(d);
+ if (S.cam.walk)
+  for (const o of townLayers()) {
+   const [dx, dz] = townPush(o, pcam.position.x - o.position.x, pcam.position.z - o.position.z, 0.3); /* the camera circle leaves house footprints and wall ribbons; gates are open */
+   pcam.position.x += dx;
+   pcam.position.z += dz;
+   d.x += dx;
+   d.z += dz;
+  }
  ctlC.target.add(d);
  if (S.cam.walk) eyeLevel();
  flying = true;
@@ -6859,6 +6982,8 @@ mount(Shots, {
  }
 });
 mount(Status, { target: $('status') });
+mount(Canvas, { target: $('graphPanel') });
+fieldPreview.attach(scene, Ht);
 // ---------- animation timeline (anim.js, ui/Timeline.svelte): systems register fn(t) and follow the scene time ----------
 anim.init(() => S.anim);
 anim.on = () => ui.v++;
@@ -7163,6 +7288,10 @@ renderer.setAnimationLoop(t => {
  }
  const L = live() && pt;
  L || lodTick(t);
+ if (S.wind.sway > 0) {
+  windTime.value = t / 1000;
+  wake = t;
+ }
  for (const c of [ctlE, ctlT, ctlC]) if (c.enabled && c.update()) wake = t;
  if (!L && t - wake > 1500 && !tween && !drag && !tool) return; // editor renders on demand: an idle view costs no GPU (and its canvas reads back blank, so grain is rebuilt only on drawn frames)
  camProxy.position.copy(pcam.position);

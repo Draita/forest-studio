@@ -359,6 +359,7 @@ export function ddgi({ renderer, scene, sun, sky }) {
  let kTrace = null,
   curB = null,
   curS = null,
+  curE = null,
   on = true,
   frame = 0;
  const base = SP.map(() => new THREE.Vector3(1e9, 1e9, 1e9)),
@@ -393,11 +394,14 @@ export function ddgi({ renderer, scene, sun, sky }) {
    const bvh = bd?.bvhData ?? bd?._bvhData,
     sm = bd?.shadingModel ?? bd?._shadingModel;
    if (!on || !renderer._initialized || !bvh?.bvh || !bvh.fns?.raycastFirstHit || !sm) return;
-   if (bvh !== curB || sm !== curS) {
+   const ev = sm.materialGraphs?.evaluateFn ?? null;
+   /* rebuilt when the tracer rebuilds its own kernels too (new material graphs, WebGPUPathTracer.updateMaterials): the old kernel kept the old evaluateFn and graph indices */
+   if (bvh !== curB || sm !== curS || ev !== curE) {
     kTrace?.dispose();
     kTrace = new ComputeKernel(traceF({ globalId }), { context: { bvhData: bvh, shadingModel: sm, camera: bd._cameraUniforms ?? bd.cameraUniforms } });
     curB = bvh;
     curS = sm;
+    curE = ev;
    }
    scroll(cam.getWorldPosition(_p));
    if (sun?.isDirectionalLight) {

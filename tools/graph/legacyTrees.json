@@ -1,0 +1,13 @@
+{
+ "note": "means over 8 seeds of src/gen/trees.js treeGeo (twigs 1, snow 0, br 1), measured in the browser. tris = bark + leaf/twig cards + cones; top = highest vertex (bbox height also counts buttress roots below ground); width = larger of bbox x/z",
+ "pine": {
+  "Small": { "H": 7, "tris": 19851, "width": 2.25, "top": 7.0 },
+  "Medium": { "H": 16, "tris": 55046, "width": 5.09, "top": 15.97 },
+  "Large": { "H": 26, "tris": 86277, "width": 7.68, "top": 25.99 }
+ },
+ "oak": {
+  "Small": { "H": 6, "tris": 33359, "width": 6.93, "top": 6.51 },
+  "Medium": { "H": 12, "tris": 59285, "width": 14.31, "top": 12.78 },
+  "Large": { "H": 20, "tris": 67252, "width": 23.16, "top": 20.76 }
+ }
+}

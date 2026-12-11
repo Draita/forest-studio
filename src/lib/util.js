@@ -7,3 +7,5 @@ export const dist3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
 export const nrm3 = v => { const l = Math.hypot(...v) || 1; return v.map(x => x / l); }, add3 = (a, b, f = 1) => a.map((x, d) => x + b[d] * f), dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 export const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], perp3 = d => nrm3(cross3(d, Math.abs(d[1]) < .9 ? [0, 1, 0] : [1, 0, 0]));
 export const rot3 = (v, k, a) => { const c = Math.cos(a), s = Math.sin(a), kv = cross3(k, v), kd = dot3(k, v); return v.map((x, d) => x * c + kv[d] * s + k[d] * kd * (1 - c)); };
+export const catmull = (a, b, c, d, t) => { const t2 = t * t, t3 = t2 * t; return [0, 1, 2].map(k => .5 * (2 * b[k] + (c[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t2 + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t3)); }; // Catmull-Rom point between b and c (a, d: the neighbours)
+export const rj = r => (a, b) => a + r() * (b - a), rg = r => () => { let s = 0; for (let q = 6; q--;) s += r(); return s - 3; }; // from a r() stream: uniform in [a, b), and a ~N(0, .7) draw (six uniforms summed)
