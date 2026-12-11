@@ -390,7 +390,7 @@ export function buildShore(T) {
   });
  scatterInto(shore, 'rocks', '#d2cdc4', 0.85, T.seed + 11, rk); // mid-grey under the dark scan, snow-capped
  scatterInto(shore, 'dry grass', '#a08a62', 0.5, T.seed + 13, clus(G * 2, 16, -0.2, 6, 0.5, 1.7)); // fewer, bigger, deeper clusters: gaps between, some up the bank / in the water, mixed sizes // dense / big enough to read at 40-80 m
- scatterInto(shore, 'branches', '#6b5a48', 0.4, T.seed + 17, clus(G, 3, -0.5, 2.5, 0.6, 1.2));
+ scatterInto(shore, 'branches', '#6b5a48', 0.4, T.seed + 17, clus(G, 3, 0.2, 2.5, 0.6, 1.2));
  // bank bands draped on the terrain, rows of [radial offset from E, lift, colour] per angle. Wet strip (wd wide, wider in the low spots) from under the water up the bank: the
  // dark contact line the reflection needs. It drapes the skirt's snow lip face
  const band = (f, mat) => {
@@ -561,11 +561,11 @@ export function buildShore(T) {
     fv = q < qe ? n2(u * 30 + n2(u * 8, v * 8 + 50) * 0.6, v * 30) * 0.65 + n2(u * 95, v * 95 + 9) * 0.35 - (qe - q) * 9 : -1,
     fl = sstep(0.2, 0.23, fv);
    /* ragged, angular hole outlines: ridged creases and fine grain on the field */
-   const ho = n2(u * 7 + n2(u * 22, v * 22 + 7) * 0.3, v * 7 + 13) * 0.75 + n2(u * 31 + 5, v * 31) * 0.25 + (1 - Math.abs(n2(u * 70 + 3, v * 70))) * 0.05 + n2(u * 150, v * 150 + 4) * 0.02,
+   const ho = n2(u * 7 + n2(u * 22, v * 22 + 7) * 0.3, v * 7 + 13) * 0.75 + n2(u * 31 + 5, v * 31) * 0.25 + (1 - Math.abs(n2(u * 70 + 3, v * 70))) * 0.1 + (1 - Math.abs(n2(u * 19 + 8, v * 17 - 3))) * 0.12 + n2(u * 150, v * 150 + 4) * 0.02,
     th = 0.3 + 0.3 * sstep(qe, qe + 0.15, q),
-    rim = Math.max(1 - sstep(qe, qe + 0.006, q), sstep(th - 0.07, th - 0.015, ho), sstep(0.255, 0.232, fv) * fl);
+    rim = Math.max(1 - sstep(qe, qe + 0.006, q), sstep(th - 0.1, th - 0.015, ho), sstep(0.255, 0.232, fv) * fl);
    // edge band inside every ice edge (melt edge, floes, holes): wind-blown snow piles against the lip, so the slabs read thick
-   const es = Math.max(sstep(qe + 0.03, qe + 0.006, q) * (q >= qe), sstep(0.34, 0.25, fv) * fl, sstep(th - 0.16, th - 0.05, ho));
+   const es = Math.max(sstep(qe + 0.03, qe + 0.006, q) * (q >= qe), sstep(0.34, 0.25, fv) * fl, sstep(th - 0.24, th - 0.05, ho));
    const al = Math.max(sstep(qe - 0.002, qe + 0.002, q), fl) * (1 - sstep(th - 0.022, th + 0.022, ho)) * (1 - sstep(1 - dl - 0.005, 1 - dl + 0.005, q)); // ramps 3-4 texels wide: the hashed alpha dithers them, a 1-texel ramp stair-stepped
    // even dark-grey black ice (~.03 albedo, roughness ~.1), faint broad tone; a few long white leads / pressure ridges (kd R); sparse bubble and frost dots (no milky / frosted blotches)
    const tn = n2(u * 3 + 3, v * 3) * 0.6 + n2(u * 9, v * 9 - 8) * 0.4,
@@ -575,7 +575,8 @@ export function buildShore(T) {
     [fe, fid] = sc > 0 ? Fx(wu * 2.4, wv * 2.4, 3) : Fx(wu, wv, 1),
     fp = sstep(-0.2, 0.35, n2(u * 3.1 - 9, v * 3.1 + 23)),
     fk = (1 - sstep(0.015, 0.07, fe)) * fp * (0.35 + 0.65 * sstep(-0.3, 0.5, n2(u * 60, v * 60))),
-    dk = Math.max(kd[o] / 255, fk * 0.6),
+    cx = 1 - Math.abs(n2(u * 6 + n2(u * 40, v * 40) * 0.12 + 3, v * 6 - 4)), cy = 1 - Math.abs(n2(u * 11 - 6 + n2(u * 55, v * 55 + 2) * 0.1, v * 9 + 7)), cl = Math.max(sstep(0.97, 0.993, cx), sstep(0.98, 0.995, cy)) * sstep(-0.3, 0.3, n2(u * 2 + 8, v * 2)), // pressure ridges / fracture lines: thin, jagged, broken
+    dk = Math.max(kd[o] / 255, fk * 0.6, cl * 0.85),
     bc = sstep(-0.1, 0.5, n2(u * 5 + 70, v * 5 - 3)),
     bb = (sstep(0.8, 0.92, n2(u * 170, v * 170)) * 0.5 + sstep(0.9, 0.97, n2(u * 420 + 7, v * 420)) * 0.35) * (0.25 + 1.5 * bc) + sstep(0.55, 0.75, n2(u * 130 + 9, v * 260)) * 0.45 * bc * (1 - dk);
    const fv2 = sstep(0.45, 0.8, n2(u * 13 + 4, v * 13 - 2) * 0.6 + n2(u * 41, v * 41 + 6) * 0.4) * 0.45; // grey frost veils drifting over the black ice
@@ -591,7 +592,7 @@ export function buildShore(T) {
     rv = v * cw - u * sw,
     pu = ru + n2(u * 4 + 11, v * 4 - 7) * 0.07,
     pv = rv + n2(u * 4 - 31, v * 4 + 5) * 0.07,
-    tt = 0.72 - 0.5 * sstep(qi, 1, q) * T.ice - 0.2 * T.ice;
+    tt = 0.64 - 0.5 * sstep(qi, 1, q) * T.ice - 0.2 * T.ice;
    const dr = n2(pu * 3, pv * 6) * 0.5 + n2(pu * 8 + 7, pv * 14) * 0.25 + n2(u * 2.2 + 60, v * 2.2) * 0.35,
     sk = 0.5 + 0.5 * n2(pu * 12 + 17, pv * 20),
     g = n2(pu * 25, pv * 40) * 3;
@@ -607,11 +608,11 @@ export function buildShore(T) {
     fr = (1 - sstep(0.1, 0.34, dt)) * (1 - tk) * sstep(0.1, 0.5, n2(a * 14 + 9, 1.7) * 0.5 + 0.5);
    const gs = n2(u * 110, v * 110 + 1) * 9 + n2(u * 28, v * 28 + 2) * 12 + n2(u * 9 + 6, v * 9) * 10; // shelf mottling: not one flat tone
    c = L(c, [172 + g + gs, 180 + g + gs, 190 + g + gs], sf * Math.min(1, 0.5 + 0.3 * sk + 0.2 * n2(u * 16 + 8, v * 16)) * (1 - sn * 0.5));
-   c = L(L(c, [190, 198, 208], fr * 0.6), [14, 18, 22], tk * 0.85);
+   c = L(L(L(c, [190, 198, 208], fr * 0.6), [14, 18, 22], tk * 0.85), [226, 232, 238], cl * sf * 0.7);
    ro += (0.55 - ro) * sf * (1 - tk) + (0.5 - ro) * fr;
    ci.data.set([...c, 255 * al], o);
    cr.data.set([0, ro * 255, 0, 255], o);
-   HI[j * N + i] = al * (0.07 - 0.035 * rim + dk * 0.04 + sf * 0.03 - tk * 0.03) + sn * (0.1 + 0.05 * sk) + n2(u * 420, v * 420) * 0.003 + al * fp * ((fid - 0.5) * 0.02 - fk * 0.012) + (1 - Math.abs(n2(u * 90, v * 90 + 2))) * 0.01 * (sn + fk) + (1 - Math.abs(n2(u * 230 + 5, v * 230))) * 0.006 * sn; // m: slabs ~7 cm with a sagging wet rim, raised ridges, snow piled on them, dm grain
+   HI[j * N + i] = al * (0.07 - 0.035 * rim + dk * 0.04 + sf * 0.03 - tk * 0.03) + sn * (0.1 + 0.05 * sk) + n2(u * 420, v * 420) * 0.003 + al * fp * ((fid - 0.5) * 0.02 - fk * 0.012) + cl * al * 0.012 + (1 - Math.abs(n2(u * 90, v * 90 + 2))) * 0.01 * (sn + fk) + (1 - Math.abs(n2(u * 230 + 5, v * 230))) * 0.006 * sn; // m: slabs ~7 cm with a sagging wet rim, raised ridges, snow piled on them, dm grain
   }
  C.forEach((c, m) => c.getContext('2d').putImageData([ci, cr][m], 0, 0));
  const [tx, rx] = C.map(c => new THREE.CanvasTexture(c));
