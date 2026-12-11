@@ -56,6 +56,305 @@
    ]
   },
   {
+   "id": "layer0.bark",
+   "type": "tree.bark",
+   "v": 1,
+   "params": {
+    "sidesTrunk": 64,
+    "sidesThick": 12,
+    "sidesMid": 6,
+    "sidesThin": 4,
+    "thick": 0.05,
+    "mid": 0.019,
+    "trunkStep": 0.12,
+    "caps": true
+   },
+   "pos": [
+    3260,
+    140
+   ],
+   "group": "layer0.bark"
+  },
+  {
+   "id": "layer0.boughs",
+   "type": "tree.branchLevel",
+   "v": 1,
+   "params": {
+    "level": 2,
+    "mode": "opposite",
+    "count": 1,
+    "spacing": 0.602,
+    "offset": 137.5,
+    "start": 0.1,
+    "end": 0.95,
+    "angle": 52,
+    "angleTop": 47,
+    "angleJitter": 14,
+    "length": 0,
+    "lengthRel": 0.29,
+    "childRatio": 0.5,
+    "shorten": 0.5,
+    "variation": 0.3,
+    "asymmetry": 0,
+    "segment": 0.25,
+    "momentum": 0.6,
+    "wander": 0.12,
+    "gravity": -0.025,
+    "gravityTop": 0.035,
+    "tipUp": 0.05,
+    "kink": 0.15,
+    "flat": 0,
+    "stubs": 0,
+    "useMask": false,
+    "mask": {
+     "cx": 0,
+     "cz": 0,
+     "rMin": 0,
+     "rMax": 10,
+     "a0": 0,
+     "a1": 360,
+     "hMin": 0,
+     "hMax": 100
+    }
+   },
+   "pos": [
+    2280,
+    260
+   ],
+   "group": "layer0.crown"
+  },
+  {
+   "id": "layer0.leaves",
+   "type": "tree.leaves",
+   "v": 1,
+   "params": {
+    "level": 3,
+    "size": 0.835,
+    "sizeJitter": 0.3,
+    "along": 6,
+    "span": 0.35,
+    "max": 8000
+   },
+   "pos": [
+    3260,
+    260
+   ],
+   "group": "layer0.foliage"
+  },
+  {
+   "id": "layer0.limbs",
+   "type": "tree.branchLevel",
+   "v": 1,
+   "params": {
+    "level": 1,
+    "mode": "opposite",
+    "count": 1,
+    "spacing": 0.65,
+    "offset": 137.5,
+    "start": 0,
+    "end": 1,
+    "angle": 50,
+    "angleTop": 35,
+    "angleJitter": 14,
+    "length": 0,
+    "lengthRel": 0.705,
+    "childRatio": 0,
+    "shorten": 0.55,
+    "variation": 0.3,
+    "asymmetry": 0.2,
+    "segment": 0.45,
+    "momentum": 0.7,
+    "wander": 0.1,
+    "gravity": -0.05,
+    "gravityTop": 0.1,
+    "tipUp": 0,
+    "kink": 0.15,
+    "flat": 0,
+    "stubs": 0,
+    "useMask": false,
+    "mask": {
+     "cx": 0,
+     "cz": 0,
+     "rMin": 0,
+     "rMax": 10,
+     "a0": 0,
+     "a1": 360,
+     "hMin": 0,
+     "hMax": 100
+    }
+   },
+   "pos": [
+    2040,
+    260
+   ],
+   "group": "layer0.crown"
+  },
+  {
+   "id": "layer0.out",
+   "type": "tree.treeOutput",
+   "v": 1,
+   "params": {},
+   "pos": [
+    3520,
+    260
+   ],
+   "group": "layer0"
+  },
+  {
+   "id": "layer0.radius",
+   "type": "curve.pipeRadius",
+   "v": 1,
+   "params": {
+    "mode": "pipe",
+    "tip": 0.0036,
+    "baseRadius": 0,
+    "slenderness": 33,
+    "flare": 0.2,
+    "flareHeight": 0.6,
+    "limbRatio": 0.2,
+    "limbPerMeter": 0.016,
+    "taperExp": 1.8
+   },
+   "pos": [
+    2760,
+    260
+   ],
+   "group": "layer0"
+  },
+  {
+   "id": "layer0.silhouette",
+   "type": "tree.silhouette",
+   "v": 1,
+   "params": {
+    "crownBase": 0.44,
+    "crownTop": 0.7,
+    "profile": {
+     "pts": [
+      [
+       0,
+       0.55
+      ],
+      [
+       0.4,
+       1
+      ],
+      [
+       0.75,
+       0.7
+      ],
+      [
+       1,
+       0.2
+      ]
+     ]
+    }
+   },
+   "pos": [
+    1800,
+    260
+   ],
+   "group": "layer0.crown"
+  },
+  {
+   "id": "layer0.snow",
+   "type": "tree.snowLoad",
+   "v": 1,
+   "params": {
+    "amount": 0,
+    "sag": 0.12
+   },
+   "pos": [
+    3000,
+    260
+   ],
+   "group": "layer0"
+  },
+  {
+   "id": "layer0.stiff",
+   "type": "tree.stiffness",
+   "v": 1,
+   "params": {
+    "trunk": 1,
+    "perLevel": 0.55,
+    "tipFloor": 0.15
+   },
+   "pos": [
+    3240,
+    260
+   ],
+   "group": "layer0"
+  },
+  {
+   "id": "layer0.trunk",
+   "type": "tree.trunk",
+   "v": 1,
+   "params": {
+    "height": 11.95,
+    "segment": 0.4,
+    "wander": 0.024,
+    "up": 0.04,
+    "sweep": 0.05,
+    "topBend": 0.08,
+    "lean": 0.1,
+    "leaders": 0,
+    "forkHeight": 0.4,
+    "forkAngle": 30
+   },
+   "pos": [
+    1560,
+    260
+   ],
+   "group": "layer0"
+  },
+  {
+   "id": "layer0.twigs",
+   "type": "tree.branchLevel",
+   "v": 1,
+   "params": {
+    "level": 3,
+    "mode": "alternate",
+    "count": 1,
+    "spacing": 0.602,
+    "offset": 137.5,
+    "start": 0.1,
+    "end": 1,
+    "angle": 45,
+    "angleTop": 41,
+    "angleJitter": 14,
+    "length": 0,
+    "lengthRel": 0.29,
+    "childRatio": 0.38,
+    "shorten": 0.4,
+    "variation": 0.3,
+    "asymmetry": 0,
+    "segment": 0.2,
+    "momentum": 0.55,
+    "wander": 0.15,
+    "gravity": 0.02,
+    "gravityTop": 0.07,
+    "tipUp": 0.05,
+    "kink": 0.1,
+    "flat": 0,
+    "stubs": 0,
+    "useMask": false,
+    "mask": {
+     "cx": 0,
+     "cz": 0,
+     "rMin": 0,
+     "rMax": 10,
+     "a0": 0,
+     "a1": 360,
+     "hMin": 0,
+     "hMax": 100
+    }
+   },
+   "pos": [
+    2520,
+    260
+   ],
+   "group": "layer0.crown"
+  },
+  {
    "id": "life",
    "type": "legacy.life",
    "v": 1,
@@ -269,6 +568,136 @@
   },
   {
    "from": [
+    "layer0.stiff",
+    "curves"
+   ],
+   "to": [
+    "layer0.bark",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "layer0.limbs",
+    "curves"
+   ],
+   "to": [
+    "layer0.boughs",
+    "parents"
+   ]
+  },
+  {
+   "from": [
+    "layer0.stiff",
+    "curves"
+   ],
+   "to": [
+    "layer0.leaves",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "layer0.silhouette",
+    "curves"
+   ],
+   "to": [
+    "layer0.limbs",
+    "parents"
+   ]
+  },
+  {
+   "from": [
+    "layer0.bark",
+    "geometry"
+   ],
+   "to": [
+    "layer0.out",
+    "bark"
+   ]
+  },
+  {
+   "from": [
+    "layer0.stiff",
+    "curves"
+   ],
+   "to": [
+    "layer0.out",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "layer0.leaves",
+    "geometry"
+   ],
+   "to": [
+    "layer0.out",
+    "leaves"
+   ]
+  },
+  {
+   "from": [
+    "layer0.twigs",
+    "curves"
+   ],
+   "to": [
+    "layer0.radius",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "layer0.trunk",
+    "curves"
+   ],
+   "to": [
+    "layer0.silhouette",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "layer0.radius",
+    "curves"
+   ],
+   "to": [
+    "layer0.snow",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "layer0.snow",
+    "curves"
+   ],
+   "to": [
+    "layer0.stiff",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "layer0.boughs",
+    "curves"
+   ],
+   "to": [
+    "layer0.twigs",
+    "parents"
+   ]
+  },
+  {
+   "from": [
+    "layer0.out",
+    "geometry"
+   ],
+   "to": [
+    "tree",
+    "tree"
+   ]
+  },
+  {
+   "from": [
     "floor",
     "feature"
    ],
@@ -348,7 +777,38 @@
    ]
   }
  ],
- "groups": {},
+ "groups": {
+  "layer0": {
+   "id": "layer0",
+   "name": "Tree",
+   "exposed": [],
+   "species": "ash"
+  },
+  "layer0.bark": {
+   "id": "layer0.bark",
+   "name": "Bark",
+   "parent": "layer0",
+   "ref": "ash",
+   "slot": "bark",
+   "exposed": []
+  },
+  "layer0.crown": {
+   "id": "layer0.crown",
+   "name": "Crown",
+   "parent": "layer0",
+   "ref": "ash",
+   "slot": "crown",
+   "exposed": []
+  },
+  "layer0.foliage": {
+   "id": "layer0.foliage",
+   "name": "Foliage",
+   "parent": "layer0",
+   "ref": "ash",
+   "slot": "foliage",
+   "exposed": []
+  }
+ },
  "exposed": [
   {
    "node": "terrain",
@@ -654,6 +1114,81 @@
    "node": "tree",
    "param": "leaf",
    "label": "leaf"
+  },
+  {
+   "node": "layer0",
+   "param": "scale",
+   "label": "Tree: Size"
+  },
+  {
+   "node": "layer0",
+   "param": "vary",
+   "label": "Tree: Size variation"
+  },
+  {
+   "node": "layer0",
+   "param": "lean",
+   "label": "Tree: Lean"
+  },
+  {
+   "node": "layer0",
+   "param": "twigs",
+   "label": "Tree: Twig density"
+  },
+  {
+   "node": "layer0",
+   "param": "branches",
+   "label": "Tree: Branch density"
+  },
+  {
+   "node": "layer0",
+   "param": "snow",
+   "label": "Tree: Snow"
+  },
+  {
+   "node": "layer0",
+   "param": "bark",
+   "label": "Tree: Bark colour"
+  },
+  {
+   "node": "layer0",
+   "param": "leaf",
+   "label": "Tree: Leaf colour"
+  },
+  {
+   "node": "layer0",
+   "param": "leaves",
+   "label": "Tree: Leaves"
+  },
+  {
+   "node": "layer0.leaves",
+   "param": "size",
+   "label": "Tree: Leaf size"
+  },
+  {
+   "node": "layer0.limbs",
+   "param": "count",
+   "label": "Tree: Limbs per ring"
+  },
+  {
+   "node": "layer0.limbs",
+   "param": "lengthRel",
+   "label": "Tree: Limb length"
+  },
+  {
+   "node": "layer0.silhouette",
+   "param": "crownBase",
+   "label": "Tree: Crown base"
+  },
+  {
+   "node": "layer0.snow",
+   "param": "amount",
+   "label": "Tree: Snow load"
+  },
+  {
+   "node": "layer0.trunk",
+   "param": "height",
+   "label": "Tree: Height"
   },
   {
    "node": "floor",

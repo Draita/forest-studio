@@ -45,6 +45,19 @@ const fire = k => {
  st.redoN = R.length;
  for (const f of subs) f(k);
 };
+/* the group ids a group sits in, innermost first: [gid, parent, grandparent ...] (groups nest through groups[id].parent) */
+export const groupChain = gid => {
+ const o = [];
+ for (let g = gid; g && store.g.groups[g] && !o.includes(g); g = store.g.groups[g].parent) o.push(g);
+ return o;
+};
+/* a part group (groups[id].ref: the species a crown / foliage / bark part comes from) points at another species: the layer swaps that part (ui/wire.js) */
+export function setRef(gid, ref) {
+ const gr = store.g.groups[gid];
+ if (!gr || gr.ref === ref) return;
+ gr.ref = ref;
+ fire('rev');
+}
 export const subscribe = f => (subs.add(f), () => subs.delete(f));
 export const defOf = id => registry.get(nodeOf(store.g, id)?.type);
 export function setGraph(g) {
@@ -150,7 +163,7 @@ export function moveNodes(moves) {
 export const setPos = (id, x, y) => moveNodes([[id, x, y]]);
 // a group card drags as one: its member nodes keep their offsets from each other
 export function moveGroup(gid, x, y) {
- const ms = store.g.nodes.filter(n => n.group === gid);
+ const ms = store.g.nodes.filter(n => groupChain(n.group).includes(gid));
  if (!ms.length) return;
  const cx = ms.reduce((a, n) => a + n.pos[0], 0) / ms.length,
   cy = ms.reduce((a, n) => a + n.pos[1], 0) / ms.length;
@@ -175,4 +188,4 @@ export function peek(id, sock) {
   return null;
  }
 }
-globalThis.fsGraph = { moveNodes, st, store, run, undo, redo, addNode, setParam, linkNodes, groupNodes, ungroupId, setGraph, peek, removeAll, toggleHidden };
+globalThis.fsGraph = { setRef, groupChain, moveNodes, st, store, run, undo, redo, addNode, setParam, linkNodes, groupNodes, ungroupId, setGraph, peek, removeAll, toggleHidden };

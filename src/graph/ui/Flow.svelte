@@ -7,7 +7,7 @@
  import { T, canLink } from '../core/types.js';
  import { linkId, nodeOf } from '../core/graph.js';
  import { registry } from '../core/registry.js';
- import { st, store, layerOf, addNode, linkNodes, moveNodes, moveGroup, removeAll, groupNodes, ungroupId, undo, redo, toggleHidden } from './store.svelte.js';
+ import { st, store, layerOf, groupChain, addNode, linkNodes, moveNodes, moveGroup, removeAll, groupNodes, ungroupId, undo, redo, toggleHidden } from './store.svelte.js';
  import NodeCard from './NodeCard.svelte';
  import GroupCard from './GroupCard.svelte';
 
@@ -25,12 +25,19 @@
 
  // the id a node has on the current level, or null when this level does not show it
  function vid(n) {
-  const last = st.path.at(-1);
-  if (!last) return n.group ? 'g:' + n.group : n.id;
-  if (last.t === 'g') return n.group === last.id ? n.id : null;
-  const d = registry.get(n.type),
-   l = d && layerOf(d.domain);
-  return !l || l === last.id ? n.id : null;
+  /* groups nest: a level shows the nodes of the open group and the groups directly inside it as cards (the root and a layer show the outermost groups) */
+  const last = st.path.at(-1),
+   ch = groupChain(n.group);
+  if (last?.t === 'g') {
+   const i = ch.indexOf(last.id);
+   return i < 0 ? null : i === 0 ? n.id : 'g:' + ch[i - 1];
+  }
+  if (last) {
+   const d = registry.get(n.type),
+    l = d && layerOf(d.domain);
+   if (l && l !== last.id) return null;
+  }
+  return ch.length ? 'g:' + ch.at(-1) : n.id;
  }
  function buildNodes() {
   const out = [],

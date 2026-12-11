@@ -17,6 +17,7 @@
 import { GRAPH_VERSION } from './core/graph.js';
 import { LABEL } from './lib/legacyParams.js';
 import { groupOf, groupParts, LAYER_EXPOSED } from './lib/treeGroups.js';
+import { sketchTreeGraph } from './lib/sketchTree.js';
 
 /* today's defaults (state.js DEF(), features/*.js defaults, main.js KIND.trees.p) */
 export const WORLD_DEFAULTS = {
@@ -125,8 +126,46 @@ export function buildWorld(oldS = {}, opts = {}) {
   node(id, 'tree.layer', { ...pickKeys(p, keys), ...(Object.keys(extra).length ? pickKeys(p, Object.keys(p).filter(k => !keys.includes(k) && k !== 'pts' && k !== 'sk' && k !== 'gp' && k !== 'grp' && k !== 'parts' && k !== 'species' && k !== 'name')) : {}), ...extra }, x, y);
   return keys;
  };
- /* the template tree is the default world's one tree; a scene with its own objects has none */
- if (!opts.objs) expose('tree', tnode('tree', tp, 780, 260));
+ /* a tree layer's group: the species group (layerN) holding the trunk / radius / snow load / stiffness / output nodes and one part group each for the crown, foliage and bark (parent = layerN, ref = the species the part comes from; swapping a part = another ref). Group-in-group, nested through groups[id].parent */
+ const PART = { crown: 'Crown', foliage: 'Foliage', bark: 'Bark' };
+ const treeGroup = (id, name, p, gk, y0) => {
+  const gr = groupParts(gk, p);
+  groups[id] = { id, name, exposed: [], species: gk };
+  for (const m of gr.nodes) {
+   const gid = m.slot ? id + '.' + m.slot : id;
+   if (m.slot && !groups[gid]) groups[gid] = { id: gid, name: PART[m.slot], parent: id, ref: gr.refs[m.slot], slot: m.slot, exposed: [] };
+   node(id + '.' + m.id, m.type, m.params, m.pos[0] + 1560, m.pos[1] + y0, gid);
+  }
+  for (const l of gr.links) link(id + '.' + l.from[0], l.from[1], id + '.' + l.to[0], l.to[1]);
+  return gr;
+ };
+ /* a drawn tree (p.sk.g): its group is the sketch graph itself (tree.sketchSkeleton -> silhouette -> levels -> snow load -> radius -> stiffness -> bark / foliage -> output) */
+ const drawnGroup = (id, name, p, y0) => {
+  const sk = p.sk;
+  const cfg = { ...sk.g, snow: p.snow ?? 0.5, seed: p.seed, leaves: !!p.leaves };
+  const json = sketchTreeGraph(cfg, { pts: sk.S[0].P, strokes: sk.S.slice(1).map(q => ({ pts: q.P, pa: q.pa })) });
+  groups[id] = { id, name, exposed: [], species: 'drawn' };
+  for (const m of json.nodes) node(id + '.' + m.id, m.type, { ...m.params, ...(p.gp?.[m.id] || {}) }, m.pos[0] + 1560, m.pos[1] + y0, id);
+  for (const l of json.links) link(id + '.' + l.from[0], l.from[1], id + '.' + l.to[0], l.to[1]);
+  return json.nodes.some(m => m.id === 'snow') ? [{ node: 'snow', param: 'amount', label: 'Snow load' }] : [];
+ };
+ const layerGroup = (id, name, p, y0, to = id) => {
+  let ex;
+  if (p.sk?.g) ex = drawnGroup(id, name, p, y0);
+  else {
+   const gk = !p.sk && (p.species || groupOf(p.preset));
+   if (!gk) return;
+   ex = treeGroup(id, name, p, gk, y0).exposed;
+  }
+  link(id + '.out', 'geometry', to, 'tree');
+  for (const [k, label] of LAYER_EXPOSED) exposed.push({ node: id, param: k, label: name + ': ' + label });
+  for (const e of ex) exposed.push({ node: id + '.' + e.node, param: e.param, label: name + ': ' + e.label });
+ };
+ /* the template tree is the default world's one tree (its group is layer0); a scene with its own objects has none */
+ if (!opts.objs) {
+  expose('tree', tnode('tree', tp, 780, 260));
+  layerGroup('layer0', 'Tree', tp, 260, 'tree');
+ }
  let n = 0;
  const trees = (opts.objs || []).filter(o => o[0] === 'trees');
  for (const [kind, p, pos, rot] of trees) {
@@ -135,19 +174,8 @@ export function buildWorld(oldS = {}, opts = {}) {
   /* frozen positions and a drawn skeleton ride in the `data` asset param (JSON), the object's position and heading in x / z / rot */
   const data = { ref: '', params: JSON.parse(JSON.stringify({ ...(p.pts && { pts: ArrayBuffer.isView(p.pts) ? Array.from(p.pts) : p.pts }), ...(p.sk && { sk: p.sk }), ...(p.gp && { gp: p.gp }), ...(p.parts && { parts: p.parts }), ...(p.species && { species: p.species }) })) };
   const id = 'layer' + n;
-  const gk = !p.sk && (p.species || groupOf(p.preset));
   tnode(id, { ...tp, ...p }, 780, 260 + 200 * n, { x: pos?.[0] ?? 0, z: pos?.[2] ?? 0, rot: ((rot || 0) * 180) / Math.PI, data });
-  if (!gk) continue;
-  const name = trees[n - 1][5] || p.name || id;
-  const gr = groupParts(gk, p);
-  for (const m of gr.nodes) node(id + '.' + m.id, m.type, m.params, m.pos[0] + 1560, m.pos[1] + 260 + 400 * n, id);
-  for (const l of gr.links) link(id + '.' + l.from[0], l.from[1], id + '.' + l.to[0], l.to[1]);
-  link(id + '.out', 'geometry', id, 'tree');
-  groups[id] = { id, name, exposed: [] };
-  for (const [k, label] of LAYER_EXPOSED) {
-   exposed.push({ node: id, param: k, label: name + ': ' + label });
-  }
-  for (const e of gr.exposed) exposed.push({ node: id + '.' + e.node, param: e.param, label: name + ': ' + e.label });
+  layerGroup(id, trees[n - 1][5] || p.name || id, p, 260 + 400 * n);
  }
 
  node('floor', 'legacy.floor', { floor: nat.floor }, 780, 740);

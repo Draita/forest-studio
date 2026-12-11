@@ -17,6 +17,7 @@ const imp = p => import(pathToFileURL(join(rootDir, p)).href);
 const reg = await loadNodes();
 const G = await imp('src/graph/core/graph.js');
 const { hashAny } = await imp('src/graph/core/types.js');
+const { Evaluator } = await imp('src/graph/core/eval.js');
 const { buildWorld } = await imp('src/graph/migrate.js');
 const { growGroup, editTree, groupOf, swapPart, groupParts, foliageOf, SPECIES_LIST } = await imp('src/graph/lib/treeGroups.js');
 const legacy = JSON.parse(readFileSync(join(rootDir, 'tools/graph/legacyTrees.json'), 'utf8'));
@@ -36,10 +37,10 @@ export function treeGroupCheck(ok) {
  ];
  const { graph, warnings } = G.loadGraph(buildWorld({}, { objs }), reg);
  ok(!warnings.length, 'tree-group: world with layers loads with warnings ' + warnings);
- const grp = id => graph.nodes.filter(n => n.group === id);
- ok(grp('layer1').length === 8 && grp('layer2').length === 10, `tree-group: layer groups have ${grp('layer1').length} / ${grp('layer2').length} nodes (want 8 / 10)`);
+ const grp = id => graph.nodes.filter(n => n.id.startsWith(id + '.'));
+ ok(grp('layer1').length === 9 && grp('layer2').length === 11, `tree-group: layer groups have ${grp('layer1').length} / ${grp('layer2').length} nodes (want 9 / 11)`);
  ok(grp('layer3').length > 0 && grp('layer5').length > 0, 'tree-group: bush and trellis layers have no group');
- ok(!grp('layer4').length, 'tree-group: a drawn layer must not get a group');
+ ok(grp('layer4').some(n => n.id === 'layer4.sketch' && n.type === 'tree.sketchSkeleton'), 'tree-group: a drawn layer has its Drawn group (sketchSkeleton)');
  ok(graph.groups.layer1?.name === 'Pine stand' && graph.groups.layer2?.name === 'Birches', 'tree-group: groups are named after the layers');
  ok(graph.nodes.filter(n => /^layer\d$/.test(n.id)).every(n => n.type === 'tree.layer'), 'tree-group: layer node types');
  ok(!graph.nodes.some(n => n.type === 'legacy.tree' || n.type === 'legacy.ezTree'), 'tree-group: legacy tree node in the graph');
@@ -48,11 +49,28 @@ export function treeGroupCheck(ok) {
  ok(graph.exposed.some(e => e.node === 'layer1.trunk' && e.param === 'height'), 'tree-group: group slider (trunk height) not exposed');
  const mixed = G.nodeOf(graph, 'layer6.leaves');
  ok(mixed && !G.nodeOf(graph, 'layer6.needles'), 'tree-group: a swapped foliage part did not reach the layer group');
+ /* nested groups: the species group holds crown / foliage / bark part groups, a part's ref is the species it comes from */
+ const gs = graph.groups;
+ ok(gs['layer1.crown']?.parent === 'layer1' && gs['layer1.crown'].ref === 'pine' && gs['layer1.foliage']?.ref === 'pine' && gs['layer1.bark']?.slot === 'bark', 'tree-group: layer1 has no nested crown / foliage / bark part groups');
+ ok(gs['layer6.foliage']?.ref === 'oak' && gs['layer6.crown']?.ref === 'spruce', 'tree-group: swapped part ref not carried by its part group');
+ ok(graph.nodes.filter(n => n.group === 'layer1.crown').some(n => n.type === 'tree.branchLevel') && graph.nodes.some(n => n.id === 'layer1.snow' && n.type === 'tree.snowLoad' && n.group === 'layer1'), 'tree-group: crown part / snow load node not in the group');
+ /* opened = collapsed: the species group's nodes of the world graph evaluate to the same geometry as the collapsed growGroup path */
+ for (const k of SPECIES_LIST) {
+  const preset = k === 'trellis' ? 'Trellis' : `${k[0].toUpperCase()}${k.slice(1)} Medium`;
+  const pk = P(preset, { twigs: 1, branches: 1, snow: 0 });
+  const w = G.loadGraph(buildWorld({}, { objs: [['trees', pk, [0, 0, 0], 0, 1, k]] }), reg).graph;
+  const sub = G.createGraph(4);
+  for (const n of w.nodes.filter(m => m.id.startsWith('layer1.') && m.group)) G.add(sub, n.type, { id: n.id.slice(7), params: n.params, pos: n.pos }, reg);
+  for (const l of w.links.filter(m => m.from[0].startsWith('layer1.') && m.to[0].startsWith('layer1.'))) G.link(sub, l.from[0].slice(7), l.from[1], l.to[0].slice(7), l.to[1], reg);
+  const r = new Evaluator(sub, { reg }).evaluate({ seed: 4 });
+  const o = r.out.get('out');
+  ok(o && hashAny(o.geometry.position) === hashAny(growGroup(pk, 4, 0).position), `tree-group: opened ${k} group does not give the collapsed tree`);
+ }
  /* 2 */
  const g2 = G.loadGraph(buildWorld({}, { objs: [['trees', P('Pine Medium', { grp: true, gp: { whorls: { count: 6 } } }), [0, 0, 0], 0, 1]] }), reg).graph;
  ok(G.nodeOf(g2, 'layer1.whorls').params.count === 6 && G.nodeOf(g2, 'layer1').type === 'tree.layer', 'tree-group: an old save (p.grp / p.gp) does not load into the group');
  const def = buildWorld({});
- ok(!def.nodes.some(n => /^layer/.test(n.id)) && !def.nodes.some(n => n.type === 'legacy.tree' || n.type === 'legacy.ezTree'), 'tree-group: the default world has layers or legacy tree nodes');
+ ok(def.nodes.some(n => n.id === 'layer0.trunk') && def.nodes.some(n => n.id === 'tree' && n.type === 'tree.layer') && !def.nodes.some(n => n.type === 'legacy.tree' || n.type === 'legacy.ezTree'), 'tree-group: the default world template tree has no group or has legacy tree nodes');
  /* 3 */
  const pp = P('Pine Medium', { twigs: 1, snow: 0 });
  const A = growGroup(pp, 4, 0);

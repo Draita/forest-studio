@@ -44,6 +44,17 @@ The shared builders (`pine()` and `oak()` in `treeGroups.mjs`) make the conifer 
 
 Per size (Small / Medium / Large, Bush 1 / 2 / 3) `treeFit.json` gives height, limb length and density so the tree matches the old tree within the L3 limits of `tools/graph/tree-group-check.mjs` (Medium: triangles 7 %, width 5 %, top 8 %). The Medium group numbers are the template; sliders and presets are unchanged.
 
+## Nested groups on the canvas
+
+The graph core has nested groups: `groups[id].parent` puts a group inside another one (an opened group shows its nodes plus the groups directly inside as cards; the breadcrumb path nests). A layer's species group `layerN` holds trunk, radius, snow load (`tree.snowLoad`, amount 0 = off), stiffness and output, and three part groups inside it:
+
+- `layerN.crown`: silhouette + branch levels (+ branch profile)
+- `layerN.foliage`: needles | leaves
+- `layerN.bark`: bark
+
+Each part group has `ref` (the species it comes from) and shows a species dropdown on its card. The default world's template tree has the same group (`layer0`).
+A part is shared by reference in the sense that every species uses the same part shapes and node ids and the part is expanded from the species template (`treeGroups.js swapParts`); there is no live instance node.
+
 ## Swapping parts
 
 Instance sockets take any asset or subgraph: the foliage cards, the twig tufts and each branch level are plain geometry in, so any node or subgraph that produces curves or cards can be wired in place (Oak limbs on a Pine trunk, Birch bark on an Oak, ferns or moss as leaves).
@@ -58,7 +69,11 @@ The donor is taken at the same size fit as the host. The host's trunk, radius, s
 
 Example, Oak branches on a Pine trunk: `swapPart(p, 'crown', 'oak'); swapPart(p, 'foliage', 'oak')` (checked in `tree-group-check.mjs`).
 
+On the canvas, change a part card's species dropdown (`wire.js` sends `@part` to `editTree`, which is `swapPart`, and the layer regrows and its nodes are replaced by the donor's). In Properties (trees layer, "Tree group"): a Group picker, `Swap crown / foliage / bark` dropdowns and the group's exposed sliders (edits go to `p.gp`).
+
 ## Drawn trees and ez-tree presets
+
+A drawn layer (`p.sk.g`) gets a "Drawn" group: the sketch graph's real nodes (`layerN.sketch` = tree.sketchSkeleton, silhouette, levels, snow load, radius, stiffness, bark, foliage, out). Edits of them go to `p.gp` and are applied by `evalSketchTree` (the layer is still built by `ui/treeDraw.js tdBuild`, which owns the card materials).
 
 - Drawn trees (`p.sk.g`): `tree.sketchSkeleton` replaces `trunk + silhouette + branch levels`; the stroke data rides in the layer's `sk`. The rest of the chain (radius, stiffness, bark, foliage, output) is the same (`lib/sketchTree.js`, `ui/treeDraw.js`). Old-format `sk` without `g` keeps the old builder.
 - ez-tree presets: `Bush 1/2/3` map to the `bush` group and `Trellis` to `trellis`. The ez-tree library only supplies the leaf textures.

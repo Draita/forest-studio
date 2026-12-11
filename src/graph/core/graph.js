@@ -217,7 +217,9 @@ export function exec(g, c, reg = registry) {
     if (n.group) restore[id] = n.group;
     n.group = c.id;
    }
-   g.groups[c.id] = { id: c.id, name: c.name, exposed: json(c.exposed || []) };
+   g.groups[c.id] = { id: c.id, name: c.name, exposed: json(c.exposed || []), ...(c.parent && { parent: c.parent }), ...(c.ref && { ref: c.ref }) };
+   /* a group inside a group: kids (group ids) hang on the new group again (the inverse of an ungroup) */
+   for (const k of c.kids || []) if (g.groups[k]) g.groups[k].parent = c.id;
    return { op: 'ungroup', id: c.id, restore };
   }
   case 'ungroup': {
@@ -228,8 +230,11 @@ export function exec(g, c, reg = registry) {
     if (c.restore && c.restore[id]) nodeOf(g, id).group = c.restore[id];
     else delete nodeOf(g, id).group;
    }
+   /* the groups inside it move up to its parent */
+   const kids = Object.values(g.groups).filter(h => h.parent === c.id).map(h => h.id);
+   for (const k of kids) gr.parent ? (g.groups[k].parent = gr.parent) : delete g.groups[k].parent;
    delete g.groups[c.id];
-   return { op: 'group', id: c.id, name: gr.name, nodes, exposed: cloneAny(gr.exposed), restore: undefined };
+   return { op: 'group', id: c.id, name: gr.name, nodes, exposed: cloneAny(gr.exposed), restore: undefined, ...(gr.parent && { parent: gr.parent }), ...(gr.ref && { ref: gr.ref }), kids };
   }
   case 'expose': {
    const list = c.group ? (g.groups[c.group].exposed ||= []) : g.exposed;

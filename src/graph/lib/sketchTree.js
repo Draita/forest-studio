@@ -125,8 +125,10 @@ export function sketchTreeGraph(cfg, stroke, reg = registry) {
 }
 
 /* evaluate; reuses ev (the node cache) while the previous graph had the same shape */
-export function evalSketchTree(cfg, stroke, prev, reg = registry) {
+export function evalSketchTree(cfg, stroke, prev, reg = registry, gp = null) {
  const json = sketchTreeGraph(cfg, stroke, reg);
+ /* gp = the canvas edits of the Drawn group { nodeId: { param: value } } */
+ if (gp) for (const n of json.nodes) Object.assign(n.params, gp[n.id] || {});
  const { graph } = G.loadGraph(json, reg);
  const ev = prev && prev.ev ? prev.ev : new Evaluator(graph, { reg });
  ev.g = graph;

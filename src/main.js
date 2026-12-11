@@ -95,7 +95,8 @@ import { rockMat, PM, propMesh, clothMat } from './gen/propmats.js';
 import { buildStreets } from './gen/streets.js';
 import { sceneHash } from './devhash.js';
 import { createWorld } from './graph/world.js';
-import { kindOf, editTree } from './graph/lib/treeGroups.js';
+import { kindOf, editTree, swapPart, groupParts, SLOTS, SPECIES_LIST as GROUPS_LIST } from './graph/lib/treeGroups.js';
+import { registry as nodeReg } from './graph/core/registry.js';
 import { groupVariant } from './graph/sinks/groupGeo.js';
 import { wireGraph } from './graph/ui/wire.js';
 import { makeBuildingSpec } from './graph/lib/buildingPipeline.js';
@@ -3130,6 +3131,35 @@ function treeShape(g, p) {
  b.addColor(p, 'bark').name('Bark');
  b.add(p, 'leaves').name('Leaves');
  b.addColor(p, 'leaf').name('Leaf colour');
+ treeParts(g, p);
+}
+/* the tree layer's group (graph/lib/treeGroups.js) in the friendly form: a species picker, its few sliders and one swap dropdown per part (crown, foliage, bark) */
+function treeParts(g, p) {
+ const k = kindOf(p);
+ if (!k || !sel) return;
+ const o = sel,
+  f = g.addFolder('Tree group'),
+  redo = () => (build(o), commit(), GW?.refresh());
+ f.add({ v: k }, 'v', GROUPS_LIST)
+  .name('Group')
+  .onChange(v => {
+   p.species = v === kindOf({ preset: p.preset }) ? undefined : v;
+   delete p.gp;
+   delete p.parts;
+   redo();
+  });
+ for (const slot of SLOTS)
+  f.add({ v: p.parts?.[slot] || k }, 'v', GROUPS_LIST)
+   .name('Swap ' + slot)
+   .onChange(v => (swapPart(p, slot, v), redo()));
+ const gr = groupParts(k, p);
+ for (const e of gr.exposed) {
+  const n = gr.nodes.find(m => m.id === e.node),
+   d = nodeReg.get(n?.type)?.ins[e.param]?.desc || {};
+  f.add({ v: n.params[e.param] }, 'v', d.min ?? 0, d.max ?? Math.max(1, n.params[e.param] * 3), d.step ?? 0.01)
+   .name(e.label)
+   .onFinishChange(v => (editTree(p, e.node, e.param, v), redo()));
+ }
 }
 export function objPanel() {
  // one of the panel's native dropdowns is open on the same object: rebuilding now orphans it and the pick lands on the destroyed select (jumps back); rebuild once it closes

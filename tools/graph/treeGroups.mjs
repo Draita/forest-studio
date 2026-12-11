@@ -34,6 +34,7 @@ export function pine(P = {}, name = 'Pine', id = 'pine') {
   ['silhouette', 'tree.silhouette', { crownBase: 0.12, crownTop: 0.97, profile: { pts: CONIFER_REACH }, ...(P.silhouette || {}) }],
   ['whorls', 'tree.branchLevel', { level: 1, mode: 'rings', count: 4, spacing: 0.65, start: 0.12, end: 1, angle: 97, angleTop: 54, angleJitter: 8, length: 0, lengthRel: 0.19, variation: 0.35, asymmetry: 0.2, segment: 0.28, momentum: 0.5, wander: 0.1, gravity: -0.09, gravityTop: -0.03, tipUp: 0.12, kink: 0.1, stubs: 0, ...(P.whorls || {}) }],
   ['radius', 'curve.pipeRadius', { mode: 'taper', tip: 0.004, slenderness: 33, flare: 0.55, limbRatio: 0.2, limbPerMeter: 0.016, taperExp: 1.8, ...(P.radius || {}) }],
+  ['snow', 'tree.snowLoad', { amount: 0, sag: 0.12 }],
   ['stiff', 'tree.stiffness', {}]
  ];
  const prev = chain(g, steps, 0, 0);
@@ -46,6 +47,7 @@ export function pine(P = {}, name = 'Pine', id = 'pine') {
  G.link(g, 'bark', 'geometry', 'out', 'bark', reg);
  G.link(g, 'needles', 'geometry', 'out', 'needles', reg);
  G.group(g, name, g.nodes.map(n => n.id), id, reg);
+ G.expose(g, 'snow', 'amount', 'Snow load', id, reg);
  for (const [n, p, l] of [['trunk', 'height', 'Height'], ['whorls', 'spacing', 'Whorl spacing'], ['whorls', 'count', 'Limbs per whorl'], ['whorls', 'lengthRel', 'Limb length'], ['silhouette', 'crownBase', 'Crown base'], ['needles', 'density', 'Needle density']]) G.expose(g, n, p, l, id, reg);
  return g;
 }
@@ -60,6 +62,7 @@ export function oak(P = {}, name = 'Oak', id = 'oak') {
   ['boughs', 'tree.branchLevel', { level: 2, mode: 'alternate', count: 1, spacing: 0.3, start: 0.1, end: 0.95, angle: 55, angleTop: 50, angleJitter: 14, childRatio: 0.55, shorten: 0.5, variation: 0.3, asymmetry: 0, segment: 0.25, momentum: 0.6, wander: 0.25, gravity: -0.01, gravityTop: 0.01, tipUp: 0.05, kink: 0.15, ...(P.boughs || {}) }],
   ['twigs', 'tree.branchLevel', { level: 3, mode: 'alternate', count: 1, spacing: 0.3, start: 0.1, end: 1, angle: 50, angleTop: 45, angleJitter: 14, childRatio: 0.42, shorten: 0.4, variation: 0.3, asymmetry: 0, segment: 0.2, momentum: 0.55, wander: 0.3, gravity: 0.01, gravityTop: 0.03, tipUp: 0.05, kink: 0.1, ...(P.twigs || {}) }],
   ['radius', 'curve.pipeRadius', { mode: 'pipe', tip: 0.0048, slenderness: 27, flare: 0.35, ...(P.radius || {}) }],
+  ['snow', 'tree.snowLoad', { amount: 0, sag: 0.12 }],
   ['stiff', 'tree.stiffness', {}]
  ];
  const prev = chain(g, steps, 0, 0);
@@ -72,6 +75,7 @@ export function oak(P = {}, name = 'Oak', id = 'oak') {
  G.link(g, 'bark', 'geometry', 'out', 'bark', reg);
  G.link(g, 'leaves', 'geometry', 'out', 'leaves', reg);
  G.group(g, name, g.nodes.map(n => n.id), id, reg);
+ G.expose(g, 'snow', 'amount', 'Snow load', id, reg);
  for (const [n, p, l] of [['trunk', 'height', 'Height'], ['limbs', 'lengthRel', 'Limb length'], ['limbs', 'count', 'Limbs per ring'], ['leaves', 'size', 'Leaf size'], ['silhouette', 'crownBase', 'Crown base']]) G.expose(g, n, p, l, id, reg);
  return g;
 }

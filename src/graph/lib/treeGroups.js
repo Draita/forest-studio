@@ -99,10 +99,14 @@ function swapParts(base, parts, preset) {
  return { ...base, nodes, links, exposed: exposed.filter(e => nodes.some(n => n.id === e.node)) };
 }
 
+/* the part (sub group) a node belongs to: crown | foliage | bark | null (trunk, radius, snow load, stiffness, output stay in the species group itself) */
+export const slotOf = n => SLOTS.find(s => SLOT[s].has(n.type)) || null;
+
+/* nodes carry .slot; refs = the species each part comes from (the layer's own unless swapped) */
 export function groupParts(kind, p = {}) {
  const b = swapParts(template(kind, p.preset), p.parts, p.preset);
- const nodes = b.nodes.map(n => ({ ...n, params: { ...n.params, ...(p.gp?.[n.id] || {}) } }));
- return { ...b, nodes };
+ const nodes = b.nodes.map(n => ({ ...n, slot: slotOf(n), params: { ...n.params, ...(p.gp?.[n.id] || {}) } }));
+ return { ...b, nodes, refs: Object.fromEntries(SLOTS.map(sl => [sl, p.parts?.[sl] && TPL[p.parts[sl]] ? p.parts[sl] : kind])) };
 }
 
 export const foliageOf = p => {
@@ -146,6 +150,8 @@ export function growGroup(p, seed, hh = 0) {
 }
 
 export function editTree(p, local, key, value) {
+ /* '@part': a part card of the canvas was set to another species (key = slot) */
+ if (local === '@part') return swapPart(p, key, value);
  if (!local) {
   p[key] = value;
   return;

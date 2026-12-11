@@ -199,6 +199,20 @@
    "group": "bush"
   },
   {
+   "id": "snow",
+   "type": "tree.snowLoad",
+   "v": 1,
+   "params": {
+    "amount": 0,
+    "sag": 0.12
+   },
+   "pos": [
+    1440,
+    0
+   ],
+   "group": "bush"
+  },
+  {
    "id": "stiff",
    "type": "tree.stiffness",
    "v": 1,
@@ -208,7 +222,7 @@
     "tipFloor": 0.15
    },
    "pos": [
-    1440,
+    1680,
     0
    ],
    "group": "bush"
@@ -381,6 +395,16 @@
     "curves"
    ],
    "to": [
+    "snow",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "snow",
+    "curves"
+   ],
+   "to": [
     "stiff",
     "curves"
    ]
@@ -420,6 +444,11 @@
      "node": "silhouette",
      "param": "crownBase",
      "label": "Crown base"
+    },
+    {
+     "node": "snow",
+     "param": "amount",
+     "label": "Snow load"
     },
     {
      "node": "trunk",

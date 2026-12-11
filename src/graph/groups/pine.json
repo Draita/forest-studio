@@ -115,6 +115,20 @@
    "group": "pine"
   },
   {
+   "id": "snow",
+   "type": "tree.snowLoad",
+   "v": 1,
+   "params": {
+    "amount": 0,
+    "sag": 0.12
+   },
+   "pos": [
+    960,
+    0
+   ],
+   "group": "pine"
+  },
+  {
    "id": "stiff",
    "type": "tree.stiffness",
    "v": 1,
@@ -124,7 +138,7 @@
     "tipFloor": 0.15
    },
    "pos": [
-    960,
+    1200,
     0
    ],
    "group": "pine"
@@ -277,6 +291,16 @@
     "curves"
    ],
    "to": [
+    "snow",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "snow",
+    "curves"
+   ],
+   "to": [
     "stiff",
     "curves"
    ]
@@ -306,6 +330,11 @@
      "node": "silhouette",
      "param": "crownBase",
      "label": "Crown base"
+    },
+    {
+     "node": "snow",
+     "param": "amount",
+     "label": "Snow load"
     },
     {
      "node": "trunk",
