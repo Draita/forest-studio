@@ -19,7 +19,7 @@ export function bld() {
    if (pr?.length > 1) row.length > 1 ? I.push(pr[0], pr[1], row[0], pr[1], row[1], row[0]) : I.push(pr[0], pr[1], row[0]); pr = row; }); },
   // m-sided tube, parallel-transported frame; col(k, normal) per vertex
   tube(c, rad, m, col) { let u, pr; c.forEach((p, k) => { const t = tg(c, k); u = u ? u.addScaledVector(t, -u.dot(t)).normalize() : new V3().crossVectors(t, Math.abs(t.y) < .9 ? new V3(0, 1, 0) : new V3(1, 0, 0)).normalize(); const v = new V3().crossVectors(t, u), row = [];
-   for (let j = 0; j < m; j++) { const a = j / m * 6.283, nn = u.clone().multiplyScalar(Math.cos(a)).addScaledVector(v, Math.sin(a)); row.push(vx(p.clone().addScaledVector(nn, rad(k)), nn, col(k, nn))); }
+   for (let j = 0; j < m; j++) { const a = j / m * 6.283, nn = u.clone().multiplyScalar(Math.cos(a)).addScaledVector(v, Math.sin(a)); row.push(vx(p.clone().addScaledVector(nn, rad(k, a)), nn, col(k, nn))); }
    if (pr) for (let j = 0; j < m; j++) { const j1 = (j + 1) % m; I.push(pr[j], pr[j1], row[j], pr[j1], row[j1], row[j]); } pr = row; }); },
   geo() { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(I); return g; }, I
  };
@@ -41,14 +41,16 @@ export function grassGeo(r, sparse, snow, col) {
   gk = GP[hh() * 4 | 0],
   gm = .55 + hh() * .3,
   bc = bc0.map((x, i) => x + (gk[i] - x) * gm),
-  pale = [.84, .84, .8];
+  pale = [.84, .84, .8], PB = [[.62, .5, .28], [.48, .45, .4], [.58, .38, .16], [.26, .19, .13], [.74, .68, .5]];
  for (let s = 0; s < n; s++) {
   const a = r() * 6.283, rr = R0 * Math.sqrt(r()) * (A === 0 ? 1.3 : 1), bx = Math.cos(a) * rr, bz = Math.sin(a) * rr, head = r() < .1 || A === 3 && hh() < .85, h = H0 * hs * (.8 + hh() * .4) * (head ? 1.1 + r() * .4 : .4 + r() * r() * 1.1 + r() * .25);
   const fold = !head && r() < (A === 2 ? .55 : .12 + snow * .12), broke = !fold && !head && r() < .15, out = (.05 + rr / R0 * .3 + r() * .12) * (A === 2 ? 2 : A === 0 ? .8 : 1), dx = Math.cos(a) * out + Math.cos(la) * lw, dz = Math.sin(a) * out + Math.sin(la) * lw;
   const dr = (head ? r() * .15 : .1 + rr / R0 * .35 + r() * .45) * cu, kink = .3 + r() * .35, fa = a + (r() - .5) * 1.2, fd = new V3(Math.cos(fa) * .85, -.45 - r() * .4, Math.sin(fa) * .85).normalize(), sa = Math.atan2(dz, dx) + Math.PI / 2 + (r() - .5) * 1.2, tw = (r() - .5) * 2.5;
   const rb = rime && hr() < .7, w0 = (head ? .0025 : .004 + r() * .005) * ws * (.6 + hh() * .9), tone = .9 + r() * .6, gr = r() * .3, ht = (r() - .5) * .3, end = broke ? .55 + r() * .3 : 1, c = [], lat = (hh() - .5) * (head ? .1 : .7) * cu, wv = hh() * 6.283, at = q => { const sw = h * (lat * q * q + .05 * Math.sin(q * 7 + wv) * q), l = Math.hypot(dx, dz) || 1; return new V3(bx + dx * h * q * (1 + dr * q) - dz / l * sw, h * q * (1 - dr * .5 * q), bz + dz * h * q * (1 + dr * q) + dx / l * sw); }; let K, fi;
   for (let k = 0; k <= seg; k++) { const t = k / seg * end; let p; if (fold && t > kink) { K ??= at(kink); fi ??= k - 1; p = K.clone().addScaledVector(fd, (t - kink) * h); p.y = Math.max(sink + .006, p.y); } else p = at(t); c.push(p.setY(p.y - sink)); }
-  const body = bc.map((x, i) => { const l = (bc[0] + bc[1] + bc[2]) / 3; return (x + (l - x) * gr) * tone * (1 + ht * [1, 0, -1.5][i]); }), cf = k => { const t = k / seg * end, m = .5 + .5 * sstep(0, .35, t), b = sstep(.5, 1, t) * (.5 + tp * .3), f = rb ? sstep(.3, 1, t) * rime * (k & 1 ? .95 : .55) : 0; return body.map((x, i) => { const v = x * m + (pale[i] - x * m) * b; return v + ([.9, .93, .96][i] - v) * f; }); }; /* rime: white rough tips, alternating brightness per ring */
+  /* per-blade palette from its own hash (r and hh untouched): straw, grey, ochre, dark brown, bleached; dark root, per-blade bleached tip */
+  const bh = mul(s * 7717 + n0 * 131 + Math.round(H0 * 1e5)), pk = bh(), pb = pk < .3 ? PB[0] : pk < .5 ? PB[1] : pk < .68 ? PB[2] : pk < .85 ? PB[3] : PB[4], pm = .55 + bh() * .4, bl = .25 + bh() * 1.1, dk = .3 + bh() * .4;
+  const body = bc.map((x, i) => { const l = (bc[0] + bc[1] + bc[2]) / 3, y = x + (pb[i] - x) * pm; return (y + (l - y) * gr) * tone * (1 + ht * [1, 0, -1.5][i]); }), cf = k => { const t = k / seg * end, m = dk + (1 - dk) * sstep(0, .4, t), b = Math.min(1, sstep(.5, 1, t) * (.5 + tp * .3) * bl), f = rb ? sstep(.2, 1, t) * rime * (k & 1 ? .95 : .6) : 0; return body.map((x, i) => { const v = x * m + (pale[i] - x * m) * b; return v + ([.9, .93, .96][i] - v) * f; }); }; /* rime: white rough tips, alternating brightness per ring */
   B.rib(c, k => new V3(Math.cos(sa + tw * k / seg), 0, Math.sin(sa + tw * k / seg)), k => k === seg && !broke ? 0 : w0 * (k ? 1.15 : .8) * (1 - tp * (k / seg) ** 1.4), cf);
   if (head) { const T = c[seg], d = T.clone().sub(c[seg - 1]).normalize(), hl = .07 + r() * .05, hc = body.map(x => x * .7), sp = [0, .35, .7, 1].map(q => T.clone().addScaledVector(d, hl * q)), hw = [.003, .006, .004, 0];
    for (const sv of [new V3(1, 0, 0), new V3(0, 0, 1)]) B.rib(sp, () => sv.clone(), k => hw[k], () => hc, .3); }
@@ -230,8 +232,8 @@ export function rockGeo(r, col, snow, o = {}) { // o.sink = [lo, hi] share of th
 // fallen branch (≈200 tris): bent limb lying on the snow, 2-3 forks with twigs, grey-brown bark, snow on the upward faces
 export function branchGeo(r, col, snow) {
  const B = bld(), V3 = THREE.Vector3, L = .8 + r() * .5, tn = col.toArray(), bk = tn.map((x, k) => .025 + x * .15 + [.01, .005, 0][k]);
- const cf = (f, sc = r()) => { const q = (L * 977 + f * 313) % 6.283; return (k, nn) => { const s = Math.min(1, snow * (.4 + sc) * sstep(.35, .9, nn.y)), st = .78 + .22 * Math.sin(Math.atan2(nn.x, nn.z) * 5 + k * 1.7 + q) * Math.sin(k * 3.1 + q * 2), kn = Math.sin(k * 5.3 + q) > .86 ? .55 : 1; return bk.map(x => x * f * st * kn + (.86 - x * f * st * kn) * s); }; };
- const lim = (p0, d, len, r0, m, sides, y0, fx, tp = .8, q = r) => { const bend = new V3(q() - .5, (q() - .3) * .4, q() - .5).multiplyScalar(len * .25), c = [...Array(m + 1)].map((_, k) => { const p = p0.clone().addScaledVector(d, len * k / m).addScaledVector(bend, Math.sin(k / m * Math.PI)); p.y = Math.max(p.y, y0); fx?.(p, k / m); return p; }); const kk = (len * 1e3 | 0) % m; B.tube(c, k => r0 * (1 - tp * (k / m) ** 1.2) * (k === kk && k > 0 ? 1.45 : 1 + .12 * Math.sin(k * 2.9 + len * 40)), sides, cf(.8 + q() * .4, q())); return c; };
+ const cf = (f, sc = r()) => { const q = (L * 977 + f * 313) % 6.283; return (k, nn) => { const s = Math.min(1, snow * (.4 + sc) * sstep(.35, .9, nn.y)), st = .78 + .22 * Math.sin(Math.atan2(nn.x, nn.z) * 5 + k * 1.7 + q) * Math.sin(k * 3.1 + q * 2), kn = Math.sin(k * 5.3 + q) > .86 ? .55 : 1; const li = Math.sin(k * 2.1 + Math.atan2(nn.x, nn.z) * 2 + q) * Math.sin(k * .9 + q * 3) * (1 - s), lc = Math.max(0, Math.min(1, (li - .35) * 3)) * .75, lg = [.4, .45, .33]; return bk.map((x, i) => { const v = x * f * st * kn; return (v + (lg[i] - v) * lc) + (.86 - (v + (lg[i] - v) * lc)) * s; }); }; }; /* lichen: grey-green patches on the sides */
+ const lim = (p0, d, len, r0, m, sides, y0, fx, tp = .8, q = r) => { const bend = new V3(q() - .5, (q() - .3) * .4, q() - .5).multiplyScalar(len * .25), c = [...Array(m + 1)].map((_, k) => { const p = p0.clone().addScaledVector(d, len * k / m).addScaledVector(bend, Math.sin(k / m * Math.PI)); p.y = Math.max(p.y, y0); fx?.(p, k / m); return p; }); const kk = (len * 1e3 | 0) % m; const rq = len * 777 % 6.283; B.tube(c, (k, a = 0) => r0 * (1 - tp * (k / m) ** 1.2) * (k === kk && k > 0 ? 1.45 : 1 + .12 * Math.sin(k * 2.9 + len * 40)) * (1 + .13 * Math.sin(a * 2 + k * .8 + rq) + .09 * Math.sin(a * 3 - k * 1.7 + rq * 2)), sides, cf(.8 + q() * .4, q())); return c; }; /* irregular cross-section: lumpy ridges that drift along the limb */
  const r0 = .018 + r() * .01;
  /* contact with the snow: a separate hash RNG (never shifts r). Lying limbs sink partly in, undulating along the length, with a sideways wobble; about 1 in 3 is propped at an angle, one end buried, the other raised */
  const hh = mul((L * 1e5 + r0 * 1e7) | 0),
@@ -247,7 +249,7 @@ export function branchGeo(r, col, snow) {
   if (prop) p.y += rise * L * t - .03 * (1 - t);
   else p.y -= dip * (.5 + .5 * Math.sin(t * 7 + ph));
  };
- const main = lim(new V3(-L / 2, 0, 0), new V3(1, 0, (r() - .5) * .3).normalize(), L, r0, 10, 5, (prop ? .02 : .006) + r0 * .2, fx, .5);
+ const main = lim(new V3(-L / 2, 0, 0), new V3(1, 0, (r() - .5) * .3).normalize(), L, r0, 10, 7, (prop ? .02 : .006) + r0 * .2, fx, .5);
  for (let i = 0, n = 2 + r() * 2 | 0; i < n; i++) { const fc = lim(main[1 + r() * 4 | 0], new V3(.7, .15 + r() * .35, (r() < .5 ? 1 : -1) * (.5 + r() * .5)).normalize(), .2 + r() * .3, .008, 4, 4, .03);
   for (let j = 0; j < 2; j++) if (r() < .7) lim(fc[1 + r() * 2 | 0], new V3(.6, .3 + r() * .4, (r() - .5) * 1.6).normalize(), .06 + r() * .12, .0035, 3, 3, .03); }
  /* snapped, jagged ends, extra side twigs, a late fork: own hash RNG, r never shifts */
@@ -258,7 +260,10 @@ export function branchGeo(r, col, snow) {
  for (let i = 0, n = 2 + (hh() * 3 | 0); i < n; i++) { const b = main[1 + (hh() * (M - 2) | 0)], tw = lim(b, new V3(.35 + hh() * .5, .2 + hh() * .5, (hh() < .5 ? 1 : -1) * (.5 + hh() * .5)).normalize(), .05 + hh() * .12, .0045, 3, 3, .02, undefined, .8, hh);
   if (hh() < .5) lim(tw[tw.length - 1], new V3(.5, .3 + hh() * .3, (hh() - .5) * 1.5).normalize(), .03 + hh() * .05, .0025, 2, 3, .02, undefined, .8, hh); }
  if (hh() < .6) { const fc = lim(main[M - 3], new V3(.75, .2 + hh() * .3, (hh() < .5 ? 1 : -1) * (.35 + hh() * .4)).normalize(), .15 + hh() * .2, r0 * .55, 4, 4, .02, undefined, .5, hh); splint(fc, fc.length - 1, 1); }
- return B.geo();
+ const g = B.geo();
+ /* contact snow: a drift hugging the buried stretch of the main limb (only where it lies low), same uv convention as grass snow */
+ if (snow > .05) { const lo = main.filter(p => p.y < r0 * 3.2); if (lo.length > 1) { const Sn = bld(); Sn.tube(lo.map(p => p.clone().setY(p.y - r0 * .35)), k => r0 * (1.05 + .5 * snow) * (.8 + .3 * Math.sin(k * 2.3 + ph)), 5, () => [1, 1, 1]); const sg = Sn.geo(), P = sg.attributes.position; sg.setAttribute('uv', new THREE.Float32BufferAttribute(Array.from({ length: P.count * 2 }, (_, i) => (i & 1 ? P.getZ(i >> 1) : P.getX(i >> 1)) / 900), 2)); g.userData.snow = sg; } }
+ return g;
 }
 export function propGeo(type, seed, snow, sparse, color = '#7a6c55') {
  const r = mul(seed * 613 + 5), col = new THREE.Color(color);
