@@ -1,0 +1,187 @@
+{
+ "version": 1,
+ "seed": 1,
+ "nodes": [
+  {
+   "id": "blocks",
+   "type": "city.roadBlocks",
+   "v": 1,
+   "params": {
+    "minArea": 300,
+    "maxArea": 30000
+   },
+   "pos": [
+    780,
+    60
+   ]
+  },
+  {
+   "id": "height",
+   "type": "city.input",
+   "v": 1,
+   "params": {
+    "name": "height",
+    "rev": 0
+   },
+   "pos": [
+    0,
+    0
+   ]
+  },
+  {
+   "id": "lots",
+   "type": "city.lots",
+   "v": 1,
+   "params": {
+    "frontage": 14,
+    "maxDepth": 30,
+    "minArea": 90,
+    "maxSlope": 0.45,
+    "setback": 5
+   },
+   "pos": [
+    1040,
+    60
+   ]
+  },
+  {
+   "id": "river",
+   "type": "city.input",
+   "v": 1,
+   "params": {
+    "name": "river",
+    "rev": 0
+   },
+   "pos": [
+    0,
+    120
+   ]
+  },
+  {
+   "id": "roads",
+   "type": "city.streamlines",
+   "v": 1,
+   "params": {
+    "dsepMajor": 70,
+    "dsepMinor": 35,
+    "dtestRatio": 0.5,
+    "step": 4,
+    "join": 15,
+    "bridgeMax": 90,
+    "widthMain": 8,
+    "widthMinor": 5
+   },
+   "pos": [
+    520,
+    60
+   ]
+  },
+  {
+   "id": "specs",
+   "type": "city.lotSpecs",
+   "v": 1,
+   "params": {
+    "extraFloors": 0,
+    "pitchScale": 1
+   },
+   "pos": [
+    1300,
+    60
+   ]
+  },
+  {
+   "id": "tensor",
+   "type": "city.tensorField",
+   "v": 1,
+   "params": {
+    "cx": 0,
+    "cz": 0,
+    "size": 400,
+    "res": 96,
+    "angle": 15,
+    "radial": 0.6,
+    "riverW": 6,
+    "reach": 40,
+    "terrainW": 3
+   },
+   "pos": [
+    260,
+    60
+   ]
+  }
+ ],
+ "links": [
+  {
+   "from": [
+    "roads",
+    "roads"
+   ],
+   "to": [
+    "blocks",
+    "roads"
+   ]
+  },
+  {
+   "from": [
+    "blocks",
+    "blocks"
+   ],
+   "to": [
+    "lots",
+    "blocks"
+   ]
+  },
+  {
+   "from": [
+    "height",
+    "field"
+   ],
+   "to": [
+    "lots",
+    "height"
+   ]
+  },
+  {
+   "from": [
+    "tensor",
+    "tensor"
+   ],
+   "to": [
+    "roads",
+    "tensor"
+   ]
+  },
+  {
+   "from": [
+    "lots",
+    "lots"
+   ],
+   "to": [
+    "specs",
+    "lots"
+   ]
+  },
+  {
+   "from": [
+    "height",
+    "field"
+   ],
+   "to": [
+    "tensor",
+    "height"
+   ]
+  },
+  {
+   "from": [
+    "river",
+    "field"
+   ],
+   "to": [
+    "tensor",
+    "river"
+   ]
+  }
+ ],
+ "groups": {},
+ "exposed": []
+}
