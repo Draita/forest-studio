@@ -20,10 +20,13 @@
  "pine-large": {
   "height": 26.04,
   "whorls": {
-   "lengthRel": 0.184
+   "lengthRel": 0.155
   },
   "needles": {
    "density": 19.9
+  },
+  "cover": {
+   "rate": 0.32
   }
  },
  "aspen-small": {

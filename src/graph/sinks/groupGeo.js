@@ -105,7 +105,7 @@ function shadeCards(g, Q, con, snow, top) {
   const br = sst(0.6, 0.3, c) * (0.3 + 0.7 * ((z * 7.31) % 1));
   for (let e = 0; e < Q; e++) {
    const tp = tip[e];
-   const v = (con ? 0.2 + 1.3 * c ** 1.8 : 0.32 + 1.4 * c ** 1.6) * (0.8 + 0.4 * z);
+   const v = (con ? 0.26 + 1.3 * c ** 1.8 : 0.32 + 1.4 * c ** 1.6) * (0.8 + 0.4 * z);
    C.setXYZ(i0 + e, ...[v * (0.78 + 0.12 * tp + 0.5 * br), v * (1.18 + 0.1 * tp + 0.05 * br), v * (0.9 - 0.05 * tp - 0.25 * br + (z < 0.25 ? 0.1 : 0))].map(x => Math.min(1.15, x)));
   }
   if (con) {
