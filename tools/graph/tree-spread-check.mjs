@@ -14,6 +14,8 @@ const host = { needleTex: () => ({}), frostTex: () => ({}), twigTex: () => ({ ma
 const cnt = g => g?.attributes.position.count ?? 0;
 const bb = g => (g.computeBoundingBox(), g.boundingBox);
 const rad = g => (g ? Math.max(-bb(g).min.x, bb(g).max.x, -bb(g).min.z, bb(g).max.z) : 0);
+const lum = g => { const c = g?.attributes.color; if (!c || !c.count) return 0; let t = 0; for (let i = 0; i < c.count; i++) t += 0.3 * c.getX(i) + 0.59 * c.getY(i) + 0.11 * c.getZ(i); return t / c.count; };
+const lmin = g => { const c = g?.attributes.color; if (!c || !c.count) return 0; let m = 9; for (let i = 0; i < c.count; i++) m = Math.min(m, 0.3 * c.getX(i) + 0.59 * c.getY(i) + 0.11 * c.getZ(i)); return m; };
 const f = (x, d = 2) => x.toFixed(d);
 const k = x => (x / 1000).toFixed(1) + 'k';
 let bad = 0;
@@ -32,7 +34,7 @@ for (const preset of ['Pine Small', 'Pine Medium', 'Pine Large', 'Ash Medium', '
  const r = mean(G.map(v => rad(v.b))) / mean(L.map(v => rad(v.b)));
  if (Math.abs(r - 1) > 0.15) bad++;
  console.log(`${preset} (h ${hh}) crown ratio G/L ${f(r)}`);
- for (const [n, g] of [['crown r', v => rad(v.b)], ['height', v => bb(v.b).max.y], ['bark k', v => cnt(v.b) / 1000], ['cards k', v => cnt(v.l) / 1000], ['snow k', v => cnt(v.s) / 1000]]) console.log(`   ${n.padEnd(8)} L ${st(L.map(g))}   G ${st(G.map(g))}`);
+ for (const [n, g] of [['crown r', v => rad(v.b)], ['height', v => bb(v.b).max.y], ['bark k', v => cnt(v.b) / 1000], ['cards k', v => cnt(v.l) / 1000], ['snow k', v => cnt(v.s) / 1000], ['card lum', v => lum(v.l)], ['card min', v => lmin(v.l)]]) console.log(`   ${n.padEnd(8)} L ${st(L.map(g))}   G ${st(G.map(g))}`);
 }
 console.log('extra cases (scale from the Hill Line / Fog Grove / Still Water presets), 10 seeds from the layer seed');
 for (const [preset, sc, seed0, snow, tw] of [['Oak Medium', 0.35, 5, 0.5, 1], ['Pine Large', 0.3, 41, 0.5, 1], ['Pine Medium', 0.35, 42, 0.5, 1], ['Pine Small', 0.45, 43, 0.5, 1], ['Aspen Medium', 0.5, 5, 0.5, 1]]) {
@@ -44,7 +46,7 @@ for (const [preset, sc, seed0, snow, tw] of [['Oak Medium', 0.35, 5, 0.5, 1], ['
  const L = ss.map(s => treeGeo(preset, s, tw, snow, null, hh, 0, undefined, 1));
  const G = ss.map(s => groupVariant(p, s, hh, null, host));
  console.log(`${preset} scale ${sc} (h ${hh})`);
- for (const [n, g] of [['crown r', v => rad(v.b)], ['height', v => bb(v.b).max.y], ['bark k', v => cnt(v.b) / 1000], ['cards k', v => cnt(v.l) / 1000], ['snow k', v => cnt(v.s) / 1000]]) console.log(`   ${n.padEnd(8)} L ${st(L.map(g))}   G ${st(G.map(g))}`);
+ for (const [n, g] of [['crown r', v => rad(v.b)], ['height', v => bb(v.b).max.y], ['bark k', v => cnt(v.b) / 1000], ['cards k', v => cnt(v.l) / 1000], ['snow k', v => cnt(v.s) / 1000], ['card lum', v => lum(v.l)], ['card min', v => lmin(v.l)]]) console.log(`   ${n.padEnd(8)} L ${st(L.map(g))}   G ${st(G.map(g))}`);
 }
 console.log(bad ? `tree-spread-check: ${bad} mean crown radii off by > 15 %` : 'tree-spread-check: ok');
 process.exit(bad ? 1 : 0);

@@ -131,9 +131,11 @@ function treeGraph(kind, p, seed, hh) {
  const rel = hh > 0 ? hh / h0 : 1;
  const jv = hh > 0 ? sstep(4, 1.5, hh) : 0;
  const con = nodes.some(n => n.type === 'tree.needles');
- const wide2 = (con ? 1 + 0.65 * jv : rel < 1 ? rel ** -0.25 : 1);
+ const wide2 = (con ? 1 + 1.4 * jv : rel < 1 ? rel ** -0.25 : rel ** -0.2);
  for (const n of nodes) {
   /* a broadleaf grown past its preset height: sub branches thin out with the size (legacy counts hardly follow the height), so does the snow on them */
+  /* a broadleaf smaller than its preset: finer sub branches (legacy keeps its twig crown dense at any size) */
+  if (!con && rel < 1 && n.type === 'tree.branchLevel' && n.params.level >= 2) n.params.spacing *= Math.max(0.55, rel ** 0.5);
   if (!con && rel > 1) {
    if (n.type === 'tree.branchLevel' && n.params.level >= 2) n.params.spacing *= rel ** 1.3;
    if (n.type === 'tree.snowCover') n.params.rate /= rel;
@@ -141,9 +143,9 @@ function treeGraph(kind, p, seed, hh) {
   if (n.type === 'tree.needles') (n.params.density *= (Math.sqrt(f) * cnt) / sz), (n.params.length *= sz), (n.params.width *= sz);
   else if (n.type === 'tree.leaves') n.params.along *= f;
   else if (n.type === 'tree.branchLevel' && n.params.level === 1) (n.params.count = Math.max(1, Math.round(n.params.count * b))), (n.params.lengthRel *= wide2), (n.params.mode === 'rings' && rel < 1 && (n.params.spacing *= rel ** 0.3));
-  else if (n.id === 'trunk' && hh > 0) n.params.height = hh * kH;
+  else if (n.id === 'trunk' && hh > 0) n.params.height = hh * kH * (con || kind === 'bush' || kind === 'trellis' ? 1 : 1 + (kind === 'oak' ? 0.22 : 0.1) * sstep(9, 3, hh));
   /* the layer's snow: tufts on the limbs and the foot bank (tree.snowCover), a panel edit of the node wins */
-  else if (n.type === 'tree.snowCover') (n.params.amount = p.gp?.[n.id]?.amount ?? p.snow ?? 0.5), (n.params.step = rel < 1 ? Math.max(0.012, n.params.step * rel ** 1.5) : n.params.step), (n.params.rate = hh > 0 && hh < 5 ? Math.min(2, n.params.rate * 2) : n.params.rate);
+  else if (n.type === 'tree.snowCover') (n.params.amount = p.gp?.[n.id]?.amount ?? p.snow ?? 0.5), (n.params.step = rel < 1 ? Math.max(0.012, n.params.step * rel ** 1.5) : n.params.step), (n.params.rate = hh > 0 ? n.params.rate * (1 + (con ? 8 : kind === 'oak' ? 4.5 : 9) * sstep(con ? 6 : 9, 3, hh)) : n.params.rate);
  }
  const g = createGraph(seed | 0);
  for (const n of nodes) add(g, n.type, { id: n.id, params: n.params, pos: n.pos }, registry);
