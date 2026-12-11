@@ -1911,10 +1911,18 @@ const builders = {
   });
  },
  group(o, p) {
-  for (const [w, x, z, r = 0, sc = 1] of GROUPS[p.variant] ?? []) {
+  for (const [i, [w, x, z, r = 0, sc = 1]] of (GROUPS[p.variant] ?? []).entries()) {
    if (w !== 'tree') {
-    const m = mem(w);
-    addPerson(o, m.who, m.pose, m.mirror, x, z, r, sc * p.scale, p.tone);
+    // each member built like a single person, so it gets its own footprints and sinks into them
+    const s = new THREE.Group();
+    s.userData.sub = 1;
+    s.userData.uid = (o.userData.uid ?? 1) * 7 + i;
+    s.position.set(x, 0, z);
+    s.rotation.y = r * D2R;
+    s.scale.setScalar(sc * p.scale);
+    o.add(s);
+    s.updateMatrixWorld(true);
+    builders.person(s, { ...mem(w), tone: p.tone });
     continue;
    }
    const t = new THREE.Group();
