@@ -29,7 +29,7 @@ export const CFG_LIM = { size: [0.5, 1.6, 0.05], crown: [0.5, 1.6, 0.05], densit
 export const cleanCfg = c => {
  const o = { ...DEF_CFG, ...(c || {}) };
  if (!SPECIES[o.sp]) o.sp = DEF_CFG.sp;
- for (const [k, [a, b]] of Object.entries(CFG_LIM)) o[k] = Math.min(b, Math.max(a, +o[k] || DEF_CFG[k]));
+ for (const [k, [a, b]] of Object.entries(CFG_LIM)) o[k] = Math.min(b, Math.max(a, Number.isFinite(+o[k]) && o[k] !== '' && o[k] !== null ? +o[k] : DEF_CFG[k]));
  o.leaves = !!o.leaves;
  return o;
 };
@@ -99,7 +99,7 @@ export function sketchTreeGraph(cfg, stroke, reg = registry) {
   step('twigs', 'tree.branchLevel', { level: 3, mode: 'alternate', count: 1, spacing: R2(sp3), start: 0.1, end: 1, angle: 50, angleTop: 45, angleJitter: 14, childRatio: 0.42, shorten: 0.4, variation: 0.3, asymmetry: 0, segment: 0.2, momentum: 0.55, wander: 0.3, gravity: 0.01, gravityTop: 0.03, tipUp: 0.05, kink: 0.1 }, 'parents');
   radius = 'radius';
   step('radius', 'curve.pipeRadius', { mode: 'pipe', tip: 0.0048, slenderness: R2(fx.sl / c.size), flare: 0.35 });
-  foliage = { id: 'leaves', type: 'tree.leaves', params: { level: 3, along: 6, size: fx.leaf, max: 8000 }, sock: 'leaves' };
+  if (c.leaves) foliage = { id: 'leaves', type: 'tree.leaves', params: { level: 3, along: 6, size: fx.leaf, max: 8000 }, sock: 'leaves' };
  }
  if (c.snow > 0.02) step('snow', 'tree.snowLoad', { amount: R2(c.snow), sag: 0.12 });
  step('stiff', 'tree.stiffness', {});
@@ -131,6 +131,9 @@ export function evalSketchTree(cfg, stroke, prev, reg = registry) {
  const ev = prev && prev.ev ? prev.ev : new Evaluator(graph, { reg });
  ev.g = graph;
  const r = ev.evaluate({ seed: graph.seed });
+ /* keep only this run's cache entries: the per-tree cache otherwise grows towards 256 MB */
+ const live = new Set(r.keys.values());
+ for (const [k, e] of ev.cache) if (!live.has(k)) (ev.cache.delete(k), (ev.bytes -= e.bytes));
  const out = r.out.get('out');
  return { geometry: out ? out.geometry : null, errors: r.errors, ev, graph: json, ms: Object.values(r.ms).reduce((a, b) => a + b, 0) };
 }

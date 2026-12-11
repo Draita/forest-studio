@@ -96,7 +96,8 @@ import { buildingMesh } from './gen/buildings.js';
 import { STYLE_IDS } from './graph/nodes/building/styles/index.js';
 import { ROOF_TYPES } from './graph/nodes/building/roofs/index.js';
 import { SKPRE, SKSP, smooth as skSm } from './gen/sketchtree.js';
-import { tdCard, tdSp, tdG, tdP, tdBuild, tdPanel } from './ui/treeDraw.js';
+import { tdCard, tdClose, tdForget, tdSp, tdG, tdP, tdBuild, tdPanel } from './ui/treeDraw.js';
+import { disposeTree } from './graph/sinks/tree.js';
 
 export const SKT = { pr: '', sp: 'Oak', gn: 1, fu: 1, tw: 1.3, snow: 0.5, seed: 7 };
 let skSel = 0,
@@ -2545,7 +2546,7 @@ const builders = {
 };
 // people / model meshes share cached geometry and materials (PMESH, MODELS): only their own snow patches, placeholders and a People group's trees (userData.sub, freed like a Trees layer) are disposed
 const clear = (o, kind = o.userData.kind) =>
- kind === 'town' ? clearTown(o) : o.children.slice().forEach(c => {
+ kind === 'town' ? clearTown(o) : (o.userData.tdG && disposeTree(o), o.children.slice().forEach(c => {
   o.remove(c);
   if (c.userData.sub) return clear(c, 'trees');
   if ((['model', 'person', 'group'].includes(kind) && !c.userData.patch) || !c.material) return;
@@ -2558,7 +2559,7 @@ const clear = (o, kind = o.userData.kind) =>
    c.material.dispose();
   }
   if (kind !== 'trees' || c.userData.well) c.geometry.dispose(); /* forest-studio: a layer's well/litter geometry is its own (the old code leaked it on delete) */
- });
+ }));
 // tree / prop geometry caches, bounded: past the high-water mark the oldest entries no mesh in the scene uses are dropped and their geometry (and LOD twins) freed
 let trimT = 0,
  trimHi = 0;
@@ -2717,6 +2718,8 @@ export function del(o) {
   }
  }
  if (sel === o) select(null);
+ delete o.userData.tdEv;
+ tdForget(o);
  clear(o);
  objs.remove(o);
  if (selectedFollower) select(sel);
@@ -5467,6 +5470,7 @@ const loc = (o, v) => {
  return [+l.x.toFixed(2), +l.z.toFixed(2)];
 };
 export function endTool() {
+ tdClose();
  rvLine.removeFromParent();
  const returnView = tool?.returnView;
  if (tool?.ghost) {

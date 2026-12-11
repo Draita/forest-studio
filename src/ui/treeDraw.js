@@ -45,11 +45,24 @@ const put = (o, k, v) => {
   p.preset = p.sk.sp + ' Medium';
  }
 };
-let tmr = 0;
-const later = f => {
- clearTimeout(tmr);
- tmr = setTimeout(f, 250);
+/* one pending rebuild per tree: a shared timer let an edit on one tree cancel another's */
+const tmr = new Map();
+const later = (o, f) => {
+ clearTimeout(tmr.get(o));
+ tmr.set(
+  o,
+  setTimeout(() => {
+   tmr.delete(o);
+   if (o.parent) f();
+  }, 250)
+ );
 };
+/* a tree was removed: drop its pending rebuild and close its card */
+export function tdForget(o) {
+ clearTimeout(tmr.get(o));
+ tmr.delete(o);
+ if (cardO === o) tdClose();
+}
 
 // ---- the card
 const CSS = `#tdCard{position:fixed;z-index:60;top:72px;left:50%;transform:translateX(-50%);width:300px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px 12px;box-shadow:0 8px 30px #0008;color:var(--text);font:12px "Segoe UI",system-ui,sans-serif}
@@ -58,11 +71,13 @@ const CSS = `#tdCard{position:fixed;z-index:60;top:72px;left:50%;transform:trans
 #tdCard input[type=range]{width:100%;accent-color:var(--acc)}#tdCard .ft{display:flex;gap:8px;margin-top:12px;justify-content:flex-end}#tdCard .ft .on{padding:6px 14px}
 #tdCard p{margin:8px 0 0;color:var(--dim);font-size:11px;line-height:1.4}`;
 let card = null;
+let cardO = null;
 export const tdCardOpen = () => !!card;
 export function tdClose() {
  if (!card) return;
  card.remove();
  card = null;
+ cardO = null;
  document.removeEventListener('keydown', card_key, true);
 }
 function card_key(e) {
@@ -82,11 +97,13 @@ export function tdCard({ o = null, go, cancel, change } = {}) {
  if (!document.getElementById('tdCss')) document.head.append(mk('style', { id: 'tdCss', textContent: CSS }));
  const get = k => (o ? cur(o)[k] : cfg[k]);
  const set = (k, v) => {
-  if (o) put(o, k, v);
-  else cfg[k] = v;
+  if (o) {
+   put(o, k, v);
+   later(o, () => change?.(o));
+   return;
+  }
   cfg[k] = v;
   save();
-  if (o) later(() => change?.(o));
  };
  const sp = mk('div', { className: 'sp' });
  const draw = () => {
@@ -116,6 +133,7 @@ export function tdCard({ o = null, go, cancel, change } = {}) {
   mk('p', { textContent: o ? 'Changes regrow the tree on its drawn strokes.' : 'Next: drag from the snow for the trunk, then from the tree for limbs. Only a trunk gives a whole tree; drawn limbs replace the generated main limbs. You can change all of this afterwards.' }),
   mk('div', { className: 'ft' }, foot)
  ]);
+ cardO = o;
  document.body.append(card);
  document.addEventListener('keydown', card_key, true);
  return true;
@@ -124,7 +142,7 @@ export function tdCard({ o = null, go, cancel, change } = {}) {
 // ---- the options bar while the tool is active: species at hand, the card on demand
 export function tdOpts(getSel, rebuild) {
  const gt = () => (getSel()?.userData.p?.sk?.g ? getSel() : null);
- const s = mk('select', { title: 'Species', onchange: () => (gt() ? (put(gt(), 'sp', s.value), (cfg.sp = s.value), save(), later(() => rebuild(gt()))) : ((cfg.sp = s.value), save())) }, SPECIES_LIST.map(n => mk('option', { value: n, textContent: n })));
+ const s = mk('select', { title: 'Species', onchange: () => (gt() ? (put(gt(), 'sp', s.value), (cfg.sp = s.value), save(), later(gt(), () => rebuild(gt()))) : ((cfg.sp = s.value), save())) }, SPECIES_LIST.map(n => mk('option', { value: n, textContent: n })));
  s.value = gt() ? gt().userData.p.sk.g.sp : cfg.sp;
  return [
   s,
@@ -137,7 +155,7 @@ export function tdOpts(getSel, rebuild) {
 export function tdPanel(gui, o, rebuild, more) {
  const p = o.userData.p;
  const g = p.sk.g;
- const re = () => later(() => rebuild(o));
+ const re = () => later(o, () => rebuild(o));
  gui.add(g, 'sp', SPECIES_LIST).name('Species').onChange(v => (put(o, 'sp', v), re()));
  for (const [k, [name]] of Object.entries(LAB)) {
   const [a, b, st] = CFG_LIM[k];
