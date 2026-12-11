@@ -145,7 +145,7 @@ function treeGraph(kind, p, seed, hh) {
   else if (n.type === 'tree.branchLevel' && n.params.level === 1) (n.params.count = Math.max(1, Math.round(n.params.count * b))), (n.params.lengthRel *= wide2), (n.params.mode === 'rings' && rel < 1 && (n.params.spacing *= rel ** 0.3));
   else if (n.id === 'trunk' && hh > 0) n.params.height = hh * kH * (con || kind === 'bush' || kind === 'trellis' ? 1 : 1 + (kind === 'oak' ? 0.22 : 0.1) * sstep(9, 3, hh));
   /* the layer's snow: tufts on the limbs and the foot bank (tree.snowCover), a panel edit of the node wins */
-  else if (n.type === 'tree.snowCover') (n.params.amount = p.gp?.[n.id]?.amount ?? p.snow ?? 0.5), (n.params.step = rel < 1 ? Math.max(0.012, n.params.step * rel ** 1.5) : n.params.step), (n.params.rate = (con ? 1.4 : 1) * (hh > 0 ? n.params.rate * (1 + (con ? 8 : kind === 'oak' ? 4.5 : 9) * sstep(con ? 6 : 9, 3, hh)) : n.params.rate));
+  else if (n.type === 'tree.snowCover') (n.params.amount = p.gp?.[n.id]?.amount ?? p.snow ?? 0.5), (n.params.step = rel < 1 ? Math.max(0.012, n.params.step * rel ** 1.5) : n.params.step), (n.params.rate = (con ? 0.95 : 1) * (hh > 0 ? n.params.rate * (1 + (con ? 8 : kind === 'oak' ? 4.5 : 9) * sstep(con ? 6 : 9, 3, hh)) : n.params.rate));
  }
  const g = createGraph(seed | 0);
  for (const n of nodes) add(g, n.type, { id: n.id, params: n.params, pos: n.pos }, registry);
