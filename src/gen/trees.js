@@ -387,7 +387,7 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0, sk, br
      let sx = 0, sz = 0; // trunk only (hash, no r()): 2-4 lobe cross-section drifting along the height, a slow sweep and a local crook, so the outline is never a straight round column
      if (!lv) { const z = NS[k], tp = 1 - .85 * sstep(.8, 1, z / Lb), nl = 2 + (hash2(r0 * 811, 3.3) * 3 | 0), hs = [3.7, 5.1, 7.3, 9.9, 11.3, 13.1].map(q => hash2(r0 * 977 + q, Lb * 1.7 + q) * 6.283);
       f *= 1 + tp * (.05 + .045 * hash2(r0 * 313, 1.9)) * (Math.cos(nl * an + hs[0] + z * .21) + .6 * Math.cos((nl + 1) * an + hs[1] - z * .33)) * sstep(0, 1.5, z);
-      const cr = Lb * (.3 + .5 * hash2(r0 * 521, 8.1)), kb = .22 * r0 * Math.exp(-(((z - cr) / (4 * r0)) ** 2)) * (hash2(r0 * 77, 2.2) < .5 ? 1 : -1), sw = .1 * r0 * sstep(0, 3, z) * tp;
+      const cr = Lb * (.3 + .5 * hash2(r0 * 521, 8.1)), kb = .01 * r0 * Math.exp(-(((z - cr) / (4 * r0)) ** 2)) * (hash2(r0 * 77, 2.2) < .5 ? 1 : -1), sw = .017 * r0 * sstep(0, 3, z) * tp;
       sx = sw * (Math.sin(z * .55 + hs[2]) + .5 * Math.sin(z * 1.7 + hs[3])) + kb * Math.cos(hs[4]); sz = sw * (Math.cos(z * .47 + hs[5]) + .5 * Math.cos(z * 1.9 + hs[0])) + kb * Math.sin(hs[4]); }
      const jag = last && R.brk ? T[k] * j(-1.1, .35) : 0, id = at(k, i);
      for (let d = 0; d < 3; d++) V[id + d] = NC[k][d] + ox[d] * f + a[d] * jag + (d === 0 ? sx : d === 2 ? sz : 0);
