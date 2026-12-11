@@ -43,6 +43,15 @@ export const PARTS = {
   ],
   views: V([0.8, 1.5, -8.2, 0, 1.8, -10], [0, 1.6, 0, 0, 3, -10], [0, 3, 30, 0, 4, -14])
  },
+ spruce: {
+  s: S({}),
+  objs: [
+   ['trees', { preset: 'Pine Small', leaves: true, seed: 42, scale: 1 }, [0, 0, -9]],
+   ['trees', { preset: 'Pine Medium', leaves: true, seed: 43, scale: 0.6 }, [5, 0, -16]],
+   ['trees', { preset: 'Pine Small', leaves: true, seed: 44, scale: 1.2 }, [-5, 0, -13]]
+  ],
+  views: V([-1.5, 2.2, -4, 0, 2.6, -9], [0, 2.2, 2, 0, 3.5, -10], [0, 3, 20, 0, 5, -12])
+ },
  undergrowth: {
   s: S({ terrain: { reeds: 150 } }),
   objs: [
