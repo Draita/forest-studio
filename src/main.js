@@ -78,13 +78,14 @@ import { S, tameP, DEF, clampS, grainMin, OLIM, LIM, ART, SHUTTER, SHUTTERS } fr
 import { $, boot, fail, busy, paint } from './ui/boot.js';
 import { ecam, pcam, ctlE, ctlC, renderer, scene, objs, tcam, sky, sun, canvas, sL, sR, tc, ctlT, overlay, camProxy, camHelper } from './view.js';
 import { snDepth, setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, bumpN, Hg, Ht, N1, SC, scEnc } from './terrainField.js';
-import { waterMat, waterPT, buildShore, skirtMat, LK, startLake, lakeAt, lakeEnd } from './water.js';
+import { waterMat, waterPT, buildShore, skirtMat, lkH, LK, startLake, lakeAt, lakeEnd } from './water.js';
 import { buildSnow, applyFog, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, AIR, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, snowMesh } from './fog.js';
 import { vigA, VIG, setDenoise, applyArt, compose, grainTick } from './film.js';
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
 import { rockMat, PM, propMesh, clothMat } from './gen/propmats.js';
 import { buildStreets } from './gen/streets.js';
 import { sceneHash } from './devhash.js';
+import { createWorld } from './graph/world.js';
 import { makeBuildingSpec } from './graph/lib/buildingPipeline.js';
 import { buildingMesh } from './gen/buildings.js';
 import { STYLE_IDS } from './graph/nodes/building/styles/index.js';
@@ -653,52 +654,24 @@ function evApply() {
 }
 export const shore = new THREE.Group();
 scene.add(shore);
+/* the scene's terrain, lake, streams and fog build through the world graph (graph/world.js): S -> migrateState -> evaluator -> sinks */
+export const world = createWorld({
+ S,
+ GT,
+ createNoise2D,
+ lakeH: lkH,
+ terrainCtx: () => ({ S, createNoise2D, mul, terrain, shore, GT, snowLook, buildFar, Hg, tCol, carve, skirtMat, tf: { setNoise, setBank, setSink, scDec, getScKey: () => scKey, setScKey } }),
+ waterCtx: () => ({ S, water, waterMat, waterPT, buildShore, clear, shore, circle: (r, n) => new THREE.CircleGeometry(r, n).rotateX(-Math.PI / 2) }),
+ atmosCtx: () => ({ S, applyFog, buildSnow }),
+ skyCtx: () => ({ sky, sun, bounce, scene, BGI, LQSKY, sunU, sunC, aimSun, tintFog, dirty })
+});
 export function buildTerrain() {
- snowLook();
- setBank(null);
- setSink(null);
- const T = S.terrain;
- setNoise(createNoise2D(mul(T.seed * 7919)));
- if (T.sculpt !== scKey) {
-  scDec(T.sculpt);
-  setScKey(T.sculpt);
- }
- GT.prep(T, noise, H);
- const g = new THREE.PlaneGeometry(900, 900, 300, 300).rotateX(-Math.PI / 2),
-  p = g.attributes.position;
- for (let i = 0; i < p.count; i++) p.setY(i, H(p.getX(i), p.getZ(i)));
- buildFar(T.seed);
- g.userData.base = Float32Array.from(p.array);
- terrain.geometry.dispose();
- terrain.geometry = g; // tCol reads the new grid through Ht
- g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: p.count }, (_, i) => tCol(p.getX(i), p.getZ(i))).flat(), 3));
- {
-  const ix = g.index.array,
-   A = [],
-   B = [];
-  for (let t = 0; t < ix.length; t += 3) (Math.max(p.getY(ix[t]), p.getY(ix[t + 1]), p.getY(ix[t + 2])) < -0.8 ? B : A).push(ix[t], ix[t + 1], ix[t + 2]);
-  g.setIndex(A.concat(B));
-  g.addGroup(0, A.length, 0);
-  g.addGroup(A.length, B.length, 1);
- } // fully drowned triangles -> silt bed material
- carve();
- water.visible = T.lake;
- water.geometry.dispose();
- water.geometry = new THREE.CircleGeometry(T.lakeR * 1.22, 128).rotateX(-Math.PI / 2);
- water.position.set(T.lakeX, -0.8, T.lakeZ);
- waterMat.userData.c = 0.06 + (1 - T.mirror) * 0.12;
- if (!waterMat.transmission) waterMat.color.setScalar(waterMat.userData.c);
- waterMat.userData.r = 0.004 + (1 - T.mirror) ** 1.5 * 0.3;
- waterMat.userData.ns = T.ripples * 0.2 * (1.2 - 0.8 * T.mirror) ** 2;
- waterPT(!!waterMat.transmission); // mirror .7: calm .003, wind patches ≤ .053; ripple normal .02 (traced: see waterPT)
- clear(shore);
- if (T.lake) buildShore(T);
- if (T.stream || T.river) GT.build({ THREE, group: shore, Hg, tCol, snow: skirtMat(), base: terrain.geometry.userData.base, carve });
+ world.terrain();
  objs.children.forEach(o => {
   ground(o);
   build(o);
  });
- if (S.fog) applyFog();
+ if (S.fog) world.atmosphere('fog');
 }
 
 let TSNOW, DLM, CONEM;
@@ -3005,93 +2978,12 @@ export function natSync() {
 // sky radiance = CIE overcast luminance L(h) = Lz(1 + 2 sin h)/3 (zenith 3x the horizon; the fog makes the bright horizon), hue blended horizon -> zenith from the pickers,
 // Lz set so the ground gets the same irradiance as the old horizon-bright gradient (exposure holds). Plus the sun seen through cloud: a soft ~1° disc and a ~5° aureole
 // (15% + 30% of the sun light's irradiance; texel -> direction as the tracer's equirectUvToDirection, not Spherical), so a low sun reads through the fog and the env adds a soft penumbra to the tracer's hard directional shadow
-const lumC = c => c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722,
- _sd = new THREE.Vector3();
 const LQSKY = { zenith: new THREE.Color(), horizon: new THREE.Color(), k: 1 }; /* sky radiance for the Live GI cache */
-const skyGen = () => {
- const k = S.sky,
-  t = new THREE.Color(k.top),
-  b = new THREE.Color(k.bottom),
-  e = k.exponent,
-  o = new THREE.Color();
- let E = 0;
- for (let i = 0.5; i < 32; i++) {
-  const y = i / 32;
-  E += (lumC(o.lerpColors(b, t, ((y + 1) / 2) ** e)) * y) / 32;
- }
- const Lz = (E * 18) / 7,
-  tn = t.clone().multiplyScalar(1 / (lumC(t) || 1)),
-  bn = b.clone().multiplyScalar(1 / (lumC(b) || 1)),
-  d = sun.userData.dir,
-  sc = new THREE.Color(S.sun.color),
-  si = d && S.sun.intensity > 0 ? S.sun.intensity / k.intensity : 0,
-  sD = 0.01745,
-  sG = 0.0873,
-  sB = 0.26,
-  pD = (0.12 * si) / (6.2832 * sD * sD),
-  pG = (0.25 * si) / (6.2832 * sG * sG * 1.04),
-  pB = (0.08 * si) / (6.2832 * sB * sB * 0.7),
-  Rv = d && new THREE.Vector3(d.z, 0, -d.x).normalize(),
-  Uv = d && new THREE.Vector3().crossVectors(d, Rv),
-  dh = d ? Math.hypot(d.x, d.z) || 1 : 1,
-  wt = 0.025 + 0.025 * Math.min(1, S.sun.intensity / 0.35);
- // the cloud-lit sky: a few % warmer toward the sun's azimuth (low down), cooler blue-grey opposite and at the zenith, luminance kept: warm key light, cool shade.
- // Sun through cloud: ~1° disc, a ~5° aureole stretched along the horizon and lumpy (uneven cloud depth), and a faint ~15° glow sagging toward the horizon (12% + 25% + 8% of the sun's irradiance)
- sky.generationCallback = (polar, uv, coord, c) => {
-  const sp = Math.sin(polar.phi);
-  _sd.set(sp * Math.cos(polar.theta), Math.cos(polar.phi), sp * Math.sin(polar.theta));
-  const y = Math.max(0, _sd.y);
-  c.lerpColors(bn, tn, y ** (e / 1.5)).multiplyScalar((Lz * (1 + 2 * y)) / 3);
-  if (d) {
-   const w = wt * (((_sd.x * d.x + _sd.z * d.z) / dh / (Math.hypot(_sd.x, _sd.z) || 1)) * (1 - y) ** 1.5 - 0.4 * y),
-    L = lumC(c);
-   c.r *= 1 + w;
-   c.g *= 1 + 0.3 * w;
-   c.b *= 1 - 1.1 * w;
-   c.multiplyScalar(L / (lumC(c) || 1));
-  }
-  if (si && _sd.y > -0.02) {
-   const f = _sd.dot(d),
-    ax = Math.atan2(_sd.dot(Rv), f),
-    ay = Math.atan2(_sd.dot(Uv), f),
-    ph = Math.atan2(ay, ax),
-    gx = ax - 0.25 * sG,
-    w =
-     (pD * Math.exp(-(ax * ax + ay * ay) / (2 * sD * sD)) +
-      pG * (1 + 0.22 * Math.sin(2 * ph + 0.7) + 0.14 * Math.sin(3 * ph + 2.1)) * Math.exp(-((gx * gx) / 1.69 + (ay * ay) / 0.64) / (2 * sG * sG)) +
-      pB * Math.exp(-((ax + 0.3 * sB) ** 2 + (ay + 0.15 * sB) ** 2 / 0.49) / (2 * sB * sB))) *
-     Math.min(1, (_sd.y + 0.02) / 0.04);
-   c.r += sc.r * w;
-   c.g += sc.g * w;
-   c.b += sc.b * w;
-  }
- };
- sky.update();
- // editor only (the tracer ignores hemisphere lights and bounces for real): snow bounce. Lit snow (albedo .88) sends up .88 (E_sky + E_sun) / π, the env's lower half only Lz/3:
- // the hemisphere light (dark sky side, snow-coloured ground side) adds the difference, so trunks and branch undersides pick up the bright ground like the trace
- const Es = Math.PI * Lz * k.intensity * 0.351,
-  Eu = S.sun.intensity * Math.max(0, Math.sin(S.sun.elev * D2R)) * 1.45 * 0.88,
-  g = bn
-   .clone()
-   .lerp(tn, 0.5)
-   .multiplyScalar(Es / (lumC(bn.clone().lerp(tn, 0.5)) || 1))
-   .add(sc.clone().multiplyScalar(Eu / (lumC(sc) || 1)))
-   .multiply(new THREE.Color(0.965, 0.973, 0.98));
- LQSKY.zenith.copy(tn).multiplyScalar(Lz);
- LQSKY.horizon.copy(bn).multiplyScalar(Lz / 3);
- LQSKY.k = k.intensity;
- bounce.intensity = lumC(g);
- bounce.groundColor.copy(g.multiplyScalar(1 / (bounce.intensity || 1)));
-};
 const bounce = new THREE.HemisphereLight(0, 0xffffff, 0);
 scene.add(bounce);
 export const applySky = () => {
  clampS('sky');
- const k = S.sky;
- skyGen();
- scene.environmentIntensity = scene.backgroundIntensity = BGI.value = k.intensity;
- tintFog();
- dirty('env');
+ world.sky('sky');
 };
 // a weak overcast sun (< .3) casts no shadow in the preview: its shadows don't show, and the shadow pass redraws every caster
 // shadow box (±60 m) follows the render camera, centred 35 m ahead of it, so shadows stay sharp where you look
@@ -3106,21 +2998,7 @@ const aimSun = () => {
 };
 export const applySun = () => {
  clampS('sun');
- const s = S.sun,
-  e = s.elev * D2R,
-  a = s.azim * D2R;
- sun.userData.dir = new THREE.Vector3(Math.cos(e) * Math.sin(a), Math.sin(e), Math.cos(e) * Math.cos(a));
- aimSun();
- sun.intensity = s.intensity;
- sun.color.set(s.color);
- sun.visible = s.intensity > 0;
- sunU.value.copy(sun.userData.dir);
- sunC.value.copy(sun.color).multiplyScalar(s.intensity);
- sun.castShadow = s.intensity >= 0.3;
- skyGen();
- tintFog();
- dirty('lights');
- dirty('env');
+ world.sky('sun');
 };
 // Live preview: crude (0.4 scale, 12 spp, 3 bounces, 1 fog bounce) only while the view or scene is changing; still for 0.7 s, it switches to the full Render settings and keeps refining
 let liveHi = false,
@@ -4525,7 +4403,7 @@ export const dup = o => {
  fg.add(S.fog, 'falloff', 0, 1, 0.01).name('Ground hugging');
  fg.add(S.fog, 'aniso', ...LIM.fog.aniso, 0.01).name('Sun glow (forward scatter)');
  fg.add(S.fog, 'pockets', ...LIM.fog.pockets, 1).name('Valley pockets');
- fg.onChange(applyFog);
+ fg.onChange(() => world.atmosphere('fog'));
  const wf = w.addFolder('Wind');
  wf.add(S.wind, 'sway', ...LIM.wind.sway, 0.05).name('Tree sway (0 = off)').onFinishChange(swaySync);
  wf.add(S.wind, 'strength', ...LIM.wind.strength, 0.05).name('Strength').onChange(applySwayWind);
@@ -4540,7 +4418,7 @@ export const dup = o => {
  sf.add(S.snowfall, 'wind', -45, 45, 1).name('Wind angle °');
  FEATURES.forEach(f => f.gui?.snowfall?.(sf, S.snowfall));
  sf.onFinishChange(() => {
-  buildSnow();
+  world.atmosphere('snow');
   lifeQ();
  });
  const nd = w.addFolder('Nature details'),
@@ -4681,12 +4559,11 @@ function applyState(st, keepHist) {
  pcam.lookAt(ctlC.target);
  ecam.position.set(x + 25, y + 18 + H(x, z), z + 30);
  ctlE.target.copy(ctlC.target);
- applySky();
- applySun();
- applyFog();
+ world.sky('both');
+ world.atmosphere('fog');
  applyRender();
  applyCam();
- buildSnow();
+ world.atmosphere('snow');
  applyArt();
  layout();
  sync();

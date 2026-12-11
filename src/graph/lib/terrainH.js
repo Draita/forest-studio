@@ -1,11 +1,10 @@
 /*
  * terrainH.js - pure copy of the terrain height / tint / grid code of src/terrainField.js (H, shapeAt, lakeLo, spit, tCol, Hg, sculpt decode), no three.js, no globals.
- * Behaviour is identical to terrainField.js at the moment buildTerrain() uses it (HF = false, BANK = null, stream ribbons not built yet).
- * Keep the two in step until the integration step makes terrainField.js delegate here.
+ * terrainField.js delegates its H / tCol / lakeLo here (the single copy of the height function); the legacy.terrain node uses it with hf absent.
  *
  * makeTerrain(T, { noise, SC, GT, lakeH }) -> { H, Hg(base) -> fn, tCol(Ht) -> fn, lakeLo }
  *   T      S.terrain         noise  simplex noise2D (mul(T.seed * 7919))     SC  Float32Array(301*301) sculpt offsets (decodeSculpt)
- *   GT     gen/terrain.js GT (only dh() and cut() are read)            lakeH(x, z, h, noise) painted-lake change, optional
+ *   GT     gen/terrain.js GT (only dh() and cut() are read)   scAt(x, z) / hf() optional: live sculpt sampler, fine-octave flag (terrainField)            lakeH(x, z, h, noise) painted-lake change, optional
  */
 import { sstep } from '../../lib/util.js';
 
@@ -19,7 +18,7 @@ export function decodeSculpt(t) {
  return SC;
 }
 
-const bil = (A, x, z) => {
+export const bil = (A, x, z) => {
  const gx = (x + 450) / 3;
  const gz = (z + 450) / 3;
  const i = Math.floor(gx);
@@ -31,10 +30,10 @@ const bil = (A, x, z) => {
  return (A[a] * (1 - fx) + A[a + 1] * fx) * (1 - fz) + (A[a + N1] * (1 - fx) + A[a + N1 + 1] * fx) * fz;
 };
 
-const SPS = [Math.cos(-1.91) * 1.06, Math.sin(-1.91) * 1.06];
-const SPT = [Math.cos(-1.7) * 0.48, Math.sin(-1.7) * 0.48];
-const SPL = Math.hypot(SPT[0] - SPS[0], SPT[1] - SPS[1]);
-const SPU = [(SPT[0] - SPS[0]) / SPL, (SPT[1] - SPS[1]) / SPL];
+export const SPS = [Math.cos(-1.91) * 1.06, Math.sin(-1.91) * 1.06];
+export const SPT = [Math.cos(-1.7) * 0.48, Math.sin(-1.7) * 0.48];
+export const SPL = Math.hypot(SPT[0] - SPS[0], SPT[1] - SPS[1]);
+export const SPU = [(SPT[0] - SPS[0]) / SPL, (SPT[1] - SPS[1]) / SPL];
 const spit = (px, pz) => {
  const qx = px - SPS[0];
  const qz = pz - SPS[1];
@@ -43,8 +42,8 @@ const spit = (px, pz) => {
  return [Math.hypot(e, (t < 0 ? -t : t > 1 ? t - 1 : 0) * SPL), t];
 };
 
-export function makeTerrain(T, { noise, SC, GT, lakeH }) {
- const scAt = (x, z) => bil(SC, x, z) ?? 0;
+export function makeTerrain(T, { noise, SC, GT, lakeH, scAt: sc, hf }) {
+ const scAt = sc || ((x, z) => bil(SC, x, z) ?? 0);
  const lakeLo = a => sstep(0.2, 0.8, -noise(Math.cos(a) * 3 + 7, Math.sin(a) * 3 + 3));
  const shapeAt = (x, z) => {
   const R = T.shapeR;
@@ -71,10 +70,11 @@ export function makeTerrain(T, { noise, SC, GT, lakeH }) {
  };
  const H = (x, z) => {
   const k = T.scale;
-  /* the original adds a 0 for the fine HF octaves (lake-bank skirt only), left out here */
+  /* hf() = the fine octaves the lake-bank skirt turns on (terrainField HF), absent in graph runs */
   let h =
    (noise(x * k, z * k) * 0.7 + noise(x * k * 2.7 + 9, z * k * 2.7) * 0.3) * T.hills * (T.shape === 'flat' ? 0.2 : 1) +
-   noise(x / 14 + 41, z / 14 - 9) * 0.06;
+   noise(x / 14 + 41, z / 14 - 9) * 0.06 +
+   (hf?.() ? noise(x / 7 + 3, z / 7 - 5) * 0.06 + noise(x / 3 - 11, z / 3 + 7) * 0.03 + noise(x / 1.2 + 23, z / 1.2) * 0.01 : 0);
   h += GT.dh(x, z);
   if (T.shape && T.shape !== 'none') h += shapeAt(x, z);
   if (T.lake) {

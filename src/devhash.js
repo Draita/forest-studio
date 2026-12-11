@@ -12,7 +12,7 @@ const geo = g => {
  let h = gh.get(g);
  if (h !== undefined && !g.userData.hashDirty) return h;
  h = SEED;
- for (const k of Object.keys(g.attributes).sort()) h = arr(mix(h, k.length), g.attributes[k].array);
+ for (const k of Object.keys(g.attributes).filter(k => k !== 'tangent').sort()) h = arr(mix(h, k.length), g.attributes[k].array);
  h = arr(h, g.index?.array);
  for (const q of g.groups) h = mix(mix(mix(h, q.start), q.count), q.materialIndex);
  gh.set(g, h);
