@@ -4405,7 +4405,7 @@ function applyState(st, keepHist) {
  applyArt();
  layout();
  sync();
- setView('cam');
+ setPanes(legacyPanes(st));
  ctlT.target.set(tx, 0, tz);
  tcam.position.set(tx, 600, tz);
  tcam.zoom = 1;
@@ -4423,6 +4423,15 @@ const serialize = () => ({
  ),
  objs: objs.children.map(o => [o.userData.kind, o.userData.p, o.position.toArray(), o.rotation.y, o.scale.x])
 });
+// a loaded scene shows its camera: keep the pane layout when it has a camera pane (else one camera view, or the saved old `view`); S.render.live = a Render pane
+function legacyPanes(st) {
+ const P = st.view ? fromView(st.view, PN) : PN.p.slice(0, SPL[PN.s]).some(q => q.c === 'cam') ? structuredClone(PN) : fromView('cam', PN),
+  v = P.p.slice(0, SPL[P.s]),
+  r = v.find(q => q.sh === 'render');
+ if (S.render.live && !r) (v.find(q => q.c === 'cam') ?? v[0]).sh = 'render';
+ if (!S.render.live && r) r.sh = lq ? 'live' : 'ed';
+ return P;
+}
 // New scene (src/home.js, src/ui/newdlg.js): the dialog hands over a spec ({ type: 'preset' | 'forest' | 'inspire' | 'blank', ... }); one applyState builds it, with a fresh history.
 // Inspire (src/inspire.js): seed + mood -> a framed scene
 const doInspire = (seed, mood) => {
