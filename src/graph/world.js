@@ -5,6 +5,7 @@
  *   S, GT, createNoise2D, lakeH, ground (() => env of features/groundEnv.js for the ground placement nodes)   the legacy host (lib/legacyHost.js) and the settings object
  *   terrainCtx() / waterCtx() / atmosCtx() / skyCtx()   the ctx objects of sinks/terrain.js, water.js, atmosphere.js, sky.js
  *   worldOpts()                             optional: { objs: [[kind, p, pos, rotY, scale, name], ...] } of the scene's layers (every pull adds the tree layers and their Pine / Oak groups to the graph)
+ *   spawnWorker()                           optional: () => Worker of core/worker.js (core/spawn.js). world.runAsync() / warm() then run the pure 'slow' nodes off-thread; without it, or when the worker fails, they run here
  *   onChange()                              called after a graph edit through the canvas / lil-gui changed S (main.js rebuilds what the key touches)
  *
  * world.graph()                the persistent graph (S.graph): migrateState(S) for the legacy wrapper nodes, plus whatever nodes / links the user added
@@ -16,8 +17,9 @@
  * world.wind()                 the atmosphere.windField output of the last run (T.Wind) or null; main.js feeds it to the tree sway shader (sinks/windsway.js setWind)
  * GT keeps module state (erosion grid, stream cells) that H reads, so the terrain node is forced to run again whenever its params differ from the ones GT.prep last ran with (an undo can hit the cache with a stale GT).
  */
-import { loadGraph, nodeOf, linkId } from './core/graph.js';
+import { loadGraph, nodeOf, linkId, upstream } from './core/graph.js';
 import { createEvaluator } from './core/eval.js';
+import { WorkerPool } from './core/worker.js';
 import { registry } from './core/registry.js';
 import { migrateState, upgradeGraph, SECTION_MAP, WIND_KEYS } from './migrate.js';
 import { makeTerrain, decodeSculpt, terrainSettings } from './lib/terrainH.js';
@@ -78,7 +80,7 @@ export function createWorld(h) {
   g.seed = f.seed;
   return g;
  };
- const run = () => {
+ const prep = force => {
   pull();
   if (!ev || evG !== g || evSeed !== g.seed) {
    ev = createEvaluator(g, registry, { seed: g.seed });
@@ -86,16 +88,40 @@ export function createWorld(h) {
    evSeed = g.seed;
   }
   const tk = JSON.stringify(nodeOf(g, 'terrain').params);
-  if (tk !== gtKey) ev.markDirty('terrain');
+  if (force && tk !== gtKey) ev.markDirty('terrain');
   /* the tree layers (layerN, layerN.*) grow through lib/treeGroups.js, not here: evaluating their geometry on every sky or fog edit would cost seconds in a forest */
   const ids = g.nodes.map(n => n.id).filter(id => !LAYER.test(id));
-  const r = ids.length < g.nodes.length ? (ev.result = ev.ev.evaluate({ targets: ids, seed: g.seed })) : ev.run();
+  return { tk, ids: ids.length < g.nodes.length ? ids : null };
+ };
+ const done = (r, tk) => {
   /* only a terrain run that succeeded may count as the one GT.prep saw */
   if (!r.errors.terrain) gtKey = tk;
-  const bad = Object.entries(r.errors);
-  if (bad.length) console.error('world graph errors', r.errors);
+  if (Object.keys(r.errors).length) console.error('world graph errors', r.errors);
   last = r;
   return r;
+ };
+ const run = () => {
+  const { tk, ids } = prep(true);
+  return done(ids ? (ev.result = ev.ev.evaluate({ targets: ids, seed: g.seed })) : ev.run(), tk);
+ };
+ /* the worker pool of the pure 'slow' nodes, made on first use; null when there is no spawn hook or the worker failed (evaluateAsync then runs everything here) */
+ let pool;
+ const getPool = () => {
+  if (pool === undefined) {
+   pool = null;
+   try {
+    if (h.spawnWorker && typeof Worker !== 'undefined') pool = new WorkerPool(h.spawnWorker, Math.max(1, Math.min(2, (navigator.hardwareConcurrency || 2) - 1)));
+   } catch (e) {
+    console.warn('world graph: no worker, running on the main thread', e);
+   }
+  }
+  return pool && !pool.broken ? pool : null;
+ };
+ /* like run(), the 'slow' pure nodes off the main thread. Results land in the evaluator cache, so the next sync run() is all hits */
+ const runAsync = async () => {
+  /* no markDirty / gtKey here: GT.prep only runs on the main thread, the sync run still has to see the terrain as changed */
+  const { ids } = prep(false);
+  return ev.ev.evaluateAsync({ targets: ids || undefined, seed: g.seed, pool: getPool() });
  };
  const prepGT = () => {
   const Ts = terrainSettings(h.S.terrain);
@@ -106,6 +132,15 @@ export function createWorld(h) {
   graph: () => pull(),
   pull,
   run,
+  runAsync,
+  /* fill the cache off-thread (the scheduler's slow tier calls this after an edit): only the pure 'slow' nodes whose whole upstream is pure, so nothing here touches the legacy host */
+  warm() {
+   pull();
+   const ids = g.nodes.filter(n => registry.get(n.type)?.cost === 'slow' && !n.type.startsWith('legacy.') && ![...upstream(g, [n.id])].some(u => nodeOf(g, u)?.type.startsWith('legacy.')) && !LAYER.test(n.id)).map(n => n.id);
+   if (!ids.length || !getPool()) return Promise.resolve(null);
+   if (!ev || evG !== g || evSeed !== g.seed) prep(false);
+   return ev.ev.evaluateAsync({ targets: ids, seed: g.seed, pool: getPool() }).catch(e => console.warn('world graph warm', e));
+  },
   last: () => last,
   evaluator: () => ev,
   setGraph(json) {

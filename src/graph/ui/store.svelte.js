@@ -1,4 +1,4 @@
-// World Graph UI state: the graph JSON being edited, undo/redo through the graph.js inverse commands, the layer rows, selection, hidden nodes.
+// World Graph UI state: the graph JSON being edited, undo/redo (through src/history.js once it registers with useHistory, else the graph.js inverse commands), the layer rows, selection, hidden nodes.
 // gs.rev bumps on structure changes (nodes, links, groups), gs.pv on every change including params. Listeners get 'rev' | 'pv'.
 import { createGraph, exec, nodeOf, add as gAdd, linkId } from '../core/graph.js';
 import { registry } from '../core/registry.js';
@@ -38,15 +38,26 @@ const U = [],
 let evc = null,
  evPv = -1,
  lastKey = '',
- lastT = 0;
-const fire = k => {
+ lastT = 0,
+ H = null,
+ edited = false,
+ ct = 0;
+/* src/history.js registers { commit, undo(dir) -> bool, counts() -> [steps back, steps forward] }: the graph then has no stack of its own, every edit becomes a step of the shared history */
+export const useHistory = h => (H = h);
+export const isEdited = () => edited;
+export const clearEdited = () => (edited = false);
+const fire = (k, own = true) => {
+ if (H && own) {
+  edited = true;
+  clearTimeout(ct);
+  ct = setTimeout(() => H.commit(), 350);
+ }
  /* a group that no longer exists (undo of its creation, ungroup) cannot stay in the breadcrumb path */
  const bad = st.path.findIndex(p => p.t === 'g' && !(p.id in store.g.groups));
  if (bad >= 0) st.path = st.path.slice(0, bad);
  if (k === 'rev') st.rev++;
  st.pv++;
- st.undoN = U.length;
- st.redoN = R.length;
+ [st.undoN, st.redoN] = H ? H.counts() : [U.length, R.length];
  for (const f of subs) f(k);
 };
 /* the group ids a group sits in, innermost first: [gid, parent, grandparent ...] (groups nest through groups[id].parent) */
@@ -61,6 +72,14 @@ export function setRef(gid, ref) {
  if (!gr || gr.ref === ref) return;
  gr.ref = ref;
  fire('rev');
+}
+/* history restored a graph: swap it in without touching the panel path / selection and without a new history step */
+export function replace(g, e = true) {
+ store.g = g;
+ edited = e;
+ evc = null;
+ lastKey = '';
+ fire('rev', false);
 }
 export const subscribe = f => (subs.add(f), () => subs.delete(f));
 export const defOf = id => registry.get(nodeOf(store.g, id)?.type);
@@ -80,7 +99,7 @@ export function setGraph(g) {
 export function run(cmd, struct = true, key = '') {
  const inv = exec(store.g, cmd);
  const now = performance.now();
- if (!(key && key === lastKey && now - lastT < 700 && U.length)) U.push(inv);
+ if (!H && !(key && key === lastKey && now - lastT < 700 && U.length)) U.push(inv);
  lastKey = key;
  lastT = now;
  R.length = 0;
@@ -97,7 +116,13 @@ const play = c => {
   return [id, o];
  }) };
 };
+const viaHistory = dir => {
+ clearTimeout(ct);
+ H.commit();
+ return H.undo(dir);
+};
 export function undo() {
+ if (H) return viaHistory(-1);
  const c = U.pop();
  if (!c) return false;
  R.push(play(c));
@@ -106,6 +131,7 @@ export function undo() {
  return true;
 }
 export function redo() {
+ if (H) return viaHistory(1);
  const c = R.pop();
  if (!c) return false;
  U.push(play(c));
@@ -123,7 +149,7 @@ export function addNode(type, pos = [0, 0]) {
  /* a node added inside a group joins it: the inverse (remove) still undoes it */
  const grp = [...st.path].reverse().find(p => p.t === 'g');
  if (grp) nodeOf(store.g, id).group = grp.id;
- U.push(inv);
+ H || U.push(inv);
  R.length = 0;
  fire('rev');
  return id;
@@ -159,7 +185,7 @@ export function moveNodes(moves) {
  }
  if (!mv.length) return;
  play({ mv });
- U.push({ mv: inv });
+ H || U.push({ mv: inv });
  R.length = 0;
  lastKey = '';
  fire('pv');

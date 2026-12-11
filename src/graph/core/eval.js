@@ -3,7 +3,7 @@
  *
  * const ev = new Evaluator(graph, { reg = registry, cacheBytes = 256MB, budget = {total, depth}, checkPurity = false });
  * ev.evaluate({ targets?: [nodeIds], seed?, time?, tile? }) -> result          (sync, main thread)
- * await ev.evaluateAsync({ ...same, pool })                                    ('slow' nodes run in the WorkerPool of worker.js)
+ * await ev.evaluateAsync({ ...same, pool })                                    ('slow' nodes run in the WorkerPool of worker.js; a pool whose worker dies gets pool.broken = true and the rest runs on the main thread)
  *   result = { out: Map(nodeId -> { output: value }), keys: Map(nodeId -> key), ran: [ids computed], hits: [ids from cache],
  *              errors: { nodeId: message }, ms: { nodeId: ms }, budget: Budget }
  * createEvaluator(graph, registry = registry, { seed, ...EvaluatorOptions }) -> { run(outputNodeId?), runAsync(outputNodeId?, pool?), markDirty(id), get(nodeId, socket), result }
@@ -13,16 +13,32 @@
  * Cache key = hash(nodeId, def.version, seed, time if def.time, own params, key+socket of every linked upstream). Same key = cached output,
  * so only nodes whose params / upstream keys changed run ("dirty propagation by key"). Linked inputs override that param.
  * Unlinked socket inputs get T.<Type>.default. Output of a failed node is missing and every downstream node reports 'upstream failed'.
- * ctx = { rng: mul(seed ^ hashStr(nodeId)), seed, nodeId, budget, tile, time }   (makeCtx is shared with worker.js)
+ * ctx = { rng: mul(seed ^ hashStr(nodeId) ^ hashStr(tile)), seed, nodeId, budget, tile, time }   (makeCtx is shared with worker.js)
+ * Tiles: evaluate({ tile: { x0, z0, x1, z1 } }) hands the rect to every node as ctx.tile. Only nodes with def.tiled put it (and the Field tiles of their inputs inside it + halo)
+ *   in their cache key (a Field input: only its cells inside tile + halo); every node downstream of one inherits the tile through the upstream keys, the rest of the graph stays shared between tiles.
+ * ev.evaluateTiles({ rect, size = 64, ...evaluate options }) -> { tiles: [{ tile, result }], ran: Set(ids that ran in any tile), ranIn: { nodeId: tileCount } }
+ * Budgets: result.budget.shares = Map(nodeId -> instances used); result.budgetShare = { nodeId: share 0..1 of the budget total } (cached nodes included).
  * checkPurity: hashes inputs before/after run() and reports mutation as that node's error.
  */
 import { mul } from '../../lib/util.js';
-import { hashAny, hashStr, bytesOf } from './types.js';
+import { hashAny, hashStr, bytesOf, tileKey } from './types.js';
+export { tileKey };
 import { Budget } from './budget.js';
 import { registry } from './registry.js';
 import { topoOrder, downstream, upstream, nodeOf } from './graph.js';
 
-export const makeCtx = (seed, nodeId, budget, time = null, tile = null) => ({ rng: mul((seed ^ hashStr(nodeId)) >>> 0), seed, nodeId, budget, tile, time });
+export const makeCtx = (seed, nodeId, budget, time = null, tile = null) => ({ rng: mul((seed ^ hashStr(nodeId) ^ (tile ? hashStr(tileKey(tile)) : 0)) >>> 0), seed, nodeId, budget, tile, time });
+
+/* what a tiled node's key sees of an input: a Field contributes only the cells inside the rect */
+const hashIn = (v, rect) => {
+ if (!v || typeof v.cellRange !== 'function') return hashAny(v);
+ const [a, b, c, d] = v.cellRange(rect);
+ const w = Math.max(0, c - a + 1);
+ const cells = new Float32Array(w * Math.max(0, d - b + 1));
+ for (let iz = b; iz <= d; iz++) for (let ix = a; ix <= c; ix++) cells[(iz - b) * w + ix - a] = v.get(ix, iz);
+ return hashAny([v.meta(), cells]);
+};
+const grow = (t, h) => ({ x0: t.x0 - h, z0: t.z0 - h, x1: t.x1 + h, z1: t.z1 + h });
 
 /* build the `i` object of run(i, ctx): linked values, else param value, else type default */
 export function buildInputs(def, node, linked) {
@@ -102,13 +118,15 @@ export class Evaluator {
   const def = this.reg.get(node.type);
   if (!def) return { error: `unknown node type ${node.type}` };
   const linked = {};
-  const keyParts = [id, def.version, S.seed, def.time ? S.time : 0, S.tile];
+  const tiled = def.tiled && S.tile;
+  const rect = tiled ? grow(S.tile, def.tiled) : null;
+  const keyParts = [id, def.version, S.seed, def.time ? S.time : 0, tiled ? S.tile : null];
   const own = {};
   for (const l of this.g.links) {
    if (l.to[0] !== id) continue;
    if (!r.out.has(l.from[0])) return { error: `upstream failed (${l.from[0]})` };
    linked[l.to[1]] = r.out.get(l.from[0])[l.from[1]];
-   keyParts.push(l.to[1], r.keys.get(l.from[0]), l.from[1]);
+   keyParts.push(l.to[1], tiled ? hashIn(linked[l.to[1]], rect) : r.keys.get(l.from[0]), l.from[1]);
   }
   for (const k of Object.keys(def.params)) if (!(k in linked)) own[k] = node.params[k];
   keyParts.push(own);
@@ -142,6 +160,8 @@ export class Evaluator {
  }
  _end(S) {
   S.r.budget = S.budget;
+  S.r.budgetShare = {};
+  for (const [id, n] of S.budget.shares) S.r.budgetShare[id] = S.budget.total ? n / S.budget.total : 0;
   /* only nodes that really produced output in this run lose their forced mark (a targeted run must not clear the rest) */
   for (const id of S.order) if (S.r.out.has(id)) this.forced.delete(id);
   return S.r;
@@ -168,6 +188,24 @@ export class Evaluator {
   }
   return this._end(S);
  }
+ /* evaluate the graph once per tile of the rect (a grid of `size` m aligned to the origin); a tile whose tiled-node inputs did not change inside tile + halo is all cache hits */
+ evaluateTiles({ rect, size = 64, ...o }) {
+  const tiles = [];
+  const ran = new Set();
+  const ranIn = {};
+  for (let tz = Math.floor(rect.z0 / size); tz * size < rect.z1; tz++) {
+   for (let tx = Math.floor(rect.x0 / size); tx * size < rect.x1; tx++) {
+    const tile = { x0: tx * size, z0: tz * size, x1: (tx + 1) * size, z1: (tz + 1) * size };
+    const result = this.evaluate({ ...o, tile });
+    for (const id of result.ran) {
+     ran.add(id);
+     ranIn[id] = (ranIn[id] || 0) + 1;
+    }
+    tiles.push({ tile, result });
+   }
+  }
+  return { tiles, ran, ranIn };
+ }
  async evaluateAsync(o = {}) {
   const S = this._begin(o);
   for (const id of S.order) {
@@ -176,12 +214,21 @@ export class Evaluator {
    else if (p.hit) this._hit(S, id, p.hit);
    else try {
     /* legacy.* nodes read the main-thread legacyHost (GT, noise, lakeH), which a worker does not have */
-    if (o.pool && p.def.cost === 'slow' && !p.def.id.startsWith('legacy.')) {
+    if (o.pool && !o.pool.broken && p.def.cost === 'slow' && !p.def.id.startsWith('legacy.')) {
      const t0 = performance.now();
-     const { out, used } = await o.pool.run(p.def.id, p.i, { seed: S.seed, nodeId: id, time: p.ctx.time, tile: S.tile, budgetLeft: S.budget.left });
-     S.budget.charge(used, id);
-     p.ctx.budget.used = used;
-     this._done(S, id, p, out, performance.now() - t0);
+     let w = null;
+     try {
+      w = await o.pool.run(p.def.id, p.i, { seed: S.seed, nodeId: id, time: p.ctx.time, tile: S.tile, budgetLeft: S.budget.left });
+     } catch (e) {
+      /* a worker that could not start or died (no Worker, a module that does not load there): this and every later node run on the main thread */
+      if (!/^worker error/.test(e && e.message)) throw e;
+      o.pool.broken = true;
+     }
+     if (w) {
+      S.budget.charge(w.used, id);
+      p.ctx.budget.used = w.used;
+      this._done(S, id, p, w.out, performance.now() - t0);
+     } else this._runSync(S, id, p);
     } else this._runSync(S, id, p);
    } catch (e) {
     this._fail(S, id, e);

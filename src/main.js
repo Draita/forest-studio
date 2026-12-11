@@ -1,5 +1,5 @@
 import { provide } from './home.js'; /* first, so the home screen is drawn before the engine's own top-level awaits start */
-import { cvs, lsArr, mk } from './lib/dom.js';
+import { cvs, mk } from './lib/dom.js';
 import { mount } from 'svelte';
 import { ui } from './ui/bridge.svelte.js';
 import Shots from './ui/Shots.svelte';
@@ -29,14 +29,13 @@ import {
  renderOutput,
  uniform as tUni
 } from 'three/tsl';
-import { diffuseColor as tDiff, normalWorld as tNW, max as tMax, dot as tDot, float as tFloat } from 'three/tsl';
+import { float as tFloat } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { lqPipe, LQE, LQT, LQA, LQB, LQD } from './live/pipe.js';
 import { FXT, ambT, fogDk } from './live/froxel.js';
 import { planarSet } from './live/planar.js';
 import { ddgi } from './live/gi.js';
 import { applySnowSparkle } from './live/sparkle.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { acceleratedRaycast, SAH } from 'three-mesh-bvh';
@@ -44,19 +43,19 @@ import { GenerateMeshBVHWorker } from 'https://cdn.jsdelivr.net/npm/three-mesh-b
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { PEOPLE, whoOf, loadPoses, poseLib, makeRig, applyPose, bakePose } from './gen/pose.js';
 import { poseDialog } from './ui/posedlg.js';
-import { GT, bakeGroundNormal, GT_TILE } from './gen/terrain.js';
+import { GT, GT_TILE } from './gen/terrain.js';
 import { WebGPUPathTracer } from 'gpt/webgpu/WebGPUPathTracer.js';
 import { PhysicalCamera } from 'gpt/objects/PhysicalCamera.js';
 import 'gpt/webgpu/shims/PhysicalCameraShim.js'; // ray generation with depth of field (not pulled in by the direct WebGPUPathTracer import)
 import { wgslTagFn, rayStruct } from 'three-mesh-bvh/webgpu';
 import GUI from 'lil-gui';
-import { createNoise2D, createNoise4D } from 'simplex-noise';
+import { createNoise2D } from 'simplex-noise';
 import { D2R, mul, sstep } from './lib/util.js';
-import { normTex, whiteBark, coverTex, AS } from './lib/tex.js';
+import { AS } from './lib/tex.js';
 import { LODK, lodV, lodGeo, cardLOD, woodLOD, blurMat, voxTree, VOXM } from './gen/lod.js';
-import { bld, grassGeo, moundGeo, propGeo, PROPS, propC, propMake } from './gen/props.js';
-import { floorRules } from './gen/floor.js';
-import { PRESETS, REAL, TWIG, needleTex, coneTex, treeGeo, treeCache, SCAN, SCANA, RY, HGT, scanBark, dryLeafTex } from './gen/trees.js';
+import { PROPS, propC, propMake } from './gen/props.js';
+import { scatterInto } from './gen/scatterInto.js';
+import { PRESETS, REAL, needleTex, coneTex, treeGeo, treeCache, scanBark, dryLeafTex } from './gen/trees.js';
 import { inspire } from './inspire.js';
 // u:people
 import { SCENES } from './scenes.js';
@@ -68,35 +67,32 @@ import { dng } from './lib/dng.js';
 import { init as nInit, DWM, lifeC, sceneTrees, wells, windG, lazyW, WJ, wellsIdle, wellPump, buildLife, lifeClear, lifeStands, lifeRows, lifeDone, setLifeSink, LIFE, NAT, wet, smooth, hashQ, lifeQ, natSync } from './nature.js';
 export { LIFE, NAT, wet, smooth, hashQ, lifeQ, natSync } from './nature.js';
 import { forest, forestTerrain } from './gen/forest.js';
-import { cardRime } from './gen/frost.js';
 import { init as initBrushes, initLake as initBrushesLake, BRUSHES0, startBrush, brushAt, strokeEnd, sculptStart, sculptEnd, gridNormals, sculptAt, ringAt, lkTintDraw } from './brushes.js';
 export { lkTintDraw, BRUSHES0 } from './brushes.js';
 import { buildBirds, BIRDS_P, SPECIES, loadCrow, flockAt } from './gen/birds.js';
 loadCrow().catch(() => {}); /* fetch + parse the baked crow at boot, so a flock placed later is not a still procedural stand-in until it arrives */
-import { WIND } from './gen/trees.js';
-import { loadBark } from './gen/barkrelief.js';
 import { twigTex, BARK, barkTex, loadBarkTextures } from './gen/barktex.js';
 export { BARK, barkTex };
 import { lodC } from './gen/lod.js';
-import { litterAtlas } from './gen/life.js';
 import { undo, commit, realism, resetHist, hovS, undoPane } from './history.js';
 import { FEATURES } from './features.js';
 import { bakeTreeWind, applySway, setWind, windTime } from './graph/sinks/windsway.js';
-import { WIND_DEFAULT } from './graph/lib/windfn.js';
 import { applyTown, clearTown, townPush, townStreetAt, specToBuilding } from './graph/sinks/city.js';
 import { runTown } from './graph/sinks/townRun.js';
 import { S, tameP, DEF, clampS, grainMin, OLIM, LIM, ART, SHUTTER, SHUTTERS } from './state.js';
 import { $, boot, fail, busy, paint } from './ui/boot.js';
 import { ecam, pcam, ctlE, ctlC, renderer, scene, objs, tcam, sky, sun, canvas, sL, sR, tc, ctlT, overlay, camProxy, camHelper } from './view.js';
-import { snDepth, setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, bumpN, Hg, Ht, N1, SC, scEnc } from './terrainField.js';
-import { waterMat, waterPT, buildShore, skirtMat, lkH, LK, startLake, lakeAt, lakeEnd } from './water.js';
+import { setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, Hg, Ht } from './terrainField.js';
+import { waterMat, waterPT, buildShore, skirtMat, lkH, startLake, lakeAt, lakeEnd } from './water.js';
 import { buildSnow, applyFog, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, AIR, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, snowMesh } from './fog.js';
 import { vigA, VIG, setDenoise, applyArt, compose, grainTick } from './film.js';
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
-import { rockMat, PM, propMesh, clothMat } from './gen/propmats.js';
+import { PM, propMesh, clothMat } from './gen/propmats.js';
 import { buildStreets } from './gen/streets.js';
 import { sceneHash } from './devhash.js';
 import { createWorld } from './graph/world.js';
+import { sched } from './graph/core/scheduler.js';
+import { spawnWorker } from './graph/core/spawn.js';
 import { groundEnv, plantEnv } from './features/groundEnv.js';
 import { lifeFloorPlaced } from './features/floor.js';
 import { trackMesh } from './features/tracks.js';
@@ -108,9 +104,9 @@ import { wireGraph } from './graph/ui/wire.js';
 import { makeBuildingSpec } from './graph/lib/buildingPipeline.js';
 import { buildingMesh } from './gen/buildings.js';
 import { STYLE_IDS } from './graph/nodes/building/styles/index.js';
-import { ROOF_TYPES } from './graph/nodes/building/roofs/index.js';
-import { SKPRE, SKSP, smooth as skSm } from './gen/sketchtree.js';
-import { tdCard, tdClose, tdForget, tdSp, tdG, tdP, tdBuild, tdPanel } from './ui/treeDraw.js';
+import './graph/nodes/building/roofs/index.js';
+import { SKSP, smooth as skSm } from './gen/sketchtree.js';
+import { tdCard, tdClose, tdForget, tdSp, tdG, tdBuild, tdPanel } from './ui/treeDraw.js';
 import { disposeTree } from './graph/sinks/tree.js';
 
 export const SKT = { pr: '', sp: 'Oak', gn: 1, fu: 1, tw: 1.3, snow: 0.5, seed: 7 };
@@ -341,6 +337,7 @@ export const world = createWorld({
  GT,
  createNoise2D,
  lakeH: lkH,
+ spawnWorker,
  /* host.ground / host.plantEnv: the scene env of the ground placement nodes and the plant fit (features/groundEnv.js) */
  ground: groundEnv,
  plantEnv,
@@ -550,41 +547,6 @@ function lodTick(t) {
  lodKey = k;
  lodAt = t;
  applyLOD(c);
-}
-// instance 8 variants of a prop at world points [x, z, scale], sunk slightly into the snow
-export function scatterInto(parent, type, color, snow, seed, pts) {
- const gr = type === 'dry grass',
-  V = gr ? 24 : 8,
-  G = [...Array(V)].map((_, i) => propGeo(type, seed + i * 31, snow, gr && i >= 18, color)),
-  M = G.map(() => []),
-  MG = gr && G.map((_, i) => (i < 18 ? moundGeo(mul(seed * 5 + i)) : null)),
-  r = mul(seed * 17 + 9),
-  inv = parent.matrixWorld.clone().invert(),
-  q = new THREE.Quaternion(),
-  Y = new THREE.Vector3(0, 1, 0),
-  X = new THREE.Vector3(1, 0, 0),
-  v = new THREE.Vector3();
- const thin = gr || type === 'reeds',
-  mat = new THREE[thin ? 'MeshPhysicalMaterial' : 'MeshStandardMaterial']({
-   vertexColors: true,
-   roughness: 0.95,
-   side: thin ? THREE.DoubleSide : THREE.FrontSide,
-   ...(type === 'rocks' && rockMat())
-  }),
-  smat = Object.assign(snowMat.clone(), { vertexColors: false }); // any prop geo may carry a snow shell (rocks, grass mounds, stick drifts)
- if (thin) mat.userData.thin = 0.12; // render only: faint thin-sheet transmission so backlit blades glow straw instead of going black (cardMats)
- pts.forEach(([x, z, sc, sk = 0.03], i) => {
-  v.set(x, Ht(x, z) - sk, z).applyMatrix4(inv);
-  q.setFromAxisAngle(Y, r() * 6.283).premultiply(new THREE.Quaternion().setFromAxisAngle(X, (r() - 0.5) * 0.25));
-  M[gr ? (r() < 0.25 ? 18 + ((r() * 6) | 0) : (r() * 18) | 0) : i % V].push(
-   new THREE.Matrix4().compose(v, q, new THREE.Vector3().setScalar(sc * (0.6 + r() * 0.8)))
-  );
- });
- G.forEach((g, i) => {
-  if (!M[i].length) return;
-  for (const [gg, mm] of [[g, mat], ...(MG?.[i] ? [[MG[i], smat]] : []), ...(g.userData.snow ? [[g.userData.snow, smat]] : [])])
-   lodInst(parent, gg, mm, M[i], gr || type === 'reeds');
- });
 }
 const GRAIN = (() => {
  const n = createNoise2D(mul(77)),
@@ -2036,8 +1998,7 @@ export const applySun = () => {
  world.sky('sun');
 };
 // Live preview: crude (0.4 scale, 12 spp, 3 bounces, 1 fog bounce) only while the view or scene is changing; still for 0.7 s, it switches to the full Render settings and keeps refining
-let liveHi = false,
- liveHT = 0;
+let liveHi = false;
 const lo = () => live() && !liveHi,
  fast = () => S.render.draft || lo(),
  maxS = () => (fast() && S.render.denoise ? Math.min(S.render.samples || 16, lo() ? 12 : 16) : S.render.samples); // draft / live preview: stop early (16 / 12) so the denoiser runs within seconds
@@ -2049,14 +2010,18 @@ const ptQ = () => {
  pt.maxSamples = maxS();
 };
 const liveQ = () => {
- clearTimeout(liveHT);
- liveHT = setTimeout(() => {
-  liveHi = true;
-  if (pt && live()) {
-   ptQ();
-   pt.reset();
-  }
- }, 700);
+ sched.request(
+  'tracer',
+  () => {
+   liveHi = true;
+   if (pt && live()) {
+    ptQ();
+    pt.reset();
+   }
+  },
+  'live',
+  700
+ );
  if (!liveHi) return;
  liveHi = false;
  ptQ();
@@ -2195,7 +2160,6 @@ function fitCam(q) {
 new ResizeObserver(layout).observe($('main'));
 
 // ---------- path tracer sync ----------
-let rebuildT = 0;
 // render only: cards get stochastic alpha (soft, film-like needle edges, no hard alphaTest cutout); needle cards also pass a little light (thin translucency)
 // the tracer's texture atlas reads every map's image: park maps still loading (or missing, image null) while rendering, restore them after
 const TEXK = ['map', 'normalMap', 'roughnessMap', 'aoMap', 'metalnessMap', 'emissiveMap', 'alphaMap', 'bumpMap', 'transmissionMap'];
@@ -2250,15 +2214,13 @@ const ptScene = () =>
 export function dirty(k) {
  wake = performance.now();
  if (pt && !traced() && lqOn() && k === 'scene') {
-  clearTimeout(rebuildT);
-  rebuildT = setTimeout(() => lqScene().catch(lqErr), 300);
+  sched.request('tracer', () => lqScene().catch(lqErr), 'rebuild');
   return;
  }
  if (!pt || !traced()) return;
  if (live()) liveQ();
  if (k === 'scene') {
-  clearTimeout(rebuildT);
-  rebuildT = setTimeout(() => ptScene().catch(e => console.warn('setScene', e)), 300);
+  sched.request('tracer', () => ptScene().catch(e => console.warn('setScene', e)), 'rebuild');
  } else
   ({
    cam: () => pt.updateCamera(),
@@ -2318,7 +2280,7 @@ function liveSync() {
   liveHi = false;
   applyRender();
   liveQ();
-  clearTimeout(rebuildT);
+  sched.cancel('rebuild');
   applyLOD(pcam);
   cardMats(true);
   if (S.fog.on) buildPockets();
@@ -2470,8 +2432,7 @@ function lqSync() {
  lqFog();
  if (on && S.render.lq.gi !== false) {
   ensurePT();
-  clearTimeout(rebuildT);
-  rebuildT = setTimeout(() => lqScene().catch(lqErr), 100);
+  sched.request('tracer', () => lqScene().catch(lqErr), 'rebuild', 100);
  }
  if (!on) lqGiOk = false;
  shadow0 ??= renderer.shadowMap.type;
@@ -2523,7 +2484,7 @@ async function setMode(m) {
   applyRender();
   rbarUI();
   $('hud').textContent = 'Building scene…';
-  clearTimeout(rebuildT);
+  sched.cancel('rebuild');
   applyLOD(pcam);
   cardMats(true);
    await ptScene().catch(e => {
@@ -2672,11 +2633,13 @@ SURF.forEach(el => {
  );
 });
 const camSettled = () => {
- if (lifeC && pcam.position.distanceTo(lifeC) > 15) lifeQ();
+ /* view-tier jobs run when the camera settles: the life layer follows the camera past 15 m */
+ if (lifeC && pcam.position.distanceTo(lifeC) > 15) sched.request('view', lifeQ, 'life.view');
  aimSun();
  if (S.cam.af) applyCam();
  if (S.snowfall.on) buildSnow();
  objs.traverse(o => o.userData.relight?.());
+ sched.camSettled();
 };
 ctlC.addEventListener('change', () => {
  dirty('cam');
@@ -3631,7 +3594,7 @@ function applyState(st, keepHist) {
  if (!st.u)
   st = { ...st, objs: st.objs.map(o => (o[0] === 'trees' ? [o[0], { ...o[1], scale: Math.min(2, (o[1].scale ?? 0.45) / 0.45) }, ...o.slice(2)] : o)) };
  GW?.load(st);
- for (const k in d) Object.assign(S[k], d[k], st.s?.[k] || {});
+ for (const k in d) k === 'graph' ? (S.graph = '') : Object.assign(S[k], d[k], st.s?.[k] || {});
  clampS(...Object.keys(d));
  const arr = x => (Array.isArray(x) ? structuredClone(x) : []);
  S.shots = arr(st.s?.shots);
@@ -3668,7 +3631,7 @@ function applyState(st, keepHist) {
 }
 const serialize = () => ({
  u: 2,
- s: structuredClone(S),
+ s: { ...structuredClone(S), graph: '' },
  graph: GW?.pack(),
  cam: [...pcam.position.toArray(), ...ctlC.target.toArray()].map((v, i) =>
   i % 3 === 1 ? v - H(i < 3 ? pcam.position.x : ctlC.target.x, i < 3 ? pcam.position.z : ctlC.target.z) : v
@@ -5800,7 +5763,7 @@ async function animRender({ samples, fmt }) {
    cancelled: () => animCancel,
    progress: (i, n, m) => (ui.tl = i < n || m ? { i, n, m } : null),
    async setFrame() {
-    clearTimeout(rebuildT);
+    sched.cancel('rebuild');
     if (anim.geo) {
      applyLOD(pcam);
      cardMats(true);
