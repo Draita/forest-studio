@@ -77,6 +77,7 @@ import { buildSnow, applyFog, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, 
 import { vigA, VIG, setDenoise, applyArt, compose, grainTick } from './film.js';
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
 import { rockMat, PM, propMesh, clothMat } from './gen/propmats.js';
+import { buildStreets } from './gen/streets.js';
 import { SKPRE, SKSP, smooth as skSm } from './gen/sketchtree.js';
 
 export const SKT = { pr: '', sp: 'Oak', gn: 1, fu: 1, tw: 1.3, snow: 0.5, seed: 7 };
@@ -1281,7 +1282,8 @@ export const KIND = {
  birds: { name: 'Birds', p: BIRDS_P },
  fence: { name: 'Fence', p: { style: 'wire fence', height: 1.2, spacing: 3, seed: 1, snow: 0.6 } },
  flight: { name: 'Flight path', p: { loop: false, id: '' } },
- trail: { name: 'Footprints', p: { length: 14, stride: 0.75, wander: 0.25, walkers: 1, seed: 1, color: '#c9d0d6', depth: 0.09, drag: 0.5, age: 0.15 } }
+ trail: { name: 'Footprints', p: { length: 14, stride: 0.75, wander: 0.25, walkers: 1, seed: 1, color: '#c9d0d6', depth: 0.09, drag: 0.5, age: 0.15 } },
+ streets: { name: 'Streets', p: { era: 'old', layout: 'cross', seed: 1, snow: 0.7, lamps: true, furniture: true, light: false, houses: false, density: 1 } }
 };
 // terrain UV at a world point (bilinear on the arc-length UV grid), so snow meshes laid on the ground tile exactly like it
 const uvAt = (x, z) => {
@@ -2144,6 +2146,36 @@ const builders = {
   scatterInto(o, p.type, p.color, p.snow, p.seed, pts);
  },
  // prints are stamped into a fine snow patch: a heel/toe dent with a pushed-up rim, plus a drag trench between steps
+ // street layer: planned ribbons, junctions, kerbs, snow ruts, banks, lamps and furniture (gen/streets.js); lit lamps = nearest 8 point lights (editor only, the tracer lights from the emissive bulbs)
+ streets(o, p) {
+  const ox = o.position.x,
+   oz = o.position.z,
+   R = buildStreets(p, { Ht: (x, z) => Ht(x + ox, z + oz), tCol: (x, z, h) => tCol(x + ox, z + oz, h) }),
+   G = { g: R.g, pv: { seed: p.seed, dust: p.snow * 0.5 } };
+  for (const k in R.g) {
+   const m = propMesh(G, k, !!p.light);
+   m.position.y = -o.position.y;
+   o.add(m);
+   R.g[k].dispose();
+  }
+  if (p.snow > 0.2) R.walks.slice(0, 3).forEach((w, i) => builders.trail(o, { ...KIND.trail.p, seed: p.seed * 7 + i, path: w.filter((_, j) => j % 3 === 0), depth: 0.05, age: 0.1 }));
+  if (p.light && R.lamps.length) {
+   const L = [...Array(Math.min(8, R.lamps.length))].map(() => o.add(Object.assign(new THREE.PointLight('#ffb070', 1.6, 0, 2), { userData: { lamp: 1 } })).children.at(-1));
+   o.userData.relight = () => {
+    const c = o.worldToLocal(pcam.position.clone());
+    R.lamps
+     .map(l => [l, (l.x - c.x) ** 2 + (l.z - c.z) ** 2 + (l.y - o.position.y - c.y) ** 2])
+     .sort((a, b) => a[1] - b[1])
+     .slice(0, L.length)
+     .forEach(([l], i) => {
+      L[i].position.set(l.x, l.y - o.position.y, l.z);
+      L[i].color.set(l.k === 'cool' ? '#f4f1e6' : '#ffb070');
+      L[i].intensity = l.k === 'cool' ? 8 : 1.6;
+     });
+   };
+   o.userData.relight();
+  } else o.userData.relight = null;
+ },
  trail(o, p) {
   const r = mul(p.seed * 31 + 3),
    P = [],
@@ -3611,6 +3643,7 @@ const camSettled = () => {
  aimSun();
  if (S.cam.af) applyCam();
  if (S.snowfall.on) buildSnow();
+ objs.traverse(o => o.userData.relight?.());
 };
 ctlC.addEventListener('change', () => {
  dirty('cam');
@@ -3635,7 +3668,7 @@ tc.addEventListener('objectChange', () => {
 });
 tc.addEventListener('mouseUp', () => {
  const o = tc.object === tpx ? sel : tc.object;
- if (['trees', 'trail', 'scatter', 'prop', 'fence', 'flight', 'birds'].includes(o?.userData.kind)) build(o);
+ if (['trees', 'trail', 'scatter', 'prop', 'fence', 'flight', 'birds', 'streets'].includes(o?.userData.kind)) build(o);
  if (o === pcam) camSettled();
  if (flyingBirds(o) && curTool === 'move') optsUI();
  commit();
@@ -3874,7 +3907,7 @@ function treePanel() {
  gs.controllersRecursive().slice(1).forEach(c => c.disable());
 }
 // Layers panel: newest on top, eye toggles visibility, double-click renames
-const ICON = { trees: '♣', person: '♟', group: '⚇', scatter: '⁂', trail: '∴', fence: '#', flight: '⤳', prop: '⌂', birds: '⌃', model: '◆', render: '◫' },
+const ICON = { trees: '♣', person: '♟', group: '⚇', scatter: '⁂', trail: '∴', fence: '#', flight: '⤳', prop: '⌂', birds: '⌃', streets: '▤', model: '◆', render: '◫' },
  EYE =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></svg>';
 export function outline(reveal = false) {
@@ -4196,6 +4229,17 @@ export function objPanel() {
    objGui.add(p, 'seed', 1, 999, 1).name('Seed');
    objGui.add(p, 'snow', 0, 1, 0.01).name('Snow cover');
    if (p.type === 'lamp post') objGui.add(Object.assign(p, { light: !!p.light }), 'light').name('Light on');
+  },
+  streets: () => {
+   objGui.add(p, 'era', ['old', 'modern', 'mixed']).name('Era');
+   objGui.add(p, 'layout', ['cross', 'lane', 'avenue']).name('Layout');
+   objGui.add(p, 'seed', 1, 999, 1).name('Seed');
+   objGui.add(p, 'snow', 0, 1, 0.01).name('Snow cover');
+   objGui.add(p, 'lamps').name('Lamps');
+   objGui.add(p, 'light').name('Lamps lit');
+   objGui.add(p, 'furniture').name('Furniture');
+   objGui.add(p, 'density', 0.2, 3, 0.05).name('Furniture density');
+   objGui.add(p, 'houses').name('Demo houses');
   },
   birds: () => {
    const o = sel;
@@ -6008,6 +6052,8 @@ export const BRUSHES0 = [
  { name: 'Wire fence', kind: 'place', obj: 'prop', p: { type: 'wire fence' } },
  { name: 'Signpost', kind: 'place', obj: 'prop', p: { type: 'signpost' } },
  { name: 'Lamp post', kind: 'place', obj: 'prop', p: { type: 'lamp post' } },
+ { name: 'Old town streets', kind: 'place', obj: 'streets', p: { era: 'old' } },
+ { name: 'Modern streets', kind: 'place', obj: 'streets', p: { era: 'modern' } },
  { name: 'Hunting hut', kind: 'place', obj: 'prop', p: { type: 'hunting hut' } },
  { name: 'Sled', kind: 'place', obj: 'prop', p: { type: 'sled' } },
  { name: 'Boulder', kind: 'place', obj: 'prop', p: { type: 'boulder' } },

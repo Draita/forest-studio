@@ -1,0 +1,204 @@
+﻿/*
+ * streetPlace.js - pure placement rules for street lights and furniture (used by the city.streetFurniture node).
+ * Output: [{ type, x, z, rot, scale, v }]; rot = yaw (rad) so the prop's +z faces `rot` direction (facing the street), v = variant seed 0..1.
+ * y is left to the sink (rendered ground Ht). Rules after three.js r187 CityGenerator.buildFurniture / StreetlightGenerator / BenchGenerator (MIT): lamps along the
+ * block edge on alternating sides, benches and bins sparse along the sidewalk, never on another carriageway. Old-town rules from doc city-generator.md 4b:
+ * lamps every 25-35 m alternating on main streets, always at crossings, kept 0.6 m off walls and 2 m from doors; wall lanterns and hanging lamps in lanes < 5 m.
+ */
+import { polyLen, nearestOn, insideOther, junctionPoly } from './streetPlan.js';
+
+const along = (pts, s) => {
+ let a = 0;
+ for (let i = 1; i < pts.length; i++) {
+  const L = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+  if (a + L >= s || i === pts.length - 1) {
+   const t = L > 1e-9 ? Math.min(1, Math.max(0, (s - a) / L)) : 0;
+   const tx = L > 1e-9 ? (pts[i][0] - pts[i - 1][0]) / L : 1;
+   const tz = L > 1e-9 ? (pts[i][1] - pts[i - 1][1]) / L : 0;
+   return { x: pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, z: pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t, tx, tz };
+  }
+  a += L;
+ }
+ return { x: pts[0][0], z: pts[0][1], tx: 1, tz: 0 };
+};
+/* distance from (x, z) along unit direction (dx, dz) to the nearest wall segment [x1, z1, x2, z2], or Infinity */
+const ray = (walls, x, z, dx, dz, max) => {
+ let best = Infinity;
+ for (const w of walls) {
+  const ex = w[2] - w[0];
+  const ez = w[3] - w[1];
+  const den = dx * ez - dz * ex;
+  if (Math.abs(den) < 1e-9) continue;
+  const t = ((w[0] - x) * ez - (w[1] - z) * ex) / den;
+  const u = ((w[0] - x) * dz - (w[1] - z) * dx) / den;
+  if (t > 0 && t < best && t < max && u >= 0 && u <= 1) best = t;
+ }
+ return best;
+};
+export function placeFurniture(specs, junctions, { lamps = true, furniture = true, lampSpacing = 30, density = 1, walls = [], anchors = [] } = {}, rng) {
+ const out = [];
+ const add = (type, x, z, rot = 0, scale = 1) => out.push({ type, x, z, rot, scale, v: rng() });
+ /* prop at distance off from the centreline on side (+1 = left normal (-tz, tx)); yaw faces the carriageway */
+ const sideAt = (p, off, side) => {
+  const nx = -p.tz * side;
+  const nz = p.tx * side;
+  return { x: p.x + nx * off, z: p.z + nz * off, yaw: Math.atan2(-nx, -nz) };
+ };
+ const nearJunction = (x, z, k = 1) => junctions.some(j => Math.hypot(j.x - x, j.z - z) < j.R * k);
+ const free = (i, x, z) => !insideOther(specs, i, x, z, 0.1) && !nearJunction(x, z, 0.95);
+ specs.forEach((s, i) => {
+  const L = polyLen(s.pts);
+  const hw = s.width / 2;
+  const old = s.era === 'old';
+  const edge = old ? hw + 0.55 : hw + 0.18 + (s.sidewalk ? s.sidewalk * 0.5 : 0.7);
+  const lampSide = k => (k % 2 ? 1 : -1);
+  if (lamps && (s.cls === 'main' || s.cls === 'lane') && L > 6) {
+   const narrow = old && s.width < 5;
+   const sp = lampSpacing * (narrow ? 1.25 : 1);
+   let k = 0;
+   for (let d = sp * (0.4 + 0.2 * rng()); d < L - 3; d += sp * (0.85 + 0.3 * rng()), k++) {
+    const p = along(s.pts, d);
+    const q = sideAt(p, edge, lampSide(k));
+    if (!free(i, q.x, q.z)) continue;
+    add(old ? 'lantern-post' : 'led-pole', q.x, q.z, q.yaw);
+   }
+  }
+  if (lamps && old && s.cls === 'lane' && L > 8) {
+   /* hanging lamps across the narrow lanes: wire anchored on the walls when known, else on the lane's own edges */
+   const gap = 26;
+   for (let d = gap * 0.5; d < L - 4; d += gap) {
+    const p = along(s.pts, d);
+    if (nearJunction(p.x, p.z, 1.1)) continue;
+    let d1 = ray(walls, p.x, p.z, -p.tz, p.tx, hw + 2.5);
+    let d2 = ray(walls, p.x, p.z, p.tz, -p.tx, hw + 2.5);
+    if (!Number.isFinite(d1)) d1 = hw;
+    if (!Number.isFinite(d2)) d2 = hw;
+    add('hanging-lamp', p.x + (-p.tz * (d1 - d2)) / 2, p.z + (p.tx * (d1 - d2)) / 2, Math.atan2(-p.tx, -p.tz), d1 + d2);
+   }
+  }
+  if (lamps && old && walls.length && s.width < 5) {
+   let last = -99;
+   for (let d = 3; d < L - 3; d += 4) {
+    const p = along(s.pts, d);
+    for (const side of [1, -1]) {
+     const dd = ray(walls, p.x, p.z, -p.tz * side, p.tx * side, hw + 1.5);
+     if (!Number.isFinite(dd) || d - last < 11 + rng() * 5) continue;
+     const nx = -p.tz * side;
+     const nz = p.tx * side;
+     const x = p.x + nx * (dd - 0.05);
+     const z = p.z + nz * (dd - 0.05);
+     if (nearJunction(x, z, 1.0)) continue;
+     add('wall-lantern', x, z, Math.atan2(-nx, -nz));
+     last = d;
+    }
+   }
+  }
+  if (!furniture) return;
+  const dens = density;
+  if (s.cls === 'plaza') {
+   const mid = along(s.pts, L / 2);
+   add(old ? 'fountain' : 'plaza-lamp', mid.x, mid.z, 0);
+   for (let a = 0; a < 6; a++) {
+    const th = (a / 6) * Math.PI * 2 + 0.3;
+    add('bollard', mid.x + Math.cos(th) * 4.2, mid.z + Math.sin(th) * 4.2, th);
+   }
+   for (const side of [1, -1]) {
+    const q = sideAt(along(s.pts, L * 0.5), hw - 1.4, side);
+    if (side > 0) add(old ? 'stall' : 'bench-modern', q.x, q.z, q.yaw);
+   }
+   const q1 = sideAt(along(s.pts, L * 0.3), hw - 1.2, -1);
+   add(old ? 'bench' : 'bench-modern', q1.x, q1.z, q1.yaw);
+   return;
+  }
+  if (s.cls === 'court' || s.cls === 'plaza') return;
+  const bench = old ? 'bench' : 'bench-modern';
+  const every = (step, jit, f) => {
+   let k = 0;
+   for (let d = step * (0.3 + 0.4 * rng()); d < L - 2; d += step * (1 + jit * (rng() - 0.5)), k++) f(along(s.pts, d), k);
+  };
+  if (s.cls === 'main') {
+   every(52 / dens, 0.5, (p, k) => {
+    const q = sideAt(p, edge + 0.1, lampSide(k + 1));
+    if (free(i, q.x, q.z) && rng() < 0.7) add(bench, q.x, q.z, q.yaw);
+   });
+  }
+  if (old) {
+   /* barrels and crates by the doors (walls) or stacked at lane edges, a handcart now and then, a woodpile against a wall */
+   every(34 / dens, 0.8, (p, k) => {
+    const side = lampSide(k);
+    const dw = walls.length ? ray(walls, p.x, p.z, -p.tz * side, p.tx * side, hw + 1.5) : Infinity;
+    const off = Number.isFinite(dw) ? dw - 0.45 : hw - 0.3;
+    const q = sideAt(p, off, side);
+    if (!free(i, q.x, q.z)) return;
+    const r = rng();
+    add(r < 0.35 ? 'barrel' : r < 0.6 ? 'crate' : r < 0.8 ? 'woodpile' : r < 0.92 ? 'handcart' : 'sled', q.x, q.z, q.yaw + (rng() - 0.5) * 0.5);
+   });
+  } else {
+   every(40 / dens, 0.5, (p, k) => {
+    const q = sideAt(p, edge + 0.3, lampSide(k));
+    if (free(i, q.x, q.z)) add('bin', q.x, q.z, q.yaw);
+   });
+   every(85 / dens, 0.4, (p, k) => {
+    const q = sideAt(p, edge + 0.2, lampSide(k + 1));
+    if (free(i, q.x, q.z)) add('hydrant', q.x, q.z, q.yaw);
+   });
+   every(70 / dens, 0.6, (p, k) => {
+    const q = sideAt(p, edge - 0.3, lampSide(k));
+    if (free(i, q.x, q.z) && rng() < 0.6) add('bike-rack', q.x, q.z, q.yaw + Math.PI / 2);
+   });
+   every(13 / dens, 0.9, (p, k) => {
+    if (rng() > 0.3) return;
+    const side = lampSide(k + (rng() < 0.5 ? 1 : 0));
+    const q = sideAt(p, hw - 1.15, side);
+    if (free(i, q.x, q.z)) add('car', q.x, q.z, Math.atan2(p.tx, p.tz) + (side > 0 ? 0 : Math.PI), 0.9 + rng() * 0.2);
+   });
+   every(46 / dens, 0.5, (p, k) => {
+    const q = sideAt(p, 0.9 * lampSide(k), 1);
+    if (free(i, q.x, q.z)) add('manhole', q.x, q.z, 0);
+   });
+   if (s.cls === 'main' && L > 40) {
+    const p = along(s.pts, L * 0.42);
+    const q = sideAt(p, edge + 0.25, 1);
+    if (free(i, q.x, q.z)) add('bus-shelter', q.x, q.z, q.yaw);
+   }
+  }
+ });
+ /* crossings: a lamp or signal at the corners, signs and bollards at the entrances */
+ for (const j of junctions) {
+  const ring = junctionPoly(j);
+  const modernJ = j.arms.some(a => specs[a.spec].era !== 'old');
+  const mainJ = j.arms.some(a => specs[a.spec].cls === 'main');
+  ring.forEach((c, k) => {
+   const dx = c[0] - j.x;
+   const dz = c[1] - j.z;
+   const l = Math.hypot(dx, dz) || 1;
+   const push = modernJ ? 1.3 : 0.7;
+   const x = c[0] + (dx / l) * push;
+   const z = c[1] + (dz / l) * push;
+   const yaw = Math.atan2(-dx, -dz);
+   if (specs.some((q, n) => nearestOn(q.pts, x, z).d < q.width / 2 - 0.1 && n >= 0)) return;
+   if (!modernJ) {
+    if (lamps && k % 2 === 0) add('lantern-post', x, z, yaw);
+    else if (furniture && rng() < 0.4) add('bollard', x, z, yaw);
+   } else if (k % 2 === 0 && mainJ) {
+    if (lamps) add('traffic-light', x, z, yaw);
+   } else if (k % 2 === 1) {
+    if (lamps) add('led-pole', x, z, yaw);
+    if (furniture) add('street-sign', x + (dz / l) * 0.8, z - (dx / l) * 0.8, yaw);
+   }
+  });
+  if (furniture && modernJ) add('manhole', j.x + 0.7, j.z - 0.5, 0);
+  if (furniture && !modernJ && j.arms.length >= 3) add('signpost', ring[0][0] + (ring[0][0] - j.x) * 0.06, ring[0][1] + (ring[0][1] - j.z) * 0.06, 0.4);
+ }
+ /* anchors from a town graph: gates and the church door get bollards and lanterns, the market gets a fountain (unless a plaza street made one) */
+ for (const a of anchors) {
+  if (a.type === 'gate' || a.type === 'church') {
+   if (lamps) add('lantern-post', a.x + 1.6, a.z, 0);
+   if (furniture) {
+    add('bollard', a.x - 1.2, a.z + 0.8, 0);
+    add('bollard', a.x - 1.2, a.z - 0.8, 0);
+   }
+  } else if (a.type === 'market' && furniture && !out.some(o => o.type === 'fountain' && Math.hypot(o.x - a.x, o.z - a.z) < 12)) add('fountain', a.x, a.z, 0);
+ }
+ return out;
+}
