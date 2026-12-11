@@ -76,7 +76,7 @@ function fineWorld({ terrain, sky, sun, fog, snow, node, link, exposed }) {
 
 export function buildWorld(oldS = {}, opts = {}) {
  const D = WORLD_DEFAULTS;
- const sec = k => ({ ...D[k], ...(oldS[k] || {}) });
+ const sec = k => ({ ...D[k], ...Object.fromEntries(Object.entries(oldS[k] || {}).filter(([, v]) => v !== undefined)) });
  const terrain = sec('terrain');
  const sky = sec('sky');
  const sun = sec('sun');
@@ -120,7 +120,7 @@ export function buildWorld(oldS = {}, opts = {}) {
  const tnode = (id, p, x, y, extra = {}) => {
   const ez = EZ.test(p.preset);
   const keys = Object.keys(D.trees);
-  node(id, ez ? 'legacy.ezTree' : 'legacy.tree', { ...pickKeys(p, keys), ...extra }, x, y);
+  node(id, ez ? 'legacy.ezTree' : 'legacy.tree', { ...pickKeys(p, keys), ...(Object.keys(extra).length ? pickKeys(p, Object.keys(p).filter(k => !keys.includes(k) && k !== 'pts' && k !== 'sk')) : {}), ...extra }, x, y);
   return keys;
  };
  /* the template tree is the default world's one tree; a scene with its own objects has none */
@@ -130,7 +130,7 @@ export function buildWorld(oldS = {}, opts = {}) {
   if (kind !== 'trees') continue;
   n++;
   /* frozen positions and a drawn skeleton ride in the `data` asset param (JSON), the object's position and heading in x / z / rot */
-  const data = { ref: '', params: JSON.parse(JSON.stringify({ ...(p.pts && { pts: p.pts }), ...(p.sk && { sk: p.sk }) })) };
+  const data = { ref: '', params: JSON.parse(JSON.stringify({ ...(p.pts && { pts: ArrayBuffer.isView(p.pts) ? Array.from(p.pts) : p.pts }), ...(p.sk && { sk: p.sk }) })) };
   tnode('layer' + n, { ...tp, ...p }, 780, 260 + 200 * n, { x: pos?.[0] ?? 0, z: pos?.[2] ?? 0, rot: ((rot || 0) * 180) / Math.PI, data });
  }
 

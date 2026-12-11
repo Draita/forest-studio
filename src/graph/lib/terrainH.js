@@ -13,7 +13,8 @@ export const N1 = 301;
 export function decodeSculpt(t) {
  const SC = new Float32Array(N1 * N1);
  if (!t) return SC;
- const q = new Int16Array(Uint8Array.from(atob(t), c => c.charCodeAt(0)).buffer);
+ const b = Uint8Array.from(atob(t), c => c.charCodeAt(0));
+ const q = new Int16Array(b.buffer, 0, b.length >> 1);
  q.forEach((v, i) => (SC[i] = v / 100));
  return SC;
 }

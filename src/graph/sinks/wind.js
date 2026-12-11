@@ -18,7 +18,7 @@ import { pick, windK } from '../lib/legacy.js';
 /* wet snow stuck to the windward side of trunks and limbs, rime on the windward sprays, baked from a pristine copy of the vertex colours (raster and path tracer alike) */
 export function windCol(g, kind, k, ST, R = 0) {
  const c = g?.attributes.color;
- const kk = k + '|' + R;
+ const kk = k + '|' + R + '|' + ST;
  if (!c || g.userData.wk === kk) return;
  const c0 = (g.userData.c0 ??= c.array.slice());
  const P = g.attributes.position;
@@ -71,12 +71,14 @@ export function windG(G, bc, sn, plaster) {
 }
 
 let last = '';
+let seen = false;
 export function apply(outputs, ctx) {
  const n = pick(outputs, ctx.graph, 'legacy.windPlaster')[0];
  if (!n) return;
  const p = n.out.plaster;
  const k = hashAny(p);
- const first = last === '';
+ const first = !seen;
+ seen = true;
  if (k === last) return;
  last = k;
  if (first) return; /* the first apply only records: the layers bake with windG while they are built */
