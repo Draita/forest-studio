@@ -77,6 +77,10 @@ import { buildSnow, applyFog, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, 
 import { vigA, VIG, setDenoise, applyArt, compose, grainTick } from './film.js';
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
 import { rockMat, PM, propMesh, clothMat } from './gen/propmats.js';
+import { makeBuildingSpec } from './graph/lib/buildingPipeline.js';
+import { buildingMesh } from './gen/buildings.js';
+import { STYLE_IDS } from './graph/nodes/building/styles/index.js';
+import { ROOF_TYPES } from './graph/nodes/building/roofs/index.js';
 import { SKPRE, SKSP, smooth as skSm } from './gen/sketchtree.js';
 
 export const SKT = { pr: '', sp: 'Oak', gn: 1, fu: 1, tw: 1.3, snow: 0.5, seed: 7 };
@@ -1277,6 +1281,7 @@ export const KIND = {
  person: { name: 'Person', p: { who: 'woman', pose: 'stand', mirror: false, tone: 0 } },
  group: { name: 'People', p: { variant: 'Mother and child', scale: 1, tone: 0 } },
  scatter: { name: 'Scatter', p: { type: 'dry grass', count: 300, width: 20, depth: 10, seed: 1, scale: 1, snow: 0.6, color: '#7a6c55' } },
+ building: { name: 'Building', p: { style: 'plasterTown', seed: 1, shape: 'auto', w: 0, d: 0, floors: 0, roof: 'auto', pitch: 0, overhang: -1, party: 0, snow: 0.6 } },
  prop: { name: 'Prop', p: { type: 'fallen log', seed: 1, scale: 1, snow: 0.6 } },
  birds: { name: 'Birds', p: BIRDS_P },
  fence: { name: 'Fence', p: { style: 'wire fence', height: 1.2, spacing: 3, seed: 1, snow: 0.6 } },
@@ -2099,6 +2104,51 @@ const builders = {
     .children.at(-1)
     .position.set(G.lt[0] * p.scale, G.lt[1] * p.scale + y, G.lt[2] * p.scale);
  },
+ building(o, p) {
+  /* a BuildingSpec built on the terrain under the object (plinth absorbs the slope); geometry is local, y = 0 at spec.base. Same snow handling as props (rsnow follows the terrain's snow) */
+  const s = o.scale.x,
+   c = Math.cos(o.rotation.y),
+   n = Math.sin(o.rotation.y),
+   ground = { sample: (x, z) => Ht(o.position.x + x * c * s + z * n * s, o.position.z - x * n * s + z * c * s) };
+  const key = JSON.stringify([p, Math.round(Ht(o.position.x, o.position.z) * 20), Math.round(o.rotation.y * 100), s]);
+  let G = o.userData.bc?.key === key ? o.userData.bc.G : null;
+  if (!G) {
+   const spec = makeBuildingSpec({ ...p, x: 0, z: 0, rot: 0 }, ground);
+   G = Object.assign(buildingMesh(spec, p.snow), { spec });
+   o.userData.bc = { key, G };
+  }
+  const snowFit = (m, o) => {
+   o.updateWorldMatrix(true, false);
+   m.updateMatrix();
+   const g = m.geometry,
+    P = g.attributes.position,
+    N = g.attributes.normal,
+    M = o.matrixWorld.clone().multiply(m.matrix),
+    q = o.getWorldQuaternion(new THREE.Quaternion()).invert(),
+    v = new THREE.Vector3(),
+    w = new THREE.Vector3(),
+    U = new Float32Array(P.count * 2),
+    C = new Float32Array(P.count * 3);
+   for (let i = 0; i < P.count; i++) {
+    v.fromBufferAttribute(P, i).applyMatrix4(M);
+    const h = Ht(v.x, v.z),
+     t = sstep(0, 0.05, v.y - h);
+    w.set(Ht(v.x - 1.5, v.z) - Ht(v.x + 1.5, v.z), 3, Ht(v.x, v.z - 1.5) - Ht(v.x, v.z + 1.5)).normalize().applyQuaternion(q);
+    N.setXYZ(i, ...w.multiplyScalar(1 - t).addScaledVector(new THREE.Vector3().fromBufferAttribute(N, i), t).normalize().toArray());
+    U.set([0.5 + v.x / 900, 0.5 - v.z / 900], i * 2);
+    C.set(tCol(v.x, v.z, h), i * 3);
+   }
+   g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
+   g.setAttribute('color', new THREE.BufferAttribute(C, 3));
+  };
+  const y = (G.spec.base - o.position.y) / s;
+  for (const k in G.g) {
+   const m = propMesh(G, k, false);
+   m.position.y = y;
+   if (k === 'rsnow') snowFit(m, o);
+   o.add(m);
+  }
+ },
  // a drawn fence: posts every p.spacing m along the path, feet on the rendered snow; the parts come from the fence props (props.js fenceRun)
  fence(o, p) {
   if (!(p.path?.length > 1)) return;
@@ -2834,7 +2884,7 @@ function buildLife() {
    }
   });
   for (const o of objs.children)
-   if (['prop', 'person', 'group', 'model'].includes(o.userData.kind)) {
+   if (['prop', 'building', 'person', 'group', 'model'].includes(o.userData.kind)) {
     const b = new THREE.Box3().setFromObject(o),
      s = b.getSize(new THREE.Vector3()),
      m = b.getCenter(new THREE.Vector3());
@@ -3635,7 +3685,7 @@ tc.addEventListener('objectChange', () => {
 });
 tc.addEventListener('mouseUp', () => {
  const o = tc.object === tpx ? sel : tc.object;
- if (['trees', 'trail', 'scatter', 'prop', 'fence', 'flight', 'birds'].includes(o?.userData.kind)) build(o);
+ if (['trees', 'trail', 'scatter', 'prop', 'building', 'fence', 'flight', 'birds'].includes(o?.userData.kind)) build(o);
  if (o === pcam) camSettled();
  if (flyingBirds(o) && curTool === 'move') optsUI();
  commit();
@@ -3874,7 +3924,7 @@ function treePanel() {
  gs.controllersRecursive().slice(1).forEach(c => c.disable());
 }
 // Layers panel: newest on top, eye toggles visibility, double-click renames
-const ICON = { trees: '♣', person: '♟', group: '⚇', scatter: '⁂', trail: '∴', fence: '#', flight: '⤳', prop: '⌂', birds: '⌃', model: '◆', render: '◫' },
+const ICON = { trees: '♣', person: '♟', group: '⚇', scatter: '⁂', trail: '∴', fence: '#', flight: '⤳', prop: '⌂', building: '⌂', birds: '⌃', model: '◆', render: '◫' },
  EYE =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></svg>';
 export function outline(reveal = false) {
@@ -4197,6 +4247,16 @@ export function objPanel() {
    objGui.add(p, 'snow', 0, 1, 0.01).name('Snow cover');
    if (p.type === 'lamp post') objGui.add(Object.assign(p, { light: !!p.light }), 'light').name('Light on');
   },
+  building: () => {
+   const rb = () => setTimeout(objPanel);
+   objGui.add(p, 'style', STYLE_IDS).name('Style').onFinishChange(rb);
+   objGui.add(p, 'shape', ['auto', 'rect', 'L', 'T', 'U']).name('Footprint');
+   objGui.add(p, 'floors', 0, 5, 1).name('Floors (0 = style)');
+   objGui.add(p, 'roof', ['auto', ...ROOF_TYPES]).name('Roof');
+   objGui.add(p, 'seed', 1, 999, 1).name('Seed');
+   objGui.add(p, 'snow', 0, 1, 0.01).name('Snow cover');
+   objGui.add(p, 'party', 0, 15, 1).name('Party walls (mask)');
+  },
   birds: () => {
    const o = sel;
    objGui.add({ kind: p.kind }, 'kind', ['perched', 'flying']).name('Kind').onFinishChange(kind => {
@@ -4253,7 +4313,7 @@ export function objPanel() {
  f[sel.userData.kind]();
  if (isBL(sel) && sel.userData.p.pts)
   objGui.add({ s: () => newBR(brushFrom(sel), "Save this layer's look as brush preset") }, 's').name('Save as brush preset…');
- else if (['trees', 'scatter', 'person', 'prop'].includes(sel.userData.kind))
+ else if (['trees', 'scatter', 'person', 'prop', 'building'].includes(sel.userData.kind))
   objGui
    .add(
     {
@@ -6008,6 +6068,9 @@ export const BRUSHES0 = [
  { name: 'Wire fence', kind: 'place', obj: 'prop', p: { type: 'wire fence' } },
  { name: 'Signpost', kind: 'place', obj: 'prop', p: { type: 'signpost' } },
  { name: 'Lamp post', kind: 'place', obj: 'prop', p: { type: 'lamp post' } },
+ { name: 'Old house', kind: 'place', obj: 'building', p: { style: 'plasterTown' } },
+ { name: 'Half-timber', kind: 'place', obj: 'building', p: { style: 'halfTimber' } },
+ { name: 'Church', kind: 'place', obj: 'building', p: { style: 'church' } },
  { name: 'Hunting hut', kind: 'place', obj: 'prop', p: { type: 'hunting hut' } },
  { name: 'Sled', kind: 'place', obj: 'prop', p: { type: 'sled' } },
  { name: 'Boulder', kind: 'place', obj: 'prop', p: { type: 'boulder' } },
@@ -6052,7 +6115,7 @@ export let BRUSHES = [
    .map(b => (b.kind === 'trees' && !b.u ? { ...b, scale: Math.min(2, b.scale / 0.45), u: 1 } : b))
  ],
  curTool = 'move';
-export const PLK = ['trees', 'scatter', 'person', 'prop', 'birds'],
+export const PLK = ['trees', 'scatter', 'person', 'prop', 'building', 'birds'],
  painted = o => isBL(o) && !!o.userData.p.pts && !o.userData.p.sk,
  placed = o => PLK.includes(o?.userData?.kind) && !o.userData.p.pts,
  applyMode = () => curTool === 'move' && placed(sel);

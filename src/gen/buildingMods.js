@@ -1,0 +1,135 @@
+/*
+ * buildingMods - geometry for the BuildingSpec modules: windows (sash / arched / hatch), doors, shutters, timber posts and braces, signs, dormers, chimneys,
+ * and basic versions of the modern modules (ribbon window, curtain grid, balcony, canopy, rooftop units). Every function draws into a BGeo `B`
+ * in a wall frame f (local x along the wall, y world up, z out of the wall); `pal` is the building palette { frame, trim, glass, ... } in sRGB.
+ */
+import { toW, frameOf } from './bgeo.js';
+
+const GLASS = [0.1, 0.13, 0.16];
+const DARK = [0.16, 0.1, 0.06];
+
+export function window_(B, m, f, pal, lit) {
+ const { w, h, y } = m;
+ const fr = 0.06;
+ const g = lit ? [0.9, 0.7, 0.4] : GLASS;
+ const c = y + h / 2;
+ /* pane, a hair proud of the wall; arched windows get a semicircular head */
+ if (m.var === 'arched' && h > w * 1.3) {
+  const r = w / 2;
+  const yb = y + h - r;
+  const pts = [[-r, y], [r, y], [r, yb]];
+  for (let i = 1; i < 8; i++) pts.push([Math.cos(Math.PI * i / 8) * r, yb + Math.sin(Math.PI * i / 8) * r]);
+  pts.push([-r, yb]);
+  B.poly('wglass', pts.map(p => toW(f, p[0], p[1], 0.015)), f.n, g, { concave: true });
+  B.box(pal.fk, f, 0, y + (h - r) / 2, 0.04, fr, h - r, 0.06, pal.frame);
+  B.box(pal.fk, f, -r, y + (h - r) / 2, 0.04, fr, h - r, 0.08, pal.frame);
+  B.box(pal.fk, f, r, y + (h - r) / 2, 0.04, fr, h - r, 0.08, pal.frame);
+  B.box(pal.fk, f, 0, yb, 0.04, w, fr, 0.06, pal.frame);
+  B.box(pal.fk, f, 0, y, 0.06, w + 0.2, 0.07, 0.14, pal.trim);
+  return;
+ }
+ B.quad('wglass', toW(f, -w / 2, y, 0.015), toW(f, w / 2, y, 0.015), toW(f, w / 2, y + h, 0.015), toW(f, -w / 2, y + h, 0.015), f.n, g);
+ B.box(pal.fk, f, -w / 2, c, 0.04, fr, h, 0.07, pal.frame);
+ B.box(pal.fk, f, w / 2, c, 0.04, fr, h, 0.07, pal.frame);
+ B.box(pal.fk, f, 0, y + h, 0.04, w + fr, fr, 0.07, pal.frame);
+ B.box(pal.fk, f, 0, y, 0.04, w + fr, fr, 0.07, pal.frame);
+ if (m.var !== 'hatch') {
+  B.box(pal.fk, f, 0, c, 0.04, 0.035, h, 0.05, pal.frame);
+  B.box(pal.fk, f, 0, c + h * 0.12, 0.04, w, 0.035, 0.05, pal.frame);
+  B.box(pal.fk, f, 0, y - 0.04, 0.08, w + 0.18, 0.06, 0.16, pal.trim);
+ }
+}
+
+export function door_(B, m, f, pal) {
+ const { w, h, y } = m;
+ const col = m.var === 'barn' ? pal.wall : DARK;
+ B.box(pal.fk, f, 0, y + h / 2, 0.025, w, h, 0.05, col);
+ if (m.var === 'arched') B.quad(pal.fk, toW(f, -w / 2, y + h, 0.03), toW(f, w / 2, y + h, 0.03), toW(f, 0, y + h + w * 0.35, 0.03), toW(f, 0, y + h + w * 0.35, 0.03), f.n, col);
+ B.box(pal.fk, f, -w / 2 - 0.07, y + h / 2, 0.05, 0.14, h + 0.1, 0.1, pal.frame);
+ B.box(pal.fk, f, w / 2 + 0.07, y + h / 2, 0.05, 0.14, h + 0.1, 0.1, pal.frame);
+ B.box(pal.fk, f, 0, y + h + 0.07, 0.05, w + 0.28, 0.14, 0.1, pal.frame);
+ /* step */
+ B.box('stone', f, 0, y - 0.09, 0.3, w + 0.5, 0.18, 0.6, pal.base);
+ if (m.var === 'barn') B.box(pal.fk, f, 0, y + h / 2, 0.06, 0.06, h, 0.04, pal.frame);
+}
+
+export function shutter_(B, m, f, pal) {
+ const sw = m.w / 2 - 0.02;
+ for (const s of [-1, 1]) B.box(pal.fk, f, s * (m.w / 2 + sw / 2 + 0.05), m.y + m.h / 2, 0.03, sw, m.h, 0.04, pal.shutter);
+}
+
+export function post_(B, m, f, pal) {
+ B.box(pal.fk, f, 0, m.y + m.h / 2, 0.035, m.w, m.h, 0.07, pal.timber);
+}
+
+/* diagonal brace across a panel: a thin slab rotated in the wall plane (4-point polygon, 0.1 m wide) */
+export function brace_(B, m, f, pal) {
+ const w = Math.max(0.2, m.w);
+ const d = m.var === 'a' ? 1 : -1;
+ const x0 = -d * w / 2;
+ const x1 = d * w / 2;
+ const y0 = m.y + 0.1;
+ const y1 = m.y + m.h - 0.1;
+ const t = 0.05;
+ const o = toW(f, 0, 0, 0.04);
+ B.poly(pal.fk, [toW(f, x0 - t, y0, 0.04), toW(f, x0 + t, y0, 0.04), toW(f, x1 + t, y1, 0.04), toW(f, x1 - t, y1, 0.04)], f.n, pal.timber);
+ void o;
+}
+
+export function sign_(B, m, f, pal) {
+ B.box(pal.fk, f, 0, m.y + m.h + 0.05, 0.5, 0.05, 0.05, 1.0, DARK);
+ B.box(pal.fk, f, 0, m.y + m.h / 2, 0.85, 0.04, m.h, m.w * 0.8, [0.55, 0.38, 0.2]);
+}
+
+/* gabled dormer: box + two roof slopes; local z is its facing direction, `pos` is the roof point under its front face */
+export function dormer_(B, m, pal, snow, SN) {
+ const fx = Math.sin(m.rot);
+ const fz = Math.cos(m.rot);
+ const f = frameOf([m.pos[0], 0, m.pos[1]], fz, -fx, fx, fz);
+ const { w, h, d } = m;
+ const y = m.y;
+ B.box(pal.wk, f, 0, y + h / 2, -d / 2 + 0.05, w, h, d, pal.wall, 'd');
+ const win = { w: w * 0.55, h: h * 0.62, y: y + h * 0.18, var: 'sash' };
+ const wf = frameOf(toW(f, 0, 0, 0.05), f.r[0], f.r[2], f.n[0], f.n[2]);
+ window_(B, win, wf, pal, false);
+ const r0 = w / 2 + 0.2;
+ const ru = y + h + w * 0.42;
+ const P = (x, yy, z) => toW(f, x, yy, z);
+ for (const s of [-1, 1]) {
+  const nn = [s * f.r[0] * 0.75, 0.66, s * f.r[2] * 0.75];
+  B.poly(pal.rk, [P(s * r0, y + h - 0.05, 0.25), P(s * r0, y + h - 0.05, -d - 0.1), P(0, ru, -d - 0.1), P(0, ru, 0.25)], nn, pal.roof);
+  if (snow > 0.05) B.poly('rsnow', [P(s * r0, y + h - 0.05 + 0.1 * snow, 0.25), P(s * r0, y + h - 0.05 + 0.1 * snow, -d - 0.1), P(0, ru + 0.1 * snow, -d - 0.1), P(0, ru + 0.1 * snow, 0.25)], nn, SN);
+ }
+ B.poly(pal.wk, [P(-w / 2, y + h, 0.05), P(w / 2, y + h, 0.05), P(0, ru - 0.05, 0.05)], f.n, pal.wall);
+}
+
+export function chimney_(B, m, pal, snow, SN) {
+ const f = frameOf([m.pos[0], 0, m.pos[1]], Math.cos(m.rot), Math.sin(m.rot), -Math.sin(m.rot), Math.cos(m.rot));
+ B.box('brick', f, 0, m.y + m.h / 2, 0, m.w, m.h + 0.9, m.d, [0.55, 0.3, 0.22]);
+ B.box('stone', f, 0, m.y + m.h + 0.95, 0, m.w + 0.14, 0.12, m.d + 0.14, [0.45, 0.43, 0.4]);
+ B.box('plain', f, 0, m.y + m.h + 0.85, 0, m.w * 0.5, 0.05, m.d * 0.5, [0.04, 0.04, 0.04]);
+ if (snow > 0.05) B.box('rsnow', f, 0, m.y + m.h + 1.04 + 0.04 * snow, 0, m.w + 0.1, 0.07 * snow + 0.02, m.d + 0.1, SN);
+}
+
+/* modern modules (basic) */
+export function modern_(B, m, f, pal) {
+ const dep = m.d || 1.4;
+ if (m.type === 'window') {
+  B.box('wglass', f, 0, m.y + m.h / 2, 0.015, m.w, m.h, 0.03, GLASS);
+  for (let x = -m.w / 2; x <= m.w / 2 + 1e-3; x += m.mull || 2.4) B.box('metal', f, x, m.y + m.h / 2, 0.04, 0.05, m.h, 0.06, [0.25, 0.27, 0.3]);
+ } else if (m.type === 'curtain') {
+  B.box('wglass', f, 0, m.y + m.h / 2, 0.03, m.w, m.h, 0.04, GLASS);
+  const n = m.cols || 1;
+  for (let i = 0; i <= n; i++) B.box('metal', f, -m.w / 2 + m.w * i / n, m.y + m.h / 2, 0.08, 0.07, m.h, 0.1, [0.25, 0.27, 0.3]);
+ } else if (m.type === 'balcony') {
+  B.box('concrete', f, 0, m.y + 0.09, dep / 2, m.w, 0.18, dep, [0.6, 0.6, 0.58]);
+  B.box('metal', f, 0, m.y + 0.6, dep - 0.03, m.w, 1.0, 0.04, [0.25, 0.27, 0.3]);
+ } else if (m.type === 'canopy') {
+  B.box('metal', f, 0, m.y + m.h / 2, m.d / 2, m.w, m.h, m.d, [0.3, 0.32, 0.35]);
+ }
+}
+
+export function rooftop_(B, m) {
+ const f = frameOf([m.pos[0], 0, m.pos[1]], Math.cos(m.rot), Math.sin(m.rot), -Math.sin(m.rot), Math.cos(m.rot));
+ B.box(m.var === 'stair' ? 'concrete' : 'metal', f, 0, m.y + m.h / 2, 0, m.w, m.h, m.d, m.var === 'solar' ? [0.1, 0.13, 0.2] : [0.5, 0.52, 0.54]);
+}
