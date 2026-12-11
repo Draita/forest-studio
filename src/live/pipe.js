@@ -25,7 +25,7 @@ export const LQB = uniform(0.25);
 export const LQD = { near: uniform(15), far: uniform(60), c: uniform(0.25) }; /* c: the far threshold's centre. Mips average the needles' soft alpha down below the tracer's full-res coverage, so 0.25 matched Render's crown coverage on sunny Hill Line (0.5 gave half) */ /* card distance (m) over which the threshold spread widens from LQB to the full 0-1 */
 const lqS = smoothstep(LQD.near, LQD.far, positionView.z.negate());
 export const LQA = mix(float(0.5), LQD.c, lqS).add(LQN.sub(0.5).mul(mix(LQB, 1, lqS))); /* far off, mip-averaged needle alpha (~.1-.3) failed every threshold near .5 and far spruce read as bare stems: a 0-1 spread keeps each pixel with odds = coverage, as the tracer's stochastic alpha does (near cards keep the tight spread) */ /* interleaved gradient noise (Jimenez 2014) + golden-ratio step per frame: each pixel's threshold sequence is equidistributed, so TRAA's history converges in a few frames (white per-frame noise never did: the needles crawled on a still camera) */
-export const LQT = { volAdd: uniform(0.2), volSub: uniform(0.3), giMax: uniform(4), giK: uniform(1), bloomT: uniform(3), bloomK: uniform(0.04), bloomKnee: uniform(1.5), sharp: uniform(0.25), fogAmb: uniform(1), ssrK: uniform(1), fxK: uniform(1) };
+export const LQT = { fbr: uniform(0.01), volAdd: uniform(0.2), volSub: uniform(0.3), giMax: uniform(4), giK: uniform(1), bloomT: uniform(3), bloomK: uniform(0.04), bloomKnee: uniform(1.5), sharp: uniform(0.1), fogAmb: uniform(1), ssrK: uniform(1), fxK: uniform(1) };
 
 export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, gi = null, giReady = () => false, sky: SK = null }) {
  const rp = new THREE.RenderPipeline(renderer);
@@ -138,7 +138,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const haze = T.oneMinus().mul(sky.oneMinus());
   c = c.sub(FOGC.mul(haze).mul(LQT.volSub)).add(vf.node.rgb.mul(LQT.volAdd)); /* fallback: the editor haze is on, the volume replaces part of it and adds the sun shafts */
  }
- if (q.fogblur) c = fogBlur({ fogTex: convertToTexture(vec4(c, T)) }); /* thick fog spreads a far object's image as well as fading it */
+ if (q.fogblur) c = fogBlur({ fogTex: convertToTexture(vec4(c, T)), radius: LQT.fbr }); /* thick fog spreads a far object's image as well as fading it */
  let n = vec4(c, col.a);
  if (q.dof && isCam) {
   const fd = uniform(15).onRenderUpdate(() => (fd.value = S.cam.focus));
@@ -158,7 +158,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const px = vec2(1).div(screenSize);
   const nb = t.sample(screenUV.add(vec2(px.x, 0))).rgb.add(t.sample(screenUV.sub(vec2(px.x, 0))).rgb).add(t.sample(screenUV.add(vec2(0, px.y))).rgb).add(t.sample(screenUV.sub(vec2(0, px.y))).rgb);
   const cc = t.sample(screenUV).rgb;
-  n = vec4(cc.add(cc.mul(4).sub(nb).mul(LQT.sharp)).max(0), 1);
+  n = vec4(cc.add(cc.mul(4).sub(nb).mul(LQT.sharp.mul(T.mul(T)))).max(0), 1); /* sharpen 0.1 and fades with fog (T^2): Render (denoised) has about half Live's edge energy on Forest Path (mean |dx| 1.45 vs 2.98 at 0.25), and fogged plants read soft there */
  }
  const ov = pass(overlay, cam).getTextureNode();
  rp.outputColorTransform = false;

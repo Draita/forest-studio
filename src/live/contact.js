@@ -54,6 +54,6 @@ export function fogBlur({ fogTex, radius = 0.006, taps = 12 }) {
    wsum.addAssign(w);
   });
   const b = acc.div(max(wsum, 1e-4));
-  return mix(c0.rgb, b, min(s.mul(s), 0.85)); /* the unscattered T part stays sharp; only the multiply scattered remainder is spread */
+  return mix(c0.rgb, b, min(s, 0.85)); /* weight s, not s^2: the tracer's mid-distance plants (T ~.6) already read soft */ /* the unscattered T part stays sharp; only the multiply scattered remainder is spread */
  })();
 }
