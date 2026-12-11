@@ -61,6 +61,7 @@ export const DEF = () => ({
   filter: 0.5
  },
  art: { preset: 'Overcast photo', inEditor: false, ...ART['Overcast photo'] },
+ wind: { sway: 0, strength: 1, dir: 30 } /* raster tree sway: 0 = off (the path tracer always renders the static pose) */,
  nature: {
   amount: 1,
   ...featSec('defaults', 'nature'),
@@ -80,6 +81,7 @@ export const LIM = {
  render: { bounces: [2, 12], fogBounces: [1, 6], filter: [0.3, 1], exposure: [0.4, 6.4], lq: { scale: [0.5, 1] } },
  art: { sepia: [0, 0.4], contrast: [0.8, 1.6], bright: [0.8, 1.25], lift: [0, 0.15], tintAmt: [0, 0.4], grain: [0, 0.5], vignette: [0, 0.6] }
 };
+LIM.wind = { sway: [0, 2], strength: [0, 3] };
 LIM.nature = { amount: [0, 1], ...featSec('lim', 'nature') };
 // colour pickers stay free, but the colour used is pulled toward its own grey past a chroma cap [cap, hue band °, cap outside the band]: tints, not neon
 const CH = {

@@ -70,6 +70,8 @@ import { lodC } from './gen/lod.js';
 import { litterAtlas } from './gen/life.js';
 import { undo, commit, realism, resetHist, hovS, undoPane } from './history.js';
 import { FEATURES } from './features.js';
+import { bakeTreeWind, applySway, setWind, windTime } from './graph/sinks/windsway.js';
+import { WIND_DEFAULT } from './graph/lib/windfn.js';
 import { S, tameP, DEF, clampS, grainMin, OLIM, LIM, ART, SHUTTER, SHUTTERS } from './state.js';
 import { $, boot, fail, busy, paint } from './ui/boot.js';
 import { ecam, pcam, ctlE, ctlC, renderer, scene, objs, tcam, sky, sun, canvas, sL, sR, tc, ctlT, overlay, camProxy, camHelper } from './view.js';
@@ -691,6 +693,15 @@ export function buildTerrain() {
 }
 
 let TSNOW, DLM, CONEM;
+let swayBuilt = false;
+const applySwayWind = () => setWind({ ...WIND_DEFAULT(), amp: S.wind.strength, dir: [Math.cos((S.wind.dir * Math.PI) / 180), Math.sin((S.wind.dir * Math.PI) / 180)] }, S.wind.sway);
+function swaySync() {
+ applySwayWind();
+ wake = performance.now();
+ if (S.wind.sway > 0 === swayBuilt) return;
+ objs.children.filter(o => o.userData.kind === 'trees').forEach(build);
+ dirty('scene');
+}
 const TWT = {},
  twigTex = (sp, sn) =>
   TWIG[sp] &&
@@ -1893,6 +1904,11 @@ const builders = {
    far = m => m && (m.userData.far ??= Object.assign(m.clone(), { alphaTest: 0.02, alphaHash: true })),
    twF = far(twP),
    twS = far(tw); // far twig cards: plain (rimless) texture, hashed alpha: the mip-averaged ~5% twig coverage stays a grey haze instead of failing alphaTest .5 and vanishing
+  swayBuilt = S.wind.sway > 0; // wind sway (off by default): bake the pivots once per tree shape and give the wood and card materials the sway node
+  if (swayBuilt) {
+   applySwayWind();
+   G.forEach(bakeTreeWind);
+  }
   G.forEach((g, i) =>
    [
     [g.b, bark],
@@ -1946,6 +1962,7 @@ const builders = {
     }); // far levels keep each set's own texture (snowy or plain), hashed alpha
    })
   );
+  [bark, leaf, tw, twP, DLM, CONEM, TSNOW].forEach(m => applySway(m, swayBuilt));
   if (N > 4 && p.scale > 0.45) {
    // deadwood: a few fallen logs, ~5% stumps and branch litter among the stand (the placeable props), half sunk in the snow
    const DW = {},
@@ -4360,6 +4377,11 @@ export const dup = o => {
  fg.add(S.fog, 'aniso', ...LIM.fog.aniso, 0.01).name('Sun glow (forward scatter)');
  fg.add(S.fog, 'pockets', ...LIM.fog.pockets, 1).name('Valley pockets');
  fg.onChange(applyFog);
+ const wf = w.addFolder('Wind');
+ wf.add(S.wind, 'sway', ...LIM.wind.sway, 0.05).name('Tree sway (0 = off)').onFinishChange(swaySync);
+ wf.add(S.wind, 'strength', ...LIM.wind.strength, 0.05).name('Strength').onChange(applySwayWind);
+ wf.add(S.wind, 'dir', -180, 180, 1).name('Direction °').onChange(applySwayWind);
+ wf.close();
  const sf = w.addFolder('Snowfall');
  sf.add(S.snowfall, 'on').name('On');
  sf.add(S.snowfall, 'count', ...LIM.snowfall.count, 100).name('Flakes');
@@ -7157,6 +7179,10 @@ renderer.setAnimationLoop(t => {
  }
  const L = live() && pt;
  L || lodTick(t);
+ if (S.wind.sway > 0) {
+  windTime.value = t / 1000;
+  wake = t;
+ }
  for (const c of [ctlE, ctlT, ctlC]) if (c.enabled && c.update()) wake = t;
  if (!L && t - wake > 1500 && !tween && !drag && !tool) return; // editor renders on demand: an idle view costs no GPU (and its canvas reads back blank, so grain is rebuilt only on drawn frames)
  camProxy.position.copy(pcam.position);

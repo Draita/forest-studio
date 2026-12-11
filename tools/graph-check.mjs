@@ -253,6 +253,9 @@ else {
  }
 }
 
+/* ---------- L8 wind ---------- */
+await (await import('./graph/wind-check.mjs')).windCheck(ok, fail);
+
 if (fails.length) {
  console.error(`graph-check: ${fails.length} failure(s)`);
  process.exit(1);
