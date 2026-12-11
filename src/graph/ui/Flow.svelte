@@ -173,7 +173,7 @@
   <Background gap={20} />
   <Controls showLock={false} />
  </SvelteFlow>
- {#if !nodes.length}<div class="empty">Press Tab to add a node</div>{/if}
+ {#if !nodes.length}<div class="empty">{st.path.length ? 'Press Tab to add a node' : 'Double-click a layer on the left to open its nodes, or press Tab to add one'}</div>{/if}
  {#if pal}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="pal" onkeydown={palKey}>

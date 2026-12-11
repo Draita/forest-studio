@@ -14,8 +14,8 @@ import { LK } from './water.js';
 import { FEATURES } from './features.js';
 import { tool, dirty, snowMat } from './main.js';
 // moved out of main.js (tree wells, nature details); main supplies what stays there via init(ctx)
-let C;
-export const init = c => (C = c);
+let CX;
+export const init = c => (CX = c);
 // tree wells: per trunk a snow ring that sinks to bare soil/needles at the trunk (a hollow: the ring rises from terrain level at the trunk to the snow-depth
 // plateau, then the berm; the 3 m terrain grid can't be carved under a ≤6 m ring, so the hollow is relative to the surrounding snow), piles into a berm under the crown edge and a drift lobe
 // downwind; plus the stand-wide debris below. W = [[x, z, crown radius, height]] in world space, returned geometry in o's space
@@ -65,7 +65,7 @@ function* wellGen(W, con, k, seed, inv, dk0 = 1) {
      d = rad / Rw,
      nz = noise(px * 2.3, pz * 2.3);
     pos.push(px, surf(px, pz, d, c) - (j === RG ? 0.05 : 0), pz);
-    uv.push(...C.uvAt(px, pz)); // outer rim tucks under the terrain: no visible edge where the grid's triangles and Ht disagree
+    uv.push(...CX.uvAt(px, pz)); // outer rim tucks under the terrain: no visible edge where the grid's triangles and Ht disagree
     const e = rad - rt,
      soil = C.setRGB(0.15 + r() * 0.08, 0.11 + r() * 0.03, 0.08),
      m = bw ? (con ? 0.3 : 0) + (con ? 0.7 : 1) * sstep(bw * 0.3, bw, e + nz * 0.03) : 1; // snow stays white: only a narrow band of earth/needles right at the trunk (a few cm .. ~30 cm, not on every tree); the bowl reads through shading alone
@@ -386,7 +386,7 @@ const CON = p => /^(Pine|Spruce|Fir)/.test(p.preset);
 export const sceneTrees = () => {
  let n = 0;
  objs.children.forEach(c => c.userData.kind === 'trees' && (n += c.userData.p.pts?.length ?? c.userData.p.count));
- return Math.max(n, C.nth());
+ return Math.max(n, CX.nth());
 };
 const debrisK = () => Math.max(0.4, Math.min(1, Math.sqrt(900 / Math.max(sceneTrees(), 1))));
 // tree wells + litter (wellGeo); with the layer's wells off, conifer stands still get a faint well while Under trees is on
@@ -510,8 +510,8 @@ function windSync() {
   windCol(L.geo, w[0], windK(w[2])[w[0]], w[1], w[0] ? windK(w[2])[2] : 0);
   L.G = [L.geo];
  });
- C.lodKeyReset();
- C.lodPReset();
+ CX.lodKeyReset();
+ CX.lodPReset();
  dirty('scene');
 }
 // water: the lake basin or a painted lake's cells
@@ -594,7 +594,7 @@ export function buildLife() {
   f.life?.({ a, st });
   if (st && f.key === 'plants') window.fsLife = { ms: performance.now() - st.t0 };
  }
- C.lodKeyReset();
+ CX.lodKeyReset();
  dirty('scene');
 }
 export const lifeQ = () => {

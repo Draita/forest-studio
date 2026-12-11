@@ -7,12 +7,14 @@
 import { createGraph, nodeOf, downstream } from '../core/graph.js';
 import { SECTION_MAP } from '../migrate.js';
 import { packGraph, unpackGraph } from '../../lib/saves.js';
-import { setGraph, store, subscribe } from './store.svelte.js';
+import { setGraph, store, subscribe, st } from './store.svelte.js';
 import { exposeToGui } from './expose.js';
 
 const SUN = new Set(['sunElev', 'sunAzim', 'sunIntensity', 'sunColor']);
 // which rebuild a wrapper node's change needs (the others only update S)
 const KIND = { terrain: 'terrain', sky: 'sky', fog: 'fog', snowfall: 'snow', weather: 'snow' };
+// scene layer kind -> graph layer key (the Node Graph follows the scene selection)
+const FOLLOW = { trees: 'forest', scatter: 'forest', birds: 'forest', terrain: 'terrain', water: 'water', river: 'water', lake: 'water', ground: 'ground', cover: 'ground', foliage: 'foliage', atmosphere: 'atmosphere', fog: 'atmosphere', snow: 'atmosphere', sky: 'sky' };
 const wrapper = id => id === 'sky' || id in SECTION_MAP;
 
 export function wireGraph({ world, gui, panel, rebuild, commit, sync }) {
@@ -63,6 +65,10 @@ export function wireGraph({ world, gui, panel, rebuild, commit, sync }) {
  subscribe(onEdit);
  exposeToGui(gui);
  return {
+  follow(kind) {
+   const k = FOLLOW[kind];
+   if (k && st.path[0]?.id !== k) st.path = [{ t: 'd', id: k }];
+  },
   load(state) {
    const g = unpackGraph(state?.graph);
    world.setGraph(g ?? createGraph(1));
