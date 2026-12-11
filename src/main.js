@@ -4732,7 +4732,7 @@ $('mDel').onclick = $('lDel').onclick = deleteSelection;
 $('mHelp').onclick = () =>
  fail(`<b>Tools</b> (left strip)<br><kbd>V</kbd> move/select · <kbd>O</kbd> place trees, cover, figures · <kbd>Y</kbd> people and poses · <kbd>B</kbd> forest brush · <kbd>E</kbd> eraser · <kbd>U</kbd> sculpt hills · <kbd>L</kbd> paint lakes &amp; ice ·<kbd>P</kbd> trail pen · <kbd>I</kbd> focus picker · <kbd>C</kbd> camera<br>
 Every tool's settings sit in the bar at the top: drag a label sideways to change its value, like Photoshop. <kbd>[</kbd> <kbd>]</kbd> brush size, <kbd>Shift</kbd> <kbd>[</kbd> <kbd>]</kbd> hardness, <kbd>Alt</kbd> flips paint/erase and raise/lower while held, <kbd>Shift</kbd>-drag a label for 10× steps, <kbd>Enter</kbd>/<kbd>Esc</kbd> accept/revert a typed value. Brush presets are in the Brushes panel on the right; <b>＋ New preset</b> saves your own.<br><br>
-<b>Views</b> 1 to 4 panes (layout buttons in the options bar); each pane picks its camera and shading (Editor, Live, Render) in its header or right-click menu; drag the gaps to resize. <kbd>1</kbd> 3D · <kbd>2</kbd> top · <kbd>0</kbd> camera set the pane under the pointer, <kbd>3</kbd> top + camera. In the top view drag the yellow rings to move the camera and its aim.<br>
+<b>Views</b> 1 to 4 panes (layout buttons in the options bar); each pane picks its camera and shading (Editor, Live, Render) in its header or right-click menu; drag the gaps to resize. <kbd>1</kbd> 3D · <kbd>2</kbd> top · <kbd>0</kbd> camera set the pane under the pointer, <kbd>3</kbd> top + camera.<br><b>Panels</b> drag tabs or headers to dock left, right, bottom, tab or float; Window menu shows panels and workspaces. <kbd>Tab</kbd> hides panels, <kbd>F</kbd> cycles screen modes. In the top view drag the yellow rings to move the camera and its aim.<br>
 <b>Camera</b> <kbd>W A S D</kbd> fly, <kbd>Q</kbd>/<kbd>E</kbd> down/up, <kbd>Shift</kbd> faster, right-drag to look (3D view: middle-drag orbits, right-drag pans; left click only selects; left-drag on the grey area around the canvas orbits or looks), wheel zooms the lens, <kbd>Ctrl</kbd>+wheel moves. <kbd>Alt 1-9</kbd> recalls shots.<br>
 <b>Timeline</b> <kbd>,</kbd>/<kbd>.</kbd> previous/next frame (<kbd>Shift</kbd>: key) · <kbd>K</kbd> key the camera · over the panel: <kbd>Space</kbd> play, <kbd>Del</kbd> delete keys, <kbd>Ctrl</kbd>+wheel zoom. Drag keys to retime, right-click for ease. Drag the panel's top edge to resize it, its grip to float it; drop it on the bottom edge to dock.<br>
 <b>Edit</b> <kbd>G</kbd> <kbd>R</kbd> <kbd>S</kbd> move/rotate/scale · <kbd>Ctrl J</kbd> duplicate · <kbd>Ctrl D</kbd> deselect · <kbd>Del</kbd>/<kbd>Backspace</kbd> delete · <kbd>Ctrl Z</kbd> undo (mid-stroke it takes the stroke back) · <kbd>Ctrl Shift Z</kbd> redo · <kbd>Space</kbd>-drag pan · <kbd>Ctrl +/-/0</kbd> zoom · <kbd>Ctrl S</kbd> save · <kbd>Ctrl O</kbd> open · <kbd>V</kbd> back to Move · <kbd>Esc</kbd> cancel<br>
@@ -4868,6 +4868,8 @@ addEventListener('keydown', e => {
   e.preventDefault();
   return k === 'enter' ? finishDraw() : (tool.pts.pop(), drawPreview());
  }
+ if (k === 'tab' && !ctl && !e.altKey) return e.preventDefault(), togglePanels(); // Photoshop: Tab hides the panels, F cycles the screen modes (F with a selection frames it, Shift F always cycles)
+ if (k === 'f' && !ctl && !e.altKey && !rp && (e.shiftKey || !sel || sel === pcam || mode !== 'edit')) return cycleScreen();
  if (ctl && (k === 'z' || k === 'y')) {
   e.preventDefault();
   const rd = k === 'y' || e.shiftKey;

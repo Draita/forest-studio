@@ -79,8 +79,6 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 #tools hr{width:24px;border:0;border-top:1px solid #4a4a4a;margin:4px 0}
 main{background:#262626}#frame{box-shadow:0 0 0 1px #111,0 12px 40px #000c}
 #right{grid-row:3;grid-column:3;background:var(--panel);border-left:1px solid #161616;overflow:auto}
-.pn{border-bottom:1px solid #161616}.pn>h5{margin:0;padding:6px 10px;background:#262626;font-size:11px;font-weight:600;color:#d0d0d0;cursor:pointer;display:flex;gap:6px;user-select:none}
-.pn>h5:before{content:'▾';color:var(--dim)}.pn.closed>h5:before{content:'▸'}.pn.closed>.pb{display:none}.pn>h5 i{font-style:normal;color:var(--dim);font-weight:400;overflow:hidden;text-overflow:ellipsis}
 .pf{display:flex;justify-content:flex-end;gap:4px;padding:4px 8px;border-top:1px solid #1e1e1e}.pf button{padding:1px 8px}
 #layerCount{margin-left:auto;color:var(--dim);font-weight:400}
 .layer-search{padding:6px 8px;border-bottom:1px solid #262626}
@@ -416,3 +414,8 @@ body.dkDrag,body.dkDrag *{cursor:grabbing!important;user-select:none}
 .pdv{position:absolute;pointer-events:auto;background:#1b1b1b}.pdv.x{cursor:ew-resize}.pdv.y{cursor:ns-resize}.pdv:hover{background:var(--acc)}
 #frame:has(.phd) #hud{top:32px}#panes.paused .sh-render::after{content:"paused";margin-left:4px;color:#aaa}
 #paneL button svg{width:16px;height:16px}
+/* ---- UX polish: no layout jumps, one focus ring, compact type ---- */
+.gb{scrollbar-gutter:stable}#opts{overflow:hidden}
+:focus-visible{outline:1px solid var(--acc);outline-offset:-1px}
+.tab,.ga,.phd button{transition:background .1s,color .1s}
+#views button,#paneL button{min-width:28px}
