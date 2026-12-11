@@ -180,6 +180,7 @@ export const [snowN, snowF, snowC, snowA, snowR] = (() => {
      n(160, 160) * 0.025,
     1
    ).userData.h;
+  let gm, tnO; /* grain/clump clustering mask, 256² over the tile */
   {
    // + wind layer along the drift wind (.52 rad, as H()'s drifts and the skirt map): ripples ~19 cm (crests across the wind on integer lattices, ≈.52 rad, so it still tiles), sastrugi
    // ridges 2-4 cm tall, ~40 cm wide, stretched to ~1.2 m along the wind (noise averaged over ±60 cm downwind); the 10 cm-1 m scale on all terrain snow, baked into snowN so the tracer sees it.
@@ -192,19 +193,24 @@ export const [snowN, snowF, snowC, snowA, snowR] = (() => {
     tn = (u, v, f) => n4(Math.cos(u * T) * f, Math.sin(u * T) * f, Math.cos(v * T) * f, Math.sin(v * T) * f),
     cw = Math.cos(0.52) * 0.0125,
     sw = Math.sin(0.52) * 0.0125;
+   tnO = tn;
    for (let q = 0; q < K * K; q++) {
     const u = (q & (K - 1)) / K,
      v = (q / K | 0) / K,
-     ph = 2 * (28 * u + 16 * v) + tn(u, v, 6) * 1.3 + tn(u + 0.3, v, 12.4) * 0.4, /* strong phase warp: ripples fork and fade, never an even comb (read as sand dunes) */
-     ph2 = 2 * (20 * u + 12 * v) + tn(u + 0.1, v + 0.4, 7.6) * 1.7, /* second and third ripple trains on other integer lattices (still tile, still near the .52 rad wind): spacings in ratio 1 : 1.38 : .58, so no one wavelength repeats */
-     ph3 = 2 * (48 * u + 28 * v) + tn(u + 0.8, v + 0.1, 9.2) * 2.1,
+     ph = 2 * (28 * u + 16 * v) + tn(u, v, 6) * 1.3 + tn(u + 0.3, v, 12.4) * 0.4 + tn(u + 0.15, v + 0.55, 2.6) * 3.2, /* + metre-scale warp: wavelength and crest direction drift */ /* strong phase warp: ripples fork and fade, never an even comb (read as sand dunes) */
+     ph2 = 2 * (20 * u + 12 * v) + tn(u + 0.1, v + 0.4, 7.6) * 1.7 + tn(u + 0.6, v + 0.2, 3.1) * 3.6, /* second and third ripple trains on other integer lattices (still tile, still near the .52 rad wind): spacings in ratio 1 : 1.38 : .58, so no one wavelength repeats */
+     ph3 = 2 * (48 * u + 28 * v) + tn(u + 0.8, v + 0.1, 9.2) * 2.1 + tn(u + 0.35, v + 0.75, 3.4) * 3,
+     /* each train gets its own patchy amplitude (zero in ~40% of the area) and its crests are broken by an elongated mask */
+     g1 = sstep(-0.1, 0.45, tn(u + 0.45, v + 0.3, 2.3)) * (0.35 + 0.65 * sstep(-0.35, 0.3, tn(u + 0.05, v + 0.9, 14))),
+     g2 = sstep(-0.3, 0.3, tn(u + 0.9, v + 0.65, 2.9)) * (0.3 + 0.7 * sstep(-0.3, 0.3, tn(u + 0.4, v + 0.15, 17))),
+     g3 = sstep(0, 0.5, tn(u + 0.25, v + 0.5, 3.3)) * (0.3 + 0.7 * sstep(-0.3, 0.3, tn(u + 0.7, v + 0.35, 21))),
      rm = 0.45 + 0.55 * sstep(-0.4, 0.4, tn(u + 0.2, v + 0.9, 1.8)), /* low-frequency roughness mask: wide smooth areas between rippled ones */
      pm = sstep(-0.35, 0.35, tn(u + 0.7, v + 0.2, 2.2) * 0.7 + tn(u, v + 0.6, 5.2) * 0.3); /* carved sastrugi field vs smoother rippled powder, in patches: an even comb of ridges read as a uniform grain */
     let a = 0,
      b = 0;
     for (let k = -4; k <= 4; k++) ((a += tn(u + k * cw, v + k * sw, 4.8)), (b += tn(u + k * cw * 0.5 + 0.3, v + k * sw * 0.5, 9.6)));
     wl[q] =
-     ((Math.sin(T * ph) + 0.35 * Math.sin(2 * T * ph) + 0.7 * Math.sin(T * ph2) + 0.4 * Math.sin(T * ph3)) * 0.0011 * rm * (0.3 + 0.7 * pm) * sstep(-0.2, 0.5, tn(u + 0.5, v, 1.4)) +
+     (((Math.sin(T * ph) + 0.35 * Math.sin(2 * T * ph)) * g1 * 1.25 + 0.7 * Math.sin(T * ph2) * g2 * 1.2 + 0.4 * Math.sin(T * ph3) * g3 * 1.2) * 0.0011 * rm * (0.3 + 0.7 * pm) * sstep(-0.2, 0.5, tn(u + 0.5, v, 1.4)) +
       rdg(a / 4, 4) * 0.035 * (0.2 + 1.2 * pm) +
       rdg(b / 4, 4) * 0.012) /
      0.055;
@@ -271,6 +277,23 @@ export const [snowN, snowF, snowC, snowA, snowR] = (() => {
      }
    }
   }
+  const GK = 256,
+   gmA = new Float32Array(GK * GK);
+  for (let q = 0; q < GK * GK; q++) {
+   const u = (q & (GK - 1)) / GK,
+    v = (q / GK | 0) / GK;
+   gmA[q] = sstep(0.12, 0.5, tnO(u + 0.55, v + 0.35, 3.6) * 0.65 + tnO(u + 0.1, v + 0.8, 9.5) * 0.35); /* clusters: ~30% of the area carries grains, the rest is smooth */
+  }
+  gm = (i, j) => {
+   const x = (i / N) * GK - 0.5,
+    y = (j / N) * GK - 0.5,
+    x0 = Math.floor(x),
+    y0 = Math.floor(y),
+    fx = x - x0,
+    fy = y - y0,
+    I = (a, b) => (b & (GK - 1)) * GK + (a & (GK - 1));
+   return (gmA[I(x0, y0)] * (1 - fx) + gmA[I(x0 + 1, y0)] * fx) * (1 - fy) + (gmA[I(x0, y0 + 1)] * (1 - fx) + gmA[I(x0 + 1, y0 + 1)] * fx) * fy;
+  };
   const h = new Float32Array(N * N),
    w = Float32Array.from(h, () => r()),
    fn = new Float32Array(N * N * 3),
@@ -293,12 +316,12 @@ export const [snowN, snowF, snowC, snowA, snowR] = (() => {
     // + clumps (3x3 blur of w, ~4 mm) + single-texel grains
     const c = CR[j & 1],
      y0 = (j >> 1) - 1;
+    const gc = 0.12 + 1.5 * gm(i, j);
     let b = 0;
     for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) b += w[id(i + u, j + v)];
     h[j * N + i] =
      (c[0] * hx[(y0 & (L - 1)) * N + i] + c[1] * hx[((y0 + 1) & (L - 1)) * N + i] + c[2] * hx[((y0 + 2) & (L - 1)) * N + i] + c[3] * hx[((y0 + 3) & (L - 1)) * N + i]) * 0.055 +
-     (b / 9 - 0.5) * 0.008 + /* grain heights x4 with the texel (1.5 -> 5.9 mm): same slopes as on the old 3 m tile */
-     (w[id(i * 7 + 3, j * 5 + 1)] - 0.5) * 0.0028;
+     gc * ((b / 9 - 0.5) * 0.012 + ((w[id(i * 7 + 3, j * 5 + 1)] - 0.5) * 2) ** 3 * 0.0045); /* grain heights x4 with the texel (1.5 -> 5.9 mm); clustered by gm, cubed so only sparse peaks stand out */
    }
   for (let c = (N * N * 0.1) / 4; c-- > 0;) {
    // tilt tail to ~35°, per-texel facet jitter, coat .35-.7, roughness .04-.14 (sharp sun glints). Steeper facets at grazing view had Fresnel ≈ 1: the coat hid the
@@ -2174,13 +2197,17 @@ const builders = {
     ag = p.age ?? 0.15,
     crisp = 1 - ag * 0.6;
    P.forEach((q, qi) => {
-    const sa = Math.sin(q.a),
-     ca = Math.cos(q.a),
+    const hv = k => { const z = Math.sin((qi + 1) * 12.9898 + k * 78.233 + p.seed * 3.1) * 43758.5453; return z - Math.floor(z); }, /* per-print hash: shape, rotation, depth and crumble differ, no extra r() draws */
+     ra = q.a + (hv(3) - 0.5) * 0.3,
+     sa = Math.sin(ra),
+     ca = Math.cos(ra),
+     sc = 0.9 + 0.2 * hv(1),
+     cr = 0.8 + 2.2 * hv(4) ** 2,
      nq = P[qi + 2]?.k === q.k ? P[qi + 2] : null,
      hl = q.L / 2,
      e1 = hl + 0.24,
      dn = nq && p.drag > 0 ? nq : null,
-     D1 = q.d * (1 - ag * 0.5);
+     D1 = q.d * (1 - ag * 0.5) * (0.65 + 0.7 * hv(2));
     q.cl ??= [...Array(Math.round((2 + r() * 5) * crisp))].map(() => [
      hl + 0.02 + r() * 0.13,
      (r() - 0.5) * 0.18,
@@ -2208,10 +2235,10 @@ const builders = {
        dd = dn ? segD(X, Z, q.x, q.z, dn.x, dn.z) : 9;
       if (out && !nearCl && dd > 0.15) continue; // cheap reject before the shoe shape
       const ar = Math.exp(-(((rr + 0.1) / 0.32) ** 2)),
-       ww = q.L * (0.155 + 0.03 * rr) - 0.008 * ar,
+       ww = q.L * (0.155 + 0.03 * rr + 0.02 * (hv(5) - 0.5)) * sc - 0.008 * ar,
        e0 = out ? 9 : (Math.abs(rr) ** 2.6 + Math.abs((w - q.sd * 0.006 * ar) / ww) ** 2.6) ** (1 / 2.6);
       if (e0 > 1.7 && dd > 0.15 && !nearCl) continue;
-      const e = e0 + (mn(X * 14, Z * 14) * 0.07 + mn(X * 41 + 9, Z * 41) * 0.04 + mn(X * 95 + 3, Z * 95) * 0.025) * crisp;
+      const e = e0 + (mn(X * 14, Z * 14) * 0.07 + mn(X * 41 + 9, Z * 41) * 0.04 + mn(X * 95 + 3, Z * 95) * 0.025 + mn(X * 60 + 5, Z * 60 + 7) * 0.05 * (cr - 0.8)) * crisp * cr;
       let h = -D1 * (0.8 + 0.3 * Math.exp(-(((rr + 0.65) / 0.22) ** 2)) + 0.35 * Math.exp(-(((rr - 0.55) / 0.2) ** 2))) * sstep(1, 0.94 - ag * 0.45, e),
        sm = sstep(1.15, 0.85, e);
       if (h > -1e-4) {
