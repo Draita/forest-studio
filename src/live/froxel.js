@@ -19,7 +19,7 @@ import { S } from '../state.js';
 /* Live fog handles (console: fs.lqDbg().FXT). k = 1 is the two-stream law itself: the old 8x dimmed the fog below the snow it hides, so every horizon and far ridge showed as a line (the tracer has none).
  a = .75: the ambient in-scatter took the full sky radiance from every direction; under an overcast layer the lower half is snow (albedo ~.8) and the sky's horizon is darker than its zenith, so the mean is about 3/4 of it (matches the tracer within ~5/255 on Fog Grove and Hill Line).
  kc / L: extra dimming of the analytic fog colour and a global fog light scale, both neutral; s: sun in-scatter scale; sky: sky pixels fogged too */
-export const FXT = { k: 1, kc: 1, d: 1, a: 0.75, s: 1, sky: 1, L: 1, air: 3, ac: 0.75 };
+export const FXT = { k: 1, kc: 1, d: 1, a: 0.75, s: 1, sky: 1, L: 1, air: 3, ac: 0.75, tf: 0 }; /* tf: the fog-on tail past the grid; 0: at 1500 m in fog the grid has already faded far ground to its own light, and the extra fade to the flat fog colour drew a +2-level bright strip along the Hill Line horizon (sky pixels keep the grid light) */
 /* the sky ambient's share: a under fog (an overcast layer: snow below, the horizon darker than the zenith), ac in clear air (fog off: a clear sky brightens toward the horizon, so the haze along low rays takes more of it) */
 export const fxA = () => (S.fog.on ? FXT.a : FXT.ac);
 /* the tracer's fog slab is thinner than the editor haze when valley pockets are on (fog.js applyFog: slab 0.5 vs editor 0.65 of the full density; the pockets add the rest locally), so Live scales the editor's extinction by the same ratio */
