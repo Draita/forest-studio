@@ -1,4 +1,4 @@
-import { sstep, dist3, lerp3, nrm3, add3, cross3, perp3, rot3, D2R } from '../lib/util.js';
+import { sstep, dist3, lerp3, nrm3, add3, cross3, perp3, rot3, catmull, rj, rg, D2R } from '../lib/util.js';
 
 // Sketch trees: the user draws the skeleton, growBroad (trees.js) grows the twig haze, bark and snow on it.
 // sk = { v, sp, H, gn, fu, S: [{ pa, t, P }], E }
@@ -27,10 +27,7 @@ export const smooth = (P, step) => {
  const D = [];
  for (let i = 0; i < P.length - 1; i++) {
   const a = P[Math.max(0, i - 1)], b = P[i], c = P[i + 1], d = P[Math.min(P.length - 1, i + 2)];
-  for (let q = 0; q < 8; q++) {
-   const t = q / 8, t2 = t * t, t3 = t2 * t;
-   D.push([0, 1, 2].map(k => 0.5 * (2 * b[k] + (c[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t2 + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t3)));
-  }
+  for (let q = 0; q < 8; q++) D.push(catmull(a, b, c, d, q / 8));
  }
  D.push(P.at(-1));
  const S = arc(D), n = Math.max(3, Math.round(S.at(-1) / step));
@@ -81,12 +78,7 @@ export const skBuild = (sk, SEG, r) => {
 // (drawn strokes alone are only a handful of tubes); the twigs get the card sprays (sc) that growBroad puts on its space-colonized shoots
 function skGrow(sk, BR, SEG, r, gn) {
  const H = sk.H, ht = (H / 14) ** 0.4, hb = { ...GD, ...SKG[sk.sp], ...sk.G }, dn = Math.max(0.3, sk.fu ?? 1), env = skEnv(sk), U = BR.length;
- const gs = () => {
-  let s = 0;
-  for (let q = 6; q--;) s += r();
-  return s - 3;
- };
- const j = (a, b) => a + r() * (b - a);
+ const gs = rg(r), j = rj(r);
  const ok = (p, lv) => p[1] > 0.2 && (lv < 2 || !sk.E || env(...p));
  // a walk of len metres from ring k of par; w = wobble, fl = how flat it is pressed
  const walk = (par, k, d, len, lv, w, fl, sc) => {
