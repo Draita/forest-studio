@@ -12,13 +12,16 @@
  * world.run()                  pull, evaluate (cached by key), returns the evaluator result
  * world.terrain() / sky(part) / atmosphere(which)    run + apply through the sinks
  * world.push(node, param, v)   write one graph param back into S (the S section of SECTION_MAP)
- * world.setGraph(json)         adopt a saved graph (S.graph in saves.js)
+ * world.setGraph(json)         adopt a saved graph (S.graph in saves.js); an old save with the legacy terrain / water / fog / sky / snowfall / weather wrappers becomes the fine graph (migrate.js upgradeGraph)
+ * world.wind()                 the atmosphere.windField output of the last run (T.Wind) or null; main.js feeds it to the tree sway shader (sinks/windsway.js setWind)
  * GT keeps module state (erosion grid, stream cells) that H reads, so the terrain node is forced to run again whenever its params differ from the ones GT.prep last ran with (an undo can hit the cache with a stale GT).
  */
 import { loadGraph, nodeOf, linkId } from './core/graph.js';
 import { createEvaluator } from './core/eval.js';
 import { registry } from './core/registry.js';
-import { migrateState, SECTION_MAP } from './migrate.js';
+import { migrateState, upgradeGraph, SECTION_MAP, WIND_KEYS } from './migrate.js';
+import { makeTerrain, decodeSculpt, terrainSettings } from './lib/terrainH.js';
+import { mul } from '../lib/util.js';
 import { setLegacyHost } from './lib/legacyHost.js';
 import * as terrainSink from './sinks/terrain.js';
 import * as waterSink from './sinks/water.js';
@@ -56,7 +59,7 @@ export function createWorld(h) {
   for (const n of f.nodes) {
    const old = nodeOf(g, n.id);
    if (!old) g.nodes.push(n);
-   else if (old.type === n.type) old.params = n.params;
+   else if (old.type === n.type) old.params = n.id === 'windField' ? { ...old.params, ...n.params } : n.params; /* the wind node also holds the region / shelter the S.wind slider set does not */
   }
   g.nodes = g.nodes.filter(n => !OWNED.test(n.id) || ids.has(n.id));
   const have = new Set(g.nodes.map(n => n.id));
@@ -92,6 +95,11 @@ export function createWorld(h) {
   last = r;
   return r;
  };
+ const prepGT = () => {
+  const Ts = terrainSettings(h.S.terrain);
+  const noise = h.createNoise2D(mul(Ts.seed * 7919));
+  h.GT.prep(Ts, noise, makeTerrain(Ts, { noise, SC: decodeSculpt(Ts.sculpt), GT: h.GT, lakeH: h.lakeH }).H);
+ };
  const world = {
   graph: () => pull(),
   pull,
@@ -99,19 +107,24 @@ export function createWorld(h) {
   last: () => last,
   evaluator: () => ev,
   setGraph(json) {
-   g = loadGraph(json, registry).graph;
+   g = loadGraph(upgradeGraph(json), registry).graph;
    ev = null;
    return g;
   },
   terrain() {
    terrainSink.prelude(h.terrainCtx());
    const o = run().out;
-   terrainSink.apply(o.get('terrain'), h.terrainCtx());
-   waterSink.apply(o.get('water'), h.waterCtx());
-   terrainSink.applyStreams(o.get('terrain'), h.terrainCtx());
+   /* the fine terrain nodes are pure: GT (erosion grid, stream paths) is prepared here, like legacy.terrain did, so terrainField's H and the stream ribbons read it */
+   const fine = !!o.get('mesh');
+   if (fine) prepGT();
+   const t = o.get(fine ? 'mesh' : 'terrain');
+   terrainSink.apply(t, h.terrainCtx());
+   waterSink.apply(o.get(fine ? 'shore' : 'water'), h.waterCtx());
+   terrainSink.applyStreams(t, h.terrainCtx());
   },
   sky(part = 'both') {
-   skySink.apply(run().out.get('sky'), h.skyCtx(), part);
+   const o = run().out;
+   skySink.apply(o.get('sun') ?? o.get('sky'), h.skyCtx(), part);
   },
   atmosphere(which = 'both') {
    const o = run().out;
@@ -120,9 +133,13 @@ export function createWorld(h) {
    if (which !== 'fog' && o.get('snowfall')) out.snow = o.get('snowfall').snow;
    atmosphereSink.apply(out, h.atmosCtx());
   },
+  wind: () => last?.out.get('windField')?.wind ?? null,
   push(id, k, v) {
    const S = h.S;
-   if (id === 'sky' && SUN[k]) S.sun[SUN[k]] = v;
+   if (id === 'windField') {
+    if (WIND_KEYS[k]) S.wind[WIND_KEYS[k]] = v;
+   } else if (id === 'sun') S.sun[k] = v;
+   else if (id === 'sky' && SUN[k]) S.sun[SUN[k]] = v;
    else if (SECTION_MAP[id]) S[SECTION_MAP[id]][k] = v;
   }
  };

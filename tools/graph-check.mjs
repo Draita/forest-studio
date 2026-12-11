@@ -317,6 +317,13 @@ if (!process.argv.includes('--no-l3') && !process.argv.some(a => a.startsWith('-
  ok(r.status === 0, 'world-fine-check failed');
 }
 
+/* the default world is the fine graph: its atmosphere nodes equal the legacy wrappers over every preset, no legacy.* node besides the ones still being replaced, old saves upgrade to it */
+if (!process.argv.some(a => a.startsWith('--only'))) {
+ const { spawnSync } = await import('node:child_process');
+ const r = spawnSync(process.execPath, [join(rootDir, 'tools/graph/atmos-fine-check.mjs')], { stdio: 'inherit' });
+ ok(r.status === 0, 'atmos-fine-check failed');
+}
+
 if (fails.length) {
  console.error(`graph-check: ${fails.length} failure(s)`);
  process.exit(1);

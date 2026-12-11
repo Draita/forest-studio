@@ -352,7 +352,8 @@ export function buildTerrain() {
 
 let TSNOW, DLM, CONEM;
 let swayBuilt = false;
-const applySwayWind = () => setWind({ ...WIND_DEFAULT(), amp: S.wind.strength, dir: [Math.cos((S.wind.dir * Math.PI) / 180), Math.sin((S.wind.dir * Math.PI) / 180)] }, S.wind.sway);
+/* the graph's atmosphere.windField (gusts, speed, shelter region) with the strength and direction sliders on top, which move without a graph run */
+const applySwayWind = () => setWind({ ...WIND_DEFAULT(), ...world.wind(), amp: S.wind.strength, dir: [Math.cos((S.wind.dir * Math.PI) / 180), Math.sin((S.wind.dir * Math.PI) / 180)] }, S.wind.sway);
 function swaySync() {
  applySwayWind();
  wake = performance.now();
@@ -5678,6 +5679,10 @@ GW = wireGraph({
   },
   sky: applySky,
   sun: applySun,
+  wind: () => {
+   world.run();
+   swaySync();
+  },
   fog: () => world.atmosphere('fog'),
   snow: () => {
    world.atmosphere('snow');

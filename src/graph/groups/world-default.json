@@ -4,7 +4,7 @@
  "nodes": [
   {
    "id": "erosion",
-   "type": "legacy.erosion",
+   "type": "terrain.erode",
    "v": 1,
    "params": {},
    "pos": [
@@ -26,7 +26,7 @@
   },
   {
    "id": "fog",
-   "type": "legacy.fog",
+   "type": "atmosphere.fog",
    "v": 1,
    "params": {
     "on": true,
@@ -35,11 +35,10 @@
     "glow": 1.7,
     "height": 70,
     "aniso": 0.6,
-    "falloff": 0.7,
-    "pockets": 8
+    "falloff": 0.7
    },
    "pos": [
-    0,
+    260,
     520
    ]
   },
@@ -56,6 +55,36 @@
    ]
   },
   {
+   "id": "frozen",
+   "type": "water.ice",
+   "v": 1,
+   "params": {
+    "ice": 0.5,
+    "frozen": ""
+   },
+   "pos": [
+    1300,
+    160
+   ]
+  },
+  {
+   "id": "landform",
+   "type": "terrain.shape",
+   "v": 1,
+   "params": {
+    "shapeH": 25,
+    "shapeR": 120,
+    "shapeX": 0,
+    "shapeZ": 0,
+    "shapeA": 0,
+    "drifts": 0.8
+   },
+   "pos": [
+    520,
+    0
+   ]
+  },
+  {
    "id": "life",
    "type": "legacy.life",
    "v": 1,
@@ -66,6 +95,30 @@
    "pos": [
     1040,
     1000
+   ]
+  },
+  {
+   "id": "mesh",
+   "type": "terrain.mesh",
+   "v": 1,
+   "params": {
+    "tex": 1
+   },
+   "pos": [
+    1560,
+    0
+   ]
+  },
+  {
+   "id": "paint",
+   "type": "water.lakePaint",
+   "v": 1,
+   "params": {
+    "water": ""
+   },
+   "pos": [
+    1300,
+    0
    ]
   },
   {
@@ -82,18 +135,69 @@
    ]
   },
   {
+   "id": "pockets",
+   "type": "atmosphere.pockets",
+   "v": 1,
+   "params": {
+    "pockets": 8
+   },
+   "pos": [
+    0,
+    520
+   ]
+  },
+  {
+   "id": "rivers",
+   "type": "terrain.riverCarve",
+   "v": 1,
+   "params": {
+    "stream": false,
+    "streamN": 1,
+    "river": false,
+    "riverW": 8,
+    "riverIce": true,
+    "riverPath": []
+   },
+   "pos": [
+    1040,
+    0
+   ]
+  },
+  {
+   "id": "sculpt",
+   "type": "terrain.sculpt",
+   "v": 1,
+   "params": {
+    "sculpt": ""
+   },
+   "pos": [
+    780,
+    0
+   ]
+  },
+  {
+   "id": "shore",
+   "type": "water.shore",
+   "v": 1,
+   "params": {
+    "mirror": 0.7,
+    "ripples": 0.25,
+    "reeds": 150
+   },
+   "pos": [
+    1560,
+    160
+   ]
+  },
+  {
    "id": "sky",
-   "type": "legacy.sky",
+   "type": "env.sky",
    "v": 1,
    "params": {
     "top": "#dde4ea",
     "bottom": "#f6f3ec",
     "exponent": 1.5,
-    "intensity": 1,
-    "sunElev": 18,
-    "sunAzim": 210,
-    "sunIntensity": 0.35,
-    "sunColor": "#fff3e2"
+    "intensity": 1
    },
    "pos": [
     0,
@@ -102,7 +206,7 @@
   },
   {
    "id": "snowfall",
-   "type": "legacy.snowfall",
+   "type": "atmosphere.snowfall",
    "v": 1,
    "params": {
     "on": false,
@@ -118,38 +222,33 @@
    ]
   },
   {
+   "id": "sun",
+   "type": "env.sun",
+   "v": 1,
+   "params": {
+    "elev": 18,
+    "azim": 210,
+    "intensity": 0.35,
+    "color": "#fff3e2"
+   },
+   "pos": [
+    260,
+    300
+   ]
+  },
+  {
    "id": "terrain",
-   "type": "legacy.terrain",
+   "type": "terrain.noise",
    "v": 1,
    "params": {
     "hills": 1.5,
-    "drifts": 0.8,
-    "tex": 1,
     "scale": 0.01,
     "seed": 3,
+    "shape": "none",
     "lake": false,
     "lakeX": 0,
     "lakeZ": -50,
-    "lakeR": 42,
-    "mirror": 0.7,
-    "ripples": 0.25,
-    "ice": 0.5,
-    "reeds": 150,
-    "sculpt": "",
-    "water": "",
-    "frozen": "",
-    "stream": false,
-    "streamN": 1,
-    "shape": "none",
-    "shapeH": 25,
-    "shapeR": 120,
-    "shapeX": 0,
-    "shapeZ": 0,
-    "shapeA": 0,
-    "river": false,
-    "riverW": 8,
-    "riverIce": true,
-    "riverPath": []
+    "lakeR": 42
    },
    "pos": [
     0,
@@ -196,18 +295,8 @@
    ]
   },
   {
-   "id": "water",
-   "type": "legacy.water",
-   "v": 1,
-   "params": {},
-   "pos": [
-    520,
-    0
-   ]
-  },
-  {
    "id": "weather",
-   "type": "legacy.weather",
+   "type": "atmosphere.weather",
    "v": 1,
    "params": {
     "blow": false,
@@ -233,6 +322,19 @@
    ]
   },
   {
+   "id": "windField",
+   "type": "atmosphere.windField",
+   "v": 1,
+   "params": {
+    "strength": 1,
+    "direction": 30
+   },
+   "pos": [
+    260,
+    740
+   ]
+  },
+  {
    "id": "windPlaster",
    "type": "legacy.windPlaster",
    "v": 1,
@@ -250,21 +352,91 @@
   {
    "from": [
     "terrain",
-    "terrain"
+    "height"
    ],
    "to": [
     "erosion",
-    "terrain"
+    "height"
    ]
   },
   {
    "from": [
     "erosion",
-    "terrain"
+    "height"
    ],
    "to": [
-    "water",
-    "terrain"
+    "landform",
+    "height"
+   ]
+  },
+  {
+   "from": [
+    "landform",
+    "height"
+   ],
+   "to": [
+    "sculpt",
+    "height"
+   ]
+  },
+  {
+   "from": [
+    "sculpt",
+    "height"
+   ],
+   "to": [
+    "rivers",
+    "height"
+   ]
+  },
+  {
+   "from": [
+    "rivers",
+    "height"
+   ],
+   "to": [
+    "paint",
+    "height"
+   ]
+  },
+  {
+   "from": [
+    "paint",
+    "height"
+   ],
+   "to": [
+    "mesh",
+    "height"
+   ]
+  },
+  {
+   "from": [
+    "paint",
+    "height"
+   ],
+   "to": [
+    "shore",
+    "height"
+   ]
+  },
+  {
+   "from": [
+    "sky",
+    "env"
+   ],
+   "to": [
+    "sun",
+    "sky"
+   ]
+  },
+  {
+   "from": [
+    "pockets",
+    "pockets"
+   ],
+   "to": [
+    "fog",
+    "pockets"
    ]
   },
   {
@@ -353,232 +525,227 @@
   {
    "node": "terrain",
    "param": "hills",
-   "label": "Hills"
+   "label": "hills"
   },
   {
-   "node": "terrain",
+   "node": "landform",
    "param": "drifts",
-   "label": "Wind drifts"
+   "label": "drifts"
   },
   {
-   "node": "terrain",
+   "node": "mesh",
    "param": "tex",
-   "label": "Snow texture"
+   "label": "tex"
   },
   {
    "node": "terrain",
    "param": "scale",
-   "label": "Hill size"
+   "label": "scale"
   },
   {
    "node": "terrain",
    "param": "seed",
-   "label": "Seed"
+   "label": "seed"
   },
   {
    "node": "terrain",
    "param": "lake",
-   "label": "Lake"
+   "label": "lake"
   },
   {
    "node": "terrain",
    "param": "lakeX",
-   "label": "Lake X"
+   "label": "lakeX"
   },
   {
    "node": "terrain",
    "param": "lakeZ",
-   "label": "Lake Z"
+   "label": "lakeZ"
   },
   {
    "node": "terrain",
    "param": "lakeR",
-   "label": "Lake radius (m)"
+   "label": "lakeR"
   },
   {
-   "node": "terrain",
+   "node": "shore",
    "param": "mirror",
-   "label": "Water mirror"
+   "label": "mirror"
   },
   {
-   "node": "terrain",
+   "node": "shore",
    "param": "ripples",
-   "label": "Ripples"
+   "label": "ripples"
   },
   {
-   "node": "terrain",
+   "node": "frozen",
    "param": "ice",
-   "label": "Shore ice"
+   "label": "ice"
   },
   {
-   "node": "terrain",
+   "node": "shore",
    "param": "reeds",
-   "label": "Shore reeds"
+   "label": "reeds"
   },
   {
-   "node": "terrain",
+   "node": "sculpt",
+   "param": "sculpt",
+   "label": "sculpt"
+  },
+  {
+   "node": "paint",
+   "param": "water",
+   "label": "water"
+  },
+  {
+   "node": "frozen",
+   "param": "frozen",
+   "label": "frozen"
+  },
+  {
+   "node": "rivers",
    "param": "stream",
-   "label": "Frozen streams"
+   "label": "stream"
   },
   {
-   "node": "terrain",
+   "node": "rivers",
    "param": "streamN",
-   "label": "Stream count"
+   "label": "streamN"
   },
   {
    "node": "terrain",
    "param": "shape",
-   "label": "Landform"
+   "label": "shape"
   },
   {
-   "node": "terrain",
+   "node": "landform",
    "param": "shapeH",
-   "label": "Landform height (m)"
+   "label": "shapeH"
   },
   {
-   "node": "terrain",
+   "node": "landform",
    "param": "shapeR",
-   "label": "Landform radius (m)"
+   "label": "shapeR"
   },
   {
-   "node": "terrain",
+   "node": "landform",
    "param": "shapeX",
-   "label": "Landform X"
+   "label": "shapeX"
   },
   {
-   "node": "terrain",
+   "node": "landform",
    "param": "shapeZ",
-   "label": "Landform Z"
+   "label": "shapeZ"
   },
   {
-   "node": "terrain",
+   "node": "landform",
    "param": "shapeA",
-   "label": "Landform angle"
+   "label": "shapeA"
   },
   {
-   "node": "terrain",
+   "node": "rivers",
    "param": "river",
-   "label": "River"
+   "label": "river"
   },
   {
-   "node": "terrain",
+   "node": "rivers",
    "param": "riverW",
-   "label": "River width (m)"
+   "label": "riverW"
   },
   {
-   "node": "terrain",
+   "node": "rivers",
    "param": "riverIce",
-   "label": "River frozen"
+   "label": "riverIce"
   },
   {
    "node": "sky",
    "param": "top",
-   "label": "Zenith"
+   "label": "top"
   },
   {
    "node": "sky",
    "param": "bottom",
-   "label": "Horizon"
+   "label": "bottom"
   },
   {
    "node": "sky",
    "param": "exponent",
-   "label": "Falloff"
+   "label": "exponent"
   },
   {
    "node": "sky",
    "param": "intensity",
-   "label": "Brightness"
-  },
-  {
-   "node": "sky",
-   "param": "sunElev",
-   "label": "Elevation °"
-  },
-  {
-   "node": "sky",
-   "param": "sunAzim",
-   "label": "Direction °"
-  },
-  {
-   "node": "sky",
-   "param": "sunIntensity",
-   "label": "Strength"
-  },
-  {
-   "node": "sky",
-   "param": "sunColor",
-   "label": "Colour"
+   "label": "intensity"
   },
   {
    "node": "fog",
    "param": "on",
-   "label": "Mist"
+   "label": "on"
   },
   {
    "node": "fog",
    "param": "density",
-   "label": "Density"
+   "label": "density"
   },
   {
    "node": "fog",
    "param": "color",
-   "label": "Colour"
+   "label": "color"
   },
   {
    "node": "fog",
    "param": "glow",
-   "label": "Brightness"
+   "label": "glow"
   },
   {
    "node": "fog",
    "param": "height",
-   "label": "Height (m)"
+   "label": "height"
   },
   {
    "node": "fog",
    "param": "aniso",
-   "label": "Sun glow (forward scatter)"
+   "label": "aniso"
   },
   {
    "node": "fog",
    "param": "falloff",
-   "label": "Ground hugging"
+   "label": "falloff"
   },
   {
-   "node": "fog",
+   "node": "pockets",
    "param": "pockets",
-   "label": "Valley pockets"
+   "label": "pockets"
   },
   {
    "node": "snowfall",
    "param": "on",
-   "label": "On"
+   "label": "on"
   },
   {
    "node": "snowfall",
    "param": "count",
-   "label": "Flakes"
+   "label": "count"
   },
   {
    "node": "snowfall",
    "param": "size",
-   "label": "Flake size (m)"
+   "label": "size"
   },
   {
    "node": "snowfall",
    "param": "area",
-   "label": "Depth (m)"
+   "label": "area"
   },
   {
    "node": "snowfall",
    "param": "streak",
-   "label": "Motion streak"
+   "label": "streak"
   },
   {
    "node": "snowfall",
    "param": "wind",
-   "label": "Wind angle °"
+   "label": "wind"
   },
   {
    "node": "tree",

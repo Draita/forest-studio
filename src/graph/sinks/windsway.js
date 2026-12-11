@@ -11,6 +11,7 @@
 import * as THREE from 'three/webgpu';
 import { Fn, uniform, float, vec3, attribute, sin, clamp, length, max, fract, dot, step, floor, smoothstep, atan, mod, select, positionGeometry, positionLocal } from 'three/tsl';
 import { SWAY, WIND_DEFAULT } from '../lib/windfn.js';
+import { setWindNow } from '../lib/windstate.js';
 import { bakeBark, bakeCards, packWind, PACK_STRIDE, WIND_ATTRS } from '../lib/windbake.js';
 
 const TAU = Math.PI * 2;
@@ -36,6 +37,7 @@ const U = {
 /* w: a T.Wind value (atmosphere/windField output); sway: the setting, 0 = off */
 export function setWind(w0 = WIND_DEFAULT(), sway = 0) {
  const w = { ...WIND_DEFAULT(), ...w0 };
+ setWindNow(w);
  U.sway.value = sway;
  U.dx.value = w.dir[0];
  U.dz.value = w.dir[1];

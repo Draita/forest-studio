@@ -23,6 +23,7 @@ import { D2R, mul } from './lib/util.js';
 import { S, clampS } from './state.js';
 import { pcam, ctlC, scene, sky } from './view.js';
 import { H, Ht } from './terrainField.js';
+import { windNow } from './graph/lib/windstate.js';
 import { dirty, V3, terrain, traced, active } from './main.js';
 
 // ---------- fog / snowfall ----------
@@ -189,7 +190,8 @@ export function snowAt(t) {
   v = new V3(),
   a = S.snowfall.wind * D2R,
   cx = Math.cos(a),
-  cz = Math.sin(a);
+  cz = Math.sin(a),
+  wk = windNow().amp; /* the world wind (atmosphere.windField) scales the sideways drift; 1 = today's */
  for (let i = 0; i < m.count; i++) {
   const o = i * 16,
    h = 1 + b.d[i] * b.h * 1.2,
@@ -203,9 +205,9 @@ export function snowAt(t) {
     .toArray(A, o + c * 4);
   }
   v.set(b.m[o + 12] - b.p0.x, b.m[o + 13] - b.p0.y, b.m[o + 14] - b.p0.z).applyQuaternion(dq);
-  A[o + 12] = pcam.position.x + v.x + dr * cx;
+  A[o + 12] = pcam.position.x + v.x + dr * cx * wk;
   A[o + 13] = pcam.position.y + v.y - fall;
-  A[o + 14] = pcam.position.z + v.z + dr * cz;
+  A[o + 14] = pcam.position.z + v.z + dr * cz * wk;
  }
  m.instanceMatrix.needsUpdate = true;
  dirty('xf');

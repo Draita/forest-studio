@@ -43,34 +43,6 @@
    ]
   },
   {
-   "id": "forest",
-   "type": "legacy.forest",
-   "v": 1,
-   "params": {
-    "seed": 1,
-    "area": 300,
-    "trees": 1500,
-    "shape": "rolling",
-    "water": "none",
-    "mix": "mixed",
-    "snow": 0.5,
-    "clearings": 0.4,
-    "riverW": 0,
-    "frozen": "auto",
-    "weather": "auto",
-    "sun": "auto",
-    "wSpruce": 0,
-    "wBeech": 0,
-    "wHornbeam": 0,
-    "wBirch": 0,
-    "wAlder": 0
-   },
-   "pos": [
-    520,
-    260
-   ]
-  },
-  {
    "id": "frost",
    "type": "legacy.frost",
    "v": 1,
@@ -324,7 +296,7 @@
   },
   {
    "id": "weather",
-   "type": "legacy.weather",
+   "type": "atmosphere.weather",
    "v": 1,
    "params": {
     "blow": false,
@@ -347,6 +319,19 @@
    "pos": [
     780,
     980
+   ]
+  },
+  {
+   "id": "windField",
+   "type": "atmosphere.windField",
+   "v": 1,
+   "params": {
+    "strength": 1,
+    "direction": 30
+   },
+   "pos": [
+    260,
+    740
    ]
   },
   {
@@ -452,46 +437,6 @@
    "to": [
     "fog",
     "pockets"
-   ]
-  },
-  {
-   "from": [
-    "forest",
-    "scene"
-   ],
-   "to": [
-    "floor",
-    "stands"
-   ]
-  },
-  {
-   "from": [
-    "forest",
-    "scene"
-   ],
-   "to": [
-    "tracks",
-    "stands"
-   ]
-  },
-  {
-   "from": [
-    "forest",
-    "scene"
-   ],
-   "to": [
-    "wells",
-    "stands"
-   ]
-  },
-  {
-   "from": [
-    "forest",
-    "scene"
-   ],
-   "to": [
-    "plants",
-    "stands"
    ]
   },
   {

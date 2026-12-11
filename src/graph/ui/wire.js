@@ -13,7 +13,7 @@ import { exposeToGui } from './expose.js';
 
 const SUN = new Set(['sunElev', 'sunAzim', 'sunIntensity', 'sunColor']);
 // which rebuild a wrapper node's change needs (the others only update S)
-const KIND = { terrain: 'terrain', sky: 'sky', fog: 'fog', snowfall: 'snow', weather: 'snow' };
+const KIND = { terrain: 'terrain', landform: 'terrain', sculpt: 'terrain', rivers: 'terrain', paint: 'terrain', mesh: 'terrain', shore: 'terrain', frozen: 'terrain', sky: 'sky', sun: 'sun', fog: 'fog', pockets: 'fog', snowfall: 'snow', weather: 'snow', windField: 'wind' };
 // scene layer kind -> graph layer key (the Node Graph follows the scene selection)
 const FOLLOW = { trees: 'forest', scatter: 'forest', birds: 'forest', terrain: 'terrain', water: 'water', river: 'water', lake: 'water', ground: 'ground', cover: 'ground', foliage: 'foliage', atmosphere: 'atmosphere', fog: 'atmosphere', snow: 'atmosphere', sky: 'sky' };
 const LAYER = /^layer(\d+)(?:\.(.+))?$/;
@@ -34,7 +34,7 @@ export function wireGraph({ world, gui, panel, rebuild, commit, sync }) {
   const all = need.has('all'),
    f = new Set(need);
   need.clear();
-  for (const k of ['terrain', 'sky', 'sun', 'fog', 'snow', 'trees']) if (all || f.has(k)) rebuild[k]?.();
+  for (const k of ['terrain', 'sky', 'sun', 'fog', 'snow', 'wind', 'trees']) if (all || f.has(k)) rebuild[k]?.();
   sync?.();
   commit?.();
  };
