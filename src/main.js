@@ -155,7 +155,7 @@ export let wake = 0,
  selT = -1; // selT: the single tree picked inside the selected Trees layer, -1 = the whole layer
 
 // ---------- terrain ----------
-// snow, 3 × 2048² procedural maps. snowN (tile 3 m, 1.5 mm/texel): wind ripples/sastrugi (normTex lows, upsampled) + clumps + grains.
+// snow, 3 × 2048² procedural maps. snowN (tile 12 m, 5.9 mm/texel): wind ripples/sastrugi (normTex lows, upsampled) + clumps + grains.
 // Crystals (tile 1.5 m, 0.7 mm/texel): ~10% of the surface is 0.5-2 mm ice plates, mostly lying flat, each texel a facet; they live
 // only in a sparse clearcoat layer (snowF = facet normals, snowC: R = coat, G = roughness) so they glint toward sun/sky without
 // greying the diffuse snow. Sparse discrete microfacets as in Wang & Bowles 2016 "A Robust and Flexible Real-Time Sparkle Effect"
@@ -164,84 +164,110 @@ export const [snowN, snowF, snowC, snowA, snowR] = (() => {
   const rdg = (x, p) => Math.max(0, (1 - Math.sqrt(x * x + 0.04)) / 0.8) ** p, /* ridged noise with rounded creases: |x| gave knife-edge V lines (mitred chevrons at grazing light); n(2,7) ran axis-aligned streaks, off the wind */
    N = 2048,
    M = N - 1,
-   px = 3 / N,
+   px = 12 / N,
+   L = 1024,
    r = mul(4242),
    lo = normTex(
-    256,
+    L,
     (n, u, v) =>
-     n(1, 1) * 0.18 +
-     n(2, 2) * 0.12 +
-     rdg(n(3, 3), 2) * 0.3 +
-     n(5, 5) * 0.17 +
-     n(9, 9) * 0.08 +
-     rdg(n(5, 6), 3) * 0.14 +
-     rdg(n(25, 25), 4) * 0.05 +
-     n(40, 40) * 0.025,
+     n(4, 4) * 0.18 +
+     n(8, 8) * 0.12 +
+     rdg(n(12, 12), 2) * 0.3 +
+     n(20, 20) * 0.17 +
+     n(36, 36) * 0.08 +
+     rdg(n(20, 24), 3) * 0.14 +
+     rdg(n(100, 100), 4) * 0.05 +
+     n(160, 160) * 0.025,
     1
    ).userData.h;
   {
-   // + wind layer along the drift wind (.52 rad, as H()'s drifts and the skirt map): ripples ~19 cm (crests across the wind on the 7:4 lattice, ≈.52 rad, so it still tiles), sastrugi
-   // ridges 2-4 cm tall, ~40 cm wide, stretched to ~1.2 m along the wind (noise averaged over ±60 cm downwind); the 10 cm-1 m scale on all terrain snow, baked into snowN so the tracer sees it
+   // + wind layer along the drift wind (.52 rad, as H()'s drifts and the skirt map): ripples ~19 cm (crests across the wind on integer lattices, ≈.52 rad, so it still tiles), sastrugi
+   // ridges 2-4 cm tall, ~40 cm wide, stretched to ~1.2 m along the wind (noise averaged over ±60 cm downwind); the 10 cm-1 m scale on all terrain snow, baked into snowN so the tracer sees it.
+   // The tile is 12 m: every feature keeps its size (lattices and noise frequencies x4 on a 4x larger tile) while the patch masks (ripple strength, sastrugi vs powder, fade) vary only x2,
+   // so one 12 m tile holds several differently rippled areas and no single 3 m patch repeats. Computed on a 512² grid (2.3 cm) and bilinearly upsampled into lo (1024², 1.2 cm).
    const n4 = createNoise4D(mul(521)),
     T = 6.2832,
+    K = 512,
+    wl = new Float32Array(K * K),
     tn = (u, v, f) => n4(Math.cos(u * T) * f, Math.sin(u * T) * f, Math.cos(v * T) * f, Math.sin(v * T) * f),
-    cw = Math.cos(0.52) * 0.05,
-    sw = Math.sin(0.52) * 0.05;
-   for (let q = 0; q < 65536; q++) {
-    const u = (q & 255) / 256,
-     v = (q >> 8) / 256,
-     ph = 2 * (7 * u + 4 * v) + tn(u, v, 1.5) * 1.3 + tn(u + 0.3, v, 3.1) * 0.4, /* strong phase warp: ripples fork and fade, never an even comb (read as sand dunes) */
-     ph2 = 2 * (5 * u + 3 * v) + tn(u + 0.1, v + 0.4, 1.9) * 1.7, /* second and third ripple trains on other integer lattices (still tile, still near the .52 rad wind): spacings in ratio 1 : 1.38 : .58, so no one wavelength repeats */
-     ph3 = 2 * (12 * u + 7 * v) + tn(u + 0.8, v + 0.1, 2.3) * 2.1,
-     rm = 0.45 + 0.55 * sstep(-0.4, 0.4, tn(u + 0.2, v + 0.9, 0.9)), /* low-frequency roughness mask: wide smooth areas between rippled ones */
-     pm = sstep(-0.35, 0.35, tn(u + 0.7, v + 0.2, 1.1) * 0.7 + tn(u, v + 0.6, 2.6) * 0.3); /* carved sastrugi field vs smoother rippled powder, in patches: an even comb of ridges read as a uniform grain */
+    cw = Math.cos(0.52) * 0.0125,
+    sw = Math.sin(0.52) * 0.0125;
+   for (let q = 0; q < K * K; q++) {
+    const u = (q & (K - 1)) / K,
+     v = (q / K | 0) / K,
+     ph = 2 * (28 * u + 16 * v) + tn(u, v, 6) * 1.3 + tn(u + 0.3, v, 12.4) * 0.4, /* strong phase warp: ripples fork and fade, never an even comb (read as sand dunes) */
+     ph2 = 2 * (20 * u + 12 * v) + tn(u + 0.1, v + 0.4, 7.6) * 1.7, /* second and third ripple trains on other integer lattices (still tile, still near the .52 rad wind): spacings in ratio 1 : 1.38 : .58, so no one wavelength repeats */
+     ph3 = 2 * (48 * u + 28 * v) + tn(u + 0.8, v + 0.1, 9.2) * 2.1,
+     rm = 0.45 + 0.55 * sstep(-0.4, 0.4, tn(u + 0.2, v + 0.9, 1.8)), /* low-frequency roughness mask: wide smooth areas between rippled ones */
+     pm = sstep(-0.35, 0.35, tn(u + 0.7, v + 0.2, 2.2) * 0.7 + tn(u, v + 0.6, 5.2) * 0.3); /* carved sastrugi field vs smoother rippled powder, in patches: an even comb of ridges read as a uniform grain */
     let a = 0,
      b = 0;
-    for (let k = -4; k <= 4; k++) ((a += tn(u + k * cw, v + k * sw, 1.2)), (b += tn(u + k * cw * 0.5 + 0.3, v + k * sw * 0.5, 2.4)));
-    lo[q] +=
-     ((Math.sin(T * ph) + 0.35 * Math.sin(2 * T * ph) + 0.7 * Math.sin(T * ph2) + 0.4 * Math.sin(T * ph3)) * 0.0011 * rm * (0.3 + 0.7 * pm) * sstep(-0.2, 0.5, tn(u + 0.5, v, 0.7)) +
+    for (let k = -4; k <= 4; k++) ((a += tn(u + k * cw, v + k * sw, 4.8)), (b += tn(u + k * cw * 0.5 + 0.3, v + k * sw * 0.5, 9.6)));
+    wl[q] =
+     ((Math.sin(T * ph) + 0.35 * Math.sin(2 * T * ph) + 0.7 * Math.sin(T * ph2) + 0.4 * Math.sin(T * ph3)) * 0.0011 * rm * (0.3 + 0.7 * pm) * sstep(-0.2, 0.5, tn(u + 0.5, v, 1.4)) +
       rdg(a / 4, 4) * 0.035 * (0.2 + 1.2 * pm) +
       rdg(b / 4, 4) * 0.012) /
      0.055;
    }
-   // + irregular micro relief (lo unit = 5.5 cm): broken wind-crust plates (Voronoi cells ~25 cm, each lifted/tilted 1-3 mm, 2 mm cracks) in ~1 m crust patches,
+   for (let j = 0; j < L; j++) {
+    const fy = (j + 0.5) / 2 - 0.5,
+     y0 = Math.floor(fy),
+     ty = fy - y0;
+    for (let i = 0; i < L; i++) {
+     const fx = (i + 0.5) / 2 - 0.5,
+      x0 = Math.floor(fx),
+      tx = fx - x0,
+      a0 = (y0 & (K - 1)) * K,
+      a1 = ((y0 + 1) & (K - 1)) * K,
+      c0 = x0 & (K - 1),
+      c1 = (x0 + 1) & (K - 1);
+     lo[j * L + i] += (wl[a0 + c0] * (1 - tx) + wl[a0 + c1] * tx) * (1 - ty) + (wl[a1 + c0] * (1 - tx) + wl[a1 + c1] * tx) * ty;
+    }
+   }
+   // + irregular micro relief (lo unit = 5.5 cm): broken wind-crust plates (jittered-grid Voronoi, cells ~25 cm, each lifted/tilted 1-3 mm, 2 mm cracks) in ~1 m crust patches,
    // and pocks / clumps 1.5-4 cm (sublimation pits with a raised rim, fallen clumps), not isotropic noise
    const rp = mul(808),
-    sd = Array.from({ length: 160 }, () => [rp() * 256, rp() * 256, (rp() - 0.5) * 0.05, (rp() - 0.5) * 0.004, (rp() - 0.5) * 0.004]),
-    wr = x => x - 256 * Math.round(x / 256);
-   for (let q = 0; q < 65536; q++) {
-    const x = q & 255,
-     y = q >> 8,
-     cm = sstep(0.05, 0.35, tn(x / 256 + 0.2, y / 256, 2.2) * 0.7 + tn(x / 256, y / 256 + 0.4, 5) * 0.3);
+    GC = 48,
+    cs = L / GC,
+    sd = Array.from({ length: GC * GC }, (_, s) => [((s % GC) + rp()) * cs, (((s / GC) | 0) + rp()) * cs, (rp() - 0.5) * 0.05, (rp() - 0.5) * 0.004, (rp() - 0.5) * 0.004]),
+    wr = x => x - L * Math.round(x / L);
+   for (let q = 0; q < L * L; q++) {
+    const x = q & (L - 1),
+     y = q >> 10,
+     cm = sstep(0.05, 0.35, tn(x / L + 0.2, y / L, 4.4) * 0.7 + tn(x / L, y / L + 0.4, 10) * 0.3);
     if (!cm) continue;
+    const gx = Math.floor(x / cs),
+     gy = Math.floor(y / cs);
     let d1 = 1e9,
      d2 = 1e9,
      c = 0,
      cx = 0,
      cy = 0;
-    for (let s = 0; s < 160; s++) {
-     const dx = wr(x - sd[s][0]),
-      dy = wr(y - sd[s][1]),
-      dd = dx * dx + dy * dy;
-     if (dd < d1) {
-      d2 = d1;
-      d1 = dd;
-      c = s;
-      cx = dx;
-      cy = dy;
-     } else if (dd < d2) d2 = dd;
-    }
+    for (let oy = -1; oy <= 1; oy++)
+     for (let ox = -1; ox <= 1; ox++) {
+      const s = (((gy + oy + GC) % GC) * GC) + ((gx + ox + GC) % GC),
+       dx = wr(x - sd[s][0]),
+       dy = wr(y - sd[s][1]),
+       dd = dx * dx + dy * dy;
+      if (dd < d1) {
+       d2 = d1;
+       d1 = dd;
+       c = s;
+       cx = dx;
+       cy = dy;
+      } else if (dd < d2) d2 = dd;
+     }
     lo[q] += cm * (sd[c][2] + sd[c][3] * cx + sd[c][4] * cy - 0.04 * (1 - sstep(0, 1.5, Math.sqrt(d2) - Math.sqrt(d1))));
    }
-   for (let p = 0; p < 260; p++) {
-    const x = rp() * 256,
-     y = rp() * 256,
+   for (let p = 0; p < 4160; p++) {
+    const x = rp() * L,
+     y = rp() * L,
      R = 1.3 + rp() ** 2 * 2.2,
      dp = (rp() < 0.7 ? -1 : 0.8) * (0.03 + 0.05 * rp());
     for (let j = Math.floor(y - 2 * R); j <= y + 2 * R; j++)
      for (let i = Math.floor(x - 2 * R); i <= x + 2 * R; i++) {
       const t = Math.hypot(i - x, j - y) / R;
-      lo[(j & 255) * 256 + (i & 255)] += dp * (Math.exp(-t * t * 1.5) - (dp < 0 ? 0.25 * Math.exp(-((t - 1.3) ** 2) * 4) : 0));
+      lo[(j & (L - 1)) * L + (i & (L - 1))] += dp * (Math.exp(-t * t * 1.5) - (dp < 0 ? 0.25 * Math.exp(-((t - 1.3) ** 2) * 4) : 0));
      }
    }
   }
@@ -250,29 +276,29 @@ export const [snowN, snowF, snowC, snowA, snowR] = (() => {
    fn = new Float32Array(N * N * 3),
    cm = new Uint8Array(N * N * 2),
    id = (i, j) => (j & M) * N + (i & M);
-  // Catmull-Rom 256 -> 2048 (separable): bilinear heights gave piecewise-constant normals, 8-texel blocks that read as mitred hatching at grazing light
-  const CR = [...Array(8)].map((_, f) => {
-    const t = f / 8;
+  // Catmull-Rom 1024 -> 2048 (separable): bilinear heights gave piecewise-constant normals, blocks that read as mitred hatching at grazing light
+  const CR = [...Array(2)].map((_, f) => {
+    const t = f / 2;
     return [(-t * t * t + 2 * t * t - t) / 2, (3 * t * t * t - 5 * t * t + 2) / 2, (-3 * t * t * t + 4 * t * t + t) / 2, (t * t * t - t * t) / 2];
    }),
-   hx = new Float32Array(N * 256);
-  for (let j = 0; j < 256; j++)
+   hx = new Float32Array(N * L);
+  for (let j = 0; j < L; j++)
    for (let i = 0; i < N; i++) {
-    const c = CR[i & 7],
-     x0 = (i >> 3) - 1;
-    hx[j * N + i] = c[0] * lo[j * 256 + (x0 & 255)] + c[1] * lo[j * 256 + ((x0 + 1) & 255)] + c[2] * lo[j * 256 + ((x0 + 2) & 255)] + c[3] * lo[j * 256 + ((x0 + 3) & 255)];
+    const c = CR[i & 1],
+     x0 = (i >> 1) - 1;
+    hx[j * N + i] = c[0] * lo[j * L + (x0 & (L - 1))] + c[1] * lo[j * L + ((x0 + 1) & (L - 1))] + c[2] * lo[j * L + ((x0 + 2) & (L - 1))] + c[3] * lo[j * L + ((x0 + 3) & (L - 1))];
    }
   for (let j = 0; j < N; j++)
    for (let i = 0; i < N; i++) {
     // + clumps (3x3 blur of w, ~4 mm) + single-texel grains
-    const c = CR[j & 7],
-     y0 = (j >> 3) - 1;
+    const c = CR[j & 1],
+     y0 = (j >> 1) - 1;
     let b = 0;
     for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) b += w[id(i + u, j + v)];
     h[j * N + i] =
-     (c[0] * hx[(y0 & 255) * N + i] + c[1] * hx[((y0 + 1) & 255) * N + i] + c[2] * hx[((y0 + 2) & 255) * N + i] + c[3] * hx[((y0 + 3) & 255) * N + i]) * 0.055 +
-     (b / 9 - 0.5) * 0.002 +
-     (w[id(i * 7 + 3, j * 5 + 1)] - 0.5) * 0.0007;
+     (c[0] * hx[(y0 & (L - 1)) * N + i] + c[1] * hx[((y0 + 1) & (L - 1)) * N + i] + c[2] * hx[((y0 + 2) & (L - 1)) * N + i] + c[3] * hx[((y0 + 3) & (L - 1)) * N + i]) * 0.055 +
+     (b / 9 - 0.5) * 0.008 + /* grain heights x4 with the texel (1.5 -> 5.9 mm): same slopes as on the old 3 m tile */
+     (w[id(i * 7 + 3, j * 5 + 1)] - 0.5) * 0.0028;
    }
   for (let c = (N * N * 0.1) / 4; c-- > 0;) {
    // tilt tail to ~35°, per-texel facet jitter, coat .35-.7, roughness .04-.14 (sharp sun glints). Steeper facets at grazing view had Fresnel ≈ 1: the coat hid the
@@ -359,7 +385,7 @@ export const [snowN, snowF, snowC, snowA, snowR] = (() => {
    c.getContext('2d').putImageData([a, f, d][i], 0, 0);
    const t = new THREE.CanvasTexture(c);
    Object.assign(t, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, colorSpace: THREE.NoColorSpace, anisotropy: 16 });
-   t.repeat.setScalar(i ? 600 : 300);
+   t.repeat.setScalar(i ? 600 : 75);
    return t;
   }); // snowC mipmapped: in the editor far crystals fade to a faint even coat instead of shimmering; the tracer's atlas has no mips, so traced glints keep going
  })(),
@@ -1554,20 +1580,20 @@ function wellGeo(...a) {
  while (!(s = it.next()).done);
  return s.value;
 }
-// snowN slopes box-filtered to 256² (1.2 cm, its ripples without the aliasing grains) for baking into footprint patch normals: [-du, -dv] tilt per texel
+// snowN slopes box-filtered to 1024² (1.2 cm, 12 m tile, its ripples without the aliasing grains) for baking into footprint patch normals: [-du, -dv] tilt per texel
 let SNL;
 const snowSlope = () =>
  (SNL ??= (() => {
   const N = 2048,
    d = snowN.image.getContext('2d').getImageData(0, 0, N, N).data,
-   o = new Float32Array(256 * 256 * 2);
+   o = new Float32Array(1024 * 1024 * 2);
   for (let j = 0; j < N; j++)
    for (let i = 0; i < N; i++) {
     const q = (j * N + i) * 4,
      b = Math.max(0.05, d[q + 2] / 127.5 - 1),
-     k = ((j >> 3) * 256 + (i >> 3)) * 2;
-    o[k] += (d[q] / 127.5 - 1) / b / 64;
-    o[k + 1] += (d[q + 1] / 127.5 - 1) / b / 64;
+     k = ((j >> 1) * 1024 + (i >> 1)) * 2;
+    o[k] += (d[q] / 127.5 - 1) / b / 4;
+    o[k + 1] += (d[q + 1] / 127.5 - 1) / b / 4;
    }
   return o;
  })());
@@ -2261,16 +2287,16 @@ const builders = {
     sk = S.terrain.tex ?? 1,
     wo = v.set(x0, 0, z0).applyMatrix4(o.matrixWorld).clone();
    for (let j = 0, S1 = fx + 1; j <= fz; j++)
-    for (let i = 0, k = j * S1, up = j < fz ? S1 : 0, dn = j ? S1 : 0, zz = ((wo.z + j * F) / 3) * 256 - 0.5, z0 = Math.floor(zz), tz = zz - z0; i <= fx; i++, k++) {
-     /* bilinear over the 256² slopes: nearest gave 1.2 cm blocks that lit as mitred hatching */
-     const xx = ((wo.x + i * F) / 3) * 256 - 0.5,
+    for (let i = 0, k = j * S1, up = j < fz ? S1 : 0, dn = j ? S1 : 0, zz = ((wo.z + j * F) / 12) * 1024 - 0.5, z0 = Math.floor(zz), tz = zz - z0; i <= fx; i++, k++) {
+     /* bilinear over the 1024² slopes: nearest gave 1.2 cm blocks that lit as mitred hatching */
+     const xx = ((wo.x + i * F) / 12) * 1024 - 0.5,
       x0 = Math.floor(xx),
       tx = xx - x0,
       sm = c => {
-       const a = (((z0 & 255) << 8) | (x0 & 255)) * 2 + c,
-        b = (((z0 & 255) << 8) | ((x0 + 1) & 255)) * 2 + c,
-        e = ((((z0 + 1) & 255) << 8) | (x0 & 255)) * 2 + c,
-        f = ((((z0 + 1) & 255) << 8) | ((x0 + 1) & 255)) * 2 + c;
+       const a = (((z0 & 1023) << 10) | (x0 & 1023)) * 2 + c,
+        b = (((z0 & 1023) << 10) | ((x0 + 1) & 1023)) * 2 + c,
+        e = ((((z0 + 1) & 1023) << 10) | (x0 & 1023)) * 2 + c,
+        f = ((((z0 + 1) & 1023) << 10) | ((x0 + 1) & 1023)) * 2 + c;
        return (sl[a] * (1 - tx) + sl[b] * tx) * (1 - tz) + (sl[e] * (1 - tx) + sl[f] * tx) * tz;
       },
       hx = (FH[i < fx ? k + 1 : k] - FH[i ? k - 1 : k]) / (2 * F) - sm(0) * sk,

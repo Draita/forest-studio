@@ -127,7 +127,7 @@ const iceN = () =>
   64
  ));
 // skirt snow: snowMat + its own normal map (tile 4 m, 8 mm/texel, u along the wind): wind ripples ~17 cm, sastrugi ridges ~1.3 m long × 40 cm, 2-7 cm tall, scoops.
-// snowN's 3 m tile barely holds the 10-50 cm scale and is too faint to read on the foreground drift
+// snowN's 12 m tile is too faint to read the 10-50 cm scale on the foreground drift
 let SKM;
 export const skirtMat = () => {
  const m = (SKM ??= Object.assign(snowMat.clone(), {
