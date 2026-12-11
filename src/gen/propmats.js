@@ -249,7 +249,7 @@ export const PM = {
  },
  scan: G => {
   const b = scanBark(G.sp) || barkTex(G.sp);
-  return { map: b.c, normalMap: b.n, normalScale: new THREE.Vector2(b.s, b.s) };
+  return { map: b.c, normalMap: b.n, normalScale: new THREE.Vector2(b.s, b.s), ...(b.a && { aoMap: b.a, roughnessMap: b.a, roughness: 1 }) };
  },
  /* logs/stumps: the trees' scanned bark */ wood: () => ({ normalMap: propTex().wood, normalScale: new THREE.Vector2(0.8, 0.8) }),
  end: () => ({ map: propTex().ring }),
