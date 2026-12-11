@@ -52,7 +52,8 @@ export function setGraph(g) {
  U.length = R.length = 0;
  lastKey = '';
  evc = null;
- st.path = [];
+ const first = LAYERS.find(l => g.nodes.some(n => layerOf(registry.get(n.type)?.domain) === l.k));
+ st.path = first ? [{ t: 'd', id: first.k }] : []; /* open inside the first layer that has nodes, the World root only shows the layers */
  st.sel = [];
  st.hidden = {};
  st.layers = freshLayers();

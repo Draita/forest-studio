@@ -183,10 +183,10 @@ main{background:#262626}#frame{box-shadow:0 0 0 1px #111,0 12px 40px #000c}
 .tltip{position:fixed;z-index:60;transform:translate(-50%,-150%);background:#111;color:#eee;padding:2px 7px;border-radius:3px;font:11px Consolas,monospace;pointer-events:none;white-space:nowrap}
 .mn .sd{display:flex;justify-content:space-between;align-items:center;padding:3px 16px;color:var(--dim)}.mn .sd input{width:120px}
 
-.phd{padding:8px 10px;border-bottom:1px solid #1e1e1e;display:flex;flex-direction:column;gap:6px}.phd .pt{display:flex;align-items:center;gap:6px}.phd .pt b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.phd .pt em{font-style:normal;color:var(--dim);font-size:11px}
-.phd .ic{font-style:normal;width:22px;height:22px;display:grid;place-items:center;background:#1f1f1f;border:1px solid #444;border-radius:2px;font-size:12px}
-.prop-back{align-self:flex-start}
-.phd .seg button{flex:1;padding:3px 8px}.phd .seg button:disabled{opacity:.4;cursor:default}.phd .pi{display:flex;align-items:center;gap:6px;color:var(--dim);font-size:11px}.phd .pi span{flex:1}.phd .pi button{padding:1px 8px}
+.prh{padding:6px 8px;border-bottom:1px solid #1e1e1e;display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;position:static}.prh .pt{flex:1 1 120px;min-width:0}.prh .pt{display:flex;align-items:center;gap:6px}.prh .pt b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.prh .pt em{font-style:normal;color:var(--dim);font-size:11px}
+.prh .ic{font-style:normal;width:22px;height:22px;display:grid;place-items:center;background:#1f1f1f;border:1px solid #444;border-radius:2px;font-size:12px}
+.prop-back{flex:none;padding:2px 8px}
+.prh .seg{flex:none}.prh .pi{flex:1 1 100%}.prh .seg button{padding:3px 8px}.prh .seg button:disabled{opacity:.4;cursor:default}.prh .pi{display:flex;align-items:center;gap:6px;color:var(--dim);font-size:11px}.prh .pi span{flex:1}.prh .pi button{padding:1px 8px}
 
 /* ---- home screen and the New dialog (src/home.js, src/ui/newdlg.js) ---- */
 button.logo{border:0;padding:0;cursor:pointer;font-family:inherit}
@@ -430,3 +430,5 @@ body.dkDrag,body.dkDrag *{cursor:grabbing!important;user-select:none}
 #paneL{display:none;position:fixed;z-index:40;flex-direction:column;min-width:150px;padding:4px 0;background:#2f2f2f;border:1px solid #161616;box-shadow:0 10px 30px #000b}
 #paneDD.open #paneL{display:flex}
 #paneL button{display:flex;align-items:center;gap:8px;width:100%;border:0;border-radius:0;background:none;padding:5px 12px;text-align:left}#paneL button:hover{background:var(--acc);color:#fff}#paneL button.on{color:#9fd0ff}
+
+.ins-sw{display:flex;margin:6px 8px}.ins-sw button{flex:1;padding:3px 8px}.ins-sw[hidden],.ins-br[hidden]{display:none}.ins-sec>summary{cursor:pointer;padding:5px 10px;background:#232323;border-bottom:1px solid #1e1e1e;font-weight:600;list-style:none}.ins-sec>summary::before{content:"\25B8  ";color:var(--dim)}.ins-sec[open]>summary::before{content:"\25BE  "}

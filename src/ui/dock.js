@@ -90,7 +90,7 @@ function norm(l) {
   o[r].g = (l[r]?.g || []).map(grp).filter(Boolean);
  }
  o.F = (l.F || []).map(grp).filter(Boolean);
- o.hid = l.hid && typeof l.hid === 'object' ? l.hid : {};
+ o.hid = l.hid && typeof l.hid === 'object' ? Object.fromEntries(Object.entries(l.hid).filter(([k]) => D[k])) : {};
  return o;
 }
 const save = () => localStorage.setItem(KL, JSON.stringify(L));

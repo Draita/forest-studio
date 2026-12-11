@@ -83,7 +83,7 @@ function lakeOpts(add, b) {
    if (tool?.type === 'lake') hint(lkHint());
   },
   ch = mk('button', { className: 'chip', title: 'Brush presets panel' }, [thumb(b, 48), b.name]);
- ch.onclick = () => reveal('brushes');
+ ch.onclick = () => showBrushPane();
  add(
   ch,
   num('Size', b, 'size', 1, 80, 0.5, 'm', () => bsGui?.controllersRecursive().forEach(c => c.updateDisplay())),
@@ -946,7 +946,7 @@ export function optsUI() {
  if (t === 'brush' || t === 'sculpt' || (t === 'move' && painted(sel))) {
   const ch = mk('button', { className: 'chip', title: 'Brush presets panel' }, [thumb(b, 48), b.name]);
   if (t === 'move') return add(ch, btn('Paint more', startPaint), dim('Brush settings are in the right panel'));
-  ch.onclick = () => reveal('brushes');
+  ch.onclick = () => showBrushPane();
   add(
    ch,
    num('Size', b, 'size', 1, 80, 0.5, 'm', () => bsGui?.controllersRecursive().forEach(c => c.updateDisplay())),
@@ -1078,6 +1078,27 @@ export function optsUI() {
    dim('W A S D fly · Q E down/up · right-drag look · wheel zoom')
   );
 }
+// Properties is one inspector: with a brush tool it gets a Brush | Selection switch (brush presets + settings fold into it, no extra dock tabs)
+let insV = 'brush',
+ insHad = false;
+function insApply() {
+ const on = insHad;
+ $('insSw').hidden = !on;
+ $('insBr').hidden = !on || insV !== 'brush';
+ $('props').style.display = on && insV === 'brush' ? 'none' : '';
+ $('insSw').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === insV));
+}
+function showBrushPane() {
+ reveal('props');
+ insV = 'brush';
+ insApply();
+}
+$('insSw').onclick = e => {
+ const v = e.target.dataset?.v;
+ if (!v) return;
+ insV = v;
+ insApply();
+};
 export function toolUI() {
  document.querySelectorAll('#tools [data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === curTool));
  const pb =
@@ -1088,6 +1109,9 @@ export function toolUI() {
      : null;
  $('pBS').style.display = pb === 'brush' && !applyMode() ? '' : 'none';
  $('pBrush').style.display = pb ? '' : 'none';
+ if (pb && !insHad) insV = 'brush';
+ insHad = !!pb;
+ insApply();
  if (pb) {
   $('pBrushT').textContent =
    pb === 'people'

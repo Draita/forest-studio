@@ -2701,6 +2701,7 @@ export function select(o) {
  selectionGizmo();
  outline(true);
  objPanel();
+ if (o) GW?.follow(o.userData?.kind);
  if (curTool === 'move' && (pv || PLK.includes(o?.userData?.kind))) {
   if (painted(o)) B.paint = brushFrom(o);
   toolUI();
@@ -2966,7 +2967,7 @@ export function outline(reveal = false) {
     // only the panel title shows the name: a full rebuild here destroyed the dropdown whose click ended the rename, so its pick jumped back
     if (o === sel) {
      $('propT').textContent = o.name + (selT >= 0 ? ` · Tree ${selT + 1}` : '');
-     $('props').querySelector('.phd .pt b')?.replaceChildren(o.name);
+     $('props').querySelector('.prh .pt b')?.replaceChildren(o.name);
     }
     commit();
    };
@@ -3081,7 +3082,7 @@ function propHead() {
    b.classList.toggle('on', on);
    return b;
   };
- return mk('div', { className: 'phd' }, [
+ return mk('div', { className: 'prh' }, [
   mk('button', { type: 'button', className: 'prop-back', textContent: one ? '← Back to group' : '← Back to layers', onclick: () => {
    if (mode === 'edit' && (tool || curTool !== 'move')) backToEditor();
    if (one) select(sel);
@@ -3134,7 +3135,7 @@ export function objPanel() {
  pObj = sel;
  objGui?.destroy();
  objGui = null;
- $('props').querySelector('.phd')?.remove();
+ $('props').querySelector('.prh')?.remove();
  $('propT').textContent = sel ? (sel === pcam ? 'Camera' : sel.name + (selT >= 0 ? ` · Tree ${selT + 1}` : '')) : '';
  propDock();
  if (!sel) return;
@@ -3574,6 +3575,7 @@ function applyState(st, keepHist) {
  buildTerrain();
  GW?.synced();
  st.objs.forEach(o => addObj(...o));
+ GW?.synced(); /* the tree layers' graph nodes exist only now */
  NTH = 0;
  objs.children.filter(o => o.userData.kind === 'birds').forEach(build); /* perched birds read the trees layers, which may come later in the list */
  const [x, y, z, tx, ty, tz] = st.cam;
@@ -5774,9 +5776,9 @@ mount(Timeline, {
 });
 // panels and workspaces (ui/dock.js). A workspace keeps the panel layout and the viewport panes
 const WS = {
- Edit: { layout: { L: { g: [{ t: ['tools'] }] }, R: { w: 300, g: [{ t: ['layers', 'shots'], h: 280 }, { t: ['props', 'brushes', 'bset'], h: 340 }, { t: ['adjust'], h: 380 }] }, B: { g: [{ t: ['render'] }, { t: ['timeline'], h: 170 }, { t: ['status'] }] } }, panes: { s: '1', p: [{ c: 'cam', sh: 'ed' }] } },
+ Edit: { layout: { L: { g: [{ t: ['tools'] }] }, R: { w: 300, g: [{ t: ['layers', 'shots'], h: 280 }, { t: ['props'], h: 340 }, { t: ['adjust'], h: 380 }] }, B: { g: [{ t: ['render'] }, { t: ['timeline'], h: 170 }, { t: ['status'] }] } }, panes: { s: '1', p: [{ c: 'cam', sh: 'ed' }] } },
  Render: { layout: { L: { g: [{ t: ['tools'] }] }, R: { w: 320, g: [{ t: ['adjust', 'props'], h: 620 }, { t: ['shots', 'layers'], h: 300 }] }, B: { g: [{ t: ['render'] }, { t: ['status'] }] } }, panes: { s: '1', p: [{ c: 'cam', sh: 'render' }] } },
- Compare: { layout: { L: { g: [{ t: ['tools'] }] }, R: { w: 280, g: [{ t: ['layers', 'props', 'shots'], h: 420 }, { t: ['adjust', 'brushes', 'bset'], h: 420 }] }, B: { g: [{ t: ['render'] }, { t: ['status'] }] } }, panes: { s: 'h2', p: [{ c: 'cam', sh: 'live' }, { c: 'cam', sh: 'render' }] } }
+ Compare: { layout: { L: { g: [{ t: ['tools'] }] }, R: { w: 280, g: [{ t: ['layers', 'props', 'shots'], h: 420 }, { t: ['adjust'], h: 420 }] }, B: { g: [{ t: ['render'] }, { t: ['status'] }] } }, panes: { s: 'h2', p: [{ c: 'cam', sh: 'live' }, { c: 'cam', sh: 'render' }] } }
 };
 panels({ host: $('app'), store: $('pnStore'), regions: { L: $('dkL'), R: $('dkR'), B: $('dkB') }, float: $('dkF'), main: $('main'), menu: $('mWin'), presets: WS, panes: { get: () => structuredClone(PN), set: P => setPanes(P) } });
 function recall(i) {
