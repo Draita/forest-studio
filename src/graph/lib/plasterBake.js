@@ -1,6 +1,6 @@
 /*
  * plasterBake.js - the pure maths of sinks/wind.js windCol (no three.js): wet snow stuck to the windward side of trunks and limbs, rime on the windward sprays,
- * as vertex colours from a pristine copy. The ground.windPlaster node computes the strengths (k, ST, R per tree layer); the sink only writes the result into the colour attribute.
+ * as vertex colours from a pristine copy. The atmosphere.windPlaster node computes the strengths (k, ST, R per tree layer); the sink only writes the result into the colour attribute.
  *
  * plasterInto(out, c0, P, N, kind, k, ST, R, bb)
  *   out  colour array to write (flat r,g,b); c0 pristine colours; P positions; N normals (kind 0 only)

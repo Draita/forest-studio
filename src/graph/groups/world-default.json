@@ -653,6 +653,45 @@
    ]
   },
   {
+   "id": "seedlingAsset",
+   "type": "foliage.seedling",
+   "v": 1,
+   "params": {},
+   "pos": [
+    1300,
+    2100
+   ]
+  },
+  {
+   "id": "seedlingInst",
+   "type": "scatter.instanceOnPoints",
+   "v": 1,
+   "params": {
+    "scaleMin": 1,
+    "scaleMax": 1,
+    "variants": 3
+   },
+   "pos": [
+    1820,
+    2100
+   ]
+  },
+  {
+   "id": "seedlingKind",
+   "type": "scatter.filter",
+   "v": 1,
+   "params": {
+    "mode": "attr",
+    "attr": "kind",
+    "min": 4,
+    "max": 4
+   },
+   "pos": [
+    1560,
+    2100
+   ]
+  },
+  {
    "id": "shore",
    "type": "water.shore",
    "v": 1,
@@ -872,7 +911,7 @@
   },
   {
    "id": "windPlaster",
-   "type": "ground.windPlaster",
+   "type": "atmosphere.windPlaster",
    "v": 1,
    "params": {
     "wind": true,
@@ -1352,6 +1391,36 @@
    ],
    "to": [
     "spruceInst",
+    "asset"
+   ]
+  },
+  {
+   "from": [
+    "plantKeep",
+    "points"
+   ],
+   "to": [
+    "seedlingKind",
+    "points"
+   ]
+  },
+  {
+   "from": [
+    "seedlingKind",
+    "points"
+   ],
+   "to": [
+    "seedlingInst",
+    "points"
+   ]
+  },
+  {
+   "from": [
+    "seedlingAsset",
+    "asset"
+   ],
+   "to": [
+    "seedlingInst",
     "asset"
    ]
   },

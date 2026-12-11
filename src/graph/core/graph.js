@@ -18,6 +18,7 @@
 import { cloneAny, hashAny, canLink } from './types.js';
 import { defaultParams } from './define.js';
 import { registry } from './registry.js';
+import { NODE_ALIAS } from '../lib/aliases.js';
 
 export const GRAPH_VERSION = 1;
 /* GRAPH_MIGRATIONS[v] upgrades graph JSON of version v to v+1 */
@@ -34,6 +35,7 @@ export const nodeOf = (g, id) => g.nodes.find(n => n.id === id);
 const byExp = (a, b) => `${a.node}.${a.param}` < `${b.node}.${b.param}` ? -1 : 1;
 
 export function normalizeNode(n, reg = registry, warnings = []) {
+ n = NODE_ALIAS[n.type] && reg.has(NODE_ALIAS[n.type]) ? { ...n, type: NODE_ALIAS[n.type] } : n;
  const def = reg.get(n.type);
  const node = { id: n.id, type: n.type, v: n.v || 1, params: json(n.params || {}), pos: n.pos ? [...n.pos] : [0, 0] };
  if (n.group) node.group = n.group;

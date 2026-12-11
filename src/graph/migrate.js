@@ -191,7 +191,7 @@ export function buildWorld(oldS = {}, opts = {}) {
   layerGroup(id, trees[n - 1][5] || p.name || id, p, 260 + 400 * n);
  }
 
- const G = fine ? { floor: 'ground.floor', tracks: 'ground.trackPlan', wells: 'ground.wellPlan', frost: 'ground.frost', windPlaster: 'ground.windPlaster' } : {};
+ const G = fine ? { floor: 'ground.floor', tracks: 'ground.trackPlan', wells: 'ground.wellPlan', frost: 'ground.frost', windPlaster: 'atmosphere.windPlaster' } : {};
  const gt = (k, t) => G[k] || t;
  node('floor', gt('floor', 'legacy.floor'), { floor: nat.floor }, 780, 740);
  node('tracks', gt('tracks', 'legacy.tracks'), pickKeys(nat, ['tracks', 'trackN']), 780, 860);
@@ -229,7 +229,7 @@ export function buildWorld(oldS = {}, opts = {}) {
   link('paint', 'height', 'plantFit', 'height');
   link('paint', 'mask', 'plantFit', 'mask');
   link('plantFit', 'points', 'plantKeep', 'points');
-  [['grass', 'foliage.grass', 6], ['fern', 'foliage.fern', 4], ['bramble', 'foliage.bramble', 3], ['spruce', 'foliage.spruce', 3]].forEach(([k, type, nv], j) => {
+  [['grass', 'foliage.grass', 6], ['fern', 'foliage.fern', 4], ['bramble', 'foliage.bramble', 3], ['spruce', 'foliage.spruce', 3], ['seedling', 'foliage.seedling', 3]].forEach(([k, type, nv], j) => {
    node(k + 'Asset', type, {}, 1300, 1620 + 120 * j);
    node(k + 'Kind', 'scatter.filter', { mode: 'attr', attr: 'kind', min: j, max: j }, 1560, 1620 + 120 * j);
    node(k + 'Inst', 'scatter.instanceOnPoints', { scaleMin: 1, scaleMax: 1, variants: nv }, 1820, 1620 + 120 * j);

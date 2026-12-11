@@ -24,7 +24,7 @@ const fail = m => {
  fails.push(m);
  console.error('FAIL ' + m);
 };
-const NEW = { floor: 'ground.floor', tracks: 'ground.trackPlan', wells: 'ground.wellPlan', frost: 'ground.frost', windPlaster: 'ground.windPlaster' };
+const NEW = { floor: 'ground.floor', tracks: 'ground.trackPlan', wells: 'ground.wellPlan', frost: 'ground.frost', windPlaster: 'atmosphere.windPlaster' };
 const OLD = { floor: 'legacy.floor', tracks: 'legacy.tracks', wells: 'legacy.wells', frost: 'legacy.frost', windPlaster: 'legacy.windPlaster' };
 const IDS = ['floor', 'tracks', 'wells', 'frost', 'life', 'windPlaster'];
 

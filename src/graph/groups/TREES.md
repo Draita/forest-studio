@@ -80,4 +80,4 @@ A drawn layer (`p.sk.g`) gets a "Drawn" group: the sketch graph's real nodes (`l
 
 ## Old saves
 
-`migrateState` maps the old tree params to the group: `p.grp` is ignored (every layer uses its group), `p.gp` node edits and the layer sliders carry over as they were. Layers saved as `legacy.tree` / `legacy.ezTree` still load (the node types are kept as aliases) and are rewritten to `tree.layer` by `migrateState`.
+`migrateState` maps the old tree params to the group: `p.grp` is ignored (every layer uses its group), `p.gp` node edits and the layer sliders carry over as they were. Layers saved as `legacy.tree` / `legacy.ezTree` still load: lib/aliases.js maps both types to `tree.layer` when the graph is loaded (the nodes themselves are gone).

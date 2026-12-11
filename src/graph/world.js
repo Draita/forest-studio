@@ -31,7 +31,7 @@ import * as groundSink from './sinks/ground.js';
 import * as foliageSink from './sinks/foliage.js';
 
 /* nodes migrate.js owns and may remove again (the forest generator, the template tree, one node per tree layer) */
-const OWNED = /^(forest|tree|layer\d+(\..+)?|plant(Pts|Fit|Keep)|(grass|fern|bramble|spruce)(Asset|Kind|Inst))$/;
+const OWNED = /^(forest|tree|layer\d+(\..+)?|plant(Pts|Fit|Keep)|(grass|fern|bramble|spruce|seedling)(Asset|Kind|Inst))$/;
 const LAYER = /^layer\d+(\.|$)/;
 const SUN = { sunElev: 'elev', sunAzim: 'azim', sunIntensity: 'intensity', sunColor: 'color' };
 
