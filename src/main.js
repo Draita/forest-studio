@@ -1641,6 +1641,16 @@ const builders = {
       FM[k] = Math.max(FM[k], sm);
      }
    });
+   /* feather: every print effect (depth, tint, occlusion, grain, lift) fades to neutral over the last 0.5 m of the patch, so its border can never read as an edge */
+   const fw = (i, j, S) => sstep(0, 0.5, Math.min(i, S[0] - i, j, S[1] - j) * S[2]),
+    FS = [fx, fz, F];
+   for (let j = 0; j <= fz; j++)
+    for (let i = 0; i <= fx; i++) {
+     const k = fid(i, j),
+      w = fw(i, j, FS);
+     FH[k] *= w;
+     FM[k] *= w;
+    }
    // coarse mesh takes the field at its vertices; what it cannot hold (plus snow grain) goes into a normal map
    const off = new Float32Array((nx + 1) * (nz + 1)),
     msk = new Float32Array(off.length),
@@ -1685,7 +1695,7 @@ const builders = {
      const ci = CI[i],
       tx = TX[i],
       b = (off[r0 + ci] * (1 - tx) + off[r0 + ci + 1] * tx) * (1 - tz) + (off[r1 + ci] * (1 - tx) + off[r1 + ci + 1] * tx) * tz;
-     FH[row + i] += GRAIN[gz | GX[i]] - b;
+     FH[row + i] += (GRAIN[gz | GX[i]] - b) * fw(i, j, FS);
     }
    }
    const cv = mkC(),
@@ -1718,6 +1728,27 @@ const builders = {
    const nt = new THREE.CanvasTexture(cv);
    nt.anisotropy = 8;
    nt.userData.own = true;
+   /* the terrain's tint lives on a 3 m lattice (vertex colours, triangles split b-d); sampling tCol at fine points instead showed its slope-rock grey as a hard-edged dark wedge, so interpolate the same lattice */
+   const tcM = new Map(),
+    tcL = (a, b) => {
+     const key = a * 1000 + b;
+     return tcM.get(key) ?? (tcM.set(key, tCol(-450 + a * 3, -450 + b * 3)), tcM.get(key));
+    },
+    tcT = (x, z) => {
+     const gx = (x + 450) / 3,
+      gz = (z + 450) / 3,
+      ix = Math.floor(gx),
+      iz = Math.floor(gz),
+      u = gx - ix,
+      t = gz - iz,
+      lo = u + t <= 1,
+      c0 = lo ? tcL(ix, iz) : tcL(ix + 1, iz + 1),
+      c1 = lo ? tcL(ix + 1, iz) : tcL(ix, iz + 1),
+      c2 = lo ? tcL(ix, iz + 1) : tcL(ix + 1, iz),
+      a1 = lo ? u : 1 - u,
+      a2 = lo ? t : 1 - t;
+     return c0.map((q, n) => q + (c1[n] - q) * a1 + (c2[n] - q) * a2);
+    };
    const g = new THREE.PlaneGeometry(W, D, nx, nz).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, 0, (z0 + z1) / 2),
     pos = g.attributes.position,
     col = new Float32Array(pos.count * 3),
@@ -1728,8 +1759,8 @@ const builders = {
      q = off[id(i, j)] ?? 0,
      s = (msk[id(i, j)] ?? 0) * 0.35; // prints darken mostly through occlusion, a faint tint in the colour
     v.set(pos.getX(k), 0, pos.getZ(k)).applyMatrix4(o.matrixWorld);
-    const tc = tCol(v.x, v.z);
-    v.y = Ht(v.x, v.z) + 0.012 + q;
+    const tc = tcT(v.x, v.z);
+    v.y = Ht(v.x, v.z) + 0.004 + 0.008 * fw(i, j, [nx, nz, c]) + q; // lift fades to 4 mm at the border
     wt[k] = wet(v.x, v.z) ? 1 : 0;
     v.applyMatrix4(inv);
     pos.setY(k, v.y);
