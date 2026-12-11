@@ -290,21 +290,172 @@ export const propMesh = (G, k, on) => {
 };
 
 // people's clothing: the figures' one baked material becomes matte cloth (roughness 1, a sheen fuzz lobe).
-// Folds are procedural in the figure's own space (no UV tiling): vertical drape folds around the body, creases at the waist and across limbs, a very fine weave, a per-figure phase.
-// Also value variation, slight desaturation, dirt toward the hem and a fibre-noise modulated sheen rim (reads on the fur collar). Cached per source material.
+// Everything is baked in the figure's own UV space (repeat 1, nothing tiles): each triangle is rasterised into the atlas with its body-space position,
+// from which a drape-fold field (vertical folds around the body, waist and limb creases, per-figure phase) is evaluated per texel.
+// That field becomes the baked value variation (plus 12% desaturation and dirt toward the hem) and a tangent-space normal map with a fine weave.
 const CLOTH = new WeakMap();
-const CLOTH_NOISE = `
-float cHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-float cNoise(vec2 p){vec2 i=floor(p);vec2 f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(cHash(i),cHash(i+vec2(1,0)),f.x),mix(cHash(i+vec2(0,1)),cHash(i+vec2(1,1)),f.x),f.y);}
-float cFold(vec3 q,float H,float sd){
- float a=atan(q.z,q.x)+sd;
- float y=q.y/H;
- float drape=cNoise(vec2(a*5.0,y*2.2+sd))*0.6+cNoise(vec2(a*11.0,y*3.5+sd*2.0))*0.3;
- float waist=exp(-pow((y-0.55)/0.05,2.0))*cNoise(vec2(a*7.0,y*40.0+sd));
- float limb=cNoise(vec2(a*3.0+q.y*2.0,y*16.0+sd))*0.25;
- return drape+waist*0.5+limb;
-}`;
-export const clothMat = src => {
+const cHash = (x, y) => {
+ const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+ return s - Math.floor(s);
+};
+const cNoise = (x, y) => {
+ const ix = Math.floor(x);
+ const iy = Math.floor(y);
+ const fx = x - ix;
+ const fy = y - iy;
+ const ux = fx * fx * (3 - 2 * fx);
+ const uy = fy * fy * (3 - 2 * fy);
+ const a = cHash(ix, iy) + (cHash(ix + 1, iy) - cHash(ix, iy)) * ux;
+ const b = cHash(ix, iy + 1) + (cHash(ix + 1, iy + 1) - cHash(ix, iy + 1)) * ux;
+ return a + (b - a) * uy;
+};
+const cFold = (x, y, z, sd) => {
+ // x, z centred on the body axis, y = 0 at the feet to 1 at the top
+ const a = Math.atan2(z, x) + sd;
+ const drape = cNoise(a * 5, y * 2.2 + sd) * 0.6 + cNoise(a * 11, y * 3.5 + sd * 2) * 0.3;
+ const wy = (y - 0.55) / 0.05;
+ const waist = Math.exp(-wy * wy) * cNoise(a * 7, y * 40 + sd);
+ const limb = cNoise(a * 3 + y * 3.4, y * 16 + sd) * 0.25;
+ return drape + waist * 0.5 + limb;
+};
+const bakeCloth = (m, img, meshes) => {
+ const W = Math.min(img.width, 2048);
+ const H = Math.min(img.height, 2048);
+ const c = document.createElement('canvas');
+ c.width = W;
+ c.height = H;
+ const ctx = c.getContext('2d', { willReadFrequently: true });
+ ctx.drawImage(img, 0, 0, W, H);
+ const px = ctx.getImageData(0, 0, W, H);
+ const d = px.data;
+ const flip = m.map.flipY;
+ const lo = new THREE.Vector3(1e9, 1e9, 1e9);
+ const hi = new THREE.Vector3(-1e9, -1e9, -1e9);
+ const v = new THREE.Vector3();
+ const world = meshes.map(o => {
+  const P = o.geometry.attributes.position;
+  const w = new Float32Array(P.count * 3);
+  for (let i = 0; i < P.count; i++) {
+   v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld);
+   w[i * 3] = v.x;
+   w[i * 3 + 1] = v.y;
+   w[i * 3 + 2] = v.z;
+   lo.min(v);
+   hi.max(v);
+  }
+  return w;
+ });
+ const cx = (lo.x + hi.x) / 2;
+ const cz = (lo.z + hi.z) / 2;
+ const hy = Math.max(hi.y - lo.y, 1e-6);
+ // per texel: body-space position (x, y, z) and a coverage flag
+ const pos = new Float32Array(W * H * 3);
+ const cov = new Uint8Array(W * H);
+ meshes.forEach((o, mi) => {
+  const G = o.geometry;
+  const UV = G.attributes.uv;
+  const w = world[mi];
+  const idx = G.index;
+  const n = idx ? idx.count : UV.count;
+  for (let t = 0; t + 2 < n; t += 3) {
+   const i0 = idx ? idx.getX(t) : t;
+   const i1 = idx ? idx.getX(t + 1) : t + 1;
+   const i2 = idx ? idx.getX(t + 2) : t + 2;
+   const I = [i0, i1, i2];
+   const X = I.map(i => UV.getX(i) * W);
+   const Y = I.map(i => (flip ? 1 - UV.getY(i) : UV.getY(i)) * H);
+   const minX = Math.max(0, Math.floor(Math.min(...X)) - 1);
+   const maxX = Math.min(W - 1, Math.ceil(Math.max(...X)) + 1);
+   const minY = Math.max(0, Math.floor(Math.min(...Y)) - 1);
+   const maxY = Math.min(H - 1, Math.ceil(Math.max(...Y)) + 1);
+   const den = (Y[1] - Y[2]) * (X[0] - X[2]) + (X[2] - X[1]) * (Y[0] - Y[2]);
+   if (Math.abs(den) < 1e-9) continue;
+   for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+     const qx = x + 0.5;
+     const qy = y + 0.5;
+     const l0 = ((Y[1] - Y[2]) * (qx - X[2]) + (X[2] - X[1]) * (qy - Y[2])) / den;
+     const l1 = ((Y[2] - Y[0]) * (qx - X[2]) + (X[0] - X[2]) * (qy - Y[2])) / den;
+     const l2 = 1 - l0 - l1;
+     const e = -0.03;
+     if (l0 < e || l1 < e || l2 < e) continue;
+     const k = y * W + x;
+     for (let a = 0; a < 3; a++) pos[k * 3 + a] = w[i0 * 3 + a] * l0 + w[i1 * 3 + a] * l1 + w[i2 * 3 + a] * l2;
+     cov[k] = 1;
+    }
+   }
+  }
+ });
+ const sd = ((parseInt(m.uuid.replace(/-/g, '').slice(0, 6), 16) % 1000) / 1000) * 6.28;
+ const hf = new Float32Array(W * H);
+ for (let k = 0; k < W * H; k++) {
+  if (!cov[k]) continue;
+  const yn = (pos[k * 3 + 1] - lo.y) / hy;
+  const f = cFold(pos[k * 3] - cx, yn, pos[k * 3 + 2] - cz, sd);
+  hf[k] = f;
+  const o = k * 4;
+  const r = d[o];
+  const g = d[o + 1];
+  const b = d[o + 2];
+  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+  const val = 0.86 + 0.28 * f;
+  const dirt = sstep(0.4, 0, yn) * (0.45 + 0.55 * cNoise(pos[k * 3] * 14 / hy * 1.7, pos[k * 3 + 2] * 14 / hy * 1.7 + yn * 5)) * 0.45;
+  const cr = (lum + (r - lum) * 0.88) * val;
+  const cg = (lum + (g - lum) * 0.88) * val;
+  const cb = (lum + (b - lum) * 0.88) * val;
+  d[o] = Math.min(255, cr + (lum * 0.8 * val - cr) * dirt);
+  d[o + 1] = Math.min(255, cg + (lum * 0.68 * val - cg) * dirt);
+  d[o + 2] = Math.min(255, cb + (lum * 0.52 * val - cb) * dirt);
+ }
+ ctx.putImageData(px, 0, 0);
+ const tex = new THREE.CanvasTexture(c);
+ tex.flipY = flip;
+ tex.colorSpace = m.map.colorSpace;
+ tex.wrapS = m.map.wrapS;
+ tex.wrapT = m.map.wrapT;
+ tex.anisotropy = m.map.anisotropy;
+ // normal map from the fold field plus a fine weave
+ const nc = document.createElement('canvas');
+ nc.width = W;
+ nc.height = H;
+ const nctx = nc.getContext('2d');
+ const nd = nctx.createImageData(W, H);
+ const S = 22;
+ const hAt = (x, y) => {
+  const xx = Math.min(W - 1, Math.max(0, x));
+  const yy = Math.min(H - 1, Math.max(0, y));
+  return hf[yy * W + xx] + 0.004 * Math.sin(xx * 1.9) * Math.sin(yy * 1.9);
+ };
+ for (let y = 0; y < H; y++) {
+  for (let x = 0; x < W; x++) {
+   const k = y * W + x;
+   const o = k * 4;
+   let nx = 0;
+   let ny = 0;
+   if (cov[k]) {
+    nx = -(hAt(x + 1, y) - hAt(x - 1, y)) * 0.5 * S;
+    ny = -(hAt(x, y + 1) - hAt(x, y - 1)) * 0.5 * S * (flip ? 1 : -1);
+   }
+   const il = 1 / Math.hypot(nx, ny, 1);
+   nd.data[o] = (nx * il * 0.5 + 0.5) * 255;
+   nd.data[o + 1] = (ny * il * 0.5 + 0.5) * 255;
+   nd.data[o + 2] = (il * 0.5 + 0.5) * 255;
+   nd.data[o + 3] = 255;
+  }
+ }
+ nctx.putImageData(nd, 0, 0);
+ const nt = new THREE.CanvasTexture(nc);
+ nt.flipY = flip;
+ nt.wrapS = m.map.wrapS;
+ nt.wrapT = m.map.wrapT;
+ nt.anisotropy = m.map.anisotropy;
+ m.map = tex;
+ m.normalMap = nt;
+ m.normalScale = new THREE.Vector2(1, 1);
+ m.needsUpdate = true;
+};
+// meshes: the figure's meshes in rest pose (matrixWorld current); baked once per source material, as soon as its image has loaded
+export const clothMat = (src, meshes = []) => {
  if (!CLOTH.has(src)) {
   const m = new THREE.MeshPhysicalMaterial({ map: src.map, color: src.color, side: src.side });
   m.roughness = 1;
@@ -312,55 +463,14 @@ export const clothMat = src => {
   m.sheen = 0.8;
   m.sheenRoughness = 0.45;
   m.sheenColor = new THREE.Color('#9aa3ad');
-  const uH = { value: 1.7 };
-  const uSeed = { value: ((parseInt(src.uuid.replace(/-/g, '').slice(0, 6), 16) % 1000) / 1000) * 6.28 };
-  m.userData.uH = uH;
-  m.onBeforeCompile = sh => {
-   sh.uniforms.uH = uH;
-   sh.uniforms.uSeed = uSeed;
-   sh.vertexShader = sh.vertexShader
-    .replace('#include <common>', '#include <common>\nvarying vec3 vCObj;')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCObj = position;');
-   sh.fragmentShader = sh.fragmentShader
-    .replace('#include <common>', '#include <common>\nvarying vec3 vCObj;\nuniform float uH;\nuniform float uSeed;\n' + CLOTH_NOISE)
-    .replace(
-     '#include <map_fragment>',
-     `#include <map_fragment>
- float cF = cFold(vCObj, uH, uSeed);
- float cWeave = 0.5 + 0.5 * sin(vCObj.x * 900.0 + sin(vCObj.z * 600.0)) * sin(vCObj.y * 800.0);
- float cLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
- diffuseColor.rgb = mix(vec3(cLum), diffuseColor.rgb, 0.88);
- diffuseColor.rgb *= 0.86 + 0.28 * cF;
- diffuseColor.rgb *= 0.97 + 0.06 * cWeave;
- float cHem = vCObj.y / uH;
- float cDirt = smoothstep(0.4, 0.0, cHem) * (0.45 + 0.55 * cNoise(vCObj.xz * 14.0 + vCObj.y * 5.0));
- diffuseColor.rgb = mix(diffuseColor.rgb, vec3(cLum) * vec3(0.8, 0.68, 0.52), cDirt * 0.45);`
-    )
-    .replace(
-     '#include <normal_fragment_maps>',
-     `#include <normal_fragment_maps>
- {
-  vec3 cdx = dFdx(-vViewPosition);
-  vec3 cdy = dFdy(-vViewPosition);
-  float cdhx = dFdx(cF);
-  float cdhy = dFdy(cF);
-  vec3 cr1 = cross(cdy, normal);
-  vec3 cr2 = cross(normal, cdx);
-  float cdet = dot(cdx, cr1);
-  vec3 cg = sign(cdet) * (cdhx * cr1 + cdhy * cr2);
-  normal = normalize(abs(cdet) * normal - 0.05 * uH * cg);
- }`
-    )
-    .replace(
-     '#include <lights_physical_fragment>',
-     `#include <lights_physical_fragment>
- #ifdef USE_SHEEN
- float cFib = cNoise(vCObj.xy * 260.0 + vCObj.zz * 90.0);
- material.sheenColor *= 0.55 + 0.9 * cFib * (0.6 + 0.8 * cF);
- #endif`
-    );
-  };
   CLOTH.set(src, m);
+  const mine = meshes.filter(o => o.material === src && o.geometry.attributes.uv);
+  const img = src.map?.image;
+  if (img && mine.length) {
+   const go = () => bakeCloth(m, img, mine);
+   if (img.complete === false) img.addEventListener('load', go, { once: true });
+   else go();
+  }
  }
  return CLOTH.get(src);
 };

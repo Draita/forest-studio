@@ -1071,13 +1071,13 @@ function personRig(who) {
   RLOAD.add(k);
   loadGLB(`${AS}people/${who}.glb`)
    .then(g => {
-    g.scene.traverse(c => {
-     if (!c.isMesh) return;
-     c.material = clothMat(opaque(c.material));
+    g.scene.updateMatrixWorld(true);
+    const ms = [];
+    g.scene.traverse(c => c.isMesh && ms.push(c));
+    ms.forEach(c => {
+     c.material = clothMat(opaque(c.material), ms);
     });
-    const rg = makeRig(g.scene);
-    RIGS.set(k, rg);
-    if (rg) g.scene.traverse(c => c.isMesh && c.material.userData.uH && (c.material.userData.uH.value = rg.height));
+    RIGS.set(k, makeRig(g.scene));
     rebuildPeople();
    })
    .catch(e => fail(`Could not load ${who}: ${e.message}`));
