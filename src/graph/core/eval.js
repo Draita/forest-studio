@@ -1,0 +1,214 @@
+/*
+ * eval.js - evaluates a graph: topo order, hash cache (LRU by bytes), dirty propagation, per-node seed.
+ *
+ * const ev = new Evaluator(graph, { reg = registry, cacheBytes = 256MB, budget = {total, depth}, checkPurity = false });
+ * ev.evaluate({ targets?: [nodeIds], seed?, time?, tile? }) -> result          (sync, main thread)
+ * await ev.evaluateAsync({ ...same, pool })                                    ('slow' nodes run in the WorkerPool of worker.js)
+ *   result = { out: Map(nodeId -> { output: value }), keys: Map(nodeId -> key), ran: [ids computed], hits: [ids from cache],
+ *              errors: { nodeId: message }, ms: { nodeId: ms }, budget: Budget }
+ * createEvaluator(graph, registry = registry, { seed, ...EvaluatorOptions }) -> { run(outputNodeId?), runAsync(outputNodeId?, pool?), markDirty(id), get(nodeId, socket), result }
+ *   run() evaluates the whole graph (or only the upstream of outputNodeId) and returns the result below; get() reads the last result (running once if none).
+ * ev.markDirty(id) -> Set of downstream ids; those nodes are recomputed on the next evaluate (cache bypassed).
+ * ev.invalidateAll() / ev.cacheBytes() / ev.cacheSize()
+ * Cache key = hash(nodeId, def.version, seed, time if def.time, own params, key+socket of every linked upstream). Same key = cached output,
+ * so only nodes whose params / upstream keys changed run ("dirty propagation by key"). Linked inputs override that param.
+ * Unlinked socket inputs get T.<Type>.default. Output of a failed node is missing and every downstream node reports 'upstream failed'.
+ * ctx = { rng: mul(seed ^ hashStr(nodeId)), seed, nodeId, budget, tile, time }   (makeCtx is shared with worker.js)
+ * checkPurity: hashes inputs before/after run() and reports mutation as that node's error.
+ */
+import { mul } from '../../lib/util.js';
+import { hashAny, hashStr, bytesOf } from './types.js';
+import { Budget } from './budget.js';
+import { registry } from './registry.js';
+import { topoOrder, downstream, upstream, nodeOf } from './graph.js';
+
+export const makeCtx = (seed, nodeId, budget, time = null, tile = null) => ({ rng: mul((seed ^ hashStr(nodeId)) >>> 0), seed, nodeId, budget, tile, time });
+
+/* build the `i` object of run(i, ctx): linked values, else param value, else type default */
+export function buildInputs(def, node, linked) {
+ const i = {};
+ for (const [name, inp] of Object.entries(def.ins)) {
+  if (name in linked) i[name] = linked[name];
+  else if (inp.param) i[name] = node.params[name] ?? inp.desc.default;
+  else i[name] = inp.desc.default;
+ }
+ return i;
+}
+
+export function checkOutputs(def, out) {
+ if (!out || typeof out !== 'object') throw new Error('run() must return an object');
+ for (const [name, t] of Object.entries(def.outs)) {
+  if (!(name in out)) throw new Error(`missing output '${name}'`);
+  if (!t.check(out[name])) throw new Error(`output '${name}' is not a valid ${t.id}`);
+ }
+}
+
+export class Evaluator {
+ constructor(graph, o = {}) {
+  this.g = graph;
+  this.reg = o.reg || registry;
+  this.max = o.cacheBytes ?? 256 * 1024 * 1024;
+  this.budgetOpts = o.budget || {};
+  this.checkPurity = !!o.checkPurity;
+  this.cache = new Map();
+  this.bytes = 0;
+  this.forced = new Set();
+ }
+ cacheBytes() { return this.bytes; }
+ cacheSize() { return this.cache.size; }
+ invalidateAll() {
+  this.cache.clear();
+  this.bytes = 0;
+ }
+ markDirty(id) {
+  const s = downstream(this.g, id);
+  for (const x of s) this.forced.add(x);
+  return s;
+ }
+ _put(key, entry, live) {
+  entry.bytes = bytesOf(entry.out);
+  this.cache.set(key, entry);
+  this.bytes += entry.bytes;
+  for (const [k, e] of this.cache) {
+   if (this.bytes <= this.max) break;
+   if (live.has(k)) continue;
+   this.cache.delete(k);
+   this.bytes -= e.bytes;
+  }
+ }
+ _begin(o) {
+  const g = this.g;
+  const order = topoOrder(g);
+  const need = o.targets ? upstream(g, o.targets) : null;
+  return {
+   order: need ? order.filter(i => need.has(i)) : order,
+   seed: o.seed ?? g.seed ?? 1,
+   time: o.time ?? null,
+   tile: o.tile ?? null,
+   budget: new Budget(this.budgetOpts),
+   r: { out: new Map(), keys: new Map(), ran: [], hits: [], errors: {}, ms: {} },
+   live: new Set()
+  };
+ }
+ /* decide cache hit / inputs for one node. returns { hit } | { def, node, i, key, ctx } | { error } */
+ _step(S, id) {
+  const { r } = S;
+  const node = nodeOf(this.g, id);
+  const def = this.reg.get(node.type);
+  if (!def) return { error: `unknown node type ${node.type}` };
+  const linked = {};
+  const keyParts = [id, def.version, S.seed, def.time ? S.time : 0];
+  const own = {};
+  for (const l of this.g.links) {
+   if (l.to[0] !== id) continue;
+   if (!r.out.has(l.from[0])) return { error: `upstream failed (${l.from[0]})` };
+   linked[l.to[1]] = r.out.get(l.from[0])[l.from[1]];
+   keyParts.push(l.to[1], r.keys.get(l.from[0]), l.from[1]);
+  }
+  for (const k of Object.keys(def.params)) if (!(k in linked)) own[k] = node.params[k];
+  keyParts.push(own);
+  const key = hashAny(keyParts);
+  r.keys.set(id, key);
+  S.live.add(key);
+  const hit = this.cache.get(key);
+  if (hit && !this.forced.has(id)) {
+   this.cache.delete(key);
+   this.cache.set(key, hit);
+   return { hit };
+  }
+  return { def, node, i: buildInputs(def, node, linked), key, ctx: makeCtx(S.seed, id, S.budget.forNode(id), def.time ? S.time : null, S.tile) };
+ }
+ _hit(S, id, hit) {
+  S.budget.charge(hit.used, id);
+  S.r.out.set(id, hit.out);
+  S.r.hits.push(id);
+ }
+ _done(S, id, p, out, ms) {
+  checkOutputs(p.def, out);
+  this._put(p.key, { out, used: p.ctx.budget.used }, S.live);
+  S.r.out.set(id, out);
+  S.r.ran.push(id);
+  S.r.ms[id] = ms;
+  this.forced.delete(id);
+ }
+ _fail(S, id, e) {
+  S.r.errors[id] = e && e.message || String(e);
+ }
+ _end(S) {
+  S.r.budget = S.budget;
+  this.forced.clear();
+  return S.r;
+ }
+ _runSync(S, id, p) {
+  const before = this.checkPurity ? hashAny(p.i) : null;
+  const t0 = performance.now();
+  const out = p.def.run(p.i, p.ctx);
+  const ms = performance.now() - t0;
+  if (before && hashAny(p.i) !== before) throw new Error('run() mutated its inputs');
+  this._done(S, id, p, out, ms);
+ }
+ evaluate(o = {}) {
+  const S = this._begin(o);
+  for (const id of S.order) {
+   const p = this._step(S, id);
+   if (p.error) this._fail(S, id, p.error);
+   else if (p.hit) this._hit(S, id, p.hit);
+   else try {
+    this._runSync(S, id, p);
+   } catch (e) {
+    this._fail(S, id, e);
+   }
+  }
+  return this._end(S);
+ }
+ async evaluateAsync(o = {}) {
+  const S = this._begin(o);
+  for (const id of S.order) {
+   const p = this._step(S, id);
+   if (p.error) this._fail(S, id, p.error);
+   else if (p.hit) this._hit(S, id, p.hit);
+   else try {
+    if (o.pool && p.def.cost === 'slow') {
+     const t0 = performance.now();
+     const { out, used } = await o.pool.run(p.def.id, p.i, { seed: S.seed, nodeId: id, time: p.ctx.time, tile: S.tile, budgetLeft: S.budget.left });
+     S.budget.charge(used, id);
+     p.ctx.budget.used = used;
+     this._done(S, id, p, out, performance.now() - t0);
+    } else this._runSync(S, id, p);
+   } catch (e) {
+    this._fail(S, id, e);
+   }
+  }
+  return this._end(S);
+ }
+}
+
+/* hash of every output of every node, { 'node.socket': hash }; used by golden + round-trip checks */
+export const outputHashes = result => {
+ const o = {};
+ for (const [id, outs] of [...result.out].sort((a, b) => a[0] < b[0] ? -1 : 1)) for (const k of Object.keys(outs).sort()) o[`${id}.${k}`] = hashAny(outs[k]);
+ return o;
+};
+
+export function createEvaluator(graph, reg = registry, o = {}) {
+ const ev = new Evaluator(graph, { ...o, reg });
+ const api = {
+  ev,
+  result: null,
+  run(id) {
+   api.result = ev.evaluate({ targets: id ? [id] : undefined, seed: o.seed, time: o.time, tile: o.tile });
+   return api.result;
+  },
+  async runAsync(id, pool) {
+   api.result = await ev.evaluateAsync({ targets: id ? [id] : undefined, seed: o.seed, time: o.time, tile: o.tile, pool });
+   return api.result;
+  },
+  markDirty: id => ev.markDirty(id),
+  get(id, socket) {
+   if (!api.result || !api.result.out.has(id)) api.run(id);
+   const out = api.result.out.get(id);
+   return out && socket ? out[socket] : out;
+  }
+ };
+ return api;
+}

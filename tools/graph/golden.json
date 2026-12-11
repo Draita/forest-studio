@@ -1,0 +1,35 @@
+{
+ "graph": "default",
+ "seeds": {
+  "1": {
+   "detail.field": "9c60f53f54a764ce",
+   "hills.field": "8916e8afc817a6ea",
+   "shape.field": "5c00c59551d7546b",
+   "sum.field": "88ef66804d7a2a06"
+  },
+  "2": {
+   "detail.field": "a63fccb5fd4c87e6",
+   "hills.field": "ed136244e84ea2ce",
+   "shape.field": "ca6bda197c8ef22e",
+   "sum.field": "c120d85053bafe04"
+  },
+  "3": {
+   "detail.field": "55dd76890dea669a",
+   "hills.field": "75ce92df5545261f",
+   "shape.field": "94533eebc126fc5c",
+   "sum.field": "9c9eb16fcc0dfed3"
+  },
+  "4": {
+   "detail.field": "038e2349b2c846d7",
+   "hills.field": "f4721d3a54ceb729",
+   "shape.field": "8e012610b137b6f5",
+   "sum.field": "073c3009397cc6bd"
+  },
+  "5": {
+   "detail.field": "0b3f4c7f95965764",
+   "hills.field": "4b0a7b3f0d1e38e4",
+   "shape.field": "335fd70fd774addc",
+   "sum.field": "7b4453ad804fcc2a"
+  }
+ }
+}

@@ -34,7 +34,12 @@ def run_local(patch):
         print(build.stdout, end="", file=sys.stderr)
         print(build.stderr, end="", file=sys.stderr)
         return build.returncode
-    print("Diff checks and build passed. Model tokens used: 0.")
+    graph = subprocess.run(["node", "tools/graph-check.mjs"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if graph.returncode:
+        print(graph.stdout, end="", file=sys.stderr)
+        print(graph.stderr, end="", file=sys.stderr)
+        return graph.returncode
+    print("Diff checks, build and graph-check passed. Model tokens used: 0.")
     if build.stderr.strip():
         print(build.stderr, end="", file=sys.stderr)
     return 0
