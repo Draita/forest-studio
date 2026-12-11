@@ -60,7 +60,9 @@ export const windK = (wd, ri, fogOn, fogDensity, sn) => {
 };
 
 /* outputs (Map nodeId -> { socket: value }, the evaluator result.out) of every node of one type: [{ id, node, out }] */
-export const pick = (outputs, graph, type) => graph.nodes.filter(n => n.type === type && outputs.get(n.id)).map(n => ({ id: n.id, node: n, out: outputs.get(n.id) }));
+/* fine nodes that took over a legacy.* node (same output contract): a sink asking for the legacy type finds them too */
+export const FINE_OF = { 'legacy.forest': 'forest.generate', 'legacy.life': 'foliage.life', 'legacy.plants': 'foliage.plants' };
+export const pick = (outputs, graph, type) => graph.nodes.filter(n => (n.type === type || n.type === FINE_OF[type]) && outputs.get(n.id)).map(n => ({ id: n.id, node: n, out: outputs.get(n.id) }));
 
 /* feature order of src/features.js buildLife: early ones first */
 export const LIFE_ORDER = ['floor', 'tracks', 'plants', 'weather', 'frost'];

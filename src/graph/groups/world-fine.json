@@ -44,7 +44,7 @@
   },
   {
    "id": "forest",
-   "type": "legacy.forest",
+   "type": "forest.generate",
    "v": 1,
    "params": {
     "seed": 1,
@@ -114,7 +114,7 @@
   },
   {
    "id": "life",
-   "type": "legacy.life",
+   "type": "foliage.life",
    "v": 1,
    "params": {
     "amount": 1,
@@ -151,7 +151,7 @@
   },
   {
    "id": "plants",
-   "type": "legacy.plants",
+   "type": "foliage.plants",
    "v": 1,
    "params": {
     "plants": true,
@@ -452,6 +452,26 @@
    "to": [
     "fog",
     "pockets"
+   ]
+  },
+  {
+   "from": [
+    "paint",
+    "height"
+   ],
+   "to": [
+    "forest",
+    "height"
+   ]
+  },
+  {
+   "from": [
+    "rivers",
+    "river"
+   ],
+   "to": [
+    "forest",
+    "river"
    ]
   },
   {

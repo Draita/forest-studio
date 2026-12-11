@@ -315,6 +315,8 @@ if (!process.argv.includes('--no-l3') && !process.argv.some(a => a.startsWith('-
  const { spawnSync } = await import('node:child_process');
  const r = spawnSync(process.execPath, [join(rootDir, 'tools/graph/world-fine-check.mjs')], { stdio: 'inherit' });
  ok(r.status === 0, 'world-fine-check failed');
+ const f = spawnSync(process.execPath, [join(rootDir, 'tools/graph/foliage-fine-check.mjs')], { stdio: 'inherit' });
+ ok(f.status === 0, 'foliage-fine-check failed');
 }
 
 if (fails.length) {

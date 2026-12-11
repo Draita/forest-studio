@@ -7,11 +7,11 @@
 import { defineNode } from '../core/define.js';
 import { T } from '../core/types.js';
 
-export const featureNode = ({ id, title, key, early = false, params, cost = 'fast' }) =>
+export const featureNode = ({ id, title, key, early = false, params, cost = 'fast', domain = 'legacy' }) =>
  defineNode({
   id,
   title,
-  domain: 'legacy',
+  domain,
   version: 1,
   cost,
   inputs: { stands: T.Any, ...params },

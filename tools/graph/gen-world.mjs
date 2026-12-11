@@ -11,7 +11,7 @@ const imp = p => import(pathToFileURL(join(rootDir, p)).href);
 const registry = await loadNodes();
 const { buildWorld, buildWorldFine } = await imp('src/graph/migrate.js');
 const G = await imp('src/graph/core/graph.js');
-const worlds = { 'world-default.json': buildWorld({}), 'world-fine.json': buildWorldFine({}) };
+const worlds = { 'world-default.json': buildWorld({}), 'world-fine.json': buildWorldFine({}, { forest: {} }) };
 let bad = 0;
 for (const [name, json] of Object.entries(worlds)) {
  const file = join(rootDir, 'src/graph/groups', name);

@@ -116,8 +116,12 @@ export function buildWorld(oldS = {}, opts = {}) {
   const fo = { ...D.forest, ...opts.forest };
   for (const [k, v] of Object.entries(opts.forest.weights || {})) fo[WK[k]] = v;
   delete fo.weights;
-  node('forest', 'legacy.forest', fo, 520, 260);
+  node('forest', opts.fine ? 'forest.generate' : 'legacy.forest', fo, 520, 260);
   if (!opts.fine) link('erosion', 'terrain', 'forest', 'terrain');
+  else {
+   link('paint', 'height', 'forest', 'height');
+   link('rivers', 'river', 'forest', 'river');
+  }
  }
 
  const tp = { ...D.trees, ...(opts.trees || {}) };
@@ -155,7 +159,7 @@ export function buildWorld(oldS = {}, opts = {}) {
  node('floor', 'legacy.floor', { floor: nat.floor }, 780, 740);
  node('tracks', 'legacy.tracks', pickKeys(nat, ['tracks', 'trackN']), 780, 860);
  node('wells', 'legacy.wells', pickKeys(nat, ['under', 'underAmt']), 780, 980);
- node('plants', 'legacy.plants', pickKeys(nat, ['plants', 'plantAmt']), 780, 1100);
+ node('plants', opts.fine ? 'foliage.plants' : 'legacy.plants', pickKeys(nat, ['plants', 'plantAmt']), 780, 1100);
  node('weather', 'legacy.weather', pickKeys(snow, ['blow', 'drift', 'gust']), 780, 1220);
  node('frost', 'legacy.frost', pickKeys(nat, ['rime']), 780, 1340);
  expose('floor', ['floor']);
@@ -166,7 +170,7 @@ export function buildWorld(oldS = {}, opts = {}) {
  expose('frost', ['rime']);
  if (opts.forest) for (const f of ['floor', 'tracks', 'wells', 'plants']) link('forest', 'scene', f, 'stands');
 
- node('life', 'legacy.life', pickKeys(nat, ['amount', 'reroll']), 1040, 1000);
+ node('life', opts.fine ? 'foliage.life' : 'legacy.life', pickKeys(nat, ['amount', 'reroll']), 1040, 1000);
  expose('life', ['amount', 'reroll']);
  for (const f of ['floor', 'tracks', 'wells', 'plants', 'weather', 'frost']) link(f, 'feature', 'life', f);
  node('windPlaster', 'legacy.windPlaster', pickKeys(nat, ['wind', 'windAmt']), 1300, 1000);
