@@ -14,10 +14,10 @@ const KEYS = ['plants', 'weather', 'frost'];
 
 export function apply(outputs, ctx) {
  const n = pick(outputs, ctx.graph, 'legacy.life')[0];
- if (!n || !ctx.life) return;
+ if (!ctx.life) return;
  const { host } = ctx;
  const { a, st } = ctx.life;
- for (const f of n.out.life.features.filter(f => KEYS.includes(f.key))) host.feature(f.key)?.life?.({ a, st });
+ for (const f of n ? n.out.life.features.filter(f => KEYS.includes(f.key)) : []) host.feature(f.key)?.life?.({ a, st });
  host.lifeDone();
  ctx.life = null;
 }

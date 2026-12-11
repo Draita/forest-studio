@@ -55,11 +55,11 @@ function runGroup(name, params = {}, feeds = {}) {
   if (isPts) store.set('trees', v);
   else store.set(inp, v);
   G.add(g, isPts ? 'harness.points' : 'harness.field', { id, params: isPts ? {} : { key: inp } }, registry);
-  for (const [node, socket] of json.meta.inputs[inp] || []) G.link(g, id, isPts ? 'points' : 'field', node, socket, registry);
+  for (const [node, socket] of json.meta?.inputs?.[inp] || []) G.link(g, id, isPts ? 'points' : 'field', node, socket, registry);
  }
  const r = new Evaluator(g, { reg: registry, checkPurity: true }).evaluate({ seed: g.seed });
  const out = {};
- for (const [k, [node, socket]] of Object.entries(json.meta.outputs)) out[k] = r.out.get(node)?.[socket];
+ for (const [k, [node, socket]] of Object.entries(json.meta?.outputs || {})) out[k] = r.out.get(node)?.[socket];
  return { r, out, g };
 }
 const fieldFrom = (fn, half, cell) => {

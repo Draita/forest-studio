@@ -30,12 +30,12 @@ export function apply(outputs, ctx) {
   alive.add(layer.id);
   const k = hashAny([layer, plaster]);
   if (made.get(layer.id) === k) continue;
-  made.set(layer.id, k);
   const plan = layer.plan;
   const bc = host.barkBase(plan);
   const G = plan.variants.map(v => host.treeGeo(plan.preset, v.seed, v.twigs, plan.snow, bc, v.hh, v.cls, plan.sk, plan.branches));
   windG(G, bc, layer.p.snow ?? 0.5, plaster);
   host.setLayer(layer.id, layer, G, bc);
+  made.set(layer.id, k);
  }
  for (const id of [...made.keys()])
   if (!alive.has(id)) {
