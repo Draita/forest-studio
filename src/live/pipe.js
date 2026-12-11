@@ -8,7 +8,7 @@ import { ssr } from 'three/addons/tsl/display/SSRNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { traa } from 'three/addons/tsl/display/TRAANode.js';
 import { volFog } from './volfog.js';
-import { froxelFog, ambT, fogDk, FAR } from './froxel.js';
+import { froxelFog, ambT, fogDk, FAR, FXT } from './froxel.js';
 import { contactShadow, fogBlur } from './contact.js';
 import { screenProbes } from './screenprobes.js';
 import { camFx } from './camfx.js';
@@ -46,7 +46,9 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  const camP = uniform(new THREE.Vector3()).onRenderUpdate(() => camP.value.setFromMatrixPosition(cam.matrixWorld));
  const camM = uniform(new THREE.Matrix4()).onRenderUpdate(() => camM.value.copy(cam.matrixWorld));
  /* Live fog colour: the editor's FOGC dimmed by the diffuse light that gets down through the fog layer to the eye (the tracer lights its fog for real, the editor colour is the unattenuated horizon) */
- const FC = uniform(new THREE.Color()).onRenderUpdate(() => FC.value.copy(FOGC.value).multiplyScalar(ambT(cam.position.y)));
+ const FC = uniform(new THREE.Color()).onRenderUpdate(() => FC.value.copy(FOGC.value).multiplyScalar(ambT(cam.position.y, FXT.kc) * FXT.L * fcA()));
+ /* the froxel ambient takes FXT.a of the sky's share of FOGC's light level (sky .8 + sun .57): FC, the colour far surfaces and the grid's tail fade to, takes the same, else snow past the grid stood out as a bright strip on the horizon */
+ const fcA = () => (S.sky.intensity * 0.8 * FXT.a + S.sun.intensity * 0.57) / Math.max(1e-3, S.sky.intensity * 0.8 + S.sun.intensity * 0.57);
  const EXP = uniform(1).onRenderUpdate(() => (EXP.value = renderer.toneMappingExposure));
  /* the renderer runs a logarithmic depth buffer (view.js): the pass depth texture holds log depth, which projectionDepth turns into the perspective depth that getViewPosition / perspectiveDepthToViewZ expect (the three SSR / SSGI nodes do the same internally) */
  const camN = uniform(cam.near).onRenderUpdate(() => (camN.value = cam.near));
@@ -126,7 +128,8 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const fa = mix(FC, c, T);
   const fogged = mix(fa, fx.apply(vec4(c, 1), dp, vec4(fa, 1)).rgb, LQT.fxK); /* c * T + in-scatter at the pixel's depth (sun shafts, ambient), T = the editor law; fxK 0 = the editor's plain haze (A/B handle) */
   const te = exp(len.sub(FAR).max(0).negate().mul(FDl).mul(od)); /* the grid ends at FAR: past it the old law carries on, so far hills melt into the haze as in the editor */
-  c = mix(mix(fogged, FC, float(1).sub(te)), c, sky);
+  const skF = uniform(1).onRenderUpdate(() => (skF.value = FXT.sky)); /* sky pixels go through the froxel fog too: the tracer's view rays cross the fog layer on the way to the sky, so the sky above the haze dims toward the fog's own light (FXT.sky 0 = the old unfogged sky) */
+  c = mix(mix(fogged, FC, float(1).sub(te).mul(sky.oneMinus())), c, sky.mul(skF.oneMinus()));
  } else if (q.vol) {
   vf = volFog({ scene, camera: cam, sun, depthNode: depth.sample(screenUV) });
   const haze = T.oneMinus().mul(sky.oneMinus());
