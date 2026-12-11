@@ -8,12 +8,12 @@ import { normTex } from './lib/tex.js';
 import { commit } from './history.js';
 import { S } from './state.js';
 import { scene, objs } from './view.js';
+import { scatterInto } from './gen/scatterInto.js';
 import { bil, setLakeH, setBank, setSink, noise, H, tCol, carve, Hg, Ht, setHF, SINK, SPS, SPU, SPL, lakeLo, N1 } from './terrainField.js';
 import {
  snowMat,
  shore,
  terrain,
- scatterInto,
  TEX,
  dirty,
  warmBVH,

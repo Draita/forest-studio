@@ -51,7 +51,8 @@ import { createNoise2D } from 'simplex-noise';
 import { D2R, mul, sstep } from './lib/util.js';
 import { AS } from './lib/tex.js';
 import { LODK, lodV, lodGeo, cardLOD, woodLOD, blurMat, voxTree, VOXM } from './gen/lod.js';
-import { moundGeo, propGeo, PROPS, propC, propMake } from './gen/props.js';
+import { PROPS, propC, propMake } from './gen/props.js';
+import { scatterInto } from './gen/scatterInto.js';
 import { PRESETS, REAL, needleTex, coneTex, treeGeo, treeCache, scanBark, dryLeafTex } from './gen/trees.js';
 import { inspire } from './inspire.js';
 // u:people
@@ -84,7 +85,7 @@ import { waterMat, waterPT, buildShore, skirtMat, lkH, startLake, lakeAt, lakeEn
 import { buildSnow, applyFog, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, AIR, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, snowMesh } from './fog.js';
 import { vigA, VIG, setDenoise, applyArt, compose, grainTick } from './film.js';
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
-import { rockMat, PM, propMesh, clothMat } from './gen/propmats.js';
+import { PM, propMesh, clothMat } from './gen/propmats.js';
 import { buildStreets } from './gen/streets.js';
 import { sceneHash } from './devhash.js';
 import { createWorld } from './graph/world.js';
@@ -544,41 +545,6 @@ function lodTick(t) {
  lodKey = k;
  lodAt = t;
  applyLOD(c);
-}
-// instance 8 variants of a prop at world points [x, z, scale], sunk slightly into the snow
-export function scatterInto(parent, type, color, snow, seed, pts) {
- const gr = type === 'dry grass',
-  V = gr ? 24 : 8,
-  G = [...Array(V)].map((_, i) => propGeo(type, seed + i * 31, snow, gr && i >= 18, color)),
-  M = G.map(() => []),
-  MG = gr && G.map((_, i) => (i < 18 ? moundGeo(mul(seed * 5 + i)) : null)),
-  r = mul(seed * 17 + 9),
-  inv = parent.matrixWorld.clone().invert(),
-  q = new THREE.Quaternion(),
-  Y = new THREE.Vector3(0, 1, 0),
-  X = new THREE.Vector3(1, 0, 0),
-  v = new THREE.Vector3();
- const thin = gr || type === 'reeds',
-  mat = new THREE[thin ? 'MeshPhysicalMaterial' : 'MeshStandardMaterial']({
-   vertexColors: true,
-   roughness: 0.95,
-   side: thin ? THREE.DoubleSide : THREE.FrontSide,
-   ...(type === 'rocks' && rockMat())
-  }),
-  smat = Object.assign(snowMat.clone(), { vertexColors: false }); // any prop geo may carry a snow shell (rocks, grass mounds, stick drifts)
- if (thin) mat.userData.thin = 0.12; // render only: faint thin-sheet transmission so backlit blades glow straw instead of going black (cardMats)
- pts.forEach(([x, z, sc, sk = 0.03], i) => {
-  v.set(x, Ht(x, z) - sk, z).applyMatrix4(inv);
-  q.setFromAxisAngle(Y, r() * 6.283).premultiply(new THREE.Quaternion().setFromAxisAngle(X, (r() - 0.5) * 0.25));
-  M[gr ? (r() < 0.25 ? 18 + ((r() * 6) | 0) : (r() * 18) | 0) : i % V].push(
-   new THREE.Matrix4().compose(v, q, new THREE.Vector3().setScalar(sc * (0.6 + r() * 0.8)))
-  );
- });
- G.forEach((g, i) => {
-  if (!M[i].length) return;
-  for (const [gg, mm] of [[g, mat], ...(MG?.[i] ? [[MG[i], smat]] : []), ...(g.userData.snow ? [[g.userData.snow, smat]] : [])])
-   lodInst(parent, gg, mm, M[i], gr || type === 'reeds');
- });
 }
 const GRAIN = (() => {
  const n = createNoise2D(mul(77)),
