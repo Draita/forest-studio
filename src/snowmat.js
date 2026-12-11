@@ -1,4 +1,6 @@
 import * as THREE from 'three/webgpu';
+import { createNoise4D } from 'simplex-noise';
+import { cvs } from './lib/dom.js';
 import { uniform as tUni } from 'three/tsl';
 import { diffuseColor as tDiff, normalWorld as tNW, max as tMax, dot as tDot, float as tFloat } from 'three/tsl';
 import { bakeGroundNormal, GT_TILE } from './gen/terrain.js';
