@@ -6041,11 +6041,10 @@ function townFrom(P, T) {
  build(o);
  select(o);
 }
-// Bake to buildings: each building spec becomes its own building layer (the building kind comes with the building generator); the town layer is removed
+// Bake to buildings: each lot spec becomes its own KIND.building layer (oriented rect on the ridge axis, same style / floors / roof / party walls / seed); the town layer is removed
 function bakeTown(o) {
  const t = o?.userData.town;
  if (!t) return;
- if (!KIND.building) return toast('Bake needs the building layer (not in this build yet)');
  for (const s of t.specs) {
   const b = specToBuilding(s);
   addObj('building', b.p, [o.position.x + b.pos[0], 0, o.position.z + b.pos[1]], b.rot);

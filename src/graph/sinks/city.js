@@ -1,13 +1,16 @@
 /*
  * sinks/city.js - town sink. applyTown(group, town, opts) turns evaluated town data into meshes, diffing by spec.id:
  * only specs whose signature changed are rebuilt, removed ones are disposed. Streets, wall, gate towers and well/stall specials are small merged meshes.
- * Buildings come from buildingMesh (src/gen/buildings.js, phase 1a) when it exists; until then a placeholder (extruded footprint + gable/hip roof) is built.
+ * Each lot spec goes through the building pipeline (specFromLot) and buildingMesh (src/gen/buildings.js); the placeholder (extruded footprint + gable/hip roof) is only the catch for a thrown error.
  * Also builds the 4 m grid hash of footprints, wall segments and street edges used by the walk-mode collision (townPush / townStreetAt).
  * Coordinates: group-local x/z, y = world y minus group.position.y (opts.groundY).
  */
 import * as THREE from 'three';
+import { buildingMesh } from '../../gen/buildings.js';
+import { propMesh } from '../../gen/propmats.js';
+import { specFromLot, LOT_ROOF, LOT_STYLE } from '../lib/buildingPipeline.js';
 
-const bm = Object.values(import.meta.glob('../../gen/buildings.js', { eager: true }))[0];
+let warned = false;
 const CELL = 4;
 const WALL_H = 3.6;
 const WALL_T = 1.2;
@@ -89,14 +92,27 @@ function placeholder(s, gy) {
  return g;
 }
 
-function buildOne(s, gy) {
+/* the real building: lot spec -> BuildingSpec on the ground under it -> buildingMesh geometry per material key, y = 0 at spec.base */
+function realOne(s, gy, ground, snow) {
+ const field = { sample: (x, z) => ground(x, z) + gy };
+ const spec = specFromLot(s, field);
+ const G = buildingMesh(spec, snow);
+ const g = new THREE.Group();
+ for (const k in G.g) {
+  const m = propMesh(G, k, false);
+  m.position.y = spec.base - gy;
+  g.add(m);
+ }
+ return g;
+}
+
+function buildOne(s, gy, ground, snow) {
  let g = null;
- if (bm?.buildingMesh) {
-  try {
-   g = bm.buildingMesh(s, { groundY: gy });
-  } catch (e) {
-   console.warn('buildingMesh failed for', s.id, e);
-  }
+ try {
+  g = realOne(s, gy, ground, snow);
+ } catch (e) {
+  if (!warned) console.warn('town: buildingMesh failed, using the placeholder for', s.id, e);
+  warned = true;
  }
  g ||= placeholder(s, gy);
  g.userData.town = s.id;
@@ -214,19 +230,20 @@ const inside = (x, z, p) => {
 export function applyTown(group, town, opts = {}) {
  const gy = opts.groundY ?? group.position.y;
  const ground = opts.ground ?? (() => 0);
+ const snow = opts.snow ?? 0.6;
  const st = (group.userData.townSink ??= { b: new Map(), misc: null, grid: new Map(), streetGrid: new Map() });
  const specs = town?.specs ?? [];
  const live = new Set();
  for (const s of specs) {
   live.add(s.id);
-  const sg = sig(s) ^ (Math.round(gy * 100) | 0);
+  const sg = sig(s) ^ Math.round(ground(s.footprint[0][0], s.footprint[0][1]) * 20) ^ (Math.round(gy * 100) | 0) ^ (Math.round(snow * 100) << 12);
   const old = st.b.get(s.id);
   if (old?.sig === sg) continue;
   if (old) {
    group.remove(old.g);
    disposeTree(old.g);
   }
-  const g = buildOne(s, gy);
+  const g = buildOne(s, gy, ground, snow);
   group.add(g);
   st.b.set(s.id, { sig: sg, g });
  }
@@ -365,7 +382,25 @@ export function townPush(group, x, z, r) {
  return [ox, oz];
 }
 
-/* a spec as a single `building` layer (for "Bake to buildings"): oriented box on the ridge axis, centre in group-local x/z, rot = layer yaw */
+/* party bits of the rect that specToBuilding makes (edges: 0 = -z side, 1 = +x, 2 = +z, 3 = -x): each party wall of the lot goes to the rect side it faces */
+function partyBits(s, c, ux, uz, hw, hd) {
+ let mask = 0;
+ const fp = s.footprint;
+ for (let i = 0; i < fp.length; i++) {
+  if (!s.walls?.[i]?.party) continue;
+  const a = fp[i];
+  const b = fp[(i + 1) % fp.length];
+  const mx = (a[0] + b[0]) / 2 - c[0];
+  const mz = (a[1] + b[1]) / 2 - c[1];
+  const u = (mx * ux + mz * uz) / hw;
+  const v = (-mx * uz + mz * ux) / hd;
+  if (Math.abs(u) > Math.abs(v)) mask |= u > 0 ? 2 : 8;
+  else mask |= v > 0 ? 4 : 1;
+ }
+ return mask;
+}
+
+/* a spec as a single `building` layer (for "Bake to buildings"): oriented box on the ridge axis, centre in group-local x/z, rot = layer yaw, p = KIND.building.p */
 export function specToBuilding(s) {
  const rd = s.roof?.ridgeDir || [1, 0];
  const l = Math.hypot(rd[0], rd[1]) || 1;
@@ -385,10 +420,25 @@ export function specToBuilding(s) {
  }
  const um = (u0 + u1) / 2;
  const vm = (v0 + v1) / 2;
+ const c = [um * ux - vm * uz, um * uz + vm * ux];
+ const w = Math.max(3, u1 - u0);
+ const d = Math.max(3, v1 - v0);
  return {
-  pos: [um * ux - vm * uz, um * uz + vm * ux],
-  rot: Math.atan2(ux, uz) - Math.PI / 2,
-  p: { seed: s.seed % 999, style: s.style, shape: 'rect', w: u1 - u0, d: v1 - v0, floors: s.floors.length, roof: s.roof.type, pitch: s.roof.pitch, overhang: s.roof.overhang, party: [0, 0, 0, 0], snow: 0.6 }
+  pos: c,
+  rot: Math.atan2(-uz, ux),
+  p: {
+   style: LOT_STYLE[s.style] || s.style || 'plasterTown',
+   seed: (s.seed >>> 0) % 99999,
+   shape: 'rect',
+   w: +w.toFixed(2),
+   d: +d.toFixed(2),
+   floors: s.floors.length,
+   roof: LOT_ROOF[s.roof?.type] || 'auto',
+   pitch: Math.round(s.roof?.pitch || 0),
+   overhang: s.roof?.overhang ?? -1,
+   party: partyBits(s, c, ux, uz, w / 2, d / 2),
+   snow: 0.6
+  }
  };
 }
 
