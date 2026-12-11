@@ -170,6 +170,33 @@ export function spruceGeo(seed, sn = 0) {
  return { c, w: B.geo(), s: mk(SN_.P, SN_.U, SN_.I) };
 }
 
+/* seedling: a 15-45 cm sapling poking through the snow. kind 0 conifer (leader, three to five whorls of short needle ribbons), kind 1 broadleaf (thin curved stem, bare twigs, a few dead brown leaves). Base at y 0, sunk by the plant fit. */
+export function seedlingGeo(seed, kind = 0) {
+ const r = mul(seed * 211 + 5), B = bld(), H = .15 + r() * .3;
+ if (kind === 0) {
+  const nw = 3 + r() * 3 | 0, a0 = r() * 6.283;
+  B.tube([new V3(0, 0, 0), new V3(0, H * .5, 0), new V3(0, H, 0)], k => .0035 * (1 - k * .5), 3, () => [.14, .1, .07]);
+  for (let w = 0; w < nw; w++) {
+   const t = (w + .6) / (nw + .4), y = H * (.2 + .78 * t), L = (1 - t) * H * .5 + .03, nb = 3 + r() * 2 | 0;
+   for (let b = 0; b < nb; b++) {
+    const a = a0 + w * 2.4 + b / nb * 6.283 + (r() - .5) * .6, d = new V3(Math.cos(a), 0, Math.sin(a)), c = [0, .5, 1].map(q => new V3(d.x * L * q, y - L * (.1 * q + .25 * q * q), d.z * L * q));
+    B.rib(c, () => new V3(-d.z, 0, d.x), k => [.006, .012, 0][k], k => mix([.1, .15, .08], [.16, .2, .11], k / 2), .3);
+   }
+  }
+  const T = new V3(0, H, 0);
+  B.rib([T, T.clone().setY(H + .03), T.clone().setY(H + .06)], () => new V3(1, 0, 0), k => [.008, .006, 0][k], () => [.12, .17, .09], .3);
+ } else {
+  const a = r() * 6.283, lean = (r() - .5) * .3, m = 5, c = Array.from({ length: m + 1 }, (_, k) => new V3(Math.cos(a) * lean * H * (k / m) ** 2, H * k / m, Math.sin(a) * lean * H * (k / m) ** 2));
+  B.tube(c, k => .003 * (1 - k / m * .6), 3, () => [.2, .13, .1]);
+  for (let k = 2; k < m; k++) {
+   const p = c[k], b = a + k * 2.1 + r() * 1.2, d = new V3(Math.cos(b), .7, Math.sin(b)).normalize(), e = p.clone().addScaledVector(d, H * .22);
+   B.tube([p, e], () => .0018, 3, () => [.22, .15, .11]);
+   if (r() < .6) B.rib([e, e.clone().addScaledVector(new V3(r() - .5, -1, r() - .5).normalize(), .035), e.clone().addScaledVector(new V3(r() - .5, -1, r() - .5).normalize(), .07)], () => new V3(Math.cos(b), 0, Math.sin(b)), j => [.012, .02, 0][j], () => [.3, .18, .08], .3);
+  }
+ }
+ return B.geo();
+}
+
 export { bld };
 
 /* a builder result as a graph Geometry (position, normal, uv, index, attrs.color) */

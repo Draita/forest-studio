@@ -84,6 +84,17 @@ for (const [id, n] of [['foliage.grass', 6], ['foliage.fern', 4], ['foliage.bram
 }
 const g0 = run('foliage.grass');
 if (new Set(g0.variants.map(v => hashAny(v))).size !== 6) fail('grass variants not distinct');
+{
+ /* seedling asset + optional plant kind: seedlings 0 (default) leaves the candidates exactly as they were, > 0 adds kind 4 points */
+ const s = run('foliage.seedling', {}, { kind: 'mixed' });
+ if (s.variants.length !== 3 || hashAny(s.asset) !== hashAny(run('foliage.seedling', {}, { kind: 'mixed' }).asset)) fail('foliage.seedling variants / determinism');
+ finite(Array.from(s.geometry.position), 'foliage.seedling');
+ const p0 = run('foliage.plantPoints', {}, { radius: 30 }).points;
+ const p1 = run('foliage.plantPoints', {}, { radius: 30, seedlings: 1 }).points;
+ const keep5 = Array.from(p1.attrs.kind.keys()).filter(k => p1.attrs.kind[k] !== 4);
+ if (p0.attrs.kind.some(k => k === 4) || p1.n !== p0.n / 5 * 6 || keep5.length !== p0.n) fail('plantPoints seedlings: slot count');
+ if (hashAny(p0.attrs.kind) !== hashAny(Uint8Array.from(keep5.map(k => p1.attrs.kind[k])))) fail('plantPoints seedlings: moved the other kinds');
+}
 console.log('assets: ok');
 
 /* plant chain vs the old lifePlants cell loop (features/plants.js, source logic copied: per 3 m cell five draws -> density map -> water / trunk tests -> sink) */
