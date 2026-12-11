@@ -22,6 +22,11 @@ def run_local(patch):
         subprocess.run(["git", "apply", "--", str(patch.resolve())], cwd=ROOT, check=True)
     for args in (["git", "diff", "--check"], ["git", "diff", "--cached", "--check"]):
         subprocess.run(args, cwd=ROOT, check=True)
+    undef = subprocess.run(["node", "tools/undef-check.mjs"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if undef.returncode:
+        print(undef.stdout, end="", file=sys.stderr)
+        print(undef.stderr, end="", file=sys.stderr)
+        return undef.returncode
     build = subprocess.run(
         ["node", "node_modules/vite/bin/vite.js", "build"],
         cwd=ROOT,
@@ -39,7 +44,7 @@ def run_local(patch):
         print(graph.stdout, end="", file=sys.stderr)
         print(graph.stderr, end="", file=sys.stderr)
         return graph.returncode
-    print("Diff checks, build and graph-check passed (L1 scene golden, L4 round-trip, L5 perf included; skip with graph-check --no-l1/--no-l4/--no-l5). Model tokens used: 0.")
+    print("Diff checks, undef-check, build and graph-check passed (L1 scene golden, L4 round-trip, L5 perf included; skip with graph-check --no-l1/--no-l4/--no-l5). Model tokens used: 0.")
     print("Browser steps, not run here: L6 py tools/audit/shot.py --graph r1 && node tools/audit/graph-render-diff.mjs r1 ; L9 tools/audit/graph-ui.js in #dev (see its header).")
     if build.stderr.strip():
         print(build.stderr, end="", file=sys.stderr)
