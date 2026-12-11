@@ -1668,7 +1668,7 @@ const builders = {
     aim = acx.createImageData(fx + 1, fz + 1);
    const A32 = new Uint32Array(aim.data.buffer);
    for (let k = 0; k < FH.length; k++) {
-    const a = FH[k] < 0 ? (255 * (1 - 0.78 * Math.min(1, -FH[k] / p.depth) ** 0.5)) | 0 : 255;
+    const a = FH[k] < 0 ? (255 * (1 - 0.78 * sstep(0.3, 1, -FH[k] / p.depth))) | 0 : 255; // shallow drag trenches stay lit, only real prints shade
     A32[k] = 0xff000000 | (a << 16) | (a << 8) | a;
    }
    acx.putImageData(aim, 0, 0);
