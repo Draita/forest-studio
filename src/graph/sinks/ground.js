@@ -29,7 +29,7 @@ export function apply(outputs, ctx) {
  /* the stands come from the tree layers and the forest scene, so their params and outputs are part of the key */
  const stands = ['tree.layer', 'legacy.tree', 'legacy.ezTree', 'legacy.forest'].flatMap(t => pick(outputs, ctx.graph, t).map(m => [m.id, m.node.params, m.out]));
  const k = hashAny([life, a, stands]);
- if (k === last) return;
+ if (k === last && !ctx.force) return;
  last = k;
  host.syncNature(life);
  if (lastUn != null && lastUn !== a.un) host.rewell();

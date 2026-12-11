@@ -7,6 +7,7 @@
 import { defineNode } from '../../core/define.js';
 import { T } from '../../core/types.js';
 import { REAL, CON } from '../../lib/legacy.js';
+import { legacyHost } from '../../lib/legacyHost.js';
 
 export default defineNode({
  id: 'forest.stands',
@@ -21,7 +22,9 @@ export default defineNode({
   expect: o => Array.isArray(o.stands) && o.stands.length === 0 || 'nothing in, no stands'
  }],
  run(i) {
-  if (Array.isArray(i.layers) && i.layers.length) return { stands: i.layers.filter(s => s && s.W).map(s => ({ W: s.W, con: !!s.con, sn: s.sn ?? 0.5, seed: s.seed | 0 })) };
+  /* the editor's grown trees: the host hands in their rows (nature.js lifeRows) when nothing is linked */
+  const L = Array.isArray(i.layers) && i.layers.length ? i.layers : legacyHost().stands?.();
+  if (Array.isArray(L) && L.length) return { stands: L.filter(s => s && s.W).map(s => ({ W: s.W, con: !!s.con, sn: s.sn ?? 0.5, seed: s.seed | 0 })) };
   /* forest.generate's stands Points (attrs r, h, con): one source with the plants chain; grouped into a conifer and a broadleaf row set */
   if (i.points?.n) {
    const q = i.points;

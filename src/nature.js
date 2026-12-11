@@ -520,59 +520,69 @@ export const wet = (x, z) => (S.terrain.lake && Ht(x, z) < -0.65) || LK?.wv?.[Ma
 import { hashQ } from './graph/lib/trackPlace.js';
 export { hashQ };
 export { smooth } from './graph/lib/trackPlace.js';
-export function buildLife() {
+/* buildLife is the world graph's ground / plant sinks (main.js setLifeSink -> world.life); the pieces they ask the scene for sit here */
+export function lifeClear() {
  LIFE.children.slice().forEach(c => {
   LIFE.remove(c);
   c.traverse(m => (m.isInstancedMesh ? m.dispose() : m.isMesh && m.geometry.dispose()));
  });
  lifeC = pcam.position.clone();
- const a = NAT();
- let st = null;
- if (a.tr || a.pl || a.un) {
-  const TR = [],
-   O = [],
-   sn = [],
-   ST = [];
-  objs.traverse(o => {
-   if (o.userData.wp && o.userData.W) {
-    const c = CON(o.userData.wp);
-    sn.push(o.userData.wp.snow ?? 0.5);
-    ST.push({ W: o.userData.W, con: c, sn: o.userData.wp.snow ?? 0.5, seed: o.userData.wp.seed | 0 });
-    o.userData.W.forEach(w => {
-     TR.push([...w, c]);
-     O.push([w[0], w[1], 0.45 + w[3] * 0.012]);
-    });
-   }
-  });
-  for (const o of objs.children)
-   if (['prop', 'building', 'person', 'group', 'model'].includes(o.userData.kind)) {
-    const b = new THREE.Box3().setFromObject(o),
-     s = b.getSize(new THREE.Vector3()),
-     m = b.getCenter(new THREE.Vector3());
-    O.push([m.x, m.z, Math.max(s.x, s.z) / 2 + 0.4]);
-   }
-  const tq = hashQ(TR, 12),
-   rho = (x, z) => {
-    let s = 0;
-    tq(x, z, t => {
-     const d2 = (x - t[0]) ** 2 + (z - t[1]) ** 2;
-     if (d2 < 144) s += Math.exp(-d2 / 25) * Math.min(1.5, 0.4 + t[2] / 3);
-    });
-    return s;
-   },
-   ob = hashQ(O, 8),
-   s = sn.length ? sn.reduce((a, b) => a + b) / sn.length : 0.5;
-  const t0 = performance.now(),
-   R_ = floorRules({ TR, ht: Ht, depth: (x, z) => snDepth(x, z, s), wet, sd: S.terrain.seed * 101 + (S.nature.reroll | 0) * 7919 });
-  st = { TR, ob, rho, s, R_, ST, t0 };
- }
- // the registered layers (src/features.js); early ones first
- for (const f of FEATURES.filter(f => f.early).concat(FEATURES.filter(f => !f.early))) {
-  f.life?.({ a, st });
-  if (st && f.key === 'plants') window.fsLife = { ms: performance.now() - st.t0 };
- }
+}
+/* the grown tree layers as stand rows (forest.stands reads them through the host) */
+export const lifeRows = () => {
+ const ST = [];
+ objs.traverse(o => {
+  if (o.userData.wp && o.userData.W) ST.push({ W: o.userData.W, con: CON(o.userData.wp), sn: o.userData.wp.snow ?? 0.5, seed: o.userData.wp.seed | 0 });
+ });
+ return ST;
+};
+export function lifeStands(a) {
+ if (!(a.tr || a.pl || a.un)) return null;
+ const TR = [],
+  O = [],
+  sn = [],
+  ST = [];
+ objs.traverse(o => {
+  if (o.userData.wp && o.userData.W) {
+   const c = CON(o.userData.wp);
+   sn.push(o.userData.wp.snow ?? 0.5);
+   ST.push({ W: o.userData.W, con: c, sn: o.userData.wp.snow ?? 0.5, seed: o.userData.wp.seed | 0 });
+   o.userData.W.forEach(w => {
+    TR.push([...w, c]);
+    O.push([w[0], w[1], 0.45 + w[3] * 0.012]);
+   });
+  }
+ });
+ for (const o of objs.children)
+  if (['prop', 'building', 'person', 'group', 'model'].includes(o.userData.kind)) {
+   const b = new THREE.Box3().setFromObject(o),
+    s = b.getSize(new THREE.Vector3()),
+    m = b.getCenter(new THREE.Vector3());
+   O.push([m.x, m.z, Math.max(s.x, s.z) / 2 + 0.4]);
+  }
+ const tq = hashQ(TR, 12),
+  rho = (x, z) => {
+   let s = 0;
+   tq(x, z, t => {
+    const d2 = (x - t[0]) ** 2 + (z - t[1]) ** 2;
+    if (d2 < 144) s += Math.exp(-d2 / 25) * Math.min(1.5, 0.4 + t[2] / 3);
+   });
+   return s;
+  },
+  ob = hashQ(O, 8),
+  s = sn.length ? sn.reduce((a, b) => a + b) / sn.length : 0.5;
+ const t0 = performance.now(),
+  R_ = floorRules({ TR, ht: Ht, depth: (x, z) => snDepth(x, z, s), wet, sd: S.terrain.seed * 101 + (S.nature.reroll | 0) * 7919 });
+ return { TR, ob, rho, s, R_, ST, t0 };
+}
+export const lifeDone = () => {
  CX.lodKeyReset();
  dirty('scene');
+};
+let lifeSink = null;
+export const setLifeSink = f => (lifeSink = f);
+export function buildLife() {
+ lifeSink?.();
 }
 export const lifeQ = () => {
  clearTimeout(lifeT);

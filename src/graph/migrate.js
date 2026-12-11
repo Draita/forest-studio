@@ -219,13 +219,13 @@ export function buildWorld(oldS = {}, opts = {}) {
   if (opts.forest) link('forest', 'scene', 'plants', 'stands');
  } else if (opts.forest) for (const f of ['floor', 'tracks', 'wells', 'plants']) link('forest', 'scene', f, 'stands');
  /* ground plants as generic nodes: candidates -> fit (density, water, trunks, snow) -> keep filter -> one kind filter + Instance on Points per plant asset; the sink instances what comes out */
- if (fine && opts.forest) {
+ if (fine) {
   node('plantPts', 'foliage.plantPoints', { seed: terrain.seed | 0 }, 1040, 1500);
   node('plantFit', 'foliage.plantFit', { lake: !!terrain.lake, snow: 0.5, amount: nat.plants ? nat.amount * nat.plantAmt : 0 }, 1300, 1500);
   node('plantKeep', 'scatter.filter', { mode: 'attr', attr: 'keep', min: 0.5, max: 1 }, 1560, 1500);
   link('paint', 'height', 'plantPts', 'height');
   link('plantPts', 'points', 'plantFit', 'points');
-  link('forest', 'stands', 'plantFit', 'stands');
+  if (opts.forest) link('forest', 'stands', 'plantFit', 'stands');
   link('paint', 'height', 'plantFit', 'height');
   link('paint', 'mask', 'plantFit', 'mask');
   link('plantFit', 'points', 'plantKeep', 'points');

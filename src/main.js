@@ -63,7 +63,7 @@ import { TEX, MODELS, snowN, snowF, snowC, snowA, snowR, snowMat, sunU, sunC, ss
 export { TEX, MODELS, snowN, snowF, snowC, snowA, snowR, snowMat } from './snowmat.js';
 import { gz } from './lib/gz.js';
 import { dng } from './lib/dng.js';
-import { init as nInit, DWM, lifeC, sceneTrees, wells, windG, lazyW, WJ, wellsIdle, wellPump, buildLife, LIFE, NAT, wet, smooth, hashQ, lifeQ, natSync } from './nature.js';
+import { init as nInit, DWM, lifeC, sceneTrees, wells, windG, lazyW, WJ, wellsIdle, wellPump, buildLife, lifeClear, lifeStands, lifeRows, lifeDone, setLifeSink, LIFE, NAT, wet, smooth, hashQ, lifeQ, natSync } from './nature.js';
 export { LIFE, NAT, wet, smooth, hashQ, lifeQ, natSync } from './nature.js';
 import { forest, forestTerrain } from './gen/forest.js';
 import { cardRime } from './gen/frost.js';
@@ -96,6 +96,9 @@ import { buildStreets } from './gen/streets.js';
 import { sceneHash } from './devhash.js';
 import { createWorld } from './graph/world.js';
 import { groundEnv, plantEnv } from './features/groundEnv.js';
+import { lifeFloorPlaced } from './features/floor.js';
+import { trackMesh } from './features/tracks.js';
+import { frostPlaced } from './features/frost.js';
 import { kindOf, editTree, swapPart, groupParts, SLOTS, SPECIES_LIST as GROUPS_LIST } from './graph/lib/treeGroups.js';
 import { registry as nodeReg } from './graph/core/registry.js';
 import { groupVariant } from './graph/sinks/groupGeo.js';
@@ -339,6 +342,7 @@ export const world = createWorld({
  /* host.ground / host.plantEnv: the scene env of the ground placement nodes and the plant fit (features/groundEnv.js) */
  ground: groundEnv,
  plantEnv,
+ stands: lifeRows,
  terrainCtx: () => ({ S, createNoise2D, mul, terrain, shore, GT, snowLook, buildFar, Hg, tCol, carve, skirtMat, tf: { setNoise, setBank, setSink, scDec, getScKey: () => scKey, setScKey } }),
  waterCtx: () => ({ S, water, waterMat, waterPT, buildShore, clear, shore, circle: (r, n) => new THREE.CircleGeometry(r, n).rotateX(-Math.PI / 2) }),
  atmosCtx: () => ({ S, applyFog, buildSnow }),
@@ -346,6 +350,20 @@ export const world = createWorld({
  /* the tree layers join the graph: every trees layer with its Pine / Oak group (graph/migrate.js) */
  worldOpts: () => ({ objs: objs.children.filter(o => o.userData.kind === 'trees').map(o => ['trees', { ...o.userData.p, pts: undefined, sk: undefined }, o.position.toArray(), o.rotation.y, o.scale.x, o.name]) })
 });
+/* the one host of the ground / plant sinks (graph/sinks/ground.js, foliage.js): buildLife = world.life(lifeHost). Wells and the weather sync stay with their feature entries and natSync */
+const lifeHost = {
+ syncNature: () => {},
+ rewell: () => {},
+ lifeClear,
+ lifeStands,
+ lifeDone,
+ floorPlaced: lifeFloorPlaced,
+ trackMesh,
+ frostPlaced,
+ plantEnv,
+ feature: k => FEATURES.find(f => f.key === k)
+};
+setLifeSink(() => world.life(lifeHost));
 export function buildTerrain() {
  world.terrain();
  objs.children.forEach(o => {

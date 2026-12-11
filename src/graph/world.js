@@ -27,6 +27,8 @@ import * as terrainSink from './sinks/terrain.js';
 import * as waterSink from './sinks/water.js';
 import * as atmosphereSink from './sinks/atmosphere.js';
 import * as skySink from './sinks/sky.js';
+import * as groundSink from './sinks/ground.js';
+import * as foliageSink from './sinks/foliage.js';
 
 /* nodes migrate.js owns and may remove again (the forest generator, the template tree, one node per tree layer) */
 const OWNED = /^(forest|tree|layer\d+(\..+)?|plant(Pts|Fit|Keep)|(grass|fern|bramble|spruce)(Asset|Kind|Inst))$/;
@@ -41,7 +43,7 @@ export function createWorld(h) {
  let gtKey = '';
  let opts = {};
  let last = null;
- setLegacyHost({ GT: h.GT, createNoise2D: h.createNoise2D, lakeH: h.lakeH, ground: h.ground, plantEnv: h.plantEnv });
+ setLegacyHost({ GT: h.GT, createNoise2D: h.createNoise2D, lakeH: h.lakeH, ground: h.ground, plantEnv: h.plantEnv, stands: h.stands });
 
  const fresh = () => {
   const r = loadGraph(migrateState(h.S, { ...opts, ...h.worldOpts?.() }), registry);
@@ -132,6 +134,16 @@ export function createWorld(h) {
    if (which !== 'snow' && o.get('fog')) out.fog = o.get('fog').fog;
    if (which !== 'fog' && o.get('snowfall')) out.snow = o.get('snowfall').snow;
    atmosphereSink.apply(out, h.atmosCtx());
+  },
+  /* buildLife: the ground and plant sinks build the LIFE meshes from the fresh node outputs (forest.stands reads the grown trees through the host) */
+  life(host) {
+   pull();
+   if (!ev) run();
+   ev.markDirty('stands');
+   const o = run().out;
+   const ctx = { graph: g, host, life: null, force: true };
+   groundSink.apply(o, ctx);
+   foliageSink.apply(o, ctx);
   },
   wind: () => last?.out.get('windField')?.wind ?? null,
   push(id, k, v) {
