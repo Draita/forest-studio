@@ -4,7 +4,8 @@
  * buildWorld(oldS = {}, opts = {}) -> graph JSON   the default world graph with every slider of S.terrain, S.sky, S.sun, S.fog, S.snowfall, S.nature and KIND.trees.p
  *                                                  set from oldS / opts (missing values = today's defaults, copied below from state.js DEF() and features/*.js)
  * migrateState(oldS, opts) = buildWorld            every saved state and built-in preset becomes a graph this way
- * opts: { trees: KIND.trees.p overrides, objs: [[kind, p, pos, rotY, scale], ...] (scene objects; every 'trees' entry becomes a tree node), forest: { seed, ...FOREST_OPT options } (adds the legacy.forest options) }
+ * buildWorldFine(oldS, opts) = buildWorld(oldS, { ...opts, fine: true })   the same world with the fine nodes of terrain / water / atmosphere / env instead of the legacy.* wrappers (same exposed sliders)
+ * opts: { fine: true (see above), trees: KIND.trees.p overrides, objs: [[kind, p, pos, rotY, scale], ...] (scene objects; every 'trees' entry becomes a tree node), forest: { seed, ...FOREST_OPT options } (adds the legacy.forest options) }
  *
  * Wiring (socket names are the contract with the legacy.terrain / erosion / water / fog / snowfall / sky wrappers):
  *   terrain.terrain -> erosion.terrain -> water.terrain ; erosion.terrain -> forest.terrain
@@ -30,6 +31,49 @@ const pickKeys = (o, keys) => Object.fromEntries(keys.filter(k => o[k] !== undef
 const EZ = /^(Bush|Trellis)/;
 const WK = { spruce: 'wSpruce', beech: 'wBeech', hornbeam: 'wHornbeam', birch: 'wBirch', alder: 'wAlder' };
 
+/* which fine node owns each S.terrain slider (the graph panel lists them under the same names as the legacy terrain node) */
+const TERRAIN_OWNER = {
+ hills: 'terrain', scale: 'terrain', seed: 'terrain', shape: 'terrain', lake: 'terrain', lakeX: 'terrain', lakeZ: 'terrain', lakeR: 'terrain',
+ drifts: 'landform', shapeH: 'landform', shapeR: 'landform', shapeX: 'landform', shapeZ: 'landform', shapeA: 'landform',
+ sculpt: 'sculpt',
+ stream: 'rivers', streamN: 'rivers', river: 'rivers', riverW: 'rivers', riverIce: 'rivers',
+ water: 'paint', frozen: 'frozen', ice: 'frozen', mirror: 'shore', ripples: 'shore', reeds: 'shore', tex: 'mesh'
+};
+const own = (o, ks) => pickKeys(o, ks);
+
+/*
+ * The fine terrain / water / atmosphere / env part of the world graph (opts.fine): no legacy.* node, same sliders and labels as the legacy part.
+ *   terrain -> erosion -> landform -> sculpt -> rivers -> paint -> mesh ;  paint -> shore ;  pockets -> fog ;  sky -> sun
+ * Outputs match the legacy wrappers: mesh / height (terrain.mesh), erosion (terrain.erode), river (terrain.riverCarve), mask (water.lakePaint), ice (water.ice),
+ * lake (water.shore), fog (atmosphere.fog), snow (atmosphere.snowfall), env (env.sun).
+ */
+function fineWorld({ terrain, sky, sun, fog, snow, node, link, exposed }) {
+ const D = WORLD_DEFAULTS;
+ node('terrain', 'terrain.noise', own(terrain, ['hills', 'scale', 'seed', 'shape', 'lake', 'lakeX', 'lakeZ', 'lakeR']), 0, 0);
+ node('erosion', 'terrain.erode', {}, 260, 0);
+ node('landform', 'terrain.shape', own(terrain, ['shapeH', 'shapeR', 'shapeX', 'shapeZ', 'shapeA', 'drifts']), 520, 0);
+ node('sculpt', 'terrain.sculpt', own(terrain, ['sculpt']), 780, 0);
+ node('rivers', 'terrain.riverCarve', { ...own(terrain, ['stream', 'streamN', 'river', 'riverW', 'riverIce']), riverPath: (terrain.riverPath || []).map(p => [...p]) }, 1040, 0);
+ node('paint', 'water.lakePaint', own(terrain, ['water']), 1300, 0);
+ node('mesh', 'terrain.mesh', own(terrain, ['tex']), 1560, 0);
+ node('shore', 'water.shore', own(terrain, ['mirror', 'ripples', 'reeds']), 1560, 160);
+ node('frozen', 'water.ice', own(terrain, ['ice', 'frozen']), 1300, 160);
+ for (const [a, b] of [['terrain', 'erosion'], ['erosion', 'landform'], ['landform', 'sculpt'], ['sculpt', 'rivers'], ['rivers', 'paint'], ['paint', 'mesh'], ['paint', 'shore']]) link(a, 'height', b, 'height');
+ for (const k of Object.keys(D.terrain).filter(k => k !== 'riverPath')) exposed.push({ node: TERRAIN_OWNER[k], param: k, label: k });
+
+ node('sky', 'env.sky', own(sky, Object.keys(D.sky)), 0, 300);
+ node('sun', 'env.sun', { elev: sun.elev, azim: sun.azim, intensity: sun.intensity, color: sun.color }, 260, 300);
+ link('sky', 'env', 'sun', 'sky');
+ Object.keys(D.sky).forEach(k => exposed.push({ node: 'sky', param: k, label: k }));
+ node('fog', 'atmosphere.fog', own(fog, ['on', 'density', 'color', 'glow', 'height', 'aniso', 'falloff']), 260, 520);
+ node('pockets', 'atmosphere.pockets', own(fog, ['pockets']), 0, 520);
+ link('pockets', 'pockets', 'fog', 'pockets');
+ Object.keys(D.fog).forEach(k => exposed.push({ node: k === 'pockets' ? 'pockets' : 'fog', param: k, label: k }));
+ const sk = ['on', 'count', 'size', 'area', 'streak', 'wind'];
+ node('snowfall', 'atmosphere.snowfall', own(snow, sk), 0, 740);
+ sk.forEach(k => exposed.push({ node: 'snowfall', param: k, label: k }));
+}
+
 export function buildWorld(oldS = {}, opts = {}) {
  const D = WORLD_DEFAULTS;
  const sec = k => ({ ...D[k], ...(oldS[k] || {}) });
@@ -46,19 +90,22 @@ export function buildWorld(oldS = {}, opts = {}) {
  const link = (a, as, b, bs) => links.push({ from: [a, as], to: [b, bs] });
  const expose = (id, keys, sec = '') => keys.forEach(k => exposed.push({ node: id, param: k, label: LABEL[sec]?.[k] || k }));
 
- node('terrain', 'legacy.terrain', { ...terrain, riverPath: (terrain.riverPath || []).map(p => [...p]) }, 0, 0);
- expose('terrain', Object.keys(D.terrain).filter(k => !['sculpt', 'water', 'frozen', 'riverPath'].includes(k)), 'terrain');
- node('erosion', 'legacy.erosion', {}, 260, 0);
- node('water', 'legacy.water', {}, 520, 0);
- link('terrain', 'terrain', 'erosion', 'terrain');
- link('erosion', 'terrain', 'water', 'terrain');
+ if (opts.fine) fineWorld({ terrain, sky, sun, fog, snow, node, link, exposed });
+ else {
+  node('terrain', 'legacy.terrain', { ...terrain, riverPath: (terrain.riverPath || []).map(p => [...p]) }, 0, 0);
+  expose('terrain', Object.keys(D.terrain).filter(k => !['sculpt', 'water', 'frozen', 'riverPath'].includes(k)), 'terrain');
+  node('erosion', 'legacy.erosion', {}, 260, 0);
+  node('water', 'legacy.water', {}, 520, 0);
+  link('terrain', 'terrain', 'erosion', 'terrain');
+  link('erosion', 'terrain', 'water', 'terrain');
 
- node('sky', 'legacy.sky', { ...sky, sunElev: sun.elev, sunAzim: sun.azim, sunIntensity: sun.intensity, sunColor: sun.color }, 0, 300);
- expose('sky', [...Object.keys(D.sky), 'sunElev', 'sunAzim', 'sunIntensity', 'sunColor'], 'sky');
- node('fog', 'legacy.fog', { ...fog }, 0, 520);
- expose('fog', Object.keys(D.fog), 'fog');
- node('snowfall', 'legacy.snowfall', pickKeys(snow, ['on', 'count', 'size', 'area', 'streak', 'wind']), 0, 740);
- expose('snowfall', ['on', 'count', 'size', 'area', 'streak', 'wind'], 'snowfall');
+  node('sky', 'legacy.sky', { ...sky, sunElev: sun.elev, sunAzim: sun.azim, sunIntensity: sun.intensity, sunColor: sun.color }, 0, 300);
+  expose('sky', [...Object.keys(D.sky), 'sunElev', 'sunAzim', 'sunIntensity', 'sunColor'], 'sky');
+  node('fog', 'legacy.fog', { ...fog }, 0, 520);
+  expose('fog', Object.keys(D.fog), 'fog');
+  node('snowfall', 'legacy.snowfall', pickKeys(snow, ['on', 'count', 'size', 'area', 'streak', 'wind']), 0, 740);
+  expose('snowfall', ['on', 'count', 'size', 'area', 'streak', 'wind'], 'snowfall');
+ }
 
  /* the forest generator only runs for a Forest growth (opts.forest): presets and saves carry their own objects */
  if (opts.forest) {
@@ -66,7 +113,7 @@ export function buildWorld(oldS = {}, opts = {}) {
   for (const [k, v] of Object.entries(opts.forest.weights || {})) fo[WK[k]] = v;
   delete fo.weights;
   node('forest', 'legacy.forest', fo, 520, 260);
-  link('erosion', 'terrain', 'forest', 'terrain');
+  if (!opts.fine) link('erosion', 'terrain', 'forest', 'terrain');
  }
 
  const tp = { ...D.trees, ...(opts.trees || {}) };
@@ -119,3 +166,7 @@ export const SECTION_MAP = {
 };
 
 export const migrateState = (oldS, opts) => buildWorld(oldS, opts);
+
+/* the same world as fine pure nodes (no legacy.* node in terrain / water / fog / sky): world-fine.json; the legacy one stays the default until the integration switches */
+export const buildWorldFine = (oldS, opts = {}) => buildWorld(oldS, { ...opts, fine: true });
+export const migrateStateFine = buildWorldFine;

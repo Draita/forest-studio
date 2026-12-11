@@ -3,17 +3,22 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
 import { sstep } from '../lib/util.js';
 
-export const LODK = [1, .3, .08], lodC = new WeakMap(), lodV = new THREE.Vector3();
+export const LODK = [1, .3, .08], lodC = new WeakMap(), lodV = new THREE.Vector3(), lc = g => lodC.get(g) ?? lodC.set(g, new Map()).get(g); // lc: the per-geometry LOD cache
+// the vertices (Q per group) of src whose map entry is >= 0, copied to slot map[i] (cnt slots) of a new geometry
+const pick = (src, map, cnt, Q = 1) => {
+ const out = new THREE.BufferGeometry();
+ for (const nm in src.attributes) { const a = src.attributes[nm], z = a.itemSize * Q, arr = new a.array.constructor(cnt * z); for (let q = 0; q < map.length; q++) if (map[q] >= 0) arr.set(a.array.subarray(q * z, q * z + z), map[q] * z); out.setAttribute(nm, new THREE.BufferAttribute(arr, a.itemSize, a.normalized)); }
+ return out;
+};
 // open = thin ribbons (grass blades): unlock borders, or nothing can collapse
 // err: allowed deviation as a fraction of the mesh size (default .1; wood passes far less, or a 0.6 m trunk on a 20 m tree collapses into a flat 3-sided prism)
 export function lodGeo(g, k, open, err) {
- const c = lodC.get(g) ?? lodC.set(g, new Map()).get(g), key = k + (open ? 'o' : '') + (err ?? ''); if (c.has(key)) return c.get(key);
+ const c = lc(g), key = k + (open ? 'o' : '') + (err ?? ''); if (c.has(key)) return c.get(key);
  const s = g.index ? g : mergeVertices(g.clone()), I = s.index.array, P = s.attributes.position, tri = I.length / 3; let out = g;
  if (tri > 40) {
   const [ni] = MeshoptSimplifier.simplify(I, P.array, 3, Math.max(3, Math.floor(tri * k) * 3), err ?? (open ? .2 : .1), open ? [] : ['LockBorder']), rm = new Int32Array(P.count).fill(-1); let n = 0;
   if (ni.length < I.length * .9) {
-   const idx = Uint32Array.from(ni, v => rm[v] < 0 ? (rm[v] = n++) : rm[v]); out = new THREE.BufferGeometry();
-   for (const nm in s.attributes) { const a = s.attributes[nm], z = a.itemSize, arr = new a.array.constructor(n * z); for (let v = 0; v < rm.length; v++) if (rm[v] >= 0) arr.set(a.array.subarray(v * z, v * z + z), rm[v] * z); out.setAttribute(nm, new THREE.BufferAttribute(arr, z, a.normalized)); }
+   const idx = Uint32Array.from(ni, v => rm[v] < 0 ? (rm[v] = n++) : rm[v]); out = pick(s, rm, n);
    out.setIndex(new THREE.BufferAttribute(n > 65535 ? idx : Uint16Array.from(idx), 1)); out.computeBoundingSphere();
   }
  }
@@ -22,7 +27,7 @@ export function lodGeo(g, k, open, err) {
 // foliage LOD, like a tree impostor's thinned card set: a hashed subset of the cards (4 vertices, or userData.cardV) (found by vertex id, so the BVH's triangle
 // reordering doesn't matter), each grown about its centre so the crown keeps its cover. Falls back to meshopt for other leaf meshes
 export function cardLOD(g, k) {
- const c = lodC.get(g) ?? lodC.set(g, new Map()).get(g); if (c.has('c' + k)) return c.get('c' + k);
+ const c = lc(g); if (c.has('c' + k)) return c.get('c' + k);
  const I = g.index?.array, P = g.attributes.position, Q = g.userData.cardV ?? 4, kk = Math.min(1, .45 * (k / .08) ** .35), ni = []; if (!I || P.count % Q) return lodGeo(g, k, true); // ~45% of the cards at LOD2, ~70% at LOD1: a thinner crown, not a blob
  // keep the crown periphery (the grey twig haze on the silhouette) over the hidden interior: keep odds ~ ellipsoidal radius of the card centre, mean kept at kk
  const A0 = P.array, nC = P.count / Q, cm = new Float32Array(nC * 3), w = new Float32Array(nC); let y0 = 1e9, y1 = -1e9, rx = 1e-6, wm = 0;
@@ -30,7 +35,7 @@ export function cardLOD(g, k) {
  for (let q = 0; q < nC; q++) { const e = Math.min(1, Math.hypot(cm[q * 3] / rx, (cm[q * 3 + 1] - (y0 + y1) / 2) / ((y1 - y0) / 2 || 1), cm[q * 3 + 2] / rx)); wm += w[q] = .35 + e * e * 1.3; } wm /= nC || 1;
  for (let t = 0; t < I.length; t += 3) { const q = I[t] / Q | 0; if ((I[t + 1] / Q | 0) !== q || (I[t + 2] / Q | 0) !== q) return lodGeo(g, k, true); if (((q * 2654435761) >>> 0) / 4294967296 < Math.min(1, kk * w[q] / wm)) ni.push(I[t], I[t + 1], I[t + 2]); }
  const kp = new Int32Array(nC).fill(-1); let nk = 0; for (const i of ni) { const q = i / Q | 0; if (kp[q] < 0) kp[q] = nk++; } // forest-studio: compact to the kept cards (clone() kept every vertex: LOD1/LOD2 weighed as much as LOD0)
- const out = new THREE.BufferGeometry(); for (const nm in g.attributes) { const a = g.attributes[nm], z = a.itemSize * Q, arr = new a.array.constructor(nk * z); for (let q = 0; q < nC; q++) if (kp[q] >= 0) arr.set(a.array.subarray(q * z, q * z + z), kp[q] * z); out.setAttribute(nm, new THREE.BufferAttribute(arr, a.itemSize, a.normalized)); }
+ const out = pick(g, kp, nk, Q);
  const A = out.attributes.position.array, s = Math.min(1.35, 1 / Math.sqrt(kk)), C = out.attributes.color?.array;
  for (let v = 0; v < A.length; v += Q * 3) for (let d = 0; d < 3; d++) { let m = 0; for (let e = 0; e < Q * 3; e += 3) m += A[v + e + d] / Q; for (let e = 0; e < Q * 3; e += 3) A[v + e + d] = m + (A[v + e + d] - m) * s; }
  if (C && Q === 4) for (let i = 0; i < C.length; i++) C[i] *= .88; // grown far sprays read as a slightly darker, sparser haze, not a pale blob
@@ -39,7 +44,7 @@ export function cardLOD(g, k) {
 // tree wood LOD: userData.wl per vertex = branch level + a per-tube hash in [0,1). Trunk/limbs (level <= 2) are kept, whole level 3+ tubes thinned by hash first,
 // then meshopt trims the rest to a wood ratio of max(k, .2): the limb skeleton still reads through the crown far off
 export function woodLOD(g, k) {
- const c = lodC.get(g) ?? lodC.set(g, new Map()).get(g), W = g.userData.wl, I = g.index?.array; if (c.has('w' + k)) return c.get('w' + k); if (!W || !I) return lodGeo(g, k);
+ const c = lc(g), W = g.userData.wl, I = g.index?.array; if (c.has('w' + k)) return c.get('w' + k); if (!W || !I) return lodGeo(g, k);
  const tri = I.length / 3, far = k < .2, kw = far ? .07 : Math.max(k, .2), ni = []; let n3 = 0; for (let t = 0; t < I.length; t += 3) n3 += W[I[t]] >= 3;
  const keep = Math.max(.25, Math.min(1, (kw * tri - (tri - n3)) / (n3 || 1))); for (let t = 0; t < I.length; t += 3) { const w = W[I[t]]; if (w < 3 || w % 1 < keep) ni.push(I[t], I[t + 1], I[t + 2]); }
  const s = new THREE.BufferGeometry(); for (const nm in g.attributes) s.setAttribute(nm, g.attributes[nm]); s.setIndex(ni); s.computeBoundingSphere();
@@ -68,7 +73,7 @@ export const VOXM = new THREE.MeshStandardMaterial({ vertexColors: true, roughne
 // see-through haze); faces only culled against near-opaque neighbours. Colour = each set's mean texel colour x vertex colour (snowy sets stay pale), darker where
 // denser. Trunk: one thin box from the base vertices of the bark
 export function voxTree(b, parts) {
- const c = lodC.get(b) ?? lodC.set(b, new Map()).get(b); if (c.has('v')) return c.get('v'); let ok = true;
+ const c = lc(b); if (c.has('v')) return c.get('v'); let ok = true;
  const bb = new THREE.Box3(); parts.forEach(([g]) => bb.union((g.boundingBox ?? g.computeBoundingBox(), g.boundingBox))); const sz = bb.getSize(new THREE.Vector3()), cs = Math.max(sz.x, sz.y, sz.z, .1) / 12, n = [0, 1, 2].map(a => Math.max(1, Math.ceil(sz.getComponent(a) / cs))), G = new Float32Array(n[0] * n[1] * n[2] * 4), id = (x, y, z) => (z * n[1] + y) * n[0] + x;
  for (const [g, m] of parts) { const t0 = texAvg(m.map), av = t0 ?? (m.map && t0 === undefined && (ok = false), m.map ? { c: new THREE.Color(.35, .33, .3), a: .3 } : { c: new THREE.Color(1, 1, 1), a: 1 }), P = g.attributes.position.array, CA = g.attributes.color, I = g.index?.array, nt = I ? I.length / 3 : P.length / 9, v = [0, 0, 0].map(() => new THREE.Vector3()), e = new THREE.Vector3(), u = new THREE.Vector3();
   for (let t = 0; t < nt; t++) { const ix = [0, 1, 2].map(j => I ? I[t * 3 + j] : t * 3 + j); ix.forEach((q, j) => v[j].fromArray(P, q * 3)); const w = e.subVectors(v[1], v[0]).cross(u.subVectors(v[2], v[0])).length() / 2 * av.a / cs / cs / 4;

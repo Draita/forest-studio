@@ -91,6 +91,7 @@ import { buildingMesh } from './gen/buildings.js';
 import { STYLE_IDS } from './graph/nodes/building/styles/index.js';
 import { ROOF_TYPES } from './graph/nodes/building/roofs/index.js';
 import { SKPRE, SKSP, smooth as skSm } from './gen/sketchtree.js';
+import { tdCard, tdSp, tdG, tdP, tdBuild, tdPanel } from './ui/treeDraw.js';
 
 export const SKT = { pr: '', sp: 'Oak', gn: 1, fu: 1, tw: 1.3, snow: 0.5, seed: 7 };
 let skSel = 0,
@@ -1688,6 +1689,7 @@ const builders = {
   applyTown(o, t, { ground: (x, z) => Ht(x + at[0], z + at[1]) - gy, groundY: gy });
  },
  trees(o, p) {
+  if (p.sk?.g) return (tdBuild(o, p, { layerMat, barkTex, twigTex, TEX }), wells(o)); // a drawn tree: grown by the tree graph (ui/treeDraw.js)
   const hw = (REAL[p.preset] ?? 12) * p.scale,
    hq = hw < 3 ? 10 : 2,
    hh = Math.abs(p.scale - 1) > 0.15 && p.scale > 0 ? Math.max(0.2, Math.round(hw * hq) / hq) : 0;
@@ -4154,6 +4156,10 @@ export function objPanel() {
   if (!isT && !flockRoute(sel)) rotC();
  const f = {
   trees: () => {
+   if (p.sk?.g) {
+    tdPanel(objGui, sel, o => (build(o), commit()), () => startSketch(sel));
+    return;
+   }
    if (p.sk) {
     objGui.add(p.sk, 'sp', SKSP).name('Species').onChange(v => (p.preset = v + ' Medium'));
     objGui.add(p.sk, 'gn', 0, 2, 0.05).name('Gnarl');
@@ -5515,7 +5521,7 @@ const skG = new THREE.SphereGeometry(1, 10, 8),
    if (S.length <= 18) return S;
   }
  },
- skP = sk => ({ preset: sk.sp + ' Medium', count: 1, seed: SKT.seed, scale: 1, twigs: SKT.tw, snow: SKT.snow, pts: [[0, 0, 1, 0, 0, 0, 0, 1, 1, 1]], sk }),
+ skP = sk => ({ preset: sk.sp + ' Medium', count: 1, seed: SKT.seed, scale: 1, twigs: SKT.tw, snow: SKT.snow, pts: [[0, 0, 1, 0, 0, 0, 0, 1, 1, 1]], sk, ...tdP(sk) }),
  sceneSnow = () => {
   const a = objs.children.filter(o => o.userData.kind === 'trees' && !o.userData.p.sk).map(o => o.userData.p.snow ?? 0.5);
   return a.length ? +(a.reduce((s, x) => s + x, 0) / a.length).toFixed(2) : 0.5;
@@ -5545,7 +5551,8 @@ const skHandle = (e, el) =>
   .map(c => [Math.hypot(...toScr(c.position, el).map((x, i) => x - [e.clientX, e.clientY][i])), c])
   .filter(([d]) => d < 10)
   .sort((a, b) => a[0] - b[0])[0]?.[1];
-export function startSketch(o) {
+export function startSketch(o, go) {
+ if (!go && !(o ?? sel)?.userData.p.sk && tdCard({ go: () => startSketch(o, 1), cancel: endTool })) return; // a new tree: the config card first
  SKT.snow = sceneSnow();
  begin(
   { type: 'sketch', o: o ?? (sel?.userData.p.sk ? sel : null), on: false, pts: [] },
@@ -5570,7 +5577,7 @@ function skDown(e, el) {
  tool.lasso = false;
  tool.snap = null;
  let c;
- if (e.altKey && o) {
+ if (e.altKey && o && !o.userData.p.sk.g) {
   tool.lasso = true;
   const b = skB(o),
    Q = o.userData.p.sk.S.flatMap(s => s.P);
@@ -5651,7 +5658,8 @@ function skEnd() {
    hz = Math.max(...L.map(q => Math.hypot(q[0], q[2]))),
    sk = {
     v: 1,
-    sp: SKT.sp,
+    sp: tdSp(),
+    g: tdG(),
     H: Math.min(30, Math.max(5, Math.round(Math.max(ex, hz * 0.8) * 11.5) / 10)),
     gn: SKT.gn,
     fu: SKT.fu,
