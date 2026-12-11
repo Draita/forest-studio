@@ -275,9 +275,9 @@ export function growConifer(H, r, twigs, wk = 0, snl = 0, br = 1) { // br: branc
   { const bs = []; for (let t = .03; t < .99; t += Math.max(.04, .12 / L)) { const [pa, dp] = pt(t); bs.push([...pa, ...dp, (L * .34 * (1 - .75 * t) + .09) * .85, t, .3 * (1.2 - u), rb * (1 - .8 * t) + rt]); } lumps.push(bs); } // bough samples: pos, dir, spray half-width, t, side droop
  };
  for (let y = j(.4, 1.2); y < cb; y += j(.35, 1.1) * (H / 16) ** .3) limb(y, r() * 6.283, j(-.4, .1), r() < .18 ? j(.4, 1.1) * Math.min(1, H / 14) : j(.06, .3) * Math.min(1, H / 10), y / H, true); // shaded-out lower whorls: sparse bare stubs, now and then a longer dead twig
- for (let y = cb, a0 = r() * 6.283; y < Ht - Math.min(.45, H * (.15 + .15 * jv)); y += ((g => g < .14 ? j(.1, .22) : g < .17 ? j(.5, .9) : j(.24, .6))(r())) * (H / 16) ** .3 * j(.7, 1.3) * gs / br ** .6 * (1 + gc[2] * Math.sin(y * gc[0] * 6.283 + gc[1]))) {
-  const u = y / H, Lb = Math.max(Math.min(.12, H * .1), (.55 + .45 * sstep(cb, cb + H * .12, y)) * H * .29 * crR * (1 + wv[2] * Math.sin(u * wv[0] * 6.283 + wv[1])) * (thin ? .7 : 1) * j(.55, 1.25) * (r() < .12 ? .55 : 1) * (1 - u) ** .95), nB = Math.round((3 + (r() * 4 | 0)) * br ** .5); a0 += j(.4, 1.2); const wd0 = (hash2(y * 9.1, R0 * 977) - .5) * .28; if (u > .2 && u < .8 && r() < .07) continue; /* a whorl lost to snow break or browsing */
-  for (let q = 0, az; q < nB; q++) (az = a0 + q * 6.283 / nB + j(-.6, .6), r() < (thin ? .4 : .08) || u < .6 && Math.cos(az - shA) > .5 && r() < .45) || limb(y, az, (-.12 + .75 * u ** 1.6) + j(-.22, .15) + wd0 + .35 * jv, Lb * j(.55, 1.15) * (u < .7 && r() < .1 ? -.5 : r() < .07 ? 1.3 : 1), u); /* now and then one long flagging bough */
+ for (let y = cb, a0 = r() * 6.283; y < Ht - Math.min(.45, H * (.15 + .15 * jv)); y += ((g => g < .14 ? j(.1, .22) : g < .17 ? j(.5, .9) : j(.24, .6))(r())) * (H / 16) ** .3 * j(.7, 1.3) * gs / br ** .6 * (1 + gc[2] * Math.sin(y * gc[0] * 6.283 + gc[1])) * (.65 + .8 * hash2(y * 23.1, R0 * 733))) { /* hash spacing: uneven gaps and now and then a doubled whorl, no extra r() draws */
+  const u = y / H, Lb = Math.max(Math.min(.12, H * .1), (.55 + .45 * sstep(cb, cb + H * .12, y)) * H * .29 * crR * (1 + wv[2] * Math.sin(u * wv[0] * 6.283 + wv[1])) * (thin ? .7 : 1) * j(.55, 1.25) * (r() < .12 ? .55 : 1) * (1 - u) ** .95), nB = Math.round((3 + (r() * 4 | 0)) * br ** .5); a0 += j(.4, 1.2); const wd0 = (hash2(y * 9.1, R0 * 977) - .5) * .28; if ((u > .2 && u < .8 && r() < .07) || hash2(y * 17.3, R0 * 613) < (thin ? .17 : .09)) continue; /* a whorl lost to snow break or browsing */
+  for (let q = 0, az; q < nB; q++) (az = a0 + q * 6.283 / nB + j(-.6, .6) + (hash2(y * 7.7 + q, R0 * 419) - .5) * 1.1, r() < (thin ? .4 : .08) || u < .6 && Math.cos(az - shA) > .5 && r() < .45) || limb(y, az, (-.12 + .75 * u ** 1.6) + j(-.22, .15) + wd0 + .35 * jv, Lb * j(.55, 1.15) * (u < .7 && r() < .1 ? -.5 : r() < .07 ? 1.3 : 1), u); /* now and then one long flagging bough */
   for (let q = r() * 4 * (1 - jv) | 0; q-- > 0;) limb(y + j(.08, .3), r() * 6.283, .2 * u + j(-.15, .1), Lb * j(.3, .65), u, false); // a few interwhorl shoots
  }
  if (brk) { if (wk === 3) for (let q = 2 + (r() * 3 | 0); q--;) { const a = r() * 6.283, o = tr(Ht) * .6, b = at(Ht - .15), p0 = add3(b, [Math.cos(a), 0, Math.sin(a)], o * j(.2, 1)), L = j(.35, 1.3) * Math.min(1, H / 12), d = nrm3(add3(Y, [Math.cos(a), 0, Math.sin(a)], j(-.15, .3))); BR.push({ pts: [p0, add3(p0, d, L * .5), add3(p0, d, L)], rr: [o * .5, o * .3, .003], lv: 1, dead: true, brk: true }); } /* splinters: long pale wood slivers standing out of the break */ else limb(Ht - .25, r() * 6.283, 1.2, H * .12, .9, false); }
@@ -403,7 +403,7 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0, sk, br
   // weathering "decals" in vertex colour: moss on the north/lower trunk and limb tops, lichen patches and spots, peeling bark (black scars on aspen), dark knots, grey dead wood, pale broken faces;
   // damp and darker near the ground; snow on up-facing bark and lodged in branch crotches
   const WE = cls >= 3 && twigs < 0, bc = base ? base.toArray() : [.45, .45, .45], mix = (x, y, f) => { for (let d = 0; d < 3; d++) x[d] += (y[d] - x[d]) * f; };
-  const WB = sp === 'Aspen' || sp === 'Birch', WC = Math.cos(WIND), WS = Math.sin(WIND), LI = [.62, .66, .55], SPOT = [.74, .76, .7], MOSS = [.27, .32, .16], KNOT = [.1, .09, .08], DEAD = sp === 'Pine' ? [.3, .28, .26] : [.52, .51, .49], WOOD = [.62, .55, .44], PEEL = WB ? [.12, .11, .1] : sp === 'Pine' ? [.55, .33, .22] : [.5, .4, .3];
+  const tw = WIND + (((Math.imul(seed + 5, 2654435761) >>> 0) / 4294967296) - .5) * .9, tsv = .5 + (((Math.imul(seed + 9, 2246822519) >>> 0) / 4294967296)), WCs = Math.cos(tw), WSs = Math.sin(tw), WB = sp === 'Aspen' || sp === 'Birch', WC = Math.cos(WIND), WS = Math.sin(WIND), LI = [.62, .66, .55], SPOT = [.74, .76, .7], MOSS = [.27, .32, .16], KNOT = [.1, .09, .08], DEAD = sp === 'Pine' ? [.3, .28, .26] : [.52, .51, .49], WOOD = [.62, .55, .44], PEEL = WB ? [.12, .11, .1] : sp === 'Pine' ? [.55, .33, .22] : [.5, .4, .3];
   for (let i = 0; i < P.count; i++) {
    const x = P.getX(i), y = P.getY(i), z = P.getZ(i), ny = n.getY(i), lv = A[i * 4], sb = A[i * 4 + 1], fl = A[i * 4 + 2], kn = A[i * 4 + 3], X = x / R0, Y = y / R0, Z = z / R0, col = bc.slice();
    if (!SCAN[sp]) mix(col, LI, sstep(.35, .75, ln(X / 3, Y / 6, Z / 3)) * .5);
@@ -423,7 +423,7 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0, sk, br
    if (fl % 2) mix(col, DEAD, .6); if (fl >= 2) mix(col, WOOD, .9);
    if (WE && !(fl >= 2)) { const pl = sstep(.5, .66, ln(X / 1.2 + 31, Y * 1.3, Z / 1.2 - 17)), cr = sstep(.07, 0, Math.abs(ln(X * 1.5 + 5, Y / 5, Z * 1.5 - 8))) * (lv ? .5 : 1); mix(col, [.46, .45, .44], .75); mix(col, [.6, .56, .5], pl * .6 * (1 - cr)); mix(col, [.16, .15, .14], Math.max(cr * .85, sstep(.62, .7, ln(X * 2 - 9, Y * 2.4, Z * 2 + 4)) * .5)); } // weathered silver-grey: peeling flakes of paler wood, dark checks and cracks along the grain
    if (sp === 'Pine') { const f = lv ? [.52, .5, .5] : [.6, .56, .55], ao = lv ? .45 + .55 * Math.min(1, (sb < 99 ? sb : 60) / 60) : 1 - .45 * sstep(.8, 2.2, y); for (let d = 0; d < 3; d++) col[d] *= f[d] * ao; if (lv) mix(col, [.42, .47, .36], sstep(.5, .75, ln(X * 3 + 7, Y * 3, Z * 3)) * .35); } // limbs darker and lichened; trunk and inner limbs shaded inside the crown (vertex AO, raster and path traced)
-   const dk = (.6 + .4 * sstep(0, 4, Y)) * (lv || !(HAB[sp] || sp === 'Pine') ? 1 : .5 + .5 * sstep(0, 2 + ln(X / 4, 7, Z / 4), y)), w = Math.min(1, ((lv <= 2 ? sstep(.6, .93, ny) * .9 : sstep(.15, .7, ny)) * j(.6, 1) + (sb < 6 ? Math.exp(-sb / 2.5) * sstep(-.1, .5, ny) * 1.4 : 0) + (lv ? 0 : sstep(.25, .8, n.getX(i) * WC + n.getZ(i) * WS) * sstep(BA[sp] ? .05 : -.2, BA[sp] ? .5 : .3, ln(X / 2, Y / 5, Z / 2)) * sstep(1, 6, Y) * (BA[sp] ? .4 : .9))) * snow * (sp === 'Pine' && lv ? .3 * sstep(-.3, .3, ln(X * 1.5 + 21, Y * 1.5, Z * 1.5)) : [1.2, 1, 1, .6, .45][lv])), ST = base ? 2.3 : 7; // vertex colour multiplies the scanned bark (~.4), so white needs > 1
+   const dk = (.6 + .4 * sstep(0, 4, Y)) * (lv || !(HAB[sp] || sp === 'Pine') ? 1 : .5 + .5 * sstep(0, 2 + ln(X / 4, 7, Z / 4), y)), w = Math.min(1, ((lv <= 2 ? sstep(.6, .93, ny) * .9 : sstep(.15, .7, ny)) * j(.6, 1) + (sb < 6 ? Math.exp(-sb / 2.5) * sstep(-.1, .5, ny) * 1.4 : 0) + (lv ? 0 : sstep(.25, .8, n.getX(i) * WCs + n.getZ(i) * WSs) * sstep(BA[sp] ? .05 : -.2, BA[sp] ? .5 : .3, ln(X / 2, Y / 5, Z / 2)) * sstep(1, 6, Y) * (BA[sp] ? .2 * tsv * (.2 + .8 * sstep(.3, .62, ln(X * 7 + 3, Y * 8, Z * 7))) * (.6 + .4 * sstep(.2, .7, ln(X * 19 - 5, Y * 21, Z * 19 + 8) * .5 + .5)) : .9))) * snow * (sp === 'Pine' && lv ? .3 * sstep(-.3, .3, ln(X * 1.5 + 21, Y * 1.5, Z * 1.5)) : [1.2, 1, 1, .6, .45][lv])), ST = base ? 2.3 : 7; // vertex colour multiplies the scanned bark (~.4), so white needs > 1
    for (let d = 0; d < 3; d++) { const cv = col[d] * dk / (base ? 1 : .45); c[i * 3 + d] = cv + (ST - cv) * w; }
   }
   b.setAttribute('color', new THREE.BufferAttribute(c, 3));
@@ -439,10 +439,10 @@ export function treeGeo(preset, seed, twigs, snow, base, hh = 0, cls = 0, sk, br
     const NQ = cLv <= 1 ? 7 : NA;
     const lift = .012 + .5 * (BA[sp] ?? .018); // crest height needed to clear the bark relief
     for (let k = 0; k <= nk; k += nk > 10 && sp !== 'Pine' ? 2 : 1) { // long limbs: every other ring is plenty for a soft ridge
-     const a = nrm3(add3(C[Math.min(k + 1, nk)], C[Math.max(k - 1, 0)], -1)), up = add3([0, 1, 0], a, -a[1]), ul = Math.hypot(...up), m = sstep(.75, .22, Math.abs(a[1])) * sstep(0, 3, k) * sstep(nk, nk - 4, k) * sstep(-.75, -.3, ln(C[k][0] * 1.3 + 7, C[k][1] * 1.3, C[k][2] * 1.3 - 5)); // tapered runs, wind-cleared gaps
+     const a = nrm3(add3(C[Math.min(k + 1, nk)], C[Math.max(k - 1, 0)], -1)), up = add3([0, 1, 0], a, -a[1]), ul = Math.hypot(...up), m = sstep(.75, .22, Math.abs(a[1])) * sstep(0, 3, k) * sstep(nk, nk - 4, k) * sstep(-.75, -.3, ln(C[k][0] * 1.3 + 7, C[k][1] * 1.3, C[k][2] * 1.3 - 5)) * (.25 + .75 * sstep(-.5, -.05, ln(C[k][0] * 6 + 11, C[k][1] * 6, C[k][2] * 6 - 3))); // tapered runs, wind-cleared gaps, broken into clumps by a finer noise
      if (ul < .05 || m <= 0) { row0 = -1; continue; }
-     const u = up.map(x => x / ul), sd = cross3(a, u), th = Math.min(T[k] < .03 ? .055 : .16, T[k] * 1.6, snow * (.05 + 1.1 * T[k]) * (.55 + .9 * (ln(C[k][0] * 3, C[k][1] * 3, C[k][2] * 3) * .5 + .5)) * m), g = SV.length / 3;
-     for (let q = 0; q < NQ; q++) { const ph = (q / (NQ - 1) * 2 - 1) * 1.1, d = add3(u.map(x => x * Math.cos(ph)), sd, Math.sin(ph)), rr = T[k] * .99 - .004 + (th + lift * sstep(.004, .03, th)) * Math.max(0, Math.cos(ph * 1.4)) ** .7; SV.push(...add3(C[k], d, rr)); } // edges sink into the bark: no lip, the cover thins out into the furrows
+     const u = up.map(x => x / ul), sd = cross3(a, u), off = .5 * ln(C[k][0] * 4 - 6, C[k][1] * 4, C[k][2] * 4 + 2), wid = .7 + .5 * (ln(C[k][0] * 2.2 + 4, C[k][1] * 2.2, C[k][2] * 2.2) * .5 + .5), th = Math.min(T[k] < .03 ? .055 : .16, T[k] * 1.6, snow * (.05 + 1.1 * T[k]) * (.55 + .9 * (ln(C[k][0] * 3, C[k][1] * 3, C[k][2] * 3) * .5 + .5)) * m), g = SV.length / 3;
+     for (let q = 0; q < NQ; q++) { const ph = (q / (NQ - 1) * 2 - 1) * 1.1 * wid + off, d = add3(u.map(x => x * Math.cos(ph)), sd, Math.sin(ph)), rr = T[k] * .99 - .004 + (th + lift * sstep(.004, .03, th)) * Math.max(0, Math.cos(ph * 1.4)) ** .7; SV.push(...add3(C[k], d, rr)); } // edges sink into the bark: no lip, the cover thins out into the furrows
      if (row0 >= 0) for (let q = 0; q < NQ - 1; q++) SI.push(row0 + q, row0 + q + 1, g + q, row0 + q + 1, g + q + 1, g + q);
      row0 = g;
     }
@@ -509,11 +509,12 @@ let DLT; export const dryLeafTex = () => DLT ??= (() => { // 2x2 atlas of curled
 const BP = { Pine: { f: 2.4, sh: 3, lo: .15, hi: .88, c0: [58, 50, 44], c1: [122, 108, 96] }, Oak: { f: 1, sh: 0, lo: .22, hi: .9, c0: [46, 40, 36], c1: [104, 92, 82] }, Ash: { f: 1.35, sh: 2, lo: .15, hi: .88, c0: [52, 48, 44], c1: [118, 111, 102] } };
 const BW = 512;
 const BH = 1536;
-const OCT = [[.55, .3, 1], [1.2, .55, .55], [2.6, 1, .3], [5.5, 2, .16]];
+// octave: [rings around, rings along the 3-girth tile, weight]. Along = 1.2x around, so a feature is only ~2.5x longer than wide in the world (the old 5-8x streaked it); the last octave is ~2 cm plates on a 2 m girth
+const OCT = [[.55, .66, 1], [1.2, 1.5, .55], [2.6, 3.2, .3], [5.5, 6.6, .16], [11, 13, .1]];
 let BNZ;
-const barkNoise = () => BNZ ??= [11, 23, 37, 51, 67].map(s => createNoise4D(mul(s)));
+const barkNoise = () => BNZ ??= [11, 23, 37, 51, 67, 83].map(s => createNoise4D(mul(s)));
 // barkH: bark height 0 (furrow floor) .. 1 (ridge top); u around, v along (both period 1); no = octaves (the geometry takes 2, the texture all 4)
-const barkH = (sp, u, v, no = 4) => {
+const barkH = (sp, u, v, no = 5) => {
  const q = BP[sp];
  const n = barkNoise();
  const TP = 6.283185;
@@ -526,7 +527,7 @@ const barkH = (sp, u, v, no = 4) => {
  for (let o = 0; o < no; o++) {
   const [ru, rv, w] = OCT[o];
   const rr = ru * q.f;
-  const e = 1 - Math.abs(n[o](Math.cos(wa) * rr, Math.sin(wa) * rr, Math.cos(wb) * rv, Math.sin(wb) * rv));
+  const e = 1 - Math.abs(n[o < 4 ? o : 5](Math.cos(wa) * rr, Math.sin(wa) * rr, Math.cos(wb) * rv, Math.sin(wb) * rv));
   s += w * e ** 3;
   t += w;
  }
