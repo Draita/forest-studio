@@ -462,7 +462,7 @@ const sssMat = m => ((m.userData.sss = SSS), (m.emissiveNode = sssN), m);
 sssMat(snowMat);
 snowMat.clone = function () {
  const c = sssMat(THREE.MeshPhysicalMaterial.prototype.clone.call(this));
- if (c.normalMap === groundN) c.normalMap = snowN; // clones (rocks, props) keep the 3 m tile their uv expects; only the terrain takes the big ground bake
+ if (c.normalMap === groundN) c.normalMap = snowN; // clones (rocks, props) keep the 12 m tile their uv expects; only the terrain takes the big ground bake
  return c;
 }; // every snow clone (rocks, wells, props, skirt) keeps the look
 let groundN = null;

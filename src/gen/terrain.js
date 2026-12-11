@@ -467,53 +467,215 @@ export const GT = {
 };
 
 // ---------- ground snow normal: one large non-repeating bake ----------
-// The tracer reads only standard maps, so the blend is baked once into a single tile instead of living in a shader. The tile covers GT_TILE m (4.4 mm/texel) and mixes the procedural snow
-// normal (3 m tile, the ripple field) with three CC0 scans (Poly Haven snow_field_aerial, snow_03, snow_02) at unrelated scales (11 m, 3.7 m, 1.4 m across one scan). Each scan layer is cut into
+// The tracer reads only standard maps, so the blend is baked once into a single tile instead of living in a shader. The tile covers GT_TILE m (5.9 mm/texel) and mixes the procedural snow
+// normal (12 m tile, the ripple field) with three CC0 scans (Poly Haven snow_field_aerial, snow_03, snow_02) at unrelated scales (11 m, 3.7 m, 1.4 m across one scan). Each scan layer is cut into
 // hashed cells; every cell gets its own rotation and offset, and neighbouring cells cross-fade with variance-preserving weights, so no scan tile shows twice in a row. Low-frequency masks decide
 // where each layer is felt (wind-scoured vs drifted zones). Everything wraps on the tile. Slopes are blended (UDN style) and re-normalised. Cell blending after Deliot and Heitz 2019 and
-// Mikkelsen 2022 (hex-tiling), simplified.
-export const GT_TILE = 18;
-const hz = (a, b, c, s) => {
-  let h = Math.imul(a + 374761393, 668265263) ^ Math.imul(b + 1274126177, 2246822519) ^ Math.imul(c + 97, 3266489917) ^ Math.imul(s + 31, 40503);
-  h = Math.imul(h ^ (h >>> 15), 2246822519);
-  h = Math.imul(h ^ (h >>> 13), 3266489917);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-};
-// periodic value noise, n cells per tile, smooth, 0..1
-const pnz = (x, y, n, s) => {
-  x *= n;
-  y *= n;
-  const i = Math.floor(x),
-    j = Math.floor(y),
-    fx = x - i,
-    fy = y - j,
-    u = fx * fx * (3 - 2 * fx),
-    v = fy * fy * (3 - 2 * fy),
-    g = (a, b) => hz(((a % n) + n) % n, ((b % n) + n) % n, n, s);
-  return lerp(lerp(g(i, j), g(i + 1, j), u), lerp(g(i, j + 1), g(i + 1, j + 1), u), v);
-};
-// normal-map pixels -> slopes (nx/nz, -ny/nz) per texel in image-row coordinates, box-filtered by f
-const slopesOf = (d, W, f) => {
-  const M = W / f,
-    o = new Float32Array(M * M * 2);
-  for (let j = 0; j < M; j++)
-    for (let i = 0; i < M; i++) {
-      let a = 0,
-        b = 0;
-      for (let v = 0; v < f; v++)
-        for (let u = 0; u < f; u++) {
-          const q = ((j * f + v) * W + i * f + u) * 4,
-            z = Math.max(0.2, (d[q + 2] / 255) * 2 - 1);
-          a += ((d[q] / 255) * 2 - 1) / z;
-          b -= ((d[q + 1] / 255) * 2 - 1) / z;
+// Mikkelsen 2022 (hex-tiling), simplified. The pixel work runs in a few Blob workers (the function below is stringified, so it must stay self-contained).
+export const GT_TILE = 24;
+function gnWorker() {
+  const lerp = (a, b, t) => a + (b - a) * t,
+    sstep = (a, b, x) => {
+      const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+      return t * t * (3 - 2 * t);
+    },
+    hz = (a, b, c, s) => {
+      let h = Math.imul(a + 374761393, 668265263) ^ Math.imul(b + 1274126177, 2246822519) ^ Math.imul(c + 97, 3266489917) ^ Math.imul(s + 31, 40503);
+      h = Math.imul(h ^ (h >>> 15), 2246822519);
+      h = Math.imul(h ^ (h >>> 13), 3266489917);
+      return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+    },
+    // periodic value noise, n cells per tile, smooth, 0..1
+    pnz = (x, y, n, s) => {
+      x *= n;
+      y *= n;
+      const i = Math.floor(x),
+        j = Math.floor(y),
+        fx = x - i,
+        fy = y - j,
+        u = fx * fx * (3 - 2 * fx),
+        v = fy * fy * (3 - 2 * fy),
+        g = (a, b) => hz(((a % n) + n) % n, ((b % n) + n) % n, n, s);
+      return lerp(lerp(g(i, j), g(i + 1, j), u), lerp(g(i, j + 1), g(i + 1, j + 1), u), v);
+    },
+    // normal-map pixels -> slopes (nx/nz, -ny/nz) per texel in image-row coordinates, box-filtered by f
+    slopesOf = (d, W, f) => {
+      const M = W / f,
+        o = new Float32Array(M * M * 2);
+      for (let j = 0; j < M; j++)
+        for (let i = 0; i < M; i++) {
+          let a = 0,
+            b = 0;
+          for (let v = 0; v < f; v++)
+            for (let u = 0; u < f; u++) {
+              const q = ((j * f + v) * W + i * f + u) * 4,
+                z = Math.max(0.2, (d[q + 2] / 255) * 2 - 1);
+              a += ((d[q] / 255) * 2 - 1) / z;
+              b -= ((d[q + 1] / 255) * 2 - 1) / z;
+            }
+          o[(j * M + i) * 2] = a / (f * f);
+          o[(j * M + i) * 2 + 1] = b / (f * f);
         }
-      o[(j * M + i) * 2] = a / (f * f);
-      o[(j * M + i) * 2 + 1] = b / (f * f);
-    }
-  let s = 0;
-  for (let k = 0; k < o.length; k++) s += o[k] * o[k];
-  return { a: o, M, rms: Math.sqrt((s / o.length) * 2) };
-};
+      let s = 0;
+      for (let k = 0; k < o.length; k++) s += o[k] * o[k];
+      return { a: o, M, rms: Math.sqrt((s / o.length) * 2) };
+    },
+    // bilinear wrapped fetch of slopes at (u, v), tile units
+    fetch2 = (S, u, v, o) => {
+      const M = S.M,
+        x = (u - Math.floor(u)) * M,
+        y = (v - Math.floor(v)) * M,
+        i = x | 0,
+        j = y | 0,
+        fx = x - i,
+        fy = y - j,
+        i1 = (i + 1) % M,
+        j1 = (j + 1) % M,
+        a = S.a,
+        p = (j * M + i) * 2,
+        q = (j * M + i1) * 2,
+        r = (j1 * M + i) * 2,
+        s = (j1 * M + i1) * 2,
+        w0 = (1 - fx) * (1 - fy),
+        w1 = fx * (1 - fy),
+        w2 = (1 - fx) * fy,
+        w3 = fx * fy;
+      o[0] = a[p] * w0 + a[q] * w1 + a[r] * w2 + a[s] * w3;
+      o[1] = a[p + 1] * w0 + a[q + 1] * w1 + a[r + 1] * w2 + a[s + 1] * w3;
+    };
+  onmessage = e => {
+    const { base: bd, BW, scans: sc0, seed, N, T, y0, y1 } = e.data,
+      texel = T / N,
+      scans = [{ d: bd, W: BW }, ...sc0],
+      base = slopesOf(bd, BW, 1),
+      cfg = [
+        { sc: 12, cell: 8, gain: 1, rot: 3.1, mk: 4 }, // the procedural tile itself, now cell-hashed (offset + any rotation) instead of tiled
+        { sc: 11, cell: 6, gain: 0.7, rot: 0.9, mk: 3 },
+        { sc: 3.7, cell: 3, gain: 0.8, rot: 1.1, mk: 5 },
+        { sc: 1.4, cell: 1.5, gain: 0.55, rot: 1.4, mk: 8 }
+      ],
+      L = cfg.map((c, k) => {
+        const { d, W } = scans[k],
+          r = texel / (c.sc / W); // scan texels per output texel: box-filter down to about one
+        c.S = slopesOf(d, W, r < 2 ? 1 : 2 ** Math.floor(Math.log2(r)));
+        c.n = Math.round(T / c.cell);
+        c.k = k;
+        c.h = new Float32Array(c.n * c.n * 3);
+        c.cs = new Float32Array(c.n * c.n);
+        c.sn = new Float32Array(c.n * c.n);
+        for (let j = 0; j < c.n; j++)
+          for (let i = 0; i < c.n; i++) {
+            const q = j * c.n + i,
+              o = q * 3;
+            c.h[o] = (hz(i, j, 1, seed + k * 17) - 0.5) * 2 * c.rot;
+            c.h[o + 1] = hz(i, j, 2, seed + k * 17);
+            c.h[o + 2] = hz(i, j, 3, seed + k * 17);
+            c.cs[q] = Math.cos(c.h[o]);
+            c.sn[q] = Math.sin(c.h[o]);
+          }
+        return c;
+      }),
+      out = new Uint8ClampedArray((y1 - y0) * N * 4),
+      tmp = [0, 0],
+      bn = base.rms,
+      MG = 256,
+      MK = new Float32Array(MG * MG * 4); // low-frequency masks on a coarse wrapped grid: base gain, then one amplitude per scan layer
+    for (let j = 0; j < MG; j++)
+      for (let i = 0; i < MG; i++) {
+        const ux = i / MG,
+          uy = j / MG,
+          // scoured (strong relief) vs drifted (smooth) zones, ~9 m and ~3.6 m
+          sco = 0.65 + 0.8 * sstep(0.3, 0.7, pnz(ux, uy, 2, seed + 91) * 0.65 + pnz(ux, uy, 5, seed + 92) * 0.35),
+          o = (j * MG + i) * 4;
+        for (const l of L) MK[o + l.k] = l.gain * bn * (0.15 + 1.1 * sstep(0.25, 0.75, pnz(ux, uy, l.mk, seed + 100 + l.k))) * sco;
+      }
+    const mk = (ux, uy, c) => {
+      const x = ux * MG,
+        y = uy * MG,
+        i = x | 0,
+        j = y | 0,
+        fx = x - i,
+        fy = y - j,
+        i1 = (i + 1) % MG,
+        j1 = (j + 1) % MG;
+      return (MK[(j * MG + i) * 4 + c] * (1 - fx) + MK[(j * MG + i1) * 4 + c] * fx) * (1 - fy) + (MK[(j1 * MG + i) * 4 + c] * (1 - fx) + MK[(j1 * MG + i1) * 4 + c] * fx) * fy;
+    };
+    // one hashed-cell layer at world pos (wx, wy), added into acc; the base tile runs at full res, the three smooth scan layers on a half-res grid (interpolated below)
+    const acc = [0, 0],
+      lay = (l, wx, wy, ux, uy) => {
+        const n = l.n,
+          cx = wx / l.cell - 0.5,
+          cy = wy / l.cell - 0.5,
+          i0 = Math.floor(cx),
+          j0 = Math.floor(cy);
+        // cross-fade only in the middle band between cell centres, so most texels read one cell
+        let fx = Math.min(1, Math.max(0, (cx - i0 - 0.35) / 0.3)),
+          fy = Math.min(1, Math.max(0, (cy - j0 - 0.35) / 0.3)),
+          ax = 0,
+          ay = 0,
+          ws = 0;
+        fx = fx * fx * (3 - 2 * fx);
+        fy = fy * fy * (3 - 2 * fy);
+        for (let k = 0; k < 4; k++) {
+          const di = k & 1,
+            dj = k >> 1,
+            w = (di ? fx : 1 - fx) * (dj ? fy : 1 - fy);
+          if (w < 1e-4) continue;
+          const c = ((((j0 + dj) % n) + n) % n) * n + ((((i0 + di) % n) + n) % n),
+            o = c * 3,
+            co = l.cs[c],
+            si = l.sn[c];
+          // coordinates relative to the cell centre (not world) so the pattern wraps seamlessly at the tile edge
+          const rx = wx - (i0 + di + 0.5) * l.cell,
+            ry = wy - (j0 + dj + 0.5) * l.cell;
+          fetch2(l.S, (co * rx - si * ry) / l.sc + l.h[o + 1], (si * rx + co * ry) / l.sc + l.h[o + 2], tmp);
+          ax += w * (co * tmp[0] + si * tmp[1]); // slope back to world frame: rotate by -th
+          ay += w * (-si * tmp[0] + co * tmp[1]);
+          ws += w * w;
+        }
+        const g = mk(ux, uy, l.k) / ((l.S.rms || 1) * Math.sqrt(ws || 1));
+        acc[0] += ax * g;
+        acc[1] += ay * g;
+      },
+      H = N / 2,
+      hy0 = y0 >> 1,
+      hy1 = (y1 >> 1) + 1,
+      D = new Float32Array((hy1 - hy0 + 1) * H * 2);
+    for (let hy = hy0; hy <= hy1; hy++)
+      for (let hx = 0; hx < H; hx++) {
+        acc[0] = acc[1] = 0;
+        for (let k = 1; k < L.length; k++) lay(L[k], hx * 2 * texel, hy * 2 * texel, hx / H, (hy % H) / H);
+        D[((hy - hy0) * H + hx) * 2] = acc[0];
+        D[((hy - hy0) * H + hx) * 2 + 1] = acc[1];
+      }
+    for (let y = y0; y < y1; y++)
+      for (let x = 0; x < N; x++) {
+        const wx = x * texel,
+          wy = y * texel,
+          hx = x >> 1,
+          hx1 = (hx + 1) % H,
+          fx = (x & 1) / 2,
+          hr = (y >> 1) - hy0,
+          fy = (y & 1) / 2,
+          p = (hr * H + hx) * 2,
+          q = (hr * H + hx1) * 2,
+          r = ((hr + 1) * H + hx) * 2,
+          s = ((hr + 1) * H + hx1) * 2;
+        acc[0] = (D[p] * (1 - fx) + D[q] * fx) * (1 - fy) + (D[r] * (1 - fx) + D[s] * fx) * fy;
+        acc[1] = (D[p + 1] * (1 - fx) + D[q + 1] * fx) * (1 - fy) + (D[r + 1] * (1 - fx) + D[s + 1] * fx) * fy;
+        lay(L[0], wx, wy, x / N, y / N);
+        const sx = acc[0],
+          sy = acc[1];
+        const z = 1 / Math.sqrt(1 + sx * sx + sy * sy),
+          o = ((y - y0) * N + x) * 4;
+        out[o] = (sx * z * 0.5 + 0.5) * 255;
+        out[o + 1] = (-sy * z * 0.5 + 0.5) * 255;
+        out[o + 2] = (z * 0.5 + 0.5) * 255;
+        out[o + 3] = 255;
+      }
+    postMessage({ y0, out }, [out.buffer]);
+  };
+}
 const imgData = src =>
   new Promise((ok, no) => {
     const im = new Image();
@@ -527,112 +689,29 @@ const imgData = src =>
     im.onerror = no;
     im.src = src;
   });
-// bilinear wrapped fetch of slopes at (u, v), tile units
-const fetch2 = (S, u, v, o) => {
-  const M = S.M,
-    x = (u - Math.floor(u)) * M,
-    y = (v - Math.floor(v)) * M,
-    i = x | 0,
-    j = y | 0,
-    fx = x - i,
-    fy = y - j,
-    i1 = (i + 1) % M,
-    j1 = (j + 1) % M,
-    a = S.a,
-    p = (j * M + i) * 2,
-    q = (j * M + i1) * 2,
-    r = (j1 * M + i) * 2,
-    s = (j1 * M + i1) * 2,
-    w0 = (1 - fx) * (1 - fy),
-    w1 = fx * (1 - fy),
-    w2 = (1 - fx) * fy,
-    w3 = fx * fy;
-  o[0] = a[p] * w0 + a[q] * w1 + a[r] * w2 + a[s] * w3;
-  o[1] = a[p + 1] * w0 + a[q + 1] * w1 + a[r + 1] * w2 + a[s + 1] * w3;
-};
-// TH: three namespace; baseCanvas: the procedural snow normal canvas (3 m tile); urls: [aerial, snow_03, snow_02]. Resolves with a CanvasTexture; repeat it 900 / GT_TILE times over the terrain uv.
+// TH: three namespace; baseCanvas: the procedural snow normal canvas (12 m tile); urls: [aerial, snow_03, snow_02]. Resolves with a CanvasTexture; repeat it 900 / GT_TILE times over the terrain uv.
 export async function bakeGroundNormal(TH, baseCanvas, urls, seed = 7, N = 4096) {
   const BW = baseCanvas.width,
-    base = slopesOf(baseCanvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, BW, BW).data, BW, 2),
-    imgs = await Promise.all(urls.map(imgData)),
-    texel = GT_TILE / N,
-    cfg = [
-      { sc: 11, cell: 6, gain: 0.7, rot: 0.9, mk: 3 },
-      { sc: 3.7, cell: 3, gain: 0.8, rot: 1.1, mk: 5 },
-      { sc: 1.4, cell: 1.5, gain: 0.55, rot: 1.4, mk: 8 }
-    ],
-    L = cfg.map((c, k) => {
-      const { d, W } = imgs[k],
-        r = texel / (c.sc / W); // scan texels per output texel: box-filter down to about one
-      c.S = slopesOf(d, W, r < 2 ? 1 : 2 ** Math.floor(Math.log2(r)));
-      c.n = Math.round(GT_TILE / c.cell);
-      c.k = k;
-      c.h = new Float32Array(c.n * c.n * 3);
-      for (let j = 0; j < c.n; j++)
-        for (let i = 0; i < c.n; i++) {
-          const o = (j * c.n + i) * 3;
-          c.h[o] = (hz(i, j, 1, seed + k * 17) - 0.5) * 2 * c.rot;
-          c.h[o + 1] = hz(i, j, 2, seed + k * 17);
-          c.h[o + 2] = hz(i, j, 3, seed + k * 17);
-        }
-      return c;
-    }),
-    out = new Uint8ClampedArray(N * N * 4),
-    tmp = [0, 0],
-    bn = base.rms;
-  for (let y0 = 0; y0 < N; y0 += 64) {
-    for (let y = y0; y < Math.min(N, y0 + 64); y++)
-      for (let x = 0; x < N; x++) {
-        const wx = x * texel,
-          wy = y * texel,
-          ux = x / N,
-          uy = y / N;
-        fetch2(base, wx / 3, wy / 3, tmp);
-        // scoured (strong relief) vs drifted (smooth) zones, ~9 m and ~3.6 m
-        const sco = 0.65 + 0.8 * sstep(0.3, 0.7, pnz(ux, uy, 2, seed + 91) * 0.65 + pnz(ux, uy, 5, seed + 92) * 0.35),
-          bm = (0.8 + 0.4 * pnz(ux, uy, 4, seed + 93)) * sco;
-        let sx = tmp[0] * bm,
-          sy = tmp[1] * bm;
-        for (const l of L) {
-          const n = l.n,
-            cx = wx / l.cell - 0.5,
-            cy = wy / l.cell - 0.5,
-            i0 = Math.floor(cx),
-            j0 = Math.floor(cy);
-          let fx = cx - i0,
-            fy = cy - j0,
-            ax = 0,
-            ay = 0,
-            ws = 0;
-          fx = fx * fx * (3 - 2 * fx);
-          fy = fy * fy * (3 - 2 * fy);
-          for (let k = 0; k < 4; k++) {
-            const di = k & 1,
-              dj = k >> 1,
-              w = (di ? fx : 1 - fx) * (dj ? fy : 1 - fy);
-            if (w < 1e-4) continue;
-            const o = ((((j0 + dj) % n) + n) % n * n + ((((i0 + di) % n) + n) % n)) * 3,
-              th = l.h[o],
-              co = Math.cos(th),
-              si = Math.sin(th);
-            fetch2(l.S, (co * wx - si * wy) / l.sc + l.h[o + 1], (si * wx + co * wy) / l.sc + l.h[o + 2], tmp);
-            ax += w * (co * tmp[0] + si * tmp[1]); // slope back to world frame: rotate by -th
-            ay += w * (-si * tmp[0] + co * tmp[1]);
-            ws += w * w;
-          }
-          const g = (l.gain * bn * (0.15 + 1.1 * sstep(0.25, 0.75, pnz(ux, uy, l.mk, seed + 100 + l.k))) * sco) / ((l.S.rms || 1) * Math.sqrt(ws || 1));
-          sx += ax * g;
-          sy += ay * g;
-        }
-        const z = 1 / Math.sqrt(1 + sx * sx + sy * sy),
-          o = (y * N + x) * 4;
-        out[o] = (sx * z * 0.5 + 0.5) * 255;
-        out[o + 1] = (-sy * z * 0.5 + 0.5) * 255;
-        out[o + 2] = (z * 0.5 + 0.5) * 255;
-        out[o + 3] = 255;
-      }
-    await new Promise(r => setTimeout(r)); // yield between row bands so the editor stays alive
-  }
+    base = baseCanvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, BW, BW).data,
+    scans = await Promise.all(urls.map(imgData)),
+    K = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1)),
+    blob = URL.createObjectURL(new Blob([`(${gnWorker})()`], { type: 'text/javascript' })),
+    out = new Uint8ClampedArray(N * N * 4);
+  await Promise.all(
+    Array.from({ length: K }, (_, k) => {
+      const w = new Worker(blob);
+      return new Promise((ok, no) => {
+        w.onmessage = e => {
+          out.set(e.data.out, e.data.y0 * N * 4);
+          w.terminate();
+          ok();
+        };
+        w.onerror = no;
+        w.postMessage({ base, BW, scans, seed, N, T: GT_TILE, y0: Math.round((k * N) / K), y1: Math.round(((k + 1) * N) / K) });
+      });
+    })
+  );
+  URL.revokeObjectURL(blob);
   const c = document.createElement('canvas');
   c.width = c.height = N;
   c.getContext('2d').putImageData(new ImageData(out, N, N), 0, 0);
