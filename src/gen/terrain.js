@@ -171,7 +171,7 @@ function rvRocks(s, rnd) {
 // its outer rim thin and glassy. Plain colour / roughness / normal maps (the tracer reads no nodes). Ripple layering after Infinigen's water (BSD-3); shelf ice after river photographs.
 function rvTex(THREE, n2, L, ae, rocks) {
  const W = 256,
-  Hh = Math.min(2048, Math.max(256, Math.ceil(L / 0.5))),
+  Hh = Math.min(4096, Math.max(256, Math.ceil(L / 0.2))),
   mk = () => Object.assign(document.createElement('canvas'), { width: W, height: Hh }),
   cvs3 = [mk(), mk(), mk()],
   [ic, ir, inn] = cvs3.map(c => c.getContext('2d').createImageData(W, Hh)),
@@ -233,9 +233,13 @@ function rvTex(THREE, n2, L, ae, rocks) {
     pb = (0.5 + 0.5 * n2(s * 15, x * 15)) * 14;
    const dk = 1 - 0.4 * dp,
     rr = 8 * rp * amp;
-   let R = (11 + rr) * dk + 15 * wk,
-    G = (19 + rr) * dk + 18 * wk,
-    B = (23 + rr) * dk + 20 * wk;
+   /* broad tonal drift (sky mirror patches, lighter shallows toward the bank), stretched along the current */
+   const tv = n2(s / 26 + 7, x / 1.8) * 0.6 + n2(s / 9 + 21, x / 0.7) * 0.4,
+    sky = (0.5 + 0.5 * tv) * (1 - 0.6 * dp),
+    fo = (1 - m) * (Math.exp(-(((bd - sw - 0.04) / 0.1) ** 2)) * sstep(-0.15, 0.3, n2(s * 4, x * 9)) * 0.9 + Math.min(1, wk * 1.3) * sstep(0.1, 0.45, n2(s * 5 + 9, x * 11)) * 0.6);
+   let R = (11 + rr + 7 * sky + 5 * tv) * dk + 15 * wk,
+    G = (19 + rr + 9 * sky + 5 * tv) * dk + 18 * wk,
+    B = (23 + rr + 13 * sky + 6 * tv) * dk + 20 * wk;
    R += (44 - R) * k;
    G += (46 - G) * k;
    B += (40 - B) * k;
@@ -248,6 +252,9 @@ function rvTex(THREE, n2, L, ae, rocks) {
     G += (sgc - G) * tr;
     B += (sb - B) * tr;
    }
+   R += (170 - R) * fo * 0.75;
+   G += (180 - G) * fo * 0.75;
+   B += (186 - B) * fo * 0.75;
    // shelf: blue-grey ice under snow, glassy rim
    R += (60 + ti - R) * m;
    G += (72 + ti - G) * m;
@@ -262,7 +269,7 @@ function rvTex(THREE, n2, L, ae, rocks) {
    ic.data[o + 1] = G;
    ic.data[o + 2] = B;
    ic.data[o + 3] = 255;
-   let ro = 0.045 + 0.05 * rif + 0.08 * wk + 0.03 * Math.abs(rp) * amp;
+   let ro = 0.045 + 0.05 * rif + 0.45 * fo + 0.08 * wk + 0.03 * Math.abs(rp) * amp;
    ro += (0.4 - ro) * stone * 0.6;
    ro = ro * (1 - m) + (0.85 * sn + 0.25 * (1 - sn)) * m;
    ro += (0.2 - ro) * rim * 0.6;
