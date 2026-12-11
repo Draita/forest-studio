@@ -13,7 +13,7 @@ import { Ht, snDepth } from '../terrainField.js';
 // around big spruces. Per 3 m cell seeded by its index (stable), within 60 m in front of the camera; deeper snow (base + drifts) sinks them to their tips. Instanced, editor LOD
 const PLC = new Map();
 let PLM, SPM, SPCM, SPSM;
-export function lifePlants(TR, ob, rho, amt, sn, R_) {
+export function lifePlants(TR, ob, rho, amt, sn, R_, inst) {
  const sk = Math.round(sn * 4) / 4,
   G =
    PLC.get(sk) ??
@@ -39,7 +39,7 @@ export function lifePlants(TR, ob, rho, amt, sn, R_) {
   e = new THREE.Euler(),
   T0 = S.terrain;
  const depth = (x, z) => snDepth(x, z, sn);
- for (let iz = Math.floor((c.z - R) / CS); iz <= (c.z + R) / CS; iz++)
+ if (!inst) for (let iz = Math.floor((c.z - R) / CS); iz <= (c.z + R) / CS; iz++)
   for (let ix = Math.floor((c.x - R) / CS); ix <= (c.x + R) / CS; ix++) {
    const dx = ix * CS - c.x,
     dz = iz * CS - c.z;
@@ -91,6 +91,21 @@ export function lifePlants(TR, ob, rho, amt, sn, R_) {
     M[k][vi].push(new THREE.Matrix4().compose(new THREE.Vector3(x, Ht(x, z) - sink, z), q, new THREE.Vector3().setScalar(sc)));
    }
   }
+ /* placement from the graph (sinks/foliage.js): inst[kind] = Points kept by the plant nodes (P, rot = yaw, scale, attrs variant / tiltX / tiltZ / u / density); only the camera cull and the ground reserve stay here */
+ if (inst)
+  inst.forEach((p, k) => {
+   const key = 'gfbs'[k];
+   for (let j = 0; j < p.n; j++) {
+    const x = p.P[3 * j],
+     z = p.P[3 * j + 2],
+     dx = x - c.x,
+     dz = z - c.z;
+    if (dx * dx + dz * dz > R * R || dx * fw.x + dz * fw.z < -8) continue;
+    if (p.attrs.u[j] > p.attrs.density[j] * R_.dens('plant', x, z) || !R_.put(x, z, k === 0 ? 0.2 : k === 1 ? 0.3 : 0.45)) continue;
+    q.setFromEuler(e.set(p.attrs.tiltX[j], p.rot[j], p.attrs.tiltZ[j]));
+    M[key][Math.min(p.attrs.variant[j], G[key].length - 1)].push(new THREE.Matrix4().compose(new THREE.Vector3(x, p.P[3 * j + 1], z), q, new THREE.Vector3().setScalar(p.scale[j])));
+   }
+  });
  PLM ??= new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide });
  SPM ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
  const out = new THREE.Group();
@@ -114,5 +129,5 @@ export default {
    f.add(n, 'plantAmt', ...LIM.nature.plantAmt, 0.05).name('  Density');
   }
  },
- life: ({ a, st }) => st && a.pl && lifePlants(st.TR, st.ob, st.rho, a.pl, st.s, st.R_)
+ life: ({ a, st, inst }) => st && a.pl && lifePlants(st.TR, st.ob, st.rho, a.pl, st.s, st.R_, inst || undefined)
 };

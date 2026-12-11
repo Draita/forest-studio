@@ -7,7 +7,7 @@ import { defineNode, num, int, enumOf } from '../../core/define.js';
 import { T, makePoints } from '../../core/types.js';
 import { asFn } from '../../lib/heightField.js';
 import { isUnset } from '../../lib/fields.js';
-import { forest, forestTerrain, FOREST_OPT, SHAPES, SPECIES } from '../../../gen/forest.js';
+import { forest, forestTerrain, FOREST_OPT, SHAPES, SPECIES, SP } from '../../../gen/forest.js';
 
 /* distance (m) from a point to the river's water edge (negative on the water), 99 beyond ~16 m; river = the Curves of terrain.riverCarve */
 export const riverEnv = river => {
@@ -62,6 +62,33 @@ export const layerPoints = (o, H) => {
  return q;
 };
 
+/* every tree of every layer as one Points set for the plants density: attrs r (crown radius), h (height), con (1 conifer). Estimated from the species table (crown = 0.17 h conifer, 0.26 h broadleaf):
+   the editor's sink replaces it by the measured crowns of the grown trees (main.js userData.W). */
+export const standPoints = layers => {
+ const n = layers.reduce((s, L) => s + L.points.n, 0);
+ const q = makePoints(n);
+ const r = new Float32Array(n);
+ const h = new Float32Array(n);
+ const con = new Float32Array(n);
+ let j = 0;
+ for (const L of layers) {
+  const sp = SP[L.species] ?? SP.spruce;
+  const c = L.species === 'spruce' || !L.species ? 1 : 0;
+  for (let k = 0; k < L.points.n; k++, j++) {
+   q.P[3 * j] = L.points.P[3 * k];
+   q.P[3 * j + 1] = L.points.P[3 * k + 1];
+   q.P[3 * j + 2] = L.points.P[3 * k + 2];
+   q.id[j] = j;
+   q.scale[j] = L.points.scale[k];
+   h[j] = sp.h * L.points.scale[k];
+   r[j] = h[j] * (c ? 0.17 : 0.26);
+   con[j] = c;
+  }
+ }
+ Object.assign(q.attrs, { r, h, con });
+ return q;
+};
+
 export default defineNode({
  id: 'forest.generate',
  title: 'Forest',
@@ -89,7 +116,7 @@ export default defineNode({
   wBirch: int(0, { min: 0, max: 100 }),
   wAlder: int(0, { min: 0, max: 100 })
  },
- outputs: { scene: T.Any, terrain: T.Any, layers: T.Any },
+ outputs: { scene: T.Any, terrain: T.Any, layers: T.Any, stands: T.Points },
  run(i) {
   const o = { area: i.area, trees: i.trees, shape: i.shape, water: i.water, mix: i.mix, snow: i.snow, clearings: i.clearings, riverW: i.riverW, frozen: i.frozen, weather: i.weather, sun: i.sun };
   if (i.mix === 'custom') o.weights = Object.fromEntries(SPECIES.map(k => [k, i['w' + k[0].toUpperCase() + k.slice(1)]]));
@@ -101,6 +128,6 @@ export default defineNode({
     const p = q[1];
     return { name: p.name, preset: p.preset, species: SPECIES.find(k => p.name.toLowerCase().startsWith(k)) ?? '', seed: p.seed, snow: p.snow, well: p.well, leaves: p.leaves, width: p.width, depth: p.depth, pos: q[2].slice(), rot: q[3], points: layerPoints(q, H) };
    });
-  return { scene, terrain: forestTerrain(i.seed, o), layers };
+  return { scene, terrain: forestTerrain(i.seed, o), layers, stands: standPoints(layers) };
  }
 });

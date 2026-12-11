@@ -169,6 +169,26 @@ export function buildWorld(oldS = {}, opts = {}) {
  expose('weather', ['blow', 'drift', 'gust']);
  expose('frost', ['rime']);
  if (opts.forest) for (const f of ['floor', 'tracks', 'wells', 'plants']) link('forest', 'scene', f, 'stands');
+ /* ground plants as generic nodes: candidates -> fit (density, water, trunks, snow) -> keep filter -> one kind filter + Instance on Points per plant asset; the sink instances what comes out */
+ if (opts.fine && opts.forest) {
+  node('plantPts', 'foliage.plantPoints', { seed: terrain.seed | 0 }, 1040, 1500);
+  node('plantFit', 'foliage.plantFit', { lake: !!terrain.lake, snow: 0.5, amount: nat.plants ? nat.amount * nat.plantAmt : 0 }, 1300, 1500);
+  node('plantKeep', 'scatter.filter', { mode: 'attr', attr: 'keep', min: 0.5, max: 1 }, 1560, 1500);
+  link('paint', 'height', 'plantPts', 'height');
+  link('plantPts', 'points', 'plantFit', 'points');
+  link('forest', 'stands', 'plantFit', 'stands');
+  link('paint', 'height', 'plantFit', 'height');
+  link('paint', 'mask', 'plantFit', 'mask');
+  link('plantFit', 'points', 'plantKeep', 'points');
+  [['grass', 'foliage.grass', 6], ['fern', 'foliage.fern', 4], ['bramble', 'foliage.bramble', 3], ['spruce', 'foliage.spruce', 3]].forEach(([k, type, nv], j) => {
+   node(k + 'Asset', type, {}, 1300, 1620 + 120 * j);
+   node(k + 'Kind', 'scatter.filter', { mode: 'attr', attr: 'kind', min: j, max: j }, 1560, 1620 + 120 * j);
+   node(k + 'Inst', 'scatter.instanceOnPoints', { scaleMin: 1, scaleMax: 1, variants: nv }, 1820, 1620 + 120 * j);
+   link('plantKeep', 'points', k + 'Kind', 'points');
+   link(k + 'Kind', 'points', k + 'Inst', 'points');
+   link(k + 'Asset', 'asset', k + 'Inst', 'asset');
+  });
+ }
 
  node('life', opts.fine ? 'foliage.life' : 'legacy.life', pickKeys(nat, ['amount', 'reroll']), 1040, 1000);
  expose('life', ['amount', 'reroll']);

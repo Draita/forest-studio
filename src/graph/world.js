@@ -26,7 +26,7 @@ import * as atmosphereSink from './sinks/atmosphere.js';
 import * as skySink from './sinks/sky.js';
 
 /* nodes migrate.js owns and may remove again (the forest generator, the template tree, one node per tree layer) */
-const OWNED = /^(forest|tree|layer\d+(\..+)?)$/;
+const OWNED = /^(forest|tree|layer\d+(\..+)?|plant(Pts|Fit|Keep)|(grass|fern|bramble|spruce)(Asset|Kind|Inst))$/;
 const LAYER = /^layer\d+(\.|$)/;
 const SUN = { sunElev: 'elev', sunAzim: 'azim', sunIntensity: 'intensity', sunColor: 'color' };
 

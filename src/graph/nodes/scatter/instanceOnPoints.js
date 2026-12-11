@@ -37,6 +37,8 @@ export default defineNode({
    o.scale[k] *= lo + (hi - lo) * ctx.rng();
    variant[k] = Math.min(v - 1, Math.floor(ctx.rng() * v));
   }
+  /* points that already carry a model choice (attrs.variant, e.g. from foliage.plantPoints) keep it */
+  if (i.points.attrs.variant) for (let k = 0; k < n; k++) variant[k] = Math.min(v - 1, i.points.attrs.variant[k]);
   o.attrs.asset = new Uint8Array(n);
   o.attrs.variant = variant;
   return { points: o, asset: JSON.parse(JSON.stringify(i.asset)) };

@@ -21,7 +21,7 @@ export default defineNode({
   points: T.Points,
   field: T.Field,
   mode: enumOf(['field', 'chance', 'attr', 'dart', 'box'], 'field'),
-  attr: enumOf(['scale', 'rho', 'mat', 'species', 'curve', 't', 'radius', 'density', 'vet'], 'scale'),
+  attr: enumOf(['scale', 'rho', 'mat', 'species', 'curve', 't', 'radius', 'density', 'vet', 'keep', 'kind'], 'scale'),
   min: num(0.5, { min: -100, max: 1000 }),
   max: num(1e6, { min: -100, max: 1e6 }),
   spacing: num(2, { min: 0, max: 30, unit: 'm' }),
