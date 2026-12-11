@@ -14,7 +14,7 @@
   },
   {
    "id": "floor",
-   "type": "legacy.floor",
+   "type": "ground.floor",
    "v": 1,
    "params": {
     "floor": true
@@ -72,7 +72,7 @@
   },
   {
    "id": "frost",
-   "type": "legacy.frost",
+   "type": "ground.frost",
    "v": 1,
    "params": {
     "rime": 0.5
@@ -285,7 +285,7 @@
   },
   {
    "id": "tracks",
-   "type": "legacy.tracks",
+   "type": "ground.trackPlan",
    "v": 1,
    "params": {
     "tracks": true,
@@ -338,7 +338,7 @@
   },
   {
    "id": "wells",
-   "type": "legacy.wells",
+   "type": "ground.wellPlan",
    "v": 1,
    "params": {
     "under": true,
@@ -351,7 +351,7 @@
   },
   {
    "id": "windPlaster",
-   "type": "legacy.windPlaster",
+   "type": "ground.windPlaster",
    "v": 1,
    "params": {
     "wind": true,

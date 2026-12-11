@@ -60,7 +60,9 @@ export const windK = (wd, ri, fogOn, fogDensity, sn) => {
 };
 
 /* outputs (Map nodeId -> { socket: value }, the evaluator result.out) of every node of one type: [{ id, node, out }] */
-export const pick = (outputs, graph, type) => graph.nodes.filter(n => n.type === type && outputs.get(n.id)).map(n => ({ id: n.id, node: n, out: outputs.get(n.id) }));
+/* a legacy wrapper's fine replacement (migrate.js fine mode) counts as the same type for the sinks */
+const FINE = { 'legacy.windPlaster': 'ground.windPlaster' };
+export const pick = (outputs, graph, type) => graph.nodes.filter(n => (n.type === type || n.type === FINE[type]) && outputs.get(n.id)).map(n => ({ id: n.id, node: n, out: outputs.get(n.id) }));
 
 /* feature order of src/features.js buildLife: early ones first */
 export const LIFE_ORDER = ['floor', 'tracks', 'plants', 'weather', 'frost'];
