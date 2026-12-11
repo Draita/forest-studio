@@ -248,6 +248,15 @@ export function buildWorld(oldS = {}, opts = {}) {
  link('fog', 'fog', 'windPlaster', 'fog');
  if (fine) for (const f of ['floorPlace', 'trackQuads', 'frostPlace']) link('life', 'life', f, 'life');
  if (fine) link('fog', 'fog', 'frostPlace', 'fog');
+ /* output nodes (fine world): the wind state and the LOD setting the sinks read, and the scene that collects every domain; defaults change nothing */
+ if (fine) {
+  node('outWind', 'output.wind', {}, 520, 880);
+  node('outLod', 'output.lod', {}, 520, 1000);
+  node('outScene', 'output.scene', {}, 1560, 1000);
+  link('windField', 'wind', 'outWind', 'wind');
+  for (const [from, socket, to] of [['mesh', 'mesh', 'terrain'], ['shore', 'lake', 'water'], ['sun', 'env', 'sky'], ['fog', 'fog', 'atmosphere'], ['snowfall', 'snow', 'snow'], ['outWind', 'wind', 'wind'], ['windPlaster', 'plaster', 'ground'], ['life', 'life', 'foliage']]) link(from, socket, 'outScene', to);
+  if (!opts.objs) link('tree', 'layer', 'outScene', 'trees');
+ }
 
  return { version: GRAPH_VERSION, seed: terrain.seed | 0, nodes: nodes.sort((a, b) => (a.id < b.id ? -1 : 1)), links, groups, exposed };
 }

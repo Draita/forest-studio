@@ -38,7 +38,7 @@ for (const [name, S] of cases) {
  const g = G.loadGraph(buildWorld(S), registry);
  if (g.warnings.length) fail(`${name}: default graph warnings ${g.warnings.slice(0, 2)}`);
  for (const n of g.graph.nodes) if (n.type.startsWith('legacy.')) fail(`${name}: ${n.type} in the default graph`);
- const r = new Evaluator(g.graph, { reg: registry }).evaluate({ targets: ['fog', 'snowfall', 'weather', 'windField'] });
+ const r = new Evaluator(g.graph, { reg: registry }).evaluate({ targets: ['fog', 'snowfall', 'weather', 'windField', 'outWind', 'outScene', 'outLod'] });
  if (Object.keys(r.errors).length) {
   fail(`${name}: errors ${JSON.stringify(r.errors)}`);
   continue;
@@ -47,6 +47,9 @@ for (const [name, S] of cases) {
  eq(`${name}: snowfall`, r.out.get('snowfall').snow, run('legacy.snowfall', sn).snow);
  eq(`${name}: weather`, r.out.get('weather').feature, run('legacy.weather', { blow: sn.blow, drift: sn.drift, gust: sn.gust }).feature);
  const wf = r.out.get('windField').wind;
+ eq(`${name}: output.wind passes the wind through`, r.out.get('outWind').wind, wf);
+ eq(`${name}: output.lod is gen/lod.js LODK`, r.out.get('outLod').lod, { k: [1, 0.3, 0.08], err: 0.1, open: false });
+ eq(`${name}: output.scene collects the domains`, r.out.get('outScene').domains, ['terrain', 'water', 'sky', 'atmosphere', 'snow', 'trees', 'ground', 'foliage', 'wind']);
  const a = (w.dir * Math.PI) / 180;
  const d = WIND_DEFAULT();
  eq(`${name}: wind`, { ...wf }, { ...d, amp: w.strength, dir: [Math.cos(a), Math.sin(a)], ...(w.freq !== undefined && { freq: w.freq }), ...(w.gust !== undefined && { gust: w.gust }), ...(w.gustFreq !== undefined && { gustFreq: w.gustFreq }), ...(w.speed !== undefined && { scroll: w.speed }) });
