@@ -407,7 +407,17 @@ const bakeCloth = (m, img, meshes) => {
   // bright cloth (scarf / collar band) reads as a flat pale strip: pull it down and give it knit ribs plus a slow stripe
   const bright = sstep(120, 190, lum);
   const rib = 1 - bright * (0.3 + 0.16 * Math.sin(pos[k * 3 + 1] * 520) + 0.1 * Math.sin(pos[k * 3 + 1] * 90 + sd));
-  const val = (0.72 + 0.5 * f) * rib;
+  // fold AO baked into the albedo (creases dark, ridges lit), light-struck shoulders/hood, darker wet lower coat, vertical seam lines, snow clinging to the boots
+  const px3 = pos[k * 3] - cx;
+  const pz3 = pos[k * 3 + 2] - cz;
+  const ang = Math.atan2(pz3, px3);
+  const fa = Math.min(1.4, Math.max(-0.2, f));
+  const ao = 0.62 + 0.62 * fa + 0.5 * (fa - 0.5) * (fa - 0.5);
+  const lit = 1 + 0.32 * sstep(0.68, 0.9, yn) * (0.6 + 0.4 * cNoise(px3 * 30 / hy, pz3 * 30 / hy + sd));
+  const wet = 1 - 0.3 * sstep(0.3, 0.1, yn) * (0.5 + 0.5 * cNoise(ang * 9 + sd, yn * 14));
+  const seam = 1 - 0.22 * Math.exp(-Math.pow(Math.sin(ang * 2 + sd) * 7, 2)) * sstep(0.12, 0.3, yn) * sstep(0.88, 0.7, yn);
+  const dust = sstep(0.8, 0.97, yn) * sstep(0.58, 0.75, cNoise(px3 * 55 / hy, pz3 * 55 / hy));
+  const val = (0.72 + 0.5 * f) * rib * (ao / 0.9) * lit * wet * seam * (1 + 0.6 * dust);
   const dirt = sstep(0.4, 0, yn) * (0.45 + 0.55 * cNoise(pos[k * 3] * 14 / hy * 1.7, pos[k * 3 + 2] * 14 / hy * 1.7 + yn * 5)) * 0.45;
   const cr = (lum + (r - lum) * 0.88) * val;
   const cg = (lum + (g - lum) * 0.88) * val;
