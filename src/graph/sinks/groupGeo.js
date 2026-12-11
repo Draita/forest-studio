@@ -43,6 +43,8 @@ export function groupVariant(p, seed, hh, bc, host) {
   g.setAttribute('normal', take(geo.normal, 3));
   g.setAttribute('uv', take(geo.uv, 2));
   g.setAttribute('color', take(col, 3));
+  /* the Tree Output wind attributes ride along for sinks/windsway.js bakeTreeWind (lib/windbake.js bakeAttrs) */
+  g.userData.nodeWind = { pivot: take(geo.attrs.pivot, 3).array, level: take(geo.attrs.level, 1).array, stiffness: take(geo.attrs.stiffness, 1).array, phase: take(geo.attrs.phase, 1).array };
   if (m) g.setIndex(new THREE.BufferAttribute(Uint32Array.from(I, v => map[v]), 1));
   g.computeBoundingBox();
   g.computeBoundingSphere();

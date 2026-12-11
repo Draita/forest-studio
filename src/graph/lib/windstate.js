@@ -4,7 +4,8 @@
  */
 import { WIND_DEFAULT, windSig } from './windfn.js';
 
-let cur = WIND_DEFAULT();
+/* until a wind is set: the S.wind defaults (30 deg, strength 1), what the editor shows */
+let cur = { ...WIND_DEFAULT(), dir: [Math.cos(Math.PI / 6), Math.sin(Math.PI / 6)] };
 export const setWindNow = w => void (cur = { ...WIND_DEFAULT(), ...w });
 export const windNow = () => cur;
 export const windAt = (x, z, t) => windSig(cur, x, z, t);

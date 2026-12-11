@@ -3,6 +3,7 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { createNoise2D } from 'simplex-noise';
 import { mul, sstep } from '../lib/util.js';
 import { bld, propMake } from './props.js';
+import { registerGrassSway } from '../graph/sinks/windsway.js';
 
 // forest floor: fallen logs, stumps, moss, mushrooms, evergreen ferns, after Infinigen's tree-floor scatter (Princeton, BSD-3, https://github.com/princeton-vl/infinigen):
 // every scatter type gets a density from slope, crown cover (shade), distance to trunks, snow depth, hollows and a noise mask, and a spatial hash keeps the types apart.
@@ -123,6 +124,7 @@ const variants = snow => { const k = Math.round(snow * 4) / 4; let v = VC.get(k)
  VC.set(k, v); if (VC.size > 5) VC.delete(VC.keys().next().value); return v; };
 
 const FM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, side: THREE.DoubleSide });
+registerGrassSway(FM);
 const bas = (x, y, z) => new M4().makeBasis(x, y, z);
 
 // ctx: { R (floorRules), stands [{ W: [[x, z, crown, h]], con, sn, seed }], TR, amt { un, pl }, cam, ht, depth, sd, out (Group), wood (group key, variant G -> material), reach }

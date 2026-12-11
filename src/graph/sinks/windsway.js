@@ -12,7 +12,7 @@ import * as THREE from 'three/webgpu';
 import { Fn, uniform, float, vec3, attribute, sin, clamp, length, max, fract, dot, step, floor, smoothstep, atan, mod, select, positionGeometry, positionLocal } from 'three/tsl';
 import { SWAY, WIND_DEFAULT } from '../lib/windfn.js';
 import { setWindNow } from '../lib/windstate.js';
-import { bakeBark, bakeCards, packWind, PACK_STRIDE, WIND_ATTRS } from '../lib/windbake.js';
+import { bakeBark, bakeAttrs, bakeCards, packWind, PACK_STRIDE, WIND_ATTRS } from '../lib/windbake.js';
 
 const TAU = Math.PI * 2;
 export const windTime = uniform(0);
@@ -34,11 +34,15 @@ const U = {
  a0: uniform(0),
  a1: uniform(360)
 };
+let swayOn = false;
+const grassMats = new Set();
 /* w: a T.Wind value (atmosphere/windField output); sway: the setting, 0 = off */
 export function setWind(w0 = WIND_DEFAULT(), sway = 0) {
  const w = { ...WIND_DEFAULT(), ...w0 };
  setWindNow(w);
  U.sway.value = sway;
+ swayOn = sway > 0;
+ for (const m of grassMats) applyGrass(m);
  U.dx.value = w.dir[0];
  U.dz.value = w.dir[1];
  U.amp.value = w.amp;
@@ -98,6 +102,44 @@ export const swayNode = () =>
   return pl.add(vec3(U.dx.mul(m), 0, U.dz.mul(m)));
  })());
 
+/*
+ * Grass, ferns and the other low plant instances: the same analytic wind (windTime, scroll, gusts, shelter), the blade bends from its foot, so the displacement grows with the square of the height above the instance's
+ * base (positionGeometry.y). Registered materials get the node only while the sway setting is above 0, so a still wind (sway 0) leaves them exactly as they were.
+ * Tufts that sit ON a tree (needle and twig cards) are not here: they take their host branch's pivot record from windbake.js bakeCards, so they sway with the parent.
+ */
+let gnode;
+const grassNode = () =>
+ (gnode ??= Fn(() => {
+  const pl = positionLocal;
+  const h = max(positionGeometry.y, 0);
+  const tt = windTime.sub(pl.x.mul(U.dx).add(pl.z.mul(U.dz)).div(U.scroll));
+  const dx = pl.x.sub(U.cx);
+  const dz = pl.z.sub(U.cz);
+  const d = length(vec3(dx, 0, dz));
+  const ring = smoothstep(U.r0.sub(1), U.r0, d).mul(float(1).sub(smoothstep(U.r1, U.r1.add(1), d)));
+  const a = mod(atan(dz, dx).mul(180 / Math.PI).sub(U.a0).add(720), 360);
+  const span = U.a1.sub(U.a0);
+  const sector = select(span.greaterThan(359.9), float(1), smoothstep(0, 5, a).mul(float(1).sub(smoothstep(span.sub(5), span, a))));
+  const mk = U.amp.mul(float(1).sub(U.shelter.mul(ring).mul(sector)));
+  const ph = fract(sin(dot(vec3(pl.x.floor(), 0, pl.z.floor()), vec3(12.9898, 78.233, 37.719))).mul(43758.5453)).mul(TAU);
+  const m = h.mul(h).mul(0.4).mul(mk).mul(wave(tt.add(ph.mul(0.05)))).add(h.mul(0.02).mul(mk).mul(wave(tt.mul(SWAY.flutFm).add(ph)))).mul(U.sway);
+  return pl.add(vec3(U.dx.mul(m), 0, U.dz.mul(m)));
+ })());
+function applyGrass(mat) {
+ const want = swayOn ? grassNode() : null;
+ if (mat.positionNode !== want) {
+  mat.positionNode = want;
+  mat.needsUpdate = true;
+ }
+}
+/* a low-plant material (grass, fern clumps): follows the sway setting from now on */
+export function registerGrassSway(mat) {
+ if (!mat || grassMats.has(mat)) return mat;
+ grassMats.add(mat);
+ applyGrass(mat);
+ return mat;
+}
+
 /* sway on or off for a material (and its far twin): off restores the plain material */
 export function applySway(mat, on) {
  if (!mat) return;
@@ -120,7 +162,8 @@ export function bakeTreeWind(tree) {
  if (!tree?.b || baked.has(tree)) return 0;
  const t0 = performance.now();
  const b = tree.b;
- const bark = bakeBark({ position: b.attributes.position.array, index: b.index.array, wl: b.userData.wl, aux: tree.aux });
+ const nw = b.userData.nodeWind; /* a tree grown from nodes: bake from the Tree Output attributes, else from the geometry (wl / aux) */
+ const bark = nw ? bakeAttrs({ position: b.attributes.position.array, index: b.index.array, attrs: nw }) : bakeBark({ position: b.attributes.position.array, index: b.index.array, wl: b.userData.wl, aux: tree.aux });
  U.H.value = Math.max(bakedH, bark.H);
  bakedH = U.H.value;
  attach(b, bark.data);

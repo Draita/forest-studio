@@ -3,13 +3,14 @@
 // Wind: the prevailing WIND (trees.js; snow plasters on the +(cos, sin) side, so the air moves toward -(cos, sin)) turned by the snowfall "Wind angle", strength from snowfall.gust.
 import * as THREE from 'three/webgpu';
 import { mul, D2R } from '../lib/util.js';
+import { windNow } from '../graph/lib/windstate.js';
 
 let PLANE, PUFF, STREAK; // shared geometry / materials: clones of the flake material at low opacity
 /** Group of blown-snow veils (F.blow) and ground drift streamers (F.drift) near the camera, or null.
  * ctx = { objs (scene layers, trees carry userData.W = [[x, z, crown radius, height]]), Ht (rendered terrain height), flake (the flake material), cam (render camera), WIND } */
 export function buildWeather(F, { objs, Ht, flake, cam, WIND }) {
  if (!F.blow && !F.drift) return null;
- const ang = WIND + (F.wind ?? 0) * D2R, dx = -Math.cos(ang), dz = -Math.sin(ang), g = Math.min(1, Math.max(0, F.gust ?? .5)), r = mul(4177), G = new THREE.Group(); G.name = 'weather';
+ const wn = windNow(), ang = WIND + (F.wind ?? 0) * D2R + Math.atan2(wn.dir[1], wn.dir[0]) - 30 * D2R, dx = -Math.cos(ang), dz = -Math.sin(ang), g = Math.min(1, Math.max(0, (F.gust ?? .5) * wn.amp)), /* the world wind (atmosphere.windField) turns and scales it; 30 deg and 1 = today's */ r = mul(4177), G = new THREE.Group(); G.name = 'weather';
  cam.updateMatrixWorld(); const cp = cam.getWorldPosition(new THREE.Vector3()), cq = cam.getWorldQuaternion(new THREE.Quaternion()), cd = cam.getWorldDirection(new THREE.Vector3());
  PLANE ??= new THREE.PlaneGeometry(2, 2);
  PUFF ??= Object.assign(flake.clone(), { opacity: .2, emissiveIntensity: .5 }); STREAK ??= Object.assign(flake.clone(), { opacity: .3, emissiveIntensity: .5 });

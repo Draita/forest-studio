@@ -9,6 +9,7 @@ import { NAT, hashQ, wet, LIFE, lodInst, snowMat } from '../main.js';
 import { needleTex } from '../gen/trees.js';
 import { cardLOD } from '../gen/lod.js';
 import { Ht, snDepth } from '../terrainField.js';
+import { registerGrassSway } from '../graph/sinks/windsway.js';
 // plants poking through the snow, from a density map: dead grass with seed heads in the open, bent dead bracken and bramble stems at forest edges, half-buried young spruces
 // around big spruces. Per 3 m cell seeded by its index (stable), within 60 m in front of the camera; deeper snow (base + drifts) sinks them to their tips. Instanced, editor LOD
 const PLC = new Map();
@@ -92,6 +93,7 @@ export function lifePlants(TR, ob, rho, amt, sn, R_) {
    }
   }
  PLM ??= new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide });
+ registerGrassSway(PLM);
  SPM ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
  const out = new THREE.Group();
  out.name = 'plants';

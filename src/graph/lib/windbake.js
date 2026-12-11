@@ -277,6 +277,62 @@ export function bakeBark({ position: P, index, wl, aux }) {
  return { data, n, H, tubes, tube, grid, radius, P };
 }
 
+/*
+ * bakeAttrs({ position, index, attrs: { pivot, level, stiffness, phase } }) - the same record as bakeBark, from what tree.treeOutput writes per vertex:
+ * pivot = root of the vertex's curve, level (0 trunk, 1..4 limbs), stiffness 0 floppy .. 1 rigid (flex = 1 - stiffness), phase.
+ * A curve's parent is the nearest vertex of a lower level around its pivot; the chain of pivots / flex values is the parent's plus the curve's own slot (level - 1).
+ */
+export function bakeAttrs({ position: P, attrs }) {
+ const n = P.length / 3;
+ const lv = new Uint8Array(n);
+ for (let v = 0; v < n; v++) lv[v] = Math.min(4, Math.max(0, Math.round(attrs.level[v] || 0)));
+ let H = 0;
+ for (let v = 0; v < n; v++) H = Math.max(H, P[v * 3 + 1]);
+ /* a curve = vertices sharing level and pivot */
+ const ids = new Map();
+ const cur = new Int32Array(n);
+ const curves = [];
+ for (let v = 0; v < n; v++) {
+  const k = lv[v] + ':' + attrs.pivot[v * 3] + ',' + attrs.pivot[v * 3 + 1] + ',' + attrs.pivot[v * 3 + 2];
+  let c = ids.get(k);
+  if (c === undefined) {
+   c = curves.length;
+   ids.set(k, c);
+   curves.push({ level: lv[v], piv: [attrs.pivot[v * 3], attrs.pivot[v * 3 + 1], attrs.pivot[v * 3 + 2]], chain: null });
+  }
+  cur[v] = c;
+  curves[c].fs = (curves[c].fs || 0) + 1 - (attrs.stiffness[v] ?? 1);
+  curves[c].n = (curves[c].n || 0) + 1;
+ }
+ const grid = makeGrid(P, Array.from({ length: n }, (_, i) => i));
+ const empty = () => ({ piv: new Float32Array(12), fx: new Float32Array(4) });
+ for (const c of curves.map((_, i) => i).sort((a, b) => curves[a].level - curves[b].level)) {
+  const C = curves[c];
+  C.chain = empty();
+  if (C.level === 0) continue;
+  const ok = v => curves[cur[v]].chain && curves[cur[v]].level < C.level;
+  let pv = nearest(P, grid, ...C.piv, ok);
+  if (pv < 0) pv = nearest(P, grid, ...C.piv, ok, 12);
+  if (pv >= 0) {
+   C.chain.piv.set(curves[cur[pv]].chain.piv);
+   C.chain.fx.set(curves[cur[pv]].chain.fx);
+  }
+  C.chain.piv.set(C.piv, (C.level - 1) * 3);
+  C.chain.fx[C.level - 1] = Math.min(1, Math.max(0, C.fs / C.n)); /* what this curve passes on to its children: its mean flex */
+ }
+ const data = new Float32Array(n * WIND_STRIDE);
+ for (let v = 0; v < n; v++) {
+  const C = curves[cur[v]];
+  const o = v * WIND_STRIDE;
+  data.set(C.chain.piv, o);
+  data.set(C.chain.fx, o + 12);
+  if (C.level > 0) data[o + 12 + C.level - 1] = Math.min(1, Math.max(0, 1 - (attrs.stiffness[v] ?? 1)));
+  data[o + 16] = C.level;
+  data[o + 17] = H;
+ }
+ return { data, n, H, grid, P };
+}
+
 /* cards: twigs, needles, snow, cones. Copies the record of the bark vertex nearest to each card's centre; the card flutters on top. */
 export function bakeCards({ position: P, index }, bark) {
  const n = P.length / 3;

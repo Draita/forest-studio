@@ -86,7 +86,7 @@ function makeTree() {
 
 export async function windCheck(ok, fail) {
  const { SWAY, WIND_DEFAULT, swayDisp, windSig, windMask } = await imp('src/graph/lib/windfn.js');
- const { bakeBark, bakeCards, WIND_STRIDE, stiffness } = await imp('src/graph/lib/windbake.js');
+ const { bakeBark, bakeAttrs, bakeCards, WIND_STRIDE, stiffness } = await imp('src/graph/lib/windbake.js');
  const tree = makeTree();
  const t0 = performance.now();
  const bark = bakeBark(tree);
@@ -207,6 +207,33 @@ export async function windCheck(ok, fail) {
  /* a region mask calms the wind inside, leaves the rest */
  const sh = { ...w, shelter: 0.8, region: { cx: 0, cz: 0, rMin: 0, rMax: 10, a0: 0, a1: 360 } };
  ok(Math.abs(windMask(sh, 3, 0) - 0.2) < 1e-6 && windMask(sh, 30, 0) === 1, 'wind region mask');
+ /* a tree grown from nodes: bakeAttrs from the Tree Output attributes (pivot, level, stiffness) sways like the geometry bake of the same tree */
+ {
+  const nb = bark.n;
+  const at = { pivot: new Float32Array(nb * 3), level: new Float32Array(nb), stiffness: new Float32Array(nb), phase: new Float32Array(nb) };
+  for (let v = 0; v < nb; v++) {
+   const L = Math.round(bark.data[v * WIND_STRIDE + 16]);
+   at.level[v] = L;
+   at.stiffness[v] = L > 0 ? 1 - bark.data[v * WIND_STRIDE + 12 + L - 1] : 1;
+   if (L > 0) for (let d = 0; d < 3; d++) at.pivot[v * 3 + d] = bark.data[v * WIND_STRIDE + (L - 1) * 3 + d];
+  }
+  const nbk = bakeAttrs({ position: tree.position, attrs: at });
+  const o1 = [0, 0, 0];
+  const o2 = [0, 0, 0];
+  let s1 = 0;
+  let s2 = 0;
+  let hit = 0;
+  for (let v = 0; v < nb; v += 7) {
+   const xyz = { x: P[v * 3], y: P[v * 3 + 1], z: P[v * 3 + 2] };
+   swayDisp({ ...xyz, ...rec(bark.data, v) }, w, 1, 8.7, o1);
+   swayDisp({ ...xyz, ...rec(nbk.data, v) }, w, 1, 8.7, o2);
+   s1 += Math.hypot(...o1);
+   s2 += Math.hypot(...o2);
+   if (rec(nbk.data, v).level === rec(bark.data, v).level) hit++;
+  }
+  ok(hit > 0.99 * Math.ceil(nb / 7) && s2 > 0.5 * s1 && s2 < 2 * s1, `bakeAttrs: levels ${hit}, mean sway ${(s2 / s1).toFixed(2)}x the geometry bake (want 0.5..2)`);
+  ok(nbk.data[17] > 0 && bakeCards(tree.cards, nbk).orphans === 0, 'bakeAttrs: cards must find a host');
+ }
  void SWAY;
  console.log(`L8 wind: ${bark.tubes.length} tubes, ${card.cards} cards baked in ${ms.toFixed(0)} ms; tip ${tipMax.toFixed(2)} m of ${tree.H} m, step ${maxStep.toFixed(3)} m, rms limb ${avg(1).toFixed(3)} branch ${avg(2).toFixed(3)} twig ${avg(3).toFixed(3)} card ${avg('card').toFixed(3)}, min repeat diff ${(worst * 100).toFixed(0)}%`);
 }
