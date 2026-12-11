@@ -18,6 +18,7 @@ import { createGraph, add, link } from '../core/graph.js';
 import { Evaluator } from '../core/eval.js';
 import { registry } from '../core/registry.js';
 import { REAL } from './legacy.js';
+import { sstep } from '../../lib/util.js';
 import FIT from './treeFit.json' with { type: 'json' };
 import pine from '../groups/pine.json' with { type: 'json' };
 import spruce from '../groups/spruce.json' with { type: 'json' };
@@ -72,7 +73,7 @@ function template(kind, preset) {
  const t = TPL[kind];
  const gr = Object.values(t.groups)[0];
  const fit = FIT[`${kind}-${sizeOf(preset)}`] || {};
- const nodes = clone(t.nodes).map(n => ({ ...n, params: { ...n.params, ...(n.id === 'trunk' && fit.height != null ? { height: fit.height } : {}), ...(fit[n.id] || {}) } }));
+ const nodes = clone(t.nodes).map(n => ({ ...n, params: { ...n.params, ...(n.type === 'tree.needles' || (n.type === 'tree.branchLevel' && n.params.level === 1) ? { treeVar: 1 } : {}), ...(n.id === 'trunk' && fit.height != null ? { height: fit.height } : {}), ...(fit[n.id] || {}) } }));
  /* kH: how tall the group's trunk grows per metre of the preset's legacy height (the legacy trees top out above their nominal height) */
  const kH = nodes.find(n => n.id === 'trunk').params.height / heightOf(preset);
  return { nodes, links: clone(t.links), exposed: clone(gr.exposed), name: gr.name, kH };
@@ -114,18 +115,35 @@ export const foliageOf = p => {
  return CONIFERS.has(f) ? 'needle' : 'leaf';
 };
 
+/* gen/trees.js growConifer's spray scale: bigger trees get bigger sprays, not more of them */
+const sprayF = H => (H < 7 ? Math.max(0.3, H / 7) : Math.max(1, H / 16) ** 0.7);
+
 /* the group's graph for one tree of a layer: node params with the layer's density factors and the variant height applied */
 function treeGraph(kind, p, seed, hh) {
  const { nodes, links, kH } = groupParts(kind, p);
  const f = (p.twigs ?? TWIG0) / TWIG0;
  const b = p.branches ?? 1;
+ /* bigger-than-preset trees: bigger sprays, same card count (density follows the spray scale back down) */
+ const h0 = heightOf(p.preset);
+ const sz = hh > 0 ? sprayF(hh) / sprayF(h0) : 1;
+ const cnt = hh > h0 ? Math.sqrt(h0 / hh) : hh > 0 && hh < 6 ? (h0 / hh) ** 0.25 : 1;
+ /* smaller than the preset: tighter whorls (legacy spacing goes with (H / 16) ^ .3), a juvenile conifer's wider crown, a broadleaf's wider spread, the snow tufts keep their number (legacy tufts are not scaled with the tree) */
+ const rel = hh > 0 ? hh / h0 : 1;
+ const jv = hh > 0 ? sstep(4, 1.5, hh) : 0;
+ const con = nodes.some(n => n.type === 'tree.needles');
+ const wide2 = (con ? 1 + 0.65 * jv : rel < 1 ? rel ** -0.25 : 1);
  for (const n of nodes) {
-  if (n.type === 'tree.needles') n.params.density *= f;
+  /* a broadleaf grown past its preset height: sub branches thin out with the size (legacy counts hardly follow the height), so does the snow on them */
+  if (!con && rel > 1) {
+   if (n.type === 'tree.branchLevel' && n.params.level >= 2) n.params.spacing *= rel ** 1.3;
+   if (n.type === 'tree.snowCover') n.params.rate /= rel;
+  }
+  if (n.type === 'tree.needles') (n.params.density *= (Math.sqrt(f) * cnt) / sz), (n.params.length *= sz), (n.params.width *= sz);
   else if (n.type === 'tree.leaves') n.params.along *= f;
-  else if (n.type === 'tree.branchLevel' && n.params.level === 1) n.params.count = Math.max(1, Math.round(n.params.count * b));
+  else if (n.type === 'tree.branchLevel' && n.params.level === 1) (n.params.count = Math.max(1, Math.round(n.params.count * b))), (n.params.lengthRel *= wide2), (n.params.mode === 'rings' && rel < 1 && (n.params.spacing *= rel ** 0.3));
   else if (n.id === 'trunk' && hh > 0) n.params.height = hh * kH;
   /* the layer's snow: tufts on the limbs and the foot bank (tree.snowCover), a panel edit of the node wins */
-  else if (n.type === 'tree.snowCover') n.params.amount = p.gp?.[n.id]?.amount ?? p.snow ?? 0.5;
+  else if (n.type === 'tree.snowCover') (n.params.amount = p.gp?.[n.id]?.amount ?? p.snow ?? 0.5), (n.params.step = rel < 1 ? Math.max(0.012, n.params.step * rel ** 1.5) : n.params.step), (n.params.rate = hh > 0 && hh < 5 ? Math.min(2, n.params.rate * 2) : n.params.rate);
  }
  const g = createGraph(seed | 0);
  for (const n of nodes) add(g, n.type, { id: n.id, params: n.params, pos: n.pos }, registry);

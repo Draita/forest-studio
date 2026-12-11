@@ -8,7 +8,7 @@
  *   smooth() is a copy of src/gen/sketchtree.js smooth (Catmull-Rom through the points, then even spacing)
  */
 import { makeCurves, makePoints } from '../core/types.js';
-import { add3, nrm3, cross3, dot3, perp3, rot3, lerp3, dist3, sstep, D2R } from '../../lib/util.js';
+import { add3, nrm3, cross3, dot3, perp3, rot3, lerp3, dist3, sstep, mul, D2R } from '../../lib/util.js';
 
 export const Y = [0, 1, 0];
 export const lvOf = b => b.at.level || 0;
@@ -495,3 +495,11 @@ export function geoOut(G, part) {
  return { position: new Float32Array(G.P), normal: new Float32Array(G.NR), uv: new Float32Array(G.UV), index: new Uint32Array(G.I), attrs: { curve: new Float32Array(G.C), t: new Float32Array(G.T), part: new Float32Array(n).fill(part) } };
 }
 export const tris = g => (g && g.index ? g.index.length / 3 : 0);
+
+/* per-tree variety of growConifer (crown breadth, needle fullness, now and then a thin crown), seeded by the graph seed so a seed keeps its tree. Means 1; k = 0 (off) .. 1 */
+export function treeVar(seed, k) {
+ const r = mul((seed | 0) * 7717 + 3);
+ const wide = (0.75 + r() * 0.45) / 0.975 * (r() < 0.1 ? 0.7 : 1) / 0.97;
+ const full = (0.75 + r() * 0.55) / 1.025;
+ return { wide: 1 + (wide - 1) * k, full: 1 + (full - 1) * k };
+}

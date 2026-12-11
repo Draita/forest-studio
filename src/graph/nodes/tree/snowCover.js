@@ -83,7 +83,8 @@ export default defineNode({
   level: int(1, { min: 1, max: 4 }),
   size: num(1, { min: 0.2, max: 3 }),
   foot: num(1, { min: 0, max: 1 }),
-  rate: num(1, { min: 0, max: 2 })
+  rate: num(1, { min: 0, max: 2 }),
+  step: num(0.1, { min: 0.01, max: 0.5, unit: 'm' })
  },
  outputs: { geometry: T.Geometry },
  run(i, ctx) {
@@ -107,7 +108,7 @@ export default defineNode({
    /* uneven load: some limbs stay bare, some carry a heavy shelf */
    const hb = ((Math.imul(c + 1, 2654435761) >>> 0) / 4294967296 + n3(b.pts[0][0] * 9.1, b.pts[0][1] * 3.7, b.pts[0][2] * 5.3) * 0.15 + 0.075) % 1;
    const bf = (hb < 0.2 ? 0.12 : 0.35 + 1.35 * hb) * (0.7 + 0.6 * (n3(b.pts[0][0] * 3 + 4, b.pts[0][1], b.pts[0][2] * 3) * 0.5 + 0.5));
-   for (let s = 0.08; s < L && made < budget; s += 0.1) {
+   for (let s = 0.08; s < L && made < budget; s += i.step) {
     const t = s / L;
     const a = atT(b, t);
     const [x, y, z] = a.p;
