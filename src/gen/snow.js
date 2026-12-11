@@ -107,7 +107,7 @@ export function tuft(o, n3, p, d, a, b, c, ph = 0, det = 1) {
  const T = ICO[det] ??= (g => ({ P: g.attributes.position.array, I: g.index.array }))(mergeVertices(new THREE.IcosahedronGeometry(1, det).deleteAttribute('uv').deleteAttribute('normal')));
  const t = nrm3(d), s0 = cross3(t, [0, 1, 0]), sl = Math.hypot(...s0), sd = sl < 1e-3 ? [0, 0, 1] : s0.map(x => x / sl), up = cross3(sd, t), g0 = o.P.length / 3;
  for (let i = 0; i < T.P.length; i += 3) {
-  const x = T.P[i], y = T.P[i + 1], z = T.P[i + 2], f = 1 + .45 * n3(x * 2 + ph, y * 2, z * 2) + .25 * n3(x * 4.5 + ph, y * 4.5 + 3, z * 4.5), yy = (y < 0 ? y * .3 : y) * c * f, xx = x * a * f, zz = z * b * f;
+  const x = T.P[i], y = T.P[i + 1], z = T.P[i + 2], f = 1 + .45 * n3(x * 2 + ph, y * 2, z * 2) + .25 * n3(x * 4.5 + ph, y * 4.5 + 3, z * 4.5), yy = (y < 0 ? y * .3 : y) * c * f * (1 + .25 * n3(x * 7 + ph, y * 7, z * 7 + 5)), sk = y < 0 ? 1.25 : 1, xx = x * a * f * sk, zz = z * b * f * sk; // drooping skirt and a lumpier crown: a drift, not a ball
   const X = p[0] + t[0] * xx + sd[0] * zz + up[0] * yy, Z = p[2] + t[2] * xx + sd[2] * zz + up[2] * yy;
   o.P.push(X, p[1] + t[1] * xx + sd[1] * zz + up[1] * yy, Z); o.U?.push(X * TS, Z * TS);
  }
