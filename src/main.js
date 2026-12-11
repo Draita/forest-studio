@@ -68,6 +68,8 @@ import { lodC } from './gen/lod.js';
 import { litterAtlas } from './gen/life.js';
 import { undo, commit, realism, resetHist, hovS, undoPane } from './history.js';
 import { FEATURES } from './features.js';
+import { applyTown, clearTown, townPush, townStreetAt, specToBuilding } from './graph/sinks/city.js';
+import { runTown } from './graph/sinks/townRun.js';
 import { S, tameP, DEF, clampS, grainMin, OLIM, LIM, ART, SHUTTER, SHUTTERS } from './state.js';
 import { $, boot, fail, busy, paint } from './ui/boot.js';
 import { ecam, pcam, ctlE, ctlC, renderer, scene, objs, tcam, sky, sun, canvas, sL, sR, tc, ctlT, overlay, camProxy, camHelper } from './view.js';
@@ -1281,6 +1283,7 @@ export const KIND = {
  birds: { name: 'Birds', p: BIRDS_P },
  fence: { name: 'Fence', p: { style: 'wire fence', height: 1.2, spacing: 3, seed: 1, snow: 0.6 } },
  flight: { name: 'Flight path', p: { loop: false, id: '' } },
+ town: { name: 'Town', p: { seed: 1, era: 'old', radius: 175, cells: 125, wall: true, gates: 4, lanes: 0.4, streetW: 6 } },
  trail: { name: 'Footprints', p: { length: 14, stride: 0.75, wander: 0.25, walkers: 1, seed: 1, color: '#c9d0d6', depth: 0.09, drag: 0.5, age: 0.15 } }
 };
 // terrain UV at a world point (bilinear on the arc-length UV grid), so snow meshes laid on the ground tile exactly like it
@@ -1678,6 +1681,17 @@ const layerMat = (o, name, Cls, opts) => {
  return (c[name]?.k === k ? c[name] : (c[name] = { k, m: new Cls(opts) })).m;
 };
 const builders = {
+ // a town: the old-town graph (src/graph/graphs/town-old.json) sampled on the rendered ground and water, drawn by the city sink; layer-local x/z, no rotation or scale
+ town(o, p) {
+  o.rotation.set(0, 0, 0);
+  o.scale.setScalar(1);
+  o.updateMatrixWorld(true);
+  const at = [o.position.x, o.position.z],
+   gy = o.position.y;
+  const t = runTown(p, { H: Ht, wet, at });
+  o.userData.town = t;
+  applyTown(o, t, { ground: (x, z) => Ht(x + at[0], z + at[1]) - gy, groundY: gy });
+ },
  trees(o, p) {
   const hw = (REAL[p.preset] ?? 12) * p.scale,
    hq = hw < 3 ? 10 : 2,
@@ -2448,7 +2462,7 @@ const builders = {
 };
 // people / model meshes share cached geometry and materials (PMESH, MODELS): only their own snow patches, placeholders and a People group's trees (userData.sub, freed like a Trees layer) are disposed
 const clear = (o, kind = o.userData.kind) =>
- o.children.slice().forEach(c => {
+ kind === 'town' ? clearTown(o) : o.children.slice().forEach(c => {
   o.remove(c);
   if (c.userData.sub) return clear(c, 'trees');
   if ((['model', 'person', 'group'].includes(kind) && !c.userData.patch) || !c.material) return;
@@ -2503,7 +2517,7 @@ export function build(o) {
  old.forEach(c => o.remove(c));
  const pool = (o.userData.pool = o.userData.kind === 'trees' ? new Map() : null);
  pool && o.children.slice().forEach(c => c.userData.lod?.key && (pool.set(c.userData.lod.key, c.userData.lod.ms), c.userData.lod.ms.forEach(m => o.remove(m))));
- clear(o);
+ o.userData.kind === 'town' || clear(o); /* a town layer diffs its buildings by id instead */
  o.updateMatrixWorld(true);
  tameP(o.userData.kind, o.userData.p);
  builders[o.userData.kind](o, o.userData.p);
@@ -3635,7 +3649,7 @@ tc.addEventListener('objectChange', () => {
 });
 tc.addEventListener('mouseUp', () => {
  const o = tc.object === tpx ? sel : tc.object;
- if (['trees', 'trail', 'scatter', 'prop', 'fence', 'flight', 'birds'].includes(o?.userData.kind)) build(o);
+ if (['trees', 'trail', 'scatter', 'prop', 'fence', 'flight', 'birds', 'town'].includes(o?.userData.kind)) build(o);
  if (o === pcam) camSettled();
  if (flyingBirds(o) && curTool === 'move') optsUI();
  commit();
@@ -3874,7 +3888,7 @@ function treePanel() {
  gs.controllersRecursive().slice(1).forEach(c => c.disable());
 }
 // Layers panel: newest on top, eye toggles visibility, double-click renames
-const ICON = { trees: '♣', person: '♟', group: '⚇', scatter: '⁂', trail: '∴', fence: '#', flight: '⤳', prop: '⌂', birds: '⌃', model: '◆', render: '◫' },
+const ICON = { trees: '♣', person: '♟', group: '⚇', scatter: '⁂', trail: '∴', fence: '#', flight: '⤳', prop: '⌂', birds: '⌃', model: '◆', render: '◫', town: '⌂' },
  EYE =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></svg>';
 export function outline(reveal = false) {
@@ -4219,6 +4233,17 @@ export function objPanel() {
    if (!flockRoute(o)) advanced.add(p, 't', ...OLIM.birds.t, 0.1).name('Pose time (s)');
    advanced.add(p, 'pace', ...OLIM.birds.pace, 0.01).name('Speed ×');
    if (flockRoute(o)) advanced.add(p, 'follow', ...OLIM.birds.follow, 0.01).name('Follow strength');
+  },
+  town: () => {
+   objGui.add(p, 'radius', ...OLIM.town.radius, 1).name('Radius (m)');
+   objGui.add(p, 'cells', ...OLIM.town.cells, 1).name('Districts');
+   objGui.add(p, 'wall').name('City wall');
+   objGui.add(p, 'gates', 1, 8, 1).name('Gates');
+   objGui.add(p, 'lanes', 0, 1, 0.01).name('Lanes');
+   objGui.add(p, 'streetW', 3, 12, 0.5).name('Street width (m)');
+   objGui.add(p, 'seed', 1, 999, 1).name('Seed');
+   objGui.add({ r: () => startDraw(sel) }, 'r').name('Draw boundary');
+   objGui.add({ r: () => bakeTown(sel) }, 'r').name('Bake to buildings');
   },
   fence: () => {
    objGui.add(p, 'style', FENCES).name('Style');
@@ -5832,7 +5857,7 @@ export function startDraw(target, kind, flock) {
  begin(
   { type: 'draw', pts: [], target, k, flock, fly },
   'trail',
-  k === 'flight' ? 'Click two or more points, then choose Finish path' : `Click points for the ${{ trail: 'trail', fence: 'fence', river: 'river course' }[k]} · drag for freehand · double-click or Enter finishes · Backspace removes the last point · Esc cancels`
+  k === 'flight' ? 'Click two or more points, then choose Finish path' : `Click points for the ${{ trail: 'trail', fence: 'fence', river: 'river course', town: 'town boundary' }[k]} · drag for freehand · double-click or Enter finishes · Backspace removes the last point · Esc cancels`
  );
  setLine(preview, []);
  tools.add(preview);
@@ -5873,6 +5898,31 @@ export function drawPreview() {
  );
  setLine(preview, C.length > 1 ? cv.getSpacedPoints(Math.min(400, C.length * 16)).map(v => (air ? v : v.setY(Ht(v.x, v.z) + 0.1))) : []);
 }
+// a town drawn with the path pen: the layer sits at the boundary's centre and takes its radius; the boundary is kept in p.boundary (layer-local)
+function townFrom(P, T) {
+ endTool();
+ const c = P.reduce((a, v) => a.add(v), new V3()).divideScalar(P.length),
+  r = Math.min(600, Math.max(30, Math.round(Math.max(...P.map(v => Math.hypot(v.x - c.x, v.z - c.z)))))),
+  b = P.map(v => [+(v.x - c.x).toFixed(1), +(v.z - c.z).toFixed(1)]);
+ if (T) T.position.set(c.x, 0, c.z);
+ const o = T ?? addObj('town', {}, [c.x, 0, c.z]);
+ Object.assign(o.userData.p, { radius: r, cells: Math.round(Math.min(400, Math.max(6, 125 * (r / 175) ** 2))), boundary: b });
+ ground(o);
+ build(o);
+ select(o);
+}
+// Bake to buildings: each building spec becomes its own building layer (the building kind comes with the building generator); the town layer is removed
+function bakeTown(o) {
+ const t = o?.userData.town;
+ if (!t) return;
+ if (!KIND.building) return toast('Bake needs the building layer (not in this build yet)');
+ for (const s of t.specs) {
+  const b = specToBuilding(s);
+  addObj('building', b.p, [o.position.x + b.pos[0], 0, o.position.z + b.pos[1]], b.rot);
+ }
+ del(o);
+ commit();
+}
 export function finishDraw() {
  if (tool?.type !== 'draw') return;
  const { pts, target: T, k, flock, fly = DP.fly } = tool,
@@ -5891,6 +5941,10 @@ export function finishDraw() {
  const air = k === 'flight',
   pt = (o, v) => (air ? [...loc(o, v), fly] : loc(o, v));
  endTool();
+ if (k === 'town') {
+  townFrom(P, T);
+  return commit();
+ }
  if (T) {
   T.userData.p.path = P.map(v => pt(T, v));
   build(T);
@@ -6016,6 +6070,7 @@ export const BRUSHES0 = [
  { name: 'Bird feeder', kind: 'place', obj: 'prop', p: { type: 'bird feeder' } },
  { name: 'Snowman', kind: 'place', obj: 'prop', p: { type: 'snowman' } },
  { name: 'Broken branch', kind: 'place', obj: 'prop', p: { type: 'broken branch' } },
+ { name: 'Old town', kind: 'place', obj: 'town', p: {} },
  { name: 'Soft hill', kind: 'sculpt', mode: 'raise', size: 30, hard: 10, strength: 40 },
  { name: 'Ridge', kind: 'sculpt', mode: 'raise', size: 10, hard: 50, strength: 60 },
  { name: 'Dip', kind: 'sculpt', mode: 'lower', size: 18, hard: 20, strength: 40 },
@@ -6366,8 +6421,9 @@ export function setTool(t) {
 document.querySelectorAll('#tools [data-t]').forEach(b => (b.onclick = () => setTool(b.dataset.t)));
 // camera: fly with WASD/QE, look with right drag (or left drag with the Camera tool), Shift/Space+drag = move sideways, wheel = move forward, Alt/Ctrl+wheel = lens zoom
 const flyable = () => mode === 'render' || hoverCam || (!multi() && view === 'cam');
+const townLayers = () => objs.children.filter(o => o.userData.kind === 'town' && o.userData.townSink);
 const eyeLevel = () => {
- const dy = Ht(pcam.position.x, pcam.position.z) + S.cam.eye - pcam.position.y;
+ const dy = Ht(pcam.position.x, pcam.position.z) + S.cam.eye + (townLayers().some(o => townStreetAt(o, pcam.position.x - o.position.x, pcam.position.z - o.position.z)) ? 0.05 : 0) - pcam.position.y;
  pcam.position.y += dy;
  ctlC.target.y += dy;
 };
@@ -6385,6 +6441,14 @@ function fly(dt) {
   .addScaledVector(new V3().crossVectors(fw, pcam.up).normalize(), sd * sp);
  if (!S.cam.walk) d.y += up * sp;
  pcam.position.add(d);
+ if (S.cam.walk)
+  for (const o of townLayers()) {
+   const [dx, dz] = townPush(o, pcam.position.x - o.position.x, pcam.position.z - o.position.z, 0.3); /* the camera circle leaves house footprints and wall ribbons; gates are open */
+   pcam.position.x += dx;
+   pcam.position.z += dz;
+   d.x += dx;
+   d.z += dz;
+  }
  ctlC.target.add(d);
  if (S.cam.walk) eyeLevel();
  flying = true;
