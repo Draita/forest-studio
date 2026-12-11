@@ -74,7 +74,7 @@ import { waterMat, waterPT, buildShore, skirtMat, LK, startLake, lakeAt, lakeEnd
 import { buildSnow, applyFog, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, AIR, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, snowMesh } from './fog.js';
 import { vigA, VIG, setDenoise, applyArt, compose, grainTick } from './film.js';
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
-import { rockMat, PM, propMesh } from './gen/propmats.js';
+import { rockMat, PM, propMesh, clothMat } from './gen/propmats.js';
 import { SKPRE, SKSP, smooth as skSm } from './gen/sketchtree.js';
 
 export const SKT = { pr: '', sp: 'Oak', gn: 1, fu: 1, tw: 1.3, snow: 0.5, seed: 7 };
@@ -1068,7 +1068,10 @@ function personRig(who) {
   RLOAD.add(k);
   loadGLB(`${AS}people/${who}.glb`)
    .then(g => {
-    g.scene.traverse(c => c.isMesh && opaque(c.material));
+    g.scene.traverse(c => {
+     if (!c.isMesh) return;
+     c.material = clothMat(opaque(c.material));
+    });
     RIGS.set(k, makeRig(g.scene));
     rebuildPeople();
    })
