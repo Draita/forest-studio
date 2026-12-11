@@ -76,7 +76,7 @@ function lensMap(src, w, h, out = document.createElement('canvas')) {
  return out;
 }
 // cos^4 lens falloff as gradient stops (r = 0 centre .. 1 corner), strength set by the layer opacity
-export const VIG = Array.from({ length: 9 }, (_, i) => [i / 8, Math.round(255 * Math.cos(Math.atan((i / 8) * 1.1)) ** 4)]);
+export const VIG = Array.from({ length: 33 }, (_, i) => [i / 32, Math.round(255 * Math.cos(Math.atan((i / 32) * 1.1)) ** 4)]); // 33 stops: no visible kinks between linear gradient segments
 // vignette opacity: the slider times the lens: wider angle (cos^4 falls faster) and wider aperture (optical vignetting) darken the corners more; 1 at 50 mm f/5.6
 export const vigA = () => S.art.vignette * Math.min(1.8, Math.max(0.5, (50 / S.cam.focal) ** 0.4 * (5.6 / S.cam.fStop) ** 0.3));
 // toning = a white-balance gain, not a 'color' blend (that replaced the hue, so blue shadows went warm too): the tint scaled to max channel 1, multiplied at 2x the amount
@@ -151,7 +151,30 @@ let denoiser = null;
 // film grain, encoded for a hard-light blend (layer above .5 screens, below .5 multiplies): each pixel's change dd = T(l)·n is divided by what hard light does at that tone (2B down, 2(1-B) up),
 // so the result is B + dd at full opacity and B + a·dd at opacity a: additive grain whose strength follows the tone, strongest in shadows and low mids (film/sensor), fading over bright fog and snow.
 // the same map on 50% grey is the exported film layer (Photoshop Hard Light over the clean image). texture: fine 1 px grains everywhere plus soft 2-3 px clumps in the darks that give way to finer grain in the lights.
+// sensor-like: the noise is soft (demosaic, ~1.3 px blur), its strength follows sqrt(signal) with a read-noise floor and none on clipped white, and the shadows carry a little chroma noise
 // f = CSS filter for the tone read (the preview reads the raw canvas, so it applies the grade)
+// white noise (std .5 like r()+r()+r()-1.5) blurred by a 7-tap gaussian, sigma 1.3 px, rescaled back to std .5
+function softNoise(w, h, r) {
+ const kr = [-3, -2, -1, 0, 1, 2, 3].map(t => Math.exp(-(t * t) / (2 * 1.3 * 1.3)));
+ const ks = kr.reduce((a, b) => a + b, 0);
+ const k = kr.map(v => v / ks);
+ const sc = 1 / Math.hypot(...k);
+ const a = Float32Array.from({ length: w * h }, () => r() + r() + r() - 1.5);
+ const b = new Float32Array(w * h);
+ for (let j = 0; j < h; j++)
+  for (let i = 0; i < w; i++) {
+   let t = 0;
+   for (let q = -3; q <= 3; q++) t += k[q + 3] * a[j * w + Math.min(w - 1, Math.max(0, i + q))];
+   b[j * w + i] = t;
+  }
+ for (let j = 0; j < h; j++)
+  for (let i = 0; i < w; i++) {
+   let t = 0;
+   for (let q = -3; q <= 3; q++) t += k[q + 3] * b[Math.min(h - 1, Math.max(0, j + q)) * w + i];
+   a[j * w + i] = t * sc;
+  }
+ return a;
+}
 function grainMap(src, w, h, out = document.createElement('canvas'), f = 'none') {
  out.width = w;
  out.height = h;
@@ -163,7 +186,10 @@ function grainMap(src, w, h, out = document.createElement('canvas'), f = 'none')
   d = id.data,
   r = mul(w * 7919 + h),
   cw = (w >> 1) + 2,
-  co = Float32Array.from({ length: cw * ((h >> 1) + 2) }, () => r() + r() + r() - 1.5);
+  co = Float32Array.from({ length: cw * ((h >> 1) + 2) }, () => r() + r() + r() - 1.5),
+  nl = softNoise(w, h, r),
+  nr = softNoise(w, h, r),
+  nb = softNoise(w, h, r);
  for (let j = 0; j < h; j++)
   for (let i = 0; i < w; i++) {
    const o = (j * w + i) * 4,
@@ -177,9 +203,14 @@ function grainMap(src, w, h, out = document.createElement('canvas'), f = 'none')
     q = iv * cw + iu;
    const c = (co[q] * (1 - fu) + co[q + 1] * fu) * (1 - fv) + (co[q + cw] * (1 - fu) + co[q + cw + 1] * fu) * fv, // clumps: bilinear half-res noise (std .5 x .75)
     m = 0.6 * (1 - l) ** 1.5; // clump weight: shadows .6, highlights 0
-   const n = ((1 - m) * (r() + r() + r() - 1.5) + m * 1.33 * c) / (0.5 * Math.hypot(1 - m, m)),
-    dd = d[o + 3] && 0.2 * ((0.3 + 3 * l) * (1 - l) ** 2 + 0.03) * n; // unit noise x tone response: peak ~l .25, half at black, ~1/20 at white; none where the canvas read back empty (tracer still building)
-   d[o] = d[o + 1] = d[o + 2] = 255 * Math.min(1, Math.max(0, 0.5 + (dd < 0 ? dd / (2 * Math.max(l, 0.004)) : dd / (2 * Math.max(1 - l, 0.004)))));
+   const n = ((1 - m) * nl[j * w + i] + m * 1.33 * c) / (0.5 * Math.hypot(1 - m, m)),
+    T = d[o + 3] && 0.2 * ((0.25 + 1.6 * Math.sqrt(l)) * (1 - l) ** 1.5 + 0.03 * (1 - l)), // shot noise ~ sqrt(signal) over a read-noise floor, rolled off to nothing at white; none where the canvas read back empty (tracer still building)
+    dd = T * n,
+    ch = T * 0.45 * (1 - l) ** 3, // chroma noise: shadows only, luma-neutral (r and b move, g compensates)
+    cr = ch * nr[j * w + i] * 2,
+    cb = ch * nb[j * w + i] * 2,
+    e = [dd + cr, dd - (0.2126 * cr + 0.0722 * cb) / 0.7152, dd + cb];
+   for (let c = 0; c < 3; c++) d[o + c] = 255 * Math.min(1, Math.max(0, 0.5 + (e[c] < 0 ? e[c] / (2 * Math.max(l, 0.004)) : e[c] / (2 * Math.max(1 - l, 0.004)))));
    d[o + 3] = 255;
   }
  x.putImageData(id, 0, 0);
