@@ -125,8 +125,12 @@ export function buildWorld(oldS = {}, opts = {}) {
   const fo = { ...D.forest, ...opts.forest };
   for (const [k, v] of Object.entries(opts.forest.weights || {})) fo[WK[k]] = v;
   delete fo.weights;
-  node('forest', 'legacy.forest', fo, 520, 260);
+  node('forest', fine ? 'forest.generate' : 'legacy.forest', fo, 520, 260);
   if (!fine) link('erosion', 'terrain', 'forest', 'terrain');
+  else {
+   link('paint', 'height', 'forest', 'height');
+   link('rivers', 'river', 'forest', 'river');
+  }
  }
 
  const tp = { ...D.trees, ...(opts.trees || {}) };
@@ -192,7 +196,7 @@ export function buildWorld(oldS = {}, opts = {}) {
  node('floor', gt('floor', 'legacy.floor'), { floor: nat.floor }, 780, 740);
  node('tracks', gt('tracks', 'legacy.tracks'), pickKeys(nat, ['tracks', 'trackN']), 780, 860);
  node('wells', gt('wells', 'legacy.wells'), pickKeys(nat, ['under', 'underAmt']), 780, 980);
- node('plants', 'legacy.plants', pickKeys(nat, ['plants', 'plantAmt']), 780, 1100);
+ node('plants', fine ? 'foliage.plants' : 'legacy.plants', pickKeys(nat, ['plants', 'plantAmt']), 780, 1100);
  node('weather', fine ? 'atmosphere.weather' : 'legacy.weather', pickKeys(snow, ['blow', 'drift', 'gust']), 780, 1220);
  node('frost', gt('frost', 'legacy.frost'), pickKeys(nat, ['rime']), 780, 1340);
  expose('floor', ['floor']);
@@ -207,12 +211,35 @@ export function buildWorld(oldS = {}, opts = {}) {
   node('floorPlace', 'ground.floorPlace', {}, 1040, 740);
   node('trackQuads', 'ground.trackQuads', {}, 1040, 860);
   node('frostPlace', 'ground.frostPlace', {}, 1040, 1340);
-  if (opts.forest) link('forest', 'scene', 'stands', 'scene');
+  if (opts.forest) {
+   link('forest', 'scene', 'stands', 'scene');
+   link('forest', 'stands', 'stands', 'points');
+  }
   for (const f of ['floor', 'tracks', 'wells', 'frost', 'floorPlace', 'trackQuads', 'frostPlace', 'windPlaster']) link('stands', 'stands', f, 'stands');
   if (opts.forest) link('forest', 'scene', 'plants', 'stands');
  } else if (opts.forest) for (const f of ['floor', 'tracks', 'wells', 'plants']) link('forest', 'scene', f, 'stands');
+ /* ground plants as generic nodes: candidates -> fit (density, water, trunks, snow) -> keep filter -> one kind filter + Instance on Points per plant asset; the sink instances what comes out */
+ if (fine && opts.forest) {
+  node('plantPts', 'foliage.plantPoints', { seed: terrain.seed | 0 }, 1040, 1500);
+  node('plantFit', 'foliage.plantFit', { lake: !!terrain.lake, snow: 0.5, amount: nat.plants ? nat.amount * nat.plantAmt : 0 }, 1300, 1500);
+  node('plantKeep', 'scatter.filter', { mode: 'attr', attr: 'keep', min: 0.5, max: 1 }, 1560, 1500);
+  link('paint', 'height', 'plantPts', 'height');
+  link('plantPts', 'points', 'plantFit', 'points');
+  link('forest', 'stands', 'plantFit', 'stands');
+  link('paint', 'height', 'plantFit', 'height');
+  link('paint', 'mask', 'plantFit', 'mask');
+  link('plantFit', 'points', 'plantKeep', 'points');
+  [['grass', 'foliage.grass', 6], ['fern', 'foliage.fern', 4], ['bramble', 'foliage.bramble', 3], ['spruce', 'foliage.spruce', 3]].forEach(([k, type, nv], j) => {
+   node(k + 'Asset', type, {}, 1300, 1620 + 120 * j);
+   node(k + 'Kind', 'scatter.filter', { mode: 'attr', attr: 'kind', min: j, max: j }, 1560, 1620 + 120 * j);
+   node(k + 'Inst', 'scatter.instanceOnPoints', { scaleMin: 1, scaleMax: 1, variants: nv }, 1820, 1620 + 120 * j);
+   link('plantKeep', 'points', k + 'Kind', 'points');
+   link(k + 'Kind', 'points', k + 'Inst', 'points');
+   link(k + 'Asset', 'asset', k + 'Inst', 'asset');
+  });
+ }
 
- node('life', 'legacy.life', pickKeys(nat, ['amount', 'reroll']), 1040, 1000);
+ node('life', fine ? 'foliage.life' : 'legacy.life', pickKeys(nat, ['amount', 'reroll']), 1040, 1000);
  expose('life', ['amount', 'reroll']);
  for (const f of ['floor', 'tracks', 'wells', 'plants', 'weather', 'frost']) link(f, 'feature', 'life', f);
  node('windPlaster', gt('windPlaster', 'legacy.windPlaster'), pickKeys(nat, ['wind', 'windAmt']), 1300, 1000);
@@ -271,6 +298,7 @@ export function upgradeGraph(json) {
  /* the fine links, and the two the fine world adds to the legacy features: weather -> life, fog -> windPlaster */
  for (const l of f.links) if (have.has(l.from[0]) && have.has(l.to[0]) && !seen.has(key(l)) && (ids.has(l.from[0]) || ids.has(l.to[0]))) links.push(l);
  const exposed = (json.exposed || []).filter(e => have.has(e.node) && !gone.has(e.node));
- for (const e of f.exposed) if (ids.has(e.node) && !exposed.some(x => x.node === e.node && x.param === e.param)) exposed.push(e);
+ /* a saved tree layer keeps its node but gains the species group's per-layer sliders (size, snow, bark ...) the default world exposes on it */
+ for (const e of f.exposed) if ((ids.has(e.node) || (/^layer\d+$/.test(e.node) && have.has(e.node + ".out"))) && !exposed.some(x => x.node === e.node && x.param === e.param)) exposed.push(e);
  return { ...json, nodes: nodes.sort((a, b) => (a.id < b.id ? -1 : 1)), links, exposed };
 }

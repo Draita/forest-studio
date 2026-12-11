@@ -95,6 +95,7 @@ import { rockMat, PM, propMesh, clothMat } from './gen/propmats.js';
 import { buildStreets } from './gen/streets.js';
 import { sceneHash } from './devhash.js';
 import { createWorld } from './graph/world.js';
+import { groundEnv, plantEnv } from './features/groundEnv.js';
 import { kindOf, editTree, swapPart, groupParts, SLOTS, SPECIES_LIST as GROUPS_LIST } from './graph/lib/treeGroups.js';
 import { registry as nodeReg } from './graph/core/registry.js';
 import { groupVariant } from './graph/sinks/groupGeo.js';
@@ -335,6 +336,9 @@ export const world = createWorld({
  GT,
  createNoise2D,
  lakeH: lkH,
+ /* host.ground / host.plantEnv: the scene env of the ground placement nodes and the plant fit (features/groundEnv.js) */
+ ground: groundEnv,
+ plantEnv,
  terrainCtx: () => ({ S, createNoise2D, mul, terrain, shore, GT, snowLook, buildFar, Hg, tCol, carve, skirtMat, tf: { setNoise, setBank, setSink, scDec, getScKey: () => scKey, setScKey } }),
  waterCtx: () => ({ S, water, waterMat, waterPT, buildShore, clear, shore, circle: (r, n) => new THREE.CircleGeometry(r, n).rotateX(-Math.PI / 2) }),
  atmosCtx: () => ({ S, applyFog, buildSnow }),

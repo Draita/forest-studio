@@ -321,6 +321,8 @@ if (!process.argv.includes('--no-l3') && !process.argv.some(a => a.startsWith('-
  ok(f.status === 0, 'ground-floor-check failed');
  const fr = spawnSync(process.execPath, [join(rootDir, 'tools/graph/ground-frost-check.mjs')], { stdio: 'inherit' });
  ok(fr.status === 0, 'ground-frost-check failed');
+  const fo = spawnSync(process.execPath, [join(rootDir, 'tools/graph/foliage-fine-check.mjs')], { stdio: 'inherit' });
+  ok(fo.status === 0, 'foliage-fine-check failed');
 }
 
 /* the default world is the fine graph: its atmosphere nodes equal the legacy wrappers over every preset, no legacy.* node besides the ones still being replaced, old saves upgrade to it */

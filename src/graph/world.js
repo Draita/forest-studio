@@ -29,7 +29,7 @@ import * as atmosphereSink from './sinks/atmosphere.js';
 import * as skySink from './sinks/sky.js';
 
 /* nodes migrate.js owns and may remove again (the forest generator, the template tree, one node per tree layer) */
-const OWNED = /^(forest|tree|layer\d+(\..+)?)$/;
+const OWNED = /^(forest|tree|layer\d+(\..+)?|plant(Pts|Fit|Keep)|(grass|fern|bramble|spruce)(Asset|Kind|Inst))$/;
 const LAYER = /^layer\d+(\.|$)/;
 const SUN = { sunElev: 'elev', sunAzim: 'azim', sunIntensity: 'intensity', sunColor: 'color' };
 
@@ -41,7 +41,7 @@ export function createWorld(h) {
  let gtKey = '';
  let opts = {};
  let last = null;
- setLegacyHost({ GT: h.GT, createNoise2D: h.createNoise2D, lakeH: h.lakeH, ground: h.ground });
+ setLegacyHost({ GT: h.GT, createNoise2D: h.createNoise2D, lakeH: h.lakeH, ground: h.ground, plantEnv: h.plantEnv });
 
  const fresh = () => {
   const r = loadGraph(migrateState(h.S, { ...opts, ...h.worldOpts?.() }), registry);

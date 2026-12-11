@@ -6,7 +6,8 @@
  *   setLegacyHost({ GT, createNoise2D, lakeH })
  *     GT             gen/terrain.js GT (module state: erosion field + stream paths; legacy.erosion fills it, legacy.terrain reads dh() / cut())
  *     createNoise2D  from 'simplex-noise'
- *     lakeH(x, z, h, noise)   water.js lkH, the painted-lake height change (optional, identity without it)
+  *     lakeH(x, z, h, noise)   water.js lkH, the painted-lake height change (optional, identity without it)
+ *     ground()       features/groundEnv.js: the scene env of the ground placement nodes (optional);  plantEnv(st)  the plant fit env of sinks/foliage.js (optional)
  * Without a host (plain Node, graph-check) the legacy nodes return typed empty outputs instead of throwing.
  */
 let host = {};

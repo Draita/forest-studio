@@ -3,6 +3,45 @@
  "seed": 3,
  "nodes": [
   {
+   "id": "brambleAsset",
+   "type": "foliage.bramble",
+   "v": 1,
+   "params": {},
+   "pos": [
+    1300,
+    1860
+   ]
+  },
+  {
+   "id": "brambleInst",
+   "type": "scatter.instanceOnPoints",
+   "v": 1,
+   "params": {
+    "scaleMin": 1,
+    "scaleMax": 1,
+    "variants": 3
+   },
+   "pos": [
+    1820,
+    1860
+   ]
+  },
+  {
+   "id": "brambleKind",
+   "type": "scatter.filter",
+   "v": 1,
+   "params": {
+    "mode": "attr",
+    "attr": "kind",
+    "min": 2,
+    "max": 2
+   },
+   "pos": [
+    1560,
+    1860
+   ]
+  },
+  {
    "id": "erosion",
    "type": "terrain.erode",
    "v": 1,
@@ -10,6 +49,45 @@
    "pos": [
     260,
     0
+   ]
+  },
+  {
+   "id": "fernAsset",
+   "type": "foliage.fern",
+   "v": 1,
+   "params": {},
+   "pos": [
+    1300,
+    1740
+   ]
+  },
+  {
+   "id": "fernInst",
+   "type": "scatter.instanceOnPoints",
+   "v": 1,
+   "params": {
+    "scaleMin": 1,
+    "scaleMax": 1,
+    "variants": 4
+   },
+   "pos": [
+    1820,
+    1740
+   ]
+  },
+  {
+   "id": "fernKind",
+   "type": "scatter.filter",
+   "v": 1,
+   "params": {
+    "mode": "attr",
+    "attr": "kind",
+    "min": 1,
+    "max": 1
+   },
+   "pos": [
+    1560,
+    1740
    ]
   },
   {
@@ -53,6 +131,34 @@
    ]
   },
   {
+   "id": "forest",
+   "type": "forest.generate",
+   "v": 1,
+   "params": {
+    "seed": 1,
+    "area": 300,
+    "trees": 1500,
+    "shape": "rolling",
+    "water": "none",
+    "mix": "mixed",
+    "snow": 0.5,
+    "clearings": 0.4,
+    "riverW": 0,
+    "frozen": "auto",
+    "weather": "auto",
+    "sun": "auto",
+    "wSpruce": 0,
+    "wBeech": 0,
+    "wHornbeam": 0,
+    "wBirch": 0,
+    "wAlder": 0
+   },
+   "pos": [
+    520,
+    260
+   ]
+  },
+  {
    "id": "frost",
    "type": "ground.frost",
    "v": 1,
@@ -85,6 +191,45 @@
    "pos": [
     1300,
     160
+   ]
+  },
+  {
+   "id": "grassAsset",
+   "type": "foliage.grass",
+   "v": 1,
+   "params": {},
+   "pos": [
+    1300,
+    1620
+   ]
+  },
+  {
+   "id": "grassInst",
+   "type": "scatter.instanceOnPoints",
+   "v": 1,
+   "params": {
+    "scaleMin": 1,
+    "scaleMax": 1,
+    "variants": 6
+   },
+   "pos": [
+    1820,
+    1620
+   ]
+  },
+  {
+   "id": "grassKind",
+   "type": "scatter.filter",
+   "v": 1,
+   "params": {
+    "mode": "attr",
+    "attr": "kind",
+    "min": 0,
+    "max": 0
+   },
+   "pos": [
+    1560,
+    1620
    ]
   },
   {
@@ -405,7 +550,7 @@
   },
   {
    "id": "life",
-   "type": "legacy.life",
+   "type": "foliage.life",
    "v": 1,
    "params": {
     "amount": 1,
@@ -441,8 +586,49 @@
    ]
   },
   {
+   "id": "plantFit",
+   "type": "foliage.plantFit",
+   "v": 1,
+   "params": {
+    "lake": false,
+    "snow": 0.5,
+    "amount": 1
+   },
+   "pos": [
+    1300,
+    1500
+   ]
+  },
+  {
+   "id": "plantKeep",
+   "type": "scatter.filter",
+   "v": 1,
+   "params": {
+    "mode": "attr",
+    "attr": "keep",
+    "min": 0.5,
+    "max": 1
+   },
+   "pos": [
+    1560,
+    1500
+   ]
+  },
+  {
+   "id": "plantPts",
+   "type": "foliage.plantPoints",
+   "v": 1,
+   "params": {
+    "seed": 3
+   },
+   "pos": [
+    1040,
+    1500
+   ]
+  },
+  {
    "id": "plants",
-   "type": "legacy.plants",
+   "type": "foliage.plants",
    "v": 1,
    "params": {
     "plants": true,
@@ -538,6 +724,45 @@
    "pos": [
     0,
     740
+   ]
+  },
+  {
+   "id": "spruceAsset",
+   "type": "foliage.spruce",
+   "v": 1,
+   "params": {},
+   "pos": [
+    1300,
+    1980
+   ]
+  },
+  {
+   "id": "spruceInst",
+   "type": "scatter.instanceOnPoints",
+   "v": 1,
+   "params": {
+    "scaleMin": 1,
+    "scaleMax": 1,
+    "variants": 3
+   },
+   "pos": [
+    1820,
+    1980
+   ]
+  },
+  {
+   "id": "spruceKind",
+   "type": "scatter.filter",
+   "v": 1,
+   "params": {
+    "mode": "attr",
+    "attr": "kind",
+    "min": 3,
+    "max": 3
+   },
+   "pos": [
+    1560,
+    1980
    ]
   },
   {
@@ -780,6 +1005,26 @@
   },
   {
    "from": [
+    "paint",
+    "height"
+   ],
+   "to": [
+    "forest",
+    "height"
+   ]
+  },
+  {
+   "from": [
+    "rivers",
+    "river"
+   ],
+   "to": [
+    "forest",
+    "river"
+   ]
+  },
+  {
+   "from": [
     "layer0.stiff",
     "curves"
    ],
@@ -910,6 +1155,26 @@
   },
   {
    "from": [
+    "forest",
+    "scene"
+   ],
+   "to": [
+    "stands",
+    "scene"
+   ]
+  },
+  {
+   "from": [
+    "forest",
+    "stands"
+   ],
+   "to": [
+    "stands",
+    "points"
+   ]
+  },
+  {
+   "from": [
     "stands",
     "stands"
    ],
@@ -986,6 +1251,196 @@
    "to": [
     "windPlaster",
     "stands"
+   ]
+  },
+  {
+   "from": [
+    "forest",
+    "scene"
+   ],
+   "to": [
+    "plants",
+    "stands"
+   ]
+  },
+  {
+   "from": [
+    "paint",
+    "height"
+   ],
+   "to": [
+    "plantPts",
+    "height"
+   ]
+  },
+  {
+   "from": [
+    "plantPts",
+    "points"
+   ],
+   "to": [
+    "plantFit",
+    "points"
+   ]
+  },
+  {
+   "from": [
+    "forest",
+    "stands"
+   ],
+   "to": [
+    "plantFit",
+    "stands"
+   ]
+  },
+  {
+   "from": [
+    "paint",
+    "height"
+   ],
+   "to": [
+    "plantFit",
+    "height"
+   ]
+  },
+  {
+   "from": [
+    "paint",
+    "mask"
+   ],
+   "to": [
+    "plantFit",
+    "mask"
+   ]
+  },
+  {
+   "from": [
+    "plantFit",
+    "points"
+   ],
+   "to": [
+    "plantKeep",
+    "points"
+   ]
+  },
+  {
+   "from": [
+    "plantKeep",
+    "points"
+   ],
+   "to": [
+    "grassKind",
+    "points"
+   ]
+  },
+  {
+   "from": [
+    "grassKind",
+    "points"
+   ],
+   "to": [
+    "grassInst",
+    "points"
+   ]
+  },
+  {
+   "from": [
+    "grassAsset",
+    "asset"
+   ],
+   "to": [
+    "grassInst",
+    "asset"
+   ]
+  },
+  {
+   "from": [
+    "plantKeep",
+    "points"
+   ],
+   "to": [
+    "fernKind",
+    "points"
+   ]
+  },
+  {
+   "from": [
+    "fernKind",
+    "points"
+   ],
+   "to": [
+    "fernInst",
+    "points"
+   ]
+  },
+  {
+   "from": [
+    "fernAsset",
+    "asset"
+   ],
+   "to": [
+    "fernInst",
+    "asset"
+   ]
+  },
+  {
+   "from": [
+    "plantKeep",
+    "points"
+   ],
+   "to": [
+    "brambleKind",
+    "points"
+   ]
+  },
+  {
+   "from": [
+    "brambleKind",
+    "points"
+   ],
+   "to": [
+    "brambleInst",
+    "points"
+   ]
+  },
+  {
+   "from": [
+    "brambleAsset",
+    "asset"
+   ],
+   "to": [
+    "brambleInst",
+    "asset"
+   ]
+  },
+  {
+   "from": [
+    "plantKeep",
+    "points"
+   ],
+   "to": [
+    "spruceKind",
+    "points"
+   ]
+  },
+  {
+   "from": [
+    "spruceKind",
+    "points"
+   ],
+   "to": [
+    "spruceInst",
+    "points"
+   ]
+  },
+  {
+   "from": [
+    "spruceAsset",
+    "asset"
+   ],
+   "to": [
+    "spruceInst",
+    "asset"
    ]
   },
   {

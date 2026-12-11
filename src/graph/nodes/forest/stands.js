@@ -1,7 +1,7 @@
 /* forest.stands - the stands the ground layers read: one row set per 'trees' layer, { W: [[x, z, crown, h]] (world metres), con (conifer), sn (layer snow), seed }
    (what nature.js buildLife keeps as ST from o.userData.W / o.userData.wp). Tiny adapter, pure.
    Inputs: `layers` (host / tree layers: already-built { W, con, sn, seed } rows, used as they are: exact crown and height from the grown meshes),
-           `scene` (legacy.forest scene: objs [['trees', p, [x, y, z], yaw]] with frozen p.pts rows [x, z, size k, ...] local to the layer).
+           `points` (forest.generate stands Points: r, h, con per tree, preferred), `scene` (legacy.forest scene: objs [['trees', p, [x, y, z], yaw]] with frozen p.pts rows [x, z, size k, ...] local to the layer).
    From a scene the rows are estimated: world position = layer position + yaw-rotated local point, h = REAL height of the preset x scale x k, crown = 12 % (conifer) / 28 % of h.
    Output `stands`. */
 import { defineNode } from '../../core/define.js';
@@ -14,7 +14,7 @@ export default defineNode({
  domain: 'forest',
  version: 1,
  cost: 'fast',
- inputs: { layers: T.Any, scene: T.Any },
+ inputs: { layers: T.Any, scene: T.Any, points: T.Points },
  outputs: { stands: T.Any },
  examples: [{
   params: {},
@@ -22,6 +22,18 @@ export default defineNode({
  }],
  run(i) {
   if (Array.isArray(i.layers) && i.layers.length) return { stands: i.layers.filter(s => s && s.W).map(s => ({ W: s.W, con: !!s.con, sn: s.sn ?? 0.5, seed: s.seed | 0 })) };
+  /* forest.generate's stands Points (attrs r, h, con): one source with the plants chain; grouped into a conifer and a broadleaf row set */
+  if (i.points?.n) {
+   const q = i.points;
+   const sn = (i.scene?.objs ?? []).find(o => o[0] === 'trees')?.[1]?.snow ?? 0.5;
+   const out = [];
+   for (const con of [1, 0]) {
+    const W = [];
+    for (let k = 0; k < q.n; k++) if (((q.attrs.con?.[k] ?? 0) > 0.5 ? 1 : 0) === con) W.push([q.P[3 * k], q.P[3 * k + 2], q.attrs.r?.[k] ?? 2, q.attrs.h?.[k] ?? 10]);
+    if (W.length) out.push({ W, con: !!con, sn, seed: 0 });
+   }
+   return { stands: out };
+  }
   const stands = [];
   for (const o of i.scene?.objs ?? []) {
    const [kind, p, pos, yaw] = o;

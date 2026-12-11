@@ -21,3 +21,6 @@ export const groundEnv = st => ({
  jobs: iceJobs({ objs, cam: pcam.position }),
  iceSeed: S.terrain.seed * 53 + (S.nature.reroll | 0)
 });
+
+/* host.plantEnv(st) of sinks/foliage.js: the real terrain, snow depth and wet ground the plant fit re-runs against */
+export const plantEnv = st => ({ ground: Ht, depth: (x, z) => snDepth(x, z, st?.s ?? 0.5), wet });

@@ -405,7 +405,7 @@
   },
   {
    "id": "life",
-   "type": "legacy.life",
+   "type": "foliage.life",
    "v": 1,
    "params": {
     "amount": 1,
@@ -442,7 +442,7 @@
   },
   {
    "id": "plants",
-   "type": "legacy.plants",
+   "type": "foliage.plants",
    "v": 1,
    "params": {
     "plants": true,

@@ -26,7 +26,7 @@ const fail = m => {
 const eq = (what, a, b) => hashAny(a) === hashAny(b) || fail(`${what} differs: ${JSON.stringify(a)} vs ${JSON.stringify(b)}`);
 const run = (id, i) => registry.get(id).run(i, { seed: 1 });
 const sec = (S, k) => ({ ...WD[k], ...(S[k] || {}) });
-const STILL = /^legacy\.(tree|ezTree|floor|tracks|wells|frost|windPlaster|forest|life|plants)$/;
+const STILL = /^legacy\.(tree|ezTree)$/;
 
 const cases = Object.entries(SCENES).map(([n, sc]) => ['preset ' + n, sc.s || {}]);
 cases.push(['snow + weather', { fog: { on: false, density: 0.04, pockets: 3 }, snowfall: { on: true, count: 12000, size: 0.01, area: 70, streak: 0.4, wind: -20, blow: true, drift: true, gust: 0.9 } }]);
