@@ -27,5 +27,7 @@ export function buildMansard(ring, p = {}) {
  }
  const top = ridgeRoof(inner, { pitch: 20, overhang: 0 }, 'hip');
  if (top) for (const f of top.faces) faces.push({ ...f, poly3d: f.poly3d.map(q => [q[0], q[1] + hm, q[2]]) });
+ /* no ridge roof fits the inner ring: close it with a flat cap */
+ else pushFace(faces, face('flat', inner.map(q => [q[0], hm, q[1]])));
  return { type: 'mansard', pitch: p.pitch ?? 40, overhang: 0, ridgeDir: top ? top.ridgeDir : 0, faces, eaves, ridges: top ? top.ridges.map(r => r.map(q => [q[0], q[1] + hm, q[2]])) : [], top: hm + (top ? top.top : 0), skirt: hm };
 }

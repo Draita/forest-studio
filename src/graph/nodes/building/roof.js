@@ -20,6 +20,7 @@ const planeY = (f, x, z) => {
 
 export function roofStage(spec, o) {
  const s = normSpec(spec);
+ if (!s) return spec;
  const S = styleOf(s.style);
  const rng = mul((s.seed ^ 0x700f) | 0);
  const ring = topRing(s);
@@ -28,7 +29,7 @@ export function roofStage(spec, o) {
  if (o.type === 'auto' && S.era === 'modern') type = type === 'parapetFlat' ? 'flat' : type;
  const pitch = o.pitch > 0 ? o.pitch : rr(rng, R.pitch || 40);
  const overhang = o.overhang >= 0 ? o.overhang : R.overhang ?? 0.4;
- const roof = buildRoof(type, ring, { pitch, overhang, parapet: R.parapet, thickness: R.parapetT, ...(R.sawtooth || {}) });
+ const roof = buildRoof(type, ring, { ridgeDir: o.ridgeDir, pitch, overhang, parapet: R.parapet, thickness: R.parapetT, ...(R.sawtooth || {}) });
  roof.y0 = floorYs(s).pop();
  s.roof = roof;
  const mods = s.modules.filter(m => !OWN.has(m.type));
@@ -50,7 +51,8 @@ export function roofStage(spec, o) {
    const inz = -f.normal[2] / nh;
    const cnt = Math.min(3, Math.floor((len - 1.4) / 3.2));
    const rise = Math.max(...p.map(q => q[1])) - a[1];
-   const t = Math.tan(roof.pitch * Math.PI / 180);
+   /* this face's own pitch (mansard 70 deg / gambrel 68 deg lower slopes differ from the node pitch) */
+   const t = nh / f.normal[1];
    const run = Math.max(0.5, rise / Math.max(0.2, t));
    for (let c = 0; c < cnt; c++) {
     const e = (c + 0.5) / cnt;

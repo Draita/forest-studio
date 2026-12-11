@@ -49,7 +49,8 @@ export function door_(B, m, f, pal) {
  B.box(pal.fk, f, w / 2 + 0.07, y + h / 2, 0.05, 0.14, h + 0.1, 0.1, pal.frame);
  B.box(pal.fk, f, 0, y + h + 0.07, 0.05, w + 0.28, 0.14, 0.1, pal.frame);
  /* step */
- B.box('stone', f, 0, y - 0.09, 0.3, w + 0.5, 0.18, 0.6, pal.base);
+ const sh = 0.18 + (m.drop || 0);
+ B.box('stone', f, 0, y - sh / 2, 0.3, w + 0.5, sh, 0.6, pal.base);
  if (m.var === 'barn') B.box(pal.fk, f, 0, y + h / 2, 0.06, 0.06, h, 0.04, pal.frame);
 }
 

@@ -9,7 +9,7 @@ import { obb, area } from '../../../lib/poly.js';
 export const RAD = Math.PI / 180;
 
 /* long-axis box of a ring: local (U along the long side, V across) -> world; isRect true when the ring fills its box */
-export function rectBox(ring) {
+export function rectBox(ring, dir = null) {
  const o = obb(ring);
  let ux = o.ux;
  let uz = o.uz;
@@ -18,6 +18,11 @@ export function rectBox(ring) {
  if (b > a) {
   [a, b] = [b, a];
   [ux, uz] = [-o.uz, o.ux];
+ }
+ /* optional wanted ridge direction [x, z]: use the box axis closest to it as U (the ridge) */
+ if (Array.isArray(dir) && Math.hypot(dir[0], dir[1]) > 1e-6 && Math.abs(dir[0] * -uz + dir[1] * ux) > Math.abs(dir[0] * ux + dir[1] * uz)) {
+  [a, b] = [b, a];
+  [ux, uz] = [-uz, ux];
  }
  const A = Math.abs(area(ring));
  return { cx: o.cx, cz: o.cz, ux, uz, vx: -uz, vz: ux, a, b, isRect: ring.length === 4 && A > 1e-6 && Math.abs(A - 4 * a * b) < 0.02 * A };

@@ -23,18 +23,20 @@ export const copySpec = s => ({
  modules: (s.modules || []).map(m => ({ ...m, pos: m.pos ? m.pos.slice() : undefined }))
 });
 
-/* a usable CCW footprint ring from any spec (empty or degenerate specs get a 8 x 6 m box) */
+/* a usable CCW footprint ring from any spec: no footprint at all gets a 8 x 6 m box, a degenerate one gives null (callers skip it) */
 export const ringOf = s => {
  const f = s && s.footprint;
- const ok = Array.isArray(f) && f.length >= 3 && f.every(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]));
- const r = ok && Math.abs(area(f)) > 0.5 ? ccw(f) : rectRing(8, 6);
- return r;
+ if (!Array.isArray(f) || !f.length) return rectRing(8, 6);
+ const ok = f.length >= 3 && f.every(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]));
+ return ok && Math.abs(area(f)) > 0.5 ? ccw(f) : null;
 };
 
-/* same, as a normalised spec copy with sane floors/walls arrays */
+/* same, as a normalised spec copy with sane floors/walls arrays (null for a degenerate footprint) */
 export const normSpec = s => {
+ const ring = ringOf(s);
+ if (!ring) return null;
  const c = copySpec(s || {});
- c.footprint = ringOf(s);
+ c.footprint = ring;
  c.seed = fin(c.seed, 0) | 0;
  c.style = c.style || 'plasterTown';
  c.base = fin(c.base, 0);

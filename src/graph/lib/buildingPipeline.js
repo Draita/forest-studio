@@ -27,11 +27,13 @@ export const LOT_STYLE = { churchTower: 'church' };
 /*
  * specFromLot(lot, ground) - a city.lotSpecs spec (polygon footprint, floor count, roof type, party flags, world base) run through the same stages as makeBuildingSpec.
  * The lot ring is kept as is (edge i stays edge i; a CW ring is flipped together with its wall flags); the stages pick storey heights, jetties, facade modules, roof faces and the plinth.
- * ground is a Field-like { sample(x, z) } returning world y, so base and plinth follow the terrain under the lot; without it the lot's own base is used.
+ * Returns null for a degenerate footprint. ground is a Field-like { sample(x, z) } returning world y, so base and plinth follow the terrain under the lot; without it the lot's own base is used.
  */
 export function specFromLot(lot, ground = null) {
  const fp = lot.footprint.map(q => [q[0], q[1]]);
  const n = fp.length;
+ /* degenerate lot: no building (null), the caller skips it */
+ if (n < 3 || !fp.every(q => Number.isFinite(q[0]) && Number.isFinite(q[1])) || Math.abs(area(fp)) <= 0.5) return null;
  const flip = area(fp) < 0;
  const ring = flip ? fp.slice().reverse() : fp;
  let mask = 0;
@@ -45,7 +47,7 @@ export function specFromLot(lot, ground = null) {
  const spec0 = makeSpec({ id: lot.id, seed, style, footprint: ring, walls });
  const spec1 = massStage(spec0, { floors: lot.floors?.length || 0, storeyH: 0, jetty: -1, groundH: lot.base || 0, partyMask: mask }, ground);
  const spec2 = facadeStage(spec1, { density: 1, door: true, shutters: -1, signs: -1 });
- const spec3 = roofStage(spec2, { type: LOT_ROOF[lot.roof?.type] || 'auto', pitch: lot.roof?.pitch || 0, overhang: lot.roof?.overhang ?? -1, dormers: -1, chimneys: -1 });
+ const spec3 = roofStage(spec2, { type: LOT_ROOF[lot.roof?.type] || 'auto', pitch: lot.roof?.pitch || 0, overhang: lot.roof?.overhang ?? -1, dormers: -1, chimneys: -1, ridgeDir: lot.roof?.ridgeDir });
  const out = assembleStage(spec3, {});
  out.id = lot.id;
  return out;
