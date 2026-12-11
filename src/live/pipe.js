@@ -147,9 +147,12 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  }
  const ov = pass(overlay, cam).getTextureNode();
  rp.outputColorTransform = false;
- rp.outputNode = mix(renderOutput(n), renderOutput(ov, THREE.NoToneMapping), ov.a);
+ const OUT = [mix(renderOutput(n), renderOutput(ov, THREE.NoToneMapping), ov.a), mix(n, ov, ov.a)];
+ rp.outputNode = OUT[0];
  return {
   fx,
+  /* lin(true): linear, untone-mapped output, for a pane that draws it into a target which the canvas output pass then tone maps and encodes once */
+  lin: on => rp.outputNode !== OUT[+on] && ((rp.outputNode = OUT[+on]), (rp.needsUpdate = true)),
   render: () => {
    BGF.value = ambT(cam.position.y);
    BGD.value = fogDk();

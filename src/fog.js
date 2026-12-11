@@ -401,13 +401,13 @@ export function buildPockets() {
 }
 // pockets, wisps and banks share the main layer's falloff (from their own ground): the tracer sums volumes with one falloff exactly
 const fogHF = b => Object.assign(b.userData.trace, { heightFalloff: fogFall[0], heightBase: b.userData.hy });
-export const fogVis = () => {
- pockets.visible = traced();
+export const fogVis = (t = traced()) => {
+ pockets.visible = t;
  allFog().forEach(b => {
   b.visible = fogShow(b) && active === pcam;
-  b.material = b.userData[traced() ? 'trace' : 'raster'];
+  b.material = b.userData[t ? 'trace' : 'raster'];
  });
-}; // editor preview: slabs only, the tracer adds the pockets
+}; // editor preview: slabs only, the tracer adds the pockets (t: per pane, so Live / editor panes beside a Render pane keep the raster fog)
 export const applyFog = () => {
  clampS('fog');
  const f = S.fog,

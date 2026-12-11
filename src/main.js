@@ -6929,9 +6929,10 @@ const AOP = new Map(),
     return rp;
    })()
   ).get(cam); // GTAO: contact darkening under trees, in wells and between rocks, like the traced light
+// Live in a pane: a pipeline drawn straight to the canvas overwrites the other panes, so it renders linear colour (lin) into a canvas-sized target and PQ draws that
+// into the pane rect through the normal output pass, which tone maps and encodes it once (the pipeline's own encoded output got it twice: washed white)
 const PRT = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType }),
- PQ = new THREE.QuadMesh(new THREE.MeshBasicNodeMaterial({ map: PRT.texture, toneMapped: false, depthTest: false, depthWrite: false }));
-PRT.texture.colorSpace = THREE.SRGBColorSpace;
+ PQ = new THREE.QuadMesh(new THREE.MeshBasicNodeMaterial({ map: PRT.texture, depthTest: false, depthWrite: false }));
 function pass(cam, r, trc, lv) {
  if (r) {
   renderer.setViewport(...r);
@@ -6983,13 +6984,15 @@ function pass(cam, r, trc, lv) {
   scene.environmentIntensity = S.sky.intensity * (gOn ? LQE.env : 1); /* the cache supplies the sky light and the bounce: the env and the hemisphere stand-in would count twice */
   bounce.visible = !gOn;
   if (gOn) giObj?.update(cam, pt);
-  const sub = multi(); /* in a pane: Live renders into a canvas-sized target, then is drawn into the pane rect (its TAA owns the view offset) */
+  const sub = multi(),
+   lp = lqPipes(cam);
+  lp.lin(sub);
   if (sub) {
    const z = renderer.getDrawingBufferSize(new THREE.Vector2());
    PRT.setSize(z.x, z.y);
    renderer.setRenderTarget(PRT);
   }
-  const out = lqPipes(cam).render(); /* export after the Live pipeline has drawn, so the file is what Live shows */
+  const out = lp.render(); /* export after the Live pipeline has drawn, so the file is what Live shows */
   if (sub) {
    renderer.setRenderTarget(null);
    renderer.setViewport(...r);
@@ -7048,9 +7051,11 @@ renderer.setAnimationLoop(t => {
   renderer.clearDepth();
   renderer.setViewport(...q.r);
   renderer.setScissor(...q.r);
+  if (L) fogVis(q.sh === 'render');
   pass(q.cam, q.r, L && q.sh === 'render', q.sh === 'live');
   if (q.cam.view?.enabled) q.cam.clearViewOffset();
  }
+ if (L) fogVis();
  renderer.setScissorTest(false);
  const z = renderer.getSize(new THREE.Vector2());
  renderer.setViewport(0, 0, z.x, z.y);
