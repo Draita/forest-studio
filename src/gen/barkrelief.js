@@ -2,8 +2,8 @@
 // spruce: the fir_bark diffuse luminance, which has no disp scan) is decoded once; ring vertices move along the radius by height x amplitude, with the
 // same UVs as the colour / normal maps. Per-trunk hashed offset, scale and a meandering shear keep the 1 m vertical streaks from repeating.
 const HM = {}, S2 = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
-export const BARK_Z = 3.2, BARK_DX = 92; // relief zone (m above the foot) and the extra rings the trunk gets there (~3.5 cm apart)
-const AMP = { Oak: .026, Ash: .022, Pine: .032 }; // peak-to-peak depth (m) before the radius cap: oak furrows ~1 cm deep, spruce plates a bit more
+export const BARK_Z = 3.2, BARK_DX = 78; // relief zone (m above the foot) and the extra rings the trunk gets there (~4 cm apart)
+const AMP = { Oak: .036, Ash: .03, Pine: .04 }; // peak-to-peak depth (m) before the radius cap: oak furrows ~1 cm deep, spruce plates a bit more
 export const barkOn = sp => !!HM[sp];
 export async function loadBark(sp, url, lum) { // decode once to a normalised Float32 height field (1024 x 1024 at most)
  const im = await new Promise((ok, no) => Object.assign(new Image(), { onload() { ok(this); }, onerror: no, src: url })), w = Math.min(1024, im.width), h = Math.min(1024, im.height), c = Object.assign(document.createElement('canvas'), { width: w, height: h }), x = c.getContext('2d', { willReadFrequently: true });
@@ -29,7 +29,7 @@ export function barkUV(seed, ri) {
  ];
 }
 // amplitude in metres at ring radius T, arc length s from the foot: capped by the radius, fading out above the relief zone
-export const barkAmp = (sp, T, s) => Math.min(AMP[sp] ?? .02, .09 * T) * (1 - S2(BARK_Z, BARK_Z * 2, s));
+export const barkAmp = (sp, T, s) => Math.min(AMP[sp] ?? .02, .12 * T) * (1 - S2(BARK_Z, BARK_Z * 2, s));
 // extra rings for the trunk (lv 0) so the bottom metres are dense enough to carry the relief; Catmull-Rom through the original nodes
 export function barkDense(b, sp) {
  if (!barkOn(sp) || b.lv) return;

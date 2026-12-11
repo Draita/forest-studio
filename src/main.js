@@ -63,6 +63,7 @@ import { cardRime } from './gen/frost.js';
 import { buildBirds, BIRDS_P, SPECIES, loadCrow, flockAt } from './gen/birds.js';
 loadCrow().catch(() => {}); /* fetch + parse the baked crow at boot, so a flock placed later is not a still procedural stand-in until it arrives */
 import { WIND } from './gen/trees.js';
+import { loadBark } from './gen/barkrelief.js';
 import { lodC } from './gen/lod.js';
 import { litterAtlas } from './gen/life.js';
 import { undo, commit, realism, resetHist, hovS, undoPane } from './history.js';
