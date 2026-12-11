@@ -47,7 +47,7 @@ export function cells(P, W, H, g = 6) {
   q4: [[0, 0, X, Y], [x2, 0, W - x2, Y], [0, y2, X, H - y2], [x2, y2, W - x2, H - y2]]
  }[P.s];
  const D = { 1: [], h2: [['x', X, 0, g, H]], v2: [['y', 0, Y, W, g]], h3: [['x', X, 0, g, H], ['y', x2, Y, W - x2, g]], q4: [['x', X, 0, g, H], ['y', 0, Y, W, g]] }[P.s];
- return { C: C.map(r => r.map(v => Math.max(1, v | 0))), D };
+ return { C: C.map(r => r.map((v, j) => (j > 1 ? Math.max(1, v | 0) : v | 0))), D };
 }
 // the largest rect of aspect a inside r, centred (the camera frame inside its pane)
 export const fit = (r, a) => {

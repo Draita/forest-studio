@@ -4423,13 +4423,12 @@ const serialize = () => ({
  ),
  objs: objs.children.map(o => [o.userData.kind, o.userData.p, o.position.toArray(), o.rotation.y, o.scale.x])
 });
-// a loaded scene shows its camera: keep the pane layout when it has a camera pane (else one camera view, or the saved old `view`); S.render.live = a Render pane
+// a loaded scene shows its camera: keep the pane layout when it has a camera pane (else one camera view, or the saved old `view`); a saved S.render.live (trace preview) opens a Render pane
 function legacyPanes(st) {
  const P = st.view ? fromView(st.view, PN) : PN.p.slice(0, SPL[PN.s]).some(q => q.c === 'cam') ? structuredClone(PN) : fromView('cam', PN),
   v = P.p.slice(0, SPL[P.s]),
-  r = v.find(q => q.sh === 'render');
+  r = v.some(q => q.sh === 'render');
  if (S.render.live && !r) (v.find(q => q.c === 'cam') ?? v[0]).sh = 'render';
- if (!S.render.live && r) r.sh = lq ? 'live' : 'ed';
  return P;
 }
 // New scene (src/home.js, src/ui/newdlg.js): the dialog hands over a spec ({ type: 'preset' | 'forest' | 'inspire' | 'blank', ... }); one applyState builds it, with a fresh history.
@@ -6930,6 +6929,9 @@ const AOP = new Map(),
     return rp;
    })()
   ).get(cam); // GTAO: contact darkening under trees, in wells and between rocks, like the traced light
+const PRT = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType }),
+ PQ = new THREE.QuadMesh(new THREE.MeshBasicNodeMaterial({ map: PRT.texture, toneMapped: false, depthTest: false, depthWrite: false }));
+PRT.texture.colorSpace = THREE.SRGBColorSpace;
 function pass(cam, r, trc, lv) {
  if (r) {
   renderer.setViewport(...r);
@@ -6943,6 +6945,11 @@ function pass(cam, r, trc, lv) {
  if (snowMesh) snowMesh.visible = isP;
  const Q = lv && lq && mode === 'edit' && !trc && cam !== tcam,
   A = !trc && !Q && S.render.edAO && cam !== tcam && !wantCap;
+ // the AO pipeline draws the whole canvas: widen the frustum so the pane rect shows the camera view (the scissor keeps the rest)
+ if (A && multi()) {
+  const z = renderer.getSize(new THREE.Vector2());
+  cam.setViewOffset(r[2], r[3], -r[0], -r[1], z.x, z.y);
+ }
  if (!Q) {
   scene.environmentIntensity = S.sky.intensity;
   bounce.visible = true;
@@ -6976,7 +6983,19 @@ function pass(cam, r, trc, lv) {
   scene.environmentIntensity = S.sky.intensity * (gOn ? LQE.env : 1); /* the cache supplies the sky light and the bounce: the env and the hemisphere stand-in would count twice */
   bounce.visible = !gOn;
   if (gOn) giObj?.update(cam, pt);
+  const sub = multi(); /* in a pane: Live renders into a canvas-sized target, then is drawn into the pane rect (its TAA owns the view offset) */
+  if (sub) {
+   const z = renderer.getDrawingBufferSize(new THREE.Vector2());
+   PRT.setSize(z.x, z.y);
+   renderer.setRenderTarget(PRT);
+  }
   const out = lqPipes(cam).render(); /* export after the Live pipeline has drawn, so the file is what Live shows */
+  if (sub) {
+   renderer.setRenderTarget(null);
+   renderer.setViewport(...r);
+   renderer.setScissor(...r);
+   PQ.render(renderer);
+  }
   if (wantCap && !multi()) {
    const f = wantCap;
    wantCap = false;
@@ -7030,6 +7049,7 @@ renderer.setAnimationLoop(t => {
   renderer.setViewport(...q.r);
   renderer.setScissor(...q.r);
   pass(q.cam, q.r, L && q.sh === 'render', q.sh === 'live');
+  if (q.cam.view?.enabled) q.cam.clearViewOffset();
  }
  renderer.setScissorTest(false);
  const z = renderer.getSize(new THREE.Vector2());
