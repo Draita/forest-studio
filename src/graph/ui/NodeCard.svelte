@@ -1,5 +1,6 @@
 <script>
  // One node, built only from its defineNode() definition: sockets become handles, parameters become the widget their helper names.
+ import { onDestroy } from 'svelte';
  import { Handle, Position } from '@xyflow/svelte';
  import { T } from '../core/types.js';
  import { nodeOf, isLinked } from '../core/graph.js';
@@ -20,6 +21,8 @@
  let { id, selected = false } = $props();
  const W = { slider: Slider, select: Enum, toggle: Toggle, color: Color, draw: StrokeDraw, curve: CurveEditor, ring: RegionRing, picker: AssetPicker, paint: PaintMask };
  const node = $derived((st.pv, nodeOf(store.g, id)));
+ /* a fresh copy of the params on every change: the node object is mutated in place, so the widgets would never see an undo */
+ const vals = $derived((st.pv, { ...nodeOf(store.g, id)?.params }));
  const def = $derived(node && registry.get(node.type));
  const lay = $derived(def && layerOf(def.domain));
  const dim = $derived(lay && !layerVisible(lay));
@@ -29,9 +32,14 @@
  const linked = name => (st.pv, isLinked(store.g, id, name));
  const hover = (sock, on) => {
   if (!on) return fieldPreview.hide();
-  const v = peek(id, sock);
-  if (v) fieldPreview.show(v);
+  try {
+   const v = peek(id, sock);
+   if (v) fieldPreview.show(v);
+  } catch (e) {
+   console.warn('field preview', e);
+  }
  };
+ onDestroy(() => fieldPreview.hide());
 </script>
 
 {#if node}
@@ -53,7 +61,7 @@
        <span class="lk">linked</span>
       {:else}
        {@const Wd = W[inp.desc.widget]}
-       {#if Wd}<Wd value={node.params[inp.name]} p={inp.desc} nodeId={id} name={inp.name} onchange={v => setParam(id, inp.name, v)} />{/if}
+       {#if Wd}<Wd value={vals[inp.name]} p={inp.desc} nodeId={id} name={inp.name} onchange={v => setParam(id, inp.name, v)} />{/if}
       {/if}
       <button class="pin nodrag" class:on={exposed(inp.name)} title="Expose in the quick panel" onclick={() => toggleExpose(inp.name)}>◆</button>
      {:else}

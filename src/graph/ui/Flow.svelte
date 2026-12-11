@@ -7,7 +7,7 @@
  import { T, canLink } from '../core/types.js';
  import { linkId, nodeOf } from '../core/graph.js';
  import { registry } from '../core/registry.js';
- import { st, store, layerOf, addNode, linkNodes, setPos, removeAll, groupNodes, ungroupId, undo, redo, toggleHidden } from './store.svelte.js';
+ import { st, store, layerOf, addNode, linkNodes, moveNodes, moveGroup, removeAll, groupNodes, ungroupId, undo, redo, toggleHidden } from './store.svelte.js';
  import NodeCard from './NodeCard.svelte';
  import GroupCard from './GroupCard.svelte';
 
@@ -16,7 +16,7 @@
   edges = $state.raw([]),
   host,
   hov = false,
-  mouse = [0, 0],
+  mouse = null,
   pal = $state(null),
   q = $state(''),
   pi = $state(0),
@@ -93,7 +93,11 @@
   removeAll(ids, es.filter(e => !ids.includes(e.source) && !ids.includes(e.target)).map(e => e.id));
   rebuild();
  };
- const onnodedragstop = ({ nodes: ns }) => ns.forEach(n => setPos(n.id, n.position.x, n.position.y));
+ const onnodedragstop = ({ nodes: ns }) => {
+  const gs = ns.filter(n => n.id.startsWith('g:'));
+  moveNodes(ns.filter(n => !n.id.startsWith('g:')).map(n => [n.id, n.position.x, n.position.y]));
+  gs.forEach(n => moveGroup(n.id.slice(2), n.position.x, n.position.y));
+ };
  const onselectionchange = ({ nodes: ns }) => {
   const s = ns.map(n => n.id);
   if (s.join() !== st.sel.join()) st.sel = s;
@@ -112,7 +116,10 @@
  export const actions = { group: doGroup, ungroup: doUngroup, undo, redo, hide: () => toggleHidden(st.sel.filter(s => !s.startsWith('g:'))), add: openPal };
 
  function openPal() {
-  pal = screenToFlowPosition({ x: mouse[0], y: mouse[1] });
+  /* the pointer position when it is over the canvas, else the middle of it */
+  const r = host.getBoundingClientRect(),
+   m = mouse && mouse[0] >= r.left && mouse[0] <= r.right && mouse[1] >= r.top && mouse[1] <= r.bottom ? mouse : [r.left + r.width / 2, r.top + r.height / 2];
+  pal = screenToFlowPosition({ x: m[0], y: m[1] });
   q = '';
   pi = 0;
   tick().then(() => pin?.focus());
@@ -145,8 +152,8 @@
    c = e.ctrlKey || e.metaKey,
    typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
   let hit = true;
-  if (k === 'tab' && !c) openPal();
-  else if (typing) hit = false;
+  if (typing) hit = false;
+  else if (k === 'tab' && !c) openPal();
   else if (c && k === 'z') e.shiftKey ? redo() : undo();
   else if (c && k === 'y') redo();
   else if (c && k === 'g') e.shiftKey ? doUngroup() : doGroup();

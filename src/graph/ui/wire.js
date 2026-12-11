@@ -1,0 +1,86 @@
+// Connects the Node Graph panel to the engine (main.js hands in the rebuild hooks):
+//   load(state)   before a scene builds: the world adopts the saved graph (or a fresh one, so user nodes never leak across scenes)
+//   synced()      after the terrain built: the panel shows the engine's graph
+//   pack()        the graph for the scene save, or undefined while it was never edited
+//   hot()         the pointer or focus is in the graph panel (global shortcuts must stay out)
+// A panel edit pushes the changed wrapper params into S (world.push), then rebuilds only what the edit reaches, debounced.
+import { createGraph, nodeOf, downstream } from '../core/graph.js';
+import { SECTION_MAP } from '../migrate.js';
+import { packGraph, unpackGraph } from '../../lib/saves.js';
+import { setGraph, store, subscribe } from './store.svelte.js';
+import { exposeToGui } from './expose.js';
+
+const SUN = new Set(['sunElev', 'sunAzim', 'sunIntensity', 'sunColor']);
+// which rebuild a wrapper node's change needs (the others only update S)
+const KIND = { terrain: 'terrain', sky: 'sky', fog: 'fog', snowfall: 'snow', weather: 'snow' };
+const wrapper = id => id === 'sky' || id in SECTION_MAP;
+
+export function wireGraph({ world, gui, panel, rebuild, commit, sync }) {
+ let edited = false,
+  quiet = false,
+  base = new Map(),
+  struct = '',
+  timer = 0;
+ const need = new Set();
+ const snapshot = () => new Map(store.g.nodes.map(n => [n.id, JSON.stringify(n.params)]));
+ const structOf = () => JSON.stringify([store.g.nodes.map(n => [n.id, n.type, n.group]), store.g.links, store.g.groups]);
+ const flush = () => {
+  timer = 0;
+  const all = need.has('all'),
+   f = new Set(need);
+  need.clear();
+  for (const k of ['terrain', 'sky', 'sun', 'fog', 'snow']) if (all || f.has(k)) rebuild[k]?.();
+  sync?.();
+  commit?.();
+ };
+ const onEdit = () => {
+  if (quiet) return;
+  edited = true;
+  const cur = snapshot();
+  for (const [id, js] of cur) {
+   if (base.get(id) === js) continue;
+   const node = nodeOf(store.g, id),
+    old = base.has(id) ? JSON.parse(base.get(id)) : {};
+   if (wrapper(id)) {
+    for (const k in node.params) {
+     if (JSON.stringify(node.params[k]) === JSON.stringify(old[k])) continue;
+     world.push(id, k, node.params[k]);
+     need.add(id === 'sky' && SUN.has(k) ? 'sun' : (KIND[id] ?? 'none'));
+    }
+   } else for (const d of downstream(store.g, id)) if (wrapper(d)) need.add(KIND[d] ?? 'none'); /* a user node: whatever wrapper sits downstream rebuilds */
+  }
+  base = cur;
+  const s = structOf();
+  if (s !== struct) {
+   struct = s;
+   need.add('all');
+  }
+  if (need.size) {
+   clearTimeout(timer);
+   timer = setTimeout(flush, 180);
+  }
+ };
+ subscribe(onEdit);
+ exposeToGui(gui);
+ return {
+  load(state) {
+   const g = unpackGraph(state?.graph);
+   world.setGraph(g ?? createGraph(1));
+   edited = !!g;
+  },
+  synced() {
+   clearTimeout(timer);
+   need.clear();
+   quiet = true;
+   setGraph(world.graph());
+   quiet = false;
+   base = snapshot();
+   struct = structOf();
+  },
+  pack: () => (edited ? packGraph(world.graph()) : undefined),
+  hot() {
+   const el = panel();
+   return !!el && (el.matches(':hover') || el.contains(document.activeElement));
+  }
+ };
+}
