@@ -210,7 +210,7 @@
    "type": "tree.silhouette",
    "v": 1,
    "params": {
-    "crownBase": 0.3,
+    "crownBase": 0.15,
     "crownTop": 0.7,
     "profile": {
      "pts": [

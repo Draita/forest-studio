@@ -1,12 +1,13 @@
 /*
  * tree/trunk - the trunk curve (level 0) from the origin, plus optional co-dominant leaders (deliquescent forks).
  * Excurrent (spruce): near straight, slight one-way sweep, small leader kink (growConifer trunk). Decurrent (oak): looser wander and a lean, splitting at forkHeight.
+ * stems: chance of a second stem from the root collar (growBroad: now and then a trunk has a twin, 7-18 deg off the vertical, .55-.85 of the height; a coppiced alder / hornbeam does it often).
  * Writes attrs height (tree height, m) on every curve.
  */
 import { defineNode, num, int } from '../../core/define.js';
 import { T } from '../../core/types.js';
 import { Y, jit, growWalk, fromList } from '../../lib/curves.js';
-import { add3, nrm3, sstep, D2R } from '../../../lib/util.js';
+import { add3, nrm3, sstep, D2R, mul } from '../../../lib/util.js';
 
 export default defineNode({
  id: 'tree.trunk',
@@ -25,7 +26,8 @@ export default defineNode({
   leaders: int(0, { min: 0, max: 6 }),
   forkHeight: num(0.45, { min: 0.15, max: 0.9 }),
   forkAngle: num(36, { min: 5, max: 70, unit: '°' }),
-  leaderBend: num(0, { min: 0, max: 1, step: 0.01 })
+  leaderBend: num(0, { min: 0, max: 1, step: 0.01 }),
+  stems: num(0, { min: 0, max: 1, step: 0.01 })
  },
  outputs: { curves: T.Curves },
  run(i, ctx) {
@@ -74,7 +76,19 @@ export default defineNode({
     curves.push({ pts, par: 0, t: tf });
    }
   }
-  const list = curves.map((c, ci) => ({ pts: c.pts, rr: c.pts.map(() => 0), par: c.par, t: c.t, at: { level: ci ? 1 : 0, age: 0, height: H }, pa: {} }));
+  /* a second stem from the root collar: own rng, so the main trunk keeps its seed */
+  if (i.stems > 0) {
+   const q = mul((ctx.seed | 0) * 4099 + 17);
+   if (q() < i.stems) {
+    const a = jit(q, 7, 18) * D2R;
+    const az = q() * 6.283;
+    const o = H / 80;
+    const len = H * jit(q, 0.55, 0.85);
+    const pts = growWalk(q, [Math.cos(az) * o, 0, Math.sin(az) * o], [Math.sin(a) * Math.cos(az), Math.cos(a), Math.sin(a) * Math.sin(az)], len, { seg: i.segment, momentum: 0.8, wander: i.wander, gravity: 0.01 });
+    curves.push({ pts, par: -1, t: 0, stem: true });
+   }
+  }
+  const list = curves.map((c, ci) => ({ pts: c.pts, rr: c.pts.map(() => 0), par: c.par, t: c.t, at: { level: ci && !c.stem ? 1 : 0, age: 0, height: H }, pa: {} }));
   return { curves: fromList(list) };
  },
  examples: [{ params: { leaders: 3 }, expect: o => (o.curves.count === 4 ? true : 'expected trunk + 3 leaders') }]

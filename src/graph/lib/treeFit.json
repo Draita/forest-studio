@@ -2,43 +2,40 @@
  "pine-small": {
   "height": 7,
   "whorls": {
-   "lengthRel": 0.165
+   "lengthRel": 0.238
   },
   "needles": {
-   "density": 43.1
+   "density": 155.7
   }
  },
  "pine-medium": {
   "height": 15.99,
   "whorls": {
-   "lengthRel": 0.165
+   "lengthRel": 0.271
   },
   "needles": {
-   "density": 38.2
+   "density": 73.8
   }
  },
  "pine-large": {
   "height": 26.04,
   "whorls": {
-   "lengthRel": 0.155
+   "lengthRel": 0.262
   },
   "needles": {
-   "density": 19.9
-  },
-  "cover": {
-   "rate": 0.32
+   "density": 42.5
   }
  },
  "aspen-small": {
-  "height": 5.57,
+  "height": 5.63,
   "limbs": {
-   "lengthRel": 0.511
+   "lengthRel": 0.299
   },
   "boughs": {
-   "spacing": 0.12
+   "spacing": 0.127
   },
   "twigs": {
-   "spacing": 0.12
+   "spacing": 0.127
   },
   "leaves": {
    "size": 0.289
@@ -47,28 +44,28 @@
  "alder-small": {
   "height": 5.16,
   "limbs": {
-   "lengthRel": 0.375
+   "lengthRel": 0.338
   },
   "boughs": {
-   "spacing": 0.119
+   "spacing": 0.162
   },
   "twigs": {
-   "spacing": 0.119
+   "spacing": 0.162
   },
   "leaves": {
    "size": 0.236
   }
  },
  "birch-small": {
-  "height": 7.11,
+  "height": 7.19,
   "limbs": {
-   "lengthRel": 0.557
+   "lengthRel": 0.504
   },
   "boughs": {
-   "spacing": 0.239
+   "spacing": 0.285
   },
   "twigs": {
-   "spacing": 0.239
+   "spacing": 0.285
   },
   "leaves": {
    "size": 0.313
@@ -84,9 +81,9 @@
   }
  },
  "bush-1": {
-  "height": 1.78,
+  "height": 1.79,
   "limbs": {
-   "lengthRel": 0.405
+   "lengthRel": 0.54
   },
   "boughs": {
    "spacing": 0.1
@@ -105,51 +102,51 @@
   }
  },
  "hornbeam-small": {
-  "height": 5.75,
+  "height": 5.87,
   "limbs": {
-   "lengthRel": 0.724
+   "lengthRel": 0.483
   },
   "boughs": {
-   "spacing": 0.243
+   "spacing": 0.298
   },
   "twigs": {
-   "spacing": 0.243
+   "spacing": 0.298
   },
   "leaves": {
    "size": 0.346
   }
  },
  "beech-small": {
-  "height": 6.17,
+  "height": 6.24,
   "limbs": {
-   "lengthRel": 0.676
+   "lengthRel": 0.543
   },
   "boughs": {
-   "spacing": 0.215
+   "spacing": 0.231
   },
   "twigs": {
-   "spacing": 0.215
+   "spacing": 0.231
   },
   "leaves": {
    "size": 0.29
   }
  },
  "aspen-medium": {
-  "height": 13.82,
+  "height": 13.86,
   "limbs": {
-   "lengthRel": 0.433
+   "lengthRel": 0.281
   },
   "boughs": {
-   "spacing": 0.331
+   "spacing": 0.39
   },
   "twigs": {
-   "spacing": 0.331
+   "spacing": 0.39
   }
  },
  "bush-2": {
   "height": 1.44,
   "limbs": {
-   "lengthRel": 0.39
+   "lengthRel": 0.398
   },
   "boughs": {
    "spacing": 0.114
@@ -159,15 +156,15 @@
   }
  },
  "oak-small": {
-  "height": 6.31,
+  "height": 6.1,
   "limbs": {
-   "lengthRel": 0.659
+   "lengthRel": 0.585
   },
   "boughs": {
-   "spacing": 0.116
+   "spacing": 0.165
   },
   "twigs": {
-   "spacing": 0.116
+   "spacing": 0.165
   },
   "leaves": {
    "size": 0.437
@@ -176,34 +173,34 @@
  "alder-medium": {
   "height": 12.58,
   "limbs": {
-   "lengthRel": 0.353
+   "lengthRel": 0.312
   },
   "boughs": {
-   "spacing": 0.32
+   "spacing": 0.472
   },
   "twigs": {
-   "spacing": 0.32
+   "spacing": 0.472
   }
  },
  "ash-small": {
-  "height": 6.1,
+  "height": 5.43,
   "limbs": {
-   "lengthRel": 0.585
+   "lengthRel": 0.589
   },
   "boughs": {
-   "spacing": 0.196
+   "spacing": 0.244
   },
   "twigs": {
-   "spacing": 0.196
+   "spacing": 0.244
   },
   "leaves": {
    "size": 0.258
   }
  },
  "bush-3": {
-  "height": 0.94,
+  "height": 0.99,
   "limbs": {
-   "lengthRel": 1.833
+   "lengthRel": 1.637
   },
   "boughs": {
    "spacing": 0.1
@@ -213,27 +210,27 @@
   }
  },
  "birch-medium": {
-  "height": 16.78,
+  "height": 16.87,
   "limbs": {
-   "lengthRel": 0.495
+   "lengthRel": 0.462
   },
   "boughs": {
-   "spacing": 0.813
+   "spacing": 0.906
   },
   "twigs": {
-   "spacing": 0.813
+   "spacing": 0.906
   }
  },
  "aspen-large": {
-  "height": 22.81,
+  "height": 22.9,
   "limbs": {
-   "lengthRel": 0.415
+   "lengthRel": 0.279
   },
   "boughs": {
-   "spacing": 0.811
+   "spacing": 1.007
   },
   "twigs": {
-   "spacing": 0.811
+   "spacing": 1.007
   },
   "leaves": {
    "size": 0.341
@@ -242,40 +239,40 @@
  "alder-large": {
   "height": 20.78,
   "limbs": {
-   "lengthRel": 0.34
+   "lengthRel": 0.307
   },
   "boughs": {
-   "spacing": 0.932
+   "spacing": 1.411
   },
   "twigs": {
-   "spacing": 0.932
+   "spacing": 1.411
   },
   "leaves": {
    "size": 0.316
   }
  },
  "hornbeam-medium": {
-  "height": 10.53,
+  "height": 10.64,
   "limbs": {
-   "lengthRel": 0.834
+   "lengthRel": 0.63
   },
   "boughs": {
-   "spacing": 0.432
+   "spacing": 0.657
   },
   "twigs": {
-   "spacing": 0.432
+   "spacing": 0.657
   }
  },
  "beech-medium": {
-  "height": 16.44,
+  "height": 16.75,
   "limbs": {
-   "lengthRel": 0.688
+   "lengthRel": 0.502
   },
   "boughs": {
-   "spacing": 0.509
+   "spacing": 0.666
   },
   "twigs": {
-   "spacing": 0.509
+   "spacing": 0.666
   }
  },
  "fir-medium": {
@@ -288,30 +285,30 @@
   }
  },
  "birch-large": {
-  "height": 24.33,
+  "height": 24.36,
   "limbs": {
-   "lengthRel": 0.457
+   "lengthRel": 0.452
   },
   "boughs": {
-   "spacing": 1.536
+   "spacing": 1.9
   },
   "twigs": {
-   "spacing": 1.536
+   "spacing": 1.9
   },
   "leaves": {
    "size": 0.661
   }
  },
  "oak-medium": {
-  "height": 11.02,
+  "height": 12.21,
   "limbs": {
-   "lengthRel": 0.737
+   "lengthRel": 0.51
   },
   "boughs": {
-   "spacing": 0.308
+   "spacing": 0.421
   },
   "twigs": {
-   "spacing": 0.308
+   "spacing": 0.421
   }
  },
  "spruce-medium": {
@@ -324,57 +321,57 @@
   }
  },
  "ash-medium": {
-  "height": 12.58,
+  "height": 11.79,
   "limbs": {
-   "lengthRel": 0.673
+   "lengthRel": 0.683
   },
   "boughs": {
-   "spacing": 0.73
+   "spacing": 0.905
   },
   "twigs": {
-   "spacing": 0.73
+   "spacing": 0.905
   }
  },
  "hornbeam-large": {
-  "height": 16.23,
+  "height": 18.7,
   "limbs": {
-   "lengthRel": 0.938
+   "lengthRel": 0.581
   },
   "boughs": {
-   "spacing": 0.88
+   "spacing": 1.52
   },
   "twigs": {
-   "spacing": 0.88
+   "spacing": 1.52
   },
   "leaves": {
    "size": 0.508
   }
  },
  "beech-large": {
-  "height": 28.59,
+  "height": 29.79,
   "limbs": {
-   "lengthRel": 0.656
+   "lengthRel": 0.46
   },
   "boughs": {
-   "spacing": 0.886
+   "spacing": 1.333
   },
   "twigs": {
-   "spacing": 0.886
+   "spacing": 1.333
   },
   "leaves": {
    "size": 0.802
   }
  },
  "oak-large": {
-  "height": 19.11,
+  "height": 19.2,
   "limbs": {
-   "lengthRel": 0.676
+   "lengthRel": 0.557
   },
   "boughs": {
-   "spacing": 0.844
+   "spacing": 1.119
   },
   "twigs": {
-   "spacing": 0.844
+   "spacing": 1.119
   },
   "leaves": {
    "size": 0.518
@@ -390,15 +387,15 @@
   }
  },
  "ash-large": {
-  "height": 21.36,
+  "height": 19.99,
   "limbs": {
-   "lengthRel": 0.56
+   "lengthRel": 0.578
   },
   "boughs": {
-   "spacing": 1.615
+   "spacing": 2.204
   },
   "twigs": {
-   "spacing": 1.615
+   "spacing": 2.204
   },
   "leaves": {
    "size": 0.475

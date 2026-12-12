@@ -206,25 +206,21 @@
    "type": "tree.silhouette",
    "v": 1,
    "params": {
-    "crownBase": 0.2,
+    "crownBase": 0,
     "crownTop": 0.7,
     "profile": {
      "pts": [
       [
        0,
-       0.55
+       1
       ],
       [
-       0.4,
-       0.95
-      ],
-      [
-       0.75,
-       0.7
+       0.5,
+       1
       ],
       [
        1,
-       0.2
+       0.5
       ]
      ]
     }
@@ -278,7 +274,8 @@
     "lean": 0.04,
     "leaders": 3,
     "forkHeight": 0.4,
-    "forkAngle": 30
+    "forkAngle": 30,
+    "stems": 0.3
    },
    "pos": [
     0,

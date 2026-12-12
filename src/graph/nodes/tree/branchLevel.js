@@ -2,10 +2,13 @@
  * tree/branchLevel - one level of branches: points along every curve of level-1 (rings = whorls, spiral, opposite, alternate, random), each grown as a momentum-walk curve.
  * Points on Curve + Grow Curve fused, so the Whorls / Pine / Oak groups need one node per level. Reads the silhouette (tree/silhouette) from the trunk when present.
  * length: metres (0 = lengthRel of the tree height) times the silhouette; childRatio > 0 instead sizes a child from its parent (parent length x ratio x (1 - shorten t)).
+ * Irregularity (gen/trees.js, all 0 = off): skipRing = chance a whole whorl is missing, sparseRing = chance a whorl keeps only 1-2 limbs, dropLimb = chance a single limb is missing, tiers = length swing of tiers up the trunk (amplitude, tierFreq waves per tree height, random phase per tree),
+ * sectors = azimuth sector gaps (limbs where a two-wave pattern, random per tree, rises above 1 - sectors are left out) and lopsided lobes (asymmetry).
  * mask: azimuth sector (deg), height range and radius of the branch heading that may carry a branch.
  */
 import { defineNode, num, int, enumOf, bool, region } from '../../core/define.js';
 import { T } from '../../core/types.js';
+import { mul } from '../../../lib/util.js';
 import { toList, fromList, pointsAlong, growWalk, jit, lvOf, treeVar } from '../../lib/curves.js';
 
 export default defineNode({
@@ -43,17 +46,27 @@ export default defineNode({
   stubs: int(0, { min: 0, max: 8 }),
   useMask: bool(false),
   mask: region(),
-  treeVar: num(0, { min: 0, max: 1 })
+  treeVar: num(0, { min: 0, max: 1 }),
+  skipRing: num(0, { min: 0, max: 0.5 }),
+  sparseRing: num(0, { min: 0, max: 0.5 }),
+  dropLimb: num(0, { min: 0, max: 0.5 }),
+  tiers: num(0, { min: 0, max: 0.6 }),
+  tierFreq: num(2.5, { min: 0.5, max: 8 }),
+  sectors: num(0, { min: 0, max: 1 })
  },
  outputs: { curves: T.Curves },
  run(i, ctx) {
   const r = ctx.rng;
   const list = toList(i.parents);
   const nb = list.length;
-  const pts = pointsAlong(list, { level: i.level - 1, mode: i.mode, count: i.count, spacing: i.spacing, offset: i.offset, start: i.start, end: i.end, angle: i.angle, angleTop: i.angleTop, angleJitter: i.angleJitter, useMask: i.useMask, mask: i.mask, max: 700 }, r);
+  const pts = pointsAlong(list, { level: i.level - 1, mode: i.mode, count: i.count, spacing: i.spacing, offset: i.offset, start: i.start, end: i.end, angle: i.angle, angleTop: i.angleTop, angleJitter: i.angleJitter, useMask: i.useMask, mask: i.mask, skipRing: i.skipRing, sparseRing: i.sparseRing, dropLimb: i.dropLimb, max: 700 }, r);
   const n = ctx.budget.take(pts.n);
   const asA = r() * 6.283;
   const wide = treeVar(ctx.seed, i.treeVar).wide;
+  const rq = mul((ctx.seed | 0) * 6151 + i.level * 977 + 5);
+  const tp = [(0.5 + rq()) * i.tiers, rq() * 6.283, (0.6 + 0.8 * rq()) * i.tierFreq];
+  const sp = [rq() * 6.283, rq() * 6.283, rq() * 6.283, rq() * 6.283];
+  const sec = (a, y) => 0.6 * Math.sin(2 * a + sp[0] + 2 * y) + 0.4 * Math.sin(3 * a + sp[1] - 3 * y);
   for (let q = 0; q < n; q++) {
    const par = list[Math.round(pts.attrs.parent[q])];
    const Hh = par.at.height || 0;
@@ -64,6 +77,8 @@ export default defineNode({
    let len;
    if (i.childRatio > 0) len = pts.attrs.len[q] * i.childRatio * (1 - i.shorten * t);
    else len = (i.length > 0 ? i.length : i.lengthRel * wide * (Hh || pts.attrs.len[q])) * pts.attrs.sil[q];
+   if (i.sectors > 0 && sec(az, u) > 1 - i.sectors) continue;
+   if (i.tiers > 0) len *= 1 + tp[0] * Math.sin(((pts.P[3 * q + 1] / (Hh || 1)) * tp[2]) * 6.283 + tp[1]);
    len *= jit(r, 1 - i.variation, 1 + i.variation * 0.7) * (1 + i.asymmetry * Math.cos(az - asA));
    len = Math.max(len, 0.1);
    const p0 = [pts.P[3 * q], pts.P[3 * q + 1], pts.P[3 * q + 2]];

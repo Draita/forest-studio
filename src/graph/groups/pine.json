@@ -106,7 +106,7 @@
     "tip": 0.004,
     "baseRadius": 0,
     "slenderness": 33,
-    "flare": 0.55,
+    "flare": 1.25,
     "flareHeight": 0.6,
     "limbRatio": 0.2,
     "limbPerMeter": 0.016,
@@ -129,26 +129,29 @@
      "pts": [
       [
        0,
-       0.885
+       1
       ],
       [
        0.25,
-       0.68
+       0.76
       ],
       [
        0.5,
-       0.47
+       0.52
       ],
       [
        0.75,
-       0.26
+       0.27
       ],
       [
        1,
        0.04
       ]
      ]
-    }
+    },
+    "crownBaseTo": 0.52,
+    "reachAbs": true,
+    "baseTaper": 0.2
    },
    "pos": [
     240,
@@ -226,14 +229,14 @@
     "lengthRel": 0.165,
     "childRatio": 0,
     "shorten": 0.55,
-    "variation": 0.35,
+    "variation": 0.6,
     "asymmetry": 0.2,
     "segment": 0.28,
     "momentum": 0.5,
     "wander": 0.1,
-    "gravity": -0.09,
-    "gravityTop": -0.03,
-    "tipUp": 0.12,
+    "gravity": -0.12,
+    "gravityTop": -0.05,
+    "tipUp": 0.08,
     "kink": 0.1,
     "flat": 0,
     "stubs": 0,
@@ -247,7 +250,12 @@
      "a1": 360,
      "hMin": 0,
      "hMax": 100
-    }
+    },
+    "skipRing": 0.12,
+    "sparseRing": 0.14,
+    "dropLimb": 0.1,
+    "tiers": 0.17,
+    "tierFreq": 2.7
    },
    "pos": [
     480,

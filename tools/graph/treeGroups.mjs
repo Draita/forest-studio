@@ -150,12 +150,12 @@ export function branchProfileDemo() {
  */
 const TWIGS = { oak: 3.6, ash: 3.9, aspen: 3.15, birch: 2.16, alder: 3, beech: 2.55, hornbeam: 3 };
 const HB = {
- ash: { name: 'Ash', H: 14, cb: 0.44, opp: 1, len: [1, 0.5, 0.5, 0.38, 0.3], ang: [0, 50, 52, 45, 40], g: [0, -0.05, -0.025, 0.02, 0.05], gt: [0, 0.1, 0.06, 0.05, 0], gn: [0.03, 0.08, 0.12, 0.15, 0.15], rt: 0.0036, ls: 0.2, hd: 33, ws: 0.4, leaders: 0, prof: [[0, 0.55], [0.4, 1], [0.75, 0.7], [1, 0.2]] },
- aspen: { name: 'Aspen', H: 12, cb: 0.46, len: [1, 0.33, 0.45, 0.38, 0.28], ang: [0, 50, 45, 40, 35], g: [0, 0.02, 0.03, 0.03, 0.03], gt: [0, 0.02, 0.02, 0.02, 0], gn: [0.02, 0.06, 0.09, 0.12, 0.12], rt: 0.0036, ls: 0.07, hd: 36, ws: 0.2, leaders: 0, prof: [[0, 0.5], [0.45, 0.8], [0.8, 0.55], [1, 0.15]] },
- birch: { name: 'Birch', H: 14, cb: 0.3, len: [1, 0.42, 0.5, 0.45, 0.35], ang: [0, 42, 48, 40, 30], g: [0, 0.05, -0.05, -0.25, -0.3], gt: [0, 0.02, -0.06, -0.08, 0], gn: [0.025, 0.09, 0.12, 0.12, 0.12], rt: 0.0018, ls: 0.06, hd: 46, ws: 0.1, leaders: 0, prof: [[0, 0.45], [0.4, 0.85], [0.75, 0.6], [1, 0.15]] },
- alder: { name: 'Alder', H: 12, cb: 0.18, len: [1, 0.3, 0.5, 0.4, 0.3], ang: [0, 58, 50, 45, 40], g: [0, -0.01, 0.015, 0.03, 0.04], gt: [0, 0.05, 0.03, 0.02, 0], gn: [0.025, 0.1, 0.14, 0.16, 0.16], rt: 0.0035, ls: 0.09, hd: 36, ws: 0.3, leaders: 0, prof: [[0, 1], [0.35, 0.78], [0.7, 0.45], [1, 0.1]] },
- beech: { name: 'Beech', H: 16, cb: 0.38, len: [1, 0.55, 0.48, 0.4, 0.32], ang: [0, 42, 48, 50, 45], g: [0, 0.03, 0.02, 0.02, 0.03], gt: [0, 0.02, 0.02, 0.02, 0.02], gn: [0.03, 0.08, 0.12, 0.2, 0.26], rt: 0.0026, ls: 0.08, hd: 35, ws: 0.5, leaders: 2, prof: [[0, 0.6], [0.35, 1], [0.7, 0.85], [1, 0.3]] },
- hornbeam: { name: 'Hornbeam', H: 11, cb: 0.2, len: [1, 0.62, 0.52, 0.42, 0.32], ang: [0, 50, 52, 48, 45], g: [0, 0.025, 0.02, 0.02, 0.03], gt: [0, 0.02, 0.02, 0.02, 0.02], gn: [0.05, 0.14, 0.18, 0.22, 0.25], rt: 0.0028, ls: 0.08, hd: 30, ws: 0.8, leaders: 3, prof: [[0, 0.55], [0.4, 0.95], [0.75, 0.7], [1, 0.2]] }
+ ash: { name: 'Ash', H: 14, cb: 0.4, top: 0.85, opp: 1, len: [1, 0.5, 0.5, 0.38, 0.3], ang: [0, 50, 52, 45, 40], g: [0, -0.05, -0.025, 0.02, 0.05], gt: [0, 0.1, 0.06, 0.05, 0], gn: [0.03, 0.08, 0.12, 0.15, 0.15], rt: 0.0036, ls: 0.2, hd: 33, ws: 0.4, leaders: 0, prof: [[0, 0.55], [0.4, 1], [0.75, 0.7], [1, 0.2]] },
+ aspen: { name: 'Aspen', H: 12, cb: 0.35, top: 0.7, len: [1, 0.33, 0.45, 0.38, 0.28], ang: [0, 50, 45, 40, 35], g: [0, 0.02, 0.03, 0.03, 0.03], gt: [0, 0.02, 0.02, 0.02, 0], gn: [0.02, 0.06, 0.09, 0.12, 0.12], rt: 0.0036, ls: 0.07, hd: 36, ws: 0.2, leaders: 0, prof: [[0, 1], [0.5, 1], [1, 0.5]] },
+ birch: { name: 'Birch', H: 14, cb: 0.15, len: [1, 0.42, 0.5, 0.45, 0.35], ang: [0, 42, 48, 40, 30], g: [0, 0.05, -0.05, -0.25, -0.3], gt: [0, 0.02, -0.06, -0.08, 0], gn: [0.025, 0.09, 0.12, 0.12, 0.12], rt: 0.0018, ls: 0.06, hd: 46, ws: 0.1, leaders: 0, prof: [[0, 0.45], [0.4, 0.85], [0.75, 0.6], [1, 0.15]] },
+ alder: { name: 'Alder', H: 12, cb: 0.1, top: 0.85, len: [1, 0.3, 0.5, 0.4, 0.3], ang: [0, 58, 50, 45, 40], g: [0, -0.01, 0.015, 0.03, 0.04], gt: [0, 0.05, 0.03, 0.02, 0], gn: [0.025, 0.1, 0.14, 0.16, 0.16], rt: 0.0035, ls: 0.09, hd: 36, ws: 0.3, leaders: 0, prof: [[0, 1], [0.35, 0.9], [0.7, 0.65], [1, 0.35]] },
+ beech: { name: 'Beech', H: 16, cb: 0.2, len: [1, 0.55, 0.48, 0.4, 0.32], ang: [0, 42, 48, 50, 45], g: [0, 0.03, 0.02, 0.02, 0.03], gt: [0, 0.02, 0.02, 0.02, 0.02], gn: [0.03, 0.08, 0.12, 0.2, 0.26], rt: 0.0026, ls: 0.08, hd: 35, ws: 0.5, leaders: 2, prof: [[0, 0.5], [0.35, 1], [0.7, 0.95], [1, 0.4]] },
+ hornbeam: { name: 'Hornbeam', H: 11, cb: 0, len: [1, 0.62, 0.52, 0.42, 0.32], ang: [0, 50, 52, 48, 45], g: [0, 0.025, 0.02, 0.02, 0.03], gt: [0, 0.02, 0.02, 0.02, 0.02], gn: [0.05, 0.14, 0.18, 0.22, 0.25], rt: 0.0028, ls: 0.08, hd: 30, ws: 0.8, leaders: 3, prof: [[0, 1], [0.5, 1], [1, 0.5]] }
 };
 const r3 = x => Math.round(x * 1000) / 1000;
 /* the broadleaf params (oak() overrides) of one HB row at height H; fit numbers (limb length, spacing) start from the oak ones */
@@ -166,7 +166,7 @@ function broadP(k, H) {
  return {
   height: H,
   trunk: { wander: r3(h.gn[0] * 0.8), lean: h.leaders ? 0.04 : 0.1, leaders: h.leaders, forkHeight: 0.4, forkAngle: 30 },
-  silhouette: { crownBase: h.cb, crownTop: 0.7, profile: { pts: h.prof } },
+  silhouette: { crownBase: h.cb, crownTop: h.top ?? 0.7, profile: { pts: h.prof } },
   limbs: lvl(1, { ...(op && { mode: op }), childRatio: 0 }),
   boughs: lvl(2, { childRatio: h.len[2], ...(op && { mode: op }) }),
   twigs: lvl(3, { childRatio: h.len[3] }),
@@ -174,6 +174,11 @@ function broadP(k, H) {
   leaves: { size: r3(h.ls * TWIGS[k] * 1.07) }
  };
 }
+/* hand-tuned leaf cards (size, cards per metre along, cap) and the twig snow rate of the broadleaf Medium templates */
+/* legacy growBroad extras: second root-collar stem chance (bs: alder .18, hornbeam .3, birch often 2), denser birch crown */
+const XTRA = { alder: { trunk: { stems: 0.18 } }, hornbeam: { trunk: { stems: 0.3 } } };
+const LEAF = { oak: [0.482, 8], ash: [0.384, 17], aspen: [0.321, 20], beech: [0.554, 25], birch: [0.53, 35], alder: [0.284, 14], hornbeam: [0.438, 13] };
+const leafP = k => ({ leaves: { size: LEAF[k][0], along: LEAF[k][1], max: 16000 }, cover: { twigRate: 0.6 } });
 const deep = (a, b) => {
  const o = { ...a };
  for (const [k, v] of Object.entries(b || {})) o[k] = v && typeof v === 'object' && !Array.isArray(v) && a?.[k] && typeof a[k] === 'object' ? deep(a[k], v) : v;
@@ -183,11 +188,12 @@ const OAKM = () => JSON.parse(readFileSync(join(rootDir, 'tools/graph/treePreset
 const PINEM = () => JSON.parse(readFileSync(join(rootDir, 'tools/graph/treePresets.json'), 'utf8'))['pine-medium'].params;
 /* params of the Medium template of a species (before the fit) */
 export const SPECIES = {
- pine: { name: 'Pine', build: pine, P: () => PINEM(), H: 16 },
+ /* legacy growConifer: a self-pruned crown base that differs tree to tree (.12 .. .52 H), limb length a cone over the whole tree height (shorter lowest whorls), lost and aborted whorls, missing limbs, tiers of uneven length, a thick butt flare */
+ pine: { name: 'Pine', build: pine, P: () => deep(PINEM(), { silhouette: { crownBase: 0.12, crownBaseTo: 0.52, reachAbs: true, baseTaper: 0.2, profile: { pts: [[0, 1], [0.25, 0.76], [0.5, 0.52], [0.75, 0.27], [1, 0.04]] } }, whorls: { gravity: -0.12, gravityTop: -0.05, tipUp: 0.08, variation: 0.6, skipRing: 0.12, sparseRing: 0.14, dropLimb: 0.1, tiers: 0.17, tierFreq: 2.7 }, radius: { flare: 1.25 } }), H: 16 },
  spruce: { name: 'Spruce', build: pine, H: 16, P: () => deep(PINEM(), { silhouette: { crownBase: 0.05, profile: { pts: CONIFER_REACH.map(([x, y]) => [x, r3(y * 0.82)]) } }, whorls: { count: 5, spacing: 0.45, start: 0.05, angle: 105, angleTop: 62, gravity: -0.16, tipUp: 0.18 }, needles: { density: 40 } }) },
  fir: { name: 'Fir', build: pine, H: 16, P: () => deep(PINEM(), { silhouette: { crownBase: 0.08, profile: { pts: [[0, 0.7], [0.3, 0.62], [0.6, 0.42], [1, 0.05]] } }, whorls: { spacing: 0.8, angle: 90, angleTop: 80, flat: 0.5, gravity: -0.03, tipUp: 0.08 }, needles: { angle: 62, length: 0.62 } }) },
- oak: { name: 'Oak', build: oak, H: 12, P: () => OAKM() },
- ...Object.fromEntries(Object.entries(HB).map(([k, h]) => [k, { name: h.name, build: oak, H: h.H, P: () => deep(OAKM(), broadP(k, h.H)) }])),
+ oak: { name: 'Oak', build: oak, H: 12, P: () => deep(OAKM(), { ...leafP('oak'), radius: { slenderness: 20, flare: 1 }, silhouette: { crownBase: 0.15, crownTop: 0.7, profile: { pts: [[0, 1], [0.5, 1], [1, 0.6]] } } }) },
+ ...Object.fromEntries(Object.entries(HB).map(([k, h]) => [k, { name: h.name, build: oak, H: h.H, P: () => deep(deep(deep(OAKM(), broadP(k, h.H)), leafP(k)), XTRA[k] || {}) }])),
  bush: { name: 'Bush', build: oak, H: 2.2, P: () => deep(OAKM(), { height: 2.2, trunk: { leaders: 4, forkHeight: 0.12, forkAngle: 38, lean: 0.02, segment: 0.2 }, silhouette: { crownBase: 0.02, crownTop: 0.95, profile: { pts: [[0, 0.9], [0.5, 1], [1, 0.45]] } }, limbs: { mode: 'random', count: 4, spacing: 0.2, lengthRel: 0.9, segment: 0.2, angle: 60 }, boughs: { spacing: 0.15, segment: 0.12 }, twigs: { spacing: 0.15, segment: 0.1 }, radius: { slenderness: 14, tip: 0.004 }, bark: { sidesTrunk: 12, sidesThick: 6, sidesMid: 4, sidesThin: 3 }, leaves: { size: 0.3 } }) },
  trellis: { name: 'Trellis', build: oak, H: 2.5, P: () => deep(OAKM(), { height: 2.5, trunk: { leaders: 0, segment: 0.2, wander: 0.01, lean: 0 }, silhouette: { crownBase: 0.08, crownTop: 1, profile: { pts: [[0, 0.7], [0.5, 0.8], [1, 0.6]] } }, limbs: { mode: 'opposite', angle: 88, angleTop: 80, lengthRel: 0.5, flat: 1, spacing: 0.35, segment: 0.2, wander: 0.05 }, boughs: { spacing: 0.25, segment: 0.12 }, twigs: { spacing: 0.25, segment: 0.1 }, radius: { slenderness: 14, tip: 0.004 }, bark: { sidesTrunk: 10, sidesThick: 6, sidesMid: 4, sidesThin: 3 }, leaves: { size: 0.25 } }) }
 };
@@ -199,6 +205,12 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
  const files = { ...Object.fromEntries(Object.keys(SPECIES).map(k => [k + '.json', speciesGraph(k)])), 'whorls.json': whorls(), 'needle-tufts.json': needleTufts(), 'branch-profile.json': branchProfileDemo() };
  /* a species file keeps its hand-written "species" block (lib/species.js) */
  const old = f => (existsSync(join(dir, f)) ? JSON.parse(readFileSync(join(dir, f), 'utf8')).species : undefined);
- for (const [f, g] of Object.entries(files)) writeFileSync(join(dir, f), JSON.stringify({ species: old(f), ...G.saveGraph(g) }, null, 1) + '\n');
+ /* params that sit at their node default are left out of the file (an absent key is the default), so a new knob does not touch the species that do not use it */
+const OMIT = ['treeVar', 'leaderBend', 'step', 'twigRate', 'crownBaseTo', 'reachAbs', 'baseTaper', 'skipRing', 'sparseRing', 'dropLimb', 'tiers', 'tierFreq', 'sectors', 'stems'];
+const slim = j => {
+ for (const n of j.nodes || []) for (const k of OMIT) if (n.params && n.params[k] === reg.get(n.type)?.params?.[k]?.default) delete n.params[k];
+ return j;
+};
+for (const [f, g] of Object.entries(files)) writeFileSync(join(dir, f), JSON.stringify(slim({ species: old(f), ...G.saveGraph(g) }), null, 1) + '\n');
  console.log('wrote ' + Object.keys(files).join(', '));
 }

@@ -63,7 +63,7 @@ for (const sp of Object.keys(PRESET).concat(['bush'])) {
    if (e < best.e) best = { e, H, wk, dk };
    H = clamp(H * (L.top / m.top) ** 0.8, 0.5, 80);
    wk = clamp(wk * (L.width / m.width) ** 0.7, 0.05, con ? 0.6 : 2);
-   dk = con ? clamp(dk * (L.tris / m.tris) ** 1, 1, 120) : clamp(dk * (m.tris / L.tris) ** 0.5, 0.1, 3);
+   dk = con ? clamp(dk * (L.tris / m.tris) ** 1, 1, 200) : clamp(dk * (m.tris / L.tris) ** 0.5, 0.1, 3);
   }
   ({ H, wk, dk } = best);
   const P = { height: +H.toFixed(2), [lvl]: { lengthRel: +wk.toFixed(3) }, ...(con ? { needles: { density: +dk.toFixed(1) } } : { boughs: { spacing: +dk.toFixed(3) }, twigs: { spacing: +dk.toFixed(3) } }) };

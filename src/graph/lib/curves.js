@@ -253,13 +253,19 @@ export function pointsAlong(list, opt, rng) {
    const ang = (opt.angle + (opt.angleTop - opt.angle) * u ** 1.6 + (opt.angleJitter || 0) * (rng() * 2 - 1)) * D2R;
    const dir = sideDir(d, ang, az, opt.level0 ?? true);
    if (opt.useMask && !inRegion(opt.mask, p, dir)) return;
-   P.push({ p, dir, t, u, az, L, bi, y: p[1], sil: crown ? silAt(b.at, u) : 1 });
+   if (opt.dropLimb > 0 && rng() < opt.dropLimb) return;
+   let sil = crown ? silAt(b.at, b.at.reachAbs ? p[1] / ct : u) : 1;
+   if (crown && b.at.baseTaper) sil *= 0.55 + 0.45 * sstep(0, b.at.baseTaper, p[1] - cb);
+   P.push({ p, dir, t, u, az, L, bi, y: p[1], sil });
   };
   let az0 = rng() * 6.283;
   if (mode === 'rings') {
    for (let s = t0 * L; s <= t1 * L && P.length < max; s += sp * (0.55 + 0.9 * rng())) {
-    const nB = Math.max(1, Math.round(opt.count * (0.7 + 0.6 * rng())));
+    let nB = Math.max(1, Math.round(opt.count * (0.7 + 0.6 * rng())));
     az0 += (opt.offset * D2R) * (0.7 + 0.6 * rng());
+    /* a whorl lost to snow break or browsing; an aborted one keeps a single limb or two (growConifer) */
+    if (opt.skipRing > 0 && rng() < opt.skipRing) continue;
+    if (opt.sparseRing > 0 && rng() < opt.sparseRing) nB = 1 + ((rng() * 2) | 0);
     for (let q = 0; q < nB; q++) place(s / L, az0 + (q * 6.283) / nB + (rng() - 0.5) * 1.0);
    }
   } else if (mode === 'spiral' || mode === 'opposite' || mode === 'alternate') {
