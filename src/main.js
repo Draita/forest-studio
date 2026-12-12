@@ -36,6 +36,7 @@ import { FXT, ambT, fogDk } from './live/froxel.js';
 import { planarSet } from './live/planar.js';
 import { ddgi } from './live/gi.js';
 import { applySnowSparkle } from './live/sparkle.js';
+import { crumb } from './ui/crumb.js';
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { acceleratedRaycast, SAH } from 'three-mesh-bvh';
@@ -74,7 +75,7 @@ loadCrow().catch(() => {}); /* fetch + parse the baked crow at boot, so a flock 
 import { twigTex, BARK, barkTex, loadBarkTextures } from './gen/barktex.js';
 export { BARK, barkTex };
 import { lodC } from './gen/lod.js';
-import { undo, commit, realism, resetHist, hovS, undoPane } from './history.js';
+import { undo, commit, realism, resetHist, hovS, undoPane, hist } from './history.js';
 import { FEATURES } from './features.js';
 import { bakeTreeWind, applySway, setWind, windTime } from './graph/sinks/windsway.js';
 import { shutterPT } from './graph/sinks/shutter.js';
@@ -156,6 +157,7 @@ if (location.hash === '#dev')
   buildSnow: () => buildSnow(),
   applyState: (...a) => applyState(...a),
   undo: n => undo(n),
+  hist: () => hist,
   pt: () => pt,
   rc: () => rc,
   renderer,
@@ -200,6 +202,13 @@ export let wake = 0,
  guides = false,
  uidN = 0,
  selT = -1; // selT: the single tree picked inside the selected Trees layer, -1 = the whole layer
+let isoT = true /* focus isolate: on by default */,
+ isoL = false /* layer isolate: the / key */,
+ isoTr = null,
+ rmb = false; /* right mouse button held: WASD fly only then */
+const ms = new Set() /* Shift-click multi-selection (empty, or 2+ layers including sel) */,
+ isoHid = new Map(),
+ lastT = new Map();
 
 // ---------- terrain ----------
 initSnowmat({ resetSNL: () => (SNL = null), buildTerrain: () => buildTerrain() });
@@ -960,6 +969,7 @@ const builders = {
     )
    ),
    /* EC: odd variants grow as stand-edge trees, even ones as interior trees */ M = G.map(() => []),
+   TIX = G.map(() => []) /* instance j of shape s belongs to tree TIX[s][j]: the focus isolate hides the others */,
    HN = G.map(
     (g, i) =>
      p.sk ? 1 : (i >= V + NSG ? HJ[i - V - NSG] / p.scale : hh ? hh / p.scale : (REAL[p.preset] ?? 12)) /
@@ -1130,6 +1140,7 @@ const builders = {
    );
    q.setFromAxisAngle(Y, ro).premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(Math.cos(la), 0, Math.sin(la)), lt));
    M[s].push(new THREE.Matrix4().compose(v, q, new THREE.Vector3(sc * j[0], sc * j[1], sc * j[2])));
+   TIX[s].push(i);
   }
   /* a template-only species borrows its "twig" texture (graph/lib/species.js) */
   const tsp = (w => (TWIG[w] || !TREE_SP[speciesOf(p.preset)]?.heights ? w : TREE_SP[speciesOf(p.preset)].twig))(p.preset.split(' ')[0]),
@@ -1179,6 +1190,7 @@ const builders = {
     lodInst(o, geo, mat, L, false, {
      k: 2,
      C,
+     ti: TIX[i],
      lod: mat === bark ? woodLOD : mat.alphaTest ? cardLOD : mat === TSNOW ? (g, k) => g.userData.lo?.[k < 0.1 ? 1 : 0] ?? g : null,
      /* limb snow never meshopt-simplified (it flattened into ribbons floating off the woodLOD limbs): spruce pillows bring their own coarser LOD sets */ vox:
       mat !== bark ||
@@ -1884,6 +1896,11 @@ export function build(o) {
   o.userData.pool = null;
  }
  lodP = null;
+ if (o === sel && selT >= 0 && o.userData.kind === 'trees' && isoOn()) {
+  isoTrees(o, selT);
+  isoTr = o;
+  lodKey = '';
+ }
  dirty('scene');
  lifeQ();
  o.userData.kind === 'trees' && GW?.refresh(); /* the graph panel lists this layer's tree group */
@@ -2502,6 +2519,8 @@ function setLq(on) {
 async function setMode(m) {
  if (m === mode) return;
  mode = m;
+ isoApply();
+ crumbUp();
  rPaused = false;
  if (pt) pt.pause = false;
  $('app').classList.toggle('rendering', m === 'render');
@@ -2716,6 +2735,7 @@ $('frame').addEventListener('pointerup', e => {
  const h = hit(objs.children);
  let o = h?.object;
  while (o && o.parent !== objs) o = o.parent;
+ if (e.shiftKey && o && mode === 'edit') return toggleMulti(o); // Shift-click adds or removes a layer in the selection
  if (o?.userData.kind === 'trees' && (e.ctrlKey || e.metaKey || (sel === o && selT >= 0))) return selectTree(o, nearT(o, h.point)); // Ctrl-click (Photoshop auto-select) or a click while inside the layer picks one tree
  o ??= hit(flyL.children)?.object.userData.path;
  !o && selT >= 0 ? select(sel) : select(o || null);
@@ -2725,9 +2745,221 @@ $('frame').addEventListener('dblclick', e => {
  const h = hit(objs.children);
  let o = h?.object;
  while (o && o.parent !== objs) o = o.parent;
- if (o?.userData.kind === 'trees') selectTree(o, nearT(o, h.point));
+ if (o?.userData.kind === 'trees') selectTree(o, nearT(o, h.point), true);
 });
+// ---- focus, isolate and multi-select helpers (view state only: never saved, never in undo; o.visible edits are only H / Alt+H / Shift+H and the Layers eye) ----
+function isoOn() {
+ return !!sel && sel !== pcam && mode === 'edit' && (selT >= 0 ? isoT : isoL);
+}
+function picks() {
+ return ms.size > 1 ? [...ms] : sel && sel !== pcam ? [sel] : [];
+}
+function zeroM(m) {
+ return new THREE.Matrix4().compose(new THREE.Vector3().setFromMatrixPosition(m), new THREE.Quaternion(), new THREE.Vector3());
+}
+/* inside one trees layer: every tree but `keep` gets a zero-scale matrix (the originals stay in L.M0), null puts them back; instances belong to trees through L.ti (see builders.trees) */
+function isoTrees(o, keep) {
+ const all = new Set();
+ for (const c of o.children) c.userData.lod?.ms.forEach(m => all.add(m));
+ for (const c of o.children) {
+  const L = c.userData.lod;
+  if (L?.ti) {
+   L.M0 ??= L.M;
+   L.M = keep == null ? L.M0 : L.M0.map((m, j) => (L.ti[j] === keep ? m : zeroM(m)));
+   if (keep == null) delete L.M0;
+   L.pl = null;
+  } else if (!all.has(c)) {
+   /* deadwood and tree wells of the other trees */
+   if (keep == null) {
+    if ('_iv' in c.userData) {
+     c.visible = c.userData._iv;
+     delete c.userData._iv;
+    }
+   } else if (!('_iv' in c.userData)) {
+    c.userData._iv = c.visible;
+    c.visible = false;
+   }
+  }
+ }
+}
+function isoRestore() {
+ isoHid.forEach((_, o) => o.parent === objs && !o.visible && (o.visible = true));
+ isoHid.clear();
+ if (isoTr) {
+  isoTrees(isoTr, null);
+  isoTr = null;
+ }
+ lodKey = '';
+}
+function isoApply() {
+ const had = isoHid.size > 0 || !!isoTr;
+ isoRestore();
+ if (isoOn()) {
+  for (const o of objs.children)
+   if (o !== sel && !ms.has(o) && o.visible) {
+    isoHid.set(o, 1);
+    o.visible = false;
+   }
+  if (selT >= 0 && sel.userData.kind === 'trees' && sel.userData.W) {
+   isoTrees(sel, selT);
+   isoTr = sel;
+  }
+ }
+ (had || isoHid.size || isoTr) && dirty('scene');
+ wake = performance.now();
+}
+function toggleIso() {
+ selT >= 0 ? (isoT = !isoT) : (isoL = !isoL);
+ isoApply();
+ crumbUp();
+ outline();
+}
+function crumbUp() {
+ const o = sel,
+  tr = o?.userData?.kind === 'trees';
+ crumb.set(
+  !o || mode !== 'edit'
+   ? null
+   : ms.size > 1
+     ? { multi: ms.size, iso: isoOn() }
+     : { name: o === pcam ? 'Camera' : o.name, preset: tr ? o.userData.p.preset : '', N: tr ? (o.userData.W?.length ?? 0) : 0, tree: selT, iso: isoOn() }
+ );
+}
+/* ease the editor orbit camera to a sphere (centre c, radius r), keeping its viewing direction; the top view only moves its pivot */
+let frT = 0;
+function frameTo(c, r) {
+ if (active === tcam) {
+  ctlT.target.set(c.x, 0, c.z);
+  tcam.position.set(c.x, 600, c.z);
+  return;
+ }
+ if (active !== ecam) setView('3d'); /* looking through the shot camera: frame in the 3D view, as Blender's Numpad . leaves camera view */
+ if (active !== ecam) return;
+ const dir = ecam.position.clone().sub(ctlE.target);
+ dir.lengthSq() < 1e-6 && dir.set(0, 0.3, 1);
+ dir.normalize();
+ const d = Math.min(ctlE.maxDistance, Math.max(ctlE.minDistance, 3, Math.min(1500, (r / Math.sin(((ecam.fov || 50) * Math.PI) / 360)) * 1.1))),
+  p0 = ecam.position.clone(),
+  t0 = ctlE.target.clone(),
+  p1 = c.clone().addScaledVector(dir, d),
+  t1 = performance.now(),
+  id = ++frT;
+ const step = () => {
+  if (id !== frT) return;
+  const u = Math.min(1, (performance.now() - t1) / 380),
+   e = 1 - (1 - u) ** 3;
+  ctlE.target.lerpVectors(t0, c, e);
+  ecam.position.lerpVectors(p0, p1, e);
+  wake = performance.now();
+  u < 1 && requestAnimationFrame(step);
+ };
+ step();
+}
+function frameSel() {
+ if (!sel || sel === pcam) return;
+ const W = sel.userData.W;
+ let c, r;
+ if (selT >= 0 && W?.[selT]) {
+  const [x, z, rad, h] = W[selT];
+  c = new THREE.Vector3(x, H(x, z) + h / 2, z);
+  r = Math.max(h * 0.55, rad, 1);
+ } else {
+  const b = new THREE.Box3();
+  if (sel.userData.kind === 'trees' && W?.length)
+   for (const [x, z, rad, h] of W) b.expandByPoint(new THREE.Vector3(x - rad, H(x, z), z - rad)).expandByPoint(new THREE.Vector3(x + rad, H(x, z) + h, z + rad));
+  else b.setFromObject(sel);
+  if (b.isEmpty() || !isFinite(b.min.x + b.max.x + b.min.z + b.max.z)) (c = sel.position.clone()), (r = 6);
+  else (c = b.getCenter(new THREE.Vector3())), (r = Math.max(1, b.getSize(new THREE.Vector3()).length() / 2));
+ }
+ frameTo(c, r);
+}
+function numView(n, opp) {
+ if (n === '7') setView('top');
+ else {
+  setView('3d');
+  const t = ctlE.target,
+   d = Math.max(3, ecam.position.distanceTo(t)),
+   s = opp ? -d : d;
+  ecam.position.set(t.x + (n === '3' ? s : 0), t.y, t.z + (n === '1' ? s : 0));
+ }
+ selT >= 0 ? selectTree(sel, selT) : select(sel);
+}
+const treeGid = o => 'layer' + (objs.children.filter(c => c.userData.kind === 'trees').indexOf(o) + 1);
+function treeNote(o, i) {
+ const N = o.userData.W?.length ?? 0;
+ GW?.note?.(N > 1 ? { text: `Tree ${i + 1} shares the ${o.userData.p.preset} settings with ${N - 1} other trees: changes apply to all.`, btn: 'Make this tree unique', on: () => makeUnique() } : null);
+}
+function stepTree(d) {
+ const N = sel?.userData.W?.length ?? 0;
+ selT >= 0 && N > 1 && selectTree(sel, (selT + d + N) % N, true);
+}
+function tabFocus() {
+ const o = sel;
+ if (o?.userData.kind !== 'trees' || !o.userData.W?.length) return;
+ if (selT >= 0) return select(o);
+ const i = lastT.get(o.userData.uid);
+ selectTree(o, o.userData.W[i] ? i : nearT(o, (active === tcam ? ctlT : ctlE).target), true);
+}
+function toggleMulti(o) {
+ if (!sel || sel === pcam || o === pcam) return select(o);
+ const s = new Set(ms.size ? ms : [sel]);
+ s.has(o) ? s.delete(o) : s.add(o);
+ if (s.size < 2) return select(s.size ? [...s][0] : null);
+ select(s.has(o) ? o : [...s].pop());
+ s.forEach(x => ms.add(x));
+ tc.detach();
+ isoApply();
+ outline();
+ objPanel();
+}
+function selectAll() {
+ const L = objs.children.slice();
+ if (!L.length) return;
+ select(L[L.length - 1]);
+ if (L.length < 2) return;
+ L.forEach(x => ms.add(x));
+ tc.detach();
+ isoApply();
+ outline();
+ objPanel();
+}
+function hideKey(others) {
+ const T = picks();
+ if (!T.length) return;
+ isoRestore();
+ if (others) objs.children.forEach(o => (o.visible = T.includes(o)));
+ else T.forEach(o => (o.visible = false));
+ isoApply();
+ dirty('scene');
+ refreshMarks();
+ outline();
+ commit();
+}
+function showAll() {
+ isoT = isoL = false;
+ isoRestore();
+ objs.children.forEach(o => (o.visible = true));
+ dirty('scene');
+ refreshMarks();
+ outline();
+ crumbUp();
+ commit();
+}
+function makeUnique() {
+ const o = sel,
+  i = selT;
+ if (!o || i < 0 || (o.userData.W?.length ?? 0) < 2) return;
+ const n = cutTree(o, i, `${o.name} · tree ${i + 1}`);
+ n.userData.p.parent = o.userData.uid; /* display only: the Layers panel indents it under its source */
+ build(o);
+ outline();
+ selectTree(n, 0, true);
+ commit();
+}
 export function select(o) {
+ const was = selT >= 0;
+ if (o !== sel) isoL = false; /* the layer isolate ends with the layer */
+ ms.clear();
  selT = -1;
  if (o !== sel) skSel = 0;
  if (o?.userData.p?.sk) Object.assign(SKT, { pr: o.userData.p.sk.pr ?? '', sp: o.userData.p.sk.sp, gn: o.userData.p.sk.gn, fu: o.userData.p.sk.fu, tw: o.userData.p.twigs, snow: o.userData.p.snow, seed: o.userData.p.seed });
@@ -2737,6 +2969,8 @@ export function select(o) {
   anchorFlockAt(o, flockCentre(o));
  }
  selectionGizmo();
+ isoApply();
+ was && GW?.note?.(null);
  outline(true);
  objPanel();
  if (o) GW?.follow(o.userData?.kind);
@@ -2749,7 +2983,7 @@ export function select(o) {
  curTool === 'move' && optsUI();
  if (o?.userData.kind === 'trees' && !localStorage.fsTreeHint) {
   localStorage.fsTreeHint = 1; /* shown once, then remembered */
-  setTimeout(() => toast('Click = whole group · Double-click = one tree', false, 4000));
+  setTimeout(() => toast('Click selects the brush · double-click a tree to focus it', false, 4000));
  }
 }
 function selectionGizmo() {
@@ -2778,18 +3012,24 @@ const syncPx = o => {
  tpx.scale.setScalar(1);
  tpx.userData.k = t[2];
 };
-function selectTree(o, i) {
+function selectTree(o, i, fr) {
  if (!o.userData.W?.[i]) return select(o);
+ const enter = selT < 0 || sel !== o; /* entering focus: frame the tree, point the graph panel at its group */
  if (sel !== o) select(o);
  selT = i;
+ lastT.set(o.userData.uid, i);
  openT.add(o.userData.uid);
  syncPx(o);
  mode === 'edit' && !tool ? tc.attach(tpx) : tc.detach();
+ isoApply();
+ enter && GW?.follow?.('trees', treeGid(o));
+ treeNote(o, i);
+ (fr ?? enter) && frameSel();
  outline(true);
  objPanel();
  refreshMarks();
  curTool === 'move' && optsUI();
- hint(`Tree ${i + 1} of ${o.userData.W.length} · drag to move · R turn · S size · Del removes · Esc back to the layer`);
+ hint(`Tree ${i + 1} of ${o.userData.W.length} · drag to move · R turn · S size · Del removes · Esc or Tab back to the layer`);
 }
 const liveB = o => {
  if (performance.now() - tT > 110) {
@@ -2851,14 +3091,16 @@ function ungroupTrees(o) {
  commit();
  hint(`Ungrouped into ${N} layers`);
 }
-const shapeNext = o => {
- const t = freeze(o)[selT];
- t[6] = (t[6] + 1) % TCAP(o.userData.p);
+const shapeStep = (o, d, rnd) => {
+ const t = freeze(o)[selT],
+  cap = TCAP(o.userData.p);
+ t[6] = rnd ? (((t[6] % cap) + 1 + Math.floor(Math.random() * (cap - 1))) % cap) : ((((t[6] % cap) + cap) % cap) + d + cap) % cap;
  build(o);
  syncPx(o);
  outline();
  commit();
 };
+const shapeNext = o => shapeStep(o, 1);
 // the Snow and Size fields of the options bar: the whole layer, or the one tree (its own size)
 export function treeQuick() {
  const o = sel,
@@ -2887,7 +3129,7 @@ export function treeQuick() {
    x => (one ? (freeze(o)[selT][2] = x) : (p.scale = x))
   ),
   sizeR: one ? [0.3, 2.5] : OLIM.trees.scale,
-  shape: () => shapeNext(o),
+  shape: () => shapeStep(o, 0, true),
   done: () => {
    if (!ch) return;
    ch = false;
@@ -2900,6 +3142,8 @@ export function treeQuick() {
 }
 function treePanel() {
  const o = sel,
+  p = o.userData.p,
+  N = o.userData.W?.length ?? 1,
   cur = () => trec(o, selT),
   done = () => {
    build(o);
@@ -2931,18 +3175,31 @@ function treePanel() {
   }
  };
  objGui.add(m, 'size', 0.3, 2.5, 0.01).name('Size').onFinishChange(done);
- objGui.add(m, 'turn', -180, 180, 1).name('Turn °').onFinishChange(done);
- objGui.add(m, 'lean', -20, 20, 0.5).name('Lean °').onFinishChange(done);
- objGui
-  .add({ f: () => shapeNext(o) }, 'f')
-  .name('Another shape');
- objGui.add({ f: () => detachTree(o, selT) }, 'f').name('Detach as own layer  (Ctrl+Shift+J)');
- objGui.add({ f: () => delTree(o, selT) }, 'f').name('Delete tree  (Del)');
- const gs = objGui.addFolder('Group settings (all trees)').close();
- gs.add({ f: () => select(o) }, 'f').name('Edit group settings');
- treeShape(gs, o.userData.p);
- gs.controllersRecursive().slice(1).forEach(c => c.disable());
+ objGui.add(m, 'turn', -180, 180, 1).name('Rotation (°)').onFinishChange(done);
+ objGui.add(m, 'lean', -20, 20, 0.5).name('Lean (°)').onFinishChange(done);
+ const cap = TCAP(p),
+  lab = mk('span', { className: 'tl' }),
+  btn = (t, title, fn, off = false) => mk('button', { type: 'button', textContent: t, title, onclick: fn, disabled: off }),
+  shown = () => (lab.textContent = `Shape ${(((cur()[6] % cap) + cap) % cap) + 1} of ${cap}`),
+  step = (d, rnd) => {
+   shapeStep(o, d, rnd);
+   shown();
+  };
+ shown();
+ objGui.$children.append(
+  mk('div', { className: 'trow' }, [lab, btn('◀', 'Previous shape', () => step(-1)), btn('▶', 'Next shape', () => step(1)), btn('New random shape', 'Pick another random shape for this tree', () => step(0, true))]),
+  mk('div', { className: 'acts' }, [
+   btn('Make unique', N < 2 ? 'This is the only tree in the layer' : 'Give this tree its own layer and settings (it stays listed under this layer)', makeUnique, N < 2),
+   btn('Split into own layer', 'Cut this tree out into its own layer  (Ctrl+Shift+J)', () => detachTree(o, selT), N < 2),
+   btn('Delete', 'Delete this tree  (Del)', () => delTree(o, selT))
+  ]),
+  mk('div', { className: 'tinfo' }, [
+   mk('span', { textContent: `${N > 1 ? `Shared with all ${N} trees` : 'Layer settings'}: ${p.preset ?? 'drawn tree'} · snow ${+(p.snow ?? 0.5).toFixed(2)}` }),
+   btn('Edit all trees', 'Select the whole layer to change every tree', () => select(o))
+  ])
+ );
 }
+crumb.mount($('frame'), { home: () => select(null), layer: () => select(sel), step: stepTree, iso: toggleIso });
 // Layers panel: newest on top, eye toggles visibility, double-click renames
 const ICON = { trees: '♣', person: '♟', group: '⚇', scatter: '⁂', trail: '∴', fence: '#', flight: '⤳', prop: '⌂', building: '⌂', birds: '⌃', streets: '▤', model: '◆', render: '◫', town: '⌂' },
  EYE =
@@ -2956,19 +3213,29 @@ export function outline(reveal = false) {
  $('lDup').disabled = $('lDel').disabled = !sel || sel === pcam;
  const items = [
   ...(!query || 'camera'.includes(query) ? [[pcam, 'Camera', 'render', -1]] : []),
-  ...layers
-   .reverse()
-   .flatMap(o => {
-    const n = o.userData.kind === 'trees' ? (o.userData.W?.length ?? 0) : 0,
-     op = n > 1 && openT.has(o.userData.uid);
-    return [[o, o.name, o.userData.kind, -1, n, op], ...(op ? [...Array(Math.min(n, 300))].map((_, j) => [o, `Tree ${j + 1}`, 'tree', j]) : [])];
-   })
+  ...(() => {
+   /* a layer made by Make unique (p.parent = its source layer's uid) is listed indented right under that layer */
+   const L = layers.reverse(),
+    has = new Set(L.map(o => o.userData.uid)),
+    kid = new Map();
+   for (const o of L) {
+    const q = o.userData.p?.parent;
+    if (q != null && q !== o.userData.uid && has.has(q)) kid.set(q, [...(kid.get(q) ?? []), o]);
+   }
+   const rows = (o, ind) => {
+     const n = o.userData.kind === 'trees' ? (o.userData.W?.length ?? 0) : 0,
+      op = n > 1 && openT.has(o.userData.uid);
+     return [[o, o.name, o.userData.kind, -1, n, op, ind], ...(op ? [...Array(Math.min(n, 300))].map((_, j) => [o, `Tree ${j + 1}`, 'tree', j]) : [])];
+    },
+    emit = (o, d) => [...rows(o, d), ...(kid.get(o.userData.uid) ?? []).flatMap(c => emit(c, d + 1))];
+   return L.filter(o => !has.has(o.userData.p?.parent) || o.userData.p.parent === o.userData.uid).flatMap(o => emit(o, 0));
+  })()
  ];
  out.innerHTML = items
-  .map(([o, n, k, j, c, op], i) =>
+  .map(([o, n, k, j, c, op, ind], i) =>
    j >= 0
     ? `<div class="it sub${o === sel && selT === j ? ' sel' : ''}${o.visible ? '' : ' hid'}" data-i="${i}"><b class="eye"></b><i class="ic">♣</i><span>${n}</span></div>`
-    : `<div class="it${o === sel ? (selT >= 0 ? ' psel' : ' sel') : ''}${o.visible ? '' : ' hid'}" data-i="${i}"><b class="eye" title="Show / hide">${o !== pcam && o.visible ? EYE : ''}</b>${c > 1 ? `<b class="tw" title="Show the trees">${op ? '▾' : '▸'}</b>` : ''}<i class="ic">${ICON[k] ?? '•'}</i><span title="Double-click to rename">${esc(n)}</span><em>${c > 1 ? c + ' trees' : k}</em></div>`
+    : `<div class="it${o === sel ? (selT >= 0 ? ' psel' : ' sel') : ms.has(o) ? ' sel' : ''}${ind ? ' kid' : ''}${o.visible ? '' : ' hid'}" data-i="${i}"><b class="eye" title="Show / hide">${o !== pcam && o.visible ? EYE : ''}</b>${c > 1 ? `<b class="tw" title="Show the trees">${op ? '▾' : '▸'}</b>` : ''}<i class="ic">${ICON[k] ?? '•'}</i><span title="Double-click to rename">${esc(n)}</span><em>${c > 1 ? c + ' trees' : k}</em></div>`
   )
   .join('') || '<p class="layer-empty">No matching layers</p>';
  out
@@ -2982,15 +3249,17 @@ export function outline(reveal = false) {
    }
    el.onclick = e => {
     if (e.target.closest('.eye') && o !== pcam) {
+     isoHid.delete(o); /* a hand toggle wins over the isolate's own hiding */
      o.visible = !o.visible;
      dirty('scene');
      refreshMarks();
      outline();
+     commit();
     } else if (e.target.closest('.tw')) {
      const u = o.userData.uid;
      openT.has(u) ? openT.delete(u) : openT.add(u);
      outline();
-    } else if (!sp.isContentEditable) select(o);
+    } else if (!sp.isContentEditable) e.shiftKey ? toggleMulti(o) : select(o);
    };
    if (o !== pcam)
     sp.ondblclick = () => {
@@ -3133,7 +3402,7 @@ function propHead() {
   mk('div', { className: 'pt' }, [mk('i', { className: 'ic', textContent: ICON[k] ?? '•' }), mk('b', { textContent: sel === pcam ? 'Camera' : sel.name }), mk('em', { textContent: k === 'render' ? '' : k })]),
   ...(k === 'trees'
    ? [
-      mk('span', { className: 'seg' }, [seg('Group', !one, () => select(sel)), seg('This tree', one, () => selectTree(sel, nearT(sel, ctlE.target)), !N)]),
+      mk('span', { className: 'seg' }, [seg('Group', !one, () => select(sel)), seg('This tree', one, () => selectTree(sel, nearT(sel, ctlE.target), true), !N)]),
       mk('div', { className: 'pi', textContent: one ? `Tree ${selT + 1} of ${N} · ${sel.name}` : `Group · ${N} tree${N === 1 ? '' : 's'}` })
      ]
    : [])
@@ -3200,12 +3469,20 @@ export function objPanel() {
  }
  pkOpen = null;
  pObj = sel;
+ crumbUp();
  objGui?.destroy();
  objGui = null;
  $('props').querySelector('.prh')?.remove();
  $('propT').textContent = sel ? (sel === pcam ? 'Camera' : sel.name + (selT >= 0 ? ` · Tree ${selT + 1}` : '')) : '';
  propDock();
  if (!sel) return;
+ if (ms.size > 1) {
+  $('propT').textContent = `${ms.size} layers selected`;
+  $('props').append(mk('div', { className: 'prh' }, [mk('div', { className: 'pt' }, [mk('b', { textContent: `${ms.size} layers selected` })])]));
+  objGui = new GUI({ container: $('props') });
+  objGui.add({ f: deleteSelection }, 'f').name('Delete layers  (Del)');
+  return;
+ }
  $('props').append(propHead());
  objGui = new GUI({ container: $('props') });
  if (selT >= 0) return treePanel();
@@ -3993,6 +4270,13 @@ $('mDesel').onclick = () => select(null);
 $('mDup').onclick = $('lDup').onclick = () => dup(sel);
 function deleteSelection() {
  if (!sel || sel === pcam) return;
+ if (ms.size > 1) {
+  const L = [...ms];
+  select(null);
+  L.forEach(del);
+  outline();
+  return commit();
+ }
  if (selT >= 0) return delTree(sel, selT);
  if (sel.userData.p?.sk && skSel > 0) return skDel();
  del(sel);
@@ -4002,7 +4286,7 @@ $('mDel').onclick = $('lDel').onclick = deleteSelection;
 $('mHelp').onclick = () =>
  fail(`<b>Tools</b> (left strip)<br><kbd>V</kbd> move/select · <kbd>O</kbd> place trees, cover, figures · <kbd>Y</kbd> people and poses · <kbd>B</kbd> forest brush · <kbd>E</kbd> eraser · <kbd>U</kbd> sculpt hills · <kbd>L</kbd> paint lakes &amp; ice ·<kbd>P</kbd> trail pen · <kbd>I</kbd> focus picker · <kbd>C</kbd> camera<br>
 Every tool's settings sit in the bar at the top: drag a label sideways to change its value, like Photoshop. <kbd>[</kbd> <kbd>]</kbd> brush size, <kbd>Shift</kbd> <kbd>[</kbd> <kbd>]</kbd> hardness, <kbd>Alt</kbd> flips paint/erase and raise/lower while held, <kbd>Shift</kbd>-drag a label for 10× steps, <kbd>Enter</kbd>/<kbd>Esc</kbd> accept/revert a typed value. Brush presets are in the Brushes panel on the right; <b>＋ New preset</b> saves your own.<br><br>
-<b>Views</b> 1 to 4 panes (layout buttons in the options bar); each pane picks its camera and shading (Editor, Live, Render) in its header or right-click menu; drag the gaps to resize. <kbd>1</kbd> 3D · <kbd>2</kbd> top · <kbd>0</kbd> camera set the pane under the pointer, <kbd>3</kbd> top + camera.<br><b>Panels</b> drag tabs or headers to dock left, right, bottom, tab or float; Window menu shows panels and workspaces. <kbd>Tab</kbd> hides panels, <kbd>F</kbd> cycles screen modes. In the top view drag the yellow rings to move the camera and its aim.<br>
+<b>Views</b> 1 to 4 panes (layout buttons in the options bar); each pane picks its camera and shading (Editor, Live, Render) in its header or right-click menu; drag the gaps to resize. <kbd>1</kbd> 3D · <kbd>2</kbd> top · <kbd>0</kbd> camera set the pane under the pointer, <kbd>3</kbd> top + camera.<br><b>Panels</b> drag tabs or headers to dock left, right, bottom, tab or float; Window menu shows panels and workspaces. <kbd>Ctrl Tab</kbd> hides panels, <kbd>F</kbd> cycles screen modes (<kbd>F</kbd> with a selection frames it). <kbd>Tab</kbd> focuses a tree (double-click it too), <kbd>Esc</kbd> steps back out, <kbd>/</kbd> isolates, <kbd>H</kbd> hides, <kbd>Shift H</kbd> hides the others, <kbd>Alt H</kbd> shows all, <kbd>Alt C</kbd> contour lines, <kbd>Shift</kbd>-click adds layers, <kbd>Ctrl A</kbd> all layers, numpad <kbd>1</kbd> <kbd>3</kbd> <kbd>7</kbd> front / side / top. In the top view drag the yellow rings to move the camera and its aim.<br>
 <b>Camera</b> <kbd>W A S D</kbd> fly, <kbd>Q</kbd>/<kbd>E</kbd> down/up, <kbd>Shift</kbd> faster, right-drag to look (3D view: middle-drag orbits, right-drag pans; left click only selects; left-drag on the grey area around the canvas orbits or looks), wheel zooms the lens, <kbd>Ctrl</kbd>+wheel moves. <kbd>Alt 1-9</kbd> recalls shots.<br>
 <b>Timeline</b> <kbd>,</kbd>/<kbd>.</kbd> previous/next frame (<kbd>Shift</kbd>: key) · <kbd>K</kbd> key the camera · over the panel: <kbd>Space</kbd> play, <kbd>Del</kbd> delete keys, <kbd>Ctrl</kbd>+wheel zoom. Drag keys to retime, right-click for ease. Drag the panel's top edge to resize it, its grip to float it; drop it on the bottom edge to dock.<br>
 <b>Edit</b> <kbd>G</kbd> <kbd>R</kbd> <kbd>S</kbd> move/rotate/scale · <kbd>Ctrl J</kbd> duplicate · <kbd>Ctrl D</kbd> deselect · <kbd>Del</kbd>/<kbd>Backspace</kbd> delete · <kbd>Ctrl Z</kbd> undo (mid-stroke it takes the stroke back) · <kbd>Ctrl Shift Z</kbd> redo · <kbd>Space</kbd>-drag pan · <kbd>Ctrl +/-/0</kbd> zoom · <kbd>Ctrl S</kbd> save · <kbd>Ctrl O</kbd> open · <kbd>V</kbd> back to Move · <kbd>Esc</kbd> cancel<br>
@@ -4139,7 +4423,11 @@ addEventListener('keydown', e => {
   e.preventDefault();
   return k === 'enter' ? finishDraw() : (tool.pts.pop(), drawPreview());
  }
- if (k === 'tab' && !ctl && !e.altKey) return e.preventDefault(), togglePanels(); // Photoshop: Tab hides the panels, F cycles the screen modes (F with a selection frames it, Shift F always cycles)
+ if (k === 'tab' && !e.altKey) {
+  e.preventDefault();
+  if (rp) return;
+  return ctl || e.shiftKey || mode !== 'edit' || tool ? togglePanels() : tabFocus(); // Tab focuses a tree / steps back to its layer; Ctrl+Tab or Shift+Tab hides the panels (Photoshop); F cycles the screen modes (F with a selection frames it, Shift F always cycles)
+ }
  if (k === 'f' && !ctl && !e.altKey && !rp && (e.shiftKey || !sel || sel === pcam || mode !== 'edit')) return cycleScreen();
  if (ctl && (k === 'z' || k === 'y')) {
   e.preventDefault();
@@ -4151,6 +4439,11 @@ addEventListener('keydown', e => {
   if (!rp) k === 'g' ? ungroupTrees(sel) : selT >= 0 && detachTree(sel, selT);
   return;
  } // Photoshop: Ungroup, Layer via Cut
+ if (ctl && !e.shiftKey && !e.altKey && k === 'a' && mode === 'edit' && !tool) {
+  e.preventDefault();
+  if (!rp) selectAll();
+  return;
+ }
  if (ctl && { s: 1, o: 1, d: 1, j: 1, enter: 1 }[k]) {
   e.preventDefault();
   if (rp) return;
@@ -4211,18 +4504,31 @@ addEventListener('keydown', e => {
   if (!rp) backToEditor();
  }
  else if (k === 'shift') keys.add(k);
- else if (k.length === 1 && 'wasdqe'.includes(k) && !ctl && flyable()) {
+ else if (k.length === 1 && 'wasdqe'.includes(k) && !ctl && rmb && flyable()) {
   keys.add(k);
   e.preventDefault();
  } else if (mode === 'edit' && e.shiftKey && !ctl && !e.altKey && k === 'l') setLq(!lq);
  else if (mode !== 'edit') return;
- else if ('1230'.includes(k) && k.length === 1) {
+ else if (/^Numpad[137]$/.test(e.code) && !e.altKey) {
+  e.preventDefault();
+  rp || numView(e.code[6], ctl); // Blender: Numpad 1 front, 3 side, 7 top; Ctrl for the opposite side
+ } else if ('1230'.includes(k) && k.length === 1) {
   setView({ 1: '3d', 2: 'top', 3: 'split', 0: 'cam' }[k]);
   selT >= 0 ? selectTree(sel, selT) : select(sel);
+ } else if (e.code === 'NumpadDecimal') {
+  e.preventDefault();
+  rp || frameSel();
  } else if (!ctl && !e.altKey && k === 'h') {
+  rp || hideKey(e.shiftKey); // H hides the selected layer(s), Shift+H hides the others
+ } else if (!ctl && e.altKey && e.code === 'KeyH') {
+  rp || showAll();
+ } else if (!ctl && e.altKey && e.code === 'KeyC') {
   if (rp) return;
-  EV.on = !EV.on;
+  EV.on = !EV.on; // elevation contours, was H
   evApply();
+ } else if (!ctl && !e.altKey && (k === '/' || e.code === 'NumpadDivide')) {
+  e.preventDefault();
+  rp || (sel && sel !== pcam && toggleIso());
  } else if (!ctl && !e.altKey && { v: 1, o: 1, y: 1, b: 1, e: 1, u: 1, l: 1, p: 1, t: 1, i: 1, c: 1, m: 1 }[k])
   rp || setTool({ v: 'move', o: 'place', y: 'people', b: 'brush', e: 'erase', u: 'sculpt', l: 'lake', p: 'trail', t: 'trail', i: 'focus', c: 'cam', m: 'sketch' }[k]);
  else if (k === 'g' || k === 'r' || k === 's') {
@@ -4231,16 +4537,12 @@ addEventListener('keydown', e => {
   optsUI();
  } else if (!ctl && (k === 'x' || e.key === 'Delete' || e.key === 'Backspace')) {
  if (!rp) deleteSelection();
- } else if (k === 'd' && e.shiftKey) rp || dup(sel);
- else if (k === 'f' && sel && sel !== pcam) {
-  const { x, z } = sel.position;
-  if (active === ecam) ctlE.target.copy(sel.position);
-  else if (active === tcam) {
-   ctlT.target.set(x, 0, z);
-   tcam.position.set(x, 600, z);
-  }
- }
+ } else if (k === 'd' && e.shiftKey) rp || (ms.size > 1 ? [...ms].forEach(dup) : dup(sel));
+ else if (k === 'f' && sel && sel !== pcam) rp || frameSel();
 });
+addEventListener('pointerdown', e => e.button === 2 && (rmb = true), true);
+addEventListener('pointerup', e => e.button === 2 && (rmb = false), true);
+addEventListener('pointercancel', () => (rmb = false), true);
 addEventListener('keyup', e => {
  if (e.key === ' ' && panK && e.target.tagName === 'BUTTON') e.preventDefault();
  if (e.key === ' ') spacePan(false);
@@ -4249,6 +4551,7 @@ addEventListener('keyup', e => {
  if (flying && ![...'wasdqe'].some(c => keys.has(c))) flyEnd();
 });
 addEventListener('blur', () => {
+ rmb = false;
  spacePan(false);
  if (tool?.alt) tool.alt = false;
  keys.clear();
@@ -5130,7 +5433,7 @@ export function setFlockPath(o, f) {
  select(o);
  commit();
 }
-if (window.fs) Object.assign(window.fs, { DP, objs, build, startDraw, finishDraw, drawPreview, addPt, flockOn, clearRiver, startPlace, sel: () => sel, tool: () => tool }); // dev: drive the path pen from the console
+if (window.fs) Object.assign(window.fs, { DP, objs, build, startDraw, finishDraw, drawPreview, addPt, flockOn, clearRiver, startPlace, sel: () => sel, tool: () => tool, selectTree, select }); // dev: drive the path pen from the console
 function figAtEnd(o) {
  o.updateMatrixWorld();
  const c = trailCurve(o.userData.p),
@@ -5220,7 +5523,7 @@ function fly(dt) {
  const f = keys.has('w') - keys.has('s'),
   sd = keys.has('d') - keys.has('a'),
   up = keys.has('e') - keys.has('q');
- if (!(f || sd || up) || !flyable()) return;
+ if (!(f || sd || up) || !rmb || !flyable()) return;
  const sp = dt * (keys.has('shift') ? 16 : 4),
   fw = pcam.getWorldDirection(new V3());
  if (S.cam.walk) fw.setY(0).normalize();

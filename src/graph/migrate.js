@@ -15,9 +15,9 @@
  * Exposed (graph-level sliders) are the keys the panels edit today, so the lil-gui panel can be built from `exposed`.
  */
 import { GRAPH_VERSION } from './core/graph.js';
-import { LABEL } from './lib/legacyParams.js';
 import { groupOf, groupParts, LAYER_EXPOSED } from './lib/treeGroups.js';
 import { sketchTreeGraph } from './lib/sketchTree.js';
+import { labelOf } from './labels.js';
 
 /* today's defaults (state.js DEF(), features/*.js defaults, main.js KIND.trees.p) */
 export const WORLD_DEFAULTS = {
@@ -63,19 +63,19 @@ function fineWorld({ terrain, sky, sun, fog, snow, wind, node, link, exposed }) 
  node('shore', 'water.shore', own(terrain, ['mirror', 'ripples', 'reeds']), 1560, 160);
  node('frozen', 'water.ice', own(terrain, ['ice', 'frozen']), 1300, 160);
  for (const [a, b] of [['terrain', 'erosion'], ['erosion', 'landform'], ['landform', 'sculpt'], ['sculpt', 'rivers'], ['rivers', 'paint'], ['paint', 'mesh'], ['paint', 'shore']]) link(a, 'height', b, 'height');
- for (const k of Object.keys(D.terrain).filter(k => k !== 'riverPath')) exposed.push({ node: TERRAIN_OWNER[k], param: k, label: k });
+ for (const k of Object.keys(D.terrain).filter(k => k !== 'riverPath')) exposed.push({ node: TERRAIN_OWNER[k], param: k, label: labelOf(TERRAIN_OWNER[k], k) });
 
  node('sky', 'env.sky', own(sky, Object.keys(D.sky)), 0, 300);
  node('sun', 'env.sun', { elev: sun.elev, azim: sun.azim, intensity: sun.intensity, color: sun.color }, 260, 300);
  link('sky', 'env', 'sun', 'sky');
- Object.keys(D.sky).forEach(k => exposed.push({ node: 'sky', param: k, label: k }));
+ Object.keys(D.sky).forEach(k => exposed.push({ node: 'sky', param: k, label: labelOf('sky', k) }));
  node('fog', 'atmosphere.fog', own(fog, ['on', 'density', 'color', 'glow', 'height', 'aniso', 'falloff']), 260, 520);
  node('pockets', 'atmosphere.pockets', own(fog, ['pockets']), 0, 520);
  link('pockets', 'pockets', 'fog', 'pockets');
- Object.keys(D.fog).forEach(k => exposed.push({ node: k === 'pockets' ? 'pockets' : 'fog', param: k, label: k }));
+ Object.keys(D.fog).forEach(k => exposed.push({ node: k === 'pockets' ? 'pockets' : 'fog', param: k, label: labelOf(k === 'pockets' ? 'pockets' : 'fog', k) }));
  const sk = ['on', 'count', 'size', 'area', 'streak', 'wind'];
  node('snowfall', 'atmosphere.snowfall', own(snow, sk), 0, 740);
- sk.forEach(k => exposed.push({ node: 'snowfall', param: k, label: k }));
+ sk.forEach(k => exposed.push({ node: 'snowfall', param: k, label: labelOf('snowfall', k) }));
  /* the world wind: S.wind strength / direction (+ the extra keys a saved wind may carry); trees, snowfall and the wind consumers read it through world.wind() */
  node('windField', 'atmosphere.windField', Object.fromEntries(Object.entries(WIND_KEYS).filter(([, k]) => wind[k] !== undefined).map(([p, k]) => [p, wind[k]])), 260, 740);
 }
@@ -101,7 +101,7 @@ export function buildWorld(oldS = {}, opts = {}) {
  const groups = {};
  const node = (id, type, params, x, y, group) => nodes.push({ id, type, v: 1, params, pos: [x, y], ...(group && { group }) });
  const link = (a, as, b, bs) => links.push({ from: [a, as], to: [b, bs] });
- const expose = (id, keys, sec = '') => keys.forEach(k => exposed.push({ node: id, param: k, label: LABEL[sec]?.[k] || k }));
+ const expose = (id, keys, sec = '') => keys.forEach(k => exposed.push({ node: id, param: k, label: labelOf(id, k) }));
 
  if (fine) fineWorld({ terrain, sky, sun, fog, snow, wind, node, link, exposed });
  else {

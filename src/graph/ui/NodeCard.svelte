@@ -18,6 +18,7 @@
  import PaintMask from './widgets/PaintMask.svelte';
  import AssetPicker from './widgets/AssetPicker.svelte';
  import Thumb from './widgets/Thumb.svelte';
+ import { labelOf } from '../labels.js';
 
  let { id, selected = false } = $props();
  let thumb = $state(false);
@@ -30,7 +31,7 @@
  const dim = $derived(lay && !layerVisible(lay));
  const col = n => T[n]?.color ?? '#888';
  const exposed = name => (st.pv, store.g.exposed.some(e => e.node === id && e.param === name));
- const toggleExpose = name => run({ op: 'expose', node: id, param: name, label: exposed(name) ? null : `${def.title} ${name}` }, false);
+ const toggleExpose = name => run({ op: 'expose', node: id, param: name, label: exposed(name) ? null : `${def.title}: ${labelOf(node.type, name, def.params[name])}` }, false);
  const linked = name => (st.pv, isLinked(store.g, id, name));
  const hover = (sock, on) => {
   if (!on) return fieldPreview.hide();
@@ -60,7 +61,7 @@
     <div class="row">
      {#if inp.param}
       {#if inp.desc.socketable}<Handle type="target" position={Position.Left} id={inp.name} style="background:{col(inp.type)}" />{/if}
-      <span class="lb">{inp.name}</span>
+      <span class="lb" title={inp.name}>{labelOf(node.type, inp.name, inp.desc)}</span>
       {#if linked(inp.name)}
        <span class="lk">linked</span>
       {:else}

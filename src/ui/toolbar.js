@@ -793,7 +793,7 @@ function treeOpts() {
  return [
   fin(num('Snow', q.snow, 'v', 0, 1, 0.01)),
   fin(num(q.one ? 'Tree size' : 'Size', q.size, 'v', ...q.sizeR, 0.01)),
-  ...(q.one ? [btn('Another shape', q.shape)] : [])
+  ...(q.one ? [btn('New random shape', q.shape)] : [])
  ];
 }
 function birdOpts(o) {
@@ -1109,7 +1109,7 @@ export function toolUI() {
      : null;
  $('pBS').style.display = pb === 'brush' && !applyMode() ? '' : 'none';
  $('pBrush').style.display = pb ? '' : 'none';
- if (pb && !insHad) insV = 'brush';
+ if (pb && !insHad) insV = curTool === 'move' ? 'sel' : 'brush'; /* Move edits what you picked; the brush tools start on their brush */
  insHad = !!pb;
  insApply();
  if (pb) {

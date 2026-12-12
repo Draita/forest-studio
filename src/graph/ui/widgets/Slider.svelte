@@ -1,16 +1,22 @@
 <script>
- // Number param: range + number box. p = param descriptor { min, max, step, unit, int }
- let { value, p, onchange } = $props();
+ // Number param: range + number box. p = param descriptor { min, max, step, unit, int }; a param stored in radians (labels.js isRad) is shown in degrees
+ import { isRad, unitOf, radToDeg } from '../../labels.js';
+ let { value, p, name, onchange } = $props();
+ const k = $derived(isRad(name, p) ? radToDeg : 1);
+ const lo = $derived(p.min * k);
+ const hi = $derived(p.max * k);
+ const stp = $derived((p.step || 0.01) * k);
+ const shown = $derived(k === 1 ? value : Math.round(value * k * 100) / 100);
  const set = v => {
-  v = Math.min(p.max, Math.max(p.min, +v));
+  v = Math.min(hi, Math.max(lo, +v)) / k;
   if (Number.isFinite(v)) onchange(p.int ? Math.round(v) : v);
  };
 </script>
 
 <div class="wSl nodrag nowheel">
- <input type="range" min={p.min} max={p.max} step={p.step || 0.01} {value} oninput={e => set(e.currentTarget.value)} />
- <input type="number" min={p.min} max={p.max} step={p.step || 0.01} {value} onchange={e => set(e.currentTarget.value)} />
- {#if p.unit}<i>{p.unit}</i>{/if}
+ <input type="range" min={lo} max={hi} step={stp} value={shown} oninput={e => set(e.currentTarget.value)} />
+ <input type="number" min={lo} max={hi} step={stp} value={shown} onchange={e => set(e.currentTarget.value)} />
+ {#if unitOf(name, p)}<i>{unitOf(name, p)}</i>{/if}
 </div>
 
 <style>

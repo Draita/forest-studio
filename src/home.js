@@ -194,7 +194,7 @@ addEventListener('keydown', e => {
  if (c && k === 'n') (e.preventDefault(), openNew());
  else if (!eng && c && k === 'o') (e.preventDefault(), file.click()); /* main.js binds these two once the engine is loaded */
  else if (!eng && c && e.altKey && k === 's') (e.preventDefault(), show());
- else if (k === 'escape' && homeOpen && !dlg?.isOpen() && !document.querySelector('.hc')) cont();
+
 });
 if (skip) {
  // ?cap=1 / #scene=Name: no home screen, straight into the latest autosave or the named preset

@@ -46,7 +46,7 @@
   {#each ports.outs as p (p.join('.'))}
    <div class="row out"><span>{p.join('.')}</span><Handle type="source" position={Position.Right} id={p.join('.')} style="background:{T[typeOf(p, true)]?.color}" /></div>
   {/each}
-  <div class="hint">double-click to open</div>
+  <div class="hint">double-click or Tab to open</div>
  </div>
 {/if}
 

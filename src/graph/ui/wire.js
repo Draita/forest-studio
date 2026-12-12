@@ -8,7 +8,7 @@
 import { createGraph, nodeOf, downstream } from '../core/graph.js';
 import { SECTION_MAP } from '../migrate.js';
 import { packGraph, unpackGraph } from '../../lib/saves.js';
-import { setGraph, store, subscribe, st } from './store.svelte.js';
+import { setGraph, store, subscribe, st, groupChain } from './store.svelte.js';
 import { exposeToGui } from './expose.js';
 
 const SUN = new Set(['sunElev', 'sunAzim', 'sunIntensity', 'sunColor']);
@@ -90,9 +90,17 @@ export function wireGraph({ world, gui, panel, rebuild, commit, sync }) {
  subscribe(onEdit);
  exposeToGui(gui);
  const api = {
-  follow(kind) {
+  /* a scene layer was picked: show its system, or (group given, e.g. 'layer3') that group inside it */
+  follow(kind, group) {
    const k = FOLLOW[kind];
-   if (k && st.path[0]?.id !== k) st.path = [{ t: 'd', id: k }];
+   if (group && store.g.groups[group]) {
+    const p = [{ t: 'd', id: k ?? st.path[0]?.id ?? 'forest' }, ...groupChain(group).reverse().map(id => ({ t: 'g', id }))];
+    if (JSON.stringify(p) !== JSON.stringify(st.path)) st.path = p;
+   } else if (k && st.path[0]?.id !== k) st.path = [{ t: 'd', id: k }];
+  },
+  /* a slim banner above the canvas: n = null | { text, btn, on } */
+  note(n) {
+   st.note = n ?? null;
   },
   load(state) {
    const g = unpackGraph(state?.graph);

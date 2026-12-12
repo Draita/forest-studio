@@ -1,5 +1,5 @@
 <script>
- // The "Node Graph" panel: breadcrumbs (World > Foliage > group), the layers panel (one row per domain: eye, solo, strength) and the Svelte Flow canvas.
+ // The "Node Graph" panel: breadcrumbs (World > Foliage > group), the systems panel (one row per domain: eye, solo, strength) and the Svelte Flow canvas.
  // Canvas library: @xyflow/svelte (Svelte Flow, MIT), see CREDITS.md.
  import { SvelteFlowProvider } from '@xyflow/svelte';
  import { st, store, LAYERS, layerOf, undo, redo, setLayer } from './store.svelte.js';
@@ -7,6 +7,8 @@
  import Flow from './Flow.svelte';
 
  let flow = $state();
+ let mm = $state(typeof localStorage !== 'undefined' && localStorage.getItem('fs-graph-minimap') === '1');
+ const toggleMm = () => localStorage.setItem('fs-graph-minimap', (mm = !mm) ? '1' : '0');
  const crumbs = $derived(
   st.path.map(p => (p.t === 'd' ? LAYERS.find(l => l.k === p.id)?.t : (st.rev, store.g.groups[p.id]?.name)) ?? p.id)
  );
@@ -27,29 +29,34 @@
   </nav>
   <span class="sp"></span>
   {#if nHidden}<button onclick={showAll} title="Show hidden nodes">{nHidden} hidden</button>{/if}
-  <button onclick={() => flow?.actions.add()} title="Add node (Tab)">+ Node</button>
+  <button onclick={() => flow?.actions.add()} title="Add node (Shift+A)">+ Node</button>
   <button onclick={() => flow?.actions.group()} title="Group selection (Ctrl+G)">Group</button>
-  <button onclick={() => flow?.actions.ungroup()} title="Ungroup (Ctrl+Shift+G)">Ungroup</button>
+  <button onclick={() => flow?.actions.ungroup()} title="Ungroup (Ctrl+Alt+G)">Ungroup</button>
   <button onclick={() => flow?.actions.saveGroup()} title="Save the selected group to the group library (also downloads src/graph/groups/<name>.json)">Save group</button>
-  <button onclick={() => flow?.actions.importGroup()} title="Import a group .json into the library (then Tab searches it)">Import</button>
+  <button onclick={() => flow?.actions.importGroup()} title="Import a group .json into the library (then Shift+A searches it)">Import</button>
+  <button class:a={mm} onclick={toggleMm} title="Show / hide the minimap">Map</button>
   <button onclick={undo} disabled={!st.undoN} title="Undo (Ctrl+Z)">↶</button>
   <button onclick={redo} disabled={!st.redoN} title="Redo (Ctrl+Y)">↷</button>
  </div>
+ {#if st.note}
+  <div class="note"><span>{st.note.text}</span>{#if st.note.btn}<button onclick={() => st.note?.on?.()}>{st.note.btn}</button>{/if}</div>
+ {/if}
  <div class="mid">
-  <aside>
+  <aside aria-label="Systems">
+   <div class="sh">Systems</div>
    {#each LAYERS as l (l.k)}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="ly" class:off={!st.layers[l.k].eye} class:on={st.path[0]?.id === l.k} ondblclick={() => (st.path = [{ t: 'd', id: l.k }])} title="Double-click to go inside">
+    <div class="ly" class:off={!st.layers[l.k].eye} class:on={st.path[0]?.id === l.k} ondblclick={() => (st.path = [{ t: 'd', id: l.k }])} title="Double-click to go inside this system">
      <div class="r1">
-      <button class:a={st.layers[l.k].eye} onclick={() => setLayer(l.k, { eye: !st.layers[l.k].eye })} title="Show / hide">👁</button>
-      <button class:a={st.layers[l.k].solo} onclick={() => setLayer(l.k, { solo: !st.layers[l.k].solo })} title="Solo">S</button>
+      <button class:a={st.layers[l.k].eye} onclick={() => setLayer(l.k, { eye: !st.layers[l.k].eye })} title="Show / hide" aria-label="Show / hide">👁</button>
+      <button class:a={st.layers[l.k].solo} onclick={() => setLayer(l.k, { solo: !st.layers[l.k].solo })} title="Solo: show only this system" aria-label="Solo">Solo</button>
       <span class="ic">{l.i}</span><b>{l.t}</b><small>{count(l.k)}</small>
      </div>
      <input type="range" min="0" max="1" step="0.01" value={st.layers[l.k].op} oninput={e => setLayer(l.k, { op: +e.currentTarget.value })} title="Strength {Math.round(st.layers[l.k].op * 100)}%" />
     </div>
    {/each}
   </aside>
-  <SvelteFlowProvider><Flow bind:this={flow} /></SvelteFlowProvider>
+  <SvelteFlowProvider><Flow bind:this={flow} {mm} /></SvelteFlowProvider>
  </div>
 </div>
 
@@ -67,6 +74,10 @@
  nav .cur { font-weight: 600; color: #9cf; }
  .mid { display: flex; flex: 1; min-height: 0; }
  aside { width: 128px; flex: none; overflow: auto; background: #202325; border-right: 1px solid #34383b; }
+ .note { display: flex; align-items: center; gap: 8px; padding: 3px 8px; background: #2a3440; border-bottom: 1px solid #34383b; color: #bcd; flex: none; }
+ .note span { flex: 1; }
+ .bar button.a { background: #3a5a7a; }
+ .sh { padding: 3px 6px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; opacity: 0.5; border-bottom: 1px solid #2a2d30; }
  .ly { padding: 4px 6px; border-bottom: 1px solid #2a2d30; cursor: default; user-select: none; }
  .ly.on { background: #2a3440; }
  .ly.off b, .ly.off small { opacity: 0.4; }
@@ -74,7 +85,7 @@
  .r1 b { flex: 1; font-weight: 500; }
  .ic { font-size: 11px; opacity: 0.8; }
  .r1 small { opacity: 0.45; }
- .r1 button { padding: 0 4px; font-size: 10px; opacity: 0.5; }
+ .r1 button { padding: 0 3px; font-size: 10px; opacity: 0.5; }
  .r1 button.a { opacity: 1; background: #3a5a7a; }
  .ly input { width: 100%; margin: 2px 0 0; accent-color: #7ab; }
 </style>

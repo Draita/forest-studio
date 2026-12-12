@@ -90,17 +90,27 @@ export function realism() {
  if (V < 60 && S.art.contrast > 1.3) w.push('High contrast in thick fog: fog flattens contrast, lower Contrast');
  ui.warn = w;
 }
+let pushT = 0;
+const trees = h => JSON.parse(h).o.filter(r => r[1] === 'trees').length;
+const noGraph = h => ((h = JSON.parse(h)), delete h.s.graph, JSON.stringify(h));
 export function commit() {
  natSync();
  realism();
  S.graph = graphHook.get();
  const s = snap();
  if (s === hist[hi]) return;
+ /* the graph's own follow-up to a step that added or removed a tree layer (its group appears a moment later) belongs to that step: amend it, one Ctrl+Z undoes both */
+ if (performance.now() - pushT < 3000 && hi > 0 && trees(hist[hi]) !== trees(hist[hi - 1]) && noGraph(s) === noGraph(hist[hi])) {
+  hist[hi] = s;
+  autosave();
+  return;
+ }
  pp = {};
  hist.splice(hi + 1);
  hist.push(s);
  if (hist.length > 100) hist.shift();
  hi = hist.length - 1;
+ pushT = performance.now();
  autosave();
  sched.request('slow', () => world.warm(), 'warm');
 }
@@ -113,7 +123,7 @@ export function resetHist() {
 export function undo(dir) {
  if (midStroke()) return false;
  pp = {};
- const j = hi + dir;
+ const j = hi + (dir || -1);
  if (j < 0 || j >= hist.length) return false;
  hi = j;
  restore(JSON.parse(hist[j]));

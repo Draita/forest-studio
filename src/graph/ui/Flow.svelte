@@ -1,9 +1,9 @@
 <script>
  // The Svelte Flow surface for the graph level in st.path: root (nodes plus group cards), inside a group, or one layer's nodes.
- // Tab add-node + saved group search, Ctrl+G / Ctrl+Shift+G group / ungroup, Ctrl+Z / Ctrl+Y undo / redo, H hide, Delete, B brush (draw / paint the selected node in the viewport), V move (leave drawing),
+ // Shift+A add-node (Tab enters the selected group, or leaves the open one; Home frames all) + saved group search, Ctrl+G group, Ctrl+Alt+G / Ctrl+Shift+G ungroup, Ctrl+Z / Ctrl+Y undo / redo, H hide, Delete, B brush (draw / paint the selected node in the viewport), V move (leave drawing),
  // Alt-drag copies the dragged nodes, right-click menu (Save group, Ungroup, Duplicate, Hide).
  import { untrack, tick } from 'svelte';
- import { SvelteFlow, Background, Controls, useSvelteFlow } from '@xyflow/svelte';
+ import { SvelteFlow, Background, Controls, MiniMap, useSvelteFlow } from '@xyflow/svelte';
  import '@xyflow/svelte/dist/style.css';
  import { T, canLink } from '../core/types.js';
  import { linkId, nodeOf } from '../core/graph.js';
@@ -26,7 +26,8 @@
   menu = $state(null),
   fileIn,
   alt = null,
-  libN = $state(0);
+  libN = $state(0),
+  { mm = false } = $props();
  const { screenToFlowPosition, fitView } = useSvelteFlow();
 
  // the id a node has on the current level, or null when this level does not show it
@@ -213,6 +214,12 @@
   } else addNode(d.id, [pal.x, pal.y]);
   pal = null;
  }
+ /* Tab: open the selected group card, else go one level up */
+ function enterLeave() {
+  const g = st.sel.find(s => s.startsWith('g:'));
+  if (g) st.path = [...st.path, { t: 'g', id: g.slice(2) }];
+  else if (st.path.length) st.path = st.path.slice(0, -1);
+ }
  function key(e) {
   if (!hov && !host?.contains(document.activeElement)) return;
   if (pal) return;
@@ -221,10 +228,12 @@
    typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
   let hit = true;
   if (typing) hit = false;
-  else if (k === 'tab' && !c) openPal();
+  else if (k === 'a' && e.shiftKey && !c && !e.altKey) openPal();
+  else if (k === 'tab' && !c && !e.shiftKey) enterLeave();
+  else if (k === 'home' && !c) fitView({ padding: 0.2, duration: 150 });
   else if (c && k === 'z') e.shiftKey ? redo() : undo();
   else if (c && k === 'y') redo();
-  else if (c && k === 'g') e.shiftKey ? doUngroup() : doGroup();
+  else if (c && e.code === 'KeyG') e.shiftKey || e.altKey ? doUngroup() : doGroup();
   else if (k === 'h' && !c) actions.hide();
   else if (k === 'b' && !c) brushKey();
   else if (k === 'v' && !c) dispatchEvent(new CustomEvent('fs-graph-end'));
@@ -243,8 +252,9 @@
  <SvelteFlow bind:nodes bind:edges {nodeTypes} {isValidConnection} {onconnect} {ondelete} {onnodedragstart} {onnodedragstop} onnodecontextmenu={({ event, node }) => (event.preventDefault(), (menu = { x: event.clientX, y: event.clientY, id: node.id }))} onpanecontextmenu={({ event }) => (event.preventDefault(), (menu = null))} onpaneclick={() => (menu = null)} {onselectionchange} colorMode="dark" minZoom={0.2} maxZoom={1.6} deleteKey={['Delete', 'Backspace']} proOptions={{ hideAttribution: true }}>
   <Background gap={20} />
   <Controls showLock={false} />
+  {#if mm}<MiniMap pannable zoomable />{/if}
  </SvelteFlow>
- {#if !nodes.length}<div class="empty">{st.path.length ? 'Press Tab to add a node' : 'Double-click a layer on the left to open its nodes, or press Tab to add one'}</div>{/if}
+ {#if !nodes.length}<div class="empty">{st.path.length ? 'Press Shift+A to add a node' : 'Double-click a system on the left to open its nodes, or press Shift+A to add one'}</div>{/if}
  {#if menu}
   <div class="ctx" style="left:{menu.x - host.getBoundingClientRect().left}px;top:{menu.y - host.getBoundingClientRect().top}px">
    {#if menu.id.startsWith('g:')}
@@ -261,7 +271,7 @@
  {#if pal}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="pal" onkeydown={palKey}>
-   <input bind:this={pin} bind:value={q} placeholder="Add node or group…" oninput={() => (pi = 0)} onblur={() => setTimeout(() => (pal = null), 120)} />
+   <input bind:this={pin} bind:value={q} placeholder="Add node or group… (Shift+A)" oninput={() => (pi = 0)} onblur={() => setTimeout(() => (pal = null), 120)} />
    {#each list as d, i (d.id)}
     <button class:on={i === pi} onpointerdown={e => (e.preventDefault(), pick(d))}><b>{d.title}</b><small>{d.domain}</small></button>
    {:else}

@@ -9,6 +9,7 @@
  *   color(def = '#ffffff', { socketable })                   widget 'color'    type Color
  *   stroke()   widget 'draw' (type Stroke)   curve1d(pts)  widget 'curve' (Curve1D)   region(def)  widget 'ring' (Region)
  *   asset(def)  widget 'picker' (type Asset)
+ *   every helper also takes an optional `label` (plain-words UI label; the table in ../labels.js is the fallback)
  *   `socketable` (default true except stroke/curve1d/region) means the parameter can also be turned into an input socket.
  *
  * defineNode({ id, title, domain, version = 1, cost = 'fast'|'slow'|'view'|'gpu', inputs, outputs, run(i, ctx), migrate?, examples?, time? })

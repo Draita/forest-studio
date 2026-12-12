@@ -4,6 +4,7 @@
 // then the world's own controls sorted into a few topic folders. Folders keep their open / closed state across rebuilds.
 import { store, subscribe, setParam, defOf, st } from './store.svelte.js';
 import { nodeOf } from '../core/graph.js';
+import { labelFor, isRad, radToDeg, degToRad } from '../labels.js';
 
 /* a tree layer's own sliders (tree.layer params): main ones stay in view, the rest go in Shape / Colour; the species group's sliders (layerN.<node>) go in Shape */
 const MAIN = ['scale', 'vary', 'lean', 'snow', 'leaves'],
@@ -24,8 +25,8 @@ const TOPIC = {
 };
 const topicOf = id => Object.keys(TOPIC).find(k => TOPIC[k].includes(id)) || 'Other';
 const layerOf = id => /^layer\d+/.exec(id)?.[0];
-/* "riverW" -> "River w", "windAmt" -> "Wind amt" */
-const human = s => (s = s.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()).charAt(0).toUpperCase() + s.slice(1);
+/* a label from the table in ../labels.js (a pinned param keeps its own "Node: label" text) */
+const labelOfExposed = e => (e.label?.includes(':') ? e.label : labelFor(store.g, e.node, e.param, defOf(e.node)?.params[e.param]));
 
 export function exposeToGui(gui, title = 'World Graph') {
  let folder = null,
@@ -43,16 +44,19 @@ export function exposeToGui(gui, title = 'World Graph') {
   },
   add = (f, e, label) => {
    const p = defOf(e.node).params[e.param],
+    /* radians are shown as degrees */
+    k = p.widget === 'slider' && isRad(e.param, p) ? radToDeg : 1,
     o = {
      get v() {
-      return nodeOf(store.g, e.node)?.params[e.param];
+      const v = nodeOf(store.g, e.node)?.params[e.param];
+      return k === 1 ? v : v * k;
      },
      set v(x) {
-      setParam(e.node, e.param, x);
+      setParam(e.node, e.param, k === 1 ? x : x * degToRad);
      }
     };
    let c;
-   if (p.widget === 'slider') c = f.add(o, 'v', p.min, p.max, p.step);
+   if (p.widget === 'slider') (c = f.add(o, 'v', p.min * k, p.max * k, p.step && p.step * k)), c.decimals?.(2);
    else if (p.widget === 'select') c = f.add(o, 'v', p.options);
    else if (p.widget === 'toggle') c = f.add(o, 'v');
    else if (p.widget === 'color') c = f.addColor(o, 'v');
@@ -107,6 +111,7 @@ export function exposeToGui(gui, title = 'World Graph') {
        }
       },
       c = p.widget === 'toggle' ? A.add(o, 'v') : A.add(o, 'v', p.min, p.max, p.step);
+     c.decimals?.(2);
      c.name(label);
      ctls.push(c);
     }
@@ -116,7 +121,7 @@ export function exposeToGui(gui, title = 'World Graph') {
      name = store.g.groups?.[l]?.name || l,
      pre = nodeOf(store.g, l)?.params.preset,
      L = fold(T, pre ? `${name} · ${pre}` : name),
-     lab = e => e.label?.replace(/^[^:]*:\s*/, '') || human(e.param),
+     lab = e => (e.label ? e.label.replace(/^[^:]*:\s*/, '') : labelOfExposed(e)),
      mine = own.filter(e => e.node === l),
      S = own.filter(e => e.node !== l || (!MAIN.includes(e.param) && !COLOUR.has(e.param))),
      C = mine.filter(e => COLOUR.has(e.param));
@@ -136,7 +141,7 @@ export function exposeToGui(gui, title = 'World Graph') {
   for (const e of rest) (by[topicOf(e.node)] ||= []).push(e);
   for (const t of [...Object.keys(TOPIC), 'Other'].filter(t => by[t])) {
    const f = fold(folder, t);
-   for (const e of by[t]) add(f, e, e.label && e.label !== e.param ? e.label : e.param === e.node ? human(e.param) : human(e.node) + ' ' + human(e.param).toLowerCase());
+   for (const e of by[t]) add(f, e, labelOfExposed(e));
   }
   filter();
  };

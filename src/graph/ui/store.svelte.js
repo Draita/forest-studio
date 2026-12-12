@@ -29,7 +29,8 @@ export const st = $state({
  hidden: {},
  layers: freshLayers(),
  undoN: 0,
- redoN: 0
+ redoN: 0,
+ note: null /* null | { text, btn, on }: a banner above the canvas (wire.js api.note) */
 });
 export const store = { g: createGraph(1) };
 const U = [],

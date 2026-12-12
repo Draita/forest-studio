@@ -45,10 +45,10 @@ const IC = {
  overcast: 'M26 66Q10 66 12 52Q14 40 28 42Q32 24 52 26Q68 28 70 42Q88 40 88 56Q88 66 74 66Z'
 };
 const AREAS = [
- [150, '150 m', 'Small'],
- [300, '300 m', 'Medium'],
- [600, '600 m', 'Large'],
- [900, '900 m', 'Whole map']
+ [150, '150 m wide', 'Small'],
+ [300, '300 m wide', 'Medium'],
+ [600, '600 m wide', 'Large'],
+ [900, '900 m wide', 'Whole map']
 ];
 const SHAPES = [
  ['flat', 'Flat'],
@@ -257,7 +257,7 @@ export function newDialog(thumbs = {}) {
  const style = mk(
   'select',
   { onchange: () => ((G.style = style.value), form.classList.toggle('mood', G.style !== 'forest'), changed()) },
-  [mk('option', { value: 'forest', textContent: 'Forest map: the whole landscape' }), mk('optgroup', { label: 'Framed scene (Inspire)' }, MOODS.map(m => mk('option', { value: m, textContent: MOOD_LABEL[m] })))]
+  [mk('option', { value: 'forest', textContent: 'Forest map: the whole landscape' }), mk('optgroup', { label: 'Framed scene examples' }, MOODS.map(m => mk('option', { value: m, textContent: MOOD_LABEL[m] })))]
  );
  style.value = G.style;
  const watW = mk('div', {}, [row('River width', riverW), row('Ice', frozen)]);
@@ -374,7 +374,7 @@ export function newDialog(thumbs = {}) {
  const panels = {
   presets: { a: presetGrid, b: [pvImg, pvName, pvFacts], label: 'Presets', tip: 'Built-in scenes', btn: 'Create' },
   gen: { a: form, b: [mapC = mk('canvas', { width: 330, height: 330, className: 'map' }), (mapInfo = mk('div', { className: 'mi' }))], label: 'Generate', tip: 'A forest from a seed and a few choices', btn: 'Create' },
-  blank: { a: mk('div', { className: 'ns-form' }, [sect('Sky', skyGrid), sect('Ground', groundGrid)]), b: [skyPrev, mk('p', { textContent: 'An empty snow field. Add trees, figures and a camera yourself.' })], label: 'Blank', tip: 'An empty snow field', btn: 'Create' }
+  blank: { a: mk('div', { className: 'ns-form' }, [sect('Sky', skyGrid), sect('Terrain', groundGrid)]), b: [skyPrev, mk('p', { textContent: 'An empty snow field. Add trees, figures and a camera yourself.' })], label: 'Blank', tip: 'An empty snow field', btn: 'Create' }
  };
  const A = mk('div', { className: 'ns-a' }),
   Bp = mk('div', { className: 'ns-p' }),
