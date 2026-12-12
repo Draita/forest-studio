@@ -109,11 +109,6 @@ for (const c of cases) {
   const b = byId(mig);
   for (const id of new Set([...Object.keys(a), ...Object.keys(b)])) {
    /* a legacy graph has no wind: the upgrade gives the default windField, migrateState(S) the S.wind one (also default here) */
-   /* known src gap: upgradeGraph builds its fine world without objs, so a save that has tree layers also gains the default world's template `tree` node (migrate.js upgradeGraph) */
-   if (id === 'tree' && a.tree && !b.tree) {
-    console.warn(`WARN ${tag}: upgradeGraph adds a stray template 'tree' node to a save with its own tree layers (src/graph/migrate.js)`);
-    continue;
-   }
    if (hashAny(a[id]) !== hashAny(b[id])) fail(`${tag}: node ${id} differs between upgradeGraph(save) and migrateState(state)`);
   }
  }

@@ -74,7 +74,9 @@ for (const sp of Object.keys(PRESET).concat(['bush'])) {
   console.log(`${sp}-${size}`.padEnd(14), `tris ${dev('tris')}%  width ${dev('width')}%  top ${dev('top')}%`, JSON.stringify(P));
   /* read-modify-write: several species may be fitted in parallel processes */
   const cur = JSON.parse(readFileSync(fitPath, 'utf8'));
-  cur[`${sp}-${size.toLowerCase()}`] = P;
+  /* the shoot-spray size (leaves) is not fitted here: keep it */
+  const key = `${sp}-${size.toLowerCase()}`;
+  cur[key] = cur[key]?.leaves ? { ...P, leaves: cur[key].leaves } : P;
   writeFileSync(fitPath, JSON.stringify(cur, null, 1) + '\n');
  }
 }

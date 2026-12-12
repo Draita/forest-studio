@@ -1142,10 +1142,11 @@ const builders = {
    applySwayWind();
    G.forEach(bakeTreeWind);
   }
+  const gTw = g => !leaf && g.grp && !/^(Pine|Spruce|Fir)/.test(p.preset) && g.l?.attributes.position.count;
   G.forEach((g, i) =>
    [
     [g.b, bark],
-    ...(g.t ? [[g.t, twP]] : []),
+    /* a group broadleaf's shoot cards (g.l, twig texture) are its twig cards: drawn as twigs when the layer has no leaves */ ...(g.t ? [[g.t, twP]] : gTw(g) ? [[g.l, twP]] : []),
     ...(g.d
      ? [
         [
@@ -1183,13 +1184,14 @@ const builders = {
        voxTree(
         g.b,
         [
-         [g.t, twP],
+         [g.t || (gTw(g) && g.l), twP],
           [g.l, leaf],
           [g.s, TSNOW],
          [g.d, DLM]
         ].filter(([a, m]) => m && a?.attributes.position.count)
        )),
-     ...((mat === tw || mat === twP) && { tb: mat }),
+     ...((mat === tw || mat === twP || (mat === leaf && G[0].grp && !leaf.userData.leaf)) && { tb: mat }),
+     /* group broadleaf shoot cards are the twig cards: same far hashed-alpha twin, or they fail alphaTest .5 on the mips and the crowns go bare */ ...(mat === leaf && G[0].grp && !leaf.userData.leaf && { mats: [leaf, far(leaf), far(leaf)] }),
      ...(mat === tw && { mats: [tw, twS, twS] }),
      ...(mat === twP && mat !== tw && { mats: [twP, twF, twF] })
     }); // far levels keep each set's own texture (snowy or plain), hashed alpha

@@ -25,24 +25,25 @@ const ICO = (() => {
   return cache.get(k);
  };
  const I = [];
+ const P0 = P.slice(), I0 = F.flat();
  for (const [a, b, c] of F) {
   const ab = mid(a, b);
   const bc = mid(b, c);
   const ca = mid(c, a);
   I.push(a, ab, ca, b, bc, ab, c, ca, bc, ab, bc, ca);
  }
- return { P, I };
+ return { P, I, P0, I0 };
 })();
 
 /* a squashed, noisy icosphere with a flat underside (gen/snow.js tuft): centre p, long axis d, radii a (along), b (across), c (up) */
-function tuft(G, ci, tt, p, d, a, b, c, ph) {
+function tuft(G, ci, tt, p, d, a, b, c, ph, lo) {
  const t = nrm3(d);
  const s0 = cross3(t, [0, 1, 0]);
  const sl = Math.hypot(...s0);
  const sd = sl < 1e-3 ? [0, 0, 1] : s0.map(x => x / sl);
  const up = cross3(sd, t);
  const g0 = G.P.length / 3;
- for (const [x, y, z] of ICO.P) {
+ for (const [x, y, z] of lo ? ICO.P0 : ICO.P) {
   const f = 1 + 0.45 * n3(x * 2 + ph, y * 2, z * 2) + 0.25 * n3(x * 4.5 + ph, y * 4.5 + 3, z * 4.5);
   const yy = (y < 0 ? y * 0.3 : y) * c * f * (1 + 0.25 * n3(x * 7 + ph, y * 7, z * 7 + 5));
   const sk = y < 0 ? 1.25 : 1;
@@ -54,7 +55,7 @@ function tuft(G, ci, tt, p, d, a, b, c, ph) {
   G.C.push(ci);
   G.T.push(tt);
  }
- for (const k of ICO.I) G.I.push(g0 + k);
+ for (const k of lo ? ICO.I0 : ICO.I) G.I.push(g0 + k);
 }
 
 /* area weighted vertex normals */
@@ -84,7 +85,9 @@ export default defineNode({
   size: num(1, { min: 0.2, max: 3 }),
   foot: num(1, { min: 0, max: 1 }),
   rate: num(1, { min: 0, max: 2 }),
-  step: num(0.1, { min: 0.01, max: 0.5, unit: 'm' })
+  step: num(0.1, { min: 0.01, max: 0.5, unit: 'm' }),
+  /* broadleaf twig snow: small low-poly crumbs strung along the level + 2 shoots (gen/trees.js snow on the fine twigs); 0 = none */
+  twigRate: num(0, { min: 0, max: 2 })
  },
  outputs: { geometry: T.Geometry },
  run(i, ctx) {
@@ -99,12 +102,23 @@ export default defineNode({
   const sc = Math.min(1, snow * 1.3);
   const budget = ctx.budget.take(6000);
   let made = 0;
+  const FC = [];
   for (let c = 0; c < list.length && made < budget; c++) {
    const b = list[c];
-   if ((b.at.level || 0) < i.level || (b.at.level || 0) > i.level + 1 || b.at.dead || b.pts.length < 2) continue;
+   const fine = (b.at.level || 0) === i.level + 2 && i.twigRate > 0;
+   if ((b.at.level || 0) < i.level || ((b.at.level || 0) > i.level + 1 && !fine) || b.at.dead || b.pts.length < 2) continue;
    const S = arc(b.pts);
    const L = S[S.length - 1];
-   if (L < 0.3) continue;
+   if (L < (fine ? 0.08 : 0.3)) continue;
+   if (fine) {
+    /* crumb spots on the upper side of the near-level stretches of a twig; drawn after the limbs, capped per tree */
+    for (let s = 0.03; s < L; s += i.step * 0.5) {
+     const a = atT(b, s / L);
+     const dl = Math.hypot(...a.d) || 1;
+     if (r() < sstep(0.85, 0.35, Math.abs(a.d[1] / dl))) FC.push([c, s / L, a]);
+    }
+    continue;
+   }
    /* uneven load: some limbs stay bare, some carry a heavy shelf */
    const hb = ((Math.imul(c + 1, 2654435761) >>> 0) / 4294967296 + n3(b.pts[0][0] * 9.1, b.pts[0][1] * 3.7, b.pts[0][2] * 5.3) * 0.15 + 0.075) % 1;
    const bf = (hb < 0.2 ? 0.12 : 0.35 + 1.35 * hb) * (0.7 + 0.6 * (n3(b.pts[0][0] * 3 + 4, b.pts[0][1], b.pts[0][2] * 3) * 0.5 + 0.5));
@@ -124,6 +138,15 @@ export default defineNode({
     tuft(G, c, t, [x, y + (b.rr[k] || 0) + s0 * 0.12, z], a.d, s0 * (big ? 2 : 1.1) * (1 + 0.6 * g) * (0.55 + 0.55 * (n3(ph, 1.3, 0) + 1)), s0 * (big ? 1 : 0.8) * (0.65 + 0.45 * (n3(ph, 7.1, 0) + 1)), s0 * (big ? 0.85 : 0.8) * (0.5 + 0.5 * (n3(ph, 3.9, 0) + 1)), ph);
     made++;
    }
+  }
+  /* twig crumbs: a share of the spots (legacy ~500 on a grown broadleaf, whatever its twig count) */
+  for (let n = Math.min(FC.length * sc * i.twigRate, 800 * i.twigRate * sc), q = 0; q < n && made < budget; q++, made++) {
+   const j = q + Math.floor(r() * (FC.length - q));
+   [FC[q], FC[j]] = [FC[j], FC[q]];
+   const [c, t, a] = FC[q], b = list[c];
+   const k = Math.min(b.rr.length - 1, Math.round(t * (b.rr.length - 1)));
+   const s0 = (0.008 + 0.014 * r()) * i.size;
+   tuft(G, c, t, [a.p[0], a.p[1] + (b.rr[k] || 0) + s0 * 0.3, a.p[2]], a.d, s0 * (1.6 + 1.6 * r()), s0 * 0.8, s0 * 0.6, r() * 50, 1);
   }
   /* the foot: snow banked on the windward side (a long low tail), and round the root flare a low rim of displaced snow with a dip between it and the bark */
   const R0 = Math.max(...(list[0]?.rr || [0.1]));

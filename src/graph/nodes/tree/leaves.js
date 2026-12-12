@@ -18,7 +18,7 @@ export default defineNode({
   level: int(3, { min: 1, max: 6 }),
   size: num(0.55, { min: 0.05, max: 3, unit: 'm' }),
   sizeJitter: num(0.3, { min: 0, max: 0.8 }),
-  along: int(1, { min: 0, max: 6 }),
+  along: int(1, { min: 0, max: 40 }),
   span: num(0.35, { min: 0.05, max: 1 }),
   max: int(8000, { min: 100, max: 30000 })
  },

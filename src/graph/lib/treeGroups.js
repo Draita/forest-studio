@@ -115,6 +115,8 @@ export const foliageOf = p => {
  return CONIFERS.has(f) ? 'needle' : 'leaf';
 };
 
+const SPRAY = { oak: 0.14, ash: 0.47, aspen: 0.12, birch: 0.62, beech: 0.66, alder: 0.21, hornbeam: 0.3 };
+
 /* gen/trees.js growConifer's spray scale: bigger trees get bigger sprays, not more of them */
 const sprayF = H => (H < 7 ? Math.max(0.3, H / 7) : Math.max(1, H / 16) ** 0.7);
 
@@ -126,7 +128,9 @@ function treeGraph(kind, p, seed, hh) {
  /* bigger-than-preset trees: bigger sprays, same card count (density follows the spray scale back down) */
  const h0 = heightOf(p.preset);
  const sz = hh > 0 ? sprayF(hh) / sprayF(h0) : 1;
- const cnt = hh > h0 ? Math.sqrt(h0 / hh) : hh > 0 && hh < 6 ? (h0 / hh) ** 0.25 : 1;
+ const con0 = nodes.some(n => n.type === 'tree.needles');
+ /* a conifer grown past its preset: fewer needle cards up to ~30 m (legacy Forest Path pines read lighter, less packed) */
+ const cnt = hh > h0 ? (h0 / hh) ** (con0 ? 0.5 + 0.25 * sstep(35, 20, hh) : 0.5) : hh > 0 && hh < 6 ? (h0 / hh) ** 0.25 : 1;
  /* smaller than the preset: tighter whorls (legacy spacing goes with (H / 16) ^ .3), a juvenile conifer's wider crown, a broadleaf's wider spread, the snow tufts keep their number (legacy tufts are not scaled with the tree) */
  const rel = hh > 0 ? hh / h0 : 1;
  const jv = hh > 0 ? sstep(4, 1.5, hh) : 0;
@@ -141,7 +145,13 @@ function treeGraph(kind, p, seed, hh) {
    if (n.type === 'tree.snowCover') n.params.rate /= rel;
   }
   if (n.type === 'tree.needles') (n.params.density *= (Math.sqrt(f) * cnt) / sz), (n.params.length *= sz), (n.params.width *= sz);
-  else if (n.type === 'tree.leaves') n.params.along *= f;
+  else if (n.type === 'tree.leaves') {
+   n.params.along *= f;
+   /* legacy shoot sprays grow with the tree (count and size at the preset height: the templates and treeFit, tools/graph twig fit vs gen/trees.js treeGeo) */
+   if (hh > 0 && SPRAY[kind]) n.params.size *= (hh / h0) ** SPRAY[kind];
+   /* a tree grown below its preset keeps fewer tips than the legacy one: more sprays per tip (twig fit, x1.9 at 0.6 h0) */
+   if (hh > 0 && hh < h0 && SPRAY[kind] && kind !== 'oak' && kind !== 'hornbeam') n.params.along = Math.min(40, Math.round(n.params.along * Math.min(2, (h0 / hh) ** 1.2)));
+  }
   else if (n.type === 'tree.branchLevel' && n.params.level === 1) (n.params.count = Math.max(1, Math.round(n.params.count * b))), (n.params.lengthRel *= wide2), (n.params.mode === 'rings' && rel < 1 && (n.params.spacing *= rel ** 0.3));
   else if (n.id === 'trunk' && hh > 0) {
    n.params.height = hh * kH * (con || kind === 'bush' || kind === 'trellis' ? 1 : 1 + (kind === 'oak' ? 0.22 : 0.1) * sstep(9, 3, hh));

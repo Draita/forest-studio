@@ -60,7 +60,7 @@ export function groupVariant(p, seed, hh, bc, host) {
    const cu = take(geo.attrs.curve, 1).array;
    g.userData.wl = Float32Array.from(lv, (l, i) => Math.min(9, Math.round(l)) + hs(cu[i] | 0) * 0.999);
   }
-  if (m && q === 1) shadeCards(g, con ? 6 : 4, con, snow, top);
+  if (m && q === 1) shadeCards(g, con ? 6 : 4, con, snow, top, TINT[p.preset?.split(' ')[0]]);
   if (m && q === 2) {
    /* snow cover: shade by facing, soft cool underside and a bright top (the path tracer reads it as albedo) */
    const N = g.attributes.normal;
@@ -83,7 +83,9 @@ export function groupVariant(p, seed, hh, bc, host) {
 
 /* the card colours of gen/trees.js treeGeo: dark inside the crown, pale at the tips, a few older sprays browner; conifer sprays of the exposed, up-facing outer crown take the dusted half of the atlas
    (frostTex: UV x halved, +.5 dusted), the share by the layer's snow. Card q = vertices q * Q .. q * Q + Q - 1 (a card's vertices are consecutive) */
-function shadeCards(g, Q, con, snow, top) {
+/* gen/trees.js TWIG tints of the broadleaf shoot sprays: cool greys darker than the fog (the crown reads as a haze, not a white smear) */
+const TINT = { Ash: [0.8, 0.81, 0.79], Oak: [0.8, 0.72, 0.66], Aspen: [0.8, 0.8, 0.75], Beech: [0.77, 0.7, 0.71], Birch: [0.64, 0.55, 0.58] };
+function shadeCards(g, Q, con, snow, top, tint = [0.74, 0.76, 0.86]) {
  const P = g.attributes.position;
  const U = g.attributes.uv;
  const C = g.attributes.color;
@@ -105,7 +107,13 @@ function shadeCards(g, Q, con, snow, top) {
   const br = sst(0.6, 0.3, c) * (0.3 + 0.7 * ((z * 7.31) % 1));
   for (let e = 0; e < Q; e++) {
    const tp = tip[e];
-   const v = (con ? 0.26 + 1.3 * c ** 1.8 : 0.32 + 1.4 * c ** 1.6) * (0.8 + 0.4 * z);
+   const v = (con ? 1.04 * (0.26 + 1.3 * c ** 1.8) : 0.32 + 1.4 * c ** 1.6) * (0.8 + 0.4 * z);
+   if (!con) {
+    const ny = Math.abs(g.attributes.normal.getY(i0 + e));
+    const f = 1 + 0.15 * sst(0.45, 0.95, ny) * sst(0.2, 0.9, cy / top) * Math.min(1, snow * 1.4) * (0.5 + 0.5 * z);
+    C.setXYZ(i0 + e, tint[0] * f, tint[1] * f, tint[2] * f);
+    continue;
+   }
    C.setXYZ(i0 + e, ...[v * (0.78 + 0.12 * tp + 0.5 * br), v * (1.18 + 0.1 * tp + 0.05 * br), v * (0.9 - 0.05 * tp - 0.25 * br + (z < 0.25 ? 0.1 : 0))].map(x => Math.min(1.15, x)));
   }
   if (con) {

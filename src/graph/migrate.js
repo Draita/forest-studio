@@ -298,6 +298,8 @@ export function upgradeGraph(json) {
  const f = buildWorldFine(S);
  const keep = n => !SWAP.test(n.type);
  const ids = new Set(f.nodes.filter(n => !n.type.startsWith('legacy.') && !/^layer/.test(n.id)).map(n => n.id));
+ /* a save with its own tree layers keeps them: the default world's template tree would be a stray extra layer */
+ if (json.nodes.some(n => n.type === 'tree.layer' && /^layer\d+$/.test(n.id))) ids.delete('tree');
  const nodes = json.nodes.filter(n => keep(n) && !ids.has(n.id)).concat(f.nodes.filter(n => ids.has(n.id)));
  const have = new Set(nodes.map(n => n.id));
  const gone = new Set(json.nodes.filter(n => !keep(n) || ids.has(n.id)).map(n => n.id));
