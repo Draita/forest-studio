@@ -72,6 +72,9 @@ export function createWorld(h) {
   for (const l of f.links) if (!g.links.some(x => linkId(x) === linkId(l))) g.links.push(l);
   for (const e of f.exposed) if (!g.exposed.some(x => x.node === e.node && x.param === e.param)) g.exposed.push(e);
   g.exposed = g.exposed.filter(e => have.has(e.node));
+  /* the order loadGraph and the graph commands keep: a merged layer otherwise sits at the end, and the graph a history restore loads (sorted) hashes differently from the live one */
+  const by = k => (a, b) => (k(a) < k(b) ? -1 : k(a) > k(b) ? 1 : 0);
+  g.nodes.sort(by(n => n.id)), g.links.sort(by(linkId)), g.exposed.sort(by(e => `${e.node}.${e.param}`));
   for (const k of Object.keys(g.groups)) if (/^layer\d+$/.test(k) && !f.groups[k]) delete g.groups[k];
   for (const k of Object.keys(f.groups)) g.groups[k] = f.groups[k];
   for (const e of f.exposed) {

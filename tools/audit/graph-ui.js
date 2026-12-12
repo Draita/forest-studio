@@ -93,11 +93,13 @@ export async function run() {
   await sleep(50);
 
   const hBeforeGroup = hash();
+  const g0 = new Set(Object.keys(F.store.g.groups));
   F.st.sel = [a, b];
   host.dispatchEvent(new PointerEvent('pointerenter'));
   key('g', { ctrlKey: true });
   await sleep(60);
-  const gid = Object.keys(F.store.g.groups).find(g => F.store.g.nodes.filter(n => n.group === g).length === 2);
+  /* the new group (a loaded scene can already hold groups of two nodes) */
+  const gid = Object.keys(F.store.g.groups).find(g => !g0.has(g) && F.store.g.nodes.filter(n => n.group === g).length === 2);
   step('group', gid && hash() !== hBeforeGroup, `group ${gid}`);
   if (gid) {
    F.st.sel = ['g:' + gid];

@@ -50,7 +50,7 @@ const fire = (k, own = true) => {
  if (H && own) {
   edited = true;
   clearTimeout(ct);
-  ct = setTimeout(() => H.commit(), 350);
+  ct = setTimeout(() => ((ct = 0), H.commit()), 350);
  }
  /* a group that no longer exists (undo of its creation, ungroup) cannot stay in the breadcrumb path */
  const bad = st.path.findIndex(p => p.t === 'g' && !(p.id in store.g.groups));
@@ -116,9 +116,9 @@ const play = c => {
   return [id, o];
  }) };
 };
+/* only an edit still waiting for its commit becomes a step first: an unconditional commit after a restore re-serializes the graph (a loaded preset's text differs from JSON.stringify), pushes a step and cuts the redo, so undo bounced between the last two states */
 const viaHistory = dir => {
- clearTimeout(ct);
- H.commit();
+ if (ct) clearTimeout(ct), (ct = 0), H.commit();
  return H.undo(dir);
 };
 export function undo() {

@@ -131,7 +131,8 @@ export const pack = (v, transfer, copy = false) => {
  if (v === null || typeof v !== 'object') return v;
  if (ArrayBuffer.isView(v)) {
   const a = copy || v.byteOffset || v.byteLength !== v.buffer.byteLength ? v.slice() : v;
-  transfer.push(a.buffer);
+  /* the same array can sit twice in one output (a shared attribute): a buffer listed twice makes postMessage throw and the node never answers */
+  if (!transfer.includes(a.buffer)) transfer.push(a.buffer);
   return a;
  }
  if (v instanceof TiledField) return { $field: pack(v.toPlain(), transfer, copy), tp: v.tp ? pack(v.tp, transfer, copy) : undefined, key: v.key };
