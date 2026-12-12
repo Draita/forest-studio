@@ -117,6 +117,19 @@ export const foliageOf = p => {
 
 const SPRAY = { oak: 0.14, ash: 0.47, aspen: 0.12, birch: 0.62, beech: 0.66, alder: 0.21, hornbeam: 0.3 };
 
+/* card area the group still lacks (>1) or has too much of (<1) against legacy treeGeo at rel = hh / h0 = .35, .6, 1.6 (tools/graph scratch twig-card area, 6 seeds); log-rel interpolation, 1 at the preset height */
+const CARD_AREA = { oak: [1, 0.5, 1.79], ash: [1.79, 1, 1.53], aspen: [0.56, 1, 1.76], birch: [2.25, 1.33, 1], beech: [1, 0.8, 1], alder: [0.24, 1, 1.74], hornbeam: [1.29, 1, 1.89] };
+const cardArea = (kind, rel) => {
+ const m = CARD_AREA[kind];
+ if (!m || rel === 1) return 1;
+ const x = Math.log(rel), a = [Math.log(0.35), Math.log(0.6), 0, Math.log(1.6)], y = [m[0], m[1], 1, m[2]];
+ if (x <= a[0]) return y[0];
+ if (x >= a[3]) return y[3];
+ let i = 0;
+ while (x > a[i + 1]) i++;
+ return y[i] + ((y[i + 1] - y[i]) * (x - a[i])) / (a[i + 1] - a[i]);
+};
+
 /* gen/trees.js growConifer's spray scale: bigger trees get bigger sprays, not more of them */
 const sprayF = H => (H < 7 ? Math.max(0.3, H / 7) : Math.max(1, H / 16) ** 0.7);
 
@@ -148,7 +161,7 @@ function treeGraph(kind, p, seed, hh) {
   else if (n.type === 'tree.leaves') {
    n.params.along *= f;
    /* legacy shoot sprays grow with the tree (count and size at the preset height: the templates and treeFit, tools/graph twig fit vs gen/trees.js treeGeo) */
-   if (hh > 0 && SPRAY[kind]) n.params.size *= (hh / h0) ** SPRAY[kind];
+   if (hh > 0 && SPRAY[kind]) n.params.size *= (hh / h0) ** SPRAY[kind] * Math.sqrt(cardArea(kind, hh / h0));
    /* a tree grown below its preset keeps fewer tips than the legacy one: more sprays per tip (twig fit, x1.9 at 0.6 h0) */
    if (hh > 0 && hh < h0 && SPRAY[kind] && kind !== 'oak' && kind !== 'hornbeam') n.params.along = Math.min(40, Math.round(n.params.along * Math.min(2, (h0 / hh) ** 1.2)));
   }
@@ -158,7 +171,7 @@ function treeGraph(kind, p, seed, hh) {
    /* legacy growBroad oak: 60 % of trees over 5 m split into 3-4 co-dominant leaders at .4-.52 of the height, the wide sprawling crown */
    if (kind === 'oak' && !n.params.leaders && !p.gp?.trunk?.leaders && hh > 8) {
     const u = (Math.imul(seed | 0, 0x9e3779b1) >>> 0) / 4294967296, v = (Math.imul((seed | 0) ^ 0x5bd1e995, 0x85ebca6b) >>> 0) / 4294967296;
-    if (u < 0.6) (n.params.leaders = v < 0.5 ? 3 : 4), (n.params.forkHeight = 0.4 + 0.12 * v), (n.params.forkAngle = 44);
+    if (u < 0.6) (n.params.leaders = v < 0.5 ? 3 : 4), (n.params.forkHeight = 0.4 + 0.12 * v), (n.params.forkAngle = 44), (n.params.leaderBend = 0.04 + 0.12 * sstep(12, 18, hh));
    }
   }
   /* the layer's snow: tufts on the limbs and the foot bank (tree.snowCover), a panel edit of the node wins */
