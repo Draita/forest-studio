@@ -1,3 +1,4 @@
+import { showShortcuts } from './ui/tips.js';
 import { provide } from './home.js'; /* first, so the home screen is drawn before the engine's own top-level awaits start */
 import { cvs, lsArr, mk } from './lib/dom.js';
 import { mount } from 'svelte';
@@ -2923,6 +2924,15 @@ function selectAll() {
  outline();
  objPanel();
 }
+/* Solo button: view-only isolate of one layer (the `/` logic); a second click leaves it */
+function soloLayer(o) {
+ if (sel === o && selT < 0 && isoL) return toggleIso();
+ select(o);
+ isoL = true;
+ isoApply();
+ crumbUp();
+ outline();
+}
 function hideKey(others) {
  const T = picks();
  if (!T.length) return;
@@ -3235,7 +3245,7 @@ export function outline(reveal = false) {
   .map(([o, n, k, j, c, op, ind], i) =>
    j >= 0
     ? `<div class="it sub${o === sel && selT === j ? ' sel' : ''}${o.visible ? '' : ' hid'}" data-i="${i}"><b class="eye"></b><i class="ic">♣</i><span>${n}</span></div>`
-    : `<div class="it${o === sel ? (selT >= 0 ? ' psel' : ' sel') : ms.has(o) ? ' sel' : ''}${ind ? ' kid' : ''}${o.visible ? '' : ' hid'}" data-i="${i}"><b class="eye" title="Show / hide">${o !== pcam && o.visible ? EYE : ''}</b>${c > 1 ? `<b class="tw" title="Show the trees">${op ? '▾' : '▸'}</b>` : ''}<i class="ic">${ICON[k] ?? '•'}</i><span title="Double-click to rename">${esc(n)}</span><em>${c > 1 ? c + ' trees' : k}</em></div>`
+    : `<div class="it${o === sel ? (selT >= 0 ? ' psel' : ' sel') : ms.has(o) ? ' sel' : ''}${ind ? ' kid' : ''}${o.visible ? '' : ' hid'}" data-i="${i}"><b class="eye" title="Show / hide">${o !== pcam && o.visible ? EYE : ''}</b>${o !== pcam ? `<b class="solo${o === sel && isoL && selT < 0 ? ' on' : ''}" title="Solo: show only this layer (view only, click again to leave)">S</b>` : ''}${c > 1 ? `<b class="tw" title="Show the trees">${op ? '▾' : '▸'}</b>` : ''}<i class="ic">${ICON[k] ?? '•'}</i><span title="Double-click to rename">${esc(n)}</span><em>${c > 1 ? c + ' trees' : k}</em></div>`
   )
   .join('') || '<p class="layer-empty">No matching layers</p>';
  out
@@ -3255,18 +3265,37 @@ export function outline(reveal = false) {
      refreshMarks();
      outline();
      commit();
+    } else if (e.target.closest('.solo') && o !== pcam) {
+     soloLayer(o);
     } else if (e.target.closest('.tw')) {
      const u = o.userData.uid;
      openT.has(u) ? openT.delete(u) : openT.add(u);
      outline();
     } else if (!sp.isContentEditable) e.shiftKey ? toggleMulti(o) : select(o);
    };
-   if (o !== pcam)
-    sp.ondblclick = () => {
-     sp.contentEditable = 'true';
-     sp.focus();
-     getSelection().selectAllChildren(sp);
+   const rename = () => {
+    sp.contentEditable = 'true';
+    sp.focus();
+    getSelection().selectAllChildren(sp);
+   };
+   if (o !== pcam) {
+    sp.ondblclick = rename;
+    el.oncontextmenu = e => {
+     e.preventDefault();
+     ms.has(o) && ms.size > 1 ? 0 : sel === o && selT < 0 || select(o);
+     const many = o.userData.kind === 'trees' && (o.userData.W?.length ?? 0) > 1;
+     ctxMenu(e.clientX, e.clientY, [
+      { t: 'Rename', fn: rename },
+      { t: 'Duplicate', fn: () => dup(o) },
+      '-',
+      { t: 'Isolate', k: '/', fn: () => soloLayer(o) },
+      { t: 'Hide others', k: 'Shift+H', fn: hideKey.bind(null, true) },
+      '-',
+      { t: 'Split trees', off: !many, tip: 'Make every tree of this group its own layer', fn: () => ungroupTrees(o) },
+      { t: 'Delete', k: 'Del', fn: deleteSelection }
+     ]);
     };
+   }
    sp.onblur = () => {
     sp.contentEditable = 'false';
     o.name = sp.textContent.trim() || o.name;
@@ -3421,7 +3450,7 @@ function treeShape(g, p) {
  a.add(p, 'preset', PRESETS).name('Species');
  a.add(p, 'scale', ...OLIM.trees.scale, 0.01).name('Size (1 = real)');
  a.add(p, 'vary', ...OLIM.trees.vary, 0.01).name('Size variation');
- a.add(p, 'lean', ...OLIM.trees.lean, 0.5).name('Lean °');
+ a.add(p, 'lean', ...OLIM.trees.lean, 0.5).name('Lean (°)');
  a.add(p, 'twigs', ...OLIM.trees.twigs, 0.05).name('Twig density');
  a.add(p, 'branches', ...OLIM.trees.branches, 0.05).name('Branch density');
  b.add(p, 'snow', 0, 1, 0.01).name('Snow on branches');
@@ -3480,7 +3509,7 @@ export function objPanel() {
   $('propT').textContent = `${ms.size} layers selected`;
   $('props').append(mk('div', { className: 'prh' }, [mk('div', { className: 'pt' }, [mk('b', { textContent: `${ms.size} layers selected` })])]));
   objGui = new GUI({ container: $('props') });
-  objGui.add({ f: deleteSelection }, 'f').name('Delete layers  (Del)');
+  objGui.add({ f: deleteSelection }, 'f').name('Delete layers').domElement.title = 'Shortcut: Del';
   return;
  }
  $('props').append(propHead());
@@ -3522,12 +3551,12 @@ export function objPanel() {
    }
    if (p.sk) {
     objGui.add(p.sk, 'sp', SKSP).name('Species').onChange(v => (p.preset = v + ' Medium'));
-    objGui.add(p.sk, 'gn', 0, 2, 0.05).name('Gnarl');
+    objGui.add(p.sk, 'gn', 0, 2, 0.05).name('Twistiness');
     objGui.add(p.sk, 'fu', 0.3, 3, 0.05).name('Crown fullness');
     objGui.add(p, 'twigs', ...OLIM.trees.twigs, 0.05).name('Twig density');
     objGui.add(p, 'branches', ...OLIM.trees.branches, 0.05).name('Branch density');
     objGui.add(p, 'snow', 0, 1, 0.01).name('Snow on branches');
-    objGui.add(p, 'seed', 1, 999, 1).name('Seed');
+    objGui.add(p, 'seed', 1, 999, 1).name('Variation (seed)');
     objGui.add({ s: () => startSketch(sel) }, 's').name('Draw more strokes');
     return;
    }
@@ -3535,7 +3564,7 @@ export function objPanel() {
    const ly = objGui.addFolder('Layout');
    rotC(ly);
    area(200, 300, 150, ly);
-   ly.add(p, 'seed', 1, 999, 1).name('Seed');
+   ly.add(p, 'seed', 1, 999, 1).name('Variation (seed)');
   },
   person: () => {
    objGui.add({ e: () => editPose(sel) }, 'e').name('Pose…');
@@ -3563,7 +3592,7 @@ export function objPanel() {
    objGui.add(p, 'type', ['dry grass', 'reeds', 'branches', 'rocks']).name('Type');
    area(2000, 200, 200);
    objGui.add(p, 'scale', ...OLIM.scatter.scale, 0.01).name('Size');
-   objGui.add(p, 'seed', 1, 999, 1).name('Seed');
+   objGui.add(p, 'seed', 1, 999, 1).name('Variation (seed)');
    objGui.add(p, 'snow', 0, 1, 0.01).name('Snow cover');
    objGui.addColor(p, 'color').name('Colour');
   },
@@ -3573,14 +3602,14 @@ export function objPanel() {
     .name('Type')
     .onFinishChange(() => setTimeout(objPanel));
    objGui.add(p, 'scale', ...OLIM.prop.scale, 0.01).name('Size (1 = real)');
-   objGui.add(p, 'seed', 1, 999, 1).name('Seed');
+   objGui.add(p, 'seed', 1, 999, 1).name('Variation (seed)');
    objGui.add(p, 'snow', 0, 1, 0.01).name('Snow cover');
    if (p.type === 'lamp post') objGui.add(Object.assign(p, { light: !!p.light }), 'light').name('Light on');
   },
   streets: () => {
    objGui.add(p, 'era', ['old', 'modern', 'mixed']).name('Era');
    objGui.add(p, 'layout', ['cross', 'lane', 'avenue']).name('Layout');
-   objGui.add(p, 'seed', 1, 999, 1).name('Seed');
+   objGui.add(p, 'seed', 1, 999, 1).name('Variation (seed)');
    objGui.add(p, 'snow', 0, 1, 0.01).name('Snow cover');
    objGui.add(p, 'lamps').name('Lamps');
    objGui.add(p, 'light').name('Lamps lit');
@@ -3592,11 +3621,11 @@ export function objPanel() {
    const rb = () => setTimeout(objPanel);
    objGui.add(p, 'style', STYLE_IDS).name('Style').onFinishChange(rb);
    objGui.add(p, 'shape', ['auto', 'rect', 'L', 'T', 'U']).name('Footprint');
-   objGui.add(p, 'floors', 0, 5, 1).name('Floors (0 = style)');
+   objGui.add(p, 'floors', 0, 5, 1).name('Floors (0 = from style)');
    objGui.add(p, 'roof', ['auto', ...ROOF_TYPES]).name('Roof');
-   objGui.add(p, 'seed', 1, 999, 1).name('Seed');
+   objGui.add(p, 'seed', 1, 999, 1).name('Variation (seed)');
    objGui.add(p, 'snow', 0, 1, 0.01).name('Snow cover');
-   objGui.add(p, 'party', 0, 15, 1).name('Party walls (mask)');
+   objGui.add(p, 'party', 0, 15, 1).name('Shared walls');
   },
   birds: () => {
    const o = sel;
@@ -3615,10 +3644,10 @@ export function objPanel() {
    objGui.add(p, 'count', ...OLIM.birds.count, 1).name('Count');
    objGui.add(p, 'spread', ...OLIM.birds.spread, 1).name('Flock spread (m)');
    const advanced = objGui.addFolder('Advanced').close();
-   advanced.add(p, 'seed', 1, 999, 1).name('Seed');
+   advanced.add(p, 'seed', 1, 999, 1).name('Variation (seed)');
    if (!flyingBirds(o)) return;
    if (!flockRoute(o)) advanced.add(p, 't', ...OLIM.birds.t, 0.1).name('Pose time (s)');
-   advanced.add(p, 'pace', ...OLIM.birds.pace, 0.01).name('Speed ×');
+   advanced.add(p, 'pace', ...OLIM.birds.pace, 0.01).name('Speed (× normal)');
    if (flockRoute(o)) advanced.add(p, 'follow', ...OLIM.birds.follow, 0.01).name('Follow strength');
   },
   town: () => {
@@ -3628,7 +3657,7 @@ export function objPanel() {
    objGui.add(p, 'gates', 1, 8, 1).name('Gates');
    objGui.add(p, 'lanes', 0, 1, 0.01).name('Lanes');
    objGui.add(p, 'streetW', 3, 12, 0.5).name('Street width (m)');
-   objGui.add(p, 'seed', 1, 999, 1).name('Seed');
+   objGui.add(p, 'seed', 1, 999, 1).name('Variation (seed)');
    objGui.add({ r: () => startDraw(sel) }, 'r').name('Draw boundary');
    objGui.add({ r: () => bakeTown(sel) }, 'r').name('Bake to buildings');
   },
@@ -3636,7 +3665,7 @@ export function objPanel() {
    objGui.add(p, 'style', FENCES).name('Style');
    objGui.add(p, 'height', ...OLIM.fence.height, 0.01).name('Post height (m)');
    objGui.add(p, 'spacing', ...OLIM.fence.spacing, 0.1).name('Post spacing (m)');
-   objGui.add(p, 'seed', 1, 999, 1).name('Seed');
+   objGui.add(p, 'seed', 1, 999, 1).name('Variation (seed)');
    objGui.add(p, 'snow', 0, 1, 0.01).name('Snow cover');
    objGui.add({ r: () => startDraw(sel) }, 'r').name('Redraw path');
   },
@@ -3653,16 +3682,30 @@ export function objPanel() {
    objGui.add(p, 'walkers', 1, 4, 1).name('Walkers');
    objGui.add(p, 'stride', ...OLIM.trail.stride, 0.01).name('Stride (m)');
    objGui.add(p, 'wander', ...OLIM.trail.wander, 0.01).name('Wander');
-   objGui.add(p, 'seed', 1, 999, 1).name('Seed');
+   objGui.add(p, 'seed', 1, 999, 1).name('Variation (seed)');
    objGui.addColor(p, 'color').name('Print shade');
    objGui.add(p, 'depth', 0.02, 0.3, 0.005).name('Snow depth (m)');
-   objGui.add(p, 'drag', 0, 1, 0.01).name('Drag trench');
+   objGui.add(p, 'drag', 0, 1, 0.01).name('Trench depth');
    objGui.add(p, 'age', 0, 1, 0.01).name('Age (fresh → old)');
    objGui.add({ r: () => startDraw(sel) }, 'r').name(p.path ? 'Redraw path' : 'Draw a path for it');
    if (p.path) objGui.add({ f: () => figAtEnd(sel) }, 'f').name('Figure at trail end');
   }
  };
  f[sel.userData.kind]();
+ /* the long flat lists: the most used controls stay up top, the rest fold into a closed "More…" (controls themselves unchanged) */
+ {
+  const MAIN = {
+   building: ['Style', 'Footprint', 'Floors (0 = from style)', 'Roof', 'Snow cover'],
+   streets: ['Era', 'Layout', 'Snow cover', 'Lamps lit', 'Furniture'],
+   town: ['Radius (m)', 'Districts', 'Draw boundary', 'Bake to buildings'],
+   trail: ['Length (m)', 'Walkers', 'Snow depth (m)', 'Redraw path', 'Draw a path for it', 'Figure at trail end']
+  }[sel.userData.kind];
+  const rest = MAIN && objGui.controllers.filter(c => !MAIN.includes(c._name));
+  if (rest?.length > 2) {
+   const more = objGui.addFolder('More…').close();
+   rest.forEach(c => c.reparent(more));
+  }
+ }
  if (isBL(sel) && sel.userData.p.pts)
   objGui.add({ s: () => newBR(brushFrom(sel), "Save this layer's look as brush preset") }, 's').name('Save as brush preset…');
  else if (['trees', 'scatter', 'person', 'prop', 'building'].includes(sel.userData.kind))
@@ -3700,13 +3743,11 @@ export const dup = o => {
    buildTerrain();
    applyFog();
   };
- tf.add(EV, 'on').name('Elevation map (H)').onChange(evApply).listen();
+ tf.add(EV, 'on').name('Elevation map').onChange(evApply).listen().domElement.title = 'Shortcut: H';
  tf
   .add(EV, 'step', { auto: 0, '0.5 m': 0.5, '1 m': 1, '2 m': 2, '5 m': 5, '10 m': 10 })
-  .name('Contour step')
+  .name('Contour spacing')
   .onChange(() => EV.on && drawElev());
- tf.add(S.terrain, 'hills', ...LIM.terrain.hills, 0.1).name('Hills');
- tf.add(S.terrain, 'drifts', ...LIM.terrain.drifts, 0.05).name('Wind drifts');
  tf
   .add(S.terrain, 'tex', ...LIM.terrain.tex, 0.05)
   .name('Snow texture')
@@ -3714,27 +3755,6 @@ export const dup = o => {
    snowLook();
    dirty('mat');
   });
- tf.add(S.terrain, 'scale', ...LIM.terrain.scale, 0.001).name('Hill size');
- tf.add(S.terrain, 'seed', 1, 99, 1).name('Seed');
- tf.add(S.terrain, 'lake').name('Lake');
- tf.add(S.terrain, 'stream').name('Frozen streams');
- tf.add(S.terrain, 'streamN', ...LIM.terrain.streamN, 1).name('Stream count');
- tf.add(S.terrain, 'river').name('River');
- tf.add(S.terrain, 'riverW', ...LIM.terrain.riverW, 0.5).name('River width (m)');
- tf.add(S.terrain, 'riverIce').name('River frozen');
- tf.add(S.terrain, 'shape', ['none', 'flat', 'rolling', 'round hill', 'ridge', 'valley', 'basin']).name('Landform');
- tf.add(S.terrain, 'shapeH', ...LIM.terrain.shapeH, 1).name('Landform height (m)');
- tf.add(S.terrain, 'shapeR', ...LIM.terrain.shapeR, 5).name('Landform radius (m)');
- tf.add(S.terrain, 'shapeX', -450, 450, 5).name('Landform X');
- tf.add(S.terrain, 'shapeZ', -450, 450, 5).name('Landform Z');
- tf.add(S.terrain, 'shapeA', 0, 3.1416, 0.01).name('Landform angle');
- tf.add(S.terrain, 'lakeX', -150, 150, 1).name('Lake X');
- tf.add(S.terrain, 'lakeZ', -200, 50, 1).name('Lake Z');
- tf.add(S.terrain, 'lakeR', 8, 120, 1).name('Lake radius (m)');
- tf.add(S.terrain, 'mirror', ...LIM.terrain.mirror, 0.01).name('Water mirror');
- tf.add(S.terrain, 'ripples', ...LIM.terrain.ripples, 0.01).name('Ripples');
- tf.add(S.terrain, 'ice', 0, 1, 0.01).name('Shore ice');
- tf.add(S.terrain, 'reeds', ...LIM.terrain.reeds, 1).name('Shore reeds');
  tf
   .add(
    {
@@ -3748,41 +3768,22 @@ export const dup = o => {
   )
   .name('Clear sculpted hills');
  tf.onFinishChange(re);
- const sk = w.addFolder('Sky');
- sk.addColor(S.sky, 'top').name('Zenith');
- sk.addColor(S.sky, 'bottom').name('Horizon');
- sk.add(S.sky, 'exponent', ...LIM.sky.exponent, 0.1).name('Falloff');
- sk.add(S.sky, 'intensity', ...LIM.sky.intensity, 0.01).name('Brightness');
- sk.onChange(applySky);
  const sn = w.addFolder('Sun');
- sn.add(S.sun, 'elev', ...LIM.sun.elev, 0.5).name('Elevation °');
- sn.add(S.sun, 'azim', 0, 360, 1).name('Direction °');
- sn.add(S.sun, 'intensity', ...LIM.sun.intensity, 0.01).name('Strength');
- sn.addColor(S.sun, 'color').name('Colour');
+ sn.add(S.sun, 'elev', ...LIM.sun.elev, 0.5).name('Sun height (°)');
+ sn.add(S.sun, 'azim', 0, 360, 1).name('Sun direction (°)');
+ sn.add(S.sun, 'intensity', ...LIM.sun.intensity, 0.01).name('Sun strength');
+ sn.addColor(S.sun, 'color').name('Sun colour');
  sn.onChange(applySun);
  const fg = w.addFolder('Fog volume');
- fg.add(S.fog, 'on').name('Mist');
  fg.add(FV, 'm', ...LIM.fog.density.map(fogVis2m).reverse().map(Math.round), 1).name('Visibility (m)');
- fg.addColor(S.fog, 'color').name('Colour');
- fg.add(S.fog, 'glow', ...LIM.fog.glow, 0.01).name('Brightness');
- fg.add(S.fog, 'height', ...LIM.fog.height, 1).name('Height (m)');
- fg.add(S.fog, 'falloff', 0, 1, 0.01).name('Ground hugging');
- fg.add(S.fog, 'aniso', ...LIM.fog.aniso, 0.01).name('Sun glow (forward scatter)');
- fg.add(S.fog, 'pockets', ...LIM.fog.pockets, 1).name('Valley pockets');
  fg.onChange(() => world.atmosphere('fog'));
  const wf = w.addFolder('Wind');
  wf.add(S.wind, 'sway', ...LIM.wind.sway, 0.05).name('Tree sway (0 = off)').onFinishChange(swaySync);
- wf.add(S.wind, 'strength', ...LIM.wind.strength, 0.05).name('Strength').onChange(applySwayWind);
- wf.add(S.wind, 'dir', -180, 180, 1).name('Direction °').onChange(applySwayWind);
- wf.add(S.wind, 'keys', 1, 9, 2).name('Blur keyframes (1 = off)').onFinishChange(() => dirty('scene'));
+ wf.add(S.wind, 'strength', ...LIM.wind.strength, 0.05).name('Wind strength').onChange(applySwayWind);
+ wf.add(S.wind, 'dir', -180, 180, 1).name('Wind direction (°)').onChange(applySwayWind);
+ wf.add(S.wind, 'keys', 1, 9, 2).name('Motion-blur samples (1 = off)').onFinishChange(() => dirty('scene'));
  wf.close();
  const sf = w.addFolder('Snowfall');
- sf.add(S.snowfall, 'on').name('On');
- sf.add(S.snowfall, 'count', ...LIM.snowfall.count, 100).name('Flakes');
- sf.add(S.snowfall, 'size', ...LIM.snowfall.size, 0.001).name('Flake size (m)');
- sf.add(S.snowfall, 'area', ...LIM.snowfall.area, 1).name('Depth (m)');
- sf.add(S.snowfall, 'streak', ...LIM.snowfall.streak, 0.01).name('Motion streak');
- sf.add(S.snowfall, 'wind', -45, 45, 1).name('Wind angle °');
  FEATURES.forEach(f => f.gui?.snowfall?.(sf, S.snowfall));
  sf.onFinishChange(() => {
   world.atmosphere('snow');
@@ -3802,46 +3803,46 @@ export const dup = o => {
    },
    'r'
   )
-  .name('Re-roll tracks');
+  .name('Re-roll animal tracks');
  nd.close();
  const c = gui.addFolder('Camera');
  c.add(S.cam, 'focal', ...LIM.cam.focal, 1).name('Focal length (mm)');
- c.add(S.cam, 'fStop', ...LIM.cam.fStop, 0.1).name('F-stop');
- c.add(SHUTTER, 'v', SHUTTERS).name('Shutter (motion blur)');
+ c.add(S.cam, 'fStop', ...LIM.cam.fStop, 0.1).name('Aperture (f-stop)');
+ c.add(SHUTTER, 'v', SHUTTERS).name('Shutter speed (motion blur)');
  c.add(S.cam, 'mbPrev').name('Preview motion blur');
  c.add(S.cam, 'focus', 0.3, 400, 0.01).name('Focus distance (m)');
  c.add(S.cam, 'af').name('Autofocus centre');
  c.add(S.cam, 'eye', ...LIM.cam.eye, 0.01).name('Walk eye height (m)');
- c.add(S.cam, 'blades', ...LIM.cam.blades, 1).name('Aperture blades');
+ c.add(S.cam, 'blades', ...LIM.cam.blades, 1).name('Aperture blades (bokeh shape)');
  c.add(S.cam, 'aspect', ['3:2', '4:5', '1:1', '16:9', '2:3', '21:9', ...(S.cam.aspect.match(/^(3:2|4:5|1:1|16:9|2:3|21:9)$/) ? [] : [S.cam.aspect])])
-  .name('Frame')
+  .name('Aspect ratio')
   .onChange(layout);
  c.onChange(applyCam);
  const r = gui.addFolder('Render (path traced)');
- r.add(S.render, 'samples', 0, 4096, 16).name('Samples (0 = until stopped)');
+ r.add(S.render, 'samples', 0, 4096, 16).name('Samples (0 = keep going)');
  const ra = r.addFolder('Advanced');
  ra.add(S.render, 'bounces', ...LIM.render.bounces, 1).name('Light bounces');
  ra.add(S.render, 'fogBounces', ...LIM.render.fogBounces, 1).name('Fog bounces');
- r.add(S.render, 'noise', NOISE).name('Noise (adaptive sampling)').onChange(applyRender);
- r.add(S.render, 'draft').name('Draft (fast)');
+ r.add(S.render, 'noise', NOISE).name('Noise limit (adaptive)').onChange(applyRender);
+ r.add(S.render, 'draft').name('Draft mode (faster, rougher)');
  ra
   .add(S.render, 'filter', ...LIM.render.filter, 0.05)
-  .name('Pixel filter (soft edges, px)')
+  .name('Edge softness (px)')
   .onChange(v => {
    PXF.value = v;
    pt?.reset();
   });
  r.add(S.render, 'edAO')
-  .name('Ambient occlusion while editing')
+  .name('Contact shading while editing (AO)')
   .onChange(() => dirty('cam'));
  r.add(S.render, 'lod')
-  .name('LOD (distance)')
+  .name('Simplify far objects (LOD)')
   .onChange(() => {
    lodP = null;
    dirty('scene');
   });
- r.add(S.render, 'res', 0.5, 2, 0.25).name('Screen scale ×');
- ra.add(S.render, 'speed', 16, 200, 1).name('GPU ms per frame');
+ r.add(S.render, 'res', 0.5, 2, 0.25).name('Preview sharpness (× screen)');
+ ra.add(S.render, 'speed', 16, 200, 1).name('GPU time per frame (ms)');
  ra.close();
  r.add(
   {
@@ -3856,15 +3857,15 @@ export const dup = o => {
   -2,
   2,
   0.1
- ).name('Exposure (EV)');
- /* EV 0 = the default 1.6 */ r.add(S.render, 'tone', ['AgX', 'ACESFilmic', 'Neutral']).name('View transform');
- r.add(S.render, 'denoise').name('AI denoise (OIDN)').onChange(setDenoise);
+ ).name('Exposure (stops)');
+ /* EV 0 = the default 1.6 */ r.add(S.render, 'tone', ['AgX', 'ACESFilmic', 'Neutral']).name('Tone mapping');
+ r.add(S.render, 'denoise').name('AI denoise').onChange(setDenoise);
  r.onFinishChange(applyRender);
  const lg = gui.addFolder('Live quality');
  const LQG = new Proxy({}, { get: (_, k) => S.render.lq[k], set: (_, k, v) => ((S.render.lq[k] = v), true) }); /* S.render.lq is replaced on load: bind through S */
- for (const [k, n] of [['ssgi', 'Global illumination + AO'], ['ssr', 'Reflections (water, ice)'], ['planar', 'Planar water reflections'],['vol', 'Volumetric fog + sun shafts'], ['bloom', 'Bloom'], ['sparkle', 'Snow sparkle'], ['gi', 'Probe GI (DDGI + screen probes)'], ['froxel', 'Froxel fog'], ['dof', 'Depth of field + motion blur'], ['sharpen', 'Sharpen'], ['contact', 'Contact shadows'], ['fogblur', 'Fog blur (multiple scattering)']])
+ for (const [k, n] of [['ssgi', 'Bounce light + soft shadows (GI, AO)'], ['ssr', 'Reflections (water, ice)'], ['planar', 'Planar water reflections'],['vol', 'Volumetric fog + sun shafts'], ['bloom', 'Bloom'], ['sparkle', 'Snow sparkle'], ['gi', 'Bounce light probes (GI)'], ['froxel', 'Fast fog (froxel)'], ['dof', 'Depth of field + motion blur'], ['sharpen', 'Sharpen'], ['contact', 'Contact shadows'], ['fogblur', 'Soft fog scatter']])
   lg.add(LQG, k).name(n).onChange(() => (lqReset(), lqMats()));
- lg.add(LQG, 'scale', ...LIM.render.lq.scale, 0.25).name('Resolution ×').onChange(lqReset);
+ lg.add(LQG, 'scale', ...LIM.render.lq.scale, 0.25).name('Effects resolution (×)').onChange(lqReset);
  lg.close();
  const a = gui.addFolder('Art finish');
  a.add(S.art, 'preset', Object.keys(ART))
@@ -3875,13 +3876,13 @@ export const dup = o => {
    sync();
   });
  a.add(S.art, 'inEditor').name('Show while editing');
- a.add(S.art, 'mono', 0, 1, 0.01).name('Monochrome');
+ a.add(S.art, 'mono', 0, 1, 0.01).name('Black & white');
  a.add(S.art, 'sepia', ...LIM.art.sepia, 0.01).name('Warmth');
  a.add(S.art, 'contrast', ...LIM.art.contrast, 0.01).name('Contrast');
  a.add(S.art, 'bright', ...LIM.art.bright, 0.01).name('Brightness');
- a.add(S.art, 'lift', ...LIM.art.lift, 0.01).name('Lift blacks');
- a.addColor(S.art, 'tint').name('Toning');
- a.add(S.art, 'tintAmt', ...LIM.art.tintAmt, 0.01).name('Toning amount');
+ a.add(S.art, 'lift', ...LIM.art.lift, 0.01).name('Raise black level');
+ a.addColor(S.art, 'tint').name('Colour toning');
+ a.add(S.art, 'tintAmt', ...LIM.art.tintAmt, 0.01).name('Colour toning amount');
  grainC = a.add(S.art, 'grain', grainMin(), LIM.art.grain[1], 0.01).name('Grain');
  a.add(S.art, 'vignette', ...LIM.art.vignette, 0.01).name('Vignette');
  const aa = a.addFolder('Advanced');
@@ -3890,6 +3891,45 @@ export const dup = o => {
  a.onChange(applyArt);
  [tf, sn, sf, r].forEach(f => f.close());
  gui.onFinishChange(() => commit());
+ /* Adjustments search: filters every folder by label, opens folders holding a match; empty restores the open state */
+ {
+  const inp = document.createElement('input'),
+   saved = new Map(),
+   walk = (f, q) => {
+    let n = 0;
+    for (const c of f.controllers) {
+     const ok = !q || c._name.toLowerCase().includes(q) || f._title.toLowerCase().includes(q);
+     c.show(ok);
+     n += ok;
+    }
+    for (const g of f.folders) n += walk(g, q);
+    if (f !== gui) {
+     if (q && !saved.has(f)) saved.set(f, !f._closed);
+     f.show(!q || n > 0);
+     if (q) f.open(n > 0);
+     else if (saved.has(f)) f.open(saved.get(f));
+    }
+    return n;
+   };
+  inp.type = 'search';
+  inp.id = 'adjSearch';
+  inp.placeholder = 'Search settings…';
+  inp.title = 'Filter every setting by name';
+  inp.addEventListener('input', () => {
+   const q = inp.value.trim().toLowerCase();
+   walk(gui, q);
+   if (!q) saved.clear();
+  });
+  inp.addEventListener('keydown', e => {
+   e.stopPropagation();
+   if (e.key === 'Escape') {
+    inp.value = '';
+    inp.dispatchEvent(new Event('input'));
+    inp.blur();
+   }
+  });
+  gui.domElement.before(inp);
+ }
 }
 
 // ---------- scene presets: SCENES lives in src/scenes.js ----------
@@ -4283,14 +4323,7 @@ function deleteSelection() {
  commit();
 }
 $('mDel').onclick = $('lDel').onclick = deleteSelection;
-$('mHelp').onclick = () =>
- fail(`<b>Tools</b> (left strip)<br><kbd>V</kbd> move/select · <kbd>O</kbd> place trees, cover, figures · <kbd>Y</kbd> people and poses · <kbd>B</kbd> forest brush · <kbd>E</kbd> eraser · <kbd>U</kbd> sculpt hills · <kbd>L</kbd> paint lakes &amp; ice ·<kbd>P</kbd> trail pen · <kbd>I</kbd> focus picker · <kbd>C</kbd> camera<br>
-Every tool's settings sit in the bar at the top: drag a label sideways to change its value, like Photoshop. <kbd>[</kbd> <kbd>]</kbd> brush size, <kbd>Shift</kbd> <kbd>[</kbd> <kbd>]</kbd> hardness, <kbd>Alt</kbd> flips paint/erase and raise/lower while held, <kbd>Shift</kbd>-drag a label for 10× steps, <kbd>Enter</kbd>/<kbd>Esc</kbd> accept/revert a typed value. Brush presets are in the Brushes panel on the right; <b>＋ New preset</b> saves your own.<br><br>
-<b>Views</b> 1 to 4 panes (layout buttons in the options bar); each pane picks its camera and shading (Editor, Live, Render) in its header or right-click menu; drag the gaps to resize. <kbd>1</kbd> 3D · <kbd>2</kbd> top · <kbd>0</kbd> camera set the pane under the pointer, <kbd>3</kbd> top + camera.<br><b>Panels</b> drag tabs or headers to dock left, right, bottom, tab or float; Window menu shows panels and workspaces. <kbd>Ctrl Tab</kbd> hides panels, <kbd>F</kbd> cycles screen modes (<kbd>F</kbd> with a selection frames it). <kbd>Tab</kbd> focuses a tree (double-click it too), <kbd>Esc</kbd> steps back out, <kbd>/</kbd> isolates, <kbd>H</kbd> hides, <kbd>Shift H</kbd> hides the others, <kbd>Alt H</kbd> shows all, <kbd>Alt C</kbd> contour lines, <kbd>Shift</kbd>-click adds layers, <kbd>Ctrl A</kbd> all layers, numpad <kbd>1</kbd> <kbd>3</kbd> <kbd>7</kbd> front / side / top. In the top view drag the yellow rings to move the camera and its aim.<br>
-<b>Camera</b> <kbd>W A S D</kbd> fly, <kbd>Q</kbd>/<kbd>E</kbd> down/up, <kbd>Shift</kbd> faster, right-drag to look (3D view: middle-drag orbits, right-drag pans; left click only selects; left-drag on the grey area around the canvas orbits or looks), wheel zooms the lens, <kbd>Ctrl</kbd>+wheel moves. <kbd>Alt 1-9</kbd> recalls shots.<br>
-<b>Timeline</b> <kbd>,</kbd>/<kbd>.</kbd> previous/next frame (<kbd>Shift</kbd>: key) · <kbd>K</kbd> key the camera · over the panel: <kbd>Space</kbd> play, <kbd>Del</kbd> delete keys, <kbd>Ctrl</kbd>+wheel zoom. Drag keys to retime, right-click for ease. Drag the panel's top edge to resize it, its grip to float it; drop it on the bottom edge to dock.<br>
-<b>Edit</b> <kbd>G</kbd> <kbd>R</kbd> <kbd>S</kbd> move/rotate/scale · <kbd>Ctrl J</kbd> duplicate · <kbd>Ctrl D</kbd> deselect · <kbd>Del</kbd>/<kbd>Backspace</kbd> delete · <kbd>Ctrl Z</kbd> undo (mid-stroke it takes the stroke back) · <kbd>Ctrl Shift Z</kbd> redo · <kbd>Space</kbd>-drag pan · <kbd>Ctrl +/-/0</kbd> zoom · <kbd>Ctrl S</kbd> save · <kbd>Ctrl O</kbd> open · <kbd>V</kbd> back to Move · <kbd>Esc</kbd> cancel<br>
-<b>Render</b> <kbd>Ctrl Enter</kbd> render / back to edit · <kbd>N</kbd> AI denoise now · <kbd>Space</kbd> stop / continue. The colour button in the render bar switches the finish between colour and black &amp; white.<br><br><span style="color:#8e8e8e">Click to close</span>`);
+$('mHelp').onclick = showShortcuts; /* searchable sheet (ui/tips.js) */
 const near = () => {
  const t = (active === pcam ? ctlC : active === tcam ? ctlT : ctlE).target;
  return [t.x, 0, t.z];
@@ -4606,7 +4639,7 @@ export const hint = t => {
 };
 const PK = ['trail', 'fence', 'flight'],
  pathSel = () => (PK.includes(sel?.userData.kind) && sel.userData.p.path ? sel : null);
-const selHint = () =>
+const selHint0 = () =>
  flyingBirds(sel)
   ? flockRoute(sel) ? 'Use Edit path to move the flight points' : 'Drag the arrows to move the flock · use Flight path to give it a route'
   : pathSel()
@@ -4617,6 +4650,9 @@ const selHint = () =>
     : sel?.userData.kind === 'trees'
     ? 'Click = whole group · Double-click a tree to edit it alone · Esc deselects'
     : '';
+/* the status line always names the tool and the next step */
+const selHint = () => 'Move · ' + (selHint0() || (sel && sel !== pcam ? 'drag the arrows · R rotate · S scale · Del deletes · Esc deselects' : 'click a layer · double-click a tree to focus'));
+const TOOLN = { sketch: 'Draw tree', people: 'Place people', place: 'Place', trail: 'Draw path', focus: 'Focus', brush: 'Brush' };
 const flyL = new THREE.Group();
 overlay.add(flyL); // flight paths: edit views only (hidden under a live trace, never in Render)
 // spread areas and trail lines on the map; the selected trail's points as handles in every view
@@ -4871,7 +4907,7 @@ export function begin(t, tn, h) {
  curTool = tn;
  selectionGizmo();
  toolUI();
- hint(h);
+ hint((TOOLN[tn] ?? tn[0].toUpperCase() + tn.slice(1)) + (h ? ' · ' + h : ''));
 }
 // ---------- sketch tree ----------
 // Draw a tree: drag from the snow = the trunk, a freehand 3D stroke on the vertical plane facing the camera (orbit between strokes for other planes); drag from a point on the tree = a limb that snaps to the
@@ -6164,11 +6200,14 @@ mount(Timeline, {
 });
 // panels and workspaces (ui/dock.js). A workspace keeps the panel layout and the viewport panes
 const WS = {
- Edit: { layout: { L: { g: [{ t: ['tools'] }] }, R: { w: 300, g: [{ t: ['layers', 'shots'], h: 280 }, { t: ['props'], h: 340 }, { t: ['adjust'], h: 380 }] }, B: { g: [{ t: ['render'] }, { t: ['timeline'], h: 170 }, { t: ['status'] }] } }, panes: { s: '1', p: [{ c: 'cam', sh: 'ed' }] } },
+ Edit: { layout: { L: { g: [{ t: ['tools'] }] }, R: { w: 300, g: [{ t: ['layers'], h: 260 }, { t: ['props'], h: 340 }, { t: ['adjust'], h: 380 }] }, B: { g: [{ t: ['render'] }, { t: ['status'] }] } }, panes: { s: '1', p: [{ c: 'cam', sh: 'ed' }] } },
+ Animate: { layout: { L: { g: [{ t: ['tools'] }] }, R: { w: 300, g: [{ t: ['layers', 'shots'], h: 300 }, { t: ['props'], h: 360 }] }, B: { g: [{ t: ['render'] }, { t: ['timeline'], h: 200 }, { t: ['status'] }] } }, panes: { s: '1', p: [{ c: 'cam', sh: 'ed' }] } },
  Render: { layout: { L: { g: [{ t: ['tools'] }] }, R: { w: 320, g: [{ t: ['adjust', 'props'], h: 620 }, { t: ['shots', 'layers'], h: 300 }] }, B: { g: [{ t: ['render'] }, { t: ['status'] }] } }, panes: { s: '1', p: [{ c: 'cam', sh: 'render' }] } },
- Compare: { layout: { L: { g: [{ t: ['tools'] }] }, R: { w: 280, g: [{ t: ['layers', 'props', 'shots'], h: 420 }, { t: ['adjust'], h: 420 }] }, B: { g: [{ t: ['render'] }, { t: ['status'] }] } }, panes: { s: 'h2', p: [{ c: 'cam', sh: 'live' }, { c: 'cam', sh: 'render' }] } }
+ Compare: { layout: { L: { g: [{ t: ['tools'] }] }, R: { w: 280, g: [{ t: ['layers', 'props', 'shots'], h: 420 }, { t: ['adjust'], h: 420 }] }, B: { g: [{ t: ['render'] }, { t: ['status'] }] } }, panes: { s: 'h2', p: [{ c: 'cam', sh: 'live' }, { c: 'cam', sh: 'render' }] } },
+ Nodes: { layout: { L: { g: [{ t: ['tools'] }] }, R: { w: 300, g: [{ t: ['layers'], h: 240 }, { t: ['props'], h: 300 }, { t: ['adjust'], h: 380 }] }, B: { g: [{ t: ['graph'], h: 460 }, { t: ['status'] }] } }, panes: { s: '1', p: [{ c: 'cam', sh: 'ed' }] } }
 };
 panels({ host: $('app'), store: $('pnStore'), regions: { L: $('dkL'), R: $('dkR'), B: $('dkB') }, float: $('dkF'), main: $('main'), menu: $('mWin'), presets: WS, panes: { get: () => structuredClone(PN), set: P => setPanes(P) } });
+hint(selHint());
 function recall(i) {
  const s = S.shots[i];
  if (!s) return;
@@ -6341,6 +6380,30 @@ let last = 0;
 ['pointermove', 'pointerdown', 'wheel', 'keydown', 'input', 'change'].forEach(e => addEventListener(e, () => (wake = performance.now()), true));
 ['pointerdown', 'pointermove', 'wheel', 'keydown'].forEach(e => addEventListener(e, ev => (ev.type !== 'pointermove' || ev.buttons) && (inT = performance.now()), true)); // hands-on input, for the Render pane pause
 ['click', 'change', 'input', 'wheel', 'keyup'].forEach(e => addEventListener(e, () => setTimeout(() => (wake = performance.now()), 30), true)); // any UI action (lens buttons, menus...) wakes the on-demand editor after its handler ran
+/* axis gizmo in the corner of the free 3D view (Blender style). An SVG overlay: a second renderer.render into the canvas blanked the pane under WebGPU. Click an axis: the matching numpad view */
+const vhSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'),
+ VH = [
+  ['X', [1, 0, 0], '#e8616b', () => numView('3')],
+  ['Y', [0, 1, 0], '#8cc63f', () => numView('7')],
+  ['Z', [0, 0, 1], '#5b9bd5', () => numView('1')],
+  ['', [-1, 0, 0], '#e8616b', () => numView('3', 1)],
+  ['', [0, 0, -1], '#5b9bd5', () => numView('1', 1)]
+ ],
+ vhQ = new THREE.Quaternion(),
+ vhV = new THREE.Vector3();
+vhSvg.id = 'vhGizmo';
+vhSvg.setAttribute('viewBox', '-40 -40 80 80');
+document.body.append(vhSvg);
+let vhOn = false;
+function vhDraw(q) {
+ const c = renderer.domElement.getBoundingClientRect();
+ vhQ.copy(ecam.quaternion).invert();
+ const a = VH.map(([l, v, col, on]) => (vhV.set(...v).applyQuaternion(vhQ), { l, col, on, x: vhV.x * 26, y: -vhV.y * 26, z: vhV.z })).sort((p, r) => p.z - r.z);
+ vhSvg.innerHTML = a.map(p => (p.l ? `<line x1="0" y1="0" x2="${p.x}" y2="${p.y}" stroke="${p.col}" stroke-width="2"/>` : '') + `<circle cx="${p.x}" cy="${p.y}" r="${p.l ? 8 : 6}" fill="${p.col}" fill-opacity="${p.l ? 1 : 0.45}"/>` + (p.l ? `<text x="${p.x}" y="${p.y + 3.5}" text-anchor="middle">${p.l}</text>` : '')).join('');
+ [...vhSvg.querySelectorAll('circle')].forEach((e, k) => ((e.onpointerdown = ev => (ev.stopPropagation(), a[k].on())), e.append(Object.assign(document.createElementNS('http://www.w3.org/2000/svg', 'title'), { textContent: 'Click: look along this axis (numpad 1 / 3 / 7)' }))));
+ Object.assign(vhSvg.style, { left: c.left + q.r[0] + q.r[2] - 90 + 'px', top: c.top + q.r[1] + 10 + 'px' });
+ vhOn = true;
+}
 renderer.setAnimationLoop(t => {
  const dt = Math.min(0.1, (t - last) / 1000);
  last = t;
@@ -6383,10 +6446,13 @@ renderer.setAnimationLoop(t => {
   renderer.setScissor(...q.r);
   if (L) fogVis(q.sh === 'render');
   pass(q.cam, q.r, L && q.sh === 'render', q.sh === 'live');
+  if (q.cam === ecam && q.sh !== 'render' && mode === 'edit') vhDraw(q);
   if (q.cam.view?.enabled) q.cam.clearViewOffset();
  }
  if (L) fogVis();
  renderer.setScissorTest(false);
+ if (!PR.some(q => q.cam === ecam && q.sh !== 'render') || mode !== 'edit') vhOn = false;
+ vhSvg.style.display = vhOn ? '' : 'none';
  const z = renderer.getSize(new THREE.Vector2());
  renderer.setViewport(0, 0, z.x, z.y);
  renderer.setScissor(0, 0, z.x, z.y);

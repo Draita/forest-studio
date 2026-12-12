@@ -451,3 +451,27 @@ body.dkDrag,body.dkDrag *{cursor:grabbing!important;user-select:none}
 .trow button,.tinfo button{background:var(--hi);border:1px solid var(--line);border-radius:4px;color:var(--text);font:inherit;padding:2px 8px;cursor:pointer}
 .tinfo{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:4px 8px;color:var(--dim);font-size:11px}
 .tinfo span{flex:1 1 auto}
+
+/* tips */
+.tips-card{position:fixed;left:16px;bottom:16px;z-index:60;width:300px;padding:12px 14px;background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--acc);border-radius:6px;box-shadow:0 8px 28px #000a;color:var(--text);font-size:12px}
+.tips-h{display:flex;align-items:center;gap:8px}.tips-t{flex:0 0 auto;font-size:13px}.tips-n{margin-left:auto;color:var(--dim)}
+.tips-p{margin:8px 0 10px;line-height:1.5;color:var(--text)}
+.tips-r{display:flex;gap:6px;justify-content:flex-end}.tips-skip{margin-right:auto;background:none;border-color:transparent;color:var(--dim)}
+.tips-modal{position:fixed;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;background:#0008}
+.tips-box{width:min(620px,92vw);max-height:80vh;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:6px;box-shadow:0 12px 40px #000c;color:var(--text);font-size:12px}
+.tips-box .tips-h{padding:10px 12px;border-bottom:1px solid var(--line)}.tips-box input{flex:1;min-width:0;background:#1d1d1d;border:1px solid var(--line);color:var(--text);border-radius:3px;padding:4px 8px;font:inherit}.tips-box input:focus{outline:1px solid var(--acc)}
+.tips-list{overflow:auto;padding:4px 12px 12px}.tips-list h4{margin:12px 0 4px;color:var(--acc);font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+.tips-row{display:flex;justify-content:space-between;gap:12px;padding:3px 0;border-bottom:1px solid #ffffff10}.tips-row kbd{font:inherit;color:var(--dim);text-align:right}
+
+/* r2 panels */
+#adjSearch{display:block;box-sizing:border-box;width:calc(100% - 16px);margin:6px 8px;padding:5px 8px;background:#1b201c;border:1px solid #333b33;border-radius:4px;color:var(--text);font:inherit}
+#adjSearch:focus{outline:1px solid var(--acc);border-color:var(--acc)}
+.it .solo{width:16px;height:16px;border-radius:3px;font-size:10px;line-height:16px;text-align:center;cursor:pointer;color:#8a948a;opacity:.55}
+.it:hover .solo,.it .solo.on{opacity:1}
+.it .solo:hover{color:var(--text);background:#2f372e}
+.it .solo.on{background:var(--acc);color:#10140f}
+.it.sub .solo{display:none}
+/* axis gizmo */
+#vhGizmo{position:fixed;width:80px;height:80px;z-index:5;pointer-events:none}
+#vhGizmo circle{pointer-events:auto;cursor:pointer}
+#vhGizmo text{font:bold 9px system-ui,sans-serif;fill:#111;pointer-events:none}

@@ -1,5 +1,6 @@
 // App entry: the home screen (Photoshop-style start: New / Open and a gallery of saves) and the boot of the engine behind it.
 // Nothing here imports three.js. main.js imports this file first, so home is drawn while the engine (WebGPU, textures, generators) loads; picking or creating a scene waits on provide() and shows "Preparing…" only if the user was faster.
+import { showTips } from './ui/tips.js';
 import './style.css';
 import { $, bg, fail } from './ui/boot.js';
 import { mk } from './lib/dom.js';
@@ -175,6 +176,7 @@ const show = async () => {
 function hide() {
  homeOpen = false;
  root?.classList.remove('open');
+ setTimeout(showTips, 1200); /* first visit to the editor: the 4-step tip card, once */
 }
 const cont = async () => {
  if (eng?.hasScene()) return hide();
