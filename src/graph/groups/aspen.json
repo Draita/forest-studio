@@ -1,4 +1,23 @@
 {
+ "species": {
+  "name": "Aspen",
+  "heights": {
+   "Large": 20,
+   "Medium": 12,
+   "Small": 5
+  },
+  "tint": [
+   0.8,
+   0.8,
+   0.75
+  ],
+  "spray": 0.12,
+  "cardArea": [
+   0.56,
+   1,
+   1.76
+  ]
+ },
  "version": 1,
  "seed": 1,
  "nodes": [
@@ -79,7 +98,8 @@
     "level": 1,
     "size": 1,
     "foot": 1,
-    "rate": 0.07, "twigRate": 0.6
+    "rate": 0.07,
+    "twigRate": 0.6
    },
    "pos": [
     1700,
@@ -91,7 +111,14 @@
    "id": "leaves",
    "type": "tree.leaves",
    "v": 1,
-   "params": {"level": 3, "size": 0.321, "sizeJitter": 0.3, "along": 20, "span": 0.35, "max": 16000},
+   "params": {
+    "level": 3,
+    "size": 0.321,
+    "sizeJitter": 0.3,
+    "along": 20,
+    "span": 0.35,
+    "max": 16000
+   },
    "pos": [
     1700,
     0

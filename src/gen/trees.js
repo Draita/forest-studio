@@ -5,6 +5,7 @@ import { coverTex, hNorm, AS } from '../lib/tex.js';
 import { tuft, TS } from './snow.js';
 import { barkOn, barkUV, barkDense, barkSt, barkRelief } from './barkrelief.js';
 import { skBuild, skEnv, skKey } from './sketchtree.js';
+import { SPECIES_PRESETS, SPECIES_REAL } from '../graph/lib/species.js';
 import { D2R, mul, sstep, dist3, lerp3, wrapA, nrm3, add3, dot3, cross3, perp3, rot3, rj, rg } from '../lib/util.js';
 // shared builders: a geometry from flat position / uv / index arrays (+ extra float attributes name -> [array, itemSize]) with smooth normals
 const geoOf = (P, U, I, ex = {}) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); for (const k in ex) g.setAttribute(k, new THREE.Float32BufferAttribute(...ex[k])); g.setIndex(I); g.computeVertexNormals(); return g; };
@@ -27,8 +28,11 @@ const cvs = (width, height) => Object.assign(document.createElement('canvas'), {
 // Then every tube is reshaped: rings packed toward the base, branch collars, blunt bud tips, buttress roots, broken stubs, dead limbs, knots
 // ---------- objects ----------
 export const PRESETS = [...Object.keys(TreePreset), ...['Alder', 'Beech', 'Hornbeam', 'Birch'].flatMap(s => ['Large', 'Medium', 'Small'].map(z => s + ' ' + z))], treeCache = new Map();
+/* species added as a template only (graph/lib/species.js): grown by their group, listed in the pickers */
+PRESETS.push(...SPECIES_PRESETS.filter(s => !PRESETS.includes(s)));
 // real heights (m) per species at scale 1, so trees sit right next to the 1.8 m people
 export const REAL = { 'Birch Large': 20, 'Birch Medium': 14, 'Birch Small': 6, 'Ash Large': 22, 'Ash Medium': 14, 'Ash Small': 6, 'Aspen Large': 20, 'Aspen Medium': 12, 'Aspen Small': 5, 'Oak Large': 20, 'Oak Medium': 12, 'Oak Small': 6, 'Pine Large': 26, 'Pine Medium': 16, 'Pine Small': 7, 'Alder Large': 20, 'Alder Medium': 12, 'Alder Small': 5, 'Beech Large': 28, 'Beech Medium': 16, 'Beech Small': 6, 'Hornbeam Large': 18, 'Hornbeam Medium': 11, 'Hornbeam Small': 5, 'Bush 1': 2.2, 'Bush 2': 1.8, 'Bush 3': 1.3, Trellis: 2.5 };
+for (const [k, h] of Object.entries(SPECIES_REAL)) REAL[k] ??= h;
 // broadleaf habits, levels 0 trunk .. 4 twigs. cb crown base (fraction of height); fork: co-dominant leaders where the trunk splits (deliquescent), fa their angle;
 // opp: opposite decussate buds (ash) vs 137.5 deg alternate; len: child length / parent; ang: branching angle; n: children per nominal parent length;
 // g + gt*t: gravitropism per segment along the branch (<0 sags: ash limbs dip then turn up at the tips); gn: wander per segment; rt: twig tip radius (m); ls: leaf size (m)

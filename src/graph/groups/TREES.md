@@ -44,6 +44,20 @@ The shared builders (`pine()` and `oak()` in `treeGroups.mjs`) make the conifer 
 
 Per size (Small / Medium / Large, Bush 1 / 2 / 3) `treeFit.json` gives height, limb length and density so the tree matches the old tree within the L3 limits of `tools/graph/tree-group-check.mjs` (Medium: triangles 7 %, width 5 %, top 8 %). The Medium group numbers are the template; sliders and presets are unchanged.
 
+## Adding a species
+
+A species is one file: drop `src/graph/groups/<key>.json` in with a `"species"` block at the top. No code changes.
+
+1. Copy the closest species file (a broadleaf from `birch.json`, a conifer from `pine.json`) to `<key>.json`.
+2. Edit the `"species"` block. `name` is the preset word, and `heights` gives the species its `Name Large / Medium / Small` presets in every tree picker.
+3. Tune the node params, in the file or in the Node Graph with "Save group" (the file keeps its `"species"` block when it is copied back).
+
+The fields are listed at the top of `src/graph/lib/species.js`: `conifer`, `heights`, `twig` (which shoot texture the cards borrow), `tint`, `spray`, `cardArea`, `fewTips`, `heightBoost`, `twigSnow`, `limbSnow` and `fork` (co-dominant leaders, the oak's).
+`lib/species.js` finds the files (Vite glob in the app, `node:fs` in the checks). The picker lists, heights, conifer materials, juvenile variants, card tint and twig texture all read it.
+
+Without a `treeFit.json` entry, Small and Large are the Medium template scaled to their heights. Run `node tools/graph/fitSpecies.mjs <key>` only for a species that also has a legacy `gen/trees.js` version to fit against.
+The forest generator's species mix (`gen/forest.js`, the New dialog), moods and sketch trees keep their own lists. A new species is placed through tree layers and brushes, not through the mix.
+
 ## Nested groups on the canvas
 
 The graph core has nested groups: `groups[id].parent` puts a group inside another one (an opened group shows its nodes plus the groups directly inside as cards; the breadcrumb path nests). A layer's species group `layerN` holds trunk, radius, snow load (`tree.snowLoad`, amount 0 = off), stiffness and output, and three part groups inside it:

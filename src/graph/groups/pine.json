@@ -1,4 +1,13 @@
 {
+ "species": {
+  "name": "Pine",
+  "conifer": true,
+  "heights": {
+   "Large": 26,
+   "Medium": 16,
+   "Small": 7
+  }
+ },
  "version": 1,
  "seed": 1,
  "nodes": [

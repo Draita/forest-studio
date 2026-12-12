@@ -8,6 +8,7 @@
  */
 import * as THREE from 'three/webgpu';
 import { growGroup, foliageOf } from '../lib/treeGroups.js';
+import { SPECIES, speciesOf } from '../lib/species.js';
 
 const sst = (a, b, x) => {
  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -60,7 +61,7 @@ export function groupVariant(p, seed, hh, bc, host) {
    const cu = take(geo.attrs.curve, 1).array;
    g.userData.wl = Float32Array.from(lv, (l, i) => Math.min(9, Math.round(l)) + hs(cu[i] | 0) * 0.999);
   }
-  if (m && q === 1) shadeCards(g, con ? 6 : 4, con, snow, top, TINT[p.preset?.split(' ')[0]]);
+  if (m && q === 1) shadeCards(g, con ? 6 : 4, con, snow, top, SPECIES[speciesOf(p.preset)]?.tint);
   if (m && q === 2) {
    /* snow cover: shade by facing, soft cool underside and a bright top (the path tracer reads it as albedo) */
    const N = g.attributes.normal;
@@ -77,14 +78,13 @@ export function groupVariant(p, seed, hh, bc, host) {
   out[q] = m ? g : null;
  });
  if (!out[0]) return null;
- const map = con ? (host.frostTex ?? host.needleTex)() : (host.twigTex(/^(Bush|Trellis)/.test(p.preset) ? 'Oak' : p.preset.split(' ')[0], false)?.map ?? null);
+ const map = con ? (host.frostTex ?? host.needleTex)() : (host.twigTex(SPECIES[speciesOf(p.preset)]?.twig ?? p.preset.split(' ')[0], false)?.map ?? null);
  return { b: out[0], l: out[1] || new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3)), s: out[2] || undefined, co: out[3] || undefined, map, grp: true };
 }
 
 /* the card colours of gen/trees.js treeGeo: dark inside the crown, pale at the tips, a few older sprays browner; conifer sprays of the exposed, up-facing outer crown take the dusted half of the atlas
    (frostTex: UV x halved, +.5 dusted), the share by the layer's snow. Card q = vertices q * Q .. q * Q + Q - 1 (a card's vertices are consecutive) */
-/* gen/trees.js TWIG tints of the broadleaf shoot sprays: cool greys darker than the fog (the crown reads as a haze, not a white smear) */
-const TINT = { Ash: [0.8, 0.81, 0.79], Oak: [0.8, 0.72, 0.66], Aspen: [0.8, 0.8, 0.75], Beech: [0.77, 0.7, 0.71], Birch: [0.64, 0.55, 0.58] };
+/* tint: the species' "tint" (gen/trees.js TWIG tints of the broadleaf shoot sprays: cool greys darker than the fog, the crown reads as a haze, not a white smear) */
 function shadeCards(g, Q, con, snow, top, tint = [0.74, 0.76, 0.86]) {
  const P = g.attributes.position;
  const U = g.attributes.uv;

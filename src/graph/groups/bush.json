@@ -1,4 +1,9 @@
 {
+ "species": {
+  "name": "Bush",
+  "twig": "Oak",
+  "heightBoost": 0
+ },
  "version": 1,
  "seed": 1,
  "nodes": [

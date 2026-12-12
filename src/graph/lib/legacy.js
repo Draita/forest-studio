@@ -5,14 +5,18 @@
  * (treeGeo, buildFloor, the feature life() functions, lodInst) on that plan through an injected `host` object.
  */
 import { sstep } from '../../lib/util.js';
+import { SPECIES_PRESETS, SPECIES_REAL, isConifer, isBroadleaf } from './species.js';
 
 /* species handled by gen/trees.js growBroad / growConifer, and the ez-tree only presets */
 export const CUSTOM_SP = ['Ash', 'Aspen', 'Birch', 'Oak', 'Pine', 'Alder', 'Beech', 'Hornbeam'];
 export const TREE_PRESETS = CUSTOM_SP.flatMap(s => ['Large', 'Medium', 'Small'].map(z => `${s} ${z}`));
+/* species added as a template only (lib/species.js) */
+TREE_PRESETS.push(...SPECIES_PRESETS.filter(s => !TREE_PRESETS.includes(s)));
 export const EZ_PRESETS = ['Bush 1', 'Bush 2', 'Bush 3'];
 /* REAL heights (m) of gen/trees.js, copied so nodes stay free of three.js */
 export const REAL = { 'Birch Large': 20, 'Birch Medium': 14, 'Birch Small': 6, 'Ash Large': 22, 'Ash Medium': 14, 'Ash Small': 6, 'Aspen Large': 20, 'Aspen Medium': 12, 'Aspen Small': 5, 'Oak Large': 20, 'Oak Medium': 12, 'Oak Small': 6, 'Pine Large': 26, 'Pine Medium': 16, 'Pine Small': 7, 'Alder Large': 20, 'Alder Medium': 12, 'Alder Small': 5, 'Beech Large': 28, 'Beech Medium': 16, 'Beech Small': 6, 'Hornbeam Large': 18, 'Hornbeam Medium': 11, 'Hornbeam Small': 5, 'Bush 1': 2.2, 'Bush 2': 1.8, 'Bush 3': 1.3, Trellis: 2.5 };
-export const CON = preset => /^(Pine|Spruce|Fir)/.test(preset);
+for (const [k, h] of Object.entries(SPECIES_REAL)) REAL[k] ??= h;
+export const CON = isConifer;
 export const KIND_BARK = '#4b4640';
 
 const r1 = v => Math.round(v * 10) / 10;
@@ -35,7 +39,7 @@ export function treePlan(p, total = 0) {
  const SG0 = Math.max(N > 4 ? 1 + (N > 14) : 0, ...(pts ?? []).map(t => (t[6] >= 100 && t[6] < 200 ? t[6] - 99 : 0)));
  const NSG0 = SGK ? SG0 : 0;
  const NSG = SGK ? Math.max(N > 4 ? 1 + (N > 14) + 2 * (N > 10) : 0, SG0) : 0;
- const NJ = !p.sk && /^(Ash|Oak|Aspen|Alder|Beech|Hornbeam|Birch) /.test(preset) && hw > 4.5 && (N > 4 || pts?.some(t => t[6] >= 200)) ? 3 : 0;
+ const NJ = !p.sk && isBroadleaf(preset) && hw > 4.5 && (N > 4 || pts?.some(t => t[6] >= 200)) ? 3 : 0;
  const HJ = [1.9, 2.9, 3.9].map((x, n) => r1(Math.min(x, hw * [0.3, 0.42, 0.55][n])));
  const EC = N > 4 && V > 1 && NJ;
  const variants = [...Array(V + NSG + NJ)].map((_, i) => ({

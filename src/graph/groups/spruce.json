@@ -1,4 +1,8 @@
 {
+ "species": {
+  "name": "Spruce",
+  "conifer": true
+ },
  "version": 1,
  "seed": 1,
  "nodes": [

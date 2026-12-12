@@ -1,5 +1,5 @@
 /*
- * treeGroups.js - the species groups (src/graph/groups/{pine,spruce,fir,oak,ash,aspen,birch,alder,beech,hornbeam,bush,trellis}.json, written by tools/graph/treeGroups.mjs) as the live scene's tree source.
+ * treeGroups.js - the species groups (every src/graph/groups/*.json with a "species" block, lib/species.js; the built-in ones written by tools/graph/treeGroups.mjs) as the live scene's tree source.
  * Pure (no three.js): migrate.js, the checks and main.js share it. Every 'trees' layer grows from its species group; see src/graph/groups/TREES.md.
  *
  *   kindOf(p) -> species key of a layer (p.species or the preset's)
@@ -20,20 +20,7 @@ import { registry } from '../core/registry.js';
 import { REAL } from './legacy.js';
 import { sstep } from '../../lib/util.js';
 import FIT from './treeFit.json' with { type: 'json' };
-import pine from '../groups/pine.json' with { type: 'json' };
-import spruce from '../groups/spruce.json' with { type: 'json' };
-import fir from '../groups/fir.json' with { type: 'json' };
-import oak from '../groups/oak.json' with { type: 'json' };
-import ash from '../groups/ash.json' with { type: 'json' };
-import aspen from '../groups/aspen.json' with { type: 'json' };
-import birch from '../groups/birch.json' with { type: 'json' };
-import alder from '../groups/alder.json' with { type: 'json' };
-import beech from '../groups/beech.json' with { type: 'json' };
-import hornbeam from '../groups/hornbeam.json' with { type: 'json' };
-import bush from '../groups/bush.json' with { type: 'json' };
-import trellis from '../groups/trellis.json' with { type: 'json' };
-
-const TPL = { pine, spruce, fir, oak, ash, aspen, birch, alder, beech, hornbeam, bush, trellis };
+import { TPL, SPECIES, speciesOf } from './species.js';
 export const SPECIES_LIST = Object.keys(TPL);
 const TWIG0 = 1;
 export const LAYER_EXPOSED = [
@@ -55,24 +42,22 @@ const SLOT = {
 };
 export const SLOTS = Object.keys(SLOT);
 const clone = o => JSON.parse(JSON.stringify(o));
-export const groupOf = preset => {
- const k = String(preset || '').split(' ')[0].toLowerCase();
- return TPL[k] ? k : null;
-};
+export const groupOf = speciesOf;
 /* the species of a layer: p.species (a group name) wins over the preset's, so a Pine Large can grow as a Spruce */
 export const kindOf = p => (p.species && TPL[p.species] ? p.species : groupOf(p.preset));
 const sizeOf = preset => {
  const m = /(Small|Medium|Large)$/.exec(preset || '') || /(\d)$/.exec(preset || '');
  return (m ? m[1] : 'Medium').toLowerCase();
 };
-const CONIFERS = new Set(['pine', 'spruce', 'fir']);
 export const heightOf = preset => REAL[preset] ?? REAL['Pine ' + (/(Small|Medium|Large)$/.exec(preset || '')?.[1] || 'Medium')] ?? 12;
 
 /* a species template with the size fit applied: { nodes, links, exposed, name } */
 function template(kind, preset) {
  const t = TPL[kind];
  const gr = Object.values(t.groups)[0];
- const fit = FIT[`${kind}-${sizeOf(preset)}`] || {};
+ const z = sizeOf(preset), hs = SPECIES[kind].heights;
+ /* no size fit yet (a new species): the Medium template scaled to the preset's height */
+ const fit = FIT[`${kind}-${z}`] || (hs && z !== 'medium' && hs[z[0].toUpperCase() + z.slice(1)] && hs.Medium ? { height: t.nodes.find(n => n.id === 'trunk').params.height * (hs[z[0].toUpperCase() + z.slice(1)] / hs.Medium) } : {});
  const nodes = clone(t.nodes).map(n => ({ ...n, params: { ...n.params, ...(n.type === 'tree.needles' || (n.type === 'tree.branchLevel' && n.params.level === 1) ? { treeVar: 1 } : {}), ...(n.id === 'trunk' && fit.height != null ? { height: fit.height } : {}), ...(fit[n.id] || {}) } }));
  /* kH: how tall the group's trunk grows per metre of the preset's legacy height (the legacy trees top out above their nominal height) */
  const kH = nodes.find(n => n.id === 'trunk').params.height / heightOf(preset);
@@ -112,15 +97,13 @@ export function groupParts(kind, p = {}) {
 
 export const foliageOf = p => {
  const f = p.parts?.foliage && TPL[p.parts.foliage] ? p.parts.foliage : kindOf(p);
- return CONIFERS.has(f) ? 'needle' : 'leaf';
+ return SPECIES[f]?.conifer ? 'needle' : 'leaf';
 };
 
-const SPRAY = { oak: 0.14, ash: 0.47, aspen: 0.12, birch: 0.62, beech: 0.66, alder: 0.21, hornbeam: 0.3 };
 
 /* card area the group still lacks (>1) or has too much of (<1) against legacy treeGeo at rel = hh / h0 = .35, .6, 1.6 (tools/graph scratch twig-card area, 6 seeds); log-rel interpolation, 1 at the preset height */
-const CARD_AREA = { oak: [1, 0.5, 1.79], ash: [1.79, 1, 1.53], aspen: [0.56, 1, 1.76], birch: [2.25, 1.33, 1], beech: [1, 0.8, 1], alder: [0.24, 1, 1.74], hornbeam: [1.29, 1, 1.89] };
 const cardArea = (kind, rel) => {
- const m = CARD_AREA[kind];
+ const m = SPECIES[kind].cardArea;
  if (!m || rel === 1) return 1;
  const x = Math.log(rel), a = [Math.log(0.35), Math.log(0.6), 0, Math.log(1.6)], y = [m[0], m[1], 1, m[2]];
  if (x <= a[0]) return y[0];
@@ -136,6 +119,7 @@ const sprayF = H => (H < 7 ? Math.max(0.3, H / 7) : Math.max(1, H / 16) ** 0.7);
 /* the group's graph for one tree of a layer: node params with the layer's density factors and the variant height applied */
 function treeGraph(kind, p, seed, hh) {
  const { nodes, links, kH } = groupParts(kind, p);
+ const sp = SPECIES[kind];
  const f = (p.twigs ?? TWIG0) / TWIG0;
  const b = p.branches ?? 1;
  /* bigger-than-preset trees: bigger sprays, same card count (density follows the spray scale back down) */
@@ -163,24 +147,25 @@ function treeGraph(kind, p, seed, hh) {
   else if (n.type === 'tree.leaves') {
    n.params.along *= f;
    /* legacy shoot sprays grow with the tree (count and size at the preset height: the templates and treeFit, tools/graph twig fit vs gen/trees.js treeGeo) */
-   if (hh > 0 && SPRAY[kind]) n.params.size *= (hh / h0) ** SPRAY[kind] * Math.sqrt(cardArea(kind, hh / h0));
+   if (hh > 0 && sp.spray) n.params.size *= (hh / h0) ** sp.spray * Math.sqrt(cardArea(kind, hh / h0));
    /* a tree grown below its preset keeps fewer tips than the legacy one: more sprays per tip (twig fit, x1.9 at 0.6 h0) */
-   if (hh > 0 && hh < h0 && SPRAY[kind] && kind !== 'oak' && kind !== 'hornbeam') n.params.along = Math.min(40, Math.round(n.params.along * Math.min(2, (h0 / hh) ** 1.2)));
+   if (hh > 0 && hh < h0 && sp.spray && !sp.fewTips) n.params.along = Math.min(40, Math.round(n.params.along * Math.min(2, (h0 / hh) ** 1.2)));
   }
   else if (n.type === 'tree.branchLevel' && n.params.level === 1) (n.params.count = Math.max(1, Math.round(n.params.count * b))), (n.params.lengthRel *= wide2), (n.params.mode === 'rings' && rel < 1 && (n.params.spacing *= rel ** 0.3));
   else if (n.id === 'trunk' && hh > 0) {
-   n.params.height = hh * kH * (con || kind === 'bush' || kind === 'trellis' ? 1 : 1 + (kind === 'oak' ? 0.22 : 0.1) * sstep(9, 3, hh));
-   /* legacy growBroad oak: 60 % of trees over 5 m split into 3-4 co-dominant leaders at .4-.52 of the height, the wide sprawling crown */
-   if (kind === 'oak' && !n.params.leaders && !p.gp?.trunk?.leaders && hh > 8) {
+   n.params.height = hh * kH * (con ? 1 : 1 + sp.heightBoost * sstep(9, 3, hh));
+   /* species fork (legacy growBroad oak: 60 % of trees over 8 m split into 3-4 co-dominant leaders at .4-.52 of the height, the wide sprawling crown) */
+   const fk = sp.fork;
+   if (fk && !n.params.leaders && !p.gp?.trunk?.leaders && hh > fk.above) {
     const u = (Math.imul(seed | 0, 0x9e3779b1) >>> 0) / 4294967296, v = (Math.imul((seed | 0) ^ 0x5bd1e995, 0x85ebca6b) >>> 0) / 4294967296;
-    if (u < 0.6) (n.params.leaders = v < 0.5 ? 3 : 4), (n.params.forkHeight = 0.4 + 0.12 * v), (n.params.forkAngle = 44), (n.params.leaderBend = 0.04 + 0.12 * sstep(12, 18, hh));
+    if (u < fk.chance) (n.params.leaders = fk.leaders[v < 0.5 ? 0 : 1]), (n.params.forkHeight = fk.height[0] + fk.height[1] * v), (n.params.forkAngle = fk.angle), (n.params.leaderBend = fk.bend[0] + fk.bend[1] * sstep(fk.bendFrom[0], fk.bendFrom[1], hh));
    }
   }
   /* the layer's snow: tufts on the limbs and the foot bank (tree.snowCover), a panel edit of the node wins */
-  else if (n.type === 'tree.snowCover') (n.params.twigRate *= 1 + ((kind === 'oak' ? 0.3 : 9) - 1) * (hh > 0 ? sstep(9, 3, hh) : 0)), (n.params.amount = p.gp?.[n.id]?.amount ?? p.snow ?? 0.5), (n.params.step = rel < 1 ? Math.max(0.012, n.params.step * rel ** 1.5) : n.params.step), (n.params.rate = (con ? 0.95 : 1) * (hh > 0 ? n.params.rate * (1 + (con ? 8 : (kind === 'oak' ? 1.5 : 0)) * sstep(con ? 6 : 9, 3, hh)) : n.params.rate));
+  else if (n.type === 'tree.snowCover') (n.params.twigRate *= 1 + (sp.twigSnow - 1) * (hh > 0 ? sstep(9, 3, hh) : 0)), (n.params.amount = p.gp?.[n.id]?.amount ?? p.snow ?? 0.5), (n.params.step = rel < 1 ? Math.max(0.012, n.params.step * rel ** 1.5) : n.params.step), (n.params.rate = (con ? 0.95 : 1) * (hh > 0 ? n.params.rate * (1 + (con ? 8 : sp.limbSnow) * sstep(con ? 6 : 9, 3, hh)) : n.params.rate));
  }
- /* a forked oak's upper limbs reach out level like the lower ones (legacy ang 64 on every limb), not up into a vase */
- if (kind === 'oak' && nodes.some(n => n.id === 'trunk' && n.params.forkAngle === 44)) for (const n of nodes) if (n.type === 'tree.branchLevel' && n.params.level === 1 && !p.gp?.[n.id]?.angleTop) n.params.angleTop = (n.params.angle + n.params.angleTop) / 2;
+ /* a forked tree's upper limbs reach out level like the lower ones (legacy oak ang 64 on every limb), not up into a vase */
+ if (sp.fork && nodes.some(n => n.id === 'trunk' && n.params.forkAngle === sp.fork.angle)) for (const n of nodes) if (n.type === 'tree.branchLevel' && n.params.level === 1 && !p.gp?.[n.id]?.angleTop) n.params.angleTop = (n.params.angle + n.params.angleTop) / 2;
  const g = createGraph(seed | 0);
  for (const n of nodes) add(g, n.type, { id: n.id, params: n.params, pos: n.pos }, registry);
  for (const l of links) link(g, l.from[0], l.from[1], l.to[0], l.to[1], registry);

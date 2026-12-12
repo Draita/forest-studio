@@ -1,4 +1,48 @@
 {
+ "species": {
+  "name": "Oak",
+  "heights": {
+   "Large": 20,
+   "Medium": 12,
+   "Small": 6
+  },
+  "tint": [
+   0.8,
+   0.72,
+   0.66
+  ],
+  "spray": 0.14,
+  "cardArea": [
+   1,
+   0.5,
+   1.79
+  ],
+  "fewTips": true,
+  "heightBoost": 0.22,
+  "twigSnow": 0.3,
+  "limbSnow": 1.5,
+  "fork": {
+   "chance": 0.6,
+   "above": 8,
+   "leaders": [
+    3,
+    4
+   ],
+   "height": [
+    0.4,
+    0.12
+   ],
+   "angle": 44,
+   "bend": [
+    0.04,
+    0.12
+   ],
+   "bendFrom": [
+    12,
+    18
+   ]
+  }
+ },
  "version": 1,
  "seed": 1,
  "nodes": [
@@ -79,7 +123,8 @@
     "level": 1,
     "size": 1,
     "foot": 1,
-    "rate": 0.07, "twigRate": 0.6
+    "rate": 0.07,
+    "twigRate": 0.6
    },
    "pos": [
     1700,
@@ -91,7 +136,14 @@
    "id": "leaves",
    "type": "tree.leaves",
    "v": 1,
-   "params": {"level": 3, "size": 0.482, "sizeJitter": 0.3, "along": 8, "span": 0.35, "max": 16000},
+   "params": {
+    "level": 3,
+    "size": 0.482,
+    "sizeJitter": 0.3,
+    "along": 8,
+    "span": 0.35,
+    "max": 16000
+   },
    "pos": [
     1700,
     0

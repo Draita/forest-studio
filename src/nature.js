@@ -5,6 +5,7 @@ import { sched } from './graph/core/scheduler.js';
 import { bld, grassGeo } from './gen/props.js';
 import { floorRules } from './gen/floor.js';
 import { needleTex, WIND } from './gen/trees.js';
+import { isConifer } from './graph/lib/species.js';
 import { cardRime } from './gen/frost.js';
 import { lodC } from './gen/lod.js';
 import { litterAtlas } from './gen/life.js';
@@ -381,7 +382,7 @@ export const NAT = () => {
   ri: a * (n.rime ?? 0.5)
  };
 };
-const CON = p => /^(Pine|Spruce|Fir)/.test(p.preset);
+const CON = p => isConifer(p.preset);
 // forest-studio: litter density falls with the scene's tree count (1 up to ~900 trees, 0.4 at 6k): wells + debris were ~0.12 MB and ~6 ms per tree, the bulk of a big forest's memory and build time
 export const sceneTrees = () => {
  let n = 0;

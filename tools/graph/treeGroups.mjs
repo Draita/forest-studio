@@ -4,7 +4,7 @@
  * Every graph here is a loadGraph() file: nodes + links + one group with its exposed sliders.
  * The numbers follow src/gen/trees.js growConifer (Pine) and growBroad (Oak), see docs/world-graph.md section 7.
  */
-import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { writeFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { loadNodes, rootDir } from './loadNodes.mjs';
@@ -197,6 +197,8 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
  const dir = join(rootDir, 'src/graph/groups');
  mkdirSync(dir, { recursive: true });
  const files = { ...Object.fromEntries(Object.keys(SPECIES).map(k => [k + '.json', speciesGraph(k)])), 'whorls.json': whorls(), 'needle-tufts.json': needleTufts(), 'branch-profile.json': branchProfileDemo() };
- for (const [f, g] of Object.entries(files)) writeFileSync(join(dir, f), JSON.stringify(G.saveGraph(g), null, 1) + '\n');
+ /* a species file keeps its hand-written "species" block (lib/species.js) */
+ const old = f => (existsSync(join(dir, f)) ? JSON.parse(readFileSync(join(dir, f), 'utf8')).species : undefined);
+ for (const [f, g] of Object.entries(files)) writeFileSync(join(dir, f), JSON.stringify({ species: old(f), ...G.saveGraph(g) }, null, 1) + '\n');
  console.log('wrote ' + Object.keys(files).join(', '));
 }

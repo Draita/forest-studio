@@ -55,7 +55,7 @@ import { AS } from './lib/tex.js';
 import { LODK, lodV, lodGeo, cardLOD, woodLOD, blurMat, voxTree, VOXM } from './gen/lod.js';
 import { PROPS, propC, propMake } from './gen/props.js';
 import { scatterInto } from './gen/scatterInto.js';
-import { PRESETS, REAL, needleTex, frostTex, coneTex, treeGeo, treeCache, scanBark, dryLeafTex } from './gen/trees.js';
+import { PRESETS, REAL, TWIG, needleTex, frostTex, coneTex, treeGeo, treeCache, scanBark, dryLeafTex } from './gen/trees.js';
 import { inspire } from './inspire.js';
 // u:people
 import { SCENES } from './scenes.js';
@@ -100,6 +100,7 @@ import { lifeFloorPlaced } from './features/floor.js';
 import { trackMesh } from './features/tracks.js';
 import { frostPlaced } from './features/frost.js';
 import { kindOf, editTree, swapPart, groupParts, SLOTS, SPECIES_LIST as GROUPS_LIST } from './graph/lib/treeGroups.js';
+import { isConifer, isBroadleaf, SPECIES as TREE_SP, speciesOf } from './graph/lib/species.js';
 import { registry as nodeReg } from './graph/core/registry.js';
 import { groupVariant } from './graph/sinks/groupGeo.js';
 import { wireGraph } from './graph/ui/wire.js';
@@ -940,7 +941,7 @@ const builders = {
    SG0 = Math.max(N > 4 ? 1 + (N > 14) : 0, ...(p.pts ?? []).map(t => (t[6] >= 100 && t[6] < 200 ? t[6] - 99 : 0))),
    NSG0 = SGK ? SG0 : 0,
    /* NSG0: the old snag count, kept so juvenile seeds (and old saves) don't shift */ NSG = SGK ? Math.max(N > 4 ? 1 + (N > 14) + 2 * (N > 10) : 0, SG0) : 0,
-   NJ = !p.sk && /^(Ash|Oak|Aspen|Alder|Beech|Hornbeam|Birch) /.test(p.preset) && hw > 4.5 && (N > 4 || p.pts?.some(t => t[6] >= 200)) ? 3 : 0,
+   NJ = !p.sk && isBroadleaf(p.preset) && hw > 4.5 && (N > 4 || p.pts?.some(t => t[6] >= 200)) ? 3 : 0,
    HJ = [1.9, 2.9, 3.9].map((x, n) => Math.round(Math.min(x, hw * [0.3, 0.42, 0.55][n]) * 10) / 10), // NJ juveniles grown at their own height (true young form, not a shrunk adult): a multi-stem bush and two saplings
    EC = N > 4 && V > 1 && NJ,
    /* every layer is grown from its species group (see graph/lib/treeGroups.js); dead snags stay legacy */
@@ -981,7 +982,7 @@ const builders = {
   const leaf =
     p.leaves &&
     layerMat(o, 'leaf', THREE.MeshPhysicalMaterial, {
-     userData: { leaf: /^(Pine|Spruce|Fir)/.test(p.preset), layer: 1 },
+     userData: { leaf: isConifer(p.preset), layer: 1 },
      color: p.leaf,
      map: G[0].map,
      ...(G[0].map?.userData.nor && { normalMap: G[0].map.userData.nor, normalScale: new THREE.Vector2(0.8, 0.8) }),
@@ -1130,7 +1131,8 @@ const builders = {
    q.setFromAxisAngle(Y, ro).premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(Math.cos(la), 0, Math.sin(la)), lt));
    M[s].push(new THREE.Matrix4().compose(v, q, new THREE.Vector3(sc * j[0], sc * j[1], sc * j[2])));
   }
-  const tsp = p.preset.split(' ')[0],
+  /* a template-only species borrows its "twig" texture (graph/lib/species.js) */
+  const tsp = (w => (TWIG[w] || !TREE_SP[speciesOf(p.preset)]?.heights ? w : TREE_SP[speciesOf(p.preset)].twig))(p.preset.split(' ')[0]),
    tsn = (p.snow ?? 0.5) > 0.05,
    tw = twigTex(tsp, tsn),
    twP = tsn ? twigTex(tsp, false) : tw,
@@ -1142,7 +1144,7 @@ const builders = {
    applySwayWind();
    G.forEach(bakeTreeWind);
   }
-  const gTw = g => !leaf && g.grp && !/^(Pine|Spruce|Fir)/.test(p.preset) && g.l?.attributes.position.count;
+  const gTw = g => !leaf && g.grp && !isConifer(p.preset) && g.l?.attributes.position.count;
   G.forEach((g, i) =>
    [
     [g.b, bark],

@@ -1,4 +1,23 @@
 {
+ "species": {
+  "name": "Beech",
+  "heights": {
+   "Large": 28,
+   "Medium": 16,
+   "Small": 6
+  },
+  "tint": [
+   0.77,
+   0.7,
+   0.71
+  ],
+  "spray": 0.66,
+  "cardArea": [
+   1,
+   0.8,
+   1
+  ]
+ },
  "version": 1,
  "seed": 1,
  "nodes": [
@@ -79,7 +98,8 @@
     "level": 1,
     "size": 1,
     "foot": 1,
-    "rate": 0.07, "twigRate": 0.6
+    "rate": 0.07,
+    "twigRate": 0.6
    },
    "pos": [
     1700,
@@ -91,7 +111,14 @@
    "id": "leaves",
    "type": "tree.leaves",
    "v": 1,
-   "params": {"level": 3, "size": 0.554, "sizeJitter": 0.3, "along": 25, "span": 0.35, "max": 16000},
+   "params": {
+    "level": 3,
+    "size": 0.554,
+    "sizeJitter": 0.3,
+    "along": 25,
+    "span": 0.35,
+    "max": 16000
+   },
    "pos": [
     1700,
     0
