@@ -1,21 +1,48 @@
 // Exposed graph parameters in the lil-gui quick panel: exposeToGui(gui) adds a "World Graph" folder with one control per entry of graph.exposed.
 // A control edits through the same undoable setParam as the canvas; undo / redo and canvas edits refresh the controls.
+// Layout: a search box, then "Trees" (an "All tree layers" row, then one folder per tree layer: its main sliders with Shape and Colour folded away),
+// then the world's own controls sorted into a few topic folders. Folders keep their open / closed state across rebuilds.
 import { store, subscribe, setParam, defOf, st } from './store.svelte.js';
 import { nodeOf } from '../core/graph.js';
+
+/* a tree layer's own sliders (tree.layer params): main ones stay in view, the rest go in Shape / Colour; the species group's sliders (layerN.<node>) go in Shape */
+const MAIN = ['scale', 'vary', 'lean', 'snow', 'leaves'],
+ COLOUR = new Set(['bark', 'leaf']);
+/* "All tree layers": one control sets that param on every tree layer */
+const ALL = [
+ ['scale', 'Size'],
+ ['snow', 'Snow'],
+ ['twigs', 'Twig density'],
+ ['branches', 'Branch density'],
+ ['leaves', 'Leaves']
+];
+const TOPIC = {
+ 'Land': ['terrain', 'landform', 'sculpt', 'mesh', 'floor', 'paint', 'wells'],
+ 'Water': ['rivers', 'shore', 'frozen'],
+ 'Sky & weather': ['sky', 'fog', 'pockets', 'snowfall', 'weather', 'windPlaster', 'frost'],
+ 'Ground life': ['life', 'plants', 'tracks']
+};
+const topicOf = id => Object.keys(TOPIC).find(k => TOPIC[k].includes(id)) || 'Other';
+const layerOf = id => /^layer\d+/.exec(id)?.[0];
+/* "riverW" -> "River w", "windAmt" -> "Wind amt" */
+const human = s => (s = s.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()).charAt(0).toUpperCase() + s.slice(1);
 
 export function exposeToGui(gui, title = 'World Graph') {
  let folder = null,
   ctls = [];
- const rebuild = () => {
-  folder?.destroy();
-  ctls = [];
-  folder = null;
-  const list = store.g.exposed.filter(e => nodeOf(store.g, e.node) && defOf(e.node)?.params[e.param]);
-  if (!list.length) return;
-  folder = gui.addFolder(title);
-  for (const e of list) {
+ const open = new Map([[title, true]]),
+  q = { s: '' },
+  path = f => (f.parent?.parent ? path(f.parent) + '/' : '') + f._title,
+  fold = (parent, name, def = false) => {
+   const f = parent.addFolder(name),
+    k = path(f);
+   if (!open.has(k)) open.set(k, def);
+   f.open(open.get(k));
+   f.onOpenClose(x => x === f && !q.s && open.set(k, !x._closed));
+   return f;
+  },
+  add = (f, e, label) => {
    const p = defOf(e.node).params[e.param],
-    node = nodeOf(store.g, e.node),
     o = {
      get v() {
       return nodeOf(store.g, e.node)?.params[e.param];
@@ -25,14 +52,93 @@ export function exposeToGui(gui, title = 'World Graph') {
      }
     };
    let c;
-   if (p.widget === 'slider') c = folder.add(o, 'v', p.min, p.max, p.step);
-   else if (p.widget === 'select') c = folder.add(o, 'v', p.options);
-   else if (p.widget === 'toggle') c = folder.add(o, 'v');
-   else if (p.widget === 'color') c = folder.addColor(o, 'v');
-   else continue;
-   c.name(e.label || `${node.id} ${e.param}`);
+   if (p.widget === 'slider') c = f.add(o, 'v', p.min, p.max, p.step);
+   else if (p.widget === 'select') c = f.add(o, 'v', p.options);
+   else if (p.widget === 'toggle') c = f.add(o, 'v');
+   else if (p.widget === 'color') c = f.addColor(o, 'v');
+   else return;
+   c.name(label);
+   c.$hay = (label + ' ' + e.node).toLowerCase();
    ctls.push(c);
+  };
+ /* search: show only matching controls (by label or folder title), open the folders that hold one, hide the rest; empty restores the saved state */
+ const filter = () => {
+  const s = q.s.trim().toLowerCase(),
+   walk = f => {
+    const hit = s && f !== folder && f._title.toLowerCase().includes(s);
+    let n = 0;
+    for (const c of f.controllers) {
+     if (c.property === 's' && c.object === q) continue;
+     const ok = !s || hit || (c.$hay || c._name.toLowerCase()).includes(s);
+     c.show(ok);
+     n += ok;
+    }
+    for (const g of f.folders) n += walk(g);
+    if (f !== folder) f.show(!s || n > 0), f.open(s ? n > 0 : (open.get(path(f)) ?? false));
+    return n;
+   };
+  if (folder) walk(folder);
+ };
+ const rebuild = () => {
+  folder?.destroy();
+  ctls = [];
+  folder = null;
+  const list = store.g.exposed.filter(e => nodeOf(store.g, e.node) && defOf(e.node)?.params[e.param]);
+  if (!list.length) return;
+  folder = gui.addFolder(title);
+  folder.open(open.get(title));
+  folder.onOpenClose(x => x === folder && open.set(title, !x._closed));
+  folder.add(q, 's').name('Search').onChange(filter);
+  const layers = [...new Set(list.map(e => layerOf(e.node)).filter(Boolean))];
+  if (layers.length) {
+   const T = fold(folder, 'Trees', true);
+   if (layers.length > 1) {
+    const A = fold(T, 'All tree layers');
+    for (const [k, label] of ALL) {
+     const ids = layers.filter(l => defOf(l)?.params[k]),
+      p = ids.length && defOf(ids[0]).params[k];
+     if (!p) continue;
+     const o = {
+       get v() {
+        return nodeOf(store.g, ids[0])?.params[k];
+       },
+       set v(x) {
+        for (const l of ids) setParam(l, k, x);
+       }
+      },
+      c = p.widget === 'toggle' ? A.add(o, 'v') : A.add(o, 'v', p.min, p.max, p.step);
+     c.name(label);
+     ctls.push(c);
+    }
+   }
+   for (const l of layers) {
+    const own = list.filter(e => layerOf(e.node) === l),
+     name = store.g.groups?.[l]?.name || l,
+     pre = nodeOf(store.g, l)?.params.preset,
+     L = fold(T, pre ? `${name} · ${pre}` : name),
+     lab = e => e.label?.replace(/^[^:]*:\s*/, '') || human(e.param),
+     mine = own.filter(e => e.node === l),
+     S = own.filter(e => e.node !== l || (!MAIN.includes(e.param) && !COLOUR.has(e.param))),
+     C = mine.filter(e => COLOUR.has(e.param));
+    for (const k of MAIN) for (const e of mine.filter(e => e.param === k)) add(L, e, lab(e));
+    if (S.length) {
+     const f = fold(L, 'Shape');
+     S.forEach(e => add(f, e, lab(e)));
+    }
+    if (C.length) {
+     const f = fold(L, 'Colour');
+     C.forEach(e => add(f, e, lab(e)));
+    }
+   }
   }
+  const rest = list.filter(e => !layerOf(e.node)),
+   by = {};
+  for (const e of rest) (by[topicOf(e.node)] ||= []).push(e);
+  for (const t of [...Object.keys(TOPIC), 'Other'].filter(t => by[t])) {
+   const f = fold(folder, t);
+   for (const e of by[t]) add(f, e, e.label && e.label !== e.param ? e.label : e.param === e.node ? human(e.param) : human(e.node) + ' ' + human(e.param).toLowerCase());
+  }
+  filter();
  };
  let sig = '';
  const signature = () => JSON.stringify(store.g.exposed);
