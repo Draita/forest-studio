@@ -177,7 +177,7 @@ function treeGraph(kind, p, seed, hh) {
    }
   }
   /* the layer's snow: tufts on the limbs and the foot bank (tree.snowCover), a panel edit of the node wins */
-  else if (n.type === 'tree.snowCover') (n.params.amount = p.gp?.[n.id]?.amount ?? p.snow ?? 0.5), (n.params.step = rel < 1 ? Math.max(0.012, n.params.step * rel ** 1.5) : n.params.step), (n.params.rate = (con ? 0.95 : 1) * (hh > 0 ? n.params.rate * (1 + (con ? 8 : kind === 'oak' ? 4.5 : 9) * sstep(con ? 6 : 9, 3, hh)) : n.params.rate));
+  else if (n.type === 'tree.snowCover') (n.params.twigRate *= 1 + ((kind === 'oak' ? 0.3 : 9) - 1) * (hh > 0 ? sstep(9, 3, hh) : 0)), (n.params.amount = p.gp?.[n.id]?.amount ?? p.snow ?? 0.5), (n.params.step = rel < 1 ? Math.max(0.012, n.params.step * rel ** 1.5) : n.params.step), (n.params.rate = (con ? 0.95 : 1) * (hh > 0 ? n.params.rate * (1 + (con ? 8 : (kind === 'oak' ? 1.5 : 0)) * sstep(con ? 6 : 9, 3, hh)) : n.params.rate));
  }
  /* a forked oak's upper limbs reach out level like the lower ones (legacy ang 64 on every limb), not up into a vase */
  if (kind === 'oak' && nodes.some(n => n.id === 'trunk' && n.params.forkAngle === 44)) for (const n of nodes) if (n.type === 'tree.branchLevel' && n.params.level === 1 && !p.gp?.[n.id]?.angleTop) n.params.angleTop = (n.params.angle + n.params.angleTop) / 2;
