@@ -1,6 +1,6 @@
 <script>
  // The Svelte Flow surface for the graph level in st.path: root (nodes plus group cards), inside a group, or one layer's nodes.
- // Shift+A add-node (Tab enters the selected group, or leaves the open one; Home frames all) + saved group search, Ctrl+G group, Ctrl+Alt+G / Ctrl+Shift+G ungroup, Ctrl+Z / Ctrl+Y undo / redo, H hide, Delete, B brush (draw / paint the selected node in the viewport), V move (leave drawing),
+ // Shift+A add-node (Tab enters the selected group, or leaves the open one; Home frames all, T tidies the layout) + saved group search, Ctrl+G group, Ctrl+Alt+G / Ctrl+Shift+G ungroup, Ctrl+Z / Ctrl+Y undo / redo, H hide, Delete, B brush (draw / paint the selected node in the viewport), V move (leave drawing),
  // Alt-drag copies the dragged nodes, right-click menu (Save group, Ungroup, Duplicate, Hide).
  import { untrack, tick } from 'svelte';
  import { SvelteFlow, Background, Controls, MiniMap, useSvelteFlow } from '@xyflow/svelte';
@@ -11,6 +11,7 @@
  import { st, store, layerOf, groupChain, addNode, linkNodes, moveNodes, moveGroup, removeAll, groupNodes, ungroupId, undo, redo, toggleHidden, run, duplicateNodes } from './store.svelte.js';
  import { listGroups, saveGroup, importGroupFile, instantiateCmd } from '../lib/groupLib.js';
  import NodeCard from './NodeCard.svelte';
+ import { tidy, overlaps } from './tidy.js';
  import GroupCard from './GroupCard.svelte';
 
  const nodeTypes = { card: NodeCard, group: GroupCard };
@@ -75,7 +76,18 @@
   }
   return out;
  }
- const rebuild = () => ((nodes = buildNodes()), (edges = buildEdges()));
+ /* patch by id: keep the previous object when its derived fields are unchanged (keeps Svelte Flow's measured size), same array when nothing changed */
+ const sameN = (a, b) => a.type === b.type && a.position.x === b.position.x && a.position.y === b.position.y && !a.selected === !b.selected && !a.hidden === !b.hidden;
+ const sameE = (a, b) => a.source === b.source && a.target === b.target && a.sourceHandle === b.sourceHandle && a.targetHandle === b.targetHandle && a.style === b.style && !a.hidden === !b.hidden;
+ function patch(prev, next, same) {
+  const m = new Map(prev.map(x => [x.id, x])),
+   out = next.map(x => {
+    const o = m.get(x.id);
+    return o && same(o, x) ? o : x;
+   });
+  return out.length === prev.length && out.every((x, i) => x === prev[i]) ? prev : out;
+ }
+ const rebuild = () => ((nodes = patch(nodes, buildNodes(), sameN)), (edges = patch(edges, buildEdges(), sameE)));
  let lastPath = '';
  $effect(() => {
   st.rev;
@@ -83,7 +95,8 @@
   untrack(rebuild);
   if (p !== lastPath) {
    lastPath = p;
-   tick().then(() => setTimeout(() => fitView({ padding: 0.2, duration: 150 }), 30));
+   /* a level opened with cards on top of each other (saved spacing too tight for tall cards) is tidied once, after Svelte Flow measured them */
+   tick().then(() => setTimeout(() => (overlaps(nodes) && (tidy(nodes, edges), rebuild()), tick().then(() => fitView({ padding: 0.2, duration: 150 }))), 120));
   }
  });
 
@@ -220,6 +233,7 @@
   if (g) st.path = [...st.path, { t: 'g', id: g.slice(2) }];
   else if (st.path.length) st.path = st.path.slice(0, -1);
  }
+ const tidyUp = () => (tidy(nodes, edges), rebuild(), tick().then(() => fitView({ padding: 0.2, duration: 150 })));
  function key(e) {
   if (!hov && !host?.contains(document.activeElement)) return;
   if (pal) return;
@@ -231,6 +245,7 @@
   else if (k === 'a' && e.shiftKey && !c && !e.altKey) openPal();
   else if (k === 'tab' && !c && !e.shiftKey) enterLeave();
   else if (k === 'home' && !c) fitView({ padding: 0.2, duration: 150 });
+  else if (k === 't' && !c && !e.altKey) tidyUp();
   else if (c && k === 'z') e.shiftKey ? redo() : undo();
   else if (c && k === 'y') redo();
   else if (c && e.code === 'KeyG') e.shiftKey || e.altKey ? doUngroup() : doGroup();
@@ -249,7 +264,7 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="fl" bind:this={host} onpointerenter={() => (hov = true)} onpointerleave={() => (hov = false)} onpointermove={e => (mouse = [e.clientX, e.clientY])}>
- <SvelteFlow bind:nodes bind:edges {nodeTypes} {isValidConnection} {onconnect} {ondelete} {onnodedragstart} {onnodedragstop} onnodecontextmenu={({ event, node }) => (event.preventDefault(), (menu = { x: event.clientX, y: event.clientY, id: node.id }))} onpanecontextmenu={({ event }) => (event.preventDefault(), (menu = null))} onpaneclick={() => (menu = null)} {onselectionchange} colorMode="dark" minZoom={0.2} maxZoom={1.6} deleteKey={['Delete', 'Backspace']} proOptions={{ hideAttribution: true }}>
+ <SvelteFlow bind:nodes bind:edges {nodeTypes} {isValidConnection} {onconnect} {ondelete} {onnodedragstart} {onnodedragstop} onnodecontextmenu={({ event, node }) => (event.preventDefault(), (menu = { x: event.clientX, y: event.clientY, id: node.id }))} onpanecontextmenu={({ event }) => (event.preventDefault(), (menu = { x: event.clientX, y: event.clientY, id: '' }))} onpaneclick={() => (menu = null)} {onselectionchange} colorMode="dark" minZoom={0.2} maxZoom={1.6} deleteKey={['Delete', 'Backspace']} proOptions={{ hideAttribution: true }}>
   <Background gap={20} />
   <Controls showLock={false} />
   {#if mm}<MiniMap pannable zoomable />{/if}
@@ -257,7 +272,9 @@
  {#if !nodes.length}<div class="empty">{st.path.length ? 'Press Shift+A to add a node' : 'Double-click a system on the left to open its nodes, or press Shift+A to add one'}</div>{/if}
  {#if menu}
   <div class="ctx" style="left:{menu.x - host.getBoundingClientRect().left}px;top:{menu.y - host.getBoundingClientRect().top}px">
-   {#if menu.id.startsWith('g:')}
+   {#if !menu.id}
+    <button title="T" onclick={() => (tidyUp(), (menu = null))}>Tidy up (T)</button>
+   {:else if menu.id.startsWith('g:')}
     <button onclick={() => (doSave(menu.id.slice(2)), (menu = null))}>Save group</button>
     <button onclick={() => (ungroupId(menu.id.slice(2)), (menu = null))}>Ungroup</button>
    {:else}

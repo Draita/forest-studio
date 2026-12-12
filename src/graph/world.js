@@ -44,7 +44,13 @@ export function createWorld(h) {
  let ev = null;
  let evG = null;
  let evSeed = null;
- let gtKey = '';
+ let gtKey = null;
+ let pinRes = null; /* the result of the first run() inside a pin(): the later sinks of that flush reuse it instead of walking the graph again */
+ const sameParams = (a, b) => {
+  if (!a || !b) return a === b;
+  const ka = Object.keys(a);
+  return ka.length === Object.keys(b).length && ka.every(k => a[k] === b[k] || (a[k] && typeof a[k] === 'object' && JSON.stringify(a[k]) === JSON.stringify(b[k])));
+ };
  let opts = {};
  let last = null;
  setLegacyHost({ GT: h.GT, createNoise2D: h.createNoise2D, lakeH: h.lakeH, ground: h.ground, plantEnv: h.plantEnv, stands: h.stands });
@@ -55,10 +61,32 @@ export function createWorld(h) {
   return r.graph;
  };
  let pinned = 0;
+ /* what pull() reads of S, flat: a pull whose inputs equal the last merged ones would rebuild the same graph, so it is skipped (compared by value: S is written from hundreds of places, no revision counter to miss one) */
+ const SECS = ['terrain', 'sky', 'sun', 'fog', 'snowfall', 'wind', 'nature'];
+ const fpOf = () => {
+  const a = [];
+  for (const k of SECS) {
+   const s = h.S[k] || {};
+   for (const x in s) a.push(x, s[x] !== null && typeof s[x] === 'object' ? JSON.stringify(s[x]) : s[x]);
+   a.push('|');
+  }
+  a.push(JSON.stringify(h.worldOpts?.() ?? null));
+  return a;
+ };
+ let fp = null;
+ let rev = 0;
  const pull = o => {
-  if (o) opts = o;
-  else if (pinned && g) return g;
+  let nf = null;
+  if (o) ((opts = o), (fp = null));
+  else if (g) {
+   if (pinned) return g;
+   nf = fpOf();
+   if (fp && fp.length === nf.length && fp.every((v, i) => v === nf[i])) return g;
+  }
+  rev++;
+  nf ||= fpOf();
   const f = fresh();
+  fp = nf;
   if (!g) {
    g = f;
    return g;
@@ -94,22 +122,26 @@ export function createWorld(h) {
    evG = g;
    evSeed = g.seed;
   }
-  const tk = JSON.stringify(nodeOf(g, 'terrain').params);
-  if (force && tk !== gtKey) ev.markDirty('terrain');
+  /* the terrain node's params as GT.prep last saw them: compared by value, shallow (the sculpt string compares by ===) */
+  const tk = nodeOf(g, 'terrain').params;
+  if (force && !sameParams(tk, gtKey)) ev.markDirty('terrain'), (pinRes = null);
   /* the tree layers (layerN, layerN.*) grow through lib/treeGroups.js, not here: evaluating their geometry on every sky or fog edit would cost seconds in a forest */
   const ids = g.nodes.map(n => n.id).filter(id => !LAYER.test(id));
   return { tk, ids: ids.length < g.nodes.length ? ids : null };
  };
  const done = (r, tk) => {
   /* only a terrain run that succeeded may count as the one GT.prep saw */
-  if (!r.errors.terrain) gtKey = tk;
+  if (!r.errors.terrain && !sameParams(tk, gtKey)) gtKey = structuredClone(tk);
   if (Object.keys(r.errors).length) console.error('world graph errors', r.errors);
   last = r;
   return r;
  };
  const run = () => {
+  if (pinned && pinRes) return pinRes;
   const { tk, ids } = prep(true);
-  return done(ids ? (ev.result = ev.ev.evaluate({ targets: ids, seed: g.seed })) : ev.run(), tk);
+  const r = done(ids ? (ev.result = ev.ev.evaluate({ targets: ids, seed: g.seed })) : ev.run(), tk);
+  if (pinned) pinRes = r;
+  return r;
  };
  /* the worker pool of the pure 'slow' nodes, made on first use; null when there is no spawn hook or the worker failed (evaluateAsync then runs everything here) */
  let pool;
@@ -144,7 +176,7 @@ export function createWorld(h) {
    try {
     return fn();
    } finally {
-    pinned--;
+    if (!--pinned) pinRes = null;
    }
   },
   run,
@@ -157,9 +189,14 @@ export function createWorld(h) {
    if (!ev || evG !== g || evSeed !== g.seed) prep(false);
    return ev.ev.evaluateAsync({ targets: ids, seed: g.seed, pool: getPool() }).catch(e => console.warn('world graph warm', e));
   },
+  /* bumps whenever pull() merged S into the graph or setGraph swapped it (a cache key for the graph's JSON, with the store's pv) */
+  rev: () => rev,
   last: () => last,
   evaluator: () => ev,
   setGraph(json) {
+   fp = null;
+   pinRes = null;
+   rev++;
    g = loadGraph(upgradeGraph(json), registry).graph;
    ev = null;
    return g;
@@ -191,6 +228,7 @@ export function createWorld(h) {
    pull();
    if (!ev) run();
    ev.markDirty('stands');
+   pinRes = null;
    const o = run().out;
    const ctx = { graph: g, host, life: null, force: true };
    groundSink.apply(o, ctx);

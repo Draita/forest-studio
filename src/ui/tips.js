@@ -1,14 +1,14 @@
 /* First-run tips card and searchable shortcut sheet. Hookup: see exports. Styles live under the `tips` block at the end of style.css. */
 const KEY = 'fs.tips',
  STEPS = [
-  ['Orbit', 'Drag with the middle or left mouse to orbit, use the wheel to zoom, press F to frame what you selected.'],
+  ['Move around', 'Left-drag moves the view, right-drag (or middle-drag) rotates it, the wheel zooms. F frames what you selected.'],
   ['Select', 'Click selects a layer. Double-click a tree to focus it; Esc goes back.'],
   ['Edit', 'Properties on the right edits what you selected. Ctrl+Z undoes anything.'],
   ['Render', 'Render with F12 or the Render button.']
  ],
  SHORTCUTS = [
   ['View (like Blender)', [
-   ['Orbit / pan / zoom', 'Middle mouse · Space-drag · Wheel'],
+   ['Move / rotate / zoom the view', 'Left-drag · Right- or middle-drag · Wheel'],
    ['Fly (right mouse held)', 'W A S D Q E'],
    ['Front / side / top view', 'Numpad 1 / 3 / 7 (Ctrl = opposite)'],
    ['3D / Top / Split / Camera', '1 / 2 / 3 / 0'],
@@ -58,6 +58,7 @@ const KEY = 'fs.tips',
    ['Enter / leave group', 'Tab'],
    ['Group / ungroup', 'Ctrl+G · Ctrl+Alt+G'],
    ['Frame all', 'Home'],
+   ['Tidy up the layout', 'T · right-click empty space'],
    ['Duplicate', 'Ctrl+D'],
    ['Hide node', 'H'],
    ['Brush / stroke the node', 'B'],

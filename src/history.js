@@ -30,13 +30,20 @@ import { pcam, ctlC, objs } from './view.js';
 import { S, clampS } from './state.js';
 import { createGraph } from './graph/core/graph.js';
 import { sched } from './graph/core/scheduler.js';
-import { store, replace as replaceGraph, useHistory, isEdited, clearEdited } from './graph/ui/store.svelte.js';
+import { st, store, replace as replaceGraph, useHistory, isEdited, clearEdited } from './graph/ui/store.svelte.js';
 
 // ---------- undo / redo: JSON snapshots, restored by diff so only changed objects rebuild ----------
 // The world graph is part of the snapshot (S.graph = its JSON once it was edited), so sculpt, panel and Node Graph edits share this one history:
 // graph/ui/store.svelte.js undo / redo / commit go through useHistory below instead of keeping their own stacks.
+const gj = { k: '', g: null, j: '' };
 export const graphHook = {
- get: () => (isEdited() ? JSON.stringify(store.g) : S.graph),
+ /* the graph's JSON is kept until the store fires again (st.pv) or the world merged S into it (world.rev): a commit without a graph change does not stringify it */
+ get: () => {
+  if (!isEdited()) return S.graph;
+  const k = st.pv + ':' + world.rev() + ':' + (store.g.nodes.length | 0);
+  if (gj.k !== k || gj.g !== store.g) ((gj.k = k), (gj.g = store.g), (gj.j = JSON.stringify(store.g)));
+  return gj.j;
+ },
  set: j => {
   world.setGraph(j ? JSON.parse(j) : createGraph(1));
   replaceGraph(world.graph(), !!j);

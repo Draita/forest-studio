@@ -38,7 +38,8 @@ const U = [],
  R = [],
  subs = new Set();
 let evc = null,
- evPv = -1,
+ evG = null,
+ evKey = '',
  lastKey = '',
  lastT = 0,
  H = null,
@@ -47,6 +48,8 @@ let evc = null,
 /* src/history.js registers { commit, undo(dir) -> bool, counts() -> [steps back, steps forward] }: the graph then has no stack of its own, every edit becomes a step of the shared history */
 export const useHistory = h => (H = h);
 export const isEdited = () => edited;
+/* a caller that just committed the whole state (wire.js flush) cancels the pending 350 ms commit: it would stringify the same snapshot again */
+export const settle = () => (clearTimeout(ct), (ct = 0));
 export const clearEdited = () => (edited = false);
 /* a setParam, or a batch of only those: a value tick, no structure change */
 export const isTick = c => !!c && (c.op === 'setParam' || (c.op === 'batch' && c.cmds.every(isTick)));
@@ -236,21 +239,29 @@ export function duplicateNodes(ids, dx = 0, dy = 0) {
  return Object.values(map);
 }
 // the value of a node output (evaluates the graph once per change; for field preview)
+/* runs only upstream(id) ∪ {id} (tree layers outside it never run) on a persistent evaluator: node keys encode params + inputs, so unchanged nodes are cache hits across pv bumps.
+ * The evaluator is rebuilt only when store.g is swapped (the graph is edited in place, topo order is re-read each run). full = whole graph, for peekNode's budget shares:
+ * an upstream-only run sees a different instance-budget remainder when a non-upstream node would have drawn before id. */
+const peekRun = (id, full) => {
+ if (!evc || evG !== store.g) (evc = createEvaluator(store.g, registry, {})), (evG = store.g), (evKey = '');
+ const k = `${st.pv}:${full ? '*' : id}`;
+ if (evKey !== k) (evc.run(full ? undefined : id), (evKey = k));
+ return evc;
+};
 export function peek(id, sock) {
  try {
-  if (!evc || evPv !== st.pv) {
-   evc = createEvaluator(store.g, registry, {});
-   evc.run();
-   evPv = st.pv;
-  }
-  return evc.get(id, sock);
+  return peekRun(id, false).get(id, sock);
  } catch {
   return null;
  }
 }
-/* the outputs of one node plus its share of the instance budget: { out, used, total } (null when the node did not run) */
+/* the outputs of one node plus its share of the instance budget: { out, used, total } (null when the node did not run); runs the whole graph so shares keep full-run semantics */
 export function peekNode(id) {
- peek(id);
+ try {
+  peekRun(id, true);
+ } catch {
+  return null;
+ }
  const r = evc?.result,
   out = r?.out.get(id);
  return out ? { out, used: r.budget?.shares.get(id) ?? 0, total: r.budget?.total ?? 0 } : null;

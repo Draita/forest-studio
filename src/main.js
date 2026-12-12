@@ -157,6 +157,9 @@ if (location.hash === '#dev')
   gridNormals: (...a) => gridNormals(...a),
   buildSnow: () => buildSnow(),
   applyState: (...a) => applyState(...a),
+  selectTree: (...a) => selectTree(...a),
+  focus: () => [sel?.name, selT],
+  objs,
   undo: n => undo(n),
   hist: () => hist,
   pt: () => pt,
@@ -3338,7 +3341,13 @@ $('layerFilter').addEventListener('keydown', e => {
 // ---------- GUI ----------
 export const gui = new GUI({ container: $('adj') }),
  sync = () => {
-  gui.controllersRecursive().forEach(c => c.updateDisplay());
+  /* only a control whose primitive value moved since the last sync redraws (objects such as colour arrays always do) */
+  for (const c of gui.controllersRecursive()) {
+   const v = c.getValue();
+   if (v === c._sv && (v === null || typeof v !== 'object')) continue;
+   c._sv = v;
+   c.updateDisplay();
+  }
   renderResolutionUI();
   realism();
  };
@@ -3929,6 +3938,9 @@ export const dup = o => {
    }
   });
   gui.domElement.before(inp);
+  /* folders rebuilt later (World Graph after undo, a preset load) get the current filter too */
+  let reF = 0;
+  new MutationObserver(() => inp.value.trim() && !reF && (reF = requestAnimationFrame(() => ((reF = 0), walk(gui, inp.value.trim().toLowerCase()))))).observe(gui.domElement, { childList: true, subtree: true });
  }
 }
 

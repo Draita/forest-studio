@@ -58,7 +58,8 @@ export const ctlE = new OrbitControls(ecam, sL),
 ctlE.target.set(0, 2, -20);
 ctlT.target.set(0, 0, -20);
 Object.assign(ctlT, { enableRotate: false, screenSpacePanning: true, minZoom: 0.05, maxZoom: 40 });
-for (const c of [ctlE, ctlC, ctlT]) c.mouseButtons = { LEFT: null, MIDDLE: c === ctlT ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN };
+/* left-drag moves (pans) the view, right-drag rotates (orbits), middle orbits too (Blender); a plain left click still selects. The top view only pans. The camera view (ctlC) keeps its own look/fly handling */
+for (const c of [ctlE, ctlC, ctlT]) c.mouseButtons = c === ctlT ? { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN } : c === ctlE ? { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.ROTATE } : { LEFT: null, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN };
 ctlE.enableDamping = ctlC.enableDamping = ctlT.enableDamping = true;
 ctlC.enabled = ctlT.enabled = false;
 export const tc = new TransformControls(ecam, sL);

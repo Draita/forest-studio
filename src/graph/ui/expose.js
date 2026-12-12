@@ -84,11 +84,18 @@ export function exposeToGui(gui, title = 'World Graph') {
    };
   if (folder) walk(folder);
  };
+ /* what the folder layout depends on: the exposed list, its labels, and the tree layers' folder names */
+ const sigOf = list => JSON.stringify(list.map(e => [e.node, e.param, e.label, labelOfExposed(e), layerOf(e.node) && [store.g.groups?.[layerOf(e.node)]?.name, nodeOf(store.g, layerOf(e.node))?.params.preset]]));
+ let lsig = '';
  const rebuild = () => {
+  const list = store.g.exposed.filter(e => nodeOf(store.g, e.node) && defOf(e.node)?.params[e.param]),
+   s = sigOf(list);
+  /* same list and names: keep the folder, only refresh the control values */
+  if (folder && s === lsig) return ctls.forEach(c => c.updateDisplay());
+  lsig = s;
   folder?.destroy();
   ctls = [];
   folder = null;
-  const list = store.g.exposed.filter(e => nodeOf(store.g, e.node) && defOf(e.node)?.params[e.param]);
   if (!list.length) return;
   folder = gui.addFolder(title);
   folder.open(open.get(title));

@@ -8,7 +8,7 @@
 import { createGraph, nodeOf, downstream } from '../core/graph.js';
 import { SECTION_MAP } from '../migrate.js';
 import { packGraph, unpackGraph } from '../../lib/saves.js';
-import { setGraph, store, subscribe, st, groupChain, isTick } from './store.svelte.js';
+import { setGraph, replace, isEdited, settle, store, subscribe, st, groupChain, isTick } from './store.svelte.js';
 import { exposeToGui } from './expose.js';
 
 const SUN = new Set(['sunElev', 'sunAzim', 'sunIntensity', 'sunColor']);
@@ -30,7 +30,7 @@ export function wireGraph({ world, gui, panel, rebuild, commit, sync }) {
  const need = new Set();
  const snapshot = () => new Map(store.g.nodes.map(n => [n.id, JSON.stringify(n.params)]));
  /* the part refs are not structure: a swap rebuilds the layer, not the world */
- const structOf = () => JSON.stringify([store.g.nodes.map(n => [n.id, n.type, n.group]), store.g.links, Object.values(store.g.groups).map(g => [g.id, g.name, g.parent])]);
+ const structOf = (g = store.g) => JSON.stringify([g.nodes.map(n => [n.id, n.type, n.group]), g.links, Object.values(g.groups).map(x => [x.id, x.name, x.parent])]);
  const refsOf = () => new Map(Object.values(store.g.groups).filter(g => g.slot).map(g => [g.id, g.ref]));
  let refBase = new Map(),
   swapped = false;
@@ -50,6 +50,8 @@ export function wireGraph({ world, gui, panel, rebuild, commit, sync }) {
   if (baseStale) ((baseStale = false), (base = snapshot()));
   sync?.();
   commit?.();
+  /* that commit holds every edit so far: the store's own 350 ms commit would stringify the same state again */
+  settle();
   /* performance.getEntriesByType('measure'): graph:flush = a whole rebuild of one edit, graph:tick = the bookkeeping of one setParam */
   performance.measure('graph:flush', { start: t0 });
   /* a part was swapped: the layer's nodes are the donor's now, show them */
@@ -159,7 +161,19 @@ export function wireGraph({ world, gui, panel, rebuild, commit, sync }) {
   /* the engine's graph changed shape (a layer was added, removed or switched species): show it */
   refresh() {
    clearTimeout(rt);
-   rt = setTimeout(() => !need.size && !timer && this.synced(), 400);
+   rt = setTimeout(() => {
+    if (need.size || timer) return;
+    const g = world.graph();
+    /* same structure: nothing for the panel to redraw. Changed: swap the graph in but keep the open path, selection and layer state (synced() resets them) */
+    if (g === store.g && structOf(g) === struct) return;
+    quiet = true;
+    replace(g, isEdited());
+    quiet = false;
+    st.sel = st.sel.filter(id => nodeOf(g, id));
+    base = snapshot();
+    struct = structOf();
+    refBase = refsOf();
+   }, 400);
   },
   pack: () => (edited ? packGraph(world.graph()) : undefined),
   hot() {
