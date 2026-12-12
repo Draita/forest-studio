@@ -32,7 +32,8 @@ export const st = $state({
  redoN: 0,
  note: null /* null | { text, btn, on }: a banner above the canvas (wire.js api.note) */
 });
-export const store = { g: createGraph(1) };
+/* exposedRev / layersRev: bumped when the exposed list / the layer rows can have changed, so subscribers compare numbers instead of stringifying */
+export const store = { g: createGraph(1), exposedRev: 0, layersRev: 0 };
 const U = [],
  R = [],
  subs = new Set();
@@ -47,7 +48,10 @@ let evc = null,
 export const useHistory = h => (H = h);
 export const isEdited = () => edited;
 export const clearEdited = () => (edited = false);
-const fire = (k, own = true) => {
+/* a setParam, or a batch of only those: a value tick, no structure change */
+export const isTick = c => !!c && (c.op === 'setParam' || (c.op === 'batch' && c.cmds.every(isTick)));
+/* cmd (when the change is one command) rides along to the subscribers: a setParam tick needs no diff of the whole graph */
+const fire = (k, own = true, cmd = null) => {
  if (H && own) {
   edited = true;
   clearTimeout(ct);
@@ -57,9 +61,10 @@ const fire = (k, own = true) => {
  const bad = st.path.findIndex(p => p.t === 'g' && !(p.id in store.g.groups));
  if (bad >= 0) st.path = st.path.slice(0, bad);
  if (k === 'rev') st.rev++;
+ if (k === 'rev' || !isTick(cmd)) store.exposedRev++;
  st.pv++;
  [st.undoN, st.redoN] = H ? H.counts() : [U.length, R.length];
- for (const f of subs) f(k);
+ for (const f of subs) f(k, cmd);
 };
 /* the group ids a group sits in, innermost first: [gid, parent, grandparent ...] (groups nest through groups[id].parent) */
 export const groupChain = gid => {
@@ -94,6 +99,7 @@ export function setGraph(g) {
  st.sel = [];
  st.hidden = {};
  st.layers = freshLayers();
+ store.layersRev++;
  fire('rev');
 }
 // run a command: apply it, keep its inverse for undo (a repeated key within 0.7 s, like a slider drag, stays one step)
@@ -104,7 +110,7 @@ export function run(cmd, struct = true, key = '') {
  lastKey = key;
  lastT = now;
  R.length = 0;
- fire(struct ? 'rev' : 'pv');
+ fire(struct ? 'rev' : 'pv', true, cmd);
  return inv;
 }
 /* node moves are not graph commands: { mv: [[id, [x, y]]...] } swaps positions and returns the opposite move */
@@ -156,6 +162,8 @@ export function addNode(type, pos = [0, 0]) {
  return id;
 }
 export const setParam = (id, name, value) => run({ op: 'setParam', id, name, value }, false, `${id}.${name}`);
+/* the same param on several nodes as ONE command (one exec, one notification): ids = node ids */
+export const setParams = (ids, name, value) => run({ op: 'batch', cmds: ids.map(id => ({ op: 'setParam', id, name, value })) }, false, `*.${name}`);
 export const linkNodes = (a, as, b, bs) => run({ op: 'link', link: { from: [a, as], to: [b, bs] } });
 export function groupNodes(ids, name) {
  ids = ids.filter(id => nodeOf(store.g, id));
@@ -209,6 +217,7 @@ export const layerStrength = k => st.layers[k].op;
 /* eye / solo / strength edits go through here so the sinks (sinks/layerView.js, a store subscriber) follow */
 export function setLayer(k, patch) {
  Object.assign(st.layers[k], patch);
+ store.layersRev++;
  for (const f of subs) f('layer');
 }
 /* a copy of the nodes (one undo step) with fresh ids: links between them are kept, links from outside nodes keep feeding the copy. Returns the new ids */
@@ -246,4 +255,4 @@ export function peekNode(id) {
   out = r?.out.get(id);
  return out ? { out, used: r.budget?.shares.get(id) ?? 0, total: r.budget?.total ?? 0 } : null;
 }
-globalThis.fsGraph = { setLayer, duplicateNodes, setRef, groupChain, moveNodes, st, store, run, undo, redo, addNode, setParam, linkNodes, groupNodes, ungroupId, setGraph, peek, removeAll, toggleHidden };
+globalThis.fsGraph = { setParams, setLayer, duplicateNodes, setRef, groupChain, moveNodes, st, store, run, undo, redo, addNode, setParam, linkNodes, groupNodes, ungroupId, setGraph, peek, removeAll, toggleHidden };

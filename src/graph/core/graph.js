@@ -31,7 +31,25 @@ export const graphHash = g => hashAny(g);
 const byId = (a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 export const linkId = l => `${l.to[0]}.${l.to[1]}`;
 const byLink = (a, b) => linkId(a) < linkId(b) ? -1 : 1;
-export const nodeOf = (g, id) => g.nodes.find(n => n.id === id);
+/* index of the graph: id -> node and per-node in / out links (link order kept). Rebuilt only when g.nodes / g.links changed identity or length (every structural exec replaces or resizes them), so lookups are O(1) per tick */
+const IDX = new WeakMap();
+const index = g => {
+ let x = IDX.get(g);
+ if (x && x.nodes === g.nodes && x.links === g.links && x.nn === g.nodes.length && x.nl === g.links.length) return x;
+ x = { nodes: g.nodes, links: g.links, nn: g.nodes.length, nl: g.links.length, byId: new Map(), ins: new Map(), outs: new Map(), topo: null };
+ for (const n of g.nodes) x.byId.set(n.id, n);
+ for (const l of g.links) {
+  (x.ins.get(l.to[0]) || x.ins.set(l.to[0], []).get(l.to[0])).push(l);
+  (x.outs.get(l.from[0]) || x.outs.set(l.from[0], []).get(l.from[0])).push(l);
+ }
+ IDX.set(g, x);
+ return x;
+};
+export const nodeOf = (g, id) => {
+ const n = index(g).byId.get(id);
+ /* a node object swapped in place (same array and length) would leave the index stale: verify, then fall back to the scan */
+ return n && n.id === id ? n : g.nodes.find(m => m.id === id);
+};
 const byExp = (a, b) => `${a.node}.${a.param}` < `${b.node}.${b.param}` ? -1 : 1;
 
 export function normalizeNode(n, reg = registry, warnings = []) {
@@ -74,13 +92,14 @@ export function loadGraph(src, reg = registry) {
  const g = createGraph(j.seed ?? 1);
  for (const n of j.nodes || []) g.nodes.push(normalizeNode(n, reg, warnings));
  g.nodes.sort(byId);
+ const byIdm = new Map(g.nodes.map(n => [n.id, n]));
  for (const l of j.links || []) {
-  if (!nodeOf(g, l.from[0]) || !nodeOf(g, l.to[0])) {
+  if (!byIdm.has(l.from[0]) || !byIdm.has(l.to[0])) {
    warnings.push(`dropped dangling link ${l.to[0]}.${l.to[1]}`);
    continue;
   }
-  const fd = reg.get(nodeOf(g, l.from[0]).type);
-  const td = reg.get(nodeOf(g, l.to[0]).type);
+  const fd = reg.get(byIdm.get(l.from[0]).type);
+  const td = reg.get(byIdm.get(l.to[0]).type);
   if (fd && !fd.outs[l.from[1]] || td && !td.ins[l.to[1]]) {
    warnings.push(`dropped link to unknown socket ${l.from[0]}.${l.from[1]} -> ${l.to[0]}.${l.to[1]}`);
    continue;
@@ -99,54 +118,73 @@ export function loadGraph(src, reg = registry) {
  return { graph: g, warnings };
 }
 
-export const inLinks = (g, id) => g.links.filter(l => l.to[0] === id);
-export const isLinked = (g, id, input) => g.links.some(l => l.to[0] === id && l.to[1] === input);
+export const inLinks = (g, id) => index(g).ins.get(id) || [];
+export const isLinked = (g, id, input) => inLinks(g, id).some(l => l.to[1] === input);
 
+/* the order is Kahn's with the smallest ready id first (a binary heap: no re-sort per step); cached on the index, a copy is returned */
 export function topoOrder(g) {
+ const x = index(g);
+ if (x.topo) return x.topo.slice();
  const ids = g.nodes.map(n => n.id).sort();
  const deg = new Map(ids.map(i => [i, 0]));
- const out = new Map(ids.map(i => [i, []]));
- for (const l of g.links) {
-  deg.set(l.to[0], deg.get(l.to[0]) + 1);
-  out.get(l.from[0]).push(l.to[0]);
- }
- const ready = ids.filter(i => !deg.get(i));
+ for (const l of g.links) deg.set(l.to[0], deg.get(l.to[0]) + 1);
+ const h = [];
+ const push = v => {
+  let i = h.push(v) - 1;
+  while (i > 0) {
+   const p = (i - 1) >> 1;
+   if (h[p] <= v) break;
+   h[i] = h[p];
+   i = p;
+  }
+  h[i] = v;
+ };
+ const pop = () => {
+  const top = h[0];
+  const v = h.pop();
+  if (h.length) {
+   let i = 0;
+   for (;;) {
+    let c = 2 * i + 1;
+    if (c >= h.length) break;
+    if (c + 1 < h.length && h[c + 1] < h[c]) c++;
+    if (h[c] >= v) break;
+    h[i] = h[c];
+    i = c;
+   }
+   h[i] = v;
+  }
+  return top;
+ };
+ for (const i of ids) if (!deg.get(i)) push(i);
  const order = [];
- while (ready.length) {
-  ready.sort();
-  const i = ready.shift();
+ while (h.length) {
+  const i = pop();
   order.push(i);
-  for (const t of out.get(i)) {
+  for (const l of x.outs.get(i) || []) {
+   const t = l.to[0];
    deg.set(t, deg.get(t) - 1);
-   if (!deg.get(t)) ready.push(t);
+   if (!deg.get(t)) push(t);
   }
  }
  if (order.length !== ids.length) throw new Error('graph has a cycle');
- return order;
+ x.topo = order;
+ return order.slice();
 }
 
-export function downstream(g, id) {
- const s = new Set([id]);
- for (let grew = true; grew;) {
-  grew = false;
-  for (const l of g.links) if (s.has(l.from[0]) && !s.has(l.to[0])) {
-   s.add(l.to[0]);
-   grew = true;
-  }
+function reach(g, start, key, nxt) {
+ const x = index(g);
+ const adj = x[key];
+ const s = new Set(start);
+ const q = [...s];
+ for (let i = 0; i < q.length; i++) for (const l of adj.get(q[i]) || []) {
+  const t = l[nxt][0];
+  if (!s.has(t)) (s.add(t), q.push(t));
  }
  return s;
 }
-export function upstream(g, ids) {
- const s = new Set(ids);
- for (let grew = true; grew;) {
-  grew = false;
-  for (const l of g.links) if (s.has(l.to[0]) && !s.has(l.from[0])) {
-   s.add(l.from[0]);
-   grew = true;
-  }
- }
- return s;
-}
+export const downstream = (g, id) => reach(g, [id], 'outs', 'to');
+export const upstream = (g, ids) => reach(g, ids, 'ins', 'from');
 
 const freeId = (map, base) => {
  for (let n = 1; ; n++) if (!(`${base}${n}` in map)) return `${base}${n}`;
@@ -208,7 +246,8 @@ export function exec(g, c, reg = registry) {
    const def = reg.get(n.type);
    if (def && !(c.name in def.params)) throw new Error(`${n.type} has no param ${c.name}`);
    const old = cloneAny(n.params[c.name]);
-   n.params[c.name] = json({ v: c.value }).v;
+   const v = c.value;
+   n.params[c.name] = typeof v === 'number' ? (Number.isFinite(v) ? v : null) : v !== null && typeof v === 'object' ? json({ v }).v : v;
    return { op: 'setParam', id: c.id, name: c.name, value: old };
   }
   case 'group': {

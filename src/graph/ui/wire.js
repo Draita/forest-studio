@@ -8,7 +8,7 @@
 import { createGraph, nodeOf, downstream } from '../core/graph.js';
 import { SECTION_MAP } from '../migrate.js';
 import { packGraph, unpackGraph } from '../../lib/saves.js';
-import { setGraph, store, subscribe, st, groupChain } from './store.svelte.js';
+import { setGraph, store, subscribe, st, groupChain, isTick } from './store.svelte.js';
 import { exposeToGui } from './expose.js';
 
 const SUN = new Set(['sunElev', 'sunAzim', 'sunIntensity', 'sunColor']);
@@ -24,6 +24,7 @@ export function wireGraph({ world, gui, panel, rebuild, commit, sync }) {
   quiet = false,
   base = new Map(),
   struct = '',
+  baseStale = false,
   timer = 0,
   rt = 0;
  const need = new Set();
@@ -35,18 +36,54 @@ export function wireGraph({ world, gui, panel, rebuild, commit, sync }) {
   swapped = false;
  const flush = () => {
   timer = 0;
+  const t0 = performance.now();
   const all = need.has('all'),
    f = new Set(need);
   need.clear();
-  for (const k of ['terrain', 'sky', 'sun', 'fog', 'snow', 'wind', 'trees']) if (all || f.has(k)) rebuild[k]?.();
+  /* a plain param edit (no structure change): the wrapper params are already in S (world.push), so the runs of this flush reuse the graph instead of pulling S into it again for every sink */
+  const go = ks => {
+   for (const k of ks) if (all || f.has(k)) rebuild[k]?.();
+  };
+  if (all) go(['terrain', 'sky', 'sun', 'fog', 'snow', 'wind', 'trees']);
+  else (world.pin ? world.pin(() => go(['terrain', 'sky', 'sun', 'fog', 'snow', 'wind'])) : go(['terrain', 'sky', 'sun', 'fog', 'snow', 'wind'])), go(['trees']);
+  /* the setParam ticks skipped the snapshot: take it once for the edit */
+  if (baseStale) ((baseStale = false), (base = snapshot()));
   sync?.();
   commit?.();
+  /* performance.getEntriesByType('measure'): graph:flush = a whole rebuild of one edit, graph:tick = the bookkeeping of one setParam */
+  performance.measure('graph:flush', { start: t0 });
   /* a part was swapped: the layer's nodes are the donor's now, show them */
   if (swapped) ((swapped = false), api.refresh());
  };
- const onEdit = () => {
+ const later = () => {
+  clearTimeout(timer);
+  timer = setTimeout(flush, 180);
+ };
+ /* one setParam (the store passes the command): O(1), no snapshot or structure diff of the whole graph. Same routing as the diff below */
+ const tick = cmd => {
+  const id = cmd.id,
+   node = nodeOf(store.g, id);
+  if (!node) return false;
+  const v = node.params[cmd.name],
+   ly = LAYER.exec(id);
+  if (ly) {
+   if (cmd.name !== 'data') {
+    rebuild.treeEdit?.(+ly[1], ly[2] || null, cmd.name, v);
+    need.add('trees');
+   }
+  } else if (wrapper(id)) {
+   world.push(id, cmd.name, v);
+   need.add(id === 'sky' && SUN.has(cmd.name) ? 'sun' : (KIND[id] ?? 'none'));
+  } else for (const d of downstream(store.g, id)) if (wrapper(d)) need.add(KIND[d] ?? 'none');
+  baseStale = true;
+  later();
+  return true;
+ };
+ const onEdit = (k, cmd) => {
   if (quiet) return;
   edited = true;
+  const t0 = performance.now();
+  if (k === 'pv' && isTick(cmd) && (cmd.op === 'batch' ? cmd.cmds.every(c => tick(c)) : tick(cmd))) return void performance.measure('graph:tick', { start: t0 });
   const cur = snapshot();
   for (const [gid, ref] of refsOf()) {
    const m = LAYER.exec(gid);
@@ -77,6 +114,7 @@ export function wireGraph({ world, gui, panel, rebuild, commit, sync }) {
    } else for (const d of downstream(store.g, id)) if (wrapper(d)) need.add(KIND[d] ?? 'none'); /* a user node: whatever wrapper sits downstream rebuilds */
   }
   base = cur;
+  baseStale = false;
   const s = structOf();
   if (s !== struct) {
    struct = s;
@@ -110,6 +148,7 @@ export function wireGraph({ world, gui, panel, rebuild, commit, sync }) {
   synced() {
    clearTimeout(timer);
    need.clear();
+   baseStale = false;
    quiet = true;
    setGraph(world.graph());
    quiet = false;

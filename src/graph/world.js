@@ -10,6 +10,7 @@
  *
  * world.graph()                the persistent graph (S.graph): migrateState(S) for the legacy wrapper nodes, plus whatever nodes / links the user added
  * world.pull(opts)             refresh the legacy wrapper nodes' params from S (opts as migrateState: objs, trees, forest); user nodes stay
+ * world.pin(fn)               run fn with pull() skipped (the graph is the source: a flush of plain param edits)
  * world.run()                  pull, evaluate (cached by key), returns the evaluator result
  * world.terrain() / sky(part) / atmosphere(which)    run + apply through the sinks
  * world.push(node, param, v)   write one graph param back into S (the S section of SECTION_MAP)
@@ -53,8 +54,10 @@ export function createWorld(h) {
   if (r.warnings.length) console.warn('world graph', r.warnings);
   return r.graph;
  };
+ let pinned = 0;
  const pull = o => {
   if (o) opts = o;
+  else if (pinned && g) return g;
   const f = fresh();
   if (!g) {
    g = f;
@@ -135,6 +138,15 @@ export function createWorld(h) {
  const world = {
   graph: () => pull(),
   pull,
+  /* fn runs with pull() returning the live graph as is (a flush of plain param edits: S already holds them, see ui/wire.js) */
+  pin(fn) {
+   pinned++;
+   try {
+    return fn();
+   } finally {
+    pinned--;
+   }
+  },
   run,
   runAsync,
   /* fill the cache off-thread (the scheduler's slow tier calls this after an edit): only the pure 'slow' nodes whose whole upstream is pure, so nothing here touches the legacy host */

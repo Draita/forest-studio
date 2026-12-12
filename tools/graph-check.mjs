@@ -4,7 +4,8 @@
  *   node tools/graph-check.mjs --bless    also (re)write tools/graph/golden.json from the current default graph
  *   node tools/graph-check.mjs --only=field.noise   L2 for one node
  *   node tools/graph-check.mjs --update   --bless plus: rewrite the L1 scene hashes (golden.json `scenes`) and the L5 baseline (perf-baseline.json); only for an intended change of output / speed
- *   skip flags: --no-l1 (scene golden, ~40 s) --no-l4 (migrate round-trip, ~6 s) --no-l5 (perf, ~30 s) --no-l3 (fine-world equivalence)
+ *   skip flags: --no-l10 (edit latency, ~3 s) --no-l1 (scene golden, ~40 s) --no-l4 (migrate round-trip, ~6 s) --no-l5 (perf, ~30 s) --no-l3 (fine-world equivalence)
+ * L10 edit latency  per-tick cost of a slider edit (setParam, old snapshot path, evaluate after one change, graph queries) vs tools/graph/edit-baseline.json (tools/graph/edit-perf.mjs)
  * Browser loops (not run here, need a page): L6 render diff (tools/audit/graph-render.js + graph-render-diff.mjs), L7 critique notes (tools/audit/critique.mjs), L9 UI loop (tools/audit/graph-ui.js)
  * L2 node contract   every registered node: default/min/max/zero/random params x 50 seeds, random + empty socket inputs; no throw, no NaN/Infinity,
  *                    declared output types, deterministic (same ctx twice), inputs not mutated, median time inside its cost tier, examples[]
@@ -357,6 +358,7 @@ if (!args.some(a => a.startsWith('--only'))) {
  }
  if (!args.includes('--no-l4')) ok(node([], 'tools/graph/migrate-roundtrip.mjs').status === 0, 'migrate-roundtrip (L4) failed');
  if (!args.includes('--no-l5')) ok(node(['--expose-gc'], 'tools/graph/perf-check.mjs', ...(update ? ['--update'] : [])).status === 0, 'perf-check (L5) failed');
+ if (!args.includes('--no-l10')) ok(node([], 'tools/graph/edit-perf.mjs', ...(update ? ['--update'] : [])).status === 0, 'edit-perf (L10) failed');
 }
 
 if (fails.length) {

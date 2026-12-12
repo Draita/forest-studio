@@ -25,7 +25,7 @@ import { hashAny, hashStr, bytesOf, tileKey } from './types.js';
 export { tileKey };
 import { Budget } from './budget.js';
 import { registry } from './registry.js';
-import { topoOrder, downstream, upstream, nodeOf } from './graph.js';
+import { topoOrder, downstream, upstream, nodeOf, inLinks } from './graph.js';
 
 export const makeCtx = (seed, nodeId, budget, time = null, tile = null) => ({ rng: mul((seed ^ hashStr(nodeId) ^ (tile ? hashStr(tileKey(tile)) : 0)) >>> 0), seed, nodeId, budget, tile, time });
 
@@ -122,8 +122,7 @@ export class Evaluator {
   const rect = tiled ? grow(S.tile, def.tiled) : null;
   const keyParts = [id, def.version, S.seed, def.time ? S.time : 0, tiled ? S.tile : null];
   const own = {};
-  for (const l of this.g.links) {
-   if (l.to[0] !== id) continue;
+  for (const l of inLinks(this.g, id)) {
    if (!r.out.has(l.from[0])) return { error: `upstream failed (${l.from[0]})` };
    linked[l.to[1]] = r.out.get(l.from[0])[l.from[1]];
    keyParts.push(l.to[1], tiled ? hashIn(linked[l.to[1]], rect) : r.keys.get(l.from[0]), l.from[1]);

@@ -7,7 +7,7 @@
  * A sink that rebuilds its meshes while a layer is hidden is hidden again by the next applyLayerView() (it runs on every store change and shortly after the rebuild).
  * The atmosphere layer (fog and snowfall have no object of their own) is only a UI state for now.
  */
-import { subscribe, layerVisible, layerStrength, LAYERS, st } from '../ui/store.svelte.js';
+import { subscribe, layerVisible, layerStrength, LAYERS, st, store } from '../ui/store.svelte.js';
 
 let H = null,
  timer = 0;
@@ -59,9 +59,9 @@ export function initLayerView(hooks) {
  if (H) return;
  H = hooks;
  /* the sinks rebuild about 200 ms after an edit: apply again once they are done */
- let sig = '';
+ let sig = -1;
  subscribe(() => {
-  const n = JSON.stringify(st.layers),
+  const n = store.layersRev,
    plain = !LAYERS.some(l => !st.layers[l.k].eye || st.layers[l.k].solo || st.layers[l.k].op < 1);
   const changed = n !== sig;
   sig = n;

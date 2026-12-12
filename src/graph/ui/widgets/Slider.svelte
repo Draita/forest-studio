@@ -11,10 +11,22 @@
   v = Math.min(hi, Math.max(lo, +v)) / k;
   if (Number.isFinite(v)) onchange(p.int ? Math.round(v) : v);
  };
+ /* a drag fires input faster than a frame: send one value per animation frame (the last wins); release / the number box send at once */
+ let raf = 0,
+  last = null;
+ const send = () => {
+  cancelAnimationFrame(raf);
+  raf = 0;
+  if (last !== null) (set(last), (last = null));
+ };
+ const drag = v => {
+  last = v;
+  raf ||= requestAnimationFrame(send);
+ };
 </script>
 
 <div class="wSl nodrag nowheel">
- <input type="range" min={lo} max={hi} step={stp} value={shown} oninput={e => set(e.currentTarget.value)} />
+ <input type="range" min={lo} max={hi} step={stp} value={shown} oninput={e => drag(e.currentTarget.value)} onchange={send} />
  <input type="number" min={lo} max={hi} step={stp} value={shown} onchange={e => set(e.currentTarget.value)} />
  {#if unitOf(name, p)}<i>{unitOf(name, p)}</i>{/if}
 </div>

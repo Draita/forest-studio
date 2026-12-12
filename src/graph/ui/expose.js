@@ -2,7 +2,7 @@
 // A control edits through the same undoable setParam as the canvas; undo / redo and canvas edits refresh the controls.
 // Layout: a search box, then "Trees" (an "All tree layers" row, then one folder per tree layer: its main sliders with Shape and Colour folded away),
 // then the world's own controls sorted into a few topic folders. Folders keep their open / closed state across rebuilds.
-import { store, subscribe, setParam, defOf, st } from './store.svelte.js';
+import { store, subscribe, setParam, setParams, defOf, st } from './store.svelte.js';
 import { nodeOf } from '../core/graph.js';
 import { labelFor, isRad, radToDeg, degToRad } from '../labels.js';
 
@@ -62,6 +62,7 @@ export function exposeToGui(gui, title = 'World Graph') {
    else if (p.widget === 'color') c = f.addColor(o, 'v');
    else return;
    c.name(label);
+   c.$key = `${e.node}.${e.param}`;
    c.$hay = (label + ' ' + e.node).toLowerCase();
    ctls.push(c);
   };
@@ -107,7 +108,7 @@ export function exposeToGui(gui, title = 'World Graph') {
         return nodeOf(store.g, ids[0])?.params[k];
        },
        set v(x) {
-        for (const l of ids) setParam(l, k, x);
+        setParams(ids, k, x);
        }
       },
       c = p.widget === 'toggle' ? A.add(o, 'v') : A.add(o, 'v', p.min, p.max, p.step);
@@ -145,15 +146,15 @@ export function exposeToGui(gui, title = 'World Graph') {
   }
   filter();
  };
- let sig = '';
- const signature = () => JSON.stringify(store.g.exposed);
+ let sig = -1;
  rebuild();
- sig = signature();
- /* the pin buttons fire 'pv' (no structure change), so compare the exposed list too */
- const off = subscribe(k => {
-  const n = signature();
-  if (k === 'rev' || n !== sig) (sig = n), rebuild();
-  else ctls.forEach(c => c.updateDisplay());
+ sig = store.exposedRev;
+ /* the store bumps exposedRev on structure changes and on the pin buttons (a plain param tick leaves it): rebuild the folder then; a param tick refreshes only the control(s) of that param (the "All tree layers" rows have no key: they follow every tick) */
+ const off = subscribe((k, cmd) => {
+  if (k === 'layer') return;
+  if (store.exposedRev !== sig) return ((sig = store.exposedRev), rebuild());
+  const key = cmd?.op === 'setParam' ? `${cmd.id}.${cmd.name}` : null;
+  for (const c of ctls) if (!key || !c.$key || c.$key === key) c.updateDisplay();
  });
  return () => (off(), folder?.destroy());
 }
