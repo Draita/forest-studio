@@ -35,6 +35,9 @@ const ICO = (() => {
  return { P, I, P0, I0 };
 })();
 
+/* octahedron (6 vertices, 8 faces) for the smallest crumbs: legacy twig crumbs are a handful of vertices each */
+const OCT = { P: [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]], I: [0, 2, 4, 4, 2, 1, 1, 2, 5, 5, 2, 0, 4, 3, 0, 1, 3, 4, 5, 3, 1, 0, 3, 5] };
+
 /* a squashed, noisy icosphere with a flat underside (gen/snow.js tuft): centre p, long axis d, radii a (along), b (across), c (up) */
 function tuft(G, ci, tt, p, d, a, b, c, ph, lo) {
  const t = nrm3(d);
@@ -43,7 +46,7 @@ function tuft(G, ci, tt, p, d, a, b, c, ph, lo) {
  const sd = sl < 1e-3 ? [0, 0, 1] : s0.map(x => x / sl);
  const up = cross3(sd, t);
  const g0 = G.P.length / 3;
- for (const [x, y, z] of lo ? ICO.P0 : ICO.P) {
+ for (const [x, y, z] of lo === 2 ? OCT.P : lo ? ICO.P0 : ICO.P) {
   const f = 1 + 0.45 * n3(x * 2 + ph, y * 2, z * 2) + 0.25 * n3(x * 4.5 + ph, y * 4.5 + 3, z * 4.5);
   const yy = (y < 0 ? y * 0.3 : y) * c * f * (1 + 0.25 * n3(x * 7 + ph, y * 7, z * 7 + 5));
   const sk = y < 0 ? 1.25 : 1;
@@ -55,7 +58,7 @@ function tuft(G, ci, tt, p, d, a, b, c, ph, lo) {
   G.C.push(ci);
   G.T.push(tt);
  }
- for (const k of lo ? ICO.I0 : ICO.I) G.I.push(g0 + k);
+ for (const k of lo === 2 ? OCT.I : lo ? ICO.I0 : ICO.I) G.I.push(g0 + k);
 }
 
 /* area weighted vertex normals */
@@ -140,13 +143,13 @@ export default defineNode({
    }
   }
   /* twig crumbs: a share of the spots (legacy ~500 on a grown broadleaf, whatever its twig count) */
-  for (let n = Math.min(FC.length * sc * i.twigRate, 800 * i.twigRate * sc), q = 0; q < n && made < budget; q++, made++) {
+  for (let n = Math.min(FC.length, FC.length * sc * i.twigRate, 800 * i.twigRate * sc), q = 0; q < n && made < budget; q++, made++) {
    const j = q + Math.floor(r() * (FC.length - q));
    [FC[q], FC[j]] = [FC[j], FC[q]];
    const [c, t, a] = FC[q], b = list[c];
    const k = Math.min(b.rr.length - 1, Math.round(t * (b.rr.length - 1)));
    const s0 = (0.008 + 0.014 * r()) * i.size;
-   tuft(G, c, t, [a.p[0], a.p[1] + (b.rr[k] || 0) + s0 * 0.3, a.p[2]], a.d, s0 * (1.6 + 1.6 * r()), s0 * 0.8, s0 * 0.6, r() * 50, 1);
+   tuft(G, c, t, [a.p[0], a.p[1] + (b.rr[k] || 0) + s0 * 0.3, a.p[2]], a.d, s0 * (1.6 + 1.6 * r()), s0 * 0.8, s0 * 0.6, r() * 50, 2);
   }
   /* the foot: snow banked on the windward side (a long low tail), and round the root flare a low rim of displaced snow with a dip between it and the bark */
   const R0 = Math.max(...(list[0]?.rr || [0.1]));
