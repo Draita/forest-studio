@@ -174,7 +174,7 @@ export function bakeTreeWind(tree) {
   if (!g?.attributes?.position?.count) continue;
   const P = g.attributes.position.array;
   const index = g.index?.array ?? Uint32Array.from({ length: P.length / 3 }, (_, i) => i);
-  attach(g, bakeCards({ position: P, index }, bark).data);
+  attach(g, bakeCards({ position: P, index, curve: g.userData.nodeWind?.curve }, bark).data);
  }
  baked.add(tree);
  return performance.now() - t0;

@@ -330,11 +330,11 @@ export function bakeAttrs({ position: P, attrs }) {
   data[o + 16] = C.level;
   data[o + 17] = H;
  }
- return { data, n, H, grid, P };
+ return { data, n, H, grid, P, curve: attrs.curve };
 }
 
 /* cards: twigs, needles, snow, cones. Copies the record of the bark vertex nearest to each card's centre; the card flutters on top. */
-export function bakeCards({ position: P, index }, bark) {
+export function bakeCards({ position: P, index, curve }, bark) {
  const n = P.length / 3;
  const { comp, k } = components(n, index);
  const sum = new Float64Array(k * 3);
@@ -346,13 +346,18 @@ export function bakeCards({ position: P, index }, bark) {
   sum[c * 3 + 2] += P[v * 3 + 2];
   cnt[c]++;
  }
+ const first = new Int32Array(k).fill(-1);
+ for (let v = n - 1; v >= 0; v--) first[comp[v]] = v;
  const host = new Int32Array(k).fill(-1);
  const noHost = new Set();
  for (let c = 0; c < k; c++) {
   const x = sum[c * 3] / cnt[c];
   const y = sum[c * 3 + 1] / cnt[c];
   const z = sum[c * 3 + 2] / cnt[c];
-  host[c] = nearest(bark.P, bark.grid, x, y, z, () => true, 10);
+  /* a card of a curve (needle / leaf cards carry theirs) hangs on that curve's own wood: the nearest vertex overall can be a neighbouring twig that sways differently, and the card floats off its own */
+  const cc = curve && bark.curve ? curve[first[c]] : -1;
+  host[c] = cc >= 0 ? nearest(bark.P, bark.grid, x, y, z, v => bark.curve[v] === cc, 10) : -1;
+  if (host[c] < 0) host[c] = nearest(bark.P, bark.grid, x, y, z, () => true, 10);
   if (host[c] < 0) noHost.add(c);
  }
  const data = new Float32Array(n * WIND_STRIDE);

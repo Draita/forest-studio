@@ -9,6 +9,7 @@
 import * as THREE from 'three/webgpu';
 import { growGroup, foliageOf } from '../lib/treeGroups.js';
 import { SPECIES, speciesOf } from '../lib/species.js';
+import { woodCards } from '../../gen/lod.js';
 
 const sst = (a, b, x) => {
  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -53,7 +54,7 @@ export function groupVariant(p, seed, hh, bc, host) {
   g.setAttribute('uv', take(geo.uv, 2));
   g.setAttribute('color', take(col, 3));
   /* the Tree Output wind attributes ride along for sinks/windsway.js bakeTreeWind (lib/windbake.js bakeAttrs) */
-  if (q === 0) g.userData.nodeWind = { pivot: take(geo.attrs.pivot, 3).array, level: take(geo.attrs.level, 1).array, stiffness: take(geo.attrs.stiffness, 1).array, phase: take(geo.attrs.phase, 1).array };
+  if (q === 0) g.userData.nodeWind = { pivot: take(geo.attrs.pivot, 3).array, level: take(geo.attrs.level, 1).array, stiffness: take(geo.attrs.stiffness, 1).array, phase: take(geo.attrs.phase, 1).array, curve: take(geo.attrs.curve, 1).array };
   if (m) g.setIndex(new THREE.BufferAttribute(Uint32Array.from(I, v => map[v]), 1));
   if (m && q === 0) {
    /* woodLOD: branch level + a per-tube hash in [0, 1) per vertex */
@@ -61,6 +62,7 @@ export function groupVariant(p, seed, hh, bc, host) {
    const cu = take(geo.attrs.curve, 1).array;
    g.userData.wl = Float32Array.from(lv, (l, i) => Math.min(9, Math.round(l)) + hs(cu[i] | 0) * 0.999);
   }
+  if (m && q === 1) g.userData.nodeWind = { curve: take(geo.attrs.curve, 1).array }; /* the cards' own curve: windsway.js bakeCards hangs each card on that curve's wood */
   if (m && q === 1) shadeCards(g, con ? 6 : 4, con, snow, top, SPECIES[speciesOf(p.preset)]?.tint);
   if (m && q === 2) {
    /* snow cover: shade by facing, soft cool underside and a bright top (the path tracer reads it as albedo) */
@@ -78,6 +80,7 @@ export function groupVariant(p, seed, hh, bc, host) {
   out[q] = m ? g : null;
  });
  if (!out[0]) return null;
+ if (out[1]) woodCards.set(out[0], out[1]); /* gen/lod.js woodLOD keeps the wood its cards hang on */
  const map = con ? (host.frostTex ?? host.needleTex)() : (host.twigTex(SPECIES[speciesOf(p.preset)]?.twig ?? p.preset.split(' ')[0], false)?.map ?? null);
  return { b: out[0], l: out[1] || new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3)), s: out[2] || undefined, co: out[3] || undefined, map, grp: true };
 }
