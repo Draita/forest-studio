@@ -2,28 +2,28 @@
  "pine-small": {
   "height": 7,
   "whorls": {
-   "lengthRel": 0.238
+   "lengthRel": 0.236
   },
   "needles": {
-   "density": 155.7
+   "density": 152.4
   }
  },
  "pine-medium": {
   "height": 15.99,
   "whorls": {
-   "lengthRel": 0.271
+   "lengthRel": 0.238
   },
   "needles": {
-   "density": 73.8
+   "density": 72.4
   }
  },
  "pine-large": {
   "height": 26.04,
   "whorls": {
-   "lengthRel": 0.262
+   "lengthRel": 0.218
   },
   "needles": {
-   "density": 42.5
+   "density": 42.2
   }
  },
  "aspen-small": {

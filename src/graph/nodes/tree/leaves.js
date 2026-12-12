@@ -28,10 +28,15 @@ export default defineNode({
   const list = toList(i.curves);
   const G = newGeo();
   let made = 0;
+  /* over the cap every twig is thinned alike (filling in curve order left the last-grown part of the crown bare) */
+  const ok = b => (b.at.level || 0) >= i.level && b.pts.length > 1 && !b.at.dead, f = Math.min(1, i.max / ((1 + i.along) * list.filter(ok).length || 1));
+  let acc = 0;
   for (let c = 0; c < list.length && made < i.max; c++) {
    const b = list[c];
-   if ((b.at.level || 0) < i.level || b.pts.length < 2 || b.at.dead) continue;
-   const n = ctx.budget.take(Math.min(1 + i.along, i.max - made));
+   if (!ok(b)) continue;
+   const q = Math.round((acc += (1 + i.along) * f)) - Math.round(acc - (1 + i.along) * f);
+   if (!q) continue;
+   const n = ctx.budget.take(Math.min(q, i.max - made));
    for (let k = 0; k < n; k++) {
     const t = k ? 1 - (i.span * k) / (n - 1 || 1) * r() : 1;
     const a = atT(b, t);
