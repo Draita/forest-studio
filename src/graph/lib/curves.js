@@ -168,6 +168,51 @@ export const silAt = (at, u) => {
  const k = Math.min(SIL - 2, f | 0);
  return at['sil' + k] + (at['sil' + (k + 1)] - at['sil' + k]) * (f - k);
 };
+/* crown seen from above (silhouette top): compass x 0..1 = 0..360 deg -> reach x 2y, wrapped; stored as top0..top11 only when not flat */
+export const TOP = 12;
+export const topFrom = (curve, at) => {
+ const v = Array.from({ length: TOP }, (_, i) => 2 * curveAt(curve, i / TOP));
+ if (v.every(x => Math.abs(x - 1) < 1e-6)) return;
+ v.forEach((x, i) => (at['top' + i] = x));
+};
+export const topAt = (at, f) => {
+ if (!('top0' in at)) return 1;
+ const g = (((f % 1) + 1) % 1) * TOP, k = g | 0, a = at['top' + k], b = at['top' + ((k + 1) % TOP)];
+ return a + (b - a) * (g - k);
+};
+/* compass heading of a direction in the tree's own frame, degrees: 0 = north (-z), 90 = east (+x) */
+export const heading = d => (Math.atan2(d[0], -d[2]) / D2R + 360) % 360;
+/* weight 0..1 of one range rule at height y (m) and heading h (deg); soft = edge width (m or deg); direction ranges wrap (350 -> 20) */
+export const ruleW = (R, y, h) => {
+ if (!R || R.on === false) return 0;
+ const s = Math.max(R.soft ?? 0, 1e-3), st = R.strength ?? 1;
+ if (R.by === 'dir') {
+  const span = (((R.to - R.from) % 360) + 360) % 360, x = (((h - R.from) % 360) + 360) % 360;
+  return sstep(-s / 2, s / 2, x <= span ? Math.min(x, span - x) : -Math.min(x - span, 360 - x)) * st;
+ }
+ const lo = Math.min(R.from, R.to), hi = Math.max(R.from, R.to);
+ return sstep(lo - s / 2, lo + s / 2, y) * (1 - sstep(hi - s / 2, hi + s / 2, y)) * st;
+};
+/* the range rules on one limb: lift (rad, upward), length factor, keep (false = drop by density) */
+export const rulesOn = (list, p, dir) => {
+ let lift = 0, len = 1, keep = true;
+ if (!list?.length) return { lift, len, keep };
+ const h = heading(dir);
+ list.forEach((R, k) => {
+  const w = ruleW(R, p[1], h);
+  if (w <= 0) return;
+  lift += (R.lift ?? 0) * D2R * w;
+  len *= 1 + ((R.length ?? 1) - 1) * w;
+  if ((R.density ?? 1) < 1 && hash2(p[0] * 7.31 + k, p[2] * 5.17 + p[1] * 3.3) < (1 - R.density) * w) keep = false;
+ });
+ return { lift, len, keep };
+};
+/* turn a direction up (a > 0) or down in its vertical plane, elevation kept within +-85 deg */
+export const liftDir = (d, a) => {
+ if (!a) return d;
+ const hl = Math.hypot(d[0], d[2]) || 1e-6, e = Math.max(-1.48, Math.min(1.48, Math.atan2(d[1], hl) + a)), c = Math.cos(e);
+ return [(d[0] / hl) * c, Math.sin(e), (d[2] / hl) * c];
+};
 
 /* ---------- region mask ---------- */
 /* azimuth in degrees 0..360 of (x, z) around (cx, cz); the mask passes when it lies in [a0, a1] (wraps), the height in [hMin, hMax], the radius in [rMin, rMax] */
@@ -199,7 +244,12 @@ export function growWalk(rng, p0, d0, len, o) {
  for (let k = 0; k < n; k++) {
   const tm = 1 - (1 - m) * (k + 1) / n;
   const nw = nrm3(add3(d, [gauss(rng), gauss(rng), gauss(rng)], (o.wander ?? 0.1) * 1.25));
-  d = nrm3(add3(add3(d.map(x => x * tm), nw, 1 - tm), Y, (o.gravity ?? 0) * (1 - k / n) + (o.tipUp ?? 0) * (k / n) ** 2));
+  if (o.bend) {
+   /* branch curve: the vertical heading eases toward the drawn side view's slope (y 0..1 = rise -1..1 limb lengths), gravity and tip upturn off */
+   d = nrm3(add3(d.map(x => x * tm), nw, 1 - tm));
+   const x = (k + 0.5) / n, e = 0.04, sl = ((curveAt(o.bend, Math.min(1, x + e)) - curveAt(o.bend, Math.max(0, x - e))) * 2) / (Math.min(1, x + e) - Math.max(0, x - e)), ty = d[1] + (sl / Math.hypot(1, sl) - d[1]) * (o.bendK ?? 0.6), hl = Math.hypot(d[0], d[2]) || 1e-6, hs = Math.sqrt(Math.max(0, 1 - ty * ty));
+   d = [(d[0] / hl) * hs, ty, (d[2] / hl) * hs];
+  } else d = nrm3(add3(add3(d.map(x => x * tm), nw, 1 - tm), Y, (o.gravity ?? 0) * (1 - k / n) + (o.tipUp ?? 0) * (k / n) ** 2));
   if (o.kink && k) d = nrm3(add3(d, [gauss(rng), gauss(rng), gauss(rng)], o.kink));
   if (o.flat) d = nrm3([d[0], d[1] * (1 - o.flat), d[2]]);
   const q = add3(pts[k], d, sl);
@@ -251,11 +301,18 @@ export function pointsAlong(list, opt, rng) {
    const { p, d } = atT(b, t);
    const u = ye > ys ? Math.min(1, Math.max(0, (p[1] - ys) / (ye - ys))) : t;
    const ang = (opt.angle + (opt.angleTop - opt.angle) * u ** 1.6 + (opt.angleJitter || 0) * (rng() * 2 - 1)) * D2R;
-   const dir = sideDir(d, ang, az, opt.level0 ?? true);
+   let dir = sideDir(d, ang, az, opt.level0 ?? true);
    if (opt.useMask && !inRegion(opt.mask, p, dir)) return;
    if (opt.dropLimb > 0 && rng() < opt.dropLimb) return;
    let sil = crown ? silAt(b.at, b.at.reachAbs ? p[1] / ct : u) : 1;
    if (crown && b.at.baseTaper) sil *= 0.55 + 0.45 * sstep(0, b.at.baseTaper, p[1] - cb);
+   if ('top0' in b.at) sil *= topAt(b.at, heading(dir) / 360);
+   if (opt.rules?.length) {
+    const R = rulesOn(opt.rules, p, dir);
+    if (!R.keep) return;
+    dir = liftDir(dir, R.lift);
+    sil *= R.len;
+   }
    P.push({ p, dir, t, u, az, L, bi, y: p[1], sil });
   };
   let az0 = rng() * 6.283;

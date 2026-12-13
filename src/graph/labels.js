@@ -40,7 +40,7 @@ const T = {
  /* common node params */
  res: 'Resolution (cells)', level: 'Level', mode: 'Mode', step: 'Step (m)', length: 'Length (m)', wander: 'Wander', spacing: 'Spacing (m)', radius: 'Radius (m)', angle: 'Angle (°)',
  segment: 'Segment length (m)', jitter: 'Randomness', offset: 'Offset (m)', gravity: 'Gravity', feather: 'Edge softness (m)', thickness: 'Thickness (m)', yaw: 'Random turn (°)', tilt: 'Tilt (°)',
- rot: 'Rotation (°)', pitch: 'Roof pitch (°)', tipUp: 'Upward tip bend', forkAngle: 'Fork angle (°)', angleJitter: 'Angle randomness (°)', angleTop: 'Top angle (°)', flare: 'Root flare', flareHeight: 'Root flare height (m)',
+ 'silhouette.top': 'Crown from above', bend: 'Branch curve', bendK: 'Follow branch curve', 'branchLevel.rules': 'Branch adjustments', tuft: 'Top tuft', reach: 'Side shoots', rot: 'Rotation (°)', pitch: 'Roof pitch (°)', tipUp: 'Upward tip bend', forkAngle: 'Fork angle (°)', angleJitter: 'Angle randomness (°)', angleTop: 'Top angle (°)', flare: 'Root flare', flareHeight: 'Root flare height (m)',
  tip: 'Tip radius (m)', topBend: 'Top bend', leaderBend: 'Leader bend', tipFloor: 'Tip stiffness', trunk: 'Trunk radius (m)', crown: 'Crown radius (m)', wellWidth: 'Well width (m)', maxDist: 'Reach (m)',
  maxSlope: 'Steepest slope', minDist: 'Minimum distance (m)', useMask: 'Use mask', useRegion: 'Use region', variants: 'Variants', on: 'On', enabled: 'Enabled', color: 'Colour', iterations: 'Iterations', octaves: 'Detail layers',
  hardness: 'Hardness', blend: 'Blend', fade: 'Fade', clamp: 'Clamp', min: 'Minimum', max: 'Maximum', lo: 'Low', hi: 'High', floors: 'Floors', name: 'Name', kind: 'Kind', type: 'Type', style: 'Style'

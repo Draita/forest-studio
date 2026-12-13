@@ -18,10 +18,14 @@
  import PaintMask from './widgets/PaintMask.svelte';
  import AssetPicker from './widgets/AssetPicker.svelte';
  import Thumb from './widgets/Thumb.svelte';
+ import { hasViz, vizShown, vizToggle, vizOf } from './viz/index.js';
  import { labelOf } from '../labels.js';
 
  let { id, selected = false } = $props();
  let thumb = $state(false);
+ let vz = $state(0);
+ const showViz = $derived((vz, node && vizShown(node.type)));
+ const sketch = $derived(showViz ? vizOf(node.type, vals) : '');
  const W = { slider: Slider, select: Enum, toggle: Toggle, color: Color, draw: StrokeDraw, curve: CurveEditor, ring: RegionRing, picker: AssetPicker, paint: PaintMask };
  const node = $derived((st.pv, nodeOf(store.g, id)));
  /* a fresh copy of the params on every change: the node object is mutated in place, so the widgets would never see an undo */
@@ -52,7 +56,9 @@
    <small>{def?.domain ?? '?'}</small>
    {#if def}<em title="cost tier">{def.cost}</em>{/if}
    {#if def && Object.keys(def.outs).length}<button class="pin nodrag" class:on={thumb} title="Output thumbnail, instance count and budget share (runs the graph once more)" onclick={() => (thumb = !thumb)}>▣</button>{/if}
+   {#if def && hasViz(node.type)}<button class="pin nodrag" class:on={showViz} title="Sketch of the settings" onclick={() => (vizToggle(node.type), vz++)}>◩</button>{/if}
   </div>
+  {#if sketch}<svg class="viz" viewBox="0 0 200 80" preserveAspectRatio="xMidYMid meet">{@html sketch}</svg>{/if}
   {#if def && thumb}<Thumb {id} {def} />{/if}
   {#if !def}
    <div class="row err">unknown node type {node.type}</div>
@@ -102,4 +108,5 @@
  .lk { opacity: 0.5; font-style: italic; flex: 1; }
  .pin { margin-left: auto; background: none; border: 0; color: #666; font-size: 9px; cursor: pointer; padding: 0 2px; }
  .pin.on { color: #fc4; }
+ .viz { display: block; width: 100%; height: 80px; background: #1b1d1f; border-bottom: 1px solid #333; }
 </style>

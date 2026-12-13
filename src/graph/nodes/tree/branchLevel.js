@@ -4,9 +4,11 @@
  * length: metres (0 = lengthRel of the tree height) times the silhouette; childRatio > 0 instead sizes a child from its parent (parent length x ratio x (1 - shorten t)).
  * Irregularity (gen/trees.js, all 0 = off): skipRing = chance a whole whorl is missing, sparseRing = chance a whorl keeps only 1-2 limbs, dropLimb = chance a single limb is missing, tiers = length swing of tiers up the trunk (amplitude, tierFreq waves per tree height, random phase per tree),
  * sectors = azimuth sector gaps (limbs where a two-wave pattern, random per tree, rises above 1 - sectors are left out) and lopsided lobes (asymmetry).
+ * bend: the branch curve, a side view of the average limb (x along the limb 0..1, y = rise: 0.5 level, 1 = up one limb length); set, it replaces gravity / gravityTop / tipUp (bendK = how hard limbs follow it).
+ * rules: range adjustments (Shape mode): limbs between two heights (m) or compass headings (deg, the tree's frame) turn up by lift deg, grow length x, thin to density.
  * mask: azimuth sector (deg), height range and radius of the branch heading that may carry a branch.
  */
-import { defineNode, num, int, enumOf, bool, region } from '../../core/define.js';
+import { defineNode, num, int, enumOf, bool, region, curve1d, rules } from '../../core/define.js';
 import { T } from '../../core/types.js';
 import { mul } from '../../../lib/util.js';
 import { toList, fromList, pointsAlong, growWalk, jit, lvOf, treeVar } from '../../lib/curves.js';
@@ -52,14 +54,17 @@ export default defineNode({
   dropLimb: num(0, { min: 0, max: 0.5 }),
   tiers: num(0, { min: 0, max: 0.6 }),
   tierFreq: num(2.5, { min: 0.5, max: 8 }),
-  sectors: num(0, { min: 0, max: 1 })
+  sectors: num(0, { min: 0, max: 1 }),
+  bend: curve1d([]),
+  bendK: num(0.6, { min: 0, max: 1 }),
+  rules: rules()
  },
  outputs: { curves: T.Curves },
  run(i, ctx) {
   const r = ctx.rng;
   const list = toList(i.parents);
   const nb = list.length;
-  const pts = pointsAlong(list, { level: i.level - 1, mode: i.mode, count: i.count, spacing: i.spacing, offset: i.offset, start: i.start, end: i.end, angle: i.angle, angleTop: i.angleTop, angleJitter: i.angleJitter, useMask: i.useMask, mask: i.mask, skipRing: i.skipRing, sparseRing: i.sparseRing, dropLimb: i.dropLimb, max: 700 }, r);
+  const pts = pointsAlong(list, { level: i.level - 1, mode: i.mode, count: i.count, spacing: i.spacing, offset: i.offset, start: i.start, end: i.end, angle: i.angle, angleTop: i.angleTop, angleJitter: i.angleJitter, useMask: i.useMask, mask: i.mask, skipRing: i.skipRing, sparseRing: i.sparseRing, dropLimb: i.dropLimb, rules: i.rules?.list, max: 700 }, r);
   const n = ctx.budget.take(pts.n);
   const asA = r() * 6.283;
   const wide = treeVar(ctx.seed, i.treeVar).wide;
@@ -83,7 +88,7 @@ export default defineNode({
    len = Math.max(len, 0.1);
    const p0 = [pts.P[3 * q], pts.P[3 * q + 1], pts.P[3 * q + 2]];
    const g = i.gravity + (i.gravityTop - i.gravity) * u;
-   const walk = growWalk(r, p0, dir, len, { seg: i.segment, momentum: i.momentum, wander: i.wander, gravity: g, tipUp: i.tipUp * (0.4 + 0.6 * u), kink: i.kink, flat: i.flat, minY: 0.07 });
+   const walk = growWalk(r, p0, dir, len, { seg: i.segment, momentum: i.momentum, wander: i.wander, gravity: g, tipUp: i.tipUp * (0.4 + 0.6 * u), kink: i.kink, flat: i.flat, minY: 0.07, bend: i.bend?.pts?.length > 1 ? i.bend : null, bendK: i.bendK });
    list.push({ pts: walk, rr: walk.map(() => 0), par: Math.round(pts.attrs.parent[q]), t, at: { level: i.level, age: (par.at.age || 0) + 1, height: Hh }, pa: {} });
   }
   /* old snapped-off stubs on the lower trunk: short, dead, thin */

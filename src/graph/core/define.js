@@ -9,6 +9,7 @@
  *   color(def = '#ffffff', { socketable })                   widget 'color'    type Color
  *   stroke()   widget 'draw' (type Stroke)   curve1d(pts)  widget 'curve' (Curve1D)   region(def)  widget 'ring' (Region)
  *   asset(def)  widget 'picker' (type Asset)
+ *   rules()  widget 'rules' (type Rules { list: [{ on, name, by: 'height'|'dir', from, to, soft, lift, length, density, strength }] }): range adjustments of the limbs (lib/curves.js ruleW)
  *   every helper also takes an optional `label` (plain-words UI label; the table in ../labels.js is the fallback)
  *   `socketable` (default true except stroke/curve1d/region) means the parameter can also be turned into an input socket.
  *
@@ -37,6 +38,7 @@ export const color = (def = '#ffffff', o = {}) => P('Color', 'color', def, o);
 export const stroke = (o = {}) => P('Stroke', 'draw', { pts: [] }, { socketable: false, ...o });
 export const curve1d = (pts = [[0, 0], [1, 1]], o = {}) => P('Curve1D', 'curve', { pts }, { socketable: false, ...o });
 export const region = (def = T.Region.default, o = {}) => P('Region', 'ring', def, { socketable: false, ...o });
+export const rules = (o = {}) => P('Rules', 'rules', { list: [] }, { socketable: false, ...o });
 export const asset = (def = T.Asset.default, o = {}) => P('Asset', 'picker', def, o);
 
 const isType = v => v && typeof v.id === 'string' && typeof v.check === 'function' && !v.param;

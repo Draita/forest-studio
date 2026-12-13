@@ -2,7 +2,7 @@
  * types.js - socket types and value utilities (pure, no three.js, runs in Node).
  *
  * T.<Name> descriptor: { id, color, default (getter, fresh value each read), hash(v), clone(v), check(v), random(rng) }
- * Names: Field Points Curves Polygons BuildingSpec Asset Geometry Material Volume Env Wind Number Vec3 Color Enum Bool Stroke Curve1D Region Mask Any
+ * Names: Field Points Curves Polygons BuildingSpec Asset Geometry Material Volume Env Wind Number Vec3 Color Enum Bool Stroke Curve1D Region Rules Mask Any
  *   Field / Mask  TiledField (see tiles.js), sample(x, z)
  *   Points        { n, P:F32(3n), N:F32(3n), rot:F32(n), scale:F32(n), id:U32(n), attrs:{} }          makePoints(n)
  *   Curves        { count, offsets:U32(count+1), P:F32(3m), radius:F32(m), parent:I32(count), t:F32(count), attrs:{} }   makeCurves(count, m)
@@ -249,6 +249,7 @@ export const T = {
  Stroke: mk('Stroke', '#26a69a', () => ({ pts: [] }), isObj),
  Curve1D: mk('Curve1D', '#ffd54f', () => ({ pts: [[0, 0], [1, 1]] }), isObj),
  Region: mk('Region', '#7986cb', () => ({ cx: 0, cz: 0, rMin: 0, rMax: 10, a0: 0, a1: 360, hMin: 0, hMax: 100 }), isObj),
+ Rules: mk('Rules', '#ff9800', () => ({ list: [] }), isObj),
  Any: mk('Any', '#ffffff', () => null, () => true)
 };
 
