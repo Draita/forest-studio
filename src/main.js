@@ -3485,8 +3485,8 @@ function propHead() {
    if (one) select(sel);
    else {
     select(null);
-    $('pLayers').classList.remove('closed');
-    $('right').scrollTop = 0;
+    $('pLayers')?.classList.remove('closed');
+    $('right') && ($('right').scrollTop = 0);
    }
   } }),
   mk('div', { className: 'pt' }, [mk('i', { className: 'ic', textContent: ICON[k] ?? '•' }), mk('b', { textContent: sel === pcam ? 'Camera' : sel.name }), mk('em', { textContent: k === 'render' ? '' : k })]),
