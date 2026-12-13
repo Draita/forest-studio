@@ -2042,12 +2042,25 @@ export const applySky = () => {
  world.sky('sky');
 };
 // a weak overcast sun (< .3) casts no shadow in the preview: its shadows don't show, and the shadow pass redraws every caster
-// shadow box (±60 m) follows the render camera, centred 35 m ahead of it, so shadows stay sharp where you look
+// shadow box (±60 m) follows the render camera, centred 35 m ahead of it, so shadows stay sharp where you look.
+// It moves in whole shadow texels across the light: a box sliding by fractions of a texel made every shadow edge, and Live's fog sun shafts in the sky, crawl and flicker as the camera moved
 const aimSun = () => {
  const d = sun.userData.dir;
  if (!d) return;
  const c = pcam.getWorldDirection(new THREE.Vector3()).setY(0).normalize().multiplyScalar(35).add(pcam.position);
  c.y = H(c.x, c.z);
+ const sc = sun.shadow.camera,
+  tx = (sc.right - sc.left) / sun.shadow.mapSize.x,
+  u = new THREE.Vector3(0, 1, 0).cross(d),
+  v = new THREE.Vector3();
+ if (u.lengthSq() > 1e-6) {
+  u.normalize();
+  v.crossVectors(d, u).normalize();
+  for (const a of [u, v]) {
+   const k = c.dot(a);
+   c.addScaledVector(a, Math.round(k / tx) * tx - k);
+  }
+ }
  sun.target.position.copy(c);
  sun.position.copy(c).addScaledVector(d, 250);
  sun.target.updateMatrixWorld();

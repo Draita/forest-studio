@@ -87,6 +87,11 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
   const sliceZ = (s) => float(NEAR).mul(pow(float(FAR / NEAR), s.div(D))); // exponential slices
   let cs = null;
   let csT = null; // the shadow depth texture the compute graph was built on: a shadow-map type switch (VSM) destroys it, so the graph is rebuilt on the new one
+  let wait = -1; // frames left before rebuilding after the shadow map was disposed (-1: not waiting)
+  const onGone = () => {
+    cs = null;
+    wait = 2;
+  };
 
   const build = () => {
     SM = shadow.shadow.mapSize.x;
@@ -112,7 +117,7 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
       const z = id.div(W * H);
       const sf = float(z).add(hash(id.add(frame.mul(7919)))); // jittered fractional slice
       const vz = sliceZ(sf);
-      const ndc = vec2(float(x).add(0.5).div(W), float(y).add(0.5).div(H)).mul(2).sub(1);
+      const ndc = vec2(float(x).add(hash(id.mul(3).add(frame.mul(7919)).add(11))).div(W), float(y).add(hash(id.mul(3).add(frame.mul(7919)).add(23))).div(H)).mul(2).sub(1); // jittered across the froxel too: the 0.9 history then averages the shadow map over the froxel, and the sun shafts' edges stop stepping in froxel-sized blocks
       const vd = projInv.mul(vec4(ndc, 1, 1));
       const vp = vd.xyz.div(vd.z.negate()).mul(vz); // view-space position at view depth vz
       const wp = camW.mul(vec4(vp, 1)).xyz;
@@ -164,11 +169,16 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
   const update = (c = cam) => {
     c.updateMatrixWorld();
     const sdt = shadow.shadow.map?.depthTexture;
-    if (sdt !== csT) {
+    if (wait > 0 && --wait) return;
+    if (sdt !== csT || !wait) {
       cs?.flat().forEach((k) => k.dispose?.());
       cs = sdt ? build() : null; // wait one frame for the shadow map
       csT = sdt;
+      wait = -1;
       first.value = 1;
+      /* three disposes a shadow map in place (same depthTexture object, GPU texture destroyed) when the map is resized or its type changes: the old bindings
+         then fed a destroyed texture to the next submit. Drop the grid and rebuild once the shadow has rendered into the new one (two frames later) */
+      sdt?.addEventListener('dispose', onGone); // three's dispatcher adds the same listener only once
     }
     if (!cs) return;
     camW.value.copy(c.matrixWorld);

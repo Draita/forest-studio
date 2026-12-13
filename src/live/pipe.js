@@ -25,6 +25,7 @@ export const LQB = uniform(0.25);
 export const LQD = { near: uniform(15), far: uniform(60), c: uniform(0.25) }; /* c: the far threshold's centre. Mips average the needles' soft alpha down below the tracer's full-res coverage, so 0.25 matched Render's crown coverage on sunny Hill Line (0.5 gave half) */ /* card distance (m) over which the threshold spread widens from LQB to the full 0-1 */
 const lqS = smoothstep(LQD.near, LQD.far, positionView.z.negate());
 export const LQA = mix(float(0.5), LQD.c, lqS).add(LQN.sub(0.5).mul(mix(LQB, 1, lqS))); /* far off, mip-averaged needle alpha (~.1-.3) failed every threshold near .5 and far spruce read as bare stems: a 0-1 spread keeps each pixel with odds = coverage, as the tracer's stochastic alpha does (near cards keep the tight spread) */ /* interleaved gradient noise (Jimenez 2014) + golden-ratio step per frame: each pixel's threshold sequence is equidistributed, so TRAA's history converges in a few frames (white per-frame noise never did: the needles crawled on a still camera) */
+export const LQTA = { sub: true, maxV: 128 }; /* TRAA build settings (read when a pipeline is built): sub, three's subpixel correction (raises the current-frame weight by up to .25 under sub-pixel motion); maxV, pixels of motion at which history is dropped */
 export const LQT = { fbr: uniform(0.01), volAdd: uniform(0.2), volSub: uniform(0.3), giMax: uniform(4), giK: uniform(1), bloomT: uniform(3), bloomK: uniform(0.04), bloomKnee: uniform(1.5), sharp: uniform(0.1), fogAmb: uniform(1), ssrK: uniform(1), fxK: uniform(1) };
 
 export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, gi = null, giReady = () => false, sky: SK = null }) {
@@ -144,8 +145,14 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  if (q.dof && isCam) {
   const fd = uniform(15).onRenderUpdate(() => (fd.value = S.cam.focus));
   const fs = uniform(8).onRenderUpdate(() => (fs.value = S.cam.fStop));
-  const sh = uniform(0).onRenderUpdate(() => (sh.value = S.cam.shutter));
-  n = vec4(camFx({ cam, colorNode: convertToTexture(n), depthNode: dp, velocityNode: vel.sample(screenUV).xy, focusDist: fd, fStop: fs, shutter: sh, samples: 12, focalMm: S.cam.focal, widthPx: renderer.domElement.width, s0: S.cam.focus, n0: S.cam.fStop }).rgb, col.a);
+  let t0 = 0;
+  /* the velocity is this frame's motion: the shutter's share of it is shutter / frame time. A fixed 30 fps assumed it, and Live, slower than that while the camera moves, smeared each frame's larger motion several times longer than the shutter */
+  const sh = uniform(0).onRenderUpdate(() => {
+   const t = performance.now();
+   sh.value = S.cam.shutter / Math.max(1 / 120, (t - t0) / 1000);
+   t0 = t;
+  });
+  n = vec4(camFx({ cam, colorNode: convertToTexture(n), depthNode: dp, velocityNode: vel.sample(screenUV).xy.mul(vec2(0.5, -0.5)) /* the MRT velocity is an NDC delta (TRAA converts it the same way) */, focusDist: fd, fStop: fs, shutter: sh, fps: 1, samples: 12, focalMm: S.cam.focal, widthPx: renderer.domElement.width, s0: S.cam.focus, n0: S.cam.fStop }).rgb, col.a);
  }
  if (q.bloom) {
   /* only true highlights (sun disk and glints, ice / water speculars): the threshold is a post-exposure luminance (LQT.bloomT), well above exposed snow white, with a wide soft knee */
@@ -154,6 +161,8 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   n = vec4(n.rgb.add(bl.rgb), n.a);
  }
  n = traa(n, depth, vel, cam);
+ n.useSubpixelCorrection = LQTA.sub;
+ n.maxVelocityLength = LQTA.maxV;
  if (q.sharpen || q.fogblur) {
   /* one texture for both: thick fog spreads a far object's image as well as fading it (the blur's own copy of the frame cost ~48 ms on Hill Line, as the extra pass re-ran upstream work), then a light sharpen that fades with fog */
   const t = convertToTexture(n);
