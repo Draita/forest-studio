@@ -88,8 +88,8 @@ export function groupVariant(p, seed, hh, bc, host, o = {}) {
   g.computeBoundingSphere();
   out[q] = m ? g : null;
  });
- if (!out[0] && !o.geo) return null;
- if (out[1] && out[0] && !o.geo) woodCards.set(out[0], out[1]); /* gen/lod.js woodLOD keeps the wood its cards hang on */
+ if (!out[0] && (!o.geo || o.whole)) return null;
+ if (out[1] && out[0] && (!o.geo || o.whole)) woodCards.set(out[0], out[1]); /* gen/lod.js woodLOD keeps the wood its cards hang on */
  const map = con ? (host.frostTex ?? host.needleTex)() : (host.twigTex(SPECIES[speciesOf(p.preset)]?.twig ?? p.preset.split(' ')[0], false)?.map ?? null);
  return { b: out[0], l: out[1] || new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3)), s: out[2] || undefined, co: out[3] || undefined, map, grp: true };
 }
@@ -145,4 +145,17 @@ function shadeCards(g, Q, con, snow, top, tint = [0.74, 0.76, 0.86]) {
   }
  }
  g.userData.cardV = Q;
+}
+
+/* groupVariant for a layer build: a shape whose grown geometry (the evaluator's cached output object), snow, tint and species are unchanged is reused with its LOD sets,
+   so a rebuild that only moves trees (terrain, placement, wind) shades nothing again. The live preview calls groupVariant itself: it disposes what it gets */
+const shaped = new WeakMap();
+export function groupShape(p, seed, hh, bc, host) {
+ const geo = growGroup(p, seed, hh);
+ if (!geo) return null;
+ const k = `${p.snow ?? 0.5}|${bc ? bc.getHexString() : ''}|${p.preset}|${foliageOf(p)}`;
+ const m = shaped.get(geo) ?? shaped.set(geo, new Map()).get(geo);
+ if (!m.has(k)) m.set(k, groupVariant(p, seed, hh, bc, host, { geo, whole: true }));
+ const v = m.get(k);
+ return v && { ...v, map: foliageOf(p) === 'needle' ? (host.frostTex ?? host.needleTex)() : (host.twigTex(SPECIES[speciesOf(p.preset)]?.twig ?? p.preset.split(' ')[0], false)?.map ?? null) };
 }

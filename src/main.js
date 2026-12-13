@@ -106,7 +106,7 @@ import { shapeMode } from './ui/shapeEdit.js';
 import { kindOf, editTree, growLimbs, growNode, swapPart, groupParts, SLOTS, SPECIES_LIST as GROUPS_LIST } from './graph/lib/treeGroups.js';
 import { isConifer, isBroadleaf, SPECIES as TREE_SP, speciesOf } from './graph/lib/species.js';
 import { registry as nodeReg } from './graph/core/registry.js';
-import { groupVariant } from './graph/sinks/groupGeo.js';
+import { groupVariant, groupShape } from './graph/sinks/groupGeo.js';
 import { wireGraph } from './graph/ui/wire.js';
 import { makeBuildingSpec } from './graph/lib/buildingPipeline.js';
 import { buildingMesh } from './gen/buildings.js';
@@ -180,6 +180,11 @@ if (location.hash === '#dev')
   rebuild: o => {
    const t = performance.now();
    build(o);
+   return performance.now() - t;
+  },
+  terrain: () => {
+   const t = performance.now();
+   buildTerrain();
    return performance.now() - t;
   },
   life: () => {
@@ -971,7 +976,7 @@ const builders = {
    HJ = [1.9, 2.9, 3.9].map((x, n) => Math.round(Math.min(x, hw * [0.3, 0.42, 0.55][n]) * 10) / 10), // NJ juveniles grown at their own height (true young form, not a shrunk adult): a multi-stem bush and two saplings
    EC = N > 4 && V > 1 && NJ,
    /* every layer is grown from its species group (see graph/lib/treeGroups.js); dead snags stay legacy */
-   gv = (...a) => (a[2] >= 0 && kindOf(p) && groupVariant(p, a[1], a[5], a[4], { needleTex, frostTex, twigTex })) || treeGeo(...a),
+   gv = (...a) => (a[2] >= 0 && kindOf(p) && groupShape(p, a[1], a[5], a[4], { needleTex, frostTex, twigTex })) || treeGeo(...a),
    G = [...Array(V + NSG + NJ)].map((_, i) =>
     gv(
      p.preset,
@@ -1588,6 +1593,20 @@ const builders = {
    v = new THREE.Vector3(),
    inv = o.matrixWorld.clone().invert();
   o.userData.rects = [];
+  /* the stamped prints (height offsets, mask, occlusion and normal canvases) depend on the trail and its place, not on the terrain under it: a terrain edit re-drapes the patch and reuses them.
+     Kept on the layer (a People group's members are rebuilt each time), only what the current build uses (build() drops the rest) */
+  const sl = snowSlope(),
+   sk = S.terrain.tex ?? 1,
+   tk = JSON.stringify([p, o.matrixWorld.elements, sk]),
+   LY = (() => {
+    let l = o;
+    while (l.userData.sub && l.parent) l = l.parent;
+    return l;
+   })(),
+   SC = (LY.userData.stC ??= new Map()),
+   TC = SC.get(tk)?.sl === sl ? SC.get(tk) : null,
+   TN = { sl, gen: LY.userData.stG, P: [] };
+  SC.set(tk, TN);
   for (let ci = 0; ci < NC; ci++) {
    const Pc = P.filter(q => q.ch === ci);
    if (!Pc.length) continue;
@@ -1602,6 +1621,10 @@ const builders = {
     nx = Math.ceil(W / c),
     nz = Math.ceil(D / c);
    o.userData.rects.push({ x0, x1, z0, z1, R: Math.hypot(Math.max(-x0, x1), Math.max(-z0, z1)) + 3 });
+   const fw = (i, j, S) => sstep(0, 0.5, Math.min(i, S[0] - i, j, S[1] - j) * S[2]),
+    id = (i, j) => j * (nx + 1) + i,
+    wo = v.set(x0, 0, z0).applyMatrix4(o.matrixWorld).clone();
+   const stamp = () => {
    // stamp at ~1 cm into a fine height field: shoe outline (heel, arch, forefoot), deeper heel strike and toe push-off, crumbly walls, pushed-up rim, kicked-out clumps; age softens and fills
    const F = Math.max(0.01, Math.max(W, D) / 2048),
     fx = Math.ceil(W / F),
@@ -1677,8 +1700,7 @@ const builders = {
      }
    });
    /* feather: every print effect (depth, tint, occlusion, grain, lift) fades to neutral over the last 0.5 m of the patch, so its border can never read as an edge */
-   const fw = (i, j, S) => sstep(0, 0.5, Math.min(i, S[0] - i, j, S[1] - j) * S[2]),
-    FS = [fx, fz, F];
+   const FS = [fx, fz, F];
    for (let j = 0; j <= fz; j++)
     for (let i = 0; i <= fx; i++) {
      const k = fid(i, j),
@@ -1688,8 +1710,7 @@ const builders = {
     }
    // coarse mesh takes the field at its vertices; what it cannot hold (plus snow grain) goes into a normal map
    const off = new Float32Array((nx + 1) * (nz + 1)),
-    msk = new Float32Array(off.length),
-    id = (i, j) => j * (nx + 1) + i;
+    msk = new Float32Array(off.length);
    for (let j = 0; j <= nz; j++)
     for (let i = 0; i <= nx; i++) {
      const k = fid(Math.min(fx, Math.round((i * c) / F)), Math.min(fz, Math.round((j * c) / F)));
@@ -1697,8 +1718,7 @@ const builders = {
      msk[id(i, j)] = FM[k];
     }
    // occlusion: overcast sky light barely reaches into a print, so its floor reads as a soft blue-grey shadow (the path tracer finds this itself)
-   const mkC = () => cvs(fx + 1, fz + 1),
-    ac = mkC(),
+   const ac = cvs(fx + 1, fz + 1),
     acx = ac.getContext('2d'),
     aim = acx.createImageData(fx + 1, fz + 1);
    const A32 = new Uint32Array(aim.data.buffer);
@@ -1707,8 +1727,6 @@ const builders = {
     A32[k] = 0xff000000 | (a << 16) | (a << 8) | a;
    }
    acx.putImageData(aim, 0, 0);
-   const at = new THREE.CanvasTexture(ac);
-   at.userData.own = true;
    const CI = new Int32Array(fx + 1),
     TX = new Float32Array(fx + 1),
     GX = new Int32Array(fx + 1); // per-column lookups, shared by every row
@@ -1733,13 +1751,10 @@ const builders = {
      FH[row + i] += (GRAIN[gz | GX[i]] - b) * fw(i, j, FS);
     }
    }
-   const cv = mkC(),
+   const cv = cvs(fx + 1, fz + 1),
     cx2 = cv.getContext('2d'),
     im = cx2.createImageData(fx + 1, fz + 1),
-    N32 = new Uint32Array(im.data.buffer),
-    sl = snowSlope(),
-    sk = S.terrain.tex ?? 1,
-    wo = v.set(x0, 0, z0).applyMatrix4(o.matrixWorld).clone();
+    N32 = new Uint32Array(im.data.buffer);
    for (let j = 0, S1 = fx + 1; j <= fz; j++)
     for (let i = 0, k = j * S1, up = j < fz ? S1 : 0, dn = j ? S1 : 0, zz = ((wo.z + j * F) / SPAN) * SNM - 0.5, z0 = Math.floor(zz), tz = zz - z0; i <= fx; i++, k++) {
      /* bilinear over the 1024² slopes: nearest gave 1.2 cm blocks that lit as mitred hatching */
@@ -1760,9 +1775,18 @@ const builders = {
      N32[k] = 0xff000000 | (((l * 127.5 + 127.5) | 0) << 16) | (((hz * l * 127.5 + 127.5) | 0) << 8) | ((-hx * l * 127.5 + 127.5) | 0);
     }
    cx2.putImageData(im, 0, 0);
-   const nt = new THREE.CanvasTexture(cv);
+   return { off, msk, ac, cv };
+   };
+   const T = (TN.P[ci] = TC?.P[ci] ?? stamp()),
+    { off, msk } = T,
+    tex = c => {
+     const t = new THREE.CanvasTexture(c);
+     t.userData.own = true;
+     return t;
+    },
+    at = tex(T.ac),
+    nt = tex(T.cv);
    nt.anisotropy = 8;
-   nt.userData.own = true;
    /* the terrain's tint lives on a 3 m lattice (vertex colours, triangles split b-d); sampling tCol at fine points instead showed its slope-rock grey as a hard-edged dark wedge, so interpolate the same lattice */
    const tcM = new Map(),
     tcL = (a, b) => {
@@ -1906,7 +1930,9 @@ export function build(o) {
  o.userData.kind === 'town' || clear(o); /* a town layer diffs its buildings by id instead */
  o.updateMatrixWorld(true);
  tameP(o.userData.kind, o.userData.p);
+ o.userData.stG = (o.userData.stG ?? 0) + 1;
  builders[o.userData.kind](o, o.userData.p);
+ o.userData.stC?.forEach((e, k, m) => e.gen !== o.userData.stG && m.delete(k)); /* trail stamps this build did not use */
  old.forEach(c => (WJ.has(o) ? o.add(c) : c.geometry.dispose()));
  if (pool) {
   const used = new Set(o.children.map(c => c.material)),
