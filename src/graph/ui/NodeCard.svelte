@@ -18,7 +18,7 @@
  import PaintMask from './widgets/PaintMask.svelte';
  import AssetPicker from './widgets/AssetPicker.svelte';
  import Thumb from './widgets/Thumb.svelte';
- import { hasViz, vizShown, vizToggle, vizOf } from './viz/index.js';
+ import { hasViz, vizShown, vizToggle, vizOf, hasDrag, vizDrag } from './viz/index.js';
  import { labelOf } from '../labels.js';
 
  let { id, selected = false } = $props();
@@ -47,6 +47,32 @@
   }
  };
  onDestroy(() => fieldPreview.hide());
+ /* drag in the sketch (viz drag): params from the press, in viewBox units */
+ let dg = null;
+ const vbPt = (sv, e) => { const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(sv.getScreenCTM().inverse()); return [q.x, q.y]; };
+ let vsv = $state(null);
+ $effect(() => {
+  const sv = vsv;
+  if (!sv) return;
+  const up = () => (dg = null);
+  /* direct listeners: Svelte delegates pointer events to the root, and the flow canvas stops them on the way */
+  sv.addEventListener('pointerdown', vzDown);
+  sv.addEventListener('pointermove', vzMove);
+  sv.addEventListener('pointerup', up);
+  sv.addEventListener('pointercancel', up);
+  return () => (sv.removeEventListener('pointerdown', vzDown), sv.removeEventListener('pointermove', vzMove), sv.removeEventListener('pointerup', up), sv.removeEventListener('pointercancel', up));
+ });
+ const vzDown = e => {
+  if (!hasDrag(node.type)) return;
+  e.stopPropagation();
+  e.currentTarget.setPointerCapture(e.pointerId);
+  dg = { p: { ...vals }, at: vbPt(e.currentTarget, e) };
+ };
+ const vzMove = e => {
+  if (!dg) return;
+  const patch = vizDrag(node.type, dg.p, ...vbPt(e.currentTarget, e), ...dg.at);
+  for (const k in patch || {}) patch[k] !== vals[k] && setParam(id, k, patch[k]);
+ };
 </script>
 
 {#if node}
@@ -58,7 +84,7 @@
    {#if def && Object.keys(def.outs).length}<button class="pin nodrag" class:on={thumb} title="Output thumbnail, instance count and budget share (runs the graph once more)" onclick={() => (thumb = !thumb)}>▣</button>{/if}
    {#if def && hasViz(node.type)}<button class="pin nodrag" class:on={showViz} title="Sketch of the settings" onclick={() => (vizToggle(node.type), vz++)}>◩</button>{/if}
   </div>
-  {#if sketch}<svg class="viz" viewBox="0 0 200 80" preserveAspectRatio="xMidYMid meet">{@html sketch}</svg>{/if}
+  {#if sketch}<svg class="viz" class:nodrag={hasDrag(node.type)} class:drg={hasDrag(node.type)} viewBox="0 0 200 80" preserveAspectRatio="xMidYMid meet" role="presentation" bind:this={vsv}>{@html sketch}</svg>{/if}
   {#if def && thumb}<Thumb {id} {def} />{/if}
   {#if !def}
    <div class="row err">unknown node type {node.type}</div>
@@ -108,5 +134,6 @@
  .lk { opacity: 0.5; font-style: italic; flex: 1; }
  .pin { margin-left: auto; background: none; border: 0; color: #666; font-size: 9px; cursor: pointer; padding: 0 2px; }
  .pin.on { color: #fc4; }
+ .viz.drg { cursor: ns-resize; touch-action: none; }
  .viz { display: block; width: 100%; height: 80px; background: #1b1d1f; border-bottom: 1px solid #333; }
 </style>

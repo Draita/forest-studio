@@ -9,6 +9,7 @@ import SavePoints from './ui/SavePoints.svelte';
 import Timeline from './ui/Timeline.svelte';
 import Canvas from './graph/ui/Canvas.svelte';
 import { initGraphDraw } from './graph/ui/viewportDraw.js';
+import { st as gst, store as gstore } from './graph/ui/store.svelte.js';
 import { initLayerView } from './graph/sinks/layerView.js';
 import { fieldPreview } from './graph/ui/FieldPreview.js';
 import { panels, reveal, togglePanels, cycleScreen, ctxMenu } from './ui/dock.js';
@@ -102,7 +103,7 @@ import { lifeFloorPlaced } from './features/floor.js';
 import { trackMesh } from './features/tracks.js';
 import { frostPlaced } from './features/frost.js';
 import { shapeMode } from './ui/shapeEdit.js';
-import { kindOf, editTree, swapPart, groupParts, SLOTS, SPECIES_LIST as GROUPS_LIST } from './graph/lib/treeGroups.js';
+import { kindOf, editTree, growLimbs, swapPart, groupParts, SLOTS, SPECIES_LIST as GROUPS_LIST } from './graph/lib/treeGroups.js';
 import { isConifer, isBroadleaf, SPECIES as TREE_SP, speciesOf } from './graph/lib/species.js';
 import { registry as nodeReg } from './graph/core/registry.js';
 import { groupVariant } from './graph/sinks/groupGeo.js';
@@ -170,6 +171,17 @@ if (location.hash === '#dev')
   addObj: (...a) => addObj(...a),
   applyFog: () => applyFog(),
   del: o => (del(o), commit()),
+  gstore: () => [gst, gstore, cardG] /* the graph panel's store, this module's instance (a dynamic import gets an HMR twin) */,
+  preview: (o, id) => {
+   const t = performance.now();
+   treePreview(o, id);
+   return performance.now() - t;
+  },
+  rebuild: o => {
+   const t = performance.now();
+   build(o);
+   return performance.now() - t;
+  },
   life: () => {
    const t = performance.now();
    buildLife();
@@ -1161,6 +1173,8 @@ const builders = {
    G.forEach(bakeTreeWind);
   }
   const gTw = g => !leaf && g.grp && !isConifer(p.preset) && g.l?.attributes.position.count;
+  /* what the live preview (treePreview) needs to redraw one shape at every tree without this builder */
+  o.userData.TM = V && G[0]?.grp && { M, Y: G.map(g => g.b.boundingBox?.max.y || 1), S: T.map(t => t[6]), V, hh, bc, mats: { b: bark, l: leaf || (gTw(G[0]) ? twP : null), t: twP, co: CONEM, s: (TSNOW ??= snowMat.clone()) } };
   G.forEach((g, i) =>
    [
     [g.b, bark],
@@ -1884,6 +1898,7 @@ function trimCaches() {
  trimHi = treeCache.size + propC.size + 60; // everything left is in use: wait for real growth before the next scene walk
 }
 export function build(o) {
+ pvEnd(o);
  const old = lazyW() ? o.children.filter(c => c.userData.well) : []; /* the old wells stay until the sliced rebuild replaces them */
  old.forEach(c => o.remove(c));
  const pool = (o.userData.pool = o.userData.kind === 'trees' ? new Map() : null);
@@ -3001,12 +3016,31 @@ function shapeEnter() {
   get: (id, k) => nodes().find(n => n.id === id)?.params[k],
   set: (id, k, v, fin) => {
    editTree(o.userData.p, id, k, v);
-   if (!fin) return liveB(o);
+   if (!fin) return liveT(o, id);
    build(o);
    syncPx(o);
    commit();
   },
   unique: () => (makeUnique(), shapeEnter(), null),
+  /* Show siblings: 3 other shapes of the layer as pale limbs beside this tree (left, right, further right in the side view) */
+  siblings: () => {
+   const TM = o.userData.TM;
+   if (!TM || TM.V < 2) return null;
+   const s0 = TM.S[i] < TM.V ? TM.S[i] : 0,
+    R = Math.max(w[2], 1) * 2.4,
+    grp = new THREE.Group();
+   [1, 2, 3].map(d => (s0 + d) % TM.V).filter((s, k, a) => s !== s0 && a.indexOf(s) === k).forEach((s, k) => {
+    const g = limbGeo(o.userData.p, o.userData.p.seed + s * 17, TM.hh);
+    if (!g) return;
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x9ec5ff, transparent: true, opacity: 0.4, depthWrite: false, fog: false, toneMapped: false })),
+     x = w[0] + R * [-1, 1, 2][k];
+    m.scale.setScalar(w[3] / (g.boundingBox.max.y || 1));
+    m.position.set(x, H(x, w[1]), w[1]);
+    m.rotation.y = TM.M && t ? (t[3] ?? 0) : 0;
+    grp.add(m);
+   });
+   return grp;
+  },
   view: v => {
    /* Side / Top aim the 3D camera at this tree (the 2D map top view has no tree to draw on) */
    setView('3d');
@@ -3107,6 +3141,81 @@ function selectTree(o, i, fr) {
  refreshMarks();
  curTool === 'move' && optsUI();
  hint(`Tree ${i + 1} of ${o.userData.W.length} · drag to move · R turn · S size · Del removes · Esc or Tab back to the layer`);
+}
+/* live preview while a tree setting is dragged (Shape mode, node cards): one shape is regrown from the dragged node down and drawn at every
+ * tree of the layer (each scaled to its own height); build() on release puts the real trees back. A wood node (trunk .. bark) regrows the
+ * wood alone (~10 ms: no needles, leaves, snow cover or cones), a foliage node the whole shape (~100 ms). The full regrow of every
+ * shape takes 0.5-2.5 s (tools/graph/edit-bench.mjs). */
+const WOOD = new Set(['tree.trunk', 'tree.silhouette', 'tree.branchLevel', 'curve.pipeRadius', 'tree.snowLoad', 'tree.stiffness', 'tree.bark']),
+ pvQ = new Map();
+let pvRaf = 0;
+const liveT = (o, id) => {
+ if (!o.userData.TM || o.userData.p.sk?.g || !id) return liveB(o);
+ pvQ.set(o, id);
+ pvRaf ||= requestAnimationFrame(() => {
+  pvRaf = 0;
+  pvQ.forEach((id, o) => o.parent && treePreview(o, id));
+  pvQ.clear();
+ });
+};
+function pvEnd(o) {
+ const g = o.userData.pv;
+ if (!g) return;
+ o.remove(g);
+ g.children.forEach(m => m.geometry.dispose());
+ o.children.forEach(c => (c.visible = true));
+ o.userData.pv = null;
+}
+/* the limbs of one shape as a mesh geometry (graph/lib/treeGroups.js growLimbs: no foliage, coarse tubes) */
+function limbGeo(p, seed, hh) {
+ const w = growLimbs(p, seed, hh);
+ if (!w) return null;
+ const g = new THREE.BufferGeometry();
+ g.setAttribute('position', new THREE.BufferAttribute(w.position, 3));
+ g.setAttribute('normal', new THREE.BufferAttribute(w.normal, 3));
+ g.setAttribute('uv', new THREE.BufferAttribute(w.uv, 2));
+ g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(w.position.length).fill(1), 3));
+ g.setIndex(new THREE.BufferAttribute(w.index, 1));
+ g.computeBoundingBox();
+ return g;
+}
+function treePreview(o, id) {
+ const p = o.userData.p,
+  { M, Y, S: SH, V, hh, bc, mats } = o.userData.TM,
+  type = groupParts(kindOf(p), p).nodes.find(n => n.id === id)?.type,
+  s0 = o === sel && SH[selT] < V ? SH[selT] : 0,
+  seed = p.seed + s0 * 17,
+  parts = [];
+ if (WOOD.has(type)) {
+  const g = limbGeo(p, seed, hh);
+  if (!g) return;
+  parts.push([g, mats.b]);
+ } else {
+  const v = groupVariant(p, seed, hh, bc, { needleTex, frostTex, twigTex });
+  if (!v) return;
+  for (const k of ['b', 'l', 't', 'co', 's']) v[k]?.attributes.position.count && mats[k] && parts.push([v[k], mats[k]]);
+  ['d'].forEach(k => v[k]?.dispose());
+  for (const k of ['l', 't', 'co', 's']) v[k] && !mats[k] && v[k].dispose();
+ }
+ if (!parts.length) return;
+ const y = parts[0][0].boundingBox?.max.y || 1,
+  L = [],
+  k = new THREE.Matrix4();
+ M.forEach((ms, s) => s < V && ms.forEach(m => L.push(m.clone().multiply(k.makeScale(Y[s] / y, Y[s] / y, Y[s] / y)))));
+ pvEnd(o);
+ const grp = new THREE.Group();
+ for (const [g, mat] of parts) {
+  const im = new THREE.InstancedMesh(g, mat, L.length);
+  L.forEach((m, i) => im.setMatrixAt(i, m));
+  im.castShadow = im.receiveShadow = true;
+  im.frustumCulled = false;
+  grp.add(im);
+ }
+ o.children.forEach(c => (c.visible = false));
+ o.userData.pv = grp;
+ o.add(grp);
+ dirty('scene');
+ wake = performance.now();
 }
 const liveB = o => {
  if (performance.now() - tT > 110) {
@@ -4812,6 +4921,58 @@ function refreshMarks() {
 const hlG = new THREE.Group(),
  hlRingG = new THREE.RingGeometry(0.88, 1, 40).rotateX(-Math.PI / 2); // thin outline: the thick handle ring stacked into a white blanket over dense stands
 overlay.add(hlG);
+/* the selected node card mirrored in 3D (edit views): tree crown and branch zones / range rules as bands on the focused tree, a height band as rings
+   at its lo / hi, wind as arrows round the view centre. Checked 5 times a second (a cheap key compare), redrawn only when the card or its values change */
+const cardG = new THREE.Group();
+cardG.name = 'cardMirror';
+overlay.add(cardG);
+let cardKey = '';
+setInterval(() => {
+ const id = gst.sel?.[0] ?? '',
+  n = id && gstore.g.nodes?.find(x => x.id === id),
+  ly = /^layer(\d+)\.(.+)$/.exec(id),
+  o = ly && objs.children.filter(c => c.userData.kind === 'trees')[ly[1] - 1],
+  tn = o && groupParts(kindOf(o.userData.p), o.userData.p).nodes.find(x => x.id === ly[2]),
+  P = tn?.params ?? n?.params,
+  ty = tn?.type ?? n?.type,
+  key = `${id}|${ty}|${JSON.stringify(P ?? '')}|${o === sel ? selT : -1}`;
+ if (key === cardKey) return;
+ cardKey = key;
+ cardG.children.slice().forEach(c => (cardG.remove(c), c.isMesh && c.geometry.dispose(), c.traverse(m => m.material?.dispose()))); /* ArrowHelper geometries are shared */
+ if (!ty || !P) return (wake = performance.now());
+ const mat = (c, a = 0.25) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: a, side: THREE.DoubleSide, depthWrite: false, depthTest: false, fog: false, toneMapped: false }),
+  band = (x, y0, y1, z, r, c) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, Math.max(0.05, y1 - y0), 40, 1, true).translate(x, (y0 + y1) / 2, z), mat(c)); m.renderOrder = 997; cardG.add(m); };
+ if (o && ty.startsWith('tree.')) {
+  const W = o.userData.W?.[o === sel && selT >= 0 ? selT : 0];
+  if (!W) return;
+  const [x, z, r, h, sY = 1] = W,
+   y = H(x, z),
+   R = Math.max(r, 0.5) * 1.15;
+  if (ty === 'tree.silhouette') band(x, y + h * (P.crownBase ?? 0.3), y + h * (P.crownTop ?? 0.97), z, R, 0x4caf50);
+  else if (ty === 'tree.trunk') band(x, y, y + h, z, Math.max(0.15, r * 0.08), 0x8d6e63);
+  else if (ty === 'tree.branchLevel') for (const q of P.rules?.list ?? []) q.on !== false && q.by === 'height' && band(x, y + q.from * sY, y + q.to * sY, z, R, 0xff9800);
+ } else if (ty === 'field.heightBand') {
+  const c = ctlE.target;
+  for (const [hy, a] of [[P.lo, 0.3], [P.hi, 0.3], [P.lo - P.feather, 0.1], [P.hi + P.feather, 0.1]]) {
+   const m = new THREE.Mesh(new THREE.RingGeometry(1, 80, 64).rotateX(-Math.PI / 2).translate(c.x, hy, c.z), mat(0xff9800, a));
+   m.renderOrder = 997;
+   cardG.add(m);
+  }
+ } else if (ty === 'atmosphere.windField') {
+  const c = ctlE.target,
+   a = ((P.direction ?? 30) * Math.PI) / 180,
+   d = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)),
+   L = 4 + 6 * (P.strength ?? 1);
+  for (let k = -2; k <= 2; k++) for (let j = -1; j <= 1; j++) {
+   const p0 = new THREE.Vector3(c.x + k * 8 * -d.z + j * 12 * d.x, 0, c.z + k * 8 * d.x + j * 12 * d.z);
+   p0.y = H(p0.x, p0.z) + 2;
+   const ar = new THREE.ArrowHelper(d, p0, L, 0x64b5f6, L * 0.3, L * 0.15);
+   ar.traverse(m => m.material && Object.assign(m.material, { depthTest: false, fog: false, toneMapped: false }));
+   cardG.add(ar);
+  }
+ }
+ wake = performance.now();
+}, 200);
 let hov = null; // [Trees layer, tree index or -1 for the whole layer] under the pointer
 function hlRings(o, i, col, op) {
  const W = i >= 0 ? [o.userData.W?.[i]] : (o.userData.W ?? []);
@@ -6161,6 +6322,7 @@ GW = wireGraph({
    if (!o) return;
    editTree(o.userData.p, local, k, v);
    treeDirty.add(o);
+   local && local !== '@part' && o.userData.TM && !o.userData.p.sk?.g && liveT(o, local); /* drawn at once; the regrow of every shape follows when the edits pause */
   },
   trees: () => {
    treeDirty.forEach(o => o.parent && build(o));

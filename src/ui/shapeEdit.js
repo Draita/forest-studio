@@ -82,6 +82,9 @@ function enter(api) {
  S.panel.addEventListener('pointerdown', e => e.stopPropagation());
  S.panel.addEventListener('wheel', e => e.stopPropagation());
  A.dom.append(S.panel);
+ /* every edit also regrows the sibling ghosts (once per frame) */
+ const set0 = A.set;
+ A.set = (...a) => (set0(...a), S.sib && sibs());
  if (!document.getElementById('sh-css')) document.head.append(el('style', { id: 'sh-css', text: CSS }));
  draw();
 }
@@ -98,6 +101,7 @@ function exit(quiet) {
 }
 function key(e) {
  if (!A || e.target.closest?.('input,textarea,select')) return false;
+ if (S.typing) return true; /* a range drag takes the keys (marquee) */
  const k = e.key.toLowerCase();
  if (k === 'escape' || (k === 'tab' && e.ctrlKey)) return exit(), true;
  if (['1', '2', '3'].includes(k) && !e.ctrlKey && !e.altKey) return (S.tool = +k), autoView(), draw(), true;
@@ -124,6 +128,7 @@ function draw() {
    A.N > 1
     ? el('span', { class: 'sh-seg' }, [btn(`All ${A.N} trees`, 'Changes apply to every tree that shares these settings', () => {}, true), btn('This tree only', 'Make unique first: this tree gets its own settings', () => { const n = A.unique(); n && (Object.assign(A, n), draw()); })])
     : el('span', { class: 'sh-note', text: 'This tree only' }),
+   A.siblings && btn('Show siblings', 'Ghost 3 other trees of this kind beside it, so a change holds across the variety', () => ((S.sib = !S.sib), sibs(), draw()), S.sib),
    el('span', { class: 'sh-seg' }, [btn('Side', 'Front view (1)', () => A.view('side')), btn('Top', 'Top view (7)', () => A.view('top')), btn('Free', 'Free 3D view', () => A.view('free'))]),
    btn('Done', 'Leave Shape mode (Esc)', () => exit())
   ]),
@@ -236,7 +241,7 @@ function selectTool() {
   const band = el('svg:rect', { x: 30, width: 36, fill: C.sel, 'fill-opacity': 0.35, stroke: C.sel });
   const show = (q = S.sel) => q ? (band.setAttribute('y', Y(Math.max(q[0], q[1]))), band.setAttribute('height', Math.abs(Y(q[0]) - Y(q[1])))) : band.setAttribute('height', 0);
   show(); sv.append(band);
-  marquee(sv, (a, b, fin) => { const s = [+f1(M(a[1])), +f1(M(b[1]))].sort((p, q) => p - q); S.sel = s; fin ? draw() : (show(), selBand()); });
+  marquee(sv, (a, b, fin) => { const s = [+f1(M(a[1])), +f1(M(b[1]))].sort((p, q) => p - q); S.sel = s; fin ? draw() : (show(), selBand()); }, (v, fin) => typedSel(v, fin, show, q => q.map(x => cl(x, 0, A.h)).sort((p, q) => p - q)));
   pick = el('div', { class: 'sh-row' }, [sv, rangeInputs('m', 0.1)]);
  } else {
   const sv = el('svg:svg', { viewBox: '0 0 170 170', width: 170, height: 170, class: 'sh-svg sh-x' }), c = 85, R = 70;
@@ -247,7 +252,7 @@ function selectTool() {
   const show = (q = S.sel) => { if (!q) return wedge.setAttribute('d', ''); const span = wrap(q[1] - q[0]), a0 = q[0] * D2R, a1 = (q[0] + span) * D2R; wedge.setAttribute('d', `M${c},${c} L${f1(c + Math.sin(a0) * R)},${f1(c - Math.cos(a0) * R)} A${R},${R} 0 ${span > 180 ? 1 : 0} 1 ${f1(c + Math.sin(a1) * R)},${f1(c - Math.cos(a1) * R)} Z`); };
   show(); sv.append(wedge);
   const ang = p => Math.round(wrap(Math.atan2(p[0] - c, -(p[1] - c)) / D2R));
-  marquee(sv, (a, b, fin) => { S.sel = [ang(a), ang(b)]; fin ? draw() : (show(), selBand()); });
+  marquee(sv, (a, b, fin) => { S.sel = [ang(a), ang(b)]; fin ? draw() : (show(), selBand()); }, (v, fin) => typedSel(v, fin, show, q => q.map(wrap)));
   pick = el('div', { class: 'sh-row' }, [sv, rangeInputs('°', 1)]);
  }
  const num = (k, t, min, max, st, unit) => el('label', { class: 'sh-sl' }, [`${t} `, el('input', { type: 'range', min, max, step: st, value: fx[k], oninput: e => { fx[k] = +e.target.value; e.target.nextSibling.textContent = `${fx[k]}${unit}`; liveEdit(false); }, onchange: () => liveEdit(true) }), el('span', { text: `${fx[k]}${unit}` })]);
@@ -256,7 +261,7 @@ function selectTool() {
      num('lift', 'Lift', -60, 60, 1, '°'), num('length', 'Length', 0.2, 2.5, 0.05, '×'), num('density', 'Density', 0, 1, 0.05, ''), num('soft', 'Soft edge', 0, by === 'dir' ? 60 : 3, by === 'dir' ? 1 : 0.1, by === 'dir' ? '°' : ' m'),
      S.edit < 0 ? el('button', { type: 'button', class: 'sh-add', text: 'Add adjustment', onclick: addRule }) : el('button', { type: 'button', text: 'Done editing', onclick: () => ((S.edit = -1), (S.sel = null), draw()) })
     ])
-  : el('p', { class: 'sh-hint', text: by === 'height' ? 'Drag along the trunk to select a height band, or type the range.' : 'Drag around the compass to select a direction, or type the range.' });
+  : el('p', { class: 'sh-hint', text: by === 'height' ? 'Drag along the trunk to select a height band (type 1.1, Tab, 2.2 while dragging), or type the range.' : 'Drag around the compass to select a direction, or type the range.' });
  return el('div', { class: 'sh-body' }, [seg, pick, bar]);
 }
 function rangeInputs(unit, st) {
@@ -264,15 +269,37 @@ function rangeInputs(unit, st) {
  const inp = i => el('input', { type: 'number', step: st, value: v[i], onchange: e => { S.sel = [...(S.sel || [0, 0])]; S.sel[i] = +e.target.value; S.by === 'dir' && (S.sel[i] = wrap(S.sel[i])); liveEdit(true); draw(); } });
  return el('div', { class: 'sh-rng' }, [el('label', {}, ['From ', inp(0), ` ${unit}`]), el('label', {}, ['To ', inp(1), ` ${unit}`])]);
 }
-function marquee(sv, cb2) {
+/* drag a range; while dragging, type the exact values (Blender): 1.1, Tab, 2.2, Enter (Esc drops the typing) */
+function marquee(sv, cb2, typed) {
  sv.addEventListener('pointerdown', e => {
   if (e.target.classList.contains('sh-h')) return;
-  const a = svgPt(sv, e);
+  const a = svgPt(sv, e), T = { i: 0, b: ['', ''] }, tx = el('svg:text', { x: 4, y: 12, fill: '#fff', 'font-size': 10 });
   sv.setPointerCapture(e.pointerId);
-  const mv = ev => cb2(a, svgPt(sv, ev), false), up = ev => { sv.removeEventListener('pointermove', mv); sv.removeEventListener('pointerup', up); cb2(a, svgPt(sv, ev), true); };
+  S.typing = true;
+  const vals = () => T.b.map((v, i) => (v === '' || v === '-' ? null : +v)), on = () => T.b.some(v => v !== '');
+  const kd = ev => {
+   if (!A) return removeEventListener('keydown', kd, true); /* Shape mode closed mid-drag */
+   const k = ev.key;
+   if (/^[0-9.\-]$/.test(k)) T.b[T.i] += k;
+   else if (k === 'Backspace') T.b[T.i] = T.b[T.i].slice(0, -1);
+   else if (k === 'Tab') T.i = 1 - T.i;
+   else if (k === 'Escape') T.b = ['', ''];
+   else if (k === 'Enter') return ev.preventDefault(), ev.stopImmediatePropagation(), end(null, true);
+   else return;
+   ev.preventDefault(); ev.stopImmediatePropagation(); /* main.js keys share window (Tab = focus a tree) */
+   tx.textContent = on() ? T.b.map((v, i) => (i === T.i ? `[${v || '…'}]` : v || '…')).join(' – ') : '';
+   on() ? typed(vals(), false) : null;
+  };
+  const mv = ev => !on() && cb2(a, svgPt(sv, ev), false),
+   end = (ev, fin) => { S.typing = false; sv.removeEventListener('pointermove', mv); sv.removeEventListener('pointerup', up); removeEventListener('keydown', kd, true); tx.remove(); on() ? typed(vals(), fin) : ev && cb2(a, svgPt(sv, ev), fin); },
+   up = ev => end(ev, true);
+  sv.append(tx);
+  addEventListener('keydown', kd, true);
   sv.addEventListener('pointermove', mv); sv.addEventListener('pointerup', up);
  });
 }
+/* typed values: a missing one keeps the current end */
+const typedSel = (v, fin, show, f) => { const c = S.sel || [0, 0]; S.sel = f([v[0] ?? c[0], v[1] ?? c[1]]); fin ? draw() : (show(), selBand()); };
 /* the selection as a rule in the tree's own units */
 const toRule = () => {
  const [a, b] = S.sel, fx = S.fx;
@@ -342,6 +369,19 @@ function scene3d() {
  if (sun != null) segs([[bx + Math.sin(sun * D2R) * rr, by + 0.05, bz - Math.cos(sun * D2R) * rr], [bx + Math.sin(sun * D2R) * (rr + 1.5), by + 0.05, bz - Math.cos(sun * D2R) * (rr + 1.5)]], '#ffd54f', 1);
  ghost();
  selBand();
+}
+/* the sibling ghosts (main.js siblings(): 3 other shapes as pale limbs), regrown at most once per frame */
+function sibs() {
+ if (!A || S.sbr) return;
+ S.sbr = requestAnimationFrame(() => {
+  S.sbr = 0;
+  if (!A) return;
+  const old = S.g.getObjectByName('sibs');
+  old && (S.g.remove(old), old.traverse(o => (o.geometry?.dispose(), o.material?.dispose?.())));
+  const g = S.sib && A.siblings?.();
+  g && ((g.name = 'sibs'), S.g.add(g));
+  A.redraw?.();
+ });
 }
 /* the crown as a green wire: rings up the crown, the profile x the view from above */
 function ghost() {

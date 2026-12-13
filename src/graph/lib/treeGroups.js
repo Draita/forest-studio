@@ -183,11 +183,37 @@ export function growGroup(p, seed, hh = 0) {
  ev.g = g;
  const r = ev.evaluate({ seed: g.seed });
  const out = r.out.get('out');
- /* keep the cache to this run's entries only (a forest of shapes would otherwise fill it) */
- const live = new Set(r.keys.values());
- for (const [k, e] of ev.cache) if (!live.has(k)) (ev.cache.delete(k), (ev.bytes -= e.bytes));
+ /* keep the cache to the last 32 runs (a layer's 16 shapes and the next regrow of them: an edit reruns only from the edited node down; a forest of shapes would otherwise fill it) */
+ (ev.runs ??= []).push(new Set(r.keys.values()));
+ if (ev.runs.length > 32) {
+  ev.runs.shift();
+  const live = new Set(ev.runs.flatMap(x => [...x]));
+  for (const [k, e] of ev.cache) if (!live.has(k)) (ev.cache.delete(k), (ev.bytes -= e.bytes));
+ }
  if (Object.keys(r.errors).length) console.warn('tree group', r.errors);
  return out ? out.geometry : null;
+}
+
+/* the wood alone of one variant (trunk, limbs, bark tubes: no needles, leaves, snow cover or cones), for the live preview while a tree setting is dragged.
+ * Its own evaluator keeps the last run's cache, so only the nodes from the dragged one down rerun. */
+export function growLimbs(p, seed, hh = 0) {
+ const kind = kindOf(p);
+ if (!kind) return null;
+ const g = treeGraph(kind, p, seed, hh);
+ const bk = g.nodes.find(n => n.type === 'tree.bark');
+ if (!bk) return null;
+ /* a preview: coarser tubes, and the wind-only stiffness pass skipped (bark reads its curves from the node before it) */
+ Object.assign(bk.params, { sidesTrunk: 10, sidesThick: 4, sidesMid: 3, sidesThin: 3, trunkStep: 0.5 });
+ const st = g.nodes.find(n => n.type === 'tree.stiffness')?.id,
+  src = st && g.links.find(l => l.to[0] === st && l.to[1] === 'curves');
+ if (src) g.links = g.links.map(l => (l.from[0] === st && l.to[0] === bk.id ? { ...l, from: src.from } : l));
+ const key = 'limbs:' + kind + JSON.stringify(p.parts || '');
+ const ev = evs.get(key) || evs.set(key, new Evaluator(g, { reg: registry })).get(key);
+ ev.g = g;
+ const r = ev.evaluate({ seed: g.seed, targets: [bk.id] });
+ const live = new Set(r.keys.values());
+ for (const [k, e] of ev.cache) if (!live.has(k)) (ev.cache.delete(k), (ev.bytes -= e.bytes));
+ return r.out.get(bk.id)?.geometry ?? null;
 }
 
 export function editTree(p, local, key, value) {

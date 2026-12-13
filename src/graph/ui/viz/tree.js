@@ -23,6 +23,17 @@ function limb(x, y, a, len, sag, curl, side = 1, N = 12) {
 /* a limb following a bend curve (y 0.5 = level, rise = (y-0.5)*2 limb lengths) */
 const bendLimb = (x, y, len, bend, side, N = 14) => Array.from({ length: N + 1 }, (_, k) => [x + side * len * k / N, y - (curveAt(bend, k / N) - 0.5) * 2 * len]);
 
+/* drag in the sketch: trunk top = height; silhouette = the crown base or top line nearest the press; branchLevel = up / down tilts the
+   lower limbs (press low) or the top ones (press high), down = droop */
+export const drag = {
+ 'tree.trunk': (p, x, y, x0, y0) => ({ height: +cl(n(p.height, 16) * (G - y) / Math.max(4, G - y0), 0.5, 60).toFixed(2) }),
+ 'tree.silhouette': (p, x, y, x0, y0) => {
+  const b = n(p.crownBase, 0.3), t = n(p.crownTop, 0.97), v = cl((G - y) / 64, 0, 1);
+  return Math.abs(G - 64 * b - y0) < Math.abs(G - 64 * t - y0) ? { crownBase: +cl(v, 0, t - 0.05).toFixed(3) } : { crownTop: +cl(v, b + 0.05, 1).toFixed(3) };
+ },
+ 'tree.branchLevel': (p, x, y, x0, y0) => (y0 > G - 37 ? { angle: Math.round(cl(n(p.angle, 95) + (y - y0) * 1.2, 5, 170)) } : { angleTop: Math.round(cl(n(p.angleTop, 55) + (y - y0) * 1.2, 5, 170)) })
+};
+
 export default {
  'tree.trunk': p => {
   const h = cl(n(p.height, 16), 0.5, 60), s = 60 / Math.max(h, 20), hh = h * s, lean = n(p.lean, 0) * hh * 0.4, cx = 100;
