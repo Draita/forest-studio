@@ -101,6 +101,7 @@ import { groundEnv, plantEnv } from './features/groundEnv.js';
 import { lifeFloorPlaced } from './features/floor.js';
 import { trackMesh } from './features/tracks.js';
 import { frostPlaced } from './features/frost.js';
+import { shapeMode } from './ui/shapeEdit.js';
 import { kindOf, editTree, swapPart, groupParts, SLOTS, SPECIES_LIST as GROUPS_LIST } from './graph/lib/treeGroups.js';
 import { isConifer, isBroadleaf, SPECIES as TREE_SP, speciesOf } from './graph/lib/species.js';
 import { registry as nodeReg } from './graph/core/registry.js';
@@ -1133,7 +1134,7 @@ const builders = {
     /* spin within +-25 deg of the layer's world frame: the baked windward snow and north-side moss stay put; stand-edge trees lean out toward the open side */ j =
      f ? f.slice(7, 10) : [0.9 + r() * 0.2, 0.85 + r() * 0.3, 0.9 + r() * 0.2],
     bb = G[s].b.boundingBox;
-   W.push([wx, wz, sc * Math.max(bb.max.x, -bb.min.x, bb.max.z, -bb.min.z), sc * bb.max.y]);
+   W.push([wx, wz, sc * Math.max(bb.max.x, -bb.min.x, bb.max.z, -bb.min.z), sc * bb.max.y, sc * j[1]]); /* [4]: world m per tree metre (Shape mode) */
    T.push(
     [v.x, v.z, k, ro, la, lt]
      .map((x, n) => +x.toFixed(n < 2 ? 3 : 5))
@@ -2958,6 +2959,55 @@ function showAll() {
  crumbUp();
  commit();
 }
+/* Shape mode on the focused tree (ui/shapeEdit.js): edits the crown silhouette and the level-1 branches of the layer's species group */
+function shapeEnter() {
+ const o = sel,
+  i = selT;
+ if (o?.userData.kind !== 'trees' || i < 0 || !o.userData.W?.[i]) return;
+ const nodes = () => groupParts(kindOf(o.userData.p), o.userData.p).nodes,
+  N0 = nodes(),
+  sil = N0.find(n => n.type === 'tree.silhouette')?.id,
+  br = N0.find(n => n.type === 'tree.branchLevel' && (n.params.level ?? 1) === 1)?.id;
+ if (!sil || !br) return hint('This tree has no crown to shape');
+ const w = o.userData.W[i],
+  t = trec(o, i);
+ shapeMode.enter({
+  THREE,
+  parent: overlay,
+  dom: $('frame'),
+  name: `${o.userData.p.preset ?? o.name} · tree ${i + 1}`,
+  N: o.userData.W.length,
+  base: [w[0], H(w[0], w[1]), w[1]],
+  h: w[3],
+  r: w[2],
+  sY: w[4] || 1,
+  turn: (t?.[3] ?? 0) + o.rotation.y,
+  sun: () => (((180 - (S.sun?.azim ?? 0)) % 360) + 360) % 360,
+  sil,
+  br,
+  get: (id, k) => nodes().find(n => n.id === id)?.params[k],
+  set: (id, k, v, fin) => {
+   editTree(o.userData.p, id, k, v);
+   if (!fin) return liveB(o);
+   build(o);
+   syncPx(o);
+   commit();
+  },
+  unique: () => (makeUnique(), shapeEnter(), null),
+  view: v => {
+   /* Side / Top aim the 3D camera at this tree (the 2D map top view has no tree to draw on) */
+   setView('3d');
+   if (v === 'free') return;
+   const c = new THREE.Vector3(w[0], H(w[0], w[1]) + w[3] * 0.5, w[1]);
+   ctlE.target.copy(c);
+   ecam.position.copy(c).add(v === 'top' ? new THREE.Vector3(0, 1, 0.01) : new THREE.Vector3(0, 0, 1));
+   frameTo(c, Math.max(w[3] * 0.6, w[2], 1)); /* keeps that direction, frames the tree and wakes the render */
+  },
+  redraw: () => (wake = performance.now()),
+  exit: () => hint('Shape mode closed · Ctrl+Tab opens it again')
+ });
+ hint('Shape mode · 1 Crown · 2 Branch curve · 3 Select branches · Esc leaves');
+}
 function makeUnique() {
  const o = sel,
   i = selT;
@@ -2970,6 +3020,7 @@ function makeUnique() {
  commit();
 }
 export function select(o) {
+ shapeMode.on && shapeMode.exit(true);
  const was = selT >= 0;
  if (o !== sel) isoL = false; /* the layer isolate ends with the layer */
  ms.clear();
@@ -3202,6 +3253,7 @@ function treePanel() {
  objGui.$children.append(
   mk('div', { className: 'trow' }, [lab, btn('◀', 'Previous shape', () => step(-1)), btn('▶', 'Next shape', () => step(1)), btn('New random shape', 'Pick another random shape for this tree', () => step(0, true))]),
   mk('div', { className: 'acts' }, [
+   btn('Shape…', 'Shape mode: draw the crown, the branch curve and adjust branches by height or direction  (Ctrl+Tab)', shapeEnter),
    btn('Make unique', N < 2 ? 'This is the only tree in the layer' : 'Give this tree its own layer and settings (it stays listed under this layer)', makeUnique, N < 2),
    btn('Split into own layer', 'Cut this tree out into its own layer  (Ctrl+Shift+J)', () => detachTree(o, selT), N < 2),
    btn('Delete', 'Delete this tree  (Del)', () => delTree(o, selT))
@@ -4109,16 +4161,22 @@ if (window.fs)
   LQLOD,
   setView: v => setView(v),
   layout: () => layout(),
-  pass: () => ((wake = performance.now()), pass(pcam)),
+  pass: () => ((wake = performance.now()), devPass()),
   ptScene: () => ptScene(),
   grab: () => new Promise(r => (wantCap = c => c.toBlob(r, 'image/png'))),
   snapNow: () => new Promise(r => compose(canvas, true).toBlob(r, 'image/png')),
   edSnap: () =>
    new Promise(r => {
     wantCap = c => c.toBlob(r, 'image/png');
-    pass(pcam);
+    devPass();
    })
  });
+/* one frame of the camera pane as the loop draws it (the Live pipeline while Live is on), for the headless audit tools: a hidden page gets no requestAnimationFrame */
+function devPass() {
+ const q = PR.find(x => x.cam === pcam) ?? PR[0];
+ fitCam(q);
+ return pass(pcam, q.r, false, lq);
+}
 // ---------- io ----------
 export async function saveFile(name, blob) {
  const d = window.claude?.use ? await window.claude.use('downloads').catch(() => null) : null;
@@ -4461,6 +4519,7 @@ fetch(AS + 'manifest.json', { cache: 'no-cache' })
 addEventListener('keydown', e => {
  if (GW?.hot()) return; /* the node graph panel owns its keys (Delete, G, R, S, V, P ...) */
  if (e.target.isContentEditable || e.target.closest?.('input,select,textarea,[contenteditable],dialog[open]')) return;
+ if (shapeMode.on && shapeMode.key(e)) return e.preventDefault();
  const k = e.key.toLowerCase(),
   ctl = e.ctrlKey || e.metaKey,
   rp = e.repeat;
@@ -4471,6 +4530,7 @@ addEventListener('keydown', e => {
  if (k === 'tab' && !e.altKey) {
   e.preventDefault();
   if (rp) return;
+  if (ctl && !e.shiftKey && mode === 'edit' && !tool && selT >= 0) return shapeEnter(); /* Ctrl+Tab on a focused tree: Shape mode (Blender's mode switch) */
   return ctl || e.shiftKey || mode !== 'edit' || tool ? togglePanels() : tabFocus(); // Tab focuses a tree / steps back to its layer; Ctrl+Tab or Shift+Tab hides the panels (Photoshop); F cycles the screen modes (F with a selection frames it, Shift F always cycles)
  }
  if (k === 'f' && !ctl && !e.altKey && !rp && (e.shiftKey || !sel || sel === pcam || mode !== 'edit')) return cycleScreen();
