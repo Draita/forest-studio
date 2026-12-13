@@ -3764,7 +3764,14 @@ export function objPanel() {
   const rest = MAIN && objGui.controllers.filter(c => !MAIN.includes(c._name));
   if (rest?.length > 2) {
    const more = objGui.addFolder('More…').close();
-   rest.forEach(c => c.reparent(more));
+   /* lil-gui 0.21 has no reparent: detach the controller and attach it to the folder the way its constructor does */
+   rest.forEach(c => {
+    for (const k of ['children', 'controllers']) c.parent[k].splice(c.parent[k].indexOf(c), 1);
+    c.parent = more;
+    more.children.push(c);
+    more.controllers.push(c);
+    more.$children.appendChild(c.domElement);
+   });
   }
  }
  if (isBL(sel) && sel.userData.p.pts)
