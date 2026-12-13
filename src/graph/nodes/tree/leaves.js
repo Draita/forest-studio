@@ -7,6 +7,8 @@ import { T } from '../../core/types.js';
 import { toList, newGeo, geoOut, atT, jit } from '../../lib/curves.js';
 import { add3, nrm3, cross3, rot3, perp3 } from '../../../lib/util.js';
 
+const QUAD = [[-0.5, 0], [0.5, 0], [-0.5, 1], [0.5, 1]];
+
 export default defineNode({
  id: 'tree.leaves',
  title: 'Leaves',
@@ -47,13 +49,14 @@ export default defineNode({
     const base = add3(a.p, a.d, -sz * 0.1);
     const g = G.P.length / 3;
     const vm = Math.floor(r() * 4) / 4;
-    [[-0.5, 0], [0.5, 0], [-0.5, 1], [0.5, 1]].forEach(([x, y]) => {
-     G.P.push(...add3(add3(base, s, x * sz), up, y * sz - sz * 0.1));
-     G.NR.push(...out);
+    for (const [x, y] of QUAD) {
+     const fs = x * sz, fu = y * sz - sz * 0.1; /* base + s fs + up fu, in add3's order */
+     G.P.push(base[0] + s[0] * fs + up[0] * fu, base[1] + s[1] * fs + up[1] * fu, base[2] + s[2] * fs + up[2] * fu);
+     G.NR.push(out[0], out[1], out[2]);
      G.UV.push((x + 0.5) / 4 + vm, y);
      G.C.push(c);
      G.T.push(t);
-    });
+    }
     G.I.push(g, g + 1, g + 3, g, g + 3, g + 2);
     made++;
    }

@@ -418,6 +418,7 @@ export function pipeRadii(list, o) {
  * tube(b, sides, rings) writes vertices into the builder G { P:[], NR:[], UV:[], I:[], C:[] (curve index), T:[] (t along 0..1) }.
  * Parallel-transport frame, v along the branch is metric (bark texels stay square), closed with a cone cap at the tip.
  */
+const RING = []; /* cos, sin of a ring's corners per side count */
 export function tube(G, b, ci, sides, cap) {
  const P = b.pts;
  const n = P.length - 1;
@@ -427,6 +428,7 @@ export function tube(G, b, ci, sides, cap) {
  const L = S[n] || 1e-6;
  let N;
  const s = sides;
+ const cs = RING[s] ??= Float64Array.from({ length: 2 * s + 2 }, (_, k) => (k & 1 ? Math.sin : Math.cos)((6.283185 * (k >> 1)) / s));
  let vv = 0;
  for (let k = 0; k <= n; k++) {
   const T = tangentAt(P, k);
@@ -435,9 +437,7 @@ export function tube(G, b, ci, sides, cap) {
   const r = Math.max(b.rr[k] || 0, 1e-4);
   if (k) vv += (S[k] - S[k - 1]) / (6.283 * r);
   for (let i = 0; i <= s; i++) {
-   const a = (6.283185 * i) / s;
-   const c = Math.cos(a);
-   const sn = Math.sin(a);
+   const c = cs[2 * i], sn = cs[2 * i + 1];
    G.P.push(P[k][0] + (N[0] * c + Bn[0] * sn) * r, P[k][1] + (N[1] * c + Bn[1] * sn) * r, P[k][2] + (N[2] * c + Bn[2] * sn) * r);
    G.NR.push(N[0] * c + Bn[0] * sn, N[1] * c + Bn[1] * sn, N[2] * c + Bn[2] * sn);
    G.UV.push(i / s, vv);
@@ -479,6 +479,7 @@ export const newGeo = () => ({ P: [], NR: [], UV: [], I: [], C: [], T: [], A: []
 /* ---------- cards ---------- */
 /* conifer spray card: 6 vertices (base L C R, tip L C R), 4 triangles, V-folded and arched (growConifer card) */
 export const CARD_I = [0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4];
+const CARD_V = [[-0.5, 0], [0, 0], [0.5, 0], [-0.5, 1], [0, 1], [0.5, 1]];
 export function sprayCard(G, rng, ci, t, p, d, len, wid, roll, out) {
  const base = add3(p, d, -len * 0.06);
  let s = rot3(Math.abs(d[1]) < 0.95 ? nrm3(cross3(d, Y)) : perp3(d), d, roll);
@@ -490,17 +491,18 @@ export function sprayCard(G, rng, ci, t, p, d, len, wid, roll, out) {
  const g = G.P.length / 3;
  const vm = Math.floor(rng() * 4) / 4;
  const sd = rng() < 0.5 ? 1 : -1;
- [[-0.5, 0], [0, 0], [0.5, 0], [-0.5, 1], [0, 1], [0.5, 1]].forEach(([x, y]) => {
-  const q = add3(add3(add3(add3(base, s, x * wid), d, y * len), nc, x ? 0 : y * wid * 0.12), Y, -y * len * 0.08);
-  G.P.push(...q);
-  /* normal: card normal blended with the crown-outward direction (soft volume shading) */
-  const nn = nrm3(add3(nc.map(v => v * 0.45), out, 0.55));
-  G.NR.push(...nn);
+ /* normal: card normal blended with the crown-outward direction (soft volume shading), the same for all 6 vertices */
+ const nn = nrm3(add3([nc[0] * 0.45, nc[1] * 0.45, nc[2] * 0.45], out, 0.55));
+ for (const [x, y] of CARD_V) {
+  /* base + s x wid + d y len + nc (fold) + Y (arch), written out in add3's order */
+  const fs = x * wid, fd = y * len, fn = x ? 0 : y * wid * 0.12, fy = -y * len * 0.08;
+  G.P.push(base[0] + s[0] * fs + d[0] * fd + nc[0] * fn + Y[0] * fy, base[1] + s[1] * fs + d[1] * fd + nc[1] * fn + Y[1] * fy, base[2] + s[2] * fs + d[2] * fd + nc[2] * fn + Y[2] * fy);
+  G.NR.push(nn[0], nn[1], nn[2]);
   G.UV.push((sd * x + 0.5) / 4 + vm, y);
   G.C.push(ci);
   G.T.push(t);
- });
- G.I.push(...CARD_I.map(i => g + i));
+ }
+ for (const i of CARD_I) G.I.push(g + i);
 }
 
 /* ---------- editing a list ---------- */

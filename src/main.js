@@ -103,7 +103,7 @@ import { lifeFloorPlaced } from './features/floor.js';
 import { trackMesh } from './features/tracks.js';
 import { frostPlaced } from './features/frost.js';
 import { shapeMode } from './ui/shapeEdit.js';
-import { kindOf, editTree, growLimbs, swapPart, groupParts, SLOTS, SPECIES_LIST as GROUPS_LIST } from './graph/lib/treeGroups.js';
+import { kindOf, editTree, growLimbs, growNode, swapPart, groupParts, SLOTS, SPECIES_LIST as GROUPS_LIST } from './graph/lib/treeGroups.js';
 import { isConifer, isBroadleaf, SPECIES as TREE_SP, speciesOf } from './graph/lib/species.js';
 import { registry as nodeReg } from './graph/core/registry.js';
 import { groupVariant } from './graph/sinks/groupGeo.js';
@@ -2771,7 +2771,7 @@ $('frame').addEventListener('pointerup', e => {
  if (e.shiftKey && o && mode === 'edit') return toggleMulti(o); // Shift-click adds or removes a layer in the selection
  if (o?.userData.kind === 'trees' && (e.ctrlKey || e.metaKey || (sel === o && selT >= 0))) return selectTree(o, nearT(o, h.point)); // Ctrl-click (Photoshop auto-select) or a click while inside the layer picks one tree
  o ??= hit(flyL.children)?.object.userData.path;
- !o && selT >= 0 ? select(sel) : select(o || null);
+ select(o || null); /* empty space deselects all, focused tree included (Esc or Tab steps back to the layer) */
 });
 $('frame').addEventListener('dblclick', e => {
  if (mode !== 'edit' || tool || !pick(e)) return;
@@ -3144,9 +3144,10 @@ function selectTree(o, i, fr) {
 }
 /* live preview while a tree setting is dragged (Shape mode, node cards): one shape is regrown from the dragged node down and drawn at every
  * tree of the layer (each scaled to its own height); build() on release puts the real trees back. A wood node (trunk .. bark) regrows the
- * wood alone (~10 ms: no needles, leaves, snow cover or cones), a foliage node the whole shape (~100 ms). The full regrow of every
- * shape takes 0.5-2.5 s (tools/graph/edit-bench.mjs). */
+ * wood alone (~10 ms: no needles, leaves, snow cover or cones). A foliage node (FOL) grows the whole shape on the first step of a drag, then
+ * reruns only that node and swaps its one mesh (needles ~40 ms, leaves ~15). The full regrow of every shape takes 0.5-2.5 s (tools/graph/edit-bench.mjs). */
 const WOOD = new Set(['tree.trunk', 'tree.silhouette', 'tree.branchLevel', 'curve.pipeRadius', 'tree.snowLoad', 'tree.stiffness', 'tree.bark']),
+ FOL = { 'tree.needles': 'l', 'tree.leaves': 'l', 'tree.snowCover': 's', 'tree.cones': 'co' },
  pvQ = new Map();
 let pvRaf = 0;
 const liveT = (o, id) => {
@@ -3164,7 +3165,7 @@ function pvEnd(o) {
  o.remove(g);
  g.children.forEach(m => m.geometry.dispose());
  o.children.forEach(c => (c.visible = true));
- o.userData.pv = null;
+ o.userData.pv = o.userData.pvC = null;
 }
 /* the limbs of one shape as a mesh geometry (graph/lib/treeGroups.js growLimbs: no foliage, coarse tubes) */
 function limbGeo(p, seed, hh) {
@@ -3185,15 +3186,33 @@ function treePreview(o, id) {
   type = groupParts(kindOf(p), p).nodes.find(n => n.id === id)?.type,
   s0 = o === sel && SH[selT] < V ? SH[selT] : 0,
   seed = p.seed + s0 * 17,
-  parts = [];
+  parts = [],
+  host = { needleTex, frostTex, twigTex },
+  C = o.userData.pvC;
+ /* a foliage node dragged again on the same shape: rerun that node alone and swap its mesh's geometry */
+ if (FOL[type] && C?.id === id && C.seed === seed && o.userData.pv) {
+  const k = FOL[type],
+   raw = growNode(p, seed, hh, id),
+   v = raw && groupVariant(p, seed, hh, bc, host, { geo: raw, top: C.top });
+  const im = C.ims[k],
+   g = v?.[k];
+  v && ['b', 'l', 's', 'co'].forEach(q => q !== k && v[q]?.dispose());
+  if (!im || !g?.attributes.position.count) return g?.dispose();
+  im.geometry.dispose();
+  im.geometry = g;
+  dirty('scene');
+  wake = performance.now();
+  return;
+ }
+ const ims = {};
  if (WOOD.has(type)) {
   const g = limbGeo(p, seed, hh);
   if (!g) return;
   parts.push([g, mats.b]);
  } else {
-  const v = groupVariant(p, seed, hh, bc, { needleTex, frostTex, twigTex });
+  const v = groupVariant(p, seed, hh, bc, host);
   if (!v) return;
-  for (const k of ['b', 'l', 't', 'co', 's']) v[k]?.attributes.position.count && mats[k] && parts.push([v[k], mats[k]]);
+  for (const k of ['b', 'l', 't', 'co', 's']) v[k]?.attributes.position.count && mats[k] && parts.push([v[k], mats[k], k]);
   ['d'].forEach(k => v[k]?.dispose());
   for (const k of ['l', 't', 'co', 's']) v[k] && !mats[k] && v[k].dispose();
  }
@@ -3204,8 +3223,8 @@ function treePreview(o, id) {
  M.forEach((ms, s) => s < V && ms.forEach(m => L.push(m.clone().multiply(k.makeScale(Y[s] / y, Y[s] / y, Y[s] / y)))));
  pvEnd(o);
  const grp = new THREE.Group();
- for (const [g, mat] of parts) {
-  const im = new THREE.InstancedMesh(g, mat, L.length);
+ for (const [g, mat, k] of parts) {
+  const im = (ims[k] = new THREE.InstancedMesh(g, mat, L.length));
   L.forEach((m, i) => im.setMatrixAt(i, m));
   im.castShadow = im.receiveShadow = true;
   im.frustumCulled = false;
@@ -3213,6 +3232,7 @@ function treePreview(o, id) {
  }
  o.children.forEach(c => (c.visible = false));
  o.userData.pv = grp;
+ o.userData.pvC = FOL[type] ? { id, seed, top: Math.max(1, parts[0][0].boundingBox?.max.y || 1), ims } : null;
  o.add(grp);
  dirty('scene');
  wake = performance.now();

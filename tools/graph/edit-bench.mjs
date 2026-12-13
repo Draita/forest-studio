@@ -38,3 +38,15 @@ groupVariant(p, p.seed, 0, null, host);
 const t2 = tick();
 for (let k = 0; k < 5; k++) groupVariant(p, p.seed, 0, null, host);
 console.log(`groupVariant (graph cached): ${((tick() - t2) / 5).toFixed(1)} ms per shape`);
+/* the live preview of a foliage edit after its first step: that node alone (TG.growNode) and its one mesh (groupVariant on the node's own geometry) */
+for (const f of nodes.filter(n => ['tree.needles', 'tree.leaves', 'tree.snowCover', 'tree.cones'].includes(n.type))) {
+ const k0 = Object.keys(f.params).find(k => typeof f.params[k] === 'number' && !['level', 'max'].includes(k));
+ if (!k0) continue;
+ TG.growNode(p, p.seed, 0, f.id); /* the first step grows the shape (the wood edits above changed it) */
+ const t3 = tick();
+ for (let k = 0; k < 10; k++) {
+  TG.editTree(p, f.id, k0, f.params[k0] * (1 + 0.01 * (k + 1)));
+  groupVariant(p, p.seed, 0, null, host, { geo: TG.growNode(p, p.seed, 0, f.id), top: 10 });
+ }
+ console.log(`live preview of a ${f.type} edit (${k0}, per drag step): ${((tick() - t3) / 10).toFixed(1)} ms`);
+}

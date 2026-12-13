@@ -19,8 +19,9 @@ const sst = (a, b, x) => {
 const hs = q => (Math.imul(q + 1, 2654435761) >>> 0) / 4294967296;
 const cardCols = { 6: [0, 0, 0, 1, 1, 1], 4: [0, 0, 1, 1] };
 
-export function groupVariant(p, seed, hh, bc, host) {
- const geo = growGroup(p, seed, hh);
+/* o = { geo, top }: shade one node's own geometry (growNode) instead of the merged tree, with the tree's top (the live preview of a foliage edit) */
+export function groupVariant(p, seed, hh, bc, host, o = {}) {
+ const geo = o.geo ?? growGroup(p, seed, hh);
  if (!geo) return null;
  const snow = p.snow ?? 0.5;
  const con = foliageOf(p) === 'needle';
@@ -36,16 +37,19 @@ export function groupVariant(p, seed, hh, bc, host) {
  const idx = [[], [], [], []];
  const PART = [0, 1, 1, 2, 3];
  for (let k = 0; k < geo.index.length; k += 3) idx[PART[part[geo.index[k]] | 0] ?? 1].push(geo.index[k], geo.index[k + 1], geo.index[k + 2]);
- let top = 1;
- for (let i = 0; i < n; i++) if (part[i] === 0) top = Math.max(top, geo.position[3 * i + 1]);
+ let top = o.top ?? 1;
+ if (!o.top) for (let i = 0; i < n; i++) if (part[i] === 0) top = Math.max(top, geo.position[3 * i + 1]);
  /* each part gets its own compact vertex set (the LOD, the far stand-in and the bounds read every vertex of a geometry) */
  idx.forEach((I, q) => {
   const map = new Int32Array(n).fill(-1);
   let m = 0;
   for (const v of I) if (map[v] < 0) map[v] = m++;
+  /* inv: the source vertex of each new one, so a copy walks this part's vertices only (not the whole tree's per attribute) */
+  const inv = new Int32Array(m);
+  for (let v = 0; v < n; v++) if (map[v] >= 0) inv[map[v]] = v;
   const take = (src, k) => {
    const a = new Float32Array(m * k);
-   for (let v = 0; v < n; v++) if (map[v] >= 0) a.set(src.subarray(v * k, v * k + k), map[v] * k);
+   for (let j = 0; j < m; j++) for (let e = 0, o = inv[j] * k; e < k; e++) a[j * k + e] = src[o + e];
    return new THREE.BufferAttribute(a, k);
   };
   const g = new THREE.BufferGeometry();
@@ -54,13 +58,18 @@ export function groupVariant(p, seed, hh, bc, host) {
   g.setAttribute('uv', take(geo.uv, 2));
   g.setAttribute('color', take(col, 3));
   /* the Tree Output wind attributes ride along for sinks/windsway.js bakeTreeWind (lib/windbake.js bakeAttrs) */
-  if (q === 0) g.userData.nodeWind = { pivot: take(geo.attrs.pivot, 3).array, level: take(geo.attrs.level, 1).array, stiffness: take(geo.attrs.stiffness, 1).array, phase: take(geo.attrs.phase, 1).array, curve: take(geo.attrs.curve, 1).array };
-  if (m) g.setIndex(new THREE.BufferAttribute(Uint32Array.from(I, v => map[v]), 1));
-  if (m && q === 0) {
+  if (q === 0 && geo.attrs.pivot) g.userData.nodeWind = { pivot: take(geo.attrs.pivot, 3).array, level: take(geo.attrs.level, 1).array, stiffness: take(geo.attrs.stiffness, 1).array, phase: take(geo.attrs.phase, 1).array, curve: take(geo.attrs.curve, 1).array };
+  if (m) {
+   const ix = new Uint32Array(I.length);
+   for (let k = 0; k < I.length; k++) ix[k] = map[I[k]];
+   g.setIndex(new THREE.BufferAttribute(ix, 1));
+  }
+  if (m && q === 0 && geo.attrs.level) {
    /* woodLOD: branch level + a per-tube hash in [0, 1) per vertex */
    const lv = take(geo.attrs.level, 1).array;
    const cu = take(geo.attrs.curve, 1).array;
-   g.userData.wl = Float32Array.from(lv, (l, i) => Math.min(9, Math.round(l)) + hs(cu[i] | 0) * 0.999);
+   const wl = (g.userData.wl = new Float32Array(lv.length));
+   for (let i = 0; i < lv.length; i++) wl[i] = Math.min(9, Math.round(lv[i])) + hs(cu[i] | 0) * 0.999;
   }
   if (m && q === 1) g.userData.nodeWind = { curve: take(geo.attrs.curve, 1).array }; /* the cards' own curve: windsway.js bakeCards hangs each card on that curve's wood */
   if (m && q === 1) shadeCards(g, con ? 6 : 4, con, snow, top, SPECIES[speciesOf(p.preset)]?.tint);
@@ -79,8 +88,8 @@ export function groupVariant(p, seed, hh, bc, host) {
   g.computeBoundingSphere();
   out[q] = m ? g : null;
  });
- if (!out[0]) return null;
- if (out[1]) woodCards.set(out[0], out[1]); /* gen/lod.js woodLOD keeps the wood its cards hang on */
+ if (!out[0] && !o.geo) return null;
+ if (out[1] && out[0] && !o.geo) woodCards.set(out[0], out[1]); /* gen/lod.js woodLOD keeps the wood its cards hang on */
  const map = con ? (host.frostTex ?? host.needleTex)() : (host.twigTex(SPECIES[speciesOf(p.preset)]?.twig ?? p.preset.split(' ')[0], false)?.map ?? null);
  return { b: out[0], l: out[1] || new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3)), s: out[2] || undefined, co: out[3] || undefined, map, grp: true };
 }
@@ -89,22 +98,26 @@ export function groupVariant(p, seed, hh, bc, host) {
    (frostTex: UV x halved, +.5 dusted), the share by the layer's snow. Card q = vertices q * Q .. q * Q + Q - 1 (a card's vertices are consecutive) */
 /* tint: the species' "tint" (gen/trees.js TWIG tints of the broadleaf shoot sprays: cool greys darker than the fog, the crown reads as a haze, not a white smear) */
 function shadeCards(g, Q, con, snow, top, tint = [0.74, 0.76, 0.86]) {
- const P = g.attributes.position;
- const U = g.attributes.uv;
- const C = g.attributes.color;
+ /* raw arrays (getX / setXYZ per vertex was most of a preview step): same values as the attribute accessors */
+ const P = g.attributes.position.array;
+ const U = g.attributes.uv.array;
+ const C = g.attributes.color.array;
+ const NY = g.attributes.normal.array;
+ const cnt = g.attributes.position.count;
  const tip = cardCols[Q];
  /* crown radius per height band: the outermost card of the band */
  const NB = 12;
  const rad = new Float32Array(NB).fill(0.2);
  const band = y => Math.min(NB - 1, Math.max(0, Math.floor((y / top) * NB)));
- for (let i = 0; i < P.count; i++) rad[band(P.getY(i))] = Math.max(rad[band(P.getY(i))], Math.hypot(P.getX(i), P.getZ(i)));
+ for (let i = 0; i < cnt; i++) rad[band(P[3 * i + 1])] = Math.max(rad[band(P[3 * i + 1])], Math.hypot(P[3 * i], P[3 * i + 2]));
  const crownR = (x, y) => rad[band(y)] * 0.8;
- for (let i0 = 0; i0 < P.count; i0 += Q) {
+ const c3 = (i, a, b, d) => ((C[3 * i] = a), (C[3 * i + 1] = b), (C[3 * i + 2] = d));
+ for (let i0 = 0; i0 < cnt; i0 += Q) {
   const q = i0 / Q;
   let cx = 0;
   let cy = 0;
   let cz = 0;
-  for (let e = 0; e < Q; e++) (cx += P.getX(i0 + e) / Q), (cy += P.getY(i0 + e) / Q), (cz += P.getZ(i0 + e) / Q);
+  for (let e = 0; e < Q; e++) (cx += P[3 * (i0 + e)] / Q), (cy += P[3 * (i0 + e) + 1] / Q), (cz += P[3 * (i0 + e) + 2] / Q);
   const c = Math.min(1, Math.hypot(cx, cz) / crownR(cx, cy));
   const z = hs(q * 7 + 1);
   const br = sst(0.6, 0.3, c) * (0.3 + 0.7 * ((z * 7.31) % 1));
@@ -112,22 +125,23 @@ function shadeCards(g, Q, con, snow, top, tint = [0.74, 0.76, 0.86]) {
    const tp = tip[e];
    const v = (con ? 1.04 * (0.26 + 1.3 * c ** 1.8) : 0.32 + 1.4 * c ** 1.6) * (0.8 + 0.4 * z);
    if (!con) {
-    const ny = Math.abs(g.attributes.normal.getY(i0 + e));
+    const ny = Math.abs(NY[3 * (i0 + e) + 1]);
     const f = 1 + 0.15 * sst(0.45, 0.95, ny) * sst(0.2, 0.9, cy / top) * Math.min(1, snow * 1.4) * (0.5 + 0.5 * z);
-    C.setXYZ(i0 + e, tint[0] * f, tint[1] * f, tint[2] * f);
+    c3(i0 + e, tint[0] * f, tint[1] * f, tint[2] * f);
     continue;
    }
-   C.setXYZ(i0 + e, ...[v * (0.78 + 0.12 * tp + 0.5 * br), v * (1.18 + 0.1 * tp + 0.05 * br), v * (0.9 - 0.05 * tp - 0.25 * br + (z < 0.25 ? 0.1 : 0))].map(x => Math.min(1.15, x)));
+   c3(i0 + e, Math.min(1.15, v * (0.78 + 0.12 * tp + 0.5 * br)), Math.min(1.15, v * (1.18 + 0.1 * tp + 0.05 * br)), Math.min(1.15, v * (0.9 - 0.05 * tp - 0.25 * br + (z < 0.25 ? 0.1 : 0))));
   }
   if (con) {
    /* the card's up-facing exposure from its own geometry */
-   const a = [P.getX(i0 + 2) - P.getX(i0), P.getY(i0 + 2) - P.getY(i0), P.getZ(i0 + 2) - P.getZ(i0)];
-   const b = [P.getX(i0 + 3) - P.getX(i0), P.getY(i0 + 3) - P.getY(i0), P.getZ(i0 + 3) - P.getZ(i0)];
+   const X = k => P[3 * (i0 + k)], Yv = k => P[3 * (i0 + k) + 1], Z = k => P[3 * (i0 + k) + 2];
+   const a = [X(2) - X(0), Yv(2) - Yv(0), Z(2) - Z(0)];
+   const b = [X(3) - X(0), Yv(3) - Yv(0), Z(3) - Z(0)];
    const nl = Math.hypot(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]) || 1;
    const ex = sst(0.25, 0.8, Math.abs((a[2] * b[0] - a[0] * b[2]) / nl)) * (0.6 + 0.4 * Math.min(1, cy / top));
    const fp = Math.min(1, snow * 1.3) * ex * 0.33 * sst(0.12, 0.45, c);
    const dust = hs(q) < fp ? 0.5 : 0;
-   for (let e = 0; e < Q; e++) U.setX(i0 + e, U.getX(i0 + e) * 0.5 + dust);
+   for (let e = 0; e < Q; e++) U[2 * (i0 + e)] = U[2 * (i0 + e)] * 0.5 + dust;
   }
  }
  g.userData.cardV = Q;

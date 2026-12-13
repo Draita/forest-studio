@@ -194,6 +194,25 @@ export function growGroup(p, seed, hh = 0) {
  return out ? out.geometry : null;
 }
 
+/* one node's own output of one variant (its upstream from the shared cache): the live preview of a foliage edit reruns only that node */
+export function growNode(p, seed, hh, local) {
+ const kind = kindOf(p);
+ if (!kind) return null;
+ const g = treeGraph(kind, p, seed, hh);
+ if (!g.nodes.some(n => n.id === local)) return null;
+ const key = kind + JSON.stringify(p.parts || '');
+ const ev = evs.get(key) || evs.set(key, new Evaluator(g, { reg: registry })).get(key);
+ ev.g = g;
+ const r = ev.evaluate({ seed: g.seed, targets: [local] });
+ (ev.runs ??= []).push(new Set(r.keys.values()));
+ if (ev.runs.length > 32) {
+  ev.runs.shift();
+  const live = new Set(ev.runs.flatMap(x => [...x]));
+  for (const [k, e] of ev.cache) if (!live.has(k)) (ev.cache.delete(k), (ev.bytes -= e.bytes));
+ }
+ return r.out.get(local)?.geometry ?? null;
+}
+
 /* the wood alone of one variant (trunk, limbs, bark tubes: no needles, leaves, snow cover or cones), for the live preview while a tree setting is dragged.
  * Its own evaluator keeps the last run's cache, so only the nodes from the dragged one down rerun. */
 export function growLimbs(p, seed, hh = 0) {
