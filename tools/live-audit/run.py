@@ -1,7 +1,8 @@
 """Live vs Render audit capture in headless Edge (own throwaway profile).
 py tools/live-audit/run.py <round> [scenes ...] [--spp 64] [--no-pt] [--out dir] [--port 8771]
-Writes <out>/<round>/<scene>_live.png, <scene>_pt.png and times.txt (Live GPU ms per frame)."""
-import argparse, os, shutil, subprocess, sys, tempfile, time, urllib.parse
+Writes <out>/<round>/<scene>_live.png, <scene>_pt.png and times.txt (Live GPU ms per frame).
+--video N [--moves still,strafe,dolly,turn]: instead record N Live frames per camera move (video.js) into <round>/<scene>_<move>/; then run consistency.py on <round>."""
+import argparse, os, shutil, socket, subprocess, sys, tempfile, time, urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 a = argparse.ArgumentParser()
@@ -12,11 +13,20 @@ a.add_argument('--no-pt', action='store_true')
 a.add_argument('--settle', type=int, default=40)
 a.add_argument('--out', default=os.path.join(ROOT, 'shots', 'live'))
 a.add_argument('--port', type=int, default=8771)
+a.add_argument('--video', type=int, default=0, help='record N Live frames per camera move instead of stills')
+a.add_argument('--moves', default='', help='comma list of video.js moves (default: all)')
 a.add_argument('--var', action='append', default=[], help='name=js: run js in the app, then capture into <round>/<name>; repeatable')
 o = a.parse_args()
 EDGE = next(p for p in [r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', r'C:\Program Files\Microsoft\Edge\Application\msedge.exe'] if os.path.exists(p))
 out = os.path.abspath(o.out)
 done = os.path.join(out, '_done.txt')
+for port in (8794, o.port):  # a sink or server left over from another run would take the uploads or serve the page
+    for host in ('127.0.0.1', '::1'):
+        try:
+            socket.create_connection((host, port), 0.5).close()
+            sys.exit(f'port {port} is in use: stop the other live-audit run (or pass --port)')
+        except OSError:
+            pass
 if os.path.exists(done):
     os.remove(done)
 sink = subprocess.Popen([sys.executable, os.path.join(ROOT, 'tools', 'live-audit', 'sink.py'), out, '8794'], stderr=subprocess.DEVNULL)
@@ -26,7 +36,7 @@ browser = None
 try:
     time.sleep(3)
     scenes = o.scenes or ['Fog Grove', 'Hill Line', 'Still Water', 'Forest Path']
-    url = f'http://localhost:{o.port}/tools/live-audit/page.html?' + urllib.parse.urlencode({'round': o.round, 'scenes': '|'.join(scenes), 'spp': o.spp, 'pt': 0 if o.no_pt else 1, 'settle': o.settle, 'vars': ';;'.join(o.var)})
+    url = f'http://localhost:{o.port}/tools/live-audit/page.html?' + urllib.parse.urlencode({'round': o.round, 'scenes': '|'.join(scenes), 'spp': o.spp, 'pt': 0 if o.no_pt else 1, 'settle': o.settle, 'vars': ';;'.join(v.strip().rstrip(';') for v in o.var), 'video': o.video or '', 'moves': o.moves})
     print(url, flush=True)
     browser = subprocess.Popen([EDGE, '--headless=new', '--enable-unsafe-webgpu', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-gpu-vsync', '--no-first-run', '--window-size=2050,1400', '--force_high_performance_gpu', '--user-data-dir=' + prof, url], stderr=subprocess.DEVNULL)
     t = time.time()
