@@ -85,7 +85,7 @@ import { WIND_DEFAULT } from './graph/lib/windfn.js';
 import { applyTown, clearTown, townPush, townStreetAt, specToBuilding } from './graph/sinks/city.js';
 import { runTown } from './graph/sinks/townRun.js';
 import { S, tameP, DEF, clampS, grainMin, OLIM, LIM, ART, SHUTTER, SHUTTERS } from './state.js';
-import { $, boot, fail, busy, paint } from './ui/boot.js';
+import { $, boot, fail, busy, paint, yieldNow } from './ui/boot.js';
 import { ecam, pcam, ctlE, ctlC, renderer, scene, objs, tcam, sky, sun, canvas, sL, sR, tc, ctlT, overlay, camProxy, camHelper } from './view.js';
 import { setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, Hg, Ht } from './terrainField.js';
 import { waterMat, waterPT, buildShore, skirtMat, lkH, startLake, lakeAt, lakeEnd } from './water.js';
@@ -1962,7 +1962,7 @@ export function warmBVH() {
      g.computeTangents();
     } catch {}
     if (performance.now() - t > 20) {
-     await new Promise(r => setTimeout(r));
+     await yieldNow();
      t = performance.now();
     }
    }
@@ -6658,7 +6658,7 @@ function vhDraw(q) {
  Object.assign(vhSvg.style, { left: c.left + q.r[0] + q.r[2] - 90 + 'px', top: c.top + q.r[1] + 10 + 'px' });
  vhOn = true;
 }
-renderer.setAnimationLoop(t => {
+const loopFn = t => {
  const dt = Math.min(0.1, (t - last) / 1000);
  last = t;
  fly(dt);
@@ -6714,7 +6714,20 @@ renderer.setAnimationLoop(t => {
  if (snapBack && !wantCap) setView(snapBack), (snapBack = null);
  grainTick(t);
  thumbTick();
-});
+};
+renderer.setAnimationLoop(loopFn);
+/* a hidden tab gets no requestAnimationFrame (and throttled timers), which froze Render and animation renders when switching tabs.
+   While hidden, a Worker (its timers are not throttled) ticks the same loop, so sampling carries on. Visible again: rAF takes over */
+{
+ let bg = null;
+ const stop = () => (bg?.terminate(), (bg = null));
+ document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return stop();
+  if (bg) return;
+  bg = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),16)'], { type: 'text/javascript' })));
+  bg.onmessage = () => document.hidden && loopFn(performance.now());
+ });
+}
 
 // ---------- autosave / save points (IndexedDB, see lib/saves.js) ----------
 // every committed change is saved ~1.5 s later with a small canvas thumbnail (320 px). Nothing is saved before a scene is picked on the home screen (src/home.js).
