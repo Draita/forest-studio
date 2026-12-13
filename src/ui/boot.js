@@ -26,7 +26,7 @@ export const busy = async (t, f) => {
  boot(t);
  await paint();
  try {
-  f();
+  await f();
  } finally {
   bootDone();
  }

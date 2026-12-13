@@ -7,7 +7,7 @@
  * tips) with userData.cardV (cardLOD), the conifer cards of the exposed, up-facing sprays on the dusted half of the atlas by the layer's snow, snow cover shaded by facing.
  */
 import * as THREE from 'three/webgpu';
-import { growGroup, foliageOf } from '../lib/treeGroups.js';
+import { growGroup, foliageOf, kindOf } from '../lib/treeGroups.js';
 import { SPECIES, speciesOf } from '../lib/species.js';
 import { woodCards } from '../../gen/lod.js';
 
@@ -151,11 +151,61 @@ function shadeCards(g, Q, con, snow, top, tint = [0.74, 0.76, 0.86]) {
    so a rebuild that only moves trees (terrain, placement, wind) shades nothing again. The live preview calls groupVariant itself: it disposes what it gets */
 const shaped = new WeakMap();
 export function groupShape(p, seed, hh, bc, host) {
- const geo = growGroup(p, seed, hh);
+ const geo = (TW && took(keyOf(p, seed, hh))) || growGroup(p, seed, hh);
  if (!geo) return null;
  const k = `${p.snow ?? 0.5}|${bc ? bc.getHexString() : ''}|${p.preset}|${foliageOf(p)}`;
  const m = shaped.get(geo) ?? shaped.set(geo, new Map()).get(geo);
  if (!m.has(k)) m.set(k, groupVariant(p, seed, hh, bc, host, { geo, whole: true }));
  const v = m.get(k);
  return v && { ...v, map: foliageOf(p) === 'needle' ? (host.frostTex ?? host.needleTex)() : (host.twigTex(SPECIES[speciesOf(p.preset)]?.twig ?? p.preset.split(' ')[0], false)?.map ?? null) };
+}
+
+/* background growth: treeWorkers(spawn, n) starts n tree workers (lib/treeWorker.js). treeNeed(p, seed, hh) -> null when groupShape has the shape now (grown, failed or no workers), else a promise
+   that settles once a worker has grown it; main.js build() asks for every shape of a layer first and builds when they are all in, the old meshes staying up meanwhile.
+   A seed always goes to the same worker, whose evaluator cache then reruns only the edited nodes. Grown shapes: the last 160, by use */
+let TW = null;
+const ready = new Map(), wait = new Map(), bad = new Set();
+const keyOf = (p, seed, hh) => JSON.stringify([{ ...p, pts: undefined }, seed, hh]);
+const took = k => {
+ const g = ready.get(k);
+ if (g) ready.delete(k), ready.set(k, g);
+ return g;
+};
+export function treeWorkers(spawn, n) {
+ const q = new Map(), ws = [...Array(n)].map(spawn);
+ TW = { ws, q, id: 0 };
+ ws.forEach(w => {
+  w.onmessage = ({ data: d }) => {
+   const j = q.get(d.id);
+   q.delete(d.id);
+   d.error ? j?.no(new Error(d.error)) : j?.ok(d.g);
+  };
+  /* a broken worker: what it owed fails (those shapes grow here) and no more go out */
+  w.onerror = e => {
+   TW = null;
+   for (const [id, j] of q) j.w === w && (q.delete(id), j.no(e));
+  };
+ });
+}
+export const treesAsync = () => !!TW;
+export const treesWaiting = () => [...wait.values()];
+export function treeNeed(p, seed, hh) {
+ if (!TW || !kindOf(p)) return null;
+ const k = keyOf(p, seed, hh);
+ if (ready.has(k) || bad.has(k)) return null;
+ if (!wait.has(k)) {
+  const T = TW, w = T.ws[(Math.imul(seed | 0, 2654435761) >>> 0) % T.ws.length];
+  wait.set(k, new Promise((ok, no) => {
+   const id = ++T.id;
+   T.q.set(id, { ok, no, w });
+   w.postMessage({ id, p: { ...p, pts: undefined }, seed, hh });
+  }).then(
+   g => {
+    g ? ready.set(k, g) : bad.add(k);
+    for (const x of ready.keys()) if (ready.size > 160) ready.delete(x); else break;
+   },
+   e => (bad.add(k), console.warn('tree worker', e))
+  ).finally(() => wait.delete(k)));
+ }
+ return wait.get(k);
 }

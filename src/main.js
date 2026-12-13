@@ -103,10 +103,11 @@ import { lifeFloorPlaced } from './features/floor.js';
 import { trackMesh } from './features/tracks.js';
 import { frostPlaced } from './features/frost.js';
 import { shapeMode } from './ui/shapeEdit.js';
-import { kindOf, editTree, growLimbs, growNode, swapPart, groupParts, SLOTS, SPECIES_LIST as GROUPS_LIST } from './graph/lib/treeGroups.js';
+import { kindOf, growGroup, editTree, growLimbs, growNode, swapPart, groupParts, SLOTS, SPECIES_LIST as GROUPS_LIST } from './graph/lib/treeGroups.js';
 import { isConifer, isBroadleaf, SPECIES as TREE_SP, speciesOf } from './graph/lib/species.js';
 import { registry as nodeReg } from './graph/core/registry.js';
-import { groupVariant, groupShape } from './graph/sinks/groupGeo.js';
+import { groupVariant, groupShape, treeWorkers, treesAsync, treeNeed, treesWaiting } from './graph/sinks/groupGeo.js';
+import { spawnTreeWorker } from './graph/lib/treeSpawn.js';
 import { wireGraph } from './graph/ui/wire.js';
 import { makeBuildingSpec } from './graph/lib/buildingPipeline.js';
 import { buildingMesh } from './gen/buildings.js';
@@ -976,7 +977,7 @@ const builders = {
    HJ = [1.9, 2.9, 3.9].map((x, n) => Math.round(Math.min(x, hw * [0.3, 0.42, 0.55][n]) * 10) / 10), // NJ juveniles grown at their own height (true young form, not a shrunk adult): a multi-stem bush and two saplings
    EC = N > 4 && V > 1 && NJ,
    /* every layer is grown from its species group (see graph/lib/treeGroups.js); dead snags stay legacy */
-   gv = (...a) => (a[2] >= 0 && kindOf(p) && groupShape(p, a[1], a[5], a[4], { needleTex, frostTex, twigTex })) || treeGeo(...a),
+   gv = (...a) => (a[2] >= 0 && kindOf(p) && (PROBE ? (PROBE.push(treeNeed(p, a[1], a[5])), PSTUB) : groupShape(p, a[1], a[5], a[4], { needleTex, frostTex, twigTex }))) || treeGeo(...a),
    G = [...Array(V + NSG + NJ)].map((_, i) =>
     gv(
      p.preset,
@@ -997,7 +998,7 @@ const builders = {
      p.sk ? 1 : (i >= V + NSG ? HJ[i - V - NSG] / p.scale : hh ? hh / p.scale : (REAL[p.preset] ?? 12)) /
      (i < V || i >= V + NSG ? (g.b.boundingBox ?? (g.b.computeBoundingBox(), g.b.boundingBox)).max.y : hh || (REAL[p.preset] ?? 12))
    );
-  if (!N) return;
+  if (PROBE || !N) return;
   windG(G, bc, p.snow ?? 0.5); // nature details: wind plastering
   const bt = scanBark(p.preset.split(' ')[0]) || barkTex(p.preset.split(' ')[0]),
    bark = layerMat(o, 'bark', THREE.MeshStandardMaterial, {
@@ -1921,7 +1922,42 @@ function trimCaches() {
  }
  trimHi = treeCache.size + propC.size + 60; // everything left is in use: wait for real growth before the next scene walk
 }
+/* tree shapes grow in workers (graph/lib/treeWorker.js): a trees layer first runs its builder as a probe (PROBE: each group shape it would use, asked of groupGeo.js treeNeed), and builds
+   once they are all grown; until then the old meshes stay. TB: those waits, treesDone() resolves when none is left (scene open, render and the dev snapshot wait on it) */
+let PROBE = null;
+const PSTUB = { b: { boundingBox: { max: { y: 1 } } } },
+ TB = new Set();
+export const treesDone = async () => {
+ while (TB.size) await Promise.all([...TB]);
+};
+typeof Worker !== 'undefined' && !localStorage.fsNoTW /* set: grow here, for A/B timing */ && treeWorkers(spawnTreeWorker, Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 2)));
+/* the focused tree's shape also grown here (idle), so the first step of a live edit preview (treePreview, main-thread evaluator) is not a cold grow */
+const warmTree = o => {
+ const T = o?.userData.TM;
+ if (!treesAsync() || !T) return;
+ const s0 = o === sel && T.S[selT] < T.V ? T.S[selT] : 0;
+ (window.requestIdleCallback ?? setTimeout)(() => o.parent && growGroup(o.userData.p, o.userData.p.seed + s0 * 17, T.hh));
+};
 export function build(o) {
+ if (o.userData.kind === 'trees' && treesAsync() && !o.userData.p.sk?.g) {
+  tameP('trees', o.userData.p);
+  PROBE = [];
+  let w;
+  try {
+   builders.trees(o, o.userData.p);
+  } finally {
+   w = PROBE.filter(Boolean);
+   PROBE = null;
+  }
+  if (w.length) {
+   const t = (o.userData.tw = {}),
+    pr = Promise.all(w).then(() => o.userData.tw === t && o.parent && (build(o), o === sel && warmTree(o)));
+   TB.add(pr);
+   pr.finally(() => TB.delete(pr));
+   return;
+  }
+ }
+ o.userData.tw = null;
  pvEnd(o);
  const old = lazyW() ? o.children.filter(c => c.userData.well) : []; /* the old wells stay until the sliced rebuild replaces them */
  old.forEach(c => o.remove(c));
@@ -2587,6 +2623,8 @@ async function setMode(m) {
  lqSync();
  evApply();
  if (m === 'render') {
+  await treesDone(); /* the tracer takes the scene as it is: every tree grown */
+  if (mode !== 'render') return;
   prevView = tool?.returnView ?? null;
   endTool();
   setPanes(PN);
@@ -3154,6 +3192,7 @@ function selectTree(o, i, fr) {
  const enter = selT < 0 || sel !== o; /* entering focus: frame the tree, point the graph panel at its group */
  if (sel !== o) select(o);
  selT = i;
+ warmTree(o);
  lastT.set(o.userData.uid, i);
  openT.add(o.userData.uid);
  syncPx(o);
@@ -4201,7 +4240,9 @@ function applyState(st, keepHist) {
  st.objs.forEach(o => addObj(...o));
  GW?.synced(); /* the tree layers' graph nodes exist only now */
  NTH = 0;
- objs.children.filter(o => o.userData.kind === 'birds').forEach(build); /* perched birds read the trees layers, which may come later in the list */
+ const birds = () => objs.children.filter(o => o.userData.kind === 'birds').forEach(build);
+ birds(); /* perched birds read the trees layers, which may come later in the list, and grow in the workers: again once they are in */
+ TB.size && treesDone().then(birds);
  const [x, y, z, tx, ty, tz] = st.cam;
  pcam.position.set(x, y + H(x, z), z);
  ctlC.target.set(tx, ty + H(tx, tz), tz);
@@ -4298,7 +4339,7 @@ export const createScene = async spec => {
  thumbStop = true;
  await flush();
  return exclusive(() =>
-  busy(spec.type === 'preset' ? 'Building ' + spec.name + '…' : 'Growing the scene…', () => {
+  busy(spec.type === 'preset' ? 'Building ' + spec.name + '…' : 'Growing the scene…', async () => {
    startScene(spec.type === 'preset' ? spec.name : spec.type === 'blank' ? 'Blank scene' : '');
    if (spec.type === 'preset') applyState(SCENES[spec.name]);
    else if (spec.type === 'blank') applyState(blankScene(spec));
@@ -4308,6 +4349,7 @@ export const createScene = async spec => {
     toast(i.trees + ' trees in ' + i.layers + ' layers, seed ' + spec.seed);
    }
    lastSaved = '';
+   await treesDone();
   })
  );
 };
@@ -4315,9 +4357,10 @@ export const openState = async (name, st, id, saved) => {
  thumbStop = true;
  await flush();
  return exclusive(() =>
-  busy('Opening ' + name + '…', () => {
+  busy('Opening ' + name + '…', async () => {
    startScene(name, id);
    applyState(st);
+   await treesDone();
    lastSaved = saved ? JSON.stringify(serialize()) : '';
   })
  );
@@ -4340,11 +4383,12 @@ if (window.fs)
   ptScene: () => ptScene(),
   grab: () => new Promise(r => (wantCap = c => c.toBlob(r, 'image/png'))),
   snapNow: () => new Promise(r => compose(canvas, true).toBlob(r, 'image/png')),
-  edSnap: () =>
-   new Promise(r => {
+  treesDone: () => treesDone(),
+  edSnap: async () =>
+   (await treesDone(), new Promise(r => {
     wantCap = c => c.toBlob(r, 'image/png');
     devPass();
-   })
+   }))
  });
 /* one frame of the camera pane as the loop draws it (the Live pipeline while Live is on), for the headless audit tools: a hidden page gets no requestAnimationFrame */
 function devPass() {
