@@ -189,7 +189,7 @@ const PINEM = () => JSON.parse(readFileSync(join(rootDir, 'tools/graph/treePrese
 /* params of the Medium template of a species (before the fit) */
 export const SPECIES = {
  /* legacy growConifer: a self-pruned crown base that differs tree to tree (.12 .. .52 H), limb length a cone over the whole tree height (shorter lowest whorls), lost and aborted whorls, missing limbs, tiers of uneven length, a thick butt flare */
- pine: { name: 'Pine', build: pine, P: () => deep(PINEM(), { silhouette: { crownBase: 0.12, crownBaseTo: 0.52, reachAbs: true, baseTaper: 0.2, profile: { pts: [[0, 1], [0.25, 0.76], [0.5, 0.52], [0.75, 0.27], [1, 0.04]] } }, whorls: { gravity: -0.05, gravityTop: -0.02, tipUp: 0.14, variation: 0.6, skipRing: 0.12, sparseRing: 0.14, dropLimb: 0.1, tiers: 0.17, tierFreq: 2.7 }, radius: { flare: 1.25 }, needles: { reach: 0.34 } }), H: 16 },
+ pine: { name: 'Pine', build: pine, P: () => deep(PINEM(), { silhouette: { crownBase: 0.12, crownBaseTo: 0.52, reachAbs: true, baseTaper: 0.2, profile: { pts: [[0, 0.85], [0.25, 0.8], [0.5, 0.62], [0.75, 0.34], [1, 0.06]] } }, whorls: { gravity: -0.05, gravityTop: -0.02, tipUp: 0.14, variation: 0.35, skipRing: 0.12, sparseRing: 0.14, dropLimb: 0.1, tiers: 0.17, tierFreq: 2.7 }, radius: { flare: 1.25 }, needles: { reach: 0.34, tuft: 1 } }), H: 16 },
  spruce: { name: 'Spruce', build: pine, H: 16, P: () => deep(PINEM(), { silhouette: { crownBase: 0.05, profile: { pts: CONIFER_REACH.map(([x, y]) => [x, r3(y * 0.82)]) } }, whorls: { count: 5, spacing: 0.45, start: 0.05, angle: 105, angleTop: 62, gravity: -0.16, tipUp: 0.18 }, needles: { density: 40 } }) },
  fir: { name: 'Fir', build: pine, H: 16, P: () => deep(PINEM(), { silhouette: { crownBase: 0.08, profile: { pts: [[0, 0.7], [0.3, 0.62], [0.6, 0.42], [1, 0.05]] } }, whorls: { spacing: 0.8, angle: 90, angleTop: 80, flat: 0.5, gravity: -0.03, tipUp: 0.08 }, needles: { angle: 62, length: 0.62 } }) },
  oak: { name: 'Oak', build: oak, H: 12, P: () => deep(OAKM(), { ...leafP('oak'), radius: { slenderness: 20, flare: 1 }, silhouette: { crownBase: 0.15, crownTop: 0.7, profile: { pts: [[0, 1], [0.5, 1], [1, 0.6]] } } }) },
@@ -206,7 +206,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
  /* a species file keeps its hand-written "species" block (lib/species.js) */
  const old = f => (existsSync(join(dir, f)) ? JSON.parse(readFileSync(join(dir, f), 'utf8')).species : undefined);
  /* params that sit at their node default are left out of the file (an absent key is the default), so a new knob does not touch the species that do not use it */
-const OMIT = ['reach', 'treeVar', 'leaderBend', 'step', 'twigRate', 'crownBaseTo', 'reachAbs', 'baseTaper', 'skipRing', 'sparseRing', 'dropLimb', 'tiers', 'tierFreq', 'sectors', 'stems'];
+const OMIT = ['reach', 'tuft', 'treeVar', 'leaderBend', 'step', 'twigRate', 'crownBaseTo', 'reachAbs', 'baseTaper', 'skipRing', 'sparseRing', 'dropLimb', 'tiers', 'tierFreq', 'sectors', 'stems'];
 const slim = j => {
  for (const n of j.nodes || []) for (const k of OMIT) if (n.params && n.params[k] === reg.get(n.type)?.params?.[k]?.default) delete n.params[k];
  return j;

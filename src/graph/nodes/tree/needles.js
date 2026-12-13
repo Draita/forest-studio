@@ -1,6 +1,7 @@
 /*
  * tree/needles - conifer foliage: branchlets along each limb of `level`, alternating sides, each a thin rod ending in a V-folded spray card (6 verts, 4 tris, atlas UV like the legacy conifer).
  * density = branchlets per metre of limb; the lower and thinner the limb, the shorter the branchlet. Per-vertex attrs: curve, t, part = 1.
+ * tuft > 0: rings of six upward sprays on the top of the trunk (legacy growConifer leader needles: top min(1.3 m, .3 H), card .24 F long, F = tuft * max(1, H/16)^.7).
  * reach > 0: each branchlet grows reach x limb length (shorter toward the limb tip, legacy growConifer cl = L*.34*(1-.75t)+.09) and carries a spray every half card length, so a bough is a full flat plate, not a strand along the limb.
  */
 import { defineNode, num, int, bool } from '../../core/define.js';
@@ -25,6 +26,7 @@ export default defineNode({
   width: num(0.5, { min: 0.05, max: 3, unit: 'm' }),
   sag: num(0.18, { min: 0, max: 0.6 }),
   reach: num(0, { min: 0, max: 1 }),
+  tuft: num(0, { min: 0, max: 2 }),
   rods: bool(true),
   max: int(6000, { min: 100, max: 20000 }),
   treeVar: num(0, { min: 0, max: 1 })
@@ -68,6 +70,18 @@ export default defineNode({
     for (let q = 0; q < m && made < i.max; q++) {
      const at = Lb * (1 - q / m), sd = q ? (q % 2 ? 1 : -1) * 0.35 : 0, dq = q ? nrm3(add3(d, s, sd)) : d;
      sprayCard(G, r, c, t, add3(a.p, d, at + Lc * 0.3 - (q ? Lc * 0.5 : 0)), dq, Lc * 0.7, i.width * jit(r, 0.8, 1.15), r() * 6.283, out);
+     made++;
+    }
+   }
+  }
+  const tr = i.tuft > 0 && list.find(b => !(b.at.level || 0) && b.pts.length > 1 && !b.at.dead);
+  if (tr) {
+   const S = arc(tr.pts), L = S[S.length - 1], Hc = tr.pts[tr.pts.length - 1][1] - tr.pts[0][1], F = i.tuft * Math.max(1, Hc / 16) ** 0.7, LT = Math.min(1.3, Hc * 0.3);
+   for (let y = L - LT; y < L - 0.05 * F && made < i.max; y += 0.06 * F + 0.02) {
+    const f = (y - L + LT) / LT, a = atT(tr, y / L), n = ctx.budget.take(Math.min(6, i.max - made));
+    for (let q = 0; q < n; q++) {
+     const az = q * 1.047 + y * 7 + jit(r, -0.3, 0.3), d = nrm3(add3(Y, [Math.cos(az), 0, Math.sin(az)], jit(r, 0.45, 0.8) * (1 - 0.4 * f)));
+     sprayCard(G, r, list.indexOf(tr), 1 - f * 0.1, add3(a.p, Y, -0.05 * F), d, 0.24 * F * (1 - 0.55 * f), 0.14 * F * (1 - 0.4 * f), jit(r, -0.3, 0.3), nrm3([d[0], 0.2, d[2]]));
      made++;
     }
    }
