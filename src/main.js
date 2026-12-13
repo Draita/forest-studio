@@ -167,6 +167,7 @@ if (location.hash === '#dev')
   hist: () => hist,
   pt: () => pt,
   rc: () => rc,
+  THREE,
   renderer,
   scene,
   addObj: (...a) => addObj(...a),
@@ -569,6 +570,7 @@ function applyLOD(cam) {
      lodFr.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(lodW.projectionMatrix, lodW.matrixWorldInverse)))
    : null;
  tcl = traceCullSetup(cam, cp);
+ shadowDirty();
  scene.traverse(o => (o.userData.lod && lodRec(o.userData.lod, cp), o.userData.bv?.()));
  warmBVH();
 }
@@ -1939,6 +1941,7 @@ const warmTree = o => {
  (window.requestIdleCallback ?? setTimeout)(() => o.parent && growGroup(o.userData.p, o.userData.p.seed + s0 * 17, T.hh));
 };
 export function build(o) {
+ shadowDirty();
  if (o.userData.kind === 'trees' && treesAsync() && !o.userData.p.sk?.g) {
   tameP('trees', o.userData.p);
   PROBE = [];
@@ -2121,6 +2124,23 @@ export const applySky = () => {
 // a weak overcast sun (< .3) casts no shadow in the preview: its shadows don't show, and the shadow pass redraws every caster
 // shadow box (±60 m) follows the render camera, centred 35 m ahead of it, so shadows stay sharp where you look.
 // It moves in whole shadow texels across the light: a box sliding by fractions of a texel made every shadow edge, and Live's fog sun shafts in the sky, crawl and flicker as the camera moved
+/* sun shadow cache: the 4096 shadow map was redrawn every frame, and once more for every other camera drawing the scene (Live's mirror and probes): ~90% of an editor frame
+   (Return Home 325-680 ms of GPU per frame, ~50 ms without), and wind sway keeps the editor drawing every frame. It now redraws when the sun box moves, after an edit, a rebuild
+   or an LOD change (shadowDirty), while something is dragged, sculpted or a sequence renders, and at least once a second while the editor draws (anything else that moved) */
+sun.shadow.autoUpdate = false;
+function shadowDirty() {
+ sun.userData.shF = true; /* a function on sun.userData: build() and applyLOD() may run before this line */
+}
+let shK = '',
+ shT = -1e9;
+const shadowTick = t => {
+ const k = [...sun.position.toArray(), ...sun.target.position.toArray(), sun.castShadow].join();
+ if (!(sun.userData.shF !== false || k !== shK || drag || tween || tool?.on || tc.dragging || anim.busy || anim.playing || t - shT > 1000)) return;
+ sun.shadow.needsUpdate = true;
+ shK = k;
+ shT = t;
+ sun.userData.shF = false;
+};
 const aimSun = () => {
  const d = sun.userData.dir;
  if (!d) return;
@@ -2365,6 +2385,7 @@ const ptScene = () =>
  }));
 export function dirty(k) {
  wake = performance.now();
+ shadowDirty();
  if (pt && !traced() && lqOn() && k === 'scene') {
   sched.request('tracer', () => lqScene().catch(lqErr), 'rebuild');
   return;
@@ -4392,6 +4413,7 @@ if (window.fs)
  });
 /* one frame of the camera pane as the loop draws it (the Live pipeline while Live is on), for the headless audit tools: a hidden page gets no requestAnimationFrame */
 function devPass() {
+ sun.shadow.needsUpdate = true;
  const q = PR.find(x => x.cam === pcam) ?? PR[0];
  fitCam(q);
  return pass(pcam, q.r, false, lq);
@@ -6773,6 +6795,7 @@ const loopFn = t => {
  }
  for (const c of [ctlE, ctlT, ctlC]) if (c.enabled && c.update()) wake = t;
  if (!L && t - wake > 1500 && !tween && !drag && !tool) return; // editor renders on demand: an idle view costs no GPU (and its canvas reads back blank, so grain is rebuilt only on drawn frames)
+ shadowTick(t);
  camProxy.position.copy(pcam.position);
  camProxy.quaternion.copy(pcam.quaternion);
  camProxy.fov = pcam.fov;
