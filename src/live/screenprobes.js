@@ -25,7 +25,7 @@ const RAYS = 64;
 const STEPS = 16;
 const CW = 320;
 const CH = 180; /* probe-grid capacity: 2560x1440 */
-const MAXL = 24;
+const MAXL = 4; /* firefly cap: lamps and lit windows already light by their own lights, a ray that hits one only adds a soft bounce (24 let one lucky ray flash a whole 16 px cell as a white blob) */
 const DW = (4 * Math.PI) / NT; /* texel solid angle (octahedral map is near uniform) */
 const Y0 = 0.282095;
 const Y1 = 0.488603;
@@ -180,7 +180,10 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
             });
           } else L.assign(far());
         });
-        L.assign(min(L, vec3(MAXL)));
+        /* luminance clamp (keeps the hue): never above MAXL, and with history at most ~2x it, so new light still builds up over a few frames but a single-ray outlier can't pop */
+        const lum = c => dot(c, vec3(0.2126, 0.7152, 0.0722));
+        const cap = select(hv, min(lum(hr).mul(2).add(0.15), float(MAXL)), float(MAXL));
+        L.mulAssign(min(cap.div(max(lum(L), 1e-4)), 1));
       });
       const out = select(go, select(hv, mix(hr, L, 0.25), L), select(hv.and(cs.greaterThan(0.02)), hr, vec3(0)));
       const [wx, wy] = texXY(t, px, py);
