@@ -2414,7 +2414,11 @@ function ensurePT() {
  pt = new WebGPUPathTracer(renderer);
  pt.setBVHWorker(GenerateMeshBVHWorker);
  /* forest-studio: a GPU validation error while tracing (an oversized texture, a bad bind group) used to leave "compiling…" up forever with only console noise */
- renderer.backend.device.addEventListener('uncapturederror', e => gpuErr++ || fail('The path tracer hit a GPU error: ' + e.error.message.slice(0, 300) + ' Try fewer trees.'));
+ renderer.backend.device.addEventListener('uncapturederror', e => {
+  /* switching Live off (VSM shadows back to the normal type) can still send a draw or two bound to the old, destroyed shadow map: that frame is dropped and the next is fine, so it isn't a tracer failure */
+  if (/Destroyed texture \[Texture "ShadowDepthTexture"\]/.test(e.error.message)) return console.warn('Dropped one frame after a shadow type switch');
+  gpuErr++ || fail('The path tracer hit a GPU error: ' + e.error.message.slice(0, 300) + ' Try fewer trees.');
+ });
  /* the tracer reads every mesh's material, hidden ones too (they stay in its BVH behind a visible flag). A raster fog volume (FogVolumeNodeMaterial: screen depth and uv) can't build in a compute kernel, and the
     pockets rebuilt during an async setScene, or the editor's material updates, left theirs on: the Live GI kernel bound one depth texture per pocket, 61 sampled textures over the 48 limit, and failed on fragCoord.
     Every object's tracer material (userData.trace, fog.js) is on while the tracer reads them, the raster one back after */
@@ -2610,6 +2614,9 @@ function lqSync() {
  if (!on) lqGiOk = false;
  shadow0 ??= renderer.shadowMap.type;
  renderer.shadowMap.type = on ? THREE.VSMShadowMap : shadow0;
+ /* three caches built shaders by material settings, which leave out the shadow type: the first material rebuilt made a new shadow map and destroyed the old one,
+    and the rest reused cached shaders still bound to it ("Destroyed texture ShadowDepthTexture used in a submit", shown as a path tracer error). A leftover draw or two still can: ensurePT's error handler lets that one pass */
+ renderer._nodes?.nodeBuilderCache?.clear();
  scene.traverse(o => o.material && [o.material].flat().forEach(m => (m.needsUpdate = true)));
  lqMats();
  lqCards();
