@@ -1500,6 +1500,12 @@ const builders = {
    o.add(m);
    R.g[k].dispose();
   }
+  for (const b of R.buildings)
+   for (const k in b.G.g) {
+    const m = propMesh(b.G, k, !!p.light);
+    m.position.y = b.base - o.position.y;
+    o.add(m);
+   }
   if (p.snow > 0.2) R.walks.slice(0, 3).forEach((w, i) => builders.trail(o, { ...KIND.trail.p, seed: p.seed * 7 + i, path: w.filter((_, j) => j % 3 === 0), depth: 0.05, age: 0.1 }));
   if (p.light && R.lamps.length) {
    const L = [...Array(Math.min(8, R.lamps.length))].map(() => o.add(Object.assign(new THREE.PointLight('#ffb070', 1.6, 0, 2), { userData: { lamp: 1 } })).children.at(-1));

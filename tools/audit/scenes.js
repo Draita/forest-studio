@@ -79,12 +79,12 @@ export const PARTS = {
   views: V([0, 1.1, -2.6, 0, 0.3, -5], [0, 1.6, 2, 0, 0.8, -9], [0, 3, 32, 0, 1.5, -14])
  },
  street: {
-  s: S({ sun: { intensity: 1.2, elev: 6, azim: 250 }, sky: { top: '#2b3a58', bottom: '#d9a27c', intensity: 0.5 } }), // dusk: lit lamps against a low sun
+  s: S({ sun: { intensity: 1.2, elev: 6, azim: 250 }, sky: { top: '#2b3a58', bottom: '#d9a27c', intensity: 0.5 }, art: { preset: 'Clean', grain: 0.04, vignette: 0.1 } }), // dusk: lit lamps against a low sun
   objs: [['streets', { era: 'old', layout: 'cross', seed: 4, snow: 0.8, lamps: true, furniture: true, light: true, houses: true }, [0, 0, 0], 0]],
   views: V([-3, 1.5, 6, 0, 1.5, -6], [-14, 1.8, 14, 0, 2.2, -8], [-40, 14, 50, 0, 0, 0])
  },
  town: {
-  s: S({ sun: { intensity: 2, elev: 12, azim: 230 } }), // low winter sun over the roofs; town seed shifts each round, so views look in from above (no camera lands inside a house)
+  s: S({ sun: { intensity: 2, elev: 12, azim: 230 }, art: { preset: 'Clean', grain: 0.04, vignette: 0.1 } }), // low winter sun over the roofs; town seed shifts each round, so views look in from above (no camera lands inside a house)
   objs: [['town', { seed: 3, radius: 160, cells: 110, wall: true, gates: 4 }, [0, 0, 0], 0]],
   views: V([18, 24, 40, 0, 4, -10], [-60, 38, 95, 0, 2, 0], [0, 70, 260, 0, 0, 0])
  },

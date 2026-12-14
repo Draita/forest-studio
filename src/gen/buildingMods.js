@@ -8,6 +8,29 @@ import { toW, frameOf } from './bgeo.js';
 const GLASS = [0.1, 0.13, 0.16];
 const DARK = [0.16, 0.1, 0.06];
 
+/* integer hash -> [0,1): a stream separate from mul(seed), so adding variation never shifts the seeded rng draws */
+export const hh = (a, b = 0, c = 0) => {
+ let x = Math.imul(a | 0, 0x27d4eb2d) ^ Math.imul(b | 0, 0x165667b1) ^ Math.imul(c | 0, 0x9e3779b1);
+ x = Math.imul(x ^ (x >>> 15), 0x85ebca6b);
+ x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+ x ^= x >>> 16;
+ return (x >>> 0) / 4294967296;
+};
+/* smooth 2D value noise [0,1) on an integer lattice keyed by s */
+export const vn = (s, x, y) => {
+ const ix = Math.floor(x);
+ const iy = Math.floor(y);
+ const fx = x - ix;
+ const fy = y - iy;
+ const ux = fx * fx * (3 - 2 * fx);
+ const uy = fy * fy * (3 - 2 * fy);
+ const a = hh(s, ix, iy);
+ const b = hh(s, ix + 1, iy);
+ const c = hh(s, ix, iy + 1);
+ const d = hh(s, ix + 1, iy + 1);
+ return a + (b - a) * ux + (c - a + (a - b - c + d) * ux) * uy;
+};
+
 export function window_(B, m, f, pal, lit) {
  const { w, h, y } = m;
  const fr = 0.06;
@@ -37,12 +60,13 @@ export function window_(B, m, f, pal, lit) {
   B.box(pal.fk, f, 0, c, 0.04, 0.035, h, 0.05, pal.frame);
   B.box(pal.fk, f, 0, c + h * 0.12, 0.04, w, 0.035, 0.05, pal.frame);
   B.box(pal.fk, f, 0, y - 0.04, 0.08, w + 0.18, 0.06, 0.16, pal.trim);
+  if (h > 0.6) B.box(pal.fk, f, 0, y + h + 0.1, 0.05, w + 0.2, 0.1, 0.1, pal.trim);
  }
 }
 
 export function door_(B, m, f, pal) {
  const { w, h, y } = m;
- const col = m.var === 'barn' ? pal.wall : DARK;
+ const col = m.var === 'barn' ? pal.wall : pal.door || DARK;
  B.box(pal.fk, f, 0, y + h / 2, 0.025, w, h, 0.05, col);
  if (m.var === 'arched') B.quad(pal.fk, toW(f, -w / 2, y + h, 0.03), toW(f, w / 2, y + h, 0.03), toW(f, 0, y + h + w * 0.35, 0.03), toW(f, 0, y + h + w * 0.35, 0.03), f.n, col);
  B.box(pal.fk, f, -w / 2 - 0.07, y + h / 2, 0.05, 0.14, h + 0.1, 0.1, pal.frame);
@@ -83,7 +107,9 @@ export function sign_(B, m, f, pal) {
 }
 
 /* gabled dormer: box + two roof slopes; local z is its facing direction, `pos` is the roof point under its front face */
-export function dormer_(B, m, pal, snow, SN) {
+export function dormer_(B, m0, pal, snow, SN) {
+ const sc = 0.8 + 0.45 * hh(pal.seed, Math.round(m0.pos[0] * 10), Math.round(m0.pos[1] * 10));
+ const m = { ...m0, w: m0.w * sc, h: m0.h * (0.9 + 0.2 * sc / 1.25), d: m0.d * (0.9 + 0.15 * sc) };
  const fx = Math.sin(m.rot);
  const fz = Math.cos(m.rot);
  const f = frameOf([m.pos[0], 0, m.pos[1]], fz, -fx, fx, fz);
@@ -106,10 +132,20 @@ export function dormer_(B, m, pal, snow, SN) {
 
 export function chimney_(B, m, pal, snow, SN) {
  const f = frameOf([m.pos[0], 0, m.pos[1]], Math.cos(m.rot), Math.sin(m.rot), -Math.sin(m.rot), Math.cos(m.rot));
- B.box('brick', f, 0, m.y + m.h / 2, 0, m.w, m.h + 0.9, m.d, [0.55, 0.3, 0.22]);
- B.box('stone', f, 0, m.y + m.h + 0.95, 0, m.w + 0.14, 0.12, m.d + 0.14, [0.45, 0.43, 0.4]);
- B.box('plain', f, 0, m.y + m.h + 0.85, 0, m.w * 0.5, 0.05, m.d * 0.5, [0.04, 0.04, 0.04]);
- if (snow > 0.05) B.box('rsnow', f, 0, m.y + m.h + 1.04 + 0.04 * snow, 0, m.w + 0.1, 0.07 * snow + 0.02, m.d + 0.1, SN);
+ const q = k => hh(pal.seed + 911, Math.round(m.pos[0] * 10) + k * 31, Math.round(m.pos[1] * 10));
+ const w = m.w * (0.8 + 0.55 * q(1));
+ const d = m.d * (0.8 + 0.5 * q(2));
+ const ex = 0.9 * q(3) - 0.2;
+ const bricks = [[0.55, 0.3, 0.22], [0.46, 0.25, 0.2], [0.62, 0.4, 0.3], [0.5, 0.45, 0.4], [0.7, 0.62, 0.5]];
+ const col = bricks[Math.floor(q(4) * bricks.length)];
+ const top = m.y + m.h + ex;
+ B.box('brick', f, 0, m.y + (m.h + ex) / 2, 0, w, m.h + ex + 0.9, d, col);
+ const kind = Math.floor(q(5) * 3);
+ if (kind !== 2) B.box('stone', f, 0, top + 0.95, 0, w + 0.14, 0.12, d + 0.14, [0.45, 0.43, 0.4]);
+ if (kind === 0) B.box('plain', f, 0, top + 0.85, 0, w * 0.5, 0.05, d * 0.5, [0.04, 0.04, 0.04]);
+ if (kind === 1) for (const s of [-1, 1]) B.cone('brick', toW(f, s * w * 0.25, top + 1.01, 0), w * 0.16, w * 0.12, 0.3, 6, [0.5, 0.26, 0.18]);
+ const ty = top + (kind === 2 ? 0.9 : 1.01);
+ if (snow > 0.05 && q(6) > 0.3) B.box('rsnow', f, 0, ty + 0.03 * snow, 0, w + 0.1, 0.07 * snow + 0.02, d + 0.1, SN);
 }
 
 /* modern modules (basic) */

@@ -1,6 +1,6 @@
 /*
  * streets.js - the street sink: planned ribbons (lib/streetPlan.js) + furniture (lib/streetPlace.js) -> plain BufferGeometry per material key, grounded on Ht.
- * Pure of the editor: terrain access comes in as deps { Ht, tCol }, so tools can call it too. Returns { g: {key: geo}, lamps, walks, specs, junctions, stats }.
+ * Pure of the editor: terrain access comes in as deps { Ht, tCol }, so tools can call it too. Returns { g: {key: geo}, lamps, walks, specs, junctions, walls, buildings: [{G, base}] (houses option: terraced rows, G = buildingMesh output, y relative to base), stats }.
  * Keys are PM keys (propmats.js): cobble setts herringbone fan asphalt pavers granite slush mark (paving, metric uv, one texture tile per PAVE_TILE m), rsnow (world uv + tCol colour),
  * plus the prop keys of streetProps.js. Snow is geometry (a cover mesh whose vertices sink under the stones where the mask is low), never alpha, so the path tracer sees it.
  *
@@ -15,6 +15,8 @@ import { curvesToList, planStreets, findJunctions, junctionPoly, resample, insid
 import { placeFurniture } from '../lib/streetPlace.js';
 import { streetProp } from './streetProps.js';
 import { bank, lineFoot, SNOW } from './snow.js';
+import { buildingMesh } from './buildings.js';
+import { specFromLot } from '../graph/lib/buildingPipeline.js';
 
 const WORLD = (x, z) => [0.5 + x / 900, 0.5 - z / 900];
 /* mesh accumulator for one key */
@@ -356,56 +358,85 @@ export function buildStreets(P, deps) {
   }
  }
 
- /* demo houses: scale and wall anchors for the standalone scene */
+ /* demo houses: continuous terraced rows right at the sidewalk edge, real buildings (specFromLot + buildingMesh); the facade of each lot feeds the wall anchors.
+  * Own rng stream per street, so the furniture rng sequence is untouched. */
  const walls = [];
+ const buildings = [];
  if (P.houses) {
-  const H = acc('plank');
-  const roof = acc('plain');
-  const boxes = [];
+  const TS = {
+   plasterTown: { f: [2, 4], pitch: 48, gs: 0.25, hip: 0.1, over: 0.3 },
+   halfTimber: { f: [2, 3], pitch: 52, gs: 0.45, hip: 0.05, over: 0.45 }
+  };
+  const placed = [];
   specs.forEach((sp, si) => {
    if (sp.cls === 'plaza' || sp.cls === 'court') return;
    const S = frame(resample(sp.pts, 1));
-   const R = mul(sp.seed * 5 + 2);
+   const L = S[S.length - 1].s;
+   const T = mul(sp.seed * 11 + 3);
+   const at = s => {
+    let i = 1;
+    while (i < S.length - 1 && S[i].s < s) i++;
+    const a = S[i - 1];
+    const b = S[i];
+    const t = Math.min(1, Math.max(0, (s - a.s) / (b.s - a.s || 1)));
+    const tx = lerp(a.tx, b.tx, t);
+    const tz = lerp(a.tz, b.tz, t);
+    const l = Math.hypot(tx, tz) || 1;
+    return { x: lerp(a.x, b.x, t), z: lerp(a.z, b.z, t), tx: tx / l, tz: tz / l };
+   };
+   const o0 = sp.width / 2 + (sp.kerb ? 0.18 + (sp.sidewalk || 0) : 0) + 0.15;
    for (const side of [1, -1]) {
-    for (let s = 6 + R() * 6; s < S[S.length - 1].s - 6; s += 9 + R() * 6) {
-     const p = S.find(q => q.s >= s);
-     const w = 6 + R() * 3;
-     const d = 7 + R() * 2;
-     const o = sp.width / 2 + (sp.sidewalk || 0) + 2.2 + d / 2;
-     const cx = p.x - p.tz * o * side;
-     const cz = p.z + p.tx * o * side;
-     const yaw = Math.atan2(p.tx, p.tz);
-     if (insideOther(specs, si, cx, cz, -d)) continue;
-     if (boxes.some(b => Math.hypot(b.x - cx, b.z - cz) < (w + b.w) * 0.6 + 2)) continue;
-     boxes.push({ x: cx, z: cz, w, d, yaw, side, tx: p.tx, tz: p.tz, hh: 5.2 + R() * 1.6, col: [0.55 + R() * 0.25, 0.45 + R() * 0.2, 0.35 + R() * 0.15] });
+    const lots = [];
+    for (let s = 0; s < L - 4; ) {
+     const w = 5 + T() * 4;
+     const d = 9 + T() * 3;
+     const tk = T();
+     const tf = T();
+     const tg = T();
+     const th = T();
+     const tv = T();
+     const tp = T();
+     const ts = Math.floor(T() * 4294967296);
+     if (s + w > L) break;
+     const A = at(s);
+     const B = at(s + w);
+     const pt = (q, o) => [q.x - q.tz * o * side, q.z + q.tx * o * side];
+     const ring = [pt(A, o0), pt(B, o0), pt(B, o0 + d), pt(A, o0 + d)];
+     const cx = ring.reduce((m, q) => m + q[0], 0) / 4;
+     const cz = ring.reduce((m, q) => m + q[1], 0) / 4;
+     const bad = [...ring, [cx, cz], [(ring[0][0] + ring[1][0]) / 2, (ring[0][1] + ring[1][1]) / 2], [(ring[2][0] + ring[3][0]) / 2, (ring[2][1] + ring[3][1]) / 2]].some(q => insideOther(specs, si, q[0], q[1], -2.5) || flat(q[0], q[1]) > 0.02) || placed.some(q => q.si !== si && Math.hypot(q.x - cx, q.z - cz) < 6.5);
+     s += w;
+     lots.push({ ring, cx, cz, w, ok: !bad, tk, tf, tg, th, tv, tp, ts, A, B });
     }
+    lots.forEach((q, k) => {
+     if (!q.ok) return;
+     placed.push({ si, x: q.cx, z: q.cz });
+     const style = q.tk < 0.3 ? 'halfTimber' : 'plasterTown';
+     const st = TS[style];
+     const nf = st.f[0] + Math.floor(q.tf * (st.f[1] - st.f[0] + 1 - 1e-6));
+     const tx = q.B.x - q.A.x;
+     const tz = q.B.z - q.A.z;
+     const l = Math.hypot(tx, tz) || 1;
+     const gs = q.tg < st.gs;
+     const lot = {
+      id: `st${si}_${side}_${k}`,
+      seed: q.ts,
+      style,
+      footprint: q.ring,
+      base: Math.min(...q.ring.map(r => Ht(r[0], r[1])), Ht(q.cx, q.cz)),
+      floors: Array(nf).fill(0),
+      roof: { type: q.th < st.hip ? 'hip' : 'gable', pitch: st.pitch * (0.95 + q.tp * 0.1), overhang: st.over, ridgeDir: gs ? [-tz / l, tx / l] : [tx / l, tz / l] },
+      walls: [{ street: true }, { party: !!lots[k + 1]?.ok }, {}, { party: !!lots[k - 1]?.ok }]
+     };
+     const spec = specFromLot(lot, { sample: Ht });
+     if (!spec) return;
+     spec.lit = !!P.light;
+     const G = buildingMesh(spec, snow);
+     if (G?.g && Object.keys(G.g).length) buildings.push({ G, base: spec.base });
+     walls.push([q.ring[0][0], q.ring[0][1], q.ring[1][0], q.ring[1][1]]);
+    });
    }
   });
-  for (const b of boxes) {
-   const g = new THREE.BoxGeometry(b.w, b.hh, b.d).translate(0, b.hh / 2, 0).rotateY(b.yaw);
-   const pr = new THREE.ConeGeometry(Math.hypot(b.w, b.d) / 2 + 0.4, 2.6, 4, 1).rotateY(Math.PI / 4).scale(1, 1, 1).translate(0, b.hh + 1.3, 0).rotateY(b.yaw);
-   const base = Ht(b.x, b.z);
-   for (const [gg, a, c] of [[g, H, b.col], [pr, roof, [0.32, 0.2, 0.17]]]) {
-    gg.translate(b.x, base, b.z);
-    const gi = gg.toNonIndexed();
-    const Pp = gi.attributes.position;
-    const Nn = gi.attributes.normal;
-    for (let i = 0; i < Pp.count; i++) {
-     const ax = Math.abs(Nn.getX(i));
-     const az = Math.abs(Nn.getZ(i));
-     const uv = ax > az ? [Pp.getZ(i), Pp.getY(i)] : az > 0.01 ? [Pp.getX(i), Pp.getY(i)] : [Pp.getX(i), Pp.getZ(i)];
-     const k = a.v(Pp.getX(i), Pp.getY(i), Pp.getZ(i), uv[0] * 0.5, uv[1] * 0.5, c.map(x => x ** 2.2));
-     void k;
-    }
-    for (let i = 0; i < Pp.count; i += 3) a.I.push(a.P.length / 3 - Pp.count + i, a.P.length / 3 - Pp.count + i + 1, a.P.length / 3 - Pp.count + i + 2);
-   }
-   /* facade facing the street (the side nearest the street axis) */
-   const nx = -b.tz * b.side;
-   const nz = b.tx * b.side;
-   const fx = b.x - nx * b.d / 2;
-   const fz = b.z - nz * b.d / 2;
-   walls.push([fx - b.tx * b.w / 2, fz - b.tz * b.w / 2, fx + b.tx * b.w / 2, fz + b.tz * b.w / 2]);
-  }
  }
 
  /* furniture */
@@ -457,5 +488,5 @@ export function buildStreets(P, deps) {
  }
  stats.props = pts.length;
  stats.lamps = lamps.length;
- return { g, lamps, walks, specs, junctions: J, walls, stats };
+ return { g, lamps, walks, specs, junctions: J, walls, buildings, stats };
 }
