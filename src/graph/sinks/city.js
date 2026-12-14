@@ -8,9 +8,16 @@
 import * as THREE from 'three';
 import { buildingMesh } from '../../gen/buildings.js';
 import { propMesh } from '../../gen/propmats.js';
+import { streetProp } from '../../gen/streetProps.js';
 import { specFromLot, LOT_ROOF, LOT_STYLE } from '../lib/buildingPipeline.js';
 
 let warned = false;
+const streetMat = () => {
+ const m = (MAT.street2 ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
+ m.polygonOffset = true;
+ m.polygonOffsetFactor = -2;
+ return m;
+};
 const CELL = 4;
 const WALL_H = 3.6;
 const WALL_T = 1.2;
@@ -129,31 +136,124 @@ const disposeTree = o =>
   for (const m of [].concat(c.material || [])) if (!Object.values(MAT).includes(m)) m.dispose();
  });
 
-/* ribbon along polylines draped on the ground: pts [[x,z]], width w, lift above the ground */
+const lin3 = c => c.map(x => x ** 2.2);
+const nz = (x, z, n) => {
+ const t = Math.sin(x * 127.1 + z * 311.7 + n * 74.7) * 43758.5453;
+ return t - Math.floor(t);
+};
+const smooth = (a, b, x) => {
+ const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+ return t * t * (3 - 2 * t);
+};
+const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const SNOWC = [0.84, 0.87, 0.9];
+const TROD = [0.56, 0.55, 0.54];
+const SLUSH = [0.5, 0.47, 0.44];
+/* a trodden-snow vertex: height offset and colour at lateral position t (-1..1) across a street of width w, or a plaza ring (heap 0..1 toward the walls) */
+function trodden(x, z, heap, ctr, track) {
+ const n = nz(x * 0.6, z * 0.6, 3) * 0.5 + nz(x * 0.13, z * 0.13, 5) * 0.5;
+ let c = mix3(SNOWC, [0.93, 0.95, 0.97], heap);
+ c = mix3(c, TROD, Math.min(1, ctr * (0.5 + 0.7 * n)) * (1 - heap));
+ c = mix3(c, SLUSH, track * 0.55);
+ const k = 0.97 + 0.06 * nz(x * 2.1, z * 2.1, 9);
+ return [lin3(c).map(v => v * k), 0.12 * heap * (0.8 + 0.4 * n) - 0.03 * ctr * (1 - heap) - 0.03 * track];
+}
+/* ribbon along polylines draped on the ground: pts [[x,z]], width w, lift above the ground. Cross-section of 11 columns: snow heaped toward the edges (soft
+   edge, no hard polygon rim), a trodden middle, two shallow wheel grooves with slush in wide streets; colours per vertex */
 function ribbons(list, ground, lift) {
  const pos = [];
+ const col = [];
  const idx = [];
+ const T = [-1, -0.9, -0.72, -0.5, -0.3, -0.1, 0.1, 0.3, 0.5, 0.72, 0.9, 1];
+ const NC = T.length;
  for (const [a, b, w] of list) {
   const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
   if (len < 0.01) continue;
-  const n = Math.max(1, Math.ceil(len / 4));
-  const nx = (-(b[1] - a[1]) / len) * (w / 2);
-  const nz = ((b[0] - a[0]) / len) * (w / 2);
+  const n = Math.max(1, Math.ceil(len / 2));
+  const nx = -(b[1] - a[1]) / len;
+  const nzv = (b[0] - a[0]) / len;
   const base = pos.length / 3;
   for (let k = 0; k <= n; k++) {
-   const x = a[0] + ((b[0] - a[0]) * k) / n;
-   const z = a[1] + ((b[1] - a[1]) * k) / n;
-   pos.push(x + nx, ground(x + nx, z + nz) + lift, z + nz, x - nx, ground(x - nx, z - nz) + lift, z - nz);
+   const cx = a[0] + ((b[0] - a[0]) * k) / n;
+   const cz = a[1] + ((b[1] - a[1]) * k) / n;
+   const wob = 0.12 * Math.sin(k * 1.7 + a[0] * 0.3);
+   for (const t of T) {
+    const o = (t * w) / 2;
+    const x = cx + nx * o;
+    const z = cz + nzv * o;
+    const at = Math.abs(t);
+    const heap = smooth(0.62, 1.0, at);
+    const ctr = Math.exp(-((t / 0.45) ** 2));
+    const track = w >= 2.6 ? Math.exp(-(((Math.abs(o + wob) - 0.8) / 0.22) ** 2)) * (1 - heap) * (0.6 + 0.4 * nz(cx * 0.2, cz * 0.2, 1)) : 0;
+    const [c, dy] = trodden(x, z, heap, ctr, track);
+    pos.push(x, ground(x, z) + lift + dy, z);
+    col.push(...c);
+   }
    if (k) {
-    const i = base + (k - 1) * 2;
-    idx.push(i, i + 2, i + 1, i + 1, i + 2, i + 3);
+    const i = base + (k - 1) * NC;
+    for (let q = 0; q < NC - 1; q++) idx.push(i + q, i + q + NC, i + q + 1, i + q + 1, i + q + NC, i + q + NC + 1);
    }
   }
  }
  const g = new THREE.BufferGeometry();
  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+ g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
  g.setIndex(idx);
  g.computeVertexNormals();
+ return g;
+}
+
+/* the market plaza: rings shrunk toward the centroid, snow heaped at the rim, trodden and slushy inside */
+function plazaMesh(poly, ground, lift) {
+ const n = poly.length;
+ if (n < 3) return null;
+ let cx = 0;
+ let cz = 0;
+ for (const q of poly) {
+  cx += q[0] / n;
+  cz += q[1] / n;
+ }
+ const F = [1, 0.93, 0.8, 0.6, 0.38, 0.16];
+ const pos = [];
+ const col = [];
+ const idx = [];
+ for (const f of F) {
+  for (const q of poly) {
+   const x = cx + (q[0] - cx) * f;
+   const z = cz + (q[1] - cz) * f;
+   const heap = smooth(0.8, 1.0, f);
+   const patch = smooth(0.1, 0.5, nz(x * 0.11, z * 0.11, 31));
+   const ctr = Math.min(1, (1 - smooth(0.2, 0.9, f)) * 1.1 + patch * 0.7);
+   const [c, dy] = trodden(x, z, heap, ctr, patch * 0.4 * (1 - heap));
+   pos.push(x, ground(x, z) + lift + dy, z);
+   col.push(...c);
+  }
+ }
+ for (let r = 0; r + 1 < F.length; r++) {
+  for (let i = 0; i < n; i++) {
+   const a = r * n + i;
+   const b = r * n + ((i + 1) % n);
+   idx.push(a, a + n, b, b, a + n, b + n);
+  }
+ }
+ const g = new THREE.BufferGeometry();
+ g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+ g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+ g.setIndex(idx);
+ g.computeVertexNormals();
+ /* make every face point up whichever way the polygon winds */
+ const Nn = g.attributes.normal;
+ let up = 0;
+ for (let i = 0; i < Nn.count; i++) up += Nn.getY(i);
+ if (up < 0) {
+  const ix = g.index.array;
+  for (let i = 0; i < ix.length; i += 3) {
+   const t = ix[i + 1];
+   ix[i + 1] = ix[i + 2];
+   ix[i + 2] = t;
+  }
+  g.computeVertexNormals();
+ }
  return g;
 }
 
@@ -271,11 +371,17 @@ export function applyTown(group, town, opts = {}) {
  const S = town?.streets;
  if (S?.edges?.length) {
   const list = S.edges.map(e => [S.verts[e.a], S.verts[e.b], e.w]);
-  const m = new THREE.Mesh(ribbons(list, (x, z) => ground(x, z), 0.07), mat('street', '#aeb6bd', 1));
-  m.material.polygonOffset = true;
-  m.material.polygonOffsetFactor = -2;
+  const m = new THREE.Mesh(ribbons(list, (x, z) => ground(x, z), 0.07), streetMat());
   m.receiveShadow = true;
   st.misc.add(m);
+ }
+ if (S?.market?.plaza?.length > 2) {
+  const pg = plazaMesh(S.market.plaza, (x, z) => ground(x, z), 0.075);
+  if (pg) {
+   const m = new THREE.Mesh(pg, streetMat());
+   m.receiveShadow = true;
+   st.misc.add(m);
+  }
  }
  const { segs, towers } = wallParts(town?.wall);
  const parts = [];
@@ -291,18 +397,28 @@ export function applyTown(group, town, opts = {}) {
   }
  }
  for (const t of towers) parts.push(box(t.p[0], ground(t.p[0], t.p[1]) + 3.5, t.p[1], 3.6, 8, 3.6, t.r));
- for (const sp of town?.specials ?? []) {
-  const [x, z] = sp.p;
-  const y = ground(x, z);
-  if (sp.kind === 'well') parts.push(box(x, y + 0.5, z, 1.6, 1, 1.6, 0));
-  else parts.push(box(x, y + 1, z, 2.2, 2, 1.6, sp.rot || 0));
- }
  if (parts.length) {
   const m = new THREE.Mesh(merge(parts), mat('stone', '#8d8f91', 0.95));
   m.castShadow = true;
   m.receiveShadow = true;
   st.misc.add(m);
  }
+ /* market props: stone well with a plank roof, wooden stall booths; real prop geometry, shared by key, tinted per vertex */
+ const specials = town?.specials ?? [];
+ specials.forEach((sp, i) => {
+  const [x, z] = sp.p;
+  const kind = sp.type ?? sp.kind;
+  const G = streetProp(kind === 'well' ? 'well' : 'stall', (hash(`${i}|${x.toFixed(1)}|${z.toFixed(1)}`) % 97) / 97, 1);
+  if (!G) return;
+  const y = ground(x, z);
+  for (const k in G.g) {
+   if (k === 'rune') continue;
+   const m = propMesh(G, k, false);
+   m.position.set(x, y, z);
+   m.rotation.y = sp.rot || 0;
+   st.misc.add(m);
+  }
+ });
  group.add(st.misc);
  /* collision grids */
  st.grid = new Map();

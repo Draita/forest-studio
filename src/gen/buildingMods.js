@@ -31,24 +31,53 @@ export const vn = (s, x, y) => {
  return a + (b - a) * ux + (c - a + (a - b - c + d) * ux) * uy;
 };
 
-export function window_(B, m, f, pal, lit) {
+/* arch outline from the left spring (-w/2, yb) to the right spring (w/2, yb) as [x, y] points: semicircle, or equilateral pointed (gothic, apex yb + 0.866 w) */
+export const archPts = (w, yb, gothic) => {
+ const o = [];
+ if (gothic) {
+  for (let i = 0; i <= 4; i++) {
+   const t = Math.PI - (Math.PI / 3) * (i / 4);
+   o.push([w / 2 + w * Math.cos(t), yb + w * Math.sin(t)]);
+  }
+  for (let i = 1; i <= 4; i++) {
+   const t = Math.PI / 3 - (Math.PI / 3) * (i / 4);
+   o.push([-w / 2 + w * Math.cos(t), yb + w * Math.sin(t)]);
+  }
+  return o;
+ }
+ for (let i = 0; i <= 8; i++) o.push([Math.cos(Math.PI * (1 - i / 8)) * w / 2, yb + Math.sin(Math.PI * i / 8) * w / 2]);
+ return o;
+};
+export const archRise = (w, gothic) => (gothic ? 0.866 * w : w / 2);
+
+/* rc = recess: glass and frame sit rc behind the wall plane (the wall has a hole, see buildings.js); sill and lintel stay proud on the wall plane */
+export function window_(B, m, f, pal, lit, rc = 0) {
  const { w, h, y } = m;
  const fr = 0.06;
  const g = lit ? [0.9, 0.7, 0.4] : GLASS;
  const c = y + h / 2;
- /* pane, a hair proud of the wall; arched windows get a semicircular head */
+ const fo = f;
+ if (rc) f = { ...f, o: f.o.map((x, i) => x - f.n[i] * rc) };
+ const sillD = 0.15 + 0.9 * rc;
+ const sillZ = (0.15 - 0.9 * rc) / 2;
+ const trim = pal.trim;
+ const sill = () => {
+  B.box(pal.fk, fo, 0, y - 0.03, sillZ, w + 0.2, 0.07, sillD, trim);
+  B.box(pal.fk, fo, 0, y - 0.1, 0.05, w + 0.08, 0.07, 0.1, trim.map(x => x * 0.93));
+ };
+ /* pane, a hair proud of the frame plane; arched windows get a round or pointed head */
  if (m.var === 'arched' && h > w * 1.3) {
-  const r = w / 2;
-  const yb = y + h - r;
-  const pts = [[-r, y], [r, y], [r, yb]];
-  for (let i = 1; i < 8; i++) pts.push([Math.cos(Math.PI * i / 8) * r, yb + Math.sin(Math.PI * i / 8) * r]);
-  pts.push([-r, yb]);
+  const rise = archRise(w, pal.gothic);
+  const yb = y + h - rise;
+  const A = archPts(w, yb, pal.gothic);
+  const pts = [[-w / 2, y], [w / 2, y], ...A.slice().reverse()];
   B.poly('wglass', pts.map(p => toW(f, p[0], p[1], 0.015)), f.n, g, { concave: true });
-  B.box(pal.fk, f, 0, y + (h - r) / 2, 0.04, fr, h - r, 0.06, pal.frame);
-  B.box(pal.fk, f, -r, y + (h - r) / 2, 0.04, fr, h - r, 0.08, pal.frame);
-  B.box(pal.fk, f, r, y + (h - r) / 2, 0.04, fr, h - r, 0.08, pal.frame);
+  B.box(pal.fk, f, 0, y + (h - rise) / 2, 0.04, fr, h - rise, 0.06, pal.frame);
+  B.box(pal.fk, f, -w / 2, y + (h - rise) / 2, 0.04, fr, h - rise, 0.08, pal.frame);
+  B.box(pal.fk, f, w / 2, y + (h - rise) / 2, 0.04, fr, h - rise, 0.08, pal.frame);
   B.box(pal.fk, f, 0, yb, 0.04, w, fr, 0.06, pal.frame);
-  B.box(pal.fk, f, 0, y, 0.06, w + 0.2, 0.07, 0.14, pal.trim);
+  if (pal.gothic) B.box(pal.fk, f, 0, yb + rise * 0.45, 0.04, fr, rise * 0.9, 0.06, pal.frame);
+  sill();
   return;
  }
  B.quad('wglass', toW(f, -w / 2, y, 0.015), toW(f, w / 2, y, 0.015), toW(f, w / 2, y + h, 0.015), toW(f, -w / 2, y + h, 0.015), f.n, g);
@@ -59,8 +88,11 @@ export function window_(B, m, f, pal, lit) {
  if (m.var !== 'hatch') {
   B.box(pal.fk, f, 0, c, 0.04, 0.035, h, 0.05, pal.frame);
   B.box(pal.fk, f, 0, c + h * 0.12, 0.04, w, 0.035, 0.05, pal.frame);
-  B.box(pal.fk, f, 0, y - 0.04, 0.08, w + 0.18, 0.06, 0.16, pal.trim);
-  if (h > 0.6) B.box(pal.fk, f, 0, y + h + 0.1, 0.05, w + 0.2, 0.1, 0.1, pal.trim);
+  sill();
+  if (h > 0.6) {
+   B.box(pal.fk, fo, 0, y + h + 0.06, 0.06, w + 0.26, 0.1, 0.12, trim);
+   B.box(pal.fk, fo, 0, y + h + 0.14, 0.04, w + 0.14, 0.06, 0.08, trim.map(x => x * 0.93));
+  }
  }
 }
 

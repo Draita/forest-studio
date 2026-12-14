@@ -5,6 +5,7 @@
  * block edge on alternating sides, benches and bins sparse along the sidewalk, never on another carriageway. Old-town rules from doc city-generator.md 4b:
  * lamps every 25-35 m alternating on main streets, always at crossings, kept 0.6 m off walls and 2 m from doors; wall lanterns and hanging lamps in lanes < 5 m.
  */
+import { mul } from './util.js';
 import { polyLen, nearestOn, insideOther, junctionPoly } from './streetPlan.js';
 
 const along = (pts, s) => {
@@ -52,6 +53,8 @@ export function placeFurniture(specs, junctions, { lamps = true, furniture = tru
   const old = s.era === 'old';
   const edge = old ? hw + 0.55 : hw + 0.18 + (s.sidewalk ? s.sidewalk * 0.5 : 0.7);
   const lampSide = k => (k % 2 ? 1 : -1);
+  const hr = mul((s.seed ?? 0) * 131 + i * 17 + 7);
+  const addH = (type, x, z, rot = 0, scale = 1) => out.push({ type, x, z, rot, scale, v: hr() });
   if (lamps && (s.cls === 'main' || s.cls === 'lane') && L > 6) {
    const narrow = old && s.width < 5;
    const sp = lampSpacing * (narrow ? 1.25 : 1);
@@ -60,7 +63,23 @@ export function placeFurniture(specs, junctions, { lamps = true, furniture = tru
     const p = along(s.pts, d);
     const q = sideAt(p, edge, lampSide(k));
     if (!free(i, q.x, q.z)) continue;
-    add(old ? 'lantern-post' : 'led-pole', q.x, q.z, q.yaw);
+    rng(); /* the old even-spaced lamp: its draw is kept so the furniture stream is unchanged */
+   }
+   /* irregular lamps from a separate hash stream: uneven gaps, side picked at random, wall lanterns where a facade is close, fewer free posts in old streets */
+   const gap = sp * (old ? 1.5 : 1.05);
+   for (let d = gap * (0.3 + 0.5 * hr()), n = 0; d < L - 3; d += gap * (0.55 + 0.9 * hr()), n++) {
+    if (narrow) break; /* narrow old lanes keep the wall lanterns and hanging lamps below */
+    if (old && hr() < 0.22) continue;
+    const p = along(s.pts, d);
+    const side = hr() < (n % 2 ? 0.7 : 0.3) ? 1 : -1;
+    const q = sideAt(p, edge + (hr() - 0.5) * 0.3, side);
+    if (!free(i, q.x, q.z)) continue;
+    const dw = old && walls.length ? ray(walls, p.x, p.z, -p.tz * side, p.tx * side, hw + 1.5) : Infinity;
+    if (Number.isFinite(dw) && hr() < 0.6) {
+     const nx = -p.tz * side;
+     const nz = p.tx * side;
+     addH('wall-lantern', p.x + nx * (dw - 0.05), p.z + nz * (dw - 0.05), Math.atan2(-nx, -nz));
+    } else addH(old ? 'lantern-post' : 'led-pole', q.x, q.z, q.yaw);
    }
   }
   if (lamps && old && s.cls === 'lane' && L > 8) {
@@ -133,6 +152,26 @@ export function placeFurniture(specs, junctions, { lamps = true, furniture = tru
     const r = rng();
     add(r < 0.35 ? 'barrel' : r < 0.6 ? 'crate' : r < 0.8 ? 'woodpile' : r < 0.92 ? 'handcart' : 'sled', q.x, q.z, q.yaw + (rng() - 0.5) * 0.5);
    });
+   /* human-scale clutter on the facades (hash stream): step with a boot scraper, a bicycle, a shovel, barrels, a crate */
+   if (walls.length && s.cls !== 'plaza') {
+    for (let d = 5 + hr() * 8; d < L - 3; d += 11 + hr() * 17) {
+     if (hr() < 0.35) continue;
+     const p = along(s.pts, d);
+     const side = hr() < 0.5 ? 1 : -1;
+     const dw = ray(walls, p.x, p.z, -p.tz * side, p.tx * side, hw + 1.5);
+     if (!Number.isFinite(dw)) continue;
+     const nx = -p.tz * side;
+     const nz = p.tx * side;
+     const yaw = Math.atan2(-nx, -nz);
+     const r = hr();
+     const t = r < 0.3 ? 'doorstep' : r < 0.5 ? 'bicycle' : r < 0.62 ? 'shovel' : r < 0.78 ? 'barrel' : r < 0.9 ? 'crate' : 'handcart';
+     const off = dw - (t === 'doorstep' ? 0.3 : t === 'bicycle' || t === 'shovel' ? 0.12 : 0.45);
+     const x = p.x + nx * off;
+     const z = p.z + nz * off;
+     if (!free(i, x, z)) continue;
+     addH(t, x, z, yaw + (t === 'doorstep' || t === 'bicycle' || t === 'shovel' ? 0 : (hr() - 0.5) * 0.6));
+    }
+   }
   } else {
    every(40 / dens, 0.5, (p, k) => {
     const q = sideAt(p, edge + 0.3, lampSide(k));

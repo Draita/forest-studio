@@ -182,10 +182,16 @@ export function buildStreets(P, deps) {
   /* snow cover: finer grid over the carriageway, ruts / trodden centre / fresh edges, ploughed on modern streets */
   if (snow > 0.02) {
    const SS = frame(resample(sp.pts, 0.75));
-   const nc = Math.max(4, Math.ceil((hw * 2) / 0.3));
+   const nc = Math.max(4, Math.ceil((hw * 2) / 0.2));
    const sn = acc('rsnow');
+   const plaza = sp.cls === 'plaza';
    const rows = SS.map(p => {
     const row = [];
+    /* ruts wander across the lane and change width along it; two tracks, so a centre line that drifts with s */
+    const drift = 0.14 * n3(p.s * 0.045, 21, sp.seed);
+    const rc = 0.8 + 0.12 * n3(p.s * 0.03, 23, sp.seed);
+    const rw = 0.2 + 0.07 * (n3(p.s * 0.06, 25, sp.seed) * 0.5 + 0.5);
+    const traffic = 0.4 + 0.6 * sstep(-0.3, 0.4, n3(p.s * 0.02, 5, sp.seed));
     for (let k = 0; k <= nc; k++) {
      const o = lerp(-hw, hw, k / nc);
      const a = Math.abs(o);
@@ -194,12 +200,36 @@ export function buildStreets(P, deps) {
      let d = snow * 0.1 * (0.6 + 0.4 * (n3(x * 0.4, z * 0.4, 11) * 0.5 + 0.5));
      const tc = tCol(x, z, Ht(x, z));
      let col = tc;
+     let dy = 0;
      if (sp.era === 'old') {
-      const traffic = 0.4 + 0.6 * sstep(-0.3, 0.4, n3(p.s * 0.02, 5, sp.seed));
-      const rut = Math.exp(-(((a - 0.8) / 0.26) ** 2)) * traffic;
-      const trod = Math.exp(-((o / 0.55) ** 2)) * (0.6 + 0.4 * n3(p.s * 0.1, 9, 1));
-      d *= (1 - 0.95 * rut) * (1 - 0.55 * trod) * (1 + 0.35 * sstep(hw - 1.1, hw - 0.3, a));
-      col = mixc(mixc(tc, [0.6, 0.57, 0.52], rut * 0.7), [0.72, 0.75, 0.8], trod * 0.5);
+      /* snow heaped against the walls and kerbs, falling off softly toward the middle */
+      const heap = sstep(hw - (plaza ? 2.6 : 1.3), hw - 0.05, a);
+      const base = d;
+      d *= 1 + (plaza ? 2.4 : 1.6) * heap;
+      let wet = 0;
+      let low = 0;
+      if (plaza) {
+       /* trodden paths and cobbles showing where people cross: broad noise patches, no wheel tracks */
+       const tr = sstep(0.05, 0.45, n3(x * 0.11, z * 0.11, 31)) * (1 - heap);
+       low = tr * (0.55 + 0.3 * n3(x * 0.9, z * 0.9, 33));
+       d *= 1 - 0.7 * low;
+       wet = tr * 0.5;
+       col = mixc(tc, [0.58, 0.56, 0.53], wet * 0.55);
+      } else {
+       const ra = Math.abs(a - rc - drift * Math.sign(o)) / rw;
+       const rut = Math.exp(-ra * ra) * traffic * (1 - heap);
+       /* raised slush shoulders just outside the groove, kept in the same mask */
+       const sh = Math.exp(-(((Math.abs(a - rc - drift * Math.sign(o)) - rw * 1.7) / (rw * 0.7)) ** 2)) * traffic * (1 - heap);
+       const trod = Math.exp(-((o / 0.55) ** 2)) * (0.6 + 0.4 * n3(p.s * 0.1, 9, 1));
+       d *= 1 - 0.35 * trod;
+       dy = -(0.03 + 0.03 * n3(p.s * 0.2, 27, 3) ** 2) * rut * 1.0 + 0.025 * sh - 0.012 * trod;
+       d = Math.max(d, 0.02 * (1 - rut));
+       const slush = [0.5 + 0.06 * n3(x * 2, z * 2, 41), 0.47, 0.44];
+       col = mixc(mixc(tc, slush, rut * 0.75), [0.72, 0.75, 0.8], Math.max(trod * 0.45, sh * 0.5));
+       wet = rut;
+      }
+      void base;
+      void wet;
      } else {
       /* ploughed: carriageway nearly clear, a slushy windrow at the gutter */
       const wheel = Math.exp(-(((a - 1) / 0.5) ** 2));
@@ -207,7 +237,8 @@ export function buildStreets(P, deps) {
       col = mixc(tc, [0.58, 0.58, 0.6], 0.5 + 0.3 * wheel);
      }
      const sy = gy(x, z, dyAt(sp, o));
-     const y = sy - 0.035 + (d + 0.035) * sstep(0, 0.03, d);
+     /* the groove may dip below the snow base, never below the stones */
+     const y = sy - 0.035 + (Math.max(d + dy, 0.0) + 0.035) * sstep(0, 0.03, d + 0.02);
      const [u, v] = WORLD(x, z);
      row.push(sn.v(x, y, z, u, v, col));
     }
@@ -440,6 +471,36 @@ export function buildStreets(P, deps) {
  }
 
  /* furniture */
+ /* per-lamp variation from a hash of the position: its own stream, nothing is drawn from the sim rng */
+ const LAMPY = new Set(['lantern-post', 'led-pole', 'wall-lantern', 'hanging-lamp', 'plaza-lamp']);
+ const hsh = (x, z, n) => {
+  const t = Math.sin(x * 127.1 + z * 311.7 + n * 74.7) * 43758.5453;
+  return t - Math.floor(t);
+ };
+ const lampVar = o => {
+  const wall = o.type === 'wall-lantern' || o.type === 'hanging-lamp';
+  const lean = wall ? 0 : hsh(o.x, o.z, 1) * 0.026;
+  const dir = hsh(o.x, o.z, 2) * 6.283;
+  const hk = wall ? 1 : 0.93 + 0.14 * hsh(o.x, o.z, 3);
+  const m = new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(Math.cos(dir), 0, Math.sin(dir)), lean).multiply(new THREE.Matrix4().makeScale(1, hk, 1));
+  /* lantern tint warm..sodium, brightness, snow cap thickness */
+  const warm = hsh(o.x, o.z, 4);
+  return { m, tint: [1, 0.82 + 0.16 * warm, 0.55 + 0.4 * warm * warm], bright: 0.75 + 0.5 * hsh(o.x, o.z, 5), cap: 0.4 + 1.1 * hsh(o.x, o.z, 6) };
+ };
+ const variant = (g, k, o, v) => {
+  const Pp = g.attributes.position;
+  if (k === 'bulb' && g.attributes.color && o.type !== 'led-pole' && o.type !== 'plaza-lamp') {
+   const Cc = g.attributes.color;
+   for (let i = 0; i < Cc.count; i++) Cc.setXYZ(i, Cc.getX(i) * v.tint[0] * v.bright, Cc.getY(i) * v.tint[1] * v.bright, Cc.getZ(i) * v.tint[2] * v.bright);
+  }
+  if (k === 'rsnow') {
+   /* snow cap: thin or thick about the lump centre (the whole part is lamp snow) */
+   let cy = 0;
+   for (let i = 0; i < Pp.count; i++) cy += Pp.getY(i);
+   cy /= Pp.count || 1;
+   for (let i = 0; i < Pp.count; i++) Pp.setY(i, cy + (Pp.getY(i) - cy) * v.cap);
+  }
+ };
  const pts = P.points ?? placeFurniture(specs, J, { lamps: P.lamps ?? true, furniture: P.furniture ?? true, lampSpacing: P.lampSpacing ?? 30, density: P.density ?? 1, walls: P.walls ?? walls, anchors: P.anchors ?? [] }, rng);
  const parts = {};
  const lamps = [];
@@ -448,11 +509,15 @@ export function buildStreets(P, deps) {
   const G = streetProp(o.type, o.v ?? 0, o.scale ?? 1);
   if (!G) continue;
   const y = Ht(o.x, o.z);
+  const vary = LAMPY.has(o.type) ? lampVar(o) : null;
   M.makeRotationY(o.rot).setPosition(o.x, y, o.z);
+  if (vary) M.multiply(vary.m);
   for (const k in G.g) {
    /* the signpost's rune decal needs its text rows (propGeo's rune list), which a street layer does not carry: no decal rather than a crash in runeTex */
    if (k === 'rune') continue;
-   const g = G.g[k].clone().applyMatrix4(M);
+   const g = G.g[k].clone();
+   if (vary) variant(g, k, o, vary);
+   g.applyMatrix4(M);
    if (k === 'rsnow') {
     const Pp = g.attributes.position;
     const U = new Float32Array(Pp.count * 2);

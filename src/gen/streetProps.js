@@ -240,19 +240,104 @@ function handcart() {
 function stall(seed) {
  const r = mul(seed * 17 + 1);
  const G = newG(1.8);
- const [w, d, H] = [2.6, 1.6, 2.5];
- for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) put(G, 'plank', box(0.08, H - (z < 0 ? 0.25 : 0), 0.08), { p: [(x * w) / 2, 0, (z * d) / 2], c: [0.62, 0.5, 0.38] });
- put(G, 'plank', box(w, 0.08, 0.5), { p: [0, 0.95, d / 2 - 0.05], c: [0.72, 0.6, 0.45] });
- put(G, 'plank', box(w, 0.9, 0.05), { p: [0, 0, d / 2 + 0.12], c: [0.65, 0.53, 0.4] });
- /* striped canvas roof sloping to the front, snow-loaded */
- const stripe = r() < 0.5 ? [0.7, 0.18, 0.15] : [0.2, 0.35, 0.5];
- for (let i = 0; i < 6; i++) {
-  const x = -w / 2 + (i + 0.5) * (w / 6);
-  const g = new THREE.BoxGeometry(w / 6, 0.03, d + 0.5);
-  put(G, 'plain', g, { p: [x, H - 0.1, 0], rx: 0.17, c: i % 2 ? [0.9, 0.88, 0.82] : stripe });
+ const [w, d, H] = [2.6, 1.6, 2.35];
+ const wood = [0.55 + 0.08 * r(), 0.43 + 0.06 * r(), 0.32];
+ const plank = [0.62, 0.5, 0.38];
+ /* wooden frame: four posts (front ones taller), a back wall of boards, a counter board on a plank front, cross braces */
+ for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) put(G, 'plank', box(0.09, H - (z < 0 ? 0.3 : 0), 0.09), { p: [(x * w) / 2, 0, (z * d) / 2], c: wood });
+ for (let i = 0; i < 7; i++) put(G, 'plank', box(w / 7 - 0.01, H - 0.55, 0.03), { p: [-w / 2 + (i + 0.5) * (w / 7), 0.2, -d / 2], c: [wood[0] * (0.85 + 0.2 * r()), wood[1] * (0.85 + 0.2 * r()), wood[2]] });
+ for (const sd of [-1, 1]) put(G, 'plank', box(0.05, 0.06, d), { p: [sd * (w / 2), 1.0, 0], c: wood });
+ put(G, 'plank', box(w + 0.1, 0.07, 0.55), { p: [0, 0.95, d / 2 - 0.05], c: plank });
+ put(G, 'plank', box(w, 0.92, 0.05), { p: [0, 0, d / 2 + 0.2], c: wood });
+ put(G, 'plank', box(w, 0.06, d - 0.1), { p: [0, 0.0, 0], c: wood });
+ /* pitched roof, ridge along x: two panels, canvas stripes or planks, with snow loaded on each */
+ const ha = 0.3;
+ const ov = d / 2 + 0.28;
+ const Hr = H + 0.3;
+ const canvas = r() < 0.65;
+ const stripe = r() < 0.5 ? [0.66, 0.17, 0.14] : [0.2, 0.34, 0.48];
+ const L = ov / Math.cos(ha);
+ for (const sd of [1, -1]) {
+  const yc = Hr - (Math.tan(ha) * ov) / 2;
+  const zc = (sd * ov) / 2;
+  if (canvas) {
+   for (let i = 0; i < 8; i++) {
+    const x = -w / 2 - 0.1 + (i + 0.5) * ((w + 0.2) / 8);
+    put(G, 'plain', new THREE.BoxGeometry((w + 0.2) / 8, 0.025, L), { p: [x, yc, zc], rx: sd * ha, c: i % 2 ? [0.88, 0.85, 0.78] : stripe });
+   }
+  } else {
+   for (let i = 0; i < 6; i++) {
+    const x = -w / 2 - 0.1 + (i + 0.5) * ((w + 0.2) / 6);
+    put(G, 'plank', new THREE.BoxGeometry((w + 0.2) / 6 - 0.012, 0.04, L), { p: [x, yc, zc], rx: sd * ha, c: [0.5 + 0.1 * r(), 0.4 + 0.06 * r(), 0.3] });
+   }
+  }
+  put(G, 'rsnow', ball(1, 12, 6), { p: [0, yc + 0.045, zc], rx: sd * ha, s: [w * 0.55, 0.08 + 0.04 * r(), L * 0.47] });
  }
- snow(G, [0, H + 0.02, 0.0], w * 0.52, 0.12, d * 0.6);
- for (const c of [[-0.6, 1.1, 0.4], [0.2, 1.1, 0.5], [0.8, 1.1, 0.3]]) put(G, 'plank', box(0.35, 0.22, 0.3), { p: [c[0], 0.97, c[2] + 0.2], c: [0.8, 0.68, 0.5] });
+ put(G, 'plank', box(w + 0.2, 0.06, 0.08), { p: [0, Hr - 0.03, 0], c: wood });
+ /* goods on the counter, something hanging from the front beam */
+ for (const c of [[-0.8, 0.0], [-0.1, 0.1], [0.7, -0.05]]) put(G, 'plank', box(0.34, 0.2, 0.3), { p: [c[0], 0.98, d / 2 + c[1]], c: [0.8, 0.68, 0.5], ry: (r() - 0.5) * 0.5 });
+ for (let i = 0; i < 3; i++) put(G, 'plain', cyl(0.03, 0.05, 0.22, 8), { p: [-0.8 + i * 0.8, H - 0.45, d / 2 + 0.1], c: [0.55, 0.3 + 0.15 * r(), 0.2] });
+ return fin(G);
+}
+/* a stone well: round curb, inner ice, two posts with a winch, rope and bucket, a small plank roof carrying snow */
+function well() {
+ const G = newG(1.4);
+ put(G, 'rock', lathe([[0.0, 0], [1.0, 0], [1.02, 0.12], [0.95, 0.88], [1.0, 0.92], [1.0, 1.0], [0.62, 1.0], [0.6, 0.9], [0.0, 0.5]], 20), { c: [0.66, 0.65, 0.63] });
+ put(G, 'ice', cyl(0.58, 0.58, 0.03, 16), { p: [0, 0.55, 0], c: [0.45, 0.55, 0.6] });
+ for (let i = 0; i < 12; i++) {
+  const a = (i / 12) * 6.2832;
+  put(G, 'rock', box(0.34, 0.1, 0.26), { p: [Math.cos(a) * 0.82, 1.0, Math.sin(a) * 0.82], ry: -a + 0.1 * Math.sin(i * 7.3), c: [0.7 - 0.05 * (i % 3), 0.69 - 0.04 * (i % 3), 0.66] });
+ }
+ for (const sd of [-1, 1]) put(G, 'plank', box(0.13, 2.1, 0.13), { p: [sd * 0.78, 1.0, 0], c: [0.5, 0.4, 0.3] });
+ put(G, 'plank', cyl(0.07, 0.07, 1.7, 8), { p: [0, 2.0, 0], rz: Math.PI / 2, c: [0.45, 0.36, 0.27] });
+ put(G, 'steel', box(0.04, 0.04, 0.3), { p: [0.95, 2.0, 0.12], c: [0.2, 0.2, 0.22] });
+ put(G, 'plain', cyl(0.008, 0.008, 0.95, 4), { p: [0.0, 1.1, 0.0], c: [0.5, 0.42, 0.3] });
+ put(G, 'plank', cyl(0.15, 0.12, 0.2, 10), { p: [0, 0.95, 0], c: [0.55, 0.45, 0.33] });
+ const ha = 0.5;
+ for (const sd of [1, -1]) {
+  put(G, 'plank', new THREE.BoxGeometry(2.0, 0.05, 0.95 / Math.cos(ha)), { p: [0, 3.0 - 0.18 - 0.23, sd * 0.37], rx: sd * ha, c: [0.45, 0.36, 0.27] });
+  put(G, 'rsnow', ball(1, 12, 6), { p: [0, 3.0 - 0.18 - 0.23 + 0.05, sd * 0.37], rx: sd * ha, s: [1.0, 0.1, 0.5] });
+ }
+ put(G, 'plank', box(2.0, 0.07, 0.07), { p: [0, 2.9, 0], c: [0.45, 0.36, 0.27] });
+ return fin(G);
+}
+/* a doorstep: a worn stone slab with a boot scraper at its side; the local back (-z) is the wall */
+function doorstep() {
+ const G = newG(0.8);
+ put(G, 'rock', box(1.1, 0.16, 0.5), { p: [0, 0, -0.05], c: [0.62, 0.61, 0.58] });
+ put(G, 'rock', box(1.2, 0.08, 0.35), { p: [0, 0, 0.3], c: [0.58, 0.57, 0.55] });
+ for (const sd of [-1, 1]) put(G, 'paint', box(0.02, 0.22, 0.02), { p: [0.78 + sd * 0.1, 0.0, -0.18], c: IRON });
+ put(G, 'paint', box(0.22, 0.05, 0.03), { p: [0.78, 0.2, -0.18], c: IRON });
+ snow(G, [-0.05, 0.17, -0.05], 0.4, 0.05, 0.18);
+ snow(G, [0.1, 0.09, 0.32], 0.5, 0.04, 0.14);
+ return fin(G);
+}
+/* a bicycle leaning against the wall (-z): wheels and frame in the x-y plane, tilted back */
+function bicycle() {
+ const G = newG(1);
+ const T = 0.22;
+ const tp = ([x, y, z]) => [x, y * Math.cos(T) - z * Math.sin(T), y * Math.sin(T) + z * Math.cos(T)];
+ for (const x of [-0.5, 0.5]) {
+  put(G, 'steel', new THREE.TorusGeometry(0.34, 0.016, 5, 20), { p: tp([x, 0.35, 0.1]), rx: T, c: [0.12, 0.12, 0.13] });
+  put(G, 'steel', new THREE.TorusGeometry(0.3, 0.005, 4, 16), { p: tp([x, 0.35, 0.1]), rx: T, c: [0.5, 0.5, 0.52] });
+ }
+ const fr = [[-0.5, 0.35], [-0.12, 0.35], [0.1, 0.8], [-0.2, 0.84], [-0.12, 0.35], [0.1, 0.8], [0.38, 0.85], [0.5, 0.35], [0.1, 0.8]];
+ put(G, 'paint', tube(fr.map(([x, y]) => tp([x, y, 0.1])), 0.014, 18, 5), { c: [0.2, 0.28, 0.2] });
+ put(G, 'paint', tube([tp([0.38, 0.85, 0.1]), tp([0.4, 0.98, 0.1])], 0.012, 2, 4), { c: IRON });
+ put(G, 'paint', tube([tp([0.4, 0.98, -0.1]), tp([0.4, 0.98, 0.3])], 0.012, 2, 4), { c: IRON });
+ put(G, 'plain', box(0.26, 0.05, 0.1), { p: tp([-0.2, 0.86, 0.1]), rx: T, c: [0.08, 0.06, 0.05] });
+ snow(G, tp([-0.2, 0.9, 0.1]), 0.12, 0.03, 0.05);
+ return fin(G);
+}
+/* a snow shovel leaning on the wall: ash handle with a T grip, wide tin blade */
+function shovel() {
+ const G = newG(0.5);
+ const T = 0.2;
+ const tp = ([x, y, z]) => [x, y * Math.cos(T) - z * Math.sin(T), y * Math.sin(T) + z * Math.cos(T)];
+ put(G, 'plank', cyl(0.016, 0.016, 1.25, 6), { p: tp([0, 0.25, 0.04]), rx: T, c: [0.7, 0.58, 0.42] });
+ put(G, 'plank', cyl(0.016, 0.016, 0.22, 6), { p: tp([0, 1.5, 0.04]), rz: Math.PI / 2, c: [0.7, 0.58, 0.42] });
+ put(G, 'steel', box(0.36, 0.01, 0.3), { p: tp([0, 0.03, 0.12]), rx: T - 0.25, c: [0.5, 0.52, 0.55] });
+ snow(G, tp([0, 0.07, 0.14]), 0.12, 0.04, 0.08);
  return fin(G);
 }
 function benchModern() {
@@ -345,6 +430,10 @@ const MAKE = {
  crate: s => crate(s),
  handcart: () => handcart(),
  stall: s => stall(s),
+ well: () => well(),
+ doorstep: () => doorstep(),
+ bicycle: () => bicycle(),
+ shovel: () => shovel(),
  'bench-modern': () => benchModern(),
  bin: () => bin(),
  hydrant: () => hydrant(),
@@ -359,7 +448,7 @@ const MAKE = {
  signpost: s => reuse('signpost', s)
 };
 export const PROP_TYPES = [...Object.keys(MAKE), 'hanging-lamp'];
-const VARIANTS = { 'lantern-post': 3, 'led-pole': 1, barrel: 4, crate: 4, car: 6, stall: 3, bench: 3, woodpile: 3, sled: 2, signpost: 3 };
+const VARIANTS = { 'lantern-post': 3, 'led-pole': 1, barrel: 4, crate: 4, car: 6, stall: 4, bench: 3, woodpile: 3, sled: 2, signpost: 3 };
 const CACHE = new Map();
 /* a prop: type, variant seed v (0..1 from the Points attribute), scale (hanging-lamp: span in m). Cached per type + variant. */
 export function streetProp(type, v = 0, scale = 1) {
