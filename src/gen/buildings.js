@@ -113,6 +113,10 @@ export function buildingMesh(spec, snow = 0) {
   v *= 1 + 0.16 * (vn(sd + i, u * 0.45, y * 0.35) - 0.5);
   v *= 1 - 0.14 * Math.pow(vn(sd + 31 + i, u * 2.2, y * 0.12), 2);
   v *= 0.74 + 0.26 * sstep(spec.plinth - 0.1, spec.plinth + 1.0, y);
+  /* damp rising from the plinth with a ragged top edge, paint fade patches, fine mottling (vertex colours, so ~1 m at best) */
+  const dr = spec.plinth + 0.25 + 0.9 * vn(sd + 41 + i, u * 1.3, 0.5);
+  v *= 1 - 0.2 * (1 - sstep(dr - 0.35, dr, y)) * sstep(spec.plinth - 0.05, spec.plinth + 0.1, y);
+  v *= 1 + 0.12 * (vn(sd + 43 + i, u * 1.7, y * 1.7) - 0.5) + 0.08 * (hh(sd + 44, Math.round(u * 1.5), Math.round(y * 1.5) + i * 97) - 0.5);
   v *= 1 - 0.1 * sstep(topY - 1.2, topY, y);
   for (const m of wins[i] || []) {
    const dx = Math.abs(u - m.u) / (m.w / 2 + 0.15);
@@ -401,7 +405,12 @@ export function buildingMesh(spec, snow = 0) {
     const nh = Math.hypot(f.normal[0], f.normal[2]) || 1;
     const tx = -f.normal[2] / nh;
     const tz = f.normal[0] / nh;
-    const stripes = hh(sid, 8) < 0.75;
+    /* melt: per house (some fully covered, a few mostly bare from heat loss) and per slope azimuth (sun-facing 180-250 deg melts most) */
+    const hw = hh(sd, 12);
+    const houseMelt = hw < 0.12 ? 0.75 : hw > 0.7 ? 0 : 0.15 + 0.3 * hh(sd, 13);
+    const az = (Math.atan2(f.normal[0], f.normal[2]) * 180 / Math.PI + 360) % 360;
+    const sunMelt = Math.exp(-Math.pow((az - 215) / 55, 2)) * (0.5 + 0.5 * pitch / 0.9);
+    const thin = S.facade && S.facade.kind === 'timber' ? 0.6 : 1;
     const ridgeBare = hh(sid, 9) < 0.8 ? 0.95 : 0.35;
     /* snow height at a roof point (>= 0, tapering smoothly to 0): noise patches, melt stripes along the tile rows (over the rafters), a bare band along the ridge,
        thin around chimneys, slid eave strips and steep pitches. Where it gets thin the colour blends to dirty tile. */
@@ -411,7 +420,9 @@ export function buildingMesh(spec, snow = 0) {
      const t = (q[1] - lo) / (hi - lo || 1);
      const nz = vn(sd + 5, q[0] * 0.7, q[2] * 0.7 + q[1] * 0.3) + 0.35 * (1 - sstep(0.4, 0.9, pitch)) - 0.1;
      let h = dep * Math.max(0, nz * 1.7 - 0.25);
-     if (stripes) h *= 1 - 0.95 * sstep(0.56, 0.76, vn(sd + 9, u * 1.15, t * 0.4));
+     const mz = vn(sd + 9, u * 0.16 + sid * 0.01, t * 0.5 + q[1] * 0.1);
+     const meltAmt = Math.min(1, houseMelt * 0.6 + sunMelt * 0.55 + 0.2 * (1 - sstep(0, 0.3, t)));
+     h *= thin * (1 - sstep(0.62 - 0.45 * meltAmt, 0.9 - 0.45 * meltAmt, mz) * 0.97);
      const tt = t + 0.07 * (vn(sd + 11, u * 1.3, 0.5) - 0.5);
      h *= 1 - ridgeBare * sstep(0.78, 0.94, tt);
      if (slid) h *= 0.25 + 0.75 * sstep(0, 0.45, t);
@@ -434,7 +445,7 @@ export function buildingMesh(spec, snow = 0) {
        const q = [0, 1, 2].map(d => (gq[0][d] * (1 - s0) + gq[1][d] * s0) * (1 - t0) + (gq[3][d] * (1 - s0) + gq[2][d] * s0) * t0);
        const h = sh(q);
        H[a][b] = h;
-       Q[a][b] = [q[0], q[1] + sag(q) + 0.02 + h, q[2]];
+       Q[a][b] = [q[0], q[1] + sag(q) + 0.05 + h, q[2]];
       }
      }
      for (let a = 0; a < nu; a++) {
@@ -445,7 +456,7 @@ export function buildingMesh(spec, snow = 0) {
       }
      }
     } else {
-     const top = p.map(q => [q[0], q[1] + Math.max(0.02, sh(q)), q[2]]);
+     const top = p.map(q => [q[0], q[1] + Math.max(0.05, sh(q)), q[2]]);
      B.poly('rsnow', top, f.normal, (q, vi) => snowCol(sh(p[vi])), { concave: true });
     }
     let ar = 0;
@@ -520,7 +531,7 @@ export function buildingMesh(spec, snow = 0) {
   const f = frameOf([e.a[0] + e.dx * m.u, 0, e.a[1] + e.dz * m.u], e.dx, e.dz, e.nx, e.nz);
   const wo = (m.type === 'window' || m.type === 'shutter') && !MODERN.has(m.var) ? winOf(m) : null;
   const vm = wo ? wo.vm : m;
-  if (m.type === 'window' && !MODERN.has(m.var)) window_(B, vm, f, pal, lit && rng() < 0.7, wo.rc);
+  if (m.type === 'window' && !MODERN.has(m.var)) window_(B, vm, f, pal, lit && rng() < 0.7 ? Math.floor(hh(sd, 61, Math.round(m.u * 10) + Math.round(m.y * 10) * 977 + m.wall * 31) * 3.999) : 0, wo.rc);
   else if (m.type === 'door') door_(B, { ...m, drop: Math.min(2, Math.max(0, m.y - (((spec.walls || [])[m.wall] || {}).gy || 0))) }, f, pal);
   else if (m.type === 'shutter') shutter_(B, vm, f, pal);
   else if (m.type === 'post') post_(B, m, f, pal);

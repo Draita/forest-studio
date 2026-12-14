@@ -54,7 +54,10 @@ export const archRise = (w, gothic) => (gothic ? 0.866 * w : w / 2);
 export function window_(B, m, f, pal, lit, rc = 0) {
  const { w, h, y } = m;
  const fr = 0.06;
- const g = lit ? [0.9, 0.7, 0.4] : GLASS;
+ /* lit: 0 dark, 1 curtains drawn (dim 2400K), 2 warm (2800K), 3 bright (3200K); true = 3 */
+ const lv = lit === true ? 3 : lit || 0;
+ const g = lv ? [[0, 0, 0], [0.55, 0.36, 0.2], [0.85, 0.62, 0.34], [0.95, 0.78, 0.52]][lv] : GLASS;
+ const gk = lv ? 'wglass' + lv : 'wglass';
  const c = y + h / 2;
  const fo = f;
  if (rc) f = { ...f, o: f.o.map((x, i) => x - f.n[i] * rc) };
@@ -71,7 +74,7 @@ export function window_(B, m, f, pal, lit, rc = 0) {
   const yb = y + h - rise;
   const A = archPts(w, yb, pal.gothic);
   const pts = [[-w / 2, y], [w / 2, y], ...A.slice().reverse()];
-  B.poly('wglass', pts.map(p => toW(f, p[0], p[1], 0.015)), f.n, g, { concave: true });
+  B.poly(gk, pts.map(p => toW(f, p[0], p[1], 0.015)), f.n, g, { concave: true });
   B.box(pal.fk, f, 0, y + (h - rise) / 2, 0.04, fr, h - rise, 0.06, pal.frame);
   B.box(pal.fk, f, -w / 2, y + (h - rise) / 2, 0.04, fr, h - rise, 0.08, pal.frame);
   B.box(pal.fk, f, w / 2, y + (h - rise) / 2, 0.04, fr, h - rise, 0.08, pal.frame);
@@ -80,7 +83,7 @@ export function window_(B, m, f, pal, lit, rc = 0) {
   sill();
   return;
  }
- B.quad('wglass', toW(f, -w / 2, y, 0.015), toW(f, w / 2, y, 0.015), toW(f, w / 2, y + h, 0.015), toW(f, -w / 2, y + h, 0.015), f.n, g);
+ B.quad(gk, toW(f, -w / 2, y, 0.015), toW(f, w / 2, y, 0.015), toW(f, w / 2, y + h, 0.015), toW(f, -w / 2, y + h, 0.015), f.n, g);
  B.box(pal.fk, f, -w / 2, c, 0.04, fr, h, 0.07, pal.frame);
  B.box(pal.fk, f, w / 2, c, 0.04, fr, h, 0.07, pal.frame);
  B.box(pal.fk, f, 0, y + h, 0.04, w + fr, fr, 0.07, pal.frame);

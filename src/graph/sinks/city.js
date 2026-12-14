@@ -155,8 +155,14 @@ function trodden(x, z, heap, ctr, track) {
  let c = mix3(SNOWC, [0.93, 0.95, 0.97], heap);
  c = mix3(c, TROD, Math.min(1, ctr * (0.5 + 0.7 * n)) * (1 - heap));
  c = mix3(c, SLUSH, track * 0.55);
+ /* dirty slush against the frontages, blue-grey shade patches; 2-3 cm lumps and boot prints on the trodden middle */
+ const dirt = smooth(0.35, 0.8, heap) * smooth(0.2, 0.55, nz(x * 0.23, z * 0.23, 19));
+ c = mix3(c, [0.6, 0.55, 0.5], 0.4 * dirt);
+ c = mix3(c, [0.8, 0.85, 0.93], 0.2 * smooth(-0.2, 0.6, nz(x * 0.4, z * 0.4, 23)) * (1 - dirt));
  const k = 0.97 + 0.06 * nz(x * 2.1, z * 2.1, 9);
- return [lin3(c).map(v => v * k), 0.12 * heap * (0.8 + 0.4 * n) - 0.03 * ctr * (1 - heap) - 0.03 * track];
+ const mic = 0.03 * (nz(x * 2.7, z * 2.7, 13) - 0.5) + 0.016 * (nz(x * 6.8, z * 6.8, 17) - 0.5);
+ const boot = Math.max(0, nz(x * 1.1, z * 1.1, 29) - 0.55) * 0.07 * ctr * (1 - heap);
+ return [lin3(c).map(v => v * k), 0.12 * heap * (0.8 + 0.4 * n) - 0.03 * ctr * (1 - heap) - 0.03 * track + mic - boot];
 }
 /* ribbon along polylines draped on the ground: pts [[x,z]], width w, lift above the ground. Cross-section of 11 columns: snow heaped toward the edges (soft
    edge, no hard polygon rim), a trodden middle, two shallow wheel grooves with slush in wide streets; colours per vertex */
@@ -169,7 +175,7 @@ function ribbons(list, ground, lift) {
  for (const [a, b, w] of list) {
   const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
   if (len < 0.01) continue;
-  const n = Math.max(1, Math.ceil(len / 2));
+  const n = Math.max(1, Math.ceil(len / 1));
   const nx = -(b[1] - a[1]) / len;
   const nzv = (b[0] - a[0]) / len;
   const base = pos.length / 3;

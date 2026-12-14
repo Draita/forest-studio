@@ -181,7 +181,7 @@ export function buildStreets(P, deps) {
   }
   /* snow cover: finer grid over the carriageway, ruts / trodden centre / fresh edges, ploughed on modern streets */
   if (snow > 0.02) {
-   const SS = frame(resample(sp.pts, 0.75));
+   const SS = frame(resample(sp.pts, 0.5));
    const nc = Math.max(4, Math.ceil((hw * 2) / 0.2));
    const sn = acc('rsnow');
    const plaza = sp.cls === 'plaza';
@@ -236,6 +236,16 @@ export function buildStreets(P, deps) {
       d *= 0.12 * (1 - 0.9 * wheel) + 0.7 * sstep(hw - 1.2, hw - 0.3, a);
       col = mixc(tc, [0.58, 0.58, 0.6], 0.5 + 0.3 * wheel);
      }
+     /* micro relief (2-4 cm lumps), boot prints along the trodden band, and dirty slush against the frontage */
+     const edge = sstep(hw - 1.4, hw - 0.1, a);
+     const mic = 0.014 * n3(x * 2.6, z * 2.6, 51) + 0.008 * n3(x * 6.5, z * 6.5, 53);
+     const stride = Math.max(0, Math.sin(p.s * 4.2 + (o > 0 ? 3.14 : 0) + 6 * n3(p.s * 0.1, 55, 1)));
+     const print = sp.era === 'old' ? stride * Math.exp(-(((a - 0.3) / 0.28) ** 2)) * (1 - edge) * sstep(-0.3, 0.3, n3(p.s * 0.05, 57, sp.seed)) * 0.016 : 0;
+     const dirty = edge * sstep(0.1, 0.5, n3(p.s * 0.12, 59, sp.seed + o * 0.3));
+     col = mixc(col, [0.5, 0.45, 0.4], 0.45 * dirty);
+     col = mixc(col, [0.8, 0.84, 0.92], 0.18 * sstep(-0.2, 0.6, n3(x * 0.5, z * 0.5, 61)) * (1 - dirty));
+     dy += mic * Math.min(1, d * 14 + 0.3) - print;
+     d += 0.01 * dirty;
      const sy = gy(x, z, dyAt(sp, o));
      /* the groove may dip below the snow base, never below the stones */
      const y = sy - 0.035 + (Math.max(d + dy, 0.0) + 0.035) * sstep(0, 0.03, d + 0.02);
@@ -399,6 +409,32 @@ export function buildStreets(P, deps) {
    halfTimber: { f: [2, 3], pitch: 52, gs: 0.45, hip: 0.05, over: 0.45 }
   };
   const placed = [];
+  const house = (id, q, wl, minF = 0, si = -1) => {
+   placed.push({ si, x: q.cx, z: q.cz });
+   const style = q.tk < 0.3 ? 'halfTimber' : 'plasterTown';
+   const st = TS[style];
+   const nf = Math.max(minF + 2, st.f[0] + Math.floor(q.tf * (st.f[1] - st.f[0] + 1 - 1e-6)));
+   const tx = q.B.x - q.A.x;
+   const tz = q.B.z - q.A.z;
+   const l = Math.hypot(tx, tz) || 1;
+   const gs = q.tg < st.gs;
+   const lot = {
+    id,
+    seed: q.ts,
+    style,
+    footprint: q.ring,
+    base: Math.min(...q.ring.map(r => Ht(r[0], r[1])), Ht(q.cx, q.cz)),
+    floors: Array(nf).fill(0),
+    roof: { type: q.th < st.hip ? 'hip' : 'gable', pitch: st.pitch * (0.95 + q.tp * 0.1), overhang: st.over, ridgeDir: gs ? [-tz / l, tx / l] : [tx / l, tz / l] },
+    walls: wl
+   };
+   const spec = specFromLot(lot, { sample: Ht });
+   if (!spec) return;
+   spec.lit = !!P.light;
+   const G = buildingMesh(spec, snow);
+   if (G?.g && Object.keys(G.g).length) buildings.push({ G, base: spec.base });
+   walls.push([q.ring[0][0], q.ring[0][1], q.ring[1][0], q.ring[1][1]]);
+  };
   specs.forEach((sp, si) => {
    if (sp.cls === 'plaza' || sp.cls === 'court') return;
    const S = frame(resample(sp.pts, 1));
@@ -439,33 +475,25 @@ export function buildStreets(P, deps) {
      s += w;
      lots.push({ ring, cx, cz, w, ok: !bad, tk, tf, tg, th, tv, tp, ts, A, B });
     }
-    lots.forEach((q, k) => {
-     if (!q.ok) return;
-     placed.push({ si, x: q.cx, z: q.cz });
-     const style = q.tk < 0.3 ? 'halfTimber' : 'plasterTown';
-     const st = TS[style];
-     const nf = st.f[0] + Math.floor(q.tf * (st.f[1] - st.f[0] + 1 - 1e-6));
-     const tx = q.B.x - q.A.x;
-     const tz = q.B.z - q.A.z;
-     const l = Math.hypot(tx, tz) || 1;
-     const gs = q.tg < st.gs;
-     const lot = {
-      id: `st${si}_${side}_${k}`,
-      seed: q.ts,
-      style,
-      footprint: q.ring,
-      base: Math.min(...q.ring.map(r => Ht(r[0], r[1])), Ht(q.cx, q.cz)),
-      floors: Array(nf).fill(0),
-      roof: { type: q.th < st.hip ? 'hip' : 'gable', pitch: st.pitch * (0.95 + q.tp * 0.1), overhang: st.over, ridgeDir: gs ? [-tz / l, tx / l] : [tx / l, tz / l] },
-      walls: [{ street: true }, { party: !!lots[k + 1]?.ok }, {}, { party: !!lots[k - 1]?.ok }]
-     };
-     const spec = specFromLot(lot, { sample: Ht });
-     if (!spec) return;
-     spec.lit = !!P.light;
-     const G = buildingMesh(spec, snow);
-     if (G?.g && Object.keys(G.g).length) buildings.push({ G, base: spec.base });
-     walls.push([q.ring[0][0], q.ring[0][1], q.ring[1][0], q.ring[1][1]]);
-    });
+    lots.forEach((q, k) => q.ok && house(`st${si}_${side}_${k}`, q, [{ street: true }, { party: !!lots[k + 1]?.ok }, {}, { party: !!lots[k - 1]?.ok }], 0, si));
+   }
+   /* closed vista: a terminating facade across each free end of the street (no end opens onto fog) */
+   for (const [e, dir] of [[0, -1], [S.length - 1, 1]]) {
+    const q = S[e];
+    const tx = q.tx * dir;
+    const tz = q.tz * dir;
+    if (insideOther(specs, si, q.x + tx * 2, q.z + tz * 2, 0.05)) continue;
+    const hw = o0 + 0.1;
+    const ex = tz;
+    const ez = -tx;
+    const g0 = 0.4;
+    const d = 11;
+    const ring = [[q.x + tx * g0 - ex * hw, q.z + tz * g0 - ez * hw], [q.x + tx * g0 + ex * hw, q.z + tz * g0 + ez * hw], [q.x + tx * (g0 + d) + ex * hw, q.z + tz * (g0 + d) + ez * hw], [q.x + tx * (g0 + d) - ex * hw, q.z + tz * (g0 + d) - ez * hw]];
+    const cx = q.x + tx * (g0 + d / 2);
+    const cz = q.z + tz * (g0 + d / 2);
+    if (flat(cx, cz) > 0.02) continue;
+    const w = hw * 2;
+    house(`st${si}_end${e}`, { ring, cx, cz, ok: true, tk: T(), tf: T(), tg: 0.9, th: 0.5, tv: T(), tp: T(), ts: Math.floor(T() * 4294967296), A: { x: ring[0][0], z: ring[0][1] }, B: { x: ring[1][0], z: ring[1][1] }, w }, [{ street: true }, {}, {}, {}], 1, si);
    }
   });
  }

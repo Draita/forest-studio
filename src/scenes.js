@@ -909,11 +909,21 @@ export const SCENES = {
  Dusk: {
   s: { sky: { top: '#2b3a58', bottom: '#d9a27c', exponent: 1.2, intensity: 0.55 }, sun: { elev: 3, azim: 250, intensity: 0.12, color: '#ff9f6a' }, fog: { density: 0.014, color: '#8a8fa6', glow: 1.2, pockets: 4 }, render: { exposure: 2.2 }, cam: { focal: 35, aspect: '4:5' } },
   cam: [-18, 1.7, 14, 0, 2.6, -8],
-  objs: [['streets', { era: 'old', layout: 'cross', seed: 4, snow: 0.8, lamps: true, furniture: true, light: true, houses: true }, [0, 0, 0], 0]]
+  objs: [
+   ['streets', { era: 'old', layout: 'cross', seed: 4, snow: 0.8, lamps: true, furniture: true, light: true, houses: true }, [0, 0, 0], 0],
+   ['trees', { preset: 'Pine Medium', leaves: true, count: 14, width: 200, depth: 30, vary: 0.4, seed: 5, scale: 0.45 }, [0, 0, -100]],
+   ['trees', { preset: 'Pine Medium', leaves: true, count: 14, width: 200, depth: 30, vary: 0.4, seed: 6, scale: 0.45 }, [100, 0, 0], 1.5708],
+   ['trees', { preset: 'Pine Small', leaves: true, count: 14, width: 200, depth: 30, vary: 0.4, seed: 7, scale: 0.5 }, [-100, 0, 0], 1.5708]
+  ]
  },
  'Snowy old town': {
-  s: { fog: { density: 0.006 } },
+  s: { terrain: { hills: 2, shape: 'basin', shapeH: 60, shapeR: 360 }, sky: { top: '#7f93ad', bottom: '#e3d6c4', exponent: 1.1, intensity: 0.9 }, sun: { elev: 12, azim: 230, intensity: 0.5 }, fog: { density: 0.006 } },
   cam: [0, 1.7, 150, 0, 6, 0],
-  objs: [['town', { seed: 3, radius: 160, cells: 110, wall: true, gates: 4 }, [0, 0, 0], 0]]
+  objs: [
+   ['town', { seed: 3, radius: 160, cells: 110, wall: true, gates: 4 }, [0, 0, 0], 0],
+   ['trees', { preset: 'Pine Medium', leaves: true, count: 40, width: 430, depth: 30, vary: 0.4, seed: 5, scale: 0.45 }, [0, 0, -215]],
+   ['trees', { preset: 'Pine Medium', leaves: true, count: 40, width: 430, depth: 30, vary: 0.4, seed: 6, scale: 0.45 }, [215, 0, 0], 1.5708],
+   ['trees', { preset: 'Pine Small', leaves: true, count: 40, width: 430, depth: 30, vary: 0.4, seed: 7, scale: 0.5 }, [-215, 0, 0], 1.5708]
+  ]
  } // a walled medieval town on flat snow (town layer, graph town-old.json); walk in through a gate
 };

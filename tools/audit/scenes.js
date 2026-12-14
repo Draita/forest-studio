@@ -80,12 +80,22 @@ export const PARTS = {
  },
  street: {
   s: S({ sun: { intensity: 1.2, elev: 6, azim: 250 }, sky: { top: '#2b3a58', bottom: '#d9a27c', intensity: 0.5 }, art: { preset: 'Clean', grain: 0.04, vignette: 0.1 } }), // dusk: lit lamps against a low sun
-  objs: [['streets', { era: 'old', layout: 'cross', seed: 4, snow: 0.8, lamps: true, furniture: true, light: true, houses: true }, [0, 0, 0], 0]],
-  views: V([-3, 1.5, 6, 0, 1.5, -6], [-14, 1.8, 14, 0, 2.2, -8], [-40, 14, 50, 0, 0, 0])
+  objs: [
+   ['streets', { era: 'old', layout: 'cross', seed: 4, snow: 0.8, lamps: true, furniture: true, light: true, houses: true }, [0, 0, 0], 0],
+   ['trees', { preset: 'Pine Medium', leaves: true, count: 14, width: 200, depth: 30, vary: 0.4, seed: 5, scale: 0.45 }, [0, 0, -100]],
+   ['trees', { preset: 'Pine Medium', leaves: true, count: 14, width: 200, depth: 30, vary: 0.4, seed: 6, scale: 0.45 }, [100, 0, 0], 1.5708],
+   ['trees', { preset: 'Pine Small', leaves: true, count: 14, width: 200, depth: 30, vary: 0.4, seed: 7, scale: 0.5 }, [-100, 0, 0], 1.5708]
+  ],
+  views: V([-3, 1.5, 6, 0, 1.5, -6], [0.8, 1.7, 18, 0, 2.6, -10], [-40, 14, 50, 0, 0, 0])
  },
  town: {
-  s: S({ sun: { intensity: 2, elev: 12, azim: 230 }, art: { preset: 'Clean', grain: 0.04, vignette: 0.1 } }), // low winter sun over the roofs; town seed shifts each round, so views look in from above (no camera lands inside a house)
-  objs: [['town', { seed: 3, radius: 160, cells: 110, wall: true, gates: 4 }, [0, 0, 0], 0]],
+  s: S({ terrain: { hills: 2, shape: 'basin', shapeH: 60, shapeR: 360 }, sky: { top: '#7f93ad', bottom: '#e3d6c4', exponent: 1.1, intensity: 0.45 }, fog: { on: true, density: 0.0035, color: '#cdd3dc', glow: 1.5 }, sun: { intensity: 2, elev: 12, azim: 230 }, art: { preset: 'Clean', grain: 0.04, vignette: 0.1 } }), // flat floor under the walls, a rim of forested hills outside, hazy sky; low winter sun over the roofs; town seed shifts each round, so views look in from above (no camera lands inside a house)
+  objs: [
+   ['town', { seed: 3, radius: 160, cells: 110, wall: true, gates: 4 }, [0, 0, 0], 0],
+   ['trees', { preset: 'Pine Medium', leaves: true, count: 40, width: 430, depth: 30, vary: 0.4, seed: 5, scale: 0.45 }, [0, 0, -215]],
+   ['trees', { preset: 'Pine Medium', leaves: true, count: 40, width: 430, depth: 30, vary: 0.4, seed: 6, scale: 0.45 }, [215, 0, 0], 1.5708],
+   ['trees', { preset: 'Pine Small', leaves: true, count: 40, width: 430, depth: 30, vary: 0.4, seed: 7, scale: 0.5 }, [-215, 0, 0], 1.5708]
+  ],
   views: V([18, 24, 40, 0, 4, -10], [-60, 38, 95, 0, 2, 0], [0, 70, 260, 0, 0, 0])
  },
  atmosphere: {
