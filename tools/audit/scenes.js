@@ -83,6 +83,11 @@ export const PARTS = {
   objs: [['streets', { era: 'old', layout: 'cross', seed: 4, snow: 0.8, lamps: true, furniture: true, light: true, houses: true }, [0, 0, 0], 0]],
   views: V([-3, 1.5, 6, 0, 1.5, -6], [-14, 1.8, 14, 0, 2.2, -8], [-40, 14, 50, 0, 0, 0])
  },
+ town: {
+  s: S({ sun: { intensity: 2, elev: 12, azim: 230 } }), // low winter sun over the roofs; town seed shifts each round, so views look in from above (no camera lands inside a house)
+  objs: [['town', { seed: 3, radius: 160, cells: 110, wall: true, gates: 4 }, [0, 0, 0], 0]],
+  views: V([18, 24, 40, 0, 4, -10], [-60, 38, 95, 0, 2, 0], [0, 70, 260, 0, 0, 0])
+ },
  atmosphere: {
   preset: 'Fog Grove',
   views: V([0, 1.6, 8, 0, 5, -40], [-14, 1.7, -6, 6, 3, -40], [0, 4, 30, 0, 5, -60]) // mid from a side spot: same framing x2 read as "fog layered on one photo"
