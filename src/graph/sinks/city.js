@@ -137,9 +137,41 @@ const disposeTree = o =>
  });
 
 const lin3 = c => c.map(x => x ** 2.2);
-const nz = (x, z, n) => {
- const t = Math.sin(x * 127.1 + z * 311.7 + n * 74.7) * 43758.5453;
+/* hash 0..1 at a lattice point, and smooth value noise over it (bilinear with smoothstep), so the snow relief is soft lumps, not per-vertex jitter */
+const hz = (i, j, n) => {
+ const t = Math.sin(i * 127.1 + j * 311.7 + n * 74.7) * 43758.5453;
  return t - Math.floor(t);
+};
+const nz = (x, z, n) => {
+ const i = Math.floor(x);
+ const j = Math.floor(z);
+ const fx = x - i;
+ const fz = z - j;
+ const u = fx * fx * (3 - 2 * fx);
+ const v = fz * fz * (3 - 2 * fz);
+ const a = hz(i, j, n) + (hz(i + 1, j, n) - hz(i, j, n)) * u;
+ const b = hz(i, j + 1, n) + (hz(i + 1, j + 1, n) - hz(i, j + 1, n)) * u;
+ return a + (b - a) * v;
+};
+/* boot prints: one jittered oval dent per 0.6 m cell on a random subset of cells; returns depth 0..1 */
+const bootPrint = (x, z) => {
+ const ci = Math.floor(x / 0.6);
+ const cj = Math.floor(z / 0.6);
+ let d = 0;
+ for (let i = ci - 1; i <= ci + 1; i++) {
+  for (let j = cj - 1; j <= cj + 1; j++) {
+   if (hz(i, j, 41) < 0.4) continue;
+   const px = (i + 0.2 + 0.6 * hz(i, j, 43)) * 0.6;
+   const pz = (j + 0.2 + 0.6 * hz(i, j, 47)) * 0.6;
+   const a = hz(i, j, 53) * 3.14159;
+   const dx = x - px;
+   const dz = z - pz;
+   const l = dx * Math.cos(a) + dz * Math.sin(a);
+   const w = -dx * Math.sin(a) + dz * Math.cos(a);
+   d = Math.max(d, Math.exp(-((l / 0.17) ** 2 + (w / 0.08) ** 2)) * (0.6 + 0.4 * hz(i, j, 59)));
+  }
+ }
+ return d;
 };
 const smooth = (a, b, x) => {
  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -161,8 +193,12 @@ function trodden(x, z, heap, ctr, track) {
  c = mix3(c, [0.8, 0.85, 0.93], 0.2 * smooth(-0.2, 0.6, nz(x * 0.4, z * 0.4, 23)) * (1 - dirt));
  const k = 0.97 + 0.06 * nz(x * 2.1, z * 2.1, 9);
  const mic = 0.03 * (nz(x * 2.7, z * 2.7, 13) - 0.5) + 0.016 * (nz(x * 6.8, z * 6.8, 17) - 0.5);
- const boot = Math.max(0, nz(x * 1.1, z * 1.1, 29) - 0.55) * 0.07 * ctr * (1 - heap);
- return [lin3(c).map(v => v * k), 0.12 * heap * (0.8 + 0.4 * n) - 0.03 * ctr * (1 - heap) - 0.03 * track + mic - boot];
+ const bp = bootPrint(x, z) * Math.min(1, ctr * 1.6) * (1 - heap);
+ const boot = bp * 0.035 + Math.max(0, nz(x * 1.1, z * 1.1, 29) - 0.6) * 0.04 * ctr * (1 - heap);
+ c = mix3(c, SLUSH, 0.25 * bp);
+ const slush = smooth(0.55, 0.8, nz(x * 0.17, z * 0.17, 71)) * (1 - heap) * 0.6;
+ c = mix3(c, SLUSH, slush * 0.7);
+ return [lin3(c).map(v => v * k), 0.12 * heap * (0.8 + 0.4 * n) - 0.03 * ctr * (1 - heap) - 0.03 * track - 0.015 * slush + mic - boot];
 }
 /* ribbon along polylines draped on the ground: pts [[x,z]], width w, lift above the ground. Cross-section of 11 columns: snow heaped toward the edges (soft
    edge, no hard polygon rim), a trodden middle, two shallow wheel grooves with slush in wide streets; colours per vertex */
@@ -170,12 +206,12 @@ function ribbons(list, ground, lift) {
  const pos = [];
  const col = [];
  const idx = [];
- const T = [-1, -0.9, -0.72, -0.5, -0.3, -0.1, 0.1, 0.3, 0.5, 0.72, 0.9, 1];
+ const T = Array.from({ length: 25 }, (_, i) => -1 + i / 12);
  const NC = T.length;
  for (const [a, b, w] of list) {
   const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
   if (len < 0.01) continue;
-  const n = Math.max(1, Math.ceil(len / 1));
+  const n = Math.max(1, Math.ceil(len / 0.4));
   const nx = -(b[1] - a[1]) / len;
   const nzv = (b[0] - a[0]) / len;
   const base = pos.length / 3;

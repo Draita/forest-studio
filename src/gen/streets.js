@@ -125,6 +125,58 @@ export function buildStreets(P, deps) {
    const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
    return { ...p, tx: (b.x - a.x) / l, tz: (b.z - a.z) / l };
   });
+ const hsh = (x, z, n) => {
+  const t = Math.sin(x * 127.1 + z * 311.7 + n * 74.7) * 43758.5453;
+  return t - Math.floor(t);
+ };
+ /* dents in the snow (boot prints, cleared door paths; negative = kicked-up clumps): a 1 m cell hash of gaussians, read by the snow cover and the facade drifts */
+ const dentCells = new Map();
+ const addDent = (x, z, r, dep) => {
+  const k = Math.floor(x) * 100003 + Math.floor(z);
+  const c = dentCells.get(k);
+  if (c) c.push([x, z, r, dep]);
+  else dentCells.set(k, [[x, z, r, dep]]);
+ };
+ const dentAt = (x, z) => {
+  let d = 0;
+  const ci = Math.floor(x);
+  const cj = Math.floor(z);
+  for (let i = ci - 1; i <= ci + 1; i++) {
+   for (let j = cj - 1; j <= cj + 1; j++) {
+    const c = dentCells.get(i * 100003 + j);
+    if (!c) continue;
+    for (const [px, pz, r, dep] of c) {
+     const q = ((x - px) ** 2 + (z - pz) ** 2) / (r * r);
+     if (q < 4) d += dep * Math.exp(-q);
+    }
+   }
+  }
+  return d;
+ };
+ /* alternating left / right boot prints along a polyline of [x, z]; dep m deep, now and then a kicked-up clump beside a print */
+ const trail = (pl, step, dep, seedv) => {
+  let s = 0;
+  let side = 1;
+  for (let i = 1; i < pl.length; i++) {
+   const dx0 = pl[i][0] - pl[i - 1][0];
+   const dz0 = pl[i][1] - pl[i - 1][1];
+   const len = Math.hypot(dx0, dz0);
+   if (len < 1e-6) continue;
+   const dx = dx0 / len;
+   const dz = dz0 / len;
+   for (; s < len; s += step * (0.85 + 0.3 * hsh(pl[i][0] + s, pl[i][1], seedv))) {
+    const x = pl[i - 1][0] + dx * s - dz * side * 0.1;
+    const z = pl[i - 1][1] + dz * s + dx * side * 0.1;
+    addDent(x + dx * 0.09, z + dz * 0.09, 0.12, dep);
+    addDent(x - dx * 0.09, z - dz * 0.09, 0.12, dep * 0.8);
+    if (hsh(x, z, seedv + 3) > 0.62) addDent(x + dx * 0.32 - dz * side * 0.14, z + dz * 0.32 + dx * side * 0.14, 0.09, -dep * 0.55);
+    side = -side;
+   }
+   s -= len;
+  }
+ };
+ const snowJobs = [];
+ const drifts = [];
  const walks = [];
  const stats = { streets: specs.length, junctions: J.length, tris: 0 };
 
@@ -180,9 +232,9 @@ export function buildStreets(P, deps) {
    }
   }
   /* snow cover: finer grid over the carriageway, ruts / trodden centre / fresh edges, ploughed on modern streets */
-  if (snow > 0.02) {
-   const SS = frame(resample(sp.pts, 0.5));
-   const nc = Math.max(4, Math.ceil((hw * 2) / 0.2));
+  if (snow > 0.02) snowJobs.push(() => {
+   const SS = frame(resample(sp.pts, 0.3));
+   const nc = Math.max(4, Math.ceil((hw * 2) / 0.14));
    const sn = acc('rsnow');
    const plaza = sp.cls === 'plaza';
    const rows = SS.map(p => {
@@ -238,13 +290,20 @@ export function buildStreets(P, deps) {
      }
      /* micro relief (2-4 cm lumps), boot prints along the trodden band, and dirty slush against the frontage */
      const edge = sstep(hw - 1.4, hw - 0.1, a);
-     const mic = 0.014 * n3(x * 2.6, z * 2.6, 51) + 0.008 * n3(x * 6.5, z * 6.5, 53);
+     const mic = 0.016 * n3(x * 2.6, z * 2.6, 51) + 0.01 * n3(x * 6.5, z * 6.5, 53) + 0.006 * n3(x * 13, z * 13, 55);
      const stride = Math.max(0, Math.sin(p.s * 4.2 + (o > 0 ? 3.14 : 0) + 6 * n3(p.s * 0.1, 55, 1)));
-     const print = sp.era === 'old' ? stride * Math.exp(-(((a - 0.3) / 0.28) ** 2)) * (1 - edge) * sstep(-0.3, 0.3, n3(p.s * 0.05, 57, sp.seed)) * 0.016 : 0;
+     const print = 0;
+     void stride;
+     /* real boot prints, cleared paths and kicked clumps, plus wet slush patches that sit lower and darker */
+     const dd = dentAt(x, z);
+     const sl = sp.era === 'old' ? sstep(0.3, 0.65, n3(x * 0.17, z * 0.17, 71) * 0.7 + 0.3 * n3(x * 0.5, z * 0.5, 73)) * (1 - edge) : 0;
+     col = mixc(col, [0.54, 0.53, 0.52], 0.55 * sl);
+     d *= 1 - 0.3 * sl;
+     col = mixc(col, [0.6, 0.62, 0.66], Math.min(0.5, Math.max(0, dd) * 12));
      const dirty = edge * sstep(0.1, 0.5, n3(p.s * 0.12, 59, sp.seed + o * 0.3));
      col = mixc(col, [0.5, 0.45, 0.4], 0.45 * dirty);
      col = mixc(col, [0.8, 0.84, 0.92], 0.18 * sstep(-0.2, 0.6, n3(x * 0.5, z * 0.5, 61)) * (1 - dirty));
-     dy += mic * Math.min(1, d * 14 + 0.3) - print;
+     dy += mic * Math.min(1, d * 14 + 0.3) - print - dd;
      d += 0.01 * dirty;
      const sy = gy(x, z, dyAt(sp, o));
      /* the groove may dip below the snow base, never below the stones */
@@ -255,10 +314,10 @@ export function buildStreets(P, deps) {
     return row;
    });
    sn.grid(rows);
-  }
+  });
   /* banks along the carriageway edges; modern: ploughed grey and higher */
   if (snow > 0.15 && sp.cls !== 'plaza') {
-   const E = resample(sp.pts, 2);
+   const E = resample(sp.pts, 0.8);
    const F = frame(E);
    for (const side of [1, -1]) {
     let run = [];
@@ -340,6 +399,29 @@ export function buildStreets(P, deps) {
   }
   /* trodden path for footprints: old streets, along the horse path */
   if (sp.era === 'old' && snow > 0.2 && sp.cls !== 'plaza') walks.push(S.map(p => [p.x - p.tz * 0.35, p.z + p.tx * 0.35, 0]));
+  /* footprints: a trodden track along the street (in patches, wandering across the middle) and a few tracks crossing it; own hash streams, no rng drawn */
+  if (sp.era === 'old' && snow > 0.2 && sp.cls !== 'plaza') {
+   const along = S.map(p => [p.x - p.tz * (0.3 + 0.18 * n3(p.s * 0.04, 81, sp.seed)), p.z + p.tx * (0.3 + 0.18 * n3(p.s * 0.04, 81, sp.seed))]);
+   let seg = [];
+   const flushSeg = () => {
+    if (seg.length > 1) trail(seg, 0.72, 0.03 * Math.min(1, snow + 0.3), sp.seed + 5);
+    seg = [];
+   };
+   S.forEach((p, i) => (n3(p.s * 0.035, 83, sp.seed) > -0.25 && !blocked[i] ? seg.push(along[i]) : flushSeg()));
+   flushSeg();
+   for (let s0 = 6 + 14 * hsh(sp.seed, 1, 90); s0 < L - 3; s0 += 22 + 22 * hsh(s0, sp.seed, 91)) {
+    const i = Math.min(S.length - 1, Math.round(s0 / 1.5));
+    const p = S[i];
+    if (blocked[i]) continue;
+    const sk = (hsh(s0, 2, sp.seed) - 0.5) * 0.9;
+    const cr = [];
+    for (let k = 0; k <= 8; k++) {
+     const o = lerp(-hw - 0.5, hw + 0.5, k / 8);
+     cr.push([p.x - p.tz * o + p.tx * sk * o, p.z + p.tx * o + p.tz * sk * o]);
+    }
+    trail(cr, 0.68, 0.03 * Math.min(1, snow + 0.3), sp.seed + 9);
+   }
+  }
   void R;
  });
 
@@ -434,6 +516,24 @@ export function buildStreets(P, deps) {
    const G = buildingMesh(spec, snow);
    if (G?.g && Object.keys(G.g).length) buildings.push({ G, base: spec.base });
    walls.push([q.ring[0][0], q.ring[0][1], q.ring[1][0], q.ring[1][1]]);
+   if (snow > 0.05 && q.ring.length === 4) drifts.push(q.ring);
+   /* a door track from the facade to the street's trodden band; some doors have a cleared stoop path (snow shovelled to the stones) */
+   if (snow > 0.2 && !String(id).includes('_end')) {
+    const [r0, r1, , r3] = q.ring;
+    const dl = Math.hypot(r0[0] - r3[0], r0[1] - r3[1]) || 1;
+    const nx = (r0[0] - r3[0]) / dl;
+    const nz = (r0[1] - r3[1]) / dl;
+    const tt = 0.25 + 0.5 * hsh(q.cx, q.cz, 95);
+    const fx = r0[0] + (r1[0] - r0[0]) * tt + nx * 0.1;
+    const fz = r0[1] + (r1[1] - r0[1]) * tt + nz * 0.1;
+    const o0f = Math.hypot(r0[0] - q.A.x, r0[1] - q.A.z);
+    const tl = Math.max(0.5, o0f - 0.4);
+    if (hsh(q.cx, q.cz, 96) < 0.7) {
+     const pl = [[fx, fz], [fx + nx * tl * 0.5 + 0.15 * Math.sin(q.cx), fz + nz * tl * 0.5], [fx + nx * tl, fz + nz * tl]];
+     trail(pl, 0.7, 0.032, 97);
+    }
+    if (hsh(q.cx, q.cz, 98) < 0.4) for (let u = 0; u < 2.2; u += 0.3) addDent(fx + nx * u, fz + nz * u, 0.42, 0.14 * (1 - u / 3));
+   }
   };
   specs.forEach((sp, si) => {
    if (sp.cls === 'plaza' || sp.cls === 'court') return;
@@ -498,13 +598,48 @@ export function buildStreets(P, deps) {
   });
  }
 
+ /* snow cover (deferred so the boot prints and cleared paths of the houses are known), then the drifts piled against the house fronts */
+ for (const j of snowJobs) j();
+ {
+  const sn = acc('rsnow');
+  const ns = n3;
+  for (const ring of drifts) {
+   const [a0, a1, , a3] = ring;
+   const len = Math.hypot(a1[0] - a0[0], a1[1] - a0[1]);
+   const ol = Math.hypot(a0[0] - a3[0], a0[1] - a3[1]) || 1;
+   const nx = (a0[0] - a3[0]) / ol;
+   const nz = (a0[1] - a3[1]) / ol;
+   const na = Math.max(3, Math.ceil(len / 0.25));
+   const U = [0, 0.08, 0.2, 0.36, 0.55, 0.78, 1];
+   const rows = [];
+   for (let i = 0; i <= na; i++) {
+    const f = i / na;
+    const bx = lerp(a0[0], a1[0], f);
+    const bz = lerp(a0[1], a1[1], f);
+    const lump = sstep(-0.35, 0.55, ns(bx * 0.9, bz * 0.9, 101)) * (0.7 + 0.3 * ns(bx * 3, bz * 3, 103));
+    const big = 0.04 + 0.17 * sstep(-0.5, 0.7, ns(bx * 0.12, bz * 0.12, 105));
+    const H = (0.25 + 0.75 * lump) * big * (0.4 + snow * 0.6);
+    const W = 0.3 + 0.5 * lump;
+    rows.push(
+     U.map(u => {
+      const x = bx + nx * (u * W - 0.03);
+      const z = bz + nz * (u * W - 0.03);
+      const t = sstep(0, 1, u);
+      const dd = dentAt(x, z);
+      const h = Math.max(0, H * (1 - t) ** 1.3 - dd * 0.8);
+      const y = Ht(x, z) + Y0 - 0.035 * t + 0.014 + h + 0.006 * ns(x * 7, z * 7, 107);
+      const c = tCol(x, z, Ht(x, z));
+      return sn.v(x, y, z, ...WORLD(x, z), mixc(c, [0.62, 0.64, 0.68], Math.min(0.5, dd * 8)));
+     })
+    );
+   }
+   sn.grid(rows);
+  }
+ }
+
  /* furniture */
  /* per-lamp variation from a hash of the position: its own stream, nothing is drawn from the sim rng */
  const LAMPY = new Set(['lantern-post', 'led-pole', 'wall-lantern', 'hanging-lamp', 'plaza-lamp']);
- const hsh = (x, z, n) => {
-  const t = Math.sin(x * 127.1 + z * 311.7 + n * 74.7) * 43758.5453;
-  return t - Math.floor(t);
- };
  const lampVar = o => {
   const wall = o.type === 'wall-lantern' || o.type === 'hanging-lamp';
   const lean = wall ? 0 : hsh(o.x, o.z, 1) * 0.026;
@@ -522,11 +657,16 @@ export function buildStreets(P, deps) {
    for (let i = 0; i < Cc.count; i++) Cc.setXYZ(i, Cc.getX(i) * v.tint[0] * v.bright, Cc.getY(i) * v.tint[1] * v.bright, Cc.getZ(i) * v.tint[2] * v.bright);
   }
   if (k === 'rsnow') {
-   /* snow cap: thin or thick about the lump centre (the whole part is lamp snow) */
+   /* snow cap: thin or thick about the lump centre; only the lump above 1.5 m (the lantern cap), the mounds round the foot keep their size */
    let cy = 0;
-   for (let i = 0; i < Pp.count; i++) cy += Pp.getY(i);
-   cy /= Pp.count || 1;
-   for (let i = 0; i < Pp.count; i++) Pp.setY(i, cy + (Pp.getY(i) - cy) * v.cap);
+   let n = 0;
+   for (let i = 0; i < Pp.count; i++) {
+    if (Pp.getY(i) < 1.5) continue;
+    cy += Pp.getY(i);
+    n++;
+   }
+   cy /= n || 1;
+   for (let i = 0; i < Pp.count; i++) if (Pp.getY(i) >= 1.5) Pp.setY(i, cy + (Pp.getY(i) - cy) * v.cap);
   }
  };
  const pts = P.points ?? placeFurniture(specs, J, { lamps: P.lamps ?? true, furniture: P.furniture ?? true, lampSpacing: P.lampSpacing ?? 30, density: P.density ?? 1, walls: P.walls ?? walls, anchors: P.anchors ?? [] }, rng);

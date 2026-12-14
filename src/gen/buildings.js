@@ -388,7 +388,8 @@ export function buildingMesh(spec, snow = 0) {
   /* snow on the roof */
   if (sn > 0.04) {
    const dirty = mix(pal.roof.map(x => x ** 2.2 * 1.3), [0.4, 0.39, 0.38], 0.5);
-   const snowCol = h => mix(dirty, SNOW, sstep(0.004, 0.07, h));
+   let sunK = 1;
+   const snowCol = h => mix(dirty, SNOW, sstep(0.004, 0.07, h)).map(x => x * sunK);
    for (const { f, p } of slabs) {
     const ny = f.normal[1];
     if (ny < 0.3) continue;
@@ -410,6 +411,7 @@ export function buildingMesh(spec, snow = 0) {
     const houseMelt = hw < 0.12 ? 0.75 : hw > 0.7 ? 0 : 0.15 + 0.3 * hh(sd, 13);
     const az = (Math.atan2(f.normal[0], f.normal[2]) * 180 / Math.PI + 360) % 360;
     const sunMelt = Math.exp(-Math.pow((az - 215) / 55, 2)) * (0.5 + 0.5 * pitch / 0.9);
+    sunK = 0.95 + 0.09 * Math.exp(-Math.pow((az - 200) / 70, 2)) * Math.min(1, pitch / 0.5);
     const thin = S.facade && S.facade.kind === 'timber' ? 0.6 : 1;
     const ridgeBare = hh(sid, 9) < 0.8 ? 0.95 : 0.35;
     /* snow height at a roof point (>= 0, tapering smoothly to 0): noise patches, melt stripes along the tile rows (over the rafters), a bare band along the ridge,
@@ -443,16 +445,37 @@ export function buildingMesh(spec, snow = 0) {
        const s0 = a / nu;
        const t0 = b / nv;
        const q = [0, 1, 2].map(d => (gq[0][d] * (1 - s0) + gq[1][d] * s0) * (1 - t0) + (gq[3][d] * (1 - s0) + gq[2][d] * s0) * t0);
-       const h = sh(q);
+       const h0 = sh(q);
+       /* wind ripples: 1-2 cm low undulation, zero at the contour */
+       const h = h0 + 0.014 * (vn(sd + 17, q[0] * 1.1 + q[1] * 0.5, q[2] * 1.1) - 0.5) * sstep(0, 0.03, h0);
        H[a][b] = h;
-       Q[a][b] = [q[0], q[1] + sag(q) + 0.05 + h, q[2]];
+       Q[a][b] = [q[0], q[1] + sag(q) + 0.02 + 0.03 * Math.min(1, h / 0.03) + h, q[2]];
       }
      }
+     /* cells are clipped along the contour h = TH (interpolated), so the snow edge is a smooth curve instead of a staircase of cells */
+     const TH = 0.004;
      for (let a = 0; a < nu; a++) {
       for (let b = 0; b < nv; b++) {
-       if (Math.max(H[a][b], H[a + 1][b], H[a + 1][b + 1], H[a][b + 1]) < 0.003) continue;
-       const cc = [H[a][b], H[a + 1][b], H[a + 1][b + 1], H[a][b + 1]].map(snowCol);
-       B.quad('rsnow', Q[a][b], Q[a + 1][b], Q[a + 1][b + 1], Q[a][b + 1], f.normal, (q, vi) => cc[vi]);
+       const ci = [[a, b], [a + 1, b], [a + 1, b + 1], [a, b + 1]];
+       const hv = ci.map(([i, j]) => H[i][j]);
+       if (Math.max(...hv) < TH) continue;
+       const pts = [];
+       const cols = [];
+       for (let i = 0; i < 4; i++) {
+        const j = (i + 1) % 4;
+        const [ia, ib] = ci[i];
+        const [ja, jb] = ci[j];
+        if (hv[i] >= TH) {
+         pts.push(Q[ia][ib]);
+         cols.push(snowCol(hv[i]));
+        }
+        if ((hv[i] >= TH) !== (hv[j] >= TH)) {
+         const t = (TH - hv[i]) / (hv[j] - hv[i]);
+         pts.push(Q[ia][ib].map((x, d) => x + (Q[ja][jb][d] - x) * t));
+         cols.push(snowCol(TH));
+        }
+       }
+       B.poly('rsnow', pts, f.normal, (q, vi) => cols[vi]);
       }
      }
     } else {
