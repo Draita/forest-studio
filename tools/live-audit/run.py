@@ -16,6 +16,7 @@ a.add_argument('--port', type=int, default=8771)
 a.add_argument('--video', type=int, default=0, help='record N Live frames per camera move instead of stills')
 a.add_argument('--perf', type=int, default=0, help='time N Live frames per effect configuration (perf.js) instead of capturing')
 a.add_argument('--moves', default='', help='comma list of video.js moves (default: all)')
+a.add_argument('--cdp', type=int, default=0, help='open the DevTools protocol on this port (tools/live-audit/cdpprof.mjs profiles the CPU)')
 a.add_argument('--var', action='append', default=[], help='name=js: run js in the app, then capture into <round>/<name>; repeatable')
 o = a.parse_args()
 EDGE = next(p for p in [r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', r'C:\Program Files\Microsoft\Edge\Application\msedge.exe'] if os.path.exists(p))
@@ -39,7 +40,7 @@ try:
     scenes = o.scenes or ['Fog Grove', 'Hill Line', 'Still Water', 'Forest Path']
     url = f'http://localhost:{o.port}/tools/live-audit/page.html?' + urllib.parse.urlencode({'round': o.round, 'scenes': '|'.join(scenes), 'spp': o.spp, 'pt': 0 if o.no_pt else 1, 'settle': o.settle, 'vars': ';;'.join(v.strip().rstrip(';') for v in o.var), 'video': o.video or '', 'perf': o.perf or '', 'moves': o.moves})
     print(url, flush=True)
-    browser = subprocess.Popen([EDGE, '--headless=new', '--enable-unsafe-webgpu', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-gpu-vsync', '--no-first-run', '--window-size=2050,1400', '--force_high_performance_gpu', '--user-data-dir=' + prof, url], stderr=subprocess.DEVNULL)
+    browser = subprocess.Popen([EDGE, '--headless=new', '--enable-unsafe-webgpu', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-gpu-vsync', '--no-first-run', '--window-size=2050,1400', '--force_high_performance_gpu', '--user-data-dir=' + prof] + ([f'--remote-debugging-port={o.cdp}'] if o.cdp else []) + [url], stderr=subprocess.DEVNULL)
     t = time.time()
     while not os.path.exists(done) and time.time() - t < 3 * 3600:
         time.sleep(1)

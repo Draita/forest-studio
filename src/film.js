@@ -178,6 +178,31 @@ function softNoise(w, h, r) {
   }
  return a;
 }
+/* the noise fields depend only on the size (fixed seed): built once per size, they were three blurs of the whole frame every 1.5 s (a ~600 ms stall in Live) */
+let gN = null;
+const grainNoise = (w, h) => {
+ if (gN?.w === w && gN?.h === h) return gN;
+ const r = mul(w * 7919 + h),
+  cw = (w >> 1) + 2;
+ return (gN = { w, h, cw, co: Float32Array.from({ length: cw * ((h >> 1) + 2) }, () => r() + r() + r() - 1.5), nl: softNoise(w, h, r), nr: softNoise(w, h, r), nb: softNoise(w, h, r) });
+};
+/* per-tone factors of the grain below, tabulated over 1024 tones */
+const GL = (() => {
+ const n = 1024,
+  t = { m: new Float32Array(n), nm: new Float32Array(n), T: new Float32Array(n), ch: new Float32Array(n), dn: new Float32Array(n), up: new Float32Array(n) };
+ for (let i = 0; i < n; i++) {
+  const l = i / (n - 1);
+  t.m[i] = 0.6 * (1 - l) ** 1.5;
+  t.nm[i] = 1 / (0.5 * Math.hypot(1 - t.m[i], t.m[i]));
+  t.T[i] = 0.2 * ((0.25 + 1.6 * Math.sqrt(l)) * (1 - l) ** 1.5 + 0.03 * (1 - l));
+  t.ch[i] = 0.45 * (1 - l) ** 3;
+  t.dn[i] = 1 / (2 * Math.max(l, 0.004));
+  t.up[i] = 1 / (2 * Math.max(1 - l, 0.004));
+ }
+ return t;
+})();
+/* a grain change e at tone li, encoded for the hard-light blend */
+const hardL = (e, li) => 255 * Math.min(1, Math.max(0, 0.5 + e * (e < 0 ? GL.dn[li] : GL.up[li])));
 function grainMap(src, w, h, out = document.createElement('canvas'), f = 'none') {
  out.width = w;
  out.height = h;
@@ -187,16 +212,12 @@ function grainMap(src, w, h, out = document.createElement('canvas'), f = 'none')
  x.filter = 'none';
  const id = x.getImageData(0, 0, w, h),
   d = id.data,
-  r = mul(w * 7919 + h),
-  cw = (w >> 1) + 2,
-  co = Float32Array.from({ length: cw * ((h >> 1) + 2) }, () => r() + r() + r() - 1.5),
-  nl = softNoise(w, h, r),
-  nr = softNoise(w, h, r),
-  nb = softNoise(w, h, r);
+  { cw, co, nl, nr, nb } = grainNoise(w, h);
  for (let j = 0; j < h; j++)
   for (let i = 0; i < w; i++) {
    const o = (j * w + i) * 4,
     l = (d[o] * 0.2126 + d[o + 1] * 0.7152 + d[o + 2] * 0.0722) / 255,
+    li = (l * 1023 + 0.5) | 0,
     u = i / 2,
     v = j / 2,
     iu = u | 0,
@@ -205,15 +226,17 @@ function grainMap(src, w, h, out = document.createElement('canvas'), f = 'none')
     fv = v - iv,
     q = iv * cw + iu;
    const c = (co[q] * (1 - fu) + co[q + 1] * fu) * (1 - fv) + (co[q + cw] * (1 - fu) + co[q + cw + 1] * fu) * fv, // clumps: bilinear half-res noise (std .5 x .75)
-    m = 0.6 * (1 - l) ** 1.5; // clump weight: shadows .6, highlights 0
-   const n = ((1 - m) * nl[j * w + i] + m * 1.33 * c) / (0.5 * Math.hypot(1 - m, m)),
-    T = d[o + 3] && 0.2 * ((0.25 + 1.6 * Math.sqrt(l)) * (1 - l) ** 1.5 + 0.03 * (1 - l)), // shot noise ~ sqrt(signal) over a read-noise floor, rolled off to nothing at white; none where the canvas read back empty (tracer still building)
+    m = GL.m[li]; // clump weight: shadows .6, highlights 0
+   const n = ((1 - m) * nl[j * w + i] + m * 1.33 * c) * GL.nm[li],
+    T = d[o + 3] && GL.T[li], // shot noise ~ sqrt(signal) over a read-noise floor, rolled off to nothing at white; none where the canvas read back empty (tracer still building)
     dd = T * n,
-    ch = T * 0.45 * (1 - l) ** 3, // chroma noise: shadows only, luma-neutral (r and b move, g compensates)
+    ch = T * GL.ch[li], // chroma noise: shadows only, luma-neutral (r and b move, g compensates)
     cr = ch * nr[j * w + i] * 2,
     cb = ch * nb[j * w + i] * 2,
-    e = [dd + cr, dd - (0.2126 * cr + 0.0722 * cb) / 0.7152, dd + cb];
-   for (let c = 0; c < 3; c++) d[o + c] = 255 * Math.min(1, Math.max(0, 0.5 + (e[c] < 0 ? e[c] / (2 * Math.max(l, 0.004)) : e[c] / (2 * Math.max(1 - l, 0.004)))));
+    eg = dd - (0.2126 * cr + 0.0722 * cb) / 0.7152;
+   d[o] = hardL(dd + cr, li);
+   d[o + 1] = hardL(eg, li);
+   d[o + 2] = hardL(dd + cb, li);
    d[o + 3] = 255;
   }
  x.putImageData(id, 0, 0);
