@@ -1,6 +1,6 @@
 /*
  * streets.js - the street sink: planned ribbons (lib/streetPlan.js) + furniture (lib/streetPlace.js) -> plain BufferGeometry per material key, grounded on Ht.
- * Pure of the editor: terrain access comes in as deps { Ht, tCol }, so tools can call it too. Returns { g: {key: geo}, lamps, walks, specs, junctions, stats }.
+ * Pure of the editor: terrain access comes in as deps { Ht, tCol }, so tools can call it too. Returns { g: {key: geo}, lamps, walks, specs, junctions, walls, buildings: [{G, base}] (houses option: terraced rows, G = buildingMesh output, y relative to base), stats }.
  * Keys are PM keys (propmats.js): cobble setts herringbone fan asphalt pavers granite slush mark (paving, metric uv, one texture tile per PAVE_TILE m), rsnow (world uv + tCol colour),
  * plus the prop keys of streetProps.js. Snow is geometry (a cover mesh whose vertices sink under the stones where the mask is low), never alpha, so the path tracer sees it.
  *
@@ -15,6 +15,8 @@ import { curvesToList, planStreets, findJunctions, junctionPoly, resample, insid
 import { placeFurniture } from '../lib/streetPlace.js';
 import { streetProp } from './streetProps.js';
 import { bank, lineFoot, SNOW } from './snow.js';
+import { buildingMesh } from './buildings.js';
+import { specFromLot } from '../graph/lib/buildingPipeline.js';
 
 const WORLD = (x, z) => [0.5 + x / 900, 0.5 - z / 900];
 /* mesh accumulator for one key */
@@ -123,6 +125,58 @@ export function buildStreets(P, deps) {
    const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
    return { ...p, tx: (b.x - a.x) / l, tz: (b.z - a.z) / l };
   });
+ const hsh = (x, z, n) => {
+  const t = Math.sin(x * 127.1 + z * 311.7 + n * 74.7) * 43758.5453;
+  return t - Math.floor(t);
+ };
+ /* dents in the snow (boot prints, cleared door paths; negative = kicked-up clumps): a 1 m cell hash of gaussians, read by the snow cover and the facade drifts */
+ const dentCells = new Map();
+ const addDent = (x, z, r, dep) => {
+  const k = Math.floor(x) * 100003 + Math.floor(z);
+  const c = dentCells.get(k);
+  if (c) c.push([x, z, r, dep]);
+  else dentCells.set(k, [[x, z, r, dep]]);
+ };
+ const dentAt = (x, z) => {
+  let d = 0;
+  const ci = Math.floor(x);
+  const cj = Math.floor(z);
+  for (let i = ci - 1; i <= ci + 1; i++) {
+   for (let j = cj - 1; j <= cj + 1; j++) {
+    const c = dentCells.get(i * 100003 + j);
+    if (!c) continue;
+    for (const [px, pz, r, dep] of c) {
+     const q = ((x - px) ** 2 + (z - pz) ** 2) / (r * r);
+     if (q < 4) d += dep * Math.exp(-q);
+    }
+   }
+  }
+  return d;
+ };
+ /* alternating left / right boot prints along a polyline of [x, z]; dep m deep, now and then a kicked-up clump beside a print */
+ const trail = (pl, step, dep, seedv) => {
+  let s = 0;
+  let side = 1;
+  for (let i = 1; i < pl.length; i++) {
+   const dx0 = pl[i][0] - pl[i - 1][0];
+   const dz0 = pl[i][1] - pl[i - 1][1];
+   const len = Math.hypot(dx0, dz0);
+   if (len < 1e-6) continue;
+   const dx = dx0 / len;
+   const dz = dz0 / len;
+   for (; s < len; s += step * (0.85 + 0.3 * hsh(pl[i][0] + s, pl[i][1], seedv))) {
+    const x = pl[i - 1][0] + dx * s - dz * side * 0.1;
+    const z = pl[i - 1][1] + dz * s + dx * side * 0.1;
+    addDent(x + dx * 0.09, z + dz * 0.09, 0.12, dep);
+    addDent(x - dx * 0.09, z - dz * 0.09, 0.12, dep * 0.8);
+    if (hsh(x, z, seedv + 3) > 0.62) addDent(x + dx * 0.32 - dz * side * 0.14, z + dz * 0.32 + dx * side * 0.14, 0.09, -dep * 0.55);
+    side = -side;
+   }
+   s -= len;
+  }
+ };
+ const snowJobs = [];
+ const drifts = [];
  const walks = [];
  const stats = { streets: specs.length, junctions: J.length, tris: 0 };
 
@@ -178,12 +232,18 @@ export function buildStreets(P, deps) {
    }
   }
   /* snow cover: finer grid over the carriageway, ruts / trodden centre / fresh edges, ploughed on modern streets */
-  if (snow > 0.02) {
-   const SS = frame(resample(sp.pts, 0.75));
-   const nc = Math.max(4, Math.ceil((hw * 2) / 0.3));
+  if (snow > 0.02) snowJobs.push(() => {
+   const SS = frame(resample(sp.pts, 0.3));
+   const nc = Math.max(4, Math.ceil((hw * 2) / 0.14));
    const sn = acc('rsnow');
+   const plaza = sp.cls === 'plaza';
    const rows = SS.map(p => {
     const row = [];
+    /* ruts wander across the lane and change width along it; two tracks, so a centre line that drifts with s */
+    const drift = 0.14 * n3(p.s * 0.045, 21, sp.seed);
+    const rc = 0.8 + 0.12 * n3(p.s * 0.03, 23, sp.seed);
+    const rw = 0.2 + 0.07 * (n3(p.s * 0.06, 25, sp.seed) * 0.5 + 0.5);
+    const traffic = 0.4 + 0.6 * sstep(-0.3, 0.4, n3(p.s * 0.02, 5, sp.seed));
     for (let k = 0; k <= nc; k++) {
      const o = lerp(-hw, hw, k / nc);
      const a = Math.abs(o);
@@ -192,30 +252,72 @@ export function buildStreets(P, deps) {
      let d = snow * 0.1 * (0.6 + 0.4 * (n3(x * 0.4, z * 0.4, 11) * 0.5 + 0.5));
      const tc = tCol(x, z, Ht(x, z));
      let col = tc;
+     let dy = 0;
      if (sp.era === 'old') {
-      const traffic = 0.4 + 0.6 * sstep(-0.3, 0.4, n3(p.s * 0.02, 5, sp.seed));
-      const rut = Math.exp(-(((a - 0.8) / 0.26) ** 2)) * traffic;
-      const trod = Math.exp(-((o / 0.55) ** 2)) * (0.6 + 0.4 * n3(p.s * 0.1, 9, 1));
-      d *= (1 - 0.95 * rut) * (1 - 0.55 * trod) * (1 + 0.35 * sstep(hw - 1.1, hw - 0.3, a));
-      col = mixc(mixc(tc, [0.6, 0.57, 0.52], rut * 0.7), [0.72, 0.75, 0.8], trod * 0.5);
+      /* snow heaped against the walls and kerbs, falling off softly toward the middle */
+      const heap = sstep(hw - (plaza ? 2.6 : 1.3), hw - 0.05, a);
+      const base = d;
+      d *= 1 + (plaza ? 2.4 : 1.6) * heap;
+      let wet = 0;
+      let low = 0;
+      if (plaza) {
+       /* trodden paths and cobbles showing where people cross: broad noise patches, no wheel tracks */
+       const tr = sstep(0.05, 0.45, n3(x * 0.11, z * 0.11, 31)) * (1 - heap);
+       low = tr * (0.55 + 0.3 * n3(x * 0.9, z * 0.9, 33));
+       d *= 1 - 0.7 * low;
+       wet = tr * 0.5;
+       col = mixc(tc, [0.58, 0.56, 0.53], wet * 0.55);
+      } else {
+       const ra = Math.abs(a - rc - drift * Math.sign(o)) / rw;
+       const rut = Math.exp(-ra * ra) * traffic * (1 - heap);
+       /* raised slush shoulders just outside the groove, kept in the same mask */
+       const sh = Math.exp(-(((Math.abs(a - rc - drift * Math.sign(o)) - rw * 1.7) / (rw * 0.7)) ** 2)) * traffic * (1 - heap);
+       const trod = Math.exp(-((o / 0.55) ** 2)) * (0.6 + 0.4 * n3(p.s * 0.1, 9, 1));
+       d *= 1 - 0.35 * trod;
+       dy = -(0.03 + 0.03 * n3(p.s * 0.2, 27, 3) ** 2) * rut * 1.0 + 0.025 * sh - 0.012 * trod;
+       d = Math.max(d, 0.02 * (1 - rut));
+       const slush = [0.5 + 0.06 * n3(x * 2, z * 2, 41), 0.47, 0.44];
+       col = mixc(mixc(tc, slush, rut * 0.75), [0.72, 0.75, 0.8], Math.max(trod * 0.45, sh * 0.5));
+       wet = rut;
+      }
+      void base;
+      void wet;
      } else {
       /* ploughed: carriageway nearly clear, a slushy windrow at the gutter */
       const wheel = Math.exp(-(((a - 1) / 0.5) ** 2));
       d *= 0.12 * (1 - 0.9 * wheel) + 0.7 * sstep(hw - 1.2, hw - 0.3, a);
       col = mixc(tc, [0.58, 0.58, 0.6], 0.5 + 0.3 * wheel);
      }
+     /* micro relief (2-4 cm lumps), boot prints along the trodden band, and dirty slush against the frontage */
+     const edge = sstep(hw - 1.4, hw - 0.1, a);
+     const mic = 0.016 * n3(x * 2.6, z * 2.6, 51) + 0.01 * n3(x * 6.5, z * 6.5, 53) + 0.006 * n3(x * 13, z * 13, 55);
+     const stride = Math.max(0, Math.sin(p.s * 4.2 + (o > 0 ? 3.14 : 0) + 6 * n3(p.s * 0.1, 55, 1)));
+     const print = 0;
+     void stride;
+     /* real boot prints, cleared paths and kicked clumps, plus wet slush patches that sit lower and darker */
+     const dd = dentAt(x, z);
+     const sl = sp.era === 'old' ? sstep(0.3, 0.65, n3(x * 0.17, z * 0.17, 71) * 0.7 + 0.3 * n3(x * 0.5, z * 0.5, 73)) * (1 - edge) : 0;
+     col = mixc(col, [0.54, 0.53, 0.52], 0.55 * sl);
+     d *= 1 - 0.3 * sl;
+     col = mixc(col, [0.6, 0.62, 0.66], Math.min(0.5, Math.max(0, dd) * 12));
+     const dirty = edge * sstep(0.1, 0.5, n3(p.s * 0.12, 59, sp.seed + o * 0.3));
+     col = mixc(col, [0.5, 0.45, 0.4], 0.45 * dirty);
+     col = mixc(col, [0.8, 0.84, 0.92], 0.18 * sstep(-0.2, 0.6, n3(x * 0.5, z * 0.5, 61)) * (1 - dirty));
+     dy += mic * Math.min(1, d * 14 + 0.3) - print - dd;
+     d += 0.01 * dirty;
      const sy = gy(x, z, dyAt(sp, o));
-     const y = sy - 0.035 + (d + 0.035) * sstep(0, 0.03, d);
+     /* the groove may dip below the snow base, never below the stones */
+     const y = sy - 0.035 + (Math.max(d + dy, 0.0) + 0.035) * sstep(0, 0.03, d + 0.02);
      const [u, v] = WORLD(x, z);
      row.push(sn.v(x, y, z, u, v, col));
     }
     return row;
    });
    sn.grid(rows);
-  }
+  });
   /* banks along the carriageway edges; modern: ploughed grey and higher */
   if (snow > 0.15 && sp.cls !== 'plaza') {
-   const E = resample(sp.pts, 2);
+   const E = resample(sp.pts, 0.8);
    const F = frame(E);
    for (const side of [1, -1]) {
     let run = [];
@@ -297,6 +399,29 @@ export function buildStreets(P, deps) {
   }
   /* trodden path for footprints: old streets, along the horse path */
   if (sp.era === 'old' && snow > 0.2 && sp.cls !== 'plaza') walks.push(S.map(p => [p.x - p.tz * 0.35, p.z + p.tx * 0.35, 0]));
+  /* footprints: a trodden track along the street (in patches, wandering across the middle) and a few tracks crossing it; own hash streams, no rng drawn */
+  if (sp.era === 'old' && snow > 0.2 && sp.cls !== 'plaza') {
+   const along = S.map(p => [p.x - p.tz * (0.3 + 0.18 * n3(p.s * 0.04, 81, sp.seed)), p.z + p.tx * (0.3 + 0.18 * n3(p.s * 0.04, 81, sp.seed))]);
+   let seg = [];
+   const flushSeg = () => {
+    if (seg.length > 1) trail(seg, 0.72, 0.03 * Math.min(1, snow + 0.3), sp.seed + 5);
+    seg = [];
+   };
+   S.forEach((p, i) => (n3(p.s * 0.035, 83, sp.seed) > -0.25 && !blocked[i] ? seg.push(along[i]) : flushSeg()));
+   flushSeg();
+   for (let s0 = 6 + 14 * hsh(sp.seed, 1, 90); s0 < L - 3; s0 += 22 + 22 * hsh(s0, sp.seed, 91)) {
+    const i = Math.min(S.length - 1, Math.round(s0 / 1.5));
+    const p = S[i];
+    if (blocked[i]) continue;
+    const sk = (hsh(s0, 2, sp.seed) - 0.5) * 0.9;
+    const cr = [];
+    for (let k = 0; k <= 8; k++) {
+     const o = lerp(-hw - 0.5, hw + 0.5, k / 8);
+     cr.push([p.x - p.tz * o + p.tx * sk * o, p.z + p.tx * o + p.tz * sk * o]);
+    }
+    trail(cr, 0.68, 0.03 * Math.min(1, snow + 0.3), sp.seed + 9);
+   }
+  }
   void R;
  });
 
@@ -356,59 +481,194 @@ export function buildStreets(P, deps) {
   }
  }
 
- /* demo houses: scale and wall anchors for the standalone scene */
+ /* demo houses: continuous terraced rows right at the sidewalk edge, real buildings (specFromLot + buildingMesh); the facade of each lot feeds the wall anchors.
+  * Own rng stream per street, so the furniture rng sequence is untouched. */
  const walls = [];
+ const buildings = [];
  if (P.houses) {
-  const H = acc('plank');
-  const roof = acc('plain');
-  const boxes = [];
+  const TS = {
+   plasterTown: { f: [2, 4], pitch: 48, gs: 0.25, hip: 0.1, over: 0.3 },
+   halfTimber: { f: [2, 3], pitch: 52, gs: 0.45, hip: 0.05, over: 0.45 }
+  };
+  const placed = [];
+  const house = (id, q, wl, minF = 0, si = -1) => {
+   placed.push({ si, x: q.cx, z: q.cz });
+   const style = q.tk < 0.3 ? 'halfTimber' : 'plasterTown';
+   const st = TS[style];
+   const nf = Math.max(minF + 2, st.f[0] + Math.floor(q.tf * (st.f[1] - st.f[0] + 1 - 1e-6)));
+   const tx = q.B.x - q.A.x;
+   const tz = q.B.z - q.A.z;
+   const l = Math.hypot(tx, tz) || 1;
+   const gs = q.tg < st.gs;
+   const lot = {
+    id,
+    seed: q.ts,
+    style,
+    footprint: q.ring,
+    base: Math.min(...q.ring.map(r => Ht(r[0], r[1])), Ht(q.cx, q.cz)),
+    floors: Array(nf).fill(0),
+    roof: { type: q.th < st.hip ? 'hip' : 'gable', pitch: st.pitch * (0.95 + q.tp * 0.1), overhang: st.over, ridgeDir: gs ? [-tz / l, tx / l] : [tx / l, tz / l] },
+    walls: wl
+   };
+   const spec = specFromLot(lot, { sample: Ht });
+   if (!spec) return;
+   spec.lit = !!P.light;
+   const G = buildingMesh(spec, snow);
+   if (G?.g && Object.keys(G.g).length) buildings.push({ G, base: spec.base });
+   walls.push([q.ring[0][0], q.ring[0][1], q.ring[1][0], q.ring[1][1]]);
+   if (snow > 0.05 && q.ring.length === 4) drifts.push(q.ring);
+   /* a door track from the facade to the street's trodden band; some doors have a cleared stoop path (snow shovelled to the stones) */
+   if (snow > 0.2 && !String(id).includes('_end')) {
+    const [r0, r1, , r3] = q.ring;
+    const dl = Math.hypot(r0[0] - r3[0], r0[1] - r3[1]) || 1;
+    const nx = (r0[0] - r3[0]) / dl;
+    const nz = (r0[1] - r3[1]) / dl;
+    const tt = 0.25 + 0.5 * hsh(q.cx, q.cz, 95);
+    const fx = r0[0] + (r1[0] - r0[0]) * tt + nx * 0.1;
+    const fz = r0[1] + (r1[1] - r0[1]) * tt + nz * 0.1;
+    const o0f = Math.hypot(r0[0] - q.A.x, r0[1] - q.A.z);
+    const tl = Math.max(0.5, o0f - 0.4);
+    if (hsh(q.cx, q.cz, 96) < 0.7) {
+     const pl = [[fx, fz], [fx + nx * tl * 0.5 + 0.15 * Math.sin(q.cx), fz + nz * tl * 0.5], [fx + nx * tl, fz + nz * tl]];
+     trail(pl, 0.7, 0.032, 97);
+    }
+    if (hsh(q.cx, q.cz, 98) < 0.4) for (let u = 0; u < 2.2; u += 0.3) addDent(fx + nx * u, fz + nz * u, 0.42, 0.14 * (1 - u / 3));
+   }
+  };
   specs.forEach((sp, si) => {
    if (sp.cls === 'plaza' || sp.cls === 'court') return;
    const S = frame(resample(sp.pts, 1));
-   const R = mul(sp.seed * 5 + 2);
+   const L = S[S.length - 1].s;
+   const T = mul(sp.seed * 11 + 3);
+   const at = s => {
+    let i = 1;
+    while (i < S.length - 1 && S[i].s < s) i++;
+    const a = S[i - 1];
+    const b = S[i];
+    const t = Math.min(1, Math.max(0, (s - a.s) / (b.s - a.s || 1)));
+    const tx = lerp(a.tx, b.tx, t);
+    const tz = lerp(a.tz, b.tz, t);
+    const l = Math.hypot(tx, tz) || 1;
+    return { x: lerp(a.x, b.x, t), z: lerp(a.z, b.z, t), tx: tx / l, tz: tz / l };
+   };
+   const o0 = sp.width / 2 + (sp.kerb ? 0.18 + (sp.sidewalk || 0) : 0) + 0.15;
    for (const side of [1, -1]) {
-    for (let s = 6 + R() * 6; s < S[S.length - 1].s - 6; s += 9 + R() * 6) {
-     const p = S.find(q => q.s >= s);
-     const w = 6 + R() * 3;
-     const d = 7 + R() * 2;
-     const o = sp.width / 2 + (sp.sidewalk || 0) + 2.2 + d / 2;
-     const cx = p.x - p.tz * o * side;
-     const cz = p.z + p.tx * o * side;
-     const yaw = Math.atan2(p.tx, p.tz);
-     if (insideOther(specs, si, cx, cz, -d)) continue;
-     if (boxes.some(b => Math.hypot(b.x - cx, b.z - cz) < (w + b.w) * 0.6 + 2)) continue;
-     boxes.push({ x: cx, z: cz, w, d, yaw, side, tx: p.tx, tz: p.tz, hh: 5.2 + R() * 1.6, col: [0.55 + R() * 0.25, 0.45 + R() * 0.2, 0.35 + R() * 0.15] });
+    const lots = [];
+    for (let s = 0; s < L - 4; ) {
+     const w = 5 + T() * 4;
+     const d = 9 + T() * 3;
+     const tk = T();
+     const tf = T();
+     const tg = T();
+     const th = T();
+     const tv = T();
+     const tp = T();
+     const ts = Math.floor(T() * 4294967296);
+     if (s + w > L) break;
+     const A = at(s);
+     const B = at(s + w);
+     const pt = (q, o) => [q.x - q.tz * o * side, q.z + q.tx * o * side];
+     const ring = [pt(A, o0), pt(B, o0), pt(B, o0 + d), pt(A, o0 + d)];
+     const cx = ring.reduce((m, q) => m + q[0], 0) / 4;
+     const cz = ring.reduce((m, q) => m + q[1], 0) / 4;
+     const bad = [...ring, [cx, cz], [(ring[0][0] + ring[1][0]) / 2, (ring[0][1] + ring[1][1]) / 2], [(ring[2][0] + ring[3][0]) / 2, (ring[2][1] + ring[3][1]) / 2]].some(q => insideOther(specs, si, q[0], q[1], -2.5) || flat(q[0], q[1]) > 0.02) || placed.some(q => q.si !== si && Math.hypot(q.x - cx, q.z - cz) < 6.5);
+     s += w;
+     lots.push({ ring, cx, cz, w, ok: !bad, tk, tf, tg, th, tv, tp, ts, A, B });
     }
+    lots.forEach((q, k) => q.ok && house(`st${si}_${side}_${k}`, q, [{ street: true }, { party: !!lots[k + 1]?.ok }, {}, { party: !!lots[k - 1]?.ok }], 0, si));
+   }
+   /* closed vista: a terminating facade across each free end of the street (no end opens onto fog) */
+   for (const [e, dir] of [[0, -1], [S.length - 1, 1]]) {
+    const q = S[e];
+    const tx = q.tx * dir;
+    const tz = q.tz * dir;
+    if (insideOther(specs, si, q.x + tx * 2, q.z + tz * 2, 0.05)) continue;
+    const hw = o0 + 0.1;
+    const ex = tz;
+    const ez = -tx;
+    const g0 = 0.4;
+    const d = 11;
+    const ring = [[q.x + tx * g0 - ex * hw, q.z + tz * g0 - ez * hw], [q.x + tx * g0 + ex * hw, q.z + tz * g0 + ez * hw], [q.x + tx * (g0 + d) + ex * hw, q.z + tz * (g0 + d) + ez * hw], [q.x + tx * (g0 + d) - ex * hw, q.z + tz * (g0 + d) - ez * hw]];
+    const cx = q.x + tx * (g0 + d / 2);
+    const cz = q.z + tz * (g0 + d / 2);
+    if (flat(cx, cz) > 0.02) continue;
+    const w = hw * 2;
+    house(`st${si}_end${e}`, { ring, cx, cz, ok: true, tk: T(), tf: T(), tg: 0.9, th: 0.5, tv: T(), tp: T(), ts: Math.floor(T() * 4294967296), A: { x: ring[0][0], z: ring[0][1] }, B: { x: ring[1][0], z: ring[1][1] }, w }, [{ street: true }, {}, {}, {}], 1, si);
    }
   });
-  for (const b of boxes) {
-   const g = new THREE.BoxGeometry(b.w, b.hh, b.d).translate(0, b.hh / 2, 0).rotateY(b.yaw);
-   const pr = new THREE.ConeGeometry(Math.hypot(b.w, b.d) / 2 + 0.4, 2.6, 4, 1).rotateY(Math.PI / 4).scale(1, 1, 1).translate(0, b.hh + 1.3, 0).rotateY(b.yaw);
-   const base = Ht(b.x, b.z);
-   for (const [gg, a, c] of [[g, H, b.col], [pr, roof, [0.32, 0.2, 0.17]]]) {
-    gg.translate(b.x, base, b.z);
-    const gi = gg.toNonIndexed();
-    const Pp = gi.attributes.position;
-    const Nn = gi.attributes.normal;
-    for (let i = 0; i < Pp.count; i++) {
-     const ax = Math.abs(Nn.getX(i));
-     const az = Math.abs(Nn.getZ(i));
-     const uv = ax > az ? [Pp.getZ(i), Pp.getY(i)] : az > 0.01 ? [Pp.getX(i), Pp.getY(i)] : [Pp.getX(i), Pp.getZ(i)];
-     const k = a.v(Pp.getX(i), Pp.getY(i), Pp.getZ(i), uv[0] * 0.5, uv[1] * 0.5, c.map(x => x ** 2.2));
-     void k;
-    }
-    for (let i = 0; i < Pp.count; i += 3) a.I.push(a.P.length / 3 - Pp.count + i, a.P.length / 3 - Pp.count + i + 1, a.P.length / 3 - Pp.count + i + 2);
+ }
+
+ /* snow cover (deferred so the boot prints and cleared paths of the houses are known), then the drifts piled against the house fronts */
+ for (const j of snowJobs) j();
+ {
+  const sn = acc('rsnow');
+  const ns = n3;
+  for (const ring of drifts) {
+   const [a0, a1, , a3] = ring;
+   const len = Math.hypot(a1[0] - a0[0], a1[1] - a0[1]);
+   const ol = Math.hypot(a0[0] - a3[0], a0[1] - a3[1]) || 1;
+   const nx = (a0[0] - a3[0]) / ol;
+   const nz = (a0[1] - a3[1]) / ol;
+   const na = Math.max(3, Math.ceil(len / 0.25));
+   const U = [0, 0.08, 0.2, 0.36, 0.55, 0.78, 1];
+   const rows = [];
+   for (let i = 0; i <= na; i++) {
+    const f = i / na;
+    const bx = lerp(a0[0], a1[0], f);
+    const bz = lerp(a0[1], a1[1], f);
+    const lump = sstep(-0.35, 0.55, ns(bx * 0.9, bz * 0.9, 101)) * (0.7 + 0.3 * ns(bx * 3, bz * 3, 103));
+    const big = 0.04 + 0.17 * sstep(-0.5, 0.7, ns(bx * 0.12, bz * 0.12, 105));
+    const H = (0.25 + 0.75 * lump) * big * (0.4 + snow * 0.6);
+    const W = 0.3 + 0.5 * lump;
+    rows.push(
+     U.map(u => {
+      const x = bx + nx * (u * W - 0.03);
+      const z = bz + nz * (u * W - 0.03);
+      const t = sstep(0, 1, u);
+      const dd = dentAt(x, z);
+      const h = Math.max(0, H * (1 - t) ** 1.3 - dd * 0.8);
+      const y = Ht(x, z) + Y0 - 0.035 * t + 0.014 + h + 0.006 * ns(x * 7, z * 7, 107);
+      const c = tCol(x, z, Ht(x, z));
+      return sn.v(x, y, z, ...WORLD(x, z), mixc(c, [0.62, 0.64, 0.68], Math.min(0.5, dd * 8)));
+     })
+    );
    }
-   /* facade facing the street (the side nearest the street axis) */
-   const nx = -b.tz * b.side;
-   const nz = b.tx * b.side;
-   const fx = b.x - nx * b.d / 2;
-   const fz = b.z - nz * b.d / 2;
-   walls.push([fx - b.tx * b.w / 2, fz - b.tz * b.w / 2, fx + b.tx * b.w / 2, fz + b.tz * b.w / 2]);
+   sn.grid(rows);
   }
  }
 
  /* furniture */
+ /* per-lamp variation from a hash of the position: its own stream, nothing is drawn from the sim rng */
+ const LAMPY = new Set(['lantern-post', 'led-pole', 'wall-lantern', 'hanging-lamp', 'plaza-lamp']);
+ const lampVar = o => {
+  const wall = o.type === 'wall-lantern' || o.type === 'hanging-lamp';
+  const lean = wall ? 0 : hsh(o.x, o.z, 1) * 0.026;
+  const dir = hsh(o.x, o.z, 2) * 6.283;
+  const hk = wall ? 1 : 0.93 + 0.14 * hsh(o.x, o.z, 3);
+  const m = new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(Math.cos(dir), 0, Math.sin(dir)), lean).multiply(new THREE.Matrix4().makeScale(1, hk, 1));
+  /* lantern tint warm..sodium, brightness, snow cap thickness */
+  const warm = hsh(o.x, o.z, 4);
+  return { m, tint: [1, 0.82 + 0.16 * warm, 0.55 + 0.4 * warm * warm], bright: 0.75 + 0.5 * hsh(o.x, o.z, 5), cap: 0.4 + 1.1 * hsh(o.x, o.z, 6) };
+ };
+ const variant = (g, k, o, v) => {
+  const Pp = g.attributes.position;
+  if (k === 'bulb' && g.attributes.color && o.type !== 'led-pole' && o.type !== 'plaza-lamp') {
+   const Cc = g.attributes.color;
+   for (let i = 0; i < Cc.count; i++) Cc.setXYZ(i, Cc.getX(i) * v.tint[0] * v.bright, Cc.getY(i) * v.tint[1] * v.bright, Cc.getZ(i) * v.tint[2] * v.bright);
+  }
+  if (k === 'rsnow') {
+   /* snow cap: thin or thick about the lump centre; only the lump above 1.5 m (the lantern cap), the mounds round the foot keep their size */
+   let cy = 0;
+   let n = 0;
+   for (let i = 0; i < Pp.count; i++) {
+    if (Pp.getY(i) < 1.5) continue;
+    cy += Pp.getY(i);
+    n++;
+   }
+   cy /= n || 1;
+   for (let i = 0; i < Pp.count; i++) if (Pp.getY(i) >= 1.5) Pp.setY(i, cy + (Pp.getY(i) - cy) * v.cap);
+  }
+ };
  const pts = P.points ?? placeFurniture(specs, J, { lamps: P.lamps ?? true, furniture: P.furniture ?? true, lampSpacing: P.lampSpacing ?? 30, density: P.density ?? 1, walls: P.walls ?? walls, anchors: P.anchors ?? [] }, rng);
  const parts = {};
  const lamps = [];
@@ -417,11 +677,15 @@ export function buildStreets(P, deps) {
   const G = streetProp(o.type, o.v ?? 0, o.scale ?? 1);
   if (!G) continue;
   const y = Ht(o.x, o.z);
+  const vary = LAMPY.has(o.type) ? lampVar(o) : null;
   M.makeRotationY(o.rot).setPosition(o.x, y, o.z);
+  if (vary) M.multiply(vary.m);
   for (const k in G.g) {
    /* the signpost's rune decal needs its text rows (propGeo's rune list), which a street layer does not carry: no decal rather than a crash in runeTex */
    if (k === 'rune') continue;
-   const g = G.g[k].clone().applyMatrix4(M);
+   const g = G.g[k].clone();
+   if (vary) variant(g, k, o, vary);
+   g.applyMatrix4(M);
    if (k === 'rsnow') {
     const Pp = g.attributes.position;
     const U = new Float32Array(Pp.count * 2);
@@ -457,5 +721,5 @@ export function buildStreets(P, deps) {
  }
  stats.props = pts.length;
  stats.lamps = lamps.length;
- return { g, lamps, walks, specs, junctions: J, walls, stats };
+ return { g, lamps, walks, specs, junctions: J, walls, buildings, stats };
 }

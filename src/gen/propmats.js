@@ -57,7 +57,7 @@ const propTex = () =>
  })());
 // scanned Poly Haven sets (CC0) on the props: diff / nor_gl / arm (ao, rough, metal) at 1k; rep = tiles per metre of the props' metric uv; grey: the diffuse as a grey detail map (mean ~.78) so vertex colours set the hue (the knit)
 const PHT = {},
- phSet = (id, rep = 1, grey) =>
+ phSet = (id, rep = 1, grey, ns = 1) =>
   (PHT[id] ??= (() => {
    const L = (ch, srgb) => {
      const t = new THREE.TextureLoader().load(`${AS}textures/${id}_${ch}_1k.jpg`);
@@ -90,7 +90,7 @@ const PHT = {},
      dirty('scene');
     });
    }
-   return { map, normalMap: L('nor_gl'), aoMap: a, roughnessMap: a, metalnessMap: a, roughness: 1, metalness: 1 };
+   return { map, normalMap: L('nor_gl'), normalScale: new THREE.Vector2(ns, ns), aoMap: a, roughnessMap: a, metalnessMap: a, roughness: 1, metalness: 1 };
   })());
 // snowman's carrot (no carrot scan on Poly Haven): orange root, pale streaks along it, ~26 uneven growth rings as shallow grooves fading round the circumference (u around, v along)
 let CRT;
@@ -305,15 +305,18 @@ export const PM = {
  // lamp bulb: frosted; "Light on" makes it a warm emitter (the tracer samples it as an area light; the editor adds a point light in builders.prop)
  bulb: (G, on) => (on ? { roughness: 0.4, emissive: '#ffb468', emissiveIntensity: 40 } : { roughness: 0.4 }),
  /* buildings (src/gen/buildings.js): scanned CC0 sets, rep = tiles per metre of the metric uv */
- plaster: () => phSet('plaster_grey_04', 0.66, 1),
- brick: () => phSet('red_brick_03', 1),
- stone: () => phSet('stone_wall_04', 0.6),
+ plaster: () => phSet('plaster_grey_04', 0.9, 1, 2.2),
+ brick: () => phSet('red_brick_03', 1, 0, 1.6),
+ stone: () => phSet('stone_wall_04', 0.6, 0, 1.8),
  slate: () => phSet('roof_slates_03', 0.34),
  rtile: () => phSet('clay_roof_tiles_02', 0.4),
  htimber: () => phSet('rough_wood', 1.4, 1),
  concrete: () => ({ roughness: 0.95 }),
  bitumen: () => ({ roughness: 0.85, metalness: 0 }),
  /* window pane: plain glossy standard material (the path tracer wants plain maps); `on` lights it warm from inside */
+ wglass1: (G, on) => ({ roughness: 0.2, metalness: 0.05, ...(on && { emissive: '#ff9a4a', emissiveIntensity: 0.6 }) }),
+ wglass2: (G, on) => ({ roughness: 0.06, metalness: 0.15, ...(on && { emissive: '#ffb36a', emissiveIntensity: 1.6 }) }),
+ wglass3: (G, on) => ({ roughness: 0.06, metalness: 0.15, ...(on && { emissive: '#ffd096', emissiveIntensity: 2.6 }) }),
  wglass: (G, on) => ({ roughness: 0.06, metalness: 0.15, ...(on && { emissive: '#ffcf8a', emissiveIntensity: 2.2 }) })
 };
 export const propMesh = (G, k, on) => {
