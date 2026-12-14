@@ -907,8 +907,8 @@ export const SCENES = {
  }, // dense spruce wall, open fog field, walker on a curving trail (built in the app, scenes/forest-path.json)
  // an old-town street at dusk: cobbled lane and cross street, snow ruts, lit lanterns and hanging lamps (street layer, gen/streets.js)
  Dusk: {
-  s: { sky: { top: '#2b3a58', bottom: '#d9a27c', exponent: 1.2, intensity: 0.55 }, sun: { elev: 3, azim: 250, intensity: 0.12, color: '#ff9f6a' }, fog: { density: 0.014, color: '#8a8fa6', glow: 1.2, pockets: 4 }, render: { exposure: 2.2 }, cam: { focal: 35, aspect: '4:5' } },
-  cam: [-18, 1.7, 14, 0, 2.6, -8],
+  s: { sky: { top: '#2b3a58', bottom: '#d9a27c', exponent: 1.2, intensity: 0.5 }, sun: { elev: 6, azim: 250, intensity: 1.2, color: '#ffb27a' }, fog: { density: 0.003, color: '#8a8fa6', glow: 1.2, pockets: 2 }, snowfall: { on: false }, render: { exposure: 1.6 }, cam: { focal: 35, fStop: 8, aspect: '4:5' }, art: { preset: 'Clean', grain: 0.04, vignette: 0.1 } }, // matches the audited street part (tools/audit/scenes.js)
+  cam: [0.8, 1.7, 18, 0, 2.6, -10],
   objs: [
    ['streets', { era: 'old', layout: 'cross', seed: 4, snow: 0.8, lamps: true, furniture: true, light: true, houses: true }, [0, 0, 0], 0],
    ['trees', { preset: 'Pine Medium', leaves: true, count: 14, width: 200, depth: 30, vary: 0.4, seed: 5, scale: 0.45 }, [0, 0, -100]],
@@ -917,7 +917,7 @@ export const SCENES = {
   ]
  },
  'Snowy old town': {
-  s: { terrain: { hills: 2, shape: 'basin', shapeH: 60, shapeR: 360 }, sky: { top: '#7f93ad', bottom: '#e3d6c4', exponent: 1.1, intensity: 0.9 }, sun: { elev: 12, azim: 230, intensity: 0.5 }, fog: { density: 0.006 } },
+  s: { terrain: { hills: 2, shape: 'basin', shapeH: 60, shapeR: 360 }, sky: { top: '#7f93ad', bottom: '#e3d6c4', exponent: 1.1, intensity: 0.9 }, sun: { elev: 12, azim: 230, intensity: 0.5 }, fog: { density: 0.0035 }, art: { preset: 'Clean', grain: 0.04, vignette: 0.1 } },
   cam: [0, 1.7, 150, 0, 6, 0],
   objs: [
    ['town', { seed: 3, radius: 160, cells: 110, wall: true, gates: 4 }, [0, 0, 0], 0],
