@@ -2276,6 +2276,7 @@ function autofocus() {
 let layKey = '';
 const box = (el, r) => r && Object.assign(el.style, { left: r[0] + 'px', top: r[1] + 'px', width: r[2] + 'px', height: r[3] + 'px' });
 export function layout() {
+ wake = performance.now(); /* a resize clears the canvas: a settled Live view (lqIdle) must draw again */
  const m = $('main'),
   E = eff(),
   [aw, ah] = S.cam.aspect.split(':').map(Number),
@@ -2574,7 +2575,7 @@ function lqErr(e) {
 }
 let giObj = null,
  lqGiOk = false;
-const lqGi = () => (giObj ??= ddgi({ renderer, scene, sun, sky: LQSKY })),
+const lqGi = () => (giObj ??= ddgi({ renderer, scene, sun, sky: LQSKY, ground: Ht })),
  lqScene = () =>
   (PTQ = PTQ.catch(() => {}).then(wellsIdle).then(async () => {
    if (!lqOn()) return;
@@ -6727,7 +6728,8 @@ function pass(cam, r, trc, lv) {
   $('hz').style.display = y > 0 && y < 100 ? '' : 'none';
  }
  if (Q) {
-  wake = performance.now(); /* TAA converges over frames: keep drawing while Live is on */
+  wake = wakeSelf = performance.now(); /* TAA converges over frames: keep drawing while Live is on (until lqIdle) */
+  lqN++;
   const gOn = lqGiOk && S.render.lq.gi !== false;
   scene.environmentIntensity = S.sky.intensity * (gOn ? LQE.env : 1); /* the cache supplies the sky light and the bounce: the env and the hemisphere stand-in would count twice */
   bounce.visible = !gOn;
@@ -6762,7 +6764,22 @@ function pass(cam, r, trc, lv) {
 }
 
 // ---------- loop ----------
-let last = 0;
+let last = 0,
+ wakeSelf = -1 /* the wake the Live pass set itself: any other value of wake is a real change */,
+ wakeExt = 0,
+ lqN = 0 /* Live frames drawn since the last real change */;
+/* a settled Live view stops drawing and the canvas keeps its last frame, as Render stops when it is done: 3 s and 60 frames after the last change (TRAA and
+   the fog have converged), once the GI probes are frozen, and only while nothing on screen moves by itself (birds, people, water; wind wakes the loop itself) */
+const lqIdle = t =>
+ t - wakeExt > 3000 &&
+ lqN > 60 &&
+ !tween &&
+ !drag &&
+ !tool &&
+ PR.some(q => q.sh === 'live') &&
+ (!giObj || !lqGiOk || S.render.lq.gi === false || giObj.frozen()) &&
+ !objs.children.some(o => ['birds', 'flight', 'person', 'figure'].includes(o.userData.kind)) &&
+ !(water.visible && water.geometry.attributes.position?.count);
 ['pointermove', 'pointerdown', 'wheel', 'keydown', 'input', 'change'].forEach(e => addEventListener(e, () => (wake = performance.now()), true));
 ['pointerdown', 'pointermove', 'wheel', 'keydown'].forEach(e => addEventListener(e, ev => (ev.type !== 'pointermove' || ev.buttons) && (inT = performance.now()), true)); // hands-on input, for the Render pane pause
 ['click', 'change', 'input', 'wheel', 'keyup'].forEach(e => addEventListener(e, () => setTimeout(() => (wake = performance.now()), 30), true)); // any UI action (lens buttons, menus...) wakes the on-demand editor after its handler ran
@@ -6814,6 +6831,8 @@ const loopFn = t => {
   if (objs.children.some(o => o.userData.kind === 'trees')) wake = t;
  }
  for (const c of [ctlE, ctlT, ctlC]) if (c.enabled && c.update()) wake = t;
+ if (wake !== wakeSelf) (wakeExt = wake), (lqN = 0);
+ if (!L && lqIdle(t)) return; /* L: a Render pane is sampling, keep going */
  if (!L && t - wake > 1500 && !tween && !drag && !tool) return; // editor renders on demand: an idle view costs no GPU (and its canvas reads back blank, so grain is rebuilt only on drawn frames)
  shadowTick(t);
  camProxy.position.copy(pcam.position);

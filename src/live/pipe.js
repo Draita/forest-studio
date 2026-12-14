@@ -89,14 +89,14 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   aoV = g.getAONode();
   g.sliceCount.value = 3;
   g.stepCount.value = 12;
-  g.resolutionScale = q.scale; /* pass-level scale breaks the depth copies, so only the heavy passes scale */
+  g.resolutionScale = q.scale * 0.5; /* pass-level scale breaks the depth copies, so only the heavy passes scale; half resolution, TRAA hides the upscale */
   const ao = g.getAONode();
   if (ind) c = c.add(ind).mul(multiBounceAO(ao, dif.rgb));
   else c = c.mul(mix(1, ao, T)).add(dif.rgb.mul(g.getGINode().rgb.min(LQT.giMax)).mul(T)); /* old path: the scene colour holds the editor fog, so only the light that survives it is occluded */
  } else if (ind) c = c.add(ind);
  if (q.ssr) {
   const r = ssr(col, depth, normal, { metalnessNode: nrm.a, roughnessNode: nrm.a.div(0.8).oneMinus().mul(0.25).add(0.1) });
-  r.resolutionScale = q.scale;
+  r.resolutionScale = q.scale * 0.5;
   r.maxDistance.value = 400; /* default 1 m: only reflects what touches the water; trunks and banks stand tens of metres off */
   r.thickness.value = 0.6;
   /* r.rgb = reflected colour x metalness(weight) x (1 - d/max)^2 x (1 - NoV^2); a = hit distance. Undo the weight and the grazing term, then blend by Schlick (F0 .02) so a dark reflection darkens the water */

@@ -19,7 +19,7 @@ import {
   getViewPosition, getScreenPosition, screenUV, normalize, dot, max, min, abs, floor, clamp, exp, pow, mix, length, smoothstep
 } from 'three/tsl';
 
-const CELL = 8;
+const CELL = 16; /* px between screen probes, as Lumen: 8 cost 4x the rays and filter work for the same low-frequency light */
 const NT = 64; /* octahedral texels per probe (8x8) */
 const RAYS = 64;
 const STEPS = 16;
