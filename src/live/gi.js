@@ -69,7 +69,8 @@ export function ddgi({ renderer, scene, sun, sky }) {
   fog: uniform(new THREE.Vector4()) /* FOGD, FKK, FB0, FTOP copied from fog.js: render-group uniforms don't update inside compute */,
   fogC: uniform(new THREE.Color()) /* FOGC: the haze colour = in-scatter radiance at infinity */,
   thin: uniform(0.4) /* share of a thin card's light that comes through from the other side */,
-  on: uniform(1)
+  on: uniform(1),
+  round: uniform(ROUND, 'uint') /* a probe is retraced every round-th frame */
  };
 
  // ---------- WGSL helpers ----------
@@ -94,7 +95,7 @@ export function ddgi({ renderer, scene, sun, sky }) {
  `;
  const due = W`
   fn dg_due( p: u32 ) -> bool {
-   return ( p % ${ROUND}u ) == ${u.batch} || ${stampRO}[ p ] != ${seenRO}[ p ];
+   return ( p % ${u.round} ) == ${u.batch} || ${stampRO}[ p ] != ${seenRO}[ p ];
   }
  `;
  const dir = W`
@@ -389,6 +390,10 @@ export function ddgi({ renderer, scene, sun, sky }) {
   stampA.needsUpdate = true;
  };
 
+ let still = 0,
+  lastSig = '',
+  stillB = null,
+  roundFix = false /* set by fixRound: a fixed rate for timing */;
  return {
   update(cam, bd) {
    const bvh = bd?.bvhData ?? bd?._bvhData,
@@ -418,13 +423,24 @@ export function ddgi({ renderer, scene, sun, sky }) {
    u.fogC.value.copy(FOGC.value).multiplyScalar(ambT(cam.position.y));
    /* a fresh quasi-random rotation of the ray set each frame (golden-ratio sequence): the probes see different directions over time */
    u.rot.value.setFromMatrix4(_m.makeRotationFromEuler(_e.set(frame * 2.399963, frame * 1.618034, frame * 0.754878)));
-   u.batch.value = frame % ROUND;
+   /* converged probes are retraced 4x less often: with HYST 0.97 a probe settles in about 100 updates, so once sun, sky, fog and geometry have held still for
+      ROUND * 120 frames each probe gets a new batch every ROUND * 4th frame (Fog Grove Live 125 -> 88 ms; the probe trace is most of Live's GPU time). Any change drops back at once; probes a camera move
+      scrolls in are always due (dg_due), so walking around keeps full-rate updates where they are new */
+   const sig = [u.sunD.value, u.sunL.value, u.skyZ.value, u.skyH.value, u.fog.value, u.fogC.value].map(v => v.toArray().map(x => x.toPrecision(3)).join()).join('|');
+   if (sig !== lastSig || bvh !== stillB) (lastSig = sig), (stillB = bvh), (still = 0);
+   if (!roundFix) u.round.value = ++still > ROUND * 120 ? ROUND * 4 : ROUND;
+   u.batch.value = frame % u.round.value;
    u.frame.value = frame++;
    renderer.compute(kTrace.kernel, [Math.ceil((NP * RAYS) / 64), 1, 1]);
    renderer.compute(kBlend.kernel, [Math.ceil((NP * (IRN * IRN + DPN * DPN)) / 64), 1, 1]);
    renderer.compute(kSeen.kernel, [Math.ceil(NP / 64), 1, 1]);
   },
   u,
+  still: () => ({ still, sig: lastSig, bvh: stillB === curB }) /* adaptive retrace rate state (console: fs.lqDbg().gi.still()) */,
+  fixRound(n) {
+   roundFix = !!n;
+   if (n) u.round.value = n;
+  },
   /* TSL twins of dg_fog / dg_fl for the screen probes: T between two world points, and the in-scatter radiance for light travelling along d (u.fog etc. are mirrored, so they update inside compute) */
   fogT: Fn(([a, b]) => {
    const f = u.fog;
