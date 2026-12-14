@@ -33,7 +33,7 @@ import {
 } from 'three/tsl';
 import { float as tFloat } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
-import { lqPipe, LQE, LQT, LQA, LQB, LQD } from './live/pipe.js';
+import { lqPipe, LQE, LQT, LQA, LQB, LQD, LQTA } from './live/pipe.js';
 import { FXT, ambT, fogDk } from './live/froxel.js';
 import { planarSet } from './live/planar.js';
 import { ddgi } from './live/gi.js';
@@ -197,7 +197,7 @@ if (location.hash === '#dev')
   lodNow: () => applyLOD(active === tcam ? pcam : active),
   sceneHash: () => sceneHash(scene),
   lqReset: () => (lqReset(), lqMats()),
-  lqDbg: () => ({ LQD, ambT, fogDk, cardNode: n => ((lqAN = n === undefined ? LQA : n), lqCards()), FXT, fogD: FOGD.value, fogD0, LQT, LQE, LQB, giOk: lqGiOk, fog: !!scene.fogNode, env: scene.environmentIntensity, bounce: bounce.visible, gi: giObj }),
+  lqDbg: () => ({ LQD, ambT, fogDk, cardNode: n => ((lqAN = n === undefined ? LQA : n), lqCards()), LQTA, FXT, fogD: FOGD.value, fogD0, LQT, LQE, LQB, giOk: lqGiOk, fog: !!scene.fogNode, env: scene.environmentIntensity, bounce: bounce.visible, gi: giObj }),
   lqPipes: c => lqPipes(c),
   lod: () => ({ lodF, lodKey, lodP, active: active.type, PR }),
   panes: P => (P && setPanes(P), structuredClone(PN))
@@ -4408,6 +4408,7 @@ if (window.fs)
   setView: v => setView(v),
   layout: () => layout(),
   pass: () => ((wake = performance.now()), devPass()),
+  frame: () => devPass() /* one Live frame without waking the editor loop (tools/live-audit/perf.js times it) */,
   ptScene: () => ptScene(),
   grab: () => new Promise(r => (wantCap = c => c.toBlob(r, 'image/png'))),
   snapNow: () => new Promise(r => compose(canvas, true).toBlob(r, 'image/png')),
@@ -4649,6 +4650,12 @@ const near = () => {
 
 // import: models become Model objects; texture slot from the file name, channel from the Megascans suffix
 const gltf = new GLTFLoader();
+/* embedded textures decode as <img> instead of GLTFLoader's ImageBitmapLoader: with the three figures parsed at once, createImageBitmap on a blob now and then failed
+   ("Couldn't load texture blob:"), and the half-made bitmap then broke the upload ("CopyExternalImageToTexture(): Browser fails extracting valid resource") */
+gltf.register(parser => {
+ parser.textureLoader = new THREE.TextureLoader(parser.options.manager).setCrossOrigin(parser.options.crossOrigin);
+ return { name: 'fs_img_textures' };
+});
 // stand it on the ground; scans without normals (e.g. Meshy) get smooth ones
 function addModel(name, root) {
  root.traverse(c => {
