@@ -55,7 +55,8 @@ import GUI from 'lil-gui';
 import { createNoise2D } from 'simplex-noise';
 import { D2R, mul, sstep } from './lib/util.js';
 import { AS } from './lib/tex.js';
-import { LODK, lodV, lodGeo, cardLOD, woodLOD, blurMat, voxTree, VOXM } from './gen/lod.js';
+import { LODK, lodV, lodGeo, cardLOD, woodLOD, blurMat } from './gen/lod.js';
+import { impostor, impGeo, impWait } from './gen/impostor.js';
 import { PROPS, propC, propMake } from './gen/props.js';
 import { scatterInto } from './gen/scatterInto.js';
 import { PRESETS, REAL, TWIG, needleTex, frostTex, coneTex, treeGeo, treeCache, scanBark, dryLeafTex } from './gen/trees.js';
@@ -426,12 +427,13 @@ await loadBarkTextures();
 await MeshoptSimplifier.ready;
 export const LQLOD = { k: 2 }; /* Live LOD distance scale (console: fs.LQLOD) */
 function lodRec(L, cp) {
- // R: the trace keeps full geometry, but twig cards past ~40 m (L.tb) go on a prefiltered-alpha twin (blurMat). V: editor raster may drop whole trees to voxel stand-ins (level 3) far out
+ // R: the trace keeps full geometry, but twig cards past ~40 m (L.tb) go on a prefiltered-alpha twin (blurMat). V: raster (editor and Live) draws whole trees as baked impostors (level 3, gen/impostor.js) where level 2 began
  const fc = lodFC ?? S.cam.focal / 35, // zoom of the camera actually viewing (the editor camera is a 50° lens, not the render focal)
   f = fc * (L.k ?? 1) * (lq ? LQLOD.k : 1), // Live keeps full trees further: the tracer never simplifies them, and at 110 m+ the simplified crowns read as bare skeletons next to its render
   R = L.k && mode === 'render',
-  V = cp && L.vox && mode === 'edit' && !live() && !multi() && active !== tcam,
-  D = [(30 * f) ** 2, (110 * f) ** 2, V ? (240 * f) ** 2 : Infinity], // high and sky views see the whole stand past 80 m: simplified crowns and voxels read as grey fuzz there
+  V = cp && L.vox && mode === 'edit' && !multi() && active !== tcam && !window.fs?.noImp,
+  D3 = V ? ((window.fs?.impD ?? 60) * f) ** 2 : Infinity,
+  D = [(30 * f) ** 2, Math.min((110 * f) ** 2, D3), D3], // an impostor is baked from the full tree, so past ~120 m (editor) it reads like the 30% mesh at a fraction of the triangles; steep views (> ~20 deg down) keep level 2
   B = [[], [], [], []];
  L.par.updateWorldMatrix(true, false);
  const F = cp && lodF,
@@ -440,7 +442,7 @@ function lodRec(L, cp) {
   tb = R && cp && L.tb && blurMat(L.tb),
   TC = R && cp && tcl,
   tbs = TC && (L.geo.boundingSphere ?? (L.geo.computeBoundingSphere(), L.geo.boundingSphere));
- let vg; // voxel geometry built on first need
+ let I, cpl; // the shape's impostor (baked on first need), the camera in the layer's space
  L.M.forEach((m, i) => {
   const d = cp && ((S.render.lod && !R) || tb || TC) ? lodV.setFromMatrixPosition(m).applyMatrix4(L.par.matrixWorld).distanceToSquared(cp) : 0;
   if (R) {
@@ -449,26 +451,30 @@ function lodRec(L, cp) {
   }
   const l0 = d < D[0] ? 0 : d < D[1] ? 1 : d < D[2] ? 2 : 3,
    pl = (L.pl?.length === L.M.length ? L.pl : (L.pl = new Int8Array(L.M.length).fill(-1)))[i],
-   l = pl < 0 || l0 === pl ? l0 : l0 > pl ? (d > D[pl] * 1.3 ? l0 : pl) : d < D[l0] * 0.77 ? l0 : pl;
+   l0p = pl < 0 || l0 === pl ? l0 : l0 > pl ? (d > D[pl] * 1.3 ? l0 : pl) : d < D[l0] * 0.77 ? l0 : pl,
+   l = l0p > 2 && (!V || !(I ??= L.vox.get(renderer) || 0) || (cp.y - lodV.y - I.ym * m.getMaxScaleOnAxis() * L.par.matrixWorld.getMaxScaleOnAxis()) ** 2 > 0.13 * ((cp.x - lodV.x) ** 2 + (cp.z - lodV.z) ** 2)) ? 2 : l0p;
   L.pl[i] = l;
   if (F && d > 625) {
    sph.center.copy(lodV);
    sph.radius = (bs.radius + bs.center.length()) * L.par.matrixWorld.getMaxScaleOnAxis() * m.getMaxScaleOnAxis();
    if (!F.intersectsSphere(sph)) return;
   }
-  if ((l === 2 && L.thin && ((i * 2654435761) >>> 0) / 4294967296 >= 0.4) || (l > 2 && !(vg ??= (L.vox.call && L.vox()) || 0))) return;
+  if ((l === 2 && L.thin && ((i * 2654435761) >>> 0) / 4294967296 >= 0.4) || (l > 2 && !L.vox.d)) return;
   B[l].push(i);
  });
  L.ms.forEach((im, l) => {
   const b = B[l];
   if (l === 1 && L.tb) im.material = tb || (L.mats?.[1] ?? L.mat);
   if (l === 2 && L.mats) im.material = R ? tb || L.mat : L.mats[2]; /* trace proxies wear the full-alpha card material (the blurred twin for twig cards) */
-  im.geometry = b.length && l && (!R || l === 2) ? (l > 2 ? vg : (L.G[l] ??= (L.lod ?? lodGeo)(L.geo, LODK[l], L.thin))) : L.geo;
+  im.geometry = l > 2 ? (b.length ? impGeo(im, I) : L.geo) : b.length && l && (!R || l === 2) ? (L.G[l] ??= (L.lod ?? lodGeo)(L.geo, LODK[l], L.thin)) : L.geo;
+  const iv = l > 2 && b.length && im.geometry.attributes.iv;
+  if (iv) (im.material = I.mat), (cpl = lodCp.copy(cp).applyMatrix4(lodIM.copy(L.par.matrixWorld).invert()));
   b.forEach((i, j) => {
-   im.setMatrixAt(j, L.M[i]);
+   iv ? ((iv.array[j] = I.bill(L.M[i], cpl, lodIM)), im.setMatrixAt(j, lodIM)) : im.setMatrixAt(j, L.M[i]);
    L.C && im.setColorAt(j, L.C[i]);
   });
   im.instanceMatrix.needsUpdate = true;
+  if (iv) iv.needsUpdate = true;
   if (im.instanceColor) im.instanceColor.needsUpdate = true;
   im.count = b.length;
   im.visible = !!b.length;
@@ -476,19 +482,19 @@ function lodRec(L, cp) {
  });
 }
 // o: k = distance scale, raster only (the trace gets level 0), C = instance colours, lod = simplifier, mats = per-level material override, tb = card material to prefilter for far trace instances,
-// vox = voxel stand-in level 3 (a geometry getter, or true: this part just drops out there)
+// vox = impostor level 3: { get: the shape's impostor getter, d: this part draws it (the bark) or just drops out there }
 export function lodInst(par, geo, mat, M, thin, o) {
  /* a rebuilt layer takes back its old InstancedMeshes (same geometry, material and level set, room for the new count) instead of making ~230 new ones: new meshes cost ~100 ms of render-object setup in the next frame */
  const pool = par.userData.pool,
-  key = geo.id + '|' + mat.id + '|' + (o?.mats ?? []).map(m => m.id) + (o?.vox?.call ? 'v' : ''),
+  key = geo.id + '|' + mat.id + '|' + (o?.mats ?? []).map(m => m.id) + (o?.vox?.d ? 'v' : ''),
   old = pool?.get(key);
  let ms = old?.every(m => m.instanceMatrix.count >= M.length) && old;
  if (ms) {
   pool.delete(key);
   ms.forEach(m => par.add(m));
  } else
-  ms = (o?.vox?.call ? [...LODK, 0] : LODK).map((_, l) => {
-   const im = new THREE.InstancedMesh(geo, l > 2 ? VOXM : (o?.mats?.[l] ?? mat), pool ? Math.ceil(M.length * 1.25) + 4 : M.length); /* spare room: painting grows a layer */
+  ms = (o?.vox?.d ? [...LODK, 0] : LODK).map((_, l) => {
+   const im = new THREE.InstancedMesh(geo, o?.mats?.[l] ?? mat, pool ? Math.ceil(M.length * 1.25) + 4 : M.length); /* spare room: painting grows a layer */
    im.receiveShadow = true;
    im.castShadow = l < 2; /* forest-studio: the sun shadow box is +-60 m, so far levels never fill it */
    par.add(im);
@@ -507,6 +513,8 @@ let lodAt = 0,
  lodF = null,
  tcl = null; // trace culling state (render mode, camera frame only), see traceCull
 const lodS = new THREE.Sphere(),
+ lodCp = new THREE.Vector3(),
+ lodIM = new THREE.Matrix4(),
  lodFr = new THREE.Frustum(),
  lodW = new THREE.PerspectiveCamera();
 // forest-studio, tracer culling: the trace gets every tree at level 0 (and bounds its BVH, storage buffers and setScene time by the whole forest). Per instance: inside the camera frustum widened 25 %,
@@ -581,7 +589,7 @@ function lodTick(t) {
  const c = active === tcam ? pcam : active,
   p = c.getWorldPosition(lodV);
  const k = active.id + '' + multi() + mode + live() + lq;
- if (k === lodKey && lodP && p.distanceTo(lodP) < 2 && c.getWorldDirection(lodS.center).dot(lodQ) > 0.985) return;
+ if (k === lodKey && lodP && p.distanceTo(lodP) < 2 && c.getWorldDirection(lodS.center).dot(lodQ) > 0.985 && !impWait()) return;
  lodKey = k;
  lodAt = t;
  applyLOD(c);
@@ -1220,18 +1228,19 @@ const builders = {
      C,
      ti: TIX[i],
      lod: mat === bark ? woodLOD : mat.alphaTest ? cardLOD : mat === TSNOW ? (g, k) => g.userData.lo?.[k < 0.1 ? 1 : 0] ?? g : null,
-     /* limb snow never meshopt-simplified (it flattened into ribbons floating off the woodLOD limbs): spruce pillows bring their own coarser LOD sets */ vox:
-      mat !== bark ||
-      (() =>
-       voxTree(
-        g.b,
-        [
-         [g.t || (gTw(g) && g.l), twP],
-          [g.l, leaf],
-          [g.s, TSNOW],
-         [g.d, DLM]
-        ].filter(([a, m]) => m && a?.attributes.position.count)
-       )),
+     /* limb snow never meshopt-simplified (it flattened into ribbons floating off the woodLOD limbs): spruce pillows bring their own coarser LOD sets */ vox: {
+      get: impostor(
+       [
+        [g.b, bark],
+        [g.t || (gTw(g) && g.l), twP],
+        [g.l, leaf],
+        [g.s, TSNOW],
+        [g.d, DLM],
+        [g.co, CONEM]
+       ].filter(([a, m]) => m && a?.attributes.position.count)
+      ).get,
+      d: mat === bark
+     },
      ...((mat === tw || mat === twP || (mat === leaf && G[0].grp && !leaf.userData.leaf)) && { tb: mat }),
      /* group broadleaf shoot cards are the twig cards: same far hashed-alpha twin, or they fail alphaTest .5 on the mips and the crowns go bare */ ...(mat === leaf && G[0].grp && !leaf.userData.leaf && { mats: [leaf, far(leaf), far(leaf)] }),
      ...(mat === tw && { mats: [tw, twS, twS] }),
