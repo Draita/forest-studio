@@ -160,7 +160,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   bl.smoothWidth = LQT.bloomKnee.div(EXP);
   n = vec4(n.rgb.add(bl.rgb), n.a);
  }
- n = traa(n, depth, vel, cam);
+ const ta = (n = traa(n, depth, vel, cam));
  n.useSubpixelCorrection = LQTA.sub;
  n.maxVelocityLength = LQTA.maxV;
  if (q.sharpen || q.fogblur) {
@@ -179,6 +179,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  return {
   fx,
   /* lin(true): linear, untone-mapped output, for a pane that draws it into a target which the canvas output pass then tone maps and encodes once */
+  restart: () => ta._historyRenderTarget?.setSize(1, 1) /* TRAA sees a size change next frame and refills its history from this frame */,
   lin: on => rp.outputNode !== OUT[+on] && ((rp.outputNode = OUT[+on]), (rp.needsUpdate = true)),
   render: () => {
    BGF.value = ambT(cam.position.y);

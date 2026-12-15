@@ -199,6 +199,7 @@ if (location.hash === '#dev')
   lqReset: () => (lqReset(), lqMats()),
   lqDbg: () => ({ LQD, ambT, fogDk, cardNode: n => ((lqAN = n === undefined ? LQA : n), lqCards()), LQTA, FXT, fogD: FOGD.value, fogD0, LQT, LQE, LQB, giOk: lqGiOk, fog: !!scene.fogNode, env: scene.environmentIntensity, bounce: bounce.visible, gi: giObj }),
   lqPipes: c => lqPipes(c),
+  lqMove: o => Object.assign(LQM, o ?? {}),
   lod: () => ({ lodF, lodKey, lodP, active: active.type, PR }),
   panes: P => (P && setPanes(P), structuredClone(PN))
  }; // inspection hook for close-up checks
@@ -6628,21 +6629,41 @@ function tweenStep() {
  }
 }
 // Live quality: one pipeline per camera, rebuilt when a toggle changes
+/* Live while the camera moves (LQM): a camera that moved in the last LQM.hold ms draws at LQM.scale resolution through a second pipeline without the passes in LQM.q;
+   once it stops, the full pipeline takes over again with its TRAA history restarted and converges as before, so the settled image is the same. Both pipelines stay
+   built (per camera, kind and size), so switching costs no shader build. console: fs.lqMove() reads / edits it */
+const LQM = { on: true, scale: 0.5, hold: 250, gi: true, q: { ssgi: false } },
+ lqCamK = new Map(),
+ lqLast = new Map();
+let lqMovT = -1e9,
+ lqGiN = 0;
+/* moved: the world matrix or the lens changed (projection [0], [5]; the TRAA jitter only touches [8], [9]) */
+const lqMoving = cam => {
+ const e = cam.matrixWorld.elements,
+  p = cam.projectionMatrix.elements,
+  k = e.join() + ',' + p[0] + ',' + p[5];
+ if (lqCamK.get(cam) !== k) lqCamK.set(cam, k), (lqMovT = performance.now());
+ return LQM.on && (performance.now() - lqMovT < LQM.hold || !!drag);
+};
 const LQP = new Map(),
- lqPipes = cam => {
-  const key = [S.cam.focal, S.cam.fStop, renderer.domElement.width].join();
-  if (LQP.get(cam)?.key !== key && LQP.has(cam)) {
-   LQP.get(cam).dispose();
-   LQP.delete(cam);
+ lqPipes = (cam, mv = false) => {
+  const key = [S.cam.focal, S.cam.fStop, renderer.domElement.width, +mv].join();
+  let m = LQP.get(cam);
+  if (!m) LQP.set(cam, (m = new Map()));
+  let p = m.get(key);
+  if (!p) {
+   for (const [k, o] of m) if (k.endsWith(',' + +mv)) o.dispose(), m.delete(k); /* the same kind at an old lens or size */
+   m.set(key, (p = lqPipeNew(cam, mv)));
   }
-  return LQP.get(cam) ?? ((p => ((p.key = key), LQP.set(cam, p), p))(lqPipeNew(cam)));
+  return p;
  },
- lqPipeNew = cam => lqPipe({ renderer, scene, overlay, cam, sun, isCam: cam === pcam, gi: S.render.lq.gi !== false ? lqGi() : null, giReady: () => lqGiOk, sky: LQSKY, q: { gi: true, froxel: true, dof: true, sharpen: true, contact: true, fogblur: true, ...S.render.lq, scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)) } });
+ lqPipeNew = (cam, mv) => lqPipe({ renderer, scene, overlay, cam, sun, isCam: cam === pcam, gi: S.render.lq.gi !== false ? lqGi() : null, giReady: () => lqGiOk, sky: LQSKY, q: { gi: true, froxel: true, dof: true, sharpen: true, contact: true, fogblur: true, ...S.render.lq, ...(mv ? LQM.q : {}), scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)) } });
 function lqReset() {
  lqFog();
  if (lqWas && S.render.lq.gi !== false && !lqGiOk) dirty('scene');
- LQP.forEach(p => p.dispose());
+ LQP.forEach(m => m.forEach(p => p.dispose()));
  LQP.clear();
+ lqLast.clear();
  wake = performance.now();
 }
 // one viewport: scene, then overlay (gizmo, helpers, marks) on top
@@ -6733,9 +6754,20 @@ function pass(cam, r, trc, lv) {
   const gOn = lqGiOk && S.render.lq.gi !== false;
   scene.environmentIntensity = S.sky.intensity * (gOn ? LQE.env : 1); /* the cache supplies the sky light and the bounce: the env and the hemisphere stand-in would count twice */
   bounce.visible = !gOn;
-  if (gOn) giObj?.update(cam, pt);
   const sub = multi(),
-   lp = lqPipes(cam);
+   mv = !sub && !wantCap && lqMoving(cam);
+  /* moving: the probes a move scrolls in are traced on every other frame (their 16 traces spread over twice the time) */
+  if (gOn && !(mv && LQM.gi && ++lqGiN % 2)) giObj?.update(cam, pt);
+  const pr = devicePixelRatio * S.render.res * (mv ? LQM.scale : 1);
+  if (renderer.getPixelRatio() !== pr) {
+   const z = renderer.getSize(new THREE.Vector2());
+   renderer.setPixelRatio(pr);
+   renderer.setSize(z.x, z.y);
+   renderer.setViewport(...r);
+   renderer.setScissor(...r);
+  }
+  const lp = lqPipes(cam, mv);
+  if (lqLast.get(cam) !== lp) lp.restart(), lqLast.set(cam, lp); /* its TRAA history is from the last time it drew, at another view */
   lp.lin(sub);
   if (sub) {
    const z = renderer.getDrawingBufferSize(new THREE.Vector2());
