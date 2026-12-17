@@ -91,7 +91,7 @@ import { S, tameP, DEF, clampS, grainMin, OLIM, LIM, ART, SHUTTER, SHUTTERS } fr
 import { $, boot, fail, busy, paint, yieldNow } from './ui/boot.js';
 import { ecam, pcam, ctlE, ctlC, renderer, scene, objs, tcam, sky, sun, canvas, sL, sR, tc, ctlT, overlay, camProxy, camHelper } from './view.js';
 import { setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, Hg, Ht } from './terrainField.js';
-import { waterMat, waterPT, buildShore, skirtMat, lkH, startLake, lakeAt, lakeEnd } from './water.js';
+import { waterMat, waterPT, buildShore, skirtMat, lkH, startLake, lakeAt, lakeEnd, waterY } from './water.js';
 import { buildSnow, applyFog, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, AIR, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, snowMesh, applyClouds } from './fog.js';
 import { vigA, VIG, setDenoise, applyArt, compose, grainTick, BW } from './film.js';
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
@@ -1396,8 +1396,10 @@ const builders = {
    R = G.r * p.scale * s;
   let lo = Ht(o.position.x, o.position.z);
   for (let k = 0; k < 8; k++) lo = Math.min(lo, Ht(o.position.x + Math.cos(k * 0.785) * R, o.position.z + Math.sin(k * 0.785) * R));
-  const on = !!(p.light && G.lt),
-   y = Math.max(-0.5, lo - o.position.y) / s;
+  /* a jetty stands on the water at its far end (deck ~0.1 m + its own height over the surface), not on the lake bed */
+  const wj = p.type === 'jetty' ? waterY(o.position.x + Math.sin(o.rotation.y) * R * 1.6, o.position.z + Math.cos(o.rotation.y) * R * 1.6) : -Infinity,
+   on = !!(p.light && G.lt),
+   y = (wj > -1e9 ? wj + 0.1 - o.position.y : Math.max(-0.5, lo - o.position.y)) / s;
   for (const k in G.g) {
    const m = propMesh(G, k, on);
    m.scale.setScalar(p.scale);
@@ -4236,6 +4238,7 @@ export const dup = o => {
  a.add(S.art, 'filter', ['none', ...Object.keys(BW)]).name('B&W lens filter');
  a.add(S.art, 'sepia', ...LIM.art.sepia, 0.01).name('Warmth');
  a.add(S.art, 'contrast', ...LIM.art.contrast, 0.01).name('Contrast');
+ a.add(S.art, 'pivot', ...LIM.art.pivot, 0.01).name('Contrast centre');
  a.add(S.art, 'bright', ...LIM.art.bright, 0.01).name('Brightness');
  a.add(S.art, 'lift', ...LIM.art.lift, 0.01).name('Raise black level');
  a.addColor(S.art, 'tint').name('Colour toning');

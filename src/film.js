@@ -46,10 +46,12 @@ const bwMix = a => {
  fsvg.querySelector('#fsBW feColorMatrix').setAttribute('values', [...v, 0, 0, 0, 1, 0].join(' '));
 };
 const gradeCurve = a => {
+ /* p: the tone contrast turns about (a fog scene lives in .55-.85, so a .5 pivot only pushed it all up into white) */
  const c = a.contrast,
   b = a.bright,
-  hi = (0.5 * c + 0.5) * b,
-  lo = (0.5 - 0.5 * c) * b,
+  p = a.pivot ?? 0.5,
+  hi = ((1 - p) * c + p) * b,
+  lo = (p - p * c) * b,
   K = 0.75,
   k0 = 0.1;
  const f = u =>
@@ -58,7 +60,7 @@ const gradeCurve = a => {
    : u < k0 && lo < 0
      ? k0 - (k0 - u) / (1 + ((k0 - u) * -lo) / (k0 * (k0 - lo)))
      : Math.min(1, Math.max(0, u));
- const v = Array.from({ length: 65 }, (_, i) => f(((i / 64 - 0.5) * c + 0.5) * b).toFixed(4)).join(' ');
+ const v = Array.from({ length: 65 }, (_, i) => f(((i / 64 - p) * c + p) * b).toFixed(4)).join(' ');
  fsvg.querySelectorAll('#fsGrade feComponentTransfer > *').forEach(e => e.setAttribute('tableValues', v));
 };
 // lift colour: screen-blending a cool colour raises the shadows toward blue (overcast skylight) and leaves the highlights alone.

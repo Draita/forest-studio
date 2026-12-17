@@ -641,14 +641,20 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
    }
    return S0 * .6;
   },
-  // spire / sea stack (8-30 m): 4-6 fractured blocks stacked, narrowing upward with a slight lean, so it reads as one weathered pillar (after infinigen's warped_rocks pillars, BSD-3)
+  // spire / sea stack (8-30 m): 5-8 stacked irregular prisms (6-9 sided, flat shaded), each narrower and offset a little, so the pillar reads as jointed rock with ledges that catch snow (after infinigen's warped_rocks pillars, BSD-3)
   spire() {
-   const n = 4 + r() * 3 | 0, H = j(8, 30), W0 = H * j(.22, .32), lx = j(-.06, .06), lz = j(-.06, .06), col = new THREE.Color('#6f6a62');
-   let y = 0;
+   const n = 5 + r() * 4 | 0, H = j(8, 30), W0 = H * j(.2, .3), lx = j(-.05, .05), lz = j(-.05, .05), o = r() * 99;
+   let y = -H * .04;
    for (let i = 0; i < n; i++) {
-    const t = i / n, w = W0 * (1 - .6 * t) * j(.85, 1.1), h = (H / n) * j(1, 1.35), s = w / .6, g = rockGeo(r, col, snow * (i === n - 1 ? 1 : .35), { sink: i ? [.05, .12] : [.2, .3], cut: 2 + (r() < .5) });
-    rock(g, new M4().compose(new V3(lx * y + j(-.08, .08) * w, y, lz * y + j(-.08, .08) * w), new THREE.Quaternion().setFromEuler(new THREE.Euler(j(-.08, .08), r() * 6.283, j(-.08, .08))), new V3(s, h / .5, s)));
-    y += h * .62;
+    const t = i / n, R = W0 * (1 - .55 * t) * j(.85, 1.1) / 2, h = H / n * j(.85, 1.25), k = 6 + r() * 4 | 0, a0 = r() * 6.283, rs = Array.from({ length: k }, () => j(.7, 1.15)), top = j(.8, .95);
+    const g = new THREE.CylinderGeometry(1, 1, 1, k, 4, false, a0), P = g.attributes.position, v = new V3();
+    for (let q = 0; q < P.count; q++) {
+     v.fromBufferAttribute(P, q);
+     const u = v.y + .5, f = ((Math.atan2(v.z, v.x) - a0) / 6.283 % 1 + 1) % 1 * k, fi = (f | 0) % k, w = rs[fi] + (rs[(fi + 1) % k] - rs[fi]) * (f - (f | 0)), d = (1 - (1 - top) * u) * w * (1 + .1 * n3(v.x * 3 + o, u * 4 + i, v.z * 3));
+     P.setXYZ(q, v.x * d, v.y, v.z * d);
+    }
+    add('rock', g, (p, nn) => { const s = .9 + .25 * n3(p.x * 4 + o, p.y * 9, p.z * 4) - .15 * Math.max(0, -nn.y); return [.44 * s, .42 * s, .39 * s]; }, new M4().compose(new V3(lx * y + j(-.06, .06) * R, y + h / 2, lz * y + j(-.06, .06) * R), new THREE.Quaternion().setFromEuler(new THREE.Euler(j(-.05, .05), 0, j(-.05, .05))), new V3(R, h, R)), 1);
+    y += h * .97;
    }
    return W0 * .6;
   },
