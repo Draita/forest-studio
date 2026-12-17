@@ -52,5 +52,6 @@ export function inspire(seed, o = {}) {
  const [tx, tz] = [sx, sz], foc = f1(Math.hypot(tx - cx, tz - cz), 1);
  s.cam = K ? { ...K.s } : { focal, fStop: fst, aspect: asp, af: false, focus: foc, eye: f1(eye, 1) }; s.art = { preset: art };
  if (m.exp) s.render = { exposure: f1(rg(r, m.exp)) };
+ if (m.clouds) s.clouds = { cover: f1(rg(r, m.clouds[0])), dark: f1(rg(r, m.clouds[1])), streak: f1(rg(r, m.clouds[2])), dir: ri(r, [0, 359]) };
  return { u: 2, mood: name, s, cam: K ? K.rel : [f1(cx, 1), f1(eye, 2), f1(cz, 1), tx, f1(ty, 1), tz], objs: O };
 }

@@ -92,7 +92,7 @@ import { $, boot, fail, busy, paint, yieldNow } from './ui/boot.js';
 import { ecam, pcam, ctlE, ctlC, renderer, scene, objs, tcam, sky, sun, canvas, sL, sR, tc, ctlT, overlay, camProxy, camHelper } from './view.js';
 import { setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, Hg, Ht } from './terrainField.js';
 import { waterMat, waterPT, buildShore, skirtMat, lkH, startLake, lakeAt, lakeEnd } from './water.js';
-import { buildSnow, applyFog, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, AIR, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, snowMesh } from './fog.js';
+import { buildSnow, applyFog, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, AIR, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, snowMesh, applyClouds } from './fog.js';
 import { vigA, VIG, setDenoise, applyArt, compose, grainTick, BW } from './film.js';
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
 import { PM, propMesh, clothMat } from './gen/propmats.js';
@@ -389,7 +389,7 @@ export const world = createWorld({
  terrainCtx: () => ({ S, createNoise2D, mul, terrain, shore, GT, snowLook, buildFar, Hg, tCol, carve, skirtMat, tf: { setNoise, setBank, setSink, scDec, getScKey: () => scKey, setScKey } }),
  waterCtx: () => ({ S, water, waterMat, waterPT, buildShore, clear, shore, circle: (r, n) => new THREE.CircleGeometry(r, n).rotateX(-Math.PI / 2) }),
  atmosCtx: () => ({ S, applyFog, buildSnow }),
- skyCtx: () => ({ sky, sun, bounce, scene, BGI, LQSKY, sunU, sunC, aimSun, tintFog, dirty }),
+ skyCtx: () => ({ sky, sun, bounce, scene, BGI, LQSKY, sunU, sunC, aimSun, tintFog, dirty, clouds: applyClouds }),
  /* the tree layers join the graph: every trees layer with its Pine / Oak group (graph/migrate.js) */
  worldOpts: () => ({ objs: objs.children.filter(o => o.userData.kind === 'trees').map(o => ['trees', { ...o.userData.p, pts: undefined, sk: undefined }, o.position.toArray(), o.rotation.y, o.scale.x, o.name]) })
 });
@@ -4122,6 +4122,13 @@ export const dup = o => {
  sn.add(S.sun, 'intensity', ...LIM.sun.intensity, 0.01).name('Sun strength');
  sn.addColor(S.sun, 'color').name('Sun colour');
  sn.onChange(applySun);
+ const cl = w.addFolder('Clouds');
+ cl.add(S.clouds, 'cover', ...LIM.clouds.cover, 0.01).name('Cloud cover (0 = off)');
+ cl.add(S.clouds, 'dark', ...LIM.clouds.dark, 0.01).name('Storm darkness');
+ cl.add(S.clouds, 'streak', ...LIM.clouds.streak, 0.01).name('Long-exposure streaks');
+ cl.add(S.clouds, 'dir', 0, 360, 1).name('Cloud direction (°)');
+ cl.onChange(applyClouds);
+ cl.close();
  const fg = w.addFolder('Fog volume');
  fg.add(FV, 'm', ...LIM.fog.density.map(fogVis2m).reverse().map(Math.round), 1).name('Visibility (m)');
  fg.onChange(() => world.atmosphere('fog'));
