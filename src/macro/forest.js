@@ -2,7 +2,7 @@
 // Pure logic lives in forestCore.js (tested by tools/graph/macro-forest-check.mjs); this file is the three.js, worker and shape-growing side.
 // Main-thread work per frame is capped at BUDGET_MS: result intake, one shape-growing / bake step, then the culling plan (a diff against the active set).
 import * as THREE from 'three/webgpu';
-import { attribute, vec3, vec4, cameraPosition, cameraViewMatrix, positionLocal, sin, cos, atan2 } from 'three/tsl';
+import { attribute, vec3, vec4, cameraPosition, cameraViewMatrix, positionLocal, sin, cos, atan } from 'three/tsl';
 import FW from './forestWorker.js?worker&inline';
 import { macro, onMacro } from './world.js';
 import { S as AS } from '../state.js';
@@ -71,7 +71,7 @@ function makeMesh(s, I) {
   sc = w.div(512).floor().div(600).mul(shapes[s].HN),
   d = cameraPosition.sub(inst.xyz),
   step = TAU / IMPN,
-  k = atan2(d.x, d.z).sub(yaw).div(step).add(0.5).floor().mod(IMPN),
+  k = atan(d.x, d.z).sub(yaw).div(step).add(0.5).floor().mod(IMPN),
   th = yaw.add(k.mul(step)),
   Z = cameraViewMatrix.mul(vec4(sin(th), 0, cos(th), 0)).xyz.normalize(),
   mat = impMat(I.tex[0], I.tex[1], I.dim[0], I.dim[1], k, Z);
