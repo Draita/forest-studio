@@ -17,6 +17,15 @@ export const hh = (a, b = 0, c = 0) => {
  return (x >>> 0) / 4294967296;
 };
 /* smooth 2D value noise [0,1) on an integer lattice keyed by s */
+/* per-window hash (own stream): keyed by wall, u and y, so a window module and its shutter module draw the same values */
+export const wh = (sd, m, salt) => hh(sd + salt * 7919, (m.wall | 0) * 4099 + Math.round(m.u * 10), Math.round(m.y * 10));
+const WHITE = [0.9, 0.9, 0.88];
+const ALU = [0.3, 0.3, 0.29];
+const BLINDS = [[0.85, 0.8, 0.68], [0.7, 0.6, 0.45], [0.55, 0.62, 0.6], [0.78, 0.72, 0.7]];
+const BOXES = [[0.62, 0.33, 0.22], [0.36, 0.25, 0.16], [0.25, 0.32, 0.26]];
+const BRIGHT_DOORS = [[0.45, 0.12, 0.1], [0.12, 0.3, 0.2], [0.13, 0.2, 0.38], [0.6, 0.48, 0.2], [0.72, 0.72, 0.68]];
+/* pane grid per house (cols x rows) */
+const GRID = { 2: [2, 1], 4: [2, 2], 6: [2, 3], 9: [3, 3] };
 export const vn = (s, x, y) => {
  const ix = Math.floor(x);
  const iy = Math.floor(y);
@@ -83,6 +92,10 @@ export function window_(B, m, f, pal, lit, rc = 0) {
   sill();
   return;
  }
+ /* replaced windows (own hash): a modern single pane in a white or grey frame, or a white tilt-turn with a heavy centre post; the rest the house's old pane grid */
+ const rp = wh(pal.seed, m, 1);
+ const kind = m.var === 'hatch' ? 'hatch' : rp < 0.1 ? 'single' : rp < 0.2 ? 'tilt' : 'grid';
+ const fc = kind === 'single' ? (wh(pal.seed, m, 2) < 0.6 ? WHITE : ALU) : kind === 'tilt' ? WHITE : pal.frame;
  const wk = hh(pal.seed + 3, Math.round(fo.o[0] * 10), Math.round(y * 10) + Math.round(fo.o[2] * 10) * 977);
  /* dark panes pick up a little sky (varied per window); lit ones are warm */
  const gc = lv ? g : [GLASS[0] * (0.7 + 0.9 * wk), GLASS[1] * (0.7 + 0.9 * wk), GLASS[2] * (0.8 + 1.1 * wk)];
@@ -93,25 +106,43 @@ export function window_(B, m, f, pal, lit, rc = 0) {
  B.box(pal.wk, f, w / 2 + 0.02, c, 0.0, 0.04, h, 0.06, rv);
  B.box(pal.wk, f, 0, y + h + 0.02, 0.0, w + 0.08, 0.04, 0.06, rv);
  B.box(pal.wk, f, 0, y - 0.02, 0.0, w + 0.08, 0.04, 0.06, rv);
- B.box(pal.fk, f, -w / 2, c, 0.04, fr, h, 0.07, pal.frame);
- B.box(pal.fk, f, w / 2, c, 0.04, fr, h, 0.07, pal.frame);
- B.box(pal.fk, f, 0, y + h, 0.04, w + fr, fr, 0.07, pal.frame);
- B.box(pal.fk, f, 0, y, 0.04, w + fr, fr, 0.07, pal.frame);
+ B.box(pal.fk, f, -w / 2, c, 0.04, fr, h, 0.07, fc);
+ B.box(pal.fk, f, w / 2, c, 0.04, fr, h, 0.07, fc);
+ B.box(pal.fk, f, 0, y + h, 0.04, w + fr, fr, 0.07, fc);
+ B.box(pal.fk, f, 0, y, 0.04, w + fr, fr, 0.07, fc);
  /* curtain shadow bands in front of the glow: a side curtain, a valance, sometimes both sides */
  if (lv) {
   const cc = lv === 1 ? [0.3, 0.14, 0.08] : [0.2 + 0.2 * wk, 0.1 + 0.1 * wk, 0.05];
   const cw = w * (lv === 1 ? 0.5 : 0.1 + 0.12 * wk);
-  B.box('plain', f, -w / 2 + cw / 2, c, 0.022, cw, h * 0.98, 0.012, cc);
-  if (wk > 0.45 || lv === 1) B.box('plain', f, w / 2 - cw / 2, c, 0.022, cw, h * 0.98, 0.012, cc);
-  B.box('plain', f, 0, y + h - h * 0.07, 0.022, w, h * 0.14, 0.012, cc);
+  const bl = wh(pal.seed, m, 3);
+  /* about a third: a roller blind pulled a quarter to three quarters down instead of the side curtains and valance; a few have no curtains at all */
+  if (bl < 0.32) {
+   const bh = h * (0.25 + 0.5 * wh(pal.seed, m, 4));
+   B.box('plain', f, 0, y + h - bh / 2, 0.022, w, bh, 0.012, BLINDS[Math.floor(bl * 12.4) % BLINDS.length]);
+  } else if (bl > 0.9) {
+   /* bare window */
+  } else {
+   B.box('plain', f, -w / 2 + cw / 2, c, 0.022, cw, h * 0.98, 0.012, cc);
+   if (wk > 0.45 || lv === 1) B.box('plain', f, w / 2 - cw / 2, c, 0.022, cw, h * 0.98, 0.012, cc);
+   B.box('plain', f, 0, y + h - h * 0.07, 0.022, w, h * 0.14, 0.012, cc);
+  }
  }
  if (m.var !== 'hatch') {
-  /* glazing bars: a centre mullion (two for wide windows) and one or two transoms */
-  const nb = w > 1.1 ? 2 : 1;
-  for (let i = 1; i <= nb; i++) B.box(pal.fk, f, -w / 2 + (w * i) / (nb + 1), c, 0.04, 0.035, h, 0.05, pal.frame);
-  B.box(pal.fk, f, 0, c + h * 0.12, 0.04, w, 0.035, 0.05, pal.frame);
-  if (h > 1.1) B.box(pal.fk, f, 0, y + h * 0.33, 0.04, w, 0.03, 0.05, pal.frame);
+  /* glazing bars: the house's 2 / 4 / 6 / 9 pane grid (one more column on wide windows); tilt-turn: one heavy centre post; single pane: none */
+  if (kind === 'tilt') B.box(pal.fk, f, 0, c, 0.04, 0.08, h, 0.07, fc);
+  if (kind === 'grid') {
+   const [gc0, gr] = GRID[pal.panes] || GRID[6];
+   const gcn = gc0 + (w > 1.1 ? 1 : 0);
+   for (let i = 1; i < gcn; i++) B.box(pal.fk, f, -w / 2 + (w * i) / gcn, c, 0.04, 0.035, h, 0.05, fc);
+   for (let i = 1; i < gr; i++) B.box(pal.fk, f, 0, y + (h * i) / gr, 0.04, w, 0.035, 0.05, fc);
+  }
   sill();
+  /* window box on some sills (rate per house), with a snow cap */
+  if (m.wall >= 0 && m.y > 1 && wh(pal.seed, m, 5) < pal.wbox) {
+   const bc = BOXES[Math.floor(wh(pal.seed, m, 6) * BOXES.length)];
+   B.box(pal.fk, fo, 0, y - 0.15, 0.24, w * 0.9, 0.2, 0.18, bc, 'b');
+   if (pal.sn > 0.05) B.box('rsnow', fo, 0, y - 0.05 + 0.04 * pal.sn, 0.24, w * 0.9 + 0.03, 0.02 + 0.08 * pal.sn, 0.2, pal.SNOW, 'bd');
+  }
   if (h > 0.6) {
    B.box(pal.fk, fo, 0, y + h + 0.06, 0.06, w + 0.26, 0.1, 0.12, trim);
    B.box(pal.fk, fo, 0, y + h + 0.14, 0.04, w + 0.14, 0.06, 0.08, trim.map(x => x * 0.93));
@@ -121,8 +152,29 @@ export function window_(B, m, f, pal, lit, rc = 0) {
 
 export function door_(B, m, f, pal) {
  const { w, h, y } = m;
- const col = m.var === 'barn' ? pal.wall : pal.door || DARK;
+ const dk = wh(pal.seed, m, 9);
+ const col = m.var === 'barn' ? pal.wall : dk < 0.22 ? BRIGHT_DOORS[Math.floor(wh(pal.seed, m, 10) * BRIGHT_DOORS.length)] : pal.door || DARK;
  B.box(pal.fk, f, 0, y + h / 2, 0.025, w, h, 0.05, col);
+ /* plank doors (own hash): raised-panel, half-glazed, or plank with a round-headed light */
+ const fq = (x0, y0, x1, y1, k, c) => B.quad(k, toW(f, x0, y0, 0.052), toW(f, x1, y0, 0.052), toW(f, x1, y1, 0.052), toW(f, x0, y1, 0.052), f.n, c);
+ const ds = wh(pal.seed, m, 11);
+ if (m.var === 'plank' && ds < 0.35) {
+  const pc = col.map(x => x * 0.8);
+  for (const sx of [-1, 1]) {
+   fq(sx * 0.06, y + 0.15, sx * (w / 2 - 0.1), y + h * 0.42, pal.fk, pc);
+   fq(sx * 0.06, y + h * 0.5, sx * (w / 2 - 0.1), y + h - 0.15, pal.fk, pc);
+  }
+ } else if (m.var === 'plank' && ds < 0.6) {
+  fq(-w / 2 + 0.12, y + h * 0.55, w / 2 - 0.12, y + h - 0.12, pal.lit ? 'wglass1' : 'wglass', GLASS);
+  fq(-0.02, y + h * 0.55, 0.02, y + h - 0.12, pal.fk, col);
+  fq(-w / 2 + 0.12, y + 0.15, w / 2 - 0.12, y + h * 0.45, pal.fk, col.map(x => x * 0.82));
+ } else if (m.var === 'plank' && ds < 0.75) {
+  /* round-headed glazed light inside the leaf's top (stays within the door height, so fascias and signs above keep their room) */
+  const aw = w - 0.24;
+  const yb = y + h - aw / 2 - 0.1;
+  B.poly(pal.lit ? 'wglass1' : 'wglass', archPts(aw, yb, false).map(p => toW(f, p[0], p[1], 0.053)), f.n, GLASS);
+  fq(-aw / 2, yb - 0.04, aw / 2, yb, pal.fk, col);
+ }
  if (m.var === 'arched') B.quad(pal.fk, toW(f, -w / 2, y + h, 0.03), toW(f, w / 2, y + h, 0.03), toW(f, 0, y + h + w * 0.35, 0.03), toW(f, 0, y + h + w * 0.35, 0.03), f.n, col);
  B.box(pal.fk, f, -w / 2 - 0.07, y + h / 2, 0.05, 0.14, h + 0.1, 0.1, pal.frame);
  B.box(pal.fk, f, w / 2 + 0.07, y + h / 2, 0.05, 0.14, h + 0.1, 0.1, pal.frame);
@@ -130,12 +182,42 @@ export function door_(B, m, f, pal) {
  /* step */
  const sh = 0.18 + (m.drop || 0);
  B.box('stone', f, 0, y - sh / 2, 0.3, w + 0.5, sh, 0.6, pal.base);
+ /* a lower second step on some doors (hash), always when the door sits high */
+ if (m.drop > 0.25 || dk > 0.7) B.box('stone', f, 0, y - sh + (sh * 0.5) / 2 - 0.02, 0.75, w + 0.7, sh * 0.5, 0.35, pal.base.map(x => x * 0.92));
  if (m.var === 'barn') B.box(pal.fk, f, 0, y + h / 2, 0.06, 0.06, h, 0.04, pal.frame);
 }
 
+/* shutters: style per house (louvred, panelled, board-and-batten); per window (own hash) some are gone, some hang on one side only, some stand ajar at an angle,
+   and now and then one leaf pair was repainted another colour */
 export function shutter_(B, m, f, pal) {
+ const q = wh(pal.seed, m, 6);
+ if (q < 0.08) return;
  const sw = m.w / 2 - 0.02;
- for (const s of [-1, 1]) B.box(pal.fk, f, s * (m.w / 2 + sw / 2 + 0.05), m.y + m.h / 2, 0.03, sw, m.h, 0.04, pal.shutter);
+ const col = wh(pal.seed, m, 8) < 0.06 ? pal.shutterOdd : pal.shutter;
+ const dc = col.map(x => x * 0.72);
+ const one = q < 0.17 ? (wh(pal.seed, m, 7) < 0.5 ? -1 : 1) : 0;
+ for (const s of [-1, 1]) {
+  if (one && s !== one) continue;
+  /* hinge on the window edge; a = 0 folds the leaf flat back against the wall, larger swings it out */
+  const a = q > 0.75 ? 0.4 + 1.0 * wh(pal.seed, m, 12 + s) : 0;
+  const rx = [s * Math.cos(a) * f.r[0] + Math.sin(a) * f.n[0], s * Math.cos(a) * f.r[2] + Math.sin(a) * f.n[2]];
+  const nx = [-s * Math.sin(a) * f.r[0] + Math.cos(a) * f.n[0], -s * Math.sin(a) * f.r[2] + Math.cos(a) * f.n[2]];
+  const L = frameOf(toW(f, s * (m.w / 2 + 0.05), 0, 0.01), rx[0], rx[1], nx[0], nx[1]);
+  const cx = sw / 2;
+  B.box(pal.fk, L, cx, m.y + m.h / 2, 0.02, sw, m.h, 0.04, col);
+  const fq = (x0, y0, x1, y1) => B.quad(pal.fk, toW(L, x0, y0, 0.042), toW(L, x1, y0, 0.042), toW(L, x1, y1, 0.042), toW(L, x0, y1, 0.042), L.n, dc);
+  if (pal.shStyle === 0) {
+   const ns = Math.max(3, Math.round(m.h / 0.22));
+   for (let i = 0; i < ns; i++) fq(0.04, m.y + 0.08 + ((m.h - 0.16) * (i + 0.3)) / ns, sw - 0.04, m.y + 0.08 + ((m.h - 0.16) * (i + 0.55)) / ns);
+  } else if (pal.shStyle === 1) {
+   fq(0.05, m.y + 0.08, sw - 0.05, m.y + m.h * 0.46);
+   fq(0.05, m.y + m.h * 0.54, sw - 0.05, m.y + m.h - 0.08);
+  } else {
+   fq(0, m.y + 0.12, sw, m.y + 0.22);
+   fq(0, m.y + m.h - 0.22, sw, m.y + m.h - 0.12);
+   B.poly(pal.fk, [toW(L, 0.02, m.y + 0.22, 0.042), toW(L, 0.1, m.y + 0.22, 0.042), toW(L, sw - 0.02, m.y + m.h - 0.22, 0.042), toW(L, sw - 0.1, m.y + m.h - 0.22, 0.042)], L.n, dc);
+  }
+ }
 }
 
 /* timber members stand 3-5 cm proud of the plaster, with a bevelled (narrower, lighter) front face; colour varies per beam */

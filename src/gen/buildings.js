@@ -10,11 +10,12 @@
 import { BGeo, frameOf, toW } from './bgeo.js';
 import { styleOf } from '../graph/nodes/building/styles/index.js';
 import { mul, sstep } from '../lib/util.js';
-import { hh, vn, window_, door_, shutter_, post_, brace_, sign_, dormer_, chimney_, modern_, rooftop_, archPts, archRise } from './buildingMods.js';
+import { hh, wh, vn, window_, door_, shutter_, post_, brace_, sign_, dormer_, chimney_, modern_, rooftop_, archPts, archRise } from './buildingMods.js';
 
 const PLASTER = ['#e4d8bd', '#d6bd82', '#ece8dd', '#dcb5a6', '#b9c7aa', '#b4c4cc', '#e0cf93', '#cf9d7e', '#c5bcc4', '#d8a590', '#a9c2b3', '#eadfc6', '#e8e2d2', '#c8a67a'];
 const TILES = ['#a85a40', '#9c4f38', '#b5654a', '#8f4a36', '#a9694c'];
 const FRAMES = ['#3b2a1c', '#efeae0', '#2f3d33', '#5a4a3a', '#e4dccb'];
+const SHUTTERS = ['#7a8f6e', '#2e3b4e', '#8a2f2a', '#c9c2ae', '#4a6b73', '#5b5b58', '#6e7f8c'];
 const DOORS = [[0.16, 0.1, 0.06], [0.25, 0.16, 0.1], [0.2, 0.3, 0.24], [0.3, 0.14, 0.12], [0.2, 0.24, 0.35]];
 export const SNOW = [0.82, 0.845, 0.87];
 const MODERN = new Set(['ribbon']);
@@ -74,6 +75,15 @@ export function buildingMesh(spec, snow = 0) {
  pal.door = hh(sd, 6) < 0.5 ? DOORS[Math.floor(hh(sd, 7) * DOORS.length)] : null;
  if (S.facade && S.facade.kind === 'timber') pal.timber = pal.frame;
  const sn = Math.max(0, Math.min(1, snow));
+ /* facade kit per house (hash stream): pane grid, shutter style and a wider shutter palette, an odd repainted shutter colour, window-box rate (style feat.flowerbox), snow for their caps */
+ pal.panes = [2, 4, 6, 6, 9][Math.floor(hh(sd, 70) * 5)];
+ pal.shStyle = Math.floor(hh(sd, 73) * 2.6);
+ if (hh(sd, 74) < 0.4) pal.shutter = hex(SHUTTERS[Math.floor(hh(sd, 75) * SHUTTERS.length)]);
+ pal.shutterOdd = hex(SHUTTERS[Math.floor(hh(sd, 76) * SHUTTERS.length)]).map(x => x * 0.85 + 0.08);
+ pal.wbox = hh(sd, 71) < ((S.feat || {}).flowerbox || 0) * 1.3 ? 0.45 : 0.04;
+ pal.sn = sn;
+ pal.lit = !!spec.lit;
+ pal.SNOW = SNOW;
  const fl = spec.floors || [];
  const ys = [];
  let yy = spec.plinth || 0;
@@ -137,15 +147,18 @@ export function buildingMesh(spec, snow = 0) {
  const winOf = m => {
   let k = 0;
   for (let q = 0; q < fl.length; q++) if (ys[q] <= m.y + 1e-3) k = q;
-  const wf = (0.88 + 0.24 * hh(sd, 30)) * (k === 0 ? 1.1 : 1);
-  const hf = (0.9 + 0.2 * hh(sd, 31, k)) * (k === 0 ? 1.05 : 1);
+  /* odd ones (own hash, never shop windows so facadeProps' shop glow still matches): a small narrow or squat window, or an upper one bricked up (no hole) */
+  const q = m.shop || (m.var !== 'sash' && m.var !== 'pair') ? 1 : wh(sd, m, 20);
+  const wf = (0.88 + 0.24 * hh(sd, 30)) * (k === 0 ? 1.1 : 1) * (q < 0.035 ? 0.6 : 1);
+  const hf = (0.9 + 0.2 * hh(sd, 31, k)) * (k === 0 ? 1.05 : 1) * (q >= 0.035 && q < 0.06 ? 0.62 : 1);
   const rc = pal.gothic ? 0.3 : m.var === 'hatch' ? 0.08 : 0.15 + 0.08 * hh(sd, 32, k);
-  return { k, vm: { ...m, w: m.w * wf, h: m.h * hf }, rc };
+  return { k, vm: { ...m, w: m.w * wf, h: m.h * hf }, rc, blind: k > 0 && q > 0.975 };
  };
  const holes = [];
  for (const m of spec.modules || []) {
   if (m.type !== 'window' || !(m.wall >= 0 && m.wall < n) || MODERN.has(m.var)) continue;
   const o = winOf(m);
+  if (o.blind) continue;
   const arch = m.var === 'arched' && o.vm.h > o.vm.w * 1.3;
   (holes[m.wall] ||= []).push({ ...o, arch, u0: m.u - o.vm.w / 2, u1: m.u + o.vm.w / 2, y0: m.y, y1: m.y + o.vm.h });
  }
@@ -584,9 +597,14 @@ export function buildingMesh(spec, snow = 0) {
   const f = frameOf([e.a[0] + e.dx * m.u, 0, e.a[1] + e.dz * m.u], e.dx, e.dz, e.nx, e.nz);
   const wo = (m.type === 'window' || m.type === 'shutter') && !MODERN.has(m.var) ? winOf(m) : null;
   const vm = wo ? wo.vm : m;
-  if (m.type === 'window' && !MODERN.has(m.var)) window_(B, vm, f, pal, lit && rng() < 0.7 ? Math.floor(hh(sd, 61, Math.round(m.u * 10) + Math.round(m.y * 10) * 977 + m.wall * 31) * 3.999) : 0, wo.rc);
+  const lv = m.type === 'window' && !MODERN.has(m.var) && lit && rng() < 0.7 ? Math.floor(hh(sd, 61, Math.round(m.u * 10) + Math.round(m.y * 10) * 977 + m.wall * 31) * 3.999) : 0;
+  /* bricked-up window: a faint infill panel and the old sill, no hole */
+  if (m.type === 'window' && wo && wo.blind) {
+   B.box(pal.wk, f, 0, vm.y + vm.h / 2, 0.01, vm.w, vm.h, 0.02, pal.wall.map(x => x * 0.86));
+   B.box(pal.fk, f, 0, vm.y - 0.03, 0.08, vm.w + 0.2, 0.07, 0.16, pal.trim);
+  } else if (m.type === 'window' && !MODERN.has(m.var)) window_(B, vm, f, pal, lv, wo.rc);
   else if (m.type === 'door') door_(B, { ...m, drop: Math.min(2, Math.max(0, m.y - (((spec.walls || [])[m.wall] || {}).gy || 0))) }, f, pal);
-  else if (m.type === 'shutter') shutter_(B, vm, f, pal);
+  else if (m.type === 'shutter' && !wo.blind) shutter_(B, vm, f, pal);
   else if (m.type === 'post') post_(B, m, f, pal);
   else if (m.type === 'brace') brace_(B, m, f, pal);
   else if (m.type === 'sign') sign_(B, m, f, pal);
