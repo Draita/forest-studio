@@ -111,7 +111,7 @@ import { isConifer, isBroadleaf, SPECIES as TREE_SP, speciesOf } from './graph/l
 import { registry as nodeReg } from './graph/core/registry.js';
 import { groupVariant, groupShape, treeWorkers, treesAsync, treeNeed, treesWaiting } from './graph/sinks/groupGeo.js';
 import { MF } from './macro/field.js';
-import { worldChanged } from './macro/world.js';
+import { worldChanged, macro } from './macro/world.js';
 import { updateChunks, macroTrace } from './macro/chunks.js';
 import { wireMacro, worldGui, topY, groundH, groundFar, traceFar } from './macro/wire.js';
 import { spawnTreeWorker } from './graph/lib/treeSpawn.js';
@@ -167,6 +167,7 @@ if (location.hash === '#dev')
   gridNormals: (...a) => gridNormals(...a),
   buildSnow: () => buildSnow(),
   applyState: (...a) => applyState(...a),
+  world: on => ((S.world.on = on), worldChanged(), macro) /* the app's own module instance (a dynamic import after an edit gets an HMR twin) */,
   selectTree: (...a) => selectTree(...a),
   focus: () => [sel?.name, selT],
   objs,

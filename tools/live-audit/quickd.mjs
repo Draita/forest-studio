@@ -27,6 +27,7 @@ const up = url => fetch(url).then(r => r.ok, () => false);
 async function page(expression) {
  const s = st();
  if (!s) throw new Error('not started: run `start` first');
+ writeFileSync(STATE, JSON.stringify({ ...s, t: Date.now() })) /* last use: another checkout may not take the session while it is busy */;
  const tabs = await (await fetch(`http://127.0.0.1:${s.cdp}/json/list`)).json();
  const tab = tabs.find(t => t.type === 'page' && t.url.includes(`localhost:${s.port}`));
  if (!tab) throw new Error('no app tab open');
@@ -65,19 +66,22 @@ const waitApp = async () => {
 const old = cmd === 'start' && st();
 if (old && !(await up(`http://127.0.0.1:${old.cdp}/json/version`))) rmSync(STATE);
 if (old && existsSync(STATE)) {
- if (old.root !== ROOT) {
+ const moved = old.root !== ROOT;
+ const idle = (Date.now() - (old.t ?? 0)) / 60000;
+ if (moved && idle < 10 && !A.take) throw new Error(`in use by ${old.root} (${idle.toFixed(1)} min ago): wait until it is idle for 10 min, or pass --take`);
+ if (moved) {
   if (old.vite) spawnSync('taskkill', ['/PID', old.vite, '/T', '/F']);
   await sleep(500);
   serve(old, old.port);
   for (let i = 0; i < 60 && !(await up(`http://localhost:${old.port}/`)); i++) await sleep(500);
   old.scene = '';
   writeFileSync(STATE, JSON.stringify(old));
-  await page('location.reload()').catch(() => 0);
+  await page('setTimeout(()=>location.reload(),50),1').catch(() => 0);
   await sleep(1000);
   await waitApp();
  }
  if (A.scene) (await loadScene(A.scene), (old.scene = A.scene), writeFileSync(STATE, JSON.stringify(old)));
- console.log('reused', old.root === ROOT ? 'same checkout' : 'switched to ' + ROOT, A.scene ?? '');
+ console.log('reused', moved ? 'switched to ' + ROOT : 'same checkout', A.scene ?? '');
 } else if (cmd === 'start') {
  const port = +(A.port ?? 8768);
  const cdp = +(A.cdp ?? 9333);
@@ -110,7 +114,7 @@ else if (cmd === 'cam') {
 } else if (cmd === 'world') {
  /* the 10 km world on (or `world off`), waits for the macro grid to publish */
  const on = pos[0] !== 'off';
- console.log(await page(`(async()=>{const w=await import('/src/macro/world.js'),t=performance.now();window.fs.S().world.on=${on};w.worldChanged();
+ console.log(await page(`(async()=>{const t=performance.now(),m=window.fs.world(${on}),w={macro:m};window.fs.setView?.('cam');
  for(let i=0;i<240&&!!w.macro.grid!==${on};i++)await new Promise(r=>setTimeout(r,250));
  for(let i=0;i<30;i++){window.fs.pass();await new Promise(r=>setTimeout(r,16))}
  return 'world ${on ? 'on' : 'off'} '+(!!w.macro.grid===${on}?'ready':'TIMEOUT')+' in '+((performance.now()-t)/1000).toFixed(1)+' s'})()`));
