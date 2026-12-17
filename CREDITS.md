@@ -67,3 +67,5 @@ Pose library (tools/people/poses.py): the everyday poses are authored there; the
 
 - **d3-delaunay** 6.0.6 (ISC, Mike Bostock, https://github.com/d3/d3-delaunay; depends on delaunator 5.1.0, ISC, Mapbox): Voronoi cells for the town districts in `src/graph/nodes/city/townSites.js`.
 - **Town layout** (`src/graph/nodes/city/*`): ideas only, no code copied. Voronoi wards, wall and gates after TownGeneratorOS (watabou, https://github.com/watabou/TownGeneratorOS); priority-queue road growth after t-mw/citygen (MIT); tensor-field streets after Chen et al., "Interactive Procedural Street Modeling" (SIGGRAPH 2008) and ProbableTrain/MapGenerator.
+- clouds over the visible sky (src/fog.js applyClouds): a baked tiling noise texture on a sky plane, after three.js SkyMesh (MIT, https://github.com/mrdoob/three.js, examples/jsm/objects/SkyMesh.js), reimplemented
+- rock spire prop (src/gen/props.js spire): stacked fractured blocks after infinigen's warped_rocks pillars (BSD-3-Clause, https://github.com/princeton-vl/infinigen), ideas only

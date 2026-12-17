@@ -272,7 +272,7 @@ export function propGeo(type, seed, snow, sparse, color = '#7a6c55') {
 // signpost place names, Old Norse-like, spelled for the 16 Younger Futhark runes (main.js RUNE): þ thorn, R = yr, ':' word divider
 export const RUNEW = ['birka', 'hiþabu', 'skuhr', 'ulfstaþir', 'tunsbirk', 'haukaþal', 'kuþhaim', 'nurþrsta', 'fiskibu', 'stainbru', 'miþkarþ', 'hulmr', 'asbu', 'uiþir', 'sikþun', 'kaupaukR', 'raunis', 'bruhus', 'iarnbiri', 'skukr'];
 // ---------- props: single placeable objects at real size (m), weathered, snow on up-facing surfaces, sunk a little; geometry cached per type+seed+snow, one merged mesh per material ----------
-export const PROPS = ['fallen log', 'tree stump', 'woodpile', 'bench', 'split-rail fence', 'wire fence', 'signpost', 'lamp post', 'hunting hut', 'sled', 'boulder', 'cairn', 'bird feeder', 'snowman', 'broken branch', 'outcrop'], propC = new Map();
+export const PROPS = ['fallen log', 'tree stump', 'woodpile', 'bench', 'split-rail fence', 'wire fence', 'signpost', 'lamp post', 'hunting hut', 'sled', 'boulder', 'cairn', 'bird feeder', 'snowman', 'broken branch', 'outcrop', 'spire', 'jetty'], propC = new Map();
 export function propMake(type, seed, snow, run) { // run: a drawn fence, see fenceRun
  const r = mul(seed * 7919 + PROPS.indexOf(type) * 131 + 17), n3 = createNoise3D(r), wind = seed * 2.39996 % 6.2832, V3 = THREE.Vector3, M4 = THREE.Matrix4, G = {}, j = (a, b) => a + r() * (b - a), X = new V3(1, 0, 0), Y = new V3(0, 1, 0), sp = r() < .5 ? 'Oak' : 'Ash';
  const mix = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t), SN = SNOW, GW = [.4, .37, .33], BK = [.19, .16, .13], IRON = [.05, .055, .05], PALE = [.6, .52, .4], MOSS = [.17, .22, .07], LICH = [.42, .44, .36];
@@ -640,6 +640,25 @@ export function propMake(type, seed, snow, run) { // run: a drawn fence, see fen
     rock(g, new M4().compose(new V3(Math.cos(a) * d, i ? j(0, .12) * s : 0, Math.sin(a) * d), new THREE.Quaternion().setFromEuler(new THREE.Euler(j(-.15, .15), r() * 6.283, j(-.15, .15))), new V3(s, sy, s)));
    }
    return S0 * .6;
+  },
+  // spire / sea stack (8-30 m): 4-6 fractured blocks stacked, narrowing upward with a slight lean, so it reads as one weathered pillar (after infinigen's warped_rocks pillars, BSD-3)
+  spire() {
+   const n = 4 + r() * 3 | 0, H = j(8, 30), W0 = H * j(.22, .32), lx = j(-.06, .06), lz = j(-.06, .06), col = new THREE.Color('#6f6a62');
+   let y = 0;
+   for (let i = 0; i < n; i++) {
+    const t = i / n, w = W0 * (1 - .6 * t) * j(.85, 1.1), h = (H / n) * j(1, 1.35), s = w / .6, g = rockGeo(r, col, snow * (i === n - 1 ? 1 : .35), { sink: i ? [.05, .12] : [.2, .3], cut: 2 + (r() < .5) });
+    rock(g, new M4().compose(new V3(lx * y + j(-.08, .08) * w, y, lz * y + j(-.08, .08) * w), new THREE.Quaternion().setFromEuler(new THREE.Euler(j(-.08, .08), r() * 6.283, j(-.08, .08))), new V3(s, h / .5, s)));
+    y += h * .62;
+   }
+   return W0 * .6;
+  },
+  // jetty: a plank deck on two stringers and paired log posts, running 10-25 m out along +z from the shore (posts reach 3 m down, into the lake bed)
+  jetty() {
+   const L = j(10, 25), W = j(1.2, 1.6), Hd = j(.35, .55), dc = [.82, .8, .76];
+   for (let z = .08; z < L; z += .17) bm('plank', [-W / 2, Hd, z + (hh(z * 31, 1) - .5) * .02], [W / 2, Hd + (hh(z * 17, 2) - .5) * .02, z], .15, .04, wc(dc, j(.75, 1.05)));
+   for (const x of [-1, 1]) bm('plank', [x * (W / 2 - .15), Hd - .1, 0], [x * (W / 2 - .15), Hd - .1, L], .08, .14, wc(dc, .8));
+   for (let z = .3; z < L; z += j(2.2, 2.8)) for (const x of [-1, 1]) limb('log', new V3(x * (W / 2 + .06), -3, z), new V3(x * (W / 2 + .06), Hd - .02, z), () => j(.09, .12), wc([.75, .72, .68], 1, 1), { nu: 8, nv: 2, tex: 2 });
+   return Math.max(W, L) * .5;
   },
   cairn() {
    const n = 5 + r() * 2 | 0, S0 = j(1, 1.4); let y = 0;

@@ -79,6 +79,8 @@ BRUSHES0 = [
  { name: 'Boulder', kind: 'place', obj: 'prop', p: { type: 'boulder' } },
  { name: 'Outcrop', kind: 'place', obj: 'prop', p: { type: 'outcrop' } },
  { name: 'Cairn', kind: 'place', obj: 'prop', p: { type: 'cairn' } },
+ { name: 'Rock spire', kind: 'place', obj: 'prop', p: { type: 'spire' } },
+ { name: 'Jetty', kind: 'place', obj: 'prop', p: { type: 'jetty' } },
  { name: 'Bird feeder', kind: 'place', obj: 'prop', p: { type: 'bird feeder' } },
  { name: 'Snowman', kind: 'place', obj: 'prop', p: { type: 'snowman' } },
  { name: 'Broken branch', kind: 'place', obj: 'prop', p: { type: 'broken branch' } },
