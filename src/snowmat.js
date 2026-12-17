@@ -2,7 +2,8 @@ import * as THREE from 'three/webgpu';
 import { createNoise4D } from 'simplex-noise';
 import { cvs } from './lib/dom.js';
 import { uniform as tUni } from 'three/tsl';
-import { diffuseColor as tDiff, normalWorld as tNW, max as tMax, dot as tDot, float as tFloat } from 'three/tsl';
+import { diffuseColor as tDiff, normalWorld as tNW, max as tMax, dot as tDot, float as tFloat, vec3 as tV3, materialRoughness, positionWorld, fwidth, length as tLen, smoothstep as tSS } from 'three/tsl';
+import { glint } from './live/sparkle.js';
 import { bakeGroundNormal, GT_TILE } from './gen/terrain.js';
 import { normTex, AS } from './lib/tex.js';
 import { mul, sstep } from './lib/util.js';
@@ -303,6 +304,19 @@ export const sssN = tDiff.rgb
   )
   .div(Math.PI);
 const sssMat = m => ((m.userData.sss = SSS), (m.emissiveNode = sssN), m);
+/* Live sparkle on roof / prop snow (propmats.js snowClone, main.js lqMats): the terrain's glint (live/sparkle.js) at full density and 1.2 strength turned whole tilted roofs into
+   white salt from afar and, as its cells grow with the pixel footprint, into 0.3-1 m blotches on street snow at grazing view. Here: 1 cell in 5, dimmer, faded out by the footprint
+   (gone past ~3 cm per pixel: ~30 m head-on, sooner at grazing), so crystals only wink up close. One shared node: one shader for all prop snow, the terrain keeps its own */
+let propGlint = null;
+export const snowLiveN = () =>
+ snowMat.emissiveNode === sssN
+  ? sssN
+  : (propGlint ??= sssN.add(
+     tV3(1, 0.95, 0.85)
+      .mul(glint({ roughness: materialRoughness, density: 0.2, sunDir: sunU }))
+      .mul(tFloat(1).sub(tSS(0.006, 0.03, tLen(fwidth(positionWorld)))))
+      .mul(0.45)
+    ));
 sssMat(snowMat);
 snowMat.clone = function () {
  const c = sssMat(THREE.MeshPhysicalMaterial.prototype.clone.call(this));

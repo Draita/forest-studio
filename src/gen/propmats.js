@@ -6,7 +6,7 @@ import { createNoise2D } from 'simplex-noise';
 import { mul, sstep } from '../lib/util.js';
 import { normTex, hNorm, AS } from '../lib/tex.js';
 import { scanBark } from './trees.js';
-import { dirty, barkTex, snowMat } from '../main.js';
+import { dirty, barkTex, snowMat, snowLiveN } from '../main.js';
 import { bakePaving } from '../lib/paving.js';
 
 // scanned Poly Haven (CC0) material set n (diff / nor_gl / arm, 1k): arm R = ao, G = roughness; vertex colour only tints it. rock_08 on the rocks' per-face projected uv (2.2 tiles per rock unit);
@@ -325,33 +325,35 @@ export const PM = {
 };
 /* snow keys (rsnow roof slabs, wall drifts, cornices, prop caps; snow) take the terrain's snow material: its maps (snowN grain/ripples/clumps 12 m tile, snowF/snowC crystal glints 1.5 m,
    snowA/snowR crust patches 45 m) expect the terrain's world uv (1 uv = 900 m). Builders that emit metric uv (bgeo roofs, streetProps, props' per-face uv) had a 1.3 cm normal tile
-   that mipmapped to flat: smooth plastic roofs. Metric uv is rescaled here (uv span ~ position span); world uv (span / 900) is left alone, and snowFit / streets rewrite it later anyway.
-   Same shared textures and shader as the ground: no new texture, no extra shader cost; the tracer reads the same normalMap / clearcoat maps on that uv */
+   that mipmapped to flat: smooth plastic roofs, so metric uv is rescaled here. Test per uv axis: world uv spans (position span) / 900 on each axis, metric spans ~ the position span.
+   (u and v pooled used to misfire on world uv far from the origin, where u ~ 0.5 + x / 900 and v ~ 0.5 - z / 900 sit apart.) snowFit / streets rewrite uv later anyway.
+   Same shared textures and shader as the ground: no new texture; the tracer reads the same normalMap / clearcoat maps on that uv */
 const snowGeo = g => {
  const U = g.attributes.uv;
  if (!U) return g;
  g.computeBoundingBox();
  const d = g.boundingBox.getSize(new THREE.Vector3()),
-  s = Math.max(d.x, d.y, d.z);
- let lo = Infinity,
-  hi = -Infinity;
- for (const x of U.array) {
-  lo = Math.min(lo, x);
-  hi = Math.max(hi, x);
+  s = Math.max(d.x, d.y, d.z),
+  lo = [Infinity, Infinity],
+  hi = [-Infinity, -Infinity];
+ for (let i = 0; i < U.array.length; i++) {
+  const a = i & 1;
+  lo[a] = Math.min(lo[a], U.array[i]);
+  hi[a] = Math.max(hi[a], U.array[i]);
  }
- if (s > 0 && hi - lo > s * 0.05) {
+ if (s > 0 && Math.max(hi[0] - lo[0], hi[1] - lo[1]) > s * 0.05) {
   for (let i = 0; i < U.array.length; i++) U.array[i] /= 900;
   U.needsUpdate = true;
  }
  return g;
 };
-/* Live sparkle: the clone takes snowMat's current Live nodes (sssMat reset its emissive to plain sss); main.js lqMats keeps snowW materials in step when Live toggles */
+/* Live sparkle: the clone takes the current Live nodes (sssMat reset its emissive to plain sss): snowMat's roughness AA, and snowLiveN's sparse prop glint instead of the ground's
+   (which read as white salt on far roofs and blotches on street snow); main.js lqMats keeps snowW materials in step when Live toggles */
 const snowClone = () => {
- const m = Object.assign(snowMat.clone(), { vertexColors: true, roughnessNode: snowMat.roughnessNode, emissiveNode: snowMat.emissiveNode });
+ const m = Object.assign(snowMat.clone(), { vertexColors: true, roughnessNode: snowMat.roughnessNode, emissiveNode: snowLiveN() });
  m.userData.snowW = true;
  return m;
 };
-const EMIT = new Set(['bulb', 'bulbNa', 'bulbLed', 'led']);
 export const propMesh = (G, k, on) => {
  const sn = k === 'rsnow' || k === 'snow';
  const m = new THREE.Mesh(
