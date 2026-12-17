@@ -62,7 +62,7 @@ import { macroForest, freezeWindowTrees } from './macro/forest.js';
 import { PROPS, propC, propMake } from './gen/props.js';
 import { scatterInto } from './gen/scatterInto.js';
 import { PRESETS, REAL, TWIG, needleTex, frostTex, coneTex, treeGeo, treeCache, scanBark, dryLeafTex } from './gen/trees.js';
-import { inspire } from './inspire.js';
+import { inspire, aimWorld } from './inspire.js';
 // u:people
 import { SCENES } from './scenes.js';
 import { SKY } from './gen/moods.js';
@@ -4240,6 +4240,7 @@ export const dup = o => {
  a.add(S.art, 'sepia', ...LIM.art.sepia, 0.01).name('Warmth');
  a.add(S.art, 'contrast', ...LIM.art.contrast, 0.01).name('Contrast');
  a.add(S.art, 'pivot', ...LIM.art.pivot, 0.01).name('Contrast centre');
+ a.add(S.art, 'hiCon', ...LIM.art.hiCon, 0.01).name('Highlight contrast');
  a.add(S.art, 'bright', ...LIM.art.bright, 0.01).name('Brightness');
  a.add(S.art, 'lift', ...LIM.art.lift, 0.01).name('Raise black level');
  a.addColor(S.art, 'tint').name('Colour toning');
@@ -4385,6 +4386,11 @@ const doInspire = (seed, mood) => {
  const st = inspire(seed, { mood }),
   a = st.s.art.preset;
  st.s.art = { preset: a, ...ART[a] };
+ /* in the 10 km world keep the world on and turn the shot toward its most layered skyline (inspire.js aimWorld) */
+ if (S.world.on && macro.S) {
+  st.s.world = { ...S.world };
+  aimWorld(st, macro.S.M);
+ }
  sceneName = 'Inspired ' + seed + ' · ' + st.mood;
  applyState(st);
  toast(st.mood + ', seed ' + seed);

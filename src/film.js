@@ -50,7 +50,8 @@ const gradeCurve = a => {
  const c = a.contrast,
   b = a.bright,
   p = a.pivot ?? 0.5,
-  hi = ((1 - p) * c + p) * b,
+  hc = a.hiCon ?? c /* contrast above the pivot (snow, fog): a fog scene wants dark trunks but even snow, where c alone doubled every gentle swell into bright and grey bands */,
+  hi = ((1 - p) * hc + p) * b,
   lo = (p - p * c) * b,
   K = 0.75,
   k0 = 0.1;
@@ -60,7 +61,7 @@ const gradeCurve = a => {
    : u < k0 && lo < 0
      ? k0 - (k0 - u) / (1 + ((k0 - u) * -lo) / (k0 * (k0 - lo)))
      : Math.min(1, Math.max(0, u));
- const v = Array.from({ length: 65 }, (_, i) => f(((i / 64 - p) * c + p) * b).toFixed(4)).join(' ');
+ const v = Array.from({ length: 65 }, (_, i) => f(((i / 64 - p) * (i / 64 > p ? hc : c) + p) * b).toFixed(4)).join(' ');
  fsvg.querySelectorAll('#fsGrade feComponentTransfer > *').forEach(e => e.setAttribute('tableValues', v));
 };
 // lift colour: screen-blending a cool colour raises the shadows toward blue (overcast skylight) and leaves the highlights alone.

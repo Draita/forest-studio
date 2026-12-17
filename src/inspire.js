@@ -46,12 +46,59 @@ export function inspire(seed, o = {}) {
   O.push(['trail', { length: 30, stride: f1(rg(r, [.55, .75])), wander: .08, walkers: 1, seed: ri(r, [1, 999]), color: '#7a838b', depth: .16, drag: .5, age: .15, path }, [0, 0, 0], 0]); }
  // ground cover and a prop beside the path, in the foreground only (never in the lake)
  if (!lake) { if (r() < (m.grass ?? 0)) { const v = rg(r, [8, 14]); O.push(['scatter', { type: 'dry grass', count: ri(r, [120, 300]), width: 2 * vh(v) + 14, depth: 14, seed: ri(r, [1, 999]), scale: 1.1, snow: .3, color: '#4f4536' }, P3(0, v + 4), th]); }
-  if (r() < .35) { const v = rg(r, [9, 16]), u = pk(r, [-1, 1]) * (vh(v) * .55 + 3); O.push(['scatter', { type: 'rocks', count: ri(r, [6, 12]), width: 12, depth: 8, seed: ri(r, [1, 999]), scale: .6, snow: .8, color: '#5d5a55' }, P3(u, v), th]); }
-  if (r() < .3) { const v = rg(r, [10, 16]), u = pk(r, [-1, 1]) * (vh(v) * .5 + 3.5), [x, z] = W(u, v); O.push(['prop', { type: pk(r, ['fallen log', 'tree stump']), seed: ri(r, [1, 999]), scale: f1(rg(r, [.8, 1.2])), snow: .6 }, [x, 0, z], rg(r, [0, 6.28])]); } }
+  if (r() < .35) { const v = rg(r, [9, 16]), u = pk(r, [-1, 1]) * (vh(v) * .55 + 3); if (!m.bare) O.push(['scatter', { type: 'rocks', count: ri(r, [6, 12]), width: 12, depth: 8, seed: ri(r, [1, 999]), scale: .6, snow: .8, color: '#5d5a55' }, P3(u, v), th]); }
+  if (r() < .3) { const v = rg(r, [10, 16]), u = pk(r, [-1, 1]) * (vh(v) * .5 + 3.5), [x, z] = W(u, v); if (!m.bare) O.push(['prop', { type: pk(r, ['fallen log', 'tree stump']), seed: ri(r, [1, 999]), scale: f1(rg(r, [.8, 1.2])), snow: .6 }, [x, 0, z], rg(r, [0, 6.28])]); } }
  // camera: focused on the subject (autofocus off, so the distance is the one composed here)
  const [tx, tz] = [sx, sz], foc = f1(Math.hypot(tx - cx, tz - cz), 1);
  s.cam = K ? { ...K.s } : { focal, fStop: fst, aspect: asp, af: false, focus: foc, eye: f1(eye, 1) }; s.art = { preset: art };
  if (m.exp) s.render = { exposure: f1(rg(r, m.exp)) };
+ if (m.nat != null) s.nature = { amount: m.nat };
  if (m.clouds) s.clouds = { cover: f1(rg(r, m.clouds[0])), dark: f1(rg(r, m.clouds[1])), streak: f1(rg(r, m.clouds[2])), dir: ri(r, [0, 359]) };
  return { u: 2, mood: name, s, cam: K ? K.rel : [f1(cx, 1), f1(eye, 2), f1(cz, 1), tx, f1(ty, 1), tz], objs: O };
+}
+/* 10 km world: turn a framed scene (camera, objects, lake, trail path; all about the origin) to the heading whose skyline shows the most separate ridge layers,
+   each one rising above the last as seen from eye height, with the top of the skyline low in the frame (negative space). M(x, z) = macro height over the window ground.
+   Deterministic: 24 headings, the first best wins. Returns the turn (radians) */
+export function aimWorld(st, M) {
+ const [cx, cy, cz, tx, , tz] = st.cam,
+  h0 = Math.atan2(tx - cx, tz - cz);
+ let best = -1e9,
+  phi = 0;
+ for (let k = 0; k < 24; k++) {
+  const a = h0 + (k / 24) * 6.2832,
+   sa = Math.sin(a),
+   ca = Math.cos(a);
+  let top = -1,
+   layers = 0,
+   lastD = 0;
+  for (let d = 300; d < 6000; d *= 1.12) {
+   const e = Math.atan((M(cx + sa * d, cz + ca * d) - cy) / d);
+   if (e > top + 0.002) {
+    if (d > lastD * 1.6) layers++;
+    lastD = d;
+    top = e;
+   }
+  }
+  const s = Math.min(layers, 4) - Math.max(0, top - 0.1) * 30 - (k ? 0 : -0.01);
+  if (s > best) {
+   best = s;
+   phi = (k / 24) * 6.2832;
+  }
+ }
+ if (!phi) return 0;
+ const c = Math.cos(phi),
+  s = Math.sin(phi),
+  R = (x, z) => [x * c + z * s, -x * s + z * c];
+ const [ax, az] = R(cx, cz),
+  [bx, bz] = R(tx, tz);
+ st.cam = [ax, cy, az, bx, st.cam[4], bz];
+ for (const o of st.objs) {
+  const [x, z] = R(o[2][0], o[2][2]);
+  o[2] = [x, o[2][1], z];
+  o[3] = (o[3] ?? 0) + phi;
+  if (o[1].path) o[1].path = o[1].path.map(([px, pz]) => R(px, pz));
+ }
+ const T = st.s.terrain;
+ if (T?.lake) [T.lakeX, T.lakeZ] = R(T.lakeX, T.lakeZ);
+ return phi;
 }

@@ -162,7 +162,12 @@ export function makeTerrain(T, { noise, SC, GT, lakeH, scAt: sc, hf }) {
   /* world.on: the same altitude / slope / wind layers as the macro terrain (no square colour seam), the micro variation c and the lake silt kept */
   const Y = MF.lyr;
   if (Y) {
-   const q = layerCol(h + Y.L0, Math.hypot(a - b, d - e) / 6, Y.expo(x, z), layerN(x, z), Y);
+   const gs = Math.hypot(a - b, d - e) / 6,
+    q = layerCol(h + Y.L0, gs, Y.expo(x, z), layerN(x, z), Y),
+    q0 = layerCol(h + Y.L0, gs, Y.expo(x, z), 0, Y), /* n = 0: no forest patch */
+    u = Math.min(1, Math.max(0, (Math.max(Math.abs(x), Math.abs(z)) - 150) / 270)),
+    f = u * u * (3 - 2 * u); /* the forest tint (.72) stands for canopy seen from km away; under the camera it read as grey snow with a hard patch edge, so it fades in from 150 m to the window's 420 m (macro seam unchanged) */
+   for (let i = 0; i < 3; i++) q[i] = q0[i] + (q[i] - q0[i]) * f;
    return [q[0] * c * (1 - w) + 0.08 * w, q[1] * c * (1 - w) + 0.072 * w, q[2] * c * (1 - w) + 0.06 * w];
   }
   return [k(c, P[0], 0.08), k(c, P[1], 0.072), k(c * 1.01, P[2], 0.06)];

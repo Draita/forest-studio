@@ -22,7 +22,8 @@ export const ART = {
  'Colour film': { mono: 0, sepia: 0.06, contrast: 1.06, bright: 1.02, lift: 0.04, tint: '#ffffff', tintAmt: 0, paper: 0, grain: 0, vignette: 0 },
  'Clean': { mono: 0, sepia: 0, contrast: 1, bright: 1, lift: 0, tint: '#ffffff', tintAmt: 0, paper: 0, grain: 0, vignette: 0 },
  /* minimal fine-art b&w: full mono through a yellow filter, deep blacks, clean whites (no paper, grain or vignette) */
- 'Fog minimal': { mono: 1, filter: 'yellow', sepia: 0, contrast: 2, pivot: 0.78, bright: 1.02, lift: 0, tint: '#ffffff', tintAmt: 0, paper: 0, grain: 0.1, vignette: 0.15 }
+ 'Fog minimal': { mono: 1, filter: 'yellow', sepia: 0, contrast: 2, hiCon: 1.1, pivot: 0.78, bright: 1.02, lift: 0, tint: '#ffffff', tintAmt: 0, paper: 0, grain: 0.1, vignette: 0.15 }
 };
 for (const k in ART) ART[k].filter ??= 'none';
-for (const k in ART) ART[k].pivot ??= 0.5; // tone the contrast turns about (film.js gradeCurve); .5 = the old curve // lens filter of the b&w (film.js BW); every preset sets it, so switching looks resets it
+for (const k in ART) ART[k].pivot ??= 0.5;
+for (const k in ART) ART[k].hiCon ??= ART[k].contrast; // contrast above the pivot; = contrast keeps the old symmetric curve // tone the contrast turns about (film.js gradeCurve); .5 = the old curve // lens filter of the b&w (film.js BW); every preset sets it, so switching looks resets it

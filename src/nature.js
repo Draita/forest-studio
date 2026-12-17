@@ -11,7 +11,8 @@ import { lodC } from './gen/lod.js';
 import { litterAtlas } from './gen/life.js';
 import { S, DEF } from './state.js';
 import { pcam, scene, objs } from './view.js';
-import { noise, Ht, N1, snDepth } from './terrainField.js';
+import { noise, Ht, N1, snDepth, tCol } from './terrainField.js';
+import { MF } from './macro/field.js';
 import { LK } from './water.js';
 import { FEATURES } from './features.js';
 import { tool, dirty, snowMat } from './main.js';
@@ -75,6 +76,11 @@ function* wellGen(W, con, k, seed, inv, dk0 = 1) {
     if (UN) {
      const gy = UN * (con ? 0.16 : 0.05) * sstep(1.3, 0.4, d);
      C.setRGB(C.r * (1 - gy * 0.85), C.g * (1 - gy * 0.95), C.b * (1 - gy * 1.1));
+    }
+    if (MF.lyr) {
+     /* 10 km world: the terrain under the well takes the world's ground tint (meadow ~.93); the well's own white then stood out as a bright disc round every tree */
+     const q = tCol(px, pz);
+     C.setRGB(C.r * q[0], C.g * q[1], C.b * q[2]);
     }
     col.push(C.r, C.g, C.b); // nature details: thinner, greyer snow under the crown
     if (j < RG) {
