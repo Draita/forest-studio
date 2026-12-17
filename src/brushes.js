@@ -55,6 +55,7 @@ BRUSHES0 = [
  { name: 'Bird flock', kind: 'place', obj: 'birds', p: { kind: 'flying', count: 14, spread: 18, alt: 40 } },
  { name: 'Grass patch', kind: 'place', obj: 'scatter', p: {} },
  { name: 'Reed bed', kind: 'place', obj: 'scatter', p: { type: 'reeds', count: 500, width: 12, depth: 6 } },
+ { name: 'Tall meadow', kind: 'place', obj: 'scatter', p: { type: 'dry grass', count: 1500, width: 20, depth: 10, scale: 2, snow: 0.2 } },
  { name: 'Rock pile', kind: 'place', obj: 'scatter', p: { type: 'rocks', count: 40, width: 6, depth: 6 } },
  { name: 'Stone ring', kind: 'place', obj: 'scatter', p: { type: 'rocks', pattern: 'ring', count: 12, width: 9, depth: 9, scale: 2, snow: 0 } },
  { name: 'Breakwater', kind: 'place', obj: 'scatter', p: { type: 'rocks', pattern: 'line', count: 60, width: 40, depth: 3, scale: 2, snow: 0 } },

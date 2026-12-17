@@ -14,6 +14,21 @@ File references are to the code as of 2026-12-17.
 - Revision 3: phases reordered by impact and ease (see "Priority").
 - Revision 4: GitHub and texture sources added per phase. Licenses were checked with the GitHub API on 2026-12-17.
 
+## Status (branch `fog-minimal`, 2026-12-17)
+
+Checked in Live Quick renders (draft) on this PC. Target shots that render now: A, C (lone twisted or windswept tree in fog), D, J (rock spire in fog over water), E (stone ring in mirror water), H (low camera through grass to a misty lake). Partly: B (no strong backlight yet), F and G (clouds work, but snow-covered ground keeps the land bright), I (jetty exists, not shot with streaked clouds yet).
+
+| Phase | Built | Changed from the plan |
+|---|---|---|
+| 1 | Fog density limit 0.15; B&W lens filter (none / yellow / orange / red / green); art preset "Fog minimal"; mood "lone tree in thick fog" with per-mood exposure (`exp`) and subject height (`sh`) | No near-fog switch: Live already keeps the near field clear, which is what the look needs. Thick fog (0.06+) washed the subject out; 0.02–0.03 with the subject at 16–24 m works. Pale snow light keeps the darkest bark at mid-grey, so the mood lowers exposure instead of raising contrast |
+| 2 | Species `gnarled.json`, `windswept.json`; trunk `leaderWander` (default 0.04 = unchanged); brushes Twisted tree, Windswept tree | No foliage pads: leaves on a broadleaf group tree crash the tree builder (an existing bug, main.js tree builder, `g.l` undefined), and the app is winter-bare anyway. No wind direction setting: a random lopsided crown reads fine for a lone tree |
+| 3 | Scatter `pattern` ring / line; brushes Stone ring, Breakwater; rocks in a lake rest on the water line (`water.js waterY`) | No long-exposure switch: the existing Ripples 0 + Water reflection 1 already give a mirror |
+| 4 | `S.clouds` (cover, storm darkness, streaks, direction) drawn over the visible sky only; GUI folder World > Clouds; mood "storm over open land" | Painted on the GPU in the background node, not baked into the 256 px sky texture (too blurry). Fog veils the clouds, so the storm mood uses thin, low fog |
+| 5 | Props `spire`, `jetty`; brushes Rock spire, Jetty | No separate Island brush yet: a spire or outcrop in a lake covers it |
+| 6 | Brush Tall meadow | Country road not built: it needs a new narrow road builder |
+
+Not built yet: Island brush, Country road, wind direction for trees, foliage pads (needs the leaves crash fixed first).
+
 ## Sources and licenses
 
 | Source | License | Use as |
