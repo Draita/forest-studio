@@ -123,9 +123,9 @@ export function macroGrid(world = {}) {
     h[c] = Lp[c] + (h[c] - Lp[c]) * (1 - m * (1 - k));
   }
   const sl0 = slopeGrid(h, n);
-  for (const p of [...peaks, ...peaks]) {
-    let best = null; for (let a = 0; a < 8; a++) { const an = rnd() * 6.283, d = 600 + 400 * rnd(), x = p.x + Math.cos(an) * d, z = p.z + Math.sin(an) * d; if (Math.abs(x) > 4500 || Math.abs(z) > 4500) continue; const sv = bil(sl0, x, z), hv = bil(h, x, z); if (sv < .4 && hv > .3 * p.h && (!best || sv < best.sv)) best = { x, z, sv }; }
-    if (!best) continue; const Rb = 130 + 70 * rnd(), depth = 45 + 20 * rnd(); let ring = 1e9; for (let a = 0; a < 16; a++) ring = Math.min(ring, bil(h, best.x + Math.cos(a * .3927) * Rb, best.z + Math.sin(a * .3927) * Rb));
+  for (const p of [...peaks, ...peaks, ...peaks]) {
+    let best = null; for (let a = 0; a < 16; a++) { const an = rnd() * 6.283, d = 500 + 700 * rnd(), x = p.x + Math.cos(an) * d, z = p.z + Math.sin(an) * d; if (Math.abs(x) > 4500 || Math.abs(z) > 4500) continue; const sv = bil(sl0, x, z), hv = bil(h, x, z); if (sv < .5 && hv > .2 * p.h && (!best || sv < best.sv)) best = { x, z, sv }; }
+    if (!best) continue; const Rb = 130 + 70 * rnd(), depth = 45 + 20 * rnd(); let ring = 1e9; for (let a = 0; a < 64; a++) for (const m of [1, 1.15]) ring = Math.min(ring, bil(h, best.x + Math.cos(a * .098175) * Rb * m, best.z + Math.sin(a * .098175) * Rb * m));
     const F = ring - depth; for (let j = px2(best.z - Rb) | 0; j <= px2(best.z + Rb) + 1 | 0; j++) for (let i = px2(best.x - Rb) | 0; i <= px2(best.x + Rb) + 1 | 0; i++) { const d = Math.hypot(i * CELL - HALF - best.x, j * CELL - HALF - best.z); if (d < Rb) h[j * n + i] = Math.min(h[j * n + i], F + depth * (d / Rb) ** 2); }
     p.cirque = best;
   }
