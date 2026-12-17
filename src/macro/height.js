@@ -1,0 +1,181 @@
+/* Macro height grid (plan 2a). Pure: no DOM, no three.js. Grid index (i, j): x = -5000 + 20 i, z = -5000 + 20 j, value at j * n + i. Compass: 0 deg = -z (north), 90 = +x. */
+import { mul, sstep } from '../lib/util.js';
+export const N = 501, CELL = 20, HALF = 5000, RC = 1500;
+const NB = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]], ND = NB.map(([a, b]) => Math.hypot(a, b) * CELL);
+const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+export const hs = (x, z, s) => { let h = Math.imul(x | 0, 374761393) ^ Math.imul(z | 0, 668265263) ^ Math.imul(s | 0, 1274126177); h = Math.imul(h ^ h >>> 13, 1103515245); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
+export const vn = (x, z, s) => { const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz, u = fx * fx * fx * (fx * (fx * 6 - 15) + 10), v = fz * fz * fz * (fz * (fz * 6 - 15) + 10), a = hs(ix, iz, s), b = hs(ix + 1, iz, s), c = hs(ix, iz + 1, s), d = hs(ix + 1, iz + 1, s); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; };
+const fbm = (x, z, s, o) => { let t = 0, a = .5, n = 0; for (let k = 0; k < o; k++) { t += a * vn(x, z, s + k * 7); n += a; x = x * 2.03 + 11.1; z = z * 2.03 - 5.3; a *= .5; } return t / n; };
+const seedOf = w => typeof w.seed === 'string' ? [...w.seed].reduce((a, c) => Math.imul(a, 31) + c.charCodeAt(0) | 0, 7) : (w.seed | 0);
+const px2 = v => (v + HALF) / CELL;
+
+/* G1 region table: jittered 1.5 km grid, parity-banded density, grain per centre */
+function mkRegions(s) {
+  const L = [], at = (gi, gj) => L[clamp(gi, -1, 7) + 1 + (clamp(gj, -1, 7) + 1) * 9];
+  for (let gj = -1; gj <= 7; gj++) for (let gi = -1; gi <= 7; gi++) {
+    const R = k => hs(gi, gj, s * 31 + k), par = (gi + gj & 1) === 0, x = -HALF + (gi + .5 + (R(1) - .5) * .7) * RC, z = -HALF + (gj + .5 + (R(2) - .5) * .7) * RC, dk = R(6);
+    L.push({ id: L.length, gi, gj, x, z, density: par ? .7 + .3 * R(3) : .3 + .3 * R(3), roughness: .2 + .8 * R(4), grain: R(5) * Math.PI, peak: null, dist: dk < .2 ? { kind: 'burn', x: x + (R(7) - .5) * 600, z: z + (R(8) - .5) * 600, r: 100 + 300 * R(9) } : dk < .3 ? { kind: 'windthrow', x: x + (R(7) - .5) * 600, z: z + (R(8) - .5) * 600, r: 100 + 300 * R(9) } : null });
+  }
+  return { s, list: L, at };
+}
+const _D = new Float64Array(9), _R = new Array(9);
+/* warped region lookup (300 m), continuous traits blended over 200 m, discrete ones from the nearest centre */
+export function regionAt(R, x, z, o = {}) {
+  const s = R.s, px = x + (vn(x / 1200, z / 1200, s + 11) - .5) * 600, pz = z + (vn(x / 1200 + 9.1, z / 1200, s + 12) - .5) * 600, gi = Math.floor((px + HALF) / RC), gj = Math.floor((pz + HALF) / RC);
+  let dm = 1e30, k = 0, near = null;
+  for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++, k++) { const r = R.at(gi + a, gj + b), d = Math.hypot(px - r.x, pz - r.z); _R[k] = r; _D[k] = d; if (d < dm) { dm = d; near = r; } }
+  let w = 0, de = 0, ro = 0, gc = 0, gs = 0, gw = 0;
+  for (k = 0; k < 9; k++) { const q = Math.max(0, 1 - (_D[k] - dm) / 200), r = _R[k]; w += q; de += q * r.density; ro += q * r.roughness; const g = Math.exp(-((Math.hypot(x - r.x, z - r.z) / 700) ** 2)); gc += g * Math.cos(2 * r.grain); gs += g * Math.sin(2 * r.grain); gw += g; }
+  o.id = near.id; o.density = de / w; o.roughness = ro / w; o.peak = near.peak; o.grain = gw > 1e-6 ? Math.atan2(gs, gc) / 2 : near.grain;
+  const dt = near.dist; o.disturbance = dt ? 1 - sstep(.7 * dt.r, dt.r, Math.hypot(x - dt.x, z - dt.z)) : 0; o.kind = dt ? dt.kind : null;
+  return o;
+}
+
+/* priority-flood fill with epsilon slope; returns shared buffers (f filled, recv receiver or -1, order receivers-first) */
+function mkFill(n) {
+  const M = n * n, hk = new Float32Array(M), hi = new Int32Array(M), closed = new Uint8Array(M), f = new Float32Array(M), recv = new Int32Array(M), order = new Int32Array(M), EPS = .002;
+  return h => {
+    let sz = 0, oc = 0;
+    const push = (k, i) => { let p = sz++; while (p > 0) { const q = p - 1 >> 1; if (hk[q] <= k) break; hk[p] = hk[q]; hi[p] = hi[q]; p = q; } hk[p] = k; hi[p] = i; };
+    const pop = () => { const i0 = hi[0]; sz--; if (sz > 0) { const k = hk[sz], i = hi[sz]; let p = 0; for (; ;) { let c = 2 * p + 1; if (c >= sz) break; if (c + 1 < sz && hk[c + 1] < hk[c]) c++; if (hk[c] >= k) break; hk[p] = hk[c]; hi[p] = hi[c]; p = c; } hk[p] = k; hi[p] = i; } return i0; };
+    closed.fill(0); recv.fill(-1);
+    for (let i = 0; i < n; i++) for (const j of [0, n - 1]) for (const c of [j * n + i, i * n + j]) if (!closed[c]) { closed[c] = 1; f[c] = h[c]; push(h[c], c); }
+    while (sz) {
+      const c = pop(), ci = c % n, cj = c / n | 0; order[oc++] = c;
+      for (let k = 0; k < 8; k++) { const a = ci + NB[k][0], b = cj + NB[k][1]; if (a < 0 || b < 0 || a >= n || b >= n) continue; const q = b * n + a; if (closed[q]) continue; closed[q] = 1; recv[q] = c; f[q] = Math.max(h[q], f[c] + EPS); push(f[q], q); }
+    }
+    return { f, recv, order };
+  };
+}
+const accum = (fl, n) => { const acc = new Float32Array(n * n).fill(1), { recv, order } = fl; for (let k = order.length - 1; k >= 0; k--) { const c = order[k], r = recv[c]; if (r >= 0) acc[r] += acc[c]; } return acc; };
+const slopeGrid = (h, n) => { const o = new Float32Array(n * n); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const c = j * n + i, a = h[j * n + Math.min(n - 1, i + 1)] - h[j * n + Math.max(0, i - 1)], b = h[Math.min(n - 1, j + 1) * n + i] - h[Math.max(0, j - 1) * n + i], sx = i === 0 || i === n - 1 ? 1 : 2, sz = j === 0 || j === n - 1 ? 1 : 2; o[c] = Math.hypot(a / (sx * CELL), b / (sz * CELL)); } return o; };
+const blur = (h, n, r) => { const t = new Float32Array(n * n), o = new Float32Array(n * n); for (let p = 0; p < 2; p++) { const src = p ? t : h, dst = p ? o : t; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { let s = 0, m = 0; for (let d = -r; d <= r; d++) { const a = p ? i : clamp(i + d, 0, n - 1), b = p ? clamp(j + d, 0, n - 1) : j; s += src[b * n + a]; m++; } dst[j * n + i] = s / m; } } return o; };
+const bil = (a, x, z) => { const u = clamp(px2(x), 0, N - 1.001), v = clamp(px2(z), 0, N - 1.001), i = u | 0, j = v | 0, fx = u - i, fz = v - j, c = j * N + i; return (a[c] * (1 - fx) + a[c + 1] * fx) * (1 - fz) + (a[c + N] * (1 - fx) + a[c + N + 1] * fx) * fz; };
+/* line of sight over the grid from (x0,z0,y0) to (x1,z1,y1): true when no terrain rises above the ray */
+export function los(h, x0, z0, y0, x1, z1, y1, step = 40) { const d = Math.hypot(x1 - x0, z1 - z0), m = Math.max(1, d / step | 0); for (let k = 1; k < m; k++) { const t = k / m; if (bil(h, x0 + (x1 - x0) * t, z0 + (z1 - z0) * t) > y0 + (y1 - y0) * t + 2) return false; } return true; }
+
+export function macroGrid(world = {}) {
+  const T0 = performance.now(), tm = {}, lap = (k, t) => { tm[k] = +(performance.now() - t).toFixed(1); };
+  const s = seedOf(world), mtnH = world.mtnH ?? 1500, SC = world.mtnScale ?? 1, ero = world.erosion ?? .5, n = N, M = n * n, rnd = mul(s ^ 0x5bd1e995), fill = mkFill(n);
+  /* 1 regions + grain field */
+  let t = performance.now(); const R = mkRegions(s), rid = new Int16Array(M), grain = new Float32Array(M), rough = new Float32Array(M), o = {};
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const c = j * n + i; regionAt(R, i * CELL - HALF, j * CELL - HALF, o); rid[c] = o.id; grain[c] = o.grain; rough[c] = o.roughness; }
+  lap('1 regions', t);
+  /* 2 ridged multifractal, warped, stretched 1.75:1 along grain, sharpness by roughness */
+  t = performance.now(); let h = new Float32Array(M);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const c = j * n + i, x = i * CELL - HALF, z = j * CELL - HALF, th = grain[c], co = Math.cos(th), si = Math.sin(th), W = 700 * SC;
+    const wx = x + (fbm(x / 2500 / SC, z / 2500 / SC, s + 1, 3) - .5) * 2 * W, wz = z + (fbm(x / 2500 / SC + 5.2, z / 2500 / SC + 1.3, s + 2, 3) - .5) * 2 * W;
+    const u = (wx * co + wz * si) / 1.75, v = -wx * si + wz * co, pw = 1.5 + rough[c], f0 = 1 / (2300 * SC);
+    let sum = 0, amp = .5, wt = 1, nn = 0, fx = u * f0, fz = v * f0;
+    for (let k = 0; k < 6; k++) { let r = 1 - Math.abs(2 * vn(fx, fz, s + 40 + k * 3) - 1); r = Math.pow(r, pw) * wt; wt = clamp(r * 2, 0, 1); sum += r * amp; nn += amp; amp *= .5; fx = fx * 2.07 + 3.1; fz = fz * 2.07 - 1.7; }
+    const env = fbm(x / 6000 / SC, z / 6000 / SC, s + 3, 2);
+    h[c] = 150 + .7 * mtnH * (.3 * env + .7 * Math.min(1, (sum / nn) * 2) * (.45 + .55 * env));
+  }
+  lap('2 noise', t);
+  /* 3 peaks */
+  t = performance.now(); const lists = R.list.map(() => []);
+  for (let c = 0; c < M; c++) lists[rid[c]].push(h[c]);
+  const p90 = lists.map(a => a.length ? a.sort((p, q) => p - q)[a.length * .9 | 0] : 0), cand = R.list.filter(r => Math.abs(r.x) < 4500 && Math.abs(r.z) < 4500 && lists[r.id].length > 200);
+  const rank = cand.slice().sort((a, b) => p90[b.id] - p90[a.id] || a.id - b.id), dom = new Set(), peaks = [];
+  for (const r of rank) { if (dom.size >= 2) break; if ([...dom].every(q => Math.hypot(q.x - r.x, q.z - r.z) >= 3000)) dom.add(r); }
+  for (const r of [...dom, ...cand.filter(r => !dom.has(r) && hs(r.gi, r.gj, s + 99) < .25).sort((a, b) => p90[b.id] - p90[a.id])]) {
+    if (peaks.some(p => Math.hypot(p.x - r.x, p.z - r.z) < 3000)) continue;
+    let bx = r.x, bz = r.z, bh = -1; for (let dz = -500; dz <= 500; dz += 40) for (let dx = -500; dx <= 500; dx += 40) { const v = bil(h, r.x + dx, r.z + dz); if (v > bh) { bh = v; bx = r.x + dx; bz = r.z + dz; } }
+    if (peaks.some(p => Math.hypot(p.x - bx, p.z - bz) < 3000)) continue;
+    const d = dom.has(r), T = Math.min(mtnH, d ? mtnH * (.97 + .03 * rnd()) : Math.max(p90[r.id] * (1.3 + .3 * rnd()), bh + 200)), type = ['horn', 'dome', 'block'][d ? 0 : rnd() * 3 | 0];
+    const pk = { x: bx, z: bz, h: T, base: bh, type, dominant: d, region: r.id, R: 700 + 500 * rnd(), a0: rnd() * 6.283 }; peaks.push(pk); r.peak = pk;
+  }
+  for (const p of peaks) for (let j = Math.max(0, px2(p.z - p.R * 1.4) | 0); j <= Math.min(n - 1, px2(p.z + p.R * 1.4) | 0); j++) for (let i = Math.max(0, px2(p.x - p.R * 1.4) | 0); i <= Math.min(n - 1, px2(p.x + p.R * 1.4) | 0); i++) {
+    const dx = i * CELL - HALF - p.x, dz = j * CELL - HALF - p.z, d = Math.hypot(dx, dz), th = Math.atan2(dz, dx), c = j * n + i;
+    let f; if (p.type === 'horn') { const Rr = p.R * (1 + .25 * Math.cos(3 * (th - p.a0))); f = Math.pow(Math.max(0, 1 - d / Rr), 1.5); } else if (p.type === 'dome') f = Math.pow(Math.max(0, 1 - (d / p.R) ** 2), 1.5); else f = Math.pow(Math.max(0, 1 - d / p.R), .8) * (.8 + .2 * Math.cos(th - p.a0));
+    if (f > 0 && p.h > h[c]) h[c] += (p.h - h[c]) * f;
+  }
+  lap('3 peaks', t);
+  /* 4 pit fill */
+  t = performance.now(); let fl = fill(h); h = Float32Array.from(fl.f); lap('4 fill', t);
+  /* 5 stream-power incision (implicit, receivers first, flow refreshed every round) + 4 thermal passes */
+  t = performance.now(); const rounds = 10, per = Math.round((100 + 100 * ero) / rounds), kE = .003 * (.5 + ero), U = .3; let acc;
+  for (let rd = 0; rd < rounds; rd++) {
+    if (rd) fl = fill(h);
+    acc = accum(fl, n); const { recv, order } = fl;
+    for (let it = 0; it < per; it++) for (let k = 0; k < order.length; k++) { const c = order[k], r = recv[c]; if (r < 0) continue; const F = Math.min(.9, kE * Math.sqrt(acc[c])), hc = h[c] + U; h[c] = h[r] < hc ? (hc + F * h[r]) / (1 + F) : hc; }
+  }
+  lap('5a incision', t); t = performance.now();
+  const pkm = new Uint8Array(M); for (const p of peaks) for (let j = Math.max(0, px2(p.z - p.R) | 0); j <= Math.min(n - 1, px2(p.z + p.R) | 0); j++) for (let i = Math.max(0, px2(p.x - p.R) | 0); i <= Math.min(n - 1, px2(p.x + p.R) | 0); i++) pkm[j * n + i] = 1;
+  for (let pass = 0; pass < 4; pass++) {
+    const out = Float32Array.from(h);
+    for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
+      const c = j * n + i; let bd = 0, bk = -1;
+      for (let k = 0; k < 8; k++) { const dr = (h[c] - h[c + NB[k][1] * n + NB[k][0]]) / ND[k]; if (dr > bd) { bd = dr; bk = k; } }
+      if (bd <= .84 || (h[c] - (h[c - 1] + h[c + 1] + h[c - n] + h[c + n]) / 4 > 6) || (pkm[c] && bd > 1)) continue;
+      const amt = .3 * (bd - .84) * ND[bk]; out[c] -= amt; out[c + NB[bk][1] * n + NB[bk][0]] += amt;
+    }
+    h = out;
+  }
+  lap('5b thermal', t);
+  /* 6 flow */
+  t = performance.now(); fl = fill(h); acc = accum(fl, n); lap('6 flow', t);
+  /* 7 valley floors + plateaus toward the 150 m low-pass, then cirque basins */
+  t = performance.now(); const Lp = blur(h, n, 7), sL = slopeGrid(Lp, n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const c = j * n + i, x = i * CELL - HALF, z = j * CELL - HALF, m1 = (1 - sstep(.08, .2, sL[c])) * sstep(60, 300, acc[c]), m2 = sstep(.62, .78, vn(x / 3000, z / 3000, s + 5)) * (1 - sstep(.1, .25, sL[c])), m = Math.max(m1, m2), k = .25 + .25 * vn(x / 1000, z / 1000, s + 6);
+    h[c] = Lp[c] + (h[c] - Lp[c]) * (1 - m * (1 - k));
+  }
+  const sl0 = slopeGrid(h, n);
+  for (const p of [...peaks, ...peaks]) {
+    let best = null; for (let a = 0; a < 8; a++) { const an = rnd() * 6.283, d = 600 + 400 * rnd(), x = p.x + Math.cos(an) * d, z = p.z + Math.sin(an) * d; if (Math.abs(x) > 4500 || Math.abs(z) > 4500) continue; const sv = bil(sl0, x, z), hv = bil(h, x, z); if (sv < .4 && hv > .3 * p.h && (!best || sv < best.sv)) best = { x, z, sv }; }
+    if (!best) continue; const Rb = 130 + 70 * rnd(), depth = 45 + 20 * rnd(); let ring = 1e9; for (let a = 0; a < 16; a++) ring = Math.min(ring, bil(h, best.x + Math.cos(a * .3927) * Rb, best.z + Math.sin(a * .3927) * Rb));
+    const F = ring - depth; for (let j = px2(best.z - Rb) | 0; j <= px2(best.z + Rb) + 1 | 0; j++) for (let i = px2(best.x - Rb) | 0; i <= px2(best.x + Rb) + 1 | 0; i++) { const d = Math.hypot(i * CELL - HALF - best.x, j * CELL - HALF - best.z); if (d < Rb) h[j * n + i] = Math.min(h[j * n + i], F + depth * (d / Rb) ** 2); }
+    p.cirque = best;
+  }
+  lap('7 flatten+cirque', t);
+  /* 8 final fill + flow (keep the raw bed for lakes) */
+  t = performance.now(); const raw = Float32Array.from(h); fl = fill(h); const filled = Float32Array.from(fl.f), recv = Int32Array.from(fl.recv), order = Int32Array.from(fl.order); acc = accum(fl, n); lap('8 final fill', t);
+  /* 9 derived: lakes, rivers, water distance, knolls, avalanche, scree, rock */
+  t = performance.now(); const lakeId = new Int16Array(M).fill(-1), lakes = []; h = Float32Array.from(filled);
+  { const seen = new Uint8Array(M);
+    for (let c0 = 0; c0 < M; c0++) {
+      if (seen[c0] || filled[c0] - raw[c0] <= .3) continue; const comp = [], stack = [c0]; seen[c0] = 1; let md = 0, lv = 0, sx = 0, sz = 0;
+      while (stack.length) { const c = stack.pop(), ci = c % n, cj = c / n | 0; comp.push(c); md = Math.max(md, filled[c] - raw[c]); lv = Math.max(lv, filled[c]); sx += ci; sz += cj; for (let k = 0; k < 8; k++) { const a = ci + NB[k][0], b = cj + NB[k][1]; if (a < 0 || b < 0 || a >= n || b >= n) continue; const q = b * n + a; if (!seen[q] && filled[q] - raw[q] > .3) { seen[q] = 1; stack.push(q); } } }
+      if (comp.length < 50 || md < 1.5) continue;
+      const inC = new Set(comp); let out = -1, ol = 1e9; for (const c of comp) { const r = recv[c]; if (r >= 0 && !inC.has(r) && filled[c] < ol) { ol = filled[c]; out = r; } } if (out < 0) continue;
+      const cx = (sx / comp.length) * CELL - HALF, cz = (sz / comp.length) * CELL - HALF, ox = (out % n) * CELL - HALF, oz = (out / n | 0) * CELL - HALF, od = Math.hypot(ox - cx, oz - cz) || 1;
+      let keep = false; for (const p of peaks) { const dx = p.x - cx, dz = p.z - cz, d = Math.hypot(dx, dz); if (d > 4500 || d < 1) continue; if (-((ox - cx) * dx + (oz - cz) * dz) / od / d < Math.cos(1.3)) continue; if (los(raw, cx, cz, lv + 3, p.x, p.z, p.h)) { keep = true; break; } }
+      if (!keep) keep = hs(out, 7, s) < .25;
+      if (!keep) { for (const c of comp) h[c] = filled[c]; continue; }
+      for (const c of comp) lakeId[c] = lakes.length; for (const c of comp) h[c] = raw[c];
+      lakes.push({ x: cx, z: cz, r: Math.sqrt(comp.length * CELL * CELL / Math.PI), level: lv, outlet: out });
+    } }
+  const slope = slopeGrid(h, n), flow = acc, THR = 400, up = new Uint8Array(M), rivers = [], rv = new Uint8Array(M);
+  for (let c = 0; c < M; c++) if (flow[c] >= THR && recv[c] >= 0) up[recv[c]] = 1;
+  const wOf = a => clamp(4 * Math.sqrt(a * 4e-4), 1.5, 40);
+  for (let c0 = 0; c0 < M; c0++) { if (flow[c0] < THR || up[c0]) continue; const line = []; let c = c0; while (c >= 0) { line.push([+((c % n) * CELL - HALF).toFixed(1), +((c / n | 0) * CELL - HALF).toFixed(1), +wOf(flow[c]).toFixed(1)]); if (rv[c] || flow[c] < THR) break; rv[c] = 1; c = recv[c]; } if (line.length > 1) rivers.push(line); }
+  const water = new Float32Array(M).fill(1e4); for (let c = 0; c < M; c++) { if (lakeId[c] >= 0) water[c] = 0; else if (rv[c]) water[c] = -wOf(flow[c]) / 2; }
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const c = j * n + i; for (const k of [0, 1, 2, 3]) { const a = i + NB[k][0], b = j + NB[k][1]; if (a >= 0 && b >= 0 && a < n && b < n) water[c] = Math.min(water[c], water[b * n + a] + ND[k]); } }
+  for (let j = n - 1; j >= 0; j--) for (let i = n - 1; i >= 0; i--) { const c = j * n + i; for (const k of [4, 5, 6, 7]) { const a = i + NB[k][0], b = j + NB[k][1]; if (a >= 0 && b >= 0 && a < n && b < n) water[c] = Math.min(water[c], water[b * n + a] + ND[k]); } }
+  for (let c = 0; c < M; c++) water[c] = Math.min(99, Math.max(0, water[c]));
+  /* knolls (G8): asymmetric drumlin shapes on flat floors, off channels and water */
+  const knolls = [];
+  for (const r of R.list) { if (Math.abs(r.x) > 4400 || Math.abs(r.z) > 4400) continue; const kr = mul(s ^ Math.imul(r.id + 1, 0x9e3779b1)), want = 3 + (kr() * 6 | 0); let cnt = 0; for (let tr = 0; tr < 60 && cnt < want; tr++) { const x = r.x + (kr() - .5) * 1200, z = r.z + (kr() - .5) * 1200; if (Math.abs(x) > 4900 || Math.abs(z) > 4900) continue; const c = Math.round(px2(z)) * n + Math.round(px2(x)); if (slope[c] > .12 || flow[c] > 40 || water[c] < 80 || lakeId[c] >= 0 || regionAt(R, x, z, o).id !== r.id) continue; knolls.push({ x, z, len: 10 + 20 * kr(), h: 3 + 5 * kr(), a: o.grain, outcrop: kr() < .3, region: r.id }); cnt++; } }
+  /* avalanche gullies: steep high-flow cells traced down to the floor, 20 m strips */
+  const avalanche = new Float32Array(M);
+  for (let c0 = 0; c0 < M; c0++) { if (slope[c0] < .58 || flow[c0] < 8 || flow[c0] > 600 || avalanche[c0]) continue; let c = c0, calm = 0; for (let st = 0; st < 150 && c >= 0 && calm < 3; st++) { avalanche[c] = 1; for (const k of [3, 4, 1, 6]) { const q = c + NB[k][1] * n + NB[k][0]; if (q >= 0 && q < M && !avalanche[q]) avalanche[q] = .5; } calm = slope[c] < .2 ? calm + 1 : 0; c = recv[c]; } }
+  /* scree: multiple-flow-direction spread from cliff cells (slope > 45 deg) until slope < 35 deg */
+  const mass = new Float32Array(M), scree = new Float32Array(M); for (let c = 0; c < M; c++) if (slope[c] > 1) mass[c] = 1;
+  const wv = new Float64Array(8);
+  for (let k = order.length - 1; k >= 0; k--) {
+    const c = order[k], m = mass[c]; if (m <= .001) continue; const steep = slope[c] >= .7, out = steep ? m * .85 : 0; scree[c] += m - out; if (!out) continue;
+    const ci = c % n, cj = c / n | 0; let tw = 0; wv.fill(0);
+    for (let q = 0; q < 8; q++) { const a = ci + NB[q][0], b = cj + NB[q][1]; if (a < 0 || b < 0 || a >= n || b >= n) continue; const dr = (h[c] - h[b * n + a]) / ND[q]; if (dr > 0) { wv[q] = Math.pow(dr, 1.1); tw += wv[q]; } }
+    if (tw) for (let q = 0; q < 8; q++) if (wv[q]) mass[c + NB[q][1] * n + NB[q][0]] += out * wv[q] / tw;
+  }
+  for (let c = 0; c < M; c++) scree[c] = Math.min(1, scree[c] * .5);
+  const rock = new Float32Array(M); for (let c = 0; c < M; c++) rock[c] = sstep(.65, .95, slope[c]);
+  for (let c = 0; c < M; c++) h[c] = Math.min(h[c], mtnH);
+  lap('9 derived', t);
+  let hh = 2166136261 >>> 0; for (const a of [h, flow, scree, avalanche, rock, water]) { const u = new Uint32Array(a.buffer); for (let k = 0; k < u.length; k++) hh = Math.imul(hh ^ u[k], 16777619) >>> 0; }
+  hh = Math.imul(hh ^ lakes.length * 977 ^ rivers.length * 131 ^ knolls.length * 7 ^ peaks.length, 16777619) >>> 0;
+  tm.total = +(performance.now() - T0).toFixed(1);
+  return { n, cell: CELL, half: HALF, seed: s, mtnH, h, flow, slope, regions: R, knolls, lakes, rivers, water, masks: { scree, avalanche, rock }, peaks, hash: hh.toString(16).padStart(8, '0'), timings: tm };
+}
