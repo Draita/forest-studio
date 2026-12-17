@@ -77,6 +77,8 @@ function makeMesh(s, I) {
   mat = impMat(I.tex[0], I.tex[1], I.dim[0], I.dim[1], k, Z);
  mat.positionNode = vec3(positionLocal.x.mul(cos(th)), positionLocal.y, positionLocal.x.mul(sin(th)).negate()).mul(sc).add(inst.xyz);
  mat.name = 'macroImpostor';
+ mat.alphaHash = false; /* three r187 node materials have no alphaHash: without a cut the quads draw opaque */
+ mat.alphaTest = 0.5;
  const g = new THREE.InstancedBufferGeometry(),
   a = new THREE.InstancedBufferAttribute(bufs[s], 4).setUsage(THREE.DynamicDrawUsage);
  for (const n of ['position', 'uv', 'normal']) g.setAttribute(n, I.geo.attributes[n]);
@@ -104,6 +106,7 @@ function shapeStep() {
  shapes[s].st = 'baking';
 }
 function bakeStep() {
+ if (ST.tracing) return; /* a mesh made now would join the scene the tracer is reading */
  shapes.forEach((h, s) => {
   if (h.st !== 'baking') return;
   const I = h.imp.get(ST.R);

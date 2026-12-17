@@ -7,7 +7,7 @@ import { texture, uniform } from 'three/tsl';
 export const QK = { on: false, rec: false, q: {}, k: '', n: 0 };
 /* s: size vs the canvas now; Final is capped at 2560x1440 by the screen-probe grid (screenprobes.js CH = 180) */
 const PRESETS = { draft: { s: 0.5, warm: 10, n: 8 }, good: { s: 1, warm: 20, n: 32 }, final: { s: 2, warm: 20, n: 64 } };
-const SLOW = { gi: false, froxel: false, ssgi: false }; /* what the still drops when one Live frame takes over 250 ms: GI, froxel (volFog stands in), SSGI */
+const SLOW = { gi: false, froxel: false, ssgi: false, vol: true }; /* what the still drops when one Live frame takes over 250 ms: GI, froxel (volFog stands in), SSGI */
 const halton = (i, b) => {
  let f = 1;
  let r = 0;
@@ -19,7 +19,7 @@ const halton = (i, b) => {
 };
 let goodMs = 0; /* last Good run: Final is only offered after a Good that finished in under 60 s */
 
-export function quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass, layout, compose, hud, wake, pre }) {
+export function quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass, layout, compose, hud, wake, pre, ready, fog }) {
  const acc = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
  const k = uniform(1);
  const quad = node => new THREE.QuadMesh(Object.assign(new THREE.MeshBasicNodeMaterial({ depthTest: false, depthWrite: false, transparent: true }), { colorNode: node }));
@@ -74,9 +74,11 @@ export function quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass, layo
    if (ms > 250) {
     QK.q = SLOW;
     QK.k = 'slow';
+    fog?.(); /* the editor haze (scene fog) stands in for the froxel fog */
     hud(`Slow GPU (${ms | 0} ms per frame): the still drops GI, fog volume and SSGI`);
     await frame();
    }
+   await ready?.(frame); /* every tree grown, every impostor baked */
    for (let i = 0; i < P.warm; i++) await step('warm-up', i + 1, P.warm);
    const z = renderer.getDrawingBufferSize(new THREE.Vector2());
    k.value = 1 / P.n;
@@ -104,6 +106,7 @@ export function quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass, layo
    QK.on = QK.rec = false;
    QK.q = {};
    QK.k = '';
+   fog?.();
    pcam.clearViewOffset();
    renderer.setRenderTarget(null);
    S.cam.shutter = shutter0;

@@ -2376,9 +2376,16 @@ const parkBlank = on =>
  );
 /* swaying trees: K posed copies over the shutter for the tracer's time sample (S.wind.keys, 1 = off); run last, so the copies carry the tracer's material tweaks */
 const shutterSync = on => shutterPT(on, objs, S.wind.keys || 1, S.cam.shutter);
+/* userData.noTrace (macro terrain, skirt, forest impostors): out of the scene while the tracer builds from it. Hidden is not enough: its BVH and material pass walk invisible meshes too */
+const ntHeld = [];
+const noTrace = on => {
+ if (on) scene.children.filter(o => o.userData.noTrace).forEach(o => (ntHeld.push(o), scene.remove(o)));
+ else ntHeld.splice(0).forEach(o => scene.add(o));
+};
 const cardMats = on => {
  macroTrace(on);
  macroForest.trace(on);
+ noTrace(on);
  waterPT(on);
  parkBlank(on);
  FEATURES.forEach(f => f.pt?.(on));
@@ -2623,7 +2630,7 @@ const lqGi = () => (giObj ??= ddgi({ renderer, scene, sun, sky: LQSKY, ground: H
   })),
  fogOn = scene.fogNode,
  lqFog = () => {
-  const w = lqWas && S.render.lq.froxel !== false ? null : fogOn;
+  const w = lqWas && S.render.lq.froxel !== false && QK.q.froxel !== false ? null : fogOn;
   if (scene.fogNode === w) return;
   scene.fogNode = w;
   scene.traverse(o => o.material && [o.material].flat().forEach(m => (m.needsUpdate = true)));
@@ -6740,6 +6747,16 @@ const AOP = new Map(),
 const PRT = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType }),
  PQ = new THREE.QuadMesh(new THREE.MeshBasicNodeMaterial({ map: PRT.texture, depthTest: false, depthWrite: false }));
 const quick = quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass: devPass, layout, compose, hud: t => ($('hud').textContent = t), wake: () => (wake = performance.now()),
+ fog: () => lqFog(),
+ ready: async frame => {
+  await treesDone();
+  applyLOD(pcam);
+  for (let i = 0; i < 30; i++) {
+   await frame();
+   if (!impWait()) break;
+   applyLOD(pcam);
+  }
+ },
  pre: () => {
   const a = updateChunks(pcam);
   return macroForest.update(pcam) || a;
