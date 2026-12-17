@@ -58,6 +58,7 @@ import { D2R, mul, sstep } from './lib/util.js';
 import { AS } from './lib/tex.js';
 import { LODK, lodV, lodGeo, cardLOD, woodLOD, blurMat } from './gen/lod.js';
 import { impostor, impGeo, impWait } from './gen/impostor.js';
+import { macroForest } from './macro/forest.js';
 import { PROPS, propC, propMake } from './gen/props.js';
 import { scatterInto } from './gen/scatterInto.js';
 import { PRESETS, REAL, TWIG, needleTex, frostTex, coneTex, treeGeo, treeCache, scanBark, dryLeafTex } from './gen/trees.js';
@@ -588,6 +589,7 @@ function applyLOD(cam) {
  scene.traverse(o => (o.userData.lod && lodRec(o.userData.lod, cp), o.userData.bv?.()));
  warmBVH();
 }
+macroForest.init(scene, renderer); // macro forest impostors (src/macro/forest.js), updated each frame next to lodTick
 // editor: re-bucket from the viewing camera (top view uses the render camera) when it moved or turned, at most every 200 ms
 function lodTick(t) {
  if (t - lodAt < 200) return;
@@ -6891,6 +6893,7 @@ const loopFn = t => {
  }
  const L = live() && pt;
  L || lodTick(t);
+ macroForest.update(active);
  if (S.wind.sway > 0) {
   windTime.value = t / 1000;
   /* only a trees layer sways: with none, an idle editor keeps its on-demand rendering */
