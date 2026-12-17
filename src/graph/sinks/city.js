@@ -2,6 +2,7 @@
  * sinks/city.js - town sink. applyTown(group, town, opts) turns evaluated town data into meshes, diffing by spec.id:
  * only specs whose signature changed are rebuilt, removed ones are disposed. Streets, wall, gate towers and well/stall specials are small merged meshes.
  * Each lot spec goes through the building pipeline (specFromLot) and buildingMesh (src/gen/buildings.js); the placeholder (extruded footprint + gable/hip roof) is only the catch for a thrown error.
+ * Facade clutter (gutters, downpipes, house numbers, shop signs and window glow: nodes/building/facadeProps.js) of all houses is merged into one atlas mesh and one glow mesh.
  * Also builds the 4 m grid hash of footprints, wall segments and street edges used by the walk-mode collision (townPush / townStreetAt).
  * Coordinates: group-local x/z, y = world y minus group.position.y (opts.groundY).
  */
@@ -12,6 +13,7 @@ import { propMesh } from '../../gen/propmats.js';
 import { streetProp, propSet } from '../../gen/streetProps.js';
 import { townStrings } from '../../lib/streetLights.js';
 import { specFromLot, LOT_ROOF, LOT_STYLE } from '../lib/buildingPipeline.js';
+import { facadeProps, drawFacadeAtlas, ATLAS } from '../nodes/building/facadeProps.js';
 
 let warned = false;
 const streetMat = () => {
@@ -114,6 +116,55 @@ function realOne(s, gy, ground, snow) {
   m.position.y = spec.base - gy;
   g.add(m);
  }
+ g.userData.props = facadeProps(spec, snow, spec.base - gy);
+ return g;
+}
+
+/* facade clutter of every house (facadeProps arrays) merged into one mesh per material: the text atlas (gutters, pipes, plaques, signs) and the shop-window glow */
+const propsMats = () => {
+ if (!MAT.facadeAtlas) {
+  const c = document.createElement('canvas');
+  c.width = c.height = ATLAS;
+  drawFacadeAtlas(c.getContext('2d'));
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  MAT.facadeAtlas = new THREE.MeshStandardMaterial({ map: t, vertexColors: true, roughness: 0.7, metalness: 0.1 });
+  MAT.facadeGlow = new THREE.MeshStandardMaterial({ color: '#000000', emissive: '#ffb46a', emissiveIntensity: 1.8, roughness: 0.3 });
+ }
+ return [MAT.facadeAtlas, MAT.facadeGlow];
+};
+function propsMesh(list) {
+ const g = new THREE.Group();
+ const mats = propsMats();
+ ['a', 'g'].forEach((k, j) => {
+  const L = list.map(p => p && p[k]).filter(A => A && A.I.length);
+  if (!L.length) return;
+  const P = [];
+  const N = [];
+  const C = [];
+  const U = [];
+  const I = [];
+  for (const A of L) {
+   const o = P.length / 3;
+   P.push(...A.P);
+   N.push(...A.N);
+   C.push(...A.C);
+   U.push(...A.U);
+   for (const i of A.I) I.push(i + o);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+  geo.setIndex(I);
+  geo.computeBoundingSphere();
+  const m = new THREE.Mesh(geo, mats[j]);
+  m.castShadow = k === 'a';
+  m.receiveShadow = true;
+  g.add(m);
+ });
  return g;
 }
 
@@ -406,6 +457,12 @@ export function applyTown(group, town, opts = {}) {
   disposeTree(e.g);
   st.b.delete(id);
  }
+ if (st.props) {
+  group.remove(st.props);
+  disposeTree(st.props);
+ }
+ st.props = propsMesh([...st.b.values()].map(e => e.g.userData.props));
+ group.add(st.props);
  /* streets, wall, towers, well and stalls: rebuilt whole (small) */
  if (st.misc) {
   group.remove(st.misc);
@@ -512,6 +569,10 @@ export function clearTown(group) {
  if (st.misc) {
   group.remove(st.misc);
   disposeTree(st.misc);
+ }
+ if (st.props) {
+  group.remove(st.props);
+  disposeTree(st.props);
  }
  group.userData.townSink = null;
 }

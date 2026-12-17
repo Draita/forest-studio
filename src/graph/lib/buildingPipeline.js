@@ -23,6 +23,8 @@ export function makeBuildingSpec(p, ground = null) {
 
 export const LOT_ROOF = { gable: 'gabled', hip: 'hipped', pyramidal: 'pyramidal', flat: 'flat' };
 export const LOT_STYLE = { churchTower: 'church' };
+/* chance of a shop on the ground floor by ward (lot.ward from city.lotSpecs): most market houses, some in the town and craft streets */
+const SHOP_P = { market: 0.75, town: 0.25, craft: 0.3 };
 
 /*
  * specFromLot(lot, ground) - a city.lotSpecs spec (polygon footprint, floor count, roof type, party flags, world base) run through the same stages as makeBuildingSpec.
@@ -46,7 +48,7 @@ export function specFromLot(lot, ground = null) {
  const walls = ring.map((_, i) => ({ a: i, b: (i + 1) % n, party: false, street: false, bands: [] }));
  const spec0 = makeSpec({ id: lot.id, seed, style, footprint: ring, walls });
  const spec1 = massStage(spec0, { floors: lot.floors?.length || 0, storeyH: 0, jetty: -1, groundH: lot.base || 0, partyMask: mask }, ground);
- const spec2 = facadeStage(spec1, { density: 1, door: true, shutters: -1, signs: -1 });
+ const spec2 = facadeStage(spec1, { density: 1, door: true, shutters: -1, signs: -1, shops: SHOP_P[lot.ward] || 0 });
  const spec3 = roofStage(spec2, { type: LOT_ROOF[lot.roof?.type] || 'auto', pitch: lot.roof?.pitch || 0, overhang: lot.roof?.overhang ?? -1, dormers: -1, chimneys: -1, ridgeDir: lot.roof?.ridgeDir });
  const out = assembleStage(spec3, {});
  out.id = lot.id;
