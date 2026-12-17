@@ -26,6 +26,7 @@ import { migrateState, upgradeGraph, SECTION_MAP, WIND_KEYS } from './migrate.js
 import { makeTerrain, decodeSculpt, terrainSettings } from './lib/terrainH.js';
 import { mul } from '../lib/util.js';
 import { setLegacyHost } from './lib/legacyHost.js';
+import { MF } from '../macro/field.js';
 import * as terrainSink from './sinks/terrain.js';
 import * as waterSink from './sinks/water.js';
 import * as atmosphereSink from './sinks/atmosphere.js';
@@ -56,7 +57,7 @@ export function createWorld(h) {
  setLegacyHost({ GT: h.GT, createNoise2D: h.createNoise2D, lakeH: h.lakeH, ground: h.ground, plantEnv: h.plantEnv, stands: h.stands });
 
  const fresh = () => {
-  const r = loadGraph(migrateState(h.S, { ...opts, ...h.worldOpts?.() }), registry);
+  const r = loadGraph(migrateState(h.S, { ...opts, ...h.worldOpts?.(), mver: MF.M ? MF.ver : 0 }), registry);
   if (r.warnings.length) console.warn('world graph', r.warnings);
   return r.graph;
  };
@@ -70,7 +71,7 @@ export function createWorld(h) {
    for (const x in s) a.push(x, s[x] !== null && typeof s[x] === 'object' ? JSON.stringify(s[x]) : s[x]);
    a.push('|');
   }
-  a.push(JSON.stringify(h.worldOpts?.() ?? null));
+  a.push(JSON.stringify(h.worldOpts?.() ?? null), MF.M ? MF.ver : 0);
   return a;
  };
  let fp = null;
@@ -163,7 +164,7 @@ export function createWorld(h) {
   return ev.ev.evaluateAsync({ targets: ids || undefined, seed: g.seed, pool: getPool() });
  };
  const prepGT = () => {
-  const Ts = terrainSettings(h.S.terrain);
+  const Ts = { ...terrainSettings(h.S.terrain), macro: !!MF.M };
   const noise = h.createNoise2D(mul(Ts.seed * 7919));
   h.GT.prep(Ts, noise, makeTerrain(Ts, { noise, SC: decodeSculpt(Ts.sculpt), GT: h.GT, lakeH: h.lakeH }).H);
  };

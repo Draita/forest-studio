@@ -51,9 +51,9 @@ const own = (o, ks) => pickKeys(o, ks);
  * Outputs match the legacy wrappers: mesh / height (terrain.mesh), erosion (terrain.erode), river (terrain.riverCarve), mask (water.lakePaint), ice (water.ice),
  * lake (water.shore), fog (atmosphere.fog), snow (atmosphere.snowfall), env (env.sun).
  */
-function fineWorld({ terrain, sky, sun, fog, snow, wind, node, link, exposed }) {
+function fineWorld({ terrain, sky, sun, fog, snow, wind, node, link, exposed, mver }) {
  const D = WORLD_DEFAULTS;
- node('terrain', 'terrain.noise', own(terrain, ['hills', 'scale', 'seed', 'shape', 'lake', 'lakeX', 'lakeZ', 'lakeR']), 0, 0);
+ node('terrain', 'terrain.noise', { ...own(terrain, ['hills', 'scale', 'seed', 'shape', 'lake', 'lakeX', 'lakeZ', 'lakeR']), ...(mver && { macro: true, mver }) }, 0, 0);
  node('erosion', 'terrain.erode', {}, 260, 0);
  node('landform', 'terrain.shape', own(terrain, ['shapeH', 'shapeR', 'shapeX', 'shapeZ', 'shapeA', 'drifts']), 520, 0);
  node('sculpt', 'terrain.sculpt', own(terrain, ['sculpt']), 780, 0);
@@ -103,7 +103,7 @@ export function buildWorld(oldS = {}, opts = {}) {
  const link = (a, as, b, bs) => links.push({ from: [a, as], to: [b, bs] });
  const expose = (id, keys, sec = '') => keys.forEach(k => exposed.push({ node: id, param: k, label: labelOf(id, k) }));
 
- if (fine) fineWorld({ terrain, sky, sun, fog, snow, wind, node, link, exposed });
+ if (fine) fineWorld({ terrain, sky, sun, fog, snow, wind, node, link, exposed, mver: opts.mver });
  else {
   node('terrain', 'legacy.terrain', { ...terrain, riverPath: (terrain.riverPath || []).map(p => [...p]) }, 0, 0);
   expose('terrain', Object.keys(D.terrain).filter(k => !['sculpt', 'water', 'frozen', 'riverPath'].includes(k)), 'terrain');

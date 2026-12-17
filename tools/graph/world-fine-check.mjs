@@ -5,7 +5,9 @@
  *   - extra stress settings x SEEDS: every landform, the round lake, streams, a river (also into the lake, also a drawn course), sculpt offsets and painted water / ice
  * compared by content hash: heights (grid + mesh positions), vertex tints, erosion, river centre line, water masks, lake plane, fog, snow, sky and sun.
  * Painted lakes: the legacy host's lakeH is the ORIGINAL water.js lkPrep, read from the source text of src/water.js and run here (it needs three.js to load).
- *   node tools/graph/world-fine-check.mjs [--seeds=4]   (the stress cases use --seeds, default 3; presets always 20)
+ *   node tools/graph/world-fine-check.mjs [--seeds=4] [--macro-only]   (the stress cases use --seeds, default 3; presets always 20)
+ * Second pass (world.on): the same comparison with a synthetic macro height M' set in src/macro/field.js MF (final window blend, M' under the stack, erosion hv with M'),
+ * so both height paths (makeTerrain + GT, and the terrain.noise ... terrain.mesh stack with macro: true) are proven to agree. The macro fields are reset after it.
  * Exit 1 on any difference. Called by tools/graph-check.mjs.
  */
 import { readFileSync } from 'node:fs';
@@ -27,6 +29,7 @@ const { makeTerrain, decodeSculpt, terrainSettings, N1 } = await imp('src/graph/
 const { mul, sstep } = await imp('src/lib/util.js');
 const { SCENES } = await imp('src/scenes.js');
 const { GT } = await imp('src/gen/terrain.js');
+const { MF } = await imp('src/macro/field.js');
 
 const argv = process.argv.slice(2);
 const SEEDS = +(argv.find(a => a.startsWith('--seeds=')) || '--seeds=3').slice(8);
@@ -132,14 +135,23 @@ const run = (id, i) => registry.get(id).run(i, { seed: 1 });
 const FINE = ['mesh', 'shore', 'frozen', 'sun', 'fog', 'snowfall', 'rivers', 'erosion', 'paint'];
 let combos = 0;
 const t0 = Date.now();
+const MACRO_CASES = new Set(['shape ridge', 'shape valley', 'lake', 'lake + valley', 'sculpt', 'streams', 'river', 'drawn river']);
+const synM = (x, z) => 90 * Math.sin(x / 650 + 1) + 60 * Math.cos(z / 480) + 0.02 * x + 8 * Math.sin((x + z) / 37);
 
-for (const c of cases) {
- const seeds = c.seeds ? RSEEDS.slice(0, c.seeds) : RSEEDS.slice(0, SEEDS);
+for (const pass of argv.includes('--macro-only') ? [1] : [0, 1]) {
+ if (pass) {
+  MF.M = synM;
+  MF.key = 'syn1';
+  MF.lyr = { treeline: 1150, snowline: 1300, cover: 0.6, L0: 300, expo: (x, z) => 0.5 + 0.5 * Math.sin(x / 90 + z / 70) };
+ }
+ for (const c of cases) {
+ if (pass && !MACRO_CASES.has(c.name)) continue;
+ const seeds = c.seeds ? RSEEDS.slice(0, c.seeds) : RSEEDS.slice(0, pass ? 2 : SEEDS);
  for (const seed of seeds) {
   const S = { ...c.S, terrain: { ...(c.S.terrain || {}), seed } };
-  const tag = `${c.name} seed ${seed}`;
+  const tag = `${pass ? 'macro ' : ''}${c.name} seed ${seed}`;
   combos++;
-  const Ts = terrainSettings(sec(S, 'terrain'));
+  const Ts = { ...terrainSettings(sec(S, 'terrain')), ...(pass && { macro: true }) };
   /* legacy */
   let host = { GT, createNoise2D };
   setLegacyHost(host);
@@ -173,7 +185,7 @@ for (const c of cases) {
   const ls = run('legacy.snowfall', snowS);
   const lsky = run('legacy.sky', (({ elev, azim, intensity, color }) => ({ ...sec(S, 'sky'), sunElev: elev, sunAzim: azim, sunIntensity: intensity, sunColor: color }))(sec(S, 'sun')));
   /* fine */
-  const { graph, warnings } = G.loadGraph(buildWorldFine(S), registry);
+  const { graph, warnings } = G.loadGraph(buildWorldFine(S, pass ? { mver: 7 } : {}), registry);
   if (warnings.length) fail(`${tag}: fine graph warnings ${warnings.slice(0, 2)}`);
   const r = new Evaluator(graph, { reg: registry }).evaluate({ targets: FINE });
   if (Object.keys(r.errors).length) {
@@ -192,7 +204,10 @@ for (const c of cases) {
   same('snow', o('snowfall').snow, ls.snow, tag);
   same('sky + sun', o('sun').env, lsky.env, tag);
  }
+ }
 }
+MF.M = MF.lyr = null;
+MF.key = '';
 console.log(`world-fine-check: ${combos} cases in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 if (fails.length) {
  console.error(`world-fine-check: ${fails.length} failure(s)`);

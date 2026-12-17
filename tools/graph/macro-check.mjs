@@ -4,6 +4,11 @@ import { writeFileSync } from 'node:fs';
 import { macroGrid, regionAt, N, HALF } from '../../src/macro/height.js';
 import { sampler, pickWindow } from '../../src/macro/sample.js';
 import { sunShadow, exposure } from '../../src/macro/shadow.js';
+import { MF, blend, blendW, layerCol, layerN } from '../../src/macro/field.js';
+import { NC, NV, buildChunk, selectChunks, chunkIndex } from '../../src/macro/chunkgrid.js';
+import { makeTerrain, decodeSculpt, TERRAIN_DEF } from '../../src/graph/lib/terrainH.js';
+import { createNoise2D } from '../../src/graph/lib/noise.js';
+import { mul } from '../../src/lib/util.js';
 const W = { seed: 12345, size: 10000, mtnH: 1500, mtnScale: 1, erosion: .5 }, bad = [];
 const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) bad.push(m); };
 const g = macroGrid(W), g2 = macroGrid(W);
@@ -33,6 +38,41 @@ const t0 = performance.now(), sh = sunShadow(g, 200, 15), t1 = performance.now()
 console.log(`sunShadow ${(t1 - t0).toFixed(0)} ms (lit ${(sh.reduce((a, v) => a + v, 0) / sh.length * 100).toFixed(0)}%), exposure ${(t2 - t1).toFixed(0)} ms (mean ${(ex.reduce((a, v) => a + v, 0) / ex.length).toFixed(2)})`);
 ok(g.timings.total < 5000, `macroGrid ${g.timings.total} ms < 5000`);
 
+/* world.on = false: makeTerrain H and tCol are bit-identical to the version before the macro hook (golden hash taken from that version, 2 settings x 1000 points) */
+{
+  const GT = { dh: (x, z) => 0.3 * Math.sin(x / 31) * Math.cos(z / 17), cut: (x, z, h) => h - 0.1 * Math.exp(-((x - 20) ** 2) / 900) }, r = mul(99); let hh = 2166136261; MF.M = null;
+  for (const T0 of [{ ...TERRAIN_DEF, seed: 5 }, { ...TERRAIN_DEF, seed: 9, lake: true, shape: 'ridge', shapeH: 30 }]) {
+    const t = makeTerrain(T0, { noise: createNoise2D(mul(T0.seed * 7919)), SC: decodeSculpt(''), GT }), Hg = t.Hg(null);
+    for (let i = 0; i < 1000; i++) { const x = (r() - .5) * 1000, z = (r() - .5) * 1000; t.tCol(Hg)(x, z); hh = Math.imul(hh ^ (t.H(x, z) * 1000 | 0), 16777619) >>> 0; }
+  }
+  ok(hh.toString(16) === 'd4f39d7', `world.on false: H unchanged at 2000 points (hash ${hh.toString(16)})`);
+}
+/* world.on: window blend and chunk seams. M' is the macro height; the window height is M' + detail, blended 400-450 */
+{
+  MF.M = sw.M; MF.key = 'chk'; MF.lyr = { treeline: 1150, snowline: 1300, cover: .6, L0: pw.L0, expo: () => 1 };
+  const T0 = { ...TERRAIN_DEF, seed: 5 }, t = makeTerrain(T0, { noise: createNoise2D(mul(5 * 7919)), SC: decodeSculpt(''), GT: { dh: () => 0, cut: (x, z, h) => h } });
+  let bm = 0, band = 0; for (let k = 0; k <= 200; k++) { const z = -440 + k * 4.4, a = t.H(450.0001, z), b = sw.M(450.0001, z); bm = Math.max(bm, Math.abs(a - b)); band = Math.max(band, Math.abs(t.H(449.95, z) - t.H(450.05, z)) / .1 * .05); }
+  ok(bm < 1e-6 && blendW(450, 0) === 0 && blendW(399, 0) === 1, `blend: H == M at the window edge (max diff ${bm.toExponential(1)}), w 1 inside 400, 0 at 450`);
+  ok(band < .05, `window blend band: max step across 450 m per 5 cm ${band.toFixed(4)} m (< 0.05)`);
+  /* chunk mesh vs window edge: the triangle mesh of the nearest chunks against exact M along x = 450 */
+  const ch = selectChunks(-pw.wx, -pw.wz, 0, 2, 0).filter(c => c.x0 <= 450 && c.x0 + c.size >= 450 && c.z0 <= 0 && c.z0 + c.size >= 0)[0];
+  const out = { pos: new Float32Array(NV * 3), nor: new Float32Array(NV * 3), col: new Float32Array(NV * 3), uv: new Float32Array(NV * 2) };
+  buildChunk(sw.M, MF.lyr, ch.x0, ch.z0, ch.size, out);
+  const c = ch.size / (NC - 1), ci = Math.floor((450 - ch.x0) / c), fx = (450 - ch.x0) / c - ci; let worstC = 0;
+  for (let j = 0; j < NC - 1; j++) for (let f = 0; f < 4; f++) { const fz = f / 4, y = (i, jj) => out.pos[(jj * NC + i) * 3 + 1], yy = fx + fz <= 1 ? y(ci, j) + (y(ci + 1, j) - y(ci, j)) * fx + (y(ci, j + 1) - y(ci, j)) * fz : y(ci + 1, j + 1) + (y(ci, j + 1) - y(ci + 1, j + 1)) * (1 - fx) + (y(ci + 1, j) - y(ci + 1, j + 1)) * (1 - fz); worstC = Math.max(worstC, Math.abs(yy - sw.M(450, ch.z0 + (j + fz) * c))); }
+  console.log(`chunk ${ch.k} size ${ch.size.toFixed(0)} m: triangle mesh vs exact M at x = 450: max ${worstC.toFixed(3)} m (the 10 m skirts cover it)`);
+  ok(worstC < .5, `chunk mesh within 0.5 m of M at the window edge (${worstC.toFixed(3)}); skirt 10 m`);
+  const sel = selectChunks(-pw.wx, -pw.wz, 0, 2, 0); ok(sel.length <= 320 && sel.length > 20, `chunk selection at the window: ${sel.length} leaves (<= 320), vertices ${sel.length * NV}`);
+  ok(chunkIndex().length === (32 * 32 * 2 + 4 * 32 * 2) * 3 && sel.every(c => c.size >= 312 && c.size <= 10000), 'index buffer and chunk sizes (312 m .. 10 km)');
+  const q = layerCol(1000, .3, 1, .5, MF.lyr), qs = layerCol(1500, .2, 1, .5, MF.lyr), qr = layerCol(800, 1, 1, .5, MF.lyr);
+  ok([q, qs, qr].every(a => a.every(v => isFinite(v) && v > 0)) && qs[0] > q[0] && qr[0] < q[0], 'layer colours: snow above the snowline is brighter, steep slopes darker (rock)');
+  MF.M = MF.lyr = null; MF.key = '';
+}
+/* grep test (plan 2f.5): the window code's absolute water literals the datum shift M' = M - L0 relies on */
+{
+  const { readFileSync } = await import('node:fs'), want = [['src/graph/lib/terrainH.js', 'sstep(-0.8, -0.95, h)'], ['src/graph/lib/terrainH.js', 'Math.max(h, 0.4)'], ['src/terrainField.js', 'h < -0.7'], ['src/graph/nodes/terrain/mesh.js', '< -0.8']];
+  const miss = want.filter(([f, s]) => !readFileSync(new URL('../../' + f, import.meta.url), 'utf8').includes(s)); ok(!miss.length, `water literals still where the datum assumes them (${want.length}); missing: ${miss.map(m => m.join(': ')).join(', ') || 'none'}`);
+}
 const mi = process.argv.indexOf('--map');
 if (mi > 0) {
   const S = 1024, px = Buffer.alloc(S * S * 3), cell = N - 1, shade = (i, j) => { const f = (a, b) => g.h[Math.min(cell, Math.max(0, b)) * N + Math.min(cell, Math.max(0, a))]; return f(i - 1, j) - f(i + 1, j) + f(i, j - 1) - f(i, j + 1); };
