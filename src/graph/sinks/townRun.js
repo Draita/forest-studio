@@ -1,6 +1,6 @@
 /*
  * sinks/townRun.js - evaluates the default old-town graph for a `town` layer. runTown(p, { H, wet, at }) samples the host height / water into Fields
- * (group-local x/z, `at` = the layer position), feeds them to the graph through lib/externals.js, and returns { specs, streets, wall, specials }.
+ * (group-local x/z, `at` = the layer position), feeds them to the graph through lib/externals.js, and returns { specs, streets, wall, specials, lots, life }.
  * Only the old town graph is wired (phase 1); the modern graph stays available for tools.
  */
 import { registry } from '../core/registry.js';
@@ -9,6 +9,7 @@ import { createEvaluator } from '../core/eval.js';
 import { TiledField } from '../core/tiles.js';
 import { setExternal } from '../lib/externals.js';
 import oldGraph from '../graphs/town-old.json';
+import { townLife } from '../../lib/oldTownCars.js';
 
 const CELL = 4;
 
@@ -41,5 +42,8 @@ export function runTown(p, { H, wet, at }) {
  const ev = createEvaluator(g, registry, { seed: p.seed | 0 });
  ev.run();
  const lots = ev.get('lots', 'lots');
- return { specs: ev.get('specs', 'specs'), streets: ev.get('streets', 'streets'), wall: ev.get('wall', 'wall'), specials: ev.get('lots', 'specials'), lots };
+ const t = { specs: ev.get('specs', 'specs'), streets: ev.get('streets', 'streets'), wall: ev.get('wall', 'wall'), specials: ev.get('lots', 'specials'), lots };
+ /* parked cars and a few passers-by (lib/oldTownCars.js), from the town's own seed */
+ t.life = townLife(t, p.seed | 0);
+ return t;
 }

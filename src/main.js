@@ -777,7 +777,10 @@ const loadGLB = path =>
   .then(r => (r.ok ? r.text() : Promise.reject(new Error(r.status))))
   .then(t => gltf.parseAsync(Uint8Array.from(atob(t), c => c.charCodeAt(0)).buffer, ''))
   .catch(() => gltf.loadAsync(path));
-const rebuildPeople = () => objs.children.filter(o => ['person', 'group', 'model'].includes(o.userData.kind)).forEach(build);
+const rebuildPeople = () => {
+ objs.children.filter(o => ['person', 'group', 'model'].includes(o.userData.kind)).forEach(build);
+ objs.children.filter(o => o.userData.kind === 'town').forEach(townFolk);
+};
 const opaque = m => Object.assign(m, { transparent: false, opacity: 1, depthWrite: true, alphaTest: 0, transmission: 0 });
 // a bundled figure's rig, loaded on first use (undefined until then; null if the file has no usable skeleton)
 function personRig(who) {
@@ -868,6 +871,19 @@ function addPerson(o, who, pose, mirror, x, z, r, s, tone) {
  m.rotation.y = r * D2R;
  m.scale.multiplyScalar(s);
  o.add(m);
+}
+// a town layer's passers-by (town.life.people, lib/oldTownCars.js): the person layers' baked figures (shared geometry, no new downloads), sunk like addPerson; rebuilt when a rig loads
+function townFolk(o) {
+ if (o.userData.folk) o.remove(o.userData.folk);
+ const g = (o.userData.folk = new THREE.Group());
+ for (const f of o.userData.town?.life?.people ?? []) {
+  const m = meshGroup(personMeshes(f.who, f.pose, false), f.tone);
+  if (!m) continue;
+  m.position.set(f.x, Ht(f.x + o.position.x, f.z + o.position.z) - o.position.y - 0.06, f.z);
+  m.rotation.y = f.rot;
+  g.add(m);
+ }
+ o.add(g);
 }
 function explode(o) {
  o.updateMatrixWorld();
@@ -972,6 +988,7 @@ const builders = {
   const t = runTown(p, { H: Ht, wet, at });
   o.userData.town = t;
   applyTown(o, t, { ground: (x, z) => Ht(x + at[0], z + at[1]) - gy, groundY: gy });
+  townFolk(o);
  },
  trees(o, p) {
   if (p.sk?.g) return (tdBuild(o, p, { layerMat, barkTex, twigTex, TEX }), wells(o)); // a drawn tree: grown by the tree graph (ui/treeDraw.js)
