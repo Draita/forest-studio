@@ -85,7 +85,7 @@ import { FEATURES } from './features.js';
 import { bakeTreeWind, applySway, setWind, windTime } from './graph/sinks/windsway.js';
 import { shutterPT } from './graph/sinks/shutter.js';
 import { WIND_DEFAULT } from './graph/lib/windfn.js';
-import { applyTown, clearTown, townPush, townStreetAt, specToBuilding } from './graph/sinks/city.js';
+import { applyTown, clearTown, townPush, townStreetAt, specToBuilding, townLight } from './graph/sinks/city.js';
 import { runTown } from './graph/sinks/townRun.js';
 import { S, tameP, DEF, clampS, grainMin, OLIM, LIM, ART, SHUTTER, SHUTTERS } from './state.js';
 import { $, boot, fail, busy, paint, yieldNow } from './ui/boot.js';
@@ -988,6 +988,7 @@ const builders = {
   const t = runTown(p, { H: Ht, wet, at });
   o.userData.town = t;
   applyTown(o, t, { ground: (x, z) => Ht(x + at[0], z + at[1]) - gy, groundY: gy });
+  townLit(o);
   townFolk(o);
  },
  trees(o, p) {
@@ -2205,9 +2206,12 @@ const aimSun = () => {
  sun.position.copy(c).addScaledVector(d, 250);
  sun.target.updateMatrixWorld();
 };
+// a town's string bulbs and shop glow: p.light 'auto' follows the sun (on below 4 deg), 'on' / 'off' force it; uniforms only, no rebuild
+const townLit = o => townLight(o, o.userData.p.light === 'on' || (o.userData.p.light !== 'off' && S.sun.elev < 4));
 export const applySun = () => {
  clampS('sun');
  world.sky('sun');
+ objs.children.forEach(o => o.userData.kind === 'town' && townLit(o));
  S.world.on && worldChanged(false, true);
 };
 // Live preview: crude (0.4 scale, 12 spp, 3 bounces, 1 fog bounce) only while the view or scene is changing; still for 0.7 s, it switches to the full Render settings and keeps refining
@@ -4010,6 +4014,8 @@ export function objPanel() {
    objGui.add(p, 'lanes', 0, 1, 0.01).name('Lanes');
    objGui.add(p, 'streetW', 3, 12, 0.5).name('Street width (m)');
    objGui.add(p, 'seed', 1, 999, 1).name('Variation (seed)');
+   const o = sel; /* a proxy object, so this change skips the rebuild (onFinishChange rebuilds only when e.object === p) */
+   objGui.add({ get light() { return p.light ?? 'auto'; }, set light(v) { p.light = v; townLit(o); dirty('scene'); } }, 'light', ['auto', 'on', 'off']).name('Lights (auto = at dusk)');
    objGui.add({ r: () => startDraw(sel) }, 'r').name('Draw boundary');
    objGui.add({ r: () => bakeTown(sel) }, 'r').name('Bake to buildings');
   },
@@ -4049,7 +4055,7 @@ export function objPanel() {
   const MAIN = {
    building: ['Style', 'Footprint', 'Floors (0 = from style)', 'Roof', 'Snow cover'],
    streets: ['Era', 'Layout', 'Snow cover', 'Lamps lit', 'Furniture'],
-   town: ['Radius (m)', 'Districts', 'Draw boundary', 'Bake to buildings'],
+   town: ['Radius (m)', 'Districts', 'Lights (auto = at dusk)', 'Draw boundary', 'Bake to buildings'],
    trail: ['Length (m)', 'Walkers', 'Snow depth (m)', 'Redraw path', 'Draw a path for it', 'Figure at trail end']
   }[sel.userData.kind];
   const rest = MAIN && objGui.controllers.filter(c => !MAIN.includes(c._name));

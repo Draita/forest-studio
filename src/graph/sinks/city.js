@@ -522,7 +522,12 @@ export function applyTown(group, town, opts = {}) {
  });
  /* Christmas string lights, market swags and overhead wires (lib/streetLights.js): one merged mesh per material key, the bulbs lit */
  const SL = propSet(townStrings(town), ground);
- for (const k in SL.g) st.misc.add(propMesh(SL, k, k === 'bulb'));
+ st.bulbs = null;
+ for (const k in SL.g) {
+  const m = propMesh(SL, k, k === 'bulb');
+  if (k === 'bulb') st.bulbs = m.material;
+  st.misc.add(m);
+ }
  /* parked cars (town.life, lib/oldTownCars.js): the cached car props merged into one mesh per material key */
  const carParts = {};
  const M = new THREE.Matrix4();
@@ -557,6 +562,18 @@ export function applyTown(group, town, opts = {}) {
   }
  }
  return st;
+}
+
+/* lights on/off without a rebuild: uniforms only (string bulbs 40 or unlit; shop windows warm glow or daytime glass with a faint interior).
+   ponytail: the shop-glow material is shared by every town layer, so the last town set wins; per-town clones if towns ever differ */
+export function townLight(group, on) {
+ const st = group.userData.townSink;
+ if (st?.bulbs) st.bulbs.emissiveIntensity = on ? 40 : 0;
+ const g = MAT.facadeGlow;
+ if (g) {
+  g.color.set(on ? '#000000' : '#2e3338');
+  g.emissiveIntensity = on ? 1.8 : 0.08;
+ }
 }
 
 export function clearTown(group) {
