@@ -10,7 +10,7 @@ import { MF } from './field.js';
 import { N, HALF } from './height.js';
 import { NC, NV, chunkIndex, buildChunk, selectChunks, ROOT } from './chunkgrid.js';
 
-const POOL = 320;
+const POOL = 240; /* a weak iGPU: fewer live chunk meshes (each holds 3 vertex arrays) */
 const root = new THREE.Group();
 root.name = 'macroTerrain';
 root.userData.noTrace = true;
@@ -38,7 +38,7 @@ const shadowTex = () => {
  t.needsUpdate = true;
  return t;
 };
-/* sun shadow factor for a world xz: 1 in the sun, 0.45 in the mountains' shadow; k = 1 macro, ramps in over 70-130 m from the camera on the window (its own ±60 m shadow map covers the near ground) */
+/* sun shadow factor for a world xz: 1 in the sun, 0.45 in the mountains' shadow; k = 1 macro, ramps in over 70-130 m from the camera on the window (its own Â±60 m shadow map covers the near ground) */
 const shade = (near, sh) => {
  const g = sh.sample(vec2(positionWorld.x.add(wxu).add(HALF).div(2 * HALF), positionWorld.z.add(wzu).add(HALF).div(2 * HALF))).r;
  const f = mix(float(0.45), float(1), g);
@@ -79,8 +79,12 @@ export function initMacro({ scene, Ht, tCol }) {
   slots.push(m);
   free.push(m);
  }
- /* window skirt: a 10 m wall around the ±450 edge (heights Ht at the border, tint tCol), so a crack to the macro ring never shows sky */
- skirt = new THREE.Mesh(new THREE.BufferGeometry(), snowMat.clone());
+ /* window skirt: a 10 m wall around the Â±450 edge (heights Ht at the border, tint tCol), so a crack to the macro ring never shows sky */
+ /* empty position and uv: the tracer's BVH pass reads geometry.attributes.position.count, snowMat reads uv */
+ const g0 = new THREE.BufferGeometry();
+ g0.setAttribute('position', new THREE.Float32BufferAttribute([], 3));
+ g0.setAttribute('uv', new THREE.Float32BufferAttribute([], 2));
+ skirt = new THREE.Mesh(g0, snowMat.clone());
  skirt.material.vertexColors = true;
  skirt.material.side = THREE.DoubleSide;
  skirt.visible = false;
@@ -104,6 +108,7 @@ export function initMacro({ scene, Ht, tCol }) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(ring.flatMap(([x, z]) => [x / 8, z / 8, x / 8, z / 8]), 2));
   g.setIndex(I);
   g.computeVertexNormals();
   skirt.geometry.dispose();
@@ -140,7 +145,7 @@ function on() {
  ver = -1;
 }
 
-/* the window material samples the same shadow grid (its own sun shadow only reaches ±60 m); off restores snowMat exactly */
+/* the window material samples the same shadow grid (its own sun shadow only reaches Â±60 m); off restores snowMat exactly */
 function windowShade(onn) {
  if (onn) snowMat.colorNode = materialColor.mul(shade(true, texture(shTex)));
  else if (snowMat.colorNode) snowMat.colorNode = null;
