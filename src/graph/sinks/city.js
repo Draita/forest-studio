@@ -535,10 +535,10 @@ export function applyTown(group, town, opts = {}) {
  });
  /* Christmas string lights, market swags and overhead wires (lib/streetLights.js): one merged mesh per material key, the bulbs lit */
  const SL = propSet(townStrings(town), ground);
- st.bulbs = null;
+ st.bulbs = [];
  for (const k in SL.g) {
   const m = propMesh(SL, k, k === 'bulb');
-  if (k === 'bulb') st.bulbs = m.material;
+  if (k === 'bulb') st.bulbs.push(m.material);
   st.misc.add(m);
  }
  /* parked cars (town.life, lib/oldTownCars.js): the cached car props merged into one mesh per material key */
@@ -559,7 +559,9 @@ export function applyTown(group, town, opts = {}) {
  /* human clutter (lib/townClutter.js): bins, wreaths, garlands, tub firs, bicycles, grit bins, name plaques, the market tree; one mesh per material key, bulbs lit */
  const TC = propSet(townClutter(town, specs.map(s => st.b.get(s.id)?.g.userData.spec).filter(Boolean), gy), ground);
  for (const k in TC.g) {
-  st.misc.add(propMesh(TC, k, k === 'bulb'));
+  const m = propMesh(TC, k, k === 'bulb');
+  if (k === 'bulb') st.bulbs.push(m.material);
+  st.misc.add(m);
   TC.g[k].dispose();
  }
  group.add(st.misc);
@@ -587,7 +589,7 @@ export function applyTown(group, town, opts = {}) {
    ponytail: the shop-glow material is shared by every town layer, so the last town set wins; per-town clones if towns ever differ */
 export function townLight(group, on) {
  const st = group.userData.townSink;
- if (st?.bulbs) st.bulbs.emissiveIntensity = on ? 40 : 0;
+ for (const b of st?.bulbs ?? []) b.emissiveIntensity = on ? 40 : 0;
  const g = MAT.facadeGlow;
  if (g) {
   g.color.set(on ? '#000000' : '#2e3338');
