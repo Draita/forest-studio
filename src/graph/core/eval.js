@@ -213,7 +213,8 @@ export class Evaluator {
    else if (p.hit) this._hit(S, id, p.hit);
    else try {
     /* legacy.* nodes read the main-thread legacyHost (GT, noise, lakeH), which a worker does not have */
-    if (o.pool && !o.pool.broken && p.def.cost === 'slow' && !p.def.id.startsWith('legacy.')) {
+    if (o.pool && !o.pool.broken && p.def.cost === 'slow' && !p.def.id.startsWith('legacy.') && !p.i.height?.tp?.macro) {
+     /* tp.macro (world.on): the macro height M lives on the main thread, so the terrain stack after terrain.noise runs here */
      const t0 = performance.now();
      let w = null;
      try {

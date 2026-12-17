@@ -1,0 +1,40 @@
+/* Macro field hook (plan 'How the heights combine'). Pure: no three.js, no DOM. world.js fills MF when a macro grid is ready and world.on is set;
+   every height path (terrainH makeTerrain, terrainStages terrain.noise / terrain.mesh, erode hv) reads it. With MF.M null nothing changes (byte-identical). */
+import { sstep } from '../lib/util.js';
+import { vn } from './height.js';
+
+/* M(x, z) = M' (macro height minus L0, window coordinates); key identifies grid + window for cache keys; ver bumps on each rebuild; lyr = layer inputs for tCol */
+export const MF = { M: null, key: '', ver: 0, lyr: null };
+
+/* 1 inside |x|,|z| < 400, 0 beyond 450 */
+export const blendW = (x, z) => 1 - sstep(400, 450, Math.max(Math.abs(x), Math.abs(z)));
+
+/* final window blend H = M + w (Hdetail - M); the detail function is only evaluated where w > 0 */
+export const blend = (T, x, z, hd) => {
+  const m = flatLake(T, x, z, MF.M(x, z)), w = blendW(x, z);
+  return w >= 1 ? hd(x, z, m) : w <= 0 ? m : m + w * (hd(x, z, m) - m);
+};
+
+/* M' under the window lake disc (+ 30 m margin) is flattened to the water level 0 */
+export const flatLake = (T, x, z, m) => (T.lake ? m * sstep(T.lakeR, T.lakeR + 30, Math.hypot(x - T.lakeX, z - T.lakeZ)) : m);
+
+/* ---- shared ground layers (macro vertex tint and window tCol use the same function) ----
+   alt = true altitude (M' + L0), slope = |grad h| (tan), expo = wind exposure 0 sheltered .. 1 exposed/neutral, n = a 0..1 patch noise.
+   Colours are the multipliers of the snow material (window tCol ~1.0 on snow). */
+export const LAYER = { forest: [0.72, 0.7, 0.62], meadow: [0.93, 0.94, 0.92], rock: [0.46, 0.46, 0.47], snow: [1.015, 1.015, 1.025], rockSlope: [0.6, 0.85] };
+export function layerCol(alt, slope, expo, n, L) {
+  const tl = L.treeline, sl = L.snowline - 220 * (1 - expo), cover = L.cover;
+  const crest = sstep(0.9, 1, expo) * sstep(tl, tl + 150, alt) * sstep(0.3, 0.6, slope);
+  const rock = Math.max(sstep(LAYER.rockSlope[0], LAYER.rockSlope[1], slope), crest);
+  const tree = (1 - sstep(tl - 60, tl + 40, alt)) * sstep(0.35 - 0.3 * cover, 0.65 - 0.3 * cover, n);
+  const snow = sstep(sl - 120, sl + 40, alt) * (1 - crest);
+  const o = [0, 0, 0];
+  for (let i = 0; i < 3; i++) {
+    const g = LAYER.meadow[i] + (LAYER.forest[i] - LAYER.meadow[i]) * tree;
+    const s = g + (LAYER.snow[i] - g) * snow;
+    o[i] = s + (LAYER.rock[i] - s) * rock * (1 - 0.7 * snow * (1 - crest));
+  }
+  return o;
+}
+/* patch noise 0..1 of the layer function, in window coordinates (the same at a window vertex and a macro vertex) */
+export const layerN = (x, z) => vn(x / 160, z / 160, 91) * 0.7 + vn(x / 40 + 5, z / 40, 92) * 0.3;

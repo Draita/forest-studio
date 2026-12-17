@@ -108,6 +108,10 @@ import { kindOf, growGroup, editTree, growLimbs, growNode, swapPart, groupParts,
 import { isConifer, isBroadleaf, SPECIES as TREE_SP, speciesOf } from './graph/lib/species.js';
 import { registry as nodeReg } from './graph/core/registry.js';
 import { groupVariant, groupShape, treeWorkers, treesAsync, treeNeed, treesWaiting } from './graph/sinks/groupGeo.js';
+import { MF } from './macro/field.js';
+import { worldChanged } from './macro/world.js';
+import { updateChunks, macroTrace } from './macro/chunks.js';
+import { wireMacro, worldGui, topY, groundH, groundFar, traceFar } from './macro/wire.js';
 import { spawnTreeWorker } from './graph/lib/treeSpawn.js';
 import { wireGraph } from './graph/ui/wire.js';
 import { makeBuildingSpec } from './graph/lib/buildingPipeline.js';
@@ -536,7 +540,7 @@ function traceCullSetup(cam, cp) {
  ckey = cullKey();
  tcW.copy(cam);
  tcW.fov = Math.min(150, cam.fov * 1.25);
- tcW.far = 6000;
+ tcW.far = traceFar();
  tcW.updateProjectionMatrix();
  tcW.updateMatrixWorld();
  tcFr.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(tcW.projectionMatrix, tcW.matrixWorldInverse));
@@ -2181,6 +2185,7 @@ const aimSun = () => {
 export const applySun = () => {
  clampS('sun');
  world.sky('sun');
+ S.world.on && worldChanged();
 };
 // Live preview: crude (0.4 scale, 12 spp, 3 bounces, 1 fog bounce) only while the view or scene is changing; still for 0.7 s, it switches to the full Render settings and keeps refining
 let liveHi = false;
@@ -2369,6 +2374,7 @@ const parkBlank = on =>
 /* swaying trees: K posed copies over the shutter for the tracer's time sample (S.wind.keys, 1 = off); run last, so the copies carry the tracer's material tweaks */
 const shutterSync = on => shutterPT(on, objs, S.wind.keys || 1, S.cam.shutter);
 const cardMats = on => {
+ macroTrace(on);
  waterPT(on);
  parkBlank(on);
  FEATURES.forEach(f => f.pt?.(on));
@@ -2972,7 +2978,7 @@ let frT = 0;
 function frameTo(c, r) {
  if (active === tcam) {
   ctlT.target.set(c.x, 0, c.z);
-  tcam.position.set(c.x, 600, c.z);
+  tcam.position.set(c.x, topY(), c.z);
   return;
  }
  if (active !== ecam) setView('3d'); /* looking through the shot camera: frame in the 3D view, as Blender's Numpad . leaves camera view */
@@ -4100,9 +4106,10 @@ export const dup = o => {
  const wf = w.addFolder('Wind');
  wf.add(S.wind, 'sway', ...LIM.wind.sway, 0.05).name('Tree sway (0 = off)').onFinishChange(swaySync);
  wf.add(S.wind, 'strength', ...LIM.wind.strength, 0.05).name('Wind strength').onChange(applySwayWind);
- wf.add(S.wind, 'dir', -180, 180, 1).name('Wind direction (°)').onChange(applySwayWind);
+ wf.add(S.wind, 'dir', -180, 180, 1).name('Wind direction (°)').onChange(applySwayWind).onFinishChange(() => S.world.on && worldChanged());
  wf.add(S.wind, 'keys', 1, 9, 2).name('Motion-blur samples (1 = off)').onFinishChange(() => dirty('scene'));
  wf.close();
+ worldGui(w);
  const sf = w.addFolder('Snowfall');
  FEATURES.forEach(f => f.gui?.snowfall?.(sf, S.snowfall));
  sf.onFinishChange(() => {
@@ -4304,7 +4311,7 @@ function applyState(st, keepHist) {
  sync();
  setPanes(legacyPanes(st));
  ctlT.target.set(tx, 0, tz);
- tcam.position.set(tx, 600, tz);
+ tcam.position.set(tx, topY(), tz);
  tcam.zoom = 1;
  tcam.updateProjectionMatrix();
  select(null);
@@ -5227,17 +5234,18 @@ function hitGround(e) {
  const o = ray.ray.origin,
   d = ray.ray.direction,
   at = t => o.clone().addScaledVector(d, t),
-  on = q => ((q.y = Ht(q.x, q.z)), q);
+  Hh = groundH(Ht) /* world.on: M' beyond the window, Ht inside it, marched to 16 km */,
+  on = q => ((q.y = Hh(q.x, q.z)), q);
  if (d.y < -0.999) return on(o.clone());
- for (let t = 0, pv = 0; t < 1500; pv = t, t += 0.3 + t * 0.02) {
+ for (let t = 0, pv = 0; t < groundFar(); pv = t, t += 0.3 + t * 0.02) {
   const q = at(t);
-  if (q.y < Ht(q.x, q.z)) {
+  if (q.y < Hh(q.x, q.z)) {
    let a = pv,
     b = t;
    for (let k = 0; k < 20; k++) {
     const m = (a + b) / 2,
      s = at(m);
-    s.y < Ht(s.x, s.z) ? (b = m) : (a = m);
+    s.y < Hh(s.x, s.z) ? (b = m) : (a = m);
    }
    return on(at(b));
   }
@@ -6486,6 +6494,7 @@ GW = wireGraph({
 });
 GW.synced();
 fieldPreview.attach(scene, Ht);
+wireMacro({ scene, Ht, tCol, farHills, rebuild: buildTerrain, refog: () => world.atmosphere('fog'), dirty });
 initGraphDraw({ scene, Ht, ground: hitGround, rayOf: e => (pick(e) ? ray.ray : null), startBrush, setBrushSize: r => (B.paint.size = r), wake: () => (wake = performance.now()) });
 initLayerView({ scene, wake: () => (wake = performance.now()), roots: { terrain: () => [terrain], water: () => [water, shore], forest: () => objs.children.filter(o => ['trees', 'scatter', 'birds'].includes(o.userData.kind)), ground: () => LIFE.children.filter(o => o.name !== 'plants'), foliage: () => LIFE.children.filter(o => o.name === 'plants') } });
 // ---------- animation timeline (anim.js, ui/Timeline.svelte): systems register fn(t) and follow the scene time ----------
@@ -6872,6 +6881,7 @@ const loopFn = t => {
   if (objs.children.some(o => o.userData.kind === 'trees')) wake = t;
  }
  for (const c of [ctlE, ctlT, ctlC]) if (c.enabled && c.update()) wake = t;
+ if (MF.M && updateChunks(active)) wake = t;
  if (wake !== wakeSelf) (wakeExt = wake), (lqN = 0);
  if (!L && lqIdle(t)) return; /* L: a Render pane is sampling, keep going */
  if (!L && t - wake > 1500 && !tween && !drag && !tool) return; // editor renders on demand: an idle view costs no GPU (and its canvas reads back blank, so grain is rebuilt only on drawn frames)

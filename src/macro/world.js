@@ -1,0 +1,150 @@
+/* Macro world hub (plan 2a-2e, 3a). Runs macroGrid in a dedicated module worker, picks the window (wx, wz, L0), builds the sampler,
+   caches the grid in IndexedDB and feeds the height paths through field.js MF. Main thread only (Vite worker import).
+   macro = { grid, S: sampler, world: S.world + L0, ver }; onMacro(fn) calls fn(macro) after each rebuild.
+   mx = extra grids the chunk material reads: sun shadow and wind exposure (501^2, 1 lit / exposed). */
+import MacroW from './worker.js?worker&inline';
+import { sampler, pickWindow } from './sample.js';
+import { N, HALF, CELL } from './height.js';
+import { MF } from './field.js';
+import { S } from '../state.js';
+
+export const macro = { grid: null, S: null, world: null, ver: 0 };
+export const mx = { shadow: null, expo: null };
+const subs = new Set();
+export const onMacro = fn => (subs.add(fn), () => subs.delete(fn));
+
+const CODE = 1; /* bump when height.js output changes: invalidates cached grids */
+const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+let wk = null;
+let seq = 0;
+const pend = new Map();
+const call = msg =>
+ new Promise((ok, no) => {
+  if (!wk) {
+   wk = new MacroW();
+   wk.onmessage = ({ data }) => {
+    const p = pend.get(data.id);
+    pend.delete(data.id);
+    data.error ? p?.[1](new Error(data.error)) : p?.[0](data);
+   };
+   wk.onerror = e => pend.forEach(p => p[1](new Error(e.message || 'macro worker error')));
+  }
+  const id = ++seq;
+  pend.set(id, [ok, no]);
+  wk.postMessage({ ...msg, id });
+ });
+
+/* IndexedDB cache by hash of the grid inputs (own database: the scene store stays untouched) */
+const idb = () =>
+ new Promise((ok, no) => {
+  const r = indexedDB.open('forest-studio-macro', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('grid');
+  r.onsuccess = () => ok(r.result);
+  r.onerror = () => no(r.error);
+ });
+const gkey = w => [CODE, w.seed, w.mtnH, w.mtnScale, w.erosion].join('|');
+const cget = async k => {
+ try {
+  const d = await idb();
+  return await new Promise(ok => {
+   const q = d.transaction('grid').objectStore('grid').get(k);
+   q.onsuccess = () => ok(q.result || null);
+   q.onerror = () => ok(null);
+  });
+ } catch {
+  return null;
+ }
+};
+const cput = async (k, g) => {
+ try {
+  const d = await idb();
+  const st = d.transaction('grid', 'readwrite').objectStore('grid');
+  st.clear(); /* one world is enough */
+  st.put(g, k);
+ } catch {}
+};
+/* the region lookup closure again (height.js mkRegions) */
+const withAt = g => {
+ const L = g.regions.list;
+ g.regions.at = (gi, gj) => L[clamp(gi, -1, 7) + 1 + (clamp(gj, -1, 7) + 1) * 9];
+ return g;
+};
+
+/* compass degrees for the marches: the sun vector is (sin azim, cos azim) in x, z, the wind slider is the (cos, sin) angle in x, z */
+const sunArgs = () => [(180 - S.sun.azim + 360) % 360, S.sun.elev];
+const windArgs = () => ((Math.atan2(Math.cos((S.wind.dir * Math.PI) / 180), -Math.sin((S.wind.dir * Math.PI) / 180)) * 180) / Math.PI + 360) % 360;
+const bilG = (a, x, z) => {
+ const u = clamp((x + HALF) / CELL, 0, N - 1.001);
+ const v = clamp((z + HALF) / CELL, 0, N - 1.001);
+ const i = u | 0;
+ const j = v | 0;
+ const fx = u - i;
+ const fz = v - j;
+ const c = j * N + i;
+ return (a[c] * (1 - fx) + a[c + 1] * fx) * (1 - fz) + (a[c + N] * (1 - fx) + a[c + N + 1] * fx) * fz;
+};
+const publish = (g, W, wx, wz, L0) => {
+ macro.grid = g;
+ macro.world = { ...W, wx, wz, L0 };
+ macro.S = sampler(g, { wx, wz, L0 });
+ const M = macro.S.M;
+ MF.key = g.hash + '|' + wx + ',' + wz;
+ MF.lyr = { treeline: W.treeline, snowline: W.snowline, cover: W.cover, L0, expo: (x, z) => (mx.expo ? bilG(mx.expo, x + wx, z + wz) : 1) };
+ MF.M = M; /* last: every height path reads M only once the layers are there */
+ macro.ver = ++MF.ver;
+ subs.forEach(f => f(macro));
+};
+const off = () => {
+ if (!MF.M) return;
+ MF.M = MF.lyr = null;
+ macro.ver = ++MF.ver;
+ subs.forEach(f => f(macro));
+};
+
+let busy = 0;
+/* (re)build the world from S.world: grid (cache or worker), window pick, shadow + exposure, then publish. A newer call wins */
+export async function buildWorld(force) {
+ const W = S.world;
+ if (!W.on) return off();
+ const me = ++busy;
+ const k = gkey(W);
+ let g = !force && macro.grid && macro.grid.key === k ? macro.grid : null;
+ if (!g) {
+  const c = !force && (await cget(k));
+  if (me !== busy) return;
+  if (c) {
+   g = withAt(c);
+   await call({ type: 'load', g });
+  } else {
+   g = withAt((await call({ type: 'grid', world: W })).g);
+   cput(k, { ...g, regions: { s: g.regions.s, list: g.regions.list } });
+  }
+  g.key = k;
+ }
+ if (me !== busy) return;
+ const sh = await call({ type: 'shade', sun: sunArgs(), wind: windArgs() });
+ if (me !== busy) return;
+ mx.shadow = sh.shadow;
+ mx.expo = sh.expo;
+ let wx = W.wx;
+ let wz = W.wz;
+ let L0 = null;
+ if (wx == null || wz == null) {
+  const p = pickWindow(g);
+  wx = W.wx = p.wx;
+  wz = W.wz = p.wz;
+  L0 = p.L0;
+ }
+ if (L0 == null) L0 = sampler(g, { wx, wz }).alt(0, 0);
+ publish(g, W, wx, wz, L0);
+}
+
+/* sliders: rebuild 600 ms after the last change. repick: a new grid picks a new window */
+let dbT = 0;
+export const worldChanged = (repick = false) => {
+ if (repick) S.world.wx = S.world.wz = null;
+ clearTimeout(dbT);
+ dbT = setTimeout(() => buildWorld().catch(e => console.error('macro world', e)), 600);
+};
+/* the sun or the wind moved: only the shadow and exposure grids */
+export const reshade = () => (macro.grid && S.world.on ? buildWorld() : undefined);

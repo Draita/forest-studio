@@ -12,7 +12,7 @@ import { contactShadow, fogBlur } from './contact.js';
 import { screenProbes } from './screenprobes.js';
 import { camFx } from './camfx.js';
 import { multiBounceAO, SpecularAO_Lagarde } from './filament.js';
-import { FB0, FTOP, FKK, FOGD, FOGC, FOGH, FOGK, BGF, BGD, BGS } from '../fog.js';
+import { FB0, FTOP, FKK, FOGD, FOGC, FOGH, FOGK, FOGCAP, BGF, BGD, BGS } from '../fog.js';
 import { S } from '../state.js';
 
 /* tuning handles (console: (await import('/src/live/pipe.js')).LQT.giMax.value = ...). volAdd / volSub only act in the volFog fallback (q.froxel false) */
@@ -112,7 +112,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
    const sh = uniform(new THREE.Color()).onRenderUpdate(() => sh.value.copy(SK.horizon).multiplyScalar(SK.k));
    const skyAt = d => mix(sh, sz, d.y.clamp(0, 1).sqrt()).mul(d.y.lessThan(0).select(0.6, 1));
    const Rw = camM.mul(vec4(reflect(vp.normalize(), N), 0)).xyz.normalize();
-   const haze = float(1).sub(exp(FDl.mul(FOGK).mul(FOGH.div(Rw.y.max(1e-3)).min(440)).negate()));
+   const haze = float(1).sub(exp(FDl.mul(FOGK).mul(FOGH.div(Rw.y.max(1e-3)).min(FOGCAP)).negate()));
    const Nw = camM.mul(vec4(N, 0)).xyz.normalize();
    const eSky = skyAt(vec3(0, 1, 0)).mul(Nw.y.mul(0.5).add(0.5)).add(sh.mul(Nw.y.negate().mul(0.5).add(0.5)).mul(0.6)); /* hemisphere sky radiance for this normal, unoccluded */
    const lum = x => dot(x, vec3(0.2126, 0.7152, 0.0722));
@@ -122,7 +122,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const sao = q.ssgi ? SpecularAO_Lagarde(nov, aoV, rough) : float(1);
   const wf = fr.mul(nrm.a.div(0.8)).mul(LQT.ssrK).mul(sao).clamp(0, 1);
   /* the reflected colour is fog-free (the MRT is): fog it over the reflected leg, r.a = the hit's world distance, at the layer's mean density as the sky haze above. Without it trees mirrored in the ice stayed dark speckles where the tracer shows pale haze */
-  const rT = exp(FDl.mul(FOGK).mul(r.a.min(440)).negate());
+  const rT = exp(FDl.mul(FOGK).mul(r.a.min(FOGCAP)).negate());
   c = mix(c, mix(skyRefl, mix(FC, refl, rT), hit), wf);
  }
  let vf = null;

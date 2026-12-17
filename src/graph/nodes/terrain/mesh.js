@@ -12,6 +12,7 @@ import { TiledField } from '../../core/tiles.js';
 import { asFn } from '../../lib/heightField.js';
 import { makeTerrain, decodeSculpt } from '../../lib/terrainH.js';
 import { mkNoise, tpOf, N1 } from '../../lib/terrainStages.js';
+import { MF, blend } from '../../../macro/field.js';
 
 export default defineNode({
  id: 'terrain.mesh',
@@ -31,7 +32,9 @@ export default defineNode({
  run(i) {
   const tp = tpOf(i.height);
   const noise = mkNoise(tp.seed);
-  const H = asFn(i.height);
+  const H0 = asFn(i.height);
+  /* world.on: the final window blend H = M + w (Hdetail - M); the stack below already sits on M' */
+  const H = tp.macro && MF.M ? (x, z) => blend(tp, x, z, (a, b) => H0(a, b)) : H0;
   /* only Hg and tCol are used: they read the grid, never H, so the GT stand-in is never called */
   const t = makeTerrain(tp, { noise, SC: decodeSculpt(''), GT: { dh: () => 0, cut: (x, z, h) => h } });
   /* PlaneGeometry(900, 900, 300, 300).rotateX(-PI/2): x = 3 ix - 450, z = 3 iz - 450, rows along z */

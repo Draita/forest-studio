@@ -11,6 +11,7 @@
  */
 import { createNoise2D } from './noise.js';
 import { mul, sstep, wrapA } from '../../lib/util.js';
+import { MF, flatLake } from '../../macro/field.js';
 
 const N1 = 301;
 const NN = N1 * N1;
@@ -25,7 +26,9 @@ const DD = [1, 1, 1, 1, 1.414, 1.414, 1.414, 1.414];
 /* erosion: heights are normalised (std 8 units, 1 cell = 1 unit) so the same constants work for every hills value; the change is rescaled to a soft 0.15-0.75 m amplitude at the end */
 const cache = new Map();
 export function erodeGrid(T, n) {
- const key = [T.seed, T.hills, T.scale].join();
+ /* world.on: hv includes M' and the macro key joins the cache key; the window's auto-streams are off (buildStreams) */
+ const mac = T.macro && MF.M;
+ const key = mac ? [T.seed, T.hills, T.scale, MF.key].join() : [T.seed, T.hills, T.scale].join();
  if (cache.has(key)) return cache.get(key);
  const k = T.scale;
  const r = createNoise2D(mul(T.seed * 31 + 7));
@@ -37,7 +40,7 @@ export function erodeGrid(T, n) {
    const x = -450 + i * 3;
    const z = -450 + j * 3;
    /* same hills formula as H(), plus a little fixed relief so a flat map still drains */
-   const v = (n(x * k, z * k) * 0.7 + n(x * k * 2.7 + 9, z * k * 2.7) * 0.3) * T.hills + n(x / 14 + 41, z / 14 - 9) * 0.06 + r(x / 45, z / 45) * 0.5 + r(x / 17 + 9, z / 17) * 0.2;
+   const v = (n(x * k, z * k) * 0.7 + n(x * k * 2.7 + 9, z * k * 2.7) * 0.3) * T.hills + n(x / 14 + 41, z / 14 - 9) * 0.06 + r(x / 45, z / 45) * 0.5 + r(x / 17 + 9, z / 17) * 0.2 + (mac ? flatLake(T, x, z, MF.M(x, z)) : 0);
    hv[p] = v;
    m += v;
    m2 += v * v;
@@ -471,6 +474,8 @@ function river(T, H, rnd) {
 /* GT.prep's stream part: springs / river paths traced over H, binned into 8 m cells; null when there is nothing to carve */
 export function buildStreams(T, H) {
  if (!T.stream && !T.river) return null;
+ /* world.on: only a river handed in from the macro rivers (3b, not built yet) would run; no random auto-streams */
+ if (T.macro && MF.M) return null;
  const str = T.stream ? trace(T, H, mul(T.seed * 977 + 13)) : [];
  const cells = new Array(G * G);
  if (T.river) {

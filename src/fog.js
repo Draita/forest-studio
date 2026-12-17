@@ -25,6 +25,7 @@ import { pcam, ctlC, scene, sky } from './view.js';
 import { H, Ht } from './terrainField.js';
 import { ampAt } from './graph/lib/windstate.js';
 import { dirty, V3, terrain, traced, active } from './main.js';
+import { MF } from './macro/field.js';
 
 // ---------- fog / snowfall ----------
 // fog density by height: exp(-k (y - base)) from -4 m to the fog height, the same in the editor and the tracer (vendor/gpt patched to integrate it exactly). FT / FKN / fogW only set the
@@ -39,6 +40,9 @@ const rUni = v => tUni(v).setGroup(renderGroup),
  FTOP = rUni(66),
  FKK = rUni(0.04),
  FOGK = rUni(0.6),
+ /* world.on (10 km macro world): FARK 1 drops the hard 2.4-3.1 km fade to solid fog, so the haze is the optical depth law all the way to 16 km; FOGCAP raises the 440 m caps of the sky and reflection haze */
+ FARK = rUni(0),
+ FOGCAP = rUni(440),
  fogOD = (() => {
   const m = tCP.y.add(tPW.y).mul(0.5),
    hh = tCP.y.sub(tPW.y).abs().mul(0.5).max(0.5),
@@ -53,12 +57,13 @@ const rUni = v => tUni(v).setGroup(renderGroup),
 export const FOGC = rUni(new THREE.Color()),
  FOGD = rUni(0);
 export let fogD0 = 0;
-export { FB0, FTOP, FKK, FOGK }; // height-falloff uniforms for live/volfog.js
+export { FB0, FTOP, FKK, FOGK, FOGCAP };
+export const fogWorld = on => ((FARK.value = on ? 1 : 0), (FOGCAP.value = on ? 16000 : 440)); // height-falloff uniforms for live/volfog.js
 scene.fogNode = tFog(
  FOGC,
  tF(1)
   .sub(tExp(tPV.length().negate().mul(FOGD).mul(fogOD)))
-  .max(tSmooth(2400, 3100, tPV.length()).mul(FOGD.sign()))
+  .max(tSmooth(2400, 3100, tPV.length()).mul(FOGD.sign()).mul(tF(1).sub(FARK)))
 ); // by distance, not view depth, so the haze doesn't shift as the camera turns; the terrain's far edge (450 m) melts fully into the fog
 // the edit-view sky gets the same haze, for the fog a ray crosses up to the slab tops (FOGK = column mean / bottom density) (all of it at and below the horizon), so sky and fogged ground meet without a seam
 export const FOGH = rUni(0),
@@ -75,7 +80,7 @@ scene.backgroundNode = mix(
    FOGD.mul(BGD)
     .mul(FOGK)
     .negate()
-    .mul(FOGH.div(tDir.y.max(1e-3)).min(440))
+    .mul(FOGH.div(tDir.y.max(1e-3)).min(FOGCAP))
   )
  )
 );
@@ -258,7 +263,7 @@ export const allFog = () => [...fogBoxes, ...pockets.children],
  fogShow = b => S.fog.on || fogBoxes.includes(b); // fog off still leaves clear winter air (~1.2 km visibility, no pockets): real air always fades distance
 // forward-scatter glow: the traced sun lights the fog, a mild forward bias (0 -> 0.22) brightens fog looking toward the sun and leaves it flatter away from it
 const fogAn = a => Math.min(0.9, a + 0.22 * (1 - a));
-const fogDens = () => (S.fog.on ? S.fog.density : 3.912 / (AIR * fogK()));
+const fogDens = () => (S.fog.on ? S.fog.density : 3.912 / ((MF.M ? 12000 : AIR) * fogK())); // world.on: clear air carries 12 km, so the far mountains fade instead of vanishing at 1.2 km
 let pockK = '',
  slabK = '';
 // pockets are placed again only when their count or the terrain changed; slider ticks just set the material values (no new shaders)
