@@ -238,3 +238,6 @@ export function windowPts(world, S, tileX0, tileZ0, size, cap = 6000) {
  }
  return { cx, cz, groups, total: Math.min(n, cap) };
 }
+
+// exported for canopy.js (same density rules, no tree lists)
+export { cl, ss, fbm, clump, pickSpecies };

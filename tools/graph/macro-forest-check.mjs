@@ -1,0 +1,154 @@
+// node tools/graph/macro-forest-check.mjs : LRU, slot bookkeeping, culling counts, 150k impostor budget, windowPts -> layers, canopyAt determinism (stub sampler, no GPU)
+import { buildChunk, order, plan, LRU, Slots, Streamer, freezeWindowTrees, isEdited, keyOf, NS, BUDGET, CHUNK, MID, WIN } from '../../src/macro/forestCore.js';
+import { canopyAt } from '../../src/macro/canopy.js';
+import { vn } from '../../src/gen/forest.js';
+
+const fails = [];
+const ok = (c, m) => {
+ if (!c) {
+  fails.push(m);
+  console.error('FAIL ' + m);
+ }
+};
+const W = { seed: 1234, cover: 0.6, treeline: 1800, snowline: 2400, windDir: 0.5 };
+const Sm = {
+ M: (x, z) => 40 * vn(x / 300, z / 300, 3),
+ alt: (x, z) => 450 + 1300 * (0.5 + 0.5 * vn(x / 400, z / 400, 9)),
+ slope: (x, z) => 15 + 15 * vn(x / 90, z / 90, 2),
+ aspect: () => 1.2,
+ flow: () => 0,
+ region: () => ({ density: 0.9, roughness: 0.5, peak: 0, disturbance: 'none' }),
+ water: () => 20,
+ rock: () => 0,
+ avalanche: () => 0
+};
+
+// 1 LRU: evicts the oldest, never a pinned key, get refreshes
+const l = new LRU(3);
+['a', 'b', 'c'].forEach(k => l.set(k, k));
+l.get('a');
+l.set('d', 'd');
+ok(!l.has('b') && l.has('a') && l.size === 3, 'LRU evicts the least recently used');
+l.set('e', 'e', k => k === 'a');
+ok(l.has('a') && l.size === 3, 'LRU keeps pinned');
+
+// 2 Slots: alloc / release coalesce, no overlap
+const sl = new Slots(100),
+ a = sl.alloc(30),
+ b = sl.alloc(30),
+ c = sl.alloc(30);
+ok(a === 0 && b === 30 && c === 60 && sl.alloc(20) === -1 && sl.end === 90, 'Slots first fit');
+sl.release(b, 30);
+ok(sl.alloc(31) === -1 && sl.alloc(30) === 30, 'Slots reuse a freed hole only if it fits');
+sl.release(0, 30);
+sl.release(30, 30);
+sl.release(60, 30);
+ok(sl.f.length === 1 && sl.f[0][1] === 100 && sl.end === 0, 'Slots coalesce back to one block');
+
+// 3 chunk build: window masked, sorted by shape then priority, w exact
+const R0 = buildChunk(W, Sm, 0, 0),
+ R1 = buildChunk(W, Sm, 3, 2);
+ok(R0.n === 0, 'chunk fully inside the window has no impostors');
+ok(R1.n > 1000 && R1.counts.reduce((x, y) => x + y) === R1.n, 'chunk count ' + R1.n);
+let sorted = true;
+for (let s = 0; s < NS; s++) sorted &&= R1.start[s] + R1.counts[s] <= R1.n;
+ok(sorted && R1.data.every(Number.isFinite) && R1.data.every((v, i) => i % 4 !== 3 || (v >= 0 && v === Math.floor(v) && v < 1 << 19)), 'instance data finite, w integer-valued < 2^19');
+const edge = buildChunk(W, Sm, -2, -2); // x0 = -624: part of it is inside |x| < 450
+ok(edge.data.every((v, i) => i % 4 !== 0 || v < -WIN || Math.abs(edge.data[i + 2]) >= WIN), 'nothing inside the window');
+
+// 4 plan + Streamer bookkeeping on real chunks
+const recs = new Map();
+const need = (cx, cz) => {
+ for (const c of order(cx, cz, 0, 1, { has: () => false }, MID + CHUNK)) {
+  const k = keyOf(c.ix, c.iz);
+  if (!recs.has(k)) recs.set(k, buildChunk(W, Sm, c.ix, c.iz));
+ }
+};
+const spots = [[0, -900], [900, 0], [-600, 700]];
+spots.forEach(([x, z]) => need(x, z));
+console.log('chunks built', recs.size);
+// frustum looking along +z with 90 degrees: planes [nx, ny, nz, d] through the camera
+const frustum = (cx, cz) => [[1, 0, 1, -cx - cz], [-1, 0, 1, cx - cz], [0, 1, 1, -cz], [0, -1, 1, -cz], [0, 0, 1, -cz - 5]];
+const cap = 48000,
+ mem = [...Array(NS)].map(() => new Float32Array(cap * 4));
+const sm = new Streamer(cap, { write: (s, o, v) => mem[s].set(v, o * 4), clear: (s, o, n) => mem[s].fill(0, o * 4, (o + n) * 4) });
+const checkSlots = tag => {
+ // every shape: ranges are disjoint, inside capacity, hold the chunk data (first and last instance), and the sum is what plan asked for
+ for (let s = 0; s < NS; s++) {
+  const rs = [...sm.act.values()].filter(a => a.cnt[s]).map(a => [a.off[s], a.cnt[s], a]).sort((p, q) => p[0] - q[0]);
+  for (let i = 0; i < rs.length; i++) {
+   const [o, n, ac] = rs[i];
+   ok(o + n <= cap && (i === 0 || rs[i - 1][0] + rs[i - 1][1] <= o), tag + ' shape ' + s + ' ranges overlap');
+   const st = ac.rec.start[s] * 4;
+   ok(mem[s][o * 4] === ac.rec.data[st] && mem[s][(o + n - 1) * 4 + 2] === ac.rec.data[st + (n - 1) * 4 + 2], tag + ' shape ' + s + ' data at slot');
+  }
+  ok(sm.slots[s].used === rs.reduce((x, r) => x + r[1], 0), tag + ' shape ' + s + ' used == sum of ranges');
+ }
+};
+for (const [x, z] of spots) {
+ const all = plan(recs.values(), { x, z }, null),
+  cul = plan(recs.values(), { x, z }, frustum(x, z)),
+  tot = m => [...m.values()].reduce((q, w) => q + Math.floor(w.rec.n * w.frac), 0);
+ ok(cul.size < all.size && cul.size > 0, `culling at ${x},${z}: ${cul.size} of ${all.size} chunks`);
+ const full = [...recs.values()].reduce((q, r) => (Math.hypot(r.bb[0] - x, r.bb[2] - z) < MID ? q + r.n : q), 0);
+ sm.sync(cul);
+ checkSlots(`(${x},${z})`);
+ ok(sm.total <= BUDGET, `budget at ${x},${z}: ${sm.total} <= ${BUDGET}`);
+ console.log(`spot ${x},${z}: reach ${(full / 1e3) | 0}k trees, in view ${tot(cul)}, drawn ${sm.total}, chunks ${sm.act.size}`);
+ const again = sm.sync(plan(recs.values(), { x, z }, frustum(x, z)));
+ ok(again.written === 0 && again.freed === 0, 'an unchanged chunk set writes nothing');
+}
+ok([...plan(recs.values(), { x: 0, z: -900 }, null).values()].reduce((q, w) => q + Math.floor(w.rec.n * w.frac), 0) <= BUDGET, 'no culling (all round): thinned to the budget');
+// forced over-budget: a tiny budget thins by common steps and stays under
+const small = plan(recs.values(), { x: 0, z: -900 }, null, 20000);
+ok([...small.values()].reduce((q, w) => q + Math.floor(w.rec.n * w.frac), 0) <= 20000, 'plan honours a small budget');
+// beyond 1.5 km a chunk keeps 50 %
+const far = [...plan(recs.values(), { x: 0, z: -900 }, null).values()].find(w => w.frac <= 0.5);
+ok(far, 'mid tier thins beyond 1.5 km');
+// shapes with no room: a small Streamer compacts and keeps every range valid
+const tiny = new Streamer(4000, { write: () => {}, clear: () => {} });
+tiny.sync(plan(recs.values(), { x: 0, z: -900 }, frustum(0, -900)));
+const st2 = tiny.sync(plan(recs.values(), { x: 700, z: -300 }, frustum(700, -300)));
+ok([...tiny.slots].every(q => q.used <= 4000), 'small streamer stays inside capacity (compacted: ' + st2.compacted + ')');
+// leaving: a chunk set that empties frees all slots
+sm.sync(new Map());
+ok(sm.total === 0 && sm.slots.every(q => q.f.length === 1), 'all slots free after an empty plan');
+ok(mem.every(m => m.every(v => v === 0)), 'freed ranges are zeroed (degenerate instances)');
+
+// 5 windowPts -> layers
+const objs = freezeWindowTrees(W, Sm, []);
+const n = objs.reduce((q, o) => q + o[1].pts.length, 0);
+ok(objs.length > 3 && n > 500 && n <= 6000 + 9 * 5, 'window layers ' + objs.length + ', trees ' + n);
+let rowsOk = true;
+for (const [t, p, pos, rot] of objs) {
+ rowsOk &&= t === 'trees' && p.count === p.pts.length && pos.length === 3 && rot === 0 && p.gen?.tile && p.gen.worldHash;
+ for (const r of p.pts) rowsOk &&= r.length === 10 && r.every(Number.isFinite) && (r[6] < 3 || r[6] === 100 || r[6] === 101) && r[2] > 0 && Math.abs(r[0]) <= 150 && Math.abs(r[1]) <= 150;
+}
+ok(rowsOk, 'pts rows valid (10 numbers, shape 0-2 or 100-101, inside the tile)');
+ok(objs.every(o => !isEdited(o)), 'fresh layers read as unedited');
+const user = ['trees', { name: 'mine', preset: 'Ash Large', pts: [[0, 0, 1, 0, 0, 0, 0, 1, 1, 1]], count: 1 }, [0, 0, 0], 0];
+const ed = objs[0];
+ed[1].pts.pop();
+ed[1].count--;
+ok(isEdited(ed), 'removing a tree marks the layer edited');
+const re = freezeWindowTrees({ ...W, seed: 99 }, Sm, [...objs, user]);
+ok(re.includes(ed) && re.includes(user) && re.filter(o => o[1].gen && o !== ed).every(o => o[1].gen.worldHash.startsWith('99|')), 'regeneration keeps edited and user layers, replaces the rest');
+ok(re.filter(o => o[1].gen && o[1].gen.tile === ed[1].gen.tile && o[1].preset === ed[1].preset).length === 1, 'no duplicate of an edited tile + species');
+ok(JSON.stringify(freezeWindowTrees(W, Sm, [])) === JSON.stringify(freezeWindowTrees(W, Sm, [])), 'freeze deterministic');
+
+// 6 canopyAt
+const pts = [[0, 0], [500, -300], [-1200, 800], [2500, 2500], [-4000, 1000]];
+const c1 = pts.map(([x, z]) => canopyAt(x, z, W, Sm)),
+ c2 = pts.map(([x, z]) => canopyAt(x, z, W, Sm));
+ok(JSON.stringify(c1) === JSON.stringify(c2), 'canopyAt deterministic');
+ok(c1.every(c => c.cover >= 0 && c.cover <= 1 && c.tint.length === 3 && c.tint.every(v => v >= 0 && v <= 1)), 'canopyAt ranges');
+const hi = canopyAt(0, 0, { ...W, treeline: 100 }, Sm),
+ lo = canopyAt(0, 0, { ...W, cover: 0 }, Sm);
+ok(hi.cover < c1[0].cover && lo.cover === 0, 'canopyAt follows treeline and cover');
+let dens = 0,
+ cn = 0;
+for (let i = 0; i < 400; i++) (dens += canopyAt(i * 61 - 12000, i * 37, W, Sm).cover), cn++;
+console.log('mean far cover', (dens / cn).toFixed(2));
+
+console.log(fails.length ? fails.length + ' FAILED' : 'macro-forest-check: all ok');
+process.exit(fails.length ? 1 : 0);
