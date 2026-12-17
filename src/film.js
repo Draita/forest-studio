@@ -13,10 +13,10 @@ import { mode, lq, grainC, pt, saveFile } from './main.js';
 /* the art grade shows in Render, in Live, and in the plain editor when 'Show while editing' is on */
 const artOn = () => mode === 'render' || (lq && mode === 'edit') || S.art.inEditor;
 
-// mono keeps ~12% chroma: warm reeds and blue-grey ice still read through a b&w grade
+// mono keeps ~12% chroma: warm reeds and blue-grey ice still read through a b&w grade. With a colour filter (BW below) the b&w is a full channel mix instead, no chroma kept
 const filt = (blur = true) => {
  const a = S.art;
- return `grayscale(${a.mono * 0.88}) sepia(${a.sepia}) url(#fsGrade)${blur && a.soft && mode === 'render' ? ` blur(${a.soft}px)` : ''}`;
+ return `${BW[a.filter] ? 'url(#fsBW)' : `grayscale(${a.mono * 0.88})`} sepia(${a.sepia}) url(#fsGrade)${blur && a.soft && mode === 'render' ? ` blur(${a.soft}px)` : ''}`;
 };
 // contrast + brightness as one tone curve (an SVG table, display units): CSS contrast()/brightness() clipped snow above ~.95 and crushed the darks to 0;
 // here the overflow past a shoulder (.75) / under a toe (.1) is rolled off into [0, 1] (slope 1 at the knee), so whites keep their gradations and blacks their detail.
@@ -33,9 +33,18 @@ fsvg.setAttribute('style', 'position:absolute;width:0;height:0;pointer-events:no
 fsvg.setAttribute('aria-hidden', 'true');
 const cm = (v, o) => `<feColorMatrix in="SourceGraphic" values="${v} 0 0 0 1 0" result="${o}"/>`,
  dm = (i, o) => `<feDisplacementMap in="${i}" in2="m" xChannelSelector="R" yChannelSelector="G" result="${o}"/>`;
-fsvg.innerHTML = `<filter id="fsGrade" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncR type="table"/><feFuncG type="table"/><feFuncB type="table"/></feComponentTransfer></filter>
+fsvg.innerHTML = `<filter id="fsBW" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0"/></filter><filter id="fsGrade" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncR type="table"/><feFuncG type="table"/><feFuncB type="table"/></feComponentTransfer></filter>
 <filter id="fsCA" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feImage href="${caMap.toDataURL()}" preserveAspectRatio="none" result="m"/>${cm('1 0 0 0 0 0 0 0 0 0 0 0 0 0 0', 'cr')}${cm('0 0 0 0 0 0 1 0 0 0 0 0 0 0 0', 'cg')}${cm('0 0 0 0 0 0 0 0 0 0 0 0 1 0 0', 'cb')}${dm('cr', 'r')}${dm('cb', 'b')}
 <feComposite in="r" in2="cg" operator="arithmetic" k2="1" k3="1" result="rg"/><feComposite in="b" in2="cb" operator="over" result="b2"/><feComposite in="rg" in2="b2" operator="arithmetic" k2="1" k3="1"/></filter>`; /* b over the unshifted cb: blue sampled outward past the edge was transparent, a yellow/purple edge strip */
+// b&w through a lens filter: grey = r·wr + g·wg + b·wb (a red filter darkens blue sky and lifts warm tones; green lifts foliage). The matrix blends identity -> that grey by mono
+export const BW = { yellow: [0.3, 0.6, 0.1], orange: [0.45, 0.47, 0.08], red: [0.7, 0.3, 0], green: [0.15, 0.75, 0.1] };
+const bwMix = a => {
+ const w = BW[a.filter];
+ if (!w) return;
+ const m = a.mono,
+  v = [0, 1, 2].flatMap(i => [...[0, 1, 2].map(j => (1 - m) * (i === j) + m * w[j]), 0, 0]);
+ fsvg.querySelector('#fsBW feColorMatrix').setAttribute('values', [...v, 0, 0, 0, 1, 0].join(' '));
+};
 const gradeCurve = a => {
  const c = a.contrast,
   b = a.bright,
@@ -95,6 +104,7 @@ export function applyArt() {
  const a = S.art,
   on = artOn();
  gradeCurve(a);
+ bwMix(a);
  $('frame').classList.toggle('art', on);
  canvas.style.filter = on ? filt() + (a.ca ? ' url(#fsCA)' : '') : '';
  const k = (a.ca ?? 0) * 1e-3 * (canvas.clientWidth || 1000);

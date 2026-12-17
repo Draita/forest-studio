@@ -93,7 +93,7 @@ import { ecam, pcam, ctlE, ctlC, renderer, scene, objs, tcam, sky, sun, canvas, 
 import { setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, Hg, Ht } from './terrainField.js';
 import { waterMat, waterPT, buildShore, skirtMat, lkH, startLake, lakeAt, lakeEnd } from './water.js';
 import { buildSnow, applyFog, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, AIR, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, snowMesh } from './fog.js';
-import { vigA, VIG, setDenoise, applyArt, compose, grainTick } from './film.js';
+import { vigA, VIG, setDenoise, applyArt, compose, grainTick, BW } from './film.js';
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
 import { PM, propMesh, clothMat } from './gen/propmats.js';
 import { buildStreets } from './gen/streets.js';
@@ -1485,11 +1485,20 @@ const builders = {
   const r = mul(p.seed * 77 + 1);
   let cx = 0,
    cz = 0;
+  /* pattern: 'ring' = evenly round an ellipse of width x depth (a stone circle), 'line' = evenly along the width (a breakwater); default = clumps */
+  const lay = (u, w) => {
+   const v = new THREE.Vector3(u, 0, w).applyMatrix4(o.matrixWorld);
+   return [v.x, v.z, p.scale];
+  };
   const pts = p.pts
-   ? p.pts.map(([x, z]) => {
-      const v = new THREE.Vector3(x, 0, z).applyMatrix4(o.matrixWorld);
-      return [v.x, v.z, p.scale];
+   ? p.pts.map(([x, z]) => lay(x, z))
+   : p.pattern === 'ring'
+   ? [...Array(p.count)].map((_, i) => {
+      const a = ((i + (r() - 0.5) * 0.3) / p.count) * 6.283;
+      return lay(Math.cos(a) * p.width * 0.5 + (r() - 0.5) * 0.3, Math.sin(a) * p.depth * 0.5 + (r() - 0.5) * 0.3);
      })
+   : p.pattern === 'line'
+   ? [...Array(p.count)].map((_, i) => lay(((i + 0.5) / p.count - 0.5) * p.width + (r() - 0.5) * 0.4, (r() - 0.5) * p.depth))
    : [...Array(p.count)].map(() => {
       if (r() > 0.7) {
        cx = (r() - 0.5) * p.width;
@@ -3921,6 +3930,7 @@ export function objPanel() {
   },
   scatter: () => {
    objGui.add(p, 'type', ['dry grass', 'reeds', 'branches', 'rocks']).name('Type');
+   objGui.add(Object.assign(p, { pattern: p.pattern ?? 'clumps' }), 'pattern', ['clumps', 'ring', 'line']).name('Pattern');
    area(2000, 200, 200);
    objGui.add(p, 'scale', ...OLIM.scatter.scale, 0.01).name('Size');
    objGui.add(p, 'seed', 1, 999, 1).name('Variation (seed)');
@@ -4216,6 +4226,7 @@ export const dup = o => {
   });
  a.add(S.art, 'inEditor').name('Show while editing');
  a.add(S.art, 'mono', 0, 1, 0.01).name('Black & white');
+ a.add(S.art, 'filter', ['none', ...Object.keys(BW)]).name('B&W lens filter');
  a.add(S.art, 'sepia', ...LIM.art.sepia, 0.01).name('Warmth');
  a.add(S.art, 'contrast', ...LIM.art.contrast, 0.01).name('Contrast');
  a.add(S.art, 'bright', ...LIM.art.bright, 0.01).name('Brightness');
