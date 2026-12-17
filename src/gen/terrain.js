@@ -14,7 +14,7 @@ const DX = [1, -1, 0, 0, 1, 1, -1, -1], DZ = [0, 0, 1, -1, 1, -1, 1, -1], DD = [
 // ---------- erosion ----------
 // Heights are normalised (std 8 units, 1 cell = 1 unit) so the same constants work for every hills value; the resulting change is rescaled to a soft 0.15-0.75 m amplitude at the end.
 function erode(T, n) {
- const mac = T.macro && MF.M, key = mac ? [T.seed, T.hills, T.scale, MF.key].join() : [T.seed, T.hills, T.scale].join(); if (EC.key === key) return EC.f; /* world.on: hv includes M' (same as graph/lib/erode.js) */
+ const mac = T.macro && MF.M, key = mac ? [T.seed, T.hills, T.scale, MF.key, T.lake ? [T.lakeX, T.lakeZ, T.lakeR] : 0].join() : [T.seed, T.hills, T.scale].join(); if (EC.key === key) return EC.f; /* world.on: hv includes M' (same as graph/lib/erode.js) */
  const k = T.scale, r = createNoise2D(mul(T.seed * 31 + 7)), hv = new Float32Array(NN); let m = 0, m2 = 0;
  for (let j = 0, p = 0; j < N1; j++) for (let i = 0; i < N1; i++, p++) { const x = -450 + i * 3, z = -450 + j * 3, v = (n(x * k, z * k) * .7 + n(x * k * 2.7 + 9, z * k * 2.7) * .3) * T.hills + n(x / 14 + 41, z / 14 - 9) * .06 + r(x / 45, z / 45) * .5 + r(x / 17 + 9, z / 17) * .2 + (mac ? flatLake(T, x, z, MF.M(x, z)) : 0); hv[p] = v; m += v; m2 += v * v; } // same hills formula as H(), plus a little fixed relief so a flat map still drains
  m /= NN; const sc = 8 / Math.max(Math.sqrt(m2 / NN - m * m), .05); for (let p = 0; p < NN; p++) hv[p] = (hv[p] - m) * sc;

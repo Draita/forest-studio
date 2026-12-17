@@ -28,7 +28,7 @@ const cache = new Map();
 export function erodeGrid(T, n) {
  /* world.on: hv includes M' and the macro key joins the cache key; the window's auto-streams are off (buildStreams) */
  const mac = T.macro && MF.M;
- const key = mac ? [T.seed, T.hills, T.scale, MF.key].join() : [T.seed, T.hills, T.scale].join();
+ const key = mac ? [T.seed, T.hills, T.scale, MF.key, T.lake ? [T.lakeX, T.lakeZ, T.lakeR] : 0].join() : [T.seed, T.hills, T.scale].join();
  if (cache.has(key)) return cache.get(key);
  const k = T.scale;
  const r = createNoise2D(mul(T.seed * 31 + 7));

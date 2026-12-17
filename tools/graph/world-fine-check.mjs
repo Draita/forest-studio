@@ -5,7 +5,7 @@
  *   - extra stress settings x SEEDS: every landform, the round lake, streams, a river (also into the lake, also a drawn course), sculpt offsets and painted water / ice
  * compared by content hash: heights (grid + mesh positions), vertex tints, erosion, river centre line, water masks, lake plane, fog, snow, sky and sun.
  * Painted lakes: the legacy host's lakeH is the ORIGINAL water.js lkPrep, read from the source text of src/water.js and run here (it needs three.js to load).
- *   node tools/graph/world-fine-check.mjs [--seeds=4]   (the stress cases use --seeds, default 3; presets always 20)
+ *   node tools/graph/world-fine-check.mjs [--seeds=4] [--macro-only]   (the stress cases use --seeds, default 3; presets always 20)
  * Second pass (world.on): the same comparison with a synthetic macro height M' set in src/macro/field.js MF (final window blend, M' under the stack, erosion hv with M'),
  * so both height paths (makeTerrain + GT, and the terrain.noise ... terrain.mesh stack with macro: true) are proven to agree. The macro fields are reset after it.
  * Exit 1 on any difference. Called by tools/graph-check.mjs.
@@ -138,7 +138,7 @@ const t0 = Date.now();
 const MACRO_CASES = new Set(['shape ridge', 'shape valley', 'lake', 'lake + valley', 'sculpt', 'streams', 'river', 'drawn river']);
 const synM = (x, z) => 90 * Math.sin(x / 650 + 1) + 60 * Math.cos(z / 480) + 0.02 * x + 8 * Math.sin((x + z) / 37);
 
-for (const pass of [0, 1]) {
+for (const pass of argv.includes('--macro-only') ? [1] : [0, 1]) {
  if (pass) {
   MF.M = synM;
   MF.key = 'syn1';
