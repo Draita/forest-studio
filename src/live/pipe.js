@@ -15,7 +15,7 @@ import { multiBounceAO, SpecularAO_Lagarde } from './filament.js';
 import { FB0, FTOP, FKK, FOGD, FOGC, FOGH, FOGK, FOGCAP, BGF, BGD, BGS } from '../fog.js';
 import { S } from '../state.js';
 
-/* tuning handles (console: (await import('/src/live/pipe.js')).LQT.giMax.value = ...). volAdd / volSub only act in the volFog fallback (q.froxel false) */
+/* tuning handles (console: (await import('/src/live/pipe.js')).LQT.giMax.value = ...). volAdd only acts in the volFog fallback (q.froxel false) */
 export const LQE = { env: 0 }; /* env light scale while the probe GI runs: 0, the probes carry the sky light (sky radiance on misses); the specular sky reflection comes back in the SSR blend, weighted by the probe sky visibility */
 /* per-pixel temporal noise threshold: alphaTestNode of the cards in Live, so TRAA resolves soft edges like the tracer's stochastic alpha (three r187 has no alphaHash on node materials) */
 const LQN = fract(float(52.9829189).mul(fract(screenCoordinate.x.mul(0.06711056).add(screenCoordinate.y.mul(0.00583715)))).add(float(frameId.mod(4096)).mul(0.6180339887)));
@@ -25,7 +25,7 @@ export const LQD = { near: uniform(15), far: uniform(60), c: uniform(0.25) }; /*
 const lqS = smoothstep(LQD.near, LQD.far, positionView.z.negate());
 export const LQA = mix(float(0.5), LQD.c, lqS).add(LQN.sub(0.5).mul(mix(LQB, 1, lqS))); /* far off, mip-averaged needle alpha (~.1-.3) failed every threshold near .5 and far spruce read as bare stems: a 0-1 spread keeps each pixel with odds = coverage, as the tracer's stochastic alpha does (near cards keep the tight spread) */ /* interleaved gradient noise (Jimenez 2014) + golden-ratio step per frame: each pixel's threshold sequence is equidistributed, so TRAA's history converges in a few frames (white per-frame noise never did: the needles crawled on a still camera) */
 export const LQTA = { sub: true, maxV: 128 }; /* TRAA build settings (read when a pipeline is built): sub, three's subpixel correction (raises the current-frame weight by up to .25 under sub-pixel motion); maxV, pixels of motion at which history is dropped */
-export const LQT = { fbr: uniform(0.01), volAdd: uniform(0.2), volSub: uniform(0.3), giMax: uniform(4), giK: uniform(1), bloomT: uniform(3), bloomK: uniform(0.04), bloomKnee: uniform(1.5), sharp: uniform(0.1), fogAmb: uniform(1), ssrK: uniform(1), fxK: uniform(1) };
+export const LQT = { fbr: uniform(0.01), volAdd: uniform(0.2), giMax: uniform(4), giK: uniform(1), bloomT: uniform(3), bloomK: uniform(0.04), bloomKnee: uniform(1.5), sharp: uniform(0.1), fogAmb: uniform(1), ssrK: uniform(1), fxK: uniform(1) };
 
 export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, gi = null, giReady = () => false, sky: SK = null }) {
  const rp = new THREE.RenderPipeline(renderer);
@@ -137,8 +137,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   c = mix(mix(fogged, FC, float(1).sub(te).mul(sky.oneMinus())), c, sky.mul(skF.oneMinus()));
  } else if (q.vol) {
   vf = volFog({ scene, camera: cam, sun, depthNode: depth.sample(screenUV) });
-  const haze = T.oneMinus().mul(sky.oneMinus());
-  c = c.sub(FOGC.mul(haze).mul(LQT.volSub)).add(vf.node.rgb.mul(LQT.volAdd)); /* fallback: the editor haze is on, the volume replaces part of it and adds the sun shafts */
+  c = mix(FC, c, T).add(vf.node.rgb.mul(LQT.volAdd)); /* fallback: Live's own haze law and colour (main.js lqFog drops the editor haze) plus the sun shafts */
  }
  let n = vec4(c, col.a);
  if (q.dof && isCam) {

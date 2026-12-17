@@ -120,7 +120,7 @@ export function impostor(parts) {
   return (I = { geo, mat, bill, ym: y0 + h / 2, r, h, tex: [rts[0].texture, rts[1].texture], dim: [cw * IMPN, ch], free: () => (rts.forEach(t => t.dispose()), mat.dispose(), geo.dispose()) });
  };
  CACHE.set(key, { get });
- parts[0][0].addEventListener('dispose', () => (CACHE.delete(key), I?.keep || I?.free())); // keep: macro/forest.js owns the atlas once it has dropped the grown geometry
+ parts[0][0].addEventListener('dispose', () => (CACHE.delete(key), I?.free()));
  return CACHE.get(key);
 }
 // the level-3 InstancedMesh's own geometry: the shape's quad plus a per-instance view index

@@ -2630,7 +2630,8 @@ const lqGi = () => (giObj ??= ddgi({ renderer, scene, sun, sky: LQSKY, ground: H
   })),
  fogOn = scene.fogNode,
  lqFog = () => {
-  const w = lqWas && S.render.lq.froxel !== false && QK.q.froxel !== false ? null : fogOn;
+  const q = { ...S.render.lq, ...QK.q },
+   w = lqWas && (q.froxel !== false || q.vol) ? null : fogOn; /* the pipe fogs the frame itself (froxel, or the volume fallback with Live's haze law) */
   if (scene.fogNode === w) return;
   scene.fogNode = w;
   scene.traverse(o => o.material && [o.material].flat().forEach(m => (m.needsUpdate = true)));

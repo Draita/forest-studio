@@ -1,29 +1,24 @@
-// Macro forest (plan 4b-4c): mid-tier impostors outside the window, streamed per 312 m chunk from workers, one instanced draw per tree shape.
-// Pure logic lives in forestCore.js (tested by tools/graph/macro-forest-check.mjs); this file is the three.js, worker and shape-growing side.
-// Main-thread work per frame is capped at BUDGET_MS: result intake, one shape-growing / bake step, then the culling plan (a diff against the active set).
+// Macro forest (plan 4b-4c): mid-tier impostors outside the window, streamed per 312 m chunk from workers, one instanced draw per tree shape, drawn as shader silhouettes.
+// Pure logic lives in forestCore.js (tested by tools/graph/macro-forest-check.mjs); this file is the three.js and worker side.
+// Main-thread work per frame is capped at BUDGET_MS: result intake, then the culling plan (a diff against the active set).
 import * as THREE from 'three/webgpu';
-import { attribute, vec3, vec4, cameraPosition, cameraViewMatrix, positionLocal, sin, cos, atan } from 'three/tsl';
+import { attribute, uv, vec2, vec3, vec4, float, fract, sin, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal } from 'three/tsl';
 import FW from './forestWorker.js?worker&inline';
 import { macro, onMacro } from './world.js';
 import { S as AS } from '../state.js';
-import { impostor, impMat, IMPN } from '../gen/impostor.js';
-import { REAL, treeGeo, needleTex, frostTex } from '../gen/trees.js';
-import { twigTex } from '../gen/barktex.js';
-import { groupShape, treeNeed } from '../graph/sinks/groupGeo.js';
-import { kindOf } from '../graph/lib/treeGroups.js';
+import { REAL } from '../gen/trees.js';
 import { SP, SPECIES } from '../gen/forest.js';
 import { plain } from './height.js';
 import { NS, keyOf, order, plan, LRU, Streamer, freezeWindowTrees as freeze } from './forestCore.js';
 
 const CAP = 48000, // instances per shape buffer (16 B each)
- BUDGET_MS = 4,
- TAU = Math.PI * 2;
+ BUDGET_MS = 4;
 const worldOf = () => ({ ...macro.world, windDir: ((AS.wind?.dir ?? 0) * Math.PI) / 180 });
 // the GUI's "Generate world": objs in, objs out (unedited frozen layers replaced, everything else kept). The app applies the list.
 export const freezeWindowTrees = (objs = [], cap = 6000) => freeze(worldOf(), macro.S, objs, cap);
 
 const bufs = [...Array(NS)].map(() => new Float32Array(CAP * 4)),
- shapes = [...Array(NS)].map(() => ({ st: 'new' })), // st: new -> growing -> baking -> ready | bad
+ shapes = [], // shape s's mesh, made when its first instances arrive
  dirty = new Set(),
  lru = new LRU(512),
  ST = { gen: 0, scene: null, R: null, workers: [], inflight: new Map(), q: [], qAt: -1e9, done: [], ms: 0, last: { x: 1e9, z: 1e9 }, snags: 0 };
@@ -32,92 +27,66 @@ const sm = new Streamer(CAP, {
  clear: (s, o, n) => (bufs[s].fill(0, o * 4, (o + n) * 4), dirty.add(s))
 });
 
-// ---- shapes: shape s = species * 3 + 0..2, 15 / 16 snags. Same preset, seed and params as the window layers (freezeWindowTrees), so a cached grown shape is reused.
-const pOf = (sp, seed) => ({ preset: SP[SPECIES[sp]].preset, count: 1, width: 0, depth: 0, seed, scale: 1, vary: 0.25, lean: 5, twigs: 1.3, branches: 1, snow: SPECIES[sp] === 'spruce' ? 0.6 : 0.5, well: 0.6, bark: '#4b4640', leaves: SPECIES[sp] === 'spruce', leaf: '#56604a' });
-const seedOf = sp => 1 + ((macro.world.seed * 7 + sp * 131) % 9000);
-const host = { needleTex, frostTex, twigTex };
-function shapeParts(s) {
- let g, hn;
- if (s < 15) {
-  const sp = (s / 3) | 0,
-   p = pOf(sp, seedOf(sp)),
-   sd = p.seed + (s % 3) * 17;
-  if (kindOf(p)) {
-   const w = treeNeed(p, sd, 0);
-   if (w) return (shapes[s].st = 'growing'), w.then(() => (shapes[s].st = 'new'), () => (shapes[s].st = 'bad')), null;
-  }
-  g = (kindOf(p) && groupShape(p, sd, 0, null, host)) || treeGeo(p.preset, sd, p.twigs, p.snow, null, 0, 0, undefined, 1);
-  hn = REAL[p.preset] ?? 12;
+// ---- far trees: one camera-facing quad per instance, the silhouette is drawn in the fragment shader (no bakes, no grown shapes).
+// shape s = species * 3 + 0..2, 15 / 16 snags. Quad height = scale x the species' real height, width 0.6 x height.
+const HT = s => REAL[SP[SPECIES[s < 15 ? (s / 3) | 0 : s - 15]].preset] ?? 12;
+const nz = x => fract(sin(x.mul(12.9898)).mul(43758.5453));
+const FIG = [[0.045, 0.065, 0.05], [0.13, 0.115, 0.1], [0.3, 0.27, 0.23], [0.12, 0.1, 0.09]]; // spruce, broadleaf, birch, snag (dark, as the window trees)
+// kind: 0 conifer, 1 broadleaf, 2 birch, 3 snag. Returns the material: the mask is the alphaTest, the colour comes from the silhouette
+function makeMat(kind) {
+ const w = attribute('inst', 'vec4').w,
+  r = nz(w.mod(512)), // per-instance seed from the yaw bits
+  r2 = nz(w.div(512).floor()),
+  x = uv().x.sub(0.5),
+  v = uv().y,
+  ax = x.abs(),
+  rag = nz(v.mul(22).floor().add(r.mul(50))).sub(0.5);
+ let m,
+  snow = float(0);
+ if (kind === 0) {
+  const hw = float(0.42).mul(float(1).sub(v)).mul(rag.mul(0.5).add(1));
+  m = ax.lessThan(hw).and(v.greaterThan(0.04)).or(ax.lessThan(0.012).and(v.lessThan(0.1)));
+  snow = smoothstep(0.4, 0.9, v).mul(float(1).sub(smoothstep(0, 0.1, hw.sub(ax)))).mul(0.7);
+ } else if (kind === 3) {
+  m = ax.lessThan(float(0.02).mul(float(1).sub(v.mul(0.5)))).and(v.lessThan(float(0.8).add(r.mul(0.15))));
  } else {
-  const sp = s === 15 ? 0 : 1,
-   p = pOf(sp, seedOf(sp)); // snags: bare, snapped top (legacy treeGeo, twigs < 0), 0 / 1 as the window's 100 / 101
-  g = treeGeo(p.preset, p.seed + (3 + s - 15) * 17, -1.3, p.snow, null, 0, 0, undefined, 1);
-  hn = 0;
+  const R = kind === 1 ? vec2(0.46, 0.3) : vec2(0.28, 0.33),
+   e = vec2(x, v.sub(kind === 1 ? 0.68 : 0.66)).div(R),
+   edge = e.length().mul(rag.mul(0.25).add(1));
+  m = edge.lessThan(1).or(ax.lessThan(0.014).and(v.lessThan(0.45)));
  }
- if (!g?.b) return (shapes[s].st = 'bad'), null;
- g.b.boundingBox ?? g.b.computeBoundingBox();
- const bark = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }),
-  fol = f => new THREE.MeshStandardMaterial({ map: g.map, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.85, vertexColors: !!f.attributes.color }),
-  f = g.t || g.l,
-  parts = [[g.b, bark], f?.attributes.position.count && [f, fol(f)], g.s?.attributes.position.count && [g.s, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 })]].filter(Boolean);
- shapes[s].HN = hn ? hn / g.b.boundingBox.max.y : 1;
- return parts;
+ const c = vec3(...FIG[kind]).mul(r.mul(0.5).add(0.75)).mul(vec3(r2.mul(0.2).add(0.9), 1, float(1.1).sub(r2.mul(0.2)))),
+  mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
+ mat.colorNode = mix(c, vec3(0.8, 0.84, 0.9), snow);
+ mat.opacityNode = m.select(1, 0);
+ mat.alphaTest = 0.5; /* three r187 node materials ignore alphaHash */
+ mat.normalNode = cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz; /* fixed up-facing normal: sun and sky from above */
+ return mat;
 }
-// the shape's instanced draw: yaw and scale come from inst.w, the view index (1 of IMPN) from the camera direction, here in the shader (impostor.js bill() does the same on the CPU)
-function makeMesh(s, I) {
+const quad = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0),
+ mats = [0, 1, 2, 3].map(makeMat);
+function makeMesh(s) {
  const inst = attribute('inst', 'vec4'),
   w = inst.w,
-  yaw = w.mod(512).mul(TAU / 512),
-  sc = w.div(512).floor().div(600).mul(shapes[s].HN),
+  k = w.div(512).floor().div(600).mul(HT(s)), // height in m
   d = cameraPosition.sub(inst.xyz),
-  step = TAU / IMPN,
-  k = atan(d.x, d.z).sub(yaw).div(step).add(0.5).floor().mod(IMPN),
-  th = yaw.add(k.mul(step)),
-  Z = cameraViewMatrix.mul(vec4(sin(th), 0, cos(th), 0)).xyz.normalize(),
-  mat = impMat(I.tex[0], I.tex[1], I.dim[0], I.dim[1], k, Z);
- mat.positionNode = vec3(positionLocal.x.mul(cos(th)), positionLocal.y, positionLocal.x.mul(sin(th)).negate()).mul(sc).add(inst.xyz);
- mat.name = 'macroImpostor';
- mat.alphaHash = false; /* three r187 node materials have no alphaHash: without a cut the quads draw opaque */
- mat.alphaTest = 0.5;
+  right = vec3(d.z, 0, d.x.negate()).normalize(),
+  lean = nz(w.div(512).floor()).sub(0.5).mul(0.16).mul(positionLocal.y), // the top leans up to 8 % of the height
+  mat = mats[s > 14 ? 3 : { 0: 0, 3: 2 }[(s / 3) | 0] ?? 1].clone();
+ mat.positionNode = inst.xyz.add(right.mul(positionLocal.x.mul(0.6).add(lean).mul(k))).add(vec3(0, positionLocal.y.mul(k), 0));
+ mat.name = 'macroTrees';
  const g = new THREE.InstancedBufferGeometry(),
   a = new THREE.InstancedBufferAttribute(bufs[s], 4).setUsage(THREE.DynamicDrawUsage);
- for (const n of ['position', 'uv', 'normal']) g.setAttribute(n, I.geo.attributes[n]);
- g.setIndex(I.geo.index);
+ for (const n of ['position', 'uv', 'normal']) g.setAttribute(n, quad.attributes[n]);
+ g.setIndex(quad.index);
  g.setAttribute('inst', a);
- g.instanceCount = sm.slots[s].end;
+ g.instanceCount = 0;
  const m = new THREE.Mesh(g, mat);
  m.frustumCulled = false; // culling is per chunk, on the CPU
- m.userData.noTrace = true; // raster only: the path tracer never sees macro impostors
+ m.userData.noTrace = true; // raster only: the path tracer never sees macro trees
  m.name = 'macro-trees-' + s;
  ST.scene.add(m);
- return (shapes[s].mesh = m);
-}
-// one growing / baking step per frame: the most used shape that is not ready yet. Bake through impostor.js's budget, then drop the grown geometry (the atlas stays: I.keep).
-function shapeStep() {
- if (shapes.some(h => h.st === 'growing' || h.st === 'baking')) return;
- const use = new Float64Array(NS);
- for (const r of lru.values()) for (let s = 0; s < NS; s++) use[s] += r.counts[s];
- const s = [...use.keys()].filter(s => use[s] && shapes[s].st === 'new').sort((a, b) => use[b] - use[a])[0];
- if (s === undefined) return;
- const parts = shapeParts(s);
- if (!parts) return;
- shapes[s].parts = parts;
- shapes[s].imp = impostor(parts);
- shapes[s].st = 'baking';
-}
-function bakeStep() {
- if (ST.tracing) return; /* a mesh made now would join the scene the tracer is reading */
- shapes.forEach((h, s) => {
-  if (h.st !== 'baking') return;
-  const I = h.imp.get(ST.R);
-  if (!I) return;
-  I.keep = true;
-  h.parts.forEach(([g, m]) => (g.dispose(), m.dispose()));
-  h.parts = h.imp = null;
-  makeMesh(s, I);
-  h.st = 'ready';
-  dirty.add(s);
- });
+ return (shapes[s] = m);
 }
 
 // ---- streaming
@@ -180,28 +149,16 @@ export const macroForest = {
    w.busy = true;
    w.postMessage({ ix: c.ix, iz: c.iz, gen: ST.gen });
   }
-  // 3 shapes
-  /* a step that took over 30 ms is paid back with skipped frames */
-  if (ST.skip > 0) ST.skip--;
-  else if (performance.now() - t0 < BUDGET_MS) {
-   const t1 = performance.now();
-   shapeStep();
-   bakeStep();
-   const d = performance.now() - t1;
-   if (d > 30) ST.skip = Math.min(30, Math.ceil(d / 16));
-  }
-  busy ||= ST.inflight.size > 0 || ST.q.length > 0 || shapes.some(h => h.st === 'growing' || h.st === 'baking');
   // 4 culling plan -> slot diff -> GPU
   camera.updateMatrixWorld();
   fr.setFromProjectionMatrix(pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), ST.R.coordinateSystem);
   const sy = sm.sync(plan(lru.values(), cp, fr.planes.map(p => [p.normal.x, p.normal.y, p.normal.z, p.constant])));
   busy ||= sy.written + sy.freed > 0 || sy.compacted;
   for (const s of dirty) {
-   const h = shapes[s];
-   if (!h.mesh) continue;
-   h.mesh.geometry.attributes.inst.needsUpdate = true;
-   h.mesh.geometry.instanceCount = sm.slots[s].end;
-   h.mesh.visible = !ST.tracing && sm.slots[s].end > 0;
+   const h = shapes[s] ?? makeMesh(s);
+   h.geometry.attributes.inst.needsUpdate = true;
+   h.geometry.instanceCount = sm.slots[s].end;
+   h.visible = !ST.tracing && sm.slots[s].end > 0;
   }
   dirty.clear();
   this.ms = performance.now() - t0;
@@ -210,6 +167,6 @@ export const macroForest = {
  /* the path tracer walks the scene: impostors stay out of its BVH (hidden while it builds) */
  trace(on) {
   ST.tracing = on;
-  shapes.forEach((h, s) => h.mesh && (h.mesh.visible = !on && sm.slots[s].end > 0));
+  shapes.forEach((h, s) => (h.visible = !on && sm.slots[s].end > 0));
  }
 };

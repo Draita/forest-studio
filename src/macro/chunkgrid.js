@@ -18,12 +18,13 @@ const H2 = (NC + 2) * (NC + 2), hbuf = new Float32Array(H2);
 /* M(x, z) height fn; Y = MF.lyr (layer inputs: treeline, snowline, cover, L0, expo(x, z)); out = { pos, nor, col, uv } typed arrays of NV vertices.
    Returns [minY, maxY] of the grid (skirt excluded). */
 export function buildChunk(M, Y, x0, z0, size, out) {
-  const c = size / (NC - 1), { pos, nor, col, uv } = out;
+  /* normals: central differences of M with the same step in every chunk, so neighbours (and LODs) agree on the shared edge */
+  const c = size / (NC - 1), e = Math.min(c, 8), { pos, nor, col, uv } = out;
   let mn = 1e9, mx = -1e9;
   for (let j = 0; j < NC + 2; j++) for (let i = 0; i < NC + 2; i++) hbuf[j * (NC + 2) + i] = M(x0 + (i - 1) * c, z0 + (j - 1) * c);
   const h = (i, j) => hbuf[(j + 1) * (NC + 2) + i + 1];
   for (let j = 0; j < NC; j++) for (let i = 0; i < NC; i++) {
-    const p = j * NC + i, x = x0 + i * c, z = z0 + j * c, y = h(i, j), gx = (h(i + 1, j) - h(i - 1, j)) / (2 * c), gz = (h(i, j + 1) - h(i, j - 1)) / (2 * c), l = Math.hypot(gx, 1, gz);
+    const p = j * NC + i, x = x0 + i * c, z = z0 + j * c, y = h(i, j), gx = (M(x + e, z) - M(x - e, z)) / (2 * e), gz = (M(x, z + e) - M(x, z - e)) / (2 * e), l = Math.hypot(gx, 1, gz);
     pos[p * 3] = x; pos[p * 3 + 1] = y; pos[p * 3 + 2] = z;
     nor[p * 3] = -gx / l; nor[p * 3 + 1] = 1 / l; nor[p * 3 + 2] = -gz / l;
     const q = layerCol(y + Y.L0, Math.hypot(gx, gz), Y.expo(x, z), layerN(x, z), Y);
