@@ -135,7 +135,8 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const tK = uniform(1).onRenderUpdate(() => (tK.value = S.fog.on ? FXT.tf : FXT.air)); /* fog off (clear air, fog.js AIR): past the grid the height-limited law left ridges above the thin air layer dark at the horizon, where the tracer fades them out; FXT.air x on the tail only matches it (calibrated on Forest Path; nearer hills inside the grid keep the grid's fog) */
   const te = exp(len.sub(FAR).max(0).negate().mul(FDl).mul(od).mul(tK)); /* the grid ends at FAR: past it the old law carries on, so far hills melt into the haze as in the editor */
   const skF = uniform(1).onRenderUpdate(() => (skF.value = FXT.sky)); /* sky pixels go through the froxel fog too: the tracer's view rays cross the fog layer on the way to the sky, so the sky above the haze dims toward the fog's own light (FXT.sky 0 = the old unfogged sky) */
-  c = mix(mix(fogged, FC, float(1).sub(te).mul(sky.oneMinus())), c, sky.mul(skF.oneMinus()));
+  /* past the grid, fade to the grid's own fog radiance on this ray, not FC: FC came out brighter than the froxel fog around it, so snowy far hills (.5-2.5 km) showed as white bars on the horizon */
+  c = mix(mix(fogged, fx.farFog(FC), float(1).sub(te).mul(sky.oneMinus())), c, sky.mul(skF.oneMinus()));
  } else if (q.vol) {
   vf = volFog({ scene, camera: cam, sun, depthNode: depth.sample(screenUV) });
   c = mix(FC, c, T).add(vf.node.rgb.mul(LQT.volAdd)); /* fallback: Live's own haze law and colour (main.js lqFog drops the editor haze) plus the sun shafts */
