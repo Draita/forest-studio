@@ -19,6 +19,7 @@ const DOORS = [[0.16, 0.1, 0.06], [0.25, 0.16, 0.1], [0.2, 0.3, 0.24], [0.3, 0.1
 export const SNOW = [0.82, 0.845, 0.87];
 const MODERN = new Set(['ribbon']);
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const crs = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const mix = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
 const pick = (rng, a) => (Array.isArray(a) ? a[Math.min(a.length - 1, Math.floor(rng() * a.length))] : a);
 const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
@@ -28,6 +29,12 @@ const ek = (a, b) => {
  const y = q(b);
  return x < y ? x + '|' + y : y + '|' + x;
 };
+
+/* roof snow LOD, chosen once per building at build time (no per-frame rebuilds): a roof whose footprint centre lies within r metres of an anchor [x, z, r, cell]
+   (x, z in the footprint's own frame) gets the fine contour mesh on that anchor's grid, with a rounded thick slab and a rounder eave cornice; every other roof
+   keeps the cheap 0.75 m mesh. Anchors: the default editor view of the 'Snowy old town' scene (camera at z 150, few roofs, so 0.25 m) and the town centre
+   (dense, so 0.375 m and a smaller radius). Budget: about +50k triangles on that scene. Console-tunable before a rebuild. */
+export const ROOF_LOD = { at: [[0, 150, 60, 0.25], [0, 0, 45, 0.375]] };
 
 export function buildingMesh(spec, snow = 0) {
  if (!spec || !spec.footprint || spec.footprint.length < 3) return { g: {}, r: 0, h: 0, lit: false };
@@ -387,6 +394,14 @@ export function buildingMesh(spec, snow = 0) {
   }
   /* snow on the roof */
   if (sn > 0.04) {
+   let cx = 0;
+   let cz = 0;
+   for (const q of fp) {
+    cx += q[0] / fp.length;
+    cz += q[1] / fp.length;
+   }
+   const cell = Math.min(0.75, ...ROOF_LOD.at.map(c => (Math.hypot(cx - c[0], cz - c[1]) < c[2] ? c[3] : 0.75)));
+   const fine = cell < 0.75;
    const dirty = mix(pal.roof.map(x => x ** 2.2 * 1.3), [0.4, 0.39, 0.38], 0.5);
    let sunK = 1;
    const snowCol = h => mix(dirty, SNOW, sstep(0.004, 0.07, h)).map(x => x * sunK);
@@ -434,8 +449,11 @@ export function buildingMesh(spec, snow = 0) {
     const lf = slid ? 0 : hh(sid, 6) < 0.3 ? 0.35 : 1;
     const gq = gridOf(p);
     if (gq && f.kind === 'slope') {
-     const nu = Math.max(1, Math.min(18, Math.ceil(Math.hypot(...sub(gq[1], gq[0])) / 0.75)));
-     const nv = Math.max(1, Math.min(14, Math.ceil(Math.hypot(...sub(gq[3], gq[0])) / 0.75)));
+     const nu = Math.max(1, Math.min(fine ? 60 : 18, Math.ceil(Math.hypot(...sub(gq[1], gq[0])) / cell)));
+     const nv = Math.max(1, Math.min(fine ? 44 : 14, Math.ceil(Math.hypot(...sub(gq[3], gq[0])) / cell)));
+     /* fine roofs: the slab rolls over in a quarter-circle bullnose of radius R (in snow height) at the clip contour, and thickens up to 25% toward the middle */
+     const R = 0.6 * dep;
+     const T = h => (h < R ? R * Math.sqrt(Math.max(0, (h / R) * (2 - h / R))) : h) * (1 + 0.25 * sstep(R, 2.5 * R, h));
      const Q = [];
      const H = [];
      for (let a = 0; a <= nu; a++) {
@@ -449,7 +467,7 @@ export function buildingMesh(spec, snow = 0) {
        /* wind ripples: 1-2 cm low undulation, zero at the contour */
        const h = h0 + 0.014 * (vn(sd + 17, q[0] * 1.1 + q[1] * 0.5, q[2] * 1.1) - 0.5) * sstep(0, 0.03, h0);
        H[a][b] = h;
-       Q[a][b] = [q[0], q[1] + sag(q) + 0.02 + 0.03 * Math.min(1, h / 0.03) + h, q[2]];
+       Q[a][b] = [q[0], q[1] + sag(q) + 0.02 + 0.03 * Math.min(1, h / 0.03) + (fine ? T(h) : h), q[2]];
       }
      }
      /* cells are clipped along the contour h = TH (interpolated), so the snow edge is a smooth curve instead of a staircase of cells */
@@ -475,7 +493,14 @@ export function buildingMesh(spec, snow = 0) {
          cols.push(snowCol(TH));
         }
        }
-       B.poly('rsnow', pts, f.normal, (q, vi) => cols[vi]);
+       /* fine roofs shade the bullnose: normal of the cell's own diagonals (flipped up), coarse roofs keep the face normal */
+       let cn = f.normal;
+       if (fine) {
+        cn = crs(sub(Q[a + 1][b + 1], Q[a][b]), sub(Q[a][b + 1], Q[a + 1][b]));
+        if (cn[1] < 0) cn = cn.map(x => -x);
+        if (Math.hypot(...cn) < 1e-6) cn = f.normal;
+       }
+       B.poly('rsnow', pts, cn, (q, vi) => cols[vi]);
       }
      }
     } else {
@@ -506,15 +531,20 @@ export function buildingMesh(spec, snow = 0) {
       const tp = Math.sqrt(Math.max(0, 1 - ny * ny)) / ny;
       const hm = (sh(a) + sh(b) + sh([(a[0] + b[0]) / 2, a[1], (a[2] + b[2]) / 2])) / 3;
       const dl = dep * lf * sstep(0.02, 0.5 * dep, hm);
-      const lip = [[0.35, dl], [0.12, dl * 1.55], [-0.04, dl * 1.3], [-0.13, dl * 0.5]];
+      /* fine roofs: a rounder bullnose (more profile steps, bulge sampled along a half circle) that overhangs the eave by 18 cm instead of 13 */
+      const ov = fine ? 0.18 : 0.13;
+      const lip = fine ? [[0.35, dl], [0.22, dl * 1.38], [0.12, dl * 1.55], [0.03, dl * 1.58], [-0.05, dl * 1.48], [-0.12, dl * 1.22], [-0.16, dl * 0.88], [-0.18, dl * 0.5]] : [[0.35, dl], [0.12, dl * 1.55], [-0.04, dl * 1.3], [-0.13, dl * 0.5]];
       const P = (q, s, h) => [q[0] - out[0] * s, q[1] + h + s * tp, q[2] - out[2] * s];
       if (dl > 0.015) {
+       /* sign that makes the profile normals of the fine lip point up on its first (top) step */
+       const sg = Math.sign(crs(sub(P(a, lip[1][0], lip[1][1]), P(a, lip[0][0], lip[0][1])), d)[1]) || 1;
        for (let j = 0; j < lip.length - 1; j++) {
         const [s0, h0] = lip[j];
         const [s1, h1] = lip[j + 1];
-        B.quad('rsnow', P(a, s0, h0), P(b, s0, h0), P(b, s1, h1), P(a, s1, h1), [out[0] * 0.4, 1, out[2] * 0.4], SNOW);
+        const ln = fine ? crs(sub(P(a, s1, h1), P(a, s0, h0)), d).map(x => x * sg) : [out[0] * 0.4, 1, out[2] * 0.4];
+        B.quad('rsnow', P(a, s0, h0), P(b, s0, h0), P(b, s1, h1), P(a, s1, h1), ln, SNOW);
        }
-       B.quad('rsnow', [a[0] + out[0] * 0.13, a[1] + dl * 0.5, a[2] + out[2] * 0.13], [b[0] + out[0] * 0.13, b[1] + dl * 0.5, b[2] + out[2] * 0.13], [b[0] + out[0] * 0.1, b[1] - 0.04, b[2] + out[2] * 0.1], [a[0] + out[0] * 0.1, a[1] - 0.04, a[2] + out[2] * 0.1], out, SNOW);
+       B.quad('rsnow', [a[0] + out[0] * ov, a[1] + dl * 0.5, a[2] + out[2] * ov], [b[0] + out[0] * ov, b[1] + dl * 0.5, b[2] + out[2] * ov], [b[0] + out[0] * (ov - 0.03), b[1] - 0.04, b[2] + out[2] * (ov - 0.03)], [a[0] + out[0] * (ov - 0.03), a[1] - 0.04, a[2] + out[2] * (ov - 0.03)], out, SNOW);
       }
       /* icicles under the lip (rng draws kept whether or not one is built) */
       if (sn > 0.3) {
