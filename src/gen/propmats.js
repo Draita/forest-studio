@@ -319,9 +319,38 @@ export const PM = {
  wglass3: (G, on) => ({ roughness: 0.06, metalness: 0.15, ...(on && { emissive: '#ffd096', emissiveIntensity: 2.6 }) }),
  wglass: (G, on) => ({ roughness: 0.06, metalness: 0.15, ...(on && { emissive: '#ffcf8a', emissiveIntensity: 2.2 }) })
 };
+/* snow keys (rsnow roof slabs, wall drifts, cornices, prop caps; snow) take the terrain's snow material: its maps (snowN grain/ripples/clumps 12 m tile, snowF/snowC crystal glints 1.5 m,
+   snowA/snowR crust patches 45 m) expect the terrain's world uv (1 uv = 900 m). Builders that emit metric uv (bgeo roofs, streetProps, props' per-face uv) had a 1.3 cm normal tile
+   that mipmapped to flat: smooth plastic roofs. Metric uv is rescaled here (uv span ~ position span); world uv (span / 900) is left alone, and snowFit / streets rewrite it later anyway.
+   Same shared textures and shader as the ground: no new texture, no extra shader cost; the tracer reads the same normalMap / clearcoat maps on that uv */
+const snowGeo = g => {
+ const U = g.attributes.uv;
+ if (!U) return g;
+ g.computeBoundingBox();
+ const d = g.boundingBox.getSize(new THREE.Vector3()),
+  s = Math.max(d.x, d.y, d.z);
+ let lo = Infinity,
+  hi = -Infinity;
+ for (const x of U.array) {
+  lo = Math.min(lo, x);
+  hi = Math.max(hi, x);
+ }
+ if (s > 0 && hi - lo > s * 0.05) {
+  for (let i = 0; i < U.array.length; i++) U.array[i] /= 900;
+  U.needsUpdate = true;
+ }
+ return g;
+};
+/* Live sparkle: the clone takes snowMat's current Live nodes (sssMat reset its emissive to plain sss); main.js lqMats keeps snowW materials in step when Live toggles */
+const snowClone = () => {
+ const m = Object.assign(snowMat.clone(), { vertexColors: true, roughnessNode: snowMat.roughnessNode, emissiveNode: snowMat.emissiveNode });
+ m.userData.snowW = true;
+ return m;
+};
 export const propMesh = (G, k, on) => {
+ const sn = k === 'rsnow' || k === 'snow';
  const m = new THREE.Mesh(
-  G.g[k].clone(),
+  sn ? snowGeo(G.g[k].clone()) : G.g[k].clone(),
   k === 'glass'
    ? new THREE.MeshPhysicalMaterial({
       transmission: 1,
@@ -331,8 +360,8 @@ export const propMesh = (G, k, on) => {
       color: '#e8eef0',
       ...(on && { emissive: '#ffcf9a', emissiveIntensity: 0.6 })
      })
-   : k === 'rsnow'
-   ? Object.assign(snowMat.clone(), { vertexColors: true })
+   : sn
+   ? snowClone()
    : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, ...PM[k](G, on) })
  );
  m.castShadow = m.receiveShadow = k !== 'rune';

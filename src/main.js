@@ -2557,7 +2557,8 @@ const lqSheen = new Map(),
    const m = o.isMesh && o.material;
    if (!m?.isMeshPhysicalMaterial) return;
    /* a person's trail patch is snow, not clothing: no sheen (glowed as a pale square at grazing angles), and it follows snowMat's Live nodes like the terrain */
-   if (o.userData.patch) {
+   /* roof / prop snow (propmats.js snowClone) too: Live glints on the roofs like the ground */
+   if (o.userData.patch || m.userData.snowW) {
     m.roughnessNode = snowMat.roughnessNode;
     m.emissiveNode = snowMat.emissiveNode;
     m.needsUpdate = true;
