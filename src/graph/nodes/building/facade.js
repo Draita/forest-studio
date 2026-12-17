@@ -3,6 +3,8 @@
  * Per wall and floor the scope { u 0..len, y floor..floor+h } is split edge | bays | edge; the bays repeat every style.bay metres (window fitting
  * n = round((len - 2 edge) / bay)) and each bay is pad | window | pad. Party walls get no openings at all.
  * Modules written: { type: window|door|shutter|post|brace|sign, wall (edge index), u (centre along the wall from its start vertex), y (bottom, above spec.base), w, h, var }.
+ * Shops (o.shops = chance, own hash stream so the seeded rng draws stay as they were): spec.shop = { wall, word } on the street wall, whose ground-floor windows
+ * are wider and taller (shop: 1, never dropped or shuttered); facadeProps.js draws the fascia, bracket sign and window glow from it.
  * Re-running replaces these module types; others (dormer, chimney, modern ribbons, balconies) are kept.
  */
 import { defineNode, num, bool } from '../../core/define.js';
@@ -27,6 +29,11 @@ export function facadeStage(spec, o) {
  const timber = F.kind === 'timber';
  const out = [];
  const n = s.footprint.length;
+ const shopR = mul((s.seed ^ 0x5409) | 0);
+ let shopWall = -1;
+ if ((o.shops || 0) > 0 && (feat.sign || 0) > 0 && shopR() < o.shops) shopWall = s.walls.findIndex((w, i) => w.street && !w.party && edgeDir(s.footprint, i).len >= 4);
+ if (shopWall >= 0) s.shop = { wall: shopWall, word: Math.floor(shopR() * 8) };
+ else delete s.shop;
  for (const w of s.walls) w.bands = [];
  const dens = clamp(o.density, 0, 1.2);
  for (let k = 0; k < s.floors.length; k++) {
@@ -38,9 +45,10 @@ export function facadeStage(spec, o) {
    if (wall.party || len < 1.4) continue;
    if (k >= 1 && S.cornice > 0) wall.bands.push({ kind: 'belt', y: ys[k], h: 0.14 });
    if (k === s.floors.length - 1 && S.cornice > 0) wall.bands.push({ kind: 'cornice', y: ys[k + 1], h: S.cornice });
-   const winW = S.winW;
-   const winH = Math.min(S.winH * (k === 0 ? 1 : 0.94), h - S.sill - 0.35);
-   const sill = k === 0 && S.sill > h * 0.5 ? S.sill : S.sill;
+   const shopWin = k === 0 && i === shopWall;
+   const sill = shopWin ? 0.5 : S.sill;
+   const winW = S.winW * (shopWin ? 1.4 : 1);
+   const winH = Math.min(S.winH * (shopWin ? 1.22 : k === 0 ? 1 : 0.94), h - sill - 0.35);
    const edge = Math.min(S.edge, len * 0.3);
    const doorBay = k === 0 && o.door && wall.street && len >= S.doorW + 1.2;
    const mod = (type, u, y, ww, hh, v) => out.push({ type, wall: i, u, y, w: ww, h: hh, var: v, floor: k });
@@ -65,16 +73,17 @@ export function facadeStage(spec, o) {
     },
     Win: {
      emit: sc => {
-      if (winH < 0.4 || rng() > dens) return;
+      if (winH < 0.4 || (rng() > dens && !shopWin)) return;
       const u = (sc.u0 + sc.u1) / 2;
-      mod('window', u, sc.y0 + sill, winW, winH, F.arched ? 'arched' : F.kind === 'board' ? 'hatch' : 'sash');
-      if (shutP > 0 && rng() < shutP) mod('shutter', u, sc.y0 + sill, winW, winH, 'pair');
+      mod('window', u, sc.y0 + sill, winW, winH, shopWin ? 'sash' : F.arched ? 'arched' : F.kind === 'board' ? 'hatch' : 'sash');
+      if (shopWin) out[out.length - 1].shop = 1;
+      if (shutP > 0 && rng() < shutP && !shopWin) mod('shutter', u, sc.y0 + sill, winW, winH, 'pair');
      }
     },
     Door: { emit: sc => mod('door', (sc.u0 + sc.u1) / 2, sc.y0, S.doorW, Math.min(S.doorH, h - 0.3), F.kind === 'board' ? 'barn' : F.arched ? 'arched' : 'plank') }
    };
    gRun(rules, 'Wall', { u0: 0, u1: len, y0: ys[k], y1: ys[k] + h }, { rng, wall: i, k });
-   if (k === 0 && wall.street && signP > 0 && rng() < signP) mod('sign', Math.min(len - 0.4, edge + 0.5), ys[0] + 2.35, 0.7, 0.5, 'blade');
+   if (k === 0 && wall.street && signP > 0 && rng() < signP && i !== shopWall) mod('sign', Math.min(len - 0.4, edge + 0.5), ys[0] + 2.35, 0.7, 0.5, 'blade');
   }
  }
  s.modules = [...s.modules.filter(m => !isFacadeModule(m)), ...out];
