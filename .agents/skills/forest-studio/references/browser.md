@@ -15,3 +15,13 @@
 - Compare against real photos. Write `rN_notes.md` in the scratchpad with the worst flaws first. Inspect silhouette, scale, colour, edges, contact, repetition, and LOD.
 - Isolate causes with paired captures such as fog on and off. Fix generator flaws at the source. Run at least three capture/audit/fix rounds and keep going while visible flaws remain.
 - Report the best captures for each view, remaining flaws, triangle count, and frame time against `main`.
+
+## Quick Live renders on this slow PC (shared session)
+- Never use Render or the path tracer here, because the PC is too slow. Use `node tools/live-audit/quickd.mjs`, which runs one headless Edge plus vite that every agent shares.
+- `start` reuses a running session, so cold start (about 3 min) only happens once. From another worktree, `start` swaps vite to that checkout and reloads the tab. The browser and the GPU stay warm.
+- After editing `src/`, use `eval "location.reload()"`, then `scene "<name>"`.
+- 10 km world: `world` turns it on and waits for the build (about 14 s); `world off` turns it off.
+- Shots:
+  - Debug with `shot --preset draft --w 640` (about 2–3 s).
+  - Take final shots with `--preset good`.
+- Agents never `stop`. Only the user or the main session stops it.

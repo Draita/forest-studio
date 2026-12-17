@@ -3,7 +3,10 @@
 // node tools/live-audit/quickd.mjs shot --scene "Fog Grove" --preset draft --out shots/a.png [--w 1600]   (scene optional: loads it into the same tab first)
 // node tools/live-audit/quickd.mjs cam --pos x,y,z --target x,y,z [--focal 35]     (cam alone prints the current camera)
 // node tools/live-audit/quickd.mjs scene "Hill Line"  (always (re)loads it; reload the page first after editing src/: eval "location.reload()")
+// node tools/live-audit/quickd.mjs world [off]   (10 km world on/off, waits for the build)
 // node tools/live-audit/quickd.mjs eval "js"  |  status  |  stop
+// SHARED: `start` reuses a running session (from any worktree: it swaps vite to this checkout and reloads the tab).
+// Agents never `stop`: the browser stays warm for the next one. Only the user or the main session stops it.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -47,23 +50,47 @@ const loadScene = name =>
  for(let i=0;i<20;i++){fs.pass();await fs.renderer.backend.device.queue.onSubmittedWorkDone();await sl(16)}
  return fs.renderer.domElement.width+'x'+fs.renderer.domElement.height})()`);
 
-if (cmd === 'start') {
- if (st()) throw new Error('already started (stop first)');
+const serve = (s, port) => {
+ s.vite = spawn('node', [join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), '--port', port, '--strictPort'], { cwd: ROOT, detached: true, stdio: 'ignore', windowsHide: true }).pid;
+ s.root = ROOT;
+};
+const waitApp = async () => {
+ for (let i = 0; i < 120; i++) {
+  if (await page('!!window.fs?.setLq').catch(() => false)) return;
+  await sleep(500);
+ }
+};
+
+/* shared session: a running Edge is reused by every agent and worktree; a different checkout only swaps vite and reloads the tab (Edge, its GPU process and the CDN cache stay warm) */
+const old = cmd === 'start' && st();
+if (old && !(await up(`http://127.0.0.1:${old.cdp}/json/version`))) rmSync(STATE);
+if (old && existsSync(STATE)) {
+ if (old.root !== ROOT) {
+  if (old.vite) spawnSync('taskkill', ['/PID', old.vite, '/T', '/F']);
+  await sleep(500);
+  serve(old, old.port);
+  for (let i = 0; i < 60 && !(await up(`http://localhost:${old.port}/`)); i++) await sleep(500);
+  old.scene = '';
+  writeFileSync(STATE, JSON.stringify(old));
+  await page('location.reload()').catch(() => 0);
+  await sleep(1000);
+  await waitApp();
+ }
+ if (A.scene) (await loadScene(A.scene), (old.scene = A.scene), writeFileSync(STATE, JSON.stringify(old)));
+ console.log('reused', old.root === ROOT ? 'same checkout' : 'switched to ' + ROOT, A.scene ?? '');
+} else if (cmd === 'start') {
  const port = +(A.port ?? 8768);
  const cdp = +(A.cdp ?? 9333);
- const s = { port, cdp, vite: 0, profile: join(tmpdir(), 'fs-quickd-profile') /* kept across runs: its HTTP cache holds the CDN three.js (80 s cold) */, scene: '' };
+ const s = { port, cdp, vite: 0, root: '', profile: join(tmpdir(), 'fs-quickd-profile') /* kept across runs: its HTTP cache holds the CDN three.js (80 s cold) */, scene: '' };
  if (!(await up(`http://localhost:${port}/`))) {
-  s.vite = spawn('node', [join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), '--port', port, '--strictPort'], { cwd: ROOT, detached: true, stdio: 'ignore', windowsHide: true }).pid;
+  serve(s, port);
   for (let i = 0; i < 60 && !(await up(`http://localhost:${port}/`)); i++) await sleep(500);
  }
  const EDGE = [String.raw`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`, String.raw`C:\Program Files\Microsoft\Edge\Application\msedge.exe`].find(existsSync);
  const flags = ['--headless=new', '--enable-unsafe-webgpu', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-gpu-vsync', '--no-first-run', `--window-size=${(A.size ?? '1280x900').replace('x', ',')}`, '--force_high_performance_gpu', `--remote-debugging-port=${cdp}`, '--remote-allow-origins=*', '--user-data-dir=' + s.profile, ...(A.flags ?? '').split(' ').filter(Boolean)];
  spawn(EDGE, [...flags, `http://localhost:${port}/#dev`], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
  writeFileSync(STATE, JSON.stringify(s));
- for (let i = 0; i < 120; i++) {
-  if (await page('!!window.fs?.setLq').catch(() => false)) break;
-  await sleep(500);
- }
+ await waitApp();
  console.log('webgpu:', await page('(async()=>{const a=await navigator.gpu?.requestAdapter();return a?JSON.stringify(a.info&&{v:a.info.vendor,a:a.info.architecture,d:a.info.description}):"none"})()'));
  if (A.scene) (await loadScene(A.scene), (s.scene = A.scene), writeFileSync(STATE, JSON.stringify(s)));
  console.log('started', A.scene ?? '');
@@ -80,6 +107,13 @@ if (cmd === 'start') {
 else if (cmd === 'cam') {
  const v = k => (A[k] ? `[${A[k]}]` : 'null');
  console.log(await page(`(()=>{const fs=window.fs,p=${v('pos')},t=${v('target')};if(p)fs.pcam.position.set(...p);if(t)fs.ctlC.target.set(...t);if(${!!A.focal})fs.S().cam.focal=${+A.focal};fs.ctlC.update();fs.pass();const q=x=>x.toArray().map(n=>+n.toFixed(2));return JSON.stringify({pos:q(fs.pcam.position),target:q(fs.ctlC.target),focal:fs.S().cam.focal})})()`));
+} else if (cmd === 'world') {
+ /* the 10 km world on (or `world off`), waits for the macro grid to publish */
+ const on = pos[0] !== 'off';
+ console.log(await page(`(async()=>{const w=await import('/src/macro/world.js'),t=performance.now();window.fs.S().world.on=${on};w.worldChanged();
+ for(let i=0;i<240&&!!w.macro.grid!==${on};i++)await new Promise(r=>setTimeout(r,250));
+ for(let i=0;i<30;i++){window.fs.pass();await new Promise(r=>setTimeout(r,16))}
+ return 'world ${on ? 'on' : 'off'} '+(!!w.macro.grid===${on}?'ready':'TIMEOUT')+' in '+((performance.now()-t)/1000).toFixed(1)+' s'})()`));
 } else if (cmd === 'eval') console.log(await page(pos[0]));
 else if (cmd === 'status') console.log(st() ?? 'stopped', st() ? await page('document.title+" "+!!window.fs').catch(e => e.message) : '');
 else if (cmd === 'stop') {
@@ -93,4 +127,4 @@ else if (cmd === 'stop') {
   rmSync(STATE);
  }
  console.log('stopped');
-} else console.log('usage: start | shot | cam | eval | status | stop (see the header)');
+} else console.log('usage: start | shot | cam | scene | world | eval | status | stop (see the header)');
