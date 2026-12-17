@@ -7,6 +7,7 @@
  */
 import { mul } from './util.js';
 import { polyLen, nearestOn, insideOther, junctionPoly } from './streetPlan.js';
+import { placeStrings } from './streetLights.js';
 
 const along = (pts, s) => {
  let a = 0;
@@ -239,5 +240,6 @@ export function placeFurniture(specs, junctions, { lamps = true, furniture = tru
    }
   } else if (a.type === 'market' && furniture && !out.some(o => o.type === 'fountain' && Math.hypot(o.x - a.x, o.z - a.z) < 12)) add('fountain', a.x, a.z, 0);
  }
+ if (lamps) out.push(...placeStrings(specs.filter(s => s.era === 'old' && (s.cls === 'main' || s.cls === 'lane')).map(s => ({ pts: s.pts, w: s.width, cls: s.cls })), walls));
  return out;
 }

@@ -8,7 +8,8 @@
 import * as THREE from 'three';
 import { buildingMesh } from '../../gen/buildings.js';
 import { propMesh } from '../../gen/propmats.js';
-import { streetProp } from '../../gen/streetProps.js';
+import { streetProp, propSet } from '../../gen/streetProps.js';
+import { townStrings } from '../../lib/streetLights.js';
 import { specFromLot, LOT_ROOF, LOT_STYLE } from '../lib/buildingPipeline.js';
 
 let warned = false;
@@ -461,6 +462,9 @@ export function applyTown(group, town, opts = {}) {
    st.misc.add(m);
   }
  });
+ /* Christmas string lights, market swags and overhead wires (lib/streetLights.js): one merged mesh per material key, the bulbs lit */
+ const SL = propSet(townStrings(town), ground);
+ for (const k in SL.g) st.misc.add(propMesh(SL, k, k === 'bulb'));
  group.add(st.misc);
  /* collision grids */
  st.grid = new Map();

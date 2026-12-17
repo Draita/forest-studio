@@ -11,6 +11,7 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { propMake } from './props.js';
 import { mul } from '../lib/util.js';
+import { SPAN_H } from '../lib/streetLights.js';
 
 const V3 = THREE.Vector3;
 const lin = c => c.map(x => x ** 2.2);
@@ -558,17 +559,20 @@ const MAKE = {
  sled: s => reuse('sled', s),
  signpost: s => signpost(s)
 };
-export const PROP_TYPES = [...Object.keys(MAKE), 'hanging-lamp'];
-const VARIANTS = { 'lantern-post': 3, 'led-pole': 1, barrel: 4, crate: 4, car: 6, stall: 4, bench: 3, woodpile: 3, sled: 2, signpost: 3 };
+const SPANS = { 'hanging-lamp': hangingLamp, 'string-lights': (L, k) => stringLights(L, k, false), swag: (L, k) => stringLights(L, k, true), 'wire-span': wireSpan };
+export const PROP_TYPES = [...Object.keys(MAKE), ...Object.keys(SPANS)];
+const VARIANTS = { 'lantern-post': 3, 'led-pole': 1, barrel: 4, crate: 4, car: 6, stall: 4, bench: 3, woodpile: 3, sled: 2, signpost: 3, 'string-lights': 4, swag: 4, 'wire-span': 4 };
 const CACHE = new Map();
-/* a prop: type, variant seed v (0..1 from the Points attribute), scale (hanging-lamp: span in m). Cached per type + variant. */
+/* a prop: type, variant seed v (0..1 from the Points attribute), scale (span types: span in m). Cached per type + variant (+ span, to 0.5 m for hanging lamps, 0.25 m for strings). */
 export function streetProp(type, v = 0, scale = 1) {
  const nv = VARIANTS[type] ?? 1;
  const vi = Math.floor(v * nv) % nv;
- const key = type === 'hanging-lamp' ? `${type}|${Math.round(scale * 2) / 2}` : `${type}|${vi}`;
+ const Q = type === 'hanging-lamp' ? 2 : 4;
+ const L = Math.max(1.5, Math.round(scale * Q) / Q);
+ const key = type === 'hanging-lamp' ? `${type}|${L}` : SPANS[type] ? `${type}|${vi}|${L}` : `${type}|${vi}`;
  let G = CACHE.get(key);
  if (!G) {
-  G = type === 'hanging-lamp' ? hangingLamp(Math.max(1.5, Math.round(scale * 2) / 2)) : MAKE[type]?.(vi + 1);
+  G = SPANS[type] ? SPANS[type](L, vi + 1) : MAKE[type]?.(vi + 1);
   if (G) CACHE.set(key, G);
  }
  return G;
@@ -577,3 +581,53 @@ export const clearPropCache = () => {
  CACHE.forEach(G => Object.values(G.g).forEach(g => g.dispose()));
  CACHE.clear();
 };
+
+/* ---------- string lights and overhead wires (placement: lib/streetLights.js) ---------- */
+/* a sagging wire across local x, centred, ends at height h */
+const sagWire = (span, h, sag, z = 0) =>
+ [...Array(9)].map((_, i) => {
+  const t = i / 8;
+  return [(t - 0.5) * span, h - sag * 4 * t * (1 - t), z];
+ });
+/* Christmas string: a thin dark flex with small warm bulbs every ~0.42 m (the 'bulb' key: emissive when lit, no light per bulb), hooks at both ends; post = a cast-iron post at the -x end (market swags). k = SPAN_H index + 1 */
+function stringLights(span, k, post) {
+ const G = newG(span / 2);
+ const h = SPAN_H[k - 1];
+ const sag = 0.22 + 0.045 * span;
+ put(G, 'steel', tube(sagWire(span, h, sag), 0.006, Math.min(16, Math.max(6, Math.ceil(span * 1.2))), 3), { c: [0.08, 0.09, 0.08] });
+ const nb = Math.max(3, Math.round(span / 0.42));
+ for (let i = 1; i < nb; i++) {
+  const t = i / nb;
+  put(G, 'bulb', new THREE.OctahedronGeometry(0.028), { p: [(t - 0.5) * span, h - sag * 4 * t * (1 - t) - 0.04, 0], s: [1, 1.4, 1], c: [1, 0.93, 0.78] });
+ }
+ for (const sd of [-1, 1]) put(G, 'paint', box(0.05, 0.05, 0.05), { p: [sd * span * 0.5, h - 0.03, 0], c: DARK });
+ if (post) put(G, 'paint', cyl(0.06, 0.045, h + 0.08, 6), { p: [-span * 0.5, 0, 0], c: CAST });
+ return fin(G);
+}
+/* plain overhead wires: two thin dark cables between L-brackets on the facing walls, slight sag. k = SPAN_H index + 1 */
+function wireSpan(span, k) {
+ const G = newG(span / 2);
+ const h = SPAN_H[k - 1] + 0.35;
+ const w = Math.max(0.5, span - 0.7);
+ for (const z of [-0.12, 0.12]) put(G, 'steel', tube(sagWire(w, h, 0.08 + 0.022 * span, z), 0.008, Math.min(12, Math.max(6, Math.ceil(span))), 3), { c: [0.1, 0.1, 0.11] });
+ for (const sd of [-1, 1]) {
+  put(G, 'paint', box(0.4, 0.05, 0.05), { p: [sd * (span * 0.5 - 0.2), h + 0.02, 0], c: DARK });
+  put(G, 'paint', box(0.05, 0.3, 0.05), { p: [sd * (span * 0.5 - 0.03), h - 0.22, 0], c: DARK });
+  for (const z of [-0.12, 0.12]) put(G, 'paint', cyl(0.025, 0.02, 0.07, 6), { p: [sd * w * 0.5, h - 0.02, z], c: [0.55, 0.42, 0.3] });
+ }
+ return fin(G);
+}
+/* merged meshes for a prop list (the town sink): one geometry per material key, each prop on the ground at its midpoint */
+export function propSet(list, ground) {
+ const parts = {};
+ const M = new THREE.Matrix4();
+ for (const o of list) {
+  const G = streetProp(o.type, o.v ?? 0, o.scale ?? 1);
+  if (!G) continue;
+  M.makeRotationY(o.rot).setPosition(o.x, ground(o.x, o.z), o.z);
+  for (const k in G.g) (parts[k] ??= []).push(G.g[k].clone().applyMatrix4(M));
+ }
+ const S = newG(1);
+ for (const k in parts) S.g[k] = mergeGeometries(parts[k]);
+ return S;
+}
