@@ -645,15 +645,22 @@ export function buildStreets(P, deps) {
   const dir = hsh(o.x, o.z, 2) * 6.283;
   const hk = wall ? 1 : 0.93 + 0.14 * hsh(o.x, o.z, 3);
   const m = new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(Math.cos(dir), 0, Math.sin(dir)), lean).multiply(new THREE.Matrix4().makeScale(1, hk, 1));
-  /* lantern tint warm..sodium, brightness, snow cap thickness */
-  const warm = hsh(o.x, o.z, 4);
-  return { m, tint: [1, 0.82 + 0.16 * warm, 0.55 + 0.4 * warm * warm], bright: 0.75 + 0.5 * hsh(o.x, o.z, 5), cap: 0.4 + 1.1 * hsh(o.x, o.z, 6) };
+  /* colour class (mixed lamp temperatures, as in a real street): LED poles stay cool; lanterns mostly warm 2700 K, some deep sodium ~2000 K, a few retrofitted LED ~4500 K (more of those in modern streets).
+     lk picks the bulb material (propmats bulb / bulbNa / bulbLed) and the editor point light colour (main.js LAMPC); bright = +-18% per lamp, read by the bulb emission (propMesh) and the point light */
+  const h = hsh(o.x, o.z, 4);
+  const led = (P.era ?? 'old') === 'old' ? 0.08 : 0.35;
+  const lk = !BULB.has(o.type) ? 'cool' : h < led ? 'led' : h < led + 0.22 ? 'sodium' : 'warm';
+  return { m, lk, bright: 0.82 + 0.36 * hsh(o.x, o.z, 5), cap: 0.4 + 1.1 * hsh(o.x, o.z, 6) };
  };
+ const BULB = new Set(['lantern-post', 'wall-lantern', 'hanging-lamp']);
+ const BULBK = { warm: 'bulb', sodium: 'bulbNa', led: 'bulbLed' };
  const variant = (g, k, o, v) => {
   const Pp = g.attributes.position;
-  if (k === 'bulb' && g.attributes.color && o.type !== 'led-pole' && o.type !== 'plaza-lamp') {
+  /* emitter brightness rides in the vertex colour (the bulb's base colour has r = 1, propMesh scales the emission by r); the class key goes back to the caller */
+  if ((k === 'bulb' || k === 'led') && g.attributes.color) {
    const Cc = g.attributes.color;
-   for (let i = 0; i < Cc.count; i++) Cc.setXYZ(i, Cc.getX(i) * v.tint[0] * v.bright, Cc.getY(i) * v.tint[1] * v.bright, Cc.getZ(i) * v.tint[2] * v.bright);
+   for (let i = 0; i < Cc.count; i++) Cc.setXYZ(i, Cc.getX(i) * v.bright, Cc.getY(i) * v.bright, Cc.getZ(i) * v.bright);
+   if (k === 'bulb') return BULBK[v.lk];
   }
   if (k === 'rsnow') {
    /* snow cap: thin or thick about the lump centre; only the lump above 1.5 m (the lantern cap), the mounds round the foot keep their size */
@@ -667,6 +674,7 @@ export function buildStreets(P, deps) {
    cy /= n || 1;
    for (let i = 0; i < Pp.count; i++) if (Pp.getY(i) >= 1.5) Pp.setY(i, cy + (Pp.getY(i) - cy) * v.cap);
   }
+  return k;
  };
  const pts = P.points ?? placeFurniture(specs, J, { lamps: P.lamps ?? true, furniture: P.furniture ?? true, lampSpacing: P.lampSpacing ?? 30, density: P.density ?? 1, walls: P.walls ?? walls, anchors: P.anchors ?? [] }, rng);
  const parts = {};
@@ -683,7 +691,7 @@ export function buildStreets(P, deps) {
    /* the signpost's rune decal needs its text rows (propGeo's rune list), which a street layer does not carry: no decal rather than a crash in runeTex */
    if (k === 'rune') continue;
    const g = G.g[k].clone();
-   if (vary) variant(g, k, o, vary);
+   const kk = vary ? variant(g, k, o, vary) : k;
    g.applyMatrix4(M);
    if (k === 'rsnow') {
     const Pp = g.attributes.position;
@@ -698,12 +706,12 @@ export function buildStreets(P, deps) {
     g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
     g.setAttribute('color', new THREE.BufferAttribute(C, 3));
    }
-   (parts[k] ??= []).push(g);
+   (parts[kk] ??= []).push(g);
   }
   if (G.lt) {
    const c = Math.cos(o.rot);
    const s = Math.sin(o.rot);
-   lamps.push({ x: o.x + G.lt[0] * c + G.lt[2] * s, y: y + G.lt[1], z: o.z - G.lt[0] * s + G.lt[2] * c, k: G.lk });
+   lamps.push({ x: o.x + G.lt[0] * c + G.lt[2] * s, y: y + G.lt[1], z: o.z - G.lt[0] * s + G.lt[2] * c, k: vary?.lk ?? G.lk, b: vary?.bright ?? 1 });
   }
  }
  const g = {};

@@ -1,6 +1,7 @@
 // ---------- prop materials: scanned Poly Haven sets (CC0) and the procedural ones (end grain, carrot, carved runes), the PM registry and propMesh ----------
 import { cvs } from '../lib/dom.js';
 import * as THREE from 'three/webgpu';
+import { materialEmissive, vertexColor } from 'three/tsl';
 import { createNoise2D } from 'simplex-noise';
 import { mul, sstep } from '../lib/util.js';
 import { normTex, hNorm, AS } from '../lib/tex.js';
@@ -304,6 +305,9 @@ export const PM = {
  rune: G => (G.rt ??= runeTex(G.rune)),
  // lamp bulb: frosted; "Light on" makes it a warm emitter (the tracer samples it as an area light; the editor adds a point light in builders.prop)
  bulb: (G, on) => (on ? { roughness: 0.4, emissive: '#ffb468', emissiveIntensity: 40 } : { roughness: 0.4 }),
+ /* street lamp colour classes (streets.js lampVar): deep sodium ~2000 K and a cool retrofitted LED ~4500 K, at the warm bulb's power */
+ bulbNa: (G, on) => (on ? { roughness: 0.4, emissive: '#ff8a2c', emissiveIntensity: 40 } : { roughness: 0.4 }),
+ bulbLed: (G, on) => (on ? { roughness: 0.4, emissive: '#e6ecff', emissiveIntensity: 34 } : { roughness: 0.4 }),
  /* buildings (src/gen/buildings.js): scanned CC0 sets, rep = tiles per metre of the metric uv */
  plaster: () => phSet('plaster_grey_04', 0.9, 1, 2.2),
  brick: () => phSet('red_brick_03', 1, 0, 1.6),
@@ -319,6 +323,7 @@ export const PM = {
  wglass3: (G, on) => ({ roughness: 0.06, metalness: 0.15, ...(on && { emissive: '#ffd096', emissiveIntensity: 2.6 }) }),
  wglass: (G, on) => ({ roughness: 0.06, metalness: 0.15, ...(on && { emissive: '#ffcf8a', emissiveIntensity: 2.2 }) })
 };
+const EMIT = new Set(['bulb', 'bulbNa', 'bulbLed', 'led']);
 export const propMesh = (G, k, on) => {
  const m = new THREE.Mesh(
   G.g[k].clone(),
@@ -335,6 +340,8 @@ export const propMesh = (G, k, on) => {
    ? Object.assign(snowMat.clone(), { vertexColors: true })
    : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, ...PM[k](G, on) })
  );
+ /* emitters: per-lamp brightness from the vertex colour's r (1 on every unvaried bulb, so other lamps are unchanged); raster only, the tracer reads the plain emissive */
+ if (EMIT.has(k)) m.material.emissiveNode = materialEmissive.mul(vertexColor().r);
  m.castShadow = m.receiveShadow = k !== 'rune';
  return m;
 };

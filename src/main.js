@@ -1504,6 +1504,7 @@ const builders = {
  // prints are stamped into a fine snow patch: a heel/toe dent with a pushed-up rim, plus a drag trench between steps
  // street layer: planned ribbons, junctions, kerbs, snow ruts, banks, lamps and furniture (gen/streets.js); lit lamps = nearest 8 point lights (editor only, the tracer lights from the emissive bulbs)
  streets(o, p) {
+  const LAMPC = { warm: '#ffb070', sodium: '#ff8a2c', led: '#e6ecff', cool: '#f4f1e6' };
   const ox = o.position.x,
    oz = o.position.z,
    /* layer-local x/z to world, through the layer's rotation and scale */
@@ -1537,8 +1538,9 @@ const builders = {
      .slice(0, L.length)
      .forEach(([l], i) => {
       L[i].position.set(l.x, l.y - o.position.y, l.z);
-      L[i].color.set(l.k === 'cool' ? '#f4f1e6' : '#ffb070');
-      L[i].intensity = l.k === 'cool' ? 8 : 1.6;
+      /* same colour classes as the bulbs (streets.js lampVar, propmats bulb / bulbNa / bulbLed): cool = the 8 m LED poles */
+      L[i].color.set(LAMPC[l.k] ?? LAMPC.warm);
+      L[i].intensity = (l.k === 'cool' ? 8 : 1.6) * (l.b ?? 1);
      });
    };
    o.userData.relight();
@@ -4225,6 +4227,7 @@ export const dup = o => {
  a.add(S.art, 'tintAmt', ...LIM.art.tintAmt, 0.01).name('Colour toning amount');
  grainC = a.add(S.art, 'grain', grainMin(), LIM.art.grain[1], 0.01).name('Grain');
  a.add(S.art, 'vignette', ...LIM.art.vignette, 0.01).name('Vignette');
+ a.add(S.art, 'glare', ...LIM.art.glare, 0.01).name('Lamp glare (Live)');
  const aa = a.addFolder('Advanced');
  aa.add(S.art, 'paper', 0, 1, 0.01).name('Paper texture');
  aa.close();
@@ -6699,7 +6702,7 @@ const lqMoving = cam => {
 };
 const LQP = new Map(),
  lqPipes = (cam, mv = false, qk = false) => {
-  const key = [S.cam.focal, S.cam.fStop, renderer.domElement.width, +mv, +qk, qk ? QK.k : ''].join(); /* qk: the quick render variant (no TRAA, full-size SSGI / SSR) */
+  const key = [S.cam.focal, S.cam.fStop, renderer.domElement.width, +mv, +qk, qk ? QK.k : '', +(S.art.glare > 0)].join(); /* qk: the quick render variant (no TRAA, full-size SSGI / SSR); last: lamp glare on (its passes are only built when used) */
   let m = LQP.get(cam);
   if (!m) LQP.set(cam, (m = new Map()));
   let p = m.get(key);
@@ -6709,7 +6712,7 @@ const LQP = new Map(),
   }
   return p;
  },
- lqPipeNew = (cam, mv, qk) => lqPipe({ renderer, scene, overlay, cam, sun, isCam: cam === pcam, gi: S.render.lq.gi !== false ? lqGi() : null, giReady: () => lqGiOk, sky: LQSKY, q: { gi: true, froxel: true, dof: true, sharpen: true, contact: true, fogblur: true, ...S.render.lq, ...(mv ? LQM.q : {}), scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)), ...(qk ? { traa: false, full: true, ...QK.q } : {}) } });
+ lqPipeNew = (cam, mv, qk) => lqPipe({ renderer, scene, overlay, cam, sun, isCam: cam === pcam, gi: S.render.lq.gi !== false ? lqGi() : null, giReady: () => lqGiOk, sky: LQSKY, q: { gi: true, froxel: true, dof: true, sharpen: true, contact: true, fogblur: true, glare: S.art.glare > 0, ...S.render.lq, ...(mv ? LQM.q : {}), scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)), ...(qk ? { traa: false, full: true, ...QK.q } : {}) } });
 function lqReset() {
  lqFog();
  if (lqWas && S.render.lq.gi !== false && !lqGiOk) dirty('scene');
