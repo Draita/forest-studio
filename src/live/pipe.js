@@ -88,14 +88,14 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   aoV = g.getAONode();
   g.sliceCount.value = 3;
   g.stepCount.value = 12;
-  g.resolutionScale = q.scale * 0.5; /* pass-level scale breaks the depth copies, so only the heavy passes scale; half resolution, TRAA hides the upscale */
+  g.resolutionScale = q.scale * (q.full ? 1 : 0.5); /* pass-level scale breaks the depth copies, so only the heavy passes scale; half resolution, TRAA hides the upscale */
   const ao = g.getAONode();
   if (ind) c = c.add(ind).mul(multiBounceAO(ao, dif.rgb));
   else c = c.mul(mix(1, ao, T)).add(dif.rgb.mul(g.getGINode().rgb.min(LQT.giMax)).mul(T)); /* old path: the scene colour holds the editor fog, so only the light that survives it is occluded */
  } else if (ind) c = c.add(ind);
  if (q.ssr) {
   const r = ssr(col, depth, normal, { metalnessNode: nrm.a, roughnessNode: nrm.a.div(0.8).oneMinus().mul(0.25).add(0.1) });
-  r.resolutionScale = q.scale * 0.5;
+  r.resolutionScale = q.scale * (q.full ? 1 : 0.5);
   r.maxDistance.value = 400; /* default 1 m: only reflects what touches the water; trunks and banks stand tens of metres off */
   r.thickness.value = 0.6;
   /* r.rgb = reflected colour x metalness(weight) x (1 - d/max)^2 x (1 - NoV^2); a = hit distance. Undo the weight and the grazing term, then blend by Schlick (F0 .02) so a dark reflection darkens the water */
@@ -159,9 +159,13 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   bl.smoothWidth = LQT.bloomKnee.div(EXP);
   n = vec4(n.rgb.add(bl.rgb), n.a);
  }
- const ta = (n = traa(n, depth, vel, cam));
- n.useSubpixelCorrection = LQTA.sub;
- n.maxVelocityLength = LQTA.maxV;
+ let ta = null;
+ /* q.traa false (quick render): the app jitters the camera itself and averages the frames, TRAA would overwrite that jitter with its own */
+ if (q.traa !== false) {
+  ta = n = traa(n, depth, vel, cam);
+  n.useSubpixelCorrection = LQTA.sub;
+  n.maxVelocityLength = LQTA.maxV;
+ }
  if (q.sharpen || q.fogblur) {
   /* one texture for both: thick fog spreads a far object's image as well as fading it (the blur's own copy of the frame cost ~48 ms on Hill Line, as the extra pass re-ran upstream work), then a light sharpen that fades with fog */
   const t = convertToTexture(n);
@@ -178,7 +182,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  return {
   fx,
   /* lin(true): linear, untone-mapped output, for a pane that draws it into a target which the canvas output pass then tone maps and encodes once */
-  restart: () => ta._historyRenderTarget?.setSize(1, 1) /* TRAA sees a size change next frame and refills its history from this frame */,
+  restart: () => ta?._historyRenderTarget?.setSize(1, 1) /* TRAA sees a size change next frame and refills its history from this frame */,
   lin: on => rp.outputNode !== OUT[+on] && ((rp.outputNode = OUT[+on]), (rp.needsUpdate = true)),
   render: () => {
    BGF.value = ambT(cam.position.y);

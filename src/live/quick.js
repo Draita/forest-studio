@@ -1,0 +1,115 @@
+// Quick render: a still from Live. Warm-up frames settle the history buffers, then sub-pixel jittered frames (Halton 2,3) are averaged in linear light
+// in a float target and go through the output transform once. The pipeline runs without TRAA (q.traa false), which would overwrite the jitter.
+import * as THREE from 'three/webgpu';
+import { texture, uniform } from 'three/tsl';
+
+/* on: the pipeline variant and the PRT hook in main.js's pass() are active; rec: frames are being added; q: pipe overrides (slow-PC fallback); n: frames added */
+export const QK = { on: false, rec: false, q: {}, k: '', n: 0 };
+/* s: size vs the canvas now; Final is capped at 2560x1440 by the screen-probe grid (screenprobes.js CH = 180) */
+const PRESETS = { draft: { s: 0.5, warm: 10, n: 8 }, good: { s: 1, warm: 20, n: 32 }, final: { s: 2, warm: 20, n: 64 } };
+const SLOW = { gi: false, froxel: false, ssgi: false }; /* what the still drops when one Live frame takes over 250 ms: GI, froxel (volFog stands in), SSGI */
+const halton = (i, b) => {
+ let f = 1;
+ let r = 0;
+ for (i++; i > 0; i = Math.floor(i / b)) {
+  f /= b;
+  r += f * (i % b);
+ }
+ return r;
+};
+let goodMs = 0; /* last Good run: Final is only offered after a Good that finished in under 60 s */
+
+export function quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass, layout, compose, hud, wake }) {
+ const acc = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+ const k = uniform(1);
+ const quad = node => new THREE.QuadMesh(Object.assign(new THREE.MeshBasicNodeMaterial({ depthTest: false, depthWrite: false, transparent: true }), { colorNode: node }));
+ const addQ = quad(texture(PRT.texture).mul(k));
+ const outQ = quad(texture(acc.texture));
+ /* the first frame replaces, the rest add (no clear needed): each is already scaled by 1/N */
+ QK.add = () => {
+  acc.setSize(PRT.width, PRT.height);
+  Object.assign(addQ.material, QK.n ? { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor } : { blending: THREE.NoBlending });
+  renderer.setRenderTarget(acc);
+  addQ.render(renderer);
+  renderer.setRenderTarget(null);
+  QK.n++;
+ };
+ return async function quick({ preset = 'good', w, h } = {}) {
+  const P = PRESETS[preset];
+  if (!P) throw new Error('quick: preset is draft, good or final');
+  if (QK.on) throw new Error('quick: already running');
+  if (preset === 'final' && goodMs > 60000) throw new Error('quick: Good took over 60 s here, Final is not offered');
+  const dev = renderer.backend.device;
+  const frame = async () => (pass(), await dev.queue.onSubmittedWorkDone());
+  const res0 = S.render.res;
+  const shutter0 = S.cam.shutter;
+  const ov0 = overlay.visible;
+  let stop = false;
+  const onKey = e => e.key === 'Escape' && (stop = true);
+  const step = async (label, i, n) => {
+   if (stop) throw new Error('quick: cancelled');
+   hud(`Quick render ${preset}: ${label} ${i}/${n} (Esc cancels)`);
+   await frame();
+  };
+  addEventListener('keydown', onKey, true);
+  const t0 = performance.now();
+  QK.on = true;
+  QK.q = {};
+  QK.k = '';
+  QK.n = 0;
+  try {
+   S.cam.shutter = 0; /* camFx motion blur would read the jitter as motion */
+   overlay.visible = false; /* the lin output mixes the overlay in */
+   const cw = canvas.clientWidth * devicePixelRatio * res0; /* the canvas as Live draws it at rest (the buffer itself may sit at the half-size move scale) */
+   const ch = canvas.clientHeight * devicePixelRatio * res0;
+   const s = w ? w / cw : h ? h / ch : preset === 'final' ? Math.min(P.s, 2560 / cw, 1440 / ch) : P.s;
+   S.render.res = res0 * s;
+   layout();
+   await frame(); /* builds the pipeline variant */
+   const t1 = performance.now();
+   for (let i = 0; i < 3; i++) await frame();
+   const ms = (performance.now() - t1) / 3;
+   if (ms > 250) {
+    QK.q = SLOW;
+    QK.k = 'slow';
+    hud(`Slow GPU (${ms | 0} ms per frame): the still drops GI, fog volume and SSGI`);
+    await frame();
+   }
+   for (let i = 0; i < P.warm; i++) await step('warm-up', i + 1, P.warm);
+   const z = renderer.getDrawingBufferSize(new THREE.Vector2());
+   k.value = 1 / P.n;
+   QK.rec = true;
+   for (let i = 0; i < P.n; i++) {
+    pcam.setViewOffset(z.x, z.y, halton(i, 2) - 0.5, halton(i, 3) - 0.5, z.x, z.y);
+    await step('frame', i + 1, P.n);
+   }
+   const v = renderer.getSize(new THREE.Vector2());
+   renderer.setRenderTarget(null);
+   renderer.setViewport(0, 0, v.x, v.y);
+   renderer.setScissorTest(false);
+   outQ.render(renderer); /* one output transform (tone map, encode) */
+   const c = compose(canvas, true); /* same task: the canvas still holds the frame */
+   const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+   const dt = performance.now() - t0;
+   if (preset === 'good') goodMs = dt;
+   console.log(`quick ${preset}: ${z.x}x${z.y}, ${P.warm}+${P.n} frames, ${(dt / 1000).toFixed(1)} s`);
+   blob.ms = dt;
+   blob.frameMs = ms | 0;
+   blob.slow = !!QK.k;
+   return blob;
+  } finally {
+   removeEventListener('keydown', onKey, true);
+   QK.on = QK.rec = false;
+   QK.q = {};
+   QK.k = '';
+   pcam.clearViewOffset();
+   renderer.setRenderTarget(null);
+   S.cam.shutter = shutter0;
+   overlay.visible = ov0;
+   S.render.res = res0;
+   layout();
+   hud('');
+   wake();
+  }
+ };
+}
