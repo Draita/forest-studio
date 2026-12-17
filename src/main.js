@@ -34,6 +34,7 @@ import {
 import { float as tFloat } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { lqPipe, LQE, LQT, LQA, LQB, LQD, LQTA } from './live/pipe.js';
+import { QK, quickSetup } from './live/quick.js';
 import { FXT, ambT, fogDk } from './live/froxel.js';
 import { planarSet } from './live/planar.js';
 import { ddgi } from './live/gi.js';
@@ -4424,6 +4425,7 @@ if (window.fs)
   LQLOD,
   setView: v => setView(v),
   layout: () => layout(),
+  quick: o => quick(o),
   pass: () => ((wake = performance.now()), devPass()),
   frame: () => devPass() /* one Live frame without waking the editor loop (tools/live-audit/perf.js times it) */,
   ptScene: () => ptScene(),
@@ -4578,6 +4580,17 @@ $('snap').onclick = $('snapF').onclick = e => {
   setView(fromView('cam', PN));
  }
  wantCap = e.currentTarget.id === 'snapF' ? 'film' : true;
+};
+$('qk').onclick = $('snapQ').onclick = async () => {
+ if (!lq || mode !== 'edit') return fail('Quick render needs Live mode');
+ const back = multi() ? structuredClone(PN) : null;
+ if (back) setView(fromView('cam', PN));
+ try {
+  saveFile(`forest-studio-quick-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.png`, await quick({ preset: $('qkp').value }));
+ } catch (e) {
+  fail(e.message);
+ }
+ if (back) setView(back);
 };
 // Live video: the canvas as Live draws it, WebM at 30 fps and 12 Mbps; click again to stop and save
 let recLive = null,
@@ -6655,18 +6668,18 @@ const lqMoving = cam => {
  return LQM.on && (performance.now() - lqMovT < LQM.hold || !!drag);
 };
 const LQP = new Map(),
- lqPipes = (cam, mv = false) => {
-  const key = [S.cam.focal, S.cam.fStop, renderer.domElement.width, +mv].join();
+ lqPipes = (cam, mv = false, qk = false) => {
+  const key = [S.cam.focal, S.cam.fStop, renderer.domElement.width, +mv, +qk, qk ? QK.k : ''].join(); /* qk: the quick render variant (no TRAA, full-size SSGI / SSR) */
   let m = LQP.get(cam);
   if (!m) LQP.set(cam, (m = new Map()));
   let p = m.get(key);
   if (!p) {
-   for (const [k, o] of m) if (k.endsWith(',' + +mv)) o.dispose(), m.delete(k); /* the same kind at an old lens or size */
-   m.set(key, (p = lqPipeNew(cam, mv)));
+   for (const [k, o] of m) if (k.split(',')[3] === '' + +mv && k.split(',')[4] === '' + +qk) o.dispose(), m.delete(k); /* the same kind at an old lens or size */
+   m.set(key, (p = lqPipeNew(cam, mv, qk)));
   }
   return p;
  },
- lqPipeNew = (cam, mv) => lqPipe({ renderer, scene, overlay, cam, sun, isCam: cam === pcam, gi: S.render.lq.gi !== false ? lqGi() : null, giReady: () => lqGiOk, sky: LQSKY, q: { gi: true, froxel: true, dof: true, sharpen: true, contact: true, fogblur: true, ...S.render.lq, ...(mv ? LQM.q : {}), scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)) } });
+ lqPipeNew = (cam, mv, qk) => lqPipe({ renderer, scene, overlay, cam, sun, isCam: cam === pcam, gi: S.render.lq.gi !== false ? lqGi() : null, giReady: () => lqGiOk, sky: LQSKY, q: { gi: true, froxel: true, dof: true, sharpen: true, contact: true, fogblur: true, ...S.render.lq, ...(mv ? LQM.q : {}), scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)), ...(qk ? { traa: false, full: true, ...QK.q } : {}) } });
 function lqReset() {
  lqFog();
  if (lqWas && S.render.lq.gi !== false && !lqGiOk) dirty('scene');
@@ -6705,6 +6718,7 @@ const AOP = new Map(),
 // into the pane rect through the normal output pass, which tone maps and encodes it once (the pipeline's own encoded output got it twice: washed white)
 const PRT = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType }),
  PQ = new THREE.QuadMesh(new THREE.MeshBasicNodeMaterial({ map: PRT.texture, depthTest: false, depthWrite: false }));
+const quick = quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass: devPass, layout, compose, hud: t => ($('hud').textContent = t), wake: () => (wake = performance.now()) });
 // AO in a pane: drawn straight to the canvas, the next pane's output pass copied its own buffer over it (only the last panes showed),
 // so like Live it renders linear into PRT and PQ draws that through the same output pass as the plain panes
 function aoSub(cam, r) {
@@ -6760,10 +6774,10 @@ function pass(cam, r, trc, lv) {
  if (Q) {
   wake = wakeSelf = performance.now(); /* TAA converges over frames: keep drawing while Live is on (until lqIdle) */
   lqN++;
-  const gOn = lqGiOk && S.render.lq.gi !== false;
+  const gOn = lqGiOk && S.render.lq.gi !== false && QK.q.gi !== false; /* QK.q: the quick render's slow-PC fallback */
   scene.environmentIntensity = S.sky.intensity * (gOn ? LQE.env : 1); /* the cache supplies the sky light and the bounce: the env and the hemisphere stand-in would count twice */
   bounce.visible = !gOn;
-  const sub = multi(),
+  const sub = multi() || QK.on,
    mv = !sub && !wantCap && lqMoving(cam);
   /* moving: the probes a move scrolls in are traced on every other frame (their 16 traces spread over twice the time) */
   if (gOn && !(mv && LQM.gi && ++lqGiN % 2)) giObj?.update(cam, pt);
@@ -6775,7 +6789,7 @@ function pass(cam, r, trc, lv) {
    renderer.setViewport(...r);
    renderer.setScissor(...r);
   }
-  const lp = lqPipes(cam, mv);
+  const lp = lqPipes(cam, mv, QK.on);
   if (lqLast.get(cam) !== lp) lp.restart(), lqLast.set(cam, lp); /* its TRAA history is from the last time it drew, at another view */
   lp.lin(sub);
   if (sub) {
@@ -6786,10 +6800,11 @@ function pass(cam, r, trc, lv) {
   const out = lp.render(); /* export after the Live pipeline has drawn, so the file is what Live shows */
   grainTick(performance.now());
   if (sub) {
+   if (QK.rec) QK.add(); /* quick render: PRT is summed into the accumulation target, not drawn */
    renderer.setRenderTarget(null);
    renderer.setViewport(...r);
    renderer.setScissor(...r);
-   PQ.render(renderer);
+   if (!QK.on) PQ.render(renderer);
   }
   if (wantCap && !multi()) {
    const f = wantCap;
@@ -6849,6 +6864,7 @@ function vhDraw(q) {
  vhOn = true;
 }
 const loopFn = t => {
+ if (QK.on) return; /* a quick render drives its own frames */
  const dt = Math.min(0.1, (t - last) / 1000);
  last = t;
  fly(dt);
