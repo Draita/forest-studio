@@ -1,7 +1,7 @@
 // Live preview pipeline: scene MRT (fog-free) -> AO (SSGI) + GI (DDGI cache + screen probes, SSGI as fallback) -> SSR blend (water / ice)
 // -> froxel fog (sun shafts, height falloff) -> DOF + motion blur -> bloom -> TRAA -> light sharpen -> overlay mix.
 import * as THREE from 'three/webgpu';
-import { step, pass, mrt, output, normalView, diffuseColor, velocity, roughness, packNormalToRGB, unpackRGBToNormal, sample, vec2, vec3, vec4, mix, smoothstep, renderOutput, screenUV, screenSize, uniform, float, exp, dot, normalize, getViewPosition, convertToTexture, hash, fract, frameId, projectionDepth, screenCoordinate, materialAlphaTest, reflect, positionView } from 'three/tsl';
+import { step, pass, mrt, output, normalView, diffuseColor, velocity, roughness, packNormalToRGB, unpackRGBToNormal, sample, vec2, vec3, vec4, mix, smoothstep, renderOutput, screenUV, screenSize, uniform, float, exp, dot, normalize, getViewPosition, convertToTexture, hash, fract, frameId, projectionDepth, screenCoordinate, materialAlphaTest, reflect, positionView, texture, rtt, uv } from 'three/tsl';
 import { ssgi } from 'three/addons/tsl/display/SSGINode.js';
 import { ssr } from 'three/addons/tsl/display/SSRNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
@@ -15,7 +15,7 @@ import { multiBounceAO, SpecularAO_Lagarde } from './filament.js';
 import { FB0, FTOP, FKK, FOGD, FOGC, FOGH, FOGK, FOGCAP, BGF, BGD, BGS } from '../fog.js';
 import { S } from '../state.js';
 
-/* tuning handles (console: (await import('/src/live/pipe.js')).LQT.giMax.value = ...). volAdd only acts in the volFog fallback (q.froxel false) */
+/* tuning handles (console: (await import('/src/live/pipe.js')).LQT.giMax.value = ...). volAdd only acts in the volFog fallback (q.froxel false). Lamp glare (art 'Lamp glare' > 0): glowK / glowR = extra bloom strength / radius per unit glare, starK / starL = star ray strength / length (frame heights) */
 export const LQE = { env: 0 }; /* env light scale while the probe GI runs: 0, the probes carry the sky light (sky radiance on misses); the specular sky reflection comes back in the SSR blend, weighted by the probe sky visibility */
 /* per-pixel temporal noise threshold: alphaTestNode of the cards in Live, so TRAA resolves soft edges like the tracer's stochastic alpha (three r187 has no alphaHash on node materials) */
 const LQN = fract(float(52.9829189).mul(fract(screenCoordinate.x.mul(0.06711056).add(screenCoordinate.y.mul(0.00583715)))).add(float(frameId.mod(4096)).mul(0.6180339887)));
@@ -25,7 +25,29 @@ export const LQD = { near: uniform(15), far: uniform(60), c: uniform(0.25) }; /*
 const lqS = smoothstep(LQD.near, LQD.far, positionView.z.negate());
 export const LQA = mix(float(0.5), LQD.c, lqS).add(LQN.sub(0.5).mul(mix(LQB, 1, lqS))); /* far off, mip-averaged needle alpha (~.1-.3) failed every threshold near .5 and far spruce read as bare stems: a 0-1 spread keeps each pixel with odds = coverage, as the tracer's stochastic alpha does (near cards keep the tight spread) */ /* interleaved gradient noise (Jimenez 2014) + golden-ratio step per frame: each pixel's threshold sequence is equidistributed, so TRAA's history converges in a few frames (white per-frame noise never did: the needles crawled on a still camera) */
 export const LQTA = { sub: true, maxV: 128 }; /* TRAA build settings (read when a pipeline is built): sub, three's subpixel correction (raises the current-frame weight by up to .25 under sub-pixel motion); maxV, pixels of motion at which history is dropped */
-export const LQT = { fbr: uniform(0.01), volAdd: uniform(0.2), giMax: uniform(4), giK: uniform(1), bloomT: uniform(3), bloomK: uniform(0.04), bloomKnee: uniform(1.5), sharp: uniform(0.1), fogAmb: uniform(1), ssrK: uniform(1), fxK: uniform(1) };
+export const LQT = { fbr: uniform(0.01), volAdd: uniform(0.2), giMax: uniform(4), giK: uniform(1), bloomT: uniform(3), bloomK: uniform(0.04), bloomKnee: uniform(1.5), glowK: uniform(0.1), glowR: uniform(0.5), starK: uniform(0.05), starL: uniform(0.07), sharp: uniform(0.1), fogAmb: uniform(1), ssrK: uniform(1), fxK: uniform(1) };
+
+/* lamp star: diffraction spikes of a 6-blade aperture (3 lines = 6 rays, turned 15 deg), one pass at quarter resolution, read from the bloom's own blur mips (no extra bright pass).
+   Source = mip 1 (quarter res, lightly blurred) minus 1.5 x mip 3 (its wide blur): a lamp bulb stands far above its own surroundings, a lit wall or a bright snowfield does not, so only small bright sources get rays.
+   Each ray: 12 bilinear taps, spacing growing outward (t^1.5), exponential falloff; starL = ray length as a fraction of the frame height. Same idea as the streak / star filter in Kawase 2003 ("Frame buffer postprocessing effects in DOUBLE-S.T.E.A.L"), without its iterated passes */
+const lampStar = (bl, cam) => {
+ const m1 = texture(bl._renderTargetsVertical[1].texture);
+ const m3 = texture(bl._renderTargetsVertical[3].texture);
+ const asp = uniform(1).onRenderUpdate(() => (asp.value = cam.aspect || 1));
+ const src = p => m1.sample(p).rgb.sub(m3.sample(p).rgb.mul(1.5)).max(0);
+ const N = 12;
+ let sum = vec3(0);
+ for (let r = 0; r < 3; r++) {
+  const a = 0.26 + (r * Math.PI) / 3;
+  const d = vec2(Math.cos(a), Math.sin(a)).mul(vec2(float(1).div(asp), 1)).mul(LQT.starL);
+  for (let i = 1; i <= N; i++) {
+   const t = (i / N) ** 1.5;
+   const o = d.mul(t);
+   sum = sum.add(src(uv().add(o)).add(src(uv().sub(o))).mul(Math.exp(-4 * t)));
+  }
+ }
+ return rtt(vec4(sum, 1), null, null, { resolutionScale: 0.25 });
+};
 
 export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, gi = null, giReady = () => false, sky: SK = null }) {
  const rp = new THREE.RenderPipeline(renderer);
@@ -154,9 +176,13 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  }
  if (q.bloom) {
   /* only true highlights (sun disk and glints, ice / water speculars): the threshold is a post-exposure luminance (LQT.bloomT), well above exposed snow white, with a wide soft knee */
-  const bl = bloom(n, LQT.bloomK, 0.2, LQT.bloomT.div(EXP));
+  /* lamp glare (q.glare, the art setting 'Lamp glare' > 0): a wider, stronger bloom (the veiling halo) plus a faint 6-ray star; the default path is unchanged */
+  const gA = uniform(0).onRenderUpdate(() => (gA.value = S.art.glare ?? 0));
+  const bl = q.glare ? bloom(n, LQT.bloomK.add(gA.mul(LQT.glowK)), float(0.2).add(gA.mul(LQT.glowR)), LQT.bloomT.div(EXP)) : bloom(n, LQT.bloomK, 0.2, LQT.bloomT.div(EXP));
   bl.smoothWidth = LQT.bloomKnee.div(EXP);
-  n = vec4(n.rgb.add(bl.rgb), n.a);
+  let add = bl.rgb;
+  if (q.glare) add = add.add(lampStar(bl, cam).sample(screenUV).rgb.mul(gA.mul(LQT.starK)));
+  n = vec4(n.rgb.add(add), n.a);
  }
  let ta = null;
  /* q.traa false (quick render): the app jitters the camera itself and averages the frames, TRAA would overwrite that jitter with its own */

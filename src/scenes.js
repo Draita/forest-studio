@@ -907,7 +907,7 @@ export const SCENES = {
  }, // dense spruce wall, open fog field, walker on a curving trail (built in the app, scenes/forest-path.json)
  // an old-town street at dusk: cobbled lane and cross street, snow ruts, lit lanterns and hanging lamps (street layer, gen/streets.js)
  Dusk: {
-  s: { sky: { top: '#2b3a58', bottom: '#d9a27c', exponent: 1.2, intensity: 0.5 }, sun: { elev: 6, azim: 250, intensity: 1.2, color: '#ffb27a' }, fog: { density: 0.003, color: '#8a8fa6', glow: 1.2, pockets: 2 }, snowfall: { on: false }, render: { exposure: 1.6 }, cam: { focal: 35, fStop: 8, aspect: '4:5' }, art: { preset: 'Clean', grain: 0.04, vignette: 0.1 } }, // matches the audited street part (tools/audit/scenes.js)
+  s: { sky: { top: '#2b3a58', bottom: '#d9a27c', exponent: 1.2, intensity: 0.5 }, sun: { elev: 6, azim: 250, intensity: 1.2, color: '#ffb27a' }, fog: { density: 0.003, color: '#8a8fa6', glow: 1.2, pockets: 2 }, snowfall: { on: false }, render: { exposure: 1.6 }, cam: { focal: 35, fStop: 8, aspect: '4:5' }, art: { preset: 'Clean', grain: 0.04, vignette: 0.1, glare: 1 } }, // matches the audited street part (tools/audit/scenes.js)
   cam: [0.8, 1.7, 18, 0, 2.6, -10],
   objs: [
    ['streets', { era: 'old', layout: 'cross', seed: 4, snow: 0.8, lamps: true, furniture: true, light: true, houses: true }, [0, 0, 0], 0],

@@ -64,7 +64,7 @@ export const DEF = () => ({
   lq: { ssgi: true, ssr: true, planar: true, vol: true, bloom: true, sparkle: true, scale: 1, gi: true, froxel: true, dof: true, sharpen: true, contact: true, fogblur: true },
   filter: 0.5
  },
- art: { preset: 'Overcast photo', inEditor: false, ...ART['Overcast photo'] },
+ art: { preset: 'Overcast photo', inEditor: false, glare: 0, ...ART['Overcast photo'] } /* glare: Live lamp bloom + star (live/pipe.js), 0 = off */,
  wind: { sway: 0, strength: 1, dir: 30, keys: 1 } /* raster tree sway: 0 = off (the path tracer always renders the static pose) */,
  nature: {
   amount: 1,
@@ -86,7 +86,7 @@ export const LIM = {
  snowfall: { count: [500, 15000], size: [0.003, 0.015], area: [10, 100], streak: [0, 0.6], ...featSec('lim', 'snowfall') },
  cam: { focal: [14, 300], fStop: [1.4, 22], eye: [0.5, 2], blades: [5, 9], shutter: [0, 1 / 4] /* s; 0 = off, below 1/4000 is no visible blur */ },
  render: { bounces: [2, 12], fogBounces: [1, 6], filter: [0.3, 1], exposure: [0.4, 6.4], lq: { scale: [0.5, 1] } },
- art: { sepia: [0, 0.4], contrast: [0.8, 1.6], bright: [0.8, 1.25], lift: [0, 0.15], tintAmt: [0, 0.4], grain: [0, 0.5], vignette: [0, 0.6] }
+ art: { sepia: [0, 0.4], contrast: [0.8, 1.6], bright: [0.8, 1.25], lift: [0, 0.15], tintAmt: [0, 0.4], grain: [0, 0.5], vignette: [0, 0.6], glare: [0, 1] }
 };
 for (const k of ['terrain', 'sky', 'fog']) LIM[k] = nodeLim(k, LIM[k]);
 LIM.sun = nodeLim('sky', LIM.sun, k => 'sun' + k[0].toUpperCase() + k.slice(1));
