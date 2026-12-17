@@ -5,7 +5,7 @@
 import * as THREE from 'three/webgpu';
 import { texture, vec2, uniform, positionWorld, cameraPosition, materialColor, float, smoothstep, mix, abs, max, step, length } from 'three/tsl';
 import { snowMat } from '../snowmat.js';
-import { macro, mx, onMacro } from './world.js';
+import { macro, mx, onMacro, onShade } from './world.js';
 import { MF } from './field.js';
 import { N, HALF } from './height.js';
 import { NC, NV, chunkIndex, buildChunk, selectChunks, ROOT } from './chunkgrid.js';
@@ -28,10 +28,10 @@ let wantKeys = new Set();
 let ver = -1;
 let lastSel = '';
 
+const fillShadow = a => (mx.shadow ? a.forEach((_, i) => (a[i] = Math.round(mx.shadow[i] * 255))) : a.fill(255));
 const shadowTex = () => {
  const a = new Uint8Array(N * N);
- if (mx.shadow) for (let i = 0; i < a.length; i++) a[i] = Math.round(mx.shadow[i] * 255);
- else a.fill(255);
+ fillShadow(a);
  const t = new THREE.DataTexture(a, N, N, THREE.RedFormat, THREE.UnsignedByteType);
  t.minFilter = t.magFilter = THREE.LinearFilter;
  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
@@ -110,6 +110,12 @@ export function initMacro({ scene, Ht, tCol }) {
   skirt.geometry = g;
  };
  onMacro(on);
+ /* sun / wind only: rewrite the shadow texture in place, no chunk rebuild */
+ onShade(() => {
+  if (!shTex) return;
+  fillShadow(shTex.image.data);
+  shTex.needsUpdate = true;
+ });
 }
 
 /* a rebuilt world: new heights everywhere, so every chunk is rebuilt; the window gets the shadow factor and its skirt */
@@ -138,6 +144,7 @@ function on() {
 function windowShade(onn) {
  if (onn) snowMat.colorNode = materialColor.mul(shade(true, texture(shTex)));
  else if (snowMat.colorNode) snowMat.colorNode = null;
+ else return;
  snowMat.needsUpdate = true;
 }
 

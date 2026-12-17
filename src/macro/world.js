@@ -4,13 +4,15 @@
    mx = extra grids the chunk material reads: sun shadow and wind exposure (501^2, 1 lit / exposed). */
 import MacroW from './worker.js?worker&inline';
 import { sampler, pickWindow } from './sample.js';
-import { N, HALF, CELL } from './height.js';
+import { N, HALF, CELL, withAt, plain } from './height.js';
 import { MF } from './field.js';
 import { S } from '../state.js';
 
 export const macro = { grid: null, S: null, world: null, ver: 0 };
 export const mx = { shadow: null, expo: null };
 const subs = new Set();
+const shadeSubs = new Set();
+export const onShade = fn => (shadeSubs.add(fn), () => shadeSubs.delete(fn));
 export const onMacro = fn => (subs.add(fn), () => subs.delete(fn));
 
 const CODE = 1; /* bump when height.js output changes: invalidates cached grids */
@@ -63,12 +65,6 @@ const cput = async (k, g) => {
   st.put(g, k);
  } catch {}
 };
-/* the region lookup closure again (height.js mkRegions) */
-const withAt = g => {
- const L = g.regions.list;
- g.regions.at = (gi, gj) => L[clamp(gi, -1, 7) + 1 + (clamp(gj, -1, 7) + 1) * 9];
- return g;
-};
 
 /* compass degrees for the marches: the sun vector is (sin azim, cos azim) in x, z, the wind slider is the (cos, sin) angle in x, z */
 const sunArgs = () => [(180 - S.sun.azim + 360) % 360, S.sun.elev];
@@ -95,6 +91,7 @@ const publish = (g, W, wx, wz, L0) => {
  subs.forEach(f => f(macro));
 };
 const off = () => {
+ macro.S = macro.world = macro.grid = null;
  if (!MF.M) return;
  MF.M = MF.lyr = null;
  macro.ver = ++MF.ver;
@@ -103,9 +100,9 @@ const off = () => {
 
 let busy = 0;
 /* (re)build the world from S.world: grid (cache or worker), window pick, shadow + exposure, then publish. A newer call wins */
-export async function buildWorld(force) {
+export async function buildWorld(force, shadeOnly) {
  const W = S.world;
- if (!W.on) return off();
+ if (!W.on) return (++busy, off());
  const me = ++busy;
  const k = gkey(W);
  let g = !force && macro.grid && macro.grid.key === k ? macro.grid : null;
@@ -113,11 +110,11 @@ export async function buildWorld(force) {
   const c = !force && (await cget(k));
   if (me !== busy) return;
   if (c) {
+   await call({ type: 'load', g: c });
    g = withAt(c);
-   await call({ type: 'load', g });
   } else {
    g = withAt((await call({ type: 'grid', world: W })).g);
-   cput(k, { ...g, regions: { s: g.regions.s, list: g.regions.list } });
+   cput(k, plain(g));
   }
   g.key = k;
  }
@@ -126,6 +123,8 @@ export async function buildWorld(force) {
  if (me !== busy) return;
  mx.shadow = sh.shadow;
  mx.expo = sh.expo;
+ /* sun / wind only: new shadow and exposure textures, no publish (no chunk rebuild, no forest reset) */
+ if (shadeOnly && MF.M && macro.grid === g) return shadeSubs.forEach(f => f());
  let wx = W.wx;
  let wz = W.wz;
  let L0 = null;
@@ -141,10 +140,10 @@ export async function buildWorld(force) {
 
 /* sliders: rebuild 600 ms after the last change. repick: a new grid picks a new window */
 let dbT = 0;
-export const worldChanged = (repick = false) => {
+export const worldChanged = (repick = false, shadeOnly = false) => {
  if (repick) S.world.wx = S.world.wz = null;
  clearTimeout(dbT);
- dbT = setTimeout(() => buildWorld().catch(e => console.error('macro world', e)), 600);
+ dbT = setTimeout(() => buildWorld(false, shadeOnly).catch(e => console.error('macro world', e)), 600);
 };
 /* the sun or the wind moved: only the shadow and exposure grids */
-export const reshade = () => (macro.grid && S.world.on ? buildWorld() : undefined);
+export const reshade = () => (macro.grid && S.world.on ? buildWorld(false, true) : undefined);

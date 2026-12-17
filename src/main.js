@@ -58,7 +58,7 @@ import { D2R, mul, sstep } from './lib/util.js';
 import { AS } from './lib/tex.js';
 import { LODK, lodV, lodGeo, cardLOD, woodLOD, blurMat } from './gen/lod.js';
 import { impostor, impGeo, impWait } from './gen/impostor.js';
-import { macroForest } from './macro/forest.js';
+import { macroForest, freezeWindowTrees } from './macro/forest.js';
 import { PROPS, propC, propMake } from './gen/props.js';
 import { scatterInto } from './gen/scatterInto.js';
 import { PRESETS, REAL, TWIG, needleTex, frostTex, coneTex, treeGeo, treeCache, scanBark, dryLeafTex } from './gen/trees.js';
@@ -2188,7 +2188,7 @@ const aimSun = () => {
 export const applySun = () => {
  clampS('sun');
  world.sky('sun');
- S.world.on && worldChanged();
+ S.world.on && worldChanged(false, true);
 };
 // Live preview: crude (0.4 scale, 12 spp, 3 bounces, 1 fog bounce) only while the view or scene is changing; still for 0.7 s, it switches to the full Render settings and keeps refining
 let liveHi = false;
@@ -2378,6 +2378,7 @@ const parkBlank = on =>
 const shutterSync = on => shutterPT(on, objs, S.wind.keys || 1, S.cam.shutter);
 const cardMats = on => {
  macroTrace(on);
+ macroForest.trace(on);
  waterPT(on);
  parkBlank(on);
  FEATURES.forEach(f => f.pt?.(on));
@@ -4109,10 +4110,10 @@ export const dup = o => {
  const wf = w.addFolder('Wind');
  wf.add(S.wind, 'sway', ...LIM.wind.sway, 0.05).name('Tree sway (0 = off)').onFinishChange(swaySync);
  wf.add(S.wind, 'strength', ...LIM.wind.strength, 0.05).name('Wind strength').onChange(applySwayWind);
- wf.add(S.wind, 'dir', -180, 180, 1).name('Wind direction (°)').onChange(applySwayWind).onFinishChange(() => S.world.on && worldChanged());
+ wf.add(S.wind, 'dir', -180, 180, 1).name('Wind direction (°)').onChange(applySwayWind).onFinishChange(() => S.world.on && worldChanged(false, true));
  wf.add(S.wind, 'keys', 1, 9, 2).name('Motion-blur samples (1 = off)').onFinishChange(() => dirty('scene'));
  wf.close();
- worldGui(w);
+ worldGui(w, freezeWorld);
  const sf = w.addFolder('Snowfall');
  FEATURES.forEach(f => f.gui?.snowfall?.(sf, S.snowfall));
  sf.onFinishChange(() => {
@@ -4320,6 +4321,15 @@ function applyState(st, keepHist) {
  select(null);
  renderShots();
  keepHist || resetHist();
+ commit();
+ worldChanged();
+}
+/* "Generate world": unedited frozen tree layers out, the macro rule's window layers in (forest.js freezeWindowTrees) */
+function freezeWorld() {
+ const cur = objs.children.map(o => [o.userData.kind, o.userData.p, o.position.toArray(), o.rotation.y, o.scale.x]);
+ const next = freezeWindowTrees(cur);
+ objs.children.slice().forEach((o, i) => next.includes(cur[i]) || del(o));
+ next.filter(o => !cur.includes(o)).forEach(o => addObj(...o));
  commit();
 }
 const serialize = () => ({
@@ -6729,7 +6739,12 @@ const AOP = new Map(),
 // into the pane rect through the normal output pass, which tone maps and encodes it once (the pipeline's own encoded output got it twice: washed white)
 const PRT = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType }),
  PQ = new THREE.QuadMesh(new THREE.MeshBasicNodeMaterial({ map: PRT.texture, depthTest: false, depthWrite: false }));
-const quick = quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass: devPass, layout, compose, hud: t => ($('hud').textContent = t), wake: () => (wake = performance.now()) });
+const quick = quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass: devPass, layout, compose, hud: t => ($('hud').textContent = t), wake: () => (wake = performance.now()),
+ pre: () => {
+  const a = updateChunks(pcam);
+  return macroForest.update(pcam) || a;
+ }
+});
 // AO in a pane: drawn straight to the canvas, the next pane's output pass copied its own buffer over it (only the last panes showed),
 // so like Live it renders linear into PRT and PQ draws that through the same output pass as the plain panes
 function aoSub(cam, r) {
@@ -6893,7 +6908,7 @@ const loopFn = t => {
  }
  const L = live() && pt;
  L || lodTick(t);
- macroForest.update(active);
+ if (macroForest.update(active)) wake = t;
  if (S.wind.sway > 0) {
   windTime.value = t / 1000;
   /* only a trees layer sways: with none, an idle editor keeps its on-demand rendering */

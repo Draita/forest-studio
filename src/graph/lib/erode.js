@@ -160,7 +160,7 @@ export function erodeGrid(T, n) {
    /* soften, fade out at the map edge */
    g[j * N1 + i] = (s / w) * sstep(0, 12, Math.min(i, j, N1 - 1 - i, N1 - 1 - j));
   }
- if (cache.size > 6) cache.delete(cache.keys().next().value);
+ if (cache.size >= 4) cache.delete(cache.keys().next().value);
  cache.set(key, g);
  return g;
 }

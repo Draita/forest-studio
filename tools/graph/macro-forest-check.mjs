@@ -1,6 +1,5 @@
 // node tools/graph/macro-forest-check.mjs : LRU, slot bookkeeping, culling counts, 150k impostor budget, windowPts -> layers, canopyAt determinism (stub sampler, no GPU)
 import { buildChunk, order, plan, LRU, Slots, Streamer, freezeWindowTrees, isEdited, keyOf, NS, BUDGET, CHUNK, MID, WIN } from '../../src/macro/forestCore.js';
-import { canopyAt } from '../../src/macro/canopy.js';
 import { vn } from '../../src/gen/forest.js';
 
 const fails = [];
@@ -135,20 +134,6 @@ const re = freezeWindowTrees({ ...W, seed: 99 }, Sm, [...objs, user]);
 ok(re.includes(ed) && re.includes(user) && re.filter(o => o[1].gen && o !== ed).every(o => o[1].gen.worldHash.startsWith('99|')), 'regeneration keeps edited and user layers, replaces the rest');
 ok(re.filter(o => o[1].gen && o[1].gen.tile === ed[1].gen.tile && o[1].preset === ed[1].preset).length === 1, 'no duplicate of an edited tile + species');
 ok(JSON.stringify(freezeWindowTrees(W, Sm, [])) === JSON.stringify(freezeWindowTrees(W, Sm, [])), 'freeze deterministic');
-
-// 6 canopyAt
-const pts = [[0, 0], [500, -300], [-1200, 800], [2500, 2500], [-4000, 1000]];
-const c1 = pts.map(([x, z]) => canopyAt(x, z, W, Sm)),
- c2 = pts.map(([x, z]) => canopyAt(x, z, W, Sm));
-ok(JSON.stringify(c1) === JSON.stringify(c2), 'canopyAt deterministic');
-ok(c1.every(c => c.cover >= 0 && c.cover <= 1 && c.tint.length === 3 && c.tint.every(v => v >= 0 && v <= 1)), 'canopyAt ranges');
-const hi = canopyAt(0, 0, { ...W, treeline: 100 }, Sm),
- lo = canopyAt(0, 0, { ...W, cover: 0 }, Sm);
-ok(hi.cover < c1[0].cover && lo.cover === 0, 'canopyAt follows treeline and cover');
-let dens = 0,
- cn = 0;
-for (let i = 0; i < 400; i++) (dens += canopyAt(i * 61 - 12000, i * 37, W, Sm).cover), cn++;
-console.log('mean far cover', (dens / cn).toFixed(2));
 
 console.log(fails.length ? fails.length + ' FAILED' : 'macro-forest-check: all ok');
 process.exit(fails.length ? 1 : 0);

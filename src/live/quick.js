@@ -19,7 +19,7 @@ const halton = (i, b) => {
 };
 let goodMs = 0; /* last Good run: Final is only offered after a Good that finished in under 60 s */
 
-export function quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass, layout, compose, hud, wake }) {
+export function quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass, layout, compose, hud, wake, pre }) {
  const acc = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
  const k = uniform(1);
  const quad = node => new THREE.QuadMesh(Object.assign(new THREE.MeshBasicNodeMaterial({ depthTest: false, depthWrite: false, transparent: true }), { colorNode: node }));
@@ -40,7 +40,8 @@ export function quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass, layo
   if (QK.on) throw new Error('quick: already running');
   if (preset === 'final' && goodMs > 60000) throw new Error('quick: Good took over 60 s here, Final is not offered');
   const dev = renderer.backend.device;
-  const frame = async () => (pass(), await dev.queue.onSubmittedWorkDone());
+  let moved = false; /* pre(): the shot camera's macro chunks and forest still changed */
+  const frame = async () => ((moved = !!pre?.()), pass(), await dev.queue.onSubmittedWorkDone());
   const res0 = S.render.res;
   const shutter0 = S.cam.shutter;
   const ov0 = overlay.visible;
@@ -66,6 +67,7 @@ export function quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass, layo
    S.render.res = res0 * s;
    layout();
    await frame(); /* builds the pipeline variant */
+   for (let i = 0; i < 60 && moved; i++) await frame(); /* the world streams around this camera first */
    const t1 = performance.now();
    for (let i = 0; i < 3; i++) await frame();
    const ms = (performance.now() - t1) / 3;

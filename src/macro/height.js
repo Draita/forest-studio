@@ -18,6 +18,13 @@ function mkRegions(s) {
   }
   return { s, list: L, at };
 }
+/* the region lookup is a closure and cannot be cloned: plain() strips it before any postMessage or IndexedDB put, withAt() puts it back */
+export const plain = g => ({ ...g, regions: { s: g.regions.s, list: g.regions.list } });
+export const withAt = g => {
+  const L = g.regions.list;
+  g.regions.at = (gi, gj) => L[clamp(gi, -1, 7) + 1 + (clamp(gj, -1, 7) + 1) * 9];
+  return g;
+};
 const _D = new Float64Array(9), _R = new Array(9);
 /* warped region lookup (300 m), continuous traits blended over 200 m, discrete ones from the nearest centre */
 export function regionAt(R, x, z, o = {}) {

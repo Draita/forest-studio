@@ -37,7 +37,7 @@ export function wireMacro({ scene, Ht, tCol, farHills, rebuild, refog, dirty }) 
 }
 
 /* GUI: the World folder rows (2e) */
-export function worldGui(parent) {
+export function worldGui(parent, freeze) {
  const f = parent.addFolder('World (10 km)');
  const W = S.world;
  const L = LIM.world;
@@ -57,7 +57,8 @@ export function worldGui(parent) {
  const win = { get wx() { return W.wx ?? 0; }, set wx(v) { W.wx = v; }, get wz() { return W.wz ?? 0; }, set wz(v) { W.wz = v; } };
  f.add(win, 'wx', -4000, 4000, 20).name('Window X (m)').onChange(ch());
  f.add(win, 'wz', -4000, 4000, 20).name('Window Z (m)').onChange(ch());
- f.add({ go: () => buildWorld(true) }, 'go').name('Generate world');
+ /* plan 4a: after the build, the window trees come from the macro rule */
+ f.add({ go: () => buildWorld(true).then(() => macro.S && freeze?.()) }, 'go').name('Generate world');
  f.close();
  return f;
 }

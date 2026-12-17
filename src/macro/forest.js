@@ -12,10 +12,9 @@ import { twigTex } from '../gen/barktex.js';
 import { groupShape, treeNeed } from '../graph/sinks/groupGeo.js';
 import { kindOf } from '../graph/lib/treeGroups.js';
 import { SP, SPECIES } from '../gen/forest.js';
+import { plain } from './height.js';
 import { NS, keyOf, order, plan, LRU, Streamer, freezeWindowTrees as freeze } from './forestCore.js';
-import { canopyBind } from './canopy.js';
 
-export { canopyAt } from './canopy.js';
 const CAP = 48000, // instances per shape buffer (16 B each)
  BUDGET_MS = 4,
  TAU = Math.PI * 2;
@@ -120,6 +119,7 @@ function bakeStep() {
 
 // ---- streaming
 function reset() {
+ ST.on = false;
  ST.gen++;
  ST.inflight.clear();
  ST.q = [];
@@ -129,8 +129,16 @@ function reset() {
  lru.clear();
  const S = macro.S;
  if (!S || !macro.world?.on) return;
- const m = { grid: macro.grid, world: worldOf(), wx: macro.world.wx, wz: macro.world.wz, L0: S.alt(0, 0) - S.M(0, 0) };
- canopyBind(m.world, S);
+ if (!ST.workers.length) {
+  /* first world publish: the workers start now, not at init */
+  const n = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 4) - 2));
+  ST.workers = [...Array(n)].map(() => {
+   const w = new FW();
+   w.onmessage = ({ data }) => (ST.done.push(data), (w.busy = false));
+   return w;
+  });
+ }
+ const m = { grid: plain(macro.grid), world: worldOf(), wx: macro.world.wx, wz: macro.world.wz, L0: S.alt(0, 0) - S.M(0, 0) };
  ST.workers.forEach(w => ((w.busy = false), w.postMessage(m)));
  ST.on = true;
 }
@@ -142,19 +150,14 @@ export const macroForest = {
  init(scene, renderer) {
   ST.scene = scene;
   ST.R = renderer;
-  const n = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 4) - 2));
-  ST.workers = [...Array(n)].map(() => {
-   const w = new FW();
-   w.onmessage = ({ data }) => (ST.done.push(data), (w.busy = false));
-   return w;
-  });
   onMacro(reset);
   reset();
  },
  update(camera) {
-  if (!ST.on || !macro.S) return;
+  if (!ST.on || !macro.S) return false;
   const t0 = performance.now(),
    cp = camera.position;
+  let busy = ST.done.length > 0;
   // 1 results -> LRU
   while (ST.done.length && performance.now() - t0 < BUDGET_MS) {
    const r = ST.done.shift(),
@@ -175,19 +178,35 @@ export const macroForest = {
    w.postMessage({ ix: c.ix, iz: c.iz, gen: ST.gen });
   }
   // 3 shapes
-  if (performance.now() - t0 < BUDGET_MS) (shapeStep(), bakeStep());
+  /* a step that took over 30 ms is paid back with skipped frames */
+  if (ST.skip > 0) ST.skip--;
+  else if (performance.now() - t0 < BUDGET_MS) {
+   const t1 = performance.now();
+   shapeStep();
+   bakeStep();
+   const d = performance.now() - t1;
+   if (d > 30) ST.skip = Math.min(30, Math.ceil(d / 16));
+  }
+  busy ||= ST.inflight.size > 0 || ST.q.length > 0 || shapes.some(h => h.st === 'growing' || h.st === 'baking');
   // 4 culling plan -> slot diff -> GPU
   camera.updateMatrixWorld();
   fr.setFromProjectionMatrix(pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), ST.R.coordinateSystem);
-  sm.sync(plan(lru.values(), cp, fr.planes.map(p => [p.normal.x, p.normal.y, p.normal.z, p.constant])));
+  const sy = sm.sync(plan(lru.values(), cp, fr.planes.map(p => [p.normal.x, p.normal.y, p.normal.z, p.constant])));
+  busy ||= sy.written + sy.freed > 0 || sy.compacted;
   for (const s of dirty) {
    const h = shapes[s];
    if (!h.mesh) continue;
    h.mesh.geometry.attributes.inst.needsUpdate = true;
    h.mesh.geometry.instanceCount = sm.slots[s].end;
-   h.mesh.visible = sm.slots[s].end > 0;
+   h.mesh.visible = !ST.tracing && sm.slots[s].end > 0;
   }
   dirty.clear();
   this.ms = performance.now() - t0;
+  return busy;
+ },
+ /* the path tracer walks the scene: impostors stay out of its BVH (hidden while it builds) */
+ trace(on) {
+  ST.tracing = on;
+  shapes.forEach((h, s) => h.mesh && (h.mesh.visible = !on && sm.slots[s].end > 0));
  }
 };
