@@ -66,8 +66,8 @@ import { inspire } from './inspire.js';
 // u:people
 import { SCENES } from './scenes.js';
 import { SKY } from './gen/moods.js';
-import { TEX, MODELS, snowN, snowF, snowC, snowA, snowR, snowMat, sunU, sunC, sssN, groundN, snowLook, setTex, init as initSnowmat } from './snowmat.js';
-export { TEX, MODELS, snowN, snowF, snowC, snowA, snowR, snowMat } from './snowmat.js';
+import { TEX, MODELS, snowN, snowF, snowC, snowA, snowR, snowMat, sunU, sunC, sssN, groundN, snowLook, setTex, snowLiveN, init as initSnowmat } from './snowmat.js';
+export { TEX, MODELS, snowN, snowF, snowC, snowA, snowR, snowMat, snowLiveN } from './snowmat.js';
 import { gz } from './lib/gz.js';
 import { dng } from './lib/dng.js';
 import { init as nInit, DWM, lifeC, sceneTrees, wells, windG, lazyW, WJ, wellsIdle, wellPump, buildLife, lifeClear, lifeStands, lifeRows, lifeDone, setLifeSink, LIFE, NAT, wet, smooth, hashQ, lifeQ, natSync } from './nature.js';
@@ -2576,10 +2576,10 @@ const lqSheen = new Map(),
    const m = o.isMesh && o.material;
    if (!m?.isMeshPhysicalMaterial) return;
    /* a person's trail patch is snow, not clothing: no sheen (glowed as a pale square at grazing angles), and it follows snowMat's Live nodes like the terrain */
-   /* roof / prop snow (propmats.js snowClone) too: Live glints on the roofs like the ground */
+   /* roof / prop snow (propmats.js snowClone) too, but with the sparse, dimmer, footprint-faded glint (snowmat.js snowLiveN): the ground's read as salt on far roofs */
    if (o.userData.patch || m.userData.snowW) {
     m.roughnessNode = snowMat.roughnessNode;
-    m.emissiveNode = snowMat.emissiveNode;
+    m.emissiveNode = m.userData.snowW ? snowLiveN() : snowMat.emissiveNode;
     m.needsUpdate = true;
     return;
    }
