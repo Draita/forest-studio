@@ -4,6 +4,7 @@ import { moundGeo, propGeo } from './props.js';
 import { rockMat } from './propmats.js';
 import { snowMat, lodInst } from '../main.js';
 import { Ht } from '../terrainField.js';
+import { waterY } from '../water.js';
 
 // instance 8 variants of a prop at world points [x, z, scale], sunk slightly into the snow
 export function scatterInto(parent, type, color, snow, seed, pts) {
@@ -28,7 +29,7 @@ export function scatterInto(parent, type, color, snow, seed, pts) {
   smat = Object.assign(snowMat.clone(), { vertexColors: false }); // any prop geo may carry a snow shell (rocks, grass mounds, stick drifts)
  if (thin) mat.userData.thin = 0.12; // render only: faint thin-sheet transmission so backlit blades glow straw instead of going black (cardMats)
  pts.forEach(([x, z, sc, sk = 0.03], i) => {
-  v.set(x, Ht(x, z) - sk, z).applyMatrix4(inv);
+  v.set(x, type === 'rocks' ? Math.max(Ht(x, z) - sk, waterY(x, z) - 0.16 * sc) : Ht(x, z) - sk, z).applyMatrix4(inv); // stones in a lake stand on the water line, not the bed
   q.setFromAxisAngle(Y, r() * 6.283).premultiply(new THREE.Quaternion().setFromAxisAngle(X, (r() - 0.5) * 0.25));
   M[gr ? (r() < 0.25 ? 18 + ((r() * 6) | 0) : (r() * 18) | 0) : i % V].push(
    new THREE.Matrix4().compose(v, q, new THREE.Vector3().setScalar(sc * (0.6 + r() * 0.8)))
