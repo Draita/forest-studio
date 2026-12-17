@@ -158,6 +158,27 @@ New `src/live/quick.js`, `fs.quick({ preset })` in `/#dev`. The steps:
 - **The window material samples it too.** Otherwise window ground beyond the ±60 m sun shadow stays lit while the macro valley next to it is in shadow.
 - G6 reuses the same march, with the wind direction instead of the sun, as an upwind-exposure grid.
 
+### 2g. Horizon ring (10 → 60 km)
+
+A 10 km world holds one or two 500-1500 m peaks, but not whole ranges: a big massif is 5-15 km across at its base. Classic "range behind range in haze" views see mountains 20-60 km away. At that distance only the silhouette matters, so a third, very cheap layer adds them.
+
+| | Value |
+|---|---|
+| Extent | ring from 5 km (the macro edge) to 60 km |
+| Grid | `horizonGrid(world)` → `Float32Array(301²)` over ±60 km, 400 m cells; the inner ±5 km is ignored |
+| Shape | ridged noise at 3-4x the macro wavelength, peaks 2000-3500 m (`S.world.horizonH`), ranges as 2-4 concentric bands with valleys between them, so they layer in depth |
+| Join | in a 2 km blend band from 5 to 7 km, height = `mix(macro edge, horizon)`, so there is no wall at the macro edge; the macro grid's outer 500 m is lowered toward the band |
+| Erosion | none: only a 3x3 smooth and a ridge-sharpening power |
+| Mesh | one static ring mesh, about 150 × 150 cells with denser rings near 5 km, about 40k triangles, built once in the macro worker (~0.3 s) |
+| Material | `macroMat` without forest and without detail textures: snow above `snowline` (raised by distance for the colder high peaks), rock on steep slopes, a dark forest tint below the treeline, all from vertex colour |
+| Shadows | the sun-shadow grid (2d) is extended over the ring at 400 m |
+| Fog | aerial perspective to 60 km: the fog far plane and `FOGCAP` go to 60000 when `world.on`; the optical-depth law gives the fading layers by itself |
+| Camera | far plane 65 km; log depth is already on (`view.js:13`), so precision holds |
+| Trees and tracer | none; `noTrace` |
+| Placement | horizon peaks are biased to the view directions that `pickWindow` scores as open, so the window sees ranges down its valleys |
+
+Budget: +40k triangles, +0.36 MB grid, +0.3 s build. L2 adds a target: at least 3 depth layers in the distance band, from valley views.
+
 ### 2e. State: `S.world`, in `DEF()` and `LIM` in `src/state.js`
 
 | Key | Default | LIM |
@@ -171,6 +192,7 @@ New `src/live/quick.js`, `fs.quick({ preset })` in `/#dev`. The steps:
 | `treeline` | 1150 | 600-1600 |
 | `snowline` | 1300 | 400-1600 |
 | `cover` | 0.6 | 0-1 |
+| `horizonH` | 2800 | 0-3500 (0 = no horizon ring, 2g) |
 | `wx`, `wz` | 0, 0 | window centre in macro coordinates; set by 3a in phase 2, moved by phase B |
 
 Wind is **not** a new key. `S.wind.dir` already exists (`state.js:68`, default 30°), and drifts, `bumpN` and the snow ripple lattice (`snowmat.js:41-57`) are built for it. G6 and G9 read `S.wind.dir`, meaning the direction the wind blows from.
@@ -406,6 +428,7 @@ Every phase is tuned by a loop: generate, measure, compare with targets, change 
 | 4 forests | 2 | large | impostor memory, the window freeze |
 | G1-G8 composition (cheap) | 2a, 4a | medium | tuning by eye: use the `--map` PNG and Draft renders |
 | G9-G15 composition | 2a, 3, 4a | large | peak shapes vs erosion, cirque lakes |
+| 2g horizon ring | 2, after the visual fixes | small | the blend band at the macro edge; fog tuning to 60 km |
 | 5 atmosphere | 2 | small | |
 | 1+ Final preset | 1 | small | GPU texture limit |
 | B movable window | 2-4 | large, mechanical | regressions across 25 files |
