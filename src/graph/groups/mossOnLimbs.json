@@ -1,0 +1,233 @@
+{
+ "version": 1,
+ "seed": 1,
+ "nodes": [
+  {
+   "id": "align",
+   "type": "scatter.align",
+   "v": 1,
+   "params": {
+    "normal": "surface",
+    "blend": 0.2,
+    "yaw": "random",
+    "tilt": 40
+   },
+   "pos": [
+    1040,
+    0
+   ]
+  },
+  {
+   "id": "jitter",
+   "type": "scatter.jitter",
+   "v": 1,
+   "params": {
+    "position": 0.05,
+    "yaw": 180,
+    "scale": 0.3
+   },
+   "pos": [
+    780,
+    0
+   ]
+  },
+  {
+   "id": "limbs",
+   "type": "tree.branchLevel",
+   "v": 1,
+   "params": {
+    "level": 1,
+    "mode": "spiral",
+    "count": 6,
+    "spacing": 0.7,
+    "offset": 137.5,
+    "start": 0.1,
+    "end": 0.8,
+    "angle": 80,
+    "angleTop": 55,
+    "angleJitter": 12,
+    "length": 0,
+    "lengthRel": 0.3,
+    "childRatio": 0,
+    "shorten": 0.55,
+    "variation": 0.35,
+    "asymmetry": 0.25,
+    "segment": 0.28,
+    "momentum": 0.5,
+    "wander": 0.1,
+    "gravity": 0.1,
+    "gravityTop": -0.03,
+    "tipUp": 0.12,
+    "kink": 0.1,
+    "flat": 0,
+    "stubs": 0,
+    "useMask": false,
+    "mask": {
+     "cx": 0,
+     "cz": 0,
+     "rMin": 0,
+     "rMax": 10,
+     "a0": 0,
+     "a1": 360,
+     "hMin": 0,
+     "hMax": 100
+    }
+   },
+   "pos": [
+    260,
+    0
+   ]
+  },
+  {
+   "id": "moss",
+   "type": "scatter.instanceOnPoints",
+   "v": 1,
+   "params": {
+    "asset": {
+     "ref": "asset:fern",
+     "params": {}
+    },
+    "scaleMin": 0.12,
+    "scaleMax": 0.3,
+    "variants": 3
+   },
+   "pos": [
+    1300,
+    0
+   ]
+  },
+  {
+   "id": "old",
+   "type": "scatter.pointsOnCurve",
+   "v": 1,
+   "params": {
+    "mode": "random",
+    "count": 6,
+    "spacing": 0.6,
+    "offset": 137.5
+   },
+   "pos": [
+    520,
+    0
+   ]
+  },
+  {
+   "id": "trunk",
+   "type": "tree.trunk",
+   "v": 1,
+   "params": {
+    "height": 12,
+    "segment": 0.3,
+    "wander": 0.012,
+    "up": 0.04,
+    "sweep": 0.025,
+    "topBend": 0.08,
+    "lean": 0,
+    "leaders": 0,
+    "forkHeight": 0.45,
+    "forkAngle": 36
+   },
+   "pos": [
+    0,
+    0
+   ]
+  }
+ ],
+ "links": [
+  {
+   "from": [
+    "jitter",
+    "points"
+   ],
+   "to": [
+    "align",
+    "points"
+   ]
+  },
+  {
+   "from": [
+    "old",
+    "points"
+   ],
+   "to": [
+    "jitter",
+    "points"
+   ]
+  },
+  {
+   "from": [
+    "trunk",
+    "curves"
+   ],
+   "to": [
+    "limbs",
+    "parents"
+   ]
+  },
+  {
+   "from": [
+    "align",
+    "points"
+   ],
+   "to": [
+    "moss",
+    "points"
+   ]
+  },
+  {
+   "from": [
+    "limbs",
+    "curves"
+   ],
+   "to": [
+    "old",
+    "curves"
+   ]
+  }
+ ],
+ "groups": {},
+ "exposed": [
+  {
+   "node": "limbs",
+   "param": "count",
+   "label": "Limbs"
+  },
+  {
+   "node": "moss",
+   "param": "scaleMax",
+   "label": "Max size"
+  },
+  {
+   "node": "old",
+   "param": "count",
+   "label": "Moss per limb"
+  }
+ ],
+ "meta": {
+  "name": "mossOnLimbs",
+  "title": "Moss on limbs",
+  "domain": "foliage",
+  "inputs": {
+   "height": [
+    [
+     "align",
+     "height"
+    ]
+   ]
+  },
+  "outputs": {
+   "points": [
+    "moss",
+    "points"
+   ],
+   "asset": [
+    "moss",
+    "asset"
+   ],
+   "limbs": [
+    "limbs",
+    "curves"
+   ]
+  }
+ }
+}

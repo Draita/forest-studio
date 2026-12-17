@@ -1,0 +1,30 @@
+{
+ "note": "written by tools/graph/edit-perf.mjs --update; ms, cal = calibration loop of the writing machine",
+ "cal": 47.6,
+ "scenes": {
+  "preset:Return Home": {
+   "setParam": 0.0007,
+   "oldTick": 0.1669,
+   "evalIdle": 1.0976,
+   "evalOne": 0.9926,
+   "queries": 0.2049,
+   "nodes": 135
+  },
+  "preset:Hill Line": {
+   "setParam": 0.0005,
+   "oldTick": 0.1474,
+   "evalIdle": 0.6618,
+   "evalOne": 0.6959,
+   "queries": 0.111,
+   "nodes": 122
+  },
+  "preset:Fog Grove": {
+   "setParam": 0.0005,
+   "oldTick": 0.1188,
+   "evalIdle": 0.6614,
+   "evalOne": 0.5818,
+   "queries": 0.0887,
+   "nodes": 108
+  }
+ }
+}

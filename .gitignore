@@ -1,0 +1,10 @@
+node_modules/
+build/
+notify.log
+*.glb.txt
+fab-src/
+.claude/worktrees/
+graphify-out/
+assets/local/
+agent_log.md
+shots/

@@ -1,0 +1,42 @@
+import * as THREE from 'three/webgpu';
+import { mul } from '../lib/util.js';
+import { moundGeo, propGeo } from './props.js';
+import { rockMat } from './propmats.js';
+import { snowMat, lodInst } from '../main.js';
+import { Ht } from '../terrainField.js';
+
+// instance 8 variants of a prop at world points [x, z, scale], sunk slightly into the snow
+export function scatterInto(parent, type, color, snow, seed, pts) {
+ const gr = type === 'dry grass',
+  V = gr ? 24 : 8,
+  G = [...Array(V)].map((_, i) => propGeo(type, seed + i * 31, snow, gr && i >= 18, color)),
+  M = G.map(() => []),
+  MG = gr && G.map((_, i) => (i < 18 ? moundGeo(mul(seed * 5 + i)) : null)),
+  r = mul(seed * 17 + 9),
+  inv = parent.matrixWorld.clone().invert(),
+  q = new THREE.Quaternion(),
+  Y = new THREE.Vector3(0, 1, 0),
+  X = new THREE.Vector3(1, 0, 0),
+  v = new THREE.Vector3();
+ const thin = gr || type === 'reeds',
+  mat = new THREE[thin ? 'MeshPhysicalMaterial' : 'MeshStandardMaterial']({
+   vertexColors: true,
+   roughness: 0.95,
+   side: thin ? THREE.DoubleSide : THREE.FrontSide,
+   ...(type === 'rocks' && rockMat())
+  }),
+  smat = Object.assign(snowMat.clone(), { vertexColors: false }); // any prop geo may carry a snow shell (rocks, grass mounds, stick drifts)
+ if (thin) mat.userData.thin = 0.12; // render only: faint thin-sheet transmission so backlit blades glow straw instead of going black (cardMats)
+ pts.forEach(([x, z, sc, sk = 0.03], i) => {
+  v.set(x, Ht(x, z) - sk, z).applyMatrix4(inv);
+  q.setFromAxisAngle(Y, r() * 6.283).premultiply(new THREE.Quaternion().setFromAxisAngle(X, (r() - 0.5) * 0.25));
+  M[gr ? (r() < 0.25 ? 18 + ((r() * 6) | 0) : (r() * 18) | 0) : i % V].push(
+   new THREE.Matrix4().compose(v, q, new THREE.Vector3().setScalar(sc * (0.6 + r() * 0.8)))
+  );
+ });
+ G.forEach((g, i) => {
+  if (!M[i].length) return;
+  for (const [gg, mm] of [[g, mat], ...(MG?.[i] ? [[MG[i], smat]] : []), ...(g.userData.snow ? [[g.userData.snow, smat]] : [])])
+   lodInst(parent, gg, mm, M[i], gr || type === 'reeds');
+ });
+}

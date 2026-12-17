@@ -1,0 +1,563 @@
+// ---------- prop materials: scanned Poly Haven sets (CC0) and the procedural ones (end grain, carrot, carved runes), the PM registry and propMesh ----------
+import { cvs } from '../lib/dom.js';
+import * as THREE from 'three/webgpu';
+import { createNoise2D } from 'simplex-noise';
+import { mul, sstep } from '../lib/util.js';
+import { normTex, hNorm, AS } from '../lib/tex.js';
+import { scanBark } from './trees.js';
+import { dirty, barkTex, snowMat } from '../main.js';
+import { bakePaving } from '../lib/paving.js';
+
+// scanned Poly Haven (CC0) material set n (diff / nor_gl / arm, 1k): arm R = ao, G = roughness; vertex colour only tints it. rock_08 on the rocks' per-face projected uv (2.2 tiles per rock unit);
+// rough_wood (0.5 m tile, grain along v) on the hut's logs and the feeder post, wood_planks_grey (1.5 m, 5 planks, grain along v) on boards and roofs
+const SMT = {};
+const scanMat = (n, ns = 1) =>
+ (SMT[n] ??= (() => {
+  const L = (ch, srgb) => {
+   const t = new THREE.TextureLoader().load(`${AS}textures/${n}_${ch}_1k.jpg`);
+   t.wrapS = t.wrapT = THREE.RepeatWrapping;
+   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+   t.anisotropy = 8;
+   return t;
+  };
+  const a = L('arm');
+  return { map: L('diff', 1), normalMap: L('nor_gl'), normalScale: new THREE.Vector2(ns, ns), aoMap: a, roughnessMap: a, roughness: 1 };
+ })());
+export const rockMat = () => scanMat('rock_08', 2.2);
+// end grain (rings, radial checks, bark rim), wood grain normals (u along the grain, 1 tile/m), packed-snow lumps; built on first use
+let PT;
+const propTex = () =>
+ (PT ??= (() => {
+  const N = 256,
+   c = cvs(N),
+   x = c.getContext('2d'),
+   id = x.createImageData(N, N),
+   n2 = createNoise2D(mul(31));
+  for (let j = 0; j < N; j++)
+   for (let i = 0; i < N; i++) {
+    const u = (i / N) * 2 - 1,
+     v = (j / N) * 2 - 1,
+     d = Math.hypot(u, v),
+     a = Math.atan2(v, u),
+     w = d + n2(u * 3, v * 3) * 0.025 + n2(Math.cos(a) * 2, Math.sin(a) * 2) * 0.015;
+    const late = sstep(0.55, 1, Math.sin(w ** 0.85 * 26 * 6.283) * 0.5 + 0.5),
+     ck = sstep(0.035, 0, Math.abs(n2(Math.cos(a) * 2.5, Math.sin(a) * 2.5))) * sstep(0.25, 0.8, d),
+     bk = sstep(0.9, 0.95, d);
+    const t = (1 - 0.22 * late) * (1 - 0.18 * sstep(0.4, 0, d)) * (1 - 0.6 * ck) * (0.92 + 0.08 * n2(u * 40, v * 40));
+    id.data.set([...[176, 152, 118].map((q, k) => (q * t + ([146, 142, 134][k] - q * t) * 0.35) * (1 - bk) + [62, 50, 40][k] * bk), 255], (j * N + i) * 4);
+   }
+  x.putImageData(id, 0, 0);
+  const ring = new THREE.CanvasTexture(c);
+  ring.colorSpace = THREE.SRGBColorSpace;
+  return {
+   ring,
+   wood: normTex(256, (n, u, v) => n(2, 40) * 0.45 + n(3, 90) * 0.25 + n(1, 12) * 0.3, 3),
+   snow: normTex(128, (n, u, v) => n(4, 4) * 0.6 + n(10, 10) * 0.4, 1.2)
+  };
+ })());
+// scanned Poly Haven sets (CC0) on the props: diff / nor_gl / arm (ao, rough, metal) at 1k; rep = tiles per metre of the props' metric uv; grey: the diffuse as a grey detail map (mean ~.78) so vertex colours set the hue (the knit)
+const PHT = {},
+ phSet = (id, rep = 1, grey, ns = 1) =>
+  (PHT[id] ??= (() => {
+   const L = (ch, srgb) => {
+     const t = new THREE.TextureLoader().load(`${AS}textures/${id}_${ch}_1k.jpg`);
+     t.wrapS = t.wrapT = THREE.RepeatWrapping;
+     t.repeat.set(rep, rep);
+     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+     t.anisotropy = 8;
+     return t;
+    },
+    a = L('arm');
+   let map = L('diff', 1);
+   if (grey) {
+    map = new THREE.CanvasTexture(cvs(1));
+    Object.assign(map, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, colorSpace: THREE.SRGBColorSpace, anisotropy: 8 });
+    map.repeat.set(rep, rep);
+    new THREE.ImageLoader().load(`${AS}textures/${id}_diff_1k.jpg`, im => {
+     const c = cvs(im.width, im.height),
+      x = c.getContext('2d');
+     x.drawImage(im, 0, 0);
+     const D = x.getImageData(0, 0, c.width, c.height),
+      d = D.data,
+      l = i => d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11;
+     let m = 0;
+     for (let i = 0; i < d.length; i += 4) m += l(i);
+     m /= d.length / 4;
+     for (let i = 0; i < d.length; i += 4) d.fill(Math.min(255, (l(i) / m) * 200), i, i + 3);
+     x.putImageData(D, 0, 0);
+     map.image = c;
+     map.needsUpdate = true;
+     dirty('scene');
+    });
+   }
+   return { map, normalMap: L('nor_gl'), normalScale: new THREE.Vector2(ns, ns), aoMap: a, roughnessMap: a, metalnessMap: a, roughness: 1, metalness: 1 };
+  })());
+// snowman's carrot (no carrot scan on Poly Haven): orange root, pale streaks along it, ~26 uneven growth rings as shallow grooves fading round the circumference (u around, v along)
+let CRT;
+const carrotTex = () =>
+ (CRT ??= (() => {
+  const N = 256,
+   c = cvs(N),
+   x = c.getContext('2d'),
+   id = x.createImageData(N, N),
+   h = new Float32Array(N * N),
+   n2 = createNoise2D(mul(77)),
+   rr = mul(78);
+  const rings = [...Array(26)].map((_, k) => [(k + 0.5 + (rr() - 0.5) * 0.7) / 26, 0.4 + rr() * 0.6, rr() * 9]);
+  for (let j = 0; j < N; j++)
+   for (let i = 0; i < N; i++) {
+    const a = (i / N) * 6.2832,
+     v = j / N,
+     ca = Math.cos(a),
+     sa = Math.sin(a),
+     st = n2(ca * 2 + v * 3, sa * 2) * 0.5 + n2(ca * 7 + v * 40, sa * 7) * 0.3;
+    let g = 0;
+    for (const [p, dp, o] of rings) {
+     const q = Math.abs(v - p) * N;
+     if (q < 4) g = Math.max(g, dp * sstep(4, 0, q) * sstep(-0.3, 0.3, n2(ca * 1.5 + o, sa * 1.5)));
+    }
+    h[j * N + i] = st * 0.25 - g;
+    const t = (1 + st * 0.12) * (1 - 0.4 * g);
+    id.data.set([235 * t, 115 * t * (1 - 0.15 * g), 30 * t, 255], (j * N + i) * 4);
+   }
+  x.putImageData(id, 0, 0);
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return { map, normalMap: hNorm(N, h, 5), roughness: 0.55 };
+ })());
+// carved runes on the signpost boards: one row per board face ({ t: text, a: face aspect, s: seed }), Younger Futhark staves as polylines in glyph units (stave x = 0, height 1, y down);
+// colour = dark weathered groove, alpha = the cut (decal, alphaTest), normal map from the blurred cut (V-shaped grooves)
+const RUNE = {
+ f: [
+  [0, 0, 0, 1],
+  [0, 0.35, 0.35, 0.1],
+  [0, 0.6, 0.35, 0.35]
+ ],
+ u: [[0, 1, 0, 0, 0.35, 0.4, 0.35, 1]],
+ þ: [
+  [0, 0, 0, 1],
+  [0, 0.3, 0.3, 0.5, 0, 0.7]
+ ],
+ o: [
+  [0, 0, 0, 1],
+  [0, 0.2, -0.3, 0.45],
+  [0, 0.45, -0.3, 0.7]
+ ],
+ r: [[0, 1, 0, 0, 0.33, 0.22, 0, 0.45, 0.33, 1]],
+ k: [
+  [0, 0, 0, 1],
+  [0, 0.4, 0.33, 0.1]
+ ],
+ h: [
+  [0, 0, 0, 1],
+  [-0.3, 0.25, 0.3, 0.65],
+  [0.3, 0.25, -0.3, 0.65]
+ ],
+ n: [
+  [0, 0, 0, 1],
+  [-0.25, 0.35, 0.25, 0.6]
+ ],
+ i: [[0, 0, 0, 1]],
+ a: [
+  [0, 0, 0, 1],
+  [-0.25, 0.6, 0.25, 0.35]
+ ],
+ s: [[-0.15, 0, -0.15, 0.45, 0.15, 0.55, 0.15, 1]],
+ t: [
+  [0, 0, 0, 1],
+  [-0.3, 0.3, 0, 0, 0.3, 0.3]
+ ],
+ b: [[0, 1, 0, 0, 0.3, 0.25, 0, 0.5, 0.3, 0.75, 0, 1]],
+ m: [
+  [0, 0, 0, 1],
+  [-0.3, 0, 0, 0.35, 0.3, 0]
+ ],
+ l: [
+  [0, 0, 0, 1],
+  [0, 0, 0.33, 0.35]
+ ],
+ R: [
+  [0, 0, 0, 1],
+  [-0.3, 1, 0, 0.65, 0.3, 1]
+ ],
+ ':': []
+};
+const runeTex = rows => {
+ const N = 1024,
+  rh = N / rows.length,
+  mk = () => cvs(N),
+  cc = mk(),
+  hc = mk(),
+  cx = cc.getContext('2d'),
+  hx = hc.getContext('2d');
+ hx.fillStyle = '#000';
+ hx.fillRect(0, 0, N, N);
+ rows.forEach(({ t, a, s }, k) => {
+  const rj = mul(s + 1),
+   gl = [...t],
+   adv = 0.62,
+   wu = gl.length * adv,
+   sx0 = (0.66 * N) / a,
+   sx = Math.min(sx0, (N * 0.92) / wu),
+   sy = (rh * 0.66 * sx) / sx0,
+   ox = (N - wu * sx) / 2 + (sx * adv) / 2,
+   oy = k * rh + (rh - sy) / 2;
+  const ln = [];
+  gl.forEach((ch, q) => {
+   if (ch === ':') {
+    ln.push(
+     [
+      [q * adv, 0.35],
+      [q * adv, 0.35]
+     ],
+     [
+      [q * adv, 0.7],
+      [q * adv, 0.7]
+     ]
+    );
+    return;
+   }
+   for (const P of RUNE[ch] ?? [])
+    ln.push(P.reduce((A, _, e) => (e % 2 ? A : [...A, [q * adv + P[e] + (rj() - 0.5) * 0.04, P[e + 1] + (rj() - 0.5) * 0.04]]), []));
+  });
+  for (const [ctx, w, col] of [
+   [cx, 0.1, '#2a2119'],
+   [hx, 0.16, '#fff']
+  ]) {
+   ctx.strokeStyle = col;
+   ctx.lineCap = ctx.lineJoin = 'round';
+   ctx.lineWidth = w * sx;
+   ctx.filter = ctx === hx ? `blur(${(sx * 0.04).toFixed(1)}px)` : 'none';
+   for (const P of ln) {
+    ctx.beginPath();
+    P.forEach(([px, py], e) => ctx[e ? 'lineTo' : 'moveTo'](ox + px * sx, oy + py * sy));
+    if (P.length < 3 && P[0][0] === P.at(-1)[0] && P[0][1] === P.at(-1)[1]) ctx.lineTo(ox + P[0][0] * sx + 0.5, oy + P[0][1] * sy);
+    ctx.stroke();
+   }
+  }
+ });
+ const hd = hx.getImageData(0, 0, N, N).data,
+  h = new Float32Array(N * N).map((_, i) => -hd[i * 4] / 255),
+  map = new THREE.CanvasTexture(cc);
+ map.colorSpace = THREE.SRGBColorSpace;
+ map.anisotropy = 8;
+ return { map, normalMap: hNorm(N, h, 6), alphaTest: 0.5, roughness: 1 };
+};
+
+// street paving: CPU-baked (lib/paving.js) colour + normal + ao/roughness, uv in metres (repeat = 1 / tile). G.pv = { seed, dust } from the street layer; cached per kind + seed + dust
+const PAVE = new Map();
+const pave = kind => G => {
+ const seed = G.pv?.seed ?? 1;
+ const dust = Math.round((G.pv?.dust ?? 0) * 8) / 8;
+ const key = `${kind}|${seed}|${dust}`;
+ let m = PAVE.get(key);
+ if (!m) {
+  const b = bakePaving(kind, { seed, N: 512, dust });
+  const mkc = (data, srgb) => {
+   const c = cvs(b.N);
+   c.getContext('2d').putImageData(new ImageData(data, b.N, b.N), 0, 0);
+   const t = new THREE.CanvasTexture(c);
+   t.wrapS = t.wrapT = THREE.RepeatWrapping;
+   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+   t.anisotropy = 8;
+   return t;
+  };
+  const map = mkc(b.rgb, true);
+  const ao = mkc(b.arm, false);
+  const nm = hNorm(b.N, b.h, kind === 'asphalt' ? 3 : 5);
+  for (const t of [map, ao, nm]) t.repeat.set(1 / b.tile, 1 / b.tile);
+  m = { map, normalMap: nm, aoMap: ao, roughnessMap: ao, roughness: 1, normalScale: new THREE.Vector2(1, 1) };
+  PAVE.set(key, m);
+ }
+ return { ...m };
+};
+export const PM = {
+ cobble: pave('cobble'), setts: pave('setts'), herringbone: pave('herringbone'), fan: pave('fan'), asphalt: pave('asphalt'), pavers: pave('pavers'), granite: pave('granite'), slush: pave('slush'),
+ mark: () => ({ roughness: 0.7 }),
+ ice: () => ({ roughness: 0.12 }),
+ led: (G, on) => ({ roughness: 0.4, emissive: '#f4f1e6', emissiveIntensity: on ? 30 : 1.5 }),
+ tred: (G, on) => ({ roughness: 0.4, emissive: '#ff2a1a', emissiveIntensity: on ? 8 : 0 }),
+ tamber: () => ({ roughness: 0.4 }),
+ tgreen: () => ({ roughness: 0.4 }),
+ bark: G => {
+  const b = barkTex(G.sp);
+  return { map: b.c, normalMap: b.n, normalScale: new THREE.Vector2(b.s, b.s) };
+ },
+ scan: G => {
+  const b = scanBark(G.sp) || barkTex(G.sp);
+  return { map: b.c, normalMap: b.n, normalScale: new THREE.Vector2(b.s, b.s), ...(b.a && { aoMap: b.a, roughnessMap: b.a, roughness: 1 }) };
+ },
+ /* logs/stumps: the trees' scanned bark */ wood: () => ({ normalMap: propTex().wood, normalScale: new THREE.Vector2(0.8, 0.8) }),
+ end: () => ({ map: propTex().ring }),
+ snow: () => ({ normalMap: propTex().snow, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 0.8 }),
+ rock: () => rockMat(),
+ log: () => scanMat('rough_wood'),
+ plank: () => scanMat('wood_planks_grey'),
+ metal: () => ({ roughness: 0.5, metalness: 0.5 }),
+ plain: () => ({}),
+ gwood: () => phSet('rough_wood', 2),
+ twood: () => phSet('wood_table_worn', 1.5),
+ paint: () => phSet('green_metal_rust', 2),
+ steel: () => phSet('rusty_metal_02', 3),
+ knit: () => phSet('knitted_fleece', 1, 1),
+ carrot: () => carrotTex(),
+ rune: G => (G.rt ??= runeTex(G.rune)),
+ // lamp bulb: frosted; "Light on" makes it a warm emitter (the tracer samples it as an area light; the editor adds a point light in builders.prop)
+ bulb: (G, on) => (on ? { roughness: 0.4, emissive: '#ffb468', emissiveIntensity: 40 } : { roughness: 0.4 }),
+ /* buildings (src/gen/buildings.js): scanned CC0 sets, rep = tiles per metre of the metric uv */
+ plaster: () => phSet('plaster_grey_04', 0.9, 1, 2.2),
+ brick: () => phSet('red_brick_03', 1, 0, 1.6),
+ stone: () => phSet('stone_wall_04', 0.6, 0, 1.8),
+ slate: () => phSet('roof_slates_03', 0.34),
+ rtile: () => phSet('clay_roof_tiles_02', 0.4),
+ htimber: () => phSet('rough_wood', 1.4, 1),
+ concrete: () => ({ roughness: 0.95 }),
+ bitumen: () => ({ roughness: 0.85, metalness: 0 }),
+ /* window pane: plain glossy standard material (the path tracer wants plain maps); `on` lights it warm from inside */
+ wglass1: (G, on) => ({ roughness: 0.2, metalness: 0.05, ...(on && { emissive: '#ff9a4a', emissiveIntensity: 0.6 }) }),
+ wglass2: (G, on) => ({ roughness: 0.06, metalness: 0.15, ...(on && { emissive: '#ffb36a', emissiveIntensity: 1.6 }) }),
+ wglass3: (G, on) => ({ roughness: 0.06, metalness: 0.15, ...(on && { emissive: '#ffd096', emissiveIntensity: 2.6 }) }),
+ wglass: (G, on) => ({ roughness: 0.06, metalness: 0.15, ...(on && { emissive: '#ffcf8a', emissiveIntensity: 2.2 }) })
+};
+export const propMesh = (G, k, on) => {
+ const m = new THREE.Mesh(
+  G.g[k].clone(),
+  k === 'glass'
+   ? new THREE.MeshPhysicalMaterial({
+      transmission: 1,
+      roughness: 0.04,
+      ior: 1.5,
+      thickness: 0.004,
+      color: '#e8eef0',
+      ...(on && { emissive: '#ffcf9a', emissiveIntensity: 0.6 })
+     })
+   : k === 'rsnow'
+   ? Object.assign(snowMat.clone(), { vertexColors: true })
+   : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, ...PM[k](G, on) })
+ );
+ m.castShadow = m.receiveShadow = k !== 'rune';
+ return m;
+};
+
+// people's clothing: the figures' one baked material becomes matte cloth (roughness 1, a sheen fuzz lobe).
+// Everything is baked in the figure's own UV space (repeat 1, nothing tiles): each triangle is rasterised into the atlas with its body-space position,
+// from which a drape-fold field (vertical folds around the body, waist and limb creases, per-figure phase) is evaluated per texel.
+// That field becomes the baked value variation (plus 12% desaturation and dirt toward the hem) and a tangent-space normal map with a fine weave.
+const CLOTH = new WeakMap();
+const cHash = (x, y) => {
+ const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+ return s - Math.floor(s);
+};
+const cNoise = (x, y) => {
+ const ix = Math.floor(x);
+ const iy = Math.floor(y);
+ const fx = x - ix;
+ const fy = y - iy;
+ const ux = fx * fx * (3 - 2 * fx);
+ const uy = fy * fy * (3 - 2 * fy);
+ const a = cHash(ix, iy) + (cHash(ix + 1, iy) - cHash(ix, iy)) * ux;
+ const b = cHash(ix, iy + 1) + (cHash(ix + 1, iy + 1) - cHash(ix, iy + 1)) * ux;
+ return a + (b - a) * uy;
+};
+const cFold = (x, y, z, sd) => {
+ // x, z centred on the body axis, y = 0 at the feet to 1 at the top
+ const a = Math.atan2(z, x) + sd;
+ const drape = cNoise(a * 5, y * 2.2 + sd) * 0.6 + cNoise(a * 11, y * 3.5 + sd * 2) * 0.3;
+ const wy = (y - 0.55) / 0.05;
+ const waist = Math.exp(-wy * wy) * cNoise(a * 7, y * 40 + sd);
+ const limb = cNoise(a * 3 + y * 3.4, y * 16 + sd) * 0.25;
+ return drape + waist * 0.5 + limb;
+};
+const bakeCloth = (m, img, meshes) => {
+ const W = Math.min(img.width, 2048);
+ const H = Math.min(img.height, 2048);
+ const c = document.createElement('canvas');
+ c.width = W;
+ c.height = H;
+ const ctx = c.getContext('2d', { willReadFrequently: true });
+ ctx.drawImage(img, 0, 0, W, H);
+ const px = ctx.getImageData(0, 0, W, H);
+ const d = px.data;
+ const flip = m.map.flipY;
+ const lo = new THREE.Vector3(1e9, 1e9, 1e9);
+ const hi = new THREE.Vector3(-1e9, -1e9, -1e9);
+ const v = new THREE.Vector3();
+ const world = meshes.map(o => {
+  const P = o.geometry.attributes.position;
+  const w = new Float32Array(P.count * 3);
+  for (let i = 0; i < P.count; i++) {
+   v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld);
+   w[i * 3] = v.x;
+   w[i * 3 + 1] = v.y;
+   w[i * 3 + 2] = v.z;
+   lo.min(v);
+   hi.max(v);
+  }
+  return w;
+ });
+ const cx = (lo.x + hi.x) / 2;
+ const cz = (lo.z + hi.z) / 2;
+ const hy = Math.max(hi.y - lo.y, 1e-6);
+ // per texel: body-space position (x, y, z) and a coverage flag
+ const pos = new Float32Array(W * H * 3);
+ const cov = new Uint8Array(W * H);
+ meshes.forEach((o, mi) => {
+  const G = o.geometry;
+  const UV = G.attributes.uv;
+  const w = world[mi];
+  const idx = G.index;
+  const n = idx ? idx.count : UV.count;
+  for (let t = 0; t + 2 < n; t += 3) {
+   const i0 = idx ? idx.getX(t) : t;
+   const i1 = idx ? idx.getX(t + 1) : t + 1;
+   const i2 = idx ? idx.getX(t + 2) : t + 2;
+   const I = [i0, i1, i2];
+   const X = I.map(i => UV.getX(i) * W);
+   const Y = I.map(i => (flip ? 1 - UV.getY(i) : UV.getY(i)) * H);
+   const minX = Math.max(0, Math.floor(Math.min(...X)) - 1);
+   const maxX = Math.min(W - 1, Math.ceil(Math.max(...X)) + 1);
+   const minY = Math.max(0, Math.floor(Math.min(...Y)) - 1);
+   const maxY = Math.min(H - 1, Math.ceil(Math.max(...Y)) + 1);
+   const den = (Y[1] - Y[2]) * (X[0] - X[2]) + (X[2] - X[1]) * (Y[0] - Y[2]);
+   if (Math.abs(den) < 1e-9) continue;
+   for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+     const qx = x + 0.5;
+     const qy = y + 0.5;
+     const l0 = ((Y[1] - Y[2]) * (qx - X[2]) + (X[2] - X[1]) * (qy - Y[2])) / den;
+     const l1 = ((Y[2] - Y[0]) * (qx - X[2]) + (X[0] - X[2]) * (qy - Y[2])) / den;
+     const l2 = 1 - l0 - l1;
+     const e = -0.03;
+     if (l0 < e || l1 < e || l2 < e) continue;
+     const k = y * W + x;
+     for (let a = 0; a < 3; a++) pos[k * 3 + a] = w[i0 * 3 + a] * l0 + w[i1 * 3 + a] * l1 + w[i2 * 3 + a] * l2;
+     cov[k] = 1;
+    }
+   }
+  }
+ });
+ const sd = ((parseInt(m.uuid.replace(/-/g, '').slice(0, 6), 16) % 1000) / 1000) * 6.28;
+ const hf = new Float32Array(W * H);
+ for (let k = 0; k < W * H; k++) {
+  if (!cov[k]) continue;
+  const yn = (pos[k * 3 + 1] - lo.y) / hy;
+  const f = cFold(pos[k * 3] - cx, yn, pos[k * 3 + 2] - cz, sd);
+  hf[k] = f;
+  const o = k * 4;
+  const r = d[o];
+  const g = d[o + 1];
+  const b = d[o + 2];
+  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+  // skin (warm, light) keeps its own colour and stays smooth; cloth gets the folds
+  const skin = r > g * 1.1 && g > b * 1.04 && r > 120 && lum > 100;
+  if (skin) {
+   hf[k] = 0;
+   continue;
+  }
+  // bright cloth (scarf / collar band) reads as a flat pale strip: pull it down and give it knit ribs plus a slow stripe
+  const bright = sstep(120, 190, lum);
+  const rib = 1 - bright * (0.3 + 0.16 * Math.sin(pos[k * 3 + 1] * 520) + 0.1 * Math.sin(pos[k * 3 + 1] * 90 + sd));
+  // fold AO baked into the albedo (creases dark, ridges lit), light-struck shoulders/hood, darker wet lower coat, vertical seam lines, snow clinging to the boots
+  const px3 = pos[k * 3] - cx;
+  const pz3 = pos[k * 3 + 2] - cz;
+  const ang = Math.atan2(pz3, px3);
+  const fa = Math.min(1.4, Math.max(-0.2, f));
+  const ao = 0.62 + 0.62 * fa + 0.5 * (fa - 0.5) * (fa - 0.5);
+  const lit = 1 + 0.32 * sstep(0.68, 0.9, yn) * (0.6 + 0.4 * cNoise(px3 * 30 / hy, pz3 * 30 / hy + sd));
+  const wet = 1 - 0.3 * sstep(0.3, 0.1, yn) * (0.5 + 0.5 * cNoise(ang * 9 + sd, yn * 14));
+  const seam = 1 - 0.22 * Math.exp(-Math.pow(Math.sin(ang * 2 + sd) * 7, 2)) * sstep(0.12, 0.3, yn) * sstep(0.88, 0.7, yn);
+  const dust = sstep(0.8, 0.97, yn) * sstep(0.58, 0.75, cNoise(px3 * 55 / hy, pz3 * 55 / hy));
+  const val = (0.72 + 0.5 * f) * rib * (ao / 0.9) * lit * wet * seam * (1 + 0.6 * dust);
+  const dirt = sstep(0.4, 0, yn) * (0.45 + 0.55 * cNoise(pos[k * 3] * 14 / hy * 1.7, pos[k * 3 + 2] * 14 / hy * 1.7 + yn * 5)) * 0.45;
+  const cr = (lum + (r - lum) * 0.88) * val;
+  const cg = (lum + (g - lum) * 0.88) * val;
+  const cb = (lum + (b - lum) * 0.88) * val;
+  d[o] = Math.min(255, cr + (lum * 0.8 * val - cr) * dirt);
+  d[o + 1] = Math.min(255, cg + (lum * 0.68 * val - cg) * dirt);
+  d[o + 2] = Math.min(255, cb + (lum * 0.52 * val - cb) * dirt);
+ }
+ ctx.putImageData(px, 0, 0);
+ const tex = new THREE.CanvasTexture(c);
+ tex.flipY = flip;
+ tex.colorSpace = m.map.colorSpace;
+ tex.wrapS = m.map.wrapS;
+ tex.wrapT = m.map.wrapT;
+ tex.anisotropy = m.map.anisotropy;
+ // normal map from the fold field plus a fine weave
+ const nc = document.createElement('canvas');
+ nc.width = W;
+ nc.height = H;
+ const nctx = nc.getContext('2d');
+ const nd = nctx.createImageData(W, H);
+ const S = 40;
+ const hAt = (x, y) => {
+  const xx = Math.min(W - 1, Math.max(0, x));
+  const yy = Math.min(H - 1, Math.max(0, y));
+  return hf[yy * W + xx] + 0.004 * Math.sin(xx * 1.9) * Math.sin(yy * 1.9);
+ };
+ for (let y = 0; y < H; y++) {
+  for (let x = 0; x < W; x++) {
+   const k = y * W + x;
+   const o = k * 4;
+   let nx = 0;
+   let ny = 0;
+   if (cov[k]) {
+    nx = -(hAt(x + 1, y) - hAt(x - 1, y)) * 0.5 * S;
+    // three.js normal maps are +Y = +v (OpenGL): ny = -dh/dv, and v runs against the canvas rows when flipY is on
+    ny = -(hAt(x, y + 1) - hAt(x, y - 1)) * 0.5 * S * (flip ? -1 : 1);
+   }
+   const il = 1 / Math.hypot(nx, ny, 1);
+   nd.data[o] = (nx * il * 0.5 + 0.5) * 255;
+   nd.data[o + 1] = (ny * il * 0.5 + 0.5) * 255;
+   nd.data[o + 2] = (il * 0.5 + 0.5) * 255;
+   nd.data[o + 3] = 255;
+  }
+ }
+ nctx.putImageData(nd, 0, 0);
+ const nt = new THREE.CanvasTexture(nc);
+ nt.flipY = flip;
+ nt.wrapS = m.map.wrapS;
+ nt.wrapT = m.map.wrapT;
+ nt.anisotropy = m.map.anisotropy;
+ // roughness (G channel): creases and hems matte, raised folds a touch smoother; skin and uncovered texels stay at the base value
+ const rc = document.createElement('canvas');
+ rc.width = W;
+ rc.height = H;
+ const rctx = rc.getContext('2d');
+ const rd = rctx.createImageData(W, H);
+ for (let k = 0; k < W * H; k++) {
+  const v = cov[k] && hf[k] ? 255 * Math.min(1, 0.78 + 0.22 * (1 - Math.min(1, hf[k]))) : 255 * 0.85;
+  rd.data[k * 4] = rd.data[k * 4 + 1] = rd.data[k * 4 + 2] = v;
+  rd.data[k * 4 + 3] = 255;
+ }
+ rctx.putImageData(rd, 0, 0);
+ const rt = new THREE.CanvasTexture(rc);
+ rt.flipY = flip;
+ rt.wrapS = m.map.wrapS;
+ rt.wrapT = m.map.wrapT;
+ m.roughnessMap = rt;
+ m.map = tex;
+ m.normalMap = nt;
+ m.normalScale = new THREE.Vector2(1, 1);
+ m.needsUpdate = true;
+};
+// meshes: the figure's meshes in rest pose (matrixWorld current); baked once per source material, as soon as its image has loaded
+export const clothMat = (src, meshes = []) => {
+ if (!CLOTH.has(src)) {
+  const m = new THREE.MeshPhysicalMaterial({ map: src.map, color: src.color, side: src.side });
+  m.roughness = 1;
+  m.metalness = 0;
+  m.sheen = 0.3;
+  m.sheenRoughness = 0.85;
+  m.sheenColor = new THREE.Color('#9aa3ad');
+  CLOTH.set(src, m);
+  const mine = meshes.filter(o => o.material === src && o.geometry.attributes.uv);
+  const img = src.map?.image;
+  if (img && mine.length) {
+   const go = () => bakeCloth(m, img, mine);
+   if (img.complete === false) img.addEventListener('load', go, { once: true });
+   else go();
+  }
+ }
+ return CLOTH.get(src);
+};

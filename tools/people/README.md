@@ -1,0 +1,16 @@
+# People
+
+Makes the rigged figures `assets/people/man.glb`, `woman.glb` and `child.glb` and the pose library `assets/people/poses.json`.
+
+Each figure is an MPFB (MakeHuman) human in winter clothes (quilted parka or jacket, scarf, hat, gloves, boots), baked to one skinned mesh on the MakeHuman default skeleton with one 1024 albedo atlas (diffuse × AO), about 9k triangles, metres, rest pose, feet at the origin, facing +Z in glTF. The browser poses it (`src/gen/pose.js`); imported rigged models (Mixamo, VRM, UE, Rigify, …) are posed from the same library after lining their rest pose up with this skeleton.
+
+Needs Blender 5.0 with MPFB 2.0.13 and these MakeHuman asset packs unpacked into MPFB's user data folder (`clothes/`, `skins/`, ...): makehuman_system_assets_cc0, gloves01_cc0, hats03_cc-by, shoes03_ccby. For the poses: makehuman_system_poses, poses01, poses03, unpacked into one folder. Licences are listed in `CREDITS.md`. To leave your own Blender profile alone, point `BLENDER_USER_RESOURCES` at a scratch folder and run `blender -b --command extension install-file -r user_default -e add-on-mpfb-v2.0.13.zip` there first.
+
+```
+blender -b --python build.py -- woman                                  # -> woman_rigged.blend (also: man, child)
+blender -b woman_rigged.blend --python bake.py -- <repo>/assets/people/woman.glb 9000
+base64 -w0 woman.glb > woman.glb.txt                                   # copy the published page loads
+blender -b --python poses.py -- <pose packs dir> <repo>/assets/people/poses.json [preview dir]
+```
+
+`poses.json` stores, per bone, the world-space rotation from rest to posed (glTF frame) and the hip offset in hip heights, so a pose is independent of bone rolls. To add an everyday pose, write a function next to `stand()`/`walk()` in `poses.py` and add it to the list at the bottom.

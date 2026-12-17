@@ -1,0 +1,647 @@
+{
+ "version": 1,
+ "seed": 1,
+ "nodes": [
+  {
+   "id": "fern",
+   "type": "ground.layerStack",
+   "v": 1,
+   "params": {
+    "layer": "fern",
+    "seed": 1,
+    "size": 100,
+    "res": 100
+   },
+   "pos": [
+    260,
+    0
+   ]
+  },
+  {
+   "id": "ferns",
+   "type": "scatter.scatterOnField",
+   "v": 1,
+   "params": {
+    "count": 500,
+    "minDist": 0,
+    "thin": false,
+    "oversample": 3,
+    "keep": 2.5,
+    "cell": 2.4,
+    "lmax": 1.1111,
+    "minCell": 0.1,
+    "tolerance": 0.015,
+    "seed": 0
+   },
+   "pos": [
+    520,
+    300
+   ]
+  },
+  {
+   "id": "hollow",
+   "type": "field.hollow",
+   "v": 1,
+   "params": {
+    "d": 2,
+    "lo": -0.02,
+    "hi": 0.12
+   },
+   "pos": [
+    0,
+    150
+   ]
+  },
+  {
+   "id": "log",
+   "type": "ground.layerStack",
+   "v": 1,
+   "params": {
+    "layer": "log",
+    "seed": 1,
+    "size": 100,
+    "res": 100
+   },
+   "pos": [
+    260,
+    450
+   ]
+  },
+  {
+   "id": "logs",
+   "type": "ground.logs",
+   "v": 1,
+   "params": {
+    "kind": "log",
+    "amount": 1,
+    "heightPerScale": 25,
+    "logLength": 4
+   },
+   "pos": [
+    520,
+    0
+   ]
+  },
+  {
+   "id": "moss",
+   "type": "ground.layerStack",
+   "v": 1,
+   "params": {
+    "layer": "moss",
+    "seed": 1,
+    "size": 100,
+    "res": 100
+   },
+   "pos": [
+    260,
+    150
+   ]
+  },
+  {
+   "id": "mush",
+   "type": "ground.layerStack",
+   "v": 1,
+   "params": {
+    "layer": "mush",
+    "seed": 1,
+    "size": 100,
+    "res": 100
+   },
+   "pos": [
+    260,
+    300
+   ]
+  },
+  {
+   "id": "plant",
+   "type": "ground.layerStack",
+   "v": 1,
+   "params": {
+    "layer": "plant",
+    "seed": 1,
+    "size": 100,
+    "res": 100
+   },
+   "pos": [
+    260,
+    750
+   ]
+  },
+  {
+   "id": "slope",
+   "type": "field.slope",
+   "v": 1,
+   "params": {
+    "unit": "rise/run",
+    "d": 0.75
+   },
+   "pos": [
+    0,
+    0
+   ]
+  },
+  {
+   "id": "stump",
+   "type": "ground.layerStack",
+   "v": 1,
+   "params": {
+    "layer": "stump",
+    "seed": 1,
+    "size": 100,
+    "res": 100
+   },
+   "pos": [
+    260,
+    600
+   ]
+  },
+  {
+   "id": "stumps",
+   "type": "ground.logs",
+   "v": 1,
+   "params": {
+    "kind": "stump",
+    "amount": 1,
+    "heightPerScale": 25,
+    "logLength": 4
+   },
+   "pos": [
+    520,
+    150
+   ]
+  },
+  {
+   "id": "wells",
+   "type": "ground.treeWells",
+   "v": 1,
+   "params": {
+    "crown": 4,
+    "trunk": 0.4,
+    "wellWidth": 0.8,
+    "maxDist": 12,
+    "size": 100,
+    "res": 100
+   },
+   "pos": [
+    0,
+    300
+   ]
+  }
+ ],
+ "links": [
+  {
+   "from": [
+    "wells",
+    "cover"
+   ],
+   "to": [
+    "fern",
+    "cover"
+   ]
+  },
+  {
+   "from": [
+    "hollow",
+    "hollow"
+   ],
+   "to": [
+    "fern",
+    "hollow"
+   ]
+  },
+  {
+   "from": [
+    "slope",
+    "slope"
+   ],
+   "to": [
+    "fern",
+    "slope"
+   ]
+  },
+  {
+   "from": [
+    "wells",
+    "dist"
+   ],
+   "to": [
+    "fern",
+    "trunkDist"
+   ]
+  },
+  {
+   "from": [
+    "fern",
+    "density"
+   ],
+   "to": [
+    "ferns",
+    "density"
+   ]
+  },
+  {
+   "from": [
+    "wells",
+    "cover"
+   ],
+   "to": [
+    "log",
+    "cover"
+   ]
+  },
+  {
+   "from": [
+    "hollow",
+    "hollow"
+   ],
+   "to": [
+    "log",
+    "hollow"
+   ]
+  },
+  {
+   "from": [
+    "slope",
+    "slope"
+   ],
+   "to": [
+    "log",
+    "slope"
+   ]
+  },
+  {
+   "from": [
+    "wells",
+    "dist"
+   ],
+   "to": [
+    "log",
+    "trunkDist"
+   ]
+  },
+  {
+   "from": [
+    "log",
+    "density"
+   ],
+   "to": [
+    "logs",
+    "density"
+   ]
+  },
+  {
+   "from": [
+    "slope",
+    "slope"
+   ],
+   "to": [
+    "logs",
+    "slope"
+   ]
+  },
+  {
+   "from": [
+    "wells",
+    "dist"
+   ],
+   "to": [
+    "logs",
+    "trunkDist"
+   ]
+  },
+  {
+   "from": [
+    "wells",
+    "cover"
+   ],
+   "to": [
+    "moss",
+    "cover"
+   ]
+  },
+  {
+   "from": [
+    "hollow",
+    "hollow"
+   ],
+   "to": [
+    "moss",
+    "hollow"
+   ]
+  },
+  {
+   "from": [
+    "slope",
+    "slope"
+   ],
+   "to": [
+    "moss",
+    "slope"
+   ]
+  },
+  {
+   "from": [
+    "wells",
+    "dist"
+   ],
+   "to": [
+    "moss",
+    "trunkDist"
+   ]
+  },
+  {
+   "from": [
+    "wells",
+    "cover"
+   ],
+   "to": [
+    "mush",
+    "cover"
+   ]
+  },
+  {
+   "from": [
+    "hollow",
+    "hollow"
+   ],
+   "to": [
+    "mush",
+    "hollow"
+   ]
+  },
+  {
+   "from": [
+    "slope",
+    "slope"
+   ],
+   "to": [
+    "mush",
+    "slope"
+   ]
+  },
+  {
+   "from": [
+    "wells",
+    "dist"
+   ],
+   "to": [
+    "mush",
+    "trunkDist"
+   ]
+  },
+  {
+   "from": [
+    "wells",
+    "cover"
+   ],
+   "to": [
+    "plant",
+    "cover"
+   ]
+  },
+  {
+   "from": [
+    "hollow",
+    "hollow"
+   ],
+   "to": [
+    "plant",
+    "hollow"
+   ]
+  },
+  {
+   "from": [
+    "slope",
+    "slope"
+   ],
+   "to": [
+    "plant",
+    "slope"
+   ]
+  },
+  {
+   "from": [
+    "wells",
+    "dist"
+   ],
+   "to": [
+    "plant",
+    "trunkDist"
+   ]
+  },
+  {
+   "from": [
+    "wells",
+    "cover"
+   ],
+   "to": [
+    "stump",
+    "cover"
+   ]
+  },
+  {
+   "from": [
+    "hollow",
+    "hollow"
+   ],
+   "to": [
+    "stump",
+    "hollow"
+   ]
+  },
+  {
+   "from": [
+    "slope",
+    "slope"
+   ],
+   "to": [
+    "stump",
+    "slope"
+   ]
+  },
+  {
+   "from": [
+    "wells",
+    "dist"
+   ],
+   "to": [
+    "stump",
+    "trunkDist"
+   ]
+  },
+  {
+   "from": [
+    "stump",
+    "density"
+   ],
+   "to": [
+    "stumps",
+    "density"
+   ]
+  },
+  {
+   "from": [
+    "slope",
+    "slope"
+   ],
+   "to": [
+    "stumps",
+    "slope"
+   ]
+  },
+  {
+   "from": [
+    "wells",
+    "dist"
+   ],
+   "to": [
+    "stumps",
+    "trunkDist"
+   ]
+  }
+ ],
+ "groups": {},
+ "exposed": [
+  {
+   "node": "fern",
+   "param": "seed",
+   "label": "Seed"
+  },
+  {
+   "node": "logs",
+   "param": "amount",
+   "label": "Logs"
+  },
+  {
+   "node": "stumps",
+   "param": "amount",
+   "label": "Stumps"
+  }
+ ],
+ "meta": {
+  "name": "legacyFloor",
+  "title": "Forest floor rules (rebuilds legacy.floor)",
+  "domain": "ground",
+  "equivalent": "legacy.floor",
+  "tolerance": {
+   "count": 0.02,
+   "field": 0.01
+  },
+  "inputs": {
+   "height": [
+    [
+     "slope",
+     "height"
+    ],
+    [
+     "hollow",
+     "height"
+    ],
+    [
+     "wells",
+     "like"
+    ],
+    [
+     "ferns",
+     "height"
+    ]
+   ],
+   "trees": [
+    [
+     "wells",
+     "trees"
+    ],
+    [
+     "logs",
+     "trees"
+    ],
+    [
+     "stumps",
+     "trees"
+    ]
+   ],
+   "snow": [
+    [
+     "fern",
+     "snow"
+    ],
+    [
+     "moss",
+     "snow"
+    ],
+    [
+     "mush",
+     "snow"
+    ]
+   ],
+   "wet": [
+    [
+     "fern",
+     "wet"
+    ],
+    [
+     "moss",
+     "wet"
+    ],
+    [
+     "mush",
+     "wet"
+    ],
+    [
+     "log",
+     "wet"
+    ],
+    [
+     "stump",
+     "wet"
+    ],
+    [
+     "plant",
+     "wet"
+    ]
+   ]
+  },
+  "outputs": {
+   "logs": [
+    "logs",
+    "points"
+   ],
+   "stumps": [
+    "stumps",
+    "points"
+   ],
+   "ferns": [
+    "ferns",
+    "points"
+   ],
+   "fern": [
+    "fern",
+    "density"
+   ],
+   "moss": [
+    "moss",
+    "density"
+   ],
+   "mush": [
+    "mush",
+    "density"
+   ],
+   "log": [
+    "log",
+    "density"
+   ],
+   "stump": [
+    "stump",
+    "density"
+   ],
+   "plant": [
+    "plant",
+    "density"
+   ],
+   "occupancy": [
+    "logs",
+    "occupancy"
+   ]
+  }
+ }
+}

@@ -1,0 +1,400 @@
+{
+ "note": "written by tools/graph/perf-check.mjs --update; times in ms on the machine that wrote it, cal = its calibration loop",
+ "cal": 44.8,
+ "runs": 5,
+ "scenes": {
+  "preset:Return Home": {
+   "total": 480.4,
+   "nodeMs": {
+    "mesh": 125.57,
+    "layer4.needles": 51.65,
+    "layer3.needles": 41.13,
+    "plantFit": 23.15,
+    "layer2.leaves": 19.69,
+    "plantPts": 19.53,
+    "layer1.leaves": 19.23,
+    "layer2.bark": 13.91,
+    "layer5.needles": 10.41,
+    "layer7.leaves": 9.83,
+    "layer4.out": 7.3,
+    "spruceAsset": 7.05,
+    "erosion": 5.19
+   },
+   "tris": 755818,
+   "points": 104199,
+   "curves": 7444,
+   "instances": 76183,
+   "nodes": 135,
+   "heapMB": 55.3
+  },
+  "preset:Fog Grove": {
+   "total": 468.7,
+   "nodeMs": {
+    "mesh": 152.86,
+    "layer1.needles": 66.9,
+    "layer5.needles": 47.42,
+    "layer2.needles": 46.96,
+    "plantPts": 26.57,
+    "plantFit": 24.12,
+    "spruceAsset": 11.33,
+    "layer3.needles": 10.25,
+    "layer1.bark": 9.11,
+    "layer5.out": 8.69,
+    "layer1.out": 7.18,
+    "layer4.needles": 6.84,
+    "layer2.bark": 5.44
+   },
+   "tris": 665566,
+   "points": 104199,
+   "curves": 1578,
+   "instances": 62714,
+   "nodes": 108,
+   "heapMB": 48.3
+  },
+  "preset:Lone Walker": {
+   "total": 252.7,
+   "nodeMs": {
+    "mesh": 134.26,
+    "plantFit": 27.18,
+    "plantPts": 20.1,
+    "layer1.leaves": 13.8,
+    "layer1.bark": 9.12,
+    "spruceAsset": 8.08,
+    "layer1.out": 5.42,
+    "erosion": 5.07
+   },
+   "tris": 236974,
+   "points": 104199,
+   "curves": 881,
+   "instances": 51409,
+   "nodes": 61,
+   "heapMB": 18.7
+  },
+  "preset:Still Water": {
+   "total": 507.4,
+   "nodeMs": {
+    "mesh": 196.53,
+    "plantPts": 62.36,
+    "plantFit": 62.26,
+    "layer1.leaves": 21.13,
+    "layer2.leaves": 19.38,
+    "layer3.leaves": 14.86,
+    "layer3.bark": 11.76,
+    "layer1.bark": 10.58,
+    "layer4.needles": 9.85,
+    "erosion": 9.02,
+    "layer2.bark": 8.61,
+    "spruceAsset": 8.42,
+    "layer1.out": 7.2,
+    "layer3.out": 5.42
+   },
+   "tris": 510302,
+   "points": 96369,
+   "curves": 6956,
+   "instances": 65946,
+   "nodes": 99,
+   "heapMB": 37
+  },
+  "preset:Hill Line": {
+   "total": 483.5,
+   "nodeMs": {
+    "mesh": 135.13,
+    "layer1.needles": 47.5,
+    "layer5.needles": 39.46,
+    "plantFit": 29.09,
+    "plantPts": 25.75,
+    "layer4.leaves": 25.11,
+    "layer6.leaves": 23.11,
+    "layer3.needles": 13.03,
+    "layer6.bark": 10.73,
+    "layer6.twigs": 7.68,
+    "layer2.needles": 7.38,
+    "layer4.twigs": 6.93,
+    "erosion": 5.79
+   },
+   "tris": 656026,
+   "points": 104199,
+   "curves": 6167,
+   "instances": 71243,
+   "nodes": 122,
+   "heapMB": 48.8
+  },
+  "preset:Forest Path": {
+   "total": 302.6,
+   "nodeMs": {
+    "mesh": 126.35,
+    "layer2.needles": 47.19,
+    "plantFit": 25.95,
+    "plantPts": 25.16,
+    "layer1.needles": 15.16,
+    "layer3.needles": 8.04,
+    "layer2.out": 7.94,
+    "spruceAsset": 7.31,
+    "erosion": 5.61
+   },
+   "tris": 367974,
+   "points": 104199,
+   "curves": 670,
+   "instances": 53658,
+   "nodes": 84,
+   "heapMB": 28
+  },
+  "preset:Dusk": {
+   "total": 348.4,
+   "nodeMs": {
+    "mesh": 174.26,
+    "plantPts": 34.42,
+    "plantFit": 32.69,
+    "layer1.needles": 27.36,
+    "layer2.needles": 14.13,
+    "layer1.out": 8.63,
+    "layer3.needles": 7.77,
+    "spruceAsset": 7,
+    "erosion": 5.33
+   },
+   "tris": 401238,
+   "points": 104199,
+   "curves": 442,
+   "instances": 54261,
+   "nodes": 84,
+   "heapMB": 30.4
+  },
+  "preset:Snowy old town": {
+   "total": 381.7,
+   "nodeMs": {
+    "mesh": 178.07,
+    "plantPts": 39.97,
+    "plantFit": 37.33,
+    "layer1.needles": 21.71,
+    "layer2.needles": 15.34,
+    "spruceAsset": 8.97,
+    "layer1.out": 8.91,
+    "layer3.needles": 7.39,
+    "layer2.out": 6.22,
+    "erosion": 5.09
+   },
+   "tris": 401238,
+   "points": 104199,
+   "curves": 442,
+   "instances": 54261,
+   "nodes": 84,
+   "heapMB": 30.4
+  },
+  "audit:ground": {
+   "total": 212.4,
+   "nodeMs": {
+    "mesh": 133.25,
+    "plantFit": 23.47,
+    "plantPts": 23.28,
+    "spruceAsset": 9.6,
+    "erosion": 5.39
+   },
+   "tris": 182874,
+   "points": 104199,
+   "curves": 0,
+   "instances": 47808,
+   "nodes": 48,
+   "heapMB": 15.2
+  },
+  "audit:river": {
+   "total": 231.2,
+   "nodeMs": {
+    "mesh": 136.3,
+    "plantFit": 35.97,
+    "plantPts": 32.22,
+    "spruceAsset": 6.64
+   },
+   "tris": 182874,
+   "points": 104199,
+   "curves": 1,
+   "instances": 47808,
+   "nodes": 48,
+   "heapMB": 15.2
+  },
+  "audit:lake": {
+   "total": 351.3,
+   "nodeMs": {
+    "mesh": 186.8,
+    "plantFit": 63.48,
+    "plantPts": 53.45,
+    "layer1.needles": 13.63,
+    "spruceAsset": 6.84,
+    "erosion": 5.83
+   },
+   "tris": 216834,
+   "points": 96810,
+   "curves": 186,
+   "instances": 46343,
+   "nodes": 60,
+   "heapMB": 17.1
+  },
+  "audit:broadleaf": {
+   "total": 344.3,
+   "nodeMs": {
+    "mesh": 146.15,
+    "layer1.leaves": 31.29,
+    "plantFit": 27.28,
+    "plantPts": 24.97,
+    "layer2.leaves": 24.53,
+    "layer1.bark": 14.89,
+    "layer2.bark": 11.79,
+    "layer1.twigs": 8.97,
+    "layer1.out": 8.34,
+    "spruceAsset": 7.01,
+    "layer2.out": 6.21,
+    "layer1.radius": 5.56
+   },
+   "tris": 421870,
+   "points": 104199,
+   "curves": 5687,
+   "instances": 64363,
+   "nodes": 74,
+   "heapMB": 31.9
+  },
+  "audit:conifer": {
+   "total": 292.6,
+   "nodeMs": {
+    "mesh": 134.96,
+    "layer1.needles": 45.29,
+    "plantFit": 26.15,
+    "plantPts": 23.1,
+    "layer2.needles": 9.9,
+    "spruceAsset": 6.33
+   },
+   "tris": 330700,
+   "points": 104199,
+   "curves": 524,
+   "instances": 52524,
+   "nodes": 72,
+   "heapMB": 25.5
+  },
+  "audit:spruce": {
+   "total": 309.9,
+   "nodeMs": {
+    "mesh": 134.06,
+    "layer2.needles": 51.11,
+    "plantFit": 23.4,
+    "plantPts": 20.65,
+    "layer1.needles": 17.48,
+    "layer2.out": 7.53,
+    "layer3.needles": 7.52,
+    "spruceAsset": 6.49
+   },
+   "tris": 367974,
+   "points": 104199,
+   "curves": 670,
+   "instances": 53658,
+   "nodes": 84,
+   "heapMB": 28
+  },
+  "audit:undergrowth": {
+   "total": 194.7,
+   "nodeMs": {
+    "mesh": 128.96,
+    "plantPts": 21,
+    "plantFit": 20.16,
+    "spruceAsset": 8.64
+   },
+   "tris": 182874,
+   "points": 104199,
+   "curves": 0,
+   "instances": 47808,
+   "nodes": 48,
+   "heapMB": 15.2
+  },
+  "audit:people": {
+   "total": 205.5,
+   "nodeMs": {
+    "mesh": 132.02,
+    "plantPts": 22.88,
+    "plantFit": 21.71,
+    "spruceAsset": 8.34,
+    "erosion": 5.22
+   },
+   "tris": 182874,
+   "points": 104199,
+   "curves": 0,
+   "instances": 47808,
+   "nodes": 48,
+   "heapMB": 15.2
+  },
+  "audit:props": {
+   "total": 207.8,
+   "nodeMs": {
+    "mesh": 134.78,
+    "plantFit": 23.91,
+    "plantPts": 20.8,
+    "spruceAsset": 10,
+    "erosion": 5.38
+   },
+   "tris": 182874,
+   "points": 104199,
+   "curves": 0,
+   "instances": 47808,
+   "nodes": 48,
+   "heapMB": 15.2
+  },
+  "audit:street": {
+   "total": 350.4,
+   "nodeMs": {
+    "mesh": 161.31,
+    "plantFit": 34.14,
+    "plantPts": 25,
+    "layer1.needles": 21.37,
+    "layer2.needles": 13.6,
+    "layer3.needles": 13.53,
+    "layer1.out": 8.46,
+    "spruceAsset": 6.05,
+    "layer2.out": 5.77,
+    "erosion": 5.61
+   },
+   "tris": 401238,
+   "points": 104199,
+   "curves": 442,
+   "instances": 54261,
+   "nodes": 84,
+   "heapMB": 30.4
+  },
+  "audit:atmosphere": {
+   "total": 453.8,
+   "nodeMs": {
+    "mesh": 139.82,
+    "layer1.needles": 77.04,
+    "layer5.needles": 42.86,
+    "layer2.needles": 36.77,
+    "plantFit": 24.66,
+    "plantPts": 24.51,
+    "layer1.out": 11.94,
+    "spruceAsset": 8.73,
+    "layer1.bark": 8.53,
+    "layer3.needles": 8.36,
+    "layer4.needles": 6.56
+   },
+   "tris": 665566,
+   "points": 104199,
+   "curves": 1578,
+   "instances": 62714,
+   "nodes": 108,
+   "heapMB": 48.3
+  },
+  "audit:town": {
+   "total": 304.6,
+   "nodeMs": {
+    "mesh": 154.88,
+    "plantFit": 25.42,
+    "plantPts": 23.99,
+    "layer1.needles": 21.75,
+    "layer3.needles": 10.45,
+    "layer2.needles": 10.13,
+    "spruceAsset": 6.53,
+    "layer1.out": 5.94
+   },
+   "tris": 401238,
+   "points": 104199,
+   "curves": 442,
+   "instances": 54261,
+   "nodes": 84,
+   "heapMB": 30.4
+  }
+ }
+}

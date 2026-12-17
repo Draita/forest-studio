@@ -1,0 +1,587 @@
+/*
+ * buildings - buildingMesh(spec, snow) -> { g: { matKey: BufferGeometry }, r (bounding radius), h (height), lit } for one BuildingSpec (see src/graph/core/types.js).
+ * Same output shape as propMake, so builders can use propMesh(G, key, on) with the PM keys (plaster brick stone slate rtile htimber concrete metal bitumen wglass rsnow).
+ * Geometry is local: x/z as in spec.footprint, y = 0 at spec.base (the lowest ground point). Parts: stone foundation down to y -0.6 (so slopes never show a gap),
+ * walls per floor and edge (jettied floors use floors[k].footprint, soffits close the overhang), belt courses and cornice from walls[].bands, roof faces with a
+ * thin underside, the modules (buildingMods.js), and snow: roof slabs lifted straight up so slabs of neighbouring faces meet on the ridge and hips, closed skirts at
+ * eaves and verges, a rounded cornice lip at every eave, icicles under eaves and a drift wedge on the plinth ledge along the walls.
+ * Party walls get no modules (the assemble node drops them) and no drift. Deterministic from spec.seed.
+ */
+import { BGeo, frameOf, toW } from './bgeo.js';
+import { styleOf } from '../graph/nodes/building/styles/index.js';
+import { mul, sstep } from '../lib/util.js';
+import { hh, vn, window_, door_, shutter_, post_, brace_, sign_, dormer_, chimney_, modern_, rooftop_, archPts, archRise } from './buildingMods.js';
+
+const PLASTER = ['#e4d8bd', '#d6bd82', '#ece8dd', '#dcb5a6', '#b9c7aa', '#b4c4cc', '#e0cf93', '#cf9d7e', '#c5bcc4', '#d8a590', '#a9c2b3', '#eadfc6', '#e8e2d2', '#c8a67a'];
+const TILES = ['#a85a40', '#9c4f38', '#b5654a', '#8f4a36', '#a9694c'];
+const FRAMES = ['#3b2a1c', '#efeae0', '#2f3d33', '#5a4a3a', '#e4dccb'];
+const DOORS = [[0.16, 0.1, 0.06], [0.25, 0.16, 0.1], [0.2, 0.3, 0.24], [0.3, 0.14, 0.12], [0.2, 0.24, 0.35]];
+export const SNOW = [0.82, 0.845, 0.87];
+const MODERN = new Set(['ribbon']);
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const mix = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
+const pick = (rng, a) => (Array.isArray(a) ? a[Math.min(a.length - 1, Math.floor(rng() * a.length))] : a);
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+const ek = (a, b) => {
+ const q = p => `${Math.round(p[0] * 50)},${Math.round(p[1] * 50)},${Math.round(p[2] * 50)}`;
+ const x = q(a);
+ const y = q(b);
+ return x < y ? x + '|' + y : y + '|' + x;
+};
+
+export function buildingMesh(spec, snow = 0) {
+ if (!spec || !spec.footprint || spec.footprint.length < 3) return { g: {}, r: 0, h: 0, lit: false };
+ const S = styleOf(spec.style);
+ const rng = mul((spec.seed * 2654435 + 77) | 0);
+ const B = new BGeo();
+ const M = S.materials || {};
+ const C = S.colors || {};
+ const pal = {
+  wk: M.wall || 'plaster',
+  rk: M.roof || 'slate',
+  fk: 'htimber',
+  wall: hex(pick(rng, C.wall || '#d9cdb4')),
+  roof: hex(pick(rng, C.roof || '#555555')),
+  seed: spec.seed | 0,
+  trim: hex(C.trim || '#e8e0d0'),
+  frame: hex(C.frame || '#3b2a1c'),
+  base: hex(C.base || '#8a867d'),
+  timber: hex(C.frame || '#3b2a1c'),
+  shutter: hex(['#3f5a46', '#5a3a30', '#41506b', '#6b5a3a'][Math.floor(rng() * 4)]),
+  gothic: S.id === 'church'
+ };
+ const sd = spec.seed | 0;
+ /* per-house look from a hash stream (rng draws above stay as they were): plaster colour, red-brown tiles on about half of the slate roofs, frame and door colours */
+ if (pal.wk === 'plaster') {
+  pal.wall = hex(PLASTER[Math.floor(hh(sd, 1) * PLASTER.length)]);
+  if (S.facade && S.facade.kind !== 'timber') {
+   pal.frame = hex(FRAMES[Math.floor(hh(sd, 2) * FRAMES.length)]);
+   pal.trim = hex(hh(sd, 3) < 0.6 ? '#efe9dc' : '#cfc6b4');
+  }
+ }
+ if (pal.gothic) pal.roof = hex('#383d48');
+ else if (pal.rk === 'slate' && hh(sd, 4) < 0.55) {
+  pal.rk = 'rtile';
+  pal.roof = hex(TILES[Math.floor(hh(sd, 5) * TILES.length)]);
+ } else if (pal.rk === 'rtile') pal.roof = hex(TILES[Math.floor(hh(sd, 5) * TILES.length)]);
+ pal.door = hh(sd, 6) < 0.5 ? DOORS[Math.floor(hh(sd, 7) * DOORS.length)] : null;
+ if (S.facade && S.facade.kind === 'timber') pal.timber = pal.frame;
+ const sn = Math.max(0, Math.min(1, snow));
+ const fl = spec.floors || [];
+ const ys = [];
+ let yy = spec.plinth || 0;
+ for (const f of fl) {
+  ys.push(yy);
+  yy += f.h;
+ }
+ ys.push(yy);
+ const ring = k => {
+  const f = fl[k];
+  return f && f.footprint && f.footprint.length === spec.footprint.length ? f.footprint : spec.footprint;
+ };
+ const fp = spec.footprint;
+ const n = fp.length;
+ const edge = (r, i) => {
+  const a = r[i];
+  const b = r[(i + 1) % r.length];
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  const dx = (b[0] - a[0]) / len;
+  const dz = (b[1] - a[1]) / len;
+  return { a, b, len, dx, dz, nx: dz, nz: -dx };
+ };
+ const tint = (c, t) => c.map(x => x * t);
+ /* foundation */
+ for (let i = 0; i < n; i++) {
+  const e = edge(fp, i);
+  const nn = [e.nx, 0, e.nz];
+  const o = 0.04;
+  const A = [e.a[0] + e.nx * o, 0, e.a[1] + e.nz * o];
+  const Bp = [e.b[0] + e.nx * o, 0, e.b[1] + e.nz * o];
+  const up = h => [[A[0], h, A[2]], [Bp[0], h, Bp[2]]];
+  const lo = up(-0.6 - 0.5 * Math.max(0, spec.plinth - 0.5));
+  const hi = up(spec.plinth);
+  B.quad('stone', lo[0], lo[1], hi[1], hi[0], nn, tint(pal.base, 0.9 + 0.2 * rng()));
+ }
+ /* walls, soffits, bands: wall faces are cut into ~1.2 m cells so the vertex colours can carry plinth soot, eave and sill streaks and blotches */
+ const wins = [];
+ for (const m of spec.modules || []) if (m.type === 'window' && m.wall >= 0) (wins[m.wall] ||= []).push(m);
+ const topY = ys[ys.length - 1];
+ const wallCol = (p, e, i) => {
+  const u = (p[0] - e.a[0]) * e.dx + (p[2] - e.a[1]) * e.dz;
+  const y = p[1];
+  let v = 0.95 + 0.1 * hh(sd, i, 9);
+  v *= 1 + 0.16 * (vn(sd + i, u * 0.45, y * 0.35) - 0.5);
+  v *= 1 - 0.14 * Math.pow(vn(sd + 31 + i, u * 2.2, y * 0.12), 2);
+  v *= 0.74 + 0.26 * sstep(spec.plinth - 0.1, spec.plinth + 1.0, y);
+  /* damp rising from the plinth with a ragged top edge, paint fade patches, fine mottling (vertex colours, so ~1 m at best) */
+  const dr = spec.plinth + 0.25 + 0.9 * vn(sd + 41 + i, u * 1.3, 0.5);
+  v *= 1 - 0.2 * (1 - sstep(dr - 0.35, dr, y)) * sstep(spec.plinth - 0.05, spec.plinth + 0.1, y);
+  v *= 1 + 0.12 * (vn(sd + 43 + i, u * 1.7, y * 1.7) - 0.5) + 0.08 * (hh(sd + 44, Math.round(u * 1.5), Math.round(y * 1.5) + i * 97) - 0.5);
+  v *= 1 - 0.1 * sstep(topY - 1.2, topY, y);
+  for (const m of wins[i] || []) {
+   const dx = Math.abs(u - m.u) / (m.w / 2 + 0.15);
+   if (dx < 1 && y < m.y && y > m.y - 1.6) v *= 1 - 0.14 * (1 - dx) * (1 - (m.y - y) / 1.6);
+  }
+  const t = 0.97 + 0.06 * hh(sd, i, 10);
+  return [pal.wall[0] * v * t, pal.wall[1] * v, pal.wall[2] * v * (2 - t)];
+ };
+ /* window size per house and per floor: width factor per house, height factor per floor, ground floor a little wider; the wall gets a hole of that size (recessed window) */
+ const wallColP = (e, i) => p => wallCol(p, e, i);
+ const winOf = m => {
+  let k = 0;
+  for (let q = 0; q < fl.length; q++) if (ys[q] <= m.y + 1e-3) k = q;
+  const wf = (0.88 + 0.24 * hh(sd, 30)) * (k === 0 ? 1.1 : 1);
+  const hf = (0.9 + 0.2 * hh(sd, 31, k)) * (k === 0 ? 1.05 : 1);
+  const rc = pal.gothic ? 0.3 : m.var === 'hatch' ? 0.08 : 0.15 + 0.08 * hh(sd, 32, k);
+  return { k, vm: { ...m, w: m.w * wf, h: m.h * hf }, rc };
+ };
+ const holes = [];
+ for (const m of spec.modules || []) {
+  if (m.type !== 'window' || !(m.wall >= 0 && m.wall < n) || MODERN.has(m.var)) continue;
+  const o = winOf(m);
+  const arch = m.var === 'arched' && o.vm.h > o.vm.w * 1.3;
+  (holes[m.wall] ||= []).push({ ...o, arch, u0: m.u - o.vm.w / 2, u1: m.u + o.vm.w / 2, y0: m.y, y1: m.y + o.vm.h });
+ }
+ /* a cell minus axis-aligned rects -> remaining axis-aligned pieces */
+ const clip = (c, rects) => {
+  let ps = [c];
+  for (const r of rects) {
+   const nx = [];
+   for (const q of ps) {
+    if (r.u1 <= q[0] || r.u0 >= q[1] || r.y1 <= q[2] || r.y0 >= q[3]) {
+     nx.push(q);
+     continue;
+    }
+    const m0 = Math.max(q[2], r.y0);
+    const m1 = Math.min(q[3], r.y1);
+    if (r.y0 > q[2]) nx.push([q[0], q[1], q[2], r.y0]);
+    if (r.y1 < q[3]) nx.push([q[0], q[1], r.y1, q[3]]);
+    if (r.u0 > q[0]) nx.push([q[0], r.u0, m0, m1]);
+    if (r.u1 < q[1]) nx.push([r.u1, q[1], m0, m1]);
+   }
+   ps = nx;
+  }
+  return ps;
+ };
+ const wallGrid = (e, i, y0, y1, k) => {
+  const hs = (holes[i] || []).filter(h => h.k === k);
+  const nu = Math.max(1, Math.min(pal.gothic ? 44 : 24, Math.ceil(e.len / (pal.gothic ? 0.6 : 1.2))));
+  const nv = Math.max(1, Math.min(pal.gothic ? 34 : 99, Math.ceil((y1 - y0) / (pal.gothic ? 0.3 : 1.1))));
+  const W = (u, y, z = 0) => [e.a[0] + e.dx * u + e.nx * z, y, e.a[1] + e.dz * u + e.nz * z];
+  const nn = [e.nx, 0, e.nz];
+  for (let a = 0; a < nu; a++) {
+   for (let b = 0; b < nv; b++) {
+    /* church: a stone block per cell (0.6 x 0.3 m) with its own brightness; the lower edge a little darker reads as the mortar shadow */
+    const h1 = hh(sd + 5, i * 131 + a, b + k * 53);
+    const h2 = hh(sd + 6, i * 131 + a, b + k * 53);
+    const cf = pal.gothic ? (0.86 + 0.26 * h1) * (0.95 + 0.1 * hh(sd + 7, b, k)) : 1;
+    const col = (p, vi) => {
+     const c = wallCol(p, e, i);
+     if (!pal.gothic) return c;
+     const sh = cf * (vi < 2 ? 0.88 : 1.02);
+     return [c[0] * sh * (1 + 0.05 * (h2 - 0.5)), c[1] * sh, c[2] * sh * (1 - 0.05 * (h2 - 0.5))];
+    };
+    const cell = [e.len * (a / nu), e.len * ((a + 1) / nu), y0 + (y1 - y0) * (b / nv), y0 + (y1 - y0) * ((b + 1) / nv)];
+    for (const q of hs.length ? clip(cell, hs) : [cell]) {
+     if (q[1] - q[0] < 0.004 || q[3] - q[2] < 0.004) continue;
+     B.quad(pal.wk, W(q[0], q[2]), W(q[1], q[2]), W(q[1], q[3]), W(q[0], q[3]), nn, col);
+    }
+   }
+  }
+  const wc = p => wallCol(p, e, i).map(x => x * 0.82);
+  for (const h of hs) {
+   const w = h.u1 - h.u0;
+   const um = (h.u0 + h.u1) / 2;
+   let out = [[h.u0, h.y0], [h.u0, h.y1], [h.u1, h.y1], [h.u1, h.y0]];
+   if (h.arch) {
+    const rise = archRise(w, pal.gothic);
+    const A = archPts(w, h.y1 - rise, pal.gothic).map(q => [um + q[0], q[1]]);
+    out = [[h.u0, h.y0], ...A, [h.u1, h.y0]];
+    const mid = A.length >> 1;
+    B.poly(pal.wk, [...A.slice(0, mid + 1).map(q => W(q[0], q[1])), W(h.u0, h.y1)], nn, wallColP(e, i), { concave: true });
+    B.poly(pal.wk, [...A.slice(mid).map(q => W(q[0], q[1])), W(h.u1, h.y1)], nn, wallColP(e, i), { concave: true });
+   }
+   const cy = (h.y0 + h.y1) / 2;
+   for (let j = 0; j + 1 < out.length; j++) {
+    const p0 = out[j];
+    const p1 = out[j + 1];
+    let tu = -(p1[1] - p0[1]);
+    let ty = p1[0] - p0[0];
+    if (tu * (um - p0[0]) + ty * (cy - p0[1]) < 0) {
+     tu = -tu;
+     ty = -ty;
+    }
+    const tl = Math.hypot(tu, ty) || 1;
+    B.quad(pal.wk, W(p0[0], p0[1]), W(p1[0], p1[1]), W(p1[0], p1[1], -h.rc), W(p0[0], p0[1], -h.rc), [e.dx * tu / tl, ty / tl, e.dz * tu / tl], wc);
+   }
+  }
+ };
+ for (let k = 0; k < fl.length; k++) {
+  const r = ring(k);
+  for (let i = 0; i < n; i++) {
+   const e = edge(r, i);
+   const nn = [e.nx, 0, e.nz];
+   const y0 = ys[k];
+   const y1 = ys[k + 1];
+   wallGrid(e, i, y0, y1, k);
+   if (k > 0 && r !== ring(k - 1)) {
+    const p = edge(ring(k - 1), i);
+    /* rings compared by value (copySpec clones them); the signed offset along the outward normal says jetty (+) or setback (-) */
+    const off = (e.a[0] - p.a[0]) * e.nx + (e.a[1] - p.a[1]) * e.nz;
+    const off2 = (e.b[0] - p.b[0]) * e.nx + (e.b[1] - p.b[1]) * e.nz;
+    if (Math.abs(off) < 1e-3 && Math.abs(off2) < 1e-3 && Math.hypot(e.a[0] - p.a[0], e.a[1] - p.a[1], e.b[0] - p.b[0], e.b[1] - p.b[1]) < 1e-3) continue;
+    if (off + off2 > 0) {
+     B.quad(pal.fk, [p.a[0], y0, p.a[1]], [p.b[0], y0, p.b[1]], [e.b[0], y0, e.b[1]], [e.a[0], y0, e.a[1]], [0, -1, 0], pal.timber);
+     B.quad(pal.fk, [e.a[0], y0 - 0.22, e.a[1]], [e.b[0], y0 - 0.22, e.b[1]], [e.b[0], y0, e.b[1]], [e.a[0], y0, e.a[1]], nn, pal.timber);
+    } else B.quad(pal.fk, [p.a[0], y0, p.a[1]], [p.b[0], y0, p.b[1]], [e.b[0], y0, e.b[1]], [e.a[0], y0, e.a[1]], [0, 1, 0], pal.timber);
+   }
+  }
+ }
+ const f0 = ring(0);
+ for (let i = 0; i < n; i++) {
+  const w = (spec.walls || [])[i];
+  if (!w) continue;
+  for (const b of w.bands || []) {
+   const k = Math.max(0, ys.findIndex(y => y >= b.y - 1e-3) - 1);
+   const e = edge(ring(Math.min(k, fl.length - 1)), i);
+   const f = frameOf([e.a[0], 0, e.a[1]], e.dx, e.dz, e.nx, e.nz);
+   if (b.kind === 'cornice') {
+    /* moulding profile, bottom to top: fillet, cove (darker), corona, cap */
+    let yb = b.y - b.h;
+    const prof = [[0.2, 0.11, 0.96], [0.26, 0.2, 0.84], [0.32, 0.31, 1.02], [0.22, 0.26, 0.98]];
+    for (const [fh, d, t] of prof) {
+     B.box(pal.wk, f, e.len / 2, yb + (b.h * fh) / 2, d / 2, e.len, b.h * fh, d, tint(pal.trim, t), 'bd');
+     yb += b.h * fh;
+    }
+    continue;
+   }
+   B.box(pal.wk, f, e.len / 2, b.y, 0.045, e.len, b.h, 0.09, tint(pal.trim, 0.98), 'bd');
+   B.box(pal.wk, f, e.len / 2, b.y + b.h / 2 + 0.02, 0.07, e.len, 0.04, 0.14, tint(pal.trim, 0.9), 'bd');
+  }
+ }
+ void f0;
+ /* church: projecting plinth course (broken at doors) and buttresses between the tall windows */
+ if (pal.gothic) {
+  const stoneCol = tint(pal.base, 1.05);
+  for (let i = 0; i < n; i++) {
+   const e = edge(fp, i);
+   const f = frameOf([e.a[0], 0, e.a[1]], e.dx, e.dz, e.nx, e.nz);
+   const gap = (spec.modules || []).filter(m => m.type === 'door' && m.wall === i).map(m => [m.u - m.w / 2 - 0.5, m.u + m.w / 2 + 0.5]);
+   let u = 0;
+   for (const [g0, g1] of [...gap.sort((a, b) => a[0] - b[0]), [e.len + 1, e.len + 2]]) {
+    const u1 = Math.min(e.len, g0);
+    if (u1 - u > 0.1) B.box('stone', f, (u + u1) / 2, spec.plinth - 0.1, 0.07, u1 - u, 0.5, 0.14, stoneCol, 'bd');
+    u = Math.max(u, g1);
+   }
+   const ws = (wins[i] || []).map(m => m.u).sort((a, b) => a - b);
+   const w = (spec.walls || [])[i];
+   if (e.len < 7 || (w && w.party)) continue;
+   const e0 = edge(ring(0), i);
+   const f0 = frameOf([e0.a[0], 0, e0.a[1]], e0.dx, e0.dz, e0.nx, e0.nz);
+   const gy = w && w.gy >= 0 ? Math.min(w.gy, spec.plinth) - 0.2 : -0.1;
+   const top = ys[1] - 0.5;
+   for (let j = 0; j + 1 < ws.length; j++) {
+    if (ws[j + 1] - ws[j] < 2.2) continue;
+    const bu = (ws[j] + ws[j + 1]) / 2;
+    const t = tint(pal.wall, 0.9 + 0.1 * hh(sd, 60, j));
+    B.box('stone', f0, bu, (gy + top * 0.62) / 2, 0.29, 0.62, top * 0.62 - gy, 0.58, t, 'bd');
+    B.box('stone', f0, bu, (top * 0.62 + top * 0.92) / 2, 0.2, 0.52, top * 0.3, 0.4, t, 'bd');
+    B.box('stone', f0, bu, top * 0.92 + 0.12, 0.14, 0.4, 0.25, 0.28, tint(t, 1.06), 'bd');
+   }
+  }
+ }
+ /* corner quoins on plaster houses: alternating long and short stone blocks, slightly proud, long on one face where short on the neighbour */
+ if (pal.wk === 'plaster' && !(S.facade && S.facade.kind === 'timber') && hh(sd, 50) < 0.6) {
+  const qc = mix(pal.wall, [0.8, 0.78, 0.72], 0.6);
+  const rowH = 0.42;
+  for (let k = 0; k < fl.length; k++) {
+   const r = ring(k);
+   for (let i = 0; i < n; i++) {
+    const w = (spec.walls || [])[i];
+    if (w && w.party) continue;
+    const e = edge(r, i);
+    if (e.len < 3) continue;
+    const top = ys[k + 1] - (k === fl.length - 1 ? 0.35 : 0.05);
+    for (let y = ys[k] + (k === 0 ? 0.1 : 0), row = 0; y + rowH * 0.5 < top; y += rowH, row++) {
+     const y1 = Math.min(top, y + rowH - 0.03);
+     for (const end of [0, 1]) {
+      const wd = (row + end) % 2 ? 0.26 : 0.5;
+      const u0 = end ? e.len - wd : 0;
+      const u1 = end ? e.len : wd;
+      const c = tint(qc, 0.9 + 0.2 * hh(sd, 61 + end, row + k * 40 + i * 997));
+      const P = (u, yy, z) => [e.a[0] + e.dx * u + e.nx * z, yy, e.a[1] + e.dz * u + e.nz * z];
+      B.quad('stone', P(u0, y, 0.035), P(u1, y, 0.035), P(u1, y1, 0.035), P(u0, y1, 0.035), [e.nx, 0, e.nz], c);
+      B.quad('stone', P(u0, y1, 0), P(u1, y1, 0), P(u1, y1, 0.035), P(u0, y1, 0.035), [0, 1, 0], c);
+     }
+    }
+   }
+  }
+ }
+ /* roof */
+ const roof = spec.roof;
+ const slabs = [];
+ const chims = (spec.modules || []).filter(m => m.type === 'chimney' && m.pos).map(m => m.pos);
+ if (roof) {
+  const y0 = roof.y0 || 0;
+  const W = q => [q[0], y0 + q[1], q[2]];
+  const edgeUse = new Map();
+  /* old roofs sag a few cm: smooth function of world x, z, so neighbouring faces stay watertight */
+  const old = 0.25 + 0.75 * hh(sd, 40);
+  const sag = q => 0.09 * old * (vn(sd + 81, q[0] * 0.25, q[2] * 0.25) - 0.5);
+  /* quad (or triangle as a degenerate quad) rotated so p0-p1 is the lowest (eave) edge, p3 above p0; null for other shapes */
+  const gridOf = p => {
+   if (p.length !== 3 && p.length !== 4) return null;
+   let bi = 0;
+   let by = Infinity;
+   for (let i = 0; i < p.length; i++) {
+    const sy = p[i][1] + p[(i + 1) % p.length][1];
+    if (sy < by - 1e-6) {
+     by = sy;
+     bi = i;
+    }
+   }
+   const q = p.map((_, i) => p[(bi + i) % p.length]);
+   return p.length === 3 ? [q[0], q[1], q[2], q[2]] : q;
+  };
+  for (const f of roof.faces) {
+   const p = f.poly3d.map(W);
+   for (let i = 0; i < p.length; i++) {
+    const kk = ek(p[i], p[(i + 1) % p.length]);
+    edgeUse.set(kk, (edgeUse.get(kk) || 0) + 1);
+   }
+  }
+  for (const f of roof.faces) {
+   const p = f.poly3d.map(W);
+   const nn = f.normal;
+   if (f.kind === 'slope' || f.kind === 'flat') {
+    const rk = f.kind === 'flat' ? 'bitumen' : pal.rk;
+    const rc = tint(pal.roof, 0.92 + 0.16 * rng());
+    const gq = f.kind === 'slope' ? gridOf(p) : null;
+    if (gq) {
+     /* tile courses every ~0.33 m: each course is a strip whose lower edge stands 3 cm proud and darker (shadow line), plus per-course brightness and a slight sag of old roofs */
+     const nu = Math.max(1, Math.min(8, Math.ceil(Math.hypot(...sub(gq[1], gq[0])) / 2)));
+     const nv = Math.max(1, Math.min(40, Math.ceil(Math.hypot(...sub(gq[3], gq[0])) / 0.33)));
+     const G = (a, b, l) => {
+      const s0 = a / nu;
+      const t0 = b / nv;
+      const q = [0, 1, 2].map(d => (gq[0][d] * (1 - s0) + gq[1][d] * s0) * (1 - t0) + (gq[3][d] * (1 - s0) + gq[2][d] * s0) * t0);
+      const sg = sag(q);
+      return [q[0] + nn[0] * l, q[1] + nn[1] * l + sg, q[2] + nn[2] * l];
+     };
+     const col = q => tint(rc, 0.82 + 0.3 * vn(sd + 77, q[0] * 0.9, q[2] * 0.9 + q[1] * 0.5) - 0.1 * Math.pow(vn(sd + 78, q[0] * 2.3, q[2] * 2.3), 2));
+     for (let a = 0; a < nu; a++) {
+      for (let b = 0; b < nv; b++) {
+       const rf = 0.93 + 0.14 * hh(sd + 90, b, a + Math.round(gq[0][0] * 3));
+       B.quad(rk, G(a, b, 0.03), G(a + 1, b, 0.03), G(a + 1, b + 1, 0), G(a, b + 1, 0), nn, (q, vi) => tint(col(q), rf * (vi < 2 ? 0.8 : 1.03)));
+      }
+     }
+    } else B.poly(rk, p, nn, f.kind === 'flat' ? [0.18, 0.18, 0.19] : rc, { concave: true });
+    const down = [-nn[0], -nn[1], -nn[2]];
+    B.poly(pal.fk, p.map(q => [q[0] + down[0] * 0.1, q[1] + down[1] * 0.1, q[2] + down[2] * 0.1]), down, tint(pal.timber, 0.8), { concave: true });
+    slabs.push({ f, p });
+   } else if (f.kind === 'gable' || f.kind === 'parapetOuter' || f.kind === 'parapetInner') B.poly(pal.wk, p, nn, pal.wall.map(x => x * 0.97), { concave: true });
+   else if (f.kind === 'coping') {
+    B.poly('concrete', p, nn, [0.6, 0.6, 0.58]);
+    slabs.push({ f, p });
+   } else if (f.kind === 'glazing') B.poly('wglass', p, nn, [0.1, 0.13, 0.16]);
+  }
+  /* snow on the roof */
+  if (sn > 0.04) {
+   const dirty = mix(pal.roof.map(x => x ** 2.2 * 1.3), [0.4, 0.39, 0.38], 0.5);
+   let sunK = 1;
+   const snowCol = h => mix(dirty, SNOW, sstep(0.004, 0.07, h)).map(x => x * sunK);
+   for (const { f, p } of slabs) {
+    const ny = f.normal[1];
+    if (ny < 0.3) continue;
+    const pitch = Math.acos(Math.min(1, ny));
+    const dep = (f.kind === 'coping' ? 0.05 : (0.07 + 0.24 * sn) * 1.25) * (1 - Math.min(0.85, Math.max(0, (pitch - 0.5) / 0.7)));
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const q of p) {
+     lo = Math.min(lo, q[1]);
+     hi = Math.max(hi, q[1]);
+    }
+    const sid = sd + Math.round(p[0][0] * 7 + p[0][2] * 13);
+    const slid = hh(sid, 5) > 0.8;
+    const nh = Math.hypot(f.normal[0], f.normal[2]) || 1;
+    const tx = -f.normal[2] / nh;
+    const tz = f.normal[0] / nh;
+    /* melt: per house (some fully covered, a few mostly bare from heat loss) and per slope azimuth (sun-facing 180-250 deg melts most) */
+    const hw = hh(sd, 12);
+    const houseMelt = hw < 0.12 ? 0.75 : hw > 0.7 ? 0 : 0.15 + 0.3 * hh(sd, 13);
+    const az = (Math.atan2(f.normal[0], f.normal[2]) * 180 / Math.PI + 360) % 360;
+    const sunMelt = Math.exp(-Math.pow((az - 215) / 55, 2)) * (0.5 + 0.5 * pitch / 0.9);
+    sunK = 0.95 + 0.09 * Math.exp(-Math.pow((az - 200) / 70, 2)) * Math.min(1, pitch / 0.5);
+    const thin = S.facade && S.facade.kind === 'timber' ? 0.6 : 1;
+    const ridgeBare = hh(sid, 9) < 0.8 ? 0.95 : 0.35;
+    /* snow height at a roof point (>= 0, tapering smoothly to 0): noise patches, melt stripes along the tile rows (over the rafters), a bare band along the ridge,
+       thin around chimneys, slid eave strips and steep pitches. Where it gets thin the colour blends to dirty tile. */
+    const sh = q => {
+     if (f.kind === 'coping') return dep;
+     const u = q[0] * tx + q[2] * tz;
+     const t = (q[1] - lo) / (hi - lo || 1);
+     const nz = vn(sd + 5, q[0] * 0.7, q[2] * 0.7 + q[1] * 0.3) + 0.35 * (1 - sstep(0.4, 0.9, pitch)) - 0.1;
+     let h = dep * Math.max(0, nz * 1.7 - 0.25);
+     const mz = vn(sd + 9, u * 0.16 + sid * 0.01, t * 0.5 + q[1] * 0.1);
+     const meltAmt = Math.min(1, houseMelt * 0.6 + sunMelt * 0.55 + 0.2 * (1 - sstep(0, 0.3, t)));
+     h *= thin * (1 - sstep(0.62 - 0.45 * meltAmt, 0.9 - 0.45 * meltAmt, mz) * 0.97);
+     const tt = t + 0.07 * (vn(sd + 11, u * 1.3, 0.5) - 0.5);
+     h *= 1 - ridgeBare * sstep(0.78, 0.94, tt);
+     if (slid) h *= 0.25 + 0.75 * sstep(0, 0.45, t);
+     for (const c of chims) h *= 0.1 + 0.9 * sstep(0.8, 2.5, Math.hypot(q[0] - c[0], q[2] - c[1]));
+     return h * sstep(0, 0.4 * dep, h);
+    };
+    const lf = slid ? 0 : hh(sid, 6) < 0.3 ? 0.35 : 1;
+    const gq = gridOf(p);
+    if (gq && f.kind === 'slope') {
+     const nu = Math.max(1, Math.min(18, Math.ceil(Math.hypot(...sub(gq[1], gq[0])) / 0.75)));
+     const nv = Math.max(1, Math.min(14, Math.ceil(Math.hypot(...sub(gq[3], gq[0])) / 0.75)));
+     const Q = [];
+     const H = [];
+     for (let a = 0; a <= nu; a++) {
+      Q[a] = [];
+      H[a] = [];
+      for (let b = 0; b <= nv; b++) {
+       const s0 = a / nu;
+       const t0 = b / nv;
+       const q = [0, 1, 2].map(d => (gq[0][d] * (1 - s0) + gq[1][d] * s0) * (1 - t0) + (gq[3][d] * (1 - s0) + gq[2][d] * s0) * t0);
+       const h0 = sh(q);
+       /* wind ripples: 1-2 cm low undulation, zero at the contour */
+       const h = h0 + 0.014 * (vn(sd + 17, q[0] * 1.1 + q[1] * 0.5, q[2] * 1.1) - 0.5) * sstep(0, 0.03, h0);
+       H[a][b] = h;
+       Q[a][b] = [q[0], q[1] + sag(q) + 0.02 + 0.03 * Math.min(1, h / 0.03) + h, q[2]];
+      }
+     }
+     /* cells are clipped along the contour h = TH (interpolated), so the snow edge is a smooth curve instead of a staircase of cells */
+     const TH = 0.004;
+     for (let a = 0; a < nu; a++) {
+      for (let b = 0; b < nv; b++) {
+       const ci = [[a, b], [a + 1, b], [a + 1, b + 1], [a, b + 1]];
+       const hv = ci.map(([i, j]) => H[i][j]);
+       if (Math.max(...hv) < TH) continue;
+       const pts = [];
+       const cols = [];
+       for (let i = 0; i < 4; i++) {
+        const j = (i + 1) % 4;
+        const [ia, ib] = ci[i];
+        const [ja, jb] = ci[j];
+        if (hv[i] >= TH) {
+         pts.push(Q[ia][ib]);
+         cols.push(snowCol(hv[i]));
+        }
+        if ((hv[i] >= TH) !== (hv[j] >= TH)) {
+         const t = (TH - hv[i]) / (hv[j] - hv[i]);
+         pts.push(Q[ia][ib].map((x, d) => x + (Q[ja][jb][d] - x) * t));
+         cols.push(snowCol(TH));
+        }
+       }
+       B.poly('rsnow', pts, f.normal, (q, vi) => cols[vi]);
+      }
+     }
+    } else {
+     const top = p.map(q => [q[0], q[1] + Math.max(0.05, sh(q)), q[2]]);
+     B.poly('rsnow', top, f.normal, (q, vi) => snowCol(sh(p[vi])), { concave: true });
+    }
+    let ar = 0;
+    for (let i = 0; i < p.length; i++) {
+     const a = p[i];
+     const b = p[(i + 1) % p.length];
+     ar += a[0] * b[2] - b[0] * a[2];
+    }
+    const wind = ar < 0 ? -1 : 1;
+    for (let i = 0; i < p.length; i++) {
+     const a = p[i];
+     const b = p[(i + 1) % p.length];
+     const free = edgeUse.get(ek(a, b)) === 1;
+     if (!free) continue;
+     const isEave = f.kind === 'slope' && Math.abs(a[1] - lo) < 1e-3 && Math.abs(b[1] - lo) < 1e-3;
+     const d = sub(b, a);
+     /* outward = right of the edge for a CCW (x, z) face, left for a CW one (ridge / gambrel slopes are built both ways) */
+     const hn = [d[2] * wind, 0, -d[0] * wind];
+     const hl = Math.hypot(hn[0], hn[2]) || 1;
+     const nrm = hn.map(x => x / hl);
+     if (isEave && lf > 0) {
+      /* cornice lip: bulge over the eave, in-plane run s up the slope; as thick as the snow at the eave, none where it has slid or melted */
+      const out = [f.normal[0] / nh, 0, f.normal[2] / nh];
+      const tp = Math.sqrt(Math.max(0, 1 - ny * ny)) / ny;
+      const hm = (sh(a) + sh(b) + sh([(a[0] + b[0]) / 2, a[1], (a[2] + b[2]) / 2])) / 3;
+      const dl = dep * lf * sstep(0.02, 0.5 * dep, hm);
+      const lip = [[0.35, dl], [0.12, dl * 1.55], [-0.04, dl * 1.3], [-0.13, dl * 0.5]];
+      const P = (q, s, h) => [q[0] - out[0] * s, q[1] + h + s * tp, q[2] - out[2] * s];
+      if (dl > 0.015) {
+       for (let j = 0; j < lip.length - 1; j++) {
+        const [s0, h0] = lip[j];
+        const [s1, h1] = lip[j + 1];
+        B.quad('rsnow', P(a, s0, h0), P(b, s0, h0), P(b, s1, h1), P(a, s1, h1), [out[0] * 0.4, 1, out[2] * 0.4], SNOW);
+       }
+       B.quad('rsnow', [a[0] + out[0] * 0.13, a[1] + dl * 0.5, a[2] + out[2] * 0.13], [b[0] + out[0] * 0.13, b[1] + dl * 0.5, b[2] + out[2] * 0.13], [b[0] + out[0] * 0.1, b[1] - 0.04, b[2] + out[2] * 0.1], [a[0] + out[0] * 0.1, a[1] - 0.04, a[2] + out[2] * 0.1], out, SNOW);
+      }
+      /* icicles under the lip (rng draws kept whether or not one is built) */
+      if (sn > 0.3) {
+       const len = Math.hypot(d[0], d[2]);
+       for (let t = 0.2; t < len - 0.2; t += 0.3 + rng() * 0.6) {
+        if (rng() < 0.35) continue;
+        const u = t / len;
+        const L = (0.12 + rng() * 0.5) * sn;
+        if (dl > 0.05) B.cone('rsnow', [a[0] + d[0] * u + out[0] * 0.1, a[1] - 0.04, a[2] + d[2] * u + out[2] * 0.1], 0.025, 0.003, -L, 5, [0.8, 0.88, 0.95]);
+       }
+      }
+     } else {
+      const ha = sh(a);
+      const hb = sh(b);
+      if (ha + hb > 0.006) B.quad('rsnow', [a[0], a[1] + 0.02, a[2]], [b[0], b[1] + 0.02, b[2]], [b[0], b[1] + 0.02 + hb, b[2]], [a[0], a[1] + 0.02 + ha, a[2]], nrm, SNOW);
+     }
+    }
+   }
+  }
+ }
+ /* modules */
+ const lit = !!spec.lit;
+ for (const m of spec.modules || []) {
+  if (m.wall === -1 || m.pos) {
+   /* some houses have no dormers, some roofs no chimney (hash stream, not the seeded rng) */
+   if (m.type === 'dormer' && hh(sd, 20, Math.round(m.pos[0] * 10) + Math.round(m.pos[1] * 10) * 977) < 0.4) continue;
+   if (m.type === 'chimney' && hh(sd, 21, Math.round(m.pos[0] * 10) + Math.round(m.pos[1] * 10) * 977) < 0.15) continue;
+   if (m.type === 'dormer') dormer_(B, m, pal, sn, SNOW);
+   else if (m.type === 'chimney') chimney_(B, m, pal, sn, SNOW);
+   else if (m.type === 'rooftop') rooftop_(B, m);
+   continue;
+  }
+  if (!(m.wall >= 0 && m.wall < n)) continue;
+  let k = 0;
+  for (let q = 0; q < fl.length; q++) if (ys[q] <= m.y + 1e-3) k = q;
+  const e = edge(ring(k), m.wall);
+  const f = frameOf([e.a[0] + e.dx * m.u, 0, e.a[1] + e.dz * m.u], e.dx, e.dz, e.nx, e.nz);
+  const wo = (m.type === 'window' || m.type === 'shutter') && !MODERN.has(m.var) ? winOf(m) : null;
+  const vm = wo ? wo.vm : m;
+  if (m.type === 'window' && !MODERN.has(m.var)) window_(B, vm, f, pal, lit && rng() < 0.7 ? Math.floor(hh(sd, 61, Math.round(m.u * 10) + Math.round(m.y * 10) * 977 + m.wall * 31) * 3.999) : 0, wo.rc);
+  else if (m.type === 'door') door_(B, { ...m, drop: Math.min(2, Math.max(0, m.y - (((spec.walls || [])[m.wall] || {}).gy || 0))) }, f, pal);
+  else if (m.type === 'shutter') shutter_(B, vm, f, pal);
+  else if (m.type === 'post') post_(B, m, f, pal);
+  else if (m.type === 'brace') brace_(B, m, f, pal);
+  else if (m.type === 'sign') sign_(B, m, f, pal);
+  else modern_(B, m, f, pal);
+ }
+ /* drift wedges on the plinth ledge along non-party walls */
+ if (sn > 0.1) {
+  for (let i = 0; i < n; i++) {
+   const w = (spec.walls || [])[i];
+   if (w && w.party) continue;
+   const e = edge(fp, i);
+   const segs = Math.max(1, Math.round(e.len / 1.2));
+   for (let s = 0; s < segs; s++) {
+    const h = (0.12 + 0.3 * rng()) * sn;
+    const u0 = (s / segs) * e.len;
+    const u1 = ((s + 1) / segs) * e.len;
+    const P = (u, o, y) => [e.a[0] + e.dx * u + e.nx * o, y, e.a[1] + e.dz * u + e.nz * o];
+    /* sits on the ground along this wall (walls[i].gy, set by building.mass), not on the plinth top where the ground falls away */
+    const y = w && w.gy >= 0 ? Math.min(w.gy, spec.plinth) : spec.plinth;
+    B.quad('rsnow', P(u0, 0.04, y + h), P(u1, 0.04, y + h), P(u1, 0.5, y + 0.01), P(u0, 0.5, y + 0.01), [e.nx * 0.5, 0.85, e.nz * 0.5], SNOW);
+   }
+  }
+ }
+ let r = 0;
+ for (const p of fp) r = Math.max(r, Math.hypot(p[0], p[1]));
+ const h = ys[ys.length - 1] + (roof && roof.top ? roof.top : 0);
+ return { g: B.geos(), r: Math.hypot(r, h / 2), h, lit };
+}

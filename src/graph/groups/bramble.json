@@ -1,0 +1,174 @@
+{
+ "version": 1,
+ "seed": 1,
+ "nodes": [
+  {
+   "id": "align",
+   "type": "scatter.align",
+   "v": 1,
+   "params": {
+    "normal": "surface",
+    "blend": 0.3,
+    "yaw": "random",
+    "tilt": 25
+   },
+   "pos": [
+    780,
+    0
+   ]
+  },
+  {
+   "id": "along",
+   "type": "scatter.pointsOnCurve",
+   "v": 1,
+   "params": {
+    "mode": "random",
+    "count": 12,
+    "spacing": 0.5,
+    "offset": 137.5
+   },
+   "pos": [
+    260,
+    0
+   ]
+  },
+  {
+   "id": "canes",
+   "type": "ground.tracks",
+   "v": 1,
+   "params": {
+    "count": 3,
+    "length": 14,
+    "step": 1,
+    "wander": 0.5,
+    "width": 0.2,
+    "area": 60
+   },
+   "pos": [
+    0,
+    0
+   ]
+  },
+  {
+   "id": "jitter",
+   "type": "scatter.jitter",
+   "v": 1,
+   "params": {
+    "position": 0.4,
+    "yaw": 180,
+    "scale": 0.35
+   },
+   "pos": [
+    520,
+    0
+   ]
+  },
+  {
+   "id": "sprigs",
+   "type": "scatter.instanceOnPoints",
+   "v": 1,
+   "params": {
+    "asset": {
+     "ref": "asset:bramble",
+     "params": {}
+    },
+    "scaleMin": 0.6,
+    "scaleMax": 1.5,
+    "variants": 3
+   },
+   "pos": [
+    1040,
+    0
+   ]
+  }
+ ],
+ "links": [
+  {
+   "from": [
+    "jitter",
+    "points"
+   ],
+   "to": [
+    "align",
+    "points"
+   ]
+  },
+  {
+   "from": [
+    "canes",
+    "curves"
+   ],
+   "to": [
+    "along",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "along",
+    "points"
+   ],
+   "to": [
+    "jitter",
+    "points"
+   ]
+  },
+  {
+   "from": [
+    "align",
+    "points"
+   ],
+   "to": [
+    "sprigs",
+    "points"
+   ]
+  }
+ ],
+ "groups": {},
+ "exposed": [
+  {
+   "node": "along",
+   "param": "count",
+   "label": "Sprigs per cane"
+  },
+  {
+   "node": "canes",
+   "param": "count",
+   "label": "Canes"
+  },
+  {
+   "node": "jitter",
+   "param": "position",
+   "label": "Spread"
+  }
+ ],
+ "meta": {
+  "name": "bramble",
+  "title": "Bramble",
+  "domain": "foliage",
+  "inputs": {
+   "curves": [
+    [
+     "canes",
+     "curves"
+    ]
+   ],
+   "height": [
+    [
+     "align",
+     "height"
+    ]
+   ]
+  },
+  "outputs": {
+   "points": [
+    "sprigs",
+    "points"
+   ],
+   "asset": [
+    "sprigs",
+    "asset"
+   ]
+  }
+ }
+}

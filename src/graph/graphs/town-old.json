@@ -1,0 +1,278 @@
+{
+ "version": 1,
+ "seed": 1,
+ "nodes": [
+  {
+   "id": "blocks",
+   "type": "city.blocks",
+   "v": 1,
+   "params": {
+    "alley": 0.6,
+    "wallT": 2.5
+   },
+   "pos": [
+    1040,
+    260
+   ]
+  },
+  {
+   "id": "height",
+   "type": "city.input",
+   "v": 1,
+   "params": {
+    "name": "height",
+    "rev": 0
+   },
+   "pos": [
+    0,
+    0
+   ]
+  },
+  {
+   "id": "lots",
+   "type": "city.lots",
+   "v": 1,
+   "params": {
+    "frontage": 6.5,
+    "maxDepth": 18,
+    "minArea": 30,
+    "maxSlope": 0.45,
+    "setback": 0.5
+   },
+   "pos": [
+    1300,
+    260
+   ]
+  },
+  {
+   "id": "river",
+   "type": "city.input",
+   "v": 1,
+   "params": {
+    "name": "river",
+    "rev": 0
+   },
+   "pos": [
+    0,
+    120
+   ]
+  },
+  {
+   "id": "sites",
+   "type": "city.townSites",
+   "v": 1,
+   "params": {
+    "cx": 0,
+    "cz": 0,
+    "radius": 140,
+    "cells": 80,
+    "relax": 2,
+    "jitter": 1
+   },
+   "pos": [
+    0,
+    260
+   ]
+  },
+  {
+   "id": "specs",
+   "type": "city.lotSpecs",
+   "v": 1,
+   "params": {
+    "extraFloors": 0,
+    "pitchScale": 1
+   },
+   "pos": [
+    1560,
+    260
+   ]
+  },
+  {
+   "id": "streets",
+   "type": "city.streets",
+   "v": 1,
+   "params": {
+    "lanes": 0.4,
+    "slopeK": 6,
+    "riverCost": 25,
+    "mainW": 6,
+    "laneW": 4
+   },
+   "pos": [
+    780,
+    200
+   ]
+  },
+  {
+   "id": "wall",
+   "type": "city.wall",
+   "v": 1,
+   "params": {
+    "enabled": true,
+    "gates": 4
+   },
+   "pos": [
+    520,
+    260
+   ]
+  },
+  {
+   "id": "wards",
+   "type": "city.wards",
+   "v": 1,
+   "params": {
+    "inner": 0.7,
+    "craft": 0.3,
+    "farms": 0.35
+   },
+   "pos": [
+    260,
+    260
+   ]
+  }
+ ],
+ "links": [
+  {
+   "from": [
+    "streets",
+    "streets"
+   ],
+   "to": [
+    "blocks",
+    "streets"
+   ]
+  },
+  {
+   "from": [
+    "wall",
+    "wall"
+   ],
+   "to": [
+    "blocks",
+    "wall"
+   ]
+  },
+  {
+   "from": [
+    "wards",
+    "wards"
+   ],
+   "to": [
+    "blocks",
+    "wards"
+   ]
+  },
+  {
+   "from": [
+    "blocks",
+    "blocks"
+   ],
+   "to": [
+    "lots",
+    "blocks"
+   ]
+  },
+  {
+   "from": [
+    "height",
+    "field"
+   ],
+   "to": [
+    "lots",
+    "height"
+   ]
+  },
+  {
+   "from": [
+    "streets",
+    "streets"
+   ],
+   "to": [
+    "lots",
+    "streets"
+   ]
+  },
+  {
+   "from": [
+    "wards",
+    "wards"
+   ],
+   "to": [
+    "lots",
+    "wards"
+   ]
+  },
+  {
+   "from": [
+    "lots",
+    "lots"
+   ],
+   "to": [
+    "specs",
+    "lots"
+   ]
+  },
+  {
+   "from": [
+    "height",
+    "field"
+   ],
+   "to": [
+    "streets",
+    "height"
+   ]
+  },
+  {
+   "from": [
+    "river",
+    "field"
+   ],
+   "to": [
+    "streets",
+    "river"
+   ]
+  },
+  {
+   "from": [
+    "wall",
+    "wall"
+   ],
+   "to": [
+    "streets",
+    "wall"
+   ]
+  },
+  {
+   "from": [
+    "wards",
+    "wards"
+   ],
+   "to": [
+    "streets",
+    "wards"
+   ]
+  },
+  {
+   "from": [
+    "wards",
+    "wards"
+   ],
+   "to": [
+    "wall",
+    "wards"
+   ]
+  },
+  {
+   "from": [
+    "sites",
+    "sites"
+   ],
+   "to": [
+    "wards",
+    "sites"
+   ]
+  }
+ ],
+ "groups": {},
+ "exposed": []
+}

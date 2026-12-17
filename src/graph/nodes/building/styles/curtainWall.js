@@ -1,0 +1,31 @@
+/*
+ * styles/curtainWall - glass office tower on a podium (phase 2b). Pure data, no run(). Shape follows the R11 style data.
+ * `bay` is the mullion pitch; the facade is one glazed grid with spandrel strips at floor level instead of punched windows.
+ * Lengths in metres, pitch in degrees.
+ */
+export default {
+ id: 'curtainWall',
+ title: 'Curtain wall tower',
+ era: 'modern',
+ floors: [10, 36],
+ storeyH: 3.9,
+ groundH: 5.6,
+ plinth: 0.2,
+ cornice: 0,
+ bay: 1.5,
+ edge: 0,
+ winW: 1.5,
+ winH: 2.9,
+ sill: 0,
+ gableStreet: false,
+ maxSlope: 0.12,
+ footprint: { shapes: ['rect', 'rect', 'L', 'T'], w: [24, 48], d: [20, 34] },
+ facade: { kind: 'curtain', glazing: 0.88, spandrelH: 0.9, mullionW: 0.07, transomW: 0.06, lobbyGlass: true, entrance: 'canopy' },
+ setbacks: { mode: 'podiumTower', podiumFloors: 3, stepEvery: 12, stepDepth: 2.2, towerInset: 3.5, jitter: 0.25 },
+ roof: { types: ['parapetFlat'], pitch: 0, overhang: 0, parapet: 1.1, parapetT: 0.2, sawtooth: null },
+ balcony: { chance: 0, every: 0, depth: 0 },
+ rooftop: { density: 0.008, kinds: { hvac: 3, lift: 2, antenna: 2, tank: 1, solar: 0 } },
+ materials: { wall: 'wglass', trim: 'metal', roof: 'bitumen', glass: 'wglass', frame: 'metal', spandrel: 'metal' },
+ colors: { wall: ['#5f7f8f', '#4d6b7a', '#6e8a96'], trim: '#c9ccce', frame: '#8c9296', spandrel: '#3a4650' },
+ mods: { ribbon: 0, canopy: 2, rooftop: 2, balcony: 0, curtain: 6 }
+};

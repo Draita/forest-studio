@@ -1,0 +1,196 @@
+{
+ "version": 1,
+ "seed": 1,
+ "nodes": [
+  {
+   "id": "radius",
+   "type": "curve.pipeRadius",
+   "v": 1,
+   "params": {
+    "mode": "taper",
+    "tip": 0.0048,
+    "baseRadius": 0,
+    "slenderness": 33,
+    "flare": 0.35,
+    "flareHeight": 0.6,
+    "limbRatio": 0.2,
+    "limbPerMeter": 0.016,
+    "taperExp": 1.8
+   },
+   "pos": [
+    720,
+    0
+   ],
+   "group": "whorls"
+  },
+  {
+   "id": "silhouette",
+   "type": "tree.silhouette",
+   "v": 1,
+   "params": {
+    "crownBase": 0.12,
+    "crownTop": 0.97,
+    "profile": {
+     "pts": [
+      [
+       0,
+       0.885
+      ],
+      [
+       0.25,
+       0.68
+      ],
+      [
+       0.5,
+       0.47
+      ],
+      [
+       0.75,
+       0.26
+      ],
+      [
+       1,
+       0.04
+      ]
+     ]
+    }
+   },
+   "pos": [
+    240,
+    0
+   ],
+   "group": "whorls"
+  },
+  {
+   "id": "trunk",
+   "type": "tree.trunk",
+   "v": 1,
+   "params": {
+    "height": 10,
+    "segment": 0.3,
+    "wander": 0.012,
+    "up": 0.04,
+    "sweep": 0.025,
+    "topBend": 0.08,
+    "lean": 0,
+    "leaders": 0,
+    "forkHeight": 0.45,
+    "forkAngle": 36
+   },
+   "pos": [
+    0,
+    0
+   ],
+   "group": "whorls"
+  },
+  {
+   "id": "whorls",
+   "type": "tree.branchLevel",
+   "v": 1,
+   "params": {
+    "level": 1,
+    "mode": "rings",
+    "count": 5,
+    "spacing": 0.6,
+    "offset": 137.5,
+    "start": 0.15,
+    "end": 1,
+    "angle": 95,
+    "angleTop": 55,
+    "angleJitter": 12,
+    "length": 0,
+    "lengthRel": 0.29,
+    "childRatio": 0,
+    "shorten": 0.55,
+    "variation": 0.35,
+    "asymmetry": 0.25,
+    "segment": 0.28,
+    "momentum": 0.5,
+    "wander": 0.1,
+    "gravity": -0.12,
+    "gravityTop": -0.03,
+    "tipUp": 0.12,
+    "kink": 0.1,
+    "flat": 0,
+    "stubs": 0,
+    "useMask": false,
+    "mask": {
+     "cx": 0,
+     "cz": 0,
+     "rMin": 0,
+     "rMax": 10,
+     "a0": 0,
+     "a1": 360,
+     "hMin": 0,
+     "hMax": 100
+    }
+   },
+   "pos": [
+    480,
+    0
+   ],
+   "group": "whorls"
+  }
+ ],
+ "links": [
+  {
+   "from": [
+    "whorls",
+    "curves"
+   ],
+   "to": [
+    "radius",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "trunk",
+    "curves"
+   ],
+   "to": [
+    "silhouette",
+    "curves"
+   ]
+  },
+  {
+   "from": [
+    "silhouette",
+    "curves"
+   ],
+   "to": [
+    "whorls",
+    "parents"
+   ]
+  }
+ ],
+ "groups": {
+  "whorls": {
+   "id": "whorls",
+   "name": "Whorls",
+   "exposed": [
+    {
+     "node": "whorls",
+     "param": "angle",
+     "label": "Angle"
+    },
+    {
+     "node": "whorls",
+     "param": "count",
+     "label": "Limbs per whorl"
+    },
+    {
+     "node": "whorls",
+     "param": "lengthRel",
+     "label": "Length"
+    },
+    {
+     "node": "whorls",
+     "param": "spacing",
+     "label": "Spacing"
+    }
+   ]
+  }
+ },
+ "exposed": []
+}

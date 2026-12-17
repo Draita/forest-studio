@@ -1,0 +1,530 @@
+// DDGI: a dynamic world radiance cache for the live preview. Reimplements "Dynamic Diffuse Global Illumination with Ray-Traced Irradiance Fields"
+// (Majercik, Guertin, Nowrouzezahrai, McGuire, JCGT 2019): probe grids, octahedral irradiance + depth-moment maps, Chebyshev visibility, hysteresis, infinite bounce.
+// Rays run on the path tracer's own BVH and material buffers, using three-mesh-bvh's WGSL traversal (MIT, Garrett Johnson) through vendor/gpt's
+// PathtracerBVHComputeData. Not verified in a browser yet (code-only commit).
+//
+// Layout: 3 camera-snapped cascades of 16x8x16 probes (spacing 2 / 8 / 32 m), toroidal addressing so scrolling moves no data (probes scrolled in are
+// re-initialised: stamp != seen). A probe is stored as 8x8 octahedral irradiance (cosine-weighted mean radiance = E/pi, so `albedo * sample()` is the
+// diffuse bounce) and 16x16 depth moments (mean, mean^2). The 1-texel border is emulated by a mirrored fetch in the bilinear tap, so no border pass is needed.
+//
+// Wiring (main.js):
+//   const gi = ddgi({ renderer, scene, sun, sky })           // sun: THREE.DirectionalLight (or { dir, color, intensity }); sky: { zenith, horizon, k } colours, optional
+//   each frame, after pt has a built scene:  gi.update(editCam, pt)    // pt = the WebGPUPathTracer; reads pt._bvhData and pt._shadingModel (main.js ensurePT, `pt = new WebGPUPathTracer`)
+//   in a material: colorNode = ... .add(albedo.mul(gi.sample(positionWorld, normalWorld, cameraPosition.sub(positionWorld).normalize())))
+import * as THREE from 'three/webgpu';
+import { storage, uniform, globalId, Fn, float, exp, dot } from 'three/tsl';
+import { wgslTagFn as W, contextProxy, contextProxyFn, rayStruct } from 'three-mesh-bvh/webgpu';
+import { ComputeKernel } from 'gpt/webgpu/compute/ComputeKernel.js';
+import { hitRecordStruct } from 'gpt/webgpu/nodes/structs.wgsl.js';
+import { rngInit } from 'gpt/webgpu/nodes/random.wgsl.js';
+import { FOGD, FKK, FB0, FTOP, FOGC } from '../fog.js';
+import { fogDk, ambT } from './froxel.js';
+
+const DX = 16,
+ DY = 8,
+ DZ = 16,
+ PP = DX * DY * DZ /* probes per cascade */,
+ NC = 3,
+ NP = PP * NC,
+ RAYS = 128,
+ IRN = 8,
+ DPN = 16,
+ SP = [2, 8, 32],
+ HYST = 0.97,
+ ROUND = 4,
+ BAKE = ROUND * 120 /* frames of unchanged lighting until the probes freeze */,
+ FRESH = 16 /* traces a probe scrolled in by a camera move gets on consecutive frames (a running mean) before it joins the normal rate */,
+ DEPTH_SHARP = 50,
+ MAXD = 2.5 /* depth clamp, in probe spacings */;
+
+export function ddgi({ renderer, scene, sun, sky, ground = null }) {
+ const mk = (n, w, T = Float32Array) => new THREE.StorageBufferAttribute(new T(n * w), w);
+ const irrA = mk(NP * IRN * IRN, 4),
+  depA = mk(NP * DPN * DPN, 2),
+  rayA = mk(NP * RAYS, 4),
+  stampA = mk(NP, 1, Uint32Array),
+  seenA = mk(NP, 1, Uint32Array),
+  deadA = mk(NP, 1, Uint32Array) /* 1: buried below the terrain, never traced */,
+  ageA = mk(NP, 1, Uint32Array) /* traces since the probe was scrolled in, up to 255 */;
+ stampA.array.fill(1);
+ const bind = (a, t, name, rw) => {
+  const n = storage(a, t, a.count);
+  n.setName(name);
+  return rw ? n : n.toReadOnly();
+ };
+ const irrRW = bind(irrA, 'vec4', 'dg_irrW', 1),
+  irrRO = bind(irrA, 'vec4', 'dg_irr'),
+  depRW = bind(depA, 'vec2', 'dg_depW', 1),
+  depRO = bind(depA, 'vec2', 'dg_dep'),
+  raysRW = bind(rayA, 'vec4', 'dg_raysW', 1),
+  raysRO = bind(rayA, 'vec4', 'dg_rays'),
+  stampRO = bind(stampA, 'uint', 'dg_stamp'),
+  seenRO = bind(seenA, 'uint', 'dg_seen'),
+  seenRW = bind(seenA, 'uint', 'dg_seenW', 1),
+  deadRO = bind(deadA, 'uint', 'dg_dead'),
+  ageRO = bind(ageA, 'uint', 'dg_age'),
+  ageRW = bind(ageA, 'uint', 'dg_ageW', 1);
+ const u = {
+  cas: SP.map(() => uniform(new THREE.Vector4())) /* xyz: min-corner cell of the cascade, w: spacing */,
+  batch: uniform(0, 'uint'),
+  frame: uniform(0, 'uint'),
+  rot: uniform(new THREE.Matrix3()),
+  sunD: uniform(new THREE.Vector3(0, 1, 0)),
+  sunL: uniform(new THREE.Vector3()),
+  skyZ: uniform(new THREE.Color()),
+  skyH: uniform(new THREE.Color()),
+  fog: uniform(new THREE.Vector4()) /* FOGD, FKK, FB0, FTOP copied from fog.js: render-group uniforms don't update inside compute */,
+  fogC: uniform(new THREE.Color()) /* FOGC: the haze colour = in-scatter radiance at infinity */,
+  thin: uniform(0.4) /* share of a thin card's light that comes through from the other side */,
+  on: uniform(1),
+  round: uniform(ROUND, 'uint') /* a probe is retraced every round-th frame */,
+  vp: uniform(new THREE.Matrix4()) /* camera view-projection: probes in view rebake first */,
+  cp: uniform(new THREE.Vector3()),
+  slow: uniform(0, 'uint') /* which quarter of the out-of-view probes rebakes this round */
+ };
+
+ // ---------- WGSL helpers ----------
+ const cas = W`
+  fn dg_cas( c: u32 ) -> vec4f {
+   if ( c == 0u ) { return ${u.cas[0]}; }
+   if ( c == 1u ) { return ${u.cas[1]}; }
+   return ${u.cas[2]};
+  }
+ `;
+ const pos = W`
+  fn dg_pos( p: u32 ) -> vec3f {
+   let c = p / ${PP}u;
+   let s = p % ${PP}u;
+   let k = ${cas}( c );
+   let b = vec3i( k.xyz );
+   let d = vec3i( ${DX}, ${DY}, ${DZ} );
+   let sl = vec3i( i32( s % ${DX}u ), i32( ( s / ${DX}u ) % ${DY}u ), i32( s / ${DX * DY}u ) );
+   let m = ( ( sl - b ) % d + d ) % d;
+   return vec3f( b + m ) * k.w;
+  }
+ `;
+ const due = W`
+  fn dg_due( p: u32 ) -> bool {
+   if ( ${deadRO}[ p ] != 0u ) { return false; }
+   if ( ${stampRO}[ p ] != ${seenRO}[ p ] || ${ageRO}[ p ] < ${FRESH}u ) { return true; }
+   if ( ( p % ${u.round} ) != ${u.batch} ) { return false; }
+   /* probes in view (a widened frustum) or near the camera rebake every round, the rest every 4th round */
+   let x = ${pos}( p );
+   let s = ${cas}( p / ${PP}u ).w;
+   let q = ${u.vp} * vec4f( x, 1.0 );
+   let inView = distance( x, ${u.cp} ) < 3.0 * s || ( q.w > -s && all( abs( q.xy ) < vec2f( q.w * 1.3 + s ) ) );
+   return inView || ( ( p / ${u.round} ) % 4u ) == ${u.slow};
+  }
+ `;
+ const dir = W`
+  fn dg_dir( r: u32 ) -> vec3f {
+   let z = 1.0 - ( 2.0 * f32( r ) + 1.0 ) / ${RAYS}.0;
+   let ph = 6.2831853 * f32( r ) * 0.6180339887;
+   let q = sqrt( max( 0.0, 1.0 - z * z ) );
+   return normalize( ${u.rot} * vec3f( q * cos( ph ), z, q * sin( ph ) ) );
+  }
+ `;
+ const oe = W`
+  fn dg_oe( v: vec3f ) -> vec2f {
+   let l = abs( v.x ) + abs( v.y ) + abs( v.z );
+   var e = v.xz / l;
+   if ( v.y < 0.0 ) { e = ( 1.0 - abs( e.yx ) ) * select( vec2f( -1.0 ), vec2f( 1.0 ), e >= vec2f( 0.0 ) ); }
+   return e;
+  }
+ `;
+ const od = W`
+  fn dg_od( e: vec2f ) -> vec3f {
+   var v = vec3f( e.x, 1.0 - abs( e.x ) - abs( e.y ), e.y );
+   if ( v.y < 0.0 ) {
+    let xz = ( 1.0 - abs( v.zx ) ) * select( vec2f( -1.0 ), vec2f( 1.0 ), v.xz >= vec2f( 0.0 ) );
+    v.x = xz.x;
+    v.z = xz.y;
+   }
+   return normalize( v );
+  }
+ `;
+ // bilinear tap of an n x n octahedral map; a tap past an edge reads the mirrored texel, which is what a stored border would hold
+ const bil = (name, buf, T, sw) => W`
+  fn ${name}( base: u32, e: vec2f, n: i32 ) -> ${T} {
+   let t = ( e * 0.5 + 0.5 ) * f32( n ) - 0.5;
+   let i0 = vec2i( floor( t ) );
+   let f = fract( t );
+   var acc = ${T}( 0.0 );
+   for ( var k = 0; k < 4; k = k + 1 ) {
+    var c = i0 + vec2i( k & 1, k >> 1 );
+    if ( c.x < 0 ) { c = vec2i( 0, n - 1 - c.y ); } else if ( c.x >= n ) { c = vec2i( n - 1, n - 1 - c.y ); }
+    if ( c.y < 0 ) { c = vec2i( n - 1 - c.x, 0 ); } else if ( c.y >= n ) { c = vec2i( n - 1 - c.x, n - 1 ); }
+    c = clamp( c, vec2i( 0 ), vec2i( n - 1 ) );
+    let w = select( 1.0 - f.x, f.x, ( k & 1 ) == 1 ) * select( 1.0 - f.y, f.y, ( k >> 1 ) == 1 );
+    acc = acc + w * ${buf}[ base + u32( c.y * n + c.x ) ]${sw};
+   }
+   return acc;
+  }
+ `;
+ const bilI = bil('dg_bilI', irrRO, 'vec3f', '.xyz'),
+  bilD = bil('dg_bilD', depRO, 'vec2f', '');
+ // trilinear over the 8 probes around the biased point, weighted by facing, Chebyshev visibility and a crush of low weights (the paper's section 3.2)
+ const sc = W`
+  fn dg_sc( c: u32, p: vec3f, n: vec3f, v: vec3f ) -> vec3f {
+   let k = ${cas}( c );
+   let s = k.w;
+   let b = vec3i( k.xyz );
+   let d = vec3i( ${DX}, ${DY}, ${DZ} );
+   let pb = p + ( n * 0.5 + v * 0.5 ) * 0.2 * s;
+   let r = pb / s - vec3f( b );
+   let i0 = vec3i( floor( r ) );
+   let a = r - floor( r );
+   var sum = vec3f( 0.0 );
+   var ws = 0.0;
+   for ( var q = 0; q < 8; q = q + 1 ) {
+    let o = vec3i( q & 1, ( q >> 1 ) & 1, q >> 2 );
+    let cell = b + clamp( i0 + o, vec3i( 0 ), d - vec3i( 1 ) );
+    let sl = ( ( cell % d ) + d ) % d;
+    let pid = c * ${PP}u + u32( sl.x + sl.y * ${DX} + sl.z * ${DX * DY} );
+    let pp = vec3f( cell ) * s;
+    let tw = select( 1.0 - a.x, a.x, o.x == 1 ) * select( 1.0 - a.y, a.y, o.y == 1 ) * select( 1.0 - a.z, a.z, o.z == 1 );
+    let tp = normalize( pp - p );
+    let bf = ( dot( tp, n ) + 1.0 ) * 0.5;
+    var w = bf * bf + 0.2;
+    let bp = pp - pb;
+    let bd = length( bp );
+    let m = ${bilD}( pid * ${DPN * DPN}u, ${oe}( -bp / max( bd, 1e-4 ) ), ${DPN} );
+    if ( bd > m.x ) {
+     let vr = abs( m.x * m.x - m.y );
+     let dv = bd - m.x;
+     w = w * max( pow( vr / ( vr + dv * dv ), 3.0 ), 0.0 );
+    }
+    w = max( w, 1e-6 );
+    if ( w < 0.2 ) { w = w * w * w * 25.0; }
+    w = w * tw;
+    sum = sum + w * ${bilI}( pid * ${IRN * IRN}u, ${oe}( n ), ${IRN} );
+    ws = ws + w;
+   }
+   return sum / max( ws, 1e-4 );
+  }
+ `;
+ // the finest cascade that holds the point one cell inside its edge, faded into the next coarser one over the last 2 cells
+ const smp = W`
+  fn dg_sample( pos: vec3f, n: vec3f, view: vec3f ) -> vec3f {
+   var c = 2u;
+   var f = 1.0;
+   for ( var i = 0u; i < 3u; i = i + 1u ) {
+    let k = ${cas}( i );
+    let r = pos / k.w - floor( k.xyz );
+    let m = min( min( r.x, ${DX - 1}.0 - r.x ), min( min( r.y, ${DY - 1}.0 - r.y ), min( r.z, ${DZ - 1}.0 - r.z ) ) );
+    if ( m >= 1.0 ) {
+     c = i;
+     f = smoothstep( 1.0, 3.0, m );
+     break;
+    }
+   }
+   var o = ${sc}( c, pos, n, view );
+   if ( c < 2u && f < 1.0 ) { o = mix( ${sc}( c + 1u, pos, n, view ), o, f ); }
+   return o;
+  }
+ `;
+ // transmittance of the height-falloff fog between two points: fog.js fogOD (mean of exp(-k (y - base)) over the y span, clamped to the layer) x length x FOGD
+ const fog = W`
+  fn dg_fog( a: vec3f, b: vec3f ) -> f32 {
+   let f = ${u.fog};
+   let m = ( a.y + b.y ) * 0.5;
+   let hh = max( abs( b.y - a.y ) * 0.5, 0.5 );
+   let lo = clamp( m - hh, f.z, f.w );
+   let hi = clamp( m + hh, f.z, f.w );
+   let x = max( ( hi - lo ) * f.y, 1e-5 );
+   let od = exp( -( lo - f.z ) * f.y ) * ( hi - lo ) * ( 1.0 - exp( -x ) ) / x / ( hh * 2.0 );
+   return exp( -length( b - a ) * f.x * od );
+  }
+ `;
+ // fog in-scatter radiance per unit extinction, along a ray that travels in direction d: froxel.js pass 1 (ambient 4 pi * 1/(4 pi) = 1, sun x dual-lobe HG summed over 3 multi-scatter octaves) x FOGC
+ const hg = W`
+  fn dg_hg( c: f32, g: f32 ) -> f32 {
+   return ( 1.0 - g * g ) / pow( max( 1.0 + g * g - 2.0 * g * c, 1e-3 ), 1.5 ) * 0.0795775;
+  }
+ `;
+ const fogL = W`
+  fn dg_fl( d: vec3f ) -> vec3f {
+   let c = dot( d, ${u.sunD} );
+   var s = 0.0;
+   var f = 1.0;
+   for ( var i = 0; i < 3; i = i + 1 ) {
+    s = s + f * ( 0.7 * ${hg}( c, 0.7 * f ) + 0.3 * ${hg}( c, -0.3 * f ) );
+    f = f * 0.5;
+   }
+   return ${u.fogC} * ( 1.0 + ${u.sunL} * ${Math.PI} * s );
+  }
+ `;
+ const skyF = W`
+  fn dg_sky( d: vec3f ) -> vec3f {
+   return mix( ${u.skyH}, ${u.skyZ}, sqrt( clamp( d.y, 0.0, 1.0 ) ) ) * select( 1.0, 0.6, d.y < 0.0 );
+  }
+ `;
+
+ // ---------- kernels ----------
+ const objs = contextProxy('bvhData.storage.objects'),
+  mats = contextProxy('shadingModel.storage.materials'),
+  rcOut = contextProxy('bvhData.fns.raycastFirstHit.outputType'),
+  rcFirst = contextProxyFn('bvhData.fns.raycastFirstHit'),
+  rcShadow = contextProxyFn('bvhData.fns.raycastShadow'),
+  stp = contextProxyFn('bvhData.fns.sampleTrianglePoint'),
+  gsr = contextProxyFn('shadingModel.fns.getSurfaceRecord');
+ // one thread per ray of a due probe: closest hit, albedo x (sun with a shadow ray + last frame's irradiance at the hit = infinite bounce) + emission, fog attenuated
+ const traceF = W`
+  fn dg_trace( globalId: vec3u ) -> void {
+   let idx = globalId.x;
+   if ( idx >= ${NP * RAYS}u ) { return; }
+   let p = idx / ${RAYS}u;
+   if ( ! ${due}( p ) ) { return; }
+   let r = idx % ${RAYS}u;
+   let org = ${pos}( p );
+   let dir = ${dir}( r );
+   let ms = ${cas}( p / ${PP}u ).w * ${MAXD};
+   ${rngInit}( 0u, vec2u( p & 0xffffu, r ), ${u.frame}, 0u );
+   var ray: ${rayStruct};
+   ray.origin = org;
+   ray.direction = dir;
+   ray.maxDist = 0.0;
+   var hr: ${rcOut};
+   var rad = vec3f( 0.0 );
+   var dist = ms;
+   if ( ${rcFirst}( ray, &hr ) ) {
+    let hp = org + dir * hr.dist;
+    var hit: ${hitRecordStruct};
+    hit.barycoord = hr.barycoord;
+    hit.objectIndex = i32( hr.objectIndex );
+    hit.normal = hr.normal;
+    hit.side = hr.side;
+    hit.indices = hr.indices.xyz;
+    hit.dist = hr.dist;
+    hit.bounce = 0u;
+    let oi = ${objs}[ hit.objectIndex ];
+    let mi = ${mats}[ oi.materialIndex ];
+    var vd = ${stp}( hit.barycoord, hit.indices, oi.attributesOffset );
+    vd.normal = normalize( transpose( oi.inverseMatrixWorld ) * vec4f( vd.normal.xyz, 0.0 ) );
+    vd.tangent = vec4f( ( oi.matrixWorld * vec4f( vd.tangent.xyz, 0.0 ) ).xyz, vd.tangent.w );
+    vd.position = ( oi.matrixWorld * vec4f( vd.position, 1.0 ) ).xyz;
+    let sf = ${gsr}( mi, oi.color, vd, hit, -dir, 0.0 );
+    var n = normalize( hr.normal );
+    if ( dot( n, dir ) > 0.0 ) { n = -n; }
+    let nl = max( dot( n, ${u.sunD} ), 0.0 );
+    var vis = 0.0;
+    if ( nl > 0.0 ) {
+     var sr: ${rayStruct};
+     sr.origin = hp + n * ( 0.02 + hr.dist * 0.002 );
+     sr.direction = ${u.sunD};
+     sr.maxDist = 0.0;
+     var sh: ${rcOut};
+     if ( ! ${rcShadow}( sr, &sh ) ) { vis = ( 1.0 - sh.occlusion ) * ${fog}( hp, hp + ${u.sunD} * 300.0 ); }
+    }
+    var gi = ${smp}( hp, n, -dir );
+    let tr = clamp( sf.transmission, 0.0, 1.0 );
+    if ( tr > 0.02 ) { gi = mix( gi, ${smp}( hp, -n, -dir ), ${u.thin} * min( tr * 5.0, 1.0 ) ); } /* a thin card is lit from both sides */
+    rad = sf.color * ( 1.0 - sf.metalness ) * ( ${u.sunL} * ( nl * vis ) + gi ) + sf.emission;
+    let tf = ${fog}( org, hp );
+    rad = rad * tf + ( 1.0 - tf ) * ${fogL}( dir );
+    dist = select( min( hr.dist, ms ), ms, tr > 0.02 ); /* thin cards don't occlude the probe's visibility (Chebyshev), else every probe inside a crown is shut and the cards go dark */
+   } else {
+    let tf = ${fog}( org, org + dir * 600.0 );
+    rad = ${skyF}( dir ) * tf + ( 1.0 - tf ) * ${fogL}( dir );
+   }
+   ${raysRW}[ idx ] = vec4f( min( rad, vec3f( 64.0 ) ), dist );
+  }
+ `;
+ // one thread per texel of a due probe (64 irradiance + 256 depth): weighted sum over the 64 rays, hysteresis blend (none for a fresh probe)
+ const blendF = W`
+  fn dg_blend( globalId: vec3u ) -> void {
+   let t = globalId.x;
+   if ( t >= ${NP * (IRN * IRN + DPN * DPN)}u ) { return; }
+   let p = t / ${IRN * IRN + DPN * DPN}u;
+   if ( ! ${due}( p ) ) { return; }
+   let k = t % ${IRN * IRN + DPN * DPN}u;
+   let age = f32( ${ageRO}[ p ] );
+   let h = select( min( ${HYST}, ( age + 1.0 ) / ( age + 2.0 ) ), 0.0, ${stampRO}[ p ] != ${seenRO}[ p ] ); /* a fresh probe averages its first traces evenly */
+   var e = ( vec2f( f32( k % ${IRN}u ), f32( k / ${IRN}u ) ) + 0.5 ) * ${2 / IRN} - 1.0;
+   var ex = 1.0;
+   if ( k >= ${IRN * IRN}u ) {
+    let j = k - ${IRN * IRN}u;
+    e = ( vec2f( f32( j % ${DPN}u ), f32( j / ${DPN}u ) ) + 0.5 ) * ${2 / DPN} - 1.0;
+    ex = ${DEPTH_SHARP}.0;
+   }
+   let td = ${od}( e );
+   let ms = ${cas}( p / ${PP}u ).w * ${MAXD};
+   var a = vec3f( 0.0 );
+   var ws = 0.0;
+   for ( var r = 0u; r < ${RAYS}u; r = r + 1u ) {
+    let w = pow( max( dot( td, ${dir}( r ) ), 0.0 ), ex );
+    let rv = ${raysRO}[ p * ${RAYS}u + r ];
+    let d = min( rv.w, ms );
+    a = a + select( vec3f( d, d * d, 0.0 ), rv.xyz, k < ${IRN * IRN}u ) * w;
+    ws = ws + w;
+   }
+   let res = a / max( ws, 1e-4 );
+   if ( any( res != res ) ) { return; }
+   if ( k < ${IRN * IRN}u ) {
+    let i = p * ${IRN * IRN}u + k;
+    ${irrRW}[ i ] = vec4f( mix( res, ${irrRW}[ i ].xyz, h ), 1.0 );
+   } else {
+    let i = p * ${DPN * DPN}u + k - ${IRN * IRN}u;
+    ${depRW}[ i ] = mix( res.xy, ${depRW}[ i ], h );
+   }
+  }
+ `;
+ const seenF = W`
+  fn dg_seen( globalId: vec3u ) -> void {
+   let i = globalId.x;
+   if ( i < ${NP}u && ${deadRO}[ i ] == 0u ) {
+    ${ageRW}[ i ] = select( min( ${ageRW}[ i ] + 1u, 255u ), 0u, ${stampRO}[ i ] != ${seenRW}[ i ] );
+    ${seenRW}[ i ] = ${stampRO}[ i ];
+   }
+  }
+ `;
+ const kBlend = new ComputeKernel(blendF({ globalId })),
+  kSeen = new ComputeKernel(seenF({ globalId }));
+ let kTrace = null,
+  curB = null,
+  curS = null,
+  curE = null,
+  on = true,
+  frame = 0;
+ const base = SP.map(() => new THREE.Vector3(1e9, 1e9, 1e9)),
+  _p = new THREE.Vector3(),
+  _e = new THREE.Euler(),
+  _m = new THREE.Matrix4(),
+  _c = new THREE.Color();
+
+ // snap each cascade to the camera; the slots whose cell was outside the old box (the scrolled-in slices) get a new stamp, so they are rebuilt without hysteresis
+ /* probes buried deeper than 1.5 spacings under the terrain (lowest of 5 heights around) are switched off, as DDGI's probe classification does: no point above
+    ground has one among its 8 surrounding probes, so none of their light is ever used. On Forest Path that is about a third of the grid */
+ let dead = 0;
+ const bury = c => {
+  if (!ground) return;
+  const b = base[c],
+   s = SP[c];
+  for (let i = 0; i < PP; i++) {
+   const sl = [i % DX, Math.floor(i / DX) % DY, Math.floor(i / (DX * DY))],
+    [x, y, z] = sl.map((v, a) => (b.getComponent(a) + ((((v - b.getComponent(a)) % [DX, DY, DZ][a]) + [DX, DY, DZ][a]) % [DX, DY, DZ][a])) * s),
+    h = Math.min(ground(x, z), ground(x - s, z - s), ground(x + s, z - s), ground(x - s, z + s), ground(x + s, z + s)),
+    d = +(y < h - 1.5 * s);
+   dead += d - deadA.array[c * PP + i];
+   deadA.array[c * PP + i] = d;
+  }
+  deadA.needsUpdate = true;
+ };
+ const scroll = pc => {
+  SP.forEach((s, c) => {
+   const nb = [pc.x, pc.y, pc.z].map((x, i) => Math.floor(x / s) - [DX, DY, DZ][i] / 2),
+    ob = base[c];
+   if (nb[0] === ob.x && nb[1] === ob.y && nb[2] === ob.z) return;
+   for (let i = 0; i < PP; i++) {
+    const sl = [i % DX, Math.floor(i / DX) % DY, Math.floor(i / (DX * DY))],
+     out = sl.some((v, a) => {
+      const d = [DX, DY, DZ][a],
+       cell = nb[a] + (((v - nb[a]) % d) + d) % d;
+      return cell < ob.getComponent(a) || cell >= ob.getComponent(a) + d;
+     });
+    if (out) stampA.array[c * PP + i]++, (scrolled = true);
+   }
+   ob.set(nb[0], nb[1], nb[2]);
+   u.cas[c].value.set(nb[0], nb[1], nb[2], s);
+   bury(c);
+  });
+  stampA.needsUpdate = true;
+ };
+
+ let still = 0,
+  fresh = 0,
+  scrolled = false,
+  lastSig = '',
+  stillB = null,
+  roundFix = false /* set by fixRound: a fixed rate for timing */;
+ return {
+  update(cam, bd) {
+   const bvh = bd?.bvhData ?? bd?._bvhData,
+    sm = bd?.shadingModel ?? bd?._shadingModel;
+   if (!on || !renderer._initialized || !bvh?.bvh || !bvh.fns?.raycastFirstHit || !sm) return;
+   const ev = sm.materialGraphs?.evaluateFn ?? null;
+   /* rebuilt when the tracer rebuilds its own kernels too (new material graphs, WebGPUPathTracer.updateMaterials): the old kernel kept the old evaluateFn and graph indices */
+   if (bvh !== curB || sm !== curS || ev !== curE) {
+    kTrace?.dispose();
+    kTrace = new ComputeKernel(traceF({ globalId }), { context: { bvhData: bvh, shadingModel: sm, camera: bd._cameraUniforms ?? bd.cameraUniforms } });
+    curB = bvh;
+    curS = sm;
+    curE = ev;
+   }
+   scroll(cam.getWorldPosition(_p));
+   if (sun?.isDirectionalLight) {
+    u.sunD.value.copy(sun.position).sub(sun.target.position).normalize();
+    u.sunL.value.set(sun.color.r, sun.color.g, sun.color.b).multiplyScalar((sun.intensity * (sun.userData?.giK ?? 1)) / Math.PI);
+   } else if (sun?.dir) {
+    u.sunD.value.copy(sun.dir).normalize();
+    u.sunL.value.set(sun.color?.r ?? 1, sun.color?.g ?? 1, sun.color?.b ?? 1).multiplyScalar((sun.intensity ?? 1) / Math.PI);
+   }
+   const k = sky?.k ?? 1;
+   u.skyZ.value.copy(_c.set(sky?.zenith ?? (scene.background?.isColor ? scene.background : 0x9fb4c8))).multiplyScalar(k);
+   u.skyH.value.copy(_c.set(sky?.horizon ?? 0xc9d3dc)).multiplyScalar(k);
+   u.fog.value.set(FOGD.value * fogDk(), FKK.value, FB0.value, FTOP.value); /* the same extinction and fog light as the Live fog (pipe.js), so the cache sees what the pixels see */
+   u.fogC.value.copy(FOGC.value).multiplyScalar(ambT(cam.position.y));
+   /* a fresh quasi-random rotation of the ray set each frame (golden-ratio sequence): the probes see different directions over time */
+   u.rot.value.setFromMatrix4(_m.makeRotationFromEuler(_e.set(frame * 2.399963, frame * 1.618034, frame * 0.754878)));
+   /* bake, freeze, rebake (as baked probe volumes in games, with Lumen-style budgeted updates on change): with HYST 0.97 a probe settles in about 100 updates,
+      so after BAKE frames of unchanged sun, sky, fog and geometry the probes are left as they are and nothing is traced. A change bakes again at the normal rate
+      (a quarter of the probes a frame); probes a camera move scrolls in are traced at once and on FRESH frames after (dg_due), even when baked; in-view probes rebake 4x as often as the rest. Moving figures sample the
+      frozen probes but don't change them until something rebakes */
+   const sig = [u.sunD.value, u.sunL.value, u.skyZ.value, u.skyH.value, u.fog.value, u.fogC.value].map(v => v.toArray().map(x => x.toPrecision(3)).join()).join('|');
+   if (bvh !== stillB) SP.forEach((s, c) => bury(c)); /* a new BVH: the terrain may have changed */
+   if (sig !== lastSig || bvh !== stillB) (lastSig = sig), (stillB = bvh), (still = 0);
+   if (scrolled) (scrolled = false), (fresh = 0);
+   still++, fresh++;
+   if (!roundFix && still > BAKE && fresh > FRESH + 1) return;
+   /* baked: only the probes a camera move brought in are traced (batch matches no probe) */
+   u.batch.value = roundFix || still <= BAKE ? frame % u.round.value : 0xffffffff;
+   u.slow.value = Math.floor(frame / u.round.value) % 4;
+   u.vp.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+   u.cp.value.copy(_p);
+   u.frame.value = frame++;
+   renderer.compute(kTrace.kernel, [Math.ceil((NP * RAYS) / 64), 1, 1]);
+   renderer.compute(kBlend.kernel, [Math.ceil((NP * (IRN * IRN + DPN * DPN)) / 64), 1, 1]);
+   renderer.compute(kSeen.kernel, [Math.ceil(NP / 64), 1, 1]);
+  },
+  u,
+  frozen: () => still > BAKE && fresh > FRESH + 1,
+  still: () => ({ still, fresh, frozen: still > BAKE && fresh > FRESH + 1, dead, sig: lastSig, bvh: stillB === curB }) /* bake state (console: fs.lqDbg().gi.still()) */,
+  fixRound(n) {
+   roundFix = !!n;
+   u.round.value = n || ROUND;
+  },
+  /* TSL twins of dg_fog / dg_fl for the screen probes: T between two world points, and the in-scatter radiance for light travelling along d (u.fog etc. are mirrored, so they update inside compute) */
+  fogT: Fn(([a, b]) => {
+   const f = u.fog;
+   const m = a.y.add(b.y).mul(0.5);
+   const hh = b.y.sub(a.y).abs().mul(0.5).max(0.5);
+   const lo = m.sub(hh).clamp(f.z, f.w);
+   const hi = m.add(hh).clamp(f.z, f.w);
+   const x = hi.sub(lo).mul(f.y).max(1e-5);
+   const od = exp(lo.sub(f.z).mul(f.y).negate()).mul(hi.sub(lo)).mul(float(1).sub(exp(x.negate())).div(x)).div(hh.mul(2));
+   return exp(b.sub(a).length().negate().mul(f.x).mul(od));
+  }),
+  fogL: Fn(([d]) => {
+   const c = dot(d, u.sunD);
+   const hgT = (g) => float(1 - g * g).div(float(1 + g * g).sub(c.mul(2 * g)).max(1e-3).pow(1.5)).mul(0.0795775);
+   let s = float(0);
+   for (let i = 0; i < 3; i++) {
+    const k = Math.pow(0.5, i);
+    s = s.add(hgT(0.7 * k).mul(0.7).add(hgT(-0.3 * k).mul(0.3)).mul(k));
+   }
+   return u.fogC.mul(float(1).add(u.sunL.mul(Math.PI).mul(s)));
+  }),
+  /* TSL: (posW, nrmW, viewW = nrmW) -> vec3, the mean incoming radiance (E / pi): multiply by albedo only */
+  sample: (p, n, v) => smp({ pos: p, n, view: v ?? n }).mul(u.on),
+  setEnabled(v) {
+   on = !!v;
+   u.on.value = on ? 1 : 0;
+  },
+  dispose() {
+   kTrace?.dispose();
+   kBlend.dispose();
+   kSeen.dispose();
+   [irrA, depA, rayA, stampA, seenA, deadA, ageA].forEach(a => a.dispose?.());
+  }
+ };
+}

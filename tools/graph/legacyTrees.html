@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>legacy tree stats</title>
+<!-- Serve the repo (vite dev), open /tools/graph/legacyTrees.html. Prints the means that tools/graph/legacyTrees.json stores (legacy treeGeo needs three.js, so this cannot run in Node). -->
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.180.0/build/three.webgpu.js","three/webgpu":"https://unpkg.com/three@0.180.0/build/three.webgpu.js"}}</script>
+<pre id="o">running...</pre>
+<script type="module">
+ import { treeGeo } from '/src/gen/trees.js';
+ const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
+ const tri = g => (g && g.index ? g.index.count / 3 : 0);
+ const out = {};
+ for (const preset of ['Pine Small', 'Pine Medium', 'Pine Large', 'Oak Small', 'Oak Medium', 'Oak Large']) {
+  let tris = 0, width = 0, top = 0;
+  for (const s of SEEDS) {
+   const v = treeGeo(preset, s, 1, 0, null, 0, 0, undefined, 1);
+   tris += tri(v.b) + tri(v.l) + tri(v.t) + tri(v.co);
+   const bb = (v.b.computeBoundingBox(), v.b.boundingBox);
+   width += Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z);
+   top += bb.max.y;
+  }
+  out[preset] = { tris: Math.round(tris / SEEDS.length), width: +(width / SEEDS.length).toFixed(2), top: +(top / SEEDS.length).toFixed(2) };
+ }
+ document.getElementById('o').textContent = JSON.stringify(out, null, 1);
+</script>

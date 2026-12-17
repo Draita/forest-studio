@@ -1,0 +1,143 @@
+{
+ "pine-small": {
+  "params": {
+   "height": 7,
+   "whorls": {
+    "lengthRel": 0.135
+   },
+   "needles": {
+    "density": 80
+   }
+  },
+  "got": {
+   "tris": 18849,
+   "width": 2.25,
+   "top": 7,
+   "ms": 19
+  },
+  "want": {
+   "tris": 19851,
+   "width": 2.25,
+   "top": 7
+  }
+ },
+ "pine-medium": {
+  "params": {
+   "height": 16,
+   "whorls": {
+    "lengthRel": 0.165
+   },
+   "needles": {
+    "density": 37.9
+   }
+  },
+  "got": {
+   "tris": 55071,
+   "width": 5.09,
+   "top": 15.98,
+   "ms": 56
+  },
+  "want": {
+   "tris": 55046,
+   "width": 5.09,
+   "top": 15.97
+  }
+ },
+ "pine-large": {
+  "params": {
+   "height": 26,
+   "whorls": {
+    "lengthRel": 0.165
+   },
+   "needles": {
+    "density": 19.9
+   }
+  },
+  "got": {
+   "tris": 86695,
+   "width": 7.71,
+   "top": 25.95,
+   "ms": 65
+  },
+  "want": {
+   "tris": 86277,
+   "width": 7.68,
+   "top": 25.99
+  }
+ },
+ "oak-small": {
+  "params": {
+   "height": 6,
+   "limbs": {
+    "lengthRel": 0.692
+   },
+   "boughs": {
+    "spacing": 0.12
+   },
+   "twigs": {
+    "spacing": 0.12
+   }
+  },
+  "got": {
+   "tris": 31925,
+   "width": 6.92,
+   "top": 6.29,
+   "ms": 33
+  },
+  "want": {
+   "tris": 33359,
+   "width": 6.93,
+   "top": 6.51
+  }
+ },
+ "oak-medium": {
+  "params": {
+   "height": 12,
+   "limbs": {
+    "lengthRel": 0.683
+   },
+   "boughs": {
+    "spacing": 0.308
+   },
+   "twigs": {
+    "spacing": 0.308
+   }
+  },
+  "got": {
+   "tris": 62140,
+   "width": 14.89,
+   "top": 13.56,
+   "ms": 43
+  },
+  "want": {
+   "tris": 59285,
+   "width": 14.31,
+   "top": 12.78
+  }
+ },
+ "oak-large": {
+  "params": {
+   "height": 20,
+   "limbs": {
+    "lengthRel": 0.61
+   },
+   "boughs": {
+    "spacing": 0.801
+   },
+   "twigs": {
+    "spacing": 0.801
+   }
+  },
+  "got": {
+   "tris": 69032,
+   "width": 22.78,
+   "top": 21.32,
+   "ms": 130
+  },
+  "want": {
+   "tris": 67252,
+   "width": 23.16,
+   "top": 20.76
+  }
+ }
+}
