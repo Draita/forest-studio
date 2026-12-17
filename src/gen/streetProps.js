@@ -519,6 +519,132 @@ function manhole() {
  put(G, 'steel', cyl(0.4, 0.4, 0.008, 20), { p: [0, 0.0, 0], c: [0.2, 0.2, 0.21] });
  return fin(G);
 }
+/* ---------- Christmas and household clutter (placement: lib/townClutter.js); low-poly, they come by the dozen ---------- */
+const FIR = [0.1, 0.22, 0.13];
+/* a thin flat snow pad on a top (box, 12 tris) */
+const pad = (G, p, w, d, t = 0.03) => put(G, 'rsnow', box(w, t, d), { p });
+/* a two-wheel kerbside bin; v picks the body colour (green rest waste, grey, blue paper, brown compost); back (-z) to the wall */
+function wheelieBin(seed) {
+ const G = newG(0.5);
+ const c = [[0.12, 0.3, 0.16], [0.3, 0.31, 0.32], [0.12, 0.25, 0.5], [0.33, 0.22, 0.13]][(seed - 1) % 4];
+ put(G, 'plain', box(0.56, 0.92, 0.66), { p: [0, 0.06, 0], c });
+ put(G, 'plain', box(0.6, 0.05, 0.74), { p: [0, 0.98, 0.02], c: c.map(x => x * 0.8) });
+ put(G, 'plain', box(0.5, 0.04, 0.04), { p: [0, 0.94, -0.36], c: BLACK });
+ for (const sd of [-1, 1]) put(G, 'plain', cyl(0.1, 0.1, 0.05, 8), { p: [sd * 0.3, 0.1, -0.28], rz: Math.PI / 2, c: BLACK });
+ pad(G, [0, 1.03, 0.02], 0.56, 0.68);
+ return fin(G);
+}
+/* a 1100 l four-wheel recycling container, curved lid; blue (paper) or yellow (packaging) */
+function recycleBin(seed) {
+ const G = newG(0.8);
+ const c = seed % 2 ? [0.14, 0.3, 0.6] : [0.82, 0.66, 0.12];
+ put(G, 'plain', box(1.24, 0.95, 0.98), { p: [0, 0.14, 0], c });
+ put(G, 'plain', cyl(0.5, 0.5, 1.26, 8).rotateZ(Math.PI / 2).translate(0.63, 0, 0), { p: [0, 1.0, 0], s: [1, 0.3, 1], c: c.map(x => x * 0.85) });
+ for (const x of [-0.5, 0.5]) for (const z of [-0.38, 0.38]) put(G, 'plain', cyl(0.07, 0.07, 0.05, 6), { p: [x, 0.07, z], rz: Math.PI / 2, c: BLACK });
+ put(G, 'rsnow', ball(1, 8, 4), { p: [0, 1.12, 0], s: [0.6, 0.06, 0.46] });
+ return fin(G);
+}
+/* a yellow grit / sand bin with a sloping lid */
+function gritBin() {
+ const G = newG(0.6);
+ const c = [0.85, 0.68, 0.1];
+ put(G, 'plain', box(1.0, 0.62, 0.62), { c });
+ put(G, 'plain', box(1.06, 0.05, 0.72), { p: [0, 0.64, 0], rx: -0.12, c: c.map(x => x * 0.85) });
+ put(G, 'rsnow', box(0.98, 0.04, 0.66), { p: [0, 0.69, 0], rx: -0.12 });
+ return fin(G);
+}
+/* a besom broom leaning on the wall (-z) */
+function broom() {
+ const G = newG(0.4);
+ const T = 0.18;
+ put(G, 'plank', cyl(0.014, 0.014, 1.2, 5), { p: [0, 0.32, -0.05], rx: -T, c: [0.62, 0.5, 0.36] });
+ put(G, 'plain', cyl(0.12, 0.04, 0.34, 7), { p: [0, 0, 0], rx: -T, c: [0.6, 0.48, 0.26] });
+ return fin(G);
+}
+/* a door wreath (faces +z): fir ring, red bow, a few berries, a line of snow on top */
+function wreath(seed) {
+ const G = newG(0.3);
+ put(G, 'plain', new THREE.TorusGeometry(0.2, 0.06, 5, 12), { s: [1, 1, 0.8], c: FIR });
+ const bow = seed % 2 ? [0.62, 0.08, 0.07] : [0.75, 0.6, 0.2];
+ for (const sd of [-1, 1]) put(G, 'plain', new THREE.OctahedronGeometry(0.05), { p: [sd * 0.05, -0.2, 0.05], s: [1.3, 0.7, 0.4], c: bow });
+ for (let i = 0; i < 4; i++) put(G, 'plain', new THREE.OctahedronGeometry(0.022), { p: [0.2 * Math.cos(0.6 + i * 1.5), 0.2 * Math.sin(0.6 + i * 1.5), 0.05], c: [0.7, 0.05, 0.05] });
+ put(G, 'rsnow', box(0.24, 0.025, 0.08), { p: [0, 0.255, 0] });
+ return fin(G);
+}
+/* a fir in a wooden tub with a few lit bulbs and snow on its tiers; front (+z) to the street */
+function firTub(seed) {
+ const r = mul(seed * 41 + 3);
+ const G = newG(0.5);
+ put(G, 'plank', lathe([[0, 0], [0.24, 0], [0.28, 0.42], [0, 0.42]], 8), { c: [0.62, 0.48, 0.34] });
+ for (const [y, rr, h] of [[0.4, 0.36, 0.55], [0.72, 0.28, 0.5], [1.02, 0.18, 0.42]]) {
+  put(G, 'plain', cyl(rr, 0, h, 8), { p: [0, y, 0], ry: r(), c: FIR });
+  put(G, 'rsnow', cyl(rr * 0.6, 0, h * 0.35, 6), { p: [0, y + h * 0.55, 0] });
+ }
+ for (let i = 0; i < 10; i++) {
+  const t = i / 10;
+  const a = i * 2.4 + r();
+  const y = 0.48 + t * 0.85;
+  const rr = 0.32 * (1 - t) + 0.04;
+  put(G, 'bulb', new THREE.OctahedronGeometry(0.022), { p: [Math.cos(a) * rr, y, Math.sin(a) * rr], c: [1, 0.9, 0.7] });
+ }
+ return fin(G);
+}
+/* the market Christmas tree: 9 m, seven fir tiers with snow, spiral strings of lit bulbs (emissive only, no lights), a star; a plank fence ring at the foot */
+function xmasTree() {
+ const G = newG(4);
+ put(G, 'plank', cyl(0.22, 0.16, 1.4, 8), { c: [0.4, 0.3, 0.22] });
+ const T = 7;
+ for (let i = 0; i < T; i++) {
+  const t = i / T;
+  const y = 0.8 + t * 7.2;
+  const rr = 2.6 * (1 - t) + 0.35;
+  const h = 2.2 - t * 0.9;
+  put(G, 'plain', cyl(rr, 0, h, 14), { p: [0, y, 0], ry: i * 0.7, c: FIR.map(x => x * (0.9 + 0.2 * ((i * 37) % 5) / 5)) });
+  put(G, 'rsnow', cyl(rr * 0.55, 0, h * 0.3, 10), { p: [0, y + h * 0.62, 0], ry: i * 0.7 });
+ }
+ for (let i = 0; i < 190; i++) {
+  const t = i / 190;
+  const a = t * 6.2832 * 9;
+  const y = 1.1 + t * 7.6;
+  const rr = (2.75 * (1 - (y - 0.8) / 7.2) + 0.2) * 0.86;
+  put(G, 'bulb', new THREE.OctahedronGeometry(0.045), { p: [Math.cos(a) * rr, y, Math.sin(a) * rr], c: i % 3 ? [1, 0.9, 0.7] : [1, 0.75, 0.5] });
+ }
+ put(G, 'bulb', new THREE.OctahedronGeometry(0.28), { p: [0, 9.35, 0], s: [1, 1.2, 0.35], c: [1, 0.95, 0.8] });
+ for (let i = 0; i < 12; i++) {
+  const a = (i / 12) * 6.2832;
+  put(G, 'plank', box(1.6, 0.5, 0.05), { p: [Math.cos(a) * 3, 0, Math.sin(a) * 3], ry: -a + Math.PI / 2, c: [0.55, 0.42, 0.3] });
+  pad(G, [Math.cos(a) * 3, 0.5, Math.sin(a) * 3], 1.5, 0.07, 0.025);
+ }
+ return fin(G);
+}
+/* an enamel street-name plaque on a corner wall (back -z): the front reads row seed - 1 of the 'plaque' atlas (propmats.js, lib/townClutter.js STREET_NAMES) */
+function namePlaque(seed) {
+ const G = newG(0.4);
+ const g = put(G, 'plaque', box(0.62, 0.17, 0.02), { p: [0, -0.085, 0.01] });
+ const P = g.attributes.position;
+ const N = g.attributes.normal;
+ const U = g.attributes.uv;
+ const R = 16;
+ for (let i = 0; i < P.count; i++) {
+  const front = N.getZ(i) > 0.5;
+  U.setXY(i, front ? (P.getX(i) + 0.31) / 0.62 : 0.004, 1 - (seed - (front ? (P.getY(i) + 0.085) / 0.17 : 0.5)) / R);
+ }
+ pad(G, [0, 0.085, 0.01], 0.6, 0.02, 0.012);
+ return fin(G);
+}
+/* a pine garland swagged across a shop front (local x, span L), bulbs along it, bows at the ends; scale = span */
+function garland(span, k) {
+ const G = newG(span / 2);
+ const pts = sagWire(span, 0, 0.18);
+ put(G, 'plain', tube(pts.map(([x, y]) => [x, y, 0.04]), 0.07, Math.min(14, Math.ceil(span * 2)), 5), { c: FIR });
+ for (let i = 1; i < 10; i++) {
+  const t = i / 10;
+  put(G, 'bulb', new THREE.OctahedronGeometry(0.025), { p: [(t - 0.5) * span, -0.72 * t * (1 - t) - 0.05, 0.1], c: [1, 0.9, 0.7] });
+ }
+ const bow = k % 2 ? [0.62, 0.08, 0.07] : [0.75, 0.6, 0.2];
+ for (const sd of [-1, 1]) put(G, 'plain', new THREE.OctahedronGeometry(0.07), { p: [sd * span * 0.5, 0, 0.08], s: [1.3, 0.8, 0.4], c: bow });
+ return fin(G);
+}
 const reuse = (type, seed) => {
  const o = propMake(type, seed, 0.6);
  const G = newG(o.r);
@@ -557,11 +683,19 @@ const MAKE = {
  bench: s => reuse('bench', s),
  woodpile: s => reuse('woodpile', s),
  sled: s => reuse('sled', s),
- signpost: s => signpost(s)
+ signpost: s => signpost(s),
+ 'wheelie-bin': s => wheelieBin(s),
+ 'recycle-bin': s => recycleBin(s),
+ 'grit-bin': () => gritBin(),
+ broom: () => broom(),
+ wreath: s => wreath(s),
+ 'fir-tub': s => firTub(s),
+ 'xmas-tree': () => xmasTree(),
+ 'name-plaque': s => namePlaque(s)
 };
-const SPANS = { 'hanging-lamp': hangingLamp, 'string-lights': (L, k) => stringLights(L, k, false), swag: (L, k) => stringLights(L, k, true), 'wire-span': wireSpan };
+const SPANS = { 'hanging-lamp': hangingLamp, 'string-lights': (L, k) => stringLights(L, k, false), swag: (L, k) => stringLights(L, k, true), 'wire-span': wireSpan, garland };
 export const PROP_TYPES = [...Object.keys(MAKE), ...Object.keys(SPANS)];
-const VARIANTS = { 'lantern-post': 3, 'led-pole': 1, barrel: 4, crate: 4, car: 6, stall: 4, bench: 3, woodpile: 3, sled: 2, signpost: 3, 'string-lights': 4, swag: 4, 'wire-span': 4 };
+const VARIANTS = { 'lantern-post': 3, 'led-pole': 1, barrel: 4, crate: 4, car: 6, stall: 4, bench: 3, woodpile: 3, sled: 2, signpost: 3, 'string-lights': 4, swag: 4, 'wire-span': 4, 'wheelie-bin': 4, 'recycle-bin': 2, wreath: 2, 'fir-tub': 3, 'name-plaque': 16, garland: 2 };
 const CACHE = new Map();
 /* a prop: type, variant seed v (0..1 from the Points attribute), scale (span types: span in m). Cached per type + variant (+ span, to 0.5 m for hanging lamps, 0.25 m for strings). */
 export function streetProp(type, v = 0, scale = 1) {
@@ -617,14 +751,14 @@ function wireSpan(span, k) {
  }
  return fin(G);
 }
-/* merged meshes for a prop list (the town sink): one geometry per material key, each prop on the ground at its midpoint */
+/* merged meshes for a prop list (the town sink): one geometry per material key, each prop on the ground at its midpoint (or at o.y: wall-mounted) */
 export function propSet(list, ground) {
  const parts = {};
  const M = new THREE.Matrix4();
  for (const o of list) {
   const G = streetProp(o.type, o.v ?? 0, o.scale ?? 1);
   if (!G) continue;
-  M.makeRotationY(o.rot).setPosition(o.x, ground(o.x, o.z), o.z);
+  M.makeRotationY(o.rot).setPosition(o.x, o.y ?? ground(o.x, o.z), o.z);
   for (const k in G.g) (parts[k] ??= []).push(G.g[k].clone().applyMatrix4(M));
  }
  const S = newG(1);
