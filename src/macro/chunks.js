@@ -49,6 +49,8 @@ const mkMat = () => {
  const m = snowMat.clone();
  m.side = THREE.DoubleSide;
  m.vertexColors = true;
+ /* the window's normal map tiles per 900 m of uv; macro uv runs to 5000 m, so it aliases to near-black: slopes come from the vertex normals only */
+ m.normalMap = null;
  m.colorNode = materialColor.mul(shade(false, shTex ? texture(shTex) : texture(shadowTex())));
  /* the window draws max(|x|, |z|) < 450: discard it here (alphaTest on a step opacity) */
  m.opacityNode = step(450, max(abs(positionWorld.x), abs(positionWorld.z)));
