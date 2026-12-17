@@ -6,6 +6,7 @@
  * Coordinates: group-local x/z, y = world y minus group.position.y (opts.groundY).
  */
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildingMesh } from '../../gen/buildings.js';
 import { propMesh } from '../../gen/propmats.js';
 import { streetProp, propSet } from '../../gen/streetProps.js';
@@ -465,6 +466,21 @@ export function applyTown(group, town, opts = {}) {
  /* Christmas string lights, market swags and overhead wires (lib/streetLights.js): one merged mesh per material key, the bulbs lit */
  const SL = propSet(townStrings(town), ground);
  for (const k in SL.g) st.misc.add(propMesh(SL, k, k === 'bulb'));
+ /* parked cars (town.life, lib/oldTownCars.js): the cached car props merged into one mesh per material key */
+ const carParts = {};
+ const M = new THREE.Matrix4();
+ for (const c of town?.life?.cars ?? []) {
+  const G = streetProp('car', c.v, 1);
+  M.makeRotationY(c.rot).setPosition(c.x, ground(c.x, c.z) + 0.04, c.z);
+  for (const k in G.g) (carParts[k] ??= []).push(G.g[k].clone().applyMatrix4(M));
+ }
+ for (const k in carParts) {
+  const g = mergeGeometries(carParts[k].map(x => (x.index ? x.toNonIndexed() : x)));
+  carParts[k].forEach(x => x.dispose());
+  if (!g) continue;
+  st.misc.add(propMesh({ g: { [k]: g } }, k, false));
+  g.dispose();
+ }
  group.add(st.misc);
  /* collision grids */
  st.grid = new Map();

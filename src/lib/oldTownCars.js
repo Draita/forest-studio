@@ -1,0 +1,142 @@
+/*
+ * oldTownCars.js - sparse parked cars and a few passers-by for the old town. Pure placement; the sinks draw them.
+ * oldTownCars(lines, opts) -> [{ x, z, rot, v }]: cars kerb-side along streets >= 5 m wide and inside the market square's edge, never near a gate.
+ *  rot = yaw of the car's +z (its length axis, streetProps car()), v = variant seed 0..1.
+ * townLife(town, seed) -> { cars, people }: the same rules on a town layer's data (runTown), plus 8 figures at the market, doors and street corners:
+ *  people = [{ x, z, rot, who, pose, tone }], rot = yaw of the figure's +z (where it faces). Only man / woman and five poses, so the figures reuse a few baked meshes.
+ */
+import { mul } from './util.js';
+import { pip, centroid, segDist, bbox } from '../graph/lib/citygeo.js';
+
+/* lines [{ pts: [[x, z]..], width }], plaza [[x, z]..] | null, gates [[x, z]..], blocked(x, z) true where no car may stand, rng 0..1 */
+export function oldTownCars(lines, { plaza = null, gates = [], blocked = () => false, rng, step = 24, cap = 30 } = {}) {
+ const out = [];
+ const ok = (x, z, rot) => {
+  if (out.length >= cap) return false;
+  if (gates.some(g => Math.hypot(g[0] - x, g[1] - z) < 14)) return false;
+  if (out.some(c => Math.hypot(c.x - x, c.z - z) < 7)) return false;
+  /* centre and corners of the body (0.95 m half width, 2.3 m half length), turned by rot */
+  const s = Math.sin(rot);
+  const c = Math.cos(rot);
+  for (const [u, w] of [[0, 0], [0.95, 2.3], [-0.95, 2.3], [0.95, -2.3], [-0.95, -2.3]]) {
+   if (blocked(x + u * c + w * s, z - u * s + w * c)) return false;
+  }
+  return true;
+ };
+ for (const l of lines) {
+  if (l.width < 5) continue;
+  const off = l.width / 2 - 1.0;
+  for (let i = 1; i < l.pts.length; i++) {
+   const [ax, az] = l.pts[i - 1];
+   const [bx, bz] = l.pts[i];
+   const L = Math.hypot(bx - ax, bz - az);
+   if (L < 10) continue;
+   const tx = (bx - ax) / L;
+   const tz = (bz - az) / L;
+   for (let d = 4 + step * 0.7 * rng(); d < L - 4; d += step * (0.6 + 0.8 * rng())) {
+    if (rng() < 0.35) continue;
+    const side = rng() < 0.5 ? 1 : -1;
+    const x = ax + tx * d - tz * side * off;
+    const z = az + tz * d + tx * side * off;
+    /* driving side: the car points along the street on the right, against it on the left */
+    const rot = Math.atan2(tx, tz) + (side > 0 ? Math.PI : 0);
+    if (ok(x, z, rot)) out.push({ x, z, rot, v: rng() });
+   }
+  }
+ }
+ if (plaza?.length > 2) {
+  const [cx, cz] = centroid(plaza);
+  plaza.forEach((a, k) => {
+   const b = plaza[(k + 1) % plaza.length];
+   if (rng() < 0.4) return;
+   const t = 0.3 + 0.4 * rng();
+   const x0 = a[0] + (b[0] - a[0]) * t;
+   const z0 = a[1] + (b[1] - a[1]) * t;
+   const l = Math.hypot(cx - x0, cz - z0) || 1;
+   /* 1.6 m in from the square's edge, parallel to it */
+   const x = x0 + ((cx - x0) / l) * 1.6;
+   const z = z0 + ((cz - z0) / l) * 1.6;
+   const rot = Math.atan2(b[0] - a[0], b[1] - a[1]) + (rng() < 0.5 ? Math.PI : 0);
+   if (ok(x, z, rot)) out.push({ x, z, rot, v: rng() });
+  });
+ }
+ return out;
+}
+
+const FOLK = [['woman', 'stand'], ['man', 'walk'], ['woman', 'walk'], ['man', 'talk'], ['woman', 'clasp']];
+const TONES = [0, 0.15, 0.3, 0.45, 0.6];
+
+/* town = runTown's { specs, streets, wall, specials }; deterministic from seed */
+export function townLife(town, seed = 1, nPeople = 8) {
+ const S = town?.streets;
+ if (!S?.verts?.length) return { cars: [], people: [] };
+ const rng = mul(seed * 613 + 29);
+ const boxes = (town.specs ?? []).map(s => ({ p: s.footprint, b: bbox(s.footprint) }));
+ const house = (x, z, pad) => boxes.some(({ p, b }) => x > b[0] - pad && x < b[2] + pad && z > b[1] - pad && z < b[3] + pad && (pip(p, x, z) || p.some((q, k) => segDist([x, z], q, p[(k + 1) % p.length]) < pad)));
+ const ring = town.wall?.enabled ? town.wall.pts ?? [] : [];
+ const nearWall = (x, z, pad) => ring.some((q, k) => segDist([x, z], q, ring[(k + 1) % ring.length]) < pad);
+ const specials = (town.specials ?? []).map(s => s.p);
+ const nearSpecial = (x, z, pad) => specials.some(p => Math.hypot(p[0] - x, p[1] - z) < pad);
+ /* junctions: street vertices with three or more arms */
+ const deg = new Map();
+ for (const e of S.edges) {
+  deg.set(e.a, (deg.get(e.a) ?? 0) + 1);
+  deg.set(e.b, (deg.get(e.b) ?? 0) + 1);
+ }
+ const junctions = [...deg].filter(([, n]) => n >= 3).map(([v]) => S.verts[v]);
+ const nearJunction = (x, z, pad) => junctions.some(j => Math.hypot(j[0] - x, j[1] - z) < pad);
+ const cars = oldTownCars(
+  S.edges.map(e => ({ pts: [S.verts[e.a], S.verts[e.b]], width: e.w })),
+  {
+   plaza: S.market?.plaza ?? null,
+   gates: S.gates.map(v => S.verts[v]),
+   blocked: (x, z) => house(x, z, 0.05) || nearWall(x, z, 2) || nearSpecial(x, z, 3) || nearJunction(x, z, 4.5),
+   rng
+  }
+ );
+ /* candidate spots for people [x, z, yaw]: inside the market square, outside street doors near the market, at junction corners */
+ const mc = S.market?.c ?? S.verts[0];
+ const market = [];
+ const plaza = S.market?.plaza ?? [];
+ for (let k = 0; k < 8 && plaza.length > 2; k++) {
+  const q = plaza[Math.floor(rng() * plaza.length)];
+  const t = 0.4 + 0.4 * rng();
+  market.push([mc[0] + (q[0] - mc[0]) * t, mc[1] + (q[1] - mc[1]) * t, rng() * Math.PI * 2]);
+ }
+ const doors = [];
+ const near = (town.specs ?? []).map(s => ({ s, c: centroid(s.footprint) })).sort((a, b) => Math.hypot(a.c[0] - mc[0], a.c[1] - mc[1]) - Math.hypot(b.c[0] - mc[0], b.c[1] - mc[1]));
+ for (const { s, c } of near.slice(0, 16)) {
+  const w = (s.walls ?? []).find(w => w.street);
+  if (!w) continue;
+  const mx = (w.a[0] + w.b[0]) / 2;
+  const mz = (w.a[1] + w.b[1]) / 2;
+  const l = Math.hypot(mx - c[0], mz - c[1]) || 1;
+  const nx = (mx - c[0]) / l;
+  const nz = (mz - c[1]) / l;
+  /* 0.9 m out from the facade, half turned away from the door */
+  doors.push([mx + nx * 0.9, mz + nz * 0.9, Math.atan2(nx, nz) + (rng() - 0.5) * 1.6]);
+ }
+ const corners = junctions
+  .map(j => ({ j, d: Math.hypot(j[0] - mc[0], j[1] - mc[1]) }))
+  .sort((a, b) => a.d - b.d)
+  .slice(0, 10)
+  .map(({ j }) => {
+   const a = rng() * Math.PI * 2;
+   return [j[0] + Math.cos(a) * 2.2, j[1] + Math.sin(a) * 2.2, rng() * Math.PI * 2];
+  });
+ const people = [];
+ const take = (list, n) => {
+  for (let k = 0; k < list.length && n > 0 && people.length < nPeople; k++) {
+   const [x, z, rot] = list[(k * 7 + Math.floor(rng() * list.length)) % list.length];
+   if (house(x, z, 0.4) || nearWall(x, z, 1.2) || nearSpecial(x, z, 1.8)) continue;
+   if (cars.some(c => Math.hypot(c.x - x, c.z - z) < 3.2) || people.some(p => Math.hypot(p.x - x, p.z - z) < 1.6)) continue;
+   const [who, pose] = FOLK[Math.floor(rng() * FOLK.length)];
+   people.push({ x, z, rot, who, pose, tone: TONES[Math.floor(rng() * TONES.length)] });
+   n--;
+  }
+ };
+ take(market, 3);
+ take(doors, 3);
+ take(corners, nPeople);
+ return { cars, people };
+}
