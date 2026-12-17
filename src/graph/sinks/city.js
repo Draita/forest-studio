@@ -12,12 +12,14 @@ import { buildingMesh } from '../../gen/buildings.js';
 import { propMesh } from '../../gen/propmats.js';
 import { streetProp, propSet } from '../../gen/streetProps.js';
 import { townStrings } from '../../lib/streetLights.js';
+import { wetRamp } from '../../gen/streets.js';
 import { specFromLot, LOT_ROOF, LOT_STYLE } from '../lib/buildingPipeline.js';
 import { facadeProps, drawFacadeAtlas, ATLAS } from '../nodes/building/facadeProps.js';
 
 let warned = false;
+/* roughness through the wet ramp on uv1 (trodden() wetness): puddles and wet slush go glossy for Live's SSR and the tracer */
 const streetMat = () => {
- const m = (MAT.street2 ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
+ const m = (MAT.street2 ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, roughnessMap: wetRamp() }));
  m.polygonOffset = true;
  m.polygonOffsetFactor = -2;
  return m;
@@ -234,7 +236,7 @@ const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a
 const SNOWC = [0.84, 0.87, 0.9];
 const TROD = [0.56, 0.55, 0.54];
 const SLUSH = [0.5, 0.47, 0.44];
-/* a trodden-snow vertex: height offset and colour at lateral position t (-1..1) across a street of width w, or a plaza ring (heap 0..1 toward the walls) */
+/* a trodden-snow vertex: [colour, height offset, wetness] at lateral position t (-1..1) across a street of width w, or a plaza ring (heap 0..1 toward the walls) */
 function trodden(x, z, heap, ctr, track) {
  const n = nz(x * 0.6, z * 0.6, 3) * 0.5 + nz(x * 0.13, z * 0.13, 5) * 0.5;
  let c = mix3(SNOWC, [0.93, 0.95, 0.97], heap);
@@ -251,13 +253,17 @@ function trodden(x, z, heap, ctr, track) {
  c = mix3(c, SLUSH, 0.25 * bp);
  const slush = smooth(0.55, 0.8, nz(x * 0.17, z * 0.17, 71)) * (1 - heap) * 0.6;
  c = mix3(c, SLUSH, slush * 0.7);
- return [lin3(c).map(v => v * k), 0.12 * heap * (0.8 + 0.4 * n) - 0.03 * ctr * (1 - heap) - 0.03 * track - 0.015 * slush + mic - boot];
+ /* wet: thin puddles in the wheel tracks, melt water along the foot of the wall heap (gutter line), wet slush patches; heaped snow stays matte. Water darkens the slush */
+ const foot = smooth(0, 0.12, heap) * (1 - smooth(0.2, 0.45, heap));
+ const wet = Math.min(1, Math.max(track * (0.4 + 0.6 * smooth(0.35, 0.65, nz(x * 0.3, z * 0.3, 37))), foot * smooth(0.4, 0.7, nz(x * 0.15, z * 0.15, 39)), slush * 1.2, ctr * 0.5 * smooth(0.55, 0.8, nz(x * 0.4, z * 0.4, 41))) * (1 - smooth(0.3, 0.6, heap)));
+ return [lin3(c).map(v => v * k * (1 - 0.45 * wet)), 0.12 * heap * (0.8 + 0.4 * n) - 0.03 * ctr * (1 - heap) - 0.03 * track - 0.015 * slush + mic - boot, wet];
 }
 /* ribbon along polylines draped on the ground: pts [[x,z]], width w, lift above the ground. Cross-section of 11 columns: snow heaped toward the edges (soft
    edge, no hard polygon rim), a trodden middle, two shallow wheel grooves with slush in wide streets; colours per vertex */
 function ribbons(list, ground, lift) {
  const pos = [];
  const col = [];
+ const w1 = [];
  const idx = [];
  const T = Array.from({ length: 25 }, (_, i) => -1 + i / 12);
  const NC = T.length;
@@ -280,9 +286,10 @@ function ribbons(list, ground, lift) {
     const heap = smooth(0.62, 1.0, at);
     const ctr = Math.exp(-((t / 0.45) ** 2));
     const track = w >= 2.6 ? Math.exp(-(((Math.abs(o + wob) - 0.8) / 0.22) ** 2)) * (1 - heap) * (0.6 + 0.4 * nz(cx * 0.2, cz * 0.2, 1)) : 0;
-    const [c, dy] = trodden(x, z, heap, ctr, track);
+    const [c, dy, wt] = trodden(x, z, heap, ctr, track);
     pos.push(x, ground(x, z) + lift + dy, z);
     col.push(...c);
+    w1.push(wt, 0.5);
    }
    if (k) {
     const i = base + (k - 1) * NC;
@@ -293,6 +300,7 @@ function ribbons(list, ground, lift) {
  const g = new THREE.BufferGeometry();
  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+ g.setAttribute('uv1', new THREE.Float32BufferAttribute(w1, 2));
  g.setIndex(idx);
  g.computeVertexNormals();
  return g;
@@ -311,6 +319,7 @@ function plazaMesh(poly, ground, lift) {
  const F = [1, 0.93, 0.8, 0.6, 0.38, 0.16];
  const pos = [];
  const col = [];
+ const w1 = [];
  const idx = [];
  for (const f of F) {
   for (const q of poly) {
@@ -319,9 +328,10 @@ function plazaMesh(poly, ground, lift) {
    const heap = smooth(0.8, 1.0, f);
    const patch = smooth(0.1, 0.5, nz(x * 0.11, z * 0.11, 31));
    const ctr = Math.min(1, (1 - smooth(0.2, 0.9, f)) * 1.1 + patch * 0.7);
-   const [c, dy] = trodden(x, z, heap, ctr, patch * 0.4 * (1 - heap));
+   const [c, dy, wt] = trodden(x, z, heap, ctr, patch * 0.4 * (1 - heap));
    pos.push(x, ground(x, z) + lift + dy, z);
    col.push(...c);
+   w1.push(wt, 0.5);
   }
  }
  for (let r = 0; r + 1 < F.length; r++) {
@@ -334,6 +344,7 @@ function plazaMesh(poly, ground, lift) {
  const g = new THREE.BufferGeometry();
  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+ g.setAttribute('uv1', new THREE.Float32BufferAttribute(w1, 2));
  g.setIndex(idx);
  g.computeVertexNormals();
  /* make every face point up whichever way the polygon winds */
