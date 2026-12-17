@@ -8,6 +8,7 @@ import { normTex, hNorm, AS } from '../lib/tex.js';
 import { scanBark } from './trees.js';
 import { dirty, barkTex, snowMat, snowLiveN } from '../main.js';
 import { bakePaving } from '../lib/paving.js';
+import { STREET_NAMES } from '../lib/townClutter.js';
 
 // scanned Poly Haven (CC0) material set n (diff / nor_gl / arm, 1k): arm R = ao, G = roughness; vertex colour only tints it. rock_08 on the rocks' per-face projected uv (2.2 tiles per rock unit);
 // rough_wood (0.5 m tile, grain along v) on the hut's logs and the feeder post, wood_planks_grey (1.5 m, 5 planks, grain along v) on boards and roofs
@@ -272,7 +273,34 @@ const pave = kind => G => {
  }
  return { ...m };
 };
+/* street-name plaques (streetProps namePlaque): 16 rows of 512 x 64 px, white rim and capitals on cobalt enamel, one row per name */
+let plaqueT = null;
+const plaqueTex = () => {
+ if (plaqueT) return plaqueT;
+ const c = cvs(512, 1024);
+ const x = c.getContext('2d');
+ x.textAlign = 'center';
+ x.textBaseline = 'middle';
+ STREET_NAMES.forEach((t, k) => {
+  const y = k * 64;
+  x.fillStyle = '#1f3f7a';
+  x.fillRect(0, y, 512, 64);
+  x.strokeStyle = '#f4f2ec';
+  x.lineWidth = 4;
+  x.strokeRect(8, y + 7, 496, 50);
+  let px = 40;
+  x.font = `bold ${px}px Arial, sans-serif`;
+  while (x.measureText(t).width > 470 && px > 12) x.font = `bold ${(px -= 2)}px Arial, sans-serif`;
+  x.fillStyle = '#f4f2ec';
+  x.fillText(t, 256, y + 34);
+ });
+ plaqueT = new THREE.CanvasTexture(c);
+ plaqueT.colorSpace = THREE.SRGBColorSpace;
+ plaqueT.anisotropy = 4;
+ return plaqueT;
+};
 export const PM = {
+ plaque: () => ({ map: plaqueTex(), roughness: 0.35 }),
  cobble: pave('cobble'), setts: pave('setts'), herringbone: pave('herringbone'), fan: pave('fan'), asphalt: pave('asphalt'), pavers: pave('pavers'), granite: pave('granite'), slush: pave('slush'),
  mark: () => ({ roughness: 0.7 }),
  ice: () => ({ roughness: 0.12 }),

@@ -13,6 +13,7 @@ import { propMesh } from '../../gen/propmats.js';
 import { streetProp, propSet } from '../../gen/streetProps.js';
 import { townStrings } from '../../lib/streetLights.js';
 import { wetRamp } from '../../gen/streets.js';
+import { townClutter } from '../../lib/townClutter.js';
 import { specFromLot, LOT_ROOF, LOT_STYLE } from '../lib/buildingPipeline.js';
 import { facadeProps, drawFacadeAtlas, ATLAS } from '../nodes/building/facadeProps.js';
 
@@ -119,6 +120,7 @@ function realOne(s, gy, ground, snow) {
   g.add(m);
  }
  g.userData.props = facadeProps(spec, snow, spec.base - gy);
+ g.userData.spec = spec;
  return g;
 }
 
@@ -553,6 +555,12 @@ export function applyTown(group, town, opts = {}) {
   if (!g) continue;
   st.misc.add(propMesh({ g: { [k]: g } }, k, false));
   g.dispose();
+ }
+ /* human clutter (lib/townClutter.js): bins, wreaths, garlands, tub firs, bicycles, grit bins, name plaques, the market tree; one mesh per material key, bulbs lit */
+ const TC = propSet(townClutter(town, specs.map(s => st.b.get(s.id)?.g.userData.spec).filter(Boolean), gy), ground);
+ for (const k in TC.g) {
+  st.misc.add(propMesh(TC, k, k === 'bulb'));
+  TC.g[k].dispose();
  }
  group.add(st.misc);
  /* collision grids */
