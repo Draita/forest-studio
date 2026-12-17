@@ -1,7 +1,7 @@
 /*
  * streets.js - the street sink: planned ribbons (lib/streetPlan.js) + furniture (lib/streetPlace.js) -> plain BufferGeometry per material key, grounded on Ht.
  * Pure of the editor: terrain access comes in as deps { Ht, tCol }, so tools can call it too. Returns { g: {key: geo}, lamps, walks, specs, junctions, walls, buildings: [{G, base}] (houses option: terraced rows, G = buildingMesh output, y relative to base), stats }.
- * Keys are PM keys (propmats.js): cobble setts herringbone fan asphalt pavers granite slush mark (paving, metric uv, one texture tile per PAVE_TILE m), rsnow (world uv + tCol colour),
+ * Keys are PM keys (propmats.js): cobble setts herringbone fan asphalt pavers granite slush mark (paving, metric uv, one texture tile per PAVE_TILE m), rsnow (world uv + tCol colour), rwet (the carriageway snow cover: rsnow + uv1.x wetness, see wetRamp),
  * plus the prop keys of streetProps.js. Snow is geometry (a cover mesh whose vertices sink under the stones where the mask is low), never alpha, so the path tracer sees it.
  *
  * Credits: ribbon-along-a-polyline with a cross-section profile and a junction patch from the ring of the arms' corners is our own; the ruts / trodden-centre snow mask idea follows SnowTrail-style deformation (concept only). All code here is our own.
@@ -20,13 +20,15 @@ import { specFromLot } from '../graph/lib/buildingPipeline.js';
 const WORLD = (x, z) => [0.5 + x / 900, 0.5 - z / 900];
 /* mesh accumulator for one key */
 class Acc {
- constructor() {
+ constructor(wet) {
+  this.W = wet ? [] : null;
   this.P = [];
   this.U = [];
   this.C = [];
   this.I = [];
  }
- v(x, y, z, u, w, c = [1, 1, 1]) {
+ v(x, y, z, u, w, c = [1, 1, 1], wt = 0) {
+  this.W?.push(wt, 0.5);
   this.P.push(x, y, z);
   this.U.push(u, w);
   this.C.push(...c);
@@ -72,11 +74,25 @@ class Acc {
   g.setAttribute('position', new THREE.Float32BufferAttribute(this.P, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(this.U, 2));
   g.setAttribute('color', new THREE.Float32BufferAttribute(this.C, 3));
+  if (this.W) g.setAttribute('uv1', new THREE.Float32BufferAttribute(this.W, 2));
   g.setIndex(this.I);
   g.computeVertexNormals();
   return g;
  }
 }
+/* wet slush / puddles: uv1.x = wetness 0..1 (street snow cover 'rwet' here, the town ribbons in sinks/city.js) read through this ramp as the roughnessMap (g: 1 dry -> 0.1 wet),
+   so a plain map, no node: Live's SSR (roughness < 0.35) and the tracer's roughnessMap both see it, at no extra cost */
+let WETR;
+export const wetRamp = () => {
+ if (WETR) return WETR;
+ const d = new Uint8Array(64 * 4);
+ for (let i = 0; i < 64; i++) d.set([255, Math.round(255 * (1 - 0.9 * (i / 63))), 255, 255], i * 4);
+ WETR = new THREE.DataTexture(d, 64, 1);
+ WETR.magFilter = WETR.minFilter = THREE.LinearFilter;
+ WETR.channel = 1;
+ WETR.needsUpdate = true;
+ return WETR;
+};
 const lerp = (a, b, t) => a + (b - a) * t;
 const mixc = (a, b, t) => a.map((x, i) => lerp(x, b[i], t));
 
@@ -109,7 +125,7 @@ export function buildStreets(P, deps) {
  const specs = planStreets(list.length ? list : demoCurves(P.layout ?? 'cross', P.seed), { era: P.era ?? 'old', coreX: P.coreX ?? 0, coreZ: P.coreZ ?? 0, coreR: P.coreR ?? 60, seed: P.seed | 0 });
  const J = findJunctions(specs);
  const A = {};
- const acc = k => (A[k] ??= new Acc());
+ const acc = k => (A[k] ??= new Acc(k === 'rwet'));
  const Y0 = 0.05;
  const flat = (x, z) => {
   let m = 0;
@@ -234,7 +250,8 @@ export function buildStreets(P, deps) {
   if (snow > 0.02) snowJobs.push(() => {
    const SS = frame(resample(sp.pts, 0.3));
    const nc = Math.max(4, Math.ceil((hw * 2) / 0.14));
-   const sn = acc('rsnow');
+   /* own key (rwet): the snow material plus uv1 wetness, which the props' and drifts' rsnow do not carry (merge needs equal attributes) */
+   const sn = acc('rwet');
    const plaza = sp.cls === 'plaza';
    const rows = SS.map(p => {
     const row = [];
@@ -252,12 +269,12 @@ export function buildStreets(P, deps) {
      const tc = tCol(x, z, Ht(x, z));
      let col = tc;
      let dy = 0;
+     let wet = 0;
      if (sp.era === 'old') {
       /* snow heaped against the walls and kerbs, falling off softly toward the middle */
       const heap = sstep(hw - (plaza ? 2.6 : 1.3), hw - 0.05, a);
       const base = d;
       d *= 1 + (plaza ? 2.4 : 1.6) * heap;
-      let wet = 0;
       let low = 0;
       if (plaza) {
        /* trodden paths and cobbles showing where people cross: broad noise patches, no wheel tracks */
@@ -266,6 +283,8 @@ export function buildStreets(P, deps) {
        d *= 1 - 0.7 * low;
        wet = tr * 0.5;
        col = mixc(tc, [0.58, 0.56, 0.53], wet * 0.55);
+       /* thin standing water where the crossing paths are deepest */
+       wet = tr * sstep(-0.1, 0.5, n3(x * 0.35, z * 0.35, 35));
       } else {
        const ra = Math.abs(a - rc - drift * Math.sign(o)) / rw;
        const rut = Math.exp(-ra * ra) * traffic * (1 - heap);
@@ -277,15 +296,18 @@ export function buildStreets(P, deps) {
        d = Math.max(d, 0.02 * (1 - rut));
        const slush = [0.5 + 0.06 * n3(x * 2, z * 2, 41), 0.47, 0.44];
        col = mixc(mixc(tc, slush, rut * 0.75), [0.72, 0.75, 0.8], Math.max(trod * 0.45, sh * 0.5));
-       wet = rut;
+       /* thin puddles along the wheel ruts (patchy along s), and melt water at the foot of the wall heap (the gutter line) or down a centre gutter */
+       const pud = sstep(-0.25, 0.35, n3(p.s * 0.22, o > 0 ? 37 : 39, sp.seed));
+       const gut = sp.gutter === 'center' ? Math.exp(-((o / 0.35) ** 2)) : Math.exp(-(((a - (hw - 1.4)) / 0.3) ** 2));
+       wet = Math.max(rut * (0.35 + 0.65 * pud), gut * (1 - heap) * sstep(-0.3, 0.3, n3(p.s * 0.15, 43, sp.seed)));
       }
       void base;
-      void wet;
      } else {
       /* ploughed: carriageway nearly clear, a slushy windrow at the gutter */
       const wheel = Math.exp(-(((a - 1) / 0.5) ** 2));
       d *= 0.12 * (1 - 0.9 * wheel) + 0.7 * sstep(hw - 1.2, hw - 0.3, a);
       col = mixc(tc, [0.58, 0.58, 0.6], 0.5 + 0.3 * wheel);
+      wet = wheel * 0.85 * sstep(-0.4, 0.3, n3(p.s * 0.1, 45, sp.seed));
      }
      /* micro relief (2-4 cm lumps), boot prints along the trodden band, and dirty slush against the frontage */
      const edge = sstep(hw - 1.4, hw - 0.1, a);
@@ -304,11 +326,14 @@ export function buildStreets(P, deps) {
      col = mixc(col, [0.8, 0.84, 0.92], 0.18 * sstep(-0.2, 0.6, n3(x * 0.5, z * 0.5, 61)) * (1 - dirty));
      dy += mic * Math.min(1, d * 14 + 0.3) - print - dd;
      d += 0.01 * dirty;
+     /* wet: slush patches count half; deep snow and the wall heaps stay matte. Wet slush is darker (water fills the grain) */
+     wet = Math.max(wet, 0.5 * sl) * (1 - edge * 0.8) * sstep(0.1, 0.03, d + Math.min(0, dy));
+     col = col.map(c => c * (1 - 0.45 * wet));
      const sy = gy(x, z, dyAt(sp, o));
      /* the groove may dip below the snow base, never below the stones */
      const y = sy - 0.035 + (Math.max(d + dy, 0.0) + 0.035) * sstep(0, 0.03, d + 0.02);
      const [u, v] = WORLD(x, z);
-     row.push(sn.v(x, y, z, u, v, col));
+     row.push(sn.v(x, y, z, u, v, col, wet));
     }
     return row;
    });

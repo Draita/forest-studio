@@ -96,7 +96,7 @@ import { buildSnow, applyFog, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, 
 import { vigA, VIG, setDenoise, applyArt, compose, grainTick } from './film.js';
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
 import { PM, propMesh, clothMat } from './gen/propmats.js';
-import { buildStreets } from './gen/streets.js';
+import { buildStreets, wetRamp } from './gen/streets.js';
 import { sceneHash } from './devhash.js';
 import { createWorld } from './graph/world.js';
 import { sched } from './graph/core/scheduler.js';
@@ -1533,7 +1533,9 @@ const builders = {
    R = buildStreets(p, { Ht: (x, z) => Ht(wx(x, z), wz(x, z)), tCol: (x, z, h) => tCol(wx(x, z), wz(x, z), h) }),
    G = { g: R.g, pv: { seed: p.seed, dust: p.snow * 0.5 } };
   for (const k in R.g) {
-   const m = propMesh(G, k, !!p.light);
+   /* rwet: the snow material with the wet ramp as its roughness map on uv1 (replaces the crust map on the trodden carriageway only) */
+   const m = k === 'rwet' ? propMesh({ g: { rsnow: R.g.rwet } }, 'rsnow', false) : propMesh(G, k, !!p.light);
+   if (k === 'rwet') m.material.roughnessMap = wetRamp();
    m.position.y = -o.position.y;
    o.add(m);
    R.g[k].dispose();
