@@ -58,7 +58,7 @@ const rUni = v => tUni(v).setGroup(renderGroup),
 export const FOGC = rUni(new THREE.Color()),
  FOGD = rUni(0);
 export let fogD0 = 0;
-export { FB0, FTOP, FKK, FOGK, FOGCAP };
+export { FB0, FTOP, FKK, FOGK, FOGCAP, FARK };
 export const fogWorld = on => ((FARK.value = on ? 1 : 0), (FOGCAP.value = on ? 16000 : 440)); // height-falloff uniforms for live/volfog.js
 scene.fogNode = tFog(
  FOGC,
