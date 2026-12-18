@@ -117,7 +117,7 @@ import { wireMacro, worldGui, topY, groundH, groundFar, traceFar } from './macro
 import { spawnTreeWorker } from './graph/lib/treeSpawn.js';
 import { wireGraph } from './graph/ui/wire.js';
 import { makeBuildingSpec } from './graph/lib/buildingPipeline.js';
-import { buildingMesh } from './gen/buildings.js';
+import { buildingMesh, ROOF_LOD } from './gen/buildings.js';
 import { STYLE_IDS } from './graph/nodes/building/styles/index.js';
 import { ROOF_TYPES } from './graph/nodes/building/roofs/index.js';
 import { SKPRE, SKSP, smooth as skSm } from './gen/sketchtree.js';
@@ -4323,6 +4323,7 @@ function applyState(st, keepHist) {
  };
  if (!st.u)
   st = { ...st, objs: st.objs.map(o => (o[0] === 'trees' ? [o[0], { ...o[1], scale: Math.min(2, (o[1].scale ?? 0.45) / 0.45) }, ...o.slice(2)] : o)) };
+ ROOF_LOD.at[0] = [st.cam[0], st.cam[2], ROOF_LOD.at[0][2], ROOF_LOD.at[0][3]]; /* fine roof snow around the scene's saved camera (build time only) */
  GW?.load(st);
  for (const k in d) k === 'graph' ? (S.graph = '') : Object.assign(S[k], d[k], st.s?.[k] || {});
  clampS(...Object.keys(d));
