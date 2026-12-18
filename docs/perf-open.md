@@ -68,6 +68,10 @@ What would close the gap: one rule, "every generator yields or runs in a worker"
 - Boot's empty-field `applyState` (perf-boot) goes through the queue too: its single snow field has no layers, so nothing changes there except one `setTimeout`.
 - `src/graph/ui/wire.js`: untouched in commits (a temporary counter only).
 
+## Checks
+
+`py tools/claude_pipeline.py local`: everything passed except `world-fine-check`, which hit the pipeline's time limit on the loaded laptop. Run on its own it passes: 247 cases in 546 s, ok. This branch changes none of the files it covers.
+
 ## Unverified for Render
 
 - `groupGeo.js` / `groupShade.js` / `treeWorker.js`: tree geometry is shared with the tracer. Output arrays are identical in Node; not checked in Render.
