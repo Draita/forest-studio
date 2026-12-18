@@ -2,7 +2,7 @@
 // Pure logic lives in forestCore.js (tested by tools/graph/macro-forest-check.mjs); this file is the three.js and worker side.
 // Main-thread work per frame is capped at BUDGET_MS: result intake, then the culling plan (a diff against the active set).
 import * as THREE from 'three/webgpu';
-import { attribute, uv, vec2, vec3, vec4, float, fract, sin, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal } from 'three/tsl';
+import { attribute, uv, vec2, vec3, vec4, float, fract, sin, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan2, clamp } from 'three/tsl';
 import FW from './forestWorker.js?worker&inline';
 import { macro, onMacro } from './world.js';
 import { S as AS } from '../state.js';
@@ -31,7 +31,7 @@ const sm = new Streamer(CAP, {
 // shape s = species * 3 + 0..2, 15 / 16 snags. Quad height = scale x the species' real height, width 0.6 x height.
 const HT = s => REAL[SP[SPECIES[s < 15 ? (s / 3) | 0 : s - 15]].preset] ?? 12;
 const nz = x => fract(sin(x.mul(12.9898)).mul(43758.5453));
-const FIG = [[0.045, 0.065, 0.05], [0.13, 0.115, 0.1], [0.3, 0.27, 0.23], [0.12, 0.1, 0.09]]; // spruce, broadleaf, birch, snag (dark, as the window trees)
+const FIG = [[0.045, 0.065, 0.05], [0.3, 0.26, 0.22], [0.27, 0.2, 0.22], [0.12, 0.1, 0.09]]; // spruce, broadleaf, birch, snag (dark, as the window trees)
 // kind: 0 conifer, 1 broadleaf, 2 birch, 3 snag. Returns the material: the mask is the alphaTest, the colour comes from the silhouette
 function makeMat(kind) {
  const w = attribute('inst', 'vec4').w,
@@ -40,22 +40,40 @@ function makeMat(kind) {
   x = uv().x.sub(0.5),
   v = uv().y,
   ax = x.abs(),
-  rag = nz(v.mul(22).floor().add(r.mul(50))).sub(0.5);
+  rag = nz(v.mul(22).floor().add(r.mul(50))).sub(0.5),
+  px = nz(x.mul(61).floor().add(v.mul(97).floor().mul(57.3)).add(r.mul(40))), // per-cell noise for dither and twigs
+  dist = positionWorld.sub(cameraPosition).length();
  let m,
-  snow = float(0);
+  inner = float(1), // 0 at the silhouette edge, 1 deeper than ~15 % in
+  snow = float(0),
+  tr = float(0); // trunk
  if (kind === 0) {
-  const hw = float(0.42).mul(float(1).sub(v)).mul(rag.mul(0.5).add(1));
+  const N = r.mul(4).floor().add(5), // 5-8 drooping tiers
+   f = fract(v.add(ax.mul(0.14)).mul(N)),
+   hw = float(0.46).mul(float(1).sub(v)).mul(float(0.55).add(float(0.45).mul(float(1).sub(f)))).mul(rag.mul(0.2).add(1));
   m = ax.lessThan(hw).and(v.greaterThan(0.04)).or(ax.lessThan(0.012).and(v.lessThan(0.1)));
-  snow = smoothstep(0.4, 0.9, v).mul(float(1).sub(smoothstep(0, 0.1, hw.sub(ax)))).mul(0.7);
+  inner = smoothstep(0, 0.15, hw.sub(ax).div(hw.max(0.02)));
+  /* patches on the upper face of each tier, inside the silhouette only */
+  snow = smoothstep(0.5, 0.75, f).mul(smoothstep(0.3, 0.7, px.add(r2.mul(0.3)))).mul(smoothstep(0.1, 0.3, v)).mul(inner).mul(0.75);
  } else if (kind === 3) {
   m = ax.lessThan(float(0.02).mul(float(1).sub(v.mul(0.5)))).and(v.lessThan(float(0.8).add(r.mul(0.15))));
  } else {
   const R = kind === 1 ? vec2(0.46, 0.3) : vec2(0.28, 0.33),
    e = vec2(x, v.sub(kind === 1 ? 0.68 : 0.66)).div(R),
-   edge = e.length().mul(rag.mul(0.25).add(1));
-  m = edge.lessThan(1).or(ax.lessThan(0.014).and(v.lessThan(0.45)));
+   edge = e.length().mul(rag.mul(0.25).add(1)),
+   tk = ax.lessThan(float(0.016).mul(float(1).sub(v))).and(v.lessThan(0.5));
+  inner = smoothstep(1, 0.8, edge);
+  tr = tk.select(1, 0);
+  /* leafless crown: dithered twig mass, sparser toward the rim, sky shows through */
+  m = edge.lessThan(1).and(px.greaterThan(float(0.3).add(edge.mul(0.35)))).or(tk);
  }
- const c = vec3(...FIG[kind]).mul(r.mul(0.5).add(0.75)).mul(vec3(r2.mul(0.2).add(0.9), 1, float(1.1).sub(r2.mul(0.2)))),
+ m = m.and(dist.greaterThan(px.mul(150).add(150))); // dithered fade-in 150-300 m
+ const base = vec3(...FIG[kind]).mul(r.mul(0.4).add(0.8)).mul(vec3(r2.mul(0.2).add(0.9), 1, float(1.1).sub(r2.mul(0.2)))),
+  c0 = tr.greaterThan(0.5).select(vec3(...(kind === 2 ? [0.62, 0.6, 0.56] : [0.1, 0.08, 0.07])), base),
+  side = r2.greaterThan(0.5).select(1, -1),
+  lit = smoothstep(-0.4, 0.4, x.mul(side)).mul(0.3).add(0.7), // fixed left-right gradient, side keyed per instance
+  vert = smoothstep(0, 0.7, v).mul(0.4).add(0.6),
+  c = c0.mul(lit).mul(vert).mul(inner.mul(0.5).add(0.5)), // darkest at the rim
   mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
  mat.colorNode = mix(c, vec3(0.8, 0.84, 0.9), snow);
  mat.opacityNode = m.select(1, 0);
@@ -71,9 +89,14 @@ function makeMesh(s) {
   k = w.div(512).floor().div(600).mul(HT(s)), // height in m
   d = cameraPosition.sub(inst.xyz),
   right = vec3(d.z, 0, d.x.negate()).normalize(),
-  lean = nz(w.div(512).floor()).sub(0.5).mul(0.16).mul(positionLocal.y), // the top leans up to 8 % of the height
+  hd = vec2(d.x, d.z).length().max(0.01),
+  tilt = clamp(atan2(d.y, hd).mul(0.5), 0, 0.6), // top leans away from a high camera, pivot at the base
+  away = vec3(d.x.negate(), 0, d.z.negate()).div(hd),
+  asp = nz(w.mod(512)).mul(0.4).add(0.8), // width / height ratio per instance
+  y = positionLocal.y,
+  lean = nz(w.div(512).floor()).sub(0.5).mul(0.16).mul(y), // the top leans up to 8 % of the height
   mat = mats[s > 14 ? 3 : { 0: 0, 3: 2 }[(s / 3) | 0] ?? 1].clone();
- mat.positionNode = inst.xyz.add(right.mul(positionLocal.x.mul(0.6).add(lean).mul(k))).add(vec3(0, positionLocal.y.mul(k), 0));
+ mat.positionNode = inst.xyz.add(right.mul(positionLocal.x.mul(asp).mul(0.6).add(lean).mul(k))).add(away.mul(y.mul(tilt.sin()).mul(k))).add(vec3(0, y.mul(tilt.cos()).mul(k), 0));
  mat.name = 'macroTrees';
  const g = new THREE.InstancedBufferGeometry(),
   a = new THREE.InstancedBufferAttribute(bufs[s], 4).setUsage(THREE.DynamicDrawUsage);
