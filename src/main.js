@@ -4384,6 +4384,7 @@ function applyState(st, keepHist) {
  layout();
  sync();
  setPanes(legacyPanes(st));
+ const [, , , tx, , tz] = st.cam;
  ctlT.target.set(tx, 0, tz);
  tcam.position.set(tx, topY(), tz);
  tcam.zoom = 1;
@@ -4392,7 +4393,7 @@ function applyState(st, keepHist) {
  renderShots();
  keepHist || resetHist();
  commit();
- pendScene = S.world.on || MF.M ? st : null;
+ pendScene = S.world.on || MF.M ? structuredClone(st) : null; /* a copy: reseatScene edits it, and presets come straight from SCENES */
  worldChanged();
 }
 /* world published after a scene load: objects were re-grounded by buildTerrain (wireMacro rebuild); the camera, and an aimWorld scene, follow */
