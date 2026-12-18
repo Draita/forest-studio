@@ -2000,6 +2000,7 @@ const warmTree = o => {
  (window.requestIdleCallback ?? setTimeout)(() => o.parent && growGroup(o.userData.p, o.userData.p.seed + s0 * 17, T.hh));
 };
 export function build(o) {
+ if (OQ && !OQ.go) return void OQ.s.add(o); /* a scene is opening: its layers build in openPump */
  shadowDirty();
  if (o.userData.kind === 'trees' && treesAsync() && !o.userData.p.sk?.g) {
   tameP('trees', o.userData.p);
@@ -2046,7 +2047,7 @@ export function build(o) {
   lodKey = '';
  }
  dirty('scene');
- lifeQ();
+ OQ || lifeQ(); /* an open runs it once, when its queue is empty */
  o.userData.kind === 'trees' && GW?.refresh(); /* the graph panel lists this layer's tree group */
  refreshMarks();
  warmBVH();
@@ -2113,6 +2114,45 @@ export function warmBVH() {
   }
  }, 600);
 }
+/* scene open (applyState): every layer is queued and built one per task, nearest the camera first, so the page draws between them; with a 10 km world to come
+   (OQ.v: the MF.ver it waits past) nothing builds before it publishes, since the wireMacro rebuild would build every layer again on the new ground */
+var OQ = null; /* var: build() can run before this line */
+const openPump = () => {
+ const q = OQ;
+ if (!q) return;
+ if (q.v === MF.ver && performance.now() - q.t < 30000) return void setTimeout(openPump, 50); /* ponytail: a world build that never publishes lets the layers build after 30 s */
+ let b = null,
+  d = Infinity;
+ for (const o of q.s) {
+  const e = o.parent ? o.position.distanceToSquared(pcam.position) : -1;
+  if (e < 0) q.s.delete(o);
+  else if (e < d) ((d = e), (b = o));
+ }
+ if (b) {
+  q.s.delete(b);
+  q.go = true;
+  try {
+   build(b);
+  } finally {
+   q.go = false;
+  }
+  return void setTimeout(openPump);
+ }
+ OQ = null;
+ if (S.cam.af) applyCam(); /* autofocus casts at the built layers */
+ lifeQ();
+ q.done();
+};
+const openQueue = v => {
+ if (OQ) OQ.v = v;
+ else {
+  OQ = { s: new Set(), v, t: performance.now(), go: false };
+  const pr = new Promise(r => (OQ.done = r));
+  TB.add(pr);
+  pr.finally(() => TB.delete(pr));
+  setTimeout(openPump);
+ }
+};
 export const ground = o => (flyingBirds(o) && o.userData.p.org ? o.position.y : (o.position.y = H(o.position.x, o.position.z)));
 export function addObj(kind, p = {}, pos = [0, 0, -10], rot = 0, scale = 1, uid = ++uidN) {
  if (kind === 'figure') {
@@ -2295,7 +2335,7 @@ export function applyCam() {
  $('vig').style.opacity = vigA();
  pcam.fStop = c.fStop;
  pcam.apertureBlades = c.blades;
- if (c.af) autofocus();
+ if (c.af && !OQ) autofocus(); /* an opening scene focuses once its layers are built (openPump) */
  pcam.focusDistance = c.focus;
  pcam.updateProjectionMatrix();
  dirty('cam');
@@ -4366,7 +4406,9 @@ function applyState(st, keepHist) {
  const arr = x => (Array.isArray(x) ? structuredClone(x) : []);
  S.shots = arr(st.s?.shots);
  S.anim.keys = arr(st.s?.anim?.keys);
- buildTerrain();
+ const wv = S.world.on || MF.M ? MF.ver : -1; /* the world this scene stands on publishes later: its rebuild builds the terrain then */
+ openQueue(wv);
+ wv < 0 && buildTerrain();
  GW?.synced();
  st.objs.forEach(o => addObj(...o));
  GW?.synced(); /* the tree layers' graph nodes exist only now */
