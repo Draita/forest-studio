@@ -1,4 +1,4 @@
-// the five procedural snow maps of snowmat.js (snowN, snowF, snowC, snowA, snowR) as raw RGBA pixels. Pure (no three.js, no DOM), so it runs in a worker
+// the five procedural snow maps of snowmat.js (snowN, snowF, snowC, snowA, snowR) as raw RGBA pixels, and the heights of water.js ripple map. Pure (no three.js, no DOM), so it runs in a worker
 // that home.js starts at page load: its ~12 s of noise no longer freeze the page, and overlap the engine's download. Same code, seeds and output as before.
 import { mul, sstep, normH } from './lib/util.js';
 
@@ -235,12 +235,25 @@ export function snowPixels(createNoise4D) {
   }
   return { a: a.data, f: f.data, d: d.data, ad: ad.data, rd: rd.data };
 }
-// worker: the page posts simplex-noise's URL (workers have no import map), gets the pixels back
+// water.js's ripple normal map heights (normTex recipe, 512²)
+export const rippleH = createNoise4D =>
+ normH(
+  createNoise4D,
+  512,
+  (n, u, v) => {
+   let f = 0;
+   for (let o = 0, a = 0.5, s = 13; o < 5; o++, a *= 0.5, s *= 1.9) f += n(s, s) * a;
+   return (n(5, 20) * 0.6 + n(11, 44) * 0.25 + n(40, 80) * 0.15) * 0.6 + f * (0.25 + 0.75 * sstep(-0.4, 0.6, n(3, 3, 1.3))) * 0.5;
+  },
+  0.8
+ );
+export const JOBS = { snow: snowPixels, ripple: rippleH };
+// worker: the page posts simplex-noise's URL (workers have no import map) and a job name, gets the pixels back
 if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope)
  self.onmessage = async e => {
   try {
-   const p = snowPixels((await import(e.data)).createNoise4D);
-   self.postMessage(p, Object.values(p).map(x => x.buffer));
+   const p = JOBS[e.data.job]((await import(e.data.url)).createNoise4D);
+   self.postMessage(p, p.buffer ? [p.buffer] : Object.values(p).map(x => x.buffer));
   } catch {
    self.postMessage(null); /* the page builds them itself */
   }

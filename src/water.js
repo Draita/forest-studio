@@ -4,7 +4,8 @@ import * as THREE from 'three/webgpu';
 import { texture as tTex, vec4 as tVec4 } from 'three/tsl';
 import { createNoise2D } from 'simplex-noise';
 import { mul, sstep } from './lib/util.js';
-import { normTex } from './lib/tex.js';
+import { normTex, hNorm } from './lib/tex.js';
+import { rippleJob } from './home.js';
 import { commit } from './history.js';
 import { S } from './state.js';
 import { scene, objs } from './view.js';
@@ -33,15 +34,7 @@ import {
 // to smear reflections into vertical streaks; mipmaps flatten it with distance, so the far water stays a crisp mirror
 // + mm-scale capillary fBm (tile ≈2.6 m at lakeR 42: base 13/tile ≈ 5 /m, 5 octaves, lacunarity 1.9, gain .5) whose amplitude a broad ~.9 m noise modulates, so calm and choppy patches alternate
 // after Infinigen (Princeton, BSD-3)
-const ripple = normTex(
- 512,
- (n, u, v) => {
-  let f = 0;
-  for (let o = 0, a = 0.5, s = 13; o < 5; o++, a *= 0.5, s *= 1.9) f += n(s, s) * a;
-  return (n(5, 20) * 0.6 + n(11, 44) * 0.25 + n(40, 80) * 0.15) * 0.6 + f * (0.25 + 0.75 * sstep(-0.4, 0.6, n(3, 3, 1.3))) * 0.5;
- },
- 0.8
-);
+const ripple = hNorm(512, await rippleJob, 0.8); /* heights: snowgen.js rippleH, in a worker home.js started at page load */
 ripple.repeat.set(40, 40);
 // body colour over the disc uv: silty brown-grey shallows at the rim, near-black blue-green deep water in the middle (multiplied by the mirror-driven base colour)
 const lakeCol = (() => {

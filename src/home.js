@@ -21,14 +21,17 @@ let eng = null,
  prog,
  homeOpen = false,
  homeP = Promise.resolve(); // resolves once home is drawn and painted
-// the snow maps (snowgen.js) start building in a worker now, so their ~12 s of noise overlap the engine's download and never block the page; snowmat.js awaits them.
-// No worker (file:// page, an old browser): they are built here, as before
-export const snowJob = new Promise((ok, no) => {
- const w = new Worker(new URL('./snowgen.js', import.meta.url), { type: 'module' });
- w.onmessage = e => (w.terminate(), e.data ? ok(e.data) : no());
- w.onerror = no;
- w.postMessage(import.meta.resolve('simplex-noise'));
-}).catch(async () => (await import('./snowgen.js')).snowPixels((await import('simplex-noise')).createNoise4D));
+// the procedural snow maps and the water ripple (snowgen.js) start building in workers now, so their ~13 s of noise overlap the engine's download and never block the page;
+// snowmat.js and water.js await them. No worker (file:// page, an old browser): they are built here, as before
+const job = name =>
+ new Promise((ok, no) => {
+  const w = new Worker(new URL('./snowgen.js', import.meta.url), { type: 'module' });
+  w.onmessage = e => (w.terminate(), e.data ? ok(e.data) : no());
+  w.onerror = no;
+  w.postMessage({ url: import.meta.resolve('simplex-noise'), job: name });
+ }).catch(async () => (await import('./snowgen.js')).JOBS[name]((await import('simplex-noise')).createNoise4D));
+export const snowJob = job('snow'),
+ rippleJob = job('ripple');
 // the engine: src/main.js (imported at the end of this file) calls provide() with its API once it is ready
 let ready;
 const engineP = new Promise(r => (ready = r));
