@@ -47,6 +47,8 @@ Each line is one synchronous generator that now runs as its own task. None can g
 | Macro world | worker grid / shade / horizon; main: `pickWindow` (~8k candidates), ring 20k `ringH`, chunks at >=1 per frame (50-130 ms each here) | ~10 ms per frame | chunk `buildChunk` + `iceTint` per chunk exceed the 4 ms budget on this laptop ("at least one per frame") |
 | GPU upload / pipeline compile | not separable from the counters above | - | - |
 
+Hardware (from the coordinating session): i7-1185G7, 4 cores / 8 threads (throttles under load), Intel Iris Xe (96 EU, ~2 TFLOPS, shared LPDDR4x), 16 GB, 1920x1080. With 8 threads the worker route below is the real lever: the tree workers already run `max(1, min(4, cores - 2))`. Not checked here which adapter WebGPU picked (a Parsec virtual display adapter is also installed); confirm with `navigator.gpu.requestAdapter()` info in the merge session.
+
 What would close the gap: one rule, "every generator yields or runs in a worker", applied to the five generators above. Each is a self-contained change like commit 4 (a three-free array half + a worker message) or a generator function with `yield` every few ms like `wellGen`. Estimated: terrain -1-2 s, `windG` -4 s, snags -2-13 s, trail -1-4 s, deadwood -2-6 s per first open. Cost: 5 more splits of the size of commit 4, each needing its own identical-output check. Even then 500x of an 18-25 s open is 40-50 ms: GPU upload and pipeline compiles of a new scene alone are above that on integrated graphics.
 
 ## Rejected
