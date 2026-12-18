@@ -444,7 +444,7 @@ export function wells(o) {
  if (!W?.length || !k) return putWells(o);
  o.updateMatrixWorld(true);
  const a = [W, CON(p), k, p.seed * 31 + 3, o.matrixWorld.clone().invert(), debrisK()];
- if (lazyW()) WJ.set(o, { it: wellGen(...a) });
+ if (lazyW() || CX.opening()) (WJ.set(o, { it: wellGen(...a) }), lazyW() || wellPump()); /* a scene opening makes them in slices too */
  else putWells(o, wellGeo(...a));
 }
 // wind plastering: wet snow stuck to the windward side (WIND, as H()'s drifts) of trunks and limbs, rime brightening the windward sprays; baked into the shared tree geometry's

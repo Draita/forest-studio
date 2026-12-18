@@ -2116,7 +2116,8 @@ export function warmBVH() {
 }
 /* scene open (applyState): every layer is queued and built one per task, nearest the camera first, so the page draws between them; with a 10 km world to come
    (OQ.v: the MF.ver it waits past) nothing builds before it publishes, since the wireMacro rebuild would build every layer again on the new ground */
-var OQ = null; /* var: build() can run before this line */
+var OQ = null, /* var: build() can run before this line */
+ OPN = false; /* from an open until its trees are grown: tree wells are made in slices (nature.js wells) */
 const openPump = () => {
  const q = OQ;
  if (!q) return;
@@ -2142,11 +2143,13 @@ const openPump = () => {
  if (S.cam.af) applyCam(); /* autofocus casts at the built layers */
  lifeQ();
  q.done();
+ treesDone().then(() => OQ || (OPN = false));
 };
 const openQueue = v => {
  if (OQ) OQ.v = v;
  else {
   OQ = { s: new Set(), v, t: performance.now(), go: false };
+  OPN = true;
   const pr = new Promise(r => (OQ.done = r));
   TB.add(pr);
   pr.finally(() => TB.delete(pr));
@@ -2206,7 +2209,8 @@ nInit({
  uvAt: (x, z) => uvAt(x, z),
  nth: () => NTH,
  lodKeyReset: () => (lodKey = ''),
- lodPReset: () => (lodP = null)
+ lodPReset: () => (lodP = null),
+ opening: () => OPN
 });
 
 // ---------- apply settings ----------
