@@ -66,12 +66,13 @@ const midStroke = () => {
 };
 export function undoPane(p) {
  if (midStroke()) return;
- const H = hist.map(h => JSON.parse(h));
+ const H = [],
+  P = i => (H[i] ??= JSON.parse(hist[i])); /* parsed as the walk reaches them, not all 100 steps */
  let j = Math.min(pp[p] ?? hi, hi);
- while (j > 0 && part(H[j], p) === part(H[j - 1], p)) j--;
+ while (j > 0 && part(P(j), p) === part(P(j - 1), p)) j--;
  if (j <= 0) return;
  const st = JSON.parse(snap()),
-  b = H[j - 1];
+  b = P(j - 1);
  p === 'c' ? Object.assign(st, { cam: b.cam, s: { ...st.s, cam: b.s.cam } }) : Object.assign(st, { o: b.o, s: { ...b.s, cam: st.s.cam } });
  restore(st);
  const k = pp;
@@ -97,8 +98,8 @@ export function realism() {
  if (V < 60 && S.art.contrast > 1.3) w.push('High contrast in thick fog: fog flattens contrast, lower Contrast');
  ui.warn = w;
 }
-let pushT = 0;
-const trees = h => JSON.parse(h).o.filter(r => r[1] === 'trees').length;
+let pushT = 0,
+ tn = []; /* the tree layer count of each history step, beside hist: the amend check below parsed two whole snapshots per commit */
 const noGraph = h => ((h = JSON.parse(h)), delete h.s.graph, JSON.stringify(h));
 export function commit() {
  natSync();
@@ -106,16 +107,19 @@ export function commit() {
  S.graph = graphHook.get();
  const s = snap();
  if (s === hist[hi]) return;
+ const n = objs.children.filter(o => o.userData.kind === 'trees').length;
  /* the graph's own follow-up to a step that added or removed a tree layer (its group appears a moment later) belongs to that step: amend it, one Ctrl+Z undoes both */
- if (performance.now() - pushT < 3000 && hi > 0 && trees(hist[hi]) !== trees(hist[hi - 1]) && noGraph(s) === noGraph(hist[hi])) {
+ if (performance.now() - pushT < 3000 && hi > 0 && tn[hi] !== tn[hi - 1] && noGraph(s) === noGraph(hist[hi])) {
   hist[hi] = s;
   autosave();
   return;
  }
  pp = {};
  hist.splice(hi + 1);
+ tn.splice(hi + 1);
  hist.push(s);
- if (hist.length > 100) hist.shift();
+ tn.push(n);
+ if (hist.length > 100) (hist.shift(), tn.shift());
  hi = hist.length - 1;
  pushT = performance.now();
  autosave();
@@ -125,6 +129,7 @@ export function commit() {
 export function resetHist() {
  clearEdited();
  hist = [];
+ tn = [];
  hi = -1;
 }
 export function undo(dir) {
