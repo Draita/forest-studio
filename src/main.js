@@ -433,12 +433,13 @@ await loadBarkTextures();
 // geometry simplified with meshoptimizer (cached per geometry+ratio); each instanced geometry gets 3 InstancedMeshes (full/30%/8%) and applyLOD rebuckets its instance matrices by camera distance
 await MeshoptSimplifier.ready;
 export const LQLOD = { k: 2 }; /* Live LOD distance scale (console: fs.LQLOD) */
+let noImp = false; // the tracer build: impostors use fwidth (illegal in compute) and the trace keeps full geometry anyway
 function lodRec(L, cp) {
  // R: the trace keeps full geometry, but twig cards past ~40 m (L.tb) go on a prefiltered-alpha twin (blurMat). V: raster (editor and Live) draws whole trees as baked impostors (level 3, gen/impostor.js) where level 2 began
  const fc = lodFC ?? S.cam.focal / 35, // zoom of the camera actually viewing (the editor camera is a 50° lens, not the render focal)
   f = fc * (L.k ?? 1) * (lq ? LQLOD.k : 1), // Live keeps full trees further: the tracer never simplifies them, and at 110 m+ the simplified crowns read as bare skeletons next to its render
   R = L.k && mode === 'render',
-  V = cp && L.vox && mode === 'edit' && !multi() && active !== tcam && !window.fs?.noImp,
+  V = cp && L.vox && !noImp && mode === 'edit' && !multi() && active !== tcam && !window.fs?.noImp,
   D3 = V ? ((window.fs?.impD ?? 60) * f) ** 2 : Infinity,
   D = [(30 * f) ** 2, Math.min((110 * f) ** 2, D3), D3], // an impostor is baked from the full tree, so past ~120 m (editor) it reads like the 30% mesh at a fraction of the triangles; steep views (> ~20 deg down) keep level 2
   B = [[], [], [], []];
@@ -2420,6 +2421,8 @@ const noTrace = on => {
  else ntHeld.splice(0).forEach(o => scene.add(o));
 };
 const cardMats = on => {
+ if (on) (noImp = true), scene.traverse(o => o.userData.lod && lodRec(o.userData.lod, lodP)), (noImp = false);
+ else lodKey = ''; /* raster re-buckets impostors back */
  macroTrace(on);
  macroForest.trace(on);
  noTrace(on);
