@@ -228,6 +228,16 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
    fx?.dispose();
    probes?.dispose();
    rp.dispose?.();
+   /* the scene / overlay passes, SSGI, SSR, bloom, DoF, TRAA and convertToTexture nodes own render targets that RenderPipeline.dispose leaves behind: every lens or canvas-width change leaked a set (render targets 60 -> 293 over 6 scene loads) */
+   const seen = new Set(),
+    st = [...OUT];
+   while (st.length) {
+    const x = st.pop();
+    if (!x || seen.has(x)) continue;
+    seen.add(x);
+    if (Object.values(x).some(v => v?.isRenderTarget)) x.dispose();
+    st.push(...(x.getChildren?.() ?? []));
+   }
   }
  };
 }
