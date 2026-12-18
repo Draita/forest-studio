@@ -2483,8 +2483,9 @@ const noTrace = on => {
  else ntHeld.splice(0).forEach(o => scene.add(o));
 };
 const cardMats = on => {
- if (on) (noImp = true), scene.traverse(o => o.userData.lod && lodRec(o.userData.lod, lodP)), (noImp = false);
- else lodKey = ''; /* raster re-buckets impostors back */
+ /* noImp stays on until cardMats(false): setScene reads materials asynchronously, and a LOD pass in between (a camera move, a layer the open queue builds late) put the impostor material (fwidth, illegal in compute) back */
+ if (on) (noImp = true), scene.traverse(o => o.userData.lod && lodRec(o.userData.lod, lodP));
+ else (noImp = false), (lodKey = ''); /* raster re-buckets impostors back */
  macroTrace(on);
  macroForest.trace(on);
  noTrace(on);
@@ -2707,7 +2708,8 @@ let giObj = null,
  lqGiOk = false;
 const lqGi = () => (giObj ??= ddgi({ renderer, scene, sun, sky: LQSKY, ground: Ht })),
  lqScene = () =>
-  (PTQ = PTQ.catch(() => {}).then(wellsIdle).then(async () => {
+  (PTQ = PTQ.catch(() => {}).then(wellsIdle).then(treesDone).then(async () => {
+   /* treesDone: an opening scene's layers are all built (open queue) before the GI scene is, so no layer lands mid-setScene and GI builds once, not per layer */
    if (!lqOn()) return;
    if (!lqLimitsOk()) {
     S.render.lq.gi = false;
