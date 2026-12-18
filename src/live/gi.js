@@ -439,6 +439,8 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
   fresh = 0,
   scrolled = false,
   lastSig = '',
+  sigA = new Float64Array(24).fill(NaN),
+  _sa = [0, 0, 0, 0],
   stillB = null,
   roundFix = false /* set by fixRound: a fixed rate for timing */;
  return {
@@ -474,9 +476,18 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
       so after BAKE frames of unchanged sun, sky, fog and geometry the probes are left as they are and nothing is traced. A change bakes again at the normal rate
       (a quarter of the probes a frame); probes a camera move scrolls in are traced at once and on FRESH frames after (dg_due), even when baked; in-view probes rebake 4x as often as the rest. Moving figures sample the
       frozen probes but don't change them until something rebakes */
-   const sig = [u.sunD.value, u.sunL.value, u.skyZ.value, u.skyH.value, u.fog.value, u.fogC.value].map(v => v.toArray().map(x => x.toPrecision(3)).join()).join('|');
+   /* perf-live: the change test on the 3-digit values, compared in place (it built ~50 arrays and strings a frame, frozen or not) */
+   let j = 0,
+    chg = false;
+   for (const v of [u.sunD.value, u.sunL.value, u.skyZ.value, u.skyH.value, u.fog.value, u.fogC.value])
+    for (let k = 0, n = v.isVector4 ? 4 : 3; k < n; k++) {
+     const x = v.toArray(_sa)[k],
+      r = x ? Math.round(x * 10 ** (2 - Math.floor(Math.log10(Math.abs(x))))) * 10 ** (Math.floor(Math.log10(Math.abs(x))) - 2) : 0;
+     if (sigA[j] !== r) (sigA[j] = r), (chg = true);
+     j++;
+    }
    if (bvh !== stillB) SP.forEach((s, c) => bury(c)); /* a new BVH: the terrain may have changed */
-   if (sig !== lastSig || bvh !== stillB) (lastSig = sig), (stillB = bvh), (still = 0);
+   if (chg || bvh !== stillB) (lastSig = sigA.join()), (stillB = bvh), (still = 0);
    if (scrolled) (scrolled = false), (fresh = 0);
    still++, fresh++;
    if (!roundFix && still > BAKE && fresh > FRESH + 1) return;

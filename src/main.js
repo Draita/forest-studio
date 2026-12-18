@@ -2197,13 +2197,16 @@ sun.shadow.autoUpdate = false;
 function shadowDirty() {
  sun.userData.shF = true; /* a function on sun.userData: build() and applyLOD() may run before this line */
 }
-let shK = '',
+let shK = new Float64Array(7).fill(NaN),
  shT = -1e9;
 const shadowTick = t => {
- const k = [...sun.position.toArray(), ...sun.target.position.toArray(), sun.castShadow].join();
- if (!(sun.userData.shF !== false || k !== shK || drag || tween || tool?.on || tc.dragging || anim.busy || anim.playing || t - shT > 1000)) return;
+ /* perf-live: the sun / target / cast key compared in place, not joined into a string every frame */
+ const P = sun.position,
+  T = sun.target.position,
+  k = shK;
+ if (!(sun.userData.shF !== false || k[0] !== P.x || k[1] !== P.y || k[2] !== P.z || k[3] !== T.x || k[4] !== T.y || k[5] !== T.z || k[6] !== +sun.castShadow || drag || tween || tool?.on || tc.dragging || anim.busy || anim.playing || t - shT > 1000)) return;
  sun.shadow.needsUpdate = true;
- shK = k;
+ (k[0] = P.x), (k[1] = P.y), (k[2] = P.z), (k[3] = T.x), (k[4] = T.y), (k[5] = T.z), (k[6] = +sun.castShadow);
  shT = t;
  sun.userData.shF = false;
 };
@@ -6783,8 +6786,10 @@ let lqMovT = -1e9,
 const lqMoving = cam => {
  const e = cam.matrixWorld.elements,
   p = cam.projectionMatrix.elements,
-  k = e.join() + ',' + p[0] + ',' + p[5];
- if (lqCamK.get(cam) !== k) lqCamK.set(cam, k), (lqMovT = performance.now());
+  k = lqCamK.get(cam) ?? lqCamK.set(cam, new Float64Array(18).fill(NaN)).get(cam); /* perf-live: compared in place, not as a 300-char string a frame */
+ let ch = k[16] !== p[0] || k[17] !== p[5];
+ for (let i = 0; i < 16; i++) ch ||= k[i] !== e[i];
+ if (ch) k.set(e), (k[16] = p[0]), (k[17] = p[5]), (lqMovT = performance.now());
  return LQM.on && (performance.now() - lqMovT < LQM.hold || !!drag);
 };
 const LQP = new Map(),
