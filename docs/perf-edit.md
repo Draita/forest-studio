@@ -77,6 +77,10 @@ None of the commits change the tracer, materials, LOD 0 or the save format.
 
 Pending. The browser pane rendered 0 draw calls while hidden, and a second headless Edge would not fit in RAM. No commit changes what is drawn: each one only skips a rebuild whose inputs did not change, and exact restore was checked through the state snapshot. The merge session should still take the A/B shots (preset forest, Mountain Valley, a town).
 
+## Repo checks
+
+`tools/claude_pipeline.py local`: the diff checks, undef-check and build passed. graph-check L4 round-trip and the fine-atmosphere check passed. L1 golden failed only for “Mountain Valley: no stored hashes”, which is missing from the goldens on main too. L5 perf and L10 edit-perf failed on absolute timings while the laptop ran 7 sessions: the check itself flagged the machine as slowed (×0.73), and the failing cases include code this branch does not touch (props, street meshes).
+
 ## Next steps
 
 1. A section-aware S→graph merge in `world.pull` (copy only the changed section's fields onto its wrapper node). It is the largest per-tick win left (~9 of 22 ms per fog or sun tick). It needs the user's OK because it is new mapping code.
