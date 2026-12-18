@@ -4,10 +4,10 @@
    the sun-shadow grid as a texture, and a discard where max(|x|, |z|) < 450 (the window draws there). Not built for the tracer: userData.noTrace, hidden while it walks the scene. */
 import * as THREE from 'three/webgpu';
 import { texture, vec2, uniform, positionWorld, normalWorld, cameraPosition, materialColor, float, smoothstep, mix, abs, max, step, length } from 'three/tsl';
-import { snowMat } from '../snowmat.js';
+import { snowMat, sssN } from '../snowmat.js';
 import { macro, mx, onMacro, onShade } from './world.js';
 import { MF } from './field.js';
-import { N, HALF } from './height.js';
+import { N, HALF, CELL } from './height.js';
 import { NC, NV, chunkIndex, buildChunk, selectChunks, makeBook, ROOT } from './chunkgrid.js';
 
 const POOL = 240; /* a weak iGPU: fewer live chunk meshes (each holds 3 vertex arrays); selection is capped at POOL - 20, the rest hold placeholders */
@@ -17,7 +17,10 @@ root.userData.noTrace = true;
 root.visible = false;
 const wxu = uniform(0);
 const wzu = uniform(0);
+/* tune the macro ring's brightness against the window (1 = as the window) */
+export const macroBright = uniform(1);
 let shTex = null;
+let winOn = false;
 let mat = null;
 let skirt = null;
 const slots = [];
@@ -37,21 +40,29 @@ const shadowTex = () => {
 };
 /* sun shadow factor for a world xz: 1 in the sun, 0.45 in the mountains' shadow; k = 1 macro, ramps in over 70-130 m from the camera on the window (its own Â±60 m shadow map covers the near ground) */
 const shade = (near, sh) => {
- const g = sh.sample(vec2(positionWorld.x.add(wxu).add(HALF).div(2 * HALF), positionWorld.z.add(wzu).add(HALF).div(2 * HALF))).r;
+ /* grid point i sits at x = -HALF + i * CELL and texel i's centre is (i + 0.5) / N */
+ const g = sh.sample(vec2(positionWorld.x.add(wxu).add(HALF).div(CELL).add(0.5).div(N), positionWorld.z.add(wzu).add(HALF).div(CELL).add(0.5).div(N))).r;
  const f = mix(float(0.45), float(1), g);
  return near ? mix(float(1), f, smoothstep(70, 130, length(positionWorld.xz.sub(cameraPosition.xz)))) : f;
 };
 
+/* steep faces read darker so the sun/shade split shows even under flat sky light (macro and window alike) */
+const slopeF = () => mix(float(0.62), float(1), smoothstep(0.45, 0.95, normalWorld.y));
 const mkMat = () => {
- /* plain standard material: no sheen / clearcoat / transmission, no snow normal map (it aliases at 10 km); slopes light from the vertex normals */
- const m = new THREE.MeshStandardNodeMaterial();
+ /* snowMat's look (sheen, clearcoat, sss emissive, colour) without the snow normal map: it aliases at 10 km; slopes light from the vertex normals */
+ const m = new THREE.MeshPhysicalNodeMaterial();
  m.side = THREE.DoubleSide;
  m.vertexColors = true;
- m.roughness = 0.92;
+ m.color.set('#fbfcfd');
+ m.roughness = 0.85;
  m.metalness = 0;
- /* steep faces read darker so the sun/shade split shows even under flat sky light */
- const slope = smoothstep(0.45, 0.95, normalWorld.y);
- m.colorNode = materialColor.mul(shade(false, shTex ? texture(shTex) : texture(shadowTex()))).mul(mix(float(0.62), float(1), slope));
+ m.sheen = 0.35;
+ m.sheenRoughness = 0.7;
+ m.sheenColor = new THREE.Color('#dde8f3');
+ m.clearcoat = 1;
+ m.clearcoatRoughness = 1;
+ m.emissiveNode = sssN;
+ m.colorNode = materialColor.mul(shade(false, texture(shTex))).mul(slopeF()).mul(macroBright);
  /* the window draws max(|x|, |z|) < 450: discard it here (alphaTest on a step opacity) */
  m.opacityNode = step(450, max(abs(positionWorld.x), abs(positionWorld.z)));
  m.alphaTest = 0.5;
@@ -118,13 +129,14 @@ export function initMacro({ scene, Ht, tCol }) {
  };
  onMacro(on);
  /* sun / wind only: rewrite the shadow texture in place, no chunk rebuild */
- onShade(() => {
-  if (!shTex) return;
-  fillShadow(shTex.image.data);
-  shTex.needsUpdate = true;
- });
+ onShade(refill);
 }
 
+const refill = () => {
+ if (!shTex) return;
+ fillShadow(shTex.image.data);
+ shTex.needsUpdate = true;
+};
 /* a rebuilt world: new heights everywhere, so every chunk is rebuilt; the window gets the shadow factor and its skirt */
 function on() {
  const w = !!MF.M;
@@ -138,20 +150,45 @@ function on() {
  }
  wxu.value = macro.world.wx;
  wzu.value = macro.world.wz;
- shTex?.dispose();
- shTex = shadowTex();
- mat.colorNode = materialColor.mul(shade(false, texture(shTex))).mul(mix(float(0.62), float(1), smoothstep(0.45, 0.95, normalWorld.y)));
- mat.needsUpdate = true;
+ refill();
  windowShade(true);
  ver = -1;
 }
 
 /* the window material samples the same shadow grid (its own sun shadow only reaches Â±60 m); off restores snowMat exactly */
 function windowShade(onn) {
- if (onn) snowMat.colorNode = materialColor.mul(shade(true, texture(shTex)));
- else if (snowMat.colorNode) snowMat.colorNode = null;
- else return;
+ if (onn === winOn) return;
+ winOn = onn;
+ snowMat.colorNode = onn ? materialColor.mul(shade(true, texture(shTex))).mul(slopeF()) : null;
  snowMat.needsUpdate = true;
+}
+
+/* lakes (grid.lakes, water grid 0 inside lakes and on rivers) and rivers (flow >= 400): macro lake vertices are lifted to the lake level and tinted frozen, snow-dusted ice; river vertices a touch darker */
+const ICE = [0.8, 0.87, 0.96];
+function lakeLevel(x, z) {
+ const w = macro.world;
+ const gx = x + w.wx;
+ const gz = z + w.wz;
+ if (macro.S.water(x, z) > 0.5) return null;
+ for (const l of macro.grid.lakes) if (Math.hypot(gx - l.x, gz - l.z) < l.r * 1.4) return l.level - w.L0;
+ return null;
+}
+const Mice = (x, z) => {
+ const m = macro.S.M(x, z);
+ if (Math.max(Math.abs(x), Math.abs(z)) < 450) return m;
+ const lv = lakeLevel(x, z);
+ return lv == null ? m : Math.max(m, lv);
+};
+function iceTint() {
+ const { pos, col } = out;
+ for (let p = 0; p < NC * NC; p++) {
+  const x = pos[p * 3];
+  const z = pos[p * 3 + 2];
+  if (Math.max(Math.abs(x), Math.abs(z)) < 450) continue;
+  const k = lakeLevel(x, z) != null ? 1 : macro.S.flow(x, z) >= 400 ? 2 : 0;
+  if (k === 1) for (let i = 0; i < 3; i++) col[p * 3 + i] = ICE[i];
+  else if (k === 2) for (let i = 0; i < 3; i++) col[p * 3 + i] *= 0.88;
+ }
 }
 
 const out = { pos: null, nor: null, col: null, uv: null };
@@ -163,7 +200,8 @@ function place(c) {
  out.nor = g.attributes.normal.array;
  out.col = g.attributes.color.array;
  out.uv = g.attributes.uv.array;
- const [lo, hi] = buildChunk(macro.S.M, MF.lyr, c.x0, c.z0, c.size, out);
+ const [lo, hi] = buildChunk(Mice, MF.lyr, c.x0, c.z0, c.size, out);
+ iceTint();
  for (const k of ['position', 'normal', 'color', 'uv']) g.attributes[k].needsUpdate = true;
  g.boundingSphere.center.set(c.x0 + c.size / 2, (lo + hi) / 2, c.z0 + c.size / 2);
  g.boundingSphere.radius = Math.hypot(c.size / 2 * 1.42, (hi - lo) / 2) + 1;

@@ -15,7 +15,7 @@ const shadeSubs = new Set();
 export const onShade = fn => (shadeSubs.add(fn), () => shadeSubs.delete(fn));
 export const onMacro = fn => (subs.add(fn), () => subs.delete(fn));
 
-const CODE = 2; /* bump when height.js output changes: invalidates cached grids */
+const CODE = 3; /* bump when height.js output changes: invalidates cached grids */
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 let wk = null;
 let seq = 0;
@@ -100,10 +100,25 @@ const off = () => {
 
 let busy = 0;
 /* (re)build the world from S.world: grid (cache or worker), window pick, shadow + exposure, then publish. A newer call wins */
+let fullBusy = false;
+let shadeAgain = false;
 export async function buildWorld(force, shadeOnly) {
  const W = S.world;
- if (!W.on) return (++busy, off());
+ if (!W.on) return (++busy, (fullBusy = false), off());
+ /* a shade-only request never cancels or downgrades a full build: it reruns after it */
+ if (shadeOnly && fullBusy) return void (shadeAgain = true);
  const me = ++busy;
+ if (!shadeOnly) fullBusy = true;
+ try {
+  await run(W, me, force, shadeOnly);
+ } finally {
+  if (me === busy && !shadeOnly) {
+   fullBusy = false;
+   if (shadeAgain) ((shadeAgain = false), buildWorld(false, true).catch(e => console.error('macro world', e)));
+  }
+ }
+}
+async function run(W, me, force, shadeOnly) {
  const k = gkey(W);
  let g = !force && macro.grid && macro.grid.key === k ? macro.grid : null;
  if (!g) {
@@ -140,10 +155,16 @@ export async function buildWorld(force, shadeOnly) {
 
 /* sliders: rebuild 600 ms after the last change. repick: a new grid picks a new window */
 let dbT = 0;
+let pendingFull = false; /* sticky until the debounce fires: a sun / wind change in the window must not swallow a pending full update */
 export const worldChanged = (repick = false, shadeOnly = false) => {
  if (repick) S.world.wx = S.world.wz = null;
+ if (!shadeOnly) pendingFull = true;
  clearTimeout(dbT);
- dbT = setTimeout(() => buildWorld(false, shadeOnly).catch(e => console.error('macro world', e)), 600);
+ dbT = setTimeout(() => {
+  const full = pendingFull;
+  pendingFull = false;
+  buildWorld(false, !full).catch(e => console.error('macro world', e));
+ }, 600);
 };
 /* the sun or the wind moved: only the shadow and exposure grids */
 export const reshade = () => (macro.grid && S.world.on ? buildWorld(false, true) : undefined);
