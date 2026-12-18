@@ -4152,7 +4152,7 @@ export const dup = o => {
    'c'
   )
   .name('Clear sculpted hills');
- tf.onFinishChange(re);
+ tf.onFinishChange(e => e.property === 'tex' && re()); /* the elevation map and contour spacing are an overlay: no terrain rebuild */
  const sn = w.addFolder('Sun');
  sn.add(S.sun, 'elev', ...LIM.sun.elev, 0.5).name('Sun height (°)');
  sn.add(S.sun, 'azim', 0, 360, 1).name('Sun direction (°)');
