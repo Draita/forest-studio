@@ -57,7 +57,7 @@ import { createNoise2D } from 'simplex-noise';
 import { D2R, mul, sstep } from './lib/util.js';
 import { AS } from './lib/tex.js';
 import { LODK, lodV, lodGeo, cardLOD, woodLOD, blurMat } from './gen/lod.js';
-import { impostor, impGeo, impWait } from './gen/impostor.js';
+import { impostor, impGeo, impWait, impRelease } from './gen/impostor.js';
 import { macroForest, freezeWindowTrees } from './macro/forest.js';
 import { PROPS, propC, propMake } from './gen/props.js';
 import { scatterInto } from './gen/scatterInto.js';
@@ -4379,7 +4379,7 @@ function applyState(st, keepHist) {
  const birds = () => objs.children.filter(o => o.userData.kind === 'birds').forEach(build);
  birds(); /* perched birds read the trees layers, which may come later in the list, and grow in the workers: again once they are in */
  TB.size && treesDone().then(birds);
- treesDone().then(() => trimCaches(shapesPrune(sg))); /* the last scene's tree shapes, cached geometry and BVHs go */
+ treesDone().then(() => (trimCaches(shapesPrune(sg)), impRelease())); /* the last scene's tree shapes, cached geometry, BVHs and impostor bake meshes go */
  placeCam(st.cam);
  world.sky('both');
  world.atmosphere('fog');
