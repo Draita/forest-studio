@@ -27,8 +27,8 @@ export const fogDk = () => (FARK.value && !S.fog.on ? 0 : (S.fog.on && S.fog.poc
 export const tauAbove = (y, d, k, b0, top) => (d * (Math.exp(-k * (Math.min(Math.max(y, b0), top) - b0)) - Math.exp(-k * (top - b0)))) / Math.max(k, 1e-4);
 export const ambT = (y, k = FXT.k) => 1 / (1 + 0.75 * (1 - S.fog.aniso) * k * tauAbove(y, FOGD.value * fogDk(), FKK.value, FB0.value, FTOP.value));
 
-const W = 240;
-const H = 135;
+const W0 = 240;
+const H0 = 135;
 const D = 96;
 const NEAR = 0.5;
 export const FAR = 1500; /* far enough for the tracer's distant fog banks (up to ~1.4 km): past it the pipe carries on with the analytic law */
@@ -49,7 +49,10 @@ const phaseMS = (c) => {
   return s;
 };
 
-export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, ambient = null }) {
+export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, ambient = null, xy = 1 }) {
+  /* perf-live: xy scales the grid across the screen (the moving Live pipeline draws at LQM.scale resolution: its grid keeps the same froxels per pixel, 4x fewer threads at 0.5) */
+  const W = Math.round(W0 * xy);
+  const H = Math.round(H0 * xy);
   const mk = () => {
     const t = new THREE.Storage3DTexture(W, H, D);
     t.type = THREE.HalfFloatType;

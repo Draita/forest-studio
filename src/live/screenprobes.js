@@ -23,8 +23,8 @@ const CELL = 16; /* px between screen probes, as Lumen: 8 cost 4x the rays and f
 const NT = 64; /* octahedral texels per probe (8x8) */
 const RAYS = 64;
 const STEPS = 16;
-const CW = 320;
-const CH = 180; /* probe-grid capacity: 2560x1440 */
+const CW0 = 320;
+const CH0 = 180; /* probe-grid capacity: 2560x1440 */
 const MAXL = 4; /* firefly cap: lamps and lit windows already light by their own lights, a ray that hits one only adds a soft bounce (24 let one lucky ray flash a whole 16 px cell as a white blob) */
 const DW = (4 * Math.PI) / NT; /* texel solid angle (octahedral map is near uniform) */
 const Y0 = 0.282095;
@@ -51,7 +51,10 @@ const texXY = (t, cx, cy) => [cx.mul(8).add(t.mod(8)), cy.mul(8).add(floor(t.div
 /* structured importance weight: cosine x last-frame radiance of that direction (floor keeps unseen directions alive) */
 const wgt = (cs, h) => max(cs, 0).mul(clamp(lum(h), 0, 4).add(0.3));
 
-export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, velocityNode, cache = null, bvhTrace = null, thinNode = null }) {
+export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, velocityNode, cache = null, bvhTrace = null, thinNode = null, cap = 1 }) {
+  /* perf-live: cap scales the grid capacity with the pipeline's resolution scale (the moving Live pipeline draws at half size: 2560x1440 x 0.5 is its limit, as 2560x1440 is the full one's); 59 -> 15 MB of radiance textures there */
+  const CW = Math.ceil(CW0 * cap);
+  const CH = Math.ceil(CH0 * cap);
   const ambient = uniform(new THREE.Color(0.3, 0.38, 0.5));
   const maxT = uniform(24);
   const frame = uniform(0);
@@ -199,28 +202,30 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
       const c = [0, 1, 2, 3].map(() => vec3(0).toVar());
       const ws = float(0).toVar();
       If(m0.w.greaterThan(0.5), () => {
-        Loop(9 * NT, ({ i: k }) => {
-          const kf = k.toFloat();
-          const nb = floor(kf.div(NT));
-          const t = kf.sub(nb.mul(NT));
-          const ny = floor(nb.div(3));
-          const qx = px.add(nb.sub(ny.mul(3))).sub(1);
-          const qy = py.add(ny).sub(1);
+        /* perf-live: the neighbour's meta loads and weight are taken once per neighbour, not once per texel (2 x 576 loads -> 2 x 9 per probe); same sums in the same order */
+        for (let nb = 0; nb < 9; nb++) {
+          const qx = px.add((nb % 3) - 1);
+          const qy = py.add(Math.floor(nb / 3) - 1);
           const cx = clamp(qx, 0, pw.sub(1));
           const cy = clamp(qy, 0, ph.sub(1));
           const a0 = ld(meta[w], cx.mul(3), cy);
           const a1 = ld(meta[w], cx.mul(3).add(1), cy);
           const q = abs(dot(m1.xyz, a0.xyz.sub(m0.xyz))).div(m1.w.mul(0.03).add(0.05));
-          const wt = select(inGrid(qx, qy).and(a0.w.greaterThan(0.5)), exp(q.mul(q).negate()).mul(pow(max(dot(m1.xyz, a1.xyz), 0), 8)), float(0));
-          const [tx, ty] = texXY(t, cx, cy);
-          const Lr = ld(rad[w], tx, ty).rgb.mul(wt);
-          const d = octDec(texC(t));
-          c[0].addAssign(Lr.mul(Y0));
-          c[1].addAssign(Lr.mul(Y1).mul(d.y));
-          c[2].addAssign(Lr.mul(Y1).mul(d.z));
-          c[3].addAssign(Lr.mul(Y1).mul(d.x));
-          ws.addAssign(select(t.lessThan(0.5), wt, float(0)));
-        });
+          const wt = select(inGrid(qx, qy).and(a0.w.greaterThan(0.5)), exp(q.mul(q).negate()).mul(pow(max(dot(m1.xyz, a1.xyz), 0), 8)), float(0)).toVar();
+          ws.addAssign(wt);
+          If(wt.greaterThan(0), () => {
+            Loop(NT, ({ i: k }) => {
+              const t = k.toFloat();
+              const [tx, ty] = texXY(t, cx, cy);
+              const Lr = ld(rad[w], tx, ty).rgb.mul(wt);
+              const d = octDec(texC(t));
+              c[0].addAssign(Lr.mul(Y0));
+              c[1].addAssign(Lr.mul(Y1).mul(d.y));
+              c[2].addAssign(Lr.mul(Y1).mul(d.z));
+              c[3].addAssign(Lr.mul(Y1).mul(d.x));
+            });
+          });
+        }
       });
       const k = float(DW).div(max(ws, 1e-4));
       for (let j = 0; j < 4; j++) textureStore(sh, uvec2(px.mul(6).add(j), py), vec4(c[j].mul(k), 0));

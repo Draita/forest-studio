@@ -478,6 +478,11 @@ function lodRec(L, cp) {
   const iv = l > 2 && b.length && im.geometry.attributes.iv;
   if (l > 2 && !b.length) im.material = L.mats?.[2] ?? L.mat; /* an empty impostor level drops the impostor material: the tracer compiles every mesh's material, and its fwidth is illegal in compute */
   if (iv) (im.material = I.mat), (cpl = lodCp.copy(cp).applyMatrix4(lodIM.copy(L.par.matrixWorld).invert()));
+  /* perf-live: the same instances in this level as last time (same matrices, colours and geometry): skip the copy, the full buffer upload and the bounds. Impostor billboards face the camera, so they always rewrite */
+  const pb = (L.pb ??= [])[l];
+  L.pb[l] = { b, M: L.M, C: L.C, g: im.geometry };
+  if (!iv && pb && pb.M === L.M && pb.C === L.C && pb.g === im.geometry && pb.b.length === b.length && b.every((v, j) => v === pb.b[j])) return (im.count = b.length), (im.visible = !!b.length);
+  if (im.castShadow) lodSh = true; /* perf-live: a caster level changed, the shadow map redraws */
   b.forEach((i, j) => {
    iv ? ((iv.array[j] = I.bill(L.M[i], cpl, lodIM)), im.setMatrixAt(j, lodIM)) : im.setMatrixAt(j, L.M[i]);
    L.C && im.setColorAt(j, L.C[i]);
@@ -515,6 +520,7 @@ export function lodInst(par, geo, mat, M, thin, o) {
  lodKey = ''; // re-bucket from the view on the next frame: a new build otherwise stays all level 0 until the camera moves
 }
 let lodAt = 0,
+ lodSh = false,
  lodFC = null,
  lodP = null,
  lodKey = '',
@@ -588,8 +594,9 @@ function applyLOD(cam) {
      lodFr.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(lodW.projectionMatrix, lodW.matrixWorldInverse)))
    : null;
  tcl = traceCullSetup(cam, cp);
- shadowDirty();
- scene.traverse(o => (o.userData.lod && lodRec(o.userData.lod, cp), o.userData.bv?.()));
+ lodSh = false;
+ scene.traverse(o => (o.userData.lod && lodRec(o.userData.lod, cp), o.userData.bv && ((lodSh = true), o.userData.bv())));
+ if (lodSh) shadowDirty(); /* perf-live: only when a shadow-casting level was rewritten (or birds re-bucketed): a re-bucket that left the casters as they were drew the full 4096 map again */
  warmBVH();
 }
 macroForest.init(scene, renderer); // macro forest impostors (src/macro/forest.js), updated each frame next to lodTick
@@ -2236,13 +2243,16 @@ sun.shadow.autoUpdate = false;
 function shadowDirty() {
  sun.userData.shF = true; /* a function on sun.userData: build() and applyLOD() may run before this line */
 }
-let shK = '',
+let shK = new Float64Array(7).fill(NaN),
  shT = -1e9;
 const shadowTick = t => {
- const k = [...sun.position.toArray(), ...sun.target.position.toArray(), sun.castShadow].join();
- if (!(sun.userData.shF !== false || k !== shK || drag || tween || tool?.on || tc.dragging || anim.busy || anim.playing || t - shT > 1000)) return;
+ /* perf-live: the sun / target / cast key compared in place, not joined into a string every frame */
+ const P = sun.position,
+  T = sun.target.position,
+  k = shK;
+ if (!(sun.userData.shF !== false || k[0] !== P.x || k[1] !== P.y || k[2] !== P.z || k[3] !== T.x || k[4] !== T.y || k[5] !== T.z || k[6] !== +sun.castShadow || drag || tween || tool?.on || tc.dragging || anim.busy || anim.playing || t - shT > 1000)) return;
  sun.shadow.needsUpdate = true;
- shK = k;
+ (k[0] = P.x), (k[1] = P.y), (k[2] = P.z), (k[3] = T.x), (k[4] = T.y), (k[5] = T.z), (k[6] = +sun.castShadow);
  shT = t;
  sun.userData.shF = false;
 };
@@ -6839,8 +6849,10 @@ let lqMovT = -1e9,
 const lqMoving = cam => {
  const e = cam.matrixWorld.elements,
   p = cam.projectionMatrix.elements,
-  k = e.join() + ',' + p[0] + ',' + p[5];
- if (lqCamK.get(cam) !== k) lqCamK.set(cam, k), (lqMovT = performance.now());
+  k = lqCamK.get(cam) ?? lqCamK.set(cam, new Float64Array(18).fill(NaN)).get(cam); /* perf-live: compared in place, not as a 300-char string a frame */
+ let ch = k[16] !== p[0] || k[17] !== p[5];
+ for (let i = 0; i < 16; i++) ch ||= k[i] !== e[i];
+ if (ch) k.set(e), (k[16] = p[0]), (k[17] = p[5]), (lqMovT = performance.now());
  return LQM.on && (performance.now() - lqMovT < LQM.hold || !!drag);
 };
 const LQP = new Map(),
@@ -6855,7 +6867,7 @@ const LQP = new Map(),
   }
   return p;
  },
- lqPipeNew = (cam, mv, qk) => lqPipe({ renderer, scene, overlay, cam, sun, isCam: cam === pcam, gi: S.render.lq.gi !== false ? lqGi() : null, giReady: () => lqGiOk, sky: LQSKY, q: { gi: true, froxel: true, dof: true, sharpen: true, contact: true, fogblur: true, glare: S.art.glare > 0, ...S.render.lq, ...(mv ? LQM.q : {}), scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)), ...(qk ? { traa: false, full: true, ...QK.q } : {}) } });
+ lqPipeNew = (cam, mv, qk) => lqPipe({ renderer, scene, overlay, cam, sun, isCam: cam === pcam, gi: S.render.lq.gi !== false ? lqGi() : null, giReady: () => lqGiOk, sky: LQSKY, q: { gi: true, froxel: true, dof: true, sharpen: true, contact: true, fogblur: true, glare: S.art.glare > 0, ...S.render.lq, ...(mv ? { fxy: LQM.scale, ...LQM.q } : {}), scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)), ...(qk ? { traa: false, full: true, ...QK.q } : {}) } });
 function lqReset() {
  lqFog();
  if (lqWas && S.render.lq.gi !== false && !lqGiOk) dirty('scene');
