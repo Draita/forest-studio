@@ -83,7 +83,7 @@ export const SCENES = {
  },
  'Mountain Valley': {
   /* the 10 km world (src/macro): mountains, valleys and streamed forest around the editable 900 m window; light fog so the peaks read */
-  s: { world: { on: true }, fog: { density: 0.0025 }, cam: { focal: 35, aspect: '3:2' } },
+  s: { world: { on: true }, fog: { density: 0.0005, height: 120 }, cam: { focal: 35, aspect: '3:2' } },
   cam: [0, 60, 0, -67, 300, -2275],
   objs: [['trees', { preset: 'Pine Medium', leaves: true, count: 24, width: 160, depth: 40, scale: 0.45, vary: 0.4 }, [0, 0, -120]]]
  },
