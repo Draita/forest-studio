@@ -33,9 +33,9 @@ const ek = (a, b) => {
 
 /* roof snow LOD, chosen once per building at build time (no per-frame rebuilds): a roof whose footprint centre lies within r metres of an anchor [x, z, r, cell]
    (x, z in the footprint's own frame) gets the fine contour mesh on that anchor's grid, with a rounded thick slab and a rounder eave cornice; every other roof
-   keeps the cheap 0.75 m mesh. Anchors: the default editor view of the 'Snowy old town' scene (camera at z 150, few roofs, so 0.25 m) and the town centre
-   (dense, so 0.375 m and a smaller radius). Budget: about +50k triangles on that scene. Console-tunable before a rebuild. */
-export const ROOF_LOD = { at: [[0, 150, 60, 0.25], [0, 0, 45, 0.375]] };
+   keeps the cheap 0.75 m mesh. Anchors: the loaded scene's saved camera (main.js applyState moves anchor 0 there; default = the 'Snowy old town' camera at z 150), 0.25 m
+   within 40 m, and the town centre (dense, so 0.375 m). Budget: about +50k triangles on the town scene, +67k on the Dusk street. Console-tunable before a rebuild. */
+export const ROOF_LOD = { at: [[0, 150, 40, 0.25], [0, 0, 45, 0.375]] };
 
 export function buildingMesh(spec, snow = 0) {
  if (!spec || !spec.footprint || spec.footprint.length < 3) return { g: {}, r: 0, h: 0, lit: false };
