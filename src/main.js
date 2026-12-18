@@ -62,7 +62,7 @@ import { macroForest, freezeWindowTrees } from './macro/forest.js';
 import { PROPS, propC, propMake } from './gen/props.js';
 import { scatterInto } from './gen/scatterInto.js';
 import { PRESETS, REAL, TWIG, needleTex, frostTex, coneTex, treeGeo, treeCache, scanBark, dryLeafTex } from './gen/trees.js';
-import { inspire } from './inspire.js';
+import { inspire, aimWorld } from './inspire.js';
 // u:people
 import { SCENES } from './scenes.js';
 import { SKY } from './gen/moods.js';
@@ -91,9 +91,9 @@ import { S, tameP, DEF, clampS, grainMin, OLIM, LIM, ART, SHUTTER, SHUTTERS } fr
 import { $, boot, fail, busy, paint, yieldNow } from './ui/boot.js';
 import { ecam, pcam, ctlE, ctlC, renderer, scene, objs, tcam, sky, sun, canvas, sL, sR, tc, ctlT, overlay, camProxy, camHelper } from './view.js';
 import { setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, Hg, Ht } from './terrainField.js';
-import { waterMat, waterPT, buildShore, skirtMat, lkH, startLake, lakeAt, lakeEnd } from './water.js';
-import { buildSnow, applyFog, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, AIR, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, snowMesh } from './fog.js';
-import { vigA, VIG, setDenoise, applyArt, compose, grainTick } from './film.js';
+import { waterMat, waterPT, buildShore, skirtMat, lkH, startLake, lakeAt, lakeEnd, waterY } from './water.js';
+import { buildSnow, applyFog, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, AIR, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, snowMesh, applyClouds } from './fog.js';
+import { vigA, VIG, setDenoise, applyArt, compose, grainTick, BW } from './film.js';
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
 import { PM, propMesh, clothMat } from './gen/propmats.js';
 import { buildStreets, wetRamp } from './gen/streets.js';
@@ -390,7 +390,7 @@ export const world = createWorld({
  terrainCtx: () => ({ S, createNoise2D, mul, terrain, shore, GT, snowLook, buildFar, Hg, tCol, carve, skirtMat, tf: { setNoise, setBank, setSink, scDec, getScKey: () => scKey, setScKey } }),
  waterCtx: () => ({ S, water, waterMat, waterPT, buildShore, clear, shore, circle: (r, n) => new THREE.CircleGeometry(r, n).rotateX(-Math.PI / 2) }),
  atmosCtx: () => ({ S, applyFog, buildSnow }),
- skyCtx: () => ({ sky, sun, bounce, scene, BGI, LQSKY, sunU, sunC, aimSun, tintFog, dirty }),
+ skyCtx: () => ({ sky, sun, bounce, scene, BGI, LQSKY, sunU, sunC, aimSun, tintFog, dirty, clouds: applyClouds }),
  /* the tree layers join the graph: every trees layer with its Pine / Oak group (graph/migrate.js) */
  worldOpts: () => ({ objs: objs.children.filter(o => o.userData.kind === 'trees').map(o => ['trees', { ...o.userData.p, pts: undefined, sk: undefined }, o.position.toArray(), o.rotation.y, o.scale.x, o.name]) })
 });
@@ -1415,8 +1415,10 @@ const builders = {
    R = G.r * p.scale * s;
   let lo = Ht(o.position.x, o.position.z);
   for (let k = 0; k < 8; k++) lo = Math.min(lo, Ht(o.position.x + Math.cos(k * 0.785) * R, o.position.z + Math.sin(k * 0.785) * R));
-  const on = !!(p.light && G.lt),
-   y = Math.max(-0.5, lo - o.position.y) / s;
+  /* a jetty stands on the water at its far end (deck ~0.1 m + its own height over the surface), not on the lake bed */
+  const wj = p.type === 'jetty' ? waterY(o.position.x + Math.sin(o.rotation.y) * R * 1.6, o.position.z + Math.cos(o.rotation.y) * R * 1.6) : -Infinity,
+   on = !!(p.light && G.lt),
+   y = (wj > -1e9 ? wj + 0.1 - o.position.y : Math.max(-0.5, lo - o.position.y)) / s;
   for (const k in G.g) {
    const m = propMesh(G, k, on);
    m.scale.setScalar(p.scale);
@@ -1504,11 +1506,20 @@ const builders = {
   const r = mul(p.seed * 77 + 1);
   let cx = 0,
    cz = 0;
+  /* pattern: 'ring' = evenly round an ellipse of width x depth (a stone circle), 'line' = evenly along the width (a breakwater); default = clumps */
+  const lay = (u, w) => {
+   const v = new THREE.Vector3(u, 0, w).applyMatrix4(o.matrixWorld);
+   return [v.x, v.z, p.scale];
+  };
   const pts = p.pts
-   ? p.pts.map(([x, z]) => {
-      const v = new THREE.Vector3(x, 0, z).applyMatrix4(o.matrixWorld);
-      return [v.x, v.z, p.scale];
+   ? p.pts.map(([x, z]) => lay(x, z))
+   : p.pattern === 'ring'
+   ? [...Array(p.count)].map((_, i) => {
+      const a = ((i + (r() - 0.5) * 0.3) / p.count) * 6.283;
+      return lay(Math.cos(a) * p.width * 0.5 + (r() - 0.5) * 0.3, Math.sin(a) * p.depth * 0.5 + (r() - 0.5) * 0.3);
      })
+   : p.pattern === 'line'
+   ? [...Array(p.count)].map((_, i) => lay(((i + 0.5) / p.count - 0.5) * p.width + (r() - 0.5) * 0.4, (r() - 0.5) * p.depth))
    : [...Array(p.count)].map(() => {
       if (r() > 0.7) {
        cx = (r() - 0.5) * p.width;
@@ -3948,6 +3959,7 @@ export function objPanel() {
   },
   scatter: () => {
    objGui.add(p, 'type', ['dry grass', 'reeds', 'branches', 'rocks']).name('Type');
+   objGui.add(Object.assign(p, { pattern: p.pattern ?? 'clumps' }), 'pattern', ['clumps', 'ring', 'line']).name('Pattern');
    area(2000, 200, 200);
    objGui.add(p, 'scale', ...OLIM.scatter.scale, 0.01).name('Size');
    objGui.add(p, 'seed', 1, 999, 1).name('Variation (seed)');
@@ -4141,6 +4153,13 @@ export const dup = o => {
  sn.add(S.sun, 'intensity', ...LIM.sun.intensity, 0.01).name('Sun strength');
  sn.addColor(S.sun, 'color').name('Sun colour');
  sn.onChange(applySun);
+ const cl = w.addFolder('Clouds');
+ cl.add(S.clouds, 'cover', ...LIM.clouds.cover, 0.01).name('Cloud cover (0 = off)');
+ cl.add(S.clouds, 'dark', ...LIM.clouds.dark, 0.01).name('Storm darkness');
+ cl.add(S.clouds, 'streak', ...LIM.clouds.streak, 0.01).name('Long-exposure streaks');
+ cl.add(S.clouds, 'dir', 0, 360, 1).name('Cloud direction (°)');
+ cl.onChange(applyClouds);
+ cl.close();
  const fg = w.addFolder('Fog volume');
  fg.add(FV, 'm', ...LIM.fog.density.map(fogVis2m).reverse().map(Math.round), 1).name('Visibility (m)');
  fg.onChange(() => world.atmosphere('fog'));
@@ -4245,8 +4264,11 @@ export const dup = o => {
   });
  a.add(S.art, 'inEditor').name('Show while editing');
  a.add(S.art, 'mono', 0, 1, 0.01).name('Black & white');
+ a.add(S.art, 'filter', ['none', ...Object.keys(BW)]).name('B&W lens filter');
  a.add(S.art, 'sepia', ...LIM.art.sepia, 0.01).name('Warmth');
  a.add(S.art, 'contrast', ...LIM.art.contrast, 0.01).name('Contrast');
+ a.add(S.art, 'pivot', ...LIM.art.pivot, 0.01).name('Contrast centre');
+ a.add(S.art, 'hiCon', ...LIM.art.hiCon, 0.01).name('Highlight contrast');
  a.add(S.art, 'bright', ...LIM.art.bright, 0.01).name('Brightness');
  a.add(S.art, 'lift', ...LIM.art.lift, 0.01).name('Raise black level');
  a.addColor(S.art, 'tint').name('Colour toning');
@@ -4394,6 +4416,11 @@ const doInspire = (seed, mood) => {
  const st = inspire(seed, { mood }),
   a = st.s.art.preset;
  st.s.art = { preset: a, ...ART[a] };
+ /* in the 10 km world keep the world on and turn the shot toward its most layered skyline (inspire.js aimWorld) */
+ if (S.world.on && macro.S) {
+  st.s.world = { ...S.world };
+  aimWorld(st, macro.S.M);
+ }
  sceneName = 'Inspired ' + seed + ' · ' + st.mood;
  applyState(st);
  toast(st.mood + ', seed ' + seed);

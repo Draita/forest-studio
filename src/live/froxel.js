@@ -220,9 +220,17 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
     return mix(fb, colorNode.mul(f.a).add(f.rgb), ready);
   };
 
+  /* farFog(fb) -> the fog's own radiance along this pixel's ray at the grid's end: in-scatter / opacity of the last slice, what a fully fogged surface fades to.
+     Where the grid is nearly clear (opacity < 5 %) it keeps fb (the analytic colour) */
+  const farFog = fb => {
+    const f = texture3D(integ, vec3(screenUV.x, screenUV.y.oneMinus(), 1));
+    const o = float(1).sub(f.a);
+    return mix(fb, o.greaterThan(0.05).select(f.rgb.div(o.max(1e-3)), fb), ready);
+  };
+
   const dispose = () => {
     for (const t of [...scat, integ]) t.dispose();
     cs = null;
   };
-  return { apply, update, dispose };
+  return { apply, farFog, update, dispose };
 }

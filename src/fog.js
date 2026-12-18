@@ -3,6 +3,7 @@ import { cvs } from './lib/dom.js';
 import * as THREE from 'three/webgpu';
 import {
  mix,
+ vec2 as tV2,
  fog as tFog,
  uniform as tUni,
  float as tF,
@@ -18,7 +19,7 @@ import {
 } from 'three/tsl';
 import { FogVolumeNodeMaterial } from 'gpt/webgpu/materials/FogVolumeNodeMaterial.js';
 import { FogVolumeMaterial } from 'gpt/materials/surface/FogVolumeMaterial.js';
-import { createNoise3D } from 'simplex-noise';
+import { createNoise3D, createNoise4D } from 'simplex-noise';
 import { D2R, mul } from './lib/util.js';
 import { S, clampS } from './state.js';
 import { pcam, ctlC, scene, sky } from './view.js';
@@ -71,7 +72,58 @@ export const FOGH = rUni(0),
  BGF = rUni(1),
  BGD = rUni(1),
  BGS = rUni(0); /* Live: the haze veil never darkens the sky (the tracer's in-scatter is lit by the same env, so fog only adds light to the sky) */ /* likewise the haze density scale (Live: the tracer's thinner slab) */ /* scale of the sky haze colour: 1 in the editor, Live dims it by the fog layer's diffuse transmission (live/froxel.js ambT) */
-const skyC = tTex(sky, equirectUV(tDir)).mul(BGI);
+// clouds over the edit / Live sky (S.clouds; the env and the tracer keep the cloudless sky, so ground light and exposure hold): a baked tiling fBm on a
+// plane above the camera, its coordinates squeezed along the wind (streak) and smeared by 5 taps for the long-exposure look; cover thresholds it, dark shades the cloud base.
+// After three.js SkyMesh (MIT, examples/jsm/objects/SkyMesh.js: clouds from a baked tiling noise texture on a sky plane), reimplemented for this sky.
+const CLU = { cover: rUni(0), dark: rUni(0), streak: rUni(0), dir: rUni(new THREE.Vector2(1, 0)) },
+ /* full size and repeat wrap from the start (a 1x1 placeholder kept a clamped sampler); the data is filled on first use */
+ clTex = Object.assign(new THREE.DataTexture(new Uint8Array(256 * 256 * 4), 256, 256), { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true }),
+ clMake = () => {
+  /* 256² periodic fBm: 4D simplex on a torus, so the texture tiles; 5 octaves, built once on first use (~0.2 s) */
+  const N = 256,
+   n4 = createNoise4D(mul(911)),
+   d = clTex.image.data;
+  for (let y = 0; y < N; y++)
+   for (let x = 0; x < N; x++) {
+    const a = (x / N) * 6.2832,
+     b = (y / N) * 6.2832;
+    let v = 0,
+     A = 0.5;
+    for (let o = 0, f = 1; o < 5; o++, f *= 2, A *= 0.5) v += A * n4(Math.cos(a) * f, Math.sin(a) * f, Math.cos(b) * f, Math.sin(b) * f);
+    d.fill(Math.max(0, Math.min(255, (v * 0.6 + 0.5) * 255)), (y * N + x) * 4, (y * N + x) * 4 + 4);
+   }
+  clTex.needsUpdate = true;
+  clTex.made = true;
+ },
+ clouds = (() => {
+  const y = tDir.y,
+   h = y.max(0.03).add(0.1),
+   px = tDir.x.div(h),
+   pz = tDir.z.div(h),
+   u = px.mul(CLU.dir.x).add(pz.mul(CLU.dir.y)),
+   v = pz.mul(CLU.dir.x).sub(px.mul(CLU.dir.y)),
+   q = tV2(u.mul(tF(1).sub(CLU.streak.mul(0.92))), v).mul(0.06);
+  let n = tF(0);
+  for (let k = 0; k < 5; k++) {
+   const o = tV2(CLU.streak.mul((k - 2) * 0.05), 0);
+   n = n.add(tTex(clTex, q.add(o)).r.mul(0.65).add(tTex(clTex, q.mul(2.3).add(o.mul(2.3)).add(0.37)).r.mul(0.35)));
+  }
+  n = n.div(5);
+  const fade = tSmooth(0, 0.18, y),
+   c = tSmooth(tF(1).sub(CLU.cover).sub(0.12), tF(1.2).sub(CLU.cover), n).mul(fade);
+  return tF(1).sub(c.mul(CLU.dark)).add(tF(1).sub(c).mul(CLU.cover).mul(fade).mul(0.08));
+ })();
+export function applyClouds() {
+ clampS('clouds');
+ const c = S.clouds;
+ if (c.cover > 0 && !clTex.made) clMake();
+ CLU.cover.value = c.cover;
+ CLU.dark.value = c.dark;
+ CLU.streak.value = c.streak;
+ CLU.dir.value.set(Math.cos(c.dir * D2R), Math.sin(c.dir * D2R));
+ dirty('env');
+}
+const skyC = tTex(sky, equirectUV(tDir)).mul(BGI).mul(clouds);
 scene.backgroundNode = mix(
  skyC,
  mix(FOGC.mul(BGF), FOGC.mul(BGF).max(skyC), BGS),

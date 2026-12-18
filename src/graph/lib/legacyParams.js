@@ -12,7 +12,7 @@ export const raw = def => ({ param: true, type: 'Any', widget: 'none', default: 
 export const RANGE = {
  terrain: { hills: [0, 12, 0.1], drifts: [0, 1.5, 0.05], tex: [0.3, 1.3, 0.05], scale: [0.004, 0.02, 0.001], seed: [1, 99, 1], streamN: [1, 4, 1], riverW: [4, 14, 0.5], shapeH: [0, 80, 1], shapeR: [30, 400, 5], shapeX: [-450, 450, 5], shapeZ: [-450, 450, 5], shapeA: [0, 3.1416, 0.01], lakeX: [-150, 150, 1], lakeZ: [-200, 50, 1], lakeR: [8, 120, 1], mirror: [0.3, 1, 0.01], ripples: [0, 0.8, 0.01], ice: [0, 1, 0.01], reeds: [0, 400, 1] },
  sky: { exponent: [0.6, 3, 0.1], intensity: [0.4, 2, 0.01], sunElev: [-4, 40, 0.5], sunAzim: [0, 360, 1], sunIntensity: [0, 2, 0.01] },
- fog: { density: [0.002, 0.06, 0.001], falloff: [0, 1, 0.01], glow: [0.6, 2.2, 0.01], height: [10, 150, 1], aniso: [0.2, 0.85, 0.01], pockets: [0, 12, 1] },
+ fog: { density: [0.002, 0.15, 0.001], falloff: [0, 1, 0.01], glow: [0.6, 2.2, 0.01], height: [10, 150, 1], aniso: [0.2, 0.85, 0.01], pockets: [0, 12, 1] },
  snowfall: { count: [500, 15000, 100], size: [0.003, 0.015, 0.001], area: [10, 100, 1], streak: [0, 0.6, 0.01], wind: [-45, 45, 1] }
 };
 

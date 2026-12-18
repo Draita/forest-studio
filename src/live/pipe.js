@@ -18,7 +18,8 @@ import { S } from '../state.js';
 /* tuning handles (console: (await import('/src/live/pipe.js')).LQT.giMax.value = ...). volAdd only acts in the volFog fallback (q.froxel false). Lamp glare (art 'Lamp glare' > 0): glowK / glowR = extra bloom strength / radius per unit glare, starK / starL = star ray strength / length (frame heights) */
 export const LQE = { env: 0 }; /* env light scale while the probe GI runs: 0, the probes carry the sky light (sky radiance on misses); the specular sky reflection comes back in the SSR blend, weighted by the probe sky visibility */
 /* per-pixel temporal noise threshold: alphaTestNode of the cards in Live, so TRAA resolves soft edges like the tracer's stochastic alpha (three r187 has no alphaHash on node materials) */
-const LQN = fract(float(52.9829189).mul(fract(screenCoordinate.x.mul(0.06711056).add(screenCoordinate.y.mul(0.00583715)))).add(float(frameId.mod(4096)).mul(0.6180339887)));
+/* white per-pixel hash + golden-ratio step per frame: interleaved-gradient noise here left its diagonal grid on far twig cards as a halftone hatch that the frame average never removed */
+const LQN = fract(hash(screenCoordinate.x.add(screenCoordinate.y.mul(4099))).add(float(frameId.mod(4096)).mul(0.6180339887)));
 /* the tracer reads the needle alpha unfiltered (nearly 0 or 1), the raster reads a mip chain whose edge pixels are fractions: a threshold spread over 0..1 turns those fractions into a thin see-through crown. The threshold dithers around the 0.5 cut by +-band/2 instead (band 1 = the full 0..1 spread) */
 export const LQB = uniform(0.25);
 export const LQD = { near: uniform(15), far: uniform(60), c: uniform(0.25) }; /* c: the far threshold's centre. Mips average the needles' soft alpha down below the tracer's full-res coverage, so 0.25 matched Render's crown coverage on sunny Hill Line (0.5 gave half) */ /* card distance (m) over which the threshold spread widens from LQB to the full 0-1 */
@@ -156,7 +157,8 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const tK = uniform(1).onRenderUpdate(() => (tK.value = S.fog.on ? FXT.tf : FXT.air)); /* fog off (clear air, fog.js AIR): past the grid the height-limited law left ridges above the thin air layer dark at the horizon, where the tracer fades them out; FXT.air x on the tail only matches it (calibrated on Forest Path; nearer hills inside the grid keep the grid's fog) */
   const te = exp(len.sub(FAR).max(0).negate().mul(FDl).mul(od).mul(tK)); /* the grid ends at FAR: past it the old law carries on, so far hills melt into the haze as in the editor */
   const skF = uniform(1).onRenderUpdate(() => (skF.value = FXT.sky)); /* sky pixels go through the froxel fog too: the tracer's view rays cross the fog layer on the way to the sky, so the sky above the haze dims toward the fog's own light (FXT.sky 0 = the old unfogged sky) */
-  c = mix(mix(fogged, FC, float(1).sub(te).mul(sky.oneMinus())), c, sky.mul(skF.oneMinus()));
+  /* past the grid, fade to the grid's own fog radiance on this ray, not FC: FC came out brighter than the froxel fog around it, so snowy far hills (.5-2.5 km) showed as white bars on the horizon */
+  c = mix(mix(fogged, fx.farFog(FC), float(1).sub(te).mul(sky.oneMinus())), c, sky.mul(skF.oneMinus()));
  } else if (q.vol) {
   vf = volFog({ scene, camera: cam, sun, depthNode: depth.sample(screenUV) });
   c = mix(FC, c, T).add(vf.node.rgb.mul(LQT.volAdd)); /* fallback: Live's own haze law and colour (main.js lqFog drops the editor haze) plus the sun shafts */

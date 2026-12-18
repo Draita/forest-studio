@@ -69,3 +69,6 @@ Pose library (tools/people/poses.py): the everyday poses are authored there; the
 - **Town layout** (`src/graph/nodes/city/*`): ideas only, no code copied. Voronoi wards, wall and gates after TownGeneratorOS (watabou, https://github.com/watabou/TownGeneratorOS); priority-queue road growth after t-mw/citygen (MIT); tensor-field streets after Chen et al., "Interactive Procedural Street Modeling" (SIGGRAPH 2008) and ProbableTrain/MapGenerator.
 
 - **Lamp glare** (`src/live/pipe.js` lampStar, art setting "Lamp glare"): ideas only, no code copied. Star / streak filter after Kawase, "Frame Buffer Postprocessing Effects in DOUBLE-S.T.E.A.L (Wreckless)" (GDC 2003), done as one quarter-resolution gather pass over three's BloomNode blur mips (MIT, three.js authors).
+
+- clouds over the visible sky (src/fog.js applyClouds): a baked tiling noise texture on a sky plane, after three.js SkyMesh (MIT, https://github.com/mrdoob/three.js, examples/jsm/objects/SkyMesh.js), reimplemented
+- rock spire prop (src/gen/props.js spire): stacked fractured blocks after infinigen's warped_rocks pillars (BSD-3-Clause, https://github.com/princeton-vl/infinigen), ideas only

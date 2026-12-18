@@ -765,6 +765,13 @@ export function lkH(x, z, h) {
  return d === undefined ? h : h + d;
 }
 setLakeH(lkH);
+// water surface height at (x, z): a painted lake's level, else the round lake's (-0.8, where buildShore puts its edge), else -Infinity (dry land)
+export function waterY(x, z) {
+ const v = LK?.LV && bil(LK.LV, x, z);
+ if (v === v && v !== undefined) return v;
+ const T = S.terrain;
+ return T.lake && Math.hypot(x - T.lakeX, z - T.lakeZ) < T.lakeR * 1.3 && Ht(x, z) < -0.8 ? -0.8 : -Infinity;
+}
 // masks -> lakes (components, level, size), per-vertex height change D, water level LV, wet vertices (where ice may form)
 function lkPrep() {
  const T = S.terrain;

@@ -25,7 +25,7 @@ import {
  setTool
 } from './main.js';
 import { applyArt } from './film.js';
-import { fogVis2m, AIR, applyFog, buildSnow } from './fog.js';
+import { fogVis2m, AIR, applyFog, buildSnow, applyClouds } from './fog.js';
 import { pcam, ctlC, objs } from './view.js';
 import { S, clampS } from './state.js';
 import { createGraph } from './graph/core/graph.js';
@@ -175,6 +175,7 @@ function restore(st) {
   sky: applySky,
   sun: applySun,
   fog: applyFog,
+  clouds: applyClouds,
   render: applyRender,
   art: applyArt,
   snowfall: buildSnow,

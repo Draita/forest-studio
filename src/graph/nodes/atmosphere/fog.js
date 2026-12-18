@@ -15,7 +15,7 @@ export default defineNode({
  inputs: {
   pockets: T.Volume,
   on: bool(true),
-  density: num(0.013, { min: 0.002, max: 0.06, step: 0.0005 }),
+  density: num(0.013, { min: 0.002, max: 0.15, step: 0.0005 }),
   color: color('#e3e8ee'),
   glow: num(1.7, { min: 0.6, max: 2.2, step: 0.01 }),
   height: num(70, { min: 10, max: 150, step: 1 }),

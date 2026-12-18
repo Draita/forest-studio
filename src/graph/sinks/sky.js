@@ -108,6 +108,7 @@ export function apply(outputs, ctx, part = 'both') {
  skyGen(env, ctx);
  if (part !== 'sun') ctx.scene.environmentIntensity = ctx.scene.backgroundIntensity = ctx.BGI.value = env.sky.intensity;
  ctx.tintFog();
+ ctx.clouds?.();
  if (part !== 'sky') ctx.dirty('lights');
  ctx.dirty('env');
 }
