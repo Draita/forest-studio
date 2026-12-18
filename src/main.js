@@ -4341,7 +4341,7 @@ function placeCam(cam) {
  ctlE.target.copy(ctlC.target);
 }
 let pendScene = null; /* the last loaded scene, until the macro world publishes (the world is built 600 ms later) */
-let applied = false; /* no scene built yet (boot, home open): the loop draws nothing */
+let applied = false; /* no scene picked yet (boot, home open): the loop draws nothing and nothing is planted */
 function applyState(st, keepHist) {
  /* keepHist: stay one undoable step instead of starting a new history */
  applied = true;
@@ -7153,7 +7153,10 @@ export const presetThumbs = async (onThumb, fresh = {}) => {
  }
 };
 
-// the engine starts out with nothing built (no empty field: its terrain, life and first render were ~10 s of main-thread work behind home); the home screen (src/home.js) picks the scene
+// the engine starts out with an empty field; the home screen (src/home.js) picks the scene. It is built (the first scene came out different ~1 in 3 times without it: fog over the far hills),
+// but not drawn or planted: its first render and life were ~6.6 s of main-thread work behind home
+applyState({ s: {}, cam: SCENES['Return Home'].cam, objs: [] });
+applied = false;
 
 // hand the engine to the home screen
 provide({ createScene, openState, openSave, flush, hasScene, presetThumbs, hooks });
