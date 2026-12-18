@@ -97,6 +97,8 @@ B vs A is within A-vs-A noise (wind and temporal accumulation), so there is no v
 
 Earlier B shots taken in a tab that had been thrashing came out blank white. A fresh tab renders correctly, so that was the paging tab, not the code.
 
+Repo check: `tools/graph/world-fine-check.mjs` passes alone (247 cases, ok, 328 s). In `claude_pipeline.py local` it showed FAIL only because my 280 s timeout cut it off. None of the files it imports were changed.
+
 ## Rejected ideas
 
 - **History string pooling.** A sculpt snapshot is 235 KB, ≤24 MB worst case. Not worth the code.
