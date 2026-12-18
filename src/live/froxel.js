@@ -12,7 +12,7 @@
 // Per frame before rp.render(): fx.update(cam). In the chain: c = fx.apply(c) (pass the raw depth sample as depthNode at creation or as 2nd arg).
 import * as THREE from 'three/webgpu';
 import { Fn, If, uniformArray, float, vec2, vec3, vec4, ivec2, uvec3, uniform, instanceIndex, textureStore, texture, texture3D, texture3DLevel, hash, exp, log, max, mix, dot, normalize, pow, Loop, select, screenUV, perspectiveDepthToViewZ, renderGroup } from 'three/tsl';
-import { FB0, FTOP, FKK, FOGD, FOGC, fogVols } from '../fog.js';
+import { FB0, FTOP, FKK, FOGD, FOGC, FARK, fogVols } from '../fog.js';
 import { S } from '../state.js';
 
 /* diffuse sky light that reaches a point under a fog layer of vertical optical depth tau: two-stream transmission of a conservative scatterer, 1 / (1 + 3/4 (1 - g) tau) (Eddington; Hillaire's multi-scatter fog sees the same fall-off). FXT.k scales the exponent (console handle) */
@@ -23,7 +23,7 @@ export const FXT = { k: 1, kc: 1, d: 1, a: 0.75, s: 1, sky: 1, L: 1, air: 3, ac:
 /* the sky ambient's share: a under fog (an overcast layer: snow below, the horizon darker than the zenith), ac in clear air (fog off: a clear sky brightens toward the horizon, so the haze along low rays takes more of it) */
 export const fxA = () => (S.fog.on ? FXT.a : FXT.ac);
 /* the tracer's fog slab is thinner than the editor haze when valley pockets are on (fog.js applyFog: slab 0.5 vs editor 0.65 of the full density; the pockets add the rest locally), so Live scales the editor's extinction by the same ratio */
-export const fogDk = () => ((S.fog.on && S.fog.pockets ? 0.5 / 0.65 : 1) * FXT.d);
+export const fogDk = () => (FARK.value && !S.fog.on ? 0 : (S.fog.on && S.fog.pockets ? 0.5 / 0.65 : 1) * FXT.d);
 export const tauAbove = (y, d, k, b0, top) => (d * (Math.exp(-k * (Math.min(Math.max(y, b0), top) - b0)) - Math.exp(-k * (top - b0)))) / Math.max(k, 1e-4);
 export const ambT = (y, k = FXT.k) => 1 / (1 + 0.75 * (1 - S.fog.aniso) * k * tauAbove(y, FOGD.value * fogDk(), FKK.value, FB0.value, FTOP.value));
 

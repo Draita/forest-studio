@@ -12,7 +12,7 @@ import { contactShadow, fogBlur } from './contact.js';
 import { screenProbes } from './screenprobes.js';
 import { camFx } from './camfx.js';
 import { multiBounceAO, SpecularAO_Lagarde } from './filament.js';
-import { FB0, FTOP, FKK, FOGD, FOGC, FOGH, FOGK, FOGCAP, BGF, BGD, BGS } from '../fog.js';
+import { FB0, FTOP, FKK, FOGD, FOGC, FOGH, FOGK, FOGCAP, FARK, BGF, BGD, BGS } from '../fog.js';
 import { S } from '../state.js';
 
 /* tuning handles (console: (await import('/src/live/pipe.js')).LQT.giMax.value = ...). volAdd only acts in the volFog fallback (q.froxel false). Lamp glare (art 'Lamp glare' > 0): glowK / glowR = extra bloom strength / radius per unit glare, starK / starL = star ray strength / length (frame heights) */
@@ -154,7 +154,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   fx = froxelFog({ renderer, cam, sun, depthNode: dp, ambient: new THREE.Color(4 * Math.PI, 4 * Math.PI, 4 * Math.PI) });
   const fa = mix(FC, c, T);
   const fogged = mix(fa, fx.apply(vec4(c, 1), dp, vec4(fa, 1)).rgb, LQT.fxK); /* c * T + in-scatter at the pixel's depth (sun shafts, ambient), T = the editor law; fxK 0 = the editor's plain haze (A/B handle) */
-  const tK = uniform(1).onRenderUpdate(() => (tK.value = S.fog.on ? FXT.tf : FXT.air)); /* fog off (clear air, fog.js AIR): past the grid the height-limited law left ridges above the thin air layer dark at the horizon, where the tracer fades them out; FXT.air x on the tail only matches it (calibrated on Forest Path; nearer hills inside the grid keep the grid's fog) */
+  const tK = uniform(1).onRenderUpdate(() => (tK.value = S.fog.on ? FXT.tf : FARK.value ? 1 : FXT.air)); /* fog off (clear air, fog.js AIR): past the grid the height-limited law left ridges above the thin air layer dark at the horizon, where the tracer fades them out; FXT.air x on the tail only matches it (calibrated on Forest Path; nearer hills inside the grid keep the grid's fog) */
   const te = exp(len.sub(FAR).max(0).negate().mul(FDl).mul(od).mul(tK)); /* the grid ends at FAR: past it the old law carries on, so far hills melt into the haze as in the editor */
   const skF = uniform(1).onRenderUpdate(() => (skF.value = FXT.sky)); /* sky pixels go through the froxel fog too: the tracer's view rays cross the fog layer on the way to the sky, so the sky above the haze dims toward the fog's own light (FXT.sky 0 = the old unfogged sky) */
   /* past the grid, fade to the grid's own fog radiance on this ray, not FC: FC came out brighter than the froxel fog around it, so snowy far hills (.5-2.5 km) showed as white bars on the horizon */
