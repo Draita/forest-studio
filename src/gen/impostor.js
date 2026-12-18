@@ -49,6 +49,10 @@ let win = 0,
  wait = false;
 export const impWait = () => wait && !(wait = false); // some impostor still to bake: true once, then the caller re-runs its LOD pass
 const CACHE = new Map(); // one bake per geometry + material set, shared by every layer that grew the same shape
+/* the bake scenes: three keeps a render object per bake mesh in a strong Set until its geometry or material is disposed, which kept the shape's arrays alive (3904 of them, 116 MB, after 5 scene switches).
+   Released once per scene replace (main.js applyState), not after each bake: that would drop the bake pipelines and recompile them for every shape */
+const BAKED = [];
+export const impRelease = () => BAKED.splice(0).forEach(sc => sc.traverse(m => m.isMesh && m.dispatchEvent({ type: 'dispose' })));
 export function impostor(parts) {
  const key = parts.map(([g, m]) => g.id + ':' + m.id).join();
  if (CACHE.has(key)) return CACHE.get(key);
@@ -97,6 +101,7 @@ export function impostor(parts) {
    R.setRenderTarget(tmp);
    R.clear();
    R.render(sc, cam);
+   BAKED.push(sc);
    R.initRenderTarget(rts[w]);
    R.copyTextureToTexture(tmp.texture, rts[w].texture); // level 0: the copy rebuilds the mips
    tmp.dispose();

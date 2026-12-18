@@ -57,7 +57,7 @@ import { createNoise2D } from 'simplex-noise';
 import { D2R, mul, sstep } from './lib/util.js';
 import { AS } from './lib/tex.js';
 import { LODK, lodV, lodGeo, cardLOD, woodLOD, blurMat } from './gen/lod.js';
-import { impostor, impGeo, impWait } from './gen/impostor.js';
+import { impostor, impGeo, impWait, impRelease } from './gen/impostor.js';
 import { macroForest, freezeWindowTrees } from './macro/forest.js';
 import { PROPS, propC, propMake } from './gen/props.js';
 import { scatterInto } from './gen/scatterInto.js';
@@ -109,7 +109,7 @@ import { shapeMode } from './ui/shapeEdit.js';
 import { kindOf, growGroup, editTree, growLimbs, growNode, swapPart, groupParts, SLOTS, SPECIES_LIST as GROUPS_LIST } from './graph/lib/treeGroups.js';
 import { isConifer, isBroadleaf, SPECIES as TREE_SP, speciesOf } from './graph/lib/species.js';
 import { registry as nodeReg } from './graph/core/registry.js';
-import { groupVariant, groupShape, treeWorkers, treesAsync, treeNeed, treesWaiting } from './graph/sinks/groupGeo.js';
+import { groupVariant, groupShape, treeWorkers, treesAsync, treeNeed, treesWaiting, shapesFrom, shapesPrune } from './graph/sinks/groupGeo.js';
 import { MF } from './macro/field.js';
 import { worldChanged, macro, onMacro } from './macro/world.js';
 import { updateChunks, macroTrace } from './macro/chunks.js';
@@ -1945,7 +1945,9 @@ const builders = {
  }
 };
 // people / model meshes share cached geometry and materials (PMESH, MODELS): only their own snow patches, placeholders and a People group's trees (userData.sub, freed like a Trees layer) are disposed
-const clear = (o, kind = o.userData.kind) =>
+/* every mesh leaving: the 'dispose' event frees three's render object for it, which otherwise stays in RenderObjects._renderObjects (a strong Set) and keeps the mesh, its geometry and arrays alive while the geometry and material are shared caches (~600 MB after 5 scene switches) */
+const clear = (o, kind = o.userData.kind) => (
+ o.traverse(m => m !== o && m.isMesh && m.dispatchEvent({ type: 'dispose' })),
  kind === 'town' ? clearTown(o) : (o.userData.tdG && disposeTree(o), o.children.slice().forEach(c => {
   o.remove(c);
   if (c.userData.sub) return clear(c, 'trees');
@@ -1959,13 +1961,14 @@ const clear = (o, kind = o.userData.kind) =>
    c.material.dispose();
   }
   if (kind !== 'trees' || c.userData.well) c.geometry.dispose(); /* forest-studio: a layer's well/litter geometry is its own (the old code leaked it on delete) */
- }));
+ })));
 // tree / prop geometry caches, bounded: past the high-water mark the oldest entries no mesh in the scene uses are dropped and their geometry (and LOD twins) freed
 let trimT = 0,
  trimHi = 0;
-function trimCaches() {
+/* shapes (a scene replace: groupGeo.js shapesPrune): also keep only the cache entries the new scene uses */
+function trimCaches(shapes) {
  const n = treeCache.size + propC.size;
- if (n <= Math.max(400, trimHi)) return;
+ if (!shapes && n <= Math.max(400, trimHi)) return;
  const used = new Set(),
   geos = v => Object.values(v.g ?? v).filter(g => g?.isBufferGeometry),
   drop = [];
@@ -1974,8 +1977,8 @@ function trimCaches() {
   if (c.userData.lod) used.add(c.userData.lod.geo);
  });
  for (const [C, cap] of [
-  [treeCache, 320],
-  [propC, 80]
+  [treeCache, shapes ? 0 : 320],
+  [propC, shapes ? 0 : 80]
  ])
   for (const [k, v] of C) {
    if (C.size <= cap) break;
@@ -1983,6 +1986,7 @@ function trimCaches() {
    C.delete(k);
    drop.push(v);
   }
+ drop.push(...(shapes ?? []));
  for (const C of [treeCache, propC]) for (const v of C.values()) geos(v).forEach(g => used.add(g));
  for (const v of drop) {
   for (const g of geos(v)) {
@@ -4416,6 +4420,7 @@ function applyState(st, keepHist) {
   $('out').scrollTop = 0;
  }
  objs.children.slice().forEach(del);
+ const sg = shapesFrom();
  NTH = st?.objs?.reduce?.((n, o) => n + (o?.[0] === 'trees' ? (o[1]?.pts?.length ?? o[1]?.count ?? 0) : 0), 0) ?? 0; /* the whole scene's tree count, known before its layers are built */
  const d = DEF();
  if (!st || typeof st !== 'object') st = {};
@@ -4443,6 +4448,7 @@ function applyState(st, keepHist) {
  const birds = () => objs.children.filter(o => o.userData.kind === 'birds').forEach(build);
  birds(); /* perched birds read the trees layers, which may come later in the list, and grow in the workers: again once they are in */
  TB.size && treesDone().then(birds);
+ treesDone().then(() => (trimCaches(shapesPrune(sg)), impRelease())); /* the last scene's tree shapes, cached geometry, BVHs and impostor bake meshes go */
  placeCam(st.cam);
  world.sky('both');
  world.atmosphere('fog');

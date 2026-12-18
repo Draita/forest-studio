@@ -65,11 +65,20 @@ export function groupShape(p, seed, hh, bc, host) {
 let TW = null;
 const ready = new Map(), wait = new Map(), bad = new Set();
 const keyOf = (p, seed, hh) => JSON.stringify([{ ...p, pts: undefined }, seed, hh]);
+/* shapeGen: the scene a shape was last taken by. A scene replace (main.js applyState) drops the shapes the new scene did not take: ~13 MB each, and the last 160 held 2 GB after a few scene switches */
+let shapeGen = 0;
 const took = k => {
  const g = ready.get(k);
- if (g) ready.delete(k), ready.set(k, g);
+ if (g) ready.delete(k), ready.set(k, g), (g.gen = shapeGen);
  return g;
 };
+export const shapesFrom = () => ++shapeGen;
+/* the dropped shapes' shaded variants ({ b, l, s, co } geometries): main.js frees those no mesh still uses */
+export function shapesPrune(gen) {
+ const out = [];
+ for (const [k, g] of ready) if (!(g.gen >= gen)) ready.delete(k), shaped.get(g)?.forEach(v => v && out.push(v));
+ return out;
+}
 export function treeWorkers(spawn, n) {
  const q = new Map(), ws = [...Array(n)].map(spawn);
  TW = { ws, q, id: 0 };

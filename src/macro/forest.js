@@ -17,14 +17,15 @@ const worldOf = () => ({ ...macro.world, windDir: ((AS.wind?.dir ?? 0) * Math.PI
 // the GUI's "Generate world": objs in, objs out (unedited frozen layers replaced, everything else kept). The app applies the list.
 export const freezeWindowTrees = (objs = [], cap = 6000) => freeze(worldOf(), macro.S, objs, cap);
 
-const bufs = [...Array(NS)].map(() => new Float32Array(CAP * 4)),
+const bufs = [], /* shape s's instance buffer, 768 KB, made on first use: the 17 of them (13 MB) were allocated at boot, also when the 10 km world is never turned on */
+ buf = s => (bufs[s] ??= new Float32Array(CAP * 4)),
  shapes = [], // shape s's mesh, made when its first instances arrive
  dirty = new Set(),
  lru = new LRU(512),
  ST = { gen: 0, scene: null, R: null, workers: [], inflight: new Map(), q: [], qAt: -1e9, done: [], ms: 0, last: { x: 1e9, z: 1e9 }, snags: 0 };
 const sm = new Streamer(CAP, {
- write: (s, o, a) => (bufs[s].set(a, o * 4), dirty.add(s)),
- clear: (s, o, n) => (bufs[s].fill(0, o * 4, (o + n) * 4), dirty.add(s))
+ write: (s, o, a) => (buf(s).set(a, o * 4), dirty.add(s)),
+ clear: (s, o, n) => (buf(s).fill(0, o * 4, (o + n) * 4), dirty.add(s))
 });
 
 // ---- far trees: one camera-facing quad per instance, the silhouette is drawn in the fragment shader (no bakes, no grown shapes).
@@ -99,7 +100,7 @@ function makeMesh(s) {
  mat.positionNode = inst.xyz.add(right.mul(positionLocal.x.mul(asp).mul(0.6).add(lean).mul(k))).add(away.mul(y.mul(tilt.sin()).mul(k))).add(vec3(0, y.mul(tilt.cos()).mul(k), 0));
  mat.name = 'macroTrees';
  const g = new THREE.InstancedBufferGeometry(),
-  a = new THREE.InstancedBufferAttribute(bufs[s], 4).setUsage(THREE.DynamicDrawUsage);
+  a = new THREE.InstancedBufferAttribute(buf(s), 4).setUsage(THREE.DynamicDrawUsage);
  for (const n of ['position', 'uv', 'normal']) g.setAttribute(n, quad.attributes[n]);
  g.setIndex(quad.index);
  g.setAttribute('inst', a);

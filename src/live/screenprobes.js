@@ -34,6 +34,7 @@ const mkTex = (w, h, type) => {
   const t = new THREE.StorageTexture(w, h);
   t.type = type;
   t.minFilter = t.magFilter = THREE.NearestFilter;
+  t.generateMipmaps = false; /* read with load() at level 0 only: three gave every StorageTexture a full mip chain (+33% VRAM) */
   return t;
 };
 const ld = (t, x, y) => texture(t).load(ivec2(x, y));
