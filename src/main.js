@@ -432,7 +432,12 @@ await loadBarkTextures();
 // ---------- distance LOD ----------
 // geometry simplified with meshoptimizer (cached per geometry+ratio); each instanced geometry gets 3 InstancedMeshes (full/30%/8%) and applyLOD rebuckets its instance matrices by camera distance
 await MeshoptSimplifier.ready;
-export const LQLOD = { k: 2 }; /* Live LOD distance scale (console: fs.LQLOD) */
+/* slow-device switch: a device setting in localStorage, never in the scene (S) or Render. Sets existing knobs only: Live passes off (lqQ), pixel ratio, LOD distance, idle / hidden / frame cap */
+const LOW = { on: localStorage.getItem('fs.low') === '1', q: { gi: false, ssgi: false, ssr: false, planar: false, froxel: false, vol: true, contact: false, fogblur: false, dof: false, bloom: false, sharpen: false, sparkle: false }, res: 0.5, dpr: 1, lod: 1, fps: 30, shadow: 1024 },
+ lqQ = () => (LOW.on ? { ...S.render.lq, ...LOW.q } : S.render.lq),
+ dprC = () => (LOW.on ? Math.min(devicePixelRatio, LOW.dpr) : devicePixelRatio);
+export const LQLOD = { k: LOW.on ? LOW.lod : 2 }; /* Live LOD distance scale (console: fs.LQLOD) */
+sun.shadow.mapSize.setScalar(LOW.on ? LOW.shadow : 4096); /* view.js sets 4096 */
 let noImp = false; // the tracer build: impostors use fwidth (illegal in compute) and the trace keeps full geometry anyway
 function lodRec(L, cp) {
  // R: the trace keeps full geometry, but twig cards past ~40 m (L.tb) go on a prefiltered-alpha twin (blurMat). V: raster (editor and Live) draws whole trees as baked impostors (level 3, gen/impostor.js) where level 2 began
@@ -2415,7 +2420,7 @@ export function layout() {
   renderer.setDrawingBufferSize(outW, outH, 1);
   Object.assign(renderer.domElement.style, { width: w + 'px', height: h + 'px' });
  } else {
-  renderer.setPixelRatio(devicePixelRatio * S.render.res);
+  renderer.setPixelRatio(dprC() * S.render.res);
   renderer.setSize(w, h);
  }
  const { C, D } = cells(E, w, h);
@@ -2641,7 +2646,7 @@ const lqSheen = new Map(),
  lqMats = () => {
   snowMat.roughnessNode = null;
   snowMat.emissiveNode = sssN;
-  if (lqWas && S.render.lq.sparkle) applySnowSparkle(snowMat, { sunDir: sunU, strength: 1.2 });
+  if (lqWas && lqQ().sparkle) applySnowSparkle(snowMat, { sunDir: sunU, strength: 1.2 });
   snowMat.needsUpdate = true;
   /* branch snow (TSNOW) is a clone made at tree build: it follows snowMat's Live nodes like the terrain, else the clumps on the crowns missed the sparkle and read dimmer than the ground */
   if (TSNOW) {
@@ -2672,7 +2677,7 @@ const lqSheen = new Map(),
    lqSheen.forEach(([s, r], m) => ((m.sheen = s), (m.sheenRoughness = r)));
    lqSheen.clear();
   }
-  planarSet(lqWas && S.render.lq.planar, waterMat);
+  planarSet(lqWas && lqQ().planar, waterMat);
   scene.traverse(
    o =>
     o.isMesh &&
@@ -2684,7 +2689,7 @@ const lqSheen = new Map(),
   );
  };
 /* Live GI needs the tracer's BVH: keep a path-tracer scene built in edit mode. cardMats(true) swaps the water / card materials for the tracer's during setScene, back afterwards */
-const lqOn = () => lqWas && S.render.lq.gi !== false;
+const lqOn = () => lqWas && lqQ().gi !== false;
 /* the DDGI kernel binds 41 sampled textures and 9 storage buffers next to the tracer's own: below that the pipeline fails to build, so GI goes off with a toast instead */
 const lqLimitsOk = () => {
  const L = renderer.backend?.device?.limits;
@@ -2728,7 +2733,7 @@ const lqGi = () => (giObj ??= ddgi({ renderer, scene, sun, sky: LQSKY, ground: H
   })),
  fogOn = scene.fogNode,
  lqFog = () => {
-  const q = { ...S.render.lq, ...QK.q },
+  const q = { ...lqQ(), ...QK.q },
    w = lqWas && (q.froxel !== false || q.vol) ? null : fogOn; /* the pipe fogs the frame itself (froxel, or the volume fallback with Live's haze law) */
   if (scene.fogNode === w) return;
   scene.fogNode = w;
@@ -2740,7 +2745,7 @@ function lqSync() {
  if (on === lqWas) return;
  lqWas = on;
  lqFog();
- if (on && S.render.lq.gi !== false) {
+ if (on && lqQ().gi !== false) {
   ensurePT();
   sched.request('tracer', () => lqScene().catch(lqErr), 'rebuild', 100);
  }
@@ -4313,6 +4318,7 @@ export const dup = o => {
  for (const [k, n] of [['ssgi', 'Bounce light + soft shadows (GI, AO)'], ['ssr', 'Reflections (water, ice)'], ['planar', 'Planar water reflections'],['vol', 'Volumetric fog + sun shafts'], ['bloom', 'Bloom'], ['sparkle', 'Snow sparkle'], ['gi', 'Bounce light probes (GI)'], ['froxel', 'Fast fog (froxel)'], ['dof', 'Depth of field + motion blur'], ['sharpen', 'Sharpen'], ['contact', 'Contact shadows'], ['fogblur', 'Soft fog scatter']])
   lg.add(LQG, k).name(n).onChange(() => (lqReset(), lqMats()));
  lg.add(LQG, 'scale', ...LIM.render.lq.scale, 0.25).name('Effects resolution (×)').onChange(lqReset);
+ lg.add(LOW, 'on').name('Slow device (this computer only)').onChange(lowApply);
  lg.close();
  const a = gui.addFolder('Art finish');
  a.add(S.art, 'preset', Object.keys(ART))
@@ -4600,6 +4606,8 @@ if (window.fs)
   setMode: (...a) => setMode(...a),
   setLq: on => setLq(on),
   LQLOD,
+  LOW,
+  lowApply,
   setView: v => setView(v),
   layout: () => layout(),
   quick: o => quick(o),
@@ -6867,14 +6875,26 @@ const LQP = new Map(),
   }
   return p;
  },
- lqPipeNew = (cam, mv, qk) => lqPipe({ renderer, scene, overlay, cam, sun, isCam: cam === pcam, gi: S.render.lq.gi !== false ? lqGi() : null, giReady: () => lqGiOk, sky: LQSKY, q: { gi: true, froxel: true, dof: true, sharpen: true, contact: true, fogblur: true, glare: S.art.glare > 0, ...S.render.lq, ...(mv ? { fxy: LQM.scale, ...LQM.q } : {}), scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)), ...(qk ? { traa: false, full: true, ...QK.q } : {}) } });
+ lqPipeNew = (cam, mv, qk) => lqPipe({ renderer, scene, overlay, cam, sun, isCam: cam === pcam, gi: lqQ().gi !== false ? lqGi() : null, giReady: () => lqGiOk, sky: LQSKY, q: { gi: true, froxel: true, dof: true, sharpen: true, contact: true, fogblur: true, glare: S.art.glare > 0, ...lqQ(), ...(mv ? { fxy: LQM.scale, ...LQM.q } : {}), scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)), ...(qk ? { traa: false, full: true, ...QK.q } : {}) } });
 function lqReset() {
  lqFog();
- if (lqWas && S.render.lq.gi !== false && !lqGiOk) dirty('scene');
+ if (lqWas && lqQ().gi !== false && !lqGiOk) dirty('scene');
  LQP.forEach(m => m.forEach(p => p.dispose()));
  LQP.clear();
  lqLast.clear();
  wake = performance.now();
+}
+/* the slow-device switch (LOW) changed: store it on this computer and re-apply the knobs it sets */
+function lowApply() {
+ localStorage.setItem('fs.low', LOW.on ? '1' : '0');
+ LQLOD.k = LOW.on ? LOW.lod : 2;
+ sun.shadow.mapSize.setScalar(LOW.on ? LOW.shadow : 4096);
+ shadowDirty();
+ lodKey = '';
+ layKey = '';
+ layout();
+ lqReset();
+ lqMats();
 }
 // one viewport: scene, then overlay (gizmo, helpers, marks) on top
 const AOP = new Map(),
@@ -6977,14 +6997,14 @@ function pass(cam, r, trc, lv) {
  if (Q) {
   wake = wakeSelf = performance.now(); /* TAA converges over frames: keep drawing while Live is on (until lqIdle) */
   lqN++;
-  const gOn = lqGiOk && S.render.lq.gi !== false && QK.q.gi !== false; /* QK.q: the quick render's slow-PC fallback */
+  const gOn = lqGiOk && lqQ().gi !== false && QK.q.gi !== false; /* QK.q: the quick render's slow-PC fallback */
   scene.environmentIntensity = S.sky.intensity * (gOn ? LQE.env : 1); /* the cache supplies the sky light and the bounce: the env and the hemisphere stand-in would count twice */
   bounce.visible = !gOn;
   const sub = multi() || QK.on,
    mv = !sub && !wantCap && lqMoving(cam);
   /* moving: the probes a move scrolls in are traced on every other frame (their 16 traces spread over twice the time) */
   if (gOn && !(mv && LQM.gi && ++lqGiN % 2)) giObj?.update(cam, pt);
-  const pr = devicePixelRatio * S.render.res * (mv ? LQM.scale : 1);
+  const pr = dprC() * S.render.res * (mv ? LQM.scale : 1) * (LOW.on ? LOW.res : 1);
   if (renderer.getPixelRatio() !== pr) {
    const z = renderer.getSize(new THREE.Vector2());
    renderer.setPixelRatio(pr);
@@ -7036,9 +7056,10 @@ const lqIdle = t =>
  !drag &&
  !tool &&
  PR.some(q => q.sh === 'live') &&
- (!giObj || !lqGiOk || S.render.lq.gi === false || giObj.frozen()) &&
- !objs.children.some(o => ['birds', 'flight', 'person', 'figure'].includes(o.userData.kind)) &&
- !(water.visible && water.geometry.attributes.position?.count);
+ (!giObj || !lqGiOk || lqQ().gi === false || giObj.frozen()) &&
+ (LOW.on ||
+  (!objs.children.some(o => ['birds', 'flight', 'person', 'figure'].includes(o.userData.kind)) &&
+   !(water.visible && water.geometry.attributes.position?.count))); /* slow device: birds, people and water stop when the view settles */
 ['pointermove', 'pointerdown', 'wheel', 'keydown', 'input', 'change'].forEach(e => addEventListener(e, () => (wake = performance.now()), true));
 ['pointerdown', 'pointermove', 'wheel', 'keydown'].forEach(e => addEventListener(e, ev => (ev.type !== 'pointermove' || ev.buttons) && (inT = performance.now()), true)); // hands-on input, for the Render pane pause
 ['click', 'change', 'input', 'wheel', 'keyup'].forEach(e => addEventListener(e, () => setTimeout(() => (wake = performance.now()), 30), true)); // any UI action (lens buttons, menus...) wakes the on-demand editor after its handler ran
@@ -7068,6 +7089,7 @@ function vhDraw(q) {
 }
 const loopFn = t => {
  if (QK.on) return; /* a quick render drives its own frames */
+ if (LOW.on && t - last < 1000 / LOW.fps - 2) return; /* slow device: frame cap */
  const dt = Math.min(0.1, (t - last) / 1000);
  last = t;
  fly(dt);
@@ -7089,7 +7111,7 @@ const loopFn = t => {
  if (S.wind.sway > 0) {
   windTime.value = t / 1000;
   /* only a trees layer sways: with none, an idle editor keeps its on-demand rendering */
-  if (objs.children.some(o => o.userData.kind === 'trees')) wake = t;
+  if (!LOW.on && objs.children.some(o => o.userData.kind === 'trees')) wake = t; /* slow device: sway only while something else draws */
  }
  for (const c of [ctlE, ctlT, ctlC]) if (c.enabled && c.update()) wake = t;
  if (MF.M && updateChunks(active)) wake = t;
@@ -7137,7 +7159,7 @@ renderer.setAnimationLoop(loopFn);
  const stop = () => (bg?.terminate(), (bg = null));
  document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return stop();
-  if (bg) return;
+  if (bg || (LOW.on && mode !== 'render')) return; /* slow device: a hidden tab draws nothing (Render keeps sampling) */
   bg = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),16)'], { type: 'text/javascript' })));
   bg.onmessage = () => document.hidden && loopFn(performance.now());
  });
