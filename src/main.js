@@ -111,7 +111,7 @@ import { isConifer, isBroadleaf, SPECIES as TREE_SP, speciesOf } from './graph/l
 import { registry as nodeReg } from './graph/core/registry.js';
 import { groupVariant, groupShape, treeWorkers, treesAsync, treeNeed, treesWaiting } from './graph/sinks/groupGeo.js';
 import { MF } from './macro/field.js';
-import { worldChanged, macro } from './macro/world.js';
+import { worldChanged, macro, onMacro } from './macro/world.js';
 import { updateChunks, macroTrace } from './macro/chunks.js';
 import { wireMacro, worldGui, topY, groundH, groundFar, traceFar } from './macro/wire.js';
 import { spawnTreeWorker } from './graph/lib/treeSpawn.js';
@@ -4331,6 +4331,16 @@ export const dup = o => {
 }
 
 // ---------- scene presets: SCENES lives in src/scenes.js ----------
+/* camera on the ground H (pcam/ecam heights are relative); re-run once the world publishes, since H changes then */
+function placeCam(cam) {
+ const [x, y, z, tx, ty, tz] = cam;
+ pcam.position.set(x, y + H(x, z), z);
+ ctlC.target.set(tx, ty + H(tx, tz), tz);
+ pcam.lookAt(ctlC.target);
+ ecam.position.set(x + 25, y + 18 + H(x, z), z + 30);
+ ctlE.target.copy(ctlC.target);
+}
+let pendScene = null; /* the last loaded scene, until the macro world publishes (the world is built 600 ms later) */
 function applyState(st, keepHist) {
  /* keepHist: stay one undoable step instead of starting a new history */
  endTool();
@@ -4364,12 +4374,7 @@ function applyState(st, keepHist) {
  const birds = () => objs.children.filter(o => o.userData.kind === 'birds').forEach(build);
  birds(); /* perched birds read the trees layers, which may come later in the list, and grow in the workers: again once they are in */
  TB.size && treesDone().then(birds);
- const [x, y, z, tx, ty, tz] = st.cam;
- pcam.position.set(x, y + H(x, z), z);
- ctlC.target.set(tx, ty + H(tx, tz), tz);
- pcam.lookAt(ctlC.target);
- ecam.position.set(x + 25, y + 18 + H(x, z), z + 30);
- ctlE.target.copy(ctlC.target);
+ placeCam(st.cam);
  world.sky('both');
  world.atmosphere('fog');
  applyRender();
@@ -4387,8 +4392,23 @@ function applyState(st, keepHist) {
  renderShots();
  keepHist || resetHist();
  commit();
+ pendScene = S.world.on || MF.M ? st : null;
  worldChanged();
 }
+/* world published after a scene load: objects were re-grounded by buildTerrain (wireMacro rebuild); the camera, and an aimWorld scene, follow */
+const reseatScene = () => {
+ const st = pendScene;
+ pendScene = null;
+ if (!st) return;
+ if (st.aimWorld && macro.S) {
+  st.aimWorld = false;
+  st.s = { ...st.s, world: { ...S.world, ...st.s?.world, wx: S.world.wx, wz: S.world.wz } };
+  if (aimWorld(st, macro.S.M)) return applyState(st, true);
+ }
+ placeCam(st.cam);
+ pcam.updateMatrixWorld();
+ dirty('scene');
+};
 /* "Generate world": unedited frozen tree layers out, the macro rule's window layers in (forest.js freezeWindowTrees) */
 function freezeWorld() {
  const cur = objs.children.map(o => [o.userData.kind, o.userData.p, o.position.toArray(), o.rotation.y, o.scale.x]);
@@ -6590,6 +6610,7 @@ GW = wireGraph({
 GW.synced();
 fieldPreview.attach(scene, Ht);
 wireMacro({ scene, Ht, tCol, farHills, rebuild: buildTerrain, refog: () => world.atmosphere('fog'), dirty });
+onMacro(reseatScene); /* after wireMacro's own handler: the terrain is rebuilt first */
 initGraphDraw({ scene, Ht, ground: hitGround, rayOf: e => (pick(e) ? ray.ray : null), startBrush, setBrushSize: r => (B.paint.size = r), wake: () => (wake = performance.now()) });
 initLayerView({ scene, wake: () => (wake = performance.now()), roots: { terrain: () => [terrain], water: () => [water, shore], forest: () => objs.children.filter(o => ['trees', 'scatter', 'birds'].includes(o.userData.kind)), ground: () => LIFE.children.filter(o => o.name !== 'plants'), foliage: () => LIFE.children.filter(o => o.name === 'plants') } });
 // ---------- animation timeline (anim.js, ui/Timeline.svelte): systems register fn(t) and follow the scene time ----------
