@@ -476,6 +476,7 @@ function lodRec(L, cp) {
   if (l === 2 && L.mats) im.material = R ? tb || L.mat : L.mats[2]; /* trace proxies wear the full-alpha card material (the blurred twin for twig cards) */
   im.geometry = l > 2 ? (b.length ? impGeo(im, I) : L.geo) : b.length && l && (!R || l === 2) ? (L.G[l] ??= (L.lod ?? lodGeo)(L.geo, LODK[l], L.thin)) : L.geo;
   const iv = l > 2 && b.length && im.geometry.attributes.iv;
+  if (l > 2 && !b.length) im.material = L.mats?.[2] ?? L.mat; /* an empty impostor level drops the impostor material: the tracer compiles every mesh's material, and its fwidth is illegal in compute */
   if (iv) (im.material = I.mat), (cpl = lodCp.copy(cp).applyMatrix4(lodIM.copy(L.par.matrixWorld).invert()));
   b.forEach((i, j) => {
    iv ? ((iv.array[j] = I.bill(L.M[i], cpl, lodIM)), im.setMatrixAt(j, lodIM)) : im.setMatrixAt(j, L.M[i]);

@@ -208,10 +208,12 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
   fn dg_sample( pos: vec3f, n: vec3f, view: vec3f ) -> vec3f {
    var c = 2u;
    var f = 1.0;
+   var mo = 0.0;
    for ( var i = 0u; i < 3u; i = i + 1u ) {
     let k = ${cas}( i );
     let r = pos / k.w - floor( k.xyz );
     let m = min( min( r.x, ${DX - 1}.0 - r.x ), min( min( r.y, ${DY - 1}.0 - r.y ), min( r.z, ${DZ - 1}.0 - r.z ) ) );
+    mo = m;
     if ( m >= 1.0 ) {
      c = i;
      f = smoothstep( 1.0, 3.0, m );
@@ -220,6 +222,8 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
    }
    var o = ${sc}( c, pos, n, view );
    if ( c < 2u && f < 1.0 ) { o = mix( ${sc}( c + 1u, pos, n, view ), o, f ); }
+   /* past the coarsest cascade (the 10 km world's far terrain, ~250 m+ out) no probe holds the point: fade to the open sky's irradiance for this normal instead of clamped edge probes (black) */
+   if ( c == 2u ) { o = mix( mix( ${u.skyH}, ${u.skyZ}, sqrt( clamp( n.y, 0.0, 1.0 ) ) ) * ( 0.75 + 0.25 * n.y ), o, smoothstep( -1.0, 1.0, mo ) ); }
    return o;
   }
  `;

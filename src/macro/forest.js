@@ -2,7 +2,7 @@
 // Pure logic lives in forestCore.js (tested by tools/graph/macro-forest-check.mjs); this file is the three.js and worker side.
 // Main-thread work per frame is capped at BUDGET_MS: result intake, then the culling plan (a diff against the active set).
 import * as THREE from 'three/webgpu';
-import { attribute, uv, vec2, vec3, vec4, float, fract, sin, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan2, clamp } from 'three/tsl';
+import { attribute, uv, vec2, vec3, vec4, float, fract, sin, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp } from 'three/tsl';
 import FW from './forestWorker.js?worker&inline';
 import { macro, onMacro } from './world.js';
 import { S as AS } from '../state.js';
@@ -90,7 +90,7 @@ function makeMesh(s) {
   d = cameraPosition.sub(inst.xyz),
   right = vec3(d.z, 0, d.x.negate()).normalize(),
   hd = vec2(d.x, d.z).length().max(0.01),
-  tilt = clamp(atan2(d.y, hd).mul(0.5), 0, 0.6), // top leans away from a high camera, pivot at the base
+  tilt = clamp(atan(d.y, hd).mul(0.5), 0, 0.6), // top leans away from a high camera, pivot at the base
   away = vec3(d.x.negate(), 0, d.z.negate()).div(hd),
   asp = nz(w.mod(512)).mul(0.4).add(0.8), // width / height ratio per instance
   y = positionLocal.y,

@@ -15,7 +15,7 @@ const shadeSubs = new Set();
 export const onShade = fn => (shadeSubs.add(fn), () => shadeSubs.delete(fn));
 export const onMacro = fn => (subs.add(fn), () => subs.delete(fn));
 
-const CODE = 1; /* bump when height.js output changes: invalidates cached grids */
+const CODE = 2; /* bump when height.js output changes: invalidates cached grids */
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 let wk = null;
 let seq = 0;
