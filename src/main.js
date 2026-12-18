@@ -433,7 +433,7 @@ await loadBarkTextures();
 // geometry simplified with meshoptimizer (cached per geometry+ratio); each instanced geometry gets 3 InstancedMeshes (full/30%/8%) and applyLOD rebuckets its instance matrices by camera distance
 await MeshoptSimplifier.ready;
 /* slow-device switch: a device setting in localStorage, never in the scene (S) or Render. Sets existing knobs only: Live passes off (lqQ), pixel ratio, LOD distance, idle / hidden / frame cap */
-const LOW = { on: localStorage.getItem('fs.low') === '1', q: { gi: false, ssgi: false, ssr: false, planar: false, froxel: false, vol: false, contact: false, fogblur: false, dof: false, bloom: false, sharpen: false, sparkle: false }, res: 0.5, dpr: 1, lod: 1, fps: 30, shadow: 1024 },
+const LOW = { on: localStorage.getItem('fs.low') === '1', q: { gi: false, ssgi: false, ssr: false, planar: false, froxel: false, vol: true, contact: false, fogblur: false, dof: false, bloom: false, sharpen: false, sparkle: false }, res: 0.5, dpr: 1, lod: 1, fps: 30, shadow: 1024 },
  lqQ = () => (LOW.on ? { ...S.render.lq, ...LOW.q } : S.render.lq),
  dprC = () => (LOW.on ? Math.min(devicePixelRatio, LOW.dpr) : devicePixelRatio);
 export const LQLOD = { k: LOW.on ? LOW.lod : 2 }; /* Live LOD distance scale (console: fs.LQLOD) */

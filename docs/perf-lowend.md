@@ -15,7 +15,7 @@ Timing pending: measured in the merge session.
 
 | knob (existing) | off (unchanged) | on |
 |---|---|---|
-| Live pass toggles (`S.render.lq` keys, read through `lqQ()`) | the scene's own | gi, ssgi, ssr, planar, froxel, vol, contact, fogblur, dof, bloom, sharpen and sparkle all off. Live then uses the editor haze (`scene.fogNode`), as `lqFog` already does when froxel and vol are both off. TRAA stays on: it resolves the alpha-dithered needles. |
+| Live pass toggles (`S.render.lq` keys, read through `lqQ()`) | the scene's own | gi, ssgi, ssr, planar, froxel, contact, fogblur, dof, bloom, sharpen and sparkle off. **vol stays on**: the volFog fallback with Live's own haze law, as quick.js `SLOW` does (the user approved "Yes, keep the fog"). TRAA stays on: it resolves the alpha-dithered needles. |
 | Live internal resolution (pixel ratio in `pass()`) | ×1 | ×0.5 (×0.25 while moving, through the existing `LQM.scale`) |
 | devicePixelRatio | `devicePixelRatio` | `min(devicePixelRatio, 1)` (in `layout()` and `pass()`) |
 | `LQLOD.k` | 2 | 1 (the editor's LOD distances) |
@@ -42,6 +42,15 @@ One new knob, measured as a big win: `sun.shadow.mapSize`. In Live the VSM shado
 | triangles | 4.47 M | 3.62 M | 1.24x |
 
 Wall clock during these counts was 461 ms per frame with the switch off and 85 ms with it on (5.4x). Seven sessions were loading the laptop at the time, and the same 'on' frame later read 1320 ms, so these timings are not evidence.
+
+- `vol` on in the switch (commit after `396234e`). Its cost, counted with the switch on, per frame, vol off → on:
+
+| scene | render calls | pixels shaded | compute | draws | tris |
+|---|---|---|---|---|---|
+| Fog Grove | 9 → 12 | 3.246 → 3.289 Mpx (+1.3%) | 0 → 0 | 659 → 732 | 3.29 → 3.62 M |
+| Mountain Valley | 9.7 → 14 | 3.339 → 3.460 Mpx (+3.6%) | 0 → 0 | 171 → 155 | 1.81 → 1.53 M |
+
+The fog pass itself is 3-4 render calls at quarter resolution plus a blur. The draw and triangle differences are LOD/streaming noise between the two counts, not the fog: vol draws one box. Against the switch off, Fog Grove still sheds 18.2x of its pixels (59.97 → 3.29 Mpx).
 
 ## Target vs reached, and the floor
 
@@ -102,12 +111,24 @@ Closing the gap to 20x would take one of these:
 
 ## Screenshots (switch off vs on)
 
-Fog Grove and Mountain Valley, Live draft (the files are in the session scratchpad: `shots/fog_B_off2.png`, `fog_B_on.png`, `mv_B_off2.png`, `mv_B_on.png`). The switch-on shots are 256 px wide because the draft is 0.5 × the now-smaller canvas.
+Fog Grove and Mountain Valley, Live draft, the scene's preset camera (the same view as `fog_B_off2` / `mv_B_off2`). The files are in the session scratchpad under `shots/`:
+- `*_B_off2.png`: switch off
+- `*_B_on.png`: switch on, editor haze only
+- `*_B_onvol.png`: switch on with vol, as committed
 
-The switch-on look is clearly different, and the user has to judge it:
-- With froxel and vol off, Live falls back to the editor haze (`scene.fogNode`). That haze is much denser and whiter than Live's froxel fog, so mid-distance trees fade out and Mountain Valley's ridges flatten.
-- There is no bounce light (GI) and no sun shafts, and the image is soft from the 0.5 internal resolution.
-- Cheaper alternative for the fog: set `LOW.q.vol = true`. Quick render's own slow-PC fallback (`SLOW` in quick.js) already does this, and it keeps Live's haze law. Its cost was not counted here.
+The switch-on shots are 256 px wide because the draft is 0.5 × the now-smaller canvas.
+
+Difference from switch off. The off shot is downscaled to the on shot's size, and luma is the 0-255 mean:
+
+| scene | on, haze only: mean diff / mean luma | on with vol: mean diff / mean luma | off: mean luma |
+|---|---|---|---|
+| Fog Grove | 15.4 / 194.8 | 14.8 / 194.2 | 179.4 |
+| Mountain Valley | 26.2 / 182.3 | 24.5 / 180.5 | 156.5 |
+
+Look notes:
+- **Fog Grove:** with vol, the near spruces read darker and clearer than with haze only. Close to the off shot in layout; overall still about 15 luma brighter.
+- **Mountain Valley:** vol helps only a little. The ridges are still washed out and about 24 luma brighter than the off shot. What's left is the fallback's fog law (`mix(FC, c, T)` plus shafts): unlike the froxel fog, it doesn't dim the fog light below the layer. Matching it needs the froxel fog back (a 240×135×96 compute grid per frame; its cost was not counted separately), or a new knob. Neither was done; it needs the user's call.
+- Also with the switch on: no bounce light (GI), and the image is soft from the 0.5 internal resolution.
 - The town (Snowy old town) loaded blank in headless Edge with both builds, so it has no shots.
 
 ## Checks
