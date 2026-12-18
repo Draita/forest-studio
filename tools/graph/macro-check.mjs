@@ -23,6 +23,14 @@ ok(g.rivers.length > 0, `rivers ${g.rivers.length}, knolls ${g.knolls.length}`);
 ok(!Array.from(g.h).some(v => !isFinite(v)) && [g.masks.scree, g.masks.avalanche, g.masks.rock, g.water, g.flow].every(a => a.every(v => isFinite(v) && v >= (a === g.water ? 0 : 0))), 'no NaN, masks >= 0');
 const cov = a => (a.reduce((s, v) => s + (v > .3), 0) / a.length * 100).toFixed(1) + '%';
 console.log(`mask coverage: scree ${cov(g.masks.scree)} avalanche ${cov(g.masks.avalanche)} rock ${cov(g.masks.rock)}`);
+/* no cliff curtains, no dead-flat plains: neighbour drops (8-neighbourhood) and flat non-lake plateaus */
+{
+  const n = N, h = g.h; let d40 = 0, d60 = 0; const flat = new Uint8Array(n * n);
+  for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const c = j * n + i; let m = 0, lo = 1e9, hi = -1e9; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const v = h[c + b * n + a]; m = Math.max(m, Math.abs(h[c] - v)); lo = Math.min(lo, v); hi = Math.max(hi, v); } if (m > 40) d40++; if (m > 60) d60++; if (hi - lo < .5 && g.water[c] > 0) flat[c] = 1; }
+  const cells = (n - 2) * (n - 2); ok(d40 / cells < .01, `cells with a neighbour drop > 40 m: ${(d40 / cells * 100).toFixed(2)}% (< 1%)`); ok(d60 / cells < .001, `cells with a neighbour drop > 60 m: ${(d60 / cells * 100).toFixed(3)}% (< 0.1%)`);
+  let big = 0; for (let c0 = 0; c0 < n * n; c0++) { if (!flat[c0]) continue; const st = [c0]; flat[c0] = 0; let sz = 0; while (st.length) { const c = st.pop(); sz++; for (const q of [c + 1, c - 1, c + n, c - n]) if (flat[q]) { flat[q] = 0; st.push(q); } } big = Math.max(big, sz); }
+  ok(big <= 150, `largest flat (range < 0.5 m) non-lake area: ${big} cells (<= ~100)`);
+}
 /* region determinism + neighbour contrast: adjacent grid regions differ in density */
 const dens = g.regions.list.filter(r => r.gi >= 0 && r.gi < 7 && r.gj >= 0 && r.gj < 7); let low = 0, cnt = 0;
 for (const r of dens) for (const q of dens) if (Math.abs(r.gi - q.gi) + Math.abs(r.gj - q.gj) === 1) { cnt++; if (Math.abs(r.density - q.density) >= .1) low++; }
