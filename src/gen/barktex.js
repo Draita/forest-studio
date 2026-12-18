@@ -31,7 +31,7 @@ export async function loadBarkTextures() {
 await Promise.all(
  Object.keys(SCANA).map(async sp => {
   try {
-   const im = await new THREE.ImageLoader().loadAsync(`${AS}textures/${SCAN[sp]}_arm_1k.jpg`),
+   const im = await new THREE.ImageLoader().loadAsync(`${AS}textures/${SCAN[sp]}_armB_128.webp`),
     w = 128,
     h = 256,
     c = cvs(w, h),
@@ -45,7 +45,7 @@ await Promise.all(
   }
  })
 );
-await Promise.all([[['Oak', 'Ash'], 'bark_brown_02_disp_2k.jpg'], ['Pine', 'pine_bark_disp_2k.jpg']].map(([sp, f, lum]) => loadBark(sp, `${AS}textures/${f}`, lum).catch(e => console.warn('bark relief', sp, e))));
+await Promise.all([[['Oak', 'Ash'], 'bark_brown_02_disp_1k.webp'], ['Pine', 'pine_bark_disp_1k.webp']].map(([sp, f, lum]) => loadBark(sp, `${AS}textures/${f}`, lum).catch(e => console.warn('bark relief', sp, e))));
 }
 export const BARK = {},
  barkTex = sp =>
