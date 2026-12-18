@@ -6804,7 +6804,7 @@ const LQP = new Map(),
   }
   return p;
  },
- lqPipeNew = (cam, mv, qk) => lqPipe({ renderer, scene, overlay, cam, sun, isCam: cam === pcam, gi: S.render.lq.gi !== false ? lqGi() : null, giReady: () => lqGiOk, sky: LQSKY, q: { gi: true, froxel: true, dof: true, sharpen: true, contact: true, fogblur: true, glare: S.art.glare > 0, ...S.render.lq, ...(mv ? LQM.q : {}), scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)), ...(qk ? { traa: false, full: true, ...QK.q } : {}) } });
+ lqPipeNew = (cam, mv, qk) => lqPipe({ renderer, scene, overlay, cam, sun, isCam: cam === pcam, gi: S.render.lq.gi !== false ? lqGi() : null, giReady: () => lqGiOk, sky: LQSKY, q: { gi: true, froxel: true, dof: true, sharpen: true, contact: true, fogblur: true, glare: S.art.glare > 0, ...S.render.lq, ...(mv ? { fxy: LQM.scale, ...LQM.q } : {}), scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)), ...(qk ? { traa: false, full: true, ...QK.q } : {}) } });
 function lqReset() {
  lqFog();
  if (lqWas && S.render.lq.gi !== false && !lqGiOk) dirty('scene');

@@ -23,8 +23,8 @@ const CELL = 16; /* px between screen probes, as Lumen: 8 cost 4x the rays and f
 const NT = 64; /* octahedral texels per probe (8x8) */
 const RAYS = 64;
 const STEPS = 16;
-const CW = 320;
-const CH = 180; /* probe-grid capacity: 2560x1440 */
+const CW0 = 320;
+const CH0 = 180; /* probe-grid capacity: 2560x1440 */
 const MAXL = 4; /* firefly cap: lamps and lit windows already light by their own lights, a ray that hits one only adds a soft bounce (24 let one lucky ray flash a whole 16 px cell as a white blob) */
 const DW = (4 * Math.PI) / NT; /* texel solid angle (octahedral map is near uniform) */
 const Y0 = 0.282095;
@@ -51,7 +51,10 @@ const texXY = (t, cx, cy) => [cx.mul(8).add(t.mod(8)), cy.mul(8).add(floor(t.div
 /* structured importance weight: cosine x last-frame radiance of that direction (floor keeps unseen directions alive) */
 const wgt = (cs, h) => max(cs, 0).mul(clamp(lum(h), 0, 4).add(0.3));
 
-export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, velocityNode, cache = null, bvhTrace = null, thinNode = null }) {
+export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, velocityNode, cache = null, bvhTrace = null, thinNode = null, cap = 1 }) {
+  /* perf-live: cap scales the grid capacity with the pipeline's resolution scale (the moving Live pipeline draws at half size: 2560x1440 x 0.5 is its limit, as 2560x1440 is the full one's); 59 -> 15 MB of radiance textures there */
+  const CW = Math.ceil(CW0 * cap);
+  const CH = Math.ceil(CH0 * cap);
   const ambient = uniform(new THREE.Color(0.3, 0.38, 0.5));
   const maxT = uniform(24);
   const frame = uniform(0);
