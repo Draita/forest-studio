@@ -5,7 +5,7 @@ import { texture as tTex, vec4 as tVec4 } from 'three/tsl';
 import { createNoise2D } from 'simplex-noise';
 import { mul, sstep } from './lib/util.js';
 import { normTex, hNorm } from './lib/tex.js';
-import { rippleJob } from './home.js';
+import { rippleJob } from './snowjobs.js';
 import { yieldNow } from './ui/boot.js';
 import { commit } from './history.js';
 import { S } from './state.js';

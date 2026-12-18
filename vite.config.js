@@ -12,7 +12,9 @@ const MAP = JSON.parse(readFileSync('index.html', 'utf8').match(/<script type="i
 const url = id => MAP[id] ?? Object.entries(MAP).filter(([k]) => k.endsWith('/') && id.startsWith(k)).map(([k, v]) => v + id.slice(k.length))[0];
 let dev = false;
 // the build inlines the local path tracer (gpt/ -> vendor/gpt), since file:// pages can't load local module files; CDN imports still work there
-const cdn = { name: 'importmap-cdn', enforce: 'pre', configResolved: c => { dev = c.command === 'serve'; }, resolveId: id => !dev && id.startsWith('gpt/') ? resolve('vendor', id) : CDN.test(id) ? { id: dev ? url(id)?.replace(/^\.\//, '/') ?? id : id, external: true } : null };
+const cdn = { name: 'importmap-cdn', enforce: 'pre', configResolved: c => { dev = c.command === 'serve'; }, resolveId: id => !dev && id.startsWith('gpt/') ? resolve('vendor', id) : CDN.test(id) ? { id: dev ? url(id)?.replace(/^\.\//, '/') ?? id : id, external: true } : null,
+ // the build starts at main.js (it imports home.js first): Rolldown wraps a dynamically imported main.js in a lazy init that the modules in its import cycle await, and boot deadlocks
+ transformIndexHtml: { order: 'pre', handler: h => (dev ? h : h.replace('/src/home.js', '/src/main.js')) } };
 
 export default defineConfig({
   plugins: [cdn, svelte(), viteSingleFile()],

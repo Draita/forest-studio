@@ -5,7 +5,7 @@ import { diffuseColor as tDiff, normalWorld as tNW, max as tMax, dot as tDot, fl
 import { glint } from './live/sparkle.js';
 import { bakeGroundNormal, GT_TILE } from './gen/terrain.js';
 import { AS } from './lib/tex.js';
-import { snowJob } from './home.js';
+import { snowJob } from './snowjobs.js';
 import { S } from './state.js';
 import { dirty } from './main.js';
 
