@@ -27,6 +27,7 @@ export default defineNode({
   forkHeight: num(0.45, { min: 0.15, max: 0.9 }),
   forkAngle: num(36, { min: 5, max: 70, unit: '°' }),
   leaderBend: num(0, { min: 0, max: 1, step: 0.01 }),
+  leaderKink: num(0, { min: 0, max: 0.4, step: 0.01 }) /* random turn per segment that carries on (a wood limb's bends); 0 = the old smooth leaders */,
   leaderWander: num(0.04, { min: 0, max: 0.5, step: 0.01 }) /* random bend per segment of the leaders: 0.04 near straight, 0.2+ crooked (the gnarled veteran) */,
   stems: num(0, { min: 0, max: 1, step: 0.01 })
  },
@@ -64,7 +65,7 @@ export default defineNode({
     const tf = q ? 1 - jit(r, 0.04, 0.3) : 1;
     const len = ((H - forkH * tf) * (q ? jit(r, 0.55, 0.92) : jit(r, 0.92, 1.05))) / Math.cos(a);
     const k = Math.min(tp.length - 1, Math.round(tf * (tp.length - 1)));
-    const pts = growWalk(r, tp[k], [Math.sin(a) * Math.cos(az), Math.cos(a), Math.sin(a) * Math.sin(az)], Math.max(len, 0.3), { seg: i.segment * 1.2, momentum: 0.8, wander: i.leaderWander ?? 0.04, gravity: 0.01 });
+    const pts = growWalk(r, tp[k], [Math.sin(a) * Math.cos(az), Math.cos(a), Math.sin(a) * Math.sin(az)], Math.max(len, 0.3), { seg: i.segment * 1.2, momentum: 0.8, wander: i.leaderWander ?? 0.04, gravity: 0.01, kink: i.leaderKink ?? 0 });
     /* a leader curves outward like an open crown: the far end shifts out along its fork azimuth by leaderBend of its length (quadratic, the base stays) */
     if (q && i.leaderBend > 0) {
      const L = pts.length - 1;

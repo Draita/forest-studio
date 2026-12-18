@@ -75,9 +75,9 @@
     "level": 2,
     "mode": "alternate",
     "count": 1,
-    "spacing": 0.22,
+    "spacing": 0.176,
     "offset": 137.5,
-    "start": 0.6,
+    "start": 0.12,
     "end": 0.95,
     "angle": 60,
     "angleTop": 50,
@@ -224,7 +224,8 @@
     "flareHeight": 0.6,
     "limbRatio": 0.2,
     "limbPerMeter": 0.016,
-    "taperExp": 2.2
+    "taperExp": 2.2,
+    "smooth": 0.5
    },
    "pos": [
     1200,
@@ -307,7 +308,8 @@
     "forkHeight": 0.5,
     "forkAngle": 40,
     "leaderBend": 0.6,
-    "leaderWander": 0.25
+    "leaderWander": 0.25,
+    "leaderKink": 0.15
    },
    "pos": [
     0,
@@ -323,9 +325,9 @@
     "level": 3,
     "mode": "alternate",
     "count": 1,
-    "spacing": 0.16,
+    "spacing": 0.128,
     "offset": 137.5,
-    "start": 0.4,
+    "start": 0.15,
     "end": 1,
     "angle": 50,
     "angleTop": 45,

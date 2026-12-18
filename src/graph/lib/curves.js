@@ -409,6 +409,13 @@ export function pipeRadii(list, o) {
    const y = b.pts[k] ? b.pts[k][1] : 0;
    return fin(base * (b.par >= 0 ? 1 + 0.08 * (1 - k / Math.max(n, 1)) : 1 + 0.22 * (1 - k / Math.max(n, 1)) + (o.flare ?? 0.35) * Math.exp(-y / Math.max(o.flareH, 0.01))));
   });
+  /* smooth (0 = off): a limb's radius eases from its base to its tip ring instead of holding steady between side branches */
+  const s = o.smooth ?? 0;
+  if (s > 0 && b.par >= 0 && n > 1) {
+   const r0 = b.rr[0],
+    r1 = b.rr[n];
+   b.rr = b.rr.map((r, k) => fin(r * (1 - s) + s * Math.min(r0, r1 + (r0 - r1) * (1 - k / n) ** 1.3)));
+  }
  });
  return list;
 }
