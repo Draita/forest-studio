@@ -4404,7 +4404,7 @@ const reseatScene = () => {
  if (st.aimWorld && macro.S) {
   st.aimWorld = false;
   st.s = { ...st.s, world: { ...S.world, ...st.s?.world, wx: S.world.wx, wz: S.world.wz } };
-  if (aimWorld(st, macro.S.M)) return applyState(st, true);
+  if (aimWorld(st, macro.S.M, macro.H)) return applyState(st, true);
  }
  placeCam(st.cam);
  pcam.updateMatrixWorld();
@@ -4444,7 +4444,7 @@ const doInspire = (seed, mood) => {
  /* in the 10 km world keep the world on and turn the shot toward its most layered skyline (inspire.js aimWorld) */
  if (S.world.on && macro.S) {
   st.s.world = { ...S.world };
-  aimWorld(st, macro.S.M);
+  aimWorld(st, macro.S.M, macro.H);
  }
  sceneName = 'Inspired ' + seed + ' · ' + st.mood;
  applyState(st);

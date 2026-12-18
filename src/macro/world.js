@@ -6,12 +6,15 @@ import MacroW from './worker.js?worker&inline';
 import { sampler, pickWindow } from './sample.js';
 import { N, HALF, CELL, withAt, plain } from './height.js';
 import { MF } from './field.js';
+import { ringH } from './horizon.js';
 import { S } from '../state.js';
 
-export const macro = { grid: null, S: null, world: null, ver: 0 };
+export const macro = { grid: null, S: null, world: null, ver: 0, hz: null, H: null }; /* hz = horizon grid (2g), H(x, z) = its height in scene space (null without it) */
 export const mx = { shadow: null, expo: null };
 const subs = new Set();
 const shadeSubs = new Set();
+const hzSubs = new Set();
+export const onHorizon = fn => (hzSubs.add(fn), () => hzSubs.delete(fn));
 export const onShade = fn => (shadeSubs.add(fn), () => shadeSubs.delete(fn));
 export const onMacro = fn => (subs.add(fn), () => subs.delete(fn));
 
@@ -79,7 +82,12 @@ const bilG = (a, x, z) => {
  const c = j * N + i;
  return (a[c] * (1 - fx) + a[c + 1] * fx) * (1 - fz) + (a[c + N] * (1 - fx) + a[c + N + 1] * fx) * fz;
 };
-const publish = (g, W, wx, wz, L0) => {
+const setHz = (hz, g, wx, wz, L0) => {
+ macro.hz = hz;
+ macro.H = hz ? (x, z) => ringH(hz, g, x + wx, z + wz) - L0 : null;
+};
+const publish = (g, W, wx, wz, L0, hz) => {
+ setHz(hz, g, wx, wz, L0);
  macro.grid = g;
  macro.world = { ...W, wx, wz, L0 };
  macro.S = sampler(g, { wx, wz, L0 });
@@ -89,13 +97,15 @@ const publish = (g, W, wx, wz, L0) => {
  MF.M = M; /* last: every height path reads M only once the layers are there */
  macro.ver = ++MF.ver;
  subs.forEach(f => f(macro));
+ hzSubs.forEach(f => f());
 };
 const off = () => {
- macro.S = macro.world = macro.grid = null;
+ macro.S = macro.world = macro.grid = macro.hz = macro.H = null;
  if (!MF.M) return;
  MF.M = MF.lyr = null;
  macro.ver = ++MF.ver;
  subs.forEach(f => f(macro));
+ hzSubs.forEach(f => f());
 };
 
 let busy = 0;
@@ -150,7 +160,7 @@ async function run(W, me, force, shadeOnly) {
   L0 = p.L0;
  }
  if (L0 == null) L0 = sampler(g, { wx, wz }).alt(0, 0);
- publish(g, W, wx, wz, L0);
+ publish(g, W, wx, wz, L0, (await call({ type: 'horizon', world: W, wx, wz })).hz);
 }
 
 /* sliders: rebuild 600 ms after the last change. repick: a new grid picks a new window */
@@ -165,6 +175,20 @@ export const worldChanged = (repick = false, shadeOnly = false) => {
   pendingFull = false;
   buildWorld(false, !full).catch(e => console.error('macro world', e));
  }, 600);
+};
+/* Horizon peaks slider (2g): only the horizon grid and its mesh, no chunk rebuild */
+let hzT = 0;
+export const horizonChanged = () => {
+ clearTimeout(hzT);
+ hzT = setTimeout(async () => {
+  const m = macro;
+  if (!S.world.on || !m.grid) return;
+  const { wx, wz, L0 } = m.world;
+  const hz = (await call({ type: 'horizon', world: S.world, wx, wz })).hz;
+  if (m.grid !== macro.grid) return;
+  setHz(hz, m.grid, wx, wz, L0);
+  hzSubs.forEach(f => f());
+ }, 300);
 };
 /* the sun or the wind moved: only the shadow and exposure grids */
 export const reshade = () => (macro.grid && S.world.on ? buildWorld(false, true) : undefined);

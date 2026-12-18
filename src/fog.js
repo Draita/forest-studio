@@ -41,7 +41,7 @@ const rUni = v => tUni(v).setGroup(renderGroup),
  FTOP = rUni(66),
  FKK = rUni(0.04),
  FOGK = rUni(0.6),
- /* world.on (10 km macro world): FARK 1 drops the hard 2.4-3.1 km fade to solid fog, so the haze is the optical depth law all the way to 16 km; FOGCAP raises the 440 m caps of the sky and reflection haze */
+ /* world.on (10 km macro world): FARK 1 drops the hard 2.4-3.1 km fade to solid fog, so the haze is the optical depth law all the way to 60 km; FOGCAP raises the 440 m caps of the sky and reflection haze */
  FARK = rUni(0),
  FOGCAP = rUni(440),
  fogOD = (() => {
@@ -59,7 +59,7 @@ export const FOGC = rUni(new THREE.Color()),
  FOGD = rUni(0);
 export let fogD0 = 0;
 export { FB0, FTOP, FKK, FOGK, FOGCAP, FARK };
-export const fogWorld = on => ((FARK.value = on ? 1 : 0), (FOGCAP.value = on ? 16000 : 440)); // height-falloff uniforms for live/volfog.js
+export const fogWorld = on => ((FARK.value = on ? 1 : 0), (FOGCAP.value = on ? 60000 : 440)); // height-falloff uniforms for live/volfog.js
 scene.fogNode = tFog(
  FOGC,
  tF(1)

@@ -4,24 +4,26 @@ import { S, LIM } from '../state.js';
 import { ecam, pcam, tcam, ctlT } from '../view.js';
 import { fogWorld } from '../fog.js';
 import { MF } from './field.js';
-import { macro, onMacro, buildWorld, worldChanged } from './world.js';
+import { macro, onMacro, buildWorld, worldChanged, horizonChanged } from './world.js';
 import { initMacro } from './chunks.js';
+import { initRing } from './ring.js';
 
 /* top camera height: mtnH + 200 with the world (far = y + 200), else the usual 600 */
 export const topY = () => (MF.M ? S.world.mtnH + 200 : 600);
 
-/* height for the ground march: the window's rendered Ht inside it, the macro M' beyond; 16 km reach with the world */
-export const groundH = Ht => (MF.M ? (x, z) => (Math.max(Math.abs(x), Math.abs(z)) < 450 ? Ht(x, z) : MF.M(x, z)) : Ht);
-export const groundFar = () => (MF.M ? 16000 : 1500);
+/* height for the ground march: the window's rendered Ht inside it, the macro M' beyond; 65 km reach with the world */
+export const groundH = Ht => (MF.M ? (x, z) => (Math.max(Math.abs(x), Math.abs(z)) < 450 ? Ht(x, z) : macro.H && Math.max(Math.abs(x + macro.world.wx), Math.abs(z + macro.world.wz)) > 5000 ? macro.H(x, z) : MF.M(x, z)) : Ht);
+export const groundFar = () => (MF.M ? 65000 : 1500);
 export const traceFar = () => (MF.M ? 16000 : 6000);
 
 /* called once from main.js after the terrain exists. rebuild = buildTerrain, refog = applyFog */
 export function wireMacro({ scene, Ht, tCol, farHills, rebuild, refog, dirty }) {
  initMacro({ scene, Ht, tCol });
+ initRing(scene);
  onMacro(() => {
   const on = !!MF.M;
   farHills.visible = !on;
-  ecam.far = pcam.far = on ? 16000 : 3000;
+  ecam.far = pcam.far = on ? 65000 : 3000;
   ecam.updateProjectionMatrix();
   pcam.updateProjectionMatrix();
   tcam.far = on ? S.world.mtnH + 400 : 1500;
@@ -52,6 +54,7 @@ export function worldGui(parent, freeze) {
  f.add(W, 'erosion', ...L.erosion, 0.01).name('Erosion').onChange(ch(true));
  f.add(W, 'treeline', ...L.treeline, 10).name('Treeline (m)').onChange(ch());
  f.add(W, 'snowline', ...L.snowline, 10).name('Snowline (m)').onChange(ch());
+ f.add(W, 'horizonH', ...L.horizonH, 50).name('Horizon peaks (m)').onChange(horizonChanged);
  f.add(W, 'cover', ...L.cover, 0.01).name('Forest cover').onChange(ch());
  /* wx, wz are null until the window placement picks them: the sliders show 0 then */
  const win = { get wx() { return W.wx ?? 0; }, set wx(v) { W.wx = v; }, get wz() { return W.wz ?? 0; }, set wz(v) { W.wz = v; } };

@@ -57,9 +57,9 @@ export function inspire(seed, o = {}) {
  return { u: 2, mood: name, s, cam: K ? K.rel : [f1(cx, 1), f1(eye, 2), f1(cz, 1), tx, f1(ty, 1), tz], objs: O };
 }
 /* 10 km world: turn a framed scene (camera, objects, lake, trail path; all about the origin) to the heading whose skyline shows the most separate ridge layers,
-   each one rising above the last as seen from eye height, with the top of the skyline low in the frame (negative space). M(x, z) = macro height over the window ground.
+   each one rising above the last as seen from eye height, with the top of the skyline low in the frame (negative space). M(x, z) = macro height over the window ground; H(x, z) = macro + horizon ring height (optional) for the 5-60 km view.
    Deterministic: 24 headings, the first best wins. Returns the turn (radians) */
-export function aimWorld(st, M) {
+export function aimWorld(st, M, H) {
  const [cx, cy, cz, tx, , tz] = st.cam,
   h0 = Math.atan2(tx - cx, tz - cz);
  let best = -1e9,
@@ -79,7 +79,8 @@ export function aimWorld(st, M) {
     top = e;
    }
   }
-  const s = Math.min(layers, 4) - Math.max(0, top - 0.1) * 30 - (k ? 0 : -0.01);
+  /* real peaks over the horizon (up to 0.12 rad) score, a flat run-out at the edge costs */
+  const s = Math.min(layers, 4) - Math.max(0, top - 0.1) * 30 - (k ? 0 : -0.01) + (H ? Math.min(top, 0.12) * 8 - (top < 0.01 ? 1 : 0) : 0);
   if (s > best) {
    best = s;
    phi = (k / 24) * 6.2832;

@@ -72,7 +72,7 @@ export const DEF = () => ({
   ...featSec('defaults', 'nature'),
   reroll: 0
  }, // automatic life layer (see "nature details")
- world: { on: false, size: 10000, seed: 1, mtnH: 900, mtnScale: 1, erosion: 0.6, treeline: 1150, snowline: 1300, cover: 0.6, wx: null, wz: null } /* 10 km macro world (src/macro/world.js); wx, wz = window centre in macro coordinates, null = picked by the window placement */,
+ world: { on: false, size: 10000, seed: 1, mtnH: 900, mtnScale: 1, erosion: 0.6, treeline: 1150, snowline: 1300, cover: 0.6, horizonH: 2800, wx: null, wz: null } /* 10 km macro world (src/macro/world.js); wx, wz = window centre in macro coordinates, null = picked by the window placement */,
  shots: [],
  anim: animDef() // timeline: fps, duration, scene time and camera keys (see anim.js)
 });
@@ -94,7 +94,7 @@ for (const k of ['terrain', 'sky', 'fog']) LIM[k] = nodeLim(k, LIM[k]);
 LIM.sun = nodeLim('sky', LIM.sun, k => 'sun' + k[0].toUpperCase() + k.slice(1));
 LIM.snowfall = nodeLim('snowfall', LIM.snowfall);
 LIM.wind = { sway: [0, 2], strength: [0, 3] };
-LIM.world = { size: [2000, 10000], mtnH: [0, 1500], mtnScale: [0.5, 2], erosion: [0, 1], treeline: [600, 1600], snowline: [400, 1600], cover: [0, 1] };
+LIM.world = { size: [2000, 10000], mtnH: [0, 1500], mtnScale: [0.5, 2], erosion: [0, 1], treeline: [600, 1600], snowline: [400, 1600], cover: [0, 1], horizonH: [0, 3500] };
 LIM.nature = { amount: [0, 1], ...featSec('lim', 'nature') };
 // colour pickers stay free, but the colour used is pulled toward its own grey past a chroma cap [cap, hue band °, cap outside the band]: tints, not neon
 const CH = {
