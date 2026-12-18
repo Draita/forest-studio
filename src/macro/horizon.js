@@ -45,10 +45,10 @@ export function horizonGrid(world, g, wx, wz) {
   for (let i = 0; i < HN; i++) {
    const x = i * HC - HH;
    const z = j * HC - HH;
-   /* warped distance from the map centre -> 3 concentric bands (about 15, 29, 43 km) with valleys between */
+   /* warped distance from the map centre -> 3 concentric bands (about 13, 24, 35 km) with valleys between */
    const rho = Math.hypot(x, z) + (vn(x / 9000, z / 9000, s) - 0.5) * 9000;
    let env = 0;
-   for (let b = 0; b < 3; b++) env = Math.max(env, (0.55 + 0.45 * vn(b, 3, s + 5)) * Math.pow(Math.max(0, 1 - Math.abs(rho - (15000 + b * 14000)) / 6500), 1.3));
+   for (let b = 0; b < 3; b++) env = Math.max(env, (0.7 + 0.3 * vn(b, 3, s + 5)) * Math.pow(Math.max(0, 1 - Math.abs(rho - (13000 + b * 11000)) / 7000), 0.8));
    /* bias by the openness of this direction seen from the window (0.45 .. 1) */
    const u = (Math.atan2(z - (wz ?? 0), x - (wx ?? 0)) / 6.2832 + 1) * SEC;
    const k0 = Math.floor(u) % SEC;
@@ -66,7 +66,7 @@ export function horizonGrid(world, g, wx, wz) {
     fz = fz * 2.1 - 1.7;
    }
    const r = Math.min(1, (sum / nn) * 1.7);
-   raw[j * HN + i] = 250 + H * (0.12 * r + env * (0.45 + 0.55 * q) * (0.35 + 0.65 * r));
+   raw[j * HN + i] = 250 + H * Math.min(1, 0.1 * r + env * (0.6 + 0.4 * q) * (0.15 + 1.1 * r * r)); /* r² sharpens peaks against the valleys; peaks reach H */
   }
  }
  /* 3x3 smooth, then the join */
