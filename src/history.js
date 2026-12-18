@@ -45,7 +45,7 @@ export const graphHook = {
   return gj.j;
  },
  set: j => {
-  world.setGraph(j ? JSON.parse(j) : createGraph(1));
+  world.setGraph(j ? JSON.parse(j) : createGraph(1), true);
   replaceGraph(world.graph(), !!j);
  }
 };
@@ -151,9 +151,12 @@ function restore(st) {
   terr = ch.includes('terrain');
  for (const k of ch) (Array.isArray(st.s[k]) || typeof st.s[k] !== 'object' ? (S[k] = st.s[k]) : Object.assign(S[k], st.s[k]));
  clampS(...ch);
+ /* the graph first: the terrain and object rebuilds below evaluate the restored graph, not the one being replaced */
+ if (ch.includes('graph')) graphHook.set(S.graph);
  const have = new Map(objs.children.map(o => [o.userData.uid, o])),
   keep = new Set(st.o.map(r => r[0]));
- have.forEach((o, u) => keep.has(u) || del(o));
+ let mv = false; /* an object came, went or moved: the falling snow (gen/weather.js reads the crowns) rebuilds */
+ have.forEach((o, u) => keep.has(u) || ((mv = true), del(o)));
  for (const [uid, kind, p, pos, rot, sc, name] of st.o) {
   const o = have.get(uid);
   if (!o) {
@@ -176,7 +179,6 @@ function restore(st) {
  ctlC.target.fromArray(st.cam[1]);
  pcam.lookAt(ctlC.target);
  const fn = {
-  graph: () => graphHook.set(S.graph),
   sky: applySky,
   sun: applySun,
   fog: applyFog,

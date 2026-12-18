@@ -46,6 +46,7 @@ export function createWorld(h) {
  let evG = null;
  let evSeed = null;
  let gtKey = null;
+ let kept = null;
  let pinRes = null; /* the result of the first run() inside a pin(): the later sinks of that flush reuse it instead of walking the graph again */
  const sameParams = (a, b) => {
   if (!a || !b) return a === b;
@@ -120,6 +121,7 @@ export function createWorld(h) {
   pull();
   if (!ev || evG !== g || evSeed !== g.seed) {
    ev = createEvaluator(g, registry, { seed: g.seed });
+   if (kept) ((ev.ev.cache = kept.cache), (ev.ev.bytes = kept.bytes), (kept = null));
    evG = g;
    evSeed = g.seed;
   }
@@ -194,11 +196,13 @@ export function createWorld(h) {
   rev: () => rev,
   last: () => last,
   evaluator: () => ev,
-  setGraph(json) {
+  /* keep: an undo step keeps the evaluator's cache (keyed by node, params and upstream keys, so valid for any graph): only the changed nodes run again, not a cold evaluation of the whole world */
+  setGraph(json, keep) {
    fp = null;
    pinRes = null;
    rev++;
    g = loadGraph(upgradeGraph(json), registry).graph;
+   kept = keep ? ev?.ev : null;
    ev = null;
    return g;
   },
