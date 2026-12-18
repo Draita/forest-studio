@@ -591,7 +591,7 @@ export const setLifeSink = f => (lifeSink = f);
 export function buildLife() {
  lifeSink?.();
 }
-export const lifeQ = () => sched.request('life', () => (lazyW() ? lifeQ() : buildLife()), 'life'); /* 400 ms; not while a brush stroke is held: it would rebuild the tracks and plants under every pause */
+export const lifeQ = () => sched.request('life', () => (lazyW() ? lifeQ() : CX.opening() ? 0 : buildLife()), 'life'); /* 400 ms; not while a brush stroke is held: it would rebuild the tracks and plants under every pause; nor while a scene opens (main.js runs it after) */
 // on commit / undo: re-well, re-plaster or rebuild only what the changed settings touch
 export function natSync() {
  const a = NAT(),

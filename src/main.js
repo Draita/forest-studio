@@ -2047,7 +2047,7 @@ export function build(o) {
   lodKey = '';
  }
  dirty('scene');
- OQ || lifeQ(); /* an open runs it once, when its queue is empty */
+ lifeQ();
  o.userData.kind === 'trees' && GW?.refresh(); /* the graph panel lists this layer's tree group */
  refreshMarks();
  warmBVH();
@@ -2141,9 +2141,8 @@ const openPump = () => {
  }
  OQ = null;
  if (S.cam.af) applyCam(); /* autofocus casts at the built layers */
- lifeQ();
  q.done();
- treesDone().then(() => OQ || (OPN = false));
+ treesDone().then(() => OQ || ((OPN = false), lifeQ()));
 };
 const openQueue = v => {
  if (OQ) OQ.v = v;
