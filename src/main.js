@@ -478,6 +478,11 @@ function lodRec(L, cp) {
   const iv = l > 2 && b.length && im.geometry.attributes.iv;
   if (l > 2 && !b.length) im.material = L.mats?.[2] ?? L.mat; /* an empty impostor level drops the impostor material: the tracer compiles every mesh's material, and its fwidth is illegal in compute */
   if (iv) (im.material = I.mat), (cpl = lodCp.copy(cp).applyMatrix4(lodIM.copy(L.par.matrixWorld).invert()));
+  /* perf-live: the same instances in this level as last time (same matrices, colours and geometry): skip the copy, the full buffer upload and the bounds. Impostor billboards face the camera, so they always rewrite */
+  const pb = (L.pb ??= [])[l];
+  L.pb[l] = { b, M: L.M, C: L.C, g: im.geometry };
+  if (!iv && pb && pb.M === L.M && pb.C === L.C && pb.g === im.geometry && pb.b.length === b.length && b.every((v, j) => v === pb.b[j])) return (im.count = b.length), (im.visible = !!b.length);
+  if (im.castShadow) lodSh = true; /* perf-live: a caster level changed, the shadow map redraws */
   b.forEach((i, j) => {
    iv ? ((iv.array[j] = I.bill(L.M[i], cpl, lodIM)), im.setMatrixAt(j, lodIM)) : im.setMatrixAt(j, L.M[i]);
    L.C && im.setColorAt(j, L.C[i]);
@@ -515,6 +520,7 @@ export function lodInst(par, geo, mat, M, thin, o) {
  lodKey = ''; // re-bucket from the view on the next frame: a new build otherwise stays all level 0 until the camera moves
 }
 let lodAt = 0,
+ lodSh = false,
  lodFC = null,
  lodP = null,
  lodKey = '',
@@ -588,8 +594,9 @@ function applyLOD(cam) {
      lodFr.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(lodW.projectionMatrix, lodW.matrixWorldInverse)))
    : null;
  tcl = traceCullSetup(cam, cp);
- shadowDirty();
- scene.traverse(o => (o.userData.lod && lodRec(o.userData.lod, cp), o.userData.bv?.()));
+ lodSh = false;
+ scene.traverse(o => (o.userData.lod && lodRec(o.userData.lod, cp), o.userData.bv && ((lodSh = true), o.userData.bv())));
+ if (lodSh) shadowDirty(); /* perf-live: only when a shadow-casting level was rewritten (or birds re-bucketed): a re-bucket that left the casters as they were drew the full 4096 map again */
  warmBVH();
 }
 macroForest.init(scene, renderer); // macro forest impostors (src/macro/forest.js), updated each frame next to lodTick
