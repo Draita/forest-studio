@@ -66,12 +66,15 @@ const openId = id => withEngine(m => m.openSave(id));
 // ---------- New dialog ----------
 const openNew = async tab => {
  if (!dlg) {
-  const [th, { newDialog }] = await Promise.all([
+  const [th, { newDialog }, { SCENES }, pre] = await Promise.all([
    Promise.race([SP.thumbs().catch(() => ({})), new Promise(r => setTimeout(r, 1500, {}))]), // storage blocked or stalled (Brave Shields, an old tab holding the db): open without cached thumbnails instead of never
-   import('./ui/newdlg.js') /* the dialog, the presets and the forest generator it previews: loaded on the first New…, not before home is drawn */
-  ]);
-  dlg = newDialog(Object.fromEntries(Object.entries(th).map(([k, v]) => [k, v.data])));
-  engineP.then(m => m.presetThumbs((k, d) => dlg.setThumb(k, d))).catch(() => {});
+   import('./ui/newdlg.js') /* the dialog, the presets and the forest generator it previews: loaded on the first New…, not before home is drawn */,
+   import('./scenes.js'),
+   import('./scene-thumbs.json').then(m => m.default, () => ({})) /* the presets' thumbnails, committed: building every preset to draw them took minutes on a slow PC */
+  ]),
+  fresh = Object.fromEntries(Object.entries(pre).filter(([k, v]) => v.len === JSON.stringify(SCENES[k] ?? null).length)); /* a preset changed since keeps the engine-drawn one */
+  dlg = newDialog(Object.fromEntries(Object.entries({ ...th, ...fresh }).map(([k, v]) => [k, v.data])));
+  engineP.then(m => m.presetThumbs((k, d) => dlg.setThumb(k, d), fresh)).catch(() => {});
  }
  dlg.open(go, tab);
 };

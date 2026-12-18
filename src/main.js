@@ -7133,11 +7133,11 @@ export const hasScene = () => scened;
 mount(SavePoints, { target: $('spUI') });
 
 // preset thumbnails: each preset drawn once into the still empty editor (only while no scene is open) and cached in IndexedDB; the New dialog shows them as they arrive
-export const presetThumbs = async onThumb => {
+export const presetThumbs = async (onThumb, fresh = {}) => {
  const have = await SP.thumbs();
  for (const k of Object.keys(SCENES)) {
   const len = JSON.stringify(SCENES[k]).length;
-  if (have[k]?.len === len) continue;
+  if (have[k]?.len === len || fresh[k]) continue; /* fresh: committed in src/scene-thumbs.json */
   if (thumbStop) return;
   const data = await exclusive(async () => {
    if (scened || thumbStop) return 0;
