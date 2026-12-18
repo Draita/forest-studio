@@ -58,7 +58,7 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
   const CH = Math.ceil(CH0 * cap);
   const ambient = uniform(new THREE.Color(0.3, 0.38, 0.5));
   const maxT = uniform(24);
-  const frame = uniform(0);
+  const frame = uniform(0, 'uint');
   const pw = uniform(1);
   const ph = uniform(1);
   const res = uniform(new THREE.Vector2(1, 1));
@@ -77,7 +77,7 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
   const isSky = d => (renderer.reversedDepthBuffer ? d.lessThan(1e-6) : d.greaterThan(0.999999));
   const probe = () => {
     const i = instanceIndex.toFloat();
-    const y = floor(i.div(pw));
+    const y = floor(i.add(0.5).div(pw)); /* +0.5: i / pw in f32 can land just under k at exact multiples */
     return [i, i.sub(y.mul(pw)), y];
   };
   const inGrid = (x, y) => x.greaterThanEqual(0).and(y.greaterThanEqual(0)).and(x.lessThan(pw)).and(y.lessThan(ph));
@@ -86,7 +86,7 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
   const passA = (r, w) =>
     Fn(() => {
       const [i, px, py] = probe();
-      const s = i.mul(4).add(frame.mul(100003));
+      const s = instanceIndex.mul(4).add(frame.mul(100003)); /* uint: a float seed loses precision as frame grows */
       const pix = vec2(px, py).add(vec2(hash(s), hash(s.add(1))).mul(0.8).add(0.1)).mul(CELL);
       const uv = min(pix.div(res), vec2(0.9999));
       const ok = pix.x.lessThan(res.x).and(pix.y.lessThan(res.y)).and(isSky(D(uv)).not());
@@ -127,7 +127,7 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
       const g = instanceIndex.toFloat();
       const pi = floor(g.div(NT));
       const t = g.sub(pi.mul(NT));
-      const py = floor(pi.div(pw));
+      const py = floor(pi.add(0.5).div(pw));
       const px = pi.sub(py.mul(pw));
       const m0 = ld(meta[w], px.mul(3), py);
       const m1 = ld(meta[w], px.mul(3).add(1), py);
@@ -136,7 +136,7 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
       const n = m1.xyz;
       const vd = m1.w;
       const hv = m2.z.greaterThan(0.5);
-      const s = g.mul(4).add(frame.mul(100003)).add(7);
+      const s = instanceIndex.mul(4).add(frame.mul(100003)).add(7);
       const tc = texC(t);
       const d = octDec(tc.add(vec2(hash(s), hash(s.add(1))).sub(0.5).mul(0.9 / 8)));
       const cs = dot(n, octDec(tc));

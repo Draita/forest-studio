@@ -6,9 +6,8 @@
 // (sun x shadow map x dual-lobe HG, plus sky ambient), jittered inside the slice per frame and blended 0.9 with the reprojected previous froxel.
 // Pass 2: front-to-back integration along z -> (inscatter rgb, transmittance a). apply() = colour * T + inscatter at the pixel's depth.
 //
-// CALLER: the editor haze is scene.fogNode (fog.js applyFog). While Live runs do
-//   const fogOn = scene.fogNode; scene.fogNode = null;   // before the first Live render
-// and on Live exit  scene.fogNode = fogOn; fx.dispose();  (applyFog may reassign it, so also re-run applyFog on exit). Never apply both: haze would count twice.
+// CALLER: the editor haze is scene.fogNode (fog.js). Live passes set FOGE.value = 0 (editor haze off for that pass), other panes 1. Never apply both: haze would count twice.
+// On Live exit fx.dispose(); on a restart fx.reset() drops the history.
 // Per frame before rp.render(): fx.update(cam). In the chain: c = fx.apply(c) (pass the raw depth sample as depthNode at creation or as 2nd arg).
 import * as THREE from 'three/webgpu';
 import { Fn, If, uniformArray, float, vec2, vec3, vec4, ivec2, uvec3, uniform, instanceIndex, textureStore, texture, texture3D, texture3DLevel, hash, exp, log, max, mix, dot, normalize, pow, Loop, select, screenUV, perspectiveDepthToViewZ, renderGroup } from 'three/tsl';
@@ -34,7 +33,7 @@ const NEAR = 0.5;
 export const FAR = 1500; /* far enough for the tracer's distant fog banks (up to ~1.4 km): past it the pipe carries on with the analytic law */
 const LR = Math.log(FAR / NEAR);
 const OCT = 3;
-const MAXV = 48; /* fog volumes the grid adds to the main layer: 12 pockets x 2 domes + 12 wisps + 9 banks */
+const MAXV = 72; /* fog volumes the grid adds to the main layer: 12 pockets x 2 domes + 12 wisps, the pockets' 2x layering wisps (fog.js buildPockets) + 9 banks = 69 */
 let SM = 4096; // sun shadow map size (texel offset for the 4-tap PCF), read from sun.shadow.mapSize in build()
 
 // HG phase incl. 1/4pi
@@ -93,6 +92,7 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
   let wait = -1; // frames left before rebuilding after the shadow map was disposed (-1: not waiting)
   const onGone = () => {
     cs = null;
+    ready.value = 0; /* apply falls back to the analytic fog until the rebuild: the stale grid no longer matches the scene */
     wait = 2;
   };
 
@@ -144,7 +144,7 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
       const cur = vec4(L.mul(sigmaT), sigmaT);
       const pc = prevVP.mul(vec4(wp, 1)); // where this world point was last frame
       const pn = pc.xyz.div(pc.w);
-      const puv = vec3(pn.x.mul(0.5).add(0.5), pn.y.mul(-0.5).add(0.5), log(max(pc.w, NEAR).div(NEAR)).div(LR));
+      const puv = vec3(pn.x.mul(0.5).add(0.5), pn.y.mul(0.5).add(0.5), log(max(pc.w, NEAR).div(NEAR)).div(LR));
       const ok = puv.x.greaterThan(0).and(puv.x.lessThan(1)).and(puv.y.greaterThan(0)).and(puv.y.lessThan(1)).and(puv.z.greaterThan(0)).and(puv.z.lessThan(1)).and(pc.w.greaterThan(0)).and(first.lessThan(0.5));
       textureStore(out, uvec3(x, y, z), select(ok, mix(cur, texture3DLevel(hist, puv, 0), 0.9), cur)).toWriteOnly();
     })().compute(W * H * D, [64]);
@@ -154,10 +154,13 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
       const y = id.div(W);
       const acc = vec3(0).toVar();
       const T = float(1).toVar();
+      const nd = vec2(float(x).add(0.5).div(W), float(y).add(0.5).div(H)).mul(2).sub(1);
+      const vr = projInv.mul(vec4(nd, 1, 1));
+      const rl = vr.xyz.div(vr.z).length(); /* ray length per metre of view depth: slices are view-z thick, the ray through a corner froxel crosses more fog */
       Loop(D, ({ i }) => {
         const s = texture3DLevel(src, vec3(float(x).add(0.5).div(W), float(y).add(0.5).div(H), float(i).add(0.5).div(D)), 0);
         const sg = max(s.a, 1e-5);
-        const Ts = exp(sg.negate().mul(sliceZ(float(i).add(1)).sub(sliceZ(float(i)))));
+        const Ts = exp(sg.negate().mul(sliceZ(float(i).add(1)).sub(sliceZ(float(i)))).mul(rl));
         acc.addAssign(T.mul(s.rgb.sub(s.rgb.mul(Ts)).div(sg))); // Hillaire 2015: analytic integral over the slice
         T.mulAssign(Ts);
         textureStore(integ, uvec3(x, y, i), vec4(acc, T)).toWriteOnly();
@@ -175,6 +178,7 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
     if (wait > 0 && --wait) return;
     if (sdt !== csT || !wait) {
       cs?.flat().forEach((k) => k.dispose?.());
+      csT?.removeEventListener('dispose', onGone);
       cs = sdt ? build() : null; // wait one frame for the shadow map
       csT = sdt;
       wait = -1;
@@ -206,20 +210,25 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
     sunCol.value.copy(sun.color).multiplyScalar(sun.intensity);
     shM.value.copy(shadow.shadow.matrix);
     prevVP.value.copy(prev);
-    first.value = frame.value === 0 ? 1 : 0;
     ready.value = frame.value > 0 ? 1 : 0;
     const [a, b] = cs[frame.value & 1];
     renderer.compute(a);
     renderer.compute(b);
+    first.value = 0; /* history off only for the first frame and the frame after a rebuild (first = 1 there): resetting it from frame === 0 above undid the rebuild's reset */
     prev.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
     frame.value++;
   };
 
   // apply(colorNode, rawDepth?) -> fogged colour; rawDepth = non-linear depth at the pixel (lqPipe: depth.sample(screenUV)).
   // Until the grid exists apply returns fb (the caller's analytic fog), so a rebuilt pipeline does not flash unfogged.
+  /* near / far as uniforms that follow the camera: the 10 km world switches cam.far without rebuilding the pipeline */
+  const camN = uniform(cam.near).onRenderUpdate(() => (camN.value = cam.near));
+  const camF = uniform(cam.far).onRenderUpdate(() => (camF.value = cam.far));
   const apply = (colorNode, dNode = depthNode, fb = colorNode) => {
-    const vz = perspectiveDepthToViewZ(dNode, cam.near, cam.far).negate().clamp(NEAR, FAR);
-    const f = texture3D(integ, vec3(screenUV.x, screenUV.y.oneMinus(), log(vz.div(NEAR)).div(LR)));
+    const vz = perspectiveDepthToViewZ(dNode, camN, camF).negate().clamp(NEAR, FAR);
+    const t = log(vz.div(NEAR)).div(LR);
+    /* texel i holds the integral up to sliceZ(i + 1), so sample half a slice back; inside the first slice fade from no fog */
+    const f = mix(vec4(0, 0, 0, 1), texture3D(integ, vec3(screenUV.x, screenUV.y.oneMinus(), t.sub(0.5 / D))), t.mul(D).clamp(0, 1));
     return mix(fb, colorNode.mul(f.a).add(f.rgb), ready);
   };
 
@@ -233,7 +242,8 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
 
   const dispose = () => {
     for (const t of [...scat, integ]) t.dispose();
+    csT?.removeEventListener('dispose', onGone);
     cs = null;
   };
-  return { apply, farFog, update, dispose };
+  return { apply, farFog, update, dispose, reset: () => (first.value = 1) };
 }

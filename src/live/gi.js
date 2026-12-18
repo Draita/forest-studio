@@ -181,6 +181,8 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
     let cell = b + clamp( i0 + o, vec3i( 0 ), d - vec3i( 1 ) );
     let sl = ( ( cell % d ) + d ) % d;
     let pid = c * ${PP}u + u32( sl.x + sl.y * ${DX} + sl.z * ${DX * DY} );
+    /* a buried probe is never traced: a slot that scrolled in dead still holds the old cell's light and depth */
+    if ( ${deadRO}[ pid ] != 0u ) { continue; }
     let pp = vec3f( cell ) * s;
     let tw = select( 1.0 - a.x, a.x, o.x == 1 ) * select( 1.0 - a.y, a.y, o.y == 1 ) * select( 1.0 - a.z, a.z, o.z == 1 );
     let tp = normalize( pp - p );
@@ -432,7 +434,7 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
    u.cas[c].value.set(nb[0], nb[1], nb[2], s);
    bury(c);
   });
-  stampA.needsUpdate = true;
+  if (scrolled) stampA.needsUpdate = true; /* only when a slot was restamped */
  };
 
  let still = 0,
@@ -469,7 +471,8 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
    u.skyZ.value.copy(_c.set(sky?.zenith ?? (scene.background?.isColor ? scene.background : 0x9fb4c8))).multiplyScalar(k);
    u.skyH.value.copy(_c.set(sky?.horizon ?? 0xc9d3dc)).multiplyScalar(k);
    u.fog.value.set(FOGD.value * fogDk(), FKK.value, FB0.value, FTOP.value); /* the same extinction and fog light as the Live fog (pipe.js), so the cache sees what the pixels see */
-   u.fogC.value.copy(FOGC.value).multiplyScalar(ambT(cam.position.y));
+   /* the snapped cascade-0 centre height, not the camera's: a vertical camera move changes it only when the grid scrolls, so it doesn't thaw the bake */
+   u.fogC.value.copy(FOGC.value).multiplyScalar(ambT((base[0].y + DY / 2) * SP[0]));
    /* a fresh quasi-random rotation of the ray set each frame (golden-ratio sequence): the probes see different directions over time */
    u.rot.value.setFromMatrix4(_m.makeRotationFromEuler(_e.set(frame * 2.399963, frame * 1.618034, frame * 0.754878)));
    /* bake, freeze, rebake (as baked probe volumes in games, with Lumen-style budgeted updates on change): with HYST 0.97 a probe settles in about 100 updates,
@@ -539,7 +542,8 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
    kTrace?.dispose();
    kBlend.dispose();
    kSeen.dispose();
-   [irrA, depA, rayA, stampA, seenA, deadA, ageA].forEach(a => a.dispose?.());
+   /* r187 Attributes listens for an attribute's 'dispose' event and destroys its GPU buffer (StorageBufferAttribute has no dispose()) */
+   [irrA, depA, rayA, stampA, seenA, deadA, ageA].forEach(a => a.dispatchEvent({ type: 'dispose' }));
   }
  };
 }

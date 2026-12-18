@@ -80,10 +80,11 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  const camF = uniform(cam.far).onRenderUpdate(() => (camF.value = cam.far));
  const depthP = sample(uv => vec4(projectionDepth(depth.sample(uv).r, camN, camF)));
  const FDl = uniform(0).onRenderUpdate(() => (FDl.value = FOGD.value * fogDk())); /* Live extinction: the editor's FOGD scaled to the tracer's slab */
+ const PIu = uniform(cam.projectionMatrixInverse); /* a live reference: the raw Matrix4 went in as a constant fixed at build */
  /* fog transmittance at a screen uv, same law as fog.js (distance, mean density over the height span), from the depth buffer: the fog blur weighs its taps with it */
  const fogAt = uv => {
   const dpRaw = depth.sample(uv).r;
-  const vp = getViewPosition(uv, depthP.sample(uv).r, cam.projectionMatrixInverse);
+  const vp = getViewPosition(uv, depthP.sample(uv).r, PIu);
   const wy = camM.mul(vec4(vp, 1)).y;
   const m = camP.y.add(wy).mul(0.5);
   const hh = camP.y.sub(wy).abs().mul(0.5).max(0.5);
@@ -100,12 +101,13 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  let aoV = float(1);
  let probes = null;
  let ind = null;
+ const gk = uniform(0).onRenderUpdate(() => (gk.value = giReady() ? 1 : 0)); /* the probe GI and its contact shadows stay out until the GI cache is ready */
  if (q.gi && gi) {
   probes = screenProbes({ renderer, cam, depthNode: depthP, normalNode: normal, colorNode: col, velocityNode: vel, cache: gi, thinNode: dif.a, cap: q.fxy ?? 1 });
-  ind = dif.rgb.mul(probes.node.mul(LQT.giK).min(LQT.giMax)).mul(sky.oneMinus()); /* albedo x irradiance / pi; the scene colour has its env ambient and hemisphere bounce turned down while this runs */
+  ind = dif.rgb.mul(probes.node.mul(LQT.giK).min(LQT.giMax)).mul(sky.oneMinus()).mul(gk); /* albedo x irradiance / pi; the scene colour has its env ambient and hemisphere bounce turned down while this runs */
  }
  /* contact shadows take sun light out of the scene colour, which holds only the direct light while the probe GI runs (env and hemisphere are off then): what the sun map already shadowed is not darkened twice */
- if (q.contact && ind) c = c.mul(float(1).sub(contactShadow({ cam, sun, depthP, vp, camN, camF }).mul(sky.oneMinus())));
+ if (q.contact && ind) c = c.mul(float(1).sub(contactShadow({ cam, sun, depthP, vp, camN, camF }).mul(sky.oneMinus()).mul(gk)));
  if (q.ssgi) {
   const g = ssgi(col, depth, normal, cam);
   aoV = g.getAONode();
@@ -126,7 +128,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const nov = dot(N, normalize(vp.negate())).abs().clamp(0, 1);
   const fr = float(0.02).add(float(0.98).mul(float(1).sub(nov).pow(5)));
   const refl = r.rgb.div(nrm.a.max(0.05)).div(float(1).sub(nov.mul(nov)).max(0.05));
-  const hit = r.a.min(1);
+  const hit = r.a.mul(20).min(1); /* r.a is the hit's world distance in metres (0 on a miss): a 5 cm hit counts in full */
   const rough = nrm.a.div(0.8).oneMinus().mul(0.25).add(0.1);
   /* a miss reflects the sky (the env map is off in Live): sky radiance x haze along the reflected ray x sky visibility, which comes from the probes (their irradiance over the unoccluded sky irradiance) */
   let skyRefl = vec3(0);
@@ -155,15 +157,16 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const fa = mix(FC, c, T);
   const fogged = mix(fa, fx.apply(vec4(c, 1), dp, vec4(fa, 1)).rgb, LQT.fxK); /* c * T + in-scatter at the pixel's depth (sun shafts, ambient), T = the editor law; fxK 0 = the editor's plain haze (A/B handle) */
   const tK = uniform(1).onRenderUpdate(() => (tK.value = S.fog.on ? FXT.tf : FARK.value ? 1 : FXT.air)); /* fog off (clear air, fog.js AIR): past the grid the height-limited law left ridges above the thin air layer dark at the horizon, where the tracer fades them out; FXT.air x on the tail only matches it (calibrated on Forest Path; nearer hills inside the grid keep the grid's fog) */
-  const te = exp(len.sub(FAR).max(0).negate().mul(FDl).mul(od).mul(tK)); /* the grid ends at FAR: past it the old law carries on, so far hills melt into the haze as in the editor */
+  const te = exp(len.mul(float(1).sub(float(FAR).div(vp.z.negate().max(1e-3)))).max(0).negate().mul(FDl).mul(od).mul(tK)); /* the grid ends at view depth FAR (the ray's length past that plane): past it the old law carries on, so far hills melt into the haze as in the editor */
   const skF = uniform(1).onRenderUpdate(() => (skF.value = FXT.sky)); /* sky pixels go through the froxel fog too: the tracer's view rays cross the fog layer on the way to the sky, so the sky above the haze dims toward the fog's own light (FXT.sky 0 = the old unfogged sky) */
   /* past the grid, fade to the grid's own fog radiance on this ray, not FC: FC came out brighter than the froxel fog around it, so snowy far hills (.5-2.5 km) showed as white bars on the horizon */
   c = mix(mix(fogged, fx.farFog(FC), float(1).sub(te).mul(sky.oneMinus())), c, sky.mul(skF.oneMinus()));
  } else if (q.vol) {
-  vf = volFog({ scene, camera: cam, sun, depthNode: depth.sample(screenUV) });
+  vf = volFog({ scene, camera: cam, sun, depthNode: dp, density: FDl }); /* perspective depth: the pass depth is logarithmic and the volume pass reads it as perspective */
   c = mix(FC, c, T).add(vf.node.rgb.mul(LQT.volAdd)); /* fallback: Live's own haze law and colour (main.js lqFog drops the editor haze) plus the sun shafts */
  }
  let n = vec4(c, col.a);
+ let dofT = false; /* the DoF node renders into its own texture */
  if (q.dof && isCam) {
   const fd = uniform(15).onRenderUpdate(() => (fd.value = S.cam.focus));
   const fs = uniform(8).onRenderUpdate(() => (fs.value = S.cam.fStop));
@@ -174,10 +177,12 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
    sh.value = S.cam.shutter / Math.max(1 / 120, (t - t0) / 1000);
    t0 = t;
   });
-  n = vec4(camFx({ cam, colorNode: convertToTexture(n), depthNode: dp, velocityNode: vel.sample(screenUV).xy.mul(vec2(0.5, -0.5)) /* the MRT velocity is an NDC delta (TRAA converts it the same way) */, focusDist: fd, fStop: fs, shutter: sh, fps: 1, samples: 12, focalMm: S.cam.focal, widthPx: renderer.domElement.width, s0: S.cam.focus, n0: S.cam.fStop }).rgb, col.a);
+  const cf = camFx({ cam, colorNode: convertToTexture(n), depthNode: dp, velocityNode: vel.sample(screenUV).xy.mul(vec2(0.5, -0.5)) /* the MRT velocity is an NDC delta (TRAA converts it the same way) */, focusDist: fd, fStop: fs, shutter: sh, fps: 1, samples: 12, focalMm: S.cam.focal, widthPx: renderer.domElement.width, s0: S.cam.focus, n0: S.cam.fStop });
+  dofT = !!cf.getTextureNode; /* camFx returns the bare motion blur graph when the DoF gate is off */
+  n = vec4(cf.rgb, col.a);
  }
  if (q.bloom) {
-  if (!(q.dof && isCam)) n = convertToTexture(n); /* perf-live: without the camera effects n is still the whole composite graph, which the bloom's bright pass re-ran at half size next to TRAA's full-size copy: evaluate it once */
+  if (!dofT) n = convertToTexture(n); /* perf-live: without the camera effects n is still the whole composite graph, which the bloom's bright pass re-ran at half size next to TRAA's full-size copy: evaluate it once */
   /* only true highlights (sun disk and glints, ice / water speculars): the threshold is a post-exposure luminance (LQT.bloomT), well above exposed snow white, with a wide soft knee */
   /* lamp glare (q.glare, the art setting 'Lamp glare' > 0): a wider, stronger bloom (the veiling halo) plus a faint 6-ray star; the default path is unchanged */
   const gA = uniform(0).onRenderUpdate(() => (gA.value = S.art.glare ?? 0));
@@ -191,6 +196,14 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  /* q.traa false (quick render): the app jitters the camera itself and averages the frames, TRAA would overwrite that jitter with its own */
  if (q.traa !== false) {
   ta = n = traa(n, depth, vel, cam);
+  /* three's setViewOffset sets cam.aspect to the drawing buffer's aspect, which a smaller pane kept for the rest of the frame (squeezed): put the pane's aspect back, the view offset (jitter) stays on */
+  const so = ta.setViewOffset.bind(ta);
+  ta.setViewOffset = (w, h) => {
+   const a = cam.aspect;
+   so(w, h);
+   cam.aspect = a;
+   cam.updateProjectionMatrix();
+  };
   n.useSubpixelCorrection = LQTA.sub;
   n.maxVelocityLength = LQTA.maxV;
  }
@@ -198,9 +211,14 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   /* one texture for both: thick fog spreads a far object's image as well as fading it (the blur's own copy of the frame cost ~48 ms on Hill Line, as the extra pass re-ran upstream work), then a light sharpen that fades with fog */
   const t = n === ta ? ta.getTextureNode() : convertToTexture(n); /* perf-live: TRAA already resolves into a texture; convertToTexture copied it into another full-size one first */
   const px = vec2(1).div(screenSize);
-  const nb = t.sample(screenUV.add(vec2(px.x, 0))).rgb.add(t.sample(screenUV.sub(vec2(px.x, 0))).rgb).add(t.sample(screenUV.add(vec2(0, px.y))).rgb).add(t.sample(screenUV.sub(vec2(0, px.y))).rgb);
+  /* sharpen in a compressed domain x / (1 + x), then back: on linear HDR a highlight's neighbours went black in a ring */
+  const tm = x => x.div(x.add(1));
+  const tS = o => tm(t.sample(screenUV.add(o)).rgb);
+  const nb = tS(vec2(px.x, 0)).add(tS(vec2(px.x.negate(), 0))).add(tS(vec2(0, px.y))).add(tS(vec2(0, px.y.negate())));
   const cc = q.fogblur ? fogBlur({ tex: t, sAt: uv => fogAt(uv).T.oneMinus(), s0: T.oneMinus(), radius: LQT.fbr, taps: 8 }) : t.sample(screenUV).rgb;
-  n = q.sharpen ? vec4(cc.add(cc.mul(4).sub(nb).mul(LQT.sharp.mul(T.mul(T)))).max(0), 1) : vec4(cc, 1); /* sharpen 0.1 and fades with fog (T^2): Render (denoised) has about half Live's edge energy on Forest Path (mean |dx| 1.45 vs 2.98 at 0.25), and fogged plants read soft there */
+  const ct = tm(cc);
+  const y = ct.add(ct.mul(4).sub(nb).mul(LQT.sharp.mul(T.mul(T)))).max(0);
+  n = q.sharpen ? vec4(y.div(float(1).sub(y).max(1e-4)), 1) : vec4(cc, 1); /* sharpen 0.1 and fades with fog (T^2): Render (denoised) has about half Live's edge energy on Forest Path (mean |dx| 1.45 vs 2.98 at 0.25), and fogged plants read soft there */
  }
  const ov = pass(overlay, cam).getTextureNode();
  rp.outputColorTransform = false;
@@ -210,16 +228,23 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  return {
   fx,
   /* lin(true): linear, untone-mapped output, for a pane that draws it into a target which the canvas output pass then tone maps and encodes once */
-  restart: () => ta?._historyRenderTarget?.setSize(1, 1) /* TRAA sees a size change next frame and refills its history from this frame */,
+  restart: () => {
+   ta?._historyRenderTarget?.setSize(1, 1); /* TRAA sees a size change next frame and refills its history from this frame */
+   fx?.reset?.();
+  },
   lin: on => rp.outputNode !== OUT[+on] && ((rp.outputNode = OUT[+on]), (rp.needsUpdate = true)),
   render: () => {
    BGF.value = ambT(cam.position.y);
    BGD.value = fogDk();
    BGS.value = 1;
-   if (probes && giReady()) probes.update();
    fx?.update(cam);
    vf?.update(cam);
    rp.render();
+   /* the editor panes must not inherit Live's background fog */
+   BGF.value = 1;
+   BGD.value = 1;
+   BGS.value = 0;
+   if (probes && giReady()) probes.update(); /* after the frame: it reads this frame's buffers, not the last one's (stale after a still / moving pipeline switch) */
   },
   dispose: () => {
    BGF.value = 1;

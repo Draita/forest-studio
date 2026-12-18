@@ -132,6 +132,7 @@ export function impostor(parts) {
 export const impGeo = (im, I) => {
  let g = im.userData.ig;
  if (g?.userData.src !== I || g.attributes.iv.count < im.instanceMatrix.count) {
+  g?.dispose(); /* the old one's view index; the shared quad and index of I.geo upload again on their next draw */
   g = new THREE.BufferGeometry();
   for (const k in I.geo.attributes) g.setAttribute(k, I.geo.attributes[k]);
   g.setIndex(I.geo.index);

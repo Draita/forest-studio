@@ -1,8 +1,8 @@
 // Ported from Google Filament (Apache-2.0), https://github.com/google/filament
 // Licensed under the Apache License, Version 2.0, http://www.apache.org/licenses/LICENSE-2.0
-// Sources: shaders/src/surface_ambient_occlusion.fs, shaders/src/surface_shadowing.fs
+// Source: shaders/src/surface_ambient_occlusion.fs
 // Filament GLSL translated to three.js TSL. Engine uniforms are replaced by parameters.
-import { Fn, float, vec2, vec3, vec4, uniform, abs, acos, clamp, dot, exp2, max, min, mix, pow, select, smoothstep, sqrt, fract, perspectiveDepthToViewZ, screenCoordinate } from 'three/tsl';
+import { Fn, float, vec3, abs, acos, clamp, dot, exp2, max, min, mix, pow, select, smoothstep, sqrt } from 'three/tsl';
 
 // Specular AO modes (Filament SPECULAR_AMBIENT_OCCLUSION)
 export const SPECULAR_AO_OFF = 0;
@@ -67,36 +67,4 @@ export const multiBounceAO = (visibility, albedo) => gtaoMultiBounce(visibility,
 export const multiBounceSpecularAO = (visibility, albedo, specMode = SPECULAR_AO_SIMPLE) => {
   if (specMode === SPECULAR_AO_OFF) return vec3(1.0);
   return gtaoMultiBounce(visibility, albedo);
-};
-
-// Filament screenSpaceContactShadow + initScreenSpaceRay, in view space.
-// The ray runs from viewPos along lightDirView for `dist` metres, in `steps` steps with
-// interleaved-gradient-noise dither. Depth is read with depthTex.sample(uv) (standard [0,1] depth,
-// three default, not reversed-Z). Returns visibility in 0..1 (1 = lit).
-export const contactShadow = ({ depthTex, viewPos, lightDirView, camera, steps = 16, dist = 0.3 }) => {
-  const proj = uniform(camera.projectionMatrix);
-  const near = float(camera.near);
-  const far = float(camera.far);
-  const dt = 1.0 / steps;
-  const tol = abs(lightDirView.z).mul(dist * dt);
-  const ign = fract(float(52.9829189).mul(fract(dot(screenCoordinate.xy, vec2(0.06711056, 0.00583715)))));
-  const dither = ign.sub(0.5);
-  let occ = float(0.0);
-  let uv = vec2(0.5);
-  for (let i = 0; i < steps; i++) {
-    const t = dither.mul(dt).add(dt * (i + 1));
-    const p = viewPos.add(lightDirView.mul(t.mul(dist)));
-    const c = proj.mul(vec4(p, 1.0));
-    const ndc = c.xyz.div(c.w);
-    uv = vec2(ndc.x, ndc.y.mul(-1.0)).mul(0.5).add(0.5);
-    const sceneDist = perspectiveDepthToViewZ(depthTex.sample(uv).r, near, far).mul(-1.0);
-    const rayDist = p.z.mul(-1.0);
-    const dz = rayDist.sub(sceneDist);
-    const hit = select(abs(tol.sub(dz)).lessThan(tol), 1.0, 0.0);
-    occ = max(occ, hit);
-  }
-  // fade towards screen edges where depth is missing (uses the last sample uv)
-  const fade = max(abs(uv.sub(0.5)).mul(12.0).sub(5.0), vec2(0.0));
-  const occlusion = occ.mul(clamp(float(1.0).sub(dot(fade, fade)), 0.0, 1.0));
-  return float(1.0).sub(occlusion);
 };

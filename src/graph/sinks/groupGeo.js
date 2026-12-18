@@ -7,7 +7,7 @@
  * tips) with userData.cardV (cardLOD), the conifer cards of the exposed, up-facing sprays on the dusted half of the atlas by the layer's snow, snow cover shaded by facing.
  */
 import * as THREE from 'three/webgpu';
-import { growGroup, foliageOf, kindOf } from '../lib/treeGroups.js';
+import { growGroup, foliageOf, kindOf, clearGroups } from '../lib/treeGroups.js';
 import { SPECIES, speciesOf } from '../lib/species.js';
 import { woodCards } from '../../gen/lod.js';
 import { shadeGroup } from '../lib/groupShade.js';
@@ -63,7 +63,7 @@ export function groupShape(p, seed, hh, bc, host) {
    that settles once a worker has grown it; main.js build() asks for every shape of a layer first and builds when they are all in, the old meshes staying up meanwhile.
    A seed always goes to the same worker, whose evaluator cache then reruns only the edited nodes. Grown shapes: the last 160, by use */
 let TW = null;
-const ready = new Map(), wait = new Map(), bad = new Set();
+const ready = new Map(), wait = new Map(), bad = new Set(), gone = []; /* gone: shapes evicted past 160, freed by the next shapesPrune */
 const keyOf = (p, seed, hh) => JSON.stringify([{ ...p, pts: undefined }, seed, hh]);
 /* shapeGen: the scene a shape was last taken by. A scene replace (main.js applyState) drops the shapes the new scene did not take: ~13 MB each, and the last 160 held 2 GB after a few scene switches */
 let shapeGen = 0;
@@ -72,11 +72,13 @@ const took = k => {
  if (g) ready.delete(k), ready.set(k, g), (g.gen = shapeGen);
  return g;
 };
-export const shapesFrom = () => ++shapeGen;
+/* also drops the evaluator caches, here and in the tree workers: the new scene grows its own */
+export const shapesFrom = () => (clearGroups(), TW?.ws.forEach(w => w.postMessage({ clear: 1 })), ++shapeGen);
 /* the dropped shapes' shaded variants ({ b, l, s, co } geometries): main.js frees those no mesh still uses */
 export function shapesPrune(gen) {
  const out = [];
- for (const [k, g] of ready) if (!(g.gen >= gen)) ready.delete(k), shaped.get(g)?.forEach(v => v && out.push(v));
+ for (const [k, g] of ready) if (!(g.gen >= gen)) ready.delete(k), gone.push(g);
+ for (const g of gone.splice(0)) shaped.get(g)?.forEach(v => v && out.push(v));
  return out;
 }
 export function treeWorkers(spawn, n) {
@@ -110,7 +112,7 @@ export function treeNeed(p, seed, hh, bc) {
   }).then(
    g => {
     g ? ready.set(k, g) : bad.add(k);
-    for (const x of ready.keys()) if (ready.size > 160) ready.delete(x); else break;
+    for (const [x, o] of ready) if (ready.size > 160) ready.delete(x), gone.push(o); else break;
    },
    e => (bad.add(k), console.warn('tree worker', e))
   ).finally(() => wait.delete(k)));

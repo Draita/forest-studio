@@ -641,7 +641,6 @@ export function buildShore(T) {
    ior: 1.31,
    normalMap: nx,
    normalScale: new THREE.Vector2(1, 1),
-   colorNode: iceCol(tx),
    alphaHash: true,
    transparent: true,
    polygonOffset: true,
@@ -649,6 +648,7 @@ export function buildShore(T) {
    ...TEX.ice
   })
  ); // transparent: the tracer's stochastic alpha
+ ice.material.colorNode = iceCol(tx); /* after construction: setValues on the classic material warns and drops a colorNode */
  ice.position.set(T.lakeX, -0.73, T.lakeZ);
  ice.receiveShadow = true;
  shore.add(ice);
@@ -1271,13 +1271,13 @@ function lkSheet(y, B) {
    ior: 1.31,
    normalMap: nm,
    normalScale: new THREE.Vector2(0.6, 0.6),
-   colorNode: iceCol(tx),
    alphaHash: true,
    transparent: true,
    polygonOffset: true,
    polygonOffsetFactor: -3
   })
  );
+ m.material.colorNode = iceCol(tx);
  m.receiveShadow = true;
  LKI.add(m);
 }

@@ -27,7 +27,9 @@ export function quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass, layo
  const outQ = quad(texture(acc.texture));
  /* the first frame replaces, the rest add (no clear needed): each is already scaled by 1/N */
  QK.add = () => {
-  acc.setSize(PRT.width, PRT.height);
+  /* the first frame sizes the target; a later size change (resize, pane change) would mix two views */
+  if (!QK.n) acc.setSize(PRT.width, PRT.height);
+  else if (acc.width !== PRT.width || acc.height !== PRT.height) throw new Error('quick: the view changed');
   Object.assign(addQ.material, QK.n ? { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor } : { blending: THREE.NoBlending });
   renderer.setRenderTarget(acc);
   addQ.render(renderer);
@@ -42,12 +44,24 @@ export function quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass, layo
   const dev = renderer.backend.device;
   let moved = false; /* pre(): the shot camera's macro chunks and forest still changed */
   let stream = true; /* false after the settle loop: chunks and forest stay frozen through warm-up and accumulation */
-  const frame = async () => ((moved = stream && !!pre?.()), pass(), await dev.queue.onSubmittedWorkDone());
+  let stop = false;
+  /* every loop (settle, probe, ready, warm-up, frames) runs through frame, so Esc cancels any of them */
+  const frame = async () => {
+   if (stop) throw new Error('quick: cancelled');
+   moved = stream && !!pre?.();
+   pass();
+   await dev.queue.onSubmittedWorkDone();
+  };
   const res0 = S.render.res;
   const shutter0 = S.cam.shutter;
+  const asp0 = pcam.aspect; /* setViewOffset sets aspect = buffer w/h: put the pane's back after */
   const ov0 = overlay.visible;
-  let stop = false;
-  const onKey = e => e.key === 'Escape' && (stop = true);
+  /* input is blocked while the still renders: every key is swallowed, Esc cancels */
+  const onKey = e => {
+   e.stopPropagation();
+   e.preventDefault();
+   if (e.key === 'Escape') stop = true;
+  };
   const step = async (label, i, n) => {
    if (stop) throw new Error('quick: cancelled');
    hud(`Quick render ${preset}: ${label} ${i}/${n} (Esc cancels)`);
@@ -94,6 +108,7 @@ export function quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass, layo
     pcam.setViewOffset(z.x, z.y, halton(i, 2) - 0.5, halton(i, 3) - 0.5, z.x, z.y);
     await step('frame', i + 1, P.n);
    }
+   if (QK.n !== P.n) throw new Error('quick: the view changed');
    const v = renderer.getSize(new THREE.Vector2());
    renderer.setRenderTarget(null);
    renderer.setViewport(0, 0, v.x, v.y);
@@ -115,6 +130,8 @@ export function quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass, layo
    QK.k = '';
    fog?.();
    pcam.clearViewOffset();
+   pcam.aspect = asp0;
+   pcam.updateProjectionMatrix();
    renderer.setRenderTarget(null);
    S.cam.shutter = shutter0;
    overlay.visible = ov0;

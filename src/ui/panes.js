@@ -29,7 +29,7 @@ export function normPanes(P) {
 }
 // the old single `view` values (keys 1/2/3/0, View menu, older saves): one pane, or 'split' = top view beside the camera
 export function fromView(v, P) {
- const sh = P?.p?.find(q => q.sh === 'render') ? 'render' : 'ed';
+ const sh = P?.p?.find(q => q.sh === 'render') ? 'render' : P?.p?.slice(0, SPL[P.s]).some(q => q.sh === 'live') ? 'live' : 'ed';
  if (v === 'split') return normPanes({ s: 'h2', x: 0.5, p: [{ c: 'top', sh: 'ed' }, { c: 'cam', sh }], f: 0 });
  return normPanes({ s: '1', p: [{ c: CAMN[v] ? v : 'cam', sh: v === 'cam' || !v ? sh : 'ed' }] });
 }

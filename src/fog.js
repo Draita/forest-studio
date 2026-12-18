@@ -56,7 +56,8 @@ const rUni = v => tUni(v).setGroup(renderGroup),
    .div(hh.mul(2));
  })(); // mean of exp(-k (y - base)) over the height span the camera->point ray crosses (0 outside the layer)
 export const FOGC = rUni(new THREE.Color()),
- FOGD = rUni(0);
+ FOGD = rUni(0),
+ FOGE = rUni(1); /* editor haze on (1) / off (0) per pass: a Live pane draws its own fog, the Editor panes beside it keep this one */
 export let fogD0 = 0;
 export { FB0, FTOP, FKK, FOGK, FOGCAP, FARK };
 export const fogWorld = on => ((FARK.value = on ? 1 : 0), (FOGCAP.value = on ? 60000 : 440)); // height-falloff uniforms for live/volfog.js
@@ -65,6 +66,7 @@ scene.fogNode = tFog(
  tF(1)
   .sub(tExp(tPV.length().negate().mul(FOGD).mul(fogOD)))
   .max(tSmooth(2400, 3100, tPV.length()).mul(FOGD.sign()).mul(tF(1).sub(FARK)))
+  .mul(FOGE)
 ); // by distance, not view depth, so the haze doesn't shift as the camera turns; the terrain's far edge (450 m) melts fully into the fog
 // the edit-view sky gets the same haze, for the fog a ray crosses up to the slab tops (FOGK = column mean / bottom density) (all of it at and below the horizon), so sky and fogged ground meet without a seam
 export const FOGH = rUni(0),

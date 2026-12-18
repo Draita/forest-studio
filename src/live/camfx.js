@@ -2,7 +2,7 @@
 // and velocity-based motion blur scaled by the shutter. Both use three.js:
 // tsl/display/DepthOfFieldNode.js (near/far CoC, 64/16-tap bokeh) and tsl/display/MotionBlur.js (here with jittered taps, see mBlur).
 // bentSky (bent-normal sky occlusion) is NOT provided: r187 GTAONode exposes only the AO term, no bent normals.
-import { float, clamp, min, perspectiveDepthToViewZ, Fn, Loop, int, uv, vec4, fract, screenCoordinate, frameId } from 'three/tsl';
+import { float, clamp, min, perspectiveDepthToViewZ, Fn, Loop, int, uv, vec4, fract, screenCoordinate, frameId, uniform } from 'three/tsl';
 import { dof } from 'three/addons/tsl/display/DepthOfFieldNode.js';
 
 /* MotionBlur.js's taps sit at fixed steps along the velocity: a fast camera move stamped n hard copies of every edge (striped walls, streaked sky).
@@ -32,7 +32,12 @@ export function camFx({ cam, colorNode, depthNode, velocityNode = null, focusDis
   if (velocityNode && shutter) c = mBlur(c, velocityNode.mul(clamp(float(shutter).mul(fps), 0, 1)), samples);
   const coc = ((focalMm * focalMm) / (n0 * (s0 * 1000 - focalMm)) / 36) * widthPx;
   if (coc < 0.25) return c;
-  const vz = perspectiveDepthToViewZ(depthNode, cam.near, cam.far);
+  /* near / far as uniforms that follow the camera: the 10 km world switches pcam.far without rebuilding the pipeline */
+  const camN = uniform(cam.near).onRenderUpdate(() => (camN.value = cam.near));
+  const camF = uniform(cam.far).onRenderUpdate(() => (camF.value = cam.far));
+  const vz = perspectiveDepthToViewZ(depthNode, camN, camF);
   // dof(node, viewZ, focusDistance, focalLength = depth range that goes fully blurred, bokehScale)
-  return dof(c, vz, fd, fd.mul(0.6), float(coc * 2));
+  /* the bokeh follows focus and fStop live (the build-time coc above only gates the DOF on or off) */
+  const bk = float(((focalMm * focalMm) / 36) * widthPx).div(fs.mul(fd.mul(1000).sub(focalMm)).max(1e-3)).mul(2);
+  return dof(c, vz, fd, fd.mul(0.6), bk);
 }

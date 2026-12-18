@@ -247,6 +247,7 @@ export const macroTrace = tracing => {
  root.userData.hid = tracing;
  root.visible = !tracing && !!MF.M;
  if (skirt) skirt.visible = !tracing && !!MF.M;
+ ringTrace(tracing);
 };
 export const macroOn = () => !!MF.M;
 export { ROOT, NC };

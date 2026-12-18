@@ -33,14 +33,14 @@ class SunModel extends BaseLM {
   }
 }
 
-export function volFog({ scene, camera, sun, depthNode = null }) {
+export function volFog({ scene, camera, sun, depthNode = null, density = FOGD }) {
   // direction from the scene toward the sun, refreshed each render (sun may move)
   const toSunV = new THREE.Vector3();
   const toSun = uniform(toSunV).onRenderUpdate(() => toSunV.copy(sun.position).sub(sun.target.position).normalize());
 
   // sigma(y) * phase(view . toSun), x100 because the volume lighting model scales density by 0.01
   const scatter = Fn(({ positionRay }) => {
-    const sigma = FOGD.mul(FKK.mul(positionRay.y.sub(FB0)).negate().exp());
+    const sigma = density.mul(FKK.mul(positionRay.y.sub(FB0)).negate().exp());
     const c = positionRay.sub(cameraPosition).normalize().dot(toSun);
     return phase(c).mul(sigma).mul(100);
   });
@@ -66,6 +66,15 @@ export function volFog({ scene, camera, sun, depthNode = null }) {
   const volPass = pass(scene, camera, { depthBuffer: false, samples: 0 });
   volPass.setLayers(layers);
   volPass.setResolutionScale(0.25);
+  /* the still and the moving Live pipeline each add a box to this layer of the shared scene: each pass shows only its own box,
+     else the fog doubled and the other box read the other pipeline's depth */
+  mesh.visible = false;
+  const draw = volPass.updateBefore.bind(volPass);
+  volPass.updateBefore = (frame) => {
+    mesh.visible = true;
+    draw(frame);
+    mesh.visible = false;
+  };
   const node = gaussianBlur(volPass, uniform(0.6));
 
   // box follows the camera in xz and spans the fog layer in y

@@ -11,9 +11,9 @@ import { initRing } from './ring.js';
 /* top camera height: mtnH + 200 with the world (far = y + 200), else the usual 600 */
 export const topY = () => (MF.M ? S.world.mtnH + 200 : 600);
 
-/* height for the ground march: the window's rendered Ht inside it, the macro M' beyond; 65 km reach with the world */
+/* height for the ground march: the window's rendered Ht inside it, the macro M' beyond; 90 km reach with the world (the ring corners sit at ~84.9 km) */
 export const groundH = Ht => (MF.M ? (x, z) => (Math.max(Math.abs(x), Math.abs(z)) < 450 ? Ht(x, z) : macro.H && Math.max(Math.abs(x + macro.world.wx), Math.abs(z + macro.world.wz)) > 5000 ? macro.H(x, z) : MF.M(x, z)) : Ht);
-export const groundFar = () => (MF.M ? 65000 : 1500);
+export const groundFar = () => (MF.M ? 90000 : 1500);
 export const traceFar = () => (MF.M ? 16000 : 6000);
 
 /* called once from main.js after the terrain exists. rebuild = buildTerrain, refog = applyFog */
@@ -23,7 +23,7 @@ export function wireMacro({ scene, Ht, tCol, farHills, rebuild, refog, dirty }) 
  onMacro(() => {
   const on = !!MF.M;
   farHills.visible = !on;
-  ecam.far = pcam.far = on ? 65000 : 3000;
+  ecam.far = pcam.far = on ? 90000 : 3000; /* past the square horizon ring's corners (~84.9 km) */
   ecam.updateProjectionMatrix();
   pcam.updateProjectionMatrix();
   tcam.far = on ? S.world.mtnH + 400 : 1500;
