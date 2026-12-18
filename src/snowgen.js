@@ -248,11 +248,33 @@ export const rippleH = createNoise4D =>
   0.8
  );
 export const JOBS = { snow: snowPixels, ripple: rippleH };
-// worker: the page posts simplex-noise's URL (workers have no import map) and a job name, gets the pixels back
+// worker: the page posts simplex-noise's URL (workers have no import map) and a job name, gets the pixels back.
+// The result is kept in Cache Storage, keyed by a hash of the code that makes it (the job, util.js's helpers, the noise URL): later boots skip the ~13 s
+const cached = async (job, url, make) => {
+ const v = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode([JOBS[job], mul, sstep, normH, url].join(' ')))),
+  key = `${self.location.origin}/snowgen/${job}/${[...v.slice(0, 8)].map(x => x.toString(16).padStart(2, '0')).join('')}`,
+  c = await caches.open('snowgen').catch(() => null),
+  hit = await c?.match(key);
+ if (hit) {
+  const b = await hit.arrayBuffer(),
+   n = JSON.parse(hit.headers.get('x-parts'));
+  let o = 0;
+  const p = Object.fromEntries(n.map(([k, len, T]) => [k, new (T === 'f' ? Float32Array : Uint8ClampedArray)(b.slice(o, (o += len)))]));
+  return p.h ?? p;
+ }
+ const p = await make(),
+  parts = p.buffer ? { h: p } : p;
+ try {
+  for (const r of await c.keys()) if (r.url.startsWith(`${self.location.origin}/snowgen/${job}/`)) await c.delete(r); /* an older build of this job */
+  await c.put(key, new Response(new Blob(Object.values(parts)), { headers: { 'x-parts': JSON.stringify(Object.entries(parts).map(([k, a]) => [k, a.byteLength, a instanceof Float32Array ? 'f' : 'u'])) } }));
+ } catch {} /* no Cache Storage (private window, quota): the next boot builds them again */
+ return p;
+};
 if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope)
  self.onmessage = async e => {
   try {
-   const p = JOBS[e.data.job]((await import(e.data.url)).createNoise4D);
+   const { job, url } = e.data,
+    p = await cached(job, url, async () => JOBS[job]((await import(url)).createNoise4D));
    self.postMessage(p, p.buffer ? [p.buffer] : Object.values(p).map(x => x.buffer));
   } catch {
    self.postMessage(null); /* the page builds them itself */
