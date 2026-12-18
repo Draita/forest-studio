@@ -38,7 +38,7 @@ export function inspire(seed, o = {}) {
  { const vn = rg(r, [11, 18]); side(vn, Math.max(6, vh(vn) * m.gap * .9), ri(r, [14, 30]), rg(r, [8, 14]), ri(r, [2, 5]), rg(r, [12, 18])); }
  // subject
  const [sx, sz] = W(su, D); let ty = eye + D * .07;
- if (m.subj === 'shore' || m.subj === 'tree') { const [p, lf] = m.subj === 'shore' ? [pk(r, SHORE), false] : r() < con ? ['Pine Large', true] : [pk(r, m.br), false]; O.push(['trees', { preset: p, leaves: lf, count: 1, seed: ri(r, [1, 9999]), scale: f1(Math.min(1.6, rg(r, m.sh ?? [16, 22]) / REAL[p])), snow: f1(rg(r, [.2, .45])) }, [sx, 0, sz], th + rg(r, [0, 6.28])]); if (m.subj === 'shore') ty = eye + D * .075; }
+ if (m.subj === 'shore' || m.subj === 'tree') { const [p, lf] = m.subj === 'shore' ? [pk(r, SHORE), false] : r() < con ? ['Pine Large', true] : [pk(r, m.br), false]; O.push(['trees', { preset: p, leaves: lf, count: 1, seed: ri(r, [1, 9999]), scale: f1(Math.min(1.6, rg(r, m.sh ?? [16, 22]) / REAL[p])), snow: f1(rg(r, m.tsn ?? [.2, .45])), well: .6 }, [sx, 0, sz], th + rg(r, [0, 6.28])]); if (m.subj === 'shore') ty = eye + D * .075; }
  else if (m.subj === 'figure') { const [k, p] = pk(r, FIG); O.push([k, { ...p }, [sx, 0, sz], th + Math.PI + rg(r, [-.7, .7])]); ty = 1.3; }
  else ty = eye + D * .03;
  // trail: a footpath from just ahead of the camera through the gap to (and past) the subject

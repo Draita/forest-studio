@@ -92,6 +92,30 @@ function lensMap(src, w, h, out = document.createElement('canvas')) {
 }
 // cos^4 lens falloff as gradient stops (r = 0 centre .. 1 corner), strength set by the layer opacity
 export const VIG = Array.from({ length: 33 }, (_, i) => [i / 32, Math.round(255 * Math.cos(Math.atan((i / 32) * 1.1)) ** 4)]); // 33 stops: no visible kinks between linear gradient segments
+/* the vignette as pixels (the VIG falloff, cos^4 of the field angle) with a random +-.5 level dither: a canvas radial gradient was banded in 8 bit and drawn in GPU tiles, a staggered ~32 px block pattern with rings across smooth fog skies */
+/* soft: the corner-softening mask instead (alpha ramps 0 at .55 of the half diagonal to 1 at the corner, as the old gradient stops) */
+const vMs = {};
+const vigMap = (w, h, soft = false) => {
+ const o = vMs[+soft];
+ if (o?.width === w && o?.height === h) return o;
+ const vM = (vMs[+soft] = document.createElement('canvas'));
+ vM.width = w;
+ vM.height = h;
+ const y = vM.getContext('2d'),
+  id = y.createImageData(w, h),
+  R = Math.hypot(w, h) / 2,
+  r = mul(w * 31 + h);
+ for (let j = 0; j < h; j++)
+  for (let i = 0; i < w; i++) {
+   const d = Math.hypot(i + 0.5 - w / 2, j + 0.5 - h / 2) / R,
+    v = 255 * Math.cos(Math.atan(d * 1.1)) ** 4 + r() - 0.5,
+    k = (j * w + i) * 4;
+   id.data[k] = id.data[k + 1] = id.data[k + 2] = soft ? 0 : v;
+   id.data[k + 3] = soft ? 255 * Math.min(1, Math.max(0, (d - 0.55) / 0.45)) + r() - 0.5 : 255;
+  }
+ y.putImageData(id, 0, 0);
+ return vM;
+};
 // vignette opacity: the slider times the lens: wider angle (cos^4 falls faster) and wider aperture (optical vignetting) darken the corners more; 1 at 50 mm f/5.6
 export const vigA = () => S.art.vignette * Math.min(1.8, Math.max(0.5, (50 / S.cam.focal) ** 0.4 * (5.6 / S.cam.fStop) ** 0.3));
 // toning = a white-balance gain, not a 'color' blend (that replaced the hue, so blue shadows went warm too): the tint scaled to max channel 1, multiplied at 2x the amount
@@ -322,18 +346,14 @@ export function compose(src, ret, split) {
    L('screen', F.h, () => x.drawImage(lensMap(src, w, h), 0, 0, w, h)); // halation, then corners softened: a blurred copy masked by a radial ramp (as #soft)
    const t = document.createElement('canvas'),
     y = t.getContext('2d'),
-    b = (1.2 * w) / (canvas.clientWidth || w),
-    gr = y.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.hypot(w, h) / 2);
+    b = (1.2 * w) / (canvas.clientWidth || w);
    t.width = w;
    t.height = h;
    y.filter = `blur(${b}px)`;
    y.drawImage(c, 0, 0);
    y.filter = 'none';
-   gr.addColorStop(0.55, '#0000');
-   gr.addColorStop(1, '#000');
    y.globalCompositeOperation = 'destination-in';
-   y.fillStyle = gr;
-   y.fillRect(0, 0, w, h);
+   y.drawImage(vigMap(w, h, true), 0, 0);
    L('source-over', Math.min(1, F.l), () => x.drawImage(t, 0, 0));
   }
   L('screen', 1, () => {
@@ -345,12 +365,7 @@ export function compose(src, ret, split) {
    x.fillRect(0, 0, w, h);
   });
   L('multiply', A.paper, () => x.drawImage(paper, 0, 0, w, h));
-  L('multiply', vigA(), () => {
-   const g = x.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.hypot(w, h) / 2);
-   VIG.forEach(([t, v]) => g.addColorStop(t, `rgb(${v},${v},${v})`));
-   x.fillStyle = g;
-   x.fillRect(0, 0, w, h);
-  });
+  L('multiply', vigA(), () => x.drawImage(vigMap(w, h), 0, 0));
   if (F.g && !split) L('hard-light', F.g, () => x.drawImage(grainMap(c, w, h), 0, 0));
   L('source-over', 1, () => 0);
  }
