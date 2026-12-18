@@ -54,6 +54,13 @@ Screen passes: about **7.2 P before → 6.2 P now** per settled frame. Moving fr
 | TRAA + output | 2 P + 2 P | The minimum for a temporally resolved, tone-mapped image with overlay. |
 | GI (probes + DDGI) | As now | Fewer rays or slower rounds makes GI respond slower to edits. |
 
+**Bandwidth view (the laptop: Iris Xe 96 EU, shared LPDDR4x, ~50 GB/s usable of ~68 GB/s peak, 1920×1080).** WebGPU ran on the Iris Xe: the `navigator.gpu` adapter reported vendor `intel`, not the Parsec virtual adapter. These are rough bytes per frame, not measurements:
+- One full-screen RGBA16F pass at 1080p writes 16.6 MB and reads about 1–2× that, so ~50 MB.
+- Settled frame: about 6.2 P of screen passes (~310 MB), plus the 4-target MRT and depth (~75 MB), plus the froxel grid (~100 MB). That is **~0.5 GB, about 10 ms of bandwidth**.
+- One VSM shadow refresh: 4096² depth plus 2 blurs over RG targets is **~0.9 GB, about 18 ms**, before the ~35M caster triangles.
+
+Commits 4–5 remove about 50 MB per settled frame and ~75 MB of froxel traffic per moving frame. Even at zero bandwidth, the ~19M-triangle scene pass stays. On top of that, the shadow refreshes while orbiting cost about 3–5 × 18 ms of bandwidth per second.
+
 So 50× (for example ~300 ms → 6 ms on the toaster) would need the scene pass alone to drop below about 1/7 of its triangle floor. Even with every post pass free, the triangles cap the speed-up at roughly **1.5–2×** on Forest Path. The gap can only be closed by changing LOD or by new systems.
 
 ## 4. Rejected ideas
