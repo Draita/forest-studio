@@ -149,7 +149,10 @@ export const macroForest = {
   reset();
  },
  update(camera) {
-  if (!ST.on || !macro.S) return false;
+  if (!ST.on || !macro.S) {
+   this.flush();
+   return false;
+  }
   const t0 = performance.now(),
    cp = camera.position;
   let busy = ST.done.length > 0;
@@ -177,6 +180,13 @@ export const macroForest = {
   fr.setFromProjectionMatrix(pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), ST.R.coordinateSystem);
   const sy = sm.sync(plan(lru.values(), cp, fr.planes.map(p => [p.normal.x, p.normal.y, p.normal.z, p.constant])));
   busy ||= sy.written + sy.freed > 0 || sy.compacted;
+  busy ||= dirty.size > 0;
+  this.flush();
+  this.ms = performance.now() - t0;
+  return busy || ST.inflight.size > 0 || ST.q.length > 0;
+ },
+ flush() {
+  if (!ST.scene) return;
   for (const s of dirty) {
    const h = shapes[s] ?? makeMesh(s);
    h.geometry.attributes.inst.needsUpdate = true;
@@ -184,8 +194,6 @@ export const macroForest = {
    h.visible = !ST.tracing && sm.slots[s].end > 0;
   }
   dirty.clear();
-  this.ms = performance.now() - t0;
-  return busy;
  },
  /* the path tracer walks the scene: impostors stay out of its BVH (hidden while it builds) */
  trace(on) {

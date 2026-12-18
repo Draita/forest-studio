@@ -81,13 +81,13 @@ export function chunkTrees(world, S, x0, z0, size) {
    const R = S.region(x, z),
     alt = S.alt(x, z),
     slope = S.slope(x, z),
-    burn = R.disturbance === 'burn',
-    wt = R.disturbance === 'windthrow',
+    burn = R.kind === 'burn' && R.disturbance > 0.5,
+    wt = R.kind === 'windthrow' && R.disturbance > 0.5,
     water = S.water(x, z),
     rock = S.rock(x, z),
     av = S.avalanche(x, z);
    const wob = 40 * vn(x / 90, z / 90, s + 5),
-    aEff = alt + 100 * Math.cos(S.aspect(x, z)) * Math.min(1, slope / 10) + wob,
+    aEff = alt + 100 * Math.cos((S.aspect(x, z) * Math.PI) / 180) * Math.min(1, slope / 0.2) + wob,
     aT = aEff + 40 * vn(x / 110, z / 110, s + 9) - wob;
    const kr = ss(TL - 10, TL + 10, aT),
     fade = 1 - ss(TL + 100, TL + 150, aT),
@@ -96,7 +96,7 @@ export function chunkTrees(world, S, x0, z0, size) {
    const isK = fr(uSp * 53.1) * zf < kr * 0.15 * fade;
    const sp = isK ? 0 : pickSpecies(uSp, aEff, water, burn);
    // edges of contrast: water, rock/steep and avalanche gullies cut p to 0 over 3-6 m; meadows by noise
-   const mk = (sp === 4 ? ss(1, 2.5, water) : ss(2, 5.5, water)) * (1 - ss(36, 38, slope)) * (1 - ss(0.4, 0.7, rock)) * (1 - ss(0.3, 0.6, av));
+   const mk = (sp === 4 ? ss(1, 2.5, water) : ss(2, 5.5, water)) * (1 - ss(0.75, 0.85, slope)) * (1 - ss(0.4, 0.7, rock)) * (1 - ss(0.3, 0.6, av));
    let pn = c;
    if (wt) pn *= 1 - 0.9 * ss(0.3, 0.5, fbm((Math.cos(windDir) * x + Math.sin(windDir) * z) / 160, (-Math.sin(windDir) * x + Math.cos(windDir) * z) / 25, 83 + s));
    if (burn) pn *= 0.45;

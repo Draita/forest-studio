@@ -21,7 +21,7 @@ export function sampler(g, { wx = 0, wz = 0, L0 = 0 } = {}) {
     slope: (x, z) => { const [a, b] = grad(x, z); return Math.hypot(a, b); },
     aspect: (x, z) => { const [a, b] = grad(x, z); return (Math.atan2(-a, b) * 180 / Math.PI + 360) % 360; }, /* compass deg the slope faces (0 = north = -z) */
     flow: (x, z) => g.flow[clamp(Math.round((z + wz + HALF) / CELL), 0, N - 1) * N + clamp(Math.round((x + wx + HALF) / CELL), 0, N - 1)],
-    region: (x, z) => { const r = regionAt(g.regions, x + wx, z + wz, ro); return { density: r.density, roughness: r.roughness, peak: r.peak, disturbance: r.disturbance }; },
+    region: (x, z) => { const r = regionAt(g.regions, x + wx, z + wz, ro); return { density: r.density, roughness: r.roughness, peak: r.peak, disturbance: r.disturbance, kind: r.kind }; },
     water: (x, z) => bil(g.water, x + wx, z + wz),
     rock: (x, z) => bil(g.masks.rock, x + wx, z + wz), avalanche: (x, z) => bil(g.masks.avalanche, x + wx, z + wz), scree: (x, z) => bil(g.masks.scree, x + wx, z + wz),
   };
