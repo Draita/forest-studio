@@ -16,6 +16,8 @@
 "lil-gui":"https://cdn.jsdelivr.net/npm/lil-gui@0.21.0/dist/lil-gui.esm.min.js",
 "simplex-noise":"https://cdn.jsdelivr.net/npm/simplex-noise@4.0.3/dist/esm/simplex-noise.js",
 "oidn-webgpu":"https://cdn.jsdelivr.net/npm/oidn-webgpu@0.6.2/dist/oidn.js"}}</script>
+<script>/* public/sw.js: repeat visits and offline start from the cache (built page only; the dev server drops a worker a preview left on its port); then store what loaded before it took over */
+'%PROD%' !== 'true' ? navigator.serviceWorker?.getRegistrations().then(rs => rs.forEach(r => r.unregister())) : navigator.serviceWorker?.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => addEventListener('load', () => caches.open('fs1').then(c => [location.href, ...performance.getEntriesByType('resource').map(e => e.name)].forEach(u => c.match(u).then(h => h || c.add(u)).catch(() => {}))))).catch(() => {});</script>
 </head><body>
 <div id="boot" class="off"><i></i><b>Forest Studio</b><span id="bootT">Preparing…</span></div>
 <style>#boot{position:fixed;inset:0;z-index:20;display:grid;place-content:center;justify-items:center;gap:10px;background:#1e1e1e;color:#8e8e8e;font:12px "Segoe UI",system-ui,sans-serif;transition:opacity .35s}#boot.busy{background:#1e1e1eb0}#boot.off{opacity:0;pointer-events:none}#boot i{width:28px;height:28px;border:3px solid #3f3f3f;border-top-color:#3c8fe8;border-radius:50%;animation:bootS .9s linear infinite}#boot b{color:#d6d6d6;font-weight:600;font-size:14px}@keyframes bootS{to{transform:rotate(1turn)}}</style>
