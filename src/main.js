@@ -407,7 +407,7 @@ const lifeHost = {
  plantEnv,
  feature: k => FEATURES.find(f => f.key === k)
 };
-setLifeSink(() => world.life(lifeHost));
+setLifeSink(() => applied && world.life(lifeHost)); /* nothing to plant before a scene is built */
 export function buildTerrain() {
  world.terrain();
  objs.children.forEach(o => {
@@ -4341,8 +4341,10 @@ function placeCam(cam) {
  ctlE.target.copy(ctlC.target);
 }
 let pendScene = null; /* the last loaded scene, until the macro world publishes (the world is built 600 ms later) */
+let applied = false; /* no scene built yet (boot, home open): the loop draws nothing */
 function applyState(st, keepHist) {
  /* keepHist: stay one undoable step instead of starting a new history */
+ applied = true;
  endTool();
  if (!keepHist) {
   $('layerFilter').value = '';
@@ -6993,6 +6995,7 @@ function vhDraw(q) {
 }
 const loopFn = t => {
  if (QK.on) return; /* a quick render drives its own frames */
+ if (!applied) return;
  const dt = Math.min(0.1, (t - last) / 1000);
  last = t;
  fly(dt);
@@ -7150,8 +7153,7 @@ export const presetThumbs = async onThumb => {
  }
 };
 
-// the engine starts out with an empty field; the home screen (src/home.js) picks the scene
-applyState({ s: {}, cam: SCENES['Return Home'].cam, objs: [] });
+// the engine starts out with nothing built (no empty field: its terrain, life and first render were ~10 s of main-thread work behind home); the home screen (src/home.js) picks the scene
 
 // hand the engine to the home screen
 provide({ createScene, openState, openSave, flush, hasScene, presetThumbs, hooks });
