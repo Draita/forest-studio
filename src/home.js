@@ -1,8 +1,8 @@
 // App entry: the home screen (Photoshop-style start: New / Open and a gallery of saves) and the boot of the engine behind it.
-// Nothing here imports three.js. main.js imports this file first, so home is drawn while the engine (WebGPU, textures, generators) loads; picking or creating a scene waits on provide() and shows "Preparing…" only if the user was faster.
+// Nothing here imports three.js. index.html loads this file and it imports main.js last, so home is drawn while the engine (WebGPU, textures, generators) loads; picking or creating a scene waits on provide() and shows "Preparing…" only if the user was faster.
 import { showTips } from './ui/tips.js';
 import './style.css';
-import { $, bg, fail } from './ui/boot.js';
+import { $, bg, fail, paint } from './ui/boot.js';
 import { mk } from './lib/dom.js';
 import { snowTile } from './lib/tiles.js';
 import { gz } from './lib/gz.js';
@@ -19,8 +19,9 @@ let eng = null,
  dlg = null,
  root,
  prog,
- homeOpen = false;
-// the engine: src/main.js imports this file first (so home is drawn while the engine's imports and awaits run) and calls provide() with its API once it is ready
+ homeOpen = false,
+ homeP = Promise.resolve(); // resolves once home is drawn and painted
+// the engine: src/main.js (imported at the end of this file) calls provide() with its API once it is ready
 let ready;
 const engineP = new Promise(r => (ready = r));
 export const provide = m => {
@@ -239,6 +240,8 @@ if (skip) {
  ]);
  document.body.append(root);
  homeOpen = true;
- refresh().then(() => (T.home = Math.round(performance.now())));
+ homeP = refresh().then(() => (T.home = Math.round(performance.now()))).then(paint);
  $('hNew').focus();
 }
+// the engine loads once home is drawn and painted: home is the page's entry, so the engine's module graph (three.js, the generators, ~250 files) no longer holds back the first paint
+homeP.catch(() => {}).then(() => import('./main.js'));

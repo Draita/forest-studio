@@ -1,5 +1,5 @@
 import { showShortcuts } from './ui/tips.js';
-import { provide } from './home.js'; /* first, so the home screen is drawn before the engine's own top-level awaits start */
+import { provide } from './home.js'; /* the page's entry (index.html); it imports this file once home is drawn */
 import { cvs, lsArr, mk } from './lib/dom.js';
 import { mount } from 'svelte';
 import { ui } from './ui/bridge.svelte.js';
