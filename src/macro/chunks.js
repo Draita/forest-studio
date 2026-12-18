@@ -3,14 +3,14 @@
    macroMat = snowMat's look (snow textures, sheen, sss) with altitude / slope / wind layers as vertex tint (field.js layerCol, the same function the window tCol uses),
    the sun-shadow grid as a texture, and a discard where max(|x|, |z|) < 450 (the window draws there). Not built for the tracer: userData.noTrace, hidden while it walks the scene. */
 import * as THREE from 'three/webgpu';
-import { texture, vec2, uniform, positionWorld, cameraPosition, materialColor, float, smoothstep, mix, abs, max, step, length } from 'three/tsl';
+import { texture, vec2, uniform, positionWorld, normalWorld, cameraPosition, materialColor, float, smoothstep, mix, abs, max, step, length } from 'three/tsl';
 import { snowMat } from '../snowmat.js';
 import { macro, mx, onMacro, onShade } from './world.js';
 import { MF } from './field.js';
 import { N, HALF } from './height.js';
-import { NC, NV, chunkIndex, buildChunk, selectChunks, ROOT } from './chunkgrid.js';
+import { NC, NV, chunkIndex, buildChunk, selectChunks, makeBook, ROOT } from './chunkgrid.js';
 
-const POOL = 240; /* a weak iGPU: fewer live chunk meshes (each holds 3 vertex arrays) */
+const POOL = 240; /* a weak iGPU: fewer live chunk meshes (each holds 3 vertex arrays); selection is capped at POOL - 20, the rest hold placeholders */
 const root = new THREE.Group();
 root.name = 'macroTerrain';
 root.userData.noTrace = true;
@@ -21,10 +21,7 @@ let shTex = null;
 let mat = null;
 let skirt = null;
 const slots = [];
-const live = new Map();
-let free = [];
-let want = [];
-let wantKeys = new Set();
+let book = null;
 let ver = -1;
 let lastSel = '';
 
@@ -46,12 +43,15 @@ const shade = (near, sh) => {
 };
 
 const mkMat = () => {
- const m = snowMat.clone();
+ /* plain standard material: no sheen / clearcoat / transmission, no snow normal map (it aliases at 10 km); slopes light from the vertex normals */
+ const m = new THREE.MeshStandardNodeMaterial();
  m.side = THREE.DoubleSide;
  m.vertexColors = true;
- /* the window's normal map tiles per 900 m of uv; macro uv runs to 5000 m, so it aliases to near-black: slopes come from the vertex normals only */
- m.normalMap = null;
- m.colorNode = materialColor.mul(shade(false, shTex ? texture(shTex) : texture(shadowTex())));
+ m.roughness = 0.92;
+ m.metalness = 0;
+ /* steep faces read darker so the sun/shade split shows even under flat sky light */
+ const slope = smoothstep(0.45, 0.95, normalWorld.y);
+ m.colorNode = materialColor.mul(shade(false, shTex ? texture(shTex) : texture(shadowTex()))).mul(mix(float(0.62), float(1), slope));
  /* the window draws max(|x|, |z|) < 450: discard it here (alphaTest on a step opacity) */
  m.opacityNode = step(450, max(abs(positionWorld.x), abs(positionWorld.z)));
  m.alphaTest = 0.5;
@@ -79,8 +79,8 @@ export function initMacro({ scene, Ht, tCol }) {
   m.receiveShadow = true;
   root.add(m);
   slots.push(m);
-  free.push(m);
  }
+ book = makeBook(slots);
  /* window skirt: a 10 m wall around the Â±450 edge (heights Ht at the border, tint tCol), so a crack to the macro ring never shows sky */
  /* empty position and uv: the tracer's BVH pass reads geometry.attributes.position.count, snowMat reads uv */
  const g0 = new THREE.BufferGeometry();
@@ -132,8 +132,7 @@ function on() {
  if (!skirt) return;
  skirt.visible = w;
  if (!w) {
-  live.forEach(m => ((m.visible = false), free.push(m)));
-  live.clear();
+  book.reset().forEach(m => (m.visible = false));
   windowShade(false);
   return;
  }
@@ -141,7 +140,7 @@ function on() {
  wzu.value = macro.world.wz;
  shTex?.dispose();
  shTex = shadowTex();
- mat.colorNode = materialColor.mul(shade(false, texture(shTex)));
+ mat.colorNode = materialColor.mul(shade(false, texture(shTex))).mul(mix(float(0.62), float(1), smoothstep(0.45, 0.95, normalWorld.y)));
  mat.needsUpdate = true;
  windowShade(true);
  ver = -1;
@@ -157,7 +156,7 @@ function windowShade(onn) {
 
 const out = { pos: null, nor: null, col: null, uv: null };
 function place(c) {
- const m = free.pop();
+ const m = book.take(c);
  if (!m) return false;
  const g = m.geometry;
  out.pos = g.attributes.position.array;
@@ -168,13 +167,10 @@ function place(c) {
  for (const k of ['position', 'normal', 'color', 'uv']) g.attributes[k].needsUpdate = true;
  g.boundingSphere.center.set(c.x0 + c.size / 2, (lo + hi) / 2, c.z0 + c.size / 2);
  g.boundingSphere.radius = Math.hypot(c.size / 2 * 1.42, (hi - lo) / 2) + 1;
- m.userData.c = c;
  m.position.y = 0;
  m.visible = true;
- live.set(c.k, m);
  return true;
 }
-const overlap = (a, b) => a.x0 < b.x0 + b.size && b.x0 < a.x0 + a.size && a.z0 < b.z0 + b.size && b.z0 < a.z0 + a.size;
 
 /* per frame: reselect when the camera moved, build the nearest missing chunk, release meshes whose replacement is complete (placeholders sink 3 m so they never z-fight) */
 export function updateChunks(cam) {
@@ -182,8 +178,7 @@ export function updateChunks(cam) {
  let changed = false;
  if (ver !== macro.ver) {
   ver = macro.ver;
-  live.forEach(m => ((m.visible = false), free.push(m)));
-  live.clear();
+  book.reset().forEach(m => (m.visible = false));
   skirt.userData.build();
   lastSel = '';
   changed = true;
@@ -192,24 +187,19 @@ export function updateChunks(cam) {
  const key = [p.x >> 4, p.y >> 4, p.z >> 4].join();
  if (key !== lastSel) {
   lastSel = key;
-  want = selectChunks(-macro.world.wx, -macro.world.wz, p.x, p.y, p.z, POOL - 20);
-  wantKeys = new Set(want.map(c => c.k));
-  for (const [k, m] of live) {
-   if (wantKeys.has(k)) continue;
-   const c = m.userData.c;
-   m.position.y = -3;
-   m.userData.old = true;
-   if (!want.some(w => overlap(w, c) && !live.has(w.k))) (m.visible = false), free.push(m), live.delete(k);
-  }
+  book.retarget(selectChunks(-macro.world.wx, -macro.world.wz, p.x, p.y, p.z, POOL - 20)).forEach(m => (m.visible = false));
+  book.live.forEach(m => (m.position.y = m.userData.old ? -3 : 0));
  }
  const t0 = performance.now();
- for (const c of want) {
-  if (live.has(c.k)) continue;
+ for (const c of book.want) {
+  if (book.live.has(c.k)) continue;
   changed = true;
   if (!place(c) || performance.now() - t0 > 4) break; /* at least one chunk, then until 4 ms are used */
  }
  /* placeholders whose cover is done */
- for (const [k, m] of live) if (!wantKeys.has(k) && !want.some(w => overlap(w, m.userData.c) && !live.has(w.k))) (m.visible = false), free.push(m), live.delete(k), (changed = true);
+ const gone = book.sweep();
+ gone.forEach(m => (m.visible = false));
+ if (gone.length) changed = true;
  return changed;
 }
 

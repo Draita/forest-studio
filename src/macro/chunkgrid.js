@@ -56,3 +56,42 @@ export function selectChunks(cx, cz, px, py, pz, cap = 320) {
   }
   return leaves.map(n => { const [x0, z0, s] = geo(n); return { k: n.l + ':' + n.i + ':' + n.j, x0, z0, size: s, d: dist(x0, z0, s) }; }).sort((a, b) => a.d - b.d);
 }
+
+/* Pure mesh bookkeeping for the chunk pool (Node-testable). Items are meshes ({ userData }); each is in exactly one place: `free` (a Set) or `live` (key -> item).
+   A live item whose key is no longer wanted is a placeholder (userData.old) until every wanted chunk overlapping it is live. A full pool evicts the farthest placeholder, never stalls. */
+const overlap = (a, b) => a.x0 < b.x0 + b.size && b.x0 < a.x0 + a.size && a.z0 < b.z0 + b.size && b.z0 < a.z0 + a.size;
+export function makeBook(items) {
+  const live = new Map(), free = new Set(items);
+  let want = [], keys = new Set();
+  const drop = (k, m) => { live.delete(k); free.add(m); m.userData.old = false; };
+  const covered = c => !want.some(w => overlap(w, c) && !live.has(w.k));
+  return {
+    live, free, get want() { return want; },
+    /* new selection: returns the items to hide (released placeholders) */
+    retarget(w) {
+      want = w; keys = new Set(w.map(c => c.k));
+      for (const m of live.values()) m.userData.old = !keys.has(m.userData.c.k);
+      return this.sweep();
+    },
+    sweep() {
+      const gone = [];
+      for (const [k, m] of live) if (m.userData.old && covered(m.userData.c)) (drop(k, m), gone.push(m));
+      return gone;
+    },
+    /* a mesh for chunk c, or null when the pool is all wanted chunks */
+    take(c) {
+      let m = free.values().next().value;
+      if (m) free.delete(m);
+      else {
+        let best = -1;
+        for (const [k, q] of live) if (q.userData.old && q.userData.c.d > best) (best = q.userData.c.d, m = q);
+        if (!m) return null;
+        live.delete(m.userData.c.k);
+      }
+      m.userData.old = false; m.userData.c = c;
+      live.set(c.k, m);
+      return m;
+    },
+    reset() { const a = [...live.values()]; live.clear(); a.forEach(m => (m.userData.old = false, free.add(m))); return a; },
+  };
+}
