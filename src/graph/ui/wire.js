@@ -83,6 +83,8 @@ export function wireGraph({ world, gui, panel, rebuild, commit, sync }) {
  };
  const onEdit = (k, cmd) => {
   if (quiet) return;
+  /* a history restore swapped the whole graph in (src/history.js): it rebuilds what changed itself, the panel only takes the new graph as its base (no second rebuild and commit) */
+  if (cmd?.op === 'replace') return void ((base = snapshot()), (struct = structOf()), (refBase = refsOf()));
   edited = true;
   const t0 = performance.now();
   if (k === 'pv' && isTick(cmd) && (cmd.op === 'batch' ? cmd.cmds.every(c => tick(c)) : tick(cmd))) return void performance.measure('graph:tick', { start: t0 });

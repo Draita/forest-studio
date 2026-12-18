@@ -598,7 +598,7 @@ export function natSync() {
   K = {
    u: a.un,
    w: [a.wd, a.ri, S.fog.on, S.fog.density].join(),
-   l: JSON.stringify([S.nature, S.snowfall.on, S.snowfall.count, S.snowfall.blow, S.snowfall.drift, S.snowfall.gust, S.snowfall.wind, S.fog.on, S.fog.density])
+   l: JSON.stringify([S.nature, S.snowfall.on, S.snowfall.count, S.snowfall.blow, S.snowfall.drift, S.snowfall.gust, S.snowfall.wind, a.ri * (S.fog.on ? sstep(0.003, 0.03, S.fog.density) : 0)]) /* of the fog, LIFE reads only the rime it frosts (features/frost.js, plants.js, frostPlace): a Visibility drag in clear air or without rime rebuilds nothing */
   };
  if (NK.u != null && K.u !== NK.u) {
   objs.traverse(o => o.userData.wp && wells(o));

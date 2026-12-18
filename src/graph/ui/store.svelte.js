@@ -88,7 +88,7 @@ export function replace(g, e = true) {
  edited = e;
  evc = null;
  lastKey = '';
- fire('rev', false);
+ fire('rev', false, { op: 'replace' });
 }
 export const subscribe = f => (subs.add(f), () => subs.delete(f));
 export const defOf = id => registry.get(nodeOf(store.g, id)?.type);
