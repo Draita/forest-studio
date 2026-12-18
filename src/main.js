@@ -2046,7 +2046,7 @@ export function build(o) {
   lodKey = '';
  }
  dirty('scene');
- lifeQ();
+ LIFEK.has(o.userData.kind) && lifeQ();
  o.userData.kind === 'trees' && GW?.refresh(); /* the graph panel lists this layer's tree group */
  refreshMarks();
  warmBVH();
@@ -2141,6 +2141,8 @@ export function addObj(kind, p = {}, pos = [0, 0, -10], rot = 0, scale = 1, uid 
  outline();
  return o;
 }
+/* the kinds LIFE reads (nature.js lifeStands, gen/frost.js, gen/weather.js, features/groundEnv.js): a town, fence, bird or trail build does not rebuild the ground plants */
+const LIFEK = new Set(['trees', 'scatter', 'prop', 'building', 'person', 'group', 'model']);
 export function del(o) {
  if (!o?.userData.kind) return;
  const selectedFollower = flockRoute(sel) === o;
@@ -2159,7 +2161,7 @@ export function del(o) {
  if (o.userData.rects) carve();
  outline();
  dirty('scene');
- lifeQ();
+ LIFEK.has(o.userData.kind) && lifeQ();
 }
 let NTH = 0;
 nInit({
