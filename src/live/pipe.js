@@ -177,6 +177,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   n = vec4(camFx({ cam, colorNode: convertToTexture(n), depthNode: dp, velocityNode: vel.sample(screenUV).xy.mul(vec2(0.5, -0.5)) /* the MRT velocity is an NDC delta (TRAA converts it the same way) */, focusDist: fd, fStop: fs, shutter: sh, fps: 1, samples: 12, focalMm: S.cam.focal, widthPx: renderer.domElement.width, s0: S.cam.focus, n0: S.cam.fStop }).rgb, col.a);
  }
  if (q.bloom) {
+  if (!(q.dof && isCam)) n = convertToTexture(n); /* perf-live: without the camera effects n is still the whole composite graph, which the bloom's bright pass re-ran at half size next to TRAA's full-size copy: evaluate it once */
   /* only true highlights (sun disk and glints, ice / water speculars): the threshold is a post-exposure luminance (LQT.bloomT), well above exposed snow white, with a wide soft knee */
   /* lamp glare (q.glare, the art setting 'Lamp glare' > 0): a wider, stronger bloom (the veiling halo) plus a faint 6-ray star; the default path is unchanged */
   const gA = uniform(0).onRenderUpdate(() => (gA.value = S.art.glare ?? 0));
@@ -195,7 +196,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  }
  if (q.sharpen || q.fogblur) {
   /* one texture for both: thick fog spreads a far object's image as well as fading it (the blur's own copy of the frame cost ~48 ms on Hill Line, as the extra pass re-ran upstream work), then a light sharpen that fades with fog */
-  const t = convertToTexture(n);
+  const t = n === ta ? ta.getTextureNode() : convertToTexture(n); /* perf-live: TRAA already resolves into a texture; convertToTexture copied it into another full-size one first */
   const px = vec2(1).div(screenSize);
   const nb = t.sample(screenUV.add(vec2(px.x, 0))).rgb.add(t.sample(screenUV.sub(vec2(px.x, 0))).rgb).add(t.sample(screenUV.add(vec2(0, px.y))).rgb).add(t.sample(screenUV.sub(vec2(0, px.y))).rgb);
   const cc = q.fogblur ? fogBlur({ tex: t, sAt: uv => fogAt(uv).T.oneMinus(), s0: T.oneMinus(), radius: LQT.fbr, taps: 8 }) : t.sample(screenUV).rgb;
