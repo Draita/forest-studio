@@ -7,6 +7,14 @@ Columns:
 - **tex / attr**: `renderer.info.memory` sizes
 - **nRT**: live render targets
 
+## Hardware
+
+The laptop is an i7-1185G7 with Intel Iris Xe integrated graphics.
+- WebGPU adapter in the measurement browser: `intel` / `gen-12lp`. That's the Iris Xe, not the Parsec virtual adapter.
+- `maxBufferSize` is 2048 MB.
+- There is no dedicated VRAM. Every "VRAM" number below comes out of the same 16 GB of system RAM as the JS heap, inside a ~2 GB GPU budget. So the ~1.2 GB texture floor on Fog Grove is about 60 % of that budget, and the tracer's ~1 GB is the main reason a scene switch can push the laptop into paging.
+- The headless viewport was 1254×762 at DPR 1. At 1920×1080 the screen-sized targets (froxel fog and probes are partly screen-sized, plus the pipeline targets) grow by up to ~2.2×. The fixed-size owners do not: shadow map, atlas, ground bake, snow.
+
 ## Commits and measured wins
 
 | commit | fix (one line) | measured |
