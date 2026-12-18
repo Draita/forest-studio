@@ -7,8 +7,6 @@ import { mk } from './lib/dom.js';
 import { snowTile } from './lib/tiles.js';
 import { gz } from './lib/gz.js';
 import * as SP from './lib/saves.js';
-import { newDialog } from './ui/newdlg.js';
-import { SCENES } from './scenes.js';
 addEventListener('contextmenu', e => e.target.closest?.('input, textarea, [contenteditable]') || e.preventDefault()); // no browser menu anywhere (home included, before the engine loads); text fields keep copy and paste
 
 bg.hold = true;
@@ -68,7 +66,10 @@ const openId = id => withEngine(m => m.openSave(id));
 // ---------- New dialog ----------
 const openNew = async tab => {
  if (!dlg) {
-  const th = await Promise.race([SP.thumbs().catch(() => ({})), new Promise(r => setTimeout(r, 1500, {}))]); // storage blocked or stalled (Brave Shields, an old tab holding the db): open without cached thumbnails instead of never
+  const [th, { newDialog }] = await Promise.all([
+   Promise.race([SP.thumbs().catch(() => ({})), new Promise(r => setTimeout(r, 1500, {}))]), // storage blocked or stalled (Brave Shields, an old tab holding the db): open without cached thumbnails instead of never
+   import('./ui/newdlg.js') /* the dialog, the presets and the forest generator it previews: loaded on the first New…, not before home is drawn */
+  ]);
   dlg = newDialog(Object.fromEntries(Object.entries(th).map(([k, v]) => [k, v.data])));
   engineP.then(m => m.presetThumbs((k, d) => dlg.setThumb(k, d))).catch(() => {});
  }
@@ -215,7 +216,8 @@ if (skip) {
  bg.hold = false;
  root = mk('div');
  engineP.then(async m => {
-  const name = decodeURIComponent((location.hash.match(/^#scene=(.*)/) || [])[1] || ''),
+  const { SCENES } = await import('./scenes.js'),
+   name = decodeURIComponent((location.hash.match(/^#scene=(.*)/) || [])[1] || ''),
    last = name ? null : (await SP.list()).find(s => s.auto);
   if (last) await m.openSave(last.id);
   else await m.createScene({ type: 'preset', name: name in SCENES ? name : 'Return Home' });
