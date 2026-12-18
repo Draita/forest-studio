@@ -26,7 +26,8 @@ export function inspire(seed, o = {}) {
  const sp = () => r() < con ? [pk(r, CON), true] : [pk(r, m.br), false];
  // a stand = one 'trees' object; width/depth are padded 4 m inside the wanted area because the clump generator spills about that far out
  const stand = (uc, vc, w, d, n, h, ex = {}) => { if (w < 6 || !clear(uc, vc, w, d)) return; const [p, lf] = ex.sp ?? sp(), [x, z] = W(uc, vc);
-  O.push(['trees', { preset: p, leaves: lf, count: Math.max(1, n | 0), width: f1(w, 1), depth: f1(d, 1), seed: ri(r, [1, 9999]), scale: f1(Math.min(1.6, h / REAL[p])), vary: .35, snow: f1(rg(r, [.15, .45])), well: .6 }, [x, 0, z], th]); };
+  const o = ['trees', { preset: p, leaves: lf, count: Math.max(1, n | 0), width: f1(w, 1), depth: f1(d, 1), seed: ri(r, [1, 9999]), scale: f1(Math.min(1.6, h / REAL[p])), vary: .35, snow: f1(rg(r, [.15, .45])), well: .6 }, [x, 0, z], th];
+  if (n >= .5) O.push(o); }; // a stand that rounds to no tree (the lone-tree moods' near-0 density) stays empty; its draws are still taken, so the rest of the seed is unchanged
  const side = (v, g, ext, d, n, h) => { for (const sg of [-1, 1]) { const out = g + ext, w = out - g - 8; stand(sg * (g + out) / 2, v, w, d, n * dens, h); } };
  // subject distance D along the view axis
  const D = lake ? lv + R + 12 : ri(r, m.D), su = f1(rg(r, [-1, 1]) * Math.max(5, vh(D) * m.gap) * .3, 1);

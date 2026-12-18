@@ -368,6 +368,19 @@ export function compose(src, ret, split) {
   L('multiply', vigA(), () => x.drawImage(vigMap(w, h), 0, 0));
   if (F.g && !split) L('hard-light', F.g, () => x.drawImage(grainMap(c, w, h), 0, 0));
   L('source-over', 1, () => 0);
+  if (!split) {
+   /* last: +-1 level triangular dither. Every layer above is blended in 8 bit, and the rounding of the low-opacity ones (vignette, lift, tone) leaves one-level contour rings across a smooth fog sky; a level of noise hides them as film grain would */
+   const d = x.getImageData(0, 0, w, h),
+    p = d.data,
+    r = mul(w * 131 + h);
+   for (let i = 0; i < p.length; i += 4) {
+    const n = r() - r();
+    p[i] += n;
+    p[i + 1] += n;
+    p[i + 2] += n;
+   }
+   x.putImageData(d, 0, 0);
+  }
  }
  if (ret) return c;
  const nm = `forest-studio-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}`,
