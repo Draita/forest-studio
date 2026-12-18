@@ -160,11 +160,13 @@ function restore(st) {
  for (const [uid, kind, p, pos, rot, sc, name] of st.o) {
   const o = have.get(uid);
   if (!o) {
+   mv = true;
    addObj(kind, p, pos, rot, sc, uid).name = name;
    continue;
   }
   o.name = name;
   if (JSON.stringify([o.userData.p, o.position.toArray(), o.rotation.y, o.scale.x]) === JSON.stringify([p, pos, rot, sc])) continue;
+  mv = true;
   o.userData.p = p;
   o.position.fromArray(pos);
   o.rotation.y = rot;
@@ -192,7 +194,7 @@ function restore(st) {
   }
  };
  ch.forEach(k => fn[k]?.());
- if (!ch.includes('snowfall') && S.snowfall.on) buildSnow();
+ if (!ch.includes('snowfall') && S.snowfall.on && (terr || mv)) buildSnow();
  natSync();
  dirty('cam');
  sync();
