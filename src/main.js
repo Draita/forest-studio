@@ -1016,7 +1016,7 @@ const builders = {
    HJ = [1.9, 2.9, 3.9].map((x, n) => Math.round(Math.min(x, hw * [0.3, 0.42, 0.55][n]) * 10) / 10), // NJ juveniles grown at their own height (true young form, not a shrunk adult): a multi-stem bush and two saplings
    EC = N > 4 && V > 1 && NJ,
    /* every layer is grown from its species group (see graph/lib/treeGroups.js); dead snags stay legacy */
-   gv = (...a) => (a[2] >= 0 && kindOf(p) && (PROBE ? (PROBE.push(treeNeed(p, a[1], a[5])), PSTUB) : groupShape(p, a[1], a[5], a[4], { needleTex, frostTex, twigTex }))) || treeGeo(...a),
+   gv = (...a) => (a[2] >= 0 && kindOf(p) && (PROBE ? (PROBE.push(treeNeed(p, a[1], a[5], a[4])), PSTUB) : groupShape(p, a[1], a[5], a[4], { needleTex, frostTex, twigTex }))) || treeGeo(...a),
    G = [...Array(V + NSG + NJ)].map((_, i) =>
     gv(
      p.preset,
