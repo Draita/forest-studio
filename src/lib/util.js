@@ -2,6 +2,12 @@
 
 export const D2R = Math.PI / 180;
 export const mul = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+// tileable 4D-noise heights over an N² torus: f(n, u, v) with n(fu, fv, s) (lib/tex.js normTex turns them into a normal map; snowgen.js uses them raw)
+export function normH(createNoise4D, N, f, k = 2) {
+ const n4 = createNoise4D(mul(N + k * 97)), h = new Float32Array(N * N), T = 6.2832;
+ for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = i / N * T, b = j / N * T; h[j * N + i] = f((u, v, s = 1) => n4(Math.cos(a) * u * s, Math.sin(a) * u * s, Math.cos(b) * v * s, Math.sin(b) * v * s), i / N, j / N); }
+ return h;
+}
 export const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 export const dist3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), lerp3 = (a, b, f) => [0, 1, 2].map(d => a[d] + (b[d] - a[d]) * f), wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
 /* 3-vectors written out (same arithmetic as the map forms, which stay for other lengths): these run per vertex in the tree nodes */

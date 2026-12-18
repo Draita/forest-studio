@@ -1,5 +1,5 @@
 import { showShortcuts } from './ui/tips.js';
-import { provide } from './home.js'; /* first, so the home screen is drawn before the engine's own top-level awaits start */
+import { provide } from './home.js'; /* the page's entry (index.html); it imports this file once home is drawn */
 import { cvs, lsArr, mk } from './lib/dom.js';
 import { mount } from 'svelte';
 import { ui } from './ui/bridge.svelte.js';
@@ -407,7 +407,7 @@ const lifeHost = {
  plantEnv,
  feature: k => FEATURES.find(f => f.key === k)
 };
-setLifeSink(() => world.life(lifeHost));
+setLifeSink(() => applied && world.life(lifeHost)); /* nothing to plant before a scene is built */
 export function buildTerrain() {
  world.terrain();
  objs.children.forEach(o => {
@@ -4406,8 +4406,10 @@ function placeCam(cam) {
 }
 let pendScene = null, /* the last loaded scene, until the macro world publishes (the world is built 600 ms later) */
  aimed = false; /* applyState of a scene turned toward the published world (reseatScene): that world stays, nothing waits for it */
+let applied = false; /* no scene picked yet (boot, home open): the loop draws nothing and nothing is planted */
 function applyState(st, keepHist) {
  /* keepHist: stay one undoable step instead of starting a new history */
+ applied = true;
  endTool();
  if (!keepHist) {
   $('layerFilter').value = '';
@@ -7091,6 +7093,7 @@ function vhDraw(q) {
 }
 const loopFn = t => {
  if (QK.on) return; /* a quick render drives its own frames */
+ if (!applied) return;
  if (LOW.on && t - last < 1000 / LOW.fps - 2) return; /* slow device: frame cap */
  const dt = Math.min(0.1, (t - last) / 1000);
  last = t;
@@ -7229,11 +7232,11 @@ export const hasScene = () => scened;
 mount(SavePoints, { target: $('spUI') });
 
 // preset thumbnails: each preset drawn once into the still empty editor (only while no scene is open) and cached in IndexedDB; the New dialog shows them as they arrive
-export const presetThumbs = async onThumb => {
+export const presetThumbs = async (onThumb, fresh = {}) => {
  const have = await SP.thumbs();
  for (const k of Object.keys(SCENES)) {
   const len = JSON.stringify(SCENES[k]).length;
-  if (have[k]?.len === len) continue;
+  if (have[k]?.len === len || fresh[k]) continue; /* fresh: committed in src/scene-thumbs.json */
   if (thumbStop) return;
   const data = await exclusive(async () => {
    if (scened || thumbStop) return 0;
@@ -7249,8 +7252,10 @@ export const presetThumbs = async onThumb => {
  }
 };
 
-// the engine starts out with an empty field; the home screen (src/home.js) picks the scene
+// the engine starts out with an empty field; the home screen (src/home.js) picks the scene. It is built (the first scene came out different ~1 in 3 times without it: fog over the far hills),
+// but not drawn or planted: its first render and life were ~6.6 s of main-thread work behind home
 applyState({ s: {}, cam: SCENES['Return Home'].cam, objs: [] });
+applied = false;
 
 // hand the engine to the home screen
 provide({ createScene, openState, openSave, flush, hasScene, presetThumbs, hooks });

@@ -4,7 +4,9 @@ import * as THREE from 'three/webgpu';
 import { texture as tTex, vec4 as tVec4 } from 'three/tsl';
 import { createNoise2D } from 'simplex-noise';
 import { mul, sstep } from './lib/util.js';
-import { normTex } from './lib/tex.js';
+import { normTex, hNorm } from './lib/tex.js';
+import { rippleJob } from './snowjobs.js';
+import { yieldNow } from './ui/boot.js';
 import { commit } from './history.js';
 import { S } from './state.js';
 import { scene, objs } from './view.js';
@@ -33,15 +35,7 @@ import {
 // to smear reflections into vertical streaks; mipmaps flatten it with distance, so the far water stays a crisp mirror
 // + mm-scale capillary fBm (tile ≈2.6 m at lakeR 42: base 13/tile ≈ 5 /m, 5 octaves, lacunarity 1.9, gain .5) whose amplitude a broad ~.9 m noise modulates, so calm and choppy patches alternate
 // after Infinigen (Princeton, BSD-3)
-const ripple = normTex(
- 512,
- (n, u, v) => {
-  let f = 0;
-  for (let o = 0, a = 0.5, s = 13; o < 5; o++, a *= 0.5, s *= 1.9) f += n(s, s) * a;
-  return (n(5, 20) * 0.6 + n(11, 44) * 0.25 + n(40, 80) * 0.15) * 0.6 + f * (0.25 + 0.75 * sstep(-0.4, 0.6, n(3, 3, 1.3))) * 0.5;
- },
- 0.8
-);
+const ripple = hNorm(512, await rippleJob, 0.8); /* heights: snowgen.js rippleH, in a worker home.js started at page load */
 ripple.repeat.set(40, 40);
 // body colour over the disc uv: silty brown-grey shallows at the rim, near-black blue-green deep water in the middle (multiplied by the mirror-driven base colour)
 const lakeCol = (() => {
@@ -64,13 +58,14 @@ const lakeCol = (() => {
 })();
 // roughness over the disc uv (shore at radius .82): mostly dead calm (.06) with a few wind-ruffled cat's-paw patches and streaks, fading to calm in the sheltered rim
 // so tree reflections stay crisp at the waterline and only soften with distance (the tracer's own spread), not smeared from the bank down
-const wind = (() => {
+const wind = await (async () => {
  const n = createNoise2D(mul(91)),
   N = 512,
   c = cvs(N),
   x = c.getContext('2d'),
   d = x.createImageData(N, N);
- for (let j = 0; j < N; j++)
+ for (let j = 0; j < N; j++) {
+  if (!(j & 63)) await yieldNow(); /* 8 slices: no long task while the engine loads behind home */
   for (let i = 0; i < N; i++) {
    const u = (i / N) * 2 - 1,
     v = (j / N) * 2 - 1,
@@ -79,6 +74,7 @@ const wind = (() => {
     k = (255 * (0.06 + 0.94 * sstep(0.2, 0.7, w) * sstep(0.97, 0.55 + 0.2 * n(u * 3 + 40, v * 3), rr))) | 0;
    d.data.set([k, k, k, 255], (j * N + i) * 4);
   }
+ }
  x.putImageData(d, 0, 0);
  return new THREE.CanvasTexture(c);
 })();

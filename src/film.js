@@ -6,7 +6,7 @@ import { initUNetFromURL } from 'oidn-webgpu';
 import { createNoise2D } from 'simplex-noise';
 import { mul } from './lib/util.js';
 import { S, clampS, grainMin } from './state.js';
-import { $, fail } from './ui/boot.js';
+import { $, fail, yieldNow } from './ui/boot.js';
 import { canvas } from './view.js';
 import { mode, lq, grainC, pt, saveFile } from './main.js';
 
@@ -133,6 +133,7 @@ const paper = document.createElement('canvas'),
   id = x.createImageData(1024, 1024),
   lo = createNoise2D(r);
  for (let i = 0; i < 1024 * 1024; i++) {
+  if (!(i & 16383)) await yieldNow(); /* 64 slices: no long task while the engine loads behind home */
   const px = i % 1024,
    py = (i / 1024) | 0,
    v = 236 + lo(px / 160, py / 160) * 7 + lo(px / 30, py / 30) * 3 + (r() - 0.5) * 14;
@@ -159,7 +160,7 @@ const paper = document.createElement('canvas'),
   gd.data.set([v, v, v, 255], i * 4);
  }
  g.putImageData(gd, 0, 0);
- $('paper').style.backgroundImage = `url(${paper.toDataURL('image/jpeg', 0.9)})`;
+ paper.toBlob(b => ($('paper').style.backgroundImage = `url(${URL.createObjectURL(b)})`), 'image/jpeg', 0.9); /* encoded off the main thread */
 }
 
 const OIDNW = 'https://cdn.jsdelivr.net/npm/oidn-weights@2.3.0-1/';
