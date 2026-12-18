@@ -382,6 +382,7 @@ const snowClone = () => {
  m.userData.snowW = true;
  return m;
 };
+const EMIT = new Set(['bulb', 'bulbNa', 'bulbLed', 'led']);
 export const propMesh = (G, k, on) => {
  const sn = k === 'rsnow' || k === 'snow';
  const m = new THREE.Mesh(
