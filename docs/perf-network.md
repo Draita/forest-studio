@@ -71,6 +71,10 @@ If every item marked "perf-boot" lands, the Home first visit becomes roughly thr
 
 **1000x faster repeat visits: the network part is reached (bytes needed 13.1 MB -> 0, offline works).** What is left on a repeat visit is CPU, not network: parsing/compiling ~3 MB of JS, WebGPU device and pipeline creation, the 4096² ground-normal bake, bark/fir decoding. Those are perf-boot / perf-live's floor and will be timed in the merge session.
 
+## Memory side effect (laptop: Iris Xe, i7-1185G7, 16 GB shared, 4C/8T)
+Checked in the browser pane: `navigator.gpu.requestAdapter()` (default and high-performance) returns vendor `intel`, architecture `gen-12lp` (Iris Xe), not the Parsec adapter; maxTextureDimension2D 16384, maxBufferSize 2 GiB.
+The shrunk files are CPU-side inputs (decoded to canvases/arrays for heights and the bake, never uploaded as GPU textures), so GPU memory is unchanged. Decoded RGBA at boot drops by ~58 MB of transient RAM: disp 2 x 16.8 MB -> 2 x 4.2 MB, arm 2 x 8.4 MB -> 2 x 0.13 MB, snow_02 16.8 MB -> 0.26 MB (also less data copied to the 3 bake workers).
+
 ## Rejected ideas
 - Re-encoding snow_03 / snow_field_aerial / fir twig normals as lossy JPEG/WebP (2-3x smaller): changes the ground and card normals by 3-13 % of slope rms; visible changes need your OK.
 - Plain downscaled "small first, full later" ground scans: the bake runs once, a second bake with the full scans would double the boot CPU on a toaster.
