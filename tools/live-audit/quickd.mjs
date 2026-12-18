@@ -6,6 +6,7 @@
 // node tools/live-audit/quickd.mjs world [off]   (10 km world on/off, waits for the build)
 // node tools/live-audit/quickd.mjs eval "js"  |  status  |  stop
 // SHARED: `start` reuses a running session (from any worktree: it swaps vite to this checkout and reloads the tab).
+// QUICKD_SLOT=1 env: a separate browser on ports 8769/9334 with its own profile (when another session holds the shared one).
 // Agents never `stop`: the browser stays warm for the next one. Only the user or the main session stops it.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -14,7 +15,8 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const STATE = join(tmpdir(), 'forest-quickd.json');
+const SLOT = +(process.env.QUICKD_SLOT ?? 0) /* QUICKD_SLOT=1,2..: a separate browser (own state, profile and ports) that never touches the shared one */;
+const STATE = join(tmpdir(), SLOT ? `forest-quickd-${SLOT}.json` : 'forest-quickd.json');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const [cmd, ...rest] = process.argv.slice(2);
 const A = {};
@@ -83,9 +85,9 @@ if (old && existsSync(STATE)) {
  if (A.scene) (await loadScene(A.scene), (old.scene = A.scene), writeFileSync(STATE, JSON.stringify(old)));
  console.log('reused', moved ? 'switched to ' + ROOT : 'same checkout', A.scene ?? '');
 } else if (cmd === 'start') {
- const port = +(A.port ?? 8768);
- const cdp = +(A.cdp ?? 9333);
- const s = { port, cdp, vite: 0, root: '', profile: join(tmpdir(), 'fs-quickd-profile') /* kept across runs: its HTTP cache holds the CDN three.js (80 s cold) */, scene: '' };
+ const port = +(A.port ?? 8768 + SLOT);
+ const cdp = +(A.cdp ?? 9333 + SLOT);
+ const s = { port, cdp, vite: 0, root: '', profile: join(tmpdir(), 'fs-quickd-profile' + (SLOT ? '-' + SLOT : '')) /* kept across runs: its HTTP cache holds the CDN three.js (80 s cold) */, scene: '' };
  if (!(await up(`http://localhost:${port}/`))) {
   serve(s, port);
   for (let i = 0; i < 60 && !(await up(`http://localhost:${port}/`)); i++) await sleep(500);
@@ -124,7 +126,7 @@ else if (cmd === 'stop') {
  const s = st();
  if (s) {
   /* Edge hands off to a new process: kill every Edge on this profile, as run.py does */
-  const ps = `Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like '*${basename(s.profile)}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
+  const ps = `Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like '*${basename(s.profile)} *' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
   spawnSync('powershell', ['-NoProfile', '-Command', ps]);
   if (s.vite) spawnSync('taskkill', ['/PID', s.vite, '/T', '/F']);
   await sleep(1000);
