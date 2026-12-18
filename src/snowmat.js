@@ -351,7 +351,7 @@ export const snowLook = () => {
 // external textures (assets/manifest.json or Import): slot -> { map, normalMap, roughnessMap }. Ice takes normal/roughness only (its map is the edge mask)
 export const TEX = { snow: {}, bark: {}, ice: {} },
  REP = { snow: [300, 300], bark: [2, 6], ice: [40, 40] },
- MODELS = new Map();
+ MODELS = Object.assign(new Map(), { lazy: new Map() }); // lazy: bundled models (assets/manifest.json) not fetched yet, name -> url; main.js needModel loads one on first use
 let rebT;
 export function setTex(slot, ch, url) {
  if (slot === 'ice' && ch === 'map') return;

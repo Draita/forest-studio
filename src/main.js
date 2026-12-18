@@ -1370,6 +1370,7 @@ const builders = {
  model(o, p) {
   const src = MODELS.get(p.asset);
   if (!src) {
+   needModel(p.asset);
    const m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.7, 0.5).translate(0, 0.85, 0), new THREE.MeshStandardMaterial({ color: '#555' }));
    return o.add(m);
   } // placeholder until the file is imported
@@ -3953,7 +3954,7 @@ export function objPanel() {
    objGui.add({ s: () => explode(sel) }, 's').name('Separate into single people');
   },
   model: () => {
-   objGui.add(p, 'asset', [...MODELS.keys()]).name('Model');
+   objGui.add(p, 'asset', [...MODELS.keys(), ...MODELS.lazy.keys()]).name('Model');
    objGui.add(p, 'scale', 0.01, 10, 0.01).name('Scale');
    if (modelRig(p.asset)) {
     objGui.add({ e: () => editPose(sel) }, 'e').name('Pose…');
@@ -4796,6 +4797,15 @@ gltf.register(parser => {
  parser.textureLoader = new THREE.TextureLoader(parser.options.manager).setCrossOrigin(parser.options.crossOrigin);
  return { name: 'fs_img_textures' };
 });
+function needModel(name) {
+ const u = MODELS.lazy.get(name);
+ if (!u) return;
+ MODELS.lazy.delete(name);
+ loadGLB(u).then(
+  g => addModel(name, g.scene),
+  e => fail(`Could not load ${name}: ${e.message}`)
+ );
+}
 // stand it on the ground; scans without normals (e.g. Meshy) get smooth ones
 function addModel(name, root) {
  root.traverse(c => {
@@ -4904,11 +4914,8 @@ fetch(AS + 'manifest.json', { cache: 'no-cache' })
  .then(r => (r.ok ? r.json() : {}))
  .then(m => {
   for (const [slot, chs] of Object.entries(m.textures || {})) for (const [ch, u] of Object.entries(chs)) TEX[slot] && setTex(slot, ch, AS + u);
-  for (const [name, u] of Object.entries(m.models || {}))
-   loadGLB(AS + (u.file ?? u)).then(
-    g => addModel(name, g.scene),
-    e => fail(`Could not load ${name}: ${e.message}`)
-   );
+  for (const [name, u] of Object.entries(m.models || {})) MODELS.lazy.set(name, AS + (u.file ?? u)); /* fetched on first use (needModel), not at boot */
+  objs.children.forEach(o => o.userData.kind === 'model' && needModel(o.userData.p.asset));
  })
  .catch(() => {});
 addEventListener('keydown', e => {
