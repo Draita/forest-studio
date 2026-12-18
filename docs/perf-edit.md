@@ -35,6 +35,8 @@ The target was 100× and every edit inside one 16 ms frame. Reached:
 
 ### Why the 100× target is not reached: the floor
 
+Machine: i7-1185G7 (4 cores / 8 threads, throttles under load), Intel Iris Xe integrated GPU, 16 GB RAM, 1920×1080. Main-thread JS is the limit for edits. The ms figures below were taken while 7 sessions shared this laptop, so they are only good as ratios. The WebGPU adapter (Iris Xe, not the Parsec virtual display adapter) was not confirmed in my tab. None of the floors depend on the GPU: they are main-thread JS plus one BVH build.
+
 For one slider tick or one release, the work that remains is:
 
 1. **The S→graph re-merge per tick: 9 of 22 ms.** `world.pull()` rebuilds the whole wrapper graph from S (`migrateState` + `loadGraph` + merge + sort) whenever any S field changed. It cannot know which section changed. Minimum needed: copy the changed section's values onto its wrapper node's params, about 0.1 ms. A section-aware merge in `graph/world.js` + `migrate.js` would close that gap. That is new mapping code (each wrapper node renames or derives some S fields, for example sky ↔ sun), so per the brief it is **not built**. Estimated: fog/sun tick 22 → ~13 ms on this loaded laptop.
