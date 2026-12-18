@@ -328,7 +328,7 @@ export let groundN = null;
 bakeGroundNormal(
  THREE,
  snowN.image,
- ['snow_field_aerial', 'snow_03', 'snow_02'].map(n => `${AS}textures/${n}_nor_gl_2k.jpg`)
+ ['snow_field_aerial_nor_gl_2k.jpg', 'snow_03_nor_gl_2k.jpg', 'snow_02_nor_gl_256.webp'].map(f => `${AS}textures/${f}`) /* snow_02: its 8:1 averaged slopes, made by tools/shrink.py */
 )
  .then(t => {
   groundN = t;
