@@ -4380,7 +4380,8 @@ function placeCam(cam) {
  ecam.position.set(x + 25, y + 18 + H(x, z), z + 30);
  ctlE.target.copy(ctlC.target);
 }
-let pendScene = null; /* the last loaded scene, until the macro world publishes (the world is built 600 ms later) */
+let pendScene = null, /* the last loaded scene, until the macro world publishes (the world is built 600 ms later) */
+ aimed = false; /* applyState of a scene turned toward the published world (reseatScene): that world stays, nothing waits for it */
 function applyState(st, keepHist) {
  /* keepHist: stay one undoable step instead of starting a new history */
  endTool();
@@ -4406,7 +4407,7 @@ function applyState(st, keepHist) {
  const arr = x => (Array.isArray(x) ? structuredClone(x) : []);
  S.shots = arr(st.s?.shots);
  S.anim.keys = arr(st.s?.anim?.keys);
- const wv = S.world.on || MF.M ? MF.ver : -1; /* the world this scene stands on publishes later: its rebuild builds the terrain then */
+ const wv = aimed ? -1 : S.world.on || MF.M ? MF.ver : -1; /* the world this scene stands on publishes later: its rebuild builds the terrain then */
  openQueue(wv);
  wv < 0 && buildTerrain();
  GW?.synced();
@@ -4435,6 +4436,7 @@ function applyState(st, keepHist) {
  renderShots();
  keepHist || resetHist();
  commit();
+ if (aimed) return;
  pendScene = S.world.on || MF.M ? structuredClone(st) : null; /* a copy: reseatScene edits it, and presets come straight from SCENES */
  worldChanged();
 }
@@ -4446,7 +4448,14 @@ const reseatScene = () => {
  if (st.aimWorld && macro.S) {
   st.aimWorld = false;
   st.s = { ...st.s, world: { ...S.world, ...st.s?.world, wx: S.world.wx, wz: S.world.wz } };
-  if (aimWorld(st, macro.S.M, macro.H)) return applyState(st, true);
+  if (aimWorld(st, macro.S.M, macro.H)) {
+   aimed = true;
+   try {
+    return applyState(st, true);
+   } finally {
+    aimed = false;
+   }
+  }
  }
  placeCam(st.cam);
  pcam.updateMatrixWorld();
