@@ -73,7 +73,7 @@
    "v": 1,
    "params": {
     "level": 2,
-    "mode": "alternate",
+    "mode": "spiral",
     "count": 1,
     "spacing": 0.176,
     "offset": 137.5,
@@ -323,7 +323,7 @@
    "v": 1,
    "params": {
     "level": 3,
-    "mode": "alternate",
+    "mode": "spiral",
     "count": 1,
     "spacing": 0.128,
     "offset": 137.5,

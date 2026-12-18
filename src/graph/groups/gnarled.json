@@ -73,7 +73,7 @@
    "v": 1,
    "params": {
     "level": 2,
-    "mode": "alternate",
+    "mode": "spiral",
     "count": 1,
     "spacing": 0.2,
     "offset": 137.5,
@@ -180,7 +180,7 @@
     "tipUp": 0,
     "kink": 0.5,
     "flat": 0,
-    "stubs": 0,
+    "stubs": 3,
     "useMask": false,
     "mask": {
      "cx": 0,
@@ -309,7 +309,8 @@
     "forkAngle": 45,
     "leaderBend": 0.3,
     "leaderWander": 0.3,
-    "leaderKink": 0.22
+    "leaderKink": 0.22,
+    "leaderStagger": 0.7
    },
    "pos": [
     0,
@@ -323,7 +324,7 @@
    "v": 1,
    "params": {
     "level": 3,
-    "mode": "alternate",
+    "mode": "spiral",
     "count": 1,
     "spacing": 0.144,
     "offset": 137.5,
