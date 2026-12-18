@@ -41,7 +41,8 @@ export function quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass, layo
   if (preset === 'final' && goodMs > 60000) throw new Error('quick: Good took over 60 s here, Final is not offered');
   const dev = renderer.backend.device;
   let moved = false; /* pre(): the shot camera's macro chunks and forest still changed */
-  const frame = async () => ((moved = !!pre?.()), pass(), await dev.queue.onSubmittedWorkDone());
+  let stream = true; /* false after the settle loop: chunks and forest stay frozen through warm-up and accumulation */
+  const frame = async () => ((moved = stream && !!pre?.()), pass(), await dev.queue.onSubmittedWorkDone());
   const res0 = S.render.res;
   const shutter0 = S.cam.shutter;
   const ov0 = overlay.visible;
@@ -67,7 +68,13 @@ export function quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass, layo
    S.render.res = res0 * s;
    layout();
    await frame(); /* builds the pipeline variant */
-   for (let i = 0; i < 60 && moved; i++) await frame(); /* the world streams around this camera first */
+   /* the world streams around this camera first: until nothing is pending for 3 frames in a row, or 20 s */
+   const ts = performance.now();
+   for (let idle = 0; idle < 3 && performance.now() - ts < 20000; ) {
+    await frame();
+    idle = moved ? 0 : idle + 1;
+   }
+   stream = false;
    const t1 = performance.now();
    for (let i = 0; i < 3; i++) await frame();
    const ms = (performance.now() - t1) / 3;

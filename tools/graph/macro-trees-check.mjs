@@ -13,10 +13,10 @@ const ok = (c, m) => {
 const stub = (alt, dens = 1) => ({
  M: (x, z) => 40 * vn(x / 300, z / 300, 3),
  alt: () => alt,
- slope: () => 12,
+ slope: () => 0.2,
  aspect: () => 1.2,
  flow: () => 0,
- region: () => ({ density: dens, roughness: 0.5, peak: 0, disturbance: 'none' }),
+ region: () => ({ density: dens, roughness: 0.5, peak: 0, disturbance: 0, kind: null }),
  water: () => 99,
  rock: () => 0,
  avalanche: () => 0
@@ -25,9 +25,9 @@ const W = { seed: 1234, cover: 1, treeline: 1800, snowline: 2400, windDir: 0.5 }
 const Sm = {
  ...stub(0),
  alt: (x, z) => 450 + 1300 * (0.5 + 0.5 * vn(x / 400, z / 400, 9)),
- slope: (x, z) => 20 + 25 * vn(x / 90, z / 90, 2),
+ slope: (x, z) => 0.35 + 0.5 * vn(x / 90, z / 90, 2),
  water: (x, z) => 8 + 8 * vn(x / 120, z / 120, 5),
- region: (x, z) => ({ density: 0.7, roughness: 0.5, peak: 0, disturbance: vn(x / 300, z / 300, 8) > 0.5 ? 'burn' : 'none' })
+ region: (x, z) => ({ density: 0.7, roughness: 0.5, peak: 0, disturbance: vn(x / 300, z / 300, 8) > 0.5 ? 1 : 0, kind: 'burn' })
 };
 const keys = r => {
  const a = [];
