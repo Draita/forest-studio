@@ -6,6 +6,7 @@ import { createNoise2D } from 'simplex-noise';
 import { mul, sstep } from './lib/util.js';
 import { normTex, hNorm } from './lib/tex.js';
 import { rippleJob } from './home.js';
+import { yieldNow } from './ui/boot.js';
 import { commit } from './history.js';
 import { S } from './state.js';
 import { scene, objs } from './view.js';
@@ -57,13 +58,14 @@ const lakeCol = (() => {
 })();
 // roughness over the disc uv (shore at radius .82): mostly dead calm (.06) with a few wind-ruffled cat's-paw patches and streaks, fading to calm in the sheltered rim
 // so tree reflections stay crisp at the waterline and only soften with distance (the tracer's own spread), not smeared from the bank down
-const wind = (() => {
+const wind = await (async () => {
  const n = createNoise2D(mul(91)),
   N = 512,
   c = cvs(N),
   x = c.getContext('2d'),
   d = x.createImageData(N, N);
- for (let j = 0; j < N; j++)
+ for (let j = 0; j < N; j++) {
+  if (!(j & 63)) await yieldNow(); /* 8 slices: no long task while the engine loads behind home */
   for (let i = 0; i < N; i++) {
    const u = (i / N) * 2 - 1,
     v = (j / N) * 2 - 1,
@@ -72,6 +74,7 @@ const wind = (() => {
     k = (255 * (0.06 + 0.94 * sstep(0.2, 0.7, w) * sstep(0.97, 0.55 + 0.2 * n(u * 3 + 40, v * 3), rr))) | 0;
    d.data.set([k, k, k, 255], (j * N + i) * 4);
   }
+ }
  x.putImageData(d, 0, 0);
  return new THREE.CanvasTexture(c);
 })();
