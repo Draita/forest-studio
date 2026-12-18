@@ -1932,7 +1932,9 @@ const builders = {
  }
 };
 // people / model meshes share cached geometry and materials (PMESH, MODELS): only their own snow patches, placeholders and a People group's trees (userData.sub, freed like a Trees layer) are disposed
-const clear = (o, kind = o.userData.kind) =>
+/* every mesh leaving: the 'dispose' event frees three's render object for it, which otherwise stays in RenderObjects._renderObjects (a strong Set) and keeps the mesh, its geometry and arrays alive while the geometry and material are shared caches (~600 MB after 5 scene switches) */
+const clear = (o, kind = o.userData.kind) => (
+ o.traverse(m => m !== o && m.isMesh && m.dispatchEvent({ type: 'dispose' })),
  kind === 'town' ? clearTown(o) : (o.userData.tdG && disposeTree(o), o.children.slice().forEach(c => {
   o.remove(c);
   if (c.userData.sub) return clear(c, 'trees');
@@ -1946,7 +1948,7 @@ const clear = (o, kind = o.userData.kind) =>
    c.material.dispose();
   }
   if (kind !== 'trees' || c.userData.well) c.geometry.dispose(); /* forest-studio: a layer's well/litter geometry is its own (the old code leaked it on delete) */
- }));
+ })));
 // tree / prop geometry caches, bounded: past the high-water mark the oldest entries no mesh in the scene uses are dropped and their geometry (and LOD twins) freed
 let trimT = 0,
  trimHi = 0;
