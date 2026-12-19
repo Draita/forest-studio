@@ -57,7 +57,7 @@ This writes one self-contained file, `build/index.html`, using vite-plugin-singl
 | `src/graph/` | Node-graph world generation (terrain, trees, city, atmosphere); see its `CONTEXT.md` |
 | `src/macro/` | 10 km macro world: chunked terrain and forest, workers |
 | `src/lib/` | Shared helpers: textures, saves, tiles, street planning, utilities |
-| `src/nature.js`, `src/scenes.js`, `src/snowmat.js`, `src/inspire.js` | Nature layer, presets, snow material, Inspire me |
+| `src/nature.js`, `src/scenes.js` (+ `src/scenes/*.json`, `src/art.json`), `src/snowmat.js`, `src/inspire.js` | Nature layer, presets, snow material, Inspire me |
 | `docs/` | Plans and reports, indexed in `docs/README.md` |
 | `vendor/gpt/` | Vendored and patched three-gpu-pathtracer 0.0.30 (MIT) |
 | `assets/` | Scanned textures, figure models (base64 `.txt`), poses and the asset manifest |
