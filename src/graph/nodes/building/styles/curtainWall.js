@@ -24,7 +24,7 @@ export default {
  setbacks: { mode: 'podiumTower', podiumFloors: 3, stepEvery: 12, stepDepth: 2.2, towerInset: 3.5, jitter: 0.25 },
  roof: { types: ['parapetFlat'], pitch: 0, overhang: 0, parapet: 1.1, parapetT: 0.2, sawtooth: null },
  balcony: { chance: 0, every: 0, depth: 0 },
- rooftop: { density: 0.008, kinds: { hvac: 3, lift: 2, antenna: 2, tank: 1, solar: 0 } },
+ rooftop: { density: 0.011, kinds: { hvac: 3, lift: 2, antenna: 2, tank: 1, solar: 0, mech: 2, cooling: 1, vent: 2 } },
  materials: { wall: 'wglass', trim: 'metal', roof: 'bitumen', glass: 'wglass', frame: 'metal', spandrel: 'metal' },
  colors: { wall: ['#5f7f8f', '#4d6b7a', '#6e8a96'], trim: '#c9ccce', frame: '#8c9296', spandrel: '#3a4650' },
  mods: { ribbon: 0, canopy: 2, rooftop: 2, balcony: 0, curtain: 6 }

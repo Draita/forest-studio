@@ -6,6 +6,7 @@
 import { toW, frameOf } from './bgeo.js';
 import LOOK from './buildingLook.json' with { type: 'json' };
 import MM from '../graph/nodes/building/styles/modernModules.json' with { type: 'json' };
+import ML from '../graph/nodes/building/styles/modernLook.json' with { type: 'json' };
 
 /* colours and the window / door kit: buildingLook.json; modern module sizes shared with styles/modernModules.json */
 const { glass: GLASS, dark: DARK, white: WHITE, alu: ALU, blinds: BLINDS, boxes: BOXES, brightDoors: BRIGHT_DOORS, grid: GRID, replaced: RP, modern: MC } = LOOK;
@@ -372,17 +373,124 @@ export function chimney_(B, m, pal, snow, SN) {
  }
 }
 
-/* modern modules (basic) */
-export function modern_(B, m, f, pal) {
+/* modern modules: window glass, frames and evening light come from styles/modernLook.json; pal.mod = { look, sd, glass, frame, spandrel, wall, ... } (set by buildings.js for era 'modern' styles) */
+const hx = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+const pickW = (list, r) => {
+ let t = 0;
+ for (const e of list) t += e[1];
+ r *= t;
+ for (const e of list) if ((r -= e[1]) <= 0) return e[0];
+ return list[list.length - 1][0];
+};
+/* a lit window's vertex colour: the glow colour x brightness x enc, as sRGB (bgeo linearises it); the 'wlit' material multiplies it back up (propmats wlit) so the albedo stays dark in daylight */
+const encLit = (c, b) => c.map(x => Math.pow(Math.min(1, x * b) * ML.light.enc, 1 / 2.2));
+const qd = (B, k, f, x0, y0, x1, y1, z, col) => B.quad(k, toW(f, x0, y0, z), toW(f, x1, y0, z), toW(f, x1, y1, z), toW(f, x0, y1, z), f.n, col);
+/* evening light of one window cell: null = dark, else { c: colour, b: brightness, blind: share of the pane a pulled blind covers }.
+   Per building an occupancy share, per floor (shared by every wall) a fully lit cool office floor or an empty one, per cell a hash draw; warm 2700-4000 K or cool white */
+export function litOf(M, wall, floor, cell, bonus = 0) {
+ const L = M.look.lit;
+ const sd = M.sd;
+ let p = L.on[0] + (L.on[1] - L.on[0]) * hh(sd, 901);
+ let cool = L.cool;
+ const fr = hh(sd, 902, floor);
+ if (fr < L.fullFloor) {
+  p = 0.93;
+  cool = 0.9;
+ } else if (fr < L.fullFloor + L.darkFloor) p = 0.05;
+ const s2 = sd + wall * 7;
+ if (hh(s2, 903 + floor, cell) >= Math.min(1, p + bonus)) return null;
+ const c = pickW(hh(s2, 905 + floor, cell) < cool ? ML.light.cool : ML.light.warm, hh(s2, 904 + floor, cell));
+ const b = ML.light.bright[0] + (ML.light.bright[1] - ML.light.bright[0]) * hh(s2, 906 + floor, cell);
+ return { c, b, blind: hh(s2, 907 + floor, cell) < L.blind ? 0.25 + 0.5 * hh(s2, 908 + floor, cell) : 0 };
+}
+/* dark pane: the building's glass tint, a little different per window (sky and room reflections) */
+const darkGlass = (M, wall, floor, cell) => {
+ const t = 0.7 + 0.8 * hh(M.sd + wall * 7, 910 + floor, cell);
+ return [M.glass[0] * t, M.glass[1] * t, M.glass[2] * (0.85 + 0.5 * (t - 0.7))];
+};
+/* one pane (x0..x1, y0..y1) in frame f at depth z: lit (emissive key wlit, a pulled blind dims the top part) or dark glass with an occasional pale blind */
+function pane_(B, f, M, lit, x0, y0, x1, y1, z, wall, floor, cell) {
+ if (lit) {
+  if (lit.blind > 0) {
+   const yb = y1 - (y1 - y0) * lit.blind;
+   qd(B, 'wlit', f, x0, y0, x1, yb, z, encLit(lit.c, lit.b));
+   qd(B, 'wlit', f, x0, yb, x1, y1, z, encLit(lit.c, lit.b * 0.3));
+  } else qd(B, 'wlit', f, x0, y0, x1, y1, z, encLit(lit.c, lit.b));
+  return;
+ }
+ const g = darkGlass(M, wall, floor, cell);
+ const bl = hh(M.sd + wall * 7, 909 + floor, cell);
+ if (bl < M.look.lit.blind * 0.45) {
+  const yb = y1 - (y1 - y0) * (0.25 + 0.5 * hh(M.sd, 911, cell + floor * 131));
+  qd(B, 'wglass', f, x0, y0, x1, yb, z, g);
+  qd(B, 'wglass', f, x0, yb, x1, y1, z, [0.62 * M.tone, 0.6 * M.tone, 0.55 * M.tone]);
+ } else qd(B, 'wglass', f, x0, y0, x1, y1, z, g);
+}
+/* punched window of a modern facade: recessed pane (the wall has a hole, buildings.js), thin metal frame with a centre post and an optional transom, concrete sill, lintel on brick */
+export function mwin_(B, m, f, pal, k, rc) {
+ const M = pal.mod;
+ const L = M.look;
+ const { w, h, y } = m;
+ const rf = rc ? { ...f, o: f.o.map((x, i) => x - f.n[i] * rc) } : f;
+ const x0 = -w / 2;
+ const x1 = w / 2;
+ const y1 = y + h;
+ const cell = Math.round(m.u * 2);
+ pane_(B, rf, M, litOf(M, m.wall, k, cell), x0, y, x1, y1, 0.02, m.wall, k, cell);
+ const fw = L.frameW;
+ qd(B, 'metal', rf, x0, y, x0 + fw, y1, 0.04, M.frame);
+ qd(B, 'metal', rf, x1 - fw, y, x1, y1, 0.04, M.frame);
+ qd(B, 'metal', rf, x0 + fw, y1 - fw, x1 - fw, y1, 0.04, M.frame);
+ qd(B, 'metal', rf, x0 + fw, y, x1 - fw, y + fw, 0.04, M.frame);
+ if (w > 1.5) qd(B, 'metal', rf, -fw / 2, y + fw, fw / 2, y1 - fw, 0.04, M.frame);
+ if (L.transom && hh(M.sd, 912, k) < L.transom) qd(B, 'metal', rf, x0 + fw, y + h * 0.7, x1 - fw, y + h * 0.7 + fw, 0.04, M.frame);
+ if (L.sill) B.box('concrete', f, 0, y - 0.035, L.sill.d / 2, w + 0.18, 0.07, L.sill.d, M.wall.map(x => x * L.sill.tint), 'bd');
+ if (L.lintel) B.box('concrete', f, 0, y1 + L.lintel.h / 2 + 0.01, 0.03, w + 0.2, L.lintel.h, 0.06, M.wall.map(x => x * L.lintel.tint), 'bd');
+}
+
+/* modern modules (ribbon window, curtain grid, balcony, canopy, shop front) */
+export function modern_(B, m, f, pal, k = 0) {
  const dep = m.d || MM['balcony/bar'].d;
- if (m.type === 'window') {
+ const M = pal.mod;
+ if (m.type === 'window' && M) {
+  /* ribbon: a glass cell per mullion bay, each lit or dark by itself, head and sill bars, mullion strips, a sill ledge */
+  const fw = M.look.frameW;
+  const n = Math.max(1, Math.round(m.w / (m.mull || MM['window/ribbon'].mullEvery)));
+  const cw = m.w / n;
+  const y1 = m.y + m.h;
+  for (let c = 0; c < n; c++) {
+   const cell = Math.round(m.u * 2) * 64 + c;
+   pane_(B, f, M, litOf(M, m.wall, k, cell), -m.w / 2 + c * cw, m.y, -m.w / 2 + (c + 1) * cw, y1, 0.02, m.wall, k, cell);
+  }
+  for (let c = 0; c <= n; c++) qd(B, 'metal', f, -m.w / 2 + c * cw - fw / 2, m.y, -m.w / 2 + c * cw + fw / 2, y1, 0.045, M.frame);
+  qd(B, 'metal', f, -m.w / 2, y1 - fw, m.w / 2, y1, 0.045, M.frame);
+  qd(B, 'metal', f, -m.w / 2, m.y, m.w / 2, m.y + fw, 0.045, M.frame);
+  B.box('concrete', f, 0, m.y - 0.04, 0.09, m.w + 0.1, 0.08, 0.18, M.wall.map(x => x * 1.12), 'bd');
+ } else if (m.type === 'window') {
   B.box('wglass', f, 0, m.y + m.h / 2, 0.015, m.w, m.h, 0.03, GLASS);
   for (let x = -m.w / 2; x <= m.w / 2 + 1e-3; x += m.mull || MM['window/ribbon'].mullEvery) B.box('metal', f, x, m.y + m.h / 2, 0.04, MM['window/ribbon'].mullion, m.h, 0.06, MC.metal);
+ } else if (m.type === 'curtain' && M) {
+  /* spandrel strip at the floor edge, a glazed cell per bay (lit or dark by itself), mullion strips, a transom at the floor line */
+  const lobby = m.var === 'lobby';
+  const cols = m.cols || 1;
+  const cw = m.w / cols;
+  const sp = lobby ? 0 : MM['curtain/grid'].spandrelH;
+  const mw = MM[lobby ? 'curtain/lobby' : 'curtain/grid'].mullionW;
+  const yt = m.y + m.h - 0.1;
+  if (sp > 0) qd(B, 'metal', f, -m.w / 2, m.y, m.w / 2, m.y + sp, 0.03, M.spandrel.map(x => x * (0.9 + 0.2 * hh(M.sd, 913, k + m.wall * 41))));
+  for (let c = 0; c < cols; c++) {
+   const lit = litOf(M, m.wall, k, c, lobby ? M.look.lobby.on : 0);
+   pane_(B, f, M, lit, -m.w / 2 + c * cw, m.y + sp, -m.w / 2 + (c + 1) * cw, yt, 0.03, m.wall, k, c);
+  }
+  for (let c = 0; c <= cols; c++) qd(B, 'metal', f, -m.w / 2 + c * cw - mw / 2, m.y + sp, -m.w / 2 + c * cw + mw / 2, yt, 0.065, M.frame);
+  qd(B, 'metal', f, -m.w / 2, yt, m.w / 2, m.y + m.h, 0.065, M.frame);
+  if (sp > 0) qd(B, 'metal', f, -m.w / 2, m.y + sp - 0.06, m.w / 2, m.y + sp, 0.065, M.frame);
  } else if (m.type === 'curtain') {
   B.box('wglass', f, 0, m.y + m.h / 2, 0.03, m.w, m.h, 0.04, GLASS);
   const n = m.cols || 1;
   for (let i = 0; i <= n; i++) B.box('metal', f, -m.w / 2 + m.w * i / n, m.y + m.h / 2, 0.08, MM['curtain/grid'].mullionW, m.h, 0.1, MC.metal);
- } else if (m.type === 'balcony') {
+ } else if (m.type === 'shopfront' && M) shop_(B, m, f, pal);
+ else if (m.type === 'balcony') {
   const slab = MM['balcony/bar'].slab;
   B.box('concrete', f, 0, m.y + slab / 2, dep / 2, m.w, slab, dep, MC.slab);
   B.box('metal', f, 0, m.y + 0.6, dep - 0.03, m.w, MC.railH, 0.04, MC.metal);
@@ -391,7 +499,131 @@ export function modern_(B, m, f, pal) {
  }
 }
 
+/* shop front: glazed units of 4-7 m (each open and lit warm or cool, or shuttered and dark), posts, a door bay under the canopy, a fascia board per unit with sign letters.
+   The wall has a hole from the bulkhead up to the glass top (buildings.js holeOf), the glass sits in it */
+function shop_(B, m, f, pal) {
+ const M = pal.mod;
+ const SH = M.look.shop;
+ const SP = MM['shopfront/glass'];
+ const sd = pal.seed;
+ const rf = { ...f, o: f.o.map((x, i) => x - f.n[i] * SP.recess) };
+ const y0 = m.y + m.bulk;
+ const y1 = y0 + m.gh;
+ const x0 = -m.w / 2;
+ const x1 = m.w / 2;
+ const units = [];
+ let u = x0;
+ for (let i = 0; u < x1 - 0.5; i++) {
+  let e = u + SH.unit[0] + (SH.unit[1] - SH.unit[0]) * hh(sd, 920, i + m.wall * 17);
+  if (x1 - e < SH.unit[0] * 0.6) e = x1;
+  units.push([u, e]);
+  u = e;
+ }
+ const door = m.du - m.u;
+ const dw = SP.door;
+ units.forEach(([a, b], i) => {
+  const open = hh(sd, 921, i) < 0.82;
+  const cool = hh(sd, 922, i) < 0.3;
+  const c = pickW(cool ? ML.light.cool : ML.light.warm, hh(sd, 923, i));
+  const br = 0.75 + 0.25 * hh(sd, 924, i);
+  const panes = Math.max(1, Math.round((b - a) / 2.2));
+  const pw = (b - a) / panes;
+  for (let p = 0; p < panes; p++) {
+   const pa = a + p * pw;
+   const pb = pa + pw;
+   if (open) {
+    const bb = br * (0.9 + 0.2 * hh(sd, 925, i * 9 + p));
+    qd(B, 'wlit', rf, pa, y0, pb, y0 + m.gh * 0.7, 0.02, encLit(c, bb));
+    qd(B, 'wlit', rf, pa, y0 + m.gh * 0.7, pb, y1, 0.02, encLit(c, bb * 0.55));
+   } else {
+    qd(B, 'wglass', rf, pa, y0, pb, y1, 0.02, [0.3, 0.32, 0.34]);
+    qd(B, 'wglass', rf, pa, y0, pb, y0 + m.gh * 0.85, 0.025, [0.42, 0.43, 0.43]);
+   }
+  }
+  for (let p = 0; p <= panes; p++) qd(B, 'metal', rf, a + p * pw - SP.post / 2, y0, a + p * pw + SP.post / 2, y1, 0.05, M.frame);
+  /* fascia board and sign letters, proud of the wall plane above the opening */
+  const bc = pickW(ML.sign.boards.map(x => [x, 1]), hh(sd, 926, i));
+  const fy = y1 + 0.12 + m.fas / 2;
+  B.box('concrete', f, (a + b) / 2, fy, SP.fasciaD / 2, b - a - 0.1, m.fas, SP.fasciaD, bc, 'bd');
+  const lc = pickW(ML.sign.letters.map(x => [x, 1]), hh(sd, 927, i));
+  const nl = 3 + Math.floor(hh(sd, 928, i) * 5);
+  const lw = Math.min(0.4, (b - a - 1.2) / (nl * 1.5));
+  const tot = nl * lw * 1.5;
+  for (let q = 0; q < nl; q++) {
+   const lx = (a + b) / 2 - tot / 2 + q * lw * 1.5 + lw / 2;
+   qd(B, open ? 'wlit' : 'concrete', f, lx - lw / 2, fy - m.fas * 0.27, lx + lw / 2, fy + m.fas * 0.27, SP.fasciaD + 0.01, open ? encLit(lc, 0.95) : lc.map(x => x * 0.5));
+  }
+ });
+ qd(B, 'metal', rf, x0, y1 - 0.06, x1, y1, 0.05, M.frame);
+ /* door bay: frame posts and head over the glass, handle bar */
+ if (Math.abs(door) < m.w / 2 - dw) {
+  qd(B, 'metal', rf, door - dw / 2 - 0.05, y0, door - dw / 2 + 0.03, y0 + 2.3, 0.06, M.frame);
+  qd(B, 'metal', rf, door + dw / 2 - 0.03, y0, door + dw / 2 + 0.05, y0 + 2.3, 0.06, M.frame);
+  qd(B, 'metal', rf, door - dw / 2, y0 + 2.22, door + dw / 2, y0 + 2.3, 0.06, M.frame);
+  qd(B, 'metal', rf, door - 0.02, y0, door + 0.02, y0 + 2.22, 0.06, M.frame);
+ }
+}
+
+/* rooftop plant of the modern styles: m = { var, pos, rot, y, w, h, d }; every kind a few boxes / cylinders, colours from MC.rooftop varied per unit (own hash) */
 export function rooftop_(B, m) {
  const f = frameOf([m.pos[0], 0, m.pos[1]], Math.cos(m.rot), Math.sin(m.rot), -Math.sin(m.rot), Math.cos(m.rot));
- B.box(m.var === 'stair' ? 'concrete' : 'metal', f, 0, m.y + m.h / 2, 0, m.w, m.h, m.d, m.var === 'solar' ? MC.solar : MC.rooftop);
+ const q = j => hh(Math.round(m.pos[0] * 10), Math.round(m.pos[1] * 10), 940 + j);
+ const t = 0.85 + 0.3 * q(1);
+ const base = MC.rooftop.map(x => x * t);
+ const dark = [0.08, 0.09, 0.1];
+ const top = m.y + m.h;
+ const v = m.var;
+ if (v === 'solar') {
+  const rows = Math.max(1, Math.floor(m.d / 1.0));
+  for (let r = 0; r < rows; r++) {
+   const zz = -m.d / 2 + (r + 0.5) * (m.d / rows);
+   const hh2 = 0.55;
+   B.quad('wglass', toW(f, -m.w / 2, m.y + 0.15, zz - 0.35), toW(f, m.w / 2, m.y + 0.15, zz - 0.35), toW(f, m.w / 2, m.y + 0.15 + hh2, zz + 0.2), toW(f, -m.w / 2, m.y + 0.15 + hh2, zz + 0.2), [0, 0.8, 0.6], MC.solar);
+   B.box('metal', f, 0, m.y + 0.08, zz - 0.1, m.w, 0.16, 0.12, base, 'd');
+  }
+  return;
+ }
+ if (v === 'tank') {
+  const r = m.w / 2;
+  B.cone('metal', toW(f, 0, m.y + 0.6, 0), r, r, m.h - 1.2, 10, base);
+  B.cone('metal', toW(f, 0, top - 0.6, 0), r, r * 0.3, 0.6, 10, base.map(x => x * 0.9));
+  for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) B.box('metal', f, sx * r * 0.7, m.y + 0.3, sz * r * 0.7, 0.12, 0.6, 0.12, dark);
+  return;
+ }
+ if (v === 'antenna') {
+  B.box('metal', f, 0, m.y + m.h / 2, 0, 0.14, m.h, 0.14, base);
+  B.box('metal', f, 0, top - 1.4, 0, 1.6, 0.06, 0.06, base);
+  B.box('metal', f, 0, top - 2.6, 0, 1.0, 0.06, 0.06, base);
+  B.cone('metal', toW(f, 0.5, top - 3.6, 0.2), 0.45, 0.05, 0.25, 8, [0.85, 0.86, 0.86]);
+  B.box('wlit', f, 0, top + 0.1, 0, 0.16, 0.16, 0.16, encLit([1, 0.08, 0.05], 1));
+  return;
+ }
+ if (v === 'vent') {
+  B.cone('metal', toW(f, 0, m.y, 0), m.w * 0.3, m.w * 0.3, m.h * 0.8, 8, base);
+  B.cone('metal', toW(f, 0, m.y + m.h * 0.8, 0), m.w * 0.5, m.w * 0.1, m.h * 0.2, 8, base.map(x => x * 0.85));
+  return;
+ }
+ if (v === 'cooling') {
+  B.box('metal', f, 0, m.y + m.h / 2, 0, m.w, m.h, m.d, base);
+  for (const s of [-1, 1]) B.cone('metal', toW(f, s * m.w * 0.25, top, 0), Math.min(m.w, m.d) * 0.3, Math.min(m.w, m.d) * 0.3, 0.04, 12, dark);
+  for (let i = 0; i < 4; i++) qd(B, 'metal', f, -m.w / 2 + 0.2, m.y + 0.4 + i * 0.5, m.w / 2 - 0.2, m.y + 0.55 + i * 0.5, m.d / 2 + 0.01, dark);
+  return;
+ }
+ B.box(v === 'stair' ? 'concrete' : 'metal', f, 0, m.y + m.h / 2, 0, m.w, m.h, m.d, v === 'stair' ? [0.62 * t, 0.61 * t, 0.58 * t] : base);
+ if (v === 'stair') {
+  qd(B, 'metal', f, -0.5, m.y, 0.5, m.y + 2.1, m.d / 2 + 0.01, dark);
+  B.box('concrete', f, 0, top + 0.05, 0, m.w + 0.2, 0.1, m.d + 0.2, [0.7, 0.7, 0.68], 'd');
+ } else if (v === 'lift' || v === 'mech') {
+  const rows = v === 'mech' ? 4 : 3;
+  for (let i = 0; i < rows; i++) {
+   const yy = m.y + m.h * (0.25 + 0.6 * i / rows);
+   qd(B, 'metal', f, -m.w / 2 + 0.3, yy, m.w / 2 - 0.3, yy + 0.18, m.d / 2 + 0.01, dark);
+   qd(B, 'metal', f, -m.d / 2 + 0.3, yy, m.d / 2 - 0.3, yy + 0.18, m.w / 2 + 0.01, dark);
+  }
+  B.box('metal', f, 0, top + 0.05, 0, m.w + 0.15, 0.1, m.d + 0.15, base.map(x => x * 1.1), 'd');
+  if (v === 'mech') for (let i = 0; i < 2; i++) B.cone('metal', toW(f, (i - 0.5) * m.w * 0.45, top + 0.1, 0), 0.35, 0.35, 0.8, 8, base);
+ } else {
+  B.box('metal', f, 0, top + 0.06, 0, m.w * 0.7, 0.12, m.d * 0.7, dark, 'd');
+  qd(B, 'metal', f, -m.w * 0.4, m.y + 0.2, m.w * 0.4, m.y + m.h - 0.2, m.d / 2 + 0.01, base.map(x => x * 0.75));
+ }
 }

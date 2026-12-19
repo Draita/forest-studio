@@ -11,7 +11,9 @@ import { BGeo, frameOf, toW } from './bgeo.js';
 import { styleOf } from '../graph/nodes/building/styles/index.js';
 import { mul, sstep } from '../lib/util.js';
 import LOOK from './buildingLook.json' with { type: 'json' };
-import { hh, wh, vn, window_, door_, shutter_, post_, brace_, sign_, dormer_, chimney_, modern_, rooftop_, archPts, archRise } from './buildingMods.js';
+import { hh, wh, vn, window_, mwin_, door_, shutter_, post_, brace_, sign_, dormer_, chimney_, modern_, rooftop_, archPts, archRise } from './buildingMods.js';
+import ML from '../graph/nodes/building/styles/modernLook.json' with { type: 'json' };
+import MM from '../graph/nodes/building/styles/modernModules.json' with { type: 'json' };
 
 const { plaster: PLASTER, tiles: TILES, frames: FRAMES, shutters: SHUTTERS, doors: DOORS } = LOOK /* palettes: buildingLook.json */;
 export const SNOW = [0.82, 0.845, 0.87];
@@ -83,6 +85,17 @@ export function buildingMesh(spec, snow = 0) {
  pal.sn = sn;
  pal.lit = !!spec.lit;
  pal.SNOW = SNOW;
+ /* modern styles (era 'modern'): per-building wall tone, glass tint and frame colour from styles/modernLook.json (own hash stream); old styles never enter this */
+ const modern = S.era === 'modern' && !!ML.styles[S.id];
+ if (modern) {
+  const look = ML.styles[S.id];
+  const P = look.palettes[Math.floor(hh(sd, 950) * look.palettes.length)];
+  const tone = look.tone[0] + (look.tone[1] - look.tone[0]) * hh(sd, 951);
+  pal.wall = hex(P.spandrel || P.wall).map(x => x * tone);
+  pal.trim = pal.wall.map(x => x * 1.15);
+  pal.frame = hex(P.frame);
+  pal.mod = { look, sd, tone, glass: hex(P.glass), frame: pal.frame, spandrel: hex(P.spandrel || P.glass), wall: pal.wall };
+ }
  const fl = spec.floors || [];
  const ys = [];
  let yy = spec.plinth || 0;
@@ -150,6 +163,7 @@ export function buildingMesh(spec, snow = 0) {
   const q = m.shop || (m.var !== 'sash' && m.var !== 'pair') ? 1 : wh(sd, m, 20);
   const wf = (0.88 + 0.24 * hh(sd, 30)) * (k === 0 ? 1.1 : 1) * (q < 0.035 ? 0.6 : 1);
   const hf = (0.9 + 0.2 * hh(sd, 31, k)) * (k === 0 ? 1.05 : 1) * (q >= 0.035 && q < 0.06 ? 0.62 : 1);
+  if (modern) return { k, vm: m, rc: 0.18, blind: false };
   const rc = pal.gothic ? 0.3 : m.var === 'hatch' ? 0.08 : 0.15 + 0.08 * hh(sd, 32, k);
   return { k, vm: { ...m, w: m.w * wf, h: m.h * hf }, rc, blind: k > 0 && q > 0.975 };
  };
@@ -160,6 +174,12 @@ export function buildingMesh(spec, snow = 0) {
   if (o.blind) continue;
   const arch = m.var === 'arched' && o.vm.h > o.vm.w * 1.3;
   (holes[m.wall] ||= []).push({ ...o, arch, u0: m.u - o.vm.w / 2, u1: m.u + o.vm.w / 2, y0: m.y, y1: m.y + o.vm.h });
+ }
+ if (modern) {
+  for (const m of spec.modules || []) {
+   if (m.type !== 'shopfront' || !(m.wall >= 0 && m.wall < n)) continue;
+   (holes[m.wall] ||= []).push({ k: 0, vm: m, rc: MM['shopfront/glass'].recess, blind: false, arch: false, u0: m.u - m.w / 2, u1: m.u + m.w / 2, y0: m.y + m.bulk, y1: m.y + m.bulk + m.gh });
+  }
  }
  /* a cell minus axis-aligned rects -> remaining axis-aligned pieces */
  const clip = (c, rects) => {
@@ -184,8 +204,10 @@ export function buildingMesh(spec, snow = 0) {
  };
  const wallGrid = (e, i, y0, y1, k) => {
   const hs = (holes[i] || []).filter(h => h.k === k);
-  const nu = Math.max(1, Math.min(pal.gothic ? 44 : 24, Math.ceil(e.len / (pal.gothic ? 0.6 : 1.2))));
-  const nv = Math.max(1, Math.min(pal.gothic ? 34 : 99, Math.ceil((y1 - y0) / (pal.gothic ? 0.3 : 1.1))));
+  /* modern: coarse cells (one per floor, ~2.6 m wide; a curtain wall is hidden behind its glass, one cell) - the facade detail is in the window modules, not in vertex colours */
+  const cw = modern ? (S.facade?.kind === 'curtain' ? 1e3 : 2.6) : pal.gothic ? 0.6 : 1.2;
+  const nu = Math.max(1, Math.min(pal.gothic ? 44 : 24, Math.ceil(e.len / cw)));
+  const nv = modern ? 1 : Math.max(1, Math.min(pal.gothic ? 34 : 99, Math.ceil((y1 - y0) / (pal.gothic ? 0.3 : 1.1))));
   const W = (u, y, z = 0) => [e.a[0] + e.dx * u + e.nx * z, y, e.a[1] + e.dz * u + e.nz * z];
   const nn = [e.nx, 0, e.nz];
   for (let a = 0; a < nu; a++) {
@@ -243,6 +265,11 @@ export function buildingMesh(spec, snow = 0) {
    const y0 = ys[k];
    const y1 = ys[k + 1];
    wallGrid(e, i, y0, y1, k);
+   /* modern punched facades: a floor slab edge line at every floor */
+   if (modern && k > 0 && pal.mod.look.slab && !(spec.walls || [])[i]?.party && e.len > 1.4) {
+    const sl = pal.mod.look.slab;
+    B.box('concrete', frameOf([e.a[0], 0, e.a[1]], e.dx, e.dz, e.nx, e.nz), e.len / 2, y0, sl.d / 2, e.len, sl.h, sl.d, pal.wall.map(x => x * sl.tint), 'bd');
+   }
    if (k > 0 && r !== ring(k - 1)) {
     const p = edge(ring(k - 1), i);
     /* rings compared by value (copySpec clones them); the signed offset along the outward normal says jetty (+) or setback (-) */
@@ -601,13 +628,16 @@ export function buildingMesh(spec, snow = 0) {
   if (m.type === 'window' && wo && wo.blind) {
    B.box(pal.wk, f, 0, vm.y + vm.h / 2, 0.01, vm.w, vm.h, 0.02, pal.wall.map(x => x * 0.86));
    B.box(pal.fk, f, 0, vm.y - 0.03, 0.08, vm.w + 0.2, 0.07, 0.16, pal.trim);
-  } else if (m.type === 'window' && !MODERN.has(m.var)) window_(B, vm, f, pal, lv, wo.rc);
+  } else if (m.type === 'window' && !MODERN.has(m.var)) {
+   if (modern) mwin_(B, vm, f, pal, wo.k, wo.rc);
+   else window_(B, vm, f, pal, lv, wo.rc);
+  }
   else if (m.type === 'door') door_(B, { ...m, drop: Math.min(2, Math.max(0, m.y - (((spec.walls || [])[m.wall] || {}).gy || 0))) }, f, pal);
   else if (m.type === 'shutter' && !wo.blind) shutter_(B, vm, f, pal);
   else if (m.type === 'post') post_(B, m, f, pal);
   else if (m.type === 'brace') brace_(B, m, f, pal);
   else if (m.type === 'sign') sign_(B, m, f, pal);
-  else modern_(B, m, f, pal);
+  else modern_(B, m, f, pal, k);
  }
  /* drift wedges on the plinth ledge along non-party walls */
  if (sn > 0.1) {

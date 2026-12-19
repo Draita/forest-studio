@@ -9,7 +9,7 @@ import { fallbackSpec } from '../../lib/modernpoly.js';
 import concreteBlock from './styles/concreteBlock.js';
 import curtainWall from './styles/curtainWall.js';
 import brickApartment from './styles/brickApartment.js';
-import { placeModernModules, isModernModule } from './styles/modernModules.js';
+import { placeModernModules, isModernModule, dropCovered } from './styles/modernModules.js';
 
 const SPEC = T.BuildingSpec || T.Any;
 const STYLES = { concreteBlock, curtainWall, brickApartment };
@@ -33,7 +33,7 @@ export default defineNode({
   const s = i.spec || fallbackSpec(ctx.rng);
   const style = STYLES[i.style] || STYLES[s.style] || concreteBlock;
   const mods = placeModernModules(s, style, ctx.rng, { balcony: i.balconies, rooftop: i.rooftop, ribbon: i.ribbon, canopy: i.canopy });
-  return { spec: { ...s, modules: [...(s.modules || []).filter(m => !isModernModule(m)), ...mods] } };
+  return { spec: { ...s, modules: [...dropCovered((s.modules || []).filter(m => !isModernModule(m)), mods, s), ...mods] } };
  },
  examples: [
   {

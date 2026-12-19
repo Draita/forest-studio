@@ -107,6 +107,9 @@ function placeholder(s, gy) {
  return g;
 }
 
+/* evening light on (townLight): modern facades build their lit windows as 'wlit' meshes, switched by emissiveIntensity (a mesh built later starts in this state) */
+let winOn = false;
+
 /* the real building: lot spec -> BuildingSpec on the ground under it -> buildingMesh geometry per material key, y = 0 at spec.base */
 function realOne(s, gy, ground, snow) {
  const field = { sample: (x, z) => ground(x, z) + gy };
@@ -115,7 +118,8 @@ function realOne(s, gy, ground, snow) {
  const G = buildingMesh(spec, snow);
  const g = new THREE.Group();
  for (const k in G.g) {
-  const m = propMesh(G, k, false);
+  const m = propMesh(G, k, k === 'wlit' && winOn);
+  if (k === 'wlit') m.userData.winLit = true;
   m.position.y = spec.base - gy;
   g.add(m);
  }
@@ -591,6 +595,10 @@ export function applyTown(group, town, opts = {}) {
    ponytail: the shop-glow material is shared by every town layer, so the last town set wins; per-town clones if towns ever differ */
 export function townLight(group, on) {
  const st = group.userData.townSink;
+ winOn = !!on;
+ group.traverse(o => {
+  if (o.userData.winLit) o.material.emissiveIntensity = on ? 2.4 : 0;
+ });
  for (const b of st?.bulbs ?? []) b.emissiveIntensity = on ? 40 : 0;
  const g = MAT.facadeGlow;
  if (g) {
