@@ -6,6 +6,7 @@
  * Layer-local x/z; y = ground + the lift for the surface (townLife.json trails.lift).
  */
 import * as THREE from 'three';
+import { snowMat } from '../../snowmat.js';
 import LIFE from '../../lib/townLife.json' with { type: 'json' };
 
 const T = LIFE.trails;
@@ -135,18 +136,27 @@ function bandTex() {
    d.data[o + 3] = Math.round(255 * B.alpha * a * a);
   }
  g.putImageData(d, 0, 0);
- return new THREE.CanvasTexture(c);
+ const t = new THREE.CanvasTexture(c);
+ t.colorSpace = THREE.SRGBColorSpace;
+ return t;
 }
 const geo = () => (GEO ??= new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2));
 /* the sole's toe is at the top of the texture = -z on the flat plane; the print's yaw is added to PI in setMat */
+/* Snow, not a plain standard material: Live lights the ground snow through snowMat's sss emissive and sparkle nodes, so a MeshStandardMaterial decal with the same albedo read near black.
+   The clone (snowmat.js) keeps that look; our maps replace the snow's; the colour maps are ratios of the snow (rim 1 = the snow itself); snowW gives it Live's prop glint (main.js lqMats) */
+const snowDecal = maps => {
+ const m = snowMat.clone();
+ Object.assign(m, { vertexColors: false, map: null, normalMap: null, clearcoat: 0, clearcoatMap: null, clearcoatRoughnessMap: null, clearcoatNormalMap: null, roughness: 1, alphaTest: 0.02, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, ...maps });
+ m.alphaHash = true;
+ m.userData.snowW = true;
+ return m;
+};
 const mat = () => {
  if (MAT) return MAT;
  const t = TEX ?? bake();
- MAT = new THREE.MeshStandardMaterial({ map: t.map, normalMap: t.normalMap, normalScale: new THREE.Vector2(1, 1), roughnessMap: t.roughnessMap, roughness: 1, metalness: 0, alphaTest: 0.02, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
- MAT.alphaHash = true;
- return MAT;
+ return (MAT = snowDecal({ map: t.map, normalMap: t.normalMap, roughnessMap: t.roughnessMap }));
 };
-const bandMat = () => (BAND ??= Object.assign(new THREE.MeshStandardMaterial({ map: bandTex(), roughness: 1, metalness: 0, alphaTest: 0.02, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), { alphaHash: true }));
+const bandMat = () => (BAND ??= snowDecal({ map: bandTex(), polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
 
 /* column-major instance matrix of a flat print: scale (w, 1, l), yaw about y, translation (x, y, z) */
 function setMat(a, i, x, y, z, yaw, w, l) {
@@ -207,7 +217,7 @@ export function applyPrints(group, trails, ground) {
  if (!p.length) return st;
  const m = inst(p.length);
  const a = m.instanceMatrix.array;
- p.forEach(([x, z, yaw, sd, l, w, k], i) => setMat(a, i, x, ground(x, z) + (k === 2 ? T.lift.modern : k === 1 ? T.lift.old : T.lift.ground), z, yaw, sd * w, l));
+ p.forEach(([x, z, yaw, sd, l, w, k], i) => setMat(a, i, x, ground(x, z) + (k === 2 ? T.lift.modern : k === 1 ? T.lift.old : T.lift.ground), z, yaw, w, l));
  m.count = p.length;
  m.instanceMatrix.needsUpdate = true;
  m.name = 'townPrints';
@@ -258,7 +268,7 @@ export function livePrint(group, x, z, y, kind) {
  const px = x - (dz / d) * st.side * T.side;
  const pz = z + (dx / d) * st.side * T.side;
  const m = st.live;
- setMat(m.instanceMatrix.array, st.head, px, y + (kind === 2 ? T.lift.modern : kind === 1 ? T.lift.old : T.lift.ground), pz, yaw + st.side * 0.07, st.side * T.width, T.shoe);
+ setMat(m.instanceMatrix.array, st.head, px, y + (kind === 2 ? T.lift.modern : kind === 1 ? T.lift.old : T.lift.ground), pz, yaw + st.side * 0.07, T.width, T.shoe);
  st.head = (st.head + 1) % T.live.cap;
  if (m.count < T.live.cap) m.count++;
  m.instanceMatrix.needsUpdate = true;
