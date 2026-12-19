@@ -10,6 +10,10 @@ import { polyLen, nearestOn, insideOther, junctionPoly } from './streetPlan.js';
 import { placeStrings } from './streetLights.js';
 import { oldTownCars } from './oldTownCars.js';
 import { segDist } from '../graph/lib/citygeo.js';
+import KIT from './streetKit.json' with { type: 'json' };
+
+/* lamp spacing, furniture steps and clutter odds per era (streetKit.json) */
+const { lamps: LAMP, every: EV, laneClutter: LANE, facadeClutter: FAC } = KIT;
 
 const along = (pts, s) => {
  let a = 0;
@@ -59,8 +63,8 @@ export function placeFurniture(specs, junctions, { lamps = true, furniture = tru
   const hr = mul((s.seed ?? 0) * 131 + i * 17 + 7);
   const addH = (type, x, z, rot = 0, scale = 1) => out.push({ type, x, z, rot, scale, v: hr() });
   if (lamps && (s.cls === 'main' || s.cls === 'lane') && L > 6) {
-   const narrow = old && s.width < 5;
-   const sp = lampSpacing * (narrow ? 1.25 : 1);
+   const narrow = old && s.width < LAMP.narrowWidth;
+   const sp = lampSpacing * (narrow ? LAMP.narrowSpacing : 1);
    let k = 0;
    for (let d = sp * (0.4 + 0.2 * rng()); d < L - 3; d += sp * (0.85 + 0.3 * rng()), k++) {
     const p = along(s.pts, d);
@@ -69,16 +73,16 @@ export function placeFurniture(specs, junctions, { lamps = true, furniture = tru
     rng(); /* the old even-spaced lamp: its draw is kept so the furniture stream is unchanged */
    }
    /* irregular lamps from a separate hash stream: uneven gaps, side picked at random, wall lanterns where a facade is close, fewer free posts in old streets */
-   const gap = sp * (old ? 1.5 : 1.05);
+   const gap = sp * (old ? LAMP.gapOld : LAMP.gapModern);
    for (let d = gap * (0.3 + 0.5 * hr()), n = 0; d < L - 3; d += gap * (0.55 + 0.9 * hr()), n++) {
     if (narrow) break; /* narrow old lanes keep the wall lanterns and hanging lamps below */
-    if (old && hr() < 0.22) continue;
+    if (old && hr() < LAMP.oldSkip) continue;
     const p = along(s.pts, d);
     const side = hr() < (n % 2 ? 0.7 : 0.3) ? 1 : -1;
     const q = sideAt(p, edge + (hr() - 0.5) * 0.3, side);
     if (!free(i, q.x, q.z)) continue;
     const dw = old && walls.length ? ray(walls, p.x, p.z, -p.tz * side, p.tx * side, hw + 1.5) : Infinity;
-    if (Number.isFinite(dw) && hr() < 0.6) {
+    if (Number.isFinite(dw) && hr() < LAMP.wallLanternOdds) {
      const nx = -p.tz * side;
      const nz = p.tx * side;
      addH('wall-lantern', p.x + nx * (dw - 0.05), p.z + nz * (dw - 0.05), Math.atan2(-nx, -nz));
@@ -87,7 +91,7 @@ export function placeFurniture(specs, junctions, { lamps = true, furniture = tru
   }
   if (lamps && old && s.cls === 'lane' && L > 8) {
    /* hanging lamps across the narrow lanes: wire anchored on the walls when known, else on the lane's own edges */
-   const gap = 26;
+   const gap = LAMP.hangingGap;
    for (let d = gap * 0.5; d < L - 4; d += gap) {
     const p = along(s.pts, d);
     if (nearJunction(p.x, p.z, 1.1)) continue;
@@ -98,13 +102,13 @@ export function placeFurniture(specs, junctions, { lamps = true, furniture = tru
     add('hanging-lamp', p.x + (-p.tz * (d1 - d2)) / 2, p.z + (p.tx * (d1 - d2)) / 2, Math.atan2(-p.tx, -p.tz), d1 + d2);
    }
   }
-  if (lamps && old && walls.length && s.width < 5) {
+  if (lamps && old && walls.length && s.width < LAMP.narrowWidth) {
    let last = -99;
-   for (let d = 3; d < L - 3; d += 4) {
+   for (let d = 3; d < L - 3; d += LAMP.wallLanternStep) {
     const p = along(s.pts, d);
     for (const side of [1, -1]) {
      const dd = ray(walls, p.x, p.z, -p.tz * side, p.tx * side, hw + 1.5);
-     if (!Number.isFinite(dd) || d - last < 11 + rng() * 5) continue;
+     if (!Number.isFinite(dd) || d - last < LAMP.wallLanternGap + rng() * LAMP.wallLanternGapJitter) continue;
      const nx = -p.tz * side;
      const nz = p.tx * side;
      const x = p.x + nx * (dd - 0.05);
@@ -139,26 +143,26 @@ export function placeFurniture(specs, junctions, { lamps = true, furniture = tru
    for (let d = step * (0.3 + 0.4 * rng()); d < L - 2; d += step * (1 + jit * (rng() - 0.5)), k++) f(along(s.pts, d), k);
   };
   if (s.cls === 'main') {
-   every(52 / dens, 0.5, (p, k) => {
+   every(EV.bench.step / dens, EV.bench.jitter, (p, k) => {
     const q = sideAt(p, edge + 0.1, lampSide(k + 1));
-    if (free(i, q.x, q.z) && rng() < 0.7) add(bench, q.x, q.z, q.yaw);
+    if (free(i, q.x, q.z) && rng() < EV.bench.odds) add(bench, q.x, q.z, q.yaw);
    });
   }
   if (old) {
    /* barrels and crates by the doors (walls) or stacked at lane edges, a handcart now and then, a woodpile against a wall */
-   every(34 / dens, 0.8, (p, k) => {
+   every(EV.laneClutter.step / dens, EV.laneClutter.jitter, (p, k) => {
     const side = lampSide(k);
     const dw = walls.length ? ray(walls, p.x, p.z, -p.tz * side, p.tx * side, hw + 1.5) : Infinity;
     const off = Number.isFinite(dw) ? dw - 0.45 : hw - 0.3;
     const q = sideAt(p, off, side);
     if (!free(i, q.x, q.z)) return;
     const r = rng();
-    add(r < 0.35 ? 'barrel' : r < 0.6 ? 'crate' : r < 0.8 ? 'woodpile' : r < 0.92 ? 'handcart' : 'sled', q.x, q.z, q.yaw + (rng() - 0.5) * 0.5);
+    add((LANE.find(([, below]) => r < below) ?? LANE[LANE.length - 1])[0], q.x, q.z, q.yaw + (rng() - 0.5) * 0.5);
    });
    /* human-scale clutter on the facades (hash stream): step with a boot scraper, a bicycle, a shovel, barrels, a crate */
    if (walls.length && s.cls !== 'plaza') {
-    for (let d = 5 + hr() * 8; d < L - 3; d += 11 + hr() * 17) {
-     if (hr() < 0.35) continue;
+    for (let d = FAC.start + hr() * FAC.startJitter; d < L - 3; d += FAC.step + hr() * FAC.stepJitter) {
+     if (hr() < FAC.skip) continue;
      const p = along(s.pts, d);
      const side = hr() < 0.5 ? 1 : -1;
      const dw = ray(walls, p.x, p.z, -p.tz * side, p.tx * side, hw + 1.5);
@@ -167,37 +171,37 @@ export function placeFurniture(specs, junctions, { lamps = true, furniture = tru
      const nz = p.tx * side;
      const yaw = Math.atan2(-nx, -nz);
      const r = hr();
-     const t = r < 0.3 ? 'doorstep' : r < 0.5 ? 'bicycle' : r < 0.62 ? 'shovel' : r < 0.78 ? 'barrel' : r < 0.9 ? 'crate' : 'handcart';
-     const off = dw - (t === 'doorstep' ? 0.3 : t === 'bicycle' || t === 'shovel' ? 0.12 : 0.45);
+     const f = FAC.pick.find(c => r < c.below) ?? FAC.pick[FAC.pick.length - 1];
+     const off = dw - f.off;
      const x = p.x + nx * off;
      const z = p.z + nz * off;
      if (!free(i, x, z)) continue;
-     addH(t, x, z, yaw + (t === 'doorstep' || t === 'bicycle' || t === 'shovel' ? 0 : (hr() - 0.5) * 0.6));
+     addH(f.type, x, z, yaw + (f.turn ? (hr() - 0.5) * 0.6 : 0));
     }
    }
    /* sparse parked cars on old streets >= 5 m (lib/oldTownCars.js), kept off gates, walls and the props above; hr is spent last, so nothing earlier moves */
    const carFree = (x, z) => free(i, x, z) && !walls.some(w => segDist([x, z], [w[0], w[1]], [w[2], w[3]]) < 0.3) && !out.some(o => Math.hypot(o.x - x, o.z - z) < 1.2);
    for (const c of oldTownCars([s], { gates: anchors.filter(a => a.type === 'gate').map(a => [a.x, a.z]), blocked: (x, z) => !carFree(x, z), rng: hr })) addH('car', c.x, c.z, c.rot);
   } else {
-   every(40 / dens, 0.5, (p, k) => {
+   every(EV.bin.step / dens, EV.bin.jitter, (p, k) => {
     const q = sideAt(p, edge + 0.3, lampSide(k));
     if (free(i, q.x, q.z)) add('bin', q.x, q.z, q.yaw);
    });
-   every(85 / dens, 0.4, (p, k) => {
+   every(EV.hydrant.step / dens, EV.hydrant.jitter, (p, k) => {
     const q = sideAt(p, edge + 0.2, lampSide(k + 1));
     if (free(i, q.x, q.z)) add('hydrant', q.x, q.z, q.yaw);
    });
-   every(70 / dens, 0.6, (p, k) => {
+   every(EV.bikeRack.step / dens, EV.bikeRack.jitter, (p, k) => {
     const q = sideAt(p, edge - 0.3, lampSide(k));
-    if (free(i, q.x, q.z) && rng() < 0.6) add('bike-rack', q.x, q.z, q.yaw + Math.PI / 2);
+    if (free(i, q.x, q.z) && rng() < EV.bikeRack.odds) add('bike-rack', q.x, q.z, q.yaw + Math.PI / 2);
    });
-   every(13 / dens, 0.9, (p, k) => {
-    if (rng() > 0.3) return;
+   every(EV.car.step / dens, EV.car.jitter, (p, k) => {
+    if (rng() > EV.car.odds) return;
     const side = lampSide(k + (rng() < 0.5 ? 1 : 0));
     const q = sideAt(p, hw - 1.15, side);
     if (free(i, q.x, q.z)) add('car', q.x, q.z, Math.atan2(p.tx, p.tz) + (side > 0 ? 0 : Math.PI), 0.9 + rng() * 0.2);
    });
-   every(46 / dens, 0.5, (p, k) => {
+   every(EV.manhole.step / dens, EV.manhole.jitter, (p, k) => {
     const q = sideAt(p, 0.9 * lampSide(k), 1);
     if (free(i, q.x, q.z)) add('manhole', q.x, q.z, 0);
    });

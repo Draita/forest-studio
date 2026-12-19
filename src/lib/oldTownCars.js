@@ -7,34 +7,38 @@
  */
 import { mul } from './util.js';
 import { pip, centroid, segDist, bbox } from '../graph/lib/citygeo.js';
+import LIFE from './townLife.json' with { type: 'json' };
+
+/* car body, spacing and gate clearance; the passers-by and their tones (townLife.json) */
+const CAR = LIFE.cars;
 
 /* lines [{ pts: [[x, z]..], width }], plaza [[x, z]..] | null, gates [[x, z]..], blocked(x, z) true where no car may stand, rng 0..1 */
-export function oldTownCars(lines, { plaza = null, gates = [], blocked = () => false, rng, step = 24, cap = 30 } = {}) {
+export function oldTownCars(lines, { plaza = null, gates = [], blocked = () => false, rng, step = CAR.step, cap = CAR.cap } = {}) {
  const out = [];
  const ok = (x, z, rot) => {
   if (out.length >= cap) return false;
-  if (gates.some(g => Math.hypot(g[0] - x, g[1] - z) < 14)) return false;
-  if (out.some(c => Math.hypot(c.x - x, c.z - z) < 7)) return false;
-  /* centre and corners of the body (0.95 m half width, 2.3 m half length), turned by rot */
+  if (gates.some(g => Math.hypot(g[0] - x, g[1] - z) < CAR.gateR)) return false;
+  if (out.some(c => Math.hypot(c.x - x, c.z - z) < CAR.spacing)) return false;
+  /* centre and corners of the body (half width, half length), turned by rot */
   const s = Math.sin(rot);
   const c = Math.cos(rot);
-  for (const [u, w] of [[0, 0], [0.95, 2.3], [-0.95, 2.3], [0.95, -2.3], [-0.95, -2.3]]) {
+  for (const [u, w] of [[0, 0], [CAR.halfWidth, CAR.halfLength], [-CAR.halfWidth, CAR.halfLength], [CAR.halfWidth, -CAR.halfLength], [-CAR.halfWidth, -CAR.halfLength]]) {
    if (blocked(x + u * c + w * s, z - u * s + w * c)) return false;
   }
   return true;
  };
  for (const l of lines) {
-  if (l.width < 5) continue;
-  const off = l.width / 2 - 1.0;
+  if (l.width < CAR.minWidth) continue;
+  const off = l.width / 2 - CAR.kerb;
   for (let i = 1; i < l.pts.length; i++) {
    const [ax, az] = l.pts[i - 1];
    const [bx, bz] = l.pts[i];
    const L = Math.hypot(bx - ax, bz - az);
-   if (L < 10) continue;
+   if (L < CAR.minSegment) continue;
    const tx = (bx - ax) / L;
    const tz = (bz - az) / L;
    for (let d = 4 + step * 0.7 * rng(); d < L - 4; d += step * (0.6 + 0.8 * rng())) {
-    if (rng() < 0.35) continue;
+    if (rng() < CAR.skip) continue;
     const side = rng() < 0.5 ? 1 : -1;
     const x = ax + tx * d - tz * side * off;
     const z = az + tz * d + tx * side * off;
@@ -48,14 +52,14 @@ export function oldTownCars(lines, { plaza = null, gates = [], blocked = () => f
   const [cx, cz] = centroid(plaza);
   plaza.forEach((a, k) => {
    const b = plaza[(k + 1) % plaza.length];
-   if (rng() < 0.4) return;
+   if (rng() < CAR.plazaSkip) return;
    const t = 0.3 + 0.4 * rng();
    const x0 = a[0] + (b[0] - a[0]) * t;
    const z0 = a[1] + (b[1] - a[1]) * t;
    const l = Math.hypot(cx - x0, cz - z0) || 1;
-   /* 1.6 m in from the square's edge, parallel to it */
-   const x = x0 + ((cx - x0) / l) * 1.6;
-   const z = z0 + ((cz - z0) / l) * 1.6;
+   /* plazaIn m in from the square's edge, parallel to it */
+   const x = x0 + ((cx - x0) / l) * CAR.plazaIn;
+   const z = z0 + ((cz - z0) / l) * CAR.plazaIn;
    const rot = Math.atan2(b[0] - a[0], b[1] - a[1]) + (rng() < 0.5 ? Math.PI : 0);
    if (ok(x, z, rot)) out.push({ x, z, rot, v: rng() });
   });
@@ -63,8 +67,8 @@ export function oldTownCars(lines, { plaza = null, gates = [], blocked = () => f
  return out;
 }
 
-const FOLK = [['woman', 'stand'], ['man', 'walk'], ['woman', 'walk'], ['man', 'talk'], ['woman', 'clasp']];
-const TONES = [0, 0.15, 0.3, 0.45, 0.6];
+const FOLK = LIFE.folk;
+const TONES = LIFE.tones;
 
 /* town = runTown's { specs, streets, wall, specials }; deterministic from seed */
 export function townLife(town, seed = 1, nPeople = 8) {

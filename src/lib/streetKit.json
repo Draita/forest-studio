@@ -1,0 +1,27 @@
+{
+ "lamps": { "narrowWidth": 5, "narrowSpacing": 1.25, "gapOld": 1.5, "gapModern": 1.05, "oldSkip": 0.22, "wallLanternOdds": 0.6, "hangingGap": 26, "wallLanternStep": 4, "wallLanternGap": 11, "wallLanternGapJitter": 5 },
+ "every": {
+  "bench": { "step": 52, "jitter": 0.5, "odds": 0.7 },
+  "laneClutter": { "step": 34, "jitter": 0.8 },
+  "bin": { "step": 40, "jitter": 0.5 },
+  "hydrant": { "step": 85, "jitter": 0.4 },
+  "bikeRack": { "step": 70, "jitter": 0.6, "odds": 0.6 },
+  "car": { "step": 13, "jitter": 0.9, "odds": 0.3 },
+  "manhole": { "step": 46, "jitter": 0.5 }
+ },
+ "laneClutter": [["barrel", 0.35], ["crate", 0.6], ["woodpile", 0.8], ["handcart", 0.92], ["sled", 1]],
+ "facadeClutter": {
+  "start": 5, "startJitter": 8, "step": 11, "stepJitter": 17, "skip": 0.35,
+  "pick": [
+   { "type": "doorstep", "below": 0.3, "off": 0.3, "turn": false },
+   { "type": "bicycle", "below": 0.5, "off": 0.12, "turn": false },
+   { "type": "shovel", "below": 0.62, "off": 0.12, "turn": false },
+   { "type": "barrel", "below": 0.78, "off": 0.45, "turn": true },
+   { "type": "crate", "below": 0.9, "off": 0.45, "turn": true },
+   { "type": "handcart", "below": 1, "off": 0.45, "turn": true }
+  ]
+ },
+ "doorSide": { "scale": 0.55, "odds": [["wheelie-bin", 0.4], ["recycle-bin", 0.15], ["bin", 0.1], ["shovel", 0.2], ["broom", 0.15]] },
+ "caps": { "wreath": 40, "side": 50, "bicycle": 5, "fir-tub": 16, "garland": 20, "grit-bin": 8, "name-plaque": 24 },
+ "streetNames": { "stride": 7, "names": ["MARKTGASSE", "KIRCHSTRASSE", "BÄCKERGASSE", "SCHMIEDGASSE", "BRUNNENGASSE", "HAFENSTRASSE", "MÜHLWEG", "TORGASSE", "ROSENGASSE", "SALZGASSE", "LINDENSTRASSE", "SCHULGASSE", "FISCHERGASSE", "GERBERGASSE", "BURGSTRASSE", "KRAMERGASSE"] }
+}

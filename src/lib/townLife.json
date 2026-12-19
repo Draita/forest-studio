@@ -1,0 +1,5 @@
+{
+ "cars": { "minWidth": 5, "kerb": 1.0, "minSegment": 10, "step": 24, "cap": 30, "gateR": 14, "spacing": 7, "halfWidth": 0.95, "halfLength": 2.3, "skip": 0.35, "plazaSkip": 0.4, "plazaIn": 1.6 },
+ "folk": [["woman", "stand"], ["man", "walk"], ["woman", "walk"], ["man", "talk"], ["woman", "clasp"]],
+ "tones": [0, 0.15, 0.3, 0.45, 0.6]
+}

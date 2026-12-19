@@ -11,10 +11,12 @@ import { mul } from './util.js';
 import { floorRing } from '../graph/nodes/building/common.js';
 import { centroid, segDist } from '../graph/lib/citygeo.js';
 
-export const STREET_NAMES = ['MARKTGASSE', 'KIRCHSTRASSE', 'BÄCKERGASSE', 'SCHMIEDGASSE', 'BRUNNENGASSE', 'HAFENSTRASSE', 'MÜHLWEG', 'TORGASSE', 'ROSENGASSE', 'SALZGASSE', 'LINDENSTRASSE', 'SCHULGASSE', 'FISCHERGASSE', 'GERBERGASSE', 'BURGSTRASSE', 'KRAMERGASSE'];
-const CAP = { wreath: 40, side: 50, bicycle: 5, 'fir-tub': 16, garland: 20, 'grit-bin': 8, 'name-plaque': 24 };
-/* door-side props and their odds */
-const SIDE = [['wheelie-bin', 0.4], ['recycle-bin', 0.15], ['bin', 0.1], ['shovel', 0.2], ['broom', 0.15]];
+import KIT from './streetKit.json' with { type: 'json' };
+
+/* street-name plaques: edge i reads name (i * stride) % n; per-type caps; door-side props and their odds (streetKit.json) */
+export const STREET_NAMES = KIT.streetNames.names;
+const CAP = KIT.caps;
+const SIDE = KIT.doorSide.odds;
 
 export function townClutter(town, specs, gy = 0) {
  const S = town?.streets;
@@ -68,7 +70,7 @@ export function townClutter(town, specs, gy = 0) {
    }
    const f = r();
    let acc = 0;
-   const t = SIDE.find(([, p]) => (acc += p * 0.55) > f)?.[0];
+   const t = SIDE.find(([, p]) => (acc += p * KIT.doorSide.scale) > f)?.[0];
    if (!t) continue;
    const sd = r() < 0.5 ? -1 : 1;
    const u = m.u + sd * (m.w / 2 + 0.5);
@@ -129,7 +131,7 @@ export function townClutter(town, specs, gy = 0) {
    const d = segDist([px, pz], S.verts[s.a], S.verts[s.b]);
    if (d < ed) [ei, ed] = [q, d];
   });
-  add('name-plaque', px, pz, e.rot, ((ei * 7) % STREET_NAMES.length + 0.5) / STREET_NAMES.length, { y: y0 + 2.7 });
+  add('name-plaque', px, pz, e.rot, ((ei * KIT.streetNames.stride) % STREET_NAMES.length + 0.5) / STREET_NAMES.length, { y: y0 + 2.7 });
   if (rj() < 0.5) {
    const [x, z] = [e.a[0] + e.dx * (u < 1 ? 1.2 : e.len - 1.2) + e.dz * 0.55, e.a[1] + e.dz * (u < 1 ? 1.2 : e.len - 1.2) - e.dx * 0.55];
    add('grit-bin', x, z, e.rot, rj());
