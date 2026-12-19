@@ -41,7 +41,7 @@
   "ambient": 0.3,
   "lamp": 0.9,
   "lampDisc": 1.2,
-  "goodsSat": 0.9,
+  "goodsSat": 0.55,
   "graze": 0.6,
   "gain": 0.75,
   "types": [
