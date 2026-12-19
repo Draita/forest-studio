@@ -20,6 +20,10 @@ let mx = -1e9, mn = 1e9; for (const v of g.h) { mx = Math.max(mx, v); mn = Math.
 ok(mx <= W.mtnH && mx > W.mtnH * .9, `max altitude ${mx.toFixed(0)} m <= mtnH ${W.mtnH} (min ${mn.toFixed(0)})`);
 ok(g.lakes.length >= 3 && g.lakes.length <= 12, `lakes ${g.lakes.length} (3-12)`);
 ok(g.peaks.length >= 3 && g.peaks.every(p => p.h <= W.mtnH) && g.peaks.filter(p => p.dominant).length >= 1, `peaks ${g.peaks.length}, dominant ${g.peaks.filter(p => p.dominant).length}`);
+ok(g.peaks.every(p => ['horn', 'dome', 'block'].includes(p.type) && (!p.dominant || p.type === 'horn') && p.h > p.base), `G11 peak shapes: ${g.peaks.map(p => p.type + (p.dominant ? '*' : '')).join(' ')} (dominant = horn, above their base)`);
+/* G12: most kept lakes have a peak upstream (the rest are the 25 % roll) */
+{ const up = g.lakes.filter(l => g.peaks.some(p => { const d = Math.hypot(p.x - l.x, p.z - l.z), ox = l.outlet % N * 20 - HALF - l.x, oz = (l.outlet / N | 0) * 20 - HALF - l.z; return d < 4500 && ((p.x - l.x) * ox + (p.z - l.z) * oz) / (d * Math.hypot(ox, oz) || 1) < .27; })).length;
+  ok(up >= g.lakes.length / 2, `G12 lakes with a peak upstream (opposite the outlet, < 4.5 km): ${up}/${g.lakes.length}`); }
 ok(g.peaks.every((p, i) => g.peaks.every((q, k) => k <= i || Math.hypot(p.x - q.x, p.z - q.z) >= 3000)), 'peaks >= 3 km apart');
 ok(g.rivers.length > 0, `rivers ${g.rivers.length}, knolls ${g.knolls.length}`);
 ok(!Array.from(g.h).some(v => !isFinite(v)) && [g.masks.scree, g.masks.avalanche, g.masks.rock, g.water, g.flow].every(a => a.every(v => isFinite(v) && v >= (a === g.water ? 0 : 0))), 'no NaN, masks >= 0');
@@ -118,6 +122,14 @@ ok(g.timings.total < 5000, `macroGrid ${g.timings.total} ms < 5000`);
   ok(chunkIndex().length === (32 * 32 * 2 + 4 * 32 * 2) * 3 && sel.every(c => c.size >= 312 && c.size <= 10000), 'index buffer and chunk sizes (312 m .. 10 km)');
   const q = layerCol(1000, .3, 1, .5, MF.lyr), qs = layerCol(1500, .2, 1, .5, MF.lyr), qr = layerCol(800, 1, 1, .5, MF.lyr);
   ok([q, qs, qr].every(a => a.every(v => isFinite(v) && v > 0)) && qs[0] > q[0] && qr[0] < q[0], 'layer colours: snow above the snowline is brighter, steep slopes darker (rock)');
+  /* G15: horizontal rock bands on faces over ~40 deg only, rubble tint where scree lies, both seen by the chunk vertices */
+  const bandsOf = sl => { const v = []; for (let a = 800; a < 864; a += 2) v.push(layerCol(a, sl, 1, .5, MF.lyr)[0]); return Math.max(...v) - Math.min(...v); };
+  const steepB = bandsOf(1.3), flatB = bandsOf(.3), scr = layerCol(800, .5, 1, .5, MF.lyr, 1)[0] - layerCol(800, .5, 1, .5, MF.lyr, 0)[0];
+  const sg = { ...MF.lyr, scree: (x, z) => sw.scree(x, z) }, out2 = { pos: new Float32Array(NV * 3), nor: new Float32Array(NV * 3), col: new Float32Array(NV * 3), uv: new Float32Array(NV * 2) };
+  let best = null; for (let k = 0; k < g.masks.scree.length && !best; k += 97) if (g.masks.scree[k] > .6) best = k;
+  const bx = (best % N) * 20 - HALF - pw.wx, bz = (best / N | 0) * 20 - HALF - pw.wz; buildChunk(sw.M, MF.lyr, bx - 160, bz - 160, 320, out); buildChunk(sw.M, sg, bx - 160, bz - 160, 320, out2);
+  let dc = 0; for (let k = 0; k < NC * NC * 3; k++) dc = Math.max(dc, Math.abs(out.col[k] - out2.col[k]));
+  ok(steepB > .05 && flatB < 1e-6 && scr < -.05 && dc > .02, `G15 strata: colour range over 64 m of a 52 deg face ${steepB.toFixed(3)}, of a 17 deg slope ${flatB.toFixed(3)}; scree tint ${scr.toFixed(3)}; chunk colours with scree differ by ${dc.toFixed(3)}`);
   MF.M = MF.lyr = null; MF.key = '';
 }
 /* grep test (plan 2f.5): the window code's absolute water literals the datum shift M' = M - L0 relies on */

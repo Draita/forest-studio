@@ -27,20 +27,25 @@ export const flatLake = (T, x, z, m) => (T.lake ? m * sstep(T.lakeR, T.lakeR + 3
    alt = true altitude (M' + L0), slope = |grad h| (tan), expo = wind exposure 0 sheltered .. 1 exposed/neutral, n = a 0..1 patch noise.
    Colours are the multipliers of the snow material (window tCol ~1.0 on snow), in presets/look.json. */
 export const LAYER = LOOK.layer;
-export function layerCol(alt, slope, expo, n, L) {
+/* sc = scree 0..1 (masks.scree), sw = strata wobble in m (strataW): G15 rubble tint below cliffs, horizontal rock bands on faces over ~40 deg */
+export function layerCol(alt, slope, expo, n, L, sc = 0, sw = 0) {
   const tl = L.treeline, sl = L.snowline - 220 * (1 - expo), cover = L.cover;
   const crest = sstep(0.9, 1, expo) * sstep(tl, tl + 150, alt) * sstep(0.3, 0.6, slope);
   const rock = Math.max(sstep(LAYER.rockSlope[0], LAYER.rockSlope[1], slope), crest);
   const tree = (1 - sstep(tl - 60, tl + 40, alt)) * sstep(0.35 - 0.3 * cover, 0.65 - 0.3 * cover, n);
   /* lee slopes hold more snow (G6): the snowline drops up to 220 m and the cover is x1.3 where expo = 0; neutral (x1) on open ground, expo = 1 */
   const snow = Math.min(1, sstep(sl - 120, sl + 40, alt) * (1.3 - 0.3 * expo)) * (1 - crest);
+  const ST = LAYER.strata, band = 1 + ST.amp * sstep(ST.slope[0], ST.slope[1], slope) * (Math.sin((alt + sw) * 2 * Math.PI / ST.period) * 0.7 + Math.sin((alt + 0.6 * sw) * 2 * Math.PI / (ST.period * 0.37)) * 0.3), scr = Math.min(1, sc) * 0.7 * (1 - 0.6 * snow);
   const o = [0, 0, 0];
   for (let i = 0; i < 3; i++) {
     const g = LAYER.meadow[i] + (LAYER.forest[i] - LAYER.meadow[i]) * tree;
     const s = g + (LAYER.snow[i] - g) * snow;
-    o[i] = s + (LAYER.rock[i] - s) * rock * (1 - 0.7 * snow * (1 - crest));
+    const r = s + (LAYER.rock[i] * band - s) * rock * (1 - 0.7 * snow * (1 - crest));
+    o[i] = r + (LAYER.scree[i] - r) * scr;
   }
   return o;
 }
+/* strata wobble (m) at a window xz: the bands tilt and pinch over ~90 m */
+export const strataW = (x, z) => LAYER.strata.wobble * (vn(x / 90, z / 90, 93) - 0.5 + 0.5 * (vn(x / 23 + 2, z / 23, 94) - 0.5));
 /* patch noise 0..1 of the layer function, in window coordinates (the same at a window vertex and a macro vertex) */
 export const layerN = (x, z) => vn(x / 160, z / 160, 91) * 0.7 + vn(x / 40 + 5, z / 40, 92) * 0.3;

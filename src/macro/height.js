@@ -113,7 +113,11 @@ export function macroGrid(world = {}) {
   lap('5a incision', t); t = performance.now();
   const pkm = new Uint8Array(M); for (const p of peaks) for (let j = Math.max(0, px2(p.z - p.R) | 0); j <= Math.min(n - 1, px2(p.z + p.R) | 0); j++) for (let i = Math.max(0, px2(p.x - p.R) | 0); i <= Math.min(n - 1, px2(p.x + p.R) | 0); i++) pkm[j * n + i] = 1;
   /* talus relaxation (Jacobi, all lower neighbours): ~38 deg (.78) on most of the map, steeper rock faces (up to 1.3) on a few percent, so no long vertical walls */
-  const tal = new Float32Array(M); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const c = j * n + i; tal[c] = .78 + .55 * sstep(.74, .86, vn(i / 9, j / 9, s + 9)) * sstep(.3, .6, vn(i / 40, j / 40, s + 10)) + (pkm[c] ? .1 : 0); }
+  /* G14 / G11: crest cells (convex: the top 3 % of 4-neighbour curvature after incision) and peak cells hold a steeper talus (crest +0.25, peaks 45 deg) instead of being
+     skipped: a full skip left 9 % of cells with > 40 m neighbour drops (cliff curtains, macro-check) */
+  const crest = new Uint8Array(M), CRT = .1, PKT = 1; { const cv = new Float32Array(M); for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const c = j * n + i; cv[c] = 4 * h[c] - h[c - 1] - h[c + 1] - h[c - n] - h[c + n]; } const q = Float32Array.from(cv).sort()[M * .97 | 0]; for (let c = 0; c < M; c++) crest[c] = cv[c] > Math.max(q, 1) ? 1 : 0; }
+  const tal = new Float32Array(M); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const c = j * n + i; tal[c] = .78 + .55 * sstep(.74, .86, vn(i / 9, j / 9, s + 9)) * sstep(.3, .6, vn(i / 40, j / 40, s + 10)) ; }
+  for (let c = 0; c < M; c++) tal[c] = Math.max(tal[c] + (crest[c] ? CRT : 0), pkm[c] ? PKT : 0);
   const relax = (passes) => {
   for (let pass = 0; pass < passes; pass++) {
     const out = Float32Array.from(h);

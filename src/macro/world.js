@@ -109,7 +109,14 @@ const publish = (g, W, wx, wz, L0, hz) => {
  macro.S = sampler(g, { wx, wz, L0 });
  const M = macro.S.M;
  MF.key = g.hash + '|' + wx + ',' + wz;
- MF.lyr = { treeline: W.treeline, snowline: W.snowline, cover: W.cover, L0, expo: (x, z) => (mx.expo ? bilG(mx.expo, x + wx, z + wz) : 1) };
+ const SS = macro.S;
+ MF.lyr = {
+  treeline: W.treeline, snowline: W.snowline, cover: W.cover, L0, expo: (x, z) => (mx.expo ? bilG(mx.expo, x + wx, z + wz) : 1),
+  scree: SS.scree, /* G15: rubble below cliffs (layerCol) */
+  /* G9: windthrow 0..1 at a window xz (floor logs fall downwind there) and the downwind angle, radians in xz (S.wind.dir is where the wind comes from, as in the exposure march) */
+  windthrow: (x, z) => { const r = SS.region(x, z); return r.kind === 'windthrow' ? r.disturbance : 0; },
+  downwind: () => (S.wind.dir * Math.PI) / 180 + Math.PI
+ };
  MF.riv = windowRiver(g, wx, wz); /* 3b: the macro river the window carves (its riverPath), null when none crosses it */
  MF.M = M; /* last: every height path reads M only once the layers are there */
  macro.ver = ++MF.ver;

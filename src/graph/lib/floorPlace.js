@@ -12,6 +12,7 @@
 import { mul, sstep } from '../../lib/util.js';
 import { createNoise2D } from './noise.js';
 import FLOOR from './floorRules.json' with { type: 'json' };
+import { MF } from '../../macro/field.js';
 import { cross, normalize, addScaled, quatEulerXYZ, quatAxisAngle, applyQuat, basis, rotY, mulM, scaleM, setPos, compose } from './mat.js';
 
 const Y = [0, 1, 0];
@@ -169,6 +170,8 @@ export function placeFloor(ctx) {
    });
  };
  /* ---- logs fall away from a stand, stumps stand in it and at its edge */
+ const wt = MF.M && MF.lyr?.windthrow,
+  wd = wt ? MF.lyr.downwind() : 0;
  for (const st of stands) {
   const W = st.W;
   const n = W.length;
@@ -194,7 +197,9 @@ export function placeFloor(ctx) {
     const sc = scanOf('log', vi, sn);
     const s = clamp(mh / 13, 0.5, 2.2) * (0.75 + r() * 0.5);
     const L = sc.L * s;
-    const away = Math.atan2(t[1] - cz, t[0] - cx) + (r() - 0.5) * (n < 3 ? 6.283 : 1.3);
+    let away = Math.atan2(t[1] - cz, t[0] - cx) + (r() - 0.5) * (n < 3 ? 6.283 : 1.3);
+    /* G9: in a macro windthrow patch the logs lie downwind +-15 deg (a hash of the tree, so the r() sequence and every other placement stay as they were) */
+    if (wt && wt(t[0], t[1]) > 0.5) away = wd + (((Math.sin(t[0] * 12.9898 + t[1] * 78.233 + i * 3.7) * 43758.5453) % 1) + 1) % 1 * 0.5236 - 0.2618;
     const dx = Math.cos(away);
     const dz = Math.sin(away);
     const D = trunkR(t) + L / 2 + 0.1 + r() * t[3] * 0.2;
