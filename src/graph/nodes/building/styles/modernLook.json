@@ -20,7 +20,7 @@
   "cap": { "vars": { "hvac": 1, "stair": 1, "lift": 1, "mech": 1, "tank": 1, "solar": 1 }, "bare": 0.12, "h": [0.05, 0.2], "inset": 0.04, "solarSlid": 0.3 },
   "budget": 200
  },
- "crown": {"minH": 45, "beacon": {"color": [1, 0.06, 0.04], "size": 0.22, "lift": 0.75}, "cornice": {"h": 0.35, "out": 0.28, "lift": 0.55}, "penthouse": {"chance": 0.75, "share": [0.3, 0.5], "h": [2.8, 5.5], "setback": 0.55, "tone": 0.9}},
+ "crown": {"minH": 36, "screen": {"h": [2.6, 3.8], "inset": 1.2, "t": 0.3, "slat": 0.3, "pad": 0.6, "minLen": 8, "tone": 0.95, "slatTone": 0.35}, "beacon": {"color": [1, 0.06, 0.04], "size": 0.22, "lift": 0.75}, "cornice": {"h": 0.35, "out": 0.28, "lift": 0.55}, "penthouse": {"chance": 0.75, "share": [0.3, 0.5], "h": [2.8, 5.5], "setback": 0.55, "tone": 0.9}},
  "room": {
   "_": "interior mapping of the lit windows (gen/roomNode.js, material key wroom): depth = room depth range in m, tint = wall albedo range, sat = tint saturation, ambient + lamp = light level (lamp falls off with distance), lampDisc = ceiling lamp brightness, furniture / curtain = chance per room, shopGain = shop front boost, gain = overall exposure (the soft shoulder 1 - exp(-x) keeps it from clipping)",
   "depth": [3, 5],
@@ -104,8 +104,9 @@
     { "wall": "#5d6a73", "glass": "#7488a0", "frame": "#d4d8da", "spandrel": "#3a444c" }
    ],
    "tone": [0.9, 1.1],
-   "lit": { "on": [0.22, 0.55], "fullFloor": 0.2, "darkFloor": 0.15, "cool": 0.75, "blind": 0.1 },
+   "lit": { "on": [0.18, 0.5], "fullFloor": 0.14, "darkFloor": 0.2, "cool": 0.6, "blind": 0.3 },
    "frameW": 0.07,
+   "fx": { "_": "curtain wall relief (gen/buildingMods.js modern_): mullionD / lobbyMullionD = how far the mullion stands in front of the glass (m), slab = floor edge band (h m, out m in front of the glass, tint of the spandrel colour), paneTilt = per-pane reflectance gradient (+- share) so the sky reflection breaks up", "mullionD": 0.12, "lobbyMullionD": 0.24, "slab": { "h": 0.34, "out": 0.08, "tint": 0.8 }, "paneTilt": 0.3 },
    "lobby": { "on": 0.92 }
   }
  }

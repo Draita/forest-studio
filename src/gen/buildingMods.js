@@ -431,7 +431,7 @@ const zoneCells = (M, wall, k, n, salt = 0) => {
  return z;
 };
 /* one pane (x0..x1, y0..y1) in frame f at depth z: lit (a room behind it, key wroom, a pulled blind covers the top share) or dark glass with an occasional pale blind */
-function pane_(B, f, M, lit, x0, y0, x1, y1, z, wall, floor, cell) {
+function pane_(B, f, M, lit, x0, y0, x1, y1, z, wall, floor, cell, tilt = 0) {
  if (lit) {
   roomQuad(B, f, x0, y0, x1, y1, z, encLit(lit.c, lit.b), lit.blind > 0 ? Math.min(6, Math.max(1, Math.round(lit.blind * 8))) : 0);
   return;
@@ -442,6 +442,10 @@ function pane_(B, f, M, lit, x0, y0, x1, y1, z, wall, floor, cell) {
   const yb = y1 - (y1 - y0) * (0.25 + 0.5 * hh(M.sd, 911, cell + floor * 131));
   qd(B, 'wglass', f, x0, y0, x1, yb, z, g);
   qd(B, 'wglass', f, x0, yb, x1, y1, z, [0.62 * M.tone, 0.6 * M.tone, 0.55 * M.tone]);
+ } else if (tilt > 0) {
+  /* panes not quite coplanar: a per-pane bottom-to-top reflectance gradient breaks up the sky reflection */
+  const tl = tilt * (hh(M.sd + wall * 7, 914 + floor, cell) * 2 - 1);
+  B.quad('wglass', toW(f, x0, y0, z), toW(f, x1, y0, z), toW(f, x1, y1, z), toW(f, x0, y1, z), f.n, (p, i) => g.map(v => v * (1 + (i < 2 ? -tl : tl))));
  } else qd(B, 'wglass', f, x0, y0, x1, y1, z, g);
 }
 /* a zone-mate bay: same state and colour, brightness nudged a few % so every bay gets its own room (the room seed is the colour) */
@@ -499,14 +503,34 @@ export function modern_(B, m, f, pal, k = 0) {
   const mw = MM[lobby ? 'curtain/lobby' : 'curtain/grid'].mullionW;
   const yt = m.y + m.h - 0.1;
   if (sp > 0) qd(B, 'metal', f, -m.w / 2, m.y, m.w / 2, m.y + sp, 0.03, M.spandrel.map(x => x * (0.9 + 0.2 * hh(M.sd, 913, k + m.wall * 41))));
+  const X = M.look.fx;
   const zc = zoneCells(M, m.wall, k, cols);
   for (let c = 0; c < cols; c++) {
    const lit = bayLit(litOf(M, m.wall, k, zc[c], lobby ? M.look.lobby.on : 0), c + k * 64 + m.wall * 4099, M.sd);
-   pane_(B, f, M, lit, -m.w / 2 + c * cw, m.y + sp, -m.w / 2 + (c + 1) * cw, yt, 0.03, m.wall, k, c);
+   pane_(B, f, M, lit, -m.w / 2 + c * cw, m.y + sp, -m.w / 2 + (c + 1) * cw, yt, 0.03, m.wall, k, c, X.paneTilt);
   }
-  for (let c = 0; c <= cols; c++) qd(B, 'metal', f, -m.w / 2 + c * cw - mw / 2, m.y + sp, -m.w / 2 + c * cw + mw / 2, yt, 0.065, M.frame);
-  qd(B, 'metal', f, -m.w / 2, yt, m.w / 2, m.y + m.h, 0.065, M.frame);
-  if (sp > 0) qd(B, 'metal', f, -m.w / 2, m.y + sp - 0.06, m.w / 2, m.y + sp, 0.065, M.frame);
+  /* protruding mullions (front + two cheeks standing on the glass plane, modernLook.json fx) and a slab edge band over the spandrel */
+  const md = lobby ? X.lobbyMullionD : X.mullionD;
+  const P = (x, y, z) => toW(f, x, y, z);
+  const cheek = M.frame.map(x => x * 0.8);
+  for (let c = 0; c <= cols; c++) {
+   const cx = -m.w / 2 + c * cw;
+   const y0 = m.y + sp;
+   qd(B, 'metal', f, cx - mw / 2, y0, cx + mw / 2, yt, 0.03 + md, M.frame);
+   B.quad('metal', P(cx - mw / 2, y0, 0.03), P(cx - mw / 2, y0, 0.03 + md), P(cx - mw / 2, yt, 0.03 + md), P(cx - mw / 2, yt, 0.03), f.r.map(x => -x), cheek);
+   B.quad('metal', P(cx + mw / 2, y0, 0.03 + md), P(cx + mw / 2, y0, 0.03), P(cx + mw / 2, yt, 0.03), P(cx + mw / 2, yt, 0.03 + md), f.r, cheek);
+  }
+  qd(B, 'metal', f, -m.w / 2, yt, m.w / 2, m.y + m.h, 0.03 + md * 0.6, M.frame);
+  if (!lobby) {
+   const S = X.slab;
+   const sc = M.spandrel.map(x => x * S.tint);
+   const z1 = 0.03 + S.out;
+   const yb = m.y - S.h * 0.35;
+   const yu = m.y + S.h * 0.65;
+   qd(B, 'metal', f, -m.w / 2, yb, m.w / 2, yu, z1, sc);
+   B.quad('metal', P(-m.w / 2, yu, 0.03), P(-m.w / 2, yu, z1), P(m.w / 2, yu, z1), P(m.w / 2, yu, 0.03), [0, 1, 0], M.frame);
+   B.quad('metal', P(-m.w / 2, yb, z1), P(-m.w / 2, yb, 0.03), P(m.w / 2, yb, 0.03), P(m.w / 2, yb, z1), [0, -1, 0], sc.map(x => x * 0.7));
+  }
  } else if (m.type === 'curtain') {
   B.box('wglass', f, 0, m.y + m.h / 2, 0.03, m.w, m.h, 0.04, GLASS);
   const n = m.cols || 1;

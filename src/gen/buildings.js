@@ -61,6 +61,20 @@ function crownOf(spec, R, y0, pal, sd, B, edge, frameOf) {
   B.box('metal', f, 0, y0 + par + 0.3, 0, 0.06, 0.6, 0.06, [0.12, 0.12, 0.13]);
   B.box('wlit', f, 0, y0 + par + C.beacon.lift, 0, C.beacon.size, C.beacon.size, C.beacon.size, col);
  }
+ /* mechanical screen: a louvred wall ring set in from the parapet (one box + slat bands per edge, height / inset / slats from crown.screen); its top is the crown line */
+ const SC = C.screen;
+ const scH = SC.h[0] + (SC.h[1] - SC.h[0]) * hh(sd, 963);
+ const sc = pal.wall.map(x => x * SC.tone);
+ const slat = pal.wall.map(x => x * SC.slatTone);
+ for (const e of E) {
+  if (e.len < SC.minLen) continue;
+  const f = frameOf([e.a[0] - e.nx * SC.inset, 0, e.a[1] - e.nz * SC.inset], e.dx, e.dz, e.nx, e.nz);
+  const len = e.len - 2 * SC.inset;
+  B.box('concrete', f, e.len / 2, y0 + par + scH / 2, 0, len, scH, SC.t, sc, 'bd');
+  for (let yy = y0 + par + SC.slat; yy < y0 + par + scH - SC.slat * 0.5; yy += SC.slat * 2) {
+   B.quad('metal', toW(f, SC.pad, yy, SC.t / 2 + 0.03), toW(f, len - SC.pad, yy, SC.t / 2 + 0.03), toW(f, len - SC.pad, yy + SC.slat, SC.t / 2 + 0.03), toW(f, SC.pad, yy + SC.slat, SC.t / 2 + 0.03), f.n, slat);
+  }
+ }
  const P = C.penthouse;
  if (hh(sd, 960) >= P.chance) return null;
  let li = 0;

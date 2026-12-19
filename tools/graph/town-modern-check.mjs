@@ -76,6 +76,9 @@ ok(a.t.specs.length >= 250 && a.t.specs.length <= 400, 'modern town has about 30
 ok(a.thrown === 0 && a.nan === 0, `no throw (${a.thrown}) and no NaN (${a.nan})`);
 ok(a.ms < 3000, 'a ~300 building modern town builds in under 3 s');
 ok(!a.styles.plasterTown && !a.styles.halfTimber, 'modern: only modern styles');
+function* build_specs(t) {
+ for (const lot of t.specs) yield { s: specFromLot(lot, ground) };
+}
 const b = build('modern', 4, 260);
 ok(a.key === b.key, 'modern: same seed, same town');
 const c = build('mixed', 6, 260);
@@ -84,4 +87,60 @@ ok(c.thrown === 0 && c.nan === 0, 'mixed: no throw, no NaN');
 ok((c.styles.plasterTown || 0) + (c.styles.halfTimber || 0) > 10 && (c.styles.brickApartment || 0) + (c.styles.concreteBlock || 0) + (c.styles.curtainWall || 0) > 10, 'mixed: old core and modern ring');
 const d = build('modern', 5, 260);
 ok(d.key !== a.key, 'modern: another seed, another town');
+
+/* curtain-wall towers: protruding mullions, crown, lobby storey, lit variety */
+const LOOKJ = (await import(pathToFileURL(join(rootDir, 'src/graph/nodes/building/styles/modernLook.json')).href, { with: { type: 'json' } })).default;
+const BM = await imp('src/gen/buildingMods.js');
+const BG = await imp('src/gen/bgeo.js');
+const CWL = LOOKJ.styles.curtainWall;
+const Mx = { look: CWL, sd: 7, tone: 1, glass: [0.3, 0.45, 0.5], frame: [0.6, 0.62, 0.64], spandrel: [0.2, 0.3, 0.34], wall: [0.2, 0.3, 0.34] };
+const Bx = new BG.BGeo();
+const fr = BG.frameOf([0, 0, 0], 1, 0, 0, 1);
+BM.modern_(Bx, { type: 'curtain', var: 'grid', wall: 0, u: 6, y: 0, w: 12, h: 3.9, cols: 8, floor: 1 }, fr, { mod: Mx }, 1);
+const zmax = k => Math.max(...Bx.G[k].P.filter((v, i) => i % 3 === 2));
+const zglass = Math.max(...Bx.G.wglass.P.filter((v, i) => i % 3 === 2));
+ok(Bx.G.metal && zmax('metal') >= zglass + CWL.fx.mullionD - 1e-6 && CWL.fx.mullionD >= 0.05, `curtain wall: mullion outer face ${zmax('metal').toFixed(2)} is ${CWL.fx.mullionD} m in front of the glass (${zglass.toFixed(2)})`);
+let nl = 0;
+let nc = 0;
+let nb = 0;
+let tot = 0;
+const sdLit = [];
+for (let sdv = 1; sdv <= 30; sdv++) {
+ const Ms = { ...Mx, sd: sdv * 1.37 };
+ let lit = 0;
+ let all = 0;
+ for (let fl = 0; fl < 24; fl++) for (let cell = 0; cell < 24; cell++) {
+  const l = BM.litOf(Ms, 0, fl, cell);
+  all++;
+  if (l) {
+   lit++;
+   if (l.blind > 0) nb++;
+   if (l.c[2] > l.c[0] * 0.8) nc++;
+  }
+ }
+ sdLit.push(lit / all);
+ nl += lit;
+ tot += all;
+}
+const lf = nl / tot;
+ok(lf > 0.1 && lf < 0.7 && sdLit.every(x => x > 0 && x < 1), `curtain wall: lit share at night ${(lf * 100).toFixed(0)} % (towers ${Math.min(...sdLit).toFixed(2)}..${Math.max(...sdLit).toFixed(2)}), none 0 or 100 %`);
+ok(nb / nl > 0.05 && nb / nl < 0.6 && nc / nl > 0.1 && nc / nl < 0.9, `curtain wall: lit windows vary (blinds ${(nb / nl * 100).toFixed(0)} %, cool ${(nc / nl * 100).toFixed(0)} %)`);
+let towers = 0;
+let crowned = 0;
+let lobbyOk = 0;
+if (mesh) {
+ for (const lot of build_specs(c.t)) {
+  if (lot.s.style !== 'curtainWall') continue;
+  towers++;
+  const fls = lot.s.floors;
+  if (fls[0].h > 1.5 * fls[1].h) lobbyOk++;
+  const m = mesh(lot.s, 0);
+  const top = Math.max(...m.g.concrete.attributes.position.array.filter((v, i) => i % 3 === 1));
+  const beacon = m.g.wlit ? Math.max(...m.g.wlit.attributes.position.array.filter((v, i) => i % 3 === 1)) : 0;
+  if (top > 0 && beacon > 0 && lot.s.roof) crowned++;
+  if (towers >= 12) break;
+ }
+ ok(towers > 0 && lobbyOk === towers, `curtain wall: lobby storey > 1.5x a typical storey on ${lobbyOk}/${towers} towers`);
+ ok(towers > 0 && crowned === towers, `curtain wall: every tower has a crown (louvre screen, beacons) ${crowned}/${towers}`);
+}
 process.exit(bad ? 1 : 0);
