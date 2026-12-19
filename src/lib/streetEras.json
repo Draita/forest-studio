@@ -1,0 +1,25 @@
+{
+ "old": {
+  "surface": { "plaza": { "surface": "fan", "pattern": "fan" }, "court": { "surface": "herringbone", "pattern": "herringbone" }, "main": { "surface": "setts", "pattern": "running" }, "*": { "surface": "cobble", "pattern": "stones" } },
+  "gutter": { "main": "edge", "*": "center" },
+  "kerb": { "main": true, "plaza": true, "*": false },
+  "sidewalk": { "*": 0 },
+  "markings": { "*": false },
+  "crown": 0.03,
+  "centerGutter": { "base": 0.03, "depth": 0.1, "width": 0.4, "dish": 0.03 },
+  "edgeGutter": { "band": 0.55, "drop": 0.04 },
+  "edgeStrip": { "key": "cobble", "w": 0.5 },
+  "kerbH": 0.1
+ },
+ "modern": {
+  "surface": { "court": { "surface": "pavers", "pattern": "running" }, "*": { "surface": "asphalt", "pattern": "none" } },
+  "gutter": { "*": "edge" },
+  "kerb": { "alley": false, "*": true },
+  "sidewalk": { "main": 2.5, "lane": 2.5, "*": 0 },
+  "markings": { "main": true, "lane": true, "*": false },
+  "crown": 0.07,
+  "edgeGutter": { "band": 0.4, "drop": 0.03 },
+  "edgeStrip": { "key": "granite", "w": 0.4 },
+  "kerbH": 0.14
+ }
+}

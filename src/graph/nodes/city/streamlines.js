@@ -10,6 +10,7 @@ import { defineNode, num } from '../../core/define.js';
 import { T } from '../../core/types.js';
 import { majorAt, waterAt } from './tensorField.js';
 import { segX, dist } from '../../lib/citygeo.js';
+import RC from '../../../lib/roadClasses.json' with { type: 'json' };
 
 class Hash {
  constructor(c) {
@@ -73,8 +74,8 @@ export default defineNode({
   step: num(4, { min: 1, max: 12, unit: 'm' }),
   join: num(15, { min: 0, max: 60, unit: 'm' }),
   bridgeMax: num(90, { min: 0, max: 300, unit: 'm' }),
-  widthMain: num(8, { min: 3, max: 20, unit: 'm' }),
-  widthMinor: num(5, { min: 2, max: 12, unit: 'm' })
+  widthMain: num(RC.grown.main, { min: 3, max: 20, unit: 'm' }),
+  widthMinor: num(RC.grown.lane, { min: 2, max: 12, unit: 'm' })
  },
  outputs: { roads: T.Any },
  run(i, ctx) {
@@ -297,7 +298,7 @@ export function connect(verts, edges, bridgeMax, minLen) {
    }
   }
   if (!pair) continue;
-  out.push({ a: Math.min(pair[0], pair[1]), b: Math.max(pair[0], pair[1]), cls: 'main', w: 8, bridge: true });
+  out.push({ a: Math.min(pair[0], pair[1]), b: Math.max(pair[0], pair[1]), cls: 'main', w: RC.bridge, bridge: true });
   for (const e of edges) if (f(e.a) === r) out.push(e);
   net.push(...mine);
  }

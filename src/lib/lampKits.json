@@ -1,0 +1,6 @@
+{
+ "era": { "old": { "led": 0.08, "sodium": 0.22 }, "modern": { "led": 0.35, "sodium": 0.22 } },
+ "bulbTypes": ["lantern-post", "wall-lantern", "hanging-lamp"],
+ "bulbMat": { "warm": "bulb", "sodium": "bulbNa", "led": "bulbLed" },
+ "bright": { "min": 0.82, "range": 0.36 }
+}

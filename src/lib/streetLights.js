@@ -6,12 +6,13 @@
  * streets: [{ pts: [[x, z]..], w, cls }], walls: [[x1, z1, x2, z2, eave?]..] facade segments, plaza: [[x, z]..] market square ring or null.
  */
 import { mul } from './util.js';
+import SL from './stringLights.json' with { type: 'json' };
 
-/* wire heights (m) of the span variants */
-export const SPAN_H = [4.6, 5.3, 6, 6.7];
+/* wire heights (m) of the span variants (stringLights.json) */
+export const SPAN_H = SL.spanH;
 /* caps keep the Live editor cheap: ~260 triangles per string span, ~170 per wire span */
-const CAP_S = 90;
-const CAP_W = 30;
+const CAP_S = SL.capStrings;
+const CAP_W = SL.capWires;
 
 /* points every `step` m along a polyline, `pad` m clear of both ends: { x, z, tx, tz } */
 const samples = (pts, step, pad) => {
@@ -72,7 +73,7 @@ export function placeStrings(streets, walls, plaza = null, seed = 0) {
   const f = r();
   const top = 2 + Math.floor(r() * 2);
   const max = s.w / 2 + 2.5;
-  if (f < 0.7 && ns < CAP_S) {
+  if (f < SL.stringsBelow && ns < CAP_S) {
    /* zig-zag: anchors alternate sides every 4.5-6.5 m, each span joins one to the next; one height per street so the shared anchors meet */
    let side = r() < 0.5 ? 1 : -1;
    const A = [];
@@ -88,7 +89,7 @@ export function placeStrings(streets, walls, plaza = null, seed = 0) {
     span('string-lights', A[k - 1], A[k], hi);
     ns++;
    }
-  } else if (f < 0.88 && nw < CAP_W) {
+  } else if (f < SL.wiresBelow && nw < CAP_W) {
    /* one or two plain wire spans straight across, on brackets */
    for (const p of samples(s.pts, 9 + r() * 6, 3).slice(0, 2)) {
     const a = anchor(p, 1, max);
