@@ -14,6 +14,7 @@ import { streetProp, propSet } from '../../gen/streetProps.js';
 import { townStrings } from '../../lib/streetLights.js';
 import { wetRamp } from '../../gen/streets.js';
 import { townClutter } from '../../lib/townClutter.js';
+import { townPeople } from '../../lib/streetPeople.js';
 import { specFromLot, LOT_ROOF, LOT_STYLE } from '../lib/buildingPipeline.js';
 import { styleOf } from '../nodes/building/styles/index.js';
 import { facadeProps, drawFacadeAtlas, ATLAS } from '../nodes/building/facadeProps.js';
@@ -581,7 +582,9 @@ export function applyTown(group, town, opts = {}) {
   g.dispose();
  }
  /* human clutter (lib/townClutter.js): bins, wreaths, garlands, tub firs, bicycles, grit bins, name plaques, the market tree; one mesh per material key, bulbs lit */
- const TC = propSet(oldTown || mixed ? townClutter(town, specs.map(s => st.b.get(s.id)?.g.userData.spec).filter(sp => sp && (oldTown || oldLook(sp.style))), gy) : [], ground);
+ /* sparse pedestrians on the old lanes (lib/streetPeople.js townPeople): standing, mid-stride and talking pairs, the same cached figures as the street layer */
+ const folk = oldTown ? townPeople(town).map(o => ({ ...o, y: ground(o.x, o.z) + o.lift })) : [];
+ const TC = propSet(oldTown || mixed ? [...townClutter(town, specs.map(s => st.b.get(s.id)?.g.userData.spec).filter(sp => sp && (oldTown || oldLook(sp.style))), gy), ...folk] : [], ground);
  for (const k in TC.g) {
   const m = propMesh(TC, k, k === 'fairy');
   if (k === 'fairy') st.bulbs.push(m.material);
