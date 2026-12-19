@@ -358,6 +358,8 @@ export function buildStreets(P, deps) {
       col = mixc(col, K.windrow.map(c => c * (0.85 + 0.3 * n3(x * 1.7, z * 1.7, 63))), wind * (0.55 + 0.35 * (n3(p.s * 0.1, 65, sp.seed) * 0.5 + 0.5)));
       wet = Math.max((1 - wind) * (0.55 + 0.35 * wheel), ctrS * LP.wet);
       col = mixc(col, K.slush, ctrS * 0.6);
+      /* dirty brown streaks in the slush, grey elsewhere */
+      col = mixc(col, LP.streak, LP.streakMix * Math.max(wind, ctrS) * sstep(0.1, 0.6, 0.5 + 0.5 * n3(p.s * 0.35, o * LP.streakScale * 3, 89)));
      }
      /* micro relief (2-4 cm lumps), boot prints along the trodden band, and dirty slush against the frontage */
      const edge = sstep(hw - 1.4, hw - 0.1, a);

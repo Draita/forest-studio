@@ -16,7 +16,10 @@ export function wetRoad(W) {
  const a = abs(o);
  const lane = hw.mul(0.5);
  const g2 = (d, w) => exp(d.div(f(w)).mul(d.div(f(w))).negate());
- const track = max(g2(a.sub(lane.sub(f(W.track.off))), W.track.w), g2(a.sub(lane.add(f(W.track.off))), W.track.w)).mul(lay);
+ const tb = mx_noise_float(vec3(uv().x.mul(f(W.track.along)), o.mul(f(W.track.across)), f(3.7))).mul(0.5).add(0.5);
+ const brk = f(1).sub(f(W.track.broken)).add(smoothstep(f(W.track.lo), f(W.track.hi), tb).mul(f(W.track.broken)));
+ const track0 = max(g2(a.sub(lane.sub(f(W.track.off))), W.track.w), g2(a.sub(lane.add(f(W.track.off))), W.track.w)).mul(lay);
+ const track = track0.mul(brk);
  const kerbD = max(hw.sub(a), 0);
  const kerb = f(1).sub(smoothstep(f(0), f(W.kerb.band), kerbD)).mul(lay);
  const centre = g2(a, W.dry.centreW).mul(lay);
@@ -30,7 +33,7 @@ export function wetRoad(W) {
  const kmask = kerb.mul(smoothstep(f(0.25), f(0.6), nK)).mul(f(W.kerb.mix));
  const rough = (() => {
   let r = materialRoughness;
-  r = mix(r, f(W.track.rough), track.mul(0.8));
+  r = mix(r, f(W.track.rough), track.mul(f(W.track.mix)));
   r = mix(r, f(W.dry.rough), dry);
   r = mix(r, f(W.kerb.rough), kmask);
   r = r.add(nG.sub(0.5).mul(f(W.grain.amp)));
