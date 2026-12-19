@@ -7,8 +7,10 @@
  */
 import { RAD, rectBox, toWorld, face, pushFace } from './common.js';
 import { skeletonRoof } from './skeleton.js';
+import KIT from './roofKit.json' with { type: 'json' };
 
-const HIP = { gable: 0, half: 0.42, hip: 1 };
+/* hip run as a share of the half width per mode */
+const HIP = KIT.hipRun;
 
 export function ridgeRoof(ring, p = {}, mode = 'gable') {
  const bx = rectBox(ring, p.ridgeDir);

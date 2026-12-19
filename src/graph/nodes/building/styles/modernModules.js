@@ -3,7 +3,12 @@
  * Module slot idea from R12 (Kobranov configurator, idea only); window parameter rules from R29 (Infinigen window.py, BSD-3, rules only).
  * No run(), so the node registry ignores this file. building.modernMods (nodes/building/modernMods.js) wraps placeModernModules().
  *
- * MODERN_MODULES is what src/gen/buildingMods.js reads to build one geometry per `type x var`. All sizes in metres.
+ * MODERN_MODULES (modernModules.json) per `type/var`, all sizes in metres:
+ *   window/ribbon   continuous strip window across a wall; mullions every `mullEvery` metres (also the mesh default in gen/buildingMods.js modern_), frame + glass material keys from the style
+ *   curtain/grid    full-height glazed grid for one floor of one wall: cols x 1 cells, spandrel strip at the bottom, mullions + transoms; curtain/lobby = ground floor, no spandrel, taller panes
+ *   balcony/<var>   balcony slab with railing; var picks the railing
+ *   canopy/flat     flat entrance canopy over the street door
+ *   rooftop/<var>   rooftop clutter: [w, h, d] box sizes, `parts` hint to the mesh builder
  * A placed module is { type, var, wall, u, y, w, h, ...extra } like the doc's modules[]:
  *   wall   index into spec.walls (edge i of the floor outline), or -1 for roof units
  *   u      distance along the wall from its start vertex to the module centre
@@ -11,28 +16,10 @@
  *   d      depth out of the wall (balcony, canopy) or footprint depth (roof units); pos [x, z] + rot (radians) for roof units
  */
 import { floorTops, topFootprint, wallsOf, inset, area, bounds, pointIn } from '../../../lib/modernpoly.js';
+import MM from './modernModules.json' with { type: 'json' };
 
-export const MODERN_MODULES = {
- /* continuous strip window across a wall; mullions every `mull` metres, frame + glass material keys come from the style */
- 'window/ribbon': { type: 'window', var: 'ribbon', h: 1.5, sill: 0.9, frame: 0.06, mullion: 0.05, parts: ['frame', 'glass', 'sill'], mat: { glass: 'wglass', frame: 'metal' } },
- /* full-height glazed grid for one floor of one wall: cols x 1 cells, spandrel strip at the bottom, mullions + transoms */
- 'curtain/grid': { type: 'curtain', var: 'grid', spandrelH: 0.9, mullionW: 0.07, transomW: 0.06, depth: 0.12, parts: ['mullion', 'transom', 'glass', 'spandrel'], mat: { glass: 'wglass', mullion: 'metal', spandrel: 'metal' } },
- /* ground floor lobby: no spandrel, taller panes */
- 'curtain/lobby': { type: 'curtain', var: 'lobby', spandrelH: 0, mullionW: 0.09, transomW: 0.08, depth: 0.14, parts: ['mullion', 'transom', 'glass'], mat: { glass: 'wglass', mullion: 'metal' } },
- /* balcony slab with railing; var picks the railing */
- 'balcony/bar': { type: 'balcony', var: 'bar', w: 2.6, d: 1.4, slab: 0.18, rail: 1.05, parts: ['slab', 'post', 'rail'], mat: { slab: 'concrete', rail: 'metal' } },
- 'balcony/solid': { type: 'balcony', var: 'solid', w: 2.6, d: 1.4, slab: 0.18, rail: 1.0, parts: ['slab', 'parapet'], mat: { slab: 'concrete', rail: 'concrete' } },
- 'balcony/glass': { type: 'balcony', var: 'glass', w: 2.8, d: 1.5, slab: 0.16, rail: 1.1, parts: ['slab', 'pane', 'cap'], mat: { slab: 'concrete', rail: 'wglass' } },
- /* flat entrance canopy over the street door */
- 'canopy/flat': { type: 'canopy', var: 'flat', w: 3.4, d: 1.6, h: 0.22, clear: 2.7, parts: ['slab', 'rod'], mat: { slab: 'metal', rod: 'metal' } },
- /* rooftop clutter: [w, h, d] box sizes, `parts` hint to the mesh builder */
- 'rooftop/hvac': { type: 'rooftop', var: 'hvac', size: [2.2, 1.3, 1.5], parts: ['box', 'grille', 'fan'], mat: { box: 'metal' } },
- 'rooftop/stair': { type: 'rooftop', var: 'stair', size: [3.2, 2.7, 3.0], parts: ['box', 'door'], mat: { box: 'concrete' } },
- 'rooftop/lift': { type: 'rooftop', var: 'lift', size: [4.5, 3.6, 4.0], parts: ['box', 'louvre'], mat: { box: 'metal' } },
- 'rooftop/tank': { type: 'rooftop', var: 'tank', size: [2.4, 2.8, 2.4], parts: ['cylinder', 'legs'], mat: { box: 'metal' } },
- 'rooftop/solar': { type: 'rooftop', var: 'solar', size: [4.0, 0.9, 2.0], parts: ['panel', 'frame'], mat: { box: 'wglass' } },
- 'rooftop/antenna': { type: 'rooftop', var: 'antenna', size: [0.4, 9.0, 0.4], parts: ['mast', 'dish'], mat: { box: 'metal' } }
-};
+export const MODERN_MODULES = MM;
+const RIB = MM['window/ribbon'];
 
 /* modules this file owns: the modernMods node strips them before it re-places */
 export const isModernModule = m => m.type === 'balcony' || m.type === 'curtain' || m.type === 'canopy' || m.type === 'rooftop' || m.type === 'window' && m.var === 'ribbon';
@@ -71,7 +58,7 @@ export function placeModernModules(spec, style, rng, o = {}) {
    /* ribbon: decided per wall so a facade reads as one design */
    if (mw.ribbon > 0 && k > 0 && (o.ribbon ?? true)) {
     const on = wallRand(spec, wi, 1) < (f.ribbonChance ?? 0.3);
-    if (on) out.push({ type: 'window', var: 'ribbon', wall: wi, u: w.len / 2, y: ys[k] + (style.sill || 0.9), w: w.len - 2 * Math.max(edge, 0.4), h: f.ribbonH || 1.5, mull: f.mullionEvery || 2.4 });
+    if (on) out.push({ type: 'window', var: 'ribbon', wall: wi, u: w.len / 2, y: ys[k] + (style.sill || RIB.sill), w: w.len - 2 * Math.max(edge, 0.4), h: f.ribbonH || RIB.h, mull: f.mullionEvery || RIB.mullEvery });
    }
    if (mw.curtain > 0) {
     const lobby = k === 0 && f.lobbyGlass;

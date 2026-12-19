@@ -4,9 +4,11 @@
  * in a wall frame f (local x along the wall, y world up, z out of the wall); `pal` is the building palette { frame, trim, glass, ... } in sRGB.
  */
 import { toW, frameOf } from './bgeo.js';
+import LOOK from './buildingLook.json' with { type: 'json' };
+import MM from '../graph/nodes/building/styles/modernModules.json' with { type: 'json' };
 
-const GLASS = [0.1, 0.13, 0.16];
-const DARK = [0.16, 0.1, 0.06];
+/* colours and the window / door kit: buildingLook.json; modern module sizes shared with styles/modernModules.json */
+const { glass: GLASS, dark: DARK, white: WHITE, alu: ALU, blinds: BLINDS, boxes: BOXES, brightDoors: BRIGHT_DOORS, grid: GRID, replaced: RP, modern: MC } = LOOK;
 
 /* integer hash -> [0,1): a stream separate from mul(seed), so adding variation never shifts the seeded rng draws */
 export const hh = (a, b = 0, c = 0) => {
@@ -19,13 +21,6 @@ export const hh = (a, b = 0, c = 0) => {
 /* smooth 2D value noise [0,1) on an integer lattice keyed by s */
 /* per-window hash (own stream): keyed by wall, u and y, so a window module and its shutter module draw the same values */
 export const wh = (sd, m, salt) => hh(sd + salt * 7919, (m.wall | 0) * 4099 + Math.round(m.u * 10), Math.round(m.y * 10));
-const WHITE = [0.9, 0.9, 0.88];
-const ALU = [0.3, 0.3, 0.29];
-const BLINDS = [[0.85, 0.8, 0.68], [0.7, 0.6, 0.45], [0.55, 0.62, 0.6], [0.78, 0.72, 0.7]];
-const BOXES = [[0.62, 0.33, 0.22], [0.36, 0.25, 0.16], [0.25, 0.32, 0.26]];
-const BRIGHT_DOORS = [[0.45, 0.12, 0.1], [0.12, 0.3, 0.2], [0.13, 0.2, 0.38], [0.6, 0.48, 0.2], [0.72, 0.72, 0.68]];
-/* pane grid per house (cols x rows) */
-const GRID = { 2: [2, 1], 4: [2, 2], 6: [2, 3], 9: [3, 3] };
 export const vn = (s, x, y) => {
  const ix = Math.floor(x);
  const iy = Math.floor(y);
@@ -94,8 +89,8 @@ export function window_(B, m, f, pal, lit, rc = 0) {
  }
  /* replaced windows (own hash): a modern single pane in a white or grey frame, or a white tilt-turn with a heavy centre post; the rest the house's old pane grid */
  const rp = wh(pal.seed, m, 1);
- const kind = m.var === 'hatch' ? 'hatch' : rp < 0.1 ? 'single' : rp < 0.2 ? 'tilt' : 'grid';
- const fc = kind === 'single' ? (wh(pal.seed, m, 2) < 0.6 ? WHITE : ALU) : kind === 'tilt' ? WHITE : pal.frame;
+ const kind = m.var === 'hatch' ? 'hatch' : rp < RP.single ? 'single' : rp < RP.tilt ? 'tilt' : 'grid';
+ const fc = kind === 'single' ? (wh(pal.seed, m, 2) < RP.singleWhite ? WHITE : ALU) : kind === 'tilt' ? WHITE : pal.frame;
  const wk = hh(pal.seed + 3, Math.round(fo.o[0] * 10), Math.round(y * 10) + Math.round(fo.o[2] * 10) * 977);
  /* dark panes pick up a little sky (varied per window); lit ones are warm */
  const gc = lv ? g : [GLASS[0] * (0.7 + 0.9 * wk), GLASS[1] * (0.7 + 0.9 * wk), GLASS[2] * (0.8 + 1.1 * wk)];
@@ -379,23 +374,24 @@ export function chimney_(B, m, pal, snow, SN) {
 
 /* modern modules (basic) */
 export function modern_(B, m, f, pal) {
- const dep = m.d || 1.4;
+ const dep = m.d || MM['balcony/bar'].d;
  if (m.type === 'window') {
   B.box('wglass', f, 0, m.y + m.h / 2, 0.015, m.w, m.h, 0.03, GLASS);
-  for (let x = -m.w / 2; x <= m.w / 2 + 1e-3; x += m.mull || 2.4) B.box('metal', f, x, m.y + m.h / 2, 0.04, 0.05, m.h, 0.06, [0.25, 0.27, 0.3]);
+  for (let x = -m.w / 2; x <= m.w / 2 + 1e-3; x += m.mull || MM['window/ribbon'].mullEvery) B.box('metal', f, x, m.y + m.h / 2, 0.04, MM['window/ribbon'].mullion, m.h, 0.06, MC.metal);
  } else if (m.type === 'curtain') {
   B.box('wglass', f, 0, m.y + m.h / 2, 0.03, m.w, m.h, 0.04, GLASS);
   const n = m.cols || 1;
-  for (let i = 0; i <= n; i++) B.box('metal', f, -m.w / 2 + m.w * i / n, m.y + m.h / 2, 0.08, 0.07, m.h, 0.1, [0.25, 0.27, 0.3]);
+  for (let i = 0; i <= n; i++) B.box('metal', f, -m.w / 2 + m.w * i / n, m.y + m.h / 2, 0.08, MM['curtain/grid'].mullionW, m.h, 0.1, MC.metal);
  } else if (m.type === 'balcony') {
-  B.box('concrete', f, 0, m.y + 0.09, dep / 2, m.w, 0.18, dep, [0.6, 0.6, 0.58]);
-  B.box('metal', f, 0, m.y + 0.6, dep - 0.03, m.w, 1.0, 0.04, [0.25, 0.27, 0.3]);
+  const slab = MM['balcony/bar'].slab;
+  B.box('concrete', f, 0, m.y + slab / 2, dep / 2, m.w, slab, dep, MC.slab);
+  B.box('metal', f, 0, m.y + 0.6, dep - 0.03, m.w, MC.railH, 0.04, MC.metal);
  } else if (m.type === 'canopy') {
-  B.box('metal', f, 0, m.y + m.h / 2, m.d / 2, m.w, m.h, m.d, [0.3, 0.32, 0.35]);
+  B.box('metal', f, 0, m.y + m.h / 2, m.d / 2, m.w, m.h, m.d, MC.canopy);
  }
 }
 
 export function rooftop_(B, m) {
  const f = frameOf([m.pos[0], 0, m.pos[1]], Math.cos(m.rot), Math.sin(m.rot), -Math.sin(m.rot), Math.cos(m.rot));
- B.box(m.var === 'stair' ? 'concrete' : 'metal', f, 0, m.y + m.h / 2, 0, m.w, m.h, m.d, m.var === 'solar' ? [0.1, 0.13, 0.2] : [0.5, 0.52, 0.54]);
+ B.box(m.var === 'stair' ? 'concrete' : 'metal', f, 0, m.y + m.h / 2, 0, m.w, m.h, m.d, m.var === 'solar' ? MC.solar : MC.rooftop);
 }

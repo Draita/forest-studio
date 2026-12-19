@@ -9,18 +9,10 @@
  * the other pieces sample its white strip and carry their colour as vertex colour (linear).
  */
 import { floorYs, floorRing, topRing, styleOf } from './common.js';
+import SHOP from './shops.json' with { type: 'json' };
 
-/* shop word, board colour, letter colour */
-export const SHOPS = [
- ['BÄCKEREI', '#2f4a3a', '#e8c66a'],
- ['APOTHEKE', '#f1ece0', '#a3262a'],
- ['CAFÉ', '#5a2b22', '#f2e6cf'],
- ['BOOKS', '#1f2c44', '#e9d9a8'],
- ['METZGEREI', '#7a1f1f', '#f3ead8'],
- ['WEINSTUBE', '#3b2232', '#e2c27a'],
- ['KONDITOREI', '#e9dfcf', '#5b3a26'],
- ['UHREN', '#20201e', '#d9b45a']
-];
+/* shop word, board colour, letter colour (shops.json, shared with building.facade) */
+export const SHOPS = SHOP.shops;
 export const ATLAS = 1024;
 /* atlas layout (canvas px, y down): house numbers 1..32 in 128 x 96 cells (y 0..384), fascia boards 512 x 80 (y 384..704), bracket boards 256 x 144 (y 704..992), white strip (y 992..1024) */
 const uvR = (x, y, w, h) => [x / ATLAS, 1 - (y + h) / ATLAS, (x + w) / ATLAS, 1 - y / ATLAS];
@@ -153,9 +145,10 @@ export function facadeProps(spec, snow = 0, y0 = 0) {
  };
  /* point u along wall e, z out of it, y above spec.base */
  const W = (e, u, z, y) => [e.a[0] + e.dx * u + e.nx * z, y + y0, e.a[1] + e.dz * u + e.nz * z];
- const metal = lin(hh(sd, 70) < 0.25 ? [0.36, 0.55, 0.47] : [0.52, 0.54, 0.55].map(x => x * (0.8 + 0.3 * hh(sd, 71))));
- const iron = lin([0.1, 0.095, 0.09]);
- const wood = lin([0.22, 0.15, 0.1]);
+ const MT = SHOP.metal;
+ const metal = lin(hh(sd, 70) < MT.copperOdds ? MT.copper : MT.zinc.map(x => x * (MT.zincShade[0] + MT.zincShade[1] * hh(sd, 71))));
+ const iron = lin(SHOP.iron);
+ const wood = lin(SHOP.wood);
  const SN = [0.82, 0.845, 0.87];
  const ICE = [0.75, 0.82, 0.88];
  const white = [1, 1, 1];
