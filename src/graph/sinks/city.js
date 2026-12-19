@@ -125,8 +125,9 @@ function realOne(s, gy, ground, snow, mixed = false) {
  const g = new THREE.Group();
  for (const k in G.g) {
   const glow = /^wglass[123]$/.test(k);
-  const m = propMesh(G, k, (k === 'wlit' && winOn) || glow);
-  if (k === 'wlit' || glow) m.userData.winLit = true;
+  const lit = k === 'wlit' || k === 'wroom';
+  const m = propMesh(G, k, (lit && winOn) || glow);
+  if (lit || glow) m.userData.winLit = true;
   if (glow) {
    m.userData.winGlow = m.material.emissiveIntensity;
    m.material.emissiveIntensity = winOn ? m.userData.winGlow : 0;

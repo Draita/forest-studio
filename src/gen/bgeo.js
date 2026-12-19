@@ -48,7 +48,9 @@ export class BGeo {
    const c = typeof col === 'function' ? col(p, i) : col;
    const q = SNOWK.has(k) ? c : c.map(x => x ** 2.2);
    b.C.push(Math.min(0.9, Math.max(0, q[0])), Math.min(0.9, Math.max(0, q[1])), Math.min(0.9, Math.max(0, q[2])));
-   b.U.push(dot(p, T) * s + (op.u0 || 0), dot(p, V) * s + (op.v0 || 0));
+   /* op.uv = explicit per-vertex uv (the 'wroom' window-local uv, roomNode.js) */
+   if (op.uv) b.U.push(op.uv[i][0], op.uv[i][1]);
+   else b.U.push(dot(p, T) * s + (op.u0 || 0), dot(p, V) * s + (op.v0 || 0));
   });
   for (let i = 0; i < tri.length; i += 3) {
    const A = pts[tri[i]];
