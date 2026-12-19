@@ -7,7 +7,7 @@
  *   GT     gen/terrain.js GT (only dh() and cut() are read)   scAt(x, z) / hf() optional: live sculpt sampler, fine-octave flag (terrainField)            lakeH(x, z, h, noise) painted-lake change, optional
  */
 import { sstep } from '../../lib/util.js';
-import { MF, blend, flatLake, layerCol, layerN } from '../../macro/field.js';
+import { MF, blend, flatLake, layerCol, layerN, strataW } from '../../macro/field.js';
 
 export const N1 = 301;
 
@@ -165,8 +165,10 @@ export function makeTerrain(T, { noise, SC, GT, lakeH, scAt: sc, hf }) {
   const Y = MF.lyr;
   if (Y) {
    const gs = Math.hypot(a - b, d - e) / 6,
-    q = layerCol(h + Y.L0, gs, Y.expo(x, z), layerN(x, z), Y),
-    q0 = layerCol(h + Y.L0, gs, Y.expo(x, z), 0, Y), /* n = 0: no forest patch */
+    sc = Y.scree ? Y.scree(x, z) : 0,
+    sw = strataW(x, z),
+    q = layerCol(h + Y.L0, gs, Y.expo(x, z), layerN(x, z), Y, sc, sw),
+    q0 = layerCol(h + Y.L0, gs, Y.expo(x, z), 0, Y, sc, sw), /* n = 0: no forest patch */
     u = Math.min(1, Math.max(0, (Math.max(Math.abs(x), Math.abs(z)) - 150) / 270)),
     f = u * u * (3 - 2 * u); /* the forest tint (.72) stands for canopy seen from km away; under the camera it read as grey snow with a hard patch edge, so it fades in from 150 m to the window's 420 m (macro seam unchanged) */
    for (let i = 0; i < 3; i++) q[i] = q0[i] + (q[i] - q0[i]) * f;

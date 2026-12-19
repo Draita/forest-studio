@@ -1,6 +1,6 @@
 /* Chunk geometry (plan 2b). Pure (Node and browser): one 33^2 terrain chunk plus a skirt (10 m or half a cell, so LOD T-junction cracks stay covered), written into caller arrays, and the shared index.
    Vertex order: 33*33 grid (row z, column x), then 4 skirt rows of 33 (north z0, south z1, west x0, east x1), each a copy of its edge vertex dropped sk m. */
-import { layerCol, layerN } from './field.js';
+import { layerCol, layerN, strataW } from './field.js';
 
 export const NC = 33, SKIRT = 10;
 export const NV = NC * NC + 4 * NC;
@@ -27,7 +27,7 @@ export function buildChunk(M, Y, x0, z0, size, out) {
     const p = j * NC + i, x = x0 + i * c, z = z0 + j * c, y = h(i, j), gx = (M(x + e, z) - M(x - e, z)) / (2 * e), gz = (M(x, z + e) - M(x, z - e)) / (2 * e), l = Math.hypot(gx, 1, gz);
     pos[p * 3] = x; pos[p * 3 + 1] = y; pos[p * 3 + 2] = z;
     nor[p * 3] = -gx / l; nor[p * 3 + 1] = 1 / l; nor[p * 3 + 2] = -gz / l;
-    const q = layerCol(y + Y.L0, Math.hypot(gx, gz), Y.expo(x, z), layerN(x, z), Y);
+    const q = layerCol(y + Y.L0, Math.hypot(gx, gz), Y.expo(x, z), layerN(x, z), Y, Y.scree ? Y.scree(x, z) : 0, strataW(x, z));
     col[p * 3] = q[0]; col[p * 3 + 1] = q[1]; col[p * 3 + 2] = q[2];
     uv[p * 2] = .5 + x / 900; uv[p * 2 + 1] = .5 - z / 900;
     if (y < mn) mn = y; if (y > mx) mx = y;
