@@ -7,7 +7,7 @@ import FW from './forestWorker.js?worker&inline';
 import { macro, onMacro } from './world.js';
 import { S as AS } from '../state.js';
 import { REAL } from '../gen/trees.js';
-import { SP, SPECIES } from '../gen/forest.js';
+import { SP, SPECIES, FAR } from '../gen/forest.js';
 import { plain } from './height.js';
 import { NS, keyOf, order, plan, LRU, Streamer, freezeWindowTrees as freeze } from './forestCore.js';
 
@@ -32,7 +32,7 @@ const sm = new Streamer(CAP, {
 // shape s = species * 3 + 0..2, 15 / 16 snags. Quad height = scale x the species' real height, width 0.6 x height.
 const HT = s => REAL[SP[SPECIES[s < 15 ? (s / 3) | 0 : s - 15]].preset] ?? 12;
 const nz = x => fract(sin(x.mul(12.9898)).mul(43758.5453));
-const FIG = [[0.045, 0.065, 0.05], [0.3, 0.26, 0.22], [0.27, 0.2, 0.22], [0.12, 0.1, 0.09]]; // spruce, broadleaf, birch, snag (dark, as the window trees)
+const FIG = FAR.color; // spruce, broadleaf, birch, snag (dark, as the window trees): gen/forestSpecies.json `far`
 // kind: 0 conifer, 1 broadleaf, 2 birch, 3 snag. Returns the material: the mask is the alphaTest, the colour comes from the silhouette
 function makeMat(kind) {
  const w = attribute('inst', 'vec4').w,
@@ -70,7 +70,7 @@ function makeMat(kind) {
  }
  m = m.and(dist.greaterThan(px.mul(150).add(150))); // dithered fade-in 150-300 m
  const base = vec3(...FIG[kind]).mul(r.mul(0.4).add(0.8)).mul(vec3(r2.mul(0.2).add(0.9), 1, float(1.1).sub(r2.mul(0.2)))),
-  c0 = tr.greaterThan(0.5).select(vec3(...(kind === 2 ? [0.62, 0.6, 0.56] : [0.1, 0.08, 0.07])), base),
+  c0 = tr.greaterThan(0.5).select(vec3(...FAR.trunk[kind]), base),
   side = r2.greaterThan(0.5).select(1, -1),
   lit = smoothstep(-0.4, 0.4, x.mul(side)).mul(0.3).add(0.7), // fixed left-right gradient, side keyed per instance
   vert = smoothstep(0, 0.7, v).mul(0.4).add(0.6),
@@ -96,7 +96,7 @@ function makeMesh(s) {
   asp = nz(w.mod(512)).mul(0.4).add(0.8), // width / height ratio per instance
   y = positionLocal.y,
   lean = nz(w.div(512).floor()).sub(0.5).mul(0.16).mul(y), // the top leans up to 8 % of the height
-  mat = mats[s > 14 ? 3 : { 0: 0, 3: 2 }[(s / 3) | 0] ?? 1].clone();
+  mat = mats[s > 14 ? 3 : SP[SPECIES[(s / 3) | 0]].far].clone();
  mat.positionNode = inst.xyz.add(right.mul(positionLocal.x.mul(asp).mul(0.6).add(lean).mul(k))).add(away.mul(y.mul(tilt.sin()).mul(k))).add(vec3(0, y.mul(tilt.cos()).mul(k), 0));
  mat.name = 'macroTrees';
  const g = new THREE.InstancedBufferGeometry(),

@@ -7,7 +7,7 @@ import { defineNode, num, int, enumOf } from '../../core/define.js';
 import { T, makePoints } from '../../core/types.js';
 import { asFn } from '../../lib/heightField.js';
 import { isUnset } from '../../lib/fields.js';
-import { forest, forestTerrain, FOREST_OPT, SHAPES, SPECIES, SP } from '../../../gen/forest.js';
+import { forest, forestTerrain, FOREST_OPT, FOREST_AREAS, FOREST_TREES, SHAPES, SPECIES, SP, CROWN, MIXES, WEATHER, SUN } from '../../../gen/forest.js';
 
 /* distance (m) from a point to the river's water edge (negative on the water), 99 beyond ~16 m; river = the Curves of terrain.riverCarve */
 export const riverEnv = river => {
@@ -62,7 +62,7 @@ export const layerPoints = (o, H) => {
  return q;
 };
 
-/* every tree of every layer as one Points set for the plants density: attrs r (crown radius), h (height), con (1 conifer). Estimated from the species table (crown = 0.17 h conifer, 0.26 h broadleaf):
+/* every tree of every layer as one Points set for the plants density: attrs r (crown radius), h (height), con (1 conifer). Estimated from the species table (crown = CROWN.generate x h: 0.17 conifer, 0.26 broadleaf):
    the editor's sink replaces it by the measured crowns of the grown trees (main.js userData.W). */
 export const standPoints = layers => {
  const n = layers.reduce((s, L) => s + L.points.n, 0);
@@ -73,7 +73,7 @@ export const standPoints = layers => {
  let j = 0;
  for (const L of layers) {
   const sp = SP[L.species] ?? SP.spruce;
-  const c = L.species === 'spruce' || !L.species ? 1 : 0;
+  const c = !L.species || SP[L.species]?.conifer ? 1 : 0;
   for (let k = 0; k < L.points.n; k++, j++) {
    q.P[3 * j] = L.points.P[3 * k];
    q.P[3 * j + 1] = L.points.P[3 * k + 1];
@@ -81,7 +81,7 @@ export const standPoints = layers => {
    q.id[j] = j;
    q.scale[j] = L.points.scale[k];
    h[j] = sp.h * L.points.scale[k];
-   r[j] = h[j] * (c ? 0.17 : 0.26);
+   r[j] = h[j] * (c ? CROWN.generate.conifer : CROWN.generate.broadleaf);
    con[j] = c;
   }
  }
@@ -99,17 +99,17 @@ export default defineNode({
   height: T.Field,
   river: T.Curves,
   seed: int(1, { min: 0, max: 999999 }),
-  area: int(FOREST_OPT.area, { min: 150, max: 900 }),
-  trees: int(FOREST_OPT.trees, { min: 50, max: 6000 }),
+  area: int(FOREST_OPT.area, { min: FOREST_AREAS[0], max: FOREST_AREAS[FOREST_AREAS.length - 1] }),
+  trees: int(FOREST_OPT.trees, { min: FOREST_TREES[0], max: FOREST_TREES[1] }),
   shape: enumOf(['random', ...SHAPES], FOREST_OPT.shape),
   water: enumOf(['none', 'river', 'lake', 'both'], FOREST_OPT.water),
-  mix: enumOf(['spruce', 'mixed', 'broadleaf', 'birch', 'custom'], FOREST_OPT.mix),
+  mix: enumOf(Object.keys(MIXES), FOREST_OPT.mix),
   snow: num(FOREST_OPT.snow, { min: 0, max: 1 }),
   clearings: num(FOREST_OPT.clearings, { min: 0, max: 1 }),
   riverW: num(FOREST_OPT.riverW, { min: 0, max: 14 }),
   frozen: enumOf(['auto', 'yes', 'no'], FOREST_OPT.frozen),
-  weather: enumOf(['auto', 'clear', 'mist', 'fog', 'snowfall'], FOREST_OPT.weather),
-  sun: enumOf(['auto', 'dawn', 'morning', 'midday', 'dusk', 'overcast'], FOREST_OPT.sun),
+  weather: enumOf(['auto', ...Object.keys(WEATHER)], FOREST_OPT.weather),
+  sun: enumOf(['auto', ...Object.keys(SUN)], FOREST_OPT.sun),
   wSpruce: int(0, { min: 0, max: 100 }),
   wBeech: int(0, { min: 0, max: 100 }),
   wHornbeam: int(0, { min: 0, max: 100 }),

@@ -11,6 +11,7 @@ import { defineNode, num, int } from '../../core/define.js';
 import { T } from '../../core/types.js';
 import { makeLike, firstSet, sstep, clamp, slopeOf, isUnset } from '../../lib/fields.js';
 import { fbm, vn } from '../../lib/noise.js';
+import { STAND as D } from '../../../gen/forest.js'; /* defaults: gen/forestDefaults.json `stand` */
 
 export default defineNode({
  id: 'forest.standDensity',
@@ -23,14 +24,14 @@ export default defineNode({
   clearing: T.Field,
   height: T.Field,
   shore: T.Field,
-  base: num(0.25, { min: 0, max: 1 }),
-  clumpScale: num(26, { min: 5, max: 100, unit: 'm' }),
-  clumpAmount: num(0.45, { min: 0, max: 0.9 }),
-  clearCut: num(0.94, { min: 0, max: 1 }),
-  slopeFrom: num(0.4, { min: 0, max: 2 }),
-  slopeTo: num(0.75, { min: 0, max: 3 }),
-  stripMin: num(4, { min: 0, max: 20, unit: 'm' }),
-  stripMax: num(10, { min: 0, max: 30, unit: 'm' }),
+  base: num(D.base, { min: 0, max: 1 }),
+  clumpScale: num(D.clumpScale, { min: 5, max: 100, unit: 'm' }),
+  clumpAmount: num(D.clumpAmount, { min: 0, max: 0.9 }),
+  clearCut: num(D.clearCut, { min: 0, max: 1 }),
+  slopeFrom: num(D.slopeFrom, { min: 0, max: 2 }),
+  slopeTo: num(D.slopeTo, { min: 0, max: 3 }),
+  stripMin: num(D.stripMin, { min: 0, max: 20, unit: 'm' }),
+  stripMax: num(D.stripMax, { min: 0, max: 30, unit: 'm' }),
   size: num(300, { min: 10, max: 1000, unit: 'm' }),
   res: int(64, { min: 2, max: 512 })
  },
