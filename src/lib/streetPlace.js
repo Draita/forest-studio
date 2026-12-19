@@ -220,7 +220,7 @@ export function placeFurniture(specs, junctions, { lamps = true, furniture = tru
     if (rng() > EV.car.odds) return;
     const side = lampSide(k + (rng() < 0.5 ? 1 : 0));
     const q = sideAt(p, hw - 1.15, side);
-    if (free(i, q.x, q.z)) add('car', q.x, q.z, Math.atan2(p.tx, p.tz) + (side > 0 ? 0 : Math.PI), 0.9 + rng() * 0.2);
+    if (free(i, q.x, q.z)) add('car-modern', q.x, q.z, Math.atan2(p.tx, p.tz) + (side > 0 ? 0 : Math.PI), 0.9 + rng() * 0.2);
    });
    every(EV.manhole.step / dens, EV.manhole.jitter, (p, k) => {
     const q = sideAt(p, 0.9 * lampSide(k), 1);
