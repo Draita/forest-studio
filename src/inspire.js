@@ -5,7 +5,8 @@ import { mul } from './lib/util.js';
 import { REAL } from './gen/trees.js';
 import { rg, ri, pk, f1, SKY, CON, BIR, MIX, BRD, SHORE, M, MOODS } from './gen/moods.js';
 export { rg, ri, pk, f1, SKY, M, MOODS };
-const FIG = [['group', { variant: 'Standing alone', tone: .95 }], ['group', { variant: 'Lone walker', tone: .95 }], ['person', { who: 'man', pose: 'stand', mirror: false, tone: .95 }], ['group', { variant: 'Mother and child', tone: .95 }], ['group', { variant: 'Parent and child walking', tone: .95 }]];
+import C from './inspire.json' with { type: 'json' }; /* composition presets: figure subjects, subject tree / figure framing, foreground dressing (grass, rocks, a prop) */
+const FIG = C.fig, SJ = C.subject, GR = C.grass, RK = C.rocks, PR = C.prop;
 // o.mood forces a mood; o.cam = { x, z, tx, tz, s: S.cam copy, rel: serialize().cam } keeps the existing camera and composes the scene around it
 export function inspire(seed, o = {}) {
  const r = mul((seed | 0) * 7919 + 13), pm = pk(r, MOODS), name = o.mood ?? pm, m = M[name], K = o.cam, lake = !!m.lake;
@@ -38,16 +39,16 @@ export function inspire(seed, o = {}) {
  { const vn = rg(r, [11, 18]); side(vn, Math.max(6, vh(vn) * m.gap * .9), ri(r, [14, 30]), rg(r, [8, 14]), ri(r, [2, 5]), rg(r, [12, 18])); }
  // subject
  const [sx, sz] = W(su, D); let ty = eye + D * .07;
- if (m.subj === 'shore' || m.subj === 'tree') { const [p, lf] = m.subj === 'shore' ? [pk(r, SHORE), false] : r() < con ? ['Pine Large', true] : [pk(r, m.br), false]; O.push(['trees', { preset: p, leaves: lf, count: 1, seed: ri(r, [1, 9999]), scale: f1(Math.min(1.6, rg(r, m.sh ?? [16, 22]) / REAL[p])), snow: f1(rg(r, [.2, .45])) }, [sx, 0, sz], th + rg(r, [0, 6.28])]); if (m.subj === 'shore') ty = eye + D * .075; }
- else if (m.subj === 'figure') { const [k, p] = pk(r, FIG); O.push([k, { ...p }, [sx, 0, sz], th + Math.PI + rg(r, [-.7, .7])]); ty = 1.3; }
- else ty = eye + D * .03;
+ if (m.subj === 'shore' || m.subj === 'tree') { const [p, lf] = m.subj === 'shore' ? [pk(r, SHORE), false] : r() < con ? [SJ.conifer, true] : [pk(r, m.br), false]; O.push(['trees', { preset: p, leaves: lf, count: 1, seed: ri(r, [1, 9999]), scale: f1(Math.min(1.6, rg(r, m.sh ?? SJ.h) / REAL[p])), snow: f1(rg(r, SJ.snow)) }, [sx, 0, sz], th + rg(r, [0, 6.28])]); if (m.subj === 'shore') ty = eye + D * SJ.shoreTy; }
+ else if (m.subj === 'figure') { const [k, p] = pk(r, FIG); O.push([k, { ...p }, [sx, 0, sz], th + Math.PI + rg(r, SJ.figTurn)]); ty = SJ.figTy; }
+ else ty = eye + D * SJ.otherTy;
  // trail: a footpath from just ahead of the camera through the gap to (and past) the subject
  if (!lake && (m.subj === 'trail' || r() < (m.trail ?? 0))) { const n = 7, e = D + (m.subj === 'trail' ? 24 : 10), ph = rg(r, [0, 6.28]), am = rg(r, [.5, 1.6]), path = [...Array(n)].map((_, i) => { const v = 2 + (e - 2) * i / (n - 1), t = v / D; return W(f1((t < 1 ? su * t : su) + Math.sin(ph + v * .12) * am, 1), v); });
   O.push(['trail', { length: 30, stride: f1(rg(r, [.55, .75])), wander: .08, walkers: 1, seed: ri(r, [1, 999]), color: '#7a838b', depth: .16, drag: .5, age: .15, path }, [0, 0, 0], 0]); }
  // ground cover and a prop beside the path, in the foreground only (never in the lake)
- if (!lake) { if (r() < (m.grass ?? 0)) { const v = rg(r, [8, 14]); O.push(['scatter', { type: 'dry grass', count: ri(r, [120, 300]), width: 2 * vh(v) + 14, depth: 14, seed: ri(r, [1, 999]), scale: 1.1, snow: .3, color: '#4f4536' }, P3(0, v + 4), th]); }
-  if (r() < .35) { const v = rg(r, [9, 16]), u = pk(r, [-1, 1]) * (vh(v) * .55 + 3); if (!m.bare) O.push(['scatter', { type: 'rocks', count: ri(r, [6, 12]), width: 12, depth: 8, seed: ri(r, [1, 999]), scale: .6, snow: .8, color: '#5d5a55' }, P3(u, v), th]); }
-  if (r() < .3) { const v = rg(r, [10, 16]), u = pk(r, [-1, 1]) * (vh(v) * .5 + 3.5), [x, z] = W(u, v); if (!m.bare) O.push(['prop', { type: pk(r, ['fallen log', 'tree stump']), seed: ri(r, [1, 999]), scale: f1(rg(r, [.8, 1.2])), snow: .6 }, [x, 0, z], rg(r, [0, 6.28])]); } }
+ if (!lake) { if (r() < (m.grass ?? 0)) { const v = rg(r, GR.v); O.push(['scatter', { type: GR.type, count: ri(r, GR.count), width: 2 * vh(v) + GR.pad, depth: GR.depth, seed: ri(r, [1, 999]), scale: GR.scale, snow: GR.snow, color: GR.color }, P3(0, v + GR.ahead), th]); }
+  if (r() < RK.p) { const v = rg(r, RK.v), u = pk(r, [-1, 1]) * (vh(v) * RK.side + RK.off); if (!m.bare) O.push(['scatter', { type: RK.type, count: ri(r, RK.count), width: RK.width, depth: RK.depth, seed: ri(r, [1, 999]), scale: RK.scale, snow: RK.snow, color: RK.color }, P3(u, v), th]); }
+  if (r() < PR.p) { const v = rg(r, PR.v), u = pk(r, [-1, 1]) * (vh(v) * PR.side + PR.off), [x, z] = W(u, v); if (!m.bare) O.push(['prop', { type: pk(r, PR.types), seed: ri(r, [1, 999]), scale: f1(rg(r, PR.scale)), snow: PR.snow }, [x, 0, z], rg(r, [0, 6.28])]); } }
  // camera: focused on the subject (autofocus off, so the distance is the one composed here)
  const [tx, tz] = [sx, sz], foc = f1(Math.hypot(tx - cx, tz - cz), 1);
  s.cam = K ? { ...K.s } : { focal, fStop: fst, aspect: asp, af: false, focus: foc, eye: f1(eye, 1) }; s.art = { preset: art };

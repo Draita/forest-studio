@@ -13,12 +13,13 @@ import * as THREE from 'three/webgpu';
 import { Fn, If, uniformArray, float, vec2, vec3, vec4, ivec2, uvec3, uniform, instanceIndex, textureStore, texture, texture3D, texture3DLevel, hash, exp, log, max, mix, dot, normalize, pow, Loop, select, screenUV, perspectiveDepthToViewZ, renderGroup } from 'three/tsl';
 import { FB0, FTOP, FKK, FOGD, FOGC, FARK, fogVols } from '../fog.js';
 import { S } from '../state.js';
+import LQ from './quality.json' with { type: 'json' }; /* fxt: Live fog handle start values */
 
 /* diffuse sky light that reaches a point under a fog layer of vertical optical depth tau: two-stream transmission of a conservative scatterer, 1 / (1 + 3/4 (1 - g) tau) (Eddington; Hillaire's multi-scatter fog sees the same fall-off). FXT.k scales the exponent (console handle) */
 /* Live fog handles (console: fs.lqDbg().FXT). k = 1 is the two-stream law itself: the old 8x dimmed the fog below the snow it hides, so every horizon and far ridge showed as a line (the tracer has none).
  a = .75: the ambient in-scatter took the full sky radiance from every direction; under an overcast layer the lower half is snow (albedo ~.8) and the sky's horizon is darker than its zenith, so the mean is about 3/4 of it (matches the tracer within ~5/255 on Fog Grove and Hill Line).
  kc / L: extra dimming of the analytic fog colour and a global fog light scale, both neutral; s: sun in-scatter scale; sky: sky pixels fogged too */
-export const FXT = { k: 1, kc: 1, d: 1, a: 0.75, s: 1, sky: 1, L: 1, air: 3, ac: 0.75, tf: 1 }; /* tf: the fog-on tail past the grid (FAR). 1: far hills fade to the fog colour; 0 left them at the grid's last slice, a dark band that flickered with the TRAA jitter */
+export const FXT = { ...LQ.fxt }; /* tf: the fog-on tail past the grid (FAR). 1: far hills fade to the fog colour; 0 left them at the grid's last slice, a dark band that flickered with the TRAA jitter */
 /* the sky ambient's share: a under fog (an overcast layer: snow below, the horizon darker than the zenith), ac in clear air (fog off: a clear sky brightens toward the horizon, so the haze along low rays takes more of it) */
 export const fxA = () => (S.fog.on ? FXT.a : FXT.ac);
 /* the tracer's fog slab is thinner than the editor haze when valley pockets are on (fog.js applyFog: slab 0.5 vs editor 0.65 of the full density; the pockets add the rest locally), so Live scales the editor's extinction by the same ratio */
