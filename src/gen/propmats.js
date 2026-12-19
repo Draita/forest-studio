@@ -12,6 +12,8 @@ import { STREET_NAMES } from '../lib/townClutter.js';
 import RUNES from './runes.json' with { type: 'json' };
 import ML from '../graph/nodes/building/styles/modernLook.json' with { type: 'json' };
 import { roomEmissive, shopEmissive } from './roomNode.js';
+import { wetRoad } from './roadNode.js';
+import KIT from '../lib/streetKit.json' with { type: 'json' };
 
 // scanned Poly Haven (CC0) material set n (diff / nor_gl / arm, 1k): arm R = ao, G = roughness; vertex colour only tints it. rock_08 on the rocks' per-face projected uv (2.2 tiles per rock unit);
 // rough_wood (0.5 m tile, grain along v) on the hut's logs and the feeder post, wood_planks_grey (1.5 m, 5 planks, grain along v) on boards and roofs
@@ -377,6 +379,13 @@ export const propMesh = (G, k, on) => {
  if (m.material.emissiveNode && !sn) {
   const j = k === 'wroom' ? ML.room : k === 'wshop' ? ML.shop : null;
   const ck = `${k}:${nodeKeyHash(JSON.stringify([j, j && ML.light.enc]))}`;
+  m.material.customProgramCacheKey = () => ck;
+ }
+ /* wet asphalt (modern / mixed carriageways): colour + roughness nodes on the plain material; the tracer keeps the baked plain wet-ish roughness and darker albedo (paving.json asphalt).
+    Same cache-key reason: the pipeline key ignores node contents, so key = kind + hash of the road.wet params (a fresh pipeline when the JSON changes) */
+ if (k === 'asphalt' && G.g[k].attributes.uv1) {
+  Object.assign(m.material, wetRoad(KIT.road.wet));
+  const ck = `asphalt:${nodeKeyHash(JSON.stringify(KIT.road.wet))}`;
   m.material.customProgramCacheKey = () => ck;
  }
  m.castShadow = m.receiveShadow = k !== 'rune';
