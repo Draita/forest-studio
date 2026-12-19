@@ -408,14 +408,32 @@ const darkGlass = (M, wall, floor, cell) => {
  const t = 0.7 + 0.8 * hh(M.sd + wall * 7, 910 + floor, cell);
  return [M.glass[0] * t, M.glass[1] * t, M.glass[2] * (0.85 + 0.5 * (t - 0.7))];
 };
-/* one pane (x0..x1, y0..y1) in frame f at depth z: lit (emissive key wlit, a pulled blind dims the top part) or dark glass with an occasional pale blind */
+/* lit pane with an interior room: one quad, window-local packed uv for the 'wroom' interior-mapping material (roomNode.js: uv.x = 16 round(4w) + 1 + x, uv.y = 16 (mode + 8 round(4h)) + 1 + y;
+   mode 0..6 = blind share in eighths, 7 = shop front). The window's room seed comes from the (quantised) vertex colour */
+function roomQuad(B, f, x0, y0, x1, y1, z, col, mode) {
+ const w = x1 - x0;
+ const h = y1 - y0;
+ const wq = Math.max(1, Math.round(w * 4));
+ const hq = Math.max(1, Math.round(h * 4));
+ const bx = 16 * wq + 1;
+ const by = 16 * (mode + 8 * hq) + 1;
+ const ux = wq / 4;
+ const uy = hq / 4;
+ B.quad('wroom', toW(f, x0, y0, z), toW(f, x1, y0, z), toW(f, x1, y1, z), toW(f, x0, y1, z), f.n, col, { uv: [[bx, by], [bx + ux, by], [bx + ux, by + uy], [bx, by + uy]] });
+}
+/* office zones: runs of 3-8 bays of one floor share one lit state and glow colour (a returned cell id per bay) */
+const zoneCells = (M, wall, k, n, salt = 0) => {
+ const z = [];
+ for (let i = 0; z.length < n; i++) {
+  const len = 3 + Math.floor(hh(M.sd + wall * 7 + salt, 950 + k, i) * 6);
+  for (let j = 0; j < len && z.length < n; j++) z.push(500 + i);
+ }
+ return z;
+};
+/* one pane (x0..x1, y0..y1) in frame f at depth z: lit (a room behind it, key wroom, a pulled blind covers the top share) or dark glass with an occasional pale blind */
 function pane_(B, f, M, lit, x0, y0, x1, y1, z, wall, floor, cell) {
  if (lit) {
-  if (lit.blind > 0) {
-   const yb = y1 - (y1 - y0) * lit.blind;
-   qd(B, 'wlit', f, x0, y0, x1, yb, z, encLit(lit.c, lit.b));
-   qd(B, 'wlit', f, x0, yb, x1, y1, z, encLit(lit.c, lit.b * 0.3));
-  } else qd(B, 'wlit', f, x0, y0, x1, y1, z, encLit(lit.c, lit.b));
+  roomQuad(B, f, x0, y0, x1, y1, z, encLit(lit.c, lit.b), lit.blind > 0 ? Math.min(6, Math.max(1, Math.round(lit.blind * 8))) : 0);
   return;
  }
  const g = darkGlass(M, wall, floor, cell);
@@ -426,6 +444,8 @@ function pane_(B, f, M, lit, x0, y0, x1, y1, z, wall, floor, cell) {
   qd(B, 'wglass', f, x0, yb, x1, y1, z, [0.62 * M.tone, 0.6 * M.tone, 0.55 * M.tone]);
  } else qd(B, 'wglass', f, x0, y0, x1, y1, z, g);
 }
+/* a zone-mate bay: same state and colour, brightness nudged a few % so every bay gets its own room (the room seed is the colour) */
+const bayLit = (lit, c, sd) => (lit ? { ...lit, b: lit.b * (0.95 + 0.1 * hh(c, 960, sd)) } : lit);
 /* punched window of a modern facade: recessed pane (the wall has a hole, buildings.js), thin metal frame with a centre post and an optional transom, concrete sill, lintel on brick */
 export function mwin_(B, m, f, pal, k, rc) {
  const M = pal.mod;
@@ -458,9 +478,10 @@ export function modern_(B, m, f, pal, k = 0) {
   const n = Math.max(1, Math.round(m.w / (m.mull || MM['window/ribbon'].mullEvery)));
   const cw = m.w / n;
   const y1 = m.y + m.h;
+  const zc = zoneCells(M, m.wall, k, n, Math.round(m.u * 2));
   for (let c = 0; c < n; c++) {
-   const cell = Math.round(m.u * 2) * 64 + c;
-   pane_(B, f, M, litOf(M, m.wall, k, cell), -m.w / 2 + c * cw, m.y, -m.w / 2 + (c + 1) * cw, y1, 0.02, m.wall, k, cell);
+   const cell = zc[c] + Math.round(m.u * 2) * 64;
+   pane_(B, f, M, bayLit(litOf(M, m.wall, k, cell), c + k * 64 + Math.round(m.u * 3) * 4099, M.sd), -m.w / 2 + c * cw, m.y, -m.w / 2 + (c + 1) * cw, y1, 0.02, m.wall, k, cell);
   }
   for (let c = 0; c <= n; c++) qd(B, 'metal', f, -m.w / 2 + c * cw - fw / 2, m.y, -m.w / 2 + c * cw + fw / 2, y1, 0.045, M.frame);
   qd(B, 'metal', f, -m.w / 2, y1 - fw, m.w / 2, y1, 0.045, M.frame);
@@ -478,8 +499,9 @@ export function modern_(B, m, f, pal, k = 0) {
   const mw = MM[lobby ? 'curtain/lobby' : 'curtain/grid'].mullionW;
   const yt = m.y + m.h - 0.1;
   if (sp > 0) qd(B, 'metal', f, -m.w / 2, m.y, m.w / 2, m.y + sp, 0.03, M.spandrel.map(x => x * (0.9 + 0.2 * hh(M.sd, 913, k + m.wall * 41))));
+  const zc = zoneCells(M, m.wall, k, cols);
   for (let c = 0; c < cols; c++) {
-   const lit = litOf(M, m.wall, k, c, lobby ? M.look.lobby.on : 0);
+   const lit = bayLit(litOf(M, m.wall, k, zc[c], lobby ? M.look.lobby.on : 0), c + k * 64 + m.wall * 4099, M.sd);
    pane_(B, f, M, lit, -m.w / 2 + c * cw, m.y + sp, -m.w / 2 + (c + 1) * cw, yt, 0.03, m.wall, k, c);
   }
   for (let c = 0; c <= cols; c++) qd(B, 'metal', f, -m.w / 2 + c * cw - mw / 2, m.y + sp, -m.w / 2 + c * cw + mw / 2, yt, 0.065, M.frame);
@@ -533,8 +555,7 @@ function shop_(B, m, f, pal) {
    const pb = pa + pw;
    if (open) {
     const bb = br * (0.9 + 0.2 * hh(sd, 925, i * 9 + p));
-    qd(B, 'wlit', rf, pa, y0, pb, y0 + m.gh * 0.7, 0.02, encLit(c, bb));
-    qd(B, 'wlit', rf, pa, y0 + m.gh * 0.7, pb, y1, 0.02, encLit(c, bb * 0.55));
+    roomQuad(B, rf, pa, y0, pb, y1, 0.02, encLit(c, bb), 7);
    } else {
     qd(B, 'wglass', rf, pa, y0, pb, y1, 0.02, [0.3, 0.32, 0.34]);
     qd(B, 'wglass', rf, pa, y0, pb, y0 + m.gh * 0.85, 0.025, [0.42, 0.43, 0.43]);

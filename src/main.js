@@ -2571,6 +2571,13 @@ const cardMats = on => {
  parkBlank(on);
  FEATURES.forEach(f => f.pt?.(on));
  objs.traverse(o => o.userData.lamp && (o.visible = !on));
+ /* lit windows: the tracer cannot run the interior-mapping node (nor read vertex colour as emission), so it gets a flat warm room glow at room-average brightness; townLight's on/off stays (intensity > 0 = lit) */
+ objs.traverse(o => {
+  const m = o.userData.winLit && o.userData.room && o.material;
+  if (!m) return;
+  if (on && m.userData.ptE == null) (m.userData.ptE = m.emissive.getHex()), m.emissive.set('#ffc080'), (m.emissiveIntensity = m.emissiveIntensity > 0 ? 0.8 : 0);
+  else if (!on && m.userData.ptE != null) (m.emissive.setHex(m.userData.ptE), (m.emissiveIntensity = m.emissiveIntensity > 0 ? 2.4 : 0), delete m.userData.ptE);
+ });
  objs.traverse(o => o.userData.ed !== undefined && (o.visible = on || o.userData.ed)); /* bird motion blur copies: the tracer sees every time slot, the editor only the shown ones */
  /* lit lamps: the tracer lights from the emissive bulb, not the editor point light */ const S = new Set();
  /* LIFE: the ground plants' cards too */ [objs, LIFE].forEach(g => g.traverse(o => o.material && [o.material].flat().forEach(m => (m.alphaTest || m.userData.at != null || m.userData.thin) && S.add(m))));

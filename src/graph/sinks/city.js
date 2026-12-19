@@ -118,8 +118,8 @@ function realOne(s, gy, ground, snow) {
  const G = buildingMesh(spec, snow);
  const g = new THREE.Group();
  for (const k in G.g) {
-  const m = propMesh(G, k, k === 'wlit' && winOn);
-  if (k === 'wlit') m.userData.winLit = true;
+  const m = propMesh(G, k, (k === 'wlit' || k === 'wroom') && winOn);
+  if (k === 'wlit' || k === 'wroom') m.userData.winLit = true;
   m.position.y = spec.base - gy;
   g.add(m);
  }
