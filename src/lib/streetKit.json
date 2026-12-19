@@ -1,6 +1,6 @@
 {
  "road": {
-  "wheelOff": 0.85, "wheelW": 0.3, "bareTrack": 0.95, "bareBlotch": 0.45, "film": 0.022, "centreSalt": 0.5, "edgeLine": 0.4,
+  "wheelOff": 0.85, "wheelW": 0.3, "bareTrack": 0.95, "bareBlotch": 0.45, "film": 0.012, "cover": 0.5, "streakLo": 0.3, "streakHi": 0.85, "streakAlong": 0.07, "streakAcross": 0.8, "saltMix": 0.45, "centreSalt": 0.5, "edgeLine": 0.4,
   "asphaltWet": 0.9, "slush": [0.34, 0.34, 0.36], "salt": [0.78, 0.77, 0.74], "windrow": [0.46, 0.43, 0.4], "saltEdge": 0.35,
   "bank": { "dirty": [0.4, 0.39, 0.38], "clean": [0.66, 0.67, 0.69], "rise": 0.35, "noise": 0.25 },
   "walk": { "bare": 0.55, "heapKerb": 0.35, "heapWall": 0.6, "heapH": 0.07, "slush": [0.5, 0.49, 0.48] },

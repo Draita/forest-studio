@@ -341,15 +341,16 @@ export function buildStreets(P, deps) {
       for (const t of [lane - K.wheelOff, lane + K.wheelOff]) wheel = Math.max(wheel, Math.exp(-(((a - t) / K.wheelW) ** 2)));
       wheel *= traffic;
       const wind = sstep(hw - 1.2, hw - 0.3, a);
-      const blotch = sstep(0.1, 0.55, n3(x * 0.35, z * 0.35, 47));
+      /* road-aligned noise (s along the lane, o across): slush streaks stretched ~10x along the road with soft edges, thin and low coverage, so the carriageway reads as dark wet asphalt with continuous tracks */
+      const streak = sstep(K.streakLo, K.streakHi, 0.5 + 0.5 * n3(p.s * K.streakAlong, o * K.streakAcross, 47));
+      const fine = 0.7 + 0.3 * n3(p.s * 0.35, o * 2.2, 71);
+      const cover = streak * fine * K.cover * (1 - wheel) * (1 - wind);
       const lineBand = Math.exp(-((o / 0.25) ** 2)) * K.centreSalt + (sp.cls === 'main' ? Math.exp(-(((a - (hw - 0.55)) / 0.2) ** 2)) * K.edgeLine : 0);
-      bare = Math.min(1, wheel * K.bareTrack + blotch * K.bareBlotch * (1 - wheel * 0.5) + lineBand) * (1 - wind);
-      const film = K.film * (0.4 + 0.6 * snow) * (0.5 + 0.5 * (n3(x * 0.9, z * 0.9, 49) * 0.5 + 0.5));
+      bare = Math.min(1, (1 - cover) + lineBand * cover) * (1 - wind);
+      const film = K.film * (0.4 + 0.6 * snow);
       d = film * (1 - bare) + d * 0.7 * wind;
-      const saltN = sstep(-0.2, 0.6, n3(x * 0.5, z * 0.5, 61));
-      col = mixc(mixc(K.slush, K.salt, saltN * 0.7), K.slush.map(c => c * 0.8), wheel);
+      col = mixc(K.slush.map(c => c * 0.8), mixc(K.slush, K.salt, K.saltMix), cover);
       col = mixc(col, K.windrow.map(c => c * (0.85 + 0.3 * n3(x * 1.7, z * 1.7, 63))), wind * (0.55 + 0.35 * (n3(p.s * 0.1, 65, sp.seed) * 0.5 + 0.5)));
-      col = mixc(col, K.salt, K.saltEdge * sstep(0.2, 0.7, n3(x * 0.8, z * 0.8, 67)) * (1 - wheel) * (1 - wind));
       wet = (1 - wind) * (0.55 + 0.35 * wheel);
      }
      /* micro relief (2-4 cm lumps), boot prints along the trodden band, and dirty slush against the frontage */
