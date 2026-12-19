@@ -18,6 +18,7 @@ export function apply(outputs, ctx) {
  if (!waterMat.transmission) waterMat.color.setScalar(waterMat.userData.c);
  waterMat.userData.r = l.roughness;
  waterMat.userData.ns = l.ripple;
+ waterMat.normalMap.repeat.setScalar((2 * l.radius) / 2.6); /* ripple tile ~2.6 m over the disc uv (2 x radius wide) at any lake size; painted lakes share the disc's uv scale. The roughness map is one patch over the disc, not tiled */
  ctx.waterPT(!!waterMat.transmission);
  ctx.clear(ctx.shore);
  if (T.lake) ctx.buildShore(T);

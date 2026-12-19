@@ -1,5 +1,5 @@
-/* Chunk geometry (plan 2b). Pure (Node and browser): one 33^2 terrain chunk plus a 10 m skirt, written into caller arrays, and the shared index.
-   Vertex order: 33*33 grid (row z, column x), then 4 skirt rows of 33 (north z0, south z1, west x0, east x1), each a copy of its edge vertex dropped SKIRT m. */
+/* Chunk geometry (plan 2b). Pure (Node and browser): one 33^2 terrain chunk plus a skirt (10 m or half a cell, so LOD T-junction cracks stay covered), written into caller arrays, and the shared index.
+   Vertex order: 33*33 grid (row z, column x), then 4 skirt rows of 33 (north z0, south z1, west x0, east x1), each a copy of its edge vertex dropped sk m. */
 import { layerCol, layerN } from './field.js';
 
 export const NC = 33, SKIRT = 10;
@@ -19,7 +19,7 @@ const H2 = (NC + 2) * (NC + 2), hbuf = new Float32Array(H2);
    Returns [minY, maxY] of the grid (skirt excluded). */
 export function buildChunk(M, Y, x0, z0, size, out) {
   /* normals: central differences of M with the same step in every chunk, so neighbours (and LODs) agree on the shared edge */
-  const c = size / (NC - 1), e = Math.min(c, 8), { pos, nor, col, uv } = out;
+  const c = size / (NC - 1), e = Math.min(c, 8), sk = Math.max(SKIRT, c * 0.5), { pos, nor, col, uv } = out;
   let mn = 1e9, mx = -1e9;
   for (let j = 0; j < NC + 2; j++) for (let i = 0; i < NC + 2; i++) hbuf[j * (NC + 2) + i] = M(x0 + (i - 1) * c, z0 + (j - 1) * c);
   const h = (i, j) => hbuf[(j + 1) * (NC + 2) + i + 1];
@@ -35,17 +35,18 @@ export function buildChunk(M, Y, x0, z0, size, out) {
   const edge = [i => i, i => (NC - 1) * NC + i, i => i * NC, i => i * NC + NC - 1];
   for (let s = 0; s < 4; s++) for (let i = 0; i < NC; i++) {
     const a = edge[s](i), p = NC * NC + s * NC + i;
-    pos[p * 3] = pos[a * 3]; pos[p * 3 + 1] = pos[a * 3 + 1] - SKIRT; pos[p * 3 + 2] = pos[a * 3 + 2];
+    pos[p * 3] = pos[a * 3]; pos[p * 3 + 1] = pos[a * 3 + 1] - sk; pos[p * 3 + 2] = pos[a * 3 + 2];
     for (let k = 0; k < 3; k++) { nor[p * 3 + k] = nor[a * 3 + k]; col[p * 3 + k] = col[a * 3 + k]; }
     uv[p * 2] = uv[a * 2]; uv[p * 2 + 1] = uv[a * 2 + 1];
   }
-  return [mn - SKIRT, mx];
+  return [mn - sk, mx];
 }
 
 /* quadtree over the macro grid (root centred at (cx, cz), 10 km): leaves where dist >= 2.5 * size or at the 312.5 m level; capped at `cap` leaves (coarser instead of more) */
 export const ROOT = 10000, MAXL = 5;
-export function selectChunks(cx, cz, px, py, pz, cap = 320) {
-  const dist = (x0, z0, s) => { const dx = Math.max(0, Math.abs(x0 + s / 2 - px) - s / 2), dz = Math.max(0, Math.abs(z0 + s / 2 - pz) - s / 2); return Math.hypot(dx, Math.max(0, py - 150), dz); };
+/* gy = ground height under the camera (scene y): LOD distance uses the height above it */
+export function selectChunks(cx, cz, px, py, pz, cap = 320, gy = 150) {
+  const dist = (x0, z0, s) => { const dx = Math.max(0, Math.abs(x0 + s / 2 - px) - s / 2), dz = Math.max(0, Math.abs(z0 + s / 2 - pz) - s / 2); return Math.hypot(dx, Math.max(0, py - gy), dz); };
   let leaves = [{ l: 0, i: 0, j: 0 }];
   const geo = n => { const s = ROOT / (1 << n.l); return [cx - ROOT / 2 + n.i * s, cz - ROOT / 2 + n.j * s, s]; };
   for (let lim = MAXL; lim >= 0; lim--) {

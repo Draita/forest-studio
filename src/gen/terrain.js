@@ -146,7 +146,7 @@ function iceTex(THREE, n2, L, ae) {
  }
  const pa = 2 * ae / W, ps = L / Hh;
  for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) { const p = j * W + i, gx = (HI[p - (i > 0)] - HI[p + (i < W - 1)]) / (2 * pa), gy = (HI[p + W * (j < Hh - 1)] - HI[p - W * (j > 0)]) / (2 * ps), l = Math.hypot(gx, gy, 1); const d = inn.data; d[p * 4] = (gx / l * .5 + .5) * 255; d[p * 4 + 1] = (gy / l * .5 + .5) * 255; d[p * 4 + 2] = (.5 / l + .5) * 255; d[p * 4 + 3] = 255; }
- const T = [cc, rr, nn].map((c, m) => { c.getContext('2d').putImageData([ic, ir, inn][m], 0, 0); const t = new THREE.CanvasTexture(c); t.anisotropy = 8; t.colorSpace = m ? THREE.NoColorSpace : THREE.SRGBColorSpace; return t; });
+ const T = [cc, rr, nn].map((c, m) => { c.getContext('2d').putImageData([ic, ir, inn][m], 0, 0); const t = new THREE.CanvasTexture(c); t.anisotropy = 8; t.colorSpace = m ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.userData.own = true; /* main.js clear(shore) frees own textures */ return t; });
  return T;
 }
 
@@ -300,6 +300,7 @@ function rvTex(THREE, n2, L, ae, rocks) {
   const t = new THREE.CanvasTexture(c);
   t.anisotropy = 8;
   t.colorSpace = m ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+  t.userData.own = true; /* main.js clear(shore) frees own textures */
   return t;
  });
 }

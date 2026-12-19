@@ -8,8 +8,8 @@ import { macro, onMacro, buildWorld, worldChanged, horizonChanged } from './worl
 import { initMacro } from './chunks.js';
 import { initRing } from './ring.js';
 
-/* top camera height: mtnH + 200 with the world (far = y + 200), else the usual 600 */
-export const topY = () => (MF.M ? S.world.mtnH + 200 : 600);
+/* top camera height: 200 m over the highest macro or horizon peak in scene y (altitude - L0) with the world, else the usual 600 */
+export const topY = () => (MF.M ? Math.max(S.world.mtnH, 250 + (S.world.horizonH ?? 2800)) - (macro.world?.L0 ?? 0) + 200 : 600);
 
 /* height for the ground march: the window's rendered Ht inside it, the macro M' beyond; 90 km reach with the world (the ring corners sit at ~84.9 km) */
 export const groundH = Ht => (MF.M ? (x, z) => (Math.max(Math.abs(x), Math.abs(z)) < 450 ? Ht(x, z) : macro.H && Math.max(Math.abs(x + macro.world.wx), Math.abs(z + macro.world.wz)) > 5000 ? macro.H(x, z) : MF.M(x, z)) : Ht);
@@ -26,7 +26,7 @@ export function wireMacro({ scene, Ht, tCol, farHills, rebuild, refog, dirty }) 
   ecam.far = pcam.far = on ? 90000 : 3000; /* past the square horizon ring's corners (~84.9 km) */
   ecam.updateProjectionMatrix();
   pcam.updateProjectionMatrix();
-  tcam.far = on ? S.world.mtnH + 400 : 1500;
+  tcam.far = on ? topY() - (150 - macro.world.L0) + 200 : 1500; /* down to 200 m under the macro floor (altitude 150) */
   tcam.position.y = on ? topY() : 600;
   tcam.updateProjectionMatrix();
   ctlT.minZoom = on ? 0.006 : 0.05;

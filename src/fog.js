@@ -256,7 +256,7 @@ export function snowAt(t) {
    r = Math.abs(hsh(i)),
    r2 = Math.abs(hsh(i + 0.5)),
    fall = wrapB((0.7 + 0.5 * r) * t, h),
-   dr = wrapB((0.3 + 0.5 * r2) * t, h) + 0.12 * Math.sin(t * 1.3 + i);
+   dr = wrapB((0.3 + 0.5 * r2) * t, h) + 0.12 * (Math.sin(t * 1.3 + i) - Math.sin(i));
   for (let c = 0; c < 3; c++) {
    v.fromArray(b.m, o + c * 4)
     .applyQuaternion(dq)

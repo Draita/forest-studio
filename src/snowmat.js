@@ -84,14 +84,15 @@ export const snowLiveN = () =>
  snowMat.emissiveNode === sssN
   ? sssN
   : (propGlint ??= sssN.add(
-     tV3(1, 0.95, 0.85)
+     sunC /* follows the sun like the terrain glint; sunC = colour * intensity, so /0.35 keeps the default sun (0.35) at the old 0.45 */
       .mul(glint({ roughness: materialRoughness, density: 0.2, sunDir: sunU }))
       .mul(tFloat(1).sub(tSS(0.006, 0.03, tLen(fwidth(positionWorld)))))
-      .mul(0.45)
+      .mul(0.45 / 0.35)
     ));
 sssMat(snowMat);
 snowMat.clone = function () {
  const c = sssMat(THREE.MeshPhysicalMaterial.prototype.clone.call(this));
+ c.userData.snowL = true; /* main.js lqMats finds every snow clone by this */
  if (c.normalMap === groundN) c.normalMap = snowN; // clones (rocks, props) keep the 12 m tile their uv expects; only the terrain takes the big ground bake
  return c;
 }; // every snow clone (rocks, wells, props, skirt) keeps the look

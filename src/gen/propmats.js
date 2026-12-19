@@ -356,7 +356,7 @@ export const PM = {
    that mipmapped to flat: smooth plastic roofs, so metric uv is rescaled here. Test per uv axis: world uv spans (position span) / 900 on each axis, metric spans ~ the position span.
    (u and v pooled used to misfire on world uv far from the origin, where u ~ 0.5 + x / 900 and v ~ 0.5 - z / 900 sit apart.) snowFit / streets rewrite uv later anyway.
    Same shared textures and shader as the ground: no new texture; the tracer reads the same normalMap / clearcoat maps on that uv */
-const snowGeo = g => {
+export const snowGeo = g => {
  const U = g.attributes.uv;
  if (!U) return g;
  g.computeBoundingBox();
@@ -377,7 +377,7 @@ const snowGeo = g => {
 };
 /* Live sparkle: the clone takes the current Live nodes (sssMat reset its emissive to plain sss): snowMat's roughness AA, and snowLiveN's sparse prop glint instead of the ground's
    (which read as white salt on far roofs and blotches on street snow); main.js lqMats keeps snowW materials in step when Live toggles */
-const snowClone = () => {
+export const snowClone = () => {
  const m = Object.assign(snowMat.clone(), { vertexColors: true, roughnessNode: snowMat.roughnessNode, emissiveNode: snowLiveN() });
  m.userData.snowW = true;
  return m;

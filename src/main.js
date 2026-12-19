@@ -82,7 +82,7 @@ export { BARK, barkTex };
 import { lodC } from './gen/lod.js';
 import { undo, commit, realism, resetHist, hovS, undoPane, hist } from './history.js';
 import { FEATURES } from './features.js';
-import { bakeTreeWind, applySway, setWind, windTime } from './graph/sinks/windsway.js';
+import { bakeTreeWind, applySway, setWind, windTime, windPrev } from './graph/sinks/windsway.js';
 import { shutterPT } from './graph/sinks/shutter.js';
 import { WIND_DEFAULT } from './graph/lib/windfn.js';
 import { applyTown, clearTown, townPush, townStreetAt, specToBuilding, townLight } from './graph/sinks/city.js';
@@ -91,7 +91,7 @@ import { S, tameP, DEF, clampS, grainMin, OLIM, LIM, ART, SHUTTER, SHUTTERS } fr
 import { $, boot, fail, busy, paint, yieldNow } from './ui/boot.js';
 import { ecam, pcam, ctlE, ctlC, renderer, scene, objs, tcam, sky, sun, canvas, sL, sR, tc, ctlT, overlay, camProxy, camHelper } from './view.js';
 import { setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, Hg, Ht } from './terrainField.js';
-import { waterMat, waterPT, buildShore, skirtMat, lkH, startLake, lakeAt, lakeEnd, waterY } from './water.js';
+import { waterMat, waterPT, buildShore, skirtMat, lkH, startLake, lakeAt, lakeEnd, waterY, lkHook } from './water.js';
 import { buildSnow, applyFog, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, AIR, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, FOGE, FTOP, FB0, snowMesh, applyClouds } from './fog.js';
 import { vigA, VIG, setDenoise, applyArt, compose, grainTick, BW } from './film.js';
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
@@ -473,11 +473,12 @@ function lodRec(L, cp) {
    pl = (L.pl?.length === L.M.length ? L.pl : (L.pl = new Int8Array(L.M.length).fill(-1)))[i],
    l0p = pl < 0 || l0 === pl ? l0 : l0 > pl ? (d > D[pl] * 1.3 ? l0 : pl) : d < D[l0] * 0.77 ? l0 : pl,
    l = l0p > 2 && (!V || !(I ??= L.vox.get(renderer) || 0) || (cp.y - lodV.y - I.ym * m.getMaxScaleOnAxis() * L.par.matrixWorld.getMaxScaleOnAxis()) ** 2 > 0.13 * ((cp.x - lodV.x) ** 2 + (cp.z - lodV.z) ** 2)) ? 2 : l0p;
-  L.pl[i] = l;
+  L.pl[i] = l0p; /* the distance level: a level 2 forced by an unbaked impostor (or a steep view) no longer sticks through the hysteresis */
   if (F && d > 625) {
+   const sc = L.par.matrixWorld.getMaxScaleOnAxis() * m.getMaxScaleOnAxis();
    sph.center.copy(lodV);
-   sph.radius = (bs.radius + bs.center.length()) * L.par.matrixWorld.getMaxScaleOnAxis() * m.getMaxScaleOnAxis();
-   if (!F.intersectsSphere(sph)) return;
+   sph.radius = (bs.radius + bs.center.length()) * sc;
+   if (!F.intersectsSphere(sph) && !(l < 2 && sun.visible && shadowIn(F, sph, lodV, bs, sc, 60))) return; /* a caster level keeps an off-screen tree whose shadow reaches the view */
   }
   if ((l === 2 && L.thin && ((i * 2654435761) >>> 0) / 4294967296 >= 0.4) || (l > 2 && !L.vox.d)) return;
   B[l].push(i);
@@ -580,15 +581,20 @@ function traceCull(p, d, bs, sc) {
  tcS.center.copy(p);
  tcS.radius = r;
  if (tcFr.intersectsSphere(tcS)) return 0;
- if (t.sun) {
-  const len = Math.min(100, ((bs.center.y + bs.radius) * sc) / t.tn);
-  tcS.radius = r * 0.7;
-  for (let k = 1; k <= 4; k++) {
-   tcS.center.set(p.x + (t.sx * len * k) / 4, p.y, p.z + (t.sz * len * k) / 4);
-   if (tcFr.intersectsSphere(tcS)) return 0;
-  }
- }
+ if (t.sun && shadowIn(tcFr, tcS, p, bs, sc, 100)) return 0;
  return d > t.vis2 ? -1 : 2;
+}
+// the sun-extruded shadow of an instance at p (bounds bs, scale sc) reaches frustum Fr: 4 spheres (scratch s) along -sun up to mx m. traceCull and applyLOD's culling
+function shadowIn(Fr, s, p, bs, sc, mx) {
+ const dr = sun.userData.dir,
+  h = Math.hypot(dr.x, dr.z) || 1,
+  len = Math.min(mx, ((bs.center.y + bs.radius) * sc) / Math.max(0.05, dr.y / h));
+ s.radius = bs.radius * sc * 0.7;
+ for (let k = 1; k <= 4; k++) {
+  s.center.set(p.x - (dr.x / h) * (len * k) / 4, p.y, p.z - (dr.z / h) * (len * k) / 4);
+  if (Fr.intersectsSphere(s)) return true;
+ }
+ return false;
 }
 // editor raster view: instances off screen (a widened frustum, so turning doesn't show pop-in before the next re-bucket) and > 25 m away (near ones still cast shadows into view) are skipped. Never in the trace, the top view or split view
 function applyLOD(cam) {
@@ -619,8 +625,11 @@ function lodTick(t) {
  if (t - lodAt < 200) return;
  const c = viewCam(),
   p = c.getWorldPosition(lodV);
- const k = active.id + '' + multi() + mode + live() + lq;
- if (k === lodKey && lodP && p.distanceTo(lodP) < 2 && c.getWorldDirection(lodS.center).dot(lodQ) > 0.985 && !impWait()) return;
+ /* fov / aspect: a zoom or pane resize changes the LOD distances (lodFC) and the culling frustum */
+ const k = active.id + '' + multi() + mode + live() + lq + '|' + Math.round((c.fov ?? 0) * 10) + '|' + (c.aspect ?? 1).toFixed(3);
+ /* turn threshold: half the widened frustum's margin (applyLOD: fov * 1.35 + 12), so a long lens re-buckets before off-screen trees turn into view */
+ const turn = Math.cos(Math.min(0.17, ((c.fov ?? 50) * 0.35 + 12) * Math.PI / 720));
+ if (k === lodKey && lodP && p.distanceTo(lodP) < 2 && c.getWorldDirection(lodS.center).dot(lodQ) > turn && !impWait()) return;
  lodKey = k;
  lodAt = t;
  applyLOD(c);
@@ -1942,8 +1951,10 @@ const builders = {
       t = (mesh.material[ch] = cl.get(s) ?? s.clone());
      cl.set(s, t);
      t.userData.own = true;
-     t.repeat.set((W * s.repeat.x) / 900, (D * s.repeat.y) / 900);
-     t.offset.set(s.repeat.x * (0.5 + wo.x / 900), s.repeat.y * (0.5 - (wo.z + D) / 900));
+     /* the source's uv matrix (with its rotation, -0.52 on snowA / snowR) times the patch-uv → terrain-uv map: repeat / offset alone ignored the rotation and the pattern jumped at the patch edge (the tracer reads texture.matrix too) */
+     if (s.matrixAutoUpdate) s.updateMatrix();
+     t.matrixAutoUpdate = false;
+     t.matrix.copy(s.matrix).multiply(new THREE.Matrix3().set(W / 900, 0, 0.5 + wo.x / 900, 0, D / 900, 0.5 - (wo.z + D) / 900, 0, 0, 1));
      t.needsUpdate = true;
     }
    mesh.receiveShadow = mesh.castShadow = true;
@@ -1957,11 +1968,14 @@ const builders = {
 /* every mesh leaving: the 'dispose' event frees three's render object for it, which otherwise stays in RenderObjects._renderObjects (a strong Set) and keeps the mesh, its geometry and arrays alive while the geometry and material are shared caches (~600 MB after 5 scene switches) */
 const clear = (o, kind = o.userData.kind) => (
  o.traverse(m => m !== o && m.isMesh && (m.dispatchEvent({ type: 'dispose' }), m.userData.ig?.dispose())) /* ig: the level-3 impostor geometry (impostor.js impGeo) */,
+ /* crows: their InstancedMeshes sit in per-slot Groups (no material on o's children), birds.js crowBuild lists the per-set materials in o.userData.mats */
+ kind === 'birds' && (o.userData.mats?.forEach(m => m.dispose()), (o.userData.mats = null)),
  kind === 'town' ? clearTown(o) : (o.userData.tdG && disposeTree(o), o.children.slice().forEach(c => {
   o.remove(c);
   if (c.userData.sub) return clear(c, 'trees');
   if ((['model', 'person', 'group'].includes(kind) && !c.userData.patch) || !c.material) return;
-  if (kind !== 'trees' || c.material.userData.layer) {
+  /* userData.shared: a module-wide material (water.js SKM): disposing it recompiles every user; the geometry still goes */
+  if ((kind !== 'trees' || c.material.userData.layer) && !c.material.userData?.shared) {
    /* a trees layer disposes only its own bark and leaf materials: twig, snow, well and prop materials are shared module caches, and disposing one makes every layer using it recompile */
    for (const k in c.material) {
     const t = c.material[k];
@@ -2062,7 +2076,8 @@ export function build(o) {
  if (pool) {
   const used = new Set(o.children.map(c => c.material)),
    tmp = new THREE.Group();
-  pool.forEach(ms => ms.forEach(m => used.has(m.material) || tmp.add(m))); /* meshes nobody took back: free their own materials */
+  /* meshes nobody took back (lodInst deletes taken keys from the pool): free their own materials; one whose material a new mesh still uses is freed as a mesh only (InstancedMesh.dispose fires 'dispose', its render object goes) */
+  pool.forEach(ms => ms.forEach(m => (used.has(m.material) ? (m.dispose(), m.userData.ig?.dispose()) : tmp.add(m))));
   clear(tmp, 'trees');
   o.userData.pool = null;
  }
@@ -2224,7 +2239,7 @@ export function del(o) {
  tdForget(o);
  clear(o);
  objs.remove(o);
- o.userData.kind === 'trees' && GW?.refresh();
+ ['trees', 'building'].includes(o.userData.kind) && GW?.refresh();
  if (selectedFollower) select(sel);
  if (o.userData.rects) carve();
  outline();
@@ -2277,7 +2292,8 @@ const shadowTick = t => {
 const aimSun = () => {
  const d = sun.userData.dir;
  if (!d) return;
- const c = pcam.getWorldDirection(new THREE.Vector3()).setY(0).normalize().multiplyScalar(35).add(pcam.position);
+ const vc = viewCam(); /* the Live pane's camera, else the one in view */
+ const c = vc.getWorldDirection(new THREE.Vector3()).setY(0).normalize().multiplyScalar(35).add(vc.position);
  c.y = H(c.x, c.z);
  const sc = sun.shadow.camera,
   tx = (sc.right - sc.left) / sun.shadow.mapSize.x,
@@ -2544,9 +2560,13 @@ const ptScene = () =>
  }));
 export function dirty(k) {
  wake = performance.now();
- shadowDirty();
+ if (k !== 'cam') shadowDirty(); /* an orbit frame doesn't redraw the whole shadow map (shadowTick follows the camera) */
  if (lqWas && k === 'scene') lqCards(); /* rebuilt flocks, tree layers and people get Live's card materials, GI on or off */
- if (pt && !traced() && lqOn() && (k === 'scene' || k === 'mat')) {
+ if (pt && !traced() && lqOn() && k === 'mat') {
+  sched.request('tracer', () => lqMat().catch(lqErr), 'lqmat'); /* a fog or colour slider: the tracer re-reads the materials, no scene rebuild */
+  return;
+ }
+ if (pt && !traced() && lqOn() && k === 'scene') {
   sched.request('tracer', () => lqScene().catch(lqErr), 'rebuild');
   return;
  }
@@ -2670,7 +2690,8 @@ const lqSheen = new Map(),
  lqMats = () => {
   snowMat.roughnessNode = null;
   snowMat.emissiveNode = sssN;
-  if (lqWas && lqQ().sparkle) applySnowSparkle(snowMat, { sunDir: sunU, sunColor: sunC, strength: 1.2 });
+  /* sunC = sun colour × intensity: / 0.35 keeps the default sun (0.35) at the old fixed-colour strength 1.2, as snowLiveN does */
+  if (lqWas && lqQ().sparkle) applySnowSparkle(snowMat, { sunDir: sunU, sunColor: sunC, strength: 1.2 / 0.35 });
   snowMat.needsUpdate = true;
   /* branch snow (TSNOW) is a clone made at tree build: it follows snowMat's Live nodes like the terrain, else the clumps on the crowns missed the sparkle and read dimmer than the ground */
   if (TSNOW) {
@@ -2678,12 +2699,13 @@ const lqSheen = new Map(),
    TSNOW.emissiveNode = snowMat.emissiveNode;
    TSNOW.needsUpdate = true;
   }
-  [objs, LIFE].forEach(g => g.traverse(o => {
+  /* snow clones elsewhere (lake / stream bank skirt, tree wells, rock / spruce snow, macro skirt, track prints: snowmat.js's snowMat.clone flags them userData.snowL) take the nodes like a patch. scene: objs, LIFE, shore, macro all sit under it */
+  scene.traverse(o => {
    const m = o.isMesh && o.material;
    if (!m?.isMeshPhysicalMaterial) return;
    /* a person's trail patch is snow, not clothing: no sheen (glowed as a pale square at grazing angles), and it follows snowMat's Live nodes like the terrain */
    /* roof / prop snow (propmats.js snowClone) too, but with the sparse, dimmer, footprint-faded glint (snowmat.js snowLiveN): the ground's read as salt on far roofs */
-   if (o.userData.patch || m.userData.snowW) {
+   if (o.userData.patch || m.userData.snowW || m.userData.snowL) {
     m.roughnessNode = snowMat.roughnessNode;
     m.emissiveNode = m.userData.snowW ? snowLiveN() : snowMat.emissiveNode;
     m.needsUpdate = true;
@@ -2696,7 +2718,7 @@ const lqSheen = new Map(),
     m.sheen = 0.5;
     m.sheenRoughness = 0.6;
    }
-  }));
+  });
   if (!lqWas) {
    lqSheen.forEach(([s, r], m) => ((m.sheen = s), (m.sheenRoughness = r)));
    lqSheen.clear();
@@ -2761,6 +2783,18 @@ const lqGi = () => (giObj ??= ddgi({ renderer, scene, sun, sky: LQSKY, ground: H
     lqBuild = false;
     lqCards();
     lodP = null;
+    wake = performance.now();
+   }
+  })),
+ /* 'mat' in Live with GI: the tracer re-reads the materials (vendor/gpt updateMaterials), with its card / impostor materials on like setScene; after any queued build */
+ lqMat = () =>
+  (PTQ = PTQ.catch(() => {}).then(() => {
+   if (!lqOn() || !lqGiOk) return;
+   cardMats(true);
+   try {
+    pt.updateMaterials();
+   } finally {
+    if (!traced()) cardMats(false);
     wake = performance.now();
    }
   })),
@@ -2986,22 +3020,37 @@ SURF.forEach(el => {
   true
  );
 });
+/* the view direction the LIFE layer was built at: lifeC is a new vector per build (nature.js lifeClear), and between two settles the camera stood still, so a build since the last settle saw the last settle's direction */
+let lifeK = null,
+ lifeD = null,
+ lastD = null;
 const camSettled = () => {
- /* view-tier jobs run when the camera settles: the life layer follows the camera past 15 m */
- if (lifeC && pcam.position.distanceTo(lifeC) > 15) sched.request('view', lifeQ, 'life.view');
+ const dv = pcam.getWorldDirection(new THREE.Vector3());
+ if (lifeC !== lifeK) {
+  lifeK = lifeC;
+  lifeD = (lastD ?? dv).clone();
+ }
+ lastD = dv;
+ /* view-tier jobs run when the camera settles: the life layer follows the camera past 15 m, and a turn past ~20 deg (the blown-snow veils are baked to the build camera's orientation) */
+ if (lifeC && (pcam.position.distanceTo(lifeC) > 15 || dv.dot(lifeD) < 0.94)) sched.request('view', lifeQ, 'life.view');
  aimSun();
  if (S.cam.af) applyCam();
- if (S.snowfall.on) buildSnow();
+ /* the flakes ride with the camera (fog.js snowAt): a rebuild only for a new lens (the build's spread, userData.b.h = tan(fov / 2) * 1.15), else every flake jumped when the camera stopped */
+ const sb = snowMesh?.userData.b;
+ if (S.snowfall.on && (!sb || Math.abs(sb.h - Math.tan((pcam.fov * Math.PI) / 360) * 1.15) > 1e-4)) buildSnow();
+ else snowAt(S.anim.t);
  objs.traverse(o => o.userData.relight?.());
  sched.camSettled();
 };
 ctlC.addEventListener('change', () => {
  dirty('cam');
+ snowAt(S.anim.t); /* the flakes follow the camera while it moves (no-op without snowfall) */
 });
 ctlC.addEventListener('end', () => {
  camSettled();
  commit();
 });
+ctlE.addEventListener('end', aimSun); /* a Live pane on the editor camera: the shadow box follows it (aimSun centres on viewCam) */
 tc.addEventListener('dragging-changed', e => ctlOn(!e.value));
 tc.addEventListener('objectChange', () => {
  const o = tc.object;
@@ -4230,6 +4279,7 @@ export const dup = o => {
   .onChange(() => {
    snowLook();
    dirty('mat');
+   sched.request('textures', () => (carve(), dirty('scene')), 'snow.bump'); /* carve re-runs the terrain's settling bump (terrainField.js bumpN, scaled by tex), debounced while dragging */
   });
  tf
   .add(
@@ -4678,6 +4728,7 @@ function nfTick() {
 }
 /* one frame of the camera pane as the loop draws it (the Live pipeline while Live is on), for the headless audit tools: a hidden page gets no requestAnimationFrame */
 function devPass() {
+ if (lqBuild) return; /* the tracer's materials are on: no frame (a quick render would accumulate them) */
  nfTick();
  sun.shadow.needsUpdate = true;
  const q = PR.find(x => x.cam === pcam) ?? PR[0];
@@ -4824,11 +4875,14 @@ $('qk').onclick = $('snapQ').onclick = async () => {
  if (!lq || mode !== 'edit') return fail('Quick render needs Live mode');
  const back = PN.s !== '1' || PN.p[0].c !== 'cam' ? structuredClone(PN) : null; /* a single non-camera Live pane switches to the camera view too */
  if (back) setView(fromView('cam', PN));
+ const pl = anim.playing;
  anim.pause(); /* a playing timeline would move the scene under the accumulation */
  try {
   saveFile(`forest-studio-quick-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.png`, await quick({ preset: $('qkp').value }));
  } catch (e) {
   if (e.message !== 'quick: cancelled') fail(e.message);
+ } finally {
+  if (pl) anim.play();
  }
  if (back) setView(back);
 };
@@ -6591,11 +6645,11 @@ export function cancelStroke() {
  else if (t.type === 'lake') lakeLq();
  else strokeEnd();
 }
-/* a painted lake / ice stroke rebuilt the water and ice meshes: Live's nodes (planar reflections, snow) go back on */
+/* a painted lake / ice stroke rebuilds the water and ice meshes (lkBuild runs a microtask later): Live's nodes (planar reflections, snow) go back on through water.js lkHook, at the end of every lkIce */
 function lakeLq() {
  lakeEnd();
- if (lqWas) lqMats();
 }
+lkHook.fn = () => lqWas && lqMats();
 frame.addEventListener('pointermove', e => {
  if (mode !== 'edit' || e.timeStamp - stT < 60) return;
  stT = e.timeStamp;
@@ -6752,7 +6806,10 @@ GW = wireGraph({
 GW.synced();
 fieldPreview.attach(scene, Ht);
 wireMacro({ scene, Ht, tCol, farHills, rebuild: buildTerrain, refog: () => world.atmosphere('fog'), dirty });
-onMacro(reseatScene); /* after wireMacro's own handler: the terrain is rebuilt first */
+onMacro(() => {
+ reseatScene(); /* after wireMacro's own handler: the terrain is rebuilt first */
+ aimSun(); /* the macro world moved the ground: the shadow box re-aims */
+});
 initGraphDraw({ scene, Ht, ground: hitGround, rayOf: e => (pick(e) ? ray.ray : null), startBrush, setBrushSize: r => (B.paint.size = r), wake: () => (wake = performance.now()) });
 initLayerView({ scene, wake: () => (wake = performance.now()), roots: { terrain: () => [terrain], water: () => [water, shore], forest: () => objs.children.filter(o => ['trees', 'scatter', 'birds'].includes(o.userData.kind)), ground: () => LIFE.children.filter(o => o.name !== 'plants'), foliage: () => LIFE.children.filter(o => o.name === 'plants') } });
 // ---------- animation timeline (anim.js, ui/Timeline.svelte): systems register fn(t) and follow the scene time ----------
@@ -6912,17 +6969,16 @@ const LQM = { on: true, scale: 0.5, hold: 250, gi: true, q: { ssgi: false } },
  lqCamK = new Map(),
  lqLast = new Map(),
  lqMv = new Map(); /* per camera: moving at its last Live pane frame (multi-pane TRAA restart on a cut) */
-let lqMovT = -1e9,
- lqGiN = 0;
+let lqGiN = 0;
 /* moved: the world matrix or the lens changed (projection [0], [5]; the TRAA jitter only touches [8], [9]) */
 const lqMoving = cam => {
  const e = cam.matrixWorld.elements,
   p = cam.projectionMatrix.elements,
-  k = lqCamK.get(cam) ?? lqCamK.set(cam, new Float64Array(18).fill(NaN)).get(cam); /* perf-live: compared in place, not as a 300-char string a frame */
+  k = lqCamK.get(cam) ?? lqCamK.set(cam, new Float64Array(19).fill(NaN)).get(cam); /* perf-live: compared in place, not as a 300-char string a frame; [18]: this camera's last change time */
  let ch = k[16] !== p[0] || k[17] !== p[5];
  for (let i = 0; i < 16; i++) ch ||= k[i] !== e[i];
- if (ch) k.set(e), (k[16] = p[0]), (k[17] = p[5]), (lqMovT = performance.now());
- return LQM.on && (performance.now() - lqMovT < LQM.hold || !!drag);
+ if (ch) k.set(e), (k[16] = p[0]), (k[17] = p[5]), (k[18] = performance.now());
+ return LQM.on && (performance.now() - k[18] < LQM.hold || !!drag);
 };
 const LQP = new Map(),
  lqPipes = (cam, mv = false, qk = false) => {
@@ -6997,6 +7053,7 @@ const quick = quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass: devPas
  fog: () => lqFog(),
  ready: async frame => {
   await treesDone();
+  await PTQ.catch(() => {}); /* a Live GI build (lqBuild: the tracer's materials on) finishes first; pass() skips Live while one runs */
   applyLOD(pcam);
   for (let i = 0; i < 30; i++) {
    await frame();
@@ -7068,9 +7125,13 @@ function pass(cam, r, trc, lv) {
   $('hz').style.display = y > 0 && y < 100 ? '' : 'none';
  }
  if (Q) {
+  if (lqBuild) {
+   FOGE.value = 1;
+   return; /* the Live GI build has the tracer's materials on (cardMats(true)): no Live frame for this pane until it is done; the loop and other panes keep running */
+  }
   wake = wakeSelf = performance.now(); /* TAA converges over frames: keep drawing while Live is on (until lqIdle) */
   lqN++;
-  if (S.fog.on && !drag) buildPockets(); /* the pockets follow the camera (a key compare when it hasn't moved far) */
+  if (S.fog.on && !drag && !lqMoving(cam)) buildPockets(); /* the pockets follow the camera once it settles (buildPockets keys on pcam itself) */
   const gOn = lqGiOk && lqQ().gi !== false && QK.q.gi !== false; /* QK.q: the quick render's slow-PC fallback */
   scene.environmentIntensity = S.sky.intensity * (gOn ? LQE.env : 1); /* the cache supplies the sky light and the bounce: the env and the hemisphere stand-in would count twice */
   bounce.visible = !gOn;
@@ -7089,7 +7150,7 @@ function pass(cam, r, trc, lv) {
   if (lqLast.get(cam) !== lp) lp.restart(), lqLast.set(cam, lp), (lp.age = 0); /* its TRAA history is from the last time it drew, at another view */
   if (sub) {
    const m = lqMoving(cam);
-   if (m && !lqMv.get(cam)) lp.restart(), (lp.age = 0); /* a pane's camera cut or started moving: its history is from the old view */
+   if (m && !lqMv.get(cam)) (lp.cut ?? lp.restart).call(lp), (lp.age = 0); /* a pane's camera cut or started moving: its history (TRAA and froxel) is from the old view */
    lqMv.set(cam, m);
   }
   lp.age = (lp.age ?? 0) + 1;
@@ -7115,7 +7176,7 @@ function pass(cam, r, trc, lv) {
    renderer.setScissor(...r);
    if (!QK.on) PQ.render(renderer);
   }
-  grainTick(performance.now());
+  if (!multi()) grainTick(performance.now()); /* multi: the end-of-loop grainTick reads the finished canvas */
   if (capNow) {
    const f = wantCap;
    wantCap = false;
@@ -7194,11 +7255,11 @@ const loopFn = t => {
   return thumbTick();
  }
  const L = live() && pt;
- if (lqBuild && !L) return; /* the Live GI build has the tracer's materials on (cardMats(true)): no Live frame until it is done */
  L || lodTick(t);
- const vc = viewCam();
- if (macroForest.update(vc)) wake = t;
+ const vc = PR.find(q => q.sh === 'live')?.cam ?? active; /* streaming follows the Live camera, else the active one (LOD follows viewCam in lodTick) */
+ if (macroForest.update(vc, multi())) wake = t; /* multi: no frustum cull, the other panes look elsewhere */
  if (S.wind.sway > 0) {
+  windPrev.value = windTime.value;
   windTime.value = t / 1000;
   /* only a trees layer sways: with none, an idle editor keeps its on-demand rendering */
   if (!LOW.on && objs.children.some(o => o.userData.kind === 'trees')) wake = t; /* slow device: sway only while something else draws */
@@ -7208,6 +7269,7 @@ const loopFn = t => {
  if (wake !== wakeSelf) (wakeExt = wake), (lqN = 0);
  if (!L && lqIdle(t)) return; /* L: a Render pane is sampling, keep going */
  if (!L && t - wake > 1500 && !tween && !drag && !tool?.on) return; // editor renders on demand: an idle view costs no GPU (and its canvas reads back blank, so grain is rebuilt only on drawn frames)
+ if (lqBuild && PR.every(q => q.sh === 'live')) return; /* the Live GI build has the tracer's materials on: only Live panes, so draw nothing and the canvas keeps the last frame (controls and streaming ran above) */
  shadowTick(t);
  camProxy.position.copy(pcam.position);
  camProxy.quaternion.copy(pcam.quaternion);

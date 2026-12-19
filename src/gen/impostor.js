@@ -43,7 +43,7 @@ export function impMat(tA, tN, dw, dh, iv, Z) {
  return mat;
 }
 // parts: [[geometry, material], ...] of one tree shape in its local space. Returns { get } : get(R) bakes on first call (null while a texture is still loading,
-// retried after a second), then gives { geo, mat, bill, ym }
+// retried after a second), then gives { geo, mat, bill, ym }; re-bakes when a part's vertex colours change in place (wind plaster, rime), meanwhile the old bake
 let win = 0,
  spent = 0,
  wait = false;
@@ -58,11 +58,14 @@ export function impostor(parts) {
  if (CACHE.has(key)) return CACHE.get(key);
  let I = null,
   fail = -1e9;
+ const ver = () => parts.map(([g]) => g.attributes.color?.version).join();
  const get = R => {
   const t0 = performance.now();
-  if (I || t0 - fail < 1000) return I;
+  const cv = ver();
+  if (I?.cv === cv) return I;
+  if (t0 - fail < 1000) return (wait = true), I;
   if (t0 - win > 150) (win = t0), (spent = 0);
-  if (spent > 20 || !parts.every(([, m]) => loaded(m.map))) return (wait = true), spent > 20 || (fail = t0), null; // over this window's bake budget, or a texture still loading: impWait() asks for another LOD pass
+  if (spent > 20 || !parts.every(([, m]) => loaded(m.map))) return (wait = true), spent > 20 || (fail = t0), I; // over this window's bake budget, or a texture still loading: impWait() asks for another LOD pass
   const bb = new THREE.Box3();
   parts.forEach(([g]) => bb.union((g.boundingBox ?? g.computeBoundingBox(), g.boundingBox)));
   const r = Math.hypot(Math.max(-bb.min.x, bb.max.x), Math.max(-bb.min.z, bb.max.z)) * 1.02,
@@ -122,10 +125,19 @@ export function impostor(parts) {
    return k;
   };
   spent += performance.now() - t0;
-  return (I = { geo, mat, bill, ym: y0 + h / 2, r, h, tex: [rts[0].texture, rts[1].texture], dim: [cw * IMPN, ch], free: () => (rts.forEach(t => t.dispose()), mat.dispose(), geo.dispose()) });
+  I?.free();
+  return (I = { cv, geo, mat, bill, ym: y0 + h / 2, r, h, tex: [rts[0].texture, rts[1].texture], dim: [cw * IMPN, ch], free: () => (rts.forEach(t => t.dispose()), mat.dispose(), geo.dispose()) });
  };
  CACHE.set(key, { get });
- parts[0][0].addEventListener('dispose', () => (CACHE.delete(key), I?.free()));
+ /* dropped when the first geometry or any part material (per-layer ones too) is disposed; the listeners go with it, so long-lived shared materials don't keep dead shapes alive */
+ const src = [parts[0][0], ...new Set(parts.map(([, m]) => m))];
+ const drop = () => {
+  CACHE.delete(key);
+  I?.free();
+  I = null;
+  src.forEach(o => o.removeEventListener('dispose', drop));
+ };
+ src.forEach(o => o.addEventListener('dispose', drop));
  return CACHE.get(key);
 }
 // the level-3 InstancedMesh's own geometry: the shape's quad plus a per-instance view index

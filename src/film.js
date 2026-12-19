@@ -193,12 +193,18 @@ function softNoise(w, h, r) {
  return a;
 }
 /* the noise fields depend only on the size (fixed seed): built once per size, they were three blurs of the whole frame every 1.5 s (a ~600 ms stall in Live) */
-let gN = null;
+/* two sizes kept: Live's moving half-res toggles between full and half size on every move start / stop */
+const gN = new Map();
 const grainNoise = (w, h) => {
- if (gN?.w === w && gN?.h === h) return gN;
+ const key = w + '|' + h;
+ const hit = gN.get(key);
+ if (hit) return hit;
  const r = mul(w * 7919 + h),
   cw = (w >> 1) + 2;
- return (gN = { w, h, cw, co: Float32Array.from({ length: cw * ((h >> 1) + 2) }, () => r() + r() + r() - 1.5), nl: softNoise(w, h, r), nr: softNoise(w, h, r), nb: softNoise(w, h, r) });
+ const n = { w, h, cw, co: Float32Array.from({ length: cw * ((h >> 1) + 2) }, () => r() + r() + r() - 1.5), nl: softNoise(w, h, r), nr: softNoise(w, h, r), nb: softNoise(w, h, r) };
+ if (gN.size >= 2) gN.delete(gN.keys().next().value);
+ gN.set(key, n);
+ return n;
 };
 /* per-tone factors of the grain below, tabulated over 1024 tones */
 const GL = (() => {

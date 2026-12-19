@@ -18,9 +18,10 @@ export const onHorizon = fn => (hzSubs.add(fn), () => hzSubs.delete(fn));
 export const onShade = fn => (shadeSubs.add(fn), () => shadeSubs.delete(fn));
 export const onMacro = fn => (subs.add(fn), () => subs.delete(fn));
 
-const CODE = 3; /* bump when height.js output changes: invalidates cached grids */
+const CODE = 4; /* bump when height.js output changes: invalidates cached grids */
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 let wk = null;
+let wkKey = null; /* gkey of the grid the worker holds (set when the grid / load message is posted: the worker runs messages in order) */
 let seq = 0;
 const pend = new Map();
 const call = msg =>
@@ -38,6 +39,20 @@ const call = msg =>
   pend.set(id, [ok, no]);
   wk.postMessage({ ...msg, id });
  });
+
+/* world off: the worker and its grid go; the next build makes a new one (pending calls of cancelled builds never settle) */
+const stopWk = () => {
+ wk?.terminate();
+ wk = null;
+ wkKey = null;
+ pend.clear();
+};
+/* the worker must march / horizon the grid g: reload it when it holds another one */
+const sync = g => {
+ if (wkKey === g.key) return null;
+ wkKey = g.key;
+ return call({ type: 'load', g: plain(g) });
+};
 
 /* IndexedDB cache by hash of the grid inputs (own database: the scene store stays untouched) */
 const idb = () =>
@@ -111,10 +126,16 @@ const off = () => {
 let busy = 0;
 /* (re)build the world from S.world: grid (cache or worker), window pick, shadow + exposure, then publish. A newer call wins */
 let fullBusy = false;
+let shK = null; /* grid key + sun + wind of the shadow / exposure grids in mx */
 let shadeAgain = false;
 export async function buildWorld(force, shadeOnly) {
  const W = S.world;
- if (!W.on) return (++busy, (fullBusy = false), off());
+ if (!W.on) {
+  ++busy;
+  fullBusy = false;
+  stopWk();
+  return off();
+ }
  /* a shade-only request never cancels or downgrades a full build: it reruns after it */
  if (shadeOnly && fullBusy) return void (shadeAgain = true);
  const me = ++busy;
@@ -134,6 +155,7 @@ async function run(W, me, force, shadeOnly) {
  if (!g) {
   const c = !force && (await cget(k));
   if (me !== busy) return;
+  wkKey = k;
   if (c) {
    await call({ type: 'load', g: c });
    g = withAt(c);
@@ -142,25 +164,30 @@ async function run(W, me, force, shadeOnly) {
    cput(k, plain(g));
   }
   g.key = k;
+ } else await sync(g);
+ if (me !== busy) return;
+ const sk = [k, ...sunArgs(), windArgs()].join();
+ if (sk !== shK) {
+  const sh = await call({ type: 'shade', sun: sunArgs(), wind: windArgs() });
+  if (me !== busy) return;
+  mx.shadow = sh.shadow;
+  mx.expo = sh.expo;
+  shK = sk;
  }
- if (me !== busy) return;
- const sh = await call({ type: 'shade', sun: sunArgs(), wind: windArgs() });
- if (me !== busy) return;
- mx.shadow = sh.shadow;
- mx.expo = sh.expo;
  /* sun / wind only: new shadow and exposure textures, no publish (no chunk rebuild, no forest reset) */
  if (shadeOnly && MF.M && macro.grid === g) return shadeSubs.forEach(f => f());
  let wx = W.wx;
  let wz = W.wz;
- let L0 = null;
  if (wx == null || wz == null) {
   const p = pickWindow(g);
   wx = W.wx = p.wx;
   wz = W.wz = p.wz;
-  L0 = p.L0;
  }
- if (L0 == null) L0 = sampler(g, { wx, wz }).alt(0, 0);
- publish(g, W, wx, wz, L0, (await call({ type: 'horizon', world: W, wx, wz })).hz);
+ /* the sampler's altitude, also after a pick (pickWindow's L0 is bilinear) */
+ const L0 = sampler(g, { wx, wz }).alt(0, 0);
+ const hz = (await call({ type: 'horizon', world: W, wx, wz })).hz;
+ if (me !== busy) return;
+ publish(g, W, wx, wz, L0, hz);
 }
 
 /* sliders: rebuild 600 ms after the last change. repick: a new grid picks a new window */
@@ -181,12 +208,14 @@ let hzT = 0;
 export const horizonChanged = () => {
  clearTimeout(hzT);
  hzT = setTimeout(async () => {
-  const m = macro;
-  if (!S.world.on || !m.grid) return;
-  const { wx, wz, L0 } = m.world;
+  const g0 = macro.grid;
+  const w0 = macro.world;
+  if (!S.world.on || !g0) return;
+  const { wx, wz, L0 } = w0;
+  await sync(g0);
   const hz = (await call({ type: 'horizon', world: S.world, wx, wz })).hz;
-  if (m.grid !== macro.grid) return;
-  setHz(hz, m.grid, wx, wz, L0);
+  if (!S.world.on || macro.grid !== g0 || macro.world !== w0) return;
+  setHz(hz, g0, wx, wz, L0);
   hzSubs.forEach(f => f());
  }, 300);
 };

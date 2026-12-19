@@ -70,8 +70,17 @@ const mkMat = () => {
  return m;
 };
 
-export function initMacro({ scene, Ht, tCol }) {
- scene.add(root);
+let ctx = null;
+export function initMacro(c) {
+ ctx = c;
+ c.scene.add(root);
+ onMacro(on);
+ /* sun / wind only: rewrite the shadow texture in place, no chunk rebuild */
+ onShade(refill);
+}
+/* the chunk pool (240 meshes, about 13 MB of vertex arrays), the material and the window skirt: made on the first world publish, not at boot */
+function alloc() {
+ const { scene, Ht, tCol } = ctx;
  const idx = new THREE.BufferAttribute(chunkIndex(), 1);
  shTex = shadowTex();
  mat = mkMat();
@@ -128,9 +137,6 @@ export function initMacro({ scene, Ht, tCol }) {
   skirt.geometry.dispose();
   skirt.geometry = g;
  };
- onMacro(on);
- /* sun / wind only: rewrite the shadow texture in place, no chunk rebuild */
- onShade(refill);
 }
 
 const refill = () => {
@@ -142,6 +148,7 @@ const refill = () => {
 function on() {
  const w = !!MF.M;
  root.visible = w;
+ if (w && !skirt) alloc();
  if (!skirt) return;
  skirt.visible = w;
  if (!w) {
@@ -164,15 +171,20 @@ function windowShade(onn) {
  snowMat.needsUpdate = true;
 }
 
-/* lakes (grid.lakes, water grid 0 inside lakes and on rivers) and rivers (flow >= 400): macro lake vertices are lifted to the lake level and tinted frozen, snow-dusted ice; river vertices a touch darker */
+/* lakes (grid.lakes and grid.lakeId per cell, water grid 0 inside lakes and on rivers) and rivers (flow >= 400): macro lake vertices are lifted to the lake level and tinted frozen, snow-dusted ice; river vertices a touch darker */
 const ICE = [0.8, 0.87, 0.96];
 function lakeLevel(x, z) {
  const w = macro.world;
  const gx = x + w.wx;
  const gz = z + w.wz;
  if (macro.S.water(x, z) > 0.5) return null;
- for (const l of macro.grid.lakes) if (Math.hypot(gx - l.x, gz - l.z) < l.r * 1.4) return l.level - w.L0;
- return null;
+ /* a lake cell among the 4 around (x, z): river cells by the outlet stay at their own height */
+ const id = macro.grid.lakeId;
+ const u = Math.min(Math.max((gx + HALF) / CELL, 0), N - 1.001);
+ const v = Math.min(Math.max((gz + HALF) / CELL, 0), N - 1.001);
+ const c = (v | 0) * N + (u | 0);
+ const l = Math.max(id[c], id[c + 1], id[c + N], id[c + N + 1]);
+ return l >= 0 ? macro.grid.lakes[l].level - w.L0 : null;
 }
 const Mice = (x, z) => {
  const m = macro.S.M(x, z);
@@ -226,7 +238,8 @@ export function updateChunks(cam) {
  const key = [p.x >> 4, p.y >> 4, p.z >> 4].join();
  if (key !== lastSel) {
   lastSel = key;
-  book.retarget(selectChunks(-macro.world.wx, -macro.world.wz, p.x, p.y, p.z, POOL - 20)).forEach(m => (m.visible = false));
+  const gy = macro.S.M(p.x, p.z);
+  book.retarget(selectChunks(-macro.world.wx, -macro.world.wz, p.x, p.y, p.z, POOL - 20, gy)).forEach(m => (m.visible = false));
   book.live.forEach(m => (m.position.y = m.userData.old ? -3 : 0));
  }
  const t0 = performance.now();

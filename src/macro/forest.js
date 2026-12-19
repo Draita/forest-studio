@@ -124,7 +124,12 @@ function reset() {
  for (const k of [...sm.act.keys()]) sm.drop(k);
  lru.clear();
  const S = macro.S;
- if (!S || !macro.world?.on) return;
+ if (!S || !macro.world?.on) {
+  /* world off: the workers (each holds a sampler over the grid) go; the next publish starts new ones */
+  ST.workers.forEach(w => w.terminate());
+  ST.workers = [];
+  return;
+ }
  if (!ST.workers.length) {
   /* first world publish: the workers start now, not at init */
   const n = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 4) - 2));
@@ -149,7 +154,8 @@ export const macroForest = {
   onMacro(reset);
   reset();
  },
- update(camera) {
+ /* noCull: no frustum culling (every pane draws the same instances, e.g. several views at once) */
+ update(camera, noCull = false) {
   if (!ST.on || !macro.S) {
    this.flush();
    return false;
@@ -179,7 +185,8 @@ export const macroForest = {
   // 4 culling plan -> slot diff -> GPU
   camera.updateMatrixWorld();
   fr.setFromProjectionMatrix(pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), ST.R.coordinateSystem);
-  const sy = sm.sync(plan(lru.values(), cp, fr.planes.map(p => [p.normal.x, p.normal.y, p.normal.z, p.constant])));
+  const planes = noCull ? null : fr.planes.map(p => [p.normal.x, p.normal.y, p.normal.z, p.constant]);
+  const sy = sm.sync(plan(lru.values(), cp, planes));
   busy ||= sy.written + sy.freed > 0 || sy.compacted;
   busy ||= dirty.size > 0;
   this.flush();

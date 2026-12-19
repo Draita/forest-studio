@@ -130,8 +130,9 @@ const hb = (x, z) => {
 };
 export function bumpN(A, i, x, z, h) {
  if (h < -0.7) return;
- const gx = (hb(x + 0.5, z) - hb(x - 0.5, z)) * S.terrain.tex,
-  gz = (hb(x, z + 0.5) - hb(x, z - 0.5)) * S.terrain.tex,
+ const tk = S.terrain.tex ?? 1,
+  gx = (hb(x + 0.5, z) - hb(x - 0.5, z)) * tk,
+  gz = (hb(x, z + 0.5) - hb(x, z - 0.5)) * tk,
   nx = A[i * 3] - gx * A[i * 3 + 1],
   ny = A[i * 3 + 1],
   nz = A[i * 3 + 2] - gz * A[i * 3 + 1],

@@ -214,10 +214,14 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   /* sharpen in a compressed domain x / (1 + x), then back: on linear HDR a highlight's neighbours went black in a ring */
   const tm = x => x.div(x.add(1));
   const tS = o => tm(t.sample(screenUV.add(o)).rgb);
-  const nb = tS(vec2(px.x, 0)).add(tS(vec2(px.x.negate(), 0))).add(tS(vec2(0, px.y))).add(tS(vec2(0, px.y.negate())));
+  const n0 = tS(vec2(px.x, 0));
+  const n1 = tS(vec2(px.x.negate(), 0));
+  const n2 = tS(vec2(0, px.y));
+  const n3 = tS(vec2(0, px.y.negate()));
+  const nb = n0.add(n1).add(n2).add(n3);
   const cc = q.fogblur ? fogBlur({ tex: t, sAt: uv => fogAt(uv).T.oneMinus(), s0: T.oneMinus(), radius: LQT.fbr, taps: 8 }) : t.sample(screenUV).rgb;
   const ct = tm(cc);
-  const y = ct.add(ct.mul(4).sub(nb).mul(LQT.sharp.mul(T.mul(T)))).max(0);
+  const y = ct.add(ct.mul(4).sub(nb).mul(LQT.sharp.mul(T.mul(T)))).max(0).min(ct.max(n0).max(n1).max(n2).max(n3)); /* no overshoot past the local max: y near 1 inverted to ~1e4 */
   n = q.sharpen ? vec4(y.div(float(1).sub(y).max(1e-4)), 1) : vec4(cc, 1); /* sharpen 0.1 and fades with fog (T^2): Render (denoised) has about half Live's edge energy on Forest Path (mean |dx| 1.45 vs 2.98 at 0.25), and fogged plants read soft there */
  }
  const ov = pass(overlay, cam).getTextureNode();
@@ -225,11 +229,15 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  const dz = LQN.add(fract(LQN.mul(7.13).add(0.37))).sub(1).div(255); /* ~1 level of triangular dither after the sRGB encode: the 8-bit canvas stepped the smooth fog and sky gradients into visible contour bands (the tracer's noise dithers them) */
  const OUT = [mix(renderOutput(n).add(vec4(vec3(dz), 0)), renderOutput(ov, THREE.NoToneMapping), ov.a), mix(n, ov, ov.a)];
  rp.outputNode = OUT[0];
+ const restart = () => ta?._historyRenderTarget?.setSize(1, 1); /* TRAA sees a size change next frame and refills its history from this frame */
+ let pu = false; /* the probes have run for this pipeline */
  return {
   fx,
   /* lin(true): linear, untone-mapped output, for a pane that draws it into a target which the canvas output pass then tone maps and encodes once */
-  restart: () => {
-   ta?._historyRenderTarget?.setSize(1, 1); /* TRAA sees a size change next frame and refills its history from this frame */
+  restart,
+  /* a real camera cut: the fog grid's history is from the old view too (a still / moving switch keeps it, its reset flashed the grain) */
+  cut: () => {
+   restart();
    fx?.reset?.();
   },
   lin: on => rp.outputNode !== OUT[+on] && ((rp.outputNode = OUT[+on]), (rp.needsUpdate = true)),
@@ -239,12 +247,16 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
    BGS.value = 1;
    fx?.update(cam);
    vf?.update(cam);
+   if (probes && giReady() && !pu) probes.update(); /* first GI frame of this pipeline: fill the probes once before it draws, else it showed (and TRAA kept) flat ambient */
    rp.render();
    /* the editor panes must not inherit Live's background fog */
    BGF.value = 1;
    BGD.value = 1;
    BGS.value = 0;
-   if (probes && giReady()) probes.update(); /* after the frame: it reads this frame's buffers, not the last one's (stale after a still / moving pipeline switch) */
+   if (probes && giReady()) {
+    probes.update();
+    pu = true;
+   } /* after the frame: it reads this frame's buffers, not the last one's (stale after a still / moving pipeline switch) */
   },
   dispose: () => {
    BGF.value = 1;

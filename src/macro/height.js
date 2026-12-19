@@ -195,5 +195,5 @@ export function macroGrid(world = {}) {
   let hh = 2166136261 >>> 0; for (const a of [h, flow, scree, avalanche, rock, water]) { const u = new Uint32Array(a.buffer); for (let k = 0; k < u.length; k++) hh = Math.imul(hh ^ u[k], 16777619) >>> 0; }
   hh = Math.imul(hh ^ lakes.length * 977 ^ rivers.length * 131 ^ knolls.length * 7 ^ peaks.length, 16777619) >>> 0;
   tm.total = +(performance.now() - T0).toFixed(1);
-  return { n, cell: CELL, half: HALF, seed: s, mtnH, h, flow, slope, regions: R, knolls, lakes, rivers, water, masks: { scree, avalanche, rock }, peaks, hash: hh.toString(16).padStart(8, '0'), timings: tm };
+  return { n, cell: CELL, half: HALF, seed: s, mtnH, h, flow, slope, regions: R, knolls, lakes, lakeId, rivers, water, masks: { scree, avalanche, rock }, peaks, hash: hh.toString(16).padStart(8, '0'), timings: tm };
 }

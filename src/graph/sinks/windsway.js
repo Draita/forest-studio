@@ -9,13 +9,15 @@
  * renders the static pose (a positionNode is not part of the traced geometry buffers).
  */
 import * as THREE from 'three/webgpu';
-import { Fn, uniform, float, vec3, attribute, sin, clamp, length, max, fract, dot, step, floor, smoothstep, atan, mod, select, positionGeometry, positionLocal } from 'three/tsl';
+import { Fn, uniform, float, vec3, attribute, sin, clamp, length, max, fract, dot, step, floor, smoothstep, atan, mod, select, positionGeometry, positionLocal, positionPrevious } from 'three/tsl';
 import { SWAY, WIND_DEFAULT } from '../lib/windfn.js';
 import { setWindNow } from '../lib/windstate.js';
 import { bakeBark, bakeAttrs, bakeCards, packWind, PACK_STRIDE, WIND_ATTRS } from '../lib/windbake.js';
 
 const TAU = Math.PI * 2;
 export const windTime = uniform(0);
+/* last frame's windTime (set before windTime advances): the sway of positionPrevious, so velocity (TRAA, motion blur) only sees the per-frame motion */
+export const windPrev = uniform(0);
 const U = {
  sway: uniform(0),
  dx: uniform(1),
@@ -70,12 +72,10 @@ const wave = tt => {
  const g = sin(U.gustFreq.mul(tt).mul(TAU)).add(sin(U.gustFreq.mul(tt).mul(TAU * 1.37).add(1.3))).mul(0.5);
  return s.mul(float(1).add(U.gust.mul(g))).mul(SWAY.swing).add(SWAY.base);
 };
-let node;
-export const swayNode = () =>
- (node ??= Fn(() => {
+/* the tree sway offset of position pl at time T */
+const barkDisp = (pl, T) => {
   const pg = positionGeometry;
-  const pl = positionLocal;
-  const tt = windTime.sub(pl.x.mul(U.dx).add(pl.z.mul(U.dz)).div(U.scroll));
+  const tt = T.sub(pl.x.mul(U.dx).add(pl.z.mul(U.dz)).div(U.scroll));
   const dx = pl.x.sub(U.cx);
   const dz = pl.z.sub(U.cz);
   const d = length(vec3(dx, 0, dz));
@@ -102,7 +102,13 @@ export const swayNode = () =>
   m = m.add(thB.mul(length(pg.sub(B.xyz))).mul(step(1.5, lev)));
   m = m.add(fl.mul(SWAY.flut).mul(mk).mul(wave(tt.mul(SWAY.flutFm).add(phA))));
   m = m.mul(U.sway);
-  return pl.add(vec3(U.dx.mul(m), 0, U.dz.mul(m)));
+  return vec3(U.dx.mul(m), 0, U.dz.mul(m));
+};
+let node;
+export const swayNode = () =>
+ (node ??= Fn(builder => {
+  if (builder.needsPreviousData()) positionPrevious.addAssign(barkDisp(positionPrevious, windPrev));
+  return positionLocal.add(barkDisp(positionLocal, windTime));
  })());
 
 /*
@@ -110,12 +116,10 @@ export const swayNode = () =>
  * base (positionGeometry.y). Registered materials get the node only while the sway setting is above 0, so a still wind (sway 0) leaves them exactly as they were.
  * Tufts that sit ON a tree (needle and twig cards) are not here: they take their host branch's pivot record from windbake.js bakeCards, so they sway with the parent.
  */
-let gnode;
-const grassNode = () =>
- (gnode ??= Fn(() => {
-  const pl = positionLocal;
+/* the low-plant sway offset of position pl at time T */
+const grassDisp = (pl, T) => {
   const h = max(positionGeometry.y, 0);
-  const tt = windTime.sub(pl.x.mul(U.dx).add(pl.z.mul(U.dz)).div(U.scroll));
+  const tt = T.sub(pl.x.mul(U.dx).add(pl.z.mul(U.dz)).div(U.scroll));
   const dx = pl.x.sub(U.cx);
   const dz = pl.z.sub(U.cz);
   const d = length(vec3(dx, 0, dz));
@@ -126,7 +130,13 @@ const grassNode = () =>
   const mk = U.amp.mul(float(1).sub(U.shelter.mul(ring).mul(sector)));
   const ph = fract(sin(dot(vec3(pl.x.floor(), 0, pl.z.floor()), vec3(12.9898, 78.233, 37.719))).mul(43758.5453)).mul(TAU);
   const m = h.mul(h).mul(0.4).mul(mk).mul(wave(tt.add(ph.mul(0.05)))).add(h.mul(0.02).mul(mk).mul(wave(tt.mul(SWAY.flutFm).add(ph)))).mul(U.sway);
-  return pl.add(vec3(U.dx.mul(m), 0, U.dz.mul(m)));
+  return vec3(U.dx.mul(m), 0, U.dz.mul(m));
+};
+let gnode;
+const grassNode = () =>
+ (gnode ??= Fn(builder => {
+  if (builder.needsPreviousData()) positionPrevious.addAssign(grassDisp(positionPrevious, windPrev));
+  return positionLocal.add(grassDisp(positionLocal, windTime));
  })());
 function applyGrass(mat) {
  const want = swayOn ? grassNode() : null;

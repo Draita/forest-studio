@@ -9,7 +9,7 @@
 import * as THREE from 'three/webgpu';
 import { growGroup, foliageOf, kindOf, clearGroups } from '../lib/treeGroups.js';
 import { SPECIES, speciesOf } from '../lib/species.js';
-import { woodCards } from '../../gen/lod.js';
+import { woodCards, lodC } from '../../gen/lod.js';
 import { shadeGroup } from '../lib/groupShade.js';
 
 /* the parts of lib/groupShade.js shadeGroup (here, or done in a tree worker) as BufferGeometry */
@@ -63,7 +63,12 @@ export function groupShape(p, seed, hh, bc, host) {
    that settles once a worker has grown it; main.js build() asks for every shape of a layer first and builds when they are all in, the old meshes staying up meanwhile.
    A seed always goes to the same worker, whose evaluator cache then reruns only the edited nodes. Grown shapes: the last 160, by use */
 let TW = null;
-const ready = new Map(), wait = new Map(), bad = new Set(), gone = []; /* gone: shapes evicted past 160, freed by the next shapesPrune */
+const ready = new Map(), wait = new Map(), bad = new Set(), gone = []; /* gone: shapes evicted past 160, freed by the next shapesPrune (or here, past another 160) */
+/* ponytail: frees an evicted shape's variants (and their LOD twins) without main.js's "no mesh uses it" check; one still drawn just uploads again. Hand overflow to main.js trimCaches if that ever shows */
+const freeShape = g => {
+ shaped.get(g)?.forEach(v => v && [v.b, v.l, v.s, v.co].forEach(x => x && (lodC.get(x)?.forEach(l => l !== x && l.dispose()), x.dispose())));
+ shaped.delete(g);
+};
 const keyOf = (p, seed, hh) => JSON.stringify([{ ...p, pts: undefined }, seed, hh]);
 /* shapeGen: the scene a shape was last taken by. A scene replace (main.js applyState) drops the shapes the new scene did not take: ~13 MB each, and the last 160 held 2 GB after a few scene switches */
 let shapeGen = 0;
@@ -113,6 +118,7 @@ export function treeNeed(p, seed, hh, bc) {
    g => {
     g ? ready.set(k, g) : bad.add(k);
     for (const [x, o] of ready) if (ready.size > 160) ready.delete(x), gone.push(o); else break;
+    while (gone.length > 160) freeShape(gone.shift());
    },
    e => (bad.add(k), console.warn('tree worker', e))
   ).finally(() => wait.delete(k)));

@@ -45,7 +45,7 @@ function build() {
   for (let p = 0; p < P; p++) {
    const a = k * P + p;
    const b = k * P + ((p + 1) % P);
-   idx.push(a, a + P, b, b, a + P, b + P);
+   idx.push(a, b, a + P, b, b + P, a + P); /* counter-clockwise seen from above: normals up */
   }
  }
  const geo = new THREE.BufferGeometry();

@@ -1,7 +1,6 @@
 // ---------- water: lake materials, the round lake's shore (bank skirt, reeds, rocks, ice), painted lakes and ice (masks, basins, ice sheets) and the lake brush ----------
 import { cvs } from './lib/dom.js';
 import * as THREE from 'three/webgpu';
-import { texture as tTex, vec4 as tVec4 } from 'three/tsl';
 import { createNoise2D } from 'simplex-noise';
 import { mul, sstep } from './lib/util.js';
 import { normTex, hNorm } from './lib/tex.js';
@@ -107,8 +106,6 @@ export const waterPT = on => {
 // lake shore, all keyed to E (waterline radius on the rendered terrain at 720 angles): reed beds of every size, clustered rocks / dry grass / fallen branches at the waterline,
 // a dark wet ice-free strip at the bank under an undercut snow lip of wandering height, and ice on the flat water plane: hard-edged zones of black ice (long dark cracks, fracture planes, bubbles), rarer milky ice, soft wind-drifted snow and open-water holes, a ragged melt edge breaking into floes
 // ice relief, 512² over a 3 m tile (heights in m): 3 cm fine bumps (~10 /m, 3 octaves) + 2.5 cm low swells (~4 /m, 3 octaves, domain-distorted); no broad swells, whose 4 m repeat read as stamped scallops under the snow. after Infinigen (Princeton, BSD-3)
-/* the ice canvases hold no colour under alpha 0 (the canvas premultiplies), so bilinear taps at a floe edge darken the rim; the hashed alpha then stipples that dark rim. Un-premultiply after the filter. */
-const iceCol = t => ((s => tVec4(s.rgb.div(s.a.max(0.02)).min(1), s.a))(tTex(t)));
 let ICEN;
 const iceN = () =>
  (ICEN ??= normTex(
@@ -145,6 +142,7 @@ export const skirtMat = () => {
    { rotation: -0.52, anisotropy: 16 }
   )
  }));
+ m.userData.shared = true; /* one cached material for every skirt: a shore rebuild's clear() must not dispose it */
  m.normalMap.repeat.setScalar(225);
  Object.assign(m, { map: snowMat.map, clearcoat: snowMat.clearcoat });
  m.normalScale.copy(snowMat.normalScale);
@@ -648,7 +646,6 @@ export function buildShore(T) {
    ...TEX.ice
   })
  ); // transparent: the tracer's stochastic alpha
- ice.material.colorNode = iceCol(tx); /* after construction: setValues on the classic material warns and drops a colorNode */
  ice.position.set(T.lakeX, -0.73, T.lakeZ);
  ice.receiveShadow = true;
  shore.add(ice);
@@ -700,6 +697,8 @@ export function buildShore(T) {
 // gets a cut bank instead of a pit or a wall. H() adds the per-vertex change D. Surfaces: a flat waterMat plane per lake, hidden by the
 // banks; a thin alpha-hashed ice sheet (black / milky ice, cracks, drifted snow) wherever the ice mask lies on water (painted lakes or the round lake)
 export var LK = null;
+/* fn: called after every painted-lake ice rebuild (main.js re-applies the Live materials to the new meshes) */
+export const lkHook = { fn: null };
 export const NN = N1 * N1,
  Q4 = [
   [0, 0],
@@ -769,7 +768,15 @@ export function waterY(x, z) {
  return T.lake && Math.hypot(x - T.lakeX, z - T.lakeZ) < T.lakeR * 1.3 && Ht(x, z) < -0.8 ? -0.8 : -Infinity;
 }
 // masks -> lakes (components, level, size), per-vertex height change D, water level LV, wet vertices (where ice may form)
+/* LK.off is true while it runs (H() without the lake): a throw left it on for good */
 function lkPrep() {
+ try {
+  lkPrep0();
+ } finally {
+  LK.off = false;
+ }
+}
+function lkPrep0() {
  const T = S.terrain;
  LK.noise = noise;
  if (T.water !== LK.kw) {
@@ -938,6 +945,7 @@ function lkPrep() {
      [0, 1],
      [0, -1]
     ]) {
+     if (k + dk < 0 || k + dk > 300 || i + di < 0 || i + di > 300) continue; /* a lake at the grid edge: no neighbour there (b ran off the grid and threw) */
      const b = (k + dk) * N1 + i + di;
      if (wv[b] < 0) continue;
      const L = lakes[wv[b]],
@@ -1058,12 +1066,12 @@ function lkBuild() {
       m = mg(l),
       cx = m ? T.lakeX : l.cx,
       cz = m ? T.lakeZ : l.cz,
-      r = m ? rc : 51.24;
+      r = rc;
      return [0.5 + (x - cx) / (2 * r), 0.5 - (z - cz) / (2 * r)];
     }
    ),
    waterMat
-  ); // the round lake's uv scale: same ripple size
+  ); // the round lake's uv scale (its disc radius): same ripple size
   w.receiveShadow = true;
   if (cells.length) LKG.add(w);
   const r = mul(T.seed * 31 + L.length),
@@ -1127,6 +1135,7 @@ function lkIce() {
  for (const [o, B] of bodies) lkSheet(o < 0 ? -0.765 : LK.lakes[o].y + 0.03, B);
  dirty('scene');
  warmBVH();
+ lkHook.fn?.();
 }
 function lkSheet(y, B) {
  const I = LK.I,
@@ -1277,7 +1286,6 @@ function lkSheet(y, B) {
    polygonOffsetFactor: -3
   })
  );
- m.material.colorNode = iceCol(tx);
  m.receiveShadow = true;
  LKI.add(m);
 }

@@ -34,7 +34,7 @@ export const sun = new THREE.DirectionalLight();
 sun.castShadow = true;
 Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, far: 600 });
 sun.shadow.mapSize.set(4096, 4096);
-sun.shadow.bias = -0.0005;
+sun.shadow.bias = -0.0001; /* depth bias is in [0,1] of the ortho range (near 0.5, far 600): -0.0005 was ~0.3 m and detached shadows from casters; ~6 cm now, normalBias handles acne */
 sun.shadow.normalBias = 0.03;
 sun.shadow.radius = 3;
 scene.add(sun, sun.target);

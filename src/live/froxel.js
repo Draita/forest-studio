@@ -83,6 +83,7 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
   const ambK = uniform(0);
   const sunS = uniform(1); /* FXT.s: scale of the direct sun in-scatter */
   const ambS = uniform(1); /* FXT.a: scale of the sky ambient in-scatter */
+  const shOn = uniform(1); /* 0 while the sun casts no shadow (intensity < .3) or is hidden: its map is stale then, so the fog is lit everywhere */
   /* the tracer's local fog volumes (fog.js pockets, wisps, banks), as ellipsoids: 3 rows of the world -> unit-sphere affine map, then (density, ground height) */
   const vol = uniformArray(Array.from({ length: MAXV * 4 }, () => new THREE.Vector4()), 'vec4');
   const nV = uniform(0, 'int');
@@ -111,7 +112,7 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
         const d = texture(sdt).load(ivec2(uv.mul(SM).add(vec2(dx, dy).mul(0.5)).floor())).r;
         v = v.add(select(p.z.sub(0.002).lessThanEqual(d), 0.25, 0));
       }
-      return select(inside, v, 1);
+      return select(inside.and(shOn.greaterThan(0.5)), v, 1);
     };
     const pass1 = (hist, out) => Fn(() => {
       const id = instanceIndex;
@@ -209,6 +210,7 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
     toSun.value.copy(sun.position).sub(sun.target.position).normalize();
     sunCol.value.copy(sun.color).multiplyScalar(sun.intensity);
     shM.value.copy(shadow.shadow.matrix);
+    shOn.value = +(shadow.castShadow && sun.visible);
     prevVP.value.copy(prev);
     ready.value = frame.value > 0 ? 1 : 0;
     const [a, b] = cs[frame.value & 1];

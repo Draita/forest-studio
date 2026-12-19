@@ -8,6 +8,7 @@
  * The atmosphere layer (fog and snowfall have no object of their own) is only a UI state for now.
  */
 import { subscribe, layerVisible, layerStrength, LAYERS, st, store } from '../ui/store.svelte.js';
+import { S } from '../../state.js';
 
 let H = null,
  timer = 0;
@@ -44,7 +45,7 @@ export function applyLayerView() {
   const on = layerVisible(l.k),
    k = layerStrength(l.k);
   if (l.k === 'sky') {
-   if (H.scene) H.scene.backgroundIntensity = on ? k : 0;
+   if (H.scene) H.scene.backgroundIntensity = on ? k * (S.sky.intensity ?? 1) : 0; /* sinks/sky.js sets the sky intensity; the strength scales it */
    continue;
   }
   for (const o of H.roots[l.k]?.() ?? []) {

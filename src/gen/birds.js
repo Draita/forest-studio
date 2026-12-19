@@ -16,7 +16,7 @@ export const BIRDS_P = { kind: 'perched', species: 'crow', tint: '#1b1b1f', coun
 const DT = .1, Z0 = () => 0;
 
 // ---------- flock: boids stepped deterministically, then read out as transforms + wing phases ----------
-let C = null; // one cached simulation: calling flockAt with a later t continues it, an earlier t or other parameters restarts it (same numbers either way)
+const CL = []; // cached simulations, one per (flockKey, ground), most recent last, at most 8: calling flockAt with a later t continues one, an earlier t restarts it (same numbers either way)
 // R = { pts: [Vector3] in the flock's frame, loop } (a drawn flight path) or null
 const flockKey = (p, R) => [p.seed, p.count, p.species, p.spread, p.alt, p.pace ?? 1, R ? [p.follow, R.loop, ...R.pts.flatMap(v => [v.x, v.y, v.z])].join() : ''].join();
 // the route goal at time t: a point riding the curve at cruise speed, a little ahead of the flock; held at the end unless the path loops
@@ -76,15 +76,19 @@ const _e = new THREE.Euler(0, 0, 0, 'YXZ'), _q = new THREE.Quaternion();
  * flap: Float32Array(n) (wing lift angle, rad: + = tips up, from the phase, glide-aware), hz }. Deterministic: same (p, t, ground) gives the same numbers, whatever was called before. */
 export function flockAt(p, t = p.t ?? 0, ground = Z0, route = null) {
  const key = flockKey(p, route); t = Math.max(0, t);
- if (!C || C.key !== key || C.g !== ground) C = init(p, ground, key, route);
- else if (C.step * DT > t + 1e-9) {
+ const ci = CL.findIndex(e => e.key === key && e.g === ground);
+ let C = ci < 0 ? init(p, ground, key, route) : CL.splice(ci, 1)[0];
+ if (ci >= 0 && C.step * DT > t + 1e-9) {
   const h = C.hist.findLast(e => e.s * DT <= t + 1e-9);
   if (!h) C = init(p, ground, key, route);
   else { C.x = h.x.slice(); C.v = h.v.slice(); C.a = h.a.slice(); C.step = h.s; C.hist = C.hist.filter(e => e.s <= h.s); }
  }
+ CL.push(C);
+ if (CL.length > 8) CL.shift();
  const { n, sp } = C; let b0 = new Float32Array(n * 3), b1 = new Float32Array(n * 3);
  while ((C.step + 1) * DT <= t + 1e-9) { stepOnce(C, p, C.step * DT, DT, C.x, C.v, b0, b1); [C.x, b0] = [b0, C.x]; [C.v, b1] = [b1, C.v]; C.step++; C.hist.push({ s: C.step, x: C.x.slice(), v: C.v.slice(), a: C.a.slice() }); C.hist.length > 12 && C.hist.shift(); }
  let X = C.x, V = C.v; const r = t - C.step * DT;
+ const a0 = r > 1e-6 ? C.a.slice() : null; /* the part-step's acceleration only banks this output: restored below, so whole-step outputs don't depend on earlier calls */
  if (r > 1e-6) { X = b0; V = b1; stepOnce(C, p, C.step * DT, r, C.x, C.v, X, V); } // the part-step goes to scratch copies: the cached state only moves in whole DT steps
  const pos = Float32Array.from(X), vel = Float32Array.from(V), quat = new Float32Array(n * 4), phase = new Float32Array(n), flap = new Float32Array(n), gl = new Float32Array(n);
  for (let i = 0; i < n; i++) {
@@ -95,6 +99,7 @@ export function flockAt(p, t = p.t ?? 0, ground = Z0, route = null) {
   const glide = sstep(.15, .45, Math.sin(t * .35 + C.ph[i])) * (1 - sstep(-.1, .25, pitch)); // some birds glide with wings set, mostly on the way down
   gl[i] = glide; flap[i] = (.18 * glide + (1 - glide) * Math.sin(ph * 6.2832) * 1.05) * (.35 + .65 * sstep(-.35, .2, pitch));
  }
+ if (a0) C.a = a0;
  return { n, pos, vel, quat, phase, flap, gl, hz: sp.hz };
 }
 
@@ -181,7 +186,7 @@ const crowNm = () => CNM ??= (() => {
  x.drawImage(CROW.map.image, 0, 0, N, N);
  const d = x.getImageData(0, 0, N, N).data, h = new Float32Array(N * N);
  for (let i = 0; i < N * N; i++) h[i] = Math.min(1, (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3 / 40);
- const t = hNorm(N, h, 5);
+ const t = hNorm(N, h, 5, false);
  t.flipY = false;
  return t;
 })();
@@ -190,7 +195,7 @@ function crowMat(p) {
  const c = new THREE.Color(p.tint), k = 3.4 * Math.max(.2, (c.r + c.g + c.b) / 3 / .0109);
  return new THREE.MeshPhysicalMaterial({ map: CROW.map, color: new THREE.Color(k * .9, k * .95, k * 1.12), roughness: .5, specularIntensity: .55, normalMap: crowNm(), normalScale: new THREE.Vector2(.9, .9), side: THREE.DoubleSide });
 }
-const _CW = new THREE.Vector3();
+const _CW = new THREE.Vector3(), _Z0 = new THREE.Matrix4().makeScale(0, 0, 0);
 /** The baked crow: per time slot, instances are bucketed by (LOD, pose) into InstancedMeshes sharing one geometry per (LOD, pose). LOD from the viewing distance (tree-LOD thresholds, scaled to a crow); each slot copy takes the pose of its own sub-time;
  * a bird far or slow enough on screen uses fewer distinct sub-times (K per bird from the pixel motion), which only quantises its smear. ctx.view() = { pos (world), focal }. o.userData.bv() re-buckets when the camera moves. */
 function crowBuild(o, p, a) {
@@ -202,10 +207,12 @@ function crowBuild(o, p, a) {
   g.userData.ed = i === mid || dither;
   g.visible = g.userData.ed;
   o.add(g);
-  return { i, m, g, im: [], c: new Int16Array(3 * NP) };
+  return { i, m, g, im: [], c: new Int16Array(3 * NP), b: new Int16Array(n).fill(-1) }; /* b: each bird's bucket in this slot; a bird keeps instance index j in every bucket (zero scale where it isn't), so previousInstanceMatrix is its own */
  });
+ o.userData.mats = sets.map(S => S.m);
  const mesh = (S, k) => (S.im[k] ??= (() => {
   const im = new THREE.InstancedMesh(CROW.lod[k / NP | 0][k % NP], S.m, n);
+  for (let j = 0; j < n; j++) im.setMatrixAt(j, _Z0);
   im.castShadow = S.i === mid;
   im.frustumCulled = false;
   S.g.add(im);
@@ -230,10 +237,13 @@ function crowBuild(o, p, a) {
     const r = flying && kb < K ? Math.min(K - 1, Math.round((Math.floor(S.i * kb / K) + .5) * K / kb - .5)) : S.i;
     const q = !flying ? 17 + (X[j].pv | 0) : F[r].gl[j] > .5 ? 16 : Math.round(F[r].phase[j] * 16) % 16, k = l * NP + q;
     _BM.compose(flying ? _CW.fromArray(F[r].pos, j * 3) : _CW.fromArray(X[j].pos), flying ? _Bq.fromArray(F[r].quat, j * 4) : _Bq.fromArray(X[j].quat), _s.setScalar(sc));
-    mesh(S, k).setMatrixAt(S.c[k]++, _BM);
+    if (S.b[j] !== k && S.b[j] >= 0) S.im[S.b[j]].setMatrixAt(j, _Z0);
+    S.b[j] = k;
+    mesh(S, k).setMatrixAt(j, _BM);
+    S.c[k]++;
    }
   }
-  for (const S of sets) S.im.forEach((im, k) => { im.count = S.c[k]; im.visible = S.c[k] > 0; im.instanceMatrix.needsUpdate = true; });
+  for (const S of sets) S.im.forEach((im, k) => { im.visible = S.c[k] > 0; im.instanceMatrix.needsUpdate = true; });
  }
  refresh();
  o.userData.birds = X;

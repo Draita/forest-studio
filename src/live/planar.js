@@ -1,10 +1,11 @@
 // Planar reflections for flat water, Live only. Uses reflector({ resolutionScale }),
 // target.rotateX(-Math.PI / 2), uvNode offset by a normal map. Fresnel blend and the height pick are ours.
 import * as THREE from 'three/webgpu';
-import { reflector, texture, float, select, positionWorld, positionView, normalView, cameraPosition, cameraNear, cameraFar, logarithmicDepthToViewZ, exp, mix, materialRoughness, smoothstep } from 'three/tsl';
+import { reflector, texture, float, select, positionWorld, positionView, normalView, cameraPosition, cameraNear, cameraFar, logarithmicDepthToViewZ, exp, mix, materialRoughness, smoothstep, uniform, mrt, output, vec4, packNormalToRGB } from 'three/tsl';
 import { FB0, FTOP, FKK, FOGD, FOGC } from '../fog.js';
 import { scene } from '../view.js';
 import { S } from '../state.js';
+import { LK, LKG } from '../water.js';
 
 let REF = [];
 let ICE = []; /* ice sheets lying on a mirrored water level: they reflect through the same mirror */
@@ -19,16 +20,21 @@ export function planarSet(on, mat) {
  EM = new Set();
  ICE.forEach(m => {
   m.emissiveNode = null;
-  m.roughnessNode = null;
+  m.mrtNode = null;
   m.needsUpdate = true;
  });
  ICE = [];
  const hs = new Map();
  if (on)
   scene.traverse(o => {
-   if (o.isMesh && o.material === mat) {
-    const y = Math.round(new THREE.Box3().setFromObject(o).max.y * 20) / 20;
-    hs.set(y, (hs.get(y) ?? 0) + 1);
+   if (o.isMesh && o.visible && o.material === mat) {
+    /* weight = water area (m2): the painted lakes are one mesh over all their levels, so each lake counts at its own level */
+    const b = new THREE.Box3().setFromObject(o);
+    const L = o.parent === LKG ? LK.lakes.map(l => [l.y, l.cells.length * 9]) : [[b.max.y, (b.max.x - b.min.x) * (b.max.z - b.min.z)]];
+    L.forEach(([h, w]) => {
+     const y = Math.round(h * 20) / 20;
+     hs.set(y, (hs.get(y) ?? 0) + w);
+    });
    }
   });
  const ices = [];
@@ -39,10 +45,11 @@ export function planarSet(on, mat) {
   });
  const H = [...hs].sort((a, b) => b[1] - a[1]).slice(0, 2).map(e => e[0]);
  mat.emissiveNode = null;
- mat.roughnessNode = null;
+ mat.mrtNode = null;
  mat.needsUpdate = true;
  if (!H.length) return;
- const ripple = texture(mat.normalMap).xy.sub(0.5).mul(0.06); /* the example's floorNormalOffset: normal map nudges the mirror uv */
+ const rk = uniform(0.06).onRenderUpdate(() => (rk.value = mat.normalScale.x * 3)); /* follows the Ripples slider (normalScale .02 -> .06) */
+ const ripple = texture(mat.normalMap).xy.sub(0.5).mul(rk); /* the example's floorNormalOffset: normal map nudges the mirror uv */
  const R = H.map(h => {
   const r = reflector({ resolutionScale: 0.5, depth: true });
   r.target.rotateX(-Math.PI / 2);
@@ -68,6 +75,8 @@ export function planarSet(on, mat) {
   };
   return r;
  });
+ /* the pipe's MRT normal.a (reflection weight, pipe.js) is 0 for a mirrored material: it stops reflecting twice, its shading roughness (sun glint) unchanged. output kept: alone (a pass without MRT) the material's MRT is the whole result */
+ const noSSR = mrt({ output, normal: vec4(packNormalToRGB(normalView), 0) });
  const V = positionView.negate().normalize();
  const fr = float(0.02).add(float(0.98).mul(float(1).sub(normalView.dot(V).abs()).pow(5))); /* Schlick, F0 .02 */
  const col = R[1] ? select(positionWorld.y.sub(H[0]).abs().lessThan(positionWorld.y.sub(H[1]).abs()), R[0].rgb, R[1].rgb) : R[0].rgb;
@@ -89,15 +98,15 @@ export function planarSet(on, mat) {
  const Tr = exp(Lr.negate().mul(FOGD).mul(od));
  const refl = mix(FOGC, col, Tr).mul(fr).mul(0.9);
  mat.emissiveNode = refl;
- /* black ice is a mirror like the water it floats on (F0 .02, roughness .1 .. .15, the wet rim of a floe .4): through the pass's SSR it only reflected what is on screen and the sky at the dimmed fog colour, a dark grey sheet where the tracer shows the pale haze. Same mirror, weighted by the sheet's own roughness: a rough floe edge still reflects the haze, which has no detail to blur, so no dark outline; the snow-dusted patches (.85) get none. The roughness the pass sees goes to .45 so SSR stays off for them too */
+ /* black ice is a mirror like the water it floats on (F0 .02, roughness .1 .. .15, the wet rim of a floe .4): through the pass's SSR it only reflected what is on screen and the sky at the dimmed fog colour, a dark grey sheet where the tracer shows the pale haze. Same mirror, weighted by the sheet's own roughness: a rough floe edge still reflects the haze, which has no detail to blur, so no dark outline; the snow-dusted patches (.85) get none. Their MRT reflection weight goes to 0 so SSR stays off for them too */
  ices.forEach(([m, y]) => {
   if (!H.some(h => Math.abs(h - y) < 0.3)) return;
   m.emissiveNode = refl.mul(smoothstep(0.35, 0.8, materialRoughness).oneMinus());
-  m.roughnessNode = materialRoughness.max(0.45);
+  m.mrtNode = noSSR;
   m.needsUpdate = true;
   ICE.push(m);
  });
  EM = new Set([mat, ...ICE]);
- mat.roughnessNode = materialRoughness.max(0.45); /* the Live pass writes an SSR weight only for roughness < .35: water stops reflecting twice. A node, not mat.roughness: the roughnessMap (~.06) multiplied a .45 back under .35, and waterPT resets mat.roughness on every GI rebuild */
+ mat.mrtNode = noSSR;
  mat.needsUpdate = true;
 }

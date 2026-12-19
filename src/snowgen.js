@@ -197,7 +197,7 @@ export function snowPixels(createNoise4D) {
     const q = j * N + i,
      o = q * 4,
      nx = (h[id(i - 1, j)] - h[id(i + 1, j)]) / (2 * px),
-     ny = (h[id(i, j - 1)] - h[id(i, j + 1)]) / (2 * px),
+     ny = (h[id(i, j + 1)] - h[id(i, j - 1)]) / (2 * px) /* +v = up the canvas: snowmat.js uploads it flipY, as propmats.js / life.js */,
      l = Math.hypot(nx, ny, 1),
      k = cm[q * 2];
     a.data.set([e(nx / l), e(ny / l), e(1 / l), 255], o);
