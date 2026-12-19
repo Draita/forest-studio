@@ -6,6 +6,7 @@
  "setts": { "cols": 8, "rows": 16, "mortar": [40, 36, 32] },
  "herringbone": { "cells": 20, "mortar": [44, 40, 36] },
  "fan": { "cols": 3, "rows": 6, "ring": 0.07, "stone": 0.1, "mortar": [40, 36, 32] },
+ "asphalt": { "_": "baked asphalt (the carriageway of modern / mixed streets): rough = base roughness of the wet-ish road (the path tracer reads this plain value; Live / editor refine it with the wet node, streetKit.json road.wet), stoneGloss = roughness drop on bright aggregate, patchRough = repair patches, dark = albedo scale (wet asphalt is darker)", "rough": 0.4, "stoneGloss": 0.08, "patchRough": 0.34, "dark": 0.8 },
  "pavers": { "cols": 4, "rows": 4, "tone": 1.15, "tint": [1.04, 1.02, 0.98] },
  "granite": { "grey": 112, "mottle": 34, "speck": 60, "tint": [1.02, 0.97, 0.95] }
 }
