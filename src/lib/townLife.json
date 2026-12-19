@@ -1,5 +1,18 @@
 {
  "cars": { "minWidth": 5, "kerb": 0.2, "endClear": 8, "junctionR": 8, "minSegment": 20, "step": 24, "cap": 30, "gateR": 14, "spacing": 7, "halfWidth": 0.95, "halfLength": 2.3, "skip": 0.35, "plazaSkip": 0.4, "plazaIn": 1.6, "variants": 20, "mix": [0, 0, 3, 3, 7, 7, 10, 18, 12, 14, 1, 11, 8, 4, 5, 17] },
+ "modernParking": {
+  "_": "Parked cars on modern / mixed streets (lib/modernParking.js, called by placeFurniture; the old core of a mixed town keeps oldTownCars). minWidth = narrowest carriageway (m) that gets one parked side (a random side), bothWidth = width from which both sides are used. kerb = gap between the body and the carriageway edge (m). bay = bay length range (m, a car sits in the bay centre, bays never shorter than the car + bayPad); gap = extra empty run (m) added after a bay. occupancy = per-street-side share of bays filled, drawn between [lo, hi] (a city street at night is 60-90% full). startClear / endClear = distance from a street's start / end that stays free (dead ends, house ends); junctionClear = free road from the junction ring (m) to the car's near end; busClear = distance (m) from a bus shelter to the car centre; poleClear = distance (m) from a pole, hydrant, sign or tree-pit prop to the car centre; sideMargin = how far outside the body (m) the other-street test reaches. bare = share of bays shown as a bare rectangle where a car just left; dusted = share cleared a day ago (thin dusting + windrow); the rest are long-parked (thick snow cap). streetBias = how far a street's own weather moves the dusted share (a street the plough has done has more clear cars). lift = height of the wheels over the ground sample (m: road crown + Y0); bareLift = height of the bare patch; bareMargin = how far (m) the patch reaches past the car body. cap = most parked cars + bare patches on a layer. colour = weight per paint of carKit.json colours (white / silver / grey / black dominate in winter), body = weight per body (hatch, sedan, suv, van); lit combos (lights on) are weighted by litWeight (0: parked cars have their lights off).",
+  "minWidth": 5, "bothWidth": 7, "kerb": 0.25,
+  "bay": [5.5, 6.3], "bayPad": 0.45, "gap": [0, 5],
+  "occupancy": [0.55, 0.9],
+  "startClear": 4, "endClear": 5, "junctionClear": 8, "busClear": 9, "poleClear": 1.8, "sideMargin": 0.3,
+  "bare": 0.07, "dusted": 0.38, "streetBias": 0.5,
+  "lift": 0.09, "bareLift": 0.1,
+  "cap": 320,
+  "colour": { "white": 0.2, "silver": 0.2, "grey": 0.22, "black": 0.22, "blue": 0.06, "red": 0.04, "green": 0.02, "beige": 0.04 },
+  "body": { "hatch": 0.34, "sedan": 0.3, "suv": 0.28, "van": 0.08 },
+  "litWeight": 0
+ },
  "folk": [["woman", "stand"], ["man", "walk"], ["woman", "walk"], ["man", "talk"], ["woman", "clasp"]],
  "tones": [0, 0.15, 0.3, 0.45, 0.6],
  "trails": {

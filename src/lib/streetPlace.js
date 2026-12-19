@@ -9,6 +9,7 @@ import { mul } from './util.js';
 import { polyLen, nearestOn, insideOther, junctionPoly } from './streetPlan.js';
 import { placeStrings } from './streetLights.js';
 import { oldTownCars } from './oldTownCars.js';
+import { parkModern } from './modernParking.js';
 import { segDist } from '../graph/lib/citygeo.js';
 import KIT from './streetKit.json' with { type: 'json' };
 
@@ -223,7 +224,11 @@ export function placeFurniture(specs, junctions, { lamps = true, furniture = tru
     if (rng() > EV.car.odds) return;
     const side = lampSide(k + (rng() < 0.5 ? 1 : 0));
     const q = sideAt(p, hw - 1.15, side);
-    if (free(i, q.x, q.z)) add('car-modern', q.x, q.z, Math.atan2(p.tx, p.tz) + (side > 0 ? 0 : Math.PI), 0.9 + rng() * 0.2);
+    /* the two draws of the old single car (position / variant) are kept so the furniture stream after it is unchanged; the parked cars are placed by lib/modernParking.js below */
+    if (free(i, q.x, q.z)) {
+     rng();
+     rng();
+    }
    });
    every(EV.manhole.step / dens, EV.manhole.jitter, (p, k) => {
     const q = sideAt(p, 0.9 * lampSide(k), 1);
@@ -286,6 +291,8 @@ export function placeFurniture(specs, junctions, { lamps = true, furniture = tru
    }
   } else if (a.type === 'market' && furniture && !out.some(o => o.type === 'fountain' && Math.hypot(o.x - a.x, o.z - a.z) < 12)) add('fountain', a.x, a.z, 0);
  }
+ /* parked cars on the modern kerbs (lib/modernParking.js), placed last so they keep clear of the junction props, hydrants, signals and bus shelters above */
+ if (furniture) out.push(...parkModern(specs, junctions, { along, blockers: out, stops: busStops(specs, junctions) }));
  if (lamps) out.push(...placeStrings(specs.filter(s => s.era === 'old' && (s.cls === 'main' || s.cls === 'lane')).map(s => ({ pts: s.pts, w: s.width, cls: s.cls })), walls));
  return out;
 }

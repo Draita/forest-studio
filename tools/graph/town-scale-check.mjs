@@ -21,6 +21,9 @@ const { TiledField } = await imp('src/graph/core/tiles.js');
 const { setExternal } = await imp('src/graph/lib/externals.js');
 const { specFromLot } = await imp('src/graph/lib/buildingPipeline.js');
 const { buildingMesh } = await imp('src/gen/buildings.js');
+const { planStreets, findJunctions } = await imp('src/lib/streetPlan.js');
+const { placeFurniture } = await imp('src/lib/streetPlace.js');
+const { mul } = await imp('src/lib/util.js');
 
 const height = (x, z) => 3 * Math.sin(x / 70) * Math.cos(z / 90);
 const field = fn => {
@@ -79,7 +82,20 @@ const measure = (era, radius) => {
   }
  }
  const meshMs = performance.now() - t1;
- return { evalMs, meshMs, buildings: t.specs.length, tris, keyTris, drawMerged: keys.size, drawUnmerged: unmerged, heap: process.memoryUsage().heapUsed / 1048576, thrown };
+ /* the street layer's furniture pass (what the streets sink runs for modern / mixed towns): parked cars and bare bays counted, time in ms */
+ let cars = 0;
+ let bare = 0;
+ let parkMs = 0;
+ if (era !== 'old' && t.list?.length) {
+  const specs = planStreets(t.list, { era, coreX: 0, coreZ: 0, coreR: Math.round(radius * 0.4), seed: SEEDS[era] });
+  const J = findJunctions(specs);
+  const t2 = performance.now();
+  const fur = placeFurniture(specs, J, { lampSpacing: 30 }, mul(SEEDS[era] * 7 + 1));
+  parkMs = performance.now() - t2;
+  cars = fur.filter(o => o.type === 'car-capped' || o.type === 'car-dusted').length;
+  bare = fur.filter(o => o.type === 'bare-bay').length;
+ }
+ return { cars, bare, parkMs, evalMs, meshMs, buildings: t.specs.length, tris, keyTris, drawMerged: keys.size, drawUnmerged: unmerged, heap: process.memoryUsage().heapUsed / 1048576, thrown };
 };
 
 const rows = [];
@@ -110,13 +126,16 @@ for (const era of ['old', 'modern', 'mixed']) {
    drawUnmerged: r0.drawUnmerged,
    heapMB: Math.round(med(rs.map(r => r.heap))),
    thrown: r0.thrown,
+   parked: r0.cars,
+   bareBays: r0.bare,
+   furnitureMs: Math.round(med(rs.map(r => r.parkMs))),
   });
  }
 }
 
-console.log('| era | target | radius | buildings | eval ms | mesh ms | total ms | tris | tris/bld | draws merged | draws unmerged | heap MB | top 5 keys (tris) |');
-console.log('|---|---|---|---|---|---|---|---|---|---|---|---|---|');
-for (const r of rows) console.log(`| ${r.era} | ${r.target} | ${r.radius} | ${r.buildings} | ${r.evalMs} | ${r.meshMs} | ${r.totalMs} | ${r.tris} | ${r.trisPerBuilding} | ${r.drawMerged} | ${r.drawUnmerged} | ${r.heapMB} | ${r.topKeys.map(([k, v]) => k + ' ' + v).join(', ')} |`);
+console.log('| era | target | radius | buildings | eval ms | mesh ms | total ms | tris | tris/bld | draws merged | draws unmerged | heap MB | parked cars | bare bays | furniture ms | top 5 keys (tris) |');
+console.log('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+for (const r of rows) console.log(`| ${r.era} | ${r.target} | ${r.radius} | ${r.buildings} | ${r.evalMs} | ${r.meshMs} | ${r.totalMs} | ${r.tris} | ${r.trisPerBuilding} | ${r.drawMerged} | ${r.drawUnmerged} | ${r.heapMB} | ${r.parked} | ${r.bareBays} | ${r.furnitureMs} | ${r.topKeys.map(([k, v]) => k + ' ' + v).join(', ')} |`);
 
 let bad = 0;
 const ok = (c, m) => {
