@@ -126,9 +126,13 @@ export const shopEmissive = R => {
  const ti = mode.sub(closed.mul(4));
  const byType = key => {
   const T = R.types.map(x => ({ ...x, d0: x.d[0], d1: x.d[1] }));
-  let r = float(T[T.length - 1][key]);
-  for (let i = T.length - 2; i >= 0; i--) r = select(ti.lessThan(float(i + 0.5)), float(T[i][key]), r);
-  return r;
+  const pick = c => {
+   const v = i => (c < 0 ? T[i][key] : T[i][key][c]);
+   let r = float(v(T.length - 1));
+   for (let i = T.length - 2; i >= 0; i--) r = select(ti.lessThan(float(i + 0.5)), float(v(i)), r);
+   return r;
+  };
+  return Array.isArray(T[0][key]) ? vec3(pick(0), pick(1), pick(2)) : pick(-1);
  };
  const n = normalWorld.normalize();
  const V = cameraPosition.sub(positionWorld);
@@ -155,26 +159,29 @@ export const shopEmissive = R => {
   const cell = vec2(floor(a.div(0.22)), row);
   const plank = step(fract(v.div(0.42)), 0.1);
   const goods = step(Hc(cell, 1), byType('shelf')).mul(float(1).sub(plank)).mul(step(fract(v.div(0.42)), float(0.35).add(Hc(cell, 2).mul(0.6))));
-  const gc = mix(vec3(0.75), vec3(Hc(cell, 3), Hc(cell, 4), Hc(cell, 5)).mul(0.8).add(0.2), 0.75);
+  const rc = vec3(Hc(cell, 3), Hc(cell, 4), Hc(cell, 5));
+  const mn = min(min(rc.x, rc.y), rc.z);
+  const mx = max(max(rc.x, rc.y), rc.z);
+  const gc = rc.sub(mn).div(mx.sub(mn).add(0.05)).mul(float(R.goodsSat)).add(float(1).sub(R.goodsSat).mul(0.6)).mul(Hc(cell, 9).mul(0.4).add(0.6));
   const zone = step(0.0, v).mul(step(v, 2.1)).mul(step(0.12, a)).mul(step(a, span.sub(0.12)));
   return { mask: zone, plank: plank.mul(zone), goods: goods.mul(zone), gc };
  };
  const bs = shelves(hx, hy, w);
  const ss = shelves(hz.negate(), hy, D);
- const wallC = mix(vec3(0.78, 0.76, 0.72), vec3(H(4), H(5), H(6)).mul(0.5).add(0.5), 0.35);
+ const wallC = byType('wall').mul(H(4).mul(0.2).add(0.9));
  let alb = mix(wallC, wallC.mul(0.88), isSide);
  const tile = step(0.25, fract(floor(hx.div(0.6)).add(floor(hz.div(0.6))).mul(0.5)));
- const floorC = mix(vec3(0.32, 0.31, 0.3), vec3(0.45, 0.44, 0.42), tile);
+ const floorC = byType('floor').mul(mix(float(0.65), float(1), tile));
  alb = mix(alb, mix(floorC, vec3(0.92), isCeil), isFlat);
  const wallS = isBack.mul(bs.mask).add(isSide.mul(ss.mask));
  const goods = isBack.mul(bs.goods).add(isSide.mul(ss.goods));
  const plank = isBack.mul(bs.plank).add(isSide.mul(ss.plank));
- alb = mix(alb, wallC.mul(0.45), wallS.mul(0.55));
+ alb = mix(alb, wallC.mul(0.22), wallS.mul(0.75));
  alb = mix(alb, mix(bs.gc, ss.gc, isSide), goods);
- alb = mix(alb, vec3(0.8), plank.mul(0.8));
+ alb = mix(alb, byType('wall').mul(1.1), plank.mul(0.8));
  /* even ceiling light: a broad ambient plus strip fittings (rows along z every 1.6 m), a mild falloff with depth */
  const strip = isCeil.mul(step(abs(fract(hx.div(1.6)).sub(0.5)), 0.07)).mul(step(abs(fract(hz.div(1.8)).sub(0.5)), 0.32));
- const lit = float(R.ambient).add(float(R.lamp).mul(exp(hz.mul(0.09))));
+ const lit = float(R.ambient).add(float(R.lamp).mul(exp(hz.mul(0.16))).mul(hy.div(h.add(0.3)).clamp(0, 1).mul(0.6).add(0.4)));
  /* counter (front plane z = -zc, top plane y = 1) and display silhouettes (plane z = -0.35): found by their own plane hits, kept when nearer than the room hit */
  const zc = D.mul(0.45);
  const cOn = step(0.5, byType('counter')).mul(step(0.3, H(7)));
