@@ -65,7 +65,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   mrt({
    output,
    diffuseColor: vec4(diffuseColor.rgb, materialAlphaTest.greaterThan(0).select(1, 0)) /* a: thin foliage card (alpha-tested), lit from both sides by the probes */,
-   normal: vec4(packNormalToRGB(normalView), smoothstep(0.1, 0.35, roughness).oneMinus().mul(0.8).mul(materialReference('lqSSR', 'float'))) /* a: reflection weight, only low roughness (water, ice) reflects; kept in this attachment because 5 would exceed 32 bytes per sample */,
+   normal: vec4(packNormalToRGB(normalView), smoothstep(0.1, LQT.ssrHi, roughness).oneMinus().mul(0.8).mul(materialReference('lqSSR', 'float'))) /* a: reflection weight, only low roughness (water, ice) reflects; kept in this attachment because 5 would exceed 32 bytes per sample */,
    velocity
   })
  );
