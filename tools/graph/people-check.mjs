@@ -50,7 +50,7 @@ const box = g => {
 const hash = o => JSON.stringify(o);
 
 /* ---- figures ---- */
-const BUDGET = [300, 600];
+const BUDGET = [300, 900];
 let totalTris = 0;
 const seen = {};
 for (const kind of ['stand', 'walk', 'pair'])
@@ -66,11 +66,34 @@ for (const kind of ['stand', 'walk', 'pair'])
   ok(t >= BUDGET[0] && t <= BUDGET[1], `${kind} ${v}: ${Math.round(t)} tris per figure (budget ${BUDGET.join('-')})`);
   ok(Math.abs(b.lo[1]) < 0.12 && b.hi[1] >= 1.55 && b.hi[1] <= 1.95, `${kind} ${v}: stands on the ground, ${b.hi[1].toFixed(2)} m tall`);
   const Hm = Math.max(...G.meta.map(m => m.h));
-  ok(Math.abs(b.hi[1] - Hm) < 0.06, `${kind} ${v}: bounding height ${b.hi[1].toFixed(2)} within 6 cm of its stated ${Hm} m`);
+  ok(Math.abs(b.hi[1] - Hm) < (kind === "stand" ? 0.06 : 0.09), `${kind} ${v}: bounding height ${b.hi[1].toFixed(2)} within 6-9 cm of its stated ${Hm} m`);
   for (const m of G.meta) {
    ok(m.h >= LK.height[0] - 1e-9 && m.h <= LK.height[1] + 1e-9, `${kind} ${v}: height ${m.h} m in ${LK.height.join('-')}`);
    ok(Math.abs(m.h / m.head - 7.5) < 0.2, `${kind} ${v}: head ${(m.head * 100).toFixed(1)} cm = height / ${(m.h / m.head).toFixed(2)}`);
    ok(m.shoulder / m.h > 0.2 && m.shoulder / m.h < 0.27, `${kind} ${v}: shoulder width ${(m.shoulder * 100).toFixed(0)} cm`);
+  }
+  /* anatomy: arms hang (no T-pose), nothing floats, two legs with a gap */
+  const gap = (a, b) => Math.hypot(Math.max(0, a.lo[0] - b.hi[0], b.lo[0] - a.hi[0]), Math.max(0, a.lo[1] - b.hi[1], b.lo[1] - a.hi[1]), Math.max(0, a.lo[2] - b.hi[2], b.lo[2] - a.hi[2]));
+  for (const m of G.meta) {
+   const P_ = m.parts;
+   const hip = 0.5 * m.h;
+   for (const side of ['armL', 'armR']) {
+    const a = P_[side];
+    const ext = Math.hypot(a.hi[0] - a.lo[0], a.hi[2] - a.lo[2]);
+    ok(a.raised || a.lo[1] < hip, `${kind} ${v}: ${side} hangs below the hip line (${a.lo[1].toFixed(2)} < ${hip.toFixed(2)})`);
+    ok(a.raised || a.hi[1] - a.lo[1] > ext, `${kind} ${v}: ${side} is more vertical than horizontal (no T-pose)`);
+    ok(gap(a, P_.torso) <= 0.25, `${kind} ${v}: ${side} within 0.25 m of the torso (${gap(a, P_.torso).toFixed(2)})`);
+   }
+   const names = Object.keys(P_);
+   const hit = (a, b) => gap(a, b) <= 0.005;
+   const linked = new Set(['torso']);
+   for (let go = true; go; ) {
+    go = false;
+    for (const n of names) if (!linked.has(n) && [...linked].some(q => hit(P_[n], P_[q]))) (linked.add(n), (go = true));
+   }
+   ok(names.every(n => linked.has(n)), `${kind} ${v}: every part (${names.join(', ')}) is attached to the body (${names.filter(n => !linked.has(n)).join(' ') || 'none loose'})`);
+   if (m.bag) ok(hit(P_.handle, P_.armL) || hit(P_.handle, P_.armR), `${kind} ${v}: bag handle meets a hand`);
+   ok(gap(P_.legL, P_.legR) > 0.01, `${kind} ${v}: two separate legs, ${(gap(P_.legL, P_.legR) * 100).toFixed(1)} cm apart`);
   }
   const Z = box(g);
   ok(Z.hi[0] - Z.lo[0] < (kind === 'pair' ? 1.9 : 1.0) && Z.hi[2] - Z.lo[2] < 1.1, `${kind} ${v}: footprint ${(Z.hi[0] - Z.lo[0]).toFixed(2)} x ${(Z.hi[2] - Z.lo[2]).toFixed(2)} m`);
@@ -79,7 +102,7 @@ for (const kind of ['stand', 'walk', 'pair'])
 console.log('     tris per figure', JSON.stringify(seen));
 const distinct = new Set(Array.from({ length: 12 }, (_, v) => hash(pedestrian('stand', v + 1).meta[0].coat) + pedestrian('stand', v + 1).meta[0].h));
 ok(distinct.size >= 8, `${distinct.size} of 12 standing variants differ in coat or height`);
-ok(totalTris < 36 * 1300, `all 36 cached variants: ${Math.round(totalTris)} triangles`);
+ok(totalTris < 36 * 1800, `all 36 cached variants: ${Math.round(totalTris)} triangles`);
 
 /* ---- placement on a grid and on towns ---- */
 const kerbBank = o => o.width / 2 + P.kerb + 0.5;

@@ -2,8 +2,8 @@
  * pedestrian.js - sparse low-poly pedestrians in winter clothes for the street layer and the old town (placement: lib/streetPeople.js, numbers: lib/townLife.json "people").
  * pedestrian(kind, variant) -> { g: { plain: BufferGeometry }, r, lt: null, lk, meta: [{ h, head, shoulder, tris.. }] }, local frame as every street prop: y = 0 on the ground, front = +z.
  *  kind 'stand' (arms down, weight on one leg), 'walk' (mid-stride, arms swinging) or 'pair' (two figures facing each other along local x, one gesturing).
- *  Each figure ~400-600 triangles: tapered legs and boots, an A-line coat lofted from elliptical rings, sleeves, gloved hands, a head (height = body height / 7.5) with a beanie or hair,
- *  an optional scarf and an optional shoulder bag. Heights, colours, hats and bags come from the variant's own seeded stream, so the same variant is always the same person.
+ *  Each figure ~600-800 triangles: two tapered legs with knees and boots, a rounded 8-sided winter coat (collar, flared hem, sloped shoulders), arms hanging at the sides with gloved hands, a rounded head (height = body height / 7.5) on a neck with a beanie or hair,
+ *  an optional scarf and an optional hand-carried bag. Proportions are data (townLife.json people.look.build). Heights, colours, hats and bags come from the variant's own seeded stream, so the same variant is always the same person.
  * Vertex colours only (the 'plain' material key); sRGB values are linearised like every street prop. All code here is our own (no external source).
  */
 import * as THREE from 'three/webgpu';
@@ -34,6 +34,8 @@ function add(list, g, m, c) {
  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
  g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
  list.push(g);
+ g.computeBoundingBox();
+ return g.boundingBox.clone();
 }
 const T = (x, y, z) => new THREE.Matrix4().makeTranslation(x, y, z);
 const RX = a => new THREE.Matrix4().makeRotationX(a);
@@ -94,89 +96,114 @@ export function personLook(r, kind) {
  return L;
 }
 
-/* one figure into the list, at x offset ox, facing yaw `yaw`; pose 'stand' | 'walk' | 'talk' (one arm raised toward the partner) */
+/* one figure into the list, at x offset ox, facing yaw `yaw`; pose 'stand' | 'walk' | 'talk' (one arm raised toward the partner).
+ * Returns the part boxes (world frame) so the checks can prove nothing floats: torso, armL/armR (with hand), legL/legR (with boot), head, and accessories (collar, scarf, hat, hair, bag + handle, nose). */
 function figure(list, L, pose, ox = 0, yaw = 0, phase = 1) {
  const h = L.h;
- const k = h / 1.75;
  const hd = h / LK.headRatio;
- const W = mm(T(ox, 0, 0), RY(yaw));
+ const B = LK.build;
+ const parts = {};
+ const put = (name, g, m, c) => {
+  const bb = add(list, g, m, c);
+  if (parts[name]) parts[name].union(bb);
+  else parts[name] = bb;
+ };
  const sh = LK.shoulder * h * L.slim;
- const hipY = 0.5 * h;
- const hipX = 0.055 * h;
- const sw = pose === 'walk' ? 0.42 * phase : 0;
- /* legs: pivot at the hip, the walking pair swings opposite; boots ride the shin */
+ const hipY = B.hipY * h;
+ const hipX = B.hipX * h;
+ const sw = pose === 'walk' ? B.stride * phase : 0;
+ /* leg angles first: lower the figure so the lowest ankle is at ankleY */
+ const leg = {};
+ let low = 1e9;
  for (const s of [1, -1]) {
-  const a = pose === 'walk' ? sw * s : pose === 'stand' ? (s === L.sway ? 0.04 : -0.03) : 0;
-  const lift = pose === 'walk' && s * phase < 0 ? 0.12 : 0;
-  const M = mm(W, T(s * hipX, hipY, 0), RX(a));
-  add(list, limb(0.056 * h * L.slim, 0.032 * h, hipY - 0.05 * h), M, L.trousers);
-  add(list, new THREE.BoxGeometry(0.075 * h, 0.05 * h, 0.15 * h).translate(0, -0.025 * h, 0.04 * h), mm(M, T(0, -(hipY - 0.05 * h) - lift * 0.2, 0)), L.boots);
+  const a = pose === 'walk' ? sw * s : pose === 'stand' ? (s === L.sway ? 0.05 : -0.03) : 0;
+  const kb = pose === 'walk' ? (a > 0 ? 0.55 * a + 0.05 : 0.06) : s === L.sway ? 0.02 : 0.09;
+  const Mh = mm(T(s * hipX, hipY, 0), RX(a));
+  const Mk = mm(Mh, T(0, -B.thigh * h, 0), RX(kb));
+  const ank = new THREE.Vector3(0, -B.shin * h, 0).applyMatrix4(Mk);
+  leg[s] = { Mh, Mk, ank };
+  low = Math.min(low, ank.y);
  }
- /* coat: A-line from the shoulders to a hem flaring out, leaning a little */
+ const W = mm(T(ox, -(low - B.ankleY * h), 0), RY(yaw));
+ const Wi = W.clone().invert();
+ /* legs: thigh, shin, a boot shaft that widens to the foot, and a foot kept flat on the ground */
+ for (const s of [1, -1]) {
+  const { Mh, Mk, ank } = leg[s];
+  const nm = s > 0 ? 'legL' : 'legR';
+  put(nm, limb(B.thighR[0] * h * L.slim, B.thighR[1] * h, B.thigh * h), mm(W, Mh), L.trousers);
+  put(nm, limb(B.shinR[0] * h, B.shinR[1] * h, B.shin * h), mm(W, Mk), L.trousers);
+  put(nm, limb(B.bootR[0] * h, B.bootR[1] * h, B.bootLen * h), mm(W, Mk, T(0, -(B.shin - B.bootLen) * h, 0)), L.boots);
+  put(nm, new THREE.BoxGeometry(B.foot[0] * h, B.foot[1] * h, B.foot[2] * h).translate(0, -B.foot[1] * h * 0.5 + 0.004 * h, B.foot[2] * h * 0.28), mm(W, T(ank.x, ank.y, ank.z)), L.boots);
+ }
+ /* coat: rounded 8-sided loft, chest wider than waist, hem flaring to mid-thigh, shoulders sloping to the neck */
  const hem = L.coatLen * h;
  const cz = L.lean;
- add(
-  list,
-  loft([
-   [hem, 0.138 * h * L.slim, 0.09 * h, cz],
-   [0.62 * h, 0.108 * h * L.slim, 0.07 * h, cz],
-   [0.74 * h, 0.118 * h * L.slim, 0.078 * h, cz],
-   [0.815 * h, 0.125 * h * L.slim, 0.066 * h, cz * 0.5],
-   [0.84 * h, 0.06 * h, 0.05 * h, cz * 0.4]
-  ]),
-  W,
-  L.coat
- );
- /* arms: upper arm from the shoulder, forearm bent slightly forward; hands in gloves */
+ const rings = B.coatRings.map(([y, rx, rz], i) => [i === 0 ? hem : y * h, i === 5 ? rx * h : i === 4 ? sh * 0.5 - B.shoulderInset * h : rx * h * L.slim, rz * h, cz * (i >= 4 ? 0.5 : 1)]);
+ put('torso', loft(rings, B.sides), W, L.coat);
+ /* collar: a short upturned ring round the neck (the scarf, when there is one, sits over it) */
+ put('collar', limb(0.058 * h, 0.052 * h, 0.04 * h, B.sides).translate(0, 0.04 * h, 0), mm(W, T(0, 0.845 * h, cz * 0.45)), tint(L.coat, 0.2, 0.3));
+ /* arms: sloped from the shoulder, hanging along the body (slightly out), elbow a little forward, swinging against the legs; gloved hands */
+ let hand = null;
  for (const s of [1, -1]) {
-  const ax = s * (sh * 0.5 + 0.012 * h);
-  const swing = pose === 'walk' ? -sw * s * 0.9 : 0;
+  const ax = s * (sh * 0.5 - B.shoulderInset * h * 0.5);
+  const swing = pose === 'walk' ? -sw * s * B.armSwing : 0;
   const talk = pose === 'talk' && s === L.sway;
-  const up = talk ? -1.0 : swing;
-  const bend = talk ? -1.2 : pose === 'walk' ? -0.25 - Math.abs(swing) * 0.4 : -0.12;
-  const M = mm(W, T(ax, 0.805 * h, 0), RZ(s * -0.07), RX(up));
-  const Lu = 0.19 * h;
-  const Lf = 0.17 * h;
-  add(list, limb(0.036 * h, 0.03 * h, Lu), M, L.coat);
+  const up = talk ? -B.talk[0] : swing;
+  const bend = talk ? -B.talk[1] : pose === 'walk' ? -B.walkBend - Math.abs(swing) * 0.4 : -B.standBend;
+  const M = mm(W, T(ax, B.shoulderY * h, cz * 0.4), RZ(s * B.splay), RX(up));
+  const Lu = B.upperArm * h;
+  const Lf = B.foreArm * h;
+  const nm = s > 0 ? 'armL' : 'armR';
+  put(nm, limb(B.armR[0] * h, B.armR[1] * h, Lu), M, L.coat);
   const M2 = mm(M, T(0, -Lu, 0), RX(bend));
-  add(list, limb(0.03 * h, 0.024 * h, Lf), M2, L.coat);
-  add(list, new THREE.OctahedronGeometry(0.03 * h), mm(M2, T(0, -Lf - 0.015 * h, 0), S(1, 1.2, 0.8)), L.gloves);
+  put(nm, limb(B.armR[2] * h, B.armR[3] * h, Lf), M2, L.coat);
+  const hp = new THREE.Vector3(0, -Lf - B.hand * 0.4 * h, 0).applyMatrix4(M2).applyMatrix4(Wi);
+  put(nm, new THREE.OctahedronGeometry(B.hand * h), mm(M2, T(0, -Lf - B.hand * 0.4 * h, 0), S(1, 1.25, 0.8)), L.gloves);
+  parts[nm].raised = talk;
+  if (L.bag && s === L.sway && !talk) hand = hp;
  }
- /* neck, head, and hair or beanie */
- const headY = h - hd * 0.5;
- add(list, limb(0.032 * h, 0.034 * h, 0.05 * h), mm(W, T(0, 0.865 * h, cz * 0.3)), L.skin);
- add(list, new THREE.SphereGeometry(0.5, 8, 5), mm(W, T(0, headY - hd * 0.05, cz * 0.3 + 0.01 * h), S(hd * 0.74, hd * 0.9, hd * 0.86)), L.skin);
+ /* neck, head, nose, and hair or beanie */
+ const cy = h - hd * 0.55;
+ const hz = cz * 0.4 + 0.008 * h;
+ put('neck', limb(B.neck[0] * h, B.neck[1] * h, B.neck[2] * h).translate(0, B.neck[2] * h * 0.3, 0), mm(W, T(0, 0.872 * h, cz * 0.4)), L.skin);
+ put('head', new THREE.SphereGeometry(0.5, 10, 7), mm(W, T(0, cy, hz), S(hd * B.headW, hd * 0.92, hd * B.headD)), L.skin);
+ put('nose', new THREE.BoxGeometry(0.016 * h, 0.022 * h, 0.02 * h), mm(W, T(0, cy - hd * 0.04, hz + hd * B.headD * 0.5)), tint(L.skin, 0.2, 0.15));
  if (L.hat) {
-  add(list, new THREE.SphereGeometry(0.5, 8, 3, 0, 6.2832, 0, 1.5708), mm(W, T(0, headY + hd * 0.1, cz * 0.3 + 0.004 * h), S(hd * 0.84, hd * 0.62, hd * 0.96)), L.hat);
-  add(list, new THREE.CylinderGeometry(0.5, 0.5, 1, 8, 1, true), mm(W, T(0, headY + hd * 0.1, cz * 0.3 + 0.004 * h), S(hd * 0.85, hd * 0.2, hd * 0.97)), tint(L.hat, 0.3, 0.2));
-  if (L.bobble) add(list, new THREE.OctahedronGeometry(hd * 0.1), mm(W, T(0, h - hd * 0.02, cz * 0.3)), tint(L.hat, 0.9, 0.5));
- } else add(list, new THREE.SphereGeometry(0.5, 8, 3, 0, 6.2832, 0, 1.5708), mm(W, T(0, headY + hd * 0.02, cz * 0.3 - 0.006 * h), S(hd * 0.8, hd * 0.55, hd * 0.98)), L.hair);
- /* scarf: a loop round the neck and a tail down the front */
+  put('hat', new THREE.SphereGeometry(0.5, 10, 4, 0, 6.2832, 0, 1.5708), mm(W, T(0, cy + hd * 0.02, hz - 0.004 * h), S(hd * 0.9, hd * 0.98, hd * 1.02)), L.hat);
+  put('hat', new THREE.CylinderGeometry(0.5, 0.5, 1, 10, 1, true), mm(W, T(0, cy + hd * 0.0, hz - 0.004 * h), S(hd * 0.91, hd * 0.2, hd * 1.03)), tint(L.hat, 0.3, 0.2));
+  if (L.bobble) put('hat', new THREE.OctahedronGeometry(hd * 0.1), mm(W, T(0, cy + hd * 0.5, hz - 0.004 * h)), tint(L.hat, 0.9, 0.5));
+ } else {
+  put('hair', new THREE.SphereGeometry(0.5, 10, 4, 0, 6.2832, 0, 1.5708), mm(W, T(0, cy + hd * 0.03, hz - 0.008 * h), S(hd * 0.84, hd * 0.92, hd * 1.0)), L.hair);
+  put('hair', new THREE.SphereGeometry(0.5, 8, 4), mm(W, T(0, cy - hd * 0.08, hz - hd * 0.3), S(hd * 0.74, hd * 0.6, hd * 0.5)), L.hair);
+ }
+ /* scarf: a thick loop round the neck and a tail down the chest */
  if (L.scarf) {
-  add(list, new THREE.TorusGeometry(0.058 * h, 0.022 * h, 4, 8).rotateX(Math.PI / 2), mm(W, T(0, 0.845 * h, cz * 0.4)), L.scarf);
-  add(list, new THREE.BoxGeometry(0.05 * h, 0.17 * h, 0.018 * h), mm(W, T(0.02 * h, 0.76 * h, cz + 0.075 * h), RX(-0.06)), L.scarf);
+  put('scarf', new THREE.TorusGeometry(B.scarfR[0] * h, B.scarfR[1] * h, 5, 10).rotateX(Math.PI / 2), mm(W, T(0, 0.85 * h, cz * 0.45)), L.scarf);
+  put('scarf', new THREE.BoxGeometry(0.05 * h, 0.17 * h, 0.018 * h), mm(W, T(0.025 * h, 0.77 * h, cz + 0.082 * h), RX(-0.05)), L.scarf);
  }
- /* shoulder bag on the hip, strap across the chest */
- if (L.bag) {
-  const s = L.sway;
-  add(list, new THREE.BoxGeometry(0.075 * h, 0.13 * h, 0.2 * h), mm(W, T(s * (sh * 0.5 + 0.075 * h), 0.5 * h, 0)), L.bag);
-  add(list, new THREE.BoxGeometry(0.014 * h, 0.014 * h, 0.2 * h).translate(0, 0, 0), mm(W, T(s * sh * 0.5, 0.78 * h, 0), RZ(s * 0.9)), tint(L.bag, 0.3, 0.3));
+ /* bag: carried by the hand on the sway side, hanging from a short handle against the hip */
+ if (L.bag && hand) {
+  const [bw, bh, bd] = B.bag;
+  put('handle', new THREE.BoxGeometry(0.012 * h, 0.07 * h, 0.012 * h), mm(W, T(hand.x, hand.y - 0.03 * h, hand.z)), tint(L.bag, 0.3, 0.3));
+  put('bag', new THREE.BoxGeometry(bw * h, bh * h, bd * h), mm(W, T(hand.x, hand.y - 0.055 * h - bh * h * 0.5, hand.z)), L.bag);
  }
+ return { pose, parts: Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, { lo: v.min.toArray(), hi: v.max.toArray(), raised: !!v.raised }])) };
 }
 
 function build(kind, variant) {
  const r = mul(variant * 7919 + { stand: 11, walk: 29, pair: 47 }[kind]);
  const list = [];
  const meta = [];
+ const figs = [];
  const A = personLook(r, kind);
  if (kind === 'pair') {
   const B = personLook(r, kind);
-  figure(list, A, 'talk', -0.45, Math.PI / 2 + 0.12, 1);
-  figure(list, B, 'stand', 0.45, -Math.PI / 2 - 0.1, 1);
+  figs.push(figure(list, A, 'talk', -0.45, Math.PI / 2 + 0.12, 1));
+  figs.push(figure(list, B, 'stand', 0.45, -Math.PI / 2 - 0.1, 1));
   meta.push(A, B);
  } else {
   const stand = kind === 'stand';
-  figure(list, A, stand ? 'stand' : 'walk', 0, 0, r() < 0.5 ? 1 : -1);
+  figs.push(figure(list, A, stand ? 'stand' : 'walk', 0, 0, r() < 0.5 ? 1 : -1));
   meta.push(A);
  }
  const g = mergeGeometries(list);
@@ -186,7 +213,7 @@ function build(kind, variant) {
   r: kind === 'pair' ? 1 : 0.6,
   lt: null,
   lk: 'warm',
-  meta: meta.map(m => ({ h: m.h, head: m.h / LK.headRatio, shoulder: LK.shoulder * m.h * m.slim, coat: m.coat, hat: !!m.hat, scarf: !!m.scarf, bag: !!m.bag }))
+  meta: meta.map((m, i) => ({ pose: figs[i].pose, parts: figs[i].parts, h: m.h, head: m.h / LK.headRatio, shoulder: LK.shoulder * m.h * m.slim, coat: m.coat, hat: !!m.hat, scarf: !!m.scarf, bag: !!figs[i].parts.bag }))
  };
 }
 export const pedestrian = (kind, variant) => build(kind, variant);
