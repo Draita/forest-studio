@@ -16,7 +16,7 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, Loop, If, Break, bool, select, float, vec2, vec3, vec4, ivec2, uvec2, uniform, instanceIndex, texture, textureStore, hash,
-  getViewPosition, getScreenPosition, screenUV, normalize, dot, max, min, abs, floor, clamp, exp, pow, mix, length, smoothstep
+  getViewPosition, getScreenPosition, screenUV, normalize, dot, max, min, abs, floor, clamp, exp, pow, mix, length, smoothstep, any
 } from 'three/tsl';
 
 const CELL = 16; /* px between screen probes, as Lumen: 8 cost 4x the rays and filter work for the same low-frequency light */
@@ -54,8 +54,10 @@ const wgt = (cs, h) => max(cs, 0).mul(clamp(lum(h), 0, 4).add(0.3));
 
 export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, velocityNode, cache = null, bvhTrace = null, thinNode = null, cap = 1 }) {
   /* perf-live: cap scales the grid capacity with the pipeline's resolution scale (the moving Live pipeline draws at half size: 2560x1440 x 0.5 is its limit, as 2560x1440 is the full one's); 59 -> 15 MB of radiance textures there */
-  const CW = Math.ceil(CW0 * cap);
-  const CH = Math.ceil(CH0 * cap);
+  /* never below the drawing buffer at build: past the cap the grid stopped at CW x CH and the rest of the frame read the edge probes */
+  const bs = renderer.getDrawingBufferSize(new THREE.Vector2());
+  const CW = Math.max(Math.ceil(CW0 * cap), Math.ceil(bs.x / CELL));
+  const CH = Math.max(Math.ceil(CH0 * cap), Math.ceil(bs.y / CELL));
   const ambient = uniform(new THREE.Color(0.3, 0.38, 0.5));
   const maxT = uniform(24);
   const frame = uniform(0, 'uint');
@@ -186,6 +188,7 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
         });
         /* luminance clamp (keeps the hue): never above MAXL, and with history at most ~2x it, so new light still builds up over a few frames but a single-ray outlier can't pop */
         const lum = c => dot(c, vec3(0.2126, 0.7152, 0.0722));
+        L.assign(select(any(L.notEqual(L)), vec3(0), min(L, vec3(MAXL * 4)))); /* a NaN ray (or an Inf, whose luminance cap below gives Inf x 0) never reaches the history */
         const cap = select(hv, min(lum(hr).mul(2).add(0.15), float(MAXL)), float(MAXL));
         L.mulAssign(min(cap.div(max(lum(L), 1e-4)), 1));
       });

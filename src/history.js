@@ -22,15 +22,18 @@ import {
  renderShots,
  select,
  sel,
- setTool
+ setTool,
+ swaySync
 } from './main.js';
+import { worldChanged } from './macro/world.js';
+import { flushNow } from './graph/ui/wire.js';
 import { applyArt } from './film.js';
 import { fogVis2m, AIR, applyFog, buildSnow, applyClouds } from './fog.js';
 import { pcam, ctlC, objs } from './view.js';
 import { S, clampS } from './state.js';
 import { createGraph } from './graph/core/graph.js';
 import { sched } from './graph/core/scheduler.js';
-import { st, store, replace as replaceGraph, useHistory, isEdited, clearEdited } from './graph/ui/store.svelte.js';
+import { st, store, replace as replaceGraph, useHistory, isEdited, settle } from './graph/ui/store.svelte.js';
 
 // ---------- undo / redo: JSON snapshots, restored by diff so only changed objects rebuild ----------
 // The world graph is part of the snapshot (S.graph = its JSON once it was edited), so sculpt, panel and Node Graph edits share this one history:
@@ -58,6 +61,12 @@ addEventListener('pointermove', e => (hovS = e.target.closest?.('.surf')), true)
 // Applied as a new history step; pp[p] walks each pane's cursor back so repeated presses keep going instead of toggling
 const part = (st, p) => JSON.stringify(p === 'c' ? [st.s.cam, st.cam] : [{ ...st.s, cam: 0 }, st.o]);
 // a brush / sculpt / lake stroke still held (Ctrl+Z, the Undo button, pointer released outside the window): finish it as its own step first, so undo takes back exactly that stroke; true if it changed nothing (the press only ends it)
+/* a graph edit not committed yet (wire.js's 180 ms flush, the store's 350 ms commit): committed first, so undo takes back that edit, not the one before it */
+const settleGraph = () => {
+ flushNow();
+ settle();
+ commit();
+};
 const midStroke = () => {
  if (!tool?.on) return false;
  const h0 = hi;
@@ -66,6 +75,7 @@ const midStroke = () => {
 };
 export function undoPane(p) {
  if (midStroke()) return;
+ settleGraph();
  const H = [],
   P = i => (H[i] ??= JSON.parse(hist[i])); /* parsed as the walk reaches them, not all 100 steps */
  let j = Math.min(pp[p] ?? hi, hi);
@@ -125,15 +135,15 @@ export function commit() {
  autosave();
  sched.request('slow', () => world.warm(), 'warm');
 }
-// a loaded scene starts a new history
+/* a loaded scene starts a new history. The store's edited flag stays as the load left it (wire.js synced() set the scene's graph): cleared, hist[0] held graph '' and an undo back to it swapped in a blank graph for the scene's saved one */
 export function resetHist() {
- clearEdited();
  hist = [];
  tn = [];
  hi = -1;
 }
 export function undo(dir) {
  if (midStroke()) return false;
+ settleGraph();
  pp = {};
  const j = hi + (dir || -1);
  if (j < 0 || j >= hist.length) return false;
@@ -188,6 +198,8 @@ function restore(st) {
   render: applyRender,
   art: applyArt,
   snowfall: buildSnow,
+  world: () => worldChanged(),
+  wind: swaySync,
   cam: () => {
    applyCam();
    layout();

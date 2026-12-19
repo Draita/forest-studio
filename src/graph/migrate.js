@@ -17,6 +17,7 @@
 import { GRAPH_VERSION } from './core/graph.js';
 import { groupOf, groupParts, LAYER_EXPOSED } from './lib/treeGroups.js';
 import { sketchTreeGraph } from './lib/sketchTree.js';
+import { houseParts, kindOf } from './lib/houseGroups.js';
 import { labelOf } from './labels.js';
 
 /* today's defaults (state.js DEF(), features/*.js defaults, main.js KIND.trees.p) */
@@ -190,6 +191,29 @@ export function buildWorld(oldS = {}, opts = {}) {
   tnode(id, { ...tp, ...p }, 780, 260 + 200 * n, { x: pos?.[0] ?? 0, z: pos?.[2] ?? 0, rot: ((rot || 0) * 180) / Math.PI, data });
   layerGroup(id, trees[n - 1][5] || p.name || id, p, 260 + 400 * n);
  }
+
+ /* house layers: houseN = the N-th 'building' entry of opts.objs, a building.layer node; its house group's nodes sit beside it as houseN.<node> (group houseN), houseN.out.spec -> houseN.house (lib/houseGroups.js) */
+ const HPART = { shape: 'Shape', walls: 'Walls', roof: 'Roof' };
+ const houses = (opts.objs || []).filter(o => o[0] === 'building');
+ houses.forEach(([, p, pos, rot, , name], k) => {
+  const id = 'house' + (k + 1),
+   y0 = 260 + 400 * (n + k + 1),
+   label = name || p.name || id;
+  const data = { ref: '', params: JSON.parse(JSON.stringify({ ...(p.gp && { gp: p.gp }), ...(p.parts && { parts: p.parts }), ...(p.fp && { fp: p.fp }) })) };
+  node(id, 'building.layer', { ...pickKeys(p, ['style', 'seed', 'shape', 'floors', 'roof', 'snow', 'party']), x: pos?.[0] ?? 0, z: pos?.[2] ?? 0, rot: ((rot || 0) * 180) / Math.PI, data }, 780, y0);
+  const gr = houseParts(p);
+  groups[id] = { id, name: label, exposed: [], house: kindOf(p) };
+  /* part groups shape / walls / roof inside houseN (ref = the style the part comes from; a part card's dropdown swaps it, lib/houseGroups.js swapPart) */
+  for (const m of gr.nodes) {
+   const gid = m.slot ? id + '.' + m.slot : id;
+   if (m.slot && !groups[gid]) groups[gid] = { id: gid, name: HPART[m.slot], parent: id, ref: gr.refs[m.slot], slot: m.slot, exposed: [] };
+   node(id + '.' + m.id, m.type, m.params, m.pos[0] + 1560, m.pos[1] + y0, gid);
+  }
+  for (const l of gr.links) link(id + '.' + l.from[0], l.from[1], id + '.' + l.to[0], l.to[1]);
+  link(id + '.out', 'spec', id, 'house');
+  for (const [k2, l2] of [['style', 'Style'], ['seed', 'Variation'], ['floors', 'Floors'], ['roof', 'Roof'], ['snow', 'Snow cover']]) exposed.push({ node: id, param: k2, label: label + ': ' + l2 });
+  for (const e of gr.exposed) exposed.push({ node: id + '.' + e.node, param: e.param, label: label + ': ' + e.label });
+ });
 
  const G = fine ? { floor: 'ground.floor', tracks: 'ground.trackPlan', wells: 'ground.wellPlan', frost: 'ground.frost', windPlaster: 'atmosphere.windPlaster' } : {};
  const gt = (k, t) => G[k] || t;

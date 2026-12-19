@@ -457,7 +457,7 @@ const windK = sn => {
 function windCol(g, kind, k, ST, R = 0) {
  const c = g?.attributes.color,
   kk = k + '|' + R;
- if (!c || g.userData.wk === kk) return;
+ if (!c || g.userData.wk === kk) return false;
  const c0 = (g.userData.c0 ??= c.array.slice()),
   P = g.attributes.position,
   N = g.attributes.normal,
@@ -493,6 +493,7 @@ function windCol(g, kind, k, ST, R = 0) {
  c.needsUpdate = true;
  g.userData.wk = kk;
  lodC.delete(g);
+ return true; /* rebaked: windSync redraws only then */
 }
 export const windG = (G, bc, sn) => {
  const [kb, kr, ri] = windK(sn),
@@ -510,19 +511,25 @@ export const windG = (G, bc, sn) => {
  });
 };
 function windSync() {
+ let hit = false; /* a fog commit changes K.w without moving the plaster: no GI rebuild then */
  objs.traverse(m => {
   const L = m.userData.lod,
    w = L?.geo.userData.ws;
   if (!w) return;
-  windCol(L.geo, w[0], windK(w[2])[w[0]], w[1], w[0] ? windK(w[2])[2] : 0);
+  hit = windCol(L.geo, w[0], windK(w[2])[w[0]], w[1], w[0] ? windK(w[2])[2] : 0) || hit;
   L.G = [L.geo];
  });
+ if (!hit) return;
  CX.lodKeyReset();
  CX.lodPReset();
  dirty('scene');
 }
 // water: the lake basin or a painted lake's cells
-export const wet = (x, z) => (S.terrain.lake && Ht(x, z) < -0.65) || LK?.wv?.[Math.round((z + 450) / 3) * N1 + Math.round((x + 450) / 3)] >= 0;
+export const wet = (x, z) => {
+ if (S.terrain.lake && Ht(x, z) < -0.65) return true;
+ const i = Math.round((x + 450) / 3), j = Math.round((z + 450) / 3);
+ return i >= 0 && i < N1 && j >= 0 && j < N1 && LK?.wv?.[j * N1 + i] >= 0; /* off the grid is dry: the row index would wrap to the other edge */
+};
 // spatial hash over [x, z, ...] rows: q(x, z, f) visits rows in the 3×3 cells around (x, z)
 import { hashQ } from './graph/lib/trackPlace.js';
 export { hashQ };

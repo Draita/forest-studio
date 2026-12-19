@@ -7,11 +7,12 @@
  * are wider and taller (shop: 1, never dropped or shuttered); facadeProps.js draws the fascia, bracket sign and window glow from it.
  * Re-running replaces these module types; others (dormer, chimney, modern ribbons, balconies) are kept.
  */
-import { defineNode, num, bool } from '../../core/define.js';
+import { defineNode, num, bool, enumOf } from '../../core/define.js';
 import { T } from '../../core/types.js';
 import { run as gRun } from '../../lib/grammar.js';
 import { edgeDir } from '../../lib/poly.js';
 import { normSpec, floorRing, floorYs, mul, styleOf, clamp } from './common.js';
+import { STYLE_IDS } from './styles/index.js';
 
 const OWN = new Set(['window', 'door', 'shutter', 'post', 'brace', 'sign']);
 export const isFacadeModule = m => OWN.has(m.type) && !(m.type === 'window' && m.var === 'ribbon');
@@ -19,7 +20,7 @@ export const isFacadeModule = m => OWN.has(m.type) && !(m.type === 'window' && m
 export function facadeStage(spec, o) {
  const s = normSpec(spec);
  if (!s) return spec;
- const S = styleOf(s.style);
+ const S = styleOf(o.style && o.style !== 'keep' ? o.style : s.style) /* 'keep' = the spec's style; another style = a swapped part (lib/houseGroups.js) */;
  const rng = mul((s.seed ^ 0xfac) | 0);
  const ys = floorYs(s);
  const F = S.facade || {};
@@ -98,6 +99,7 @@ export default defineNode({
  cost: 'fast',
  inputs: {
   spec: T.BuildingSpec,
+  style: enumOf(['keep', ...STYLE_IDS], 'keep'),
   density: num(1, { min: 0, max: 1.2 }),
   door: bool(true),
   shutters: num(-1, { min: -1, max: 1 }),

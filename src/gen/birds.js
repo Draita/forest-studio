@@ -195,7 +195,7 @@ function crowMat(p) {
  const c = new THREE.Color(p.tint), k = 3.4 * Math.max(.2, (c.r + c.g + c.b) / 3 / .0109);
  return new THREE.MeshPhysicalMaterial({ map: CROW.map, color: new THREE.Color(k * .9, k * .95, k * 1.12), roughness: .5, specularIntensity: .55, normalMap: crowNm(), normalScale: new THREE.Vector2(.9, .9), side: THREE.DoubleSide });
 }
-const _CW = new THREE.Vector3(), _Z0 = new THREE.Matrix4().makeScale(0, 0, 0);
+const _CW = new THREE.Vector3();
 /** The baked crow: per time slot, instances are bucketed by (LOD, pose) into InstancedMeshes sharing one geometry per (LOD, pose). LOD from the viewing distance (tree-LOD thresholds, scaled to a crow); each slot copy takes the pose of its own sub-time;
  * a bird far or slow enough on screen uses fewer distinct sub-times (K per bird from the pixel motion), which only quantises its smear. ctx.view() = { pos (world), focal }. o.userData.bv() re-buckets when the camera moves. */
 function crowBuild(o, p, a) {
@@ -207,12 +207,11 @@ function crowBuild(o, p, a) {
   g.userData.ed = i === mid || dither;
   g.visible = g.userData.ed;
   o.add(g);
-  return { i, m, g, im: [], c: new Int16Array(3 * NP), b: new Int16Array(n).fill(-1) }; /* b: each bird's bucket in this slot; a bird keeps instance index j in every bucket (zero scale where it isn't), so previousInstanceMatrix is its own */
+  return { i, m, g, im: [], c: new Int16Array(3 * NP) };
  });
  o.userData.mats = sets.map(S => S.m);
  const mesh = (S, k) => (S.im[k] ??= (() => {
   const im = new THREE.InstancedMesh(CROW.lod[k / NP | 0][k % NP], S.m, n);
-  for (let j = 0; j < n; j++) im.setMatrixAt(j, _Z0);
   im.castShadow = S.i === mid;
   im.frustumCulled = false;
   S.g.add(im);
@@ -237,13 +236,10 @@ function crowBuild(o, p, a) {
     const r = flying && kb < K ? Math.min(K - 1, Math.round((Math.floor(S.i * kb / K) + .5) * K / kb - .5)) : S.i;
     const q = !flying ? 17 + (X[j].pv | 0) : F[r].gl[j] > .5 ? 16 : Math.round(F[r].phase[j] * 16) % 16, k = l * NP + q;
     _BM.compose(flying ? _CW.fromArray(F[r].pos, j * 3) : _CW.fromArray(X[j].pos), flying ? _Bq.fromArray(F[r].quat, j * 4) : _Bq.fromArray(X[j].quat), _s.setScalar(sc));
-    if (S.b[j] !== k && S.b[j] >= 0) S.im[S.b[j]].setMatrixAt(j, _Z0);
-    S.b[j] = k;
-    mesh(S, k).setMatrixAt(j, _BM);
-    S.c[k]++;
+    mesh(S, k).setMatrixAt(S.c[k]++, _BM);
    }
   }
-  for (const S of sets) S.im.forEach((im, k) => { im.visible = S.c[k] > 0; im.instanceMatrix.needsUpdate = true; });
+  for (const S of sets) S.im.forEach((im, k) => { im.count = S.c[k]; im.visible = S.c[k] > 0; im.instanceMatrix.needsUpdate = true; });
  }
  refresh();
  o.userData.birds = X;

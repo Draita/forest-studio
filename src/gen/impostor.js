@@ -125,7 +125,9 @@ export function impostor(parts) {
    return k;
   };
   spent += performance.now() - t0;
-  I?.free();
+  /* ponytail: other layers may still draw the old bake until their next sync picks up the new one; freed after 2 s, a timer, not a real use count */
+  const old = I;
+  old && setTimeout(old.free, 2000);
   return (I = { cv, geo, mat, bill, ym: y0 + h / 2, r, h, tex: [rts[0].texture, rts[1].texture], dim: [cw * IMPN, ch], free: () => (rts.forEach(t => t.dispose()), mat.dispose(), geo.dispose()) });
  };
  CACHE.set(key, { get });

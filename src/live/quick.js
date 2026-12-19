@@ -76,8 +76,10 @@ export function quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass, layo
   try {
    S.cam.shutter = 0; /* camFx motion blur would read the jitter as motion */
    overlay.visible = false; /* the lin output mixes the overlay in */
-   const cw = canvas.clientWidth * devicePixelRatio * res0; /* the canvas as Live draws it at rest (the buffer itself may sit at the half-size move scale) */
-   const ch = canvas.clientHeight * devicePixelRatio * res0;
+   layout(); /* sets the ratio Live draws at rest (dpr, res, LOW): the buffer itself may sit at the half-size move scale */
+   const rest = renderer.getDrawingBufferSize(new THREE.Vector2());
+   const cw = rest.x;
+   const ch = rest.y;
    const s = w ? w / cw : h ? h / ch : preset === 'final' ? Math.min(P.s, 2560 / cw, 1440 / ch) : P.s;
    S.render.res = res0 * s;
    layout();

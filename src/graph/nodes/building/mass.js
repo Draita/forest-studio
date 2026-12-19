@@ -9,6 +9,7 @@ import { defineNode, num, int, enumOf } from '../../core/define.js';
 import { T } from '../../core/types.js';
 import { insetEdges, bbox, centroid } from '../../lib/poly.js';
 import { normSpec, mul, styleOf, rr, clamp, fin } from './common.js';
+import { STYLE_IDS } from './styles/index.js';
 
 const edgeLen = (r, i) => Math.hypot(r[(i + 1) % r.length][0] - r[i][0], r[(i + 1) % r.length][1] - r[i][1]);
 
@@ -100,6 +101,7 @@ export default defineNode({
  cost: 'fast',
  inputs: {
   spec: T.BuildingSpec,
+  style: enumOf(['keep', ...STYLE_IDS], 'keep'),
   ground: T.Field,
   floors: int(0, { min: 0, max: 12 }),
   storeyH: num(0, { min: 0, max: 6, unit: 'm' }),

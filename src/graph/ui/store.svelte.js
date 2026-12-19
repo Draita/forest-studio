@@ -10,6 +10,7 @@ export const LAYER_CONFIG = {
  terrain: { t: 'Terrain', d: ['terrain'], i: '⛰', o: 0 },
  water: { t: 'Water', d: ['water'], i: '💧', o: 1 },
  forest: { t: 'Forest', d: ['forest', 'tree', 'scatter', 'legacy'], i: '🌲', o: 2 },
+ houses: { t: 'Houses', d: ['building'], i: '🏠', o: 2.5 },
  ground: { t: 'Ground', d: ['ground'], i: '🍂', o: 3 },
  foliage: { t: 'Foliage', d: ['foliage'], i: '🌿', o: 4 },
  atmosphere: { t: 'Atmosphere', d: ['atmosphere'], i: '🌫', o: 5 },

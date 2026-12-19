@@ -12,6 +12,7 @@ import * as THREE from 'three/webgpu';
 import { Fn, uniform, float, vec3, attribute, sin, clamp, length, max, fract, dot, step, floor, smoothstep, atan, mod, select, positionGeometry, positionLocal, positionPrevious } from 'three/tsl';
 import { SWAY, WIND_DEFAULT } from '../lib/windfn.js';
 import { setWindNow } from '../lib/windstate.js';
+import { lodC } from '../../gen/lod.js';
 import { bakeBark, bakeAttrs, bakeCards, packWind, PACK_STRIDE, WIND_ATTRS } from '../lib/windbake.js';
 
 const TAU = Math.PI * 2;
@@ -167,12 +168,13 @@ export function applySway(mat, on) {
 function attach(geo, data) {
  const ib = new THREE.InterleavedBuffer(packWind(data), PACK_STRIDE);
  for (const [name, off, size] of WIND_ATTRS) geo.setAttribute(name, new THREE.InterleavedBufferAttribute(ib, size, off));
+ lodC.delete(geo); /* LOD twins made before the bake lack the wind attributes: gen/lod.js makes them again */
 }
-const baked = new WeakSet();
+const baked = new WeakSet(); /* by bark geometry: groupShape hands out a fresh { ...v } per build around the same geometries */
 let bakedH = 0;
 /* tree: a treeGeo() result. Idempotent; returns the milliseconds spent. */
 export function bakeTreeWind(tree) {
- if (!tree?.b || baked.has(tree)) return 0;
+ if (!tree?.b || baked.has(tree.b)) return 0;
  const t0 = performance.now();
  const b = tree.b;
  const nw = b.userData.nodeWind; /* a tree grown from nodes: bake from the Tree Output attributes, else from the geometry (wl / aux) */
@@ -186,6 +188,6 @@ export function bakeTreeWind(tree) {
   const index = g.index?.array ?? Uint32Array.from({ length: P.length / 3 }, (_, i) => i);
   attach(g, bakeCards({ position: P, index, curve: g.userData.nodeWind?.curve }, bark).data);
  }
- baked.add(tree);
+ baked.add(tree.b);
  return performance.now() - t0;
 }

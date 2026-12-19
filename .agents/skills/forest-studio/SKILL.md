@@ -3,7 +3,9 @@ name: forest-studio
 description: Edit, verify, or deploy Forest Studio.
 ---
 
-- Keep replies short. Lead with the result, cut filler, and keep essential technical details.
+- Keep replies short: result first, at most 3 to 5 lines unless asked for detail. No recap of the request, no narration of tool calls, no restating diffs, no closing offers. Report failures and unverified items plainly.
+- Think briefly: decide from the code you read, don't re-derive facts or list alternatives you won't use, and pick the first approach that works. Don't plan aloud for small edits.
+- Don't re-read files you just edited. Don't explain changes the diff already shows.
 - Keep changes focused. Reuse existing helpers and write one statement per line, including GUI controls. In old dense code, use block comments for inline notes. A line comment can silently swallow code.
 - Preserve preset and slider defaults unless requested. Keep generation deterministic with `mul(p.seed)`. Place objects using rendered height `Ht`.
 - Use RTK for shell output when available. Read the relevant code and callers in one pass. Batch independent checks and return a short result or the failure. Query an existing `graphify-out/graph.json` for architecture when useful and keep it local.

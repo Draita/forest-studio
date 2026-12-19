@@ -133,7 +133,7 @@ export function makeTerrain(T, { noise, SC, GT, lakeH, scAt: sc, hf }) {
   const iz = Math.floor(gz);
   const fx = gx - ix;
   const fz = gz - iz;
-  const h = (i, k) => base?.[(k * 301 + i) * 3 + 1] ?? H(-450 + i * 3, -450 + k * 3);
+  const h = (i, k) => (i < 0 || i > 300 || k < 0 || k > 300 ? undefined : base?.[(k * 301 + i) * 3 + 1]) ?? H(-450 + i * 3, -450 + k * 3);
   return fx + fz <= 1
    ? h(ix, iz) + (h(ix + 1, iz) - h(ix, iz)) * fx + (h(ix, iz + 1) - h(ix, iz)) * fz
    : h(ix + 1, iz + 1) + (h(ix, iz + 1) - h(ix + 1, iz + 1)) * (1 - fx) + (h(ix + 1, iz) - h(ix + 1, iz + 1)) * (1 - fz);

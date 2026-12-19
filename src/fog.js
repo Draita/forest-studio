@@ -60,6 +60,7 @@ export const FOGC = rUni(new THREE.Color()),
  FOGE = rUni(1); /* editor haze on (1) / off (0) per pass: a Live pane draws its own fog, the Editor panes beside it keep this one */
 export let fogD0 = 0;
 export { FB0, FTOP, FKK, FOGK, FOGCAP, FARK };
+export const FPK = 0.3 / 0.65; /* tracer fog slab / editor haze density with valley pockets on (applyFog); Live's froxel fogDk uses the same ratio */
 export const fogWorld = on => ((FARK.value = on ? 1 : 0), (FOGCAP.value = on ? 60000 : 440)); // height-falloff uniforms for live/volfog.js
 scene.fogNode = tFog(
  FOGC,
@@ -544,7 +545,7 @@ export const applyFog = () => {
  b.scale.set(D, y1 - y0, D);
  b.position.y = (y0 + y1) / 2; // 2.8 km radius: past the far hills (.5-2.5 km), so farther ridges fade more, like the editor's distance fog
  for (const m of [b.userData.raster, b.userData.trace]) {
-  m.density = fogD0 * (pk ? 0.3 / 0.65 : 1);
+  m.density = fogD0 * (pk ? FPK : 1);
   m.color.set(f.color);
   m.scatterAnisotropy = fogAn(f.aniso);
  }

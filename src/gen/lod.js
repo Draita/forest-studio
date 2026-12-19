@@ -4,10 +4,17 @@ import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.j
 import { sstep } from '../lib/util.js';
 
 export const LODK = [1, .3, .08], lodC = new WeakMap(), lodV = new THREE.Vector3(), lc = g => lodC.get(g) ?? lodC.set(g, new Map()).get(g); // lc: the per-geometry LOD cache
+/* cp: n vertices of attribute a from vertex v into arr at o; an InterleavedBufferAttribute (wind windA / windB) is read per element, its .array is the whole interleaved buffer */
+const cp = (a, v, n, arr, o) => {
+ const z = a.itemSize;
+ if (!a.isInterleavedBufferAttribute) return arr.set(a.array.subarray(v * z, (v + n) * z), o);
+ const D = a.data.array, st = a.data.stride;
+ for (let i = 0; i < n; i++) for (let c = 0; c < z; c++) arr[o + i * z + c] = D[(v + i) * st + a.offset + c];
+};
 // the vertices (Q per group) of src whose map entry is >= 0, copied to slot map[i] (cnt slots) of a new geometry
 const pick = (src, map, cnt, Q = 1) => {
  const out = new THREE.BufferGeometry();
- for (const nm in src.attributes) { const a = src.attributes[nm], z = a.itemSize * Q, arr = new a.array.constructor(cnt * z); for (let q = 0; q < map.length; q++) if (map[q] >= 0) arr.set(a.array.subarray(q * z, q * z + z), map[q] * z); out.setAttribute(nm, new THREE.BufferAttribute(arr, a.itemSize, a.normalized)); }
+ for (const nm in src.attributes) { const a = src.attributes[nm], z = a.itemSize * Q, arr = new a.array.constructor(cnt * z); for (let q = 0; q < map.length; q++) if (map[q] >= 0) cp(a, q * Q, Q, arr, map[q] * z); out.setAttribute(nm, new THREE.BufferAttribute(arr, a.itemSize, a.normalized)); }
  return out;
 };
 // open = thin ribbons (grass blades): unlock borders, or nothing can collapse
@@ -40,7 +47,7 @@ function keepHosts(g, out, cg, k) {
  for (let t = 0; t < gi.length; t += 3) if ([0, 1, 2].some(e => near(U, gp[gi[t + e] * 3], gp[gi[t + e] * 3 + 1], gp[gi[t + e] * 3 + 2]))) for (let e = 0; e < 3; e++) { if (!map.has(gi[t + e])) map.set(gi[t + e], map.size); add.push(map.get(gi[t + e])); }
  if (!add.length) return out;
  const n0 = P.length / 3, res = new THREE.BufferGeometry();
- for (const nm in out.attributes) { const a = out.attributes[nm], z = a.itemSize, src = g.attributes[nm]; if (!src) continue; const arr = new a.array.constructor(a.array.length + map.size * z); arr.set(a.array); for (const [v, i] of map) arr.set(src.array.subarray(v * z, v * z + z), a.array.length + i * z); res.setAttribute(nm, new THREE.BufferAttribute(arr, z, a.normalized)); }
+ for (const nm in out.attributes) { const a = out.attributes[nm], z = a.itemSize, src = g.attributes[nm]; if (!src) continue; const arr = new a.array.constructor(a.count * z + map.size * z); cp(a, 0, a.count, arr, 0); for (const [v, i] of map) cp(src, v, 1, arr, a.count * z + i * z); res.setAttribute(nm, new THREE.BufferAttribute(arr, z, a.normalized)); }
  const ni = new Uint32Array(I.length + add.length); ni.set(I); for (let i = 0; i < add.length; i++) ni[I.length + i] = n0 + add[i];
  res.setIndex(new THREE.BufferAttribute(ni, 1)); res.userData = out.userData; res.computeBoundingSphere(); return res;
 }

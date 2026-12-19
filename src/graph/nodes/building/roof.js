@@ -7,6 +7,7 @@
 import { defineNode, num, enumOf } from '../../core/define.js';
 import { T } from '../../core/types.js';
 import { normSpec, topRing, floorYs, mul, styleOf, rr, pickOf, clamp } from './common.js';
+import { STYLE_IDS } from './styles/index.js';
 import { buildRoof, ROOF_TYPES } from './roofs/index.js';
 
 const OWN = new Set(['dormer', 'chimney']);
@@ -21,7 +22,7 @@ const planeY = (f, x, z) => {
 export function roofStage(spec, o) {
  const s = normSpec(spec);
  if (!s) return spec;
- const S = styleOf(s.style);
+ const S = styleOf(o.style && o.style !== 'keep' ? o.style : s.style) /* 'keep' = the spec's style; another style = a swapped part (lib/houseGroups.js) */;
  const rng = mul((s.seed ^ 0x700f) | 0);
  const ring = topRing(s);
  const R = S.roof || {};
@@ -86,6 +87,7 @@ export default defineNode({
  cost: 'slow',
  inputs: {
   spec: T.BuildingSpec,
+  style: enumOf(['keep', ...STYLE_IDS], 'keep'),
   type: enumOf(['auto', ...ROOF_TYPES], 'auto'),
   pitch: num(0, { min: 0, max: 75, unit: 'deg' }),
   overhang: num(-1, { min: -1, max: 1.5, unit: 'm' }),

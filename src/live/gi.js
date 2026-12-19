@@ -18,7 +18,8 @@ import { ComputeKernel } from 'gpt/webgpu/compute/ComputeKernel.js';
 import { hitRecordStruct } from 'gpt/webgpu/nodes/structs.wgsl.js';
 import { rngInit } from 'gpt/webgpu/nodes/random.wgsl.js';
 import { FOGD, FKK, FB0, FTOP, FOGC } from '../fog.js';
-import { fogDk, ambT } from './froxel.js';
+import { fogDk, ambT, fxA, FXT } from './froxel.js';
+import { S } from '../state.js';
 
 const DX = 16,
  DY = 8,
@@ -32,7 +33,7 @@ const DX = 16,
  SP = [2, 8, 32],
  HYST = 0.97,
  ROUND = 4,
- BAKE = ROUND * 120 /* frames of unchanged lighting until the probes freeze */,
+ BAKE = ROUND * 4 * 100 /* frames of unchanged lighting until the probes freeze: an off-view probe is traced every 4th round (dg_due), and at HYST .97 it needs ~100 updates to settle (ROUND * 120 froze them with ~40% stale light) */,
  FRESH = 16 /* traces a probe scrolled in by a camera move gets on consecutive frames (a running mean) before it joins the normal rate */,
  DEPTH_SHARP = 50,
  MAXD = 2.5 /* depth clamp, in probe spacings */;
@@ -74,7 +75,8 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
   skyZ: uniform(new THREE.Color()),
   skyH: uniform(new THREE.Color()),
   fog: uniform(new THREE.Vector4()) /* FOGD, FKK, FB0, FTOP copied from fog.js: render-group uniforms don't update inside compute */,
-  fogC: uniform(new THREE.Color()) /* FOGC: the haze colour = in-scatter radiance at infinity */,
+  fogS: uniform(new THREE.Color()) /* the fog's sky-ambient in-scatter colour (froxel.js fogS x fxA x ambT): FOGC's light level without the sun's share */,
+  fogA: uniform(new THREE.Color()) /* FOGC without tintFog's light level: the fog's albedo tint, for the sun term (froxel.js fogA) */,
   thin: uniform(0.4) /* share of a thin card's light that comes through from the other side */,
   on: uniform(1),
   round: uniform(ROUND, 'uint') /* a probe is retraced every round-th frame */,
@@ -257,7 +259,7 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
     s = s + f * ( 0.7 * ${hg}( c, 0.7 * f ) + 0.3 * ${hg}( c, -0.3 * f ) );
     f = f * 0.5;
    }
-   return ${u.fogC} * ( 1.0 + ${u.sunL} * ${Math.PI} * s );
+   return ${u.fogS} + ${u.fogA} * ${u.sunL} * ${Math.PI} * s;
   }
  `;
  const skyF = W`
@@ -346,6 +348,7 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
    let k = t % ${IRN * IRN + DPN * DPN}u;
    let age = f32( ${ageRO}[ p ] );
    let h = select( min( ${HYST}, ( age + 1.0 ) / ( age + 2.0 ) ), 0.0, ${stampRO}[ p ] != ${seenRO}[ p ] ); /* a fresh probe averages its first traces evenly */
+   let h0 = h == 0.0; /* a fresh probe takes res as is: mix( res, old, 0 ) kept a NaN of the old texel */
    var e = ( vec2f( f32( k % ${IRN}u ), f32( k / ${IRN}u ) ) + 0.5 ) * ${2 / IRN} - 1.0;
    var ex = 1.0;
    if ( k >= ${IRN * IRN}u ) {
@@ -368,10 +371,10 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
    if ( any( res != res ) ) { return; }
    if ( k < ${IRN * IRN}u ) {
     let i = p * ${IRN * IRN}u + k;
-    ${irrRW}[ i ] = vec4f( mix( res, ${irrRW}[ i ].xyz, h ), 1.0 );
+    ${irrRW}[ i ] = vec4f( select( mix( res, ${irrRW}[ i ].xyz, h ), res, h0 ), 1.0 );
    } else {
     let i = p * ${DPN * DPN}u + k - ${IRN * IRN}u;
-    ${depRW}[ i ] = mix( res.xy, ${depRW}[ i ], h );
+    ${depRW}[ i ] = select( mix( res.xy, ${depRW}[ i ], h ), res.xy, h0 );
    }
   }
  `;
@@ -449,7 +452,7 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
   update(cam, bd) {
    const bvh = bd?.bvhData ?? bd?._bvhData,
     sm = bd?.shadingModel ?? bd?._shadingModel;
-   if (!on || !renderer._initialized || !bvh?.bvh || !bvh.fns?.raycastFirstHit || !sm) return;
+   if (!on || !renderer._initialized || !bvh?.bvh || !bvh.fns?.raycastFirstHit || !sm) return false;
    const ev = sm.materialGraphs?.evaluateFn ?? null;
    /* rebuilt when the tracer rebuilds its own kernels too (new material graphs, WebGPUPathTracer.updateMaterials): the old kernel kept the old evaluateFn and graph indices */
    if (bvh !== curB || sm !== curS || ev !== curE) {
@@ -472,7 +475,9 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
    u.skyH.value.copy(_c.set(sky?.horizon ?? 0xc9d3dc)).multiplyScalar(k);
    u.fog.value.set(FOGD.value * fogDk(), FKK.value, FB0.value, FTOP.value); /* the same extinction and fog light as the Live fog (pipe.js), so the cache sees what the pixels see */
    /* the snapped cascade-0 centre height, not the camera's: a vertical camera move changes it only when the grid scrolls, so it doesn't thaw the bake */
-   u.fogC.value.copy(FOGC.value).multiplyScalar(ambT((base[0].y + DY / 2) * SP[0]));
+   const gl = Math.min(1, S.fog.glow * 1.4);
+   u.fogA.value.copy(FOGC.value).multiplyScalar(FXT.L / Math.max(1e-3, (S.sky.intensity * 0.8 + S.sun.intensity * 0.57) * gl)); /* as froxel.js: FOGC's light level already holds the sun (.57), which dg_fl adds as its own term */
+   u.fogS.value.copy(u.fogA.value).multiplyScalar(S.sky.intensity * 0.8 * gl * fxA() * ambT((base[0].y + DY / 2) * SP[0]));
    /* a fresh quasi-random rotation of the ray set each frame (golden-ratio sequence): the probes see different directions over time */
    u.rot.value.setFromMatrix4(_m.makeRotationFromEuler(_e.set(frame * 2.399963, frame * 1.618034, frame * 0.754878)));
    /* bake, freeze, rebake (as baked probe volumes in games, with Lumen-style budgeted updates on change): with HYST 0.97 a probe settles in about 100 updates,
@@ -482,7 +487,7 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
    /* perf-live: the change test on the 3-digit values, compared in place (it built ~50 arrays and strings a frame, frozen or not) */
    let j = 0,
     chg = false;
-   for (const v of [u.sunD.value, u.sunL.value, u.skyZ.value, u.skyH.value, u.fog.value, u.fogC.value])
+   for (const v of [u.sunD.value, u.sunL.value, u.skyZ.value, u.skyH.value, u.fog.value, u.fogS.value, u.fogA.value])
     for (let k = 0, n = v.isVector4 ? 4 : 3; k < n; k++) {
      const x = v.toArray(_sa)[k],
       r = x ? Math.round(x * 10 ** (2 - Math.floor(Math.log10(Math.abs(x))))) * 10 ** (Math.floor(Math.log10(Math.abs(x))) - 2) : 0;
@@ -493,7 +498,7 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
    if (chg || bvh !== stillB) (lastSig = sigA.join()), (stillB = bvh), (still = 0);
    if (scrolled) (scrolled = false), (fresh = 0);
    still++, fresh++;
-   if (!roundFix && still > BAKE && fresh > FRESH + 1) return;
+   if (!roundFix && still > BAKE && fresh > FRESH + 1) return true; /* frozen: the cache is valid as it is */
    /* baked: only the probes a camera move brought in are traced (batch matches no probe) */
    u.batch.value = roundFix || still <= BAKE ? frame % u.round.value : 0xffffffff;
    u.slow.value = Math.floor(frame / u.round.value) % 4;
@@ -503,6 +508,17 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
    renderer.compute(kTrace.kernel, [Math.ceil((NP * RAYS) / 64), 1, 1]);
    renderer.compute(kBlend.kernel, [Math.ceil((NP * (IRN * IRN + DPN * DPN)) / 64), 1, 1]);
    renderer.compute(kSeen.kernel, [Math.ceil(NP / 64), 1, 1]);
+   return true;
+  },
+  /* a new scene: restamp every probe, so none keeps the old scene's light or depth (dg_blend takes the first traces without hysteresis) */
+  reset() {
+   for (let i = 0; i < NP; i++) stampA.array[i]++;
+   stampA.needsUpdate = true;
+   still = 0;
+  },
+  /* bake again at the normal rate (a change the signature does not see) */
+  thaw() {
+   still = 0;
   },
   u,
   frozen: () => still > BAKE && fresh > FRESH + 1,
@@ -530,7 +546,7 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
     const k = Math.pow(0.5, i);
     s = s.add(hgT(0.7 * k).mul(0.7).add(hgT(-0.3 * k).mul(0.3)).mul(k));
    }
-   return u.fogC.mul(float(1).add(u.sunL.mul(Math.PI).mul(s)));
+   return u.fogS.add(u.fogA.mul(u.sunL).mul(Math.PI).mul(s));
   }),
   /* TSL: (posW, nrmW, viewW = nrmW) -> vec3, the mean incoming radiance (E / pi): multiply by albedo only */
   sample: (p, n, v) => smp({ pos: p, n, view: v ?? n }).mul(u.on),

@@ -20,9 +20,10 @@ export function shadeGroup(geo, p, tint0, o = {}) {
  const part = geo.attrs.part;
  const col = new Float32Array(n * 3);
  const tint = tint0 ?? [1, 1, 1];
+ const ST = tint0 ? 2.3 : 7; /* bark snow white, as gen/trees.js treeGeo ST: the scan bark's vertex colour is a multiplier on a bright map, 1 would not show */
  for (let i = 0; i < n; i++) {
   const w = snow * sst(0.2, 0.75, geo.normal[3 * i + 1]) * (part[i] === 0 ? 0.85 : 0.7);
-  for (let d = 0; d < 3; d++) col[3 * i + d] = (part[i] === 0 ? tint[d] : 1) * (1 - w) + w;
+  for (let d = 0; d < 3; d++) col[3 * i + d] = part[i] === 0 ? tint[d] * (1 - w) + ST * w : 1;
  }
  const idx = [[], [], [], []];
  const PART = [0, 1, 1, 2, 3];

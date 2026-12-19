@@ -14,9 +14,9 @@ import { mode, lq, grainC, pt, saveFile } from './main.js';
 const artOn = () => mode === 'render' || (lq && mode === 'edit') || S.art.inEditor;
 
 // mono keeps ~12% chroma: warm reeds and blue-grey ice still read through a b&w grade. With a colour filter (BW below) the b&w is a full channel mix instead, no chroma kept
-const filt = (blur = true) => {
+const filt = (blur = true, k = 1) => {
  const a = S.art;
- return `${BW[a.filter] ? 'url(#fsBW)' : `grayscale(${a.mono * 0.88})`} sepia(${a.sepia}) url(#fsGrade)${blur && a.soft && mode === 'render' ? ` blur(${a.soft}px)` : ''}`;
+ return `${BW[a.filter] ? 'url(#fsBW)' : `grayscale(${a.mono * 0.88})`} sepia(${a.sepia}) url(#fsGrade)${blur && a.soft && mode === 'render' ? ` blur(${a.soft * k}px)` : ''}`; /* k: output px per CSS px (compose), as the on-screen filter blurs in CSS px */
 };
 // contrast + brightness as one tone curve (an SVG table, display units): CSS contrast()/brightness() clipped snow above ~.95 and crushed the darks to 0;
 // here the overflow past a shoulder (.75) / under a toe (.1) is rolled off into [0, 1] (slope 1 at the knee), so whites keep their gradations and blacks their detail.
@@ -292,7 +292,7 @@ export function compose(src, ret, split) {
   art = artOn();
  c.width = w;
  c.height = h;
- if (art) x.filter = filt();
+ if (art) x.filter = filt(true, w / (canvas.clientWidth || w));
  x.drawImage(src, 0, 0, w, h);
  x.filter = 'none';
  if (art) {
