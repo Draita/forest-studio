@@ -2,6 +2,7 @@
    every height path (terrainH makeTerrain, terrainStages terrain.noise / terrain.mesh, erode hv) reads it. With MF.M null nothing changes (byte-identical). */
 import { sstep } from '../lib/util.js';
 import { vn } from './height.js';
+import LOOK from './presets/look.json' with { type: 'json' };
 
 /* M(x, z) = M' (macro height minus L0, window coordinates); key identifies grid + window for cache keys; ver bumps on each rebuild; lyr = layer inputs for tCol */
 export const MF = { M: null, key: '', ver: 0, lyr: null };
@@ -20,8 +21,8 @@ export const flatLake = (T, x, z, m) => (T.lake ? m * sstep(T.lakeR, T.lakeR + 3
 
 /* ---- shared ground layers (macro vertex tint and window tCol use the same function) ----
    alt = true altitude (M' + L0), slope = |grad h| (tan), expo = wind exposure 0 sheltered .. 1 exposed/neutral, n = a 0..1 patch noise.
-   Colours are the multipliers of the snow material (window tCol ~1.0 on snow). */
-export const LAYER = { forest: [0.72, 0.7, 0.62], meadow: [0.93, 0.94, 0.92], rock: [0.46, 0.46, 0.47], snow: [1.015, 1.015, 1.025], rockSlope: [0.6, 0.85] };
+   Colours are the multipliers of the snow material (window tCol ~1.0 on snow), in presets/look.json. */
+export const LAYER = LOOK.layer;
 export function layerCol(alt, slope, expo, n, L) {
   const tl = L.treeline, sl = L.snowline - 220 * (1 - expo), cover = L.cover;
   const crest = sstep(0.9, 1, expo) * sstep(tl, tl + 150, alt) * sstep(0.3, 0.6, slope);

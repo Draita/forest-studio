@@ -1,6 +1,8 @@
 /* Macro height grid (plan 2a). Pure: no DOM, no three.js. Grid index (i, j): x = -5000 + 20 i, z = -5000 + 20 j, value at j * n + i. Compass: 0 deg = -z (north), 90 = +x. */
 import { mul, sstep } from '../lib/util.js';
-export const N = 501, CELL = 20, HALF = 5000, RC = 1500;
+import REG from './presets/regions.json' with { type: 'json' };
+export const N = 501, CELL = 20, HALF = 5000, RC = REG.cell;
+const JIT = REG.jitter, DEN = REG.density, RGH = REG.roughness, DST = REG.disturbance;
 const NB = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]], ND = NB.map(([a, b]) => Math.hypot(a, b) * CELL);
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
 export const hs = (x, z, s) => { let h = Math.imul(x | 0, 374761393) ^ Math.imul(z | 0, 668265263) ^ Math.imul(s | 0, 1274126177); h = Math.imul(h ^ h >>> 13, 1103515245); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
@@ -9,12 +11,12 @@ const fbm = (x, z, s, o) => { let t = 0, a = .5, n = 0; for (let k = 0; k < o; k
 const seedOf = w => typeof w.seed === 'string' ? [...w.seed].reduce((a, c) => Math.imul(a, 31) + c.charCodeAt(0) | 0, 7) : (w.seed | 0);
 const px2 = v => (v + HALF) / CELL;
 
-/* G1 region table: jittered 1.5 km grid, parity-banded density, grain per centre */
+/* G1 region table (presets/regions.json): jittered 1.5 km grid, parity-banded density, grain per centre */
 function mkRegions(s) {
   const L = [], at = (gi, gj) => L[clamp(gi, -1, 7) + 1 + (clamp(gj, -1, 7) + 1) * 9];
   for (let gj = -1; gj <= 7; gj++) for (let gi = -1; gi <= 7; gi++) {
-    const R = k => hs(gi, gj, s * 31 + k), par = (gi + gj & 1) === 0, x = -HALF + (gi + .5 + (R(1) - .5) * .7) * RC, z = -HALF + (gj + .5 + (R(2) - .5) * .7) * RC, dk = R(6);
-    L.push({ id: L.length, gi, gj, x, z, density: par ? .7 + .3 * R(3) : .3 + .3 * R(3), roughness: .2 + .8 * R(4), grain: R(5) * Math.PI, peak: null, dist: dk < .2 ? { kind: 'burn', x: x + (R(7) - .5) * 600, z: z + (R(8) - .5) * 600, r: 100 + 300 * R(9) } : dk < .3 ? { kind: 'windthrow', x: x + (R(7) - .5) * 600, z: z + (R(8) - .5) * 600, r: 100 + 300 * R(9) } : null });
+    const R = k => hs(gi, gj, s * 31 + k), par = (gi + gj & 1) === 0, x = -HALF + (gi + .5 + (R(1) - .5) * JIT) * RC, z = -HALF + (gj + .5 + (R(2) - .5) * JIT) * RC, dk = R(6), dn = par ? DEN.even : DEN.odd;
+    L.push({ id: L.length, gi, gj, x, z, density: dn[0] + dn[1] * R(3), roughness: RGH[0] + RGH[1] * R(4), grain: R(5) * Math.PI, peak: null, dist: dk < DST.burn ? { kind: 'burn', x: x + (R(7) - .5) * DST.offset, z: z + (R(8) - .5) * DST.offset, r: DST.radius[0] + DST.radius[1] * R(9) } : dk < DST.windthrow ? { kind: 'windthrow', x: x + (R(7) - .5) * DST.offset, z: z + (R(8) - .5) * DST.offset, r: DST.radius[0] + DST.radius[1] * R(9) } : null });
   }
   return { s, list: L, at };
 }
@@ -34,7 +36,7 @@ export function regionAt(R, x, z, o = {}) {
   let w = 0, de = 0, ro = 0, gc = 0, gs = 0, gw = 0;
   for (k = 0; k < 9; k++) { const q = Math.max(0, 1 - (_D[k] - dm) / 200), r = _R[k]; w += q; de += q * r.density; ro += q * r.roughness; const g = Math.exp(-((Math.hypot(x - r.x, z - r.z) / 700) ** 2)); gc += g * Math.cos(2 * r.grain); gs += g * Math.sin(2 * r.grain); gw += g; }
   o.id = near.id; o.density = de / w; o.roughness = ro / w; o.peak = near.peak; o.grain = gw > 1e-6 ? Math.atan2(gs, gc) / 2 : near.grain;
-  const dt = near.dist; o.disturbance = dt ? 1 - sstep(.7 * dt.r, dt.r, Math.hypot(x - dt.x, z - dt.z)) : 0; o.kind = dt ? dt.kind : null;
+  const dt = near.dist; o.disturbance = dt ? 1 - sstep(DST.edge * dt.r, dt.r, Math.hypot(x - dt.x, z - dt.z)) : 0; o.kind = dt ? dt.kind : null;
   return o;
 }
 

@@ -9,6 +9,7 @@ import { macro, mx, onMacro, onShade } from './world.js';
 import { MF } from './field.js';
 import { N, HALF, CELL } from './height.js';
 import { ringTrace } from './ring.js';
+import LOOK from './presets/look.json' with { type: 'json' };
 import { NC, NV, chunkIndex, buildChunk, selectChunks, makeBook, ROOT } from './chunkgrid.js';
 
 const POOL = 240; /* a weak iGPU: fewer live chunk meshes (each holds 3 vertex arrays); selection is capped at POOL - 20, the rest hold placeholders */
@@ -43,12 +44,12 @@ const shadowTex = () => {
 const shade = (near, sh) => {
  /* grid point i sits at x = -HALF + i * CELL and texel i's centre is (i + 0.5) / N */
  const g = sh.sample(vec2(positionWorld.x.add(wxu).add(HALF).div(CELL).add(0.5).div(N), positionWorld.z.add(wzu).add(HALF).div(CELL).add(0.5).div(N))).r;
- const f = mix(float(0.45), float(1), g);
+ const f = mix(float(LOOK.shadow), float(1), g);
  return near ? mix(float(1), f, smoothstep(70, 130, length(positionWorld.xz.sub(cameraPosition.xz)))) : f;
 };
 
 /* steep faces read darker so the sun/shade split shows even under flat sky light (macro and window alike) */
-const slopeF = () => mix(float(0.62), float(1), smoothstep(0.45, 0.95, normalWorld.y));
+const slopeF = () => mix(float(LOOK.steepShade), float(1), smoothstep(0.45, 0.95, normalWorld.y));
 const mkMat = () => {
  /* snowMat's look (sheen, clearcoat, sss emissive, colour) without the snow normal map: it aliases at 10 km; slopes light from the vertex normals */
  const m = new THREE.MeshPhysicalNodeMaterial();
@@ -172,7 +173,7 @@ function windowShade(onn) {
 }
 
 /* lakes (grid.lakes and grid.lakeId per cell, water grid 0 inside lakes and on rivers) and rivers (flow >= 400): macro lake vertices are lifted to the lake level and tinted frozen, snow-dusted ice; river vertices a touch darker */
-const ICE = [0.8, 0.87, 0.96];
+const ICE = LOOK.ice;
 function lakeLevel(x, z) {
  const w = macro.world;
  const gx = x + w.wx;
@@ -200,7 +201,7 @@ function iceTint() {
   if (Math.max(Math.abs(x), Math.abs(z)) < 450) continue;
   const k = lakeLevel(x, z) != null ? 1 : macro.S.flow(x, z) >= 400 ? 2 : 0;
   if (k === 1) for (let i = 0; i < 3; i++) col[p * 3 + i] = ICE[i];
-  else if (k === 2) for (let i = 0; i < 3; i++) col[p * 3 + i] *= 0.88;
+  else if (k === 2) for (let i = 0; i < 3; i++) col[p * 3 + i] *= LOOK.river;
  }
 }
 

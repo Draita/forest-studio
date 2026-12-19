@@ -3,6 +3,8 @@
 // and no higher-priority candidate lies within its own species spacing. Local rule: chunks agree with no shared state.
 import { vn, SP, SPECIES } from '../gen/forest.js';
 import { mul } from '../lib/util.js';
+import SPZ from './presets/species.json' with { type: 'json' };
+import REG from './presets/regions.json' with { type: 'json' };
 
 const cl = (v, a, b) => Math.min(b, Math.max(a, v));
 const ss = (a, b, x) => {
@@ -28,17 +30,27 @@ for (let n = 0; n < 4000; n++) CM += clump0(n * 37.31 + 11, n * 53.17 - 5000 * (
 CM /= 4000;
 const clump = (x, z, s) => clump0(x, z, s) / CM;
 
+// species zoning (presets/species.json), names resolved to SPECIES indices once; a mix is [[species, cutoff], ...], the first cutoff above v wins
+const ZN = SPZ.zones,
+ spi = n => SPECIES.indexOf(n),
+ mixOf = m => m.map(([n, c]) => [spi(n), c]),
+ Z = { burn: spi(ZN.burn.species), alder: spi(ZN.alder.species), high: spi(ZN.high.species), low: mixOf(ZN.low.mix), mid: mixOf(ZN.mid) },
+ pick = (m, v) => {
+  for (const [sp, c] of m) if (v < c) return sp;
+  return m[m.length - 1][0];
+ };
+const ALT = SPZ.altitude, TLZ = SPZ.treeline, HT = SPZ.height, DIS = REG.effect;
 // species at a point: altitude zones on aEff (true altitude + wobble + aspect shift), 20 m transitions
 function pickSpecies(u, aEff, water, burn) {
  const z = fr(u * 131.7),
   v = fr(u * 977.3);
- if (burn && v < 0.7) return 3;
- const pLow = 1 - ss(490, 510, aEff),
-  pHigh = ss(890, 910, aEff);
- if (aEff < 900 && water < 8 && fr(u * 17.9) < 0.6) return 4;
- if (z < pLow) return v < 0.7 ? 1 : 2;
- if (z > 1 - pHigh) return 0;
- return v < 0.35 ? 0 : v < 0.75 ? 1 : v < 0.9 ? 2 : 3;
+ if (burn && v < ZN.burn.odds) return Z.burn;
+ const pLow = 1 - ss(ZN.low.band[0], ZN.low.band[1], aEff),
+  pHigh = ss(ZN.high.band[0], ZN.high.band[1], aEff);
+ if (aEff < ZN.alder.below && water < ZN.alder.water && fr(u * 17.9) < ZN.alder.odds) return Z.alder;
+ if (z < pLow) return pick(Z.low, v);
+ if (z > 1 - pHigh) return Z.high;
+ return pick(Z.mid, v);
 }
 
 export function chunkTrees(world, S, x0, z0, size) {
@@ -81,31 +93,31 @@ export function chunkTrees(world, S, x0, z0, size) {
    const R = S.region(x, z),
     alt = S.alt(x, z),
     slope = S.slope(x, z),
-    burn = R.kind === 'burn' && R.disturbance > 0.5,
-    wt = R.kind === 'windthrow' && R.disturbance > 0.5,
+    burn = R.kind === 'burn' && R.disturbance > DIS.threshold,
+    wt = R.kind === 'windthrow' && R.disturbance > DIS.threshold,
     water = S.water(x, z),
     rock = S.rock(x, z),
     av = S.avalanche(x, z);
-   const wob = 40 * vn(x / 90, z / 90, s + 5),
-    aEff = alt + 100 * Math.cos((S.aspect(x, z) * Math.PI) / 180) * Math.min(1, slope / 0.2) + wob,
-    aT = aEff + 40 * vn(x / 110, z / 110, s + 9) - wob;
-   const kr = ss(TL - 10, TL + 10, aT),
-    fade = 1 - ss(TL + 100, TL + 150, aT),
-    zf = 1 - kr + kr * 0.15 * fade;
+   const wob = ALT.wobble * vn(x / ALT.wobbleScale, z / ALT.wobbleScale, s + 5),
+    aEff = alt + ALT.aspect * Math.cos((S.aspect(x, z) * Math.PI) / 180) * Math.min(1, slope / ALT.aspectSlope) + wob,
+    aT = aEff + ALT.treelineWobble * vn(x / ALT.treelineWobbleScale, z / ALT.treelineWobbleScale, s + 9) - wob;
+   const kr = ss(TL + TLZ.edge[0], TL + TLZ.edge[1], aT),
+    fade = 1 - ss(TL + TLZ.fade[0], TL + TLZ.fade[1], aT),
+    zf = 1 - kr + kr * TLZ.krummholz * fade;
    if (zf <= 0) continue;
-   const isK = fr(uSp * 53.1) * zf < kr * 0.15 * fade;
+   const isK = fr(uSp * 53.1) * zf < kr * TLZ.krummholz * fade;
    const sp = isK ? 0 : pickSpecies(uSp, aEff, water, burn);
    // edges of contrast: water, rock/steep and avalanche gullies cut p to 0 over 3-6 m; meadows by noise
    const mk = (sp === 4 ? ss(1, 2.5, water) : ss(2, 5.5, water)) * (1 - ss(0.75, 0.85, slope)) * (1 - ss(0.4, 0.7, rock)) * (1 - ss(0.3, 0.6, av));
    let pn = c;
-   if (wt) pn *= 1 - 0.9 * ss(0.3, 0.5, fbm((Math.cos(windDir) * x + Math.sin(windDir) * z) / 160, (-Math.sin(windDir) * x + Math.cos(windDir) * z) / 25, 83 + s));
-   if (burn) pn *= 0.45;
+   if (wt) pn *= 1 - DIS.windthrow.cut * ss(DIS.windthrow.band[0], DIS.windthrow.band[1], fbm((Math.cos(windDir) * x + Math.sin(windDir) * z) / DIS.windthrow.along, (-Math.sin(windDir) * x + Math.cos(windDir) * z) / DIS.windthrow.across, 83 + s));
+   if (burn) pn *= DIS.burnDensity;
    const p = cover * pn * R.density * zf * mk * (1 - mead);
    if (mv ? mk < 0.5 : uDen >= p) continue;
    // Matern II: any candidate (passed or not) with higher priority inside this candidate's spacing blocks it
    const spc = SP[SPECIES[sp]],
     matN = 0.5 + 0.5 * cl(fbm(x / 150, z / 150, 61 + s) * 2, -1, 1),
-    d = isK ? 1.5 : (spc.d[0] + (spc.d[1] - spc.d[0]) * Dr[o + 5]) * (0.85 + 0.15 * matN),
+    d = isK ? TLZ.krumSpacing : (spc.d[0] + (spc.d[1] - spc.d[0]) * Dr[o + 5]) * (0.85 + 0.15 * matN),
     pr = Dr[o + 2],
     nc = Math.ceil(d / CELL) + 1;
    let blocked = false;
@@ -122,13 +134,13 @@ export function chunkTrees(world, S, x0, z0, size) {
    if (blocked) continue;
    // size: stand maturity, edge gradient (k x 0.6-1 where p is low), veterans x1.2-1.35
    let flags = isK ? FLAG.KRUM : 0,
-    hgt = spc.h * (0.16 + 0.84 * (0.6 + 0.4 * ss(-0.3, 0.5, fbm(x / 150, z / 150, 61 + s)))) * Math.exp(0.17 * (Dr[o + 6] * 2 - 1));
-   hgt *= 0.6 + 0.4 * ss(0.1, 0.7, pn * R.density);
-   if (isK) hgt = 1 + 2 * fr(uX * 91.7);
+    hgt = spc.h * (HT.base[0] + HT.base[1] * (HT.mature[0] + HT.mature[1] * ss(HT.matureBand[0], HT.matureBand[1], fbm(x / 150, z / 150, 61 + s)))) * Math.exp(HT.jitter * (Dr[o + 6] * 2 - 1));
+   hgt *= HT.edge[0] + HT.edge[1] * ss(HT.edgeBand[0], HT.edgeBand[1], pn * R.density);
+   if (isK) hgt = TLZ.krumHeight[0] + TLZ.krumHeight[1] * fr(uX * 91.7);
    const u2 = fr(uX * 997.13),
     u3 = fr(uX * 7717.7);
-   if (!isK && (mv || u3 < 0.01)) {
-    hgt *= 1.2 + 0.15 * u2;
+   if (!isK && (mv || u3 < HT.veteran.odds)) {
+    hgt *= HT.veteran.scale[0] + HT.veteran.scale[1] * u2;
     flags |= FLAG.VET | (mv ? FLAG.WIDE : 0);
    }
    let shape = sp * SHAPES_PER_SPECIES + Math.floor(u2 * SHAPES_PER_SPECIES);
