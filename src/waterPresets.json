@@ -1,0 +1,37 @@
+{
+ "shore": {
+  "reeds": { "color": "#c9a46a", "snow": 0 },
+  "round": {
+   "reeds": { "seed": 0 },
+   "clusterDiv": 5,
+   "burn": [1, 9, -2, 3.5, 0.15, 1.1],
+   "rocks": { "color": "#d2cdc4", "snow": 0.85, "seed": 11, "clus": [2, 7, -3, 7, 0.1, 0.6] },
+   "dryGrass": { "color": "#a08a62", "snow": 0.5, "seed": 13, "clus": [2, 16, -0.2, 6, 0.5, 1.7] },
+   "branches": { "color": "#6b5a48", "snow": 0.4, "seed": 17, "clus": [1, 3, 0.2, 2.5, 0.6, 1.2] }
+  },
+  "painted": {
+   "reeds": { "seed": 21, "every": 7 },
+   "rocks": { "color": "#7d776e", "snow": 0.5, "seed": 23, "every": 12 }
+  }
+ },
+ "fracture": {
+  "feather": { "p": 0.06, "turn": [1.2, 0.6], "len": [0.2, 0.6], "width": [0.12, 0.2], "g": [40, 60] },
+  "planes": { "len": [0.3, 1.2], "width": [0.1, 0.35], "g": [25, 50] }
+ },
+ "ice": {
+  "meltEdge": 0.45,
+  "leads": [2, 3],
+  "faint": [6, 14],
+  "planes": [30, 60],
+  "black": [36, 44, 50],
+  "tone": [9, 9, 8],
+  "veil": [92, 102, 112],
+  "bubble": [150, 158, 166],
+  "lead": [200, 207, 215],
+  "rim": [44, 50, 54],
+  "rimMix": 0.75,
+  "drift": { "t0": 0.64, "bank": 0.5, "ice": 0.2 },
+  "driftSnow": [214, 220, 228],
+  "tufts": { "color": "#9a8662", "snow": 0.6, "seed": 5, "tries": 60, "max": 50, "h": [-1.03, -0.95], "lift": 0.23 }
+ }
+}
