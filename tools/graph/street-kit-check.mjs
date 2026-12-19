@@ -48,6 +48,9 @@ ok(KIT.streetNames.names.length === 16, `${KIT.streetNames.names.length} street 
 const miss = [...new Set(RUN.words.join('').split('').filter(ch => !(ch in RUN.glyphs)))];
 ok(miss.every(ch => ch === 'p'), `${RUN.words.length} rune words spelled with the ${Object.keys(RUN.glyphs).length} glyphs` + (miss.length ? ` (no glyph, drawn blank: ${miss.join(' ')})` : ''));
 ok(LIFE.folk.every(f => f.length === 2) && LIFE.tones.length > 0 && LIFE.cars.halfWidth > 0 && LIFE.cars.halfLength > 0, 'townLife: folk, tones, car body');
+const TR = LIFE.trails;
+ok(TR.stride > 0.3 && TR.shoe > 0.1 && TR.width > 0.03 && TR.cap > 0 && TR.live.cap > 0 && TR.live.stride > 0.3 && TR.live.maxStep > TR.live.stride && TR.walk.gap.length === 2 && TR.walk.len.length === 2 && TR.look.rim.length === 3 && TR.look.dent.length === 3, 'townLife trails: stride, print size, caps, live ring, look');
+ok(TR.old.wheelLo < TR.old.wheelHi && TR.old.inner >= TR.old.wheelHi && TR.old.minWidth / 2 - TR.old.outer >= TR.old.inner, 'townLife trails: old-lane strip clear of the wheel grooves');
 ok(['cobble', 'setts', 'herringbone', 'fan', 'asphalt', 'pavers', 'granite', 'slush'].every(k => PV.tile[k] > 0) && PV.stone.every(c => c.length === 3), 'paving: tile per kind, rgb stones');
 
 /* ---- fixed output ---- */
@@ -58,8 +61,10 @@ const { planStreets, findJunctions, demoCurves } = await imp('src/lib/streetPlan
 const { placeFurniture } = await imp('src/lib/streetPlace.js');
 const { oldTownCars, townLife } = await imp('src/lib/oldTownCars.js');
 const { townClutter, STREET_NAMES } = await imp('src/lib/townClutter.js');
+const { townTrails } = await imp('src/lib/townTrails.js');
 const { bakePaving, PAVE_TILE } = await imp('src/lib/paving.js');
 const { mul } = await imp('src/lib/util.js');
+const { pip } = await imp('src/graph/lib/citygeo.js');
 const H = o => createHash('sha256').update(JSON.stringify(o)).digest('hex').slice(0, 16);
 const cur = {};
 for (const layout of ['cross', 'lane', 'avenue'])
@@ -103,7 +108,22 @@ cur.streetNames = H(STREET_NAMES);
   t.life = townLife(t, seed);
   cur['townLife' + seed] = H(t.life) + ':' + t.life.cars.length;
   const clutter = townClutter(t, t.specs.map(l => specFromLot(l, { sample: height })), 0);
+  t.trails = townTrails(t, seed, { snow: 0.6 });
+  cur['townTrails' + seed] = H(t.trails) + ':' + t.trails.n;
+  say(`townTrails${seed}: ${t.trails.n} prints, ${t.trails.p.filter(q => q[6] === 1).length} on old streets / plaza, cap ${LIFE.trails.cap}`);
+  ok(t.trails.n > 50 && t.trails.p.every(q => !t.specs.some(sp => pip(sp.footprint, q[0], q[1]))), `townTrails${seed}: ${t.trails.n} prints, none inside a house`);
   cur['townClutter' + seed] = H(clutter) + ':' + clutter.length;
+ }
+}
+{
+ /* a modern crossing: sidewalk prints only beside the carriageway, none on it, none within junction clearance */
+ const verts = [[-90, 0], [0, 0], [90, 0], [0, 90]];
+ const edges = [[0, 1], [1, 2], [1, 3]].map(([a, b]) => ({ a, b, w: 9, cls: 'main' }));
+ for (const seed of [3, 8]) {
+  const tr = townTrails({ era: 'modern', streets: { verts, edges }, specs: [], specials: [], life: { cars: [] } }, seed, { snow: 0.6 });
+  cur['townTrailsModern' + seed] = H(tr) + ':' + tr.n;
+  ok(tr.n > 0 && tr.p.every(q => q[6] === 2), `modern trails ${seed}: ${tr.n} prints, all on sidewalks`);
+  ok(tr.p.filter(q => Math.abs(q[0]) > 8 && Math.abs(q[1]) < 4.7).length === 0, `modern trails ${seed}: none on the carriageway`);
  }
 }
 if (PRINT) {

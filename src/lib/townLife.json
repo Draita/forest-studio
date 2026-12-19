@@ -1,5 +1,17 @@
 {
  "cars": { "minWidth": 5, "kerb": 0.2, "endClear": 8, "junctionR": 8, "minSegment": 20, "step": 24, "cap": 30, "gateR": 14, "spacing": 7, "halfWidth": 0.95, "halfLength": 2.3, "skip": 0.35, "plazaSkip": 0.4, "plazaIn": 1.6, "variants": 20, "mix": [0, 0, 3, 3, 7, 7, 10, 18, 12, 14, 1, 11, 8, 4, 5, 17] },
  "folk": [["woman", "stand"], ["man", "walk"], ["woman", "walk"], ["man", "talk"], ["woman", "clasp"]],
- "tones": [0, 0.15, 0.3, 0.45, 0.6]
+ "tones": [0, 0.15, 0.3, 0.45, 0.6],
+ "trails": {
+  "stride": 0.72, "strideJitter": 0.06, "side": 0.09, "shoe": 0.27, "width": 0.105, "sizeJitter": 0.1, "yawJitter": 0.12, "cap": 900, "minSnow": 0.2,
+  "walk": { "runsPer100": 0.8, "gap": [6, 26], "len": [8, 28], "endClear": 3, "junctionClear": 3.5, "pairOdds": 0.25, "pairGap": 0.6 },
+  "old": { "minWidth": 3.6, "inner": 1.3, "outer": 0.5, "narrowBelow": 2.6, "narrowOff": 0.3, "wheelLo": 0.55, "wheelHi": 1.05 },
+  "modern": { "sidewalk": 2.5, "kerb": 0.18, "edge": 0.7 },
+  "doors": { "odds": 0.3, "max": 45, "out": 0.9, "minRun": 1.5 },
+  "plaza": { "paths": 7, "reach": 34, "stopAt": 2.6, "wander": 0.7 },
+  "pad": { "house": 0.3, "wall": 1.6, "special": 1.5, "car": 1.8 },
+  "lift": { "ground": 0.04, "old": 0.1, "modern": 0.2 },
+  "look": { "rim": [0.93, 0.96, 1], "dent": [0.3, 0.35, 0.44], "alpha": 0.82, "rimW": 0.34 },
+  "live": { "cap": 400, "stride": 0.7, "maxStep": 3, "radiusPad": 25 }
+ }
 }

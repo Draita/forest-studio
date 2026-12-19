@@ -85,7 +85,8 @@ import { FEATURES } from './features.js';
 import { bakeTreeWind, applySway, setWind, windTime, windPrev } from './graph/sinks/windsway.js';
 import { shutterPT } from './graph/sinks/shutter.js';
 import { WIND_DEFAULT } from './graph/lib/windfn.js';
-import { applyTown, clearTown, townPush, townStreetAt, specToBuilding, townLight } from './graph/sinks/city.js';
+import { applyTown, clearTown, townPush, townStreetAt, townSurface, specToBuilding, townLight } from './graph/sinks/city.js';
+import { applyPrints, livePrint, liveDue } from './graph/sinks/townPrints.js';
 import { runTown } from './graph/sinks/townRun.js';
 import { S, tameP, DEF, clampS, grainMin, OLIM, LIM, ART, SHUTTER, SHUTTERS } from './state.js';
 import { $, boot, fail, busy, paint, yieldNow } from './ui/boot.js';
@@ -1054,6 +1055,7 @@ const builders = {
   }
   townLit(o);
   townFolk(o);
+  applyPrints(o, t.trails, (x, z) => Ht(x + at[0], z + at[1]) - gy); /* seeded boot prints in the snow (lib/townTrails.js) */
  },
  trees(o, p) {
   if (p.sk?.g) return (tdBuild(o, p, { layerMat, barkTex, twigTex, TEX }), wells(o)); // a drawn tree: grown by the tree graph (ui/treeDraw.js)
@@ -6403,6 +6405,15 @@ const eyeLevel = () => {
  pcam.position.y += dy;
  ctlC.target.y += dy;
 };
+/* the walker's own prints in a town's snow: one every ~0.7 m, a 400 print ring (sinks/townPrints.js); none on water or on a ploughed modern carriageway */
+const townWalk = o => {
+ const x = pcam.position.x - o.position.x,
+  z = pcam.position.z - o.position.z;
+ if (!liveDue(o, x, z, o.userData.p.radius)) return;
+ const k = townSurface(o, x, z);
+ if (k < 0 || wet(pcam.position.x, pcam.position.z)) return;
+ livePrint(o, x, z, Ht(pcam.position.x, pcam.position.z) - o.position.y, k);
+};
 function fly(dt) {
  const f = keys.has('w') - keys.has('s'),
   sd = keys.has('d') - keys.has('a'),
@@ -6424,6 +6435,7 @@ function fly(dt) {
    pcam.position.z += dz;
    d.x += dx;
    d.z += dz;
+   townWalk(o);
   }
  ctlC.target.add(d);
  if (S.cam.walk) eyeLevel();

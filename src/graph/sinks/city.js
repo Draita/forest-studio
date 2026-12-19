@@ -583,7 +583,9 @@ export function applyTown(group, town, opts = {}) {
   st.misc.add(m);
   TC.g[k].dispose();
  }
- group.add(st.misc);
+ group.add(st.misc); st.era = town?.era ?? 'old';
+ st.coreR = town?.coreR ?? 0;
+ st.plaza = S?.market?.plaza?.length > 2 ? S.market.plaza : null;
  /* collision grids */
  st.grid = new Map();
  st.streetGrid = new Map();
@@ -765,4 +767,23 @@ export function townStreetAt(group, x, z) {
   if (Math.hypot(x - q[0], z - q[1]) < it.t) return true;
  }
  return false;
+}
+
+/* what a walker's boots stand on, for the snow prints (sinks/townPrints.js): -1 a modern / mixed carriageway (ploughed, wet: no print), 1 an old street or the plaza (trodden snow ribbon),
+   2 a modern sidewalk (shovelled band behind the kerb), 0 plain ground. Called once per stride, not per frame */
+export function townSurface(group, x, z) {
+ const st = group.userData.townSink;
+ if (!st) return 0;
+ const old = st.era === 'old' || (st.era === 'mixed' && Math.hypot(x, z) < st.coreR);
+ const it = st.streetGrid.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)));
+ if (it)
+  for (let i = 0; i < it.length; i++) {
+   const q = segPt(x, z, it[i].seg[0], it[i].seg[1]);
+   const d = Math.hypot(x - q[0], z - q[1]);
+   if (old) {
+    if (d < it[i].t) return 1;
+   } else if (d < it[i].t + 0.18) return -1;
+   else if (d < it[i].t + 0.18 + 2.5) return 2;
+  }
+ return st.plaza && inside(x, z, st.plaza) ? 1 : 0;
 }
