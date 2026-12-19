@@ -72,3 +72,4 @@ Pose library (tools/people/poses.py): the everyday poses are authored there; the
 
 - clouds over the visible sky (src/fog.js applyClouds): a baked tiling noise texture on a sky plane, after three.js SkyMesh (MIT, https://github.com/mrdoob/three.js, examples/jsm/objects/SkyMesh.js), reimplemented
 - rock spire prop (src/gen/props.js spire): stacked fractured blocks after infinigen's warped_rocks pillars (BSD-3-Clause, https://github.com/princeton-vl/infinigen), ideas only
+- modern roof plant and facade bay patterns (src/graph/lib/wfc.js, src/graph/nodes/building/styles/modernWfc.json, modernModules.js): the simple tiled Wave Function Collapse algorithm after marian42/wavefunctioncollapse (MIT, https://github.com/marian42/wavefunctioncollapse), re-implemented from the algorithm (idea only, no code copied)

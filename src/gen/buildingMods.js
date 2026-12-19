@@ -516,6 +516,8 @@ export function modern_(B, m, f, pal, k = 0) {
   const slab = MM['balcony/bar'].slab;
   B.box('concrete', f, 0, m.y + slab / 2, dep / 2, m.w, slab, dep, MC.slab);
   B.box('metal', f, 0, m.y + 0.6, dep - 0.03, m.w, MC.railH, 0.04, MC.metal);
+ } else if (m.type === 'pier') {
+  B.box('concrete', f, 0, m.y + m.h / 2, m.d / 2, m.w, m.h, m.d, M ? M.wall.map(x => x * 1.1) : MC.slab, 'bd');
  } else if (m.type === 'canopy') {
   B.box('metal', f, 0, m.y + m.h / 2, m.d / 2, m.w, m.h, m.d, MC.canopy);
  }
@@ -617,6 +619,22 @@ export function rooftop_(B, m) {
   B.box('metal', f, 0, top - 2.6, 0, 1.0, 0.06, 0.06, base);
   B.cone('metal', toW(f, 0.5, top - 3.6, 0.2), 0.45, 0.05, 0.25, 8, [0.85, 0.86, 0.86]);
   B.box('wlit', f, 0, top + 0.1, 0, 0.16, 0.16, 0.16, encLit([1, 0.08, 0.05], 1));
+  return;
+ }
+ if (v === 'skylight') {
+  B.box('metal', f, 0, m.y + 0.12, 0, m.w, 0.24, m.d, base);
+  B.box('wglass', f, 0, m.y + 0.3, 0, m.w - 0.3, 0.12, m.d - 0.3, MC.solar);
+  return;
+ }
+ /* duct run: a raised square duct on one centre leg; `corner` has an arm along +x and one along +z (WFC roof tiles, styles/modernWfc.json) */
+ if (v === 'duct') {
+  const dw = m.d * 0.8;
+  const yc = m.y + 0.2 + dw / 2;
+  B.box('metal', f, 0, m.y + 0.1, 0, 0.3, 0.2, 0.3, dark);
+  if (m.shape === 'corner') {
+   B.box('metal', f, m.w / 4 + dw / 4, yc, 0, m.w / 2 + dw / 2, dw, dw, base);
+   B.box('metal', f, 0, yc, m.w / 4 - dw / 4, dw, dw, m.w / 2 - dw / 2, base);
+  } else B.box('metal', f, 0, yc, 0, m.w, dw, dw, base);
   return;
  }
  if (v === 'vent') {
