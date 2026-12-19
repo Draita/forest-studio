@@ -11,8 +11,8 @@
   "plaza": { "paths": 7, "reach": 34, "stopAt": 2.6, "wander": 0.7 },
   "pad": { "house": 0.3, "wall": 1.6, "special": 1.5, "car": 1.8 },
   "lift": { "ground": 0.04, "old": 0.1, "modern": 0.2 },
-  "look": { "rim": [1, 1, 1], "dent": [0.92, 0.95, 1], "alpha": 0.9, "rimW": 0.32, "arch": 0.65, "blur": 2, "rimH": 0.45, "normal": 7, "ao": 0.1, "rough": [1, 0.8] },
-  "band": { "on": true, "width": 0.6, "piece": 4, "minPrints": 4, "color": [0.93, 0.94, 0.96], "alpha": 0.55, "below": 0.012, "cap": 700 },
+  "look": { "rim": [1, 1, 1], "dent": [0.62, 0.68, 0.8], "alpha": 0.9, "rimW": 0.32, "arch": 0.65, "blur": 2, "rimH": 0.45, "normal": 7, "ao": 0.3, "rough": [1, 0.8] },
+  "band": { "on": true, "width": 0.6, "piece": 4, "minPrints": 4, "color": [0.84, 0.86, 0.9], "alpha": 0.55, "below": 0.012, "cap": 700 },
   "live": { "cap": 400, "stride": 0.7, "maxStep": 3, "radiusPad": 25 }
  }
 }
