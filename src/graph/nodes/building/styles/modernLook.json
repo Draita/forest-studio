@@ -1,0 +1,68 @@
+{
+ "_": "Modern facade looks, read by gen/buildings.js + gen/buildingMods.js (era 'modern' styles only; old styles never touch this file). Colours sRGB hex or 0..1 rgb. `lit` = evening window light: on [lo, hi] = share of lit windows per building (one draw per building), fullFloor / darkFloor = chance a whole floor is lit (cool office light) / empty, cool = chance a lit window is cool white instead of warm, blind = chance of a half-pulled blind. `palettes` = whole-building looks (wall tone, glass, frame, spandrel), one draw per building. `shop` = street-wall ground floor shop fronts (chance, minimum wall length, shop unit width range, sign board colours).",
+ "light": {
+  "warm": [[[1, 0.52, 0.2], 3], [[1, 0.62, 0.3], 4], [[1, 0.74, 0.46], 3], [[1, 0.85, 0.66], 2]],
+  "cool": [[[0.7, 0.85, 1], 2], [[0.86, 0.93, 1], 3], [[0.95, 0.97, 1], 2]],
+  "bright": [0.45, 1],
+  "enc": 0.12,
+  "gain": 2.4
+ },
+ "sign": {
+  "boards": [[0.55, 0.1, 0.1], [0.1, 0.25, 0.5], [0.12, 0.4, 0.28], [0.9, 0.78, 0.2], [0.85, 0.85, 0.82], [0.15, 0.15, 0.17], [0.7, 0.3, 0.1]],
+  "letters": [[1, 0.9, 0.7], [1, 1, 1], [1, 0.55, 0.3], [0.5, 0.9, 1], [1, 0.4, 0.5]]
+ },
+ "styles": {
+  "concreteBlock": {
+   "palettes": [
+    { "wall": "#9a9a95", "glass": "#2a3a44", "frame": "#3b4045" },
+    { "wall": "#a8a69f", "glass": "#33424a", "frame": "#d9dcdc" },
+    { "wall": "#8d8f8c", "glass": "#3a4a52", "frame": "#2d3338" },
+    { "wall": "#b9b6ae", "glass": "#2c3b3a", "frame": "#5c4a3a" },
+    { "wall": "#7f8386", "glass": "#3d4f5c", "frame": "#c9ccce" },
+    { "wall": "#c3beb2", "glass": "#304048", "frame": "#3b4045" },
+    { "wall": "#8b8378", "glass": "#2f3d44", "frame": "#e8e6e0" },
+    { "wall": "#a39a8a", "glass": "#3a4a4a", "frame": "#2d3338" }
+   ],
+   "tone": [0.88, 1.12],
+   "lit": { "on": [0.22, 0.55], "fullFloor": 0.1, "darkFloor": 0.12, "cool": 0.5, "blind": 0.25 },
+   "frameW": 0.07,
+   "slab": { "h": 0.3, "d": 0.08, "tint": 1.1 },
+   "sill": { "d": 0.16, "tint": 1.12 },
+   "shop": { "chance": 0.55, "minWall": 9, "unit": [4, 7], "glassH": 3.0, "fascia": 0.8, "bulkhead": 0.35 }
+  },
+  "brickApartment": {
+   "palettes": [
+    { "wall": "#8a4b3a", "glass": "#3a4650", "frame": "#e8e6e0" },
+    { "wall": "#a2614a", "glass": "#36444c", "frame": "#f2f0ea" },
+    { "wall": "#b98a6a", "glass": "#3a4650", "frame": "#3b4045" },
+    { "wall": "#6b4a3c", "glass": "#33414a", "frame": "#e8e6e0" },
+    { "wall": "#c0b49a", "glass": "#3a4650", "frame": "#4a3a2c" },
+    { "wall": "#9c9488", "glass": "#36444c", "frame": "#e8e6e0" },
+    { "wall": "#c9a08a", "glass": "#3a4650", "frame": "#f2f0ea" },
+    { "wall": "#7c4636", "glass": "#2e3b44", "frame": "#d6d3cc" }
+   ],
+   "tone": [0.9, 1.1],
+   "lit": { "on": [0.3, 0.68], "fullFloor": 0.02, "darkFloor": 0.08, "cool": 0.15, "blind": 0.4 },
+   "frameW": 0.06,
+   "transom": 0.7,
+   "lintel": { "h": 0.14, "tint": 0.78 },
+   "sill": { "d": 0.14, "tint": 1.18 },
+   "shop": { "chance": 0.45, "minWall": 10, "unit": [3.5, 6], "glassH": 2.5, "fascia": 0.7, "bulkhead": 0.5 }
+  },
+  "curtainWall": {
+   "palettes": [
+    { "wall": "#3f6c7a", "glass": "#4a7a88", "frame": "#aeb4b8", "spandrel": "#2f4650" },
+    { "wall": "#4a7480", "glass": "#5a8a96", "frame": "#c4c8ca", "spandrel": "#34505a" },
+    { "wall": "#4a5d70", "glass": "#5b7186", "frame": "#9aa2a8", "spandrel": "#2e3b48" },
+    { "wall": "#6b5238", "glass": "#7a6044", "frame": "#3a2f26", "spandrel": "#4a3828" },
+    { "wall": "#2f3b44", "glass": "#3b4a55", "frame": "#2b3135", "spandrel": "#1f272d" },
+    { "wall": "#3d6b5c", "glass": "#4c7f6e", "frame": "#b6bcbe", "spandrel": "#2b4a40" },
+    { "wall": "#5d6a73", "glass": "#7488a0", "frame": "#d4d8da", "spandrel": "#3a444c" }
+   ],
+   "tone": [0.9, 1.1],
+   "lit": { "on": [0.22, 0.55], "fullFloor": 0.2, "darkFloor": 0.15, "cool": 0.75, "blind": 0.1 },
+   "frameW": 0.07,
+   "lobby": { "on": 0.92 }
+  }
+ }
+}

@@ -11,5 +11,9 @@
  "rooftop/lift": { "type": "rooftop", "var": "lift", "size": [4.5, 3.6, 4], "parts": ["box", "louvre"], "mat": { "box": "metal" } },
  "rooftop/tank": { "type": "rooftop", "var": "tank", "size": [2.4, 2.8, 2.4], "parts": ["cylinder", "legs"], "mat": { "box": "metal" } },
  "rooftop/solar": { "type": "rooftop", "var": "solar", "size": [4, 0.9, 2], "parts": ["panel", "frame"], "mat": { "box": "wglass" } },
- "rooftop/antenna": { "type": "rooftop", "var": "antenna", "size": [0.4, 9, 0.4], "parts": ["mast", "dish"], "mat": { "box": "metal" } }
+ "rooftop/antenna": { "type": "rooftop", "var": "antenna", "size": [0.4, 9, 0.4], "parts": ["mast", "dish"], "mat": { "box": "metal" } },
+ "rooftop/mech": { "type": "rooftop", "var": "mech", "size": [8, 3.2, 5], "parts": ["box", "louvre"], "mat": { "box": "metal" } },
+ "rooftop/vent": { "type": "rooftop", "var": "vent", "size": [0.9, 1.4, 0.9], "parts": ["stack", "cap"], "mat": { "box": "metal" } },
+ "rooftop/cooling": { "type": "rooftop", "var": "cooling", "size": [4.5, 2.4, 3], "parts": ["box", "fan"], "mat": { "box": "metal" } },
+ "shopfront/glass": { "type": "shopfront", "var": "glass", "recess": 0.22, "post": 0.08, "door": 1.5, "fasciaD": 0.12, "mat": { "glass": "wlit", "frame": "metal" } }
 }

@@ -17,12 +17,13 @@
  */
 import { floorTops, topFootprint, wallsOf, inset, area, bounds, pointIn } from '../../../lib/modernpoly.js';
 import MM from './modernModules.json' with { type: 'json' };
+import LOOK from './modernLook.json' with { type: 'json' };
 
 export const MODERN_MODULES = MM;
 const RIB = MM['window/ribbon'];
 
 /* modules this file owns: the modernMods node strips them before it re-places */
-export const isModernModule = m => m.type === 'balcony' || m.type === 'curtain' || m.type === 'canopy' || m.type === 'rooftop' || m.type === 'window' && m.var === 'ribbon';
+export const isModernModule = m => m.type === 'shopfront' || m.type === 'balcony' || m.type === 'curtain' || m.type === 'canopy' || m.type === 'rooftop' || m.type === 'window' && m.var === 'ribbon';
 
 const pickWeighted = (w, rng) => {
  const ks = Object.keys(w);
@@ -58,7 +59,7 @@ export function placeModernModules(spec, style, rng, o = {}) {
    /* ribbon: decided per wall so a facade reads as one design */
    if (mw.ribbon > 0 && k > 0 && (o.ribbon ?? true)) {
     const on = wallRand(spec, wi, 1) < (f.ribbonChance ?? 0.3);
-    if (on) out.push({ type: 'window', var: 'ribbon', wall: wi, u: w.len / 2, y: ys[k] + (style.sill || RIB.sill), w: w.len - 2 * Math.max(edge, 0.4), h: f.ribbonH || RIB.h, mull: f.mullionEvery || RIB.mullEvery });
+    if (on) out.push({ type: 'window', var: 'ribbon', wall: wi, u: w.len / 2, y: ys[k] + (style.sill || RIB.sill), w: w.len - 2 * Math.max(edge, 0.4), h: f.ribbonH || RIB.h, mull: f.mullionEvery || RIB.mullEvery, floor: k });
    }
    if (mw.curtain > 0) {
     const lobby = k === 0 && f.lobbyGlass;
@@ -85,6 +86,19 @@ export function placeModernModules(spec, style, rng, o = {}) {
   if (w) {
    const c = MODERN_MODULES['canopy/flat'];
    out.push({ type: 'canopy', var: 'flat', wall: w.i, u: w.len * (0.35 + 0.3 * rng()), y: (spec.plinth || 0) + c.clear, w: c.w, h: c.h, d: c.d });
+  }
+ }
+
+ /* shop front on the street wall's ground floor (modernLook.json styles.<id>.shop): wall hole + lit glass bays + fascia board, the door under the canopy when there is one */
+ const shop = LOOK.styles[style.id]?.shop;
+ if (shop && o.shop !== false && wallRand(spec, 99, 5) < shop.chance) {
+  const w = wallsOf(spec, 0).find(q => q.street && !q.party && q.len >= shop.minWall);
+  if (w) {
+   const h0 = floors[0].h;
+   const gh = Math.min(shop.glassH, h0 - shop.bulkhead - shop.fascia - 0.25);
+   const can = out.find(q => q.type === 'canopy' && q.wall === w.i);
+   const span = w.len - 1.6;
+   if (gh > 1.6 && span > 5) out.push({ type: 'shopfront', var: 'glass', wall: w.i, u: w.len / 2, y: ys[0], w: span, h: shop.bulkhead + gh + shop.fascia, bulk: shop.bulkhead, gh, fas: shop.fascia, du: can ? can.u : w.len / 2 + (wallRand(spec, 98, 6) - 0.5) * span * 0.5, floor: 0 });
   }
  }
 
@@ -123,4 +137,20 @@ function wallRand(spec, wi, salt) {
  h = Math.imul(h ^ h >>> 15, 0x2c1b3c6d) >>> 0;
  h = Math.imul(h ^ h >>> 12, 0x297a2d39) >>> 0;
  return ((h ^ h >>> 15) >>> 0) / 4294967296;
+}
+
+/*
+ * dropCovered(base, mods, spec) -> base modules without what the modern modules replace: punched windows under a ribbon (same wall and floor), and the windows, door and signs on the ground floor
+ * of a shop front wall. Both callers (building.modernMods node, specFromLot) use it so the glass never sits behind a second set of openings.
+ */
+export function dropCovered(base, mods, spec) {
+ const rib = new Set(mods.filter(m => m.type === 'window' && m.var === 'ribbon').map(m => m.wall + ':' + m.floor));
+ const shop = new Set(mods.filter(m => m.type === 'shopfront').map(m => m.wall));
+ const top0 = (spec.plinth || 0) + (spec.floors?.[0]?.h || 0);
+ if (!rib.size && !shop.size) return base;
+ return base.filter(m => {
+  if (m.type === 'window' && m.var !== 'ribbon' && rib.has(m.wall + ':' + m.floor)) return false;
+  if (shop.has(m.wall) && (m.type === 'window' || m.type === 'door' || m.type === 'sign' || m.type === 'shutter') && m.y < top0 - 0.2) return false;
+  return true;
+ });
 }
