@@ -15,6 +15,7 @@ import { townStrings } from '../../lib/streetLights.js';
 import { wetRamp } from '../../gen/streets.js';
 import { townClutter } from '../../lib/townClutter.js';
 import { specFromLot, LOT_ROOF, LOT_STYLE } from '../lib/buildingPipeline.js';
+import { styleOf } from '../nodes/building/styles/index.js';
 import { facadeProps, drawFacadeAtlas, ATLAS } from '../nodes/building/facadeProps.js';
 
 let warned = false;
@@ -111,15 +112,25 @@ function placeholder(s, gy) {
 let winOn = false;
 
 /* the real building: lot spec -> BuildingSpec on the ground under it -> buildingMesh geometry per material key, y = 0 at spec.base */
-function realOne(s, gy, ground, snow) {
+/* a mixed town's old core: lots of an old style (not era 'modern') get the old town's lit windows, clutter and snow */
+const oldLook = id => styleOf(LOT_STYLE[id] || id).era !== 'modern';
+
+function realOne(s, gy, ground, snow, mixed = false) {
  const field = { sample: (x, z) => ground(x, z) + gy };
  const spec = specFromLot(s, field);
  if (!spec) return false; /* degenerate lot: no building */
+ /* mixed town: old-core houses light their windows like the pure old town (wglass1..3 carry the warm glow, switched by townLight) */
+ if (mixed && oldLook(s.style)) spec.lit = true;
  const G = buildingMesh(spec, snow);
  const g = new THREE.Group();
  for (const k in G.g) {
-  const m = propMesh(G, k, k === 'wlit' && winOn);
-  if (k === 'wlit') m.userData.winLit = true;
+  const glow = /^wglass[123]$/.test(k);
+  const m = propMesh(G, k, (k === 'wlit' && winOn) || glow);
+  if (k === 'wlit' || glow) m.userData.winLit = true;
+  if (glow) {
+   m.userData.winGlow = m.material.emissiveIntensity;
+   m.material.emissiveIntensity = winOn ? m.userData.winGlow : 0;
+  }
   m.position.y = spec.base - gy;
   g.add(m);
  }
@@ -176,10 +187,10 @@ function propsMesh(list) {
  return g;
 }
 
-function buildOne(s, gy, ground, snow) {
+function buildOne(s, gy, ground, snow, mixed) {
  let g = null;
  try {
-  g = realOne(s, gy, ground, snow);
+  g = realOne(s, gy, ground, snow, mixed);
  } catch (e) {
   if (!warned) console.warn('town: buildingMesh failed, using the placeholder for', s.id, e);
   warned = true;
@@ -454,17 +465,18 @@ export function applyTown(group, town, opts = {}) {
  const snow = opts.snow ?? 0.6;
  const st = (group.userData.townSink ??= { b: new Map(), misc: null, grid: new Map(), streetGrid: new Map() });
  const specs = town?.specs ?? [];
+ const mixed = town?.era === 'mixed';
  const live = new Set();
  for (const s of specs) {
   live.add(s.id);
-  const sg = hash(sig(s) + '|' + s.footprint.map(q => Math.round(ground(q[0], q[1]) * 20)).join(',') + '|' + Math.round(gy * 100) + '|' + Math.round(snow * 100));
+  const sg = hash(sig(s) + '|' + s.footprint.map(q => Math.round(ground(q[0], q[1]) * 20)).join(',') + '|' + Math.round(gy * 100) + '|' + Math.round(snow * 100) + (mixed ? '|m' : ''));
   const old = st.b.get(s.id);
   if (old?.sig === sg) continue;
   if (old) {
    group.remove(old.g);
    disposeTree(old.g);
   }
-  const g = buildOne(s, gy, ground, snow);
+  const g = buildOne(s, gy, ground, snow, mixed);
   group.add(g);
   st.b.set(s.id, { sig: sg, g });
  }
@@ -563,7 +575,7 @@ export function applyTown(group, town, opts = {}) {
   g.dispose();
  }
  /* human clutter (lib/townClutter.js): bins, wreaths, garlands, tub firs, bicycles, grit bins, name plaques, the market tree; one mesh per material key, bulbs lit */
- const TC = propSet(oldTown ? townClutter(town, specs.map(s => st.b.get(s.id)?.g.userData.spec).filter(Boolean), gy) : [], ground);
+ const TC = propSet(oldTown || mixed ? townClutter(town, specs.map(s => st.b.get(s.id)?.g.userData.spec).filter(sp => sp && (oldTown || oldLook(sp.style))), gy) : [], ground);
  for (const k in TC.g) {
   const m = propMesh(TC, k, k === 'bulb');
   if (k === 'bulb') st.bulbs.push(m.material);
@@ -597,7 +609,7 @@ export function townLight(group, on) {
  const st = group.userData.townSink;
  winOn = !!on;
  group.traverse(o => {
-  if (o.userData.winLit) o.material.emissiveIntensity = on ? 2.4 : 0;
+  if (o.userData.winLit) o.material.emissiveIntensity = on ? o.userData.winGlow ?? 2.4 : 0;
  });
  for (const b of st?.bulbs ?? []) b.emissiveIntensity = on ? 40 : 0;
  const g = MAT.facadeGlow;

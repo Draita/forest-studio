@@ -36,6 +36,67 @@ const ek = (a, b) => {
    within 40 m, and the town centre (dense, so 0.375 m). Budget: about +50k triangles on the town scene, +67k on the Dusk street. Console-tunable before a rebuild. */
 export const ROOF_LOD = { at: LOOK.roofLod.map(c => c.slice()) } /* anchors: buildingLook.json roofLod */;
 
+/* crown of a tall modern tower: cornice, mechanical penthouse (pal.mod wall tone), red beacons on the corners; returns the penthouse circle { x, z, r } so rooftop units keep clear */
+function crownOf(spec, R, y0, pal, sd, B, edge, frameOf) {
+ const C = ML.crown;
+ const n = R.length;
+ const par = (spec.roof && spec.roof.parapet && spec.roof.parapet.h) || 0.6;
+ const wall = pal.wall.map(x => x * 1.1);
+ const E = Array.from({ length: n }, (_, i) => edge(R, i));
+ for (const e of E) {
+  const f = frameOf([e.a[0], 0, e.a[1]], e.dx, e.dz, e.nx, e.nz);
+  B.box('concrete', f, e.len / 2, y0 + C.cornice.lift + par * 0.5, C.cornice.out / 2 - 0.1, e.len + C.cornice.out, C.cornice.h, C.cornice.out + 0.2, wall);
+ }
+ /* beacons: the four furthest-apart corners at most, lifted on a short mast; vertex colour = glow colour x enc, lit by townLight like the windows */
+ const col = C.beacon.color.map(x => Math.pow(Math.min(1, x) * ML.light.enc, 1 / 2.2));
+ const cx = R.reduce((a, q) => a + q[0], 0) / n;
+ const cz = R.reduce((a, q) => a + q[1], 0) / n;
+ const idx = R.map((q, i) => i).sort((a, b) => Math.hypot(R[b][0] - cx, R[b][1] - cz) - Math.hypot(R[a][0] - cx, R[a][1] - cz)).slice(0, 4);
+ for (const i of idx) {
+  const k = Math.max(0, 1 - 0.7 / (Math.hypot(R[i][0] - cx, R[i][1] - cz) || 1));
+  const x = cx + (R[i][0] - cx) * k;
+  const z = cz + (R[i][1] - cz) * k;
+  const f = frameOf([x, 0, z], 1, 0, 0, 1);
+  B.box('metal', f, 0, y0 + par + 0.3, 0, 0.06, 0.6, 0.06, [0.12, 0.12, 0.13]);
+  B.box('wlit', f, 0, y0 + par + C.beacon.lift, 0, C.beacon.size, C.beacon.size, C.beacon.size, col);
+ }
+ const P = C.penthouse;
+ if (hh(sd, 960) >= P.chance) return null;
+ let li = 0;
+ for (let i = 1; i < n; i++) if (E[i].len > E[li].len) li = i;
+ const d = E[li];
+ const ext = (ax, az) => {
+  const v = R.map(q => (q[0] - cx) * ax + (q[1] - cz) * az);
+  return [Math.min(...v), Math.max(...v)];
+ };
+ const [u0, u1] = ext(d.dx, d.dz);
+ const [v0, v1] = ext(d.nx, d.nz);
+ const sh = P.share[0] + (P.share[1] - P.share[0]) * hh(sd, 961);
+ const pw = (u1 - u0) * sh;
+ const pd = (v1 - v0) * sh;
+ const ux = (u0 + u1) / 2;
+ const vz = (v0 + v1) / 2;
+ const px = cx + d.dx * ux + d.nx * vz;
+ const pz = cz + d.dz * ux + d.nz * vz;
+ const inPoly = (x, z) => {
+  let c = false;
+  for (let i = 0, j = n - 1; i < n; j = i++) if (R[i][1] > z !== R[j][1] > z && x < ((R[j][0] - R[i][0]) * (z - R[i][1])) / (R[j][1] - R[i][1]) + R[i][0]) c = !c;
+  return c;
+ };
+ for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) if (!inPoly(px + d.dx * sx * pw * 0.6 + d.nx * sz * pd * 0.6, pz + d.dz * sx * pw * 0.6 + d.nz * sz * pd * 0.6)) return null;
+ if (pw < 3 || pd < 3) return null;
+ const ph = P.h[0] + (P.h[1] - P.h[0]) * hh(sd, 962);
+ const f = frameOf([px, 0, pz], d.dx, d.dz, d.nx, d.nz);
+ const pc = pal.wall.map(x => x * P.tone);
+ B.box('concrete', f, 0, y0 + ph / 2, 0, pw, ph, pd, pc);
+ B.box('concrete', f, 0, y0 + ph + 0.06, 0, pw + 0.3, 0.12, pd + 0.3, wall);
+ for (let i = 0; i < 3; i++) {
+  const yy = y0 + ph * (0.3 + 0.2 * i);
+  B.quad('metal', toW(f, -pw / 2 + 0.3, yy, pd / 2 + 0.01), toW(f, pw / 2 - 0.3, yy, pd / 2 + 0.01), toW(f, pw / 2 - 0.3, yy + 0.2, pd / 2 + 0.01), toW(f, -pw / 2 + 0.3, yy + 0.2, pd / 2 + 0.01), f.n, [0.08, 0.09, 0.1]);
+ }
+ return { x: px, z: pz, r: Math.hypot(pw, pd) / 2 + 0.5 };
+}
+
 export function buildingMesh(spec, snow = 0) {
  if (!spec || !spec.footprint || spec.footprint.length < 3) return { g: {}, r: 0, h: 0, lit: false };
  /* swapped parts (lib/houseGroups.js): spec.looks.walls / .roof name the style the walls / roof take their materials and colours from; none = spec.style */
@@ -604,6 +665,9 @@ export function buildingMesh(spec, snow = 0) {
    }
   }
  }
+ /* tower crown (modern styles over crown.minH, data in modernLook.json "crown"): cornice band round the top, a mechanical penthouse, red aviation beacons on the roof corners (hash stream, no rng) */
+ const CR = ML.crown;
+ const crown = pal.mod && topY >= CR.minH && fl.length ? crownOf(spec, ring(fl.length - 1), (spec.roof && spec.roof.y0) || topY, pal, sd, B, edge, frameOf) : null;
  /* modules */
  const lit = !!spec.lit;
  for (const m of spec.modules || []) {
@@ -611,6 +675,7 @@ export function buildingMesh(spec, snow = 0) {
    /* some houses have no dormers, some roofs no chimney (hash stream, not the seeded rng) */
    if (m.type === 'dormer' && hh(sd, 20, Math.round(m.pos[0] * 10) + Math.round(m.pos[1] * 10) * 977) < 0.4) continue;
    if (m.type === 'chimney' && hh(sd, 21, Math.round(m.pos[0] * 10) + Math.round(m.pos[1] * 10) * 977) < 0.15) continue;
+   if (m.type === 'rooftop' && crown && Math.hypot(m.pos[0] - crown.x, m.pos[1] - crown.z) < crown.r + Math.hypot(m.w, m.d) / 2) continue;
    if (m.type === 'dormer') dormer_(B, m, pal, sn, SNOW);
    else if (m.type === 'chimney') chimney_(B, m, pal, sn, SNOW);
    else if (m.type === 'rooftop') rooftop_(B, m);
