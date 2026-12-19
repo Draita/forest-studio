@@ -4,21 +4,35 @@
  *  - eave gutters on non-party walls (zinc grey, a quarter copper-green), snow caps and a few icicles, one downpipe per house (gooseneck, pipe, shoe), on a street wall when there is one
  *  - an enamel house-number plaque beside every door (number from the seed)
  *  - shop houses (spec.shop, set by building.facade): a painted fascia board above the enlarged ground-floor windows, a wrought-iron bracket sign on the first floor,
- *    and a warm glow quad in each shop window between the pane and the glazing bars
+ *    and an interior-mapped quad (material wshopold, oldShop.json: shelves, counter, pendant lamps; a share of shops shut and dark) in each shop window between the pane and the glazing bars
  * The town sink merges every house's arrays into one mesh per material (2 draw calls for the whole town). All text is in one 1024 px canvas atlas (drawFacadeAtlas);
  * the other pieces sample its white strip and carry their colour as vertex colour (linear).
  */
 import { floorYs, floorRing, topRing, styleOf } from './common.js';
 import SHOP from './shops.json' with { type: 'json' };
+import OLD from './oldShop.json' with { type: 'json' };
 
 /* shop word, board colour, letter colour (shops.json, shared with building.facade) */
 export const SHOPS = SHOP.shops;
+export { OLD };
+/* old shop interior type (index into oldShop.json types) of a shop word index, by the word's `kinds` entry */
+export const shopType = word => Math.max(0, OLD.types.findIndex(t => t.kinds.includes(SHOPS[word % SHOPS.length][0])));
+/* window-local packed uv of the interior-mapping quad (same contract as buildingMods roomQuad / roomNode): corners bl br tr tl */
+export const roomUv = (w, h, mode) => {
+ const wq = Math.max(1, Math.round(w * 4));
+ const hq = Math.max(1, Math.round(h * 4));
+ const bx = 16 * wq + 1;
+ const by = 16 * (mode + 8 * hq) + 1;
+ return [[bx, by], [bx + wq / 4, by], [bx + wq / 4, by + hq / 4], [bx, by + hq / 4]];
+};
 export const ATLAS = 1024;
 /* atlas layout (canvas px, y down): house numbers 1..32 in 128 x 96 cells (y 0..384), fascia boards 512 x 80 (y 384..704), bracket boards 256 x 144 (y 704..992), white strip (y 992..1024) */
 const uvR = (x, y, w, h) => [x / ATLAS, 1 - (y + h) / ATLAS, (x + w) / ATLAS, 1 - y / ATLAS];
 const WHITE = uvR(480, 1004, 64, 8);
-const NUM = k => uvR((k % 8) * 128, Math.floor(k / 8) * 96, 128, 96);
-const FASCIA = k => uvR((k % 2) * 512, 384 + Math.floor(k / 2) * 80, 512, 80);
+/* seen from outside a wall (outward normal n = (dz, 0, -dx)) the reader's right is -d, so text laid along +d came out mirrored: the u range of wall-facing text quads runs reversed */
+const flipU = r => [r[2], r[1], r[0], r[3]];
+const NUM = k => flipU(uvR((k % 8) * 128, Math.floor(k / 8) * 96, 128, 96));
+const FASCIA = k => flipU(uvR((k % 2) * 512, 384 + Math.floor(k / 2) * 80, 512, 80));
 const BLADE = k => uvR((k % 4) * 256, 704 + Math.floor(k / 4) * 144, 256, 144);
 
 /* the atlas, drawn into any 2D canvas context of ATLAS x ATLAS (the sink owns the canvas and texture) */
@@ -225,6 +239,13 @@ export function facadeProps(spec, snow = 0, y0 = 0) {
  const wf = (0.88 + 0.24 * hh(sd, 30)) * 1.1;
  const hf = (0.9 + 0.2 * hh(sd, 31, 0)) * 1.05;
  const rc = 0.15 + 0.08 * hh(sd, 32, 0);
+ /* shop interior: type from the shop word, one shut-or-open draw per house, tungsten colour from the weighted list, brightness per type (linear vertex colour = colour x brightness x enc, as encLit) */
+ const ty = shopType(sh.word);
+ const shut = hh(sd, 79) < OLD.closed;
+ let lw = hh(sd, 83) * OLD.light.reduce((q, x) => q + x[1], 0);
+ const lc = (OLD.light.find(x => (lw -= x[1]) < 0) || OLD.light[0])[0];
+ const lb = (OLD.bright[0] + (OLD.bright[1] - OLD.bright[0]) * hh(sd, 84)) * OLD.types[ty].bright * (shut ? 0.9 : 1);
+ const glowC = lc.map(x => Math.min(1, x * lb) * OLD.enc);
  let top = 0;
  for (const m of spec.modules || []) {
   if (m.wall !== sh.wall || m.floor !== 0) continue;
@@ -234,7 +255,12 @@ export function facadeProps(spec, snow = 0, y0 = 0) {
   const h = m.h * hf;
   top = Math.max(top, m.y + h + 0.2);
   const z = 0.02 - rc;
-  face(out.g, [W(e, m.u - w / 2, z, m.y), W(e, m.u + w / 2, z, m.y), W(e, m.u + w / 2, z, m.y + h), W(e, m.u - w / 2, z, m.y + h)], e.n, white);
+  const at0 = out.g.U.length;
+  face(out.g, [W(e, m.u - w / 2, z, m.y), W(e, m.u + w / 2, z, m.y), W(e, m.u + w / 2, z, m.y + h), W(e, m.u - w / 2, z, m.y + h)], e.n, glowC.map(x => x * (0.9 + 0.2 * hh(sd, 82, m.u * 7 | 0))), white);
+  roomUv(w, h, ty + (shut ? 4 : 0)).forEach((q, i) => {
+   out.g.U[at0 + 2 * i] = q[0];
+   out.g.U[at0 + 2 * i + 1] = q[1];
+  });
  }
  /* fascia: 6.4 : 1 like its atlas cell, as tall as the room under the first-floor belt allows */
  const room = ys[1] - 0.08 - top;
