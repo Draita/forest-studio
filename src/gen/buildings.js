@@ -530,18 +530,20 @@ export function buildingMesh(spec, snow = 0) {
     const sunMelt = Math.exp(-Math.pow((az - 215) / 55, 2)) * (0.5 + 0.5 * pitch / 0.9);
     sunK = 0.95 + 0.09 * Math.exp(-Math.pow((az - 200) / 70, 2)) * Math.min(1, pitch / 0.5);
     const thin = S.facade && S.facade.kind === 'timber' ? 0.6 : 1;
-    const ridgeBare = hh(sid, 9) < 0.8 ? 0.95 : 0.35;
+    const ridgeBare = hh(sid, 9) < 0.8 ? 0.6 : 0.3;
     /* snow height at a roof point (>= 0, tapering smoothly to 0): noise patches, melt stripes along the tile rows (over the rafters), a bare band along the ridge,
        thin around chimneys, slid eave strips and steep pitches. Where it gets thin the colour blends to dirty tile. */
     const sh = q => {
      if (f.kind === 'coping') return dep;
      const u = q[0] * tx + q[2] * tz;
      const t = (q[1] - lo) / (hi - lo || 1);
-     const nz = vn(sd + 5, q[0] * 0.7, q[2] * 0.7 + q[1] * 0.3) + 0.35 * (1 - sstep(0.4, 0.9, pitch)) - 0.1;
-     let h = dep * Math.max(0, nz * 1.7 - 0.25);
+     /* continuous blanket: noise only varies the depth (0.6-1.3 of dep), it never cuts bare holes, so a snowed roof reads covered to the eaves and verges */
+     const nz = vn(sd + 5, q[0] * 0.7, q[2] * 0.7 + q[1] * 0.3);
+     let h = (dep) * (0.6 + 0.7 * nz);
+     if (pitch > 0.45) h = Math.max(h, 0.03 * (1 - sstep(0.95, 1.2, pitch)) * (0.7 + 0.6 * nz));
      const mz = vn(sd + 9, u * 0.16 + sid * 0.01, t * 0.5 + q[1] * 0.1);
-     const meltAmt = Math.min(1, houseMelt * 0.6 + sunMelt * 0.55 + 0.2 * (1 - sstep(0, 0.3, t)));
-     h *= thin * (1 - sstep(0.62 - 0.45 * meltAmt, 0.9 - 0.45 * meltAmt, mz) * 0.97);
+     const meltAmt = Math.min(1, houseMelt * 0.6 + sunMelt * 0.4);
+     h *= thin * (1 - sstep(0.62 - 0.45 * meltAmt, 0.9 - 0.45 * meltAmt, mz) * (0.25 + 0.55 * houseMelt));
      const tt = t + 0.07 * (vn(sd + 11, u * 1.3, 0.5) - 0.5);
      h *= 1 - ridgeBare * sstep(0.78, 0.94, tt);
      if (slid) h *= 0.25 + 0.75 * sstep(0, 0.45, t);
