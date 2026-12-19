@@ -1,6 +1,6 @@
 {
  "note": "written by tools/graph/perf-check.mjs --update; times in ms on the machine that wrote it, cal = its calibration loop",
- "cal": 27,
+ "cal": 27.8,
  "runs": 5,
  "scenes": {
   "preset:Return Home": {
@@ -160,13 +160,18 @@
    "heapMB": 30.4
   },
   "preset:Snowy old town": {
-   "total": 172.6,
+   "total": 381.7,
    "nodeMs": {
-    "mesh": 81.92,
-    "plantFit": 17.05,
-    "plantPts": 15.26,
-    "layer1.needles": 10.31,
-    "layer2.needles": 7.04
+    "mesh": 178.07,
+    "plantPts": 39.97,
+    "plantFit": 37.33,
+    "layer1.needles": 21.71,
+    "layer2.needles": 15.34,
+    "spruceAsset": 8.97,
+    "layer1.out": 8.91,
+    "layer3.needles": 7.39,
+    "layer2.out": 6.22,
+    "erosion": 5.09
    },
    "tris": 401238,
    "points": 104199,
