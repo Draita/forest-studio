@@ -31,7 +31,7 @@ const WALL_T = 1.2;
 const GATE_GAP = 4;
 const MAT = {};
 const mat = (k, c, rough = 0.9) => (MAT[k] ??= new THREE.MeshStandardMaterial({ color: c, roughness: rough }));
-const WALLC = { halfTimber: '#b9a58a', plasterTown: '#c9bfb0', cottage: '#b8a690', barn: '#7d6a58', concreteBlock: '#9a9c9e', church: '#a9a49c', churchTower: '#a9a49c' };
+const WALLC = { halfTimber: '#b9a58a', plasterTown: '#c9bfb0', cottage: '#b8a690', barn: '#7d6a58', concreteBlock: '#9a9c9e', brickApartment: '#8a4b3a', curtainWall: '#5f7f8f', church: '#a9a49c', churchTower: '#a9a49c' };
 const hash = s => {
  let h = 2166136261;
  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
@@ -483,7 +483,9 @@ export function applyTown(group, town, opts = {}) {
  }
  st.misc = new THREE.Group();
  const S = town?.streets;
- if (S?.edges?.length) {
+ /* modern / mixed towns (town.era): the street layer build in main.js draws the carriageways; the ribbons, string lights and clutter are the old town's */
+ const oldTown = !town?.era || town.era === 'old';
+ if (oldTown && S?.edges?.length) {
   const list = S.edges.map(e => [S.verts[e.a], S.verts[e.b], e.w]);
   const m = new THREE.Mesh(ribbons(list, (x, z) => ground(x, z), 0.07), streetMat());
   m.receiveShadow = true;
@@ -534,7 +536,7 @@ export function applyTown(group, town, opts = {}) {
   }
  });
  /* Christmas string lights, market swags and overhead wires (lib/streetLights.js): one merged mesh per material key, the bulbs lit */
- const SL = propSet(townStrings(town), ground);
+ const SL = propSet(oldTown ? townStrings(town) : [], ground);
  st.bulbs = [];
  for (const k in SL.g) {
   const m = propMesh(SL, k, k === 'bulb');
@@ -557,7 +559,7 @@ export function applyTown(group, town, opts = {}) {
   g.dispose();
  }
  /* human clutter (lib/townClutter.js): bins, wreaths, garlands, tub firs, bicycles, grit bins, name plaques, the market tree; one mesh per material key, bulbs lit */
- const TC = propSet(townClutter(town, specs.map(s => st.b.get(s.id)?.g.userData.spec).filter(Boolean), gy), ground);
+ const TC = propSet(oldTown ? townClutter(town, specs.map(s => st.b.get(s.id)?.g.userData.spec).filter(Boolean), gy) : [], ground);
  for (const k in TC.g) {
   const m = propMesh(TC, k, k === 'bulb');
   if (k === 'bulb') st.bulbs.push(m.material);

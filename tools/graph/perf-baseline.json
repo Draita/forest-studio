@@ -1,6 +1,6 @@
 {
  "note": "written by tools/graph/perf-check.mjs --update; times in ms on the machine that wrote it, cal = its calibration loop",
- "cal": 44.8,
+ "cal": 27.8,
  "runs": 5,
  "scenes": {
   "preset:Return Home": {
@@ -395,6 +395,34 @@
    "instances": 54261,
    "nodes": 84,
    "heapMB": 30.4
+  },
+  "preset:Modern city": {
+   "total": 139.7,
+   "nodeMs": {
+    "mesh": 88.78,
+    "plantFit": 17.26,
+    "plantPts": 16.85
+   },
+   "tris": 182874,
+   "points": 104199,
+   "curves": 0,
+   "instances": 47808,
+   "nodes": 48,
+   "heapMB": 15.2
+  },
+  "preset:Mixed town": {
+   "total": 134.7,
+   "nodeMs": {
+    "mesh": 85.06,
+    "plantFit": 16.91,
+    "plantPts": 16.11
+   },
+   "tris": 182874,
+   "points": 104199,
+   "curves": 0,
+   "instances": 47808,
+   "nodes": 48,
+   "heapMB": 15.2
   }
  }
 }

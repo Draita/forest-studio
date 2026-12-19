@@ -1,0 +1,18 @@
+{
+ "_about": "The draw tool tree graph (graph/lib/sketchTree.js). species: the config card choices (fam conifer | broad, tex: the species the bark and twig textures know). coniferReach: the pine whorl reach profile (Spruce takes it x 0.82). broad: per broadleaf species, silhouette cb / ct / prof, limb angle ang / angT, lr limb length by height [[H, lengthRel]], leaf card size, limb mode, gravity grav, wander wan, lean, slenderness sl.",
+ "species": {
+  "Pine": {"fam":"conifer","tex":"Pine"},
+  "Spruce": {"fam":"conifer","tex":"Pine"},
+  "Oak": {"fam":"broad","tex":"Oak"},
+  "Beech": {"fam":"broad","tex":"Beech"},
+  "Ash": {"fam":"broad","tex":"Ash"},
+  "Birch": {"fam":"broad","tex":"Birch"}
+ },
+ "coniferReach": [[0,0.885],[0.25,0.68],[0.5,0.47],[0.75,0.26],[1,0.04]],
+ "broad": {
+  "Oak": {"cb":0.34,"ct":0.68,"prof":[[0,0.62],[0.35,1],[0.7,0.8],[1,0.3]],"ang":64,"angT":45,"lr":[[6,0.692],[12,0.683],[20,0.61]],"leaf":0.5,"mode":"spiral","grav":-0.02,"wan":0.25,"lean":0.12,"sl":27},
+  "Beech": {"cb":0.3,"ct":0.7,"prof":[[0,0.7],[0.4,1],[0.75,0.8],[1,0.3]],"ang":48,"angT":40,"lr":[[6,0.6],[12,0.58],[20,0.52]],"leaf":0.38,"mode":"spiral","grav":0.02,"wan":0.18,"lean":0.05,"sl":30},
+  "Ash": {"cb":0.42,"ct":0.7,"prof":[[0,0.55],[0.4,0.95],[0.75,0.8],[1,0.35]],"ang":52,"angT":42,"lr":[[6,0.5],[12,0.46],[20,0.4]],"leaf":0.42,"mode":"opposite","grav":0,"wan":0.2,"lean":0.06,"sl":31},
+  "Birch": {"cb":0.4,"ct":0.75,"prof":[[0,0.5],[0.4,0.8],[0.75,0.7],[1,0.25]],"ang":38,"angT":30,"lr":[[6,0.4],[12,0.38],[20,0.34]],"leaf":0.28,"mode":"spiral","grav":-0.06,"wan":0.3,"lean":0.1,"sl":40}
+ }
+}

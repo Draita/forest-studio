@@ -69,6 +69,8 @@
   { "name": "Snowman", "kind": "place", "obj": "prop", "p": { "type": "snowman" } },
   { "name": "Broken branch", "kind": "place", "obj": "prop", "p": { "type": "broken branch" } },
   { "name": "Old town", "kind": "place", "obj": "town", "p": {} },
+  { "name": "Modern city", "kind": "place", "obj": "town", "p": { "era": "modern", "wall": false, "radius": 200, "light": "on" } },
+  { "name": "Mixed town", "kind": "place", "obj": "town", "p": { "era": "mixed", "wall": false, "radius": 220, "coreR": 80, "light": "on" } },
   { "name": "Soft hill", "kind": "sculpt", "mode": "raise", "size": 30, "hard": 10, "strength": 40 },
   { "name": "Ridge", "kind": "sculpt", "mode": "raise", "size": 10, "hard": 50, "strength": 60 },
   { "name": "Dip", "kind": "sculpt", "mode": "lower", "size": 18, "hard": 20, "strength": 40 },

@@ -964,7 +964,7 @@ export const KIND = {
  flight: { name: 'Flight path', p: { loop: false, id: '' } },
  trail: { name: 'Footprints', p: { length: 14, stride: 0.75, wander: 0.25, walkers: 1, seed: 1, color: '#c9d0d6', depth: 0.09, drag: 0.5, age: 0.15 } },
  streets: { name: 'Streets', p: { era: 'old', layout: 'cross', seed: 1, snow: 0.7, lamps: true, furniture: true, light: false, houses: false, density: 1 } },
- town: { name: 'Town', p: { seed: 1, era: 'old', radius: 175, cells: 125, wall: true, gates: 4, lanes: 0.4, streetW: 6 } },
+ town: { name: 'Town', p: { seed: 1, era: 'old', radius: 175, cells: 125, wall: true, gates: 4, lanes: 0.4, streetW: 6, coreR: 70 } },
 };
 // terrain UV at a world point (bilinear on the arc-length UV grid), so snow meshes laid on the ground tile exactly like it
 const uvAt = (x, z) => {
@@ -1034,6 +1034,24 @@ const builders = {
   const t = runTown(p, { H: Ht, wet, at });
   o.userData.town = t;
   applyTown(o, t, { ground: (x, z) => Ht(x + at[0], z + at[1]) - gy, groundY: gy });
+  /* modern / mixed: the street layer (kerbs, lamps, furniture) follows the town's era and road graph, built on a stand-in host and kept in one child group */
+  if (o.userData.tsGroup) (o.remove(o.userData.tsGroup), disposeTree(o.userData.tsGroup), (o.userData.tsGroup = null));
+  o.userData.relight = null;
+  if (t.era && t.era !== 'old' && t.list?.length) {
+   const host = new THREE.Group();
+   host.position.copy(o.position);
+   host.updateMatrixWorld(true);
+   try {
+    builders.streets(host, { ...KIND.streets.p, era: t.era, coreX: 0, coreZ: 0, coreR: p.coreR ?? Math.round(p.radius * 0.4), seed: p.seed, snow: 0.6, light: p.light === 'on', list: t.list });
+    const ts = new THREE.Group();
+    host.children.slice().forEach(c => ts.add(c));
+    o.add(ts);
+    o.userData.tsGroup = ts;
+    o.userData.relight = host.userData.relight;
+   } catch (e) {
+    console.warn('town streets', e);
+   }
+  }
   townLit(o);
   townFolk(o);
  },
@@ -1984,7 +2002,7 @@ const clear = (o, kind = o.userData.kind) => (
  o.traverse(m => m !== o && m.isMesh && (m.dispatchEvent({ type: 'dispose' }), m.userData.ig?.dispose())) /* ig: the level-3 impostor geometry (impostor.js impGeo) */,
  /* crows: their InstancedMeshes sit in per-slot Groups (no material on o's children), birds.js crowBuild lists the per-set materials in o.userData.mats */
  kind === 'birds' && (o.userData.mats?.forEach(m => m.dispose()), (o.userData.mats = null)),
- kind === 'town' ? clearTown(o) : (o.userData.tdG && disposeTree(o), o.children.slice().forEach(c => {
+ kind === 'town' ? (clearTown(o), o.userData.tsGroup && (o.remove(o.userData.tsGroup), disposeTree(o.userData.tsGroup), (o.userData.tsGroup = null))) : (o.userData.tdG && disposeTree(o), o.children.slice().forEach(c => {
   o.remove(c);
   if (c.userData.sub) return clear(c, 'trees');
   if ((['model', 'person', 'group'].includes(kind) && !c.userData.patch) || !c.material) return;
@@ -4227,6 +4245,8 @@ export function objPanel() {
    if (flockRoute(o)) advanced.add(p, 'follow', ...OLIM.birds.follow, 0.01).name('Follow strength');
   },
   town: () => {
+   objGui.add(p, 'era', ['old', 'modern', 'mixed']).name('Era');
+   if (p.era === 'mixed') objGui.add(p, 'coreR', 20, Math.max(40, p.radius), 1).name('Old core radius (m)');
    objGui.add(p, 'radius', ...OLIM.town.radius, 1).name('Radius (m)');
    objGui.add(p, 'cells', ...OLIM.town.cells, 1).name('Districts');
    objGui.add(p, 'wall').name('City wall');
@@ -4275,7 +4295,7 @@ export function objPanel() {
   const MAIN = {
    building: ['Style', 'Footprint', 'Floors (0 = from style)', 'Roof', 'Snow cover'],
    streets: ['Era', 'Layout', 'Snow cover', 'Lamps lit', 'Furniture'],
-   town: ['Radius (m)', 'Districts', 'Lights (auto = at dusk)', 'Draw boundary', 'Bake to buildings'],
+   town: ['Era', 'Old core radius (m)', 'Radius (m)', 'Districts', 'Lights (auto = at dusk)', 'Draw boundary', 'Bake to buildings'],
    trail: ['Length (m)', 'Walkers', 'Snow depth (m)', 'Redraw path', 'Draw a path for it', 'Figure at trail end']
   }[sel.userData.kind];
   const rest = MAIN && objGui.controllers.filter(c => !MAIN.includes(c._name));

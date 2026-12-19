@@ -16,6 +16,18 @@ import LP from './lotPresets.json' with { type: 'json' };
 /* ward -> house style, farmstead and church recipes: lotPresets.json */
 const kindFor = ward => Object.hasOwn(LP.wardStyle, ward) ? LP.wardStyle[ward] : LP.wardStyleDefault;
 
+/* modern / mixed towns: lotPresets.json "era" by block.era (set by city.roadBlocks); a weighted style pick, by distance band when the era has bands */
+const pickStyle = (E, rn, rng) => {
+ const w = E.styles || (E.bands.find(b => rn <= b.to) || E.bands[E.bands.length - 1]).styles;
+ const ks = Object.keys(w);
+ let r = rng() * ks.reduce((s, k) => s + w[k], 0);
+ for (const k of ks) {
+  r -= w[k];
+  if (r <= 0) return k;
+ }
+ return ks[ks.length - 1];
+};
+
 export default defineNode({
  id: 'city.lots',
  title: 'Lots',
@@ -52,11 +64,14 @@ export default defineNode({
    }
    return [lo, hi];
   };
+  /* lot inputs of the block being split: the node inputs, or those overridden by its era */
+  let K = i;
   const emit = (b, poly, id) => {
-   const d = poly.t.map(t => t === 'street' ? rng() * i.setback : t === 'cut' ? 0.02 : 0.4);
+   const fixed = Array.isArray(K.setback) ? K.setback[0] + rng() * (K.setback[1] - K.setback[0]) : -1;
+   const d = poly.t.map(t => t === 'street' ? (fixed >= 0 ? fixed : rng() * K.setback) : t === 'cut' ? 0.02 : 0.4);
    const tg = { p: poly.p, t: poly.p.map((_, k) => k) };
    const r = insetTagged(tg, d);
-   if (!r || area(r.p) < i.minArea) return;
+   if (!r || area(r.p) < K.minArea) return;
    const bb = obb(r.p);
    if (bb.d < 3.2) return;
    const kinds = r.t.map(t => poly.t[t]);
@@ -77,7 +92,7 @@ export default defineNode({
    });
    const a = r.p[fi];
    const e = r.p[(fi + 1) % r.p.length];
-   lots.push({ id, ward: b.ward, style: kindFor(b.ward), p: r.p, party: kinds.map(k => k === 'cut'), street, front: [(e[0] - a[0]) / fl, (e[1] - a[1]) / fl], base: lo, plinth: hi - lo + 0.3, wd: bb.d, len: bb.w });
+   lots.push({ id, ward: b.ward, style: b.era ? pickStyle(LP.era[b.era], b.rn, rng) : kindFor(b.ward), p: r.p, party: kinds.map(k => k === 'cut'), street, front: [(e[0] - a[0]) / fl, (e[1] - a[1]) / fl], base: lo, plinth: hi - lo + 0.3, wd: bb.d, len: bb.w });
   };
   const split = (b, poly, id, depth) => {
    let fi = -1;
@@ -100,13 +115,13 @@ export default defineNode({
    const nz = ux;
    let dp = 0;
    for (const q of poly.p) dp = Math.max(dp, (q[0] - a[0]) * nx + (q[1] - a[1]) * nz);
-   if (dp > i.maxDepth * 1.15) {
-    const cut = i.maxDepth * (0.85 + rng() * 0.15);
+   if (dp > K.maxDepth * 1.15) {
+    const cut = K.maxDepth * (0.85 + rng() * 0.15);
     const c = nx * a[0] + nz * a[1] + cut;
     split(b, clipHalf(poly, -nx, -nz, -c, 'back'), id, depth + 1);
     return;
    }
-   const F = i.frontage * (0.85 + rng() * 0.3);
+   const F = K.frontage * (0.85 + rng() * 0.3);
    if (fl > F * 1.45) {
     const pieces = Math.max(2, Math.round(fl / F));
     const t = Math.floor(pieces / 2) / pieces + (rng() - 0.5) * 0.12 / pieces;
@@ -120,6 +135,7 @@ export default defineNode({
    emit(b, poly, id);
   };
   for (const b of blocks) {
+   K = b.era ? { ...i, ...LP.era[b.era].lot } : i;
    const poly = { p: b.p, t: b.k };
    if (b.ward === 'church' && church(b, lots, i)) continue;
    split(b, poly, b.cell + '', 0);

@@ -704,6 +704,70 @@
     "fields": "9b7a9de8036a7ac7",
     "other": "4cb976c80f8b0185"
    }
+  },
+  "preset:Modern city": {
+   "1": {
+    "geometry": "ff0cde8ba233ad0f",
+    "instances": "c26e393bddd5cbf6",
+    "fields": "11bb591d2211ba12",
+    "other": "44be2cb262cc8b45"
+   },
+   "2": {
+    "geometry": "ff0cde8ba233ad0f",
+    "instances": "c26e393bddd5cbf6",
+    "fields": "11bb591d2211ba12",
+    "other": "44be2cb262cc8b45"
+   },
+   "3": {
+    "geometry": "ff0cde8ba233ad0f",
+    "instances": "c26e393bddd5cbf6",
+    "fields": "11bb591d2211ba12",
+    "other": "44be2cb262cc8b45"
+   },
+   "4": {
+    "geometry": "ff0cde8ba233ad0f",
+    "instances": "c26e393bddd5cbf6",
+    "fields": "11bb591d2211ba12",
+    "other": "44be2cb262cc8b45"
+   },
+   "5": {
+    "geometry": "ff0cde8ba233ad0f",
+    "instances": "c26e393bddd5cbf6",
+    "fields": "11bb591d2211ba12",
+    "other": "44be2cb262cc8b45"
+   }
+  },
+  "preset:Mixed town": {
+   "1": {
+    "geometry": "ff0cde8ba233ad0f",
+    "instances": "c26e393bddd5cbf6",
+    "fields": "11bb591d2211ba12",
+    "other": "44be2cb262cc8b45"
+   },
+   "2": {
+    "geometry": "ff0cde8ba233ad0f",
+    "instances": "c26e393bddd5cbf6",
+    "fields": "11bb591d2211ba12",
+    "other": "44be2cb262cc8b45"
+   },
+   "3": {
+    "geometry": "ff0cde8ba233ad0f",
+    "instances": "c26e393bddd5cbf6",
+    "fields": "11bb591d2211ba12",
+    "other": "44be2cb262cc8b45"
+   },
+   "4": {
+    "geometry": "ff0cde8ba233ad0f",
+    "instances": "c26e393bddd5cbf6",
+    "fields": "11bb591d2211ba12",
+    "other": "44be2cb262cc8b45"
+   },
+   "5": {
+    "geometry": "ff0cde8ba233ad0f",
+    "instances": "c26e393bddd5cbf6",
+    "fields": "11bb591d2211ba12",
+    "other": "44be2cb262cc8b45"
+   }
   }
  }
 }
