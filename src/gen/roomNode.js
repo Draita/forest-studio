@@ -170,18 +170,36 @@ export const shopEmissive = R => {
  const ss = shelves(hz.negate(), hy, D);
  const wallC = byType('wall').mul(H(4).mul(0.2).add(0.9));
  let alb = mix(wallC, wallC.mul(0.88), isSide);
- const tile = step(0.25, fract(floor(hx.div(0.6)).add(floor(hz.div(0.6))).mul(0.5)));
+ /* R.boards: plank floor (stripes along the depth) instead of tiles; R.ceil: ceiling albedo (old shops: cream plaster) */
+ const tile = R.boards ? step(0.08, fract(hx.div(0.16))) : step(0.25, fract(floor(hx.div(0.6)).add(floor(hz.div(0.6))).mul(0.5)));
  const floorC = byType('floor').mul(mix(float(0.65), float(1), tile));
- alb = mix(alb, mix(floorC, vec3(0.92), isCeil), isFlat);
+ alb = mix(alb, mix(floorC, vec3(...(R.ceil || [0.92, 0.92, 0.92])), isCeil), isFlat);
+ /* R.panel { h, col, groove }: wood wainscot on the back / side walls below h metres, vertical grooves every 0.3 m */
+ if (R.panel) {
+  const wa = isBack.mul(hx).add(isSide.mul(hz.negate()));
+  const grv = step(0.9, fract(wa.div(0.3))).mul(R.panel.groove);
+  alb = mix(alb, vec3(...R.panel.col).mul(float(1).sub(grv)), step(hy, R.panel.h).mul(float(1).sub(isFlat)));
+ }
  const wallS = isBack.mul(bs.mask).add(isSide.mul(ss.mask));
  const goods = isBack.mul(bs.goods).add(isSide.mul(ss.goods));
  const plank = isBack.mul(bs.plank).add(isSide.mul(ss.plank));
- alb = mix(alb, wallC.mul(0.22), wallS.mul(0.75));
+ alb = mix(alb, wallC.mul(0.22), wallS.mul(R.shelfDark ?? 0.75));
  alb = mix(alb, mix(bs.gc, ss.gc, isSide), goods);
- alb = mix(alb, byType('wall').mul(1.1), plank.mul(0.8));
+ alb = mix(alb, R.plank ? vec3(...R.plank) : byType('wall').mul(1.1), plank.mul(0.8));
  /* even ceiling light: a broad ambient plus strip fittings (rows along z every 1.6 m), a mild falloff with depth */
  const strip = isCeil.mul(step(abs(fract(hx.div(1.6)).sub(0.5)), 0.07)).mul(step(abs(fract(hz.div(1.8)).sub(0.5)), 0.32));
- const lit = float(R.ambient).add(float(R.lamp).mul(exp(hz.mul(0.16))).mul(hy.div(h.add(0.3)).clamp(0, 1).mul(0.6).add(0.4)));
+ let lit = float(R.ambient).add(float(R.lamp).mul(exp(hz.mul(0.16))).mul(hy.div(h.add(0.3)).clamp(0, 1).mul(0.6).add(0.4)));
+
+ /* R.pendants { sp, drop, z, bright, rad, bulb }: hanging lamps every ~sp m across the window at depth fraction z: a light pool on whatever the eye ray hits, and the bare bulb with its halo where the ray passes it */
+ const lampK = (px, nl) => floor(px.div(w.div(nl))).clamp(0, nl.sub(1));
+ const nLamp = R.pendants ? max(float(1), floor(w.div(R.pendants.sp).add(0.5))) : float(1);
+ const lampY = h.add(0.3).sub(R.pendants ? R.pendants.drop : 0);
+ const lampZ = D.mul(R.pendants ? -R.pendants.z : 0);
+ if (R.pendants) {
+  const lx = lampK(hx, nLamp).add(0.5).mul(w.div(nLamp));
+  const d2 = hx.sub(lx).pow(2).add(hy.sub(lampY).pow(2)).add(hz.sub(lampZ).pow(2));
+  lit = lit.add(float(R.pendants.bright).mul(exp(d2.div(R.pendants.rad * R.pendants.rad).negate())));
+ }
  /* counter (front plane z = -zc, top plane y = 1) and display silhouettes (plane z = -0.35): found by their own plane hits, kept when nearer than the room hit */
  const zc = D.mul(0.45);
  const cOn = step(0.5, byType('counter')).mul(step(0.3, H(7)));
@@ -209,11 +227,30 @@ export const shopEmissive = R => {
  const woodC = vec3(0.5, 0.34, 0.2);
  col = mix(col, woodC.mul(glow).mul(lit).mul(mix(float(0.9), float(1.3), cTop)), cMask);
  col = mix(col, alb.mul(glow).mul(lit).mul(0.08).add(glow.mul(0.02)), dMask);
+/* R.tables: round tables (top plane y = 0.75, 1.1 m grid, hashed per cell, per type `tables` = share of cells), lit like the room, wood coloured */
+ if (R.types.some(x => x.tables)) {
+  const tt = float(0.75).sub(ym).div(sg(dy));
+  const tpx = xm.add(dx.mul(tt));
+  const tpz = dz.mul(tt);
+  const tc = vec2(floor(tpx.div(1.1)), floor(tpz.div(1.1)));
+  const tcen = vec2(tc.x.add(0.5).mul(1.1), tc.y.add(0.5).mul(1.1));
+  const tOn = step(Hc(tc, 12), byType('tables')).mul(step(0.0, tt)).mul(step(tt, t)).mul(step(length(vec2(tpx, tpz).sub(tcen)), 0.34)).mul(step(0.4, tpz.negate())).mul(step(tpx, w.sub(0.3))).mul(step(0.3, tpx)).mul(float(1).sub(cMask));
+  col = mix(col, vec3(0.42, 0.27, 0.15).mul(glow).mul(lit).mul(1.1), tOn);
+ }
  col = col.mul(byType('gain'));
+ if (R.pendants) {
+  const tl = lampZ.div(dz);
+  const pxl = xm.add(dx.mul(tl));
+  const pyl = ym.add(dy.mul(tl));
+  const lxl = lampK(pxl, nLamp).add(0.5).mul(w.div(nLamp));
+  const dl = length(vec2(pxl.sub(lxl), pyl.sub(lampY)));
+  const vis = step(0.0, tl).mul(step(tl, t));
+  col = col.add(glow.mul(vis).mul(step(dl, 0.09).mul(R.pendants.bulb).add(exp(dl.mul(dl).div(0.05).negate()).mul(R.pendants.bulb * 0.25))));
+ }
  /* closed: only a security light (a small cool blob on the back wall) over a near-black room */
  const secX = w.mul(H(9).mul(0.6).add(0.2));
  const sec = isBack.mul(step(length(vec2(hx.sub(secX), hy.sub(1.9))), 0.14));
- const night = col.mul(R.closedLevel).add(vec3(0.5, 0.7, 1.0).mul(sec).mul(0.55));
+ const night = col.mul(R.closedLevel).add(vec3(...(R.night || [0.5, 0.7, 1.0])).mul(sec).mul(R.nightAmt ?? 0.55));
  col = mix(col, night, closed);
  /* glass: darker and a little sky at grazing angles, and the pane edge in shade */
  const gr = float(1).sub(abs(dot(V.normalize(), n)));
@@ -222,5 +259,5 @@ export const shopEmissive = R => {
  const edge = min(u01, float(1).sub(u01));
  col = col.mul(smoothstep(0.0, 0.06, edge).mul(0.2).add(0.8)).mul(R.gain);
  col = vec3(1).sub(exp(col.negate()));
- return col.mul(materialEmissive.r.div(R.on));
+ return col.mul(materialEmissive.r.div(R.on)).mul(R.out ?? 1);
 };

@@ -2580,6 +2580,13 @@ const cardMats = on => {
   if (on && m.userData.ptE == null) (m.userData.ptE = m.emissive.getHex()), m.emissive.set('#ffc080'), (m.emissiveIntensity = m.emissiveIntensity > 0 ? 0.8 : 0);
   else if (!on && m.userData.ptE != null) (m.emissive.setHex(m.userData.ptE), (m.emissiveIntensity = m.emissiveIntensity > 0 ? 2.4 : 0), delete m.userData.ptE);
  });
+ /* old-town shop windows (interior-mapped, facadeGlow): the tracer gets the old flat amber glow */
+ objs.traverse(o => {
+  const m = o.userData.oldShop && o.material;
+  if (!m) return;
+  if (on && m.userData.ptE == null) (m.userData.ptE = m.emissive.getHex()), m.emissive.set('#ffb46a'), (m.emissiveIntensity = m.emissiveIntensity > 0.5 ? 1.8 : 0.08);
+  else if (!on && m.userData.ptE != null) (m.emissive.setHex(m.userData.ptE), (m.emissiveIntensity = m.emissiveIntensity > 0.5 ? 2.4 : 0.08), delete m.userData.ptE);
+ });
  objs.traverse(o => o.userData.ed !== undefined && (o.visible = on || o.userData.ed)); /* bird motion blur copies: the tracer sees every time slot, the editor only the shown ones */
  /* lit lamps: the tracer lights from the emissive bulb, not the editor point light */ const S = new Set();
  /* LIFE: the ground plants' cards too */ [objs, LIFE].forEach(g => g.traverse(o => o.material && [o.material].flat().forEach(m => (m.alphaTest || m.userData.at != null || m.userData.thin) && S.add(m))));

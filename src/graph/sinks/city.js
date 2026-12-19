@@ -150,7 +150,10 @@ const propsMats = () => {
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
   MAT.facadeAtlas = new THREE.MeshStandardMaterial({ map: t, vertexColors: true, roughness: 0.7, metalness: 0.1 });
-  MAT.facadeGlow = new THREE.MeshStandardMaterial({ color: '#000000', emissive: '#ffb46a', emissiveIntensity: 1.8, roughness: 0.3 });
+  /* shop windows: interior-mapped (oldShop.json, 'wshopold', raster only; cardMats gives the tracer the old flat glow). Plain grey pane by day (vertexColors off, the colour attribute only feeds the node) */
+  MAT.facadeGlow = propMesh({ g: { wshopold: new THREE.BufferGeometry() } }, 'wshopold', true).material;
+  Object.assign(MAT.facadeGlow, { vertexColors: false, roughness: 0.3 });
+  MAT.facadeGlow.color.set('#000000');
  }
  return [MAT.facadeAtlas, MAT.facadeGlow];
 };
@@ -181,6 +184,7 @@ function propsMesh(list) {
   geo.setIndex(I);
   geo.computeBoundingSphere();
   const m = new THREE.Mesh(geo, mats[j]);
+  m.userData.oldShop = k === 'g';
   m.castShadow = k === 'a';
   m.receiveShadow = true;
   g.add(m);
@@ -618,7 +622,7 @@ export function townLight(group, on) {
  const g = MAT.facadeGlow;
  if (g) {
   g.color.set(on ? '#000000' : '#2e3338');
-  g.emissiveIntensity = on ? 1.8 : 0.08;
+  g.emissiveIntensity = on ? (g.userData.ptE != null ? 1.8 : 2.4) : 0.08; /* 1.8 = the tracer's flat glow (main.js cardMats) */
  }
 }
 

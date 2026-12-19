@@ -26,6 +26,8 @@ try {
  console.log('note buildingMesh not importable in node (' + String(e.message).split('\n')[0] + '), spec stage only');
 }
 
+const FP = await imp('src/graph/nodes/building/facadeProps.js');
+const allSpecs = [];
 let bad = 0;
 const ok = (c, m) => {
  if (!c) {
@@ -58,6 +60,7 @@ for (const seed of [5, 42]) {
  for (const lot of lots) {
   try {
    const s = specFromLot(lot, ground);
+   allSpecs.push(s);
    styles.add(s.style);
    const n = s.footprint.length;
    if (!(s.floors.length >= 1 && s.roof && s.walls.length === n && Number.isFinite(s.base) && s.plinth >= 0.3)) wrong++;
@@ -78,5 +81,95 @@ for (const seed of [5, 42]) {
  ok(wrong === 0, `seed ${seed}: ${wrong} malformed specs`);
  ok(party === partyIn, `seed ${seed}: party walls kept (${party}/${partyIn})`);
  console.log(`     styles ${[...styles].join(',')}${mesh ? ', ' + Math.round(tris) + ' triangles' : ''}`);
+}
+
+/* old-town shop windows: interior-mapped 'wshopold' quads (facadeProps g arrays, oldShop.json) */
+{
+ const OLD = FP.OLD;
+ const decode = (u, v) => {
+  const wq = Math.floor(u / 16);
+  const pk = Math.floor(v / 16);
+  const hq = Math.floor(pk / 8);
+  return { wq, hq, mode: pk - hq * 8, x: u - wq * 16 - 1, y: v - pk * 16 - 1 };
+ };
+ const shopsOf = () => {
+  const r = [];
+  for (const s of allSpecs) {
+   if (!s.shop) continue;
+   const g = FP.facadeProps(s, 0.6, 0).g;
+   const n = g.U.length / 8;
+   if (!n) continue;
+   const quads = [];
+   for (let q = 0; q < n; q++) quads.push({ uv: g.U.slice(q * 8, q * 8 + 8), col: g.C.slice(q * 12, q * 12 + 3) });
+   r.push({ s, quads });
+  }
+  return r;
+ };
+ const base = shopsOf();
+ ok(base.length >= 10, `old towns: ${base.length} shop houses with wshopold quads`);
+ let valid = 0;
+ let quads = 0;
+ let shut = 0;
+ for (const { s, quads: qs } of base) {
+  const ty = FP.shopType(s.shop.word);
+  const modes = new Set();
+  for (const q of qs) {
+   quads++;
+   const d = decode(q.uv[0], q.uv[1]);
+   const d2 = decode(q.uv[2], q.uv[3]);
+   const d3 = decode(q.uv[4], q.uv[5]);
+   const d4 = decode(q.uv[6], q.uv[7]);
+   modes.add(d.mode);
+   const good = d.wq >= 1 && d.hq >= 1 && d.mode % 4 === ty && d.mode < 8 && Math.abs(d.x) < 1e-3 && Math.abs(d.y) < 1e-3 && d2.wq === d.wq && d3.hq === d.hq && d4.hq === d.hq && Math.abs(d2.x - d.wq / 4) < 1e-3 && Math.abs(d3.y - d.hq / 4) < 1e-3 && q.col.every(c => c > 0 && c < 0.2);
+   if (good) valid++;
+  }
+  if ([...modes][0] >= 4) shut++;
+  if (modes.size !== 1) bad++;
+ }
+ ok(valid === quads, `wshopold uv packing valid (${valid}/${quads}: size, mode = type (+4 shut), window-local origin, colour in range)`);
+ const share = shut / base.length;
+ console.log(`     shut shops ${shut}/${base.length} = ${(share * 100).toFixed(0)}% (json closed ${OLD.closed})`);
+ ok(Math.abs(share - OLD.closed) < 0.12, 'shut share follows oldShop.json closed');
+ /* perturb every JSON value that feeds the CPU side, expect a change; shader-only values must at least be read by the shader source */
+ const sig = () => JSON.stringify(shopsOf().map(x => [x.s.id, x.quads]));
+ const ref = sig();
+ const tryv = (name, f) => {
+  const undo = f();
+  const changed = sig() !== ref;
+  undo();
+  ok(changed, `perturb ${name} changes the quads`);
+ };
+ const tweak = (o, k, v) => () => {
+  const old = o[k];
+  o[k] = v;
+  return () => (o[k] = old);
+ };
+ tryv('closed=0', tweak(OLD, 'closed', 0));
+ tryv('closed=1', tweak(OLD, 'closed', 1));
+ tryv('enc', tweak(OLD, 'enc', 0.08));
+ tryv('bright', tweak(OLD, 'bright', [0.3, 0.4]));
+ tryv('light', tweak(OLD, 'light', [[[0.3, 0.9, 0.2], 1]]));
+ OLD.types.forEach((t, i) => {
+  tryv(`types[${i}].bright`, tweak(t, 'bright', t.bright * 0.5));
+  if (i) tryv(`types[${i}].kinds`, tweak(t, 'kinds', [])); /* type 0 is the fallback of an unmapped word, so emptying it changes nothing */
+ });
+ const open0 = shopsOf().filter(x => decode(...x.quads[0].uv.slice(0, 2)).mode < 4).length;
+ const un = tweak(OLD, 'closed', 0)();
+ const all0 = shopsOf().every(x => decode(...x.quads[0].uv.slice(0, 2)).mode < 4);
+ un();
+ ok(all0 && open0 < base.length, 'closed=0 opens every shop, the default shuts some');
+ /* the shader side: every JSON key is read by roomNode.js shopEmissive (R.key / byType) or facadeProps.js */
+ const rn = readFileSync(join(rootDir, 'src/gen/roomNode.js'), 'utf8');
+ const fp = readFileSync(join(rootDir, 'src/graph/nodes/building/facadeProps.js'), 'utf8');
+ for (const k of Object.keys(OLD)) {
+  if (k === '_' || k === 'types') continue;
+  ok(new RegExp(`R\\.${k}\\b`).test(rn) || new RegExp(`OLD\\.${k}\\b`).test(fp), `oldShop.${k} is consumed`);
+ }
+ for (const k of Object.keys(OLD.types[0])) {
+  if (k === 'name') continue;
+  ok(k === 'kinds' ? /\.kinds\b/.test(fp) : k === 'w' || k === 'bright' && /\.bright\b/.test(fp) || new RegExp(`byType\\('${k === 'd' ? 'd0' : k}'\\)`).test(rn) || new RegExp(`x\\.${k}\\b`).test(rn), `oldShop.types.${k} is consumed`);
+ }
+ const pk = readFileSync(join(rootDir, 'src/gen/propmats.js'), 'utf8');
+ ok(/k === 'wshopold' \? OLDSHOP/.test(pk) && /customProgramCacheKey/.test(pk), 'wshopold has its own customProgramCacheKey hashed from oldShop.json');
 }
 process.exit(bad ? 1 : 0);
