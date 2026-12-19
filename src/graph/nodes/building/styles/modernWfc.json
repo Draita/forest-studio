@@ -1,0 +1,54 @@
+{
+ "_doc": "WFC presets for the modern buildings (solver: src/graph/lib/wfc.js, consumer: styles/modernModules.js). Tile sockets are [+x, -x, +y, -y] labels, equal labels match, `joins` adds matching pairs. roof: x/y = building axes (u long axis); facade: x = along the wall, y = up. `kind` ties a tile to the style's rooftop.kinds weights (a style without that kind never gets the tile); `var` is the rooftop module the tile becomes.",
+ "roof": {
+  "cell": 3,
+  "refDensity": 0.012,
+  "tries": 12,
+  "maxUnits": 14,
+  "fallback": "empty",
+  "edge": "_",
+  "joins": {},
+  "penthouse": { "minArea": 150, "cells": 2, "kinds": ["stair", "lift"], "fallbackKind": "stair" },
+  "tiles": [
+   { "id": "empty", "w": 16, "sock": ["_", "_", "_", "_"], "fixed": true },
+   { "id": "hvac", "w": 1.6, "sock": ["_", "_", "_", "_"], "kind": "hvac", "var": "hvac" },
+   { "id": "hvac+x", "w": 1.4, "sock": ["d", "_", "_", "_"], "kind": "hvac", "var": "hvac", "rot": 0 },
+   { "id": "hvac-x", "w": 1.4, "sock": ["_", "d", "_", "_"], "kind": "hvac", "var": "hvac", "rot": 2 },
+   { "id": "hvac+y", "w": 1.4, "sock": ["_", "_", "d", "_"], "kind": "hvac", "var": "hvac", "rot": 1 },
+   { "id": "hvac-y", "w": 1.4, "sock": ["_", "_", "_", "d"], "kind": "hvac", "var": "hvac", "rot": 3 },
+   { "id": "duct-h", "w": 1, "sock": ["d", "d", "_", "_"], "var": "duct", "shape": "straight", "rot": 0 },
+   { "id": "duct-v", "w": 1, "sock": ["_", "_", "d", "d"], "var": "duct", "shape": "straight", "rot": 1 },
+   { "id": "duct-c0", "w": 0.35, "sock": ["d", "_", "d", "_"], "var": "duct", "shape": "corner", "rot": 0 },
+   { "id": "duct-c1", "w": 0.35, "sock": ["_", "d", "d", "_"], "var": "duct", "shape": "corner", "rot": 1 },
+   { "id": "duct-c2", "w": 0.35, "sock": ["_", "d", "_", "d"], "var": "duct", "shape": "corner", "rot": 2 },
+   { "id": "duct-c3", "w": 0.35, "sock": ["d", "_", "_", "d"], "var": "duct", "shape": "corner", "rot": 3 },
+   { "id": "skylight", "w": 1, "sock": ["_", "_", "_", "_"], "var": "skylight" },
+   { "id": "tank", "w": 0.8, "sock": ["_", "_", "_", "_"], "kind": "tank", "var": "tank" },
+   { "id": "vent", "w": 1.4, "sock": ["_", "_", "_", "_"], "kind": "vent", "var": "vent" },
+   { "id": "antenna", "w": 0.3, "sock": ["_", "_", "_", "_"], "kind": "antenna", "var": "antenna" },
+   { "id": "cooling", "w": 0.8, "sock": ["_", "_", "_", "_"], "kind": "cooling", "var": "cooling", "fit": [2.6, 2.4] },
+   { "id": "solar-l", "w": 0.5, "sock": ["s", "_", "_", "_"], "kind": "solar", "var": "solar", "span": true },
+   { "id": "solar-m", "w": 0.4, "sock": ["s", "s", "_", "_"], "kind": "solar", "var": "solar", "span": true },
+   { "id": "solar-r", "w": 0.5, "sock": ["_", "s", "_", "_"], "kind": "solar", "var": "solar", "span": true }
+  ]
+ },
+ "facade": {
+  "tries": 12,
+  "fallback": "win",
+  "joins": { "G": ["P", "_"], "n": ["S", "E", "a", "b"] },
+  "pierW": 0.55,
+  "pierDepth": 0.22,
+  "blankFrom": 1,
+  "rolls": [["n", "n", 5], ["S", "a", 1], ["a", "b", 1], ["b", "E", 1], ["a", "E", 1.4], ["S", "E", 0.7]],
+  "tiles": [
+   { "id": "win", "w": 8, "sock": ["_", "_", "_", "_"], "rolls": "all" },
+   { "id": "blank", "w": 0.4, "sock": ["_", "_", "_", "_"], "rolls": "all" },
+   { "id": "balc", "w": 1.6, "sock": ["_", "_", "_", "_"], "rolls": "all", "balc": true },
+   { "id": "balc-top", "w": 1.4, "sock": ["_", "_", "_", "T"], "rolls": "all", "balc": true },
+   { "id": "balc-mid", "w": 2.2, "sock": ["_", "_", "T", "T"], "rolls": "all", "balc": true },
+   { "id": "balc-bot", "w": 1.4, "sock": ["_", "_", "T", "_"], "rolls": "all", "balc": true },
+   { "id": "pier", "w": 4, "sock": ["S", "E", "P", "P"], "pier": true },
+   { "id": "shop", "w": 1, "sock": ["g", "g", "G", "_"], "shop": true }
+  ]
+ }
+}

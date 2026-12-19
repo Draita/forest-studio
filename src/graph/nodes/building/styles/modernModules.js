@@ -15,7 +15,10 @@
  *   y      bottom of the module, relative to spec.base
  *   d      depth out of the wall (balcony, canopy) or footprint depth (roof units); pos [x, z] + rot (radians) for roof units
  */
-import { floorTops, topFootprint, wallsOf, inset, area, bounds, pointIn } from '../../../lib/modernpoly.js';
+import { floorTops, topFootprint, wallsOf, inset, area, bounds, pointIn, obb, obbPoint } from '../../../lib/modernpoly.js';
+import { solve, expandTiles } from '../../../lib/wfc.js';
+import { mul } from '../../../../lib/util.js';
+import WFC from './modernWfc.json' with { type: 'json' };
 import MM from './modernModules.json' with { type: 'json' };
 import LOOK from './modernLook.json' with { type: 'json' };
 
@@ -23,20 +26,7 @@ export const MODERN_MODULES = MM;
 const RIB = MM['window/ribbon'];
 
 /* modules this file owns: the modernMods node strips them before it re-places */
-export const isModernModule = m => m.type === 'shopfront' || m.type === 'balcony' || m.type === 'curtain' || m.type === 'canopy' || m.type === 'rooftop' || m.type === 'window' && m.var === 'ribbon';
-
-const pickWeighted = (w, rng) => {
- const ks = Object.keys(w);
- let tot = 0;
- for (const k of ks) tot += w[k];
- if (!(tot > 0)) return null;
- let r = rng() * tot;
- for (const k of ks) {
-  r -= w[k];
-  if (r <= 0) return k;
- }
- return ks[ks.length - 1];
-};
+export const isModernModule = m => m.type === 'shopfront' || m.type === 'balcony' || m.type === 'curtain' || m.type === 'canopy' || m.type === 'rooftop' || m.type === 'pier' || m.type === 'blank' || m.type === 'window' && m.var === 'ribbon';
 
 /*
  * placeModernModules(spec, style, rng, o) -> modules[] (new array, only the modules this file owns)
@@ -65,21 +55,12 @@ export function placeModernModules(spec, style, rng, o = {}) {
     const lobby = k === 0 && f.lobbyGlass;
     out.push({ type: 'curtain', var: lobby ? 'lobby' : 'grid', wall: wi, u: w.len / 2, y: ys[k], w: w.len, h: fl.h, cols: Math.max(1, Math.round(w.len / bay)) });
    }
-   const bal = style.balcony || {};
-   if (mw.balcony > 0 && bal.chance > 0 && k >= (bal.from ?? 1) && (k - (bal.from ?? 1)) % (bal.every || 1) === 0 && w.len >= 6) {
-    const slots = Math.floor((w.len - 2 * edge) / (bay * 2));
-    const rails = bal.railing || ['bar'];
-    for (let s = 0; s < slots; s++) {
-     if (rng() >= bal.chance * (o.balcony ?? 1)) continue;
-     const v = rails[Math.floor(rng() * rails.length)];
-     const spec2 = MODERN_MODULES['balcony/' + v];
-     out.push({ type: 'balcony', var: v, wall: wi, u: edge + bay * (2 * s + 1), y: ys[k], w: spec2.w, h: spec2.rail, d: bal.depth || spec2.d });
-    }
-   }
   });
  }
 
- /* entrance canopy on the first street wall (else the longest) of floor 0 */
+ out.push(...facadeWfc(spec, style, rng, o, ys));
+
+ /* entrance canopy (else the longest) of floor 0 */
  if (mw.canopy > 0 && (o.canopy ?? true)) {
   const walls = wallsOf(spec, 0).filter(w => !w.party && w.len >= 4);
   const w = walls.find(q => q.street) || walls.sort((a, b) => b.len - a.len)[0];
@@ -102,31 +83,11 @@ export function placeModernModules(spec, style, rng, o = {}) {
   }
  }
 
- /* rooftop units, kept inside the parapet and away from each other */
+ /* rooftop plant: WFC roof grid (modernWfc.json "roof") inside the parapet */
  if (mw.rooftop > 0 && style.rooftop) {
   const par = (style.roof && style.roof.parapet || 0) + (style.roof && style.roof.parapetT || 0) + 0.6;
   const inner = inset(topFootprint(spec), par);
-  if (inner) {
-   const a = area(inner);
-   const n = Math.min(12, Math.max(a > 60 ? 1 : 0, Math.round(a * (style.rooftop.density || 0.01) * (o.rooftop ?? 1))));
-   const b = bounds(inner);
-   const placed = [];
-   for (let q = 0; q < n; q++) {
-    const kind = pickWeighted(style.rooftop.kinds || { hvac: 1 }, rng);
-    const m = MODERN_MODULES['rooftop/' + kind];
-    if (!m) continue;
-    const r = Math.hypot(m.size[0], m.size[2]) / 2;
-    for (let t = 0; t < 14; t++) {
-     const x = b.x0 + (b.x1 - b.x0) * rng();
-     const z = b.z0 + (b.z1 - b.z0) * rng();
-     const ok = pointIn(inner, x, z) && pointIn(inner, x + r, z) && pointIn(inner, x - r, z) && pointIn(inner, x, z + r) && pointIn(inner, x, z - r);
-     if (!ok || placed.some(p => Math.hypot(p[0] - x, p[1] - z) < p[2] + r + 0.5)) continue;
-     placed.push([x, z, r]);
-     out.push({ type: 'rooftop', var: kind, wall: -1, u: 0, y: ys[ys.length - 1], w: m.size[0], h: m.size[1], d: m.size[2], pos: [x, z], rot: Math.floor(rng() * 4) * Math.PI / 2 });
-     break;
-    }
-   }
-  }
+  if (inner) out.push(...roofWfc(spec, style, inner, ys[ys.length - 1], o.rooftop ?? 1));
  }
  return out;
 }
@@ -147,10 +108,229 @@ export function dropCovered(base, mods, spec) {
  const rib = new Set(mods.filter(m => m.type === 'window' && m.var === 'ribbon').map(m => m.wall + ':' + m.floor));
  const shop = new Set(mods.filter(m => m.type === 'shopfront').map(m => m.wall));
  const top0 = (spec.plinth || 0) + (spec.floors?.[0]?.h || 0);
- if (!rib.size && !shop.size) return base;
+ const blank = mods.filter(m => m.type === 'blank');
+ if (!rib.size && !shop.size && !blank.length) return base;
  return base.filter(m => {
   if (m.type === 'window' && m.var !== 'ribbon' && rib.has(m.wall + ':' + m.floor)) return false;
+  if (blank.length && m.type === 'window' && blank.some(q => q.wall === m.wall && q.floor === m.floor && Math.abs(q.u - m.u) < q.w / 2)) return false;
   if (shop.has(m.wall) && (m.type === 'window' || m.type === 'door' || m.type === 'sign' || m.type === 'shutter') && m.y < top0 - 0.2) return false;
   return true;
  });
+}
+
+/* WFC solver health, read by the check scripts: n solves, how many ran out of tries and took the fallback fill */
+export const wfcStats = { roof: { n: 0, fail: 0, tries: 0 }, facade: { n: 0, fail: 0, tries: 0 } };
+
+/* the style's say over a tile: kind-less tiles scale with density, kinded tiles with the style's rooftop.kinds weight (0 when the style lacks the kind) */
+function roofTiles(style, dens) {
+ const R = WFC.roof;
+ const kinds = style.rooftop.kinds;
+ const vals = Object.values(kinds || {});
+ const mean = vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : 1;
+ const sc = dens / R.refDensity;
+ return expandTiles(R.tiles.map(t => {
+  if (t.fixed) return t;
+  const kw = t.kind ? (kinds ? (kinds[t.kind] || 0) / mean : 1) : 1;
+  return { ...t, w: t.w * kw * sc };
+ }));
+}
+
+/*
+ * roofWfc(spec, style, inner, y, mult) -> rooftop modules. Grid of `cell` m cells on the roof's oriented box (cells inside the parapet inset `inner`),
+ * one 2x2 stair/lift penthouse placed first (its door side and the two cells in front of it stay empty, its cells are holes), the rest collapsed by WFC:
+ * ducts must lead from port to port (hvac ports, corners, straights), solar tiles come in rows of at least two.
+ */
+function roofWfc(spec, style, inner, y, mult) {
+ const R = WFC.roof;
+ const c = R.cell;
+ const box = obb(inner);
+ const phi = Math.atan2(box.uz, box.ux);
+ const nu = Math.floor(box.w / c);
+ const nv = Math.floor(box.d / c);
+ if (nu < 1 || nv < 1 || nu * nv > 900) return [];
+ const u0 = box.minU + (box.w - nu * c) / 2;
+ const v0 = box.minV + (box.d - nv * c) / 2;
+ const at = (x, z) => obbPoint(box, u0 + (x + 0.5) * c, v0 + (z + 0.5) * c);
+ const mask = new Uint8Array(nu * nv);
+ for (let z = 0; z < nv; z++) {
+  for (let x = 0; x < nu; x++) {
+   const h = c / 2;
+   const ok = [[0, 0], [h, h], [h, -h], [-h, h], [-h, -h]].every(([dx, dz]) => {
+    const p = obbPoint(box, u0 + (x + 0.5) * c + dx, v0 + (z + 0.5) * c + dz);
+    return pointIn(inner, p[0], p[1]);
+   });
+   mask[z * nu + x] = ok ? 1 : 0;
+  }
+ }
+ const rng = mul(((spec.seed | 0) ^ 0x40f3a1) >>> 0);
+ const out = [];
+ /* penthouse: only one, only on a roof big enough, door side kept clear */
+ const kinds = style.rooftop.kinds || {};
+ const P = R.penthouse;
+ const pv = P.kinds.filter(k => kinds[k] > 0);
+ const clear = new Set();
+ if (area(inner) >= P.minArea && pv.length) {
+  const s = P.cells;
+  const cand = [];
+  for (let z = 0; z + s <= nv; z++) {
+   for (let x = 0; x + s <= nu; x++) {
+    let all = true;
+    for (let j = 0; j < s && all; j++) for (let i = 0; i < s && all; i++) all = mask[(z + j) * nu + x + i] === 1;
+    if (!all) continue;
+    /* door sides: model +z = +V (q 0), -U (1), -V (2), +U (3); the s cells in front must be free roof */
+    for (let q = 0; q < 4; q++) {
+     const fr = [];
+     for (let k = 0; k < s; k++) fr.push(q === 0 ? [x + k, z + s] : q === 2 ? [x + k, z - 1] : q === 1 ? [x - 1, z + k] : [x + s, z + k]);
+     if (fr.every(([a, b]) => a >= 0 && b >= 0 && a < nu && b < nv && mask[b * nu + a] === 1)) cand.push({ x, z, q, fr });
+    }
+   }
+  }
+  if (cand.length) {
+   const pk = cand[Math.floor(rng() * cand.length)];
+   let tot = 0;
+   for (const k of pv) tot += kinds[k];
+   let r = rng() * tot;
+   let v = pv[pv.length - 1];
+   for (const k of pv) {
+    r -= kinds[k];
+    if (r <= 0) {
+     v = k;
+     break;
+    }
+   }
+   for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) mask[(pk.z + j) * nu + pk.x + i] = 0;
+   for (const [a, b] of pk.fr) clear.add(b * nu + a);
+   const m = MODERN_MODULES['rooftop/' + v];
+   const p = obbPoint(box, u0 + (pk.x + s / 2) * c, v0 + (pk.z + s / 2) * c);
+   out.push({ type: 'rooftop', var: v, wall: -1, u: 0, y, w: m.size[0], h: m.size[1], d: m.size[2], pos: p, rot: phi + pk.q * Math.PI / 2, pent: 1 });
+  }
+ }
+ const tiles = roofTiles(style, (style.rooftop.density || R.refDensity) * mult);
+ const byId = new Map(tiles.map(t => [t.id, t]));
+ const empty = tiles.find(t => t.id === R.fallback);
+ const allow = tiles.map(t => t.id);
+ const live = allow.filter(id => byId.get(id).w > 0);
+ let res = null;
+ for (let a = 0; a < 3; a++) {
+  res = solve({ w: nu, h: nv, tiles, rng, mask, edge: R.edge, joins: R.joins, tries: R.tries, fallback: empty.id, domain: (x, z) => (clear.has(z * nu + x) ? [empty.id] : live) });
+  wfcStats.roof.n++;
+  wfcStats.roof.tries += res.tries;
+  if (!res.ok) wfcStats.roof.fail++;
+  if (res.cells.filter(id => id && id !== empty.id && !byId.get(id).shape).length <= R.maxUnits) break;
+ }
+ for (let z = 0; z < nv; z++) {
+  for (let x = 0; x < nu; x++) {
+   const t = byId.get(res.cells[z * nu + x]);
+   if (!t || t === empty) continue;
+   const m = MODERN_MODULES['rooftop/' + t.var];
+   if (!m) continue;
+   const p = at(x, z);
+   let w = Math.min(m.size[0], c - 0.4);
+   let d = Math.min(m.size[2], c - 0.4);
+   if (t.span) {
+    w = c - 0.1;
+    d = Math.min(m.size[2], c - 0.8);
+   }
+   if (t.fit) {
+    w = t.fit[0];
+    d = t.fit[1];
+   }
+   if (t.shape) w = c + 0.02;
+   out.push({ type: 'rooftop', var: t.var, wall: -1, u: 0, y, w, h: m.size[1], d, pos: p, rot: phi + (t.rot || 0) * Math.PI / 2, ...(t.shape ? { shape: t.shape } : {}) });
+  }
+ }
+ return out;
+}
+
+/*
+ * facadeWfc(spec, style, rng, o, ys) -> balcony / pier / blank modules. One WFC grid per non-party wall (columns = the facade bays, rows = floors):
+ * balconies stack in columns (balc-top / mid / bot sockets), piers run the full height of a column and repeat after 1-3 bays, blank bays drop the punched window,
+ * the street wall keeps its door bay free of piers. See modernWfc.json "facade".
+ */
+function facadeWfc(spec, style, rng, o, ys) {
+ const out = [];
+ const floors = spec.floors || [];
+ const nF = floors.length;
+ const mw = style.mods || {};
+ const bal = style.balcony || {};
+ const F = WFC.facade;
+ if (!nF || mw.curtain > 0) return out;
+ const bay = style.bay || 3;
+ const edge = style.edge || 0;
+ const balOn = mw.balcony > 0 && bal.chance > 0;
+ const from = bal.from ?? 1;
+ const every = bal.every || 1;
+ const W = floors.map((_, k) => wallsOf(spec, k));
+ const scale = (bal.chance || 0) * (o.balcony ?? 1);
+ const ribbonP = style.facade?.ribbonChance ?? 0.3;
+ const defs = F.tiles.map(t => ({ ...t, rolls: t.rolls === 'all' ? F.rolls : t.rolls, w: t.balc ? t.w * scale : t.w }));
+ const tiles = expandTiles(defs);
+ const baseOf = id => byBase(tiles, id);
+ const win = tiles.find(t => t.base === 'win');
+ const shopWi = shopWall(spec, style, o);
+ W[0].forEach((w0, wi) => {
+  if (w0.party) return;
+  const lens = W.map(ws => ws[wi] ? ws[wi].len : 0);
+  const minLen = Math.min(...lens);
+  const n = Math.floor((minLen - 2 * edge) / bay);
+  if (n < 2 || minLen < 6) return;
+  const street = w0.street;
+  const ribbon = mw.ribbon > 0 && (o.ribbon ?? true) && wallRand(spec, wi, 1) < ribbonP;
+  const wr = mul(((spec.seed | 0) ^ Math.imul(wi + 1, 0x9e3779b1) ^ 0xfac4de) >>> 0);
+  const res = solve({
+   w: n, h: nF, tiles, rng: wr, edge: null, joins: F.joins, tries: F.tries, fallback: win.id,
+   domain: (x, k) => {
+    const shopRow = k === 0 && wi === shopWi;
+    return tiles.filter(t => {
+     const b = t.base || t.id;
+     if (shopRow) return b === 'shop';
+     if (t.shop) return false;
+     if (t.balc) return balOn && k >= from && (k - from) % every === 0 && lens[k] >= 6;
+     if (t.pier) return !street && !ribbon;
+     if (b === 'blank') return k >= F.blankFrom && !ribbon;
+     return true;
+    }).map(t => t.id);
+   }
+  });
+  wfcStats.facade.n++;
+  wfcStats.facade.tries += res.tries;
+  if (!res.ok) wfcStats.facade.fail++;
+  const cellW = k => (lens[k] - 2 * edge) / n;
+  const rails = bal.railing || ['bar'];
+  for (let x = 0; x < n; x++) {
+   let run = null;
+   for (let k = 0; k <= nF; k++) {
+    const b = k < nF ? baseOf(res.cells[k * n + x]) : '';
+    if (run && (b !== 'pier' || Math.abs(lens[k] - lens[run.k0]) > 0.3)) {
+     out.push({ type: 'pier', var: 'fin', wall: wi, u: run.u, y: ys[run.k0], w: run.w, h: ys[k] - ys[run.k0], d: F.pierDepth, floor: run.k0 });
+     run = null;
+    }
+    if (k >= nF) break;
+    const cw = cellW(k);
+    const u = edge + (x + 0.5) * cw;
+    if (b === 'balc') {
+     const v = rails[Math.floor(wr() * rails.length)];
+     const s2 = MODERN_MODULES['balcony/' + v];
+     out.push({ type: 'balcony', var: v, wall: wi, u, y: ys[k], w: Math.min(s2.w, cw - 0.4), h: s2.rail, d: bal.depth || s2.d });
+    } else if (b === 'blank' || b === 'pier') {
+     out.push({ type: 'blank', var: b, wall: wi, u, y: ys[k], w: cw, h: floors[k].h, floor: k });
+     if (b === 'pier' && !run) run = { k0: k, u, w: cw * F.pierW };
+    }
+   }
+  }
+ });
+ return out;
+}
+
+const byBase = (tiles, id) => {
+ const t = tiles.find(q => q.id === id);
+ return t ? t.base || t.id : '';
+};
+
+/* the wall that carries the shop front (same test as the shopfront block of placeModernModules), or -1 */
+function shopWall(spec, style, o) {
+ const shop = LOOK.styles[style.id]?.shop;
+ if (!shop || o.shop === false || !(wallRand(spec, 99, 5) < shop.chance)) return -1;
+ const w = wallsOf(spec, 0).find(q => q.street && !q.party && q.len >= shop.minWall);
+ return w ? w.i : -1;
 }
