@@ -11,7 +11,7 @@
  * Vertex colour = glow colour x brightness x R.enc (see buildingMods encLit); the emissive intensity (townLight: 2.4 on / 0 off) stays the on/off switch.
  * Raster only (Live / editor): the path tracer reads the plain emissive, main.js cardMats swaps in a flat warm fallback for it.
  */
-import { materialEmissive, vertexColor, uv, positionWorld, normalWorld, cameraPosition, vec3, float, floor, fract, dot, mix, smoothstep, min, max, abs, sin, step, select, exp, length } from 'three/tsl';
+import { materialEmissive, vertexColor, uv, vec2, positionWorld, normalWorld, cameraPosition, vec3, float, floor, fract, dot, mix, smoothstep, min, max, abs, sin, step, select, exp, length } from 'three/tsl';
 
 export const roomEmissive = R => {
  const q = vertexColor().rgb.mul(2000).add(0.5).floor();
@@ -96,6 +96,131 @@ export const roomEmissive = R => {
  /* frame vignette (the pane edge sits in shade), then a soft shoulder so a bright lamp never clips to flat white */
  const vin = smoothstep(0.0, 0.12, edge).mul(0.25).add(0.75);
  col = col.mul(vin).mul(R.gain);
+ col = vec3(1).sub(exp(col.negate()));
+ return col.mul(materialEmissive.r.div(R.on));
+};
+
+/*
+ * shopEmissive - interior mapping of the shop glazing ('wshop' material key). Same window-local uv / colour-seed contract as roomEmissive; the uv.y mode slot carries the shop type (0..3 = open, 4..7 = the same
+ * type closed: dim, only a security light). A deeper box (R.types[i].depth), even cool or warm ceiling light with strip fittings, a tiled floor, back / side wall shelving rows (hashed cell id: goods boxes, gaps),
+ * a counter (front + top plane) and display silhouettes near the glass; grazing angles darken and pick up a little sky (the glass reflection).
+ * Per-type numbers (shelf density, counter, display, depth, gain) come from modernLook.json `shop.types`; the light colour is the vertex colour. Raster only: the tracer gets the flat fallback (main.js cardMats, userData.room).
+ */
+export const shopEmissive = R => {
+ const q = vertexColor().rgb.mul(2000).add(0.5).floor();
+ const seed = fract(sin(dot(q, vec3(12.9898, 78.233, 37.719))).mul(43758.5453));
+ const H = k => fract(sin(seed.mul(127.1).add(k * 37.7)).mul(43758.5453));
+ const Hc = (c, k) => fract(sin(dot(c, vec2(127.1, 311.7)).add(seed.mul(17.3)).add(k * 41.3)).mul(43758.5453));
+ const glow = vertexColor().rgb.mul(1 / R.enc);
+ const ex = uv().x;
+ const ey = uv().y;
+ const wq = floor(ex.div(16));
+ const w = wq.div(4);
+ const xm = ex.sub(wq.mul(16)).sub(1);
+ const pk = floor(ey.div(16));
+ const hq = floor(pk.div(8));
+ const mode = pk.sub(hq.mul(8));
+ const h = hq.div(4);
+ const ym = ey.sub(pk.mul(16)).sub(1);
+ const closed = step(3.5, mode);
+ const ti = mode.sub(closed.mul(4));
+ const byType = key => {
+  const T = R.types.map(x => ({ ...x, d0: x.d[0], d1: x.d[1] }));
+  const pick = c => {
+   const v = i => (c < 0 ? T[i][key] : T[i][key][c]);
+   let r = float(v(T.length - 1));
+   for (let i = T.length - 2; i >= 0; i--) r = select(ti.lessThan(float(i + 0.5)), float(v(i)), r);
+   return r;
+  };
+  return Array.isArray(T[0][key]) ? vec3(pick(0), pick(1), pick(2)) : pick(-1);
+ };
+ const n = normalWorld.normalize();
+ const V = cameraPosition.sub(positionWorld);
+ const dx = dot(V, vec3(n.z, 0, n.x.negate())).negate();
+ const dy = V.y.negate();
+ const dz = min(dot(V, n).negate(), -0.03);
+ const sg = v => select(abs(v).lessThan(1e-4), float(1e-4), v);
+ const D = mix(byType('d0'), byType('d1'), H(1));
+ const tx = select(dx.greaterThan(0), w.sub(xm).div(sg(dx)), xm.negate().div(sg(dx)));
+ const ty = select(dy.greaterThan(0), h.add(0.3).sub(ym).div(sg(dy)), ym.negate().div(sg(dy)));
+ const tz = D.negate().div(dz);
+ const t = min(min(tx, ty), tz);
+ const hx = xm.add(dx.mul(t));
+ const hy = ym.add(dy.mul(t));
+ const hz = dz.mul(t);
+ const isBack = step(tz.sub(0.0001), min(tx, ty));
+ const isSide = float(1).sub(isBack).mul(step(tx, ty));
+ const isFlat = float(1).sub(isBack).sub(isSide);
+ const isCeil = isFlat.mul(step(0.0, dy));
+ const isFloor = isFlat.sub(isCeil);
+ /* shelving: rows 0.42 m apart, a plank band, goods boxes per 0.22 m cell (density per type, hashed colour and height), only up to 2.1 m and clear of the wall corners */
+ const shelves = (a, v, span) => {
+  const row = floor(v.div(0.42));
+  const cell = vec2(floor(a.div(0.22)), row);
+  const plank = step(fract(v.div(0.42)), 0.1);
+  const goods = step(Hc(cell, 1), byType('shelf')).mul(float(1).sub(plank)).mul(step(fract(v.div(0.42)), float(0.35).add(Hc(cell, 2).mul(0.6))));
+  const rc = vec3(Hc(cell, 3), Hc(cell, 4), Hc(cell, 5));
+  const mn = min(min(rc.x, rc.y), rc.z);
+  const mx = max(max(rc.x, rc.y), rc.z);
+  const gc = rc.sub(mn).div(mx.sub(mn).add(0.05)).mul(float(R.goodsSat)).add(float(1).sub(R.goodsSat).mul(0.6)).mul(Hc(cell, 9).mul(0.4).add(0.6));
+  const zone = step(0.0, v).mul(step(v, 2.1)).mul(step(0.12, a)).mul(step(a, span.sub(0.12)));
+  return { mask: zone, plank: plank.mul(zone), goods: goods.mul(zone), gc };
+ };
+ const bs = shelves(hx, hy, w);
+ const ss = shelves(hz.negate(), hy, D);
+ const wallC = byType('wall').mul(H(4).mul(0.2).add(0.9));
+ let alb = mix(wallC, wallC.mul(0.88), isSide);
+ const tile = step(0.25, fract(floor(hx.div(0.6)).add(floor(hz.div(0.6))).mul(0.5)));
+ const floorC = byType('floor').mul(mix(float(0.65), float(1), tile));
+ alb = mix(alb, mix(floorC, vec3(0.92), isCeil), isFlat);
+ const wallS = isBack.mul(bs.mask).add(isSide.mul(ss.mask));
+ const goods = isBack.mul(bs.goods).add(isSide.mul(ss.goods));
+ const plank = isBack.mul(bs.plank).add(isSide.mul(ss.plank));
+ alb = mix(alb, wallC.mul(0.22), wallS.mul(0.75));
+ alb = mix(alb, mix(bs.gc, ss.gc, isSide), goods);
+ alb = mix(alb, byType('wall').mul(1.1), plank.mul(0.8));
+ /* even ceiling light: a broad ambient plus strip fittings (rows along z every 1.6 m), a mild falloff with depth */
+ const strip = isCeil.mul(step(abs(fract(hx.div(1.6)).sub(0.5)), 0.07)).mul(step(abs(fract(hz.div(1.8)).sub(0.5)), 0.32));
+ const lit = float(R.ambient).add(float(R.lamp).mul(exp(hz.mul(0.16))).mul(hy.div(h.add(0.3)).clamp(0, 1).mul(0.6).add(0.4)));
+ /* counter (front plane z = -zc, top plane y = 1) and display silhouettes (plane z = -0.35): found by their own plane hits, kept when nearer than the room hit */
+ const zc = D.mul(0.45);
+ const cOn = step(0.5, byType('counter')).mul(step(0.3, H(7)));
+ const cx0 = w.mul(0.12);
+ const cx1 = w.mul(H(8).mul(0.15).add(0.62));
+ const tcf = zc.negate().div(dz);
+ const cfx = xm.add(dx.mul(tcf));
+ const cfy = ym.add(dy.mul(tcf));
+ const cFront = cOn.mul(step(tcf, t)).mul(step(0.0, tcf)).mul(step(cx0, cfx)).mul(step(cfx, cx1)).mul(step(0.0, cfy)).mul(step(cfy, 1.0));
+ const tct = float(1).sub(ym).div(sg(dy));
+ const ctx = xm.add(dx.mul(tct));
+ const ctz = dz.mul(tct);
+ const cTop = cOn.mul(step(0.0, tct)).mul(step(tct, t)).mul(step(1.0, ym)).mul(step(cx0, ctx)).mul(step(ctx, cx1)).mul(step(ctz, zc.negate())).mul(step(zc.negate().sub(0.6), ctz)).mul(float(1).sub(cFront));
+ const cMask = max(cFront, cTop);
+ const tdz = float(-0.35).div(dz);
+ const dxp = xm.add(dx.mul(tdz));
+ const dyp = ym.add(dy.mul(tdz));
+ const dcell = vec2(floor(dxp.div(0.55)), 0);
+ const dOn = step(Hc(dcell, 6), byType('display')).mul(step(tdz, t)).mul(step(0.0, tdz));
+ const dc = fract(dxp.div(0.55));
+ const dBody = dOn.mul(step(abs(dc.sub(0.5)), float(0.12).add(Hc(dcell, 7).mul(0.1)))).mul(step(0.0, dyp)).mul(step(dyp, Hc(dcell, 8).mul(0.9).add(0.7)));
+ const dMask = dBody.mul(float(1).sub(cMask));
+ let col = alb.mul(glow).mul(lit);
+ col = col.add(glow.mul(strip).mul(R.lampDisc));
+ const woodC = vec3(0.5, 0.34, 0.2);
+ col = mix(col, woodC.mul(glow).mul(lit).mul(mix(float(0.9), float(1.3), cTop)), cMask);
+ col = mix(col, alb.mul(glow).mul(lit).mul(0.08).add(glow.mul(0.02)), dMask);
+ col = col.mul(byType('gain'));
+ /* closed: only a security light (a small cool blob on the back wall) over a near-black room */
+ const secX = w.mul(H(9).mul(0.6).add(0.2));
+ const sec = isBack.mul(step(length(vec2(hx.sub(secX), hy.sub(1.9))), 0.14));
+ const night = col.mul(R.closedLevel).add(vec3(0.5, 0.7, 1.0).mul(sec).mul(0.55));
+ col = mix(col, night, closed);
+ /* glass: darker and a little sky at grazing angles, and the pane edge in shade */
+ const gr = float(1).sub(abs(dot(V.normalize(), n)));
+ col = col.mul(float(1).sub(gr.mul(gr).mul(R.graze))).add(vec3(0.05, 0.07, 0.1).mul(gr.mul(gr).mul(gr)).mul(R.graze));
+ const u01 = xm.div(w);
+ const edge = min(u01, float(1).sub(u01));
+ col = col.mul(smoothstep(0.0, 0.06, edge).mul(0.2).add(0.8)).mul(R.gain);
  col = vec3(1).sub(exp(col.negate()));
  return col.mul(materialEmissive.r.div(R.on));
 };

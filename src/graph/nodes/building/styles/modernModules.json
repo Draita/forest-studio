@@ -15,5 +15,8 @@
  "rooftop/mech": { "type": "rooftop", "var": "mech", "size": [8, 3.2, 5], "parts": ["box", "louvre"], "mat": { "box": "metal" } },
  "rooftop/vent": { "type": "rooftop", "var": "vent", "size": [0.9, 1.4, 0.9], "parts": ["stack", "cap"], "mat": { "box": "metal" } },
  "rooftop/cooling": { "type": "rooftop", "var": "cooling", "size": [4.5, 2.4, 3], "parts": ["box", "fan"], "mat": { "box": "metal" } },
- "shopfront/glass": { "type": "shopfront", "var": "glass", "recess": 0.22, "post": 0.08, "door": 1.5, "fasciaD": 0.12, "mat": { "glass": "wroom", "frame": "metal" } }
+ "shopfront/glass": { "type": "shopfront", "var": "glass", "recess": 0.22, "post": 0.08, "door": 1.5, "fasciaD": 0.12, "mat": { "glass": "wroom", "frame": "metal" } },
+ "rooftop/duct": { "type": "rooftop", "var": "duct", "size": [3, 0.6, 0.7], "parts": ["box", "leg"], "mat": { "box": "metal" } },
+ "rooftop/skylight": { "type": "rooftop", "var": "skylight", "size": [2.2, 0.5, 2.2], "parts": ["frame", "glass"], "mat": { "box": "metal" } },
+ "pier/fin": { "type": "pier", "var": "fin", "parts": ["box"], "mat": { "box": "concrete" } }
 }

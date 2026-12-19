@@ -1,6 +1,6 @@
 /*
  * sinks/townRun.js - evaluates the default old-town graph for a `town` layer. runTown(p, { H, wet, at }) samples the host height / water into Fields
- * (group-local x/z, `at` = the layer position), feeds them to the graph through lib/externals.js, and returns { specs, streets, wall, specials, lots, life }.
+ * (group-local x/z, `at` = the layer position), feeds them to the graph through lib/externals.js, and returns { specs, streets, wall, specials, lots, life, trails } (trails = seeded boot prints in the snow, lib/townTrails.js, drawn by sinks/townPrints.js).
  * p.era picks the graph: 'old' = town-old.json (walled medieval town), 'modern' = town-modern.json (tensor field -> streamlines -> road blocks -> lots, no wall),
  * 'mixed' = the modern graph with an old core: blocks within p.coreR (default 40% of the radius) of the centre get old lots and styles (nodes/city/lotPresets.json "era").
  * Modern and mixed also return list = the street polylines [{ pts, width, cls }] chained from the road graph, for the street layer build in main.js (era / coreR follow the town).
@@ -13,6 +13,7 @@ import { setExternal } from '../lib/externals.js';
 import oldGraph from '../graphs/town-old.json' with { type: 'json' };
 import modernGraph from '../graphs/town-modern.json' with { type: 'json' };
 import { townLife } from '../../lib/oldTownCars.js';
+import { townTrails } from '../../lib/townTrails.js';
 
 const CELL = 4;
 const set0 = (g, id, k, v) => G.setParam(g, id, k, v, registry);
@@ -86,6 +87,7 @@ export function runTown(p, { H, wet, at }) {
  const t = { specs: ev.get('specs', 'specs'), streets: ev.get('streets', 'streets'), wall: ev.get('wall', 'wall'), specials: ev.get('lots', 'specials'), lots };
  /* parked cars and a few passers-by (lib/oldTownCars.js), from the town's own seed */
  t.life = townLife(t, p.seed | 0);
+ t.trails = townTrails(t, p.seed | 0, { wet: (x, z) => wet(x + at[0], z + at[1]), snow: p.snow ?? 0.6 });
  return t;
 }
 
@@ -109,7 +111,8 @@ function runModern(p, { H, wet, at }, era) {
  ev.run();
  const lots = ev.get('lots', 'lots');
  const roads = ev.get('roads', 'roads');
- const t = { era, specs: ev.get('specs', 'specs'), streets: roads, wall: null, specials: [], lots, list: chainEdges(roads) };
+ const t = { era, specs: ev.get('specs', 'specs'), streets: roads, wall: null, specials: [], lots, list: chainEdges(roads), coreR: era === 'mixed' ? p.coreR ?? Math.round(R * 0.4) : 0 };
  t.life = townLife(t, p.seed | 0, 8, { cars: false });
+ t.trails = townTrails(t, p.seed | 0, { wet: (x, z) => wet(x + at[0], z + at[1]), snow: p.snow ?? 0.6 });
  return t;
 }
