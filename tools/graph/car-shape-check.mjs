@@ -56,6 +56,7 @@ const verts = g => {
 };
 const rays = new THREE.Raycaster();
 const results = [];
+const roofLen = {};
 for (const body of Object.keys(TARGET)) {
  const vi = KIT.combos.findIndex(c => c[0] === body);
  for (const state of [null, 'capped', 'dusted']) {
@@ -82,6 +83,13 @@ for (const body of Object.keys(TARGET)) {
   const roofW = Math.max(...gl.filter(v => v[1] > roofY - 0.02).map(v => Math.abs(v[0]))) * 2;
   const bodyW = Math.max(...verts(G.g.carpaint).filter(v => v[1] < 1).map(v => Math.abs(v[0]))) * 2;
   ok(roofW / bodyW <= 0.85, `${label}: tumblehome ${(roofW / bodyW).toFixed(2)} (roof ${roofW.toFixed(2)} / body ${bodyW.toFixed(2)})`);
+  /* flat roof: the top glass vertices (within 3 cm of the max height) span >= 0.6 m along the car, not a ridge */
+  const cabV = [...gl, ...verts(G.g.carpaint).filter(v => v[1] > 1)];
+  const hMax = Math.max(...cabV.map(v => v[1]));
+  const zs = cabV.filter(v => v[1] > hMax - 0.03).map(v => v[2]);
+  const roofL = Math.max(...zs) - Math.min(...zs);
+  roofLen[body] = roofL;
+  ok(roofL >= 0.6, `${label}: flat roof ${roofL.toFixed(2)} m long`);
   /* sill: lowest body-paint vertex clear of the ground */
   const sill = Math.min(...verts(G.g.carpaint).map(v => v[1]));
   const want = body === 'suv' ? [0.2, 0.26] : body === 'van' ? [0.2, 0.26] : [0.14, 0.22];
@@ -170,5 +178,6 @@ if (dump) {
   writeFileSync(join(dump, `${body}-capped.pgm`), Buffer.concat([Buffer.from(`P5 ${r.W} ${r.H} 255\n`), Buffer.from(r.img)]));
  }
 }
+console.log('roof length: ' + Object.entries(roofLen).map(r => r[0] + '=' + r[1].toFixed(2)).join(' '));
 console.log('triangles: ' + results.map(r => r.join('=')).join(' '));
 process.exit(bad ? 1 : 0);
