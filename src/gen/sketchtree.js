@@ -1,4 +1,5 @@
 import { sstep, dist3, lerp3, nrm3, add3, cross3, perp3, rot3, catmull, rj, rg, D2R } from '../lib/util.js';
+import SKT from './sketchTemplates.json' with { type: 'json' };
 
 // Sketch trees: the user draws the skeleton, growBroad (trees.js) grows the twig haze, bark and snow on it.
 // sk = { v, sp, H, gn, fu, S: [{ pa, t, P }], E }
@@ -46,8 +47,7 @@ export const skEnv = sk => {
  };
 };
 // Habit of what is grown on the drawn strokes: sb sub-limb density, tw twig density, fl flattening of the twigs into pads (0..1), up phototropism, dr droop, ang the sub-limb angle range (deg), gn wobble of fine growth
-const SKG = { Oak: { sb: 1, tw: 1, fl: 0, up: 0.1, dr: 0, ang: [30, 62], gn: 1 }, Beech: { sb: 0.8, tw: 1.2, fl: 0.1, up: 0.12, dr: 0, ang: [26, 55], gn: 1 }, Hornbeam: { sb: 0.9, tw: 1.3, fl: 0.2, up: 0.1, dr: 0, ang: [28, 55], gn: 1 }, Alder: { sb: 0.6, tw: 1, fl: 0.1, up: 0.05, dr: 0.05, ang: [50, 85], gn: 0.8 } };
-const GD = { sb: 0.8, tw: 1, fl: 0.1, up: 0.1, dr: 0, ang: [28, 58], gn: 1 };
+const SKG = SKT.habit, GD = SKT.default; // sketchTemplates.json
 // the strokes as branches for growBroad: parents before children, children hang on the parent's ring nearest their start
 export const skBuild = (sk, SEG, r) => {
  const BR = [];
@@ -149,7 +149,7 @@ function skGrow(sk, BR, SEG, r, gn) {
 }
 
 // ---------- presets ----------
-// built from a few control points; limbs hang at arc fraction t of their parent and are given as offsets from there
+// built from a few control points (templates in sketchTemplates.json); limbs hang at arc fraction t of their parent and are given as offsets from there
 const arcPt = (P, t) => {
  const S = arc(P);
  return at(P, S, S.at(-1) * t);
@@ -162,42 +162,8 @@ const mk = (sp, H, gn, fu, hd, trunk, limbs, E, G, bk) => {
  }
  return { v: 1, sp, H, gn, fu, hd, G, bk, S: S.map(s => ({ ...s, P: s.P.map(p => p.map(x => Math.round(x * 100) / 100)) })), E: E ?? null };
 };
-export const SKPRE = {
- 'Gnarled oak': () =>
-  mk('Oak', 14, 1.2, 1, 7.5, [[0, 0, 0], [0.5, 2, 0.2], [1.4, 4.2, 0.1], [1.2, 6, 0]], [
-   [0, 1, [[-2.5, 2.2, 0.4], [-5.5, 3.6, 0.2], [-8, 6.5, 0.8], [-9.5, 9, 0.2]]],
-   [0, 1, [[2.2, 2.6, -0.3], [4.6, 3.2, 0], [6.4, 5.8, 0.6], [6.8, 9, 0.4]]],
-   [0, 0.97, [[-0.2, 2.8, -0.5], [0.3, 5.4, -0.3], [-0.8, 8, 0.2]]],
-   [1, 0.5, [[-1.3, 2.4, 1.4], [-2.8, 4, 2], [-4.4, 5.6, 2.4]]],
-   [2, 0.55, [[2.4, 1.4, -1.5], [4.4, 2, -2.6], [6.8, 1.6, -3.4]]],
-   [1, 0.8, [[-0.8, 3, -1.4], [-1.6, 5.4, -2.2]]],
-   [2, 0.85, [[2.4, 3.2, 1.8], [3.4, 5, 3.4]]]
-  ]),
- // after the wind-sheared Monterey cypress: a trunk leaning hard to one side, a flat dense canopy swept the same way, foliage in layered pads (flattened twigs, many of them)
- 'Windswept cypress': () =>
-  mk('Hornbeam', 11, 0.8, 2.2, 6.5, [[0, 0, 0], [0.9, 1.8, 0.1], [2.4, 3.2, 0], [4.6, 4.2, 0.2], [6.6, 4.8, 0]], [
-   [0, 0.9, [[2.6, 1.1, 0.5], [5.2, 1.5, 1.2], [8.2, 1.4, 1.4], [11, 0.9, 1.2]]],
-   [0, 0.85, [[2, 2.3, -0.6], [4.6, 3, -1.6], [7.4, 3.2, -2.2], [10, 2.4, -2]]],
-   [0, 1, [[2.4, 0.9, 0.2], [5, 0.9, 0.2], [8.2, 0.5, -0.4], [11.6, -0.3, -0.2]]],
-   [0, 0.7, [[1.4, 1.4, 1.2], [3.6, 1.8, 2.6], [6.4, 1.2, 3.4]]],
-   [0, 0.7, [[1.2, 1.2, -1.4], [3.2, 1.4, -2.8], [6, 0.8, -3.8]]],
-   [2, 0.6, [[2, 0.5, 1.6], [4.6, 0.6, 2.8]]]
-  ], { u: [1, 0], c: 0, w: 5, P: [[-1.2, 2.4], [2, 4.6], [6, 6], [10.4, 6.2], [14, 4.8], [14.4, 2.6], [10.5, 1.9], [6.4, 2.2], [2.6, 1.6], [-0.4, 1.8]] }, { sb: 0.7, tw: 3, fl: 0.82, up: 0, dr: 0.05, ang: [38, 75], gn: 0.8 }, 1.3),
- // after the fog laurel of Madeira: a massive contorted trunk, thick limbs twisting in hooks, moss-dark, the crown a hazy mass
- 'Twisted laurel': () =>
-  mk('Beech', 10, 1.9, 1.3, 5.2, [[0, 0, 0], [-0.4, 1.4, 0.3], [0.7, 2.8, 0], [0.1, 4.2, -0.3], [0.9, 5.2, 0]], [
-   [0, 1, [[-2.4, 1.6, 0.4], [-3.6, 4, 0.6], [-2.4, 6.2, 0.2], [-4.2, 8.4, 0]]],
-   [0, 1, [[2.2, 1.2, -0.2], [3.4, 3, 0], [5.2, 3.2, -0.6], [6.4, 4.8, 0.6]]],
-   [0, 0.96, [[-1, 1.8, -0.8], [0.4, 4, -1.2], [0, 6.4, -0.8]]],
-   [2, 0.6, [[2, 0.6, 0.6], [4.2, -0.2, 1.2], [5.6, 1.2, 1.4]]],
-   [1, 0.7, [[1.4, 1, 0.8], [2.6, 2.4, 1.4]]]
-  ], null, { sb: 0.9, tw: 1.3, fl: 0.15, up: 0.12, dr: 0, ang: [40, 85], gn: 1.6 }, 1.5),
- // needs a needle-card path in trees.js to read as a pine: here only the habit (straight lean, short drooping whorl limbs, dense twigs) is right
- 'Leaning pine': () =>
-  mk('Alder', 16, 0.5, 1.6, 24, [[0, 0, 0], [0.5, 4, 0], [1.4, 8, 0.2], [2.6, 12, 0], [3.6, 15.4, 0]], [
-   [0, 0.45, [[2.6, 0.8, 0.4], [4.8, 0.2, 0.4]]],
-   [0, 0.6, [[-2, 1, -0.4], [-4, 0.4, -0.6]]],
-   [0, 0.75, [[2, 0.6, -0.6], [3.8, 0, -0.6]]],
-   [0, 0.88, [[-1.4, 0.8, 0.3], [-2.6, 0.5, 0.3]]]
-  ], null, { sb: 1.1, tw: 2.2, fl: 0.45, up: 0, dr: 0.12, ang: [60, 88], gn: 0.6 })
-};
+// the templates of sketchTemplates.json, each a fresh copy per call
+export const SKPRE = Object.fromEntries(Object.entries(SKT.templates).map(([n, t]) => [n, () => {
+ const { sp, H, gn, fu, hd, trunk, limbs, E, G, bk } = structuredClone(t);
+ return mk(sp, H, gn, fu, hd, trunk, limbs, E, G, bk);
+}]));

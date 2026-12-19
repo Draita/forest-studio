@@ -4,9 +4,13 @@
  *   node tools/graph/street-kit-check.mjs
  */
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 import { rootDir } from './loadNodes.mjs';
 
+const PRINT = process.argv.includes('--print');
+const say = PRINT ? console.error : console.log;
 const read = p => readFileSync(join(rootDir, p), 'utf8');
 const json = p => JSON.parse(read(p));
 let bad = 0;
@@ -14,7 +18,7 @@ const ok = (c, m) => {
  if (!c) {
   bad++;
   console.error('FAIL ' + m);
- } else console.log('ok   ' + m);
+ } else say('ok   ' + m);
 };
 const CAT = json('src/gen/propCatalog.json');
 const RUN = json('src/gen/runes.json');
@@ -45,5 +49,68 @@ const miss = [...new Set(RUN.words.join('').split('').filter(ch => !(ch in RUN.g
 ok(miss.every(ch => ch === 'p'), `${RUN.words.length} rune words spelled with the ${Object.keys(RUN.glyphs).length} glyphs` + (miss.length ? ` (no glyph, drawn blank: ${miss.join(' ')})` : ''));
 ok(LIFE.folk.every(f => f.length === 2) && LIFE.tones.length > 0 && LIFE.cars.halfWidth > 0 && LIFE.cars.halfLength > 0, 'townLife: folk, tones, car body');
 ok(['cobble', 'setts', 'herringbone', 'fan', 'asphalt', 'pavers', 'granite', 'slush'].every(k => PV.tile[k] > 0) && PV.stone.every(c => c.length === 3), 'paving: tile per kind, rgb stones');
+
+/* ---- fixed output ---- */
+const ri = process.argv.indexOf('--root');
+const root = ri > 0 ? resolve(process.argv[ri + 1]) : rootDir;
+const imp = p => import(pathToFileURL(join(root, p)).href);
+const { planStreets, findJunctions, demoCurves } = await imp('src/lib/streetPlan.js');
+const { placeFurniture } = await imp('src/lib/streetPlace.js');
+const { oldTownCars, townLife } = await imp('src/lib/oldTownCars.js');
+const { townClutter, STREET_NAMES } = await imp('src/lib/townClutter.js');
+const { bakePaving, PAVE_TILE } = await imp('src/lib/paving.js');
+const { mul } = await imp('src/lib/util.js');
+const H = o => createHash('sha256').update(JSON.stringify(o)).digest('hex').slice(0, 16);
+const cur = {};
+for (const layout of ['cross', 'lane', 'avenue'])
+ for (const era of ['old', 'modern', 'mixed'])
+  for (const seed of [1, 7, 42]) {
+   const specs = planStreets(demoCurves(layout, seed), { era, seed, coreR: 40 });
+   const js = findJunctions(specs);
+   const walls = [[-8, 3, 8, 3], [-8, -3, 8, -3], [10, 4, 30, 4.2]];
+   const fur = placeFurniture(specs, js, { walls, anchors: [{ type: 'gate', x: 50, z: 0 }], density: 1 }, mul(seed));
+   cur[`furniture ${layout}/${era}/${seed}`] = H(fur) + ':' + fur.length;
+  }
+for (const seed of [1, 5, 9])
+ cur['cars' + seed] = H(oldTownCars([{ pts: [[-60, 0], [0, 2], [60, 0]], width: 7 }, { pts: [[0, 0], [0, 80]], width: 5.5 }], { plaza: [[-10, -10], [10, -10], [10, 10], [-10, 10]], gates: [[30, 1]], rng: mul(seed) }));
+cur.tile = H(PAVE_TILE);
+for (const k of Object.keys(PAVE_TILE)) {
+ const b = bakePaving(k, { seed: 3, N: 64, dust: k === 'cobble' ? 0.4 : 0 });
+ cur['pave-' + k] = H([...Object.values(b)].map(v => (ArrayBuffer.isView(v) ? Array.from(v) : v)));
+}
+cur.streetNames = H(STREET_NAMES);
+{
+ const reg = await (await imp('tools/graph/loadNodes.mjs')).loadNodes();
+ const Gm = await imp('src/graph/core/graph.js');
+ const { createEvaluator } = await imp('src/graph/core/eval.js');
+ const { TiledField } = await imp('src/graph/core/tiles.js');
+ const { setExternal } = await imp('src/graph/lib/externals.js');
+ const { specFromLot } = await imp('src/graph/lib/buildingPipeline.js');
+ const field = fn => {
+  const f = new TiledField({ nx: 200, nz: 200, x0: -400, z0: -400, cell: 4, tile: 32 });
+  f.fill(fn);
+  f.takeDirty();
+  return f;
+ };
+ const height = (x, z) => 6 * Math.sin(x / 70) * Math.cos(z / 90) + 0.02 * x;
+ for (const seed of [5, 42, 77]) {
+  setExternal('height', field(height));
+  setExternal('river', field(() => 0));
+  const g = Gm.loadGraph(JSON.parse(readFileSync(join(root, 'src/graph/graphs/town-old.json'), 'utf8')), reg).graph;
+  const ev = createEvaluator(g, reg, { seed });
+  ev.run();
+  const t = { specs: ev.get('specs', 'specs'), streets: ev.get('streets', 'streets'), wall: ev.get('wall', 'wall'), specials: ev.get('lots', 'specials'), lots: ev.get('lots', 'lots') };
+  t.life = townLife(t, seed);
+  cur['townLife' + seed] = H(t.life) + ':' + t.life.cars.length;
+  const clutter = townClutter(t, t.specs.map(l => specFromLot(l, { sample: height })), 0);
+  cur['townClutter' + seed] = H(clutter) + ':' + clutter.length;
+ }
+}
+if (PRINT) {
+ process.stdout.write(JSON.stringify(cur, null, 1) + '\n');
+ process.exit(0);
+}
+const GOLD = json('tools/graph/street-kit.golden.json');
+for (const k of new Set([...Object.keys(GOLD), ...Object.keys(cur)])) ok(GOLD[k] === cur[k], `output ${k}${GOLD[k] === cur[k] ? '' : `: golden ${GOLD[k]} now ${cur[k]}`}`);
 console.log(bad ? `street-kit-check: ${bad} failed` : 'street-kit-check: ok');
 process.exit(bad ? 1 : 0);
