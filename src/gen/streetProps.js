@@ -12,6 +12,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { propMake } from './props.js';
 import { mul } from '../lib/util.js';
 import { SPAN_H } from '../lib/streetLights.js';
+import CATALOG from './propCatalog.json' with { type: 'json' };
 
 const V3 = THREE.Vector3;
 const lin = c => c.map(x => x ** 2.2);
@@ -694,8 +695,9 @@ const MAKE = {
  'name-plaque': s => namePlaque(s)
 };
 const SPANS = { 'hanging-lamp': hangingLamp, 'string-lights': (L, k) => stringLights(L, k, false), swag: (L, k) => stringLights(L, k, true), 'wire-span': wireSpan, garland };
-export const PROP_TYPES = [...Object.keys(MAKE), ...Object.keys(SPANS)];
-const VARIANTS = { 'lantern-post': 3, 'led-pole': 1, barrel: 4, crate: 4, car: 6, stall: 4, bench: 3, woodpile: 3, sled: 2, signpost: 3, 'string-lights': 4, swag: 4, 'wire-span': 4, 'wheelie-bin': 4, 'recycle-bin': 2, wreath: 2, 'fir-tub': 3, 'name-plaque': 16, garland: 2 };
+/* the street prop catalogue (propCatalog.json street: type -> variant count, MAKE types then SPANS types); every type there has a builder above */
+export const PROP_TYPES = Object.keys(CATALOG.street);
+const VARIANTS = CATALOG.street;
 const CACHE = new Map();
 /* a prop: type, variant seed v (0..1 from the Points attribute), scale (span types: span in m). Cached per type + variant (+ span, to 0.5 m for hanging lamps, 0.25 m for strings). */
 export function streetProp(type, v = 0, scale = 1) {

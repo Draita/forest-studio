@@ -4,6 +4,8 @@ import { createNoise3D } from 'simplex-noise';
 import { mul, sstep } from '../lib/util.js';
 import { SNOW, snowCoat, capAlong, capTop, pillow, bank, ringFoot, lineFoot } from './snow.js';
 import { WIND } from './trees.js';
+import CATALOG from './propCatalog.json' with { type: 'json' };
+import RUNES from './runes.json' with { type: 'json' };
 export { SNOW, snowCoat };
 
 // procedural plants/props for scatter and shore: vertex colours carry the real albedo (material stays white), clamped below .9 so the path tracer never sees albedo > 1
@@ -269,10 +271,10 @@ export function propGeo(type, seed, snow, sparse, color = '#7a6c55') {
  const r = mul(seed * 613 + 5), col = new THREE.Color(color);
  return type === 'dry grass' ? grassGeo(r, sparse, snow, col) : type === 'rocks' ? rockGeo(r, col, snow) : type === 'branches' ? branchGeo(r, col, snow) : reedGeo(r, col);
 }
-// signpost place names, Old Norse-like, spelled for the 16 Younger Futhark runes (main.js RUNE): þ thorn, R = yr, ':' word divider
-export const RUNEW = ['birka', 'hiþabu', 'skuhr', 'ulfstaþir', 'tunsbirk', 'haukaþal', 'kuþhaim', 'nurþrsta', 'fiskibu', 'stainbru', 'miþkarþ', 'hulmr', 'asbu', 'uiþir', 'sikþun', 'kaupaukR', 'raunis', 'bruhus', 'iarnbiri', 'skukr'];
-// ---------- props: single placeable objects at real size (m), weathered, snow on up-facing surfaces, sunk a little; geometry cached per type+seed+snow, one merged mesh per material ----------
-export const PROPS = ['fallen log', 'tree stump', 'woodpile', 'bench', 'split-rail fence', 'wire fence', 'signpost', 'lamp post', 'hunting hut', 'sled', 'boulder', 'cairn', 'bird feeder', 'snowman', 'broken branch', 'outcrop', 'spire', 'jetty'], propC = new Map();
+// signpost place names, Old Norse-like, spelled for the 16 Younger Futhark runes (runes.json glyphs, drawn by propmats.js): þ thorn, R = yr, ':' word divider
+export const RUNEW = RUNES.words;
+// ---------- props (propCatalog.json forest; the order seeds propMake, append only): single placeable objects at real size (m), weathered, snow on up-facing surfaces, sunk a little; geometry cached per type+seed+snow, one merged mesh per material ----------
+export const PROPS = CATALOG.forest, propC = new Map();
 export function propMake(type, seed, snow, run) { // run: a drawn fence, see fenceRun
  const r = mul(seed * 7919 + PROPS.indexOf(type) * 131 + 17), n3 = createNoise3D(r), wind = seed * 2.39996 % 6.2832, V3 = THREE.Vector3, M4 = THREE.Matrix4, G = {}, j = (a, b) => a + r() * (b - a), X = new V3(1, 0, 0), Y = new V3(0, 1, 0), sp = r() < .5 ? 'Oak' : 'Ash';
  const mix = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t), SN = SNOW, GW = [.4, .37, .33], BK = [.19, .16, .13], IRON = [.05, .055, .05], PALE = [.6, .52, .4], MOSS = [.17, .22, .07], LICH = [.42, .44, .36];

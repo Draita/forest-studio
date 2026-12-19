@@ -1,0 +1,11 @@
+{
+ "tile": { "cobble": 2, "setts": 2, "herringbone": 2, "fan": 2, "asphalt": 3, "pavers": 2, "granite": 1, "slush": 3 },
+ "snow": [214, 220, 228],
+ "stone": [[118, 114, 108], [136, 130, 122], [102, 104, 106], [148, 138, 124], [96, 92, 88], [128, 122, 112], [112, 106, 98], [156, 148, 136]],
+ "cobble": { "cells": 15, "jitter": 0.85, "mortar": [38, 34, 30] },
+ "setts": { "cols": 8, "rows": 16, "mortar": [40, 36, 32] },
+ "herringbone": { "cells": 20, "mortar": [44, 40, 36] },
+ "fan": { "cols": 3, "rows": 6, "ring": 0.07, "stone": 0.1, "mortar": [40, 36, 32] },
+ "pavers": { "cols": 4, "rows": 4, "tone": 1.15, "tint": [1.04, 1.02, 0.98] },
+ "granite": { "grey": 112, "mottle": 34, "speck": 60, "tint": [1.02, 0.97, 0.95] }
+}

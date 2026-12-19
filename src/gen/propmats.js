@@ -9,6 +9,7 @@ import { scanBark } from './trees.js';
 import { dirty, barkTex, snowMat, snowLiveN } from '../main.js';
 import { bakePaving } from '../lib/paving.js';
 import { STREET_NAMES } from '../lib/townClutter.js';
+import RUNES from './runes.json' with { type: 'json' };
 
 // scanned Poly Haven (CC0) material set n (diff / nor_gl / arm, 1k): arm R = ao, G = roughness; vertex colour only tints it. rock_08 on the rocks' per-face projected uv (2.2 tiles per rock unit);
 // rough_wood (0.5 m tile, grain along v) on the hut's logs and the feeder post, wood_planks_grey (1.5 m, 5 planks, grain along v) on boards and roofs
@@ -129,61 +130,7 @@ const carrotTex = () =>
  })());
 // carved runes on the signpost boards: one row per board face ({ t: text, a: face aspect, s: seed }), Younger Futhark staves as polylines in glyph units (stave x = 0, height 1, y down);
 // colour = dark weathered groove, alpha = the cut (decal, alphaTest), normal map from the blurred cut (V-shaped grooves)
-const RUNE = {
- f: [
-  [0, 0, 0, 1],
-  [0, 0.35, 0.35, 0.1],
-  [0, 0.6, 0.35, 0.35]
- ],
- u: [[0, 1, 0, 0, 0.35, 0.4, 0.35, 1]],
- þ: [
-  [0, 0, 0, 1],
-  [0, 0.3, 0.3, 0.5, 0, 0.7]
- ],
- o: [
-  [0, 0, 0, 1],
-  [0, 0.2, -0.3, 0.45],
-  [0, 0.45, -0.3, 0.7]
- ],
- r: [[0, 1, 0, 0, 0.33, 0.22, 0, 0.45, 0.33, 1]],
- k: [
-  [0, 0, 0, 1],
-  [0, 0.4, 0.33, 0.1]
- ],
- h: [
-  [0, 0, 0, 1],
-  [-0.3, 0.25, 0.3, 0.65],
-  [0.3, 0.25, -0.3, 0.65]
- ],
- n: [
-  [0, 0, 0, 1],
-  [-0.25, 0.35, 0.25, 0.6]
- ],
- i: [[0, 0, 0, 1]],
- a: [
-  [0, 0, 0, 1],
-  [-0.25, 0.6, 0.25, 0.35]
- ],
- s: [[-0.15, 0, -0.15, 0.45, 0.15, 0.55, 0.15, 1]],
- t: [
-  [0, 0, 0, 1],
-  [-0.3, 0.3, 0, 0, 0.3, 0.3]
- ],
- b: [[0, 1, 0, 0, 0.3, 0.25, 0, 0.5, 0.3, 0.75, 0, 1]],
- m: [
-  [0, 0, 0, 1],
-  [-0.3, 0, 0, 0.35, 0.3, 0]
- ],
- l: [
-  [0, 0, 0, 1],
-  [0, 0, 0.33, 0.35]
- ],
- R: [
-  [0, 0, 0, 1],
-  [-0.3, 1, 0, 0.65, 0.3, 1]
- ],
- ':': []
-};
+const RUNE = RUNES.glyphs;
 const runeTex = rows => {
  const N = 1024,
   rh = N / rows.length,
