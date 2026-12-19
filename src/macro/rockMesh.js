@@ -24,11 +24,14 @@ const sc = new THREE.Vector3();
 function variants() {
  const mat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 });
  return Array.from({ length: VARIANTS }, (_, v) => {
-  const g = rockGeo(mul(v * 977 + 13), new THREE.Color('#7d776c'), 0.7, { sink: [0.3, 0.4], cut: 1 + (v % 3) });
+  const g = rockGeo(mul(v * 977 + 13), new THREE.Color('#7d776c'), 0.25 /* steep rock: snow only in the cracks and on top */, { sink: [0.3, 0.4], cut: 1 + (v % 3), det: 3 /* 320 faces: seen from 20 m or more */ });
   const keep = h => (['uv', 'uv1'].forEach(a => h.attributes[a] && h.deleteAttribute(a)), h.index ? h.toNonIndexed() : h);
   const geo = mergeGeometries([keep(g), ...(g.userData.snow ? [keep(g.userData.snow)] : [])]);
-  /* rockGeo blocks are about 0.6 m across: the site sizes are metres, so scale to unit size */
-  geo.scale(1 / 0.6, 1 / 0.6, 1 / 0.6);
+  /* to a unit box (x, z -0.5..0.5, ground y 0 to the top at 1; the sunk foot stays below 0): rocks.js site sizes are the block's metres */
+  geo.computeBoundingBox();
+  const b = geo.boundingBox;
+  geo.translate(-(b.min.x + b.max.x) / 2, 0, -(b.min.z + b.max.z) / 2);
+  geo.scale(1 / (b.max.x - b.min.x), 1 / b.max.y, 1 / (b.max.z - b.min.z));
   const m = new THREE.InstancedMesh(geo, mat, MAX);
   m.count = 0;
   m.frustumCulled = false;
