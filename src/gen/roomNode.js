@@ -58,8 +58,8 @@ export const roomEmissive = R => {
  let alb = mix(tint, tint.mul(0.85), isSide);
  alb = mix(alb, mix(floorC, ceilC, isCeil), isFlat);
  /* a ceiling lamp: light falls off from it; its own disc (or strip) shows on the ceiling */
- const lx = w.mul(0.3 + 0.4 * H(2));
- const lz = D.mul(-(0.3 + 0.4 * H(3)));
+ const lx = w.mul(H(2).mul(0.4).add(0.3));
+ const lz = D.mul(H(3).mul(0.4).add(0.3).negate());
  const dl = length(vec3(hx.sub(lx), hy.sub(h.sub(0.03)), hz.sub(lz)));
  const lit = float(R.ambient).add(float(R.lamp).div(dl.mul(dl).mul(0.3).add(1)));
  const strip = step(0.5, H(8));
@@ -68,7 +68,7 @@ export const roomEmissive = R => {
  const fur = step(H(11), R.furniture).mul(isBack).mul(float(1).sub(shop));
  const bx = hx.div(w);
  const ca = H(12).mul(0.45);
- const cabinet = step(ca, bx).mul(step(bx, ca.add(0.18 + 0.2 * H(13)))).mul(step(hy, H(14).mul(0.9).add(1.0)));
+ const cabinet = step(ca, bx).mul(step(bx, ca.add(H(13).mul(0.2).add(0.18)))).mul(step(hy, H(14).mul(0.9).add(1.0)));
  const da = H(15).mul(0.2).add(0.45);
  const desk = step(da, bx).mul(step(bx, 0.95)).mul(step(hy, 0.78));
  const mon = step(H(16), 0.55).mul(step(da.add(0.1), bx)).mul(step(bx, da.add(0.1 + 0.18 / 1.5 * 1.5))).mul(step(0.8, hy)).mul(step(hy, 1.2)).mul(isBack);
