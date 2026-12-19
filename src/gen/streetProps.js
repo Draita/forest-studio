@@ -273,10 +273,11 @@ function plazaLamp() {
  G.lk = 'cool';
  return fin(G);
 }
+/* pole at the kerb (+z faces the oncoming traffic); the mast arm reaches -x, over the lane, with a second head low on the pole */
 function trafficLight() {
  const G = newG(0.5);
  put(G, 'steel', lathe([[0.15, 0], [0.15, 0.06], [0.07, 0.15], [0.055, 4.8]], 10), { c: [0.45, 0.46, 0.48] });
- put(G, 'steel', tube([[0, 4.6, 0], [0, 5.1, 0.5], [0, 5.15, 1.6]], 0.035, 12, 6), { c: [0.45, 0.46, 0.48] });
+ put(G, 'steel', tube([[0, 4.6, 0], [-0.5, 5.1, 0], [-1.6, 5.15, 0]], 0.035, 12, 6), { c: [0.45, 0.46, 0.48] });
  const head = (x, y, z) => {
   put(G, 'plain', box(0.34, 0.95, 0.28), { p: [x, y, z], c: [0.05, 0.05, 0.05] });
   [['tred', 0.31], ['tamber', 0], ['tgreen', -0.31]].forEach(([k, dy]) => {
@@ -285,9 +286,9 @@ function trafficLight() {
   });
   snow(G, [x, y + 0.97, z], 0.18, 0.03, 0.15);
  };
- head(0, 4.1, 1.4);
- head(0, 2.4, 0.2);
- G.lt = [0, 4.6, 1.5];
+ head(-1.4, 4.1, 0);
+ head(0, 2.4, 0);
+ G.lt = [-1.4, 4.6, 0.1];
  G.lk = 'cool';
  return fin(G);
 }

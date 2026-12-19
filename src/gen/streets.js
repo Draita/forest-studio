@@ -10,8 +10,9 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createNoise3D } from 'simplex-noise';
 import { mul, sstep } from '../lib/util.js';
+import KIT from '../lib/streetKit.json' with { type: 'json' };
 import { curvesToList, planStreets, findJunctions, junctionPoly, resample, insideOther, demoCurves } from '../lib/streetPlan.js';
-import { placeFurniture } from '../lib/streetPlace.js';
+import { placeFurniture, busStops } from '../lib/streetPlace.js';
 import { streetProp } from './streetProps.js';
 import { bank, lineFoot, SNOW } from './snow.js';
 import { buildingMesh } from './buildings.js';
@@ -136,6 +137,7 @@ export function buildStreets(P, deps) {
  const list = P.list ?? curvesToList(P.curves) ?? demoCurves(P.layout ?? 'cross', P.seed);
  const specs = planStreets(list.length ? list : demoCurves(P.layout ?? 'cross', P.seed), { era: P.era ?? 'old', coreX: P.coreX ?? 0, coreZ: P.coreZ ?? 0, coreR: P.coreR ?? 60, seed: P.seed | 0 });
  const J = findJunctions(specs);
+ const stops = busStops(specs, J);
  const A = {};
  const acc = k => (A[k] ??= new Acc(k === 'rwet'));
  const Y0 = 0.05;
@@ -381,7 +383,9 @@ export function buildStreets(P, deps) {
      const o = hw + (sp.era === 'old' ? 0.35 : 0.25);
      const x = p.x - p.tz * o * side;
      const z = p.z + p.tx * o * side;
-     if (insideOther(specs, si, x, z, 0.0) || insideOther(specs, si, x - p.tz * side * 0.5, z + p.tx * side * 0.5, 0.0) || flat(x, z) > 0.05) flush();
+     /* the bank is broken at a bus stop (the shelter stands on the left sidewalk, passengers step over the kerb) */
+     if (side === 1 && stops.some(b => b.spec === si && Math.hypot(b.x - x, b.z - z) < KIT.busShelter.bankGap)) flush();
+     else if (insideOther(specs, si, x, z, 0.0) || insideOther(specs, si, x - p.tz * side * 0.5, z + p.tx * side * 0.5, 0.0) || flat(x, z) > 0.05) flush();
      else run.push([x, z]);
     });
     flush();
@@ -509,6 +513,17 @@ export function buildStreets(P, deps) {
      const q = [[-1.5, -0.25], [1.5, -0.25], [-1.5, 0.25], [1.5, 0.25]].map(([l, w]) => {
       const x = cx + dx * l - dz * w;
       const z = cz + dz * l + dx * w;
+      return W.v(x, Ht(x, z) + Y0 + 0.02, z, 0.5, 0.5, [1, 1, 1]);
+     });
+     W.grid([[q[0], q[1]], [q[2], q[3]]]);
+    }
+    /* stop line across the incoming (driver's right) half of the arm, just behind the zebra */
+    {
+     const D2 = j.R * 0.62 + 3.2 + KIT.signals.stopBack;
+     const hwS = KIT.signals.stopWidth / 2;
+     const q = [[-hwS, -arm.hw + 0.15], [hwS, -arm.hw + 0.15], [-hwS, -0.15], [hwS, -0.15]].map(([l, w]) => {
+      const x = j.x + dx * (D2 + l) - dz * w;
+      const z = j.z + dz * (D2 + l) + dx * w;
       return W.v(x, Ht(x, z) + Y0 + 0.02, z, 0.5, 0.5, [1, 1, 1]);
      });
      W.grid([[q[0], q[1]], [q[2], q[3]]]);
