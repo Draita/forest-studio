@@ -71,7 +71,8 @@ if (old && existsSync(STATE)) {
  const moved = old.root !== ROOT;
  const idle = (Date.now() - (old.t ?? 0)) / 60000;
  if (moved && idle < 10 && !A.take) throw new Error(`in use by ${old.root} (${idle.toFixed(1)} min ago): wait until it is idle for 10 min, or pass --take`);
- if (moved) {
+ const dead = !(await up(`http://localhost:${old.port}/`)) /* vite died (same checkout): serve it again */;
+ if (moved || dead) {
   if (old.vite) spawnSync('taskkill', ['/PID', old.vite, '/T', '/F']);
   await sleep(500);
   serve(old, old.port);

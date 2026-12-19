@@ -27,7 +27,8 @@ export function inspire(seed, o = {}) {
  const sp = () => r() < con ? [pk(r, CON), true] : [pk(r, m.br), false];
  // a stand = one 'trees' object; width/depth are padded 4 m inside the wanted area because the clump generator spills about that far out
  const stand = (uc, vc, w, d, n, h, ex = {}) => { if (w < 6 || !clear(uc, vc, w, d)) return; const [p, lf] = ex.sp ?? sp(), [x, z] = W(uc, vc);
-  O.push(['trees', { preset: p, leaves: lf, count: Math.max(1, n | 0), width: f1(w, 1), depth: f1(d, 1), seed: ri(r, [1, 9999]), scale: f1(Math.min(1.6, h / REAL[p])), vary: .35, snow: f1(rg(r, [.15, .45])), well: .6 }, [x, 0, z], th]); };
+  const o = ['trees', { preset: p, leaves: lf, count: Math.max(1, n | 0), width: f1(w, 1), depth: f1(d, 1), seed: ri(r, [1, 9999]), scale: f1(Math.min(1.6, h / REAL[p])), vary: .35, snow: f1(rg(r, [.15, .45])), well: .6 }, [x, 0, z], th];
+  if (n >= .5) O.push(o); }; // a stand that rounds to no tree (the lone-tree moods' near-0 density) stays empty; its draws are still taken, so the rest of the seed is unchanged
  const side = (v, g, ext, d, n, h) => { for (const sg of [-1, 1]) { const out = g + ext, w = out - g - 8; stand(sg * (g + out) / 2, v, w, d, n * dens, h); } };
  // subject distance D along the view axis
  const D = lake ? lv + R + 12 : ri(r, m.D), su = f1(rg(r, [-1, 1]) * Math.max(5, vh(D) * m.gap) * .3, 1);
@@ -39,7 +40,7 @@ export function inspire(seed, o = {}) {
  { const vn = rg(r, [11, 18]); side(vn, Math.max(6, vh(vn) * m.gap * .9), ri(r, [14, 30]), rg(r, [8, 14]), ri(r, [2, 5]), rg(r, [12, 18])); }
  // subject
  const [sx, sz] = W(su, D); let ty = eye + D * .07;
- if (m.subj === 'shore' || m.subj === 'tree') { const [p, lf] = m.subj === 'shore' ? [pk(r, SHORE), false] : r() < con ? [SJ.conifer, true] : [pk(r, m.br), false]; O.push(['trees', { preset: p, leaves: lf, count: 1, seed: ri(r, [1, 9999]), scale: f1(Math.min(1.6, rg(r, m.sh ?? SJ.h) / REAL[p])), snow: f1(rg(r, SJ.snow)) }, [sx, 0, sz], th + rg(r, [0, 6.28])]); if (m.subj === 'shore') ty = eye + D * SJ.shoreTy; }
+ if (m.subj === 'shore' || m.subj === 'tree') { const [p, lf] = m.subj === 'shore' ? [pk(r, SHORE), false] : r() < con ? [SJ.conifer, true] : [pk(r, m.br), false]; O.push(['trees', { preset: p, leaves: lf, count: 1, seed: ri(r, [1, 9999]), scale: f1(Math.min(1.6, rg(r, m.sh ?? SJ.h) / REAL[p])), snow: f1(rg(r, m.tsn ?? SJ.snow)), well: SJ.well }, [sx, 0, sz], th + rg(r, [0, 6.28])]); if (m.subj === 'shore') ty = eye + D * SJ.shoreTy; }
  else if (m.subj === 'figure') { const [k, p] = pk(r, FIG); O.push([k, { ...p }, [sx, 0, sz], th + Math.PI + rg(r, SJ.figTurn)]); ty = SJ.figTy; }
  else ty = eye + D * SJ.otherTy;
  // trail: a footpath from just ahead of the camera through the gap to (and past) the subject

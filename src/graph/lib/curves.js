@@ -426,7 +426,7 @@ export function pipeRadii(list, o) {
  * Parallel-transport frame, v along the branch is metric (bark texels stay square), closed with a cone cap at the tip.
  */
 const RING = []; /* cos, sin of a ring's corners per side count */
-export function tube(G, b, ci, sides, cap) {
+export function tube(G, b, ci, sides, cap, lobe) {
  const P = b.pts;
  const n = P.length - 1;
  if (n < 1) return;
@@ -445,7 +445,9 @@ export function tube(G, b, ci, sides, cap) {
   if (k) vv += (S[k] - S[k - 1]) / (6.283 * r);
   for (let i = 0; i <= s; i++) {
    const c = cs[2 * i], sn = cs[2 * i + 1];
-   G.P.push(P[k][0] + (N[0] * c + Bn[0] * sn) * r, P[k][1] + (N[1] * c + Bn[1] * sn) * r, P[k][2] + (N[2] * c + Bn[2] * sn) * r);
+   /* lobe: root buttresses, n ridges round the butt that fade over h metres up the trunk */
+   const rl = lobe ? r * (1 + lobe.a * Math.exp(-(P[k][1] - P[0][1]) / lobe.h) * Math.max(0, Math.cos(lobe.n * ((6.283185 * i) / s + lobe.p) + 0.6 * Math.sin(3 * ((6.283185 * i) / s)))) ** 3) : r;
+   G.P.push(P[k][0] + (N[0] * c + Bn[0] * sn) * rl, P[k][1] + (N[1] * c + Bn[1] * sn) * rl, P[k][2] + (N[2] * c + Bn[2] * sn) * rl);
    G.NR.push(N[0] * c + Bn[0] * sn, N[1] * c + Bn[1] * sn, N[2] * c + Bn[2] * sn);
    G.UV.push(i / s, vv);
    G.C.push(ci);
