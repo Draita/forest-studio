@@ -282,6 +282,12 @@ export const PM = {
  bulb: (G, on) => (on ? { roughness: 0.4, emissive: '#ffb468', emissiveIntensity: 40 } : { roughness: 0.4 }),
  /* street lamp colour classes (streets.js lampVar): deep sodium ~2000 K and a cool retrofitted LED ~4500 K, at the warm bulb's power */
  bulbNa: (G, on) => (on ? { roughness: 0.4, emissive: '#ff8a2c', emissiveIntensity: 40 } : { roughness: 0.4 }),
+ /* modern cars (gen/carModel.js): lacquer, tinted glass, wheel metal; head / tail lamps glow at night, scaled per car by the vertex colour's r (lit cars 1, parked-dark ones faint) */
+ carpaint: () => ({ roughness: 0.34, metalness: 0.25 }),
+ carglass: () => ({ roughness: 0.06, metalness: 0.5 }),
+ carmetal: () => ({ roughness: 0.3, metalness: 0.85 }),
+ carhead: (G, on) => (on ? { roughness: 0.2, emissive: '#f2f6ff', emissiveIntensity: 22 } : { roughness: 0.2 }),
+ cartail: (G, on) => (on ? { roughness: 0.3, emissive: '#ff1408', emissiveIntensity: 7 } : { roughness: 0.3 }),
  bulbLed: (G, on) => (on ? { roughness: 0.4, emissive: '#e6ecff', emissiveIntensity: 34 } : { roughness: 0.4 }),
  /* buildings (src/gen/buildings.js): scanned CC0 sets, rep = tiles per metre of the metric uv */
  plaster: () => phSet('plaster_grey_04', 0.9, 1, 2.2),
@@ -329,7 +335,7 @@ export const snowClone = () => {
  m.userData.snowW = true;
  return m;
 };
-const EMIT = new Set(['bulb', 'bulbNa', 'bulbLed', 'led']);
+const EMIT = new Set(['bulb', 'bulbNa', 'bulbLed', 'led', 'carhead', 'cartail']);
 export const propMesh = (G, k, on) => {
  const sn = k === 'rsnow' || k === 'snow';
  const m = new THREE.Mesh(

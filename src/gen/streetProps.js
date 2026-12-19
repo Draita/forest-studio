@@ -13,6 +13,8 @@ import { propMake } from './props.js';
 import { mul } from '../lib/util.js';
 import { SPAN_H } from '../lib/streetLights.js';
 import CATALOG from './propCatalog.json' with { type: 'json' };
+import CAR_KIT from './carKit.json' with { type: 'json' };
+import { makeCar } from './carModel.js';
 
 const V3 = THREE.Vector3;
 const lin = c => c.map(x => x ** 2.2);
@@ -515,6 +517,8 @@ function car(seed) {
  snow(G, [0, 0.96, -L * 0.37], 0.82, 0.04, L * 0.1);
  return fin(G);
 }
+/* the modern parked car (gen/carModel.js, variants in carKit.json); the old-town car above stays as it was */
+const carModern = vi => makeCar(CAR_KIT, vi - 1, { THREE, put, newG, fin, box, ball });
 function manhole() {
  const G = newG(0.4);
  put(G, 'plain', cyl(0.38, 0.38, 0.012, 20), { p: [0, 0.0, 0], c: [0.1, 0.1, 0.11] });
@@ -681,6 +685,7 @@ const MAKE = {
  'street-sign': () => streetSign(),
  'bus-shelter': () => busShelter(),
  car: s => car(s),
+ 'car-modern': s => carModern(s),
  manhole: () => manhole(),
  bench: s => reuse('bench', s),
  woodpile: s => reuse('woodpile', s),

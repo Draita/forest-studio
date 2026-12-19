@@ -23,6 +23,7 @@
   "street-sign": 1,
   "bus-shelter": 1,
   "car": 6,
+  "car-modern": 20,
   "manhole": 1,
   "bench": 3,
   "woodpile": 3,
