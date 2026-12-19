@@ -55,16 +55,25 @@ function keepHosts(g, out, cg, k) {
 // reordering doesn't matter), each grown about its centre so the crown keeps its cover. Falls back to meshopt for other leaf meshes
 export function cardLOD(g, k) {
  const c = lc(g); if (c.has('c' + k)) return c.get('c' + k);
- const I = g.index?.array, P = g.attributes.position, Q = g.userData.cardV ?? 4, kk = Math.min(1, .45 * (k / .08) ** .35), ni = []; if (!I || P.count % Q) return lodGeo(g, k, true); // ~45% of the cards at LOD2, ~70% at LOD1: a thinner crown, not a blob
+ const I = g.index?.array, P = g.attributes.position, Q = g.userData.cardV ?? 4, kk = Math.min(1, .45 * (k / .08) ** .35) * (Q === 4 ? .75 : 1), ni = []; if (!I || P.count % Q) return lodGeo(g, k, true); // ~45% of the cards at LOD2, ~70% at LOD1: a thinner crown, not a blob
  // keep the crown periphery (the grey twig haze on the silhouette) over the hidden interior: keep odds ~ ellipsoidal radius of the card centre, mean kept at kk
- const A0 = P.array, nC = P.count / Q, cm = new Float32Array(nC * 3), w = new Float32Array(nC); let y0 = 1e9, y1 = -1e9, rx = 1e-6, wm = 0;
+ const A0 = P.array, nC = P.count / Q, cm = new Float32Array(nC * 3), w = new Float32Array(nC), ec = new Float32Array(nC); let y0 = 1e9, y1 = -1e9, rx = 1e-6, wm = 0;
  for (let q = 0; q < nC; q++) { for (let e = 0; e < Q; e++) for (let d = 0; d < 3; d++) cm[q * 3 + d] += A0[(q * Q + e) * 3 + d] / Q; y0 = Math.min(y0, cm[q * 3 + 1]); y1 = Math.max(y1, cm[q * 3 + 1]); rx = Math.max(rx, Math.hypot(cm[q * 3], cm[q * 3 + 2])); }
- for (let q = 0; q < nC; q++) { const e = Math.min(1, Math.hypot(cm[q * 3] / rx, (cm[q * 3 + 1] - (y0 + y1) / 2) / ((y1 - y0) / 2 || 1), cm[q * 3 + 2] / rx)); wm += w[q] = .35 + e * e * 1.3; } wm /= nC || 1;
+ for (let q = 0; q < nC; q++) { const e = Math.min(1, Math.hypot(cm[q * 3] / rx, (cm[q * 3 + 1] - (y0 + y1) / 2) / ((y1 - y0) / 2 || 1), cm[q * 3 + 2] / rx)); ec[q] = e; wm += w[q] = Q === 4 ? .5 + 1.8 * e * (1 - e) : .35 + e * e * 1.3; } wm /= nC || 1; /* quad twig cards (broadleaf haze): densest mid-crown, thinning toward the edge; conifer shelves keep the periphery bias */
  for (let t = 0; t < I.length; t += 3) { const q = I[t] / Q | 0; if ((I[t + 1] / Q | 0) !== q || (I[t + 2] / Q | 0) !== q) return lodGeo(g, k, true); if (((q * 2654435761) >>> 0) / 4294967296 < Math.min(1, kk * w[q] / wm)) ni.push(I[t], I[t + 1], I[t + 2]); }
  const kp = new Int32Array(nC).fill(-1); let nk = 0; for (const i of ni) { const q = i / Q | 0; if (kp[q] < 0) kp[q] = nk++; } // forest-studio: compact to the kept cards (clone() kept every vertex: LOD1/LOD2 weighed as much as LOD0)
  const out = pick(g, kp, nk, Q); (cardKept.get(g) ?? cardKept.set(g, new Map()).get(g)).set(k, kp);
- const A = out.attributes.position.array, s = Math.min(1.35, 1 / Math.sqrt(kk)), C = out.attributes.color?.array;
- for (let v = 0; v < A.length; v += Q * 3) for (let d = 0; d < 3; d++) { let m = 0; for (let e = 0; e < Q * 3; e += 3) m += A[v + e + d] / Q; for (let e = 0; e < Q * 3; e += 3) A[v + e + d] = m + (A[v + e + d] - m) * s; }
+ const A = out.attributes.position.array, s0 = Math.min(1.35, 1 / Math.sqrt(kk)), C = out.attributes.color?.array, ek = new Float32Array(nk);
+ for (let q = 0; q < nC; q++) if (kp[q] >= 0) ek[kp[q]] = ec[q];
+ for (let v = 0, c = 0; v < A.length; v += Q * 3, c++) {
+  /* quad cards: growth fades to nothing (and a slight shrink) at the crown edge, so the silhouette keeps its fine twig tips instead of a ring of enlarged sprays */
+  const s = Q === 4 ? 1 + (s0 - 1) * (1 - ek[c]) ** 2 - .2 * ek[c] ** 3 : s0
+  for (let d = 0; d < 3; d++) {
+   let m = 0
+   for (let e = 0; e < Q * 3; e += 3) m += A[v + e + d] / Q
+   for (let e = 0; e < Q * 3; e += 3) A[v + e + d] = m + (A[v + e + d] - m) * s
+  }
+ }
  if (C && Q === 4) for (let i = 0; i < C.length; i++) C[i] *= .88; // grown far sprays read as a slightly darker, sparser haze, not a pale blob
  out.setIndex(ni.map(i => kp[i / Q | 0] * Q + i % Q)); out.userData = { cardV: Q }; out.computeBoundingSphere(); c.set('c' + k, out); return out;
 }
