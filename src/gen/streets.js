@@ -31,7 +31,7 @@ class Acc {
   this.I = [];
  }
  v(x, y, z, u, w, c = [1, 1, 1], wt = 0) {
-  this.W?.push(wt, 0.5);
+  this.W?.push(...(Array.isArray(wt) ? wt : [wt, 0.5]));
   this.P.push(x, y, z);
   this.U.push(u, w);
   this.C.push(...c);
@@ -139,7 +139,7 @@ export function buildStreets(P, deps) {
  const J = findJunctions(specs);
  const stops = busStops(specs, J);
  const A = {};
- const acc = k => (A[k] ??= new Acc(k === 'rwet'));
+ const acc = k => (A[k] ??= new Acc(k === 'rwet' || k === 'asphalt'));
  const Y0 = 0.05;
  const flat = (x, z) => {
   let m = 0;
@@ -245,7 +245,7 @@ export function buildStreets(P, deps) {
      const z = p.z + p.tx * o;
      const rut = sp.era === 'old' ? Math.exp(-(((Math.abs(o) - 0.8) / 0.3) ** 2)) * (0.5 + 0.5 * sstep(-0.2, 0.3, n3(p.s * 0.03, 3, sp.seed))) : Math.exp(-(((Math.abs(o) - 0.9) / 0.4) ** 2)) * 0.5;
      const dirt = 1 - 0.28 * rut * (0.4 + snow * 0.6) - 0.1 * (n3(x * 0.8, z * 0.8, 2) * 0.5 + 0.5) * (sp.era === 'old' ? 1 : 0.5);
-     row.push(acc(key).v(x, gy(x, z, dyAt(sp, o)), z, p.s, o, [dirt, dirt, dirt]));
+     row.push(acc(key).v(x, gy(x, z, dyAt(sp, o)), z, p.s, o, [dirt, dirt, dirt], [hw, 0]));
     }
     return row;
    });
@@ -348,10 +348,16 @@ export function buildStreets(P, deps) {
       const lineBand = Math.exp(-((o / 0.25) ** 2)) * K.centreSalt + (sp.cls === 'main' ? Math.exp(-(((a - (hw - 0.55)) / 0.2) ** 2)) * K.edgeLine : 0);
       bare = Math.min(1, (1 - cover) + lineBand * cover) * (1 - wind);
       const film = K.film * (0.4 + 0.6 * snow);
-      d = film * (1 - bare) + d * 0.7 * wind;
+      /* lumpy windrow along the kerb, and a low grey slush ridge between the lanes in patches (lumps in streetKit.json road) */
+      const LP = K.lumps;
+      const lump = wind * LP.lump * snow * (0.5 + 0.5 * n3(x * LP.lumpScale, z * LP.lumpScale, 81));
+      const ctrS = Math.exp(-((o / LP.width) ** 2)) * sstep(0.5 - LP.odds, 0.5 - LP.odds + 0.25, 0.5 + 0.5 * n3(p.s * 0.09, 83, sp.seed)) * (1 - wind) * traffic;
+      d = film * (1 - bare) + d * 0.7 * wind + lump + ctrS * LP.centre * snow;
+      bare *= 1 - ctrS * 0.9;
       col = mixc(K.slush.map(c => c * 0.8), mixc(K.slush, K.salt, K.saltMix), cover);
       col = mixc(col, K.windrow.map(c => c * (0.85 + 0.3 * n3(x * 1.7, z * 1.7, 63))), wind * (0.55 + 0.35 * (n3(p.s * 0.1, 65, sp.seed) * 0.5 + 0.5)));
-      wet = (1 - wind) * (0.55 + 0.35 * wheel);
+      wet = Math.max((1 - wind) * (0.55 + 0.35 * wheel), ctrS * LP.wet);
+      col = mixc(col, K.slush, ctrS * 0.6);
      }
      /* micro relief (2-4 cm lumps), boot prints along the trodden band, and dirty slush against the frontage */
      const edge = sstep(hw - 1.4, hw - 0.1, a);
@@ -539,7 +545,7 @@ export function buildStreets(P, deps) {
     const z = lerp(j.z, c[1], f);
     const dx = x - j.x;
     const dz = z - j.z;
-    return a.v(x, Ht(x, z) + Y0 + 0.012, z, dx * ax + dz * az, -dx * az + dz * ax, [0.95, 0.95, 0.95]);
+    return a.v(x, Ht(x, z) + Y0 + 0.012, z, dx * ax + dz * az, -dx * az + dz * ax, [0.95, 0.95, 0.95], [1, 1]);
    })
   );
   const I = [];

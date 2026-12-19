@@ -1,0 +1,49 @@
+/*
+ * roadNode.js - TSL colour + roughness nodes of the wet asphalt (propmats.js propMesh, key 'asphalt'): wheel tracks, puddles, salt-dried patches and a wet slush band along the kerb.
+ * Numbers: streetKit.json road.wet. Lane layout rides the ribbon (gen/streets.js): uv.y = signed lateral offset (m), uv1.x = carriageway half width, uv1.y = 1 on junction patches (no lanes, only noise).
+ * Raster only: the path tracer reads the baked plain roughness / colour (paving.json asphalt). Every constant goes through float() so no NaN / Infinity reaches the WGSL.
+ */
+import { float, vec3, vec4, uv, abs, exp, max, mix, smoothstep, positionWorld, materialColor, materialRoughness, mx_noise_float } from 'three/tsl';
+
+export function wetRoad(W) {
+ const f = v => float(v);
+ const c3 = a => vec3(f(a[0]), f(a[1]), f(a[2]));
+ const n01 = (p, sc, off) => mx_noise_float(vec3(p.x, p.y.mul(0.37), p.z).mul(f(sc)).add(f(off))).mul(0.5).add(0.5).clamp(0, 1);
+ const p = positionWorld;
+ const o = uv().y;
+ const hw = uv(1).x;
+ const lay = f(1).sub(uv(1).y).clamp(0, 1);
+ const a = abs(o);
+ const lane = hw.mul(0.5);
+ const g2 = (d, w) => exp(d.div(f(w)).mul(d.div(f(w))).negate());
+ const track = max(g2(a.sub(lane.sub(f(W.track.off))), W.track.w), g2(a.sub(lane.add(f(W.track.off))), W.track.w)).mul(lay);
+ const kerbD = max(hw.sub(a), 0);
+ const kerb = f(1).sub(smoothstep(f(0), f(W.kerb.band), kerbD)).mul(lay);
+ const centre = g2(a, W.dry.centreW).mul(lay);
+ const between = f(1).sub(track).mul(f(1).sub(kerb)).mul(lay);
+ const nP = n01(p, W.puddle.scale, 11.3);
+ const nD = n01(p, W.dry.scale, 37.1);
+ const nK = n01(p, W.kerb.scale, 5.7);
+ const nG = n01(p, W.grain.scale, 71.9);
+ const dry = smoothstep(f(W.dry.thresh - W.dry.soft), f(W.dry.thresh + W.dry.soft), nD.add(between.mul(W.dry.between)).add(centre.mul(W.dry.centre)).sub(track.mul(0.4)));
+ const pud = smoothstep(f(W.puddle.thresh - W.puddle.soft), f(W.puddle.thresh + W.puddle.soft), nP.add(track.mul(W.puddle.trackBias)).add(kerb.mul(W.puddle.kerbBias))).mul(f(1).sub(dry));
+ const kmask = kerb.mul(smoothstep(f(0.25), f(0.6), nK)).mul(f(W.kerb.mix));
+ const rough = (() => {
+  let r = materialRoughness;
+  r = mix(r, f(W.track.rough), track.mul(0.8));
+  r = mix(r, f(W.dry.rough), dry);
+  r = mix(r, f(W.kerb.rough), kmask);
+  r = r.add(nG.sub(0.5).mul(f(W.grain.amp)));
+  r = mix(r, f(W.puddle.rough), pud);
+  return max(r, f(W.min)).clamp(0, 1);
+ })();
+ const col = (() => {
+  let c = materialColor.rgb;
+  c = c.mul(mix(f(1), f(W.track.dark), track));
+  c = mix(c, c.add(c3(W.dry.salt)), dry.mul(f(W.dry.mix)));
+  c = mix(c, c3(W.kerb.colour), kmask);
+  c = c.mul(mix(f(1), f(W.puddle.dark), pud));
+  return c;
+ })();
+ return { colorNode: vec4(col, materialColor.a), roughnessNode: rough };
+}

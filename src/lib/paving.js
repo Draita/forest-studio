@@ -197,9 +197,9 @@ const KINDS = {
   const gr = vor(u, v, 96, s + 20, 1);
   const grain = sst(0.0, 0.006, gr.f1) * 0.5 + (gr.id > 0.82 ? 0.5 : 0);
   const mot = fbm(u, v, 6, s) * 0.5 + fbm(u, v, 24, s + 5) * 0.5;
-  let base = 0.19 + 0.07 * mot + 0.05 * (gr.id - 0.5);
+  let base = (0.19 + 0.07 * mot + 0.05 * (gr.id - 0.5)) * PV.asphalt.dark;
   let h = 0.5 + 0.18 * (gr.id - 0.5) - 0.06 * grain;
-  let rough = 0.88 - 0.1 * (gr.id > 0.82 ? 1 : 0);
+  let rough = PV.asphalt.rough - PV.asphalt.stoneGloss * (gr.id > 0.82 ? 1 : 0);
   /* patches: four wrapped rectangles of a smoother, blacker repair */
   for (let k = 0; k < 4; k++) {
    const pu = hash(k, 1, 30, s);
@@ -211,7 +211,7 @@ const KINDS = {
    if (Math.abs(du) < pw / 2 && Math.abs(dv) < ph / 2 && hash(k, 5, 30, s) < 0.7) {
     base *= 0.78;
     h = 0.55 + 0.05 * (gr.id - 0.5);
-    rough = 0.8;
+    rough = PV.asphalt.patchRough;
     if (Math.abs(du) > pw / 2 - 0.004 || Math.abs(dv) > ph / 2 - 0.004) base *= 1.3;
    }
   }
