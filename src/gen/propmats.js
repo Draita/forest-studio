@@ -392,6 +392,7 @@ export const propMesh = (G, k, on) => {
     Same cache-key reason: the pipeline key ignores node contents, so key = kind + hash of the road.wet params (a fresh pipeline when the JSON changes) */
  if (k === 'asphalt' && G.g[k].attributes.uv1) {
   Object.assign(m.material, wetRoad(KIT.road.wet));
+  m.material.lqRoad = 1; /* Live: wider SSR ramp + streak (live/pipe.js) */
   const ck = `asphalt:${nodeKeyHash(JSON.stringify(KIT.road.wet))}`;
   m.material.customProgramCacheKey = () => ck;
  }

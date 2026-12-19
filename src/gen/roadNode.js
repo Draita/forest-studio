@@ -32,7 +32,7 @@ export function wetRoad(W) {
  const pud = smoothstep(f(W.puddle.thresh - W.puddle.soft), f(W.puddle.thresh + W.puddle.soft), nP.add(track.mul(W.puddle.trackBias)).add(kerb.mul(W.puddle.kerbBias))).mul(f(1).sub(dry));
  const kmask = kerb.mul(smoothstep(f(0.25), f(0.6), nK)).mul(f(W.kerb.mix));
  const rough = (() => {
-  let r = materialRoughness;
+  let r = W.base == null ? materialRoughness : f(W.base); /* base: roughness of the wet asphalt between the tracks (the baked plain value is the tracer's) */
   r = mix(r, f(W.track.rough), track.mul(f(W.track.mix)));
   r = mix(r, f(W.dry.rough), dry);
   r = mix(r, f(W.kerb.rough), kmask);
