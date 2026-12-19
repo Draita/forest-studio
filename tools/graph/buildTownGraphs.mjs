@@ -45,8 +45,8 @@ const modern = make([
  ['height', 'city.input', { name: 'height' }, [0, 0]],
  ['river', 'city.input', { name: 'river' }, [0, 120]],
  ['tensor', 'city.tensorField', {}, [260, 60]],
- ['roads', 'city.streamlines', {}, [520, 60]],
- ['blocks', 'city.roadBlocks', {}, [780, 60]],
+ ['roads', 'city.streamlines', { dsepMajor: 55, dsepMinor: 28 }, [520, 60]],
+ ['blocks', 'city.roadBlocks', { minArea: 150 }, [780, 60]],
  ['lots', 'city.lots', { frontage: 14, maxDepth: 30, minArea: 90, setback: 5 }, [1040, 60]],
  ['specs', 'city.lotSpecs', {}, [1300, 60]]
 ], [

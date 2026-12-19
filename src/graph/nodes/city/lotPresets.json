@@ -8,10 +8,27 @@
   "cottage": { "f": [1, 1], "h": 2.6, "pitch": 45, "jetty": 0, "gableStreet": 0.5, "hip": 0.4, "over": 0.5 },
   "barn": { "f": [1, 1], "h": 4.6, "pitch": 36, "jetty": 0, "gableStreet": 0.8, "hip": 0, "over": 0.6 },
   "concreteBlock": { "f": [3, 6], "h": 3.3, "pitch": 2, "jetty": 0, "gableStreet": 0, "hip": 0, "over": 0.2, "roof": "flat" },
+  "brickApartment": { "f": [4, 8], "h": 3, "pitch": 2, "jetty": 0, "gableStreet": 0, "hip": 0, "over": 0.15, "roof": "flat" },
+  "curtainWall": { "f": [9, 22], "h": 3.9, "pitch": 0, "jetty": 0, "gableStreet": 0, "hip": 0, "over": 0, "roof": "flat" },
   "church": { "f": [1, 1], "h": 9, "pitch": 56, "jetty": 0, "gableStreet": 1, "hip": 0, "over": 0.4 },
   "churchTower": { "f": [1, 1], "h": 17, "pitch": 68, "jetty": 0, "gableStreet": 0, "hip": 1, "over": 0.2, "roof": "pyramidal" }
  },
  "styleDefault": "plasterTown",
+ "era": {
+  "_doc": "Blocks from city.roadBlocks (modern and mixed towns) carry era 'modern' or 'core' and rn = distance from the centre / town radius. lot overrides the city.lots inputs for that block (setback [min, max] m, one draw per lot, all street edges the same); styles = weighted lot styles, or bands = [{ to: rn, styles }] by distance (first band with rn <= to). Old-town blocks carry no era and ignore this section.",
+  "modern": {
+   "lot": { "frontage": 13, "maxDepth": 26, "minArea": 90, "setback": [3, 6] },
+   "bands": [
+    { "to": 0.3, "styles": { "curtainWall": 0.62, "concreteBlock": 0.1, "brickApartment": 0.28 } },
+    { "to": 0.65, "styles": { "curtainWall": 0.22, "concreteBlock": 0.3, "brickApartment": 0.48 } },
+    { "to": 1, "styles": { "curtainWall": 0.06, "concreteBlock": 0.44, "brickApartment": 0.5 } }
+   ]
+  },
+  "core": {
+   "lot": { "frontage": 6.5, "maxDepth": 18, "minArea": 30, "setback": [0.2, 0.8] },
+   "styles": { "halfTimber": 0.3, "plasterTown": 0.7 }
+  }
+ },
  "farmstead": {
   "_doc": "Along the longest track edge of a farm patch: start at bl * (start[0] + rng * start[1]), set back track width / 2 + setback, kept endMargin from the edge end. at = offset along the edge from the start; chance absent = always.",
   "minEdge": 14,
