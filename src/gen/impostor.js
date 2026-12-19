@@ -150,4 +150,10 @@ export const impGeo = (im, I) => {
   g = new THREE.BufferGeometry();
   for (const k in I.geo.attributes) g.setAttribute(k, I.geo.attributes[k]);
   g.setIndex(I.geo.index);
-  g.setAttribute('i
+  g.setAttribute('iv', new THREE.InstancedBufferAttribute(new Float32Array(im.instanceMatrix.count), 1));
+  g.boundingSphere = I.geo.boundingSphere;
+  g.userData.src = I;
+  im.userData.ig = g;
+ }
+ return g;
+};
