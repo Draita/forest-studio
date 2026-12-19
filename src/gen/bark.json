@@ -1,0 +1,18 @@
+{
+ "_about": "Bark per species (gen/trees.js, barktex.js, barkrelief.js). scan: Poly Haven scan textures/<scan>_*; arm: the scan has an ao/roughness map with a height in B (Pine reads its arm map too, but it has no height); ry: texture repeat along the trunk; relief: peak-to-peak depth (m) of the displaced trunk relief (barkrelief.js, needs <scan>_disp_1k.webp); furrow: furrow depth (m) the trunk silhouette carries from the scan height (trees.js); fissure: weight of the near-black fissures and tex: the procedural height recipe of barkTex (height = base + sum of w * factors; a factor = n(fx, fy), then abs, then sstep(lo, hi), then a + m * v, then v ** p). Aspen and Birch wear whiteBark, so Aspen's tex is never read. default: species without their own value. proc: the procedural oak / ash / spruce bark field, switched off (trees.js BP is empty), kept for a later retry.",
+ "default": { "ry": 0.7, "relief": 0.02, "furrow": 0.018, "fissure": 1, "tex": { "terms": [[0.6, { "n": [9, 2], "abs": 1, "a": 1, "m": -1, "p": 2 }], [0.25, { "n": [22, 7], "abs": 1 }], [0.15, { "n": [60, 18] }]], "k": 7, "s": 1.5, "tint": [1, 1, 0.97] } },
+ "species": {
+  "Ash": { "scan": "bark_brown_02", "ry": 0.25, "relief": 0.04, "furrow": 0.045 },
+  "Oak": { "scan": "bark_brown_02", "ry": 0.25, "relief": 0.045, "furrow": 0.06, "tex": { "terms": [[1, { "n": [8, 1.5], "abs": 1, "ss": [0.05, 0.4] }, { "n": [4, 9], "abs": 1, "ss": [0.1, 0.4], "a": 0.7, "m": 0.3 }], [0.1, { "n": [40, 15] }]], "k": 7, "s": 1.6, "tint": [1, 0.97, 0.93] } },
+  "Pine": { "scan": "pine_bark", "ry": 0.25, "relief": 0.032, "furrow": 0.035, "tex": { "base": 0.15, "terms": [[0.7, { "n": [5, 2], "abs": 1, "ss": [0.15, 0.35] }, { "n": [3, 6], "abs": 1, "ss": [0.1, 0.3] }], [0.15, { "n": [40, 20] }]], "k": 6, "s": 1.5, "tint": [1, 0.88, 0.8] } },
+  "Alder": { "scan": "alder_bark", "arm": 1, "ry": 0.35 },
+  "Hornbeam": { "scan": "hornbeam_bark", "arm": 1, "ry": 0.21, "fissure": 0.45, "tex": { "base": 0.5, "terms": [[0.18, { "n": [12, 1.2] }], [0.06, { "n": [36, 9] }]], "k": 3, "s": 0.7, "tint": [1, 1, 1.02] } },
+  "Beech": { "fissure": 0.3, "tex": { "base": 0.58, "terms": [[0.1, { "n": [3, 2] }], [0.05, { "n": [18, 7] }], [-0.2, { "n": [4, 30], "ss": [0.6, 0.8] }]], "k": 2, "s": 0.5, "tint": [1, 1, 1.03] } },
+  "Aspen": { "fissure": 0.5, "tex": { "base": 0.55, "terms": [[0.12, { "n": [3, 2] }], [0.06, { "n": [16, 6] }], [-0.55, { "n": [5, 70], "ss": [0.55, 0.8] }]], "k": 3, "s": 0.7, "tint": [1, 1, 0.98] } }
+ },
+ "proc": {
+  "Oak": { "f": 1, "sh": 0, "lo": 0.22, "hi": 0.9, "c0": [40, 35, 31], "c1": [122, 108, 96] },
+  "Ash": { "f": 1.35, "sh": 2, "lo": 0.15, "hi": 0.88, "c0": [44, 41, 38], "c1": [132, 124, 114] },
+  "Pine": { "f": 2.4, "sh": 3, "lo": 0.15, "hi": 0.88, "c0": [50, 43, 38], "c1": [134, 118, 104] }
+ }
+}
