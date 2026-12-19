@@ -1,7 +1,7 @@
 // Live preview pipeline: scene MRT (fog-free) -> AO (SSGI) + GI (DDGI cache + screen probes, SSGI as fallback) -> SSR blend (water / ice)
 // -> froxel fog (sun shafts, height falloff) -> DOF + motion blur -> bloom -> TRAA -> light sharpen -> overlay mix.
 import * as THREE from 'three/webgpu';
-import { step, max, select, If, pass, mrt, output, normalView, diffuseColor, velocity, roughness, packNormalToRGB, unpackRGBToNormal, sample, vec2, vec3, vec4, mix, smoothstep, renderOutput, screenUV, screenSize, uniform, float, exp, dot, normalize, getViewPosition, convertToTexture, hash, fract, frameId, projectionDepth, screenCoordinate, materialAlphaTest, reflect, positionView, texture, rtt, uv, materialReference } from 'three/tsl';
+import { Fn, step, max, select, If, pass, mrt, output, normalView, diffuseColor, velocity, roughness, packNormalToRGB, unpackRGBToNormal, sample, vec2, vec3, vec4, mix, smoothstep, renderOutput, screenUV, screenSize, uniform, float, exp, dot, normalize, getViewPosition, convertToTexture, hash, fract, frameId, projectionDepth, screenCoordinate, materialAlphaTest, reflect, positionView, texture, rtt, uv, materialReference } from 'three/tsl';
 import { ssgi } from 'three/addons/tsl/display/SSGINode.js';
 import { ssr } from 'three/addons/tsl/display/SSRNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
@@ -140,20 +140,24 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const rt = r.getTextureNode();
   const rg = float(1).sub(wa.div(0.8)).clamp(0, 1);
   const sl = LQT.ssrSL.mul(rg.add(0.25));
-  const sAcc = vec3(0).toVar();
-  const sW = float(0).toVar();
-  const sA = r.a.toVar();
-  /* only the wet-road pixels take the 6 extra fetches (level 0: no derivatives inside the branch) */
-  If(isRoad, () => {
-   for (let i = -3; i <= 3; i++) {
-    const w = Math.exp(-(i * i) / 5);
-    const t = rt.sample(screenUV.add(vec2(0, sl.mul(i / 3)))).level(0);
-    sAcc.addAssign(t.rgb.mul(w));
-    sW.addAssign(w);
-    sA.assign(max(sA, t.a));
-   }
-  });
-  const rgbS = select(isRoad, max(r.rgb, sAcc.div(sW.max(1e-3)).mul(LQT.ssrSG)), r.rgb);
+  /* only the wet-road pixels take the 6 extra fetches (level 0: no derivatives inside the branch); If/toVar need a Fn context */
+  const streak = Fn(() => {
+   const sAcc = vec3(0).toVar();
+   const sW = float(0).toVar();
+   const sA = r.a.toVar();
+   If(isRoad, () => {
+    for (let i = -3; i <= 3; i++) {
+     const w = Math.exp(-(i * i) / 5);
+     const t = rt.sample(screenUV.add(vec2(0, sl.mul(i / 3)))).level(0);
+     sAcc.addAssign(t.rgb.mul(w));
+     sW.addAssign(w);
+     sA.assign(max(sA, t.a));
+    }
+   });
+   return vec4(sAcc.div(sW.max(1e-3)), sA);
+  })();
+  const sA = streak.a;
+  const rgbS = select(isRoad, max(r.rgb, streak.rgb.mul(LQT.ssrSG)), r.rgb);
   const refl = rgbS.div(wa.max(0.05)).div(float(1).sub(nov.mul(nov)).max(0.05));
   const hit = sA.mul(20).min(1); /* r.a is the hit's world distance in metres (0 on a miss): a 5 cm hit counts in full */
   const rough = wa.div(0.8).oneMinus().mul(0.25).add(0.1);
