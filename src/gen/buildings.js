@@ -509,7 +509,9 @@ export function buildingMesh(spec, snow = 0) {
     const ny = f.normal[1];
     if (ny < 0.3) continue;
     const pitch = Math.acos(Math.min(1, ny));
-    const dep = (f.kind === 'coping' ? 0.05 : (0.07 + 0.24 * sn) * 1.25) * (1 - Math.min(0.85, Math.max(0, (pitch - 0.5) / 0.7)));
+    const dep = (f.kind === 'coping' ? 0.05 : (0.07 + 0.24 * sn) * 1.25) * (1 - sstep(0.45, 1.05, pitch));
+    /* steep pitches (>~50 deg) only hold a thin dusting: no pillow islands, bullnose and mid-slab thickening fade with the pitch */
+    const steepK = 1 - sstep(0.45, 1.05, pitch);
     let lo = Infinity;
     let hi = -Infinity;
     for (const q of p) {
@@ -553,7 +555,7 @@ export function buildingMesh(spec, snow = 0) {
      const nv = Math.max(1, Math.min(fine ? 44 : 14, Math.ceil(Math.hypot(...sub(gq[3], gq[0])) / cell)));
      /* fine roofs: the slab rolls over in a quarter-circle bullnose of radius R (in snow height) at the clip contour, and thickens up to 25% toward the middle */
      const R = 0.6 * dep;
-     const T = h => (h < R ? R * Math.sqrt(Math.max(0, (h / R) * (2 - h / R))) : h) * (1 + 0.25 * sstep(R, 2.5 * R, h));
+     const T = h => (h < R ? R * Math.sqrt(Math.max(0, (h / R) * (2 - h / R))) : h) * (1 + 0.25 * steepK * sstep(R, 2.5 * R, h));
      const Q = [];
      const H = [];
      for (let a = 0; a <= nu; a++) {
