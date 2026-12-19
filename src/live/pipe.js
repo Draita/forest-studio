@@ -1,7 +1,7 @@
 // Live preview pipeline: scene MRT (fog-free) -> AO (SSGI) + GI (DDGI cache + screen probes, SSGI as fallback) -> SSR blend (water / ice)
 // -> froxel fog (sun shafts, height falloff) -> DOF + motion blur -> bloom -> TRAA -> light sharpen -> overlay mix.
 import * as THREE from 'three/webgpu';
-import { step, max, pass, mrt, output, normalView, diffuseColor, velocity, roughness, packNormalToRGB, unpackRGBToNormal, sample, vec2, vec3, vec4, mix, smoothstep, renderOutput, screenUV, screenSize, uniform, float, exp, dot, normalize, getViewPosition, convertToTexture, hash, fract, frameId, projectionDepth, screenCoordinate, materialAlphaTest, reflect, positionView, texture, rtt, uv, materialReference } from 'three/tsl';
+import { step, max, select, If, pass, mrt, output, normalView, diffuseColor, velocity, roughness, packNormalToRGB, unpackRGBToNormal, sample, vec2, vec3, vec4, mix, smoothstep, renderOutput, screenUV, screenSize, uniform, float, exp, dot, normalize, getViewPosition, convertToTexture, hash, fract, frameId, projectionDepth, screenCoordinate, materialAlphaTest, reflect, positionView, texture, rtt, uv, materialReference } from 'three/tsl';
 import { ssgi } from 'three/addons/tsl/display/SSGINode.js';
 import { ssr } from 'three/addons/tsl/display/SSRNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
@@ -29,6 +29,7 @@ export const LQA = mix(float(0.5), LQD.c, lqS).add(LQN.sub(0.5).mul(mix(LQB, 1, 
 export const LQTA = { ...LQ.lqta }; /* TRAA build settings (read when a pipeline is built): sub, three's subpixel correction (raises the current-frame weight by up to .25 under sub-pixel motion); maxV, pixels of motion at which history is dropped */
 /* per-material scale of the MRT reflection weight (normal.a): planar.js sets 0 on the materials that read a mirror, so SSR does not reflect them twice. A prototype default, so every material reads 1 (a material mrtNode replaced the whole output in a pass without MRT, as the reflector's own draw) */
 THREE.Material.prototype.lqSSR = 1;
+THREE.Material.prototype.lqRoad = 0; /* 1 on the wet asphalt (gen/propmats.js): flags its pixels in the MRT reflection weight */
 /* the froxel ambient takes FXT.a of the sky's share of FOGC's light level (sky .8 + sun .57): FC, the colour far surfaces and the grid's tail fade to, takes the same, else snow past the grid stood out as a bright strip on the horizon */
 export const fcA = () => (S.sky.intensity * 0.8 * fxA() + S.sun.intensity * 0.57) / Math.max(1e-3, S.sky.intensity * 0.8 + S.sun.intensity * 0.57);
 /* Live fog colour (FOGC dimmed by the diffuse light that gets down through the fog layer to height y) and extinction (FOGD scaled to the tracer's slab): pipe.js FC / FDl, planar.js */
@@ -65,7 +66,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   mrt({
    output,
    diffuseColor: vec4(diffuseColor.rgb, materialAlphaTest.greaterThan(0).select(1, 0)) /* a: thin foliage card (alpha-tested), lit from both sides by the probes */,
-   normal: vec4(packNormalToRGB(normalView), smoothstep(0.1, LQT.ssrHi, roughness).oneMinus().mul(0.8).mul(materialReference('lqSSR', 'float'))) /* a: reflection weight, only low roughness (water, ice) reflects; kept in this attachment because 5 would exceed 32 bytes per sample */,
+   normal: vec4(packNormalToRGB(normalView), (() => { const road = materialReference('lqRoad', 'float'); const w = smoothstep(0.1, mix(float(0.35), LQT.ssrHi, road), roughness).oneMinus().mul(0.8).mul(materialReference('lqSSR', 'float')); return select(road.greaterThan(0.5), w.mul(0.19 / 0.8).add(0.81), w); })()) /* a (road pixels, the wet asphalt: 0.81 + weight x 0.19 / 0.8, above the 0.8 maximum of every other material; they alone use the wider ramp and the vertical streak): reflection weight, only low roughness (water, ice) reflects; kept in this attachment because 5 would exceed 32 bytes per sample */,
    velocity
   })
  );
@@ -125,7 +126,9 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   else c = c.mul(mix(1, ao, T)).add(dif.rgb.mul(g.getGINode().rgb.min(LQT.giMax)).mul(T)); /* old path: the scene colour holds the editor fog, so only the light that survives it is occluded */
  } else if (ind) c = c.add(ind);
  if (q.ssr) {
-  const r = ssr(col, depth, normal, { metalnessNode: nrm.a, roughnessNode: nrm.a.div(0.8).oneMinus().mul(0.25).add(0.1) });
+  const isRoad = nrm.a.greaterThan(0.806);
+  const wa = select(isRoad, nrm.a.sub(0.81).mul(0.8 / 0.19), nrm.a).max(0);
+  const r = ssr(col, depth, normal, { metalnessNode: wa, roughnessNode: wa.div(0.8).oneMinus().mul(0.25).add(0.1) });
   r.resolutionScale = q.scale * (q.full ? 1 : 0.5);
   r.maxDistance.value = 400; /* default 1 m: only reflects what touches the water; trunks and banks stand tens of metres off */
   r.thickness.value = 0.6;
@@ -135,22 +138,25 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const fr = float(0.02).add(float(0.98).mul(float(1).sub(nov).pow(5)));
   /* wet-road streaks: a lamp or signal head is a few pixels in the half-res reflection, which the roughness blur dilutes to a smudge. Sample the reflection along screen y (the mirror image of a tall emitter is a vertical streak on a road), length ~ ssrSL of the frame height, growing with the surface roughness; the streak is gain ssrSG over the plain average, never below the mirror tap */
   const rt = r.getTextureNode();
-  const rg = float(1).sub(nrm.a.div(0.8)).clamp(0, 1);
+  const rg = float(1).sub(wa.div(0.8)).clamp(0, 1);
   const sl = LQT.ssrSL.mul(rg.add(0.25));
-  let sAcc = vec3(0);
-  let sW = float(0);
-  let sA = r.a;
-  for (let i = -3; i <= 3; i++) {
-   const w = Math.exp(-(i * i) / 5);
-   const t = rt.sample(screenUV.add(vec2(0, sl.mul(i / 3))));
-   sAcc = sAcc.add(t.rgb.mul(w));
-   sW = sW.add(w);
-   sA = max(sA, t.a);
-  }
-  const rgbS = max(r.rgb, sAcc.div(sW).mul(LQT.ssrSG));
-  const refl = rgbS.div(nrm.a.max(0.05)).div(float(1).sub(nov.mul(nov)).max(0.05));
+  const sAcc = vec3(0).toVar();
+  const sW = float(0).toVar();
+  const sA = r.a.toVar();
+  /* only the wet-road pixels take the 6 extra fetches (level 0: no derivatives inside the branch) */
+  If(isRoad, () => {
+   for (let i = -3; i <= 3; i++) {
+    const w = Math.exp(-(i * i) / 5);
+    const t = rt.sample(screenUV.add(vec2(0, sl.mul(i / 3)))).level(0);
+    sAcc.addAssign(t.rgb.mul(w));
+    sW.addAssign(w);
+    sA.assign(max(sA, t.a));
+   }
+  });
+  const rgbS = select(isRoad, max(r.rgb, sAcc.div(sW.max(1e-3)).mul(LQT.ssrSG)), r.rgb);
+  const refl = rgbS.div(wa.max(0.05)).div(float(1).sub(nov.mul(nov)).max(0.05));
   const hit = sA.mul(20).min(1); /* r.a is the hit's world distance in metres (0 on a miss): a 5 cm hit counts in full */
-  const rough = nrm.a.div(0.8).oneMinus().mul(0.25).add(0.1);
+  const rough = wa.div(0.8).oneMinus().mul(0.25).add(0.1);
   /* a miss reflects the sky (the env map is off in Live): sky radiance x haze along the reflected ray x sky visibility, which comes from the probes (their irradiance over the unoccluded sky irradiance) */
   let skyRefl = vec3(0);
   if (SK) {
@@ -166,7 +172,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
    skyRefl = mix(skyAt(Rw), FC, haze).mul(vis);
   }
   const sao = q.ssgi ? SpecularAO_Lagarde(nov, aoV, rough) : float(1);
-  const wf = fr.mul(nrm.a.div(0.8)).mul(LQT.ssrK).mul(sao).clamp(0, 1);
+  const wf = fr.mul(wa.div(0.8)).mul(LQT.ssrK).mul(sao).clamp(0, 1);
   /* the reflected colour is fog-free (the MRT is): fog it over the reflected leg, r.a = the hit's world distance, at the layer's mean density as the sky haze above. Without it trees mirrored in the ice stayed dark speckles where the tracer shows pale haze */
   const rT = exp(FDl.mul(FOGK).mul(sA.min(FOGCAP)).negate());
   c = mix(c, mix(skyRefl, mix(FC, refl, rT), hit), wf);
