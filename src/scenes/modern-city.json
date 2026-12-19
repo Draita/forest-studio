@@ -13,7 +13,7 @@
    "intensity": 1
   },
   "sun": {
-   "elev": 3,
+   "elev": -4,
    "azim": 250,
    "intensity": 0.45,
    "color": "#ff9d62"
