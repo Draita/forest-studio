@@ -44,12 +44,13 @@ const shadowTex = () => {
  t.needsUpdate = true;
  return t;
 };
-/* sun shadow factor for a world xz: 1 in the sun, 0.45 in the mountains' shadow; k = 1 macro, ramps in over 70-130 m from the camera on the window (its own Â±60 m shadow map covers the near ground) */
-const shade = (near, sh) => {
+/* sun shadow factor for a world xz: 1 in the sun, LOOK.shadow in the mountains' shadow, ramped in over 70-130 m from the camera: the near ground has the
+   sun shadow map's own (+-60 m). Window and macro alike: the macro ground kept the full grid shadow and read darker than the window at their edge by the camera */
+const shade = sh => {
  /* grid point i sits at x = -HALF + i * CELL and texel i's centre is (i + 0.5) / N */
  const g = sh.sample(vec2(positionWorld.x.add(wxu).add(HALF).div(CELL).add(0.5).div(N), positionWorld.z.add(wzu).add(HALF).div(CELL).add(0.5).div(N))).r;
  const f = mix(float(LOOK.shadow), float(1), g);
- return near ? mix(float(1), f, smoothstep(70, 130, length(positionWorld.xz.sub(cameraPosition.xz)))) : f;
+ return mix(float(1), f, smoothstep(70, 130, length(positionWorld.xz.sub(cameraPosition.xz))));
 };
 
 /* steep faces read darker so the sun/shade split shows even under flat sky light (macro and window alike) */
@@ -58,7 +59,7 @@ const slopeF = () => mix(float(LOOK.steepShade), float(1), smoothstep(0.45, 0.95
    sit in the same light as the ground under them */
 export const macroLit = () => {
  shTex ??= shadowTex();
- return shade(false, texture(shTex)).mul(slopeF()).mul(macroBright);
+ return shade(texture(shTex)).mul(slopeF()).mul(macroBright);
 };
 const FAR = [2200, 2600]; /* canopy fade-in, m from the camera */
 const CAN_MIN = 600; /* chunks this size and up carry the canopy (they sit >= 1.5 km out); smaller ones keep cf = 1 */
@@ -78,10 +79,10 @@ const mkMat = () => {
  m.emissiveNode = sssN;
  /* far tier (plan 4b): the baked canopy factor `cf` fades in past the mid-tier trees (they end at 2.5 km) */
  const far = smoothstep(FAR[0], FAR[1], length(positionWorld.xz.sub(cameraPosition.xz)));
- m.colorNode = materialColor.mul(mix(vec3(1), attribute('cf', 'vec3'), far)).mul(shade(false, texture(shTex))).mul(slopeF()).mul(macroBright);
- /* the window draws max(|x|, |z|) < 450: discard it here (alphaTest on a step opacity) */
- m.opacityNode = step(450, max(abs(positionWorld.x), abs(positionWorld.z)));
- m.alphaTest = 0.5;
+ m.colorNode = materialColor.mul(mix(vec3(1), attribute('cf', 'vec3'), far)).mul(shade(texture(shTex))).mul(slopeF()).mul(macroBright);
+ /* the window draws max(|x|, |z|) < 450: discard it here. A mask, not alphaTest: Live's G-buffer reads alphaTest > 0 as a thin foliage card
+    (pipe.js diffuseColor.a), which the probe GI lights partly from below (wrong for ground) */
+ m.maskNode = max(abs(positionWorld.x), abs(positionWorld.z)).greaterThanEqual(450);
  return m;
 };
 
@@ -183,7 +184,7 @@ function on() {
 function windowShade(onn) {
  if (onn === winOn) return;
  winOn = onn;
- snowMat.colorNode = onn ? materialColor.mul(shade(true, texture(shTex))).mul(slopeF()) : null;
+ snowMat.colorNode = onn ? materialColor.mul(shade(texture(shTex))).mul(slopeF()) : null;
  snowMat.needsUpdate = true;
 }
 

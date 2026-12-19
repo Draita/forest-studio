@@ -3,7 +3,7 @@
    (handed in as its riverPath, field.js riverT), so the two meet on the edge. Far away the strips are lifted a little with distance, because the
    coarse chunk triangles sit above the true valley floor. Not for the tracer: userData.noTrace, hidden while it walks the scene. */
 import * as THREE from 'three/webgpu';
-import { positionLocal, positionWorld, cameraPosition, materialColor, vec3, length, step, max, abs } from 'three/tsl';
+import { positionLocal, positionWorld, cameraPosition, materialColor, vec3, length, max, abs } from 'three/tsl';
 import { sssN } from '../snowmat.js';
 import { macroLit } from './chunks.js';
 import { macro, onMacro } from './world.js';
@@ -42,8 +42,8 @@ function build() {
   m.polygonOffsetUnits = -2;
   /* 0.3 % of the camera distance (3 m at 1 km) over the coarse far chunks */
   m.positionNode = positionLocal.add(vec3(0, length(positionLocal.xz.sub(cameraPosition.xz)).mul(0.003), 0));
-  m.opacityNode = step(450, max(abs(positionWorld.x), abs(positionWorld.z)));
-  m.alphaTest = 0.5;
+  /* the window cut as a mask, not alphaTest (Live would light the ribbon as a two-sided foliage card: chunks.js mkMat) */
+  m.maskNode = max(abs(positionWorld.x), abs(positionWorld.z)).greaterThanEqual(450);
   mesh = new THREE.Mesh(geo, m);
   mesh.name = 'macroRivers';
   mesh.userData.noTrace = true;
