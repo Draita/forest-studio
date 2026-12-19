@@ -1,5 +1,6 @@
 {
  "spanH": [4.6, 5.3, 6, 6.7],
+ "fairyEmissive": 7,
  "capStrings": 90,
  "capWires": 30,
  "stringsBelow": 0.7,

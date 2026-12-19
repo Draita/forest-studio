@@ -17,6 +17,7 @@ import { townClutter } from '../../lib/townClutter.js';
 import { specFromLot, LOT_ROOF, LOT_STYLE } from '../lib/buildingPipeline.js';
 import { styleOf } from '../nodes/building/styles/index.js';
 import { facadeProps, drawFacadeAtlas, ATLAS } from '../nodes/building/facadeProps.js';
+import STRJ from '../../lib/stringLights.json' with { type: 'json' };
 
 let warned = false;
 /* roughness through the wet ramp on uv1 (trodden() wetness): puddles and wet slush go glossy for Live's SSR and the tracer */
@@ -150,7 +151,10 @@ const propsMats = () => {
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
   MAT.facadeAtlas = new THREE.MeshStandardMaterial({ map: t, vertexColors: true, roughness: 0.7, metalness: 0.1 });
-  MAT.facadeGlow = new THREE.MeshStandardMaterial({ color: '#000000', emissive: '#ffb46a', emissiveIntensity: 1.8, roughness: 0.3 });
+  /* shop windows: interior-mapped (oldShop.json, 'wshopold', raster only; cardMats gives the tracer the old flat glow). Plain grey pane by day (vertexColors off, the colour attribute only feeds the node) */
+  MAT.facadeGlow = propMesh({ g: { wshopold: new THREE.BufferGeometry() } }, 'wshopold', true).material;
+  Object.assign(MAT.facadeGlow, { vertexColors: false, roughness: 0.3 });
+  MAT.facadeGlow.color.set('#000000');
  }
  return [MAT.facadeAtlas, MAT.facadeGlow];
 };
@@ -181,6 +185,7 @@ function propsMesh(list) {
   geo.setIndex(I);
   geo.computeBoundingSphere();
   const m = new THREE.Mesh(geo, mats[j]);
+  m.userData.oldShop = k === 'g';
   m.castShadow = k === 'a';
   m.receiveShadow = true;
   g.add(m);
@@ -556,8 +561,8 @@ export function applyTown(group, town, opts = {}) {
  const SL = propSet(oldTown ? townStrings(town) : [], ground);
  st.bulbs = [];
  for (const k in SL.g) {
-  const m = propMesh(SL, k, k === 'bulb');
-  if (k === 'bulb') st.bulbs.push(m.material);
+  const m = propMesh(SL, k, k === 'fairy');
+  if (k === 'fairy') st.bulbs.push(m.material);
   st.misc.add(m);
  }
  /* parked cars (town.life, lib/oldTownCars.js): the cached car props merged into one mesh per material key */
@@ -578,8 +583,8 @@ export function applyTown(group, town, opts = {}) {
  /* human clutter (lib/townClutter.js): bins, wreaths, garlands, tub firs, bicycles, grit bins, name plaques, the market tree; one mesh per material key, bulbs lit */
  const TC = propSet(oldTown || mixed ? townClutter(town, specs.map(s => st.b.get(s.id)?.g.userData.spec).filter(sp => sp && (oldTown || oldLook(sp.style))), gy) : [], ground);
  for (const k in TC.g) {
-  const m = propMesh(TC, k, k === 'bulb');
-  if (k === 'bulb') st.bulbs.push(m.material);
+  const m = propMesh(TC, k, k === 'fairy');
+  if (k === 'fairy') st.bulbs.push(m.material);
   st.misc.add(m);
   TC.g[k].dispose();
  }
@@ -614,11 +619,11 @@ export function townLight(group, on) {
  group.traverse(o => {
   if (o.userData.winLit) o.material.emissiveIntensity = on ? o.userData.winGlow ?? 2.4 : 0;
  });
- for (const b of st?.bulbs ?? []) b.emissiveIntensity = on ? 40 : 0;
+ for (const b of st?.bulbs ?? []) b.emissiveIntensity = on ? STRJ.fairyEmissive : 0;
  const g = MAT.facadeGlow;
  if (g) {
   g.color.set(on ? '#000000' : '#2e3338');
-  g.emissiveIntensity = on ? 1.8 : 0.08;
+  g.emissiveIntensity = on ? (g.userData.ptE != null ? 1.8 : 2.4) : 0.08; /* 1.8 = the tracer's flat glow (main.js cardMats) */
  }
 }
 

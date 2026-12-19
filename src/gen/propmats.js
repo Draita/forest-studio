@@ -12,8 +12,10 @@ import { STREET_NAMES } from '../lib/townClutter.js';
 import RUNES from './runes.json' with { type: 'json' };
 import ML from '../graph/nodes/building/styles/modernLook.json' with { type: 'json' };
 import { roomEmissive, shopEmissive } from './roomNode.js';
+import OLDSHOP from '../graph/nodes/building/oldShop.json' with { type: 'json' };
 import { wetRoad } from './roadNode.js';
 import KIT from '../lib/streetKit.json' with { type: 'json' };
+import SL from '../lib/stringLights.json' with { type: 'json' };
 
 // scanned Poly Haven (CC0) material set n (diff / nor_gl / arm, 1k): arm R = ao, G = roughness; vertex colour only tints it. rock_08 on the rocks' per-face projected uv (2.2 tiles per rock unit);
 // rough_wood (0.5 m tile, grain along v) on the hut's logs and the feeder post, wood_planks_grey (1.5 m, 5 planks, grain along v) on boards and roofs
@@ -284,6 +286,8 @@ export const PM = {
  rune: G => (G.rt ??= runeTex(G.rune)),
  // lamp bulb: frosted; "Light on" makes it a warm emitter (the tracer samples it as an area light; the editor adds a point light in builders.prop)
  bulb: (G, on) => (on ? { roughness: 0.4, emissive: '#ffb468', emissiveIntensity: 40 } : { roughness: 0.4 }),
+ /* fairy-light bulbs (string lights, garlands, tub firs, market tree): a small emissive that blooms modestly (stringLights.json fairyEmissive; the street lamps' 40 made 2 cm bulbs bloom into 0.5 m halos) */
+ fairy: (G, on) => (on ? { roughness: 0.4, emissive: '#ffc88a', emissiveIntensity: SL.fairyEmissive } : { roughness: 0.4 }),
  /* street lamp colour classes (streets.js lampVar): deep sodium ~2000 K and a cool retrofitted LED ~4500 K, at the warm bulb's power */
  bulbNa: (G, on) => (on ? { roughness: 0.4, emissive: '#ff8a2c', emissiveIntensity: 40 } : { roughness: 0.4 }),
  /* modern cars (gen/carModel.js): lacquer, tinted glass, wheel metal; head / tail lamps glow at night, scaled per car by the vertex colour's r (lit cars 1, parked-dark ones faint) */
@@ -312,6 +316,8 @@ export const PM = {
  wroom: (G, on) => ({ roughness: 0.12, metalness: 0.1, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
  /* shop glazing with a deeper shop interior (shopEmissive); same on / off switch */
  wshop: (G, on) => ({ roughness: 0.12, metalness: 0.1, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
+ /* old-town shop window interiors (oldShop.json, shopEmissive); its mesh is merged by the town sink (oldShopMat), not built per building */
+ wshopold: (G, on) => ({ roughness: 0.12, metalness: 0.1, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
  wglass: (G, on) => ({ roughness: 0.06, metalness: 0.15, ...(on && { emissive: '#ffcf8a', emissiveIntensity: 2.2 }) })
 };
 /* snow keys (rsnow roof slabs, wall drifts, cornices, prop caps; snow) take the terrain's snow material: its maps (snowN grain/ripples/clumps 12 m tile, snowF/snowC crystal glints 1.5 m,
@@ -350,7 +356,7 @@ const nodeKeyHash = str => {
  for (let i = 0; i < str.length; i++) h = ((h * 33) ^ str.charCodeAt(i)) >>> 0;
  return h.toString(36);
 };
-const EMIT = new Set(['bulb', 'bulbNa', 'bulbLed', 'led', 'carhead', 'cartail']);
+const EMIT = new Set(['bulb', 'fairy', 'bulbNa', 'bulbLed', 'led', 'carhead', 'cartail']);
 export const propMesh = (G, k, on) => {
  const sn = k === 'rsnow' || k === 'snow';
  const m = new THREE.Mesh(
@@ -373,12 +379,13 @@ export const propMesh = (G, k, on) => {
  if (k === 'wlit') m.material.emissiveNode = materialEmissive.mul(vertexColor().mul(1 / 0.12));
  if (k === 'wroom') m.material.emissiveNode = roomEmissive({ ...ML.room, enc: ML.light.enc, on: 2.4 });
  if (k === 'wshop') m.material.emissiveNode = shopEmissive({ ...ML.shop, enc: ML.light.enc, on: 2.4 });
+ if (k === 'wshopold') m.material.emissiveNode = shopEmissive({ ...OLDSHOP, on: 2.4 });
  if (k === 'wroom' || k === 'wshop') m.userData.room = true;
  /* three's render-object key for a plain (non-Node) material ignores emissiveNode (Material.customProgramCacheKey() is just onBeforeCompile.toString(), and getMaterialCacheKey reduces an object value to '{}'),
     so every MeshStandardMaterial of equal properties shared the first-compiled pipeline (wshop rendered the wroom shader). Key by node kind + the params feeding it: one pipeline per kind, fresh one when the JSON changes. */
  if (m.material.emissiveNode && !sn) {
-  const j = k === 'wroom' ? ML.room : k === 'wshop' ? ML.shop : null;
-  const ck = `${k}:${nodeKeyHash(JSON.stringify([j, j && ML.light.enc]))}`;
+  const j = k === 'wroom' ? ML.room : k === 'wshop' ? ML.shop : k === 'wshopold' ? OLDSHOP : null;
+  const ck = `${k}:${nodeKeyHash(JSON.stringify([j, j && (k === 'wshopold' ? OLDSHOP.enc : ML.light.enc)]))}`;
   m.material.customProgramCacheKey = () => ck;
  }
  /* wet asphalt (modern / mixed carriageways): colour + roughness nodes on the plain material; the tracer keeps the baked plain wet-ish roughness and darker albedo (paving.json asphalt).
