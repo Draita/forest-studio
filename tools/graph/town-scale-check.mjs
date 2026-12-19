@@ -66,7 +66,7 @@ const measure = (era, radius) => {
  let thrown = 0;
  for (const lot of t.specs) {
   try {
-   const m = buildingMesh(specFromLot(lot, ground), 0);
+   const m = buildingMesh(specFromLot(lot, ground), +process.env.SNOW || 0);
    for (const k in m.g) {
     const n = m.g[k].attributes.position.count / 3;
     tris += n;
