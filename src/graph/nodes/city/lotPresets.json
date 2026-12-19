@@ -1,0 +1,38 @@
+{
+ "_doc": "Town lot presets read by city.lots and city.lotSpecs. Lengths m, pitch deg, chances 0..1. Numbers picked by eye; they are not the same as styles/*.js (see lotSpecs.js).",
+ "wardStyle": { "craft": "halfTimber", "modern": "concreteBlock" },
+ "wardStyleDefault": "plasterTown",
+ "styles": {
+  "halfTimber": { "f": [2, 3], "h": 2.9, "pitch": 52, "jetty": 0.4, "gableStreet": 0.7, "hip": 0.05, "over": 0.45, "band": "timber" },
+  "plasterTown": { "f": [2, 4], "h": 3.1, "pitch": 48, "jetty": 0, "gableStreet": 0.35, "hip": 0.15, "over": 0.3 },
+  "cottage": { "f": [1, 1], "h": 2.6, "pitch": 45, "jetty": 0, "gableStreet": 0.5, "hip": 0.4, "over": 0.5 },
+  "barn": { "f": [1, 1], "h": 4.6, "pitch": 36, "jetty": 0, "gableStreet": 0.8, "hip": 0, "over": 0.6 },
+  "concreteBlock": { "f": [3, 6], "h": 3.3, "pitch": 2, "jetty": 0, "gableStreet": 0, "hip": 0, "over": 0.2, "roof": "flat" },
+  "church": { "f": [1, 1], "h": 9, "pitch": 56, "jetty": 0, "gableStreet": 1, "hip": 0, "over": 0.4 },
+  "churchTower": { "f": [1, 1], "h": 17, "pitch": 68, "jetty": 0, "gableStreet": 0, "hip": 1, "over": 0.2, "roof": "pyramidal" }
+ },
+ "styleDefault": "plasterTown",
+ "farmstead": {
+  "_doc": "Along the longest track edge of a farm patch: start at bl * (start[0] + rng * start[1]), set back track width / 2 + setback, kept endMargin from the edge end. at = offset along the edge from the start; chance absent = always.",
+  "minEdge": 14,
+  "setback": 1.2,
+  "endMargin": 1,
+  "start": [0.25, 0.2],
+  "buildings": [
+   { "id": "h", "style": "cottage", "at": 0, "L": 9, "D": 6.5 },
+   { "id": "b", "style": "barn", "at": 11, "L": 11, "D": 8, "chance": 0.7 }
+  ]
+ },
+ "church": {
+  "_doc": "Nave + tower on the longest street edge of the church block: nave length min(front - margin, maxLen), centred, start / offset from the edge; depth tried from depth[0] down to depth[1] by 1 until both fit.",
+  "minFront": 16,
+  "margin": 6,
+  "maxLen": 22,
+  "depth": [10, 6],
+  "start": 0.5,
+  "offset": 0.5,
+  "tower": [5, 5],
+  "nave": { "id": "n", "style": "church" },
+  "towerLot": { "id": "t", "style": "churchTower" }
+ }
+}

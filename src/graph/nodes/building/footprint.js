@@ -8,26 +8,28 @@ import { T, makeSpec } from '../../core/types.js';
 import { rotate, translate } from '../../lib/poly.js';
 import { mul, styleOf, rr, pickOf, clamp } from './common.js';
 import { STYLE_IDS } from './styles/index.js';
+import SHAPE from './shapes.json' with { type: 'json' };
 
 export const SHAPES = ['auto', 'rect', 'L', 'T', 'U'];
 
-/* local ring (centred on the origin, CCW) of a named shape */
+/* local ring (centred on the origin, CCW) of a named shape; the L / T / U proportions are in shapes.json */
+const part = (size, [lo, sp], rng) => size * (lo + sp * rng());
 export function shapeRing(shape, w, d, rng) {
  const h = w / 2;
  const k = d / 2;
  if (shape === 'L') {
-  const cw = w * (0.35 + 0.15 * rng());
-  const cd = d * (0.4 + 0.15 * rng());
+  const cw = part(w, SHAPE.L.cw, rng);
+  const cd = part(d, SHAPE.L.cd, rng);
   return [[-h, -k], [h, -k], [h, k - cd], [h - cw, k - cd], [h - cw, k], [-h, k]];
  }
  if (shape === 'T') {
-  const sw = w * (0.38 + 0.1 * rng());
-  const bd = d * (0.36 + 0.1 * rng());
+  const sw = part(w, SHAPE.T.sw, rng);
+  const bd = part(d, SHAPE.T.bd, rng);
   return [[-sw / 2, -k], [sw / 2, -k], [sw / 2, k - bd], [h, k - bd], [h, k], [-h, k], [-h, k - bd], [-sw / 2, k - bd]];
  }
  if (shape === 'U') {
-  const aw = w * (0.28 + 0.06 * rng());
-  const ad = d * (0.42 + 0.1 * rng());
+  const aw = part(w, SHAPE.U.aw, rng);
+  const ad = part(d, SHAPE.U.ad, rng);
   return [[-h, -k], [h, -k], [h, k], [h - aw, k], [h - aw, -k + ad], [-h + aw, -k + ad], [-h + aw, k], [-h, k]];
  }
  return [[-h, -k], [h, -k], [h, k], [-h, k]];
