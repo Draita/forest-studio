@@ -343,6 +343,11 @@ export const snowClone = () => {
  m.userData.snowW = true;
  return m;
 };
+const nodeKeyHash = str => {
+ let h = 5381;
+ for (let i = 0; i < str.length; i++) h = ((h * 33) ^ str.charCodeAt(i)) >>> 0;
+ return h.toString(36);
+};
 const EMIT = new Set(['bulb', 'bulbNa', 'bulbLed', 'led', 'carhead', 'cartail']);
 export const propMesh = (G, k, on) => {
  const sn = k === 'rsnow' || k === 'snow';
@@ -367,6 +372,13 @@ export const propMesh = (G, k, on) => {
  if (k === 'wroom') m.material.emissiveNode = roomEmissive({ ...ML.room, enc: ML.light.enc, on: 2.4 });
  if (k === 'wshop') m.material.emissiveNode = shopEmissive({ ...ML.shop, enc: ML.light.enc, on: 2.4 });
  if (k === 'wroom' || k === 'wshop') m.userData.room = true;
+ /* three's render-object key for a plain (non-Node) material ignores emissiveNode (Material.customProgramCacheKey() is just onBeforeCompile.toString(), and getMaterialCacheKey reduces an object value to '{}'),
+    so every MeshStandardMaterial of equal properties shared the first-compiled pipeline (wshop rendered the wroom shader). Key by node kind + the params feeding it: one pipeline per kind, fresh one when the JSON changes. */
+ if (m.material.emissiveNode && !sn) {
+  const j = k === 'wroom' ? ML.room : k === 'wshop' ? ML.shop : null;
+  const ck = `${k}:${nodeKeyHash(JSON.stringify([j, j && ML.light.enc]))}`;
+  m.material.customProgramCacheKey = () => ck;
+ }
  m.castShadow = m.receiveShadow = k !== 'rune';
  return m;
 };
