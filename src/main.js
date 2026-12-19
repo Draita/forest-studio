@@ -4434,7 +4434,16 @@ if (window.fs)
    (await treesDone(), new Promise(r => {
     wantCap = c => c.toBlob(r, 'image/png');
     devPass();
-   }))
+   })),
+  /* one Live frame as the loop draws it, moving pipeline included (edSnap forces the settled one), captured: tools/live-audit/motion.js */
+  liveSnap: () =>
+   new Promise(r => {
+    wantCap = c => c.toBlob(r, 'image/png');
+    capMv = true;
+    devPass();
+    capMv = false;
+   }),
+  lqState: () => ({ moving: lqMovingNow, pr: renderer.getPixelRatio(), w: renderer.domElement.width })
  });
 /* one frame of the camera pane as the loop draws it (the Live pipeline while Live is on), for the headless audit tools: a hidden page gets no requestAnimationFrame */
 function devPass() {
@@ -4460,7 +4469,9 @@ $('save').onclick = async () =>
   sceneName.replace(/[\\/:*?"<>|]+/g, '-') + '.forest',
   new Blob([await gz(JSON.stringify(serialize()), new CompressionStream('gzip'))], { type: 'application/x-forest-scene' })
  );
-let wantCap = false;
+let wantCap = false,
+ capMv = false /* liveSnap: a capture that keeps the moving Live pipeline */,
+ lqMovingNow = false;
 // ---------- AI denoise: the path tracer's own OIDN pass (HDR, with albedo + normal guides), run when sampling stops ----------
 let rc = null,
  tDone = 0,
@@ -6641,16 +6652,16 @@ function tweenStep() {
 /* Live while the camera moves (LQM): a camera that moved in the last LQM.hold ms draws at LQM.scale resolution through a second pipeline without the passes in LQM.q;
    once it stops, the full pipeline takes over again with its TRAA history restarted and converges as before, so the settled image is the same. Both pipelines stay
    built (per camera, kind and size), so switching costs no shader build. console: fs.lqMove() reads / edits it */
-const LQM = { on: true, scale: 0.5, hold: 250, gi: true, q: { ssgi: false } },
+const LQM = { on: true, scale: 0.5, hold: 250, gi: true, seed: true, q: { ssgiLite: true } },
  lqCamK = new Map(),
  lqLast = new Map();
 let lqMovT = -1e9,
  lqGiN = 0;
-/* moved: the world matrix or the lens changed (projection [0], [5]; the TRAA jitter only touches [8], [9]) */
+/* moved: the world matrix or the lens changed. The lens is read from the camera's own fields, not the projection matrix: its [0] holds the aspect, which the
+   half-res drawing buffer rounds differently, so every switch between the two pipelines looked like a move and a still camera flipped between them every
+   LQM.hold ms (tools/live-audit/motion.py: hold .MMMMM.MMMMM). A pane resize wakes the loop on its own */
 const lqMoving = cam => {
- const e = cam.matrixWorld.elements,
-  p = cam.projectionMatrix.elements,
-  k = e.join() + ',' + p[0] + ',' + p[5];
+ const k = cam.matrixWorld.elements.join() + ',' + [cam.fov, cam.zoom, cam.left, cam.right, cam.top, cam.bottom].join();
  if (lqCamK.get(cam) !== k) lqCamK.set(cam, k), (lqMovT = performance.now());
  return LQM.on && (performance.now() - lqMovT < LQM.hold || !!drag);
 };
@@ -6764,7 +6775,8 @@ function pass(cam, r, trc, lv) {
   scene.environmentIntensity = S.sky.intensity * (gOn ? LQE.env : 1); /* the cache supplies the sky light and the bounce: the env and the hemisphere stand-in would count twice */
   bounce.visible = !gOn;
   const sub = multi(),
-   mv = !sub && !wantCap && lqMoving(cam);
+   mv = !sub && (!wantCap || capMv) && lqMoving(cam);
+  lqMovingNow = mv;
   /* moving: the probes a move scrolls in are traced on every other frame (their 16 traces spread over twice the time) */
   if (gOn && !(mv && LQM.gi && ++lqGiN % 2)) giObj?.update(cam, pt);
   const pr = devicePixelRatio * S.render.res * (mv ? LQM.scale : 1);
@@ -6776,7 +6788,7 @@ function pass(cam, r, trc, lv) {
    renderer.setScissor(...r);
   }
   const lp = lqPipes(cam, mv);
-  if (lqLast.get(cam) !== lp) lp.restart(), lqLast.set(cam, lp); /* its TRAA history is from the last time it drew, at another view */
+  if (lqLast.get(cam) !== lp) (LQM.seed ? lp.seed(lqLast.get(cam)) : lp.restart()), lqLast.set(cam, lp); /* its TRAA history is from the last time it drew, at another view: start it from the image the other pipeline just showed */
   lp.lin(sub);
   if (sub) {
    const z = renderer.getDrawingBufferSize(new THREE.Vector2());

@@ -2,7 +2,7 @@
 // -> froxel fog (sun shafts, height falloff) -> DOF + motion blur -> bloom -> TRAA -> light sharpen -> overlay mix.
 // Follows three.js r187 examples webgpu_postprocessing_ssgi / ssr / traa (MIT, three.js authors).
 import * as THREE from 'three/webgpu';
-import { step, pass, mrt, output, normalView, diffuseColor, velocity, roughness, packNormalToRGB, unpackRGBToNormal, sample, vec2, vec3, vec4, mix, smoothstep, renderOutput, screenUV, screenSize, uniform, float, exp, dot, normalize, getViewPosition, convertToTexture, hash, fract, frameId, projectionDepth, screenCoordinate, materialAlphaTest, reflect, positionView } from 'three/tsl';
+import { texture, step, pass, mrt, output, normalView, diffuseColor, velocity, roughness, packNormalToRGB, unpackRGBToNormal, sample, vec2, vec3, vec4, mix, smoothstep, renderOutput, screenUV, screenSize, uniform, float, exp, dot, normalize, getViewPosition, convertToTexture, hash, fract, frameId, projectionDepth, screenCoordinate, materialAlphaTest, reflect, positionView } from 'three/tsl';
 import { ssgi } from 'three/addons/tsl/display/SSGINode.js';
 import { ssr } from 'three/addons/tsl/display/SSRNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
@@ -28,6 +28,19 @@ export const LQA = mix(float(0.5), LQD.c, lqS).add(LQN.sub(0.5).mul(mix(LQB, 1, 
 export const LQTA = { sub: true, maxV: 128 }; /* TRAA build settings (read when a pipeline is built): sub, three's subpixel correction (raises the current-frame weight by up to .25 under sub-pixel motion); maxV, pixels of motion at which history is dropped */
 export const LQT = { fbr: uniform(0.01), volAdd: uniform(0.2), volSub: uniform(0.3), giMax: uniform(4), giK: uniform(1), bloomT: uniform(3), bloomK: uniform(0.04), bloomKnee: uniform(1.5), sharp: uniform(0.1), fogAmb: uniform(1), ssrK: uniform(1), fxK: uniform(1) };
 
+/* hand-over between the settled and the moving pipeline (main.js LQM): the new one's TRAA history starts from the other's resolved image, resampled to its size,
+   instead of from its own raw jittered frame (that restart popped: aliased needles, a brightness step, then ~15 frames crawling back). One frame with the
+   disocclusion test off, as the history depth is from the other size; the velocity reprojects it and the variance clip keeps it honest */
+let SEED = null; /* built on first use: three's node classes are not ready while this module loads */
+const seedQ = () => {
+ if (SEED) return SEED;
+ const t0 = new THREE.Texture();
+ const t = texture(t0);
+ const q = new THREE.QuadMesh(new THREE.NodeMaterial());
+ q.material.colorNode = t;
+ q.name = 'TRAA seed';
+ return (SEED = { q, t, t0 });
+};
 export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, gi = null, giReady = () => false, sky: SK = null }) {
  const rp = new THREE.RenderPipeline(renderer);
  const sp = pass(scene, cam);
@@ -87,8 +100,8 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  if (q.ssgi) {
   const g = ssgi(col, depth, normal, cam);
   aoV = g.getAONode();
-  g.sliceCount.value = 3;
-  g.stepCount.value = 12;
+  g.sliceCount.value = q.ssgiLite ? 1 : 3; /* ssgiLite: the moving pipeline keeps the AO (dropping it brightened every move by ~4 levels and darkened every stop) at a third of the cost */
+  g.stepCount.value = q.ssgiLite ? 8 : 12;
   g.resolutionScale = q.scale * 0.5; /* pass-level scale breaks the depth copies, so only the heavy passes scale; half resolution, TRAA hides the upscale */
   const ao = g.getAONode();
   if (ind) c = c.add(ind).mul(multiBounceAO(ao, dif.rgb));
@@ -161,6 +174,9 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   n = vec4(n.rgb.add(bl.rgb), n.a);
  }
  const ta = (n = traa(n, depth, vel, cam));
+ const DT = uniform(0.0005); /* the TRAA disocclusion threshold as a uniform, so a seeded frame can switch the test off without a rebuild */
+ ta.depthThreshold = DT;
+ let seeded = false;
  n.useSubpixelCorrection = LQTA.sub;
  n.maxVelocityLength = LQTA.maxV;
  if (q.sharpen || q.fogblur) {
@@ -179,7 +195,24 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  return {
   fx,
   /* lin(true): linear, untone-mapped output, for a pane that draws it into a target which the canvas output pass then tone maps and encodes once */
+  ta,
   restart: () => ta._historyRenderTarget?.setSize(1, 1) /* TRAA sees a size change next frame and refills its history from this frame */,
+  /* start from the other pipeline's image (see seedQ); without one, restart */
+  seed: from => {
+   const src = from?.ta?._historyRenderTarget;
+   if (!src || src.width < 4) return ta._historyRenderTarget.setSize(1, 1);
+   const z = renderer.getDrawingBufferSize(new THREE.Vector2());
+   ta.setSize(z.x, z.y);
+   const Q = seedQ();
+   Q.t.value = src.texture;
+   const rt = renderer.getRenderTarget();
+   renderer.setRenderTarget(ta._historyRenderTarget);
+   Q.q.render(renderer);
+   renderer.setRenderTarget(rt);
+   Q.t.value = Q.t0;
+   DT.value = 1e9;
+   seeded = true;
+  },
   lin: on => rp.outputNode !== OUT[+on] && ((rp.outputNode = OUT[+on]), (rp.needsUpdate = true)),
   render: () => {
    BGF.value = ambT(cam.position.y);
@@ -189,6 +222,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
    fx?.update(cam);
    vf?.update(cam);
    rp.render();
+   if (seeded) (DT.value = 0.0005), (seeded = false);
   },
   dispose: () => {
    BGF.value = 1;
