@@ -564,7 +564,7 @@ export function applyTown(group, town, opts = {}) {
  const carParts = {};
  const M = new THREE.Matrix4();
  for (const c of town?.life?.cars ?? []) {
-  const G = streetProp('car', c.v, 1);
+  const G = streetProp('car-modern', c.v, 1);
   M.makeRotationY(c.rot).setPosition(c.x, ground(c.x, c.z) + 0.04, c.z);
   for (const k in G.g) (carParts[k] ??= []).push(G.g[k].clone().applyMatrix4(M));
  }

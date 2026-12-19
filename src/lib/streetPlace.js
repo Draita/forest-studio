@@ -202,7 +202,10 @@ export function placeFurniture(specs, junctions, { lamps = true, furniture = tru
    }
    /* sparse parked cars on old streets >= 5 m (lib/oldTownCars.js), kept off gates, walls and the props above; hr is spent last, so nothing earlier moves */
    const carFree = (x, z) => free(i, x, z) && !walls.some(w => segDist([x, z], [w[0], w[1]], [w[2], w[3]]) < 0.3) && !out.some(o => Math.hypot(o.x - x, o.z - z) < 1.2);
-   for (const c of oldTownCars([s], { gates: anchors.filter(a => a.type === 'gate').map(a => [a.x, a.z]), blocked: (x, z) => !carFree(x, z), rng: hr })) addH('car', c.x, c.z, c.rot);
+   for (const c of oldTownCars([s], { gates: anchors.filter(a => a.type === 'gate').map(a => [a.x, a.z]), blocked: (x, z) => !carFree(x, z), rng: hr })) {
+    hr(); /* the variant comes from the old-town colour mix; the draw is kept so the hash stream is unchanged */
+    out.push({ type: 'car-modern', x: c.x, z: c.z, rot: c.rot, scale: 1, v: c.v });
+   };
   } else {
    every(EV.bin.step / dens, EV.bin.jitter, (p, k) => {
     const q = sideAt(p, edge + 0.3, lampSide(k));
