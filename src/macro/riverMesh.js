@@ -1,0 +1,58 @@
+/* Macro river ribbons (plan 3b): one static mesh of flat frozen strips along the macro rivers (rivers.js ribbons), 0.25 m over the lowest ground
+   across the channel, rebuilt on each world publish. Discarded inside max(|x|, |z|) < 450, where the window carves and draws its own river
+   (handed in as its riverPath, field.js riverT), so the two meet on the edge. Far away the strips are lifted a little with distance, because the
+   coarse chunk triangles sit above the true valley floor. Not for the tracer: userData.noTrace, hidden while it walks the scene. */
+import * as THREE from 'three/webgpu';
+import { positionLocal, positionWorld, cameraPosition, vec3, length, step, max, abs } from 'three/tsl';
+import { macro, onMacro } from './world.js';
+import { ribbons, ribbonGeo } from './rivers.js';
+import LOOK from './presets/look.json' with { type: 'json' };
+
+let mesh = null;
+let sc = null;
+let tracing = false;
+
+function build() {
+ const on = !!(macro.S && macro.grid);
+ if (mesh) mesh.visible = on && !tracing;
+ if (!on) return;
+ const { wx, wz } = macro.world;
+ const { P, I } = ribbonGeo(ribbons(macro.grid), macro.S.M, wx, wz);
+ const geo = new THREE.BufferGeometry();
+ geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
+ geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(P.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+ geo.setIndex(new THREE.BufferAttribute(I, 1));
+ geo.computeBoundingSphere();
+ if (!mesh) {
+  const m = new THREE.MeshPhysicalNodeMaterial();
+  m.color.setRGB(...LOOK.ice.map(v => v * LOOK.river));
+  m.roughness = 0.35;
+  m.metalness = 0;
+  m.side = THREE.DoubleSide;
+  m.polygonOffset = true;
+  m.polygonOffsetFactor = -2;
+  m.polygonOffsetUnits = -2;
+  /* 0.3 % of the camera distance (3 m at 1 km) over the coarse far chunks */
+  m.positionNode = positionLocal.add(vec3(0, length(positionLocal.xz.sub(cameraPosition.xz)).mul(0.003), 0));
+  m.opacityNode = step(450, max(abs(positionWorld.x), abs(positionWorld.z)));
+  m.alphaTest = 0.5;
+  mesh = new THREE.Mesh(geo, m);
+  mesh.name = 'macroRivers';
+  mesh.userData.noTrace = true;
+  mesh.frustumCulled = false;
+  sc.add(mesh);
+ } else {
+  mesh.geometry.dispose();
+  mesh.geometry = geo;
+ }
+ mesh.visible = !tracing;
+}
+
+export const initRivers = scene => {
+ sc = scene;
+ onMacro(build);
+};
+export const riverTrace = t => {
+ tracing = t;
+ if (mesh) mesh.visible = !t && !!macro.S;
+};

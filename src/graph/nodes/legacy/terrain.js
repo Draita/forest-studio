@@ -37,7 +37,7 @@ export default defineNode({
   if (!h.GT || !h.createNoise2D) return { terrain: Ts, height: T.Field.default, mesh: T.Geometry.default };
   const noise = h.createNoise2D(mul(Ts.seed * 7919));
   const SC = decodeSculpt(Ts.sculpt);
-  h.GT.prep(Ts, noise, makeTerrain(Ts, { noise, SC, GT: h.GT, lakeH: h.lakeH }).H);
+  h.GT.prep(Ts, noise, makeTerrain(Ts, { noise, SC, GT: h.GT, lakeH: h.lakeH }).Hu);
   const t = makeTerrain(Ts, { noise, SC, GT: h.GT, lakeH: h.lakeH });
   /* PlaneGeometry(900, 900, 300, 300).rotateX(-PI/2): x = 3 ix - 450, z = 3 iz - 450, rows along z */
   const n = N1 * N1;

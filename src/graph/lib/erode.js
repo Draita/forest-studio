@@ -11,7 +11,7 @@
  */
 import { createNoise2D } from './noise.js';
 import { mul, sstep, wrapA } from '../../lib/util.js';
-import { MF, flatLake } from '../../macro/field.js';
+import { MF, flatLake, riverT } from '../../macro/field.js';
 
 const N1 = 301;
 const NN = N1 * N1;
@@ -251,9 +251,9 @@ function trace(T, H, rnd) {
  return out;
 }
 
-/* centripetal Catmull-Rom through points [x, z], ~2 m apart, kept on the map */
-function crSample(pts) {
- const Pp = pts.map(p => [cl(p[0], -440, 440), cl(p[1], -440, 440)]);
+/* centripetal Catmull-Rom through points [x, z], ~2 m apart, kept on the map (lim 440; 450 for a macro river, so it meets the macro ribbon on the edge) */
+function crSample(pts, lim = 440) {
+ const Pp = pts.map(p => [cl(p[0], -lim, lim), cl(p[1], -lim, lim)]);
  const n = Pp.length;
  const out = [Pp[0]];
  const g = i => Pp[cl(i, 0, n - 1)];
@@ -303,7 +303,7 @@ function river(T, H, rnd) {
  const p0 = i => -450 + i * CG;
  const drawn = T.riverPath?.length > 1;
  let P;
- if (drawn) P = crSample(T.riverPath);
+ if (drawn) P = crSample(T.riverPath, T.riverLim);
  else {
   for (let j = 0; j < NG; j++) for (let i = 0; i < NG; i++) h[j * NG + i] = H(p0(i), p0(j));
   const lo = Float32Array.from(h).sort()[(NN2 * 0.2) | 0];
@@ -468,14 +468,16 @@ function river(T, H, rnd) {
   wm = Math.max(wm, w[i]);
   bed[i] = hm - (1.2 + 0.6 * (0.5 + 0.5 * n2(i / 40, 41))) * (lakeEnd ? sstep(0, 12, L - 1 - i) : 1);
  }
+ /* a macro river (3b): over the 410-450 m blend band the ice rises to the macro ribbon's level, M' + 0.25 m (the window height on its edge), so the two meet on the window edge */
+ if (T.riverEdge) for (let i = 0; i < L; i++) bed[i] += (flatLake(T, X[i], Z[i], MF.M(X[i], Z[i])) + 0.25 - (T.riverIce ? 0.09 : 0.75) - bed[i]) * sstep(410, 450, Math.max(Math.abs(X[i]), Math.abs(Z[i])));
  return { x: X, z: Z, tx, tz, w, bed, n: L, river: true, open: !T.riverIce, ex: Math.max(0, wm / 2 - 1.5) };
 }
 
 /* GT.prep's stream part: springs / river paths traced over H, binned into 8 m cells; null when there is nothing to carve */
 export function buildStreams(T, H) {
- if (!T.stream && !T.river) return null;
- /* world.on: only a river handed in from the macro rivers (3b, not built yet) would run; no random auto-streams */
- if (T.macro && MF.M) return null;
+ /* world.on: only the river handed in from the macro rivers (3b) runs; no random auto-streams */
+ T = riverT(T);
+ if (!T || (!T.stream && !T.river)) return null;
  const str = T.stream ? trace(T, H, mul(T.seed * 977 + 13)) : [];
  const cells = new Array(G * G);
  if (T.river) {

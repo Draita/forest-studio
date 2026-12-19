@@ -9,6 +9,7 @@ import { macro, mx, onMacro, onShade } from './world.js';
 import { MF } from './field.js';
 import { N, HALF, CELL } from './height.js';
 import { ringTrace } from './ring.js';
+import { riverTrace } from './riverMesh.js';
 import LOOK from './presets/look.json' with { type: 'json' };
 import { NC, NV, chunkIndex, buildChunk, selectChunks, makeBook, ROOT } from './chunkgrid.js';
 
@@ -262,6 +263,7 @@ export const macroTrace = tracing => {
  root.visible = !tracing && !!MF.M;
  if (skirt) skirt.visible = !tracing && !!MF.M;
  ringTrace(tracing);
+ riverTrace(tracing);
 };
 export const macroOn = () => !!MF.M;
 export { ROOT, NC };

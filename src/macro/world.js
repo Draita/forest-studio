@@ -7,6 +7,7 @@ import { sampler, pickWindow } from './sample.js';
 import { N, HALF, CELL, withAt, plain } from './height.js';
 import { MF } from './field.js';
 import { ringH } from './horizon.js';
+import { windowRiver } from './rivers.js';
 import { S } from '../state.js';
 
 export const macro = { grid: null, S: null, world: null, ver: 0, hz: null, H: null }; /* hz = horizon grid (2g), H(x, z) = its height in scene space (null without it) */
@@ -109,6 +110,7 @@ const publish = (g, W, wx, wz, L0, hz) => {
  const M = macro.S.M;
  MF.key = g.hash + '|' + wx + ',' + wz;
  MF.lyr = { treeline: W.treeline, snowline: W.snowline, cover: W.cover, L0, expo: (x, z) => (mx.expo ? bilG(mx.expo, x + wx, z + wz) : 1) };
+ MF.riv = windowRiver(g, wx, wz); /* 3b: the macro river the window carves (its riverPath), null when none crosses it */
  MF.M = M; /* last: every height path reads M only once the layers are there */
  macro.ver = ++MF.ver;
  subs.forEach(f => f(macro));
@@ -117,7 +119,7 @@ const publish = (g, W, wx, wz, L0, hz) => {
 const off = () => {
  macro.S = macro.world = macro.grid = macro.hz = macro.H = null;
  if (!MF.M) return;
- MF.M = MF.lyr = null;
+ MF.M = MF.lyr = MF.riv = null;
  macro.ver = ++MF.ver;
  subs.forEach(f => f(macro));
  hzSubs.forEach(f => f());

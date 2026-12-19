@@ -5,7 +5,11 @@ import { vn } from './height.js';
 import LOOK from './presets/look.json' with { type: 'json' };
 
 /* M(x, z) = M' (macro height minus L0, window coordinates); key identifies grid + window for cache keys; ver bumps on each rebuild; lyr = layer inputs for tCol */
-export const MF = { M: null, key: '', ver: 0, lyr: null };
+export const MF = { M: null, key: '', ver: 0, lyr: null, riv: null };
+
+/* plan 3b: with world.on the window runs no auto-streams, only the macro river handed in (MF.riv = rivers.js windowRiver: a course ending on the +-450 edge).
+   Returns the terrain params the window river code should use (its riverPath, width, the 450 clamp), or null when there is nothing to carve. */
+export const riverT = T => (T.macro && MF.M ? (MF.riv ? { ...T, stream: false, river: true, riverPath: MF.riv.path, riverW: Math.min(14, Math.max(4, MF.riv.w)), riverLim: 450, riverEdge: true } : null) : T);
 
 /* 1 inside |x|,|z| < 400, 0 beyond 450 */
 export const blendW = (x, z) => 1 - sstep(400, 450, Math.max(Math.abs(x), Math.abs(z)));

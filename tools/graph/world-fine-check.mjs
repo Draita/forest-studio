@@ -7,7 +7,7 @@
  * Painted lakes: the legacy host's lakeH is the ORIGINAL water.js lkPrep, read from the source text of src/water.js and run here (it needs three.js to load).
  *   node tools/graph/world-fine-check.mjs [--seeds=4] [--macro-only]   (the stress cases use --seeds, default 3; presets always 20)
  * Second pass (world.on): the same comparison with a synthetic macro height M' set in src/macro/field.js MF (final window blend, M' under the stack, erosion hv with M'),
- * so both height paths (makeTerrain + GT, and the terrain.noise ... terrain.mesh stack with macro: true) are proven to agree. The macro fields are reset after it.
+ * plus a synthetic macro river (MF.riv, plan 3b) handed into the window, so both height paths (makeTerrain + GT, and the terrain.noise ... terrain.mesh stack with macro: true) are proven to agree. The macro fields are reset after it.
  * Exit 1 on any difference. Called by tools/graph-check.mjs.
  */
 import { readFileSync } from 'node:fs';
@@ -142,6 +142,8 @@ for (const pass of argv.includes('--macro-only') ? [1] : [0, 1]) {
  if (pass) {
   MF.M = synM;
   MF.key = 'syn1';
+  /* plan 3b: a macro river handed into the window (both paths carve it instead of their own streams / river), ends on the +-450 edge */
+  MF.riv = { path: [[-450, -120], [-200, -60], [0, 10], [220, 90], [450, 200]], w: 9 };
   MF.lyr = { treeline: 1150, snowline: 1300, cover: 0.6, L0: 300, expo: (x, z) => 0.5 + 0.5 * Math.sin(x / 90 + z / 70) };
  }
  for (const c of cases) {
@@ -197,6 +199,7 @@ for (const pass of argv.includes('--macro-only') ? [1] : [0, 1]) {
   same('mesh (positions, uv, tints, index, groups)', o('mesh').mesh, te.mesh, tag);
   same('erosion', o('erosion').erosion, er.erosion, tag);
   same('river', o('rivers').river, er.river, tag);
+  if (pass && !(o('rivers').river.offsets[1] > 100)) fail(`${tag}: the handed-in macro river was not carved`);
   same('lake plane', o('shore').lake, wa.lake, tag);
   same('painted water mask', o('paint').mask, wa.mask, tag);
   same('ice masks', o('frozen').ice, wa.ice, tag);
@@ -206,7 +209,7 @@ for (const pass of argv.includes('--macro-only') ? [1] : [0, 1]) {
  }
  }
 }
-MF.M = MF.lyr = null;
+MF.M = MF.lyr = MF.riv = null;
 MF.key = '';
 console.log(`world-fine-check: ${combos} cases in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 if (fails.length) {

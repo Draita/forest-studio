@@ -7,7 +7,7 @@
  *   GT     gen/terrain.js GT (only dh() and cut() are read)   scAt(x, z) / hf() optional: live sculpt sampler, fine-octave flag (terrainField)            lakeH(x, z, h, noise) painted-lake change, optional
  */
 import { sstep } from '../../lib/util.js';
-import { MF, blend, layerCol, layerN } from '../../macro/field.js';
+import { MF, blend, flatLake, layerCol, layerN } from '../../macro/field.js';
 
 export const N1 = 301;
 
@@ -125,6 +125,8 @@ export function makeTerrain(T, { noise, SC, GT, lakeH, scAt: sc, hf }) {
  };
  /* world.on: H = M + w (Hdetail - M), w fading 400..450 m; off: today's function */
  const H = (x, z) => (MF.M ? blend(T, x, z, Hd) : Hd(x, z, 0));
+ /* the detail height before the window blend (what the graph's riverCarve sees): GT.prep traces the streams / river on it; == H with the world off */
+ const Hu = (x, z) => Hd(x, z, MF.M ? flatLake(T, x, z, MF.M(x, z)) : 0);
  /* rendered height on the 3 m triangle grid; base = interleaved xyz of the grid (y = H) */
  const Hg = base => (x, z) => {
   const gx = (x + 450) / 3;
@@ -172,7 +174,7 @@ export function makeTerrain(T, { noise, SC, GT, lakeH, scAt: sc, hf }) {
   }
   return [k(c, P[0], 0.08), k(c, P[1], 0.072), k(c * 1.01, P[2], 0.06)];
  };
- return { H, Hg, tCol, lakeLo };
+ return { H, Hu, Hg, tCol, lakeLo };
 }
 
 /* S.terrain defaults (copy of state.js DEF().terrain), only used to fill keys a settings object leaves out */

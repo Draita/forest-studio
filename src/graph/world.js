@@ -170,7 +170,7 @@ export function createWorld(h) {
  const prepGT = () => {
   const Ts = { ...terrainSettings(h.S.terrain), macro: !!MF.M };
   const noise = h.createNoise2D(mul(Ts.seed * 7919));
-  h.GT.prep(Ts, noise, makeTerrain(Ts, { noise, SC: decodeSculpt(Ts.sculpt), GT: h.GT, lakeH: h.lakeH }).H);
+  h.GT.prep(Ts, noise, makeTerrain(Ts, { noise, SC: decodeSculpt(Ts.sculpt), GT: h.GT, lakeH: h.lakeH }).Hu);
  };
  const world = {
   graph: () => pull(),
