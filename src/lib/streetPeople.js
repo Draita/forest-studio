@@ -19,12 +19,27 @@ const pickKind = r => {
  for (const [k, w] of KINDS) if ((a -= w) <= 0) return 'person-' + k;
  return 'person-' + KINDS[KINDS.length - 1][0];
 };
+/* night thinning (townLife.json people.night): share of the day crowd out at sun elevation `elev` (deg): 1 by day, `dusk` at duskElev, `night` below nightElev, smoothstep between */
+const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+export function crowdFactor(elev) {
+ const N = P.night;
+ if (!N || !Number.isFinite(elev)) return 1;
+ return elev >= N.duskElev ? N.dusk + (1 - N.dusk) * sm(N.duskElev, N.dayElev, elev) : N.night + (N.dusk - N.night) * sm(N.nightElev, N.duskElev, elev);
+}
+/* a person of band `tier` shows at crowd factor f when the band starts below f (bands are rank ranges, so shown sets nest: night within dusk within day) */
+export const crowdShown = (tier, f) => (tier > 0 ? P.night.bands[tier - 1] : 0) < f - 1e-9 || f >= 1;
+/* show / hide the crowd tiers of a built layer for sun elevation `elev` (meshes tagged userData.crowdTier by the sinks): uniform-free, no rebuild */
+export function setCrowd(root, elev) {
+ const f = crowdFactor(elev);
+ root.traverse(o => { if (o.userData.crowdTier != null) o.visible = crowdShown(o.userData.crowdTier, f); });
+}
 /* footprint index: polygon + bbox, tested with a pad */
 const prep = polys => (polys ?? []).filter(p => p?.length > 2).map(p => ({ p, b: bbox(p) }));
 const inFoot = (F, x, z, pad) => F.some(({ p, b }) => x > b[0] - pad && x < b[2] + pad && z > b[1] - pad && z < b[3] + pad && (pip(p, x, z) || p.some((q, k) => segDist([x, z], q, p[(k + 1) % p.length]) < pad)));
 
-export function placePeople(specs, junctions, { along, ray = () => Infinity, walls = [], footprints = [], blockers = [], stops = [], scale = 1 } = {}) {
+export function placePeople(specs, junctions, { along, ray = () => Infinity, walls = [], footprints = [], blockers = [], stops = [], scale = 1, elev } = {}) {
  const out = [];
+ const fav = new Set();
  const F = prep(footprints);
  const props = blockers.filter(o => !IGN.has(o.type));
  const nearProp = (x, z, r, shelter = true) => props.some(o => (shelter || o.type !== 'bus-shelter') && Math.hypot(o.x - x, o.z - z) < (o.type === 'bus-shelter' ? r + 1.6 : r));
@@ -39,7 +54,7 @@ export function placePeople(specs, junctions, { along, ray = () => Infinity, wal
   if (nearJunction(x, z, P.junctionK) || onRoad(x, z) || inFoot(F, x, z, P.footprintPad) || nearProp(x, z, P.propClear, shelter)) return false;
   return !nearWall(x, z, P.wallPad);
  };
- const emit = (type, x, z, rot, v, old = false) => out.push({ type, x, z, rot, scale: 1, v, lift: old ? P.lift.old : P.lift.modern });
+ const emit = (type, x, z, rot, v, old = false, near = false) => { out.push({ type, x, z, rot, scale: 1, v, lift: old ? P.lift.old : P.lift.modern }); if (near) fav.add(out.length - 1); };
  const pairRot = (tx, tz) => Math.atan2(-tz, tx);
  specs.forEach((s, i) => {
   if (s.cls !== 'main' && s.cls !== 'lane') return;
@@ -82,7 +97,7 @@ export function placePeople(specs, junctions, { along, ray = () => Infinity, wal
     else {
      /* standing: toward the shop front when at one, else facing the road or along the pavement */
      const toWall = shop && lat > hw + P.kerb + P.kerbClear;
-     emit(type, x, z, toWall ? Math.atan2(nx, nz) + (j - 0.5) * 0.4 : f < 0.5 ? Math.atan2(-nx, -nz) + (j - 0.5) * 0.9 : Math.atan2(p.tx * dir, p.tz * dir) + (j - 0.5) * 0.5, v, old);
+     emit(type, x, z, toWall ? Math.atan2(nx, nz) + (j - 0.5) * 0.4 : f < 0.5 ? Math.atan2(-nx, -nz) + (j - 0.5) * 0.9 : Math.atan2(p.tx * dir, p.tz * dir) + (j - 0.5) * 0.5, v, old, toWall);
     }
    }
   }
@@ -102,7 +117,7 @@ export function placePeople(specs, junctions, { along, ray = () => Infinity, wal
    const v = hs();
    const yaw = b.yaw + (hs() - 0.5) * 0.7;
    /* the shelter itself is a prop: clear of everything else but it */
-   if (okAt(x, z, false, false)) emit('person-stand', x, z, yaw, v);
+   if (okAt(x, z, false, false)) emit('person-stand', x, z, yaw, v, false, true);
   }
  }
  /* crossing corners: someone waiting to cross, facing the junction */
@@ -121,14 +136,20 @@ export function placePeople(specs, junctions, { along, ray = () => Infinity, wal
    const yaw = Math.atan2(-dx, -dz) + (hc() - 0.5) * 0.8;
    const t = hc() < 0.2 ? 'person-pair' : 'person-stand';
    if (!okAt(x, z, t === 'person-pair')) continue;
-   emit(t, x, z, t === 'person-pair' ? pairRot(-dz / l, dx / l) : yaw, v);
+   emit(t, x, z, t === 'person-pair' ? pairRot(-dz / l, dx / l) : yaw, v, false, true);
   }
  }
- return out;
+ /* night crowd: every person gets a rank (0..1, an order by position hash, shelter / crossing / shop-front people ranked early) and the band `tier` it falls in;
+    the people shown at crowd factor f are exactly those below f, so night is a subset of dusk is a subset of day and nothing reshuffles */
+ const key = out.map((o, i) => { const h = Math.sin(o.x * 127.1 + o.z * 311.7) * 43758.5453; return h - Math.floor(h) - (fav.has(i) ? P.night?.prefer ?? 0 : 0); });
+ const order = out.map((_, i) => i).sort((a, b) => key[a] - key[b] || a - b);
+ order.forEach((i, r) => { out[i].rank = (r + 0.5) / out.length; out[i].tier = (P.night?.bands ?? [1]).findIndex(e => out[i].rank < e); });
+ const f = crowdFactor(elev);
+ return f >= 1 ? out : out.filter(o => o.rank < f);
 }
 
 /* old-town layer (runTown data { specs, streets, life }): the lane edges as polylines, the building footprints; returns props in the propSet shape */
-export function townPeople(town, { scale = 1 } = {}) {
+export function townPeople(town, { scale = 1, elev } = {}) {
  const S = town?.streets;
  if (!S?.verts?.length || !(P.density > 0)) return [];
  const lines = S.edges.map((e, k) => ({ pts: [S.verts[e.a], S.verts[e.b]], width: e.w, cls: 'lane', era: 'old', sidewalk: 0, seed: k + 1 })).filter(l => l.width >= P.old.minWidth);
@@ -149,7 +170,7 @@ export function townPeople(town, { scale = 1 } = {}) {
  const gates = (S.gates ?? []).map(v => ({ type: 'gate', x: S.verts[v][0], z: S.verts[v][1] }));
  const ring = town.wall?.enabled ? town.wall.pts ?? [] : [];
  const wallSegs = ring.map((q, k) => [q[0], q[1], ring[(k + 1) % ring.length][0], ring[(k + 1) % ring.length][1]]);
- const out = placePeople(lines, junctions, { along, walls: wallSegs, footprints: (town.specs ?? []).map(s => s.footprint), blockers: [...taken.map(t => ({ ...t, type: t.type === 'folk' ? 'bollard' : t.type })), ...gates], scale });
+ const out = placePeople(lines, junctions, { along, walls: wallSegs, footprints: (town.specs ?? []).map(s => s.footprint), blockers: [...taken.map(t => ({ ...t, type: t.type === 'folk' ? 'bollard' : t.type })), ...gates], scale, elev });
  /* parked cars are ignored by the generic rule (they stand on the carriageway); here they share the lane edge: keep 3 m off */
  return out.filter(o => !taken.some(t => Math.hypot(t.x - o.x, t.z - o.z) < (t.type === 'folk' ? 1.8 : 3)));
 }

@@ -584,12 +584,24 @@ export function applyTown(group, town, opts = {}) {
  /* human clutter (lib/townClutter.js): bins, wreaths, garlands, tub firs, bicycles, grit bins, name plaques, the market tree; one mesh per material key, bulbs lit */
  /* sparse pedestrians on the old lanes (lib/streetPeople.js townPeople): standing, mid-stride and talking pairs, the same cached figures as the street layer */
  const folk = oldTown ? townPeople(town).map(o => ({ ...o, y: ground(o.x, o.z) + o.lift })) : [];
- const TC = propSet(oldTown || mixed ? [...townClutter(town, specs.map(s => st.b.get(s.id)?.g.userData.spec).filter(sp => sp && (oldTown || oldLook(sp.style))), gy), ...folk] : [], ground);
+ const tiers = new Map();
+ for (const o of folk) (tiers.get(o.tier) ?? tiers.set(o.tier, []).get(o.tier)).push(o);
+ const TC = propSet(oldTown || mixed ? [...townClutter(town, specs.map(s => st.b.get(s.id)?.g.userData.spec).filter(sp => sp && (oldTown || oldLook(sp.style))), gy)] : [], ground);
  for (const k in TC.g) {
   const m = propMesh(TC, k, k === 'fairy');
   if (k === 'fairy') st.bulbs.push(m.material);
   st.misc.add(m);
   TC.g[k].dispose();
+ }
+ /* the pedestrians, one merged set per night tier (people.night.bands): main.js setCrowd shows / hides tiers with the sun */
+ for (const [t, list] of tiers) {
+  const PS = propSet(list, ground);
+  for (const k in PS.g) {
+   const m = propMesh(PS, k, false);
+   m.userData.crowdTier = t;
+   st.misc.add(m);
+   PS.g[k].dispose();
+  }
  }
  group.add(st.misc); st.era = town?.era ?? 'old';
  st.coreR = town?.coreR ?? 0;

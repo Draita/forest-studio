@@ -808,11 +808,14 @@ export function buildStreets(P, deps) {
   return k;
  };
  const parts = {};
+ const crowd = {};
  const lamps = [];
  const M = new THREE.Matrix4();
  for (const o of pts) {
   const G = streetProp(o.type, o.v ?? 0, o.scale ?? 1);
   if (!G) continue;
+  /* pedestrians go to their night tier (people.night.bands): the editor hides whole tiers as the sun sets, no rebuild */
+  const into = o.tier != null && o.type.startsWith('person-') ? ((crowd[o.tier] ??= {})) : parts;
   const y = Ht(o.x, o.z) + (PARK_LIFT[o.type] ?? 0) + (o.lift ?? 0);
   const vary = LAMPY.has(o.type) ? lampVar(o) : null;
   M.makeRotationY(o.rot).setPosition(o.x, y, o.z);
@@ -836,7 +839,7 @@ export function buildStreets(P, deps) {
     g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
     g.setAttribute('color', new THREE.BufferAttribute(C, 3));
    }
-   (parts[kk] ??= []).push(g);
+   (into[kk] ??= []).push(g);
   }
   if (G.lt) {
    const c = Math.cos(o.rot);
@@ -858,5 +861,14 @@ export function buildStreets(P, deps) {
  }
  stats.props = pts.length;
  stats.lamps = lamps.length;
- return { g, lamps, walks, specs, junctions: J, walls, buildings, stats };
+ const crowdG = {};
+ for (const t in crowd) {
+  crowdG[t] = {};
+  for (const k in crowd[t]) {
+   const m = mergeGeometries(crowd[t][k].map(x => (x.index ? x.toNonIndexed() : x)));
+   if (m) crowdG[t][k] = m;
+   stats.tris += m ? m.attributes.position.count / 3 : 0;
+  }
+ }
+ return { g, crowd: crowdG, lamps, walks, specs, junctions: J, walls, buildings, stats };
 }

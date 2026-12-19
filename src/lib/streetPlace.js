@@ -66,7 +66,7 @@ export function busStops(specs, junctions) {
  });
  return out;
 }
-export function placeFurniture(specs, junctions, { lamps = true, furniture = true, lampSpacing = 30, density = 1, walls = [], anchors = [], footprints = [], people = true, peopleScale = 1 } = {}, rng) {
+export function placeFurniture(specs, junctions, { lamps = true, furniture = true, lampSpacing = 30, density = 1, walls = [], anchors = [], footprints = [], people = true, peopleScale = 1, elev } = {}, rng) {
  const out = [];
  const add = (type, x, z, rot = 0, scale = 1) => out.push({ type, x, z, rot, scale, v: rng() });
  /* prop at distance off from the centreline on side (+1 = left normal (-tz, tx)); yaw faces the carriageway */
@@ -295,7 +295,7 @@ export function placeFurniture(specs, junctions, { lamps = true, furniture = tru
  /* parked cars on the modern kerbs (lib/modernParking.js), placed last so they keep clear of the junction props, hydrants, signals and bus shelters above */
  if (furniture) out.push(...parkModern(specs, junctions, { along, blockers: out, stops: busStops(specs, junctions) }));
  /* sparse pedestrians on the pavements (lib/streetPeople.js): own hash streams, placed after everything else so nothing above moves; footprints = building outlines when the caller knows them */
- if (furniture && people && peopleScale > 0) out.push(...placePeople(specs, junctions, { along, ray, walls, footprints, blockers: out, stops: busStops(specs, junctions), scale: peopleScale }));
+ if (furniture && people && peopleScale > 0) out.push(...placePeople(specs, junctions, { along, ray, walls, footprints, blockers: out, stops: busStops(specs, junctions), scale: peopleScale, elev }));
  if (lamps) out.push(...placeStrings(specs.filter(s => s.era === 'old' && (s.cls === 'main' || s.cls === 'lane')).map(s => ({ pts: s.pts, w: s.width, cls: s.cls })), walls));
  return out;
 }

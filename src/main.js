@@ -99,6 +99,7 @@ import { vigA, VIG, setDenoise, applyArt, compose, grainTick, BW } from './film.
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
 import { PM, propMesh, clothMat } from './gen/propmats.js';
 import { buildStreets, wetRamp } from './gen/streets.js';
+import { setCrowd } from './lib/streetPeople.js';
 import { sceneHash } from './devhash.js';
 import { createWorld } from './graph/world.js';
 import { sched } from './graph/core/scheduler.js';
@@ -1055,6 +1056,7 @@ const builders = {
    }
   }
   townLit(o);
+  setCrowd(o, S.sun.elev);
   townFolk(o);
   applyPrints(o, t.trails, (x, z) => Ht(x + at[0], z + at[1]) - gy); /* seeded boot prints in the snow (lib/townTrails.js) */
  },
@@ -1620,6 +1622,15 @@ const builders = {
    o.add(m);
    R.g[k].dispose();
   }
+  for (const t in R.crowd)
+   for (const k in R.crowd[t]) {
+    const m = propMesh({ g: { [k]: R.crowd[t][k] }, pv: G.pv }, k, !!p.light);
+    m.position.y = -o.position.y;
+    m.userData.crowdTier = +t;
+    o.add(m);
+    R.crowd[t][k].dispose();
+   }
+  setCrowd(o, S.sun.elev);
   for (const b of R.buildings)
    for (const k in b.G.g) {
     const m = propMesh(b.G, k, !!p.light);
@@ -2352,6 +2363,7 @@ export const applySun = () => {
  clampS('sun');
  world.sky('sun');
  objs.children.forEach(o => o.userData.kind === 'town' && townLit(o));
+ objs.traverse(o => o.userData.crowdTier != null && setCrowd(o, S.sun.elev));
  S.world.on && worldChanged(false, true);
 };
 // Live preview: crude (0.4 scale, 12 spp, 3 bounces, 1 fog bounce) only while the view or scene is changing; still for 0.7 s, it switches to the full Render settings and keeps refining

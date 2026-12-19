@@ -20,7 +20,7 @@ const imp = p => import(pathToFileURL(join(rootDir, p)).href);
 const { pedestrian } = await imp('src/gen/pedestrian.js');
 const { planStreets, findJunctions, nearestOn, demoCurves } = await imp('src/lib/streetPlan.js');
 const { placeFurniture } = await imp('src/lib/streetPlace.js');
-const { townPeople } = await imp('src/lib/streetPeople.js');
+const { townPeople, crowdFactor } = await imp('src/lib/streetPeople.js');
 const { mul } = await imp('src/lib/util.js');
 const { pip, segDist } = await imp('src/graph/lib/citygeo.js');
 const { default: LIFE } = await import(pathToFileURL(join(rootDir, 'src/lib/townLife.json')).href, { with: { type: 'json' } });
@@ -162,6 +162,31 @@ for (const era of ['modern', 'mixed']) {
  ok(a.length > 0 && people(furniture(specs, { walls: [] }, 4)).length > 0, `cross layout: ${a.length} people with facade walls`);
  ok(a.every(o => walls.every(w => segDist([o.x, o.z], [w[0], w[1]], [w[2], w[3]]) >= P.wallPad - 0.01)), 'cross layout: none touching a facade wall');
 }
+/* night thinning: day count unchanged, dusk / night fractions, nested subsets, deterministic */
+const N = P.night;
+const key = o => `${o.type}@${o.x.toFixed(3)},${o.z.toFixed(3)}`;
+function nightCheck(name, at, day) {
+ const dayK = at(N.dayElev + 20).map(key);
+ const dusk = at(N.duskElev);
+ const night = at(N.nightElev - 4);
+ ok(dayK.length === day.length && dayK.every((k, i) => k === key(day[i])), `${name}: daylight crowd unchanged (${day.length})`);
+ const fd = dusk.length / day.length;
+ const fn = night.length / day.length;
+ console.log(`     ${name}: day ${day.length}, dusk ${dusk.length} (${(fd * 100).toFixed(0)}%), night ${night.length} (${(fn * 100).toFixed(0)}%)`);
+ ok(Math.abs(fd - N.dusk) <= 0.1, `${name}: dusk keeps about ${N.dusk * 100}% (${(fd * 100).toFixed(0)}%)`);
+ ok(Math.abs(fn - N.night) <= 0.1, `${name}: night keeps about ${N.night * 100}% (${(fn * 100).toFixed(0)}%)`);
+ const dk = new Set(dayK);
+ const uk = new Set(dusk.map(key));
+ ok(night.every(o => uk.has(key(o))) && dusk.every(o => dk.has(key(o))), `${name}: night within dusk within day`);
+ ok(JSON.stringify(night.map(key)) === JSON.stringify(at(N.nightElev - 4).map(key)), `${name}: night deterministic`);
+}
+ok(crowdFactor(30) === 1 && Math.abs(crowdFactor(N.duskElev) - N.dusk) < 1e-9 && Math.abs(crowdFactor(-30) - N.night) < 1e-9, 'crowdFactor hits day / dusk / night');
+{
+ let prev = 2;
+ let mono = true;
+ for (let e = 40; e >= -20; e -= 0.5) { const f = crowdFactor(e); if (f > prev + 1e-12) mono = false; prev = f; }
+ ok(mono, 'crowdFactor falls monotonically as the sun sets');
+}
 /* towns: modern, mixed, old (the three snowy town presets), real lots */
 const reg = await loadNodes();
 const { runTown } = await imp('src/graph/sinks/townRun.js');
@@ -194,6 +219,7 @@ for (const [name, p] of PRESETS) {
   ok(pp.length >= 20, `${name}: inhabited (${pp.length})`);
   ok(hash(pp) === hash(people(run())), `${name}: deterministic`);
   counts[name] = pp.length;
+  nightCheck(name, e => people(furniture(specs, { footprints: foot, elev: e }, p.seed * 7 + 1)), pp);
  } else {
   const old = townPeople(t);
   const lanes = (t.streets.edges ?? []).map(e => ({ pts: [t.streets.verts[e.a], t.streets.verts[e.b]], width: e.w, era: 'old', cls: 'lane' }));
@@ -203,6 +229,7 @@ for (const [name, p] of PRESETS) {
   ok(hash(old) === hash(townPeople(t)), `${name}: deterministic`);
   ok(old.every(o => !t.life.cars.some(c => Math.hypot(c.x - o.x, c.z - o.z) < 2.9) && !t.life.people.some(c => Math.hypot(c.x - o.x, c.z - o.z) < 1.7)), `${name}: clear of parked cars and the rigged folk`);
   counts[name] = old.length;
+  nightCheck(name, e => townPeople(t, { elev: e }), old);
  }
 }
 const tot = Object.values(counts).reduce((a, b) => a + b, 0);
