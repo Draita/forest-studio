@@ -13,7 +13,7 @@ import { segDist } from '../graph/lib/citygeo.js';
 import KIT from './streetKit.json' with { type: 'json' };
 
 /* lamp spacing, furniture steps and clutter odds per era (streetKit.json) */
-const { lamps: LAMP, every: EV, laneClutter: LANE, facadeClutter: FAC } = KIT;
+const { lamps: LAMP, every: EV, laneClutter: LANE, facadeClutter: FAC, signals: SIG, busShelter: BUS } = KIT;
 
 const along = (pts, s) => {
  let a = 0;
@@ -43,6 +43,27 @@ const ray = (walls, x, z, dx, dz, max) => {
  }
  return best;
 };
+/* bus shelters of the modern streets (placement and the gaps in the ploughed banks share it): on main streets, every BUS.step m from the first stop, on the left sidewalk, clear of the crossings */
+export function busStops(specs, junctions) {
+ const out = [];
+ specs.forEach((s, i) => {
+  const L = polyLen(s.pts);
+  if (s.era === 'old' || s.cls !== 'main' || L <= BUS.minLen) return;
+  const edge = s.width / 2 + 0.18 + (s.sidewalk ? s.sidewalk * 0.5 : 0.7);
+  const d0 = L * BUS.first;
+  for (let n = -Math.floor(d0 / BUS.step); d0 + n * BUS.step < L; n++) {
+   const d = d0 + n * BUS.step;
+   if (d < BUS.margin && n !== 0) continue;
+   if (d < 0 || d > L) continue;
+   const p = along(s.pts, d);
+   const x = p.x - p.tz * (edge + BUS.offset);
+   const z = p.z + p.tx * (edge + BUS.offset);
+   if (insideOther(specs, i, x, z, 0.1) || junctions.some(j => Math.hypot(j.x - x, j.z - z) < j.R * BUS.junctionK)) continue;
+   out.push({ spec: i, side: 1, x, z, yaw: Math.atan2(p.tz, -p.tx) });
+  }
+ });
+ return out;
+}
 export function placeFurniture(specs, junctions, { lamps = true, furniture = true, lampSpacing = 30, density = 1, walls = [], anchors = [] } = {}, rng) {
  const out = [];
  const add = (type, x, z, rot = 0, scale = 1) => out.push({ type, x, z, rot, scale, v: rng() });
@@ -126,7 +147,7 @@ export function placeFurniture(specs, junctions, { lamps = true, furniture = tru
    add(old ? 'fountain' : 'plaza-lamp', mid.x, mid.z, 0);
    for (let a = 0; a < 6; a++) {
     const th = (a / 6) * Math.PI * 2 + 0.3;
-    add('bollard', mid.x + Math.cos(th) * 4.2, mid.z + Math.sin(th) * 4.2, th);
+    add(old ? 'bollard' : 'bollard-modern', mid.x + Math.cos(th) * 4.2, mid.z + Math.sin(th) * 4.2, th);
    }
    for (const side of [1, -1]) {
     const q = sideAt(along(s.pts, L * 0.5), hw - 1.4, side);
@@ -205,35 +226,48 @@ export function placeFurniture(specs, junctions, { lamps = true, furniture = tru
     const q = sideAt(p, 0.9 * lampSide(k), 1);
     if (free(i, q.x, q.z)) add('manhole', q.x, q.z, 0);
    });
-   if (s.cls === 'main' && L > 40) {
-    const p = along(s.pts, L * 0.42);
-    const q = sideAt(p, edge + 0.25, 1);
-    if (free(i, q.x, q.z)) add('bus-shelter', q.x, q.z, q.yaw);
-   }
   }
  });
+ for (const b of busStops(specs, junctions)) add('bus-shelter', b.x, b.z, b.yaw);
  /* crossings: a lamp or signal at the corners, signs and bollards at the entrances */
  for (const j of junctions) {
   const ring = junctionPoly(j);
   const modernJ = j.arms.some(a => specs[a.spec].era !== 'old');
-  const mainJ = j.arms.some(a => specs[a.spec].cls === 'main');
+  /* signals: every arm modern (mixed streets: outside the old core) and at least SIG.minMainArms main-road arms */
+  const signalJ = j.arms.every(a => specs[a.spec].era !== 'old') && j.arms.filter(a => specs[a.spec].cls === 'main').length >= SIG.minMainArms;
+  const inRoad = (x, z) => specs.some(q => nearestOn(q.pts, x, z).d < q.width / 2 - 0.1);
+  const onRoad = (x, z) => specs.some(q => nearestOn(q.pts, x, z).d < q.width / 2 + 0.1);
+  const n = ring.length;
   ring.forEach((c, k) => {
    const dx = c[0] - j.x;
    const dz = c[1] - j.z;
    const l = Math.hypot(dx, dz) || 1;
-   const push = modernJ ? 1.3 : 0.7;
+   const push = modernJ ? SIG.push : 0.7;
    const x = c[0] + (dx / l) * push;
    const z = c[1] + (dz / l) * push;
    const yaw = Math.atan2(-dx, -dz);
-   if (specs.some((q, n) => nearestOn(q.pts, x, z).d < q.width / 2 - 0.1 && n >= 0)) return;
+   if (inRoad(x, z)) return;
    if (!modernJ) {
     if (lamps && k % 2 === 0) add('lantern-post', x, z, yaw);
     else if (furniture && rng() < 0.4) add('bollard', x, z, yaw);
-   } else if (k % 2 === 0 && mainJ) {
-    if (lamps) add('traffic-light', x, z, yaw);
-   } else if (k % 2 === 1) {
-    if (lamps) add('led-pole', x, z, yaw);
-    if (furniture) add('street-sign', x + (dz / l) * 0.8, z - (dx / l) * 0.8, yaw);
+   } else {
+    /* corner k closes arm k+1 on its right (driver's) edge: that arm's signal stands here, facing the oncoming traffic */
+    if (signalJ && lamps) {
+     const arm = j.arms[(k + 1) % n];
+     let sx = x;
+     let sz = z;
+     if (onRoad(sx, sz)) {
+      sx += (dx / l) * SIG.retry;
+      sz += (dz / l) * SIG.retry;
+     }
+     if (!onRoad(sx, sz)) add('traffic-light', sx, sz, Math.atan2(Math.cos(arm.a), Math.sin(arm.a)));
+    }
+    if (k % 2 === 1) {
+     const t = signalJ ? SIG.poleOffset : 0;
+     const u = signalJ ? -SIG.signOffset : 0.8;
+     if (lamps && !onRoad(x + (dz / l) * t, z - (dx / l) * t)) add('led-pole', x + (dz / l) * t, z - (dx / l) * t, yaw);
+     if (furniture && !onRoad(x + (dz / l) * u, z - (dx / l) * u)) add('street-sign', x + (dz / l) * u, z - (dx / l) * u, yaw);
+    }
    }
   });
   if (furniture && modernJ) add('manhole', j.x + 0.7, j.z - 0.5, 0);
