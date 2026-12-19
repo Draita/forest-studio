@@ -5,6 +5,9 @@
  */
 import { defineNode, num, color } from '../../core/define.js';
 import { T } from '../../core/types.js';
+import { WORLD_DEFAULTS } from '../../migrate.js';
+
+const D = WORLD_DEFAULTS.sky; /* the one copy of state.js DEF().sky in the graph */
 
 export default defineNode({
  id: 'env.sky',
@@ -13,10 +16,10 @@ export default defineNode({
  version: 1,
  cost: 'fast',
  inputs: {
-  top: color('#dde4ea'),
-  bottom: color('#f6f3ec'),
-  exponent: num(1.5, { min: 0.6, max: 3, step: 0.01 }),
-  intensity: num(1, { min: 0.4, max: 2, step: 0.01 })
+  top: color(D.top),
+  bottom: color(D.bottom),
+  exponent: num(D.exponent, { min: 0.6, max: 3, step: 0.01 }),
+  intensity: num(D.intensity, { min: 0.4, max: 2, step: 0.01 })
  },
  outputs: {
   env: T.Env

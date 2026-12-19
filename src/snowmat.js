@@ -8,6 +8,7 @@ import { AS } from './lib/tex.js';
 import { snowJob } from './snowjobs.js';
 import { S } from './state.js';
 import { dirty } from './main.js';
+import SN from './snow.json' with { type: 'json' }; /* snow look: material, SSS, tile repeats, drift wind (shared with snowgen.js) */
 
 let ctx = {};
 export const init = c => (ctx = c); // { resetSNL, buildTerrain }
@@ -33,40 +34,34 @@ export const [snowN, snowF, snowC, snowA, snowR] = await (async () => {
      wrapT: THREE.RepeatWrapping,
      colorSpace: i === 3 ? THREE.SRGBColorSpace : THREE.NoColorSpace,
      anisotropy: 16,
-     rotation: -0.52
+     rotation: -SN.wind
     });
-    t.repeat.setScalar(20);
+    t.repeat.setScalar(SN.repeat.albedo);
     return t;
    }
    c.getContext('2d').putImageData(new ImageData([a, f, d][i], N, N), 0, 0);
    const t = new THREE.CanvasTexture(c);
    Object.assign(t, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, colorSpace: THREE.NoColorSpace, anisotropy: 16 });
-   t.repeat.setScalar(i ? 600 : 75);
+   t.repeat.setScalar(i ? SN.repeat.crystal : SN.repeat.normal);
    return t;
   }); // snowC mipmapped: in the editor far crystals fade to a faint even coat instead of shimmering; the tracer's atlas has no mips, so traced glints keep going
  })();
 export const snowMat = new THREE.MeshPhysicalMaterial({
   vertexColors: true,
-  color: '#fbfcfd',
+  ...SN.material /* color, roughness, sheen, sheenRoughness, sheenColor, clearcoat, clearcoatRoughness */,
   map: snowA,
-  roughness: 0.85,
-  sheen: 0.35,
-  sheenRoughness: 0.7,
-  sheenColor: '#dde8f3',
   normalMap: snowN,
-  clearcoat: 1,
   clearcoatMap: snowC,
-  clearcoatRoughness: 1,
   clearcoatRoughnessMap: snowC,
   clearcoatNormalMap: snowF
  });
 // 'Snow texture' slider: 0 = smooth fresh powder, 1 = default wind-worn crust, >1 = rougher
 // snow subsurface scatter (light enters a few cm, comes out wrapped past the terminator and bluer). Render: snow materials carry userData.sss, the patched tracer's diffuse lobe wraps per channel
 // (red least) and loses a little red per bounce (vendor/gpt GLTFShadingModel). Editor: the same wrap as an emissive term from the sun (plain materials only, the tracer ignores the node).
-const SSS = 0.6;
+const SSS = SN.sss;
 export const sunU = tUni(new THREE.Vector3(0, 1, 0));
 export const sunC = tUni(new THREE.Color());
-const sssW = tUni(new THREE.Vector3(0.2, 0.45, 0.8).multiplyScalar(SSS));
+const sssW = tUni(new THREE.Vector3(...SN.sssWrap).multiplyScalar(SSS));
 export const sssN = tDiff.rgb
   .mul(sunC)
   .mul(

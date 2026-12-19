@@ -1,6 +1,7 @@
 // the five procedural snow maps of snowmat.js (snowN, snowF, snowC, snowA, snowR) as raw RGBA pixels, and the heights of water.js ripple map. Pure (no three.js, no DOM), so it runs in a worker
 // that home.js starts at page load: its ~12 s of noise no longer freeze the page, and overlap the engine's download. Same code, seeds and output as before.
 import { mul, sstep, normH } from './lib/util.js';
+import SN from './snow.json' with { type: 'json' }; /* drift wind and relief amplitudes (snowmat.js reads the same file) */
 
 export function snowPixels(createNoise4D) {
   const rdg = (x, p) => Math.max(0, (1 - Math.sqrt(x * x + 0.04)) / 0.8) ** p, /* ridged noise with rounded creases: |x| gave knife-edge V lines (mitred chevrons at grazing light); n(2,7) ran axis-aligned streaks, off the wind */
@@ -33,8 +34,8 @@ export function snowPixels(createNoise4D) {
     K = 512,
     wl = new Float32Array(K * K),
     tn = (u, v, f) => n4(Math.cos(u * T) * f, Math.sin(u * T) * f, Math.cos(v * T) * f, Math.sin(v * T) * f),
-    cw = Math.cos(0.52) * 0.0125,
-    sw = Math.sin(0.52) * 0.0125;
+    cw = Math.cos(SN.wind) * 0.0125,
+    sw = Math.sin(SN.wind) * 0.0125;
    tnO = tn;
    for (let q = 0; q < K * K; q++) {
     const u = (q & (K - 1)) / K,
@@ -53,12 +54,12 @@ export function snowPixels(createNoise4D) {
      b = 0;
     for (let k = -4; k <= 4; k++) ((a += tn(u + k * cw, v + k * sw, 4.8)), (b += tn(u + k * cw * 0.5 + 0.3, v + k * sw * 0.5, 9.6)));
     wl[q] =
-     (((Math.sin(T * ph) + 0.35 * Math.sin(2 * T * ph)) * g1 * 1.25 + 0.7 * Math.sin(T * ph2) * g2 * 1.2 + 0.4 * Math.sin(T * ph3) * g3 * 1.2) * 0.0011 * rm * (0.3 + 0.7 * pm) * sstep(-0.2, 0.5, tn(u + 0.5, v, 1.4)) +
-      rdg(a / 4, 4) * 0.035 * (0.2 + 1.2 * pm) * (0.15 + 0.85 * Math.max(zA, zB, zC)) +
-      rdg(b / 4, 4) * 0.012 * (0.2 + 0.8 * Math.max(zA, zB, zC)) +
+     (((Math.sin(T * ph) + 0.35 * Math.sin(2 * T * ph)) * g1 * 1.25 + 0.7 * Math.sin(T * ph2) * g2 * 1.2 + 0.4 * Math.sin(T * ph3) * g3 * 1.2) * SN.relief.ripple * rm * (0.3 + 0.7 * pm) * sstep(-0.2, 0.5, tn(u + 0.5, v, 1.4)) +
+      rdg(a / 4, 4) * SN.relief.sastrugi * (0.2 + 1.2 * pm) * (0.15 + 0.85 * Math.max(zA, zB, zC)) +
+      rdg(b / 4, 4) * SN.relief.sastrugiFine * (0.2 + 0.8 * Math.max(zA, zB, zC)) +
       /* r5: broad soft drifts, 0.5-3 m, ~1-2 cm tall: dominate the smooth mid-range */
-      (tn(u + 0.3, v + 0.2, 0.8) * 0.5 + tn(u + 0.6, v + 0.7, 1.6) * 0.32 + tn(u + 0.1, v + 0.45, 3.2) * 0.18) * 0.03) /
-     0.055;
+      (tn(u + 0.3, v + 0.2, 0.8) * 0.5 + tn(u + 0.6, v + 0.7, 1.6) * 0.32 + tn(u + 0.1, v + 0.45, 3.2) * 0.18) * SN.relief.drifts) /
+     SN.relief.norm;
    }
    for (let j = 0; j < L; j++) {
     const fy = (j + 0.5) / 2 - 0.5,
@@ -249,9 +250,9 @@ export const rippleH = createNoise4D =>
  );
 export const JOBS = { snow: snowPixels, ripple: rippleH };
 // worker: the page posts simplex-noise's URL (workers have no import map) and a job name, gets the pixels back.
-// The result is kept in Cache Storage, keyed by a hash of the code that makes it (the job, util.js's helpers, the noise URL): later boots skip the ~13 s
+// The result is kept in Cache Storage, keyed by a hash of the code that makes it (the job, util.js's helpers, the noise URL, snow.json): later boots skip the ~13 s
 const cached = async (job, url, make) => {
- const v = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode([JOBS[job], mul, sstep, normH, url].join(' ')))),
+ const v = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode([JOBS[job], mul, sstep, normH, url, JSON.stringify(SN)].join(' ')))),
   key = `${self.location.origin}/snowgen/${job}/${[...v.slice(0, 8)].map(x => x.toString(16).padStart(2, '0')).join('')}`,
   c = await caches.open('snowgen').catch(() => null),
   hit = await c?.match(key);

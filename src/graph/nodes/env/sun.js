@@ -6,6 +6,9 @@
 import { defineNode, num, color } from '../../core/define.js';
 import { T } from '../../core/types.js';
 import { D2R } from '../../../lib/util.js';
+import { WORLD_DEFAULTS } from '../../migrate.js';
+
+const D = WORLD_DEFAULTS.sun; /* the one copy of state.js DEF().sun in the graph */
 
 export default defineNode({
  id: 'env.sun',
@@ -15,10 +18,10 @@ export default defineNode({
  cost: 'fast',
  inputs: {
   sky: T.Env,
-  elev: num(18, { min: -4, max: 40, step: 0.1 }),
-  azim: num(210, { min: 0, max: 360, step: 1 }),
-  intensity: num(0.35, { min: 0, max: 2, step: 0.01 }),
-  color: color('#fff3e2')
+  elev: num(D.elev, { min: -4, max: 40, step: 0.1 }),
+  azim: num(D.azim, { min: 0, max: 360, step: 1 }),
+  intensity: num(D.intensity, { min: 0, max: 2, step: 0.01 }),
+  color: color(D.color)
  },
  outputs: {
   env: T.Env

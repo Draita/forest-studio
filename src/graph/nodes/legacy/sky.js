@@ -10,10 +10,11 @@ import { defineNode } from '../../core/define.js';
 import { T } from '../../core/types.js';
 import { paramsOf } from '../../lib/legacyParams.js';
 import { D2R } from '../../../lib/util.js';
+import { WORLD_DEFAULTS } from '../../migrate.js';
 
-/* copies of state.js DEF().sky / DEF().sun, only fill keys a settings object leaves out */
-const SKY_DEF = { top: '#dde4ea', bottom: '#f6f3ec', exponent: 1.5, intensity: 1 };
-const SUN_DEF = { elev: 18, azim: 210, intensity: 0.35, color: '#fff3e2' };
+/* state.js DEF().sky / DEF().sun (migrate.js WORLD_DEFAULTS), only fill keys a settings object leaves out */
+const SKY_DEF = WORLD_DEFAULTS.sky;
+const SUN_DEF = WORLD_DEFAULTS.sun;
 
 export default defineNode({
  id: 'legacy.sky',

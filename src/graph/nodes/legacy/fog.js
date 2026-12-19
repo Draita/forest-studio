@@ -10,8 +10,8 @@ import { T } from '../../core/types.js';
 import { paramsOf } from '../../lib/legacyParams.js';
 import { WORLD_DEFAULTS } from '../../migrate.js';
 
-/* copy of state.js DEF().fog, only fills keys a settings object leaves out */
-const FOG_DEF = { on: true, density: 0.013, color: '#e3e8ee', glow: 1.7, height: 70, aniso: 0.6, falloff: 0.7, pockets: 8 };
+/* state.js DEF().fog (migrate.js WORLD_DEFAULTS), only fills keys a settings object leaves out */
+const FOG_DEF = WORLD_DEFAULTS.fog;
 
 const pick = i => Object.fromEntries(Object.keys(FOG_DEF).map(k => [k, i[k]]));
 
@@ -22,7 +22,7 @@ export default defineNode({
  version: 1,
  cost: 'fast',
  inputs: {
-  ...paramsOf('fog', WORLD_DEFAULTS.fog)
+  ...paramsOf('fog', FOG_DEF)
  },
  outputs: {
   fog: T.Volume

@@ -27,13 +27,14 @@ import { H, Ht } from './terrainField.js';
 import { ampAt } from './graph/lib/windstate.js';
 import { dirty, V3, terrain, traced, active } from './main.js';
 import { MF } from './macro/field.js';
+import FOGP from './fog.json' with { type: 'json' };
 
 // ---------- fog / snowfall ----------
 // fog density by height: exp(-k (y - base)) from -4 m to the fog height, the same in the editor and the tracer (vendor/gpt patched to integrate it exactly). FT / FKN / fogW only set the
 // falloff (from the old hand-tuned profile) and the normalisation that keeps the density slider's total column of fog
 // render-group uniforms: written every render call. Default (object-group) uniforms only reach the GPU when the mesh/material changes, so the fog froze at its load-time value and a split view's top pass (FOGD 0) never differed
-const FT = [0, 0.06, 0.14, 0.3, 0.6, 0.7, 0.85, 1],
- FKN = [4.4, 3.4, 1.7, 0.85, 0.3, 0.27, 0.22, 0.2],
+const FT = FOGP.profile.t /* height share of the fog layer */,
+ FKN = FOGP.profile.k /* relative density there at Ground hugging 1 (fog.json) */,
  fogW = fo => FT.map((t, i) => (1 + (FKN[i] - 1) * fo) * (t <= 0.7 ? 1 : (s => s * s * (3 - 2 * s))((1 - t) / 0.3))),
  fogAvg = w => w.reduce((a, x, i) => (i ? a + ((FT[i] - FT[i - 1]) * (x + w[i - 1])) / 2 : 0), 0);
 const rUni = v => tUni(v).setGroup(renderGroup),
