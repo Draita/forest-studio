@@ -410,7 +410,7 @@ const darkGlass = (M, wall, floor, cell) => {
 };
 /* lit pane with an interior room: one quad, window-local packed uv for the 'wroom' interior-mapping material (roomNode.js: uv.x = 16 round(4w) + 1 + x, uv.y = 16 (mode + 8 round(4h)) + 1 + y;
    mode 0..6 = blind share in eighths, 7 = shop front). The window's room seed comes from the (quantised) vertex colour */
-function roomQuad(B, f, x0, y0, x1, y1, z, col, mode) {
+function roomQuad(B, f, x0, y0, x1, y1, z, col, mode, key = 'wroom') {
  const w = x1 - x0;
  const h = y1 - y0;
  const wq = Math.max(1, Math.round(w * 4));
@@ -419,7 +419,7 @@ function roomQuad(B, f, x0, y0, x1, y1, z, col, mode) {
  const by = 16 * (mode + 8 * hq) + 1;
  const ux = wq / 4;
  const uy = hq / 4;
- B.quad('wroom', toW(f, x0, y0, z), toW(f, x1, y0, z), toW(f, x1, y1, z), toW(f, x0, y1, z), f.n, col, { uv: [[bx, by], [bx + ux, by], [bx + ux, by + uy], [bx, by + uy]] });
+ B.quad(key, toW(f, x0, y0, z), toW(f, x1, y0, z), toW(f, x1, y1, z), toW(f, x0, y1, z), f.n, col, { uv: [[bx, by], [bx + ux, by], [bx + ux, by + uy], [bx, by + uy]] });
 }
 /* office zones: runs of 3-8 bays of one floor share one lit state and glow colour (a returned cell id per bay) */
 const zoneCells = (M, wall, k, n, salt = 0) => {
@@ -546,10 +546,11 @@ function shop_(B, m, f, pal) {
  const door = m.du - m.u;
  const dw = SP.door;
  units.forEach(([a, b], i) => {
-  const open = hh(sd, 921, i) < 0.82;
-  const cool = hh(sd, 922, i) < 0.3;
-  const c = pickW(cool ? ML.light.cool : ML.light.warm, hh(sd, 923, i));
-  const br = 0.75 + 0.25 * hh(sd, 924, i);
+  const open = hh(sd, 921, i) >= ML.shop.closed;
+  const ty = pickW(ML.shop.types.map((t, j) => [j, t.w]), hh(sd, 929, i));
+  const T = ML.shop.types[ty];
+  const c = pickW(T.colors, hh(sd, 923, i));
+  const br = (0.75 + 0.25 * hh(sd, 924, i)) * T.bright;
   const panes = Math.max(1, Math.round((b - a) / 2.2));
   const pw = (b - a) / panes;
   for (let p = 0; p < panes; p++) {
@@ -557,10 +558,9 @@ function shop_(B, m, f, pal) {
    const pb = pa + pw;
    if (open) {
     const bb = br * (0.9 + 0.2 * hh(sd, 925, i * 9 + p));
-    roomQuad(B, rf, pa, y0, pb, y1, 0.02, encLit(c, bb), 7);
+    roomQuad(B, rf, pa, y0, pb, y1, 0.02, encLit(c, bb), ty, 'wshop');
    } else {
-    qd(B, 'wglass', rf, pa, y0, pb, y1, 0.02, [0.3, 0.32, 0.34]);
-    qd(B, 'wglass', rf, pa, y0, pb, y0 + m.gh * 0.85, 0.025, [0.42, 0.43, 0.43]);
+    roomQuad(B, rf, pa, y0, pb, y1, 0.02, encLit(c, br * 0.9), ty + 4, 'wshop');
    }
   }
   for (let p = 0; p <= panes; p++) qd(B, 'metal', rf, a + p * pw - SP.post / 2, y0, a + p * pw + SP.post / 2, y1, 0.05, M.frame);
