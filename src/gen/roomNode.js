@@ -155,14 +155,16 @@ export const shopEmissive = R => {
  const isFloor = isFlat.sub(isCeil);
  /* shelving: rows 0.42 m apart, a plank band, goods boxes per 0.22 m cell (density per type, hashed colour and height), only up to 2.1 m and clear of the wall corners */
  const shelves = (a, v, span) => {
-  const row = floor(v.div(0.42));
-  const cell = vec2(floor(a.div(0.22)), row);
-  const plank = step(fract(v.div(0.42)), 0.1);
-  const goods = step(Hc(cell, 1), byType('shelf')).mul(float(1).sub(plank)).mul(step(fract(v.div(0.42)), float(0.35).add(Hc(cell, 2).mul(0.6))));
+  const rh = R.rowH ?? 0.42;
+  const gcell = R.goodsCell ?? 0.22;
+  const row = floor(v.div(rh));
+  const cell = vec2(floor(a.div(gcell)), row);
+  const plank = step(fract(v.div(rh)), 0.1);
+  const goods = step(Hc(cell, 1), byType('shelf')).mul(float(1).sub(plank)).mul(step(fract(v.div(rh)), float(0.35).add(Hc(cell, 2).mul(0.6))));
   const rc = vec3(Hc(cell, 3), Hc(cell, 4), Hc(cell, 5));
   const mn = min(min(rc.x, rc.y), rc.z);
   const mx = max(max(rc.x, rc.y), rc.z);
-  const gc = rc.sub(mn).div(mx.sub(mn).add(0.05)).mul(float(R.goodsSat)).add(float(1).sub(R.goodsSat).mul(0.6)).mul(Hc(cell, 9).mul(0.4).add(0.6));
+  const gc = rc.sub(mn).div(mx.sub(mn).add(0.05)).mul(float(R.goodsSat)).add(float(1).sub(R.goodsSat).mul(R.goodsLum ?? 0.6)).mul(Hc(cell, 9).mul(0.4).add(0.6));
   const zone = step(0.0, v).mul(step(v, 2.1)).mul(step(0.12, a)).mul(step(a, span.sub(0.12)));
   return { mask: zone, plank: plank.mul(zone), goods: goods.mul(zone), gc };
  };

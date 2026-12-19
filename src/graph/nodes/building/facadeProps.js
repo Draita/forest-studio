@@ -29,8 +29,10 @@ export const ATLAS = 1024;
 /* atlas layout (canvas px, y down): house numbers 1..32 in 128 x 96 cells (y 0..384), fascia boards 512 x 80 (y 384..704), bracket boards 256 x 144 (y 704..992), white strip (y 992..1024) */
 const uvR = (x, y, w, h) => [x / ATLAS, 1 - (y + h) / ATLAS, (x + w) / ATLAS, 1 - y / ATLAS];
 const WHITE = uvR(480, 1004, 64, 8);
-const NUM = k => uvR((k % 8) * 128, Math.floor(k / 8) * 96, 128, 96);
-const FASCIA = k => uvR((k % 2) * 512, 384 + Math.floor(k / 2) * 80, 512, 80);
+/* seen from outside a wall (outward normal n = (dz, 0, -dx)) the reader's right is -d, so text laid along +d came out mirrored: the u range of wall-facing text quads runs reversed */
+const flipU = r => [r[2], r[1], r[0], r[3]];
+const NUM = k => flipU(uvR((k % 8) * 128, Math.floor(k / 8) * 96, 128, 96));
+const FASCIA = k => flipU(uvR((k % 2) * 512, 384 + Math.floor(k / 2) * 80, 512, 80));
 const BLADE = k => uvR((k % 4) * 256, 704 + Math.floor(k / 4) * 144, 256, 144);
 
 /* the atlas, drawn into any 2D canvas context of ATLAS x ATLAS (the sink owns the canvas and texture) */

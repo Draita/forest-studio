@@ -172,4 +172,37 @@ for (const seed of [5, 42]) {
  const pk = readFileSync(join(rootDir, 'src/gen/propmats.js'), 'utf8');
  ok(/k === 'wshopold' \? OLDSHOP/.test(pk) && /customProgramCacheKey/.test(pk), 'wshopold has its own customProgramCacheKey hashed from oldShop.json');
 }
+
+/* signs: text quads (house number, fascia, bracket board) read left to right as seen from outside: u grows along the viewer's right = cross(-n, up) */
+{
+ let quadsN = 0;
+ let wrong = 0;
+ const kinds = { num: 0, fascia: 0, blade: 0 };
+ for (const s of allSpecs) {
+  const a = FP.facadeProps(s, 0.6, 0).a;
+  /* faces are 3 (spike) or 4 (quad) consecutive vertices: walk the index list, a quad is two triangles over one set of 4 */
+  const quadsAt = [];
+  for (let k = 0; k < a.I.length; ) {
+   const set = new Set(a.I.slice(k, k + 6));
+   if (a.I.length - k >= 6 && set.size === 4 && Math.max(...set) - Math.min(...set) === 3) (quadsAt.push(Math.min(...set)), (k += 6));
+   else k += 3;
+  }
+  for (const q of quadsAt) {
+   const du = a.U[2 * (q + 1)] - a.U[2 * q];
+   const dv = a.U[2 * (q + 3) + 1] - a.U[2 * q + 1];
+   const w = Math.abs(du);
+   if (w < 0.1 || Math.abs(dv) < 0.05) continue;
+   /* the quad's bottom edge in world space and its (outward) normal */
+   const e = [0, 1, 2].map(k => a.P[3 * (q + 1) + k] - a.P[3 * q + k]);
+   const n = [a.N[3 * q], a.N[3 * q + 1], a.N[3 * q + 2]];
+   const right = [n[2], 0, -n[0]].map(x => -x).map((x, i) => (i === 0 ? n[2] : i === 2 ? -n[0] : 0));
+   /* right = cross(-n, up) = (n.z, 0, -n.x) for up = y */
+   const along = e[0] * right[0] + e[2] * right[2];
+   quadsN++;
+   kinds[w > 0.4 ? 'fascia' : w > 0.2 ? 'blade' : 'num']++;
+   if (along * du < 0) (wrong++, (kinds.bad = kinds.bad || {}), (kinds.bad[w > 0.4 ? 'fascia' : w > 0.2 ? 'blade' : 'num'] = (kinds.bad[w > 0.4 ? 'fascia' : w > 0.2 ? 'blade' : 'num'] || 0) + 1));
+  }
+ }
+ ok(quadsN > 50 && wrong === 0, `sign / number text uv runs left to right seen from outside (${quadsN} quads ${JSON.stringify(kinds)}, ${wrong} mirrored)`);
+}
 process.exit(bad ? 1 : 0);
