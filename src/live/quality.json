@@ -1,0 +1,14 @@
+{
+ "quick": {
+  "presets": { "draft": { "s": 0.5, "warm": 10, "n": 8 }, "good": { "s": 1, "warm": 20, "n": 32 }, "final": { "s": 2, "warm": 20, "n": 64 } },
+  "slow": { "gi": false, "froxel": false, "ssgi": false, "vol": true },
+  "slowMs": 250,
+  "finalGateMs": 60000,
+  "finalMax": [2560, 1440]
+ },
+ "lqb": 0.25,
+ "lqd": { "near": 15, "far": 60, "c": 0.25 },
+ "lqta": { "sub": true, "maxV": 128 },
+ "lqt": { "fbr": 0.01, "volAdd": 0.2, "giMax": 4, "giK": 1, "bloomT": 3, "bloomK": 0.04, "bloomKnee": 1.5, "glowK": 0.1, "glowR": 0.5, "starK": 0.05, "starL": 0.07, "sharp": 0.1, "fogAmb": 1, "ssrK": 1, "fxK": 1 },
+ "fxt": { "k": 1, "kc": 1, "d": 1, "a": 0.75, "s": 1, "sky": 1, "L": 1, "air": 3, "ac": 0.75, "tf": 1 }
+}

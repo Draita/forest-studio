@@ -14,6 +14,7 @@ import { camFx } from './camfx.js';
 import { multiBounceAO, SpecularAO_Lagarde } from './filament.js';
 import { FB0, FTOP, FKK, FOGD, FOGC, FOGH, FOGK, FOGCAP, FARK, BGF, BGD, BGS } from '../fog.js';
 import { S } from '../state.js';
+import LQ from './quality.json' with { type: 'json' }; /* Live tuning start values (lqb, lqd, lqta, lqt) */
 
 /* tuning handles (console: (await import('/src/live/pipe.js')).LQT.giMax.value = ...). volAdd only acts in the volFog fallback (q.froxel false). Lamp glare (art 'Lamp glare' > 0): glowK / glowR = extra bloom strength / radius per unit glare, starK / starL = star ray strength / length (frame heights) */
 export const LQE = { env: 0 }; /* env light scale while the probe GI runs: 0, the probes carry the sky light (sky radiance on misses); the specular sky reflection comes back in the SSR blend, weighted by the probe sky visibility */
@@ -21,11 +22,11 @@ export const LQE = { env: 0 }; /* env light scale while the probe GI runs: 0, th
 /* white per-pixel hash + golden-ratio step per frame: interleaved-gradient noise here left its diagonal grid on far twig cards as a halftone hatch that the frame average never removed */
 const LQN = fract(hash(screenCoordinate.x.add(screenCoordinate.y.mul(4099))).add(float(frameId.mod(4096)).mul(0.6180339887)));
 /* the tracer reads the needle alpha unfiltered (nearly 0 or 1), the raster reads a mip chain whose edge pixels are fractions: a threshold spread over 0..1 turns those fractions into a thin see-through crown. The threshold dithers around the 0.5 cut by +-band/2 instead (band 1 = the full 0..1 spread) */
-export const LQB = uniform(0.25);
-export const LQD = { near: uniform(15), far: uniform(60), c: uniform(0.25) }; /* c: the far threshold's centre. Mips average the needles' soft alpha down below the tracer's full-res coverage, so 0.25 matched Render's crown coverage on sunny Hill Line (0.5 gave half) */ /* card distance (m) over which the threshold spread widens from LQB to the full 0-1 */
+export const LQB = uniform(LQ.lqb);
+export const LQD = { near: uniform(LQ.lqd.near), far: uniform(LQ.lqd.far), c: uniform(LQ.lqd.c) }; /* c: the far threshold's centre. Mips average the needles' soft alpha down below the tracer's full-res coverage, so 0.25 matched Render's crown coverage on sunny Hill Line (0.5 gave half) */ /* card distance (m) over which the threshold spread widens from LQB to the full 0-1 */
 const lqS = smoothstep(LQD.near, LQD.far, positionView.z.negate());
 export const LQA = mix(float(0.5), LQD.c, lqS).add(LQN.sub(0.5).mul(mix(LQB, 1, lqS))); /* far off, mip-averaged needle alpha (~.1-.3) failed every threshold near .5 and far spruce read as bare stems: a 0-1 spread keeps each pixel with odds = coverage, as the tracer's stochastic alpha does (near cards keep the tight spread) */ /* interleaved gradient noise (Jimenez 2014) + golden-ratio step per frame: each pixel's threshold sequence is equidistributed, so TRAA's history converges in a few frames (white per-frame noise never did: the needles crawled on a still camera) */
-export const LQTA = { sub: true, maxV: 128 }; /* TRAA build settings (read when a pipeline is built): sub, three's subpixel correction (raises the current-frame weight by up to .25 under sub-pixel motion); maxV, pixels of motion at which history is dropped */
+export const LQTA = { ...LQ.lqta }; /* TRAA build settings (read when a pipeline is built): sub, three's subpixel correction (raises the current-frame weight by up to .25 under sub-pixel motion); maxV, pixels of motion at which history is dropped */
 /* per-material scale of the MRT reflection weight (normal.a): planar.js sets 0 on the materials that read a mirror, so SSR does not reflect them twice. A prototype default, so every material reads 1 (a material mrtNode replaced the whole output in a pass without MRT, as the reflector's own draw) */
 THREE.Material.prototype.lqSSR = 1;
 /* the froxel ambient takes FXT.a of the sky's share of FOGC's light level (sky .8 + sun .57): FC, the colour far surfaces and the grid's tail fade to, takes the same, else snow past the grid stood out as a bright strip on the horizon */
@@ -33,7 +34,7 @@ export const fcA = () => (S.sky.intensity * 0.8 * fxA() + S.sun.intensity * 0.57
 /* Live fog colour (FOGC dimmed by the diffuse light that gets down through the fog layer to height y) and extinction (FOGD scaled to the tracer's slab): pipe.js FC / FDl, planar.js */
 export const fcK = y => ambT(y, FXT.kc) * FXT.L * fcA();
 export const fdK = () => FOGD.value * fogDk();
-export const LQT = { fbr: uniform(0.01), volAdd: uniform(0.2), giMax: uniform(4), giK: uniform(1), bloomT: uniform(3), bloomK: uniform(0.04), bloomKnee: uniform(1.5), glowK: uniform(0.1), glowR: uniform(0.5), starK: uniform(0.05), starL: uniform(0.07), sharp: uniform(0.1), fogAmb: uniform(1), ssrK: uniform(1), fxK: uniform(1) };
+export const LQT = Object.fromEntries(Object.entries(LQ.lqt).map(([k, v]) => [k, uniform(v)]));
 
 /* lamp star: diffraction spikes of a 6-blade aperture (3 lines = 6 rays, turned 15 deg), one pass at quarter resolution, read from the bloom's own blur mips (no extra bright pass).
    Source = mip 1 (quarter res, lightly blurred) minus 1.5 x mip 3 (its wide blur): a lamp bulb stands far above its own surroundings, a lit wall or a bright snowfield does not, so only small bright sources get rays.

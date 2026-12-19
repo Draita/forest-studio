@@ -2,12 +2,13 @@
 // in a float target and go through the output transform once. The pipeline runs without TRAA (q.traa false), which would overwrite the jitter.
 import * as THREE from 'three/webgpu';
 import { texture, uniform } from 'three/tsl';
+import LQ from './quality.json' with { type: 'json' }; /* quality tiers: quick presets, the slow-PC drop set and its gates, Live tuning */
 
 /* on: the pipeline variant and the PRT hook in main.js's pass() are active; rec: frames are being added; q: pipe overrides (slow-PC fallback); n: frames added */
 export const QK = { on: false, rec: false, q: {}, k: '', n: 0 };
 /* s: size vs the canvas now; Final is capped at 2560x1440 by the screen-probe grid (screenprobes.js CH = 180) */
-const PRESETS = { draft: { s: 0.5, warm: 10, n: 8 }, good: { s: 1, warm: 20, n: 32 }, final: { s: 2, warm: 20, n: 64 } };
-const SLOW = { gi: false, froxel: false, ssgi: false, vol: true }; /* what the still drops when one Live frame takes over 250 ms: GI, froxel (volFog stands in), SSGI */
+const PRESETS = LQ.quick.presets;
+const SLOW = LQ.quick.slow; /* what the still drops when one Live frame takes over 250 ms (slowMs): GI, froxel (volFog stands in), SSGI */
 const halton = (i, b) => {
  let f = 1;
  let r = 0;
@@ -17,7 +18,8 @@ const halton = (i, b) => {
  }
  return r;
 };
-let goodMs = 0; /* last Good run: Final is only offered after a Good that finished in under 60 s */
+let goodMs = 0; /* last Good run: Final is only offered after a Good that finished in under 60 s (finalGateMs) */
+const [FW, FH] = LQ.quick.finalMax;
 
 export function quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass, layout, compose, hud, wake, pre, ready, fog }) {
  const acc = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
@@ -40,7 +42,7 @@ export function quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass, layo
   const P = PRESETS[preset];
   if (!P) throw new Error('quick: preset is draft, good or final');
   if (QK.on) throw new Error('quick: already running');
-  if (preset === 'final' && goodMs > 60000) throw new Error('quick: Good took over 60 s here, Final is not offered');
+  if (preset === 'final' && goodMs > LQ.quick.finalGateMs) throw new Error('quick: Good took over 60 s here, Final is not offered');
   const dev = renderer.backend.device;
   let moved = false; /* pre(): the shot camera's macro chunks and forest still changed */
   let stream = true; /* false after the settle loop: chunks and forest stay frozen through warm-up and accumulation */
@@ -80,7 +82,7 @@ export function quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass, layo
    const rest = renderer.getDrawingBufferSize(new THREE.Vector2());
    const cw = rest.x;
    const ch = rest.y;
-   const s = w ? w / cw : h ? h / ch : preset === 'final' ? Math.min(P.s, 2560 / cw, 1440 / ch) : P.s;
+   const s = w ? w / cw : h ? h / ch : preset === 'final' ? Math.min(P.s, FW / cw, FH / ch) : P.s;
    S.render.res = res0 * s;
    layout();
    await frame(); /* builds the pipeline variant */
@@ -94,7 +96,7 @@ export function quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass, layo
    const t1 = performance.now();
    for (let i = 0; i < 3; i++) await frame();
    const ms = (performance.now() - t1) / 3;
-   if (ms > 250) {
+   if (ms > LQ.quick.slowMs) {
     QK.q = SLOW;
     QK.k = 'slow';
     fog?.(); /* the editor haze (scene fog) stands in for the froxel fog */
