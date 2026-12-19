@@ -1,0 +1,17 @@
+{
+ "about": "Random forest options (gen/forest.js FOREST_OPT, the forest.generate defaults) and the stand rules shared with the forest.* fine nodes (their slider defaults).",
+ "opt": { "area": 300, "trees": 1500, "shape": "rolling", "water": "none", "mix": "mixed", "snow": 0.5, "clearings": 0.4, "riverW": 0, "frozen": "auto", "weather": "auto", "sun": "auto", "weights": null },
+ "areas": [150, 300, 600, 900],
+ "trees": [50, 6000],
+ "riverW": [4, 14],
+ "weather": {
+  "about": "fog density range and sun intensity factor per weather",
+  "clear": { "fog": [0.004, 0.007], "sun": 1.7 },
+  "mist": { "fog": [0.009, 0.013], "sun": 1 },
+  "fog": { "fog": [0.022, 0.03], "sun": 0.6 },
+  "snowfall": { "fog": [0.014, 0.02], "sun": 0.5 }
+ },
+ "stand": { "about": "density = (base + (1 - base) core) clamp(1 - clumpAmount + clumpAmount fbm(x / clumpScale ..), .1, 1) (1 - clearCut clearing) (1 - smoothstep(slopeFrom, slopeTo, slope)); 0 within stripMin..stripMax m of the water", "base": 0.25, "clumpScale": 26, "clumpAmount": 0.45, "clearCut": 0.94, "slopeFrom": 0.4, "slopeTo": 0.75, "stripMin": 4, "stripMax": 10 },
+ "clearings": { "about": "clearing = smoothstep(lo - widen amount, hi - widen amount, fbm(x / scale + 11, z / scale - 3, seed))", "amount": 0.4, "scale": 85, "seed": 21, "lo": 0.8, "hi": 1.1, "widen": 0.85 },
+ "edge": { "about": "edge fade width = clamp(share x half size, min, max) m", "share": 0.3, "min": 25, "max": 70 }
+}

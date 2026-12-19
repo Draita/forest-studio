@@ -1,0 +1,24 @@
+{
+ "about": "Forest mix presets (gen/forest.js and forest.speciesMix). Species weight = c + e * elevation + ie * (1 - elevation) + steep * min(1, slope * steepK) + nf * north-facing (missing terms are 0). custom: the user's weights in percent. dark: the mood is the dark one (custom: when a weight reaches darkAt).",
+ "steepK": 2.5,
+ "mixes": {
+  "spruce": { "dark": true, "w": { "spruce": { "c": 1 }, "beech": { "c": 0.04 }, "hornbeam": { "c": 0.02 }, "birch": { "c": 0.12 }, "alder": { "c": 0 } } },
+  "mixed": { "dark": true, "w": { "spruce": { "c": 0.35, "e": 0.6, "steep": 0.5, "nf": 0.3 }, "beech": { "c": 0.1, "ie": 0.65 }, "hornbeam": { "ie": 0.25 }, "birch": { "c": 0.15 }, "alder": { "c": 0 } } },
+  "broadleaf": { "dark": false, "w": { "spruce": { "c": 0.06, "e": 0.15 }, "beech": { "c": 0.25, "ie": 0.8 }, "hornbeam": { "c": 0.45 }, "birch": { "c": 0.1 }, "alder": { "c": 0 } } },
+  "birch": { "dark": false, "w": { "spruce": { "c": 0.15, "e": 0.15 }, "beech": { "c": 0.05 }, "hornbeam": { "c": 0.02 }, "birch": { "c": 1 }, "alder": { "c": 0.05 } } },
+  "custom": { "dark": false, "darkAt": { "spruce": 40 } }
+ },
+ "moods": { "dark": "foggy grove", "light": "birch edge in thin mist" },
+ "site": {
+  "about": "weight changes by site: w += clearing.add * clearing + edge.add * (1 - core), w *= 1 - clearing.cut * clearing; by the water (k = 1 - smoothstep(from, to, shore distance)): w += add * k, w *= 1 - cut * k",
+  "clearing": { "add": { "birch": 0.9 }, "cut": { "spruce": 0.5 } },
+  "edge": { "add": { "birch": 0.7 } },
+  "shore": { "from": 8, "to": 30, "add": { "alder": 1.4, "birch": 0.9 }, "cut": { "spruce": 0.8, "beech": 0.6 } }
+ },
+ "age": {
+  "about": "maturity m = clamp(base + core * coreW * (coreFloor + noise * (0.5 + 0.5 fbm(x / noiseAt[0] + noiseAt[1], z / noiseAt[0] + noiseAt[2], noiseAt[3]))) - clear * clearing + spread * gauss, min, max); veteran when m > vetFrom with chance vetChance; height = h * (young + grow * min(1, m)) * exp(heightSpread * gauss) * (veteran ? vetBoost : 1); size factor = clamp(height / real, kMin, kMax)",
+  "base": 0.18, "coreW": 0.85, "coreFloor": 0.7, "noise": 0.3, "noiseAt": [40, 5, 8, 44], "clear": 0.55, "spread": 0.1, "min": 0.05, "max": 1.05,
+  "vetFrom": 0.8, "vetChance": 0.07, "vetBoost": 1.22,
+  "young": 0.16, "grow": 0.84, "heightSpread": 0.17, "kMin": 0.1, "kMax": 1.6
+ }
+}
