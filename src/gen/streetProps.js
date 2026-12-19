@@ -599,7 +599,7 @@ function firTub(seed) {
   const a = i * 2.4 + r();
   const y = 0.48 + t * 0.85;
   const rr = 0.32 * (1 - t) + 0.04;
-  put(G, 'bulb', new THREE.OctahedronGeometry(0.022), { p: [Math.cos(a) * rr, y, Math.sin(a) * rr], c: [1, 0.9, 0.7] });
+  put(G, 'fairy', new THREE.OctahedronGeometry(0.022), { p: [Math.cos(a) * rr, y, Math.sin(a) * rr], c: [1, 0.9, 0.7] });
  }
  return fin(G);
 }
@@ -621,9 +621,9 @@ function xmasTree() {
   const a = t * 6.2832 * 9;
   const y = 1.1 + t * 7.6;
   const rr = (2.75 * (1 - (y - 0.8) / 7.2) + 0.2) * 0.86;
-  put(G, 'bulb', new THREE.OctahedronGeometry(0.045), { p: [Math.cos(a) * rr, y, Math.sin(a) * rr], c: i % 3 ? [1, 0.9, 0.7] : [1, 0.75, 0.5] });
+  put(G, 'fairy', new THREE.OctahedronGeometry(0.045), { p: [Math.cos(a) * rr, y, Math.sin(a) * rr], c: i % 3 ? [1, 0.9, 0.7] : [1, 0.75, 0.5] });
  }
- put(G, 'bulb', new THREE.OctahedronGeometry(0.28), { p: [0, 9.35, 0], s: [1, 1.2, 0.35], c: [1, 0.95, 0.8] });
+ put(G, 'fairy', new THREE.OctahedronGeometry(0.28), { p: [0, 9.35, 0], s: [1, 1.2, 0.35], c: [1, 0.95, 0.8] });
  for (let i = 0; i < 12; i++) {
   const a = (i / 12) * 6.2832;
   put(G, 'plank', box(1.6, 0.5, 0.05), { p: [Math.cos(a) * 3, 0, Math.sin(a) * 3], ry: -a + Math.PI / 2, c: [0.55, 0.42, 0.3] });
@@ -653,7 +653,7 @@ function garland(span, k) {
  put(G, 'plain', tube(pts.map(([x, y]) => [x, y, 0.04]), 0.07, Math.min(14, Math.ceil(span * 2)), 5), { c: FIR });
  for (let i = 1; i < 10; i++) {
   const t = i / 10;
-  put(G, 'bulb', new THREE.OctahedronGeometry(0.025), { p: [(t - 0.5) * span, -0.72 * t * (1 - t) - 0.05, 0.1], c: [1, 0.9, 0.7] });
+  put(G, 'fairy', new THREE.OctahedronGeometry(0.025), { p: [(t - 0.5) * span, -0.72 * t * (1 - t) - 0.05, 0.1], c: [1, 0.9, 0.7] });
  }
  const bow = k % 2 ? [0.62, 0.08, 0.07] : [0.75, 0.6, 0.2];
  for (const sd of [-1, 1]) put(G, 'plain', new THREE.OctahedronGeometry(0.07), { p: [sd * span * 0.5, 0, 0.08], s: [1.3, 0.8, 0.4], c: bow });
@@ -742,7 +742,7 @@ const sagWire = (span, h, sag, z = 0) =>
   const t = i / 8;
   return [(t - 0.5) * span, h - sag * 4 * t * (1 - t), z];
  });
-/* Christmas string: a thin dark flex with small warm bulbs every ~0.42 m (the 'bulb' key: emissive when lit, no light per bulb), hooks at both ends; post = a cast-iron post at the -x end (market swags). k = SPAN_H index + 1 */
+/* Christmas string: a thin dark flex with small warm bulbs every ~0.42 m (the 'fairy' key: emissive when lit, no light per bulb), hooks at both ends; post = a cast-iron post at the -x end (market swags). k = SPAN_H index + 1 */
 function stringLights(span, k, post) {
  const G = newG(span / 2);
  const h = SPAN_H[k - 1];
@@ -751,7 +751,7 @@ function stringLights(span, k, post) {
  const nb = Math.max(3, Math.round(span / 0.42));
  for (let i = 1; i < nb; i++) {
   const t = i / nb;
-  put(G, 'bulb', new THREE.OctahedronGeometry(0.028), { p: [(t - 0.5) * span, h - sag * 4 * t * (1 - t) - 0.04, 0], s: [1, 1.4, 1], c: [1, 0.93, 0.78] });
+  put(G, 'fairy', new THREE.OctahedronGeometry(0.028), { p: [(t - 0.5) * span, h - sag * 4 * t * (1 - t) - 0.04, 0], s: [1, 1.4, 1], c: [1, 0.93, 0.78] });
  }
  for (const sd of [-1, 1]) put(G, 'paint', box(0.05, 0.05, 0.05), { p: [sd * span * 0.5, h - 0.03, 0], c: DARK });
  if (post) put(G, 'paint', cyl(0.06, 0.045, h + 0.08, 6), { p: [-span * 0.5, 0, 0], c: CAST });
