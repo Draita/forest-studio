@@ -205,6 +205,22 @@ export function buildStreets(P, deps) {
   }
  };
  const snowJobs = [];
+ /* light pools baked into the road / sidewalk snow colour (Live has no per-lamp lights for them): filled from the furniture list just before the snow jobs run */
+ const pools = [];
+ const poolAt = (x, z) => {
+  let r = 1;
+  let g = 1;
+  let b = 1;
+  for (const q of pools) {
+   const dd = ((x - q.x) ** 2 + (z - q.z) ** 2) / (q.r * q.r);
+   if (dd >= 1) continue;
+   const f = q.k * (1 - dd) ** 2;
+   r *= 1 + f * (q.t[0] - 1);
+   g *= 1 + f * (q.t[1] - 1);
+   b *= 1 + f * (q.t[2] - 1);
+  }
+  return [r, g, b];
+ };
  const drifts = [];
  const walks = [];
  const stats = { streets: specs.length, junctions: J.length, tris: 0 };
@@ -284,6 +300,7 @@ export function buildStreets(P, deps) {
      let col = tc;
      let dy = 0;
      let wet = 0;
+     let bare = 0;
      if (sp.era === 'old') {
       /* snow heaped against the walls and kerbs, falling off softly toward the middle */
       const heap = sstep(hw - (plaza ? 2.6 : 1.3), hw - 0.05, a);
@@ -317,11 +334,23 @@ export function buildStreets(P, deps) {
       }
       void base;
      } else {
-      /* ploughed: carriageway nearly clear, a slushy windrow at the gutter */
-      const wheel = Math.exp(-(((a - 1) / 0.5) ** 2));
-      d *= 0.12 * (1 - 0.9 * wheel) + 0.7 * sstep(hw - 1.2, hw - 0.3, a);
-      col = mixc(tc, [0.58, 0.58, 0.6], 0.5 + 0.3 * wheel);
-      wet = wheel * 0.85 * sstep(-0.4, 0.3, n3(p.s * 0.1, 45, sp.seed));
+      /* ploughed and salted: dark wet asphalt in the wheel tracks of both lanes, a thin grey salt film between them with bare patches, lane lines dried clear, a brown-grey windrow at the gutter (numbers: streetKit.json road) */
+      const K = KIT.road;
+      const lane = hw / 2;
+      let wheel = 0;
+      for (const t of [lane - K.wheelOff, lane + K.wheelOff]) wheel = Math.max(wheel, Math.exp(-(((a - t) / K.wheelW) ** 2)));
+      wheel *= traffic;
+      const wind = sstep(hw - 1.2, hw - 0.3, a);
+      const blotch = sstep(0.1, 0.55, n3(x * 0.35, z * 0.35, 47));
+      const lineBand = Math.exp(-((o / 0.25) ** 2)) * K.centreSalt + (sp.cls === 'main' ? Math.exp(-(((a - (hw - 0.55)) / 0.2) ** 2)) * K.edgeLine : 0);
+      bare = Math.min(1, wheel * K.bareTrack + blotch * K.bareBlotch * (1 - wheel * 0.5) + lineBand) * (1 - wind);
+      const film = K.film * (0.4 + 0.6 * snow) * (0.5 + 0.5 * (n3(x * 0.9, z * 0.9, 49) * 0.5 + 0.5));
+      d = film * (1 - bare) + d * 0.7 * wind;
+      const saltN = sstep(-0.2, 0.6, n3(x * 0.5, z * 0.5, 61));
+      col = mixc(mixc(K.slush, K.salt, saltN * 0.7), K.slush.map(c => c * 0.8), wheel);
+      col = mixc(col, K.windrow.map(c => c * (0.85 + 0.3 * n3(x * 1.7, z * 1.7, 63))), wind * (0.55 + 0.35 * (n3(p.s * 0.1, 65, sp.seed) * 0.5 + 0.5)));
+      col = mixc(col, K.salt, K.saltEdge * sstep(0.2, 0.7, n3(x * 0.8, z * 0.8, 67)) * (1 - wheel) * (1 - wind));
+      wet = (1 - wind) * (0.55 + 0.35 * wheel);
      }
      /* micro relief (2-4 cm lumps), boot prints along the trodden band, and dirty slush against the frontage */
      const edge = sstep(hw - 1.4, hw - 0.1, a);
@@ -343,15 +372,53 @@ export function buildStreets(P, deps) {
      /* wet: slush patches count half; deep snow and the wall heaps stay matte. Wet slush is darker (water fills the grain) */
      wet = Math.max(wet, 0.5 * sl) * (1 - edge * 0.8) * sstep(0.1, 0.03, d + Math.min(0, dy));
      col = col.map(c => c * (1 - 0.45 * wet));
+     if (sp.era !== 'old') {
+      const lp = poolAt(x, z);
+      col = col.map((c, i) => c * lp[i]);
+     }
      const sy = gy(x, z, dyAt(sp, o));
-     /* the groove may dip below the snow base, never below the stones */
-     const y = sy - 0.035 + (Math.max(d + dy, 0.0) + 0.035) * sstep(0, 0.03, d + 0.02);
+     /* the groove may dip below the snow base, never below the stones; bare asphalt sinks the cover well under it (no z-fight) */
+     const y = sy - 0.035 + (Math.max(d + dy, 0.0) + 0.035) * sstep(0, 0.03, d + 0.02) - 0.03 * bare;
      const [u, v] = WORLD(x, z);
      row.push(sn.v(x, y, z, u, v, col, wet));
     }
     return row;
    });
    sn.grid(rows);
+   /* modern sidewalks: shovelled middle (stones show), a slush ridge at the kerb, a snow heap against the frontage */
+   if (sp.era !== 'old' && sp.kerb && sp.sidewalk) {
+    const K = KIT.road.walk;
+    const WS = frame(resample(sp.pts, 0.6));
+    const sw = sp.sidewalk;
+    const nw = Math.ceil(sw / 0.25);
+    const kh = kerbH(sp);
+    for (const side of [1, -1]) {
+     const wrows = WS.map(p => {
+      const row = [];
+      const wob = 1 + 0.06 * n3(p.s * 0.5, side, 7);
+      for (let k = 0; k <= nw; k++) {
+       const u = k / nw;
+       const o = hw + 0.18 + u * sw;
+       const x = p.x - p.tz * o * side;
+       const z = p.z + p.tx * o * side;
+       const n01 = n3(x * 0.4, z * 0.4, 69) * 0.5 + 0.5;
+       const kr = Math.exp(-(((u * sw) / 0.4) ** 2)) * (0.5 + 0.5 * n3(p.s * 0.15, side + 71, sp.seed));
+       const wl = Math.exp(-((((1 - u) * sw) / K.heapWall) ** 2)) * (0.5 + 0.5 * n3(p.s * 0.1, side + 73, sp.seed));
+       const mid = 0.014 * sstep(0.45, 0.8, n01) * snow * (1 - K.bare * 0.3);
+       const d = snow * (K.heapH * kr * K.heapKerb / 0.35 + K.heapH * 1.5 * wl) + mid;
+       let c = mixc(tCol(x, z, Ht(x, z)), K.slush, Math.min(1, kr * 1.4));
+       c = mixc(c, KIT.road.windrow, 0.25 * wl);
+       const lp = poolAt(x, z);
+       c = c.map((v, i) => v * lp[i]);
+       const sy = Ht(x, z) + Y0 + dyAt(sp, hw) * (1 - flat(x, z)) + kh * wob;
+       const y = sy - 0.04 + (d + 0.04) * sstep(0, 0.012, d + 0.006);
+       row.push(sn.v(x, y, z, ...WORLD(x, z), c, Math.min(1, kr * 0.6 + (d < 0.02 ? 0.35 : 0))));
+      }
+      return row;
+     });
+     sn.grid(wrows, WS.map(p => blocked[Math.min(S.length - 1, Math.round(p.s / 1.5))]));
+    }
+   }
   });
   /* banks along the carriageway edges; modern: ploughed grey and higher */
   if (snow > 0.15 && sp.cls !== 'plaza') {
@@ -366,12 +433,16 @@ export function buildStreets(P, deps) {
       const Pa = g.attributes.position;
       const U = new Float32Array(Pa.count * 2);
       const C = new Float32Array(Pa.count * 3);
+      const KB = KIT.road.bank;
       for (let i = 0; i < Pa.count; i++) {
        const x = Pa.getX(i);
        const z = Pa.getZ(i);
-       Pa.setY(i, Pa.getY(i) + Ht(x, z) + Y0 + 0.03);
+       const hy = Pa.getY(i);
+       Pa.setY(i, hy + Ht(x, z) + Y0 + 0.03);
        U.set(WORLD(x, z), i * 2);
-       C.set(sp.era === 'old' ? SNOW : mixc(SNOW, [0.5, 0.51, 0.53], 0.55), i * 3);
+       /* modern: a compacted dirty-grey ridge, darkest at the foot and in streaks, cleaner only on the crest */
+       const bc = mixc(KB.dirty.map(q => q * (1 - KB.noise + KB.noise * 2 * (n3(x * 1.3, z * 1.3, 75) * 0.5 + 0.5))), KB.clean, sstep(0.05, KB.rise, hy) * 0.6);
+       C.set(sp.era === 'old' ? SNOW : bc, i * 3);
       }
       g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
       g.setAttribute('color', new THREE.BufferAttribute(C, 3));
@@ -423,20 +494,7 @@ export function buildStreets(P, deps) {
     }
    }
   }
-  if (sp.era === 'modern' && snow > 0.05) {
-   const SL = acc('slush');
-   for (const side of [1, -1]) {
-    const rows = S.map(p => {
-     const wi = 0.5 + 0.5 * (n3(p.s * 0.08, side, 4) * 0.5 + 0.5);
-     return [hw - 0.15 - wi, hw - 0.1].map(o => {
-      const x = p.x - p.tz * o * side;
-      const z = p.z + p.tx * o * side;
-      return SL.v(x, gy(x, z, dyAt(sp, o) + 0.01), z, p.s, o, [1, 1, 1]);
-     });
-    });
-    SL.grid(rows, blocked);
-   }
-  }
+  /* (the old 'slush' strip mesh is gone: it poked through the snow cover as black blotches along the kerb; the slush is now vertex colour in the cover) */
   /* trodden path for footprints: old streets, along the horse path */
   if (sp.era === 'old' && snow > 0.2 && sp.cls !== 'plaza') walks.push(S.map(p => [p.x - p.tz * 0.35, p.z + p.tx * 0.35, 0]));
   /* footprints: a trodden track along the street (in patches, wandering across the middle) and a few tracks crossing it; own hash streams, no rng drawn */
@@ -650,6 +708,13 @@ export function buildStreets(P, deps) {
  }
 
  /* snow cover (deferred so the boot prints and cleared paths of the houses are known), then the drifts piled against the house fronts */
+ const pts = P.points ?? placeFurniture(specs, J, { lamps: P.lamps ?? true, furniture: P.furniture ?? true, lampSpacing: P.lampSpacing ?? 30, density: P.density ?? 1, walls: P.walls ?? walls, anchors: P.anchors ?? [] }, rng);
+ if (specs.some(sp => sp.era !== 'old'))
+  for (const o of pts) {
+   const q = KIT.road.pool[o.type];
+   if (!q) continue;
+   pools.push({ x: o.x + q.off * Math.sin(o.rot), z: o.z + q.off * Math.cos(o.rot), r: q.r, k: q.k, t: q.tint });
+  }
  for (const j of snowJobs) j();
  {
   const sn = acc('rsnow');
@@ -730,7 +795,6 @@ export function buildStreets(P, deps) {
   }
   return k;
  };
- const pts = P.points ?? placeFurniture(specs, J, { lamps: P.lamps ?? true, furniture: P.furniture ?? true, lampSpacing: P.lampSpacing ?? 30, density: P.density ?? 1, walls: P.walls ?? walls, anchors: P.anchors ?? [] }, rng);
  const parts = {};
  const lamps = [];
  const M = new THREE.Matrix4();

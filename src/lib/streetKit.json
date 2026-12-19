@@ -1,4 +1,11 @@
 {
+ "road": {
+  "wheelOff": 0.85, "wheelW": 0.3, "bareTrack": 0.95, "bareBlotch": 0.45, "film": 0.022, "centreSalt": 0.5, "edgeLine": 0.4,
+  "asphaltWet": 0.9, "slush": [0.34, 0.34, 0.36], "salt": [0.78, 0.77, 0.74], "windrow": [0.46, 0.43, 0.4], "saltEdge": 0.35,
+  "bank": { "dirty": [0.4, 0.39, 0.38], "clean": [0.66, 0.67, 0.69], "rise": 0.35, "noise": 0.25 },
+  "walk": { "bare": 0.55, "heapKerb": 0.35, "heapWall": 0.6, "heapH": 0.07, "slush": [0.5, 0.49, 0.48] },
+  "pool": { "led-pole": { "r": 7, "off": 2.2, "k": 0.55, "tint": [0.92, 1.08, 1.3] }, "lantern-post": { "r": 4, "off": 0, "k": 0.5, "tint": [1.3, 1.05, 0.72] }, "plaza-lamp": { "r": 5, "off": 0, "k": 0.5, "tint": [0.95, 1.08, 1.28] }, "wall-lantern": { "r": 2.8, "off": 0, "k": 0.4, "tint": [1.3, 1.05, 0.72] }, "hanging-lamp": { "r": 3, "off": 0, "k": 0.4, "tint": [1.3, 1.05, 0.72] } }
+ },
  "lamps": { "narrowWidth": 5, "narrowSpacing": 1.25, "gapOld": 1.5, "gapModern": 1.05, "oldSkip": 0.22, "wallLanternOdds": 0.6, "hangingGap": 26, "wallLanternStep": 4, "wallLanternGap": 11, "wallLanternGapJitter": 5 },
  "every": {
   "bench": { "step": 52, "jitter": 0.5, "odds": 0.7 },
