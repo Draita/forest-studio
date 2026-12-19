@@ -15,6 +15,8 @@ const at = (tab, t, k) => {
 export function makeCar(kit, vi, H, state = null) {
  const { THREE, put, newG, fin, box, ball } = H;
  const [bn, cn, lit] = kit.combos[vi % kit.combos.length];
+ /* parked states use the low-poly detail of kit.states.detail (fewer ring / wheel segments, no door seams); the plain car keeps the full one */
+ const D = state ? kit.states.detail : { ring: 3, tyre: 16, rim: 12, arch: 14, seams: true, snow: [10, 6] };
  const B = kit.bodies[bn];
  const paint = kit.colours[cn];
  const { L, W } = B;
@@ -25,8 +27,8 @@ export function makeCar(kit, vi, H, state = null) {
   r = Math.max(0.01, Math.min(r, hw - 0.01, (y1 - y0) / 2 - 0.005));
   const out = [];
   for (const [cx, cy, a0] of [[hw - r, y0 + r, -90], [hw - r, y1 - r, 0], [-hw + r, y1 - r, 90], [-hw + r, y0 + r, 180]])
-   for (let k = 0; k <= 3; k++) {
-    const a = ((a0 + (k * 90) / 3) * Math.PI) / 180;
+   for (let k = 0; k <= D.ring; k++) {
+    const a = ((a0 + (k * 90) / D.ring) * Math.PI) / 180;
     out.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]);
    }
   return out;
@@ -103,9 +105,9 @@ export function makeCar(kit, vi, H, state = null) {
  for (const t of B.wheelT)
   for (const sd of [-1, 1]) {
    const p = [sd * wx, WR, Z(t)];
-   put(G, 'plain', new THREE.CylinderGeometry(WR, WR, kit.wheel.w, 16), { p, rz: Math.PI / 2, c: [0.035, 0.035, 0.038] });
-   put(G, 'carmetal', new THREE.CylinderGeometry(WR * 0.6, WR * 0.6, kit.wheel.w + 0.012, 12), { p: [sd * (wx + 0.004), WR, Z(t)], rz: Math.PI / 2, c: kit.wheel.rim });
-   put(G, 'plain', new THREE.CylinderGeometry(WR + 0.07, WR + 0.07, 0.06, 14, 1, false, 0, Math.PI), { p: [sd * (W / 2 - 0.045), WR, Z(t)], rz: Math.PI / 2, c: [0.015, 0.015, 0.017] });
+   put(G, 'plain', new THREE.CylinderGeometry(WR, WR, kit.wheel.w, D.tyre), { p, rz: Math.PI / 2, c: [0.035, 0.035, 0.038] });
+   put(G, 'carmetal', new THREE.CylinderGeometry(WR * 0.6, WR * 0.6, kit.wheel.w + 0.012, D.rim), { p: [sd * (wx + 0.004), WR, Z(t)], rz: Math.PI / 2, c: kit.wheel.rim });
+   put(G, 'plain', new THREE.CylinderGeometry(WR + 0.07, WR + 0.07, 0.06, D.arch, 1, false, 0, Math.PI), { p: [sd * (W / 2 - 0.045), WR, Z(t)], rz: Math.PI / 2, c: [0.015, 0.015, 0.017] });
   }
  /* lights: head (front +z) and tail (rear), lit cars (parked with the lights on) emit at night, the rest keep a faint tail glow; plates and a dark lower valance */
  const LT = kit.lights;
@@ -129,7 +131,7 @@ export function makeCar(kit, vi, H, state = null) {
   put(G, 'carpaint', box(0.12, 0.09, 0.2), { p: [sd * (cabHW(mt) + 0.1), top(mt) + 0.05, Z(mt)], c: paint });
   const hw = (at(B.body, 0.5, 2) * W) / 2;
   const y1 = top(0.5) - 0.07;
-  for (const t of [B.cab[0][0] + 0.04, (B.cab[B.cab.length - 1][0] + B.cab[0][0]) / 2, B.cab[B.cab.length - 1][0] + 0.03].map(x => clamp(x, 0.08, 0.92))) {
+  if (D.seams) for (const t of [B.cab[0][0] + 0.04, (B.cab[B.cab.length - 1][0] + B.cab[0][0]) / 2, B.cab[B.cab.length - 1][0] + 0.03].map(x => clamp(x, 0.08, 0.92))) {
    put(G, 'plain', box(0.01, y1 - 0.4, 0.014), { p: [sd * (hw + 0.002), 0.4, Z(t)], c: [0.03, 0.03, 0.035] });
    put(G, 'plain', box(0.02, 0.025, 0.16), { p: [sd * (hw + 0.004), y1 - 0.1, Z(t) - 0.12], c: [0.04, 0.04, 0.045] });
   }
@@ -140,7 +142,7 @@ export function makeCar(kit, vi, H, state = null) {
  const kT = ST?.thick ?? 1;
  const kW = ST?.wide ?? 1;
  const kL = ST?.long ?? 1;
- const cap = (t, hl2, y, hw, th) => put(G, 'rsnow', ball(1, 10, 6), { p: [0, y, Z(t)], s: [hw * kW, th * kT, hl2 * L * kL] });
+ const cap = (t, hl2, y, hw, th) => put(G, 'rsnow', ball(1, D.snow[0], D.snow[1]), { p: [0, y, Z(t)], s: [hw * kW, th * kT, hl2 * L * kL] });
  cap(S.roof[0], S.roof[1], roofY(S.roof[0]) + 0.005, cabHW(S.roof[0]) * 0.85, 0.05);
  cap(S.hood[0], S.hood[1], top(S.hood[0]) - 0.005, (W / 2) * 0.72, 0.05);
  cap(S.boot[0], S.boot[1], top(S.boot[0]) - 0.005, (W / 2) * 0.7, 0.045);
@@ -153,9 +155,15 @@ export function makeCar(kit, vi, H, state = null) {
   put(G, 'rsnow', ball(1, 8, 5), { p: [0, (c1[1] + c2[1]) / 2 + 0.02, Z(tm)], rx: sl, s: [cabHW(tm) * ST.screen.w, ST.screen.th, ((c2[0] - c1[0]) * L * ST.screen.len) / Math.cos(sl) / 2] });
  }
  if (ST?.windrow) {
-  /* the plough's windrow: a low mound along the road side (local -x; the kerb is +x) */
+  /* the brushed-off snow: a low, lumpy, grey ridge along the kerb side (local +x), overlapping balls of uneven size and height with ragged ends */
   const w = ST.windrow;
-  put(G, 'rsnow', ball(1, 10, 5), { p: [-(W / 2 + w.off + w.w * 0.5), w.y, 0], s: [w.w, w.h, (L / 2) * w.len] });
+  const h = i => ((Math.sin(i * 12.9898 + vi * 4.1) * 43758.5453) % 1 + 1) % 1;
+  for (let i = 0; i < w.lumps; i++) {
+   const t = (i + 0.5) / w.lumps;
+   const edge = Math.sin(t * Math.PI) ** 0.6;
+   const r = w.w * (0.55 + 0.7 * h(i)) * (0.4 + 0.6 * edge);
+   put(G, 'plain', ball(1, 5, 3), { p: [W / 2 + w.off + (h(i + 9) - 0.5) * w.wobble, 0.01, (t - 0.5) * L * w.len + (h(i + 5) - 0.5) * 0.3], s: [r, w.h * (0.5 + 0.8 * h(i + 3)) * (0.4 + 0.6 * edge), (L * w.len) / w.lumps * 0.75], c: w.colour });
+  }
  }
  return fin(G);
 }
