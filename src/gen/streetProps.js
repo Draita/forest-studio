@@ -519,7 +519,14 @@ function car(seed) {
  return fin(G);
 }
 /* the modern parked car (gen/carModel.js, variants in carKit.json); the old-town car above stays as it was */
-const carModern = vi => makeCar(CAR_KIT, vi - 1, { THREE, put, newG, fin, box, ball });
+const carModern = (vi, state = null) => makeCar(CAR_KIT, vi - 1, { THREE, put, newG, fin, box, ball }, state);
+/* the bare rectangle of asphalt where a parked car just left (lib/modernParking.js): a thin dark slab, the road's own wetness shows round it */
+function bareBay() {
+ const B = CAR_KIT.states.bare;
+ const G = newG(B.L / 2 + B.margin);
+ put(G, 'plain', box(B.W + 2 * B.margin, B.h, B.L + 2 * B.margin), { p: [0, 0, 0], c: B.colour });
+ return fin(G);
+}
 function manhole() {
  const G = newG(0.4);
  put(G, 'plain', cyl(0.38, 0.38, 0.012, 20), { p: [0, 0.0, 0], c: [0.1, 0.1, 0.11] });
@@ -687,6 +694,9 @@ const MAKE = {
  'bus-shelter': () => busShelter(),
  car: s => car(s),
  'car-modern': s => carModern(s),
+ 'car-capped': s => carModern(s, 'capped'),
+ 'car-dusted': s => carModern(s, 'dusted'),
+ 'bare-bay': () => bareBay(),
  manhole: () => manhole(),
  bench: s => reuse('bench', s),
  woodpile: s => reuse('woodpile', s),

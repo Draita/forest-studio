@@ -15,7 +15,7 @@ const grid = () => {
  return L;
 };
 /* cars and manholes belong on the asphalt; old-town clutter and hanging lamps are old-era rules, not checked here */
-const IN_ROAD_OK = new Set(['car', 'manhole', 'hanging-lamp', 'barrel', 'crate', 'sled', 'woodpile', 'handcart', 'lantern-post', 'bollard', 'signpost', 'bench']);
+const IN_ROAD_OK = new Set(['car', 'car-modern', 'car-capped', 'car-dusted', 'bare-bay', 'manhole', 'hanging-lamp', 'barrel', 'crate', 'sled', 'woodpile', 'handcart', 'lantern-post', 'bollard', 'signpost', 'bench']);
 let bad = 0;
 const layouts = [
  ['modern avenue', demoCurves('avenue').map(c => c), { era: 'modern' }],

@@ -12,7 +12,7 @@ const at = (tab, t, k) => {
  for (let i = 1; i < tab.length; i++) if (t <= tab[i][0]) return lerp(tab[i - 1][k], tab[i][k], (t - tab[i - 1][0]) / (tab[i][0] - tab[i - 1][0]));
  return tab[tab.length - 1][k];
 };
-export function makeCar(kit, vi, H) {
+export function makeCar(kit, vi, H, state = null) {
  const { THREE, put, newG, fin, box, ball } = H;
  const [bn, cn, lit] = kit.combos[vi % kit.combos.length];
  const B = kit.bodies[bn];
@@ -134,11 +134,28 @@ export function makeCar(kit, vi, H) {
    put(G, 'plain', box(0.02, 0.025, 0.16), { p: [sd * (hw + 0.004), y1 - 0.1, Z(t) - 0.12], c: [0.04, 0.04, 0.045] });
   }
  }
- /* snow caps: soft ellipsoids on the roof, bonnet and boot */
+ /* snow caps: soft ellipsoids on the roof, bonnet and boot; state (carKit.json states) = long-parked 'capped' (deep, plus a patch on the windscreen) or 'dusted' (thin, with a windrow on the road side) */
  const S = B.snow;
- const cap = (t, hl2, y, hw, th) => put(G, 'rsnow', ball(1, 10, 6), { p: [0, y, Z(t)], s: [hw, th, hl2 * L] });
+ const ST = state ? kit.states[state] : null;
+ const kT = ST?.thick ?? 1;
+ const kW = ST?.wide ?? 1;
+ const kL = ST?.long ?? 1;
+ const cap = (t, hl2, y, hw, th) => put(G, 'rsnow', ball(1, 10, 6), { p: [0, y, Z(t)], s: [hw * kW, th * kT, hl2 * L * kL] });
  cap(S.roof[0], S.roof[1], roofY(S.roof[0]) + 0.005, cabHW(S.roof[0]) * 0.85, 0.05);
  cap(S.hood[0], S.hood[1], top(S.hood[0]) - 0.005, (W / 2) * 0.72, 0.05);
  cap(S.boot[0], S.boot[1], top(S.boot[0]) - 0.005, (W / 2) * 0.7, 0.045);
+ if (ST?.screen) {
+  /* the windscreen is the last slope of the glasshouse (front, +z): a flat ellipsoid lying on it */
+  const c1 = B.cab[B.cab.length - 2];
+  const c2 = B.cab[B.cab.length - 1];
+  const sl = Math.atan2(c1[1] - c2[1], (c2[0] - c1[0]) * L);
+  const tm = (c1[0] + c2[0]) / 2;
+  put(G, 'rsnow', ball(1, 8, 5), { p: [0, (c1[1] + c2[1]) / 2 + 0.02, Z(tm)], rx: sl, s: [cabHW(tm) * ST.screen.w, ST.screen.th, ((c2[0] - c1[0]) * L * ST.screen.len) / Math.cos(sl) / 2] });
+ }
+ if (ST?.windrow) {
+  /* the plough's windrow: a low mound along the road side (local -x; the kerb is +x) */
+  const w = ST.windrow;
+  put(G, 'rsnow', ball(1, 10, 5), { p: [-(W / 2 + w.off + w.w * 0.5), w.y, 0], s: [w.w, w.h, (L / 2) * w.len] });
+ }
  return fin(G);
 }

@@ -14,6 +14,7 @@ import KIT from '../lib/streetKit.json' with { type: 'json' };
 import { curvesToList, planStreets, findJunctions, junctionPoly, resample, insideOther, demoCurves } from '../lib/streetPlan.js';
 import { placeFurniture, busStops } from '../lib/streetPlace.js';
 import { streetProp } from './streetProps.js';
+import LIFE from '../lib/townLife.json' with { type: 'json' };
 import { bank, lineFoot, SNOW } from './snow.js';
 import { buildingMesh } from './buildings.js';
 import { specFromLot } from '../graph/lib/buildingPipeline.js';
@@ -141,6 +142,8 @@ export function buildStreets(P, deps) {
  const A = {};
  const acc = k => (A[k] ??= new Acc(k === 'rwet' || k === 'asphalt'));
  const Y0 = 0.05;
+ /* parked cars stand on the road surface (crown + Y0 over the ground sample), the bare patch just over it (townLife.json modernParking) */
+ const PARK_LIFT = { 'car-capped': LIFE.modernParking.lift, 'car-dusted': LIFE.modernParking.lift, 'bare-bay': LIFE.modernParking.bareLift };
  const flat = (x, z) => {
   let m = 0;
   for (const j of J) m = Math.max(m, 1 - sstep(j.R * 0.85, j.R * 1.25, Math.hypot(x - j.x, z - j.z)));
@@ -810,7 +813,7 @@ export function buildStreets(P, deps) {
  for (const o of pts) {
   const G = streetProp(o.type, o.v ?? 0, o.scale ?? 1);
   if (!G) continue;
-  const y = Ht(o.x, o.z);
+  const y = Ht(o.x, o.z) + (PARK_LIFT[o.type] ?? 0);
   const vary = LAMPY.has(o.type) ? lampVar(o) : null;
   M.makeRotationY(o.rot).setPosition(o.x, y, o.z);
   if (vary) M.multiply(vary.m);

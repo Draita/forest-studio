@@ -9,6 +9,12 @@
   "green": [0.12, 0.25, 0.2],
   "beige": [0.62, 0.56, 0.45]
  },
+ "states": {
+  "_": "Snow on parked cars (carModel.js makeCar state). Each state scales the body's snow caps (roof / hood / boot of the body table, ellipsoids of half size hw x th x hl*L): thick = height multiplier, wide = width multiplier, long = length multiplier. capped (long-parked): rounded deep cap, screen = a patch on the windscreen (half width as share of the roof half width, thickness m, share of the screen's length it covers). dusted (cleared a day ago): thin dusting, and a windrow beside it on the road side (offset m from the body, half width m, height m, length as share of the car, lifted y m). bare = the dark slab of a bare asphalt rectangle (L x W body size, margin m round it, thickness h, colour).",
+  "capped": { "thick": 2.9, "wide": 1.0, "long": 1.1, "screen": { "w": 0.7, "th": 0.045, "len": 0.55 } },
+  "dusted": { "thick": 0.3, "wide": 0.85, "long": 0.85, "screen": null, "windrow": { "off": 0.18, "w": 0.34, "h": 0.14, "len": 0.8, "y": 0.04 } },
+  "bare": { "margin": 0.15, "L": 4.7, "W": 1.9, "h": 0.02, "colour": [0.06, 0.06, 0.065] }
+ },
  "slush": [0.34, 0.32, 0.3],
  "glass": [0.025, 0.032, 0.04],
  "plastic": [0.045, 0.047, 0.05],
