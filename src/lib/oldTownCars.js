@@ -71,7 +71,8 @@ const FOLK = LIFE.folk;
 const TONES = LIFE.tones;
 
 /* town = runTown's { specs, streets, wall, specials }; deterministic from seed */
-export function townLife(town, seed = 1, nPeople = 8) {
+/* cars = false: modern / mixed towns, whose parked cars come from streetPlace ('car-modern' in kerb lanes), never this old box car on the carriageway */
+export function townLife(town, seed = 1, nPeople = 8, { cars: withCars = true } = {}) {
  const S = town?.streets;
  if (!S?.verts?.length) return { cars: [], people: [] };
  const rng = mul(seed * 613 + 29);
@@ -89,7 +90,7 @@ export function townLife(town, seed = 1, nPeople = 8) {
  }
  const junctions = [...deg].filter(([, n]) => n >= 3).map(([v]) => S.verts[v]);
  const nearJunction = (x, z, pad) => junctions.some(j => Math.hypot(j[0] - x, j[1] - z) < pad);
- const cars = oldTownCars(
+ const cars = !withCars ? [] : oldTownCars(
   S.edges.map(e => ({ pts: [S.verts[e.a], S.verts[e.b]], width: e.w })),
   {
    plaza: S.market?.plaza ?? null,
