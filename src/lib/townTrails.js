@@ -16,7 +16,7 @@ const T = LIFE.trails;
 
 export function townTrails(town, seed = 1, { wet = () => false, snow = 0.6 } = {}) {
  const S = town?.streets;
- const out = { n: 0, p: [] };
+ const out = { n: 0, p: [], bands: [] };
  if (!S?.verts?.length || !S.edges?.length || snow <= T.minSnow) return out;
  const rng = mul(seed * 887 + 41);
  const rr = (a, b) => a + (b - a) * rng();
@@ -61,6 +61,7 @@ export function townTrails(town, seed = 1, { wet = () => false, snow = 0.6 } = {
   const dz = (bz - az) / L;
   const yaw = Math.atan2(dx, dz);
   let sd = rng() < 0.5 ? 1 : -1;
+  const first = out.p.length;
   for (let d = stride() * 0.5; d < L && out.p.length < T.cap; d += stride()) {
    sd = -sd;
    const j = (rng() - 0.5) * 0.06;
@@ -72,6 +73,19 @@ export function townTrails(town, seed = 1, { wet = () => false, snow = 0.6 } = {
    const a = yaw + sd * 0.07 + (rng() - 0.5) * 2 * T.yawJitter;
    if (blocked(x, z) || !ok(x, z)) continue;
    out.p.push([+x.toFixed(3), +z.toFixed(3), +a.toFixed(3), sd, +l.toFixed(3), +w.toFixed(3), kind]);
+  }
+  /* a faint trodden band under a run of prints, in `piece` m lengths so it follows the ground; from the first to the last print placed */
+  const n = out.p.length - first;
+  if (T.band.on && n >= T.band.minPrints) {
+   const f = out.p[first];
+   const e = out.p[out.p.length - 1];
+   const bl = Math.hypot(e[0] - f[0], e[1] - f[1]);
+   const m = Math.max(1, Math.round(bl / T.band.piece));
+   for (let i = 0; i < m && out.bands.length < T.band.cap; i++) {
+    const x = f[0] + ((e[0] - f[0]) * (i + 0.5)) / m;
+    const z = f[1] + ((e[1] - f[1]) * (i + 0.5)) / m;
+    if (!blocked(x, z)) out.bands.push([+x.toFixed(2), +z.toFixed(2), +yaw.toFixed(3), +(bl / m + 0.4).toFixed(2), kind]);
+   }
   }
  };
  const yes = () => true;
