@@ -62,8 +62,8 @@ export default defineNode({
    const iz = Math.floor(gz);
    const fx = gx - ix;
    const fz = gz - iz;
-   /* like the original, a column past the edge reads the next row of the flat array; only indices outside the array fall back to H */
-  const h = (a, k) => pos[(k * N1 + a) * 3 + 1] ?? H(-450 + a * 3, -450 + k * 3);
+   /* like makeTerrain's Hg: an index outside the 301 x 301 grid falls back to H (no wrap into the next row) */
+   const h = (a, k) => (a < 0 || a >= N1 || k < 0 || k >= N1 ? undefined : pos[(k * N1 + a) * 3 + 1]) ?? H(-450 + a * 3, -450 + k * 3);
    return fx + fz <= 1
     ? h(ix, iz) + (h(ix + 1, iz) - h(ix, iz)) * fx + (h(ix, iz + 1) - h(ix, iz)) * fz
     : h(ix + 1, iz + 1) + (h(ix, iz + 1) - h(ix + 1, iz + 1)) * (1 - fx) + (h(ix + 1, iz) - h(ix + 1, iz + 1)) * (1 - fz);

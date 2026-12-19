@@ -9,7 +9,7 @@ Checks every .md file outside dot-folders, node_modules/, _archive/, _templates/
 folder named with --skip:
   - markdown links [text](path), .md paths in consumes: / produces: frontmatter, and import
     lines such as @AGENTS.md (the one-line pointers CLAUDE.md and GEMINI.md hold).
-    Web links, #anchors, {placeholders} and [[wikilinks]] are not checked.
+    Web links, #anchors, {placeholders}, JSDoc Class#member refs and [[wikilinks]] are not checked.
   - backticked paths in list items under an Inputs heading, relative to the file or to ROOT.
     A reference (every-run) input must exist; any other input passes if its folder exists,
     since this run's output may not be made yet.
@@ -98,8 +98,9 @@ def main():
 
     def link(f, rel, target):
         nonlocal checked
-        if re.match(r"^[a-z]+:", target) or target.startswith("#") or "{" in target:
-            return  # web link, anchor, or a template's {placeholder}
+        if re.match(r"^[a-z]+:", target) or target.startswith("#") or "{" in target \
+                or re.match(r"^[A-Za-z_$][\w$]*#[\w$.]+$", target):
+            return  # web link, anchor, a template's {placeholder}, or a JSDoc Class#member ref
         checked += 1
         path = (f.parent / urllib.parse.unquote(target.split("#")[0])).resolve()
         if not path.exists():

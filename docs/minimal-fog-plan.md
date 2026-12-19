@@ -81,7 +81,7 @@ Across both sets of references, almost every frame is one of these:
 | Rocks | `rockGeo` with boulder and outcrop props (`src/gen/props.js:104`, `:633-636`) |
 | Grass and reeds | scatter brushes `Dry grass`, `Reeds` (`src/brushes.js:41-42`) |
 | Roads | streets (`Old town streets`, `Modern streets` brushes) |
-| Scene recipes | moods: sky, fog, art, focal, aspect, eye ranges (`src/gen/moods.js`) |
+| Scene recipes | moods: sky, fog, art, focal, aspect, eye ranges (`src/gen/moods.json`, read by `src/gen/moods.js`) |
 | New species | one JSON in `src/graph/groups/`, no code (`TREES.md`, "Adding a species") |
 
 ## Gaps
@@ -138,7 +138,7 @@ Each phase can ship on its own and is checked in Live before the next one starts
 - **Near-fog switch:** add `S.fog.near` (default off). When it's on, the wisps and slab no longer thin out near the camera (`src/fog.js:340`, `:387`).
 - **True mono:** a `pure` option in the film grade. Mono goes to 1.0 with no chroma kept. Add a filter dropdown (none / yellow / orange / red / green) that mixes the channels before grayscale, done as an SVG `feColorMatrix` in the existing `#fsGrade` filter (`src/film.js`).
 - **Art preset "Fog minimal":** pure mono, yellow filter, contrast about 1.4, lift 0, no grain or vignette.
-- **Mood "Fog minimal"** in `src/gen/moods.js`: 1:1 frame, focal 35–50 mm, dense fog with near on, very few trees, a large centre gap, and a low sun sometimes behind the subject (shot B).
+- **Mood "Fog minimal"** in `src/gen/moods.json`: 1:1 frame, focal 35–50 mm, dense fog with near on, very few trees, a large centre gap, and a low sun sometimes behind the subject (shot B).
 - **Sources:**
   - Fog: our froxel fog already follows Wronski 2014 and Hillaire (credited). For the near-fog look see Infinigen `terrain/elements/atmosphere.py` and `assets/materials/fluid/atmosphere_light_haze.py`: a dense, even haze volume.
   - Mono and colour filters: a 3×3 channel mix, no repo needed. Weights for each filter as in darktable's channel mixer docs ([docs.darktable.org](https://docs.darktable.org/usermanual/5.8/en/module-reference/processing-modules/channel-mixer/)): the method only, darktable is GPL.
