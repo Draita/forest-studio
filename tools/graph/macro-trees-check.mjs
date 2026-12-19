@@ -60,6 +60,16 @@ ok(br >= 65 && br <= 200, 'broadleaf 65-200/ha');
 const ratio = ha(stub(1300, 0.3)) / ha(stub(1300, 1));
 console.log('p-linearity 0.3 vs 1:', ratio.toFixed(3));
 ok(Math.abs(ratio - 0.3) < 0.04, 'p-linearity ~0.3');
+// 4b G4 size gradient: sparse stands (low p x density) grow smaller trees (k x 0.6-1), so edges don't stand like walls. Mean scale, birch groups and krummholz out
+const meanK = S => {
+ const r = chunkTrees(flat, S, 0, 0, 400);
+ let k = 0, n = 0;
+ for (let i = 0; i < r.length; i += ROW) if (!(r[i + 7] & 12)) (k += r[i + 4]), n++;
+ return k / n;
+};
+const kD = meanK(stub(1300, 1)), kS = meanK(stub(1300, 0.15));
+console.log('G4 mean scale dense', kD.toFixed(3), 'sparse', kS.toFixed(3));
+ok(kS < kD * 0.8 && kS > kD * 0.5, 'G4 sparse stands 0.5-0.8 x the dense scale');
 // 5 speed
 chunkTrees(W, Sm, 0, 0, 312);
 const t0 = performance.now();

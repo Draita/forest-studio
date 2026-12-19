@@ -3,7 +3,7 @@
    macroMat = snowMat's look (snow textures, sheen, sss) with altitude / slope / wind layers as vertex tint (field.js layerCol, the same function the window tCol uses),
    the sun-shadow grid as a texture, and a discard where max(|x|, |z|) < 450 (the window draws there). Not built for the tracer: userData.noTrace, hidden while it walks the scene. */
 import * as THREE from 'three/webgpu';
-import { texture, vec2, uniform, positionWorld, normalWorld, cameraPosition, materialColor, float, smoothstep, mix, abs, max, step, length } from 'three/tsl';
+import { texture, attribute, vec3, vec2, uniform, positionWorld, normalWorld, cameraPosition, materialColor, float, smoothstep, mix, abs, max, step, length } from 'three/tsl';
 import { snowMat, sssN } from '../snowmat.js';
 import { macro, mx, onMacro, onShade } from './world.js';
 import { MF } from './field.js';
@@ -11,6 +11,8 @@ import { N, HALF, CELL } from './height.js';
 import { ringTrace } from './ring.js';
 import { riverTrace } from './riverMesh.js';
 import { rockTrace, rocksFollow } from './rockMesh.js';
+import { canopyAt, canopyCol } from './canopy.js';
+import { S as AS } from '../state.js';
 import LOOK from './presets/look.json' with { type: 'json' };
 import { NC, NV, chunkIndex, buildChunk, selectChunks, makeBook, ROOT } from './chunkgrid.js';
 
@@ -58,6 +60,8 @@ export const macroLit = () => {
  shTex ??= shadowTex();
  return shade(false, texture(shTex)).mul(slopeF()).mul(macroBright);
 };
+const FAR = [2200, 2600]; /* canopy fade-in, m from the camera */
+const CAN_MIN = 600; /* chunks this size and up carry the canopy (they sit >= 1.5 km out); smaller ones keep cf = 1 */
 const mkMat = () => {
  /* snowMat's look (sheen, clearcoat, sss emissive, colour) without the snow normal map: it aliases at 10 km; slopes light from the vertex normals */
  const m = new THREE.MeshPhysicalNodeMaterial();
@@ -72,7 +76,9 @@ const mkMat = () => {
  m.clearcoat = 1;
  m.clearcoatRoughness = 1;
  m.emissiveNode = sssN;
- m.colorNode = materialColor.mul(shade(false, texture(shTex))).mul(slopeF()).mul(macroBright);
+ /* far tier (plan 4b): the baked canopy factor `cf` fades in past the mid-tier trees (they end at 2.5 km) */
+ const far = smoothstep(FAR[0], FAR[1], length(positionWorld.xz.sub(cameraPosition.xz)));
+ m.colorNode = materialColor.mul(mix(vec3(1), attribute('cf', 'vec3'), far)).mul(shade(false, texture(shTex))).mul(slopeF()).mul(macroBright);
  /* the window draws max(|x|, |z|) < 450: discard it here (alphaTest on a step opacity) */
  m.opacityNode = step(450, max(abs(positionWorld.x), abs(positionWorld.z)));
  m.alphaTest = 0.5;
@@ -100,6 +106,7 @@ function alloc() {
   g.setAttribute('normal', a(0, 3));
   g.setAttribute('color', a(0, 3));
   g.setAttribute('uv', a(0, 2));
+  g.setAttribute('cf', a(0, 3));
   g.setIndex(idx);
   g.boundingSphere = new THREE.Sphere();
   const m = new THREE.Mesh(g, mat);
@@ -213,6 +220,32 @@ function iceTint() {
  }
 }
 
+/* far canopy factor per vertex (canopy colour / ground colour, multiplied in past FAR[0]): canopyAt on every other vertex (17^2 of the 33^2,
+   ~0.6 ms), heights and slopes from the built vertices, bilinear in between; the skirt rows copy their edge vertex */
+const CH = (NC + 1) >> 1, cbuf = new Float32Array(CH * CH * 3), pre = { alt: 0, slope: 0, aspect: 0 };
+function canopyTint(cf, size) {
+ const { pos, nor, col } = out;
+ if (size < CAN_MIN) return cf.fill(1);
+ const w = { ...macro.world, windDir: ((AS.wind?.dir ?? 0) * Math.PI) / 180 }, L0 = w.L0; /* windDir as forest.js worldOf: windthrow stripes line up with the mid-tier trees */
+ for (let j = 0; j < CH; j++) for (let i = 0; i < CH; i++) {
+  const p = 2 * j * NC + 2 * i, ny = nor[p * 3 + 1], gx = -nor[p * 3] / ny, gz = -nor[p * 3 + 2] / ny;
+  pre.alt = pos[p * 3 + 1] + L0;
+  pre.slope = Math.hypot(gx, gz);
+  pre.aspect = (Math.atan2(-gx, gz) * 180 / Math.PI + 360) % 360;
+  const g = [col[p * 3], col[p * 3 + 1], col[p * 3 + 2]], t = canopyCol(canopyAt(w, macro.S, pos[p * 3], pos[p * 3 + 2], pre), g);
+  for (let k = 0; k < 3; k++) cbuf[(j * CH + i) * 3 + k] = t[k] / Math.max(g[k], 1e-3);
+ }
+ for (let j = 0; j < NC; j++) for (let i = 0; i < NC; i++) {
+  const a = Math.min(i >> 1, CH - 2), b = Math.min(j >> 1, CH - 2), fx = (i - 2 * a) / 2, fz = (j - 2 * b) / 2, p = j * NC + i;
+  for (let k = 0; k < 3; k++) {
+   const q = (b * CH + a) * 3 + k;
+   cf[p * 3 + k] = (cbuf[q] * (1 - fx) + cbuf[q + 3] * fx) * (1 - fz) + (cbuf[q + CH * 3] * (1 - fx) + cbuf[q + CH * 3 + 3] * fx) * fz;
+  }
+ }
+ const edge = [i => i, i => (NC - 1) * NC + i, i => i * NC, i => i * NC + NC - 1];
+ for (let s = 0; s < 4; s++) for (let i = 0; i < NC; i++) for (let k = 0; k < 3; k++) cf[(NC * NC + s * NC + i) * 3 + k] = cf[edge[s](i) * 3 + k];
+}
+
 const out = { pos: null, nor: null, col: null, uv: null };
 function place(c) {
  const m = book.take(c);
@@ -224,7 +257,8 @@ function place(c) {
  out.uv = g.attributes.uv.array;
  const [lo, hi] = buildChunk(Mice, MF.lyr, c.x0, c.z0, c.size, out);
  iceTint();
- for (const k of ['position', 'normal', 'color', 'uv']) g.attributes[k].needsUpdate = true;
+ canopyTint(g.attributes.cf.array, c.size);
+ for (const k of ['position', 'normal', 'color', 'uv', 'cf']) g.attributes[k].needsUpdate = true;
  g.boundingSphere.center.set(c.x0 + c.size / 2, (lo + hi) / 2, c.z0 + c.size / 2);
  g.boundingSphere.radius = Math.hypot(c.size / 2 * 1.42, (hi - lo) / 2) + 1;
  m.position.y = 0;

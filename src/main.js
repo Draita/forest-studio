@@ -59,6 +59,7 @@ import { AS } from './lib/tex.js';
 import { LODK, lodV, lodGeo, cardLOD, woodLOD, blurMat } from './gen/lod.js';
 import { impostor, impGeo, impWait, impRelease } from './gen/impostor.js';
 import { macroForest, freezeWindowTrees } from './macro/forest.js';
+import { worldHash } from './macro/forestCore.js';
 import { PROPS, propC, propMake } from './gen/props.js';
 import { scatterInto } from './gen/scatterInto.js';
 import { PRESETS, REAL, TWIG, needleTex, frostTex, coneTex, treeGeo, treeCache, scanBark, dryLeafTex } from './gen/trees.js';
@@ -6978,6 +6979,8 @@ wireMacro({ scene, Ht, tCol, farHills, rebuild: buildTerrain, refog: () => world
 onMacro(() => {
  reseatScene(); /* after wireMacro's own handler: the terrain is rebuilt first */
  aimSun(); /* the macro world moved the ground: the shadow box re-aims */
+ /* plan 4a: frozen window layers follow the world. After a seed, cover, treeline or snowline change the unedited ones regenerate (edited layers stay) */
+ if (macro.S && objs.children.some(o => o.userData.kind === 'trees' && o.userData.p.gen && o.userData.p.gen.worldHash !== worldHash(macro.world))) freezeWorld();
 });
 initGraphDraw({ scene, Ht, ground: hitGround, rayOf: e => (pick(e) ? ray.ray : null), startBrush, setBrushSize: r => (B.paint.size = r), wake: () => (wake = performance.now()) });
 initLayerView({ scene, wake: () => (wake = performance.now()), roots: { terrain: () => [terrain], water: () => [water, shore], forest: () => objs.children.filter(o => ['trees', 'scatter', 'birds'].includes(o.userData.kind)), houses: () => objs.children.filter(o => o.userData.kind === 'building'), ground: () => LIFE.children.filter(o => o.name !== 'plants'), foliage: () => LIFE.children.filter(o => o.name === 'plants') } });

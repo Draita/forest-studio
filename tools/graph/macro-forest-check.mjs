@@ -1,6 +1,8 @@
 // node tools/graph/macro-forest-check.mjs : LRU, slot bookkeeping, culling counts, 150k impostor budget, windowPts -> layers, canopyAt determinism (stub sampler, no GPU)
 import { buildChunk, order, plan, LRU, Slots, Streamer, freezeWindowTrees, isEdited, keyOf, NS, BUDGET, CHUNK, MID, WIN } from '../../src/macro/forestCore.js';
 import { vn } from '../../src/gen/forest.js';
+import { canopyAt, canopyCol } from '../../src/macro/canopy.js';
+import { chunkTrees, ROW } from '../../src/macro/trees.js';
 
 const fails = [];
 const ok = (c, m) => {
@@ -134,6 +136,22 @@ const re = freezeWindowTrees({ ...W, seed: 99 }, Sm, [...objs, user]);
 ok(re.includes(ed) && re.includes(user) && re.filter(o => o[1].gen && o !== ed).every(o => o[1].gen.worldHash.startsWith('99|')), 'regeneration keeps edited and user layers, replaces the rest');
 ok(re.filter(o => o[1].gen && o[1].gen.tile === ed[1].gen.tile && o[1].preset === ed[1].preset).length === 1, 'no duplicate of an edited tile + species');
 ok(JSON.stringify(freezeWindowTrees(W, Sm, [])) === JSON.stringify(freezeWindowTrees(W, Sm, [])), 'freeze deterministic');
+
+// 6 far canopy: deterministic, in range, pre-read slopes give the same answer, and its expected tree count follows chunkTrees (+-15 % per 200 m block)
+let cOk = true;
+for (let i = 0; i < 400; i++) {
+ const x = (i * 97.3) % 4000 - 2000, z = (i * 61.7) % 4000 - 2000, a = canopyAt(W, Sm, x, z), b = canopyAt(W, Sm, x, z), q = canopyAt(W, Sm, x, z, { alt: Sm.alt(x, z), slope: Sm.slope(x, z), aspect: Sm.aspect(x, z) }), col = canopyCol(a, [1, 1, 1]);
+ cOk &&= JSON.stringify(a) === JSON.stringify(b) && JSON.stringify(a) === JSON.stringify(q) && a.cover >= 0 && a.cover <= 1 && a.con >= 0 && a.con <= 1 && a.n >= 0 && col.every(v => v > 0 && v <= 1);
+}
+ok(cOk, 'canopyAt deterministic, in range, pre = sampler');
+for (const [cov, x0, z0] of [[0.6, 600, 0], [0.6, 2000, 800], [0.3, -1500, 3000], [0.9, 2000, 800]]) {
+ const w = { ...W, cover: cov }, real = chunkTrees(w, Sm, x0, z0, 200).length / ROW / 40000;
+ let e = 0, k = 0;
+ for (let z = z0 + 2.5; z < z0 + 200; z += 5) for (let x = x0 + 2.5; x < x0 + 200; x += 5) (e += canopyAt(w, Sm, x, z).n), k++;
+ ok(Math.abs(e / k / real - 1) < 0.15, `canopy trees/m2 ${(e / k).toFixed(4)} vs chunkTrees ${real.toFixed(4)} (cover ${cov}, ${x0}, ${z0})`);
+}
+const bare = canopyAt({ ...W, treeline: 300 }, Sm, 100, 100);
+ok(bare.n === 0 && bare.cover === 0, 'no canopy above the treeline');
 
 console.log(fails.length ? fails.length + ' FAILED' : 'macro-forest-check: all ok');
 process.exit(fails.length ? 1 : 0);
