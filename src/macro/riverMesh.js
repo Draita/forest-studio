@@ -3,7 +3,9 @@
    (handed in as its riverPath, field.js riverT), so the two meet on the edge. Far away the strips are lifted a little with distance, because the
    coarse chunk triangles sit above the true valley floor. Not for the tracer: userData.noTrace, hidden while it walks the scene. */
 import * as THREE from 'three/webgpu';
-import { positionLocal, positionWorld, cameraPosition, vec3, length, step, max, abs } from 'three/tsl';
+import { positionLocal, positionWorld, cameraPosition, materialColor, vec3, length, step, max, abs } from 'three/tsl';
+import { sssN } from '../snowmat.js';
+import { macroLit } from './chunks.js';
 import { macro, onMacro } from './world.js';
 import { ribbons, ribbonGeo } from './rivers.js';
 import LOOK from './presets/look.json' with { type: 'json' };
@@ -26,8 +28,14 @@ function build() {
  if (!mesh) {
   const m = new THREE.MeshPhysicalNodeMaterial();
   m.color.setRGB(...LOOK.ice.map(v => v * LOOK.river));
-  m.roughness = 0.35;
+  /* snow-dusted ice in the terrain's light: the window's ice strip is mostly snow cover, so the ribbon takes the macro ground's sheen, sss glow and shadow grid */
+  m.roughness = 0.7;
   m.metalness = 0;
+  m.sheen = 0.35;
+  m.sheenRoughness = 0.7;
+  m.sheenColor = new THREE.Color('#dde8f3');
+  m.emissiveNode = sssN;
+  m.colorNode = materialColor.mul(macroLit());
   m.side = THREE.DoubleSide;
   m.polygonOffset = true;
   m.polygonOffsetFactor = -2;

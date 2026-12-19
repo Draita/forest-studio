@@ -99,7 +99,8 @@ export function ribbonGeo(lines, M, wx, wz) {
    const z = l[i][1] - wz;
    const y = Math.min(M(x, z), M(x + nx * hw, z + nz * hw), M(x - nx * hw, z - nz * hw)) + 0.25;
    P.push(x + nx * hw, y, z + nz * hw, x - nx * hw, y, z - nz * hw);
-   if (i) I.push(base + 2 * i - 2, base + 2 * i - 1, base + 2 * i, base + 2 * i - 1, base + 2 * i + 1, base + 2 * i);
+   /* counter-clockwise seen from above: the strips face up (their normals and the macro light's steep-face shade read them as flat ground) */
+   if (i) I.push(base + 2 * i - 2, base + 2 * i, base + 2 * i - 1, base + 2 * i - 1, base + 2 * i, base + 2 * i + 1);
   }
  }
  return { P: new Float32Array(P), I: new Uint32Array(I) };

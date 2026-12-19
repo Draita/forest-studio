@@ -28,7 +28,14 @@ for (const seed of GOLD.seeds) {
  const r = windowRiver(g, pw.wx, pw.wz);
  ok(JSON.stringify(r) === JSON.stringify(windowRiver(g, pw.wx, pw.wz)), `seed ${seed}: window river deterministic`);
  const rib = ribbonGeo(ribbons(g), S2.M, pw.wx, pw.wz);
- ok(rib.P.every(Number.isFinite) && rib.I.length > 0, `seed ${seed}: ${g.rivers.length} macro rivers, ribbon ${rib.P.length / 3} vertices, ${rib.I.length / 3} triangles`);
+ /* every strip triangle faces up (counter-clockwise from above): a down-facing ribbon is lit from below and shaded as a cliff */
+ const up = t => {
+  const [a, b, c] = [0, 1, 2].map(k => rib.I[t + k] * 3);
+  return (rib.P[b + 2] - rib.P[a + 2]) * (rib.P[c] - rib.P[a]) - (rib.P[b] - rib.P[a]) * (rib.P[c + 2] - rib.P[a + 2]) > 0;
+ };
+ let down = 0;
+ for (let t = 0; t < rib.I.length; t += 3) if (!up(t)) down++;
+ ok(rib.P.every(Number.isFinite) && rib.I.length > 0 && !down, `seed ${seed}: ${g.rivers.length} macro rivers, ribbon ${rib.P.length / 3} vertices, ${rib.I.length / 3} triangles, ${down} facing down`);
  if (!r) {
   console.log(`     seed ${seed}: no macro river crosses the window (wx ${pw.wx}, wz ${pw.wz})`);
   continue;

@@ -52,6 +52,12 @@ const shade = (near, sh) => {
 
 /* steep faces read darker so the sun/shade split shows even under flat sky light (macro and window alike) */
 const slopeF = () => mix(float(LOOK.steepShade), float(1), smoothstep(0.45, 0.95, normalWorld.y));
+/* the macro terrain's light (sun-shadow grid, steep-face shade, macroBright) as a colour factor, for the other macro meshes (river ribbons, rock blocks) so they
+   sit in the same light as the ground under them */
+export const macroLit = () => {
+ shTex ??= shadowTex();
+ return shade(false, texture(shTex)).mul(slopeF()).mul(macroBright);
+};
 const mkMat = () => {
  /* snowMat's look (sheen, clearcoat, sss emissive, colour) without the snow normal map: it aliases at 10 km; slopes light from the vertex normals */
  const m = new THREE.MeshPhysicalNodeMaterial();
@@ -85,7 +91,7 @@ export function initMacro(c) {
 function alloc() {
  const { scene, Ht, tCol } = ctx;
  const idx = new THREE.BufferAttribute(chunkIndex(), 1);
- shTex = shadowTex();
+ shTex ??= shadowTex();
  mat = mkMat();
  for (let s = 0; s < POOL; s++) {
   const g = new THREE.BufferGeometry();

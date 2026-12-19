@@ -3,10 +3,12 @@
    World on only, never inside the window, not saved, userData.noTrace and hidden while the path tracer walks the scene. */
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { materialColor } from 'three/tsl';
 import { mul } from '../lib/util.js';
 import { rockGeo } from '../gen/props.js';
 import { macro, onMacro } from './world.js';
 import { rockSites, VARIANTS } from './rocks.js';
+import { macroLit } from './chunks.js';
 
 const MAX = 1500; /* instances per variant */
 const root = new THREE.Group();
@@ -23,6 +25,7 @@ const sc = new THREE.Vector3();
 
 function variants() {
  const mat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 });
+ mat.colorNode = materialColor.mul(macroLit()); /* the terrain's sun-shadow grid and steep shade, so the blocks sit in the slope's light */
  return Array.from({ length: VARIANTS }, (_, v) => {
   const g = rockGeo(mul(v * 977 + 13), new THREE.Color('#7d776c'), 0.25 /* steep rock: snow only in the cracks and on top */, { sink: [0.3, 0.4], cut: 1 + (v % 3), det: 3 /* 320 faces: seen from 20 m or more */ });
   const keep = h => (['uv', 'uv1'].forEach(a => h.attributes[a] && h.deleteAttribute(a)), h.index ? h.toNonIndexed() : h);
