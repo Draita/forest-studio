@@ -3,6 +3,8 @@
 import { defineNode, int, enumOf } from '../../core/define.js';
 import { T } from '../../core/types.js';
 import { seedlingGeo, asGeometry } from '../../lib/foliageGeo.js';
+import { PLANT_KINDS } from '../../lib/plantRules.js';
+const SHAPE = PLANT_KINDS[4].shapes; /* kind -> seedlingGeo shape (0 conifer, 1 broadleaf); mixed alternates */
 
 export default defineNode({
  id: 'foliage.seedling',
@@ -10,10 +12,10 @@ export default defineNode({
  domain: 'foliage',
  version: 1,
  cost: 'slow',
- inputs: { seed: int(0, { min: 0, max: 99999 }), variants: int(3, { min: 1, max: 8 }), kind: enumOf(['conifer', 'broadleaf', 'mixed'], 'mixed') },
+ inputs: { seed: int(0, { min: 0, max: 99999 }), variants: int(PLANT_KINDS[4].variants, { min: 1, max: 8 }), kind: enumOf(['conifer', 'broadleaf', 'mixed'], 'mixed') },
  outputs: { geometry: T.Geometry, variants: T.Any, asset: T.Asset },
  run(i) {
-  const g = Array.from({ length: Math.max(1, Math.round(i.variants)) }, (_, k) => asGeometry(seedlingGeo(i.seed + k, i.kind === 'conifer' ? 0 : i.kind === 'broadleaf' ? 1 : k % 2)));
+  const g = Array.from({ length: Math.max(1, Math.round(i.variants)) }, (_, k) => asGeometry(seedlingGeo(i.seed + k, SHAPE[i.kind] ?? k % 2)));
   return { geometry: g[0], variants: g, asset: { ref: 'asset:seedling', params: { seed: i.seed, variants: g.length, kind: i.kind } } };
  }
 });

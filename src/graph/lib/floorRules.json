@@ -1,0 +1,14 @@
+{
+  "_doc": "forest-floor presets. layers: density rules per floor layer (lib/floorPlace.js floorRules, ground.layerStack): sl slope (rise/run) fade-out [from, to]; sh crown-cover ramp-in; td distance-to-trunk band [in0, in1, out0, out1]; sn snow-depth fade-out; hl weight of hollows; nz [freq, lo, hi] noise mask. props: log / stump variants of gen/floor.js [first seed, seed step, props.js type]. mushCaps: cap colour per mushroom template (linear rgb); bracketTops: top colour per bracket-fungus template",
+  "layers": {
+    "log": { "sl": [0.4, 0.8], "nz": [0.04, -0.9, -0.4] },
+    "stump": { "sl": [0.4, 0.8], "nz": [0.04, -0.9, -0.4] },
+    "moss": { "sl": [0.5, 1], "sh": [0.15, 0.8], "sn": [0.4, 1], "hl": 0.4, "nz": [0.12, -0.6, 0.1] },
+    "mush": { "sl": [0.4, 0.9], "sh": [0.3, 1], "sn": [0.3, 0.8], "hl": 0.6, "nz": [0.15, -0.4, 0.2] },
+    "fern": { "sl": [0.35, 0.8], "sh": [0.2, 1], "td": [0.5, 1.2, 5, 10], "sn": [0.12, 0.42], "hl": 0.5, "nz": [0.1, -0.5, 0.3] },
+    "plant": { "sl": [0.5, 1], "nz": [0.2, -0.9, -0.3] }
+  },
+  "props": { "log": [101, 7, "fallen log"], "stump": [211, 5, "tree stump"] },
+  "mushCaps": [[0.55, 0.38, 0.26], [0.8, 0.55, 0.3], [0.62, 0.6, 0.55]],
+  "bracketTops": [[0.5, 0.36, 0.22], [0.62, 0.56, 0.5]]
+}

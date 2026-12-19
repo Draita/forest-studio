@@ -10,16 +10,10 @@ import { T } from '../../core/types.js';
 import { mul } from '../../../lib/util.js';
 import { makeLike, firstSet, sstep, isUnset } from '../../lib/fields.js';
 import { createNoise2D } from '../../lib/noise.js';
+import FLOOR from '../../lib/floorRules.json' with { type: 'json' };
 
-/* sl slope fade-out [from, to]; sh cover ramp-in; td trunk-distance band [in0, in1, out0, out1]; sn snow fade-out; hl hollow weight; nz [freq, lo, hi] */
-export const RULES = {
- log: { sl: [0.4, 0.8], nz: [0.04, -0.9, -0.4] },
- stump: { sl: [0.4, 0.8], nz: [0.04, -0.9, -0.4] },
- moss: { sl: [0.5, 1], sh: [0.15, 0.8], sn: [0.4, 1], hl: 0.4, nz: [0.12, -0.6, 0.1] },
- mush: { sl: [0.4, 0.9], sh: [0.3, 1], sn: [0.3, 0.8], hl: 0.6, nz: [0.15, -0.4, 0.2] },
- fern: { sl: [0.35, 0.8], sh: [0.2, 1], td: [0.5, 1.2, 5, 10], sn: [0.12, 0.42], hl: 0.5, nz: [0.1, -0.5, 0.3] },
- plant: { sl: [0.5, 1], nz: [0.2, -0.9, -0.3] }
-};
+/* the layer rules, shared with gen/floor.js placement (lib/floorRules.json layers) */
+export const RULES = FLOOR.layers;
 
 export default defineNode({
  id: 'ground.layerStack',

@@ -8,6 +8,10 @@ import { sstep } from '../lib/util.js';
 import { cardRime as cardRimeP, frostTintInto, icePoints, icicleArrays } from '../graph/lib/frostPlace.js';
 import { SNOW } from './snow.js';
 import { lodC } from './lod.js';
+import RIME from '../graph/lib/rime.json' with { type: 'json' };
+import ST from './scatterTypes.json' with { type: 'json' };
+// rime strength factor of the fog 0..1 (fog = S.fog { on, density }): one ramp for every rime user
+export const rimeFog = fog => (fog.on ? sstep(RIME.fog[0], RIME.fog[1], fog.density) : 0);
 // crown rime 0..1: windward side, outer crown (tips / card edges), upper two thirds; ragged. x, z: tree-local; y: height / tree height; rad: crown radius
 export const cardRime = cardRimeP;
 // white crystal tips from a pristine colour copy. kind 0: grass / reed blade tips (top 45%); kind 1: props, windward-facing surfaces (rot: the object's y rotation); k: strength 0..1
@@ -21,7 +25,7 @@ export function frostTint(g, k, kind, rot = 0) {
 export function frostTints(objs, k) {
  objs.children.forEach(o => { const t = o.userData.kind, p = o.userData.p;
   if (t === 'prop') o.children.forEach(m => m.isMesh && m.material.vertexColors && !m.material.transmission && frostTint(m.geometry, k, 1, o.rotation.y));
-  else if (t === 'scatter' && (p.type === 'dry grass' || p.type === 'reeds')) o.traverse(m => { const L = m.userData.lod; if (L && L.mat.vertexColors && frostTint(L.geo, k, 0)) L.G = [L.geo]; }); });
+  else if (t === 'scatter' && ST[p.type]?.rime) o.traverse(m => { const L = m.userData.lod; if (L && L.mat.vertexColors && frostTint(L.geo, k, 0)) L.G = [L.geo]; }); });
 }
 // clear ice, vertex colour for milky roots; the tracer gets real transmission (render only: raster would pay for a transmission pass)
 export const ICEM = new THREE.MeshPhysicalMaterial({ vertexColors: true, color: '#e4f0f6', roughness: .2, ior: 1.31, clearcoat: .5, clearcoatRoughness: .1 });
@@ -37,8 +41,8 @@ export function iceJobs({ objs, cam }) {
  const near = (m, R) => m.getWorldPosition(new THREE.Vector3()).distanceTo(cam) < R; objs.updateMatrixWorld(true);
  const job = (g, M) => ({ P: g.attributes.position.array, I: g.index?.array ?? null, M: M.elements }), jobs = [];
  objs.children.forEach(o => { const t = o.userData.kind, p = o.userData.p;
-  if (t === 'prop' && near(o, 80)) jobs.push([o.children.filter(m => m.isMesh && !m.material.transmission).map(m => job(m.geometry, m.matrixWorld)), 18]);
-  else if (t === 'scatter' && p.type === 'rocks') o.traverse(m => { const L = m.userData.lod; if (L) L.M.map(M => new THREE.Matrix4().multiplyMatrices(o.matrixWorld, M)).filter(M => new THREE.Vector3().setFromMatrixPosition(M).distanceTo(cam) < 50).slice(0, 30).forEach(M => jobs.push([[job(L.geo, M)], 6])); }); });
+  if (t === 'prop' && near(o, RIME.propNear)) jobs.push([o.children.filter(m => m.isMesh && !m.material.transmission).map(m => job(m.geometry, m.matrixWorld)), RIME.propEdges]);
+  else if (t === 'scatter' && ST[p.type]?.icicles) { const [R, mx, cap] = ST[p.type].icicles; o.traverse(m => { const L = m.userData.lod; if (L) L.M.map(M => new THREE.Matrix4().multiplyMatrices(o.matrixWorld, M)).filter(M => new THREE.Vector3().setFromMatrixPosition(M).distanceTo(cam) < R).slice(0, mx).forEach(M => jobs.push([[job(L.geo, M)], cap])); }); } });
  return jobs;
 }
 // icicle mesh for the scene: jobs = props and rock instances near the camera, plus banks; amt scales how many edges grow icicles; null when there is nothing

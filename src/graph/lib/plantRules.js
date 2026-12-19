@@ -1,18 +1,25 @@
 /* plantRules - the numbers of the ground-plants layer (features/plants.js lifePlants), shared by foliage.plantPoints / plantFit and the foliage sink.
    Kinds: 0 grass tuft, 1 bracken frond, 2 bramble, 3 young spruce. Five candidate slots per 3 m cell: grass twice, then fern, bramble, spruce. */
 import { sstep } from '../../lib/util.js';
+import PK from './plantKinds.json' with { type: 'json' };
 
-export const CELL = 3;
-export const KINDS = ['grass', 'fern', 'bramble', 'spruce'];
-export const VARIANTS = [6, 4, 3, 3, 3];
+/* the per-kind numbers live in plantKinds.json (variants, clearance, sink, density map, colours); kind 4 is the optional seedling */
+export const PLANT_KINDS = PK.kinds;
+export const CELL = PK.cell;
+export const KINDS = PK.kinds.slice(0, 4).map(k => k.name);
+export const VARIANTS = PK.kinds.map(k => k.variants);
 /* optional kind 4 (foliage.seedling): a sixth slot per cell, only when foliage.plantPoints `seedlings` > 0 (default 0: the five slots and every stream stay as they were) */
-export const SEEDLING_SLOT = [4, 0.25];
-export const SLOTS = [[0, 0.55], [0, 0.55], [1, 0.35], [2, 0.2], [3, 0.2]];
-export const MAXU = 0.95;
-/* snow depth (m) sinks the plant to its tips; the spruce also scales with its size */
-export const sinkOf = (kind, dp, sc) => (kind === 4 ? Math.min(0.2, dp * 0.6) : kind === 0 ? Math.min(0.25, dp * 0.6) : kind === 1 ? Math.min(0.35, dp * 0.7) : kind === 2 ? Math.min(0.2, dp * 0.5) : Math.min(0.7 * 1.2 * sc, 0.2 + dp * 1.5));
+export const SEEDLING_SLOT = PK.seedlingSlot;
+export const SLOTS = PK.slots;
+export const MAXU = PK.maxU;
+/* snow depth (m) sinks the plant to its tips: min(max, base + depth x rate); sink [max, rate, base, size] - a size factor scales the max with the plant (the spruce) */
+const SINK = PK.kinds.map(k => k.sink);
+export const sinkOf = (kind, dp, sc) => {
+ const [mx, k, b = 0, s = 0] = SINK[kind] ?? SINK[3];
+ return Math.min(s ? mx * s * sc : mx, b + dp * k);
+};
 /* clearance round a trunk / prop before a plant of this kind fits (R_.put in the ground reserve) */
-export const REACH = [0.2, 0.3, 0.45, 0.45];
+export const REACH = PK.kinds.slice(0, 4).map(k => k.reach);
 
 /* spatial hash over rows [x, z, ...]: q(x, z, f) visits the rows in the 3x3 cells around (x, z) (nature.js hashQ) */
 export const hashQ = (L, c) => {
@@ -58,7 +65,11 @@ export function densities(TR, O) {
  return { rho, big, hit };
 }
 /* the density map per kind (before the slot rate): open ground for grass, forest edges for fern and bramble, around big spruces for the young spruces */
-export const densityOf = (kind, rh, bg) => (kind === 0 ? 1 - sstep(0.1, 1, rh) : kind === 3 ? bg : sstep(0.08, 0.5, rh) * (1 - sstep(1, 2.2, rh)));
+const DENS = PK.kinds.map(k => k.density);
+export const densityOf = (kind, rh, bg) => {
+ const [t, a, b, c, e] = DENS[kind] ?? DENS[1];
+ return t === 'open' ? 1 - sstep(a, b, rh) : t === 'big' ? bg : sstep(a, b, rh) * (1 - sstep(c, e, rh));
+};
 
 /* the decision of foliage.plantFit on plain functions, so the editor sink can run it with the real trees / terrain of the grown scene:
    env = { rho, big, hit, ground, depth, wet(bool), amount } -> { keep: Uint8Array, density: Float32Array (rate x density x amount, for the ground reserve), y: Float32Array (ground - sink) } */

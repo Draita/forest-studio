@@ -11,21 +11,15 @@
  */
 import { mul, sstep } from '../../lib/util.js';
 import { createNoise2D } from './noise.js';
+import FLOOR from './floorRules.json' with { type: 'json' };
 import { cross, normalize, addScaled, quatEulerXYZ, quatAxisAngle, applyQuat, basis, rotY, mulM, scaleM, setPos, compose } from './mat.js';
 
 const Y = [0, 1, 0];
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const trunkR = t => t[3] / (t[4] ? 70 : 60);
 
-/* per type: sl slope (rise/run) fade-out [from, to]; sh crown-cover ramp-in; td distance-to-trunk band [in0, in1, out0, out1]; sn snow-depth fade-out; hl weight of hollows; nz [freq, lo, hi] noise mask */
-export const RULES = {
- log: { sl: [0.4, 0.8], nz: [0.04, -0.9, -0.4] },
- stump: { sl: [0.4, 0.8], nz: [0.04, -0.9, -0.4] },
- moss: { sl: [0.5, 1], sh: [0.15, 0.8], sn: [0.4, 1], hl: 0.4, nz: [0.12, -0.6, 0.1] },
- mush: { sl: [0.4, 0.9], sh: [0.3, 1], sn: [0.3, 0.8], hl: 0.6, nz: [0.15, -0.4, 0.2] },
- fern: { sl: [0.35, 0.8], sh: [0.2, 1], td: [0.5, 1.2, 5, 10], sn: [0.12, 0.42], hl: 0.5, nz: [0.1, -0.5, 0.3] },
- plant: { sl: [0.5, 1], nz: [0.2, -0.9, -0.3] }
-};
+/* per type density rules (floorRules.json layers: slope fade-out, crown-cover ramp-in, trunk-distance band, snow fade-out, hollows, noise mask) */
+export const RULES = FLOOR.layers;
 
 export function floorRules({ TR, ht, depth, wet, sd }) {
  const CS = 12;
