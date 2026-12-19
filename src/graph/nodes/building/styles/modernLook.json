@@ -7,6 +7,19 @@
   "enc": 0.12,
   "gain": 2.4
  },
+ "snow": {
+  "_": "Snow on flat parapet roofs (gen/flatSnow.js). slab = [base, per unit town snow] metres, noise = relative thickness variation; wind = azimuth deg the snow blows toward (+-windJit per building, lee edges and plant faces drift deepest); drift = parapet wedges (depth m scale, run m, seg = metres per wedge, base/lee = share, always against the wall); mod = drift wedge on the downwind plant face; melt = holes round warm plant (margin m per module var, run = share of units warm (1 = always), maxHoles, wet = deck film colour, floor = deck lift, bevel via edge); path = shovelled strip from the penthouse door (chance, w, minLen, maxLen); cap = snow on module tops (vars = chance per var, bare = share left bare, h = [min, max] m, inset, solarSlid = share of panel rows slid off); budget = extra tris allowed for drifts on plant + caps.",
+  "slab": [0.07, 0.24],
+  "noise": 0.15,
+  "wind": 250,
+  "windJit": 30,
+  "drift": { "depth": 1.2, "run": 1.0, "seg": 2.8, "base": 0.3, "lee": 0.9 },
+  "mod": { "depth": 0.6, "run": 2.2 },
+  "melt": { "margin": { "hvac": 0.5, "cooling": 0.8, "vent": 0.7, "skylight": 0.45 }, "run": { "hvac": 0.4, "cooling": 1, "vent": 1, "skylight": 0.85 }, "maxHoles": 5, "wet": [0.06, 0.065, 0.07], "floor": 0.0 },
+  "path": { "chance": 0.7, "w": 1.1, "minLen": 1.8, "maxLen": 7 },
+  "cap": { "vars": { "hvac": 1, "stair": 1, "lift": 1, "mech": 1, "tank": 1, "solar": 1 }, "bare": 0.12, "h": [0.05, 0.2], "inset": 0.04, "solarSlid": 0.3 },
+  "budget": 200
+ },
  "crown": {"minH": 45, "beacon": {"color": [1, 0.06, 0.04], "size": 0.22, "lift": 0.75}, "cornice": {"h": 0.35, "out": 0.28, "lift": 0.55}, "penthouse": {"chance": 0.75, "share": [0.3, 0.5], "h": [2.8, 5.5], "setback": 0.55, "tone": 0.9}},
  "room": {
   "_": "interior mapping of the lit windows (gen/roomNode.js, material key wroom): depth = room depth range in m, tint = wall albedo range, sat = tint saturation, ambient + lamp = light level (lamp falls off with distance), lampDisc = ceiling lamp brightness, furniture / curtain = chance per room, shopGain = shop front boost, gain = overall exposure (the soft shoulder 1 - exp(-x) keeps it from clipping)",

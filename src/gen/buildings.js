@@ -12,6 +12,7 @@ import { styleOf } from '../graph/nodes/building/styles/index.js';
 import { mul, sstep } from '../lib/util.js';
 import LOOK from './buildingLook.json' with { type: 'json' };
 import { hh, wh, vn, window_, mwin_, door_, shutter_, post_, brace_, sign_, dormer_, chimney_, modern_, rooftop_, archPts, archRise } from './buildingMods.js';
+import { flatSnow } from './flatSnow.js';
 import ML from '../graph/nodes/building/styles/modernLook.json' with { type: 'json' };
 import MM from '../graph/nodes/building/styles/modernModules.json' with { type: 'json' };
 
@@ -427,6 +428,7 @@ export function buildingMesh(spec, snow = 0) {
  /* roof */
  const roof = spec.roof;
  const slabs = [];
+ const flatModern = !!pal.mod && !!roof && roof.type === 'flat' && sn > 0.04;
  const chims = (spec.modules || []).filter(m => m.type === 'chimney' && m.pos).map(m => m.pos);
  if (roof) {
   const y0 = roof.y0 || 0;
@@ -508,6 +510,8 @@ export function buildingMesh(spec, snow = 0) {
    for (const { f, p } of slabs) {
     const ny = f.normal[1];
     if (ny < 0.3) continue;
+    /* modern flat roofs: the deck snow is flatSnow's (slab, melt holes, drifts, caps) */
+    if (flatModern && f.kind === 'flat') continue;
     const pitch = Math.acos(Math.min(1, ny));
     const dep = (f.kind === 'coping' ? 0.05 : (0.07 + 0.24 * sn) * 1.25) * (1 - sstep(0.45, 1.05, pitch));
     /* steep pitches (>~50 deg) only hold a thin dusting: no pillow islands, bullnose and mid-slab thickening fade with the pitch */
@@ -672,6 +676,7 @@ export function buildingMesh(spec, snow = 0) {
  /* tower crown (modern styles over crown.minH, data in modernLook.json "crown"): cornice band round the top, a mechanical penthouse, red aviation beacons on the roof corners (hash stream, no rng) */
  const CR = ML.crown;
  const crown = pal.mod && topY >= CR.minH && fl.length ? crownOf(spec, ring(fl.length - 1), (spec.roof && spec.roof.y0) || topY, pal, sd, B, edge, frameOf) : null;
+ if (flatModern) flatSnow(B, spec, roof, roof.y0 || 0, pal, sn, SNOW, crown);
  /* modules */
  const lit = !!spec.lit;
  for (const m of spec.modules || []) {
