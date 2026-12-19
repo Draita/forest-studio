@@ -36,8 +36,8 @@ import * as foliageSink from './sinks/foliage.js';
 import * as outputSink from './sinks/output.js';
 
 /* nodes migrate.js owns and may remove again (the forest generator, the template tree, one node per tree layer) */
-const OWNED = /^(forest|tree|layer\d+(\..+)?|plant(Pts|Fit|Keep)|(grass|fern|bramble|spruce|seedling)(Asset|Kind|Inst))$/;
-const LAYER = /^layer\d+(\.|$)/;
+const OWNED = /^(forest|tree|(layer|house)\d+(\..+)?|plant(Pts|Fit|Keep)|(grass|fern|bramble|spruce|seedling)(Asset|Kind|Inst))$/;
+const LAYER = /^(layer|house)\d+(\.|$)/;
 const SUN = { sunElev: 'elev', sunAzim: 'azim', sunIntensity: 'intensity', sunColor: 'color' };
 
 export function createWorld(h) {
@@ -97,6 +97,8 @@ export function createWorld(h) {
   for (const n of f.nodes) {
    const old = nodeOf(g, n.id);
    if (!old) g.nodes.push(n);
+   /* an owned node that changed type (a drawn house's fp: building.footprint -> building.drawnFootprint) is replaced whole */
+   else if (old.type !== n.type && OWNED.test(n.id)) Object.assign(old, n);
    else if (old.type === n.type) old.params = n.id === 'windField' || n.id === 'outLod' ? { ...old.params, ...n.params } : n.params; /* the wind node also holds the region / shelter the S.wind slider set does not */
   }
   g.nodes = g.nodes.filter(n => !OWNED.test(n.id) || ids.has(n.id));
@@ -108,7 +110,7 @@ export function createWorld(h) {
   /* the order loadGraph and the graph commands keep: a merged layer otherwise sits at the end, and the graph a history restore loads (sorted) hashes differently from the live one */
   const by = k => (a, b) => (k(a) < k(b) ? -1 : k(a) > k(b) ? 1 : 0);
   g.nodes.sort(by(n => n.id)), g.links.sort(by(linkId)), g.exposed.sort(by(e => `${e.node}.${e.param}`));
-  for (const k of Object.keys(g.groups)) if (/^layer\d+$/.test(k) && !f.groups[k]) delete g.groups[k];
+  for (const k of Object.keys(g.groups)) if (/^(layer|house)\d+$/.test(k) && !f.groups[k]) delete g.groups[k];
   for (const k of Object.keys(f.groups)) g.groups[k] = f.groups[k];
   for (const e of f.exposed) {
    const x = g.exposed.find(q => q.node === e.node && q.param === e.param);

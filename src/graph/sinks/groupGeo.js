@@ -64,12 +64,14 @@ export function groupShape(p, seed, hh, bc, host) {
    A seed always goes to the same worker, whose evaluator cache then reruns only the edited nodes. Grown shapes: the last 160, by use */
 let TW = null;
 const ready = new Map(), wait = new Map(), bad = new Set(), gone = []; /* gone: shapes evicted past 160, freed by the next shapesPrune (or here, past another 160) */
-/* ponytail: frees an evicted shape's variants (and their LOD twins) without main.js's "no mesh uses it" check; one still drawn just uploads again. Hand overflow to main.js trimCaches if that ever shows */
+/* frees an evicted shape's variants (and their LOD twins); one the current scene took (gen === shapeGen) may still be drawn, so it is only let go, its meshes keep it alive */
 const freeShape = g => {
+ if (g.gen === shapeGen) return void shaped.delete(g);
  shaped.get(g)?.forEach(v => v && [v.b, v.l, v.s, v.co].forEach(x => x && (lodC.get(x)?.forEach(l => l !== x && l.dispose()), x.dispose())));
  shaped.delete(g);
 };
-const keyOf = (p, seed, hh) => JSON.stringify([{ ...p, pts: undefined }, seed, hh]);
+/* only what lib/treeGroups.js growGroup (treeGraph, groupParts, kindOf) and lib/groupShade.js shadeGroup read from p: a count, lean or colour edit regrows nothing */
+const keyOf = (p, seed, hh) => JSON.stringify([p.species, p.preset, p.parts, p.gp, p.twigs, p.branches, p.snow, seed, hh]);
 /* shapeGen: the scene a shape was last taken by. A scene replace (main.js applyState) drops the shapes the new scene did not take: ~13 MB each, and the last 160 held 2 GB after a few scene switches */
 let shapeGen = 0;
 const took = k => {

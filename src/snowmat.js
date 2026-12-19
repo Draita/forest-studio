@@ -92,6 +92,8 @@ export const snowLiveN = () =>
 sssMat(snowMat);
 snowMat.clone = function () {
  const c = sssMat(THREE.MeshPhysicalMaterial.prototype.clone.call(this));
+ c.roughnessNode = this.roughnessNode; /* a clone made while Live is on takes the Live nodes like propmats.js snowClone; outside Live these are null / sssN (main.js lqMats), so nothing changes */
+ c.emissiveNode = this.emissiveNode;
  c.userData.snowL = true; /* main.js lqMats finds every snow clone by this */
  if (c.normalMap === groundN) c.normalMap = snowN; // clones (rocks, props) keep the 12 m tile their uv expects; only the terrain takes the big ground bake
  return c;

@@ -1,0 +1,193 @@
+{
+ "house": {
+  "name": "Concrete block",
+  "style": "concreteBlock"
+ },
+ "version": 1,
+ "seed": 1,
+ "nodes": [
+  {
+   "id": "ground",
+   "type": "building.ground",
+   "v": 1,
+   "params": {},
+   "pos": [
+    0,
+    0
+   ],
+   "group": "house-concreteBlock"
+  },
+  {
+   "id": "fp",
+   "type": "building.footprint",
+   "v": 1,
+   "params": {
+    "style": "concreteBlock",
+    "shape": "auto",
+    "w": 0,
+    "d": 0,
+    "x": 0,
+    "z": 0,
+    "rot": 0,
+    "seed": 1
+   },
+   "pos": [
+    0,
+    0
+   ],
+   "group": "house-concreteBlock"
+  },
+  {
+   "id": "mass",
+   "type": "building.mass",
+   "v": 1,
+   "params": {
+    "style": "concreteBlock",
+    "floors": 0,
+    "storeyH": 0,
+    "jetty": -1,
+    "groundH": 0,
+    "partyMask": 0
+   },
+   "pos": [
+    260,
+    0
+   ],
+   "group": "house-concreteBlock"
+  },
+  {
+   "id": "facade",
+   "type": "building.facade",
+   "v": 1,
+   "params": {
+    "style": "concreteBlock",
+    "density": 1,
+    "door": true,
+    "shutters": -1,
+    "signs": -1
+   },
+   "pos": [
+    520,
+    0
+   ],
+   "group": "house-concreteBlock"
+  },
+  {
+   "id": "roof",
+   "type": "building.roof",
+   "v": 1,
+   "params": {
+    "style": "concreteBlock",
+    "type": "auto",
+    "pitch": 0,
+    "overhang": -1,
+    "dormers": -1,
+    "chimneys": -1
+   },
+   "pos": [
+    780,
+    0
+   ],
+   "group": "house-concreteBlock"
+  },
+  {
+   "id": "out",
+   "type": "building.assemble",
+   "v": 1,
+   "params": {
+    "enforceParty": true
+   },
+   "pos": [
+    1040,
+    0
+   ],
+   "group": "house-concreteBlock"
+  }
+ ],
+ "links": [
+  {
+   "from": [
+    "fp",
+    "spec"
+   ],
+   "to": [
+    "mass",
+    "spec"
+   ]
+  },
+  {
+   "from": [
+    "ground",
+    "ground"
+   ],
+   "to": [
+    "mass",
+    "ground"
+   ]
+  },
+  {
+   "from": [
+    "mass",
+    "spec"
+   ],
+   "to": [
+    "facade",
+    "spec"
+   ]
+  },
+  {
+   "from": [
+    "facade",
+    "spec"
+   ],
+   "to": [
+    "roof",
+    "spec"
+   ]
+  },
+  {
+   "from": [
+    "roof",
+    "spec"
+   ],
+   "to": [
+    "out",
+    "spec"
+   ]
+  }
+ ],
+ "groups": {
+  "house-concreteBlock": {
+   "id": "house-concreteBlock",
+   "name": "Concrete block",
+   "exposed": [
+    {
+     "node": "mass",
+     "param": "storeyH",
+     "label": "Storey height"
+    },
+    {
+     "node": "facade",
+     "param": "density",
+     "label": "Window density"
+    },
+    {
+     "node": "facade",
+     "param": "shutters",
+     "label": "Shutters"
+    },
+    {
+     "node": "roof",
+     "param": "dormers",
+     "label": "Dormers"
+    },
+    {
+     "node": "roof",
+     "param": "chimneys",
+     "label": "Chimneys"
+    }
+   ]
+  }
+ },
+ "exposed": []
+}

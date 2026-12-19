@@ -16,11 +16,11 @@ export const nPanes = P => SPL[P.s];
 export function normPanes(P) {
  const s = SPL[P?.s] ? P.s : '1',
   n = SPL[s],
-  p = (Array.isArray(P?.p) ? P.p : []).slice(0, 4).map(q => ({ c: CAMN[q?.c] ? q.c : '3d', sh: SHN[q?.sh] ? q.sh : 'ed' }));
+  p = (Array.isArray(P?.p) ? P.p : []).slice(0, 4).map(q => ({ c: CAMN[q?.c] ? q.c : '3d', sh: SHN[q?.sh] ? q.sh : 'ed', ...(q?.lv && { lv: 1 }) }));
  while (p.length < n) p.push({ ...DEF[p.length] });
  let r = false;
  p.forEach((q, i) => {
-  if (q.sh === 'live' && q.c === 'top') q.sh = 'ed'; /* the Live pipeline is perspective only */
+  if (q.sh === 'live' && q.c === 'top') (q.sh = 'ed'), (q.lv = 1); /* the Live pipeline is perspective only: lv remembers Live for when the pane turns 3D / Camera again (main.js setPanes) */
   if (q.sh !== 'render') return;
   if (r || i >= n) q.sh = 'ed';
   else (q.c = 'cam'), (r = true);

@@ -4,6 +4,7 @@
 //   pack()        the graph for the scene save, or undefined while it was never edited
 //   hot()         the pointer or focus is in the graph panel (global shortcuts must stay out)
 // A tree layer's nodes (layerN, layerN.<node> of its Pine / Oak group) are different: rebuild.treeEdit(n, local, key, value) records the edit on the layer (lib/treeGroups.js editTree), rebuild.trees() regrows those layers.
+// House layers (houseN, houseN.<node> of its house group) the same way: rebuild.houseEdit(n, local, key, value) (lib/houseGroups.js editHouse), rebuild.houses().
 // A panel edit pushes the changed wrapper params into S (world.push), then rebuilds only what the edit reaches, debounced.
 import { createGraph, nodeOf, downstream } from '../core/graph.js';
 import { SECTION_MAP } from '../migrate.js';
@@ -15,8 +16,9 @@ const SUN = new Set(['sunElev', 'sunAzim', 'sunIntensity', 'sunColor']);
 // which rebuild a wrapper node's change needs (the others only update S)
 const KIND = { terrain: 'terrain', landform: 'terrain', sculpt: 'terrain', rivers: 'terrain', paint: 'terrain', mesh: 'terrain', shore: 'terrain', frozen: 'terrain', sky: 'sky', sun: 'sun', fog: 'fog', pockets: 'fog', snowfall: 'snow', weather: 'snow', windField: 'wind' };
 // scene layer kind -> graph layer key (the Node Graph follows the scene selection)
-const FOLLOW = { trees: 'forest', scatter: 'forest', birds: 'forest', terrain: 'terrain', water: 'water', river: 'water', lake: 'water', ground: 'ground', cover: 'ground', foliage: 'foliage', atmosphere: 'atmosphere', fog: 'atmosphere', snow: 'atmosphere', sky: 'sky' };
+const FOLLOW = { building: 'houses', trees: 'forest', scatter: 'forest', birds: 'forest', terrain: 'terrain', water: 'water', river: 'water', lake: 'water', ground: 'ground', cover: 'ground', foliage: 'foliage', atmosphere: 'atmosphere', fog: 'atmosphere', snow: 'atmosphere', sky: 'sky' };
 const LAYER = /^layer(\d+)(?:\.(.+))?$/;
+const HOUSE = /^house(\d+)(?:\.(.+))?$/;
 const wrapper = id => id === 'sky' || id in SECTION_MAP;
 
 export function wireGraph({ world, gui, panel, rebuild, commit, sync }) {
@@ -44,8 +46,8 @@ export function wireGraph({ world, gui, panel, rebuild, commit, sync }) {
   const go = ks => {
    for (const k of ks) if (all || f.has(k)) rebuild[k]?.();
   };
-  if (all) go(['terrain', 'sky', 'sun', 'fog', 'snow', 'wind', 'trees']);
-  else (world.pin ? world.pin(() => go(['terrain', 'sky', 'sun', 'fog', 'snow', 'wind'])) : go(['terrain', 'sky', 'sun', 'fog', 'snow', 'wind'])), go(['trees']);
+  if (all) go(['terrain', 'sky', 'sun', 'fog', 'snow', 'wind', 'trees', 'houses']);
+  else (world.pin ? world.pin(() => go(['terrain', 'sky', 'sun', 'fog', 'snow', 'wind'])) : go(['terrain', 'sky', 'sun', 'fog', 'snow', 'wind'])), go(['trees', 'houses']);
   /* the setParam ticks skipped the snapshot: take it once for the edit */
   if (baseStale) ((baseStale = false), (base = snapshot()));
   sync?.();
@@ -67,11 +69,17 @@ export function wireGraph({ world, gui, panel, rebuild, commit, sync }) {
    node = nodeOf(store.g, id);
   if (!node) return false;
   const v = node.params[cmd.name],
-   ly = LAYER.exec(id);
+   ly = LAYER.exec(id),
+   hs = HOUSE.exec(id);
   if (ly) {
    if (cmd.name !== 'data') {
     rebuild.treeEdit?.(+ly[1], ly[2] || null, cmd.name, v);
     need.add('trees');
+   }
+  } else if (hs) {
+   if (cmd.name !== 'data') {
+    rebuild.houseEdit?.(+hs[1], hs[2] || null, cmd.name, v);
+    need.add('houses');
    }
   } else if (wrapper(id)) {
    world.push(id, cmd.name, v);
@@ -90,10 +98,15 @@ export function wireGraph({ world, gui, panel, rebuild, commit, sync }) {
   if (k === 'pv' && isTick(cmd) && (cmd.op === 'batch' ? cmd.cmds.every(c => tick(c)) : tick(cmd))) return void performance.measure('graph:tick', { start: t0 });
   const cur = snapshot();
   for (const [gid, ref] of refsOf()) {
-   const m = LAYER.exec(gid);
+   const m = LAYER.exec(gid),
+    h = HOUSE.exec(gid);
    if (m && refBase.get(gid) !== ref) {
     rebuild.treeEdit?.(+m[1], '@part', store.g.groups[gid].slot, ref);
     need.add('trees');
+    swapped = true;
+   } else if (h && refBase.get(gid) !== ref) {
+    rebuild.houseEdit?.(+h[1], '@part', store.g.groups[gid].slot, ref);
+    need.add('houses');
     swapped = true;
    }
   }
@@ -102,12 +115,19 @@ export function wireGraph({ world, gui, panel, rebuild, commit, sync }) {
    if (base.get(id) === js) continue;
    const node = nodeOf(store.g, id),
     old = base.has(id) ? JSON.parse(base.get(id)) : {};
-   const ly = LAYER.exec(id);
+   const ly = LAYER.exec(id),
+    hs = HOUSE.exec(id);
    if (ly) {
     for (const k in node.params) {
      if (k === 'data' || JSON.stringify(node.params[k]) === JSON.stringify(old[k])) continue;
      rebuild.treeEdit?.(+ly[1], ly[2] || null, k, node.params[k]);
      need.add('trees');
+    }
+   } else if (hs) {
+    for (const k in node.params) {
+     if (k === 'data' || JSON.stringify(node.params[k]) === JSON.stringify(old[k])) continue;
+     rebuild.houseEdit?.(+hs[1], hs[2] || null, k, node.params[k]);
+     need.add('houses');
     }
    } else if (wrapper(id)) {
     for (const k in node.params) {

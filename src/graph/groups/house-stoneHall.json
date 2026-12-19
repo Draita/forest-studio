@@ -1,0 +1,193 @@
+{
+ "house": {
+  "name": "Stone hall",
+  "style": "stoneHall"
+ },
+ "version": 1,
+ "seed": 1,
+ "nodes": [
+  {
+   "id": "ground",
+   "type": "building.ground",
+   "v": 1,
+   "params": {},
+   "pos": [
+    0,
+    0
+   ],
+   "group": "house-stoneHall"
+  },
+  {
+   "id": "fp",
+   "type": "building.footprint",
+   "v": 1,
+   "params": {
+    "style": "stoneHall",
+    "shape": "auto",
+    "w": 0,
+    "d": 0,
+    "x": 0,
+    "z": 0,
+    "rot": 0,
+    "seed": 1
+   },
+   "pos": [
+    0,
+    0
+   ],
+   "group": "house-stoneHall"
+  },
+  {
+   "id": "mass",
+   "type": "building.mass",
+   "v": 1,
+   "params": {
+    "style": "stoneHall",
+    "floors": 0,
+    "storeyH": 0,
+    "jetty": -1,
+    "groundH": 0,
+    "partyMask": 0
+   },
+   "pos": [
+    260,
+    0
+   ],
+   "group": "house-stoneHall"
+  },
+  {
+   "id": "facade",
+   "type": "building.facade",
+   "v": 1,
+   "params": {
+    "style": "stoneHall",
+    "density": 1,
+    "door": true,
+    "shutters": -1,
+    "signs": -1
+   },
+   "pos": [
+    520,
+    0
+   ],
+   "group": "house-stoneHall"
+  },
+  {
+   "id": "roof",
+   "type": "building.roof",
+   "v": 1,
+   "params": {
+    "style": "stoneHall",
+    "type": "auto",
+    "pitch": 0,
+    "overhang": -1,
+    "dormers": -1,
+    "chimneys": -1
+   },
+   "pos": [
+    780,
+    0
+   ],
+   "group": "house-stoneHall"
+  },
+  {
+   "id": "out",
+   "type": "building.assemble",
+   "v": 1,
+   "params": {
+    "enforceParty": true
+   },
+   "pos": [
+    1040,
+    0
+   ],
+   "group": "house-stoneHall"
+  }
+ ],
+ "links": [
+  {
+   "from": [
+    "fp",
+    "spec"
+   ],
+   "to": [
+    "mass",
+    "spec"
+   ]
+  },
+  {
+   "from": [
+    "ground",
+    "ground"
+   ],
+   "to": [
+    "mass",
+    "ground"
+   ]
+  },
+  {
+   "from": [
+    "mass",
+    "spec"
+   ],
+   "to": [
+    "facade",
+    "spec"
+   ]
+  },
+  {
+   "from": [
+    "facade",
+    "spec"
+   ],
+   "to": [
+    "roof",
+    "spec"
+   ]
+  },
+  {
+   "from": [
+    "roof",
+    "spec"
+   ],
+   "to": [
+    "out",
+    "spec"
+   ]
+  }
+ ],
+ "groups": {
+  "house-stoneHall": {
+   "id": "house-stoneHall",
+   "name": "Stone hall",
+   "exposed": [
+    {
+     "node": "mass",
+     "param": "storeyH",
+     "label": "Storey height"
+    },
+    {
+     "node": "facade",
+     "param": "density",
+     "label": "Window density"
+    },
+    {
+     "node": "facade",
+     "param": "shutters",
+     "label": "Shutters"
+    },
+    {
+     "node": "roof",
+     "param": "dormers",
+     "label": "Dormers"
+    },
+    {
+     "node": "roof",
+     "param": "chimneys",
+     "label": "Chimneys"
+    }
+   ]
+  }
+ },
+ "exposed": []
+}

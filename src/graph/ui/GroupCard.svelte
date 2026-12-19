@@ -4,6 +4,7 @@
  import { T } from '../core/types.js';
  import { st, store, groupChain, setRef } from './store.svelte.js';
  import { SPECIES_LIST } from '../lib/treeGroups.js';
+ import { STYLE_IDS } from '../nodes/building/styles/index.js';
  import { registry } from '../core/registry.js';
 
  let { id } = $props();
@@ -37,7 +38,7 @@
   {#if grp.slot}
    <!-- a part of a tree group: pick the species it comes from (Oak crown on a Pine trunk) -->
    <select class="nodrag" value={grp.ref} onchange={e => setRef(gid, e.currentTarget.value)} onpointerdown={e => e.stopPropagation()}>
-    {#each SPECIES_LIST as s (s)}<option value={s}>{s}</option>{/each}
+    {#each /^house\d+\./.test(gid) ? STYLE_IDS : SPECIES_LIST as s (s)}<option value={s}>{s}</option>{/each}
    </select>
   {/if}
   {#each ports.ins as p (p.join('.'))}

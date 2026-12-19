@@ -39,17 +39,19 @@ export const ROOF_LOD = { at: [[0, 150, 40, 0.25], [0, 0, 45, 0.375]] };
 
 export function buildingMesh(spec, snow = 0) {
  if (!spec || !spec.footprint || spec.footprint.length < 3) return { g: {}, r: 0, h: 0, lit: false };
- const S = styleOf(spec.style);
+ /* swapped parts (lib/houseGroups.js): spec.looks.walls / .roof name the style the walls / roof take their materials and colours from; none = spec.style */
+ const S = styleOf(spec.looks?.walls || spec.style);
+ const R = spec.looks?.roof ? styleOf(spec.looks.roof) : spec.looks?.walls ? styleOf(spec.style) : S;
  const rng = mul((spec.seed * 2654435 + 77) | 0);
  const B = new BGeo();
  const M = S.materials || {};
  const C = S.colors || {};
  const pal = {
   wk: M.wall || 'plaster',
-  rk: M.roof || 'slate',
+  rk: (R.materials || {}).roof || 'slate',
   fk: 'htimber',
   wall: hex(pick(rng, C.wall || '#d9cdb4')),
-  roof: hex(pick(rng, C.roof || '#555555')),
+  roof: hex(pick(rng, (R.colors || {}).roof || '#555555')),
   seed: spec.seed | 0,
   trim: hex(C.trim || '#e8e0d0'),
   frame: hex(C.frame || '#3b2a1c'),
@@ -67,7 +69,7 @@ export function buildingMesh(spec, snow = 0) {
    pal.trim = hex(hh(sd, 3) < 0.6 ? '#efe9dc' : '#cfc6b4');
   }
  }
- if (pal.gothic) pal.roof = hex('#383d48');
+ if (R.id === 'church') pal.roof = hex('#383d48');
  else if (pal.rk === 'slate' && hh(sd, 4) < 0.55) {
   pal.rk = 'rtile';
   pal.roof = hex(TILES[Math.floor(hh(sd, 5) * TILES.length)]);

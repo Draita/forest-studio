@@ -116,7 +116,7 @@ import { updateChunks, macroTrace } from './macro/chunks.js';
 import { wireMacro, worldGui, topY, groundH, groundFar, traceFar } from './macro/wire.js';
 import { spawnTreeWorker } from './graph/lib/treeSpawn.js';
 import { wireGraph } from './graph/ui/wire.js';
-import { makeBuildingSpec } from './graph/lib/buildingPipeline.js';
+import { growHouse, editHouse, houseParts, swapPart as swapHousePart, SLOTS as HOUSE_SLOTS } from './graph/lib/houseGroups.js';
 import { buildingMesh, ROOF_LOD } from './gen/buildings.js';
 import { STYLE_IDS } from './graph/nodes/building/styles/index.js';
 import { ROOF_TYPES } from './graph/nodes/building/roofs/index.js';
@@ -375,6 +375,7 @@ function evApply() {
 export const shore = new THREE.Group();
 scene.add(shore);
 const treeDirty = new Set(); /* tree layers edited in the node graph, regrown by the trees hook */
+const houseDirty = new Set(); /* the same for house layers */
 let GW; /* the node-graph panel wiring (graph/ui/wire.js), set once the panel is mounted */
 /* the scene's terrain, lake, streams and fog build through the world graph (graph/world.js): S -> migrateState -> evaluator -> sinks */
 export const world = createWorld({
@@ -397,8 +398,8 @@ export const world = createWorld({
   clear, shore, circle: (r, n) => new THREE.CircleGeometry(r, n).rotateX(-Math.PI / 2) }),
  atmosCtx: () => ({ S, applyFog, buildSnow }),
  skyCtx: () => ({ sky, sun, bounce, scene, BGI, LQSKY, sunU, sunC, aimSun, tintFog, dirty, clouds: applyClouds }),
- /* the tree layers join the graph: every trees layer with its Pine / Oak group (graph/migrate.js) */
- worldOpts: () => ({ objs: objs.children.filter(o => o.userData.kind === 'trees').map(o => ['trees', { ...o.userData.p, pts: undefined, sk: undefined }, o.position.toArray(), o.rotation.y, o.scale.x, o.name]) })
+ /* the tree and house layers join the graph: every trees layer with its Pine / Oak group, every building with its house group (graph/migrate.js) */
+ worldOpts: () => ({ objs: objs.children.filter(o => o.userData.kind === 'trees' || o.userData.kind === 'building').map(o => [o.userData.kind, o.userData.kind === 'trees' ? { ...o.userData.p, pts: undefined, sk: undefined } : o.userData.p, o.position.toArray(), o.rotation.y, o.scale.x, o.name]) })
 });
 /* the one host of the ground / plant sinks (graph/sinks/ground.js, foliage.js): buildLife = world.life(lifeHost). Wells and the weather sync stay with their feature entries and natSync */
 const lifeHost = {
@@ -1474,7 +1475,7 @@ const builders = {
   const key = JSON.stringify([p, Math.round(Ht(o.position.x, o.position.z) * 20), Math.round(o.rotation.y * 100), s, Math.round(o.position.x * 20), Math.round(o.position.z * 20)]);
   let G = o.userData.bc?.key === key ? o.userData.bc.G : null;
   if (!G) {
-   const spec = makeBuildingSpec({ ...p, x: 0, z: 0, rot: 0 }, ground);
+   const spec = growHouse(p, ground); /* the layer's house group (graph/lib/houseGroups.js) */
    G = Object.assign(buildingMesh(spec, p.snow), { spec });
    o.userData.bc = { key, G };
   }
@@ -2089,7 +2090,7 @@ export function build(o) {
  }
  dirty('scene');
  LIFEK.has(o.userData.kind) && lifeQ();
- o.userData.kind === 'trees' && GW?.refresh(); /* the graph panel lists this layer's tree group */
+ ['trees', 'building'].includes(o.userData.kind) && GW?.refresh(); /* the graph panel lists this layer's tree or house group */
  refreshMarks();
  warmBVH();
  clearTimeout(trimT);
@@ -2775,8 +2776,8 @@ const lqGi = () => (giObj ??= ddgi({ renderer, scene, sun, sky: LQSKY, ground: H
    fg.forEach(b => ((b.material = b.userData.trace), (b.visible = false))); /* the raster volume material's screen-depth graph can't compile in a compute kernel */
    try {
     await pt.setScene(scene, pcam);
-    lqGi().update(giCamOf(), pt); /* the cache kernel builds its material graphs on first use: do it while the tracer's materials are on, not the raster TSL ones */
-    if (lqOn()) lqGiOk = true; /* Live left during the build: stays off */
+    const ok = lqGi().update(giCamOf(), pt); /* the cache kernel builds its material graphs on first use: do it while the tracer's materials are on, not the raster TSL ones */
+    if (lqOn() && ok !== false) lqGiOk = true; /* Live left during the build, or the update did not run: stays off */
    } finally {
     if (!traced()) fg.forEach(b => (b.material = b.userData.raster));
     if (!traced()) cardMats(false);
@@ -2790,11 +2791,21 @@ const lqGi = () => (giObj ??= ddgi({ renderer, scene, sun, sky: LQSKY, ground: H
  lqMat = () =>
   (PTQ = PTQ.catch(() => {}).then(() => {
    if (!lqOn() || !lqGiOk) return;
+   lqBuild = true; /* like lqScene: the loop draws nothing while the tracer's materials are on */
    cardMats(true);
+   const fg = allFog();
+   fg.forEach(b => ((b.material = b.userData.trace), (b.visible = false)));
    try {
     pt.updateMaterials();
+    giObj?.thaw?.(); /* the probes re-trace the new materials */
+    giObj?.update(giCamOf(), pt);
+   } catch (e) {
+    lqErr(e);
    } finally {
+    if (!traced()) fg.forEach(b => (b.material = b.userData.raster));
     if (!traced()) cardMats(false);
+    lqBuild = false;
+    lqCards();
     wake = performance.now();
    }
   })),
@@ -2840,6 +2851,7 @@ function lqSync() {
 function setLq(on) {
  const P = structuredClone(PN);
  P.p.forEach(q => (on ? q.sh === 'ed' && q.c !== 'top' && (q.sh = 'live') : q.sh === 'live' && (q.sh = 'ed')));
+ if (!on) P.p.forEach(q => delete q.lv); /* Live off: Top panes forget they were Live */
  if (mode !== 'edit') return (PN = normPanes(P)), (lq = on), setMode('edit');
  setPanes(P);
 }
@@ -2882,7 +2894,7 @@ async function setMode(m) {
   t0 = performance.now();
  } else {
   lodP = null;
-  cardMats(false);
+  PTQ.catch(() => {}).then(() => !traced() && cardMats(false)); /* after a queued tracer build, which needs its card materials on */
   $('hud').textContent = '';
   rViewReset();
   setPanes(prevView ?? PN);
@@ -2922,6 +2934,7 @@ setInterval(async () => {
 // ---------- view / selection ----------
 function setPanes(P) {
  PN = normPanes(P);
+ if (mode === 'edit') PN.p.forEach(q => q.lv && q.c !== 'top' && (lq && q.sh === 'ed' && (q.sh = 'live'), delete q.lv)); /* a Live pane that went Top and came back is Live again while Live is on */
  localStorage.setItem('fs.panes', JSON.stringify(PN));
  const E = eff(),
   f = E.p[E.f];
@@ -2929,7 +2942,7 @@ function setPanes(P) {
  active = CAMS[f.c];
  if (mode === 'edit') {
   S.render.live = live();
-  const l = visP().some(q => q.sh === 'live');
+  const l = visP().some(q => q.sh === 'live' || q.lv); /* a Live pane gone Top (lv) keeps Live on */
   if (l !== lq) (lq = l), lqSync();
  }
  lqUI();
@@ -2942,6 +2955,8 @@ function setPanes(P) {
  document.querySelectorAll('#views button').forEach(b => b.classList.toggle('on', SPL[E.s] === 1 && b.dataset.v === view));
  document.querySelectorAll('#paneL button').forEach(b => b.classList.toggle('on', b.dataset.s === E.s));
  $('lens').classList.toggle('on', camVis());
+ const hv = SURF[hovI];
+ if (hv?.matches(':hover') && hv.style.display !== 'none' && !tc.dragging) paneIn(hv); /* keys or a menu gave the pane under the pointer another camera: its controls and hoverCam follow (paneIn keeps a mid-drag control) */
 }
 // a pane object, or the old view names: one view ('3d' | 'top' | 'cam'), 'split' = top beside the camera. With several panes a name sets the pane under the pointer (or the focused one)
 function setView(v) {
@@ -2960,6 +2975,7 @@ function setPane(i, o) {
   q = P.p[i];
  if (o.sh === 'render') P.p.forEach(p => p.sh === 'render' && (p.sh = lq ? 'live' : 'ed')), (q.c = 'cam');
  if (o.c && o.c !== 'cam' && q.sh === 'render') q.sh = lq ? 'live' : 'ed';
+ if (o.sh) delete q.lv; /* a shading picked by hand forgets the Live a Top pane remembers */
  Object.assign(q, o);
  P.f = i;
  setPanes(P);
@@ -2972,16 +2988,18 @@ function paneMenu(i, k, x, y) {
   S2 = Object.entries(SPLN).map(([s2, t]) => ({ t, on: PN.s === s2, fn: () => setPanes({ ...PN, s: s2 }) }));
  ctxMenu(x, y, k === 'c' ? C : k === 'sh' ? H : [...C, '-', ...H, '-', ...S2]);
 }
-function paneDrag(e, ax) {
+function paneDrag(e, ax, d) {
  e.preventDefault();
+ d?.setPointerCapture(e.pointerId); /* the divider keeps the pointer over the canvas and outside the window */
  const o = $('panes').getBoundingClientRect(),
   mv = ev => {
    PN[ax] = Math.min(0.85, Math.max(0.15, ax === 'x' ? (ev.clientX - o.left) / o.width : (ev.clientY - o.top) / o.height));
    layout();
   },
-  up = () => (removeEventListener('pointermove', mv), removeEventListener('pointerup', up), setPanes(PN));
+  up = () => (removeEventListener('pointermove', mv), removeEventListener('pointerup', up), removeEventListener('pointercancel', up), setPanes(PN));
  addEventListener('pointermove', mv);
  addEventListener('pointerup', up);
+ addEventListener('pointercancel', up);
 }
 const ctlOn = (on = true) => {
  const u = c => PR.some(q => q.cam === c);
@@ -2997,15 +3015,16 @@ function tcTo(el) {
  tc.showY = el.cam !== tcam || tc.mode !== 'translate';
 }
 // orbit / fly controls and the gizmo follow the pane under the pointer; a press focuses it
+function paneIn(el) {
+ hovI = el.pane;
+ hoverCam = el.cam === pcam;
+ const c = el.cam === ecam ? ctlE : el.cam === tcam ? ctlT : ctlC;
+ if (c.domElement !== el && !(c.state > -1)) c.connect(el);
+ fitCam(PR[el.pane]);
+ tcTo(el);
+}
 SURF.forEach(el => {
- el.addEventListener('pointerenter', () => {
-  hovI = el.pane;
-  hoverCam = el.cam === pcam;
-  const c = el.cam === ecam ? ctlE : el.cam === tcam ? ctlT : ctlC;
-  if (c.domElement !== el && !(c.state > -1)) c.connect(el);
-  fitCam(PR[el.pane]);
-  tcTo(el);
- });
+ el.addEventListener('pointerenter', () => paneIn(el));
  el.addEventListener('pointerleave', () => (hoverCam = false));
  el.addEventListener(
   'pointerdown',
@@ -3032,7 +3051,7 @@ const camSettled = () => {
  }
  lastD = dv;
  /* view-tier jobs run when the camera settles: the life layer follows the camera past 15 m, and a turn past ~20 deg (the blown-snow veils are baked to the build camera's orientation) */
- if (lifeC && (pcam.position.distanceTo(lifeC) > 15 || dv.dot(lifeD) < 0.94)) sched.request('view', lifeQ, 'life.view');
+ if (lifeC && (pcam.position.distanceTo(lifeC) > 15 || (S.snowfall.blow && dv.dot(lifeD) < 0.94))) sched.request('view', lifeQ, 'life.view');
  aimSun();
  if (S.cam.af) applyCam();
  /* the flakes ride with the camera (fog.js snowAt): a rebuild only for a new lens (the build's spread, userData.b.h = tan(fov / 2) * 1.15), else every flake jumped when the camera stopped */
@@ -4002,6 +4021,26 @@ function treeParts(g, p) {
    .onFinishChange(v => (editTree(p, e.node, e.param, v), redo()));
  }
 }
+/* the house layer's group (graph/lib/houseGroups.js): one swap dropdown per part (shape, walls, roof: take it from another style) and the group's few sliders (edits go to p.gp) */
+function houseGroupGui(g, p) {
+ if (!sel) return;
+ const o = sel,
+  own = p.style || 'plasterTown',
+  f = g.addFolder('House group'),
+  redo = () => (build(o), commit(), GW?.refresh());
+ for (const slot of HOUSE_SLOTS)
+  f.add({ v: p.parts?.[slot] || own }, 'v', STYLE_IDS)
+   .name('Swap ' + slot)
+   .onChange(v => (swapHousePart(p, slot, v), redo()));
+ const gr = houseParts(p);
+ for (const e of gr.exposed) {
+  const n = gr.nodes.find(m => m.id === e.node),
+   d = nodeReg.get(n?.type)?.ins[e.param]?.desc || {};
+  f.add({ v: n.params[e.param] }, 'v', d.min ?? 0, d.max ?? Math.max(1, n.params[e.param] * 3), d.step ?? 0.01)
+   .name(e.label)
+   .onFinishChange(v => (editHouse(p, e.node, e.param, v), redo()));
+ }
+}
 export function objPanel() {
  // one of the panel's native dropdowns is open on the same object: rebuilding now orphans it and the pick lands on the destroyed select (jumps back); rebuild once it closes
  if (pkOpen?.isConnected && document.activeElement === pkOpen && sel === pObj) {
@@ -4142,6 +4181,11 @@ export function objPanel() {
    objGui.add(p, 'seed', 1, 999, 1).name('Variation (seed)');
    objGui.add(p, 'snow', 0, 1, 0.01).name('Snow cover');
    objGui.add(p, 'party', 0, 15, 1).name('Shared walls');
+   objGui.add({ r: () => startDraw(sel) }, 'r').name(p.fp ? 'Redraw outline' : 'Draw outline');
+   if (p.fp) objGui.add({ r: () => (delete p.fp, build(sel), commit(), rb()) }, 'r').name('Clear outline');
+   /* the whole design (style, outline, swapped parts, node edits) as a place brush under "Yours": each stamp gets the next seed, so copies vary. null clears a part when the brush is applied to another house */
+   objGui.add({ r: () => newBR({ name: sel.name || 'My house', kind: 'place', obj: 'building', p: { ...structuredClone(p), fp: p.fp ?? null, parts: p.parts ?? null, gp: p.gp ?? null } }, 'Name for your house design') }, 'r').name('Save as brush');
+   houseGroupGui(objGui, p);
   },
   birds: () => {
    const o = sel;
@@ -4498,6 +4542,9 @@ function applyState(st, keepHist) {
  /* keepHist: stay one undoable step instead of starting a new history */
  applied = true;
  endTool();
+ if (anim.playing) anim.pause(); /* a playing timeline would move the old scene's keys over the new one */
+ if (lqWas) lqGiOk = false; /* Live: the GI cache is the old scene's until lqScene rebuilds it */
+ if (lqWas && !keepHist) giObj?.reset?.(); /* a real scene open: every probe restamped */
  if (!keepHist) {
   $('layerFilter').value = '';
   $('out').scrollTop = 0;
@@ -4517,6 +4564,7 @@ function applyState(st, keepHist) {
  ROOF_LOD.at[0] = [st.cam[0], st.cam[2], ROOF_LOD.at[0][2], ROOF_LOD.at[0][3]]; /* fine roof snow around the scene's saved camera (build time only) */
  GW?.load(st);
  for (const k in d) k === 'graph' ? (S.graph = '') : Object.assign(S[k], d[k], st.s?.[k] || {});
+ S.render.lq = { ...d.render.lq, ...st.s?.render?.lq }; /* a save without newer Live keys keeps their defaults (the assign above is shallow) */
  clampS(...Object.keys(d));
  const arr = x => (Array.isArray(x) ? structuredClone(x) : []);
  S.shots = arr(st.s?.shots);
@@ -6029,7 +6077,7 @@ export function startDraw(target, kind, flock) {
  begin(
   { type: 'draw', pts: [], target, k, flock, fly },
   'trail',
-  k === 'flight' ? 'Click two or more points, then choose Finish path' : `Click points for the ${{ trail: 'trail', fence: 'fence', river: 'river course', town: 'town boundary' }[k]} · drag for freehand · double-click or Enter finishes · Backspace removes the last point · Esc cancels`
+  k === 'flight' ? 'Click two or more points, then choose Finish path' : `Click points for the ${{ trail: 'trail', fence: 'fence', river: 'river course', town: 'town boundary', building: 'house corners' }[k]} · drag for freehand · double-click or Enter finishes · Backspace removes the last point · Esc cancels`
  );
  setLine(preview, []);
  tools.add(preview);
@@ -6063,6 +6111,8 @@ export function drawPreview() {
  if ((tool.k === 'river') !== !!rvLine.parent) rvShow(tool.k === 'river');
  const air = tool.k === 'flight',
   C = [...tool.pts, ...(tool.at && !tool.on ? [tool.at] : [])];
+ /* a house outline: straight walls, closed back to the first corner */
+ if (tool.k === 'building') return setLine(preview, C.length > 1 ? [...C, C[0]].map(v => new V3(v.x, Ht(v.x, v.z) + 0.1, v.z)) : []);
  const cv = new THREE.CatmullRomCurve3(
   C.map(v => new V3(v.x, air ? v.y + (tool.fly ?? DP.fly) : 0, v.z)),
   false,
@@ -6082,6 +6132,26 @@ function townFrom(P, T) {
  ground(o);
  build(o);
  select(o);
+}
+// a drawn house: the building moves to the outline's centre and keeps the corners in p.fp (house-local; graph/lib/houseGroups.js grows it with building.drawnFootprint)
+function houseFrom(P, T) {
+ endTool();
+ if (!T) return;
+ const c = P.reduce((a, v) => a.add(v), new V3()).divideScalar(P.length);
+ T.position.set(c.x, T.position.y, c.z);
+ /* the house turns to its longest drawn wall, so the outline sits square in the house's own frame (the roof snow mesh and the corner snap of building.drawnFootprint work along those axes) */
+ let ax = 0,
+  best = -1;
+ P.forEach((a, i) => {
+  const b = P[(i + 1) % P.length],
+   l = Math.hypot(b.x - a.x, b.z - a.z);
+  if (l > best) ((best = l), (ax = Math.atan2(-(b.z - a.z), b.x - a.x)));
+ });
+ T.rotation.y = ax;
+ T.userData.p.fp = P.map(v => loc(T, v));
+ ground(T);
+ build(T);
+ select(T);
 }
 // Bake to buildings: each lot spec becomes its own KIND.building layer (oriented rect on the ridge axis, same style / floors / roof / party walls / seed); the town layer is removed
 function bakeTown(o) {
@@ -6114,6 +6184,10 @@ export function finishDraw() {
  endTool();
  if (k === 'town') {
   townFrom(P, T);
+  return commit();
+ }
+ if (k === 'building') {
+  houseFrom(P, T);
   return commit();
  }
  if (T) {
@@ -6317,7 +6391,8 @@ function pan(dx, dy) {
  dirty('cam');
 }
 const frame = $('frame');
-let wheelT = 0;
+let wheelT = 0,
+ focA = 0; /* the wheel lens zoom's unrounded focal */
 // render mode: wheel zooms and drag pans the finished pixels on screen (like an image viewer), so sampling never restarts; double-click resets
 let rz = 1,
  rt = [0, 0],
@@ -6399,13 +6474,15 @@ frame.addEventListener(
   e.preventDefault();
   e.stopPropagation();
   if (!e.ctrlKey && !e.altKey) {
-   const d = pcam.getWorldDirection(new V3()).multiplyScalar(-Math.max(-4, Math.min(4, e.deltaY * 0.02)) * (e.shiftKey ? 5 : 1));
+   const d = pcam.getWorldDirection(new V3()).multiplyScalar(-Math.max(-4, Math.min(4, e.deltaY * (e.deltaMode === 1 ? 16 : 1) * 0.02)) * (e.shiftKey ? 5 : 1)); /* deltaMode 1 = lines (Firefox) */
    pcam.position.add(d);
    ctlC.target.add(d);
    if (S.cam.walk) eyeLevel();
    dirty('cam');
   } else {
-   S.cam.focal = Math.round(Math.max(14, Math.min(300, S.cam.focal * Math.exp(-e.deltaY * 0.0012))));
+   if (Math.round(focA) !== S.cam.focal) focA = S.cam.focal; /* the focal changed elsewhere (slider, keys, a shot) */
+   focA = Math.max(14, Math.min(300, focA * Math.exp(-e.deltaY * (e.deltaMode === 1 ? 16 : 1) * 0.0012))); /* unrounded: small trackpad-pinch steps add up; deltaMode 1 = lines (Firefox) */
+   S.cam.focal = Math.round(focA);
    applyCam();
    sync();
   }
@@ -6790,6 +6867,17 @@ GW = wireGraph({
    treeDirty.forEach(o => o.parent && build(o));
    treeDirty.clear();
   },
+  /* house layer n the same way (lib/houseGroups.js); its transform stays the object's (moved in the viewport) */
+  houseEdit: (n, local, k, v) => {
+   const o = objs.children.filter(c => c.userData.kind === 'building')[n - 1];
+   if (!o || (!local && ['x', 'z', 'rot'].includes(k))) return;
+   editHouse(o.userData.p, local, k, v);
+   houseDirty.add(o);
+  },
+  houses: () => {
+   houseDirty.forEach(o => o.parent && build(o));
+   houseDirty.clear();
+  },
   sky: applySky,
   sun: applySun,
   wind: () => {
@@ -6811,7 +6899,7 @@ onMacro(() => {
  aimSun(); /* the macro world moved the ground: the shadow box re-aims */
 });
 initGraphDraw({ scene, Ht, ground: hitGround, rayOf: e => (pick(e) ? ray.ray : null), startBrush, setBrushSize: r => (B.paint.size = r), wake: () => (wake = performance.now()) });
-initLayerView({ scene, wake: () => (wake = performance.now()), roots: { terrain: () => [terrain], water: () => [water, shore], forest: () => objs.children.filter(o => ['trees', 'scatter', 'birds'].includes(o.userData.kind)), ground: () => LIFE.children.filter(o => o.name !== 'plants'), foliage: () => LIFE.children.filter(o => o.name === 'plants') } });
+initLayerView({ scene, wake: () => (wake = performance.now()), roots: { terrain: () => [terrain], water: () => [water, shore], forest: () => objs.children.filter(o => ['trees', 'scatter', 'birds'].includes(o.userData.kind)), houses: () => objs.children.filter(o => o.userData.kind === 'building'), ground: () => LIFE.children.filter(o => o.name !== 'plants'), foliage: () => LIFE.children.filter(o => o.name === 'plants') } });
 // ---------- animation timeline (anim.js, ui/Timeline.svelte): systems register fn(t) and follow the scene time ----------
 anim.init(() => S.anim);
 anim.on = () => ui.v++;
@@ -7255,9 +7343,9 @@ const loopFn = t => {
   return thumbTick();
  }
  const L = live() && pt;
- L || lodTick(t);
- const vc = PR.find(q => q.sh === 'live')?.cam ?? active; /* streaming follows the Live camera, else the active one (LOD follows viewCam in lodTick) */
- if (macroForest.update(vc, multi())) wake = t; /* multi: no frustum cull, the other panes look elsewhere */
+ L || lqBuild || lodTick(t); /* lqBuild: the tracer's materials are on, no LOD swap mid-build */
+ const vc = viewCam(); /* streaming follows the Live camera, else the active one (top view: the perspective camera), like lodTick */
+ if (!lqBuild && macroForest.update(vc, multi())) wake = t; /* multi: no frustum cull, the other panes look elsewhere */
  if (S.wind.sway > 0) {
   windPrev.value = windTime.value;
   windTime.value = t / 1000;
@@ -7265,11 +7353,11 @@ const loopFn = t => {
   if (!LOW.on && objs.children.some(o => o.userData.kind === 'trees')) wake = t; /* slow device: sway only while something else draws */
  }
  for (const c of [ctlE, ctlT, ctlC]) if (c.enabled && c.update()) wake = t;
- if (MF.M && updateChunks(vc)) wake = t;
+ if (MF.M && !lqBuild && updateChunks(vc)) wake = t;
  if (wake !== wakeSelf) (wakeExt = wake), (lqN = 0);
  if (!L && lqIdle(t)) return; /* L: a Render pane is sampling, keep going */
  if (!L && t - wake > 1500 && !tween && !drag && !tool?.on) return; // editor renders on demand: an idle view costs no GPU (and its canvas reads back blank, so grain is rebuilt only on drawn frames)
- if (lqBuild && PR.every(q => q.sh === 'live')) return; /* the Live GI build has the tracer's materials on: only Live panes, so draw nothing and the canvas keeps the last frame (controls and streaming ran above) */
+ if (lqBuild && PR.some(q => q.sh === 'live')) return; /* the Live GI build has the tracer's materials on (editor panes too): draw nothing and the canvas keeps the last frame (controls and streaming ran above) */
  shadowTick(t);
  camProxy.position.copy(pcam.position);
  camProxy.quaternion.copy(pcam.quaternion);
@@ -7369,7 +7457,11 @@ async function savePoint(name, manual) {
  if (!manual && state === lastSaved) return;
  lastSaved = state;
  try {
-  await SP.add({ t: Date.now(), name: name || sceneName, auto: !manual, thumb: await canvasThumb(), sid: sceneId, trees: treeCount(), state });
+  /* read before the thumbnail's await: a scene opened meanwhile would file this save under its id */
+  const sid = sceneId;
+  const trees = treeCount();
+  const nm = name || sceneName;
+  await SP.add({ t: Date.now(), name: nm, auto: !manual, thumb: await canvasThumb(), sid, trees, state });
   if (manual) toast('Saved save point “' + (name || sceneName) + '”');
  } catch (e) {
   console.warn('autosave', e);
