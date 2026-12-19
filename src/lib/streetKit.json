@@ -4,9 +4,10 @@
   "asphaltWet": 0.9, "slush": [0.34, 0.34, 0.36], "salt": [0.78, 0.77, 0.74], "windrow": [0.42, 0.41, 0.4], "saltEdge": 0.35,
   "wet": {
    "_": "Wet asphalt of modern / mixed carriageways (gen/roadNode.js, TSL colour + roughness nodes on the asphalt key; the path tracer ignores them and reads the baked plain roughness / colour of paving.json asphalt). Lane layout comes from the ribbon: uv.y = signed lateral offset, uv1.x = carriageway half width, uv1.y = 1 on junction patches (no lanes). Noise is world space (m^-1 scale). track = wheel tracks at lane centre +- off (width w): slightly darker, damp-glossy (rough, mix = how far toward it); broken up along the road by noise stretched along travel (along / across = noise scale per m, lo..hi = threshold, broken = how much of the track the noise removes). puddle = noise above thresh (+ bias in tracks and at the kerb): roughness rough, albedo x dark. dry = salt-whitened drier patches (more likely between the tracks and at the centre line): rougher, lifted toward salt colour by mix. kerb = grey-brown wet slush band of width band along the kerb: colour, mix, roughness. grain = fine roughness mottling (scale, amp). min = roughness floor.",
-   "track": { "off": 0.85, "w": 0.6, "rough": 0.34, "dark": 0.86, "mix": 0.55, "along": 0.07, "across": 0.6, "lo": 0.3, "hi": 0.7, "broken": 0.7 },
-   "puddle": { "scale": 0.9, "thresh": 0.77, "soft": 0.04, "trackBias": 0.08, "kerbBias": 0.12, "rough": 0.04, "dark": 0.55 },
-   "dry": { "scale": 0.14, "thresh": 0.55, "soft": 0.12, "between": 0.22, "centre": 0.3, "centreW": 0.7, "rough": 0.78, "salt": [0.2, 0.2, 0.2], "mix": 0.5 },
+   "base": 0.3,
+   "track": { "off": 0.85, "w": 0.6, "rough": 0.2, "dark": 0.86, "mix": 0.9, "along": 0.07, "across": 0.6, "lo": 0.3, "hi": 0.7, "broken": 0.7 },
+   "puddle": { "scale": 0.9, "thresh": 0.73, "soft": 0.04, "trackBias": 0.12, "kerbBias": 0.14, "rough": 0.04, "dark": 0.55 },
+   "dry": { "scale": 0.14, "thresh": 0.68, "soft": 0.12, "between": 0.22, "centre": 0.3, "centreW": 0.7, "rough": 0.6, "salt": [0.2, 0.2, 0.2], "mix": 0.5 },
    "kerb": { "band": 0.75, "scale": 0.9, "colour": [0.1, 0.098, 0.095], "mix": 0.55, "rough": 0.62 },
    "grain": { "scale": 3.4, "amp": 0.1 },
    "min": 0.04

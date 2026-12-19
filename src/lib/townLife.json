@@ -13,6 +13,33 @@
   "body": { "hatch": 0.34, "sedan": 0.3, "suv": 0.28, "van": 0.08 },
   "litWeight": 0
  },
+ "people": {
+  "_": "Sparse static pedestrians in winter clothes (lib/streetPeople.js places them, gen/pedestrian.js builds the low-poly figures; types person-stand / person-walk / person-pair). density = people per 100 m of pavement side (modern / mixed: both sidewalks; old lanes: along the facades), cap = most per layer, variants = distinct figures per kind (each is cached geometry, merged per layer). kind = odds of standing / mid-stride / a facing pair. kerb = kerb height (m); kerbClear = free distance (m) from the kerb's inner edge to the person (the plough bank and slush ridge are about 0.35 m wide); wallClear = free distance from a facade or wall; shopFront = share of standers that face the facade (window shopping) and the distance (m) to it. old = lanes without pavement: minWidth = narrowest lane that gets people, outer / inner = the trodden strip beside the facade (m in from the carriageway edge, as the old-town boot trails). lift = height of the feet over the ground sample (m: road base + kerb top on modern pavements, base only on old cobbles). spacing = least distance between two figures (m); footprintPad / wallPad = clearance to building footprints / facade segments; propClear = clearance to street props (ignore = props people may stand beside: overhead wires, ground marks, parked cars). startClear / endClear / junctionK = free road length at the street ends and the junction radius factor. busStop = share of bus shelters with waiters (max per shelter, along = distance beside the shelter, m); crossing = per junction corner odds that someone waits at the crossing, push = distance outside the corner (m).",
+  "density": 1.5, "cap": 300, "variants": 12, "lift": { "modern": 0.19, "old": 0.05 },
+  "kind": { "stand": 0.42, "walk": 0.43, "pair": 0.15 },
+  "kerb": 0.18, "kerbClear": 0.8, "wallClear": 0.7,
+  "shopFront": { "odds": 0.35, "gap": 0.9 },
+  "old": { "minWidth": 3.6, "outer": 0.6, "inner": 1.3, "wallGap": 0.9, "density": 2.4 },
+  "spacing": 2.4, "footprintPad": 0.6, "wallPad": 0.45, "propClear": 0.75,
+  "ignore": ["manhole", "bare-bay", "car-capped", "car-dusted", "car-modern", "car", "hanging-lamp", "string-lights", "swag", "wire-span", "garland", "wall-lantern", "name-plaque", "wreath", "doorstep"],
+  "startClear": 6, "endClear": 6, "junctionK": 1.05,
+  "busStop": { "odds": 0.7, "max": 2, "along": 1.4 },
+  "crossing": { "odds": 0.14, "push": 1.8 },
+  "look": {
+   "_": "height = range (m, the mean of two draws); headRatio = body height / head height; shoulder = shoulder width / height; coatHem = hem height / body height. Colours are sRGB with weights: coat (charcoal, navy, camel, dark green, occasional red ...), trousers (dark), skin tones, hats / scarves / bags / hair / gloves / boots.",
+   "height": [1.6, 1.9], "headRatio": 7.5, "shoulder": 0.235, "coatHem": [0.36, 0.5],
+   "hatOdds": 0.75, "scarfOdds": 0.6, "bagOdds": 0.3,
+   "coat": [[[0.17, 0.18, 0.2], 3], [[0.13, 0.17, 0.27], 2.5], [[0.62, 0.48, 0.3], 1.6], [[0.12, 0.25, 0.17], 1.6], [[0.34, 0.3, 0.28], 1.5], [[0.5, 0.52, 0.55], 1], [[0.55, 0.1, 0.1], 0.9], [[0.4, 0.22, 0.14], 0.8]],
+   "trousers": [[[0.1, 0.1, 0.12], 3], [[0.14, 0.16, 0.22], 2], [[0.22, 0.2, 0.18], 1], [[0.28, 0.3, 0.34], 1]],
+   "skin": [[[0.94, 0.76, 0.66], 3], [[0.85, 0.64, 0.5], 2], [[0.68, 0.48, 0.36], 1.5], [[0.5, 0.33, 0.24], 1], [[0.34, 0.22, 0.17], 0.6]],
+   "hat": [[[0.14, 0.15, 0.17], 2], [[0.45, 0.14, 0.12], 1.2], [[0.55, 0.53, 0.5], 1.2], [[0.13, 0.2, 0.3], 1.2], [[0.7, 0.62, 0.45], 0.8]],
+   "scarf": [[[0.6, 0.12, 0.12], 2], [[0.2, 0.22, 0.3], 2], [[0.7, 0.66, 0.58], 1.5], [[0.25, 0.4, 0.3], 1]],
+   "bag": [[[0.2, 0.15, 0.1], 2], [[0.1, 0.1, 0.11], 2], [[0.35, 0.2, 0.12], 1]],
+   "hair": [[[0.1, 0.08, 0.07], 3], [[0.3, 0.2, 0.12], 2], [[0.55, 0.42, 0.22], 1.2], [[0.55, 0.55, 0.55], 0.8]],
+   "gloves": [[[0.08, 0.08, 0.09], 3], [[0.3, 0.2, 0.14], 1], [[0.6, 0.12, 0.12], 0.5]],
+   "boots": [[[0.07, 0.065, 0.06], 3], [[0.18, 0.12, 0.08], 1.5]]
+  }
+ },
  "folk": [["woman", "stand"], ["man", "walk"], ["woman", "walk"], ["man", "talk"], ["woman", "clasp"]],
  "tones": [0, 0.15, 0.3, 0.45, 0.6],
  "trails": {
