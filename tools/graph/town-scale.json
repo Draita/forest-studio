@@ -1,0 +1,344 @@
+[
+ {
+  "era": "old",
+  "target": 100,
+  "seed": 3,
+  "radius": 92,
+  "buildings": 101,
+  "evalMs": 7,
+  "meshMs": 321,
+  "totalMs": 328,
+  "tris": 357295,
+  "trisPerBuilding": 3538,
+  "topKeys": [
+   [
+    "htimber",
+    187651
+   ],
+   [
+    "plaster",
+    115299
+   ],
+   [
+    "rtile",
+    26329
+   ],
+   [
+    "stone",
+    14795
+   ],
+   [
+    "slate",
+    10747
+   ]
+  ],
+  "drawMerged": 8,
+  "drawUnmerged": 531,
+  "heapMB": 52,
+  "thrown": 0
+ },
+ {
+  "era": "old",
+  "target": 300,
+  "seed": 3,
+  "radius": 151,
+  "buildings": 293,
+  "evalMs": 8,
+  "meshMs": 754,
+  "totalMs": 762,
+  "tris": 856811,
+  "trisPerBuilding": 2924,
+  "topKeys": [
+   [
+    "htimber",
+    390942
+   ],
+   [
+    "plaster",
+    278322
+   ],
+   [
+    "rtile",
+    93180
+   ],
+   [
+    "slate",
+    51060
+   ],
+   [
+    "stone",
+    36843
+   ]
+  ],
+  "drawMerged": 8,
+  "drawUnmerged": 1569,
+  "heapMB": 60,
+  "thrown": 0
+ },
+ {
+  "era": "old",
+  "target": 400,
+  "seed": 3,
+  "radius": 198,
+  "buildings": 401,
+  "evalMs": 9,
+  "meshMs": 1044,
+  "totalMs": 1054,
+  "tris": 1186131,
+  "trisPerBuilding": 2958,
+  "topKeys": [
+   [
+    "htimber",
+    529278
+   ],
+   [
+    "plaster",
+    382179
+   ],
+   [
+    "rtile",
+    142809
+   ],
+   [
+    "slate",
+    63288
+   ],
+   [
+    "stone",
+    57367
+   ]
+  ],
+  "drawMerged": 8,
+  "drawUnmerged": 2204,
+  "heapMB": 108,
+  "thrown": 0
+ },
+ {
+  "era": "modern",
+  "target": 100,
+  "seed": 4,
+  "radius": 156,
+  "buildings": 97,
+  "evalMs": 5,
+  "meshMs": 139,
+  "totalMs": 144,
+  "tris": 128981,
+  "trisPerBuilding": 1330,
+  "topKeys": [
+   [
+    "concrete",
+    43343
+   ],
+   [
+    "brick",
+    43035
+   ],
+   [
+    "metal",
+    30189
+   ],
+   [
+    "wglass",
+    5271
+   ],
+   [
+    "wroom",
+    3144
+   ]
+  ],
+  "drawMerged": 9,
+  "drawUnmerged": 799,
+  "heapMB": 123,
+  "thrown": 0
+ },
+ {
+  "era": "modern",
+  "target": 300,
+  "seed": 4,
+  "radius": 250,
+  "buildings": 305,
+  "evalMs": 13,
+  "meshMs": 342,
+  "totalMs": 355,
+  "tris": 359981,
+  "trisPerBuilding": 1180,
+  "topKeys": [
+   [
+    "concrete",
+    125731
+   ],
+   [
+    "brick",
+    101327
+   ],
+   [
+    "metal",
+    89403
+   ],
+   [
+    "wglass",
+    18771
+   ],
+   [
+    "wroom",
+    12361
+   ]
+  ],
+  "drawMerged": 9,
+  "drawUnmerged": 2455,
+  "heapMB": 96,
+  "thrown": 0
+ },
+ {
+  "era": "modern",
+  "target": 400,
+  "seed": 4,
+  "radius": 302,
+  "buildings": 405,
+  "evalMs": 17,
+  "meshMs": 469,
+  "totalMs": 487,
+  "tris": 480941,
+  "trisPerBuilding": 1188,
+  "topKeys": [
+   [
+    "concrete",
+    157041
+   ],
+   [
+    "brick",
+    138027
+   ],
+   [
+    "metal",
+    121819
+   ],
+   [
+    "wglass",
+    28144
+   ],
+   [
+    "wroom",
+    17229
+   ]
+  ],
+  "drawMerged": 9,
+  "drawUnmerged": 3244,
+  "heapMB": 140,
+  "thrown": 0
+ },
+ {
+  "era": "mixed",
+  "target": 100,
+  "seed": 6,
+  "radius": 151,
+  "buildings": 98,
+  "evalMs": 5,
+  "meshMs": 141,
+  "totalMs": 146,
+  "tris": 138562,
+  "trisPerBuilding": 1414,
+  "topKeys": [
+   [
+    "concrete",
+    34208
+   ],
+   [
+    "metal",
+    23747
+   ],
+   [
+    "brick",
+    22889
+   ],
+   [
+    "htimber",
+    21483
+   ],
+   [
+    "plaster",
+    15254
+   ]
+  ],
+  "drawMerged": 13,
+  "drawUnmerged": 745,
+  "heapMB": 99,
+  "thrown": 0
+ },
+ {
+  "era": "mixed",
+  "target": 300,
+  "seed": 6,
+  "radius": 226,
+  "buildings": 308,
+  "evalMs": 10,
+  "meshMs": 463,
+  "totalMs": 473,
+  "tris": 493391,
+  "trisPerBuilding": 1602,
+  "topKeys": [
+   [
+    "htimber",
+    105103
+   ],
+   [
+    "concrete",
+    89331
+   ],
+   [
+    "plaster",
+    80406
+   ],
+   [
+    "brick",
+    78549
+   ],
+   [
+    "metal",
+    57716
+   ]
+  ],
+  "drawMerged": 13,
+  "drawUnmerged": 2276,
+  "heapMB": 103,
+  "thrown": 0
+ },
+ {
+  "era": "mixed",
+  "target": 400,
+  "seed": 6,
+  "radius": 266,
+  "buildings": 382,
+  "evalMs": 13,
+  "meshMs": 565,
+  "totalMs": 578,
+  "tris": 590363,
+  "trisPerBuilding": 1545,
+  "topKeys": [
+   [
+    "htimber",
+    127498
+   ],
+   [
+    "concrete",
+    104505
+   ],
+   [
+    "plaster",
+    96594
+   ],
+   [
+    "brick",
+    83615
+   ],
+   [
+    "metal",
+    72637
+   ]
+  ],
+  "drawMerged": 13,
+  "drawUnmerged": 2793,
+  "heapMB": 69,
+  "thrown": 0
+ }
+]

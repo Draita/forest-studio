@@ -7,38 +7,39 @@
    "shapeR": 420
   },
   "sky": {
-   "top": "#2b3a58",
-   "bottom": "#d9a27c",
-   "exponent": 1.2,
-   "intensity": 0.5
+   "top": "#17306a",
+   "bottom": "#8296bd",
+   "exponent": 1.1,
+   "intensity": 1
   },
   "sun": {
-   "elev": 5,
+   "elev": -4,
    "azim": 250,
-   "intensity": 1,
-   "color": "#ffb27a"
+   "intensity": 0.45,
+   "color": "#ff9d62"
   },
   "fog": {
-   "density": 0.004,
-   "color": "#8a8fa6",
-   "glow": 1.1
+   "density": 0.0013,
+   "color": "#5f7aa8",
+   "glow": 0.7
   },
   "render": {
-   "exposure": 1.5
+   "exposure": 1.9
   },
   "art": {
    "preset": "Clean",
    "grain": 0.04,
-   "vignette": 0.1
+   "vignette": 0.1,
+   "glare": 1
   }
  },
  "cam": [
-  0,
+  -2.9,
   1.7,
-  60,
-  0,
-  9,
-  -60
+  -22.6,
+  -102.1,
+  7,
+  -35.5
  ],
  "objs": [
   [

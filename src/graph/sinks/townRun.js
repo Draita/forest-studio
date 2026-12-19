@@ -110,6 +110,6 @@ function runModern(p, { H, wet, at }, era) {
  const lots = ev.get('lots', 'lots');
  const roads = ev.get('roads', 'roads');
  const t = { era, specs: ev.get('specs', 'specs'), streets: roads, wall: null, specials: [], lots, list: chainEdges(roads) };
- t.life = townLife(t, p.seed | 0);
+ t.life = townLife(t, p.seed | 0, 8, { cars: false });
  return t;
 }

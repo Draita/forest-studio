@@ -11,6 +11,8 @@ import LIFE from './townLife.json' with { type: 'json' };
 
 /* car body, spacing and gate clearance; the passers-by and their tones (townLife.json) */
 const CAR = LIFE.cars;
+/* variant seed -> a car-modern combo from the old-town colour mix (hatch-heavy, townLife.json cars.mix) */
+const pick = v => (CAR.mix[Math.floor(v * CAR.mix.length) % CAR.mix.length] + 0.5) / CAR.variants;
 
 /* lines [{ pts: [[x, z]..], width }], plaza [[x, z]..] | null, gates [[x, z]..], blocked(x, z) true where no car may stand, rng 0..1 */
 export function oldTownCars(lines, { plaza = null, gates = [], blocked = () => false, rng, step = CAR.step, cap = CAR.cap } = {}) {
@@ -29,7 +31,8 @@ export function oldTownCars(lines, { plaza = null, gates = [], blocked = () => f
  };
  for (const l of lines) {
   if (l.width < CAR.minWidth) continue;
-  const off = l.width / 2 - CAR.kerb;
+  /* outer side of the body CAR.kerb m from the carriageway edge */
+  const off = l.width / 2 - CAR.kerb - CAR.halfWidth;
   for (let i = 1; i < l.pts.length; i++) {
    const [ax, az] = l.pts[i - 1];
    const [bx, bz] = l.pts[i];
@@ -37,14 +40,14 @@ export function oldTownCars(lines, { plaza = null, gates = [], blocked = () => f
    if (L < CAR.minSegment) continue;
    const tx = (bx - ax) / L;
    const tz = (bz - az) / L;
-   for (let d = 4 + step * 0.7 * rng(); d < L - 4; d += step * (0.6 + 0.8 * rng())) {
+   for (let d = CAR.endClear + step * 0.7 * rng(); d < L - CAR.endClear; d += step * (0.6 + 0.8 * rng())) {
     if (rng() < CAR.skip) continue;
     const side = rng() < 0.5 ? 1 : -1;
     const x = ax + tx * d - tz * side * off;
     const z = az + tz * d + tx * side * off;
     /* driving side: the car points along the street on the right, against it on the left */
     const rot = Math.atan2(tx, tz) + (side > 0 ? Math.PI : 0);
-    if (ok(x, z, rot)) out.push({ x, z, rot, v: rng() });
+    if (ok(x, z, rot)) out.push({ x, z, rot, v: pick(rng()) });
    }
   }
  }
@@ -61,7 +64,7 @@ export function oldTownCars(lines, { plaza = null, gates = [], blocked = () => f
    const x = x0 + ((cx - x0) / l) * CAR.plazaIn;
    const z = z0 + ((cz - z0) / l) * CAR.plazaIn;
    const rot = Math.atan2(b[0] - a[0], b[1] - a[1]) + (rng() < 0.5 ? Math.PI : 0);
-   if (ok(x, z, rot)) out.push({ x, z, rot, v: rng() });
+   if (ok(x, z, rot)) out.push({ x, z, rot, v: pick(rng()) });
   });
  }
  return out;
@@ -71,7 +74,8 @@ const FOLK = LIFE.folk;
 const TONES = LIFE.tones;
 
 /* town = runTown's { specs, streets, wall, specials }; deterministic from seed */
-export function townLife(town, seed = 1, nPeople = 8) {
+/* cars = false: modern / mixed towns, whose parked cars come from streetPlace ('car-modern' in kerb lanes), never this old box car on the carriageway */
+export function townLife(town, seed = 1, nPeople = 8, { cars: withCars = true } = {}) {
  const S = town?.streets;
  if (!S?.verts?.length) return { cars: [], people: [] };
  const rng = mul(seed * 613 + 29);
@@ -89,12 +93,12 @@ export function townLife(town, seed = 1, nPeople = 8) {
  }
  const junctions = [...deg].filter(([, n]) => n >= 3).map(([v]) => S.verts[v]);
  const nearJunction = (x, z, pad) => junctions.some(j => Math.hypot(j[0] - x, j[1] - z) < pad);
- const cars = oldTownCars(
+ const cars = !withCars ? [] : oldTownCars(
   S.edges.map(e => ({ pts: [S.verts[e.a], S.verts[e.b]], width: e.w })),
   {
    plaza: S.market?.plaza ?? null,
    gates: S.gates.map(v => S.verts[v]),
-   blocked: (x, z) => house(x, z, 0.05) || nearWall(x, z, 2) || nearSpecial(x, z, 3) || nearJunction(x, z, 4.5),
+   blocked: (x, z) => house(x, z, 0.05) || nearWall(x, z, 2) || nearSpecial(x, z, 3) || nearJunction(x, z, CAR.junctionR),
    rng
   }
  );

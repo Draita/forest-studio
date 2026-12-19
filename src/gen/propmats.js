@@ -10,6 +10,8 @@ import { dirty, barkTex, snowMat, snowLiveN } from '../main.js';
 import { bakePaving } from '../lib/paving.js';
 import { STREET_NAMES } from '../lib/townClutter.js';
 import RUNES from './runes.json' with { type: 'json' };
+import ML from '../graph/nodes/building/styles/modernLook.json' with { type: 'json' };
+import { roomEmissive } from './roomNode.js';
 
 // scanned Poly Haven (CC0) material set n (diff / nor_gl / arm, 1k): arm R = ao, G = roughness; vertex colour only tints it. rock_08 on the rocks' per-face projected uv (2.2 tiles per rock unit);
 // rough_wood (0.5 m tile, grain along v) on the hut's logs and the feeder post, wood_planks_grey (1.5 m, 5 planks, grain along v) on boards and roofs
@@ -282,6 +284,12 @@ export const PM = {
  bulb: (G, on) => (on ? { roughness: 0.4, emissive: '#ffb468', emissiveIntensity: 40 } : { roughness: 0.4 }),
  /* street lamp colour classes (streets.js lampVar): deep sodium ~2000 K and a cool retrofitted LED ~4500 K, at the warm bulb's power */
  bulbNa: (G, on) => (on ? { roughness: 0.4, emissive: '#ff8a2c', emissiveIntensity: 40 } : { roughness: 0.4 }),
+ /* modern cars (gen/carModel.js): lacquer, tinted glass, wheel metal; head / tail lamps glow at night, scaled per car by the vertex colour's r (lit cars 1, parked-dark ones faint) */
+ carpaint: () => ({ roughness: 0.34, metalness: 0.25 }),
+ carglass: () => ({ roughness: 0.06, metalness: 0.5 }),
+ carmetal: () => ({ roughness: 0.3, metalness: 0.85 }),
+ carhead: (G, on) => (on ? { roughness: 0.2, emissive: '#f2f6ff', emissiveIntensity: 22 } : { roughness: 0.2 }),
+ cartail: (G, on) => (on ? { roughness: 0.3, emissive: '#ff1408', emissiveIntensity: 7 } : { roughness: 0.3 }),
  bulbLed: (G, on) => (on ? { roughness: 0.4, emissive: '#e6ecff', emissiveIntensity: 34 } : { roughness: 0.4 }),
  /* buildings (src/gen/buildings.js): scanned CC0 sets, rep = tiles per metre of the metric uv */
  plaster: () => phSet('plaster_grey_04', 0.9, 1, 2.2),
@@ -296,6 +304,10 @@ export const PM = {
  wglass1: (G, on) => ({ roughness: 0.2, metalness: 0.05, ...(on && { emissive: '#ff9a4a', emissiveIntensity: 0.6 }) }),
  wglass2: (G, on) => ({ roughness: 0.06, metalness: 0.15, ...(on && { emissive: '#ffb36a', emissiveIntensity: 1.6 }) }),
  wglass3: (G, on) => ({ roughness: 0.06, metalness: 0.15, ...(on && { emissive: '#ffd096', emissiveIntensity: 2.6 }) }),
+ /* lit window / shop glass of the modern styles: the vertex colour carries the glow colour x brightness / 0.12 (buildingMods encLit), so the albedo is a dark pane by day and the emissive node (propMesh) lights it up when `on` */
+ wlit: (G, on) => ({ roughness: 0.12, metalness: 0.1, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
+ /* lit window with an interior room (interior mapping, roomNode.js); same on / off switch as wlit */
+ wroom: (G, on) => ({ roughness: 0.12, metalness: 0.1, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
  wglass: (G, on) => ({ roughness: 0.06, metalness: 0.15, ...(on && { emissive: '#ffcf8a', emissiveIntensity: 2.2 }) })
 };
 /* snow keys (rsnow roof slabs, wall drifts, cornices, prop caps; snow) take the terrain's snow material: its maps (snowN grain/ripples/clumps 12 m tile, snowF/snowC crystal glints 1.5 m,
@@ -329,7 +341,7 @@ export const snowClone = () => {
  m.userData.snowW = true;
  return m;
 };
-const EMIT = new Set(['bulb', 'bulbNa', 'bulbLed', 'led']);
+const EMIT = new Set(['bulb', 'bulbNa', 'bulbLed', 'led', 'carhead', 'cartail']);
 export const propMesh = (G, k, on) => {
  const sn = k === 'rsnow' || k === 'snow';
  const m = new THREE.Mesh(
@@ -349,6 +361,9 @@ export const propMesh = (G, k, on) => {
  );
  /* emitters: per-lamp brightness from the vertex colour's r (1 on every unvaried bulb, so other lamps are unchanged); raster only, the tracer reads the plain emissive */
  if (EMIT.has(k)) m.material.emissiveNode = materialEmissive.mul(vertexColor().r);
+ if (k === 'wlit') m.material.emissiveNode = materialEmissive.mul(vertexColor().mul(1 / 0.12));
+ if (k === 'wroom') m.material.emissiveNode = roomEmissive({ ...ML.room, enc: ML.light.enc, on: 2.4 });
+ if (k === 'wroom') m.userData.room = true;
  m.castShadow = m.receiveShadow = k !== 'rune';
  return m;
 };

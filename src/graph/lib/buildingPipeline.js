@@ -10,7 +10,7 @@ import { roofStage } from '../nodes/building/roof.js';
 import { assembleStage } from '../nodes/building/assemble.js';
 import { setbackStage } from '../nodes/building/setbacks.js';
 import { styleOf } from '../nodes/building/styles/index.js';
-import { placeModernModules, isModernModule } from '../nodes/building/styles/modernModules.js';
+import { placeModernModules, isModernModule, dropCovered } from '../nodes/building/styles/modernModules.js';
 import { mul } from '../../lib/util.js';
 import { makeSpec } from '../core/types.js';
 import { area } from './poly.js';
@@ -59,7 +59,10 @@ export function specFromLot(lot, ground = null) {
  const spec2 = facadeStage(spec1, { density: 1, door: true, shutters: -1, signs: -1, shops: SHOP_P[lot.ward] || 0 });
  if (modern && S.facade?.kind === 'curtain') spec2.modules = spec2.modules.filter(m => m.type !== 'window');
  const spec3 = roofStage(spec2, { type: modern ? 'auto' : LOT_ROOF[lot.roof?.type] || 'auto', pitch: modern ? 0 : lot.roof?.pitch || 0, overhang: modern ? -1 : lot.roof?.overhang ?? -1, dormers: -1, chimneys: -1, ridgeDir: lot.roof?.ridgeDir });
- if (modern) spec3.modules = [...spec3.modules.filter(m => !isModernModule(m)), ...placeModernModules(spec3, S, mul(seed ^ 0x6d0d), {})];
+ if (modern) {
+  const mods = placeModernModules(spec3, S, mul(seed ^ 0x6d0d), {});
+  spec3.modules = [...dropCovered(spec3.modules.filter(m => !isModernModule(m)), mods, spec3), ...mods];
+ }
  const out = assembleStage(spec3, {});
  out.id = lot.id;
  return out;

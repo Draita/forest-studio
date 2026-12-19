@@ -13,6 +13,8 @@ import { propMake } from './props.js';
 import { mul } from '../lib/util.js';
 import { SPAN_H } from '../lib/streetLights.js';
 import CATALOG from './propCatalog.json' with { type: 'json' };
+import CAR_KIT from './carKit.json' with { type: 'json' };
+import { makeCar } from './carModel.js';
 
 const V3 = THREE.Vector3;
 const lin = c => c.map(x => x ** 2.2);
@@ -257,7 +259,7 @@ function ledPole(seed) {
  const arm = [[0, H - 0.1, 0], [0, H + 0.45, 0.5], [0, H + 0.5, 1.4], [0, H + 0.3, 2.1]];
  put(G, 'steel', tube(arm, 0.04, 20, 6), { c: [0.55, 0.56, 0.58] });
  put(G, 'steel', ball(1, 12, 8), { p: [0, H + 0.2, 2.2], s: [0.28, 0.1, 0.55], c: [0.5, 0.5, 0.52] });
- put(G, 'led', box(0.4, 0.02, 0.8), { p: [0, H + 0.09, 2.2], c: [1, 1, 1] });
+ put(G, 'led', box(0.36, 0.03, 0.7), { p: [0, H + 0.09, 2.2], c: [0.45, 0.45, 0.45] });
  snow(G, [0, H + 0.34, 2.2], 0.26, 0.03, 0.5);
  G.lt = [0, H + 0.05, 2.2];
  G.lk = 'cool';
@@ -266,7 +268,8 @@ function ledPole(seed) {
 function plazaLamp() {
  const G = newG(0.4);
  put(G, 'steel', lathe([[0.14, 0], [0.14, 0.08], [0.07, 0.2], [0.05, 4.1], [0.1, 4.2]], 10), { c: [0.2, 0.21, 0.22] });
- put(G, 'led', ball(0.26, 14, 10), { p: [0, 4.5, 0], c: [1, 1, 1] });
+ /* modern-only prop: a small globe at ~12 emissive (colour 0.4 x led 30), like the LED poles' 13.5; the old full-white 0.26 m ball read as a huge glare sphere */
+ put(G, 'led', ball(0.18, 14, 10), { p: [0, 4.5, 0], c: [0.4, 0.4, 0.4] });
  put(G, 'steel', cyl(0.16, 0.2, 0.06, 12), { p: [0, 4.78, 0], c: [0.2, 0.21, 0.22] });
  snow(G, [0, 4.84, 0], 0.2, 0.04, 0.2);
  G.lt = [0, 4.5, 0];
@@ -515,6 +518,8 @@ function car(seed) {
  snow(G, [0, 0.96, -L * 0.37], 0.82, 0.04, L * 0.1);
  return fin(G);
 }
+/* the modern parked car (gen/carModel.js, variants in carKit.json); the old-town car above stays as it was */
+const carModern = vi => makeCar(CAR_KIT, vi - 1, { THREE, put, newG, fin, box, ball });
 function manhole() {
  const G = newG(0.4);
  put(G, 'plain', cyl(0.38, 0.38, 0.012, 20), { p: [0, 0.0, 0], c: [0.1, 0.1, 0.11] });
@@ -681,6 +686,7 @@ const MAKE = {
  'street-sign': () => streetSign(),
  'bus-shelter': () => busShelter(),
  car: s => car(s),
+ 'car-modern': s => carModern(s),
  manhole: () => manhole(),
  bench: s => reuse('bench', s),
  woodpile: s => reuse('woodpile', s),

@@ -1,5 +1,5 @@
 {
- "cars": { "minWidth": 5, "kerb": 1.0, "minSegment": 10, "step": 24, "cap": 30, "gateR": 14, "spacing": 7, "halfWidth": 0.95, "halfLength": 2.3, "skip": 0.35, "plazaSkip": 0.4, "plazaIn": 1.6 },
+ "cars": { "minWidth": 5, "kerb": 0.2, "endClear": 8, "junctionR": 8, "minSegment": 20, "step": 24, "cap": 30, "gateR": 14, "spacing": 7, "halfWidth": 0.95, "halfLength": 2.3, "skip": 0.35, "plazaSkip": 0.4, "plazaIn": 1.6, "variants": 20, "mix": [0, 0, 3, 3, 7, 7, 10, 18, 12, 14, 1, 11, 8, 4, 5, 17] },
  "folk": [["woman", "stand"], ["man", "walk"], ["woman", "walk"], ["man", "talk"], ["woman", "clasp"]],
  "tones": [0, 0.15, 0.3, 0.45, 0.6]
 }
