@@ -1,0 +1,7 @@
+{
+ "reach": 160,
+ "puff": { "opacity": 0.2, "emissiveIntensity": 0.5 },
+ "streak": { "opacity": 0.3, "emissiveIntensity": 0.5 },
+ "blow": { "chance": [0.3, 0.35], "max": 1400, "len": [3, 9] },
+ "drift": { "count": [50, 90], "len": [2, 6] }
+}

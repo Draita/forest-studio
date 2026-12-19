@@ -10,8 +10,8 @@ import { T } from '../../core/types.js';
 import { paramsOf } from '../../lib/legacyParams.js';
 import { WORLD_DEFAULTS } from '../../migrate.js';
 
-/* copy of state.js DEF().snowfall without the feature registry keys (those pass through from settings) */
-const SNOW_DEF = { on: false, count: 8000, size: 0.006, area: 45, streak: 0.15, wind: 10 };
+/* state.js DEF().snowfall (migrate.js WORLD_DEFAULTS) without the feature registry keys (those pass through from settings) */
+const { blow, drift, gust, ...SNOW_DEF } = WORLD_DEFAULTS.snowfall;
 
 export default defineNode({
  id: 'legacy.snowfall',
