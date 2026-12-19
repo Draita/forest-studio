@@ -10,6 +10,7 @@ import { MF } from './field.js';
 import { N, HALF, CELL } from './height.js';
 import { ringTrace } from './ring.js';
 import { riverTrace } from './riverMesh.js';
+import { rockTrace, rocksFollow } from './rockMesh.js';
 import LOOK from './presets/look.json' with { type: 'json' };
 import { NC, NV, chunkIndex, buildChunk, selectChunks, makeBook, ROOT } from './chunkgrid.js';
 
@@ -236,6 +237,7 @@ export function updateChunks(cam) {
   lastSel = '';
   changed = true;
  }
+ if (rocksFollow(cam)) changed = true;
  const p = cam.position;
  const key = [p.x >> 4, p.y >> 4, p.z >> 4].join();
  if (key !== lastSel) {
@@ -264,6 +266,7 @@ export const macroTrace = tracing => {
  if (skirt) skirt.visible = !tracing && !!MF.M;
  ringTrace(tracing);
  riverTrace(tracing);
+ rockTrace(tracing);
 };
 export const macroOn = () => !!MF.M;
 export { ROOT, NC };

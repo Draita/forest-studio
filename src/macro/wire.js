@@ -8,6 +8,7 @@ import { macro, onMacro, buildWorld, worldChanged, horizonChanged } from './worl
 import { initMacro } from './chunks.js';
 import { initRing } from './ring.js';
 import { initRivers } from './riverMesh.js';
+import { initRocks } from './rockMesh.js';
 
 /* top camera height: 200 m over the highest macro or horizon peak in scene y (altitude - L0) with the world, else the usual 600 */
 export const topY = () => (MF.M ? Math.max(S.world.mtnH, 250 + (S.world.horizonH ?? 2800)) - (macro.world?.L0 ?? 0) + 200 : 600);
@@ -22,6 +23,7 @@ export function wireMacro({ scene, Ht, tCol, farHills, rebuild, refog, dirty }) 
  initMacro({ scene, Ht, tCol });
  initRing(scene);
  initRivers(scene);
+ initRocks(scene);
  onMacro(() => {
   const on = !!MF.M;
   farHills.visible = !on;
