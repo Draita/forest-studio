@@ -6,6 +6,26 @@ All new code is our own: ideas only, nothing copied, so no new license credits.
 **Hard constraint: Live mode only.** The PC is too slow for Render mode (the path tracer). Every check, picture and audit in this plan uses Live and the Quick render (phase 1). Path-traced captures (`tools/audit/shot.py`, the 20 / 64 spp steps in `references/browser.md` and `audit.md`) are not used. Phase 6 is optional and parked. The path tracer object is still built in Live, because Live GI (DDGI, `src/live/gi.js`) traces on its BVH and kernels. That is BVH building, not path rendering, so `vendor/gpt` must still be present. On this PC Live GI may also need to stay off (`S.render.lq.gi`); L3 decides.
 File:line references are to the code as of 2026-12-17. Revision 3: two independent audits folded in (listed at the end).
 
+## Status (2026-12-19, audit of the code on `claude/giant-forest-next-84737d`)
+
+Built = in the code and covered by a check; partial = some of it; missing = not started.
+
+| Phase | State | What is there / what is not |
+|---|---|---|
+| 0 run + spikes | built | |
+| 1 quick render | built | `quick.js` Draft / Good / Final; Final needs a Good run under 60 s, capped at 2560x1440 |
+| 2 macro terrain + fog | built | 2a the 9-step `macroGrid`; 2b chunks (240-mesh pool); 2c far planes 90 km, trace far 16 km, top camera, `groundH` march, `fogWorld` / `FOGCAP`; 2d sun-shadow and exposure grids, the window samples them too; 2e `S.world`; 2f `macro-check`; terrain.noise macro toggle |
+| 2g horizon ring | built | `ring.js`, `macro-horizon-check` |
+| 3 landform / water | built | 3a `pickWindow`. 3b `rivers.js` + `riverMesh.js`: frozen ribbons along every macro river outside the window; the widest course crossing the window is handed in as its `riverPath` (field.js `riverT`) and carved once, its ice rising to `M' + 0.25` over 410-450 m (`macro-rivers-check`: edge step ≤ 0.004 m on 8 seeds). 3c lake vertices lifted to the lake level and tinted ice; every lake is frozen (no open water below `snowline − 300`). 3d `rocks.js` + `rockMesh.js`: instanced rock blocks on ground over 40° within 400 m of the camera, plus clusters on knolls flagged `outcrop` (`macro-rocks-check`) |
+| 4 forests | partial | 4a `trees.js`: Matérn thinning, veterans, birch, snags, burn, windthrow, avalanche, aspect, krummholz, meadows, clumps (G4 size gradient not found). 4b mid-tier impostors, LRU slots; window freeze capped at 6000 with `p.gen`. Far canopy only as the `layerCol` forest tint |
+| G1-G8 | mostly built | G1 `regions.json`; G5, G7, G8 in `height.js`; G6 exposure in `layerCol`; G4 size gradient missing |
+| G9-G15 | partial | G11, G12, G14 and G15 scree in `height.js`; G15 rock strata (bands in `macroMat`) missing; G9 window floor-log override not verified |
+| 5 atmosphere | missing | no valley fog from a low-pass of `M` (only the window's pockets), no low cloud above the snowline |
+| 1+ Final preset | built | |
+| B movable window | missing | Window X / Z sliders exist (`wire.js`); no `src/world.js`, no "Edit here" |
+| 6 path tracer | parked | |
+| Feedback loops | partial | golden seeds fixed in `tools/graph/golden-seeds.json` (used by the river and rock checks); no `--stats` / `--seeds` in `macro-check`, no `docs/loop-log.md`; `--map` exists |
+
 ## Core decision: macro world + detail window
 
 Today everything assumes one 900 m square: a 301² grid of 3 m cells over ±450. Examples:
