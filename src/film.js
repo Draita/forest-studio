@@ -6,6 +6,7 @@ import { initUNetFromURL } from 'oidn-webgpu';
 import { createNoise2D } from 'simplex-noise';
 import { mul } from './lib/util.js';
 import { S, clampS, grainMin } from './state.js';
+import { BW, LENS } from './art.js';
 import { $, fail, yieldNow } from './ui/boot.js';
 import { canvas } from './view.js';
 import { mode, lq, grainC, pt, saveFile } from './main.js';
@@ -36,8 +37,8 @@ const cm = (v, o) => `<feColorMatrix in="SourceGraphic" values="${v} 0 0 0 1 0" 
 fsvg.innerHTML = `<filter id="fsBW" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0"/></filter><filter id="fsGrade" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncR type="table"/><feFuncG type="table"/><feFuncB type="table"/></feComponentTransfer></filter>
 <filter id="fsCA" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feImage href="${caMap.toDataURL()}" preserveAspectRatio="none" result="m"/>${cm('1 0 0 0 0 0 0 0 0 0 0 0 0 0 0', 'cr')}${cm('0 0 0 0 0 0 1 0 0 0 0 0 0 0 0', 'cg')}${cm('0 0 0 0 0 0 0 0 0 0 0 0 1 0 0', 'cb')}${dm('cr', 'r')}${dm('cb', 'b')}
 <feComposite in="r" in2="cg" operator="arithmetic" k2="1" k3="1" result="rg"/><feComposite in="b" in2="cb" operator="over" result="b2"/><feComposite in="rg" in2="b2" operator="arithmetic" k2="1" k3="1"/></filter>`; /* b over the unshifted cb: blue sampled outward past the edge was transparent, a yellow/purple edge strip */
-// b&w through a lens filter: grey = r·wr + g·wg + b·wb (a red filter darkens blue sky and lifts warm tones; green lifts foliage). The matrix blends identity -> that grey by mono
-export const BW = { yellow: [0.3, 0.6, 0.1], orange: [0.45, 0.47, 0.08], red: [0.7, 0.3, 0], green: [0.15, 0.75, 0.1] };
+// b&w through a lens filter: grey = r·wr + g·wg + b·wb (a red filter darkens blue sky and lifts warm tones; green lifts foliage; the weights in art.json bw). The matrix blends identity -> that grey by mono
+export { BW };
 const bwMix = a => {
  const w = BW[a.filter];
  if (!w) return;
@@ -70,11 +71,12 @@ const liftRGB = a => {
  const c = new THREE.Color(a.liftTint ?? '#ffffff').getRGB({}, THREE.SRGBColorSpace);
  return `rgb(${[c.r, c.g, c.b].map(v => v * a.lift * 255).join()})`;
 };
-// film + lens: a faint lens (halation on bright fog, soft corners) on every look but 'Clean'; the vignette slider strengthens it. Grain can go to 0 on every look (grainMin)
+// film + lens: a faint lens (halation on bright fog, soft corners) on every look but those with lens 0 (art.json lens: 'Clean'); the vignette slider strengthens it. Grain can go to 0 on every look (grainMin)
 const film = a => {
- const l = a.preset === 'Clean' ? 0 : 0.6 + a.vignette;
- return { g: a.grain, l, h: 0.16 * l * (a.preset === 'Overcast photo' ? 0.5 : 1) };
-}; // h = halation strength, half on the overcast look (no bright sources to bloom)
+ const L = LENS[a.preset],
+  l = L?.lens === 0 ? 0 : 0.6 + a.vignette;
+ return { g: a.grain, l, h: 0.16 * l * (L?.halation ?? 1) };
+}; // h = halation strength, scaled per look (art.json lens: half on the overcast look, no bright sources to bloom)
 // halation: only near-white tones (above ~.97 display, after the grade: fog glare, a sun) blurred wide and barely warm, screen-blended at low strength. out = small canvas, stretched by CSS or compose
 // brightness(b) contrast(C) maps .97 -> 0 and 1 -> 1: C = (1 + .97) / (1 - .97), b = .5 + .5 / C (the old .6 / 5 started at .67, so all snow got a warm veil)
 function lensMap(src, w, h, out = document.createElement('canvas')) {
