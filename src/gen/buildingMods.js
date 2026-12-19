@@ -9,6 +9,7 @@ import MM from '../graph/nodes/building/styles/modernModules.json' with { type: 
 import ML from '../graph/nodes/building/styles/modernLook.json' with { type: 'json' };
 
 /* colours and the window / door kit: buildingLook.json; modern module sizes shared with styles/modernModules.json */
+const SC = LOOK.snowCaps; /* snow cap tuning: buildingLook.json snowCaps */
 const { glass: GLASS, dark: DARK, white: WHITE, alu: ALU, blinds: BLINDS, boxes: BOXES, brightDoors: BRIGHT_DOORS, grid: GRID, replaced: RP, modern: MC } = LOOK;
 
 /* integer hash -> [0,1): a stream separate from mul(seed), so adding variation never shifts the seeded rng draws */
@@ -35,6 +36,36 @@ export const vn = (s, x, y) => {
  const d = hh(s, ix + 1, iy + 1);
  return a + (b - a) * ux + (c - a + (a - b - c + d) * ux) * uy;
 };
+
+/* snow on a flat top of a facade module (sill, box, ledge, canopy, rail ...): a two-step pillow, a lip slab that overhangs the front and sides, then a domed slab on it, resting exactly on
+   the host's top surface `top` (bottom faces skipped, no gap, no float) and tucked against the wall (z0 = wall side). Thickness from the scene snow like the roof slabs, varied per place
+   (own hash). Runs longer than the kind's seg are cut into pieces of slightly different depth. Merged into the 'rsnow' buffer, so no extra draw call. Records B.caps for the checks. */
+export function snowCap(B, f, pal, kind, cx, top, z0, z1, w, meta) {
+ const S = SC[kind];
+ if (!S || !(pal.sn >= SC.minSn) || w < 0.05 || z1 <= z0) return;
+ const p = toW(f, cx, top, (z0 + z1) / 2);
+ const th = S.k * (SC.base + SC.gain * pal.sn) * (0.8 + 0.4 * hh(pal.seed + 211, Math.round(p[0] * 10), Math.round(p[1] * 10) + Math.round(p[2] * 10) * 977));
+ const n = S.seg && w > S.seg ? Math.ceil(w / S.seg) : 1;
+ const sw = w / n;
+ const t1 = th * S.lipShare;
+ const d1 = z1 - z0 + S.lip;
+ const d2 = d1 - S.inset;
+ (B.caps ||= []);
+ for (let i = 0; i < n; i++) {
+  const x = cx - w / 2 + sw * (i + 0.5);
+  const k = n > 1 ? 0.85 + 0.3 * hh(pal.seed + 212, Math.round(p[0] * 10) + i, Math.round(p[1] * 10) + Math.round(p[2] * 10) * 977) : 1;
+  const a = t1 * k;
+  const b = (th - t1) * k;
+  if (S.one) {
+   B.box('rsnow', f, x, top + (a + b) / 2, z0 + d1 / 2, sw + 2 * S.lip, a + b, d1, pal.SNOW, 'bd');
+   B.caps.push({ kind, bottom: top + (a + b) / 2 - (a + b) / 2, surface: top, top: top + a + b, wall: meta ? meta.wall : -1, u: meta ? meta.u : 0, y: meta ? meta.y : 0 });
+   continue;
+  }
+  B.box('rsnow', f, x, top + a / 2, z0 + d1 / 2, sw + 2 * S.lip, a, d1, pal.SNOW, 'bd');
+  B.box('rsnow', f, x, top + a + b / 2, z0 + d2 / 2, Math.max(0.02, sw + 2 * (S.lip - S.inset)), b, d2, pal.SNOW, 'bd');
+  B.caps.push({ kind, bottom: top + a / 2 - a / 2, surface: top, top: top + a + b, wall: meta ? meta.wall : -1, u: meta ? meta.u : 0, y: meta ? meta.y : 0 });
+ }
+}
 
 /* arch outline from the left spring (-w/2, yb) to the right spring (w/2, yb) as [x, y] points: semicircle, or equilateral pointed (gothic, apex yb + 0.866 w) */
 export const archPts = (w, yb, gothic) => {
@@ -72,6 +103,8 @@ export function window_(B, m, f, pal, lit, rc = 0) {
  const sill = () => {
   B.box(pal.fk, fo, 0, y - 0.03, sillZ, w + 0.2, 0.07, sillD, trim);
   B.box(pal.fk, fo, 0, y - 0.1, 0.05, w + 0.08, 0.07, 0.1, trim.map(x => x * 0.93));
+  /* snow on the proud part of the sill (top = y + 0.005), banked against the wall plane, clear of the recessed glass */
+  snowCap(B, fo, pal, 'sill', 0, y + 0.005, 0, 0.15, w + 0.2, m);
  };
  /* pane, a hair proud of the frame plane; arched windows get a round or pointed head */
  if (m.var === 'arched' && h > w * 1.3) {
@@ -137,11 +170,13 @@ export function window_(B, m, f, pal, lit, rc = 0) {
   if (m.wall >= 0 && m.y > 1 && wh(pal.seed, m, 5) < pal.wbox) {
    const bc = BOXES[Math.floor(wh(pal.seed, m, 6) * BOXES.length)];
    B.box(pal.fk, fo, 0, y - 0.15, 0.24, w * 0.9, 0.2, 0.18, bc, 'b');
-   if (pal.sn > 0.05) B.box('rsnow', fo, 0, y - 0.05 + 0.04 * pal.sn, 0.24, w * 0.9 + 0.03, 0.02 + 0.08 * pal.sn, 0.2, pal.SNOW, 'bd');
+   /* snow heaped on the soil (box top = y - 0.05) */
+   snowCap(B, fo, pal, 'box', 0, y - 0.05, 0.15, 0.33, w * 0.9, m);
   }
   if (h > 0.6) {
    B.box(pal.fk, fo, 0, y + h + 0.06, 0.06, w + 0.26, 0.1, 0.12, trim);
    B.box(pal.fk, fo, 0, y + h + 0.14, 0.04, w + 0.14, 0.06, 0.08, trim.map(x => x * 0.93));
+   snowCap(B, fo, pal, 'lintel', 0, y + h + 0.17, 0, 0.08, w + 0.14, m);
   }
  }
 }
@@ -175,11 +210,17 @@ export function door_(B, m, f, pal) {
  B.box(pal.fk, f, -w / 2 - 0.07, y + h / 2, 0.05, 0.14, h + 0.1, 0.1, pal.frame);
  B.box(pal.fk, f, w / 2 + 0.07, y + h / 2, 0.05, 0.14, h + 0.1, 0.1, pal.frame);
  B.box(pal.fk, f, 0, y + h + 0.07, 0.05, w + 0.28, 0.14, 0.1, pal.frame);
+ snowCap(B, f, pal, 'door', 0, y + h + 0.14, 0, 0.1, w + 0.28, m);
  /* step */
  const sh = 0.18 + (m.drop || 0);
  B.box('stone', f, 0, y - sh / 2, 0.3, w + 0.5, sh, 0.6, pal.base);
+ /* a thin cover on the step, kept off the door leaf (people walk it, the door is warm) */
+ snowCap(B, f, pal, 'step', 0, y, 0.12, 0.6, w + 0.5, m);
  /* a lower second step on some doors (hash), always when the door sits high */
- if (m.drop > 0.25 || dk > 0.7) B.box('stone', f, 0, y - sh + (sh * 0.5) / 2 - 0.02, 0.75, w + 0.7, sh * 0.5, 0.35, pal.base.map(x => x * 0.92));
+ if (m.drop > 0.25 || dk > 0.7) {
+  B.box('stone', f, 0, y - sh + (sh * 0.5) / 2 - 0.02, 0.75, w + 0.7, sh * 0.5, 0.35, pal.base.map(x => x * 0.92));
+  snowCap(B, f, pal, 'step', 0, y - sh * 0.5 - 0.02, 0.6, 0.925, w + 0.7, m);
+ }
  if (m.var === 'barn') B.box(pal.fk, f, 0, y + h / 2, 0.06, 0.06, h, 0.04, pal.frame);
 }
 
@@ -464,8 +505,14 @@ export function mwin_(B, m, f, pal, k, rc) {
  qd(B, 'metal', rf, x0 + fw, y, x1 - fw, y + fw, 0.04, M.frame);
  if (w > 1.5) qd(B, 'metal', rf, -fw / 2, y + fw, fw / 2, y1 - fw, 0.04, M.frame);
  if (L.transom && hh(M.sd, 912, k) < L.transom) qd(B, 'metal', rf, x0 + fw, y + h * 0.7, x1 - fw, y + h * 0.7 + fw, 0.04, M.frame);
- if (L.sill) B.box('concrete', f, 0, y - 0.035, L.sill.d / 2, w + 0.18, 0.07, L.sill.d, M.wall.map(x => x * L.sill.tint), 'bd');
- if (L.lintel) B.box('concrete', f, 0, y1 + L.lintel.h / 2 + 0.01, 0.03, w + 0.2, L.lintel.h, 0.06, M.wall.map(x => x * L.lintel.tint), 'bd');
+ if (L.sill) {
+  B.box('concrete', f, 0, y - 0.035, L.sill.d / 2, w + 0.18, 0.07, L.sill.d, M.wall.map(x => x * L.sill.tint), 'bd');
+  snowCap(B, f, pal, 'sill', 0, y, 0, L.sill.d, w + 0.18, m);
+ }
+ if (L.lintel) {
+  B.box('concrete', f, 0, y1 + L.lintel.h / 2 + 0.01, 0.03, w + 0.2, L.lintel.h, 0.06, M.wall.map(x => x * L.lintel.tint), 'bd');
+  snowCap(B, f, pal, 'lintel', 0, y1 + L.lintel.h + 0.01, 0, 0.06, w + 0.2, m);
+ }
 }
 
 /* modern modules (ribbon window, curtain grid, balcony, canopy, shop front) */
@@ -487,6 +534,7 @@ export function modern_(B, m, f, pal, k = 0) {
   qd(B, 'metal', f, -m.w / 2, y1 - fw, m.w / 2, y1, 0.045, M.frame);
   qd(B, 'metal', f, -m.w / 2, m.y, m.w / 2, m.y + fw, 0.045, M.frame);
   B.box('concrete', f, 0, m.y - 0.04, 0.09, m.w + 0.1, 0.08, 0.18, M.wall.map(x => x * 1.12), 'bd');
+  snowCap(B, f, pal, 'ledge', 0, m.y, 0, 0.18, m.w + 0.1);
  } else if (m.type === 'window') {
   B.box('wglass', f, 0, m.y + m.h / 2, 0.015, m.w, m.h, 0.03, GLASS);
   for (let x = -m.w / 2; x <= m.w / 2 + 1e-3; x += m.mull || MM['window/ribbon'].mullEvery) B.box('metal', f, x, m.y + m.h / 2, 0.04, MM['window/ribbon'].mullion, m.h, 0.06, MC.metal);
@@ -516,10 +564,13 @@ export function modern_(B, m, f, pal, k = 0) {
   const slab = MM['balcony/bar'].slab;
   B.box('concrete', f, 0, m.y + slab / 2, dep / 2, m.w, slab, dep, MC.slab);
   B.box('metal', f, 0, m.y + 0.6, dep - 0.03, m.w, MC.railH, 0.04, MC.metal);
+  snowCap(B, f, pal, 'balcony', 0, m.y + slab, 0, dep - 0.05, m.w);
+  snowCap(B, f, pal, 'rail', 0, m.y + 0.6 + MC.railH / 2, dep - 0.05, dep - 0.01, m.w);
  } else if (m.type === 'pier') {
   B.box('concrete', f, 0, m.y + m.h / 2, m.d / 2, m.w, m.h, m.d, M ? M.wall.map(x => x * 1.1) : MC.slab, 'bd');
  } else if (m.type === 'canopy') {
   B.box('metal', f, 0, m.y + m.h / 2, m.d / 2, m.w, m.h, m.d, MC.canopy);
+  snowCap(B, f, pal, 'canopy', 0, m.y + m.h, 0, m.d, m.w);
  }
 }
 
@@ -568,6 +619,7 @@ function shop_(B, m, f, pal) {
   const bc = pickW(ML.sign.boards.map(x => [x, 1]), hh(sd, 926, i));
   const fy = y1 + 0.12 + m.fas / 2;
   B.box('concrete', f, (a + b) / 2, fy, SP.fasciaD / 2, b - a - 0.1, m.fas, SP.fasciaD, bc, 'bd');
+  snowCap(B, f, pal, 'fascia', (a + b) / 2, fy + m.fas / 2, 0, SP.fasciaD, b - a - 0.1);
   const lc = pickW(ML.sign.letters.map(x => [x, 1]), hh(sd, 927, i));
   const nl = 3 + Math.floor(hh(sd, 928, i) * 5);
   const lw = Math.min(0.4, (b - a - 1.2) / (nl * 1.5));
