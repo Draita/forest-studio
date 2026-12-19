@@ -1,5 +1,4 @@
-import { sstep } from '../lib/util.js';
-import { frostTints, iceLife, icicleMesh, frostPT } from '../gen/frost.js';
+import { frostTints, iceLife, icicleMesh, frostPT, rimeFog } from '../gen/frost.js';
 import { S, LIM } from '../state.js';
 import { pcam, objs } from '../view.js';
 import { Ht } from '../terrainField.js';
@@ -8,7 +7,7 @@ import { NAT, wet, LIFE } from '../main.js';
 // rime on grass / reed tips and fence faces, icicles (frost.js); icicles only while there is snow, scaled by the nature amount
 export function frostLife() {
  const a = NAT(),
-  f = S.fog.on ? sstep(0.003, 0.03, S.fog.density) : 0;
+  f = rimeFog(S.fog);
  frostTints(objs, Math.min(1, a.ri * f));
  let sn = 0,
   n = 0;

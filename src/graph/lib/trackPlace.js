@@ -10,9 +10,10 @@
  */
 import { createNoise2D } from './noise.js';
 import { mul, sstep } from '../../lib/util.js';
+import SPECIES from './trackSpecies.json' with { type: 'json' };
 
-/* animal prints, 3 species (columns of the print atlas): c column, q quad size (m), step between prints (m) */
-export const PRINT = { fox: { c: 0, q: 0.14, step: 0.33 }, deer: { c: 1, q: 0.2, step: 0.56 }, hare: { c: 2, q: 0.44, step: 1.35 } };
+/* animal prints, 3 species (columns of the print atlas): c column, q quad size (m), step between prints (m), shape (trackSpecies.json) */
+export const PRINT = Object.fromEntries(Object.entries(SPECIES).filter(([k]) => k !== '_doc'));
 export const smooth = (A, w) => {
  const B = A.slice();
  for (let k = 0; k < A.length; k++) {
@@ -154,12 +155,12 @@ export function trackQuads({ TR, ob, rho, n, sd, cam, snowOn, snowCount, wet, ht
     Bq = Q[seg + 1],
     L = cum[seg + 1] - cum[seg] || 1,
     t = (s - cum[seg]) / L,
-    hj = (rp() - 0.5) * (sp === 'hare' ? 0.3 : 0.08),
+    hj = (rp() - 0.5) * PR.turn,
     f0x = (Bq[0] - A[0]) / L,
     f0z = (Bq[1] - A[1]) / L,
     fx = f0x * Math.cos(hj) - f0z * Math.sin(hj),
     fz = f0x * Math.sin(hj) + f0z * Math.cos(hj);
-   const lat = sp === 'deer' ? (side = -side) * 0.07 : (rp() - 0.5) * (sp === 'fox' ? 0.03 : 0.06),
+   const lat = PR.alternate ? (side = -side) * PR.alternate : (rp() - 0.5) * PR.lateral,
     px = A[0] + (Bq[0] - A[0]) * t - fz * lat,
     pz = A[1] + (Bq[1] - A[1]) * t + fx * lat,
     row = Math.round(Math.min(1, Math.max(0, base + wn(s / 25, 3) * 0.25)) * 2),

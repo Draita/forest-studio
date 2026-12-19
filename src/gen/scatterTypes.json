@@ -1,0 +1,7 @@
+{
+  "_doc": "scatter object types (gen/scatterInto.js, gen/frost.js). variants: prop models per type; mounds: the first n variants stand on a snow mound, the rest are sparse tufts picked with probability sparse; thin: double-sided blades (wind sway, faint transmission); rime: frost tints the blade tips; rock: stone material, stands on the water line (waterLine x scale below it); icicles: [near (m), max instances, edges per instance] for gen/frost.js iceJobs",
+  "default": { "variants": 8 },
+  "dry grass": { "variants": 24, "mounds": 18, "sparse": 0.25, "thin": true, "rime": true },
+  "reeds": { "variants": 8, "thin": true, "rime": true },
+  "rocks": { "variants": 8, "rock": true, "waterLine": 0.16, "icicles": [50, 30, 6] }
+}

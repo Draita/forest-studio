@@ -3,6 +3,7 @@
 import { defineNode, int, num } from '../../core/define.js';
 import { T } from '../../core/types.js';
 import { spruceGeo, asGeometry } from '../../lib/foliageGeo.js';
+import { PLANT_KINDS } from '../../lib/plantRules.js';
 
 export default defineNode({
  id: 'foliage.spruce',
@@ -10,7 +11,7 @@ export default defineNode({
  domain: 'foliage',
  version: 1,
  cost: 'slow',
- inputs: { seed: int(0, { min: 0, max: 99999 }), variants: int(3, { min: 1, max: 8 }), snow: num(0.5, { min: 0, max: 1 }) },
+ inputs: { seed: int(0, { min: 0, max: 99999 }), variants: int(PLANT_KINDS[3].variants, { min: 1, max: 8 }), snow: num(0.5, { min: 0, max: 1 }) },
  outputs: { cards: T.Geometry, wood: T.Geometry, snowGeometry: T.Geometry, variants: T.Any, asset: T.Asset },
  run(i) {
   const g = Array.from({ length: Math.max(1, Math.round(i.variants)) }, (_, k) => {

@@ -4,6 +4,7 @@ import { CARDV, CARDI } from './trees.js';
 import { ropeSnow } from './snow.js';
 import { bld } from './props.js';
 import { createNoise2D } from 'simplex-noise';
+import LT from './litter.json' with { type: 'json' };
 
 // "nature details": textures and small plant meshes for the automatic life layer (animal tracks, litter under trees, plants poking through the snow).
 // Placement lives in main.js (it needs the terrain); everything here is pure and cached.
@@ -25,11 +26,7 @@ import { PRINT } from '../graph/lib/trackPlace.js'; export { PRINT }; // the tab
 let PA; export const printAtlas = () => PA ??= (() => {
  const N = 128, A = 3 * N, cv = Object.assign(document.createElement('canvas'), { width: A, height: A }), ncv = Object.assign(document.createElement('canvas'), { width: A, height: A }), cx = cv.getContext('2d'), nx = ncv.getContext('2d'), r = mul(77);
  const ell = (X, Y, x0, y0, rx, ry, a = 0) => { const u = X - x0, v = Y - y0, c = Math.cos(a), s = Math.sin(a); return Math.hypot((u * c + v * s) / rx, (v * c - u * s) / ry); };
- const shapes = { // [x, y, rx, ry, depth, rot] in cell units (-1..1)
-  fox: () => [[0, -.18, .3, .26, 1], [-.2, .2, .12, .15, .8], [.2, .2, .12, .15, .8], [-.08, .45, .11, .14, .85], [.08, .45, .11, .14, .85]],
-  deer: () => [[-.13, .1, .13, .42, 1, -.08], [.13, .1, .13, .42, 1, .08], [-.11, -.2, .12, .36, .7, -.1], [.15, -.15, .12, .36, .7, .1]],
-  hare: () => [[-.2, .42, .1, .32, 1], [.2, .38, .1, .3, 1], [.02, -.25, .1, .12, .8], [-.04, -.62, .1, .12, .8]] };
- Object.entries(shapes).forEach(([sp, f], col) => { const P = f();
+ Object.entries(PRINT).forEach(([sp, { shape: P }], col) => { // shapes: [x, y, rx, ry, depth, rot] in cell units (-1..1), trackSpecies.json
   for (let row = 0; row < 3; row++) { const age = row / 2, Hf = new Float32Array(N * N);
    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const X = (i + .5) / N * 2 - 1, Y = 1 - (j + .5) / N * 2; let h = 0;
     for (const [x0, y0, rx, ry, dp, a = 0] of P) { const e = ell(X, Y, x0, y0, rx * (1 + age * .25), ry * (1 + age * .2), a) + (r() - .5) * .08 * (1 - age); h = Math.min(h, -dp * (1 - age * .55) * sstep(1.05, .55 - age * .3, e)); h = Math.max(h, h < -1e-3 ? h : .22 * dp * (1 - age * .7) * Math.exp(-(((e - 1.2) / .18) ** 2))); }
@@ -53,10 +50,10 @@ let LA; export const litterAtlas = () => LA ??= (() => {
   if (!bl && ty === 3) for (let k = 0; k < 2; k++) { const px = ox + N / 2 + (r() - .5) * N * .4, py = oy + N / 2 + (r() - .5) * N * .4, R = 14 + r() * 14; // drop pits: snow-coloured, depth in the normal map
    x.fillStyle = 'rgb(232,236,242)'; x.beginPath(); x.arc(px, py, R * 1.25, 0, 6.283); x.fill();
    for (let j = -R * 1.3 | 0; j <= R * 1.3; j++) for (let i = -R * 1.3 | 0; i <= R * 1.3; i++) { const e = Math.hypot(i, j) / R, X = px + i | 0, Y = py + j | 0; if (X >= 0 && Y >= 0 && X < A && Y < A) Hf[Y * A + X] = Math.min(Hf[Y * A + X], -.03 * Math.max(0, 1 - e * e) + .004 * Math.exp(-(((e - 1.1) / .12) ** 2))); } }
-  dot(bl ? 250 : [2400, 1300, 900, 700][ty], (px, py) => { const a = r() * 6.283, L = 4 + r() * 4, t = .3 + r() * .5, g = r() < .15; x.strokeStyle = g ? `rgb(${60 * t + 30 | 0},${80 * t + 30 | 0},${50 * t + 20 | 0})` : `rgb(${(.38 + r() * .2) * t * 255 | 0},${(.26 + r() * .1) * t * 255 | 0},${.14 * t * 255 | 0})`; x.lineWidth = 1.4; x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(a) * L, py + Math.sin(a) * L); x.stroke(); }); // needles (a few still green)
-  dot([30, 110, 40, 25][ty] * (bl ? 1.4 : 1), (px, py) => { let a = r() * 6.283, X = px, Y = py; const st = 3 + r() * 5; x.strokeStyle = `rgb(${50 + r() * 35 | 0},${40 + r() * 22 | 0},${32 + r() * 14 | 0})`; x.lineWidth = 1.2 + r() * 2.2; x.beginPath(); x.moveTo(X, Y); for (let s = 0, n = 2 + r() * 6 | 0; s < n; s++) { a += (r() - .5) * .7; X += Math.cos(a) * st; Y += Math.sin(a) * st; x.lineTo(X, Y); if (r() < .3) { x.moveTo(X, Y); x.lineTo(X + Math.cos(a + 1) * st * .8, Y + Math.sin(a + 1) * st * .8); x.moveTo(X, Y); } } x.stroke(); }); // twigs
-  dot(bl ? 260 : [80, 120, 420, 60][ty], (px, py) => { const R = 2 + r() * (bl ? 6 : 4), a = r() * 6.283; x.fillStyle = bl ? `rgb(${105 + r() * 50 | 0},${70 + r() * 30 | 0},${40 + r() * 10 | 0})` : `rgb(${80 + r() * 45 | 0},${46 + r() * 20 | 0},${28 + r() * 12 | 0})`; x.beginPath(); for (let v = 0; v < 6; v++) { const b = a + v * 1.047, rr = R * (.5 + r() * .7); x.lineTo(px + Math.cos(b) * rr * 1.5, py + Math.sin(b) * rr); } x.fill(); }); // bark flakes / leaf bits
-  if (bl) dot(80, (px, py) => { x.fillStyle = `rgb(${120 + r() * 30 | 0},${95 + r() * 20 | 0},${60 | 0})`; x.beginPath(); x.ellipse(px, py, 1.5, 3, r() * 3, 0, 6.283); x.fill(); }); // seeds, catkin scales
+  dot(bl ? LT.broadleaf.needles : LT.conifer.needles[ty], (px, py) => { const a = r() * 6.283, L = 4 + r() * 4, t = .3 + r() * .5, g = r() < .15; x.strokeStyle = g ? `rgb(${60 * t + 30 | 0},${80 * t + 30 | 0},${50 * t + 20 | 0})` : `rgb(${(.38 + r() * .2) * t * 255 | 0},${(.26 + r() * .1) * t * 255 | 0},${.14 * t * 255 | 0})`; x.lineWidth = 1.4; x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(a) * L, py + Math.sin(a) * L); x.stroke(); }); // needles (a few still green)
+  dot(LT.conifer.twigs[ty] * (bl ? LT.broadleaf.twigMul : 1), (px, py) => { let a = r() * 6.283, X = px, Y = py; const st = 3 + r() * 5; x.strokeStyle = `rgb(${50 + r() * 35 | 0},${40 + r() * 22 | 0},${32 + r() * 14 | 0})`; x.lineWidth = 1.2 + r() * 2.2; x.beginPath(); x.moveTo(X, Y); for (let s = 0, n = 2 + r() * 6 | 0; s < n; s++) { a += (r() - .5) * .7; X += Math.cos(a) * st; Y += Math.sin(a) * st; x.lineTo(X, Y); if (r() < .3) { x.moveTo(X, Y); x.lineTo(X + Math.cos(a + 1) * st * .8, Y + Math.sin(a + 1) * st * .8); x.moveTo(X, Y); } } x.stroke(); }); // twigs
+  dot(bl ? LT.broadleaf.flakes : LT.conifer.flakes[ty], (px, py) => { const R = 2 + r() * (bl ? 6 : 4), a = r() * 6.283; x.fillStyle = bl ? `rgb(${105 + r() * 50 | 0},${70 + r() * 30 | 0},${40 + r() * 10 | 0})` : `rgb(${80 + r() * 45 | 0},${46 + r() * 20 | 0},${28 + r() * 12 | 0})`; x.beginPath(); for (let v = 0; v < 6; v++) { const b = a + v * 1.047, rr = R * (.5 + r() * .7); x.lineTo(px + Math.cos(b) * rr * 1.5, py + Math.sin(b) * rr); } x.fill(); }); // bark flakes / leaf bits
+  if (bl) dot(LT.broadleaf.seeds, (px, py) => { x.fillStyle = `rgb(${120 + r() * 30 | 0},${95 + r() * 20 | 0},${60 | 0})`; x.beginPath(); x.ellipse(px, py, 1.5, 3, r() * 3, 0, 6.283); x.fill(); }); // seeds, catkin scales
   x.restore(); }
  blur(Hf, A, 2); return { map: cut(cv), nor: tex(norCanvas(A, Hf, 1 / 320, 1)) };
 })();

@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { mul, sstep } from '../lib/util.js';
+import { mul } from '../lib/util.js';
 import { grassGeo } from '../gen/props.js';
-import { frostTint } from '../gen/frost.js';
+import { frostTint, rimeFog } from '../gen/frost.js';
 import { fernGeo, brambleGeo, spruceGeo } from '../gen/life.js';
 import { S, LIM } from '../state.js';
 import { pcam } from '../view.js';
@@ -11,6 +11,7 @@ import { cardLOD } from '../gen/lod.js';
 import { Ht, snDepth } from '../terrainField.js';
 import { registerGrassSway } from '../graph/sinks/windsway.js';
 import { seedlingGeo } from '../graph/lib/foliageGeo.js';
+import { PLANT_KINDS, CELL, SLOTS, VARIANTS, MAXU, REACH, sinkOf, densityOf } from '../graph/lib/plantRules.js';
 // plants poking through the snow, from a density map: dead grass with seed heads in the open, bent dead bracken and bramble stems at forest edges, half-buried young spruces
 // around big spruces. Per 3 m cell seeded by its index (stable), within 60 m in front of the camera; deeper snow (base + drifts) sinks them to their tips. Instanced, editor LOD
 const PLC = new Map();
@@ -20,15 +21,15 @@ export function lifePlants(TR, ob, rho, amt, sn, R_, inst) {
   G =
    PLC.get(sk) ??
    PLC.set(sk, {
-    g: [...Array(6)].map((_, i) => grassGeo(mul(900 + i * 37), true, sn, new THREE.Color('#7a6c55'))),
-    f: [0, 1, 2, 3].map(fernGeo),
-    b: [0, 1, 2].map(brambleGeo),
-    s: [0, 1, 2].map(i => spruceGeo(i, sn))
+    g: [...Array(VARIANTS[0])].map((_, i) => grassGeo(mul(PLANT_KINDS[0].seed + i * PLANT_KINDS[0].seedStep), true, sn, new THREE.Color(PLANT_KINDS[0].tint))),
+    f: [...Array(VARIANTS[1]).keys()].map(fernGeo),
+    b: [...Array(VARIANTS[2]).keys()].map(brambleGeo),
+    s: [...Array(VARIANTS[3]).keys()].map(i => spruceGeo(i, sn))
    }).get(sk),
   M = {};
  /* the optional seedling kind (foliage.seedling, only when the graph places any): plain geometry -> BufferGeometry, sunk and tilted like the other plants */
  if (inst?.[4]?.n)
-  G.e ??= [0, 1, 2].map(i => {
+  G.e ??= [...Array(VARIANTS[4]).keys()].map(i => {
    const s = seedlingGeo(i, i % 2),
     g = new THREE.BufferGeometry();
    g.setAttribute('position', new THREE.BufferAttribute(s.position, 3));
@@ -37,12 +38,12 @@ export function lifePlants(TR, ob, rho, amt, sn, R_, inst) {
    g.setIndex(new THREE.BufferAttribute(s.index, 1));
    return g;
   });
- G.g.forEach(g => frostTint(g, Math.min(1, NAT().ri * (S.fog.on ? sstep(0.003, 0.03, S.fog.density) : 0)), 0));
+ G.g.forEach(g => frostTint(g, Math.min(1, NAT().ri * rimeFog(S.fog)), 0));
  for (const k in G) M[k] = G[k].map(() => []);
  const c = pcam.position,
   fw = pcam.getWorldDirection(new THREE.Vector3()),
   R = 60,
-  CS = 3,
+  CS = CELL,
   sd = S.terrain.seed,
   big = hashQ(
    TR.filter(t => t[4] && t[3] > 6),
@@ -58,48 +59,36 @@ export function lifePlants(TR, ob, rho, amt, sn, R_, inst) {
     dz = iz * CS - c.z;
    if (dx * dx + dz * dz > R * R || dx * fw.x + dz * fw.z < -8) continue;
    const r = mul(((ix * 73856093) ^ (iz * 19349663) ^ (sd * 83492791)) | 0);
-   for (const [k, rate] of [
-    ['g', 0.55],
-    ['g', 0.55],
-    ['f', 0.35],
-    ['b', 0.2],
-    ['s', 0.2]
-   ]) {
+   for (const [kd, rate] of SLOTS) {
+    const k = 'gfbs'[kd];
     const x = (ix + r()) * CS,
      z = (iz + r()) * CS,
      u = r(),
      ry = r() * 6.283,
      sc = 0.75 + r() * 0.5,
      vi = (r() * G[k].length) | 0;
-    if (u > 0.95 * amt) continue;
+    if (u > MAXU * amt) continue;
     const rh = rho(x, z),
-     d =
-      k === 'g'
-       ? 1 - sstep(0.1, 1, rh)
-       : k === 's'
-         ? (() => {
-            let y = 0;
-            big(x, z, t => {
-             const dd = Math.hypot(x - t[0], z - t[1]);
-             if (dd > t[2]) y += Math.exp(-(((dd - t[2] * 1.8) / (t[2] * 0.8)) ** 2));
-            });
-            return Math.min(1, y);
-           })()
-         : sstep(0.08, 0.5, rh) * (1 - sstep(1, 2.2, rh));
+     d = densityOf(
+      kd,
+      rh,
+      kd === 3
+       ? (() => {
+          let y = 0;
+          big(x, z, t => {
+           const dd = Math.hypot(x - t[0], z - t[1]);
+           if (dd > t[2]) y += Math.exp(-(((dd - t[2] * 1.8) / (t[2] * 0.8)) ** 2));
+          });
+          return Math.min(1, y);
+         })()
+       : 0
+     );
     if (u > d * rate * amt * R_.dens('plant', x, z) || wet(x, z)) continue;
     let hit = 0;
     ob(x, z, t => (hit ||= Math.hypot(x - t[0], z - t[1]) < t[2] + 0.2));
     if (hit) continue;
-    if (!R_.put(x, z, k === 'g' ? 0.2 : k === 'f' ? 0.3 : 0.45)) continue;
-    const dp = depth(x, z),
-     sink =
-      k === 'g'
-       ? Math.min(0.25, dp * 0.6)
-       : k === 'f'
-         ? Math.min(0.35, dp * 0.7)
-         : k === 'b'
-           ? Math.min(0.2, dp * 0.5)
-           : Math.min(0.7 * 1.2 * sc, 0.2 + dp * 1.5);
+    if (!R_.put(x, z, REACH[kd])) continue;
+    const sink = sinkOf(kd, depth(x, z), sc);
     q.setFromEuler(e.set((r() - 0.5) * 0.15, ry, (r() - 0.5) * 0.15));
     M[k][vi].push(new THREE.Matrix4().compose(new THREE.Vector3(x, Ht(x, z) - sink, z), q, new THREE.Vector3().setScalar(sc)));
    }
@@ -114,7 +103,7 @@ export function lifePlants(TR, ob, rho, amt, sn, R_, inst) {
      dx = x - c.x,
      dz = z - c.z;
     if (dx * dx + dz * dz > R * R || dx * fw.x + dz * fw.z < -8) continue;
-    if (p.attrs.u[j] > p.attrs.density[j] * R_.dens('plant', x, z) || !R_.put(x, z, k === 0 || k === 4 ? 0.2 : k === 1 ? 0.3 : 0.45)) continue;
+    if (p.attrs.u[j] > p.attrs.density[j] * R_.dens('plant', x, z) || !R_.put(x, z, PLANT_KINDS[k].reach)) continue;
     q.setFromEuler(e.set(p.attrs.tiltX[j], p.rot[j], p.attrs.tiltZ[j]));
     M[key][Math.min(p.attrs.variant[j], G[key].length - 1)].push(new THREE.Matrix4().compose(new THREE.Vector3(x, p.P[3 * j + 1], z), q, new THREE.Vector3().setScalar(p.scale[j])));
    }
@@ -126,7 +115,7 @@ export function lifePlants(TR, ob, rho, amt, sn, R_, inst) {
  out.name = 'plants';
  LIFE.add(out);
  out.updateMatrixWorld(true);
- SPCM ??= new THREE.MeshPhysicalMaterial({ map: needleTex(), normalMap: needleTex().userData.nor, color: '#1f261d', alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8 });
+ SPCM ??= new THREE.MeshPhysicalMaterial({ map: needleTex(), normalMap: needleTex().userData.nor, color: PLANT_KINDS[3].cardColor, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8 });
  SPSM ??= Object.assign(snowMat.clone(), { vertexColors: false });
  for (const k in G) {
   G[k].forEach((g, i) => M[k][i].length && (k === 's' ? [[g.c, SPCM, cardLOD], [g.w, SPM], [g.s, SPSM]].forEach(([a, m, lod]) => a && lodInst(out, a, m, M[k][i], false, lod && { lod })) : lodInst(out, g, PLM, M[k][i], true)));

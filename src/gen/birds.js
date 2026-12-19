@@ -9,10 +9,12 @@ import { woodLOD } from './lod.js';
 import { WIND } from './trees.js';
 import { AS, hNorm } from '../lib/tex.js';
 import { cvs } from '../lib/dom.js';
+import BIRDS from './birdSpecies.json' with { type: 'json' };
 
-// size s scales the crow-sized model; v = cruise speed (m/s), hz = wingbeat rate
-export const SPECIES = { crow: { s: 1, v: 9.5, hz: 3.2 }, 'small bird': { s: .4, v: 7, hz: 11 } };
-export const BIRDS_P = { kind: 'perched', species: 'crow', tint: '#1b1b1f', count: 5, seed: 1, t: 8, spread: 30, alt: 40, route: '', follow: .7, pace: 1 }; // route: id of a flight path (main.js kind 'flight') the flock follows; follow 0-1 = how tightly; pace = speed factor
+// birdSpecies.json: size s scales the crow-sized model; v = cruise speed (m/s), hz = wingbeat rate, tail shape, baked model
+export const SPECIES = BIRDS.species;
+export const BIRDS_P = BIRDS.defaults; // route: id of a flight path (main.js kind 'flight') the flock follows; follow 0-1 = how tightly; pace = speed factor
+const baked = sp => !!SPECIES[sp]?.baked;
 const DT = .1, Z0 = () => 0;
 
 // ---------- flock: boids stepped deterministically, then read out as transforms + wing phases ----------
@@ -307,16 +309,16 @@ export function buildBirds(o, p, ctx) {
   // no wood around: sit on the snow instead (birds on the ground, a few metres around the object)
   if (!pts.length) for (let i = 0; i < n; i++) { const a = r() * 6.283, d = r() * Math.min(p.spread, 12), x = w.x + Math.cos(a) * d, z = w.z + Math.sin(a) * d; pts.push({ p: new THREE.Vector3(x, ctx.ground(x, z) + .02, z), n: _up.clone() }); }
   for (const { p: q, n: nn } of pts) {
-   const sc = s * (.92 + r() * .16), yaw = r() * 6.283, tilt = new THREE.Quaternion().setFromUnitVectors(_up, nn.clone().lerp(_up, .75).normalize()), crow = p.species === 'crow' && CROW, pv = crow ? Math.floor(r() * 3) : 0, qq = new THREE.Quaternion().setFromEuler(new THREE.Euler(crow ? 0 : -.14, yaw, 0, 'YXZ')).premultiply(tilt),
+   const sc = s * (.92 + r() * .16), yaw = r() * 6.283, tilt = new THREE.Quaternion().setFromUnitVectors(_up, nn.clone().lerp(_up, .75).normalize()), crow = baked(p.species) && CROW, pv = crow ? Math.floor(r() * 3) : 0, qq = new THREE.Quaternion().setFromEuler(new THREE.Euler(crow ? 0 : -.14, yaw, 0, 'YXZ')).premultiply(tilt),
     c = q.clone().addScaledVector(_up, (crow ? CLEG : LEG) * sc).applyMatrix4(inv); X.push({ pos: c.toArray(), quat: [qq.x, qq.y, qq.z, qq.w], fold: 1, flap: 0, sc, pv });
   }
  }
  if (!X.length) return X;
- if (p.species === 'crow') {
+ if (baked(p.species)) {
   if (CROW) return crowBuild(o, p, { X, K, mid, flying, ctx, poses, F, sh, dither: K > 1 && ctx.preview });
   loadCrow().then(ok => ok && o.parent && ctx.again?.()); // procedural stand-in until the baked crow arrives
  }
- const k = (flying ? 'f' : 'p') + p.species; GEO[k] ??= birdGeo(!flying, p.species === 'crow' ? -.03 : .06); GEO.al ??= wingGeo(false, 0); GEO.hl ??= wingGeo(false, 1); GEO.ar ??= wingGeo(true, 0); GEO.hr ??= wingGeo(true, 1);
+ const k = (flying ? 'f' : 'p') + p.species; GEO[k] ??= birdGeo(!flying, SPECIES[p.species]?.tail ?? .06); GEO.al ??= wingGeo(false, 0); GEO.hl ??= wingGeo(false, 1); GEO.ar ??= wingGeo(true, 0); GEO.hr ??= wingGeo(true, 1);
  const G = [GEO[k], GEO.al, GEO.hl, GEO.ar, GEO.hr].map(g => g.clone()), dither = K > 1 && ctx.preview, SL = []; // one geometry set shared by all slots: one BLAS in the tracer
  for (let i = 0; i < K; i++) {
   const m = plumage(p.tint, 1), ed = i === mid || dither; // ed: shown in the editor view

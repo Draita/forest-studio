@@ -1,0 +1,13 @@
+{
+  "cell": 3,
+  "maxU": 0.95,
+  "slots": [[0, 0.55], [0, 0.55], [1, 0.35], [2, 0.2], [3, 0.2]],
+  "seedlingSlot": [4, 0.25],
+  "kinds": [
+    { "name": "grass", "variants": 6, "reach": 0.2, "sink": [0.25, 0.6], "density": ["open", 0.1, 1], "seed": 900, "seedStep": 37, "tint": "#7a6c55" },
+    { "name": "fern", "variants": 4, "reach": 0.3, "sink": [0.35, 0.7], "density": ["edge", 0.08, 0.5, 1, 2.2] },
+    { "name": "bramble", "variants": 3, "reach": 0.45, "sink": [0.2, 0.5], "density": ["edge", 0.08, 0.5, 1, 2.2] },
+    { "name": "spruce", "variants": 3, "reach": 0.45, "sink": [0.7, 1.5, 0.2, 1.2], "density": ["big"], "cardColor": "#1f261d" },
+    { "name": "seedling", "variants": 3, "reach": 0.2, "sink": [0.2, 0.6], "density": ["edge", 0.08, 0.5, 1, 2.2], "shapes": { "conifer": 0, "broadleaf": 1 } }
+  ]
+}
