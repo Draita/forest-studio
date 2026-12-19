@@ -4,7 +4,7 @@
 import { SP, SPECIES, FAR, vn } from '../gen/forest.js';
 import SPZ from './presets/species.json' with { type: 'json' };
 import REG from './presets/regions.json' with { type: 'json' };
-import { cl, ss, fbm, clump } from './trees.js';
+import { cl, ss, fbm, clump, meadow } from './trees.js';
 
 const ZN = SPZ.zones,
  ALT = SPZ.altitude,
@@ -43,7 +43,7 @@ export function canopyAt(world, S, x, z, pre) {
  const { seed, cover, treeline: TL, windDir = 0 } = world,
   s = seed & 0xffff,
   c = world.noClump ? 1 : clump(x, z, s),
-  mead = ss(-0.34, -0.37, fbm(x / 220 + 5, z / 220, 71 + s)),
+  mead = meadow(x, z, s),
   R = S.region(x, z),
   alt = pre ? pre.alt : S.alt(x, z),
   slope = pre ? pre.slope : S.slope(x, z),

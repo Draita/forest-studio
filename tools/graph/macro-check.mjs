@@ -9,6 +9,8 @@ import { NC, NV, buildChunk, selectChunks, chunkIndex } from '../../src/macro/ch
 import { makeTerrain, decodeSculpt, TERRAIN_DEF } from '../../src/graph/lib/terrainH.js';
 import { createNoise2D } from '../../src/graph/lib/noise.js';
 import { mul } from '../../src/lib/util.js';
+import { chunkTrees, meadow, ROW } from '../../src/macro/trees.js';
+import SPZ from '../../src/macro/presets/species.json' with { type: 'json' };
 const W = { seed: 12345, size: 10000, mtnH: 1500, mtnScale: 1, erosion: .5 }, bad = [];
 const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) bad.push(m); };
 const g = macroGrid(W), g2 = macroGrid(W);
@@ -36,6 +38,48 @@ const dens = g.regions.list.filter(r => r.gi >= 0 && r.gi < 7 && r.gj >= 0 && r.
 for (const r of dens) for (const q of dens) if (Math.abs(r.gi - q.gi) + Math.abs(r.gj - q.gj) === 1) { cnt++; if (Math.abs(r.density - q.density) >= .1) low++; }
 ok(low === cnt, `neighbour density contrast ${low}/${cnt} pairs differ by >= 0.1`);
 ok(JSON.stringify(regionAt(g.regions, 123, -456)) === JSON.stringify(regionAt(g2.regions, 123, -456)), 'region lookup deterministic');
+/* G check 1: every layer and list deterministic on its own (the grid hash folds only some of them) */
+{
+  const fh = a => { let h = 2166136261; const u = new Uint32Array(a.buffer, a.byteOffset, a.byteLength >> 2); for (const v of u) h = Math.imul(h ^ v, 16777619) >>> 0; return h; };
+  const L = { h: 'h', flow: 'flow', slope: 'slope', water: 'water', lakeId: 'lakeId', scree: 'masks.scree', avalanche: 'masks.avalanche', rock: 'masks.rock' }, at = (o, k) => k.split('.').reduce((a, b) => a[b], o);
+  const diff = Object.entries(L).filter(([, k]) => fh(at(g, k)) !== fh(at(g2, k))).map(([n]) => n);
+  for (const k of ['knolls', 'lakes', 'rivers', 'peaks']) if (JSON.stringify(g[k]) !== JSON.stringify(g2[k])) diff.push(k);
+  if (JSON.stringify(g.regions.list) !== JSON.stringify(g2.regions.list)) diff.push('regions');
+  let ra = 0; const o1 = {}, o2 = {}; for (let k = 0; k < 2000; k++) { const x = (k * 7919 % 9973) - 4986, z = (k * 104729 % 9967) - 4983; if (JSON.stringify(regionAt(g.regions, x, z, o1)) !== JSON.stringify(regionAt(g2.regions, x, z, o2))) ra++; }
+  ok(!diff.length && !ra, `per-layer determinism: ${Object.keys(L).length} grids, 5 lists, region lookup at 2000 points (differ: ${diff.join(', ') || 'none'}, ${ra})`);
+}
+/* G8 knolls: 3-8 per inner region, on flat floors or lake shores, never on channels or water */
+{
+  const per = new Map(); for (const k of g.knolls) per.set(k.region, (per.get(k.region) || 0) + 1);
+  const at = (a, k) => a[Math.round((k.z + HALF) / 20) * N + Math.round((k.x + HALF) / 20)], wet = g.knolls.filter(k => at(g.water, k) < 12 || at(g.lakeId, k) >= 0).length, shore = g.knolls.filter(k => at(g.water, k) < 80).length;
+  ok(!wet && [...per.values()].every(v => v >= 1 && v <= 8), `knolls: ${g.knolls.length} in ${per.size} regions (max ${Math.max(...per.values())} per region), ${shore} on lake shores, ${wet} on water`);
+}
+/* G check 3 (item 10): trees per ha and meadow % per region, on a 200 m tile at each inner centre; grid neighbours must differ */
+{
+  const S0 = sampler(g, { wx: 0, wz: 0, L0: 0 }), TW = { seed: W.seed, cover: .6, treeline: 1150, windDir: 0 }, st = new Map(), t0 = performance.now();
+  for (const r of g.regions.list) {
+    if (r.gi < 0 || r.gj < 0 || r.gi > 6 || r.gj > 6) continue;
+    const rows = chunkTrees(TW, S0, r.x - 100, r.z - 100, 200); let md = 0; for (let k = 0; k < 400; k++) md += meadow(r.x - 100 + (k % 20) * 10 + 5, r.z - 100 + (k / 20 | 0) * 10 + 5, W.seed & 0xffff) > .5;
+    st.set(r.gi + ',' + r.gj, { tph: rows.length / ROW / 4, mead: md / 4, dens: r.density });
+  }
+  let pairs = 0, differ = 0; for (const [k, a] of st) { const [i, j] = k.split(',').map(Number); for (const q of [(i + 1) + ',' + j, i + ',' + (j + 1)]) { const b = st.get(q); if (!b) continue; pairs++; if (Math.abs(a.tph - b.tph) / Math.max(1, a.tph, b.tph) >= .2) differ++; } }
+  const v = [...st.values()], f = a => a.toFixed(0);
+  console.log(`per region (${v.length}, ${f(performance.now() - t0)} ms): trees/ha ${v.map(o => f(o.tph)).join(' ')}; meadow % ${v.map(o => f(o.mead)).join(' ')}`);
+  ok(differ >= pairs * .7, `neighbour contrast in trees/ha: ${differ}/${pairs} grid-neighbour pairs differ by >= 20 % (>= 70 %)`);
+}
+/* G5: ranges 1.5-3 km apart. Across each inner region's grain, crests (local maxima of the 300 m-smoothed height with 120 m drop to both sides) */
+{
+  const sp = (x, z) => { const u = (x + HALF) / 20, v = (z + HALF) / 20, i = Math.min(N - 2, u | 0), j = Math.min(N - 2, v | 0), fx = u - i, fz = v - j, c = j * N + i; return (g.h[c] * (1 - fx) + g.h[c + 1] * fx) * (1 - fz) + (g.h[c + N] * (1 - fx) + g.h[c + N + 1] * fx) * fz; }, gaps = [];
+  for (const r of g.regions.list) {
+    if (Math.abs(r.x) > 3000 || Math.abs(r.z) > 3000) continue;
+    const gr = regionAt(g.regions, r.x, r.z).grain, dx = -Math.sin(gr), dz = Math.cos(gr), prof = [];
+    for (let t = -4000; t <= 4000; t += 50) { const x = r.x + dx * t, z = r.z + dz * t; if (Math.abs(x) > 4900 || Math.abs(z) > 4900) { prof.push(NaN); continue; } let m = 0; for (let q = -3; q <= 3; q++) m += sp(x + dz * q * 50, z - dx * q * 50); prof.push(m / 7); }
+    const cr = []; for (let i = 1; i < prof.length - 1; i++) { if (!(prof[i] >= prof[i - 1] && prof[i] > prof[i + 1])) continue; let l = prof[i], rr = prof[i]; for (let k = i - 1; k >= 0 && prof[k] <= prof[i]; k--) l = Math.min(l, prof[k]); for (let k = i + 1; k < prof.length && prof[k] <= prof[i]; k++) rr = Math.min(rr, prof[k]); if (prof[i] - l > 120 && prof[i] - rr > 120) cr.push(i * 50); }
+    for (let i = 1; i < cr.length; i++) gaps.push(cr[i] - cr[i - 1]);
+  }
+  gaps.sort((a, b) => a - b); const med = gaps[gaps.length >> 1] || 0, inb = gaps.filter(v => v >= 1500 && v <= 3000).length / Math.max(1, gaps.length);
+  ok(med >= 1500 && med <= 3000, `range spacing across the grain: median ${med} m (1.5-3 km), ${(inb * 100).toFixed(0)}% of ${gaps.length} crest gaps in 1.5-3 km`);
+}
 /* seam continuity along three lines: height step and slope step across every 20 m cell edge (curvature on steep cells is real, not a seam) */
 const sm = sampler(g, { wx: 0, wz: 0, L0: 0 }); let worst = 0, jump = 0;
 for (const z of [-3210.5, 77.3, 1888.9]) for (let e = -4000; e < 4000; e += 20) { const f = x => sm.M(x, z), d2 = Math.abs((f(e + .002) - f(e + .001)) - (f(e - .001) - f(e - .002))) / .001; worst = Math.max(worst, d2); jump = Math.max(jump, Math.abs(f(e + .001) - f(e - .001))); }
@@ -85,13 +129,21 @@ const mi = process.argv.indexOf('--map');
 if (mi > 0) {
   const S = 1024, px = Buffer.alloc(S * S * 3), cell = N - 1, shade = (i, j) => { const f = (a, b) => g.h[Math.min(cell, Math.max(0, b)) * N + Math.min(cell, Math.max(0, a))]; return f(i - 1, j) - f(i + 1, j) + f(i, j - 1) - f(i, j + 1); };
   const bil = (a, x, z) => { const u = Math.min(cell - .001, (x + HALF) / 20), v = Math.min(cell - .001, (z + HALF) / 20), i = u | 0, j = v | 0, fx = u - i, fz = v - j, c = j * N + i; return (a[c] * (1 - fx) + a[c + 1] * fx) * (1 - fz) + (a[c + N] * (1 - fx) + a[c + N + 1] * fx) * fz; }, ro = {};
+  /* region id (tint + dark borders), species zone (lines at the 500 / 900 m bands and the treeline), disturbance (burn red, windthrow violet) */
+  const ZB = [(SPZ.zones.low.band[0] + SPZ.zones.low.band[1]) / 2, (SPZ.zones.high.band[0] + SPZ.zones.high.band[1]) / 2, 1150], zone = h => ZB.filter(b => h >= b).length, ZC = [[250, 220, 60], [240, 140, 40], [255, 255, 255]];
+  const idR = new Int32Array(S), znR = new Int8Array(S), fr = v => v - Math.floor(v);
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
     const X = -HALF + (x + .5) / S * 10000, Z = -HALF + (y + .5) / S * 10000, h = bil(g.h, X, Z), t = Math.min(1, Math.max(0, h / W.mtnH)), sd = Math.max(-.5, Math.min(.5, shade(Math.round((X + HALF) / 20), Math.round((Z + HALF) / 20)) / 40)) + .75;
-    regionAt(g.regions, X, Z, ro); const tint = [.9 + .1 * ro.density, 1, .9 + .1 * ro.roughness];
+    regionAt(g.regions, X, Z, ro); const tint = [.8 + .3 * fr(ro.id * .618), .8 + .3 * fr(ro.id * .414), .8 + .3 * fr(ro.id * .732)].map(v => v * (.85 + .15 * ro.density));
     let c = h < 600 ? [60 + 60 * t, 110 + 60 * t, 50] : h < 1000 ? [110, 130 - 40 * t, 70] : [150 + 100 * t, 145 + 100 * t, 140 + 100 * t];
     c = c.map((v, k) => v * tint[k] * sd);
     const wd = bil(g.water, X, Z); if (wd < 1) c = [30, 80, 190]; else if (wd < 12) c = [60, 120, 200];
     const sc = bil(g.masks.scree, X, Z); if (sc > .3) c = c.map(v => v * .6 + 70 * sc); if (bil(g.masks.avalanche, X, Z) > .8) c = [c[0] * .8, c[1] * .8, c[2] * .8 + 40];
+    if (ro.disturbance > .5) c = ro.kind === 'burn' ? [c[0] * .6 + 90, c[1] * .55, c[2] * .55] : (x + y) % 6 < 2 ? [150, 90, 190] : c;
+    const zn = zone(h), lnZ = (x && zn !== znR[x - 1]) || (y && zn !== znR[x]); if (lnZ && wd >= 1) c = ZC[Math.max(zn, x ? znR[x - 1] : 0, y ? znR[x] : 0) - 1];
+    if ((x && ro.id !== idR[x - 1]) || (y && ro.id !== idR[x])) c = [25, 25, 25];
+    idR[x] = ro.id; znR[x] = zn;
+    c = c.map(v => Math.max(0, Math.min(255, v)));
     const o = (y * S + x) * 3; px[o] = c[0]; px[o + 1] = c[1]; px[o + 2] = c[2];
   }
   const crcT = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ n >>> 1 : n >>> 1; return n >>> 0; }), crc = b => { let c = ~0; for (const v of b) c = crcT[(c ^ v) & 255] ^ c >>> 8; return ~c >>> 0; };

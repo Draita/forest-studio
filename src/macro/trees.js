@@ -29,6 +29,8 @@ let CM = 0;
 for (let n = 0; n < 4000; n++) CM += clump0(n * 37.31 + 11, n * 53.17 - 5000 * ((n * 7) % 13), 0);
 CM /= 4000;
 const clump = (x, z, s) => clump0(x, z, s) / CM;
+// meadow mask 0..1: open ground by 220 m noise, the 0.03 threshold band is about 6 m wide on the ground (the feathered edge)
+const meadow = (x, z, s) => ss(-0.34, -0.37, fbm(x / 220 + 5, z / 220, 71 + s));
 
 // species zoning (presets/species.json), names resolved to SPECIES indices once; a mix is [[species, cutoff], ...], the first cutoff above v wins
 const ZN = SPZ.zones,
@@ -87,7 +89,7 @@ export function chunkTrees(world, S, x0, z0, size) {
     uSp = Dr[o + 4],
     uX = Dr[o + 6];
    const c = flat ? 1 : clump(x, z, s),
-    mead = ss(-0.34, -0.37, fbm(x / 220 + 5, z / 220, 71 + s)),
+    mead = meadow(x, z, s),
     mv = mead > 0.5 && uX < 2e-4; // a lone veteran in a meadow, about 1 per 2 ha
    if (!mv && uDen >= cover * c) continue;
    const R = S.region(x, z),
@@ -141,7 +143,7 @@ export function chunkTrees(world, S, x0, z0, size) {
     u3 = fr(uX * 7717.7);
    if (!isK && (mv || u3 < HT.veteran.odds)) {
     hgt *= HT.veteran.scale[0] + HT.veteran.scale[1] * u2;
-    flags |= FLAG.VET | (mv ? FLAG.WIDE : 0);
+    flags |= FLAG.VET | FLAG.WIDE;
    }
    let shape = sp * SHAPES_PER_SPECIES + Math.floor(u2 * SHAPES_PER_SPECIES);
    // snags: on crests within 150 m of the treeline, and 15 % in burns
@@ -176,7 +178,8 @@ export function chunkTrees(world, S, x0, z0, size) {
   if (inC(x, z)) push(x, z, sp, k, shape, flags, pr, mul(Math.floor(pr * 4294967296) ^ seed)() * TAU);
   if (cs < 0) continue;
   const g = mul(Math.floor(cs * 4294967296)),
-   n = g() < 0.5 ? 2 : 4;
+   n = g() < 0.5 ? 2 : 4,
+   kids = []; // birches of this group, kept 1.5 m apart too
   for (let t = 0; t < n; t++) {
    const a = g() * TAU,
     rad = 1.5 + 4.5 * g(),
@@ -185,8 +188,8 @@ export function chunkTrees(world, S, x0, z0, size) {
     bk = cl(0.3 + 0.5 * g(), 0.1, 1.6),
     by = g() * TAU,
     bs = 9 + Math.floor(g() * 3);
-   if (!inC(bx, bz)) continue;
-   let near = false;
+   // decided for the whole group (siblings outside the chunk included), so neighbouring chunks agree
+   let near = kids.some(([cx, cz]) => Math.hypot(cx - bx, cz - bz) < 1.5);
    for (let a2 = -1; a2 <= 1 && !near; a2++) {
     for (let b2 = -1; b2 <= 1; b2++) {
      const L = grid.get(Math.floor(bx / 2) + a2 + ',' + (Math.floor(bz / 2) + b2));
@@ -196,7 +199,9 @@ export function chunkTrees(world, S, x0, z0, size) {
      }
     }
    }
-   if (!near) push(bx, bz, 3, bk, bs, FLAG.BIRCH_GROUP, pr * 0.5, by);
+   if (near) continue;
+   kids.push([bx, bz]);
+   if (inC(bx, bz)) push(bx, bz, 3, bk, bs, FLAG.BIRCH_GROUP, pr * 0.5, by);
   }
  }
  const rows = new Float32Array(out);
@@ -252,4 +257,4 @@ export function windowPts(world, S, tileX0, tileZ0, size, cap = 6000) {
 }
 
 // exported for canopy.js (same density rules, no tree lists)
-export { cl, ss, fbm, clump, pickSpecies };
+export { cl, ss, fbm, clump, meadow, pickSpecies };

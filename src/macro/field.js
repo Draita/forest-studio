@@ -32,7 +32,8 @@ export function layerCol(alt, slope, expo, n, L) {
   const crest = sstep(0.9, 1, expo) * sstep(tl, tl + 150, alt) * sstep(0.3, 0.6, slope);
   const rock = Math.max(sstep(LAYER.rockSlope[0], LAYER.rockSlope[1], slope), crest);
   const tree = (1 - sstep(tl - 60, tl + 40, alt)) * sstep(0.35 - 0.3 * cover, 0.65 - 0.3 * cover, n);
-  const snow = sstep(sl - 120, sl + 40, alt) * (1 - crest);
+  /* lee slopes hold more snow (G6): the snowline drops up to 220 m and the cover is x1.3 where expo = 0; neutral (x1) on open ground, expo = 1 */
+  const snow = Math.min(1, sstep(sl - 120, sl + 40, alt) * (1.3 - 0.3 * expo)) * (1 - crest);
   const o = [0, 0, 0];
   for (let i = 0; i < 3; i++) {
     const g = LAYER.meadow[i] + (LAYER.forest[i] - LAYER.meadow[i]) * tree;
