@@ -1,5 +1,5 @@
 ﻿/*
- * streetPlace.js - pure placement rules for street lights and furniture (used by the city.streetFurniture node).
+ * streetPlace.js - pure placement rules for street lights and furniture (used by the city.streetFurniture node). Pedestrians: lib/streetPeople.js (people / peopleScale / footprints options).
  * Output: [{ type, x, z, rot, scale, v }]; rot = yaw (rad) so the prop's +z faces `rot` direction (facing the street), v = variant seed 0..1.
  * y is left to the sink (rendered ground Ht). Rules: lamps along the
  * block edge on alternating sides, benches and bins sparse along the sidewalk, never on another carriageway. Old-town rules from doc city-generator.md 4b:
@@ -10,6 +10,7 @@ import { polyLen, nearestOn, insideOther, junctionPoly } from './streetPlan.js';
 import { placeStrings } from './streetLights.js';
 import { oldTownCars } from './oldTownCars.js';
 import { parkModern } from './modernParking.js';
+import { placePeople } from './streetPeople.js';
 import { segDist } from '../graph/lib/citygeo.js';
 import KIT from './streetKit.json' with { type: 'json' };
 
@@ -65,7 +66,7 @@ export function busStops(specs, junctions) {
  });
  return out;
 }
-export function placeFurniture(specs, junctions, { lamps = true, furniture = true, lampSpacing = 30, density = 1, walls = [], anchors = [] } = {}, rng) {
+export function placeFurniture(specs, junctions, { lamps = true, furniture = true, lampSpacing = 30, density = 1, walls = [], anchors = [], footprints = [], people = true, peopleScale = 1 } = {}, rng) {
  const out = [];
  const add = (type, x, z, rot = 0, scale = 1) => out.push({ type, x, z, rot, scale, v: rng() });
  /* prop at distance off from the centreline on side (+1 = left normal (-tz, tx)); yaw faces the carriageway */
@@ -293,6 +294,8 @@ export function placeFurniture(specs, junctions, { lamps = true, furniture = tru
  }
  /* parked cars on the modern kerbs (lib/modernParking.js), placed last so they keep clear of the junction props, hydrants, signals and bus shelters above */
  if (furniture) out.push(...parkModern(specs, junctions, { along, blockers: out, stops: busStops(specs, junctions) }));
+ /* sparse pedestrians on the pavements (lib/streetPeople.js): own hash streams, placed after everything else so nothing above moves; footprints = building outlines when the caller knows them */
+ if (furniture && people && peopleScale > 0) out.push(...placePeople(specs, junctions, { along, ray, walls, footprints, blockers: out, stops: busStops(specs, junctions), scale: peopleScale }));
  if (lamps) out.push(...placeStrings(specs.filter(s => s.era === 'old' && (s.cls === 'main' || s.cls === 'lane')).map(s => ({ pts: s.pts, w: s.width, cls: s.cls })), walls));
  return out;
 }

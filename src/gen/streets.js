@@ -720,7 +720,7 @@ export function buildStreets(P, deps) {
  }
 
  /* snow cover (deferred so the boot prints and cleared paths of the houses are known), then the drifts piled against the house fronts */
- const pts = P.points ?? placeFurniture(specs, J, { lamps: P.lamps ?? true, furniture: P.furniture ?? true, lampSpacing: P.lampSpacing ?? 30, density: P.density ?? 1, walls: P.walls ?? walls, anchors: P.anchors ?? [] }, rng);
+ const pts = P.points ?? placeFurniture(specs, J, { lamps: P.lamps ?? true, furniture: P.furniture ?? true, lampSpacing: P.lampSpacing ?? 30, density: P.density ?? 1, walls: P.walls ?? walls, anchors: P.anchors ?? [], footprints: P.footprints ?? [], people: P.people !== 0 && P.people !== false, peopleScale: typeof P.people === 'number' ? P.people : 1 }, rng);
  if (specs.some(sp => sp.era !== 'old'))
   for (const o of pts) {
    const q = KIT.road.pool[o.type];
@@ -813,7 +813,7 @@ export function buildStreets(P, deps) {
  for (const o of pts) {
   const G = streetProp(o.type, o.v ?? 0, o.scale ?? 1);
   if (!G) continue;
-  const y = Ht(o.x, o.z) + (PARK_LIFT[o.type] ?? 0);
+  const y = Ht(o.x, o.z) + (PARK_LIFT[o.type] ?? 0) + (o.lift ?? 0);
   const vary = LAMPY.has(o.type) ? lampVar(o) : null;
   M.makeRotationY(o.rot).setPosition(o.x, y, o.z);
   if (vary) M.multiply(vary.m);

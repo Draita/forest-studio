@@ -1044,7 +1044,7 @@ const builders = {
    host.position.copy(o.position);
    host.updateMatrixWorld(true);
    try {
-    builders.streets(host, { ...KIND.streets.p, era: t.era, coreX: 0, coreZ: 0, coreR: p.coreR ?? Math.round(p.radius * 0.4), seed: p.seed, snow: 0.6, light: p.light === 'on', list: t.list });
+    builders.streets(host, { ...KIND.streets.p, era: t.era, coreX: 0, coreZ: 0, coreR: p.coreR ?? Math.round(p.radius * 0.4), seed: p.seed, snow: 0.6, light: p.light === 'on', list: t.list, footprints: (t.specs ?? []).map(sp => sp.footprint) });
     const ts = new THREE.Group();
     host.children.slice().forEach(c => ts.add(c));
     o.add(ts);

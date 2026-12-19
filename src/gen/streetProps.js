@@ -15,6 +15,7 @@ import { SPAN_H } from '../lib/streetLights.js';
 import CATALOG from './propCatalog.json' with { type: 'json' };
 import CAR_KIT from './carKit.json' with { type: 'json' };
 import { makeCar } from './carModel.js';
+import { pedestrian } from './pedestrian.js';
 
 const V3 = THREE.Vector3;
 const lin = c => c.map(x => x ** 2.2);
@@ -709,7 +710,10 @@ const MAKE = {
  wreath: s => wreath(s),
  'fir-tub': s => firTub(s),
  'xmas-tree': () => xmasTree(),
- 'name-plaque': s => namePlaque(s)
+ 'name-plaque': s => namePlaque(s),
+ 'person-stand': s => pedestrian('stand', s),
+ 'person-walk': s => pedestrian('walk', s),
+ 'person-pair': s => pedestrian('pair', s)
 };
 const SPANS = { 'hanging-lamp': hangingLamp, 'string-lights': (L, k) => stringLights(L, k, false), swag: (L, k) => stringLights(L, k, true), 'wire-span': wireSpan, garland };
 /* the street prop catalogue (propCatalog.json street: type -> variant count, MAKE types then SPANS types); every type there has a builder above */
