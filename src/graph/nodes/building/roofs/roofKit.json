@@ -1,0 +1,6 @@
+{
+ "hipRun": { "gable": 0, "half": 0.42, "hip": 1 },
+ "modernAuto": { "parapetFlat": "flat" },
+ "dormer": { "minPitch": 32, "faceNormalY": [0.3, 0.93], "minLen": 4.2, "maxPerFace": 3, "w": 1.3, "h": 1.45, "d": 1, "varByEra": { "baroque": "hip" }, "var": "gable" },
+ "chimney": { "w": 0.8, "h": 1.9, "hRand": 0.3, "d": 0.8, "sink": 0.5, "var": "brick" }
+}

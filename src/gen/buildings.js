@@ -10,13 +10,10 @@
 import { BGeo, frameOf, toW } from './bgeo.js';
 import { styleOf } from '../graph/nodes/building/styles/index.js';
 import { mul, sstep } from '../lib/util.js';
+import LOOK from './buildingLook.json' with { type: 'json' };
 import { hh, wh, vn, window_, door_, shutter_, post_, brace_, sign_, dormer_, chimney_, modern_, rooftop_, archPts, archRise } from './buildingMods.js';
 
-const PLASTER = ['#e4d8bd', '#d6bd82', '#ece8dd', '#dcb5a6', '#b9c7aa', '#b4c4cc', '#e0cf93', '#cf9d7e', '#c5bcc4', '#d8a590', '#a9c2b3', '#eadfc6', '#e8e2d2', '#c8a67a'];
-const TILES = ['#a85a40', '#9c4f38', '#b5654a', '#8f4a36', '#a9694c'];
-const FRAMES = ['#3b2a1c', '#efeae0', '#2f3d33', '#5a4a3a', '#e4dccb'];
-const SHUTTERS = ['#7a8f6e', '#2e3b4e', '#8a2f2a', '#c9c2ae', '#4a6b73', '#5b5b58', '#6e7f8c'];
-const DOORS = [[0.16, 0.1, 0.06], [0.25, 0.16, 0.1], [0.2, 0.3, 0.24], [0.3, 0.14, 0.12], [0.2, 0.24, 0.35]];
+const { plaster: PLASTER, tiles: TILES, frames: FRAMES, shutters: SHUTTERS, doors: DOORS } = LOOK /* palettes: buildingLook.json */;
 export const SNOW = [0.82, 0.845, 0.87];
 const MODERN = new Set(['ribbon']);
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -35,7 +32,7 @@ const ek = (a, b) => {
    (x, z in the footprint's own frame) gets the fine contour mesh on that anchor's grid, with a rounded thick slab and a rounder eave cornice; every other roof
    keeps the cheap 0.75 m mesh. Anchors: the loaded scene's saved camera (main.js applyState moves anchor 0 there; default = the 'Snowy old town' camera at z 150), 0.25 m
    within 40 m, and the town centre (dense, so 0.375 m). Budget: about +50k triangles on the town scene, +67k on the Dusk street. Console-tunable before a rebuild. */
-export const ROOF_LOD = { at: [[0, 150, 40, 0.25], [0, 0, 45, 0.375]] };
+export const ROOF_LOD = { at: LOOK.roofLod.map(c => c.slice()) } /* anchors: buildingLook.json roofLod */;
 
 export function buildingMesh(spec, snow = 0) {
  if (!spec || !spec.footprint || spec.footprint.length < 3) return { g: {}, r: 0, h: 0, lit: false };
@@ -57,7 +54,7 @@ export function buildingMesh(spec, snow = 0) {
   frame: hex(C.frame || '#3b2a1c'),
   base: hex(C.base || '#8a867d'),
   timber: hex(C.frame || '#3b2a1c'),
-  shutter: hex(['#3f5a46', '#5a3a30', '#41506b', '#6b5a3a'][Math.floor(rng() * 4)]),
+  shutter: hex(LOOK.baseShutters[Math.floor(rng() * LOOK.baseShutters.length)]),
   gothic: S.id === 'church'
  };
  const sd = spec.seed | 0;
@@ -66,19 +63,19 @@ export function buildingMesh(spec, snow = 0) {
   pal.wall = hex(PLASTER[Math.floor(hh(sd, 1) * PLASTER.length)]);
   if (S.facade && S.facade.kind !== 'timber') {
    pal.frame = hex(FRAMES[Math.floor(hh(sd, 2) * FRAMES.length)]);
-   pal.trim = hex(hh(sd, 3) < 0.6 ? '#efe9dc' : '#cfc6b4');
+   pal.trim = hex(hh(sd, 3) < LOOK.trim.lightOdds ? LOOK.trim.light : LOOK.trim.dark);
   }
  }
- if (R.id === 'church') pal.roof = hex('#383d48');
- else if (pal.rk === 'slate' && hh(sd, 4) < 0.55) {
+ if (R.id === 'church') pal.roof = hex(LOOK.roof.church);
+ else if (pal.rk === 'slate' && hh(sd, 4) < LOOK.roof.redTileOdds) {
   pal.rk = 'rtile';
   pal.roof = hex(TILES[Math.floor(hh(sd, 5) * TILES.length)]);
  } else if (pal.rk === 'rtile') pal.roof = hex(TILES[Math.floor(hh(sd, 5) * TILES.length)]);
- pal.door = hh(sd, 6) < 0.5 ? DOORS[Math.floor(hh(sd, 7) * DOORS.length)] : null;
+ pal.door = hh(sd, 6) < LOOK.doorOdds ? DOORS[Math.floor(hh(sd, 7) * DOORS.length)] : null;
  if (S.facade && S.facade.kind === 'timber') pal.timber = pal.frame;
  const sn = Math.max(0, Math.min(1, snow));
  /* facade kit per house (hash stream): pane grid, shutter style and a wider shutter palette, an odd repainted shutter colour, window-box rate (style feat.flowerbox), snow for their caps */
- pal.panes = [2, 4, 6, 6, 9][Math.floor(hh(sd, 70) * 5)];
+ pal.panes = LOOK.panes[Math.floor(hh(sd, 70) * LOOK.panes.length)];
  pal.shStyle = Math.floor(hh(sd, 73) * 2.6);
  if (hh(sd, 74) < 0.4) pal.shutter = hex(SHUTTERS[Math.floor(hh(sd, 75) * SHUTTERS.length)]);
  pal.shutterOdd = hex(SHUTTERS[Math.floor(hh(sd, 76) * SHUTTERS.length)]).map(x => x * 0.85 + 0.08);

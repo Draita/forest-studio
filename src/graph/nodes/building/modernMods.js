@@ -22,7 +22,7 @@ export default defineNode({
  cost: 'fast',
  inputs: {
   spec: SPEC,
-  style: enumOf(['auto', 'concreteBlock', 'curtainWall', 'brickApartment'], 'auto'),
+  style: enumOf(['auto', ...Object.keys(STYLES)], 'auto'),
   balconies: num(1, { min: 0, max: 1 }),
   rooftop: num(1, { min: 0, max: 2 }),
   ribbon: bool(true),
