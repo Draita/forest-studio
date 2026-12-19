@@ -7,6 +7,7 @@
 import { defineNode, num } from '../../core/define.js';
 import { T } from '../../core/types.js';
 import { area, insetTagged, tagged } from '../../lib/citygeo.js';
+import RC from '../../../lib/roadClasses.json' with { type: 'json' };
 
 export default defineNode({
  id: 'city.roadBlocks',
@@ -72,7 +73,7 @@ export default defineNode({
     const p = face.map(k => V[k]);
     const a = area(p);
     if (a < i.minArea || a > i.maxArea) continue;
-    const sw = face.map((k, j) => ew.get(k * 1048576 + face[(j + 1) % face.length]) || 5);
+    const sw = face.map((k, j) => ew.get(k * 1048576 + face[(j + 1) % face.length]) || RC.grown.lane);
     const rr = insetTagged(tagged(p), sw.map(x => x / 2 + 0.4));
     /* a concave face keeps only the kernel of its edge half-planes: skip it when that is much smaller than the face */
     if (!rr || area(rr.p) < 0.45 * a) continue;

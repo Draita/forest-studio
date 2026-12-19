@@ -16,6 +16,8 @@ import { streetProp } from './streetProps.js';
 import { bank, lineFoot, SNOW } from './snow.js';
 import { buildingMesh } from './buildings.js';
 import { specFromLot } from '../graph/lib/buildingPipeline.js';
+import ERA from '../lib/streetEras.json' with { type: 'json' };
+import LAMP_KIT from '../lib/lampKits.json' with { type: 'json' };
 
 const WORLD = (x, z) => [0.5 + x / 900, 0.5 - z / 900];
 /* mesh accumulator for one key */
@@ -97,24 +99,34 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const mixc = (a, b, t) => a.map((x, i) => lerp(x, b[i], t));
 
 /* ---------- cross-section ---------- */
+/* numbers per era in lib/streetEras.json; any era but 'old' takes the modern section */
 /* surface dy at lateral offset o (m, + = left) before junction flattening */
 function dyAt(sp, o) {
  const hw = sp.width / 2;
  const a = Math.abs(o);
  if (sp.era === 'old') {
-  if (sp.gutter === 'center') return 0.03 - 0.1 * Math.exp(-((a / 0.4) ** 2)) - 0.03 * (1 - (a / hw) ** 2);
-  return 0.03 * (1 - (a / hw) ** 2) - (a > hw - 0.55 ? 0.04 : 0);
+  const E = ERA.old;
+  const cg = E.centerGutter;
+  if (sp.gutter === 'center') return cg.base - cg.depth * Math.exp(-((a / cg.width) ** 2)) - cg.dish * (1 - (a / hw) ** 2);
+  return E.crown * (1 - (a / hw) ** 2) - (a > hw - E.edgeGutter.band ? E.edgeGutter.drop : 0);
  }
- return 0.07 * (1 - (a / hw) ** 2) - (a > hw - 0.4 ? 0.03 : 0);
+ const E = ERA.modern;
+ return E.crown * (1 - (a / hw) ** 2) - (a > hw - E.edgeGutter.band ? E.edgeGutter.drop : 0);
 }
 /* carriageway profile: [offset, key] breakpoints (each key covers up to the next) */
 function breaks(sp) {
  const hw = sp.width / 2;
- if (sp.era === 'old' && sp.gutter === 'edge') return [[-hw, 'cobble'], [-hw + 0.5, sp.surface], [hw - 0.5, 'cobble'], [hw, null]];
- if (sp.era === 'modern' && sp.surface === 'asphalt') return [[-hw, 'granite'], [-hw + 0.4, sp.surface], [hw - 0.4, 'granite'], [hw, null]];
+ if (sp.era === 'old' && sp.gutter === 'edge') {
+  const es = ERA.old.edgeStrip;
+  return [[-hw, es.key], [-hw + es.w, sp.surface], [hw - es.w, es.key], [hw, null]];
+ }
+ if (sp.era === 'modern' && sp.surface === 'asphalt') {
+  const es = ERA.modern.edgeStrip;
+  return [[-hw, es.key], [-hw + es.w, sp.surface], [hw - es.w, es.key], [hw, null]];
+ }
  return [[-hw, sp.surface], [hw, null]];
 }
-const kerbH = sp => (sp.era === 'old' ? 0.1 : 0.14);
+const kerbH = sp => (sp.era === 'old' ? ERA.old.kerbH : ERA.modern.kerbH);
 
 export function buildStreets(P, deps) {
  const { Ht, tCol } = deps;
@@ -673,12 +685,14 @@ export function buildStreets(P, deps) {
   /* colour class (mixed lamp temperatures, as in a real street): LED poles stay cool; lanterns mostly warm 2700 K, some deep sodium ~2000 K, a few retrofitted LED ~4500 K (more of those in modern streets).
      lk picks the bulb material (propmats bulb / bulbNa / bulbLed) and the editor point light colour (main.js LAMPC); bright = +-18% per lamp, read by the bulb emission (propMesh) and the point light */
   const h = hsh(o.x, o.z, 4);
-  const led = (P.era ?? 'old') === 'old' ? 0.08 : 0.35;
-  const lk = !BULB.has(o.type) ? 'cool' : h < led ? 'led' : h < led + 0.22 ? 'sodium' : 'warm';
-  return { m, lk, bright: 0.82 + 0.36 * hsh(o.x, o.z, 5), cap: 0.4 + 1.1 * hsh(o.x, o.z, 6) };
+  /* shares per era in lib/lampKits.json (any era but 'old' takes the modern kit) */
+  const kit = LAMP_KIT.era[(P.era ?? 'old') === 'old' ? 'old' : 'modern'];
+  const led = kit.led;
+  const lk = !BULB.has(o.type) ? 'cool' : h < led ? 'led' : h < led + kit.sodium ? 'sodium' : 'warm';
+  return { m, lk, bright: LAMP_KIT.bright.min + LAMP_KIT.bright.range * hsh(o.x, o.z, 5), cap: 0.4 + 1.1 * hsh(o.x, o.z, 6) };
  };
- const BULB = new Set(['lantern-post', 'wall-lantern', 'hanging-lamp']);
- const BULBK = { warm: 'bulb', sodium: 'bulbNa', led: 'bulbLed' };
+ const BULB = new Set(LAMP_KIT.bulbTypes);
+ const BULBK = LAMP_KIT.bulbMat;
  const variant = (g, k, o, v) => {
   const Pp = g.attributes.position;
   /* emitter brightness rides in the vertex colour (the bulb's base colour has r = 1, propMesh scales the emission by r); the class key goes back to the caller */

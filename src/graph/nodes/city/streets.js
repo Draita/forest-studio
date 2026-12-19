@@ -9,6 +9,7 @@ import { defineNode, num } from '../../core/define.js';
 import { T } from '../../core/types.js';
 import { astar, dijkstraAll } from '../../lib/astar.js';
 import { ekey, fs, insetTagged, tagged, dist } from '../../lib/citygeo.js';
+import RC from '../../../lib/roadClasses.json' with { type: 'json' };
 
 const RANK = { track: 1, lane: 2, main: 3 };
 
@@ -26,8 +27,8 @@ export default defineNode({
   lanes: num(0.4, { min: 0, max: 1, step: 0.01 }),
   slopeK: num(6, { min: 0, max: 30 }),
   riverCost: num(25, { min: 1, max: 100 }),
-  mainW: num(6, { min: 3, max: 12, unit: 'm' }),
-  laneW: num(4, { min: 2, max: 8, unit: 'm' })
+  mainW: num(RC.town.main, { min: 3, max: 12, unit: 'm' }),
+  laneW: num(RC.town.lane, { min: 2, max: 8, unit: 'm' })
  },
  outputs: { streets: T.Any },
  run(i, ctx) {
@@ -160,11 +161,11 @@ export default defineNode({
    if (bv < 0) break;
    for (let v = bv; parent[v] !== -1; v = parent[v]) add(v, parent[v], 'lane');
   }
-  const W = { main: i.mainW, lane: i.laneW, track: Math.max(2, i.laneW * 0.75) };
+  const W = { main: i.mainW, lane: i.laneW, track: Math.max(RC.track.min, i.laneW * RC.track.ofLane) };
   const edges = [...st.values()].sort((p, q) => p.a - q.a || p.b - q.b).map(e => ({ a: e.a, b: e.b, cls: e.cls, w: W[e.cls] }));
   const half = market.v.map((v, k) => {
    const e = st.get(ekey(v, market.v[(k + 1) % market.v.length]));
-   return (e ? W[e.cls] : 4) / 2 + 0.4;
+   return (e ? W[e.cls] : RC.town.lane) / 2 + 0.4;
   });
   const pl = insetTagged(tagged(market.v.map(v => V[v])), half);
   return { streets: { verts: V, edges, gates, market: { cell: market.id, c: market.c, plaza: pl ? pl.p : market.v.map(v => V[v]) } } };
