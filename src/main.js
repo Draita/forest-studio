@@ -111,7 +111,7 @@ import { isConifer, isBroadleaf, SPECIES as TREE_SP, speciesOf } from './graph/l
 import { registry as nodeReg } from './graph/core/registry.js';
 import { groupVariant, groupShape, treeWorkers, treesAsync, treeNeed, treesWaiting } from './graph/sinks/groupGeo.js';
 import { MF } from './macro/field.js';
-import { worldChanged, macro } from './macro/world.js';
+import { worldChanged, macro, buildWorld } from './macro/world.js';
 import { updateChunks, macroTrace } from './macro/chunks.js';
 import { wireMacro, worldGui, topY, groundH, groundFar, traceFar } from './macro/wire.js';
 import { spawnTreeWorker } from './graph/lib/treeSpawn.js';
@@ -4382,15 +4382,29 @@ function legacyPanes(st) {
 }
 // New scene (src/home.js, src/ui/newdlg.js): the dialog hands over a spec ({ type: 'preset' | 'forest' | 'inspire' | 'blank', ... }); one applyState builds it, with a fresh history.
 // Inspire (src/inspire.js): seed + mood -> a framed scene
+/* in the macro world keep the world on; aim: turn the shot toward its most layered skyline (inspire.js aimWorld; only for Inspire scenes, as it does not turn rivers or paths). A no-op without the world */
+const inWorld = (st, aim = false) => {
+ if (S.world.on && macro.S) {
+  st.s.world = { ...S.world };
+  if (aim) aimWorld(st, macro.S.M);
+ }
+ return st;
+};
+/* New scene with a world size (m): the world is built first so the scene can aim at it; 0 turns it off */
+const enterWorld = async size => {
+ if (!size) return void (S.world.on = false);
+ if (S.world.size !== size) S.world.wx = S.world.wz = null;
+ S.world.on = true;
+ S.world.size = size;
+ await buildWorld();
+ /* a build already queued (worldChanged's 600 ms timer) can take over from this one: wait for whichever finishes (a new world size builds its grid in a worker: a minute or more on a slow machine) */
+ for (let i = 0; i < 1200 && !macro.S && S.world.on; i++) await new Promise(r => setTimeout(r, 250));
+};
 const doInspire = (seed, mood) => {
  const st = inspire(seed, { mood }),
   a = st.s.art.preset;
  st.s.art = { preset: a, ...ART[a] };
- /* in the 10 km world keep the world on and turn the shot toward its most layered skyline (inspire.js aimWorld) */
- if (S.world.on && macro.S) {
-  st.s.world = { ...S.world };
-  aimWorld(st, macro.S.M);
- }
+ inWorld(st, true);
  sceneName = 'Inspired ' + seed + ' · ' + st.mood;
  applyState(st);
  toast(st.mood + ', seed ' + seed);
@@ -4406,6 +4420,7 @@ const growForest = (seed, o, keep = true) => {
   st = forest(seed, o, { H, wd: (x, z) => GT.wd(x, z), rpts: () => GT.rpts() }),
   a = st.s.art.preset;
  st.s.art = { preset: a, ...ART[a] };
+ inWorld(st);
  sceneName = 'Forest ' + seed;
  const t2 = performance.now();
  applyState(st, keep);
@@ -4442,8 +4457,9 @@ export const createScene = async spec => {
  return exclusive(() =>
   busy(spec.type === 'preset' ? 'Building ' + spec.name + '…' : 'Growing the scene…', async () => {
    startScene(spec.type === 'preset' ? spec.name : spec.type === 'blank' ? 'Blank scene' : '');
-   if (spec.type === 'preset') applyState(SCENES[spec.name]);
-   else if (spec.type === 'blank') applyState(blankScene(spec));
+   if ('world' in spec) await enterWorld(spec.world);
+   if (spec.type === 'preset') applyState(inWorld(structuredClone(SCENES[spec.name])));
+   else if (spec.type === 'blank') applyState(inWorld(blankScene(spec)));
    else if (spec.type === 'inspire') doInspire(spec.seed, spec.mood);
    else {
     const i = growForest(spec.seed, spec.opts, false);

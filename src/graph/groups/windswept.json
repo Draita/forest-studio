@@ -59,7 +59,10 @@
     "thick": 0.05,
     "mid": 0.019,
     "trunkStep": 0.12,
-    "caps": true
+    "caps": true,
+    "roots": 4,
+    "rootSpread": 0.6,
+    "rootHeight": 0.45
    },
    "pos": [
     1700,
@@ -95,7 +98,7 @@
     "gravityTop": 0.01,
     "tipUp": 0.3,
     "kink": 0.15,
-    "flat": 0.3,
+    "flat": 0.15,
     "stubs": 0,
     "useMask": false,
     "mask": {
@@ -124,9 +127,9 @@
     "level": 1,
     "size": 1,
     "foot": 1,
-    "rate": 0.07,
-    "twigRate": 0.6,
-    "footHeight": 1.5
+    "rate": 0.025,
+    "twigRate": 0,
+    "footHeight": 2.2
    },
    "pos": [
     1700,
@@ -140,9 +143,9 @@
    "v": 1,
    "params": {
     "level": 3,
-    "size": 0.7,
+    "size": 0.25,
     "sizeJitter": 0.3,
-    "along": 12,
+    "along": 1,
     "span": 0.6,
     "max": 9000
    },
@@ -218,10 +221,10 @@
    "v": 1,
    "params": {
     "mode": "pipe",
-    "tip": 0.0048,
+    "tip": 0.003,
     "baseRadius": 0,
     "slenderness": 14,
-    "flare": 1.1,
+    "flare": 0.6,
     "flareHeight": 0.6,
     "limbRatio": 0.2,
     "limbPerMeter": 0.016,
@@ -240,7 +243,7 @@
    "v": 1,
    "params": {
     "crownBase": 0.45,
-    "crownTop": 0.9,
+    "crownTop": 1,
     "profile": {
      "pts": [
       [
@@ -310,7 +313,8 @@
     "forkAngle": 40,
     "leaderBend": 0.6,
     "leaderWander": 0.25,
-    "leaderKink": 0.15
+    "leaderKink": 0.15,
+    "leaderStagger": 0.6
    },
    "pos": [
     0,
@@ -326,7 +330,7 @@
     "level": 3,
     "mode": "spiral",
     "count": 1,
-    "spacing": 0.128,
+    "spacing": 0.096,
     "offset": 137.5,
     "start": 0.15,
     "end": 1,
@@ -342,11 +346,11 @@
     "segment": 0.2,
     "momentum": 0.55,
     "wander": 0.15,
-    "gravity": 0.01,
+    "gravity": 0.02,
     "gravityTop": 0.03,
     "tipUp": 0.05,
     "kink": 0.1,
-    "flat": 0.3,
+    "flat": 0.15,
     "stubs": 0,
     "useMask": false,
     "mask": {

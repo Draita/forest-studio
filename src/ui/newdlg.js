@@ -94,7 +94,7 @@ const MIXES = [
  ['birch', 'Birch grove', { spruce: 8, beech: 3, hornbeam: 2, birch: 82, alder: 5 }]
 ];
 const MOOD_LABEL = Object.fromEntries(MOODS.map(m => [m, m[0].toUpperCase() + m.slice(1)]));
-const DEF = { tab: 'presets', preset: 'Return Home', gen: { ...FOREST_OPT, weights: { ...MIXES[1][2] }, seed: 1, style: 'forest' }, blank: { sky: 'cool', ground: 'gentle' } };
+const DEF = { tab: 'presets', world: 0, preset: 'Return Home', gen: { ...FOREST_OPT, weights: { ...MIXES[1][2] }, seed: 1, style: 'forest' }, blank: { sky: 'cool', ground: 'gentle' } };
 const load = () => {
  let s = {};
  try {
@@ -120,7 +120,7 @@ export function newDialog(thumbs = {}) {
   mapInfo,
   warn;
  const root = mk('div', { id: 'nsd', className: 'nsd' }),
-  save = () => localStorage.setItem(KEY, JSON.stringify({ tab: v.tab, preset: v.preset, gen: v.gen, blank: v.blank }));
+  save = () => localStorage.setItem(KEY, JSON.stringify({ tab: v.tab, world: v.world, preset: v.preset, gen: v.gen, blank: v.blank }));
  // a grid of tiles: items [id, name, iconKey?, tip?]; get/set read and write the field
  const grid = (items, get, set, cls = '') => {
   const g = mk('div', { className: 'bgr ' + cls });
@@ -382,7 +382,14 @@ export function newDialog(thumbs = {}) {
  const okB = mk('button', { className: 'prim', textContent: 'Create' }),
   surpriseB = mk('button', { textContent: 'Surprise me', title: 'Randomize every field', onclick: surprise }),
   cancel = mk('button', { textContent: 'Cancel', onclick: () => close() });
- foot.append(surpriseB, mk('span', { className: 'grow' }), cancel, okB);
+ /* the scene inside the macro world (src/macro): mountains, far forest and skyline round the scene's window; 0 = the scene alone */
+ const worldS = mk(
+  'select',
+  { title: 'Build the scene inside a large world of mountains and forest (slower to start)', onchange: () => ((v.world = +worldS.value), save()) },
+  [[0, 'No world'], [2000, '2 km world'], [5000, '5 km world'], [10000, '10 km world']].map(([k, n]) => mk('option', { value: k, textContent: n }))
+ );
+ worldS.value = v.world;
+ foot.append(surpriseB, mk('span', { className: 'grow' }), worldS, cancel, okB);
  Bp.append(mk('div', { className: 'ns-pb' }), foot);
  const render = () => {
   A.replaceChildren(panels[v.tab].a);
@@ -416,6 +423,7 @@ export function newDialog(thumbs = {}) {
       : gen
         ? { type: 'inspire', seed: G.seed, mood: G.style }
         : { type: 'forest', seed: G.seed, opts: opts() };
+  spec.world = v.world | 0;
   save();
   close();
   go?.(spec);

@@ -167,7 +167,9 @@ export const flakeMat = new THREE.MeshStandardMaterial({
  roughness: 0.9,
  transparent: true,
  opacity: 0.85,
- depthWrite: false,
+ /* a flake writes its depth and discards its thin rim: Live's AO, GI and fog read the depth buffer, and a depth-less flake took the light of the ground behind it (dark specks, and near flakes as squares) */
+ depthWrite: true,
+ alphaTest: 0.3,
  side: THREE.DoubleSide,
  map: (() => {
   const N = 64,

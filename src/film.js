@@ -299,6 +299,19 @@ export function setDenoise() {
 }
 // split: save only the film layer, grain on 50% grey for a Hard Light layer on top. Exact: grain is the last step, and hard light at opacity a = hard light of lerp(grey, layer, a).
 // halation (warm, screen-blended before the later steps), soft corners and vignette are not neutral or not last, so they stay in the clean image
+/* +-1 level triangular dither over a 2D canvas (in place) */
+const dither = (x, w, h, seed) => {
+ const d = x.getImageData(0, 0, w, h),
+  p = d.data,
+  r = mul(seed);
+ for (let i = 0; i < p.length; i += 4) {
+  const n = r() - r();
+  p[i] += n;
+  p[i + 1] += n;
+  p[i + 2] += n;
+ }
+ x.putImageData(d, 0, 0);
+};
 export function compose(src, ret, split) {
  const ex = mode === 'render' && S.render.outW,
   w = ex ? S.render.outW : src.width,
@@ -309,7 +322,16 @@ export function compose(src, ret, split) {
   art = artOn();
  c.width = w;
  c.height = h;
- if (art) x.filter = filt();
+ if (art) {
+  /* the frame is dithered before the tone curve as well: an averaged (Good / Final) frame has no noise left, and the look's contrast (2 on Fog minimal) doubled its 8-bit steps into bands across the fog sky */
+  const t = document.createElement('canvas');
+  t.width = w;
+  t.height = h;
+  t.getContext('2d').drawImage(src, 0, 0, w, h);
+  dither(t.getContext('2d'), w, h, w * 97 + h);
+  src = t;
+  x.filter = filt();
+ }
  x.drawImage(src, 0, 0, w, h);
  x.filter = 'none';
  if (art) {
@@ -370,16 +392,7 @@ export function compose(src, ret, split) {
   L('source-over', 1, () => 0);
   if (!split) {
    /* last: +-1 level triangular dither. Every layer above is blended in 8 bit, and the rounding of the low-opacity ones (vignette, lift, tone) leaves one-level contour rings across a smooth fog sky; a level of noise hides them as film grain would */
-   const d = x.getImageData(0, 0, w, h),
-    p = d.data,
-    r = mul(w * 131 + h);
-   for (let i = 0; i < p.length; i += 4) {
-    const n = r() - r();
-    p[i] += n;
-    p[i + 1] += n;
-    p[i + 2] += n;
-   }
-   x.putImageData(d, 0, 0);
+   dither(x, w, h, w * 131 + h);
   }
  }
  if (ret) return c;
