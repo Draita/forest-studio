@@ -2,16 +2,18 @@
 // culling plan and the window freeze. forest.js owns the GPU side. See docs/giant-forest-plan.md 4a-4c.
 import { chunkTrees, windowPts, ROW } from './trees.js';
 import { SP, SPECIES } from '../gen/forest.js';
+import LOD from './presets/lod.json' with { type: 'json' };
 
-export const CHUNK = 312,
+// streaming and impostor budget: presets/lod.json
+export const CHUNK = LOD.chunk,
  EXT = 5000, // streamed world half-size
- WIN = 450, // the real-tree window: macro impostors are masked inside max(|x|, |z|) < WIN
- MID = 2500, // mid tier reach
- FAR = 1500, // beyond this the mid tier keeps 50 % (by priority)
- BUDGET = 150000, // impostor quads
+ WIN = LOD.window, // the real-tree window: macro impostors are masked inside max(|x|, |z|) < WIN
+ MID = LOD.mid, // mid tier reach
+ FAR = LOD.far, // beyond this the mid tier keeps farKeep (50 %, by priority)
+ BUDGET = LOD.budget, // impostor quads
  NS = 17, // shapes: 0-14 species x 3, 15-16 snags
  TAU = Math.PI * 2;
-const THIN = [1, 0.875, 0.75, 0.625, 0.5, 0.4, 0.3, 0.2, 0.15, 0.1, 0.07, 0.05, 0.03];
+const THIN = LOD.thin;
 export const keyOf = (ix, iz) => ix + ',' + iz;
 const inWindow = (ix, iz) => ix * CHUNK >= -WIN && ix * CHUNK + CHUNK <= WIN && iz * CHUNK >= -WIN && iz * CHUNK + CHUNK <= WIN;
 
@@ -76,7 +78,7 @@ export function plan(recs, cam, planes, budget = BUDGET) {
   const b = rec.bb,
    d = Math.hypot(Math.max(b[0] - cam.x, 0, cam.x - b[3]), Math.max(b[2] - cam.z, 0, cam.z - b[5]));
   if (d > MID || (planes && !boxIn(b, planes))) continue;
-  const t = d > FAR ? 0.5 : 1;
+  const t = d > FAR ? LOD.farKeep : 1;
   cand.push([rec, t]);
   tot += rec.n * t;
  }

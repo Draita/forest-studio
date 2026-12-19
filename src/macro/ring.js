@@ -6,13 +6,12 @@ import { macro, onHorizon } from './world.js';
 import { ringH, RIN, HH } from './horizon.js';
 import { S } from '../state.js';
 import { sstep } from '../lib/util.js';
+import LOOK from './presets/look.json' with { type: 'json' };
 
 const K = 70;
 const SIDE = 72;
 const P = SIDE * 4;
-const SNOW = [0.9, 0.92, 0.95];
-const ROCK = [0.3, 0.3, 0.32];
-const FOREST = [0.035, 0.06, 0.04];
+const { snow: SNOW, rock: ROCK, forest: FOREST } = LOOK.ring;
 let mesh = null;
 let tracing = false;
 let sc = null;

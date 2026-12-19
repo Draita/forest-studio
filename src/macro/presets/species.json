@@ -1,0 +1,12 @@
+{
+  "zones": {
+    "burn": { "species": "birch", "odds": 0.7 },
+    "alder": { "species": "alder", "below": 900, "water": 8, "odds": 0.6 },
+    "low": { "band": [490, 510], "mix": [["beech", 0.7], ["hornbeam", 1]] },
+    "high": { "band": [890, 910], "species": "spruce" },
+    "mid": [["spruce", 0.35], ["beech", 0.75], ["hornbeam", 0.9], ["birch", 1]]
+  },
+  "altitude": { "wobble": 40, "wobbleScale": 90, "aspect": 100, "aspectSlope": 0.2, "treelineWobble": 40, "treelineWobbleScale": 110 },
+  "treeline": { "edge": [-10, 10], "fade": [100, 150], "krummholz": 0.15, "krumSpacing": 1.5, "krumHeight": [1, 2] },
+  "height": { "base": [0.16, 0.84], "mature": [0.6, 0.4], "matureBand": [-0.3, 0.5], "jitter": 0.17, "edge": [0.6, 0.4], "edgeBand": [0.1, 0.7], "veteran": { "odds": 0.01, "scale": [1.2, 0.15] } }
+}
