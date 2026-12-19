@@ -1,7 +1,7 @@
 // Live preview pipeline: scene MRT (fog-free) -> AO (SSGI) + GI (DDGI cache + screen probes, SSGI as fallback) -> SSR blend (water / ice)
 // -> froxel fog (sun shafts, height falloff) -> DOF + motion blur -> bloom -> TRAA -> light sharpen -> overlay mix.
 import * as THREE from 'three/webgpu';
-import { step, pass, mrt, output, normalView, diffuseColor, velocity, roughness, packNormalToRGB, unpackRGBToNormal, sample, vec2, vec3, vec4, mix, smoothstep, renderOutput, screenUV, screenSize, uniform, float, exp, dot, normalize, getViewPosition, convertToTexture, hash, fract, frameId, projectionDepth, screenCoordinate, materialAlphaTest, reflect, positionView, texture, rtt, uv, materialReference } from 'three/tsl';
+import { step, max, pass, mrt, output, normalView, diffuseColor, velocity, roughness, packNormalToRGB, unpackRGBToNormal, sample, vec2, vec3, vec4, mix, smoothstep, renderOutput, screenUV, screenSize, uniform, float, exp, dot, normalize, getViewPosition, convertToTexture, hash, fract, frameId, projectionDepth, screenCoordinate, materialAlphaTest, reflect, positionView, texture, rtt, uv, materialReference } from 'three/tsl';
 import { ssgi } from 'three/addons/tsl/display/SSGINode.js';
 import { ssr } from 'three/addons/tsl/display/SSRNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
@@ -133,8 +133,23 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const N = unpackRGBToNormal(nrm.rgb);
   const nov = dot(N, normalize(vp.negate())).abs().clamp(0, 1);
   const fr = float(0.02).add(float(0.98).mul(float(1).sub(nov).pow(5)));
-  const refl = r.rgb.div(nrm.a.max(0.05)).div(float(1).sub(nov.mul(nov)).max(0.05));
-  const hit = r.a.mul(20).min(1); /* r.a is the hit's world distance in metres (0 on a miss): a 5 cm hit counts in full */
+  /* wet-road streaks: a lamp or signal head is a few pixels in the half-res reflection, which the roughness blur dilutes to a smudge. Sample the reflection along screen y (the mirror image of a tall emitter is a vertical streak on a road), length ~ ssrSL of the frame height, growing with the surface roughness; the streak is gain ssrSG over the plain average, never below the mirror tap */
+  const rt = r.getTextureNode();
+  const rg = float(1).sub(nrm.a.div(0.8)).clamp(0, 1);
+  const sl = LQT.ssrSL.mul(rg.add(0.25));
+  let sAcc = vec3(0);
+  let sW = float(0);
+  let sA = r.a;
+  for (let i = -3; i <= 3; i++) {
+   const w = Math.exp(-(i * i) / 5);
+   const t = rt.sample(screenUV.add(vec2(0, sl.mul(i / 3))));
+   sAcc = sAcc.add(t.rgb.mul(w));
+   sW = sW.add(w);
+   sA = max(sA, t.a);
+  }
+  const rgbS = max(r.rgb, sAcc.div(sW).mul(LQT.ssrSG));
+  const refl = rgbS.div(nrm.a.max(0.05)).div(float(1).sub(nov.mul(nov)).max(0.05));
+  const hit = sA.mul(20).min(1); /* r.a is the hit's world distance in metres (0 on a miss): a 5 cm hit counts in full */
   const rough = nrm.a.div(0.8).oneMinus().mul(0.25).add(0.1);
   /* a miss reflects the sky (the env map is off in Live): sky radiance x haze along the reflected ray x sky visibility, which comes from the probes (their irradiance over the unoccluded sky irradiance) */
   let skyRefl = vec3(0);
@@ -153,7 +168,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const sao = q.ssgi ? SpecularAO_Lagarde(nov, aoV, rough) : float(1);
   const wf = fr.mul(nrm.a.div(0.8)).mul(LQT.ssrK).mul(sao).clamp(0, 1);
   /* the reflected colour is fog-free (the MRT is): fog it over the reflected leg, r.a = the hit's world distance, at the layer's mean density as the sky haze above. Without it trees mirrored in the ice stayed dark speckles where the tracer shows pale haze */
-  const rT = exp(FDl.mul(FOGK).mul(r.a.min(FOGCAP)).negate());
+  const rT = exp(FDl.mul(FOGK).mul(sA.min(FOGCAP)).negate());
   c = mix(c, mix(skyRefl, mix(FC, refl, rT), hit), wf);
  }
  let vf = null;
