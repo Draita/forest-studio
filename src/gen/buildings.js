@@ -546,7 +546,7 @@ export function buildingMesh(spec, snow = 0) {
      const yt = at(top);
      for (const u of [BW / 2, e.len - BW / 2]) {
       B.box('stone', f, u, (yb + yt) / 2, proj / 2, BW - 0.06 * j, yt - yb, proj, tint(bt, 1 + 0.05 * hh(sd, 70 + j, i)), 'bd');
-      B.box('stone', f, u, yt + 0.05, proj / 2 + 0.03, BW - 0.06 * j + 0.08, 0.1, proj + 0.06, tint(bt, 1.08), 'bd');
+      B.box('stone', f, u, yt + 0.05, proj / 2 + 0.03, BW - 0.06 * j + 0.08, 0.1, proj + 0.06, tint(bt, 1.08), 'b');
       snowCap(B, f, pal, 'belt', u, yt + 0.1, 0, proj + 0.06, BW);
      }
      yb = yt;

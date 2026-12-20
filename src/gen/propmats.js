@@ -99,7 +99,14 @@ const PHT = {},
      for (let i = 0; i < d.length; i += 4) m += l(i);
      m /= d.length / 4;
      /* lift: dark pixels (mortar joins) are scaled toward the mean luminance by lift * (1 - l / m), hue kept (buildingLook.json church.wall.mortarLift) */
-     if (!grey) for (let i = 0; i < d.length; i += 4) { const q = l(i) || 1, k = lift * Math.max(0, 1 - q / m); for (let c = 0; c < 3; c++) d[i + c] = Math.min(255, d[i + c] * (1 + (m / q - 1) * k)); }
+     if (!grey) {
+      /* lime joints: dark pixels blend (weight 2 * lift * (1 - l / m), clamped to 1) to the scan's mean colour x mortarCol, so the joints turn light grey-beige */
+      let mr = 0, mg = 0, mb = 0;
+      for (let i = 0; i < d.length; i += 4) { mr += d[i]; mg += d[i + 1]; mb += d[i + 2]; }
+      const n = d.length / 4, mc = LOOK_B.church.wall.mortarCol;
+      mr = (mr / n) * mc[0]; mg = (mg / n) * mc[1]; mb = (mb / n) * mc[2];
+      for (let i = 0; i < d.length; i += 4) { const k = Math.min(1, lift * 2 * Math.max(0, 1 - l(i) / m)); d[i] += (mr - d[i]) * k; d[i + 1] += (mg - d[i + 1]) * k; d[i + 2] += (mb - d[i + 2]) * k; }
+     }
      else for (let i = 0; i < d.length; i += 4) d.fill(Math.min(255, (l(i) / m) * 200), i, i + 3);
      x.putImageData(D, 0, 0);
      map.image = c;
@@ -107,7 +114,7 @@ const PHT = {},
      dirty('scene');
     });
    }
-   return { map, normalMap: L('nor_gl'), normalScale: new THREE.Vector2(ns, ns), aoMap: a, roughnessMap: a, metalnessMap: a, roughness: 1, metalness: 1 };
+   return { map, normalMap: L('nor_gl'), normalScale: new THREE.Vector2(ns, ns), aoMap: a, ...(lift && { aoMapIntensity: LOOK_B.church.wall.aoK }), roughnessMap: a, metalnessMap: a, roughness: 1, metalness: 1 };
   })());
 // snowman's carrot (no carrot scan on Poly Haven): orange root, pale streaks along it, ~26 uneven growth rings as shallow grooves fading round the circumference (u around, v along)
 let CRT;
