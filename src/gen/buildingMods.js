@@ -754,6 +754,7 @@ export function modern_(B, m, f, pal, k = 0) {
    const yu = m.y + S.h * 0.65;
    qd(B, 'metal', f, -m.w / 2, yb, m.w / 2, yu, z1, sc);
    B.quad('metal', P(-m.w / 2, yu, 0.03), P(-m.w / 2, yu, z1), P(m.w / 2, yu, z1), P(m.w / 2, yu, 0.03), [0, 1, 0], M.frame);
+   snowCap(B, f, pal, 'ledge', 0, yu, 0.03, z1, m.w);
    B.quad('metal', P(-m.w / 2, yb, z1), P(-m.w / 2, yb, 0.03), P(m.w / 2, yb, 0.03), P(m.w / 2, yb, z1), [0, -1, 0], sc.map(x => x * 0.7));
   }
  } else if (m.type === 'curtain') {
@@ -774,6 +775,65 @@ export function modern_(B, m, f, pal, k = 0) {
   B.box('metal', f, 0, m.y + m.h / 2, m.d / 2, m.w, m.h, m.d, MC.canopy);
   snowCap(B, f, pal, 'canopy', 0, m.y + m.h, 0, m.d, m.w);
  }
+}
+
+/* shop awning over one unit (x a..b, top edge at yT on the wall) and a projecting blade sign: sloped striped fabric with side gussets and a valance, a snow slab lying on the slope
+   (thicker at the wall, a lip over the front and sides), the blade sign lit warm on a bracket with snow on top. Data: modernLook.json "awning" */
+function awning_(B, f, pal, a, b, yT, i, wall) {
+ const A = ML.awning;
+ const sd = pal.seed;
+ if (hh(sd, 940, i + wall * 17) < A.chance && b - a > 2) {
+  const x0 = a + A.inset;
+  const x1 = b - A.inset;
+  const dp = A.depth * (0.9 + 0.2 * hh(sd, 941, i));
+  const dr = A.drop;
+  const va = A.valance;
+  const col = A.colors[Math.floor(hh(sd, 942, i + wall * 5) * A.colors.length)];
+  const alt = col.map(x => Math.min(1, x * 0.35 + 0.6));
+  const P = (x, y, z) => toW(f, x, y, z);
+  const sl = Math.hypot(dp, dr);
+  const nT = [f.n[0] * dr / sl, dp / sl, f.n[2] * dr / sl];
+  const ns = Math.max(1, Math.round((x1 - x0) / A.stripe));
+  const sw = (x1 - x0) / ns;
+  for (let q = 0; q < ns; q++) {
+   const c = q % 2 ? alt : col;
+   const xa = x0 + q * sw;
+   const xb = xa + sw;
+   B.quad('plaster', P(xa, yT, 0.02), P(xb, yT, 0.02), P(xb, yT - dr, dp), P(xa, yT - dr, dp), nT, c);
+   B.quad('plaster', P(xa, yT - dr, dp), P(xb, yT - dr, dp), P(xb, yT - dr - va, dp), P(xa, yT - dr - va, dp), f.n, c);
+  }
+  for (const [x, sg] of [[x0, -1], [x1, 1]]) B.poly('plaster', [P(x, yT, 0.02), P(x, yT - dr, dp), P(x, yT - dr - va, dp), P(x, yT - va * 0.5, 0.02)], [f.r[0] * sg, 0, f.r[2] * sg], col.map(v => v * 0.8));
+  B.quad('plaster', P(x0, yT - dr - va, dp), P(x1, yT - dr - va, dp), P(x1, yT - dr, dp - 0.02), P(x0, yT - dr, dp - 0.02), [0, -1, 0], col.map(v => v * 0.55));
+  if (pal.sn >= SC.minSn) {
+   const th = A.snowK * (SC.base + SC.gain * pal.sn) * (0.75 + 0.5 * hh(sd, 943, i));
+   const tf = th * A.frontK;
+   const lp = A.lip;
+   const xs0 = x0 - lp;
+   const xs1 = x1 + lp;
+   const up = (x, z, t) => P(x, yT - dr * (z / dp) + t, z);
+   /* top surface (wall side thick, front thinner), front lip, side faces */
+   B.quad('rsnow', up(xs0, 0.02, th), up(xs1, 0.02, th), up(xs1, dp + lp, tf), up(xs0, dp + lp, tf), nT, pal.SNOW);
+   B.quad('rsnow', up(xs0, dp + lp, tf), up(xs1, dp + lp, tf), up(xs1, dp + lp, -0.01), up(xs0, dp + lp, -0.01), f.n, pal.SNOW);
+   for (const [x, sg] of [[xs0, -1], [xs1, 1]]) B.poly('rsnow', [up(x, 0.02, th), up(x, dp + lp, tf), up(x, dp + lp, -0.01), up(x, 0.02, 0)], [f.r[0] * sg, 0, f.r[2] * sg], pal.SNOW);
+   (B.caps ||= []).push({ kind: 'awning', bottom: yT - dr, surface: yT - dr, top: yT + th, wall, u: (x0 + x1) / 2, y: yT });
+  }
+ }
+ const BL = A.blade;
+ if (hh(sd, 944, i + wall * 31) < BL.chance && b - a > 3) {
+  const x = a + (b - a) * (hh(sd, 945, i) < 0.5 ? 0.12 : 0.88);
+  const y = yT + BL.y + BL.h / 2;
+  const bc = pickW(ML.sign.boards.map(v => [v, 1]), hh(sd, 946, i));
+  B.box('metal', f, x, y + BL.h / 2 + 0.02, BL.out / 2, 0.03, 0.03, BL.out, [0.18, 0.18, 0.2]);
+  B.box('concrete', f, x, y, BL.out - BL.w / 2, BL.t, BL.h, BL.w, bc);
+  const lc = pickW(ML.sign.letters.map(v => [v, 1]), hh(sd, 947, i));
+  for (const sg of [-1, 1]) qd2(B, f, x + sg * (BL.t / 2 + 0.004), y, BL.out - BL.w / 2, BL.w * 0.6, BL.h * 0.55, sg, encLit(lc, 0.9));
+  snowCap(B, f, pal, 'rail', x, y + BL.h / 2, BL.out - BL.w, BL.out, BL.t + 0.04);
+ }
+}
+/* a lit sign face on the side of a blade sign: centre (x, y), z = distance out, size w (along the bracket) x h */
+function qd2(B, f, x, y, z, w, h, sg, col) {
+ const P = (xx, yy, zz) => toW(f, xx, yy, zz);
+ B.quad('wlit', P(x, y - h / 2, z - w / 2), P(x, y - h / 2, z + w / 2), P(x, y + h / 2, z + w / 2), P(x, y + h / 2, z - w / 2), [f.r[0] * sg, 0, f.r[2] * sg], col);
 }
 
 /* shop front: glazed units of 4-7 m (each open and lit warm or cool, or shuttered and dark), posts, a door bay under the canopy, a fascia board per unit with sign letters.
@@ -823,13 +883,36 @@ function shop_(B, m, f, pal) {
   const fy = y1 + 0.12 + m.fas / 2;
   B.box('concrete', f, (a + b) / 2, fy, SP.fasciaD / 2, b - a - 0.1, m.fas, SP.fasciaD, bc, 'bd');
   snowCap(B, f, pal, 'fascia', (a + b) / 2, fy + m.fas / 2, 0, SP.fasciaD, b - a - 0.1);
+  awning_(B, f, pal, a, b, y1 + 0.1, i, m.wall);
   const lc = pickW(ML.sign.letters.map(x => [x, 1]), hh(sd, 927, i));
+  /* letters as thin 7-segment style glyphs (2-5 strokes each), not solid squares */
   const nl = 3 + Math.floor(hh(sd, 928, i) * 5);
-  const lw = Math.min(0.4, (b - a - 1.2) / (nl * 1.5));
+  const lw = Math.min(0.32, (b - a - 1.2) / (nl * 1.5));
   const tot = nl * lw * 1.5;
+  const lh = m.fas * 0.5;
+  const st = 0.045;
+  const zl = SP.fasciaD + 0.01;
+  const lk = open ? 'wlit' : 'concrete';
+  const lcol = open ? encLit(lc, 0.95) : lc.map(x => x * 0.5);
   for (let q = 0; q < nl; q++) {
    const lx = (a + b) / 2 - tot / 2 + q * lw * 1.5 + lw / 2;
-   qd(B, open ? 'wlit' : 'concrete', f, lx - lw / 2, fy - m.fas * 0.27, lx + lw / 2, fy + m.fas * 0.27, SP.fasciaD + 0.01, open ? encLit(lc, 0.95) : lc.map(x => x * 0.5));
+   const g = Math.floor(hh(sd, 930 + q, i) * 127) + 1;
+   const segs = [[0, 1, 0], [0, 0, 1], [1, 0, 1], [0, -1, 0], [0, 0, -1], [1, 0, -1], [0, 0, 0]];
+   let any = 0;
+   segs.forEach(([v, s2, s3], si) => {
+    if (!(g >> si & 1)) return;
+    any++;
+    const cy = fy + (s2 || s3 ? 0 : 0);
+    if (si === 0 || si === 3 || si === 6) {
+     const yy = fy + (si === 0 ? lh / 2 : si === 3 ? -lh / 2 : 0);
+     qd(B, lk, f, lx - lw / 2, yy - st / 2, lx + lw / 2, yy + st / 2, zl, lcol);
+    } else {
+     const xx = lx + (si === 1 || si === 4 ? -lw / 2 + st / 2 : lw / 2 - st / 2);
+     const yc = fy + (si < 3 ? lh / 4 : -lh / 4);
+     qd(B, lk, f, xx - st / 2, yc - lh / 4, xx + st / 2, yc + lh / 4, zl, lcol);
+    }
+   });
+   if (!any) qd(B, lk, f, lx - lw / 2, fy - st / 2, lx + lw / 2, fy + st / 2, zl, lcol);
   }
  });
  qd(B, 'metal', rf, x0, y1 - 0.06, x1, y1, 0.05, M.frame);
