@@ -203,12 +203,14 @@ export const floorTops = spec => {
 };
 
 /* walls of floor k. inset() keeps edge i at index i, so these indices match spec.walls. */
+/* is a party wall open (glazed) at floor bottom y? style.partyFrom enables it; with the neighbour's height known (wall.nbH, city.lotSpecs) from that roof up, else from floor partyFrom */
+export const partyOpenAt = (style, wall, k, y) => !!wall.party && style.partyFrom >= 0 && (wall.nbH > 0 ? y >= wall.nbH + 0.3 : k >= style.partyFrom);
 export const wallsOf = (spec, k = 0) => {
  const f = (spec.floors || [])[k];
  const fp = f && f.footprint ? f.footprint : spec.footprint;
  return edges(fp).map(e => {
   const w = (spec.walls || [])[e.i] || {};
-  return { ...e, party: !!w.party, street: !!w.street };
+  return { ...e, party: !!w.party, street: !!w.street, nbH: w.nbH || 0 };
  });
 };
 
