@@ -1149,6 +1149,7 @@ function qd2(B, f, x, y, z, wk, cap, sg, col, key) {
    The wall has a hole from the bulkhead up to the glass top (buildings.js holeOf), the glass sits in it */
 function shop_(B, m, f, pal) {
  const M = pal.mod;
+ const FR = ML.shop.frame[Math.floor(hh(pal.seed, 940, m.wall) * ML.shop.frame.length)];
  const SH = M.look.shop;
  const SP = MM['shopfront/glass'];
  const sd = pal.seed;
@@ -1193,7 +1194,7 @@ function shop_(B, m, f, pal) {
    const e = D * WS.spread;
    B.quad('wspill', toW(f, a, WS.y, 0.15), toW(f, b, WS.y, 0.15), toW(f, b + e, WS.y, D), toW(f, a - e, WS.y, D), [0, 1, 0], WS.col.map(v => v * br), { uv: [[0, 0], [1, 0], [1, 1], [0, 1]] });
   }
-  for (let p = 0; p <= panes; p++) qd(B, 'metal', rf, a + p * pw - SP.post / 2, y0, a + p * pw + SP.post / 2, y1, 0.05, M.frame);
+  for (let p = 0; p <= panes; p++) qd(B, 'metal', rf, a + p * pw - SP.post / 2, y0, a + p * pw + SP.post / 2, y1, 0.05, FR);
   /* fascia board and sign letters, proud of the wall plane above the opening */
   const bc = pickW(ML.sign.boards.map(x => [x, 1]), hh(sd, 926, i));
   const fy = y1 + 0.12 + m.fas / 2;
@@ -1210,13 +1211,13 @@ function shop_(B, m, f, pal) {
   B.quad(open ? 'wsign' : 'wsignd', toW(f, cx - sq.w / 2, fy - sq.h / 2, zl), toW(f, cx + sq.w / 2, fy - sq.h / 2, zl), toW(f, cx + sq.w / 2, fy + sq.h / 2, zl), toW(f, cx - sq.w / 2, fy + sq.h / 2, zl), f.n,
    open ? lc : lc.map(x => x * ML.sign.closedDim), { uv: [[sq.u1, sq.v0], [0, sq.v0], [0, sq.v1], [sq.u1, sq.v1]] });
  });
- qd(B, 'metal', rf, x0, y1 - 0.06, x1, y1, 0.05, M.frame);
+ qd(B, 'metal', rf, x0, y1 - 0.06, x1, y1, 0.05, FR);
  /* door bay: frame posts and head over the glass, handle bar */
  if (Math.abs(door) < m.w / 2 - dw) {
-  qd(B, 'metal', rf, door - dw / 2 - 0.05, y0, door - dw / 2 + 0.03, y0 + 2.3, 0.06, M.frame);
-  qd(B, 'metal', rf, door + dw / 2 - 0.03, y0, door + dw / 2 + 0.05, y0 + 2.3, 0.06, M.frame);
-  qd(B, 'metal', rf, door - dw / 2, y0 + 2.22, door + dw / 2, y0 + 2.3, 0.06, M.frame);
-  qd(B, 'metal', rf, door - 0.02, y0, door + 0.02, y0 + 2.22, 0.06, M.frame);
+  qd(B, 'metal', rf, door - dw / 2 - 0.05, y0, door - dw / 2 + 0.03, y0 + 2.3, 0.06, FR);
+  qd(B, 'metal', rf, door + dw / 2 - 0.03, y0, door + dw / 2 + 0.05, y0 + 2.3, 0.06, FR);
+  qd(B, 'metal', rf, door - dw / 2, y0 + 2.22, door + dw / 2, y0 + 2.3, 0.06, FR);
+  qd(B, 'metal', rf, door - 0.02, y0, door + 0.02, y0 + 2.22, 0.06, FR);
  }
 }
 

@@ -374,9 +374,9 @@ export const PM = {
  /* lit window with an interior room (interior mapping, roomNode.js); same on / off switch as wlit */
  wroom: (G, on) => ({ roughness: 0.12, metalness: 0.1, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
  /* shop glazing with a deeper shop interior (shopEmissive); same on / off switch */
- wshop: (G, on) => ({ roughness: 0.12, metalness: 0.1, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
+ wshop: (G, on) => ({ vertexColors: false, color: '#000000', roughness: 0.08, metalness: 0, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
  /* old-town shop window interiors (oldShop.json, shopEmissive); its mesh is merged by the town sink (oldShopMat), not built per building */
- wshopold: (G, on) => ({ roughness: 0.12, metalness: 0.1, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
+ wshopold: (G, on) => ({ vertexColors: false, color: '#000000', roughness: 0.08, metalness: 0, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
  /* unlit pane of the modern styles: dim room + fresnel sky reflection (darkEmissive); the vertex colour is the glass tint and the room seed */
  wdark: () => ({ roughness: 0.06, metalness: 0.15 }),
  /* the main pane quad of the old-town windows (buildingMods window_): same glass, plus the per-window glow variation and ceiling-light falloff of its emissiveNode (below) */

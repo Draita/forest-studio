@@ -243,7 +243,9 @@ export const shopEmissive = R => {
   };
   return Array.isArray(T[0][key]) ? vec3(pick(0), pick(1), pick(2)) : pick(-1);
  };
- const n = normalWorld.normalize();
+ /* flat face normal from screen derivatives: interpolated vertex normals bend the box room into a curve */
+ const nf = positionWorld.dFdx().cross(positionWorld.dFdy()).normalize();
+ const n = select(dot(nf, normalWorld).lessThan(0), nf.negate(), nf);
  const V = cameraPosition.sub(positionWorld);
  const dx = dot(V, vec3(n.z, 0, n.x.negate())).negate();
  const dy = V.y.negate();
@@ -269,7 +271,9 @@ export const shopEmissive = R => {
   const row = floor(v.div(rh));
   const cell = vec2(floor(a.div(gcell)), row);
   const plank = step(fract(v.div(rh)), 0.1);
-  const goods = step(Hc(cell, 1), byType('shelf')).mul(float(1).sub(plank)).mul(step(fract(v.div(rh)), float(0.35).add(Hc(cell, 2).mul(0.6))));
+  const SL0 = R.slot || { gap: 0.2, empty: 0.15 };
+  const sx0 = fract(a.div(gcell));
+  const goods = step(Hc(cell, 1), byType('shelf')).mul(float(1).sub(plank)).mul(step(fract(v.div(rh)), float(0.3).add(Hc(cell, 2).mul(0.5)))).mul(step(SL0.gap / 2, sx0).mul(step(sx0, 1 - SL0.gap / 2))).mul(step(SL0.empty, Hc(cell, 11)));
   const rc = vec3(Hc(cell, 3), Hc(cell, 4), Hc(cell, 5));
   const mn = min(min(rc.x, rc.y), rc.z);
   const mx = max(max(rc.x, rc.y), rc.z);
@@ -297,6 +301,15 @@ export const shopEmissive = R => {
    }
   }
   gc = gc.mul(R.goodsGain ?? 1);
+  /* R.slot { gap, empty, depth, shadow }: a gap between items (share of a cell), empty slots (share), a per-slot depth shade, and a dark band under each shelf plank above */
+  const SL = R.slot || { gap: 0.2, empty: 0.15, depth: 0.45, shadow: 0.55 };
+  const sx = fract(a.div(gcell));
+  const gapM = step(SL.gap / 2, sx).mul(step(sx, 1 - SL.gap / 2));
+  const emptyM = step(SL.empty, Hc(cell, 11));
+  gc = gc.mul(float(1).sub(float(SL.depth).mul(Hc(cell, 12))));
+  const gr = fract(v.div(rh));
+  const topSh = float(1).sub(float(SL.shadow).mul(smoothstep(0.7, 1.0, gr)));
+  gc = gc.mul(topSh);
   const zone = step(0.0, v).mul(step(v, 2.1)).mul(step(0.12, a)).mul(step(a, span.sub(0.12)));
   return { mask: zone, plank: plank.mul(zone), goods: goods.mul(zone), gc };
  };
@@ -315,14 +328,15 @@ export const shopEmissive = R => {
   alb = mix(alb, vec3(...R.panel.col).mul(float(1).sub(grv)), step(hy, R.panel.h).mul(float(1).sub(isFlat)));
  }
  const wallS = isBack.mul(bs.mask).add(isSide.mul(ss.mask));
- const goods = isBack.mul(bs.goods).add(isSide.mul(ss.goods));
+ const goods = isBack.mul(bs.goods).add(isSide.mul(ss.goods).mul(R.sideShelves ?? 1));
  const plank = isBack.mul(bs.plank).add(isSide.mul(ss.plank));
  alb = mix(alb, wallC.mul(0.22), wallS.mul(R.shelfDark ?? 0.75));
  alb = mix(alb, mix(bs.gc, ss.gc, isSide), goods);
  alb = mix(alb, R.plank ? vec3(...R.plank) : byType('wall').mul(1.1), plank.mul(0.8));
  /* even ceiling light: a broad ambient plus strip fittings (rows along z every 1.6 m), a mild falloff with depth */
  const strip = isCeil.mul(step(abs(fract(hx.div(1.6)).sub(0.5)), 0.07)).mul(step(abs(fract(hz.div(1.8)).sub(0.5)), 0.32));
- let lit = float(R.ambient).add(float(R.lamp).mul(exp(hz.mul(R.fall ?? 0.16))).mul(hy.div(h.add(0.3)).clamp(0, 1).mul(0.6).add(0.4)));
+ let lit = float(R.ambient).add(float(R.lamp).mul(exp(hz.mul(R.fall ?? 0.16))).mul(hy.div(h.add(0.3)).clamp(0, 1).pow(R.vpow ?? 1).mul(R.vgrad ?? 0.6).add(1 - (R.vgrad ?? 0.6))));
+ /* R.vgrad / vpow: how much the lamp light fades from the ceiling to the floor; R.slot / R.sideShelves: goods gaps, empty slots, depth shade, shelf shadow, side shelving on / off
  /* R.fall: depth falloff of the light (per m); R.pool { gain, rad, sp, spz }: warm downlight pools on the floor (and the wall tops) under a grid of ceiling fittings sp x spz m apart; R.back: extra darkening of the back wall */
  if (R.pool) {
   const px = fract(hx.div(R.pool.sp)).sub(0.5).mul(R.pool.sp);
@@ -439,7 +453,7 @@ if (R.refl) {
   const sm1 = wn(xm.mul(2.7).add(seed.mul(11)), ym.mul(1.9));
   const sm2 = wn(xm.mul(16).add(seed.mul(5)), ym.mul(0.7));
   const dirt = sm1.mul(0.6).add(sm2.mul(0.4));
-  if (R.refl.smudge) F = F.mul(float(1).add(dirt.mul(R.refl.smudge))).clamp(0, 1);
+  if (R.refl.smudge) F = F.mul(float(1).add(dirt.mul(smoothstep(0.55, 0.0, ym.div(h.add(0.3)))).mul(smoothstep(0.55, 0.8, dirt)).mul(R.refl.smudge))).clamp(0, 1);
   const rv = reflect(Vn.negate(), n);
   const sky = smoothstep(-0.05, 0.5, rv.y);
   let rc = mix(vec3(...R.refl.ground), vec3(...R.refl.sky), sky);
