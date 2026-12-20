@@ -91,6 +91,8 @@ const trailLines = tr => {
 const MODERN_CLUTTER = ['parking-meter', 'news-box', 'grit-bin', 'bike-stand', 'bollard-modern'];
 const MC = {};
 let MCbad = 0;
+let SIGN = 0;
+let SIGDUP = 0;
 for (const layout of ['cross', 'lane', 'avenue'])
  for (const era of ['old', 'modern', 'mixed'])
   for (const seed of [1, 7, 42]) {
@@ -99,6 +101,9 @@ for (const layout of ['cross', 'lane', 'avenue'])
    const walls = [[-8, 3, 8, 3], [-8, -3, 8, -3], [10, 4, 30, 4.2]];
    const fur = placeFurniture(specs, js, { walls, anchors: [{ type: 'gate', x: 50, z: 0 }], density: 1 }, mul(seed));
    cur[`furniture ${layout}/${era}/${seed}`] = H(fur) + ':' + fur.length;
+   const sig = fur.filter(o => o.type === 'traffic-light');
+   SIGN += sig.length;
+   for (let a = 0; a < sig.length; a++) for (let b = a + 1; b < sig.length; b++) if (Math.hypot(sig[a].x - sig[b].x, sig[a].z - sig[b].z) < 1.5) SIGDUP++;
    if (era === 'modern') {
     /* modern clutter (streetKit.json clutter.modern): none on a carriageway, none inside a junction */
     for (const o of fur) {
@@ -536,6 +541,11 @@ if (PRINT) {
 }
 /* ---- traffic light: the mast head hangs from the arm, the arm reaches the head, the pole reaches the arm ---- */
 {
+ /* document stub: ez-tree (pulled in by streetProps) loads textures at import */
+ const el = () => { const L = {}; return { getContext: () => null, style: {}, width: 0, height: 0, addEventListener: (k, f) => (L[k] = f), removeEventListener() {}, set src(v) { setTimeout(() => L.error?.(new Error('no images')), 0); } }; };
+ globalThis.document ??= { createElement: el, createElementNS: el };
+ globalThis.window ??= globalThis;
+ globalThis.location ??= { protocol: 'http:' };
  const { streetProp } = await imp('src/gen/streetProps.js');
  const P = streetProp('traffic-light');
  const pts = k => { const a = P.g[k].attributes.position; return Array.from({ length: a.count }, (_, i) => [a.getX(i), a.getY(i), a.getZ(i)]); };
@@ -546,6 +556,14 @@ if (PRINT) {
  const poleTop = Math.max(...steel.filter(q => Math.hypot(q[0], q[2]) < 0.2).map(q => q[1]));
  ok(reach <= 0.02, `traffic light: mast head top touches arm / hanger steel (gap ${reach.toFixed(3)} m)`);
  ok(poleTop >= KIT.signals.armY - 0.6, `traffic light: pole reaches the arm (top ${poleTop.toFixed(2)} m, arm ${KIT.signals.armY} m)`);
+}
+ok(SIGN > 0 && SIGDUP === 0, `traffic light: ${SIGN} signal poles in the demo towns, ${SIGDUP} pairs closer than 1.5 m`);
+{
+ const { streetProp: sp2 } = await imp('src/gen/streetProps.js');
+ const Q = sp2('traffic-light');
+ const bb = k => { const a = Q.g[k].attributes.position; let mx = -9, mn = 9; for (let i = 0; i < a.count; i++) if (a.getX(i) > -1.6 && a.getX(i) < -1.1 && Math.abs(a.getZ(i)) < 0.3) { mx = Math.max(mx, a.getY(i)); mn = Math.min(mn, a.getY(i)); } return mx - mn; };
+ ok(Math.abs(bb('plain') - KIT.signals.head.h) < 0.12, `traffic light: one slim head, ${bb('plain').toFixed(2)} m tall`);
+ ok(KIT.signals.head.w <= 0.35 && KIT.signals.head.h <= 1, 'traffic light: head <= 0.35 x 1 m');
 }
 const GOLD = json('tools/graph/street-kit.golden.json');
 for (const k of new Set([...Object.keys(GOLD), ...Object.keys(cur)])) ok(GOLD[k] === cur[k], `output ${k}${GOLD[k] === cur[k] ? '' : `: golden ${GOLD[k]} now ${cur[k]}`}`);

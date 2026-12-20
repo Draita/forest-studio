@@ -18,6 +18,7 @@ import { wetStreak } from './snowSurface.js';
 import PAVE_WS from '../lib/paving.json' with { type: 'json' };
 const WS = PAVE_WS.snowLook.wetStreak;
 import KIT from '../lib/streetKit.json' with { type: 'json' };
+import CARKIT from './carKit.json' with { type: 'json' };
 import SL from '../lib/stringLights.json' with { type: 'json' };
 
 // scanned Poly Haven (CC0) material set n (diff / nor_gl / arm, 1k): arm R = ao, G = roughness; vertex colour only tints it. rock_08 on the rocks' per-face projected uv (2.2 tiles per rock unit);
@@ -301,8 +302,8 @@ export const PM = {
  carpaint: () => ({ roughness: 0.34, metalness: 0.25 }),
  carglass: () => ({ roughness: 0.06, metalness: 0.5 }),
  carmetal: () => ({ roughness: 0.3, metalness: 0.85 }),
- carhead: (G, on) => (on ? { roughness: 0.2, emissive: '#f2f6ff', emissiveIntensity: 22 } : { roughness: 0.2 }),
- cartail: (G, on) => (on ? { roughness: 0.3, emissive: '#ff1408', emissiveIntensity: 7 } : { roughness: 0.3 }),
+ carhead: (G, on) => (on ? { roughness: 0.2, emissive: CARKIT.lights.headCol, emissiveIntensity: CARKIT.lights.headGain } : { roughness: 0.2 }),
+ cartail: (G, on) => (on ? { roughness: 0.3, emissive: CARKIT.lights.tailCol, emissiveIntensity: CARKIT.lights.tailGain } : { roughness: 0.3 }),
  bulbLed: (G, on) => (on ? { roughness: 0.4, emissive: KIT.streetLight.lightCol, emissiveIntensity: KIT.streetLight.lightGain } : { roughness: 0.4 }),
  bulbSod: (G, on) => (on ? { roughness: 0.4, emissive: KIT.streetLight.states.sodiumCol, emissiveIntensity: KIT.streetLight.states.sodiumGain } : { roughness: 0.4 }),
  bulbWarm: (G, on) => (on ? { roughness: 0.4, emissive: KIT.streetLight.states.warmCol, emissiveIntensity: KIT.streetLight.states.warmGain } : { roughness: 0.4 }),
