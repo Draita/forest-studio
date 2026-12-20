@@ -149,6 +149,42 @@ cur.streetNames = H(STREET_NAMES);
   f.takeDirty();
   setExternal('height', f);
   const WF = KIT.road.wetField;
+  {
+   /* the asphalt mesh's wet node (gen/roadNode.js, road.wet): effective roughness over lane and junction samples, noise by simplex as a stand-in for the TSL one */
+   const WR = KIT.road.wet;
+   const { createNoise3D } = await import('simplex-noise');
+   const nz = createNoise3D(() => 0.37);
+   const n01 = (x, z, sc, off) => 0.5 + 0.5 * nz(x * sc + off, 0.37 * 0.0, z * sc);
+   const ss = (a, b, x) => Math.min(1, Math.max(0, (x - a) / (b - a))) ** 2 * (3 - 2 * Math.min(1, Math.max(0, (x - a) / (b - a))));
+   const g2 = (d, w) => Math.exp(-((d / w) ** 2));
+   let n = 0;
+   let gl = 0;
+   let lo = 1;
+   let sum = 0;
+   for (let i = 0; i < 40000; i++) {
+    const x = (i % 200) * 1.7;
+    const z = Math.floor(i / 200) * 0.047 * 12;
+    const hw = 3.16;
+    const lay = i % 5 === 0 ? 0 : 1;
+    const o = ((i * 0.618) % 1) * 2 * hw - hw;
+    const a = Math.abs(o);
+    const trk = Math.max(g2(a - (hw / 2 - WR.track.off), WR.track.w), g2(a - (hw / 2 + WR.track.off), WR.track.w)) * lay * (1 - WR.track.broken + WR.track.broken * ss(WR.track.lo, WR.track.hi, n01(x, o, WR.track.along, 3.7)));
+    const kerb = (1 - ss(0, WR.kerb.band, Math.max(hw - a, 0))) * lay;
+    const nP = n01(x, z, WR.puddle.scale, 11.3);
+    const pud = ss(WR.puddle.thresh - WR.puddle.soft, WR.puddle.thresh + WR.puddle.soft, nP + trk * WR.puddle.trackBias + kerb * WR.puddle.kerbBias);
+    let r = WR.base + (WR.track.rough - WR.base) * trk * WR.track.mix;
+    r = Math.max(r + (n01(x, z, WR.grain.scale, 71.9) - 0.5) * WR.grain.amp, 0);
+    r = Math.max(WR.puddle.rough * pud + r * (1 - pud), WR.min);
+    n++;
+    sum += r;
+    lo = Math.min(lo, r);
+    if (r < WR.glossBelow) gl++;
+   }
+   say(`asphalt wet node estimate: ${(gl / n * 100).toFixed(1)}% roughness < ${WR.glossBelow}, mean roughness ${(sum / n).toFixed(2)}, min ${lo.toFixed(2)}`);
+   ok(gl / n >= 0.1 && gl / n <= 0.4, `asphalt: glossy share ${(gl / n * 100).toFixed(1)}% in 10..40%`);
+   ok(lo >= WR.min - 1e-9 && WR.min >= 0.08 && WR.puddle.rough >= 0.08, `asphalt: roughness floor ${lo.toFixed(2)} (min ${WR.min}, puddle ${WR.puddle.rough}) >= 0.08`);
+   ok(WR.base >= 0.55 && sum / n >= 0.4, `asphalt: damp road stays rough (base ${WR.base}, mean ${(sum / n).toFixed(2)})`);
+  }
   for (const [name, p] of [['Modern city', { seed: 4, era: 'modern', radius: 200 }], ['Mixed town', { seed: 6, era: 'mixed', radius: 220 }]]) {
    const t = runTown({ ...p, cells: 125, wall: false, gates: 4, lanes: 0.4, streetW: 6, coreR: 80 }, { H: height, wet: () => false, at: [0, 0] });
    const R = buildStreets({ era: t.era, coreX: 0, coreZ: 0, coreR: Math.round(p.radius * 0.4), seed: p.seed, snow: 0.6, list: t.list }, { Ht: height, tCol: () => [0.9, 0.92, 0.95] });
