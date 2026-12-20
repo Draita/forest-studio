@@ -17,5 +17,14 @@
   "bare": { "scale": 0.21, "lo": 0.5, "hi": 0.7, "mix": 0.85, "reach": 0.6, "wet": 0.8 },
   "foot": { "lo": 0.1, "hi": 0.32, "mix": 0.6 },
   "boots": 0.5, "wetCap": 0.7, "plaza": { "centre": 0.6, "bare": 0.9 }
+ } ,
+ "plaza": {
+  "_": "Market-plaza snow (lib/townSnow.js plazaFeatures / plazaData): spacing = ring-mesh vertex spacing m (the old mesh had ~10 m); entryR = a junction vertex of the road graph this near the plaza edge is a street mouth; doorMax = church doors within this of the plaza centre are hubs; wellStop / stallStop = paths end this far short of the well / stalls; rimCost = MST penalty on rim-hugging mouth-to-mouth links; doorLinks = extra links from the nearest mouths to the church door; bend = path curve (fraction of its length); pathW = trodden path width m, core = share of the half width at full wear, feather / wander = noise on the path edge (m); trodMix / doorMix = wear (street.trod mix) of a path / a door apron, doorR = apron radius m, ribbonApron = share of that wear on the street ribbons, patch = faint ambient dirt; slush = slush colour in the worn centres; calm = how much the street ribbons' random slush / bare-cobble patches are suppressed on fresh plaza snow (1 = none); heapLo..heapHi = snow bank falloff from the wall m, wellHeap = [r0, r1] m and wellHeapMix = pile round the well, cutHeap = how much a path / apron cuts the bank; fresh = low-frequency brightness lumps (scale per m, amp = +-share); ripple = wind ripple crests across windDeg (degrees, +x toward +z): lambda m, colour = brightness amp, height = m, warp = wobble of the crests. Colours come from street.* (snow / trod / slush / cobble).",
+  "spacing": 1.0, "entryR": 7, "doorMax": 30, "wellStop": 1.7, "stallStop": 1.5, "rimCost": 1.8, "doorLinks": 2, "bend": 0.07,
+  "pathW": 2.4, "core": 0.35, "feather": 0.5, "wander": 0.6,
+  "trodMix": 1.15, "doorMix": 1, "ribbonApron": 0.2, "doorR": 2, "patch": 0.12, "slush": 0.45, "calm": 0.85,
+  "heapLo": 0.2, "heapHi": 1.5, "wellHeap": [1.2, 2.6], "wellHeapMix": 0.6, "cutHeap": 0.9,
+  "fresh": { "scale": 0.07, "amp": 0.06 },
+  "windDeg": 20, "ripple": { "lambda": 3.4, "colour": 0.03, "height": 0.012, "warp": 1.6 }
  }
 }

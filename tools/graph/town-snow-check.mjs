@@ -11,7 +11,9 @@ await loadNodes();
 const { runTown } = await imp('src/graph/sinks/townRun.js');
 const { TiledField } = await imp('src/graph/core/tiles.js');
 const { setExternal } = await imp('src/graph/lib/externals.js');
-const { ribbonData, plazaData } = await imp('src/lib/townSnow.js');
+const { ribbonData, plazaData, plazaFeatures, trodAt } = await imp('src/lib/townSnow.js');
+const { doorSpots } = await imp('src/lib/townLamps.js');
+const { specFromLot } = await imp('src/graph/lib/buildingPipeline.js');
 const T = (await imp('src/lib/paving.json').catch(() => null)) && null;
 void T;
 const height = (x, z) => 3 * Math.sin(x / 70) * Math.cos(z / 90);
@@ -26,8 +28,12 @@ setExternal('river', g0);
 const t = runTown({ seed: 3, era: 'old', radius: 160, cells: 110, wall: true, gates: 4, lanes: 0.4, streetW: 6, coreR: 64 }, { H: height, wet: () => false, at: [0, 0] });
 const S = t.streets;
 const list = S.edges.map(e => [S.verts[e.a], S.verts[e.b], e.w]);
-const parts = [ribbonData(list, height, 0.07)];
-if (S.market?.plaza?.length > 2) parts.push(plazaData(S.market.plaza, height, 0.075));
+const fin0 = t.specs.map(s => specFromLot(s, { sample: (x, z) => height(x, z) })).filter(Boolean);
+const doors0 = doorSpots(fin0);
+const churchDoors = fin0.filter(f => /church/i.test(f.style ?? '')).flatMap(f => doorSpots([f]));
+const feat = { streets: S, specials: t.specials, churchDoors, doors: doors0 };
+const parts = [ribbonData(list, height, 0.07, doors0)];
+if (S.market?.plaza?.length > 2) parts.push(plazaData(S.market.plaza, height, 0.075, feat));
 let bad = 0;
 const ok = (c, m) => {
  if (!c) {
@@ -55,6 +61,49 @@ ok(tally.clean / tally.n > 0.15 && tally.clean / tally.n < 0.6, 'fresh clean sno
 ok(tally.trod / tally.n > 0.15, 'trodden grey-white snow >= 15%');
 ok(tally.slush / tally.n > 0.08, 'rut / slush / bare dark colour >= 8%');
 ok(tally.wet / tally.n > 0.08, 'wet (puddle / slush gloss) >= 8%');
+/* the market plaza (the second part): desire paths between the street mouths, the church door, well and stalls; trodden, fresh and varied */
+{
+ const d = parts[1];
+ const F = plazaFeatures(S.market.plaza, feat);
+ const nv = d.pos.length / 3;
+ const near = (x, z) => {
+  let b = 0;
+  let bd = 1e9;
+  for (let i = 0; i < nv; i++) {
+   const q = Math.hypot(d.pos[i * 3] - x, d.pos[i * 3 + 2] - z);
+   if (q < bd) {
+    bd = q;
+    b = i;
+   }
+  }
+  return [b, bd];
+ };
+ const L = [];
+ for (let i = 0; i < nv; i++) L.push([0, 1, 2].reduce((a, k) => a + d.col[i * 3 + k] ** (1 / 2.2), 0) / 3);
+ const mean = L.reduce((a, b) => a + b, 0) / nv;
+ const sd = Math.sqrt(L.reduce((a, b) => a + (b - mean) ** 2, 0) / nv);
+ const trodShare = d.trod.filter(w => w > 0.5).length / nv;
+ let fresh = 0;
+ for (let i = 0; i < nv; i++) if (d.trod[i] < 0.05 && L[i] > 0.78) fresh++;
+ console.log(`plaza: ${nv} vertices, ${d.idx.length / 3} triangles, trodden ${(100 * trodShare).toFixed(1)}%, fresh ${((100 * fresh) / nv).toFixed(1)}%, luminance mean ${mean.toFixed(3)} std ${sd.toFixed(4)}; ${F.entries.length} street mouths, ${F.paths.length} paths`);
+ ok(F.entries.length >= 3 && F.paths.length >= 5, `plaza has street mouths (${F.entries.length}) and desire paths (${F.paths.length})`);
+ ok(trodShare >= 0.15 && trodShare <= 0.45, `plaza trodden share 15-45% (${(100 * trodShare).toFixed(1)}%)`);
+ const offE = F.entries.filter(e => {
+  const [i, bd] = near(e.p[0], e.p[1]);
+  return !(bd < 0.05 && d.trod[i] > 0.5);
+ });
+ ok(offE.length === 0, `every plaza street mouth is a mesh vertex with trod weight > 0.5 (${offE.length} of ${F.entries.length} not)`);
+ const cd = churchDoors.filter(c => Math.hypot(c[0] - F.c[0], c[1] - F.c[1]) < 30);
+ ok(cd.length > 0 && cd.every(c => trodAt(F, c[0], c[1]) > 0.5 && d.trod[near(c[0], c[1])[0]] > 0.5), `the church door (${cd.length}) and the plaza vertex nearest to it are trodden`);
+ ok(fresh / nv > 0.4, `plaza fresh snow (untrodden, luminance > 0.78) > 40% (${((100 * fresh) / nv).toFixed(1)}%)`);
+ ok(sd > 0.08, `plaza vertex luminance std-dev > 0.08 (${sd.toFixed(4)})`);
+ /* the fresh snow itself varies (lumps + ripple), not one flat value */
+ const fl = L.filter((_, i) => d.trod[i] < 0.05 && L[i] > 0.78);
+ const fm = fl.reduce((a, b) => a + b, 0) / fl.length;
+ const fsd = Math.sqrt(fl.reduce((a, b) => a + (b - fm) ** 2, 0) / fl.length);
+ ok(fsd > 0.015, `fresh plaza snow brightness varies (std-dev ${fsd.toFixed(4)} > 0.015)`);
+ ok(d.idx.length / 3 < 5000, `plaza mesh stays small (${d.idx.length / 3} triangles vs ${parts[0].idx.length / 3} street ribbon triangles)`);
+}
 /* every ribbon triangle must face up (the street material draws front faces only: a downward winding hides the ribbon and the terrain snow shows instead); street-centre points sit above the terrain surface (the ground the ribbon is draped on) */
 {
  const d = parts[0];

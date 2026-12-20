@@ -11,7 +11,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildingMesh } from '../../gen/buildings.js';
 import { propMesh, POOL, poolEmissive } from '../../gen/propmats.js';
 import { poolOf, makePoolLight, bakePool } from '../../gen/poolLight.js';
-import { townLamps } from '../../lib/townLamps.js';
+import { townLamps, doorSpots } from '../../lib/townLamps.js';
 import { chainEdges } from './townRun.js';
 import KIT from '../../lib/streetKit.json' with { type: 'json' };
 import { streetProp, propSet } from '../../gen/streetProps.js';
@@ -235,14 +235,14 @@ const snowGeo = ({ pos, col, w1, idx }) => {
  g.computeVertexNormals();
  return g;
 };
-const ribbons = (list, ground, lift, light) => {
- const g = snowGeo(ribbonData(list, ground, lift));
+const ribbons = (list, ground, lift, light, doors) => {
+ const g = snowGeo(ribbonData(list, ground, lift, doors));
  bakePool(g, light);
  return g;
 };
-function plazaMesh(poly, ground, lift, light) {
+function plazaMesh(poly, ground, lift, light, feat) {
  if (poly.length < 3) return null;
- const g = snowGeo(plazaData(poly, ground, lift));
+ const g = snowGeo(plazaData(poly, ground, lift, feat));
  bakePool(g, light);
  /* make every face point up whichever way the polygon winds */
  const Nn = g.attributes.normal;
@@ -360,16 +360,18 @@ export function applyTown(group, town, opts = {}) {
  const lamps = oldTown ? townLamps(town, fin, chainEdges) : [];
  const pools = lamps.map(o => poolOf(o, o.type === 'wall-lantern' ? KIT.oldLamps.wallOut : 0)).filter(Boolean);
  const light = pools.length ? makePoolLight(pools) : null;
+ const doors = oldTown ? doorSpots(fin) : [];
  st.lamps = lamps;
  st.pools = pools;
  if (oldTown && S?.edges?.length) {
   const list = S.edges.map(e => [S.verts[e.a], S.verts[e.b], e.w]);
-  const m = new THREE.Mesh(ribbons(list, (x, z) => ground(x, z), 0.07, light), streetMat());
+  const m = new THREE.Mesh(ribbons(list, (x, z) => ground(x, z), 0.07, light, doors), streetMat());
   m.receiveShadow = true;
   st.misc.add(m);
  }
  if (S?.market?.plaza?.length > 2) {
-  const pg = plazaMesh(S.market.plaza, (x, z) => ground(x, z), 0.075, light);
+  const churchDoors = fin.filter(f => /church/i.test(f.style ?? '')).flatMap(f => doorSpots([f]));
+  const pg = plazaMesh(S.market.plaza, (x, z) => ground(x, z), 0.075, light, { streets: S, specials: town.specials, churchDoors, doors });
   if (pg) {
    const m = new THREE.Mesh(pg, streetMat());
    m.receiveShadow = true;
