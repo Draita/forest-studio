@@ -61,6 +61,8 @@ clo('eyebrows/eyebrow001/eyebrow001.mhclo', 'Eyebrows')
 clo('eyes/low-poly/low-poly.mhclo', 'Eyes')
 clo('eyelashes/eyelashes01/eyelashes01.mhclo', 'Eyelashes')
 pants = clo(f"clothes/{CFG['pants']}/{CFG['pants']}.mhclo")
+EYES = [(.5, 1, .9, .78), (.4, .78, .9, 1), (.45, .85, 1, .85), (.5, .95, .88, .76)]  # neutral iris palette: brown, blue-grey, green, hazel
+CFG['tint']['low-poly'] = EYES[sum(map(ord, WHO)) % 4]
 for c in CFG['clothes']: clo(f'clothes/{c}/{c}.mhclo')
 if CFG.get('hair'): clo(f"hair/{CFG['hair']}/{CFG['hair']}.mhclo", 'Hair')
 
@@ -171,14 +173,14 @@ if CFG['skirt']:
         for s in range(segs):
             a = -math.pi + 2 * math.pi * s / segs
             dd = np.abs((ang - a + math.pi) % (2 * math.pi) - math.pi)
-            m = dd < .35
-            rr.append((rad[m].max() if m.any() else .15) + .028 + .012 * k / (rings - 1))
+            m = dd < .24
+            rr.append((rad[m].max() if m.any() else .15) + .02 + .006 * k / (rings - 1))
         rr = np.array(rr)
         if k == 0:  # first ring sits just inside the parka hem
             ha = np.arctan2(HEM[:, 1] - cy, HEM[:, 0] - cx); hr = np.hypot(HEM[:, 0] - cx, HEM[:, 1] - cy)
             rr = np.array([hr[np.abs((ha - (-math.pi + 2 * math.pi * s / segs) + math.pi) % (2 * math.pi) - math.pi) < .3].mean() - .006 for s in range(segs)])
-        rr = np.maximum(rr, np.convolve(np.r_[rr[-2:], rr, rr[:2]], np.ones(5) / 5, 'valid'))  # fill the dip between the legs
-        if prev is not None: rr = np.maximum(rr, prev + .002)  # flare, never pinch
+        rr = np.maximum(rr, np.convolve(np.r_[rr[-1:], rr, rr[:1]], np.ones(3) / 3, 'valid'))  # fill the dip between the legs a little
+        if prev is not None: rr = np.maximum(rr, prev - .012)  # hangs straight: it may narrow a little over the knees, never pinch
         prev = rr
         for s in range(segs):
             a = -math.pi + 2 * math.pi * s / segs
@@ -275,10 +277,14 @@ hid = [any(g.group in mi and g.weight > .5 for g in v.groups) for v in body.data
 bdel = sorted(set(bdel) | {p.index for p in body.data.polygons if all(hid[i] for i in p.vertices)})
 b = bmesh.new(); b.from_mesh(body.data); b.faces.ensure_lookup_table()
 bmesh.ops.delete(b, geom=[b.faces[i] for i in bdel], context='FACES'); b.to_mesh(body.data); b.free()
+# boots: cut the top (cuff ties and laces dangle there) so the trouser leg shows above the shaft
+for o in [o for o in bpy.data.objects if o.type == 'MESH' and 'boots' in o.name]:
+    b = bmesh.new(); b.from_mesh(o.data); b.faces.ensure_lookup_table()
+    bmesh.ops.delete(b, geom=[f for f in b.faces if f.calc_center_median().z > .33 * K], context='FACES'); b.to_mesh(o.data); b.free()
 # trousers: keep only the shin-to-thigh part that can show (below the skirt, tucked into the boots)
 b = bmesh.new(); b.from_mesh(pants.data); b.faces.ensure_lookup_table()
 top = hip_z - .05 if CFG['skirt'] else hip_z + .06 * K  # under a jacket the trousers show from the waist down
-bmesh.ops.delete(b, geom=[f for f in b.faces if f.calc_center_median().z > top or f.calc_center_median().z < .36 * K], context='FACES'); b.to_mesh(pants.data); b.free()
+bmesh.ops.delete(b, geom=[f for f in b.faces if f.calc_center_median().z > top or f.calc_center_median().z < .28 * K], context='FACES'); b.to_mesh(pants.data); b.free()
 
 # ---- materials for the procedural pieces (rest-space patterns, baked later)
 def fabric(name, col, kind):
