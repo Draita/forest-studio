@@ -153,7 +153,8 @@ export function buildingMesh(spec, snow = 0) {
   pal.roof = hex(TILES[Math.floor(hh(sd, 5) * TILES.length)]);
  } else if (pal.rk === 'rtile') pal.roof = hex(TILES[Math.floor(hh(sd, 5) * TILES.length)]);
  const dTone = toneOf(sd);
- pal.wall = pal.wall.map(x => x * dTone.wall);
+ const hueT = (hh(sd, 60) - 0.5) * 2 * LOOK.detail.tone.hue;
+ pal.wall = pal.wall.map((x, ci) => x * dTone.wall * (ci === 0 ? 1 + hueT : ci === 2 ? 1 - hueT : 1));
  pal.roof = pal.roof.map(x => x * dTone.roof);
  pal.door = hh(sd, 6) < LOOK.doorOdds ? DOORS[Math.floor(hh(sd, 7) * DOORS.length)] : null;
  if (S.facade && S.facade.kind === 'timber') pal.timber = pal.frame;
@@ -352,7 +353,7 @@ export function buildingMesh(spec, snow = 0) {
     const col = (p, vi) => {
      const c = wallCol(p, e, i);
      if (!pal.gothic) return c;
-     const sh = cf * (vi < 2 ? 0.88 : 1.02) * churchWear(p, e, i);
+     const sh = cf * (vi < 2 ? CW.cellEdge[0] : CW.cellEdge[1]) * churchWear(p, e, i);
      const lc = churchLichen(p, e, i);
      return [c[0] * sh * lc[0] * (1 + 0.05 * (h2 - 0.5)), c[1] * sh * lc[1], c[2] * sh * lc[2] * (1 - 0.05 * (h2 - 0.5))];
     };
