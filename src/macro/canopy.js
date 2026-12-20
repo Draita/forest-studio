@@ -4,7 +4,7 @@
 import { SP, SPECIES, FAR, vn } from '../gen/forest.js';
 import SPZ from './presets/species.json' with { type: 'json' };
 import REG from './presets/regions.json' with { type: 'json' };
-import { cl, ss, fbm, clump, meadow } from './trees.js';
+import { cl, ss, fbm, clump, meadow, shelter } from './trees.js';
 
 const ZN = SPZ.zones,
  ALT = SPZ.altitude,
@@ -70,7 +70,7 @@ export function canopyAt(world, S, x, z, pre) {
  let pn = c;
  if (wt) pn *= 1 - DIS.windthrow.cut * ss(DIS.windthrow.band[0], DIS.windthrow.band[1], fbm((Math.cos(windDir) * x + Math.sin(windDir) * z) / DIS.windthrow.along, (-Math.sin(windDir) * x + Math.cos(windDir) * z) / DIS.windthrow.across, 83 + s));
  if (burn) pn *= DIS.burnDensity;
- const p = cl(cover * pn * R.density * zf * mk * (1 - mead), 0, 1),
+ const p = cl(cover * pn * R.density * zf * mk * (1 - mead) * shelter(S, x, z, alt, TL, slope), 0, 1),
   /* birch groups: 35 % of the survivors in clear stands (burn or pn x density < 0.3) bring 2 or 4 birches */
   grp = burn || pn * R.density < 0.3 ? 1 + 0.35 * 3 * (1 - kShare) : 1,
   n = LAM * p * keep(d) * grp * KN,
