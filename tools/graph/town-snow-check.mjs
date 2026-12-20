@@ -240,6 +240,16 @@ ok(tally.wet / tally.n > 0.08, 'wet (puddle / slush gloss) >= 8%');
  const tm = runTown({ seed: 6, era: 'mixed', radius: 220, cells: 125, wall: false, gates: 4, lanes: 0.4, streetW: 6, coreR: 80 }, { H: height, wet: () => false, at: [0, 0] });
  carCheck('Mixed town', tm, (tm.specs ?? []).map(s => specFromLot(s, { sample: (x, z) => height(x, z) })).filter(Boolean));
 }
+{
+ /* wet streak / pool-on-snow params (paving.json snowLook): keys exist and are sane, streak mask is 0 below wetLo (dry snow) */
+ const PV = (await import('../../src/lib/paving.json', { with: { type: 'json' } })).default.snowLook;
+ const W = PV.wetStreak;
+ ok(typeof W._ === 'string' && typeof PV.poolSnow._ === 'string', 'snowLook.wetStreak / poolSnow carry "_" docs');
+ ok(['wetLo', 'wetHi', 'sharp', 'reach', 'graze', 'grazeMin', 'gain', 'max'].every(k => typeof W[k] === 'number'), 'wetStreak keys exist');
+ ok(['lump', 'floor', 'ceil'].every(k => typeof PV.poolSnow[k] === 'number') && typeof PV.sparkle.poolGain === 'number', 'poolSnow + sparkle.poolGain keys exist');
+ const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+ ok(ss(W.wetLo, W.wetHi, 0) === 0 && ss(W.wetLo, W.wetHi, W.wetLo) === 0 && ss(W.wetLo, W.wetHi, 1) === 1 && W.reach < 1 && W.wetLo < W.wetHi, 'wet mask: 0 on dry (uv1.x <= wetLo), 1 when wet');
+}
 if (bad) {
  console.error(bad + ' failed');
  process.exit(1);

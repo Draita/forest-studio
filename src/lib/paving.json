@@ -38,6 +38,8 @@
   "trodLo": 0.3,
   "trodHi": 0.6,
   "fade": 0.5,
-  "sparkle": { "density": 0.025, "strength": 0.9, "fadeLo": 0.004, "fadeHi": 0.02, "roughness": 0.5 }
+  "sparkle": { "density": 0.025, "strength": 0.9, "fadeLo": 0.004, "fadeHi": 0.02, "roughness": 0.5, "poolGain": 2.5 },
+  "poolSnow": { "_": "Lamp pool light on snow goes through the snow normal (gen/snowSurface.js poolSnow): the light direction is the screen-space gradient of the baked pool light 'pl', lit = clamp(1 + lump * dot(normal.xz, toward-lamp), floor, ceil) so lump edges facing the lamp catch it and lee sides go dark; lump = strength (normals tilt only ~0.1-0.3), floor / ceil = clamp. Fresh snow only (trodden snow stays even). sparkle.poolGain = extra glint gain at full pool light (pool luminance x poolGain, 0 = none).", "lump": 3.5, "floor": 0.25, "ceil": 1.8 },
+  "wetStreak": { "_": "Classic long reflection streaks of lamps and lit windows on wet / icy street patches (gen/snowSurface.js wetStreak, added to the street2 emissive; colour comes only from the baked pool light 'pl'). Mask: uv1.x wetness (the glossy share) through smoothstep(wetLo, wetHi), faded out on fresh snow, so exactly 0 below wetLo. The streak lies along the ground-projected view direction through the lamp: align = |dot(toward-lamp, toward-viewer)|^sharp (higher = thinner), reach < 1 lifts dim pool edges (pl^reach) so the streak runs further than the pool, graze = (1 - N.V)^graze fresnel-like (grazeMin = floor share), gain = overall strength, max = clamp on the added radiance.", "wetLo": 0.35, "wetHi": 0.7, "sharp": 6, "reach": 0.6, "graze": 1.5, "grazeMin": 0.25, "gain": 3, "max": 2.5 }
  }
 }
