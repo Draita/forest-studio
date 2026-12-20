@@ -24,7 +24,10 @@ export function wetRoad(W) {
  const kerb = f(1).sub(smoothstep(f(0), f(W.kerb.band), kerbD)).mul(lay);
  const centre = g2(a, W.dry.centreW).mul(lay);
  const between = f(1).sub(track).mul(f(1).sub(kerb)).mul(lay);
- const nP = n01(p, W.puddle.scale, 11.3);
+ /* puddles: the blobby world noise broken up by a lane-stretched fine noise (long thin patches along travel, not round mirrors) */
+ const PF = W.puddle.fine;
+ const nS = mx_noise_float(vec3(uv().x.mul(f(PF.along)), o.mul(f(PF.across)), f(19.1))).mul(0.5).add(0.5);
+ const nP = n01(p, W.puddle.scale, 11.3).mul(f(1 - PF.mix)).add(nS.mul(f(PF.mix)));
  const nD = n01(p, W.dry.scale, 37.1);
  const nK = n01(p, W.kerb.scale, 5.7);
  const nG = n01(p, W.grain.scale, 71.9);
@@ -45,6 +48,11 @@ export function wetRoad(W) {
   c = c.mul(mix(f(1), f(W.track.dark), track));
   c = mix(c, c.add(c3(W.dry.salt)), dry.mul(f(W.dry.mix)));
   c = mix(c, c3(W.kerb.colour), kmask);
+  const MT = W.puddle.mottle;
+  const m1 = n01(p, MT.scale, 53.3).sub(0.5).mul(f(MT.amp)).add(1);
+  const m2 = n01(p, MT.scale2, 59.9);
+  c = c.mul(m1).mul(m2.sub(0.5).mul(f(MT.amp2)).add(1));
+  c = mix(c, c.add(0.25), smoothstep(f(MT.dust), f(MT.dust + 0.12), n01(p, MT.scale2 * 2.3, 61.7)).mul(f(MT.dustMix)).mul(f(1).sub(pud)));
   c = c.mul(mix(f(1), f(W.puddle.dark), pud));
   return c;
  })();
