@@ -940,6 +940,7 @@ export function buildStreets(P, deps) {
  };
  const parts = {};
  const crowd = {};
+ const crowdP = {}; /* per night tier: the people as records (type, x, y, z, rot, v), for the rigged MakeHuman crowd (main.js mhCrowd) */
  const lamps = [];
  const M = new THREE.Matrix4();
  for (const o of pts) {
@@ -948,6 +949,7 @@ export function buildStreets(P, deps) {
   /* pedestrians go to their night tier (people.night.bands): the editor hides whole tiers as the sun sets, no rebuild */
   const into = o.tier != null && o.type.startsWith('person-') ? ((crowd[o.tier] ??= {})) : parts;
   const y = Ht(o.x, o.z) + (PARK_LIFT[o.type] ?? 0) + (o.lift ?? 0);
+  if (into === crowd[o.tier]) (crowdP[o.tier] ??= []).push({ type: o.type, x: o.x, y, z: o.z, rot: o.rot, v: o.v ?? 0 });
   const vary = LAMPY.has(o.type) ? lampVar(o) : null;
   M.makeRotationY(o.rot).setPosition(o.x, y, o.z);
   if (vary) M.multiply(vary.m);
@@ -1012,5 +1014,5 @@ export function buildStreets(P, deps) {
    stats.tris += m ? m.attributes.position.count / 3 : 0;
   }
  }
- return { g, pools, crowd: crowdG, lamps, walks, specs, junctions: J, walls, buildings, spills, stats };
+ return { g, pools, crowd: crowdG, crowdP, lamps, walks, specs, junctions: J, walls, buildings, spills, stats };
 }

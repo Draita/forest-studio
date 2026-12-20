@@ -90,6 +90,7 @@ import { shutterPT } from './graph/sinks/shutter.js';
 import { WIND_DEFAULT } from './graph/lib/windfn.js';
 import { applyTown, clearTown, townPush, townNoGrowAt, townStreetAt, townSurface, specToBuilding, townLight } from './graph/sinks/city.js';
 import { applyPrints, livePrint, liveDue } from './graph/sinks/townPrints.js';
+import TLIFE from './lib/townLife.json' with { type: 'json' };
 import { runTown } from './graph/sinks/townRun.js';
 import { S, tameP, DEF, clampS, grainMin, OLIM, LIM, ART, SHUTTER, SHUTTERS } from './state.js';
 import { $, boot, fail, busy, paint, yieldNow } from './ui/boot.js';
@@ -824,6 +825,7 @@ const loadGLB = path =>
 const rebuildPeople = () => {
  objs.children.filter(o => ['person', 'group', 'model'].includes(o.userData.kind)).forEach(build);
  objs.children.filter(o => o.userData.kind === 'town').forEach(townFolk);
+ objs.children.forEach(mhCrowd);
 };
 const opaque = m => Object.assign(m, { transparent: false, opacity: 1, depthWrite: true, alphaTest: 0, transmission: 0 });
 // a bundled figure's rig, loaded on first use (undefined until then; null if the file has no usable skeleton)
@@ -930,6 +932,78 @@ function townFolk(o) {
   g.add(m);
  }
  o.add(g);
+}
+/* the street crowd as real MakeHuman figures (tools/people/build.py variants c_*, baked to 4000 triangles, CC0 MakeHuman base + CC0/CC-BY clothes, see CREDITS.md): the sinks keep the placement as records on the
+   procedural crowd meshes (userData.people); once every crowd rig is loaded each tier's merged mesh is swapped for a group of shared baked poses (stand / walk / talk), same crowdTier, so setCrowd still thins it at night */
+const CROWD = ['c_man', 'c_woman', 'c_man2', 'c_woman2', 'c_man3', 'c_woman3', 'c_man4', 'c_woman4', 'c_man5', 'c_woman5'];
+const LODS = ['', '_l1', '_l2']; /* 4000 / 1200 / 300 triangles per figure; switch distances (m) in townLife.json people.lod */
+const hsh = (x, z, k) => {
+ let h = Math.imul(Math.round(x * 37) ^ Math.imul(Math.round(z * 91), 668265263) ^ Math.imul(k + 1, 374761393), 2246822519);
+ h ^= h >>> 13;
+ h = Math.imul(h, 3266489917);
+ return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+function mhFigs(q) {
+ const who = k => CROWD[Math.floor(hsh(q.x, q.z, k) * CROWD.length)];
+ const c = Math.cos(q.rot),
+  n = Math.sin(q.rot);
+ const at = (lx, lz, yl, k, pose, mirror = hsh(q.x, q.z, k + 9) < 0.5) => ({ who: who(k), pose, mirror, x: q.x + lx * c + lz * n, z: q.z - lx * n + lz * c, y: q.y, rot: q.rot + yl, s: 0.97 + hsh(q.x, q.z, k + 17) * 0.06 });
+ if (q.type === 'person-pair') return [at(-0.45, 0, Math.PI / 2 + 0.12, 1, 'talk'), at(0.45, 0, -Math.PI / 2 - 0.1, 2, 'stand')];
+ if (q.type === 'person-trio') {
+  const a0 = hsh(q.x, q.z, 5) * 6.2832;
+  return [0, 1, 2].map(i => {
+   const a = a0 + (i * 6.2832) / 3;
+   return at(Math.sin(a) * 0.55, Math.cos(a) * 0.55, Math.atan2(-Math.sin(a), -Math.cos(a)), 3 + i, i ? 'stand' : 'talk');
+  });
+ }
+ return [at(0, 0, 0, 1, q.type === 'person-walk' ? 'walk' : 'stand')];
+}
+/* boot prints behind the crowd's walkers (the always-visible night tier 0), appended to the town's trails: townLife.json trails.crowd = prints per walker, step (m), side offset (m) */
+function crowdPrints(o, tr) {
+ const C = TLIFE.trails.crowd;
+ if (!tr || !C) return tr;
+ const p = [...(tr.p ?? [])];
+ const era = o.userData.town?.era === 'old' ? 1 : 2;
+ o.traverse(m => {
+  if (m.userData.crowdTier !== 0) return;
+  for (const q of m.userData.people ?? [])
+   if (q.type === 'person-walk')
+    for (let k = 1; k <= C.n; k++) {
+     const d = C.start + k * C.step,
+      sd = k % 2 ? 1 : -1;
+     p.push([q.x - Math.sin(q.rot) * d + Math.cos(q.rot) * sd * C.side, q.z - Math.cos(q.rot) * d - Math.sin(q.rot) * sd * C.side, q.rot, sd, C.len, C.wid, era, 1e6 + Math.round(q.x * 7 + q.z * 13)]);
+    }
+ });
+ return { ...tr, n: p.length, p };
+}
+function mhCrowd(o) {
+ const list = [];
+ o.traverse(m => m.userData.people && m.userData.crowdTier != null && m.parent && list.push(m));
+ if (!list.length) return;
+ if (!poseLib()) return void POSEP.then(rebuildPeople);
+ const all = CROWD.flatMap(w => LODS.map(l => w + l));
+ for (const w of all) personRig(w);
+ if (all.some(w => !RIGS.get('who:' + w))) return; // each load calls rebuildPeople: the swap happens when the last rig is in
+ for (const m of list) {
+  const g = new THREE.Group();
+  g.position.copy(m.position);
+  g.userData.crowdTier = m.userData.crowdTier;
+  for (const q of m.userData.people)
+   for (const f of mhFigs(q)) {
+    const lod = new THREE.LOD();
+    LODS.forEach((l, i) => lod.addLevel(meshGroup(personMeshes(f.who + l, f.pose, f.mirror)), i ? TLIFE.people.lod[i - 1] : 0, TLIFE.people.lod[2] ?? 0.1));
+    crowdLods.push(lod);
+    lod.autoUpdate = false;
+    lod.position.set(f.x, f.y - 0.03, f.z);
+    lod.rotation.y = f.rot;
+    lod.scale.setScalar(f.s);
+    g.add(lod);
+   }
+  const par = m.parent;
+  par.remove(m);
+  m.geometry.dispose();
+  par.add(g);
+ }
 }
 function explode(o) {
  o.updateMatrixWorld();
@@ -1065,7 +1139,8 @@ const builders = {
   townLit(o);
   setCrowd(o, S.sun.elev);
   townFolk(o);
-  applyPrints(o, t.trails, (x, z) => Ht(x + at[0], z + at[1]) - gy); /* seeded boot prints in the snow (lib/townTrails.js) */
+  mhCrowd(o);
+  applyPrints(o, crowdPrints(o, t.trails), (x, z) => Ht(x + at[0], z + at[1]) - gy); /* seeded boot prints in the snow (lib/townTrails.js) */
  },
  trees(o, p) {
   if (p.sk?.g) return (tdBuild(o, p, { layerMat, barkTex, twigTex, TEX }), wells(o)); // a drawn tree: grown by the tree graph (ui/treeDraw.js)
@@ -1634,10 +1709,12 @@ const builders = {
     const m = propMesh({ g: { [k]: R.crowd[t][k] }, pv: G.pv }, k, !!p.light);
     m.position.y = -o.position.y;
     m.userData.crowdTier = +t;
+    m.userData.people = R.crowdP[t] ?? []; /* records for the rigged crowd (mhCrowd) */
     o.add(m);
     R.crowd[t][k].dispose();
    }
   setCrowd(o, S.sun.elev);
+  mhCrowd(o);
   for (const b of R.buildings)
    for (const k in b.G.g) {
     const m = propMesh(b.G, k, !!p.light);
@@ -4887,6 +4964,19 @@ if (window.fs)
   lqState: () => ({ moving: lqMovingNow, pr: renderer.getPixelRatio(), w: renderer.domElement.width })
  });
 /* a frame drawn outside renderer.setAnimationLoop: advance the node frame as r187 Animation does each rAF, else per-frame nodes (TRAA jitter, time) never step */
+/* the crowd's distance LODs follow the camera pane each frame (the pipeline's cached render list does not run LOD.update itself) */
+const crowdLods = [];
+let lodN = 0;
+function crowdLodTick(cam) {
+ cam.updateMatrixWorld();
+ if (++lodN % 120 === 0)
+  for (let i = crowdLods.length - 1; i >= 0; i--) {
+   let a = crowdLods[i];
+   while (a.parent) a = a.parent;
+   if (a !== scene) crowdLods.splice(i, 1);
+  }
+ for (const l of crowdLods) l.update(cam);
+}
 function nfTick() {
  const nf = renderer._nodes.nodeFrame;
  nf.update();
@@ -4899,6 +4989,7 @@ function devPass() {
  sun.shadow.needsUpdate = true;
  const q = PR.find(x => x.cam === pcam) ?? PR[0];
  fitCam(q);
+ crowdLodTick(viewCam());
  return pass(pcam, q.r, false, lq, PR.indexOf(q)); /* the loop's pane key: the same TRAA history */
 }
 // ---------- io ----------
@@ -7596,6 +7687,7 @@ const loopFn = t => {
  last = t;
  fly(dt);
  tweenStep();
+ crowdLodTick(viewCam());
  if (tool?.type === 'sculpt' && tool.on) sculptAt(dt);
  if (mode === 'render' && pt) {
   pt.renderSample();
