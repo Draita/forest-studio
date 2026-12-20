@@ -28,13 +28,15 @@ export function rockSites(g, S, wx, wz, cx, cz, R = 400) {
    const hx = (S.M(x + e, z) - S.M(x - e, z)) / (2 * e);
    const hz = (S.M(x, z + e) - S.M(x, z - e)) / (2 * e);
    const sl = Math.hypot(hx, hz);
-   if (sl < STEEP || r() > 0.2 + 0.4 * sstep(STEEP, 1.6, sl)) continue;
+   /* clusters: a coarse 72 m cell either holds talus (dense) or almost none; its own hash, no draw from the cell stream */
+   const cl = cellRnd(g.seed ^ 0x2545f491, Math.floor(x / 72), Math.floor(z / 72))();
+   if (sl < STEEP || r() > (0.2 + 0.4 * sstep(STEEP, 1.6, sl)) * (cl > 0.55 ? 1.3 : 0.12)) continue;
    /* long side along the contour, short side into the slope: a ledge of the cliff band, 4-12 m long. s = box metres (the mesh is a unit box,
       base at y 0). The flat base sits slope x half the depth below the centre ground, so the downhill edge is buried and the block steps out of the hill as a face */
    const L = 4 + 8 * r() ** 1.5;
    const d = L * (0.4 + 0.2 * r());
    const h = L * (0.5 + 0.35 * r());
-   out.push({ x, y: S.M(x, z) - sl * d * 0.5 - 0.1 * h, z, v: (r() * VARIANTS) | 0, s: [L, h, d], ry: Math.atan2(hx, hz) + (r() - 0.5) * 0.4, kind: 'cliff' });
+   out.push({ x, y: S.M(x, z) - sl * d * 0.5 - 0.4 * h, z, v: (r() * VARIANTS) | 0, s: [L, h, d], ry: Math.atan2(hx, hz) + (r() - 0.5) * 0.4, kind: 'cliff' });
   }
  /* G8 knolls flagged outcrop: 3-5 blocks on the steep (lee) end, along the grain */
  for (const k of g.knolls) {

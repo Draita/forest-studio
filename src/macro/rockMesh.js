@@ -25,9 +25,9 @@ const sc = new THREE.Vector3();
 
 function variants() {
  const mat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 });
- mat.colorNode = materialColor.mul(0.8).mul(macroLit()); /* the terrain's sun-shadow grid and steep shade, so the blocks sit in the slope's light */
+ mat.colorNode = materialColor.mul(0.85).mul(macroLit()); /* the terrain's sun-shadow grid and steep shade, so the blocks sit in the slope's light */
  return Array.from({ length: VARIANTS }, (_, v) => {
-  const g = rockGeo(mul(v * 977 + 13), new THREE.Color('#47454a'), 0.04 /* steep rock: snow only in the cracks and on top */, { sink: [0.3, 0.4], cut: 1 + (v % 3), det: 3 /* 320 faces: seen from 20 m or more */ });
+  const g = rockGeo(mul(v * 977 + 13), new THREE.Color('#524c44'), v % 3 === 0 ? 0.3 : 0.04 /* steep rock: snow only in the cracks and on top */, { sink: [0.3, 0.4], cut: 1 + (v % 3), det: 3 /* 320 faces: seen from 20 m or more */ });
   const keep = h => (['uv', 'uv1'].forEach(a => h.attributes[a] && h.deleteAttribute(a)), h.index ? h.toNonIndexed() : h);
   const geo = mergeGeometries([keep(g), ...(g.userData.snow ? [keep(g.userData.snow)] : [])]);
   /* to a unit box (x, z -0.5..0.5, ground y 0 to the top at 1; the sunk foot stays below 0): rocks.js site sizes are the block's metres */
