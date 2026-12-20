@@ -408,25 +408,52 @@ function handcart() {
  snow(G, [0, 0.62, 0], 0.55, 0.12, 0.34);
  return fin(G);
 }
+/* market stall (streetKit.json stall): plank hut with an open serving front (counter, raised flap or closed shutter), goods, a signed fascia, warm string lights, a plinth with banked snow.
+   The roof, its dimensions and its roofSlab snow are fixed (street-kit-check measures them); everything else varies with the seed. G.stat counts the parts the check asserts. */
 function stall(seed) {
+ const K = STREET_KIT.stall;
  const r = mul(seed * 17 + 1);
  const G = newG(1.8);
+ const stat = (G.stat = { counter: 0, goods: 0, bulbs: 0, boards: 0, closed: false });
  const [w, d, H] = [2.6, 1.6, 2.35];
- const wood = [0.55 + 0.08 * r(), 0.43 + 0.06 * r(), 0.32];
- const plank = [0.62, 0.5, 0.38];
- /* wooden frame: four posts (front ones taller), a back wall of boards, a counter board on a plank front, cross braces */
- for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) put(G, 'plank', box(0.09, H - (z < 0 ? 0.3 : 0), 0.09), { p: [(x * w) / 2, 0, (z * d) / 2], c: wood });
- for (let i = 0; i < 7; i++) put(G, 'plank', box(w / 7 - 0.01, H - 0.55, 0.03), { p: [-w / 2 + (i + 0.5) * (w / 7), 0.2, -d / 2], c: [wood[0] * (0.85 + 0.2 * r()), wood[1] * (0.85 + 0.2 * r()), wood[2]] });
- for (const sd of [-1, 1]) put(G, 'plank', box(0.05, 0.06, d), { p: [sd * (w / 2), 1.0, 0], c: wood });
- put(G, 'plank', box(w + 0.1, 0.07, 0.55), { p: [0, 0.95, d / 2 - 0.05], c: plank });
- put(G, 'plank', box(w, 0.92, 0.05), { p: [0, 0, d / 2 + 0.2], c: wood });
- put(G, 'plank', box(w, 0.06, d - 0.1), { p: [0, 0.0, 0], c: wood });
+ const mx = r() < 0.5 ? 1 : -1;
+ const tone = K.wood[Math.floor(r() * K.wood.length)];
+ const wood = tone.map((x, i) => x * (0.94 + 0.12 * r()) * (i === 2 ? 1 : 1));
+ const plank = [wood[0] * 1.08, wood[1] * 1.08, wood[2] * 1.08];
+ const dark = wood.map(x => x * K.postDark);
+ const bd = (c, a = K.boardVar) => c.map(x => x * (1 - a + 2 * a * r()));
+ /* plinth on short pallet runners, and snow banked against it (key 'snow', so the roof-slab snow stays its own part) */
+ put(G, 'plank', box(w + 0.16, K.plinth, d + 0.5), { p: [0, 0, 0.15], c: dark });
+ for (const [x, z, sx, sz] of [[0, d / 2 + 0.38, w * 0.5, 0.3], [-w / 2 - 0.1, 0.1, 0.25, d * 0.5], [w / 2 + 0.1, 0.1, 0.25, d * 0.5], [-w * 0.3, -d / 2 - 0.2, 0.5, 0.2]]) {
+  put(G, 'snow', ball(1, 8, 4), { p: [x + (x === 0 ? (r() - 0.5) * 0.4 : 0), K.plinth * 0.5, z], s: [sx, K.bank, sz], c: [1, 1, 1] });
+ }
+ for (let i = 0; i < K.bankLumps; i++) put(G, 'snow', ball(1, 6, 4), { p: [(r() - 0.5) * (w + 0.4), K.plinth * 0.4, d / 2 + 0.3 + r() * 0.25], s: [0.2 + 0.25 * r(), K.bank * (0.5 + 0.6 * r()), 0.15 + 0.12 * r()], c: [1, 1, 1] });
+ const Y0 = K.plinth;
+ /* posts (front ones full height), vertical plank back wall and half-closed sides, each board its own tone with a dark seam behind */
+ for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) put(G, 'plank', box(0.1, H - (z < 0 ? 0.3 : 0) - Y0, 0.1), { p: [(x * w) / 2, Y0, (z * d) / 2], c: dark });
+ put(G, 'plank', box(w - 0.05, H - 0.6, 0.02), { p: [0, Y0 + 0.1, -d / 2 + 0.01], c: dark.map(x => x * 0.6) });
+ const nb = K.boards;
+ for (let i = 0; i < nb; i++) {
+  put(G, 'plank', box(w / nb - K.seam, H - 0.6, 0.03), { p: [-w / 2 + (i + 0.5) * (w / nb), Y0 + 0.1, -d / 2 + 0.03], c: bd(plank) });
+  stat.boards++;
+ }
+ for (const sd of [-1, 1]) {
+  put(G, 'plank', box(0.02, H - 1.1, d / 2 - 0.05), { p: [sd * (w / 2 - 0.01), Y0 + 0.2, -d / 4 - 0.02], c: dark.map(x => x * 0.6) });
+  for (let i = 0; i < 4; i++) put(G, 'plank', box(0.03, H - 1.1, d / 8 - K.seam), { p: [sd * (w / 2 + 0.01), Y0 + 0.2, -d / 2 + 0.06 + (i + 0.5) * (d / 8) * 2 * 0.5 * 1], c: bd(plank) });
+  put(G, 'plank', box(0.06, 0.06, d), { p: [sd * (w / 2), 1.0, 0], c: dark });
+ }
+ /* serving front: skirt of vertical boards under the counter, a counter board that overhangs, a front beam */
+ const ns = 9;
+ for (let i = 0; i < ns; i++) put(G, 'plank', box(w / ns - K.seam, 0.95 - Y0, 0.035), { p: [-w / 2 + (i + 0.5) * (w / ns), Y0, d / 2 + 0.2], c: bd(plank) });
+ put(G, 'plank', box(w + 0.14, 0.06, 0.6), { p: [0, 0.94, d / 2 + 0.0], c: bd(plank, 0.04) });
+ stat.counter++;
+ put(G, 'plank', box(w + 0.1, 0.1, 0.1), { p: [0, H - 0.12, d / 2], c: dark });
  /* pitched roof, ridge along x: two panels, canvas stripes or planks, with snow loaded on each */
  const ha = 0.3;
  const ov = d / 2 + 0.28;
  const Hr = H + 0.3;
  const canvas = r() < 0.65;
- const stripe = r() < 0.5 ? [0.66, 0.17, 0.14] : [0.2, 0.34, 0.48];
+ const stripe = K.canvas[Math.floor(r() * K.canvas.length)];
  const L = ov / Math.cos(ha);
  for (const sd of [1, -1]) {
   const yc = Hr - (Math.tan(ha) * ov) / 2;
@@ -439,15 +466,72 @@ function stall(seed) {
   } else {
    for (let i = 0; i < 6; i++) {
     const x = -w / 2 - 0.1 + (i + 0.5) * ((w + 0.2) / 6);
-    put(G, 'plank', new THREE.BoxGeometry((w + 0.2) / 6 - 0.012, 0.04, L), { p: [x, yc, zc], rx: sd * ha, c: [0.5 + 0.1 * r(), 0.4 + 0.06 * r(), 0.3] });
+    put(G, 'plank', new THREE.BoxGeometry((w + 0.2) / 6 - 0.012, 0.04, L), { p: [x, yc, zc], rx: sd * ha, c: bd(wood.map(x => x * 0.9), 0.1) });
    }
   }
   put(G, 'rsnow', roofSlab(w + 0.2, L, sd, ha, r() * 40), { p: [0, yc, zc], rx: sd * ha });
  }
- put(G, 'plank', box(w + 0.2, 0.06, 0.08), { p: [0, Hr - 0.03, 0], c: wood });
- /* goods on the counter, something hanging from the front beam */
- for (const c of [[-0.8, 0.0], [-0.1, 0.1], [0.7, -0.05]]) put(G, 'plank', box(0.34, 0.2, 0.3), { p: [c[0], 0.98, d / 2 + c[1]], c: [0.8, 0.68, 0.5], ry: (r() - 0.5) * 0.5 });
- for (let i = 0; i < 3; i++) put(G, 'plain', cyl(0.03, 0.05, 0.22, 8), { p: [-0.8 + i * 0.8, H - 0.45, d / 2 + 0.1], c: [0.55, 0.3 + 0.15 * r(), 0.2] });
+ put(G, 'plank', box(w + 0.2, 0.06, 0.08), { p: [0, Hr - 0.03, 0], c: dark });
+ /* fascia board under the front eave with a coloured sign (letters as pale blocks) */
+ const sc = K.sign[Math.floor(r() * K.sign.length)];
+ const fy = H - 0.58;
+ put(G, 'plank', box(w - 0.1, 0.34, 0.04), { p: [0, fy, d / 2 + 0.09], c: bd(wood, 0.04) });
+ const sw = 1.3 + 0.3 * r();
+ put(G, 'plain', box(sw, 0.26, 0.03), { p: [mx * (w / 2 - sw / 2 - 0.12), fy + 0.04, d / 2 + 0.12], c: sc });
+ const nl = 4 + Math.floor(r() * 4);
+ for (let i = 0; i < nl; i++) put(G, 'plain', box(sw / (nl + 1) * 0.6, 0.11, 0.015), { p: [mx * (w / 2 - sw - 0.12) + mx * ((i + 0.7) * (sw / (nl + 0.4))) * 1, fy + 0.11, d / 2 + 0.14], c: K.letters });
+ /* open front (flap propped up on two sticks, shop goods behind) or closed shutter (about closedOdds of the stalls) */
+ stat.closed = r() < K.closedOdds;
+ if (stat.closed) {
+  const nsh = 10;
+  for (let i = 0; i < nsh; i++) put(G, 'plank', box(w / nsh - K.seam, H - 0.58 - 0.34 / 2 - 1.0, 0.03), { p: [-w / 2 + (i + 0.5) * (w / nsh), 1.0, d / 2 + 0.07], c: bd(plank) });
+  put(G, 'steel', box(0.5, 0.05, 0.03), { p: [mx * 0.3, 1.45, d / 2 + 0.1], c: [0.15, 0.15, 0.16] });
+ } else {
+  const fw = w * 0.72;
+  const fx = -mx * (w / 2 - fw / 2 - 0.1);
+  put(G, 'plank', box(fw, 0.04, 0.55), { p: [fx, H - 0.72, d / 2 + 0.3], rx: -0.5, c: bd(plank, 0.05) });
+  for (const sx of [-1, 1]) put(G, 'plank', cyl(0.015, 0.015, 0.9, 5), { p: [fx + sx * (fw / 2 - 0.1), 0.95, d / 2 + 0.55], rx: 0.0, c: dark });
+  if (r() < K.awningOdds) put(G, 'plain', box(fw, 0.015, 0.3), { p: [fx, H - 0.32, d / 2 + 0.3], rx: 0.3, c: stripe });
+  /* goods on the counter */
+  const mix = K.goods[Math.floor(r() * K.goods.length)];
+  const good = (x, y, z) => {
+   const t = mix.kinds[Math.floor(r() * mix.kinds.length)];
+   const c = mix.cols[Math.floor(r() * mix.cols.length)];
+   if (t === 'jar') put(G, 'plain', cyl(0.05, 0.05, 0.14, 8), { p: [x, y, z], c });
+   else if (t === 'mug') put(G, 'plain', cyl(0.045, 0.04, 0.09, 8), { p: [x, y, z], c });
+   else if (t === 'candle') put(G, 'plain', cyl(0.025, 0.025, 0.18, 6), { p: [x, y, z], c });
+   else if (t === 'cookie') put(G, 'plain', cyl(0.07, 0.07, 0.025, 8), { p: [x, y, z], c, ry: r() });
+   else if (t === 'textile') {
+    put(G, 'knit', box(0.3, 0.05, 0.22), { p: [x, y, z], c, ry: (r() - 0.5) * 0.3 });
+    put(G, 'knit', box(0.28, 0.05, 0.2), { p: [x, y + 0.05, z], c: c.map(v => v * 0.8), ry: (r() - 0.5) * 0.3 });
+   } else put(G, 'plain', box(0.13 + 0.07 * r(), 0.1 + 0.1 * r(), 0.12), { p: [x, y, z], c, ry: (r() - 0.5) * 0.6 });
+   stat.goods++;
+  };
+  const nx = 7;
+  for (let i = 0; i < nx; i++) if (r() < K.fill) good(-w / 2 + 0.25 + (i * (w - 0.5)) / (nx - 1), 0.97, d / 2 - 0.05 + 0.18 * (r() - 0.5));
+  for (const [y, z] of [[1.45, -d / 2 + 0.2], [1.95, -d / 2 + 0.2]]) {
+   put(G, 'plank', box(w - 0.2, 0.035, 0.3), { p: [0, y - 0.035, z], c: dark });
+   for (let i = 0; i < 6; i++) if (r() < K.fill) good(-w / 2 + 0.3 + (i * (w - 0.6)) / 5, y, z);
+  }
+ }
+ /* warm lights under the eave: a sagging string of small bulbs along the front beam, a lantern at one post */
+ const nbulb = K.bulbs;
+ const sag = [];
+ for (let i = 0; i < nbulb; i++) {
+  const t = i / (nbulb - 1);
+  const x = -w / 2 + 0.05 + t * (w - 0.1);
+  const y = H - 0.2 - K.sag * 4 * t * (1 - t);
+  sag.push([x, y + 0.0, d / 2 + 0.3]);
+  put(G, 'stallbulb', new THREE.OctahedronGeometry(0.03), { p: [x, y - 0.03, d / 2 + 0.3], c: [1, 0.85, 0.6] });
+  stat.bulbs++;
+ }
+ put(G, 'plain', tube(sag.map(p => [p[0], p[1] + 0.0, p[2]]), 0.004, 14, 3), { c: BLACK });
+ const lx = mx * (w / 2 - 0.12);
+ put(G, 'plain', box(0.12, 0.02, 0.12), { p: [lx, H - 0.5, d / 2 + 0.3], c: BLACK });
+ put(G, 'stallbulb', box(0.09, 0.14, 0.09), { p: [lx, H - 0.66, d / 2 + 0.3], c: [1, 0.8, 0.5] });
+ stat.bulbs++;
+ /* something hanging from the front beam */
+ for (let i = 0; i < 2; i++) put(G, 'plain', cyl(0.03, 0.05, 0.2, 8), { p: [-0.4 + i * 0.8 + 0.2 * mx, H - 0.5, d / 2 + 0.2], c: [0.55, 0.3 + 0.15 * r(), 0.2] });
  return fin(G);
 }
 /* a stone well: round curb, inner ice, two posts with a winch, rope and bucket, a small plank roof carrying snow */

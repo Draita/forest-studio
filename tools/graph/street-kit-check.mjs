@@ -232,6 +232,28 @@ cur.streetNames = H(STREET_NAMES);
     ok(P.count > 0 && worstXY <= 0.12 && lo >= 0.02 - 1e-6 && hi <= 0.15, `stall ${v} roof snow: ${P.count} verts, ${worstXY.toFixed(3)} m past the roof in plan (<= 0.12), ${lo.toFixed(3)}..${hi.toFixed(3)} m above the roof plane (0.02..0.15)`);
    }
   }
+  {
+   /* market stall (streetKit.json stall): counter, goods and string-light bulbs exist, triangles within budget, wall colour not near-black, variants differ */
+   const { streetProp } = await imp('src/gen/streetProps.js');
+   const SK = KIT.stall;
+   const lum = c => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+   let closed = 0;
+   const sigs = new Set();
+   for (let v = 0; v < 10; v++) {
+    const S = streetProp('stall', v / 10);
+    const tris = Object.values(S.g).reduce((a, g) => a + g.attributes.position.count / 3, 0);
+    const C = S.g.plank.attributes.color;
+    let m = 0;
+    for (let i = 0; i < C.count; i++) m += lum([C.getX(i), C.getY(i), C.getZ(i)]);
+    m /= C.count;
+    if (S.stat.closed) closed++;
+    sigs.add(`${S.stat.closed}|${S.stat.goods}|${tris}`);
+    ok(S.stat.counter >= 1 && S.g.stallbulb && S.stat.bulbs >= 8 && (S.stat.closed || S.stat.goods >= 4), `stall ${v}: counter ${S.stat.counter}, ${S.stat.goods} goods, ${S.stat.bulbs} bulbs${S.stat.closed ? ' (closed)' : ''}`);
+    ok(tris <= SK.triMax, `stall ${v}: ${tris} triangles <= ${SK.triMax} (budget ${SK.triBudget} extra over the old hut)`);
+    ok(m >= SK.lumFloor, `stall ${v}: mean plank luminance ${m.toFixed(3)} >= ${SK.lumFloor}`);
+   }
+   ok(closed >= 1 && closed <= 4 && sigs.size >= 6, `stalls: ${closed}/10 closed, ${sigs.size} distinct variants`);
+  }
   for (const [name, p] of [['Modern city', { seed: 4, era: 'modern', radius: 200 }], ['Mixed town', { seed: 6, era: 'mixed', radius: 220 }]]) {
    const t = runTown({ ...p, cells: 125, wall: false, gates: 4, lanes: 0.4, streetW: 6, coreR: 80 }, { H: height, wet: () => false, at: [0, 0] });
    const R = buildStreets({ era: t.era, coreX: 0, coreZ: 0, coreR: Math.round(p.radius * 0.4), seed: p.seed, snow: 0.6, list: t.list }, { Ht: height, tCol: () => [0.9, 0.92, 0.95] });
