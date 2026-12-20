@@ -145,6 +145,24 @@ ok(nb / nl > 0.05 && nb / nl < 0.6 && nc / nl > 0.1 && nc / nl < 0.9, `curtain w
  const sh = l / n;
  ok(sh > CBL.lit.on[0] * 0.6 && sh < 1 && dead <= 6, `concrete block: lit share at night ${(sh * 100).toFixed(0)} % (data ${CBL.lit.on[0]}..${CBL.lit.on[1]}), ${dead}/60 street walls fully dark`);
 }
+/* street ground floors: every street-facing ground-floor wall of a modern building of at least 6.7 m carries a shop front or a glazed lobby (never a blank wall), and a plinth look exists for the punched styles */
+{
+ let streetWalls = 0;
+ let blankStreet = 0;
+ for (const lot of a.t.specs) {
+  const s = specFromLot(lot, ground);
+  s.walls.forEach((w, i) => {
+   if (!w.street || w.party) return;
+   const p = s.footprint[i];
+   const q = s.footprint[(i + 1) % s.footprint.length];
+   if (Math.hypot(q[0] - p[0], q[1] - p[1]) < 6.7) return;
+   streetWalls++;
+   if (!s.modules.some(m => m.wall === i && (m.type === 'shopfront' || m.type === 'curtain') && (m.floor ?? 0) === 0)) blankStreet++;
+  });
+ }
+ ok(streetWalls > 100 && blankStreet === 0, `street ground floors: ${streetWalls} street walls of 6.7 m and more, ${blankStreet} without a shop front or lobby glass`);
+ ok(LOOKJ.styles.concreteBlock.base?.h > 0.3 && LOOKJ.styles.brickApartment.base?.h > 0.3, 'modern look: dark plinth course on the punched styles');
+}
 let towers = 0;
 let crowned = 0;
 let lobbyOk = 0;

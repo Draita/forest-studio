@@ -361,6 +361,18 @@ export function buildingMesh(spec, snow = 0) {
     B.box('concrete', sf, e.len / 2, y0, sl.d / 2, e.len, sl.h, sl.d, pal.wall.map(x => x * sl.tint), 'bd');
     snowCap(B, sf, pal, 'ledge', e.len / 2, y0 + sl.h / 2, 0, sl.d, e.len);
    }
+   /* modern ground floor: a dark plinth course (look.base) along every open wall, broken where a shop front, a door or a lobby curtain stands */
+   if (modern && k === 0 && pal.mod.look.base && !(spec.walls || [])[i]?.party && e.len > 1.4) {
+    const bs = pal.mod.look.base;
+    const bf = frameOf([e.a[0], 0, e.a[1]], e.dx, e.dz, e.nx, e.nz);
+    const gaps = (spec.modules || []).filter(m => m.wall === i && (m.type === 'shopfront' || m.type === 'door' || m.type === 'curtain')).map(m => [m.u - m.w / 2 - 0.05, m.u + m.w / 2 + 0.05]).sort((a, b) => a[0] - b[0]);
+    let u = 0;
+    for (const [g0, g1] of [...gaps, [e.len + 1, e.len + 2]]) {
+     const u1 = Math.min(e.len, g0);
+     if (u1 - u > 0.3) B.box('stone', bf, (u + u1) / 2, y0, bs.d / 2, u1 - u, bs.h, bs.d, pal.wall.map(x => x * bs.tint), 'bd');
+     u = Math.max(u, g1);
+    }
+   }
    if (k > 0 && r !== ring(k - 1)) {
     const p = edge(ring(k - 1), i);
     /* rings compared by value (copySpec clones them); the signed offset along the outward normal says jetty (+) or setback (-) */

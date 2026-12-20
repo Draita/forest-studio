@@ -1,5 +1,5 @@
 {
- "_": "Modern facade looks, read by gen/buildings.js + gen/buildingMods.js (era 'modern' styles only; old styles never touch this file). Colours sRGB hex or 0..1 rgb. `zone` = [min, max] bays of one ribbon / curtain run sharing one lit state (top level default, a style may override: short runs on small blocks so a 4-bay ribbon is not one coin flip). `lit` = evening window light: on [lo, hi] = share of lit windows per building (one draw per building), fullFloor / darkFloor = chance a whole floor is lit (cool office light) / empty, cool = chance a lit window is cool white instead of warm, blind = chance of a half-pulled blind. `palettes` = whole-building looks (wall tone, glass, frame, spandrel), one draw per building. `shop` = street-wall ground floor shop fronts (chance, minimum wall length, shop unit width range, sign board colours).",
+ "_": "Modern facade looks, read by gen/buildings.js + gen/buildingMods.js (era 'modern' styles only; old styles never touch this file). Colours sRGB hex or 0..1 rgb. `zone` = [min, max] bays of one ribbon / curtain run sharing one lit state (top level default, a style may override: short runs on small blocks so a 4-bay ribbon is not one coin flip). `lit` = evening window light: on [lo, hi] = share of lit windows per building (one draw per building), fullFloor / darkFloor = chance a whole floor is lit (cool office light) / empty, cool = chance a lit window is cool white instead of warm, blind = chance of a half-pulled blind. `palettes` = whole-building looks (wall tone, glass, frame, spandrel), one draw per building. `base` = dark plinth course on the ground floor of open walls (gen/buildings.js; h and d in m, tint of the wall tone; absent = none), `shop` = street-wall ground floor shop fronts (chance, minimum wall length, shop unit width range, sign board colours).",
  "zone": [3, 8],
  "light": {
   "warm": [[[1, 0.52, 0.2], 3], [[1, 0.62, 0.3], 4], [[1, 0.74, 0.46], 3], [[1, 0.85, 0.66], 2]],
@@ -74,7 +74,8 @@
    "frameW": 0.07,
    "slab": { "h": 0.3, "d": 0.08, "tint": 1.1 },
    "sill": { "d": 0.16, "tint": 1.12 },
-   "shop": { "chance": 0.55, "minWall": 9, "unit": [4, 7], "glassH": 3.0, "fascia": 0.8, "bulkhead": 0.35 }
+   "base": { "h": 0.9, "d": 0.06, "tint": 0.55 },
+   "shop": { "chance": 1, "minWall": 6.7, "unit": [4, 7], "glassH": 3.0, "fascia": 0.8, "bulkhead": 0.35 }
   },
   "brickApartment": {
    "palettes": [
@@ -93,7 +94,8 @@
    "transom": 0.7,
    "lintel": { "h": 0.14, "tint": 0.78 },
    "sill": { "d": 0.14, "tint": 1.18 },
-   "shop": { "chance": 0.45, "minWall": 10, "unit": [3.5, 6], "glassH": 2.5, "fascia": 0.7, "bulkhead": 0.5 }
+   "base": { "h": 0.9, "d": 0.06, "tint": 0.5 },
+   "shop": { "chance": 1, "minWall": 6.7, "unit": [3.5, 6], "glassH": 2.5, "fascia": 0.7, "bulkhead": 0.5 }
   },
   "curtainWall": {
    "palettes": [
