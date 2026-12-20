@@ -141,7 +141,7 @@ function realOne(s, gy, ground, snow, mixed = false) {
  const G = buildingMesh(spec, snow);
  const g = new THREE.Group();
  for (const k in G.g) {
-  const glow = /^wglass[123]$/.test(k);
+  const glow = /^wglassq?[123]$/.test(k);
   const lit = k === 'wlit' || k === 'wroom' || k === 'wshop';
   const m = propMesh(G, k, (lit && winOn) || glow);
   if (lit || glow) m.userData.winLit = true;

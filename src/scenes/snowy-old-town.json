@@ -1,10 +1,10 @@
 {
  "s": {
   "terrain": { "hills": 2, "shape": "basin", "shapeH": 60, "shapeR": 360 },
-  "sky": { "top": "#93a5ba", "bottom": "#e9eaea", "exponent": 1.1, "intensity": 1 },
+  "sky": { "top": "#93a5ba", "bottom": "#e9eaea", "exponent": 1.1, "intensity": 1.2 },
   "sun": { "elev": 14, "azim": 230, "intensity": 1.4, "color": "#ffe4c4" },
   "fog": { "density": 0.0016, "color": "#d6d8da", "glow": 0.3 },
-  "render": { "exposure": 1.25 },
+  "render": { "exposure": 2.2 },
   "art": { "preset": "Clean", "grain": 0.04, "vignette": 0.1 }
  },
  "cam": [14.6, 1.7, -12.5, 5, 6, -38],
