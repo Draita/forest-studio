@@ -7,8 +7,9 @@
    "shapeR": 420
   },
   "sky": {
-   "top": "#1f2f52",
-   "bottom": "#9a95a6",
+   "_": "night shadow tint: the sky fill (hemisphere / env) that lights the shadows is a neutral dark, slightly warm grey rather than saturated blue, so shadows away from the lamps and windows stay deep and neutral; the cool of the street comes from the lamp pools, the warm from the window spill (streetKit.json road.windowSpill). fog.color follows the same neutral.",
+   "top": "#2a2c36",
+   "bottom": "#968e90",
    "exponent": 1.1,
    "intensity": 1
   },
@@ -20,7 +21,7 @@
   },
   "fog": {
    "density": 0.0013,
-   "color": "#7a7f92",
+   "color": "#7f7c80",
    "glow": 0.7
   },
   "render": {

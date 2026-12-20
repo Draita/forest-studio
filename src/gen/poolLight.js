@@ -37,3 +37,65 @@ export const bakePool = (geo, light, dx = 0, dz = 0) => {
  if (light) for (let i = 0; i < P.count; i++) a.set(light(P.getX(i) + dx, P.getZ(i) + dz), i * 3);
  geo.setAttribute('pl', new THREE.BufferAttribute(a, 3));
 };
+
+/* window spill (streetKit.json road.windowSpill): spills = [x, y, z, nx, nz, rx, rz, halfWidth, strength] per lit window / shop pane / door from gen/buildingMods.js spill_ (street frame, y above the building base).
+   Returns (x, z) => [r, g, b]: warm light in a trapezoid in front of each facade patch, looked up through a coarse grid. Null for no spills. */
+const WS = KIT.road.windowSpill;
+const hash01 = (a, b) => {
+ const h = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+ return h - Math.floor(h);
+};
+export const makeSpillLight = spills => {
+ const S = spills.filter(q => q[1] <= WS.maxH).map(q => {
+  const D = WS.depth[0] + (WS.depth[1] - WS.depth[0]) * hash01(q[0], q[2]);
+  const reach = D + q[7] + D * WS.spread + WS.edge;
+  return { x: q[0], z: q[2], nx: q[3], nz: q[4], rx: q[5], rz: q[6], hw: q[7], D, reach, a: WS.gain * q[8] / (1 + WS.heightFall * q[1]) };
+ });
+ if (!S.length) return null;
+ const C = WS.cell;
+ const grid = new Map();
+ const key = (i, j) => i * 65536 + j;
+ for (const q of S) {
+  for (let i = Math.floor((q.x - q.reach) / C); i <= Math.floor((q.x + q.reach) / C); i++)
+   for (let j = Math.floor((q.z - q.reach) / C); j <= Math.floor((q.z + q.reach) / C); j++) {
+    const k = key(i, j);
+    if (!grid.has(k)) grid.set(k, []);
+    grid.get(k).push(q);
+   }
+ }
+ const sm = t => t * t * (3 - 2 * t);
+ return (x, z) => {
+  const L = grid.get(key(Math.floor(x / C), Math.floor(z / C)));
+  let f = 0;
+  if (L)
+   for (const q of L) {
+    const dx = x - q.x;
+    const dz = z - q.z;
+    const d = dx * q.nx + dz * q.nz;
+    if (d < 0 || d > q.D) continue;
+    const w = q.hw + d * WS.spread;
+    const t = Math.abs(dx * q.rx + dz * q.rz);
+    if (t > w + WS.edge) continue;
+    f += q.a * (1 - d / q.D) ** WS.exp * (t <= w ? 1 : 1 - sm((t - w) / WS.edge));
+   }
+  return [f * WS.col[0], f * WS.col[1], f * WS.col[2]];
+ };
+};
+/* several (x, z) => [r, g, b] lights added together (null entries skipped); null when none */
+export const addLights = (...L) => {
+ const A = L.filter(Boolean);
+ if (!A.length) return null;
+ if (A.length === 1) return A[0];
+ return (x, z) => {
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  for (const l of A) {
+   const v = l(x, z);
+   r += v[0];
+   g += v[1];
+   b += v[2];
+  }
+  return [r, g, b];
+ };
+};

@@ -4,6 +4,7 @@
  * in a wall frame f (local x along the wall, y world up, z out of the wall); `pal` is the building palette { frame, trim, glass, ... } in sRGB.
  */
 import { toW, frameOf } from './bgeo.js';
+import KIT from '../lib/streetKit.json' with { type: 'json' };
 import LOOK from './buildingLook.json' with { type: 'json' };
 import { dressWindow_, aerial_, acUnit_, balconyClutter_ } from './buildingDetail.js';
 import MM from '../graph/nodes/building/styles/modernModules.json' with { type: 'json' };
@@ -211,11 +212,19 @@ function gothicDoor_(B, m, f, pal) {
 }
 
 /* rc = recess: glass and frame sit rc behind the wall plane (the wall has a hole, see buildings.js); sill and lintel stay proud on the wall plane */
+/* window spill (streetKit.json road.windowSpill): a lit pane / shop pane / door at local x = xc, sill y, half width hw records a warm patch for the street light bake (poolLight.js makeSpillLight);
+   u = hash draw against the odds, s = strength (0 = dark = nothing). Dark windows never call it. Recorded in B.spills as [x, y, z, nx, nz, rx, rz, hw, s] (street frame, y above the base) */
+export function spill_(B, f, xc, y, hw, s, u, odds) {
+ if (!(s > 0) || u >= odds) return;
+ const o = toW(f, xc, y, 0);
+ (B.spills ??= []).push([o[0], y, o[2], f.n[0], f.n[2], f.r[0], f.r[2], hw, s]);
+}
 export function window_(B, m, f, pal, lit, rc = 0) {
  const { w, h, y } = m;
  const fr = 0.06;
  /* lit: 0 dark, 1 curtains drawn (dim 2400K), 2 warm (2800K), 3 bright (3200K); true = 3 */
  const lv = lit === true ? 3 : lit || 0;
+ spill_(B, f, 0, y, w / 2, [0, 0.35, 0.8, 1][lv], wh(pal.seed, m, 13), KIT.road.windowSpill.odds);
  const g = lv ? [[0, 0, 0], [0.55, 0.36, 0.2], [0.85, 0.62, 0.34], [0.95, 0.78, 0.52]][lv] : GLASS;
  const gk = lv ? 'wglass' + lv : 'wglass';
  const c = y + h / 2;
@@ -312,6 +321,7 @@ export function window_(B, m, f, pal, lit, rc = 0) {
 }
 
 export function door_(B, m, f, pal) {
+ if (pal.lit) spill_(B, f, 0, m.y, m.w / 2, KIT.road.windowSpill.doorGain, wh(pal.seed, m, 14), KIT.road.windowSpill.doorOdds);
  if (pal.gothic && m.var === 'arched') {
   gothicDoor_(B, m, f, pal);
   stepOf(B, m, f, pal);
@@ -617,6 +627,7 @@ export const zoneCells = (M, wall, k, n, salt = 0) => {
 /* one pane (x0..x1, y0..y1) in frame f at depth z: lit (a room behind it, key wroom, a pulled blind covers the top share) or dark glass with an occasional pale blind */
 function pane_(B, f, M, lit, x0, y0, x1, y1, z, wall, floor, cell, tilt = 0) {
  if (lit) {
+  if (lit.c[0] > lit.c[2]) spill_(B, f, (x0 + x1) / 2, y0, (x1 - x0) / 2, Math.min(1, lit.b) * (lit.blind > 0 ? 0.6 : 1), hh(M.sd + wall * 7, 915 + floor, cell), KIT.road.windowSpill.odds);
   roomQuad(B, f, x0, y0, x1, y1, z, encLit(lit.c, lit.b), lit.blind > 0 ? Math.min(6, Math.max(1, Math.round(lit.blind * 8))) : 0);
   return;
  }
@@ -779,6 +790,7 @@ function shop_(B, m, f, pal) {
    const pb = pa + pw;
    if (open) {
     const bb = br * (0.9 + 0.2 * hh(sd, 925, i * 9 + p));
+    spill_(B, f, (pa + pb) / 2, y0, (pb - pa) / 2, KIT.road.windowSpill.shopGain, 0, 1);
     roomQuad(B, rf, pa, y0, pb, y1, 0.02, encLit(c, bb), ty, 'wshop');
    } else {
     roomQuad(B, rf, pa, y0, pb, y1, 0.02, encLit(c, br * 0.9), ty + 4, 'wshop');

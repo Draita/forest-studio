@@ -11,7 +11,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildingMesh } from '../../gen/buildings.js';
 import { propMesh, POOL, poolEmissive } from '../../gen/propmats.js';
 import { snowNormal, snowSparkle } from '../../gen/snowSurface.js';
-import { poolOf, makePoolLight, bakePool } from '../../gen/poolLight.js';
+import { poolOf, makePoolLight, makeSpillLight, addLights, bakePool } from '../../gen/poolLight.js';
 import { townLamps, doorSpots } from '../../lib/townLamps.js';
 import { chainEdges } from './townRun.js';
 import PAVE from '../../lib/paving.json' with { type: 'json' };
@@ -153,6 +153,7 @@ function realOne(s, gy, ground, snow, mixed = false) {
  }
  g.userData.props = facadeProps(spec, snow, spec.base - gy);
  g.userData.spec = spec;
+ g.userData.spills = G.spills;
  return g;
 }
 
@@ -362,7 +363,8 @@ export function applyTown(group, town, opts = {}) {
  const fin = specs.map(s => st.b.get(s.id)?.g.userData.spec).filter(Boolean);
  const lamps = oldTown ? townLamps(town, fin, chainEdges) : [];
  const pools = lamps.map(o => poolOf(o, o.type === 'wall-lantern' ? KIT.oldLamps.wallOut : 0)).filter(Boolean);
- const light = pools.length ? makePoolLight(pools) : null;
+ const spills = oldTown ? specs.flatMap(s => st.b.get(s.id)?.g.userData.spills ?? []) : [];
+ const light = addLights(pools.length ? makePoolLight(pools) : null, makeSpillLight(spills));
  const doors = oldTown ? doorSpots(fin) : [];
  st.lamps = lamps;
  st.pools = pools;

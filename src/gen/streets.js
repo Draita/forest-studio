@@ -19,7 +19,7 @@ import { bank, lineFoot, SNOW } from './snow.js';
 import { buildingMesh } from './buildings.js';
 import { specFromLot } from '../graph/lib/buildingPipeline.js';
 import ERA from '../lib/streetEras.json' with { type: 'json' };
-import { poolOf, makePoolLight, bakePool } from './poolLight.js';
+import { poolOf, makePoolLight, makeSpillLight, addLights, bakePool } from './poolLight.js';
 import LAMP_KIT from '../lib/lampKits.json' with { type: 'json' };
 
 /* material keys whose vertices carry the pool light attribute 'pl' (propmats.js poolEmissive reads it) */
@@ -707,6 +707,7 @@ export function buildStreets(P, deps) {
   * Own rng stream per street, so the furniture rng sequence is untouched. */
  const walls = [];
  const buildings = [];
+ const spills = [];
  if (P.houses) {
   const TS = {
    plasterTown: { f: [2, 4], pitch: 48, gs: 0.25, hip: 0.1, over: 0.3 },
@@ -737,6 +738,7 @@ export function buildStreets(P, deps) {
    spec.lit = !!P.light;
    const G = buildingMesh(spec, snow);
    if (G?.g && Object.keys(G.g).length) buildings.push({ G, base: spec.base });
+   if (G?.spills?.length) spills.push(...G.spills);
    walls.push([q.ring[0][0], q.ring[0][1], q.ring[1][0], q.ring[1][1]]);
    if (snow > 0.05 && q.ring.length === 4) drifts.push(q.ring);
    /* a door track from the facade to the street's trodden band; some doors have a cleared stoop path (snow shovelled to the stones) */
@@ -956,10 +958,12 @@ export function buildStreets(P, deps) {
  }
  for (const b of A.__banks ?? []) (parts.rsnow ??= []).push(b);
  /* every geometry of a pool key gets 'pl' (merge needs equal attributes): the lamp pools' light at each vertex, 0 when the town has no pools */
- if (pools.length)
+ const spillLight = makeSpillLight(spills);
+ const allLight = addLights(pools.length ? poolLight : null, spillLight);
+ if (allLight)
   for (const k in parts)
    if (POOLK.has(k))
-    for (const x of parts[k]) bakePool(x, poolLight);
+    for (const x of parts[k]) bakePool(x, allLight);
  for (const k in parts) {
   const m = mergeGeometries(parts[k].map(x => (x.index ? x.toNonIndexed() : x)));
   if (m) g[k] = m;
@@ -967,6 +971,7 @@ export function buildStreets(P, deps) {
  }
  stats.props = pts.length;
  stats.pools = pools.length;
+ stats.spills = spills.length;
  stats.poolLamps = pts.filter(o => KIT.road.pool[o.type]).length;
  stats.lamps = lamps.length;
  const crowdG = {};
@@ -978,5 +983,5 @@ export function buildStreets(P, deps) {
    stats.tris += m ? m.attributes.position.count / 3 : 0;
   }
  }
- return { g, pools, crowd: crowdG, lamps, walks, specs, junctions: J, walls, buildings, stats };
+ return { g, pools, crowd: crowdG, lamps, walks, specs, junctions: J, walls, buildings, spills, stats };
 }

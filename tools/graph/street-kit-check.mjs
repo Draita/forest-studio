@@ -372,6 +372,34 @@ cur.streetNames = H(STREET_NAMES);
     ok(far > 0 && farBad === 0, `${name}: no pool light beyond r (${far} vertices)`);
    }
   }
+  /* window spill (road.windowSpill, gen/poolLight.js makeSpillLight): lit ground-floor windows and shopfronts light the pavement in front of them (a patch within reach), the light is warm (R > G > B), and a town without lit windows has no spill */
+  {
+   const { makeSpillLight } = await imp('src/gen/poolLight.js');
+   const WS = KIT.road.windowSpill;
+   ok(WS.col[0] > WS.col[1] && WS.col[1] > WS.col[2], `window spill colour is warm (R > G > B): ${WS.col}`);
+   const t = runTown({ seed: 4, era: 'modern', radius: 200, cells: 125, wall: false, gates: 4, lanes: 0.4, streetW: 6, coreR: 80 }, { H: height, wet: () => false, at: [0, 0] });
+   const mk = light => buildStreets({ era: t.era, coreX: 0, coreZ: 0, coreR: 80, seed: 4, snow: 0.6, list: t.list, houses: true, light }, { Ht: height, tCol: () => [0.9, 0.92, 0.95] });
+   const lit = mk(true);
+   const dark = mk(false);
+   ok(lit.spills.length > 0, `window spill: ${lit.spills.length} spill patches from lit windows / shops / doors`);
+   ok(dark.spills.length === 0, 'window spill: no spill from dark windows (lights off: 0 patches)');
+   const ground = lit.spills.filter(q => q[1] <= WS.maxH);
+   const L = makeSpillLight(lit.spills);
+   let reach = 0;
+   let warm = 0;
+   for (const q of ground) {
+    const d = WS.depth[0] * 0.5;
+    const v = L(q[0] + q[3] * d, q[2] + q[4] * d);
+    if (v[0] > 0) reach++;
+    if (v[0] > v[1] && v[1] > v[2] && v[2] >= 0) warm++;
+   }
+   ok(ground.length > 0 && reach === ground.length, `window spill: every lit ground / first-floor window has a patch within reach (${reach}/${ground.length})`);
+   ok(warm === reach, `window spill: every patch is warm, R > G > B (${warm}/${reach})`);
+   const q0 = ground[0];
+   const at = d => L(q0[0] + q0[3] * d, q0[2] + q0[4] * d)[0];
+   ok(at(WS.depth[1] + 3) === 0 && at(0.3) > at(WS.depth[0] * 0.9), 'window spill: fades with distance from the facade');
+   ok(makeSpillLight([]) === null, 'window spill: no windows, no light');
+  }
  }
 }
 if (PRINT) {
