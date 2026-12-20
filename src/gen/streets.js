@@ -360,7 +360,7 @@ export function buildStreets(P, deps) {
       const lump = wind * LP.lump * snow * (0.5 + 0.5 * n3(x * LP.lumpScale, z * LP.lumpScale, 81));
       const ctrS = Math.exp(-((o / LP.width) ** 2)) * sstep(0.5 - LP.odds, 0.5 - LP.odds + K.roadSnow.ridgeFeather, 0.5 + 0.5 * n3(p.s * 0.09, 83, sp.seed)) * (1 - wind) * traffic;
       d = film * (1 - bare) + d * 0.7 * wind + lump + ctrS * LP.centre * snow;
-      bare *= 1 - ctrS * 0.9;
+      bare *= 1 - ctrS * LP.bareCut;
       col = mixc(K.slush.map(c => c * 0.8), mixc(K.slush, K.salt, K.saltMix), cover);
       col = mixc(col, K.windrow.map(c => c * (0.85 + 0.3 * n3(x * 1.7, z * 1.7, 63))), wind * (0.55 + 0.35 * (n3(p.s * 0.1, 65, sp.seed) * 0.5 + 0.5)));
       /* wet: a world-space field, not a per-street constant: a damp film everywhere (rough), glossy only in broken wheel tracks, shallow puddles in low spots and gutters (noise with soft edges), blended out toward junction centres so the streets' wet does not stack into one sheet (numbers: streetKit.json road.wetField) */
@@ -374,7 +374,7 @@ export function buildStreets(P, deps) {
       const damp = WF.damp * (0.7 + 0.6 * nf(WF.dampScale, 97));
       wet = (1 - wind) * Math.max(damp, WF.track * trk, WF.puddle * pud * (WF.puddleJ + (1 - WF.puddleJ) * jf));
       wet = Math.max(wet, ctrS * LP.wet);
-      col = mixc(col, K.slush, ctrS * 0.6);
+      col = mixc(col, K.slush.map(c => c * LP.dark), ctrS * LP.mix);
       /* dirty brown streaks in the slush, grey elsewhere */
       col = mixc(col, LP.streak, LP.streakMix * Math.max(wind, ctrS) * sstep(0.1, 0.6, 0.5 + 0.5 * n3(p.s * 0.35, o * LP.streakScale * 3, 89)));
       /* winter-road pattern in world space, following the lane (s along, o across; numbers: streetKit.json road.track / slushPat / saltPat): dark wet wheel tracks, lighter grey slush between and beside them, brown-grey slush ridges at the lane edges, salt stains drying in patches away from the tracks, slush in the gutter, dirty snow piled at the corners of crossings */
@@ -596,27 +596,43 @@ export function buildStreets(P, deps) {
     const t = (s - a.s) / (b.s - a.s || 1);
     return { x: lerp(a.x, b.x, t), z: lerp(a.z, b.z, t), tx: lerp(a.tx, b.tx, t), tz: lerp(a.tz, b.tz, t) };
    };
+   /* one painted line piece from s0 to s1 at offset o, cut into runs where the carriageway is free (not under another street, not in a junction); step MK.step m so the line stays straight and continuous */
    const piece = (o, w, s0, s1) => {
-    const rows = [];
-    const n = Math.max(1, Math.ceil((s1 - s0) / 1.5));
+    const MK = KIT.road.marks;
+    const n = Math.max(1, Math.ceil((s1 - s0) / MK.step));
+    let rows = [];
+    const flush = () => {
+     if (rows.length > 1) W.grid(rows);
+     rows = [];
+    };
     for (let k = 0; k <= n; k++) {
      const p = at(lerp(s0, s1, k / n));
+     if (insideOther(specs, si, p.x - p.tz * o, p.z + p.tx * o, 0.0) || flat(p.x - p.tz * o, p.z + p.tx * o) > 0.05) {
+      flush();
+      continue;
+     }
      rows.push([-w / 2, w / 2].map(d => {
       const x = p.x - p.tz * (o + d);
       const z = p.z + p.tx * (o + d);
-      const MK = KIT.road.marks;
       const f = MK.fade * (1 - MK.var * (0.5 + 0.5 * n3(x * MK.scale, z * MK.scale, 131)));
       const sn = sstep(MK.snowLo, MK.snowHi, 0.5 + 0.5 * n3(x * MK.snowScale, z * MK.snowScale, 133));
-      return W.v(x, gy(x, z, dyAt(sp, o + d) + 0.012), z, 0.5, 0.5, mixc(mixc([f, f, f * 0.97], MK.dirt, MK.dirtMix * (1 - f)), [0.8, 0.83, 0.88], MK.snowMix * sn));
+      return W.v(x, gy(x, z, dyAt(sp, o + d) + MK.lift), z, 0.5, 0.5, mixc(mixc([f, f, f * 0.97], MK.dirt, MK.dirtMix * (1 - f)), [0.8, 0.83, 0.88], MK.snowMix * sn));
      }));
     }
-    const m = at((s0 + s1) / 2);
-    if (!insideOther(specs, si, m.x, m.z, 0.0) && flat(m.x, m.z) < 0.05) W.grid(rows);
+    flush();
    };
-   for (let s = 2; s < L - 4; s += 9) if (n3(s * 0.2, 1, sp.seed) < 0.6) piece(0, 0.12, s, s + 3 - 1.2 * Math.max(0, n3(s * 0.3, 2, sp.seed)));
+   /* centre line: dashes MK.dash m long every MK.dash + MK.gap m, starting at a fixed phase, no random gaps (wear is colour, not holes) */
+   const MKc = KIT.road.marks;
+   for (let s = MKc.phase; s < L; s += MKc.dash + MKc.gap) piece(0, MKc.width, s, Math.min(L, s + MKc.dash));
+   /* main streets: a continuous edge line each side, worn through only where a slow noise drops below MK.edgeGap */
    if (sp.cls === 'main') {
     for (const side of [1, -1]) {
-     for (let s = 0; s < L - 2; s += 5) if (n3(s * 0.25, side, sp.seed + 3) < 0.5) piece(side * (hw - 0.55), 0.12, s, Math.min(L, s + 4.4));
+     let s = 0;
+     while (s < L) {
+      const e = Math.min(L, s + MKc.edgeRun);
+      if (n3(s * 0.05, side, sp.seed + 3) > MKc.edgeGap) piece(side * (hw - MKc.edgeOff), MKc.width, s, e);
+      s = e;
+     }
     }
    }
   }
