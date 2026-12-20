@@ -76,9 +76,9 @@ export function pillow(w, d, h, { n3, s = 3, bare = .2, ov = .12, o = 0, nz = .2
 }
 // ground bank against an object lying or standing in snow: foot = closed loop [x, z, nx, nz] just inside its footprint at y0; rises to h there (hiding the contact line), runs out
 // over w and tucks under the ground snow; heavier and longer on the windward side (wind = direction the snow comes from, local), lee = share left on the lee side
-export function bank(foot, { n3, h, w, wind = 0, lee = .3, y0 = 0, o = 0 }) {
- const U = [0, .12, .3, .55, .8, 1], K = DRIFT, bf = K.bankFeather;
- return sheet(U.map(u => foot.map(([x, z, nx, nz]) => { const wv = lee + (1 - lee) * Math.max(0, Math.cos(Math.atan2(nz, nx) - wind)) ** 1.5, W = w * (.45 + .55 * wv) * (1 + .25 * n3(x * 2 + o, 0, z * 2)), Hh = h * (.35 + .65 * wv) * (1 + .3 * n3(x * 3 + o, 1, z * 3)) * (1 + K.bankLump * n3(x / K.lumpScale * 1.6 + o, 6, z / K.lumpScale * 1.6)), p = 1 - u, prof = (1 - bf) * p ** 1.8 + bf * (1 - u * u * (3 - 2 * u));
+export function bank(foot, { n3, h, w, wind = 0, lee = .3, y0 = 0, o = 0, U = [0, .12, .3, .55, .8, 1], fq = 1 }) {
+ const K = DRIFT, bf = K.bankFeather;
+ return sheet(U.map(u => foot.map(([x, z, nx, nz]) => { const wv = lee + (1 - lee) * Math.max(0, Math.cos(Math.atan2(nz, nx) - wind)) ** 1.5, W = w * (.45 + .55 * wv) * (1 + .25 * n3(x * 2 * fq + o, 0, z * 2 * fq)), Hh = h * (.35 + .65 * wv) * (1 + .3 * n3(x * 3 * fq + o, 1, z * 3 * fq)) * (1 + K.bankLump * n3(x / K.lumpScale * 1.6 * fq + o, 6, z / K.lumpScale * 1.6 * fq)), p = 1 - u, prof = (1 - bf) * p ** 1.8 + bf * (1 - u * u * (3 - 2 * u));
   return new V3(x + nx * u * W, y0 - .035 + (Hh + .035) * prof, z + nz * u * W); })), true);
 }
 // snow pillow riding a bough or shoot: a closed ring swept along rows [x, y, z, d (unit tangent), W half-width, Hh height, lf fill down to the wood]. angs: ring angles, ascending
