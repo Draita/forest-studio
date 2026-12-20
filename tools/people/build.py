@@ -238,7 +238,7 @@ def front_y(x, z):
     m = (np.abs(chest[:, 2] - z) < .03) & (np.abs(chest[:, 0] - x) < .03)
     return chest[m][:, 1].min() if m.any() else ncy - .15
 W0, T0 = .052 * K, .012
-for side, (xo, ln) in enumerate([(-.05 * K, .30 * K)]):
+for side, (xo, ln) in enumerate([(-.05 * K, .30 * K), (.035 * K, .21 * K)]):  # two tails of different length, the shorter one over the longer
     rows = 8; vs = []
     for k in range(rows):
         z = nz - .03 - ln * k / (rows - 1); x = xo + .01 * k / rows
@@ -248,6 +248,13 @@ for side, (xo, ln) in enumerate([(-.05 * K, .30 * K)]):
         for q in range(4):
             b.faces.new([vs[k][q], vs[k][(q + 1) % 4], vs[k + 1][(q + 1) % 4], vs[k + 1][q]])
     b.faces.new(vs[-1][::-1])
+    for f in range(5):  # fringe: short thin tassels along the bottom edge of the tail
+        fx = x + (-W0 + W0 * (2 * f + 1) / 5); fl = (.045 + .012 * ((f * 7 + side) % 3)) * K
+        fv = []
+        for zz in (z, z - fl):
+            fv.append([b.verts.new((fx + dx, y + dy + (-.004 if zz < z else 0), zz)) for dx, dy in ((-.006 * K, 0), (.006 * K, 0), (.006 * K, -.006), (-.006 * K, -.006))])
+        for q in range(4): b.faces.new([fv[0][q], fv[0][(q + 1) % 4], fv[1][(q + 1) % 4], fv[1][q]])
+        b.faces.new(fv[1][::-1])
 scm = bpy.data.meshes.new('scarf'); b.to_mesh(scm); b.free()
 scarf = bpy.data.objects.new('scarf', scm); bpy.context.collection.objects.link(scarf)
 copy_groups(body, scarf)

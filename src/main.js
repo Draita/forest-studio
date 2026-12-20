@@ -31,7 +31,7 @@ import {
  renderOutput,
  uniform as tUni
 } from 'three/tsl';
-import { float as tFloat, attribute as tAttr } from 'three/tsl';
+import { float as tFloat, attribute as tAttr, texture as tTex, uv as tUv, positionLocal as tPos, sin as tSin, atan as tAtan, smoothstep as tSm, abs as tAbs } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { lqPipe, LQE, LQT, LQA, LQB, LQD, LQTA } from './live/pipe.js';
 import { QK, quickSetup, finalOk } from './live/quick.js';
@@ -927,6 +927,21 @@ const crowdMat = m => {
    sk = tAttr('skin', 'float');
   n.roughnessNode = mix(tFloat(m.roughness), tFloat(S.roughness), sk);
   n.emissiveNode = vec3(...S.wrap).mul(sk);
+  const F = TLIFE.people.folds;
+  if (F) {
+   // cloth shading on the bind pose: vertical pleats round the body (stronger below the belt), a dark belt line and an AO strip under each arm; skin is left alone
+   const p = tPos,
+    y = p.y,
+    ang = tAtan(p.x, p.z),
+    pl = tSin(ang.mul(F.count).add(tSin(y.mul(9)).mul(1.2)).add(tSin(ang.mul(5)).mul(0.8))).mul(0.5).add(0.5),
+    band = tSm(F.from, F.from + 0.08, y).mul(tFloat(1).sub(tSm(F.to - 0.08, F.to, y))),
+    skirt = tFloat(1).sub(tSm(F.belt - 0.02, F.belt + 0.02, y)),
+    pleat = tFloat(1).sub(pl.mul(mix(tFloat(F.upper), tFloat(F.skirt), skirt)).mul(band)),
+    belt = tFloat(1).sub(tFloat(F.beltDark).mul(tFloat(1).sub(tSm(0, F.beltW, tAbs(y.sub(F.belt)))))),
+    arm = tFloat(1).sub(tFloat(F.armDark).mul(tFloat(1).sub(tSm(0, F.armW, tAbs(y.sub(F.arm))))).mul(tSm(F.armX, F.armX + 0.05, tAbs(p.x)))),
+    k = mix(tFloat(1), pleat.mul(belt).mul(arm), tFloat(1).sub(sk));
+   n.aoNode = k; // ambient occlusion input: colorNode on this skinned atlas material turned the coat black, so the pleats go through AO and the belt/arm strips ride along
+  }
   CMAT.set(m, n);
  }
  return CMAT.get(m);
