@@ -952,8 +952,9 @@ export function buildingMesh(spec, snow = 0) {
     const melt = 1 - sstep(0, WB.doorGap, edgeD);
     const nz = Math.max(0, Math.min(1, WB.noise * (WB.mix[0] * vn(sd + 53 + i, u * 0.45, 0.7) + WB.mix[1] * vn(sd + 91 + i, u * WB.fine, 2.1) + (1 - WB.mix[0] - WB.mix[1]) * r) + (1 - WB.noise) * r));
     const cn = 1 + WB.corner[1] * ((openA ? 1 - sstep(0, WB.corner[0], u) : 0) + (openB ? 1 - sstep(0, WB.corner[0], e.len - u) : 0));
-    const hh0 = inGap || dGap ? 0 : (WB.h[0] + (WB.h[1] - WB.h[0]) * nz) * sn * (0.35 + 0.65 * wv) * (WB.doorMelt + (1 - WB.doorMelt) * sstep(0, WB.doorGap, edgeD)) * (stW ? 1 : WB.open[0]) * cn;
-    return { u, h: hh0, wd: (WB.w[0] + (WB.w[1] - WB.w[0]) * vn(sd + 59 + i, u * 0.6, 1.3)) * (0.5 + 0.5 * wv) * (stW ? 1 : WB.open[1]), melt, gap: inGap };
+    const tp = sstep(0, WB.endTaper, u) * sstep(0, WB.endTaper, e.len - u); /* length-wise taper to nothing at the run ends (no end face) */
+    const hh0 = inGap || dGap ? 0 : tp * (WB.h[0] + (WB.h[1] - WB.h[0]) * nz) * sn * (0.35 + 0.65 * wv) * (WB.doorMelt + (1 - WB.doorMelt) * sstep(0, WB.doorGap, edgeD)) * (stW ? 1 : WB.open[0]) * cn;
+    return { u, h: hh0, wd: (0.3 + 0.7 * tp) * (WB.w[0] + (WB.w[1] - WB.w[0]) * vn(sd + 59 + i, u * WB.wFreq, 1.3)) * (0.5 + 0.5 * wv) * (stW ? 1 : WB.open[1]), melt, gap: inGap };
    });
    const P = (u, o, yy) => [e.a[0] + e.dx * u + e.nx * o, yy, e.a[1] + e.dz * u + e.nz * o];
    for (let j = 0; j + 1 < st.length; j++) {
@@ -976,7 +977,7 @@ export function buildingMesh(spec, snow = 0) {
      const n = [-dhdo * e.nx - dhdu * e.dx, 1, -dhdo * e.nz - dhdu * e.dz];
      const nl = Math.hypot(n[0], n[1], n[2]);
      const uu = p0.u + (p1.u - p0.u) * tt;
-     const m = (p0.melt + (p1.melt - p0.melt) * tt) * WB.meltGrey + WB.toeGrey * s * s;
+     const m = (p0.melt + (p1.melt - p0.melt) * tt) * WB.meltGrey + WB.toeGrey * sstep(0.55, 1, s);
      const f = 1 + WB.tint * (vn(sd + 71 + i, uu * 0.35, s * 0.8) * 2 - 1);
      /* grime at the wall side of the wedge: brown splash, patchy along the wall, fading out by `dirt.reach` of the wedge width */
      const gr = WB.dirt.k * roadK(i) * (1 - sstep(0, WB.dirt.reach, s)) * (0.4 + 0.9 * vn(sd + 83 + i, uu * 2.3, 4.1));
@@ -1003,28 +1004,6 @@ export function buildingMesh(spec, snow = 0) {
      const c = a + 3;
      const d = a + 2;
      buf.I.push(a, b, c, a, c, d); /* counter-clockwise seen from above: the wedge is a front face from outside */
-    }
-    /* closed solid: a vertical end curtain (profile down to the skirt line) where the run ends abruptly, so no side view looks under the sheet */
-    if (!modern) {
-     for (const [pe, sg, on] of [[p0, -1, j === 0], [p1, 1, j === st.length - 2]]) {
-      if (!on || pe.h < 0.004 || pe.gap) continue;
-      const cb = buf.P.length / 3;
-      for (let q = 0; q <= nr + 1; q++) {
-       const v = vtx(pe, Math.min(1, q / nr), sg < 0 ? 0 : 1, q > nr);
-       for (const dn of [0, 1]) {
-        buf.P.push(v.p[0], v.p[1] - (dn ? WB.skirt : 0), v.p[2]);
-        buf.N.push(sg * e.dx, 0, sg * e.dz);
-        buf.C.push(...v.c.map(x => Math.min(0.9, Math.max(0, x))));
-        buf.U.push(v.uv[0], v.uv[1]);
-       }
-      }
-      for (let q = 0; q <= nr; q++) {
-       const a0 = cb + q * 2;
-       const q0 = [a0, a0 + 2, a0 + 3, a0 + 1];
-       if (sg < 0) buf.I.push(q0[0], q0[1], q0[2], q0[0], q0[2], q0[3]);
-       else buf.I.push(q0[0], q0[2], q0[1], q0[0], q0[3], q0[2]);
-      }
-     }
     }
     drifts.push({ wall: i, u0: p0.u, u1: p1.u, h0: p0.h, h1: p1.h, vs: base, ve: base + (nr + 2) * 2 });
    }
