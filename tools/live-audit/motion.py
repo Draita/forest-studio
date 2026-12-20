@@ -6,7 +6,8 @@ Per <scene>_<seq>/ folder (motion.js writes frames + meta.json), per frame pair 
   pop     change of mean luma; blank: a frame with almost no contrast.
   sharp   Laplacian variance ratio t+1 / t: the moving pipeline's softness and the jump back when it stops.
 Writes per sequence <seq>_pairs.csv and <seq>_worst.png (frame t | frame t+1 | |diff| x4 for the worst pair) and report.txt,
-worst first. Each line ends with FAIL flags; the exit code is the number of failing sequences (0 = clean)."""
+worst first, and metrics.json (per sequence: its FAIL flag names and the numbers they test, for motion_check.py's baseline).
+Each line ends with FAIL flags; the exit code is the number of failing sequences (0 = clean)."""
 import argparse, glob, json, os, sys
 import numpy as np
 import cv2
@@ -49,6 +50,7 @@ def flow_err(a, b):
 
 rows = []
 fails = 0
+MJ = {}  # metrics.json
 HOLD = {}  # scene -> mean mad of its settled still view: the floor a stop settles back to
 for hp in glob.glob(os.path.join(o.dir, '*_hold')):
     hl = [luma(p) for p in sorted(glob.glob(os.path.join(hp, 'f*.png')))]
@@ -87,6 +89,7 @@ for seq in sorted(d for d in glob.glob(os.path.join(o.dir, '*_*')) if os.path.is
     if blank:
         flags.append(f'BLANK f{blank[0]:03d}')
     info = ''
+    mj = {}
     if kind in ('hold', 'micro'):
         if S.max() > LIM['shift']:
             flags.append(f'SHIFT {S.max():.2f}px')
@@ -95,6 +98,7 @@ for seq in sorted(d for d in glob.glob(os.path.join(o.dir, '*_*')) if os.path.is
         if POP.max() > LIM['pop']:
             flags.append(f'POP {POP.max():.1f}')
         info = f'shift max {S.max():.2f}px  mad mean {MAD.mean():.2f} max {MAD.max():.2f}  pop {POP.max():.2f}'
+        mj = dict(shift=S.max(), mad=MAD.mean(), pop=POP.max())
     elif kind == 'slow':
         dx = np.array([p['dx'] for p in P])
         dy = np.array([p['dy'] for p in P])
@@ -106,6 +110,7 @@ for seq in sorted(d for d in glob.glob(os.path.join(o.dir, '*_*')) if os.path.is
         if POP.max() > LIM['pop']:
             flags.append(f'POP {POP.max():.1f}')
         info = f'dx mean {dx.mean():.2f} std {dx.std():.2f}  step jitter {jit:.2f}px  mad {MAD.mean():.2f}  sharp min {SH.min():.2f}'
+        mj = dict(wobble=jit, mad=MAD.mean(), pop=POP.max())
     elif kind == 'stop':
         s = 15  # pose stops changing after step 15: pairs from t=15 on are a still camera
         post = P[s:]
@@ -124,6 +129,7 @@ for seq in sorted(d for d in glob.glob(os.path.join(o.dir, '*_*')) if os.path.is
             flags.append(f'SHARPEN-POP x{sj.max():.2f} @f{s + int(sj.argmax()) + 1:03d}')
         if settle > LIM['settle']:
             flags.append(f'SLOW-SETTLE {settle}f')
+        mj = dict(shift=ps.max(), pop=pp.max(), sharp=sj.max(), settle=settle)
         info = f'hand-over f{s + (handover or 0) + 1:03d}  post shift max {ps.max():.2f}px  pop {pp.max():.2f}  sharp jump {sj.max():.2f}  settle {settle}f  mad after {pm[-10:].mean():.2f}'
     elif kind == 'orbit':
         we = np.array([flow_err(L[t], L[t + 1]) for t in range(0, len(L) - 1, 3)])
@@ -132,6 +138,7 @@ for seq in sorted(d for d in glob.glob(os.path.join(o.dir, '*_*')) if os.path.is
         if POP.max() > LIM['pop'] * 2:
             flags.append(f'POP {POP.max():.1f}')
         info = f'warp p99 {we.mean():.1f} max {we.max():.1f}  pop {POP.max():.2f}  sharp min {SH.min():.2f}'
+        mj = dict(warp=we.mean(), pop=POP.max())
     mvn = sum(1 for x in meta if x['moving'])
     ms = np.median([x['ms'] for x in meta[1:]]) if len(meta) > 1 else 0
     # the worst pair: t | t+1 | |diff| x4
@@ -142,10 +149,12 @@ for seq in sorted(d for d in glob.glob(os.path.join(o.dir, '*_*')) if os.path.is
     cv2.putText(strip, f'{name} f{t:03d}->f{t + 1:03d} shift {S[t]:.2f}px mad {MAD[t]:.2f}', (6, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 255), 1)
     cv2.imwrite(seq + '_worst.png', strip)
     fails += bool(flags)
+    MJ[name] = dict(kind=kind, flags=sorted({f.split()[0] for f in flags}), frames=len(L), **{k: round(float(v), 3) for k, v in mj.items()})
     sev = len(flags) * 100 + MAD.mean() + S.max() * 10
     rows.append((sev, f"{name:26s} {'FAIL ' + ', '.join(flags) if flags else 'ok':40s} | {info} | moving {mvn}/{len(meta)} frames, {ms:.0f} ms/frame"))
 rows.sort(key=lambda r: -r[0])
 rep = '\n'.join(r[1] for r in rows) + f'\n{fails} failing sequence(s)\n'
 open(os.path.join(o.dir, 'report.txt'), 'w').write(rep)
+json.dump(MJ, open(os.path.join(o.dir, 'metrics.json'), 'w'), indent=1, sort_keys=True)
 print(rep)
 sys.exit(min(fails, 100))

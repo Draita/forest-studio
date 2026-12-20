@@ -207,6 +207,9 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
    const lum = x => dot(x, vec3(0.2126, 0.7152, 0.0722));
    const vis = probes ? lum(probes.node).div(lum(eSky).max(1e-3)).clamp(0, 1) : float(1);
    skyRefl = mix(skyAt(Rw), FC, haze).mul(vis);
+   /* off screen: the sky alone left out every tree, bank or wall just outside the frame (the SSR only sees the frame). The screen probes' radiance towards the
+      reflected ray (their off-screen rays are BVH traced, gi.js dg_ofs) carries them, softly; ssrPr (quality.json lqt) blends it in, 0 = the sky as before */
+   if (probes) skyRefl = mix(skyRefl, probes.radiance(Rw), LQT.ssrPr.mul(gk));
   }
   const sao = q.ssgi ? SpecularAO_Lagarde(nov, aoV, rough) : float(1);
   const wf = fr.mul(wa.div(0.8)).mul(LQT.ssrK).mul(sao).clamp(0, 1);
