@@ -122,7 +122,7 @@ export function macroGrid(world = {}) {
   /* G14 / G11: crest cells (convex: the top 3 % of 4-neighbour curvature after incision) and peak cells hold a steeper talus (crest +0.25, peaks 45 deg) instead of being
      skipped: a full skip left 9 % of cells with > 40 m neighbour drops (cliff curtains, macro-check) */
   const FLU = 230, crest = new Uint8Array(M), CRT = .1, PKT = 1; { const cv = new Float32Array(M); for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const c = j * n + i; cv[c] = 4 * h[c] - h[c - 1] - h[c + 1] - h[c - n] - h[c + n]; } const q = Float32Array.from(cv).sort()[M * .97 | 0]; for (let c = 0; c < M; c++) crest[c] = cv[c] > Math.max(q, 1) ? 1 : 0; }
-  const tal = new Float32Array(M); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const c = j * n + i; tal[c] = .78 + .25 * sstep(450, 1000, h[c]) + .55 * sstep(.74, .86, vn(i / 9, j / 9, s + 9)) * sstep(.3, .6, vn(i / 40, j / 40, s + 10)); }
+  const tal = new Float32Array(M); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const c = j * n + i; tal[c] = (.62 + .5 * vn(i / 11, j / 11, s + 12)) * (.78 + .25 * sstep(450, 1000, h[c])) / .87 + .55 * sstep(.74, .86, vn(i / 9, j / 9, s + 9)) * sstep(.3, .6, vn(i / 40, j / 40, s + 10)); }
   for (let c = 0; c < M; c++) tal[c] = Math.max(tal[c] + (crest[c] ? CRT : 0), pkm[c] ? PKT : 0);
   const relax = (passes) => {
   for (let pass = 0; pass < passes; pass++) {
