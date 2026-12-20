@@ -66,7 +66,7 @@ export function placeModernModules(spec, style, rng, o = {}) {
   const w = walls.find(q => q.street) || walls.sort((a, b) => b.len - a.len)[0];
   if (w) {
    const c = MODERN_MODULES['canopy/flat'];
-   out.push({ type: 'canopy', var: 'flat', wall: w.i, u: w.len * (0.35 + 0.3 * rng()), y: (spec.plinth || 0) + c.clear, w: c.w, h: c.h, d: c.d });
+   out.push({ type: 'canopy', var: 'flat', wall: w.i, u: w.len * (0.35 + 0.3 * rng()), y: (spec.plinth || 0) + (f.canopy?.clear ?? c.clear), w: f.canopy?.w ?? c.w, h: c.h, d: f.canopy?.d ?? c.d });
   }
  }
 

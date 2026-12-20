@@ -11,11 +11,12 @@ import { BGeo, frameOf, toW } from './bgeo.js';
 import { styleOf } from '../graph/nodes/building/styles/index.js';
 import { mul, sstep } from '../lib/util.js';
 import LOOK from './buildingLook.json' with { type: 'json' };
-import { hh, wh, vn, window_, mwin_, door_, shutter_, post_, brace_, sign_, dormer_, chimney_, modern_, rooftop_, archPts, archRise } from './buildingMods.js';
+import { hh, wh, vn, window_, mwin_, door_, shutter_, post_, brace_, sign_, dormer_, chimney_, modern_, rooftop_, archPts, archRise, snowCap } from './buildingMods.js';
 import { flatSnow } from './flatSnow.js';
 import ML from '../graph/nodes/building/styles/modernLook.json' with { type: 'json' };
 import MM from '../graph/nodes/building/styles/modernModules.json' with { type: 'json' };
 
+const WB = LOOK.wallBase; /* wall foot in snow: buildingLook.json wallBase */
 const { plaster: PLASTER, tiles: TILES, frames: FRAMES, shutters: SHUTTERS, doors: DOORS } = LOOK /* palettes: buildingLook.json */;
 export const SNOW = [0.82, 0.845, 0.87];
 const MODERN = new Set(['ribbon']);
@@ -60,6 +61,20 @@ function crownOf(spec, R, y0, pal, sd, B, edge, frameOf) {
   const f = frameOf([x, 0, z], 1, 0, 0, 1);
   B.box('metal', f, 0, y0 + par + 0.3, 0, 0.06, 0.6, 0.06, [0.12, 0.12, 0.13]);
   B.box('wlit', f, 0, y0 + par + C.beacon.lift, 0, C.beacon.size, C.beacon.size, C.beacon.size, col);
+ }
+ /* mechanical screen: a louvred wall ring set in from the parapet (one box + slat bands per edge, height / inset / slats from crown.screen); its top is the crown line */
+ const SC = C.screen;
+ const scH = SC.h[0] + (SC.h[1] - SC.h[0]) * hh(sd, 963);
+ const sc = pal.wall.map(x => x * SC.tone);
+ const slat = pal.wall.map(x => x * SC.slatTone);
+ for (const e of E) {
+  if (e.len < SC.minLen) continue;
+  const f = frameOf([e.a[0] - e.nx * SC.inset, 0, e.a[1] - e.nz * SC.inset], e.dx, e.dz, e.nx, e.nz);
+  const len = e.len - 2 * SC.inset;
+  B.box('concrete', f, e.len / 2, y0 + par + scH / 2, 0, len, scH, SC.t, sc, 'bd');
+  for (let yy = y0 + par + SC.slat; yy < y0 + par + scH - SC.slat * 0.5; yy += SC.slat * 2) {
+   B.quad('metal', toW(f, SC.pad, yy, SC.t / 2 + 0.03), toW(f, len - SC.pad, yy, SC.t / 2 + 0.03), toW(f, len - SC.pad, yy + SC.slat, SC.t / 2 + 0.03), toW(f, SC.pad, yy + SC.slat, SC.t / 2 + 0.03), f.n, slat);
+  }
  }
  const P = C.penthouse;
  if (hh(sd, 960) >= P.chance) return null;
@@ -197,6 +212,12 @@ export function buildingMesh(spec, snow = 0) {
  const wins = [];
  for (const m of spec.modules || []) if (m.type === 'window' && m.wall >= 0) (wins[m.wall] ||= []).push(m);
  const topY = ys[ys.length - 1];
+ /* ground height along wall i: walls[i].gy (set by building.mass) but never above the plinth */
+ const groundOf = i => {
+  const w = (spec.walls || [])[i];
+  return w && w.gy >= 0 ? Math.min(w.gy, spec.plinth) : spec.plinth;
+ };
+ const dampH = (i, u) => WB.damp.h[0] + (WB.damp.h[1] - WB.damp.h[0]) * vn(sd + 47 + i, u * 1.1, 0.3);
  const wallCol = (p, e, i) => {
   const u = (p[0] - e.a[0]) * e.dx + (p[2] - e.a[1]) * e.dz;
   const y = p[1];
@@ -207,6 +228,8 @@ export function buildingMesh(spec, snow = 0) {
   /* damp rising from the plinth with a ragged top edge, paint fade patches, fine mottling (vertex colours, so ~1 m at best) */
   const dr = spec.plinth + 0.25 + 0.9 * vn(sd + 41 + i, u * 1.3, 0.5);
   v *= 1 - 0.2 * (1 - sstep(dr - 0.35, dr, y)) * sstep(spec.plinth - 0.05, spec.plinth + 0.1, y);
+  /* splash band on the lowest 30-50 cm of the wall above the ground (snow melt and spray), ragged top, only with snow lying; not on modern walls */
+  if (sn > WB.minSn && !pal.mod) v *= 1 - WB.damp.k * sn * (1 - sstep(dampH(i, u) - WB.damp.feather, dampH(i, u) + WB.damp.feather, y - groundOf(i)));
   v *= 1 + 0.12 * (vn(sd + 43 + i, u * 1.7, y * 1.7) - 0.5) + 0.08 * (hh(sd + 44, Math.round(u * 1.5), Math.round(y * 1.5) + i * 97) - 0.5);
   v *= 1 - 0.1 * sstep(topY - 1.2, topY, y);
   for (const m of wins[i] || []) {
@@ -269,7 +292,11 @@ export function buildingMesh(spec, snow = 0) {
   /* modern: coarse cells (one per floor, ~2.6 m wide; a curtain wall is hidden behind its glass, one cell) - the facade detail is in the window modules, not in vertex colours */
   const cw = modern ? (S.facade?.kind === 'curtain' ? 1e3 : 2.6) : pal.gothic ? 0.6 : 1.2;
   const nu = Math.max(1, Math.min(pal.gothic ? 44 : 24, Math.ceil(e.len / cw)));
-  const nv = modern ? 1 : Math.max(1, Math.min(pal.gothic ? 34 : 99, Math.ceil((y1 - y0) / (pal.gothic ? 0.3 : 1.1))));
+  const nv0 = modern ? 1 : Math.max(1, Math.min(pal.gothic ? 34 : 99, Math.ceil((y1 - y0) / (pal.gothic ? 0.3 : 1.1))));
+  /* old walls with snow: the lowest cell row is cut at the damp band, so the vertex colours can carry a crisp splash line (church cells are 0.3 m already) */
+  const sp = !modern && !pal.gothic && k === 0 && sn > WB.minSn && y1 - y0 > 1.5 * WB.damp.h[1] ? WB.damp.h[1] : 0;
+  const nv = nv0 + (sp ? 1 : 0);
+  const rowY = b => (sp ? (b === 0 ? y0 : y0 + sp + (y1 - y0 - sp) * ((b - 1) / nv0)) : y0 + (y1 - y0) * (b / nv));
   const W = (u, y, z = 0) => [e.a[0] + e.dx * u + e.nx * z, y, e.a[1] + e.dz * u + e.nz * z];
   const nn = [e.nx, 0, e.nz];
   for (let a = 0; a < nu; a++) {
@@ -284,7 +311,7 @@ export function buildingMesh(spec, snow = 0) {
      const sh = cf * (vi < 2 ? 0.88 : 1.02);
      return [c[0] * sh * (1 + 0.05 * (h2 - 0.5)), c[1] * sh, c[2] * sh * (1 - 0.05 * (h2 - 0.5))];
     };
-    const cell = [e.len * (a / nu), e.len * ((a + 1) / nu), y0 + (y1 - y0) * (b / nv), y0 + (y1 - y0) * ((b + 1) / nv)];
+    const cell = [e.len * (a / nu), e.len * ((a + 1) / nu), rowY(b), b + 1 === nv ? y1 : rowY(b + 1)];
     for (const q of hs.length ? clip(cell, hs) : [cell]) {
      if (q[1] - q[0] < 0.004 || q[3] - q[2] < 0.004) continue;
      B.quad(pal.wk, W(q[0], q[2]), W(q[1], q[2]), W(q[1], q[3]), W(q[0], q[3]), nn, col);
@@ -330,7 +357,9 @@ export function buildingMesh(spec, snow = 0) {
    /* modern punched facades: a floor slab edge line at every floor */
    if (modern && k > 0 && pal.mod.look.slab && !(spec.walls || [])[i]?.party && e.len > 1.4) {
     const sl = pal.mod.look.slab;
-    B.box('concrete', frameOf([e.a[0], 0, e.a[1]], e.dx, e.dz, e.nx, e.nz), e.len / 2, y0, sl.d / 2, e.len, sl.h, sl.d, pal.wall.map(x => x * sl.tint), 'bd');
+    const sf = frameOf([e.a[0], 0, e.a[1]], e.dx, e.dz, e.nx, e.nz);
+    B.box('concrete', sf, e.len / 2, y0, sl.d / 2, e.len, sl.h, sl.d, pal.wall.map(x => x * sl.tint), 'bd');
+    snowCap(B, sf, pal, 'ledge', e.len / 2, y0 + sl.h / 2, 0, sl.d, e.len);
    }
    if (k > 0 && r !== ring(k - 1)) {
     const p = edge(ring(k - 1), i);
@@ -365,6 +394,7 @@ export function buildingMesh(spec, snow = 0) {
    }
    B.box(pal.wk, f, e.len / 2, b.y, 0.045, e.len, b.h, 0.09, tint(pal.trim, 0.98), 'bd');
    B.box(pal.wk, f, e.len / 2, b.y + b.h / 2 + 0.02, 0.07, e.len, 0.04, 0.14, tint(pal.trim, 0.9), 'bd');
+   if (!w.party) snowCap(B, f, pal, 'belt', e.len / 2, b.y + b.h / 2 + 0.04, 0, 0.14, e.len);
   }
  }
  void f0;
@@ -702,6 +732,7 @@ export function buildingMesh(spec, snow = 0) {
   if (m.type === 'window' && wo && wo.blind) {
    B.box(pal.wk, f, 0, vm.y + vm.h / 2, 0.01, vm.w, vm.h, 0.02, pal.wall.map(x => x * 0.86));
    B.box(pal.fk, f, 0, vm.y - 0.03, 0.08, vm.w + 0.2, 0.07, 0.16, pal.trim);
+   snowCap(B, f, pal, 'sill', 0, vm.y + 0.005, 0, 0.16, vm.w + 0.2, m);
   } else if (m.type === 'window' && !MODERN.has(m.var)) {
    if (modern) mwin_(B, vm, f, pal, wo.k, wo.rc);
    else window_(B, vm, f, pal, lv, wo.rc);
@@ -713,26 +744,57 @@ export function buildingMesh(spec, snow = 0) {
   else if (m.type === 'sign') sign_(B, m, f, pal);
   else modern_(B, m, f, pal, k);
  }
- /* drift wedges on the plinth ledge along non-party walls */
- if (sn > 0.1) {
+ /* wall foot in snow (buildingLook.json wallBase): a low drift along every non-party wall, its height wandering along the wall (noise + a draw per station) and heavier on the windward
+    side; none in front of a door (stations cut exactly at the doorway edge, the drift tapers to zero there), and beside a door a melt gap: lower and grey slush */
+ const drifts = [];
+ if (sn > WB.minSn) {
+  const dc = WB.slush.map(x => x ** 2.2);
   for (let i = 0; i < n; i++) {
    const w = (spec.walls || [])[i];
    if (w && w.party) continue;
    const e = edge(fp, i);
-   const segs = Math.max(1, Math.round(e.len / 1.2));
-   for (let s = 0; s < segs; s++) {
-    const h = (0.12 + 0.3 * rng()) * sn;
-    const u0 = (s / segs) * e.len;
-    const u1 = ((s + 1) / segs) * e.len;
-    const P = (u, o, y) => [e.a[0] + e.dx * u + e.nx * o, y, e.a[1] + e.dz * u + e.nz * o];
-    /* sits on the ground along this wall (walls[i].gy, set by building.mass), not on the plinth top where the ground falls away */
-    const y = w && w.gy >= 0 ? Math.min(w.gy, spec.plinth) : spec.plinth;
-    B.quad('rsnow', P(u0, 0.04, y + h), P(u1, 0.04, y + h), P(u1, 0.5, y + 0.01), P(u0, 0.5, y + 0.01), [e.nx * 0.5, 0.85, e.nz * 0.5], SNOW);
+   const y = groundOf(i);
+   const wv = WB.lee + (1 - WB.lee) * Math.max(0, Math.cos(Math.atan2(e.nz, e.nx) - WB.wind)) ** 1.5;
+   const gaps = (spec.modules || []).filter(m => m.type === 'door' && m.wall === i).map(m => [m.u - m.w / 2 - 0.3, m.u + m.w / 2 + 0.3]);
+   const segs = Math.max(1, Math.round(e.len / WB.seg));
+   const us = [0, e.len];
+   for (let s = 1; s < segs; s++) us.push((s / segs) * e.len);
+   for (const [a, b] of gaps) us.push(Math.max(0, Math.min(e.len, a)), Math.max(0, Math.min(e.len, b)));
+   us.sort((p, q) => p - q);
+   /* stations: height, width and melt share at u; zero inside a doorway */
+   const st = us.filter((u, j) => !j || u - us[j - 1] > 1e-4).map(u => {
+    const r = rng();
+    const inGap = gaps.some(([a, b]) => u > a + 1e-4 && u < b - 1e-4);
+    const edgeD = gaps.length ? Math.min(...gaps.map(([a, b]) => (u <= a ? a - u : u >= b ? u - b : 0))) : 1e9;
+    const dGap = gaps.some(([a, b]) => Math.abs(u - a) < 1e-4 || Math.abs(u - b) < 1e-4);
+    const melt = 1 - sstep(0, WB.doorGap, edgeD);
+    const nz = WB.noise * vn(sd + 53 + i, u * 0.45, 0.7) + (1 - WB.noise) * r;
+    const hh0 = inGap || dGap ? 0 : (WB.h[0] + (WB.h[1] - WB.h[0]) * nz) * sn * (0.35 + 0.65 * wv) * (1 - melt * (1 - WB.doorMelt));
+    return { u, h: hh0, wd: (WB.w[0] + (WB.w[1] - WB.w[0]) * vn(sd + 59 + i, u * 0.6, 1.3)) * (0.5 + 0.5 * wv), melt, gap: inGap };
+   });
+   const P = (u, o, yy) => [e.a[0] + e.dx * u + e.nx * o, yy, e.a[1] + e.dz * u + e.nz * o];
+   for (let j = 0; j + 1 < st.length; j++) {
+    const p0 = st[j];
+    const p1 = st[j + 1];
+    if ((p0.gap && p1.gap) || (gaps.some(([a, b]) => (p0.u + p1.u) / 2 > a && (p0.u + p1.u) / 2 < b))) continue;
+    if (p0.h + p1.h < 0.004) continue;
+    const c0 = mix(SNOW, dc, p0.melt * 0.85);
+    const c1 = mix(SNOW, dc, p1.melt * 0.85);
+    const nn = [e.nx * 0.5, 0.85, e.nz * 0.5];
+    /* wall edge, mid, toe: the toe thins out under the ground snow, the wall edge hides the contact line */
+    const rows = [[0.04, 1, 0], [0.45, 0.5, 0.45], [1, 0, 0.01]];
+    for (let q = 0; q < 2; q++) {
+     const [o0, k0, t0] = rows[q];
+     const [o1, k1, t1] = rows[q + 1];
+     const L = (o, pp) => (o === 0.04 ? 0.04 : o * pp.wd);
+     B.poly('rsnow', [P(p0.u, L(o0, p0), y + p0.h * k0 + t0), P(p1.u, L(o0, p1), y + p1.h * k0 + t0), P(p1.u, L(o1, p1), y + p1.h * k1 + t1), P(p0.u, L(o1, p0), y + p0.h * k1 + t1)], nn, (pt, vi) => (vi === 0 || vi === 3 ? c0 : c1));
+    }
+    drifts.push({ wall: i, u0: p0.u, u1: p1.u, h0: p0.h, h1: p1.h });
    }
   }
  }
  let r = 0;
  for (const p of fp) r = Math.max(r, Math.hypot(p[0], p[1]));
  const h = ys[ys.length - 1] + (roof && roof.top ? roof.top : 0);
- return { g: B.geos(), r: Math.hypot(r, h / 2), h, lit };
+ return { g: B.geos(), r: Math.hypot(r, h / 2), h, lit, caps: B.caps || [], drifts };
 }

@@ -20,5 +20,27 @@
  "boxes": [[0.62, 0.33, 0.22], [0.36, 0.25, 0.16], [0.25, 0.32, 0.26]],
  "brightDoors": [[0.45, 0.12, 0.1], [0.12, 0.3, 0.2], [0.13, 0.2, 0.38], [0.6, 0.48, 0.2], [0.72, 0.72, 0.68]],
  "modern": { "metal": [0.25, 0.27, 0.3], "canopy": [0.3, 0.32, 0.35], "slab": [0.6, 0.6, 0.58], "rooftop": [0.5, 0.52, 0.54], "solar": [0.1, 0.13, 0.2], "railH": 1 },
+ "snowCaps": {
+  "_": "Snow on the horizontal tops of facade modules (buildingMods.snowCap): thickness = k * (base + gain * snow) * (0.8..1.2 per piece), a two-step pillow (lip slab + domed slab, lipShare = thickness share of the lip slab, lip = overhang past the front and sides, inset = dome inset per side, in m). seg = max run of a long ledge per cap, one = a single slab (no dome step) for small caps. Old and modern punched styles, never curtain walls.",
+  "minSn": 0.05, "base": 0.07, "gain": 0.24,
+  "sill": { "k": 0.5, "lip": 0.02, "inset": 0.03, "lipShare": 0.4 },
+  "box": { "k": 0.55, "lip": 0.02, "inset": 0.03, "lipShare": 0.4 },
+  "lintel": { "k": 0.3, "one": 1, "lip": 0.012, "inset": 0.02, "lipShare": 0.5 },
+  "door": { "k": 0.28, "one": 1, "lip": 0.015, "inset": 0.02, "lipShare": 0.5 },
+  "step": { "k": 0.2, "one": 1, "lip": 0.02, "inset": 0.04, "lipShare": 0.5 },
+  "belt": { "k": 0.4, "lip": 0.02, "inset": 0.025, "lipShare": 0.4, "seg": 5 },
+  "ledge": { "k": 0.45, "lip": 0.025, "inset": 0.03, "lipShare": 0.4, "seg": 3.2 },
+  "canopy": { "k": 0.7, "lip": 0.03, "inset": 0.04, "lipShare": 0.35, "seg": 3.2 },
+  "balcony": { "k": 0.6, "lip": 0.03, "inset": 0.04, "lipShare": 0.35, "seg": 3.2 },
+  "rail": { "k": 0.25, "lip": 0.015, "inset": 0.012, "lipShare": 0.5, "seg": 3.2 },
+  "fascia": { "k": 0.4, "lip": 0.02, "inset": 0.025, "lipShare": 0.4, "seg": 3.2 }
+ },
+ "wallBase": {
+  "_": "Wall foot in snow (buildings.js): a low drift along every non-party wall (height h[0]..h[1] m at full snow, noise along the wall, w m wide, heavier on the windward side: wind = direction the snow comes from in rad, same as trees.js WIND; lee = share kept on the lee side), no drift in doorways, a melt gap (height x doorMelt, grey slush colour) for doorGap m beside each door; damp = darker splash on the lowest h[0]..h[1] m of the wall, strength k x snow.",
+  "minSn": 0.1, "wind": 0.52, "lee": 0.3, "seg": 0.9,
+  "h": [0.1, 0.4], "w": [0.4, 0.75], "noise": 0.6,
+  "doorGap": 0.7, "doorMelt": 0.3, "slush": [0.52, 0.54, 0.56],
+  "damp": { "h": [0.3, 0.5], "k": 0.24, "feather": 0.12 }
+ },
  "roofLod": [[0, 150, 40, 0.25], [0, 0, 45, 0.375]]
 }

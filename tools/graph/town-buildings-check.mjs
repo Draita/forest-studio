@@ -57,6 +57,8 @@ for (const seed of [5, 42]) {
  let partyIn = 0;
  let tris = 0;
  const styles = new Set();
+ /* snow on facade tops and at the wall foot (buildingLook.json snowCaps / wallBase) */
+ const sc = { wins: 0, capped: 0, float: 0, thin: 0, dryCaps: 0, dryDrifts: 0, doorHits: 0, drifts: 0, byKind: {}, thick: [0, 0, 0] };
  for (const lot of lots) {
   try {
    const s = specFromLot(lot, ground);
@@ -70,6 +72,30 @@ for (const seed of [5, 42]) {
     const m = mesh(s, 0.6);
     for (const k in m.g) tris += m.g[k].attributes.position.count / 3;
     if (!Object.keys(m.g).length) wrong++;
+    for (const w of s.modules.filter(q => q.type === 'window' && q.wall >= 0 && q.var !== 'ribbon')) {
+     sc.wins++;
+     const c = m.caps.find(q => q.kind === 'sill' && q.wall === w.wall && Math.abs(q.u - w.u) < 1e-6 && Math.abs(q.y - w.y) < 1e-6);
+     if (c) {
+      sc.capped++;
+      /* the cap rests on the sill top (old sill top = y + 0.005, modern y): within 1 cm, no gap, no float */
+      if (Math.abs(c.bottom - c.surface) > 0.01 || Math.abs(c.surface - w.y) > 0.011 || c.top <= c.bottom) sc.float++;
+     }
+    }
+    for (const c of m.caps) {
+     sc.byKind[c.kind] = (sc.byKind[c.kind] || 0) + 1;
+     if (Math.abs(c.bottom - c.surface) > 0.01) sc.float++;
+    }
+    for (const d of m.drifts) {
+     sc.drifts++;
+     for (const dr of s.modules.filter(q => q.type === 'door' && q.wall === d.wall)) if (d.u0 < dr.u + dr.w / 2 - 1e-6 && d.u1 > dr.u - dr.w / 2 + 1e-6 && d.h0 + d.h1 > 0) sc.doorHits++;
+    }
+    const dry = mesh(s, 0);
+    sc.dryCaps += dry.caps.length;
+    sc.dryDrifts += dry.drifts.length;
+    for (const [j, sn] of [0.3, 1].entries()) {
+     const t = mesh(s, sn).caps.filter(q => q.kind === 'sill');
+     if (t.length) sc.thick[j] += t.reduce((a, q) => a + q.top - q.bottom, 0) / t.length;
+    }
    }
   } catch (e) {
    thrown++;
@@ -80,6 +106,14 @@ for (const seed of [5, 42]) {
  ok(thrown === 0, `seed ${seed}: specFromLot${mesh ? ' + buildingMesh' : ''} threw ${thrown}`);
  ok(wrong === 0, `seed ${seed}: ${wrong} malformed specs`);
  ok(party === partyIn, `seed ${seed}: party walls kept (${party}/${partyIn})`);
+ if (mesh) {
+  ok(sc.wins > 50 && sc.capped / sc.wins >= 0.98, `seed ${seed}: sill snow caps on ${sc.capped}/${sc.wins} windows at snow .6`);
+  ok(sc.float === 0, `seed ${seed}: every cap bottom sits on its host top within 1 cm (${sc.float} floating)`);
+  ok(sc.dryCaps === 0 && sc.dryDrifts === 0, `seed ${seed}: no caps and no wall drift at snow 0 (${sc.dryCaps} / ${sc.dryDrifts})`);
+  ok(sc.drifts > 100 && sc.doorHits === 0, `seed ${seed}: ${sc.drifts} wall-foot drift pieces, ${sc.doorHits} enter a doorway`);
+  ok(sc.thick[1] > sc.thick[0] * 1.2, `seed ${seed}: deeper snow, thicker caps (${sc.thick[0].toFixed(0)} vs ${sc.thick[1].toFixed(0)} summed)`);
+  console.log(`     caps ${JSON.stringify(sc.byKind)}`);
+ }
  console.log(`     styles ${[...styles].join(',')}${mesh ? ', ' + Math.round(tris) + ' triangles' : ''}`);
 }
 
