@@ -66,14 +66,18 @@ export function volFog({ scene, camera, sun, depthNode = null, density = FOGD })
   const volPass = pass(scene, camera, { depthBuffer: false, samples: 0 });
   volPass.setLayers(layers);
   volPass.setResolutionScale(0.25);
-  /* the still and the moving Live pipeline each add a box to this layer of the shared scene: each pass shows only its own box,
-     else the fog doubled and the other box read the other pipeline's depth */
+  /* the box samples the scene pass's depth, so it may only be drawn by its own volPass: a pass that writes that depth and drew the box too read and wrote
+     "depth" in one render pass (WebGPU validation error, the whole frame's commands dropped: tools/live-audit/logscan.py), and with two Live pipelines
+     (still / moving) each volPass drew both boxes. PassNode renders in updateBefore */
   mesh.visible = false;
-  const draw = volPass.updateBefore.bind(volPass);
-  volPass.updateBefore = (frame) => {
+  const ub = volPass.updateBefore.bind(volPass);
+  volPass.updateBefore = (f) => {
     mesh.visible = true;
-    draw(frame);
-    mesh.visible = false;
+    try {
+      return ub(f);
+    } finally {
+      mesh.visible = false;
+    }
   };
   const node = gaussianBlur(volPass, uniform(0.6));
 
