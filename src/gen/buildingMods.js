@@ -52,39 +52,52 @@ export function snowCap(B, f, pal, kind, cx, top, z0, z1, w, meta, kk = 1) {
  const R = SC.round;
  const p = toW(f, cx, top, (z0 + z1) / 2);
  const th = kk * S.k * (SC.base + SC.gain * pal.sn) * (0.8 + 0.4 * hh(pal.seed + 211, Math.round(p[0] * 10), Math.round(p[1] * 10) + Math.round(p[2] * 10) * 977));
- const n = S.seg && w > S.seg ? Math.ceil(w / S.seg) : 1;
+ let n = S.seg && w > S.seg ? Math.ceil(w / S.seg) : 1;
+ if (w > R.gapMin && n < 2) n = 2;
  const sw = w / n;
+ /* broken run: a melted / blown-off gap at some piece boundaries (own hash), the pieces beside it get rounded ends */
+ const gapAt = i => i > 0 && i < n && w > R.gapMin && hh(pal.seed + 215, Math.round(p[0] * 10) + i, Math.round(p[1] * 10) + Math.round(p[2] * 10) * 977) < R.gapOdds;
+ const hw = hh(pal.seed + 216, Math.round(p[0] * 10), Math.round(p[1] * 10) + Math.round(p[2] * 10) * 977);
+ const windDir = hw < 0.5 ? 1 : -1;
+ const windK = R.windLip * (0.4 + 1.2 * hh(pal.seed + 217, Math.round(p[0] * 10), Math.round(p[1] * 10) + Math.round(p[2] * 10) * 977));
  const zf = z1 + S.lip + R.lip;
  const zb = z0 - 0.01;
  (B.caps ||= []);
  const buf = B.buf('rsnow');
  for (let i = 0; i < n; i++) {
-  const xa = cx - w / 2 + sw * i - (i === 0 ? S.lip : 0.02);
-  const xb = cx - w / 2 + sw * (i + 1) + (i === n - 1 ? S.lip : 0.02);
+  const gL = gapAt(i);
+  const gR = gapAt(i + 1);
+  const xa = cx - w / 2 + sw * i - (i === 0 ? S.lip : 0.02) + (gL ? R.gapW / 2 : 0);
+  const xb = cx - w / 2 + sw * (i + 1) + (i === n - 1 ? S.lip : 0.02) - (gR ? R.gapW / 2 : 0);
+  const rL = i === 0 || gL;
+  const rR = i === n - 1 || gR;
   const k = n > 1 ? 0.85 + 0.3 * hh(pal.seed + 212, Math.round(p[0] * 10) + i, Math.round(p[1] * 10) + Math.round(p[2] * 10) * 977) : 1;
   const T = th * k;
   const endR = Math.min(R.endR, (xb - xa) / 2);
   /* columns: uniform along the run, plus extra ones inside the rounded true ends so the end stays round */
-  const x0c = xa + (i === 0 ? endR : 0);
-  const x1c = xb - (i === n - 1 ? endR : 0);
+  const x0c = xa + (rL ? endR : 0);
+  const x1c = xb - (rR ? endR : 0);
   const mid = Math.max(1, Math.ceil((x1c - x0c) / R.cols));
-  const xsC = [xa, ...(i === 0 ? [xa + endR * 0.22, xa + endR * 0.5, xa + endR * 0.78] : [])];
-  for (let c = i === 0 ? 0 : 1; c <= mid; c++) xsC.push(x0c + ((x1c - x0c) * c) / mid);
-  if (i === n - 1) xsC.push(xb - endR * 0.78, xb - endR * 0.5, xb - endR * 0.22, xb);
+  const xsC = [xa, ...(rL ? [xa + endR * 0.22, xa + endR * 0.5, xa + endR * 0.78] : [])];
+  for (let c = rL ? 0 : 1; c <= mid; c++) xsC.push(x0c + ((x1c - x0c) * c) / mid);
+  if (rR) xsC.push(xb - endR * 0.78, xb - endR * 0.5, xb - endR * 0.22, xb);
   const xs = xsC.filter((x, q) => !q || x - xsC[q - 1] > 1e-4);
   const nc = xs.length - 1;
   const nr = R.rows;
   /* surface point of the pillow at local x and depth share s (s > 1: the closing row under the front lip) */
   const F = (x, s) => {
-   if (s > 1) return [x, top + 0.002, zf - 0.025];
-   const q = toW(f, x, 0, zb + s * (zf - zb));
+   const zfx = zf + windK * (Math.max(0, windDir > 0 ? (x - xa) / (xb - xa) : (xb - x) / (xb - xa)) ** 1.6);
+   if (s > 1) return [x, top + 0.002, zfx - 0.025];
+   const q = toW(f, x, 0, zb + s * (zfx - zb));
    const t = s <= R.peak ? 0 : (s - R.peak) / (1 - R.peak);
    let prof = s <= R.peak ? R.wall + (1 - R.wall) * Math.sin((Math.PI / 2) * (s / R.peak)) : Math.cos((Math.PI / 2) * t ** 1.2);
-   const de = Math.min(i === 0 ? x - xa : 1e9, i === n - 1 ? xb - x : 1e9);
+   const de = Math.min(rL ? x - xa : 1e9, rR ? xb - x : 1e9);
    const e = de >= endR ? 1 : Math.sqrt(Math.max(0, 1 - (1 - de / endR) ** 2));
    const bm = 1 + R.bulge * Math.sin((Math.PI * (x - xa)) / (xb - xa));
    const nz = 1 + R.noise * 2 * (vn(pal.seed + 213, q[0] * 2.3 + q[1] * 1.7, q[2] * 2.3) - 0.5);
-   return [x, top + (T * bm * prof * nz - R.droop * T * t ** 2.5) * e, q.length ? zb + s * (zf - zb) : 0];
+   /* slow thickness waves along the run (drifts piling and thinning) */
+   const wv = 1 + R.wave * 2 * (vn(pal.seed + 214, (q[0] + q[2]) * R.waveF, q[1] * 0.3 + 0.5) - 0.5);
+   return [x, top + (T * bm * prof * nz * wv - R.droop * T * t ** 2.5) * e, zb + s * (zfx - zb)];
   };
   const sRow = j => (j > nr ? 1.05 : j / nr);
   const base = buf.P.length / 3;
@@ -355,17 +368,22 @@ export function window_(B, m, f, pal, lit, rc = 0) {
  } else {
   const NX = FR.grid[0];
   const NY = FR.grid[1];
+  /* rows crowd towards the bottom edge (power rowPow) where the frost lives: a fine ragged fringe without more triangles */
   const vc = (ix, iy) => {
    const x = -w / 2 + (w * ix) / NX;
-   const yy = y + (h * iy) / NY;
+   const ry = (iy / NY) ** FR.rowPow;
+   const yy = y + h * ry;
    let t = 0;
    for (const C of fc2) {
     const d = Math.hypot((x - C.sd * w / 2) / C.r, (yy - y) / (C.r * 1.15));
     const nz = 0.55 + 0.9 * wh(pal.seed + 7 * ix + 13 * iy, m, 120 + C.sd);
     t = Math.max(t, Math.min(1, Math.max(0, 1 - d * nz)) ** FR.soft);
    }
-   t *= FR.k;
-   return { p: toW(f, x, yy, 0.015), u: [ix / NX, iy / NY], c: gl.map((v, i) => v + (Math.max(FR.col[i], v) - v) * t) };
+   /* the bottom edge: a broken band edgeH of the pane tall, patchy along the width (noise per column and row) */
+   const eb = Math.max(0, 1 - (ry * h) / (FR.edgeH * h * (0.5 + wh(pal.seed + 5 * ix, m, 130))));
+   t = Math.max(t, FR.edge * eb * (0.4 + 0.9 * wh(pal.seed + 11 * ix + 3 * iy, m, 131)) * (ix % 2 ? 1 : 0.7));
+   t = Math.min(1, t * FR.gain) * FR.k;
+   return { p: toW(f, x, yy, 0.015), u: [ix / NX, ry], c: gl.map((v, i) => v + (Math.max(FR.col[i], v) - v) * t) };
   };
   const G = [];
   for (let iy = 0; iy <= NY; iy++) {
@@ -847,6 +865,11 @@ export function litOf(M, wall, floor, cell, bonus = 0) {
  const sd = M.sd;
  let p = L.on[0] + (L.on[1] - L.on[0]) * hh(sd, 901);
  let cool = L.cool;
+ const LT = ML.light;
+ /* per floor: a busier or emptier floor, one tint family (office floor / flats floor), its own bulb level */
+ p *= 1 + LT.floorVar * (2 * hh(sd, 920, floor) - 1);
+ if (hh(sd, 921, floor) < LT.floorCool) cool = hh(sd, 922, floor) < 0.5 ? 0.85 : 0.1;
+ const fb = LT.floorBright[0] + (LT.floorBright[1] - LT.floorBright[0]) * hh(sd, 923, floor);
  const fr = hh(sd, 902, floor);
  if (fr < L.fullFloor) {
   p = 0.93;
@@ -854,8 +877,19 @@ export function litOf(M, wall, floor, cell, bonus = 0) {
  } else if (fr < L.fullFloor + L.darkFloor) p = 0.05;
  const s2 = sd + wall * 7;
  if (hh(s2, 903 + floor, cell) >= Math.min(1, p + bonus)) return null;
- const c = pickW(hh(s2, 905 + floor, cell) < cool ? ML.light.cool : ML.light.warm, hh(s2, 904 + floor, cell));
- const b = ML.light.bright[0] + (ML.light.bright[1] - ML.light.bright[0]) * hh(s2, 906 + floor, cell);
+ const tv = hh(s2, 925 + floor, cell) < LT.tv.chance;
+ const col0 = tv ? pickW(LT.tv.pal, hh(s2, 926 + floor, cell)) : pickW(hh(s2, 905 + floor, cell) < cool ? LT.cool : LT.warm, hh(s2, 904 + floor, cell));
+ let c = col0;
+ let b = (LT.bright[0] + (LT.bright[1] - LT.bright[0]) * hh(s2, 906 + floor, cell)) * fb * (tv ? LT.tv.dim : 1);
+ /* room character: a lamp-only dim room, or a saturated deep warm one (never on tv rooms) */
+ if (!tv) {
+  const rc = hh(s2, 930 + floor, cell);
+  if (rc < LT.rooms.dim.chance) b *= LT.rooms.dim.k[0] + (LT.rooms.dim.k[1] - LT.rooms.dim.k[0]) * hh(s2, 931 + floor, cell);
+  else if (rc < LT.rooms.dim.chance + LT.rooms.rich.chance) {
+   c = pickW(LT.rooms.rich.pal, hh(s2, 932 + floor, cell));
+   b *= LT.rooms.rich.k;
+  }
+ }
  return { c, b, blind: hh(s2, 907 + floor, cell) < L.blind ? 0.25 + 0.5 * hh(s2, 908 + floor, cell) : 0 };
 }
 /* dark pane: the building's glass tint, a little different per window (sky and room reflections) */

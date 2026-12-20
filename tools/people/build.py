@@ -25,12 +25,12 @@ CFG = {
                tint={'casualsuit': (.35, .4, .42, .5), 'boots': (.5, .3, .3, .32), 'hat': (.5, .75, .72, .55), 'gloves': (.6, .3, .35, .5)}),
 }
 # more everyday winter pedestrians (same procedural parka over the MPFB body; the macro, skin, hair, hat, boots and colours differ). hat = None leaves the head bare (hair asset)
-def _v(base, macro, skin, coat, scarf, hat=None, hair=None, boots=None, gloves='toigo_gloves_short', htint=None):
-    b = CFG[base]; c = dict(b); c['macro'] = macro; c['skin'] = skin; c['coat'] = coat; c['scarf'] = scarf
+def _v(base, macro, skin, coat, scarf, hat=None, hair=None, boots=None, gloves='toigo_gloves_short', htint=None, skirt=None):
+    b = CFG[base]; c = dict(b); c['skirt'] = b['skirt'] if skirt is None else skirt; c['macro'] = macro; c['skin'] = skin; c['coat'] = coat; c['scarf'] = scarf
     cl = [boots or b['clothes'][0], gloves] + ([hat] if hat else [])
     c['clothes'] = cl; c['hair'] = hair
     t = {k: v for k, v in b['tint'].items() if k not in ('hat', 'beanie')}
-    t['sherpa'] = t['cap'] = t['hat'] = htint or (1, .5, .5, .52)
+    t['sherpa'] = t['cap'] = t['hat'] = t['beanie'] = htint or (1, .5, .5, .52)
     c['tint'] = t; return c
 CFG.update({
  'man2': _v('man', dict(gender=1.0, age=0.9, muscle=0.4, weight=0.7, height=0.5, proportions=0.55), 'old_caucasian_male', (.14, .13, .12, 1), (.2, .2, .22, 1), hat='mindfront_sherpa_hat', gloves='toigo_gloves_medium'),
@@ -40,6 +40,8 @@ CFG.update({
  'woman2': _v('woman', dict(gender=0.0, age=0.5, muscle=0.4, weight=0.45, height=0.45, proportions=0.65), 'middleage_asian_female', (.16, .04, .06, 1), (.15, .15, .17, 1), hair='bob01'),
  'woman3': _v('woman', dict(gender=0.0, age=0.9, muscle=0.35, weight=0.55, height=0.35, proportions=0.6), 'old_caucasian_female', (.12, .12, .14, 1), (.45, .12, .12, 1), hat='mindfront_sherpa_hat', gloves='toigo_gloves_medium'),
  'woman4': _v('woman', dict(gender=0.0, age=0.38, muscle=0.5, weight=0.5, height=0.55, proportions=0.65), 'young_african_female', (.32, .22, .1, 1), (.5, .5, .55, 1), hair='braid01'),
+ 'man6': _v('man', dict(gender=1.0, age=0.45, muscle=0.5, weight=0.5, height=0.55, proportions=0.6), 'young_asian_male', (.2, .2, .2, 1), (.3, .1, .1, 1), hat='mindfront_knitted_hat_01', htint=(.6, .3, .35, .3), skirt=False),
+ 'woman6': _v('woman', dict(gender=0.0, age=0.45, muscle=0.45, weight=0.5, height=0.5, proportions=0.65), 'young_asian_female', (.2, .2, .2, 1), (.3, .3, .3, 1), hair='ponytail01', skirt=False),
  'woman5': _v('woman', dict(gender=0.0, age=0.33, muscle=0.45, weight=0.4, height=0.5, proportions=0.7), 'young_caucasian_female2', (.08, .12, .1, 1), (.12, .16, .3, 1), hair='ponytail01', boots='punkduck_female_half-boots'),
 })
 CFG = CFG[WHO]
@@ -52,6 +54,7 @@ def clo(p, t='Clothes'):
     print('ADDED', p, o.name, len(o.data.polygons)); return o
 clo('eyebrows/eyebrow001/eyebrow001.mhclo', 'Eyebrows')
 clo('eyes/low-poly/low-poly.mhclo', 'Eyes')
+clo('eyelashes/eyelashes01/eyelashes01.mhclo', 'Eyelashes')
 pants = clo(f"clothes/{CFG['pants']}/{CFG['pants']}.mhclo")
 for c in CFG['clothes']: clo(f'clothes/{c}/{c}.mhclo')
 if CFG.get('hair'): clo(f"hair/{CFG['hair']}/{CFG['hair']}.mhclo", 'Hair')
@@ -138,7 +141,7 @@ r = bmesh.ops.extrude_edge_only(b, edges=top)
 nv = [v for v in r['geom'] if isinstance(v, bmesh.types.BMVert)]
 c = sum((v.co for v in nv), Vector()) / len(nv)
 for v in nv:
-    d = (v.co - c); d.z = 0; v.co += d.normalized() * .012 + Vector((0, 0, .075))
+    d = (v.co - c); d.z = 0; v.co += d.normalized() * .003 + Vector((0, 0, .028))
 # cut the parka at the hips; the skirt continues from this hem
 Z_CUT = hip_z + (.13 if CFG['skirt'] else -.02 * K)  # long coat continues as a skirt; the child's jacket stops at the hip
 bmesh.ops.delete(b, geom=[f for f in b.faces if f.calc_center_median().z < Z_CUT and abs(f.calc_center_median().x) < .3], context='FACES')
@@ -208,17 +211,20 @@ nk = P[np.array([x == 'neck01' for x in bb])]
 nz = neck_z + .035 * K; band = nk[np.abs(nk[:, 2] - nz) < .03]; ncx, ncy = band[:, 0].mean(), band[:, 1].mean()
 nr = np.hypot(band[:, 0] - ncx, band[:, 1] - ncy).max() + .035 * K
 b = bmesh.new()
-SEG, TS = 28, 10
-for i in range(SEG):
+# a scarf wrapped two turns round the neck: a flat, slightly uneven band (wider than it is thick), stacked as a helix, not one round tube
+SEG, TS, TURNS = 26, 8, 2
+for i in range(SEG * TURNS + 1):
     a = 2 * math.pi * i / SEG
+    rad_mod = 1.0 + .10 * math.sin(3 * a + 1.3) + .06 * math.sin(7 * a)
     for j in range(TS):
         t = 2 * math.pi * j / TS
-        rr = nr + .03 * K * math.cos(t) * (1.0 + .25 * math.sin(3 * a))
-        b.verts.new((ncx + math.cos(a) * rr, ncy + math.sin(a) * rr * 1.05, nz + K * (.045 * math.sin(t) - .01 * math.cos(a + 1))))
+        rr = nr + (.006 + .007 * i / SEG) * K + .014 * K * rad_mod * math.cos(t)
+        zc = nz + K * (.026 * i / SEG - .02 - .008 * math.cos(a + 1)) + K * .022 * math.sin(t) * (1 + .15 * math.sin(2 * a))
+        b.verts.new((ncx + math.cos(a) * rr, ncy + math.sin(a) * rr * 1.05, zc))
 b.verts.ensure_lookup_table()
-for i in range(SEG):
+for i in range(SEG * TURNS):
     for j in range(TS):
-        b.faces.new([b.verts[i * TS + j], b.verts[((i + 1) % SEG) * TS + j], b.verts[((i + 1) % SEG) * TS + (j + 1) % TS], b.verts[i * TS + (j + 1) % TS]])
+        b.faces.new([b.verts[i * TS + j], b.verts[(i + 1) * TS + j], b.verts[(i + 1) * TS + (j + 1) % TS], b.verts[i * TS + (j + 1) % TS]])
 # hanging end: a slab draped down the chest, slightly to the wearer's right
 chest = P[np.array([x in TORSO for x in bb])]
 def front_y(x, z):
@@ -300,9 +306,10 @@ def fabric(name, col, kind):
         darken(band(sep.outputs['Z'], .12, .012), .7)                 # stripes on the end
     Lk(out, bsdf.inputs['Base Color'])
     return m
-coat.data.materials.append(fabric('parka', CFG['coat'], 'parka'))
+NEUTRAL = (.8, .8, .8, 1)  # coat and scarf colours come from the runtime tint (townLife.json people.coats / scarves) through the mask vertex colour
+coat.data.materials.append(fabric('parka', NEUTRAL, 'parka'))
 if skirt: skirt.data.materials.append(coat.data.materials[0])
-scarf.data.materials.append(fabric('scarf', CFG['scarf'], 'knit'))
+scarf.data.materials.append(fabric('scarf', NEUTRAL, 'knit'))
 bpy.context.scene['tint'] = json.dumps(CFG['tint'])
 
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUTD, f'{WHO}_rigged.blend'))
