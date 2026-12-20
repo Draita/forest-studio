@@ -15,7 +15,7 @@
  *   y      bottom of the module, relative to spec.base
  *   d      depth out of the wall (balcony, canopy) or footprint depth (roof units); pos [x, z] + rot (radians) for roof units
  */
-import { floorTops, topFootprint, wallsOf, inset, area, bounds, pointIn, obb, obbPoint } from '../../../lib/modernpoly.js';
+import { partyOpenAt, floorTops, topFootprint, wallsOf, inset, area, bounds, pointIn, obb, obbPoint } from '../../../lib/modernpoly.js';
 import { solve, expandTiles } from '../../../lib/wfc.js';
 import { mul } from '../../../../lib/util.js';
 import WFC from './modernWfc.json' with { type: 'json' };
@@ -45,15 +45,16 @@ export function placeModernModules(spec, style, rng, o = {}) {
   const walls = wallsOf(spec, k);
   const fl = floors[k];
   walls.forEach((w, wi) => {
-   if (w.party || w.len < 3) return;
+   const partyOpen = partyOpenAt(style, w, k, ys[k]);
+   if ((w.party && !partyOpen) || w.len < 3) return;
    /* ribbon: decided per wall so a facade reads as one design */
    if (mw.ribbon > 0 && k > 0 && (o.ribbon ?? true)) {
     const on = wallRand(spec, wi, 1) < (f.ribbonChance ?? 0.3);
-    if (on) out.push({ type: 'window', var: 'ribbon', wall: wi, u: w.len / 2, y: ys[k] + (style.sill || RIB.sill), w: w.len - 2 * Math.max(edge, 0.4), h: f.ribbonH || RIB.h, mull: f.mullionEvery || RIB.mullEvery, floor: k });
+    if (on) out.push({ type: 'window', var: 'ribbon', wall: wi, u: w.len / 2, y: ys[k] + (style.sill || RIB.sill), w: w.len - 2 * Math.max(edge, 0.4), h: f.ribbonH || RIB.h, mull: f.mullionEvery || RIB.mullEvery, floor: k, ...(partyOpen ? { open: 1 } : {}) });
    }
    if (mw.curtain > 0) {
     const lobby = k === 0 && f.lobbyGlass;
-    out.push({ type: 'curtain', var: lobby ? 'lobby' : 'grid', wall: wi, u: w.len / 2, y: ys[k], w: w.len, h: fl.h, cols: Math.max(1, Math.round(w.len / bay)) });
+    out.push({ type: 'curtain', var: lobby ? 'lobby' : 'grid', wall: wi, u: w.len / 2, y: ys[k], w: w.len, h: fl.h, cols: Math.max(1, Math.round(w.len / bay)), ...(partyOpen ? { open: 1 } : {}) });
    }
   });
  }

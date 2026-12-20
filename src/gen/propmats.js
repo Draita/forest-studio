@@ -1,7 +1,7 @@
 // ---------- prop materials: scanned Poly Haven sets (CC0) and the procedural ones (end grain, carrot, carved runes), the PM registry and propMesh ----------
 import { cvs } from '../lib/dom.js';
 import * as THREE from 'three/webgpu';
-import { materialEmissive, vertexColor, uniform, attribute, diffuseColor, float, vec3, clamp, uv, mix, smoothstep, min, pow } from 'three/tsl';
+import { materialEmissive, vertexColor, uniform, attribute, diffuseColor, float, vec3, vec4, materialColor, clamp, uv, mix, smoothstep, min, pow } from 'three/tsl';
 import { createNoise2D } from 'simplex-noise';
 import { mul, sstep } from '../lib/util.js';
 import { normTex, hNorm, AS } from '../lib/tex.js';
@@ -15,7 +15,9 @@ import { concreteSet } from './concreteTex.js';
 import { SIGN_WORDS, SIGN_ATLAS } from './signText.js';
 import { roomEmissive, shopEmissive, darkEmissive } from './roomNode.js';
 import OLDSHOP from '../graph/nodes/building/oldShop.json' with { type: 'json' };
-import { wetRoad } from './roadNode.js';
+import { wetRoad, markWear } from './roadNode.js';
+import { wallWeather } from './wallWeather.js';
+import WW from './wallWeather.json' with { type: 'json' };
 import { wetStreak } from './snowSurface.js';
 import PAVE_WS from '../lib/paving.json' with { type: 'json' };
 const WS = PAVE_WS.snowLook.wetStreak;
@@ -348,7 +350,7 @@ export const PM = {
  /* buildings (src/gen/buildings.js): scanned CC0 sets, rep = tiles per metre of the metric uv */
  plaster: () => phSet('plaster_grey_04', 0.9, 1, 2.2),
  brick: () => phSet('red_brick_03', 1, 1, 1.6),
- stone: () => phSet('stone_wall_04', 0.6, 0, 1.8, LOOK_B.church.wall.mortarLift),
+ stone: () => phSet('stone_wall_04', 0.6, 0, WW.enabled ? WW.ashlar.nsScan : 1.8, LOOK_B.church.wall.mortarLift),
  slate: () => phSet('roof_slates_03', 0.34),
  rtile: () => phSet('clay_roof_tiles_02', 0.4),
  htimber: () => phSet('rough_wood', 1.4, 1),
@@ -476,6 +478,16 @@ export const propMesh = (G, k, on) => {
    ? snowClone()
    : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, ...PM[k](G, on) })
  );
+ /* wall weathering (wallWeather.json): colour + detail-normal nodes on the plain wall material; the pipeline key ignores node contents, so key = kind + hash of the params */
+ if (WW.kinds[k] && WW.enabled) {
+  const wx = wallWeather(k, WW, m.material.map, !!G.g[k].attributes.gy);
+  if (wx) {
+   m.material.colorNode = wx.colorNode;
+   if (wx.normalNode) m.material.normalNode = wx.normalNode;
+   const ck = `wall:${k}:${!!G.g[k].attributes.gy}:${nodeKeyHash(JSON.stringify(WW))}`;
+   m.material.customProgramCacheKey = () => ck;
+  }
+ }
  /* emitters: per-lamp brightness from the vertex colour's r (1 on every unvaried bulb, so other lamps are unchanged); raster only, the tracer reads the plain emissive */
  if (k === 'bulbLant') {
   /* warm lantern bulb: rgb vertex colour = per-lamp dimming / warmth, own photocell threshold 'th'; by day only a faint globe (day / gain) */
@@ -529,10 +541,14 @@ export const propMesh = (G, k, on) => {
  if (k === 'asphalt' && G.g[k].attributes.uv1) {
   const wr = wetRoad(KIT.road.wet);
   m.material.userData.wetNode = wr.wetNode;
-  Object.assign(m.material, { colorNode: wr.colorNode, roughnessNode: wr.roughnessNode });
+  Object.assign(m.material, { colorNode: wr.colorNode, roughnessNode: wr.roughnessNode, normalNode: wr.normalNode });
   m.material.lqRoad = 1; /* Live: wider SSR ramp + streak (live/pipe.js) */
   const ck = `asphalt:${nodeKeyHash(JSON.stringify(KIT.road.wet))}`;
   m.material.customProgramCacheKey = () => ck;
+ }
+ if (k === 'mark' && G.g[k].attributes.pl) {
+  const mw = markWear(KIT.road.markWear);
+  m.material.colorNode = vec4(materialColor.rgb.mul(mw.rgb), materialColor.a);
  }
  /* lamp pools: street meshes carrying the baked light attribute 'pl'; the cache key adds the pool params (plain material, node contents are not in the pipeline key) */
  if (POOLK.has(k) && G.g[k].attributes.pl) {
@@ -544,7 +560,7 @@ export const propMesh = (G, k, on) => {
    const wn = m.material.userData.wetNode;
    const pe2 = wn ? pe.add(wetStreak(clamp(float(WS.roughWet).sub(wn).div(WS.roughSpan), 0, 1), false)) : pe;
    m.material.emissiveNode = m.material.emissiveNode ? m.material.emissiveNode.add(pe2) : pe2;
-   const ck = `${k}:${nodeKeyHash(JSON.stringify([k === 'asphalt' ? [KIT.road.wet, WS] : null, KIT.road.poolLight]))}:pool`;
+   const ck = `${k}:${nodeKeyHash(JSON.stringify([k === 'asphalt' ? [KIT.road.wet, WS] : null, KIT.road.poolLight, k === 'mark' ? KIT.road.markWear : null]))}:pool`;
    m.material.customProgramCacheKey = () => ck;
   }
  }
@@ -667,10 +683,7 @@ const bakeCloth = (m, img, meshes) => {
    hf[k] = 0;
    continue;
   }
-  // bright cloth (scarf / collar band) reads as a flat pale strip: pull it down and give it knit ribs plus a slow stripe
-  const bright = sstep(120, 190, lum);
-  const rib = 1 - bright * (0.3 + 0.16 * Math.sin(pos[k * 3 + 1] * 520) + 0.1 * Math.sin(pos[k * 3 + 1] * 90 + sd));
-  // fold AO baked into the albedo (creases dark, ridges lit), light-struck shoulders/hood, darker wet lower coat, vertical seam lines, snow clinging to the boots
+  // fold AO baked into the albedo (creases dark, ridges lit), light-struck shoulders/hood, darker wet lower coat, vertical seam lines (no painted snow: the white stripes of the old pass read as a decal)
   const px3 = pos[k * 3] - cx;
   const pz3 = pos[k * 3 + 2] - cz;
   const ang = Math.atan2(pz3, px3);
@@ -678,9 +691,8 @@ const bakeCloth = (m, img, meshes) => {
   const ao = 0.62 + 0.62 * fa + 0.5 * (fa - 0.5) * (fa - 0.5);
   const lit = 1 + 0.32 * sstep(0.68, 0.9, yn) * (0.6 + 0.4 * cNoise(px3 * 30 / hy, pz3 * 30 / hy + sd));
   const wet = 1 - 0.3 * sstep(0.3, 0.1, yn) * (0.5 + 0.5 * cNoise(ang * 9 + sd, yn * 14));
-  const seam = 1 - 0.22 * Math.exp(-Math.pow(Math.sin(ang * 2 + sd) * 7, 2)) * sstep(0.12, 0.3, yn) * sstep(0.88, 0.7, yn);
-  const dust = sstep(0.8, 0.97, yn) * sstep(0.58, 0.75, cNoise(px3 * 55 / hy, pz3 * 55 / hy));
-  const val = (0.72 + 0.5 * f) * rib * (ao / 0.9) * lit * wet * seam * (1 + 0.6 * dust);
+  const seam = 1 - 0.07 * Math.exp(-Math.pow(Math.sin(ang * 2 + sd) * 7, 2)) * sstep(0.12, 0.3, yn) * sstep(0.88, 0.7, yn);
+  const val = (0.72 + 0.5 * f) * (ao / 0.9) * lit * wet * seam;
   const dirt = sstep(0.4, 0, yn) * (0.45 + 0.55 * cNoise(pos[k * 3] * 14 / hy * 1.7, pos[k * 3 + 2] * 14 / hy * 1.7 + yn * 5)) * 0.45;
   const cr = (lum + (r - lum) * 0.88) * val;
   const cg = (lum + (g - lum) * 0.88) * val;
@@ -702,7 +714,7 @@ const bakeCloth = (m, img, meshes) => {
  nc.height = H;
  const nctx = nc.getContext('2d');
  const nd = nctx.createImageData(W, H);
- const S = 40;
+ const S = 7;
  const hAt = (x, y) => {
   const xx = Math.min(W - 1, Math.max(0, x));
   const yy = Math.min(H - 1, Math.max(0, y));
@@ -757,12 +769,13 @@ const bakeCloth = (m, img, meshes) => {
 // meshes: the figure's meshes in rest pose (matrixWorld current); baked once per source material, as soon as its image has loaded
 export const clothMat = (src, meshes = []) => {
  if (!CLOTH.has(src)) {
-  const m = new THREE.MeshPhysicalMaterial({ map: src.map, color: src.color, side: src.side });
+  /* vertexColors: the crowd figures carry their tint in the vertex colours (main.js tinted); a cool grey sheen at 0.3 lit the quilting ridges as pale stripes, so the fuzz is faint and warm */
+  const m = new THREE.MeshPhysicalMaterial({ map: src.map, color: src.color, side: src.side, vertexColors: !!src.vertexColors });
   m.roughness = 1;
   m.metalness = 0;
-  m.sheen = 0.3;
-  m.sheenRoughness = 0.85;
-  m.sheenColor = new THREE.Color('#9aa3ad');
+  m.sheen = 0.14;
+  m.sheenRoughness = 0.9;
+  m.sheenColor = new THREE.Color('#a79c90');
   CLOTH.set(src, m);
   const mine = meshes.filter(o => o.material === src && o.geometry.attributes.uv);
   const img = src.map?.image;

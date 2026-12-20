@@ -53,9 +53,9 @@ export const roomEmissive = R => {
  const grey = vec3(R.tint[0] + (R.tint[1] - R.tint[0]) * 0.5);
  const tintRaw = vec3(H(4), H(5), H(6)).mul(R.tint[1] - R.tint[0]).add(R.tint[0]);
  const tint = mix(grey, tintRaw, R.sat);
- const floorC = tint.mul(0.4);
- const ceilC = vec3(0.85, 0.85, 0.82);
- let alb = mix(tint, tint.mul(0.85), isSide);
+ const floorC = tint.mul(R.floorK ?? 0.4);
+ const ceilC = vec3(R.ceilK ?? 0.85).mul(vec3(1, 1, 0.965));
+ let alb = mix(tint, tint.mul(R.sideDim ?? 0.85), isSide);
  alb = mix(alb, mix(floorC, ceilC, isCeil), isFlat);
  /* a ceiling lamp: light falls off from it; its own disc (or strip) shows on the ceiling */
  const lx = w.mul(H(2).mul(0.4).add(0.3));
@@ -115,8 +115,10 @@ const glassFresnel = (R, n, V) => {
  const c = float(1).sub(abs(dot(V.normalize(), n)));
  return float(R.f0).add(float(1).sub(R.f0).mul(pow(c, float(R.fresnelPow))));
 };
-const skyOf = (R, n, V) => {
- const r = reflect(V.normalize().negate(), n);
+const skyOf = (R, n, V, off) => {
+ let r = reflect(V.normalize().negate(), n);
+ /* off = per-pane wobble of the mirrored ray (vec3, glass.wave): the sky and the neighbours break up across panels */
+ if (off) r = r.add(off).normalize();
  const up = r.y.clamp(0, 1);
  const sky = mix(vec3(...R.sky.horizon), vec3(...R.sky.zenith), pow(up, float(0.6)));
  const g = vec3(...R.sky.ground);
@@ -165,7 +167,7 @@ export const darkEmissive = R => {
  const grey = vec3(R.tint[0] + (R.tint[1] - R.tint[0]) * 0.5);
  const tintRaw = vec3(H(4), H(5), H(6)).mul(R.tint[1] - R.tint[0]).add(R.tint[0]);
  const tint = mix(grey, tintRaw, R.sat);
- let alb = mix(tint, tint.mul(0.85), isSide);
+ let alb = mix(tint, tint.mul(R.sideDim ?? 0.85), isSide);
  alb = mix(alb, mix(tint.mul(0.4), vec3(0.85), isCeil), isFlat);
  /* a back-wall cabinet / bookcase silhouette on some rooms */
  const bx = hx.div(w);
@@ -191,7 +193,19 @@ export const darkEmissive = R => {
  const f = glassFresnel(R, n, V);
  const tilt = ym.div(h).sub(0.5).mul(H(30).mul(2).sub(1)).mul(R.tilt).add(1);
  const hg = float(1).sub(positionWorld.y.div(R.gradH).clamp(0, 1).mul(R.grad));
- const refl = skyOf(R, n, V).mul(tilt).mul(hg).mul(mix(float(1), float(R.dimPane), step(H(31), R.dimOdds)));
+ /* per-pane normal waviness + a plane tilt across the pane, and neighbouring blocks (glass.bld: dark silhouettes by azimuth cell below a hashed height) in the mirrored view */
+ const GW = R.wave ?? 0;
+ const off = vec3(H(32).sub(0.5).add(xm.div(w).sub(0.5).mul(H(33).sub(0.5))), H(34).sub(0.5).add(ym.div(h).sub(0.5).mul(H(35).sub(0.5))).mul(0.6), H(36).sub(0.5)).mul(GW);
+ let skyC = skyOf(R, n, V, off);
+ if (R.bld) {
+  const rr = reflect(V.normalize().negate(), n).add(off);
+  const az = rr.x.div(rr.z.abs().add(0.3)).mul(R.bld.cells);
+  const cell = floor(az);
+  const bh = fract(sin(cell.mul(12.9898).add(4.1)).mul(43758.5453)).mul(R.bld.h[1] - R.bld.h[0]).add(R.bld.h[0]);
+  const has = step(fract(sin(cell.mul(78.233).add(1.7)).mul(43758.5453)), R.bld.share);
+  skyC = mix(skyC, skyC.mul(R.bld.dark), has.mul(step(rr.y, bh)).mul(step(-0.05, rr.y)));
+ }
+ const refl = skyC.mul(tilt).mul(hg).mul(mix(float(1), float(R.dimPane), step(H(31), R.dimOdds)));
  return mix(room, refl, f).mul(R.gain);
 };
 

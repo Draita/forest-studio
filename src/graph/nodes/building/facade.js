@@ -10,6 +10,7 @@
 import { defineNode, num, bool, enumOf } from '../../core/define.js';
 import { T } from '../../core/types.js';
 import { run as gRun } from '../../lib/grammar.js';
+import { partyOpenAt } from '../../lib/modernpoly.js';
 import { edgeDir } from '../../lib/poly.js';
 import { normSpec, floorRing, floorYs, mul, styleOf, clamp } from './common.js';
 import { STYLE_IDS } from './styles/index.js';
@@ -45,7 +46,9 @@ export function facadeStage(spec, o) {
   for (let i = 0; i < n; i++) {
    const wall = s.walls[i];
    const len = edgeDir(ring, i).len;
-   if (wall.party || len < 1.4) continue;
+   /* style.partyFrom: a tall tower's party wall shows above the neighbours, so from this floor up it carries openings (modules flagged open, kept by assemble) */
+   const partyOpen = partyOpenAt(S, wall, k, ys[k]);
+   if ((wall.party && !partyOpen) || len < 1.4) continue;
    if (k >= 1 && S.cornice > 0) wall.bands.push({ kind: 'belt', y: ys[k], h: 0.14 });
    if (k === s.floors.length - 1 && S.cornice > 0) wall.bands.push({ kind: 'cornice', y: ys[k + 1], h: S.cornice });
    const shopWin = k === 0 && i === shopWall;
@@ -54,7 +57,7 @@ export function facadeStage(spec, o) {
    const winH = Math.min(S.winH * (shopWin ? SF.winH : k === 0 ? 1 : 0.94), h - sill - 0.35);
    const edge = Math.min(S.edge, len * 0.3);
    const doorBay = k === 0 && o.door && wall.street && len >= S.doorW + 1.2;
-   const mod = (type, u, y, ww, hh, v) => out.push({ type, wall: i, u, y, w: ww, h: hh, var: v, floor: k });
+   const mod = (type, u, y, ww, hh, v) => out.push({ type, wall: i, u, y, w: ww, h: hh, var: v, floor: k, ...(partyOpen ? { open: 1 } : {}) });
    const rules = {
     Wall: { split: 'u', parts: [[edge, 'EdgeL'], ['~1', 'Bays'], [edge, 'EdgeR']] },
     EdgeL: { emit: sc => timber && mod('post', sc.u0 + 0.04, sc.y0, 0.14, h, 'end') },
