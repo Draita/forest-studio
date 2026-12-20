@@ -36,7 +36,8 @@ const DX = 16,
  BAKE = ROUND * 4 * 100 /* frames of unchanged lighting until the probes freeze: an off-view probe is traced every 4th round (dg_due), and at HYST .97 it needs ~100 updates to settle (ROUND * 120 froze them with ~40% stale light) */,
  FRESH = 16 /* traces a probe scrolled in by a camera move gets on consecutive frames (a running mean) before it joins the normal rate */,
  DEPTH_SHARP = 50,
- MAXD = 2.5 /* depth clamp, in probe spacings */;
+ MAXD = 2.5 /* depth clamp, in probe spacings */,
+ OFS = 65536 /* off-screen screen-probe rays traced a frame (dg_ofs) */;
 
 export function ddgi({ renderer, scene, sun, sky, ground = null }) {
  const mk = (n, w, T = Float32Array) => new THREE.StorageBufferAttribute(new T(n * w), w);
@@ -46,7 +47,10 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
   stampA = mk(NP, 1, Uint32Array),
   seenA = mk(NP, 1, Uint32Array),
   deadA = mk(NP, 1, Uint32Array) /* 1: buried below the terrain, never traced */,
-  ageA = mk(NP, 1, Uint32Array) /* traces since the probe was scrolled in, up to 255 */;
+  ageA = mk(NP, 1, Uint32Array) /* traces since the probe was scrolled in, up to 255 */,
+  ofsReqA = mk(OFS * 3, 4) /* the screen probes' off-screen ray queue (dg_ofs): [org, texel x] [dir, texel y] [history rgb, history valid] */,
+  ofsResA = mk(OFS, 4) /* its traced radiance, hit distance */,
+  ofsNA = mk(1, 1, Uint32Array) /* rays queued this frame (atomic; may run past OFS) */;
  stampA.array.fill(1);
  const bind = (a, t, name, rw) => {
   const n = storage(a, t, a.count);
@@ -64,7 +68,18 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
   seenRW = bind(seenA, 'uint', 'dg_seenW', 1),
   deadRO = bind(deadA, 'uint', 'dg_dead'),
   ageRO = bind(ageA, 'uint', 'dg_age'),
-  ageRW = bind(ageA, 'uint', 'dg_ageW', 1);
+  ageRW = bind(ageA, 'uint', 'dg_ageW', 1),
+  ofsReqRO = bind(ofsReqA, 'vec4', 'dg_ofsReq'),
+  ofsResRW = bind(ofsResA, 'vec4', 'dg_ofsResW', 1),
+  ofsNRO = bind(ofsNA, 'uint', 'dg_ofsN');
+ /* the queue as the screen probes' TSL passes bind it (the same buffers) */
+ const ofs = {
+  OFS,
+  req: storage(ofsReqA, 'vec4', ofsReqA.count),
+  res: storage(ofsResA, 'vec4', ofsResA.count).toReadOnly(),
+  n: storage(ofsNA, 'uint', 1).toAtomic(),
+  nR: storage(ofsNA, 'uint', 1).toReadOnly()
+ };
  const u = {
   cas: SP.map(() => uniform(new THREE.Vector4())) /* xyz: min-corner cell of the cascade, w: spacing */,
   batch: uniform(0, 'uint'),
@@ -276,18 +291,10 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
   rcShadow = contextProxyFn('bvhData.fns.raycastShadow'),
   stp = contextProxyFn('bvhData.fns.sampleTrianglePoint'),
   gsr = contextProxyFn('shadingModel.fns.getSurfaceRecord');
- // one thread per ray of a due probe: closest hit, albedo x (sun with a shadow ray + last frame's irradiance at the hit = infinite bounce) + emission, fog attenuated
- const traceF = W`
-  fn dg_trace( globalId: vec3u ) -> void {
-   let idx = globalId.x;
-   if ( idx >= ${NP * RAYS}u ) { return; }
-   let p = idx / ${RAYS}u;
-   if ( ! ${due}( p ) ) { return; }
-   let r = idx % ${RAYS}u;
-   let org = ${pos}( p );
-   let dir = ${dir}( r );
-   let ms = ${cas}( p / ${PP}u ).w * ${MAXD};
-   ${rngInit}( 0u, vec2u( p & 0xffffu, r ), ${u.frame}, 0u );
+ /* the radiance a ray brings back from the scene, and its hit distance (ms on a miss or a thin card): closest hit, albedo x (sun with a shadow ray + last frame's
+    irradiance at the hit = infinite bounce) + emission, fog attenuated. Shared by the probe rays (dg_trace) and the screen probes' off-screen rays (dg_ofs) */
+ const hitF = W`
+  fn dg_hit( org: vec3f, dir: vec3f, ms: f32 ) -> vec4f {
    var ray: ${rayStruct};
    ray.origin = org;
    ray.direction = dir;
@@ -335,7 +342,32 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
     let tf = ${fog}( org, org + dir * 600.0 );
     rad = ${skyF}( dir ) * tf + ( 1.0 - tf ) * ${fogL}( dir );
    }
-   ${raysRW}[ idx ] = vec4f( min( rad, vec3f( 64.0 ) ), dist );
+   return vec4f( min( rad, vec3f( 64.0 ) ), dist );
+  }
+ `;
+ // one thread per ray of a due probe
+ const traceF = W`
+  fn dg_trace( globalId: vec3u ) -> void {
+   let idx = globalId.x;
+   if ( idx >= ${NP * RAYS}u ) { return; }
+   let p = idx / ${RAYS}u;
+   if ( ! ${due}( p ) ) { return; }
+   let r = idx % ${RAYS}u;
+   ${rngInit}( 0u, vec2u( p & 0xffffu, r ), ${u.frame}, 0u );
+   ${raysRW}[ idx ] = ${hitF}( ${pos}( p ), ${dir}( r ), ${cas}( p / ${PP}u ).w * ${MAXD} );
+  }
+ `;
+ /* off-screen rays of the screen probes (screenprobes.js): a probe ray that leaves the screen before it hits anything was shaded with the cache at its far end,
+    which knows nothing of the wall or tree just outside the frame. The probe pass queues it here instead (ofs: origin.xyz + dest texel x, dir.xyz + texel y,
+    history; ofsN counts them, atomically), this kernel traces the queue on the BVH as the probe rays are, and the screen probes write the results into their
+    radiance after it (screenprobes.js merge). Queue capacity OFS rays a frame: the rest keep the cache value, and as the importance pick differs every frame
+    each texel gets its traced ray every few frames */
+ const ofsF = W`
+  fn dg_ofs( globalId: vec3u ) -> void {
+   let i = globalId.x;
+   if ( i >= min( ${ofsNRO}[ 0 ], ${OFS}u ) ) { return; }
+   ${rngInit}( 0u, vec2u( i & 0xffffu, 0xfffeu ), ${u.frame}, 0u );
+   ${ofsResRW}[ i ] = ${hitF}( ${ofsReqRO}[ i * 3u ].xyz, ${ofsReqRO}[ i * 3u + 1u ].xyz, 1e4 );
   }
  `;
  // one thread per texel of a due probe (64 irradiance + 256 depth): weighted sum over the 64 rays, hysteresis blend (none for a fresh probe)
@@ -390,6 +422,7 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
  const kBlend = new ComputeKernel(blendF({ globalId })),
   kSeen = new ComputeKernel(seenF({ globalId }));
  let kTrace = null,
+  kOfs = null,
   curB = null,
   curS = null,
   curE = null,
@@ -457,7 +490,10 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
    /* rebuilt when the tracer rebuilds its own kernels too (new material graphs, WebGPUPathTracer.updateMaterials): the old kernel kept the old evaluateFn and graph indices */
    if (bvh !== curB || sm !== curS || ev !== curE) {
     kTrace?.dispose();
-    kTrace = new ComputeKernel(traceF({ globalId }), { context: { bvhData: bvh, shadingModel: sm, camera: bd._cameraUniforms ?? bd.cameraUniforms } });
+    kOfs?.dispose();
+    const ctx = { bvhData: bvh, shadingModel: sm, camera: bd._cameraUniforms ?? bd.cameraUniforms };
+    kTrace = new ComputeKernel(traceF({ globalId }), { context: ctx });
+    kOfs = new ComputeKernel(ofsF({ globalId }), { context: ctx });
     curB = bvh;
     curS = sm;
     curE = ev;
@@ -521,6 +557,13 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
    still = 0;
   },
   u,
+  ofs,
+  /* trace the screen probes' queued off-screen rays (after their probe pass, before their merge): false while the BVH kernels aren't built */
+  traceOfs() {
+   if (!on || !kOfs) return false;
+   renderer.compute(kOfs.kernel, [OFS / 64, 1, 1]);
+   return true;
+  },
   frozen: () => still > BAKE && fresh > FRESH + 1,
   still: () => ({ still, fresh, frozen: still > BAKE && fresh > FRESH + 1, dead, sig: lastSig, bvh: stillB === curB }) /* bake state (console: fs.lqDbg().gi.still()) */,
   fixRound(n) {
@@ -556,10 +599,11 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
   },
   dispose() {
    kTrace?.dispose();
+   kOfs?.dispose();
    kBlend.dispose();
    kSeen.dispose();
    /* r187 Attributes listens for an attribute's 'dispose' event and destroys its GPU buffer (StorageBufferAttribute has no dispose()) */
-   [irrA, depA, rayA, stampA, seenA, deadA, ageA].forEach(a => a.dispatchEvent({ type: 'dispose' }));
+   [irrA, depA, rayA, stampA, seenA, deadA, ageA, ofsReqA, ofsResA, ofsNA].forEach(a => a.dispatchEvent({ type: 'dispose' }));
   }
  };
 }

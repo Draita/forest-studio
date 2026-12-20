@@ -8,6 +8,7 @@
  *   depthNode / colorNode / velocityNode: TextureNodes of the scene pass; normalNode: node with .sample(uv) -> view-space unit normal in .xyz.
  *   cache.sample(posW, nrmW) -> vec3 world radiance (DDGI); null -> ambient.
  *   bvhTrace(origin, dir, maxT) -> { hit, t, radiance } (object or TSL struct); null -> skipped.
+ *   cache.ofs / cache.traceOfs(): a ray that leaves the screen is queued for the cache's BVH tracer (gi.js dg_ofs) and its texel rewritten with the result (merge).
  *   thinNode: 0..1 per pixel, thin foliage cards: part of their irradiance comes from the other side (cache.u.thin).
  * Rays carry the fog: radiance = T * L_hit + (1 - T) * L_fog (cache.fogT / cache.fogL, the froxel's law), so shadows inside fog get the haze's fill light.
  * node = indirect diffuse radiance per pixel (irradiance / PI): multiply by albedo and add.
@@ -16,7 +17,7 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, Loop, If, Break, bool, select, float, vec2, vec3, vec4, ivec2, uvec2, uniform, instanceIndex, texture, textureStore, hash,
-  getViewPosition, getScreenPosition, screenUV, normalize, dot, max, min, abs, floor, clamp, exp, pow, mix, length, smoothstep, any
+  getViewPosition, getScreenPosition, screenUV, normalize, dot, max, min, abs, floor, clamp, exp, pow, mix, length, smoothstep, any, uint, atomicAdd, atomicStore
 } from 'three/tsl';
 
 const CELL = 16; /* px between screen probes, as Lumen: 8 cost 4x the rays and filter work for the same low-frequency light */
@@ -65,6 +66,7 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
   if (!st.refs) Object.assign(st, { CW: Math.max(Math.ceil(CW0 * (store ? 1 : cap)), Math.ceil(bs.x / cell)), CH: Math.max(Math.ceil(CH0 * (store ? 1 : cap)), Math.ceil(bs.y / cell)), n: 0, tex: null });
   st.refs = (st.refs || 0) + 1;
   const { CW, CH } = st;
+  const ofs = cache?.ofs ?? null; /* gi.js: the off-screen ray queue on the cache's BVH tracer */
   const ambient = uniform(new THREE.Color(0.3, 0.38, 0.5));
   const maxT = uniform(24);
   const frame = uniform(0, 'uint');
@@ -160,6 +162,7 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
       If(go, () => {
         const o = pos.add(n.mul(vd.mul(0.004).add(0.03)));
         const hit = bool(false).toVar();
+        const off = bool(false).toVar(); /* left the screen (or passed behind the camera) before it hit: what it meets is not in the frame */
         const huv = vec2(0).toVar();
         const j0 = hash(s.add(3));
         Loop(STEPS, ({ i: k }) => {
@@ -168,6 +171,7 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
           const vp = V.mul(vec4(o.add(d.mul(tt)), 1)).xyz;
           const uv = getScreenPosition(vp, P);
           If(uv.x.lessThan(0).or(uv.x.greaterThan(1)).or(uv.y.lessThan(0)).or(uv.y.greaterThan(1)).or(vp.z.greaterThan(-0.05)), () => {
+            off.assign(true);
             Break();
           });
           const dz = vpos(uv).z.sub(vp.z); /* > 0: ray is behind the visible surface */
@@ -195,6 +199,17 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
               L.assign(far());
             });
           } else L.assign(far());
+          /* off screen: queue the ray for the BVH (gi.js dg_ofs); far() stands in for it until the merge below replaces this texel, and when the queue is full */
+          if (ofs)
+            If(off, () => {
+              const q = atomicAdd(ofs.n.element(0), uint(1));
+              If(q.lessThan(uint(ofs.OFS)), () => {
+                const [qx, qy] = texXY(t, px, py);
+                ofs.req.element(q.mul(3)).assign(vec4(o, qx));
+                ofs.req.element(q.mul(3).add(1)).assign(vec4(d, qy));
+                ofs.req.element(q.mul(3).add(2)).assign(vec4(hr, select(hv, float(1), float(0))));
+              });
+            });
         });
         /* luminance clamp (keeps the hue): never above MAXL, and with history at most ~2x it, so new light still builds up over a few frames but a single-ray outlier can't pop */
         const lum = c => dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -248,9 +263,32 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
     })();
 
   const passes = [0, 1].map(r => [passA(r, 1 - r), passC(r, 1 - r), passE(1 - r)].map(f => f.compute(1)));
+  /* the off-screen queue: emptied before pass C fills it; after the cache traced it, each result replaces its texel's provisional value with the same history
+     blend and clamps as pass C (the queue carries the history), before pass E filters the probes */
+  const ofsReset = ofs && Fn(() => { atomicStore(ofs.n.element(0), uint(0)); })().compute(1);
+  const merges =
+    ofs &&
+    [0, 1].map(r =>
+      Fn(() => {
+        const i = instanceIndex;
+        If(i.lessThan(min(ofs.nR.element(0), uint(ofs.OFS))), () => {
+          const a = ofs.req.element(i.mul(3));
+          const b = ofs.req.element(i.mul(3).add(1));
+          const h = ofs.req.element(i.mul(3).add(2));
+          const hv = h.w.greaterThan(0.5);
+          const lum = c => dot(c, vec3(0.2126, 0.7152, 0.0722));
+          const L = ofs.res.element(i).xyz.toVar();
+          L.assign(select(any(L.notEqual(L)), vec3(0), min(L, vec3(MAXL * 4))));
+          const cap = select(hv, min(lum(h.xyz).mul(2).add(0.15), float(MAXL)), float(MAXL));
+          L.mulAssign(min(cap.div(max(lum(L), 1e-4)), 1));
+          textureStore(rad[1 - r], uvec2(a.w, b.w), vec4(select(hv, mix(h.xyz, L, 0.25), L), 1));
+        });
+      })().compute(ofs.OFS)
+    );
 
-  /* per pixel: bilinear over the 4 nearest probes, weighted by plane distance, normal and validity; SH(n) -> irradiance / PI */
-  const node = Fn(() => {
+  /* per pixel: bilinear over the 4 nearest probes, weighted by plane distance, normal and validity; ev(c0..c3, n) turns a probe's SH into the value
+     (node: SH(n) -> irradiance / PI; radiance(d): the L1 radiance towards d) */
+  const gather = ev => Fn(() => {
     const uv = screenUV;
     const vp = getViewPosition(uv, D(uv), PI);
     const pos = toW(vp);
@@ -277,18 +315,23 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
       const c1 = ld(sh, cx.mul(6).add(1), cy).rgb;
       const c2 = ld(sh, cx.mul(6).add(2), cy).rgb;
       const c3 = ld(sh, cx.mul(6).add(3), cy).rgb;
-      /* L1 irradiance / PI: c0*Y0 + 2/3 * sum c1m*Y1m(n) */
-      const odd = c1.mul(n.y).add(c2.mul(n.z)).add(c3.mul(n.x)).mul(Y1 * (2 / 3));
-      const e = c0.mul(Y0).add(odd.mul(thinNode && cache?.u ? float(1).sub(thinNode.mul(cache.u.thin).mul(2)) : 1)); /* a thin card: (1-k) E(n) + k E(-n) = c0 Y0 + (1-2k) odd */
-      acc.addAssign(max(e, 0).mul(wt));
+      acc.addAssign(max(ev(c0, c1, c2, c3, n), 0).mul(wt));
       ws.addAssign(wt);
     });
     return mix(ambient, acc.div(max(ws, 1e-4)), smoothstep(0, 0.05, ws));
   })();
+  /* L1 irradiance / PI: c0*Y0 + 2/3 * sum c1m*Y1m(n); a thin card: (1-k) E(n) + k E(-n) = c0 Y0 + (1-2k) odd */
+  const node = gather((c0, c1, c2, c3, n) =>
+    c0.mul(Y0).add(c1.mul(n.y).add(c2.mul(n.z)).add(c3.mul(n.x)).mul(Y1 * (2 / 3)).mul(thinNode && cache?.u ? float(1).sub(thinNode.mul(cache.u.thin).mul(2)) : 1))
+  );
+  /* the probes' radiance towards world direction d (L1: very soft, ~a hemisphere's blur): what a reflection ray that leaves the screen meets, off-screen
+     trees and walls included (their rays are BVH traced), where the SSR has nothing (pipe.js) */
+  const radiance = d => gather((c0, c1, c2, c3) => c0.mul(Y0).add(c1.mul(d.y).add(c2.mul(d.z)).add(c3.mul(d.x)).mul(Y1)));
 
   const sz = new THREE.Vector2();
   return {
     node,
+    radiance,
     ambient,
     maxT,
     update() {
@@ -304,7 +347,11 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
       a.count = gw * gh;
       c.count = gw * gh * NT;
       e.count = gw * gh;
-      renderer.compute([a, c, e]);
+      if (ofs) {
+        renderer.compute([a, ofsReset, c]);
+        if (cache.traceOfs()) renderer.compute(merges[st.n & 1]);
+        renderer.compute(e);
+      } else renderer.compute([a, c, e]);
       st.n++;
     },
     warm: () => st.n > 0 /* the store holds probes (from either pipeline) */,
@@ -313,7 +360,7 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
         for (const t of [...meta, ...rad, sh]) t.dispose();
         st.tex = null;
       }
-      for (const p of passes.flat()) p.dispose?.();
+      for (const p of [...passes.flat(), ofsReset, ...(merges || [])]) p?.dispose?.();
     }
   };
 }
