@@ -47,11 +47,18 @@ export const snowNormal = () =>
 export const snowSparkle = () => {
  const K = L.sparkle;
  const fp = length(fwidth(positionWorld));
+ const view = normalize(cameraPosition.sub(positionWorld));
+ /* sparse pin-points: fixed ~3 mm cells, very narrow lobe; the glint amplitude (not the cell size) fades with footprint so far snow never aliases into pixel-sized dots */
+ const g = glint({ roughness: float(K.roughness), density: K.density, sunDir: sunU, sharp: K.sharp, fixedCells: true });
+ const graze = mix(float(K.grazeMin), float(1), pow(float(1).sub(clamp(dot(normalWorld, view), 0, 1)), K.graze));
+ const sunLit = smoothstep(K.shadeLo, K.shadeHi, dot(normalWorld, normalize(vec3(sunU))));
  return sunC
-  .mul(glint({ roughness: float(K.roughness), density: K.density, sunDir: sunU }))
+  .mul(g)
   .mul(float(1).sub(smoothstep(K.fadeLo, K.fadeHi, fp)))
+  .mul(graze)
+  .mul(sunLit)
   .mul(fresh())
-  .mul(K.strength / 0.35);
+  .mul(K.strength);
 };
 
 /* ---- lamp pool light on snow and wet patches (paving.json snowLook.poolSnow / wetStreak) ----
