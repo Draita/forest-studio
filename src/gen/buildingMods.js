@@ -1068,7 +1068,13 @@ export function modern_(B, m, f, pal, k = 0) {
   for (let i = 0; i <= n; i++) B.box('metal', f, -m.w / 2 + m.w * i / n, m.y + m.h / 2, 0.08, MM['curtain/grid'].mullionW, m.h, 0.1, MC.metal);
  } else if (m.type === 'shopfront' && M) shop_(B, m, f, pal);
  else if (m.type === 'balcony') balcony_(B, m, f, pal, dep);
- else if (m.type === 'pier') {
+ else if (m.type === 'vent') {
+  /* louvred grille: dark box in a pale frame, four slats, a hood lip on top */
+  const fr = M ? M.wall.map(x => x * 1.2) : MC.slab;
+  B.box('metal', f, 0, m.y + m.h / 2, 0.02, m.w, m.h, 0.04, MC.metal);
+  B.box('concrete', f, 0, m.y + m.h + 0.02, 0.05, m.w + 0.1, 0.04, 0.1, fr, 'bd');
+  for (let i = 0; i < 4; i++) B.box('metal', f, 0, m.y + m.h * (i + 0.7) / 4.4, 0.055, m.w - 0.08, 0.035, 0.05, fr.map(x => x * 0.7));
+ } else if (m.type === 'pier') {
   B.box('concrete', f, 0, m.y + m.h / 2, m.d / 2, m.w, m.h, m.d, M ? M.wall.map(x => x * 1.1) : MC.slab, 'bd');
  } else if (m.type === 'canopy') {
   B.box('metal', f, 0, m.y + m.h / 2, m.d / 2, m.w, m.h, m.d, MC.canopy);

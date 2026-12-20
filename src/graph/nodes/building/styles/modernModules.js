@@ -26,7 +26,7 @@ export const MODERN_MODULES = MM;
 const RIB = MM['window/ribbon'];
 
 /* modules this file owns: the modernMods node strips them before it re-places */
-export const isModernModule = m => m.type === 'shopfront' || m.type === 'balcony' || m.type === 'curtain' || m.type === 'canopy' || m.type === 'rooftop' || m.type === 'pier' || m.type === 'blank' || m.type === 'window' && m.var === 'ribbon';
+export const isModernModule = m => m.type === 'shopfront' || m.type === 'balcony' || m.type === 'curtain' || m.type === 'canopy' || m.type === 'rooftop' || m.type === 'pier' || m.type === 'vent' || m.type === 'blank' || m.type === 'window' && m.var === 'ribbon';
 
 /*
  * placeModernModules(spec, style, rng, o) -> modules[] (new array, only the modules this file owns)
@@ -51,6 +51,13 @@ export function placeModernModules(spec, style, rng, o = {}) {
    if (mw.ribbon > 0 && k > 0 && (o.ribbon ?? true)) {
     const on = wallRand(spec, wi, 1) < (f.ribbonChance ?? 0.3);
     if (on) out.push({ type: 'window', var: 'ribbon', wall: wi, u: w.len / 2, y: ys[k] + (style.sill || RIB.sill), w: w.len - 2 * Math.max(edge, 0.4), h: f.ribbonH || RIB.h, mull: f.mullionEvery || RIB.mullEvery, floor: k, ...(partyOpen ? { open: 1 } : {}) });
+   }
+   /* louvred vent / grille on plain side and back walls of punched-window blocks (variety.vent): a few per wall, low on the ground floor and every few floors above */
+   if (!(mw.curtain > 0) && !w.street && !w.party && w.len >= LOOK.variety.vent.minWall) {
+    const V = LOOK.variety.vent;
+    for (let j = 0; j < V.perFloor; j++) {
+     if (wallRand(spec, wi * 31 + k * 7 + j, 11) < (k === 0 ? V.ground : V.upper)) out.push({ type: 'vent', var: 'louvre', wall: wi, u: w.len * (0.12 + 0.76 * wallRand(spec, wi * 31 + k * 7 + j, 12)), y: ys[k] + (k === 0 ? 0.5 : fl.h * 0.55), w: V.w, h: V.h, floor: k });
+    }
    }
    /* stair-core strip on a plain side / back wall of a punched-window block: one narrow full-height glazed bay per floor, same position on every floor (modernLook.json variety.stair) */
    if (!(mw.curtain > 0) && k > 0 && !w.street && !w.party && w.len >= LOOK.variety.stair.minWall && wallRand(spec, wi, 7) < LOOK.variety.stair.chance) {

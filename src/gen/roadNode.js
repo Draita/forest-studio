@@ -90,7 +90,7 @@ export function coverLook(E, G) {
  const n = (sc, off) => mx_noise_float(vec3(p.x, p.y.mul(0.37), p.z).mul(f(sc)).add(f(off))).mul(0.5).add(0.5);
  const nn = n(E.scale, 17.3).mul(f(1 - E.mix2)).add(n(E.scale2, 23.9).mul(f(E.mix2)));
  const k = uv(1).y.sub(f(E.lo).add(nn.mul(f(E.amp)))).mul(f(E.sharp)).add(0.5).clamp(0, 1);
- const vc = vertexColor().max(0.04);
+ const vc = vertexColor().rgb.max(0.04);
  const lum = vc.x.add(vc.y).add(vc.z).div(3);
  const rut = f(1).sub(smoothstep(f(G.rutLo), f(G.rutHi), lum));
  const near = f(1).sub(smoothstep(f(G.fadeA), f(G.fadeB), positionView.z.negate()));
