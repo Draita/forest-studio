@@ -15,7 +15,7 @@ import { segDist } from '../graph/lib/citygeo.js';
 import KIT from './streetKit.json' with { type: 'json' };
 
 /* lamp spacing, furniture steps and clutter odds per era (streetKit.json) */
-const { lamps: LAMP, every: EV, laneClutter: LANE, facadeClutter: FAC, signals: SIG, busShelter: BUS } = KIT;
+const { clutter: CL, lamps: LAMP, every: EV, laneClutter: LANE, facadeClutter: FAC, signals: SIG, busShelter: BUS } = KIT;
 
 const along = (pts, s) => {
  let a = 0;
@@ -156,11 +156,11 @@ export function placeFurniture(specs, junctions, { lamps = true, furniture = tru
     if (side > 0) add(old ? 'stall' : 'bench-modern', q.x, q.z, q.yaw);
    }
    const q1 = sideAt(along(s.pts, L * 0.3), hw - 1.2, -1);
-   add(old ? 'bench' : 'bench-modern', q1.x, q1.z, q1.yaw);
+   add(old ? CL.oldBench : 'bench-modern', q1.x, q1.z, q1.yaw);
    return;
   }
   if (s.cls === 'court' || s.cls === 'plaza') return;
-  const bench = old ? 'bench' : 'bench-modern';
+  const bench = old ? CL.oldBench : 'bench-modern';
   const every = (step, jit, f) => {
    let k = 0;
    for (let d = step * (0.3 + 0.4 * rng()); d < L - 2; d += step * (1 + jit * (rng() - 0.5)), k++) f(along(s.pts, d), k);
@@ -235,6 +235,27 @@ export function placeFurniture(specs, junctions, { lamps = true, furniture = tru
     const q = sideAt(p, 0.9 * lampSide(k), 1);
     if (free(i, q.x, q.z)) add('manhole', q.x, q.z, 0);
    });
+   /* small clutter along the sidewalk (streetKit.json clutter.modern): own hash stream, so the props above stay put; clear of the props already placed */
+   if (s.cls === 'main' || s.cls === 'lane') {
+    const cr = mul((s.seed ?? 0) * 197 + i * 31 + 5);
+    const CM = CL.modern;
+    const put = (c, type, rot) =>
+     {
+      let k = 0;
+      for (let d = c.step * (0.2 + 0.6 * cr()); d < L - 2; d += (c.step / dens) * (1 + c.jitter * (cr() - 0.5)), k++) {
+       const p = along(s.pts, d);
+       const roll = cr();
+       const q = sideAt(p, edge + c.off, lampSide(k + type.length));
+       if (roll >= c.odds || !free(i, q.x, q.z) || out.some(o => Math.hypot(o.x - q.x, o.z - q.z) < CM.clear)) continue;
+       out.push({ type, x: q.x, z: q.z, rot: q.yaw + rot, scale: 1, v: cr() });
+      }
+     };
+    put(CM.parkingMeter, 'parking-meter', 0);
+    put(CM.newsBox, 'news-box', 0);
+    put(CM.gritBin, 'grit-bin', 0);
+    put(CM.bollard, 'bollard-modern', 0);
+    put(CM.bikeStand, 'bike-stand', Math.PI / 2);
+   }
   }
  });
  for (const b of busStops(specs, junctions)) add('bus-shelter', b.x, b.z, b.yaw);

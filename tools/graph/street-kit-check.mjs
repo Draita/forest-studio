@@ -58,16 +58,21 @@ ok(['cobble', 'setts', 'herringbone', 'fan', 'asphalt', 'pavers', 'granite', 'sl
 const ri = process.argv.indexOf('--root');
 const root = ri > 0 ? resolve(process.argv[ri + 1]) : rootDir;
 const imp = p => import(pathToFileURL(join(root, p)).href);
-const { planStreets, findJunctions, demoCurves } = await imp('src/lib/streetPlan.js');
+const { planStreets, findJunctions, demoCurves, nearestOn } = await imp('src/lib/streetPlan.js');
+const { doorSpots } = await imp('src/lib/townLamps.js');
 const { placeFurniture } = await imp('src/lib/streetPlace.js');
 const { oldTownCars, townLife } = await imp('src/lib/oldTownCars.js');
 const { townClutter, STREET_NAMES } = await imp('src/lib/townClutter.js');
 const { townTrails } = await imp('src/lib/townTrails.js');
 const { bakePaving, PAVE_TILE } = await imp('src/lib/paving.js');
 const { mul } = await imp('src/lib/util.js');
-const { pip } = await imp('src/graph/lib/citygeo.js');
+const { pip, segDist } = await imp('src/graph/lib/citygeo.js');
+const segDist2 = (x, z, a, b) => segDist([x, z], a, b);
 const H = o => createHash('sha256').update(JSON.stringify(o)).digest('hex').slice(0, 16);
 const cur = {};
+const MODERN_CLUTTER = ['parking-meter', 'news-box', 'grit-bin', 'bike-stand', 'bollard-modern'];
+const MC = {};
+let MCbad = 0;
 for (const layout of ['cross', 'lane', 'avenue'])
  for (const era of ['old', 'modern', 'mixed'])
   for (const seed of [1, 7, 42]) {
@@ -76,9 +81,19 @@ for (const layout of ['cross', 'lane', 'avenue'])
    const walls = [[-8, 3, 8, 3], [-8, -3, 8, -3], [10, 4, 30, 4.2]];
    const fur = placeFurniture(specs, js, { walls, anchors: [{ type: 'gate', x: 50, z: 0 }], density: 1 }, mul(seed));
    cur[`furniture ${layout}/${era}/${seed}`] = H(fur) + ':' + fur.length;
+   if (era === 'modern') {
+    /* modern clutter (streetKit.json clutter.modern): none on a carriageway, none inside a junction */
+    for (const o of fur) {
+     if (!MODERN_CLUTTER.includes(o.type)) continue;
+     MC[o.type] = (MC[o.type] ?? 0) + 1;
+     if (o.type !== 'bollard-modern' && specs.some(sp => sp.cls !== 'plaza' && nearestOn(sp.pts, o.x, o.z).d < sp.width / 2)) MCbad++;
+    }
+   }
   }
 for (const seed of [1, 5, 9])
  cur['cars' + seed] = H(oldTownCars([{ pts: [[-60, 0], [0, 2], [60, 0]], width: 7 }, { pts: [[0, 0], [0, 80]], width: 5.5 }], { plaza: [[-10, -10], [10, -10], [10, 10], [-10, 10]], gates: [[30, 1]], rng: mul(seed) }));
+for (const k of MODERN_CLUTTER) ok((MC[k] ?? 0) >= (k === 'bollard-modern' ? 1 : 3), `modern streets: ${MC[k] ?? 0} ${k} over the 9 demo layouts (floor ${k === 'bollard-modern' ? 1 : 3})`);
+ok(MCbad === 0, `modern clutter: none on a carriageway (${MCbad}; bollard-modern excluded, the plaza ring of the older rules stands on the plaza)`);
 cur.tile = H(PAVE_TILE);
 for (const k of Object.keys(PAVE_TILE)) {
  const b = bakePaving(k, { seed: 3, N: 64, dust: k === 'cobble' ? 0.4 : 0 });
@@ -114,6 +129,28 @@ cur.streetNames = H(STREET_NAMES);
   say(`townTrails${seed}: ${t.trails.n} prints, ${t.trails.p.filter(q => q[6] === 1).length} on old streets / plaza, cap ${LIFE.trails.cap}`);
   ok(t.trails.n > 50 && t.trails.p.every(q => !t.specs.some(sp => pip(sp.footprint, q[0], q[1]))), `townTrails${seed}: ${t.trails.n} prints, none inside a house`);
   cur['townClutter' + seed] = H(clutter) + ':' + clutter.length;
+  {
+   /* old-town clutter (streetKit.json clutter): counts per type above a floor, ground props clear of every carriageway and 0.6 m off every door, all wall-mounted ones carry a height */
+   const CC = KIT.clutter;
+   const cnt = {};
+   for (const o of clutter) cnt[o.type] = (cnt[o.type] ?? 0) + 1;
+   const NEWT = ['planter', 'flower-box', 'a-frame', 'shop-sign', 'cast-bollard'];
+   const floor = { planter: 2, 'flower-box': 2, 'cast-bollard': 2 };
+   say(`townClutter${seed}: ${clutter.length} props, ` + NEWT.map(k => `${k} ${cnt[k] ?? 0}`).join(', '));
+   ok(Object.entries(floor).every(([k, n]) => (cnt[k] ?? 0) >= n) && NEWT.every(k => (cnt[k] ?? 0) <= CC.caps[k]), `townClutter${seed}: planter / flower-box / cast-bollard counts at or above the floor (${JSON.stringify(floor)}), all under the caps`);
+   const doors = doorSpots(t.specs.map(l => specFromLot(l, { sample: height })));
+   const edges = t.streets.edges.filter(e => e.cls !== 'track');
+   let onRoad = 0;
+   let nearDoor = 0;
+   for (const o of clutter) {
+    if (!NEWT.includes(o.type)) continue;
+    if (doors.some(d => Math.hypot(d[0] - o.x, d[1] - o.z) < 0.6)) nearDoor++;
+    if (o.y === undefined && edges.some(e => segDist2(o.x, o.z, t.streets.verts[e.a], t.streets.verts[e.b]) < (e.w ?? 4) / 2)) onRoad++;
+   }
+   ok(nearDoor === 0, `townClutter${seed}: no new clutter within 0.6 m of a door`);
+   ok(onRoad === 0, `townClutter${seed}: no new ground clutter on a carriageway`);
+   ok(clutter.every(o => !['flower-box', 'shop-sign'].includes(o.type) || Number.isFinite(o.y)), `townClutter${seed}: window boxes and shop signs sit on the wall at a height`);
+  }
  }
 }
 {
@@ -184,6 +221,24 @@ cur.streetNames = H(STREET_NAMES);
    ok(gl / n >= 0.1 && gl / n <= 0.4, `asphalt: glossy share ${(gl / n * 100).toFixed(1)}% in 10..40%`);
    ok(lo >= WR.min - 1e-9 && WR.min >= 0.08 && WR.puddle.rough >= 0.08, `asphalt: roughness floor ${lo.toFixed(2)} (min ${WR.min}, puddle ${WR.puddle.rough}) >= 0.08`);
    ok(WR.base >= 0.55 && sum / n >= 0.4, `asphalt: damp road stays rough (base ${WR.base}, mean ${(sum / n).toFixed(2)})`);
+  }
+  {
+   /* old-town lantern post: a lantern head of 0.3-0.45 m width and 0.3 m+ of glass, a cap above it (0.55 m+ of frame in all), bulb present, a decorative foot wider than the shaft */
+   const { streetProp } = await imp('src/gen/streetProps.js');
+   for (let v = 0; v < 3; v++) {
+    const G = streetProp('lantern-post', (v + 0.5) / 3).g;
+    const bb = k => {
+     G[k].computeBoundingBox();
+     return G[k].boundingBox;
+    };
+    const gl = bb('glass');
+    const bu = bb('bulb');
+    const pa = bb('paint');
+    const gw = gl.max.x - gl.min.x;
+    const gh = gl.max.y - gl.min.y;
+    const head = pa.max.y - gl.min.y;
+    ok(gw >= 0.3 && gw <= 0.45 && gh >= 0.3 && head >= 0.55 && head <= 0.8 && bu.max.y > gl.min.y && bu.min.y >= gl.min.y && pa.max.x - pa.min.x >= 0.55, `lantern post ${v}: glass head ${gw.toFixed(2)} x ${gh.toFixed(2)} m, ${head.toFixed(2)} m with cap, lit core, foot ${(pa.max.x - pa.min.x).toFixed(2)} m wide`);
+   }
   }
   {
    /* stall roof snow (streetProps.js roofSlab, streetKit.json roofSlab): every snow vertex lies within the roof outline + 0.12 m in plan and 0.02-0.15 m above the roof plane */

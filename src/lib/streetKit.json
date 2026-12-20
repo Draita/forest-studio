@@ -20,6 +20,31 @@
   "poolLight": { "_": "night light pools of the street lamps (gen/streets.js poolLight bakes the rgb light per vertex into attribute pl on the road / sidewalk / snow meshes; gen/propmats.js poolEmissive adds emissive = max(albedo, albedoMin) * pl * gain * night, no scene lights). Per pool: lum * col * (1 - t)^exp / (1 + t * r^2 / core^2), t = (d / r)^2: ~inverse-square within core metres of the lamp, smooth to 0 at r. gain = overall strength (linear radiance on albedo 1 at lum 1; 2 = tuned in Live on Modern city, 3+ washes the snow out), albedoMin = floor on the surface albedo so dark asphalt still shows the pool, exp = edge falloff power, core = metres of the bright core. night = the town lights switch (main.js townLit): fully on at elevation fullElev (deg) and below, 0 at or above dayElev, smoothstep between; 'on' forces 1. Per lamp type (road.pool.<type>): lum, col (light colour, linear).", "gain": 2, "albedoMin": 0.14, "exp": 1.5, "core": 5, "fullElev": -2, "dayElev": 4 },
   "pool": { "_": "albedo tint baked into the snow colour (daytime / dusk, gen/streets.js poolAt): r radius m, off = metres ahead of the lamp foot, k strength, tint rgb multiplier; lum / col = the night light of road.poolLight.", "led-pole": { "r": 11, "off": 2.2, "k": 0.55, "tint": [0.92, 1.08, 1.3], "lum": 1.5, "col": [0.78, 0.92, 1.15] }, "lantern-post": { "r": 4, "off": 0, "k": 0.5, "tint": [1.3, 1.05, 0.72], "lum": 1.0, "col": [1.25, 0.8, 0.42] }, "plaza-lamp": { "r": 5, "off": 0, "k": 0.5, "tint": [0.95, 1.08, 1.28], "lum": 1.1, "col": [0.85, 0.95, 1.15] }, "wall-lantern": { "r": 2.8, "off": 0, "k": 0.4, "tint": [1.3, 1.05, 0.72], "lum": 0.6, "col": [1.25, 0.8, 0.42] }, "hanging-lamp": { "r": 3, "off": 0, "k": 0.4, "tint": [1.3, 1.05, 0.72], "lum": 0.7, "col": [1.25, 0.8, 0.42] } }
  },
+ "clutter": {
+  "_": "street clutter that makes the streets look lived in (placement: lib/townClutter.js for the old-look town, lib/streetPlace.js for the modern kerbs; props: gen/streetProps.js). Own hash streams, so the older props stay where they were. OLD (townClutter, per street door, wall-relative; none within doorClear m of any door centre and ground props stay roadClear m beyond the carriageway edge): door.odds = cumulative-by-weight table [type, weight] rolled once per door (rest = nothing; weights sum <= 1), off = metres from the wall to the prop centre, gap = metres from the door edge to the prop, turn = random yaw spread, flowerBox = chance per ground-floor street window of a window box (height sill + 0.12 m), shopSign = chance of a bracket sign beside a shop door at y m above the floor, bollard = chance of a cast bollard pair at a junction corner, caps = max per type. MODERN (placeFurniture, per street, along the sidewalk edge): step / jitter / odds per type, off = metres beyond the sidewalk edge line (+ = towards the buildings); oldBench = the bench type of old-era streets.",
+  "doorClear": 0.7,
+  "roadClear": 0.2,
+  "door": {
+   "odds": [["planter", 0.16], ["sled", 0.08], ["crate", 0.08], ["barrel", 0.07], ["bicycle", 0.07], ["shovel", 0.07], ["a-frame", 0.05]],
+   "off": { "planter": 0.32, "sled": 0.42, "crate": 0.4, "barrel": 0.42, "bicycle": 0.3, "shovel": 0.12, "a-frame": 0.45 },
+   "gap": 0.8,
+   "turn": { "planter": false, "sled": true, "crate": true, "barrel": true, "bicycle": false, "shovel": false, "a-frame": true },
+   "shopOdds": [["a-frame", 0.5], ["planter", 0.25]]
+  },
+  "flowerBox": 0.22,
+  "shopSign": { "odds": 0.7, "y": 2.55, "gap": 1.1 },
+  "bollard": 0.6,
+  "oldBench": "bench-snow",
+  "caps": { "planter": 30, "flower-box": 36, "a-frame": 14, "shop-sign": 14, "sled": 12, "crate": 20, "barrel": 20, "shovel": 14, "cast-bollard": 16, "bicycle": 10 },
+  "modern": {
+   "parkingMeter": { "step": 38, "jitter": 0.5, "odds": 0.8, "off": 0.15 },
+   "newsBox": { "step": 55, "jitter": 0.5, "odds": 0.7, "off": 0.55 },
+   "gritBin": { "step": 90, "jitter": 0.4, "odds": 0.7, "off": 0.6 },
+   "bollard": { "step": 60, "jitter": 0.5, "odds": 0.6, "off": 0.45 },
+   "bikeStand": { "step": 75, "jitter": 0.5, "odds": 0.8, "off": -0.3 },
+   "clear": 1.4
+  }
+ },
  "oldLamps": { "_": "street lamps of the old town sink (lib/townLamps.js): the old-era placeFurniture rules (the lamps block below) on the town streets, then dropped when too near a door / well or stall / parked car / footprint; wallOut = metres the pool of a wall lantern is moved out from the facade", "types": ["lantern-post", "wall-lantern", "hanging-lamp"], "lampSpacing": 30, "doorClear": 1.2, "specialClear": 2.5, "carClear": 2.5, "footprintClear": 0.3, "wallOut": 1, "cap": 400 },
  "lamps": { "narrowWidth": 5, "narrowSpacing": 1.25, "gapOld": 1.5, "gapModern": 1.05, "oldSkip": 0.22, "wallLanternOdds": 0.6, "hangingGap": 26, "wallLanternStep": 4, "wallLanternGap": 11, "wallLanternGapJitter": 5 },
  "every": {
