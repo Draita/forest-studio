@@ -79,7 +79,7 @@ export function macroGrid(world = {}) {
     let sum = 0, amp = .5, wt = 1, nn = 0, fx = u * f0, fz = v * f0;
     for (let k = 0; k < 6; k++) { let r = 1 - Math.abs(2 * vn(fx, fz, s + 40 + k * 3) - 1); r = Math.pow(r, pw) * wt; wt = clamp(r * 2, 0, 1); sum += r * amp; nn += amp; amp *= .5; fx = fx * 2.07 + 3.1; fz = fz * 2.07 - 1.7; }
     const env = fbm(x / 6000 / SC, z / 6000 / SC, s + 3, 2);
-    h[c] = 150 + .7 * mtnH * (.3 * env + .7 * Math.min(1, (sum / nn) * 2) * (.45 + .55 * env));
+    h[c] = 150 + .8 * mtnH * (.25 * env + .75 * Math.pow(Math.min(1, (sum / nn) * 2), 1.5) * (.4 + .6 * env));
   }
   lap('2 noise', t);
   /* 3 peaks */
@@ -97,7 +97,7 @@ export function macroGrid(world = {}) {
   }
   for (const p of peaks) for (let j = Math.max(0, px2(p.z - p.R * 1.4) | 0); j <= Math.min(n - 1, px2(p.z + p.R * 1.4) | 0); j++) for (let i = Math.max(0, px2(p.x - p.R * 1.4) | 0); i <= Math.min(n - 1, px2(p.x + p.R * 1.4) | 0); i++) {
     const dx = i * CELL - HALF - p.x, dz = j * CELL - HALF - p.z, d = Math.hypot(dx, dz), th = Math.atan2(dz, dx), c = j * n + i;
-    let f; if (p.type === 'horn') { const Rr = p.R * (1 + .25 * Math.cos(3 * (th - p.a0))); f = Math.pow(Math.max(0, 1 - d / Rr), 1.5); } else if (p.type === 'dome') f = Math.pow(Math.max(0, 1 - (d / p.R) ** 2), 1.5); else f = Math.pow(Math.max(0, 1 - d / p.R), .8) * (.8 + .2 * Math.cos(th - p.a0));
+    let f; if (p.type === 'horn') { const Rr = p.R * (1 + .4 * Math.cos(4 * (th - p.a0)) + .15 * Math.cos(7 * th)); f = Math.pow(Math.max(0, 1 - d / Rr), 1.15); } else if (p.type === 'dome') f = Math.pow(Math.max(0, 1 - (d / p.R) ** 2), 1.5); else f = Math.pow(Math.max(0, 1 - d / p.R), .8) * (.8 + .2 * Math.cos(th - p.a0));
     if (f > 0 && p.h > h[c]) h[c] += (p.h - h[c]) * f;
   }
   lap('3 peaks', t);
@@ -115,8 +115,8 @@ export function macroGrid(world = {}) {
   /* talus relaxation (Jacobi, all lower neighbours): ~38 deg (.78) on most of the map, steeper rock faces (up to 1.3) on a few percent, so no long vertical walls */
   /* G14 / G11: crest cells (convex: the top 3 % of 4-neighbour curvature after incision) and peak cells hold a steeper talus (crest +0.25, peaks 45 deg) instead of being
      skipped: a full skip left 9 % of cells with > 40 m neighbour drops (cliff curtains, macro-check) */
-  const crest = new Uint8Array(M), CRT = .1, PKT = 1; { const cv = new Float32Array(M); for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const c = j * n + i; cv[c] = 4 * h[c] - h[c - 1] - h[c + 1] - h[c - n] - h[c + n]; } const q = Float32Array.from(cv).sort()[M * .97 | 0]; for (let c = 0; c < M; c++) crest[c] = cv[c] > Math.max(q, 1) ? 1 : 0; }
-  const tal = new Float32Array(M); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const c = j * n + i; tal[c] = .78 + .55 * sstep(.74, .86, vn(i / 9, j / 9, s + 9)) * sstep(.3, .6, vn(i / 40, j / 40, s + 10)) ; }
+  const FLU = 150, crest = new Uint8Array(M), CRT = .1, PKT = 1; { const cv = new Float32Array(M); for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const c = j * n + i; cv[c] = 4 * h[c] - h[c - 1] - h[c + 1] - h[c - n] - h[c + n]; } const q = Float32Array.from(cv).sort()[M * .97 | 0]; for (let c = 0; c < M; c++) crest[c] = cv[c] > Math.max(q, 1) ? 1 : 0; }
+  const tal = new Float32Array(M); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const c = j * n + i; tal[c] = .78 + .25 * sstep(450, 1000, h[c]) + .55 * sstep(.74, .86, vn(i / 9, j / 9, s + 9)) * sstep(.3, .6, vn(i / 40, j / 40, s + 10)); }
   for (let c = 0; c < M; c++) tal[c] = Math.max(tal[c] + (crest[c] ? CRT : 0), pkm[c] ? PKT : 0);
   const relax = (passes) => {
   for (let pass = 0; pass < passes; pass++) {
@@ -130,6 +130,15 @@ export function macroGrid(world = {}) {
     for (let i = 0; i < n; i++) { h[i] = h[n + i]; h[M - 1 - i] = h[M - 1 - n - i]; h[i * n] = h[i * n + 1]; h[i * n + n - 1] = h[i * n + n - 2]; } /* edge ring follows its neighbour: the relax loop skips it */
   }; relax(60);
   lap('5b thermal', t); globalThis.DBG?.('thermal', h);
+  /* 5c fall-line fluting: ribs and gullies parallel to the slope on high steep faces (noise across the fall line, long along it) */
+  t = performance.now(); { const sl = slopeGrid(h, n), g = Float32Array.from(h);
+    for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
+      const c = j * n + i, A = FLU * sstep(.3, .7, sl[c]) * sstep(450, 1000, g[c]); if (A < 1) continue;
+      const gx = g[c + 1] - g[c - 1], gz = g[c + n] - g[c - n], m = Math.hypot(gx, gz) || 1, ux = -gz / m, uz = gx / m, x = i * CELL - HALF, z = j * CELL - HALF, q = x * ux + z * uz, a = x * gx / m + z * gz / m;
+      const r = 1 - Math.abs(2 * vn(q / 420, a / 1300, s + 70) - 1), r2 = 1 - Math.abs(2 * vn(q / 170, a / 700, s + 71) - 1);
+      h[c] += A * (.6 * (r - .5) + .4 * (r2 - .5));
+    } }
+  relax(10); lap('5c flutes', t);
   /* 6 flow */
   t = performance.now(); fl = fill(h); acc = accum(fl, n); lap('6 flow', t);
   /* 7 valley floors + plateaus toward the 150 m low-pass, then cirque basins */
