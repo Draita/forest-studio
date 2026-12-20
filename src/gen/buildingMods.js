@@ -348,6 +348,9 @@ export function window_(B, m, f, pal, lit, rc = 0) {
  const gc = lv ? g : [GLASS[0] * (0.7 + 0.9 * wk), GLASS[1] * (0.7 + 0.9 * wk), GLASS[2] * (0.8 + 1.1 * wk)];
  /* lit pane: own dim and warm / cool shift per window, pane-local uv (0..1) for the ceiling-light falloff (propmats wglassq, buildingLook winGlow) */
  const WG = LOOK.winGlow;
+ /* per-window room seed carried in the integer part of the pane uv.x (propmats wglassq decodes it: u = (fract(x) - 0.001) / 0.998, seed = floor(x)); constant over the window so frost grids and blind quads agree */
+ const WK = Math.floor(wh(pal.seed, m, 6) * 64);
+ const wu = (u, v) => [0.001 + 0.998 * u + WK, v];
  const wd = WG.dim[0] + (WG.dim[1] - WG.dim[0]) * wk;
  const ww = (wh(pal.seed, m, 5) - 0.5) * 2 * WG.warm;
  const gl = lv ? [g[0] * wd * (1 + ww), g[1] * wd, g[2] * wd * (1 - ww)] : gc;
@@ -361,7 +364,7 @@ export function window_(B, m, f, pal, lit, rc = 0) {
   }
  }
  if (!fc2.length) {
-  B.quad(lv ? 'wglassq' + lv : gk, toW(f, -w / 2, y, 0.015), toW(f, w / 2, y, 0.015), toW(f, w / 2, y + h, 0.015), toW(f, -w / 2, y + h, 0.015), f.n, gl, lv ? { uv: [[0, 0], [1, 0], [1, 1], [0, 1]] } : undefined);
+  B.quad(lv ? 'wglassq' + lv : gk, toW(f, -w / 2, y, 0.015), toW(f, w / 2, y, 0.015), toW(f, w / 2, y + h, 0.015), toW(f, -w / 2, y + h, 0.015), f.n, gl, lv ? { uv: [wu(0, 0), wu(1, 0), wu(1, 1), wu(0, 1)] } : undefined);
  } else {
   const NX = FR.grid[0];
   const NY = FR.grid[1];
@@ -390,7 +393,7 @@ export function window_(B, m, f, pal, lit, rc = 0) {
   for (let iy = 0; iy < NY; iy++) {
    for (let ix = 0; ix < NX; ix++) {
     const q = [G[iy][ix], G[iy][ix + 1], G[iy + 1][ix + 1], G[iy + 1][ix]];
-    B.quad(lv ? 'wglassq' + lv : gk, q[0].p, q[1].p, q[2].p, q[3].p, f.n, (p, i) => q[i].c, lv ? { uv: q.map(v => v.u) } : undefined);
+    B.quad(lv ? 'wglassq' + lv : gk, q[0].p, q[1].p, q[2].p, q[3].p, f.n, (p, i) => q[i].c, lv ? { uv: q.map(v => wu(v.u[0], v.u[1])) } : undefined);
    }
   }
  }
@@ -414,7 +417,7 @@ export function window_(B, m, f, pal, lit, rc = 0) {
    const bh = h * (0.25 + 0.5 * wh(pal.seed, m, 4));
    /* lit room: the blind is lit from behind (a dimmer warm fabric, same ceiling-light falloff as the pane, brightest at the top), not a flat grey slab beside a bright strip */
    const v0 = 1 - bh / h;
-   B.quad('wglassq' + lv, toW(f, -w / 2, y + h - bh, 0.022), toW(f, w / 2, y + h - bh, 0.022), toW(f, w / 2, y + h, 0.022), toW(f, -w / 2, y + h, 0.022), f.n, gl.map((x, i) => x * WG.blind * [1, 0.95, 0.85][i]), { uv: [[0, v0], [1, v0], [1, 1], [0, 1]] });
+   B.quad('wglassq' + lv, toW(f, -w / 2, y + h - bh, 0.022), toW(f, w / 2, y + h - bh, 0.022), toW(f, w / 2, y + h, 0.022), toW(f, -w / 2, y + h, 0.022), f.n, gl.map((x, i) => x * WG.blind * [1, 0.95, 0.85][i]), { uv: [wu(0, v0), wu(1, v0), wu(1, 1), wu(0, 1)] });
   } else if (bl > 0.9) {
    /* bare window */
   } else {
