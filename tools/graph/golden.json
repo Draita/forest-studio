@@ -262,31 +262,31 @@
     "geometry": "6ec320f925cf307b",
     "instances": "ce8e5653afb142d9",
     "fields": "9b7a9de8036a7ac7",
-    "other": "af371734f5d975a0"
+    "other": "cbdc18469c11972d"
    },
    "2": {
     "geometry": "6945c8f63b7e1e9a",
     "instances": "ff5a565baef46d33",
     "fields": "9b7a9de8036a7ac7",
-    "other": "af371734f5d975a0"
+    "other": "cbdc18469c11972d"
    },
    "3": {
     "geometry": "42a097744d4e7155",
     "instances": "4937b500b618a257",
     "fields": "9b7a9de8036a7ac7",
-    "other": "af371734f5d975a0"
+    "other": "cbdc18469c11972d"
    },
    "4": {
     "geometry": "28526433264c2a42",
     "instances": "322394f6806b4638",
     "fields": "9b7a9de8036a7ac7",
-    "other": "af371734f5d975a0"
+    "other": "cbdc18469c11972d"
    },
    "5": {
     "geometry": "920633c655a325b5",
     "instances": "0622b8fb4314805a",
     "fields": "9b7a9de8036a7ac7",
-    "other": "af371734f5d975a0"
+    "other": "cbdc18469c11972d"
    }
   },
   "preset:Modern city": {
@@ -326,31 +326,31 @@
     "geometry": "ff0cde8ba233ad0f",
     "instances": "c26e393bddd5cbf6",
     "fields": "11bb591d2211ba12",
-    "other": "db4da50a19e0a3b7"
+    "other": "25fcf452c6ab52c5"
    },
    "2": {
     "geometry": "ff0cde8ba233ad0f",
     "instances": "c26e393bddd5cbf6",
     "fields": "11bb591d2211ba12",
-    "other": "db4da50a19e0a3b7"
+    "other": "25fcf452c6ab52c5"
    },
    "3": {
     "geometry": "ff0cde8ba233ad0f",
     "instances": "c26e393bddd5cbf6",
     "fields": "11bb591d2211ba12",
-    "other": "db4da50a19e0a3b7"
+    "other": "25fcf452c6ab52c5"
    },
    "4": {
     "geometry": "ff0cde8ba233ad0f",
     "instances": "c26e393bddd5cbf6",
     "fields": "11bb591d2211ba12",
-    "other": "db4da50a19e0a3b7"
+    "other": "25fcf452c6ab52c5"
    },
    "5": {
     "geometry": "ff0cde8ba233ad0f",
     "instances": "c26e393bddd5cbf6",
     "fields": "11bb591d2211ba12",
-    "other": "db4da50a19e0a3b7"
+    "other": "25fcf452c6ab52c5"
    }
   },
   "preset:Snowy old town": {
@@ -358,31 +358,31 @@
     "geometry": "6bf4a33b0e10d212",
     "instances": "db51351c216d6801",
     "fields": "f0c49faf0d6bf998",
-    "other": "541e422d50f8b9c6"
+    "other": "944e127c735a28d7"
    },
    "2": {
     "geometry": "d9cb3679e41bb213",
     "instances": "457ad10e7c61898d",
     "fields": "f0c49faf0d6bf998",
-    "other": "541e422d50f8b9c6"
+    "other": "944e127c735a28d7"
    },
    "3": {
     "geometry": "26068ffd23a7dc31",
     "instances": "6a724734119c6746",
     "fields": "f0c49faf0d6bf998",
-    "other": "541e422d50f8b9c6"
+    "other": "944e127c735a28d7"
    },
    "4": {
     "geometry": "398c57d4b011d6ab",
     "instances": "01f210f7f7ba1502",
     "fields": "f0c49faf0d6bf998",
-    "other": "541e422d50f8b9c6"
+    "other": "944e127c735a28d7"
    },
    "5": {
     "geometry": "57c0ac4213ef10ee",
     "instances": "4e8d7c49d9408e5e",
     "fields": "f0c49faf0d6bf998",
-    "other": "541e422d50f8b9c6"
+    "other": "944e127c735a28d7"
    }
   },
   "audit:ground": {

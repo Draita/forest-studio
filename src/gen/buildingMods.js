@@ -275,7 +275,12 @@ export function window_(B, m, f, pal, lit, rc = 0) {
  const wk = hh(pal.seed + 3, Math.round(fo.o[0] * 10), Math.round(y * 10) + Math.round(fo.o[2] * 10) * 977);
  /* dark panes pick up a little sky (varied per window); lit ones are warm */
  const gc = lv ? g : [GLASS[0] * (0.7 + 0.9 * wk), GLASS[1] * (0.7 + 0.9 * wk), GLASS[2] * (0.8 + 1.1 * wk)];
- B.quad(gk, toW(f, -w / 2, y, 0.015), toW(f, w / 2, y, 0.015), toW(f, w / 2, y + h, 0.015), toW(f, -w / 2, y + h, 0.015), f.n, gc);
+ /* lit pane: own dim and warm / cool shift per window, pane-local uv (0..1) for the ceiling-light falloff (propmats wglassq, buildingLook winGlow) */
+ const WG = LOOK.winGlow;
+ const wd = WG.dim[0] + (WG.dim[1] - WG.dim[0]) * wk;
+ const ww = (wh(pal.seed, m, 5) - 0.5) * 2 * WG.warm;
+ const gl = lv ? [g[0] * wd * (1 + ww), g[1] * wd, g[2] * wd * (1 - ww)] : gc;
+ B.quad(lv ? 'wglassq' + lv : gk, toW(f, -w / 2, y, 0.015), toW(f, w / 2, y, 0.015), toW(f, w / 2, y + h, 0.015), toW(f, -w / 2, y + h, 0.015), f.n, gl, lv ? { uv: [[0, 0], [1, 0], [1, 1], [0, 1]] } : undefined);
  /* inner reveal: the wall thickness around the opening */
  const rv = pal.wall.map(x => x * 0.8);
  B.box(pal.wk, f, -w / 2 - 0.02, c, 0.0, 0.04, h, 0.06, rv);
