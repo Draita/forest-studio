@@ -1,8 +1,10 @@
-// Macro forest (plan 4b-4c): mid-tier impostors outside the window, streamed per 312 m chunk from workers, one instanced draw per tree shape, drawn as shader silhouettes.
+// Macro forest (plan 4b-4c): mid-tier impostors outside the window, streamed per 312 m chunk from workers, one instanced draw per tree shape, drawn as baked 16-view impostors
+// of the window's own grown trees (view picked per instance in the vertex shader), shader silhouettes only for a kind the window has no tree of.
 // Pure logic lives in forestCore.js (tested by tools/graph/macro-forest-check.mjs); this file is the three.js and worker side.
 // Main-thread work per frame is capped at BUDGET_MS: result intake, then the culling plan (a diff against the active set).
 import * as THREE from 'three/webgpu';
-import { attribute, uv, vec2, vec3, vec4, float, fract, sin, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp } from 'three/tsl';
+import { attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, fwidth, log2, round, screenCoordinate } from 'three/tsl';
+import { IMPN } from '../gen/impostor.js';
 import FW from './forestWorker.js?worker&inline';
 import { macro, onMacro } from './world.js';
 import { S as AS } from '../state.js';
@@ -84,7 +86,132 @@ function makeMat(kind) {
 }
 const quad = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0),
  mats = [0, 1, 2, 3].map(makeMat);
-function makeMesh(s) {
+
+// ---- baked impostors (plan 4b): shape s takes the 16-view bake (gen/impostor.js) of a window tree of its species (same preset family: Pine = spruce, Beech, Birch...), else of
+// its kind (any conifer / any broadleaf / any snag). The atlases are copied (~1 MB a shape), so a scene switch that frees the window's bake keeps the forest; the next window
+// tree of that family replaces them. Per instance the vertex shader picks the view nearest the camera (as impostor.js bill does on the CPU) and turns the quad to it.
+const IMP = [], // shape s -> { src, I: { r, y0, h }, rt: [albedo, normal], mat }
+ TAU = Math.PI * 2;
+let scanAt = -1e9,
+ scanDt = 0,
+ waits = 0; // scans in a row with a bake still to come
+const famOf = P => P?.split(' ')[0];
+const kindOf = s => (s > 14 ? 3 : SP[SPECIES[(s / 3) | 0]].far);
+// the window's tree shapes: one entry per impostor getter (shared by the shape's parts), adult crowns vs snags (no alpha-tested cards) vs juveniles (under 60 % of the layer's tallest)
+function windowShapes() {
+ const m = new Map();
+ ST.scene.traverse(o => {
+  const L = o.userData?.lod;
+  if (!L?.vox) return;
+  const P = L.par.userData.p?.preset;
+  if (!P || L.par.userData.p.sk) return;
+  let e = m.get(L.vox.get);
+  if (!e) m.set(L.vox.get, (e = { get: L.vox.get, P, par: L.par, cards: 0, h: 0 }));
+  if (L.mat.alphaTest > 0 || L.mat.userData?.at) e.cards++;
+  if (L.vox.d) e.h = (L.geo.boundingBox ?? (L.geo.computeBoundingBox(), L.geo.boundingBox)).max.y;
+ });
+ const top = new Map();
+ for (const e of m.values()) top.set(e.par, Math.max(top.get(e.par) ?? 0, e.h));
+ return [...m.values()].map(e => ({ ...e, snag: !e.cards, adult: e.cards > 0 && e.h >= 0.6 * top.get(e.par) })).sort((a, b) => (REAL[b.P] ?? 12) - (REAL[a.P] ?? 12) || b.h - a.h);
+}
+function pick(s, W) {
+ const k = kindOf(s),
+  fam = k === 3 ? null : famOf(SP[SPECIES[(s / 3) | 0]].preset),
+  ok = e => (k === 3 ? e.snag : e.adult),
+  c = W.filter(e => ok(e) && famOf(e.P) === fam),
+  f = c.length ? c : W.filter(e => ok(e) && (k === 3 || (famOf(e.P) === 'Pine') === (k === 0)));
+ return f.length ? f[(k === 3 ? s - 15 : s % 3) % f.length] : null;
+}
+const copyRT = (R, t, w, h) => {
+ const o = new THREE.RenderTarget(w, h, { depthBuffer: false });
+ Object.assign(o.texture, { colorSpace: t.colorSpace, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: 4 });
+ R.initRenderTarget(o);
+ R.copyTextureToTexture(t, o.texture); // level 0: the copy rebuilds the mips
+ return o;
+};
+// the impostor material of shape s: textures and the bake's box are uniforms, so a re-bake swaps them without a recompile
+function impMatFor(s) {
+ const inst = attribute('inst', 'vec4'),
+  w = inst.w,
+  U = { tA: texture(new THREE.Texture()), tN: texture(new THREE.Texture()), r: uniform(1), y0: uniform(0), h: uniform(1), dw: uniform(1), dh: uniform(1) },
+  yaw = w.mod(512).div(512).mul(TAU),
+  sc = w.div(512).floor().div(600).mul(HT(s)).div(U.y0.add(U.h)), // the bake's top at the macro tree's height
+  d = cameraPosition.sub(inst.xyz),
+  hd = vec2(d.x, d.z).length().max(0.01),
+  iv = round(atan(d.x, d.z).sub(yaw).mul(IMPN / TAU)).add(IMPN * 2).mod(IMPN), // the view nearest the camera (impostor.js bill)
+  th = yaw.add(iv.mul(TAU / IMPN)),
+  ct = cos(th),
+  st = sin(th),
+  tilt = clamp(atan(d.y, hd).mul(0.5), 0, 0.6), // the top leans away from a high camera (the side views hold to ~20 deg; the old silhouettes did the same)
+  away = vec3(d.x.negate(), 0, d.z.negate()).div(hd),
+  x = positionLocal.x.mul(U.r.mul(2)).mul(sc),
+  y = U.y0.add(positionLocal.y.mul(U.h)).mul(sc),
+  Zw = vec3(st, 0, ct),
+  u2 = vec2(uv().x.add(iv).div(IMPN), uv().y.oneMinus()),
+  A = U.tA.sample(u2),
+  Nt = U.tN.sample(u2),
+  a = A.a.max(1e-3),
+  nq = Nt.xyz.div(Nt.a.max(1e-3)).mul(2).sub(1),
+  Z = cameraViewMatrix.mul(vec4(Zw, 0)).xyz.normalize(),
+  X = cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz.cross(Z).normalize(),
+  r = nz(w.mod(512)),
+  r2 = nz(w.div(512).floor()),
+  px = nz(u2.x.mul(173).floor().add(u2.y.mul(91).floor().mul(57.3)).add(r.mul(40))),
+  dist = positionWorld.sub(cameraPosition).length(),
+  /* coverage lift as impostor.js impMat (thin needles bake as faint alpha, mips average it further), then the dithered fade-in 150-300 m */
+  ml = log2(fwidth(u2.x).mul(U.dw).max(fwidth(u2.y).mul(U.dh)).max(1)),
+  cov = A.a.mul(ml.mul(0.35).add(1.3)).min(1),
+  tint = r.mul(0.3).add(0.85).mul(vec3(r2.mul(0.08).add(0.96), 1, float(1.04).sub(r2.mul(0.08)))), // per-tree tint, like the window's instance colours
+  mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
+ mat.positionNode = inst.xyz.add(vec3(x.mul(ct), 0, x.mul(st).negate())).add(away.mul(y.mul(tilt.sin()))).add(vec3(0, y.mul(tilt.cos()), 0));
+ mat.colorNode = A.rgb.div(a).mul(tint);
+ /* hashed alpha (per screen pixel) against the coverage: a leafless crown bakes as faint twig alpha that a plain alphaTest .5 cut to bare trunks; hashed it reads as the grey twig haze it is */
+ mat.opacityNode = dist.greaterThan(px.mul(150).add(150)).and(cov.greaterThan(fract(fract(screenCoordinate.x.mul(0.06711).add(screenCoordinate.y.mul(0.00584))).mul(52.983)))).select(1, 0);
+ mat.alphaTest = 0.5;
+ mat.normalNode = X.mul(nq.x).add(Z.cross(X).mul(nq.y)).add(Z.mul(nq.z)).normalize();
+ mat.name = 'macroTreesImp';
+ mat.userData.U = U;
+ return mat;
+}
+// every 2 s while the world is on (200 ms while a bake is still to come): bake (within impostor.js's 20 ms / 150 ms budget) and take up the window's shapes; true while one is still waiting for its bake
+function takeBakes() {
+ const t = performance.now(),
+  off = !!globalThis.fs?.noMacroImp;
+ shapes.forEach((h, s) => h && IMP[s] && (h.material.name === 'macroTreesImp') === off && (off ? (h.material = silMat(s)) : (h.material.dispose(), (h.material = IMP[s].mat))));
+ if (off || t - scanAt < scanDt) return false;
+ scanAt = t;
+ const W = windowShapes();
+ let wait = false;
+ for (let s = 0; s < NS; s++) {
+  const e = pick(s, W),
+   cur = IMP[s];
+  if (!e) continue;
+  const I = e.get(ST.R);
+  if (!I) {
+   wait = true;
+   continue;
+  }
+  if (cur?.src === I) continue;
+  const rt = I.tex.map((tx, i) => copyRT(ST.R, tx, i ? I.dim[0] / 2 : I.dim[0], i ? I.dim[1] / 2 : I.dim[1])),
+   mat = cur?.mat ?? impMatFor(s),
+   U = mat.userData.U;
+  U.tA.value = rt[0].texture;
+  U.tN.value = rt[1].texture;
+  U.r.value = I.r;
+  U.y0.value = I.ym - I.h / 2;
+  U.h.value = I.h;
+  U.dw.value = I.dim[0];
+  U.dh.value = I.dim[1];
+  cur?.rt.forEach(o => o.dispose());
+  IMP[s] = { src: I, rt, mat, from: e.P };
+  if (shapes[s] && shapes[s].material.name !== 'macroTreesImp') (shapes[s].material.dispose(), (shapes[s].material = mat)); // the silhouette clone goes
+ }
+ scanDt = wait ? 200 : 2000; // a bake still to come: look again soon
+ waits = wait ? waits + 1 : 0;
+ return wait && waits < 50; // keeps the editor awake for it, ~10 s at most (a bake that never comes must not hold it awake)
+}
+// the fallback silhouette of shape s (no window tree of its kind to bake from)
+function silMat(s) {
  const inst = attribute('inst', 'vec4'),
   w = inst.w,
   k = w.div(512).floor().div(600).mul(HT(s)), // height in m
@@ -96,10 +223,15 @@ function makeMesh(s) {
   asp = nz(w.mod(512)).mul(0.4).add(0.8), // width / height ratio per instance
   y = positionLocal.y,
   lean = nz(w.div(512).floor()).sub(0.5).mul(0.16).mul(y), // the top leans up to 8 % of the height
-  mat = mats[s > 14 ? 3 : SP[SPECIES[(s / 3) | 0]].far].clone();
+  mat = mats[kindOf(s)].clone();
  mat.positionNode = inst.xyz.add(right.mul(positionLocal.x.mul(asp).mul(0.6).add(lean).mul(k))).add(away.mul(y.mul(tilt.sin()).mul(k))).add(vec3(0, y.mul(tilt.cos()).mul(k), 0));
  mat.name = 'macroTrees';
- const g = new THREE.InstancedBufferGeometry(),
+ return mat;
+}
+const matOf = s => (IMP[s] && !globalThis.fs?.noMacroImp ? IMP[s].mat : silMat(s)); // fs.noMacroImp (console): the old silhouettes, for before / after views
+function makeMesh(s) {
+ const mat = matOf(s),
+  g = new THREE.InstancedBufferGeometry(),
   a = new THREE.InstancedBufferAttribute(buf(s), 4).setUsage(THREE.DynamicDrawUsage);
  for (const n of ['position', 'uv', 'normal']) g.setAttribute(n, quad.attributes[n]);
  g.setIndex(quad.index);
@@ -148,6 +280,7 @@ const fr = new THREE.Frustum(),
  dir = new THREE.Vector3();
 export const macroForest = {
  ms: 0, // main-thread ms of the last update()
+ imp: IMP, // shape s -> its taken bake { src, rt, mat, from: the window preset } (checks, console)
  init(scene, renderer) {
   ST.scene = scene;
   ST.R = renderer;
@@ -189,6 +322,7 @@ export const macroForest = {
   const sy = sm.sync(plan(lru.values(), cp, planes));
   busy ||= sy.written + sy.freed > 0 || sy.compacted;
   busy ||= dirty.size > 0;
+  busy ||= takeBakes();
   this.flush();
   this.ms = performance.now() - t0;
   return busy || ST.inflight.size > 0 || ST.q.length > 0;
