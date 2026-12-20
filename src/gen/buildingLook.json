@@ -9,6 +9,7 @@
  "doorOdds": 0.5,
  "trim": { "lightOdds": 0.6, "light": "#efe9dc", "dark": "#cfc6b4" },
  "roof": { "church": "#383d48", "redTileOdds": 0.55 },
+ "roofSnow": { "_": "Steep roof snow (rad, gen/buildings.js): the normal fade (0.45..1.05 rad) would leave a 56 deg church nave bare, so from `from` to `to` the depth floor rises to the fraction `keep`; from `spireFrom` to `spireTo` it falls to `spireKeep` (spires: a light dusting).", "from": 0.8, "to": 0.95, "keep": 0.5, "spireFrom": 1.0, "spireTo": 1.25, "spireKeep": 0.2 },
  "panes": [2, 4, 6, 6, 9],
  "grid": { "2": [2, 1], "4": [2, 2], "6": [2, 3], "9": [3, 3] },
  "replaced": { "single": 0.1, "tilt": 0.2, "singleWhite": 0.6 },

@@ -28,6 +28,8 @@ try {
 
 const FP = await imp('src/graph/nodes/building/facadeProps.js');
 const allSpecs = [];
+let churchNave = 0;
+let churchBad = 0;
 let bad = 0;
 const ok = (c, m) => {
  if (!c) {
@@ -70,6 +72,14 @@ for (const seed of [5, 42]) {
    party += s.walls.filter(w => w.party).length;
    if (mesh) {
     const m = mesh(s, 0.6);
+    if (s.style === 'church' && s.roof.type === 'gabled') {
+     churchNave++;
+     const rs = m.g.rsnow, sl = m.g.slate;
+     /* the nave roof is slate (not the wall stone key) and carries roof snow: slate faces exist, snow-white rsnow vertices sit above the eaves (base + 10.5), which old code left at ~20 */
+     let hi = 0;
+     if (rs) for (let i = 1; i < rs.attributes.position.array.length; i += 3) if (rs.attributes.position.array[i] > s.base + 10.5 && rs.attributes.color.array[i - 1] > 0.5) hi++;
+     if (!(sl && sl.attributes.position.count > 0 && s.roofKey !== 'stone' && hi > 400)) churchBad++;
+    }
     for (const k in m.g) tris += m.g[k].attributes.position.count / 3;
     if (!Object.keys(m.g).length) wrong++;
     for (const w of s.modules.filter(q => q.type === 'window' && q.wall >= 0 && q.var !== 'ribbon')) {
@@ -109,6 +119,7 @@ for (const seed of [5, 42]) {
    if (thrown < 4) console.error(lot.id, e);
   }
  }
+ if (mesh) ok(churchBad === 0, `seed ${seed}: church nave roofs use slate (not stone) and carry roof snow (${churchNave} checked, ${churchBad} bad)`);
  ok(lots.length > 100, `seed ${seed}: ${lots.length} lot specs`);
  ok(thrown === 0, `seed ${seed}: specFromLot${mesh ? ' + buildingMesh' : ''} threw ${thrown}`);
  ok(wrong === 0, `seed ${seed}: ${wrong} malformed specs`);

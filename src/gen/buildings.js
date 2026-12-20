@@ -543,7 +543,10 @@ export function buildingMesh(spec, snow = 0) {
     /* modern flat roofs: the deck snow is flatSnow's (slab, melt holes, drifts, caps) */
     if (flatModern && f.kind === 'flat') continue;
     const pitch = Math.acos(Math.min(1, ny));
-    const dep = (f.kind === 'coping' ? 0.05 : (0.07 + 0.24 * sn) * 1.25) * (1 - sstep(0.45, 1.05, pitch));
+    /* steep roofs (buildingLook.json roofSnow): the depth thins with the pitch (0.45..1.05 rad) but never below a floor fraction up to ~60 deg (church nave); spires above that keep only a light dusting */
+    const RSN = LOOK.roofSnow;
+    const keepK = Math.max(1 - sstep(0.45, 1.05, pitch), RSN.keep * sstep(RSN.from, RSN.to, pitch)) * (1 - sstep(RSN.spireFrom, RSN.spireTo, pitch) * (1 - RSN.spireKeep));
+    const dep = (f.kind === 'coping' ? 0.05 : (0.07 + 0.24 * sn) * 1.25) * keepK;
     /* steep pitches (>~50 deg) only hold a thin dusting: no pillow islands, bullnose and mid-slab thickening fade with the pitch */
     const steepK = 1 - sstep(0.45, 1.05, pitch);
     let lo = Infinity;
