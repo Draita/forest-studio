@@ -432,10 +432,11 @@ export function applyTown(group, town, opts = {}) {
  st.lampBulbs = [];
  const LP = propSet(lamps, ground);
  for (const k in LP.g) {
-  const bulb = k === 'bulb' || k === 'bulbNa' || k === 'bulbLed' || k === 'bulbSod' || k === 'bulbWarm';
+  const bulb = k === 'bulb' || k === 'bulbNa' || k === 'bulbLant' || k === 'bulbLed' || k === 'bulbSod' || k === 'bulbWarm';
   const m = propMesh(LP, k, bulb);
   if (bulb) {
    m.material.userData.lampGain = m.material.emissiveIntensity;
+   m.material.userData.lampDay = k === 'bulbLant' ? KIT.streetLight.lanternDay : 0;
    st.lampBulbs.push(m.material);
   }
   st.misc.add(m);
@@ -491,7 +492,7 @@ export function applyTown(group, town, opts = {}) {
 
 /* lights on/off without a rebuild: uniforms only (string bulbs 40 or unlit; shop windows warm glow or daytime glass with a faint interior).
    ponytail: the shop-glow material is shared by every town layer, so the last town set wins; per-town clones if towns ever differ */
-export function townLight(group, on, night = on ? 1 : 0) {
+export function townLight(group, on, night = on ? 1 : 0, lamp = 1) {
  const st = group.userData.townSink;
  winOn = !!on;
  POOL.value = night;
@@ -499,7 +500,7 @@ export function townLight(group, on, night = on ? 1 : 0) {
   if (o.userData.winLit) o.material.emissiveIntensity = on ? o.userData.winGlow ?? 2.4 : 0;
  });
  for (const b of st?.bulbs ?? []) b.emissiveIntensity = on ? STRJ.fairyEmissive : 0;
- for (const b of st?.lampBulbs ?? []) b.emissiveIntensity = on ? b.userData.lampGain ?? 40 : 0;
+ for (const b of st?.lampBulbs ?? []) b.emissiveIntensity = on ? (b.userData.lampGain ?? 40) * lamp + (b.userData.lampDay ?? 0) * (1 - lamp) : b.userData.lampDay ?? 0;
  const g = MAT.facadeGlow;
  if (g) {
   g.color.set(on ? '#000000' : '#2e3338');
