@@ -68,6 +68,24 @@ const { mul } = await imp('src/lib/util.js');
 const { pip } = await imp('src/graph/lib/citygeo.js');
 const H = o => createHash('sha256').update(JSON.stringify(o)).digest('hex').slice(0, 16);
 const cur = {};
+/* footprints read as walking lines: >= 90% of prints have a neighbour 0.5..0.9 m away on the same line, the sides alternate along a line, and the print is darker than fresh snow */
+const trailLines = tr => {
+ const by = new Map();
+ for (const q of tr.p) (by.get(q[7]) ?? by.set(q[7], []).get(q[7])).push(q);
+ let nb = 0;
+ let alt = 0;
+ let pairs = 0;
+ for (const run of by.values())
+  run.forEach((q, i) => {
+   const near = [run[i - 1], run[i + 1]].filter(Boolean).some(o => Math.hypot(o[0] - q[0], o[1] - q[1]) >= 0.5 && Math.hypot(o[0] - q[0], o[1] - q[1]) <= 0.9);
+   if (near) nb++;
+   if (i) {
+    pairs++;
+    if (run[i - 1][3] !== q[3]) alt++;
+   }
+  });
+ return { nb: nb / Math.max(1, tr.p.length), alt: alt / Math.max(1, pairs) };
+};
 for (const layout of ['cross', 'lane', 'avenue'])
  for (const era of ['old', 'modern', 'mixed'])
   for (const seed of [1, 7, 42]) {
@@ -113,6 +131,12 @@ cur.streetNames = H(STREET_NAMES);
   cur['townTrails' + seed] = H(t.trails) + ':' + t.trails.n;
   say(`townTrails${seed}: ${t.trails.n} prints, ${t.trails.p.filter(q => q[6] === 1).length} on old streets / plaza, cap ${LIFE.trails.cap}`);
   ok(t.trails.n > 50 && t.trails.p.every(q => !t.specs.some(sp => pip(sp.footprint, q[0], q[1]))), `townTrails${seed}: ${t.trails.n} prints, none inside a house`);
+  const tl = trailLines(t.trails);
+  ok(tl.nb >= 0.9, `townTrails${seed}: ${(tl.nb * 100).toFixed(1)}% of prints have a 0.5-0.9 m neighbour on their line`);
+  ok(tl.alt >= 0.95, `townTrails${seed}: ${(tl.alt * 100).toFixed(1)}% of consecutive prints alternate sides`);
+  const lk = LIFE.trails.look;
+  const dentLum = ((lk.dent[0] + lk.dent[1] + lk.dent[2]) / 3) * (1 - lk.ao);
+  ok(dentLum < 0.7 && lk.dent.every((v, i) => v < lk.rim[i]), `townTrails${seed}: print centre ${dentLum.toFixed(2)} x fresh snow (darker than the snow)`);
   cur['townClutter' + seed] = H(clutter) + ':' + clutter.length;
  }
 }
