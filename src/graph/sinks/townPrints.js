@@ -50,9 +50,10 @@ function soleField(k) {
  };
  const arch = Math.round(255 * T.look.arch);
  g.fillStyle = `rgb(${arch},${arch},${arch})`;
- g.fillRect(W / 2 - W * 0.2 * k, H * 0.4, W * 0.4 * k, H * 0.3);
- part(0, 0.74, 0.3, 0.17, 255);
- part(0, 0.3, 0.4, 0.26, 255);
+ const S = T.look.sole;
+ g.fillRect(W / 2 - W * S.waist * k, H * 0.4, W * 2 * S.waist * k, H * 0.3);
+ part(0, S.heel[0], S.heel[1], S.heel[2], 255);
+ part(0, S.ball[0], S.ball[1], S.ball[2], 255);
  const d = g.getImageData(0, 0, W, H).data;
  const f = new Float32Array(W * H);
  for (let i = 0; i < f.length; i++) f[i] = d[i * 4] / 255;

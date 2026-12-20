@@ -8,7 +8,7 @@ import { T } from '../../core/types.js';
 import { bbox } from '../../lib/poly.js';
 import { normSpec, floorYs, fin } from './common.js';
 
-const NEEDS_WALL = new Set(['window', 'door', 'shutter', 'sign', 'balcony', 'brace', 'post', 'canopy', 'curtain']);
+const NEEDS_WALL = new Set(['window', 'door', 'shutter', 'sign', 'balcony', 'brace', 'post', 'canopy', 'curtain', 'vent']);
 
 export function assembleStage(spec, o = {}) {
  const s = normSpec(spec);

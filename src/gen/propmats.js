@@ -1,7 +1,7 @@
 // ---------- prop materials: scanned Poly Haven sets (CC0) and the procedural ones (end grain, carrot, carved runes), the PM registry and propMesh ----------
 import { cvs } from '../lib/dom.js';
 import * as THREE from 'three/webgpu';
-import { positionWorld, materialEmissive, vertexColor, uniform, attribute, diffuseColor, float, vec3, vec4, materialColor, clamp, uv, mix, smoothstep, min, pow, vec2, floor, fract, sin, step, exp, length, Fn, If, mx_noise_float } from 'three/tsl';
+import { normalView, materialNormal, positionWorld, materialEmissive, vertexColor, uniform, attribute, diffuseColor, float, vec3, vec4, materialColor, clamp, uv, mix, smoothstep, min, pow, vec2, floor, fract, sin, step, exp, length, Fn, If, mx_noise_float } from 'three/tsl';
 import { createNoise2D } from 'simplex-noise';
 import { mul, sstep } from '../lib/util.js';
 import { liftColors } from './bgeo.js';
@@ -376,9 +376,9 @@ export const PM = {
  /* lit window with an interior room (interior mapping, roomNode.js); same on / off switch as wlit */
  wroom: (G, on) => ({ roughness: 0.12, metalness: 0.1, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
  /* shop glazing with a deeper shop interior (shopEmissive); same on / off switch */
- wshop: (G, on) => ({ roughness: 0.12, metalness: 0.1, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
+ wshop: (G, on) => ({ vertexColors: false, color: '#000000', roughness: 0.08, metalness: 0, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
  /* old-town shop window interiors (oldShop.json, shopEmissive); its mesh is merged by the town sink (oldShopMat), not built per building */
- wshopold: (G, on) => ({ roughness: 0.12, metalness: 0.1, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
+ wshopold: (G, on) => ({ vertexColors: false, color: '#000000', roughness: 0.08, metalness: 0, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
  /* unlit pane of the modern styles: dim room + fresnel sky reflection (darkEmissive); the vertex colour is the glass tint and the room seed */
  wdark: () => ({ roughness: 0.06, metalness: 0.15 }),
  /* the main pane quad of the old-town windows (buildingMods window_): same glass, plus the per-window glow variation and ceiling-light falloff of its emissiveNode (below) */
@@ -413,8 +413,13 @@ export const snowGeo = g => {
 };
 /* Live sparkle: the clone takes the current Live nodes (sssMat reset its emissive to plain sss): snowMat's roughness AA, and snowLiveN's sparse prop glint instead of the ground's
    (which read as white salt on far roofs and blotches on street snow); main.js lqMats keeps snowW materials in step when Live toggles */
-export const snowClone = () => {
+export const snowClone = (toe = false) => {
  const m = Object.assign(snowMat.clone(), { vertexColors: true, roughnessNode: snowMat.roughnessNode, emissiveNode: snowLiveN() });
+ /* wall-foot drift: the normal map fades out towards the outer edge (vertex attribute 'toe'), so the drift meets the street snow's own shading without an outline */
+ if (toe) {
+  m.normalNode = mix(normalView, materialNormal, float(1).sub(attribute('toe', 'float')));
+  m.customProgramCacheKey = () => 'snowToe';
+ }
  m.userData.snowW = true;
  return m;
 };
@@ -496,7 +501,7 @@ export const propMesh = (G, k, on) => {
    : k === 'lgrime'
    ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, transparent: true, opacity: KIT.streetLight.grime.opacity, depthWrite: false, side: THREE.DoubleSide })
    : sn
-   ? snowClone()
+   ? snowClone(!!G.g[k].attributes.toe)
    : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, ...PM[k](G, on) })
  );
  /* painted sheet metal: roughness varies slowly across the panels (albedoFloor.metalRough), so the sun and lamp highlight breaks up like orange-peel paint instead of one flat grey-blue sheen; the env map is off in Live, so this is the only spec cue */

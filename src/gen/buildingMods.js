@@ -48,6 +48,11 @@ export const vn = (s, x, y) => {
    the kind's seg are cut into pieces of slightly different depth, only the true run ends are rounded. Merged into the 'rsnow' buffer, so no extra draw call. Records B.caps for the checks. */
 export function snowCap(B, f, pal, kind, cx, top, z0, z1, w, meta, kk = 1) {
  const S = SC[kind];
+ /* modern metalwork: a ledge under 10 cm deep holds no snow, and the deeper ones only keep it in patches (own hash), never a continuous ruler line */
+ if (pal.mod && kind === 'ledge') {
+  if (z1 - z0 < 0.1) return;
+  if (hh(pal.seed + 231, Math.round(cx * 10) + Math.round(top * 7), Math.round(z1 * 100)) < 0.45) return;
+ }
  if (!S || !(pal.sn >= SC.minSn) || w < 0.05 || z1 <= z0) return;
  const R = SC.round;
  const p = toW(f, cx, top, (z0 + z1) / 2);
@@ -491,7 +496,14 @@ export function window_(B, m, f, pal, lit, rc = 0) {
     if (kind === 3) {
      B.box('plain', fo, px, top + 0.1 + 0.08 * hk(3), pz, 0.012, 0.2 + 0.16 * hk(3), 0.012, FB.dry);
     } else {
-     B.cone('plain', base, 0.05 + 0.03 * hk(3), 0.012, 0.1 + 0.12 * hk(4), 4, leaf);
+     /* evergreen sprig: dark, uneven size, sunk into the snow, a few leaning; two crossed pyramids look like a clump rather than a toy cone */
+     const PL = FB.plant;
+     const sz = hk(4) * hk(4);
+     const ph = PL.h[0] + (PL.h[1] - PL.h[0]) * sz;
+     const pr = PL.r[0] + (PL.r[1] - PL.r[0]) * (0.4 + 0.6 * hk(3));
+     const sb = [base[0], base[1] - PL.sink * (0.3 + 0.7 * hk(7)), base[2]];
+     B.cone('plain', sb, pr, 0.006, ph + PL.sink * 0.5, 5, leaf.map(x => x * (0.8 + 0.4 * hk(8))));
+     if (hk(9) < 0.6) B.cone('plain', [sb[0] + (hk(10) - 0.5) * 0.05, sb[1], sb[2] + (hk(11) - 0.5) * 0.05], pr * 0.7, 0.005, ph * 0.65, 4, leaf);
      if (kind === 2 && hk(5) < 0.8) B.box('plain', fo, px, top + 0.15 + 0.1 * hk(4), pz, 0.05, 0.05, 0.05, FB.bloom[Math.floor(hk(6) * FB.bloom.length)]);
     }
    }
@@ -1020,7 +1032,7 @@ export function modern_(B, m, f, pal, k = 0) {
     qd(B, 'metal', f, -m.w / 2 + c * cw, m.y, -m.w / 2 + (c + 1) * cw, m.y + sp, sb ? 0.01 : 0.03, M.spandrel.map(x => x * ft * (1 + CF.spandrelVar * (hv * 2 - 1)) * (sb ? CF.shadowTint : 1)));
    }
   }
-  const X = M.look.fx;
+  const X = M.look.fx || ML.styles.curtainWall.fx;
   const zc = zoneCells(M, m.wall, k, cols);
   for (let c = 0; c < cols; c++) {
    const lit = bayLit(litOf(M, m.wall, k, zc[c], lobby ? M.look.lobby.on : 0), c + k * 64 + m.wall * 4099, M.sd);
@@ -1063,7 +1075,13 @@ export function modern_(B, m, f, pal, k = 0) {
   for (let i = 0; i <= n; i++) B.box('metal', f, -m.w / 2 + m.w * i / n, m.y + m.h / 2, 0.08, MM['curtain/grid'].mullionW, m.h, 0.1, MC.metal);
  } else if (m.type === 'shopfront' && M) shop_(B, m, f, pal);
  else if (m.type === 'balcony') balcony_(B, m, f, pal, dep);
- else if (m.type === 'pier') {
+ else if (m.type === 'vent') {
+  /* louvred grille: dark box in a pale frame, four slats, a hood lip on top */
+  const fr = M ? M.wall.map(x => x * 1.2) : MC.slab;
+  B.box('metal', f, 0, m.y + m.h / 2, 0.02, m.w, m.h, 0.04, MC.metal);
+  B.box('concrete', f, 0, m.y + m.h + 0.02, 0.05, m.w + 0.1, 0.04, 0.1, fr, 'bd');
+  for (let i = 0; i < 4; i++) B.box('metal', f, 0, m.y + m.h * (i + 0.7) / 4.4, 0.055, m.w - 0.08, 0.035, 0.05, fr.map(x => x * 0.7));
+ } else if (m.type === 'pier') {
   B.box('concrete', f, 0, m.y + m.h / 2, m.d / 2, m.w, m.h, m.d, M ? M.wall.map(x => x * 1.1) : MC.slab, 'bd');
  } else if (m.type === 'canopy') {
   B.box('metal', f, 0, m.y + m.h / 2, m.d / 2, m.w, m.h, m.d, MC.canopy);
@@ -1153,6 +1171,7 @@ function qd2(B, f, x, y, z, wk, cap, sg, col, key) {
    The wall has a hole from the bulkhead up to the glass top (buildings.js holeOf), the glass sits in it */
 function shop_(B, m, f, pal) {
  const M = pal.mod;
+ const FR = ML.shop.frame[Math.floor(hh(pal.seed, 940, m.wall) * ML.shop.frame.length)];
  const SH = M.look.shop;
  const SP = MM['shopfront/glass'];
  const sd = pal.seed;
@@ -1197,7 +1216,7 @@ function shop_(B, m, f, pal) {
    const e = D * WS.spread;
    B.quad('wspill', toW(f, a, WS.y, 0.15), toW(f, b, WS.y, 0.15), toW(f, b + e, WS.y, D), toW(f, a - e, WS.y, D), [0, 1, 0], WS.col.map(v => v * br), { uv: [[0, 0], [1, 0], [1, 1], [0, 1]] });
   }
-  for (let p = 0; p <= panes; p++) qd(B, 'metal', rf, a + p * pw - SP.post / 2, y0, a + p * pw + SP.post / 2, y1, 0.05, M.frame);
+  for (let p = 0; p <= panes; p++) qd(B, 'metal', rf, a + p * pw - SP.post / 2, y0, a + p * pw + SP.post / 2, y1, 0.05, FR);
   /* fascia board and sign letters, proud of the wall plane above the opening */
   const bc = pickW(ML.sign.boards.map(x => [x, 1]), hh(sd, 926, i));
   const fy = y1 + 0.12 + m.fas / 2;
@@ -1214,13 +1233,13 @@ function shop_(B, m, f, pal) {
   B.quad(open ? 'wsign' : 'wsignd', toW(f, cx - sq.w / 2, fy - sq.h / 2, zl), toW(f, cx + sq.w / 2, fy - sq.h / 2, zl), toW(f, cx + sq.w / 2, fy + sq.h / 2, zl), toW(f, cx - sq.w / 2, fy + sq.h / 2, zl), f.n,
    open ? lc : lc.map(x => x * ML.sign.closedDim), { uv: [[sq.u1, sq.v0], [0, sq.v0], [0, sq.v1], [sq.u1, sq.v1]] });
  });
- qd(B, 'metal', rf, x0, y1 - 0.06, x1, y1, 0.05, M.frame);
+ qd(B, 'metal', rf, x0, y1 - 0.06, x1, y1, 0.05, FR);
  /* door bay: frame posts and head over the glass, handle bar */
  if (Math.abs(door) < m.w / 2 - dw) {
-  qd(B, 'metal', rf, door - dw / 2 - 0.05, y0, door - dw / 2 + 0.03, y0 + 2.3, 0.06, M.frame);
-  qd(B, 'metal', rf, door + dw / 2 - 0.03, y0, door + dw / 2 + 0.05, y0 + 2.3, 0.06, M.frame);
-  qd(B, 'metal', rf, door - dw / 2, y0 + 2.22, door + dw / 2, y0 + 2.3, 0.06, M.frame);
-  qd(B, 'metal', rf, door - 0.02, y0, door + 0.02, y0 + 2.22, 0.06, M.frame);
+  qd(B, 'metal', rf, door - dw / 2 - 0.05, y0, door - dw / 2 + 0.03, y0 + 2.3, 0.06, FR);
+  qd(B, 'metal', rf, door + dw / 2 - 0.03, y0, door + dw / 2 + 0.05, y0 + 2.3, 0.06, FR);
+  qd(B, 'metal', rf, door - dw / 2, y0 + 2.22, door + dw / 2, y0 + 2.3, 0.06, FR);
+  qd(B, 'metal', rf, door - 0.02, y0, door + 0.02, y0 + 2.22, 0.06, FR);
  }
 }
 
