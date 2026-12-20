@@ -97,8 +97,14 @@ export function macroGrid(world = {}) {
   }
   for (const p of peaks) for (let j = Math.max(0, px2(p.z - p.R * 1.4) | 0); j <= Math.min(n - 1, px2(p.z + p.R * 1.4) | 0); j++) for (let i = Math.max(0, px2(p.x - p.R * 1.4) | 0); i <= Math.min(n - 1, px2(p.x + p.R * 1.4) | 0); i++) {
     const dx = i * CELL - HALF - p.x, dz = j * CELL - HALF - p.z, d = Math.hypot(dx, dz), th = Math.atan2(dz, dx), c = j * n + i;
-    let f; if (p.type === 'horn') { const Rr = p.R * (1 + .4 * Math.cos(4 * (th - p.a0)) + .15 * Math.cos(7 * th)); f = Math.pow(Math.max(0, 1 - d / Rr), 1.15) * (.8 + .4 * vn(dx / 220, dz / 220, s + 80)); } else if (p.type === 'dome') f = Math.pow(Math.max(0, 1 - (d / p.R) ** 2), 1.5); else f = Math.pow(Math.max(0, 1 - d / p.R), .8) * (.8 + .2 * Math.cos(th - p.a0));
+    let f, scoop = 0; if (p.type === 'horn') {
+      const a1 = hs(p.region, 1, s + 201) * 6.283, Rr = p.R * (1 + .4 * Math.cos(4 * (th - p.a0)) + .15 * Math.cos(7 * th)) * (1 + .3 * Math.cos(2 * (th - a1)));
+      f = Math.pow(Math.max(0, 1 - d / Rr), 1.15) * (.8 + .4 * vn(dx / 220, dz / 220, s + 80));
+      for (let k = 0; k < 2; k++) { const an = p.a0 + (k ? 2.1 : -1.9) + (hs(p.region, k, s + 202) - .5) * .8, sd = p.R * (.55 + .25 * hs(p.region, k, s + 203)), d2 = Math.hypot(dx - Math.cos(an) * sd, dz - Math.sin(an) * sd); f = Math.max(f, (.35 + .25 * hs(p.region, k, s + 204)) * Math.pow(Math.max(0, 1 - d2 / (p.R * .35)), 1.2)); }
+      for (let k = 0; k < 3; k++) { const an = hs(p.region, k, s + 205) * 6.283, cd = p.R * (.45 + .2 * hs(p.region, k, s + 206)), Rc = p.R * (.28 + .1 * hs(p.region, k, s + 207)), q = Math.hypot(dx - Math.cos(an) * cd, dz - Math.sin(an) * cd) / Rc; if (q < 1) scoop = Math.max(scoop, (1 - q * q) ** .7); }
+    } else if (p.type === 'dome') f = Math.pow(Math.max(0, 1 - (d / p.R) ** 2), 1.5); else f = Math.pow(Math.max(0, 1 - d / p.R), .8) * (.8 + .2 * Math.cos(th - p.a0));
     if (f > 0 && p.h > h[c]) h[c] += (p.h - h[c]) * f;
+    if (scoop > 0) h[c] -= 170 * scoop * sstep(.05, .25, f);
   }
   lap('3 peaks', t);
   /* 4 pit fill */
