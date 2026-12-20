@@ -879,11 +879,51 @@ const toneTex = (t, k) => { const im = t.image, w = im.width, h = im.height, c =
   d[i] = r * f; d[i + 1] = g * f; d[i + 2] = b * f; }
  x.putImageData(id, 0, 0); const n = t.clone(); n.image = c; n.needsUpdate = true; return n; };
 const toneMat = (m, t) => { t = Math.round(t * 20) / 20; if (!t) return m; const k = m.uuid + t; if (!TONE.has(k)) { const c = m.clone(), f = 1 - t * .85; if (m.map?.image?.width) c.map = toneTex(m.map, f); else c.color = m.color.clone().multiplyScalar(f); TONE.set(k, c); } return TONE.get(k); };
-const meshGroup = (list, tone = 0, s = 1) => {
+/* crowd tint: the c_* figures keep their coat (mask R) and scarf (mask G) pale and carry the mask in COLOR_0; a copy of the geometry sharing every attribute but a colour attribute of its own multiplies the palette colour in
+   (townLife.json people.coats / scarves / value / hueJitter), cached per source geometry and look */
+const TGEO = new WeakMap();
+const tintCol = (hex, val, hue) => {
+ const c = new THREE.Color(hex);
+ const hsl = {};
+ c.getHSL(hsl);
+ return c.setHSL((hsl.h + hue + 1) % 1, hsl.s, Math.min(1, hsl.l * val)).multiplyScalar(1.6);
+};
+const tintedGeo = (g, T) => {
+ const m = g.attributes.color;
+ if (!m || !T) return g;
+ let c = TGEO.get(g);
+ if (!c) TGEO.set(g, (c = new Map()));
+ if (!c.has(T.key)) {
+  const n = m.count,
+   col = new Float32Array(n * 3),
+   a = tintCol(T.coat, T.val, T.hue),
+   b = tintCol(T.scarf, 1, 0);
+  for (let i = 0; i < n; i++) {
+   const r = m.getX(i),
+    gg = m.getY(i);
+   col[i * 3] = (1 + (a.r - 1) * r) * (1 + (b.r - 1) * gg);
+   col[i * 3 + 1] = (1 + (a.g - 1) * r) * (1 + (b.g - 1) * gg);
+   col[i * 3 + 2] = (1 + (a.b - 1) * r) * (1 + (b.b - 1) * gg);
+  }
+  const t = new THREE.BufferGeometry();
+  for (const k in g.attributes) if (k !== 'color') t.setAttribute(k, g.attributes[k]);
+  t.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  t.setIndex(g.index);
+  t.groups = g.groups;
+  c.set(T.key, t);
+ }
+ return c.get(T.key);
+};
+const pickW = (list, r) => {
+ let a = r * list.reduce((s, e) => s + e[1], 0);
+ for (const e of list) if ((a -= e[1]) <= 0) return e[0];
+ return list[list.length - 1][0];
+};
+const meshGroup = (list, tone = 0, s = 1, tint = null) => {
  if (!list) return null;
  const g = new THREE.Group();
  for (const { geometry, material } of list) {
-  const m = new THREE.Mesh(geometry, toneMat(material, tone));
+  const m = new THREE.Mesh(tintedGeo(geometry, tint), toneMat(material, tone));
   m.castShadow = m.receiveShadow = true;
   g.add(m);
  }
@@ -936,7 +976,7 @@ function townFolk(o) {
 }
 /* the street crowd as real MakeHuman figures (tools/people/build.py variants c_*, baked to 4000 triangles, CC0 MakeHuman base + CC0/CC-BY clothes, see CREDITS.md): the sinks keep the placement as records on the
    procedural crowd meshes (userData.people); once every crowd rig is loaded each tier's merged mesh is swapped for a group of shared baked poses (stand / walk / talk), same crowdTier, so setCrowd still thins it at night */
-const CROWD = ['c_man', 'c_woman', 'c_man2', 'c_woman2', 'c_man3', 'c_woman3', 'c_man4', 'c_woman4', 'c_man5', 'c_woman5'];
+const CROWD = ['c_man', 'c_woman', 'c_man2', 'c_woman2', 'c_man3', 'c_woman3', 'c_man4', 'c_woman4', 'c_man5', 'c_woman5', 'c_man6', 'c_woman6']; /* man6 / woman6 wear the short jacket, the rest the long coat */
 const LODS = ['', '_l1', '_l2']; /* 4000 / 1200 / 300 triangles per figure; switch distances (m) in townLife.json people.lod */
 const hsh = (x, z, k) => {
  let h = Math.imul(Math.round(x * 37) ^ Math.imul(Math.round(z * 91), 668265263) ^ Math.imul(k + 1, 374761393), 2246822519);
@@ -944,11 +984,19 @@ const hsh = (x, z, k) => {
  h = Math.imul(h, 3266489917);
  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
+function lookOf(q, k) {
+ const P = TLIFE.people,
+  coat = pickW(P.coats, hsh(q.x, q.z, k + 31)),
+  scarf = pickW(P.scarves, hsh(q.x, q.z, k + 41)),
+  val = P.value[0] + (P.value[1] - P.value[0]) * (Math.floor(hsh(q.x, q.z, k + 51) * 6) / 5),
+  hue = (Math.floor(hsh(q.x, q.z, k + 61) * 3) - 1) * P.hueJitter;
+ return { coat, scarf, val, hue, key: coat + scarf + val.toFixed(2) + hue.toFixed(3) };
+}
 function mhFigs(q) {
  const who = k => CROWD[Math.floor(hsh(q.x, q.z, k) * CROWD.length)];
  const c = Math.cos(q.rot),
   n = Math.sin(q.rot);
- const at = (lx, lz, yl, k, pose, mirror = hsh(q.x, q.z, k + 9) < 0.5) => ({ who: who(k), pose, mirror, x: q.x + lx * c + lz * n, z: q.z - lx * n + lz * c, y: q.y, rot: q.rot + yl, s: 0.97 + hsh(q.x, q.z, k + 17) * 0.06 });
+ const at = (lx, lz, yl, k, pose, mirror = hsh(q.x, q.z, k + 9) < 0.5) => ({ who: who(k), pose, mirror, x: q.x + lx * c + lz * n, z: q.z - lx * n + lz * c, y: q.y, rot: q.rot + yl, s: 0.97 + hsh(q.x, q.z, k + 17) * 0.06, tint: lookOf(q, k) });
  if (q.type === 'person-pair') return [at(-0.45, 0, Math.PI / 2 + 0.12, 1, 'talk'), at(0.45, 0, -Math.PI / 2 - 0.1, 2, 'stand')];
  if (q.type === 'person-trio') {
   const a0 = hsh(q.x, q.z, 5) * 6.2832;
@@ -977,6 +1025,13 @@ function crowdPrints(o, tr) {
  });
  return { ...tr, n: p.length, p };
 }
+/* no rigged person within townLife.json people.camClear metres (plan view) of any preset camera: a figure standing in the lens clips the near plane */
+const PCAMS = Object.values(SCENES).map(v => v.cam).filter(c => Array.isArray(c) && c.length > 2);
+const nearPresetCam = (par, x, z) => {
+ const w = par.localToWorld(new THREE.Vector3(x, 0, z)),
+  r2 = TLIFE.people.camClear ** 2;
+ return PCAMS.some(c => (c[0] - w.x) ** 2 + (c[2] - w.z) ** 2 < r2);
+};
 function mhCrowd(o) {
  const list = [];
  o.traverse(m => m.userData.people && m.userData.crowdTier != null && m.parent && list.push(m));
@@ -991,8 +1046,9 @@ function mhCrowd(o) {
   g.userData.crowdTier = m.userData.crowdTier;
   for (const q of m.userData.people)
    for (const f of mhFigs(q)) {
+    if (nearPresetCam(m.parent, m.position.x + f.x, m.position.z + f.z)) continue;
     const lod = new THREE.LOD();
-    LODS.forEach((l, i) => lod.addLevel(meshGroup(personMeshes(f.who + l, f.pose, f.mirror)), i ? TLIFE.people.lod[i - 1] : 0, TLIFE.people.lod[2] ?? 0.1));
+    LODS.forEach((l, i) => lod.addLevel(meshGroup(personMeshes(f.who + l, f.pose, f.mirror), 0, 1, f.tint), i ? TLIFE.people.lod[i - 1] : 0, TLIFE.people.lod[2] ?? 0.1));
     crowdLods.push(lod);
     lod.autoUpdate = false;
     lod.position.set(f.x, f.y - 0.03, f.z);
