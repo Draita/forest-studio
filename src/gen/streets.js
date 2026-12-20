@@ -359,7 +359,17 @@ export function buildStreets(P, deps) {
       bare *= 1 - ctrS * 0.9;
       col = mixc(K.slush.map(c => c * 0.8), mixc(K.slush, K.salt, K.saltMix), cover);
       col = mixc(col, K.windrow.map(c => c * (0.85 + 0.3 * n3(x * 1.7, z * 1.7, 63))), wind * (0.55 + 0.35 * (n3(p.s * 0.1, 65, sp.seed) * 0.5 + 0.5)));
-      wet = Math.max((1 - wind) * (0.55 + 0.35 * wheel), ctrS * LP.wet);
+      /* wet: a world-space field, not a per-street constant: a damp film everywhere (rough), glossy only in broken wheel tracks, shallow puddles in low spots and gutters (noise with soft edges), blended out toward junction centres so the streets' wet does not stack into one sheet (numbers: streetKit.json road.wetField) */
+      const WF = K.wetField;
+      const nf = (sc, off) => 0.5 + 0.5 * n3(x * sc, z * sc, off);
+      const jd = J.reduce((m, j) => Math.min(m, Math.hypot(x - j.x, z - j.z) / j.R), 9);
+      const jf = sstep(WF.junction[0], WF.junction[1], jd);
+      const gutter = Math.exp(-(((a - (hw - WF.gutterAt)) / WF.gutterW) ** 2));
+      const trk = wheel * sstep(WF.trackLo, WF.trackHi, nf(WF.trackScale, 93)) * jf;
+      const pud = sstep(WF.puddleLo - WF.gutterBias * gutter, WF.puddleHi - WF.gutterBias * gutter, 0.6 * nf(WF.puddleScale, 91) + 0.4 * nf(WF.puddleScale * 3, 95));
+      const damp = WF.damp * (0.7 + 0.6 * nf(WF.dampScale, 97));
+      wet = (1 - wind) * Math.max(damp, WF.track * trk, WF.puddle * pud * (WF.puddleJ + (1 - WF.puddleJ) * jf));
+      wet = Math.max(wet, ctrS * LP.wet);
       col = mixc(col, K.slush, ctrS * 0.6);
       /* dirty brown streaks in the slush, grey elsewhere */
       col = mixc(col, LP.streak, LP.streakMix * Math.max(wind, ctrS) * sstep(0.1, 0.6, 0.5 + 0.5 * n3(p.s * 0.35, o * LP.streakScale * 3, 89)));
@@ -383,6 +393,25 @@ export function buildStreets(P, deps) {
      d += 0.01 * dirty;
      /* wet: slush patches count half; deep snow and the wall heaps stay matte. Wet slush is darker (water fills the grain) */
      wet = Math.max(wet, 0.5 * sl) * (1 - edge * 0.8) * sstep(0.1, 0.03, d + Math.min(0, dy));
+     if (sp.era !== 'old') {
+      /* stats for tools/graph/street-kit-check: carriageway vertices and how many are strongly glossy, hard wet steps along a row, per-junction share */
+      const W = (stats.wet ??= { n: 0, sum: 0, strong: 0, pairs: 0, jumps: 0, junc: J.map(() => [0, 0]) });
+      const hi = wet >= KIT.road.wetField.strong;
+      W.n++;
+      W.sum += wet;
+      if (hi) W.strong++;
+      if (k) {
+       W.pairs++;
+       if (Math.abs(wet - (W.last ?? 0)) > KIT.road.wetField.jump) W.jumps++;
+      }
+      W.last = wet;
+      J.forEach((j, ji) => {
+       if (Math.hypot(x - j.x, z - j.z) < j.R * 0.8) {
+        W.junc[ji][0]++;
+        if (hi) W.junc[ji][1]++;
+       }
+      });
+     }
      col = col.map(c => c * (1 - 0.45 * wet));
      if (sp.era !== 'old') {
       const lp = poolAt(x, z);

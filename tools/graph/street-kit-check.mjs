@@ -3,7 +3,8 @@
  * Checks: every catalogue street type has a builder in gen/streetProps.js MAKE / SPANS (same order, nothing missing), odds tables ascend to 1, rune words use known glyphs, paving kinds have tile sizes.
  *   node tools/graph/street-kit-check.mjs
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
+import { register } from 'node:module';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
@@ -124,6 +125,43 @@ cur.streetNames = H(STREET_NAMES);
   cur['townTrailsModern' + seed] = H(tr) + ':' + tr.n;
   ok(tr.n > 0 && tr.p.every(q => q[6] === 2), `modern trails ${seed}: ${tr.n} prints, all on sidewalks`);
   ok(tr.p.filter(q => Math.abs(q[0]) > 8 && Math.abs(q[1]) < 4.7).length === 0, `modern trails ${seed}: none on the carriageway`);
+ }
+}
+{
+ /* wet roads: the ploughed carriageway of the Modern city and Mixed town presets is glossy but broken up (gen/streets.js snow cover, streetKit.json road.wetField): a sane share of strongly glossy vertices,
+    no hard steps in the wet along a row, no junction that is wet mirror all over. Needs three (FOREST_THREE / node_modules/three); skipped without it. */
+ const cands = [process.env.FOREST_THREE, join(rootDir, 'node_modules/three')].filter(Boolean);
+ const three = cands.find(p => existsSync(join(p, 'build/three.module.js')));
+ if (!three) say('skip wet-road check (no three: set FOREST_THREE)');
+ else {
+  process.env.FOREST_THREE = three;
+  register('./streetsLoader.mjs', import.meta.url);
+  globalThis.location ??= { protocol: 'http:', href: 'http://localhost/' };
+  const { buildStreets } = await imp('src/gen/streets.js');
+  const { runTown } = await imp('src/graph/sinks/townRun.js');
+  const { TiledField } = await imp('src/graph/core/tiles.js');
+  const { setExternal } = await imp('src/graph/lib/externals.js');
+  const { loadNodes } = await import('./loadNodes.mjs');
+  await loadNodes();
+  const height = (x, z) => 3 * Math.sin(x / 70) * Math.cos(z / 90);
+  const f = new TiledField({ nx: 200, nz: 200, x0: -400, z0: -400, cell: 4, tile: 32 });
+  f.fill(height);
+  f.takeDirty();
+  setExternal('height', f);
+  const WF = KIT.road.wetField;
+  for (const [name, p] of [['Modern city', { seed: 4, era: 'modern', radius: 200 }], ['Mixed town', { seed: 6, era: 'mixed', radius: 220 }]]) {
+   const t = runTown({ ...p, cells: 125, wall: false, gates: 4, lanes: 0.4, streetW: 6, coreR: 80 }, { H: height, wet: () => false, at: [0, 0] });
+   const R = buildStreets({ era: t.era, coreX: 0, coreZ: 0, coreR: Math.round(p.radius * 0.4), seed: p.seed, snow: 0.6, list: t.list }, { Ht: height, tCol: () => [0.9, 0.92, 0.95] });
+   const W = R.stats.wet;
+   const share = W.strong / W.n;
+   const jb = W.junc.filter(([n]) => n > 20);
+   const worst = jb.reduce((m, [n, s]) => Math.max(m, s / n), 0);
+   say(`wet roads ${name}: ${W.n} carriageway vertices, ${(share * 100).toFixed(1)}% strongly glossy, mean wet ${(W.sum / W.n).toFixed(2)}, ${(100 * W.jumps / W.pairs).toFixed(2)}% hard steps, ${jb.length} junctions, worst junction ${(worst * 100).toFixed(0)}% glossy`);
+   ok(share >= 0.1 && share <= 0.4, `${name}: strongly glossy road share ${(share * 100).toFixed(1)}% in 10..40%`);
+   ok(W.sum / W.n < WF.meanMax, `${name}: mean wetness ${(W.sum / W.n).toFixed(2)} < ${WF.meanMax} (damp road, not a sheet)`);
+   ok(W.jumps / W.pairs < 0.01, `${name}: wetness smooth along the road (${(100 * W.jumps / W.pairs).toFixed(2)}% of neighbour steps > ${WF.jump})`);
+   ok(worst < 0.7, `${name}: no junction wet all over (worst ${(worst * 100).toFixed(0)}% glossy)`);
+  }
  }
 }
 if (PRINT) {
