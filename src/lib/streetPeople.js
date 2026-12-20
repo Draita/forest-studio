@@ -13,6 +13,7 @@ import LIFE from './townLife.json' with { type: 'json' };
 
 const P = LIFE.people;
 const IGN = new Set(P.ignore);
+const GROUP = new Set(['person-pair', 'person-trio']);
 const pickKind = r => {
  const KINDS = Object.entries(P.kind);
  let a = r * KINDS.reduce((s, e) => s + e[1], 0);
@@ -50,7 +51,7 @@ export function placePeople(specs, junctions, { along, ray = () => Infinity, wal
  const okAt = (x, z, pair, shelter = true) => {
   if (out.length >= P.cap * scale) return false;
   const sp = P.spacing * (pair ? 1.2 : 1);
-  if (out.some(o => Math.hypot(o.x - x, o.z - z) < sp * (o.type === 'person-pair' ? 1.2 : 1))) return false;
+  if (out.some(o => Math.hypot(o.x - x, o.z - z) < sp * (GROUP.has(o.type) ? 1.2 : 1))) return false;
   if (nearJunction(x, z, P.junctionK) || onRoad(x, z) || inFoot(F, x, z, P.footprintPad) || nearProp(x, z, P.propClear, shelter)) return false;
   return !nearWall(x, z, P.wallPad);
  };
@@ -67,7 +68,7 @@ export function placePeople(specs, junctions, { along, ray = () => Infinity, wal
   if (dens <= 0) return;
   for (const side of [1, -1]) {
    const gap = 100 / dens;
-   for (let d = P.startClear + gap * hr() * 0.6; d < L - P.endClear; d += gap * (0.4 + 1.2 * hr())) {
+   for (let d = P.startClear + gap * hr() * 0.6; d < L - P.endClear; d += hr() < P.cluster.odds ? P.cluster.step * (0.8 + 0.6 * hr()) : gap * (0.4 + 1.2 * hr())) {
     const p = along(s.pts, d);
     const nx = -p.tz * side;
     const nz = p.tx * side;
@@ -91,8 +92,9 @@ export function placePeople(specs, junctions, { along, ray = () => Infinity, wal
     }
     const x = p.x + nx * lat;
     const z = p.z + nz * lat;
-    if (!okAt(x, z, type === 'person-pair')) continue;
+    if (!okAt(x, z, GROUP.has(type))) continue;
     if (type === 'person-pair') emit(type, x, z, pairRot(p.tx, p.tz), v, old);
+    else if (type === 'person-trio') emit(type, x, z, j * 6.2832, v, old);
     else if (type === 'person-walk') emit(type, x, z, Math.atan2(p.tx * dir, p.tz * dir) + (j - 0.5) * 0.2, v, old);
     else {
      /* standing: toward the shop front when at one, else facing the road or along the pavement */

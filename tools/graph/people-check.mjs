@@ -53,7 +53,7 @@ const hash = o => JSON.stringify(o);
 const BUDGET = [300, 900];
 let totalTris = 0;
 const seen = {};
-for (const kind of ['stand', 'walk', 'pair'])
+for (const kind of ['stand', 'walk', 'pair', 'trio'])
  for (let v = 1; v <= 12; v++) {
   const G = pedestrian(kind, v);
   const g = G.g.plain;
@@ -93,20 +93,42 @@ for (const kind of ['stand', 'walk', 'pair'])
    }
    ok(names.every(n => linked.has(n)), `${kind} ${v}: every part (${names.join(', ')}) is attached to the body (${names.filter(n => !linked.has(n)).join(' ') || 'none loose'})`);
    if (m.bag) ok(hit(P_.handle, P_.armL) || hit(P_.handle, P_.armR), `${kind} ${v}: bag handle meets a hand`);
-   ok(gap(P_.legL, P_.legR) > 0.01, `${kind} ${v}: two separate legs, ${(gap(P_.legL, P_.legR) * 100).toFixed(1)} cm apart`);
+   if (kind !== 'trio') ok(gap(P_.legL, P_.legR) > 0.01, `${kind} ${v}: two separate legs, ${(gap(P_.legL, P_.legR) * 100).toFixed(1)} cm apart`);
   }
   const Z = box(g);
-  ok(Z.hi[0] - Z.lo[0] < (kind === 'pair' ? 1.9 : 1.0) && Z.hi[2] - Z.lo[2] < 1.1, `${kind} ${v}: footprint ${(Z.hi[0] - Z.lo[0]).toFixed(2)} x ${(Z.hi[2] - Z.lo[2]).toFixed(2)} m`);
+  ok(Z.hi[0] - Z.lo[0] < (kind === 'pair' ? 1.9 : kind === 'trio' ? 2.1 : 1.0) && Z.hi[2] - Z.lo[2] < (kind === 'trio' ? 2.1 : 1.1), `${kind} ${v}: footprint ${(Z.hi[0] - Z.lo[0]).toFixed(2)} x ${(Z.hi[2] - Z.lo[2]).toFixed(2)} m`);
   ok(hash([...g.attributes.position.array]) === hash([...pedestrian(kind, v).g.plain.attributes.position.array]), `${kind} ${v}: deterministic`);
  }
 console.log('     tris per figure', JSON.stringify(seen));
 const distinct = new Set(Array.from({ length: 12 }, (_, v) => hash(pedestrian('stand', v + 1).meta[0].coat) + pedestrian('stand', v + 1).meta[0].h));
 ok(distinct.size >= 8, `${distinct.size} of 12 standing variants differ in coat or height`);
-ok(totalTris < 36 * 1800, `all 36 cached variants: ${Math.round(totalTris)} triangles`);
+ok(totalTris < 48 * 1800, `all 48 cached variants: ${Math.round(totalTris)} triangles`);
 
 /* ---- placement on a grid and on towns ---- */
 const kerbBank = o => o.width / 2 + P.kerb + 0.5;
+const FIG = {};
+const figs = o => {
+ const kind = o.type.slice(7);
+ const vi = Math.floor(o.v * LIFE_NV) % LIFE_NV;
+ return (FIG[kind + vi] ??= pedestrian(kind, vi + 1).meta);
+};
+const LIFE_NV = P.variants;
+const luma = c => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+const LUMA_FLOOR = 0.35;
 const checkPlacement = (name, specs, people, foot, { oldTown = false } = {}) => {
+ /* looks: distinct coat colours, mean coat luminance, share of figures standing in a group of 2+ within 1.5 m (pair / trio meshes, or neighbouring placements) */
+ const fl = people.flatMap(figs);
+ const coats = new Set(fl.map(m => m.coat.map(x => x.toFixed(1)).join(',')));
+ const lum = fl.reduce((a, m) => a + luma(m.coat), 0) / Math.max(1, fl.length);
+ let grouped = 0;
+ for (const [i, o] of people.entries()) {
+  const n = figs(o).length;
+  if (n > 1 || people.some((q, k) => k !== i && Math.hypot(q.x - o.x, q.z - o.z) < 1.5)) grouped += n;
+ }
+ console.log(`     ${name}: ${coats.size} coat colours, mean coat luma ${lum.toFixed(2)}, ${((100 * grouped) / fl.length).toFixed(0)}% in groups`);
+ ok(coats.size >= 5, `${name}: ${coats.size} distinct coat colours (>= 5)`);
+ ok(lum >= LUMA_FLOOR, `${name}: mean coat luminance ${lum.toFixed(2)} >= ${LUMA_FLOOR}`);
+ ok(grouped / fl.length >= 0.2, `${name}: ${((100 * grouped) / fl.length).toFixed(0)}% of people in groups of 2+ within 1.5 m (>= 20%)`);
  let onRoad = 0;
  let inHouse = 0;
  let close = 0;
@@ -175,7 +197,7 @@ for (const era of ['modern', 'mixed']) {
   o[t.at(-1)] = old;
   return r !== base;
  };
- for (const [k, v] of [['density', 2], ['cap', 5], ['kerbClear', 0.6], ['wallClear', 0.4], ['spacing', 14], ['propClear', 2.5], ['startClear', 40], ['kind.pair', 5], ['kind.walk', 0], ['busStop.odds', 0], ['crossing.odds', 0.9], ['crossing.push', 2.6], ['lift.modern', 0.3], ['junctionK', 1.8]]) ok(tweak(k, v), `people.${k} moves the result`);
+ for (const [k, v] of [['density', 2], ['cap', 5], ['kerbClear', 0.6], ['wallClear', 0.4], ['spacing', 14], ['propClear', 2.5], ['startClear', 40], ['kind.pair', 5], ['kind.trio', 5], ['cluster.odds', 1], ['kind.walk', 0], ['busStop.odds', 0], ['crossing.odds', 0.9], ['crossing.push', 2.6], ['lift.modern', 0.3], ['junctionK', 1.8]]) ok(tweak(k, v), `people.${k} moves the result`);
 }
 {
  /* walls: shop fronts draw standers toward the facade */

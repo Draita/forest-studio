@@ -133,6 +133,17 @@ export function townLife(town, seed = 1, nPeople = 8, { cars: withCars = true } 
    const [who, pose] = FOLK[Math.floor(pr() * FOLK.length)];
    people.push({ x, z, rot, who, pose, tone: TONES[Math.floor(pr() * TONES.length)] });
    n--;
+   /* a companion facing them (small talking groups, not lone figures) */
+   if (pr() < LIFE.people.folk.groupOdds && people.length < nPeople) {
+    const gx = x + Math.sin(rot) * LIFE.people.folk.gap;
+    const gz = z + Math.cos(rot) * LIFE.people.folk.gap;
+    const [w2, p2] = FOLK[Math.floor(pr() * FOLK.length)];
+    const t2 = TONES[Math.floor(pr() * TONES.length)];
+    if (!house(gx, gz, 0.4) && !nearWall(gx, gz, 1.2) && !nearSpecial(gx, gz, 1.8) && !cars.some(c => Math.hypot(c.x - gx, c.z - gz) < 3.2) && !people.some(p => Math.hypot(p.x - gx, p.z - gz) < 0.9)) {
+     people.push({ x: gx, z: gz, rot: rot + Math.PI, who: w2, pose: p2 === 'walk' ? 'stand' : p2, tone: t2 });
+     n--;
+    }
+   }
   }
  };
  take(market, 3);
