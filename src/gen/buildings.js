@@ -333,6 +333,7 @@ export function buildingMesh(spec, snow = 0) {
   return [1 + (t[0] - 1) * g + (dt[0] - 1) * dm, 1 + (t[1] - 1) * g + (dt[1] - 1) * dm, 1 + (t[2] - 1) * g + (dt[2] - 1) * dm];
  };
  const wallGrid = (e, i, y0, y1, k) => {
+  B.gyCur = groundOf(i);
   const hs = (holes[i] || []).filter(h => h.k === k);
   /* modern: coarse cells (one per floor, ~2.6 m wide; a curtain wall is hidden behind its glass, one cell) - the facade detail is in the window modules, not in vertex colours */
   const cw = modern ? (S.facade?.kind === 'curtain' ? 1e3 : 2.6) : pal.gothic ? 0.6 : 1.2;
@@ -400,6 +401,7 @@ export function buildingMesh(spec, snow = 0) {
    const y0 = ys[k];
    const y1 = ys[k + 1];
    wallGrid(e, i, y0, y1, k);
+   B.gyCur = spec.plinth;
    /* modern punched facades: a floor slab edge line at every floor */
    if (modern && k > 0 && pal.mod.look.slab && !(spec.walls || [])[i]?.party && e.len > 1.4) {
     const sl = pal.mod.look.slab;

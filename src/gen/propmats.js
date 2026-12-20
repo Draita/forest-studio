@@ -480,11 +480,11 @@ export const propMesh = (G, k, on) => {
  );
  /* wall weathering (wallWeather.json): colour + detail-normal nodes on the plain wall material; the pipeline key ignores node contents, so key = kind + hash of the params */
  if (WW.kinds[k] && WW.enabled) {
-  const wx = wallWeather(k, WW, m.material.map);
+  const wx = wallWeather(k, WW, m.material.map, !!G.g[k].attributes.gy);
   if (wx) {
    m.material.colorNode = wx.colorNode;
    if (wx.normalNode) m.material.normalNode = wx.normalNode;
-   const ck = `wall:${k}:${nodeKeyHash(JSON.stringify(WW))}`;
+   const ck = `wall:${k}:${!!G.g[k].attributes.gy}:${nodeKeyHash(JSON.stringify(WW))}`;
    m.material.customProgramCacheKey = () => ck;
   }
  }
