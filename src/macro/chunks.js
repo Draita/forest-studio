@@ -3,7 +3,7 @@
    macroMat = snowMat's look (snow textures, sheen, sss) with altitude / slope / wind layers as vertex tint (field.js layerCol, the same function the window tCol uses),
    the sun-shadow grid as a texture, and a discard where max(|x|, |z|) < 450 (the window draws there). Not built for the tracer: userData.noTrace, hidden while it walks the scene. */
 import * as THREE from 'three/webgpu';
-import { texture, attribute, vec3, vec2, uniform, positionWorld, normalWorld, cameraPosition, materialColor, float, smoothstep, mix, abs, max, step, length } from 'three/tsl';
+import { texture, attribute, vec3, vec2, uniform, positionWorld, normalWorld, cameraPosition, materialColor, float, smoothstep, mix, abs, max, step, length, vertexColor, dot } from 'three/tsl';
 import { snowMat, sssN } from '../snowmat.js';
 import { macro, mx, onMacro, onShade } from './world.js';
 import { MF } from './field.js';
@@ -76,7 +76,12 @@ const mkMat = () => {
  m.sheenColor = new THREE.Color('#dde8f3');
  m.clearcoat = 1;
  m.clearcoatRoughness = 1;
- m.emissiveNode = sssN;
+ /* bare rock (field.js layerCol: faces over ~40 deg and wind-scoured crests shed their snow): where the layer tint is rock or scree (luminance < 0.5-0.64,
+    snow and meadow sit at 0.93-1, the forest floor at 0.7) the snow's sheen, clearcoat and subsurface glow go, so rock reads as rock and not as grey snow */
+ const bare = smoothstep(0.5, 0.64, dot(vertexColor(), vec3(1 / 3))).oneMinus();
+ m.emissiveNode = sssN.mul(bare.oneMinus());
+ m.clearcoatNode = bare.oneMinus();
+ m.sheenNode = vec3(m.sheenColor.r, m.sheenColor.g, m.sheenColor.b).mul(m.sheen).mul(bare.oneMinus());
  /* far tier (plan 4b): the baked canopy factor `cf` fades in past the mid-tier trees (they end at 2.5 km) */
  const far = smoothstep(FAR[0], FAR[1], length(positionWorld.xz.sub(cameraPosition.xz)));
  m.colorNode = materialColor.mul(mix(vec3(1), attribute('cf', 'vec3'), far)).mul(shade(texture(shTex))).mul(slopeF()).mul(macroBright);

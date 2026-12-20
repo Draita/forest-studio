@@ -30,11 +30,13 @@ export const LAYER = LOOK.layer;
 /* sc = scree 0..1 (masks.scree), sw = strata wobble in m (strataW): G15 rubble tint below cliffs, horizontal rock bands on faces over ~40 deg */
 export function layerCol(alt, slope, expo, n, L, sc = 0, sw = 0) {
   const tl = L.treeline, sl = L.snowline - 220 * (1 - expo), cover = L.cover;
-  const crest = sstep(0.9, 1, expo) * sstep(tl, tl + 150, alt) * sstep(0.3, 0.6, slope);
+  /* wind-scoured crests (windward, from 200 m below the treeline up) and faces steeper than ~40 deg (slope 0.84) hold no snow, even in winter: bare rock and scree */
+  const crest = sstep(0.85, 1, expo) * sstep(tl - 200, tl, alt) * sstep(0.25, 0.5, slope);
+  const shed = sstep(0.75, 0.9, slope);
   const rock = Math.max(sstep(LAYER.rockSlope[0], LAYER.rockSlope[1], slope), crest);
   const tree = (1 - sstep(tl - 60, tl + 40, alt)) * sstep(0.35 - 0.3 * cover, 0.65 - 0.3 * cover, n);
   /* lee slopes hold more snow (G6): the snowline drops up to 220 m and the cover is x1.3 where expo = 0; neutral (x1) on open ground, expo = 1 */
-  const snow = Math.min(1, sstep(sl - 120, sl + 40, alt) * (1.3 - 0.3 * expo)) * (1 - crest);
+  const snow = Math.min(1, sstep(sl - 120, sl + 40, alt) * (1.3 - 0.3 * expo)) * (1 - crest) * (1 - shed);
   const ST = LAYER.strata, band = 1 + ST.amp * sstep(ST.slope[0], ST.slope[1], slope) * (Math.sin((alt + sw) * 2 * Math.PI / ST.period) * 0.7 + Math.sin((alt + 0.6 * sw) * 2 * Math.PI / (ST.period * 0.37)) * 0.3), scr = Math.min(1, sc) * 0.7 * (1 - 0.6 * snow);
   const o = [0, 0, 0];
   for (let i = 0; i < 3; i++) {

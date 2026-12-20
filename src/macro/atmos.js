@@ -12,8 +12,8 @@ import { N, CELL, HALF } from './height.js';
 export const VN = 128, /* low-pass texture size over the macro world (78 m texels) */
  CLN = 128, /* cloud cover texture, tiled every CLT m */
  CLT = 12000,
- CL0 = -60, /* the cloud band around the snowline (m) */
- CL1 = 140;
+ CL0 = -250, /* the cloud band around the snowline (m): 500 m deep and thin, so a ray grazing its base or top fades over ~200 m instead of cutting a ridge in a hard line */
+ CL1 = 250;
 const rU = v => uniform(v).setGroup(renderGroup);
 const vData = new Float32Array(VN * VN);
 export const valleyTex = new THREE.DataTexture(vData, VN, VN, THREE.RedFormat, THREE.FloatType);
@@ -88,7 +88,7 @@ export const setAtmos = (g, wx = 0, wz = 0, L0 = 0, snowline = 1300, cloud = 0.5
  setCloud(cloud);
  CLY.value.set(snowline - L0 + CL0, snowline - L0 + CL1);
 };
-/* S.world.lowCloud 0..1 -> the band's extinction at full cover (0.5: a horizontal ray through 1 km of covered band keeps ~2 %) */
-export const setCloud = k => (CLD.value = lp ? 0.008 * k : 0);
+/* S.world.lowCloud 0..1 -> the band's peak extinction at full cover (0.3: a horizontal ray through 4 km of the covered band's middle keeps ~5 %, through its outer 100 m ~60 %) */
+export const setCloud = k => (CLD.value = lp ? 0.0025 * k : 0);
 /* fog.js applyFog: the reference at the camera target */
 export const setValleyRef = (x, z) => (FVO.value = lp ? valleyAt(x, z) : 0);
