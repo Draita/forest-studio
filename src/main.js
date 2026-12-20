@@ -887,7 +887,7 @@ const tintCol = (hex, val, hue) => {
  const c = new THREE.Color(hex);
  const hsl = {};
  c.getHSL(hsl);
- return c.setHSL((hsl.h + hue + 1) % 1, hsl.s, Math.min(1, hsl.l * val)).multiplyScalar(1.6);
+ return c.setHSL((hsl.h + hue + 1) % 1, hsl.s, Math.min(1, hsl.l * val)).multiplyScalar(1.4);
 };
 const tintedGeo = (g, T) => {
  const m = g.attributes.color;
@@ -988,10 +988,34 @@ const hsh = (x, z, k) => {
 function lookOf(q, k) {
  const P = TLIFE.people,
   coat = pickW(P.coats, hsh(q.x, q.z, k + 31)),
-  scarf = pickW(P.scarves, hsh(q.x, q.z, k + 41)),
+  scarf0 = pickW(P.scarves, hsh(q.x, q.z, k + 41)),
   val = P.value[0] + (P.value[1] - P.value[0]) * (Math.floor(hsh(q.x, q.z, k + 51) * 6) / 5),
-  hue = (Math.floor(hsh(q.x, q.z, k + 61) * 3) - 1) * P.hueJitter;
+  hue = (Math.floor(hsh(q.x, q.z, k + 61) * 3) - 1) * P.hueJitter,
+  scarf = hsh(q.x, q.z, k + 71) < (P.scarfNone ?? 0) ? coat : scarf0;
  return { coat, scarf, val, hue, key: coat + scarf + val.toFixed(2) + hue.toFixed(3) };
+}
+let SHADOW;
+/* soft dark disk under a figure (radial falloff), parented to the LOD so it follows the figure; not a level, so it stays at every distance */
+function shadowBlob(r, a) {
+ if (!SHADOW) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const x = c.getContext('2d'),
+   gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(0,0,0,1)');
+  gr.addColorStop(0.55, 'rgba(0,0,0,.55)');
+  gr.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = gr;
+  x.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c);
+  SHADOW = { geo: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mat: new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, fog: true }) };
+ }
+ const m = new THREE.Mesh(SHADOW.geo, SHADOW.mat.clone());
+ m.material.opacity = a;
+ m.scale.set(r * 2, 1, r * 2);
+ m.position.y = 0.05;
+ m.renderOrder = 1;
+ return m;
 }
 function mhFigs(q) {
  const who = k => CROWD[Math.floor(hsh(q.x, q.z, k) * CROWD.length)];
@@ -1050,6 +1074,8 @@ function mhCrowd(o) {
     if (nearPresetCam(m.parent, m.position.x + f.x, m.position.z + f.z)) continue;
     const lod = new THREE.LOD();
     LODS.forEach((l, i) => lod.addLevel(meshGroup(personMeshes(f.who + l, f.pose, f.mirror), 0, 1, f.tint), i ? TLIFE.people.lod[i - 1] : 0, TLIFE.people.lod[2] ?? 0.1));
+    const sh = TLIFE.people.shadow;
+    if (sh) lod.add(shadowBlob(sh[0], sh[1]));
     crowdLods.push(lod);
     lod.autoUpdate = false;
     lod.position.set(f.x, f.y - 0.03, f.z);
