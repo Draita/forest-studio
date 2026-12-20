@@ -227,8 +227,10 @@ export function facadeProps(spec, snow = 0, y0 = 0) {
   const u = hh(sd, 76) < 0.5 ? off : e.len - off;
   const w = walls[wi] || {};
   const g0 = w.gy >= 0 ? Math.min(w.gy, spec.plinth || 0) : 0;
-  bar(out.a, W(e, u, 0.11, g0 + 0.32), W(e, u, 0.11, top), e.n, 0.045, 0.045, metal);
-  bar(out.a, W(e, u, 0.11, g0 + 0.32), W(e, u, 0.37, g0 + 0.06), e.r, 0.045, 0.045, metal);
+  /* churches: the plain pipe hangs in deep wall shade where a zinc pipe lit by the sky read as a bright white strip (u_wide9), so it is painted iron-dark */
+  const pc = spec.style === 'church' ? iron : metal;
+  bar(out.a, W(e, u, 0.11, g0 + 0.32), W(e, u, 0.11, top), e.n, 0.045, 0.045, pc);
+  bar(out.a, W(e, u, 0.11, g0 + 0.32), W(e, u, 0.37, g0 + 0.06), e.r, 0.045, 0.045, pc);
   for (const t of [0.3, 0.7]) bar(out.a, W(e, u, 0, g0 + 0.3 + (top - g0 - 0.3) * t), W(e, u, 0.16, g0 + 0.3 + (top - g0 - 0.3) * t), UP, 0.05, 0.012, iron);
   out.stat.pipes++;
  };
