@@ -239,4 +239,46 @@ for (const seed of [5, 42]) {
  }
  ok(quadsN > 50 && wrong === 0, `sign / number text uv runs left to right seen from outside (${quadsN} quads ${JSON.stringify(kinds)}, ${wrong} mirrored)`);
 }
+/* church lancet window and door (buildingMods gothicWindow_ / gothicDoor_, data buildingLook.json gothic): stone surround, recessed, one mullion, leaded cells, triangle budget */
+{
+ const { BGeo, frameOf } = await imp('src/gen/bgeo.js');
+ const MODS = await imp('src/gen/buildingMods.js');
+ const LK = JSON.parse(readFileSync(join(rootDir, 'src/gen/buildingLook.json'), 'utf8'));
+ const GW = LK.gothic.window;
+ const f = frameOf([0, 0, 0], 1, 0, 0, 1);
+ const pal = { wk: 'stone', fk: 'htimber', trim: [0.78, 0.76, 0.7], frame: [0.2, 0.17, 0.14], wall: [0.7, 0.68, 0.62], base: [0.5, 0.5, 0.5], seed: 7, gothic: true, sn: 0, lit: false };
+ const tri = B => Object.values(B.G).reduce((a, b) => a + b.I.length / 3, 0);
+ const win = lv => {
+  const B = new BGeo();
+  MODS.window_(B, { type: 'window', var: 'arched', w: 1.0, h: 3.6, y: 2.4, u: 0, wall: 0 }, f, pal, lv, 0.3);
+  return B;
+ };
+ const B0 = win(0);
+ const stone = B0.G.stone;
+ let mull = 0;
+ let proud = 0;
+ let deep = 0;
+ for (let i = 0; i < stone.P.length; i += 3) {
+  const x = stone.P[i];
+  const z = stone.P[i + 2];
+  if (Math.abs(Math.abs(x) - GW.mullionW / 2) < 1e-4 && z > -0.3 && z < -0.05) mull++;
+  if (z > 0.03) proud++;
+  if (z > -0.3 && z < -0.02 && Math.abs(x) > 0.3 && Math.abs(x) < 0.5) deep++;
+ }
+ const gl = B0.G.wglass;
+ let gz = 9;
+ for (let i = 2; i < gl.P.length; i += 3) gz = Math.min(gz, gl.P[i]);
+ const gzMax = Math.max(...gl.P.filter((_, i) => i % 3 === 2));
+ const tw = tri(B0);
+ ok(mull > 0, 'church window: a central stone mullion (' + mull + ' vertices at x = +-mullionW/2)');
+ ok(proud > 0 && gzMax < 0, 'church window: stone surround proud of the wall, glass set back (' + gzMax.toFixed(2) + ' m behind the wall plane z=0)');
+ ok(stone.P.some((v, i) => i % 3 === 2 && v > 0.04 && v < 0.12) && deep > 0, 'church window: stepped chamfer in the reveal (' + deep + ' vertices inside the opening)');
+ ok(Object.keys(win(2).G).includes('wglass2') && !win(2).G.wglass, 'church window: lit window uses the warm glass key (existing lit mechanism)');
+ ok(tw > 100 && tw <= 420, 'church window: ' + tw + ' triangles (budget 100..420, was ~40)');
+ const Bd = new BGeo();
+ MODS.door_(Bd, { type: 'door', var: 'arched', w: 1.8, h: 3.2, y: 0, u: 0, wall: 0 }, f, pal);
+ const td = tri(Bd);
+ ok(td <= 260 && Object.values(Bd.G.stone.P).length > 0, 'church door: stone surround + oak leaves, ' + td + ' triangles');
+ console.log('     church window ' + tw + ' tris, door ' + td + ' tris');
+}
 process.exit(bad ? 1 : 0);

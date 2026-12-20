@@ -86,6 +86,129 @@ export const archPts = (w, yb, gothic) => {
 };
 export const archRise = (w, gothic) => (gothic ? 0.866 * w : w / 2);
 
+/* strip of quads between two arch outlines (same point count) on the plane z of frame f, facing out */
+const archStrip = (B, k, f, o, i, z, col) => {
+ for (let j = 0; j + 1 < o.length; j++) B.quad(k, toW(f, o[j][0], o[j][1], z), toW(f, o[j + 1][0], o[j + 1][1], z), toW(f, i[j + 1][0], i[j + 1][1], z), toW(f, i[j][0], i[j][1], z), f.n, col);
+};
+/* a thin stone bar from (x0, y0) to (x1, y1), t wide, on plane z */
+const barQ = (B, k, f, x0, y0, x1, y1, t, z, col) => {
+ const l = Math.hypot(x1 - x0, y1 - y0) || 1;
+ const nx = ((y1 - y0) / l) * t / 2;
+ const ny = ((x0 - x1) / l) * t / 2;
+ B.quad(k, toW(f, x0 + nx, y0 + ny, z), toW(f, x1 + nx, y1 + ny, z), toW(f, x1 - nx, y1 - ny, z), toW(f, x0 - nx, y0 - ny, z), f.n, col);
+};
+/* church lancet window (gothic data: buildingLook.json "gothic.window"): stone surround on the wall, stepped chamfer reveal, a mullion with Y tracery and an oculus in the head,
+   leaded glass (tinted cells + came bars). f = frame set back by rc, fo = wall frame. lit: glass glows warm, cells vary. */
+function gothicWindow_(B, m, f, fo, pal, lv, g, gk, rc) {
+ const GW = LOOK.gothic.window;
+ const { w, h, y } = m;
+ const rise = archRise(w, true);
+ const yb = y + h - rise;
+ const st = pal.trim.map(x => x * GW.stone);
+ const sd = st.map(x => x * GW.stoneDark);
+ const sw = GW.surroundW;
+ const cs = GW.stepW;
+ const zs = rc * GW.stepAt;
+ /* stone surround proud of the wall: two jambs and a pointed arch ring */
+ for (const s of [-1, 1]) B.box(pal.wk, fo, s * (w / 2 + sw / 2), (y + yb) / 2, GW.surroundD / 2, sw, yb - y, GW.surroundD, st, 'bd');
+ archStrip(B, pal.wk, fo, archPts(w + 2 * sw, yb, true), archPts(w, yb, true), GW.surroundD, st);
+ /* chamfer: a narrower step half way into the reveal */
+ for (const s of [-1, 1]) B.box(pal.wk, f, s * (w / 2 - cs / 2), (y + yb) / 2, zs / 2 + 0.02, cs, yb - y, zs - 0.04, sd, 'bd');
+ archStrip(B, pal.wk, f, archPts(w, yb, true), archPts(w - 2 * cs, yb, true), zs, sd);
+ /* glass: tinted cells in the straight part (two lights), one pane in the head */
+ const wi = w - 2 * cs;
+ const mw = GW.mullionW;
+ const tint = (i, j) => {
+  const t = GW.tints[Math.floor(hh(pal.seed + 41, i, j) * GW.tints.length)];
+  const v = lv ? 1 + GW.litVar * (hh(pal.seed + 42, i, j) - 0.5) * 2 : 1 + GW.tintVar * (hh(pal.seed + 43, i, j) - 0.5) * 2;
+  return (lv ? g : t).map(x => x * v);
+ };
+ const nr = Math.max(1, Math.round((yb - y) / GW.cellH));
+ const ch = (yb - y) / nr;
+ const lights = [[-wi / 2, -mw / 2], [mw / 2, wi / 2]];
+ const k0 = Math.round(m.u * 10) + (m.wall | 0) * 97;
+ lights.forEach(([x0, x1], li) => {
+  const nc = GW.cols;
+  for (let r = 0; r < nr; r++) for (let c = 0; c < nc; c++) {
+   const xa = x0 + ((x1 - x0) * c) / nc;
+   const xb = x0 + ((x1 - x0) * (c + 1)) / nc;
+   B.quad(gk, toW(f, xa, y + ch * r, 0.015), toW(f, xb, y + ch * r, 0.015), toW(f, xb, y + ch * (r + 1), 0.015), toW(f, xa, y + ch * (r + 1), 0.015), f.n, tint(k0 + li * 5 + c, r + Math.round(y * 3)));
+  }
+  /* came: horizontal bars across the light, vertical bars between cells */
+  for (let r = 0; r <= nr; r++) barQ(B, pal.fk, f, x0, y + ch * r, x1, y + ch * r, GW.bar, 0.03, GW.came);
+  for (let c = 0; c <= nc; c++) {
+   const xc = x0 + ((x1 - x0) * c) / nc;
+   barQ(B, pal.fk, f, xc, y, xc, yb, GW.bar, 0.03, GW.came);
+  }
+ });
+ const A = archPts(wi, yb, true);
+ B.poly(gk, [[-wi / 2, yb], ...A.slice(1)].map(p => toW(f, p[0], p[1], 0.015)), f.n, tint(k0 + 9, 77), { concave: true });
+ /* head: mullion up into a Y of two arms, an oculus ring above */
+ const ym = yb + rise * GW.mullionTop;
+ B.box(pal.wk, f, 0, (y + ym) / 2, GW.mullionZ, mw, ym - y, GW.mullionD, st, 'bd');
+ const ax = w * GW.armX;
+ const ay = yb + rise * GW.armY;
+ for (const s of [-1, 1]) barQ(B, pal.wk, f, 0, ym, s * ax, ay, GW.armW, GW.mullionZ + GW.mullionD / 2, st);
+ const R = w * GW.oculusR;
+ const oy = yb + rise * GW.oculusY;
+ const N = GW.oculusSeg;
+ const ring = r => [...Array(N)].map((_, i) => [Math.cos((i / N) * 6.2832) * r, oy + Math.sin((i / N) * 6.2832) * r]);
+ archStrip(B, pal.wk, f, [...ring(R), ring(R)[0]], [...ring(R - GW.ringW), ring(R - GW.ringW)[0]], GW.mullionZ + GW.mullionD / 2, st);
+ /* impost band where the arch springs */
+ B.box(pal.wk, f, 0, yb, GW.mullionZ, w, 0.05, GW.mullionD, sd, 'bd');
+}
+
+/* church door (gothic data: buildingLook.json "gothic.door"): pointed-arch oak double leaf set back in a deep stone surround, planks, a centre gap, iron straps and ring handles */
+function gothicDoor_(B, m, f, pal) {
+ const GD = LOOK.gothic.door;
+ const { w, h, y } = m;
+ const yb = y + h;
+ const rise = archRise(w, true);
+ const oak = GD.oak[Math.floor(wh(pal.seed, m, 9) * GD.oak.length)];
+ const st = pal.trim.map(x => x * GD.stone);
+ const sdk = st.map(x => x * GD.soffit);
+ const sw = GD.surroundW;
+ const rv = GD.reveal;
+ const z = GD.leafZ;
+ /* leaves: planks (vertex colour varies per plank), the pointed head filled with boards */
+ const np = GD.planks;
+ for (const s of [-1, 1]) {
+  for (let i = 0; i < np; i++) {
+   const xa = s * ((w / 2) * (i / np)) + (s > 0 ? GD.gap / 2 : -GD.gap / 2);
+   const xb = s * ((w / 2) * ((i + 1) / np));
+   const v = 1 + GD.plankVar * (hh(pal.seed + 51, i, s + 2 + (m.wall | 0) * 7) - 0.5) * 2;
+   const c = oak.map(x => x * v);
+   B.quad(pal.fk, toW(f, xa, y, z), toW(f, xb, y, z), toW(f, xb, yb, z), toW(f, xa, yb, z), f.n, c);
+  }
+ }
+ const A = archPts(w, yb, true);
+ const half = (pts, c) => B.poly(pal.fk, pts.map(p => toW(f, p[0], p[1], z)), f.n, c, { concave: true });
+ half([[-w / 2, yb], ...A.slice(1)], oak.map(x => x * 0.9));
+ B.quad(pal.fk, toW(f, -GD.gap / 2, y, z + 0.004), toW(f, GD.gap / 2, y, z + 0.004), toW(f, GD.gap / 2, yb + rise * 0.55, z + 0.004), toW(f, -GD.gap / 2, yb + rise * 0.55, z + 0.004), f.n, GD.iron);
+ /* iron straps: a hinge strap from each outer edge, plus a ring handle at the centre */
+ for (const s of [-1, 1]) {
+  for (const fy of GD.strapY) {
+   const yc = y + h * fy;
+   B.box(pal.fk, f, s * (w / 2) * (1 - GD.strapLen / 2), yc, z + 0.012, (w / 2) * GD.strapLen, GD.strapH, 0.02, GD.iron, 'bd');
+  }
+  B.box(pal.fk, f, s * 0.14, y + h * 0.48, z + 0.03, GD.ring, GD.ring, 0.02, GD.iron);
+ }
+ /* stone surround, deep: two jambs and a pointed arch ring, with the soffit between the leaf plane and the surround face */
+ for (const s of [-1, 1]) B.box(pal.wk, f, s * (w / 2 + sw / 2), (y + yb) / 2, rv / 2, sw, h, rv, st, 'bd');
+ archStrip(B, pal.wk, f, archPts(w + 2 * sw, yb, true), A, rv, st);
+ for (let j = 0; j + 1 < A.length; j++) {
+  const dx = A[j + 1][0] - A[j][0];
+  const dy = A[j + 1][1] - A[j][1];
+  const l = Math.hypot(dx, dy) || 1;
+  const nrm = [dy / l, -dx / l];
+  const cxm = (A[j][0] + A[j + 1][0]) / 2;
+  const inward = nrm[0] * -cxm + nrm[1] * (y + h / 2 - (A[j][1] + A[j + 1][1]) / 2) > 0 ? 1 : -1;
+  const nw = [f.r[0] * nrm[0] * inward, nrm[1] * inward, f.r[2] * nrm[0] * inward];
+  B.quad(pal.wk, toW(f, A[j][0], A[j][1], z), toW(f, A[j + 1][0], A[j + 1][1], z), toW(f, A[j + 1][0], A[j + 1][1], rv), toW(f, A[j][0], A[j][1], rv), nw, sdk);
+ }
+ /* keystone-ish stone cap over the apex is the ring itself; snow on the surround top is left to the wall caps */
+}
+
 /* rc = recess: glass and frame sit rc behind the wall plane (the wall has a hole, see buildings.js); sill and lintel stay proud on the wall plane */
 export function window_(B, m, f, pal, lit, rc = 0) {
  const { w, h, y } = m;
@@ -107,6 +230,11 @@ export function window_(B, m, f, pal, lit, rc = 0) {
   snowCap(B, fo, pal, 'sill', 0, y + 0.005, 0, 0.15, w + 0.2, m);
  };
  /* pane, a hair proud of the frame plane; arched windows get a round or pointed head */
+ if (m.var === 'arched' && h > w * 1.3 && pal.gothic) {
+  gothicWindow_(B, m, f, fo, pal, lv, g, gk, rc);
+  sill();
+  return;
+ }
  if (m.var === 'arched' && h > w * 1.3) {
   const rise = archRise(w, pal.gothic);
   const yb = y + h - rise;
@@ -182,6 +310,11 @@ export function window_(B, m, f, pal, lit, rc = 0) {
 }
 
 export function door_(B, m, f, pal) {
+ if (pal.gothic && m.var === 'arched') {
+  gothicDoor_(B, m, f, pal);
+  stepOf(B, m, f, pal);
+  return;
+ }
  const { w, h, y } = m;
  const dk = wh(pal.seed, m, 9);
  const col = m.var === 'barn' ? pal.wall : dk < 0.22 ? BRIGHT_DOORS[Math.floor(wh(pal.seed, m, 10) * BRIGHT_DOORS.length)] : pal.door || DARK;
@@ -211,7 +344,14 @@ export function door_(B, m, f, pal) {
  B.box(pal.fk, f, w / 2 + 0.07, y + h / 2, 0.05, 0.14, h + 0.1, 0.1, pal.frame);
  B.box(pal.fk, f, 0, y + h + 0.07, 0.05, w + 0.28, 0.14, 0.1, pal.frame);
  snowCap(B, f, pal, 'door', 0, y + h + 0.14, 0, 0.1, w + 0.28, m);
- /* step */
+ stepOf(B, m, f, pal);
+ if (m.var === 'barn') B.box(pal.fk, f, 0, y + h / 2, 0.06, 0.06, h, 0.04, pal.frame);
+}
+
+/* door step (and a lower second one) with snow on them */
+function stepOf(B, m, f, pal) {
+ const { w, y } = m;
+ const dk = wh(pal.seed, m, 9);
  const sh = 0.18 + (m.drop || 0);
  B.box('stone', f, 0, y - sh / 2, 0.3, w + 0.5, sh, 0.6, pal.base);
  /* a thin cover on the step, kept off the door leaf (people walk it, the door is warm) */
@@ -221,7 +361,6 @@ export function door_(B, m, f, pal) {
   B.box('stone', f, 0, y - sh + (sh * 0.5) / 2 - 0.02, 0.75, w + 0.7, sh * 0.5, 0.35, pal.base.map(x => x * 0.92));
   snowCap(B, f, pal, 'step', 0, y - sh * 0.5 - 0.02, 0.6, 0.925, w + 0.7, m);
  }
- if (m.var === 'barn') B.box(pal.fk, f, 0, y + h / 2, 0.06, 0.06, h, 0.04, pal.frame);
 }
 
 /* shutters: style per house (louvred, panelled, board-and-batten); per window (own hash) some are gone, some hang on one side only, some stand ajar at an angle,
