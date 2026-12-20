@@ -1,5 +1,12 @@
 {
  "_": "Building looks: per-house colour palettes and odds for gen/buildings.js (sRGB hex or 0..1 rgb), window / door kit for gen/buildingMods.js, basic modern-module colours, and the roof snow LOD anchors [x, z, r, cell].",
+ "albedoFloor": {
+  "_": "Albedo floor of the building paints (bgeo.js poly): a vertex colour whose linear luminance is below `min` is scaled up (hue kept; pure black becomes grey) so no timber, shutter, kick plate or spandrel renders pitch black (real dark paint and stained wood reflect 8 to 12 percent; snow below bounces a lot). Keys matching `skip` (window glass, lit panes, signs, ice, snow, road surfaces and markings, emitters and glass of lamps and cars) keep their own values. propmats.js propMesh applies the same floor to every prop geometry's vertex colours (iron railings, lamp posts, car trim), not only to the buildings. `lift` caps the scale; `metal` = metalness of the painted-sheet 'metal' kind (was 0.5, which with no environment map ate the diffuse light).",
+  "min": 0.085,
+  "lift": 4.5,
+  "metal": 0.1,
+  "skip": "^(w|glass|lglass|bice|snow|rsnow|asphalt|mark|slush|pavers|granite|cobble|setts|herringbone|fan|led|tred|tamber|tgreen|bulb|fairy|stallbulb|carhead|cartail|carglass|lgrime|ice|bark|scan|end|rock|log|knit|carrot|rune|plaque)"
+ },
  "winGlow": {
   "_": "old-town lit panes (buildingMods window_ main quad, key wglassq1..3, propmats emissiveNode): per window the glow dims (dim range of the level's colour) and shifts warm/cool (warm = +-share on r vs b); in the pane the light falls off from the ceiling (fall = bottom darkening vs the top, 0 = flat; gain = overall level; blind = lit roller blind colour as a share of the pane glow) and the glass edge darkens (rim = edge level, rimW = edge width, share of the pane); base = each level's glass colour (the vertex colour is divided by its linear value to get the per-window multiplier), cap = max multiplier",
   "dim": [0.55, 1.15],

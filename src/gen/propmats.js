@@ -4,6 +4,7 @@ import * as THREE from 'three/webgpu';
 import { materialEmissive, vertexColor, uniform, attribute, diffuseColor, float, vec3, clamp, uv, mix, smoothstep, min, pow } from 'three/tsl';
 import { createNoise2D } from 'simplex-noise';
 import { mul, sstep } from '../lib/util.js';
+import { liftColors } from './bgeo.js';
 import { normTex, hNorm, AS } from '../lib/tex.js';
 import { scanBark } from './trees.js';
 import { dirty, barkTex, snowMat, snowLiveN } from '../main.js';
@@ -311,7 +312,8 @@ export const PM = {
  rock: () => rockMat(),
  log: () => scanMat('rough_wood'),
  plank: () => scanMat('wood_planks_grey'),
- metal: () => ({ roughness: 0.5, metalness: 0.5 }),
+ /* painted sheet metal (kick plates, spandrels, panels): metalness from buildingLook.json albedoFloor.metal (a dark metal with no environment map reads black) */
+ metal: () => ({ roughness: 0.5, metalness: LOOK.albedoFloor.metal }),
  plain: () => ({}),
  gwood: () => phSet('rough_wood', 2),
  twood: () => phSet('wood_table_worn', 1.5),
@@ -434,7 +436,7 @@ const EMIT = new Set(['bulbLant', 'bulb', 'fairy', 'bulbNa', 'bulbLed', 'bulbSod
 export const propMesh = (G, k, on) => {
  const sn = k === 'rsnow' || k === 'snow';
  const m = new THREE.Mesh(
-  sn ? snowGeo(G.g[k].clone()) : G.g[k].clone(),
+  sn ? snowGeo(G.g[k].clone()) : liftColors(k, G.g[k].clone()),
   k === 'lglass'
    ? new THREE.MeshPhysicalMaterial({
       vertexColors: false,
