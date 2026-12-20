@@ -25,7 +25,8 @@ export class BGeo {
   this.vOff = {};
  }
  buf(k) {
-  return (this.G[k] ??= { P: [], N: [], C: [], U: [], I: [] });
+  /* window panes (wglass*) also carry F = per-vertex frost (amount, pane-local x, y m; 0 = none) for the crystalline frost shader (propmats.js frostMask) */
+  return (this.G[k] ??= { P: [], N: [], C: [], U: [], I: [], F: k.startsWith('wglass') ? [] : null });
  }
  /* planar polygon (3D points, outward normal n, sRGB colour col or per-vertex fn); triangulated with earcut, winding fixed to n */
  poly(k, pts, n, col, op = {}) {
@@ -50,6 +51,7 @@ export class BGeo {
    const c = typeof col === 'function' ? col(p, i) : col;
    const q = SNOWK.has(k) ? c : c.map(x => x ** 2.2);
    b.C.push(Math.min(0.9, Math.max(0, q[0])), Math.min(0.9, Math.max(0, q[1])), Math.min(0.9, Math.max(0, q[2])));
+   if (b.F) b.F.push(...(op.fr ? op.fr[i] : [0, 0, 0]));
    /* op.uv = explicit per-vertex uv (the 'wroom' window-local uv, roomNode.js) */
    if (op.uv) b.U.push(op.uv[i][0], op.uv[i][1]);
    else b.U.push(dot(p, T) * s + (op.u0 || 0), dot(p, V) * s + (op.v0 || 0) + (this.vOff[k] || 0));
@@ -125,6 +127,7 @@ export class BGeo {
    g.setAttribute('normal', new THREE.Float32BufferAttribute(b.N, 3));
    g.setAttribute('color', new THREE.Float32BufferAttribute(b.C, 3));
    g.setAttribute('uv', new THREE.Float32BufferAttribute(b.U, 2));
+   if (b.F && b.F.length === b.P.length) g.setAttribute('frost', new THREE.Float32BufferAttribute(b.F, 3));
    g.setIndex(b.I);
    g.computeBoundingSphere();
    out[k] = g;

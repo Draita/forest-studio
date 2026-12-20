@@ -1,7 +1,7 @@
 // ---------- prop materials: scanned Poly Haven sets (CC0) and the procedural ones (end grain, carrot, carved runes), the PM registry and propMesh ----------
 import { cvs } from '../lib/dom.js';
 import * as THREE from 'three/webgpu';
-import { materialEmissive, vertexColor, uniform, attribute, diffuseColor, float, vec3, clamp, uv, mix, smoothstep, min, pow } from 'three/tsl';
+import { materialEmissive, vertexColor, uniform, attribute, diffuseColor, float, vec2, vec3, clamp, uv, mix, smoothstep, min, pow, Fn, If, mx_noise_float } from 'three/tsl';
 import { createNoise2D } from 'simplex-noise';
 import { mul, sstep } from '../lib/util.js';
 import { normTex, hNorm, AS } from '../lib/tex.js';
@@ -431,6 +431,24 @@ export const poolEmissive = () => {
 };
 const POOLK = new Set(['asphalt', 'mark', 'pavers', 'granite', 'slush', 'cobble', 'setts', 'herringbone', 'fan', 'rsnow']);
 const EMIT = new Set(['bulbLant', 'bulb', 'fairy', 'bulbNa', 'bulbLed', 'bulbSod', 'bulbWarm', 'led', 'carhead', 'cartail']);
+/* crystalline window frost (buildingLook.json facadeDetail.frost.crystal): the amount fr.x (soft, from the pane's lower corners) is eaten by domain-warped ridged noise before the threshold, so the
+   edge is a dendritic fringe of thin branches, not a blur. Only evaluated where the pane carries frost (branch on fr.x), two noise octaves + a warp: small pane areas, no extra geometry */
+const frostMask = (FR, C) => {
+ const fr = attribute('frost', 'vec3');
+ return Fn(() => {
+  const m = float(0).toVar();
+  If(fr.x.greaterThan(0.002), () => {
+   const p = fr.yz.mul(C.freq);
+   const w = vec2(mx_noise_float(vec3(p.mul(0.35), 1.7)), mx_noise_float(vec3(p.mul(0.35), 9.1))).mul(C.warp);
+   const q = p.add(w);
+   const r1 = float(1).sub(mx_noise_float(vec3(q, 3.3)).abs()).pow(C.sharp);
+   const r2 = float(1).sub(mx_noise_float(vec3(q.mul(2.3), 6.1)).abs()).pow(C.sharp);
+   const d = r1.mul(1 - C.fine).add(r2.mul(C.fine));
+   m.assign(smoothstep(C.lo, C.hi, fr.x.sub(float(1).sub(d).mul(C.crystal))));
+  });
+  return m;
+ })();
+};
 export const propMesh = (G, k, on) => {
  const sn = k === 'rsnow' || k === 'snow';
  const m = new THREE.Mesh(
@@ -501,6 +519,16 @@ export const propMesh = (G, k, on) => {
   const fall = mix(float(1).sub(WG.fall), float(1), pow(u.y, 0.8)).mul(WG.gain);
   const rim = mix(float(WG.rim), float(1), smoothstep(0, WG.rimW, edge));
   m.material.emissiveNode = materialEmissive.mul(mul).mul(fall).mul(rim);
+ }
+ if (k.startsWith('wglass') && G.g[k].attributes.frost) {
+  const FRC = LOOK.facadeDetail.frost.crystal;
+  const fm = frostMask(LOOK.facadeDetail.frost, FRC);
+  const fc = LOOK.facadeDetail.frost.col;
+  /* white frost over the pane colour (the vertex colour multiplies colorNode), rougher where frosted */
+  m.material.colorNode = mix(vec3(1), vec3(...fc).div(vertexColor().max(0.03)), fm);
+  m.material.roughnessNode = mix(float(m.material.roughness), float(FRC.rough), fm);
+  const fk = `${k}:frost:${nodeKeyHash(JSON.stringify(FRC))}`;
+  m.material.customProgramCacheKey = () => fk;
  }
  if (k === 'wlit') m.material.emissiveNode = materialEmissive.mul(vertexColor().mul(1 / 0.12));
  if (k === 'wsign') m.material.emissiveNode = materialEmissive.mul(vertexColor());
