@@ -98,7 +98,7 @@ const Bx = new BG.BGeo();
 const fr = BG.frameOf([0, 0, 0], 1, 0, 0, 1);
 BM.modern_(Bx, { type: 'curtain', var: 'grid', wall: 0, u: 6, y: 0, w: 12, h: 3.9, cols: 8, floor: 1 }, fr, { mod: Mx }, 1);
 const zmax = k => Math.max(...Bx.G[k].P.filter((v, i) => i % 3 === 2));
-const zglass = Math.max(...Bx.G.wglass.P.filter((v, i) => i % 3 === 2));
+const zglass = Math.max(...[...(Bx.G.wglass?.P || []), ...(Bx.G.wdark?.P || [])].filter((v, i) => i % 3 === 2));
 ok(Bx.G.metal && zmax('metal') >= zglass + CWL.fx.mullionD - 1e-6 && CWL.fx.mullionD >= 0.05, `curtain wall: mullion outer face ${zmax('metal').toFixed(2)} is ${CWL.fx.mullionD} m in front of the glass (${zglass.toFixed(2)})`);
 let nl = 0;
 let nc = 0;
@@ -197,7 +197,7 @@ if (mesh) {
   BM.modern_(Br, { type: 'window', var: 'ribbon', wall: 0, u: 3 + u * 1.7, y: 3.4, w: 7.5, h: 1.5, rc }, fr2, { mod: Mr, seed: 11, sn: 0, wall: Mr.wall, wk: 'concrete' }, 1);
   const zs = k => (Br.G[k]?.P || [-9]).filter((v, i) => i % 3 === 2);
   const ys = k => (Br.G[k]?.P || [-9]).filter((v, i) => i % 3 === 1);
-  glassZ = Math.max(...zs('wglass'), ...zs('wroom'));
+  glassZ = Math.max(...zs('wglass'), ...zs('wdark'), ...zs('wroom'));
   mullZ = Math.max(...zs('metal'));
   sillOk = Br.G.concrete && Math.max(...zs('concrete')) > 0;
   /* a transom = metal vertices strictly inside the glass band (not the head and sill bars) */
