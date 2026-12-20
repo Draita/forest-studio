@@ -156,6 +156,50 @@ export function buildStreets(P, deps) {
   const b = j.arms.reduce((m, a) => (a.hw > m.hw ? a : m), j.arms[0]);
   return [Math.cos(b.a), Math.sin(b.a)];
  });
+ /* wheel paths of turning and straight traffic through each junction: a quadratic curve from the incoming lane centre of one arm (at the zebra distance) to the outgoing lane centre of another, control point where the two lane lines meet (road.junctionPat.turn) */
+ const JT = J.map(j => {
+  const TP = KIT.road.junctionPat.turn;
+  const paths = [];
+  const D0 = j.R * 0.62 + 3.2;
+  for (const A of j.arms) {
+   for (const B of j.arms) {
+    if (A === B || A.hw < 2.2 || B.hw < 2.2) continue;
+    const ax = Math.cos(A.a);
+    const az = Math.sin(A.a);
+    const bx = Math.cos(B.a);
+    const bz = Math.sin(B.a);
+    const p0 = [j.x + ax * D0 - az * A.hw * TP.lane, j.z + az * D0 + ax * A.hw * TP.lane];
+    const p2 = [j.x + bx * D0 + bz * B.hw * TP.lane, j.z + bz * D0 - bx * B.hw * TP.lane];
+    const den = ax * bz - az * bx;
+    let c = [(p0[0] + p2[0]) / 2, (p0[1] + p2[1]) / 2];
+    if (Math.abs(den) > 0.2) {
+     const t = ((p2[0] - p0[0]) * bz - (p2[1] - p0[1]) * bx) / den;
+     c = [p0[0] + ax * t, p0[1] + az * t];
+     const dd = Math.hypot(c[0] - j.x, c[1] - j.z);
+     if (dd > j.R * 3) c = [(p0[0] + p2[0]) / 2, (p0[1] + p2[1]) / 2];
+    }
+    const pl = [];
+    for (let k = 0; k <= TP.steps; k++) {
+     const t = k / TP.steps;
+     pl.push([(1 - t) * (1 - t) * p0[0] + 2 * t * (1 - t) * c[0] + t * t * p2[0], (1 - t) * (1 - t) * p0[1] + 2 * t * (1 - t) * c[1] + t * t * p2[1]]);
+    }
+    paths.push(pl);
+   }
+  }
+  return paths;
+ });
+ const turnD = (ji, x, z) => {
+  let m = 99;
+  for (const pl of JT[ji])
+   for (let k = 0; k < pl.length - 1; k++) {
+    const [x0, z0] = pl[k];
+    const dx = pl[k + 1][0] - x0;
+    const dz = pl[k + 1][1] - z0;
+    const t = Math.max(0, Math.min(1, ((x - x0) * dx + (z - z0) * dz) / (dx * dx + dz * dz || 1)));
+    m = Math.min(m, Math.hypot(x - x0 - dx * t, z - z0 - dz * t));
+   }
+  return m;
+ };
  const flat = (x, z) => {
   let m = 0;
   for (const j of J) m = Math.max(m, 1 - sstep(j.R * 0.85, j.R * 1.25, Math.hypot(x - j.x, z - j.z)));
@@ -294,7 +338,7 @@ export function buildStreets(P, deps) {
   }
   /* snow cover: finer grid over the carriageway, ruts / trodden centre / fresh edges, ploughed on modern streets */
   if (snow > 0.02) snowJobs.push(() => {
-   const SS = frame(resample(sp.pts, 0.3));
+   const SS = frame(resample(sp.pts, sp.era === 'old' ? 0.3 : KIT.road.coverStep));
    const nc = Math.max(4, Math.ceil((hw * 2) / 0.14));
    /* own key (rwet): the snow material plus uv1 wetness, which the props' and drifts' rsnow do not carry (merge needs equal attributes) */
    const sn = acc('rwet');
@@ -385,6 +429,7 @@ export function buildStreets(P, deps) {
       /* junction field (world space, shared by every ribbon crossing here): two sets of streaks stretched along and across the main arm (wheel tracks of both streets), grey slush patches with soft edges between them, mostly a thin film, little bare asphalt */
       let jCol = null;
       let jSl = 0;
+      let jRdg = 0;
       if (ins > 0.001) {
        const jj = J[jni];
        const dx = x - jj.x;
@@ -393,11 +438,19 @@ export function buildStreets(P, deps) {
        const az = JA[jni][1];
        const u = dx * ax + dz * az;
        const v = -dx * az + dz * ax;
-       const nA = 0.5 + 0.5 * n3(u * JP.along, v * JP.across, 141);
-       const nB = 0.5 + 0.5 * n3(u * JP.across, v * JP.along, 143);
-       const jt = Math.max(sstep(JP.lo, JP.hi, nA), sstep(JP.lo, JP.hi, nB));
+       const TP = JP.turn;
+       const td = turnD(jni, x, z);
+       const brk = 0.5 + 0.5 * n3(u * TP.brokenScale, v * TP.brokenScale, 143);
+       const jt = Math.exp(-(((td - TP.off) / TP.w) ** 2)) * (1 - TP.broken + TP.broken * sstep(TP.lo, TP.hi, brk));
+       const rdg = Math.exp(-((td / TP.ridgeW) ** 2)) * sstep(TP.lo, TP.hi, 0.5 + 0.5 * n3(u * TP.brokenScale * 1.7, v * TP.brokenScale * 1.7, 149));
+       jRdg = rdg;
+       const nA = 0;
+       const nB = 0;
+       void nA;
+       void nB;
        jSl = sstep(JP.patchLo, JP.patchHi, 0.6 * (0.5 + 0.5 * n3(x * JP.patchScale, z * JP.patchScale, 145)) + 0.4 * (0.5 + 0.5 * n3(x * JP.patchScale * 3, z * JP.patchScale * 3, 147)));
-       jCol = mixc(mixc(JP.base, JP.slush, jSl * JP.slushMix), K.track.colour, JP.trackMix * jt * (1 - jSl * JP.trackCut));
+       jCol = mixc(mixc(mixc(JP.base, JP.slush, jSl * JP.slushMix), JP.ridge, JP.turn.ridgeMix * jRdg), K.track.colour, JP.trackMix * jt * (1 - jSl * JP.trackCut));
+       jCol = jCol.map(c => c * (1 + JP.grain * n3(x * JP.grainScale, z * JP.grainScale, 151)));
        bare = bare * (1 - ins) + JP.bare * (1 - jSl) * ins;
       }
       const film = K.film * (0.4 + 0.6 * snow);
@@ -405,7 +458,7 @@ export function buildStreets(P, deps) {
       const LP = K.lumps;
       const lump = wind * LP.lump * snow * (0.5 + 0.5 * n3(x * LP.lumpScale, z * LP.lumpScale, 81));
       const ctrS = Math.exp(-((o / LP.width) ** 2)) * sstep(0.5 - LP.odds, 0.5 - LP.odds + K.roadSnow.ridgeFeather, 0.5 + 0.5 * n3(p.s * 0.09, 83, sp.seed)) * (1 - wind) * traffic * (1 - ins);
-      d = film * (1 - bare) + d * 0.7 * wind + lump + ctrS * LP.centre * snow + ins * (JP.slushH * jSl * snow + JP.lift * (1 - bare));
+      d = film * (1 - bare) + d * 0.7 * wind + lump + ctrS * LP.centre * snow + ins * (JP.slushH * jSl * snow + JP.lift * (1 - bare) + JP.turn.ridgeH * jRdg * snow);
       bare *= 1 - ctrS * LP.bareCut;
       col = mixc(K.slush.map(c => c * 0.8), mixc(K.slush, K.salt, K.saltMix), cover);
       col = mixc(col, K.windrow.map(c => c * (0.85 + 0.3 * n3(x * 1.7, z * 1.7, 63))), wind * (0.55 + 0.35 * (n3(p.s * 0.1, 65, sp.seed) * 0.5 + 0.5)));
@@ -770,12 +823,27 @@ export function buildStreets(P, deps) {
      if (n3(o * 3, arm.a, 1) > 0.7) continue;
      const cx = j.x + dx * D - dz * o;
      const cz = j.z + dz * D + dx * o;
-     const q = [[-1.5, -0.25], [1.5, -0.25], [-1.5, 0.25], [1.5, 0.25]].map(([l, w]) => {
-      const x = cx + dx * l - dz * w;
-      const z = cz + dz * l + dx * w;
-      return W.v(x, Ht(x, z) + Y0 + KIT.road.junctionPat.markY, z, 0.5, 0.5, [1, 1, 1]);
-     });
-     W.grid([[q[0], q[1]], [q[2], q[3]]]);
+     const ZB = KIT.road.zebra;
+     const rows = [];
+     for (let li = 0; li <= ZB.nl; li++) {
+      const l = -1.5 + (3 * li) / ZB.nl;
+      const row = [];
+      for (let wi = 0; wi <= ZB.nw; wi++) {
+       const w = -0.25 + (0.5 * wi) / ZB.nw;
+       const x = cx + dx * l - dz * w;
+       const z = cz + dz * l + dx * w;
+       const nz = 0.5 + 0.5 * n3(x * ZB.scale, z * ZB.scale, 161);
+       const fine = 0.5 + 0.5 * n3(x * ZB.scale * 4, z * ZB.scale * 4, 163);
+       const end = sstep(ZB.endFrom, 1.5, Math.abs(l)) * sstep(ZB.endLo, ZB.endHi, nz);
+       const worn = sstep(ZB.wearLo, ZB.wearHi, 0.5 + 0.5 * n3(x * ZB.wearScale, z * ZB.wearScale, 165));
+       const edge = sstep(0.1, 0.25, Math.abs(w));
+       const film = Math.min(1, ZB.film * (0.4 + 0.6 * fine) + end * ZB.endCover + worn * ZB.wear + edge * ZB.edgeWear * nz);
+       const c = mixc(ZB.paint, mixc(KIT.road.junctionPat.slush, ZB.slush, nz), Math.min(1, film));
+       row.push(W.v(x, Ht(x, z) + Y0 + KIT.road.junctionPat.markY, z, 0.5, 0.5, c));
+      }
+      rows.push(row);
+     }
+     W.grid(rows);
     }
     /* stop line across the incoming (driver's right) half of the arm, just behind the zebra */
     {
@@ -784,7 +852,7 @@ export function buildStreets(P, deps) {
      const q = [[-hwS, -arm.hw + 0.15], [hwS, -arm.hw + 0.15], [-hwS, -0.15], [hwS, -0.15]].map(([l, w]) => {
       const x = j.x + dx * (D2 + l) - dz * w;
       const z = j.z + dz * (D2 + l) + dx * w;
-      return W.v(x, Ht(x, z) + Y0 + KIT.road.junctionPat.markY, z, 0.5, 0.5, [1, 1, 1]);
+      return W.v(x, Ht(x, z) + Y0 + KIT.road.junctionPat.markY, z, 0.5, 0.5, mixc(KIT.road.zebra.paint, KIT.road.zebra.slush, KIT.road.zebra.film * (0.5 + 0.5 * n3(x * KIT.road.zebra.scale, z * KIT.road.zebra.scale, 167))));
      });
      W.grid([[q[0], q[1]], [q[2], q[3]]]);
     }
