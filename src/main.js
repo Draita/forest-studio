@@ -213,6 +213,7 @@ if (location.hash === '#dev')
   lqDbg: () => ({ LQD, ambT, fogDk, cardNode: n => ((lqAN = n === undefined ? LQA : n), lqCards()), LQTA, FXT, fogD: FOGD.value, fogD0, LQT, LQE, LQB, giOk: lqGiOk, fog: !!scene.fogNode, env: scene.environmentIntensity, bounce: bounce.visible, gi: giObj }),
   lqPipes: c => lqPipes(c),
   lqMove: o => Object.assign(LQM, o ?? {}),
+  lqGov: o => Object.assign(LQG, o ?? {}),
   lod: () => ({ lodF, lodKey, lodP, active: active.type, PR }),
   panes: P => (P && setPanes(P), structuredClone(PN))
  }; // inspection hook for close-up checks
@@ -7215,6 +7216,29 @@ function lqUnclip() {
    that pauses stays moving for 1 s, so a hand that stops and goes does not flip the pipelines.
    Per camera, compared in place (perf-live: no per-frame string or matrix clone): k[0..15] the world matrix, [16..21] the lens fields, [22] this camera's last move time */
 const lqLens = cam => [cam.fov, cam.zoom, cam.left, cam.right, cam.top, cam.bottom];
+/* Live frame-time governor (LQG) and the moving pipeline's resolution: it drew at a fixed LQM.scale (half) however fast the GPU was.
+   LQG times the Live pane's frames (EMA of the frame-to-frame interval; pauses over 500 ms are no frame time). At the start of each move it steps the moving scale
+   through LQG.steps from the last move's frame time: up when that ran under LQG.lo x the LQG.ms budget, down when it ran over the budget. Each scale keeps its own
+   built pipeline (lqPipes key), so a step costs a shader build only the first time. Settled frames over LQG.thin x the budget update the GI cache on every other
+   frame, as moving ones do (back to every frame under 0.7 x that). Single pane only: panes and the quick render keep their fixed settings.
+   console: fs.lqGov() reads / edits it (on: false = the fixed LQM.scale and the GI cache every settled frame, as before) */
+const LQG = { on: true, ms: 33, lo: 0.6, thin: 2, steps: [0.5, 0.625, 0.75], i: 0, ema: 0, emaS: 0, t: -1, mv: false, slow: false };
+const lqGovTick = (t, mv) => {
+ const dt = LQG.t < 0 ? 0 : t - LQG.t;
+ LQG.t = t;
+ if (mv !== LQG.mv) {
+  if (mv && LQG.ema) LQG.i = Math.max(0, Math.min(LQG.steps.length - 1, LQG.i + (LQG.ema < LQG.ms * LQG.lo ? 1 : LQG.ema > LQG.ms ? -1 : 0)));
+  LQG.mv = mv;
+  return; /* the switch frame (pipeline change, maybe a resize) is no measure of either */
+ }
+ if (!(dt > 0 && dt < 500)) return;
+ if (mv) LQG.ema = LQG.ema ? LQG.ema * 0.8 + dt * 0.2 : dt;
+ else {
+  LQG.emaS = LQG.emaS ? LQG.emaS * 0.9 + dt * 0.1 : dt;
+  LQG.slow = LQG.emaS > LQG.ms * LQG.thin ? true : LQG.emaS < LQG.ms * LQG.thin * 0.7 ? false : LQG.slow;
+ }
+};
+const lqScale = () => (LQG.on ? LQG.steps[LQG.i] : LQM.scale);
 const lqMoving = cam => {
  const e1 = cam.matrixWorld.elements,
   Ln = lqLens(cam),
@@ -7243,19 +7267,19 @@ const lqMoving = cam => {
  return LQM.on && (now - k[22] < LQM.hold || (!!drag && now - k[22] < 1000));
 };
 const LQP = new Map(),
- lqPipes = (cam, mv = false, qk = false, pk = '0:' + cam.uuid) => {
+ lqPipes = (cam, mv = false, qk = false, pk = '0:' + cam.uuid, sc = mv ? lqScale() : 1) => {
   /* pk: pane index + camera, so two panes on one camera keep their own TRAA history */
-  const key = [S.cam.focal, S.cam.fStop, renderer.domElement.width, +mv, +qk, qk ? QK.k : '', +(S.art.glare > 0), +(((S.cam.focal * S.cam.focal) / (S.cam.fStop * (S.cam.focus * 1000 - S.cam.focal)) / 36) * renderer.domElement.width >= 0.25)].join(); /* last: camFx's DOF on/off gate (camfx.js coc), which reads focus at build; qk: the quick render variant (no TRAA, full-size SSGI / SSR); last: lamp glare on (its passes are only built when used) */
+  const key = [S.cam.focal, S.cam.fStop, renderer.domElement.width, +mv, +qk, qk ? QK.k : '', +(S.art.glare > 0), +(((S.cam.focal * S.cam.focal) / (S.cam.fStop * (S.cam.focus * 1000 - S.cam.focal)) / 36) * renderer.domElement.width >= 0.25), sc].join(); /* last: camFx's DOF on/off gate (camfx.js coc), which reads focus at build; qk: the quick render variant (no TRAA, full-size SSGI / SSR); last: lamp glare on (its passes are only built when used) */
   let m = LQP.get(pk);
   if (!m) LQP.set(pk, (m = new Map()));
   let p = m.get(key);
   if (!p) {
-   for (const [k, o] of m) if (k.split(',')[3] === '' + +mv && k.split(',')[4] === '' + +qk) o.dispose(), m.delete(k); /* the same kind at an old lens or size */
-   m.set(key, (p = lqPipeNew(cam, mv, qk)));
+   for (const [k, o] of m) if (k.split(',')[3] === '' + +mv && k.split(',')[4] === '' + +qk && k.split(',')[8] === '' + sc) o.dispose(), m.delete(k); /* the same kind and moving scale at an old lens or size (LQG keeps one per scale) */
+   m.set(key, (p = lqPipeNew(cam, mv, qk, sc)));
   }
   return p;
  },
- lqPipeNew = (cam, mv, qk) => lqPipe({ renderer, scene, overlay, cam, sun, isCam: cam === pcam, gi: lqQ().gi !== false ? lqGi() : null, giReady: () => lqGiOk, sky: LQSKY, q: { gi: true, froxel: true, dof: true, sharpen: true, contact: true, fogblur: true, glare: S.art.glare > 0, ...lqQ(), ...(mv ? { fxy: LQM.scale, ...LQM.q } : {}), scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)), ...(qk ? { traa: false, full: true, ...QK.q } : {}) } });
+ lqPipeNew = (cam, mv, qk, sc = LQM.scale) => lqPipe({ renderer, scene, overlay, cam, sun, isCam: cam === pcam, gi: lqQ().gi !== false ? lqGi() : null, giReady: () => lqGiOk, sky: LQSKY, q: { gi: true, froxel: true, dof: true, sharpen: true, contact: true, fogblur: true, glare: S.art.glare > 0, ...lqQ(), ...(mv ? { fxy: sc, ...LQM.q } : {}), scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)), ...(qk ? { traa: false, full: true, ...QK.q } : {}) } });
 function lqReset() {
  lqKey0 = JSON.stringify(S.render.lq);
  lqFog();
@@ -7401,11 +7425,13 @@ function pass(cam, r, trc, lv, pi = 0) {
   const sub = multi() || QK.on,
    mv = !sub && (!wantCap || capMv) && lqMoving(cam);
   lqMovingNow = mv;
+  if (!sub) lqGovTick(performance.now(), mv);
+  const sc = mv ? lqScale() : 1; /* LQG: the moving pipeline's resolution scale for this move */
   /* moving: the probes a move scrolls in are traced on every other frame (their 16 traces spread over twice the time) */
   const giCam = giCamOf(cam); /* one cache: snapped to every Live pane's camera in turn it never froze (no idle) and flickered */
-  if (gOn && cam === giCam && !(mv && LQM.gi && ++lqGiN % 2)) giObj?.update(cam, pt);
+  if (gOn && cam === giCam && !(((mv && LQM.gi) || (!sub && LQG.on && LQG.slow)) && ++lqGiN % 2)) giObj?.update(cam, pt); /* LQG.slow: a settled frame over budget */
   const pf = dprC() * S.render.res * (LOW.on ? LOW.res : 1),
-   pr = pf * (mv ? LQM.scale : 1);
+   pr = pf * sc;
   if (renderer.getPixelRatio() !== pr || (!mv && lqZ)) {
    /* moving: the drawing buffer is ceil(W/2) x ceil(H/2) of the full W x H, its CSS box sized so one of its pixels covers exactly 2x2 full ones and #frame clips
       the spare half row / column. floor(size * pr) of the old resize gave 597 rows for 1195 / 2, stretched by the browser over 597.5: every hand-over slid the
@@ -7415,12 +7441,12 @@ function pass(cam, r, trc, lv, pi = 0) {
    if (mv) {
     const W = Math.floor(z.x * pf),
      H = Math.floor(z.y * pf),
-     bw = Math.ceil(W * LQM.scale),
-     bh = Math.ceil(H * LQM.scale);
+     bw = Math.ceil(W * sc),
+     bh = Math.ceil(H * sc);
     lqZ = z;
     Object.assign(renderer.domElement.parentElement.style, { width: z.x + 'px', height: z.y + 'px', overflow: 'hidden' });
     renderer.setSize((bw + 1e-3) / pr, (bh + 1e-3) / pr);
-    lqFit = [bw / (W * LQM.scale), bh / (H * LQM.scale)];
+    lqFit = [bw / (W * sc), bh / (H * sc)];
     lqVP = [0, 0, bw / pr, bh / pr];
    } else {
     lqUnclip();
@@ -7430,7 +7456,7 @@ function pass(cam, r, trc, lv, pi = 0) {
    }
   }
   const pk = pi + ':' + cam.uuid;
-  const lp = lqPipes(cam, mv, QK.on, pk);
+  const lp = lqPipes(cam, mv, QK.on, pk, sc);
   if (mv && lqZ) renderer.setViewport(...lqVP), renderer.setScissor(...lqVP);
   lp.fit(...(mv && lqZ ? lqFit : [1, 1])); /* before the seed, which maps between the two fits */
   /* a pipeline's first draw comes out black (every Live feature off still did; the next frame's is right): a new one (lens, size, DOF gate, Live on) flashed a
