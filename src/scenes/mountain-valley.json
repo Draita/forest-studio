@@ -1,6 +1,6 @@
 {
  "aimWorld": true,
- "s": { "world": { "on": true }, "fog": { "density": 0.00025, "height": 120 }, "cam": { "focal": 35, "aspect": "3:2" } },
+ "s": { "world": { "on": true, "mtnH": 1500, "erosion": 0.6, "treeline": 1000, "snowline": 1150 }, "fog": { "density": 0.00025, "height": 120 }, "cam": { "focal": 35, "aspect": "3:2" } },
  "cam": [0, 60, 0, -67, 300, -2275],
  "objs": [["trees", { "preset": "Pine Medium", "leaves": true, "count": 24, "width": 160, "depth": 40, "scale": 0.45, "vary": 0.4 }, [0, 0, -120]]]
 }
