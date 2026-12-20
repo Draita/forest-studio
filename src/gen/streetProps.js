@@ -10,6 +10,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { propMake } from './props.js';
+import { albedoLift } from './bgeo.js';
 import { mul } from '../lib/util.js';
 import { createNoise3D } from 'simplex-noise';
 import { driftEdge, lump } from './snow.js';
@@ -51,7 +52,7 @@ const put = (G, k, g, { p = [0, 0, 0], ry = 0, rx = 0, rz = 0, s = [1, 1, 1], c 
  const N = g.attributes.normal;
  const n = P.count;
  const col = new Float32Array(n * 3);
- const cc = k === 'rsnow' ? c : lin(c);
+ const cc = k === 'rsnow' ? c : albedoLift(k, lin(c));
  for (let i = 0; i < n; i++) col.set(cc, i * 3);
  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
  {

@@ -1,7 +1,7 @@
 // ---------- prop materials: scanned Poly Haven sets (CC0) and the procedural ones (end grain, carrot, carved runes), the PM registry and propMesh ----------
 import { cvs } from '../lib/dom.js';
 import * as THREE from 'three/webgpu';
-import { materialEmissive, vertexColor, uniform, attribute, diffuseColor, float, vec3, vec4, materialColor, clamp, uv, mix, smoothstep, min, pow, vec2, floor, fract, sin, step, exp, length } from 'three/tsl';
+import { positionWorld, materialEmissive, vertexColor, uniform, attribute, diffuseColor, float, vec3, vec4, materialColor, clamp, uv, mix, smoothstep, min, pow, vec2, floor, fract, sin, step, exp, length } from 'three/tsl';
 import { createNoise2D } from 'simplex-noise';
 import { mul, sstep } from '../lib/util.js';
 import { liftColors } from './bgeo.js';
@@ -315,7 +315,7 @@ export const PM = {
  log: () => scanMat('rough_wood'),
  plank: () => scanMat('wood_planks_grey'),
  /* painted sheet metal (kick plates, spandrels, panels): metalness from buildingLook.json albedoFloor.metal (a dark metal with no environment map reads black) */
- metal: () => ({ roughness: 0.5, metalness: LOOK.albedoFloor.metal }),
+ metal: () => ({ roughness: LOOK.albedoFloor.metalRough.base, metalness: LOOK.albedoFloor.metal }),
  plain: () => ({}),
  gwood: () => phSet('rough_wood', 2),
  twood: () => phSet('wood_table_worn', 1.5),
@@ -480,6 +480,14 @@ export const propMesh = (G, k, on) => {
    ? snowClone()
    : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, ...PM[k](G, on) })
  );
+ /* painted sheet metal: roughness varies slowly across the panels (albedoFloor.metalRough), so the sun and lamp highlight breaks up like orange-peel paint instead of one flat grey-blue sheen; the env map is off in Live, so this is the only spec cue */
+ if (k === 'metal') {
+  const MR = LOOK.albedoFloor.metalRough;
+  const pw = positionWorld.mul(MR.freq);
+  m.material.roughnessNode = float(MR.base).add(sin(pw.x.add(pw.z.mul(0.7)).mul(1.0)).mul(sin(pw.y.mul(1.3).add(pw.z.mul(0.5)))).mul(MR.amp));
+  const rk = `metal:${nodeKeyHash(JSON.stringify(MR))}`;
+  m.material.customProgramCacheKey = () => rk;
+ }
  /* wall weathering (wallWeather.json): colour + detail-normal nodes on the plain wall material; the pipeline key ignores node contents, so key = kind + hash of the params */
  if (WW.kinds[k] && WW.enabled) {
   const wx = wallWeather(k, WW, m.material.map, !!G.g[k].attributes.gy);
