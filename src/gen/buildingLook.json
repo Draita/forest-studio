@@ -46,10 +46,11 @@
    "oak": [[0.2, 0.12, 0.065], [0.17, 0.1, 0.055], [0.23, 0.14, 0.08]], "plankVar": 0.22, "stone": 1.0, "soffit": 0.78 }
  },
  "snowCaps": {
-  "_": "Snow on the horizontal tops of facade modules (buildingMods.snowCap): thickness = k * (base + gain * snow) * (0.8..1.2 per piece), a two-step pillow (lip slab + domed slab, lipShare = thickness share of the lip slab, lip = overhang past the front and sides, inset = dome inset per side, in m). seg = max run of a long ledge per cap, one = a single slab (no dome step) for small caps. Old and modern punched styles, never curtain walls.",
+  "_": "Snow on the horizontal tops of facade modules (buildingMods.snowCap): thickness = k * (base + gain * snow) * (0.8..1.2 per piece), a rounded pillow (see `round`; lip = overhang past the front and sides in m; inset, lipShare and one are no longer used). seg = max run of a long ledge per cap. Old and modern punched styles, never curtain walls.",
   "minSn": 0.05, "base": 0.07, "gain": 0.24,
-  "sill": { "k": 0.5, "lip": 0.02, "inset": 0.03, "lipShare": 0.4 },
-  "box": { "k": 0.55, "lip": 0.02, "inset": 0.03, "lipShare": 0.4 }, "unit": { "k": 0.55, "one": 1, "lip": 0.02, "inset": 0.03, "lipShare": 0.4 },
+  "round": { "_": "Pillow profile of a cap (replaces the two stacked slabs): cols = m per column along the run, rows = rows across the depth, peak = depth share of the crest, wall = height share tucked at the wall, droop = how far the front roll hangs below the surface (x thickness), lip = extra front overhang (m, on top of the kind's lip), noise = per-vertex lumpiness (share), endR = rounded run end radius (m), bulge = share of thickness added to the middle of a run", "cols": 0.7, "rows": 3, "peak": 0.55, "wall": 0.8, "droop": 0.45, "lip": 0.025, "noise": 0.28, "endR": 0.14, "bulge": 0.25 },
+  "sill": { "k": 0.75, "lip": 0.02, "inset": 0.03, "lipShare": 0.4 },
+  "box": { "k": 0.7, "lip": 0.02, "inset": 0.03, "lipShare": 0.4 }, "unit": { "k": 0.55, "one": 1, "lip": 0.02, "inset": 0.03, "lipShare": 0.4 },
   "lintel": { "k": 0.3, "one": 1, "lip": 0.012, "inset": 0.02, "lipShare": 0.5 },
   "door": { "k": 0.28, "one": 1, "lip": 0.015, "inset": 0.02, "lipShare": 0.5 },
   "step": { "k": 0.2, "one": 1, "lip": 0.02, "inset": 0.04, "lipShare": 0.5 },
@@ -61,13 +62,14 @@
   "rail": { "k": 0.25, "lip": 0.015, "inset": 0.012, "lipShare": 0.5, "seg": 3.2 },
   "fascia": { "k": 0.4, "lip": 0.02, "inset": 0.025, "lipShare": 0.4, "seg": 3.2 }
  },
- "ice": { "_": "Icicles (buildings.js, material bice): translucent ice cones. col = sRGB tint, opacity, rough, spec = specular intensity, ior, clear = clearcoat (the glint)", "col": [0.82, 0.9, 0.96], "opacity": 0.62, "rough": 0.08, "spec": 1, "ior": 1.31, "clear": 1 },
+ "ice": { "_": "Icicles (buildings.js, bgeo icicle, material bice): translucent ice spikes. col = sRGB tip tint (clear, bluish), base = sRGB tint of the milky top, r = radius m [min, gain with length], sides, bend = sideways lean at the tip m, collar = frozen snow collar at the lip [top radius x, bottom radius x, height m], twin = share of icicles with a shorter twin beside them; opacity, rough, spec = specular intensity, ior, clear = clearcoat (the glint)", "col": [0.7, 0.86, 0.97], "base": [0.95, 0.97, 0.99], "r": [0.012, 0.03], "sides": 6, "bend": 0.03, "collar": [1.5, 1.15, 0.05], "twin": 0.3, "opacity": 0.62, "rough": 0.08, "spec": 1, "ior": 1.31, "clear": 1 },
  "facadeDetail": {
-  "_": "Per-window variation of old-town facades (buildingMods window_ / shutter_ / door_ / dormer_, own hash per window): sill = odds a sill is bare, thickness factor range thin..thick, odds of a partial cap (width share range); box = flower box colours, size ranges, plant kind odds [snow only, evergreen, blooms, dry stalks], foliage and bloom colours; shutter = slat depth, flaked paint odds, wear tint; door = panels, hardware",
+  "_": "Per-window variation of old-town facades (buildingMods window_ / shutter_ / door_ / dormer_, own hash per window): sill = odds a sill is bare, thickness factor range thin..thick, odds of a partial cap (width share range); box = flower box colours, size ranges, plant kind odds [snow only, evergreen, blooms, dry stalks], foliage and bloom colours; box taper = foot inset m (front and sides), plank = plank height m; shutter = slat depth, flaked paint odds, wear tint; door = panels, hardware",
+  "frost": { "_": "frost on old-town panes with snow lying: odds per lower corner (x min(1, 2 snow)), radius range m (x pane size share), n = fan triangles per corner, col = sRGB ice white (drawn with the translucent bice material)", "odds": 0.6, "r": [0.1, 0.24], "n": 4, "col": [0.94, 0.97, 1.0] },
   "sill": { "bare": 0.16, "thin": 0.3, "thick": 1.3, "partial": 0.3, "partialW": [0.5, 0.85] },
   "box": {
    "colors": [[0.62, 0.33, 0.22], [0.36, 0.25, 0.16], [0.25, 0.32, 0.26], [0.78, 0.74, 0.66], [0.16, 0.2, 0.3], [0.5, 0.18, 0.15], [0.3, 0.3, 0.3], [0.7, 0.55, 0.3]],
-   "w": [0.68, 1.0], "h": [0.15, 0.25], "d": [0.15, 0.22], "kinds": [0.22, 0.42, 0.2, 0.16],
+   "w": [0.68, 1.0], "h": [0.15, 0.25], "d": [0.15, 0.22], "taper": 0.035, "plank": 0.075, "kinds": [0.22, 0.42, 0.2, 0.16],
    "leaf": [[0.1, 0.2, 0.1], [0.14, 0.26, 0.13], [0.08, 0.17, 0.12], [0.18, 0.24, 0.1]],
    "bloom": [[0.7, 0.12, 0.12], [0.85, 0.35, 0.5], [0.9, 0.88, 0.8], [0.45, 0.25, 0.6], [0.9, 0.7, 0.15]],
    "dry": [0.33, 0.27, 0.18], "snowK": [1, 0.55, 0.5, 0.8]
@@ -77,9 +79,9 @@
   "dormer": { "barge": 0.09, "batten": 0.16 }
  },
  "wallBase": {
-  "_": "Wall foot in snow (buildings.js): a low drift along every non-party wall (height h[0]..h[1] m at full snow, noise along the wall, w m wide, heavier on the windward side: wind = direction the snow comes from in rad, same as trees.js WIND; lee = share kept on the lee side), no drift in doorways, a melt gap (height x doorMelt, grey slush colour) for doorGap m beside each door; damp = darker splash on the lowest h[0]..h[1] m of the wall, strength k x snow.",
-  "minSn": 0.1, "wind": 0.52, "lee": 0.3, "seg": 0.5,
-  "h": [0.14, 0.52], "w": [0.45, 0.9], "noise": 0.85, "mix": [0.35, 0.4], "fine": 2.6,
+  "_": "Wall foot in snow (buildings.js; open = height / width factor of the drift on back and side walls (not the street wall: open snow, no shovelled pavement), scoop = share the drift dips at the wall (eddy hollow) over scoopW of its width, ripple / rippleF = wind-sculpted crest lumps; back = share of the road grime kept on back and side walls (the street wall keeps it all)): a low drift along every non-party wall (height h[0]..h[1] m at full snow, noise along the wall, w m wide, heavier on the windward side: wind = direction the snow comes from in rad, same as trees.js WIND; lee = share kept on the lee side), no drift in doorways, a melt gap (height x doorMelt, grey slush colour) for doorGap m beside each door; damp = darker splash on the lowest h[0]..h[1] m of the wall, strength k x snow.",
+  "minSn": 0.1, "wind": 0.52, "lee": 0.3, "seg": 0.5, "back": 0.2, "open": [1.5, 1.35], "scoop": 0.3, "scoopW": 0.22, "ripple": 0.5, "rippleF": 1.7,
+  "h": [0.22, 0.72], "w": [0.5, 0.95], "noise": 0.85, "mix": [0.35, 0.4], "fine": 2.6,
   "dirt": { "_": "grime on the wall side of the drift wedge (linear colour col, strength k, fades out by `reach` of the wedge width)", "col": [0.36, 0.31, 0.26], "k": 0.75, "reach": 0.45 },
   "doorGap": 0.7, "doorMelt": 0.3, "slush": [0.66, 0.69, 0.73], "rows": 4, "round": 0.9, "inset": 0.02, "tint": 0.035, "toeGrey": 0.18, "meltGrey": 0.6,
   "damp": { "h": [0.3, 0.5], "k": 0.38, "feather": 0.1, "dirt": 0.7, "dirtH": 0.34, "dirtCol": [0.66, 0.58, 0.48] }
