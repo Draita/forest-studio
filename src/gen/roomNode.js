@@ -269,6 +269,18 @@ export const shopEmissive = R => {
    let pc = vec3(...R.goodsPal[np - 1]);
    for (let k = np - 2; k >= 0; k--) pc = select(pi.lessThan(float(k + 0.5)), vec3(...R.goodsPal[k]), pc);
    gc = pc.mul(Hc(cell, 9).mul(R.goodsVar ?? 0.7).add(1 - (R.goodsVar ?? 0.7) * 0.5));
+   /* R.item { top, base, edge, label, labelP, labelCol }: per-item shading - a lit top, a darker base, darker side edges, and on labelP of the items a pale label stripe at mid height */
+   if (R.item) {
+    const I = R.item;
+    const ht = float(0.35).add(Hc(cell, 2).mul(0.6));
+    const iy = fract(v.div(rh)).div(ht).clamp(0, 1);
+    const ix = fract(a.div(gcell));
+    let sh = float(1).sub(float(I.base).mul(float(1).sub(iy).pow(2)));
+    sh = sh.add(float(I.top).mul(step(0.82, iy)));
+    sh = sh.mul(float(1).sub(float(I.edge).mul(float(1).sub(step(0.1, ix).mul(step(ix, 0.9))))));
+    const lab = step(Hc(cell, 6), float(I.labelP)).mul(step(0.3, iy)).mul(step(iy, 0.62)).mul(step(0.1, ix)).mul(step(ix, 0.9));
+    gc = mix(gc.mul(sh), vec3(...I.labelCol).mul(sh), lab.mul(0.85));
+   }
   }
   const zone = step(0.0, v).mul(step(v, 2.1)).mul(step(0.12, a)).mul(step(a, span.sub(0.12)));
   return { mask: zone, plank: plank.mul(zone), goods: goods.mul(zone), gc };
