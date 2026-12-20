@@ -39,6 +39,8 @@ import { FXT, ambT, fogDk } from './live/froxel.js';
 import { planarSet } from './live/planar.js';
 import { ddgi } from './live/gi.js';
 import { applySnowSparkle } from './live/sparkle.js';
+import PAVE_J from './lib/paving.json' with { type: 'json' };
+const PAVE_SPARKLE = PAVE_J.snowLook.sparkle;
 import { crumb } from './ui/crumb.js';
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -2771,7 +2773,7 @@ const lqSheen = new Map(),
   const sn = (m, r, e) => (m.roughnessNode !== r || m.emissiveNode !== e) && Object.assign(m, { roughnessNode: r, emissiveNode: e, needsUpdate: true });
   sn(snowMat, null, sssN);
   /* sunC = sun colour × intensity: / 0.35 keeps the default sun (0.35) at the old fixed-colour strength 1.2, as snowLiveN does */
-  if (lqWas && lqQ().sparkle) applySnowSparkle(snowMat, { sunDir: sunU, sunColor: sunC, strength: 1.2 / 0.35 });
+  if (lqWas && lqQ().sparkle) applySnowSparkle(snowMat, { sunDir: sunU, sunColor: sunC, strength: PAVE_SPARKLE.strength, pin: PAVE_SPARKLE });
   /* branch snow (TSNOW) is a clone made at tree build: it follows snowMat's Live nodes like the terrain, else the clumps on the crowns missed the sparkle and read dimmer than the ground */
   if (TSNOW) sn(TSNOW, snowMat.roughnessNode, snowMat.emissiveNode);
   /* snow clones elsewhere (lake / stream bank skirt, tree wells, rock / spruce snow, macro skirt, track prints: snowmat.js's snowMat.clone flags them userData.snowL) take the nodes like a patch. scene: objs, LIFE, shore, macro all sit under it */
