@@ -931,6 +931,8 @@ export function buildingMesh(spec, snow = 0) {
    const e = edge(fp, i);
    const y = groundOf(i);
    const stW = !!w?.street;
+   const openA = !(spec.walls || [])[(i + n - 1) % n]?.party;
+   const openB = !(spec.walls || [])[(i + 1) % n]?.party;
    const wv = WB.lee + (1 - WB.lee) * Math.max(0, Math.cos(Math.atan2(e.nz, e.nx) - WB.wind)) ** 1.5;
    const gaps = (spec.modules || []).filter(m => m.type === 'door' && m.wall === i).map(m => [m.u - m.w / 2 - 0.3, m.u + m.w / 2 + 0.3]);
    const segs = Math.max(1, Math.round(e.len / WB.seg));
@@ -946,7 +948,8 @@ export function buildingMesh(spec, snow = 0) {
     const dGap = gaps.some(([a, b]) => Math.abs(u - a) < 1e-4 || Math.abs(u - b) < 1e-4);
     const melt = 1 - sstep(0, WB.doorGap, edgeD);
     const nz = Math.max(0, Math.min(1, WB.noise * (WB.mix[0] * vn(sd + 53 + i, u * 0.45, 0.7) + WB.mix[1] * vn(sd + 91 + i, u * WB.fine, 2.1) + (1 - WB.mix[0] - WB.mix[1]) * r) + (1 - WB.noise) * r));
-    const hh0 = inGap || dGap ? 0 : (WB.h[0] + (WB.h[1] - WB.h[0]) * nz) * sn * (0.35 + 0.65 * wv) * (1 - melt * (1 - WB.doorMelt)) * (stW ? 1 : WB.open[0]);
+    const cn = 1 + WB.corner[1] * ((openA ? 1 - sstep(0, WB.corner[0], u) : 0) + (openB ? 1 - sstep(0, WB.corner[0], e.len - u) : 0));
+    const hh0 = inGap || dGap ? 0 : (WB.h[0] + (WB.h[1] - WB.h[0]) * nz) * sn * (0.35 + 0.65 * wv) * (1 - melt * (1 - WB.doorMelt)) * (stW ? 1 : WB.open[0]) * cn;
     return { u, h: hh0, wd: (WB.w[0] + (WB.w[1] - WB.w[0]) * vn(sd + 59 + i, u * 0.6, 1.3)) * (0.5 + 0.5 * wv) * (stW ? 1 : WB.open[1]), melt, gap: inGap };
    });
    const P = (u, o, yy) => [e.a[0] + e.dx * u + e.nx * o, yy, e.a[1] + e.dz * u + e.nz * o];
@@ -975,7 +978,8 @@ export function buildingMesh(spec, snow = 0) {
      /* grime at the wall side of the wedge: brown splash, patchy along the wall, fading out by `dirt.reach` of the wedge width */
      const gr = WB.dirt.k * roadK(i) * (1 - sstep(0, WB.dirt.reach, s)) * (0.4 + 0.9 * vn(sd + 83 + i, uu * 2.3, 4.1));
      const col = mix(mix(SNOW, WB.dirt.col, Math.min(1, gr)), dc, Math.min(1, m)).map(x => x * f);
-     return { p: P(uu, o, y + hh + (s >= 1 ? 0.01 : 0)), n: n.map(x => x / nl), c: col, uv: [uu, o] };
+     const ys = spec.snowAt ? Math.max(y, spec.snowAt(e.a[0] + e.dx * uu + e.nx * Math.max(0, o), e.a[1] + e.dz * uu + e.nz * Math.max(0, o)) + WB.lift) : y;
+     return { p: P(uu, o, ys + hh + (s >= 1 ? 0.01 : 0)), n: n.map(x => x / nl), c: col, uv: [uu, o] };
     };
     const buf = B.buf('rsnow');
     const base = buf.P.length / 3;
@@ -993,7 +997,7 @@ export function buildingMesh(spec, snow = 0) {
      const b = a + 1;
      const c = a + 3;
      const d = a + 2;
-     buf.I.push(a, c, b, a, d, c);
+     buf.I.push(a, b, c, a, c, d); /* counter-clockwise seen from above: the wedge is a front face from outside */
     }
     drifts.push({ wall: i, u0: p0.u, u1: p1.u, h0: p0.h, h1: p1.h, vs: base, ve: base + (nr + 1) * 2 });
    }

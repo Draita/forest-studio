@@ -95,7 +95,8 @@ import { runTown } from './graph/sinks/townRun.js';
 import { S, tameP, DEF, clampS, grainMin, OLIM, LIM, ART, SHUTTER, SHUTTERS } from './state.js';
 import { $, boot, fail, busy, paint, yieldNow } from './ui/boot.js';
 import { ecam, pcam, ctlE, ctlC, renderer, scene, objs, tcam, sky, sun, canvas, sL, sR, tc, ctlT, overlay, camProxy, camHelper } from './view.js';
-import { setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, Hg, Ht } from './terrainField.js';
+import { setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, Hg, Ht, snDepth } from './terrainField.js';
+import LOOK_BL from './gen/buildingLook.json' with { type: 'json' };
 import { waterMat, waterPT, buildShore, skirtMat, lkH, startLake, lakeAt, lakeEnd, waterY, lkHook } from './water.js';
 import { buildSnow, applyFog, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, AIR, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, FOGE, FTOP, FB0, snowMesh, applyClouds } from './fog.js';
 import { vigA, VIG, setDenoise, applyArt, compose, grainTick, BW } from './film.js';
@@ -1117,7 +1118,7 @@ const builders = {
    gy = o.position.y;
   const t = runTown(p, { H: Ht, wet, at });
   o.userData.town = t;
-  applyTown(o, t, { ground: (x, z) => Ht(x + at[0], z + at[1]) - gy, groundY: gy });
+  applyTown(o, t, { ground: (x, z) => Ht(x + at[0], z + at[1]) - gy, groundY: gy, depth: (x, z) => snDepth(x + at[0], z + at[1], LOOK_BL.wallBase.depthSn) });
   /* modern / mixed: the street layer (kerbs, lamps, furniture) follows the town's era and road graph, built on a stand-in host and kept in one child group */
   if (o.userData.tsGroup) (o.remove(o.userData.tsGroup), freeGroup(o.userData.tsGroup), (o.userData.tsGroup = null));
   o.userData.relight = null;

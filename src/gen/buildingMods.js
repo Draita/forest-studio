@@ -365,17 +365,22 @@ export function window_(B, m, f, pal, lit, rc = 0) {
  } else {
   const NX = FR.grid[0];
   const NY = FR.grid[1];
+  /* rows crowd towards the bottom edge (power rowPow) where the frost lives: a fine ragged fringe without more triangles */
   const vc = (ix, iy) => {
    const x = -w / 2 + (w * ix) / NX;
-   const yy = y + (h * iy) / NY;
+   const ry = (iy / NY) ** FR.rowPow;
+   const yy = y + h * ry;
    let t = 0;
    for (const C of fc2) {
     const d = Math.hypot((x - C.sd * w / 2) / C.r, (yy - y) / (C.r * 1.15));
     const nz = 0.55 + 0.9 * wh(pal.seed + 7 * ix + 13 * iy, m, 120 + C.sd);
     t = Math.max(t, Math.min(1, Math.max(0, 1 - d * nz)) ** FR.soft);
    }
-   t *= FR.k;
-   return { p: toW(f, x, yy, 0.015), u: [ix / NX, iy / NY], c: gl.map((v, i) => v + (Math.max(FR.col[i], v) - v) * t) };
+   /* the bottom edge: a broken band edgeH of the pane tall, patchy along the width (noise per column and row) */
+   const eb = Math.max(0, 1 - (ry * h) / (FR.edgeH * h * (0.5 + wh(pal.seed + 5 * ix, m, 130))));
+   t = Math.max(t, FR.edge * eb * (0.4 + 0.9 * wh(pal.seed + 11 * ix + 3 * iy, m, 131)) * (ix % 2 ? 1 : 0.7));
+   t = Math.min(1, t * FR.gain) * FR.k;
+   return { p: toW(f, x, yy, 0.015), u: [ix / NX, ry], c: gl.map((v, i) => v + (Math.max(FR.col[i], v) - v) * t) };
   };
   const G = [];
   for (let iy = 0; iy <= NY; iy++) {
