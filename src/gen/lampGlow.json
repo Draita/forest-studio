@@ -29,10 +29,45 @@
  },
  "types": {
   "_": "per lamp type overrides of halo.radius / halo.strength / cone.length / cone.halfAngleDeg / cone.strength (types are the keys of streetKit.json road.pool)",
-  "led-pole": { "radius": 1.6, "length": 8.5, "halfAngleDeg": 36, "strength": 1.0, "coneStrength": 1.0 },
-  "plaza-lamp": { "radius": 1.2, "length": 4.8, "halfAngleDeg": 38 },
-  "lantern-post": { "radius": 0.95, "length": 3.8, "halfAngleDeg": 32 },
-  "wall-lantern": { "radius": 0.7, "length": 3, "halfAngleDeg": 30, "strength": 0.8, "coneStrength": 0.7 },
-  "hanging-lamp": { "radius": 0.8, "length": 4.5, "halfAngleDeg": 30, "strength": 0.85, "coneStrength": 0.8 }
+  "led-pole": {
+   "radius": 1.6,
+   "length": 8.5,
+   "halfAngleDeg": 36,
+   "strength": 1.0,
+   "coneStrength": 1.0
+  },
+  "plaza-lamp": {
+   "radius": 1.2,
+   "length": 4.8,
+   "halfAngleDeg": 38
+  },
+  "lantern-post": {
+   "radius": 0.95,
+   "length": 3.8,
+   "halfAngleDeg": 32
+  },
+  "wall-lantern": {
+   "radius": 0.7,
+   "length": 3,
+   "halfAngleDeg": 30,
+   "strength": 0.8,
+   "coneStrength": 0.7
+  },
+  "hanging-lamp": {
+   "radius": 0.8,
+   "length": 4.5,
+   "halfAngleDeg": 30,
+   "strength": 0.85,
+   "coneStrength": 0.8
+  }
+ },
+ "live": {
+  "_": "Live screen-space glow (live/lampGlowPass.js; no scene meshes): max = nearest lamps drawn per frame, scale = overall multiplier on the radiance added before tone mapping, bias = metres a surface may sit in front of the head before it hides the lamp, tail = share of the halo that is the wide faint tail (the rest is the gaussian core), core = gaussian core width as a fraction of the radius, coneRay = metres of cone path counted at full density (strength of the cone before gating by fog / snow)",
+  "max": 48,
+  "scale": 0.6,
+  "bias": 0.35,
+  "tail": 0.3,
+  "core": 0.2,
+  "coneRay": 1.0
  }
 }

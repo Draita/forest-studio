@@ -1,5 +1,6 @@
 // Live preview pipeline: scene MRT (fog-free) -> AO (SSGI) + GI (DDGI cache + screen probes, SSGI as fallback) -> SSR blend (water / ice)
 // -> froxel fog (sun shafts, height falloff) -> DOF + motion blur -> bloom -> TRAA -> light sharpen -> overlay mix.
+import { lampGlow } from './lampGlowPass.js';
 import * as THREE from 'three/webgpu';
 import { Fn, step, max, min, select, If, pass, mrt, output, normalView, diffuseColor, velocity, roughness, packNormalToRGB, unpackRGBToNormal, sample, vec2, vec3, vec4, mix, smoothstep, renderOutput, screenUV, screenSize, uniform, float, exp, dot, normalize, getViewPosition, convertToTexture, hash, fract, frameId, projectionDepth, screenCoordinate, materialAlphaTest, reflect, positionView, texture, rtt, uv, materialReference } from 'three/tsl';
 import { ssgi } from 'three/addons/tsl/display/SSGINode.js';
@@ -215,6 +216,8 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   vf = volFog({ scene, camera: cam, sun, depthNode: dp, density: FDl }); /* perspective depth: the pass depth is logarithmic and the volume pass reads it as perspective */
   c = mix(FC, c, T).add(vf.node.rgb.mul(LQT.volAdd)); /* fallback: Live's own haze law and colour (main.js lqFog drops the editor haze) plus the sun shafts */
  }
+ /* street lamp air glow: screen space, after the fog and before DoF / bloom (live/lampGlowPass.js) */
+ c = c.add(lampGlow({ cam, camP, wp: camM.mul(vec4(vp, 1)).xyz, dist: len, sky }));
  let n = vec4(c, col.a);
  let dofT = false; /* the DoF node renders into its own texture */
  if (q.dof && isCam) {
