@@ -18,8 +18,19 @@ const halton = (i, b) => {
  }
  return r;
 };
-let goodMs = 0; /* last Good run: Final is only offered after a Good that finished in under 60 s (finalGateMs) */
+let goodMs = 0; /* last Good run: Final is only offered after a Good that finished in under 60 s (finalGateMs); 0 = no Good run yet = not offered */
 const [FW, FH] = LQ.quick.finalMax;
+export const finalOk = () => goodMs > 0 && goodMs <= LQ.quick.finalGateMs;
+/* 1+ Final: the size factor for a still from a cw x ch canvas. Capped by finalMax, by the device's largest 2D texture (every Live target is one) and by a
+   GPU-memory estimate: finalBpp bytes per pixel over all the Live targets at that size (G-buffer MRT, history, froxel-free targets, SSGI, screen probes),
+   kept under finalMemMB. The screen-probe grid is sized from the drawing buffer when the Final pipeline is built (screenprobes.js), so it grows with it */
+export const stillScale = (preset, cw, ch, maxTex = 8192, w = 0, h = 0) => {
+ const P = PRESETS[preset];
+ const want = w ? w / cw : h ? h / ch : preset === 'final' ? Math.min(P.s, FW / cw, FH / ch) : P.s;
+ const mem = Math.sqrt((LQ.quick.finalMemMB * 2 ** 20) / (LQ.quick.finalBpp * cw * ch));
+ const s = Math.min(want, maxTex / cw, maxTex / ch, mem);
+ return { s, w: Math.round(cw * s), h: Math.round(ch * s), mb: Math.round((LQ.quick.finalBpp * cw * ch * s * s) / 2 ** 20), capped: s < want - 1e-6 };
+};
 
 export function quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass, layout, compose, hud, wake, pre, ready, fog }) {
  const acc = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
@@ -42,7 +53,7 @@ export function quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass, layo
   const P = PRESETS[preset];
   if (!P) throw new Error('quick: preset is draft, good or final');
   if (QK.on) throw new Error('quick: already running');
-  if (preset === 'final' && goodMs > LQ.quick.finalGateMs) throw new Error('quick: Good took over 60 s here, Final is not offered');
+  if (preset === 'final' && !finalOk()) throw new Error(goodMs ? 'quick: Good took over 60 s here, Final is not offered' : 'quick: Final is offered after a Good render that finishes in under 60 s');
   const dev = renderer.backend.device;
   let moved = false; /* pre(): the shot camera's macro chunks and forest still changed */
   let stream = true; /* false after the settle loop: chunks and forest stay frozen through warm-up and accumulation */
@@ -82,7 +93,9 @@ export function quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass, layo
    const rest = renderer.getDrawingBufferSize(new THREE.Vector2());
    const cw = rest.x;
    const ch = rest.y;
-   const s = w ? w / cw : h ? h / ch : preset === 'final' ? Math.min(P.s, FW / cw, FH / ch) : P.s;
+   const sz = stillScale(preset, cw, ch, dev.limits.maxTextureDimension2D, w, h);
+   const s = sz.s;
+   if (sz.capped) console.warn(`quick ${preset}: capped at ${sz.w}x${sz.h} (device max texture ${dev.limits.maxTextureDimension2D}, ~${sz.mb} MB of targets)`);
    S.render.res = res0 * s;
    layout();
    await frame(); /* builds the pipeline variant */
