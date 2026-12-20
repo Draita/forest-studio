@@ -52,39 +52,52 @@ export function snowCap(B, f, pal, kind, cx, top, z0, z1, w, meta, kk = 1) {
  const R = SC.round;
  const p = toW(f, cx, top, (z0 + z1) / 2);
  const th = kk * S.k * (SC.base + SC.gain * pal.sn) * (0.8 + 0.4 * hh(pal.seed + 211, Math.round(p[0] * 10), Math.round(p[1] * 10) + Math.round(p[2] * 10) * 977));
- const n = S.seg && w > S.seg ? Math.ceil(w / S.seg) : 1;
+ let n = S.seg && w > S.seg ? Math.ceil(w / S.seg) : 1;
+ if (w > R.gapMin && n < 2) n = 2;
  const sw = w / n;
+ /* broken run: a melted / blown-off gap at some piece boundaries (own hash), the pieces beside it get rounded ends */
+ const gapAt = i => i > 0 && i < n && w > R.gapMin && hh(pal.seed + 215, Math.round(p[0] * 10) + i, Math.round(p[1] * 10) + Math.round(p[2] * 10) * 977) < R.gapOdds;
+ const hw = hh(pal.seed + 216, Math.round(p[0] * 10), Math.round(p[1] * 10) + Math.round(p[2] * 10) * 977);
+ const windDir = hw < 0.5 ? 1 : -1;
+ const windK = R.windLip * (0.4 + 1.2 * hh(pal.seed + 217, Math.round(p[0] * 10), Math.round(p[1] * 10) + Math.round(p[2] * 10) * 977));
  const zf = z1 + S.lip + R.lip;
  const zb = z0 - 0.01;
  (B.caps ||= []);
  const buf = B.buf('rsnow');
  for (let i = 0; i < n; i++) {
-  const xa = cx - w / 2 + sw * i - (i === 0 ? S.lip : 0.02);
-  const xb = cx - w / 2 + sw * (i + 1) + (i === n - 1 ? S.lip : 0.02);
+  const gL = gapAt(i);
+  const gR = gapAt(i + 1);
+  const xa = cx - w / 2 + sw * i - (i === 0 ? S.lip : 0.02) + (gL ? R.gapW / 2 : 0);
+  const xb = cx - w / 2 + sw * (i + 1) + (i === n - 1 ? S.lip : 0.02) - (gR ? R.gapW / 2 : 0);
+  const rL = i === 0 || gL;
+  const rR = i === n - 1 || gR;
   const k = n > 1 ? 0.85 + 0.3 * hh(pal.seed + 212, Math.round(p[0] * 10) + i, Math.round(p[1] * 10) + Math.round(p[2] * 10) * 977) : 1;
   const T = th * k;
   const endR = Math.min(R.endR, (xb - xa) / 2);
   /* columns: uniform along the run, plus extra ones inside the rounded true ends so the end stays round */
-  const x0c = xa + (i === 0 ? endR : 0);
-  const x1c = xb - (i === n - 1 ? endR : 0);
+  const x0c = xa + (rL ? endR : 0);
+  const x1c = xb - (rR ? endR : 0);
   const mid = Math.max(1, Math.ceil((x1c - x0c) / R.cols));
-  const xsC = [xa, ...(i === 0 ? [xa + endR * 0.22, xa + endR * 0.5, xa + endR * 0.78] : [])];
-  for (let c = i === 0 ? 0 : 1; c <= mid; c++) xsC.push(x0c + ((x1c - x0c) * c) / mid);
-  if (i === n - 1) xsC.push(xb - endR * 0.78, xb - endR * 0.5, xb - endR * 0.22, xb);
+  const xsC = [xa, ...(rL ? [xa + endR * 0.22, xa + endR * 0.5, xa + endR * 0.78] : [])];
+  for (let c = rL ? 0 : 1; c <= mid; c++) xsC.push(x0c + ((x1c - x0c) * c) / mid);
+  if (rR) xsC.push(xb - endR * 0.78, xb - endR * 0.5, xb - endR * 0.22, xb);
   const xs = xsC.filter((x, q) => !q || x - xsC[q - 1] > 1e-4);
   const nc = xs.length - 1;
   const nr = R.rows;
   /* surface point of the pillow at local x and depth share s (s > 1: the closing row under the front lip) */
   const F = (x, s) => {
-   if (s > 1) return [x, top + 0.002, zf - 0.025];
-   const q = toW(f, x, 0, zb + s * (zf - zb));
+   const zfx = zf + windK * (Math.max(0, windDir > 0 ? (x - xa) / (xb - xa) : (xb - x) / (xb - xa)) ** 1.6);
+   if (s > 1) return [x, top + 0.002, zfx - 0.025];
+   const q = toW(f, x, 0, zb + s * (zfx - zb));
    const t = s <= R.peak ? 0 : (s - R.peak) / (1 - R.peak);
    let prof = s <= R.peak ? R.wall + (1 - R.wall) * Math.sin((Math.PI / 2) * (s / R.peak)) : Math.cos((Math.PI / 2) * t ** 1.2);
-   const de = Math.min(i === 0 ? x - xa : 1e9, i === n - 1 ? xb - x : 1e9);
+   const de = Math.min(rL ? x - xa : 1e9, rR ? xb - x : 1e9);
    const e = de >= endR ? 1 : Math.sqrt(Math.max(0, 1 - (1 - de / endR) ** 2));
    const bm = 1 + R.bulge * Math.sin((Math.PI * (x - xa)) / (xb - xa));
    const nz = 1 + R.noise * 2 * (vn(pal.seed + 213, q[0] * 2.3 + q[1] * 1.7, q[2] * 2.3) - 0.5);
-   return [x, top + (T * bm * prof * nz - R.droop * T * t ** 2.5) * e, q.length ? zb + s * (zf - zb) : 0];
+   /* slow thickness waves along the run (drifts piling and thinning) */
+   const wv = 1 + R.wave * 2 * (vn(pal.seed + 214, (q[0] + q[2]) * R.waveF, q[1] * 0.3 + 0.5) - 0.5);
+   return [x, top + (T * bm * prof * nz * wv - R.droop * T * t ** 2.5) * e, zb + s * (zfx - zb)];
   };
   const sRow = j => (j > nr ? 1.05 : j / nr);
   const base = buf.P.length / 3;

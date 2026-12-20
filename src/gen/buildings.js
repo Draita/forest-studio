@@ -206,7 +206,7 @@ export function buildingMesh(spec, snow = 0) {
  for (let i = 0; i < n; i++) {
   const e = edge(fp, i);
   const nn = [e.nx, 0, e.nz];
-  const o = 0.04;
+  const o = (spec.walls || [])[i] && spec.walls[i].party ? 0 : 0.04;
   /* mitred corners: both foundation quads meet at the offset corner point (a plain per-edge offset leaves a daylight gap at convex corners) */
   const pe = edge(fp, (i + n - 1) % n);
   const ne = edge(fp, (i + 1) % n);
