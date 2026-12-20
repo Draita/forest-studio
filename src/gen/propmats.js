@@ -1,7 +1,7 @@
 // ---------- prop materials: scanned Poly Haven sets (CC0) and the procedural ones (end grain, carrot, carved runes), the PM registry and propMesh ----------
 import { cvs } from '../lib/dom.js';
 import * as THREE from 'three/webgpu';
-import { materialEmissive, vertexColor, uniform, attribute, diffuseColor, float, vec3, vec4, materialColor, clamp, uv, mix, smoothstep, min, pow } from 'three/tsl';
+import { materialEmissive, vertexColor, uniform, attribute, diffuseColor, float, vec3, vec4, materialColor, clamp, uv, mix, smoothstep, min, pow, vec2, floor, fract, sin, step, exp, length } from 'three/tsl';
 import { createNoise2D } from 'simplex-noise';
 import { mul, sstep } from '../lib/util.js';
 import { normTex, hNorm, AS } from '../lib/tex.js';
@@ -508,11 +508,24 @@ export const propMesh = (G, k, on) => {
   const WG = LOOK.winGlow;
   const b = WG.base[+k[7]].map(x => Math.max(1e-3, Math.min(0.9, x ** 2.2)));
   const mul = vertexColor().div(vec3(...b)).clamp(0, WG.cap);
-  const u = uv();
+  const u0 = uv();
+  const kx = floor(u0.x);
+  const u = vec2(fract(u0.x).sub(0.001).div(0.998).clamp(0, 1), u0.y);
   const edge = min(min(u.x, float(1).sub(u.x)), min(u.y, float(1).sub(u.y)));
   const fall = mix(float(1).sub(WG.fall), float(1), pow(u.y, 0.8)).mul(WG.gain);
   const rim = mix(float(WG.rim), float(1), smoothstep(0, WG.rimW, edge));
-  m.material.emissiveNode = materialEmissive.mul(mul).mul(fall).mul(rim);
+  /* WG.room: the room behind the lit pane (per-window hash kx): the recess shadows one side and the top of the pane (reveal / revealW), a dark furniture band (sill-height cabinet / sofa back), one brighter lamp blob (lamp), a side-to-side light gradient (skew) and a wall tone drift (tone) - never one flat cream sheet */
+  const RM = WG.room;
+  const H = c => fract(sin(kx.mul(12.9898).add(c * 78.233)).mul(43758.5453));
+  const sd = mix(u.x, float(1).sub(u.x), step(0.5, H(1)));
+  const sdo = mix(float(1).sub(u.x), u.x, step(0.5, H(1)));
+  const shade = float(1).sub(float(RM.reveal).mul(float(1).sub(smoothstep(0, RM.revealW, sd)))).mul(float(1).sub(float(RM.revealOther).mul(float(1).sub(smoothstep(0, RM.revealW * 0.7, sdo))))).mul(float(1).sub(float(RM.revealTop).mul(float(1).sub(smoothstep(0, RM.revealW * 1.6, float(1).sub(u.y))))));
+  const furn = float(1).sub(float(RM.furn).mul(step(H(2), float(RM.furnOdds))).mul(float(1).sub(smoothstep(H(3).mul(0.2).add(0.06), H(3).mul(0.2).add(0.2), u.y))));
+  const lampD = length(u.sub(vec2(H(4).mul(0.6).add(0.2), H(5).mul(0.25).add(0.55))).mul(vec2(1, 1.6)));
+  const lamp = float(1).add(float(RM.lamp).mul(exp(lampD.mul(lampD).mul(-30)).mul(step(H(7), float(RM.lampOdds)))));
+  const skew = mix(float(1).sub(RM.skew), float(1), mix(u.x, float(1).sub(u.x), step(0.5, H(6))));
+  const tone = float(1).add(H(8).sub(0.5).mul(2 * RM.tone));
+  m.material.emissiveNode = materialEmissive.mul(mul).mul(fall).mul(rim).mul(shade).mul(furn).mul(lamp).mul(skew).mul(tone);
  }
  if (k === 'wlit') m.material.emissiveNode = materialEmissive.mul(vertexColor().mul(1 / 0.12));
  if (k === 'wsign') m.material.emissiveNode = materialEmissive.mul(vertexColor());
