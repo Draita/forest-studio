@@ -7,12 +7,13 @@ import { macro, onHorizon, onShade } from './world.js';
 import { ringH, ringShadow, RIN, HH } from './horizon.js';
 import { S } from '../state.js';
 import { sstep } from '../lib/util.js';
+import { vn } from './height.js';
 import LOOK from './presets/look.json' with { type: 'json' };
 import { canopyCol, onCrowns } from './canopy.js';
 import { FOGC } from '../fog.js';
 
-const K = 70;
-const SIDE = 72;
+const K = 90;
+const SIDE = 160;
 const P = SIDE * 4;
 const { snow: SNOW, rock: ROCK, aerial: AER } = LOOK.ring;
 /* the ring's forest = the 2.5-5 km far canopy's colour (canopy.js canopyCol: mostly-conifer crowns with their snow patches at LOOK.ring.forest cover over the
@@ -67,15 +68,22 @@ function build() {
  geo.computeVertexNormals();
  const ny = geo.attributes.normal.array;
  const W = S.world;
+ const sd = (typeof W.seed === 'string' ? [...W.seed].reduce((q, ch) => (Math.imul(q, 31) + ch.charCodeAt(0)) | 0, 7) : W.seed | 0) + 900;
  for (let i = 0; i < K * P; i++) {
-  const r = Math.max(Math.abs(pos[i * 3] + wx), Math.abs(pos[i * 3 + 2] + wz));
+  const x = pos[i * 3] + wx, z = pos[i * 3 + 2] + wz;
+  const r = Math.max(Math.abs(x), Math.abs(z));
   const h = pos[i * 3 + 1] + L0;
-  const sl = W.snowline + (r - RIN) * 0.012;
-  const steep = 1 - sstep(0.55, 0.85, ny[i * 3 + 1]);
-  const f = 1 - sstep(W.treeline - 250, W.treeline, h), sn = sstep(sl - 120, sl + 120, h) * (1 - 0.65 * steep);
-  const c = mix(mix(mix(ROCK, FOREST, f), ROCK, steep * 0.8), SNOW, sn);
+  const n1 = vn(x / 2600, z / 2600, sd) - 0.5, n2 = vn(x / 650, z / 650, sd + 3) - 0.5, n3 = vn(x / 3800 + 7, z / 3800, sd + 5);
+  /* ragged snowline: follows the terrain (noise, higher on gentler/sun slopes), never one altitude */
+  const sl = W.snowline - 520 + (r - RIN) * 0.006 + n1 * 520 + n2 * 240 + (ny[i * 3 + 1] - 0.7) * 300 ;
+  const steepRaw = 1 - sstep(0.5 + n2 * 0.25, 0.88 + n2 * 0.2, ny[i * 3 + 1]);
+  const steep = steepRaw * (0.55 + 0.9 * Math.abs(vn(x / 420, z / 1500, sd + 8) - 0.5) * 2);
+  const tl = W.treeline - 120 + n1 * 330 + n3 * 120;
+  const f = (1 - sstep(tl - 260, tl, h)) * sstep(0.2, 0.55, n3 + n2 * 0.6) , sn = sstep(sl - 260, sl + 120, h) * (1 - 0.8 * Math.min(1, steep));
+  const base = mix(mix(SNOW, ROCK, 0.18 + 0.2 * (n3 > 0.5 ? 1 : 0)), mix(ROCK, FOREST, f), 1 - sn);
+  const c = mix(base, ROCK, Math.min(1, steep) * 0.85 * (0.3 + 0.7 * (1 - f * 0.6)) * (1 - 0.25 * sn));
   col.set(c, i * 3);
-  fw[i] = f * (1 - steep * 0.8) * (1 - sn);
+  fw[i] = f * (1 - Math.min(1, steep) * 0.85) * (1 - sn);
  }
  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
  geo.setAttribute('shade', new THREE.BufferAttribute(new Float32Array(K * P).fill(1), 1));
@@ -90,8 +98,9 @@ function build() {
      as in-scatter and the albedo pulled toward it), under the pipeline's own height fog; shadows fade with it */
   const a = exp(positionWorld.sub(cameraPosition).length().div(-AER.dist)).oneMinus();
   const haze = vec3(...AER.tint);
-  m.colorNode = tMix(vertexColor().add(dF.mul(attribute('fw', 'float'))).mul(tMix(shadowK, float(1), attribute('shade'))), haze.mul(0.75), a.mul(AER.k)); /* 2g: the mountains' sun shadow, as the macro ground's (chunks.js shade) */
-  m.emissiveNode = FOGC.mul(haze).mul(a.mul(AER.k * 0.5));
+  const cn = tMix(vertexColor().add(dF.mul(attribute('fw', 'float'))).mul(tMix(shadowK, float(1), attribute('shade'))), haze.mul(0.75), a.mul(AER.k)); /* 2g: the mountains' sun shadow, as the macro ground's (chunks.js shade) */
+  m.colorNode = cn;
+  m.emissiveNode = FOGC.mul(haze).mul(a.mul(AER.k * 0.5)).add(cn.mul(0.16)); /* self-fill: far faces turned from the sky stay readable with the sun off */
   mesh = new THREE.Mesh(geo, m);
   mesh.name = 'horizonRing';
   mesh.userData.noTrace = true;
