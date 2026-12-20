@@ -168,6 +168,16 @@ function impMatFor(s) {
   lv = ml.min(cap), // full-res mip up close: sharp needles
   A = U.tA.sample(u2).level(lv),
   Nt = U.tN.sample(u2).level(lv),
+  /* near crowns: the alpha is dilated over four taps ~1.5 texels out (fading out by 500 m), so needle gaps close into a dense serrated cone */
+  dl = float(1.0).mul(float(1).sub(smoothstep(150, 500, positionWorld.sub(cameraPosition).length()))),
+  oo = vec2(dl.div(U.dw), dl.div(U.dh)),
+  T1 = U.tA.sample(u2.add(vec2(oo.x, 0))).level(lv),
+  T2 = U.tA.sample(u2.sub(vec2(oo.x, 0))).level(lv),
+  T3 = U.tA.sample(u2.add(vec2(0, oo.y))).level(lv),
+  T4 = U.tA.sample(u2.sub(vec2(0, oo.y))).level(lv),
+  aMax = A.a.max(T1.a).max(T2.a).max(T3.a).max(T4.a),
+  rgbS = A.rgb.add(T1.rgb).add(T2.rgb).add(T3.rgb).add(T4.rgb),
+  aS = A.a.add(T1.a).add(T2.a).add(T3.a).add(T4.a),
   a = A.a.max(1e-3),
   nq = Nt.xyz.div(Nt.a.max(1e-3)).mul(2).sub(1),
   Z = cameraViewMatrix.mul(vec4(Zw, 0)).xyz.normalize(),
@@ -177,11 +187,11 @@ function impMatFor(s) {
   px = nz(u2.x.mul(173).floor().add(u2.y.mul(91).floor().mul(57.3)).add(r.mul(40))),
   dist = positionWorld.sub(cameraPosition).length(),
   /* coverage lift as impostor.js impMat (thin needles bake as faint alpha, mips average it further), then the dithered fade-in 150-300 m */
-  cov = A.a.mul(ml.mul(0.35).add(1.3)).mul(COVK[kindOf(s)]).min(1),
+  cov = aMax.mul(ml.mul(0.35).add(1.3)).mul(COVK[kindOf(s)]).min(1),
   tint = r.mul(0.3).add(0.85).mul(vec3(r2.mul(0.08).add(0.96), 1, float(1.04).sub(r2.mul(0.08)))), // per-tree tint, like the window's instance colours
   mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
  mat.positionNode = inst.xyz.add(vec3(x.mul(ct), 0, x.mul(st).negate())).add(away.mul(y.mul(tilt.sin()))).add(vec3(0, y.mul(tilt.cos()), 0));
- const cb0 = A.rgb.div(a).mul(tint),
+ const cb0 = rgbS.div(aS.max(1e-3)).mul(tint),
   lum0 = cb0.dot(vec3(0.3, 0.59, 0.11)),
   // conifer needles: dark blue-green keyed by the bake's own shading, the brown of twigs and trunk only near the base
   ndl = vec3(0.045, 0.075, 0.07).mul(lum0.mul(2.4).add(0.45)),
