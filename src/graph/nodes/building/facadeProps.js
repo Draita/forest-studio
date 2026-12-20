@@ -217,12 +217,14 @@ export function facadeProps(spec, snow = 0, y0 = 0) {
  /* no eave to hang a pipe from (party eaves only, parapet roofs, churches): a plain downpipe on a free wall of the ground ring, up to the roof edge when the top ring is the ground ring, else to the first floor top */
  const wallPipe = () => {
   const same = R.length === R0.length && R.every((q, i) => q[0] === R0[i][0] && q[1] === R0[i][1]);
-  const top = (same ? ry : ys[1] || ry) - 0.15;
+  const tallH = spec.style === 'church' ? spec.floors?.[0]?.h || 0 : 0; /* church tower (> 12 m storey): the pipe stops at the first string course, ~28% of the wall */
+  const top = (tallH > 12 ? (spec.plinth || 0) + tallH * 0.2 : same ? ry : ys[1] || ry) - 0.15;
   const free = [...Array(n).keys()].filter(i => !(walls[i] && walls[i].party) && at(R0, i).len >= 1.2);
   const wi = free.find(i => walls[i] && walls[i].street) ?? free[0] ?? -1;
   if (wi < 0) return;
   const e = at(R0, wi);
-  const u = hh(sd, 76) < 0.5 ? 0.22 : e.len - 0.22;
+  const off = spec.style === 'church' ? 1.0 : 0.22; /* churches: clear of the corner buttresses */
+  const u = hh(sd, 76) < 0.5 ? off : e.len - off;
   const w = walls[wi] || {};
   const g0 = w.gy >= 0 ? Math.min(w.gy, spec.plinth || 0) : 0;
   bar(out.a, W(e, u, 0.11, g0 + 0.32), W(e, u, 0.11, top), e.n, 0.045, 0.045, metal);
