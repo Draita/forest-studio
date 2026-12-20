@@ -1,6 +1,6 @@
 /*
  * oldTownCars.js - sparse parked cars and a few passers-by for the old town. Pure placement; the sinks draw them.
- * oldTownCars(lines, opts) -> [{ x, z, rot, v }]: cars kerb-side along streets >= 5 m wide and inside the market square's edge, never near a gate.
+ * oldTownCars(lines, opts) -> [{ x, z, rot, v }]: cars kerb-side along streets >= 5 m wide, never on the market square (pedestrian), never near a gate.
  *  rot = yaw of the car's +z (its length axis, streetProps car()), v = variant seed 0..1.
  * townLife(town, seed) -> { cars, people }: the same rules on a town layer's data (runTown), plus 8 figures at the market, doors and street corners:
  *  people = [{ x, z, rot, who, pose, tone }], rot = yaw of the figure's +z (where it faces). Only man / woman and five poses, so the figures reuse a few baked meshes.
@@ -14,8 +14,8 @@ const CAR = LIFE.cars;
 /* variant seed -> a car-modern combo from the old-town colour mix (hatch-heavy, townLife.json cars.mix) */
 const pick = v => (CAR.mix[Math.floor(v * CAR.mix.length) % CAR.mix.length] + 0.5) / CAR.variants;
 
-/* lines [{ pts: [[x, z]..], width }], plaza [[x, z]..] | null, gates [[x, z]..], blocked(x, z) true where no car may stand, rng 0..1 */
-export function oldTownCars(lines, { plaza = null, gates = [], blocked = () => false, rng, step = CAR.step, cap = CAR.cap } = {}) {
+/* lines [{ pts: [[x, z]..], width }], gates [[x, z]..], blocked(x, z) true where no car may stand, rng 0..1 */
+export function oldTownCars(lines, { gates = [], blocked = () => false, rng, step = CAR.step, cap = CAR.cap } = {}) {
  const out = [];
  const ok = (x, z, rot) => {
   if (out.length >= cap) return false;
@@ -51,22 +51,6 @@ export function oldTownCars(lines, { plaza = null, gates = [], blocked = () => f
    }
   }
  }
- if (plaza?.length > 2) {
-  const [cx, cz] = centroid(plaza);
-  plaza.forEach((a, k) => {
-   const b = plaza[(k + 1) % plaza.length];
-   if (rng() < CAR.plazaSkip) return;
-   const t = 0.3 + 0.4 * rng();
-   const x0 = a[0] + (b[0] - a[0]) * t;
-   const z0 = a[1] + (b[1] - a[1]) * t;
-   const l = Math.hypot(cx - x0, cz - z0) || 1;
-   /* plazaIn m in from the square's edge, parallel to it */
-   const x = x0 + ((cx - x0) / l) * CAR.plazaIn;
-   const z = z0 + ((cz - z0) / l) * CAR.plazaIn;
-   const rot = Math.atan2(b[0] - a[0], b[1] - a[1]) + (rng() < 0.5 ? Math.PI : 0);
-   if (ok(x, z, rot)) out.push({ x, z, rot, v: pick(rng()) });
-  });
- }
  return out;
 }
 
@@ -93,19 +77,25 @@ export function townLife(town, seed = 1, nPeople = 8, { cars: withCars = true } 
  }
  const junctions = [...deg].filter(([, n]) => n >= 3).map(([v]) => S.verts[v]);
  const nearJunction = (x, z, pad) => junctions.some(j => Math.hypot(j[0] - x, j[1] - z) < pad);
+ /* the market square is pedestrian: no car on it or within plazaPad of its edge, none at a street end on its edge, none at a facade door proxy */
+ const plaza = S.market?.plaza ?? [];
+ const onPlaza = (x, z) => plaza.length > 2 && (pip(plaza, x, z) || plaza.some((q, k) => segDist([x, z], q, plaza[(k + 1) % plaza.length]) < CAR.plazaPad));
+ const wmax = Math.max(...S.edges.map(e => e.w));
+ const mouths = plaza.length > 2 ? S.verts.filter(v => pip(plaza, v[0], v[1]) || plaza.some((q, k) => segDist(v, q, plaza[(k + 1) % plaza.length]) < 6)) : [];
+ const nearMouth = (x, z) => mouths.some(m => Math.hypot(m[0] - x, m[1] - z) < CAR.mouthR + wmax / 2);
+ const doorsAt = (town.specs ?? []).flatMap(s => (s.walls ?? []).filter(w => w.street).map(w => [(w.a[0] + w.b[0]) / 2, (w.a[1] + w.b[1]) / 2]));
+ const nearDoor = (x, z) => doorsAt.some(d => Math.hypot(d[0] - x, d[1] - z) < CAR.doorClear);
  const cars = !withCars ? [] : oldTownCars(
   S.edges.map(e => ({ pts: [S.verts[e.a], S.verts[e.b]], width: e.w })),
   {
-   plaza: S.market?.plaza ?? null,
    gates: S.gates.map(v => S.verts[v]),
-   blocked: (x, z) => house(x, z, 0.05) || nearWall(x, z, 2) || nearSpecial(x, z, 3) || nearJunction(x, z, CAR.junctionR),
+   blocked: (x, z) => onPlaza(x, z) || nearMouth(x, z) || nearDoor(x, z) || house(x, z, 0.05) || nearWall(x, z, 2) || nearSpecial(x, z, 3) || nearJunction(x, z, CAR.junctionR),
    rng
   }
  );
  /* candidate spots for people [x, z, yaw]: inside the market square, outside street doors near the market, at junction corners */
  const mc = S.market?.c ?? S.verts[0];
  const market = [];
- const plaza = S.market?.plaza ?? [];
  for (let k = 0; k < 8 && plaza.length > 2; k++) {
   const q = plaza[Math.floor(rng() * plaza.length)];
   const t = 0.4 + 0.4 * rng();

@@ -4,6 +4,7 @@
  */
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
+import LIFE from '../../src/lib/townLife.json' with { type: 'json' };
 import { loadNodes, rootDir } from './loadNodes.mjs';
 
 const imp = p => import(pathToFileURL(join(rootDir, p)).href);
@@ -25,7 +26,7 @@ const g0 = new TiledField({ nx: 400, nz: 400, x0: -800, z0: -800, cell: 4, tile:
 g0.fill(() => 0);
 g0.takeDirty();
 setExternal('river', g0);
-const t = runTown({ seed: 3, era: 'old', radius: 160, cells: 110, wall: true, gates: 4, lanes: 0.4, streetW: 6, coreR: 64 }, { H: height, wet: () => false, at: [0, 0] });
+const t = runTown({ seed: 3, era: 'old', radius: 160, cells: 110, wall: true, gates: 4, lanes: 0.4, streetW: 6, coreR: 70 }, { H: height, wet: () => false, at: [0, 0] });
 const S = t.streets;
 const list = S.edges.map(e => [S.verts[e.a], S.verts[e.b], e.w]);
 const fin0 = t.specs.map(s => specFromLot(s, { sample: (x, z) => height(x, z) })).filter(Boolean);
@@ -204,6 +205,35 @@ ok(tally.wet / tally.n > 0.08, 'wet (puddle / slush gloss) >= 8%');
  const nearDoor = lamps.filter(o => doors.some(d => Math.hypot(d[0] - o.x, d[1] - o.z) < 0.5)).length;
  const inFp = lamps.filter(o => fin.some(s => inside(o.x, o.z, s.footprint))).length;
  ok(doors.length > 20 && nearDoor === 0 && inFp === 0, `no lamp within 0.5 m of a door (${nearDoor} of ${doors.length} doors) or inside a footprint (${inFp})`);
+
+ /* parked cars (lib/oldTownCars.js): none on the pedestrian plaza (+1.5 m), none within 1 m of a lamp, door, well or stall; Snowy old town and Mixed town */
+ const { pip: pipC, segDist: segC } = await imp('src/graph/lib/citygeo.js');
+ const carCheck = (name, tt, fins) => {
+  const cars = tt.life?.cars ?? [];
+  const plaza = tt.streets?.market?.plaza ?? [];
+  const L = LIFE.cars;
+  const corners = c => {
+   const sn = Math.sin(c.rot);
+   const cs = Math.cos(c.rot);
+   return [[0, 0], [L.halfWidth, L.halfLength], [-L.halfWidth, L.halfLength], [L.halfWidth, -L.halfLength], [-L.halfWidth, -L.halfLength]].map(([u, w]) => [c.x + u * cs + w * sn, c.z - u * sn + w * cs]);
+  };
+  const onPlaza = c => plaza.length > 2 && corners(c).some(q => pipC(plaza, q[0], q[1]) || plaza.some((a, k) => segC(q, a, plaza[(k + 1) % plaza.length]) < 1.5));
+  const lampsN = tt === t ? lamps : [];
+  const doorsN = fins.length ? doorSpots(fins) : [];
+  const props = (tt.specials ?? []).filter(o => o.type === 'well' || o.type === 'stall').map(o => o.p);
+  const near = (c, list, r) => list.some(p => corners(c).some(q => Math.hypot(p[0] - q[0], p[1] - q[1]) < r));
+  const nPlaza = cars.filter(onPlaza).length;
+  const nLamp = cars.filter(c => near(c, lampsN.map(o => [o.x, o.z]), 1)).length;
+  const nDoor = cars.filter(c => near(c, doorsN, 1)).length;
+  const nProp = cars.filter(c => near(c, props, 1)).length;
+  console.log(`${name}: ${cars.length} parked cars, plaza ${plaza.length > 2 ? 'yes' : 'none'}, on plaza ${nPlaza}, near lamp ${nLamp}, door ${nDoor}, well/stall ${nProp}`);
+  ok(nPlaza === 0 && nLamp === 0 && nDoor === 0 && nProp === 0, `${name}: no parked car on the plaza (+1.5 m) or within 1 m of a lamp, door, well or stall`);
+  return cars.length;
+ };
+ const nOld = carCheck('Snowy old town', t, fin);
+ ok(nOld >= 1, `Snowy old town keeps a few parked cars (${nOld}; 1 before the plaza rule)`);
+ const tm = runTown({ seed: 6, era: 'mixed', radius: 220, cells: 125, wall: false, gates: 4, lanes: 0.4, streetW: 6, coreR: 80 }, { H: height, wet: () => false, at: [0, 0] });
+ carCheck('Mixed town', tm, (tm.specs ?? []).map(s => specFromLot(s, { sample: (x, z) => height(x, z) })).filter(Boolean));
 }
 if (bad) {
  console.error(bad + ' failed');
