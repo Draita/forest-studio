@@ -288,6 +288,8 @@ export const PM = {
  bulb: (G, on) => (on ? { roughness: 0.4, emissive: '#ffb468', emissiveIntensity: 40 } : { roughness: 0.4 }),
  /* fairy-light bulbs (string lights, garlands, tub firs, market tree): a small emissive that blooms modestly (stringLights.json fairyEmissive; the street lamps' 40 made 2 cm bulbs bloom into 0.5 m halos) */
  fairy: (G, on) => (on ? { roughness: 0.4, emissive: '#ffc88a', emissiveIntensity: SL.fairyEmissive } : { roughness: 0.4 }),
+ /* market stall string lights (streetKit.json stall): lit only at night, by the shared POOL uniform (propMesh adds the emissiveNode; "Light on" gives the tracer a plain emissive) */
+ stallbulb: (G, on) => (on ? { roughness: 0.4, emissive: '#ffb468', emissiveIntensity: KIT.stall.bulbGain } : { roughness: 0.4 }),
  /* street lamp colour classes (streets.js lampVar): deep sodium ~2000 K and a cool retrofitted LED ~4500 K, at the warm bulb's power */
  bulbNa: (G, on) => (on ? { roughness: 0.4, emissive: '#ff8a2c', emissiveIntensity: 40 } : { roughness: 0.4 }),
  /* modern cars (gen/carModel.js): lacquer, tinted glass, wheel metal; head / tail lamps glow at night, scaled per car by the vertex colour's r (lit cars 1, parked-dark ones faint) */
@@ -383,6 +385,7 @@ export const propMesh = (G, k, on) => {
  );
  /* emitters: per-lamp brightness from the vertex colour's r (1 on every unvaried bulb, so other lamps are unchanged); raster only, the tracer reads the plain emissive */
  if (EMIT.has(k)) m.material.emissiveNode = materialEmissive.mul(vertexColor().r);
+ if (k === 'stallbulb') m.material.emissiveNode = vec3(...KIT.stall.bulbCol).mul(vertexColor()).mul(POOL.mul(float(KIT.stall.bulbGain)));
  if (k === 'wlit') m.material.emissiveNode = materialEmissive.mul(vertexColor().mul(1 / 0.12));
  if (k === 'wroom') m.material.emissiveNode = roomEmissive({ ...ML.room, enc: ML.light.enc, on: 2.4 });
  if (k === 'wshop') m.material.emissiveNode = shopEmissive({ ...ML.shop, enc: ML.light.enc, on: 2.4 });
