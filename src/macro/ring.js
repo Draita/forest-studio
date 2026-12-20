@@ -82,6 +82,13 @@ function build() {
   const f = (1 - sstep(tl - 260, tl, h)) * sstep(0.2, 0.55, n3 + n2 * 0.6) , sn = sstep(sl - 260, sl + 120, h) * (1 - 0.8 * Math.min(1, steep));
   const base = mix(mix(SNOW, ROCK, 0.18 + 0.2 * (n3 > 0.5 ? 1 : 0)), mix(ROCK, FOREST, f), 1 - sn);
   const c = mix(base, ROCK, Math.min(1, steep) * 0.85 * (0.3 + 0.7 * (1 - f * 0.6)) * (1 - 0.25 * sn));
+  /* fixed key light (from the north-west, low): lit faces brighter, turned-away faces and gully walls clearly darker and bluer; fine ridged streaks on steep faces read as gullies and ribs */
+  const lit = Math.max(0, ny[i * 3] * -0.55 + ny[i * 3 + 1] * 0.55 + ny[i * 3 + 2] * -0.62);
+  const gul = 1 - Math.abs(2 * vn(x / 230, z / 230 + 4, sd + 11) - 1);
+  const k = (0.62 + 0.75 * lit) * (1 - 0.35 * Math.min(1, steepRaw * 1.5) * gul * gul);
+  c[0] *= k * 0.96;
+  c[1] *= k;
+  c[2] *= k * 1.06;
   col.set(c, i * 3);
   fw[i] = f * (1 - Math.min(1, steep) * 0.85) * (1 - sn);
  }
@@ -100,7 +107,7 @@ function build() {
   const haze = vec3(...AER.tint);
   const cn = tMix(vertexColor().add(dF.mul(attribute('fw', 'float'))).mul(tMix(shadowK, float(1), attribute('shade'))), haze.mul(0.75), a.mul(AER.k)); /* 2g: the mountains' sun shadow, as the macro ground's (chunks.js shade) */
   m.colorNode = cn;
-  m.emissiveNode = FOGC.mul(haze).mul(a.mul(AER.k * 0.5)).add(cn.mul(0.16)); /* self-fill: far faces turned from the sky stay readable with the sun off */
+  m.emissiveNode = FOGC.mul(haze).mul(a.mul(AER.k * 0.5)).add(cn.mul(0.08)); /* self-fill: far faces turned from the sky stay readable with the sun off */
   mesh = new THREE.Mesh(geo, m);
   mesh.name = 'horizonRing';
   mesh.userData.noTrace = true;
