@@ -131,3 +131,37 @@ export function orientHalo(geo, right, up, grow = 1) {
  }
  P.needsUpdate = true;
 }
+
+/* registry of the lit lamp heads per layer (Live's screen-space glow, live/lampGlowPass.js, reads it): obj = the layer / group the heads are local to (its matrixWorld places them),
+   heads = {x, y, z, gy, type}. A layer registers again on a rebuild (replaces its entry); one that left the scene (no parent) is dropped. */
+const REG = new Map();
+export const registerLampHeads = (obj, heads) => (heads.length ? REG.set(obj, heads) : REG.delete(obj));
+/* the n lamps nearest to (cx, cy, cz) in world space: [{ x, y, z, gy, type, d2 }] (gy = ground y in world); wm = optional out-of-the-box transform per obj via obj.matrixWorld */
+export function nearestLampHeads(cx, cy, cz, n) {
+ const out = [];
+ for (const [obj, heads] of REG) {
+  if (!obj.parent) {
+   REG.delete(obj);
+   continue;
+  }
+  const e = obj.matrixWorld.elements;
+  for (const h of heads) {
+   const x = e[0] * h.x + e[4] * h.y + e[8] * h.z + e[12];
+   const y = e[1] * h.x + e[5] * h.y + e[9] * h.z + e[13];
+   const z = e[2] * h.x + e[6] * h.y + e[10] * h.z + e[14];
+   const gy = e[1] * h.x + e[5] * h.gy + e[9] * h.z + e[13];
+   out.push({ x, y, z, gy, type: h.type, d2: (x - cx) ** 2 + (y - cy) ** 2 + (z - cz) ** 2 });
+  }
+ }
+ return out.sort((a, b) => a.d2 - b.d2).slice(0, n);
+}
+/* per-lamp shader data for one world head: [x, y, z, R] glow radius m, [r, g, b, halo strength], [cone length m, tan(half angle), cone strength, 0] (gain = glowGain(...)) */
+export function lampShaderRow(h, gain) {
+ const T = typeCfg(h.type);
+ const c = lampColour(h.type);
+ return {
+  p: [h.x, h.y, h.z, T.radius * gain.grow],
+  c: [c[0], c[1], c[2], gain.halo * LG.halo.strength * T.haloK],
+  k: [Math.max(0.5, Math.min(T.length, h.y - h.gy)), Math.tan(T.ang), gain.cone * LG.cone.strength * T.coneK, 0]
+ };
+}

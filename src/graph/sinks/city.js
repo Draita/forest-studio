@@ -13,8 +13,7 @@ import { propMesh, POOL, poolEmissive } from '../../gen/propmats.js';
 import { snowNormal, snowSparkle, poolSnow, poolSparkleGain, wetStreak } from '../../gen/snowSurface.js';
 import { poolOf, makePoolLight, makeSpillLight, addLights, bakePool } from '../../gen/poolLight.js';
 import { townLamps, doorSpots } from '../../lib/townLamps.js';
-import { lampGlowMesh } from '../../gen/lampGlow.js';
-import { lampHeads } from '../../gen/lampGlowData.js';
+import { lampHeads, registerLampHeads } from '../../gen/lampGlowData.js';
 import { chainEdges } from './townRun.js';
 import PAVE from '../../lib/paving.json' with { type: 'json' };
 import KIT from '../../lib/streetKit.json' with { type: 'json' };
@@ -442,8 +441,8 @@ export function applyTown(group, town, opts = {}) {
   st.misc.add(m);
   LP.g[k].dispose();
  }
- /* air glow of the lamps (halo + cone, gen/lampGlow.js): additive, scaled by the POOL night factor and the fog / snowfall state */
- if (lamps.length) st.misc.add(lampGlowMesh(lampHeads(lamps, ground)));
+ /* lamp heads for Live's screen-space air glow (live/lampGlowPass.js; no scene meshes) */
+ registerLampHeads(st.misc, lampHeads(lamps, ground));
  /* parked cars (town.life, lib/oldTownCars.js): the cached car props merged into one mesh per material key */
  const carParts = {};
  const M = new THREE.Matrix4();
