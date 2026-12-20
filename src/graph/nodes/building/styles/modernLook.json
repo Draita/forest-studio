@@ -32,7 +32,8 @@
   "spandrels": [["#2f3a44", 2], ["#4a4f52", 2], ["#6b5a48", 1], ["#8d9296", 1], ["#26302c", 1], ["#a89f90", 1]],
   "mullDepth": [0.55, 1.6],
   "bandChance": 0.3,
-  "bandSpandrel": 1.5
+  "bandSpandrel": 1.5,
+  "stair": { "_": "stair-core strip on plain side / back walls of punched-window blocks (placeModernModules): chance per wall of at least minWall m, w = strip width (m)", "chance": 0.55, "minWall": 7, "w": 1.2 }
  },
  "light": {
   "_": "window glow colours (litOf in gen/buildingMods.js): warm = homes (weighted [rgb, weight]), cool = LED offices, tv = a screen-lit room (chance per lit window, blue-white flicker, greenish tube, a few magenta / amber accents), bright = per-window level range. floorVar = per floor +- share on the lit share (one floor busy, the next half empty), floorBright = [min, max] per-floor brightness multiplier (a floor of dimmer bulbs), floorCool = chance a floor follows one tint family (its cool chance is then 0.85 or 0.1, an office floor beside a flat floor), tvDim = brightness of a tv room. rooms.dim = chance a lit window is a lamp-only room (brightness x k range, 20-40%), rooms.rich = chance of a saturated deep warm room (palette, brightness x k). floorK / ceilK = floor and ceiling albedo vs the wall tint (closer to the walls = the room corners cut the pane in fewer light and dark triangles), sideDim (room, dark) = side wall albedo vs the back wall (1 = same; near 1 keeps the room corners from showing as light and dark triangles across the pane).",
@@ -108,7 +109,7 @@
   "sky": { "horizon": [0.5, 0.55, 0.62], "zenith": [0.22, 0.36, 0.6], "ground": [0.07, 0.07, 0.08], "night": 0.12 }
  },
  "dark": {
-  "_": "unlit panes (gen/roomNode.js darkEmissive, material key wdark): depth / tint / sat / furniture / curtain = the room behind the glass (same meaning as `room`), ambient = daylight level at the window, falloff = how fast it fades into the room (per m), blindLevel = pulled blind brightness, nightRoom = share of room light left at night (street glow), roomGain = room exposure, tilt = per-pane reflection gradient, dimPane / dimOdds = a darker pane share, paneVar = per-pane glass tint spread (+-share), grad / gradH = the reflection darkens by this share over gradH metres of height (one smooth gradient per facade), gain = overall exposure of the emissive",
+  "_": "unlit panes (gen/roomNode.js darkEmissive, material key wdark): mirror = minimum glass reflectance (dusk glass mirrors the sky at street angles too), skyGain = brightness of the mirrored sky; depth / tint / sat / furniture / curtain = the room behind the glass (same meaning as `room`), ambient = daylight level at the window, falloff = how fast it fades into the room (per m), blindLevel = pulled blind brightness, nightRoom = share of room light left at night (street glow), roomGain = room exposure, tilt = per-pane reflection gradient, dimPane / dimOdds = a darker pane share, paneVar = per-pane glass tint spread (+-share), grad / gradH = the reflection darkens by this share over gradH metres of height (one smooth gradient per facade), gain = overall exposure of the emissive",
   "depth": [3, 5],
   "sideDim": 0.97,
   "floorK": 0.8,
@@ -124,6 +125,8 @@
   "nightRoom": 0.08,
   "roomGain": 0.45,
   "tilt": 0.08,
+  "mirror": 0.5,
+  "skyGain": 1.6,
   "dimPane": 0.85,
   "dimOdds": 0.04,
   "gain": 0.8,

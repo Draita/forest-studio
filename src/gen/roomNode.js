@@ -227,7 +227,8 @@ export const darkEmissive = R => {
   skyC = mix(skyC, skyC.mul(R.bld.dark), has.mul(step(rr.y, bh)).mul(step(-0.05, rr.y)));
  }
  const refl = skyC.mul(tilt).mul(hg).mul(mix(float(1), float(R.dimPane), step(H(31), R.dimOdds)));
- return mix(room, refl, f).mul(R.gain);
+ /* dusk curtain glass mirrors the sky: a reflectance floor (R.mirror) so the sky / neighbour gradient shows at street angles, not only at grazing ones */
+ return mix(room, refl.mul(R.skyGain ?? 1), f.max(R.mirror ?? 0)).mul(R.gain);
 };
 
 /*
