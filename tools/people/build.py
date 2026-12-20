@@ -23,7 +23,26 @@ CFG = {
  'child': dict(macro=dict(gender=0.5, age=0.13, muscle=0.5, weight=0.55, height=0.5, proportions=0.5), skin='young_caucasian_male', pants='male_casualsuit02',
                clothes=['punkduck_winter_boots', 'toigo_gloves_short', 'mindfront_knitted_hat_01'], coat=(.42, .07, .05, 1), scarf=(.1, .2, .4, 1), skirt=False,
                tint={'casualsuit': (.35, .4, .42, .5), 'boots': (.5, .3, .3, .32), 'hat': (.5, .75, .72, .55), 'gloves': (.6, .3, .35, .5)}),
-}[WHO]
+}
+# more everyday winter pedestrians (same procedural parka over the MPFB body; the macro, skin, hair, hat, boots and colours differ). hat = None leaves the head bare (hair asset)
+def _v(base, macro, skin, coat, scarf, hat=None, hair=None, boots=None, gloves='toigo_gloves_short', htint=None):
+    b = CFG[base]; c = dict(b); c['macro'] = macro; c['skin'] = skin; c['coat'] = coat; c['scarf'] = scarf
+    cl = [boots or b['clothes'][0], gloves] + ([hat] if hat else [])
+    c['clothes'] = cl; c['hair'] = hair
+    t = {k: v for k, v in b['tint'].items() if k not in ('hat', 'beanie')}
+    t['sherpa'] = t['cap'] = t['hat'] = htint or (1, .5, .5, .52)
+    c['tint'] = t; return c
+CFG.update({
+ 'man2': _v('man', dict(gender=1.0, age=0.9, muscle=0.4, weight=0.7, height=0.5, proportions=0.55), 'old_caucasian_male', (.14, .13, .12, 1), (.2, .2, .22, 1), hat='mindfront_sherpa_hat', gloves='toigo_gloves_medium'),
+ 'man3': _v('man', dict(gender=1.0, age=0.55, muscle=0.5, weight=0.5, height=0.6, proportions=0.6), 'middleage_asian_male', (.3, .2, .12, 1), (.18, .18, .2, 1), hair='short02'),
+ 'man4': _v('man', dict(gender=1.0, age=0.4, muscle=0.6, weight=0.45, height=0.65, proportions=0.6), 'young_african_male', (.07, .09, .17, 1), (.3, .05, .05, 1), hat='elvs_male_flat_cap1', htint=(.6, .35, .35, .38)),
+ 'man5': _v('man', dict(gender=1.0, age=0.35, muscle=0.45, weight=0.4, height=0.5, proportions=0.6), 'young_caucasian_male2', (.06, .11, .07, 1), (.55, .55, .52, 1), hair='short04'),
+ 'woman2': _v('woman', dict(gender=0.0, age=0.5, muscle=0.4, weight=0.45, height=0.45, proportions=0.65), 'middleage_asian_female', (.16, .04, .06, 1), (.15, .15, .17, 1), hair='bob01'),
+ 'woman3': _v('woman', dict(gender=0.0, age=0.9, muscle=0.35, weight=0.55, height=0.35, proportions=0.6), 'old_caucasian_female', (.12, .12, .14, 1), (.45, .12, .12, 1), hat='mindfront_sherpa_hat', gloves='toigo_gloves_medium'),
+ 'woman4': _v('woman', dict(gender=0.0, age=0.38, muscle=0.5, weight=0.5, height=0.55, proportions=0.65), 'young_african_female', (.32, .22, .1, 1), (.5, .5, .55, 1), hair='braid01'),
+ 'woman5': _v('woman', dict(gender=0.0, age=0.33, muscle=0.45, weight=0.4, height=0.5, proportions=0.7), 'young_caucasian_female2', (.08, .12, .1, 1), (.12, .16, .3, 1), hair='ponytail01', boots='punkduck_female_half-boots'),
+})
+CFG = CFG[WHO]
 macro.update(CFG['macro'])
 bm = HS.create_human(macro_detail_dict=macro, scale=0.1)
 HS.set_character_skin(os.path.join(U, f"skins/{CFG['skin']}/{CFG['skin']}.mhmat"), bm, skin_type='GAMEENGINE')
@@ -35,6 +54,7 @@ clo('eyebrows/eyebrow001/eyebrow001.mhclo', 'Eyebrows')
 clo('eyes/low-poly/low-poly.mhclo', 'Eyes')
 pants = clo(f"clothes/{CFG['pants']}/{CFG['pants']}.mhclo")
 for c in CFG['clothes']: clo(f'clothes/{c}/{c}.mhclo')
+if CFG.get('hair'): clo(f"hair/{CFG['hair']}/{CFG['hair']}.mhclo", 'Hair')
 
 # bake shape keys/masks of the body into plain geometry (rest pose), keep vertex groups
 dg = bpy.context.evaluated_depsgraph_get()

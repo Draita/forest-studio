@@ -821,6 +821,7 @@ const loadGLB = path =>
 const rebuildPeople = () => {
  objs.children.filter(o => ['person', 'group', 'model'].includes(o.userData.kind)).forEach(build);
  objs.children.filter(o => o.userData.kind === 'town').forEach(townFolk);
+ objs.children.forEach(mhCrowd);
 };
 const opaque = m => Object.assign(m, { transparent: false, opacity: 1, depthWrite: true, alphaTest: 0, transmission: 0 });
 // a bundled figure's rig, loaded on first use (undefined until then; null if the file has no usable skeleton)
@@ -927,6 +928,56 @@ function townFolk(o) {
   g.add(m);
  }
  o.add(g);
+}
+/* the street crowd as real MakeHuman figures (tools/people/build.py variants c_*, baked to 4000 triangles, CC0 MakeHuman base + CC0/CC-BY clothes, see CREDITS.md): the sinks keep the placement as records on the
+   procedural crowd meshes (userData.people); once every crowd rig is loaded each tier's merged mesh is swapped for a group of shared baked poses (stand / walk / talk), same crowdTier, so setCrowd still thins it at night */
+const CROWD = ['c_man', 'c_woman', 'c_man2', 'c_woman2', 'c_man3', 'c_woman3', 'c_man4', 'c_woman4', 'c_man5', 'c_woman5'];
+const hsh = (x, z, k) => {
+ let h = Math.imul(Math.round(x * 37) ^ Math.imul(Math.round(z * 91), 668265263) ^ Math.imul(k + 1, 374761393), 2246822519);
+ h ^= h >>> 13;
+ h = Math.imul(h, 3266489917);
+ return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+function mhFigs(q) {
+ const who = k => CROWD[Math.floor(hsh(q.x, q.z, k) * CROWD.length)];
+ const c = Math.cos(q.rot),
+  n = Math.sin(q.rot);
+ const at = (lx, lz, yl, k, pose, mirror = hsh(q.x, q.z, k + 9) < 0.5) => ({ who: who(k), pose, mirror, x: q.x + lx * c + lz * n, z: q.z - lx * n + lz * c, y: q.y, rot: q.rot + yl, s: 0.97 + hsh(q.x, q.z, k + 17) * 0.06 });
+ if (q.type === 'person-pair') return [at(-0.45, 0, Math.PI / 2 + 0.12, 1, 'talk'), at(0.45, 0, -Math.PI / 2 - 0.1, 2, 'stand')];
+ if (q.type === 'person-trio') {
+  const a0 = hsh(q.x, q.z, 5) * 6.2832;
+  return [0, 1, 2].map(i => {
+   const a = a0 + (i * 6.2832) / 3;
+   return at(Math.sin(a) * 0.55, Math.cos(a) * 0.55, Math.atan2(-Math.sin(a), -Math.cos(a)), 3 + i, i ? 'stand' : 'talk');
+  });
+ }
+ return [at(0, 0, 0, 1, q.type === 'person-walk' ? 'walk' : 'stand')];
+}
+function mhCrowd(o) {
+ const list = [];
+ o.traverse(m => m.userData.people && m.userData.crowdTier != null && m.parent && list.push(m));
+ if (!list.length) return;
+ if (!poseLib()) return void POSEP.then(rebuildPeople);
+ for (const w of CROWD) personRig(w);
+ if (CROWD.some(w => !RIGS.get('who:' + w))) return; // each load calls rebuildPeople: the swap happens when the last rig is in
+ for (const m of list) {
+  const g = new THREE.Group();
+  g.position.copy(m.position);
+  g.userData.crowdTier = m.userData.crowdTier;
+  for (const q of m.userData.people)
+   for (const f of mhFigs(q)) {
+    const mg = meshGroup(personMeshes(f.who, f.pose, f.mirror));
+    if (!mg) continue;
+    mg.position.set(f.x, f.y - 0.03, f.z);
+    mg.rotation.y = f.rot;
+    mg.scale.setScalar(f.s);
+    g.add(mg);
+   }
+  const par = m.parent;
+  par.remove(m);
+  m.geometry.dispose();
+  par.add(g);
+ }
 }
 function explode(o) {
  o.updateMatrixWorld();
@@ -1062,6 +1113,7 @@ const builders = {
   townLit(o);
   setCrowd(o, S.sun.elev);
   townFolk(o);
+  mhCrowd(o);
   applyPrints(o, t.trails, (x, z) => Ht(x + at[0], z + at[1]) - gy); /* seeded boot prints in the snow (lib/townTrails.js) */
  },
  trees(o, p) {
@@ -1631,10 +1683,12 @@ const builders = {
     const m = propMesh({ g: { [k]: R.crowd[t][k] }, pv: G.pv }, k, !!p.light);
     m.position.y = -o.position.y;
     m.userData.crowdTier = +t;
+    m.userData.people = R.crowdP[t] ?? []; /* records for the rigged crowd (mhCrowd) */
     o.add(m);
     R.crowd[t][k].dispose();
    }
   setCrowd(o, S.sun.elev);
+  mhCrowd(o);
   for (const b of R.buildings)
    for (const k in b.G.g) {
     const m = propMesh(b.G, k, !!p.light);
