@@ -141,7 +141,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  let ind = null;
  const gk = uniform(0).onRenderUpdate(() => (gk.value = giReady() ? 1 : 0)); /* the probe GI and its contact shadows stay out until the GI cache is ready */
  if (q.gi && gi) {
-  probes = screenProbes({ renderer, cam, depthNode: depthP, normalNode: normal, colorNode: col, velocityNode: vel, cache: gi, thinNode: dif.a, cap: q.fxy ?? 1 });
+  probes = screenProbes({ renderer, cam, depthNode: depthP, normalNode: normal, colorNode: col, velocityNode: vel, cache: gi, thinNode: dif.a, cap: q.fxy ?? 1, cell: q.probeStore ? Math.round(16 * (q.fxy ?? 1)) : 16, store: q.probeStore ?? null }); /* probeStore: shared with this view's other pipeline (main.js lqStore) */
   ind = dif.rgb.mul(probes.node.mul(LQT.giK).min(LQT.giMax)).mul(sky.oneMinus()).mul(gk); /* albedo x irradiance / pi; the scene colour has its env ambient and hemisphere bounce turned down while this runs */
  }
  /* contact shadows take sun light out of the scene colour, which holds only the direct light while the probe GI runs (env and hemisphere are off then): what the sun map already shadowed is not darkened twice */
@@ -350,7 +350,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   seed: from => {
    if (!ta || !(from?.ta?._historyRenderTarget?.width >= 4)) return restart();
    seedFrom(from);
-   pu = false; /* this pipeline's probes are from the last time it drew, at another view: they refill after this frame, as on a restart */
+   pu = !!(q.probeStore && probes?.warm()); /* shared probes (q.probeStore) hold the other pipeline's last frame: warm, no refill. Own probes are from the last time this one drew, at another view: they refill after this frame, as on a restart */
    sf = from; /* and the history drop that refill asks for (pr) re-seeds from the same image instead, else the seed lasted one frame */
   },
   lin: on => rp.outputNode !== OUT[+on] && ((rp.outputNode = OUT[+on]), (rp.needsUpdate = true)),

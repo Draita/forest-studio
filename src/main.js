@@ -7193,7 +7193,7 @@ function tweenStep() {
 /* Live while the camera moves (LQM): a camera that moved in the last LQM.hold ms draws at LQM.scale resolution through a second pipeline without the passes in LQM.q;
    once it stops, the full pipeline takes over again with its TRAA history restarted and converges as before, so the settled image is the same. Both pipelines stay
    built (per camera, kind and size), so switching costs no shader build. console: fs.lqMove() reads / edits it */
-const LQM = { on: true, scale: 0.5, hold: 250, gi: true, seed: true, slow: 4, d0: 4, q: { ssgiLite: true } },
+const LQM = { on: true, scale: 0.5, hold: 250, gi: true, seed: true, share: true /* still and moving pipelines share their screen probes (lqStore) */, slow: 4, d0: 4, q: { ssgiLite: true } },
  lqCamK = new Map(),
   lqLast = new Map(),
  lqMv = new Map(), /* per pane + camera: moving at its last Live pane frame (multi-pane TRAA restart on a cut) */
@@ -7275,11 +7275,21 @@ const LQP = new Map(),
   let p = m.get(key);
   if (!p) {
    for (const [k, o] of m) if (k.split(',')[3] === '' + +mv && k.split(',')[4] === '' + +qk && k.split(',')[8] === '' + sc) o.dispose(), m.delete(k); /* the same kind and moving scale at an old lens or size (LQG keeps one per scale) */
-   m.set(key, (p = lqPipeNew(cam, mv, qk, sc)));
+   m.set(key, (p = lqPipeNew(cam, mv, qk, sc, pk)));
   }
   return p;
  },
- lqPipeNew = (cam, mv, qk, sc = LQM.scale) => lqPipe({ renderer, scene, overlay, cam, sun, isCam: cam === pcam, gi: lqQ().gi !== false ? lqGi() : null, giReady: () => lqGiOk, sky: LQSKY, q: { gi: true, froxel: true, dof: true, sharpen: true, contact: true, fogblur: true, glare: S.art.glare > 0, ...lqQ(), ...(mv ? { fxy: sc, ...LQM.q } : {}), scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)), ...(qk ? { traa: false, full: true, ...QK.q } : {}) } });
+ /* one screen-probe store per view (pane + camera) and CSS size: its still and moving pipelines share their probes (screenprobes.js store), the quick render
+    keeps its own. LQM.share false: each its own, as before. An entry whose pipelines are all gone holds no textures (refs 0) and is refilled by the next */
+ LQPS = new Map(),
+ lqStore = pk => {
+  if (!LQM.share) return null;
+  const z = renderer.getSize(new THREE.Vector2()); /* CSS size: the moving pipeline's smaller drawing buffer keeps it (pass() sizes it to cover the same box) */
+  const k = pk + ',' + Math.round(z.x) + 'x' + Math.round(z.y);
+  for (const [k2, v] of LQPS) if (!v.refs && k2 !== k) LQPS.delete(k2);
+  return LQPS.get(k) ?? (LQPS.set(k, {}), LQPS.get(k));
+ },
+ lqPipeNew = (cam, mv, qk, sc = LQM.scale, pk = '0:' + cam.uuid) => lqPipe({ renderer, scene, overlay, cam, sun, isCam: cam === pcam, gi: lqQ().gi !== false ? lqGi() : null, giReady: () => lqGiOk, sky: LQSKY, q: { gi: true, froxel: true, dof: true, sharpen: true, contact: true, fogblur: true, glare: S.art.glare > 0, ...lqQ(), ...(mv ? { fxy: sc, ...LQM.q } : {}), probeStore: qk ? null : lqStore(pk), scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)), ...(qk ? { traa: false, full: true, ...QK.q } : {}) } });
 function lqReset() {
  lqKey0 = JSON.stringify(S.render.lq);
  lqFog();
