@@ -68,7 +68,7 @@
     { "wall": "#a39a8a", "glass": "#3a4a4a", "frame": "#2d3338" }
    ],
    "tone": [0.88, 1.12],
-   "lit": { "on": [0.22, 0.55], "fullFloor": 0.1, "darkFloor": 0.12, "cool": 0.5, "blind": 0.25 },
+   "lit": { "on": [0.45, 0.78], "fullFloor": 0.1, "darkFloor": 0.12, "cool": 0.5, "blind": 0.25 },
    "frameW": 0.07,
    "slab": { "h": 0.3, "d": 0.08, "tint": 1.1 },
    "sill": { "d": 0.16, "tint": 1.12 },
@@ -86,7 +86,7 @@
     { "wall": "#7c4636", "glass": "#2e3b44", "frame": "#d6d3cc" }
    ],
    "tone": [0.9, 1.1],
-   "lit": { "on": [0.3, 0.68], "fullFloor": 0.02, "darkFloor": 0.08, "cool": 0.15, "blind": 0.4 },
+   "lit": { "on": [0.4, 0.72], "fullFloor": 0.02, "darkFloor": 0.08, "cool": 0.15, "blind": 0.4 },
    "frameW": 0.06,
    "transom": 0.7,
    "lintel": { "h": 0.14, "tint": 0.78 },
@@ -104,7 +104,7 @@
     { "wall": "#5d6a73", "glass": "#7488a0", "frame": "#d4d8da", "spandrel": "#3a444c" }
    ],
    "tone": [0.9, 1.1],
-   "lit": { "on": [0.18, 0.5], "fullFloor": 0.14, "darkFloor": 0.2, "cool": 0.6, "blind": 0.3 },
+   "lit": { "on": [0.42, 0.75], "fullFloor": 0.14, "darkFloor": 0.2, "cool": 0.6, "blind": 0.3 },
    "frameW": 0.07,
    "fx": { "_": "curtain wall relief (gen/buildingMods.js modern_): mullionD / lobbyMullionD = how far the mullion stands in front of the glass (m), slab = floor edge band (h m, out m in front of the glass, tint of the spandrel colour), paneTilt = per-pane reflectance gradient (+- share) so the sky reflection breaks up", "mullionD": 0.12, "lobbyMullionD": 0.24, "slab": { "h": 0.34, "out": 0.08, "tint": 0.8 }, "paneTilt": 0.12 },
    "lobby": { "on": 0.92 }
