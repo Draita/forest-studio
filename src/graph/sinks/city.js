@@ -429,9 +429,12 @@ export function applyTown(group, town, opts = {}) {
  st.lampBulbs = [];
  const LP = propSet(lamps, ground);
  for (const k in LP.g) {
-  const bulb = k === 'bulb' || k === 'bulbNa' || k === 'bulbLed';
+  const bulb = k === 'bulb' || k === 'bulbNa' || k === 'bulbLed' || k === 'bulbSod' || k === 'bulbWarm';
   const m = propMesh(LP, k, bulb);
-  if (bulb) st.lampBulbs.push(m.material);
+  if (bulb) {
+   m.material.userData.lampGain = m.material.emissiveIntensity;
+   st.lampBulbs.push(m.material);
+  }
   st.misc.add(m);
   LP.g[k].dispose();
  }
@@ -490,7 +493,7 @@ export function townLight(group, on, night = on ? 1 : 0) {
   if (o.userData.winLit) o.material.emissiveIntensity = on ? o.userData.winGlow ?? 2.4 : 0;
  });
  for (const b of st?.bulbs ?? []) b.emissiveIntensity = on ? STRJ.fairyEmissive : 0;
- for (const b of st?.lampBulbs ?? []) b.emissiveIntensity = on ? 40 : 0;
+ for (const b of st?.lampBulbs ?? []) b.emissiveIntensity = on ? b.userData.lampGain ?? 40 : 0;
  const g = MAT.facadeGlow;
  if (g) {
   g.color.set(on ? '#000000' : '#2e3338');

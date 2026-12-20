@@ -1,6 +1,6 @@
 {
- "era": { "old": { "led": 0.08, "sodium": 0.22 }, "modern": { "led": 0.35, "sodium": 0.22 } },
  "bulbTypes": ["lantern-post", "wall-lantern", "hanging-lamp"],
- "bulbMat": { "warm": "bulb", "sodium": "bulbNa", "led": "bulbLed" },
+ "_": "bulb material per per-lamp state (gen/poolLight.js lampState, odds in streetKit.json streetLight.states); mercury keeps the base key (bulb / led)",
+ "bulbMat": { "aged": "bulbNa", "sodium": "bulbSod", "warmup": "bulbWarm", "dead": "bulbDead" },
  "bright": { "min": 0.82, "range": 0.36 }
 }

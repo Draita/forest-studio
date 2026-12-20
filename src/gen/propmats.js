@@ -257,8 +257,8 @@ export const PM = {
  cobble: pave('cobble'), setts: pave('setts'), herringbone: pave('herringbone'), fan: pave('fan'), asphalt: pave('asphalt'), pavers: pave('pavers'), granite: pave('granite'), slush: pave('slush'),
  mark: () => ({ roughness: 0.7 }),
  ice: () => ({ roughness: 0.12 }),
- led: (G, on) => ({ roughness: 0.4, emissive: '#f4f1e6', emissiveIntensity: on ? 30 : 1.5 }),
- tred: (G, on) => ({ roughness: 0.4, emissive: '#ff2a1a', emissiveIntensity: on ? 8 : 0 }),
+ led: (G, on) => ({ roughness: 0.6, emissive: KIT.streetLight.lightCol, emissiveIntensity: on ? KIT.streetLight.ledGain : 1.5 }),
+ tred: (G, on) => ({ roughness: 0.25, emissive: '#ff2a1a', emissiveIntensity: on ? 8 : 0 }),
  tamber: () => ({ roughness: 0.4 }),
  tgreen: () => ({ roughness: 0.4 }),
  bark: G => {
@@ -285,20 +285,27 @@ export const PM = {
  carrot: () => carrotTex(),
  rune: G => (G.rt ??= runeTex(G.rune)),
  // lamp bulb: frosted; "Light on" makes it a warm emitter (the tracer samples it as an area light; the editor adds a point light in builders.prop)
- bulb: (G, on) => (on ? { roughness: 0.4, emissive: '#ffb468', emissiveIntensity: 40 } : { roughness: 0.4 }),
+ bulb: (G, on) => (on ? { roughness: 0.4, emissive: KIT.streetLight.lightCol, emissiveIntensity: KIT.streetLight.lightGain } : { roughness: 0.4 }),
  /* fairy-light bulbs (string lights, garlands, tub firs, market tree): a small emissive that blooms modestly (stringLights.json fairyEmissive; the street lamps' 40 made 2 cm bulbs bloom into 0.5 m halos) */
- fairy: (G, on) => (on ? { roughness: 0.4, emissive: '#ffc88a', emissiveIntensity: SL.fairyEmissive } : { roughness: 0.4 }),
+ fairy: (G, on) => (on ? { roughness: 0.4, emissive: SL.fairyCol, emissiveIntensity: SL.fairyEmissive } : { roughness: 0.4 }),
  /* market stall string lights (streetKit.json stall): lit only at night, by the shared POOL uniform (propMesh adds the emissiveNode; "Light on" gives the tracer a plain emissive) */
  stallbulb: (G, on) => (on ? { roughness: 0.4, emissive: '#ffb468', emissiveIntensity: KIT.stall.bulbGain } : { roughness: 0.4 }),
+ /* lantern glass (streetKit.json lantern): dark glossy pane, faint warm glow by night via POOL (see propMesh) */
+ lglass: () => ({ roughness: KIT.lantern.rough, metalness: 0 }),
  /* street lamp colour classes (streets.js lampVar): deep sodium ~2000 K and a cool retrofitted LED ~4500 K, at the warm bulb's power */
- bulbNa: (G, on) => (on ? { roughness: 0.4, emissive: '#ff8a2c', emissiveIntensity: 40 } : { roughness: 0.4 }),
+ bulbNa: (G, on) => (on ? { roughness: 0.4, emissive: KIT.streetLight.agedCol, emissiveIntensity: KIT.streetLight.agedGain } : { roughness: 0.4 }),
  /* modern cars (gen/carModel.js): lacquer, tinted glass, wheel metal; head / tail lamps glow at night, scaled per car by the vertex colour's r (lit cars 1, parked-dark ones faint) */
  carpaint: () => ({ roughness: 0.34, metalness: 0.25 }),
  carglass: () => ({ roughness: 0.06, metalness: 0.5 }),
  carmetal: () => ({ roughness: 0.3, metalness: 0.85 }),
  carhead: (G, on) => (on ? { roughness: 0.2, emissive: '#f2f6ff', emissiveIntensity: 22 } : { roughness: 0.2 }),
  cartail: (G, on) => (on ? { roughness: 0.3, emissive: '#ff1408', emissiveIntensity: 7 } : { roughness: 0.3 }),
- bulbLed: (G, on) => (on ? { roughness: 0.4, emissive: '#e6ecff', emissiveIntensity: 34 } : { roughness: 0.4 }),
+ bulbLed: (G, on) => (on ? { roughness: 0.4, emissive: KIT.streetLight.lightCol, emissiveIntensity: KIT.streetLight.lightGain } : { roughness: 0.4 }),
+ bulbSod: (G, on) => (on ? { roughness: 0.4, emissive: KIT.streetLight.states.sodiumCol, emissiveIntensity: KIT.streetLight.states.sodiumGain } : { roughness: 0.4 }),
+ bulbWarm: (G, on) => (on ? { roughness: 0.4, emissive: KIT.streetLight.states.warmCol, emissiveIntensity: KIT.streetLight.states.warmGain } : { roughness: 0.4 }),
+ bulbDead: () => ({ roughness: 0.5 }),
+ /* dirty lamp glass: grime band over the lower part of the pane (streetKit.json streetLight.grime) */
+ lgrime: () => ({ roughness: 0.7, metalness: 0 }),
  /* buildings (src/gen/buildings.js): scanned CC0 sets, rep = tiles per metre of the metric uv */
  plaster: () => phSet('plaster_grey_04', 0.9, 1, 2.2),
  brick: () => phSet('red_brick_03', 1, 0, 1.6),
@@ -365,12 +372,25 @@ export const poolEmissive = () => {
  return diffuseColor.rgb.max(vec3(float(PL.albedoMin))).mul(attribute('pl', 'vec3')).mul(POOL.mul(float(PL.gain)));
 };
 const POOLK = new Set(['asphalt', 'mark', 'pavers', 'granite', 'slush', 'cobble', 'setts', 'herringbone', 'fan', 'rsnow']);
-const EMIT = new Set(['bulb', 'fairy', 'bulbNa', 'bulbLed', 'led', 'carhead', 'cartail']);
+const EMIT = new Set(['bulb', 'fairy', 'bulbNa', 'bulbLed', 'bulbSod', 'bulbWarm', 'led', 'carhead', 'cartail']);
 export const propMesh = (G, k, on) => {
  const sn = k === 'rsnow' || k === 'snow';
  const m = new THREE.Mesh(
   sn ? snowGeo(G.g[k].clone()) : G.g[k].clone(),
-  k === 'glass'
+  k === 'lglass'
+   ? new THREE.MeshPhysicalMaterial({
+      vertexColors: false,
+      color: new THREE.Color(KIT.lantern.glassCol),
+      roughness: KIT.lantern.rough,
+      metalness: 0,
+      ior: 1.5,
+      specularIntensity: KIT.lantern.spec,
+      transparent: KIT.lantern.opacity < 1,
+      opacity: KIT.lantern.opacity,
+      depthWrite: KIT.lantern.opacity >= 1,
+      side: THREE.DoubleSide
+     })
+   : k === 'glass'
    ? new THREE.MeshPhysicalMaterial({
       transmission: 1,
       roughness: 0.04,
@@ -379,12 +399,20 @@ export const propMesh = (G, k, on) => {
       color: '#e8eef0',
       ...(on && { emissive: '#ffcf9a', emissiveIntensity: 0.6 })
      })
+   : k === 'lgrime'
+   ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, transparent: true, opacity: KIT.streetLight.grime.opacity, depthWrite: false, side: THREE.DoubleSide })
    : sn
    ? snowClone()
    : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, ...PM[k](G, on) })
  );
  /* emitters: per-lamp brightness from the vertex colour's r (1 on every unvaried bulb, so other lamps are unchanged); raster only, the tracer reads the plain emissive */
  if (EMIT.has(k)) m.material.emissiveNode = materialEmissive.mul(vertexColor().r);
+ if (k === 'lglass') {
+  const LK = KIT.lantern;
+  m.material.emissiveNode = vec3(...LK.glowCol).mul(float(LK.glowDay).add(POOL.mul(float(LK.glowGain))));
+  const ck = `lglass:${nodeKeyHash(JSON.stringify(LK))}`;
+  m.material.customProgramCacheKey = () => ck;
+ }
  if (k === 'stallbulb') m.material.emissiveNode = vec3(...KIT.stall.bulbCol).mul(vertexColor()).mul(POOL.mul(float(KIT.stall.bulbGain)));
  if (k === 'wlit') m.material.emissiveNode = materialEmissive.mul(vertexColor().mul(1 / 0.12));
  if (k === 'wroom') m.material.emissiveNode = roomEmissive({ ...ML.room, enc: ML.light.enc, on: 2.4 });

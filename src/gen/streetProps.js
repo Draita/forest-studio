@@ -15,6 +15,8 @@ import { SPAN_H } from '../lib/streetLights.js';
 import CATALOG from './propCatalog.json' with { type: 'json' };
 import CAR_KIT from './carKit.json' with { type: 'json' };
 import STREET_KIT from '../lib/streetKit.json' with { type: 'json' };
+import LAMP_KIT from '../lib/lampKits.json' with { type: 'json' };
+import { lampState } from './poolLight.js';
 import { makeCar } from './carModel.js';
 import { pedestrian } from './pedestrian.js';
 
@@ -148,12 +150,27 @@ const scroll = (G, p0, u, r0, r1, turns, t, c = CAST) => {
  }
  put(G, 'paint', tube(pts, t, 28, 5), { c });
 };
+/* dirty lamp glass (streetKit.json streetLight.grime): a yellowed-dark band over the lower share of a tapered pane (top radius rT, bottom rB, height hh, `sides` sides, centre (x, y, z), rot = pane rotation), plus a few dark specks (dead insects) on the lower part */
+function lanternGrime(G, x, y, z, sides, rT, rB, hh, rot = 0) {
+ const K = STREET_KIT.streetLight.grime;
+ const f = K.band;
+ const rM = rB + (rT - rB) * f;
+ put(G, 'lgrime', new THREE.CylinderGeometry(rM * 1.012, rB * 1.012, hh * f, sides, 1, true).rotateY(rot), { p: [x, y - hh / 2 + (hh * f) / 2, z], c: K.col, flat: true });
+ const ap = Math.cos(Math.PI / sides);
+ for (let i = 0; i < K.specks; i++) {
+  const a = i * 2.399 + 0.7;
+  const t = ((i * 0.6180339) % 1) * 0.75;
+  const r = (rB + (rT - rB) * t) * ap * 1.016;
+  put(G, 'plain', ball(K.speck, 5, 4), { p: [x + Math.cos(a) * r, y - hh / 2 + hh * t, z + Math.sin(a) * r], s: [1, 1, 0.6], c: [0.03, 0.025, 0.02] });
+ }
+}
 /* a lantern: six glass panes between glazing bars on a tapered cage, a pyramid cap with finial and a snow cap; (x, y, z) = bulb centre, k = scale */
 function lantern(G, x, y, z, k = 1, snowOn = true) {
  const r0 = 0.115 * k;
  const r1 = 0.17 * k;
  const hh = 0.34 * k;
- put(G, 'glass', new THREE.CylinderGeometry(r1, r0, hh, 6, 1, true), { p: [x, y + 0.05 * k, z], flat: true });
+ put(G, 'lglass', new THREE.CylinderGeometry(r1, r0, hh, 6, 1, true), { p: [x, y + 0.05 * k, z], flat: true });
+ lanternGrime(G, x, y + 0.05 * k, z, 6, r1, r0, hh, 0);
  /* glazing bars at the six corners, top ring and bottom ring */
  for (let i = 0; i < 6; i++) {
   const a = (i / 6) * 6.2832;
@@ -171,7 +188,7 @@ function lantern(G, x, y, z, k = 1, snowOn = true) {
  put(G, 'paint', ball(0.03 * k, 12, 9), { p: [x, y + 0.455 * k, z], c: CAST });
  put(G, 'paint', cyl(0.012 * k, 0.002 * k, 0.07 * k, 6), { p: [x, y + 0.475 * k, z], c: CAST });
  put(G, 'steel', cyl(0.026 * k, 0.022 * k, 0.05 * k, 12), { p: [x, y - 0.12 * k, z], c: [0.45, 0.45, 0.45] });
- put(G, 'bulb', ball(0.045 * k, 14, 10), { p: [x, y, z], s: [1, 1.35, 1], c: [1, 0.97, 0.9] });
+ put(G, 'bulb', ball(STREET_KIT.lantern.bulbR * k, 14, 10), { p: [x, y, z], s: [1, 1.35, 1], c: [1, 0.97, 0.9] });
  if (snowOn) {
   snow(G, [x, y + 0.31 * k, z], 0.14 * k, 0.045 * k, 0.14 * k);
   snow(G, [x + 0.03 * k, y + 0.255 * k, z - 0.02 * k], 0.17 * k, 0.03 * k, 0.16 * k);
@@ -342,7 +359,7 @@ function trafficLight() {
  const head = (x, y, z) => {
   put(G, 'plain', box(0.34, 0.95, 0.28), { p: [x, y, z], c: [0.05, 0.05, 0.05] });
   [['tred', 0.31], ['tamber', 0], ['tgreen', -0.31]].forEach(([k, dy]) => {
-   put(G, k, cyl(0.1, 0.1, 0.03, 14), { p: [x, y + 0.475 + dy, z + 0.14], rx: Math.PI / 2, c: [1, 1, 1] });
+   put(G, k, ball(0.1, 14, 10), { p: [x, y + 0.475 + dy, z + 0.12], s: [1, 1, STREET_KIT.streetLight.traffic.dome], c: [1, 1, 1] });
    put(G, 'plain', cyl(0.14, 0.14, 0.12, 12, true), { p: [x, y + 0.475 + dy, z + 0.2], rx: Math.PI / 2, c: [0.05, 0.05, 0.05] });
   });
   snow(G, [x, y + 0.97, z], 0.18, 0.03, 0.15);
@@ -937,7 +954,8 @@ export function propSet(list, ground) {
   const G = streetProp(o.type, o.v ?? 0, o.scale ?? 1);
   if (!G) continue;
   M.makeRotationY(o.rot).setPosition(o.x, o.y ?? ground(o.x, o.z), o.z);
-  for (const k in G.g) (parts[k] ??= []).push(G.g[k].clone().applyMatrix4(M));
+  const stK = LAMP_KIT.bulbTypes.includes(o.type) ? lampState(o) : 'mercury';
+  for (const k in G.g) (parts[k === 'bulb' && stK !== 'mercury' ? LAMP_KIT.bulbMat[stK] : k] ??= []).push(G.g[k].clone().applyMatrix4(M));
  }
  const S = newG(1);
  for (const k in parts) S.g[k] = mergeGeometries(parts[k]);
@@ -950,9 +968,10 @@ function lanternHead(G, x, y, z) {
  const w0 = 0.2;
  const w1 = 0.25;
  const hh = 0.34;
- put(G, 'glass', new THREE.CylinderGeometry(w1, w0, hh, 4, 1, true).rotateY(Math.PI / 4), { p: [x, y, z], flat: true });
- put(G, 'bulb', new THREE.CylinderGeometry(w1 * 0.7, w0 * 0.7, hh * 0.8, 4).rotateY(Math.PI / 4), { p: [x, y, z], c: [1, 0.93, 0.78], flat: true });
- put(G, 'bulb', ball(0.07, 12, 9), { p: [x, y, z], s: [1, 1.3, 1], c: [1, 0.97, 0.9] });
+ put(G, 'lglass', new THREE.CylinderGeometry(w1, w0, hh, 4, 1, true).rotateY(Math.PI / 4), { p: [x, y, z], flat: true });
+ lanternGrime(G, x, y, z, 4, w1, w0, hh, Math.PI / 4);
+ /* small bulb in the middle of the pane (streetKit.json lantern.headBulbR), not a lit box filling it */
+ put(G, 'bulb', ball(STREET_KIT.lantern.headBulbR, 12, 9), { p: [x, y, z], s: [1, 1.3, 1], c: [1, 0.97, 0.9] });
  for (let i = 0; i < 4; i++) {
   const a = Math.PI / 4 + (i * Math.PI) / 2;
   put(G, 'paint', tube([[x + Math.cos(a) * w0, y - hh / 2, z + Math.sin(a) * w0], [x + Math.cos(a) * w1, y + hh / 2, z + Math.sin(a) * w1]], 0.014, 2, 5), { c: POST_HI });

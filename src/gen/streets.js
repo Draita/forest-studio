@@ -19,7 +19,7 @@ import { bank, lineFoot, SNOW } from './snow.js';
 import { buildingMesh } from './buildings.js';
 import { specFromLot } from '../graph/lib/buildingPipeline.js';
 import ERA from '../lib/streetEras.json' with { type: 'json' };
-import { poolOf, makePoolLight, bakePool } from './poolLight.js';
+import { poolOf, makePoolLight, bakePool, lampState } from './poolLight.js';
 import LAMP_KIT from '../lib/lampKits.json' with { type: 'json' };
 
 /* material keys whose vertices carry the pool light attribute 'pl' (propmats.js poolEmissive reads it) */
@@ -826,7 +826,8 @@ export function buildStreets(P, deps) {
   for (const o of pts) {
    const q = KIT.road.pool[o.type];
    if (!q) continue;
-   pools.push(poolOf(o));
+   const pq = poolOf(o);
+   if (pq) pools.push(pq);
   }
  for (const j of snowJobs) j();
  {
@@ -877,11 +878,8 @@ export function buildStreets(P, deps) {
   const m = new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(Math.cos(dir), 0, Math.sin(dir)), lean).multiply(new THREE.Matrix4().makeScale(1, hk, 1));
   /* colour class (mixed lamp temperatures, as in a real street): LED poles stay cool; lanterns mostly warm 2700 K, some deep sodium ~2000 K, a few retrofitted LED ~4500 K (more of those in modern streets).
      lk picks the bulb material (propmats bulb / bulbNa / bulbLed) and the editor point light colour (main.js LAMPC); bright = +-18% per lamp, read by the bulb emission (propMesh) and the point light */
-  const h = hsh(o.x, o.z, 4);
   /* shares per era in lib/lampKits.json (any era but 'old' takes the modern kit) */
-  const kit = LAMP_KIT.era[(P.era ?? 'old') === 'old' ? 'old' : 'modern'];
-  const led = kit.led;
-  const lk = !BULB.has(o.type) ? 'cool' : h < led ? 'led' : h < led + kit.sodium ? 'sodium' : 'warm';
+  const lk = lampState(o); /* per-lamp state (streetKit.json streetLight.states), see gen/poolLight.js */
   return { m, lk, bright: LAMP_KIT.bright.min + LAMP_KIT.bright.range * hsh(o.x, o.z, 5), cap: 0.4 + 1.1 * hsh(o.x, o.z, 6) };
  };
  const BULB = new Set(LAMP_KIT.bulbTypes);
@@ -892,7 +890,8 @@ export function buildStreets(P, deps) {
   if ((k === 'bulb' || k === 'led') && g.attributes.color) {
    const Cc = g.attributes.color;
    for (let i = 0; i < Cc.count; i++) Cc.setXYZ(i, Cc.getX(i) * v.bright, Cc.getY(i) * v.bright, Cc.getZ(i) * v.bright);
-   if (k === 'bulb') return BULBK[v.lk];
+   if (v.lk !== 'mercury') return BULBK[v.lk];
+   return k;
   }
   if (k === 'rsnow') {
    /* snow cap: thin or thick about the lump centre; only the lump above 1.5 m (the lantern cap), the mounds round the foot keep their size */
@@ -968,6 +967,7 @@ export function buildStreets(P, deps) {
  stats.props = pts.length;
  stats.pools = pools.length;
  stats.poolLamps = pts.filter(o => KIT.road.pool[o.type]).length;
+ stats.deadLamps = pts.filter(o => KIT.road.pool[o.type] && lampState(o) === 'dead').length;
  stats.lamps = lamps.length;
  const crowdG = {};
  for (const t in crowd) {
