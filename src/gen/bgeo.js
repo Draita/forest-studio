@@ -5,8 +5,30 @@
  */
 import * as THREE from 'three/webgpu';
 import earcut from 'earcut';
+import LOOK from './buildingLook.json' with { type: 'json' };
 
 const SNOWK = new Set(['rsnow', 'snow']);
+/* albedo floor (buildingLook.json albedoFloor): dark paints never fall below a real paint's reflectance, so shaded walls take the snow bounce instead of reading pitch black */
+const AF = LOOK.albedoFloor;
+const AFSKIP = new RegExp(AF.skip);
+/* the same floor for the vertex colours of any prop geometry (propmats.js propMesh), in place on the (cloned) colour attribute */
+export const liftColors = (k, geo) => {
+ if (AFSKIP.test(k) || !geo.attributes.color) return geo;
+ const c = geo.attributes.color;
+ for (let i = 0; i < c.count; i++) {
+  const q = albedoLift(k, [c.getX(i), c.getY(i), c.getZ(i)]);
+  c.setXYZ(i, q[0], q[1], q[2]);
+ }
+ return geo;
+};
+export const albedoLift = (k, q) => {
+ if (AFSKIP.test(k)) return q;
+ const L = 0.2126 * q[0] + 0.7152 * q[1] + 0.0722 * q[2];
+ if (L >= AF.min) return q;
+ if (L < 1e-4) return [AF.min, AF.min, AF.min];
+ const s = Math.min(AF.lift, AF.min / L);
+ return q.map(x => x * s + (AF.min - L * s));
+};
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const nrm = v => {
@@ -25,7 +47,8 @@ export class BGeo {
   this.vOff = {};
  }
  buf(k) {
-  return (this.G[k] ??= { P: [], N: [], C: [], U: [], GY: [], I: [] });
+  /* window panes (wglass*) also carry F = per-vertex frost (amount, pane-local x, y m; 0 = none) for the crystalline frost shader (propmats.js frostMask) */
+  return (this.G[k] ??= { P: [], N: [], C: [], U: [], GY: [], I: [], F: k.startsWith('wglass') ? [] : null });
  }
  /* planar polygon (3D points, outward normal n, sRGB colour col or per-vertex fn); triangulated with earcut, winding fixed to n */
  poly(k, pts, n, col, op = {}) {
@@ -48,8 +71,9 @@ export class BGeo {
    b.P.push(p[0], p[1], p[2]);
    b.N.push(nn[0], nn[1], nn[2]);
    const c = typeof col === 'function' ? col(p, i) : col;
-   const q = SNOWK.has(k) ? c : c.map(x => x ** 2.2);
+   const q = SNOWK.has(k) ? c : albedoLift(k, c.map(x => x ** 2.2));
    b.C.push(Math.min(0.9, Math.max(0, q[0])), Math.min(0.9, Math.max(0, q[1])), Math.min(0.9, Math.max(0, q[2])));
+   if (b.F) b.F.push(...(op.fr ? op.fr[i] : [0, 0, 0]));
    /* op.uv = explicit per-vertex uv (the 'wroom' window-local uv, roomNode.js) */
    if (op.uv) b.U.push(op.uv[i][0], op.uv[i][1]);
    else b.U.push(dot(p, T) * s + (op.u0 || 0), dot(p, V) * s + (op.v0 || 0) + (this.vOff[k] || 0));
@@ -127,6 +151,7 @@ export class BGeo {
    g.setAttribute('normal', new THREE.Float32BufferAttribute(b.N, 3));
    g.setAttribute('color', new THREE.Float32BufferAttribute(b.C, 3));
    g.setAttribute('uv', new THREE.Float32BufferAttribute(b.U, 2));
+   if (b.F && b.F.length === b.P.length) g.setAttribute('frost', new THREE.Float32BufferAttribute(b.F, 3));
    if (b.GY.length === b.U.length / 2) g.setAttribute('gy', new THREE.Float32BufferAttribute(b.GY, 1));
    g.setIndex(b.I);
    g.computeBoundingSphere();
