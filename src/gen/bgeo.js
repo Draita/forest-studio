@@ -95,6 +95,26 @@ export class BGeo {
   }
   if (r1 > 1e-4) this.poly(k, B, [0, Math.sign(h || 1), 0], col);
  }
+ /* icicle: n-sided spike hanging from p down L, radius r0 at the top tapering as (1-t)^0.75 with a little wobble (ph = phase) and a slight sideways bend (bend x, z in m at the tip); ring colours run from
+    the milky base colour cb to the clear tip colour ct */
+ icicle(k, p, r0, L, n, cb, ct, ph = 0, bend = [0, 0]) {
+  const ts = [0, 0.25, 0.55, 0.8, 1];
+  const rings = ts.map(t => {
+   const r = t >= 1 ? 0.002 : r0 * (1 - t) ** 0.75 * (1 + 0.14 * Math.sin(ph * 6.28 + t * 9));
+   const c = [0, 1, 2].map(i => cb[i] + (ct[i] - cb[i]) * Math.min(1, t * 1.6));
+   return { r, c, y: -L * t, o: [bend[0] * t * t, bend[1] * t * t] };
+  });
+  for (let j = 0; j + 1 < rings.length; j++) {
+   const A = rings[j];
+   const Bq = rings[j + 1];
+   const ring = (q, i) => [p[0] + q.o[0] + Math.cos((i / n) * 6.2832 + ph) * q.r, p[1] + q.y, p[2] + q.o[1] + Math.sin((i / n) * 6.2832 + ph) * q.r];
+   for (let i = 0; i < n; i++) {
+    const m = ((i + 0.5) / n) * 6.2832 + ph;
+    const c = [0, 1, 2].map(q => (A.c[q] + Bq.c[q]) / 2);
+    this.poly(k, [ring(A, i), ring(A, i + 1), ring(Bq, i + 1), ring(Bq, i)], [Math.cos(m), (A.r - Bq.r) / (L / 4), Math.sin(m)], c);
+   }
+  }
+ }
  geos() {
   const out = {};
   for (const k in this.G) {

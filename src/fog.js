@@ -188,6 +188,8 @@ const fogBoxes = [0].map(() => {
  return b;
 });
 // flakes: camera-facing quads with a soft gaussian alpha (no hard edges), so near ones read as soft specks/streaks, not opaque chips
+import WX from './gen/weather.json' with { type: 'json' };
+const FK = WX.flake; /* near-flake size / stretch / tone: gen/weather.json flake */
 export const flakeMat = new THREE.MeshStandardMaterial({
  color: '#ffffff',
  emissive: '#c8d0dc',
@@ -235,7 +237,8 @@ export function buildSnow() {
   v = new THREE.Vector3(),
   sc = new THREE.Vector3(),
   qr = new THREE.Quaternion(),
-  wh = new THREE.Color(1, 1, 1);
+  wh = new THREE.Color(1, 1, 1),
+  wn = new THREE.Color(FK.nearTone, FK.nearTone, FK.nearTone);
  snowMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), flakeMat, F.count);
  const dd = new Float32Array(F.count),
   cq = pcam.getWorldQuaternion(new THREE.Quaternion());
@@ -249,11 +252,11 @@ export function buildSnow() {
      : Math.cbrt(27 + r() * (F.area ** 3 - 27));
   v.set((r() * 2 - 1) * d * th, (r() * 2 - 1) * d * tv, -d).applyMatrix4(pcam.matrixWorld);
   dd[i] = d;
-  const z = F.size * 0.9 *(0.25 + r() ** 2.5 * 1.35) * (nr ? 2.5 : d > F.area * 0.5 ? 0.7 : 1);
+  const z = F.size * 0.9 *(0.25 + r() ** 2.5 * 1.35) * (nr ? FK.nearSize : d > F.area * 0.5 ? 0.7 : 1);
   const ang = F.streak > 0 ? (F.wind + (r() - 0.5) * 8) * D2R : r() * 6.2832;
   q.copy(cq).multiply(qr.set(0, 0, Math.sin(ang / 2), Math.cos(ang / 2))); // real flakes 2-5 mm, a few clumps, more tiny far ones; full random roll unless streaked by wind
-  snowMesh.setMatrixAt(i, m.compose(v, q, sc.set(z, z + (F.streak > 0 ? 0.05 * F.streak * (0.8 + r() * 0.4) : 0), z)));
-  snowMesh.setColorAt(i, wh); // streak: fall ~1 m/s × shutter (slider = shutter × 10 s); white, sky glow (emissive) so no grey specks in shade
+  snowMesh.setMatrixAt(i, m.compose(v, q, sc.set(z, z * (nr ? FK.nearStretch : 1) + (F.streak > 0 ? 0.05 * F.streak * (0.8 + r() * 0.4) : 0), z)));
+  snowMesh.setColorAt(i, nr ? wn : wh); // streak: fall ~1 m/s × shutter (slider = shutter × 10 s); white, sky glow (emissive) so no grey specks in shade
  }
  snowMesh.computeBoundingSphere();
  snowMesh.userData.b = { m: snowMesh.instanceMatrix.array.slice(), d: dd, h: tv, q0: pcam.quaternion.clone(), p0: pcam.position.clone() };
