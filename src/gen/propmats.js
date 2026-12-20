@@ -20,6 +20,7 @@ const WS = PAVE_WS.snowLook.wetStreak;
 import KIT from '../lib/streetKit.json' with { type: 'json' };
 import CARKIT from './carKit.json' with { type: 'json' };
 import SL from '../lib/stringLights.json' with { type: 'json' };
+import LOOK from './buildingLook.json' with { type: 'json' };
 
 // scanned Poly Haven (CC0) material set n (diff / nor_gl / arm, 1k): arm R = ao, G = roughness; vertex colour only tints it. rock_08 on the rocks' per-face projected uv (2.2 tiles per rock unit);
 // rough_wood (0.5 m tile, grain along v) on the hut's logs and the feeder post, wood_planks_grey (1.5 m, 5 planks, grain along v) on boards and roofs
@@ -319,6 +320,8 @@ export const PM = {
  htimber: () => phSet('rough_wood', 1.4, 1),
  concrete: () => ({ roughness: 0.95 }),
  bitumen: () => ({ roughness: 0.85, metalness: 0 }),
+ /* icicles (buildingLook.json ice): translucent glossy ice, see propMesh */
+ bice: () => ({ roughness: 0.08, metalness: 0 }),
  /* window pane: plain glossy standard material (the path tracer wants plain maps); `on` lights it warm from inside */
  wglass1: (G, on) => ({ roughness: 0.2, metalness: 0.05, ...(on && { emissive: '#ff9a4a', emissiveIntensity: 0.6 }) }),
  wglass2: (G, on) => ({ roughness: 0.06, metalness: 0.15, ...(on && { emissive: '#ffb36a', emissiveIntensity: 1.6 }) }),
@@ -404,6 +407,19 @@ export const propMesh = (G, k, on) => {
       thickness: 0.004,
       color: '#e8eef0',
       ...(on && { emissive: '#ffcf9a', emissiveIntensity: 0.6 })
+     })
+   : k === 'bice'
+   ? new THREE.MeshPhysicalMaterial({
+      vertexColors: true,
+      roughness: LOOK.ice.rough,
+      metalness: 0,
+      ior: LOOK.ice.ior,
+      specularIntensity: LOOK.ice.spec,
+      clearcoat: LOOK.ice.clear,
+      clearcoatRoughness: 0.05,
+      transparent: true,
+      opacity: LOOK.ice.opacity,
+      depthWrite: false
      })
    : k === 'lgrime'
    ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, transparent: true, opacity: KIT.streetLight.grime.opacity, depthWrite: false, side: THREE.DoubleSide })

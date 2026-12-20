@@ -234,7 +234,14 @@ export function buildingMesh(spec, snow = 0) {
   const dr = spec.plinth + 0.25 + 0.9 * vn(sd + 41 + i, u * 1.3, 0.5);
   v *= 1 - 0.2 * (1 - sstep(dr - 0.35, dr, y)) * sstep(spec.plinth - 0.05, spec.plinth + 0.1, y);
   /* splash band on the lowest 30-50 cm of the wall above the ground (snow melt and spray), ragged top, only with snow lying; not on modern walls */
-  if (sn > WB.minSn && !pal.mod) v *= 1 - WB.damp.k * sn * (1 - sstep(dampH(i, u) - WB.damp.feather, dampH(i, u) + WB.damp.feather, y - groundOf(i)));
+  let spl = 0;
+  if (sn > WB.minSn && !pal.mod) {
+   const dh = dampH(i, u);
+   const dm = 1 - sstep(dh - WB.damp.feather, dh + WB.damp.feather, y - groundOf(i));
+   v *= 1 - WB.damp.k * sn * dm;
+   /* dirty splash: the lowest band is browner and blotchy (road spray), densest at the ground */
+   spl = WB.damp.dirt * sn * (1 - sstep(0, WB.damp.dirtH, y - groundOf(i))) * (0.55 + 0.9 * vn(sd + 81 + i, u * 3.1, y * 5));
+  }
   v *= 1 + 0.12 * (vn(sd + 43 + i, u * 1.7, y * 1.7) - 0.5) + 0.08 * (hh(sd + 44, Math.round(u * 1.5), Math.round(y * 1.5) + i * 97) - 0.5);
   v *= 1 - 0.1 * sstep(topY - 1.2, topY, y);
   v *= streakOf(sd, i, u, y, topY);
@@ -243,7 +250,9 @@ export function buildingMesh(spec, snow = 0) {
    if (dx < 1 && y < m.y && y > m.y - 1.6) v *= 1 - 0.14 * (1 - dx) * (1 - (m.y - y) / 1.6);
   }
   const t = 0.97 + 0.06 * hh(sd, i, 10);
-  return [pal.wall[0] * v * t, pal.wall[1] * v, pal.wall[2] * v * (2 - t)];
+  const dc = WB.damp.dirtCol;
+  const sk = Math.min(1, spl);
+  return [pal.wall[0] * v * t * (1 - sk + dc[0] * sk), pal.wall[1] * v * (1 - sk + dc[1] * sk), pal.wall[2] * v * (2 - t) * (1 - sk + dc[2] * sk)];
  };
  /* window size per house and per floor: width factor per house, height factor per floor, ground floor a little wider; the wall gets a hole of that size (recessed window) */
  const wallColP = (e, i) => p => wallCol(p, e, i);
@@ -725,7 +734,7 @@ export function buildingMesh(spec, snow = 0) {
         if (rng() < 0.35) continue;
         const u = t / len;
         const L = (0.12 + rng() * 0.5) * sn;
-        if (dl > 0.05) B.cone('rsnow', [a[0] + d[0] * u + out[0] * 0.1, a[1] - 0.04, a[2] + d[2] * u + out[2] * 0.1], 0.025, 0.003, -L, 5, [0.8, 0.88, 0.95]);
+        if (dl > 0.05) B.cone('bice', [a[0] + d[0] * u + out[0] * 0.1, a[1] - 0.04, a[2] + d[2] * u + out[2] * 0.1], 0.025, 0.003, -L, 5, LOOK.ice.col);
        }
       }
      } else {
@@ -809,7 +818,7 @@ export function buildingMesh(spec, snow = 0) {
     const edgeD = gaps.length ? Math.min(...gaps.map(([a, b]) => (u <= a ? a - u : u >= b ? u - b : 0))) : 1e9;
     const dGap = gaps.some(([a, b]) => Math.abs(u - a) < 1e-4 || Math.abs(u - b) < 1e-4);
     const melt = 1 - sstep(0, WB.doorGap, edgeD);
-    const nz = WB.noise * vn(sd + 53 + i, u * 0.45, 0.7) + (1 - WB.noise) * r;
+    const nz = Math.max(0, Math.min(1, WB.noise * (WB.mix[0] * vn(sd + 53 + i, u * 0.45, 0.7) + WB.mix[1] * vn(sd + 91 + i, u * WB.fine, 2.1) + (1 - WB.mix[0] - WB.mix[1]) * r) + (1 - WB.noise) * r));
     const hh0 = inGap || dGap ? 0 : (WB.h[0] + (WB.h[1] - WB.h[0]) * nz) * sn * (0.35 + 0.65 * wv) * (1 - melt * (1 - WB.doorMelt));
     return { u, h: hh0, wd: (WB.w[0] + (WB.w[1] - WB.w[0]) * vn(sd + 59 + i, u * 0.6, 1.3)) * (0.5 + 0.5 * wv), melt, gap: inGap };
    });
@@ -835,7 +844,9 @@ export function buildingMesh(spec, snow = 0) {
      const uu = p0.u + (p1.u - p0.u) * tt;
      const m = (p0.melt + (p1.melt - p0.melt) * tt) * WB.meltGrey + WB.toeGrey * s * s;
      const f = 1 + WB.tint * (vn(sd + 71 + i, uu * 0.35, s * 0.8) * 2 - 1);
-     const col = mix(SNOW, dc, Math.min(1, m)).map(x => x * f);
+     /* grime at the wall side of the wedge: brown splash, patchy along the wall, fading out by `dirt.reach` of the wedge width */
+     const gr = WB.dirt.k * (1 - sstep(0, WB.dirt.reach, s)) * (0.4 + 0.9 * vn(sd + 83 + i, uu * 2.3, 4.1));
+     const col = mix(mix(SNOW, WB.dirt.col, Math.min(1, gr)), dc, Math.min(1, m)).map(x => x * f);
      return { p: P(uu, o, y + hh + (s >= 1 ? 0.01 : 0)), n: n.map(x => x / nl), c: col, uv: [uu, o] };
     };
     const buf = B.buf('rsnow');

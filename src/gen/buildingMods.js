@@ -11,8 +11,10 @@ import MM from '../graph/nodes/building/styles/modernModules.json' with { type: 
 import ML from '../graph/nodes/building/styles/modernLook.json' with { type: 'json' };
 
 /* colours and the window / door kit: buildingLook.json; modern module sizes shared with styles/modernModules.json */
+const FD = LOOK.facadeDetail; /* per-window variation: buildingLook.json facadeDetail */
+const lerp = (r, t) => r[0] + (r[1] - r[0]) * t;
 const SC = LOOK.snowCaps; /* snow cap tuning: buildingLook.json snowCaps */
-const { glass: GLASS, dark: DARK, white: WHITE, alu: ALU, blinds: BLINDS, boxes: BOXES, brightDoors: BRIGHT_DOORS, grid: GRID, replaced: RP, modern: MC } = LOOK;
+const { glass: GLASS, dark: DARK, white: WHITE, alu: ALU, blinds: BLINDS, brightDoors: BRIGHT_DOORS, grid: GRID, replaced: RP, modern: MC } = LOOK;
 
 /* integer hash -> [0,1): a stream separate from mul(seed), so adding variation never shifts the seeded rng draws */
 export const hh = (a, b = 0, c = 0) => {
@@ -42,11 +44,11 @@ export const vn = (s, x, y) => {
 /* snow on a flat top of a facade module (sill, box, ledge, canopy, rail ...): a two-step pillow, a lip slab that overhangs the front and sides, then a domed slab on it, resting exactly on
    the host's top surface `top` (bottom faces skipped, no gap, no float) and tucked against the wall (z0 = wall side). Thickness from the scene snow like the roof slabs, varied per place
    (own hash). Runs longer than the kind's seg are cut into pieces of slightly different depth. Merged into the 'rsnow' buffer, so no extra draw call. Records B.caps for the checks. */
-export function snowCap(B, f, pal, kind, cx, top, z0, z1, w, meta) {
+export function snowCap(B, f, pal, kind, cx, top, z0, z1, w, meta, kk = 1) {
  const S = SC[kind];
  if (!S || !(pal.sn >= SC.minSn) || w < 0.05 || z1 <= z0) return;
  const p = toW(f, cx, top, (z0 + z1) / 2);
- const th = S.k * (SC.base + SC.gain * pal.sn) * (0.8 + 0.4 * hh(pal.seed + 211, Math.round(p[0] * 10), Math.round(p[1] * 10) + Math.round(p[2] * 10) * 977));
+ const th = kk * S.k * (SC.base + SC.gain * pal.sn) * (0.8 + 0.4 * hh(pal.seed + 211, Math.round(p[0] * 10), Math.round(p[1] * 10) + Math.round(p[2] * 10) * 977));
  const n = S.seg && w > S.seg ? Math.ceil(w / S.seg) : 1;
  const sw = w / n;
  const t1 = th * S.lipShare;
@@ -237,7 +239,13 @@ export function window_(B, m, f, pal, lit, rc = 0) {
   B.box(pal.fk, fo, 0, y - 0.03, sillZ, w + 0.2, 0.07, sillD, trim);
   B.box(pal.fk, fo, 0, y - 0.1, 0.05, w + 0.08, 0.07, 0.1, trim.map(x => x * 0.93));
   /* snow on the proud part of the sill (top = y + 0.005), banked against the wall plane, clear of the recessed glass */
-  snowCap(B, fo, pal, 'sill', 0, y + 0.005, 0, 0.15, w + 0.2, m);
+  /* per window (own hash): some sills are bare, the cap is thin or thick, and some cover only part of the sill */
+  const SV = FD.sill;
+  if (wh(pal.seed, m, 31) >= SV.bare) {
+   const cw = wh(pal.seed, m, 32) < SV.partial ? (w + 0.2) * lerp(SV.partialW, wh(pal.seed, m, 33)) : w + 0.2;
+   const cc = (wh(pal.seed, m, 34) - 0.5) * (w + 0.2 - cw);
+   snowCap(B, fo, pal, 'sill', cc, y + 0.005, 0, 0.15, cw, m, lerp([SV.thin, SV.thick], wh(pal.seed, m, 35)));
+  }
  };
  /* pane, a hair proud of the frame plane; arched windows get a round or pointed head */
  if (m.var === 'arched' && h > w * 1.3 && pal.gothic) {
@@ -307,10 +315,36 @@ export function window_(B, m, f, pal, lit, rc = 0) {
   sill();
   /* window box on some sills (rate per house), with a snow cap */
   if (m.wall >= 0 && m.y > 1 && wh(pal.seed, m, 5) < pal.wbox) {
-   const bc = BOXES[Math.floor(wh(pal.seed, m, 6) * BOXES.length)];
-   B.box(pal.fk, fo, 0, y - 0.15, 0.24, w * 0.9, 0.2, 0.18, bc, 'b');
-   /* snow heaped on the soil (box top = y - 0.05) */
-   snowCap(B, fo, pal, 'box', 0, y - 0.05, 0.15, 0.33, w * 0.9, m);
+   const FB = FD.box;
+   const bc = FB.colors[Math.floor(wh(pal.seed, m, 6) * FB.colors.length)];
+   const bw = w * lerp(FB.w, wh(pal.seed, m, 36));
+   const bh = lerp(FB.h, wh(pal.seed, m, 37));
+   const bd = lerp(FB.d, wh(pal.seed, m, 38));
+   const bx = (wh(pal.seed, m, 39) - 0.5) * (w * 0.95 - bw);
+   const top = y - 0.05;
+   B.box(pal.fk, fo, bx, top - bh / 2, 0.15 + bd / 2, bw, bh, bd, bc, 'b');
+   /* rim board, a darker front strip */
+   B.box(pal.fk, fo, bx, top - 0.011, 0.15 + bd / 2, bw + 0.03, 0.03, bd + 0.03, bc.map(x => x * 0.85), 'bd');
+   /* plant kind (own hash): snow only, evergreen sprigs, blooms, dry stalks */
+   let kr = wh(pal.seed, m, 40);
+   let kind = 0;
+   while (kind < 3 && (kr -= FB.kinds[kind]) >= 0) kind++;
+   const np = Math.max(3, Math.round(bw / 0.11));
+   for (let i = 0; i < np && kind > 0; i++) {
+    const hk = k => wh(pal.seed + 131 * i, m, 41 + k);
+    const px = bx - bw / 2 + 0.05 + (bw - 0.1) * ((i + 0.2 + 0.6 * hk(0)) / np);
+    const pz = 0.15 + bd * (0.3 + 0.4 * hk(1));
+    const base = toW(fo, px, top, pz);
+    const leaf = FB.leaf[Math.floor(hk(2) * FB.leaf.length)];
+    if (kind === 3) {
+     B.box('plain', fo, px, top + 0.1 + 0.08 * hk(3), pz, 0.012, 0.2 + 0.16 * hk(3), 0.012, FB.dry);
+    } else {
+     B.cone('plain', base, 0.05 + 0.03 * hk(3), 0.012, 0.1 + 0.12 * hk(4), 4, leaf);
+     if (kind === 2 && hk(5) < 0.8) B.box('plain', fo, px, top + 0.15 + 0.1 * hk(4), pz, 0.05, 0.05, 0.05, FB.bloom[Math.floor(hk(6) * FB.bloom.length)]);
+    }
+   }
+   /* snow heaped on the soil (box top = y - 0.05), thinner where plants stand in it */
+   snowCap(B, fo, pal, 'box', bx, top, 0.15, 0.15 + bd, bw, m, FB.snowK[kind]);
   }
   if (h > 0.6) {
    B.box(pal.fk, fo, 0, y + h + 0.06, 0.06, w + 0.26, 0.1, 0.12, trim);
@@ -350,6 +384,45 @@ export function door_(B, m, f, pal) {
   const yb = y + h - aw / 2 - 0.1;
   B.poly(pal.lit ? 'wglass1' : 'wglass', archPts(aw, yb, false).map(p => toW(f, p[0], p[1], 0.053)), f.n, GLASS);
   fq(-aw / 2, yb - 0.04, aw / 2, yb, pal.fk, col);
+ }
+ /* relief and hardware on the plain doors (own hash): raised panels or plank joints, paint scuffs, kick plate, handle, letterbox, hinges */
+ const DD = FD.door;
+ const hd = k => wh(pal.seed, m, 70 + k);
+ const plainLeaf = m.var !== 'barn' && !(m.var === 'plank' && ds < 0.75);
+ if (plainLeaf) {
+  if (hd(0) < DD.panelOdds) {
+   const rows = h > 2 ? 3 : 2;
+   const pc = col.map(x => x * 1.1);
+   const ph = (h - 0.3 - 0.1 * rows) / rows;
+   for (const sx of [-1, 1]) {
+    for (let r = 0; r < rows; r++) {
+     const yc = y + 0.15 + 0.1 * r + ph * (r + 0.5) + 0.05;
+     B.box(pal.fk, f, sx * (w / 4 + 0.02), yc, 0.056, w / 2 - 0.16, ph, DD.relief, pc, 'bd');
+    }
+   }
+  } else {
+   const nb = Math.max(3, Math.round(w / 0.16));
+   for (let i = 1; i < nb; i++) B.quad(pal.fk, toW(f, -w / 2 + (w * i) / nb - 0.005, y + 0.02, 0.0525), toW(f, -w / 2 + (w * i) / nb + 0.005, y + 0.02, 0.0525), toW(f, -w / 2 + (w * i) / nb + 0.005, y + h - 0.02, 0.0525), toW(f, -w / 2 + (w * i) / nb - 0.005, y + h - 0.02, 0.0525), f.n, col.map(x => x * 0.55));
+   B.box(pal.fk, f, 0, y + 0.25, 0.057, w - 0.1, 0.1, 0.012, col.map(x => x * 1.05), 'bd');
+   B.box(pal.fk, f, 0, y + h - 0.25, 0.057, w - 0.1, 0.1, 0.012, col.map(x => x * 1.05), 'bd');
+  }
+  /* scuffed foot and a flaked patch */
+  B.quad(pal.fk, toW(f, -w / 2, y, 0.0645), toW(f, w / 2, y, 0.0645), toW(f, w / 2, y + 0.3 + 0.2 * hd(1), 0.0645), toW(f, -w / 2, y + 0.3 + 0.2 * hd(1), 0.0645), f.n, col.map(x => x * (1 - DD.scuff * 0.45)));
+  if (hd(2) < 0.5) {
+   const fx = (hd(3) - 0.5) * (w - 0.3);
+   B.quad(pal.fk, toW(f, fx, y + h * 0.4, 0.0655), toW(f, fx + 0.12, y + h * 0.4, 0.0655), toW(f, fx + 0.12, y + h * 0.4 + 0.16, 0.0655), toW(f, fx, y + h * 0.4 + 0.16, 0.0655), f.n, FD.shutter.flakeCol);
+  }
+  const hx = (hd(4) < 0.5 ? 1 : -1) * (w / 2 - 0.13);
+  const metal = hd(5) < 0.5 ? DD.brass : DD.iron;
+  const gold = metal === DD.brass;
+  /* handle plate and bar (or knob), letterbox slot, kick plate, hinges on the other side */
+  B.box('plain', f, hx, y + h * 0.46, 0.066, 0.05, 0.16, 0.014, metal);
+  if (hd(6) < 0.5) B.box('plain', f, hx, y + h * 0.46, 0.08, 0.025, 0.025, 0.04, metal);
+  else B.box('plain', f, hx - Math.sign(hx) * 0.02, y + h * 0.44, 0.08, 0.02, 0.14, 0.03, metal);
+  B.box('plain', f, 0, y + h * 0.7, 0.062, 0.3, 0.06, 0.014, gold ? DD.brass : DD.iron);
+  B.box('plain', f, 0, y + h * 0.7, 0.07, 0.24, 0.02, 0.004, [0.02, 0.02, 0.02]);
+  if (hd(7) < DD.kickOdds) B.box('plain', f, 0, y + DD.kick / 2 + 0.03, 0.062, w - 0.12, DD.kick, 0.012, gold ? DD.brass.map(x => x * 0.8) : DD.iron);
+  for (const hy of [0.22, 0.5, 0.78]) B.box('plain', f, -Math.sign(hx) * (w / 2 - 0.02), y + h * hy, 0.062, 0.06, 0.09, 0.014, DD.iron);
  }
  if (m.var === 'arched') B.quad(pal.fk, toW(f, -w / 2, y + h, 0.03), toW(f, w / 2, y + h, 0.03), toW(f, 0, y + h + w * 0.35, 0.03), toW(f, 0, y + h + w * 0.35, 0.03), f.n, col);
  B.box(pal.fk, f, -w / 2 - 0.07, y + h / 2, 0.05, 0.14, h + 0.1, 0.1, pal.frame);
@@ -392,18 +465,64 @@ export function shutter_(B, m, f, pal) {
   const nx = [-s * Math.sin(a) * f.r[0] + Math.cos(a) * f.n[0], -s * Math.sin(a) * f.r[2] + Math.cos(a) * f.n[2]];
   const L = frameOf(toW(f, s * (m.w / 2 + 0.05), 0, 0.01), rx[0], rx[1], nx[0], nx[1]);
   const cx = sw / 2;
-  B.box(pal.fk, L, cx, m.y + m.h / 2, 0.02, sw, m.h, 0.04, col);
-  const fq = (x0, y0, x1, y1) => B.quad(pal.fk, toW(L, x0, y0, 0.042), toW(L, x1, y0, 0.042), toW(L, x1, y1, 0.042), toW(L, x0, y1, 0.042), L.n, dc);
+  const SF = FD.shutter;
+  const hs = k => wh(pal.seed + 977 * (s + 2), m, 50 + k);
+  /* per leaf paint: tone varies, the foot is grimed, flaked patches show bare grey wood */
+  const tone = 1 + SF.toneVar * (hs(0) - 0.5) * 2;
+  const cl = col.map(x => x * tone);
+  const gap = cl.map(x => x * SF.gap);
+  const wz = [0.08, 0.0605, 0.0635][pal.shStyle] || 0.0635;
+  const fq = (x0, y0, x1, y1, c, z = 0.043) => B.quad(pal.fk, toW(L, x0, y0, z), toW(L, x1, y0, z), toW(L, x1, y1, z), toW(L, x0, y1, z), L.n, c);
   if (pal.shStyle === 0) {
-   const ns = Math.max(3, Math.round(m.h / 0.22));
-   for (let i = 0; i < ns; i++) fq(0.04, m.y + 0.08 + ((m.h - 0.16) * (i + 0.3)) / ns, sw - 0.04, m.y + 0.08 + ((m.h - 0.16) * (i + 0.55)) / ns);
+   /* louvres: dark leaf, slanted slats (top edge in, bottom edge out) of the leaf colour, stiles and rails */
+   B.box(pal.fk, L, cx, m.y + m.h / 2, 0.02, sw, m.h, 0.04, gap);
+   const ns = Math.max(3, Math.floor((m.h - 0.2) / SF.slat));
+   const x0 = 0.05;
+   const x1 = sw - 0.05;
+   const nn = [L.n[0] * 0.8, 0.5, L.n[2] * 0.8];
+   for (let i = 0; i < ns; i++) {
+    const yt = m.y + m.h - 0.1 - ((m.h - 0.2) * i) / ns;
+    const yb = yt - SF.slat * 1.05;
+    const sc = cl.map(x => x * (0.94 + 0.12 * wh(pal.seed + 31 * i + 977 * (s + 2), m, 60)));
+    B.poly(pal.fk, [toW(L, x0, yb, 0.04 + SF.slatD), toW(L, x1, yb, 0.04 + SF.slatD), toW(L, x1, yt, 0.04), toW(L, x0, yt, 0.04)], nn, sc);
+   }
+   B.box(pal.fk, L, 0.03, m.y + m.h / 2, 0.035, 0.06, m.h, 0.05, cl);
+   B.box(pal.fk, L, sw - 0.03, m.y + m.h / 2, 0.035, 0.06, m.h, 0.05, cl);
+   B.box(pal.fk, L, cx, m.y + m.h - 0.05, 0.035, sw, 0.1, 0.05, cl);
+   B.box(pal.fk, L, cx, m.y + 0.05, 0.035, sw, 0.1, 0.05, cl);
   } else if (pal.shStyle === 1) {
-   fq(0.05, m.y + 0.08, sw - 0.05, m.y + m.h * 0.46);
-   fq(0.05, m.y + m.h * 0.54, sw - 0.05, m.y + m.h - 0.08);
+   /* panelled: raised frame, two recessed panels with a lighter bevel */
+   B.box(pal.fk, L, cx, m.y + m.h / 2, 0.02, sw, m.h, 0.04, cl);
+   const pc = cl.map(x => x * 0.7);
+   const lc = cl.map(x => x * 1.12);
+   for (const [ya, yb] of [[m.y + 0.1, m.y + m.h * 0.47], [m.y + m.h * 0.53, m.y + m.h - 0.1]]) {
+    fq(0.08, ya, sw - 0.08, yb, pc, 0.041);
+    B.box(pal.fk, L, 0.065, (ya + yb) / 2, 0.048, 0.03, yb - ya + 0.03, 0.02, lc);
+    B.box(pal.fk, L, sw - 0.065, (ya + yb) / 2, 0.048, 0.03, yb - ya + 0.03, 0.02, lc);
+    B.box(pal.fk, L, cx, ya - 0.0, 0.048, sw - 0.13, 0.03, 0.02, lc);
+    B.box(pal.fk, L, cx, yb - 0.0, 0.048, sw - 0.13, 0.03, 0.02, lc);
+   }
   } else {
-   fq(0, m.y + 0.12, sw, m.y + 0.22);
-   fq(0, m.y + m.h - 0.22, sw, m.y + m.h - 0.12);
-   B.poly(pal.fk, [toW(L, 0.02, m.y + 0.22, 0.042), toW(L, 0.1, m.y + 0.22, 0.042), toW(L, sw - 0.02, m.y + m.h - 0.22, 0.042), toW(L, sw - 0.1, m.y + m.h - 0.22, 0.042)], L.n, dc);
+   /* board and batten: planks with dark joints, each its own tone, ledges and a diagonal brace */
+   B.box(pal.fk, L, cx, m.y + m.h / 2, 0.02, sw, m.h, 0.04, cl);
+   const nb = SF.battens;
+   for (let i = 0; i < nb; i++) {
+    const pt = cl.map(x => x * (0.92 + 0.16 * wh(pal.seed + 17 * i + 977 * (s + 2), m, 61)));
+    fq((sw * i) / nb + 0.004, m.y + 0.02, (sw * (i + 1)) / nb - 0.004, m.y + m.h - 0.02, pt, 0.0415);
+   }
+   for (let i = 1; i < nb; i++) fq((sw * i) / nb - 0.006, m.y + 0.02, (sw * i) / nb + 0.006, m.y + m.h - 0.02, gap, 0.042);
+   const lc = cl.map(x => x * 0.9);
+   B.box(pal.fk, L, cx, m.y + 0.17, 0.05, sw, 0.1, 0.022, lc);
+   B.box(pal.fk, L, cx, m.y + m.h - 0.17, 0.05, sw, 0.1, 0.022, lc);
+   B.poly(pal.fk, [toW(L, 0.02, m.y + 0.22, 0.062), toW(L, 0.1, m.y + 0.22, 0.062), toW(L, sw - 0.02, m.y + m.h - 0.22, 0.062), toW(L, sw - 0.1, m.y + m.h - 0.22, 0.062)], L.n, lc);
+  }
+  /* wear: grimed foot and flaked patches, on top of whatever style */
+  fq(0.01, m.y, sw - 0.01, m.y + SF.grimeH * (0.6 + 0.8 * hs(1)), cl.map(x => x * (1 - SF.grime * 0.5)), wz);
+  const nf = hs(2) < SF.flake ? 1 + Math.floor(hs(3) * 3) : 0;
+  for (let i = 0; i < nf; i++) {
+   const fx = 0.05 + (sw - 0.2) * hs(4 + i);
+   const fy = m.y + 0.1 + (m.h - 0.3) * hs(8 + i);
+   fq(fx, fy, fx + 0.04 + 0.1 * hs(12 + i), fy + 0.03 + 0.12 * hs(16 + i), SF.flakeCol.map(x => x * (0.8 + 0.4 * hs(20 + i))), wz + 0.001);
   }
  }
 }
@@ -476,6 +595,11 @@ export function dormer_(B, m0, pal, snow, SN) {
   const win = { w: w * (type === 1 ? 0.7 : 0.55), h: h * 0.62, y: y + h * 0.18, var: 'sash' };
   const wf = frameOf(toW(f, 0, 0, 0.05), f.r[0], f.r[2], f.n[0], f.n[2]);
   window_(B, win, wf, pal, false);
+  /* cheek corner boards, and vertical boarding on clad cheeks */
+  const tc = pal.trim.map(x => x * 0.95);
+  for (const sx of [-1, 1]) B.box(pal.fk, f, sx * (w / 2 - 0.025), y + bh / 2, 0.062, 0.05, bh, 0.02, tc);
+  if (clad) for (let i = 1; i < 6; i++) B.quad(pal.fk, toW(f, -w / 2 + (w * i) / 6 - 0.006, y, 0.0515), toW(f, -w / 2 + (w * i) / 6 + 0.006, y, 0.0515), toW(f, -w / 2 + (w * i) / 6 + 0.006, y + bh, 0.0515), toW(f, -w / 2 + (w * i) / 6 - 0.006, y + bh, 0.0515), f.n, cheek.map(x => x * 0.6));
+  B.box(pal.fk, f, 0, y - 0.03, 0.09, w + 0.06, 0.06, 0.1, tc);
  }
  const r0 = w / 2 + 0.2 * sm;
  const P = (x, yy, z) => toW(f, x, yy, z);
@@ -507,6 +631,9 @@ export function dormer_(B, m0, pal, snow, SN) {
    if (snow > 0.05) B.poly('rsnow', [P(s * r0, y + h - 0.05 + sy, 0.25), P(s * r0, y + h - 0.05 + sy, -d - 0.1), P(0, ru + sy, -d - 0.1), P(0, ru + sy, 0.25)], nn, SN);
   }
   B.poly(clad ? pal.rk : pal.wk, [P(-w / 2, y + h, 0.05), P(w / 2, y + h, 0.05), P(0, ru - 0.05, 0.05)], f.n, cheek);
+  /* bargeboards along the gable edges */
+  const bg = FD.dormer.barge;
+  for (const s of [-1, 1]) B.poly(pal.fk, [P(s * r0, y + h - 0.05, 0.262), P(0, ru, 0.262), P(0, ru - bg, 0.262), P(s * r0, y + h - 0.05 - bg, 0.262)], f.n, pal.trim.map(x => x * 0.95));
  }
 }
 
