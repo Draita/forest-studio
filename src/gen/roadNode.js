@@ -59,3 +59,13 @@ export function wetRoad(W) {
  /* wetness 0..1 of the glossy share for the lamp streak (gen/snowSurface.js wetStreak, paving.json snowLook.wetStreak.roughWet / roughSpan) */
  return { colorNode: vec4(col, materialColor.a), roughnessNode: rough, wetNode: rough };
 }
+
+/* per-fragment irregular edge of the carriageway snow cover (road.roadSnow.edgeNoise): uv1.y = the cover factor 0..1 per vertex (1 = full, sidewalks and old streets), the fragment is dropped where the factor is below lo + amp x (two world noises, scale per m); alphaTest 0.5 on the returned opacity */
+export function coverEdge(E) {
+ const f = v => float(v);
+ const p = positionWorld;
+ const n = (sc, off) => mx_noise_float(vec3(p.x, p.y.mul(0.37), p.z).mul(f(sc)).add(f(off))).mul(0.5).add(0.5);
+ const nn = n(E.scale, 17.3).mul(f(1 - E.mix2)).add(n(E.scale2, 23.9).mul(f(E.mix2)));
+ const keep = uv(1).y.sub(f(E.lo).add(nn.mul(f(E.amp))));
+ return keep.mul(f(E.sharp)).add(0.5).clamp(0, 1);
+}
