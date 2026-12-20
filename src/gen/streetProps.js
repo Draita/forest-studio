@@ -91,6 +91,45 @@ const tube = (pts, r, seg = 20, rad = 6) =>
  );
 const ball = (r, ws = 10, hs = 8) => new THREE.SphereGeometry(r, ws, hs);
 /* a flattened lump of snow, centre p, half-sizes (w, h, d) */
+/* one soft snow collar round a foot (streetKit.json snowCollar): a single raised ring with a melt dip against the metal, deeper and wider on the windward side, smooth normals, same matte 'rsnow' material as the ground. r0 = radius of the iron, seed = noise phase */
+const snowCollar = (G, r0, seed = 0) => {
+ const K = STREET_KIT.snowCollar;
+ const nA = K.segs;
+ const nR = 7;
+ const P = [];
+ const UV = [];
+ const I = [];
+ const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+ for (let i = 0; i < nA; i++) {
+  const a = (i / nA) * Math.PI * 2;
+  const wd = 0.5 + 0.5 * Math.cos(a - K.windAz);
+  const nz = 0.5 + 0.5 * Math.sin(a * 3 + seed) * Math.cos(a * 5 - seed * 1.7);
+  const reach = r0 + (K.reach + K.windReach * wd) * (1 - K.noise * nz * 0.5);
+  const hh = (K.rise + K.windRise * wd) * (1 - K.noise * (1 - nz) * 0.5);
+  for (let j = 0; j <= nR; j++) {
+   const u = j / nR;
+   const r = r0 + (reach - r0) * u;
+   const env = 1 - ss(K.crest, 1, u);
+   const dip = K.dip + (1 - K.dip) * ss(0, K.crest, u);
+   const y = K.sink + hh * env * env * dip;
+   P.push(Math.cos(a) * r, y, Math.sin(a) * r);
+   UV.push(Math.cos(a) * r, Math.sin(a) * r);
+  }
+ }
+ for (let i = 0; i < nA; i++)
+  for (let j = 0; j < nR; j++) {
+   const a = i * (nR + 1) + j;
+   const b = ((i + 1) % nA) * (nR + 1) + j;
+   I.push(a, a + 1, b, b, a + 1, b + 1);
+  }
+ const g = new THREE.BufferGeometry();
+ g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+ g.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2));
+ g.setIndex(I);
+ g.computeVertexNormals();
+ for (let k = 0; k < g.attributes.normal.count; k++) if (g.attributes.normal.getY(k) < 0) g.attributes.normal.setXYZ(k, -g.attributes.normal.getX(k), -g.attributes.normal.getY(k), -g.attributes.normal.getZ(k));
+ return put(G, 'rsnow', g);
+};
 const snow = (G, p, w, h, d, ry = 0) => put(G, 'rsnow', ball(1, 10, 6), { p, ry, s: [w, h, d] });
 /* snow slab on one pitched roof panel (streetKit.json roofSlab), built in the panel's own frame: x across (W wide), z along the slope (L long, ridge end at -sd * L / 2, eave at +sd * L / 2), y = normal.
    Thick-ish on shallow roofs, thin on steep ones, a lip at the eave, thin / broken at the ridge, rolled edges, noise-broken patches; ph = noise phase. */
@@ -255,15 +294,7 @@ function lanternPost(seed) {
  snow(G, [0, 0.075, 0], 0.255, 0.016, 0.255);
  const y0 = H + 0.22;
  lanternHead(G, 0, y0, 0);
- /* snow drifted round the foot: a ring of lumpy mounds, half sunk in the ground */
- const nm = 5 + Math.floor(r() * 3);
- for (let i = 0; i < nm; i++) {
-  const a = (i / nm) * 6.2832 + r() * 0.6;
-  const rr = 0.2 + r() * 0.12;
-  const h = 0.05 + 0.1 * r();
-  snow(G, [Math.cos(a) * rr, 0.0, Math.sin(a) * rr], 0.16 + 0.12 * r(), h, 0.16 + 0.1 * r(), a);
- }
- snow(G, [0, 0.0, 0], 0.3, 0.08, 0.3);
+ snowCollar(G, 0.27, seed);
  /* chipped paint and rust toward the foot: below 1 m, noise-picked patches turn rust brown, others darken (streetKit.json lantern.paint.rust) */
  const RU = STREET_KIT.lantern.paint.rust;
  for (const g of G.parts.lpaint) {
@@ -417,9 +448,11 @@ function bollard(modern) {
  const G = newG(0.3);
  if (modern) {
   put(G, 'steel', cyl(0.09, 0.09, 0.95, 12), { c: [0.25, 0.26, 0.28] });
+  snowCollar(G, 0.09, 1);
   put(G, 'plain', cyl(0.095, 0.095, 0.1, 12), { p: [0, 0.7, 0], c: [0.85, 0.82, 0.2] });
   snow(G, [0, 0.96, 0], 0.09, 0.03, 0.09);
  } else {
+  snowCollar(G, 0.2, 2);
   put(G, 'rock', lathe([[0.2, 0], [0.18, 0.1], [0.16, 0.7], [0.17, 0.74], [0.12, 0.82], [0.0, 0.86]], 14), { c: [0.75, 0.74, 0.72] });
   snow(G, [0, 0.82, 0], 0.13, 0.04, 0.13);
  }
@@ -684,6 +717,7 @@ function benchModern() {
 function bin() {
  const G = newG(0.4);
  put(G, 'plain', cyl(0.27, 0.3, 0.85, 14), { c: [0.1, 0.22, 0.14] });
+ snowCollar(G, 0.3, 3);
  put(G, 'plain', cyl(0.31, 0.31, 0.06, 14), { p: [0, 0.85, 0], c: [0.08, 0.08, 0.09] });
  snow(G, [0, 0.93, 0], 0.27, 0.04, 0.27);
  return fin(G);

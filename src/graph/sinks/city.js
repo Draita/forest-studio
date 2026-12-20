@@ -16,6 +16,7 @@ import { townLamps, doorSpots } from '../../lib/townLamps.js';
 import { lampHeads, registerLampHeads } from '../../gen/lampGlowData.js';
 import { chainEdges } from './townRun.js';
 import PAVE from '../../lib/paving.json' with { type: 'json' };
+import { softNormals } from '../../lib/softNormals.js';
 import KIT from '../../lib/streetKit.json' with { type: 'json' };
 import { streetProp, propSet } from '../../gen/streetProps.js';
 import { townStrings } from '../../lib/streetLights.js';
@@ -238,6 +239,7 @@ const snowGeo = ({ pos, col, w1, idx }) => {
  g.setAttribute('uv1', new THREE.Float32BufferAttribute(w1, 2));
  g.setIndex(idx);
  g.computeVertexNormals();
+ softNormals(g, PAVE.softN.r, PAVE.softN.flat, PAVE.softN.yMix);
  return g;
 };
 const ribbons = (list, ground, lift, light, doors) => {
@@ -261,6 +263,7 @@ function plazaMesh(poly, ground, lift, light, feat) {
    ix[i + 2] = t;
   }
   g.computeVertexNormals();
+  softNormals(g, PAVE.softN.r, PAVE.softN.flat, PAVE.softN.yMix);
  }
  return g;
 }

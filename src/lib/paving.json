@@ -1,4 +1,5 @@
 {
+ "softN": { "_": "old-town street / plaza snow ground (sinks/city.js snowGeo, lib/softNormals.js): vertex normals blurred over r m among near-flat vertices (normal y >= flat) so the planar facets copied from the 3 m terrain grid shade as soft continuous snow; kerbs and banks keep their edges. yMix = share of the height pulled to the local mean (rounds the facet creases).", "r": 2.4, "flat": 0.8, "yMix": 0.85 },
  "tile": { "cobble": 2, "setts": 2, "herringbone": 2, "fan": 2, "asphalt": 3, "pavers": 2, "granite": 1, "slush": 3 },
  "snow": [214, 220, 228],
  "stone": [[118, 114, 108], [136, 130, 122], [102, 104, 106], [148, 138, 124], [96, 92, 88], [128, 122, 112], [112, 106, 98], [156, 148, 136]],
