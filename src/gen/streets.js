@@ -358,7 +358,7 @@ export function buildStreets(P, deps) {
       /* lumpy windrow along the kerb, and a low grey slush ridge between the lanes in patches (lumps in streetKit.json road) */
       const LP = K.lumps;
       const lump = wind * LP.lump * snow * (0.5 + 0.5 * n3(x * LP.lumpScale, z * LP.lumpScale, 81));
-      const ctrS = Math.exp(-((o / LP.width) ** 2)) * sstep(0.5 - LP.odds, 0.5 - LP.odds + 0.25, 0.5 + 0.5 * n3(p.s * 0.09, 83, sp.seed)) * (1 - wind) * traffic;
+      const ctrS = Math.exp(-((o / LP.width) ** 2)) * sstep(0.5 - LP.odds, 0.5 - LP.odds + K.roadSnow.ridgeFeather, 0.5 + 0.5 * n3(p.s * 0.09, 83, sp.seed)) * (1 - wind) * traffic;
       d = film * (1 - bare) + d * 0.7 * wind + lump + ctrS * LP.centre * snow;
       bare *= 1 - ctrS * 0.9;
       col = mixc(K.slush.map(c => c * 0.8), mixc(K.slush, K.salt, K.saltMix), cover);
@@ -389,12 +389,25 @@ export function buildStreets(P, deps) {
       const ridge = Math.max(Math.exp(-((o / SL.ridgeW) ** 2)), Math.exp(-(((a - (hw - SL.ridgeAt)) / SL.ridgeW) ** 2)));
       col = mixc(col, SL.ridge, SL.ridgeMix * ridge * (1 - wind) * sstep(0.2, 0.6, lane2(SL.along * 2, SL.across, 105)));
       const salt = sstep(SA.lo, SA.hi, 0.6 * lane2(SA.along, SA.across, 107) + 0.4 * (0.5 + 0.5 * n3(x * SA.fine, z * SA.fine, 109))) * (1 - SA.track * trkM) * (1 - wind);
-      col = mixc(col, SA.colour, SA.mix * salt);
+      const RS = K.roadSnow;
+      col = mixc(col, SA.colour.map((c, i) => c + (RS.saltCol[i] - c) * RS.saltDirty), SA.mix * salt);
       wet *= 1 - SA.dry * salt;
       col = mixc(col, SL.gutter, SL.gutterMix * gutter * (1 - wind * 0.5));
       const pile = sstep(hw - SL.pileW, hw - 0.5, a) * (1 - sstep(SL.pileR0, SL.pileR1, jd)) * (0.5 + 0.5 * n3(x * 1.1, z * 1.1, 111));
       col = mixc(col, SL.pile, SL.pileMix * pile);
       d += SL.pileH * snow * pile;
+      /* packed snow strip at the kerb (broken, soft), grit through every snow patch, a thin grey-brown slush transition and a low rim where the cover thins out, isolated thin specks faded to bare asphalt */
+      const packN = sstep(0.35, 0.7, 0.5 + 0.5 * n3(p.s * RS.packScale, o * 0.9, sp.seed + 121));
+      const pack = sstep(hw - RS.packW - 0.3, hw - RS.packW + 0.1, a) * (1 - sstep(hw - 0.12, hw - 0.02, a)) * packN * snow;
+      col = mixc(col, RS.packCol, RS.packMix * pack);
+      d += RS.packH * snow * pack;
+      const cov = Math.min(1, Math.max(0, 1 - bare, ctrS, wind, pile, pack));
+      const grit = sstep(0.1, 0.7, 0.5 + 0.5 * n3(x * RS.gritScale, z * RS.gritScale, 131)) * (0.5 + 0.5 * n3(x * 0.7, z * 0.7, 133));
+      const edgeT = sstep(0, RS.edgeW, cov) * (1 - sstep(RS.edgeW, RS.edgeW * 2.2, cov));
+      col = mixc(col, RS.gritCol, RS.gritMix * grit * Math.min(1, cov * 1.6));
+      col = mixc(col, RS.edgeCol, RS.edgeMix * edgeT);
+      d += RS.edgeLip * edgeT * snow;
+      d *= Math.max(sstep(0, RS.thin, cov), wind, pack);
       if (jd > 2.5 && a < hw - 1.6) {
        /* stats for tools/graph/street-kit-check: road colour in the wheel tracks against between them, mid-block */
        const LN = (stats.lane ??= { t: 0, nt: 0, b: 0, nb: 0 });
