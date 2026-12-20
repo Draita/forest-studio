@@ -3,5 +3,6 @@
  "_": "bulb material per per-lamp state (gen/poolLight.js lampState, odds in streetKit.json streetLight.states); mercury keeps the base key (bulb / led)",
  "bulbMat": { "aged": "bulbNa", "sodium": "bulbSod", "warmup": "bulbWarm", "dead": "bulbDead" },
  "typeBulb": { "_": "old-town lanterns run warm high-pressure sodium, not the cool mercury of the modern poles: a healthy (mercury-state) bulb of these types takes this material instead of the base `bulb` (propmats bulbLant, emissive streetKit.json streetLight.lanternCol / lanternGain)", "lantern-post": "bulbLant", "wall-lantern": "bulbLant", "hanging-lamp": "bulbLant" },
+ "vary": { "_": "per-lamp variety of the warm lantern bulbs (streetProps lanternBulbVar): dim = up to this share dimmer, warmOdds = share of lamps that are warmer by `warm` (0..1), th = photocell threshold spread: lamp i switches on once the day gate falls below its own 0..th offset, over a 0.35 wide ramp, off = share of the glow a not-yet-switched lamp keeps", "off": 0.15, "dim": 0.22, "warmOdds": 0.25, "warm": 1, "th": 0.45 },
  "bright": { "min": 0.82, "range": 0.36 }
 }

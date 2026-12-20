@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildingMesh } from '../../gen/buildings.js';
-import { propMesh, POOL, poolEmissive } from '../../gen/propmats.js';
+import { propMesh, POOL, LAMP_PC, poolEmissive } from '../../gen/propmats.js';
 import { snowNormal, snowSparkle, poolSnow, poolSparkleGain, poolGlint, wetStreak } from '../../gen/snowSurface.js';
 import { poolOf, makePoolLight, makeSpillLight, addLights, bakePool } from '../../gen/poolLight.js';
 import { townLamps, doorSpots } from '../../lib/townLamps.js';
@@ -496,6 +496,7 @@ export function townLight(group, on, night = on ? 1 : 0, lamp = 1) {
  const st = group.userData.townSink;
  winOn = !!on;
  POOL.value = night;
+ LAMP_PC.value = on ? lamp : 0;
  group.traverse(o => {
   if (o.userData.winLit) o.material.emissiveIntensity = on ? o.userData.winGlow ?? 2.4 : 0;
  });

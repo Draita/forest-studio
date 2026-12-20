@@ -1,7 +1,7 @@
 // ---------- prop materials: scanned Poly Haven sets (CC0) and the procedural ones (end grain, carrot, carved runes), the PM registry and propMesh ----------
 import { cvs } from '../lib/dom.js';
 import * as THREE from 'three/webgpu';
-import { materialEmissive, vertexColor, uniform, attribute, diffuseColor, float, vec3, clamp, uv, pow, smoothstep } from 'three/tsl';
+import { mix, materialEmissive, vertexColor, uniform, attribute, diffuseColor, float, vec3, clamp, uv, pow, smoothstep } from 'three/tsl';
 import { createNoise2D } from 'simplex-noise';
 import { mul, sstep } from '../lib/util.js';
 import { normTex, hNorm, AS } from '../lib/tex.js';
@@ -20,6 +20,7 @@ import { wetStreak } from './snowSurface.js';
 import PAVE_WS from '../lib/paving.json' with { type: 'json' };
 const WS = PAVE_WS.snowLook.wetStreak;
 import KIT from '../lib/streetKit.json' with { type: 'json' };
+import LAMP_KIT from '../lib/lampKits.json' with { type: 'json' };
 import LOOK_B from './buildingLook.json' with { type: 'json' };
 import CARKIT from './carKit.json' with { type: 'json' };
 import SL from '../lib/stringLights.json' with { type: 'json' };
@@ -416,6 +417,8 @@ const nodeKeyHash = str => {
 };
 /* lamp light pools (streetKit.json road.poolLight): night factor 0..1 shared by every pool material, set by townLight (graph/sinks/city.js) / the street layer; emissive = albedo * baked per-vertex light 'pl' * gain * night */
 export const POOL = uniform(0);
+/* photocell of the warm lanterns: 0 (day / unlit) .. 1 (full night), set by townLight / townLit; each lamp compares it with its own threshold 'th' (lampKits.json vary) */
+export const LAMP_PC = uniform(0);
 export const poolEmissive = () => {
  const PL = KIT.road.poolLight;
  return diffuseColor.rgb.max(vec3(float(PL.albedoMin))).mul(attribute('pl', 'vec3')).mul(POOL.mul(float(PL.gain)));
@@ -468,10 +471,17 @@ export const propMesh = (G, k, on) => {
    : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, ...PM[k](G, on) })
  );
  /* emitters: per-lamp brightness from the vertex colour's r (1 on every unvaried bulb, so other lamps are unchanged); raster only, the tracer reads the plain emissive */
- if (EMIT.has(k)) m.material.emissiveNode = materialEmissive.mul(vertexColor().r);
+ if (k === 'bulbLant') {
+  /* warm lantern bulb: rgb vertex colour = per-lamp dimming / warmth, own photocell threshold 'th'; by day only a faint globe (day / gain) */
+  const g = smoothstep(attribute('th', 'float'), attribute('th', 'float').add(0.35), LAMP_PC);
+  m.material.emissiveNode = materialEmissive.mul(vertexColor()).mul(mix(float(LAMP_KIT.vary.off), float(1), g));
+ } else if (EMIT.has(k)) m.material.emissiveNode = materialEmissive.mul(vertexColor().r);
  if (k === 'lglass') {
   const LK = KIT.lantern;
-  m.material.emissiveNode = vec3(...LK.glowCol).mul(float(LK.glowDay).add(POOL.mul(float(LK.glowGain))));
+  /* the glow spreads through the frosted glass: brighter toward the top (glowTop), corners darker than the pane centres (glowEdge); 'gl' = (height 0..1, corner 0..1) from streetProps put */
+  const gl = attribute('gl', 'vec2');
+  const shape = float(1).sub(float(LK.glowTop).mul(float(1).sub(gl.x))).mul(float(1).sub(float(LK.glowEdge).mul(gl.y.mul(gl.y))));
+  m.material.emissiveNode = vec3(...LK.glowCol).mul(float(LK.glowDay).add(POOL.mul(float(LK.glowGain)).mul(shape)));
   const ck = `lglass:${nodeKeyHash(JSON.stringify(LK))}`;
   m.material.customProgramCacheKey = () => ck;
  }

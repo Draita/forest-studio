@@ -13,7 +13,7 @@ import { mul, sstep } from '../lib/util.js';
 import KIT from '../lib/streetKit.json' with { type: 'json' };
 import { curvesToList, planStreets, findJunctions, junctionPoly, resample, insideOther, nearestOn, demoCurves } from '../lib/streetPlan.js';
 import { placeFurniture, busStops } from '../lib/streetPlace.js';
-import { streetProp } from './streetProps.js';
+import { streetProp, lanternBulbVar } from './streetProps.js';
 import LIFE from '../lib/townLife.json' with { type: 'json' };
 import { bank, lineFoot, SNOW } from './snow.js';
 import { buildingMesh } from './buildings.js';
@@ -982,7 +982,11 @@ export function buildStreets(P, deps) {
    const Cc = g.attributes.color;
    for (let i = 0; i < Cc.count; i++) Cc.setXYZ(i, Cc.getX(i) * v.bright, Cc.getY(i) * v.bright, Cc.getZ(i) * v.bright);
    if (v.lk !== 'mercury') return BULBK[v.lk];
-   return (k === 'bulb' && LAMP_KIT.typeBulb[o.type]) || k;
+   if (k === 'bulb' && LAMP_KIT.typeBulb[o.type]) {
+    lanternBulbVar(g, o.x, o.z);
+    return LAMP_KIT.typeBulb[o.type];
+   }
+   return k;
   }
   if (k === 'rsnow') {
    /* snow cap: thin or thick about the lump centre; only the lump above 1.5 m (the lantern cap), the mounds round the foot keep their size */
