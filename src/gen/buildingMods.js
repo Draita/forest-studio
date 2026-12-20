@@ -844,6 +844,11 @@ export function litOf(M, wall, floor, cell, bonus = 0) {
  const sd = M.sd;
  let p = L.on[0] + (L.on[1] - L.on[0]) * hh(sd, 901);
  let cool = L.cool;
+ const LT = ML.light;
+ /* per floor: a busier or emptier floor, one tint family (office floor / flats floor), its own bulb level */
+ p *= 1 + LT.floorVar * (2 * hh(sd, 920, floor) - 1);
+ if (hh(sd, 921, floor) < LT.floorCool) cool = hh(sd, 922, floor) < 0.5 ? 0.85 : 0.1;
+ const fb = LT.floorBright[0] + (LT.floorBright[1] - LT.floorBright[0]) * hh(sd, 923, floor);
  const fr = hh(sd, 902, floor);
  if (fr < L.fullFloor) {
   p = 0.93;
@@ -851,8 +856,9 @@ export function litOf(M, wall, floor, cell, bonus = 0) {
  } else if (fr < L.fullFloor + L.darkFloor) p = 0.05;
  const s2 = sd + wall * 7;
  if (hh(s2, 903 + floor, cell) >= Math.min(1, p + bonus)) return null;
- const c = pickW(hh(s2, 905 + floor, cell) < cool ? ML.light.cool : ML.light.warm, hh(s2, 904 + floor, cell));
- const b = ML.light.bright[0] + (ML.light.bright[1] - ML.light.bright[0]) * hh(s2, 906 + floor, cell);
+ const tv = hh(s2, 925 + floor, cell) < LT.tv.chance;
+ const c = tv ? pickW(LT.tv.pal, hh(s2, 926 + floor, cell)) : pickW(hh(s2, 905 + floor, cell) < cool ? LT.cool : LT.warm, hh(s2, 904 + floor, cell));
+ const b = (LT.bright[0] + (LT.bright[1] - LT.bright[0]) * hh(s2, 906 + floor, cell)) * fb * (tv ? LT.tv.dim : 1);
  return { c, b, blind: hh(s2, 907 + floor, cell) < L.blind ? 0.25 + 0.5 * hh(s2, 908 + floor, cell) : 0 };
 }
 /* dark pane: the building's glass tint, a little different per window (sky and room reflections) */
