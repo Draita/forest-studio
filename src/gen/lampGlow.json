@@ -50,10 +50,10 @@
    "halfAngleDeg": 32
   },
   "wall-lantern": {
-   "radius": 0.7,
+   "radius": 0.55,
    "length": 3,
    "halfAngleDeg": 30,
-   "strength": 0.8,
+   "strength": 0.5,
    "coneStrength": 0.7
   },
   "hanging-lamp": {

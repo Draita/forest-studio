@@ -299,7 +299,9 @@ export function window_(B, m, f, pal, lit, rc = 0) {
   /* about a third: a roller blind pulled a quarter to three quarters down instead of the side curtains and valance; a few have no curtains at all */
   if (bl < 0.32) {
    const bh = h * (0.25 + 0.5 * wh(pal.seed, m, 4));
-   B.box('plain', f, 0, y + h - bh / 2, 0.022, w, bh, 0.012, BLINDS[Math.floor(bl * 12.4) % BLINDS.length]);
+   /* lit room: the blind is lit from behind (a dimmer warm fabric, same ceiling-light falloff as the pane, brightest at the top), not a flat grey slab beside a bright strip */
+   const v0 = 1 - bh / h;
+   B.quad('wglassq' + lv, toW(f, -w / 2, y + h - bh, 0.022), toW(f, w / 2, y + h - bh, 0.022), toW(f, w / 2, y + h, 0.022), toW(f, -w / 2, y + h, 0.022), f.n, gl.map((x, i) => x * WG.blind * [1, 0.95, 0.85][i]), { uv: [[0, v0], [1, v0], [1, 1], [0, 1]] });
   } else if (bl > 0.9) {
    /* bare window */
   } else {

@@ -1,5 +1,6 @@
 {
  "reach": 160,
+ "flake": { "_": "falling-snow flakes nearer than 3 m (fog.js): nearSize = size factor (was 2.5, big white discs), nearStretch = stretch along the fall direction (motion blur), nearTone = instance colour (fainter)", "nearSize": 0.9, "nearStretch": 2.5, "nearTone": 0.45 },
  "puff": { "opacity": 0.2, "emissiveIntensity": 0.5, "alphaTest": 0.01, "depthWrite": false },
  "streak": { "opacity": 0.3, "emissiveIntensity": 0.5, "alphaTest": 0.01, "depthWrite": false },
  "blow": { "chance": [0.3, 0.35], "max": 1400, "len": [3, 9] },

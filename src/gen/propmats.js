@@ -380,7 +380,7 @@ export const PM = {
  wglassq1: (G, on) => PM.wglass1(G, on),
  wglassq2: (G, on) => PM.wglass2(G, on),
  wglassq3: (G, on) => PM.wglass3(G, on),
- wglass: (G, on) => ({ roughness: 0.06, metalness: 0.15, ...(on && { emissive: '#ffcf8a', emissiveIntensity: 2.2 }) })
+ wglass: (G, on) => ({ roughness: 0.28, metalness: 0.15, envMapIntensity: 0.7, ...(on && { emissive: '#ffcf8a', emissiveIntensity: 2.2 }) })
 };
 /* snow keys (rsnow roof slabs, wall drifts, cornices, prop caps; snow) take the terrain's snow material: its maps (snowN grain/ripples/clumps 12 m tile, snowF/snowC crystal glints 1.5 m,
    snowA/snowR crust patches 45 m) expect the terrain's world uv (1 uv = 900 m). Builders that emit metric uv (bgeo roofs, streetProps, props' per-face uv) had a 1.3 cm normal tile

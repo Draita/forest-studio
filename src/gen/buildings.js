@@ -207,8 +207,9 @@ export function buildingMesh(spec, snow = 0) {
   const e = edge(fp, i);
   const nn = [e.nx, 0, e.nz];
   const o = 0.04;
-  const A = [e.a[0] + e.nx * o, 0, e.a[1] + e.nz * o];
-  const Bp = [e.b[0] + e.nx * o, 0, e.b[1] + e.nz * o];
+  /* run on by the offset at both ends so the foundation faces of two walls overlap at a corner instead of leaving a 4 cm slit that showed the snow behind it */
+  const A = [e.a[0] + e.nx * o - e.dx * o, 0, e.a[1] + e.nz * o - e.dz * o];
+  const Bp = [e.b[0] + e.nx * o + e.dx * o, 0, e.b[1] + e.nz * o + e.dz * o];
   const up = h => [[A[0], h, A[2]], [Bp[0], h, Bp[2]]];
   const lo = up(-0.6 - 0.5 * Math.max(0, spec.plinth - 0.5));
   const hi = up(spec.plinth);
