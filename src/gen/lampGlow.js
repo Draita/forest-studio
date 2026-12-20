@@ -75,6 +75,7 @@ export function lampGlowMesh(heads) {
   m.name = name;
   m.frustumCulled = false;
   m.renderOrder = 5;
+  m.raycast = () => {}; /* light, not a surface: picking and the camera autofocus (main.js autofocus) must look through it */
   m.castShadow = false;
   m.receiveShadow = false;
   m.onBeforeRender = name === 'halo' ? (r, sc, cam) => (syncLampGlow(), faceCamera(m, cam)) : syncLampGlow;
