@@ -11,7 +11,7 @@
  * Vertex colour = glow colour x brightness x R.enc (see buildingMods encLit); the emissive intensity (townLight: 2.4 on / 0 off) stays the on/off switch.
  * Raster only (Live / editor): the path tracer reads the plain emissive, main.js cardMats swaps in a flat warm fallback for it.
  */
-import { materialEmissive, vertexColor, uv, vec2, positionWorld, normalWorld, cameraPosition, vec3, float, floor, fract, dot, mix, smoothstep, min, max, abs, sin, step, select, exp, length } from 'three/tsl';
+import { materialEmissive, vertexColor, uv, vec2, positionWorld, normalWorld, cameraPosition, vec3, float, floor, fract, dot, mix, smoothstep, min, max, abs, sin, step, select, exp, length, pow, reflect } from 'three/tsl';
 
 export const roomEmissive = R => {
  const q = vertexColor().rgb.mul(2000).add(0.5).floor();
@@ -96,8 +96,98 @@ export const roomEmissive = R => {
  /* frame vignette (the pane edge sits in shade), then a soft shoulder so a bright lamp never clips to flat white */
  const vin = smoothstep(0.0, 0.12, edge).mul(0.25).add(0.75);
  col = col.mul(vin).mul(R.gain);
+ /* per-room exposure (a dim lamp next to a bright one) and a deeper room reads darker toward the back; the glass reflects the sky at grazing angles (fresnel), so lit panes lose depth there too */
+ const ex2 = mix(float(R.expo[0]), float(R.expo[1]), H(30));
+ col = col.mul(ex2).mul(float(1).sub(isBack.mul(R.backDim)));
+ const rf = glassFresnel(R, n, V);
+ col = mix(col, col.mul(0.35).add(skyOf(R, n, V).mul(R.reflect)), rf);
  col = vec3(1).sub(exp(col.negate()));
  return col.mul(materialEmissive.r.div(R.on));
+};
+
+/* glass reflection shared by the lit and dark panes: schlick fresnel from the eye angle (f0 = head-on reflectance), and a sky colour looked up along the mirrored eye ray (zenith / horizon / ground,
+   dimmed at night by the shared night uniform R.night) */
+const glassFresnel = (R, n, V) => {
+ const c = float(1).sub(abs(dot(V.normalize(), n)));
+ return float(R.f0).add(float(1).sub(R.f0).mul(pow(c, float(R.fresnelPow))));
+};
+const skyOf = (R, n, V) => {
+ const r = reflect(V.normalize().negate(), n);
+ const up = r.y.clamp(0, 1);
+ const sky = mix(vec3(...R.sky.horizon), vec3(...R.sky.zenith), pow(up, float(0.6)));
+ const g = vec3(...R.sky.ground);
+ const col = mix(g, sky, smoothstep(-0.05, 0.1, r.y));
+ return col.mul(mix(float(1), float(R.sky.night), R.night));
+};
+
+/*
+ * darkEmissive - the unlit panes of the modern styles ('wdark' material key). Same window-local uv packing as roomEmissive (mode 0..6 = pulled blind share in eighths); the colour attribute is the glass tint and the room seed.
+ * An unlit room is still a room: the eye ray is cast into the same kind of box (back wall, side walls, floor, ceiling) and shaded by dim daylight (ambient falling off with depth, so the far wall is darker),
+ * with a per-window tint, depth, curtain / blind and the odd furniture shape. The fresnel term (schlick) then blends in a sky reflection that dominates at grazing angles, with a per-pane gradient so neighbouring panes do not mirror alike.
+ * All numbers come from modernLook.json `dark`. Emissive is plain (reflection + daylit room), switched down by the night uniform, so the Live G-buffer keeps it as emissive.
+ */
+export const darkEmissive = R => {
+ const q = vertexColor().rgb.mul(2000).add(0.5).floor();
+ const seed = fract(sin(dot(q, vec3(12.9898, 78.233, 37.719))).mul(43758.5453));
+ const H = k => fract(sin(seed.mul(127.1).add(k * 37.7)).mul(43758.5453));
+ const ex = uv().x;
+ const ey = uv().y;
+ const wq = floor(ex.div(16));
+ const w = wq.div(4);
+ const xm = ex.sub(wq.mul(16)).sub(1);
+ const pk = floor(ey.div(16));
+ const hq = floor(pk.div(8));
+ const mode = pk.sub(hq.mul(8));
+ const h = hq.div(4);
+ const ym = ey.sub(pk.mul(16)).sub(1);
+ const n = normalWorld.normalize();
+ const V = cameraPosition.sub(positionWorld);
+ const dx = dot(V, vec3(n.z, 0, n.x.negate())).negate();
+ const dy = V.y.negate();
+ const dz = min(dot(V, n).negate(), -0.03);
+ const sg = v => select(abs(v).lessThan(1e-4), float(1e-4), v);
+ const D = mix(R.depth[0], R.depth[1], H(1));
+ const tx = select(dx.greaterThan(0), w.sub(xm).div(sg(dx)), xm.negate().div(sg(dx)));
+ const ty = select(dy.greaterThan(0), h.sub(ym).div(sg(dy)), ym.negate().div(sg(dy)));
+ const tz = D.negate().div(dz);
+ const t = min(min(tx, ty), tz);
+ const hx = xm.add(dx.mul(t));
+ const hy = ym.add(dy.mul(t));
+ const hz = dz.mul(t);
+ const isBack = step(tz.sub(0.0001), min(tx, ty));
+ const isSide = float(1).sub(isBack).mul(step(tx, ty));
+ const isFlat = float(1).sub(isBack).sub(isSide);
+ const isCeil = isFlat.mul(step(0.0, dy));
+ const grey = vec3(R.tint[0] + (R.tint[1] - R.tint[0]) * 0.5);
+ const tintRaw = vec3(H(4), H(5), H(6)).mul(R.tint[1] - R.tint[0]).add(R.tint[0]);
+ const tint = mix(grey, tintRaw, R.sat);
+ let alb = mix(tint, tint.mul(0.85), isSide);
+ alb = mix(alb, mix(tint.mul(0.4), vec3(0.85), isCeil), isFlat);
+ /* a back-wall cabinet / bookcase silhouette on some rooms */
+ const bx = hx.div(w);
+ const ca = H(12).mul(0.45);
+ const cab = isBack.mul(step(H(11), R.furniture)).mul(step(ca, bx)).mul(step(bx, ca.add(H(13).mul(0.2).add(0.18)))).mul(step(hy, H(14).mul(0.9).add(1.0)));
+ alb = alb.mul(float(1).sub(cab.mul(0.7)));
+ /* dim daylight in the room: window light falls off with depth into the room, and the ceiling stays dark */
+ const lit = float(R.ambient).mul(exp(hz.mul(R.falloff))).mul(float(1).sub(isCeil.mul(0.4)));
+ let room = alb.mul(lit);
+ /* a curtain on one or both sides (fold ripples) or a pulled blind (slats), pale and lit by the day */
+ const u01 = xm.div(w);
+ const edge = min(u01, float(1).sub(u01));
+ const cw = H(21).mul(0.15).add(0.12);
+ const cMask = step(H(20), R.curtain).mul(step(edge, cw));
+ const cTint = mix(vec3(0.7), vec3(H(22), H(23), H(24)).mul(0.5).add(0.5), 0.6);
+ room = mix(room, cTint.mul(sin(xm.mul(38)).mul(0.2).add(0.72)).mul(R.ambient * 1.5), cMask.mul(0.92));
+ const bMask = step(float(1).sub(mode.div(8)), ym.div(h)).mul(step(mode, 6.5)).mul(step(0.5, mode));
+ const slats = step(0.4, fract(ym.mul(22))).mul(0.3).add(0.7);
+ room = mix(room, vec3(0.88, 0.84, 0.76).mul(slats).mul(R.blindLevel), bMask.mul(0.95));
+ const day = float(1).sub(R.night);
+ room = room.mul(mix(float(R.nightRoom), float(1), day)).mul(R.roomGain);
+ /* sky reflection: fresnel, a per-pane vertical gradient (the panes are never quite coplanar), a darker pane every now and then */
+ const f = glassFresnel(R, n, V);
+ const tilt = ym.div(h).sub(0.5).mul(H(30).mul(2).sub(1)).mul(R.tilt).add(1);
+ const refl = skyOf(R, n, V).mul(tilt).mul(mix(float(1), float(R.dimPane), step(H(31), R.dimOdds)));
+ return mix(room, refl, f).mul(R.gain);
 };
 
 /*

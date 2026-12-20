@@ -624,8 +624,8 @@ export const zoneCells = (M, wall, k, n, salt = 0) => {
  }
  return z;
 };
-/* one pane (x0..x1, y0..y1) in frame f at depth z: lit (a room behind it, key wroom, a pulled blind covers the top share) or dark glass with an occasional pale blind */
-function pane_(B, f, M, lit, x0, y0, x1, y1, z, wall, floor, cell, tilt = 0) {
+/* one pane (x0..x1, y0..y1) in frame f at depth z: lit (a room behind it, key wroom, a pulled blind covers the top share) or unlit (key wdark: a dim room, sky reflection, an occasional pulled blind) */
+function pane_(B, f, M, lit, x0, y0, x1, y1, z, wall, floor, cell) {
  if (lit) {
   if (lit.c[0] > lit.c[2]) spill_(B, f, (x0 + x1) / 2, y0, (x1 - x0) / 2, Math.min(1, lit.b) * (lit.blind > 0 ? 0.6 : 1), hh(M.sd + wall * 7, 915 + floor, cell), KIT.road.windowSpill.odds);
   roomQuad(B, f, x0, y0, x1, y1, z, encLit(lit.c, lit.b), lit.blind > 0 ? Math.min(6, Math.max(1, Math.round(lit.blind * 8))) : 0);
@@ -633,15 +633,8 @@ function pane_(B, f, M, lit, x0, y0, x1, y1, z, wall, floor, cell, tilt = 0) {
  }
  const g = darkGlass(M, wall, floor, cell);
  const bl = hh(M.sd + wall * 7, 909 + floor, cell);
- if (bl < M.look.lit.blind * 0.45) {
-  const yb = y1 - (y1 - y0) * (0.25 + 0.5 * hh(M.sd, 911, cell + floor * 131));
-  qd(B, 'wglass', f, x0, y0, x1, yb, z, g);
-  qd(B, 'wglass', f, x0, yb, x1, y1, z, [0.62 * M.tone, 0.6 * M.tone, 0.55 * M.tone]);
- } else if (tilt > 0) {
-  /* panes not quite coplanar: a per-pane bottom-to-top reflectance gradient breaks up the sky reflection */
-  const tl = tilt * (hh(M.sd + wall * 7, 914 + floor, cell) * 2 - 1);
-  B.quad('wglass', toW(f, x0, y0, z), toW(f, x1, y0, z), toW(f, x1, y1, z), toW(f, x0, y1, z), f.n, (p, i) => g.map(v => v * (1 + (i < 2 ? -tl : tl))));
- } else qd(B, 'wglass', f, x0, y0, x1, y1, z, g);
+ const share = bl < M.look.lit.blind * 0.45 ? 0.25 + 0.5 * hh(M.sd, 911, cell + floor * 131) : 0;
+ roomQuad(B, f, x0, y0, x1, y1, z, g, share > 0 ? Math.min(6, Math.max(1, Math.round(share * 8))) : 0, 'wdark');
 }
 /* a zone-mate bay: same state and colour, brightness nudged a few % so every bay gets its own room (the room seed is the colour) */
 const bayLit = (lit, c, sd) => (lit ? { ...lit, b: lit.b * (0.95 + 0.1 * hh(c, 960, sd)) } : lit);

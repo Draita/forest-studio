@@ -335,9 +335,10 @@ function ledPole(seed) {
  put(G, 'steel', lathe([[0.16, 0], [0.16, 0.05], [0.1, 0.12], [0.075, 0.2], [0.05, H - 0.3], [0.045, H]], 10), { c: [0.55, 0.56, 0.58] });
  const arm = [[0, H - 0.1, 0], [0, H + 0.45, 0.5], [0, H + 0.5, 1.4], [0, H + 0.3, 2.1]];
  put(G, 'steel', tube(arm, 0.04, 20, 6), { c: [0.55, 0.56, 0.58] });
- put(G, 'steel', ball(1, 12, 8), { p: [0, H + 0.2, 2.2], s: [0.28, 0.1, 0.55], c: [0.5, 0.5, 0.52] });
- put(G, 'led', box(0.36, 0.03, 0.7), { p: [0, H + 0.09, 2.2], c: [0.45, 0.45, 0.45] });
- snow(G, [0, H + 0.34, 2.2], 0.26, 0.03, 0.5);
+ /* one old cobra head: a cast housing and, under it, a shallow glass refractor bowl that glows (mercury era), not a flat LED panel; the snow sits on the housing so the head reads as one piece */
+ put(G, 'steel', ball(1, 14, 8), { p: [0, H + 0.2, 2.2], s: [0.26, 0.11, 0.55], c: [0.42, 0.43, 0.45] });
+ put(G, 'led', ball(1, 14, 8), { p: [0, H + 0.14, 2.22], s: [0.2, 0.09, 0.42], c: [0.45, 0.45, 0.45] });
+ snow(G, [0, H + 0.29, 2.2], 0.18, 0.025, 0.38);
  G.lt = [0, H + 0.05, 2.2];
  G.lk = 'cool';
  return fin(G);
