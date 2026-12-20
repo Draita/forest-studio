@@ -266,6 +266,22 @@ cur.streetNames = H(STREET_NAMES);
    ok(W.sum / W.n < WF.meanMax, `${name}: mean wetness ${(W.sum / W.n).toFixed(2)} < ${WF.meanMax} (damp road, not a sheet)`);
    ok(W.jumps / W.pairs < 0.01, `${name}: wetness smooth along the road (${(100 * W.jumps / W.pairs).toFixed(2)}% of neighbour steps > ${WF.jump})`);
    ok(worst < 0.7, `${name}: no junction wet all over (worst ${(worst * 100).toFixed(0)}% glossy)`);
+   {
+    /* winter-road pattern (streetKit.json road.track / windrowPat): the colour varies across a lane, the windrow is lumpy and dirtier on the road side */
+    const LN = R.stats.lane;
+    const tr = LN.t / LN.nt;
+    const bt = LN.b / LN.nb;
+    say(`road pattern ${name}: track luminance ${tr.toFixed(3)} (${LN.nt}), between ${bt.toFixed(3)} (${LN.nb})`);
+    ok(LN.nt > 50 && LN.nb > 50 && bt - tr >= 0.05, `${name}: wheel track darker than between the tracks by ${(bt - tr).toFixed(3)} (>= 0.05)`);
+    const BK = R.stats.bank;
+    const m = BK.top.reduce((a, v) => a + v, 0) / BK.top.length;
+    const sd = Math.sqrt(BK.top.reduce((a, v) => a + (v - m) ** 2, 0) / BK.top.length);
+    const lt = BK.lumTop / BK.nTop;
+    const lr = BK.lumRoad / BK.nRoad;
+    say(`windrow ${name}: ${BK.top.length} crest vertices, height mean ${m.toFixed(3)} std ${sd.toFixed(3)}, luminance road side ${lr.toFixed(3)} top ${lt.toFixed(3)}`);
+    ok(BK.top.length > 50 && sd >= 0.04, `${name}: windrow height varies (std ${sd.toFixed(3)} m >= 0.04)`);
+    ok(BK.nRoad > 50 && lr < lt - 0.03, `${name}: windrow road side darker than its top (${lr.toFixed(3)} < ${lt.toFixed(3)})`);
+   }
    if (name === 'Modern city') {
     /* lamp light pools (road.poolLight): one pool per lamp of a pool type, light at the centre, none beyond every radius, none at all on the old-era keys' absence */
     const PLK = KIT.road.poolLight;
