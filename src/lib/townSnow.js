@@ -77,6 +77,16 @@ export function trodden(x, z, heap, ctr, track, calm = 0) {
  const wet = Math.min(1, Math.max(track * (0.4 + 0.6 * smooth(0.35, 0.65, nz(x * 0.3, z * 0.3, 37))), foot * smooth(0.4, 0.7, nz(x * 0.15, z * 0.15, 39)), slush * 1.2, bare * B.wet, ctr * 0.5 * smooth(0.55, 0.8, nz(x * 0.4, z * 0.4, 41))) * (1 - smooth(0.3, 0.6, heap)));
  return [lin3(c).map(v => v * k * (1 - 0.3 * wet)), 0.12 * heap * (0.8 + 0.4 * n) - 0.03 * ctr * mid - 0.03 * track - 0.015 * slush - 0.02 * bare + mic - boot, Math.min(wet, K.wetCap)];
 }
+/* seam blend: within S.w metres (noise-varied along the edge) of a mesh border the vertex colour fades to the clean heap snow colour and the height flattens toward the ground, so the ribbon / plaza edge meets the terrain snow beside it with no straight grey-to-white step or raised lip */
+const SEAM = lin3(K.heap);
+const seamAt = (de, x, z) => {
+ const S = K.seam;
+ return 1 - smooth(0, S.w * (1 + S.noise * (nz(x * 0.35, z * 0.35, 109) - 0.5) * 2), de);
+};
+const seamApply = (c, dy, de, x, z) => {
+ const s = seamAt(de, x, z);
+ return [mix3(c, SEAM, s * K.seam.mix), dy * (1 - s * K.seam.flat)];
+};
 /* ribbon along polylines draped on the ground: pts [[x,z]], width w, lift above the ground. Cross-section of 11 columns: snow heaped toward the edges (soft
    edge, no hard polygon rim), a trodden middle, two shallow wheel grooves with slush in wide streets; colours per vertex */
 export function ribbonData(list, ground, lift, doors = []) {
@@ -112,7 +122,8 @@ export function ribbonData(list, ground, lift, doors = []) {
     const ctr = Math.exp(-(((t - sway) / W.w) ** 2)) * (W.lo + (W.hi - W.lo) * nz(cx * 0.05, cz * 0.05, 85));
     const track = w >= 2.6 ? Math.exp(-(((Math.abs(o + wob) - 0.8) / K.rutW) ** 2)) * (1 - heap) * (K.rutMin + (1 - K.rutMin) * smooth(K.rutGate[0], K.rutGate[1], nz(cx * 0.09, cz * 0.09, 87) - 0.5)) : 0;
     const ap = near.length ? apronAt(near, x, z) : 0;
-    const [c, dy, wt] = trodden(x, z, heap * (1 - Q.cutHeap * Q.ribbonApron * ap), Math.max(ctr, ap * Q.doorMix * Q.ribbonApron), track);
+    const [c0, dy0, wt] = trodden(x, z, heap * (1 - Q.cutHeap * Q.ribbonApron * ap), Math.max(ctr, ap * Q.doorMix * Q.ribbonApron), track);
+    const [c, dy] = seamApply(c0, dy0, (1 - at) * (w / 2), x, z);
     pos.push(x, ground(x, z) + lift + dy, z);
     col.push(...c);
     w1.push(wt, 0.5);
@@ -314,7 +325,8 @@ export function plazaData(poly, ground, lift, feat) {
   heap *= 1 - Q.cutHeap * worn;
   const ctr = Math.min(1, tw * Q.trodMix + ap * Q.doorMix + smooth(0.3, 0.7, nz(x * 0.17, z * 0.17, 31)) * Q.patch);
   const slush = Q.slush * smooth(0.75, 1, worn) * smooth(0.3, 0.7, nz(x * 0.5, z * 0.5, 95));
-  const [c, dy, wt] = trodden(x, z, heap, ctr, slush, Q.calm * (1 - worn));
+  const [c0, dy0, wt] = trodden(x, z, heap, ctr, slush, Q.calm * (1 - worn));
+  const [c, dy] = seamApply(c0, dy0, dE, x, z);
   const fresh = (1 - worn) * (1 - 0.7 * heap);
   const [fac, rdy] = freshVar(x, z, fresh);
   const lumpOnly = 1 - 0.6 * worn;
