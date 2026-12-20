@@ -8,6 +8,7 @@ import { N, HALF, CELL, withAt, plain } from './height.js';
 import { MF } from './field.js';
 import { ringH } from './horizon.js';
 import { windowRiver } from './rivers.js';
+import { setAtmos } from './atmos.js';
 import { S } from '../state.js';
 
 export const macro = { grid: null, S: null, world: null, ver: 0, hz: null, H: null }; /* hz = horizon grid (2g), H(x, z) = its height in scene space (null without it) */
@@ -117,6 +118,7 @@ const publish = (g, W, wx, wz, L0, hz) => {
   windthrow: (x, z) => { const r = SS.region(x, z); return r.kind === 'windthrow' ? r.disturbance : 0; },
   downwind: () => (S.wind.dir * Math.PI) / 180 + Math.PI
  };
+ setAtmos(g, wx, wz, L0, W.snowline, W.lowCloud ?? 0.5); /* phase 5: valley fog base + low cloud band */
  MF.riv = windowRiver(g, wx, wz); /* 3b: the macro river the window carves (its riverPath), null when none crosses it */
  MF.M = M; /* last: every height path reads M only once the layers are there */
  macro.ver = ++MF.ver;
@@ -127,6 +129,7 @@ const off = () => {
  macro.S = macro.world = macro.grid = macro.hz = macro.H = null;
  if (!MF.M) return;
  MF.M = MF.lyr = MF.riv = null;
+ setAtmos(null);
  macro.ver = ++MF.ver;
  subs.forEach(f => f(macro));
  hzSubs.forEach(f => f());

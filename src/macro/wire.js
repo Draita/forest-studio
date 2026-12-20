@@ -9,6 +9,7 @@ import { initMacro } from './chunks.js';
 import { initRing } from './ring.js';
 import { initRivers } from './riverMesh.js';
 import { initRocks } from './rockMesh.js';
+import { setCloud } from './atmos.js';
 
 /* top camera height: 200 m over the highest macro or horizon peak in scene y (altitude - L0) with the world, else the usual 600 */
 export const topY = () => (MF.M ? Math.max(S.world.mtnH, 250 + (S.world.horizonH ?? 2800)) - (macro.world?.L0 ?? 0) + 200 : 600);
@@ -19,7 +20,9 @@ export const groundFar = () => (MF.M ? 90000 : 1500);
 export const traceFar = () => (MF.M ? 16000 : 6000);
 
 /* called once from main.js after the terrain exists. rebuild = buildTerrain, refog = applyFog */
+let redraw = () => {};
 export function wireMacro({ scene, Ht, tCol, farHills, rebuild, refog, dirty }) {
+ redraw = () => dirty('scene');
  initMacro({ scene, Ht, tCol });
  initRing(scene);
  initRivers(scene);
@@ -60,6 +63,7 @@ export function worldGui(parent, freeze) {
  f.add(W, 'snowline', ...L.snowline, 10).name('Snowline (m)').onChange(ch());
  f.add(W, 'horizonH', ...L.horizonH, 50).name('Horizon peaks (m)').onChange(horizonChanged);
  f.add(W, 'cover', ...L.cover, 0.01).name('Forest cover').onChange(ch());
+ f.add(W, 'lowCloud', ...L.lowCloud, 0.01).name('Low cloud').onChange(v => (setCloud(v), redraw())); /* phase 5: the band above the snowline */
  /* wx, wz are null until the window placement picks them: the sliders show 0 then */
  const win = { get wx() { return W.wx ?? 0; }, set wx(v) { W.wx = v; }, get wz() { return W.wz ?? 0; }, set wz(v) { W.wz = v; } };
  f.add(win, 'wx', -4000, 4000, 20).name('Window X (m)').onChange(ch());
