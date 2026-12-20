@@ -374,12 +374,12 @@ export function window_(B, m, f, pal, lit, rc = 0) {
    let t = 0;
    for (const C of fc2) {
     const d = Math.hypot((x - C.sd * w / 2) / C.r, (yy - y) / (C.r * 1.15));
-    const nz = 0.55 + 0.9 * wh(pal.seed + 7 * ix + 13 * iy, m, 120 + C.sd);
+    const nz = 0.8 + 0.3 * wh(pal.seed + 7 * ix + 13 * iy, m, 120 + C.sd);
     t = Math.max(t, Math.min(1, Math.max(0, 1 - d * nz)) ** FR.soft);
    }
    /* the bottom edge: a broken band edgeH of the pane tall, patchy along the width (noise per column and row) */
    const eb = Math.max(0, 1 - (ry * h) / (FR.edgeH * h * (0.5 + wh(pal.seed + 5 * ix, m, 130))));
-   t = Math.max(t, FR.edge * eb * (0.4 + 0.9 * wh(pal.seed + 11 * ix + 3 * iy, m, 131)) * (ix % 2 ? 1 : 0.7));
+   t = Math.max(t, FR.edge * eb * (0.75 + 0.5 * wh(pal.seed + 11 * ix + 3 * iy, m, 131)));
    t = Math.min(1, t * FR.gain) * FR.k;
    /* vertex colour keeps a soft base share (FR.base, the tracer reads it); the crystalline frost shader (propmats frostMask) reads f = (amount, pane-local x, y) */
    return { p: toW(f, x, yy, 0.015), u: [ix / NX, ry], f: [t, x + 40 * wh(pal.seed, m, 140), yy - y + 40 * wh(pal.seed, m, 141)], c: gl.map((v, i) => v + (Math.max(FR.col[i], v) - v) * t * FR.base) };

@@ -446,7 +446,8 @@ const frostMask = (FR, C) => {
    const r1 = float(1).sub(mx_noise_float(vec3(q, 3.3)).abs()).pow(C.sharp);
    const r2 = float(1).sub(mx_noise_float(vec3(q.mul(2.3), 6.1)).abs()).pow(C.sharp);
    const d = r1.mul(1 - C.fine).add(r2.mul(C.fine));
-   m.assign(smoothstep(C.lo, C.hi, fr.x.sub(float(1).sub(d).mul(C.crystal))));
+   /* soft translucent density (smooth vertex amount) x milky alpha, the ridged noise only modulates it (fern detail) */
+   m.assign(smoothstep(float(0), float(C.dens), fr.x).mul(float(C.alpha).add(d.sub(0.4).mul(C.fern))).clamp(0, 1));
   });
   return m;
  })();
