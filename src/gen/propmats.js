@@ -1,7 +1,7 @@
 // ---------- prop materials: scanned Poly Haven sets (CC0) and the procedural ones (end grain, carrot, carved runes), the PM registry and propMesh ----------
 import { cvs } from '../lib/dom.js';
 import * as THREE from 'three/webgpu';
-import { materialEmissive, vertexColor, uniform, attribute, diffuseColor, float, vec3, clamp } from 'three/tsl';
+import { materialEmissive, vertexColor, uniform, attribute, diffuseColor, float, vec3, clamp, uv, pow, smoothstep } from 'three/tsl';
 import { createNoise2D } from 'simplex-noise';
 import { mul, sstep } from '../lib/util.js';
 import { normTex, hNorm, AS } from '../lib/tex.js';
@@ -363,6 +363,8 @@ export const PM = {
  /* modern shop sign letters: word atlas (signTex) alpha-tested, backlit (emissive = vertex colour x on) after dark; wsignd = the same unlit (shut shops) */
  wsign: (G, on) => ({ roughness: 0.4, metalness: 0, map: signTex(), alphaTest: 0.5, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
  wsignd: () => ({ roughness: 0.5, metalness: 0, map: signTex(), alphaTest: 0.5 }),
+ /* warm light the open shop fronts throw on the pavement: an additive decal quad per unit (uv.x across, uv.y 0 at the glass to 1 at the far edge), black albedo + emissive = warm colour x depth falloff x lateral softness x night, drawn over the snow (modernLook.json shop.spill) */
+ wspill: (G, on) => ({ vertexColors: false, color: '#000000', roughness: 1, metalness: 0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, side: THREE.DoubleSide, emissive: '#ffffff', emissiveIntensity: on ? ML.shop.spill.gain : 0 }),
  /* lit window with an interior room (interior mapping, roomNode.js); same on / off switch as wlit */
  wroom: (G, on) => ({ roughness: 0.12, metalness: 0.1, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
  /* shop glazing with a deeper shop interior (shopEmissive); same on / off switch */
@@ -473,6 +475,14 @@ export const propMesh = (G, k, on) => {
  if (k === 'stallbulb') m.material.emissiveNode = vec3(...KIT.stall.bulbCol).mul(vertexColor()).mul(POOL.mul(float(KIT.stall.bulbGain)));
  if (k === 'wlit') m.material.emissiveNode = materialEmissive.mul(vertexColor().mul(1 / 0.12));
  if (k === 'wsign') m.material.emissiveNode = materialEmissive.mul(vertexColor());
+ if (k === 'wspill') {
+  const SP = ML.shop.spill;
+  const u = uv();
+  const lat = smoothstep(float(0), float(SP.edge), u.x).mul(smoothstep(float(1), float(1 - SP.edge), u.x));
+  m.material.emissiveNode = materialEmissive.mul(vertexColor()).mul(pow(float(1).sub(u.y).max(0), float(SP.exp))).mul(lat).mul(POOL);
+  const ck = `wspill:${nodeKeyHash(JSON.stringify(SP))}`;
+  m.material.customProgramCacheKey = () => ck;
+ }
  if (k === 'wroom') m.material.emissiveNode = roomEmissive({ ...ML.room, ...ML.glass, night: POOL, enc: ML.light.enc, on: 2.4 });
  if (k === 'wdark') m.material.emissiveNode = darkEmissive({ ...ML.dark, ...ML.glass, night: POOL });
  if (k === 'wshop') m.material.emissiveNode = shopEmissive({ ...ML.shop, enc: ML.light.enc, on: 2.4 });
