@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildingMesh } from '../../gen/buildings.js';
 import { propMesh, POOL, poolEmissive } from '../../gen/propmats.js';
-import { snowNormal, snowSparkle } from '../../gen/snowSurface.js';
+import { snowNormal, snowSparkle, poolSnow, poolSparkleGain, wetStreak } from '../../gen/snowSurface.js';
 import { poolOf, makePoolLight, makeSpillLight, addLights, bakePool } from '../../gen/poolLight.js';
 import { townLamps, doorSpots } from '../../lib/townLamps.js';
 import { lampGlowMesh } from '../../gen/lampGlow.js';
@@ -38,7 +38,7 @@ const streetMat = () => {
  m.polygonOffsetFactor = -2;
  /* lamp pools: emissive from the baked per-vertex light 'pl' (every street2 geometry carries it); plain material, so the pipeline key names the pool params */
  if (!m.emissiveNode) {
-  m.emissiveNode = poolEmissive().add(snowSparkle());
+  m.emissiveNode = poolSnow(poolEmissive()).add(snowSparkle().mul(poolSparkleGain())).add(wetStreak());
   m.normalNode = snowNormal();
   const ck = `street2:${hash(JSON.stringify([KIT.road.poolLight, PAVE.snowLook]))}:pool`;
   m.customProgramCacheKey = () => ck;
