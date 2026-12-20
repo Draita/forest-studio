@@ -122,6 +122,7 @@ export function ringH(hz, g, x, z) {
  const up = sstep(250, 1500, b);
  const q1 = vn(x / 1500, z / 1500, 4401), q2 = vn(x / 620 + 5, z / 620, 4407), q3 = vn(x / 260, z / 260 + 3, 4411);
  const r1 = Math.pow(1 - Math.abs(2 * q1 - 1), 1.5), r2 = Math.pow(1 - Math.abs(2 * q2 - 1), 1.5) * (0.4 + 0.6 * r1), r3 = (1 - Math.abs(2 * q3 - 1)) * (0.3 + 0.7 * r2);
- const d = r1 * 520 + r2 * 220 + r3 * 70 - 400;
+ const fd = 1 - 0.8 * sstep(9000, 32000, Math.max(Math.abs(x), Math.abs(z))); /* fine octaves fade with distance: past the mesh spacing they alias into a regular saw-tooth crest */
+ const d = r1 * 520 + (r2 * 220 + r3 * 70) * fd - 400 + (1 - fd) * 40;
  return e * (1 - w) + (b + d * up) * w;
 }

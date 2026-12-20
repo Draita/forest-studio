@@ -2,7 +2,7 @@
    Heights come from horizon.js ringH (altitude - L0 = scene y); positions are offset by -wx, -wz like the macro chunks. Vertex colour: snow above a snowline that rises
    with distance, grey rock on steep faces, a dark forest tint below the treeline. Lit by the sun and sky from the normals only. Rebuilt on onHorizon (new grid or window). */
 import * as THREE from 'three/webgpu';
-import { attribute, vertexColor, mix as tMix, float, vec3, positionWorld, cameraPosition, exp, uniform } from 'three/tsl';
+import { attribute, vertexColor, mix as tMix, float, vec3, positionWorld, cameraPosition, exp, uniform, normalWorld, smoothstep, mx_noise_float } from 'three/tsl';
 import { macro, onHorizon, onShade } from './world.js';
 import { ringH, ringShadow, RIN, HH } from './horizon.js';
 import { S } from '../state.js';
@@ -12,8 +12,8 @@ import LOOK from './presets/look.json' with { type: 'json' };
 import { canopyCol, onCrowns } from './canopy.js';
 import { FOGC } from '../fog.js';
 
-const K = 90;
-const SIDE = 160;
+const K = 140;
+const SIDE = 260;
 const P = SIDE * 4;
 const { snow: SNOW, rock: ROCK, aerial: AER } = LOOK.ring;
 /* the ring's forest = the 2.5-5 km far canopy's colour (canopy.js canopyCol: mostly-conifer crowns with their snow patches at LOOK.ring.forest cover over the
@@ -85,7 +85,7 @@ function build() {
   /* fixed key light (from the north-west, low): lit faces brighter, turned-away faces and gully walls clearly darker and bluer; fine ridged streaks on steep faces read as gullies and ribs */
   const lit = Math.max(0, ny[i * 3] * -0.55 + ny[i * 3 + 1] * 0.55 + ny[i * 3 + 2] * -0.62);
   const gul = 1 - Math.abs(2 * vn(x / 230, z / 230 + 4, sd + 11) - 1);
-  const k = (0.62 + 0.75 * lit) * (1 - 0.35 * Math.min(1, steepRaw * 1.5) * gul * gul);
+  const k = (0.74 + 0.6 * lit) * (1 - 0.35 * Math.min(1, steepRaw * 1.5) * gul * gul);
   c[0] *= k * 0.96;
   c[1] *= k;
   c[2] *= k * 1.06;
@@ -105,7 +105,17 @@ function build() {
      as in-scatter and the albedo pulled toward it), under the pipeline's own height fog; shadows fade with it */
   const a = exp(positionWorld.sub(cameraPosition).length().div(-AER.dist)).oneMinus();
   const haze = vec3(...AER.tint);
-  const cn = tMix(vertexColor().add(dF.mul(attribute('fw', 'float'))).mul(tMix(shadowK, float(1), attribute('shade'))), haze.mul(0.75), a.mul(AER.k)); /* 2g: the mountains' sun shadow, as the macro ground's (chunks.js shade) */
+  const base = tMix(vertexColor().add(dF.mul(attribute('fw', 'float'))).mul(tMix(shadowK, float(1), attribute('shade'))), haze.mul(0.75), a.mul(AER.k)); /* 2g: the mountains' sun shadow, as the macro ground's (chunks.js shade) */
+  /* per-pixel gullies: noise stretched along the fall line (couloirs and ribs) darkens steep faces to rock and brightens the gentle snow between; the same rock/snow language as the near terrain, 1.0 -> 0.35 with distance */
+  const pw = positionWorld;
+  const q = vec3(pw.x.mul(1 / 140), pw.y.mul(1 / 900), pw.z.mul(1 / 140));
+  const g1 = mx_noise_float(q).mul(0.5).add(0.5);
+  const g2 = mx_noise_float(q.mul(vec3(3.1, 2.3, 3.1)).add(7.3)).mul(0.5).add(0.5);
+  const stp = smoothstep(0.93, 0.62, normalWorld.y);
+  const rib = smoothstep(0.38, 0.62, g1.mul(0.65).add(g2.mul(0.35)));
+  const dk = stp.mul(rib).mul(0.62).mul(float(1).sub(a.mul(0.5)));
+  const snowUp = float(1).add(g2.sub(0.5).mul(0.16).mul(stp.oneMinus()));
+  const cn = base.mul(snowUp).mul(float(1).sub(dk));
   m.colorNode = cn;
   m.emissiveNode = FOGC.mul(haze).mul(a.mul(AER.k * 0.5)).add(cn.mul(0.08)); /* self-fill: far faces turned from the sky stay readable with the sun off */
   mesh = new THREE.Mesh(geo, m);
