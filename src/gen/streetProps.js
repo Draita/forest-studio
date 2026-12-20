@@ -10,6 +10,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { propMake } from './props.js';
+import { albedoLift } from './bgeo.js';
 import { mul } from '../lib/util.js';
 import { createNoise3D } from 'simplex-noise';
 import { driftEdge, lump } from './snow.js';
@@ -51,7 +52,7 @@ const put = (G, k, g, { p = [0, 0, 0], ry = 0, rx = 0, rz = 0, s = [1, 1, 1], c 
  const N = g.attributes.normal;
  const n = P.count;
  const col = new Float32Array(n * 3);
- const cc = k === 'rsnow' ? c : lin(c);
+ const cc = k === 'rsnow' ? c : albedoLift(k, lin(c));
  for (let i = 0; i < n; i++) col.set(cc, i * 3);
  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
  {
@@ -294,7 +295,7 @@ function lanternPost(seed) {
  snow(G, [0, 0.075, 0], 0.255, 0.016, 0.255);
  const y0 = H + 0.22;
  lanternHead(G, 0, y0, 0);
- snowCollar(G, 0.27, seed);
+ snowCollar(G, 0.2, seed);
  /* chipped paint and rust toward the foot: below 1 m, noise-picked patches turn rust brown, others darken (streetKit.json lantern.paint.rust) */
  const RU = STREET_KIT.lantern.paint.rust;
  for (const g of G.parts.lpaint) {

@@ -895,6 +895,8 @@ export function buildStreets(P, deps) {
    const spec = specFromLot(lot, { sample: Ht });
    if (!spec) return;
    spec.lit = !!P.light;
+   /* rendered snow surface (local y above spec.base) for the wall-foot drift: the street's snow carpet sits Y0 over the terrain */
+   spec.snowAt = (x, z) => Ht(x, z) + Y0 - spec.base;
    const G = buildingMesh(spec, snow);
    if (G?.g && Object.keys(G.g).length) buildings.push({ G, base: spec.base });
    if (G?.spills?.length) spills.push(...G.spills);
