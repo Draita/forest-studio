@@ -42,33 +42,91 @@ export const vn = (s, x, y) => {
  return a + (b - a) * ux + (c - a + (a - b - c + d) * ux) * uy;
 };
 
-/* snow on a flat top of a facade module (sill, box, ledge, canopy, rail ...): a two-step pillow, a lip slab that overhangs the front and sides, then a domed slab on it, resting exactly on
-   the host's top surface `top` (bottom faces skipped, no gap, no float) and tucked against the wall (z0 = wall side). Thickness from the scene snow like the roof slabs, varied per place
-   (own hash). Runs longer than the kind's seg are cut into pieces of slightly different depth. Merged into the 'rsnow' buffer, so no extra draw call. Records B.caps for the checks. */
+/* snow on a flat top of a facade module (sill, box, ledge, canopy, rail ...): a rounded pillow (buildingLook.json snowCaps.round): a lofted grid, tucked against the wall (z0 = wall side),
+   crest at `peak` of the depth, a front roll that overhangs the edge and droops below the surface, rounded run ends, lumpy per vertex (world-keyed noise, so neighbours agree), resting
+   exactly on the host's top surface `top` (bottom row on the surface, no gap, no float). Thickness from the scene snow like the roof slabs, varied per place (own hash). Runs longer than
+   the kind's seg are cut into pieces of slightly different depth, only the true run ends are rounded. Merged into the 'rsnow' buffer, so no extra draw call. Records B.caps for the checks. */
 export function snowCap(B, f, pal, kind, cx, top, z0, z1, w, meta, kk = 1) {
  const S = SC[kind];
  if (!S || !(pal.sn >= SC.minSn) || w < 0.05 || z1 <= z0) return;
+ const R = SC.round;
  const p = toW(f, cx, top, (z0 + z1) / 2);
  const th = kk * S.k * (SC.base + SC.gain * pal.sn) * (0.8 + 0.4 * hh(pal.seed + 211, Math.round(p[0] * 10), Math.round(p[1] * 10) + Math.round(p[2] * 10) * 977));
  const n = S.seg && w > S.seg ? Math.ceil(w / S.seg) : 1;
  const sw = w / n;
- const t1 = th * S.lipShare;
- const d1 = z1 - z0 + S.lip;
- const d2 = d1 - S.inset;
+ const zf = z1 + S.lip + R.lip;
+ const zb = z0 - 0.01;
  (B.caps ||= []);
+ const buf = B.buf('rsnow');
  for (let i = 0; i < n; i++) {
-  const x = cx - w / 2 + sw * (i + 0.5);
+  const xa = cx - w / 2 + sw * i - (i === 0 ? S.lip : 0.02);
+  const xb = cx - w / 2 + sw * (i + 1) + (i === n - 1 ? S.lip : 0.02);
   const k = n > 1 ? 0.85 + 0.3 * hh(pal.seed + 212, Math.round(p[0] * 10) + i, Math.round(p[1] * 10) + Math.round(p[2] * 10) * 977) : 1;
-  const a = t1 * k;
-  const b = (th - t1) * k;
-  if (S.one) {
-   B.box('rsnow', f, x, top + (a + b) / 2, z0 + d1 / 2, sw + 2 * S.lip, a + b, d1, pal.SNOW, 'bd');
-   B.caps.push({ kind, bottom: top + (a + b) / 2 - (a + b) / 2, surface: top, top: top + a + b, wall: meta ? meta.wall : -1, u: meta ? meta.u : 0, y: meta ? meta.y : 0 });
-   continue;
+  const T = th * k;
+  const endR = Math.min(R.endR, (xb - xa) / 2);
+  /* columns: uniform along the run, plus extra ones inside the rounded true ends so the end stays round */
+  const x0c = xa + (i === 0 ? endR : 0);
+  const x1c = xb - (i === n - 1 ? endR : 0);
+  const mid = Math.max(1, Math.ceil((x1c - x0c) / R.cols));
+  const xsC = [xa, ...(i === 0 ? [xa + endR * 0.22, xa + endR * 0.5, xa + endR * 0.78] : [])];
+  for (let c = i === 0 ? 0 : 1; c <= mid; c++) xsC.push(x0c + ((x1c - x0c) * c) / mid);
+  if (i === n - 1) xsC.push(xb - endR * 0.78, xb - endR * 0.5, xb - endR * 0.22, xb);
+  const xs = xsC.filter((x, q) => !q || x - xsC[q - 1] > 1e-4);
+  const nc = xs.length - 1;
+  const nr = R.rows;
+  /* surface point of the pillow at local x and depth share s (s > 1: the closing row under the front lip) */
+  const F = (x, s) => {
+   if (s > 1) return [x, top + 0.002, zf - 0.025];
+   const q = toW(f, x, 0, zb + s * (zf - zb));
+   const t = s <= R.peak ? 0 : (s - R.peak) / (1 - R.peak);
+   let prof = s <= R.peak ? R.wall + (1 - R.wall) * Math.sin((Math.PI / 2) * (s / R.peak)) : Math.cos((Math.PI / 2) * t ** 1.2);
+   const de = Math.min(i === 0 ? x - xa : 1e9, i === n - 1 ? xb - x : 1e9);
+   const e = de >= endR ? 1 : Math.sqrt(Math.max(0, 1 - (1 - de / endR) ** 2));
+   const bm = 1 + R.bulge * Math.sin((Math.PI * (x - xa)) / (xb - xa));
+   const nz = 1 + R.noise * 2 * (vn(pal.seed + 213, q[0] * 2.3 + q[1] * 1.7, q[2] * 2.3) - 0.5);
+   return [x, top + (T * bm * prof * nz - R.droop * T * t ** 2.5) * e, q.length ? zb + s * (zf - zb) : 0];
+  };
+  const sRow = j => (j > nr ? 1.05 : j / nr);
+  const base = buf.P.length / 3;
+  for (let j = 0; j <= nr + 1; j++) {
+   for (let c = 0; c <= nc; c++) {
+    const x = xs[c];
+    const s = sRow(j);
+    const P0 = F(x, s);
+    const dx = F(Math.min(xb, x + 0.02), s);
+    const dx0 = F(Math.max(xa, x - 0.02), s);
+    const ds = F(x, Math.min(1, s + 0.02));
+    const ds0 = F(x, Math.max(0, s - 0.02));
+    const tx = [dx[0] - dx0[0], dx[1] - dx0[1], dx[2] - dx0[2]];
+    const ts = [ds[0] - ds0[0], ds[1] - ds0[1], ds[2] - ds0[2]];
+    const ln = j > nr ? [0, -0.3, 1] : [ts[1] * tx[2] - ts[2] * tx[1], ts[2] * tx[0] - ts[0] * tx[2], ts[0] * tx[1] - ts[1] * tx[0]];
+    const ll = Math.hypot(ln[0], ln[1], ln[2]) || 1;
+    const wp = toW(f, P0[0], P0[1], P0[2]);
+    buf.P.push(wp[0], wp[1], wp[2]);
+    buf.N.push((f.r[0] * ln[0] + f.n[0] * ln[2]) / ll, ln[1] / ll, (f.r[2] * ln[0] + f.n[2] * ln[2]) / ll);
+    buf.C.push(Math.min(0.9, pal.SNOW[0]), Math.min(0.9, pal.SNOW[1]), Math.min(0.9, pal.SNOW[2]));
+    buf.U.push(wp[0], wp[2]);
+   }
   }
-  B.box('rsnow', f, x, top + a / 2, z0 + d1 / 2, sw + 2 * S.lip, a, d1, pal.SNOW, 'bd');
-  B.box('rsnow', f, x, top + a + b / 2, z0 + d2 / 2, Math.max(0.02, sw + 2 * (S.lip - S.inset)), b, d2, pal.SNOW, 'bd');
-  B.caps.push({ kind, bottom: top + a / 2 - a / 2, surface: top, top: top + a + b, wall: meta ? meta.wall : -1, u: meta ? meta.u : 0, y: meta ? meta.y : 0 });
+  const W = nc + 1;
+  for (let j = 0; j <= nr; j++) {
+   for (let c = 0; c < nc; c++) {
+    const a0 = base + j * W + c;
+    const b0 = a0 + 1;
+    const c0 = a0 + W + 1;
+    const d0 = a0 + W;
+    for (const [u, v, q] of [[a0, d0, c0], [a0, c0, b0]]) {
+     const g = [0, 1, 2].map(m => [u, v, q].map(id => buf.P[id * 3 + m]));
+     const e1 = [g[0][1] - g[0][0], g[1][1] - g[1][0], g[2][1] - g[2][0]];
+     const e2 = [g[0][2] - g[0][0], g[1][2] - g[1][0], g[2][2] - g[2][0]];
+     const cr = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+     const nv = [u, v, q].reduce((acc, id) => acc + cr[0] * buf.N[id * 3] + cr[1] * buf.N[id * 3 + 1] + cr[2] * buf.N[id * 3 + 2], 0);
+     if (nv >= 0) buf.I.push(u, v, q);
+     else buf.I.push(u, q, v);
+    }
+   }
+  }
+  B.caps.push({ kind, bottom: top, surface: top, top: top + T * (1 + R.bulge * 0.5), wall: meta ? meta.wall : -1, u: meta ? meta.u : 0, y: meta ? meta.y : 0 });
  }
 }
 
@@ -280,7 +338,44 @@ export function window_(B, m, f, pal, lit, rc = 0) {
  const wd = WG.dim[0] + (WG.dim[1] - WG.dim[0]) * wk;
  const ww = (wh(pal.seed, m, 5) - 0.5) * 2 * WG.warm;
  const gl = lv ? [g[0] * wd * (1 + ww), g[1] * wd, g[2] * wd * (1 - ww)] : gc;
- B.quad(lv ? 'wglassq' + lv : gk, toW(f, -w / 2, y, 0.015), toW(f, w / 2, y, 0.015), toW(f, w / 2, y + h, 0.015), toW(f, -w / 2, y + h, 0.015), f.n, gl, lv ? { uv: [[0, 0], [1, 0], [1, 1], [0, 1]] } : undefined);
+ /* frost at the lower corners of old-town panes with snow lying (facadeDetail.frost): the glass becomes a small grid whose vertex colours fade to frost white towards a lower corner, with a noisy edge (soft gradient, no extra translucent geometry); own hash per window and corner */
+ const FR = FD.frost;
+ const fc2 = [];
+ if (FR && kind !== 'hatch' && pal.sn >= SC.minSn && !pal.mod) {
+  for (const sd of [-1, 1]) {
+   if (wh(pal.seed, m, 80 + sd) >= FR.odds * Math.min(1, pal.sn * 2)) continue;
+   fc2.push({ sd, r: lerp(FR.r, wh(pal.seed, m, 90 + sd)) * Math.min(w, h * 0.8) / 0.8 });
+  }
+ }
+ if (!fc2.length) {
+  B.quad(lv ? 'wglassq' + lv : gk, toW(f, -w / 2, y, 0.015), toW(f, w / 2, y, 0.015), toW(f, w / 2, y + h, 0.015), toW(f, -w / 2, y + h, 0.015), f.n, gl, lv ? { uv: [[0, 0], [1, 0], [1, 1], [0, 1]] } : undefined);
+ } else {
+  const NX = FR.grid[0];
+  const NY = FR.grid[1];
+  const vc = (ix, iy) => {
+   const x = -w / 2 + (w * ix) / NX;
+   const yy = y + (h * iy) / NY;
+   let t = 0;
+   for (const C of fc2) {
+    const d = Math.hypot((x - C.sd * w / 2) / C.r, (yy - y) / (C.r * 1.15));
+    const nz = 0.55 + 0.9 * wh(pal.seed + 7 * ix + 13 * iy, m, 120 + C.sd);
+    t = Math.max(t, Math.min(1, Math.max(0, 1 - d * nz)) ** FR.soft);
+   }
+   t *= FR.k;
+   return { p: toW(f, x, yy, 0.015), u: [ix / NX, iy / NY], c: gl.map((v, i) => v + (Math.max(FR.col[i], v) - v) * t) };
+  };
+  const G = [];
+  for (let iy = 0; iy <= NY; iy++) {
+   G.push([]);
+   for (let ix = 0; ix <= NX; ix++) G[iy].push(vc(ix, iy));
+  }
+  for (let iy = 0; iy < NY; iy++) {
+   for (let ix = 0; ix < NX; ix++) {
+    const q = [G[iy][ix], G[iy][ix + 1], G[iy + 1][ix + 1], G[iy + 1][ix]];
+    B.quad(lv ? 'wglassq' + lv : gk, q[0].p, q[1].p, q[2].p, q[3].p, f.n, (p, i) => q[i].c, lv ? { uv: q.map(v => v.u) } : undefined);
+   }
+  }
+ }
  /* inner reveal: the wall thickness around the opening */
  const rv = pal.wall.map(x => x * 0.8);
  B.box(pal.wk, f, -w / 2 - 0.02, c, 0.0, 0.04, h, 0.06, rv);
@@ -328,9 +423,35 @@ export function window_(B, m, f, pal, lit, rc = 0) {
    const bd = lerp(FB.d, wh(pal.seed, m, 38));
    const bx = (wh(pal.seed, m, 39) - 0.5) * (w * 0.95 - bw);
    const top = y - 0.05;
-   B.box(pal.fk, fo, bx, top - bh / 2, 0.15 + bd / 2, bw, bh, bd, bc, 'b');
-   /* rim board, a darker front strip */
-   B.box(pal.fk, fo, bx, top - 0.011, 0.15 + bd / 2, bw + 0.03, 0.03, bd + 0.03, bc.map(x => x * 0.85), 'bd');
+   /* tapered trough (buildingLook.json facadeDetail.box.taper): narrower and shallower at the foot, front of horizontal planks with a dark gap between, rim boards round the top */
+   const ti = Math.min(bd * 0.5, FB.taper);
+   const yb0 = top - bh;
+   const Q = (x, y, z) => toW(fo, x, y, z);
+   const zt = 0.15 + bd;
+   const zbt = zt - ti;
+   const x0t = bx - bw / 2;
+   const x1t = bx + bw / 2;
+   const sx = ti * 0.8;
+   const nF = [0, ti / bh, 1];
+   const np2 = Math.max(2, Math.round(bh / FB.plank));
+   const tone = q => bc.map(x => x * q);
+   B.quad(pal.fk, Q(x0t + sx, yb0, zbt - 0.004), Q(x1t - sx, yb0, zbt - 0.004), Q(x1t, top, zt - 0.004), Q(x0t, top, zt - 0.004), nF, tone(0.4));
+   for (let q = 0; q < np2; q++) {
+    const ta = q / np2 + 0.02 / np2;
+    const tb = (q + 1) / np2 - 0.02 / np2;
+    const at = t => [x0t + sx * (1 - t), x1t - sx * (1 - t), yb0 + bh * t, zbt + ti * t];
+    const A = at(ta);
+    const Bq = at(tb);
+    B.quad(pal.fk, Q(A[0], A[2], A[3]), Q(A[1], A[2], A[3]), Q(Bq[1], Bq[2], Bq[3]), Q(Bq[0], Bq[2], Bq[3]), nF, tone(0.9 + 0.2 * wh(pal.seed + 17 * q, m, 60)));
+   }
+   for (const sd2 of [-1, 1]) {
+    const xs = sd2 < 0 ? x0t : x1t;
+    B.quad(pal.fk, Q(xs + sd2 * -sx, yb0, 0.15), Q(xs + sd2 * -sx, yb0, zbt), Q(xs, top, zt), Q(xs, top, 0.15), [sd2, 0.05, 0], tone(0.78));
+   }
+   B.quad(pal.fk, Q(x0t + sx, yb0, 0.15), Q(x1t - sx, yb0, 0.15), Q(x1t - sx, yb0, zbt), Q(x0t + sx, yb0, zbt), [0, -1, 0], tone(0.4));
+   const rim = tone(0.85);
+   B.box(pal.fk, fo, bx, top - 0.02, zt + 0.006, bw + 0.03, 0.045, 0.02, rim, 'bd');
+   for (const sd2 of [-1, 1]) B.box(pal.fk, fo, bx + sd2 * (bw / 2 + 0.006), top - 0.02, 0.15 + bd / 2, 0.02, 0.045, bd, rim, 'bd');
    /* plant kind (own hash): snow only, evergreen sprigs, blooms, dry stalks */
    let kr = wh(pal.seed, m, 40);
    let kind = 0;

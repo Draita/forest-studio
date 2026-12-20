@@ -207,12 +207,17 @@ export function buildingMesh(spec, snow = 0) {
   const e = edge(fp, i);
   const nn = [e.nx, 0, e.nz];
   const o = 0.04;
-  const A = [e.a[0] + e.nx * o, 0, e.a[1] + e.nz * o];
-  const Bp = [e.b[0] + e.nx * o, 0, e.b[1] + e.nz * o];
+  /* mitred corners: both foundation quads meet at the offset corner point (a plain per-edge offset leaves a daylight gap at convex corners) */
+  const pe = edge(fp, (i + n - 1) % n);
+  const ne = edge(fp, (i + 1) % n);
+  const mA = 1 / Math.max(0.3, 1 + pe.nx * e.nx + pe.nz * e.nz);
+  const mB = 1 / Math.max(0.3, 1 + ne.nx * e.nx + ne.nz * e.nz);
+  const A = [e.a[0] + (pe.nx + e.nx) * o * mA, 0, e.a[1] + (pe.nz + e.nz) * o * mA];
+  const Bp = [e.b[0] + (ne.nx + e.nx) * o * mB, 0, e.b[1] + (ne.nz + e.nz) * o * mB];
   const up = h => [[A[0], h, A[2]], [Bp[0], h, Bp[2]]];
   const lo = up(-0.6 - 0.5 * Math.max(0, spec.plinth - 0.5));
   const hi = up(spec.plinth);
-  B.quad('stone', lo[0], lo[1], hi[1], hi[0], nn, tint(pal.base, 0.9 + 0.2 * rng()));
+  B.quad('stone', lo[0], lo[1], hi[1], hi[0], nn, tint(pal.base, (0.9 + 0.2 * rng()) * LOOK.wallBase.plinthLift));
  }
  /* walls, soffits, bands: wall faces are cut into ~1.2 m cells so the vertex colours can carry plinth soot, eave and sill streaks and blotches */
  const wins = [];
@@ -224,6 +229,8 @@ export function buildingMesh(spec, snow = 0) {
   return w && w.gy >= 0 ? Math.min(w.gy, spec.plinth) : spec.plinth;
  };
  const dampH = (i, u) => WB.damp.h[0] + (WB.damp.h[1] - WB.damp.h[0]) * vn(sd + 47 + i, u * 1.1, 0.3);
+ /* road dirt only where a road is close: the street (frontage) wall gets it in full, back and side walls the share WB.back */
+ const roadK = i => ((spec.walls || [])[i]?.street ? 1 : WB.back);
  const wallCol = (p, e, i) => {
   const u = (p[0] - e.a[0]) * e.dx + (p[2] - e.a[1]) * e.dz;
   const y = p[1];
@@ -241,7 +248,7 @@ export function buildingMesh(spec, snow = 0) {
    const dm = 1 - sstep(dh - WB.damp.feather, dh + WB.damp.feather, y - groundOf(i));
    v *= 1 - WB.damp.k * sn * dm;
    /* dirty splash: the lowest band is browner and blotchy (road spray), densest at the ground */
-   spl = WB.damp.dirt * sn * (1 - sstep(0, WB.damp.dirtH, y - groundOf(i))) * (0.55 + 0.9 * vn(sd + 81 + i, u * 3.1, y * 5));
+   spl = WB.damp.dirt * roadK(i) * sn * (1 - sstep(0, WB.damp.dirtH, y - groundOf(i))) * (0.55 + 0.9 * vn(sd + 81 + i, u * 3.1, y * 5));
   }
   v *= 1 + 0.12 * (vn(sd + 43 + i, u * 1.7, y * 1.7) - 0.5) + 0.08 * (hh(sd + 44, Math.round(u * 1.5), Math.round(y * 1.5) + i * 97) - 0.5);
   v *= 1 - 0.1 * sstep(topY - 1.2, topY, y);
@@ -837,8 +844,23 @@ export function buildingMesh(spec, snow = 0) {
        for (let t = 0.2; t < len - 0.2; t += 0.3 + rng() * 0.6) {
         if (rng() < 0.35) continue;
         const u = t / len;
-        const L = (0.12 + rng() * 0.5) * sn;
-        if (dl > 0.05) B.cone('bice', [a[0] + d[0] * u + out[0] * 0.1, a[1] - 0.04, a[2] + d[2] * u + out[2] * 0.1], 0.025, 0.003, -L, 5, LOOK.ice.col);
+        const L0 = (0.12 + rng() * 0.5) * sn;
+        if (dl > 0.05) {
+         const IC = LOOK.ice;
+         const L = L0 * (1 + IC.corner * Math.max(0, 1 - Math.min(t, len - t) / IC.cornerReach));
+         /* tapered spikes (own hash stream, the rng draws above stay untouched): thickness grows with length, wobble and a slight bend per icicle, a milky frozen collar at the lip, sometimes a shorter twin beside it */
+         const ph = hh(sd + 301, Math.round(u * 997), Math.round(t * 131));
+         const base = [a[0] + d[0] * u + out[0] * 0.1, a[1] + 0.03, a[2] + d[2] * u + out[2] * 0.1];
+         const near = Math.max(0, 1 - Math.min(t, len - t) / IC.cornerReach);
+         const r0 = (IC.r[0] + IC.r[1] * Math.min(1, L / 0.5)) * (0.8 + 0.4 * ph);
+         B.icicle('bice', base, r0, L, IC.sides, IC.base, IC.col, ph, [(ph - 0.5) * IC.bend, (hh(sd + 302, Math.round(u * 997), Math.round(t * 131)) - 0.5) * IC.bend]);
+         /* no collar cone: the first ring of the icicle already sits inside the lip underside, so nothing floats or cups */
+         if (ph > 1 - IC.twin - 0.4 * near) {
+          const tw = d.map(x => x / len);
+          const o2 = 0.06 + 0.05 * ph;
+          B.icicle('bice', [base[0] + tw[0] * o2, base[1], base[2] + tw[2] * o2], r0 * 0.7, L * (0.4 + 0.3 * ph), IC.sides, IC.base, IC.col, ph + 0.3, [0, 0]);
+         }
+        }
        }
       }
      } else {
@@ -908,6 +930,7 @@ export function buildingMesh(spec, snow = 0) {
    if (w && w.party) continue;
    const e = edge(fp, i);
    const y = groundOf(i);
+   const stW = !!w?.street;
    const wv = WB.lee + (1 - WB.lee) * Math.max(0, Math.cos(Math.atan2(e.nz, e.nx) - WB.wind)) ** 1.5;
    const gaps = (spec.modules || []).filter(m => m.type === 'door' && m.wall === i).map(m => [m.u - m.w / 2 - 0.3, m.u + m.w / 2 + 0.3]);
    const segs = Math.max(1, Math.round(e.len / WB.seg));
@@ -923,8 +946,8 @@ export function buildingMesh(spec, snow = 0) {
     const dGap = gaps.some(([a, b]) => Math.abs(u - a) < 1e-4 || Math.abs(u - b) < 1e-4);
     const melt = 1 - sstep(0, WB.doorGap, edgeD);
     const nz = Math.max(0, Math.min(1, WB.noise * (WB.mix[0] * vn(sd + 53 + i, u * 0.45, 0.7) + WB.mix[1] * vn(sd + 91 + i, u * WB.fine, 2.1) + (1 - WB.mix[0] - WB.mix[1]) * r) + (1 - WB.noise) * r));
-    const hh0 = inGap || dGap ? 0 : (WB.h[0] + (WB.h[1] - WB.h[0]) * nz) * sn * (0.35 + 0.65 * wv) * (1 - melt * (1 - WB.doorMelt));
-    return { u, h: hh0, wd: (WB.w[0] + (WB.w[1] - WB.w[0]) * vn(sd + 59 + i, u * 0.6, 1.3)) * (0.5 + 0.5 * wv), melt, gap: inGap };
+    const hh0 = inGap || dGap ? 0 : (WB.h[0] + (WB.h[1] - WB.h[0]) * nz) * sn * (0.35 + 0.65 * wv) * (1 - melt * (1 - WB.doorMelt)) * (stW ? 1 : WB.open[0]);
+    return { u, h: hh0, wd: (WB.w[0] + (WB.w[1] - WB.w[0]) * vn(sd + 59 + i, u * 0.6, 1.3)) * (0.5 + 0.5 * wv) * (stW ? 1 : WB.open[1]), melt, gap: inGap };
    });
    const P = (u, o, yy) => [e.a[0] + e.dx * u + e.nx * o, yy, e.a[1] + e.dz * u + e.nz * o];
    for (let j = 0; j + 1 < st.length; j++) {
@@ -937,10 +960,11 @@ export function buildingMesh(spec, snow = 0) {
     const nr = WB.rows;
     const vtx = (pp, s, tt) => {
      const o = s === 0 ? -WB.inset : s * pp.wd;
-     const pr = (0.5 + 0.5 * Math.cos(Math.PI * s)) ** WB.round;
+     const prf = q => (0.5 + 0.5 * Math.cos(Math.PI * q)) ** WB.round * (1 - WB.scoop * (1 - sstep(0, WB.scoopW, q)));
+     const pr = prf(s) * (s > 0 && s < 1 ? 1 + WB.ripple * (vn(sd + 97 + i, (p0.u + (p1.u - p0.u) * tt) * WB.rippleF, s * 2.6) - 0.5) : 1);
      const hh = (p0.h + (p1.h - p0.h) * tt) * pr;
      const w = (p0.wd + (p1.wd - p0.wd) * tt) * Math.max(s, 1e-3);
-     const dp = s <= 0 || s >= 1 ? 0 : -WB.round * (0.5 + 0.5 * Math.cos(Math.PI * s)) ** (WB.round - 1) * 0.5 * Math.PI * Math.sin(Math.PI * s);
+     const dp = s <= 0 || s >= 1 ? 0 : (prf(Math.min(1, s + 0.015)) - prf(Math.max(0, s - 0.015))) / (Math.min(1, s + 0.015) - Math.max(0, s - 0.015));
      const dhdo = ((p0.h + (p1.h - p0.h) * tt) * dp) / Math.max(1e-3, p0.wd + (p1.wd - p0.wd) * tt);
      const dhdu = ((p1.h - p0.h) / Math.max(0.3, p1.u - p0.u)) * pr;
      const n = [-dhdo * e.nx - dhdu * e.dx, 1, -dhdo * e.nz - dhdu * e.dz];
@@ -949,7 +973,7 @@ export function buildingMesh(spec, snow = 0) {
      const m = (p0.melt + (p1.melt - p0.melt) * tt) * WB.meltGrey + WB.toeGrey * s * s;
      const f = 1 + WB.tint * (vn(sd + 71 + i, uu * 0.35, s * 0.8) * 2 - 1);
      /* grime at the wall side of the wedge: brown splash, patchy along the wall, fading out by `dirt.reach` of the wedge width */
-     const gr = WB.dirt.k * (1 - sstep(0, WB.dirt.reach, s)) * (0.4 + 0.9 * vn(sd + 83 + i, uu * 2.3, 4.1));
+     const gr = WB.dirt.k * roadK(i) * (1 - sstep(0, WB.dirt.reach, s)) * (0.4 + 0.9 * vn(sd + 83 + i, uu * 2.3, 4.1));
      const col = mix(mix(SNOW, WB.dirt.col, Math.min(1, gr)), dc, Math.min(1, m)).map(x => x * f);
      return { p: P(uu, o, y + hh + (s >= 1 ? 0.01 : 0)), n: n.map(x => x / nl), c: col, uv: [uu, o] };
     };
