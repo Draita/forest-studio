@@ -77,13 +77,13 @@ export function snowCap(B, f, pal, kind, cx, top, z0, z1, w, meta, kk = 1) {
   /* columns: uniform along the run, plus extra ones inside the rounded true ends so the end stays round */
   const x0c = xa + (rL ? endR : 0);
   const x1c = xb - (rR ? endR : 0);
-  const mid = Math.max(1, Math.ceil((x1c - x0c) / R.cols));
+  const mid = Math.max(1, Math.ceil((x1c - x0c) / (pal.mod ? R.colsMod : R.cols)));
   const xsC = [xa, ...(rL ? [xa + endR * 0.22, xa + endR * 0.5, xa + endR * 0.78] : [])];
   for (let c = rL ? 0 : 1; c <= mid; c++) xsC.push(x0c + ((x1c - x0c) * c) / mid);
   if (rR) xsC.push(xb - endR * 0.78, xb - endR * 0.5, xb - endR * 0.22, xb);
   const xs = xsC.filter((x, q) => !q || x - xsC[q - 1] > 1e-4);
   const nc = xs.length - 1;
-  const nr = R.rows;
+  const nr = pal.mod ? R.rowsMod : R.rows;
   /* surface point of the pillow at local x and depth share s (s > 1: the closing row under the front lip) */
   const F = (x, s) => {
    const zfx = zf + windK * (Math.max(0, windDir > 0 ? (x - xa) / (xb - xa) : (xb - x) / (xb - xa)) ** 1.6);
@@ -118,7 +118,8 @@ export function snowCap(B, f, pal, kind, cx, top, z0, z1, w, meta, kk = 1) {
     buf.P.push(wp[0], wp[1], wp[2]);
     buf.N.push((f.r[0] * ln[0] + f.n[0] * ln[2]) / ll, ln[1] / ll, (f.r[2] * ln[0] + f.n[2] * ln[2]) / ll);
     buf.C.push(Math.min(0.9, pal.SNOW[0]), Math.min(0.9, pal.SNOW[1]), Math.min(0.9, pal.SNOW[2]));
-    buf.U.push(wp[0], wp[2]);
+    /* uv skewed by height (SC.round.uvSkew): the front roll and the sides are steep, a plain (x, z) projection stretched the grain into vertical streaks there */
+    buf.U.push(wp[0] + R.uvSkew * (wp[1] - top), wp[2] + R.uvSkew * (wp[1] - top));
    }
   }
   const W = nc + 1;
@@ -376,14 +377,15 @@ export function window_(B, m, f, pal, lit, rc = 0) {
    let t = 0;
    for (const C of fc2) {
     const d = Math.hypot((x - C.sd * w / 2) / C.r, (yy - y) / (C.r * 1.15));
-    const nz = 0.55 + 0.9 * wh(pal.seed + 7 * ix + 13 * iy, m, 120 + C.sd);
+    const nz = 0.8 + 0.3 * wh(pal.seed + 7 * ix + 13 * iy, m, 120 + C.sd);
     t = Math.max(t, Math.min(1, Math.max(0, 1 - d * nz)) ** FR.soft);
    }
    /* the bottom edge: a broken band edgeH of the pane tall, patchy along the width (noise per column and row) */
    const eb = Math.max(0, 1 - (ry * h) / (FR.edgeH * h * (0.5 + wh(pal.seed + 5 * ix, m, 130))));
-   t = Math.max(t, FR.edge * eb * (0.4 + 0.9 * wh(pal.seed + 11 * ix + 3 * iy, m, 131)) * (ix % 2 ? 1 : 0.7));
+   t = Math.max(t, FR.edge * eb * (0.75 + 0.5 * wh(pal.seed + 11 * ix + 3 * iy, m, 131)));
    t = Math.min(1, t * FR.gain) * FR.k;
-   return { p: toW(f, x, yy, 0.015), u: [ix / NX, ry], c: gl.map((v, i) => v + (Math.max(FR.col[i], v) - v) * t) };
+   /* vertex colour keeps a soft base share (FR.base, the tracer reads it); the crystalline frost shader (propmats frostMask) reads f = (amount, pane-local x, y) */
+   return { p: toW(f, x, yy, 0.015), u: [ix / NX, ry], f: [t, x + 40 * wh(pal.seed, m, 140), yy - y + 40 * wh(pal.seed, m, 141)], c: gl.map((v, i) => v + (Math.max(FR.col[i], v) - v) * t * FR.base) };
   };
   const G = [];
   for (let iy = 0; iy <= NY; iy++) {
@@ -393,7 +395,7 @@ export function window_(B, m, f, pal, lit, rc = 0) {
   for (let iy = 0; iy < NY; iy++) {
    for (let ix = 0; ix < NX; ix++) {
     const q = [G[iy][ix], G[iy][ix + 1], G[iy + 1][ix + 1], G[iy + 1][ix]];
-    B.quad(lv ? 'wglassq' + lv : gk, q[0].p, q[1].p, q[2].p, q[3].p, f.n, (p, i) => q[i].c, lv ? { uv: q.map(v => wu(v.u[0], v.u[1])) } : undefined);
+    B.quad(lv ? 'wglassq' + lv : gk, q[0].p, q[1].p, q[2].p, q[3].p, f.n, (p, i) => q[i].c, { ...(lv && { uv: q.map(v => wu(v.u[0], v.u[1])) }), fr: q.map(v => v.f) });
    }
   }
  }
@@ -1005,7 +1007,7 @@ export function modern_(B, m, f, pal, k = 0) {
   const lobby = m.var === 'lobby';
   const cols = m.cols || 1;
   const cw = m.w / cols;
-  const sp = lobby ? 0 : MM['curtain/grid'].spandrelH;
+  const sp = lobby ? 0 : MM['curtain/grid'].spandrelH * (M.band ? M.bandSp : 1);
   const mw = MM[lobby ? 'curtain/lobby' : 'curtain/grid'].mullionW;
   const yt = m.y + m.h - 0.1;
   const CF = ML.facade.curtain;
@@ -1025,12 +1027,14 @@ export function modern_(B, m, f, pal, k = 0) {
    pane_(B, f, M, lit, -m.w / 2 + c * cw, m.y + sp, -m.w / 2 + (c + 1) * cw, yt, 0.03, m.wall, k, c, X.paneTilt);
   }
   /* protruding mullions (front + two cheeks standing on the glass plane, modernLook.json fx) and a slab edge band over the spandrel */
-  const md = lobby ? X.lobbyMullionD : X.mullionD;
+  const md = (lobby ? X.lobbyMullionD : X.mullionD) * (M.mullK || 1);
   const P = (x, y, z) => toW(f, x, y, z);
   for (let c = 0; c <= cols; c++) {
    const cx = -m.w / 2 + c * cw;
    const y0 = m.y + sp;
    const major = !lobby && CF.major > 0 && (c + Math.round(m.u * 2)) % CF.major === 0;
+   /* banded towers: only the major mullions stay, the glass reads as long horizontal ribbons between the spandrels */
+   if (M.band && !major && c > 0 && c < cols) continue;
    mullion_(B, f, cx, y0, yt, mw * (major ? CF.majorW : 1), md * (major ? CF.majorD : 1), 0.03, M.frame);
   }
   /* transoms: a head transom on the spandrel top, and on some floors a second one across the vision glass */

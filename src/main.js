@@ -1049,7 +1049,7 @@ function mhFigs(q) {
    return at(Math.sin(a) * 0.55, Math.cos(a) * 0.55, Math.atan2(-Math.sin(a), -Math.cos(a)), 3 + i, i ? 'stand' : 'talk');
   });
  }
- return [at(0, 0, 0, 1, q.type === 'person-walk' ? 'walk' : 'stand')];
+ return [at(0, 0, 0, 1, q.type === 'person-walk' ? (TLIFE.people.walks ? pickW(TLIFE.people.walks, hsh(q.x, q.z, 91)) : 'walk') : 'stand')];
 }
 /* boot prints behind the crowd's walkers (the always-visible night tier 0), appended to the town's trails: townLife.json trails.crowd = prints per walker, step (m), side offset (m) */
 function crowdPrints(o, tr) {

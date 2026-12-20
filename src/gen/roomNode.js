@@ -82,6 +82,27 @@ export const roomEmissive = R => {
  col = col.add(glow.mul(lampMask).mul(R.lampDisc));
  col = col.add(vec3(0.45, 0.7, 1.0).mul(mon).mul(fur).mul(0.9));
  col = col.mul(mix(1.0, R.shopGain, shop));
+ /* mid-depth silhouette plane (R.sil): a 2D cut-out standing at a hashed depth, hit before the back wall; offices get a desk with a partition, flats a sofa with a floor lamp (its shade glows) */
+ const sil = R.sil;
+ if (sil) {
+  const dp = D.mul(H(40).mul(sil.depth[1] - sil.depth[0]).add(sil.depth[0]));
+  const tp = dp.negate().div(dz);
+  const pxn = xm.add(dx.mul(tp)).div(w);
+  const py = ym.add(dy.mul(tp));
+  const inFront = step(tp, t).mul(step(0, tp)).mul(float(1).sub(shop));
+  const office = step(0.5, H(41));
+  const a0 = H(42).mul(0.5).add(0.08);
+  const desk = step(a0, pxn).mul(step(pxn, a0.add(H(43).mul(0.2).add(0.28)))).mul(step(py, 0.76));
+  const part = step(a0.add(0.45), pxn).mul(step(pxn, a0.add(0.47))).mul(step(py, 1.4));
+  const sofa = step(a0, pxn).mul(step(pxn, a0.add(0.32))).mul(step(py, 0.5).add(step(py, 0.85).mul(step(pxn, a0.add(0.07)))).min(1));
+  const lampX = a0.add(0.4);
+  const pole = step(abs(pxn.sub(lampX)), 0.008).mul(step(py, 1.45));
+  const shade = step(length(vec2(pxn.sub(lampX).mul(w), py.sub(1.55))), 0.2);
+  const shp = mix(max(sofa, pole), max(desk, part), office);
+  const silM = inFront.mul(shp.max(shade.mul(float(1).sub(office))));
+  col = mix(col, col.mul(sil.dark), silM.mul(float(1).sub(shade.mul(float(1).sub(office)))).mul(0.9));
+  col = col.add(glow.mul(shade).mul(float(1).sub(office)).mul(inFront).mul(sil.lamp));
+ }
  /* side curtains (fold ripples) and a pulled blind (slats): both sit on the window plane */
  const u01 = xm.div(w);
  const edge = min(u01, float(1).sub(u01));

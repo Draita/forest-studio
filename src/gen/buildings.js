@@ -177,7 +177,15 @@ export function buildingMesh(spec, snow = 0) {
   pal.wall = hex(P.spandrel || P.wall).map(x => x * tone);
   pal.trim = pal.wall.map(x => x * 1.15);
   pal.frame = hex(P.frame);
-  pal.mod = { look, sd, tone, reveal: ML.facade.reveal[0] + (ML.facade.reveal[1] - ML.facade.reveal[0]) * hh(sd, 960), glass: hex(P.glass), frame: pal.frame, spandrel: hex(P.spandrel || P.glass), wall: pal.wall };
+  /* per-building metalwork (modernLook.json variety): mullion colour, spandrel colour, mullion depth scale, horizontal banding */
+  const VR = ML.variety;
+  const pickC = (list, s) => { let r = hh(sd, s) * list.reduce((a, q) => a + q[1], 0); for (const q of list) { r -= q[1]; if (r <= 0) return hex(q[0]); } return hex(list[0][0]); };
+  const frame = hh(sd, 970) < VR.frameChance ? pickC(VR.frames, 971) : pal.frame;
+  pal.frame = frame;
+  const spandrel = hh(sd, 972) < VR.spandrelChance ? pickC(VR.spandrels, 973).map(x => x * (0.9 + 0.2 * hh(sd, 974))) : hex(P.spandrel || P.glass);
+  const mullK = VR.mullDepth[0] + (VR.mullDepth[1] - VR.mullDepth[0]) * hh(sd, 975);
+  const band = hh(sd, 976) < VR.bandChance ? 1 : 0;
+  pal.mod = { mullK, band, bandSp: VR.bandSpandrel, look, sd, tone, reveal: ML.facade.reveal[0] + (ML.facade.reveal[1] - ML.facade.reveal[0]) * hh(sd, 960), glass: hex(P.glass), frame: pal.frame, spandrel, wall: pal.wall };
  }
  const fl = spec.floors || [];
  const ys = [];
@@ -938,7 +946,7 @@ export function buildingMesh(spec, snow = 0) {
    const openB = !(spec.walls || [])[(i + 1) % n]?.party;
    const wv = WB.lee + (1 - WB.lee) * Math.max(0, Math.cos(Math.atan2(e.nz, e.nx) - WB.wind)) ** 1.5;
    const gaps = (spec.modules || []).filter(m => m.type === 'door' && m.wall === i).map(m => [m.u - m.w / 2 - 0.3, m.u + m.w / 2 + 0.3]);
-   const segs = Math.max(1, Math.round(e.len / WB.seg));
+   const segs = Math.max(1, Math.round(e.len / (modern ? WB.segMod : WB.seg)));
    const us = [0, e.len];
    for (let s = 1; s < segs; s++) us.push((s / segs) * e.len);
    for (const [a, b] of gaps) us.push(Math.max(0, Math.min(e.len, a)), Math.max(0, Math.min(e.len, b)));
@@ -952,7 +960,7 @@ export function buildingMesh(spec, snow = 0) {
     const melt = 1 - sstep(0, WB.doorGap, edgeD);
     const nz = Math.max(0, Math.min(1, WB.noise * (WB.mix[0] * vn(sd + 53 + i, u * 0.45, 0.7) + WB.mix[1] * vn(sd + 91 + i, u * WB.fine, 2.1) + (1 - WB.mix[0] - WB.mix[1]) * r) + (1 - WB.noise) * r));
     const cn = 1 + WB.corner[1] * ((openA ? 1 - sstep(0, WB.corner[0], u) : 0) + (openB ? 1 - sstep(0, WB.corner[0], e.len - u) : 0));
-    const hh0 = inGap || dGap ? 0 : (WB.h[0] + (WB.h[1] - WB.h[0]) * nz) * sn * (0.35 + 0.65 * wv) * (1 - melt * (1 - WB.doorMelt)) * (stW ? 1 : WB.open[0]) * cn;
+    const hh0 = inGap || dGap ? 0 : (WB.h[0] + (WB.h[1] - WB.h[0]) * nz) * sn * (0.35 + 0.65 * wv) * (WB.doorMelt + (1 - WB.doorMelt) * sstep(0, WB.doorGap, edgeD)) * (stW ? 1 : WB.open[0]) * cn;
     return { u, h: hh0, wd: (WB.w[0] + (WB.w[1] - WB.w[0]) * vn(sd + 59 + i, u * 0.6, 1.3)) * (0.5 + 0.5 * wv) * (stW ? 1 : WB.open[1]), melt, gap: inGap };
    });
    const P = (u, o, yy) => [e.a[0] + e.dx * u + e.nx * o, yy, e.a[1] + e.dz * u + e.nz * o];
@@ -963,10 +971,10 @@ export function buildingMesh(spec, snow = 0) {
     if (p0.h + p1.h < 0.004) continue;
     /* soft rounded cross-section: wd-wide cosine bell, rows from just inside the wall (no seam) to the toe; per-vertex normals from the true height field, snow colour with a faint
        low-frequency tint and a hint of grey only toward the street side and beside doors (melt) */
-    const nr = WB.rows;
-    const vtx = (pp, s, tt) => {
+    const nr = modern ? WB.rowsMod : WB.rows;
+    const vtx = (pp, s, tt, sk) => {
      const o = s === 0 ? -WB.inset : s * pp.wd;
-     const prf = q => (0.5 + 0.5 * Math.cos(Math.PI * q)) ** WB.round * (1 - WB.scoop * (1 - sstep(0, WB.scoopW, q)));
+     const prf = q => (1 - WB.cove) * (0.5 + 0.5 * Math.cos(Math.PI * q)) ** WB.round * (1 - WB.scoop * (1 - sstep(0, WB.scoopW, q))) + WB.cove * (1 - q) ** WB.coveP;
      const pr = prf(s) * (s > 0 && s < 1 ? 1 + WB.ripple * (vn(sd + 97 + i, (p0.u + (p1.u - p0.u) * tt) * WB.rippleF, s * 2.6) - 0.5) : 1);
      const hh = (p0.h + (p1.h - p0.h) * tt) * pr;
      const w = (p0.wd + (p1.wd - p0.wd) * tt) * Math.max(s, 1e-3);
@@ -981,28 +989,52 @@ export function buildingMesh(spec, snow = 0) {
      /* grime at the wall side of the wedge: brown splash, patchy along the wall, fading out by `dirt.reach` of the wedge width */
      const gr = WB.dirt.k * roadK(i) * (1 - sstep(0, WB.dirt.reach, s)) * (0.4 + 0.9 * vn(sd + 83 + i, uu * 2.3, 4.1));
      const col = mix(mix(SNOW, WB.dirt.col, Math.min(1, gr)), dc, Math.min(1, m)).map(x => x * f);
-     const ys = spec.snowAt ? Math.max(y, spec.snowAt(e.a[0] + e.dx * uu + e.nx * Math.max(0, o), e.a[1] + e.dz * uu + e.nz * Math.max(0, o)) + WB.lift) : y;
-     return { p: P(uu, o, ys + hh + (s >= 1 ? 0.01 : 0)), n: n.map(x => x / nl), c: col, uv: [uu, o] };
+     const ys = spec.snowAt ? (spec.snowAt(e.a[0] + e.dx * uu + e.nx * Math.max(0, o), e.a[1] + e.dz * uu + e.nz * Math.max(0, o)) + WB.lift) : y;
+     const pw = P(uu, o, ys + hh + (s >= 1 ? WB.toe : 0) - (sk ? WB.skirt : 0));
+     /* world-aligned uv like the ground snow (same normal-map grain and direction at the toe, no seam) */
+     return { p: pw, n: n.map(x => x / nl), c: col, uv: [pw[0], pw[2]] };
     };
     const buf = B.buf('rsnow');
     const base = buf.P.length / 3;
-    for (let q = 0; q <= nr; q++) {
+    for (let q = 0; q <= nr + 1; q++) {
      for (let t = 0; t < 2; t++) {
-      const v = vtx(t ? p1 : p0, q / nr, t);
+      const v = vtx(t ? p1 : p0, Math.min(1, q / nr), t, q > nr);
       buf.P.push(...v.p);
       buf.N.push(...v.n);
       buf.C.push(...v.c.map(x => Math.min(0.9, Math.max(0, x))));
       buf.U.push(...v.uv);
      }
     }
-    for (let q = 0; q < nr; q++) {
+    for (let q = 0; q <= nr; q++) {
      const a = base + q * 2;
      const b = a + 1;
      const c = a + 3;
      const d = a + 2;
      buf.I.push(a, b, c, a, c, d); /* counter-clockwise seen from above: the wedge is a front face from outside */
     }
-    drifts.push({ wall: i, u0: p0.u, u1: p1.u, h0: p0.h, h1: p1.h, vs: base, ve: base + (nr + 1) * 2 });
+    /* closed solid: a vertical end curtain (profile down to the skirt line) where the run ends abruptly, so no side view looks under the sheet */
+    if (!modern) {
+     for (const [pe, sg, on] of [[p0, -1, j === 0], [p1, 1, j === st.length - 2]]) {
+      if (!on || pe.h < 0.004 || pe.gap) continue;
+      const cb = buf.P.length / 3;
+      for (let q = 0; q <= nr + 1; q++) {
+       const v = vtx(pe, Math.min(1, q / nr), sg < 0 ? 0 : 1, q > nr);
+       for (const dn of [0, 1]) {
+        buf.P.push(v.p[0], v.p[1] - (dn ? WB.skirt : 0), v.p[2]);
+        buf.N.push(sg * e.dx, 0, sg * e.dz);
+        buf.C.push(...v.c.map(x => Math.min(0.9, Math.max(0, x))));
+        buf.U.push(v.uv[0], v.uv[1]);
+       }
+      }
+      for (let q = 0; q <= nr; q++) {
+       const a0 = cb + q * 2;
+       const q0 = [a0, a0 + 2, a0 + 3, a0 + 1];
+       if (sg < 0) buf.I.push(q0[0], q0[1], q0[2], q0[0], q0[2], q0[3]);
+       else buf.I.push(q0[0], q0[2], q0[1], q0[0], q0[3], q0[2]);
+      }
+     }
+    }
+    drifts.push({ wall: i, u0: p0.u, u1: p1.u, h0: p0.h, h1: p1.h, vs: base, ve: base + (nr + 2) * 2 });
    }
   }
  }
