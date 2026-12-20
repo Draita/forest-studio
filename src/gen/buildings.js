@@ -757,7 +757,7 @@ export function buildingMesh(spec, snow = 0) {
    if (m.type === 'rooftop' && crown && Math.hypot(m.pos[0] - crown.x, m.pos[1] - crown.z) < crown.r + Math.hypot(m.w, m.d) / 2) continue;
    if (m.type === 'dormer') dormer_(B, m, pal, sn, SNOW);
    else if (m.type === 'chimney') chimney_(B, m, pal, sn, SNOW);
-   else if (m.type === 'rooftop') rooftop_(B, m);
+   else if (m.type === 'rooftop') rooftop_(B, m, pal);
    continue;
   }
   if (!(m.wall >= 0 && m.wall < n)) continue;

@@ -761,18 +761,13 @@ export function modern_(B, m, f, pal, k = 0) {
   const n = m.cols || 1;
   for (let i = 0; i <= n; i++) B.box('metal', f, -m.w / 2 + m.w * i / n, m.y + m.h / 2, 0.08, MM['curtain/grid'].mullionW, m.h, 0.1, MC.metal);
  } else if (m.type === 'shopfront' && M) shop_(B, m, f, pal);
- else if (m.type === 'balcony') {
-  const slab = MM['balcony/bar'].slab;
-  B.box('concrete', f, 0, m.y + slab / 2, dep / 2, m.w, slab, dep, MC.slab);
-  B.box('metal', f, 0, m.y + 0.6, dep - 0.03, m.w, MC.railH, 0.04, MC.metal);
-  snowCap(B, f, pal, 'balcony', 0, m.y + slab, 0, dep - 0.05, m.w);
-  snowCap(B, f, pal, 'rail', 0, m.y + 0.6 + MC.railH / 2, dep - 0.05, dep - 0.01, m.w);
-  balconyClutter_(B, m, f, pal, m.y + slab, dep, m.y + 0.6 + MC.railH / 2);
- } else if (m.type === 'pier') {
+ else if (m.type === 'balcony') balcony_(B, m, f, pal, dep);
+ else if (m.type === 'pier') {
   B.box('concrete', f, 0, m.y + m.h / 2, m.d / 2, m.w, m.h, m.d, M ? M.wall.map(x => x * 1.1) : MC.slab, 'bd');
  } else if (m.type === 'canopy') {
   B.box('metal', f, 0, m.y + m.h / 2, m.d / 2, m.w, m.h, m.d, MC.canopy);
   snowCap(B, f, pal, 'canopy', 0, m.y + m.h, 0, m.d, m.w);
+  canopyDetail_(B, m, f);
  }
 }
 
@@ -842,8 +837,158 @@ function shop_(B, m, f, pal) {
  }
 }
 
-/* rooftop plant of the modern styles: m = { var, pos, rot, y, w, h, d }; every kind a few boxes / cylinders, colours from MC.rooftop varied per unit (own hash) */
-export function rooftop_(B, m) {
+/* local normal -> world (frame f: x = f.r, z = f.n) */
+const nwOf = (f, v) => [f.r[0] * v[0] + f.n[0] * v[2], v[1], f.r[2] * v[0] + f.n[2] * v[2]];
+/* quad in the y-z plane at x (a cheek / side face), facing +x for sg > 0, -x otherwise */
+const sideQ = (B, k, f, x, ya, yb, z0, z1, sg, col) => {
+ const P = (y, z) => toW(f, x, y, z);
+ if (sg > 0) B.quad(k, P(ya, z1), P(ya, z0), P(yb, z0), P(yb, z1), f.r, col);
+ else B.quad(k, P(ya, z0), P(ya, z1), P(yb, z1), P(yb, z0), f.r.map(x => -x), col);
+};
+/* thin rod in the y-z plane at x from (yA, zA) to (yB, zB): a face and a crossing face */
+const rod_ = (B, f, x, yA, zA, yB, zB, r, col) => {
+ const dy = yB - yA;
+ const dz = zB - zA;
+ const L = Math.hypot(dy, dz) || 1;
+ const ny = dz / L;
+ const nz = -dy / L;
+ const P = (xx, y, z) => toW(f, xx, y, z);
+ B.quad('metal', P(x - r, yA, zA), P(x + r, yA, zA), P(x + r, yB, zB), P(x - r, yB, zB), nwOf(f, [0, ny, nz]), col);
+ B.quad('metal', P(x, yA - ny * r, zA - nz * r), P(x, yB - ny * r, zB - nz * r), P(x, yB + ny * r, zB + nz * r), P(x, yA + ny * r, zA + nz * r), f.r.map(v => -v), col);
+};
+
+/* balcony: slab + a railing by m.var (buildingLook.json modern.balc): bar = vertical balusters + top rail, solid = concrete / panel parapet with coping, glass = glass panel + metal top rail.
+   Balusters are two quads each (front + one cheek), the whole balcony merges into the building buffers */
+function balcony_(B, m, f, pal, dep) {
+ const C = MC.balc;
+ const slab = MM['balcony/bar'].slab;
+ const w = m.w;
+ const y0 = m.y + slab;
+ const top = m.y + 0.6 + MC.railH / 2;
+ const v = m.var === 'solid' || m.var === 'glass' ? m.var : 'bar';
+ const zf = dep - 0.03;
+ const hx = w / 2 - 0.02;
+ B.box('concrete', f, 0, m.y + slab / 2, dep / 2, w, slab, dep, MC.slab);
+ snowCap(B, f, pal, 'balcony', 0, y0, 0, dep - 0.05, w);
+ if (v === 'bar') {
+  const rl = C.rail;
+  B.box('metal', f, 0, top - rl / 2, zf, w, rl, C.railD, MC.metal);
+  for (const s of [-1, 1]) B.box('metal', f, s * hx, top - rl / 2, dep / 2, C.railD, rl, dep - 0.06, MC.metal);
+  B.box('metal', f, 0, y0 + 0.04, zf, w, 0.04, 0.04, MC.metal);
+  const yb = y0 + C.barBase;
+  const yt = top - rl;
+  const nb = Math.max(2, Math.round((w - 0.1) / C.gap));
+  for (let i = 0; i <= nb; i++) {
+   const x = -w / 2 + 0.05 + (w - 0.1) * i / nb;
+   qd(B, 'metal', f, x - C.bar / 2, yb, x + C.bar / 2, yt, zf + C.railD / 2 - 0.005, C.baluster);
+  }
+  const nc = Math.max(1, Math.round((dep - 0.2) / C.gap2));
+  for (let i = 0; i <= nc; i++) {
+   const z = 0.1 + (dep - 0.2) * i / nc;
+   for (const s of [-1, 1]) {
+    sideQ(B, 'metal', f, s * hx + s * C.bar / 2, yb, yt, z - C.bar / 2, z + C.bar / 2, s, C.baluster);
+   }
+  }
+ } else if (v === 'solid') {
+  const T = C.parapetT;
+  const cp = C.coping;
+  const h = top - C.copingH - y0;
+  const hv = hh(pal.seed, 950, Math.round(m.u * 10) + (m.wall | 0) * 977 + Math.round(m.y * 10) * 31);
+  const col = hv < C.panelChance ? C.panel : MC.slab.map(x => x * C.parapetTint);
+  const mat = hv < C.panelChance ? 'metal' : 'concrete';
+  B.box(mat, f, 0, y0 + h / 2, dep - T / 2, w, h, T, col, 'bd');
+  for (const s of [-1, 1]) B.box(mat, f, s * (w / 2 - T / 2), y0 + h / 2, (dep - T) / 2, T, h, dep - T, col, 'bd');
+  const cc = MC.slab.map(x => x * 1.12);
+  B.box('concrete', f, 0, top - C.copingH / 2, dep - T / 2, w + 2 * cp, C.copingH, T + 2 * cp, cc, 'd');
+  for (const s of [-1, 1]) B.box('concrete', f, s * (w / 2 - T / 2), top - C.copingH / 2, (dep - T) / 2, T + 2 * cp, C.copingH, dep - T + cp, cc, 'd');
+  snowCap(B, f, pal, 'rail', 0, top, dep - T - cp, dep + cp, w + 2 * cp);
+  for (const s of [-1, 1]) snowCap(B, f, pal, 'rail', s * (w / 2 - T / 2), top, 0, dep - T - cp, T + 2 * cp);
+ } else {
+  const gt = C.glassT;
+  const ya = y0 + C.glassLow;
+  const yt = top - C.glassTop;
+  const gh = yt - ya;
+  B.box('wglass', f, 0, ya + gh / 2, zf, w - 0.1, gh, gt, GLASS, 'd');
+  for (const s of [-1, 1]) B.box('wglass', f, s * hx, ya + gh / 2, dep / 2 - 0.02, gt, gh, dep - 0.1, GLASS, 'd');
+  B.box('metal', f, 0, y0 + C.glassLow / 2, zf, w, C.glassLow, 0.05, MC.metal);
+  B.box('metal', f, 0, top - C.glassTop / 2, zf, w, C.glassTop, C.railD, MC.metal);
+  for (const s of [-1, 1]) {
+   B.box('metal', f, s * hx, top - C.glassTop / 2, dep / 2, C.railD, C.glassTop, dep - 0.04, MC.metal);
+   B.box('metal', f, s * (w / 2 - 0.03), (y0 + top) / 2 - C.glassTop / 2, zf, C.post, top - y0 - C.glassTop, C.post, MC.metal, 'd');
+   B.box('metal', f, s * (w / 2 - 0.03), (y0 + top) / 2 - C.glassTop / 2, 0.05, C.post, top - y0 - C.glassTop, C.post, MC.metal, 'd');
+  }
+  snowCap(B, f, pal, 'rail', 0, top, zf - C.railD / 2, zf + C.railD / 2, w);
+  for (const s of [-1, 1]) snowCap(B, f, pal, 'rail', s * hx, top, 0, dep - 0.04, C.railD);
+ }
+ balconyClutter_(B, m, f, pal, y0, dep, top);
+}
+
+/* canopy extras (buildingLook.json modern.canopyU): a drip lip along the front edge, a wall plate and a tie rod to the front edge every rodEvery m */
+function canopyDetail_(B, m, f) {
+ const U = MC.canopyU;
+ const top = m.y + m.h;
+ B.box('metal', f, 0, m.y + (m.h - U.lipH) / 2, m.d + U.lipT / 2, m.w, m.h + U.lipH, U.lipT, MC.canopy.map(x => x * 0.8), 'd');
+ const n = Math.max(2, Math.round(m.w / U.rodEvery) + 1);
+ for (let i = 0; i < n; i++) {
+  const x = -m.w / 2 + 0.3 + (m.w - 0.6) * i / (n - 1);
+  B.box('metal', f, x, top + U.rise, 0.015, U.plate * 2, U.plate * 2, 0.03, MC.metal);
+  rod_(B, f, x, top + U.rise, 0.03, top + 0.01, m.d - 0.06, U.rod, MC.metal);
+  B.box('metal', f, x, top + 0.02, m.d - 0.06, U.plate, 0.04, U.plate, MC.metal);
+ }
+}
+
+/* solar rows: modules in aluminium frames on the tilted plane, snow covering part of the slope from the top with a ragged lower edge (slid off), some modules keep a ridge on the lower frame */
+function solar_(B, m, f, pal) {
+ const S = MC.solarU;
+ const T = S.tilt;
+ const sn = pal && pal.sn >= SC.minSn ? pal.sn : 0;
+ const rows = Math.max(1, Math.floor(m.d / S.rowStep));
+ const dy = T.rise;
+ const dz = T.zHigh - T.zLow;
+ const L = Math.hypot(dy, dz);
+ const ny = dz / L;
+ const nz = -dy / L;
+ const nrm = nwOf(f, [0, ny, nz]);
+ const dn = nwOf(f, [0, -dy / L, -dz / L]);
+ const cols = Math.max(1, Math.round(m.w / S.panel));
+ const pw = m.w / cols;
+ for (let r = 0; r < rows; r++) {
+  const zz = -m.d / 2 + (r + 0.5) * (m.d / rows);
+  const pt = (u, s, o) => toW(f, u, m.y + T.y + dy * s + ny * o, zz + T.zLow + dz * s + nz * o);
+  const hs = i => hh(Math.round(m.pos[0] * 10), Math.round(m.pos[1] * 10), 960 + r * 31 + i);
+  for (let c = 0; c < cols; c++) {
+   const u0 = -m.w / 2 + c * pw + S.gap;
+   const u1 = -m.w / 2 + (c + 1) * pw - S.gap;
+   const tint = 0.9 + 0.2 * hs(c);
+   B.quad('wglass', pt(u0, 0, 0), pt(u1, 0, 0), pt(u1, 1, 0), pt(u0, 1, 0), nrm, MC.solar.map(x => x * tint));
+   const fs = S.frame / L;
+   const o = 0.012;
+   B.quad('metal', pt(u0, 0, o), pt(u1, 0, o), pt(u1, fs, o), pt(u0, fs, o), nrm, S.alu);
+   B.quad('metal', pt(u0, 1 - fs, o), pt(u1, 1 - fs, o), pt(u1, 1, o), pt(u0, 1, o), nrm, S.alu);
+   B.quad('metal', pt(u0, 0, o), pt(u0 + S.frame, 0, o), pt(u0 + S.frame, 1, o), pt(u0, 1, o), nrm, S.alu);
+   B.quad('metal', pt(u1 - S.frame, 0, o), pt(u1, 0, o), pt(u1, 1, o), pt(u1 - S.frame, 1, o), nrm, S.alu);
+   if (!sn) continue;
+   const cover = S.cover[0] + (S.cover[1] - S.cover[0]) * hs(100 + c);
+   const th = (SC.base + SC.gain * sn) * S.k * (0.8 + 0.4 * hs(200 + c));
+   const ns = 4;
+   for (let j = 0; j < ns; j++) {
+    const a = u0 + (u1 - u0) * j / ns;
+    const b = u0 + (u1 - u0) * (j + 1) / ns;
+    let lo = cover >= 0.98 ? 0 : Math.min(0.9, Math.max(0, 1 - cover + S.rag * (hs(300 + c * 4 + j) * 2 - 1)));
+    if (lo <= 0 && hs(400 + c) > S.lip) lo = 0.05;
+    B.quad('rsnow', pt(a, lo, th), pt(b, lo, th), pt(b, 1, th), pt(a, 1, th), nrm, pal.SNOW);
+    B.quad('rsnow', pt(a, lo, 0), pt(b, lo, 0), pt(b, lo, th), pt(a, lo, th), dn, pal.SNOW);
+    if (j === 0) B.quad('rsnow', pt(a, lo, 0), pt(a, lo, th), pt(a, 1, th), pt(a, 1, 0), nwOf(f, [-1, 0, 0]), pal.SNOW);
+    if (j === ns - 1) B.quad('rsnow', pt(b, lo, th), pt(b, lo, 0), pt(b, 1, 0), pt(b, 1, th), nwOf(f, [1, 0, 0]), pal.SNOW);
+   }
+  }
+  B.box('metal', f, 0, m.y + 0.08, zz - 0.1, m.w, 0.16, 0.12, MC.rooftop.map(x => x * 0.85), 'd');
+ }
+}
+
+/* rooftop plant of the modern styles: m = { var, pos, rot, y, w, h, d }; every kind a few boxes / cylinders, colours from MC.rooftop varied per unit (own hash).
+   pal = building palette (snow: every unit gets a snow cap, rect tops through snowCap 'box', round ones a snow cone); tuning in buildingLook.json modern.roofU / solarU */
+export function rooftop_(B, m, pal) {
  const f = frameOf([m.pos[0], 0, m.pos[1]], Math.cos(m.rot), Math.sin(m.rot), -Math.sin(m.rot), Math.cos(m.rot));
  const q = j => hh(Math.round(m.pos[0] * 10), Math.round(m.pos[1] * 10), 940 + j);
  const t = 0.85 + 0.3 * q(1);
@@ -851,34 +996,50 @@ export function rooftop_(B, m) {
  const dark = [0.08, 0.09, 0.1];
  const top = m.y + m.h;
  const v = m.var;
- if (v === 'solar') {
-  const rows = Math.max(1, Math.floor(m.d / 1.0));
-  for (let r = 0; r < rows; r++) {
-   const zz = -m.d / 2 + (r + 0.5) * (m.d / rows);
-   const hh2 = 0.55;
-   B.quad('wglass', toW(f, -m.w / 2, m.y + 0.15, zz - 0.35), toW(f, m.w / 2, m.y + 0.15, zz - 0.35), toW(f, m.w / 2, m.y + 0.15 + hh2, zz + 0.2), toW(f, -m.w / 2, m.y + 0.15 + hh2, zz + 0.2), [0, 0.8, 0.6], MC.solar);
-   B.box('metal', f, 0, m.y + 0.08, zz - 0.1, m.w, 0.16, 0.12, base, 'd');
-  }
-  return;
- }
+ const RU = MC.roofU;
+ const N = RU.seg;
+ const sn = pal && pal.sn >= SC.minSn ? pal.sn : 0;
+ const sth = k => Math.min(0.2, (SC.base + SC.gain * sn) * RU.k * k * (0.85 + 0.3 * q(7)));
+ /* snow cone over a round top: base radius r0 at y, tapering to r1 */
+ const dome = (x, y, z, r0, r1, h) => {
+  if (!sn) return;
+  const th = sth(1);
+  if (h < 0.1) B.poly('rsnow', [...Array(8)].map((_, i) => toW(f, x + Math.cos(i / 8 * 6.2832) * (r0 + th * 0.5), y + th, z + Math.sin(i / 8 * 6.2832) * (r0 + th * 0.5))), [0, 1, 0], pal.SNOW);
+  else B.cone('rsnow', toW(f, x, y, z), r0 + th * 0.7, r1 + th * 0.5, h + th, 8, pal.SNOW);
+ };
+ const flat = (x, y, z0, z1, w) => sn && snowCap(B, f, pal, 'unit', x, y, z0, z1, w);
+ /* fan grille: dark disc in a rim, two crossed bars and a hub */
+ const fan = (x, z, y, r) => {
+  const ring = [...Array(RU.fanSeg)].map((_, i) => toW(f, x + Math.cos(i / RU.fanSeg * 6.2832) * r, y + 0.02, z + Math.sin(i / RU.fanSeg * 6.2832) * r));
+  B.poly('metal', ring, [0, 1, 0], RU.grille);
+  B.box('metal', f, x, y + 0.03, z, 2 * r, 0.012, 0.025, RU.bar, 'db');
+  B.box('metal', f, x, y + 0.03, z, 0.025, 0.012, 2 * r, RU.bar, 'db');
+ };
+ if (v === 'solar') return solar_(B, m, f, pal);
  if (v === 'tank') {
   const r = m.w / 2;
-  B.cone('metal', toW(f, 0, m.y + 0.6, 0), r, r, m.h - 1.2, 10, base);
-  B.cone('metal', toW(f, 0, top - 0.6, 0), r, r * 0.3, 0.6, 10, base.map(x => x * 0.9));
+  B.cone('metal', toW(f, 0, m.y + 0.6, 0), r, r, m.h - 1.2, N, base);
+  for (const hf of [0.3, 0.7]) B.cone('metal', toW(f, 0, m.y + 0.6 + (m.h - 1.2) * hf, 0), r + 0.012, r + 0.012, 0.05, N, RU.hoop);
+  B.cone('metal', toW(f, 0, top - 0.6, 0), r, r * 0.3, 0.6, N, base.map(x => x * 0.9));
   for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) B.box('metal', f, sx * r * 0.7, m.y + 0.3, sz * r * 0.7, 0.12, 0.6, 0.12, dark);
+  dome(0, top - 0.6, 0, r, r * 0.3, 0.6);
   return;
  }
  if (v === 'antenna') {
   B.box('metal', f, 0, m.y + m.h / 2, 0, 0.14, m.h, 0.14, base);
   B.box('metal', f, 0, top - 1.4, 0, 1.6, 0.06, 0.06, base);
   B.box('metal', f, 0, top - 2.6, 0, 1.0, 0.06, 0.06, base);
-  B.cone('metal', toW(f, 0.5, top - 3.6, 0.2), 0.45, 0.05, 0.25, 8, [0.85, 0.86, 0.86]);
+  B.cone('metal', toW(f, 0.5, top - 3.6, 0.2), 0.45, 0.05, 0.25, 12, [0.85, 0.86, 0.86]);
   B.box('wlit', f, 0, top + 0.1, 0, 0.16, 0.16, 0.16, encLit([1, 0.08, 0.05], 1));
   return;
  }
  if (v === 'skylight') {
   B.box('metal', f, 0, m.y + 0.12, 0, m.w, 0.24, m.d, base);
   B.box('wglass', f, 0, m.y + 0.3, 0, m.w - 0.3, 0.12, m.d - 0.3, MC.solar);
+  B.box('metal', f, 0, m.y + 0.365, 0, m.w - 0.3, 0.015, 0.03, RU.bar);
+  const gd = m.d - 0.3;
+  const open = q(8) < RU.skyOpen;
+  flat(0, m.y + 0.36, -gd / 2 + (open ? gd * 0.45 : 0), gd / 2, m.w - 0.3);
   return;
  }
  /* duct run: a raised square duct on one centre leg; `corner` has an arm along +x and one along +z (WFC roof tiles, styles/modernWfc.json) */
@@ -889,24 +1050,41 @@ export function rooftop_(B, m) {
   if (m.shape === 'corner') {
    B.box('metal', f, m.w / 4 + dw / 4, yc, 0, m.w / 2 + dw / 2, dw, dw, base);
    B.box('metal', f, 0, yc, m.w / 4 - dw / 4, dw, dw, m.w / 2 - dw / 2, base);
-  } else B.box('metal', f, 0, yc, 0, m.w, dw, dw, base);
+   flat(m.w / 4 + dw / 4, yc + dw / 2, -dw / 2, dw / 2, m.w / 2 + dw / 2);
+   flat(0, yc + dw / 2, dw / 2, m.w / 2 - dw / 2, dw);
+  } else {
+   B.box('metal', f, 0, yc, 0, m.w, dw, dw, base);
+   flat(0, yc + dw / 2, -dw / 2, dw / 2, m.w);
+  }
   return;
  }
  if (v === 'vent') {
-  B.cone('metal', toW(f, 0, m.y, 0), m.w * 0.3, m.w * 0.3, m.h * 0.8, 8, base);
-  B.cone('metal', toW(f, 0, m.y + m.h * 0.8, 0), m.w * 0.5, m.w * 0.1, m.h * 0.2, 8, base.map(x => x * 0.85));
+  const r = m.w * 0.3;
+  B.cone('metal', toW(f, 0, m.y, 0), r, r, m.h * 0.8, N, base);
+  B.cone('metal', toW(f, 0, m.y + m.h * 0.8, 0), m.w * 0.5, m.w * 0.1, m.h * 0.2, N, base.map(x => x * 0.85));
+  dome(0, m.y + m.h * 0.8, 0, m.w * 0.5, m.w * 0.1, m.h * 0.2);
   return;
  }
  if (v === 'cooling') {
   B.box('metal', f, 0, m.y + m.h / 2, 0, m.w, m.h, m.d, base);
-  for (const s of [-1, 1]) B.cone('metal', toW(f, s * m.w * 0.25, top, 0), Math.min(m.w, m.d) * 0.3, Math.min(m.w, m.d) * 0.3, 0.04, 12, dark);
+  const fr = Math.min(m.w, m.d) * 0.3;
+  for (const s of [-1, 1]) fan(s * m.w * 0.25, 0, top, fr);
   for (let i = 0; i < 4; i++) qd(B, 'metal', f, -m.w / 2 + 0.2, m.y + 0.4 + i * 0.5, m.w / 2 - 0.2, m.y + 0.55 + i * 0.5, m.d / 2 + 0.01, dark);
+  if (m.d / 2 > fr + 0.15) {
+   flat(0, top, fr + 0.06, m.d / 2, m.w);
+   flat(0, top, -m.d / 2, -fr - 0.06, m.w);
+  }
   return;
  }
- B.box(v === 'stair' ? 'concrete' : 'metal', f, 0, m.y + m.h / 2, 0, m.w, m.h, m.d, v === 'stair' ? [0.62 * t, 0.61 * t, 0.58 * t] : base);
- if (v === 'stair') {
+ const stair = v === 'stair';
+ const hvac = !stair && v !== 'lift' && v !== 'mech';
+ const c0 = hvac ? RU.curb : 0;
+ if (hvac) B.box('concrete', f, 0, m.y + c0 / 2, 0, m.w + 0.08, c0, m.d + 0.08, base.map(x => x * RU.curbTint), 'd');
+ B.box(stair ? 'concrete' : 'metal', f, 0, m.y + c0 + (m.h - c0) / 2, 0, m.w, m.h - c0, m.d, stair ? [0.62 * t, 0.61 * t, 0.58 * t] : base);
+ if (stair) {
   qd(B, 'metal', f, -0.5, m.y, 0.5, m.y + 2.1, m.d / 2 + 0.01, dark);
   B.box('concrete', f, 0, top + 0.05, 0, m.w + 0.2, 0.1, m.d + 0.2, [0.7, 0.7, 0.68], 'd');
+  flat(0, top + 0.1, -m.d / 2 - 0.1, m.d / 2 + 0.1, m.w + 0.2);
  } else if (v === 'lift' || v === 'mech') {
   const rows = v === 'mech' ? 4 : 3;
   for (let i = 0; i < rows; i++) {
@@ -915,9 +1093,22 @@ export function rooftop_(B, m) {
    qd(B, 'metal', f, -m.d / 2 + 0.3, yy, m.d / 2 - 0.3, yy + 0.18, m.w / 2 + 0.01, dark);
   }
   B.box('metal', f, 0, top + 0.05, 0, m.w + 0.15, 0.1, m.d + 0.15, base.map(x => x * 1.1), 'd');
-  if (v === 'mech') for (let i = 0; i < 2; i++) B.cone('metal', toW(f, (i - 0.5) * m.w * 0.45, top + 0.1, 0), 0.35, 0.35, 0.8, 8, base);
+  flat(0, top + 0.1, -m.d / 2 - 0.075, m.d / 2 + 0.075, m.w + 0.15);
+  if (v === 'mech') {
+   for (let i = 0; i < 2; i++) {
+    const x = (i - 0.5) * m.w * 0.45;
+    B.cone('metal', toW(f, x, top + 0.1, 0), 0.35, 0.35, 0.8, N, base);
+    dome(x, top + 0.9, 0, 0.35, 0.3, 0.02);
+   }
+  }
  } else {
+  /* HVAC: curb, body with louvres, a fan housing on top carrying a grille; snow on the deck round the housing (the running fan stays clear) */
   B.box('metal', f, 0, top + 0.06, 0, m.w * 0.7, 0.12, m.d * 0.7, dark, 'd');
-  qd(B, 'metal', f, -m.w * 0.4, m.y + 0.2, m.w * 0.4, m.y + m.h - 0.2, m.d / 2 + 0.01, base.map(x => x * 0.75));
+  fan(0, 0, top + 0.12, Math.min(m.w, m.d) * 0.26);
+  qd(B, 'metal', f, -m.w * 0.4, m.y + c0 + 0.1, m.w * 0.4, m.y + m.h - 0.2, m.d / 2 + 0.01, base.map(x => x * 0.75));
+  if (m.d * 0.15 > 0.06) {
+   flat(0, top, m.d * 0.35, m.d / 2, m.w);
+   flat(0, top, -m.d / 2, -m.d * 0.35, m.w);
+  }
  }
 }
