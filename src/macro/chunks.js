@@ -3,7 +3,7 @@
    macroMat = snowMat's look (snow textures, sheen, sss) with altitude / slope / wind layers as vertex tint (field.js layerCol, the same function the window tCol uses),
    the sun-shadow grid as a texture, and a discard where max(|x|, |z|) < 450 (the window draws there). Not built for the tracer: userData.noTrace, hidden while it walks the scene. */
 import * as THREE from 'three/webgpu';
-import { texture, attribute, vec3, vec2, uniform, positionWorld, normalWorld, cameraPosition, materialColor, float, smoothstep, mix, abs, max, step, length, vertexColor, dot } from 'three/tsl';
+import { texture, attribute, vec3, vec2, uniform, positionWorld, normalWorld, cameraPosition, materialColor, float, smoothstep, mix, abs, max, step, length, vertexColor, dot, mx_noise_float, bumpMap } from 'three/tsl';
 import { snowMat, sssN } from '../snowmat.js';
 import { macro, mx, onMacro, onShade } from './world.js';
 import { MF } from './field.js';
@@ -92,11 +92,37 @@ const mkMat = () => {
   cf = attribute('cf', 'vec3'),
   crown = mix(mix(CRU.brd, CRU.con, cf.y), CRU.sng, cf.z),
   cov = cf.x.mul(far);
- const bare = smoothstep(0.5, 0.64, dot(vertexColor(), vec3(1 / 3))).oneMinus().max(cov);
+ /* sub-grid detail (world space, so it holds still when the camera moves; each octave fades out before it goes sub-pixel): ridged noise breaks the 20 m grid's
+    smooth slopes into ribs and gullies (bump), and decides where the snow cover sheds to dark rock: faces over ~30 deg, sharp-edged, with snow kept in the
+    gullies and on ledges. Snow reads blue-white under a grey sky, rock stays dark. */
+ const P = positionWorld.add(vec3(wxu, 0, wzu)),
+  dist = length(positionWorld.sub(cameraPosition)),
+  fd = (a, b) => smoothstep(a, b, dist).oneMinus(),
+  rg = (s, o) => float(1).sub(mx_noise_float(P.mul(s).add(o)).abs()),
+  r1 = rg(1 / 45, 3.1),
+  r2 = rg(1 / 15, 7.7).mul(fd(300, 2600)),
+  r3 = mx_noise_float(P.mul(1 / 4.3).add(11.3)).mul(fd(100, 800)),
+  hgt = r1.mul(1.4).add(r2.mul(0.5)).add(r3.mul(0.12)),
+  vc = vertexColor(),
+  snowy = smoothstep(0.8, 0.95, dot(vc, vec3(1 / 3))),
+  sl = normalWorld.y.oneMinus(),
+  t = sl.add(r1.sub(0.5).mul(0.09)).add(r2.sub(0.4).mul(0.05)),
+  ledge = smoothstep(0.55, 0.62, rg(1 / 9, 5.5)).mul(smoothstep(0.4, 0.2, sl)),
+  rockD = smoothstep(0.125, 0.145, t).mul(float(1).sub(ledge.mul(0.85))).mul(smoothstep(0.1, 0.14, sl)).mul(snowy),
+  rockCol = vec3(0.2, 0.2, 0.215).mul(r2.mul(0.7).add(r3.mul(0.3)).add(0.55)),
+  lum = dot(vc, vec3(1 / 3)),
+  rk = smoothstep(0.5, 0.35, lum).max(rockD),
+  streak = mx_noise_float(vec3(P.x.div(4), P.y.div(35), P.z.div(4)).add(17.7)).mul(fd(200, 2500)),
+  fb = mx_noise_float(P.div(34).add(9.9)).mul(0.5).add(mx_noise_float(P.div(10).add(2.2)).mul(0.3)).add(mx_noise_float(P.div(3.2).add(6.6)).mul(0.2).mul(fd(150, 1200))),
+  gul = smoothstep(0, 0.05, fb.sub(sl.mul(0.8)).add(0.02)).mul(rk).mul(fd(300, 5000)),
+  tint = mix(vec3(0.9, 0.955, 1.08), vec3(1), rockD).mul(mix(float(1), streak.mul(0.45).add(1), rk)),
+  gulM = mix(vec3(1), vec3(0.92, 0.95, 1).div(vc.max(1e-3)), gul);
+ m.normalNode = bumpMap(hgt, 5);
+ const bare = smoothstep(0.5, 0.64, lum).oneMinus().max(cov).max(rockD).mul(gul.oneMinus());
  m.emissiveNode = sssN.mul(bare.oneMinus());
  m.clearcoatNode = bare.oneMinus();
  m.sheenNode = vec3(m.sheenColor.r, m.sheenColor.g, m.sheenColor.b).mul(m.sheen).mul(bare.oneMinus());
- m.colorNode = materialColor.mul(mix(vec3(1), crown.div(vertexColor().max(1e-3)), cov)).mul(shade(texture(shTex))).mul(slopeF()).mul(macroBright);
+ m.colorNode = materialColor.mul(tint).mul(gulM).mul(mix(vec3(1), rockCol.div(vc.max(1e-3)), rockD)).mul(mix(vec3(1), crown.div(vc.max(1e-3)), cov)).mul(shade(texture(shTex))).mul(slopeF()).mul(macroBright);
  /* the window draws max(|x|, |z|) < 450: discard it here. A mask, not alphaTest: Live's G-buffer reads alphaTest > 0 as a thin foliage card
     (pipe.js diffuseColor.a), which the probe GI lights partly from below (wrong for ground) */
  m.maskNode = max(abs(positionWorld.x), abs(positionWorld.z)).greaterThanEqual(450);
