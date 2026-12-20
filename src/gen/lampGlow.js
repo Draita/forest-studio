@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three/webgpu';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
-import { uniform, attribute, vec3, vec4, float, length, dot, normalize, pow, exp, smoothstep, abs, positionGeometry, modelViewMatrix, modelWorldMatrix, cameraProjectionMatrix, normalView, positionView } from 'three/tsl';
+import { mrt, output, uniform, attribute, vec3, vec4, float, length, dot, normalize, pow, exp, smoothstep, abs, positionGeometry, modelViewMatrix, modelWorldMatrix, cameraProjectionMatrix, normalView, positionView } from 'three/tsl';
 import { S } from '../state.js';
 import { POOL } from './propmats.js';
 import LG from './lampGlow.json' with { type: 'json' };
@@ -27,6 +27,8 @@ const base = () => {
  m.blending = THREE.AdditiveBlending;
  m.fog = false;
  m.toneMapped = true;
+ /* Live's scene pass draws into an MRT (output, diffuseColor, normal, velocity) and the additive blend applies to every attachment: left alone, the glow added its colour into the packed normals and the velocity buffer (garbage motion: DoF / motion blur / TRAA smeared the whole frame and the history kept it). Zero on the G-buffer attachments = additive no-op; the pass merges this over its own mrt. */
+ m.mrtNode = mrt({ output, diffuseColor: vec4(0), normal: vec4(0), velocity: vec4(0) });
  return m;
 };
 let MH = null;
