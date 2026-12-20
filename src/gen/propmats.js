@@ -18,6 +18,7 @@ import { wetStreak } from './snowSurface.js';
 import PAVE_WS from '../lib/paving.json' with { type: 'json' };
 const WS = PAVE_WS.snowLook.wetStreak;
 import KIT from '../lib/streetKit.json' with { type: 'json' };
+import LOOK_B from './buildingLook.json' with { type: 'json' };
 import CARKIT from './carKit.json' with { type: 'json' };
 import SL from '../lib/stringLights.json' with { type: 'json' };
 
@@ -70,7 +71,7 @@ const propTex = () =>
  })());
 // scanned Poly Haven sets (CC0) on the props: diff / nor_gl / arm (ao, rough, metal) at 1k; rep = tiles per metre of the props' metric uv; grey: the diffuse as a grey detail map (mean ~.78) so vertex colours set the hue (the knit)
 const PHT = {},
- phSet = (id, rep = 1, grey, ns = 1) =>
+ phSet = (id, rep = 1, grey, ns = 1, lift = 0) =>
   (PHT[id] ??= (() => {
    const L = (ch, srgb) => {
      const t = new THREE.TextureLoader().load(`${AS}textures/${id}_${ch}_1k.jpg`);
@@ -82,12 +83,13 @@ const PHT = {},
     },
     a = L('arm');
    let map = L('diff', 1);
-   if (grey) {
-    map = new THREE.CanvasTexture(cvs(1));
+   if (grey || lift) {
+    /* lift: the canvas starts at the 1k size of the scan and is filled in place (a 1x1 GPU texture is not re-created on resize) */
+    map = new THREE.CanvasTexture(cvs(lift ? 1024 : 1));
     Object.assign(map, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, colorSpace: THREE.SRGBColorSpace, anisotropy: 8 });
     map.repeat.set(rep, rep);
     new THREE.ImageLoader().load(`${AS}textures/${id}_diff_1k.jpg`, im => {
-     const c = cvs(im.width, im.height),
+     const c = lift ? map.image : cvs(im.width, im.height),
       x = c.getContext('2d');
      x.drawImage(im, 0, 0);
      const D = x.getImageData(0, 0, c.width, c.height),
@@ -96,7 +98,9 @@ const PHT = {},
      let m = 0;
      for (let i = 0; i < d.length; i += 4) m += l(i);
      m /= d.length / 4;
-     for (let i = 0; i < d.length; i += 4) d.fill(Math.min(255, (l(i) / m) * 200), i, i + 3);
+     /* lift: dark pixels (mortar joins) are scaled toward the mean luminance by lift * (1 - l / m), hue kept (buildingLook.json church.wall.mortarLift) */
+     if (!grey) for (let i = 0; i < d.length; i += 4) { const q = l(i) || 1, k = lift * Math.max(0, 1 - q / m); for (let c = 0; c < 3; c++) d[i + c] = Math.min(255, d[i + c] * (1 + (m / q - 1) * k)); }
+     else for (let i = 0; i < d.length; i += 4) d.fill(Math.min(255, (l(i) / m) * 200), i, i + 3);
      x.putImageData(D, 0, 0);
      map.image = c;
      map.needsUpdate = true;
@@ -313,7 +317,7 @@ export const PM = {
  /* buildings (src/gen/buildings.js): scanned CC0 sets, rep = tiles per metre of the metric uv */
  plaster: () => phSet('plaster_grey_04', 0.9, 1, 2.2),
  brick: () => phSet('red_brick_03', 1, 0, 1.6),
- stone: () => phSet('stone_wall_04', 0.6, 0, 1.8),
+ stone: () => phSet('stone_wall_04', 0.6, 0, 1.8, LOOK_B.church.wall.mortarLift),
  slate: () => phSet('roof_slates_03', 0.34),
  rtile: () => phSet('clay_roof_tiles_02', 0.4),
  htimber: () => phSet('rough_wood', 1.4, 1),
