@@ -105,6 +105,9 @@ export function glowGeometry(heads) {
  halo.setAttribute('col', new THREE.BufferAttribute(hk, 3));
  halo.setAttribute('str', new THREE.BufferAttribute(hs, 1));
  halo.setIndex(new THREE.BufferAttribute(hi, 1));
+ halo.userData.centers = hp.slice();
+ halo.userData.rad = hr;
+ halo.userData.corner = hc;
  const cone = new THREE.BufferGeometry();
  cone.setAttribute('position', new THREE.BufferAttribute(cp, 3));
  cone.setAttribute('tt', new THREE.BufferAttribute(ct, 1));
@@ -113,4 +116,18 @@ export function glowGeometry(heads) {
  cone.setIndex(new THREE.BufferAttribute(ci, 1));
  cone.computeVertexNormals();
  return { halo, cone };
+}
+/* camera-facing halo on the CPU: corner = head + (right * cx + up * cy) * rad * grow, right / up = unit camera axes in the mesh's local space ([x, y, z]).
+   Every corner stays within rad * grow * sqrt(2) of its head by construction. */
+export function orientHalo(geo, right, up, grow = 1) {
+ const { centers, rad, corner } = geo.userData;
+ const P = geo.attributes.position;
+ const a = P.array;
+ for (let v = 0; v < rad.length; v++) {
+  const k = rad[v] * grow;
+  const cx = corner[v * 2] * k;
+  const cy = corner[v * 2 + 1] * k;
+  for (let c = 0; c < 3; c++) a[v * 3 + c] = centers[v * 3 + c] + right[c] * cx + up[c] * cy;
+ }
+ P.needsUpdate = true;
 }

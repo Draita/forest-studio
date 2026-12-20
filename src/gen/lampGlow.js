@@ -10,7 +10,7 @@ import { uniform, attribute, vec3, vec4, float, length, dot, normalize, pow, exp
 import { S } from '../state.js';
 import { POOL } from './propmats.js';
 import LG from './lampGlow.json' with { type: 'json' };
-import { glowGain, glowGeometry } from './lampGlowData.js';
+import { glowGain, glowGeometry, orientHalo } from './lampGlowData.js';
 
 const U = { halo: uniform(0), cone: uniform(0), grow: uniform(1) };
 export const syncLampGlow = () => {
@@ -34,11 +34,8 @@ let MC = null;
 const haloMat = () => {
  if (MH) return MH;
  const m = (MH = base());
+ m.side = THREE.DoubleSide;
  const corner = attribute('corner', 'vec2');
- const sc = modelWorldMatrix[0].xyz.length();
- const mv = modelViewMatrix.mul(vec4(positionGeometry, 1)).xyz;
- const p = mv.add(vec3(corner.mul(attribute('rad', 'float')).mul(sc).mul(U.grow), 0));
- m.vertexNode = cameraProjectionMatrix.mul(vec4(p, 1));
  const d2 = dot(corner, corner);
  const a = pow(float(1).sub(d2).max(0), 2).mul(exp(d2.mul(float(-LG.halo.falloff))));
  m.colorNode = vec4(attribute('col', 'vec3'), a.mul(attribute('str', 'float')).mul(U.halo));
@@ -55,6 +52,17 @@ const coneMat = () => {
  m.colorNode = vec4(attribute('col', 'vec3'), face.mul(hf).mul(attribute('str', 'float')).mul(U.cone));
  return m;
 };
+const _m = new THREE.Matrix4();
+/* the camera's right / up axes in the mesh's local space, then the CPU billboard (may lag a frame: the buffer upload can run before onBeforeRender) */
+const faceCamera = (mesh, cam) => {
+ _m.copy(mesh.matrixWorld).invert().multiply(cam.matrixWorld);
+ const e = _m.elements;
+ const n = (x, y, z) => {
+  const l = Math.hypot(x, y, z) || 1;
+  return [x / l, y / l, z / l];
+ };
+ orientHalo(mesh.geometry, n(e[0], e[1], e[2]), n(e[4], e[5], e[6]), U.grow.value);
+};
 export function lampGlowMesh(heads) {
  const grp = new THREE.Group();
  grp.name = 'lampGlow';
@@ -67,7 +75,7 @@ export function lampGlowMesh(heads) {
   m.renderOrder = 5;
   m.castShadow = false;
   m.receiveShadow = false;
-  m.onBeforeRender = syncLampGlow;
+  m.onBeforeRender = name === 'halo' ? (r, sc, cam) => (syncLampGlow(), faceCamera(m, cam)) : syncLampGlow;
   grp.add(m);
  }
  grp.userData.count = heads.length;

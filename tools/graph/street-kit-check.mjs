@@ -380,6 +380,19 @@ cur.streetNames = H(STREET_NAMES);
      ok(halo.attributes.position.count === heads.length * 4 && halo.index.count === heads.length * 6, `${name}: one halo quad per lit lamp (${halo.attributes.position.count / 4})`);
      ok(cone.attributes.position.count === heads.length * seg * 2 && cone.index.count === heads.length * seg * 6, `${name}: one cone per lit lamp (${cone.attributes.position.count / (seg * 2)})`);
      ok(heads.every(h => h.y > h.gy), `${name}: every lamp head is above its ground`);
+     /* halo billboard on the CPU: every corner within rad * grow * sqrt2 of its head, whatever the camera axes */
+     {
+      const ax = [[[1, 0, 0], [0, 1, 0]], [[0.6, 0, 0.8], [0, 1, 0]], [[0, 0, 1], [1, 0, 0]]];
+      let worst = 0;
+      for (const [r, u] of ax) {
+       GD.orientHalo(halo, r, u, 2);
+       const P = halo.attributes.position;
+       const cs = halo.userData.centers;
+       for (let v = 0; v < P.count; v++) worst = Math.max(worst, Math.hypot(P.getX(v) - cs[v * 3], P.getY(v) - cs[v * 3 + 1], P.getZ(v) - cs[v * 3 + 2]) / (halo.userData.rad[v] * 2));
+      }
+      ok(worst > 0.5 && worst <= Math.SQRT2 + 1e-4, `${name}: halo corners stay within rad * grow * sqrt2 of the head (worst ${worst.toFixed(3)})`);
+      ok(Number.isFinite(halo.boundingBox?.max?.x ?? 0), `${name}: halo finite`);
+     }
      const d0 = GD.glowGain(0, 0.1, 9000, true);
      ok(d0.halo === 0 && d0.cone === 0, `${name}: glow gain is 0 at day even in fog and snow`);
      const gs = [0, 0.01, 0.02, 0.04, 0.1].map(f => GD.glowGain(1, f));
