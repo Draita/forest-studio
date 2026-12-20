@@ -363,7 +363,8 @@ export function door_(B, m, f, pal) {
  }
  const { w, h, y } = m;
  const dk = wh(pal.seed, m, 9);
- const col = m.var === 'barn' ? pal.wall : dk < 0.22 ? BRIGHT_DOORS[Math.floor(wh(pal.seed, m, 10) * BRIGHT_DOORS.length)] : pal.door || DARK;
+ const col0 = m.var === 'barn' ? pal.wall : dk < 0.22 ? BRIGHT_DOORS[Math.floor(wh(pal.seed, m, 10) * BRIGHT_DOORS.length)] : pal.door || DARK;
+ const col = col0 === pal.wall ? col0 : col0.map(x => Math.min(0.95, x * FD.door.lift));
  B.box(pal.fk, f, 0, y + h / 2, 0.025, w, h, 0.05, col);
  /* plank doors (own hash): raised-panel, half-glazed, or plank with a round-headed light */
  const fq = (x0, y0, x1, y1, k, c) => B.quad(k, toW(f, x0, y0, 0.052), toW(f, x1, y0, 0.052), toW(f, x1, y1, 0.052), toW(f, x0, y1, 0.052), f.n, c);
@@ -392,7 +393,7 @@ export function door_(B, m, f, pal) {
  if (plainLeaf) {
   if (hd(0) < DD.panelOdds) {
    const rows = h > 2 ? 3 : 2;
-   const pc = col.map(x => x * 1.1);
+   const pc = col.map(x => x * FD.door.panelTone);
    const ph = (h - 0.3 - 0.1 * rows) / rows;
    for (const sx of [-1, 1]) {
     for (let r = 0; r < rows; r++) {
@@ -412,6 +413,10 @@ export function door_(B, m, f, pal) {
    const fx = (hd(3) - 0.5) * (w - 0.3);
    B.quad(pal.fk, toW(f, fx, y + h * 0.4, 0.0655), toW(f, fx + 0.12, y + h * 0.4, 0.0655), toW(f, fx + 0.12, y + h * 0.4 + 0.16, 0.0655), toW(f, fx, y + h * 0.4 + 0.16, 0.0655), f.n, FD.shutter.flakeCol);
   }
+  B.box('plain', f, 0, y + h * 0.7, 0.062, 0.3, 0.06, 0.014, hd(5) < 0.5 ? DD.brass : DD.iron);
+  B.box('plain', f, 0, y + h * 0.7, 0.07, 0.24, 0.02, 0.004, [0.02, 0.02, 0.02]);
+ }
+ if (m.var !== 'barn') {
   const hx = (hd(4) < 0.5 ? 1 : -1) * (w / 2 - 0.13);
   const metal = hd(5) < 0.5 ? DD.brass : DD.iron;
   const gold = metal === DD.brass;
@@ -419,8 +424,6 @@ export function door_(B, m, f, pal) {
   B.box('plain', f, hx, y + h * 0.46, 0.066, 0.05, 0.16, 0.014, metal);
   if (hd(6) < 0.5) B.box('plain', f, hx, y + h * 0.46, 0.08, 0.025, 0.025, 0.04, metal);
   else B.box('plain', f, hx - Math.sign(hx) * 0.02, y + h * 0.44, 0.08, 0.02, 0.14, 0.03, metal);
-  B.box('plain', f, 0, y + h * 0.7, 0.062, 0.3, 0.06, 0.014, gold ? DD.brass : DD.iron);
-  B.box('plain', f, 0, y + h * 0.7, 0.07, 0.24, 0.02, 0.004, [0.02, 0.02, 0.02]);
   if (hd(7) < DD.kickOdds) B.box('plain', f, 0, y + DD.kick / 2 + 0.03, 0.062, w - 0.12, DD.kick, 0.012, gold ? DD.brass.map(x => x * 0.8) : DD.iron);
   for (const hy of [0.22, 0.5, 0.78]) B.box('plain', f, -Math.sign(hx) * (w / 2 - 0.02), y + h * hy, 0.062, 0.06, 0.09, 0.014, DD.iron);
  }
@@ -494,7 +497,7 @@ export function shutter_(B, m, f, pal) {
    /* panelled: raised frame, two recessed panels with a lighter bevel */
    B.box(pal.fk, L, cx, m.y + m.h / 2, 0.02, sw, m.h, 0.04, cl);
    const pc = cl.map(x => x * 0.7);
-   const lc = cl.map(x => x * 1.12);
+   const lc = cl.map(x => x * 1.06);
    for (const [ya, yb] of [[m.y + 0.1, m.y + m.h * 0.47], [m.y + m.h * 0.53, m.y + m.h - 0.1]]) {
     fq(0.08, ya, sw - 0.08, yb, pc, 0.041);
     B.box(pal.fk, L, 0.065, (ya + yb) / 2, 0.048, 0.03, yb - ya + 0.03, 0.02, lc);
