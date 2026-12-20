@@ -52,12 +52,19 @@ const texXY = (t, cx, cy) => [cx.mul(8).add(t.mod(8)), cy.mul(8).add(floor(t.div
 /* structured importance weight: cosine x last-frame radiance of that direction (floor keeps unseen directions alive) */
 const wgt = (cs, h) => max(cs, 0).mul(clamp(lum(h), 0, 4).add(0.3));
 
-export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, velocityNode, cache = null, bvhTrace = null, thinNode = null, cap = 1 }) {
+export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, velocityNode, cache = null, bvhTrace = null, thinNode = null, cap = 1, cell = CELL, store = null }) {
+  /* store (Live idea 2, shared probes): main.js hands the still and the moving pipeline of one view the same object. The first to build fills it with the probe
+     textures and the ping-pong counter, the other uses them, so the probe history carries across a still / moving switch instead of starting cold. That only
+     holds when both put their probes on the same screen grid: the moving pipeline passes cell = 16 x its resolution scale (8 at half size), the same probe
+     spacing on screen. Its probe work is then the still one's, not a quarter of it (the LQG governor counts it in the moving frame time). The textures go
+     with the last user (refs). Capacity: the grid of the buffer at build in cells, never below CW0 x CH0 */
   /* perf-live: cap scales the grid capacity with the pipeline's resolution scale (the moving Live pipeline draws at half size: 2560x1440 x 0.5 is its limit, as 2560x1440 is the full one's); 59 -> 15 MB of radiance textures there */
   /* never below the drawing buffer at build: past the cap the grid stopped at CW x CH and the rest of the frame read the edge probes */
   const bs = renderer.getDrawingBufferSize(new THREE.Vector2());
-  const CW = Math.max(Math.ceil(CW0 * cap), Math.ceil(bs.x / CELL));
-  const CH = Math.max(Math.ceil(CH0 * cap), Math.ceil(bs.y / CELL));
+  const st = store ?? {};
+  if (!st.refs) Object.assign(st, { CW: Math.max(Math.ceil(CW0 * (store ? 1 : cap)), Math.ceil(bs.x / cell)), CH: Math.max(Math.ceil(CH0 * (store ? 1 : cap)), Math.ceil(bs.y / cell)), n: 0, tex: null });
+  st.refs = (st.refs || 0) + 1;
+  const { CW, CH } = st;
   const ambient = uniform(new THREE.Color(0.3, 0.38, 0.5));
   const maxT = uniform(24);
   const frame = uniform(0, 'uint');
@@ -68,9 +75,12 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
   const P = uniform(cam.projectionMatrix);
   const PI = uniform(cam.projectionMatrixInverse);
   const W = uniform(cam.matrixWorld);
-  const meta = [0, 1].map(() => mkTex(CW * 3, CH, THREE.FloatType)); /* per probe: [pos, valid] [nrm, viewDepth] [prevCell.xy, histValid, pdfTotal] */
-  const rad = [0, 1].map(() => mkTex(CW * 8, CH * 8, THREE.HalfFloatType));
-  const sh = mkTex(CW * 6, CH, THREE.FloatType); /* per probe: 4 SH coeffs (rgb), [pos, valid], [nrm, viewDepth] */
+  st.tex ??= {
+    meta: [0, 1].map(() => mkTex(CW * 3, CH, THREE.FloatType)) /* per probe: [pos, valid] [nrm, viewDepth] [prevCell.xy, histValid, pdfTotal] */,
+    rad: [0, 1].map(() => mkTex(CW * 8, CH * 8, THREE.HalfFloatType)),
+    sh: mkTex(CW * 6, CH, THREE.FloatType) /* per probe: 4 SH coeffs (rgb), [pos, valid], [nrm, viewDepth] */
+  };
+  const { meta, rad, sh } = st.tex;
 
   const D = uv => depthNode.sample(uv).r;
   const vpos = uv => getViewPosition(uv, D(uv), PI);
@@ -89,7 +99,7 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
     Fn(() => {
       const [i, px, py] = probe();
       const s = instanceIndex.mul(4).add(frame.mul(100003)); /* uint: a float seed loses precision as frame grows */
-      const pix = vec2(px, py).add(vec2(hash(s), hash(s.add(1))).mul(0.8).add(0.1)).mul(CELL);
+      const pix = vec2(px, py).add(vec2(hash(s), hash(s.add(1))).mul(0.8).add(0.1)).mul(cell);
       const uv = min(pix.div(res), vec2(0.9999));
       const ok = pix.x.lessThan(res.x).and(pix.y.lessThan(res.y)).and(isSky(D(uv)).not());
       const vp = vpos(uv);
@@ -97,7 +107,7 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
       const n = nW(uv);
       const vd = vp.z.negate();
       const v = velocityNode.sample(uv).xy;
-      const pc = floor(uv.sub(vec2(v.x, v.y.negate()).mul(0.5)).mul(res).div(CELL)); /* velocity = ndc(cur) - ndc(prev) */
+      const pc = floor(uv.sub(vec2(v.x, v.y.negate()).mul(0.5)).mul(res).div(cell)); /* velocity = ndc(cur) - ndc(prev) */
       const pin = inGrid(pc.x, pc.y);
       const cx = clamp(pc.x, 0, pw.sub(1));
       const cy = clamp(pc.y, 0, ph.sub(1));
@@ -246,7 +256,7 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
     const pos = toW(vp);
     const n = nW(uv);
     const vd = vp.z.negate();
-    const f = uv.mul(res).div(CELL).sub(0.5);
+    const f = uv.mul(res).div(cell).sub(0.5);
     const b = floor(f);
     const fr = f.sub(b);
     const acc = vec3(0).toVar();
@@ -276,7 +286,6 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
     return mix(ambient, acc.div(max(ws, 1e-4)), smoothstep(0, 0.05, ws));
   })();
 
-  let n = 0;
   const sz = new THREE.Vector2();
   return {
     node,
@@ -286,20 +295,24 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
       if (renderer._initialized === false) return;
       renderer.getDrawingBufferSize(sz);
       res.value.copy(sz);
-      const gw = Math.min(CW, Math.ceil(sz.x / CELL));
-      const gh = Math.min(CH, Math.ceil(sz.y / CELL));
+      const gw = Math.min(CW, Math.ceil(sz.x / cell));
+      const gh = Math.min(CH, Math.ceil(sz.y / cell));
       pw.value = gw;
       ph.value = gh;
-      frame.value = n & 0xffff;
-      const [a, c, e] = passes[n & 1];
+      frame.value = st.n & 0xffff;
+      const [a, c, e] = passes[st.n & 1]; /* shared: the other pipeline's last update is this one's history half */
       a.count = gw * gh;
       c.count = gw * gh * NT;
       e.count = gw * gh;
       renderer.compute([a, c, e]);
-      n++;
+      st.n++;
     },
+    warm: () => st.n > 0 /* the store holds probes (from either pipeline) */,
     dispose() {
-      for (const t of [...meta, ...rad, sh]) t.dispose();
+      if (!--st.refs) {
+        for (const t of [...meta, ...rad, sh]) t.dispose();
+        st.tex = null;
+      }
       for (const p of passes.flat()) p.dispose?.();
     }
   };
