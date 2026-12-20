@@ -261,6 +261,19 @@ if (PRINT) {
  process.stdout.write(JSON.stringify(cur, null, 1) + '\n');
  process.exit(0);
 }
+/* ---- traffic light: the mast head hangs from the arm, the arm reaches the head, the pole reaches the arm ---- */
+{
+ const { streetProp } = await imp('src/gen/streetProps.js');
+ const P = streetProp('traffic-light');
+ const pts = k => { const a = P.g[k].attributes.position; return Array.from({ length: a.count }, (_, i) => [a.getX(i), a.getY(i), a.getZ(i)]); };
+ const plain = pts('plain').filter(q => q[0] < -1 && q[2] < 0.1);
+ const steel = pts('steel');
+ const top = Math.max(...plain.map(q => q[1]));
+ const reach = steel.filter(q => q[0] > -1.6 && q[0] < -1.2).reduce((m, q) => Math.min(m, Math.abs(q[1] - top)), 9);
+ const poleTop = Math.max(...steel.filter(q => Math.hypot(q[0], q[2]) < 0.2).map(q => q[1]));
+ ok(reach <= 0.02, `traffic light: mast head top touches arm / hanger steel (gap ${reach.toFixed(3)} m)`);
+ ok(poleTop >= KIT.signals.armY - 0.6, `traffic light: pole reaches the arm (top ${poleTop.toFixed(2)} m, arm ${KIT.signals.armY} m)`);
+}
 const GOLD = json('tools/graph/street-kit.golden.json');
 for (const k of new Set([...Object.keys(GOLD), ...Object.keys(cur)])) ok(GOLD[k] === cur[k], `output ${k}${GOLD[k] === cur[k] ? '' : `: golden ${GOLD[k]} now ${cur[k]}`}`);
 console.log(bad ? `street-kit-check: ${bad} failed` : 'street-kit-check: ok');

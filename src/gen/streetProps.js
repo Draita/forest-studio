@@ -339,9 +339,13 @@ function trafficLight() {
   });
   snow(G, [x, y + 0.97, z], 0.18, 0.03, 0.15);
  };
- head(-1.4, 4.1, 0);
+ /* the mast head hangs from the arm: its top sits headDrop under the arm centreline (a short steel hanger bridges it), not in the air below it */
+ const SG = STREET_KIT.signals;
+ const hy = SG.armY - SG.headDrop - 0.95;
+ put(G, 'steel', box(SG.hanger, SG.headDrop + 0.04, SG.hanger), { p: [-1.4, SG.armY - SG.headDrop, 0], c: [0.45, 0.46, 0.48] });
+ head(-1.4, hy, 0);
  head(0, 2.4, 0);
- G.lt = [-1.4, 4.6, 0.1];
+ G.lt = [-1.4, hy + 0.5, 0.1];
  G.lk = 'cool';
  return fin(G);
 }
