@@ -217,7 +217,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   c = mix(FC, c, T).add(vf.node.rgb.mul(LQT.volAdd)); /* fallback: Live's own haze law and colour (main.js lqFog drops the editor haze) plus the sun shafts */
  }
  /* street lamp air glow: screen space, after the fog and before DoF / bloom (live/lampGlowPass.js) */
- c = c.add(lampGlow({ cam, camP, wp: camM.mul(vec4(getViewPosition(screenUV, float(0.5), PIu), 1)).xyz /* a finite point on the pixel's ray: only its direction is used, and sky pixels reconstruct at infinity (NaN direction blacked the frame through TRAA) */, dist: len.min(1e6), sky }));
+ c = c.add(lampGlow({ cam, camP, wp: camM.mul(vec4(getViewPosition(screenUV, float(0.5), PIu), 1)).xyz /* a finite point on the pixel's ray: only its direction is used, and sky pixels reconstruct at infinity (NaN direction blacked the frame through TRAA) */, dist: len.lessThan(1e6).select(len, 1e6) /* NaN-safe: a sky pixel's reconstructed length can be NaN, and a NaN distance poisoned every lamp term */, sky }));
  let n = vec4(c, col.a);
  let dofT = false; /* the DoF node renders into its own texture */
  if (q.dof && isCam) {
