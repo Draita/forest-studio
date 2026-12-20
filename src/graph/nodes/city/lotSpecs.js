@@ -66,6 +66,29 @@ export default defineNode({
     modules: []
    });
   }
+  /* party walls: the height of the neighbour that shares the edge (wall.nbH), so a taller tower glazes its party wall from the neighbour's roof up (modernpoly partyOpenAt) */
+  /* a neighbour shares the edge when its party edge runs the opposite way on the same line (within 0.7 m) and overlaps it; none found = the wall faces open air, so it is glazed in full (nbH tiny) */
+  const dir = w => { const l = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) || 1; return [(w.b[0] - w.a[0]) / l, (w.b[1] - w.a[1]) / l]; };
+  const share = (w, v) => {
+   const d = dir(w), e = dir(v);
+   if (d[0] * e[0] + d[1] * e[1] > -0.95) return false;
+   const off = p => Math.abs((p[0] - w.a[0]) * -d[1] + (p[1] - w.a[1]) * d[0]);
+   if (off(v.a) > 0.7 || off(v.b) > 0.7) return false;
+   const t = p => (p[0] - w.a[0]) * d[0] + (p[1] - w.a[1]) * d[1];
+   const lo = Math.min(t(v.a), t(v.b)), hi = Math.max(t(v.a), t(v.b));
+   return Math.min(hi, w.len) - Math.max(lo, 0) > 0.8;
+  };
+  for (const s of specs) {
+   for (const w of s.walls) {
+    if (!w.party) continue;
+    let h = 0;
+    for (const o of specs) {
+     if (o === s) continue;
+     for (const v of o.walls) if (v.party && share(w, v)) h = Math.max(h, o.height);
+    }
+    w.nbH = h > 0 ? h : 0.0001;
+   }
+  }
   return { specs };
  }
 });

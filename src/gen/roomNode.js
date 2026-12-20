@@ -53,9 +53,9 @@ export const roomEmissive = R => {
  const grey = vec3(R.tint[0] + (R.tint[1] - R.tint[0]) * 0.5);
  const tintRaw = vec3(H(4), H(5), H(6)).mul(R.tint[1] - R.tint[0]).add(R.tint[0]);
  const tint = mix(grey, tintRaw, R.sat);
- const floorC = tint.mul(0.4);
- const ceilC = vec3(0.85, 0.85, 0.82);
- let alb = mix(tint, tint.mul(0.85), isSide);
+ const floorC = tint.mul(R.floorK ?? 0.4);
+ const ceilC = tint.mul(R.ceilK ?? 0.85);
+ let alb = mix(tint, tint.mul(R.sideDim ?? 0.85), isSide);
  alb = mix(alb, mix(floorC, ceilC, isCeil), isFlat);
  /* a ceiling lamp: light falls off from it; its own disc (or strip) shows on the ceiling */
  const lx = w.mul(H(2).mul(0.4).add(0.3));
@@ -115,8 +115,10 @@ const glassFresnel = (R, n, V) => {
  const c = float(1).sub(abs(dot(V.normalize(), n)));
  return float(R.f0).add(float(1).sub(R.f0).mul(pow(c, float(R.fresnelPow))));
 };
-const skyOf = (R, n, V) => {
- const r = reflect(V.normalize().negate(), n);
+const skyOf = (R, n, V, off) => {
+ let r = reflect(V.normalize().negate(), n);
+ /* off = per-pane wobble of the mirrored ray (vec3, glass.wave): the sky and the neighbours break up across panels */
+ if (off) r = r.add(off).normalize();
  const up = r.y.clamp(0, 1);
  const sky = mix(vec3(...R.sky.horizon), vec3(...R.sky.zenith), pow(up, float(0.6)));
  const g = vec3(...R.sky.ground);
@@ -165,15 +167,15 @@ export const darkEmissive = R => {
  const grey = vec3(R.tint[0] + (R.tint[1] - R.tint[0]) * 0.5);
  const tintRaw = vec3(H(4), H(5), H(6)).mul(R.tint[1] - R.tint[0]).add(R.tint[0]);
  const tint = mix(grey, tintRaw, R.sat);
- let alb = mix(tint, tint.mul(0.85), isSide);
- alb = mix(alb, mix(tint.mul(0.4), vec3(0.85), isCeil), isFlat);
+ let alb = mix(tint, tint.mul(R.sideDim ?? 0.85), isSide);
+ alb = mix(alb, mix(tint.mul(R.floorK ?? 0.4), tint.mul(R.ceilK ?? 0.85), isCeil), isFlat);
  /* a back-wall cabinet / bookcase silhouette on some rooms */
  const bx = hx.div(w);
  const ca = H(12).mul(0.45);
  const cab = isBack.mul(step(H(11), R.furniture)).mul(step(ca, bx)).mul(step(bx, ca.add(H(13).mul(0.2).add(0.18)))).mul(step(hy, H(14).mul(0.9).add(1.0)));
  alb = alb.mul(float(1).sub(cab.mul(0.7)));
  /* dim daylight in the room: window light falls off with depth into the room, and the ceiling stays dark */
- const lit = float(R.ambient).mul(exp(hz.mul(R.falloff))).mul(float(1).sub(isCeil.mul(0.4)));
+ const lit = float(R.ambient).mul(exp(hz.mul(R.falloff))).mul(float(1).sub(isCeil.mul(R.ceilDark ?? 0.4)));
  let room = alb.mul(lit);
  /* a curtain on one or both sides (fold ripples) or a pulled blind (slats), pale and lit by the day */
  const u01 = xm.div(w);
@@ -191,7 +193,19 @@ export const darkEmissive = R => {
  const f = glassFresnel(R, n, V);
  const tilt = ym.div(h).sub(0.5).mul(H(30).mul(2).sub(1)).mul(R.tilt).add(1);
  const hg = float(1).sub(positionWorld.y.div(R.gradH).clamp(0, 1).mul(R.grad));
- const refl = skyOf(R, n, V).mul(tilt).mul(hg).mul(mix(float(1), float(R.dimPane), step(H(31), R.dimOdds)));
+ /* per-pane normal waviness + a plane tilt across the pane, and neighbouring blocks (glass.bld: dark silhouettes by azimuth cell below a hashed height) in the mirrored view */
+ const GW = R.wave ?? 0;
+ const off = vec3(H(32).sub(0.5).add(xm.div(w).sub(0.5).mul(H(33).sub(0.5))), H(34).sub(0.5).add(ym.div(h).sub(0.5).mul(H(35).sub(0.5))).mul(0.6), H(36).sub(0.5)).mul(GW);
+ let skyC = skyOf(R, n, V, off);
+ if (R.bld) {
+  const rr = reflect(V.normalize().negate(), n).add(off);
+  const az = rr.x.div(rr.z.abs().add(0.3)).mul(R.bld.cells);
+  const cell = floor(az);
+  const bh = fract(sin(cell.mul(12.9898).add(4.1)).mul(43758.5453)).mul(R.bld.h[1] - R.bld.h[0]).add(R.bld.h[0]);
+  const has = step(fract(sin(cell.mul(78.233).add(1.7)).mul(43758.5453)), R.bld.share);
+  skyC = mix(skyC, skyC.mul(R.bld.dark), has.mul(step(rr.y, bh)).mul(step(-0.05, rr.y)));
+ }
+ const refl = skyC.mul(tilt).mul(hg).mul(mix(float(1), float(R.dimPane), step(H(31), R.dimOdds)));
  return mix(room, refl, f).mul(R.gain);
 };
 
@@ -282,6 +296,7 @@ export const shopEmissive = R => {
     gc = mix(gc.mul(sh), vec3(...I.labelCol).mul(sh), lab.mul(0.85));
    }
   }
+  gc = gc.mul(R.goodsGain ?? 1);
   const zone = step(0.0, v).mul(step(v, 2.1)).mul(step(0.12, a)).mul(step(a, span.sub(0.12)));
   return { mask: zone, plank: plank.mul(zone), goods: goods.mul(zone), gc };
  };
@@ -358,10 +373,31 @@ export const shopEmissive = R => {
  const dc = fract(dxp.div(0.55));
  const dBody = dOn.mul(step(abs(dc.sub(0.5)), float(0.12).add(Hc(dcell, 7).mul(0.1)))).mul(step(0.0, dyp)).mul(step(dyp, Hc(dcell, 8).mul(0.9).add(0.7)));
  const dMask = dBody.mul(float(1).sub(cMask));
+ /* R.ao { k, r }: fake contact shading where the eye ray hits near a room edge (corners, floor / wall, wall / ceiling): up to k darker over r metres. R.wallVar: low-frequency tone drift of the walls (plaster patches, never one flat colour). R.art { p, sp }: framed pictures / posters on the back wall (share p of sp m bays). R.ceilDim: the ceiling is a dim bounce, not a light source */
+ const wn = (a, b) => sin(a.mul(3.1).add(sin(b.mul(2.3)).mul(1.7))).mul(sin(b.mul(2.9).add(sin(a.mul(1.9)).mul(1.3))));
+ if (R.ao) {
+  const eD = min(min(min(hx, w.sub(hx)), min(hy, h.add(0.3).sub(hy))), D.add(hz));
+  lit = lit.mul(mix(float(1 - R.ao.k), float(1), smoothstep(0, R.ao.r, eD)));
+ }
+ if (R.ceilDim !== undefined) lit = lit.mul(mix(float(1), float(R.ceilDim), isCeil));
+ if (R.wallVar) alb = alb.mul(float(1).add(wn(hx.sub(hz).add(seed.mul(9)), hy.mul(1.3)).mul(R.wallVar).mul(float(1).sub(goods))));
+ if (R.art) {
+  const sp = R.art.sp;
+  const ac = vec2(floor(hx.div(sp)), 3);
+  const ax = abs(fract(hx.div(sp)).sub(0.5)).mul(sp);
+  const ay = abs(hy.sub(Hc(ac, 21).mul(0.5).add(1.35)));
+  const aw = Hc(ac, 22).mul(0.25).add(0.18);
+  const aMask = isBack.mul(step(Hc(ac, 20), R.art.p)).mul(step(ax, aw)).mul(step(ay, aw.mul(0.8))).mul(float(1).sub(goods));
+  const frameM = aMask.mul(step(aw.sub(0.04), ax).add(step(aw.mul(0.8).sub(0.04), ay)).clamp(0, 1));
+  const artC = vec3(Hc(ac, 23), Hc(ac, 24), Hc(ac, 25)).mul(0.35).add(0.08);
+  alb = mix(alb, mix(artC, vec3(0.06, 0.045, 0.03), frameM), aMask);
+ }
  let col = alb.mul(glow).mul(lit);
  col = col.add(glow.mul(strip).mul(R.lampDisc));
  const woodC = vec3(0.5, 0.34, 0.2);
- col = mix(col, woodC.mul(glow).mul(lit).mul(mix(float(0.9), float(1.3), cTop)), cMask);
+ /* counter front: a toe-kick shadow band and a light-catching top edge, darker overall (R.counterDim) */
+ const cShade = smoothstep(0.0, 0.3, cfy).mul(0.5).add(0.5).mul(R.counterDim ?? 1).mul(step(0.03, fract(cfx.div(0.55))).mul(0.3).add(0.7));
+ col = mix(col, woodC.mul(glow).mul(lit).mul(mix(cShade, float(1.3), cTop)), cMask);
  col = mix(col, alb.mul(glow).mul(lit).mul(0.08).add(glow.mul(0.02)), dMask);
  if (R.till) {
   col = mix(col, vec3(0.05, 0.05, 0.055).mul(glow).mul(lit), tillMask);
@@ -398,17 +434,34 @@ if (R.refl) {
   /* street reflection: Schlick fresnel F; the reflected ray sees a dusk street (a cool dark ground, a lighter sky band, warm lamp blobs on a hashed azimuth grid, a lit window opposite); the interior shows through (1 - F) */
   const Vn = V.normalize();
   const cs = abs(dot(Vn, n));
-  const F = float(R.refl.f0).add(float(1 - R.refl.f0).mul(pow(float(1).sub(cs), R.refl.pow))).clamp(0, 1);
+  /* R.refl.smudge: dirt / finger-smudge mask on the glass (modulates the reflection strength, plus a grey veil of share veil where the dirt is thick); R.refl.bld { base, var, cells, col, wx, wy, win, winCol }: the street opposite (a hashed skyline of dim facades with a few lit windows) in the reflection */
+  let F = float(R.refl.f0).add(float(1 - R.refl.f0).mul(pow(float(1).sub(cs), R.refl.pow))).clamp(0, 1);
+  const sm1 = wn(xm.mul(2.7).add(seed.mul(11)), ym.mul(1.9));
+  const sm2 = wn(xm.mul(16).add(seed.mul(5)), ym.mul(0.7));
+  const dirt = sm1.mul(0.6).add(sm2.mul(0.4));
+  if (R.refl.smudge) F = F.mul(float(1).add(dirt.mul(R.refl.smudge))).clamp(0, 1);
   const rv = reflect(Vn.negate(), n);
   const sky = smoothstep(-0.05, 0.5, rv.y);
   let rc = mix(vec3(...R.refl.ground), vec3(...R.refl.sky), sky);
   const az = rv.x.div(rv.z.abs().add(0.25));
+  if (R.refl.bld) {
+   const B = R.refl.bld;
+   const sx = az.mul(B.cells);
+   const bc = vec2(floor(sx), 0);
+   const bh = float(B.base).add(Hc(bc, 30).mul(B.var));
+   const inb = smoothstep(0.04, 0.0, rv.y.sub(bh)).mul(smoothstep(-0.03, 0.02, rv.y));
+   const wc = vec2(floor(sx.mul(B.wx)), floor(rv.y.mul(B.wy)));
+   const winOn = step(Hc(wc, 31), B.win).mul(step(0.35, fract(sx.mul(B.wx)))).mul(step(0.3, fract(rv.y.mul(B.wy))));
+   const bcol = vec3(...B.col).mul(Hc(bc, 32).mul(0.8).add(0.6)).add(vec3(...B.winCol).mul(winOn));
+   rc = mix(rc, bcol, inb);
+  }
   const cell = floor(az.mul(R.refl.cells));
   const lampOn = step(fract(sin(cell.mul(12.9898).add(78.233)).mul(43758.5453)), R.refl.lampProb);
   const dx2 = fract(az.mul(R.refl.cells)).sub(0.5);
   const dy2 = rv.y.sub(R.refl.lampEl);
   rc = rc.add(vec3(...R.refl.lamp).mul(lampOn).mul(exp(dx2.mul(dx2).mul(R.refl.lampW).add(dy2.mul(dy2).mul(R.refl.lampH)).negate())).mul(R.refl.lampGain));
   col = col.mul(float(1).sub(F)).add(rc.mul(F).mul(R.refl.gain));
+  if (R.refl.veil) col = col.add(vec3(...R.refl.veilCol).mul(smoothstep(0.1, 0.9, dirt).mul(R.refl.veil)));
  } else col = col.mul(float(1).sub(gr.mul(gr).mul(R.graze))).add(vec3(0.05, 0.07, 0.1).mul(gr.mul(gr).mul(gr)).mul(R.graze));
  const u01 = xm.div(w);
  const edge = min(u01, float(1).sub(u01));
