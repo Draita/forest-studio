@@ -185,6 +185,29 @@ cur.streetNames = H(STREET_NAMES);
    ok(lo >= WR.min - 1e-9 && WR.min >= 0.08 && WR.puddle.rough >= 0.08, `asphalt: roughness floor ${lo.toFixed(2)} (min ${WR.min}, puddle ${WR.puddle.rough}) >= 0.08`);
    ok(WR.base >= 0.55 && sum / n >= 0.4, `asphalt: damp road stays rough (base ${WR.base}, mean ${(sum / n).toFixed(2)})`);
   }
+  {
+   /* stall roof snow (streetProps.js roofSlab, streetKit.json roofSlab): every snow vertex lies within the roof outline + 0.12 m in plan and 0.02-0.15 m above the roof plane */
+   const { streetProp } = await imp('src/gen/streetProps.js');
+   const [sw, sd2, sH, sha] = [2.6, 1.6, 2.35, 0.3];
+   const Hr = sH + 0.3;
+   const ov = sd2 / 2 + 0.28;
+   for (let v = 0; v < 8; v++) {
+    const P = streetProp('stall', v / 8).g.rsnow.attributes.position;
+    let worstXY = 0;
+    let lo = 9;
+    let hi = -9;
+    for (let i = 0; i < P.count; i++) {
+     const [x, y, z] = [P.getX(i), P.getY(i), P.getZ(i)];
+     worstXY = Math.max(worstXY, Math.abs(x) - (sw / 2 + 0.1));
+     const dz = Math.abs(z) - ov;
+     worstXY = Math.max(worstXY, dz);
+     const d = (y - (Hr - Math.tan(sha) * Math.abs(z))) * Math.cos(sha);
+     lo = Math.min(lo, d);
+     hi = Math.max(hi, d);
+    }
+    ok(P.count > 0 && worstXY <= 0.12 && lo >= 0.02 - 1e-6 && hi <= 0.15, `stall ${v} roof snow: ${P.count} verts, ${worstXY.toFixed(3)} m past the roof in plan (<= 0.12), ${lo.toFixed(3)}..${hi.toFixed(3)} m above the roof plane (0.02..0.15)`);
+   }
+  }
   for (const [name, p] of [['Modern city', { seed: 4, era: 'modern', radius: 200 }], ['Mixed town', { seed: 6, era: 'mixed', radius: 220 }]]) {
    const t = runTown({ ...p, cells: 125, wall: false, gates: 4, lanes: 0.4, streetW: 6, coreR: 80 }, { H: height, wet: () => false, at: [0, 0] });
    const R = buildStreets({ era: t.era, coreX: 0, coreZ: 0, coreR: Math.round(p.radius * 0.4), seed: p.seed, snow: 0.6, list: t.list }, { Ht: height, tCol: () => [0.9, 0.92, 0.95] });

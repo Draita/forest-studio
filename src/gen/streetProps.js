@@ -14,6 +14,7 @@ import { mul } from '../lib/util.js';
 import { SPAN_H } from '../lib/streetLights.js';
 import CATALOG from './propCatalog.json' with { type: 'json' };
 import CAR_KIT from './carKit.json' with { type: 'json' };
+import STREET_KIT from '../lib/streetKit.json' with { type: 'json' };
 import { makeCar } from './carModel.js';
 import { pedestrian } from './pedestrian.js';
 
@@ -76,6 +77,54 @@ const tube = (pts, r, seg = 20, rad = 6) =>
 const ball = (r, ws = 10, hs = 8) => new THREE.SphereGeometry(r, ws, hs);
 /* a flattened lump of snow, centre p, half-sizes (w, h, d) */
 const snow = (G, p, w, h, d, ry = 0) => put(G, 'rsnow', ball(1, 10, 6), { p, ry, s: [w, h, d] });
+/* snow slab on one pitched roof panel (streetKit.json roofSlab), built in the panel's own frame: x across (W wide), z along the slope (L long, ridge end at -sd * L / 2, eave at +sd * L / 2), y = normal.
+   Thick-ish on shallow roofs, thin on steep ones, a lip at the eave, thin / broken at the ridge, rolled edges, noise-broken patches; ph = noise phase. */
+const roofSlab = (W, L, sd, pitch, ph) => {
+ const K = STREET_KIT.roofSlab;
+ const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+ const nz = (x, z) => 0.5 + 0.25 * (Math.sin(x * 5.3 + ph) * Math.cos(z * 6.1 - ph * 1.7) + Math.sin(x * 11.7 - z * 9.3 + ph * 2.3));
+ const base = K.thick - (K.thick - K.thin) * Math.min(1, pitch / K.steep);
+ const g = t => Math.sign(t) * Math.abs(t) ** 0.65;
+ const nu = Math.max(10, Math.round(W / 0.2));
+ const nv = Math.max(7, Math.round(L / 0.2));
+ const hx = W / 2 - K.inset;
+ const v1 = 1 + K.hang / L;
+ const P = [];
+ const I = [];
+ for (let b = 0; b <= nv; b++) {
+  for (let a = 0; a <= nu; a++) {
+   const x = g((a / nu) * 2 - 1) * hx;
+   const v = ((1 + g((b / nv) * 2 - 1)) / 2) * v1;
+   const e = Math.min(hx - Math.abs(x), v * L, (v1 - v) * L);
+   const rr = Math.min(1, Math.max(0, e / K.roll));
+   const prof = Math.sqrt(Math.max(0, 1 - (1 - rr) ** 2));
+   const n = nz(x, v * L);
+   let T = base * (1 - K.noise + 2 * K.noise * n);
+   T *= 1 + (K.lip - 1) * ss(1 - K.lipW, 1, Math.min(v, 1));
+   T *= 1 - (1 - K.ridgeK) * (1 - ss(0, K.ridgeW, v));
+   T *= 1 - ss(0.55 - K.bare, 0.62 - K.bare * 0.6, 1 - nz(x * 1.7 + 3, v * L * 1.7)) * 0.9;
+   const y = K.floor + Math.max(0, T - K.floor) * prof;
+   P.push(x, y, sd * (v - 0.5) * L);
+  }
+ }
+ const m = nu + 1;
+ for (let b = 0; b < nv; b++) for (let a = 0; a < nu; a++) {
+  const i = b * m + a;
+  I.push(i, i + m, i + 1, i + 1, i + m, i + m + 1);
+ }
+ const geo = new THREE.BufferGeometry();
+ geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+ geo.setIndex(I);
+ geo.computeVertexNormals();
+ let sy = 0;
+ for (let i = 0; i < geo.attributes.normal.count; i++) sy += geo.attributes.normal.getY(i);
+ if (sy < 0) {
+  for (let i = 0; i < I.length; i += 3) [I[i + 1], I[i + 2]] = [I[i + 2], I[i + 1]];
+  geo.setIndex(I);
+  geo.computeVertexNormals();
+ }
+ return geo;
+};
 const IRON = [0.62, 0.68, 0.62];
 const DARK = [0.16, 0.17, 0.18];
 const BLACK = [0.07, 0.07, 0.08];
@@ -389,7 +438,7 @@ function stall(seed) {
     put(G, 'plank', new THREE.BoxGeometry((w + 0.2) / 6 - 0.012, 0.04, L), { p: [x, yc, zc], rx: sd * ha, c: [0.5 + 0.1 * r(), 0.4 + 0.06 * r(), 0.3] });
    }
   }
-  put(G, 'rsnow', ball(1, 12, 6), { p: [0, yc + 0.045, zc], rx: sd * ha, s: [w * 0.55, 0.08 + 0.04 * r(), L * 0.47] });
+  put(G, 'rsnow', roofSlab(w + 0.2, L, sd, ha, r() * 40), { p: [0, yc, zc], rx: sd * ha });
  }
  put(G, 'plank', box(w + 0.2, 0.06, 0.08), { p: [0, Hr - 0.03, 0], c: wood });
  /* goods on the counter, something hanging from the front beam */
@@ -414,7 +463,7 @@ function well() {
  const ha = 0.5;
  for (const sd of [1, -1]) {
   put(G, 'plank', new THREE.BoxGeometry(2.0, 0.05, 0.95 / Math.cos(ha)), { p: [0, 3.0 - 0.18 - 0.23, sd * 0.37], rx: sd * ha, c: [0.45, 0.36, 0.27] });
-  put(G, 'rsnow', ball(1, 12, 6), { p: [0, 3.0 - 0.18 - 0.23 + 0.05, sd * 0.37], rx: sd * ha, s: [1.0, 0.1, 0.5] });
+  put(G, 'rsnow', roofSlab(2.0, 0.95 / Math.cos(ha), sd, ha, 7 + sd * 3), { p: [0, 3.0 - 0.18 - 0.23, sd * 0.37], rx: sd * ha });
  }
  put(G, 'plank', box(2.0, 0.07, 0.07), { p: [0, 2.9, 0], c: [0.45, 0.36, 0.27] });
  return fin(G);
@@ -501,7 +550,7 @@ function busShelter() {
  for (const x of [-1, 1]) for (const z of [-1, 1]) put(G, 'steel', cyl(0.035, 0.035, 2.5, 8), { p: [(x * w) / 2, 0, (z * d) / 2], c: [0.3, 0.32, 0.34] });
  put(G, 'glass', new THREE.BoxGeometry(w, 2.1, 0.02).translate(0, 1.3, -d / 2), {});
  put(G, 'plank', box(1.6, 0.05, 0.4), { p: [0, 0.45, -d / 2 + 0.3], c: [0.6, 0.5, 0.4] });
- snow(G, [0, 2.6, 0], (w + 0.2) * 0.52, 0.09, (d + 0.3) * 0.55);
+ put(G, 'rsnow', roofSlab(w + 0.2, d + 0.3, 1, 0, 2.5), { p: [0, 2.58, 0] });
  return fin(G);
 }
 function car(seed) {
