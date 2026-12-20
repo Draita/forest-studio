@@ -5,6 +5,7 @@
  */
 import { toW, frameOf } from './bgeo.js';
 import LOOK from './buildingLook.json' with { type: 'json' };
+import { dressWindow_, aerial_, acUnit_, balconyClutter_ } from './buildingDetail.js';
 import MM from '../graph/nodes/building/styles/modernModules.json' with { type: 'json' };
 import ML from '../graph/nodes/building/styles/modernLook.json' with { type: 'json' };
 
@@ -284,6 +285,7 @@ export function window_(B, m, f, pal, lit, rc = 0) {
    B.box('plain', f, 0, y + h - h * 0.07, 0.022, w, h * 0.14, 0.012, cc);
   }
  }
+ if (m.var !== 'hatch') dressWindow_(B, m, f, pal, lv, BLINDS);
  if (m.var !== 'hatch') {
   /* glazing bars: the house's 2 / 4 / 6 / 9 pane grid (one more column on wide windows); tilt-turn: one heavy centre post; single pane: none */
   if (kind === 'tilt') B.box(pal.fk, f, 0, c, 0.04, 0.08, h, 0.07, fc);
@@ -537,6 +539,7 @@ export function chimney_(B, m, pal, snow, SN) {
   B.cone('brick', pc, Math.min(w, d) * 0.22, Math.min(w, d) * 0.18, 0.35, 8, [0.52, 0.28, 0.2]);
   B.cone('brick', [pc[0], pc[1] + 0.35, pc[2]], Math.min(w, d) * 0.22, Math.min(w, d) * 0.2, 0.04, 8, [0.52, 0.28, 0.2]);
  }
+ aerial_(B, f, ty, w, d, kind, q);
  /* snow cap sits on the cap top: a low rounded cushion (two stepped slabs) with a small overhang, melted back around the flue / pots */
  if (snow > 0.05 && q(6) > 0.3) {
   const sk = Math.min(1, snow);
@@ -679,6 +682,8 @@ export function modern_(B, m, f, pal, k = 0) {
   qd(B, 'metal', f, -m.w / 2, m.y, m.w / 2, m.y + fw, 0.045, M.frame);
   B.box('concrete', f, 0, m.y - 0.04, 0.09, m.w + 0.1, 0.08, 0.18, M.wall.map(x => x * 1.12), 'bd');
   snowCap(B, f, pal, 'ledge', 0, m.y, 0, 0.18, m.w + 0.1);
+  /* air-conditioning unit hung under some windows (buildingLook.json detail.modern.ac) */
+  if (m.wall >= 0 && m.y > 0.5 && hh(M.sd, 975, m.wall * 977 + Math.round(m.u * 5) + Math.round(m.y * 3) * 131) < LOOK.detail.modern.ac) acUnit_(B, f, pal, (hh(M.sd, 976, Math.round(m.u * 5)) - 0.5) * (m.w - 1.2), m.y - 0.1);
  } else if (m.type === 'window') {
   B.box('wglass', f, 0, m.y + m.h / 2, 0.015, m.w, m.h, 0.03, GLASS);
   for (let x = -m.w / 2; x <= m.w / 2 + 1e-3; x += m.mull || MM['window/ribbon'].mullEvery) B.box('metal', f, x, m.y + m.h / 2, 0.04, MM['window/ribbon'].mullion, m.h, 0.06, MC.metal);
@@ -730,6 +735,7 @@ export function modern_(B, m, f, pal, k = 0) {
   B.box('metal', f, 0, m.y + 0.6, dep - 0.03, m.w, MC.railH, 0.04, MC.metal);
   snowCap(B, f, pal, 'balcony', 0, m.y + slab, 0, dep - 0.05, m.w);
   snowCap(B, f, pal, 'rail', 0, m.y + 0.6 + MC.railH / 2, dep - 0.05, dep - 0.01, m.w);
+  balconyClutter_(B, m, f, pal, m.y + slab, dep, m.y + 0.6 + MC.railH / 2);
  } else if (m.type === 'pier') {
   B.box('concrete', f, 0, m.y + m.h / 2, m.d / 2, m.w, m.h, m.d, M ? M.wall.map(x => x * 1.1) : MC.slab, 'bd');
  } else if (m.type === 'canopy') {

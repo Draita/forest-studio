@@ -258,6 +258,64 @@ for (const seed of [5, 42]) {
  }
  ok(quadsN > 50 && wrong === 0, `sign / number text uv runs left to right seen from outside (${quadsN} quads ${JSON.stringify(kinds)}, ${wrong} mirrored)`);
 }
+/* weathering and detail (facadeProps gutters / downpipes, buildingDetail window dressing and per-building tone, data buildingLook.json detail) */
+{
+ const DT = await imp('src/gen/buildingDetail.js');
+ const LK = JSON.parse(readFileSync(join(rootDir, 'src/gen/buildingLook.json'), 'utf8'));
+ let eaves = 0;
+ let gutters = 0;
+ let party = 0;
+ let unmatched = 0;
+ let noPipe = 0;
+ let pipes = 0;
+ for (const s of allSpecs) {
+  const st = FP.facadeProps(s, 0.6, 0).stat;
+  if (!st) continue;
+  eaves += st.eaves;
+  gutters += st.gutters;
+  party += st.party;
+  unmatched += st.unmatched;
+  pipes += st.pipes;
+  if (!st.pipes) noPipe++;
+ }
+ ok(eaves > 100 && unmatched === 0 && gutters + party === eaves, `every non-party eave has a gutter (${eaves} eaves = ${gutters} gutters + ${party} party, ${unmatched} unmatched)`);
+ ok(noPipe === 0 && pipes >= allSpecs.length, `every building has a drainpipe (${pipes} pipes on ${allSpecs.length} buildings, ${noPipe} without)`);
+ /* window dressing: facades of 6+ windows show at least 3 distinct variants (curtain / blind height / bare / open sash) */
+ let facades = 0;
+ let few = 0;
+ let minV = 99;
+ const kinds = new Set();
+ for (const s of allSpecs) {
+  const by = {};
+  for (const m of s.modules || []) if (m.type === 'window' && m.wall >= 0) (by[m.wall] ||= []).push(m);
+  for (const ms of Object.values(by)) {
+   if (ms.length < 6) continue;
+   const v = new Set(ms.map(m => DT.windowLook(s.seed | 0, m, 0).key));
+   ms.forEach(m => kinds.add(DT.windowLook(s.seed | 0, m, 0).kind));
+   facades++;
+   minV = Math.min(minV, v.size);
+   if (v.size < 3) few++;
+  }
+ }
+ ok(facades > 20 && few === 0 && kinds.size >= 3, `window state varies: ${facades} facades of 6+ windows, fewest variants ${minV} (>= 3), kinds ${[...kinds].join(' ')}`);
+ /* per-building tone: the mean plaster wall colour of different houses varies (coefficient of variation above the floor) */
+ if (mesh) {
+  const means = [];
+  for (const s of allSpecs.filter(x => x.style === 'plasterTown').slice(0, 80)) {
+   const c = mesh(s, 0).g.plaster;
+   if (!c) continue;
+   const a = c.attributes.color.array;
+   let t = 0;
+   for (let i = 1; i < a.length; i += 3) t += a[i];
+   means.push(t / (a.length / 3));
+  }
+  const mu = means.reduce((x, y) => x + y, 0) / means.length;
+  const cv = Math.sqrt(means.reduce((x, y) => x + (y - mu) ** 2, 0) / means.length) / mu;
+  ok(means.length > 20 && cv > 0.06, `per-building tone variance: ${means.length} plaster houses, wall colour CV ${cv.toFixed(3)} (> 0.06)`);
+  const tw = DT.toneOf(1).wall;
+  ok(LK.detail.tone.wall[0] < 1 && LK.detail.tone.wall[1] > 1 && tw > 0, 'tone range comes from buildingLook.json detail.tone');
+ }
+}
 /* church lancet window and door (buildingMods gothicWindow_ / gothicDoor_, data buildingLook.json gothic): stone surround, recessed, one mullion, leaded cells, triangle budget */
 {
  const { BGeo, frameOf } = await imp('src/gen/bgeo.js');

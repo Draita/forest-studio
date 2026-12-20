@@ -13,6 +13,7 @@ import { mul, sstep } from '../lib/util.js';
 import LOOK from './buildingLook.json' with { type: 'json' };
 import { hh, wh, vn, window_, mwin_, door_, shutter_, post_, brace_, sign_, dormer_, chimney_, modern_, rooftop_, archPts, archRise, snowCap } from './buildingMods.js';
 import { flatSnow } from './flatSnow.js';
+import { toneOf, streakOf } from './buildingDetail.js';
 import ML from '../graph/nodes/building/styles/modernLook.json' with { type: 'json' };
 import MM from '../graph/nodes/building/styles/modernModules.json' with { type: 'json' };
 
@@ -150,6 +151,9 @@ export function buildingMesh(spec, snow = 0) {
   pal.rk = 'rtile';
   pal.roof = hex(TILES[Math.floor(hh(sd, 5) * TILES.length)]);
  } else if (pal.rk === 'rtile') pal.roof = hex(TILES[Math.floor(hh(sd, 5) * TILES.length)]);
+ const dTone = toneOf(sd);
+ pal.wall = pal.wall.map(x => x * dTone.wall);
+ pal.roof = pal.roof.map(x => x * dTone.roof);
  pal.door = hh(sd, 6) < LOOK.doorOdds ? DOORS[Math.floor(hh(sd, 7) * DOORS.length)] : null;
  if (S.facade && S.facade.kind === 'timber') pal.timber = pal.frame;
  const sn = Math.max(0, Math.min(1, snow));
@@ -232,6 +236,7 @@ export function buildingMesh(spec, snow = 0) {
   if (sn > WB.minSn && !pal.mod) v *= 1 - WB.damp.k * sn * (1 - sstep(dampH(i, u) - WB.damp.feather, dampH(i, u) + WB.damp.feather, y - groundOf(i)));
   v *= 1 + 0.12 * (vn(sd + 43 + i, u * 1.7, y * 1.7) - 0.5) + 0.08 * (hh(sd + 44, Math.round(u * 1.5), Math.round(y * 1.5) + i * 97) - 0.5);
   v *= 1 - 0.1 * sstep(topY - 1.2, topY, y);
+  v *= streakOf(sd, i, u, y, topY);
   for (const m of wins[i] || []) {
    const dx = Math.abs(u - m.u) / (m.w / 2 + 0.15);
    if (dx < 1 && y < m.y && y > m.y - 1.6) v *= 1 - 0.14 * (1 - dx) * (1 - (m.y - y) / 1.6);
