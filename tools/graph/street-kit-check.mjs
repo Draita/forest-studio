@@ -262,7 +262,7 @@ cur.streetNames = H(STREET_NAMES);
     };
     const gl = bb('lglass');
     const bu = bb('bulb');
-    const pa = bb('paint');
+    const pa = bb('lpaint');
     const gw = gl.max.x - gl.min.x;
     const gh = gl.max.y - gl.min.y;
     const head = pa.max.y - gl.min.y;

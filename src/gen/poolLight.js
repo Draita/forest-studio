@@ -26,7 +26,7 @@ export const poolOf = (o, extra = 0) => {
  if (st === 'dead') return null;
  const S = SLK.states;
  const off = q.off + extra;
- const lum = st === 'warmup' ? q.lum * S.warmPoolLumK : q.lum;
+ const lum = (st === 'warmup' ? q.lum * S.warmPoolLumK : q.lum) * (q.boost ?? 1);
  const col = st === 'sodium' ? S.sodiumPoolCol : st === 'warmup' ? S.warmPoolCol : q.col;
  const t = st === 'sodium' ? S.sodiumPoolTint : q.tint;
  return { x: o.x + off * Math.sin(o.rot), z: o.z + off * Math.cos(o.rot), r: q.r, k: q.k, t, lum, col, type: o.type, state: st };

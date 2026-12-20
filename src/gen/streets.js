@@ -926,7 +926,7 @@ export function buildStreets(P, deps) {
    const Cc = g.attributes.color;
    for (let i = 0; i < Cc.count; i++) Cc.setXYZ(i, Cc.getX(i) * v.bright, Cc.getY(i) * v.bright, Cc.getZ(i) * v.bright);
    if (v.lk !== 'mercury') return BULBK[v.lk];
-   return k;
+   return (k === 'bulb' && LAMP_KIT.typeBulb[o.type]) || k;
   }
   if (k === 'rsnow') {
    /* snow cap: thin or thick about the lump centre; only the lump above 1.5 m (the lantern cap), the mounds round the foot keep their size */

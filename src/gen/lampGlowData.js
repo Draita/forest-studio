@@ -28,11 +28,15 @@ export const typeCfg = type => {
  };
 };
 /* strengths 0..: night = POOL (0 by day), fog = S.fog.on ? S.fog.density : 0, snowCount / snowOn = S.snowfall; grow = halo radius multiplier */
+/* photocell: 1 at or below gain.dayFull (deg of sun elevation), 0 at or above gain.dayOff, smoothstep between. Gates the air glow, the lamp head / bulb emitters and the light pools (main.js townLit) even when a preset forces its lamps 'on' */
+export function lampDayGate(sunElev) {
+ const G = LG.gain;
+ const dk = clamp01((G.dayOff - sunElev) / (G.dayOff - G.dayFull));
+ return dk * dk * (3 - 2 * dk);
+}
 export function glowGain(night, fog, snowCount = 0, snowOn = false, sunElev = -90) {
  const G = LG.gain;
- /* daylight gate by the sun's elevation (deg): a preset that forces its lamps 'on' (light: 'on') still has no air glow in full daylight: 1 at or below G.dayFull, 0 at or above G.dayOff */
- const dk = clamp01((G.dayOff - sunElev) / (G.dayOff - G.dayFull));
- night = night * dk * dk * (3 - 2 * dk);
+ night = night * lampDayGate(sunElev);
  const fogN = clamp01(fog / G.fogRef);
  const snowN = snowOn ? clamp01(snowCount / G.snowRef) : 0;
  const n = clamp01(night);

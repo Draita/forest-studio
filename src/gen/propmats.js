@@ -298,6 +298,8 @@ export const PM = {
  gwood: () => phSet('rough_wood', 2),
  twood: () => phSet('wood_table_worn', 1.5),
  paint: () => phSet('green_metal_rust', 2),
+ /* painted cast iron of the old-town lanterns (streetKit.json lantern.paint): the scan's colour and normal, the metal map dropped (a dark metal with no environment reads black), a low metalness and a satin roughness give the slight sheen */
+ lpaint: () => ({ ...phSet('green_metal_rust', 2, 1), metalnessMap: null, aoMap: null, metalness: KIT.lantern.paint.metal, roughness: KIT.lantern.paint.rough }),
  steel: () => phSet('rusty_metal_02', 3),
  knit: () => phSet('knitted_fleece', 1, 1),
  carrot: () => carrotTex(),
@@ -318,6 +320,7 @@ export const PM = {
  carmetal: () => ({ roughness: 0.3, metalness: 0.85 }),
  carhead: (G, on) => (on ? { roughness: 0.2, emissive: CARKIT.lights.headCol, emissiveIntensity: CARKIT.lights.headGain } : { roughness: 0.2 }),
  cartail: (G, on) => (on ? { roughness: 0.3, emissive: CARKIT.lights.tailCol, emissiveIntensity: CARKIT.lights.tailGain } : { roughness: 0.3 }),
+ bulbLant: (G, on) => (on ? { roughness: 0.4, emissive: KIT.streetLight.lanternCol, emissiveIntensity: KIT.streetLight.lanternGain } : { roughness: 0.4 }),
  bulbLed: (G, on) => (on ? { roughness: 0.4, emissive: KIT.streetLight.lightCol, emissiveIntensity: KIT.streetLight.lightGain } : { roughness: 0.4 }),
  bulbSod: (G, on) => (on ? { roughness: 0.4, emissive: KIT.streetLight.states.sodiumCol, emissiveIntensity: KIT.streetLight.states.sodiumGain } : { roughness: 0.4 }),
  bulbWarm: (G, on) => (on ? { roughness: 0.4, emissive: KIT.streetLight.states.warmCol, emissiveIntensity: KIT.streetLight.states.warmGain } : { roughness: 0.4 }),
@@ -396,7 +399,7 @@ export const poolEmissive = () => {
  return diffuseColor.rgb.max(vec3(float(PL.albedoMin))).mul(attribute('pl', 'vec3')).mul(POOL.mul(float(PL.gain)));
 };
 const POOLK = new Set(['asphalt', 'mark', 'pavers', 'granite', 'slush', 'cobble', 'setts', 'herringbone', 'fan', 'rsnow']);
-const EMIT = new Set(['bulb', 'fairy', 'bulbNa', 'bulbLed', 'bulbSod', 'bulbWarm', 'led', 'carhead', 'cartail']);
+const EMIT = new Set(['bulbLant', 'bulb', 'fairy', 'bulbNa', 'bulbLed', 'bulbSod', 'bulbWarm', 'led', 'carhead', 'cartail']);
 export const propMesh = (G, k, on) => {
  const sn = k === 'rsnow' || k === 'snow';
  const m = new THREE.Mesh(
