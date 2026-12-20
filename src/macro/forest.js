@@ -41,7 +41,13 @@ const nz = x => fract(sin(x.mul(12.9898)).mul(43758.5453));
    canopy's fade-in (lod.json fade, chunks.js), per pixel: the trees dissolve into a canopy of their own tone instead of thinning to a strip of whole dots */
 const ign = () => fract(hash(screenCoordinate.x.add(screenCoordinate.y.mul(4099))).add(float(frameId.mod(4096)).mul(0.6180339887))),
  farOut = () => smoothstep(LOD.fade[0], LOD.fade[1], positionWorld.xz.sub(cameraPosition.xz).length()).oneMinus();
-const FIG = FAR.color; // spruce, broadleaf, birch, snag (dark, as the window trees): gen/forestSpecies.json `far`
+// per-kind tone and coverage of the baked impostors (overcast winter: conifers read near black-green against snow, bare crowns a grey-brown twig mass, not pale haze)
+const GAIN = [0.5, 0.75, 0.8, 0.8],
+ COVK = [1, 2.4, 2, 1],
+ CROP = [0.4, 0.3, 0.3, 0]; // the lower share of a bake dropped (the window trees' bare trunk): the crown then reaches the ground, no stilts
+// the dithered fade-in (150-300 m) hands over to the window's real trees, so it only applies while the camera is in the window; outside it nothing replaces the impostors
+const nearFade = () => float(1).sub(smoothstep(0, 150, cameraPosition.x.abs().max(cameraPosition.z.abs()).sub(LOD.window))),
+ FIG = FAR.color; // spruce, broadleaf, birch, snag (dark, as the window trees): gen/forestSpecies.json `far`
 // kind: 0 conifer, 1 broadleaf, 2 birch, 3 snag. Returns the material: the mask is the alphaTest, the colour comes from the silhouette
 function makeMat(kind) {
  const w = attribute('inst', 'vec4').w,
@@ -77,7 +83,7 @@ function makeMat(kind) {
   /* leafless crown: dithered twig mass, sparser toward the rim, sky shows through */
   m = edge.lessThan(1).and(px.greaterThan(float(0.3).add(edge.mul(0.35)))).or(tk);
  }
- m = m.and(dist.greaterThan(px.mul(150).add(150))).and(farOut().greaterThan(ign())); // dithered fade-in 150-300 m, fade-out 2.2-2.6 km
+ m = m.and(dist.greaterThan(px.mul(150).add(150).mul(nearFade()))).and(farOut().greaterThan(ign())); // dithered fade-in 150-300 m, fade-out 2.2-2.6 km
  const base = vec3(...FIG[kind]).mul(r.mul(0.4).add(0.8)).mul(vec3(r2.mul(0.2).add(0.9), 1, float(1.1).sub(r2.mul(0.2)))),
   c0 = tr.greaterThan(0.5).select(vec3(...FAR.trunk[kind]), base),
   side = r2.greaterThan(0.5).select(1, -1),
@@ -143,7 +149,8 @@ function impMatFor(s) {
   w = inst.w,
   U = { tA: texture(new THREE.Texture()), tN: texture(new THREE.Texture()), r: uniform(1), y0: uniform(0), h: uniform(1), dw: uniform(1), dh: uniform(1) },
   yaw = w.mod(512).div(512).mul(TAU),
-  sc = w.div(512).floor().div(600).mul(HT(s)).div(U.y0.add(U.h)), // the bake's top at the macro tree's height
+  cr = CROP[kindOf(s)],
+  sc = w.div(512).floor().div(600).mul(HT(s)).div(U.h.mul(1 - cr)), // the bake's top at the macro tree's height, its cropped base on the ground
   d = cameraPosition.sub(inst.xyz),
   hd = vec2(d.x, d.z).length().max(0.01),
   iv = round(atan(d.x, d.z).sub(yaw).mul(IMPN / TAU)).add(IMPN * 2).mod(IMPN), // the view nearest the camera (impostor.js bill)
@@ -153,11 +160,13 @@ function impMatFor(s) {
   tilt = clamp(atan(d.y, hd).mul(0.5), 0, 0.6), // the top leans away from a high camera (the side views hold to ~20 deg; the old silhouettes did the same)
   away = vec3(d.x.negate(), 0, d.z.negate()).div(hd),
   x = positionLocal.x.mul(U.r.mul(2)).mul(sc),
-  y = U.y0.add(positionLocal.y.mul(U.h)).mul(sc),
+  y = positionLocal.y.mul(U.h.mul(1 - cr)).mul(sc),
   Zw = vec3(st, 0, ct),
-  u2 = vec2(uv().x.add(iv).div(IMPN), uv().y.oneMinus()),
-  A = U.tA.sample(u2),
-  Nt = U.tN.sample(u2),
+  u2 = vec2(uv().x.add(iv).div(IMPN), uv().y.mul(1 - cr).add(cr).oneMinus()),
+  ml = log2(fwidth(u2.x).mul(U.dw).max(fwidth(u2.y).mul(U.dh)).max(1)),
+  cap = log2(U.dw.div(IMPN)).sub(1), // no coarser mip than ~2 texels a view: further down the 16 views blend side by side into horizontal smears
+  A = U.tA.sample(u2).level(ml.min(cap)),
+  Nt = U.tN.sample(u2).level(ml.min(cap)),
   a = A.a.max(1e-3),
   nq = Nt.xyz.div(Nt.a.max(1e-3)).mul(2).sub(1),
   Z = cameraViewMatrix.mul(vec4(Zw, 0)).xyz.normalize(),
@@ -167,14 +176,13 @@ function impMatFor(s) {
   px = nz(u2.x.mul(173).floor().add(u2.y.mul(91).floor().mul(57.3)).add(r.mul(40))),
   dist = positionWorld.sub(cameraPosition).length(),
   /* coverage lift as impostor.js impMat (thin needles bake as faint alpha, mips average it further), then the dithered fade-in 150-300 m */
-  ml = log2(fwidth(u2.x).mul(U.dw).max(fwidth(u2.y).mul(U.dh)).max(1)),
-  cov = A.a.mul(ml.mul(0.35).add(1.3)).min(1),
+  cov = A.a.mul(ml.mul(0.35).add(1.3)).mul(COVK[kindOf(s)]).min(1),
   tint = r.mul(0.3).add(0.85).mul(vec3(r2.mul(0.08).add(0.96), 1, float(1.04).sub(r2.mul(0.08)))), // per-tree tint, like the window's instance colours
   mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
  mat.positionNode = inst.xyz.add(vec3(x.mul(ct), 0, x.mul(st).negate())).add(away.mul(y.mul(tilt.sin()))).add(vec3(0, y.mul(tilt.cos()), 0));
- mat.colorNode = A.rgb.div(a).mul(tint);
+ mat.colorNode = A.rgb.div(a).mul(tint).mul(GAIN[kindOf(s)]);
  /* hashed alpha (per screen pixel) against the coverage: a leafless crown bakes as faint twig alpha that a plain alphaTest .5 cut to bare trunks; hashed it reads as the grey twig haze it is */
- mat.opacityNode = dist.greaterThan(px.mul(150).add(150)).and(cov.mul(farOut()).greaterThan(ign())).select(1, 0);
+ mat.opacityNode = dist.greaterThan(px.mul(150).add(150).mul(nearFade())).and(cov.mul(farOut()).greaterThan(ign())).select(1, 0);
  mat.alphaTest = 0.5;
  mat.normalNode = X.mul(nq.x).add(Z.cross(X).mul(nq.y)).add(Z.mul(nq.z)).normalize();
  mat.name = 'macroTreesImp';
@@ -229,7 +237,7 @@ async function meanOf(s, rt) {
  let a = 0;
  for (let i = 0; i < px.length; i += 4) if (px[i + 3]) for (let k = 0; k < 4; k++) k < 3 ? (m[k] += lin(px[i + k])) : (a += px[i + 3] / 255);
  if (IMP[s]?.rt[0] !== rt || a < 1) return;
- IMP[s].mean = m.map(v => v / a);
+ IMP[s].mean = m.map(v => (v / a) * GAIN[kindOf(s)]);
  crowns();
 }
 /* canopy.js crown colours from the bakes: conifer = the spruce shapes, broadleaf = the broadleaf and birch shapes, snag = the snags; each the mean of its

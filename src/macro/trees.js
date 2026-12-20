@@ -55,6 +55,16 @@ function pickSpecies(u, aEff, water, burn) {
  return pick(Z.mid, v);
 }
 
+// shelter and altitude factor 0..1 on the tree density: crests and exposed shoulders thin out (curvature against the ground 70 m around), hollows and
+// valley sides keep their trees, the density falls toward the treeline from 450 m below it, steep ground thins before it goes bare.
+const EX = { r: 70, crest: [6, 36], alt: [-450, -60], slope: [0.5, 0.85] };
+export function shelter(S, x, z, alt, TL, slope) {
+ const r = EX.r,
+  m = S.M(x, z),
+  cv = m - (S.M(x + r, z) + S.M(x - r, z) + S.M(x, z + r) + S.M(x, z - r)) / 4;
+ return (1 - 0.92 * ss(EX.crest[0], EX.crest[1], cv)) * (1 - 0.75 * ss(EX.alt[0], EX.alt[1], alt - TL)) * (1 - 0.5 * ss(EX.slope[0], EX.slope[1], slope));
+}
+
 export function chunkTrees(world, S, x0, z0, size) {
  const { seed, cover, treeline: TL, windDir = 0 } = world,
   s = seed & 0xffff,
@@ -114,7 +124,7 @@ export function chunkTrees(world, S, x0, z0, size) {
    let pn = c;
    if (wt) pn *= 1 - DIS.windthrow.cut * ss(DIS.windthrow.band[0], DIS.windthrow.band[1], fbm((Math.cos(windDir) * x + Math.sin(windDir) * z) / DIS.windthrow.along, (-Math.sin(windDir) * x + Math.cos(windDir) * z) / DIS.windthrow.across, 83 + s));
    if (burn) pn *= DIS.burnDensity;
-   const p = cover * pn * R.density * zf * mk * (1 - mead);
+   const p = cover * pn * R.density * zf * mk * (1 - mead) * shelter(S, x, z, alt, TL, slope);
    if (mv ? mk < 0.5 : uDen >= p) continue;
    // Matern II: any candidate (passed or not) with higher priority inside this candidate's spacing blocks it
    const spc = SP[SPECIES[sp]],
