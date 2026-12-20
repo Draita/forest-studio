@@ -45,6 +45,11 @@ export const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1])
 const K = PAVE.street;
 /* a trodden-snow vertex: [colour, height offset, wetness] at lateral position t (-1..1) across a street of width w, or a plaza ring (heap 0..1 toward the walls) */
 export function trodden(x, z, heap, ctr, track, calm = 0) {
+ /* irregular borders: noise shifts the heap and walk blend only where it is mid-transition (4h(1-h) peaks at .5), so the straight lines of the ribbon/plaza geometry turn into ragged 0.5-1.5 m fades */
+ const E = K.edge;
+ const ew = (nz(x * E.scale, z * E.scale, 101) - 0.5) * 2 * E.warp + (nz(x * E.fine, z * E.fine, 103) - 0.5) * 2 * E.warp * E.fineMix;
+ heap = Math.min(1, Math.max(0, heap + ew * 4 * heap * (1 - heap)));
+ ctr = Math.min(1, Math.max(0, ctr + (nz(x * E.scale, z * E.scale, 107) - 0.5) * 2 * E.warp * 4 * ctr * (1 - ctr)));
  const n = nz(x * 0.6, z * 0.6, 3) * 0.5 + nz(x * 0.13, z * 0.13, 5) * 0.5;
  const mid = 1 - heap;
  let c = mix3(K.snow, K.heap, heap);
