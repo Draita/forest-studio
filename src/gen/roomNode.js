@@ -265,11 +265,15 @@ export const shopEmissive = R => {
   };
   return Array.isArray(T[0][key]) ? vec3(pick(0), pick(1), pick(2)) : pick(-1);
  };
- /* flat face normal from screen derivatives: interpolated vertex normals bend the box room into a curve */
- const nf = positionWorld.dFdx().cross(positionWorld.dFdy()).normalize();
- const n = select(dot(nf, normalWorld).lessThan(0), nf.negate(), nf);
+ const n = normalWorld.normalize();
  const V = cameraPosition.sub(positionWorld);
- const dx = dot(V, vec3(n.z, 0, n.x.negate())).negate();
+ /* x axis from the uv gradient (direction AND uv-per-metre scale) instead of an assumed (n.z, 0, -n.x): a wrong sign or scale there mirrors / bends the whole box. The pane is vertical, so only the horizontal part of the position derivatives carries uv.x */
+ const pdx = positionWorld.dFdx().mul(vec3(1, 0, 1));
+ const pdy = positionWorld.dFdy().mul(vec3(1, 0, 1));
+ const gux = ex.dFdx();
+ const guy = ex.dFdy();
+ const Pu = pdx.mul(gux).add(pdy.mul(guy)).div(gux.mul(gux).add(guy.mul(guy)).max(1e-12));
+ const dx = dot(V, Pu).div(dot(Pu, Pu).max(1e-12)).negate();
  const dy = V.y.negate();
  const dz = min(dot(V, n).negate(), -0.03);
  const sg = v => select(abs(v).lessThan(1e-4), float(1e-4), v);
