@@ -48,7 +48,7 @@ export class BGeo {
  }
  buf(k) {
   /* window panes (wglass*) also carry F = per-vertex frost (amount, pane-local x, y m; 0 = none) for the crystalline frost shader (propmats.js frostMask) */
-  return (this.G[k] ??= { P: [], N: [], C: [], U: [], GY: [], I: [], F: k.startsWith('wglass') ? [] : null });
+  return (this.G[k] ??= { P: [], N: [], C: [], U: [], GY: [], I: [], F: k.startsWith('wglass') ? [] : null, T: k === 'rsnow' ? [] : null });
  }
  /* planar polygon (3D points, outward normal n, sRGB colour col or per-vertex fn); triangulated with earcut, winding fixed to n */
  poly(k, pts, n, col, op = {}) {
@@ -152,6 +152,8 @@ export class BGeo {
    g.setAttribute('color', new THREE.Float32BufferAttribute(b.C, 3));
    g.setAttribute('uv', new THREE.Float32BufferAttribute(b.U, 2));
    if (b.F && b.F.length === b.P.length) g.setAttribute('frost', new THREE.Float32BufferAttribute(b.F, 3));
+   /* rsnow: T = sparse per-vertex 'toe' weight (wall-foot drift outer edge, 1 = street snow; 0 elsewhere): the shader fades the normal map to the plain normal there */
+   if (b.T) { const t = new Float32Array(b.P.length / 3); for (const i in b.T) t[i] = b.T[i]; g.setAttribute('toe', new THREE.Float32BufferAttribute(t, 1)); }
    if (b.GY.length === b.U.length / 2) g.setAttribute('gy', new THREE.Float32BufferAttribute(b.GY, 1));
    g.setIndex(b.I);
    g.computeBoundingSphere();

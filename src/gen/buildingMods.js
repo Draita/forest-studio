@@ -496,7 +496,14 @@ export function window_(B, m, f, pal, lit, rc = 0) {
     if (kind === 3) {
      B.box('plain', fo, px, top + 0.1 + 0.08 * hk(3), pz, 0.012, 0.2 + 0.16 * hk(3), 0.012, FB.dry);
     } else {
-     B.cone('plain', base, 0.05 + 0.03 * hk(3), 0.012, 0.1 + 0.12 * hk(4), 4, leaf);
+     /* evergreen sprig: dark, uneven size, sunk into the snow, a few leaning; two crossed pyramids look like a clump rather than a toy cone */
+     const PL = FB.plant;
+     const sz = hk(4) * hk(4);
+     const ph = PL.h[0] + (PL.h[1] - PL.h[0]) * sz;
+     const pr = PL.r[0] + (PL.r[1] - PL.r[0]) * (0.4 + 0.6 * hk(3));
+     const sb = [base[0], base[1] - PL.sink * (0.3 + 0.7 * hk(7)), base[2]];
+     B.cone('plain', sb, pr, 0.006, ph + PL.sink * 0.5, 5, leaf.map(x => x * (0.8 + 0.4 * hk(8))));
+     if (hk(9) < 0.6) B.cone('plain', [sb[0] + (hk(10) - 0.5) * 0.05, sb[1], sb[2] + (hk(11) - 0.5) * 0.05], pr * 0.7, 0.005, ph * 0.65, 4, leaf);
      if (kind === 2 && hk(5) < 0.8) B.box('plain', fo, px, top + 0.15 + 0.1 * hk(4), pz, 0.05, 0.05, 0.05, FB.bloom[Math.floor(hk(6) * FB.bloom.length)]);
     }
    }
