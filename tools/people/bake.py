@@ -121,27 +121,45 @@ col = bake('DIFFUSE', 1)
 sc.world.light_settings.distance = .25
 ao = bake('AO', 160)
 px = col.copy(); px[..., :3] = col[..., :3] * (ao[..., :1] ** .7)
-# faint lip tint: the mouth sits a fixed distance under the eye line; paint its faces in the head block a little redder (the face has no lips of its own in the skin texture)
+# face and skin paint in the atlas: per-variant skin tone, cold-reddened nose and ears, faint lips, softened lash line
+me_ = ob.data; ue = me_.uv_layers['atlas'].data
+def raster(polys):  # float coverage image of the given faces, in atlas pixels
+    m_ = np.zeros((H, W), np.float32)
+    for p_ in polys:
+        uv = np.array([ue[l].uv[:] for l in p_.loop_indices]) * (W, H)
+        for k in range(1, len(uv) - 1):
+            tri = np.array([uv[0], uv[k], uv[k + 1]]); x0, y0 = np.maximum(np.floor(tri.min(0)).astype(int), 0); x1, y1 = np.minimum(np.ceil(tri.max(0)).astype(int) + 1, (W, H))
+            if x1 <= x0 or y1 <= y0: continue
+            gx, gy = np.meshgrid(np.arange(x0, x1) + .5, np.arange(y0, y1) + .5); d = np.cross(tri[1] - tri[0], tri[2] - tri[0])
+            if abs(d) < 1e-9: continue
+            a_ = ((tri[1][0] - gx) * (tri[2][1] - gy) - (tri[1][1] - gy) * (tri[2][0] - gx)) / d; b_ = ((tri[2][0] - gx) * (tri[0][1] - gy) - (tri[2][1] - gy) * (tri[0][0] - gx)) / d
+            m_[y0:y1, x0:x1] = np.maximum(m_[y0:y1, x0:x1], ((a_ >= -.02) & (b_ >= -.02) & (a_ + b_ <= 1.02)).astype(np.float32))
+    return m_
+def blur(m_, r):
+    for _ in range(3):
+        c = np.cumsum(np.pad(m_, ((0, 0), (r + 1, r)), mode='edge'), 1); m_ = (c[:, 2 * r + 1:] - c[:, :-2 * r - 1]) / (2 * r + 1)
+        c = np.cumsum(np.pad(m_, ((r + 1, r), (0, 0)), mode='edge'), 0); m_ = (c[2 * r + 1:] - c[:-2 * r - 1]) / (2 * r + 1)
+    return m_
+def mulpaint(m_, rgb):
+    px[..., :3] *= 1 + m_[..., None] * (np.array(rgb, np.float32) - 1)
 try:
-    me_ = ob.data; ue = me_.uv_layers['atlas'].data
+    SKT = [(1, .93, .86), (.93, .8, .68), (.82, .66, .52), (.72, .54, .42), (1, .88, .8), (.88, .74, .62)]
+    tone = SKT[sum(map(ord, NAME)) % len(SKT)]
+    mulpaint(blur(raster([p_ for p_ in me_.polygons if p_.material_index in skin]), 1), tone)
     eyez = np.mean([np.mean([me_.vertices[v].co.z for v in p_.vertices]) for p_ in me_.polygons if p_.material_index in EYEM and p_.index not in HEAD and np.mean([me_.vertices[v].co.z for v in p_.vertices]) > HEADZ])
-    mz = eyez - .068 * HEADZ / 1.52
-    cand = [p_ for p_ in me_.polygons if p_.index in HEAD and abs(p_.center.z - mz) < .008 and abs(p_.center.x) < .024]
-    if cand:
-        fy = min(p_.center.y for p_ in cand); n_ = 0
-        for p_ in cand:
-            if p_.center.y > fy + .014: continue
-            uv = np.array([ue[l].uv[:] for l in p_.loop_indices]) * (W, H)
-            for k in range(1, len(uv) - 1):
-                tri = np.array([uv[0], uv[k], uv[k + 1]]); x0, y0 = np.floor(tri.min(0)).astype(int); x1, y1 = np.ceil(tri.max(0)).astype(int)
-                for yy in range(max(y0, 0), min(y1 + 1, H)):
-                    for xx in range(max(x0, 0), min(x1 + 1, W)):
-                        pt = np.array([xx + .5, yy + .5]); d = np.cross(tri[1] - tri[0], tri[2] - tri[0])
-                        a_ = np.cross(tri[1] - pt, tri[2] - pt) / d; b_ = np.cross(tri[2] - pt, tri[0] - pt) / d
-                        if a_ >= 0 and b_ >= 0 and a_ + b_ <= 1: px[yy, xx, :3] *= (1, .8, .78)
-            n_ += 1
-        print('LIPS', n_)
-except Exception as e: print('LIPS FAILED', e)
+    sc_ = HEADZ / 1.52; hp = [p_ for p_ in me_.polygons if p_.index in HEAD]
+    fy = min(p_.center.y for p_ in hp); cx = np.mean([p_.center.x for p_ in hp])
+    nose = [p_ for p_ in hp if eyez - .045 * sc_ < p_.center.z < eyez - .012 * sc_ and abs(p_.center.x - cx) < .016 * sc_ and p_.center.y < fy + .02 * sc_]
+    ears = [p_ for p_ in hp if abs(p_.center.x - cx) > .068 * sc_ and eyez - .04 * sc_ < p_.center.z < eyez + .02 * sc_]
+    cheek = [p_ for p_ in hp if .018 * sc_ < abs(p_.center.x - cx) < .05 * sc_ and eyez - .05 * sc_ < p_.center.z < eyez - .015 * sc_ and p_.center.y < fy + .03 * sc_]
+    lips = [p_ for p_ in hp if abs(p_.center.z - (eyez - .068 * sc_)) < .008 * sc_ and abs(p_.center.x - cx) < .024 * sc_ and p_.center.y < fy + .014 * sc_]
+    mulpaint(blur(raster(nose + ears), 5), (1, .76, .74)); mulpaint(blur(raster(cheek), 8), (1, .9, .88)); mulpaint(blur(raster(lips), 2), (1, .8, .78))
+    lash = raster([p_ for p_ in me_.polygons if p_.material_index in EYEM and 'eyelash' in mats[p_.material_index].name])
+    lash = blur(lash, 1) * .55; px[..., :3] = px[..., :3] * (1 - lash[..., None]) + np.array([.23, .15, .12], np.float32) * lash[..., None]
+    sp = raster([p_ for p_ in me_.polygons if p_.material_index in HGEAR and 'sportsuit' in mats[p_.material_index].name])  # the sport trousers carry a white side stripe: cap it to the trouser tone
+    cap = np.minimum(px[..., :3], .22); px[..., :3] = px[..., :3] * (1 - sp[..., None]) + cap * sp[..., None]
+    print('PAINT', tone, len(nose), len(ears), len(cheek), len(lips))
+except Exception as e: print('PAINT FAILED', repr(e))
 out = bpy.data.images.new(NAME + '_dif', W, H, alpha=False); out.pixels = px.ravel()
 out.file_format = 'JPEG'; out.filepath_raw = os.path.join(bpy.app.tempdir, NAME + '_dif.jpg'); out.save()
 # single material

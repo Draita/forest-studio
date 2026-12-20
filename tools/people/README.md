@@ -27,3 +27,9 @@ Face and body (round 4): the head skin keeps its own contiguous MakeHuman UVs in
 - Walk variety: `walk@k` pose ids (gen/pose.js) blend the captured walk from the stand pose at stride factor k; `people.walks` in townLife.json picks one per walker by hash. No new mocap was added.
 - Hoods: a search of public sources found no CC0/CC-BY MakeHuman hooded coat, so hoods were skipped (beanies and hats stay).
 - Eyes: neutral iris tint (brown, blue-grey, green, hazel by variant). Lips: faint red tint painted into the head block of the atlas (diffuse only, no lip normal map).
+
+## Round 6
+
+- The green cone over the hat in the Snowy 3 m shot is a small fir prop behind the figure (the camera moved sideways and it stayed in the scenery), not part of the hat.
+- Atlas paint (bake.py): per-variant skin tone (6 tones by name hash), cold-reddened nose and ears, faint cheek and lip tint, lash line lightened to brown, white side stripe of the sport trousers capped.
+- Scarf: two tails of different length with a short fringe. Coat pleats, belt line and under-arm strips are `people.folds` in townLife.json, fed to the material AO input (a colorNode turned the skinned coat black).
