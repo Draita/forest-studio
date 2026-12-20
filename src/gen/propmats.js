@@ -1,7 +1,7 @@
 // ---------- prop materials: scanned Poly Haven sets (CC0) and the procedural ones (end grain, carrot, carved runes), the PM registry and propMesh ----------
 import { cvs } from '../lib/dom.js';
 import * as THREE from 'three/webgpu';
-import { materialEmissive, vertexColor, uniform, attribute, diffuseColor, float, vec3, clamp, uv, mix, smoothstep, min, pow } from 'three/tsl';
+import { materialEmissive, vertexColor, uniform, attribute, diffuseColor, float, vec3, vec4, materialColor, clamp, uv, mix, smoothstep, min, pow } from 'three/tsl';
 import { createNoise2D } from 'simplex-noise';
 import { mul, sstep } from '../lib/util.js';
 import { normTex, hNorm, AS } from '../lib/tex.js';
@@ -15,7 +15,7 @@ import { concreteSet } from './concreteTex.js';
 import { SIGN_WORDS, SIGN_ATLAS } from './signText.js';
 import { roomEmissive, shopEmissive, darkEmissive } from './roomNode.js';
 import OLDSHOP from '../graph/nodes/building/oldShop.json' with { type: 'json' };
-import { wetRoad } from './roadNode.js';
+import { wetRoad, markWear } from './roadNode.js';
 import { wallWeather } from './wallWeather.js';
 import WW from './wallWeather.json' with { type: 'json' };
 import { wetStreak } from './snowSurface.js';
@@ -541,10 +541,14 @@ export const propMesh = (G, k, on) => {
  if (k === 'asphalt' && G.g[k].attributes.uv1) {
   const wr = wetRoad(KIT.road.wet);
   m.material.userData.wetNode = wr.wetNode;
-  Object.assign(m.material, { colorNode: wr.colorNode, roughnessNode: wr.roughnessNode });
+  Object.assign(m.material, { colorNode: wr.colorNode, roughnessNode: wr.roughnessNode, normalNode: wr.normalNode });
   m.material.lqRoad = 1; /* Live: wider SSR ramp + streak (live/pipe.js) */
   const ck = `asphalt:${nodeKeyHash(JSON.stringify(KIT.road.wet))}`;
   m.material.customProgramCacheKey = () => ck;
+ }
+ if (k === 'mark' && G.g[k].attributes.pl) {
+  const mw = markWear(KIT.road.markWear);
+  m.material.colorNode = vec4(materialColor.rgb.mul(mw.rgb), materialColor.a);
  }
  /* lamp pools: street meshes carrying the baked light attribute 'pl'; the cache key adds the pool params (plain material, node contents are not in the pipeline key) */
  if (POOLK.has(k) && G.g[k].attributes.pl) {
@@ -556,7 +560,7 @@ export const propMesh = (G, k, on) => {
    const wn = m.material.userData.wetNode;
    const pe2 = wn ? pe.add(wetStreak(clamp(float(WS.roughWet).sub(wn).div(WS.roughSpan), 0, 1), false)) : pe;
    m.material.emissiveNode = m.material.emissiveNode ? m.material.emissiveNode.add(pe2) : pe2;
-   const ck = `${k}:${nodeKeyHash(JSON.stringify([k === 'asphalt' ? [KIT.road.wet, WS] : null, KIT.road.poolLight]))}:pool`;
+   const ck = `${k}:${nodeKeyHash(JSON.stringify([k === 'asphalt' ? [KIT.road.wet, WS] : null, KIT.road.poolLight, k === 'mark' ? KIT.road.markWear : null]))}:pool`;
    m.material.customProgramCacheKey = () => ck;
   }
  }

@@ -102,7 +102,7 @@ import { buildSnow, applyFog, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, 
 import { vigA, VIG, setDenoise, applyArt, compose, grainTick, BW } from './film.js';
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
 import { PM, propMesh, clothMat } from './gen/propmats.js';
-import { coverEdge } from './gen/roadNode.js';
+import { coverLook } from './gen/roadNode.js';
 import { buildStreets, wetRamp } from './gen/streets.js';
 import { isLit, lampDayGate, registerLampHeads } from './gen/lampGlowData.js';
 import KIT_STREET from './lib/streetKit.json' with { type: 'json' };
@@ -1704,9 +1704,8 @@ const builders = {
    const m = k === 'rwet' ? propMesh({ g: { rsnow: R.g.rwet } }, 'rsnow', false) : propMesh(G, k, !!p.light);
    if (k === 'rwet') {
     m.material.roughnessMap = wetRamp();
-    m.material.opacityNode = coverEdge(KIT_STREET.road.roadSnow.edgeNoise);
-    m.material.alphaTest = 0.5;
-    m.material.customProgramCacheKey = () => `rwetEdge:${JSON.stringify(KIT_STREET.road.roadSnow.edgeNoise)}`;
+    Object.assign(m.material, coverLook(KIT_STREET.road.roadSnow.edgeNoise, KIT_STREET.road.roadSnow.grit));
+    m.material.customProgramCacheKey = () => `rwetLook:${JSON.stringify([KIT_STREET.road.roadSnow.edgeNoise, KIT_STREET.road.roadSnow.grit])}`;
    }
    /* lamp head emitters: remembered so a town's photocell (townLit) can dim them by day */
    if (p.light && LAMP_EMIT.has(k)) {
