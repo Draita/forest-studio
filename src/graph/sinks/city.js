@@ -135,13 +135,15 @@ let winOn = false;
 /* a mixed town's old core: lots of an old style (not era 'modern') get the old town's lit windows, clutter and snow */
 const oldLook = id => styleOf(LOT_STYLE[id] || id).era !== 'modern';
 
+/* street ribbon snow surface = ground + this (the wedge toe meets it tangentially) */
+const STREET_SNOW = 0.07;
 function realOne(s, gy, ground, snow, mixed = false, depth = null) {
  const field = { sample: (x, z) => ground(x, z) + gy };
  const spec = specFromLot(s, field);
  if (!spec) return false; /* degenerate lot: no building */
  /* rendered snow surface (local y above spec.base) for the wall-foot wedge: terrain + snow depth; without a depth sampler the wedge keeps the wall ground */
  /* the town's street / lot surface is the ground itself plus a thin snow skin (the terrain snDepth of 0.08 + 0.3 x snow is only the open-field cover: it put the wedge toe ~0.27 m above the street snow) */
- if (depth) spec.snowAt = (x, z) => ground(x, z) + 0.12 * Math.min(1, depth(x, z) / 0.4) - (spec.base - gy);
+ if (depth) spec.snowAt = (x, z) => ground(x, z) + STREET_SNOW - (spec.base - gy);
  /* mixed town: old-core houses light their windows like the pure old town (wglass1..3 carry the warm glow, switched by townLight) */
  if (mixed && oldLook(s.style)) spec.lit = true;
  const G = buildingMesh(spec, snow);
@@ -379,7 +381,7 @@ export function applyTown(group, town, opts = {}) {
  st.pools = pools;
  if (oldTown && S?.edges?.length) {
   const list = S.edges.map(e => [S.verts[e.a], S.verts[e.b], e.w]);
-  const m = new THREE.Mesh(ribbons(list, (x, z) => ground(x, z), 0.07, light, doors), streetMat());
+  const m = new THREE.Mesh(ribbons(list, (x, z) => ground(x, z), STREET_SNOW, light, doors), streetMat());
   m.receiveShadow = true;
   st.misc.add(m);
  }
