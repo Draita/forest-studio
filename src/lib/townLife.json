@@ -54,15 +54,16 @@
  "folk": [["woman", "stand"], ["man", "walk"], ["woman", "walk"], ["man", "talk"], ["woman", "clasp"]],
  "tones": [0, 0.15, 0.3, 0.45, 0.6],
  "trails": {
-  "stride": 0.72, "strideJitter": 0.06, "side": 0.09, "shoe": 0.27, "width": 0.105, "sizeJitter": 0.1, "yawJitter": 0.12, "cap": 900, "minSnow": 0.2,
+  "_": "Boot prints in the snow (lib/townTrails.js places, sinks/townPrints.js draws). Placement: every print sits on a walking line, left / right alternating, stride m apart (strideJitter = share), side = lateral offset of each foot from the line (m), lateralJitter = random sideways m, yawJitter = angle noise (rad), shoe / width = print length / width m (sizeJitter = share), minRun = fewest prints a line keeps (shorter lines are dropped, no stray prints), cap = most prints per town, minSnow = least snow cover. plaza: the desire paths of the square (townSnow.plazaFeatures) carry round(weight * walkersPerWeight) walkers each, laneGap m apart (busy paths overlap into a trampled band, minor ones are single file); weight per end hub kind (church / well / stall / entry = street mouth only), hubR = hub match radius, feederOdds / feederMax = share of doors near the square that get a short line to the nearest desire path (m). Look: dent = colour ratio to fresh snow at the print centre (well below 1: prints read DARKER than the snow), rim = ratio at the pushed-up edge, ao = extra darkening toward the centre, rimH = rim height, rimW = rim growth, normal = normal-map strength (sun-side wall lit, far wall shaded), blur = soft edge px, alpha = opacity.",
+  "stride": 0.72, "strideJitter": 0.06, "side": 0.09, "lateralJitter": 0.02, "shoe": 0.28, "width": 0.11, "sizeJitter": 0.08, "yawJitter": 0.1, "minRun": 5, "cap": 2400, "minSnow": 0.2,
   "walk": { "runsPer100": 0.8, "gap": [6, 26], "len": [8, 28], "endClear": 3, "junctionClear": 3.5, "pairOdds": 0.25, "pairGap": 0.6 },
   "old": { "minWidth": 3.6, "inner": 1.3, "outer": 0.5, "narrowBelow": 2.6, "narrowOff": 0.3, "wheelLo": 0.55, "wheelHi": 1.05 },
   "modern": { "sidewalk": 2.5, "kerb": 0.18, "edge": 0.7 },
   "doors": { "odds": 0.3, "max": 45, "out": 0.9, "minRun": 1.5 },
-  "plaza": { "paths": 7, "reach": 34, "stopAt": 2.6, "wander": 0.7 },
+  "plaza": { "reach": 34, "hubR": 4, "weight": { "church": 3, "well": 2, "stall": 2, "entry": 1 }, "walkersPerWeight": 1.6, "laneGap": 0.32, "feederOdds": 0.5, "feederMax": 16 },
   "pad": { "house": 0.3, "wall": 1.6, "special": 1.5, "car": 1.8 },
   "lift": { "ground": 0.04, "old": 0.1, "modern": 0.2 },
-  "look": { "rim": [1, 1, 1], "dent": [0.62, 0.68, 0.8], "alpha": 0.9, "rimW": 0.32, "arch": 0.65, "blur": 2, "rimH": 0.45, "normal": 7, "ao": 0.3, "rough": [1, 0.8] },
+  "look": { "rim": [1, 1, 1], "dent": [0.5, 0.52, 0.56], "alpha": 0.9, "rimW": 0.32, "arch": 0.65, "blur": 2, "rimH": 0.6, "normal": 7, "ao": 0.3, "rough": [1, 0.8] },
   "band": { "on": true, "width": 0.6, "piece": 4, "minPrints": 4, "color": [0.84, 0.86, 0.9], "alpha": 0.55, "below": 0.012, "cap": 700 },
   "live": { "cap": 400, "stride": 0.7, "maxStep": 3, "radiusPad": 25 }
  }
