@@ -54,7 +54,7 @@ export const roomEmissive = R => {
  const tintRaw = vec3(H(4), H(5), H(6)).mul(R.tint[1] - R.tint[0]).add(R.tint[0]);
  const tint = mix(grey, tintRaw, R.sat);
  const floorC = tint.mul(R.floorK ?? 0.4);
- const ceilC = vec3(R.ceilK ?? 0.85).mul(vec3(1, 1, 0.965));
+ const ceilC = tint.mul(R.ceilK ?? 0.85);
  let alb = mix(tint, tint.mul(R.sideDim ?? 0.85), isSide);
  alb = mix(alb, mix(floorC, ceilC, isCeil), isFlat);
  /* a ceiling lamp: light falls off from it; its own disc (or strip) shows on the ceiling */
@@ -82,6 +82,27 @@ export const roomEmissive = R => {
  col = col.add(glow.mul(lampMask).mul(R.lampDisc));
  col = col.add(vec3(0.45, 0.7, 1.0).mul(mon).mul(fur).mul(0.9));
  col = col.mul(mix(1.0, R.shopGain, shop));
+ /* mid-depth silhouette plane (R.sil): a 2D cut-out standing at a hashed depth, hit before the back wall; offices get a desk with a partition, flats a sofa with a floor lamp (its shade glows) */
+ const sil = R.sil;
+ if (sil) {
+  const dp = D.mul(H(40).mul(sil.depth[1] - sil.depth[0]).add(sil.depth[0]));
+  const tp = dp.negate().div(dz);
+  const pxn = xm.add(dx.mul(tp)).div(w);
+  const py = ym.add(dy.mul(tp));
+  const inFront = step(tp, t).mul(step(0, tp)).mul(float(1).sub(shop));
+  const office = step(0.5, H(41));
+  const a0 = H(42).mul(0.5).add(0.08);
+  const desk = step(a0, pxn).mul(step(pxn, a0.add(H(43).mul(0.2).add(0.28)))).mul(step(py, 0.76));
+  const part = step(a0.add(0.45), pxn).mul(step(pxn, a0.add(0.47))).mul(step(py, 1.4));
+  const sofa = step(a0, pxn).mul(step(pxn, a0.add(0.32))).mul(step(py, 0.5).add(step(py, 0.85).mul(step(pxn, a0.add(0.07)))).min(1));
+  const lampX = a0.add(0.4);
+  const pole = step(abs(pxn.sub(lampX)), 0.008).mul(step(py, 1.45));
+  const shade = step(length(vec2(pxn.sub(lampX).mul(w), py.sub(1.55))), 0.2);
+  const shp = mix(max(sofa, pole), max(desk, part), office);
+  const silM = inFront.mul(shp.max(shade.mul(float(1).sub(office))));
+  col = mix(col, col.mul(sil.dark), silM.mul(float(1).sub(shade.mul(float(1).sub(office)))).mul(0.9));
+  col = col.add(glow.mul(shade).mul(float(1).sub(office)).mul(inFront).mul(sil.lamp));
+ }
  /* side curtains (fold ripples) and a pulled blind (slats): both sit on the window plane */
  const u01 = xm.div(w);
  const edge = min(u01, float(1).sub(u01));
@@ -168,14 +189,14 @@ export const darkEmissive = R => {
  const tintRaw = vec3(H(4), H(5), H(6)).mul(R.tint[1] - R.tint[0]).add(R.tint[0]);
  const tint = mix(grey, tintRaw, R.sat);
  let alb = mix(tint, tint.mul(R.sideDim ?? 0.85), isSide);
- alb = mix(alb, mix(tint.mul(0.4), vec3(0.85), isCeil), isFlat);
+ alb = mix(alb, mix(tint.mul(R.floorK ?? 0.4), tint.mul(R.ceilK ?? 0.85), isCeil), isFlat);
  /* a back-wall cabinet / bookcase silhouette on some rooms */
  const bx = hx.div(w);
  const ca = H(12).mul(0.45);
  const cab = isBack.mul(step(H(11), R.furniture)).mul(step(ca, bx)).mul(step(bx, ca.add(H(13).mul(0.2).add(0.18)))).mul(step(hy, H(14).mul(0.9).add(1.0)));
  alb = alb.mul(float(1).sub(cab.mul(0.7)));
  /* dim daylight in the room: window light falls off with depth into the room, and the ceiling stays dark */
- const lit = float(R.ambient).mul(exp(hz.mul(R.falloff))).mul(float(1).sub(isCeil.mul(0.4)));
+ const lit = float(R.ambient).mul(exp(hz.mul(R.falloff))).mul(float(1).sub(isCeil.mul(R.ceilDark ?? 0.4)));
  let room = alb.mul(lit);
  /* a curtain on one or both sides (fold ripples) or a pulled blind (slats), pale and lit by the day */
  const u01 = xm.div(w);
@@ -206,7 +227,8 @@ export const darkEmissive = R => {
   skyC = mix(skyC, skyC.mul(R.bld.dark), has.mul(step(rr.y, bh)).mul(step(-0.05, rr.y)));
  }
  const refl = skyC.mul(tilt).mul(hg).mul(mix(float(1), float(R.dimPane), step(H(31), R.dimOdds)));
- return mix(room, refl, f).mul(R.gain);
+ /* dusk curtain glass mirrors the sky: a reflectance floor (R.mirror) so the sky / neighbour gradient shows at street angles, not only at grazing ones */
+ return mix(room, refl.mul(R.skyGain ?? 1), f.max(R.mirror ?? 0)).mul(R.gain);
 };
 
 /*

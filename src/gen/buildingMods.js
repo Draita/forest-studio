@@ -48,6 +48,11 @@ export const vn = (s, x, y) => {
    the kind's seg are cut into pieces of slightly different depth, only the true run ends are rounded. Merged into the 'rsnow' buffer, so no extra draw call. Records B.caps for the checks. */
 export function snowCap(B, f, pal, kind, cx, top, z0, z1, w, meta, kk = 1) {
  const S = SC[kind];
+ /* modern metalwork: a ledge under 10 cm deep holds no snow, and the deeper ones only keep it in patches (own hash), never a continuous ruler line */
+ if (pal.mod && kind === 'ledge') {
+  if (z1 - z0 < 0.1) return;
+  if (hh(pal.seed + 231, Math.round(cx * 10) + Math.round(top * 7), Math.round(z1 * 100)) < 0.45) return;
+ }
  if (!S || !(pal.sn >= SC.minSn) || w < 0.05 || z1 <= z0) return;
  const R = SC.round;
  const p = toW(f, cx, top, (z0 + z1) / 2);
@@ -77,13 +82,13 @@ export function snowCap(B, f, pal, kind, cx, top, z0, z1, w, meta, kk = 1) {
   /* columns: uniform along the run, plus extra ones inside the rounded true ends so the end stays round */
   const x0c = xa + (rL ? endR : 0);
   const x1c = xb - (rR ? endR : 0);
-  const mid = Math.max(1, Math.ceil((x1c - x0c) / R.cols));
+  const mid = Math.max(1, Math.ceil((x1c - x0c) / (pal.mod ? R.colsMod : R.cols)));
   const xsC = [xa, ...(rL ? [xa + endR * 0.22, xa + endR * 0.5, xa + endR * 0.78] : [])];
   for (let c = rL ? 0 : 1; c <= mid; c++) xsC.push(x0c + ((x1c - x0c) * c) / mid);
   if (rR) xsC.push(xb - endR * 0.78, xb - endR * 0.5, xb - endR * 0.22, xb);
   const xs = xsC.filter((x, q) => !q || x - xsC[q - 1] > 1e-4);
   const nc = xs.length - 1;
-  const nr = R.rows;
+  const nr = pal.mod ? R.rowsMod : R.rows;
   /* surface point of the pillow at local x and depth share s (s > 1: the closing row under the front lip) */
   const F = (x, s) => {
    const zfx = zf + windK * (Math.max(0, windDir > 0 ? (x - xa) / (xb - xa) : (xb - x) / (xb - xa)) ** 1.6);
@@ -118,7 +123,8 @@ export function snowCap(B, f, pal, kind, cx, top, z0, z1, w, meta, kk = 1) {
     buf.P.push(wp[0], wp[1], wp[2]);
     buf.N.push((f.r[0] * ln[0] + f.n[0] * ln[2]) / ll, ln[1] / ll, (f.r[2] * ln[0] + f.n[2] * ln[2]) / ll);
     buf.C.push(Math.min(0.9, pal.SNOW[0]), Math.min(0.9, pal.SNOW[1]), Math.min(0.9, pal.SNOW[2]));
-    buf.U.push(wp[0], wp[2]);
+    /* uv skewed by height (SC.round.uvSkew): the front roll and the sides are steep, a plain (x, z) projection stretched the grain into vertical streaks there */
+    buf.U.push(wp[0] + R.uvSkew * (wp[1] - top), wp[2] + R.uvSkew * (wp[1] - top));
    }
   }
   const W = nc + 1;
@@ -376,14 +382,15 @@ export function window_(B, m, f, pal, lit, rc = 0) {
    let t = 0;
    for (const C of fc2) {
     const d = Math.hypot((x - C.sd * w / 2) / C.r, (yy - y) / (C.r * 1.15));
-    const nz = 0.55 + 0.9 * wh(pal.seed + 7 * ix + 13 * iy, m, 120 + C.sd);
+    const nz = 0.8 + 0.3 * wh(pal.seed + 7 * ix + 13 * iy, m, 120 + C.sd);
     t = Math.max(t, Math.min(1, Math.max(0, 1 - d * nz)) ** FR.soft);
    }
    /* the bottom edge: a broken band edgeH of the pane tall, patchy along the width (noise per column and row) */
    const eb = Math.max(0, 1 - (ry * h) / (FR.edgeH * h * (0.5 + wh(pal.seed + 5 * ix, m, 130))));
-   t = Math.max(t, FR.edge * eb * (0.4 + 0.9 * wh(pal.seed + 11 * ix + 3 * iy, m, 131)) * (ix % 2 ? 1 : 0.7));
+   t = Math.max(t, FR.edge * eb * (0.75 + 0.5 * wh(pal.seed + 11 * ix + 3 * iy, m, 131)));
    t = Math.min(1, t * FR.gain) * FR.k;
-   return { p: toW(f, x, yy, 0.015), u: [ix / NX, ry], c: gl.map((v, i) => v + (Math.max(FR.col[i], v) - v) * t) };
+   /* vertex colour keeps a soft base share (FR.base, the tracer reads it); the crystalline frost shader (propmats frostMask) reads f = (amount, pane-local x, y) */
+   return { p: toW(f, x, yy, 0.015), u: [ix / NX, ry], f: [t, x + 40 * wh(pal.seed, m, 140), yy - y + 40 * wh(pal.seed, m, 141)], c: gl.map((v, i) => v + (Math.max(FR.col[i], v) - v) * t * FR.base) };
   };
   const G = [];
   for (let iy = 0; iy <= NY; iy++) {
@@ -393,7 +400,7 @@ export function window_(B, m, f, pal, lit, rc = 0) {
   for (let iy = 0; iy < NY; iy++) {
    for (let ix = 0; ix < NX; ix++) {
     const q = [G[iy][ix], G[iy][ix + 1], G[iy + 1][ix + 1], G[iy + 1][ix]];
-    B.quad(lv ? 'wglassq' + lv : gk, q[0].p, q[1].p, q[2].p, q[3].p, f.n, (p, i) => q[i].c, lv ? { uv: q.map(v => wu(v.u[0], v.u[1])) } : undefined);
+    B.quad(lv ? 'wglassq' + lv : gk, q[0].p, q[1].p, q[2].p, q[3].p, f.n, (p, i) => q[i].c, { ...(lv && { uv: q.map(v => wu(v.u[0], v.u[1])) }), fr: q.map(v => v.f) });
    }
   }
  }
@@ -1005,7 +1012,7 @@ export function modern_(B, m, f, pal, k = 0) {
   const lobby = m.var === 'lobby';
   const cols = m.cols || 1;
   const cw = m.w / cols;
-  const sp = lobby ? 0 : MM['curtain/grid'].spandrelH;
+  const sp = lobby ? 0 : MM['curtain/grid'].spandrelH * (M.band ? M.bandSp : 1);
   const mw = MM[lobby ? 'curtain/lobby' : 'curtain/grid'].mullionW;
   const yt = m.y + m.h - 0.1;
   const CF = ML.facade.curtain;
@@ -1018,19 +1025,21 @@ export function modern_(B, m, f, pal, k = 0) {
     qd(B, 'metal', f, -m.w / 2 + c * cw, m.y, -m.w / 2 + (c + 1) * cw, m.y + sp, sb ? 0.01 : 0.03, M.spandrel.map(x => x * ft * (1 + CF.spandrelVar * (hv * 2 - 1)) * (sb ? CF.shadowTint : 1)));
    }
   }
-  const X = M.look.fx;
+  const X = M.look.fx || ML.styles.curtainWall.fx;
   const zc = zoneCells(M, m.wall, k, cols);
   for (let c = 0; c < cols; c++) {
    const lit = bayLit(litOf(M, m.wall, k, zc[c], lobby ? M.look.lobby.on : 0), c + k * 64 + m.wall * 4099, M.sd);
    pane_(B, f, M, lit, -m.w / 2 + c * cw, m.y + sp, -m.w / 2 + (c + 1) * cw, yt, 0.03, m.wall, k, c, X.paneTilt);
   }
   /* protruding mullions (front + two cheeks standing on the glass plane, modernLook.json fx) and a slab edge band over the spandrel */
-  const md = lobby ? X.lobbyMullionD : X.mullionD;
+  const md = (lobby ? X.lobbyMullionD : X.mullionD) * (M.mullK || 1);
   const P = (x, y, z) => toW(f, x, y, z);
   for (let c = 0; c <= cols; c++) {
    const cx = -m.w / 2 + c * cw;
    const y0 = m.y + sp;
    const major = !lobby && CF.major > 0 && (c + Math.round(m.u * 2)) % CF.major === 0;
+   /* banded towers: only the major mullions stay, the glass reads as long horizontal ribbons between the spandrels */
+   if (M.band && !major && c > 0 && c < cols) continue;
    mullion_(B, f, cx, y0, yt, mw * (major ? CF.majorW : 1), md * (major ? CF.majorD : 1), 0.03, M.frame);
   }
   /* transoms: a head transom on the spandrel top, and on some floors a second one across the vision glass */
@@ -1059,7 +1068,13 @@ export function modern_(B, m, f, pal, k = 0) {
   for (let i = 0; i <= n; i++) B.box('metal', f, -m.w / 2 + m.w * i / n, m.y + m.h / 2, 0.08, MM['curtain/grid'].mullionW, m.h, 0.1, MC.metal);
  } else if (m.type === 'shopfront' && M) shop_(B, m, f, pal);
  else if (m.type === 'balcony') balcony_(B, m, f, pal, dep);
- else if (m.type === 'pier') {
+ else if (m.type === 'vent') {
+  /* louvred grille: dark box in a pale frame, four slats, a hood lip on top */
+  const fr = M ? M.wall.map(x => x * 1.2) : MC.slab;
+  B.box('metal', f, 0, m.y + m.h / 2, 0.02, m.w, m.h, 0.04, MC.metal);
+  B.box('concrete', f, 0, m.y + m.h + 0.02, 0.05, m.w + 0.1, 0.04, 0.1, fr, 'bd');
+  for (let i = 0; i < 4; i++) B.box('metal', f, 0, m.y + m.h * (i + 0.7) / 4.4, 0.055, m.w - 0.08, 0.035, 0.05, fr.map(x => x * 0.7));
+ } else if (m.type === 'pier') {
   B.box('concrete', f, 0, m.y + m.h / 2, m.d / 2, m.w, m.h, m.d, M ? M.wall.map(x => x * 1.1) : MC.slab, 'bd');
  } else if (m.type === 'canopy') {
   B.box('metal', f, 0, m.y + m.h / 2, m.d / 2, m.w, m.h, m.d, MC.canopy);

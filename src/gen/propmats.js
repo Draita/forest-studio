@@ -1,9 +1,10 @@
 // ---------- prop materials: scanned Poly Haven sets (CC0) and the procedural ones (end grain, carrot, carved runes), the PM registry and propMesh ----------
 import { cvs } from '../lib/dom.js';
 import * as THREE from 'three/webgpu';
-import { materialEmissive, vertexColor, uniform, attribute, diffuseColor, float, vec3, vec4, materialColor, clamp, uv, mix, smoothstep, min, pow, vec2, floor, fract, sin, step, exp, length } from 'three/tsl';
+import { positionWorld, materialEmissive, vertexColor, uniform, attribute, diffuseColor, float, vec3, vec4, materialColor, clamp, uv, mix, smoothstep, min, pow, vec2, floor, fract, sin, step, exp, length, Fn, If, mx_noise_float } from 'three/tsl';
 import { createNoise2D } from 'simplex-noise';
 import { mul, sstep } from '../lib/util.js';
+import { liftColors } from './bgeo.js';
 import { normTex, hNorm, AS } from '../lib/tex.js';
 import { scanBark } from './trees.js';
 import { dirty, barkTex, snowMat, snowLiveN } from '../main.js';
@@ -313,7 +314,8 @@ export const PM = {
  rock: () => rockMat(),
  log: () => scanMat('rough_wood'),
  plank: () => scanMat('wood_planks_grey'),
- metal: () => ({ roughness: 0.5, metalness: 0.5 }),
+ /* painted sheet metal (kick plates, spandrels, panels): metalness from buildingLook.json albedoFloor.metal (a dark metal with no environment map reads black) */
+ metal: () => ({ roughness: LOOK.albedoFloor.metalRough.base, metalness: LOOK.albedoFloor.metal }),
  plain: () => ({}),
  gwood: () => phSet('rough_wood', 2),
  twood: () => phSet('wood_table_worn', 1.5),
@@ -433,10 +435,29 @@ export const poolEmissive = () => {
 };
 const POOLK = new Set(['asphalt', 'mark', 'pavers', 'granite', 'slush', 'cobble', 'setts', 'herringbone', 'fan', 'rsnow']);
 const EMIT = new Set(['bulbLant', 'bulb', 'fairy', 'bulbNa', 'bulbLed', 'bulbSod', 'bulbWarm', 'led', 'carhead', 'cartail']);
+/* crystalline window frost (buildingLook.json facadeDetail.frost.crystal): the amount fr.x (soft, from the pane's lower corners) is eaten by domain-warped ridged noise before the threshold, so the
+   edge is a dendritic fringe of thin branches, not a blur. Only evaluated where the pane carries frost (branch on fr.x), two noise octaves + a warp: small pane areas, no extra geometry */
+const frostMask = (FR, C) => {
+ const fr = attribute('frost', 'vec3');
+ return Fn(() => {
+  const m = float(0).toVar();
+  If(fr.x.greaterThan(0.002), () => {
+   const p = fr.yz.mul(C.freq);
+   const w = vec2(mx_noise_float(vec3(p.mul(0.35), 1.7)), mx_noise_float(vec3(p.mul(0.35), 9.1))).mul(C.warp);
+   const q = p.add(w);
+   const r1 = float(1).sub(mx_noise_float(vec3(q, 3.3)).abs()).pow(C.sharp);
+   const r2 = float(1).sub(mx_noise_float(vec3(q.mul(2.3), 6.1)).abs()).pow(C.sharp);
+   const d = r1.mul(1 - C.fine).add(r2.mul(C.fine));
+   /* soft translucent density (smooth vertex amount) x milky alpha, the ridged noise only modulates it (fern detail) */
+   m.assign(smoothstep(float(0), float(C.dens), fr.x).mul(float(C.alpha).add(d.sub(0.4).mul(C.fern))).clamp(0, 1));
+  });
+  return m;
+ })();
+};
 export const propMesh = (G, k, on) => {
  const sn = k === 'rsnow' || k === 'snow';
  const m = new THREE.Mesh(
-  sn ? snowGeo(G.g[k].clone()) : G.g[k].clone(),
+  sn ? snowGeo(G.g[k].clone()) : liftColors(k, G.g[k].clone()),
   k === 'lglass'
    ? new THREE.MeshPhysicalMaterial({
       vertexColors: false,
@@ -478,6 +499,14 @@ export const propMesh = (G, k, on) => {
    ? snowClone()
    : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, ...PM[k](G, on) })
  );
+ /* painted sheet metal: roughness varies slowly across the panels (albedoFloor.metalRough), so the sun and lamp highlight breaks up like orange-peel paint instead of one flat grey-blue sheen; the env map is off in Live, so this is the only spec cue */
+ if (k === 'metal') {
+  const MR = LOOK.albedoFloor.metalRough;
+  const pw = positionWorld.mul(MR.freq);
+  m.material.roughnessNode = float(MR.base).add(sin(pw.x.add(pw.z.mul(0.7)).mul(1.0)).mul(sin(pw.y.mul(1.3).add(pw.z.mul(0.5)))).mul(MR.amp));
+  const rk = `metal:${nodeKeyHash(JSON.stringify(MR))}`;
+  m.material.customProgramCacheKey = () => rk;
+ }
  /* wall weathering (wallWeather.json): colour + detail-normal nodes on the plain wall material; the pipeline key ignores node contents, so key = kind + hash of the params */
  if (WW.kinds[k] && WW.enabled) {
   const wx = wallWeather(k, WW, m.material.map, !!G.g[k].attributes.gy);
@@ -526,6 +555,16 @@ export const propMesh = (G, k, on) => {
   const skew = mix(float(1).sub(RM.skew), float(1), mix(u.x, float(1).sub(u.x), step(0.5, H(6))));
   const tone = float(1).add(H(8).sub(0.5).mul(2 * RM.tone));
   m.material.emissiveNode = materialEmissive.mul(mul).mul(fall).mul(rim).mul(shade).mul(furn).mul(lamp).mul(skew).mul(tone);
+ }
+ if (k.startsWith('wglass') && G.g[k].attributes.frost) {
+  const FRC = LOOK.facadeDetail.frost.crystal;
+  const fm = frostMask(LOOK.facadeDetail.frost, FRC);
+  const fc = LOOK.facadeDetail.frost.col;
+  /* white frost over the pane colour (the vertex colour multiplies colorNode), rougher where frosted */
+  m.material.colorNode = mix(vec3(1), vec3(...fc).div(vertexColor().max(0.03)), fm);
+  m.material.roughnessNode = mix(float(m.material.roughness), float(FRC.rough), fm);
+  const fk = `${k}:frost:${nodeKeyHash(JSON.stringify(FRC))}`;
+  m.material.customProgramCacheKey = () => fk;
  }
  if (k === 'wlit') m.material.emissiveNode = materialEmissive.mul(vertexColor().mul(1 / 0.12));
  if (k === 'wsign') m.material.emissiveNode = materialEmissive.mul(vertexColor());

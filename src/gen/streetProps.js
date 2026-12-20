@@ -10,6 +10,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { propMake } from './props.js';
+import { albedoLift } from './bgeo.js';
 import { mul } from '../lib/util.js';
 import { createNoise3D } from 'simplex-noise';
 import { driftEdge, lump } from './snow.js';
@@ -51,7 +52,7 @@ const put = (G, k, g, { p = [0, 0, 0], ry = 0, rx = 0, rz = 0, s = [1, 1, 1], c 
  const N = g.attributes.normal;
  const n = P.count;
  const col = new Float32Array(n * 3);
- const cc = k === 'rsnow' ? c : lin(c);
+ const cc = k === 'rsnow' ? c : albedoLift(k, lin(c));
  for (let i = 0; i < n; i++) col.set(cc, i * 3);
  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
  {
@@ -257,7 +258,7 @@ function lanternPost(seed) {
  put(G, 'lpaint', cyl(0.3, 0.27, 0.07, 8), { c: C, flat: true });
  put(G, 'lpaint', cyl(0.26, 0.22, 0.08, 8), { p: [0, 0.07, 0], c: HI, flat: true });
  /* turned cast-iron post: stepped octagonal plinth, fluted tapering base with mouldings, collar, tapering 24-sided shaft, bracket cup under the lantern */
- put(G, 'lpaint', cyl(0.22, 0.22, 0.08, 8), { c: C, flat: true });
+ put(G, 'lpaint', cyl(0.22, 0.22, 0.2, 8), { p: [0, -0.06, 0], c: C, flat: true }); /* the plinth runs 16 cm into the ground: trodden snow dips below the terrain, so a shallow one hovered over the notch */
  put(G, 'lpaint', cyl(0.19, 0.17, 0.1, 8), { p: [0, 0.08, 0], c: C, flat: true });
  put(G, 'lpaint', lathe([[0.0, 0.18], [0.165, 0.18], [0.16, 0.22], [0.145, 0.3], [0.125, 0.5], [0.105, 0.72], [0.1, 0.78], [0.0, 0.78]], 24), { c: C });
  for (let i = 0; i < 10; i++) {
@@ -290,11 +291,10 @@ function lanternPost(seed) {
  snow(G, [0, H - 0.55 + 0.014, 0], 0.3, 0.014, 0.022);
  for (const sd of [-1, 1]) snow(G, [sd * 0.33, H - 0.55 + 0.026, 0], 0.024, 0.012, 0.024);
  for (const [yy, rr] of [[1.5, 0.08], [1.3, 0.075], [0.84, 0.095], [0.34, 0.15]]) snow(G, [0.0, yy + 0.014, 0], rr, 0.012, rr * 0.9, yy * 3);
- snow(G, [0, 0.19, 0], 0.17, 0.016, 0.17);
- snow(G, [0, 0.075, 0], 0.255, 0.016, 0.255);
+ snow(G, [0, 0.19, 0], 0.13, 0.016, 0.13);
  const y0 = H + 0.22;
  lanternHead(G, 0, y0, 0);
- snowCollar(G, 0.27, seed);
+ snowCollar(G, 0.2, seed);
  /* chipped paint and rust toward the foot: below 1 m, noise-picked patches turn rust brown, others darken (streetKit.json lantern.paint.rust) */
  const RU = STREET_KIT.lantern.paint.rust;
  for (const g of G.parts.lpaint) {

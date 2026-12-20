@@ -30,23 +30,28 @@ def _v(base, macro, skin, coat, scarf, hat=None, hair=None, boots=None, gloves='
     cl = [boots or b['clothes'][0], gloves] + ([hat] if hat else [])
     c['clothes'] = cl; c['hair'] = hair
     t = {k: v for k, v in b['tint'].items() if k not in ('hat', 'beanie')}
-    t['sherpa'] = t['cap'] = t['hat'] = t['beanie'] = htint or (1, .5, .5, .52)
+    t['sherpa'] = t['cap'] = t['trilby'] = t['fishing'] = t['hat'] = t['beanie'] = htint or (1, .5, .5, .52)
     c['tint'] = t; return c
 CFG.update({
  'man2': _v('man', dict(gender=1.0, age=0.9, muscle=0.4, weight=0.7, height=0.5, proportions=0.55), 'old_caucasian_male', (.14, .13, .12, 1), (.2, .2, .22, 1), hat='mindfront_sherpa_hat', gloves='toigo_gloves_medium'),
- 'man3': _v('man', dict(gender=1.0, age=0.55, muscle=0.5, weight=0.5, height=0.6, proportions=0.6), 'middleage_asian_male', (.3, .2, .12, 1), (.18, .18, .2, 1), hair='short02'),
+ 'man3': _v('man', dict(gender=1.0, age=0.55, muscle=0.5, weight=0.5, height=0.6, proportions=0.6), 'middleage_asian_male', (.3, .2, .12, 1), (.18, .18, .2, 1), hat='elvs_male_trilby_hat', htint=(.3, .45, .45, .5)),
  'man4': _v('man', dict(gender=1.0, age=0.4, muscle=0.6, weight=0.45, height=0.65, proportions=0.6), 'young_african_male', (.07, .09, .17, 1), (.3, .05, .05, 1), hat='elvs_male_flat_cap1', htint=(.6, .35, .35, .38)),
- 'man5': _v('man', dict(gender=1.0, age=0.35, muscle=0.45, weight=0.4, height=0.5, proportions=0.6), 'young_caucasian_male2', (.06, .11, .07, 1), (.55, .55, .52, 1), hair='short04'),
- 'woman2': _v('woman', dict(gender=0.0, age=0.5, muscle=0.4, weight=0.45, height=0.45, proportions=0.65), 'middleage_asian_female', (.16, .04, .06, 1), (.15, .15, .17, 1), hair='bob01'),
+ 'man5': _v('man', dict(gender=1.0, age=0.35, muscle=0.45, weight=0.4, height=0.5, proportions=0.6), 'young_caucasian_male2', (.06, .11, .07, 1), (.55, .55, .52, 1), hat='mindfront_knitted_hat_01', htint=(.8, .55, .6, .6)),
+ 'woman2': _v('woman', dict(gender=0.0, age=0.5, muscle=0.4, weight=0.45, height=0.45, proportions=0.65), 'middleage_asian_female', (.16, .04, .06, 1), (.15, .15, .17, 1), hat='elvs_slouchy_beanie1', htint=(.4, .55, .52, .5)),
  'woman3': _v('woman', dict(gender=0.0, age=0.9, muscle=0.35, weight=0.55, height=0.35, proportions=0.6), 'old_caucasian_female', (.12, .12, .14, 1), (.45, .12, .12, 1), hat='mindfront_sherpa_hat', gloves='toigo_gloves_medium'),
  'woman4': _v('woman', dict(gender=0.0, age=0.38, muscle=0.5, weight=0.5, height=0.55, proportions=0.65), 'young_african_female', (.32, .22, .1, 1), (.5, .5, .55, 1), hair='braid01'),
  'man6': _v('man', dict(gender=1.0, age=0.45, muscle=0.5, weight=0.5, height=0.55, proportions=0.6), 'young_asian_male', (.2, .2, .2, 1), (.3, .1, .1, 1), hat='mindfront_knitted_hat_01', htint=(.6, .3, .35, .3), skirt=False),
  'woman6': _v('woman', dict(gender=0.0, age=0.45, muscle=0.45, weight=0.5, height=0.5, proportions=0.65), 'young_asian_female', (.2, .2, .2, 1), (.3, .3, .3, 1), hair='ponytail01', skirt=False),
- 'woman5': _v('woman', dict(gender=0.0, age=0.33, muscle=0.45, weight=0.4, height=0.5, proportions=0.7), 'young_caucasian_female2', (.08, .12, .1, 1), (.12, .16, .3, 1), hair='ponytail01', boots='punkduck_female_half-boots'),
+ 'woman5': _v('woman', dict(gender=0.0, age=0.33, muscle=0.45, weight=0.4, height=0.5, proportions=0.7), 'young_caucasian_female2', (.08, .12, .1, 1), (.12, .16, .3, 1), hat='mindfront_fishing_hat_01', htint=(.4, .5, .5, .45), boots='punkduck_female_half-boots'),
 })
 CFG = CFG[WHO]
 macro.update(CFG['macro'])
 bm = HS.create_human(macro_detail_dict=macro, scale=0.1)
+# MakeHuman default legs read thin under a long coat: thicken thighs and calves with the stock MPFB leg targets (CFG legs = strength 0..1)
+TS_ = SV['TargetService']
+LEGS = [{'target': f'legs/{s}-{p}-{k}-incr', 'value': v} for s in 'lr' for p in ('upperleg', 'lowerleg') for k, v in (('scale-horiz', CFG.get('legs', .45)), ('scale-depth', CFG.get('legs', .45) * .7))]
+try: TS_.bulk_load_targets(bm, LEGS); print('LEGS ok', len(LEGS))
+except Exception as e: print('LEGS FAILED', e)
 HS.set_character_skin(os.path.join(U, f"skins/{CFG['skin']}/{CFG['skin']}.mhmat"), bm, skin_type='GAMEENGINE')
 rig = HS.add_builtin_rig(bm, 'default')
 def clo(p, t='Clothes'):
@@ -56,6 +61,8 @@ clo('eyebrows/eyebrow001/eyebrow001.mhclo', 'Eyebrows')
 clo('eyes/low-poly/low-poly.mhclo', 'Eyes')
 clo('eyelashes/eyelashes01/eyelashes01.mhclo', 'Eyelashes')
 pants = clo(f"clothes/{CFG['pants']}/{CFG['pants']}.mhclo")
+EYES = [(.5, 1, .9, .78), (.4, .78, .9, 1), (.45, .85, 1, .85), (.5, .95, .88, .76)]  # neutral iris palette: brown, blue-grey, green, hazel
+CFG['tint']['low-poly'] = EYES[sum(map(ord, WHO)) % 4]
 for c in CFG['clothes']: clo(f'clothes/{c}/{c}.mhclo')
 if CFG.get('hair'): clo(f"hair/{CFG['hair']}/{CFG['hair']}.mhclo", 'Hair')
 
@@ -166,14 +173,14 @@ if CFG['skirt']:
         for s in range(segs):
             a = -math.pi + 2 * math.pi * s / segs
             dd = np.abs((ang - a + math.pi) % (2 * math.pi) - math.pi)
-            m = dd < .35
-            rr.append((rad[m].max() if m.any() else .15) + .028 + .012 * k / (rings - 1))
+            m = dd < .24
+            rr.append((rad[m].max() if m.any() else .15) + .02 + .006 * k / (rings - 1))
         rr = np.array(rr)
         if k == 0:  # first ring sits just inside the parka hem
             ha = np.arctan2(HEM[:, 1] - cy, HEM[:, 0] - cx); hr = np.hypot(HEM[:, 0] - cx, HEM[:, 1] - cy)
             rr = np.array([hr[np.abs((ha - (-math.pi + 2 * math.pi * s / segs) + math.pi) % (2 * math.pi) - math.pi) < .3].mean() - .006 for s in range(segs)])
-        rr = np.maximum(rr, np.convolve(np.r_[rr[-2:], rr, rr[:2]], np.ones(5) / 5, 'valid'))  # fill the dip between the legs
-        if prev is not None: rr = np.maximum(rr, prev + .002)  # flare, never pinch
+        rr = np.maximum(rr, np.convolve(np.r_[rr[-1:], rr, rr[:1]], np.ones(3) / 3, 'valid'))  # fill the dip between the legs a little
+        if prev is not None: rr = np.maximum(rr, prev - .012)  # hangs straight: it may narrow a little over the knees, never pinch
         prev = rr
         for s in range(segs):
             a = -math.pi + 2 * math.pi * s / segs
@@ -231,7 +238,7 @@ def front_y(x, z):
     m = (np.abs(chest[:, 2] - z) < .03) & (np.abs(chest[:, 0] - x) < .03)
     return chest[m][:, 1].min() if m.any() else ncy - .15
 W0, T0 = .052 * K, .012
-for side, (xo, ln) in enumerate([(-.05 * K, .30 * K)]):
+for side, (xo, ln) in enumerate([(-.05 * K, .30 * K), (.035 * K, .21 * K)]):  # two tails of different length, the shorter one over the longer
     rows = 8; vs = []
     for k in range(rows):
         z = nz - .03 - ln * k / (rows - 1); x = xo + .01 * k / rows
@@ -241,6 +248,13 @@ for side, (xo, ln) in enumerate([(-.05 * K, .30 * K)]):
         for q in range(4):
             b.faces.new([vs[k][q], vs[k][(q + 1) % 4], vs[k + 1][(q + 1) % 4], vs[k + 1][q]])
     b.faces.new(vs[-1][::-1])
+    for f in range(5):  # fringe: short thin tassels along the bottom edge of the tail
+        fx = x + (-W0 + W0 * (2 * f + 1) / 5); fl = (.045 + .012 * ((f * 7 + side) % 3)) * K
+        fv = []
+        for zz in (z, z - fl):
+            fv.append([b.verts.new((fx + dx, y + dy + (-.004 if zz < z else 0), zz)) for dx, dy in ((-.006 * K, 0), (.006 * K, 0), (.006 * K, -.006), (-.006 * K, -.006))])
+        for q in range(4): b.faces.new([fv[0][q], fv[0][(q + 1) % 4], fv[1][(q + 1) % 4], fv[1][q]])
+        b.faces.new(fv[1][::-1])
 scm = bpy.data.meshes.new('scarf'); b.to_mesh(scm); b.free()
 scarf = bpy.data.objects.new('scarf', scm); bpy.context.collection.objects.link(scarf)
 copy_groups(body, scarf)
@@ -270,10 +284,14 @@ hid = [any(g.group in mi and g.weight > .5 for g in v.groups) for v in body.data
 bdel = sorted(set(bdel) | {p.index for p in body.data.polygons if all(hid[i] for i in p.vertices)})
 b = bmesh.new(); b.from_mesh(body.data); b.faces.ensure_lookup_table()
 bmesh.ops.delete(b, geom=[b.faces[i] for i in bdel], context='FACES'); b.to_mesh(body.data); b.free()
+# boots: cut the top (cuff ties and laces dangle there) so the trouser leg shows above the shaft
+for o in [o for o in bpy.data.objects if o.type == 'MESH' and 'boots' in o.name]:
+    b = bmesh.new(); b.from_mesh(o.data); b.faces.ensure_lookup_table()
+    bmesh.ops.delete(b, geom=[f for f in b.faces if f.calc_center_median().z > .33 * K], context='FACES'); b.to_mesh(o.data); b.free()
 # trousers: keep only the shin-to-thigh part that can show (below the skirt, tucked into the boots)
 b = bmesh.new(); b.from_mesh(pants.data); b.faces.ensure_lookup_table()
 top = hip_z - .05 if CFG['skirt'] else hip_z + .06 * K  # under a jacket the trousers show from the waist down
-bmesh.ops.delete(b, geom=[f for f in b.faces if f.calc_center_median().z > top or f.calc_center_median().z < .36 * K], context='FACES'); b.to_mesh(pants.data); b.free()
+bmesh.ops.delete(b, geom=[f for f in b.faces if f.calc_center_median().z > top or f.calc_center_median().z < .28 * K], context='FACES'); b.to_mesh(pants.data); b.free()
 
 # ---- materials for the procedural pieces (rest-space patterns, baked later)
 def fabric(name, col, kind):
