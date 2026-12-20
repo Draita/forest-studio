@@ -48,21 +48,57 @@ bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
 bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=.004, area_weight=0)
 bpy.ops.object.mode_set(mode='OBJECT')
 mats = ob.data.materials
-skin = {i for i, m in enumerate(mats) if m and ('skin' in m.name.lower() or ob.name in m.name or 'Human' == m.name.split('.')[0])}
+skin = {i for i, m in enumerate(mats) if m and m.name in ('Human.body', 'Human.skin')}  # bare skin only
+HGEAR = {i for i, m in enumerate(mats) if m and m.name.startswith('Human.') and i not in skin}  # hair, hats, eyes, brows, lashes, gloves, clothes
 print('MATS', [m.name for m in mats], 'SKIN', skin)
-b = bmesh.new(); b.from_mesh(ob.data); uvl = b.loops.layers.uv['atlas']
+# skin mask for the runtime (B of the 'mask' vertex colour): skin gets a lower roughness and a warm wrap in the browser
+mk = ob.data.color_attributes['mask']; mv = np.zeros(len(ob.data.vertices) * 4, np.float32); mk.data.foreach_get('color', mv); mv = mv.reshape(-1, 4)
+for p_ in ob.data.polygons:
+    if p_.material_index in skin: mv[list(p_.vertices), 2] = 1
+mk.data.foreach_set('color', mv.ravel())
+# layout: the face keeps its own contiguous MakeHuman UVs in a dedicated HEADPX x HEADPX block (top left); eyes, brows and lashes are small meshes, enlarged so the iris has texels;
+# everything else is smart-projected and packed into the lower 1024 x 1024 of the tall atlas
+EYEM = {i for i, m in enumerate(mats) if m and any(k in m.name for k in ('low-poly', 'eyebrow', 'eyelash'))}
+b = bmesh.new(); b.from_mesh(ob.data); uvl = b.loops.layers.uv['atlas']; ouv = b.loops.layers.uv['UVMap']
+CAND = {f.index for f in b.faces if f.material_index in skin and f.calc_center_median().z > HEADZ}
+b.faces.ensure_lookup_table()
+def uvof(f, v): return next(l[ouv].uv for l in f.loops if l.vert == v)
+seen_, isl = set(), []  # the face is the biggest UV island of the head skin (ears, mouth parts and other bits are packed with the body)
+for i0 in CAND:
+    if i0 in seen_: continue
+    comp, st = set(), [i0]
+    while st:
+        i = st.pop()
+        if i in comp: continue
+        comp.add(i)
+        for e in b.faces[i].edges:
+            for g in e.link_faces:
+                if g.index in CAND and g.index not in comp and all((uvof(g, v) - uvof(b.faces[i], v)).length < 1e-5 for v in e.verts): st.append(g.index)
+    seen_ |= comp; isl.append(comp)
+HEAD = max(isl, key=len); print('HEADISLAND', len(HEAD), 'of', len(CAND))
 for f in b.faces:
-    if f.material_index in skin and f.calc_center_median().z > HEADZ:
-        for l in f.loops: l[uvl].uv *= 4.5  # pack_islands keeps relative island sizes
-b.to_mesh(ob.data); b.free()
-bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
+    if f.index not in HEAD and f.material_index in HGEAR and f.calc_center_median().z > HEADZ:
+        for l in f.loops: l[uvl].uv *= 8 if f.material_index in EYEM else 4.5
+us = np.array([l[ouv].uv[:] for f in b.faces if f.index in HEAD for l in f.loops]); lo, hi = us.min(0), us.max(0)
+b.to_mesh(ob.data)
+for p_ in ob.data.polygons: p_.select = p_.index not in HEAD
+bpy.context.scene.tool_settings.use_uv_select_sync = True
+bpy.ops.object.mode_set(mode='EDIT')
 bpy.ops.uv.pack_islands(rotate=True, margin=.004)
 bpy.ops.object.mode_set(mode='OBJECT')
+b.free(); b = bmesh.new(); b.from_mesh(ob.data); uvl = b.loops.layers.uv['atlas']; ouv = b.loops.layers.uv['UVMap']
+HEADPX = 512; W = 1024; H = 1024 + HEADPX; HV = HEADPX / H
+for f in b.faces:
+    for l in f.loops:
+        if f.index in HEAD:
+            t = (np.array(l[ouv].uv[:]) - lo) / (hi - lo)
+            l[uvl].uv = (.002 + t[0] * (HEADPX / W - .004), 1 - HV + .002 + t[1] * (HV - .004))
+        else: l[uvl].uv = (l[uvl].uv[0], l[uvl].uv[1] * (1 - HV))
+b.to_mesh(ob.data); b.free()
 # bake
 sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.device = 'CPU'; sc.cycles.samples = 16
-W = 1024
 def bake(kind, samples):
-    img = bpy.data.images.new(kind, W, W, alpha=False)
+    img = bpy.data.images.new(kind, W, H, alpha=False)
     for m in mats:
         nt = m.node_tree; t = nt.nodes.new('ShaderNodeTexImage'); t.image = img; t.name = 'BAKE'
         for x in nt.nodes: x.select = False
@@ -73,7 +109,7 @@ def bake(kind, samples):
     else:
         bpy.ops.object.bake(type='AO', margin=6, use_clear=True)
     for m in mats: m.node_tree.nodes.remove(m.node_tree.nodes['BAKE'])
-    return np.array(img.pixels[:]).reshape(W, W, 4)
+    return np.array(img.pixels[:]).reshape(H, W, 4)
 sc.world = sc.world or bpy.data.worlds.new('w')
 for m in mats:  # metallic/transmission would bake black; the scans are plain albedo
     bs = next((x for x in m.node_tree.nodes if x.type == 'BSDF_PRINCIPLED'), None)
@@ -85,7 +121,7 @@ col = bake('DIFFUSE', 1)
 sc.world.light_settings.distance = .25
 ao = bake('AO', 160)
 px = col.copy(); px[..., :3] = col[..., :3] * (ao[..., :1] ** .7)
-out = bpy.data.images.new(NAME + '_dif', W, W, alpha=False); out.pixels = px.ravel()
+out = bpy.data.images.new(NAME + '_dif', W, H, alpha=False); out.pixels = px.ravel()
 out.file_format = 'JPEG'; out.filepath_raw = os.path.join(bpy.app.tempdir, NAME + '_dif.jpg'); out.save()
 # single material
 mat = bpy.data.materials.new(NAME); mat.use_nodes = True; nt = mat.node_tree; bs = nt.nodes['Principled BSDF']

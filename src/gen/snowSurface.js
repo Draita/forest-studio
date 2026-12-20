@@ -27,8 +27,25 @@ const height = Fn(([p, fp, fr]) => {
  const env = mx_noise_float(vec2(al.div(L.ripple.lambda * L.ripple.stretch * 2), ac.div(L.ripple.lambda * 3))).mul(0.5).add(0.6);
  const ripple = ph.mul(6.2832).sin().mul(env).mul(L.ripple.h).mul(w(L.ripple.lambda));
  const grain = mx_noise_float(p.div(L.grain.scale)).mul(L.grain.h).mul(w(L.grain.scale));
- return lumps.add(ripple).add(grain).mul(float(1).sub(float(1 - L.trodH).mul(float(1).sub(fr))));
+ /* boot-packed chunks, trodden snow only: the base relief is damped there, this keeps the grey snow rough */
+ const pack = mx_noise_float(p.div(L.pack.scale)).mul(L.pack.h).mul(w(L.pack.scale)).mul(float(1).sub(fr));
+ return lumps.add(ripple).add(grain).mul(float(1).sub(float(1 - L.trodH).mul(float(1).sub(fr)))).add(pack);
 });
+/* per-pixel colour: the vertex colour is a smooth ramp between 1 m / 0.4 m vertices, which reads as flat planes with straight creases. The luminance is warped by two noise octaves (world x/z, faded by the pixel footprint) before it is re-stretched, so the trodden / fresh borders turn ragged and the ramps break up. Material.vertexColors is off; this node reads the colour attribute itself */
+export const snowTone = () =>
+ Fn(() => {
+  const fp = length(fwidth(positionWorld.xz));
+  const p = positionWorld.xz;
+  const K = L.tone;
+  const c = attribute('color', 'vec3');
+  const l = lum();
+  const w = o => clamp(float(1).sub(fp.div(o).div(L.fade)), 0, 1);
+  const n = mx_noise_float(p.div(K.scale)).mul(w(K.scale)).add(mx_noise_float(p.div(K.fine).add(17.3)).mul(K.fineMix).mul(w(K.fine)));
+  const l2 = clamp(l.add(n.mul(K.warp)), K.lo, K.hi);
+  const l3 = mix(l, smoothstep(K.lo, K.hi, l2).mul(K.hi - K.lo).add(K.lo), K.mix);
+  const k = float(1).add(n.mul(K.amp));
+  return c.mul(l3.div(l.max(1e-3)).mul(k));
+ })();
 export const snowNormal = () =>
  Fn(() => {
   const fp = length(fwidth(positionWorld.xz));

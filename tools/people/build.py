@@ -30,23 +30,28 @@ def _v(base, macro, skin, coat, scarf, hat=None, hair=None, boots=None, gloves='
     cl = [boots or b['clothes'][0], gloves] + ([hat] if hat else [])
     c['clothes'] = cl; c['hair'] = hair
     t = {k: v for k, v in b['tint'].items() if k not in ('hat', 'beanie')}
-    t['sherpa'] = t['cap'] = t['hat'] = t['beanie'] = htint or (1, .5, .5, .52)
+    t['sherpa'] = t['cap'] = t['trilby'] = t['fishing'] = t['hat'] = t['beanie'] = htint or (1, .5, .5, .52)
     c['tint'] = t; return c
 CFG.update({
  'man2': _v('man', dict(gender=1.0, age=0.9, muscle=0.4, weight=0.7, height=0.5, proportions=0.55), 'old_caucasian_male', (.14, .13, .12, 1), (.2, .2, .22, 1), hat='mindfront_sherpa_hat', gloves='toigo_gloves_medium'),
- 'man3': _v('man', dict(gender=1.0, age=0.55, muscle=0.5, weight=0.5, height=0.6, proportions=0.6), 'middleage_asian_male', (.3, .2, .12, 1), (.18, .18, .2, 1), hair='short02'),
+ 'man3': _v('man', dict(gender=1.0, age=0.55, muscle=0.5, weight=0.5, height=0.6, proportions=0.6), 'middleage_asian_male', (.3, .2, .12, 1), (.18, .18, .2, 1), hat='elvs_male_trilby_hat', htint=(.3, .45, .45, .5)),
  'man4': _v('man', dict(gender=1.0, age=0.4, muscle=0.6, weight=0.45, height=0.65, proportions=0.6), 'young_african_male', (.07, .09, .17, 1), (.3, .05, .05, 1), hat='elvs_male_flat_cap1', htint=(.6, .35, .35, .38)),
- 'man5': _v('man', dict(gender=1.0, age=0.35, muscle=0.45, weight=0.4, height=0.5, proportions=0.6), 'young_caucasian_male2', (.06, .11, .07, 1), (.55, .55, .52, 1), hair='short04'),
- 'woman2': _v('woman', dict(gender=0.0, age=0.5, muscle=0.4, weight=0.45, height=0.45, proportions=0.65), 'middleage_asian_female', (.16, .04, .06, 1), (.15, .15, .17, 1), hair='bob01'),
+ 'man5': _v('man', dict(gender=1.0, age=0.35, muscle=0.45, weight=0.4, height=0.5, proportions=0.6), 'young_caucasian_male2', (.06, .11, .07, 1), (.55, .55, .52, 1), hat='mindfront_knitted_hat_01', htint=(.8, .55, .6, .6)),
+ 'woman2': _v('woman', dict(gender=0.0, age=0.5, muscle=0.4, weight=0.45, height=0.45, proportions=0.65), 'middleage_asian_female', (.16, .04, .06, 1), (.15, .15, .17, 1), hat='elvs_slouchy_beanie1', htint=(.4, .55, .52, .5)),
  'woman3': _v('woman', dict(gender=0.0, age=0.9, muscle=0.35, weight=0.55, height=0.35, proportions=0.6), 'old_caucasian_female', (.12, .12, .14, 1), (.45, .12, .12, 1), hat='mindfront_sherpa_hat', gloves='toigo_gloves_medium'),
  'woman4': _v('woman', dict(gender=0.0, age=0.38, muscle=0.5, weight=0.5, height=0.55, proportions=0.65), 'young_african_female', (.32, .22, .1, 1), (.5, .5, .55, 1), hair='braid01'),
  'man6': _v('man', dict(gender=1.0, age=0.45, muscle=0.5, weight=0.5, height=0.55, proportions=0.6), 'young_asian_male', (.2, .2, .2, 1), (.3, .1, .1, 1), hat='mindfront_knitted_hat_01', htint=(.6, .3, .35, .3), skirt=False),
  'woman6': _v('woman', dict(gender=0.0, age=0.45, muscle=0.45, weight=0.5, height=0.5, proportions=0.65), 'young_asian_female', (.2, .2, .2, 1), (.3, .3, .3, 1), hair='ponytail01', skirt=False),
- 'woman5': _v('woman', dict(gender=0.0, age=0.33, muscle=0.45, weight=0.4, height=0.5, proportions=0.7), 'young_caucasian_female2', (.08, .12, .1, 1), (.12, .16, .3, 1), hair='ponytail01', boots='punkduck_female_half-boots'),
+ 'woman5': _v('woman', dict(gender=0.0, age=0.33, muscle=0.45, weight=0.4, height=0.5, proportions=0.7), 'young_caucasian_female2', (.08, .12, .1, 1), (.12, .16, .3, 1), hat='mindfront_fishing_hat_01', htint=(.4, .5, .5, .45), boots='punkduck_female_half-boots'),
 })
 CFG = CFG[WHO]
 macro.update(CFG['macro'])
 bm = HS.create_human(macro_detail_dict=macro, scale=0.1)
+# MakeHuman default legs read thin under a long coat: thicken thighs and calves with the stock MPFB leg targets (CFG legs = strength 0..1)
+TS_ = SV['TargetService']
+LEGS = [{'target': f'legs/{s}-{p}-{k}-incr', 'value': v} for s in 'lr' for p in ('upperleg', 'lowerleg') for k, v in (('scale-horiz', CFG.get('legs', .45)), ('scale-depth', CFG.get('legs', .45) * .7))]
+try: TS_.bulk_load_targets(bm, LEGS); print('LEGS ok', len(LEGS))
+except Exception as e: print('LEGS FAILED', e)
 HS.set_character_skin(os.path.join(U, f"skins/{CFG['skin']}/{CFG['skin']}.mhmat"), bm, skin_type='GAMEENGINE')
 rig = HS.add_builtin_rig(bm, 'default')
 def clo(p, t='Clothes'):
