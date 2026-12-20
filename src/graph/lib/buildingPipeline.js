@@ -44,9 +44,11 @@ export function specFromLot(lot, ground = null) {
  const flip = area(fp) < 0;
  const ring = flip ? fp.slice().reverse() : fp;
  let mask = 0;
+ const nbH = {};
  for (let i = 0; i < n; i++) {
   const src = flip ? (n - 2 - i + n) % n : i;
   if (lot.walls?.[src]?.party) mask |= 1 << i;
+  if (lot.walls?.[src]?.nbH) nbH[i] = lot.walls[src].nbH;
  }
  const seed = (lot.seed >>> 0) % 99999;
  const style = LOT_STYLE[lot.style] || lot.style || 'plasterTown';
@@ -55,6 +57,7 @@ export function specFromLot(lot, ground = null) {
  const S = styleOf(style);
  const modern = S.era === 'modern';
  let spec1 = massStage(spec0, { floors: lot.floors?.length || 0, storeyH: 0, jetty: -1, groundH: lot.base || 0, partyMask: mask }, ground);
+ for (const i in nbH) if (spec1.walls[i]) spec1.walls[i].nbH = nbH[i];
  if (modern) spec1 = setbackStage(spec1, { floors: 0, mode: 'none', podiumFloors: 3, stepEvery: 6, stepDepth: 1.6, towerInset: 3, jitter: 0.15, minWidth: 6, ...S.setbacks }, mul(seed ^ 0x5b7));
  const spec2 = facadeStage(spec1, { density: 1, door: true, shutters: -1, signs: -1, shops: SHOP_P[lot.ward] || 0 });
  if (modern && S.facade?.kind === 'curtain') spec2.modules = spec2.modules.filter(m => m.type !== 'window');
