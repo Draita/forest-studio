@@ -48,6 +48,11 @@ export const vn = (s, x, y) => {
    the kind's seg are cut into pieces of slightly different depth, only the true run ends are rounded. Merged into the 'rsnow' buffer, so no extra draw call. Records B.caps for the checks. */
 export function snowCap(B, f, pal, kind, cx, top, z0, z1, w, meta, kk = 1) {
  const S = SC[kind];
+ /* modern metalwork: a ledge under 10 cm deep holds no snow, and the deeper ones only keep it in patches (own hash), never a continuous ruler line */
+ if (pal.mod && kind === 'ledge') {
+  if (z1 - z0 < 0.1) return;
+  if (hh(pal.seed + 231, Math.round(cx * 10) + Math.round(top * 7), Math.round(z1 * 100)) < 0.45) return;
+ }
  if (!S || !(pal.sn >= SC.minSn) || w < 0.05 || z1 <= z0) return;
  const R = SC.round;
  const p = toW(f, cx, top, (z0 + z1) / 2);
@@ -1020,7 +1025,7 @@ export function modern_(B, m, f, pal, k = 0) {
     qd(B, 'metal', f, -m.w / 2 + c * cw, m.y, -m.w / 2 + (c + 1) * cw, m.y + sp, sb ? 0.01 : 0.03, M.spandrel.map(x => x * ft * (1 + CF.spandrelVar * (hv * 2 - 1)) * (sb ? CF.shadowTint : 1)));
    }
   }
-  const X = M.look.fx;
+  const X = M.look.fx || ML.styles.curtainWall.fx;
   const zc = zoneCells(M, m.wall, k, cols);
   for (let c = 0; c < cols; c++) {
    const lit = bayLit(litOf(M, m.wall, k, zc[c], lobby ? M.look.lobby.on : 0), c + k * 64 + m.wall * 4099, M.sd);
@@ -1063,7 +1068,13 @@ export function modern_(B, m, f, pal, k = 0) {
   for (let i = 0; i <= n; i++) B.box('metal', f, -m.w / 2 + m.w * i / n, m.y + m.h / 2, 0.08, MM['curtain/grid'].mullionW, m.h, 0.1, MC.metal);
  } else if (m.type === 'shopfront' && M) shop_(B, m, f, pal);
  else if (m.type === 'balcony') balcony_(B, m, f, pal, dep);
- else if (m.type === 'pier') {
+ else if (m.type === 'vent') {
+  /* louvred grille: dark box in a pale frame, four slats, a hood lip on top */
+  const fr = M ? M.wall.map(x => x * 1.2) : MC.slab;
+  B.box('metal', f, 0, m.y + m.h / 2, 0.02, m.w, m.h, 0.04, MC.metal);
+  B.box('concrete', f, 0, m.y + m.h + 0.02, 0.05, m.w + 0.1, 0.04, 0.1, fr, 'bd');
+  for (let i = 0; i < 4; i++) B.box('metal', f, 0, m.y + m.h * (i + 0.7) / 4.4, 0.055, m.w - 0.08, 0.035, 0.05, fr.map(x => x * 0.7));
+ } else if (m.type === 'pier') {
   B.box('concrete', f, 0, m.y + m.h / 2, m.d / 2, m.w, m.h, m.d, M ? M.wall.map(x => x * 1.1) : MC.slab, 'bd');
  } else if (m.type === 'canopy') {
   B.box('metal', f, 0, m.y + m.h / 2, m.d / 2, m.w, m.h, m.d, MC.canopy);
