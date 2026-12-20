@@ -8,6 +8,23 @@
   "enc": 0.12,
   "gain": 2.4
  },
+ "facade": {
+  "_": "Modern facade depth and weathering (gen/buildings.js, buildingMods.js, buildingDetail.js, buildingRoof.js; all odds from the own hash stream). reveal = [min, max] m a punched or ribbon window sits back from the wall face (one draw per building; jamb, head and sill faces come from the wall hole), revealSill = the thin pale sill slab inside the reveal (h m, tint of the wall, out = how far it stands in front of the wall plane). ribbon = ribbon window kit: mullionD = how far the mullions stand in front of the glass, transom = chance per ribbon of a horizontal transom at transomAt of the height (range), transomW / transomD = bar height and depth. curtain = curtain wall grid: every `major`-th mullion is wider (majorW x) and deeper (majorD x), spandrelVar = per-bay spandrel tone variation, shadowBox = chance of a darker deep spandrel bay (shadowTint), transomD = spandrel head transom depth as a share of the mullion depth, midTransom = chance per floor of a mid-height transom at midAt of the vision glass. coping = parapet cap: cap / lip = metal cap height above and flashing lip below the parapet top (m), out = overhang each side, tint = metal colour with tintVar, stain = rain drips under it (odds per slot, spacing m, w / len ranges in m, k = darkening). weather = sill (stain under windows: odds, w share of the window width, len range, k) and dirt (base course: h m up from the ground floor, k darkening), z = how far the stain quads stand off the wall. roof = rooftop kit on flat parapet roofs (gen/buildingRoof.js): overrun = stair / lift box (chance per roof, size ranges), hvac / vent = count ranges per roof with a style tint, clear = free space to the parapet inner face and between items (m), rail = safety railing set back from a low parapet (chance, parapet below maxParapet, h, post spacing, inset, longest edges only), minFloors = no kit on lower roofs.",
+  "reveal": [0.12, 0.25],
+  "revealSill": { "h": 0.035, "tint": 1.12, "out": 0.03 },
+  "ribbon": { "mullionD": 0.07, "transom": 0.6, "transomAt": [0.66, 0.8], "transomW": 0.05, "transomD": 0.07 },
+  "curtain": { "major": 4, "majorW": 1.7, "majorD": 1.5, "spandrelVar": 0.16, "shadowBox": 0.25, "shadowTint": 0.72, "transomD": 0.55, "midTransom": 0.4, "midAt": 0.62 },
+  "coping": { "cap": 0.035, "lip": 0.07, "out": 0.04, "tint": [0.66, 0.68, 0.7], "tintVar": 0.1, "stain": { "odds": 0.65, "spacing": 3.4, "w": [0.16, 0.5], "len": [0.8, 2.6], "k": 0.3 } },
+  "weather": { "z": 0.008, "sill": { "odds": 0.75, "w": 0.8, "len": [0.5, 1.3], "k": 0.24 }, "dirt": { "h": 1.4, "k": 0.3 } },
+  "roof": {
+   "minFloors": 2,
+   "clear": 1.0,
+   "overrun": { "chance": 0.85, "w": [2.6, 4.2], "d": [2.4, 3.4], "h": [2.6, 3.3], "lift": 0.35 },
+   "hvac": { "count": [1, 3], "w": [1.8, 2.8], "d": [1.2, 1.8], "h": [1.0, 1.5] },
+   "vent": { "count": [0, 2], "w": [0.7, 1.1], "h": [1.0, 1.7] },
+   "rail": { "chance": 0.4, "maxParapet": 0.9, "h": 1.05, "post": 1.8, "inset": 0.45, "edges": 2, "minEdge": 5, "tint": [0.5, 0.52, 0.54] }
+  }
+ },
  "snow": {
   "_": "Snow on flat parapet roofs (gen/flatSnow.js). slab = [base, per unit town snow] metres, noise = relative thickness variation; wind = azimuth deg the snow blows toward (+-windJit per building, lee edges and plant faces drift deepest); drift = parapet wedges (depth m scale, run m, seg = metres per wedge, base/lee = share, always against the wall); mod = drift wedge on the downwind plant face; melt = holes round warm plant (margin m per module var, run = share of units warm (1 = always), maxHoles, wet = deck film colour, floor = deck lift, bevel via edge); path = shovelled strip from the penthouse door (chance, w, minLen, maxLen); cap = snow on module tops (vars = chance per var, bare = share left bare, h = [min, max] m, inset, solarSlid = share of panel rows slid off); budget = extra tris allowed for drifts on plant + caps.",
   "slab": [0.07, 0.24],

@@ -5,7 +5,7 @@
  */
 import { toW, frameOf } from './bgeo.js';
 import LOOK from './buildingLook.json' with { type: 'json' };
-import { dressWindow_, aerial_, acUnit_, balconyClutter_ } from './buildingDetail.js';
+import { dressWindow_, aerial_, acUnit_, balconyClutter_, mullion_, transom_, sillStain_, revealSill_ } from './buildingDetail.js';
 import MM from '../graph/nodes/building/styles/modernModules.json' with { type: 'json' };
 import ML from '../graph/nodes/building/styles/modernLook.json' with { type: 'json' };
 
@@ -656,6 +656,8 @@ export function mwin_(B, m, f, pal, k, rc) {
   B.box('concrete', f, 0, y - 0.035, L.sill.d / 2, w + 0.18, 0.07, L.sill.d, M.wall.map(x => x * L.sill.tint), 'bd');
   snowCap(B, f, pal, 'sill', 0, y, 0, L.sill.d, w + 0.18, m);
  }
+ if (rc) revealSill_(B, f, pal, x0, x1, y, rc);
+ sillStain_(B, f, pal, m, 0, y - 0.07, Math.round(m.u * 10) + m.wall * 977 + Math.round(y * 10) * 31);
  if (L.lintel) {
   B.box('concrete', f, 0, y1 + L.lintel.h / 2 + 0.01, 0.03, w + 0.2, L.lintel.h, 0.06, M.wall.map(x => x * L.lintel.tint), 'bd');
   snowCap(B, f, pal, 'lintel', 0, y1 + L.lintel.h + 0.01, 0, 0.06, w + 0.2, m);
@@ -669,19 +671,30 @@ export function modern_(B, m, f, pal, k = 0) {
  if (m.type === 'window' && M) {
   /* ribbon: a glass cell per mullion bay, each lit or dark by itself, head and sill bars, mullion strips, a sill ledge */
   const fw = M.look.frameW;
+  const RB = ML.facade.ribbon;
+  const rc = m.rc || 0;
+  const rf = rc ? { ...f, o: f.o.map((x, i) => x - f.n[i] * rc) } : f;
   const n = Math.max(1, Math.round(m.w / (m.mull || MM['window/ribbon'].mullEvery)));
   const cw = m.w / n;
   const y1 = m.y + m.h;
   const zc = zoneCells(M, m.wall, k, n, Math.round(m.u * 2));
   for (let c = 0; c < n; c++) {
    const cell = zc[c] + Math.round(m.u * 2) * 64;
-   pane_(B, f, M, bayLit(litOf(M, m.wall, k, cell), c + k * 64 + Math.round(m.u * 3) * 4099, M.sd), -m.w / 2 + c * cw, m.y, -m.w / 2 + (c + 1) * cw, y1, 0.02, m.wall, k, cell);
+   pane_(B, rf, M, bayLit(litOf(M, m.wall, k, cell), c + k * 64 + Math.round(m.u * 3) * 4099, M.sd), -m.w / 2 + c * cw, m.y, -m.w / 2 + (c + 1) * cw, y1, 0.02, m.wall, k, cell);
   }
-  for (let c = 0; c <= n; c++) qd(B, 'metal', f, -m.w / 2 + c * cw - fw / 2, m.y, -m.w / 2 + c * cw + fw / 2, y1, 0.045, M.frame);
-  qd(B, 'metal', f, -m.w / 2, y1 - fw, m.w / 2, y1, 0.045, M.frame);
-  qd(B, 'metal', f, -m.w / 2, m.y, m.w / 2, m.y + fw, 0.045, M.frame);
+  /* mullions stand mullionD in front of the glass (front + cheeks), head and sill bars, and a transom on some floors */
+  for (let c = 0; c <= n; c++) mullion_(B, rf, -m.w / 2 + c * cw, m.y, y1, fw, RB.mullionD, 0.02, M.frame);
+  qd(B, 'metal', rf, -m.w / 2, y1 - fw, m.w / 2, y1, 0.02 + RB.mullionD + 0.002, M.frame);
+  qd(B, 'metal', rf, -m.w / 2, m.y, m.w / 2, m.y + fw, 0.02 + RB.mullionD + 0.002, M.frame);
+  const hs = Math.round(m.u * 10) + m.wall * 977 + Math.round(m.y * 10) * 31;
+  if (hh(M.sd, 990, hs) < RB.transom) {
+   const ty = m.y + m.h * (RB.transomAt[0] + (RB.transomAt[1] - RB.transomAt[0]) * hh(M.sd, 991, hs));
+   transom_(B, rf, -m.w / 2, m.w / 2, ty, ty + RB.transomW, RB.transomD, 0.02, M.frame);
+  }
+  if (rc) revealSill_(B, f, pal, -m.w / 2, m.w / 2, m.y, rc);
   B.box('concrete', f, 0, m.y - 0.04, 0.09, m.w + 0.1, 0.08, 0.18, M.wall.map(x => x * 1.12), 'bd');
   snowCap(B, f, pal, 'ledge', 0, m.y, 0, 0.18, m.w + 0.1);
+  sillStain_(B, f, pal, m, 0, m.y - 0.08, hs);
   /* air-conditioning unit hung under some windows (buildingLook.json detail.modern.ac) */
   if (m.wall >= 0 && m.y > 0.5 && hh(M.sd, 975, m.wall * 977 + Math.round(m.u * 5) + Math.round(m.y * 3) * 131) < LOOK.detail.modern.ac) acUnit_(B, f, pal, (hh(M.sd, 976, Math.round(m.u * 5)) - 0.5) * (m.w - 1.2), m.y - 0.1);
  } else if (m.type === 'window') {
@@ -695,7 +708,16 @@ export function modern_(B, m, f, pal, k = 0) {
   const sp = lobby ? 0 : MM['curtain/grid'].spandrelH;
   const mw = MM[lobby ? 'curtain/lobby' : 'curtain/grid'].mullionW;
   const yt = m.y + m.h - 0.1;
-  if (sp > 0) qd(B, 'metal', f, -m.w / 2, m.y, m.w / 2, m.y + sp, 0.03, M.spandrel.map(x => x * (0.9 + 0.2 * hh(M.sd, 913, k + m.wall * 41))));
+  const CF = ML.facade.curtain;
+  /* spandrel panels: one per bay, tone varying (and an odd deeper shadow-box bay) round the floor's own tone */
+  if (sp > 0) {
+   const ft = 0.9 + 0.2 * hh(M.sd, 913, k + m.wall * 41);
+   for (let c = 0; c < cols; c++) {
+    const hv = hh(M.sd, 992, c + k * 131 + m.wall * 4099);
+    const sb = hh(M.sd, 993, c + k * 131 + m.wall * 4099) < CF.shadowBox;
+    qd(B, 'metal', f, -m.w / 2 + c * cw, m.y, -m.w / 2 + (c + 1) * cw, m.y + sp, sb ? 0.01 : 0.03, M.spandrel.map(x => x * ft * (1 + CF.spandrelVar * (hv * 2 - 1)) * (sb ? CF.shadowTint : 1)));
+   }
+  }
   const X = M.look.fx;
   const zc = zoneCells(M, m.wall, k, cols);
   for (let c = 0; c < cols; c++) {
@@ -705,13 +727,19 @@ export function modern_(B, m, f, pal, k = 0) {
   /* protruding mullions (front + two cheeks standing on the glass plane, modernLook.json fx) and a slab edge band over the spandrel */
   const md = lobby ? X.lobbyMullionD : X.mullionD;
   const P = (x, y, z) => toW(f, x, y, z);
-  const cheek = M.frame.map(x => x * 0.8);
   for (let c = 0; c <= cols; c++) {
    const cx = -m.w / 2 + c * cw;
    const y0 = m.y + sp;
-   qd(B, 'metal', f, cx - mw / 2, y0, cx + mw / 2, yt, 0.03 + md, M.frame);
-   B.quad('metal', P(cx - mw / 2, y0, 0.03), P(cx - mw / 2, y0, 0.03 + md), P(cx - mw / 2, yt, 0.03 + md), P(cx - mw / 2, yt, 0.03), f.r.map(x => -x), cheek);
-   B.quad('metal', P(cx + mw / 2, y0, 0.03 + md), P(cx + mw / 2, y0, 0.03), P(cx + mw / 2, yt, 0.03), P(cx + mw / 2, yt, 0.03 + md), f.r, cheek);
+   const major = !lobby && CF.major > 0 && (c + Math.round(m.u * 2)) % CF.major === 0;
+   mullion_(B, f, cx, y0, yt, mw * (major ? CF.majorW : 1), md * (major ? CF.majorD : 1), 0.03, M.frame);
+  }
+  /* transoms: a head transom on the spandrel top, and on some floors a second one across the vision glass */
+  if (sp > 0) {
+   transom_(B, f, -m.w / 2, m.w / 2, m.y + sp - MM['curtain/grid'].transomW, m.y + sp, md * CF.transomD, 0.03, M.frame);
+   if (hh(M.sd, 994, k + m.wall * 41) < CF.midTransom) {
+    const ty = m.y + sp + (yt - m.y - sp) * CF.midAt;
+    transom_(B, f, -m.w / 2, m.w / 2, ty, ty + MM['curtain/grid'].transomW, md * CF.transomD, 0.03, M.frame);
+   }
   }
   qd(B, 'metal', f, -m.w / 2, yt, m.w / 2, m.y + m.h, 0.03 + md * 0.6, M.frame);
   if (!lobby) {

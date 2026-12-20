@@ -8,6 +8,7 @@
  */
 import { toW } from './bgeo.js';
 import LOOK from './buildingLook.json' with { type: 'json' };
+import ML from '../graph/nodes/building/styles/modernLook.json' with { type: 'json' };
 
 const D = LOOK.detail;
 const WD = D.window;
@@ -160,4 +161,50 @@ export function balconyClutter_(B, m, f, pal, slabTop, dep, railTop) {
   snowPad(B, f, pal, x, slabTop + 0.68, dep - 0.2, 0.9, 0.05);
  }
  if (q(9) < M.dish) dish_(B, f, at(10), railTop, dep - 0.08);
+}
+
+/* ---- modern facade depth (data: modernLook.json "facade") ---- */
+const FX = ML.facade;
+const rng2 = (r, t) => r[0] + (r[1] - r[0]) * t;
+/* rain / drip stain hanging from yTop: a tapering quad on the wall plane (z = facade.weather.z), the top darkened by k, fading to the wall colour at the point.
+   cx = centre along the wall, w = top width, len = length (m). Two triangles. */
+export function stain_(B, f, wall, cx, yTop, w, len, k, key = 'concrete') {
+ if (len < 0.1 || w < 0.03) return;
+ const z = FX.weather.z;
+ const P = (x, y) => toW(f, x, y, z);
+ const g = (p, i) => wall.map(v => v * (i < 2 ? 1 : 1 - k));
+ B.quad(key, P(cx - w * 0.17, yTop - len), P(cx + w * 0.17, yTop - len), P(cx + w / 2, yTop), P(cx - w / 2, yTop), f.n, g);
+}
+/* a mullion that stands d in front of z0: front face and the two cheeks (6 triangles), colour col, cheeks 20 % darker */
+export function mullion_(B, f, x, y0, y1, w, d, z0, col) {
+ const P = (px, py, pz) => toW(f, px, py, pz);
+ const ch = col.map(v => v * 0.8);
+ const z1 = z0 + d;
+ B.quad('metal', P(x - w / 2, y0, z1), P(x + w / 2, y0, z1), P(x + w / 2, y1, z1), P(x - w / 2, y1, z1), f.n, col);
+ B.quad('metal', P(x - w / 2, y0, z0), P(x - w / 2, y0, z1), P(x - w / 2, y1, z1), P(x - w / 2, y1, z0), f.r.map(v => -v), ch);
+ B.quad('metal', P(x + w / 2, y0, z1), P(x + w / 2, y0, z0), P(x + w / 2, y1, z0), P(x + w / 2, y1, z1), f.r, ch);
+}
+/* a horizontal transom bar x0..x1 at y0..y1 standing d in front of z0: front face and the underside (4 triangles) */
+export function transom_(B, f, x0, x1, y0, y1, d, z0, col) {
+ const P = (px, py, pz) => toW(f, px, py, pz);
+ const z1 = z0 + d;
+ B.quad('metal', P(x0, y0, z1), P(x1, y0, z1), P(x1, y1, z1), P(x0, y1, z1), f.n, col);
+ B.quad('metal', P(x0, y0, z1), P(x0, y0, z0), P(x1, y0, z0), P(x1, y0, z1), [0, -1, 0], col.map(v => v * 0.6));
+}
+/* sill stain under a window: odds, width share, length range and darkening from facade.weather.sill; `ground` = wall foot so it never runs below it */
+export function sillStain_(B, f, pal, m, cx, yb, hs, ground = 0.3) {
+ const S = FX.weather.sill;
+ if (hh(pal.seed, 985, hs) >= S.odds) return;
+ const len = Math.min(rng2(S.len, hh(pal.seed, 986, hs)), yb - ground);
+ stain_(B, f, pal.wall, cx, yb, m.w * S.w * (0.7 + 0.6 * hh(pal.seed, 987, hs)), len, S.k, pal.wk);
+}
+/* the pale sill slab inside a window reveal (rc deep): top face, front lip, 4 triangles; stands `out` proud of the wall plane (facade.revealSill) */
+export function revealSill_(B, f, pal, x0, x1, y, rc) {
+ const R = FX.revealSill;
+ const P = (px, py, pz) => toW(f, px, py, pz);
+ const col = pal.wall.map(v => v * R.tint);
+ const z0 = -rc + 0.02;
+ const z1 = R.out;
+ B.quad('concrete', P(x0, y + R.h, z0), P(x0, y + R.h, z1), P(x1, y + R.h, z1), P(x1, y + R.h, z0), [0, 1, 0], col);
+ B.quad('concrete', P(x0, y, z1), P(x1, y, z1), P(x1, y + R.h, z1), P(x0, y + R.h, z1), f.n, col.map(v => v * 0.92));
 }

@@ -181,4 +181,62 @@ if (mesh) {
  ok(towers > 0 && lobbyOk === towers, `curtain wall: lobby storey > 1.5x a typical storey on ${lobbyOk}/${towers} towers`);
  ok(towers > 0 && crowned === towers, `curtain wall: every tower has a crown (louvre screen, beacons) ${crowned}/${towers}`);
 }
+/* facade depth: reveals, ribbon mullions + transoms, curtain transoms, parapet coping cap, rooftop kit (modernLook.json "facade") */
+{
+ const FX = LOOKJ.facade;
+ ok(FX.reveal[0] >= 0.12 && FX.reveal[1] <= 0.25 && FX.reveal[0] < FX.reveal[1], `reveal range ${FX.reveal} m inside 0.12..0.25`);
+ const rc = 0.18;
+ const fr2 = BG.frameOf([0, 0, 0], 1, 0, 0, 1);
+ let withTr = 0;
+ let glassZ = -9;
+ let mullZ = -9;
+ let sillOk = false;
+ for (let u = 0; u < 40; u++) {
+  const Br = new BG.BGeo();
+  const Mr = { look: LOOKJ.styles.concreteBlock, sd: 11, tone: 1, glass: [0.3, 0.4, 0.45], frame: [0.2, 0.22, 0.25], spandrel: [0.2, 0.3, 0.34], wall: [0.6, 0.6, 0.58] };
+  BM.modern_(Br, { type: 'window', var: 'ribbon', wall: 0, u: 3 + u * 1.7, y: 3.4, w: 7.5, h: 1.5, rc }, fr2, { mod: Mr, seed: 11, sn: 0, wall: Mr.wall, wk: 'concrete' }, 1);
+  const zs = k => (Br.G[k]?.P || [-9]).filter((v, i) => i % 3 === 2);
+  const ys = k => (Br.G[k]?.P || [-9]).filter((v, i) => i % 3 === 1);
+  glassZ = Math.max(...zs('wglass'), ...zs('wroom'));
+  mullZ = Math.max(...zs('metal'));
+  sillOk = Br.G.concrete && Math.max(...zs('concrete')) > 0;
+  /* a transom = metal vertices strictly inside the glass band (not the head and sill bars) */
+  if (ys('metal').some(y => y > 3.4 + 0.5 && y < 3.4 + 1.4)) withTr++;
+ }
+ ok(glassZ <= -rc + 0.05, `ribbon window: glass ${glassZ.toFixed(2)} m sits ${rc} m back in its reveal`);
+ ok(mullZ >= glassZ + FX.ribbon.mullionD - 1e-6 && sillOk, `ribbon window: mullions ${mullZ.toFixed(2)} stand ${FX.ribbon.mullionD} m in front of the glass, sill ledge present`);
+ ok(withTr > 5 && withTr < 40, `ribbon window: transoms on ${withTr}/40 ribbons (chance ${FX.ribbon.transom})`);
+ const Bc = new BG.BGeo();
+ BM.modern_(Bc, { type: 'curtain', var: 'grid', wall: 0, u: 6, y: 0, w: 12, h: 3.9, cols: 8, floor: 1 }, fr, { mod: Mx }, 1);
+ const mys = Bc.G.metal.P.filter((v, i) => i % 3 === 1);
+ ok(mys.some(y => y > 0.85 && y < 0.95) && FX.curtain.major >= 2, 'curtain wall: transom at the spandrel head, every ' + FX.curtain.major + 'th mullion heavier');
+ /* parapet coping cap + rooftop kit on a synthetic 22 x 15 flat roof */
+ const RF = await imp('src/graph/nodes/building/roofs/parapetFlat.js');
+ const BR = await imp('src/gen/buildingRoof.js');
+ const ring = [[0, 0], [22, 0], [22, 15], [0, 15]];
+ let caps = 0;
+ let kits = 0;
+ let units = 0;
+ let badPos = 0;
+ for (let sdv = 1; sdv <= 40; sdv++) {
+  const roof = RF.buildParapetFlat(ring, { parapet: 0.55, thickness: 0.25 });
+  const Bq = new BG.BGeo();
+  const pal = { seed: sdv * 977, sn: 0.6, SNOW: [0.8, 0.8, 0.85], wall: [0.6, 0.6, 0.58], wk: 'concrete', mod: Mx };
+  BR.copingCap_(Bq, roof, 10, pal);
+  const my = Bq.G.metal ? Bq.G.metal.P.filter((v, i) => i % 3 === 1) : [];
+  const mx = Bq.G.metal ? Bq.G.metal.P.filter((v, i) => i % 3 === 0) : [];
+  if (my.length && Math.abs(Math.max(...my) - (10 + 0.55 + FX.coping.cap)) < 1e-6 && Math.min(...mx) < -FX.coping.out + 1e-6) caps++;
+  const Bk = new BG.BGeo();
+  const n = BR.roofKit_(Bk, { floors: [{}, {}, {}], modules: [] }, roof, 10, pal, null);
+  units += n;
+  if (n > 0) kits++;
+  for (const k of ['metal', 'concrete']) if (Bk.G[k]) for (let i = 0; i < Bk.G[k].P.length; i += 3) {
+   const x = Bk.G[k].P[i];
+   const z = Bk.G[k].P[i + 2];
+   if (x < 0.3 || x > 21.7 || z < 0.3 || z > 14.7) badPos++;
+  }
+ }
+ ok(caps >= 38, `parapet coping: metal cap ${FX.coping.cap} m over the parapet top, overhanging ${FX.coping.out} m, on ${caps}/40 roofs`);
+ ok(kits >= 36 && units / kits >= 2.5 && badPos === 0, `rooftop kit: ${kits}/40 roofs got units (${(units / kits).toFixed(1)} each: overrun, HVAC, vents), ${badPos} vertices outside the parapet`);
+}
 process.exit(bad ? 1 : 0);

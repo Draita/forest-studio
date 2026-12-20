@@ -13,6 +13,7 @@ import { mul, sstep } from '../lib/util.js';
 import LOOK from './buildingLook.json' with { type: 'json' };
 import { hh, wh, vn, window_, mwin_, door_, shutter_, post_, brace_, sign_, dormer_, chimney_, modern_, rooftop_, archPts, archRise, snowCap } from './buildingMods.js';
 import { flatSnow } from './flatSnow.js';
+import { copingCap_, roofKit_ } from './buildingRoof.js';
 import { toneOf, streakOf } from './buildingDetail.js';
 import ML from '../graph/nodes/building/styles/modernLook.json' with { type: 'json' };
 import MM from '../graph/nodes/building/styles/modernModules.json' with { type: 'json' };
@@ -175,7 +176,7 @@ export function buildingMesh(spec, snow = 0) {
   pal.wall = hex(P.spandrel || P.wall).map(x => x * tone);
   pal.trim = pal.wall.map(x => x * 1.15);
   pal.frame = hex(P.frame);
-  pal.mod = { look, sd, tone, glass: hex(P.glass), frame: pal.frame, spandrel: hex(P.spandrel || P.glass), wall: pal.wall };
+  pal.mod = { look, sd, tone, reveal: ML.facade.reveal[0] + (ML.facade.reveal[1] - ML.facade.reveal[0]) * hh(sd, 960), glass: hex(P.glass), frame: pal.frame, spandrel: hex(P.spandrel || P.glass), wall: pal.wall };
  }
  const fl = spec.floors || [];
  const ys = [];
@@ -253,13 +254,13 @@ export function buildingMesh(spec, snow = 0) {
   const q = m.shop || (m.var !== 'sash' && m.var !== 'pair') ? 1 : wh(sd, m, 20);
   const wf = (0.88 + 0.24 * hh(sd, 30)) * (k === 0 ? 1.1 : 1) * (q < 0.035 ? 0.6 : 1);
   const hf = (0.9 + 0.2 * hh(sd, 31, k)) * (k === 0 ? 1.05 : 1) * (q >= 0.035 && q < 0.06 ? 0.62 : 1);
-  if (modern) return { k, vm: m, rc: 0.18, blind: false };
+  if (modern) return { k, vm: m, rc: pal.mod.reveal, blind: false };
   const rc = pal.gothic ? 0.3 : m.var === 'hatch' ? 0.08 : 0.15 + 0.08 * hh(sd, 32, k);
   return { k, vm: { ...m, w: m.w * wf, h: m.h * hf }, rc, blind: k > 0 && q > 0.975 };
  };
  const holes = [];
  for (const m of spec.modules || []) {
-  if (m.type !== 'window' || !(m.wall >= 0 && m.wall < n) || MODERN.has(m.var)) continue;
+  if (m.type !== 'window' || !(m.wall >= 0 && m.wall < n) || (MODERN.has(m.var) && !modern)) continue;
   const o = winOf(m);
   if (o.blind) continue;
   const arch = m.var === 'arched' && o.vm.h > o.vm.w * 1.3;
@@ -366,16 +367,29 @@ export function buildingMesh(spec, snow = 0) {
     B.box('concrete', sf, e.len / 2, y0, sl.d / 2, e.len, sl.h, sl.d, pal.wall.map(x => x * sl.tint), 'bd');
     snowCap(B, sf, pal, 'ledge', e.len / 2, y0 + sl.h / 2, 0, sl.d, e.len);
    }
-   /* modern ground floor: a dark plinth course (look.base) along every open wall, broken where a shop front, a door or a lobby curtain stands */
-   if (modern && k === 0 && pal.mod.look.base && !(spec.walls || [])[i]?.party && e.len > 1.4) {
+   /* modern ground floor: a dark plinth course (look.base) and a band of road dirt above it along every open wall, both broken where a shop front, a door or a lobby curtain stands */
+   if (modern && k === 0 && !(spec.walls || [])[i]?.party && e.len > 1.4) {
     const bs = pal.mod.look.base;
+    const DT = ML.facade.weather.dirt;
     const bf = frameOf([e.a[0], 0, e.a[1]], e.dx, e.dz, e.nx, e.nz);
     const gaps = (spec.modules || []).filter(m => m.wall === i && (m.type === 'shopfront' || m.type === 'door' || m.type === 'curtain')).map(m => [m.u - m.w / 2 - 0.05, m.u + m.w / 2 + 0.05]).sort((a, b) => a[0] - b[0]);
     let u = 0;
     for (const [g0, g1] of [...gaps, [e.len + 1, e.len + 2]]) {
      const u1 = Math.min(e.len, g0);
-     if (u1 - u > 0.3) B.box('stone', bf, (u + u1) / 2, y0, bs.d / 2, u1 - u, bs.h, bs.d, pal.wall.map(x => x * bs.tint), 'bd');
+     if (bs && u1 - u > 0.3) B.box('stone', bf, (u + u1) / 2, y0, bs.d / 2, u1 - u, bs.h, bs.d, pal.wall.map(x => x * bs.tint), 'bd');
      u = Math.max(u, g1);
+    }
+    /* road dirt: darker at the foot, fading out over DT.h; also broken at the ground floor windows that reach into the band */
+    if (DT) {
+     const yb = y0 + (bs ? bs.h / 2 : 0);
+     const z = ML.facade.weather.z;
+     const dg = [...gaps, ...(spec.modules || []).filter(m => m.wall === i && m.type === 'window' && m.y < yb + DT.h + 0.05).map(m => [m.u - m.w / 2 - 0.05, m.u + m.w / 2 + 0.05])].sort((a, b) => a[0] - b[0]);
+     u = 0;
+     for (const [g0, g1] of [...dg, [e.len + 1, e.len + 2]]) {
+      const u1 = Math.min(e.len, g0);
+      if (u1 - u > 0.3) B.quad(pal.wk, toW(bf, u, yb, z), toW(bf, u1, yb, z), toW(bf, u1, yb + DT.h, z), toW(bf, u, yb + DT.h, z), [e.nx, 0, e.nz], (p, vi) => pal.wall.map(x => x * (1 - DT.k * (vi < 2 ? 1 : 0))));
+      u = Math.max(u, g1);
+     }
     }
    }
    if (k > 0 && r !== ring(k - 1)) {
@@ -727,6 +741,11 @@ export function buildingMesh(spec, snow = 0) {
  const CR = ML.crown;
  const crown = pal.mod && topY >= CR.minH && fl.length ? crownOf(spec, ring(fl.length - 1), (spec.roof && spec.roof.y0) || topY, pal, sd, B, edge, frameOf) : null;
  if (flatModern) flatSnow(B, spec, roof, roof.y0 || 0, pal, sn, SNOW, crown);
+ /* modern flat roofs: metal parapet cap with drips, rooftop kit (overrun, HVAC, vents, railing) */
+ if (pal.mod && roof && roof.type === 'flat') {
+  copingCap_(B, roof, roof.y0 || 0, pal);
+  roofKit_(B, spec, roof, roof.y0 || 0, pal, crown);
+ }
  /* modules */
  const lit = !!spec.lit;
  for (const m of spec.modules || []) {
@@ -746,6 +765,8 @@ export function buildingMesh(spec, snow = 0) {
   const e = edge(ring(k), m.wall);
   const f = frameOf([e.a[0] + e.dx * m.u, 0, e.a[1] + e.dz * m.u], e.dx, e.dz, e.nx, e.nz);
   const wo = (m.type === 'window' || m.type === 'shutter') && !MODERN.has(m.var) ? winOf(m) : null;
+  /* ribbon windows sit in a reveal like the punched ones (the wall has a hole, see holes above) */
+  const mm = m.type === 'window' && m.var === 'ribbon' && modern ? { ...m, rc: pal.mod.reveal } : m;
   const vm = wo ? wo.vm : m;
   const lv = m.type === 'window' && !MODERN.has(m.var) && lit && rng() < 0.7 ? Math.floor(hh(sd, 61, Math.round(m.u * 10) + Math.round(m.y * 10) * 977 + m.wall * 31) * 3.999) : 0;
   /* bricked-up window: a faint infill panel and the old sill, no hole */
@@ -762,7 +783,7 @@ export function buildingMesh(spec, snow = 0) {
   else if (m.type === 'post') post_(B, m, f, pal);
   else if (m.type === 'brace') brace_(B, m, f, pal);
   else if (m.type === 'sign') sign_(B, m, f, pal);
-  else modern_(B, m, f, pal, k);
+  else modern_(B, mm, f, pal, k);
  }
  /* wall foot in snow (buildingLook.json wallBase): a low drift along every non-party wall, its height wandering along the wall (noise + a draw per station) and heavier on the windward
     side; none in front of a door (stations cut exactly at the doorway edge, the drift tapers to zero there), and beside a door a melt gap: lower and grey slush */
