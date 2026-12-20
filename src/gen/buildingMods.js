@@ -598,8 +598,8 @@ export function litOf(M, wall, floor, cell, bonus = 0) {
 }
 /* dark pane: the building's glass tint, a little different per window (sky and room reflections) */
 const darkGlass = (M, wall, floor, cell) => {
- const t = 0.7 + 0.8 * hh(M.sd + wall * 7, 910 + floor, cell);
- return [M.glass[0] * t, M.glass[1] * t, M.glass[2] * (0.85 + 0.5 * (t - 0.7))];
+ const t = 1 + ML.dark.paneVar * (2 * hh(M.sd + wall * 7, 910 + floor, cell) - 1);
+ return [M.glass[0] * t, M.glass[1] * t, M.glass[2] * t];
 };
 /* lit pane with an interior room: one quad, window-local packed uv for the 'wroom' interior-mapping material (roomNode.js: uv.x = 16 round(4w) + 1 + x, uv.y = 16 (mode + 8 round(4h)) + 1 + y;
    mode 0..6 = blind share in eighths, 7 = shop front). The window's room seed comes from the (quantised) vertex colour */

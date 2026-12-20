@@ -190,7 +190,8 @@ export const darkEmissive = R => {
  /* sky reflection: fresnel, a per-pane vertical gradient (the panes are never quite coplanar), a darker pane every now and then */
  const f = glassFresnel(R, n, V);
  const tilt = ym.div(h).sub(0.5).mul(H(30).mul(2).sub(1)).mul(R.tilt).add(1);
- const refl = skyOf(R, n, V).mul(tilt).mul(mix(float(1), float(R.dimPane), step(H(31), R.dimOdds)));
+ const hg = float(1).sub(positionWorld.y.div(R.gradH).clamp(0, 1).mul(R.grad));
+ const refl = skyOf(R, n, V).mul(tilt).mul(hg).mul(mix(float(1), float(R.dimPane), step(H(31), R.dimOdds)));
  return mix(room, refl, f).mul(R.gain);
 };
 
