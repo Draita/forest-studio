@@ -180,9 +180,12 @@ function impMatFor(s) {
   tint = r.mul(0.3).add(0.85).mul(vec3(r2.mul(0.08).add(0.96), 1, float(1.04).sub(r2.mul(0.08)))), // per-tree tint, like the window's instance colours
   mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
  mat.positionNode = inst.xyz.add(vec3(x.mul(ct), 0, x.mul(st).negate())).add(away.mul(y.mul(tilt.sin()))).add(vec3(0, y.mul(tilt.cos()), 0));
- mat.colorNode = A.rgb.div(a).mul(tint).mul(GAIN[kindOf(s)]);
+ const cb = A.rgb.div(a).mul(tint),
+  lum = cb.dot(vec3(0.3, 0.59, 0.11)),
+  sn = smoothstep(0.3, 0.6, lum).mul(0.7); // snow on the branches: white with soft shading, not blue-grey blotches
+ mat.colorNode = mix(cb, vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(float(GAIN[kindOf(s)]), float(1), sn));
  /* hashed alpha (per screen pixel) against the coverage: a leafless crown bakes as faint twig alpha that a plain alphaTest .5 cut to bare trunks; hashed it reads as the grey twig haze it is */
- mat.opacityNode = dist.greaterThan(px.mul(150).add(150).mul(nearFade())).and(cov.mul(farOut()).greaterThan(ign())).select(1, 0);
+ mat.opacityNode = dist.greaterThan(px.mul(150).add(150).mul(nearFade())).and(cov.mul(farOut()).greaterThan(mix(float(0.4), ign(), smoothstep(300, 1000, dist)))).select(1, 0);
  mat.alphaTest = 0.5;
  mat.normalNode = X.mul(nq.x).add(Z.cross(X).mul(nq.y)).add(Z.mul(nq.z)).normalize();
  mat.name = 'macroTreesImp';
