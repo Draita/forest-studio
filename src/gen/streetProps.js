@@ -26,7 +26,7 @@ const V3 = THREE.Vector3;
 const lin = c => c.map(x => x ** 2.2);
 const KEEP = ['position', 'normal', 'uv', 'color'];
 /* a part: geometry g into key k, scaled s, rotated rx / rz / ry, moved to p; colour c is sRGB 0..1 (not for snow, which is tinted in the sink) */
-const put = (G, k, g, { p = [0, 0, 0], ry = 0, rx = 0, rz = 0, s = [1, 1, 1], c = [1, 1, 1], flat = false } = {}) => {
+const put = (G, k, g, { p = [0, 0, 0], ry = 0, rx = 0, rz = 0, s = [1, 1, 1], c = [1, 1, 1], flat = false, gl = null } = {}) => {
  for (const a in g.attributes) if (!KEEP.includes(a)) g.deleteAttribute(a);
  /* normals come from the primitive (smooth round shafts, flat box faces) and ride along the transforms; flat = faceted on purpose (lantern panes) */
  if (g.index) g = g.toNonIndexed();
@@ -35,6 +35,17 @@ const put = (G, k, g, { p = [0, 0, 0], ry = 0, rx = 0, rz = 0, s = [1, 1, 1], c 
  if (rx) g.rotateX(rx);
  if (rz) g.rotateZ(rz);
  if (ry) g.rotateY(ry);
+ /* gl = [sides, corner phase, height]: 'gl' attribute (vec2) for the lantern glass glow: x = 0 bottom .. 1 top, y = 0 at a pane centre .. 1 at a corner */
+ if (gl) {
+  const Q = g.attributes.position;
+  const A = new Float32Array(Q.count * 2);
+  const st = (Math.PI * 2) / gl[0];
+  for (let i = 0; i < Q.count; i++) {
+   const f = (Math.atan2(Q.getX(i), Q.getZ(i)) - gl[1]) / st;
+   A.set([Q.getY(i) / gl[2] + 0.5, Math.abs(f - Math.round(f)) * 2], i * 2);
+  }
+  g.setAttribute('gl', new THREE.BufferAttribute(A, 2));
+ }
  g.translate(...p);
  const P = g.attributes.position;
  const N = g.attributes.normal;
@@ -138,8 +149,8 @@ const BLACK = [0.07, 0.07, 0.08];
 const CAST = [0.3, 0.38, 0.33];
 /* painted cast iron of the lanterns: dark bottle green, light enough that the texture and a slight sheen read (streetKit.json lantern.paint* sets the material) */
 /* old-town lantern posts: dark green-black cast iron, lighter green highlight on the mouldings and the lantern frame */
-const POST = [0.38, 0.5, 0.42];
-const POST_HI = [0.6, 0.72, 0.62];
+const POST = [0.62, 0.8, 0.68];
+const POST_HI = [0.8, 0.92, 0.82];
 /* a torus ring lying flat at height y: a turned moulding on a post (r ring radius, t tube radius) */
 const ring = (G, r, t, y, c = CAST, x = 0, z = 0) => put(G, 'lpaint', new THREE.TorusGeometry(r, t, 8, 24).rotateX(Math.PI / 2), { p: [x, y, z], c });
 /* a spiral scroll in the plane spanned by u (unit, in xz) and y, from p0: n turns, ending radius r1 */
@@ -172,7 +183,7 @@ function lantern(G, x, y, z, k = 1, snowOn = true) {
  const r0 = 0.115 * k;
  const r1 = 0.17 * k;
  const hh = 0.34 * k;
- put(G, 'lglass', new THREE.CylinderGeometry(r1, r0, hh, 6, 1, true), { p: [x, y + 0.05 * k, z], flat: true });
+ put(G, 'lglass', new THREE.CylinderGeometry(r1, r0, hh, 6, 1, true), { p: [x, y + 0.05 * k, z], flat: true, gl: [6, 0, hh] });
  lanternGrime(G, x, y + 0.05 * k, z, 6, r1, r0, hh, 0);
  /* glazing bars at the six corners, top ring and bottom ring */
  for (let i = 0; i < 6; i++) {
@@ -253,6 +264,22 @@ function lanternPost(seed) {
   snow(G, [Math.cos(a) * rr, 0.0, Math.sin(a) * rr], 0.16 + 0.12 * r(), h, 0.16 + 0.1 * r(), a);
  }
  snow(G, [0, 0.0, 0], 0.3, 0.08, 0.3);
+ /* chipped paint and rust toward the foot: below 1 m, noise-picked patches turn rust brown, others darken (streetKit.json lantern.paint.rust) */
+ const RU = STREET_KIT.lantern.paint.rust;
+ for (const g of G.parts.lpaint) {
+  const P = g.attributes.position;
+  const C = g.attributes.color;
+  for (let i = 0; i < P.count; i++) {
+   const y = P.getY(i);
+   const w = Math.max(0, 1 - y / RU.height);
+   if (w <= 0) continue;
+   const n = 0.5 + 0.5 * Math.sin(P.getX(i) * 41 + P.getZ(i) * 37 + y * 23 + seed) * Math.sin(P.getZ(i) * 29 - y * 31 + seed * 2);
+   const q = Math.min(1, Math.max(0, (n - RU.thresh) / 0.15)) * w * RU.amount;
+   const d = 1 - RU.dark * w * (1 - q);
+   const rc = lin(RU.col);
+   for (let c = 0; c < 3; c++) C.array[i * 3 + c] = C.array[i * 3 + c] * d + (rc[c] - C.array[i * 3 + c] * d) * q;
+  }
+ }
  G.lt = [0, y0, 0];
  return fin(G);
 }
@@ -972,6 +999,20 @@ function wireSpan(span, k) {
  }
  return fin(G);
 }
+/* per-lamp variety of a warm lantern bulb: a little dimmer (rgb scale, never above 1.0 .. 0.78), a few warmer (blue and green pulled down), and a photocell threshold 'th' (0..lampKits.json vary.th) so the lamps of one street switch on one after another at dusk and off one after another at dawn */
+export function lanternBulbVar(g, x, z) {
+ const V = LAMP_KIT.vary;
+ const h = i => {
+  const v = Math.sin(x * 12.9898 + z * 78.233 + i * 37.719) * 43758.5453;
+  return v - Math.floor(v);
+ };
+ const b = 1 - V.dim * h(1);
+ const w = h(2) < V.warmOdds ? V.warm : 0;
+ const C = g.attributes.color;
+ for (let i = 0; i < C.count; i++) C.setXYZ(i, C.getX(i) * b, C.getY(i) * b * (1 - 0.15 * w), C.getZ(i) * b * (1 - 0.45 * w));
+ g.setAttribute('th', new THREE.BufferAttribute(new Float32Array(C.count).fill(V.th * h(3)), 1));
+ return g;
+}
 /* merged meshes for a prop list (the town sink): one geometry per material key, each prop on the ground at its midpoint (or at o.y: wall-mounted) */
 export function propSet(list, ground) {
  const parts = {};
@@ -981,7 +1022,7 @@ export function propSet(list, ground) {
   if (!G) continue;
   M.makeRotationY(o.rot).setPosition(o.x, o.y ?? ground(o.x, o.z), o.z);
   const stK = LAMP_KIT.bulbTypes.includes(o.type) ? lampState(o) : 'mercury';
-  for (const k in G.g) (parts[k === 'bulb' ? (stK !== 'mercury' ? LAMP_KIT.bulbMat[stK] : LAMP_KIT.typeBulb[o.type] ?? k) : k] ??= []).push(G.g[k].clone().applyMatrix4(M));
+  for (const k in G.g) (parts[k === 'bulb' ? (stK !== 'mercury' ? LAMP_KIT.bulbMat[stK] : LAMP_KIT.typeBulb[o.type] ?? k) : k] ??= []).push(k === 'bulb' && stK === 'mercury' && LAMP_KIT.typeBulb[o.type] ? lanternBulbVar(G.g[k].clone(), o.x, o.z).applyMatrix4(M) : G.g[k].clone().applyMatrix4(M));
  }
  const S = newG(1);
  for (const k in parts) S.g[k] = mergeGeometries(parts[k]);
@@ -994,7 +1035,7 @@ function lanternHead(G, x, y, z) {
  const w0 = 0.2;
  const w1 = 0.25;
  const hh = 0.34;
- put(G, 'lglass', new THREE.CylinderGeometry(w1, w0, hh, 4, 1, true).rotateY(Math.PI / 4), { p: [x, y, z], flat: true });
+ put(G, 'lglass', new THREE.CylinderGeometry(w1, w0, hh, 4, 1, true).rotateY(Math.PI / 4), { p: [x, y, z], flat: true, gl: [4, Math.PI / 4, hh] });
  lanternGrime(G, x, y, z, 4, w1, w0, hh, Math.PI / 4);
  /* small bulb in the middle of the pane (streetKit.json lantern.headBulbR), not a lit box filling it */
  put(G, 'bulb', ball(STREET_KIT.lantern.headBulbR, 12, 9), { p: [x, y, z], s: [1, 1.3, 1], c: [1, 0.97, 0.9] });
