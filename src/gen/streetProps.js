@@ -11,6 +11,8 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { propMake } from './props.js';
 import { mul } from '../lib/util.js';
+import { createNoise3D } from 'simplex-noise';
+import { driftEdge, lump } from './snow.js';
 import { SPAN_H } from '../lib/streetLights.js';
 import CATALOG from './propCatalog.json' with { type: 'json' };
 import CAR_KIT from './carKit.json' with { type: 'json' };
@@ -449,10 +451,25 @@ function stall(seed) {
  const bd = (c, a = K.boardVar) => c.map(x => x * (1 - a + 2 * a * r()));
  /* plinth on short pallet runners, and snow banked against it (key 'snow', so the roof-slab snow stays its own part) */
  put(G, 'plank', box(w + 0.16, K.plinth, d + 0.5), { p: [0, 0, 0.15], c: dark });
- for (const [x, z, sx, sz] of [[0, d / 2 + 0.38, w * 0.5, 0.3], [-w / 2 - 0.1, 0.1, 0.25, d * 0.5], [w / 2 + 0.1, 0.1, 0.25, d * 0.5], [-w * 0.3, -d / 2 - 0.2, 0.5, 0.2]]) {
-  put(G, 'snow', ball(1, 8, 4), { p: [x + (x === 0 ? (r() - 0.5) * 0.4 : 0), K.plinth * 0.5, z], s: [sx, K.bank, sz], c: [1, 1, 1] });
+ /* the old blob banks drew 1 + 5 * bankLumps rng values; burn them so the goods, signs and bulbs below keep their seeds */
+ for (let i = 0; i < 1 + 5 * K.bankLumps; i++) r();
+ /* wind drifts along the four plinth edges (lee face at the wall, long windward slope out to the feather) and shovelled lumps against the front */
+ const n3 = createNoise3D(mul(seed * 29 + 5));
+ const px = w / 2 + 0.06;
+ const pz0 = -d / 2 - 0.08;
+ const pz1 = d / 2 + 0.38;
+ for (const [A, B, N, hm, lm] of [
+  [[-px, pz1], [px, pz1], [0, 1], 1, 1],
+  [[px, pz1], [px, pz0], [1, 0], 0.8, 0.7],
+  [[-px, pz0], [-px, pz1], [-1, 0], 0.8, 0.7],
+  [[-px, pz0 - 0.0], [-w * 0.1, pz0], [0, -1], 0.7, 0.8]
+ ])
+  put(G, 'snow', driftEdge(A, B, N, { n3, o: seed * 3.1, hMul: hm, lenMul: lm }).g, { c: [1, 1, 1] });
+ for (let i = 0; i < K.bankLumps; i++) {
+  if (i % 3) continue;
+  const side = 1;
+  put(G, 'snow', lump(n3, new V3((i / K.bankLumps - 0.5) * (w + 0.4), K.plinth * 0.2, pz1 + 0.35 + 0.2 * n3(i, 1, 2)), 0.1 + 0.07 * (n3(i, 5, 3) * 0.5 + 0.5) + 0.02 * side, seed + i), { c: [1, 1, 1] });
  }
- for (let i = 0; i < K.bankLumps; i++) put(G, 'snow', ball(1, 6, 4), { p: [(r() - 0.5) * (w + 0.4), K.plinth * 0.4, d / 2 + 0.3 + r() * 0.25], s: [0.2 + 0.25 * r(), K.bank * (0.5 + 0.6 * r()), 0.15 + 0.12 * r()], c: [1, 1, 1] });
  const Y0 = K.plinth;
  /* posts (front ones full height), vertical plank back wall and half-closed sides, each board its own tone with a dark seam behind */
  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) put(G, 'plank', box(0.1, H - (z < 0 ? 0.3 : 0) - Y0, 0.1), { p: [(x * w) / 2, Y0, (z * d) / 2], c: dark });

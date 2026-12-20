@@ -3,6 +3,8 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { createNoise3D } from 'simplex-noise';
 import { sstep, mul, nrm3, add3, cross3 } from '../lib/util.js';
 import { WIND } from './trees.js';
+import KIT from '../lib/streetKit.json' with { type: 'json' };
+export const DRIFT = KIT.snowDrift;
 
 // shared snow for props: one albedo, and the three shapes snow takes on an object (cap along a limb, pillow on a top, bank against a side).
 // Every builder returns a plain geometry (position + normal, faces up, local frame); the caller colours it SNOW and places it. n3 = simplex 3D, r = rng, o = noise phase
@@ -75,9 +77,9 @@ export function pillow(w, d, h, { n3, s = 3, bare = .2, ov = .12, o = 0, nz = .2
 // ground bank against an object lying or standing in snow: foot = closed loop [x, z, nx, nz] just inside its footprint at y0; rises to h there (hiding the contact line), runs out
 // over w and tucks under the ground snow; heavier and longer on the windward side (wind = direction the snow comes from, local), lee = share left on the lee side
 export function bank(foot, { n3, h, w, wind = 0, lee = .3, y0 = 0, o = 0 }) {
- const U = [0, .12, .3, .55, .8, 1];
- return sheet(U.map(u => foot.map(([x, z, nx, nz]) => { const wv = lee + (1 - lee) * Math.max(0, Math.cos(Math.atan2(nz, nx) - wind)) ** 1.5, W = w * (.45 + .55 * wv) * (1 + .25 * n3(x * 2 + o, 0, z * 2)), Hh = h * (.35 + .65 * wv) * (1 + .3 * n3(x * 3 + o, 1, z * 3));
-  return new V3(x + nx * u * W, y0 - .035 + (Hh + .035) * (1 - u) ** 1.8, z + nz * u * W); })), true);
+ const U = [0, .12, .3, .55, .8, 1], K = DRIFT, bf = K.bankFeather;
+ return sheet(U.map(u => foot.map(([x, z, nx, nz]) => { const wv = lee + (1 - lee) * Math.max(0, Math.cos(Math.atan2(nz, nx) - wind)) ** 1.5, W = w * (.45 + .55 * wv) * (1 + .25 * n3(x * 2 + o, 0, z * 2)), Hh = h * (.35 + .65 * wv) * (1 + .3 * n3(x * 3 + o, 1, z * 3)) * (1 + K.bankLump * n3(x / K.lumpScale * 1.6 + o, 6, z / K.lumpScale * 1.6)), p = 1 - u, prof = (1 - bf) * p ** 1.8 + bf * (1 - u * u * (3 - 2 * u));
+  return new V3(x + nx * u * W, y0 - .035 + (Hh + .035) * prof, z + nz * u * W); })), true);
 }
 // snow pillow riding a bough or shoot: a closed ring swept along rows [x, y, z, d (unit tangent), W half-width, Hh height, lf fill down to the wood]. angs: ring angles, ascending
 // (0 = one side, pi/2 = top). ov 0..1: heavy snow bulges past the sides and hangs a lip down over them. Rows with no width are skipped, so the gaps between clumps cost nothing.
@@ -112,6 +114,38 @@ export function tuft(o, n3, p, d, a, b, c, ph = 0, det = 1) {
   o.P.push(X, p[1] + t[1] * xx + sd[1] * zz + up[1] * yy, Z); o.U?.push(X * TS, Z * TS);
  }
  for (const k of T.I) o.I.push(g0 + k);
+}
+// drift against a straight base edge a -> b (plan [x, z]); n = unit outward normal [nx, nz]. Not a ball: across the edge a short steeper lee face climbs from the wall to a noisy crest
+// (with a sharp undercut cornice where the noise says so), then a long gentle windward slope smoothsteps to 0 at the feather end, flush with the ground (the rim tucks `tuck` m under).
+// Along the edge the crest height and the drift length wander, chunky low-frequency lumps (partly terraced) break the surface and both ends fade out. Tuning: streetKit.json snowDrift.
+// Returns { g, windward, lee, rim }: the geometry plus, for checks, the windward and lee lengths (m) at mid-edge and the highest point of the outer edge above y0 over all columns
+export function driftEdge(a, b, n, { n3, y0 = 0, o = 0, k = DRIFT, hMul = 1, lenMul = 1, cornice } = {}) {
+ const Le = Math.hypot(b[0] - a[0], b[1] - a[1]), nu = Math.max(3, Math.ceil(Le / k.step)), nv = 7, rows = [], cols = [];
+ for (let i = 0; i <= nu; i++) {
+  const t = i / nu, x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t, ed = sstep(0, k.endFeather, t * Le) * sstep(0, k.endFeather, (1 - t) * Le);
+  const hv = 1 + k.crestVar * n3(x * 1.3 + o, 5, z * 1.3), lv = 1 + k.lenVar * n3(x * 1.1 + o, 9, z * 1.1), L = k.len * lenMul * lv, sc = Math.min(k.lee, L * .4);
+  const lump = 1 + k.lumpAmp * n3(x / k.lumpScale + o, 2, z / k.lumpScale), q = (n3(x * 2.6 / k.lumpScale + o, 4, z * 2.6 / k.lumpScale) * .5 + .5) * 3, tr = Math.floor(q) + sstep(.35, .65, q - Math.floor(q));
+  const Hc = k.h * hMul * hv * (lump * (1 - k.chunk) + k.chunk * (.55 + .45 * tr / 3) * (1 + k.lumpAmp * n3(x / k.lumpScale + o, 2, z / k.lumpScale))) * ed;
+  const cn = (cornice ?? k.cornice) > 0 ? sstep(.5 - (cornice ?? k.cornice), .5 - (cornice ?? k.cornice) + .35, n3(x * .9 + o, 11, z * .9) * .5 + .5) : 0;
+  cols.push({ x, z, Hc, L, sc, pw: 1 + 2.2 * cn });
+ }
+ // sample distances from the wall (-.03 under it): dense at the crest and along the foot of the slope so the feather stays smooth
+ const prof = (c, s) => {
+  if (s <= c.sc) return c.Hc * (k.wallK + (1 - k.wallK) * (s / c.sc) ** c.pw);
+  const e = (s - c.sc) / (c.L - c.sc), f = Math.min(1, e); return c.Hc * (1 - f * f * (3 - 2 * f));
+ };
+ let rim = 0;
+ for (let j = 0; j <= nv; j++) {
+  const row = [];
+  for (let i = 0; i <= nu; i++) {
+   const c = cols[i], s = j === 0 ? -.03 : (j === 1 ? c.sc : c.sc + (c.L - c.sc) * ((j - 1) / (nv - 1)) ** 1.15), h = prof(c, Math.max(0, s));
+   row.push(new V3(c.x + n[0] * s, y0 + h - k.tuck * (j / nv) ** 3, c.z + n[1] * s));
+   if (j === nv) rim = Math.max(rim, h - k.tuck);
+  }
+  rows.push(row);
+ }
+ const m = nu >> 1, c = cols[m];
+ return { g: sheet(rows), windward: c.L - c.sc, lee: c.sc, rim };
 }
 // bank feet: around a round base (rf(a) radius), and around a lying limb (C2 = [x, z] centreline, rd(k) half-width) with round ends
 export const ringFoot = (rf, n = 16) => [...Array(n)].map((_, i) => { const a = i / n * 6.2832, c = Math.cos(a), s = Math.sin(a), R = rf(a); return [c * R, s * R, c, s]; });

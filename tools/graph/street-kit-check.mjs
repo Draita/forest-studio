@@ -361,6 +361,30 @@ cur.streetNames = H(STREET_NAMES);
    }
   }
   {
+   /* wind drifts (gen/snow.js driftEdge, streetKit.json snowDrift): the windward slope is longer than the lee face, the outer edge feathers to ~0 above the ground, ends fade out, the surface is not a ball */
+   const { driftEdge, DRIFT } = await imp('src/gen/snow.js');
+   const { createNoise3D } = await import('simplex-noise');
+   const { mul } = await imp('src/lib/util.js');
+   for (let v = 0; v < 4; v++) {
+    const n3 = createNoise3D(mul(v + 3));
+    const { streetProp } = await imp('src/gen/streetProps.js');
+    const sg = streetProp('stall', v / 4).g.snow;
+    say(`     stall ${v} bank snow ${(sg.index ? sg.index.count : sg.attributes.position.count) / 3} triangles`);
+    const D = driftEdge([-1.3, 1.2], [1.3, 1.2], [0, 1], { n3, o: v });
+    const P = D.g.attributes.position;
+    let top = -9;
+    let maxOut = 0;
+    for (let i = 0; i < P.count; i++) {
+     top = Math.max(top, P.getY(i));
+     maxOut = Math.max(maxOut, P.getZ(i) - 1.2);
+    }
+    ok(D.windward > 2 * D.lee, `drift ${v}: windward ${D.windward.toFixed(2)} m > 2 x lee ${D.lee.toFixed(2)} m`);
+    ok(D.rim <= 0.001, `drift ${v}: outer edge ${D.rim.toFixed(4)} m above the ground (<= 0.001)`);
+    ok(top > 0.05 && top <= DRIFT.h * (1 + DRIFT.crestVar) * (1 + 2 * DRIFT.lumpAmp) + 0.02, `drift ${v}: crest ${top.toFixed(2)} m`);
+    ok(maxOut <= DRIFT.len * (1 + DRIFT.lenVar) + 0.01, `drift ${v}: reaches ${maxOut.toFixed(2)} m out (<= ${(DRIFT.len * (1 + DRIFT.lenVar)).toFixed(2)})`);
+   }
+  }
+  {
    /* market stall (streetKit.json stall): counter, goods and string-light bulbs exist, triangles within budget, wall colour not near-black, variants differ */
    const { streetProp } = await imp('src/gen/streetProps.js');
    const SK = KIT.stall;
