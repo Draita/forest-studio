@@ -98,6 +98,10 @@ export const roomEmissive = R => {
  col = col.mul(vin).mul(R.gain);
  /* per-room exposure (a dim lamp next to a bright one) and a deeper room reads darker toward the back; the glass reflects the sky at grazing angles (fresnel), so lit panes lose depth there too */
  const ex2 = mix(float(R.expo[0]), float(R.expo[1]), H(30));
+ /* distance: the room detail averages out (pull toward the room's mean tone, glow-coloured) and the exposure drops, so far panes read as a mid warm tone and not white blocks */
+ const far = smoothstep(R.far.near, R.far.far, length(V));
+ const avg = glow.mul(grey).mul(float(R.ambient).add(float(R.lamp).mul(0.25))).mul(R.far.avg);
+ col = mix(col, avg, far.mul(R.far.flat)).mul(mix(float(1), float(R.far.gain), far));
  col = col.mul(ex2).mul(float(1).sub(isBack.mul(R.backDim)));
  const rf = glassFresnel(R, n, V);
  col = mix(col, col.mul(0.35).add(skyOf(R, n, V).mul(R.reflect)), rf);

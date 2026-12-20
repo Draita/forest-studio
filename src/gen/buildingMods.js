@@ -637,7 +637,7 @@ function pane_(B, f, M, lit, x0, y0, x1, y1, z, wall, floor, cell) {
  roomQuad(B, f, x0, y0, x1, y1, z, g, share > 0 ? Math.min(6, Math.max(1, Math.round(share * 8))) : 0, 'wdark');
 }
 /* a zone-mate bay: same state and colour, brightness nudged a few % so every bay gets its own room (the room seed is the colour) */
-const bayLit = (lit, c, sd) => (lit ? { ...lit, b: lit.b * (0.95 + 0.1 * hh(c, 960, sd)) } : lit);
+const bayLit = (lit, c, sd) => (lit ? { ...lit, b: lit.b * (0.65 + 0.4 * hh(c, 960, sd)) } : lit);
 /* punched window of a modern facade: recessed pane (the wall has a hole, buildings.js), thin metal frame with a centre post and an optional transom, concrete sill, lintel on brick */
 export function mwin_(B, m, f, pal, k, rc) {
  const M = pal.mod;
