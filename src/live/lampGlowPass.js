@@ -50,7 +50,8 @@ export function lampGlow({ cam, camP, wp, dist, sky }) {
     const vis = select(sky.greaterThan(0.5).or(dist.greaterThan(t.sub(L.bias))), 1, 0).mul(select(t.greaterThan(0.1), 1, 0));
     const d2 = dot(rel, rel).sub(t.mul(t)).max(0); /* squared distance of the head from the ray */
     const w = float(1).sub(d2.div(R.mul(R))).max(0); /* exactly 0 from d = R */
-    const halo = w.mul(w).mul(exp(d2.div(R.mul(R)).div(L.core * L.core).negate()).mul(1 - L.tail).add(L.tail));
+    const halo = w.mul(w).mul(exp(d2.div(R.mul(R)).div(L.core * L.core).negate()).mul(1 - L.tail).add(L.tail))
+     .mul(float(0.5).sub(rd.y.mul(t).sub(rel.y).sub(L.upLift).div(R.mul(L.upSoft))).clamp(0, 1)); /* no halo above the housing: closest-approach height over the head */
     /* cone: closest approach of the ray to the vertical axis through the head, in xz */
     const rx = rd.x.mul(rd.x).add(rd.z.mul(rd.z)).max(1e-5);
     const tc = rel.x.mul(rd.x).add(rel.z.mul(rd.z)).div(rx).clamp(0, dist.min(1e4)); /* in front of the surface */

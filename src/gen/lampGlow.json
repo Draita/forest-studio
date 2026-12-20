@@ -68,6 +68,9 @@
   "bias": 0.35,
   "tail": 0.3,
   "core": 0.2,
-  "coneRay": 1.0
+  "coneRay": 1.0,
+  "upLift": 0.1,
+  "upSoft": 0.25,
+  "_up": "the housing / cap blocks upward light: the halo fades out above the head; at the ray's closest approach, height above the head minus upLift (m) over upSoft x radius goes from full (below) to none (above)"
  }
 }
