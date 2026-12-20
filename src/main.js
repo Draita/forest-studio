@@ -31,7 +31,7 @@ import {
  renderOutput,
  uniform as tUni
 } from 'three/tsl';
-import { float as tFloat } from 'three/tsl';
+import { float as tFloat, attribute as tAttr } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { lqPipe, LQE, LQT, LQA, LQB, LQD, LQTA } from './live/pipe.js';
 import { QK, quickSetup, finalOk } from './live/quick.js';
@@ -909,11 +909,27 @@ const tintedGeo = (g, T) => {
   const t = new THREE.BufferGeometry();
   for (const k in g.attributes) if (k !== 'color') t.setAttribute(k, g.attributes[k]);
   t.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const sk = new Float32Array(n);
+  for (let i = 0; i < n; i++) sk[i] = m.getZ(i);
+  t.setAttribute('skin', new THREE.BufferAttribute(sk, 1)); /* mask B = bare skin: roughness and warm wrap in crowdMat */
   t.setIndex(g.index);
   t.groups = g.groups;
   c.set(T.key, t);
  }
  return c.get(T.key);
+};
+/* crowd material: the figure's atlas material with a skin mask (vertex attribute 'skin'): skin gets people.skin.roughness and a faint warm wrap (a subsurface-like glow that stops shadowed faces going grey/dead); cloth keeps the baked roughness. A node material, lit by the scene lights and AO/GI like every other surface */
+const CMAT = new WeakMap();
+const crowdMat = m => {
+ if (!CMAT.has(m)) {
+  const S = TLIFE.people.skin ?? { roughness: 0.5, wrap: [0.05, 0.02, 0.01] },
+   n = new THREE.MeshStandardNodeMaterial({ map: m.map, vertexColors: true, side: m.side, roughness: m.roughness, metalness: 0 }),
+   sk = tAttr('skin', 'float');
+  n.roughnessNode = mix(tFloat(m.roughness), tFloat(S.roughness), sk);
+  n.emissiveNode = vec3(...S.wrap).mul(sk);
+  CMAT.set(m, n);
+ }
+ return CMAT.get(m);
 };
 const pickW = (list, r) => {
  let a = r * list.reduce((s, e) => s + e[1], 0);
@@ -924,7 +940,8 @@ const meshGroup = (list, tone = 0, s = 1, tint = null) => {
  if (!list) return null;
  const g = new THREE.Group();
  for (const { geometry, material } of list) {
-  const m = new THREE.Mesh(tintedGeo(geometry, tint), toneMat(material, tone));
+  const tg = tintedGeo(geometry, tint),
+   m = new THREE.Mesh(tg, tg.attributes.skin ? crowdMat(toneMat(material, tone)) : toneMat(material, tone));
   m.castShadow = m.receiveShadow = true;
   g.add(m);
  }
@@ -1021,7 +1038,9 @@ function mhFigs(q) {
  const who = k => CROWD[Math.floor(hsh(q.x, q.z, k) * CROWD.length)];
  const c = Math.cos(q.rot),
   n = Math.sin(q.rot);
- const at = (lx, lz, yl, k, pose, mirror = hsh(q.x, q.z, k + 9) < 0.5) => ({ who: who(k), pose, mirror, x: q.x + lx * c + lz * n, z: q.z - lx * n + lz * c, y: q.y, rot: q.rot + yl, s: 0.97 + hsh(q.x, q.z, k + 17) * 0.06, tint: lookOf(q, k) });
+ const at0 = (lx, lz, yl, k, pose, mirror = hsh(q.x, q.z, k + 9) < 0.5) => ({ who: who(k), pose, mirror, x: q.x + lx * c + lz * n, z: q.z - lx * n + lz * c, y: q.y, rot: q.rot + yl, s: 0.97 + hsh(q.x, q.z, k + 17) * 0.06, tint: lookOf(q, k) });
+ const stance = (k, p) => (p === 'stand' && TLIFE.people.stances ? pickW(TLIFE.people.stances, hsh(q.x, q.z, k + 81)) : p);
+ const at = (lx, lz, yl, k, pose, mirror) => at0(lx, lz, yl, k, stance(k, pose), mirror);
  if (q.type === 'person-pair') return [at(-0.45, 0, Math.PI / 2 + 0.12, 1, 'talk'), at(0.45, 0, -Math.PI / 2 - 0.1, 2, 'stand')];
  if (q.type === 'person-trio') {
   const a0 = hsh(q.x, q.z, 5) * 6.2832;
