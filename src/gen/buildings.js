@@ -186,6 +186,7 @@ export function buildingMesh(spec, snow = 0) {
   yy += f.h;
  }
  ys.push(yy);
+ if (ys.length > 2) B.vOff.cpanel = -ys[1];
  const ring = k => {
   const f = fl[k];
   return f && f.footprint && f.footprint.length === spec.footprint.length ? f.footprint : spec.footprint;
@@ -293,6 +294,27 @@ export function buildingMesh(spec, snow = 0) {
   }
   return ps;
  };
+ /* church stone (buildingLook.json church.wall): broad tone patches, sooty streaks under the ledges, lichen blotches and a damp foot, in wall space so the repeat of the scan is broken up */
+ const CW = LOOK.church.wall;
+ const churchWear = (p, e, i) => {
+  const u = (p[0] - e.a[0]) * e.dx + (p[2] - e.a[1]) * e.dz;
+  const y = p[1];
+  let v = 1 + CW.patch[2] * (vn(sd + 201 + i, u * CW.patch[0], y * CW.patch[1]) - 0.5) * 2;
+  v *= 1 + 0.5 * CW.patch[2] * (vn(sd + 211 + i, u * 1.6, y * 1.1) - 0.5);
+  v *= 1 - CW.soot[1] * Math.pow(vn(sd + 221 + i, u * CW.soot[0], y * 0.09), 3) * sstep(0, CW.soot[2], y - spec.plinth);
+  const dh = spec.plinth + CW.damp[0] + CW.damp[1] * (vn(sd + 231 + i, u * 1.4, 0.7) - 0.5);
+  return v * (1 - CW.damp[2] * (1 - sstep(dh - 0.9, dh, y)));
+ };
+ const churchLichen = (p, e, i) => {
+  const u = (p[0] - e.a[0]) * e.dx + (p[2] - e.a[1]) * e.dz;
+  const y = p[1];
+  const g = sstep(CW.lichen[1], CW.lichen[1] + 0.2, vn(sd + 241 + i, u * 1.3, y * 0.8)) * CW.lichen[2] * 5 * (1 - sstep(2, 9, y));
+  const dh = spec.plinth + CW.damp[0] + CW.damp[1] * (vn(sd + 231 + i, u * 1.4, 0.7) - 0.5);
+  const dm = 1 - sstep(dh - 0.9, dh, y);
+  const t = CW.lichen[3];
+  const dt = CW.damp[3];
+  return [1 + (t[0] - 1) * g + (dt[0] - 1) * dm, 1 + (t[1] - 1) * g + (dt[1] - 1) * dm, 1 + (t[2] - 1) * g + (dt[2] - 1) * dm];
+ };
  const wallGrid = (e, i, y0, y1, k) => {
   const hs = (holes[i] || []).filter(h => h.k === k);
   /* modern: coarse cells (one per floor, ~2.6 m wide; a curtain wall is hidden behind its glass, one cell) - the facade detail is in the window modules, not in vertex colours */
@@ -310,12 +332,13 @@ export function buildingMesh(spec, snow = 0) {
     /* church: a stone block per cell (0.6 x 0.3 m) with its own brightness; the lower edge a little darker reads as the mortar shadow */
     const h1 = hh(sd + 5, i * 131 + a, b + k * 53);
     const h2 = hh(sd + 6, i * 131 + a, b + k * 53);
-    const cf = pal.gothic ? (0.86 + 0.26 * h1) * (0.95 + 0.1 * hh(sd + 7, b, k)) : 1;
+    const cf = pal.gothic ? (LOOK.church.wall.block[0] + (LOOK.church.wall.block[1] - LOOK.church.wall.block[0]) * h1) * (0.95 + 0.1 * hh(sd + 7, b, k)) : 1;
     const col = (p, vi) => {
      const c = wallCol(p, e, i);
      if (!pal.gothic) return c;
-     const sh = cf * (vi < 2 ? 0.88 : 1.02);
-     return [c[0] * sh * (1 + 0.05 * (h2 - 0.5)), c[1] * sh, c[2] * sh * (1 - 0.05 * (h2 - 0.5))];
+     const sh = cf * (vi < 2 ? 0.88 : 1.02) * churchWear(p, e, i);
+     const lc = churchLichen(p, e, i);
+     return [c[0] * sh * lc[0] * (1 + 0.05 * (h2 - 0.5)), c[1] * sh * lc[1], c[2] * sh * lc[2] * (1 - 0.05 * (h2 - 0.5))];
     };
     const cell = [e.len * (a / nu), e.len * ((a + 1) / nu), rowY(b), b + 1 === nv ? y1 : rowY(b + 1)];
     for (const q of hs.length ? clip(cell, hs) : [cell]) {
@@ -460,9 +483,14 @@ export function buildingMesh(spec, snow = 0) {
   }
  }
  /* corner quoins on plaster houses: alternating long and short stone blocks, slightly proud, long on one face where short on the neighbour */
- if (pal.wk === 'plaster' && !(S.facade && S.facade.kind === 'timber') && hh(sd, 50) < 0.6) {
-  const qc = mix(pal.wall, [0.8, 0.78, 0.72], 0.6);
-  const rowH = 0.42;
+ if ((pal.wk === 'plaster' && !(S.facade && S.facade.kind === 'timber') && hh(sd, 50) < 0.6) || pal.gothic) {
+  /* church: bigger, proud, lighter quoins (buildingLook.json church.quoin) */
+  const CQ = LOOK.church.quoin;
+  const qc = pal.gothic ? tint(pal.trim, CQ.tone) : mix(pal.wall, [0.8, 0.78, 0.72], 0.6);
+  const rowH = pal.gothic ? CQ.rowH : 0.42;
+  const qLong = pal.gothic ? CQ.long : 0.5;
+  const qShort = pal.gothic ? CQ.short : 0.26;
+  const qZ = pal.gothic ? CQ.proud : 0.035;
   for (let k = 0; k < fl.length; k++) {
    const r = ring(k);
    for (let i = 0; i < n; i++) {
@@ -474,16 +502,92 @@ export function buildingMesh(spec, snow = 0) {
     for (let y = ys[k] + (k === 0 ? 0.1 : 0), row = 0; y + rowH * 0.5 < top; y += rowH, row++) {
      const y1 = Math.min(top, y + rowH - 0.03);
      for (const end of [0, 1]) {
-      const wd = (row + end) % 2 ? 0.26 : 0.5;
+      const wd = (row + end) % 2 ? qShort : qLong;
       const u0 = end ? e.len - wd : 0;
       const u1 = end ? e.len : wd;
       const c = tint(qc, 0.9 + 0.2 * hh(sd, 61 + end, row + k * 40 + i * 997));
       const P = (u, yy, z) => [e.a[0] + e.dx * u + e.nx * z, yy, e.a[1] + e.dz * u + e.nz * z];
-      B.quad('stone', P(u0, y, 0.035), P(u1, y, 0.035), P(u1, y1, 0.035), P(u0, y1, 0.035), [e.nx, 0, e.nz], c);
-      B.quad('stone', P(u0, y1, 0), P(u1, y1, 0), P(u1, y1, 0.035), P(u0, y1, 0.035), [0, 1, 0], c);
+      B.quad('stone', P(u0, y, qZ), P(u1, y, qZ), P(u1, y1, qZ), P(u0, y1, qZ), [e.nx, 0, e.nz], c);
+      B.quad('stone', P(u0, y1, 0), P(u1, y1, 0), P(u1, y1, qZ), P(u0, y1, qZ), [0, 1, 0], c);
+      /* closed block: inner side face and underside, so the proud quoins show no gaps */
+      const ui = end ? u0 : u1;
+      const sn2 = end ? -1 : 1;
+      B.quad('stone', P(ui, y, 0), P(ui, y, qZ), P(ui, y1, qZ), P(ui, y1, 0), [e.dx * sn2, 0, e.dz * sn2], c);
+      B.quad('stone', P(u0, y, 0), P(u0, y, qZ), P(u1, y, qZ), P(u1, y, 0), [0, -1, 0], c);
      }
     }
    }
+  }
+ }
+ /* church tower (buildingLook.json church.tower): stepped corner buttresses, string courses, louvred belfry openings and a clock face; a church-style building whose footprint is narrow */
+ if (pal.gothic && n === 4) {
+  const TW = LOOK.church.tower;
+  const xs = fp.map(q => q[0]);
+  const zs = fp.map(q => q[1]);
+  const side = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs));
+  if (side <= TW.maxSide) {
+   const y0 = spec.plinth;
+   const H = ys[ys.length - 1] - y0;
+   const at = q => y0 + H * q;
+   const stoneT = tint(pal.base, 1.05);
+   const bt = tint(pal.wall, TW.buttress.tone);
+   /* clock on the street wall unless a door sits on it, else the first free wall without a door */
+   const doorWalls = new Set((spec.modules || []).filter(m => m.type === 'door').map(m => m.wall));
+   const freeW = (spec.walls || []).map((w, i) => (!w.party && !doorWalls.has(i) ? i : -1)).filter(i => i >= 0);
+   const clockWall = freeW.find(i => spec.walls[i].street) ?? freeW[0] ?? -1;
+   for (let i = 0; i < n; i++) {
+    const w = (spec.walls || [])[i];
+    const e = edge(ring(0), i);
+    const f = frameOf([e.a[0], 0, e.a[1]], e.dx, e.dz, e.nx, e.nz);
+    const gy = w && w.gy >= 0 ? Math.min(w.gy, spec.plinth) - 0.2 : -0.1;
+    /* stepped corner buttresses: both ends of the wall, each step narrower and shorter */
+    const BW = TW.buttress.w;
+    let yb = gy;
+    TW.buttress.steps.forEach(([top, proj], j) => {
+     const yt = at(top);
+     for (const u of [BW / 2, e.len - BW / 2]) {
+      B.box('stone', f, u, (yb + yt) / 2, proj / 2, BW - 0.06 * j, yt - yb, proj, tint(bt, 1 + 0.05 * hh(sd, 70 + j, i)), 'bd');
+      B.box('stone', f, u, yt + 0.05, proj / 2 + 0.03, BW - 0.06 * j + 0.08, 0.1, proj + 0.06, tint(bt, 1.08), 'b');
+      snowCap(B, f, pal, 'belt', u, yt + 0.1, 0, proj + 0.06, BW);
+     }
+     yb = yt;
+    });
+    /* string courses */
+    for (const [q, th, pr] of TW.courses) {
+     B.box('stone', f, e.len / 2, at(q), pr / 2, e.len, th, pr, tint(pal.trim, 0.96), 'bd');
+     if (!(w && w.party)) snowCap(B, f, pal, 'belt', e.len / 2, at(q) + th / 2 + 0.02, 0, pr, e.len);
+    }
+    if (w && w.party) continue;
+    /* louvred belfry opening: stone surround, dark recess, slanted louvre boards */
+    const BF = TW.belfry;
+    const by0 = at(BF.y0);
+    const by1 = at(BF.y1);
+    const um = e.len / 2;
+    const sw = BF.surround;
+    B.box('stone', f, um, (by0 + by1) / 2, 0.06, BF.w + sw * 2, by1 - by0 + sw, 0.12, tint(pal.trim, 1.0), 'bd');
+    B.box('stone', f, um, (by0 + by1) / 2 - sw / 2, 0.13, BF.w, by1 - by0, 0.02, BF.dark, 'bd');
+    const nb = BF.slats;
+    const bh = (by1 - by0) / nb;
+    for (let j = 0; j < nb; j++) B.box('htimber', f, um, by0 + bh * (j + 0.5) - sw / 2, 0.15, BF.w - 0.04, bh * 0.55, 0.05, tint(BF.slat, 0.9 + 0.2 * hh(sd, 80 + j, i)), 'bd');
+    B.box('stone', f, um, by0 - sw / 2 - 0.02, 0.1, BF.w + sw * 2 + 0.1, 0.07, 0.2, tint(pal.trim, 1.05), 'bd');
+    snowCap(B, f, pal, 'belt', um, by0 - sw / 2 + 0.02, 0, 0.2, BF.w + sw * 2 + 0.1);
+    /* clock face on the street wall: dark rim, pale dial, two hands */
+    if (i === clockWall) {
+     const CK = TW.clock;
+     const cy = at(CK.y);
+     const P = (a, r, z) => toW(f, um + Math.cos(a) * r, cy + Math.sin(a) * r, z);
+     const nrm = [e.nx, 0, e.nz];
+     const seg = 20;
+     const ring2 = r => Array.from({ length: seg }, (_, j) => P((j / seg) * Math.PI * 2, r, 0.05));
+     B.poly('stone', ring2(CK.r + CK.ring), nrm, CK.rim, { concave: true });
+     const dial = Array.from({ length: seg }, (_, j) => P((j / seg) * Math.PI * 2, CK.r, 0.065));
+     B.poly('stone', dial, nrm, CK.face, { concave: true });
+     const hand = (a, len, wd) => B.poly('stone', [P(a, 0, 0.075), toW(f, um + Math.cos(a) * len - Math.sin(a) * wd, cy + Math.sin(a) * len + Math.cos(a) * wd, 0.075), toW(f, um + Math.cos(a) * len + Math.sin(a) * wd, cy + Math.sin(a) * len - Math.cos(a) * wd, 0.075)], nrm, CK.hands);
+     hand(Math.PI * (0.35 + 0.6 * hh(sd, 90)), CK.r * 0.55, 0.045);
+     hand(Math.PI * (1.1 + 1.2 * hh(sd, 91)), CK.r * 0.85, 0.03);
+    }
+   }
+   void stoneT;
   }
  }
  /* roof */
@@ -756,7 +860,7 @@ export function buildingMesh(spec, snow = 0) {
    if (m.type === 'rooftop' && crown && Math.hypot(m.pos[0] - crown.x, m.pos[1] - crown.z) < crown.r + Math.hypot(m.w, m.d) / 2) continue;
    if (m.type === 'dormer') dormer_(B, m, pal, sn, SNOW);
    else if (m.type === 'chimney') chimney_(B, m, pal, sn, SNOW);
-   else if (m.type === 'rooftop') rooftop_(B, m);
+   else if (m.type === 'rooftop') rooftop_(B, m, pal);
    continue;
   }
   if (!(m.wall >= 0 && m.wall < n)) continue;

@@ -19,7 +19,7 @@ export function lampGlow({ cam, camP, wp, dist, sky }) {
  const C = uniformArray(Array.from({ length: N }, () => new THREE.Vector4()), 'vec4');
  const K = uniformArray(Array.from({ length: N }, () => new THREE.Vector4()), 'vec4');
  const fill = () => {
-  const g = glowGain(POOL.value, S.fog.on ? S.fog.density : 0, S.snowfall.count, S.snowfall.on);
+  const g = glowGain(POOL.value, S.fog.on ? S.fog.density : 0, S.snowfall.count, S.snowfall.on, S.sun.elev);
   const list = g.halo > 0 || g.cone > 0 ? nearestLampHeads(cam.position.x, cam.position.y, cam.position.z, N, fwdV.set(0, 0, -1).applyQuaternion(cam.quaternion).toArray(), LG.live.fwdMin) : [];
   for (let i = 0; i < N; i++) {
    const h = list[i];

@@ -9,6 +9,7 @@
  */
 import * as THREE from 'three/webgpu';
 import { D2R } from '../../lib/util.js';
+import SW from '../../lib/skyWarm.json' with { type: 'json' };
 
 const lumC = c => c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722;
 const _sd = new THREE.Vector3();
@@ -42,6 +43,9 @@ function skyGen(env, ctx) {
  const Uv = d && new THREE.Vector3().crossVectors(d, Rv);
  const dh = d ? Math.hypot(d.x, d.z) || 1 : 1;
  const wt = 0.025 + 0.025 * Math.min(1, sp.intensity / 0.35);
+ /* low sun: the extra horizon warmth (lib/skyWarm.json), smoothstep from fadeElev (0) down to lowElev (1) */
+ const lk = Math.min(1, Math.max(0, (SW.fadeElev - sp.elev) / (SW.fadeElev - SW.lowElev)));
+ const wb = SW.warm * lk * lk * (3 - 2 * lk);
  /* the cloud-lit sky: warmer toward the sun's azimuth, cooler opposite and at the zenith; sun through cloud: ~1 deg disc, ~5 deg aureole, faint ~15 deg glow (see main.js history) */
  sky.generationCallback = (polar, uv, coord, c) => {
   const sn = Math.sin(polar.phi);
@@ -50,10 +54,12 @@ function skyGen(env, ctx) {
   c.lerpColors(bn, tn, y ** (e / 1.5)).multiplyScalar((Lz * (1 + 2 * y)) / 3);
   if (d) {
    const w = wt * (((_sd.x * d.x + _sd.z * d.z) / dh / (Math.hypot(_sd.x, _sd.z) || 1)) * (1 - y) ** 1.5 - 0.4 * y);
+   const az = (_sd.x * d.x + _sd.z * d.z) / dh / (Math.hypot(_sd.x, _sd.z) || 1);
+   const w2 = wb * (az > 0 ? az : az * SW.away) * (1 - y) ** SW.band; /* warm toward the sun, a little cool opposite */
    const L = lumC(c);
-   c.r *= 1 + w;
-   c.g *= 1 + 0.3 * w;
-   c.b *= 1 - 1.1 * w;
+   c.r *= 1 + w + w2;
+   c.g *= 1 + 0.3 * (w + w2);
+   c.b *= 1 - 1.1 * (w + w2);
    c.multiplyScalar(L / (lumC(c) || 1));
   }
   if (si && _sd.y > -0.02) {

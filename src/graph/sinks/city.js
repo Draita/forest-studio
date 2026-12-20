@@ -476,6 +476,7 @@ export function applyTown(group, town, opts = {}) {
   for (const k in PS.g) {
    const m = propMesh(PS, k, false);
    m.userData.crowdTier = t;
+   m.userData.people = list.map(o => ({ type: o.type, x: o.x, y: o.y, z: o.z, rot: o.rot, v: o.v ?? 0 })); /* records for the rigged MakeHuman crowd (main.js mhCrowd) */
    st.misc.add(m);
    PS.g[k].dispose();
   }

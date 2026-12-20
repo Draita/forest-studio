@@ -385,38 +385,6 @@
     "other": "541e422d50f8b9c6"
    }
   },
-  "preset:Two Pines": {
-   "1": {
-    "geometry": "61d03fc85d96fddf",
-    "instances": "dfa0e753dfdc289a",
-    "fields": "a5d486d081a99327",
-    "other": "5b4b310cc48ac005"
-   },
-   "2": {
-    "geometry": "5ec3bfbb1492d947",
-    "instances": "50802918fe83cafa",
-    "fields": "a5d486d081a99327",
-    "other": "5b4b310cc48ac005"
-   },
-   "3": {
-    "geometry": "3886988b1ebafbd3",
-    "instances": "79d9a33eaa58166d",
-    "fields": "a5d486d081a99327",
-    "other": "5b4b310cc48ac005"
-   },
-   "4": {
-    "geometry": "b0e05f91371ea2d3",
-    "instances": "c831e54f5db57f11",
-    "fields": "a5d486d081a99327",
-    "other": "5b4b310cc48ac005"
-   },
-   "5": {
-    "geometry": "4d41113365e76bb9",
-    "instances": "a225170995aa76c5",
-    "fields": "a5d486d081a99327",
-    "other": "5b4b310cc48ac005"
-   }
-  },
   "audit:ground": {
    "1": {
     "geometry": "b8c13c9872e971f3",

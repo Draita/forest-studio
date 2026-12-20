@@ -90,6 +90,7 @@ import { shutterPT } from './graph/sinks/shutter.js';
 import { WIND_DEFAULT } from './graph/lib/windfn.js';
 import { applyTown, clearTown, townPush, townNoGrowAt, townStreetAt, townSurface, specToBuilding, townLight } from './graph/sinks/city.js';
 import { applyPrints, livePrint, liveDue } from './graph/sinks/townPrints.js';
+import TLIFE from './lib/townLife.json' with { type: 'json' };
 import { runTown } from './graph/sinks/townRun.js';
 import { S, tameP, DEF, clampS, grainMin, OLIM, LIM, ART, SHUTTER, SHUTTERS } from './state.js';
 import { $, boot, fail, busy, paint, yieldNow } from './ui/boot.js';
@@ -215,6 +216,7 @@ if (location.hash === '#dev')
   lqDbg: () => ({ LQD, ambT, fogDk, cardNode: n => ((lqAN = n === undefined ? LQA : n), lqCards()), LQTA, FXT, fogD: FOGD.value, fogD0, LQT, LQE, LQB, giOk: lqGiOk, fog: !!scene.fogNode, env: scene.environmentIntensity, bounce: bounce.visible, gi: giObj }),
   lqPipes: c => lqPipes(c),
   lqMove: o => Object.assign(LQM, o ?? {}),
+  lqGov: o => Object.assign(LQG, o ?? {}),
   lod: () => ({ lodF, lodKey, lodP, active: active.type, PR }),
   panes: P => (P && setPanes(P), structuredClone(PN))
  }; // inspection hook for close-up checks
@@ -454,12 +456,13 @@ const LOW = { on: localStorage.getItem('fs.low') === '1', q: { gi: false, ssgi: 
 export const LQLOD = { k: LOW.on ? LOW.lod : 2 }; /* Live LOD distance scale (console: fs.LQLOD) */
 sun.shadow.mapSize.setScalar(LOW.on ? LOW.shadow : 4096); /* view.js sets 4096 */
 let noImp = false; // the tracer build: impostors use fwidth (illegal in compute) and the trace keeps full geometry anyway
+let lodTr = false; /* set while the tracer reads the scene (Live GI, a Render pane in edit mode): no impostors, it traces real trees */
 function lodRec(L, cp) {
  // R: the trace keeps full geometry, but twig cards past ~40 m (L.tb) go on a prefiltered-alpha twin (blurMat). V: raster (editor and Live) draws whole trees as baked impostors (level 3, gen/impostor.js) where level 2 began
  const fc = lodFC ?? S.cam.focal / 35, // zoom of the camera actually viewing (the editor camera is a 50° lens, not the render focal)
   f = fc * (L.k ?? 1) * (lq ? LQLOD.k : 1), // Live keeps full trees further: the tracer never simplifies them, and at 110 m+ the simplified crowns read as bare skeletons next to its render
   R = L.k && mode === 'render',
-  V = cp && L.vox && !noImp && mode === 'edit' && !multi() && active !== tcam && !window.fs?.noImp,
+  V = cp && L.vox && !noImp && mode === 'edit' && !multi() && active !== tcam && !window.fs?.noImp && !lodTr,
   D3 = V ? ((window.fs?.impD ?? 60) * f) ** 2 : Infinity,
   D = [(30 * f) ** 2, Math.min((110 * f) ** 2, D3), D3], // an impostor is baked from the full tree, so past ~120 m (editor) it reads like the 30% mesh at a fraction of the triangles; steep views (> ~20 deg down) keep level 2
   B = [[], [], [], []];
@@ -498,7 +501,8 @@ function lodRec(L, cp) {
   im.geometry = l > 2 ? (b.length ? impGeo(im, I) : L.geo) : b.length && l && (!R || l === 2) ? (L.G[l] ??= (L.lod ?? lodGeo)(L.geo, LODK[l], L.thin)) : L.geo;
   const iv = l > 2 && b.length && im.geometry.attributes.iv;
   if (l > 2 && !b.length) im.material = L.mats?.[2] ?? L.mat; /* an empty impostor level drops the impostor material: the tracer compiles every mesh's material, and its fwidth is illegal in compute */
-  if (iv) (im.material = I.mat), (cpl = lodCp.copy(cp).applyMatrix4(lodIM.copy(L.par.matrixWorld).invert()));
+  /* userData.trace: the tracer reads hidden meshes too, and a level-3 mesh kept the impostor material after it fell back to the full geometry: its fwidth and iv attribute can't build in the tracer's or the Live GI's compute kernel (GPU validation errors every frame, GI cache frozen) */
+  if (iv) (im.userData.trace ??= im.material), (im.material = I.mat), (cpl = lodCp.copy(cp).applyMatrix4(lodIM.copy(L.par.matrixWorld).invert()));
   /* perf-live: the same instances in this level as last time (same matrices, colours and geometry): skip the copy, the full buffer upload and the bounds. Impostor billboards face the camera, so they always rewrite */
   const pb = (L.pb ??= [])[l];
   L.pb[l] = { b, M: L.M, C: L.C, g: im.geometry };
@@ -821,6 +825,7 @@ const loadGLB = path =>
 const rebuildPeople = () => {
  objs.children.filter(o => ['person', 'group', 'model'].includes(o.userData.kind)).forEach(build);
  objs.children.filter(o => o.userData.kind === 'town').forEach(townFolk);
+ objs.children.forEach(mhCrowd);
 };
 const opaque = m => Object.assign(m, { transparent: false, opacity: 1, depthWrite: true, alphaTest: 0, transmission: 0 });
 // a bundled figure's rig, loaded on first use (undefined until then; null if the file has no usable skeleton)
@@ -927,6 +932,78 @@ function townFolk(o) {
   g.add(m);
  }
  o.add(g);
+}
+/* the street crowd as real MakeHuman figures (tools/people/build.py variants c_*, baked to 4000 triangles, CC0 MakeHuman base + CC0/CC-BY clothes, see CREDITS.md): the sinks keep the placement as records on the
+   procedural crowd meshes (userData.people); once every crowd rig is loaded each tier's merged mesh is swapped for a group of shared baked poses (stand / walk / talk), same crowdTier, so setCrowd still thins it at night */
+const CROWD = ['c_man', 'c_woman', 'c_man2', 'c_woman2', 'c_man3', 'c_woman3', 'c_man4', 'c_woman4', 'c_man5', 'c_woman5'];
+const LODS = ['', '_l1', '_l2']; /* 4000 / 1200 / 300 triangles per figure; switch distances (m) in townLife.json people.lod */
+const hsh = (x, z, k) => {
+ let h = Math.imul(Math.round(x * 37) ^ Math.imul(Math.round(z * 91), 668265263) ^ Math.imul(k + 1, 374761393), 2246822519);
+ h ^= h >>> 13;
+ h = Math.imul(h, 3266489917);
+ return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+function mhFigs(q) {
+ const who = k => CROWD[Math.floor(hsh(q.x, q.z, k) * CROWD.length)];
+ const c = Math.cos(q.rot),
+  n = Math.sin(q.rot);
+ const at = (lx, lz, yl, k, pose, mirror = hsh(q.x, q.z, k + 9) < 0.5) => ({ who: who(k), pose, mirror, x: q.x + lx * c + lz * n, z: q.z - lx * n + lz * c, y: q.y, rot: q.rot + yl, s: 0.97 + hsh(q.x, q.z, k + 17) * 0.06 });
+ if (q.type === 'person-pair') return [at(-0.45, 0, Math.PI / 2 + 0.12, 1, 'talk'), at(0.45, 0, -Math.PI / 2 - 0.1, 2, 'stand')];
+ if (q.type === 'person-trio') {
+  const a0 = hsh(q.x, q.z, 5) * 6.2832;
+  return [0, 1, 2].map(i => {
+   const a = a0 + (i * 6.2832) / 3;
+   return at(Math.sin(a) * 0.55, Math.cos(a) * 0.55, Math.atan2(-Math.sin(a), -Math.cos(a)), 3 + i, i ? 'stand' : 'talk');
+  });
+ }
+ return [at(0, 0, 0, 1, q.type === 'person-walk' ? 'walk' : 'stand')];
+}
+/* boot prints behind the crowd's walkers (the always-visible night tier 0), appended to the town's trails: townLife.json trails.crowd = prints per walker, step (m), side offset (m) */
+function crowdPrints(o, tr) {
+ const C = TLIFE.trails.crowd;
+ if (!tr || !C) return tr;
+ const p = [...(tr.p ?? [])];
+ const era = o.userData.town?.era === 'old' ? 1 : 2;
+ o.traverse(m => {
+  if (m.userData.crowdTier !== 0) return;
+  for (const q of m.userData.people ?? [])
+   if (q.type === 'person-walk')
+    for (let k = 1; k <= C.n; k++) {
+     const d = C.start + k * C.step,
+      sd = k % 2 ? 1 : -1;
+     p.push([q.x - Math.sin(q.rot) * d + Math.cos(q.rot) * sd * C.side, q.z - Math.cos(q.rot) * d - Math.sin(q.rot) * sd * C.side, q.rot, sd, C.len, C.wid, era, 1e6 + Math.round(q.x * 7 + q.z * 13)]);
+    }
+ });
+ return { ...tr, n: p.length, p };
+}
+function mhCrowd(o) {
+ const list = [];
+ o.traverse(m => m.userData.people && m.userData.crowdTier != null && m.parent && list.push(m));
+ if (!list.length) return;
+ if (!poseLib()) return void POSEP.then(rebuildPeople);
+ const all = CROWD.flatMap(w => LODS.map(l => w + l));
+ for (const w of all) personRig(w);
+ if (all.some(w => !RIGS.get('who:' + w))) return; // each load calls rebuildPeople: the swap happens when the last rig is in
+ for (const m of list) {
+  const g = new THREE.Group();
+  g.position.copy(m.position);
+  g.userData.crowdTier = m.userData.crowdTier;
+  for (const q of m.userData.people)
+   for (const f of mhFigs(q)) {
+    const lod = new THREE.LOD();
+    LODS.forEach((l, i) => lod.addLevel(meshGroup(personMeshes(f.who + l, f.pose, f.mirror)), i ? TLIFE.people.lod[i - 1] : 0, TLIFE.people.lod[2] ?? 0.1));
+    crowdLods.push(lod);
+    lod.autoUpdate = false;
+    lod.position.set(f.x, f.y - 0.03, f.z);
+    lod.rotation.y = f.rot;
+    lod.scale.setScalar(f.s);
+    g.add(lod);
+   }
+  const par = m.parent;
+  par.remove(m);
+  m.geometry.dispose();
+  par.add(g);
+ }
 }
 function explode(o) {
  o.updateMatrixWorld();
@@ -1042,7 +1119,7 @@ const builders = {
   o.userData.town = t;
   applyTown(o, t, { ground: (x, z) => Ht(x + at[0], z + at[1]) - gy, groundY: gy });
   /* modern / mixed: the street layer (kerbs, lamps, furniture) follows the town's era and road graph, built on a stand-in host and kept in one child group */
-  if (o.userData.tsGroup) (o.remove(o.userData.tsGroup), disposeTree(o.userData.tsGroup), (o.userData.tsGroup = null));
+  if (o.userData.tsGroup) (o.remove(o.userData.tsGroup), freeGroup(o.userData.tsGroup), (o.userData.tsGroup = null));
   o.userData.relight = null;
   if (t.era && t.era !== 'old' && t.list?.length) {
    const host = new THREE.Group();
@@ -1062,7 +1139,8 @@ const builders = {
   townLit(o);
   setCrowd(o, S.sun.elev);
   townFolk(o);
-  applyPrints(o, t.trails, (x, z) => Ht(x + at[0], z + at[1]) - gy); /* seeded boot prints in the snow (lib/townTrails.js) */
+  mhCrowd(o);
+  applyPrints(o, crowdPrints(o, t.trails), (x, z) => Ht(x + at[0], z + at[1]) - gy); /* seeded boot prints in the snow (lib/townTrails.js) */
  },
  trees(o, p) {
   if (p.sk?.g) return (tdBuild(o, p, { layerMat, barkTex, twigTex, TEX }), wells(o)); // a drawn tree: grown by the tree graph (ui/treeDraw.js)
@@ -1631,10 +1709,12 @@ const builders = {
     const m = propMesh({ g: { [k]: R.crowd[t][k] }, pv: G.pv }, k, !!p.light);
     m.position.y = -o.position.y;
     m.userData.crowdTier = +t;
+    m.userData.people = R.crowdP[t] ?? []; /* records for the rigged crowd (mhCrowd) */
     o.add(m);
     R.crowd[t][k].dispose();
    }
   setCrowd(o, S.sun.elev);
+  mhCrowd(o);
   for (const b of R.buildings)
    for (const k in b.G.g) {
     const m = propMesh(b.G, k, !!p.light);
@@ -2017,11 +2097,13 @@ const builders = {
 };
 // people / model meshes share cached geometry and materials (PMESH, MODELS): only their own snow patches, placeholders and a People group's trees (userData.sub, freed like a Trees layer) are disposed
 /* every mesh leaving: the 'dispose' event frees three's render object for it, which otherwise stays in RenderObjects._renderObjects (a strong Set) and keeps the mesh, its geometry and arrays alive while the geometry and material are shared caches (~600 MB after 5 scene switches) */
+/* a town's street layer (builders.streets output): its geometry is its own, tree.js disposeTree only frees userData.tdG, so the merged street / snow meshes (millions of vertices) stayed on the GPU after every scene switch */
+const freeGroup = g => g.traverse(m => m.geometry && (m.dispatchEvent({ type: 'dispose' }), m.geometry.dispose()));
 const clear = (o, kind = o.userData.kind) => (
  o.traverse(m => m !== o && m.isMesh && (m.dispatchEvent({ type: 'dispose' }), m.userData.ig?.dispose())) /* ig: the level-3 impostor geometry (impostor.js impGeo) */,
  /* crows: their InstancedMeshes sit in per-slot Groups (no material on o's children), birds.js crowBuild lists the per-set materials in o.userData.mats */
  kind === 'birds' && (o.userData.mats?.forEach(m => m.dispose()), (o.userData.mats = null)),
- kind === 'town' ? (clearTown(o), o.userData.tsGroup && (o.remove(o.userData.tsGroup), disposeTree(o.userData.tsGroup), (o.userData.tsGroup = null))) : (o.userData.tdG && disposeTree(o), o.children.slice().forEach(c => {
+ kind === 'town' ? (clearTown(o), o.userData.tsGroup && (o.remove(o.userData.tsGroup), freeGroup(o.userData.tsGroup), (o.userData.tsGroup = null))) : (o.userData.tdG && disposeTree(o), o.children.slice().forEach(c => {
   o.remove(c);
   if (c.userData.sub) return clear(c, 'trees');
   if ((['model', 'person', 'group'].includes(kind) && !c.userData.patch) || !c.material) return;
@@ -2322,8 +2404,11 @@ export const applySky = () => {
 // It moves in whole shadow texels across the light: a box sliding by fractions of a texel made every shadow edge, and Live's fog sun shafts in the sky, crawl and flicker as the camera moved
 /* sun shadow cache: the 4096 shadow map was redrawn every frame, and once more for every other camera drawing the scene (Live's mirror and probes): ~90% of an editor frame
    (Return Home 325-680 ms of GPU per frame, ~50 ms without), and wind sway keeps the editor drawing every frame. It now redraws when the sun box moves, after an edit, a rebuild
-   or an LOD change (shadowDirty), while something is dragged, sculpted or a sequence renders, and at least once a second while the editor draws (anything else that moved) */
+   or an LOD change (shadowDirty), while something is dragged, sculpted or a sequence renders, and as a safety redraw for casters that moved without a shadowDirty():
+   once a second while trees sway (they move every frame), else every 10 s. Without sway every caster change already calls shadowDirty() (edits, rebuilds, LOD swaps,
+   bird re-buckets, the sun box), and the once-a-second redraw of an unchanged 4096 map was only a GPU hitch every second on a settled Live frame */
 sun.shadow.autoUpdate = false;
+const shPeriod = () => (swayBuilt ? 1000 : 10000);
 function shadowDirty() {
  sun.userData.shF = true; /* a function on sun.userData: build() and applyLOD() may run before this line */
 }
@@ -2334,7 +2419,7 @@ const shadowTick = t => {
  const P = sun.position,
   T = sun.target.position,
   k = shK;
- if (!(sun.userData.shF !== false || k[0] !== P.x || k[1] !== P.y || k[2] !== P.z || k[3] !== T.x || k[4] !== T.y || k[5] !== T.z || k[6] !== +sun.castShadow || drag || tween || tool?.on || tc.dragging || anim.busy || anim.playing || t - shT > 1000)) return;
+ if (!(sun.userData.shF !== false || k[0] !== P.x || k[1] !== P.y || k[2] !== P.z || k[3] !== T.x || k[4] !== T.y || k[5] !== T.z || k[6] !== +sun.castShadow || drag || tween || tool?.on || tc.dragging || anim.busy || anim.playing || t - shT > shPeriod())) return;
  sun.shadow.needsUpdate = true;
  (k[0] = P.x), (k[1] = P.y), (k[2] = P.z), (k[3] = T.x), (k[4] = T.y), (k[5] = T.z), (k[6] = +sun.castShadow);
  shT = t;
@@ -2511,6 +2596,7 @@ export function layout() {
   renderer.setDrawingBufferSize(outW, outH, 1);
   Object.assign(renderer.domElement.style, { width: w + 'px', height: h + 'px' });
  } else {
+  lqUnclip(); /* the moving pipeline's clipped canvas box goes back to the layout's own size */
   renderer.setPixelRatio(dprC() * S.render.res * (lq && LOW.on ? LOW.res : 1)); /* the ratio Live's pass() sets: else every layout reallocated the canvas twice */
   renderer.setSize(w, h);
  }
@@ -2632,9 +2718,10 @@ let PTQ = Promise.resolve();
 const ptScene = () =>
  (PTQ = PTQ.catch(() => {}).then(wellsIdle).then(() => {
   if (!traced()) return; /* left Render while queued: cardMats(true) would stick in the editor */
+  lodTr = true;
   applyLOD(pcam);
   cardMats(true);
-  return pt.setScene(scene, pcam);
+  return pt.setScene(scene, pcam).finally(() => ((lodTr = false), (lodP = null)));
  }).catch(e => {
   if (e?.tooLarge) fail(e.message); /* forest-studio: the tracer refuses scenes past the GPU buffer limit (vendor/gpt) */
   throw e;
@@ -2843,6 +2930,7 @@ const lqGi = () => (giObj ??= ddgi({ renderer, scene, sun, sky: LQSKY, ground: H
    if (!lqOn()) return;
    if (!lqLimitsOk()) return giOff('Live GI is off: this GPU has too few texture / buffer slots (needs 41 / 9)');
    ensurePT();
+   lodTr = true;
    applyLOD(pcam);
    lqBuild = true; /* the loop skips Live frames while the tracer's materials are on (loopFn) */
    cardMats(true);
@@ -2857,6 +2945,7 @@ const lqGi = () => (giObj ??= ddgi({ renderer, scene, sun, sky: LQSKY, ground: H
     if (!traced()) cardMats(false);
     lqBuild = false;
     lqCards();
+    lodTr = false;
     lodP = null;
     wake = performance.now();
    }
@@ -4861,9 +4950,35 @@ if (window.fs)
    (await treesDone(), new Promise(r => {
     wantCap = c => c.toBlob(r, 'image/png');
     devPass();
-   }))
+   })),
+  /* one Live frame as the loop draws it, moving pipeline included (edSnap forces the settled one), captured: tools/live-audit/motion.js */
+  /* after any queued Live GI build: devPass draws no frame while one runs (lqBuild), and with the recorder's loop paused nothing else would serve the capture */
+  liveSnap: async () => {
+   await PTQ.catch(() => {});
+   return new Promise(r => {
+    wantCap = c => c.toBlob(r, 'image/png');
+    capMv = true;
+    devPass();
+    capMv = false;
+   });
+  },
+  lqReady: () => PTQ.catch(() => {}) /* the queued Live GI build is done (tools/live-audit/motion.js waits before its settle frames) */,
+  lqState: () => ({ moving: lqMovingNow, pr: renderer.getPixelRatio(), w: renderer.domElement.width })
  });
 /* a frame drawn outside renderer.setAnimationLoop: advance the node frame as r187 Animation does each rAF, else per-frame nodes (TRAA jitter, time) never step */
+/* the crowd's distance LODs follow the camera pane each frame (the pipeline's cached render list does not run LOD.update itself) */
+const crowdLods = [];
+let lodN = 0;
+function crowdLodTick(cam) {
+ cam.updateMatrixWorld();
+ if (++lodN % 120 === 0)
+  for (let i = crowdLods.length - 1; i >= 0; i--) {
+   let a = crowdLods[i];
+   while (a.parent) a = a.parent;
+   if (a !== scene) crowdLods.splice(i, 1);
+  }
+ for (const l of crowdLods) l.update(cam);
+}
 function nfTick() {
  const nf = renderer._nodes.nodeFrame;
  nf.update();
@@ -4876,6 +4991,7 @@ function devPass() {
  sun.shadow.needsUpdate = true;
  const q = PR.find(x => x.cam === pcam) ?? PR[0];
  fitCam(q);
+ crowdLodTick(viewCam());
  return pass(pcam, q.r, false, lq, PR.indexOf(q)); /* the loop's pane key: the same TRAA history */
 }
 // ---------- io ----------
@@ -4895,7 +5011,9 @@ $('save').onclick = async () =>
   sceneName.replace(/[\\/:*?"<>|]+/g, '-') + '.forest',
   new Blob([await gz(JSON.stringify(serialize()), new CompressionStream('gzip'))], { type: 'application/x-forest-scene' })
  );
-let wantCap = false;
+let wantCap = false,
+ capMv = false /* liveSnap: a capture that keeps the moving Live pipeline */,
+ lqMovingNow = false;
 // ---------- AI denoise: the path tracer's own OIDN pass (HDR, with albedo + normal guides), run when sampling stops ----------
 let rc = null,
  tDone = 0,
@@ -7170,36 +7288,103 @@ function tweenStep() {
 /* Live while the camera moves (LQM): a camera that moved in the last LQM.hold ms draws at LQM.scale resolution through a second pipeline without the passes in LQM.q;
    once it stops, the full pipeline takes over again with its TRAA history restarted and converges as before, so the settled image is the same. Both pipelines stay
    built (per camera, kind and size), so switching costs no shader build. console: fs.lqMove() reads / edits it */
-const LQM = { on: true, scale: 0.5, hold: 250, gi: true, q: { ssgi: false } },
+const LQM = { on: true, scale: 0.5, hold: 250, gi: true, seed: true, share: true /* still and moving pipelines share their screen probes (lqStore) */, slow: 4, d0: 4, q: { ssgiLite: true } },
  lqCamK = new Map(),
- lqLast = new Map(),
+  lqLast = new Map(),
  lqMv = new Map(), /* per pane + camera: moving at its last Live pane frame (multi-pane TRAA restart on a cut) */
  lqJp = new Map(); /* per pane + camera: last frame's position and view direction (a jump cuts the history) */
-let lqGiN = 0;
-/* moved: the world matrix or the lens changed (projection [0], [5]; the TRAA jitter only touches [8], [9]) */
+let lqGiN = 0,
+ lqFit = [1, 1],
+ lqVP = null;
+/* var + function: the layout runs lqUnclip before this part of the module has run */
+var lqZ = null; /* the canvas's CSS size while the moving pipeline draws into a slightly larger, clipped one */
+function lqUnclip() {
+ if (!lqZ) return;
+ lqZ = null;
+ Object.assign(renderer.domElement.parentElement.style, { width: '', height: '', overflow: '' });
+}
+/* moved: the world matrix or the lens changed. The lens is read from the camera's own fields, not the projection matrix: its [0] holds the aspect, which the
+   half-res drawing buffer rounds differently, so every switch between the two pipelines looked like a move and a still camera flipped between them every
+   LQM.hold ms (tools/live-audit/motion.py: hold .MMMMM.MMMMM). A pane resize wakes the loop on its own.
+   slow: a move under LQM.slow full-res pixels a frame (rotation, plus translation seen at LQM.d0 m) stays on the full pipeline, whose TRAA reprojects it cleanly;
+   on the half-res one a slow pan crawled (every edge re-sampled at half res each frame: tools/live-audit/artifacts.py EDGE-CRAWL x6-13 on Forest Path / Hill Line). A held drag
+   that pauses stays moving for 1 s, so a hand that stops and goes does not flip the pipelines.
+   Per camera, compared in place (perf-live: no per-frame string or matrix clone): k[0..15] the world matrix, [16..21] the lens fields, [22] this camera's last move time */
+const lqLens = cam => [cam.fov, cam.zoom, cam.left, cam.right, cam.top, cam.bottom];
+/* Live frame-time governor (LQG) and the moving pipeline's resolution: it drew at a fixed LQM.scale (half) however fast the GPU was.
+   LQG times the Live pane's frames (EMA of the frame-to-frame interval; pauses over 500 ms are no frame time). At the start of each move it steps the moving scale
+   through LQG.steps from the last move's frame time: up when that ran under LQG.lo x the LQG.ms budget, down when it ran over the budget. Each scale keeps its own
+   built pipeline (lqPipes key), so a step costs a shader build only the first time. Settled frames over LQG.thin x the budget update the GI cache on every other
+   frame, as moving ones do (back to every frame under 0.7 x that). Single pane only: panes and the quick render keep their fixed settings.
+   console: fs.lqGov() reads / edits it (on: false = the fixed LQM.scale and the GI cache every settled frame, as before) */
+const LQG = { on: true, ms: 33, lo: 0.6, thin: 2, steps: [0.5, 0.625, 0.75], i: 0, ema: 0, emaS: 0, t: -1, mv: false, slow: false };
+const lqGovTick = (t, mv) => {
+ const dt = LQG.t < 0 ? 0 : t - LQG.t;
+ LQG.t = t;
+ if (mv !== LQG.mv) {
+  if (mv && LQG.ema) LQG.i = Math.max(0, Math.min(LQG.steps.length - 1, LQG.i + (LQG.ema < LQG.ms * LQG.lo ? 1 : LQG.ema > LQG.ms ? -1 : 0)));
+  LQG.mv = mv;
+  return; /* the switch frame (pipeline change, maybe a resize) is no measure of either */
+ }
+ if (!(dt > 0 && dt < 500)) return;
+ if (mv) LQG.ema = LQG.ema ? LQG.ema * 0.8 + dt * 0.2 : dt;
+ else {
+  LQG.emaS = LQG.emaS ? LQG.emaS * 0.9 + dt * 0.1 : dt;
+  LQG.slow = LQG.emaS > LQG.ms * LQG.thin ? true : LQG.emaS < LQG.ms * LQG.thin * 0.7 ? false : LQG.slow;
+ }
+};
+const lqScale = () => (LQG.on ? LQG.steps[LQG.i] : LQM.scale);
 const lqMoving = cam => {
- const e = cam.matrixWorld.elements,
-  p = cam.projectionMatrix.elements,
-  k = lqCamK.get(cam) ?? lqCamK.set(cam, new Float64Array(19).fill(NaN)).get(cam); /* perf-live: compared in place, not as a 300-char string a frame; [18]: this camera's last change time */
- let ch = k[16] !== p[0] || k[17] !== p[5];
- for (let i = 0; i < 16; i++) ch ||= k[i] !== e[i];
- if (ch) k.set(e), (k[16] = p[0]), (k[17] = p[5]), (k[18] = performance.now());
- return LQM.on && (performance.now() - k[18] < LQM.hold || !!drag);
+ const e1 = cam.matrixWorld.elements,
+  Ln = lqLens(cam),
+  now = performance.now();
+ let k = lqCamK.get(cam);
+ if (!k) {
+  lqCamK.set(cam, (k = new Float64Array(23)));
+  k.set(e1);
+  Ln.forEach((v, i) => (k[16 + i] = v ?? 0));
+  k[22] = -1e9;
+ } else {
+  let lc = false,
+   mc = false;
+  for (let i = 0; i < 6; i++) lc ||= k[16 + i] !== (Ln[i] ?? 0);
+  for (let i = 0; i < 16; i++) mc ||= k[i] !== e1[i];
+  if (lc || mc) {
+   const e0 = k;
+   const th = Math.acos(Math.min(1, Math.abs(e0[8] * e1[8] + e0[9] * e1[9] + e0[10] * e1[10]))) + Math.acos(Math.min(1, e0[0] * e1[0] + e0[1] * e1[1] + e0[2] * e1[2])) * 0.5;
+   const tr = Math.hypot(e1[12] - e0[12], e1[13] - e0[13], e1[14] - e0[14]);
+   const fpx = cam.isPerspectiveCamera ? (0.5 * renderer.domElement.clientHeight * dprC() * S.render.res) / Math.tan((0.5 * cam.fov * Math.PI) / 180 / (cam.zoom || 1)) : 0;
+   if (lc || !fpx || (th + tr / LQM.d0) * fpx > LQM.slow) k[22] = now;
+   k.set(e1);
+   Ln.forEach((v, i) => (k[16 + i] = v ?? 0));
+  }
+ }
+ return LQM.on && (now - k[22] < LQM.hold || (!!drag && now - k[22] < 1000));
 };
 const LQP = new Map(),
- lqPipes = (cam, mv = false, qk = false, pk = '0:' + cam.uuid) => {
+ lqPipes = (cam, mv = false, qk = false, pk = '0:' + cam.uuid, sc = mv ? lqScale() : 1) => {
   /* pk: pane index + camera, so two panes on one camera keep their own TRAA history */
-  const key = [S.cam.focal, S.cam.fStop, renderer.domElement.width, +mv, +qk, qk ? QK.k : '', +(S.art.glare > 0), +(((S.cam.focal * S.cam.focal) / (S.cam.fStop * (S.cam.focus * 1000 - S.cam.focal)) / 36) * renderer.domElement.width >= 0.25)].join(); /* last: camFx's DOF on/off gate (camfx.js coc), which reads focus at build; qk: the quick render variant (no TRAA, full-size SSGI / SSR); last: lamp glare on (its passes are only built when used) */
+  const key = [S.cam.focal, S.cam.fStop, renderer.domElement.width, +mv, +qk, qk ? QK.k : '', +(S.art.glare > 0), +(((S.cam.focal * S.cam.focal) / (S.cam.fStop * (S.cam.focus * 1000 - S.cam.focal)) / 36) * renderer.domElement.width >= 0.25), sc].join(); /* last: camFx's DOF on/off gate (camfx.js coc), which reads focus at build; qk: the quick render variant (no TRAA, full-size SSGI / SSR); last: lamp glare on (its passes are only built when used) */
   let m = LQP.get(pk);
   if (!m) LQP.set(pk, (m = new Map()));
   let p = m.get(key);
   if (!p) {
-   for (const [k, o] of m) if (k.split(',')[3] === '' + +mv && k.split(',')[4] === '' + +qk) o.dispose(), m.delete(k); /* the same kind at an old lens or size */
-   m.set(key, (p = lqPipeNew(cam, mv, qk)));
+   for (const [k, o] of m) if (k.split(',')[3] === '' + +mv && k.split(',')[4] === '' + +qk && k.split(',')[8] === '' + sc) o.dispose(), m.delete(k); /* the same kind and moving scale at an old lens or size (LQG keeps one per scale) */
+   m.set(key, (p = lqPipeNew(cam, mv, qk, sc, pk)));
   }
   return p;
  },
- lqPipeNew = (cam, mv, qk) => lqPipe({ renderer, scene, overlay, cam, sun, isCam: cam === pcam, gi: lqQ().gi !== false ? lqGi() : null, giReady: () => lqGiOk, sky: LQSKY, q: { gi: true, froxel: true, dof: true, sharpen: true, contact: true, fogblur: true, glare: S.art.glare > 0, ...lqQ(), ...(mv ? { fxy: LQM.scale, ...LQM.q } : {}), scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)), ...(qk ? { traa: false, full: true, ...QK.q } : {}) } });
+ /* one screen-probe store per view (pane + camera) and CSS size: its still and moving pipelines share their probes (screenprobes.js store), the quick render
+    keeps its own. LQM.share false: each its own, as before. An entry whose pipelines are all gone holds no textures (refs 0) and is refilled by the next */
+ LQPS = new Map(),
+ lqStore = pk => {
+  if (!LQM.share) return null;
+  const z = renderer.getSize(new THREE.Vector2()); /* CSS size: the moving pipeline's smaller drawing buffer keeps it (pass() sizes it to cover the same box) */
+  const k = pk + ',' + Math.round(z.x) + 'x' + Math.round(z.y);
+  for (const [k2, v] of LQPS) if (!v.refs && k2 !== k) LQPS.delete(k2);
+  return LQPS.get(k) ?? (LQPS.set(k, {}), LQPS.get(k));
+ },
+ lqPipeNew = (cam, mv, qk, sc = LQM.scale, pk = '0:' + cam.uuid) => lqPipe({ renderer, scene, overlay, cam, sun, isCam: cam === pcam, gi: lqQ().gi !== false ? lqGi() : null, giReady: () => lqGiOk, sky: LQSKY, q: { gi: true, froxel: true, dof: true, sharpen: true, contact: true, fogblur: true, glare: S.art.glare > 0, ...lqQ(), ...(mv ? { fxy: sc, ...LQM.q } : {}), probeStore: qk ? null : lqStore(pk), scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)), ...(qk ? { traa: false, full: true, ...QK.q } : {}) } });
 function lqReset() {
  lqKey0 = JSON.stringify(S.render.lq);
  lqFog();
@@ -7343,19 +7528,63 @@ function pass(cam, r, trc, lv, pi = 0) {
   scene.environmentIntensity = S.sky.intensity * (gOn ? LQE.env : 1); /* the cache supplies the sky light and the bounce: the env and the hemisphere stand-in would count twice */
   bounce.visible = !gOn;
   const sub = multi() || QK.on,
-   mv = !sub && !wantCap && lqMoving(cam);
+   mv = !sub && (!wantCap || capMv) && lqMoving(cam);
+  lqMovingNow = mv;
+  if (!sub) lqGovTick(performance.now(), mv);
+  const sc = mv ? lqScale() : 1; /* LQG: the moving pipeline's resolution scale for this move */
   /* moving: the probes a move scrolls in are traced on every other frame (their 16 traces spread over twice the time) */
   const giCam = giCamOf(cam); /* one cache: snapped to every Live pane's camera in turn it never froze (no idle) and flickered */
-  if (gOn && cam === giCam && !(mv && LQM.gi && ++lqGiN % 2)) giObj?.update(cam, pt);
-  const pr = dprC() * S.render.res * (mv ? LQM.scale : 1) * (LOW.on ? LOW.res : 1);
-  if (renderer.getPixelRatio() !== pr) {
+  if (gOn && cam === giCam && !(((mv && LQM.gi) || (!sub && LQG.on && LQG.slow)) && ++lqGiN % 2)) giObj?.update(cam, pt); /* LQG.slow: a settled frame over budget */
+  const pf = dprC() * S.render.res * (LOW.on ? LOW.res : 1),
+   pr = pf * sc;
+  if (renderer.getPixelRatio() !== pr || (!mv && lqZ)) {
+   /* moving: the drawing buffer is ceil(W/2) x ceil(H/2) of the full W x H, its CSS box sized so one of its pixels covers exactly 2x2 full ones and #frame clips
+      the spare half row / column. floor(size * pr) of the old resize gave 597 rows for 1195 / 2, stretched by the browser over 597.5: every hand-over slid the
+      whole image by up to half a pixel (tools/live-audit: the moving frames came out 1 px shorter). Only a single pane moves (mv needs !sub), so r is the whole canvas */
+   const z = lqZ && renderer.getPixelRatio() !== pf ? lqZ : renderer.getSize(new THREE.Vector2());
    renderer.setPixelRatio(pr); /* setPixelRatio resizes the canvas itself */
-   renderer.setViewport(...r);
-   renderer.setScissor(...r);
+   if (mv) {
+    const W = Math.floor(z.x * pf),
+     H = Math.floor(z.y * pf),
+     bw = Math.ceil(W * sc),
+     bh = Math.ceil(H * sc);
+    lqZ = z;
+    Object.assign(renderer.domElement.parentElement.style, { width: z.x + 'px', height: z.y + 'px', overflow: 'hidden' });
+    renderer.setSize((bw + 1e-3) / pr, (bh + 1e-3) / pr);
+    lqFit = [bw / (W * sc), bh / (H * sc)];
+    lqVP = [0, 0, bw / pr, bh / pr];
+   } else {
+    lqUnclip();
+    renderer.setSize(z.x, z.y);
+    renderer.setViewport(...r);
+    renderer.setScissor(...r);
+   }
   }
   const pk = pi + ':' + cam.uuid;
-  const lp = lqPipes(cam, mv, QK.on, pk);
-  if (lqLast.get(pk) !== lp) lp.restart(), lqLast.set(pk, lp), (lp.age = 0); /* its TRAA history is from the last time it drew, at another view */
+  const lp = lqPipes(cam, mv, QK.on, pk, sc);
+  if (mv && lqZ) renderer.setViewport(...lqVP), renderer.setScissor(...lqVP);
+  lp.fit(...(mv && lqZ ? lqFit : [1, 1])); /* before the seed, which maps between the two fits */
+  /* a pipeline's first draw comes out black (every Live feature off still did; the next frame's is right): a new one (lens, size, DOF gate, Live on) flashed a
+     black frame, and the seeded switch to it faded in from black over ~6 frames. Draw it once into the same target first and step the node frame (nfTick), so
+     the real draw below runs its once-per-frame nodes (scene pass, TRAA) again as a frame of its own and replaces it before the canvas is shown; the seed /
+     restart below then sets its history as for any switch */
+  if (!lp.warm) {
+   lp.warm = true;
+   lp.lin(sub);
+   if (sub) {
+    const z = renderer.getDrawingBufferSize(new THREE.Vector2());
+    PRT.setSize(z.x, z.y);
+    renderer.setRenderTarget(PRT);
+   }
+   const a = cam.aspect;
+   lp.render();
+   nfTick();
+   if (cam.aspect !== a) (cam.aspect = a), cam.updateProjectionMatrix();
+   if (sub) renderer.setRenderTarget(null), renderer.setViewport(...r), renderer.setScissor(...r);
+  }
+  /* a still / moving switch (or quick render on / off): its TRAA history is from the last time it drew, at another view. LQM.seed starts it from the image the
+     other pipeline just showed (pipe.js seed; a restart where that one has no TRAA). Real cuts below keep cut() */
+  if (lqLast.get(pk) !== lp) (LQM.seed ? lp.seed(lqLast.get(pk)) : lp.restart()), lqLast.set(pk, lp), (lp.age = 0);
   if (sub) {
    const m = lqMoving(cam);
    if (m && !lqMv.get(pk)) (lp.cut ?? lp.restart).call(lp), (lp.age = 0); /* a pane's camera cut or started moving: its history (TRAA and froxel) is from the old view */
@@ -7371,7 +7600,7 @@ function pass(cam, r, trc, lv, pi = 0) {
   j[4] = ce[9];
   j[5] = ce[10];
   lp.age = (lp.age ?? 0) + 1;
-  const capNow = wantCap && !multi() && lp.age >= 30; /* export a converged frame: 30 frames after a TRAA restart */
+  const capNow = wantCap && !multi() && (capMv || lp.age >= 30); /* export a converged frame: 30 frames after a TRAA restart. liveSnap (capMv) takes the frame as drawn: the motion recorder draws one frame per capture, so waiting for 30 deadlocked it after every pipeline switch */
   lp.lin(sub);
   if (sub) {
    const z = renderer.getDrawingBufferSize(new THREE.Vector2());
@@ -7460,6 +7689,7 @@ const loopFn = t => {
  last = t;
  fly(dt);
  tweenStep();
+ crowdLodTick(viewCam());
  if (tool?.type === 'sculpt' && tool.on) sculptAt(dt);
  if (mode === 'render' && pt) {
   pt.renderSample();
