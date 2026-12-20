@@ -1,7 +1,7 @@
 /*
  * pedestrian.js - sparse low-poly pedestrians in winter clothes for the street layer and the old town (placement: lib/streetPeople.js, numbers: lib/townLife.json "people").
  * pedestrian(kind, variant) -> { g: { plain: BufferGeometry }, r, lt: null, lk, meta: [{ h, head, shoulder, tris.. }] }, local frame as every street prop: y = 0 on the ground, front = +z.
- *  kind 'stand' (arms down, weight on one leg), 'walk' (mid-stride, arms swinging) or 'pair' (two figures facing each other along local x, one gesturing).
+ *  kind 'trio' (three on a ring facing the middle), 'stand' (arms down, weight on one leg), 'walk' (mid-stride, arms swinging) or 'pair' (two figures facing each other along local x, one gesturing).
  *  Each figure ~600-800 triangles: two tapered legs with knees and boots, a rounded 8-sided winter coat (collar, flared hem, sloped shoulders), arms hanging at the sides with gloved hands, a rounded head (height = body height / 7.5) on a neck with a beanie or hair,
  *  an optional scarf and an optional hand-carried bag. Proportions are data (townLife.json people.look.build). Heights, colours, hats and bags come from the variant's own seeded stream, so the same variant is always the same person.
  * Vertex colours only (the 'plain' material key); sRGB values are linearised like every street prop. All code here is our own (no external source).
@@ -78,7 +78,7 @@ export function personLook(r, kind) {
  const skin = tint(pickW(LK.skin, r()), r(), 0.08);
  const L = {
   h: Math.round(tall * 100) / 100,
-  slim: 0.92 + 0.16 * r(),
+  slim: LK.slim[0] + (LK.slim[1] - LK.slim[0]) * r(),
   coat,
   skin,
   trousers: tint(pickW(LK.trousers, r()), r(), 0.2),
@@ -91,14 +91,16 @@ export function personLook(r, kind) {
   coatLen: LK.coatHem[0] + (LK.coatHem[1] - LK.coatHem[0]) * r(),
   bobble: r() < 0.3,
   lean: (r() - 0.5) * 0.06,
-  sway: r() < 0.5 ? 1 : -1
+  sway: r() < 0.5 ? 1 : -1,
+  bulk: LK.bulk[0] + (LK.bulk[1] - LK.bulk[0]) * r(),
+  brim: r() < LK.brimOdds
  };
  return L;
 }
 
 /* one figure into the list, at x offset ox, facing yaw `yaw`; pose 'stand' | 'walk' | 'talk' (one arm raised toward the partner).
  * Returns the part boxes (world frame) so the checks can prove nothing floats: torso, armL/armR (with hand), legL/legR (with boot), head, and accessories (collar, scarf, hat, hair, bag + handle, nose). */
-function figure(list, L, pose, ox = 0, yaw = 0, phase = 1) {
+function figure(list, L, pose, ox = 0, yaw = 0, phase = 1, oz = 0) {
  const h = L.h;
  const hd = h / LK.headRatio;
  const B = LK.build;
@@ -124,7 +126,7 @@ function figure(list, L, pose, ox = 0, yaw = 0, phase = 1) {
   leg[s] = { Mh, Mk, ank };
   low = Math.min(low, ank.y);
  }
- const W = mm(T(ox, -(low - B.ankleY * h), 0), RY(yaw));
+ const W = mm(T(ox, -(low - B.ankleY * h), oz), RY(yaw));
  const Wi = W.clone().invert();
  /* legs: thigh, shin, a boot shaft that widens to the foot, and a foot kept flat on the ground */
  for (const s of [1, -1]) {
@@ -138,7 +140,7 @@ function figure(list, L, pose, ox = 0, yaw = 0, phase = 1) {
  /* coat: rounded 8-sided loft, chest wider than waist, hem flaring to mid-thigh, shoulders sloping to the neck */
  const hem = L.coatLen * h;
  const cz = L.lean;
- const rings = B.coatRings.map(([y, rx, rz], i) => [i === 0 ? hem : y * h, i === 5 ? rx * h : i === 4 ? sh * 0.5 - B.shoulderInset * h : rx * h * L.slim, rz * h, cz * (i >= 4 ? 0.5 : 1)]);
+ const rings = B.coatRings.map(([y, rx, rz], i) => [i === 0 ? hem : y * h, i === 5 ? rx * h : i === 4 ? sh * 0.5 - B.shoulderInset * h : rx * h * L.slim * (i < 3 ? L.bulk : 1 + (L.bulk - 1) * 0.5), rz * h * L.bulk, cz * (i >= 4 ? 0.5 : 1)]);
  put('torso', loft(rings, B.sides), W, L.coat);
  /* collar: a short upturned ring round the neck (the scarf, when there is one, sits over it) */
  put('collar', limb(0.058 * h, 0.052 * h, 0.04 * h, B.sides).translate(0, 0.04 * h, 0), mm(W, T(0, 0.845 * h, cz * 0.45)), tint(L.coat, 0.2, 0.3));
@@ -171,7 +173,8 @@ function figure(list, L, pose, ox = 0, yaw = 0, phase = 1) {
  if (L.hat) {
   put('hat', new THREE.SphereGeometry(0.5, 10, 4, 0, 6.2832, 0, 1.5708), mm(W, T(0, cy + hd * 0.02, hz - 0.004 * h), S(hd * 0.9, hd * 0.98, hd * 1.02)), L.hat);
   put('hat', new THREE.CylinderGeometry(0.5, 0.5, 1, 10, 1, true), mm(W, T(0, cy + hd * 0.0, hz - 0.004 * h), S(hd * 0.91, hd * 0.2, hd * 1.03)), tint(L.hat, 0.3, 0.2));
-  if (L.bobble) put('hat', new THREE.OctahedronGeometry(hd * 0.1), mm(W, T(0, cy + hd * 0.5, hz - 0.004 * h)), tint(L.hat, 0.9, 0.5));
+  if (L.brim) put('hat', new THREE.BoxGeometry(hd * 0.8, hd * 0.05, hd * 0.55), mm(W, T(0, cy + hd * 0.1, hz + hd * 0.62), RX(0.12)), tint(L.hat, 0.3, 0.2));
+  else if (L.bobble) put('hat', new THREE.OctahedronGeometry(hd * 0.1), mm(W, T(0, cy + hd * 0.5, hz - 0.004 * h)), tint(L.hat, 0.9, 0.5));
  } else {
   put('hair', new THREE.SphereGeometry(0.5, 10, 4, 0, 6.2832, 0, 1.5708), mm(W, T(0, cy + hd * 0.03, hz - 0.008 * h), S(hd * 0.84, hd * 0.92, hd * 1.0)), L.hair);
   put('hair', new THREE.SphereGeometry(0.5, 8, 4), mm(W, T(0, cy - hd * 0.08, hz - hd * 0.3), S(hd * 0.74, hd * 0.6, hd * 0.5)), L.hair);
@@ -191,7 +194,7 @@ function figure(list, L, pose, ox = 0, yaw = 0, phase = 1) {
 }
 
 function build(kind, variant) {
- const r = mul(variant * 7919 + { stand: 11, walk: 29, pair: 47 }[kind]);
+ const r = mul(variant * 7919 + { stand: 11, walk: 29, pair: 47, trio: 61 }[kind]);
  const list = [];
  const meta = [];
  const figs = [];
@@ -201,6 +204,15 @@ function build(kind, variant) {
   figs.push(figure(list, A, 'talk', -0.45, Math.PI / 2 + 0.12, 1));
   figs.push(figure(list, B, 'stand', 0.45, -Math.PI / 2 - 0.1, 1));
   meta.push(A, B);
+ } else if (kind === 'trio') {
+  /* three on a ring of 0.55 m, each turned to the middle; one gestures */
+  const M = [A, personLook(r, kind), personLook(r, kind)];
+  const a0 = r() * 6.2832;
+  M.forEach((m, i) => {
+   const a = a0 + (i * 6.2832) / 3;
+   figs.push(figure(list, m, i === 0 ? 'talk' : 'stand', Math.sin(a) * 0.55, Math.atan2(-Math.sin(a), -Math.cos(a)) + (r() - 0.5) * 0.3, 1, Math.cos(a) * 0.55));
+  });
+  meta.push(...M);
  } else {
   const stand = kind === 'stand';
   figs.push(figure(list, A, stand ? 'stand' : 'walk', 0, 0, r() < 0.5 ? 1 : -1));
@@ -210,7 +222,7 @@ function build(kind, variant) {
  list.forEach(x => x.dispose());
  return {
   g: { plain: g },
-  r: kind === 'pair' ? 1 : 0.6,
+  r: kind === 'pair' || kind === 'trio' ? 1 : 0.6,
   lt: null,
   lk: 'warm',
   meta: meta.map((m, i) => ({ pose: figs[i].pose, parts: figs[i].parts, h: m.h, head: m.h / LK.headRatio, shoulder: LK.shoulder * m.h * m.slim, coat: m.coat, hat: !!m.hat, scarf: !!m.scarf, bag: !!figs[i].parts.bag }))

@@ -850,7 +850,8 @@ const MAKE = {
  'name-plaque': s => namePlaque(s),
  'person-stand': s => pedestrian('stand', s),
  'person-walk': s => pedestrian('walk', s),
- 'person-pair': s => pedestrian('pair', s)
+ 'person-pair': s => pedestrian('pair', s),
+ 'person-trio': s => pedestrian('trio', s)
 };
 const SPANS = { 'hanging-lamp': hangingLamp, 'string-lights': (L, k) => stringLights(L, k, false), swag: (L, k) => stringLights(L, k, true), 'wire-span': wireSpan, garland };
 /* the street prop catalogue (propCatalog.json street: type -> variant count, MAKE types then SPANS types); every type there has a builder above */
