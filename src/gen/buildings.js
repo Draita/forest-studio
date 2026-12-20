@@ -863,5 +863,5 @@ export function buildingMesh(spec, snow = 0) {
  let r = 0;
  for (const p of fp) r = Math.max(r, Math.hypot(p[0], p[1]));
  const h = ys[ys.length - 1] + (roof && roof.top ? roof.top : 0);
- return { g: B.geos(), r: Math.hypot(r, h / 2), h, lit, caps: B.caps || [], drifts };
+ return { g: B.geos(), r: Math.hypot(r, h / 2), h, lit, caps: B.caps || [], drifts, spills: B.spills || [] };
 }
