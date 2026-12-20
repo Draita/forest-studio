@@ -377,6 +377,36 @@ export function buildStreets(P, deps) {
       col = mixc(col, K.slush, ctrS * 0.6);
       /* dirty brown streaks in the slush, grey elsewhere */
       col = mixc(col, LP.streak, LP.streakMix * Math.max(wind, ctrS) * sstep(0.1, 0.6, 0.5 + 0.5 * n3(p.s * 0.35, o * LP.streakScale * 3, 89)));
+      /* winter-road pattern in world space, following the lane (s along, o across; numbers: streetKit.json road.track / slushPat / saltPat): dark wet wheel tracks, lighter grey slush between and beside them, brown-grey slush ridges at the lane edges, salt stains drying in patches away from the tracks, slush in the gutter, dirty snow piled at the corners of crossings */
+      const TP = K.track;
+      const SL = K.slushPat;
+      const SA = K.saltPat;
+      const lane2 = (sc, ac, off) => 0.5 + 0.5 * n3(p.s * sc, o * ac, sp.seed + off);
+      const trkM = Math.min(1, wheel) * (1 - wind);
+      col = mixc(col, TP.colour, TP.mix * trkM * (TP.floor + (1 - TP.floor) * lane2(TP.along, TP.across, 101)));
+      const btw = (1 - trkM) * (1 - wind) * sstep(SL.lo, SL.hi, lane2(SL.along, SL.across, 103));
+      col = mixc(col, SL.light, SL.mix * btw);
+      const ridge = Math.max(Math.exp(-((o / SL.ridgeW) ** 2)), Math.exp(-(((a - (hw - SL.ridgeAt)) / SL.ridgeW) ** 2)));
+      col = mixc(col, SL.ridge, SL.ridgeMix * ridge * (1 - wind) * sstep(0.2, 0.6, lane2(SL.along * 2, SL.across, 105)));
+      const salt = sstep(SA.lo, SA.hi, 0.6 * lane2(SA.along, SA.across, 107) + 0.4 * (0.5 + 0.5 * n3(x * SA.fine, z * SA.fine, 109))) * (1 - SA.track * trkM) * (1 - wind);
+      col = mixc(col, SA.colour, SA.mix * salt);
+      wet *= 1 - SA.dry * salt;
+      col = mixc(col, SL.gutter, SL.gutterMix * gutter * (1 - wind * 0.5));
+      const pile = sstep(hw - SL.pileW, hw - 0.5, a) * (1 - sstep(SL.pileR0, SL.pileR1, jd)) * (0.5 + 0.5 * n3(x * 1.1, z * 1.1, 111));
+      col = mixc(col, SL.pile, SL.pileMix * pile);
+      d += SL.pileH * snow * pile;
+      if (jd > 2.5 && a < hw - 1.6) {
+       /* stats for tools/graph/street-kit-check: road colour in the wheel tracks against between them, mid-block */
+       const LN = (stats.lane ??= { t: 0, nt: 0, b: 0, nb: 0 });
+       const lum = (col[0] + col[1] + col[2]) / 3;
+       if (trkM > 0.8) {
+        LN.t += lum;
+        LN.nt++;
+       } else if (trkM < 0.05) {
+        LN.b += lum;
+        LN.nb++;
+       }
+      }
      }
      /* micro relief (2-4 cm lumps), boot prints along the trodden band, and dirty slush against the frontage */
      const edge = sstep(hw - 1.4, hw - 0.1, a);
@@ -475,6 +505,7 @@ export function buildStreets(P, deps) {
      if (run.length >= 3) {
       const foot = lineFoot(run.map(p => [p[0], p[1]]), () => (sp.era === 'old' ? 0.32 : 0.4), 3);
       const g = bank(foot, { n3, h: snow * (sp.era === 'old' ? 0.28 : 0.5), w: sp.era === 'old' ? 0.5 : 0.7, wind: P.wind ?? 0.6, lee: 0.35, y0: 0, o: sp.seed % 50 });
+      const nf = foot.length;
       const Pa = g.attributes.position;
       const U = new Float32Array(Pa.count * 2);
       const C = new Float32Array(Pa.count * 3);
@@ -483,12 +514,46 @@ export function buildStreets(P, deps) {
        const x = Pa.getX(i);
        const z = Pa.getZ(i);
        const hy = Pa.getY(i);
-       Pa.setY(i, hy + Ht(x, z) + Y0 + 0.03);
+       let yy = hy;
+       let bc = SNOW;
+       if (sp.era !== 'old') {
+        /* ploughed windrow (streetKit.json road.windrowPat): chunks and an irregular top, not a smooth extrusion; dirty grey-brown on the road side, cleaner white toward the sidewalk */
+        const WP = KIT.road.windrowPat;
+        const crest = sstep(0.04, 0.3, hy);
+        const ch = 0.5 + 0.5 * n3(x * WP.chunkScale, z * WP.chunkScale, 121);
+        const ch2 = n3(x * WP.chunkScale * 3.1, z * WP.chunkScale * 3.1, 123);
+        yy = hy * (1 - WP.chunk + WP.chunk * 2 * ch + WP.top * ch2) * (0.7 + 0.3 * crest + 0.0) + WP.step * crest * (ch > WP.stepAt ? 1 : 0);
+        yy = Math.max(yy, 0);
+        let k0 = 0;
+        let dm = 1e9;
+        for (let q = 0; q < run.length; q++) {
+         const dq = (x - run[q][0]) ** 2 + (z - run[q][1]) ** 2;
+         if (dq < dm) {
+          dm = dq;
+          k0 = q;
+         }
+        }
+        const off = (x - run[k0][0]) * run[k0][2] + (z - run[k0][1]) * run[k0][3];
+        const roadSide = sstep(WP.sideW, -WP.sideW, off);
+        const dirt = Math.min(1, roadSide * (WP.roadMix * (0.6 + 0.8 * (0.5 + 0.5 * n3(x * WP.dirtScale, z * WP.dirtScale, 125)))) + WP.footMix * (1 - crest));
+        bc = mixc(KB.dirty.map(q => q * (1 - KB.noise + KB.noise * 2 * (n3(x * 1.3, z * 1.3, 75) * 0.5 + 0.5))), KB.clean, sstep(0.05, KB.rise, hy) * 0.6);
+        bc = mixc(mixc(bc, WP.far, (1 - roadSide) * WP.farMix * crest), WP.road, dirt);
+        const W = (stats.bank ??= { top: [], lumTop: 0, nTop: 0, lumRoad: 0, nRoad: 0 });
+        const lum = (bc[0] + bc[1] + bc[2]) / 3;
+        if (i < nf) {
+         W.top.push(yy);
+         W.lumTop += lum;
+         W.nTop++;
+        } else if (off < -WP.sideW) {
+         W.lumRoad += lum;
+         W.nRoad++;
+        }
+       }
+       Pa.setY(i, yy + Ht(x, z) + Y0 + 0.03);
        U.set(WORLD(x, z), i * 2);
-       /* modern: a compacted dirty-grey ridge, darkest at the foot and in streaks, cleaner only on the crest */
-       const bc = mixc(KB.dirty.map(q => q * (1 - KB.noise + KB.noise * 2 * (n3(x * 1.3, z * 1.3, 75) * 0.5 + 0.5))), KB.clean, sstep(0.05, KB.rise, hy) * 0.6);
-       C.set(sp.era === 'old' ? SNOW : bc, i * 3);
+       C.set(bc, i * 3);
       }
+      if (sp.era !== 'old') g.computeVertexNormals();
       g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
       g.setAttribute('color', new THREE.BufferAttribute(C, 3));
       (A.__banks ??= []).push(g);
@@ -502,7 +567,7 @@ export function buildStreets(P, deps) {
      /* the bank is broken at a bus stop (the shelter stands on the left sidewalk, passengers step over the kerb) */
      if (side === 1 && stops.some(b => b.spec === si && Math.hypot(b.x - x, b.z - z) < KIT.busShelter.bankGap)) flush();
      else if (insideOther(specs, si, x, z, 0.0) || insideOther(specs, si, x - p.tz * side * 0.5, z + p.tx * side * 0.5, 0.0) || flat(x, z) > 0.05) flush();
-     else run.push([x, z]);
+     else run.push([x, z, -p.tz * side, p.tx * side]);
     });
     flush();
    }
@@ -526,7 +591,10 @@ export function buildStreets(P, deps) {
      rows.push([-w / 2, w / 2].map(d => {
       const x = p.x - p.tz * (o + d);
       const z = p.z + p.tx * (o + d);
-      return W.v(x, gy(x, z, dyAt(sp, o + d) + 0.012), z, 0.5, 0.5, [1, 1, 1]);
+      const MK = KIT.road.marks;
+      const f = MK.fade * (1 - MK.var * (0.5 + 0.5 * n3(x * MK.scale, z * MK.scale, 131)));
+      const sn = sstep(MK.snowLo, MK.snowHi, 0.5 + 0.5 * n3(x * MK.snowScale, z * MK.snowScale, 133));
+      return W.v(x, gy(x, z, dyAt(sp, o + d) + 0.012), z, 0.5, 0.5, mixc(mixc([f, f, f * 0.97], MK.dirt, MK.dirtMix * (1 - f)), [0.8, 0.83, 0.88], MK.snowMix * sn));
      }));
     }
     const m = at((s0 + s1) / 2);
