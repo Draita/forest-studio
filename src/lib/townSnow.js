@@ -307,6 +307,14 @@ export function plazaData(poly, ground, lift, feat) {
    }
   }
  }
+ /* the mesh edge grows Q.grow m outward so it overlaps the ribbons that run along it (a bare terrain strip showed between the two meshes) */
+ for (const q of ring) {
+  const l = Math.hypot(q[0] - cx, q[1] - cz) || 1;
+  /* street mouths stay exactly on their vertex (the mouth trod weight is checked there) and ease out to the full growth 1 m away */
+  const g = Q.grow * smooth(0.05, 1, Math.min(1e9, ...F.entries.map(e => Math.hypot(q[0] - e.p[0], q[1] - e.p[1]))));
+  q[0] += ((q[0] - cx) / l) * g;
+  q[1] += ((q[1] - cz) / l) * g;
+ }
  const R = Math.max(...poly.map(q => Math.hypot(q[0] - cx, q[1] - cz)));
  const K = Math.max(3, Math.ceil(R / Q.spacing));
  const pos = [];
@@ -326,7 +334,7 @@ export function plazaData(poly, ground, lift, feat) {
   const ctr = Math.min(1, tw * Q.trodMix + ap * Q.doorMix + smooth(0.3, 0.7, nz(x * 0.17, z * 0.17, 31)) * Q.patch);
   const slush = Q.slush * smooth(0.75, 1, worn) * smooth(0.3, 0.7, nz(x * 0.5, z * 0.5, 95));
   const [c0, dy0, wt] = trodden(x, z, heap, ctr, slush, Q.calm * (1 - worn));
-  const [c, dy] = seamApply(c0, dy0, dE, x, z);
+  const [c, dy] = seamApply(c0, dy0, Math.max(0, dE - Q.grow), x, z);
   const fresh = (1 - worn) * (1 - 0.7 * heap);
   const [fac, rdy] = freshVar(x, z, fresh);
   const lumpOnly = 1 - 0.6 * worn;
