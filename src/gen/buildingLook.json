@@ -37,7 +37,7 @@
   "_": "Snow on the horizontal tops of facade modules (buildingMods.snowCap): thickness = k * (base + gain * snow) * (0.8..1.2 per piece), a two-step pillow (lip slab + domed slab, lipShare = thickness share of the lip slab, lip = overhang past the front and sides, inset = dome inset per side, in m). seg = max run of a long ledge per cap, one = a single slab (no dome step) for small caps. Old and modern punched styles, never curtain walls.",
   "minSn": 0.05, "base": 0.07, "gain": 0.24,
   "sill": { "k": 0.5, "lip": 0.02, "inset": 0.03, "lipShare": 0.4 },
-  "box": { "k": 0.55, "lip": 0.02, "inset": 0.03, "lipShare": 0.4 },
+  "box": { "k": 0.55, "lip": 0.02, "inset": 0.03, "lipShare": 0.4 }, "unit": { "k": 0.55, "one": 1, "lip": 0.02, "inset": 0.03, "lipShare": 0.4 },
   "lintel": { "k": 0.3, "one": 1, "lip": 0.012, "inset": 0.02, "lipShare": 0.5 },
   "door": { "k": 0.28, "one": 1, "lip": 0.015, "inset": 0.02, "lipShare": 0.5 },
   "step": { "k": 0.2, "one": 1, "lip": 0.02, "inset": 0.04, "lipShare": 0.5 },

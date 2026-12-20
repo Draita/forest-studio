@@ -1004,15 +1004,16 @@ export function rooftop_(B, m, pal) {
  const dome = (x, y, z, r0, r1, h) => {
   if (!sn) return;
   const th = sth(1);
-  B.cone('rsnow', toW(f, x, y, z), r0 + th * 0.7, r1 + th * 0.5, h + th, N, pal.SNOW);
+  if (h < 0.1) B.poly('rsnow', [...Array(8)].map((_, i) => toW(f, x + Math.cos(i / 8 * 6.2832) * (r0 + th * 0.5), y + th, z + Math.sin(i / 8 * 6.2832) * (r0 + th * 0.5))), [0, 1, 0], pal.SNOW);
+  else B.cone('rsnow', toW(f, x, y, z), r0 + th * 0.7, r1 + th * 0.5, h + th, 8, pal.SNOW);
  };
- const flat = (x, y, z0, z1, w) => sn && snowCap(B, f, pal, 'box', x, y, z0, z1, w);
+ const flat = (x, y, z0, z1, w) => sn && snowCap(B, f, pal, 'unit', x, y, z0, z1, w);
  /* fan grille: dark disc in a rim, two crossed bars and a hub */
  const fan = (x, z, y, r) => {
-  B.cone('metal', toW(f, x, y, z), r + 0.02, r + 0.02, 0.06, RU.fanSeg, base.map(c => c * 0.8));
-  B.cone('metal', toW(f, x, y + 0.045, z), r - 0.015, r - 0.015, 0.02, RU.fanSeg, RU.grille);
-  B.box('metal', f, x, y + 0.07, z, 2 * r - 0.02, 0.012, 0.02, RU.bar, 'db');
-  B.box('metal', f, x, y + 0.07, z, 0.02, 0.012, 2 * r - 0.02, RU.bar, 'db');
+  const ring = [...Array(RU.fanSeg)].map((_, i) => toW(f, x + Math.cos(i / RU.fanSeg * 6.2832) * r, y + 0.02, z + Math.sin(i / RU.fanSeg * 6.2832) * r));
+  B.poly('metal', ring, [0, 1, 0], RU.grille);
+  B.box('metal', f, x, y + 0.03, z, 2 * r, 0.012, 0.025, RU.bar, 'db');
+  B.box('metal', f, x, y + 0.03, z, 0.025, 0.012, 2 * r, RU.bar, 'db');
  };
  if (v === 'solar') return solar_(B, m, f, pal);
  if (v === 'tank') {
