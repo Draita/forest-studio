@@ -1,0 +1,38 @@
+{
+ "_": "street lamp air glow (gen/lampGlow.js + lampGlowData.js): a camera-facing halo round every lit lamp head and a faint additive cone of lit mist / snow below it. Additive, depth tested, no depth write, one merged mesh per kind per town layer; no scene lights. Colour = the lamp's road.pool.<type>.col in lib/streetKit.json (lampGlowData.js lampColour(), the one place to re-point). All strength is multiplied by the night factor POOL (0 in daylight, gen/propmats.js), so it is invisible by day.",
+ "gain": {
+  "_": "gain = night * (base + fog * fogN + snow * snowN), each term clamped. fogN = clamp(S.fog.density / fogRef) when fog is on (else 0); snowN = clamp(S.snowfall.count / snowRef) when snowfall is on (else 0). base = the faint halo of damp clear winter air (halo only); the cone has no clear-air base (coneBase) so it shows only in fog or snow. haloGrow = how much fogN widens the halo radius (1 + haloGrow * fogN).",
+  "base": 0.35,
+  "coneBase": 0.0,
+  "fog": 1.0,
+  "snow": 0.55,
+  "fogRef": 0.04,
+  "snowRef": 8000,
+  "haloGrow": 1.4
+ },
+ "halo": {
+  "_": "billboard quad per lamp head: radius m (default, per type in types), strength = peak additive alpha at the head centre, falloff = gaussian steepness of exp(-falloff * d^2) (d 0..1 across the quad, also squared-faded to 0 at the edge), lift = metres the quad centre sits above the head so the glow wraps the lantern",
+  "radius": 1.1,
+  "strength": 0.55,
+  "falloff": 3.2,
+  "lift": 0.0
+ },
+ "cone": {
+  "_": "open cone from the head down to the ground (capped at length m): halfAngleDeg = half opening angle, segments = sides, strength = peak additive alpha near the head, heightFade = exponent of the fade (1 - t)^heightFade with t = 0 at the head and 1 at the ground, edge = exponent of |normal . view| so the silhouette edges fade softly, apexFade = fraction of the length over which it blends in below the head so it does not double up with the halo",
+  "length": 9,
+  "halfAngleDeg": 34,
+  "segments": 10,
+  "strength": 0.38,
+  "heightFade": 1.4,
+  "edge": 1.5,
+  "apexFade": 0.12
+ },
+ "types": {
+  "_": "per lamp type overrides of halo.radius / halo.strength / cone.length / cone.halfAngleDeg / cone.strength (types are the keys of streetKit.json road.pool)",
+  "led-pole": { "radius": 1.6, "length": 8.5, "halfAngleDeg": 36, "strength": 1.0, "coneStrength": 1.0 },
+  "plaza-lamp": { "radius": 1.2, "length": 4.8, "halfAngleDeg": 38 },
+  "lantern-post": { "radius": 0.95, "length": 3.8, "halfAngleDeg": 32 },
+  "wall-lantern": { "radius": 0.7, "length": 3, "halfAngleDeg": 30, "strength": 0.8, "coneStrength": 0.7 },
+  "hanging-lamp": { "radius": 0.8, "length": 4.5, "halfAngleDeg": 30, "strength": 0.85, "coneStrength": 0.8 }
+ }
+}

@@ -99,6 +99,8 @@ import { vigA, VIG, setDenoise, applyArt, compose, grainTick, BW } from './film.
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
 import { PM, propMesh, clothMat } from './gen/propmats.js';
 import { buildStreets, wetRamp } from './gen/streets.js';
+import { lampGlowMesh } from './gen/lampGlow.js';
+import { isLit } from './gen/lampGlowData.js';
 import KIT_STREET from './lib/streetKit.json' with { type: 'json' };
 import { setCrowd } from './lib/streetPeople.js';
 import { sceneHash } from './devhash.js';
@@ -1639,6 +1641,7 @@ const builders = {
     o.add(m);
    }
   if (p.snow > 0.2) R.walks.slice(0, 3).forEach((w, i) => builders.trail(o, { ...KIND.trail.p, seed: p.seed * 7 + i, path: w.filter((_, j) => j % 3 === 0), depth: 0.05, age: 0.1 }));
+  if (R.lamps.length) o.add(lampGlowMesh(R.lamps.filter(l => isLit(l.t)).map(l => ({ x: l.x, z: l.z, y: l.y - o.position.y, gy: l.gy - o.position.y, type: l.t }))));
   if (p.light && R.lamps.length) {
    const L = [...Array(Math.min(8, R.lamps.length))].map(() => o.add(Object.assign(new THREE.PointLight('#ffb070', 1.6, 0, 2), { userData: { lamp: 1 } })).children.at(-1));
    o.userData.relight = () => {
