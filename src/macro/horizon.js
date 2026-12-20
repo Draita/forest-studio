@@ -53,19 +53,26 @@ export function horizonGrid(world, g, wx, wz) {
    const u = (Math.atan2(z - (wz ?? 0), x - (wx ?? 0)) / 6.2832 + 1) * SEC;
    const k0 = Math.floor(u) % SEC;
    const q = op[k0] * (1 - (u % 1)) + op[(k0 + 1) % SEC] * (u % 1);
+   /* domain-warped ridged fbm: knife ridges, saddles and spurs instead of domes */
+   const wxp = (vn(x / 7000 + 9, z / 7000, s + 90) - 0.5) * 5500;
+   const wzp = (vn(x / 7000, z / 7000 + 9, s + 91) - 0.5) * 5500;
    let sum = 0;
    let amp = 0.5;
    let nn = 0;
-   let fx = x * f0;
-   let fz = z * f0;
-   for (let k = 0; k < 4; k++) {
-    sum += amp * Math.pow(1 - Math.abs(2 * vn(fx, fz, s + 20 + k * 3) - 1), 1.6);
+   let fx = (x + wxp) * f0;
+   let fz = (z + wzp) * f0;
+   let prev = 1;
+   for (let k = 0; k < 6; k++) {
+    const rg = 1 - Math.abs(2 * vn(fx, fz, s + 20 + k * 3) - 1);
+    const t = Math.pow(rg, 1.4) * (k ? 0.35 + 0.65 * prev : 1);
+    sum += amp * t;
+    prev = t;
     nn += amp;
-    amp *= 0.5;
-    fx = fx * 2.1 + 3.1;
-    fz = fz * 2.1 - 1.7;
+    amp *= 0.52;
+    fx = fx * 2.07 + 3.1;
+    fz = fz * 2.07 - 1.7;
    }
-   const r = Math.min(1, (sum / nn) * 1.7);
+   const r = Math.min(1, (sum / nn) * 1.9);
    raw[j * HN + i] = 250 + H * Math.min(1, 0.1 * r + env * (0.6 + 0.4 * q) * (0.15 + 1.1 * r * r)); /* r² sharpens peaks against the valleys; peaks reach H */
   }
  }
@@ -109,5 +116,12 @@ export function ringShadow(hz, g, xyz, azDeg, elevDeg) {
 export function ringH(hz, g, x, z) {
  const e = edge(g, x, z);
  const w = sstep(RIN, RIN + 600, Math.max(Math.abs(x), Math.abs(z)));
- return w <= 0 ? e : e * (1 - w) + bil(hz, HN, -HH, HC, x, z) * w;
+ if (w <= 0) return e;
+ const b = bil(hz, HN, -HH, HC, x, z);
+ /* sub-cell ridges and gullies (the 400 m grid is too smooth): ridged noise that grows with the height above the lowlands, so valley floors stay flat */
+ const up = sstep(250, 1500, b);
+ const q1 = vn(x / 1500, z / 1500, 4401), q2 = vn(x / 620 + 5, z / 620, 4407), q3 = vn(x / 260, z / 260 + 3, 4411);
+ const r1 = Math.pow(1 - Math.abs(2 * q1 - 1), 1.5), r2 = Math.pow(1 - Math.abs(2 * q2 - 1), 1.5) * (0.4 + 0.6 * r1), r3 = (1 - Math.abs(2 * q3 - 1)) * (0.3 + 0.7 * r2);
+ const d = r1 * 520 + r2 * 220 + r3 * 70 - 400;
+ return e * (1 - w) + (b + d * up) * w;
 }
