@@ -14,6 +14,9 @@ objs = []
 for o in [o for o in bpy.data.objects if o.type == 'MESH']:
     me = bpy.data.meshes.new_from_object(o.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg)
     me.transform(o.matrix_world)
+    # runtime tint mask in the vertex colours: R = coat (parka + skirt), G = scarf; the atlas holds those two as a pale neutral pattern
+    ca = me.color_attributes.new('mask', 'FLOAT_COLOR', 'POINT'); mk = (1, 0, 0, 1) if o.name in ('parka', 'skirt') else (0, 1, 0, 1) if o.name == 'scarf' else (0, 0, 0, 1)
+    ca.data.foreach_set('color', np.tile(mk, len(me.vertices)).astype(np.float32)); me.color_attributes.active_color = ca; me.color_attributes.render_color_index = list(me.color_attributes).index(ca)
     n = bpy.data.objects.new(o.name + '_f', me); bpy.context.collection.objects.link(n); objs.append(n)
     for k, t in TINT.items():
         if k in o.name:
@@ -50,7 +53,7 @@ print('MATS', [m.name for m in mats], 'SKIN', skin)
 b = bmesh.new(); b.from_mesh(ob.data); uvl = b.loops.layers.uv['atlas']
 for f in b.faces:
     if f.material_index in skin and f.calc_center_median().z > HEADZ:
-        for l in f.loops: l[uvl].uv *= 2.2  # pack_islands keeps relative island sizes
+        for l in f.loops: l[uvl].uv *= 4.5  # pack_islands keeps relative island sizes
 b.to_mesh(ob.data); b.free()
 bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
 bpy.ops.uv.pack_islands(rotate=True, margin=.004)
@@ -91,7 +94,7 @@ t = nt.nodes.new('ShaderNodeTexImage'); t.image = out; nt.links.new(t.outputs['C
 ob.data.materials.clear(); ob.data.materials.append(mat)
 for p in ob.data.polygons: p.material_index = 0
 ob.data.uv_layers.remove(ob.data.uv_layers['UVMap']); ob.data.uv_layers['atlas'].active_render = True
-for a_ in [a_.name for a_ in ob.data.attributes if not a_.name.startswith('.') and a_.name not in ('position', 'sharp_face', 'material_index', 'atlas')]:
+for a_ in [a_.name for a_ in ob.data.attributes if not a_.name.startswith('.') and a_.name not in ('position', 'sharp_face', 'material_index', 'atlas', 'mask')]:
     try: ob.data.attributes.remove(ob.data.attributes[a_])
     except Exception: pass
 # decimate to the budget, keeping UV seams
@@ -107,5 +110,5 @@ am = ob.modifiers.new('Armature', 'ARMATURE'); am.object = rig
 bpy.ops.object.select_all(action='DESELECT'); ob.select_set(True); rig.select_set(True)
 bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB', use_selection=True, export_image_format='JPEG', export_jpeg_quality=88,
                           export_animations=False, export_skins=True, export_all_influences=False, export_rest_position_armature=True,
-                          export_morph=False, export_attributes=False, export_extras=False, export_yup=True)
+                          export_morph=False, export_attributes=False, export_vertex_color='ACTIVE', export_extras=False, export_yup=True)
 print('EXPORTED', OUT)

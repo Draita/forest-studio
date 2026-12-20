@@ -66,6 +66,21 @@ export default defineNode({
     modules: []
    });
   }
+  /* party walls: the height of the neighbour that shares the edge (wall.nbH), so a taller tower glazes its party wall from the neighbour's roof up (modernpoly partyOpenAt) */
+  const near = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.7;
+  for (const s of specs) {
+   for (const w of s.walls) {
+    if (!w.party) continue;
+    for (const o of specs) {
+     if (o === s) continue;
+     const hit = o.walls.find(v => v.party && near(v.a, w.b) && near(v.b, w.a));
+     if (hit) {
+      w.nbH = Math.max(w.nbH || 0, o.height);
+      break;
+     }
+    }
+   }
+  }
   return { specs };
  }
 });

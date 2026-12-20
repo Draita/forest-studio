@@ -14,3 +14,7 @@ blender -b --python poses.py -- <pose packs dir> <repo>/assets/people/poses.json
 ```
 
 `poses.json` stores, per bone, the world-space rotation from rest to posed (glTF frame) and the hip offset in hip heights, so a pose is independent of bone rolls. To add an everyday pose, write a function next to `stand()`/`walk()` in `poses.py` and add it to the list at the bottom.
+
+## Street crowd (c_*)
+
+`build.py` knows 12 variants (`man`, `woman`, `man2`..`man6`, `woman2`..`woman6`; `man6` / `woman6` wear the short jacket, the others the long coat). `bake.py` is run three times per variant (`c_<who>.glb` 4000 triangles, `c_<who>_l1.glb` 1200, `c_<who>_l2.glb` 300). The coat and the scarf are baked as a pale neutral fabric pattern; the vertex colours (COLOR_0) hold a tint mask (R = coat and skirt, G = scarf), and the browser multiplies a palette colour in per figure (`townLife.json` `people.coats` / `scarves` / `value` / `hueJitter`, `main.js` `tintedGeo`). The head's skin takes 4.5x the atlas area of the body so faces keep their detail; eyelashes are added next to the brows and eyes. The scarf is a flat band wrapped twice round the neck (not one round tube) and the coat collar is a low stand-up band.

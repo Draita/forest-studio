@@ -9,6 +9,8 @@ export default {
  title: 'Concrete block',
  era: 'modern',
  floors: [3, 7],
+ /* party wall opens above a lower neighbour's roof only (city.lotSpecs wall.nbH); 99 = no fixed floor fallback */
+ partyFrom: 99,
  storeyH: 3.4,
  groundH: 4.2,
  plinth: 0.35,

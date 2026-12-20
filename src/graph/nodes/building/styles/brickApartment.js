@@ -7,6 +7,8 @@ export default {
  title: 'Brick apartment block',
  era: 'modern',
  floors: [4, 8],
+ /* party wall opens above a lower neighbour's roof only (city.lotSpecs wall.nbH); 99 = no fixed floor fallback */
+ partyFrom: 99,
  storeyH: 3.0,
  groundH: 3.5,
  plinth: 0.6,
