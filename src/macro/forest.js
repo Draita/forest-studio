@@ -165,7 +165,7 @@ function impMatFor(s) {
   u2 = vec2(uv().x.add(iv).div(IMPN), uv().y.mul(1 - cr).add(cr).oneMinus()),
   ml = log2(fwidth(u2.x).mul(U.dw).max(fwidth(u2.y).mul(U.dh)).max(1)),
   cap = log2(U.dw.div(IMPN)).sub(1), // no coarser mip than ~2 texels a view: further down the 16 views blend side by side into horizontal smears
-  lv = ml.max(0.6).min(cap), // near trees from a blurrier mip: needle gaps fill in, solid foliage instead of holes
+  lv = ml.min(cap), // full-res mip up close: sharp needles
   A = U.tA.sample(u2).level(lv),
   Nt = U.tN.sample(u2).level(lv),
   a = A.a.max(1e-3),
@@ -181,12 +181,16 @@ function impMatFor(s) {
   tint = r.mul(0.3).add(0.85).mul(vec3(r2.mul(0.08).add(0.96), 1, float(1.04).sub(r2.mul(0.08)))), // per-tree tint, like the window's instance colours
   mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
  mat.positionNode = inst.xyz.add(vec3(x.mul(ct), 0, x.mul(st).negate())).add(away.mul(y.mul(tilt.sin()))).add(vec3(0, y.mul(tilt.cos()), 0));
- const cb = A.rgb.div(a).mul(tint),
+ const cb0 = A.rgb.div(a).mul(tint),
+  lum0 = cb0.dot(vec3(0.3, 0.59, 0.11)),
+  // conifer needles: dark blue-green keyed by the bake's own shading, the brown of twigs and trunk only near the base
+  ndl = vec3(0.045, 0.075, 0.07).mul(lum0.mul(2.4).add(0.45)),
+  cb = kindOf(s) === 0 ? mix(cb0, ndl, smoothstep(0.0, 0.12, uv().y).mul(0.9)) : cb0,
   lum = cb.dot(vec3(0.3, 0.59, 0.11)),
   sn = smoothstep(0.3, 0.6, lum).mul(0.7); // snow on the branches: white with soft shading, not blue-grey blotches
  mat.colorNode = mix(cb, vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(mix(float(0.95), float(GAIN[kindOf(s)]), smoothstep(200, 800, dist)), float(1), sn));
  /* hashed alpha (per screen pixel) against the coverage: a leafless crown bakes as faint twig alpha that a plain alphaTest .5 cut to bare trunks; hashed it reads as the grey twig haze it is */
- mat.opacityNode = mix(float(1), smoothstep(60, 120, dist), nearFade()).greaterThan(ign()).and(cov.mul(farOut()).greaterThan(mix(float(0.12), ign(), smoothstep(300, 1000, dist)))).select(1, 0);
+ mat.opacityNode = mix(float(1), smoothstep(60, 120, dist), nearFade()).greaterThan(ign()).and(cov.mul(farOut()).greaterThan(mix(float(0.3), ign(), smoothstep(300, 1000, dist)))).select(1, 0);
  mat.alphaTest = 0.5;
  mat.normalNode = X.mul(nq.x).add(Z.cross(X).mul(nq.y)).add(Z.mul(nq.z)).normalize();
  mat.name = 'macroTreesImp';
