@@ -64,6 +64,10 @@
  "live": {
   "_": "Live screen-space glow (live/lampGlowPass.js; no scene meshes): max = nearest lamps drawn per frame, scale = overall multiplier on the radiance added before tone mapping, bias = metres a surface may sit in front of the head before it hides the lamp, tail = share of the halo that is the wide faint tail (the rest is the gaussian core), core = gaussian core width as a fraction of the radius, coneRay = metres of cone path counted at full density (strength of the cone before gating by fog / snow)",
   "max": 48,
+  "fwdMin": -0.35,
+  "angMax": 0.1,
+  "farGain": 2.4,
+  "farRef": 140,
   "scale": 0.6,
   "bias": 0.35,
   "tail": 0.3,
@@ -71,6 +75,8 @@
   "coneRay": 1.0,
   "upLift": 0.1,
   "upSoft": 0.25,
+  "_far": "max = nearest lamps that face the camera (cos of the angle to the view axis above fwdMin, so lamps behind do not use slots)",
+  "_far2": "angMax = largest angular radius (rad) of a halo, so lamps near the lens do not bloom wider than this; farGain / farRef = far lamps glow (1 + farGain * clamp(distance / farRef)) times stronger",
   "_up": "the housing / cap blocks upward light: the halo fades out above the head; at the ray's closest approach, height above the head minus upLift (m) over upSoft x radius goes from full (below) to none (above)"
  }
 }

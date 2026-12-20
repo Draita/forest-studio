@@ -13,13 +13,14 @@ import LG from '../gen/lampGlow.json' with { type: 'json' };
 import { glowGain, nearestLampHeads, lampShaderRow } from '../gen/lampGlowData.js';
 
 const N = LG.live.max;
+const fwdV = new THREE.Vector3();
 export function lampGlow({ cam, camP, wp, dist, sky }) {
  const P = uniformArray(Array.from({ length: N }, () => new THREE.Vector4()), 'vec4');
  const C = uniformArray(Array.from({ length: N }, () => new THREE.Vector4()), 'vec4');
  const K = uniformArray(Array.from({ length: N }, () => new THREE.Vector4()), 'vec4');
  const fill = () => {
   const g = glowGain(POOL.value, S.fog.on ? S.fog.density : 0, S.snowfall.count, S.snowfall.on);
-  const list = g.halo > 0 || g.cone > 0 ? nearestLampHeads(cam.position.x, cam.position.y, cam.position.z, N) : [];
+  const list = g.halo > 0 || g.cone > 0 ? nearestLampHeads(cam.position.x, cam.position.y, cam.position.z, N, fwdV.set(0, 0, -1).applyQuaternion(cam.quaternion).toArray(), LG.live.fwdMin) : [];
   for (let i = 0; i < N; i++) {
    const h = list[i];
    if (!h) {
@@ -40,12 +41,13 @@ export function lampGlow({ cam, camP, wp, dist, sky }) {
   const rd = normalize(wp.sub(camP));
   Loop(N, ({ i }) => {
    const p = P.element(i);
-   const R = p.w;
-   If(R.greaterThan(0), () => {
+   If(p.w.greaterThan(0), () => {
     const col = C.element(i);
     const k = K.element(i);
     const rel = p.xyz.sub(camP);
     const t = dot(rd, rel); /* distance along the ray to the lamp's depth */
+    const R = p.w.min(t.max(1).mul(L.angMax)); /* a lamp close to the lens keeps a bounded angular halo: the near head no longer outshines the string of lamps down the street */
+    const far = (float(1).add(t.div(L.farRef).clamp(0, 1).mul(L.farGain))); /* far lamps glow harder: air in between lights them up like a string of points in the haze */
     /* the surface in front of the head hides the lamp */
     const vis = select(sky.greaterThan(0.5).or(dist.greaterThan(t.sub(L.bias))), 1, 0).mul(select(t.greaterThan(0.1), 1, 0));
     const d2 = dot(rel, rel).sub(t.mul(t)).max(0); /* squared distance of the head from the ray */
@@ -62,7 +64,7 @@ export function lampGlow({ cam, camP, wp, dist, sky }) {
     const inside = select(h.greaterThan(0).and(h.lessThan(k.x)), 1, 0);
     const prof = float(1).sub(rho.div(rad)).max(0).pow(2).mul(float(1).sub(h.div(k.x)).max(0).pow(LG.cone.heightFade)).mul(h.div(k.x).div(LG.cone.apexFade).min(1));
     const cone = prof.mul(inside).mul(rad.mul(2).min(4)).mul(L.coneRay).mul(k.z).div(rx.sqrt().max(0.2));
-    acc.addAssign(col.xyz.mul(halo.mul(col.w).add(cone)).mul(vis));
+    acc.addAssign(col.xyz.mul(halo.mul(col.w).mul(far).add(cone)).mul(vis));
    });
   });
   return acc.mul(sc);
