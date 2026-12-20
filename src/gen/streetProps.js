@@ -360,20 +360,20 @@ function trafficLight() {
  put(G, 'steel', lathe([[0.15, 0], [0.15, 0.06], [0.07, 0.15], [0.055, 4.8]], 10), { c: [0.45, 0.46, 0.48] });
  put(G, 'steel', tube([[0, 4.6, 0], [-0.5, 5.1, 0], [-1.6, 5.15, 0]], 0.035, 12, 6), { c: [0.45, 0.46, 0.48] });
  const head = (x, y, z) => {
-  put(G, 'plain', box(0.34, 0.95, 0.28), { p: [x, y, z], c: [0.05, 0.05, 0.05] });
-  [['tred', 0.31], ['tamber', 0], ['tgreen', -0.31]].forEach(([k, dy]) => {
-   put(G, k, ball(0.1, 14, 10), { p: [x, y + 0.475 + dy, z + 0.12], s: [1, 1, STREET_KIT.streetLight.traffic.dome], c: [1, 1, 1] });
-   put(G, 'plain', cyl(0.14, 0.14, 0.12, 12, true), { p: [x, y + 0.475 + dy, z + 0.2], rx: Math.PI / 2, c: [0.05, 0.05, 0.05] });
+  const HD = STREET_KIT.signals.head;
+  put(G, 'plain', box(HD.w, HD.h, HD.d), { p: [x, y, z], c: [0.05, 0.05, 0.05] });
+  [['tred', HD.pitch], ['tamber', 0], ['tgreen', -HD.pitch]].forEach(([k, dy]) => {
+   put(G, k, ball(HD.lens, 14, 10), { p: [x, y + HD.h / 2 + dy, z + HD.d / 2 - 0.02], s: [1, 1, STREET_KIT.streetLight.traffic.dome], c: [1, 1, 1] });
+   put(G, 'plain', cyl(HD.lens * 1.3, HD.lens * 1.3, 0.1, 12, true), { p: [x, y + HD.h / 2 + dy, z + HD.d / 2 + 0.04], rx: Math.PI / 2, c: [0.05, 0.05, 0.05] });
   });
-  snow(G, [x, y + 0.97, z], 0.18, 0.03, 0.15);
+  snow(G, [x, y + HD.h + 0.02, z], HD.w / 2, 0.03, HD.d / 2);
  };
  /* the mast head hangs from the arm: its top sits headDrop under the arm centreline (a short steel hanger bridges it), not in the air below it */
  const SG = STREET_KIT.signals;
- const hy = SG.armY - SG.headDrop - 0.95;
+ const hy = SG.armY - SG.headDrop - SG.head.h;
  put(G, 'steel', box(SG.hanger, SG.headDrop + 0.04, SG.hanger), { p: [-1.4, SG.armY - SG.headDrop, 0], c: [0.45, 0.46, 0.48] });
  head(-1.4, hy, 0);
- head(0, 2.4, 0);
- G.lt = [-1.4, hy + 0.5, 0.1];
+ G.lt = [-1.4, hy + SG.head.h / 2, 0.1];
  G.lk = 'cool';
  return fin(G);
 }

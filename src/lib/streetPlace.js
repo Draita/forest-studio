@@ -290,7 +290,7 @@ export function placeFurniture(specs, junctions, { lamps = true, furniture = tru
       sx += (dx / l) * SIG.retry;
       sz += (dz / l) * SIG.retry;
      }
-     if (!onRoad(sx, sz)) add('traffic-light', sx, sz, Math.atan2(Math.cos(arm.a), Math.sin(arm.a)));
+     if (!onRoad(sx, sz) && !out.some(o => o.type === 'traffic-light' && Math.hypot(o.x - sx, o.z - sz) < SIG.minGap)) add('traffic-light', sx, sz, Math.atan2(Math.cos(arm.a), Math.sin(arm.a)));
     }
     if (k % 2 === 1) {
      const t = signalJ ? SIG.poleOffset : 0;
