@@ -81,11 +81,21 @@ export function canopyAt(world, S, x, z, pre) {
 // far crown colours as the mid-tier silhouettes draw them (gen/forestSpecies.json far.color), with their snow patches (~20 % of a conifer, more on bare crowns)
 const SNOW = [0.8, 0.84, 0.9],
  mixc = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t),
- CON = mixc(FAR.color[0], SNOW, 0.18),
- BRD = mixc(FAR.color[1], SNOW, 0.3),
- SNG = FAR.color[3];
+ DEF = { con: mixc(FAR.color[0], SNOW, 0.18), brd: mixc(FAR.color[1], SNOW, 0.3), sng: FAR.color[3] };
+/* the crown colours in use: DEF until the mid tier has bakes of the window's own trees, then their mean albedo per kind (forest.js), so the far canopy
+   and the ring match the impostors in tone. setCrowns(null) goes back to DEF; onCrowns(f) runs f after a change (the chunk and ring uniforms) */
+export const CROWNS = { ...DEF };
+const subs = [];
+export const onCrowns = f => subs.push(f);
+export function setCrowns(c) {
+ const n = { ...DEF, ...c };
+ if (Object.keys(DEF).every(k => n[k].every((v, i) => Math.abs(v - CROWNS[k][i]) < 1e-3))) return;
+ Object.assign(CROWNS, n);
+ subs.forEach(f => f(CROWNS));
+}
+/* the crown colour of a canopy (con, snag shares) */
+export const crownOf = c => mixc(mixc(CROWNS.brd, CROWNS.con, c.con), CROWNS.sng, c.snag);
 /* the ground colour g (the macro vertex tint, a snow-material multiplier ~1) under the canopy c, returned as a new array */
 export function canopyCol(c, g) {
- const t = mixc(mixc(BRD, CON, c.con), SNG, c.snag);
- return mixc(g, t, c.cover);
+ return mixc(g, crownOf(c), c.cover);
 }

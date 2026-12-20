@@ -3,7 +3,7 @@
 // Pure logic lives in forestCore.js (tested by tools/graph/macro-forest-check.mjs); this file is the three.js and worker side.
 // Main-thread work per frame is capped at BUDGET_MS: result intake, then the culling plan (a diff against the active set).
 import * as THREE from 'three/webgpu';
-import { attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, fwidth, log2, round, screenCoordinate } from 'three/tsl';
+import { attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, fwidth, log2, round, screenCoordinate, hash, frameId } from 'three/tsl';
 import { IMPN } from '../gen/impostor.js';
 import FW from './forestWorker.js?worker&inline';
 import { macro, onMacro } from './world.js';
@@ -11,6 +11,8 @@ import { S as AS } from '../state.js';
 import { REAL } from '../gen/trees.js';
 import { SP, SPECIES, FAR } from '../gen/forest.js';
 import { plain } from './height.js';
+import { setCrowns } from './canopy.js';
+import LOD from './presets/lod.json' with { type: 'json' };
 import { NS, keyOf, order, plan, LRU, Streamer, freezeWindowTrees as freeze } from './forestCore.js';
 
 const CAP = 48000, // instances per shape buffer (16 B each)
@@ -34,6 +36,11 @@ const sm = new Streamer(CAP, {
 // shape s = species * 3 + 0..2, 15 / 16 snags. Quad height = scale x the species' real height, width 0.6 x height.
 const HT = s => REAL[SP[SPECIES[s < 15 ? (s / 3) | 0 : s - 15]].preset] ?? 12;
 const nz = x => fract(sin(x.mul(12.9898)).mul(43758.5453));
+/* stochastic coverage noise, as Live's cards (live/pipe.js LQN): a white per-pixel hash stepped by the golden ratio each frame, so TRAA and the quick
+   render's frame average resolve hashed coverage into smooth partial cover (a fixed pattern stayed a visible stipple). And the trees' fade-out over the far
+   canopy's fade-in (lod.json fade, chunks.js), per pixel: the trees dissolve into a canopy of their own tone instead of thinning to a strip of whole dots */
+const ign = () => fract(hash(screenCoordinate.x.add(screenCoordinate.y.mul(4099))).add(float(frameId.mod(4096)).mul(0.6180339887))),
+ farOut = () => smoothstep(LOD.fade[0], LOD.fade[1], positionWorld.xz.sub(cameraPosition.xz).length()).oneMinus();
 const FIG = FAR.color; // spruce, broadleaf, birch, snag (dark, as the window trees): gen/forestSpecies.json `far`
 // kind: 0 conifer, 1 broadleaf, 2 birch, 3 snag. Returns the material: the mask is the alphaTest, the colour comes from the silhouette
 function makeMat(kind) {
@@ -70,7 +77,7 @@ function makeMat(kind) {
   /* leafless crown: dithered twig mass, sparser toward the rim, sky shows through */
   m = edge.lessThan(1).and(px.greaterThan(float(0.3).add(edge.mul(0.35)))).or(tk);
  }
- m = m.and(dist.greaterThan(px.mul(150).add(150))); // dithered fade-in 150-300 m
+ m = m.and(dist.greaterThan(px.mul(150).add(150))).and(farOut().greaterThan(ign())); // dithered fade-in 150-300 m, fade-out 2.2-2.6 km
  const base = vec3(...FIG[kind]).mul(r.mul(0.4).add(0.8)).mul(vec3(r2.mul(0.2).add(0.9), 1, float(1.1).sub(r2.mul(0.2)))),
   c0 = tr.greaterThan(0.5).select(vec3(...FAR.trunk[kind]), base),
   side = r2.greaterThan(0.5).select(1, -1),
@@ -94,7 +101,8 @@ const IMP = [], // shape s -> { src, I: { r, y0, h }, rt: [albedo, normal], mat 
  TAU = Math.PI * 2;
 let scanAt = -1e9,
  scanDt = 0,
- waits = 0; // scans in a row with a bake still to come
+ waits = 0, // scans in a row with a bake still to come
+ wasOff = false;
 const famOf = P => P?.split(' ')[0];
 const kindOf = s => (s > 14 ? 3 : SP[SPECIES[(s / 3) | 0]].far);
 // the window's tree shapes: one entry per impostor getter (shared by the shape's parts), adult crowns vs snags (no alpha-tested cards) vs juveniles (under 60 % of the layer's tallest)
@@ -166,7 +174,7 @@ function impMatFor(s) {
  mat.positionNode = inst.xyz.add(vec3(x.mul(ct), 0, x.mul(st).negate())).add(away.mul(y.mul(tilt.sin()))).add(vec3(0, y.mul(tilt.cos()), 0));
  mat.colorNode = A.rgb.div(a).mul(tint);
  /* hashed alpha (per screen pixel) against the coverage: a leafless crown bakes as faint twig alpha that a plain alphaTest .5 cut to bare trunks; hashed it reads as the grey twig haze it is */
- mat.opacityNode = dist.greaterThan(px.mul(150).add(150)).and(cov.greaterThan(fract(fract(screenCoordinate.x.mul(0.06711).add(screenCoordinate.y.mul(0.00584))).mul(52.983)))).select(1, 0);
+ mat.opacityNode = dist.greaterThan(px.mul(150).add(150)).and(cov.mul(farOut()).greaterThan(ign())).select(1, 0);
  mat.alphaTest = 0.5;
  mat.normalNode = X.mul(nq.x).add(Z.cross(X).mul(nq.y)).add(Z.mul(nq.z)).normalize();
  mat.name = 'macroTreesImp';
@@ -178,6 +186,7 @@ function takeBakes() {
  const t = performance.now(),
   off = !!globalThis.fs?.noMacroImp;
  shapes.forEach((h, s) => h && IMP[s] && (h.material.name === 'macroTreesImp') === off && (off ? (h.material = silMat(s)) : (h.material.dispose(), (h.material = IMP[s].mat))));
+ if (off !== wasOff) (wasOff = off), crowns();
  if (off || t - scanAt < scanDt) return false;
  scanAt = t;
  const W = windowShapes();
@@ -204,11 +213,34 @@ function takeBakes() {
   U.dh.value = I.dim[1];
   cur?.rt.forEach(o => o.dispose());
   IMP[s] = { src: I, rt, mat, from: e.P };
+  meanOf(s, rt[0]);
   if (shapes[s] && shapes[s].material.name !== 'macroTreesImp') (shapes[s].material.dispose(), (shapes[s].material = mat)); // the silhouette clone goes
  }
  scanDt = wait ? 200 : 2000; // a bake still to come: look again soon
  waits = wait ? waits + 1 : 0;
  return wait && waits < 50; // keeps the editor awake for it, ~10 s at most (a bake that never comes must not hold it awake)
+}
+/* the mean albedo of shape s's bake (coverage-weighted over all 16 views: sum of the premultiplied linear colour / sum of alpha), read back once a bake,
+   then crowns(): the far canopy and the ring take the mean per kind */
+const lin = b => ((b /= 255) <= 0.04045 ? b / 12.92 : ((b + 0.055) / 1.055) ** 2.4);
+async function meanOf(s, rt) {
+ const px = await ST.R.readRenderTargetPixelsAsync(rt, 0, 0, rt.width, rt.height),
+  m = [0, 0, 0];
+ let a = 0;
+ for (let i = 0; i < px.length; i += 4) if (px[i + 3]) for (let k = 0; k < 4; k++) k < 3 ? (m[k] += lin(px[i + k])) : (a += px[i + 3] / 255);
+ if (IMP[s]?.rt[0] !== rt || a < 1) return;
+ IMP[s].mean = m.map(v => v / a);
+ crowns();
+}
+/* canopy.js crown colours from the bakes: conifer = the spruce shapes, broadleaf = the broadleaf and birch shapes, snag = the snags; each the mean of its
+   distinct bakes, the default (FAR.color with snow) where a kind has none or the silhouettes are on */
+function crowns() {
+ if (globalThis.fs?.noMacroImp) return setCrowns(null);
+ const g = { con: new Map(), brd: new Map(), sng: new Map() };
+ IMP.forEach((e, s) => e?.mean && g[['con', 'brd', 'brd', 'sng'][kindOf(s)]].set(e.src, e.mean));
+ const c = {};
+ for (const k in g) if (g[k].size) c[k] = [0, 1, 2].map(i => [...g[k].values()].reduce((t, v) => t + v[i], 0) / g[k].size);
+ setCrowns(c);
 }
 // the fallback silhouette of shape s (no window tree of its kind to bake from)
 function silMat(s) {

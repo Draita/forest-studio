@@ -8,12 +8,13 @@ import { snowMat, sssN } from '../snowmat.js';
 import { macro, mx, onMacro, onShade } from './world.js';
 import { MF } from './field.js';
 import { N, HALF, CELL } from './height.js';
-import { ringTrace } from './ring.js';
+import { ringTrace, shadowK } from './ring.js';
 import { riverTrace } from './riverMesh.js';
 import { rockTrace, rocksFollow } from './rockMesh.js';
-import { canopyAt, canopyCol } from './canopy.js';
+import { canopyAt, CROWNS, onCrowns } from './canopy.js';
 import { S as AS } from '../state.js';
 import LOOK from './presets/look.json' with { type: 'json' };
+import LOD from './presets/lod.json' with { type: 'json' };
 import { NC, NV, chunkIndex, buildChunk, selectChunks, makeBook, ROOT } from './chunkgrid.js';
 
 const POOL = 240; /* a weak iGPU: fewer live chunk meshes (each holds 3 vertex arrays); selection is capped at POOL - 20, the rest hold placeholders */
@@ -44,25 +45,32 @@ const shadowTex = () => {
  t.needsUpdate = true;
  return t;
 };
-/* sun shadow factor for a world xz: 1 in the sun, LOOK.shadow in the mountains' shadow, ramped in over 70-130 m from the camera: the near ground has the
+/* sun shadow factor for a world xz: 1 in the sun, LOOK.shadow (x the sun's strength, shadowK) in the mountains' shadow, ramped in over 70-130 m from the camera: the near ground has the
    sun shadow map's own (+-60 m). Window and macro alike: the macro ground kept the full grid shadow and read darker than the window at their edge by the camera */
 const shade = sh => {
  /* grid point i sits at x = -HALF + i * CELL and texel i's centre is (i + 0.5) / N */
  const g = sh.sample(vec2(positionWorld.x.add(wxu).add(HALF).div(CELL).add(0.5).div(N), positionWorld.z.add(wzu).add(HALF).div(CELL).add(0.5).div(N))).r;
- const f = mix(float(LOOK.shadow), float(1), g);
+ const f = mix(shadowK, float(1), g); /* LOOK.shadow in a full sun, weaker under a weaker one (ring.js shadowK) */
  return mix(float(1), f, smoothstep(70, 130, length(positionWorld.xz.sub(cameraPosition.xz))));
 };
 
-/* steep faces read darker so the sun/shade split shows even under flat sky light (macro and window alike) */
-const slopeF = () => mix(float(LOOK.steepShade), float(1), smoothstep(0.45, 0.95, normalWorld.y));
+/* steep faces read darker so the sun/shade split shows even under flat sky light: LOOK.steepShade in a full sun; under a weak one (overcast) 40 % of it,
+   the sky light a steep face still misses, so shaded slopes don't go near black under a dull sky */
+const steepK = uniform(LOOK.steepShade).onRenderUpdate(() => (steepK.value = 1 - (1 - LOOK.steepShade) * (0.4 + 0.6 * Math.min(1, Math.max(0, AS.sun?.intensity ?? 1)))));
+const slopeF = () => mix(steepK, float(1), smoothstep(0.45, 0.95, normalWorld.y));
 /* the macro terrain's light (sun-shadow grid, steep-face shade, macroBright) as a colour factor, for the other macro meshes (river ribbons, rock blocks) so they
    sit in the same light as the ground under them */
 export const macroLit = () => {
  shTex ??= shadowTex();
  return shade(texture(shTex)).mul(slopeF()).mul(macroBright);
 };
-const FAR = [2200, 2600]; /* canopy fade-in, m from the camera */
-const CAN_MIN = 600; /* chunks this size and up carry the canopy (they sit >= 1.5 km out); smaller ones keep cf = 1 */
+const FAR = LOD.fade; /* canopy fade-in, m from the camera (the mid-tier trees fade out over the same band, forest.js) */
+const CAN_MIN = 600; /* chunks this size and up carry the canopy (they sit >= 1.5 km out); smaller ones keep cf = 0 (no cover) */
+/* the crown colours (canopy.js CROWNS: the mid tier's bake means once it has them), uniforms so a new bake recolours the far canopy without a chunk rebuild */
+const CRU = { con: uniform(new THREE.Color()), brd: uniform(new THREE.Color()), sng: uniform(new THREE.Color()) };
+const setCRU = C => Object.keys(CRU).forEach(k => CRU[k].value.setRGB(...C[k]));
+setCRU(CROWNS);
+onCrowns(setCRU);
 const mkMat = () => {
  /* snowMat's look (sheen, clearcoat, sss emissive, colour) without the snow normal map: it aliases at 10 km; slopes light from the vertex normals */
  const m = new THREE.MeshPhysicalNodeMaterial();
@@ -78,13 +86,17 @@ const mkMat = () => {
  m.clearcoatRoughness = 1;
  /* bare rock (field.js layerCol: faces over ~40 deg and wind-scoured crests shed their snow): where the layer tint is rock or scree (luminance < 0.5-0.64,
     snow and meadow sit at 0.93-1, the forest floor at 0.7) the snow's sheen, clearcoat and subsurface glow go, so rock reads as rock and not as grey snow */
- const bare = smoothstep(0.5, 0.64, dot(vertexColor(), vec3(1 / 3))).oneMinus();
+ /* far tier (plan 4b): the baked canopy `cf` = (cover, conifer share, snag share) fades in past the mid-tier trees (they fade out over the same 2.2-2.6 km):
+    the crown colour over the ground tint by cover, as canopy.js canopyCol; under the crowns the snow's sheen and glow go as on rock */
+ const far = smoothstep(FAR[0], FAR[1], length(positionWorld.xz.sub(cameraPosition.xz))),
+  cf = attribute('cf', 'vec3'),
+  crown = mix(mix(CRU.brd, CRU.con, cf.y), CRU.sng, cf.z),
+  cov = cf.x.mul(far);
+ const bare = smoothstep(0.5, 0.64, dot(vertexColor(), vec3(1 / 3))).oneMinus().max(cov);
  m.emissiveNode = sssN.mul(bare.oneMinus());
  m.clearcoatNode = bare.oneMinus();
  m.sheenNode = vec3(m.sheenColor.r, m.sheenColor.g, m.sheenColor.b).mul(m.sheen).mul(bare.oneMinus());
- /* far tier (plan 4b): the baked canopy factor `cf` fades in past the mid-tier trees (they end at 2.5 km) */
- const far = smoothstep(FAR[0], FAR[1], length(positionWorld.xz.sub(cameraPosition.xz)));
- m.colorNode = materialColor.mul(mix(vec3(1), attribute('cf', 'vec3'), far)).mul(shade(texture(shTex))).mul(slopeF()).mul(macroBright);
+ m.colorNode = materialColor.mul(mix(vec3(1), crown.div(vertexColor().max(1e-3)), cov)).mul(shade(texture(shTex))).mul(slopeF()).mul(macroBright);
  /* the window draws max(|x|, |z|) < 450: discard it here. A mask, not alphaTest: Live's G-buffer reads alphaTest > 0 as a thin foliage card
     (pipe.js diffuseColor.a), which the probe GI lights partly from below (wrong for ground) */
  m.maskNode = max(abs(positionWorld.x), abs(positionWorld.z)).greaterThanEqual(450);
@@ -226,20 +238,20 @@ function iceTint() {
  }
 }
 
-/* far canopy factor per vertex (canopy colour / ground colour, multiplied in past FAR[0]): canopyAt on every other vertex (17^2 of the 33^2,
+/* far canopy per vertex (cover, conifer share, snag share; the shader turns it into a colour, mkMat): canopyAt on every other vertex (17^2 of the 33^2,
    ~0.6 ms), heights and slopes from the built vertices, bilinear in between; the skirt rows copy their edge vertex */
 const CH = (NC + 1) >> 1, cbuf = new Float32Array(CH * CH * 3), pre = { alt: 0, slope: 0, aspect: 0 };
 function canopyTint(cf, size) {
- const { pos, nor, col } = out;
- if (size < CAN_MIN) return cf.fill(1);
+ const { pos, nor } = out;
+ if (size < CAN_MIN) return cf.fill(0);
  const w = { ...macro.world, windDir: ((AS.wind?.dir ?? 0) * Math.PI) / 180 }, L0 = w.L0; /* windDir as forest.js worldOf: windthrow stripes line up with the mid-tier trees */
  for (let j = 0; j < CH; j++) for (let i = 0; i < CH; i++) {
   const p = 2 * j * NC + 2 * i, ny = nor[p * 3 + 1], gx = -nor[p * 3] / ny, gz = -nor[p * 3 + 2] / ny;
   pre.alt = pos[p * 3 + 1] + L0;
   pre.slope = Math.hypot(gx, gz);
   pre.aspect = (Math.atan2(-gx, gz) * 180 / Math.PI + 360) % 360;
-  const g = [col[p * 3], col[p * 3 + 1], col[p * 3 + 2]], t = canopyCol(canopyAt(w, macro.S, pos[p * 3], pos[p * 3 + 2], pre), g);
-  for (let k = 0; k < 3; k++) cbuf[(j * CH + i) * 3 + k] = t[k] / Math.max(g[k], 1e-3);
+  const c = canopyAt(w, macro.S, pos[p * 3], pos[p * 3 + 2], pre);
+  cbuf.set([c.cover, c.con, c.snag], (j * CH + i) * 3);
  }
  for (let j = 0; j < NC; j++) for (let i = 0; i < NC; i++) {
   const a = Math.min(i >> 1, CH - 2), b = Math.min(j >> 1, CH - 2), fx = (i - 2 * a) / 2, fz = (j - 2 * b) / 2, p = j * NC + i;

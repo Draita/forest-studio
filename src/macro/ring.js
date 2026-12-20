@@ -2,13 +2,13 @@
    Heights come from horizon.js ringH (altitude - L0 = scene y); positions are offset by -wx, -wz like the macro chunks. Vertex colour: snow above a snowline that rises
    with distance, grey rock on steep faces, a dark forest tint below the treeline. Lit by the sun and sky from the normals only. Rebuilt on onHorizon (new grid or window). */
 import * as THREE from 'three/webgpu';
-import { attribute, vertexColor, mix as tMix, float, vec3, positionWorld, cameraPosition, exp } from 'three/tsl';
+import { attribute, vertexColor, mix as tMix, float, vec3, positionWorld, cameraPosition, exp, uniform } from 'three/tsl';
 import { macro, onHorizon, onShade } from './world.js';
 import { ringH, ringShadow, RIN, HH } from './horizon.js';
 import { S } from '../state.js';
 import { sstep } from '../lib/util.js';
 import LOOK from './presets/look.json' with { type: 'json' };
-import { canopyCol } from './canopy.js';
+import { canopyCol, onCrowns } from './canopy.js';
 import { FOGC } from '../fog.js';
 
 const K = 70;
@@ -17,7 +17,14 @@ const P = SIDE * 4;
 const { snow: SNOW, rock: ROCK, aerial: AER } = LOOK.ring;
 /* the ring's forest = the 2.5-5 km far canopy's colour (canopy.js canopyCol: mostly-conifer crowns with their snow patches at LOOK.ring.forest cover over the
    snowy forest floor), so the land past 5 km continues the canopy instead of turning near black */
-const FOREST = canopyCol({ ...LOOK.ring.forest, snag: 0 }, LOOK.layer.forest);
+const ringForest = () => canopyCol({ ...LOOK.ring.forest, snag: 0 }, LOOK.layer.forest),
+ FOREST = ringForest();
+/* the vertex colours hold FOREST (the default crowns) with its weight in 'fw': a new crown colour (canopy.js onCrowns: the mid tier's bakes) adds fw x the change */
+const dF = uniform(new THREE.Vector3());
+onCrowns(() => dF.value.fromArray(ringForest().map((v, i) => v - FOREST[i])));
+/* the mountains' sun-shadow albedo factor (macro ground and ring): LOOK.shadow is tuned for a full sun (intensity >= 1); a weaker sun (overcast, haze)
+   gives a weaker shadow, as the window's own shadow map does, so a shaded slope under a dull sky stays snow-grey instead of near black */
+export const shadowK = uniform(LOOK.shadow).onRenderUpdate(() => (shadowK.value = 1 - (1 - LOOK.shadow) * Math.min(1, Math.max(0, S.sun?.intensity ?? 1))));
 let mesh = null;
 let tracing = false;
 let sc = null;
@@ -32,6 +39,7 @@ function build() {
  const g = macro.grid;
  const pos = new Float32Array(K * P * 3);
  const col = new Float32Array(K * P * 3);
+ const fw = new Float32Array(K * P);
  for (let k = 0; k < K; k++) {
   const r = RIN * Math.pow(HH / RIN, k / (K - 1));
   for (let p = 0; p < P; p++) {
@@ -64,11 +72,14 @@ function build() {
   const h = pos[i * 3 + 1] + L0;
   const sl = W.snowline + (r - RIN) * 0.012;
   const steep = 1 - sstep(0.55, 0.85, ny[i * 3 + 1]);
-  const c = mix(mix(mix(ROCK, FOREST, 1 - sstep(W.treeline - 250, W.treeline, h)), ROCK, steep * 0.8), SNOW, sstep(sl - 120, sl + 120, h) * (1 - 0.65 * steep));
+  const f = 1 - sstep(W.treeline - 250, W.treeline, h), sn = sstep(sl - 120, sl + 120, h) * (1 - 0.65 * steep);
+  const c = mix(mix(mix(ROCK, FOREST, f), ROCK, steep * 0.8), SNOW, sn);
   col.set(c, i * 3);
+  fw[i] = f * (1 - steep * 0.8) * (1 - sn);
  }
  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
  geo.setAttribute('shade', new THREE.BufferAttribute(new Float32Array(K * P).fill(1), 1));
+ geo.setAttribute('fw', new THREE.BufferAttribute(fw, 1));
  geo.computeBoundingSphere();
  if (!mesh) {
   const m = new THREE.MeshPhysicalNodeMaterial();
@@ -79,7 +90,7 @@ function build() {
      as in-scatter and the albedo pulled toward it), under the pipeline's own height fog; shadows fade with it */
   const a = exp(positionWorld.sub(cameraPosition).length().div(-AER.dist)).oneMinus();
   const haze = vec3(...AER.tint);
-  m.colorNode = tMix(vertexColor().mul(tMix(float(LOOK.shadow), float(1), attribute('shade'))), haze.mul(0.75), a.mul(AER.k)); /* 2g: the mountains' sun shadow, as the macro ground's (chunks.js shade) */
+  m.colorNode = tMix(vertexColor().add(dF.mul(attribute('fw', 'float'))).mul(tMix(shadowK, float(1), attribute('shade'))), haze.mul(0.75), a.mul(AER.k)); /* 2g: the mountains' sun shadow, as the macro ground's (chunks.js shade) */
   m.emissiveNode = FOGC.mul(haze).mul(a.mul(AER.k * 0.5));
   mesh = new THREE.Mesh(geo, m);
   mesh.name = 'horizonRing';
