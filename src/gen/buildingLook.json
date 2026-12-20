@@ -1,11 +1,12 @@
 {
  "_": "Building looks: per-house colour palettes and odds for gen/buildings.js (sRGB hex or 0..1 rgb), window / door kit for gen/buildingMods.js, basic modern-module colours, and the roof snow LOD anchors [x, z, r, cell].",
  "winGlow": {
-  "_": "old-town lit panes (buildingMods window_ main quad, key wglassq1..3, propmats emissiveNode): per window the glow dims (dim range of the level's colour) and shifts warm/cool (warm = +-share on r vs b); in the pane the light falls off from the ceiling (fall = bottom darkening vs the top, 0 = flat; gain = overall level) and the glass edge darkens (rim = edge level, rimW = edge width, share of the pane); base = each level's glass colour (the vertex colour is divided by its linear value to get the per-window multiplier), cap = max multiplier",
+  "_": "old-town lit panes (buildingMods window_ main quad, key wglassq1..3, propmats emissiveNode): per window the glow dims (dim range of the level's colour) and shifts warm/cool (warm = +-share on r vs b); in the pane the light falls off from the ceiling (fall = bottom darkening vs the top, 0 = flat; gain = overall level; blind = lit roller blind colour as a share of the pane glow) and the glass edge darkens (rim = edge level, rimW = edge width, share of the pane); base = each level's glass colour (the vertex colour is divided by its linear value to get the per-window multiplier), cap = max multiplier",
   "dim": [0.55, 1.15],
   "warm": 0.22,
   "fall": 0.6,
-  "gain": 0.8,
+  "gain": 0.6,
+  "blind": 0.7,
   "rim": 0.55,
   "rimW": 0.14,
   "cap": 1.6,
