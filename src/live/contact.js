@@ -3,14 +3,15 @@
 // It catches what the 4096 sun map (3 cm texels over ±60 m, normal bias 3 cm, soft VSM) loses: the line under a boot, a clump on a branch, a stick in the snow.
 // Fog blur: light that reaches the eye through thick fog has been scattered many times, mostly forwards (g ~ .6), so a far object's image is spread as well as faded (beam spreading;
 // Narasimhan & Nayar 2003, "Shedding light on the weather"). The tracer gets it for free; here a disc blur whose radius and weight grow with the scattered fraction 1 - T.
-import { Fn, Loop, float, vec2, vec3, vec4, uniform, mix, max, min, sin, cos, select, screenUV, screenSize, perspectiveDepthToViewZ, screenCoordinate, fract, frameId } from 'three/tsl';
+import { Fn, Loop, float, vec2, vec3, vec4, uniform, mix, max, min, sin, cos, select, screenUV, screenSize, perspectiveDepthToViewZ, screenCoordinate, fract, frameId, smoothstep } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 
 /* interleaved gradient noise, stepped by the golden ratio each frame: TRAA averages the jitter away */
 const ign = () => fract(float(52.9829189).mul(fract(screenCoordinate.x.mul(0.06711056).add(screenCoordinate.y.mul(0.00583715)))).add(float(frameId.mod(4096)).mul(0.6180339887)));
 
 /* occlusion toward the sun in [0, 1] (1 = blocked). depthP: sampler of perspective depth (pipe.js depthP), vp: view position of the pixel */
-export function contactShadow({ cam, sun, depthP, vp, camN, camF, steps = 12 }) {
+/* nrm: view-space unit normal of the pixel, fade: N.L over which the shadow fades in (0 = always on); thin: 0..1 foliage cards, lit from both sides, which keep the full shadow. A surface turned away from the sun has no sun light to lose: the ray hit there only darkened its albedo texture (and its emissive windows) in noisy blotches */
+export function contactShadow({ cam, sun, depthP, vp, camN, camF, nrm = null, fade = null, thin = null, steps = 12 }) {
  const Ls = uniform(new THREE.Vector3()).onRenderUpdate(() => {
   Ls.value.copy(sun.position).sub(sun.target.position).normalize().transformDirection(cam.matrixWorldInverse);
  });
@@ -31,7 +32,9 @@ export function contactShadow({ cam, sun, depthP, vp, camN, camF, steps = 12 }) 
    const dz = sz.sub(p.z); /* > 0: the stored surface is in front of the ray point */
    occ.assign(max(occ, select(inside.and(dz.greaterThan(0.01)).and(dz.lessThan(thick)), float(1).sub(t.mul(t)), 0))); /* hits near the start shade fully, far ones fade: soft end, no hard cut at the reach */
   });
-  return occ;
+  if (!nrm) return occ;
+  const facing = smoothstep(0, fade.max(1e-3), nrm.dot(Ls));
+  return occ.mul(thin ? max(facing, thin) : facing);
  })();
 }
 

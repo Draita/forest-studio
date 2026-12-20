@@ -129,7 +129,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   ind = dif.rgb.mul(probes.node.mul(LQT.giK).min(LQT.giMax)).mul(sky.oneMinus()).mul(gk); /* albedo x irradiance / pi; the scene colour has its env ambient and hemisphere bounce turned down while this runs */
  }
  /* contact shadows take sun light out of the scene colour, which holds only the direct light while the probe GI runs (env and hemisphere are off then): what the sun map already shadowed is not darkened twice */
- if (q.contact && ind) c = c.mul(float(1).sub(contactShadow({ cam, sun, depthP, vp, camN, camF }).mul(sky.oneMinus()).mul(gk)));
+ if (q.contact && ind) c = c.mul(float(1).sub(contactShadow({ cam, sun, depthP, vp, camN, camF, nrm: unpackRGBToNormal(nrm.rgb), fade: LQT.cfa, thin: dif.a }).mul(sky.oneMinus()).mul(gk)));
  if (q.ssgi) {
   const g = ssgi(col, depth, normal, cam);
   aoV = g.getAONode();
