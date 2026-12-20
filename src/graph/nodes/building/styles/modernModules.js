@@ -15,7 +15,7 @@
  *   y      bottom of the module, relative to spec.base
  *   d      depth out of the wall (balcony, canopy) or footprint depth (roof units); pos [x, z] + rot (radians) for roof units
  */
-import { floorTops, topFootprint, wallsOf, inset, area, bounds, pointIn, obb, obbPoint } from '../../../lib/modernpoly.js';
+import { partyOpenAt, floorTops, topFootprint, wallsOf, inset, area, bounds, pointIn, obb, obbPoint } from '../../../lib/modernpoly.js';
 import { solve, expandTiles } from '../../../lib/wfc.js';
 import { mul } from '../../../../lib/util.js';
 import WFC from './modernWfc.json' with { type: 'json' };
@@ -45,7 +45,7 @@ export function placeModernModules(spec, style, rng, o = {}) {
   const walls = wallsOf(spec, k);
   const fl = floors[k];
   walls.forEach((w, wi) => {
-   const partyOpen = w.party && style.partyFrom >= 0 && k >= style.partyFrom;
+   const partyOpen = partyOpenAt(style, w, k, ys[k]);
    if ((w.party && !partyOpen) || w.len < 3) return;
    /* ribbon: decided per wall so a facade reads as one design */
    if (mw.ribbon > 0 && k > 0 && (o.ribbon ?? true)) {
