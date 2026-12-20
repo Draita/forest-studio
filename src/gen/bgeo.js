@@ -21,6 +21,8 @@ export const toW = (f, x, y, z) => [f.o[0] + f.r[0] * x + f.n[0] * z, f.o[1] + y
 export class BGeo {
  constructor() {
   this.G = {};
+  /* per material key: added to the uv v of every face (the wall panel joints land on the slabs, buildings.js) */
+  this.vOff = {};
  }
  buf(k) {
   return (this.G[k] ??= { P: [], N: [], C: [], U: [], I: [] });
@@ -50,7 +52,7 @@ export class BGeo {
    b.C.push(Math.min(0.9, Math.max(0, q[0])), Math.min(0.9, Math.max(0, q[1])), Math.min(0.9, Math.max(0, q[2])));
    /* op.uv = explicit per-vertex uv (the 'wroom' window-local uv, roomNode.js) */
    if (op.uv) b.U.push(op.uv[i][0], op.uv[i][1]);
-   else b.U.push(dot(p, T) * s + (op.u0 || 0), dot(p, V) * s + (op.v0 || 0));
+   else b.U.push(dot(p, T) * s + (op.u0 || 0), dot(p, V) * s + (op.v0 || 0) + (this.vOff[k] || 0));
   });
   for (let i = 0; i < tri.length; i += 3) {
    const A = pts[tri[i]];

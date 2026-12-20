@@ -186,6 +186,7 @@ export function buildingMesh(spec, snow = 0) {
   yy += f.h;
  }
  ys.push(yy);
+ if (ys.length > 2) B.vOff.cpanel = -ys[1];
  const ring = k => {
   const f = fl[k];
   return f && f.footprint && f.footprint.length === spec.footprint.length ? f.footprint : spec.footprint;

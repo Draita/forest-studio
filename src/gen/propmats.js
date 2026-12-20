@@ -11,6 +11,7 @@ import { bakePaving } from '../lib/paving.js';
 import { STREET_NAMES } from '../lib/townClutter.js';
 import RUNES from './runes.json' with { type: 'json' };
 import ML from '../graph/nodes/building/styles/modernLook.json' with { type: 'json' };
+import { concreteSet } from './concreteTex.js';
 import { roomEmissive, shopEmissive, darkEmissive } from './roomNode.js';
 import OLDSHOP from '../graph/nodes/building/oldShop.json' with { type: 'json' };
 import { wetRoad } from './roadNode.js';
@@ -68,6 +69,7 @@ const propTex = () =>
    snow: normTex(128, (n, u, v) => n(4, 4) * 0.6 + n(10, 10) * 0.4, 1.2)
   };
  })());
+const CT = {};
 // scanned Poly Haven sets (CC0) on the props: diff / nor_gl / arm (ao, rough, metal) at 1k; rep = tiles per metre of the props' metric uv; grey: the diffuse as a grey detail map (mean ~.78) so vertex colours set the hue (the knit)
 const PHT = {},
  phSet = (id, rep = 1, grey, ns = 1) =>
@@ -317,7 +319,9 @@ export const PM = {
  slate: () => phSet('roof_slates_03', 0.34),
  rtile: () => phSet('clay_roof_tiles_02', 0.4),
  htimber: () => phSet('rough_wood', 1.4, 1),
- concrete: () => ({ roughness: 0.95 }),
+ concrete: () => (CT.flat ??= concreteSet(ML.concrete, 'flat')),
+ /* concreteBlock walls: panelled precast concrete, joints on the floor slabs (gen/concreteTex.js) */
+ cpanel: () => (CT.panel ??= concreteSet(ML.concrete, 'panel')),
  bitumen: () => ({ roughness: 0.85, metalness: 0 }),
  /* window pane: plain glossy standard material (the path tracer wants plain maps); `on` lights it warm from inside */
  wglass1: (G, on) => ({ roughness: 0.2, metalness: 0.05, ...(on && { emissive: '#ff9a4a', emissiveIntensity: 0.6 }) }),

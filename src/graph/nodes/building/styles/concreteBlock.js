@@ -26,7 +26,7 @@ export default {
  roof: { types: ['parapetFlat', 'parapetFlat', 'sawtooth'], pitch: 0, overhang: 0, parapet: 0.55, parapetT: 0.25, sawtooth: { span: 6, rise: 1.8 } },
  balcony: { chance: 0, every: 0, depth: 0 },
  rooftop: { density: 0.014, kinds: { hvac: 5, stair: 1, tank: 1, solar: 1, antenna: 0.3, vent: 3, cooling: 1 } },
- materials: { wall: 'concrete', trim: 'concrete', roof: 'bitumen', glass: 'wglass', frame: 'metal' },
+ materials: { wall: 'cpanel', trim: 'concrete', roof: 'bitumen', glass: 'wglass', frame: 'metal' },
  colors: { wall: ['#9a9a95', '#a8a69f', '#8d8f8c'], trim: '#7c7d7a', frame: '#3b4045' },
  /* module weights consumed by buildingMods placement (see styles/modernModules.js) */
  mods: { ribbon: 3, canopy: 1, rooftop: 1, balcony: 0, curtain: 0 }
