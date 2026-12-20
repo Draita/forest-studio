@@ -9,6 +9,7 @@
  */
 import * as THREE from 'three/webgpu';
 import { D2R } from '../../lib/util.js';
+import SL from '../../gen/skyLook.json' with { type: 'json' };
 import SW from '../../lib/skyWarm.json' with { type: 'json' };
 
 const lumC = c => c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722;
@@ -112,7 +113,7 @@ export function apply(outputs, ctx, part = 'both') {
  const env = outputs.env;
  if (part !== 'sky') setSun(env, ctx);
  skyGen(env, ctx);
- if (part !== 'sun') ctx.scene.environmentIntensity = ctx.scene.backgroundIntensity = ctx.BGI.value = env.sky.intensity;
+ if (part !== 'sun') { ctx.scene.environmentIntensity = ctx.scene.backgroundIntensity = env.sky.intensity; const si = env.sky.intensity; ctx.BGI.value = si * (si < SL.thr ? Math.min(SL.cap, SL.min / si) : 1); } /* dim ambient, brighter visible sky: gen/skyLook.json */
  ctx.tintFog();
  ctx.clouds?.();
  if (part !== 'sky') ctx.dirty('lights');

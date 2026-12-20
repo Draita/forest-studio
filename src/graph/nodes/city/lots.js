@@ -68,7 +68,7 @@ export default defineNode({
   let K = i;
   const emit = (b, poly, id) => {
    const fixed = Array.isArray(K.setback) ? K.setback[0] + rng() * (K.setback[1] - K.setback[0]) : -1;
-   const d = poly.t.map(t => t === 'street' ? (fixed >= 0 ? fixed : rng() * K.setback) : t === 'cut' ? 0.02 : 0.4);
+   const d = poly.t.map(t => t === 'street' ? (fixed >= 0 ? fixed : rng() * K.setback) : t === 'cut' ? LP.cutInset : 0.4);
    const tg = { p: poly.p, t: poly.p.map((_, k) => k) };
    const r = insetTagged(tg, d);
    if (!r || area(r.p) < K.minArea) return;

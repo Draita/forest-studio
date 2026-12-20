@@ -8,6 +8,8 @@ export default {
  title: 'Curtain wall tower',
  era: 'modern',
  floors: [10, 36],
+ /* floor index from which a party wall carries glazing like the open walls (a tower rises above its neighbours, a blank 30-storey slab reads as a monolith) */
+ partyFrom: 5,
  storeyH: 3.9,
  groundH: 7,
  plinth: 0.2,
