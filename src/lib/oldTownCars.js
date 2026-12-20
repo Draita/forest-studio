@@ -93,13 +93,15 @@ export function townLife(town, seed = 1, nPeople = 8, { cars: withCars = true } 
    rng
   }
  );
- /* candidate spots for people [x, z, yaw]: inside the market square, outside street doors near the market, at junction corners */
+ /* candidate spots for people [x, z, yaw]: inside the market square, outside street doors near the market, at junction corners.
+    People draw from their own stream (pr) so a change to car placement never re-rolls the figures */
+ const pr = mul(seed * 613 + 4111);
  const mc = S.market?.c ?? S.verts[0];
  const market = [];
  for (let k = 0; k < 8 && plaza.length > 2; k++) {
-  const q = plaza[Math.floor(rng() * plaza.length)];
-  const t = 0.4 + 0.4 * rng();
-  market.push([mc[0] + (q[0] - mc[0]) * t, mc[1] + (q[1] - mc[1]) * t, rng() * Math.PI * 2]);
+  const q = plaza[Math.floor(pr() * plaza.length)];
+  const t = 0.4 + 0.4 * pr();
+  market.push([mc[0] + (q[0] - mc[0]) * t, mc[1] + (q[1] - mc[1]) * t, pr() * Math.PI * 2]);
  }
  const doors = [];
  const near = (town.specs ?? []).map(s => ({ s, c: centroid(s.footprint) })).sort((a, b) => Math.hypot(a.c[0] - mc[0], a.c[1] - mc[1]) - Math.hypot(b.c[0] - mc[0], b.c[1] - mc[1]));
@@ -112,24 +114,24 @@ export function townLife(town, seed = 1, nPeople = 8, { cars: withCars = true } 
   const nx = (mx - c[0]) / l;
   const nz = (mz - c[1]) / l;
   /* 0.9 m out from the facade, half turned away from the door */
-  doors.push([mx + nx * 0.9, mz + nz * 0.9, Math.atan2(nx, nz) + (rng() - 0.5) * 1.6]);
+  doors.push([mx + nx * 0.9, mz + nz * 0.9, Math.atan2(nx, nz) + (pr() - 0.5) * 1.6]);
  }
  const corners = junctions
   .map(j => ({ j, d: Math.hypot(j[0] - mc[0], j[1] - mc[1]) }))
   .sort((a, b) => a.d - b.d)
   .slice(0, 10)
   .map(({ j }) => {
-   const a = rng() * Math.PI * 2;
-   return [j[0] + Math.cos(a) * 2.2, j[1] + Math.sin(a) * 2.2, rng() * Math.PI * 2];
+   const a = pr() * Math.PI * 2;
+   return [j[0] + Math.cos(a) * 2.2, j[1] + Math.sin(a) * 2.2, pr() * Math.PI * 2];
   });
  const people = [];
  const take = (list, n) => {
   for (let k = 0; k < list.length && n > 0 && people.length < nPeople; k++) {
-   const [x, z, rot] = list[(k * 7 + Math.floor(rng() * list.length)) % list.length];
+   const [x, z, rot] = list[(k * 7 + Math.floor(pr() * list.length)) % list.length];
    if (house(x, z, 0.4) || nearWall(x, z, 1.2) || nearSpecial(x, z, 1.8)) continue;
    if (cars.some(c => Math.hypot(c.x - x, c.z - z) < 3.2) || people.some(p => Math.hypot(p.x - x, p.z - z) < 1.6)) continue;
-   const [who, pose] = FOLK[Math.floor(rng() * FOLK.length)];
-   people.push({ x, z, rot, who, pose, tone: TONES[Math.floor(rng() * TONES.length)] });
+   const [who, pose] = FOLK[Math.floor(pr() * FOLK.length)];
+   people.push({ x, z, rot, who, pose, tone: TONES[Math.floor(pr() * TONES.length)] });
    n--;
   }
  };
