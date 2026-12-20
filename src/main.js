@@ -34,7 +34,7 @@ import {
 import { float as tFloat } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { lqPipe, LQE, LQT, LQA, LQB, LQD, LQTA } from './live/pipe.js';
-import { QK, quickSetup } from './live/quick.js';
+import { QK, quickSetup, finalOk } from './live/quick.js';
 import { FXT, ambT, fogDk } from './live/froxel.js';
 import { planarSet } from './live/planar.js';
 import { ddgi } from './live/gi.js';
@@ -5011,6 +5011,7 @@ $('qk').onclick = $('snapQ').onclick = async () => {
  anim.pause(); /* a playing timeline would move the scene under the accumulation */
  try {
   saveFile(`forest-studio-quick-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.png`, await quick({ preset: $('qkp').value }));
+  $('qkp').querySelector('[value=final]').disabled = !finalOk(); /* 1+ Final: offered once a Good run finished in under 60 s */
  } catch (e) {
   if (e.message !== 'quick: cancelled') fail(e.message);
  } finally {

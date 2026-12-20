@@ -1,6 +1,6 @@
 /* Horizon ring check (plan 2g). Usage: node tools/graph/macro-horizon-check.mjs */
 import { macroGrid, N, CELL, HALF } from '../../src/macro/height.js';
-import { horizonGrid, ringH, HN, HC, HH } from '../../src/macro/horizon.js';
+import { horizonGrid, ringH, ringShadow, HN, HC, HH } from '../../src/macro/horizon.js';
 const W = { seed: 12345, size: 10000, mtnH: 1500, mtnScale: 1, erosion: 0.5, horizonH: 2800 };
 const bad = [];
 const ok = (c, m) => (console.log((c ? 'ok   ' : 'FAIL ') + m), c || bad.push(m));
@@ -51,4 +51,12 @@ for (let j = 0; j < HN; j++) {
  }
 }
 ok(peak > 2000 && far > 50, `peaks ${peak.toFixed(0)} m, ${far} cells over 2000 m beyond 7 km`);
+/* 2g shadows: the ring's sun shadow (ringShadow, 400 m march), sampled on the ring grid beyond 7 km */
+{
+ const pts = [];
+ for (let j = 0; j < HN; j += 5) for (let i = 0; i < HN; i += 5) { const x = i * HC - HH, z = j * HC - HH; if (Math.max(Math.abs(x), Math.abs(z)) >= 7000) pts.push(x, ringH(hz, g, x, z), z); }
+ const lit = e => { const t = performance.now(), o = ringShadow(hz, g, pts, 200, e); return [o.reduce((a, v) => a + v, 0) / o.length, performance.now() - t, o]; };
+ const [hi, msH] = lit(55), [lo, msL, oL] = lit(8);
+ ok(hi > .97 && lo < hi - .1 && lo > .3 && Math.max(msH, msL) * 20160 / (pts.length / 3) < 1500 && oL.every(Number.isFinite), `ring sun shadow: lit ${(hi * 100).toFixed(0)} % at 55 deg, ${(lo * 100).toFixed(0)} % at 8 deg; ${pts.length / 3} points ${msL.toFixed(0)} ms (the 20160-vertex ring ~${(msL * 20160 / (pts.length / 3)).toFixed(0)} ms, < 1500)`);
+}
 process.exit(bad.length ? 1 : 0);

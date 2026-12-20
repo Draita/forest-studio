@@ -2,8 +2,9 @@
    Heights come from horizon.js ringH (altitude - L0 = scene y); positions are offset by -wx, -wz like the macro chunks. Vertex colour: snow above a snowline that rises
    with distance, grey rock on steep faces, a dark forest tint below the treeline. Lit by the sun and sky from the normals only. Rebuilt on onHorizon (new grid or window). */
 import * as THREE from 'three/webgpu';
-import { macro, onHorizon } from './world.js';
-import { ringH, RIN, HH } from './horizon.js';
+import { attribute, vertexColor, mix as tMix, float } from 'three/tsl';
+import { macro, onHorizon, onShade } from './world.js';
+import { ringH, ringShadow, RIN, HH } from './horizon.js';
 import { S } from '../state.js';
 import { sstep } from '../lib/util.js';
 import LOOK from './presets/look.json' with { type: 'json' };
@@ -62,12 +63,14 @@ function build() {
   col.set(c, i * 3);
  }
  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+ geo.setAttribute('shade', new THREE.BufferAttribute(new Float32Array(K * P).fill(1), 1));
  geo.computeBoundingSphere();
  if (!mesh) {
   const m = new THREE.MeshPhysicalNodeMaterial();
   m.vertexColors = true;
   m.roughness = 0.9;
   m.metalness = 0;
+  m.colorNode = vertexColor().mul(tMix(float(LOOK.shadow), float(1), attribute('shade'))); /* 2g: the mountains' sun shadow, as the macro ground's (chunks.js shade) */
   mesh = new THREE.Mesh(geo, m);
   mesh.name = 'horizonRing';
   mesh.userData.noTrace = true;
@@ -78,11 +81,22 @@ function build() {
   mesh.geometry = geo;
  }
  mesh.visible = !tracing;
+ shadeRing();
+}
+/* 2g: the ring's sun shadow (horizon.js ringShadow over the ring and the macro grid), again when the sun moves */
+function shadeRing() {
+ if (!mesh || !macro.hz || !macro.world) return;
+ const { wx, wz, L0 } = macro.world, p = mesh.geometry.attributes.position.array, q = new Float32Array(p.length);
+ for (let i = 0; i < p.length; i += 3) (q[i] = p[i] + wx), (q[i + 1] = p[i + 1] + L0), (q[i + 2] = p[i + 2] + wz);
+ const a = mesh.geometry.attributes.shade;
+ a.array.set(ringShadow(macro.hz, macro.grid, q, (180 - S.sun.azim + 360) % 360, S.sun.elev));
+ a.needsUpdate = true;
 }
 
 export const initRing = scene => {
  sc = scene;
  onHorizon(build);
+ onShade(shadeRing);
 };
 export const ringTrace = t => {
  tracing = t;

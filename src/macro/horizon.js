@@ -84,6 +84,27 @@ export function horizonGrid(world, g, wx, wz) {
  return out;
 }
 
+/* 2g shadows: sun-shadow factor (1 lit .. 0 shadowed) for points at macro (x, z) and altitude y (xyz triples), marching ringH toward the sun in 400 m steps out to 60 km,
+   soft over ~120 m of clearance like the macro grid's march (shadow.js). Compass degrees: 0 = north (-z), 90 = east (+x) */
+export function ringShadow(hz, g, xyz, azDeg, elevDeg) {
+ const n = xyz.length / 3, o = new Float32Array(n), a = azDeg * Math.PI / 180, dx = Math.sin(a), dz = -Math.cos(a), rise = Math.tan(Math.max(0.5, elevDeg) * Math.PI / 180) * HC;
+ let top = -1e9; for (const v of hz) top = Math.max(top, v);
+ for (const v of g.h) top = Math.max(top, v);
+ top += 50;
+ for (let i = 0; i < n; i++) {
+  const x0 = xyz[i * 3], y0 = xyz[i * 3 + 1] + 2, z0 = xyz[i * 3 + 2];
+  let minC = 1e9;
+  for (let k = 1; k <= HH * 2 / HC; k++) {
+   const x = x0 + dx * k * HC, z = z0 + dz * k * HC, ray = y0 + k * rise;
+   if (ray > top || Math.abs(x) > HH || Math.abs(z) > HH) break;
+   minC = Math.min(minC, ray - ringH(hz, g, x, z));
+   if (minC < -90) break;
+  }
+  o[i] = minC > 1e8 ? 1 : Math.min(1, Math.max(0, (minC + 90) / 120));
+ }
+ return o;
+}
+
 /* ring mesh height at macro coordinates (x, z): exact macro edge at r = 5000, the grid from 5.6 km on */
 export function ringH(hz, g, x, z) {
  const e = edge(g, x, z);

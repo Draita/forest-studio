@@ -12,6 +12,7 @@
 import * as THREE from 'three/webgpu';
 import { Fn, If, uniformArray, float, vec2, vec3, vec4, ivec2, uvec3, uniform, instanceIndex, textureStore, texture, texture3D, texture3DLevel, hash, exp, log, max, mix, dot, normalize, pow, Loop, select, screenUV, perspectiveDepthToViewZ, renderGroup } from 'three/tsl';
 import { FB0, FTOP, FKK, FOGD, FOGC, FARK, FPK, fogVols } from '../fog.js';
+import { valleyOff, cloudCover, cloudBand, FVK, FVO, FVW, CLD, CLY } from '../macro/atmos.js';
 import { S } from '../state.js';
 import LQ from './quality.json' with { type: 'json' }; /* fxt: Live fog handle start values */
 
@@ -81,6 +82,9 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
   const fb0 = uniform(0);
   const ftop = uniform(0);
   const fkk = uniform(0);
+  const va = { FVK: uniform(0), FVO: uniform(0), FVW: uniform(new THREE.Vector2()) }; /* phase 5 valley fog and low cloud (atmos.js), mirrored like fb0 */
+  const cld = uniform(0);
+  const cly = uniform(new THREE.Vector2(1e5, 1e5));
   const ambK = uniform(0);
   const sunS = uniform(1); /* FXT.s: scale of the direct sun in-scatter */
   const ambS = uniform(1); /* FXT.a: scale of the sky ambient in-scatter */
@@ -127,7 +131,8 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
       const vp = vd.xyz.div(vd.z.negate()).mul(vz); // view-space position at view depth vz
       const wp = camW.mul(vec4(vp, 1)).xyz;
       const rd = normalize(wp.sub(camPos)); // camera -> froxel; toSun = scene -> sun, so dot = 1 looking into the sun (forward lobe)
-      const sigma = select(wp.y.greaterThanEqual(fb0).and(wp.y.lessThanEqual(ftop)), fogD.mul(fkk.mul(wp.y.sub(fb0)).negate().exp()), 0);
+      const vo = valleyOff(wp.xz, va); /* the layer follows the low-passed macro land (0 without the world) */
+      const sigma = select(wp.y.greaterThanEqual(fb0.add(vo)).and(wp.y.lessThanEqual(ftop.add(vo))), fogD.mul(fkk.mul(wp.y.sub(fb0.add(vo))).negate().exp()), 0).add(cld.mul(cloudBand(wp.y, { CLY: cly })).mul(cloudCover(wp.xz)));
       const sv = float(0).toVar();
       const p4 = vec4(wp, 1);
       Loop(nV, ({ i }) => {
@@ -199,6 +204,11 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
     fb0.value = FB0.value;
     ftop.value = FTOP.value;
     fkk.value = FKK.value;
+    va.FVK.value = FVK.value;
+    va.FVO.value = FVO.value;
+    va.FVW.value.copy(FVW.value);
+    cld.value = CLD.value;
+    cly.value.copy(CLY.value);
     ambK.value = 0.75 * (1 - S.fog.aniso) * FXT.k;
     ambS.value = fxA();
     fogS.value.copy(fogA.value).multiplyScalar(S.sky.intensity * 0.8 * Math.min(1, S.fog.glow * 1.4));

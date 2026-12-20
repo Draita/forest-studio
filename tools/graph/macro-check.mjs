@@ -90,6 +90,24 @@ for (const z of [-3210.5, 77.3, 1888.9]) for (let e = -4000; e < 4000; e += 20) 
 ok(worst < .05 && jump < .05, `grid seam: max slope jump across edge ${worst.toFixed(4)}, max step across edge ${jump.toFixed(4)} m (< 0.05)`);
 const pw = pickWindow(g), sw = sampler(g, pw); console.log('window', pw, 'M(0,0)=', sw.M(0, 0).toFixed(3), 'alt', sw.alt(0, 0).toFixed(1), 'water', sw.water(0, 0).toFixed(0));
 ok(Math.abs(sw.M(0, 0)) < 1.5, 'M at the window centre is ~0 (datum)');
+/* phase 5 atmosphere: the valley-fog base (a low-pass of the macro land) and the low-cloud cover */
+{
+ const A = await import('../../src/macro/atmos.js'), L0 = sw.alt(0, 0) - sw.M(0, 0), t0 = performance.now(), lp = A.lowPass(g), ms = performance.now() - t0;
+ A.setAtmos(g, pw.wx, pw.wz, L0, 1300, .5);
+ const ref = A.setValleyRef(37, -52), at = A.valleyAt(37, -52) - ref;
+ let step = 0; for (let j = 0; j < A.VN; j++) for (let i = 0; i < A.VN - 1; i++) step = Math.max(step, Math.abs(lp[j * A.VN + i + 1] - lp[j * A.VN + i]), j < A.VN - 1 ? Math.abs(lp[(j + 1) * A.VN + i] - lp[j * A.VN + i]) : 0);
+ /* valley fog: the share of the land under a 66 m layer draped over the low-pass, in valleys (h below its low-pass) and on ridges (above it) */
+ const lpAt = (x, z) => A.valleyAt(x - pw.wx, z - pw.wz) + L0;
+ let vIn = 0, vN = 0, rIn = 0, rN = 0;
+ for (let k = 0; k < N * N; k += 37) { const x = (k % N) * 20 - HALF, z = ((k / N) | 0) * 20 - HALF, d = g.h[k] - lpAt(x, z); if (d < -40) (vN++, d < 66 - 4 && vIn++); else if (d > 100) (rN++, d < 66 - 4 && rIn++); }
+ let raw = 0; for (let j = 0; j < N; j += 2) for (let i = 0; i + 4 < N; i += 2) raw = Math.max(raw, Math.abs(g.h[j * N + i + 4] - g.h[j * N + i]) * 78 / 80);
+ let cov = 0; for (const v of A.cloudTex.image.data) cov += Math.min(1, Math.max(0, (v - .47) / .15)) ** 2 * (3 - 2 * Math.min(1, Math.max(0, (v - .47) / .15)));
+ cov /= A.cloudTex.image.data.length;
+ ok(lp.every(Number.isFinite) && Math.abs(at) < 1e-3 && step < raw / 2 && ms < 300, `phase 5 valley fog base: low-pass ${A.VN}^2 in ${ms.toFixed(0)} ms, max step ${step.toFixed(1)} m per 78 m texel (< half the land's ${raw.toFixed(0)} m), offset at the camera target ${at.toExponential(1)} m`);
+ ok(vN > 50 && rN > 50 && vIn / vN > .95 && rIn / rN < .05, `phase 5 valley fog pools: land under the draped 66 m layer in valleys ${(vIn / vN * 100).toFixed(0)} % (${vN}), on ridges (> 100 m above it) ${(rIn / rN * 100).toFixed(0)} % (${rN})`);
+ ok(cov > .3 && cov < .6 && A.CLY.value.x === 1300 - L0 - 60 && A.CLD.value === .004, `phase 5 low cloud: cover ${(cov * 100).toFixed(0)} % (30-60), band ${A.CLY.value.x.toFixed(0)}..${A.CLY.value.y.toFixed(0)} scene y (snowline -60..+140), extinction ${A.CLD.value}/m`);
+ A.setAtmos(null); ok(A.FVK.value === 0 && A.CLD.value === 0, 'phase 5 world off: valley offset and cloud off');
+}
 const t0 = performance.now(), sh = sunShadow(g, 200, 15), t1 = performance.now(), ex = exposure(g, 270), t2 = performance.now();
 console.log(`sunShadow ${(t1 - t0).toFixed(0)} ms (lit ${(sh.reduce((a, v) => a + v, 0) / sh.length * 100).toFixed(0)}%), exposure ${(t2 - t1).toFixed(0)} ms (mean ${(ex.reduce((a, v) => a + v, 0) / ex.length).toFixed(2)})`);
 ok(g.timings.total < 5000, `macroGrid ${g.timings.total} ms < 5000`);

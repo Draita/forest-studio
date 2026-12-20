@@ -4,7 +4,9 @@
   "slow": { "gi": false, "froxel": false, "ssgi": false, "vol": true },
   "slowMs": 250,
   "finalGateMs": 60000,
-  "finalMax": [2560, 1440]
+  "finalMax": [2560, 1440],
+    "finalBpp": 192,
+    "finalMemMB": 2048
  },
  "lqb": 0.25,
  "lqd": { "near": 15, "far": 60, "c": 0.25 },

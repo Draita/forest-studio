@@ -27,6 +27,7 @@ import { H, Ht } from './terrainField.js';
 import { ampAt } from './graph/lib/windstate.js';
 import { dirty, V3, terrain, traced, active } from './main.js';
 import { MF } from './macro/field.js';
+import { valleyOff, setValleyRef } from './macro/atmos.js';
 import FOGP from './fog.json' with { type: 'json' };
 
 // ---------- fog / snowfall ----------
@@ -46,12 +47,15 @@ const rUni = v => tUni(v).setGroup(renderGroup),
  FARK = rUni(0),
  FOGCAP = rUni(440),
  fogOD = (() => {
-  const m = tCP.y.add(tPW.y).mul(0.5),
+  const vo = valleyOff(tPW.xz) /* phase 5: the layer drapes over the low-passed macro land at the point (0 without the world) */,
+   b0 = FB0.add(vo),
+   b1 = FTOP.add(vo),
+   m = tCP.y.add(tPW.y).mul(0.5),
    hh = tCP.y.sub(tPW.y).abs().mul(0.5).max(0.5),
-   a = m.sub(hh).clamp(FB0, FTOP),
-   b = m.add(hh).clamp(FB0, FTOP),
+   a = m.sub(hh).clamp(b0, b1),
+   b = m.add(hh).clamp(b0, b1),
    x = b.sub(a).mul(FKK).max(1e-5);
-  return tExp(a.sub(FB0).mul(FKK).negate())
+  return tExp(a.sub(b0).mul(FKK).negate())
    .mul(b.sub(a))
    .mul(tF(1).sub(tExp(x.negate())).div(x))
    .div(hh.mul(2));
@@ -542,6 +546,7 @@ export const applyFog = () => {
   b = fogBoxes[0];
  FB0.value = y0;
  FTOP.value = y1;
+ setValleyRef(ctlC.target.x, ctlC.target.z); /* phase 5: the valley offset is 0 at the target, where y0 / y1 were measured */
  FKK.value = k;
  FOGK.value = (1 - Math.exp(-k * (y1 - y0))) / (k * (y1 - y0));
  fogFall = [k, y0];

@@ -1,0 +1,94 @@
+/* Phase 5 atmosphere for the 10 km world: valley fog and low cloud, read by every fog law (fog.js editor haze, live/pipe.js analytic fog, live/froxel.js grid).
+   Valley fog: the height-fog layer (FB0 .. FTOP, set around the camera target by fog.js applyFog) is shifted at each xz by how far a low-pass of the macro terrain
+   (about 1.2 km wide) sits above or below its value at the camera target, so the layer drapes over the broad land: valleys hold their own fog, a valley 300 m
+   below the window is no longer buried under 300 m of full-density fog, and the ridges between them stand clear.
+   Low cloud: one more layer, a band from snowline - 60 m to snowline + 140 m (scene y) with broken cover (two noise octaves, 2-3 km patches), thickest in its middle.
+   Both are off (FVK = CLD = 0, the shaders' results unchanged) when the world is off. Pure data + uniforms; world.js publish fills them. */
+import * as THREE from 'three/webgpu';
+import { uniform, texture, vec2, float, renderGroup } from 'three/tsl';
+import { createNoise2D } from 'simplex-noise';
+import { N, CELL, HALF } from './height.js';
+
+export const VN = 128, /* low-pass texture size over the macro world (78 m texels) */
+ CLN = 128, /* cloud cover texture, tiled every CLT m */
+ CLT = 12000,
+ CL0 = -60, /* the cloud band around the snowline (m) */
+ CL1 = 140;
+const rU = v => uniform(v).setGroup(renderGroup);
+const vData = new Float32Array(VN * VN);
+export const valleyTex = new THREE.DataTexture(vData, VN, VN, THREE.RedFormat, THREE.FloatType);
+valleyTex.minFilter = valleyTex.magFilter = THREE.LinearFilter;
+valleyTex.wrapS = valleyTex.wrapT = THREE.ClampToEdgeWrapping;
+valleyTex.needsUpdate = true;
+const cData = new Float32Array(CLN * CLN);
+{
+ /* tiling cover noise: two octaves on a torus (4D-free trick: sum of the noise at the 4 wrapped corners, blended) */
+ const n2 = createNoise2D(((s => () => ((s = (s * 16807) % 2147483647) / 2147483647))(9871)));
+ const f = (x, y) => 0.65 * n2(x * 3, y * 3) + 0.35 * n2(x * 7 + 11, y * 7 - 5);
+ for (let j = 0; j < CLN; j++) for (let i = 0; i < CLN; i++) {
+  const u = i / CLN, v = j / CLN;
+  cData[j * CLN + i] = 0.5 + 0.5 * (f(u, v) * (1 - u) * (1 - v) + f(u - 1, v) * u * (1 - v) + f(u, v - 1) * (1 - u) * v + f(u - 1, v - 1) * u * v);
+ }
+}
+export const cloudTex = new THREE.DataTexture(cData, CLN, CLN, THREE.RedFormat, THREE.FloatType);
+cloudTex.minFilter = cloudTex.magFilter = THREE.LinearFilter;
+cloudTex.wrapS = cloudTex.wrapT = THREE.RepeatWrapping;
+cloudTex.needsUpdate = true;
+
+/* render-group uniforms (written every render call); froxel.js mirrors them for its compute pass */
+export const FVK = rU(0), /* valley fog on (1) / off (0) */
+ FVO = rU(0), /* the low-pass at the camera target (scene y): the offset there is 0, so the fog by the camera is as before */
+ FVW = rU(new THREE.Vector2()), /* window centre in macro coordinates (wx, wz) */
+ CLD = rU(0), /* low-cloud extinction (1/m) at full cover, 0 = off */
+ CLY = rU(new THREE.Vector2(1e5, 1e5)); /* the cloud band, scene y */
+
+/* the fog layer's shift (m) at a scene xz (TSL vec2), from the uniforms given (the froxel passes its mirrors) */
+export const valleyOff = (xz, u = { FVK, FVO, FVW }) => texture(valleyTex, xz.add(u.FVW).add(HALF).div(2 * HALF)).r.sub(u.FVO).mul(u.FVK);
+/* cloud cover 0..1 at a scene xz: patches, about 45 % of the sky covered */
+export const cloudCover = xz => texture(cloudTex, xz.div(CLT)).r.smoothstep(0.47, 0.62);
+/* cloud density profile across the band, 0..1 (a smooth bump, thickest in the middle) */
+export const cloudBand = (y, u = { CLY }) => { const t = y.sub(u.CLY.x).div(u.CLY.y.sub(u.CLY.x)).clamp(0, 1); return t.mul(t.oneMinus()).mul(4); };
+
+/* CPU side. lp = the low-passed macro heights (altitude, m) on the VN² grid, the same field the texture holds */
+let lp = null, W0 = { wx: 0, wz: 0, L0: 0 };
+export const lowPass = g => {
+ /* 501² at 20 m -> VN² by area average, then 3 box passes of radius 3 texels (about a 1.2 km wide Gaussian) */
+ const o = new Float32Array(VN * VN), s = (N - 1) / VN;
+ for (let j = 0; j < VN; j++) for (let i = 0; i < VN; i++) {
+  let a = 0, c = 0;
+  for (let y = Math.floor(j * s); y <= Math.min(N - 1, Math.ceil((j + 1) * s)); y++) for (let x = Math.floor(i * s); x <= Math.min(N - 1, Math.ceil((i + 1) * s)); x++) (a += g.h[y * N + x]), c++;
+  o[j * VN + i] = a / c;
+ }
+ const t = new Float32Array(VN * VN), R = 3;
+ for (let p = 0; p < 3; p++) for (const [dx, dy] of [[1, 0], [0, 1]]) {
+  for (let j = 0; j < VN; j++) for (let i = 0; i < VN; i++) {
+   let a = 0, c = 0;
+   for (let k = -R; k <= R; k++) { const x = i + dx * k, y = j + dy * k; if (x >= 0 && y >= 0 && x < VN && y < VN) (a += o[y * VN + x]), c++; }
+   t[j * VN + i] = a / c;
+  }
+  o.set(t);
+ }
+ return o;
+};
+/* bilinear read of lp at a scene xz (texel centres as the GPU's LinearFilter + ClampToEdge) */
+export const valleyAt = (x, z) => {
+ if (!lp) return 0;
+ const u = Math.min(VN - 1, Math.max(0, ((x + W0.wx + HALF) / (2 * HALF)) * VN - 0.5)), v = Math.min(VN - 1, Math.max(0, ((z + W0.wz + HALF) / (2 * HALF)) * VN - 0.5));
+ const i = Math.min(VN - 2, u | 0), j = Math.min(VN - 2, v | 0), fx = u - i, fz = v - j, q = j * VN + i;
+ return (lp[q] * (1 - fx) + lp[q + 1] * fx) * (1 - fz) + (lp[q + VN] * (1 - fx) + lp[q + VN + 1] * fx) * fz - W0.L0;
+};
+/* world.js publish: g = macro grid (null = world off), the window and the snowline */
+export const setAtmos = (g, wx = 0, wz = 0, L0 = 0, snowline = 1300, cloud = 0.5) => {
+ lp = g ? lowPass(g) : null;
+ W0 = { wx, wz, L0 };
+ if (lp) vData.set(lp.map(h => h - L0));
+ valleyTex.needsUpdate = true;
+ FVK.value = lp ? 1 : 0;
+ FVW.value.set(wx, wz);
+ setCloud(cloud);
+ CLY.value.set(snowline - L0 + CL0, snowline - L0 + CL1);
+};
+/* S.world.lowCloud 0..1 -> the band's extinction at full cover (0.5: a horizontal ray through 1 km of covered band keeps ~2 %) */
+export const setCloud = k => (CLD.value = lp ? 0.008 * k : 0);
+/* fog.js applyFog: the reference at the camera target */
+export const setValleyRef = (x, z) => (FVO.value = lp ? valleyAt(x, z) : 0);
