@@ -30,14 +30,14 @@
  "snowLook": {
   "_": "Street + plaza snow surface shading (gen/snowSurface.js, on the street2 material in sinks/city.js). Normals are a procedural height field in world metres, no textures: lumps = soft 0.2-2 m drifts (scale m, h = height m), ripple = wind-sculpted sastrugi (crests across windDeg, lambda m along the wind, stretch = how much longer the crests run than they are spaced, warp = crest wobble m, h = height m), grain = 3-8 cm powder lumps (scale m, h). gain multiplies every slope (art control); trodH = share of the relief left on trodden snow (boots flatten it, vertex luminance below trodLo..trodHi marks trodden). fade = octaves fade out when a pixel covers more than this share of their wavelength. sparkle = ice-crystal glints (live/sparkle.js glint): density = share of ~3 mm cells that can flash, strength = emissive gain (x sun colour), fadeLo..fadeHi = pixel footprint m where glints fade out (gone beyond fadeHi, so far snow stays calm), roughness = micro-facet spread. Albedo of fresh / heap / trodden snow lives in street.snow / street.heap / street.trod.",
   "windDeg": 20,
-  "lumps": { "scale": 1.3, "h": 0.05 },
-  "ripple": { "lambda": 0.45, "stretch": 5, "warp": 0.25, "h": 0.006 },
+  "lumps": { "scale": 1.3, "h": 0.09 },
+  "ripple": { "lambda": 0.45, "stretch": 5, "warp": 0.25, "h": 0.014 },
   "grain": { "scale": 0.06, "h": 0.0012 },
   "gain": 1,
   "trodH": 0.35,
   "trodLo": 0.3,
   "trodHi": 0.6,
   "fade": 0.5,
-  "sparkle": { "density": 0.12, "strength": 1.6, "fadeLo": 0.004, "fadeHi": 0.02, "roughness": 0.5 }
+  "sparkle": { "density": 0.025, "strength": 0.9, "fadeLo": 0.004, "fadeHi": 0.02, "roughness": 0.5 }
  }
 }
