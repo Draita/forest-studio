@@ -109,7 +109,8 @@ export function ribbonData(list, ground, lift) {
    }
    if (k) {
     const i = base + (k - 1) * NC;
-    for (let q = 0; q < NC - 1; q++) idx.push(i + q, i + q + NC, i + q + 1, i + q + 1, i + q + NC, i + q + NC + 1);
+    /* counter-clockwise seen from above (lateral axis = left of travel): the other order faced down and the street material (front faces only) culled every ribbon, leaving the terrain snow showing */
+    for (let q = 0; q < NC - 1; q++) idx.push(i + q, i + q + 1, i + q + NC, i + q + 1, i + q + NC + 1, i + q + NC);
    }
   }
  }

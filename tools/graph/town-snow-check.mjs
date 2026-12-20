@@ -55,6 +55,38 @@ ok(tally.clean / tally.n > 0.15 && tally.clean / tally.n < 0.6, 'fresh clean sno
 ok(tally.trod / tally.n > 0.15, 'trodden grey-white snow >= 15%');
 ok(tally.slush / tally.n > 0.08, 'rut / slush / bare dark colour >= 8%');
 ok(tally.wet / tally.n > 0.08, 'wet (puddle / slush gloss) >= 8%');
+/* every ribbon triangle must face up (the street material draws front faces only: a downward winding hides the ribbon and the terrain snow shows instead); street-centre points sit above the terrain surface (the ground the ribbon is draped on) */
+{
+ const d = parts[0];
+ let up = 0;
+ let tris = 0;
+ for (let i = 0; i < d.idx.length; i += 3) {
+  const [a, b, c] = [0, 1, 2].map(k => d.idx[i + k] * 3);
+  const ux = d.pos[b] - d.pos[a];
+  const uy = d.pos[b + 1] - d.pos[a + 1];
+  const uz = d.pos[b + 2] - d.pos[a + 2];
+  const vx = d.pos[c] - d.pos[a];
+  const vy = d.pos[c + 1] - d.pos[a + 1];
+  const vz = d.pos[c + 2] - d.pos[a + 2];
+  tris++;
+  if (uz * vx - ux * vz > 0) up++;
+ }
+ ok(tris > 1000 && up === tris, `all ${tris} street ribbon triangles face up (${up})`);
+ let hid = 0;
+ let n = 0;
+ for (const e of S.edges) {
+  const a = S.verts[e.a];
+  const b = S.verts[e.b];
+  for (const f of [0.25, 0.5, 0.75]) {
+   const x = a[0] + (b[0] - a[0]) * f;
+   const z = a[1] + (b[1] - a[1]) * f;
+   const r = ribbonData([[[x - 0.2, z], [x + 0.2, z], 0.4]], height, 0.07);
+   n++;
+   if (Math.max(...r.pos.filter((_, k) => k % 3 === 1)) < height(x, z) - 0.2) hid++;
+  }
+ }
+ ok(n > 100 && hid === 0, `street-centre ribbon samples never sink >20 cm under the ground (${hid}/${n})`);
+}
 if (bad) {
  console.error(bad + ' failed');
  process.exit(1);
