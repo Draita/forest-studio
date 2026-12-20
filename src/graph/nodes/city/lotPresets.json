@@ -1,5 +1,6 @@
 {
- "_doc": "Town lot presets read by city.lots and city.lotSpecs. Lengths m, pitch deg, chances 0..1. Numbers picked by eye; they are not the same as styles/*.js (see lotSpecs.js).",
+ "_doc": "Town lot presets read by city.lots and city.lotSpecs. Lengths m, pitch deg, chances 0..1. cutInset = m each lot is pulled back from a shared (party) cut edge (0 = neighbouring party walls coincide, no see-through slit between terraced houses). Numbers picked by eye; they are not the same as styles/*.js (see lotSpecs.js).",
+  "cutInset": 0,
  "wardStyle": { "craft": "halfTimber", "modern": "concreteBlock" },
  "wardStyleDefault": "plasterTown",
  "styles": {

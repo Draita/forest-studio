@@ -133,10 +133,12 @@ let winOn = false;
 /* a mixed town's old core: lots of an old style (not era 'modern') get the old town's lit windows, clutter and snow */
 const oldLook = id => styleOf(LOT_STYLE[id] || id).era !== 'modern';
 
-function realOne(s, gy, ground, snow, mixed = false) {
+function realOne(s, gy, ground, snow, mixed = false, depth = null) {
  const field = { sample: (x, z) => ground(x, z) + gy };
  const spec = specFromLot(s, field);
  if (!spec) return false; /* degenerate lot: no building */
+ /* rendered snow surface (local y above spec.base) for the wall-foot wedge: terrain + snow depth; without a depth sampler the wedge keeps the wall ground */
+ if (depth) spec.snowAt = (x, z) => ground(x, z) + depth(x, z) - (spec.base - gy);
  /* mixed town: old-core houses light their windows like the pure old town (wglass1..3 carry the warm glow, switched by townLight) */
  if (mixed && oldLook(s.style)) spec.lit = true;
  const G = buildingMesh(spec, snow);
@@ -211,10 +213,10 @@ function propsMesh(list) {
  return g;
 }
 
-function buildOne(s, gy, ground, snow, mixed) {
+function buildOne(s, gy, ground, snow, mixed, depth) {
  let g = null;
  try {
-  g = realOne(s, gy, ground, snow, mixed);
+  g = realOne(s, gy, ground, snow, mixed, depth);
  } catch (e) {
   if (!warned) console.warn('town: buildingMesh failed, using the placeholder for', s.id, e);
   warned = true;
@@ -331,14 +333,14 @@ export function applyTown(group, town, opts = {}) {
  const live = new Set();
  for (const s of specs) {
   live.add(s.id);
-  const sg = hash(sig(s) + '|' + s.footprint.map(q => Math.round(ground(q[0], q[1]) * 20)).join(',') + '|' + Math.round(gy * 100) + '|' + Math.round(snow * 100) + (mixed ? '|m' : ''));
+  const sg = hash(sig(s) + '|' + s.footprint.map(q => Math.round(ground(q[0], q[1]) * 20)).join(',') + '|' + Math.round(gy * 100) + '|' + Math.round(snow * 100) + (mixed ? '|m' : '') + (opts.depth ? '|d' : ''));
   const old = st.b.get(s.id);
   if (old?.sig === sg) continue;
   if (old) {
    group.remove(old.g);
    disposeTree(old.g);
   }
-  const g = buildOne(s, gy, ground, snow, mixed);
+  const g = buildOne(s, gy, ground, snow, mixed, opts.depth);
   group.add(g);
   st.b.set(s.id, { sig: sg, g });
  }
