@@ -71,6 +71,7 @@ const CRU = { con: uniform(new THREE.Color()), brd: uniform(new THREE.Color()), 
 const setCRU = C => Object.keys(CRU).forEach(k => CRU[k].value.setRGB(...C[k]));
 setCRU(CROWNS);
 onCrowns(setCRU);
+const SNOWT = vec3(0.9, 0.955, 1.08);
 const mkMat = () => {
  /* snowMat's look (sheen, clearcoat, sss emissive, colour) without the snow normal map: it aliases at 10 km; slopes light from the vertex normals */
  const m = new THREE.MeshPhysicalNodeMaterial();
@@ -101,23 +102,24 @@ const mkMat = () => {
   rg = (s, o) => float(1).sub(mx_noise_float(P.mul(s).add(o)).abs()),
   r1 = rg(1 / 45, 3.1),
   r2 = rg(1 / 15, 7.7).mul(fd(300, 2600)),
-  r3 = mx_noise_float(P.mul(1 / 4.3).add(11.3)).mul(fd(100, 800)),
-  hgt = r1.mul(1.4).add(r2.mul(0.5)).add(r3.mul(0.05)),
+  r3 = mx_noise_float(P.mul(1 / 3.1).add(11.3)).mul(fd(80, 600)),
+  /* strata: horizontal bands that tilt and wobble (a ledge every ~18 m of height); couloirs: vertical streaks */
+  sb = mx_noise_float(P.div(80).add(4.4)).mul(7).add(P.y).mul(2 * Math.PI / 24).sin().mul(0.55).add(mx_noise_float(P.div(55).add(2.4)).mul(6).add(P.y).mul(2 * Math.PI / 9.5).sin().mul(0.3)).add(mx_noise_float(P.div(7).add(5.1)).mul(0.55)).add(mx_noise_float(P.div(27).add(8.1)).mul(0.5)).add(mx_noise_float(P.div(140).add(3.3)).mul(0.9)),
+  nc = mx_noise_float(vec3(P.x.div(13), P.y.div(110), P.z.div(13)).add(8.8)),
+  hgt = r1.mul(1.4).add(r2.mul(0.12)).add(r3.mul(0.01)).add(sb.mul(0.5).mul(fd(300, 3500))),
   vc = vertexColor(),
-  snowy = smoothstep(0.8, 0.95, dot(vc, vec3(1 / 3))),
-  sl = normalWorld.y.oneMinus(),
-  t = sl.add(r1.sub(0.5).mul(0.09)).add(r2.sub(0.4).mul(0.05)),
-  ledge = smoothstep(0.55, 0.62, rg(1 / 9, 5.5)).mul(smoothstep(0.4, 0.2, sl)),
-  rockD = smoothstep(0.125, 0.145, t).mul(float(1).sub(ledge.mul(0.85))).mul(smoothstep(0.1, 0.14, sl)).mul(snowy),
-  rockCol = vec3(0.2, 0.2, 0.215).mul(r2.mul(0.9).add(r3.mul(0.1)).add(0.45)),
   lum = dot(vc, vec3(1 / 3)),
+  snowy = smoothstep(0.8, 0.95, lum),
+  sl = normalWorld.y.oneMinus(),
+  /* snow plasters faces to ~50 deg; steeper, rock on the ribs (r1 high), snow kept on ledges (sb) and in couloirs (nc), ragged at the small scale (r3) */
+  t = sl.add(r1.sub(0.5).mul(0.07)).add(r3.mul(0.025)).sub(smoothstep(-0.5, 0.3, sb).mul(0.11)).sub(smoothstep(0.1, 0.4, nc).mul(0.13)),
+  rockD = smoothstep(0.35, 0.37, t).mul(snowy),
+  rockCol = vec3(0.2, 0.2, 0.215).mul(r2.mul(0.9).add(r3.mul(0.1)).add(0.45)),
   rk = smoothstep(0.5, 0.35, lum).max(rockD),
-  streak = mx_noise_float(vec3(P.x.div(4), P.y.div(35), P.z.div(4)).add(17.7)).mul(fd(200, 2500)),
-  fb = mx_noise_float(P.div(90).add(9.9)).mul(0.55).add(mx_noise_float(P.div(26).add(2.2)).mul(0.3)).add(mx_noise_float(P.div(6).add(6.6)).mul(0.2).mul(fd(150, 1200))),
-  gul = smoothstep(0, 0.05, fb.sub(sl.mul(1.5)).add(0.3)).mul(rk).mul(fd(300, 5000)),
-  tint = mix(vec3(0.9, 0.955, 1.08), vec3(1), rockD).mul(mix(float(1), streak.mul(0.45).add(1), rk)),
-  gulM = mix(vec3(1), vec3(0.92, 0.95, 1).div(vc.max(1e-3)), gul);
- m.normalNode = bumpMap(hgt, 5);
+  gul = smoothstep(0.45, 0.5, sb.add(r3.mul(0.1))).max(smoothstep(0.4, 0.5, nc)).mul(smoothstep(0.62, 0.45, sl)).mul(rk).mul(fd(300, 5000)),
+  tint = mix(SNOWT, vec3(1), rockD),
+  gulM = mix(vec3(1), vec3(0.9, 0.945, 1.04).div(vc.max(1e-3)), gul);
+ m.normalNode = bumpMap(hgt, 3);
  const bare = smoothstep(0.5, 0.64, lum).oneMinus().max(cov).max(rockD).mul(gul.oneMinus());
  m.emissiveNode = sssN.mul(bare.oneMinus());
  m.clearcoatNode = bare.oneMinus();
@@ -227,7 +229,7 @@ function on() {
 function windowShade(onn) {
  if (onn === winOn) return;
  winOn = onn;
- snowMat.colorNode = onn ? materialColor.mul(shade(texture(shTex))).mul(slopeF()) : null;
+ snowMat.colorNode = onn ? materialColor.mul(SNOWT).mul(shade(texture(shTex))).mul(slopeF()) : null;
  snowMat.needsUpdate = true;
 }
 
