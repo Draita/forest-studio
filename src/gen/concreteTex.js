@@ -142,8 +142,8 @@ export function concreteSet(C, kind) {
  for (let q = 0; q < PW * PH; q++) {
   const v = Math.max(0, Math.min(255, A[q] * C.mean * 255));
   id.data[q * 4] = v;
-  id.data[q * 4 + 1] = v * 0.995;
-  id.data[q * 4 + 2] = v * 0.985;
+  id.data[q * 4 + 1] = v * 0.98;
+  id.data[q * 4 + 2] = v * 0.95;
   id.data[q * 4 + 3] = 255;
  }
  x.putImageData(id, 0, 0);
