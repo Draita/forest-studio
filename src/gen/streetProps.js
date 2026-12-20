@@ -295,7 +295,7 @@ function lanternPost(seed) {
  snow(G, [0, 0.075, 0], 0.255, 0.016, 0.255);
  const y0 = H + 0.22;
  lanternHead(G, 0, y0, 0);
- snowCollar(G, 0.27, seed);
+ snowCollar(G, 0.2, seed);
  /* chipped paint and rust toward the foot: below 1 m, noise-picked patches turn rust brown, others darken (streetKit.json lantern.paint.rust) */
  const RU = STREET_KIT.lantern.paint.rust;
  for (const g of G.parts.lpaint) {
