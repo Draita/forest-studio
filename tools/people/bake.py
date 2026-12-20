@@ -121,6 +121,27 @@ col = bake('DIFFUSE', 1)
 sc.world.light_settings.distance = .25
 ao = bake('AO', 160)
 px = col.copy(); px[..., :3] = col[..., :3] * (ao[..., :1] ** .7)
+# faint lip tint: the mouth sits a fixed distance under the eye line; paint its faces in the head block a little redder (the face has no lips of its own in the skin texture)
+try:
+    me_ = ob.data; ue = me_.uv_layers['atlas'].data
+    eyez = np.mean([np.mean([me_.vertices[v].co.z for v in p_.vertices]) for p_ in me_.polygons if p_.material_index in EYEM and p_.index not in HEAD and np.mean([me_.vertices[v].co.z for v in p_.vertices]) > HEADZ])
+    mz = eyez - .068 * HEADZ / 1.52
+    cand = [p_ for p_ in me_.polygons if p_.index in HEAD and abs(p_.center.z - mz) < .008 and abs(p_.center.x) < .024]
+    if cand:
+        fy = min(p_.center.y for p_ in cand); n_ = 0
+        for p_ in cand:
+            if p_.center.y > fy + .014: continue
+            uv = np.array([ue[l].uv[:] for l in p_.loop_indices]) * (W, H)
+            for k in range(1, len(uv) - 1):
+                tri = np.array([uv[0], uv[k], uv[k + 1]]); x0, y0 = np.floor(tri.min(0)).astype(int); x1, y1 = np.ceil(tri.max(0)).astype(int)
+                for yy in range(max(y0, 0), min(y1 + 1, H)):
+                    for xx in range(max(x0, 0), min(x1 + 1, W)):
+                        pt = np.array([xx + .5, yy + .5]); d = np.cross(tri[1] - tri[0], tri[2] - tri[0])
+                        a_ = np.cross(tri[1] - pt, tri[2] - pt) / d; b_ = np.cross(tri[2] - pt, tri[0] - pt) / d
+                        if a_ >= 0 and b_ >= 0 and a_ + b_ <= 1: px[yy, xx, :3] *= (1, .8, .78)
+            n_ += 1
+        print('LIPS', n_)
+except Exception as e: print('LIPS FAILED', e)
 out = bpy.data.images.new(NAME + '_dif', W, H, alpha=False); out.pixels = px.ravel()
 out.file_format = 'JPEG'; out.filepath_raw = os.path.join(bpy.app.tempdir, NAME + '_dif.jpg'); out.save()
 # single material
