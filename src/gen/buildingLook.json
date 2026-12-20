@@ -50,5 +50,13 @@
   "doorGap": 0.7, "doorMelt": 0.3, "slush": [0.66, 0.69, 0.73], "rows": 4, "round": 0.9, "inset": 0.02, "tint": 0.035, "toeGrey": 0.18, "meltGrey": 0.6,
   "damp": { "h": [0.3, 0.5], "k": 0.24, "feather": 0.12 }
  },
- "roofLod": [[0, 150, 40, 0.25], [0, 0, 45, 0.375]]
+ "roofLod": [[0, 150, 40, 0.25], [0, 0, 45, 0.375]],
+ "detail": {
+  "_": "Facade and roof detail (gen/buildingDetail.js, facadeProps.js): everything that stops buildings reading as clean CG blocks. All odds are per window / wall / building from the own hash stream, never the seeded rng.",
+  "tone": { "_": "per-building tone multiplier [min, max] on the wall colour and the roof colour (sun-bleached versus dirty), on top of the palette pick", "wall": [0.9, 1.08], "roof": [0.88, 1.12] },
+  "streak": { "_": "rain stains on old and modern walls: a dark vertical streak every `spacing` m along a wall (odds `odds` per slot), sigma `w` m wide, hanging `len` m down from the roof edge, darkening by `k`", "spacing": 2.6, "odds": 0.6, "w": 0.5, "len": 3.2, "k": 0.12 },
+  "window": { "_": "window dressing (buildingMods window_): `dress` = odds a dark (unlit) window still shows a curtain or blind, `blind` = share of those that are roller blinds (pulled to 3 heights), `bare` = share of lit windows with nothing, `open` = odds of a sash swung open (angle `openAngle` deg, opening shows the dark room)", "dress": 0.8, "blind": 0.4, "bare": 0.1, "open": 0.07, "openAngle": 55, "curtains": [[0.62, 0.55, 0.45], [0.5, 0.42, 0.4], [0.7, 0.68, 0.6], [0.38, 0.4, 0.45], [0.55, 0.3, 0.28]], "blindHeights": [0.3, 0.55, 0.8] },
+  "roof": { "_": "chimney extras (buildingMods chimney_): `aerial` = odds of a TV aerial on the stack, `cowl` = odds of a rotating cowl on a flue; sizes in m", "aerial": 0.3, "cowl": 0.18, "mast": 1.3, "boom": 0.9, "cowlR": 0.17, "metal": [0.55, 0.56, 0.58] },
+  "modern": { "_": "modern facade clutter (buildingMods modern_): `ac` = odds an air-conditioning unit hangs under a ribbon window (size w x h x d m), `dish` = odds of a satellite dish on a balcony rail, `balcony` = odds per balcony of a chair, a planter, a bike; clutter sits under the snow (top pad scaled by the scene snow)", "ac": 0.22, "acSize": [0.8, 0.55, 0.3], "acColor": [0.78, 0.8, 0.8], "dish": 0.25, "dishR": 0.32, "chair": 0.5, "plant": 0.45, "bike": 0.2 }
+ }
 }

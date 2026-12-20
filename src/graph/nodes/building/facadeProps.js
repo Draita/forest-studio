@@ -143,7 +143,10 @@ function spike(A, top, r, len, col) {
 export function facadeProps(spec, snow = 0, y0 = 0) {
  const out = { a: acc(), g: acc() };
  const S = styleOf(spec && spec.style);
- if (!spec || !spec.roof || !spec.footprint || S.era === 'modern' || S.era === 'gothic') return out;
+ if (!spec || !spec.roof || !spec.footprint) return out;
+ /* modern and gothic walls carry no eave gutters (parapet roofs) but still a downpipe; out.stat counts eaves / gutters / pipes for the checks */
+ const pipeOnly = S.era === 'modern' || S.era === 'gothic';
+ out.stat = { eaves: 0, gutters: 0, party: 0, unmatched: 0, pipes: 0 };
  const sd = spec.seed | 0;
  const ys = floorYs(spec);
  const n = spec.footprint.length;
@@ -169,9 +172,10 @@ export function facadeProps(spec, snow = 0, y0 = 0) {
  const UP = [0, 1, 0];
  /* gutters: each roof eave is matched to the parallel wall right under it (top floor ring); party walls carry none */
  const R = topRing(spec);
+ const R0 = floorRing(spec, 0);
  const ry = Number.isFinite(spec.roof.y0) ? spec.roof.y0 : ys[ys.length - 1];
  const gut = [];
- for (const [p, q] of spec.roof.eaves || []) {
+ for (const [p, q] of pipeOnly ? [] : spec.roof.eaves || []) {
   const ex = q[0] - p[0];
   const ez = q[2] - p[2];
   const el = Math.hypot(ex, ez);
@@ -189,7 +193,11 @@ export function facadeProps(spec, snow = 0, y0 = 0) {
     wi = i;
    }
   }
+  out.stat.eaves++;
+  if (wi < 0 || off > 1.5) out.stat.unmatched++;
+  if (wi >= 0 && off <= 1.5 && walls[wi] && walls[wi].party) out.stat.party++;
   if (wi < 0 || off > 1.5 || (walls[wi] && walls[wi].party)) continue;
+  out.stat.gutters++;
   const e = at(R, wi);
   const gy = ry + p[1] - 0.1;
   const o = off + 0.07;
@@ -206,11 +214,28 @@ export function facadeProps(spec, snow = 0, y0 = 0) {
  /* one downpipe per house, on a street wall when one has a gutter: gooseneck from the gutter back to the wall, pipe down, shoe kicking out at the foot */
  const pipe = gut.find(g => walls[g.wi] && walls[g.wi].street) || gut[0];
  let pipeU = -9;
+ /* no eave to hang a pipe from (party eaves only, parapet roofs, churches): a plain downpipe on a free wall of the ground ring, up to the roof edge when the top ring is the ground ring, else to the first floor top */
+ const wallPipe = () => {
+  const same = R.length === R0.length && R.every((q, i) => q[0] === R0[i][0] && q[1] === R0[i][1]);
+  const top = (same ? ry : ys[1] || ry) - 0.15;
+  const free = [...Array(n).keys()].filter(i => !(walls[i] && walls[i].party) && at(R0, i).len >= 1.2);
+  const wi = free.find(i => walls[i] && walls[i].street) ?? free[0] ?? -1;
+  if (wi < 0) return;
+  const e = at(R0, wi);
+  const u = hh(sd, 76) < 0.5 ? 0.22 : e.len - 0.22;
+  const w = walls[wi] || {};
+  const g0 = w.gy >= 0 ? Math.min(w.gy, spec.plinth || 0) : 0;
+  bar(out.a, W(e, u, 0.11, g0 + 0.32), W(e, u, 0.11, top), e.n, 0.045, 0.045, metal);
+  bar(out.a, W(e, u, 0.11, g0 + 0.32), W(e, u, 0.37, g0 + 0.06), e.r, 0.045, 0.045, metal);
+  for (const t of [0.3, 0.7]) bar(out.a, W(e, u, 0, g0 + 0.3 + (top - g0 - 0.3) * t), W(e, u, 0.16, g0 + 0.3 + (top - g0 - 0.3) * t), UP, 0.05, 0.012, iron);
+  out.stat.pipes++;
+ };
  if (pipe) {
   const { e, gy, o, wi } = pipe;
   pipeU = hh(sd, 76) < 0.5 ? 0.22 : e.len - 0.22;
   const w = walls[wi] || {};
   const g0 = w.gy >= 0 ? Math.min(w.gy, spec.plinth || 0) : 0;
+  out.stat.pipes++;
   const knee = gy - 0.55;
   const pz = 0.11;
   bar(out.a, W(e, pipeU, o, gy - 0.03), W(e, pipeU, pz, knee), e.r, 0.04, 0.04, metal);
@@ -219,8 +244,9 @@ export function facadeProps(spec, snow = 0, y0 = 0) {
   /* two wall clamps */
   for (const t of [0.3, 0.7]) bar(out.a, W(e, pipeU, 0, g0 + 0.3 + (knee - g0 - 0.3) * t), W(e, pipeU, pz + 0.05, g0 + 0.3 + (knee - g0 - 0.3) * t), UP, 0.05, 0.012, iron);
  }
+ if (!pipe) wallPipe();
+ if (pipeOnly) return out;
  /* house-number plaques beside the doors, at lintel height */
- const R0 = floorRing(spec, 0);
  for (const m of spec.modules || []) {
   if (m.type !== 'door' || !(m.wall >= 0 && m.wall < n)) continue;
   const e = at(R0, m.wall);
