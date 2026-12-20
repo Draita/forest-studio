@@ -153,7 +153,8 @@ export function buildingMesh(spec, snow = 0) {
   pal.roof = hex(TILES[Math.floor(hh(sd, 5) * TILES.length)]);
  } else if (pal.rk === 'rtile') pal.roof = hex(TILES[Math.floor(hh(sd, 5) * TILES.length)]);
  const dTone = toneOf(sd);
- pal.wall = pal.wall.map(x => x * dTone.wall);
+ const hueT = (hh(sd, 60) - 0.5) * 2 * LOOK.detail.tone.hue;
+ pal.wall = pal.wall.map((x, ci) => x * dTone.wall * (ci === 0 ? 1 + hueT : ci === 2 ? 1 - hueT : 1));
  pal.roof = pal.roof.map(x => x * dTone.roof);
  pal.door = hh(sd, 6) < LOOK.doorOdds ? DOORS[Math.floor(hh(sd, 7) * DOORS.length)] : null;
  if (S.facade && S.facade.kind === 'timber') pal.timber = pal.frame;
@@ -332,6 +333,7 @@ export function buildingMesh(spec, snow = 0) {
   return [1 + (t[0] - 1) * g + (dt[0] - 1) * dm, 1 + (t[1] - 1) * g + (dt[1] - 1) * dm, 1 + (t[2] - 1) * g + (dt[2] - 1) * dm];
  };
  const wallGrid = (e, i, y0, y1, k) => {
+  B.gyCur = groundOf(i);
   const hs = (holes[i] || []).filter(h => h.k === k);
   /* modern: coarse cells (one per floor, ~2.6 m wide; a curtain wall is hidden behind its glass, one cell) - the facade detail is in the window modules, not in vertex colours */
   const cw = modern ? (S.facade?.kind === 'curtain' ? 1e3 : 2.6) : pal.gothic ? 0.6 : 1.2;
@@ -352,7 +354,7 @@ export function buildingMesh(spec, snow = 0) {
     const col = (p, vi) => {
      const c = wallCol(p, e, i);
      if (!pal.gothic) return c;
-     const sh = cf * (vi < 2 ? 0.88 : 1.02) * churchWear(p, e, i);
+     const sh = cf * (vi < 2 ? CW.cellEdge[0] : CW.cellEdge[1]) * churchWear(p, e, i);
      const lc = churchLichen(p, e, i);
      return [c[0] * sh * lc[0] * (1 + 0.05 * (h2 - 0.5)), c[1] * sh * lc[1], c[2] * sh * lc[2] * (1 - 0.05 * (h2 - 0.5))];
     };
@@ -399,6 +401,7 @@ export function buildingMesh(spec, snow = 0) {
    const y0 = ys[k];
    const y1 = ys[k + 1];
    wallGrid(e, i, y0, y1, k);
+   B.gyCur = spec.plinth;
    /* modern punched facades: a floor slab edge line at every floor */
    if (modern && k > 0 && pal.mod.look.slab && !(spec.walls || [])[i]?.party && e.len > 1.4) {
     const sl = pal.mod.look.slab;

@@ -16,6 +16,8 @@ import { SIGN_WORDS, SIGN_ATLAS } from './signText.js';
 import { roomEmissive, shopEmissive, darkEmissive } from './roomNode.js';
 import OLDSHOP from '../graph/nodes/building/oldShop.json' with { type: 'json' };
 import { wetRoad } from './roadNode.js';
+import { wallWeather } from './wallWeather.js';
+import WW from './wallWeather.json' with { type: 'json' };
 import { wetStreak } from './snowSurface.js';
 import PAVE_WS from '../lib/paving.json' with { type: 'json' };
 const WS = PAVE_WS.snowLook.wetStreak;
@@ -348,7 +350,7 @@ export const PM = {
  /* buildings (src/gen/buildings.js): scanned CC0 sets, rep = tiles per metre of the metric uv */
  plaster: () => phSet('plaster_grey_04', 0.9, 1, 2.2),
  brick: () => phSet('red_brick_03', 1, 1, 1.6),
- stone: () => phSet('stone_wall_04', 0.6, 0, 1.8, LOOK_B.church.wall.mortarLift),
+ stone: () => phSet('stone_wall_04', 0.6, 0, WW.enabled ? WW.ashlar.nsScan : 1.8, LOOK_B.church.wall.mortarLift),
  slate: () => phSet('roof_slates_03', 0.34),
  rtile: () => phSet('clay_roof_tiles_02', 0.4),
  htimber: () => phSet('rough_wood', 1.4, 1),
@@ -476,6 +478,16 @@ export const propMesh = (G, k, on) => {
    ? snowClone()
    : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, ...PM[k](G, on) })
  );
+ /* wall weathering (wallWeather.json): colour + detail-normal nodes on the plain wall material; the pipeline key ignores node contents, so key = kind + hash of the params */
+ if (WW.kinds[k] && WW.enabled) {
+  const wx = wallWeather(k, WW, m.material.map, !!G.g[k].attributes.gy);
+  if (wx) {
+   m.material.colorNode = wx.colorNode;
+   if (wx.normalNode) m.material.normalNode = wx.normalNode;
+   const ck = `wall:${k}:${!!G.g[k].attributes.gy}:${nodeKeyHash(JSON.stringify(WW))}`;
+   m.material.customProgramCacheKey = () => ck;
+  }
+ }
  /* emitters: per-lamp brightness from the vertex colour's r (1 on every unvaried bulb, so other lamps are unchanged); raster only, the tracer reads the plain emissive */
  if (k === 'bulbLant') {
   /* warm lantern bulb: rgb vertex colour = per-lamp dimming / warmth, own photocell threshold 'th'; by day only a faint globe (day / gain) */
