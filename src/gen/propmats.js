@@ -1,7 +1,7 @@
 // ---------- prop materials: scanned Poly Haven sets (CC0) and the procedural ones (end grain, carrot, carved runes), the PM registry and propMesh ----------
 import { cvs } from '../lib/dom.js';
 import * as THREE from 'three/webgpu';
-import { materialEmissive, vertexColor, uniform, attribute, diffuseColor, float, vec3, clamp, uv, pow, smoothstep } from 'three/tsl';
+import { materialEmissive, vertexColor, uniform, attribute, diffuseColor, float, vec3, clamp, uv, mix, smoothstep, min, pow } from 'three/tsl';
 import { createNoise2D } from 'simplex-noise';
 import { mul, sstep } from '../lib/util.js';
 import { normTex, hNorm, AS } from '../lib/tex.js';
@@ -376,6 +376,10 @@ export const PM = {
  wshopold: (G, on) => ({ roughness: 0.12, metalness: 0.1, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
  /* unlit pane of the modern styles: dim room + fresnel sky reflection (darkEmissive); the vertex colour is the glass tint and the room seed */
  wdark: () => ({ roughness: 0.06, metalness: 0.15 }),
+ /* the main pane quad of the old-town windows (buildingMods window_): same glass, plus the per-window glow variation and ceiling-light falloff of its emissiveNode (below) */
+ wglassq1: (G, on) => PM.wglass1(G, on),
+ wglassq2: (G, on) => PM.wglass2(G, on),
+ wglassq3: (G, on) => PM.wglass3(G, on),
  wglass: (G, on) => ({ roughness: 0.06, metalness: 0.15, ...(on && { emissive: '#ffcf8a', emissiveIntensity: 2.2 }) })
 };
 /* snow keys (rsnow roof slabs, wall drifts, cornices, prop caps; snow) take the terrain's snow material: its maps (snowN grain/ripples/clumps 12 m tile, snowF/snowC crystal glints 1.5 m,
@@ -476,6 +480,16 @@ export const propMesh = (G, k, on) => {
   m.material.customProgramCacheKey = () => ck;
  }
  if (k === 'stallbulb') m.material.emissiveNode = vec3(...KIT.stall.bulbCol).mul(vertexColor()).mul(POOL.mul(float(KIT.stall.bulbGain)));
+ if (/^wglassq[123]$/.test(k)) {
+  const WG = LOOK.winGlow;
+  const b = WG.base[+k[7]].map(x => Math.max(1e-3, Math.min(0.9, x ** 2.2)));
+  const mul = vertexColor().div(vec3(...b)).clamp(0, WG.cap);
+  const u = uv();
+  const edge = min(min(u.x, float(1).sub(u.x)), min(u.y, float(1).sub(u.y)));
+  const fall = mix(float(1).sub(WG.fall), float(1), pow(u.y, 0.8)).mul(WG.gain);
+  const rim = mix(float(WG.rim), float(1), smoothstep(0, WG.rimW, edge));
+  m.material.emissiveNode = materialEmissive.mul(mul).mul(fall).mul(rim);
+ }
  if (k === 'wlit') m.material.emissiveNode = materialEmissive.mul(vertexColor().mul(1 / 0.12));
  if (k === 'wsign') m.material.emissiveNode = materialEmissive.mul(vertexColor());
  if (k === 'wspill') {

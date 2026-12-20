@@ -23,8 +23,15 @@
    "color": "#7a869c",
    "glow": 0.7
   },
+  "snowfall": {
+   "on": true,
+   "count": 5000,
+   "size": 0.006,
+   "area": 35,
+   "streak": 0.15
+  },
   "render": {
-   "exposure": 1.9
+   "exposure": 2.1
   },
   "art": {
    "preset": "Clean",
