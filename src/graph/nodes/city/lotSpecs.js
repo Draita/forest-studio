@@ -67,7 +67,7 @@ export default defineNode({
    });
   }
   /* party walls: the height of the neighbour that shares the edge (wall.nbH), so a taller tower glazes its party wall from the neighbour's roof up (modernpoly partyOpenAt) */
-  /* a neighbour shares the edge when its party edge runs the opposite way on the same line (within 0.7 m) and overlaps it; none found = the wall faces open air, so it is glazed in full (nbH tiny) */
+  /* a neighbour shares the edge when its party edge runs the opposite way on the same line (within 0.7 m) and overlaps it; none found = nbH stays unset and the style's partyFrom floor decides (keeps the triangle count down: concrete / brick party walls stay blank) */
   const dir = w => { const l = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) || 1; return [(w.b[0] - w.a[0]) / l, (w.b[1] - w.a[1]) / l]; };
   const share = (w, v) => {
    const d = dir(w), e = dir(v);
@@ -86,7 +86,7 @@ export default defineNode({
      if (o === s) continue;
      for (const v of o.walls) if (v.party && share(w, v)) h = Math.max(h, o.height);
     }
-    w.nbH = h > 0 ? h : 0.0001;
+    if (h > 0) w.nbH = h;
    }
   }
   return { specs };
