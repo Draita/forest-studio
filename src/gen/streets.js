@@ -21,6 +21,9 @@ import { specFromLot } from '../graph/lib/buildingPipeline.js';
 import ERA from '../lib/streetEras.json' with { type: 'json' };
 import LAMP_KIT from '../lib/lampKits.json' with { type: 'json' };
 
+const PL = KIT.road.poolLight;
+/* material keys whose vertices carry the pool light attribute 'pl' (propmats.js poolEmissive reads it) */
+const POOLK = new Set(['asphalt', 'mark', 'pavers', 'granite', 'slush', 'cobble', 'setts', 'herringbone', 'fan', 'rsnow', 'rwet']);
 const WORLD = (x, z) => [0.5 + x / 900, 0.5 - z / 900];
 /* mesh accumulator for one key */
 class Acc {
@@ -221,6 +224,23 @@ export function buildStreets(P, deps) {
    r *= 1 + f * (q.t[0] - 1);
    g *= 1 + f * (q.t[1] - 1);
    b *= 1 + f * (q.t[2] - 1);
+  }
+  return [r, g, b];
+ };
+ /* added LIGHT of the pools at (x, z) (linear rgb, before gain): per pool lum * col * (1 - t)^2 / (1 + t * r^2 / core^2), t = d^2 / r^2: inverse-square-ish near the lamp, smooth to 0 (and zero slope) at r. KIT.road.poolLight */
+ const poolLight = (x, z) => {
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  for (const q of pools) {
+   const dx = x - q.x;
+   const dz = z - q.z;
+   if (dx * dx + dz * dz >= q.r * q.r) continue;
+   const t = (dx * dx + dz * dz) / (q.r * q.r);
+   const f = (q.lum * (1 - t) ** PL.exp) / (1 + (t * q.r * q.r) / (PL.core * PL.core));
+   r += f * q.col[0];
+   g += f * q.col[1];
+   b += f * q.col[2];
   }
   return [r, g, b];
  };
@@ -754,7 +774,7 @@ export function buildStreets(P, deps) {
   for (const o of pts) {
    const q = KIT.road.pool[o.type];
    if (!q) continue;
-   pools.push({ x: o.x + q.off * Math.sin(o.rot), z: o.z + q.off * Math.cos(o.rot), r: q.r, k: q.k, t: q.tint });
+   pools.push({ x: o.x + q.off * Math.sin(o.rot), z: o.z + q.off * Math.cos(o.rot), r: q.r, k: q.k, t: q.tint, lum: q.lum, col: q.col, type: o.type });
   }
  for (const j of snowJobs) j();
  {
@@ -883,12 +903,24 @@ export function buildStreets(P, deps) {
   if (gg) (parts[k] ??= []).unshift(gg);
  }
  for (const b of A.__banks ?? []) (parts.rsnow ??= []).push(b);
+ /* every geometry of a pool key gets 'pl' (merge needs equal attributes): the lamp pools' light at each vertex, 0 when the town has no pools */
+ if (pools.length)
+  for (const k in parts)
+   if (POOLK.has(k))
+    for (const x of parts[k]) {
+     const P = x.attributes.position;
+     const a = new Float32Array(P.count * 3);
+     for (let i = 0; i < P.count; i++) a.set(poolLight(P.getX(i), P.getZ(i)), i * 3);
+     x.setAttribute('pl', new THREE.BufferAttribute(a, 3));
+    }
  for (const k in parts) {
   const m = mergeGeometries(parts[k].map(x => (x.index ? x.toNonIndexed() : x)));
   if (m) g[k] = m;
   stats.tris += m ? m.attributes.position.count / 3 : 0;
  }
  stats.props = pts.length;
+ stats.pools = pools.length;
+ stats.poolLamps = pts.filter(o => KIT.road.pool[o.type]).length;
  stats.lamps = lamps.length;
  const crowdG = {};
  for (const t in crowd) {
@@ -899,5 +931,5 @@ export function buildStreets(P, deps) {
    stats.tris += m ? m.attributes.position.count / 3 : 0;
   }
  }
- return { g, crowd: crowdG, lamps, walks, specs, junctions: J, walls, buildings, stats };
+ return { g, pools, crowd: crowdG, lamps, walks, specs, junctions: J, walls, buildings, stats };
 }

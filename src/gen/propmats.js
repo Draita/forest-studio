@@ -1,7 +1,7 @@
 // ---------- prop materials: scanned Poly Haven sets (CC0) and the procedural ones (end grain, carrot, carved runes), the PM registry and propMesh ----------
 import { cvs } from '../lib/dom.js';
 import * as THREE from 'three/webgpu';
-import { materialEmissive, vertexColor } from 'three/tsl';
+import { materialEmissive, vertexColor, uniform, attribute, diffuseColor, float, vec3 } from 'three/tsl';
 import { createNoise2D } from 'simplex-noise';
 import { mul, sstep } from '../lib/util.js';
 import { normTex, hNorm, AS } from '../lib/tex.js';
@@ -356,6 +356,13 @@ const nodeKeyHash = str => {
  for (let i = 0; i < str.length; i++) h = ((h * 33) ^ str.charCodeAt(i)) >>> 0;
  return h.toString(36);
 };
+/* lamp light pools (streetKit.json road.poolLight): night factor 0..1 shared by every pool material, set by townLight (graph/sinks/city.js) / the street layer; emissive = albedo * baked per-vertex light 'pl' * gain * night */
+export const POOL = uniform(0);
+const poolEmissive = () => {
+ const PL = KIT.road.poolLight;
+ return diffuseColor.rgb.max(vec3(float(PL.albedoMin))).mul(attribute('pl', 'vec3')).mul(POOL.mul(float(PL.gain)));
+};
+const POOLK = new Set(['asphalt', 'mark', 'pavers', 'granite', 'slush', 'cobble', 'setts', 'herringbone', 'fan', 'rsnow']);
 const EMIT = new Set(['bulb', 'fairy', 'bulbNa', 'bulbLed', 'led', 'carhead', 'cartail']);
 export const propMesh = (G, k, on) => {
  const sn = k === 'rsnow' || k === 'snow';
@@ -395,6 +402,18 @@ export const propMesh = (G, k, on) => {
   m.material.lqRoad = 1; /* Live: wider SSR ramp + streak (live/pipe.js) */
   const ck = `asphalt:${nodeKeyHash(JSON.stringify(KIT.road.wet))}`;
   m.material.customProgramCacheKey = () => ck;
+ }
+ /* lamp pools: street meshes carrying the baked light attribute 'pl'; the cache key adds the pool params (plain material, node contents are not in the pipeline key) */
+ if (POOLK.has(k) && G.g[k].attributes.pl) {
+  const pe = poolEmissive();
+  if (sn) {
+   m.material.userData.poolE = pe;
+   m.material.emissiveNode = m.material.emissiveNode.add(pe);
+  } else {
+   m.material.emissiveNode = m.material.emissiveNode ? m.material.emissiveNode.add(pe) : pe;
+   const ck = `${k}:${nodeKeyHash(JSON.stringify([k === 'asphalt' ? KIT.road.wet : null, KIT.road.poolLight]))}:pool`;
+   m.material.customProgramCacheKey = () => ck;
+  }
  }
  m.castShadow = m.receiveShadow = k !== 'rune';
  return m;

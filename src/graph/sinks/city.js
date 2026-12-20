@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildingMesh } from '../../gen/buildings.js';
-import { propMesh } from '../../gen/propmats.js';
+import { propMesh, POOL } from '../../gen/propmats.js';
 import { streetProp, propSet } from '../../gen/streetProps.js';
 import { townStrings } from '../../lib/streetLights.js';
 import { wetRamp } from '../../gen/streets.js';
@@ -445,9 +445,10 @@ export function applyTown(group, town, opts = {}) {
 
 /* lights on/off without a rebuild: uniforms only (string bulbs 40 or unlit; shop windows warm glow or daytime glass with a faint interior).
    ponytail: the shop-glow material is shared by every town layer, so the last town set wins; per-town clones if towns ever differ */
-export function townLight(group, on) {
+export function townLight(group, on, night = on ? 1 : 0) {
  const st = group.userData.townSink;
  winOn = !!on;
+ POOL.value = night;
  group.traverse(o => {
   if (o.userData.winLit) o.material.emissiveIntensity = on ? o.userData.winGlow ?? 2.4 : 0;
  });

@@ -99,6 +99,7 @@ import { vigA, VIG, setDenoise, applyArt, compose, grainTick, BW } from './film.
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
 import { PM, propMesh, clothMat } from './gen/propmats.js';
 import { buildStreets, wetRamp } from './gen/streets.js';
+import KIT_STREET from './lib/streetKit.json' with { type: 'json' };
 import { setCrowd } from './lib/streetPeople.js';
 import { sceneHash } from './devhash.js';
 import { createWorld } from './graph/world.js';
@@ -2358,7 +2359,13 @@ const aimSun = () => {
  sun.target.updateMatrixWorld();
 };
 // a town's string bulbs and shop glow: p.light 'auto' follows the sun (on below 4 deg), 'on' / 'off' force it; uniforms only, no rebuild
-const townLit = o => townLight(o, o.userData.p.light === 'on' || (o.userData.p.light !== 'off' && S.sun.elev < 4));
+const townLit = o => {
+ const on = o.userData.p.light === 'on' || (o.userData.p.light !== 'off' && S.sun.elev < 4);
+ /* lamp pools fade in with the dusk (streetKit.json road.poolLight: 0 at dayElev, 1 at fullElev), 'on' forces them full */
+ const PL = KIT_STREET.road.poolLight;
+ const k = o.userData.p.light === 'on' ? 1 : o.userData.p.light === 'off' ? 0 : Math.min(1, Math.max(0, (PL.dayElev - S.sun.elev) / (PL.dayElev - PL.fullElev)));
+ townLight(o, on, k * k * (3 - 2 * k));
+};
 export const applySun = () => {
  clampS('sun');
  world.sky('sun');
@@ -2772,7 +2779,7 @@ const lqSheen = new Map(),
    /* a person's trail patch is snow, not clothing: no sheen (glowed as a pale square at grazing angles), and it follows snowMat's Live nodes like the terrain */
    /* roof / prop snow (propmats.js snowClone) too, but with the sparse, dimmer, footprint-faded glint (snowmat.js snowLiveN): the ground's read as salt on far roofs */
    if (o.userData.patch || m.userData.snowW || m.userData.snowL) {
-    sn(m, snowMat.roughnessNode, m.userData.snowW ? snowLiveN() : snowMat.emissiveNode);
+    sn(m, snowMat.roughnessNode, m.userData.snowW ? (m.userData.poolE ? snowLiveN().add(m.userData.poolE) : snowLiveN()) : snowMat.emissiveNode);
     return;
    }
    let p = o;

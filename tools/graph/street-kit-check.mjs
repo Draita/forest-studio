@@ -197,6 +197,40 @@ cur.streetNames = H(STREET_NAMES);
    ok(W.sum / W.n < WF.meanMax, `${name}: mean wetness ${(W.sum / W.n).toFixed(2)} < ${WF.meanMax} (damp road, not a sheet)`);
    ok(W.jumps / W.pairs < 0.01, `${name}: wetness smooth along the road (${(100 * W.jumps / W.pairs).toFixed(2)}% of neighbour steps > ${WF.jump})`);
    ok(worst < 0.7, `${name}: no junction wet all over (worst ${(worst * 100).toFixed(0)}% glossy)`);
+   if (name === 'Modern city') {
+    /* lamp light pools (road.poolLight): one pool per lamp of a pool type, light at the centre, none beyond every radius, none at all on the old-era keys' absence */
+    const PLK = KIT.road.poolLight;
+    const pools = R.pools;
+    ok(pools.length > 0 && pools.length === R.stats.poolLamps, `${name}: ${pools.length} pools = ${R.stats.poolLamps} pool-type lamps`);
+    const keys = ['asphalt', 'rwet', 'rsnow', 'pavers'].filter(k => R.g[k]);
+    ok(keys.every(k => R.g[k].attributes.pl?.count === R.g[k].attributes.position.count), `${name}: pl attribute on ${keys.join(' ')}`);
+    let near = 0;
+    let nearOk = 0;
+    let far = 0;
+    let farBad = 0;
+    let maxL = 0;
+    for (const k of keys) {
+     const P = R.g[k].attributes.position;
+     const L = R.g[k].attributes.pl;
+     for (let i = 0; i < P.count; i++) {
+      const lum = L.getX(i) + L.getY(i) + L.getZ(i);
+      maxL = Math.max(maxL, lum);
+      const d = pools.reduce((m, q) => Math.min(m, Math.hypot(P.getX(i) - q.x, P.getZ(i) - q.z) / q.r), 9);
+      const dm = pools.reduce((m, q) => Math.min(m, Math.hypot(P.getX(i) - q.x, P.getZ(i) - q.z)), 99);
+      if (dm < 1.5) {
+       near++;
+       if (lum > 0.3) nearOk++;
+      }
+      if (d >= 1) {
+       far++;
+       if (lum !== 0) farBad++;
+      }
+     }
+    }
+    say(`pool light ${name}: ${near} vertices within 1.5 m of a centre (${nearOk} lit > 0.3), ${far} beyond every radius (${farBad} lit), peak ${maxL.toFixed(2)}, gain ${PLK.gain}`);
+    ok(near > 0 && nearOk / near > 0.95, `${name}: vertices within 1.5 m of a pool centre carry light (${nearOk}/${near})`);
+    ok(far > 0 && farBad === 0, `${name}: no pool light beyond r (${far} vertices)`);
+   }
   }
  }
 }
