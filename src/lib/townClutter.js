@@ -11,11 +11,13 @@ import { mul } from './util.js';
 import { floorRing } from '../graph/nodes/building/common.js';
 import { centroid, segDist } from '../graph/lib/citygeo.js';
 
+import { doorSpots } from './townLamps.js';
 import KIT from './streetKit.json' with { type: 'json' };
 
 /* street-name plaques: edge i reads name (i * stride) % n; per-type caps; door-side props and their odds (streetKit.json) */
 export const STREET_NAMES = KIT.streetNames.names;
-const CAP = KIT.caps;
+const CL = KIT.clutter;
+const CAP = { ...CL.caps, ...KIT.caps };
 const SIDE = KIT.doorSide.odds;
 
 export function townClutter(town, specs, gy = 0) {
@@ -23,6 +25,12 @@ export function townClutter(town, specs, gy = 0) {
  if (!S?.verts?.length) return [];
  const out = [];
  const n = {};
+ /* every street door (world xz): the new clutter keeps CL.doorClear m off all of them */
+ const DS = doorSpots(specs);
+ /* street edges: the new ground clutter keeps CL.roadClear m beyond the carriageway edge */
+ const roads = S.edges.filter(e => e.cls !== 'track').map(e => [S.verts[e.a], S.verts[e.b], (e.w ?? 4) / 2 + CL.roadClear]);
+ const onRoad = (x, z) => roads.some(r => segDist([x, z], r[0], r[1]) < r[2]);
+ const nearDoor = (x, z) => DS.some(d => Math.hypot(d[0] - x, d[1] - z) < CL.doorClear);
  const cars = town.life?.cars ?? [];
  const add = (type, x, z, rot, v = 0, more = {}) => {
   if ((n[type] ?? 0) >= (CAP[type] ?? 99)) return false;
@@ -52,6 +60,36 @@ export function townClutter(town, specs, gy = 0) {
   for (const i of street) ring.push({ e: at(i), y0 });
   const doors = (spec.modules ?? []).filter(m => m.type === 'door' && m.floor === 0 && street.includes(m.wall));
   const sh = spec.shop && street.includes(spec.shop.wall) ? spec.shop : null;
+  /* own hash stream: door-side clutter, window boxes, shop signs (the older rolls below stay as they were) */
+  const rc = mul((spec.seed | 0) * 271 + 13);
+  for (const m of doors) {
+   const e = at(m.wall);
+   const shop = sh && m.wall === sh.wall;
+   const side = rc() < 0.5 ? -1 : 1;
+   const u = m.u + side * (m.w / 2 + CL.door.gap);
+   const f = rc();
+   const tab = shop ? CL.door.shopOdds : CL.door.odds;
+   let acc = 0;
+   const t = tab.find(([, p]) => (acc += p) > f)?.[0];
+   const yaw = rc() - 0.5;
+   if (t && u > 0.5 && u < e.len - 0.5) {
+    const [x, z] = W(e, u, CL.door.off[t]);
+    if (!nearDoor(x, z) && !onRoad(x, z)) add(t, x, z, e.rot + (CL.door.turn[t] ? yaw * 0.6 : 0), rc());
+   }
+   if (shop && rc() < CL.shopSign.odds) {
+    const u2 = m.u - side * (m.w / 2 + CL.shopSign.gap);
+    if (u2 > 0.5 && u2 < e.len - 0.5) {
+     const [x, z] = W(e, u2, 0.05);
+     if (!nearDoor(x, z)) add('shop-sign', x, z, e.rot, rc(), { y: y0 + CL.shopSign.y });
+    }
+   }
+  }
+  for (const m of spec.modules ?? []) {
+   if (m.type !== 'window' || m.floor !== 0 || !street.includes(m.wall) || rc() >= CL.flowerBox) continue;
+   const e = at(m.wall);
+   const [x, z] = W(e, m.u, 0.04);
+   if (!nearDoor(x, z)) add('flower-box', x, z, e.rot, rc(), { y: y0 + m.y + 0.12 });
+  }
   for (const m of doors) {
    const e = at(m.wall);
    const shop = sh && m.wall === sh.wall;
@@ -102,6 +140,7 @@ export function townClutter(town, specs, gy = 0) {
  }
  /* junctions nearest the market: grit bins on a corner, a name plaque on the nearest street-wall corner */
  const rj = mul(S.verts.length * 389 + 17);
+ const rb = mul(S.verts.length * 577 + 3);
  const deg = new Map();
  for (const e of S.edges) {
   deg.set(e.a, (deg.get(e.a) ?? 0) + 1);
@@ -132,6 +171,10 @@ export function townClutter(town, specs, gy = 0) {
    if (d < ed) [ei, ed] = [q, d];
   });
   add('name-plaque', px, pz, e.rot, ((ei * KIT.streetNames.stride) % STREET_NAMES.length + 0.5) / STREET_NAMES.length, { y: y0 + 2.7 });
+  if (rb() < CL.bollard) for (const k of [2.6, 3.4]) {
+   const [x, z] = [e.a[0] + e.dx * (u < 1 ? k : e.len - k) + e.dz * 0.5, e.a[1] + e.dz * (u < 1 ? k : e.len - k) - e.dx * 0.5];
+   if (!nearDoor(x, z) && !onRoad(x, z)) add('cast-bollard', x, z, e.rot, 0);
+  }
   if (rj() < 0.5) {
    const [x, z] = [e.a[0] + e.dx * (u < 1 ? 1.2 : e.len - 1.2) + e.dz * 0.55, e.a[1] + e.dz * (u < 1 ? 1.2 : e.len - 1.2) - e.dx * 0.55];
    add('grit-bin', x, z, e.rot, rj());
