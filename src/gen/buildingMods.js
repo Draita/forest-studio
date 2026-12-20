@@ -463,10 +463,11 @@ function roomQuad(B, f, x0, y0, x1, y1, z, col, mode, key = 'wroom') {
  B.quad(key, toW(f, x0, y0, z), toW(f, x1, y0, z), toW(f, x1, y1, z), toW(f, x0, y1, z), f.n, col, { uv: [[bx, by], [bx + ux, by], [bx + ux, by + uy], [bx, by + uy]] });
 }
 /* office zones: runs of 3-8 bays of one floor share one lit state and glow colour (a returned cell id per bay) */
-const zoneCells = (M, wall, k, n, salt = 0) => {
+export const zoneCells = (M, wall, k, n, salt = 0) => {
  const z = [];
  for (let i = 0; z.length < n; i++) {
-  const len = 3 + Math.floor(hh(M.sd + wall * 7 + salt, 950 + k, i) * 6);
+  const [z0, z1] = M.look.zone || ML.zone;
+  const len = z0 + Math.floor(hh(M.sd + wall * 7 + salt, 950 + k, i) * (z1 - z0 + 1));
   for (let j = 0; j < len && z.length < n; j++) z.push(500 + i);
  }
  return z;

@@ -125,6 +125,26 @@ for (let sdv = 1; sdv <= 30; sdv++) {
 const lf = nl / tot;
 ok(lf > 0.1 && lf < 0.7 && sdLit.every(x => x > 0 && x < 1), `curtain wall: lit share at night ${(lf * 100).toFixed(0)} % (towers ${Math.min(...sdLit).toFixed(2)}..${Math.max(...sdLit).toFixed(2)}), none 0 or 100 %`);
 ok(nb / nl > 0.05 && nb / nl < 0.6 && nc / nl > 0.1 && nc / nl < 0.9, `curtain wall: lit windows vary (blinds ${(nb / nl * 100).toFixed(0)} %, cool ${(nc / nl * 100).toFixed(0)} %)`);
+{
+ const CBL = LOOKJ.styles.concreteBlock;
+ let n = 0;
+ let l = 0;
+ let dead = 0;
+ for (let sdv = 1; sdv <= 60; sdv++) {
+  const Mc = { look: CBL, sd: sdv * 7919 + 13, tone: 1 };
+  let nn = 0;
+  let ll = 0;
+  for (let fl = 1; fl < 5; fl++) for (const cell of BM.zoneCells(Mc, 0, fl, 4)) {
+   nn++;
+   if (BM.litOf(Mc, 0, fl, cell)) ll++;
+  }
+  n += nn;
+  l += ll;
+  if (ll === 0) dead++;
+ }
+ const sh = l / n;
+ ok(sh > CBL.lit.on[0] * 0.6 && sh < 1 && dead <= 6, `concrete block: lit share at night ${(sh * 100).toFixed(0)} % (data ${CBL.lit.on[0]}..${CBL.lit.on[1]}), ${dead}/60 street walls fully dark`);
+}
 let towers = 0;
 let crowned = 0;
 let lobbyOk = 0;
