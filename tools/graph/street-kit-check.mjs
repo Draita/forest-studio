@@ -370,6 +370,24 @@ cur.streetNames = H(STREET_NAMES);
     say(`pool light ${name}: ${near} vertices within 1.5 m of a centre (${nearOk} lit > 0.3), ${far} beyond every radius (${farBad} lit), peak ${maxL.toFixed(2)}, gain ${PLK.gain}`);
     ok(near > 0 && nearOk / near > 0.95, `${name}: vertices within 1.5 m of a pool centre carry light (${nearOk}/${near})`);
     ok(far > 0 && farBad === 0, `${name}: no pool light beyond r (${far} vertices)`);
+    /* lamp air glow (gen/lampGlow.json): one halo quad and one cone per lit lamp, no light at day, rising with fog */
+    {
+     const GD = await imp('src/gen/lampGlowData.js');
+     const heads = R.lamps.filter(l => GD.isLit(l.t)).map(l => ({ x: l.x, y: l.y, z: l.z, gy: l.gy, type: l.t }));
+     const { halo, cone } = GD.glowGeometry(heads);
+     const seg = json('src/gen/lampGlow.json').cone.segments;
+     ok(heads.length > 0 && heads.length === R.stats.poolLamps, `${name}: ${heads.length} lit lamp heads = ${R.stats.poolLamps} pool-type lamps`);
+     ok(halo.attributes.position.count === heads.length * 4 && halo.index.count === heads.length * 6, `${name}: one halo quad per lit lamp (${halo.attributes.position.count / 4})`);
+     ok(cone.attributes.position.count === heads.length * seg * 2 && cone.index.count === heads.length * seg * 6, `${name}: one cone per lit lamp (${cone.attributes.position.count / (seg * 2)})`);
+     ok(heads.every(h => h.y > h.gy), `${name}: every lamp head is above its ground`);
+     const d0 = GD.glowGain(0, 0.1, 9000, true);
+     ok(d0.halo === 0 && d0.cone === 0, `${name}: glow gain is 0 at day even in fog and snow`);
+     const gs = [0, 0.01, 0.02, 0.04, 0.1].map(f => GD.glowGain(1, f));
+     ok(gs.every((g, i) => !i || (g.halo > gs[i - 1].halo && g.cone > gs[i - 1].cone) || g.cone >= gs[i - 1].cone) && gs[3].halo > gs[0].halo && gs[3].cone > gs[0].cone && gs[3].grow > gs[0].grow, `${name}: glow gain rises with fog (${gs.map(g => g.halo.toFixed(2)).join(' < ')})`);
+     ok(GD.glowGain(1, 0, 8000, true).cone > GD.glowGain(1, 0).cone, `${name}: falling snow adds cone gain`);
+     const c = GD.lampColour('led-pole');
+     ok(Math.max(...c) === 1 && c.every(v => v > 0), `${name}: glow colour from road.pool.<type>.col (${c.map(v => v.toFixed(2))})`);
+    }
    }
   }
  }

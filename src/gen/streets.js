@@ -945,7 +945,7 @@ export function buildStreets(P, deps) {
   if (G.lt) {
    const c = Math.cos(o.rot);
    const s = Math.sin(o.rot);
-   lamps.push({ x: o.x + G.lt[0] * c + G.lt[2] * s, y: y + G.lt[1], z: o.z - G.lt[0] * s + G.lt[2] * c, k: vary?.lk ?? G.lk, b: vary?.bright ?? 1 });
+   lamps.push({ x: o.x + G.lt[0] * c + G.lt[2] * s, y: y + G.lt[1], z: o.z - G.lt[0] * s + G.lt[2] * c, k: vary?.lk ?? G.lk, b: vary?.bright ?? 1, t: o.type, gy: y });
   }
  }
  const g = {};
