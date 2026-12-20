@@ -289,6 +289,70 @@
     "other": "af371734f5d975a0"
    }
   },
+  "preset:Modern city": {
+   "1": {
+    "geometry": "ff0cde8ba233ad0f",
+    "instances": "c26e393bddd5cbf6",
+    "fields": "11bb591d2211ba12",
+    "other": "b204ac4a0bfba928"
+   },
+   "2": {
+    "geometry": "ff0cde8ba233ad0f",
+    "instances": "c26e393bddd5cbf6",
+    "fields": "11bb591d2211ba12",
+    "other": "b204ac4a0bfba928"
+   },
+   "3": {
+    "geometry": "ff0cde8ba233ad0f",
+    "instances": "c26e393bddd5cbf6",
+    "fields": "11bb591d2211ba12",
+    "other": "b204ac4a0bfba928"
+   },
+   "4": {
+    "geometry": "ff0cde8ba233ad0f",
+    "instances": "c26e393bddd5cbf6",
+    "fields": "11bb591d2211ba12",
+    "other": "b204ac4a0bfba928"
+   },
+   "5": {
+    "geometry": "ff0cde8ba233ad0f",
+    "instances": "c26e393bddd5cbf6",
+    "fields": "11bb591d2211ba12",
+    "other": "b204ac4a0bfba928"
+   }
+  },
+  "preset:Mixed town": {
+   "1": {
+    "geometry": "ff0cde8ba233ad0f",
+    "instances": "c26e393bddd5cbf6",
+    "fields": "11bb591d2211ba12",
+    "other": "db4da50a19e0a3b7"
+   },
+   "2": {
+    "geometry": "ff0cde8ba233ad0f",
+    "instances": "c26e393bddd5cbf6",
+    "fields": "11bb591d2211ba12",
+    "other": "db4da50a19e0a3b7"
+   },
+   "3": {
+    "geometry": "ff0cde8ba233ad0f",
+    "instances": "c26e393bddd5cbf6",
+    "fields": "11bb591d2211ba12",
+    "other": "db4da50a19e0a3b7"
+   },
+   "4": {
+    "geometry": "ff0cde8ba233ad0f",
+    "instances": "c26e393bddd5cbf6",
+    "fields": "11bb591d2211ba12",
+    "other": "db4da50a19e0a3b7"
+   },
+   "5": {
+    "geometry": "ff0cde8ba233ad0f",
+    "instances": "c26e393bddd5cbf6",
+    "fields": "11bb591d2211ba12",
+    "other": "db4da50a19e0a3b7"
+   }
+  },
   "preset:Snowy old town": {
    "1": {
     "geometry": "6bf4a33b0e10d212",
@@ -703,70 +767,6 @@
     "instances": "27ca693fed7ac8a1",
     "fields": "9b7a9de8036a7ac7",
     "other": "4cb976c80f8b0185"
-   }
-  },
-  "preset:Modern city": {
-   "1": {
-    "geometry": "ff0cde8ba233ad0f",
-    "instances": "c26e393bddd5cbf6",
-    "fields": "11bb591d2211ba12",
-    "other": "f47bd2d297bbb4a5"
-   },
-   "2": {
-    "geometry": "ff0cde8ba233ad0f",
-    "instances": "c26e393bddd5cbf6",
-    "fields": "11bb591d2211ba12",
-    "other": "f47bd2d297bbb4a5"
-   },
-   "3": {
-    "geometry": "ff0cde8ba233ad0f",
-    "instances": "c26e393bddd5cbf6",
-    "fields": "11bb591d2211ba12",
-    "other": "f47bd2d297bbb4a5"
-   },
-   "4": {
-    "geometry": "ff0cde8ba233ad0f",
-    "instances": "c26e393bddd5cbf6",
-    "fields": "11bb591d2211ba12",
-    "other": "f47bd2d297bbb4a5"
-   },
-   "5": {
-    "geometry": "ff0cde8ba233ad0f",
-    "instances": "c26e393bddd5cbf6",
-    "fields": "11bb591d2211ba12",
-    "other": "f47bd2d297bbb4a5"
-   }
-  },
-  "preset:Mixed town": {
-   "1": {
-    "geometry": "ff0cde8ba233ad0f",
-    "instances": "c26e393bddd5cbf6",
-    "fields": "11bb591d2211ba12",
-    "other": "a24a3455ad4beae0"
-   },
-   "2": {
-    "geometry": "ff0cde8ba233ad0f",
-    "instances": "c26e393bddd5cbf6",
-    "fields": "11bb591d2211ba12",
-    "other": "a24a3455ad4beae0"
-   },
-   "3": {
-    "geometry": "ff0cde8ba233ad0f",
-    "instances": "c26e393bddd5cbf6",
-    "fields": "11bb591d2211ba12",
-    "other": "a24a3455ad4beae0"
-   },
-   "4": {
-    "geometry": "ff0cde8ba233ad0f",
-    "instances": "c26e393bddd5cbf6",
-    "fields": "11bb591d2211ba12",
-    "other": "a24a3455ad4beae0"
-   },
-   "5": {
-    "geometry": "ff0cde8ba233ad0f",
-    "instances": "c26e393bddd5cbf6",
-    "fields": "11bb591d2211ba12",
-    "other": "a24a3455ad4beae0"
    }
   }
  }

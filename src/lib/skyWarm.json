@@ -1,0 +1,8 @@
+{
+ "_": "warm horizon band toward the sun's azimuth (graph/sinks/sky.js skyGen): extra warm tint on top of the small constant one, only while the sun is low. warm = strength at sun elevation <= lowElev (0 = off), fadeElev = elevation (deg) where it is gone again, band = exponent of (1 - sky height) so a bigger number hugs the horizon, away = how much the opposite side cools (x warm), the luminance is kept (hue shift only).",
+ "warm": 0.22,
+ "lowElev": 0,
+ "fadeElev": 18,
+ "band": 3,
+ "away": 0.5
+}

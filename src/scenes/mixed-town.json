@@ -7,8 +7,9 @@
    "shapeR": 420
   },
   "sky": {
-   "top": "#2a2c36",
-   "bottom": "#968e90",
+   "_": "blue-hour sky: deep blue-grey zenith, pale cool horizon (the warm sits near the sun via its own light); the sky fill lights the shadows cool, the lamp pools and window spill keep the warm. fog.color follows the horizon so the depth haze takes the sky colour.",
+   "top": "#1b2742",
+   "bottom": "#8f9ab0",
    "exponent": 1.1,
    "intensity": 1
   },
@@ -19,8 +20,8 @@
    "color": "#ff9d62"
   },
   "fog": {
-   "density": 0.0013,
-   "color": "#7f7c80",
+   "density": 0.0022,
+   "color": "#7a869c",
    "glow": 0.7
   },
   "render": {

@@ -8,7 +8,10 @@
   "snow": 0.4,
   "fogRef": 0.04,
   "snowRef": 8000,
-  "haloGrow": 1.4
+  "haloGrow": 1.4,
+  "dayFull": 2,
+  "dayOff": 10,
+  "_day": "dayFull / dayOff = sun elevation (deg): the glow is full at or below dayFull and gone at or above dayOff (smoothstep), even for presets that force their lamps on"
  },
  "halo": {
   "_": "billboard quad (corners placed on the CPU per frame by orientHalo, no vertex-shader placement) per lamp head: radius m (default, per type in types), strength = peak additive alpha at the head centre, falloff = gaussian steepness of exp(-falloff * d^2) (d 0..1 across the quad, also squared-faded to 0 at the edge), lift = metres the quad centre sits above the head so the glow wraps the lantern",
@@ -64,13 +67,19 @@
  "live": {
   "_": "Live screen-space glow (live/lampGlowPass.js; no scene meshes): max = nearest lamps drawn per frame, scale = overall multiplier on the radiance added before tone mapping, bias = metres a surface may sit in front of the head before it hides the lamp, tail = share of the halo that is the wide faint tail (the rest is the gaussian core), core = gaussian core width as a fraction of the radius, coneRay = metres of cone path counted at full density (strength of the cone before gating by fog / snow)",
   "max": 48,
+  "fwdMin": -0.35,
+  "angMax": 0.1,
+  "farGain": 8,
+  "farRef": 100,
   "scale": 0.6,
   "bias": 0.35,
   "tail": 0.3,
-  "core": 0.2,
+  "core": 0.3,
   "coneRay": 1.0,
   "upLift": 0.1,
   "upSoft": 0.25,
+  "_far": "max = nearest lamps that face the camera (cos of the angle to the view axis above fwdMin, so lamps behind do not use slots)",
+  "_far2": "angMax = largest angular radius (rad) of a halo, so lamps near the lens do not bloom wider than this; farGain / farRef = far lamps glow (1 + farGain * clamp(distance / farRef)) times stronger",
   "_up": "the housing / cap blocks upward light: the halo fades out above the head; at the ray's closest approach, height above the head minus upLift (m) over upSoft x radius goes from full (below) to none (above)"
  }
 }
