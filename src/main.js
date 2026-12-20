@@ -165,6 +165,7 @@ export let grainC = null;
 
 if (location.hash === '#dev')
  window.fs = {
+  macro /* the 10 km world state (grid, H): a dev import() of world.js after an HMR update gets a separate, empty module */,
   ecam,
   pcam,
   ctlE,
