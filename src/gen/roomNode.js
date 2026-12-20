@@ -54,7 +54,7 @@ export const roomEmissive = R => {
  const tintRaw = vec3(H(4), H(5), H(6)).mul(R.tint[1] - R.tint[0]).add(R.tint[0]);
  const tint = mix(grey, tintRaw, R.sat);
  const floorC = tint.mul(R.floorK ?? 0.4);
- const ceilC = vec3(R.ceilK ?? 0.85).mul(vec3(1, 1, 0.965));
+ const ceilC = tint.mul(R.ceilK ?? 0.85);
  let alb = mix(tint, tint.mul(R.sideDim ?? 0.85), isSide);
  alb = mix(alb, mix(floorC, ceilC, isCeil), isFlat);
  /* a ceiling lamp: light falls off from it; its own disc (or strip) shows on the ceiling */
@@ -168,14 +168,14 @@ export const darkEmissive = R => {
  const tintRaw = vec3(H(4), H(5), H(6)).mul(R.tint[1] - R.tint[0]).add(R.tint[0]);
  const tint = mix(grey, tintRaw, R.sat);
  let alb = mix(tint, tint.mul(R.sideDim ?? 0.85), isSide);
- alb = mix(alb, mix(tint.mul(0.4), vec3(0.85), isCeil), isFlat);
+ alb = mix(alb, mix(tint.mul(R.floorK ?? 0.4), tint.mul(R.ceilK ?? 0.85), isCeil), isFlat);
  /* a back-wall cabinet / bookcase silhouette on some rooms */
  const bx = hx.div(w);
  const ca = H(12).mul(0.45);
  const cab = isBack.mul(step(H(11), R.furniture)).mul(step(ca, bx)).mul(step(bx, ca.add(H(13).mul(0.2).add(0.18)))).mul(step(hy, H(14).mul(0.9).add(1.0)));
  alb = alb.mul(float(1).sub(cab.mul(0.7)));
  /* dim daylight in the room: window light falls off with depth into the room, and the ceiling stays dark */
- const lit = float(R.ambient).mul(exp(hz.mul(R.falloff))).mul(float(1).sub(isCeil.mul(0.4)));
+ const lit = float(R.ambient).mul(exp(hz.mul(R.falloff))).mul(float(1).sub(isCeil.mul(R.ceilDark ?? 0.4)));
  let room = alb.mul(lit);
  /* a curtain on one or both sides (fold ripples) or a pulled blind (slats), pale and lit by the day */
  const u01 = xm.div(w);
