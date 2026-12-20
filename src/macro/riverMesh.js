@@ -20,10 +20,13 @@ function build() {
  if (!on) return;
  const { wx, wz } = macro.world;
  const { P, I } = ribbonGeo(ribbons(macro.grid), macro.S.M, wx, wz);
+ /* drop segments that would float or show as dashes: the strip is flat across, so on a slope one bank rises above it (white dashes) */
+ const M = macro.S.M, keep = [], bad = i => { const x = P[i * 3], z = P[i * 3 + 2]; return Math.abs(M(x, z) - P[i * 3 + 1]) > 0.7; };
+ for (let k = 0; k < I.length; k += 6) if (![0, 1, 2, 5].some(j => bad(I[k + j]))) keep.push(...I.slice(k, k + 6));
  const geo = new THREE.BufferGeometry();
  geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
  geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(P.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
- geo.setIndex(new THREE.BufferAttribute(I, 1));
+ geo.setIndex(new THREE.BufferAttribute(new Uint32Array(keep), 1));
  geo.computeBoundingSphere();
  if (!mesh) {
   const m = new THREE.MeshPhysicalNodeMaterial();
@@ -40,8 +43,8 @@ function build() {
   m.polygonOffset = true;
   m.polygonOffsetFactor = -2;
   m.polygonOffsetUnits = -2;
-  /* 0.3 % of the camera distance (3 m at 1 km) over the coarse far chunks */
-  m.positionNode = positionLocal.add(vec3(0, length(positionLocal.xz.sub(cameraPosition.xz)).mul(0.003), 0));
+  /* 0.06 % of the camera distance over the coarse far chunks */
+  m.positionNode = positionLocal.add(vec3(0, length(positionLocal.xz.sub(cameraPosition.xz)).mul(0.0006), 0));
   /* the window cut as a mask, not alphaTest (Live would light the ribbon as a two-sided foliage card: chunks.js mkMat) */
   m.maskNode = max(abs(positionWorld.x), abs(positionWorld.z)).greaterThanEqual(450);
   mesh = new THREE.Mesh(geo, m);
