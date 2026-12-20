@@ -103,6 +103,11 @@ ok(tally.wet / tally.n > 0.08, 'wet (puddle / slush gloss) >= 8%');
  const fm = fl.reduce((a, b) => a + b, 0) / fl.length;
  const fsd = Math.sqrt(fl.reduce((a, b) => a + (b - fm) ** 2, 0) / fl.length);
  ok(fsd > 0.015, `fresh plaza snow brightness varies (std-dev ${fsd.toFixed(4)} > 0.015)`);
+ /* albedo levels: fresh snow near-white (display mean 0.8-0.95), trodden snow clearly darker */
+ const tl = L.filter((_, i) => d.trod[i] > 0.5);
+ const tm = tl.reduce((a, b) => a + b, 0) / tl.length;
+ ok(fm >= 0.8 && fm <= 0.95, `fresh plaza snow albedo mean in [0.8, 0.95] (${fm.toFixed(3)})`);
+ ok(tl.length > 10 && tm < fm - 0.1, `trodden albedo (${tm.toFixed(3)}) is lower than fresh (${fm.toFixed(3)})`);
  ok(d.idx.length / 3 < 5000, `plaza mesh stays small (${d.idx.length / 3} triangles vs ${parts[0].idx.length / 3} street ribbon triangles)`);
 }
 /* every ribbon triangle must face up (the street material draws front faces only: a downward winding hides the ribbon and the terrain snow shows instead); street-centre points sit above the terrain surface (the ground the ribbon is draped on) */
