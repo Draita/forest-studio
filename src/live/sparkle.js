@@ -8,7 +8,7 @@
  *   Pure function of world position: no time, no Math.random, so it is stable frame to frame.
  */
 import {
-  Fn, float, vec3, dFdx, dFdy, normalView, normalWorld, positionWorld, cameraPosition,
+  Fn, float, vec3, smoothstep, mix, dFdx, dFdy, normalView, normalWorld, positionWorld, cameraPosition,
   normalize, reflect, dot, pow, clamp, min, max, floor, fract, select, fwidth, length, log2, exp2, ceil, materialRoughness
 } from 'three/tsl';
 
@@ -37,7 +37,7 @@ export const roughnessAA = Fn(({ roughness, normal }) => {
 
 /* Stochastic snow glint: scalar intensity, 0 except in cells whose random micro normal
  * reflects the sun into the eye. density = fraction of cells that sparkle. */
-export const glint = ({ roughness, worldPos = positionWorld, density = 1, size = 0.25, sunDir, sharp = SHARP, fixedCells = false }) => {
+export const glint = ({ roughness, worldPos = positionWorld, density = 1, size = 0.25, sunDir, sharp = SHARP, fixedCells = false, spreadMax = 0.5 }) => {
   /* cell size follows the pixel footprint (power-of-two steps, so cells never pop): far snow gets coarse glints instead of sub-pixel shimmer */
   const ideal = 1 / CELLS;
   const fp = length(fwidth(worldPos));
@@ -48,7 +48,7 @@ export const glint = ({ roughness, worldPos = positionWorld, density = 1, size =
   const h3 = hash13(cell.add(vec3(5.3, 11.9, 2.1)));
   const h4 = hash13(cell.add(vec3(23.4, 7.7, 13.6)));
   const dir = vec3(h1.mul(2).sub(1), h2.mul(2).sub(1), h3.mul(2).sub(1));
-  const spread = min(float(size).mul(roughness), 0.5);
+  const spread = min(float(size).mul(roughness), float(spreadMax));
   const micro = normalize(normalWorld.add(dir.mul(spread)));
   const view = normalize(cameraPosition.sub(worldPos));
   const r = reflect(view.negate(), micro);
@@ -58,12 +58,24 @@ export const glint = ({ roughness, worldPos = positionWorld, density = 1, size =
 };
 
 /* Opt-in helper: sets roughnessNode (AA) and adds sun glint to emissiveNode. */
-export const applySnowSparkle = (material, { sunDir, strength = 1, sunColor = vec3(1, 0.95, 0.85), density = 1, size = 0.25 } = {}) => {
+export const applySnowSparkle = (material, { sunDir, strength = 1, sunColor = vec3(1, 0.95, 0.85), density = 1, size = 0.25, pin = null } = {}) => {
   const base = material.roughnessNode || materialRoughness;
   material.roughnessNode = roughnessAA({ roughness: base, normal: normalView });
-  const g = glint({ roughness: base, density, size, sunDir });
+  const g = pin ? pinGlint(pin, sunDir) : glint({ roughness: base, density, size, sunDir });
   const sun = vec3(sunColor).mul(g).mul(float(strength));
   material.emissiveNode = material.emissiveNode ? material.emissiveNode.add(sun) : sun;
   material.needsUpdate = true;
   return material;
+};
+
+/* Pin-point sparkle shared by every snow surface (street, roofs, props, terrain): fixed ~3 mm cells, a very narrow lobe, weighted toward grazing view and sun-facing normals, amplitude
+ * (not cell size) faded by the pixel footprint so far / blurred snow never turns into discs. K = paving.json snowLook.sparkle (density, sharp, grazeMin, graze, shadeLo, shadeHi, fadeLo, fadeHi, roughness).
+ * Returns a scalar, multiply by sun colour and K.strength yourself. */
+export const pinGlint = (K, sunDir) => {
+  const fp = length(fwidth(positionWorld));
+  const view = normalize(cameraPosition.sub(positionWorld));
+  const g = glint({ roughness: float(1), size: K.spread, spreadMax: K.spread, density: K.density, sunDir, sharp: K.sharp, fixedCells: true });
+  const graze = mix(float(K.grazeMin), float(1), pow(float(1).sub(clamp(dot(normalWorld, view), 0, 1)), K.graze));
+  const sunLit = smoothstep(K.shadeLo, K.shadeHi, dot(normalWorld, normalize(vec3(sunDir))));
+  return g.mul(float(1).sub(smoothstep(K.fadeLo, K.fadeHi, fp))).mul(graze).mul(sunLit);
 };

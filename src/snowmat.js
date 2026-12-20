@@ -2,7 +2,8 @@ import * as THREE from 'three/webgpu';
 import { cvs } from './lib/dom.js';
 import { uniform as tUni } from 'three/tsl';
 import { diffuseColor as tDiff, normalWorld as tNW, max as tMax, dot as tDot, float as tFloat, vec3 as tV3, materialRoughness, positionWorld, fwidth, length as tLen, smoothstep as tSS } from 'three/tsl';
-import { glint } from './live/sparkle.js';
+import { pinGlint } from './live/sparkle.js';
+import PAVE from './lib/paving.json' with { type: 'json' };
 import { bakeGroundNormal, GT_TILE } from './gen/terrain.js';
 import { AS } from './lib/tex.js';
 import { snowJob } from './snowjobs.js';
@@ -80,9 +81,8 @@ export const snowLiveN = () =>
   ? sssN
   : (propGlint ??= sssN.add(
      sunC /* follows the sun like the terrain glint; sunC = colour * intensity, so /0.35 keeps the default sun (0.35) at the old 0.45 */
-      .mul(glint({ roughness: materialRoughness, density: 0.2, sunDir: sunU }))
-      .mul(tFloat(1).sub(tSS(0.006, 0.03, tLen(fwidth(positionWorld)))))
-      .mul(0.45 / 0.35)
+      .mul(pinGlint(PAVE.snowLook.sparkle, sunU))
+      .mul(PAVE.snowLook.sparkle.strength)
     ));
 sssMat(snowMat);
 snowMat.clone = function () {
