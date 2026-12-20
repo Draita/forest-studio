@@ -425,7 +425,9 @@ export const POOL = uniform(0);
 export const LAMP_PC = uniform(0);
 export const poolEmissive = () => {
  const PL = KIT.road.poolLight;
- return diffuseColor.rgb.max(vec3(float(PL.albedoMin))).mul(attribute('pl', 'vec3')).mul(POOL.mul(float(PL.gain)));
+ /* soft cap (PL.cap): emissive / (1 + emissive / cap), so a bright paint or snow under the pool's core reads as lit, not blown out; dark asphalt (low emissive) is unchanged */
+ const em = diffuseColor.rgb.max(vec3(float(PL.albedoMin))).mul(attribute('pl', 'vec3')).mul(POOL.mul(float(PL.gain)));
+ return em.div(vec3(1).add(em.div(float(PL.cap))));
 };
 const POOLK = new Set(['asphalt', 'mark', 'pavers', 'granite', 'slush', 'cobble', 'setts', 'herringbone', 'fan', 'rsnow']);
 const EMIT = new Set(['bulbLant', 'bulb', 'fairy', 'bulbNa', 'bulbLed', 'bulbSod', 'bulbWarm', 'led', 'carhead', 'cartail']);

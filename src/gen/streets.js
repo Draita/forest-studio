@@ -361,6 +361,7 @@ export function buildStreets(P, deps) {
      let dy = 0;
      let wet = 0;
      let bare = 0;
+     let covF = 1;
      if (sp.era === 'old') {
       /* snow heaped against the walls and kerbs, falling off softly toward the middle */
       const heap = sstep(hw - (plaza ? 2.6 : 1.3), hw - 0.05, a);
@@ -504,6 +505,7 @@ export function buildStreets(P, deps) {
        wet = wet * (1 - ins) + JP.wet * (1 - jSl) * ins;
       }
       const cov = Math.min(1, Math.max(0, 1 - bare, ctrS, wind, pile, pack));
+      covF = cov;
       const grit = sstep(0.1, 0.7, 0.5 + 0.5 * n3(x * RS.gritScale, z * RS.gritScale, 131)) * (0.5 + 0.5 * n3(x * 0.7, z * 0.7, 133));
       const edgeT = sstep(0, RS.edgeW, cov) * (1 - sstep(RS.edgeW, RS.edgeW * 2.2, cov));
       col = mixc(col, RS.gritCol, RS.gritMix * grit * Math.min(1, cov * 1.6));
@@ -570,7 +572,7 @@ export function buildStreets(P, deps) {
      /* the groove may dip below the snow base, never below the stones; bare asphalt sinks the cover well under it (no z-fight) */
      const y = sy - 0.035 + (Math.max(d + dy, 0.0) + 0.035) * sstep(0, 0.03, d + 0.02) - 0.03 * bare;
      const [u, v] = WORLD(x, z);
-     row.push(sn.v(x, y, z, u, v, col, wet));
+     row.push(sn.v(x, y, z, u, v, col, [wet, covF]));
     }
     return row;
    });
@@ -613,7 +615,7 @@ export function buildStreets(P, deps) {
        c = c.map((v, i) => v * lp[i]);
        const sy = Ht(x, z) + Y0 + dyAt(sp, hw) * (1 - flat(x, z)) + kh * wob;
        const y = sy - 0.04 + (d + 0.04) * sstep(0, 0.012, d + 0.006);
-       row.push(sn.v(x, y, z, ...WORLD(x, z), c, Math.min(1, K.kerbWet * kr + K.bandWet * band)));
+       row.push(sn.v(x, y, z, ...WORLD(x, z), c, [Math.min(1, K.kerbWet * kr + K.bandWet * band), 1]));
       }
       return row;
      });
