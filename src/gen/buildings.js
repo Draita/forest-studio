@@ -207,12 +207,17 @@ export function buildingMesh(spec, snow = 0) {
   const e = edge(fp, i);
   const nn = [e.nx, 0, e.nz];
   const o = 0.04;
-  const A = [e.a[0] + e.nx * o, 0, e.a[1] + e.nz * o];
-  const Bp = [e.b[0] + e.nx * o, 0, e.b[1] + e.nz * o];
+  /* mitred corners: both foundation quads meet at the offset corner point (a plain per-edge offset leaves a daylight gap at convex corners) */
+  const pe = edge(fp, (i + n - 1) % n);
+  const ne = edge(fp, (i + 1) % n);
+  const mA = 1 / Math.max(0.3, 1 + pe.nx * e.nx + pe.nz * e.nz);
+  const mB = 1 / Math.max(0.3, 1 + ne.nx * e.nx + ne.nz * e.nz);
+  const A = [e.a[0] + (pe.nx + e.nx) * o * mA, 0, e.a[1] + (pe.nz + e.nz) * o * mA];
+  const Bp = [e.b[0] + (ne.nx + e.nx) * o * mB, 0, e.b[1] + (ne.nz + e.nz) * o * mB];
   const up = h => [[A[0], h, A[2]], [Bp[0], h, Bp[2]]];
   const lo = up(-0.6 - 0.5 * Math.max(0, spec.plinth - 0.5));
   const hi = up(spec.plinth);
-  B.quad('stone', lo[0], lo[1], hi[1], hi[0], nn, tint(pal.base, 0.9 + 0.2 * rng()));
+  B.quad('stone', lo[0], lo[1], hi[1], hi[0], nn, tint(pal.base, (0.9 + 0.2 * rng()) * LOOK.wallBase.plinthLift));
  }
  /* walls, soffits, bands: wall faces are cut into ~1.2 m cells so the vertex colours can carry plinth soot, eave and sill streaks and blotches */
  const wins = [];
@@ -839,16 +844,18 @@ export function buildingMesh(spec, snow = 0) {
        for (let t = 0.2; t < len - 0.2; t += 0.3 + rng() * 0.6) {
         if (rng() < 0.35) continue;
         const u = t / len;
-        const L = (0.12 + rng() * 0.5) * sn;
+        const L0 = (0.12 + rng() * 0.5) * sn;
         if (dl > 0.05) {
-         /* tapered spikes (own hash stream, the rng draws above stay untouched): thickness grows with length, wobble and a slight bend per icicle, a milky frozen collar at the lip, sometimes a shorter twin beside it */
          const IC = LOOK.ice;
+         const L = L0 * (1 + IC.corner * Math.max(0, 1 - Math.min(t, len - t) / IC.cornerReach));
+         /* tapered spikes (own hash stream, the rng draws above stay untouched): thickness grows with length, wobble and a slight bend per icicle, a milky frozen collar at the lip, sometimes a shorter twin beside it */
          const ph = hh(sd + 301, Math.round(u * 997), Math.round(t * 131));
-         const base = [a[0] + d[0] * u + out[0] * 0.1, a[1] - 0.04, a[2] + d[2] * u + out[2] * 0.1];
+         const base = [a[0] + d[0] * u + out[0] * 0.1, a[1] + 0.03, a[2] + d[2] * u + out[2] * 0.1];
+         const near = Math.max(0, 1 - Math.min(t, len - t) / IC.cornerReach);
          const r0 = (IC.r[0] + IC.r[1] * Math.min(1, L / 0.5)) * (0.8 + 0.4 * ph);
          B.icicle('bice', base, r0, L, IC.sides, IC.base, IC.col, ph, [(ph - 0.5) * IC.bend, (hh(sd + 302, Math.round(u * 997), Math.round(t * 131)) - 0.5) * IC.bend]);
-         B.cone('rsnow', [base[0], base[1] + 0.012, base[2]], r0 * IC.collar[0], r0 * IC.collar[1], -IC.collar[2], 6, SNOW);
-         if (ph > 1 - IC.twin) {
+         /* no collar cone: the first ring of the icicle already sits inside the lip underside, so nothing floats or cups */
+         if (ph > 1 - IC.twin - 0.4 * near) {
           const tw = d.map(x => x / len);
           const o2 = 0.06 + 0.05 * ph;
           B.icicle('bice', [base[0] + tw[0] * o2, base[1], base[2] + tw[2] * o2], r0 * 0.7, L * (0.4 + 0.3 * ph), IC.sides, IC.base, IC.col, ph + 0.3, [0, 0]);

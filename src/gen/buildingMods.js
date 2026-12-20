@@ -333,21 +333,41 @@ export function window_(B, m, f, pal, lit, rc = 0) {
  const wk = hh(pal.seed + 3, Math.round(fo.o[0] * 10), Math.round(y * 10) + Math.round(fo.o[2] * 10) * 977);
  /* dark panes pick up a little sky (varied per window); lit ones are warm */
  const gc = lv ? g : [GLASS[0] * (0.7 + 0.9 * wk), GLASS[1] * (0.7 + 0.9 * wk), GLASS[2] * (0.8 + 1.1 * wk)];
- B.quad(gk, toW(f, -w / 2, y, 0.015), toW(f, w / 2, y, 0.015), toW(f, w / 2, y + h, 0.015), toW(f, -w / 2, y + h, 0.015), f.n, gc);
- /* frost at the lower corners of the pane (old-town panes with snow lying; facadeDetail.frost): a ragged fan of translucent ice-coloured triangles in front of the glass, own hash per window and corner */
+ /* frost at the lower corners of old-town panes with snow lying (facadeDetail.frost): the glass becomes a small grid whose vertex colours fade to frost white towards a lower corner, with a noisy edge (soft gradient, no extra translucent geometry); own hash per window and corner */
  const FR = FD.frost;
+ const fc2 = [];
  if (FR && kind !== 'hatch' && pal.sn >= SC.minSn && !pal.mod) {
   for (const sd of [-1, 1]) {
    if (wh(pal.seed, m, 80 + sd) >= FR.odds * Math.min(1, pal.sn * 2)) continue;
-   const r = lerp(FR.r, wh(pal.seed, m, 90 + sd)) * Math.min(w, h * 0.8) / 0.8;
-   const cx = sd * (w / 2 - 0.005);
-   let prev = null;
-   for (let j = 0; j <= FR.n; j++) {
-    const a = (j / FR.n) * (Math.PI / 2);
-    const rr = r * (j % 2 ? 0.45 + 0.35 * wh(pal.seed + 5 * j, m, 100 + sd) : 0.8 + 0.2 * wh(pal.seed + 3 * j, m, 110 + sd));
-    const q = toW(f, cx - sd * Math.cos(a) * rr, y + 0.005 + Math.sin(a) * rr * 1.1, 0.02);
-    if (prev) B.poly('bice', [toW(f, cx, y + 0.005, 0.02), prev, q], f.n, FR.col);
-    prev = q;
+   fc2.push({ sd, r: lerp(FR.r, wh(pal.seed, m, 90 + sd)) * Math.min(w, h * 0.8) / 0.8 });
+  }
+ }
+ if (!fc2.length) {
+  B.quad(gk, toW(f, -w / 2, y, 0.015), toW(f, w / 2, y, 0.015), toW(f, w / 2, y + h, 0.015), toW(f, -w / 2, y + h, 0.015), f.n, gc);
+ } else {
+  const NX = FR.grid[0];
+  const NY = FR.grid[1];
+  const vc = (ix, iy) => {
+   const x = -w / 2 + (w * ix) / NX;
+   const yy = y + (h * iy) / NY;
+   let t = 0;
+   for (const C of fc2) {
+    const d = Math.hypot((x - C.sd * w / 2) / C.r, (yy - y) / (C.r * 1.15));
+    const nz = 0.55 + 0.9 * wh(pal.seed + 7 * ix + 13 * iy, m, 120 + C.sd);
+    t = Math.max(t, Math.min(1, Math.max(0, 1 - d * nz)) ** FR.soft);
+   }
+   t *= FR.k;
+   return { p: toW(f, x, yy, 0.015), c: gc.map((v, i) => v + (Math.max(FR.col[i], v) - v) * t) };
+  };
+  const G = [];
+  for (let iy = 0; iy <= NY; iy++) {
+   G.push([]);
+   for (let ix = 0; ix <= NX; ix++) G[iy].push(vc(ix, iy));
+  }
+  for (let iy = 0; iy < NY; iy++) {
+   for (let ix = 0; ix < NX; ix++) {
+    const q = [G[iy][ix], G[iy][ix + 1], G[iy + 1][ix + 1], G[iy + 1][ix]];
+    B.quad(gk, q[0].p, q[1].p, q[2].p, q[3].p, f.n, (p, i) => q[i].c);
    }
   }
  }
