@@ -1007,7 +1007,7 @@ export function modern_(B, m, f, pal, k = 0) {
   const lobby = m.var === 'lobby';
   const cols = m.cols || 1;
   const cw = m.w / cols;
-  const sp = lobby ? 0 : MM['curtain/grid'].spandrelH;
+  const sp = lobby ? 0 : MM['curtain/grid'].spandrelH * (M.band ? M.bandSp : 1);
   const mw = MM[lobby ? 'curtain/lobby' : 'curtain/grid'].mullionW;
   const yt = m.y + m.h - 0.1;
   const CF = ML.facade.curtain;
@@ -1027,12 +1027,14 @@ export function modern_(B, m, f, pal, k = 0) {
    pane_(B, f, M, lit, -m.w / 2 + c * cw, m.y + sp, -m.w / 2 + (c + 1) * cw, yt, 0.03, m.wall, k, c, X.paneTilt);
   }
   /* protruding mullions (front + two cheeks standing on the glass plane, modernLook.json fx) and a slab edge band over the spandrel */
-  const md = lobby ? X.lobbyMullionD : X.mullionD;
+  const md = (lobby ? X.lobbyMullionD : X.mullionD) * (M.mullK || 1);
   const P = (x, y, z) => toW(f, x, y, z);
   for (let c = 0; c <= cols; c++) {
    const cx = -m.w / 2 + c * cw;
    const y0 = m.y + sp;
    const major = !lobby && CF.major > 0 && (c + Math.round(m.u * 2)) % CF.major === 0;
+   /* banded towers: only the major mullions stay, the glass reads as long horizontal ribbons between the spandrels */
+   if (M.band && !major && c > 0 && c < cols) continue;
    mullion_(B, f, cx, y0, yt, mw * (major ? CF.majorW : 1), md * (major ? CF.majorD : 1), 0.03, M.frame);
   }
   /* transoms: a head transom on the spandrel top, and on some floors a second one across the vision glass */

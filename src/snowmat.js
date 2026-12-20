@@ -12,7 +12,9 @@ import { dirty } from './main.js';
 import SN from './snow.json' with { type: 'json' }; /* snow look: material, SSS, tile repeats, drift wind (shared with snowgen.js) */
 
 let ctx = {};
-export const init = c => (ctx = c); // { resetSNL, buildTerrain }
+let ctxReady;
+const ctxP = new Promise(r => (ctxReady = r)); /* the ground bake can resolve before main.js calls init: it waits here */
+export const init = c => (ctx = c, ctxReady()); // { resetSNL, buildTerrain }
 // snow, 3 × 2048² procedural maps. snowN (tile 12 m, 5.9 mm/texel): wind ripples/sastrugi (normTex lows, upsampled) + clumps + grains.
 // Crystals (tile 1.5 m, 0.7 mm/texel): ~10% of the surface is 0.5-2 mm ice plates, mostly lying flat, each texel a facet; they live
 // only in a sparse clearcoat layer (snowF = facet normals, snowC: R = coat, G = roughness) so they glint toward sun/sky without
@@ -102,6 +104,9 @@ bakeGroundNormal(
 )
  .then(t => {
   groundN = t;
+  return ctxP.then(() => t);
+ })
+ .then(t => {
   ctx.resetSNL(); // footprint patches rebuilt later read the big bake
   t.repeat.setScalar(900 / GT_TILE);
   if (TEX.snow.normalMap) return;

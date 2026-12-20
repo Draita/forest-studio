@@ -280,13 +280,26 @@ export function makeRig(root) {
  return rig;
 }
 
+// 'walk@0.7' = the walk pose at 0.7 of its stride: every bone's rotation blended from 'stand' toward 'walk' (a factor above 1 lengthens the stride), so one captured walk gives a crowd shorter and longer paces
+const BLEND = new Map();
+function poseOf(id) {
+ const at = id.indexOf('@');
+ if (at < 0) return LIB?.byId.get(id);
+ if (!BLEND.has(id)) {
+  const p = LIB?.byId.get(id.slice(0, at)),
+   s = LIB?.byId.get('stand'),
+   t = +id.slice(at + 1);
+  BLEND.set(id, p && s ? { ...p, D: p.D.map((q, i) => s.D[i].clone().slerp(q, t)), hip: s.hip.clone().lerp(p.hip, t) } : p);
+ }
+ return BLEND.get(id);
+}
 export function applyPose(rig, id, mirror = false) {
  for (const [b, [p, q]] of rig.rest) {
   b.position.copy(p);
   b.quaternion.copy(q);
  }
  rig.root.updateMatrixWorld(true);
- const p = LIB?.byId.get(id);
+ const p = poseOf(id);
  if (!p) return;
  for (const [n, b] of rig.order) {
   const d = delta(p, n, mirror);

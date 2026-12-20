@@ -177,7 +177,15 @@ export function buildingMesh(spec, snow = 0) {
   pal.wall = hex(P.spandrel || P.wall).map(x => x * tone);
   pal.trim = pal.wall.map(x => x * 1.15);
   pal.frame = hex(P.frame);
-  pal.mod = { look, sd, tone, reveal: ML.facade.reveal[0] + (ML.facade.reveal[1] - ML.facade.reveal[0]) * hh(sd, 960), glass: hex(P.glass), frame: pal.frame, spandrel: hex(P.spandrel || P.glass), wall: pal.wall };
+  /* per-building metalwork (modernLook.json variety): mullion colour, spandrel colour, mullion depth scale, horizontal banding */
+  const VR = ML.variety;
+  const pickC = (list, s) => { let r = hh(sd, s) * list.reduce((a, q) => a + q[1], 0); for (const q of list) { r -= q[1]; if (r <= 0) return hex(q[0]); } return hex(list[0][0]); };
+  const frame = hh(sd, 970) < VR.frameChance ? pickC(VR.frames, 971) : pal.frame;
+  pal.frame = frame;
+  const spandrel = hh(sd, 972) < VR.spandrelChance ? pickC(VR.spandrels, 973).map(x => x * (0.9 + 0.2 * hh(sd, 974))) : hex(P.spandrel || P.glass);
+  const mullK = VR.mullDepth[0] + (VR.mullDepth[1] - VR.mullDepth[0]) * hh(sd, 975);
+  const band = hh(sd, 976) < VR.bandChance ? 1 : 0;
+  pal.mod = { mullK, band, bandSp: VR.bandSpandrel, look, sd, tone, reveal: ML.facade.reveal[0] + (ML.facade.reveal[1] - ML.facade.reveal[0]) * hh(sd, 960), glass: hex(P.glass), frame: pal.frame, spandrel, wall: pal.wall };
  }
  const fl = spec.floors || [];
  const ys = [];

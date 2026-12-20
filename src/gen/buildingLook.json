@@ -2,9 +2,10 @@
  "_": "Building looks: per-house colour palettes and odds for gen/buildings.js (sRGB hex or 0..1 rgb), window / door kit for gen/buildingMods.js, basic modern-module colours, and the roof snow LOD anchors [x, z, r, cell].",
  "albedoFloor": {
   "_": "Albedo floor of the building paints (bgeo.js poly): a vertex colour whose linear luminance is below `min` is scaled up (hue kept; pure black becomes grey) so no timber, shutter, kick plate or spandrel renders pitch black (real dark paint and stained wood reflect 8 to 12 percent; snow below bounces a lot). Keys matching `skip` (window glass, lit panes, signs, ice, snow, road surfaces and markings, emitters and glass of lamps and cars) keep their own values. propmats.js propMesh applies the same floor to every prop geometry's vertex colours (iron railings, lamp posts, car trim), not only to the buildings. `lift` caps the scale; `metal` = metalness of the painted-sheet 'metal' kind (was 0.5, which with no environment map ate the diffuse light).",
-  "min": 0.085,
+  "min": 0.05,
   "lift": 4.5,
   "metal": 0.1,
+  "metalRough": { "_": "painted sheet metal (spandrels, kick plates): roughness = base + amp x a slow sin-product pattern over world position (freq = cycles per metre x 2pi); breaks the flat grey-blue sheen into soft panel-to-panel variation", "base": 0.4, "amp": 0.14, "freq": 0.9 },
   "skip": "^(w|glass|lglass|bice|snow|rsnow|asphalt|mark|slush|pavers|granite|cobble|setts|herringbone|fan|led|tred|tamber|tgreen|bulb|fairy|stallbulb|carhead|cartail|carglass|lgrime|ice|bark|scan|end|rock|log|knit|carrot|rune|plaque)"
  },
  "winGlow": {
