@@ -83,7 +83,7 @@ function makeMat(kind) {
   /* leafless crown: dithered twig mass, sparser toward the rim, sky shows through */
   m = edge.lessThan(1).and(px.greaterThan(float(0.3).add(edge.mul(0.35)))).or(tk);
  }
- m = m.and(dist.greaterThan(px.mul(150).add(150).mul(nearFade()))).and(farOut().greaterThan(ign())); // dithered fade-in 150-300 m, fade-out 2.2-2.6 km
+ m = m.and(mix(float(1), smoothstep(150, 300, dist), nearFade()).greaterThan(ign())).and(farOut().greaterThan(ign())); // dithered fade-in 150-300 m, fade-out 2.2-2.6 km
  const base = vec3(...FIG[kind]).mul(r.mul(0.4).add(0.8)).mul(vec3(r2.mul(0.2).add(0.9), 1, float(1.1).sub(r2.mul(0.2)))),
   c0 = tr.greaterThan(0.5).select(vec3(...FAR.trunk[kind]), base),
   side = r2.greaterThan(0.5).select(1, -1),
@@ -185,7 +185,7 @@ function impMatFor(s) {
   sn = smoothstep(0.3, 0.6, lum).mul(0.7); // snow on the branches: white with soft shading, not blue-grey blotches
  mat.colorNode = mix(cb, vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(float(GAIN[kindOf(s)]), float(1), sn));
  /* hashed alpha (per screen pixel) against the coverage: a leafless crown bakes as faint twig alpha that a plain alphaTest .5 cut to bare trunks; hashed it reads as the grey twig haze it is */
- mat.opacityNode = dist.greaterThan(px.mul(150).add(150).mul(nearFade())).and(cov.mul(farOut()).greaterThan(mix(float(0.4), ign(), smoothstep(300, 1000, dist)))).select(1, 0);
+ mat.opacityNode = mix(float(1), smoothstep(150, 300, dist), nearFade()).greaterThan(ign()).and(cov.mul(farOut()).greaterThan(mix(float(0.4), ign(), smoothstep(300, 1000, dist)))).select(1, 0);
  mat.alphaTest = 0.5;
  mat.normalNode = X.mul(nq.x).add(Z.cross(X).mul(nq.y)).add(Z.mul(nq.z)).normalize();
  mat.name = 'macroTreesImp';
