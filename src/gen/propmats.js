@@ -358,7 +358,7 @@ const nodeKeyHash = str => {
 };
 /* lamp light pools (streetKit.json road.poolLight): night factor 0..1 shared by every pool material, set by townLight (graph/sinks/city.js) / the street layer; emissive = albedo * baked per-vertex light 'pl' * gain * night */
 export const POOL = uniform(0);
-const poolEmissive = () => {
+export const poolEmissive = () => {
  const PL = KIT.road.poolLight;
  return diffuseColor.rgb.max(vec3(float(PL.albedoMin))).mul(attribute('pl', 'vec3')).mul(POOL.mul(float(PL.gain)));
 };

@@ -9,7 +9,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildingMesh } from '../../gen/buildings.js';
-import { propMesh, POOL } from '../../gen/propmats.js';
+import { propMesh, POOL, poolEmissive } from '../../gen/propmats.js';
+import { poolOf, makePoolLight, bakePool } from '../../gen/poolLight.js';
+import { townLamps } from '../../lib/townLamps.js';
+import { chainEdges } from './townRun.js';
+import KIT from '../../lib/streetKit.json' with { type: 'json' };
 import { streetProp, propSet } from '../../gen/streetProps.js';
 import { townStrings } from '../../lib/streetLights.js';
 import { wetRamp } from '../../gen/streets.js';
@@ -28,6 +32,12 @@ const streetMat = () => {
  const m = (MAT.street2 ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, roughnessMap: wetRamp() }));
  m.polygonOffset = true;
  m.polygonOffsetFactor = -2;
+ /* lamp pools: emissive from the baked per-vertex light 'pl' (every street2 geometry carries it); plain material, so the pipeline key names the pool params */
+ if (!m.emissiveNode) {
+  m.emissiveNode = poolEmissive();
+  const ck = `street2:${hash(JSON.stringify(KIT.road.poolLight))}:pool`;
+  m.customProgramCacheKey = () => ck;
+ }
  return m;
 };
 const WALL_H = 3.6;
@@ -225,10 +235,15 @@ const snowGeo = ({ pos, col, w1, idx }) => {
  g.computeVertexNormals();
  return g;
 };
-const ribbons = (list, ground, lift) => snowGeo(ribbonData(list, ground, lift));
-function plazaMesh(poly, ground, lift) {
+const ribbons = (list, ground, lift, light) => {
+ const g = snowGeo(ribbonData(list, ground, lift));
+ bakePool(g, light);
+ return g;
+};
+function plazaMesh(poly, ground, lift, light) {
  if (poly.length < 3) return null;
  const g = snowGeo(plazaData(poly, ground, lift));
+ bakePool(g, light);
  /* make every face point up whichever way the polygon winds */
  const Nn = g.attributes.normal;
  let up = 0;
@@ -340,14 +355,21 @@ export function applyTown(group, town, opts = {}) {
  const S = town?.streets;
  /* modern / mixed towns (town.era): the street layer build in main.js draws the carriageways; the ribbons, string lights and clutter are the old town's */
  const oldTown = !town?.era || town.era === 'old';
+ /* the old town's street lamps (lib/townLamps.js) and their night light pools, baked into the ribbons and the plaza */
+ const fin = specs.map(s => st.b.get(s.id)?.g.userData.spec).filter(Boolean);
+ const lamps = oldTown ? townLamps(town, fin, chainEdges) : [];
+ const pools = lamps.map(o => poolOf(o, o.type === 'wall-lantern' ? KIT.oldLamps.wallOut : 0)).filter(Boolean);
+ const light = pools.length ? makePoolLight(pools) : null;
+ st.lamps = lamps;
+ st.pools = pools;
  if (oldTown && S?.edges?.length) {
   const list = S.edges.map(e => [S.verts[e.a], S.verts[e.b], e.w]);
-  const m = new THREE.Mesh(ribbons(list, (x, z) => ground(x, z), 0.07), streetMat());
+  const m = new THREE.Mesh(ribbons(list, (x, z) => ground(x, z), 0.07, light), streetMat());
   m.receiveShadow = true;
   st.misc.add(m);
  }
  if (S?.market?.plaza?.length > 2) {
-  const pg = plazaMesh(S.market.plaza, (x, z) => ground(x, z), 0.075);
+  const pg = plazaMesh(S.market.plaza, (x, z) => ground(x, z), 0.075, light);
   if (pg) {
    const m = new THREE.Mesh(pg, streetMat());
    m.receiveShadow = true;
@@ -397,6 +419,16 @@ export function applyTown(group, town, opts = {}) {
   const m = propMesh(SL, k, k === 'fairy');
   if (k === 'fairy') st.bulbs.push(m.material);
   st.misc.add(m);
+ }
+ /* the lamps: lantern posts, wall lanterns, hanging lamps, merged per material key; the bulbs are emitters switched by townLight, the snow lumps take the prop snow path */
+ st.lampBulbs = [];
+ const LP = propSet(lamps, ground);
+ for (const k in LP.g) {
+  const bulb = k === 'bulb' || k === 'bulbNa' || k === 'bulbLed';
+  const m = propMesh(LP, k, bulb);
+  if (bulb) st.lampBulbs.push(m.material);
+  st.misc.add(m);
+  LP.g[k].dispose();
  }
  /* parked cars (town.life, lib/oldTownCars.js): the cached car props merged into one mesh per material key */
  const carParts = {};
@@ -453,6 +485,7 @@ export function townLight(group, on, night = on ? 1 : 0) {
   if (o.userData.winLit) o.material.emissiveIntensity = on ? o.userData.winGlow ?? 2.4 : 0;
  });
  for (const b of st?.bulbs ?? []) b.emissiveIntensity = on ? STRJ.fairyEmissive : 0;
+ for (const b of st?.lampBulbs ?? []) b.emissiveIntensity = on ? 40 : 0;
  const g = MAT.facadeGlow;
  if (g) {
   g.color.set(on ? '#000000' : '#2e3338');

@@ -121,6 +121,41 @@ ok(tally.wet / tally.n > 0.08, 'wet (puddle / slush gloss) >= 8%');
   ok(onKept === 0 && nKept > 500, `${era} town: no plant on a street ribbon, plaza or footprint (${onKept}), open ground still planted (${nKept})`);
  }
 }
+/* old-town street lamps and their night light pools (lib/townLamps.js, gen/poolLight.js): lamps exist, one pool per lamp, the ribbon / plaza vertices round a lantern post are lit, no lamp at a door or in a footprint */
+{
+ const { chainEdges } = await imp('src/graph/sinks/townRun.js');
+ const { townLamps, doorSpots } = await imp('src/lib/townLamps.js');
+ const { poolOf, makePoolLight } = await imp('src/gen/poolLight.js');
+ const { specFromLot } = await imp('src/graph/lib/buildingPipeline.js');
+ const { inside } = await imp('src/graph/lib/townGrid.js');
+ const KIT = JSON.parse((await import('node:fs')).readFileSync(join(rootDir, 'src/lib/streetKit.json'), 'utf8'));
+ const fin = t.specs.map(s => specFromLot(s, { sample: (x, z) => height(x, z) })).filter(Boolean);
+ const lamps = townLamps(t, fin, chainEdges);
+ const pools = lamps.map(o => poolOf(o, o.type === 'wall-lantern' ? KIT.oldLamps.wallOut : 0)).filter(Boolean);
+ const types = {};
+ for (const o of lamps) types[o.type] = (types[o.type] ?? 0) + 1;
+ ok(lamps.length > 0, `Snowy old town has street lamps (${JSON.stringify(types)})`);
+ ok(pools.length === lamps.length, `one light pool per old-town lamp (${pools.length} / ${lamps.length})`);
+ const posts = pools.filter(q => q.type === 'lantern-post');
+ ok(posts.length > 0, `lantern posts stand in the old town (${posts.length})`);
+ const light = makePoolLight(pools);
+ const V = [];
+ for (const d of parts) for (let i = 0; i < d.pos.length; i += 3) V.push([d.pos[i], d.pos[i + 2]]);
+ let near = 0;
+ let dim = 0;
+ for (const q of posts) {
+  for (const [x, z] of V) {
+   if (Math.hypot(x - q.x, z - q.z) > 1) continue;
+   near++;
+   if (Math.max(...light(x, z)) <= 0.3) dim++;
+  }
+ }
+ ok(near > 0 && dim === 0, `street / plaza vertices within 1 m of a lantern pool centre have pl > 0.3 (${near} vertices, ${dim} dim)`);
+ const doors = doorSpots(fin);
+ const nearDoor = lamps.filter(o => doors.some(d => Math.hypot(d[0] - o.x, d[1] - o.z) < 0.5)).length;
+ const inFp = lamps.filter(o => fin.some(s => inside(o.x, o.z, s.footprint))).length;
+ ok(doors.length > 20 && nearDoor === 0 && inFp === 0, `no lamp within 0.5 m of a door (${nearDoor} of ${doors.length} doors) or inside a footprint (${inFp})`);
+}
 if (bad) {
  console.error(bad + ' failed');
  process.exit(1);

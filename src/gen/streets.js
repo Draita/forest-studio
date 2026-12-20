@@ -19,9 +19,9 @@ import { bank, lineFoot, SNOW } from './snow.js';
 import { buildingMesh } from './buildings.js';
 import { specFromLot } from '../graph/lib/buildingPipeline.js';
 import ERA from '../lib/streetEras.json' with { type: 'json' };
+import { poolOf, makePoolLight, bakePool } from './poolLight.js';
 import LAMP_KIT from '../lib/lampKits.json' with { type: 'json' };
 
-const PL = KIT.road.poolLight;
 /* material keys whose vertices carry the pool light attribute 'pl' (propmats.js poolEmissive reads it) */
 const POOLK = new Set(['asphalt', 'mark', 'pavers', 'granite', 'slush', 'cobble', 'setts', 'herringbone', 'fan', 'rsnow', 'rwet']);
 const WORLD = (x, z) => [0.5 + x / 900, 0.5 - z / 900];
@@ -227,23 +227,7 @@ export function buildStreets(P, deps) {
   }
   return [r, g, b];
  };
- /* added LIGHT of the pools at (x, z) (linear rgb, before gain): per pool lum * col * (1 - t)^2 / (1 + t * r^2 / core^2), t = d^2 / r^2: inverse-square-ish near the lamp, smooth to 0 (and zero slope) at r. KIT.road.poolLight */
- const poolLight = (x, z) => {
-  let r = 0;
-  let g = 0;
-  let b = 0;
-  for (const q of pools) {
-   const dx = x - q.x;
-   const dz = z - q.z;
-   if (dx * dx + dz * dz >= q.r * q.r) continue;
-   const t = (dx * dx + dz * dz) / (q.r * q.r);
-   const f = (q.lum * (1 - t) ** PL.exp) / (1 + (t * q.r * q.r) / (PL.core * PL.core));
-   r += f * q.col[0];
-   g += f * q.col[1];
-   b += f * q.col[2];
-  }
-  return [r, g, b];
- };
+ const poolLight = makePoolLight(pools);
  const drifts = [];
  const walks = [];
  const stats = { streets: specs.length, junctions: J.length, tris: 0 };
@@ -774,7 +758,7 @@ export function buildStreets(P, deps) {
   for (const o of pts) {
    const q = KIT.road.pool[o.type];
    if (!q) continue;
-   pools.push({ x: o.x + q.off * Math.sin(o.rot), z: o.z + q.off * Math.cos(o.rot), r: q.r, k: q.k, t: q.tint, lum: q.lum, col: q.col, type: o.type });
+   pools.push(poolOf(o));
   }
  for (const j of snowJobs) j();
  {
@@ -907,12 +891,7 @@ export function buildStreets(P, deps) {
  if (pools.length)
   for (const k in parts)
    if (POOLK.has(k))
-    for (const x of parts[k]) {
-     const P = x.attributes.position;
-     const a = new Float32Array(P.count * 3);
-     for (let i = 0; i < P.count; i++) a.set(poolLight(P.getX(i), P.getZ(i)), i * 3);
-     x.setAttribute('pl', new THREE.BufferAttribute(a, 3));
-    }
+    for (const x of parts[k]) bakePool(x, poolLight);
  for (const k in parts) {
   const m = mergeGeometries(parts[k].map(x => (x.index ? x.toNonIndexed() : x)));
   if (m) g[k] = m;
