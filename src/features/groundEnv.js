@@ -3,7 +3,7 @@ import { iceJobs } from '../gen/frost.js';
 import { S } from '../state.js';
 import { pcam, objs } from '../view.js';
 import { Ht, snDepth, tCol } from '../terrainField.js';
-import { wet } from '../main.js';
+import { wet, townNoGrow } from '../main.js';
 import { lifeRows } from '../nature.js';
 import * as THREE from 'three/webgpu';
 
@@ -41,4 +41,4 @@ export const groundEnv = st => ({
 });
 
 /* host.plantEnv(st) of sinks/foliage.js: the real terrain, snow depth and wet ground the plant fit re-runs against */
-export const plantEnv = st => ({ ground: Ht, depth: (x, z) => snDepth(x, z, st?.s ?? 0.5), wet });
+export const plantEnv = st => ({ ground: Ht, depth: (x, z) => snDepth(x, z, st?.s ?? 0.5), wet: (x, z) => wet(x, z) || townNoGrow(x, z) });

@@ -86,7 +86,7 @@ import { FEATURES } from './features.js';
 import { bakeTreeWind, applySway, setWind, windTime, windPrev } from './graph/sinks/windsway.js';
 import { shutterPT } from './graph/sinks/shutter.js';
 import { WIND_DEFAULT } from './graph/lib/windfn.js';
-import { applyTown, clearTown, townPush, townStreetAt, townSurface, specToBuilding, townLight } from './graph/sinks/city.js';
+import { applyTown, clearTown, townPush, townNoGrowAt, townStreetAt, townSurface, specToBuilding, townLight } from './graph/sinks/city.js';
 import { applyPrints, livePrint, liveDue } from './graph/sinks/townPrints.js';
 import { runTown } from './graph/sinks/townRun.js';
 import { S, tameP, DEF, clampS, grainMin, OLIM, LIM, ART, SHUTTER, SHUTTERS } from './state.js';
@@ -6421,6 +6421,8 @@ document.querySelectorAll('#tools [data-t]').forEach(b => (b.onclick = () => set
 // camera: fly with WASD/QE, look with right drag (or left drag with the Camera tool), Shift/Space+drag = move sideways, wheel = move forward, Alt/Ctrl+wheel = lens zoom
 const flyable = () => mode === 'render' || hoverCam || (!multi() && view === 'cam');
 const townLayers = () => objs.children.filter(o => o.userData.kind === 'town' && o.userData.townSink);
+/* ground cover keeps off every town layer's streets, plaza, footprints and yards (features/groundEnv.js plantEnv) */
+export const townNoGrow = (x, z) => townLayers().some(o => townNoGrowAt(o, x - o.position.x, z - o.position.z));
 const eyeLevel = () => {
  const dy = Ht(pcam.position.x, pcam.position.z) + S.cam.eye + (townLayers().some(o => townStreetAt(o, pcam.position.x - o.position.x, pcam.position.z - o.position.z)) ? 0.05 : 0) - pcam.position.y;
  pcam.position.y += dy;

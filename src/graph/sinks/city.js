@@ -18,6 +18,7 @@ import { townPeople } from '../../lib/streetPeople.js';
 import { specFromLot, LOT_ROOF, LOT_STYLE } from '../lib/buildingPipeline.js';
 import { styleOf } from '../nodes/building/styles/index.js';
 import { facadeProps, drawFacadeAtlas, ATLAS } from '../nodes/building/facadeProps.js';
+import { CELL, cellKey, gridAdd, segPt, inside, fillTownGrids, townNoGrow } from '../lib/townGrid.js';
 import { ribbonData, plazaData } from '../../lib/townSnow.js';
 import STRJ from '../../lib/stringLights.json' with { type: 'json' };
 
@@ -29,7 +30,6 @@ const streetMat = () => {
  m.polygonOffsetFactor = -2;
  return m;
 };
-const CELL = 4;
 const WALL_H = 3.6;
 const WALL_T = 1.2;
 const GATE_GAP = 4;
@@ -297,32 +297,6 @@ function wallParts(wall) {
  return { segs, towers };
 }
 
-const cellKey = (i, j) => i * 73856093 ^ j * 19349663;
-function gridAdd(grid, x0, z0, x1, z1, item, pad = 0) {
- for (let i = Math.floor((Math.min(x0, x1) - pad) / CELL); i <= Math.floor((Math.max(x0, x1) + pad) / CELL); i++) {
-  for (let j = Math.floor((Math.min(z0, z1) - pad) / CELL); j <= Math.floor((Math.max(z0, z1) + pad) / CELL); j++) {
-   const k = cellKey(i, j);
-   const a = grid.get(k);
-   if (a) a.push(item);
-   else grid.set(k, [item]);
-  }
- }
-}
-const segPt = (px, pz, a, b) => {
- const dx = b[0] - a[0];
- const dz = b[1] - a[1];
- const l2 = dx * dx + dz * dz || 1;
- const t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (pz - a[1]) * dz) / l2));
- return [a[0] + dx * t, a[1] + dz * t];
-};
-const inside = (x, z, p) => {
- let c = false;
- for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
-  if (p[i][1] > z !== p[j][1] > z && x < ((p[j][0] - p[i][0]) * (z - p[i][1])) / (p[j][1] - p[i][1]) + p[i][0]) c = !c;
- }
- return c;
-};
-
 /* town = { specs, streets, wall, specials }; opts = { ground(x, z) -> local y, groundY } */
 export function applyTown(group, town, opts = {}) {
  const gy = opts.groundY ?? group.position.y;
@@ -465,22 +439,7 @@ export function applyTown(group, town, opts = {}) {
  st.coreR = town?.coreR ?? 0;
  st.plaza = S?.market?.plaza?.length > 2 ? S.market.plaza : null;
  /* collision grids */
- st.grid = new Map();
- st.streetGrid = new Map();
- for (const s of specs) {
-  const p = s.footprint;
-  const xs = p.map(q => q[0]);
-  const zs = p.map(q => q[1]);
-  gridAdd(st.grid, Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs), { poly: p });
- }
- for (const [a, b] of segs) gridAdd(st.grid, a[0], a[1], b[0], b[1], { seg: [a, b], t: WALL_T / 2 }, WALL_T);
- if (S?.edges) {
-  for (const e of S.edges) {
-   const a = S.verts[e.a];
-   const b = S.verts[e.b];
-   gridAdd(st.streetGrid, a[0], a[1], b[0], b[1], { seg: [a, b], t: e.w / 2 }, e.w);
-  }
- }
+ fillTownGrids(st, specs, segs, S, WALL_T);
  return st;
 }
 
@@ -635,6 +594,9 @@ export function specToBuilding(s) {
   }
  };
 }
+
+/* true when ground cover must stay off (x, z) (group-local): streets, plaza, footprints and the old-town yard band (lib/townGrid.js) */
+export const townNoGrowAt = (group, x, z) => townNoGrow(group.userData.townSink, x, z);
 
 /* true when (x, z) (group-local) lies on a street ribbon */
 export function townStreetAt(group, x, z) {

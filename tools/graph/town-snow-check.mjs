@@ -87,6 +87,40 @@ ok(tally.wet / tally.n > 0.08, 'wet (puddle / slush gloss) >= 8%');
  }
  ok(n > 100 && hid === 0, `street-centre ribbon samples never sink >20 cm under the ground (${hid}/${n})`);
 }
+/* ground cover (plants) keeps off streets, plaza and footprints: the plant fit (lib/plantRules.js fitPlants) with the town no-grow test as its wet() keeps no tuft on a street ribbon or footprint, in the old, mixed and modern towns */
+{
+ const { fillTownGrids, townNoGrow, segPt, inside } = await imp('src/graph/lib/townGrid.js');
+ const { fitPlants } = await imp('src/graph/lib/plantRules.js');
+ for (const [era, coreR] of [['old', 64], ['mixed', 64], ['modern', 0]]) {
+  const tw = runTown({ seed: 3, era, radius: 160, cells: 110, wall: era === 'old', gates: 4, lanes: 0.4, streetW: 6, coreR }, { H: height, wet: () => false, at: [0, 0] });
+  const st = { era: tw.era ?? era, coreR: era === 'mixed' ? coreR : 0, plaza: tw.streets.market?.plaza?.length > 2 ? tw.streets.market.plaza : null };
+  fillTownGrids(st, tw.specs ?? [], [], tw.streets, 1.2);
+  const pts = [];
+  for (let x = -170; x <= 170; x += 1.25) for (let z = -170; z <= 170; z += 1.25) pts.push([x, z]);
+  const p = { n: pts.length, P: new Float32Array(pts.flatMap(([x, z]) => [x, 0, z])), scale: new Float32Array(pts.length).fill(1), attrs: { kind: new Uint8Array(pts.length), u: new Float32Array(pts.length) } };
+  const env = wet => ({ rho: () => 0, big: () => 0, hit: () => false, ground: () => 0, depth: () => 0, wet, amount: 1 });
+  const free = fitPlants(p, env(() => false)).keep;
+  const kept = fitPlants(p, env((x, z) => townNoGrow(st, x, z))).keep;
+  /* independent geometry: on a street ribbon, plaza or footprint */
+  const onTown = (x, z) => {
+   for (const e of tw.streets.edges) {
+    const q = segPt(x, z, tw.streets.verts[e.a], tw.streets.verts[e.b]);
+    if (Math.hypot(x - q[0], z - q[1]) < e.w / 2) return true;
+   }
+   return (st.plaza && inside(x, z, st.plaza)) || (tw.specs ?? []).some(sp => inside(x, z, sp.footprint));
+  };
+  let onFree = 0;
+  let onKept = 0;
+  let nKept = 0;
+  pts.forEach(([x, z], k) => {
+   if (free[k] && onTown(x, z)) onFree++;
+   if (kept[k]) nKept++;
+   if (kept[k] && onTown(x, z)) onKept++;
+  });
+  ok(onFree > 20, `${era} town: without the exclusion plants land on streets / footprints (${onFree} candidates)`);
+  ok(onKept === 0 && nKept > 500, `${era} town: no plant on a street ribbon, plaza or footprint (${onKept}), open ground still planted (${nKept})`);
+ }
+}
 if (bad) {
  console.error(bad + ' failed');
  process.exit(1);
