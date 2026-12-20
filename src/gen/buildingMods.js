@@ -908,7 +908,7 @@ export function modern_(B, m, f, pal, k = 0) {
 function awning_(B, f, pal, a, b, yT, i, wall, ty, door) {
  const A = ML.awning;
  const sd = pal.seed;
- if (hh(sd, 940, i + wall * 17) < A.chance && b - a > 2) {
+ if ((door > a && door < b || hh(sd, 940, i + wall * 17) < A.chance) && b - a > 2) { /* the unit with the entrance door always gets its awning (the shop front has no separate canopy slab) */
   const x0 = a + A.inset;
   const x1 = b - A.inset;
   const dp = A.depth * (0.9 + 0.2 * hh(sd, 941, i));
@@ -937,17 +937,27 @@ function awning_(B, f, pal, a, b, yT, i, wall, ty, door) {
    const xs0 = x0 - lp;
    const xs1 = x1 + lp;
    const up = (x, z, t) => P(x, yT - dr * (z / dp) + t, z);
-   /* top surface (wall side thick, front thinner), front lip, side faces */
-   B.quad('rsnow', up(xs0, 0.02, th), up(xs1, 0.02, th), up(xs1, dp + lp, tf), up(xs0, dp + lp, tf), nT, pal.SNOW);
-   B.quad('rsnow', up(xs0, dp + lp, tf), up(xs1, dp + lp, tf), up(xs1, dp + lp, -0.01), up(xs0, dp + lp, -0.01), f.n, pal.SNOW);
-   for (const [x, sg] of [[xs0, -1], [xs1, 1]]) B.poly('rsnow', [up(x, 0.02, th), up(x, dp + lp, tf), up(x, dp + lp, -0.01), up(x, 0.02, 0)], [f.r[0] * sg, 0, f.r[2] * sg], pal.SNOW);
+   /* top surface: thickest at the wall, thinner at the front, sagging between the side frames (snowSag), then a quarter-round lip (lipSeg strips) rolling over the front edge; side faces close it */
+   const nx = A.snowNx;
+   const lipSeg = A.lipSeg;
+   const rows = [[0.02, th]];
+   rows.push([dp * 0.5, th + (tf - th) * 0.5]);
+   rows.push([dp, tf]);
+   for (let k = 1; k <= lipSeg; k++) { const an = k / lipSeg * Math.PI / 2; rows.push([dp + lp * Math.sin(an), k === lipSeg ? -0.01 : tf * Math.cos(an)]); }
+   const sag = (u, z) => 1 - A.snowSag * 4 * u * (1 - u) * (1 - Math.min(1, z / (dp + lp)) * 0.5);
+   const pt = (xi, r) => { const u = xi / nx; return up(xs0 + (xs1 - xs0) * u, rows[r][0], rows[r][1] * (rows[r][1] > 0 ? sag(u, rows[r][0]) : 1)); };
+   for (let r = 0; r + 1 < rows.length; r++) {
+    const k = Math.max(0, r - 2) / lipSeg;
+    const n = [nT[0] * (1 - k) + f.n[0] * k, nT[1] * (1 - k) + k * 0.3, nT[2] * (1 - k) + f.n[2] * k];
+    for (let xi = 0; xi < nx; xi++) B.quad('rsnow', pt(xi, r), pt(xi + 1, r), pt(xi + 1, r + 1), pt(xi, r + 1), n, pal.SNOW);
+   }
+   for (const [xi, sg] of [[0, -1], [nx, 1]]) B.poly('rsnow', [...rows.map((_, r) => pt(xi, r)), up(xi ? xs1 : xs0, rows[rows.length - 1][0], 0), up(xi ? xs1 : xs0, 0.02, 0)], [f.r[0] * sg, 0, f.r[2] * sg], pal.SNOW);
    (B.caps ||= []).push({ kind: 'awning', bottom: yT - dr, surface: yT - dr, top: yT + th, wall, u: (x0 + x1) / 2, y: yT });
   }
  }
  const BL = A.blade;
  if (hh(sd, 944, i + wall * 31) < BL.chance && b - a > 3) {
   const x = a + (b - a) * (hh(sd, 945, i) < 0.5 ? 0.12 : 0.88);
-  if (Math.abs(x - door) < BL.doorClear) return; /* the entrance canopy slab covers the sign there */
   const y = yT + BL.y + BL.h / 2;
   const bc = pickW(ML.sign.boards.map(v => [v, 1]), hh(sd, 946, i));
   B.box('metal', f, x, y + BL.h / 2 + 0.02, BL.out / 2, 0.03, 0.03, BL.out, [0.18, 0.18, 0.2]);
@@ -1010,6 +1020,13 @@ function shop_(B, m, f, pal) {
    } else {
     roomQuad(B, rf, pa, y0, pb, y1, 0.02, encLit(c, br * 0.9), ty + 4, 'wshop');
    }
+  }
+  /* warm pavement spill of an open unit: an additive trapezoid decal on the ground in front of the glass (shop.spill) */
+  if (open) {
+   const WS = ML.shop.spill;
+   const D = WS.depth * (0.8 + 0.4 * hh(sd, 930, i));
+   const e = D * WS.spread;
+   B.quad('wspill', toW(f, a, WS.y, 0.15), toW(f, b, WS.y, 0.15), toW(f, b + e, WS.y, D), toW(f, a - e, WS.y, D), [0, 1, 0], WS.col.map(v => v * br), { uv: [[0, 0], [1, 0], [1, 1], [0, 1]] });
   }
   for (let p = 0; p <= panes; p++) qd(B, 'metal', rf, a + p * pw - SP.post / 2, y0, a + p * pw + SP.post / 2, y1, 0.05, M.frame);
   /* fascia board and sign letters, proud of the wall plane above the opening */
