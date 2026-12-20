@@ -2,7 +2,7 @@
    The normal is a procedural height field of world x/z (soft lumps, wind-sculpted ripples stretched along windDeg, powder grain) perturbed per pixel from screen derivatives of the height
    (Mikkelsen 2010, "Bump Mapping Unparametrized Surfaces on the GPU", as three's BumpMapNode, here fed a node instead of a texture). The sparkle reuses live/sparkle.js glint.
    Tuning: paving.json "snowLook". */
-import { Fn, float, vec2, vec3, positionWorld, positionView, normalView, normalWorld, cameraPosition, mix, pow, faceDirection, dFdx, dFdy, fwidth, length, mx_noise_float, smoothstep, clamp, dot, cross, normalize, attribute, sign, abs } from 'three/tsl';
+import { Fn, float, vec2, vec3, positionWorld, positionView, normalView, normalWorld, cameraPosition, mix, pow, faceDirection, dFdx, dFdy, fwidth, length, mx_noise_float, smoothstep, clamp, dot, cross, normalize, attribute, sign, abs, max } from 'three/tsl';
 import { pinGlint } from '../live/sparkle.js';
 import { sunU, sunC } from '../snowmat.js';
 import { POOL } from './propmats.js';
@@ -68,8 +68,19 @@ export const poolSnow = pe => {
  const lit = clamp(float(1).add(dot(normalWorld.xz, toLamp()).mul(K.lump)), K.floor, K.ceil);
  return pe.mul(mix(float(1), lit, fresh()));
 };
-/* extra glints inside the pools; sparkle(): snowSparkle() times this */
+/* extra sun glints inside the pools; sparkle(): snowSparkle() times this */
 export const poolSparkleGain = () => float(1).add(plLum().mul(L.sparkle.poolGain));
+/* night glints in the lamp pools (paving.json snowLook.sparkle.pool): the same pin-point cells as the sun glints, but the lobe points at the lamp, not the sun, and the colour is the pool's lamp colour.
+   Lamp direction = ground gradient of 'pl' toward the lamp, tilted up by lamp height; horizontal distance falls with pool luminance. Scaled by the night factor POOL and by pool luminance, so 0 by day and outside pools. */
+export const poolGlint = () => {
+ const K = L.sparkle.pool;
+ const l = plLum();
+ const dxz = toLamp().mul(float(K.reach).mul(float(1).sub(clamp(l.mul(K.lumNorm), 0, 1))).add(0.2));
+ const dir = normalize(vec3(dxz.x, K.lampH, dxz.y));
+ const col = PL().div(max(PL().x, max(PL().y, PL().z)).max(1e-4));
+ const inPool = smoothstep(K.poolLo, K.poolHi, l);
+ return col.mul(pinGlint({ ...L.sparkle, ...K }, dir)).mul(inPool).mul(mix(float(1), fresh(), K.freshOnly)).mul(POOL).mul(K.strength);
+};
 /* long streaks along the ground-projected view direction on wet / icy patches (uv1.x wetness); 0 on dry or fresh snow */
 export const wetStreak = (wetNode, snow = true) => {
  const K = L.wetStreak;
