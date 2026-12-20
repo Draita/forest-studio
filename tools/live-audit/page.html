@@ -25,7 +25,8 @@
   const MO = q.get('motion') && (await f.contentWindow.eval("import('/tools/live-audit/motion.js')"));
   const P = q.get('perf') && (await f.contentWindow.eval("import('/tools/live-audit/perf.js')"));
   for (const [n, js] of V) {
-   f.contentWindow.__var = js; /* capture.js / video.js run it after the scene and Live are up */
+   f.contentWindow.__var = js;
+   if (q.get('capw')) f.contentWindow.__capW = +q.get('capw'); /* capture.js / video.js run it after the scene and Live are up */
    if (MO) out.push(...(await MO.motion(n ? q.get('round') + '/' + n : q.get('round'), q.get('scenes').split('|'), +(q.get('settle') ?? 60), q.get('moves') ? q.get('moves').split(',') : undefined)));
    else if (P) out.push(...(await P.perf(n ? q.get('round') + '/' + n : q.get('round'), q.get('scenes').split('|'), +q.get('perf'))));
    else if (M) out.push(...(await M.video(n ? q.get('round') + '/' + n : q.get('round'), q.get('scenes').split('|'), +q.get('video'), +(q.get('settle') ?? 40), q.get('moves') ? q.get('moves').split(',') : undefined)));

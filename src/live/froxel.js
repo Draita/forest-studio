@@ -11,7 +11,7 @@
 // and on Live exit  scene.fogNode = fogOn; fx.dispose();  (applyFog may reassign it, so also re-run applyFog on exit). Never apply both: haze would count twice.
 // Per frame before rp.render(): fx.update(cam). In the chain: c = fx.apply(c) (pass the raw depth sample as depthNode at creation or as 2nd arg).
 import * as THREE from 'three/webgpu';
-import { Fn, If, uniformArray, float, vec2, vec3, vec4, ivec2, uvec3, uniform, instanceIndex, textureStore, texture, texture3D, texture3DLevel, hash, exp, log, max, mix, dot, normalize, pow, Loop, select, screenUV, perspectiveDepthToViewZ, renderGroup } from 'three/tsl';
+import { Fn, If, uniformArray, float, vec2, vec3, vec4, ivec2, uvec3, uniform, instanceIndex, textureStore, texture, texture3D, texture3DLevel, hash, fract, exp, log, max, mix, dot, normalize, pow, Loop, select, screenUV, perspectiveDepthToViewZ, renderGroup } from 'three/tsl';
 import { FB0, FTOP, FKK, FOGD, FOGC, fogVols } from '../fog.js';
 import { S } from '../state.js';
 
@@ -115,9 +115,10 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
       const x = id.mod(W);
       const y = id.div(W).mod(H);
       const z = id.div(W * H);
-      const sf = float(z).add(hash(id.add(frame.mul(7919)))); // jittered fractional slice
+      const fk = float(frame.mod(4096)); /* per-froxel rotation of a low-discrepancy sequence (golden ratio in depth, R2 across): each froxel's offsets spread evenly over time, so the 0.9 history settles on the mean; white noise per frame left ~1/4 of its variance, which TRAA passed through as shimmer whenever the camera moved (micro moves: flat flicker x10 with the grid on) */
+      const sf = float(z).add(fract(hash(id).add(fk.mul(0.6180339887)))); // jittered fractional slice
       const vz = sliceZ(sf);
-      const ndc = vec2(float(x).add(hash(id.mul(3).add(frame.mul(7919)).add(11))).div(W), float(y).add(hash(id.mul(3).add(frame.mul(7919)).add(23))).div(H)).mul(2).sub(1); // jittered across the froxel too: the 0.9 history then averages the shadow map over the froxel, and the sun shafts' edges stop stepping in froxel-sized blocks
+      const ndc = vec2(float(x).add(fract(hash(id.mul(3).add(11)).add(fk.mul(0.7548776662)))).div(W), float(y).add(fract(hash(id.mul(3).add(23)).add(fk.mul(0.5698402910)))).div(H)).mul(2).sub(1); // jittered across the froxel too: the 0.9 history then averages the shadow map over the froxel, and the sun shafts' edges stop stepping in froxel-sized blocks
       const vd = projInv.mul(vec4(ndc, 1, 1));
       const vp = vd.xyz.div(vd.z.negate()).mul(vz); // view-space position at view depth vz
       const wp = camW.mul(vec4(vp, 1)).xyz;

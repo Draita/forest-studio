@@ -10,6 +10,7 @@ import {
  positionView as tPV,
  texture as tTex,
  equirectUV,
+ vec2 as tV2,
  positionWorldDirection as tDir,
  smoothstep as tSmooth,
  positionWorld as tPW,
@@ -66,7 +67,27 @@ export const FOGH = rUni(0),
  BGF = rUni(1),
  BGD = rUni(1),
  BGS = rUni(0); /* Live: the haze veil never darkens the sky (the tracer's in-scatter is lit by the same env, so fog only adds light to the sky) */ /* likewise the haze density scale (Live: the tracer's thinner slab) */ /* scale of the sky haze colour: 1 in the editor, Live dims it by the fog layer's diffuse transmission (live/froxel.js ambT) */
-const skyC = tTex(sky, equirectUV(tDir)).mul(BGI);
+/* the sky as a cubic B-spline over its 256-row texture (4 bilinear taps, Sigg & Hadwiger 2005): plain bilinear made the gradient piecewise linear in elevation, a slope kink every 0.7 deg that read as
+ concentric rings around the zenith in Live's sky and fog (the tracer's noise hides them). Level 0: the texture has no mips */
+const skyBs = (uvN) => {
+ const sz = tV2(sky.image.width, sky.image.height);
+ const p = uvN.mul(sz).sub(0.5);
+ const i = p.floor();
+ const f = p.sub(i);
+ const f2 = f.mul(f);
+ const f3 = f2.mul(f);
+ const w0 = f.negate().add(1).pow(3).div(6);
+ const w1 = f3.mul(3).sub(f2.mul(6)).add(4).div(6);
+ const w2 = f3.mul(-3).add(f2.mul(3)).add(f.mul(3)).add(1).div(6);
+ const w3 = f3.div(6);
+ const g0 = w0.add(w1);
+ const g1 = w2.add(w3);
+ const u0 = i.add(w1.div(g0)).sub(0.5).div(sz);
+ const u1 = i.add(w3.div(g1)).add(1.5).div(sz);
+ const t = (x, y) => tTex(sky, tV2(x, y)).level(0);
+ return t(u0.x, u0.y).mul(g0.x).add(t(u1.x, u0.y).mul(g1.x)).mul(g0.y).add(t(u0.x, u1.y).mul(g0.x).add(t(u1.x, u1.y).mul(g1.x)).mul(g1.y));
+};
+const skyC = skyBs(equirectUV(tDir)).mul(BGI);
 scene.backgroundNode = mix(
  skyC,
  mix(FOGC.mul(BGF), FOGC.mul(BGF).max(skyC), BGS),

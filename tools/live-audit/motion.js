@@ -20,8 +20,11 @@ const post = async (path, body) => {
    await sleep(300 * (i + 1));
   }
 };
-const W = 960;
+/* saved width: 960 by default; run.py --capw 0 keeps the canvas size (the downscale averages the output dither and single-pixel edge flicker away, and re-quantizing it can band) */
+const W0 = 960;
 async function save(blob, path) {
+ const W = window.__capW ?? W0;
+ if (W === 0) return post(path, blob);
  const im = await createImageBitmap(blob);
  const c = new OffscreenCanvas(W, Math.round((W * im.height) / im.width));
  const x = c.getContext('2d');

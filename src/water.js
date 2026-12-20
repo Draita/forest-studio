@@ -638,20 +638,19 @@ export function buildShore(T) {
  nx.userData.own = true;
  const ice = new THREE.Mesh(
   new THREE.PlaneGeometry(Ro * 2, Ro * 2).rotateX(-Math.PI / 2),
-  new THREE.MeshPhysicalMaterial({
+  Object.assign(new THREE.MeshPhysicalMaterial({
    map: tx,
    roughnessMap: rx,
    roughness: 1,
    ior: 1.31,
    normalMap: nx,
    normalScale: new THREE.Vector2(1, 1),
-   colorNode: iceCol(tx),
    alphaHash: true,
    transparent: true,
    polygonOffset: true,
    polygonOffsetFactor: -2,
    ...TEX.ice
-  })
+  }), { colorNode: iceCol(tx) }) /* set after construction: the classic material's constructor drops a node ("not a property" warning), the WebGPU renderer's node copy keeps it */
  ); // transparent: the tracer's stochastic alpha
  ice.position.set(T.lakeX, -0.73, T.lakeZ);
  ice.receiveShadow = true;
@@ -1261,19 +1260,18 @@ function lkSheet(y, B) {
    () => y,
    (x, z) => [((x - x0) * pm) / NW, 1 - ((z - z0) * pm) / NH]
   ),
-  new THREE.MeshPhysicalMaterial({
+  Object.assign(new THREE.MeshPhysicalMaterial({
    map: tx,
    roughnessMap: rx,
    roughness: 1,
    ior: 1.31,
    normalMap: nm,
    normalScale: new THREE.Vector2(0.6, 0.6),
-   colorNode: iceCol(tx),
    alphaHash: true,
    transparent: true,
    polygonOffset: true,
    polygonOffsetFactor: -3
-  })
+  }), { colorNode: iceCol(tx) })
  );
  m.receiveShadow = true;
  LKI.add(m);

@@ -66,6 +66,19 @@ export function volFog({ scene, camera, sun, depthNode = null }) {
   const volPass = pass(scene, camera, { depthBuffer: false, samples: 0 });
   volPass.setLayers(layers);
   volPass.setResolutionScale(0.25);
+  /* the box samples the scene pass's depth, so it may only be drawn by its own volPass: a pass that writes that depth and drew the box too read and wrote
+     "depth" in one render pass (WebGPU validation error, the whole frame's commands dropped: tools/live-audit/logscan.py), and with two Live pipelines
+     (still / moving) each volPass drew both boxes. PassNode renders in updateBefore */
+  mesh.visible = false;
+  const ub = volPass.updateBefore.bind(volPass);
+  volPass.updateBefore = (f) => {
+    mesh.visible = true;
+    try {
+      return ub(f);
+    } finally {
+      mesh.visible = false;
+    }
+  };
   const node = gaussianBlur(volPass, uniform(0.6));
 
   // box follows the camera in xz and spans the fog layer in y

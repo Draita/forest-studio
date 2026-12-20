@@ -2,22 +2,24 @@
 // and velocity-based motion blur scaled by the shutter. Both follow three.js r187 examples (MIT, three.js authors):
 // tsl/display/DepthOfFieldNode.js (near/far CoC, 64/16-tap bokeh) and tsl/display/MotionBlur.js (here with jittered taps, see mBlur).
 // bentSky (bent-normal sky occlusion) is NOT provided: r187 GTAONode exposes only the AO term, no bent normals.
-import { float, clamp, min, perspectiveDepthToViewZ, Fn, Loop, int, uv, vec4, fract, screenCoordinate, frameId } from 'three/tsl';
+import { float, clamp, min, perspectiveDepthToViewZ, Fn, Loop, int, uv, vec4, fract, screenCoordinate, frameId, screenSize } from 'three/tsl';
 import { dof } from 'three/addons/tsl/display/DepthOfFieldNode.js';
 
 /* MotionBlur.js's taps sit at fixed steps along the velocity: a fast camera move stamped n hard copies of every edge (striped walls, streaked sky).
    Here each pixel shifts its taps by an interleaved-gradient-noise offset that changes every frame (Jimenez 2014), so the copies become grain that TRAA averages into a smooth smear.
-   The span is capped at 6% of the frame, so one long frame (a hitch while orbiting) does not smear the whole view */
+   The span is capped at 6% of the frame, so one long frame (a hitch while orbiting) does not smear the whole view. Taps: one per ~3 px of the span (2..n*2): a fixed 12 left ~5 px gaps on a long
+   smear, bright dashes TRAA cannot average at orbit speed (artifacts.py FIREFLY on the Forest Path orbit); short smears take fewer */
 const mBlur = (tex, vel, n) =>
   Fn(() => {
     const u = uv();
     const j = fract(fract(screenCoordinate.x.mul(0.06711056).add(screenCoordinate.y.mul(0.00583715))).mul(52.9829189).add(float(frameId.mod(4096)).mul(0.6180339887)));
     const v = vel.mul(min(1, float(0.06).div(vel.length().max(1e-6))));
+    const nt = v.mul(screenSize).length().div(3).ceil().clamp(2, n * 2);
     const acc = vec4(0).toVar();
-    Loop({ start: int(0), end: int(n), type: 'int', condition: '<' }, ({ i }) => {
-      acc.addAssign(tex.sample(u.add(v.mul(float(i).add(j).div(n).sub(0.5)))));
+    Loop({ start: int(0), end: int(nt), type: 'int', condition: '<' }, ({ i }) => {
+      acc.addAssign(tex.sample(u.add(v.mul(float(i).add(j).div(nt).sub(0.5)))));
     });
-    return acc.div(n);
+    return acc.div(nt);
   })();
 
 // focusDist (m), fStop, shutter (s) may be numbers or uniforms (pass uniforms to change live without rebuilding the graph).
