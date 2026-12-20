@@ -8,11 +8,28 @@ import * as THREE from 'three';
 import KIT from '../lib/streetKit.json' with { type: 'json' };
 
 const PL = KIT.road.poolLight;
+const SLK = KIT.streetLight;
+/* per-lamp state from the position (streetKit.json streetLight.states odds): 'dead' | 'sodium' | 'warmup' | 'aged' | 'mercury'; same roll for the bulb material (streets.js, city.js) and the pool */
+const lampHash = (x, z) => {
+ const v = Math.sin(x * 127.1 + z * 311.7 + 4 * 74.7) * 43758.5453;
+ return v - Math.floor(v);
+};
+export const lampState = o => {
+ const S = SLK.states;
+ const h = lampHash(o.x, o.z);
+ return h < S.dead ? 'dead' : h < S.dead + S.sodium ? 'sodium' : h < S.dead + S.sodium + S.warmup ? 'warmup' : h < S.dead + S.sodium + S.warmup + S.aged ? 'aged' : 'mercury';
+};
 export const poolOf = (o, extra = 0) => {
  const q = KIT.road.pool[o.type];
  if (!q) return null;
+ const st = lampState(o);
+ if (st === 'dead') return null;
+ const S = SLK.states;
  const off = q.off + extra;
- return { x: o.x + off * Math.sin(o.rot), z: o.z + off * Math.cos(o.rot), r: q.r, k: q.k, t: q.tint, lum: q.lum, col: q.col, type: o.type };
+ const lum = st === 'warmup' ? q.lum * S.warmPoolLumK : q.lum;
+ const col = st === 'sodium' ? S.sodiumPoolCol : st === 'warmup' ? S.warmPoolCol : q.col;
+ const t = st === 'sodium' ? S.sodiumPoolTint : q.tint;
+ return { x: o.x + off * Math.sin(o.rot), z: o.z + off * Math.cos(o.rot), r: q.r, k: q.k, t, lum, col, type: o.type, state: st };
 };
 export const makePoolLight = pools => (x, z) => {
  let r = 0;

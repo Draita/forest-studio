@@ -255,13 +255,86 @@ cur.streetNames = H(STREET_NAMES);
      G[k].computeBoundingBox();
      return G[k].boundingBox;
     };
-    const gl = bb('glass');
+    const gl = bb('lglass');
     const bu = bb('bulb');
     const pa = bb('paint');
     const gw = gl.max.x - gl.min.x;
     const gh = gl.max.y - gl.min.y;
     const head = pa.max.y - gl.min.y;
     ok(gw >= 0.3 && gw <= 0.45 && gh >= 0.3 && head >= 0.55 && head <= 0.8 && bu.max.y > gl.min.y && bu.min.y >= gl.min.y && pa.max.x - pa.min.x >= 0.55, `lantern post ${v}: glass head ${gw.toFixed(2)} x ${gh.toFixed(2)} m, ${head.toFixed(2)} m with cap, lit core, foot ${(pa.max.x - pa.min.x).toFixed(2)} m wide`);
+   }
+  }
+  {
+   /* lantern glass (streetKit.json lantern): dark see-through glass, never white-opaque by day; small bulb inside; glow gain from JSON; wall lantern and the hanging lamp (same lantern()) use it too */
+   const LK = KIT.lantern;
+   const { streetProp } = await imp('src/gen/streetProps.js');
+   const [cr, cg, cb] = [1, 3, 5].map(i => parseInt(LK.glassCol.slice(i, i + 2), 16) / 255);
+   const lum = 0.2126 * cr + 0.7152 * cg + 0.0722 * cb;
+   ok(lum <= 0.2 && LK.rough <= 0.2 && LK.opacity > 0 && LK.opacity < 1, `lantern glass: dark (sRGB lum ${lum.toFixed(3)} <= 0.2), glossy (rough ${LK.rough}), transparent (opacity ${LK.opacity})`);
+   ok(LK.glowDay <= 0.1 && LK.glowGain > LK.glowDay * 10 && LK.bulbR > 0 && LK.headBulbR > 0 && LK.headBulbR <= 0.08, `lantern glow: day ${LK.glowDay} (<= 0.1), night gain ${LK.glowGain}, bulb ${LK.bulbR} / head ${LK.headBulbR} m`);
+   for (const id of ['lantern-post', 'wall-lantern']) {
+    const G = streetProp(id, 0.3).g;
+    ok(G.lglass && !G.glass && G.bulb, `${id}: lglass pane + bulb present, no plain 'glass' key`);
+    G.bulb.computeBoundingBox();
+    G.lglass.computeBoundingBox();
+    const bw = G.bulb.boundingBox.max.x - G.bulb.boundingBox.min.x;
+    const gw = G.lglass.boundingBox.max.x - G.lglass.boundingBox.min.x;
+    ok(bw < gw * 0.5, `${id}: bulb ${bw.toFixed(2)} m is under half of the ${gw.toFixed(2)} m pane (not a lit box)`);
+   }
+  }
+  {
+   /* old mercury-vapour street lamps (streetKit.json streetLight): cool green-cyan white, aged lamps dimmer, smaller / dimmer pools than the LED-like ones, nothing at 2 x radius; string bulbs warm */
+   const M = KIT.streetLight;
+   const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+   const hue = ([r, g, b]) => {
+    const mx = Math.max(r, g, b);
+    const mn = Math.min(r, g, b);
+    const d = mx - mn || 1;
+    return (mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60;
+   };
+   const mc = rgb(M.lightCol);
+   const h = hue(mc);
+   ok(h >= 150 && h <= 200 && mc[1] >= mc[0] && mc[2] >= mc[0], `mercury lamp colour ${M.lightCol}: hue ${h.toFixed(0)} deg in the green-cyan band 150..200, G,B >= R`);
+   const ac = rgb(M.agedCol);
+   ok(M.agedGain < M.lightGain && hue(ac) >= 70 && hue(ac) <= 150, `aged lamps dimmer (${M.agedGain} < ${M.lightGain}), hue ${hue(ac).toFixed(0)} deg yellow-green`);
+   ok(M.poolCol[1] >= M.poolCol[0] && M.poolCol[2] >= M.poolCol[0], `pool light colour ${M.poolCol.join(',')}: cool (G, B >= R)`);
+   const SLJ = json('src/lib/stringLights.json');
+   const wc = [rgb(SLJ.fairyCol), KIT.stall.bulbCol.map(x => x * 255)];
+   ok(wc.every(c => c[0] > c[1] && c[1] > c[2]), `string / stall bulbs warm incandescent (R > G > B): ${SLJ.fairyCol}, stall ${KIT.stall.bulbCol.join(',')}`);
+   for (const t in M.ledPool) {
+    const e = KIT.road.pool[t];
+    ok(e.r < M.ledPool[t][0] && e.lum < M.ledPool[t][1], `pool ${t}: radius ${e.r} < ${M.ledPool[t][0]} and peak ${e.lum} < ${M.ledPool[t][1]} (LED-like before)`);
+    const q = (d, ex) => (d >= e.r ? 0 : Math.pow(1 - (d / e.r) ** 2, ex));
+    ok(q(2 * e.r, KIT.road.poolLight.exp) === 0 && q(0.9 * e.r, KIT.road.poolLight.exp) < 0.05, `pool ${t}: light at 2 x radius = 0, at 0.9 r = ${q(0.9 * e.r, KIT.road.poolLight.exp).toFixed(3)} (< 0.05)`);
+   }
+   ok(KIT.road.poolLight.exp > 1.5 && KIT.road.poolLight.core < 5, `pool falloff exp ${KIT.road.poolLight.exp} > 1.5, core ${KIT.road.poolLight.core} m < 5 (quicker falloff than before)`);
+   {
+    /* per-lamp states (streetKit.json streetLight.states): shares over 6000 lamp positions of a grid ~ the JSON odds; dead lamps have no pool, sodium its own pool colour; grime on every lantern */
+    const { lampState, poolOf } = await imp('src/gen/poolLight.js');
+    const S = M.states;
+    const cnt = {};
+    let n = 0;
+    let deadPool = 0;
+    let sodPool = 0;
+    for (let i = 0; i < 6000; i++) {
+     const o = { x: (i % 80) * 30 + 3.7 * (i % 7), z: Math.floor(i / 80) * 30 + 1.3 * (i % 5), rot: 0, type: 'lantern-post' };
+     const st = lampState(o);
+     cnt[st] = (cnt[st] ?? 0) + 1;
+     n++;
+     const pl = poolOf(o);
+     if (st === 'dead' && pl) deadPool++;
+     if (st === 'sodium' && pl && pl.col[0] > pl.col[2]) sodPool++;
+    }
+    for (const k of ['dead', 'sodium', 'warmup', 'aged']) ok(Math.abs((cnt[k] ?? 0) / n - S[k]) <= Math.max(0.02, S[k] * 0.5), `lamp state ${k}: ${(((cnt[k] ?? 0) / n) * 100).toFixed(1)}% vs odds ${(S[k] * 100).toFixed(0)}%`);
+    ok(deadPool === 0 && sodPool === (cnt.sodium ?? 0), `dead lamps have no pool (${deadPool}), sodium pools orange (${sodPool}/${cnt.sodium})`);
+    ok(S.dead > 0 && S.dead <= 0.08 && S.sodium <= 0.08 && S.warmup <= 0.06, 'lamp state odds are small shares');
+    const [sr, sg, sb] = rgb(S.sodiumCol);
+    ok(sr > sg && sg > sb, `sodium replacement lamp ${S.sodiumCol} pink-orange (R > G > B)`);
+    const { streetProp } = await imp('src/gen/streetProps.js');
+    for (const id of ['lantern-post', 'wall-lantern']) {
+     const Gp = streetProp(id, 0.3).g;
+     ok(Gp.lgrime && Gp.lgrime.attributes.position.count > 0 && M.grime.band >= 0.2 && M.grime.band <= 0.3 && M.grime.specks > 0, `${id}: grime band ${M.grime.band} + ${M.grime.specks} specks`);
+    }
    }
   }
   {
@@ -341,7 +414,7 @@ cur.streetNames = H(STREET_NAMES);
     /* lamp light pools (road.poolLight): one pool per lamp of a pool type, light at the centre, none beyond every radius, none at all on the old-era keys' absence */
     const PLK = KIT.road.poolLight;
     const pools = R.pools;
-    ok(pools.length > 0 && pools.length === R.stats.poolLamps, `${name}: ${pools.length} pools = ${R.stats.poolLamps} pool-type lamps`);
+    ok(pools.length > 0 && pools.length + R.stats.deadLamps === R.stats.poolLamps && R.stats.deadLamps <= Math.ceil(R.stats.poolLamps * 0.12), `${name}: ${pools.length} pools + ${R.stats.deadLamps} dead lamps = ${R.stats.poolLamps} pool-type lamps`);
     const keys = ['asphalt', 'rwet', 'rsnow', 'pavers'].filter(k => R.g[k]);
     ok(keys.every(k => R.g[k].attributes.pl?.count === R.g[k].attributes.position.count), `${name}: pl attribute on ${keys.join(' ')}`);
     let near = 0;

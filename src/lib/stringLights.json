@@ -1,5 +1,7 @@
 {
  "spanH": [4.6, 5.3, 6, 6.7],
+ "_fairyCol": "warm incandescent festoon / string bulb emissive (about 2700 K), never a cold-white LED dot",
+ "fairyCol": "#ffc98a",
  "fairyEmissive": 7,
  "capStrings": 90,
  "capWires": 30,
