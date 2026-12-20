@@ -1,6 +1,6 @@
 {
  "_": "visible sky vs ambient (graph/sinks/sky.js): the env drives both, so a preset with a dim ambient (sky.intensity below `thr`, e.g. Dusk 0.5) would get a sky darker than the snow it lights. The visible sky (BGI, not the environment light) is lifted to `min` (x intensity ratio, at most `cap`x); sky.intensity stays the ambient.",
  "thr": 0.8,
- "min": 1.5,
+ "min": 1.1,
  "cap": 3
 }
