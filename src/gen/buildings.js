@@ -748,7 +748,7 @@ export function buildingMesh(spec, snow = 0) {
     side; none in front of a door (stations cut exactly at the doorway edge, the drift tapers to zero there), and beside a door a melt gap: lower and grey slush */
  const drifts = [];
  if (sn > WB.minSn) {
-  const dc = WB.slush.map(x => x ** 2.2);
+  const dc = WB.slush;
   for (let i = 0; i < n; i++) {
    const w = (spec.walls || [])[i];
    if (w && w.party) continue;
@@ -778,18 +778,44 @@ export function buildingMesh(spec, snow = 0) {
     const p1 = st[j + 1];
     if ((p0.gap && p1.gap) || (gaps.some(([a, b]) => (p0.u + p1.u) / 2 > a && (p0.u + p1.u) / 2 < b))) continue;
     if (p0.h + p1.h < 0.004) continue;
-    const c0 = mix(SNOW, dc, p0.melt * 0.85);
-    const c1 = mix(SNOW, dc, p1.melt * 0.85);
-    const nn = [e.nx * 0.5, 0.85, e.nz * 0.5];
-    /* wall edge, mid, toe: the toe thins out under the ground snow, the wall edge hides the contact line */
-    const rows = [[0.04, 1, 0], [0.45, 0.5, 0.45], [1, 0, 0.01]];
-    for (let q = 0; q < 2; q++) {
-     const [o0, k0, t0] = rows[q];
-     const [o1, k1, t1] = rows[q + 1];
-     const L = (o, pp) => (o === 0.04 ? 0.04 : o * pp.wd);
-     B.poly('rsnow', [P(p0.u, L(o0, p0), y + p0.h * k0 + t0), P(p1.u, L(o0, p1), y + p1.h * k0 + t0), P(p1.u, L(o1, p1), y + p1.h * k1 + t1), P(p0.u, L(o1, p0), y + p0.h * k1 + t1)], nn, (pt, vi) => (vi === 0 || vi === 3 ? c0 : c1));
+    /* soft rounded cross-section: wd-wide cosine bell, rows from just inside the wall (no seam) to the toe; per-vertex normals from the true height field, snow colour with a faint
+       low-frequency tint and a hint of grey only toward the street side and beside doors (melt) */
+    const nr = WB.rows;
+    const vtx = (pp, s, tt) => {
+     const o = s === 0 ? -WB.inset : s * pp.wd;
+     const pr = (0.5 + 0.5 * Math.cos(Math.PI * s)) ** WB.round;
+     const hh = (p0.h + (p1.h - p0.h) * tt) * pr;
+     const w = (p0.wd + (p1.wd - p0.wd) * tt) * Math.max(s, 1e-3);
+     const dp = s <= 0 || s >= 1 ? 0 : -WB.round * (0.5 + 0.5 * Math.cos(Math.PI * s)) ** (WB.round - 1) * 0.5 * Math.PI * Math.sin(Math.PI * s);
+     const dhdo = ((p0.h + (p1.h - p0.h) * tt) * dp) / Math.max(1e-3, p0.wd + (p1.wd - p0.wd) * tt);
+     const dhdu = ((p1.h - p0.h) / Math.max(0.3, p1.u - p0.u)) * pr;
+     const n = [-dhdo * e.nx - dhdu * e.dx, 1, -dhdo * e.nz - dhdu * e.dz];
+     const nl = Math.hypot(n[0], n[1], n[2]);
+     const uu = p0.u + (p1.u - p0.u) * tt;
+     const m = (p0.melt + (p1.melt - p0.melt) * tt) * WB.meltGrey + WB.toeGrey * s * s;
+     const f = 1 + WB.tint * (vn(sd + 71 + i, uu * 0.35, s * 0.8) * 2 - 1);
+     const col = mix(SNOW, dc, Math.min(1, m)).map(x => x * f);
+     return { p: P(uu, o, y + hh + (s >= 1 ? 0.01 : 0)), n: n.map(x => x / nl), c: col, uv: [uu, o] };
+    };
+    const buf = B.buf('rsnow');
+    const base = buf.P.length / 3;
+    for (let q = 0; q <= nr; q++) {
+     for (let t = 0; t < 2; t++) {
+      const v = vtx(t ? p1 : p0, q / nr, t);
+      buf.P.push(...v.p);
+      buf.N.push(...v.n);
+      buf.C.push(...v.c.map(x => Math.min(0.9, Math.max(0, x))));
+      buf.U.push(...v.uv);
+     }
     }
-    drifts.push({ wall: i, u0: p0.u, u1: p1.u, h0: p0.h, h1: p1.h });
+    for (let q = 0; q < nr; q++) {
+     const a = base + q * 2;
+     const b = a + 1;
+     const c = a + 3;
+     const d = a + 2;
+     buf.I.push(a, c, b, a, d, c);
+    }
+    drifts.push({ wall: i, u0: p0.u, u1: p1.u, h0: p0.h, h1: p1.h, vs: base, ve: base + (nr + 1) * 2 });
    }
   }
  }

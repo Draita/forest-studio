@@ -46,7 +46,7 @@
   "_": "Wall foot in snow (buildings.js): a low drift along every non-party wall (height h[0]..h[1] m at full snow, noise along the wall, w m wide, heavier on the windward side: wind = direction the snow comes from in rad, same as trees.js WIND; lee = share kept on the lee side), no drift in doorways, a melt gap (height x doorMelt, grey slush colour) for doorGap m beside each door; damp = darker splash on the lowest h[0]..h[1] m of the wall, strength k x snow.",
   "minSn": 0.1, "wind": 0.52, "lee": 0.3, "seg": 0.9,
   "h": [0.1, 0.4], "w": [0.4, 0.75], "noise": 0.6,
-  "doorGap": 0.7, "doorMelt": 0.3, "slush": [0.52, 0.54, 0.56],
+  "doorGap": 0.7, "doorMelt": 0.3, "slush": [0.66, 0.69, 0.73], "rows": 4, "round": 0.9, "inset": 0.02, "tint": 0.035, "toeGrey": 0.18, "meltGrey": 0.6,
   "damp": { "h": [0.3, 0.5], "k": 0.24, "feather": 0.12 }
  },
  "roofLod": [[0, 150, 40, 0.25], [0, 0, 45, 0.375]]

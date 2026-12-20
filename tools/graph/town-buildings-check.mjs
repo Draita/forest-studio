@@ -58,7 +58,7 @@ for (const seed of [5, 42]) {
  let tris = 0;
  const styles = new Set();
  /* snow on facade tops and at the wall foot (buildingLook.json snowCaps / wallBase) */
- const sc = { wins: 0, capped: 0, float: 0, thin: 0, dryCaps: 0, dryDrifts: 0, doorHits: 0, drifts: 0, byKind: {}, thick: [0, 0, 0] };
+ const sc = { dim: 0, nan: 0, wind: 0, wins: 0, capped: 0, float: 0, thin: 0, dryCaps: 0, dryDrifts: 0, doorHits: 0, drifts: 0, byKind: {}, thick: [0, 0, 0] };
  for (const lot of lots) {
   try {
    const s = specFromLot(lot, ground);
@@ -85,8 +85,15 @@ for (const seed of [5, 42]) {
      sc.byKind[c.kind] = (sc.byKind[c.kind] || 0) + 1;
      if (Math.abs(c.bottom - c.surface) > 0.01) sc.float++;
     }
+    const RS = m.g.rsnow;
     for (const d of m.drifts) {
      sc.drifts++;
+     for (let v = d.vs; v < d.ve; v++) {
+      const c = RS.attributes.color.array, nr = RS.attributes.normal.array, o = v * 3;
+      if (c[o] * 0.2126 + c[o + 1] * 0.7152 + c[o + 2] * 0.0722 < 0.55) sc.dim++;
+      const l = Math.hypot(nr[o], nr[o + 1], nr[o + 2]);
+      if (!Number.isFinite(l) || Math.abs(l - 1) > 1e-3 || nr[o + 1] < 0.2) sc.nan++;
+     }
      for (const dr of s.modules.filter(q => q.type === 'door' && q.wall === d.wall)) if (d.u0 < dr.u + dr.w / 2 - 1e-6 && d.u1 > dr.u - dr.w / 2 + 1e-6 && d.h0 + d.h1 > 0) sc.doorHits++;
     }
     const dry = mesh(s, 0);
@@ -111,6 +118,7 @@ for (const seed of [5, 42]) {
   ok(sc.float === 0, `seed ${seed}: every cap bottom sits on its host top within 1 cm (${sc.float} floating)`);
   ok(sc.dryCaps === 0 && sc.dryDrifts === 0, `seed ${seed}: no caps and no wall drift at snow 0 (${sc.dryCaps} / ${sc.dryDrifts})`);
   ok(sc.drifts > 100 && sc.doorHits === 0, `seed ${seed}: ${sc.drifts} wall-foot drift pieces, ${sc.doorHits} enter a doorway`);
+  ok(sc.dim === 0 && sc.nan === 0, `seed ${seed}: drift vertex colours stay snow-bright (luminance > 0.55: ${sc.dim} dark) and normals are finite, unit and upward (y > 0.2) (${sc.nan} bad)`);
   ok(sc.thick[1] > sc.thick[0] * 1.2, `seed ${seed}: deeper snow, thicker caps (${sc.thick[0].toFixed(0)} vs ${sc.thick[1].toFixed(0)} summed)`);
   console.log(`     caps ${JSON.stringify(sc.byKind)}`);
  }
