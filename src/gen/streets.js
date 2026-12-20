@@ -358,7 +358,7 @@ export function buildStreets(P, deps) {
       /* lumpy windrow along the kerb, and a low grey slush ridge between the lanes in patches (lumps in streetKit.json road) */
       const LP = K.lumps;
       const lump = wind * LP.lump * snow * (0.5 + 0.5 * n3(x * LP.lumpScale, z * LP.lumpScale, 81));
-      const ctrS = Math.exp(-((o / LP.width) ** 2)) * sstep(0.5 - LP.odds, 0.5 - LP.odds + 0.25, 0.5 + 0.5 * n3(p.s * 0.09, 83, sp.seed)) * (1 - wind) * traffic;
+      const ctrS = Math.exp(-((o / LP.width) ** 2)) * sstep(0.5 - LP.odds, 0.5 - LP.odds + K.roadSnow.ridgeFeather, 0.5 + 0.5 * n3(p.s * 0.09, 83, sp.seed)) * (1 - wind) * traffic;
       d = film * (1 - bare) + d * 0.7 * wind + lump + ctrS * LP.centre * snow;
       bare *= 1 - ctrS * 0.9;
       col = mixc(K.slush.map(c => c * 0.8), mixc(K.slush, K.salt, K.saltMix), cover);
