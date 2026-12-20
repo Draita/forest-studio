@@ -24,7 +24,7 @@ const D = 8;
 
 // clump noise of forest.js:143 plus 150 m stands and 600 m patches, normalised to mean 1 (sampled once, seed-free)
 const clump0 = (x, z, s) =>
- cl(0.55 + 0.45 * fbm(x / 26 + 3, z / 26, 33 + s), 0.1, 1) * cl(0.6 + 0.6 * fbm(x / 150, z / 150, 41 + s), 0.1, 1.5) * cl(0.65 + 0.7 * fbm(x / 600, z / 600, 47 + s), 0.1, 1.6) * (0.2 + 0.8 * ss(-0.32, 0.05, fbm(x / 320 + 9 + vn(x / 55, z / 55, 57 + s) * 0.5, z / 320 + vn(x / 55 + 5, z / 55, 58 + s) * 0.5, 53 + s))); // + glades and ragged stand edges at 200-600 m
+ cl(0.55 + 0.45 * fbm(x / 26 + 3, z / 26, 33 + s), 0.1, 1) * cl(0.6 + 0.6 * fbm(x / 150, z / 150, 41 + s), 0.1, 1.5) * cl(0.65 + 0.7 * fbm(x / 600, z / 600, 47 + s), 0.1, 1.6) * (0.2 + 0.8 * ss(-0.32, 0.05, fbm(x / 320 + 9 + vn(x / 55, z / 55, 57 + s) * 0.5, z / 320 + vn(x / 55 + 5, z / 55, 58 + s) * 0.5, 53 + s) + 0.1 * vn(x / 16, z / 16, 59 + s))); // + glades and ragged stand edges at 200-600 m
 let CM = 0;
 for (let n = 0; n < 4000; n++) CM += clump0(n * 37.31 + 11, n * 53.17 - 5000 * ((n * 7) % 13), 0);
 CM /= 4000;

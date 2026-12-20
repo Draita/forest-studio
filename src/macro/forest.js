@@ -42,7 +42,7 @@ const nz = x => fract(sin(x.mul(12.9898)).mul(43758.5453));
 const ign = () => fract(hash(screenCoordinate.x.add(screenCoordinate.y.mul(4099))).add(float(frameId.mod(4096)).mul(0.6180339887))),
  farOut = () => smoothstep(LOD.fade[0], LOD.fade[1], positionWorld.xz.sub(cameraPosition.xz).length()).oneMinus();
 // per-kind tone and coverage of the baked impostors (overcast winter: conifers read near black-green against snow, bare crowns a grey-brown twig mass, not pale haze)
-const GAIN = [0.5, 0.75, 0.8, 0.8],
+const GAIN = [0.7, 0.8, 0.8, 0.8],
  COVK = [1, 2.4, 2, 1],
  CROP = [0.4, 0.3, 0.3, 0]; // the lower share of a bake dropped (the window trees' bare trunk): the crown then reaches the ground, no stilts
 // the dithered fade-in (150-300 m) hands over to the window's real trees, so it only applies while the camera is in the window; outside it nothing replaces the impostors
@@ -83,7 +83,7 @@ function makeMat(kind) {
   /* leafless crown: dithered twig mass, sparser toward the rim, sky shows through */
   m = edge.lessThan(1).and(px.greaterThan(float(0.3).add(edge.mul(0.35)))).or(tk);
  }
- m = m.and(mix(float(1), smoothstep(150, 300, dist), nearFade()).greaterThan(ign())).and(farOut().greaterThan(ign())); // dithered fade-in 150-300 m, fade-out 2.2-2.6 km
+ m = m.and(mix(float(1), smoothstep(60, 120, dist), nearFade()).greaterThan(ign())).and(farOut().greaterThan(ign())); // dithered fade-in 150-300 m, fade-out 2.2-2.6 km
  const base = vec3(...FIG[kind]).mul(r.mul(0.4).add(0.8)).mul(vec3(r2.mul(0.2).add(0.9), 1, float(1.1).sub(r2.mul(0.2)))),
   c0 = tr.greaterThan(0.5).select(vec3(...FAR.trunk[kind]), base),
   side = r2.greaterThan(0.5).select(1, -1),
@@ -165,8 +165,9 @@ function impMatFor(s) {
   u2 = vec2(uv().x.add(iv).div(IMPN), uv().y.mul(1 - cr).add(cr).oneMinus()),
   ml = log2(fwidth(u2.x).mul(U.dw).max(fwidth(u2.y).mul(U.dh)).max(1)),
   cap = log2(U.dw.div(IMPN)).sub(1), // no coarser mip than ~2 texels a view: further down the 16 views blend side by side into horizontal smears
-  A = U.tA.sample(u2).level(ml.min(cap)),
-  Nt = U.tN.sample(u2).level(ml.min(cap)),
+  lv = ml.max(0.6).min(cap), // near trees from a blurrier mip: needle gaps fill in, solid foliage instead of holes
+  A = U.tA.sample(u2).level(lv),
+  Nt = U.tN.sample(u2).level(lv),
   a = A.a.max(1e-3),
   nq = Nt.xyz.div(Nt.a.max(1e-3)).mul(2).sub(1),
   Z = cameraViewMatrix.mul(vec4(Zw, 0)).xyz.normalize(),
@@ -183,9 +184,9 @@ function impMatFor(s) {
  const cb = A.rgb.div(a).mul(tint),
   lum = cb.dot(vec3(0.3, 0.59, 0.11)),
   sn = smoothstep(0.3, 0.6, lum).mul(0.7); // snow on the branches: white with soft shading, not blue-grey blotches
- mat.colorNode = mix(cb, vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(float(GAIN[kindOf(s)]), float(1), sn));
+ mat.colorNode = mix(cb, vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(mix(float(0.95), float(GAIN[kindOf(s)]), smoothstep(200, 800, dist)), float(1), sn));
  /* hashed alpha (per screen pixel) against the coverage: a leafless crown bakes as faint twig alpha that a plain alphaTest .5 cut to bare trunks; hashed it reads as the grey twig haze it is */
- mat.opacityNode = mix(float(1), smoothstep(150, 300, dist), nearFade()).greaterThan(ign()).and(cov.mul(farOut()).greaterThan(mix(float(0.4), ign(), smoothstep(300, 1000, dist)))).select(1, 0);
+ mat.opacityNode = mix(float(1), smoothstep(60, 120, dist), nearFade()).greaterThan(ign()).and(cov.mul(farOut()).greaterThan(mix(float(0.12), ign(), smoothstep(300, 1000, dist)))).select(1, 0);
  mat.alphaTest = 0.5;
  mat.normalNode = X.mul(nq.x).add(Z.cross(X).mul(nq.y)).add(Z.mul(nq.z)).normalize();
  mat.name = 'macroTreesImp';
