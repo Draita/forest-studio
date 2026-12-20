@@ -9,6 +9,7 @@ import LOOK from './buildingLook.json' with { type: 'json' };
 import { dressWindow_, aerial_, acUnit_, balconyClutter_, mullion_, transom_, sillStain_, revealSill_ } from './buildingDetail.js';
 import MM from '../graph/nodes/building/styles/modernModules.json' with { type: 'json' };
 import ML from '../graph/nodes/building/styles/modernLook.json' with { type: 'json' };
+import { signQuad, signWord, wordEm } from './signText.js';
 
 /* colours and the window / door kit: buildingLook.json; modern module sizes shared with styles/modernModules.json */
 const SC = LOOK.snowCaps; /* snow cap tuning: buildingLook.json snowCaps */
@@ -779,7 +780,7 @@ export function modern_(B, m, f, pal, k = 0) {
 
 /* shop awning over one unit (x a..b, top edge at yT on the wall) and a projecting blade sign: sloped striped fabric with side gussets and a valance, a snow slab lying on the slope
    (thicker at the wall, a lip over the front and sides), the blade sign lit warm on a bracket with snow on top. Data: modernLook.json "awning" */
-function awning_(B, f, pal, a, b, yT, i, wall) {
+function awning_(B, f, pal, a, b, yT, i, wall, ty, door) {
  const A = ML.awning;
  const sd = pal.seed;
  if (hh(sd, 940, i + wall * 17) < A.chance && b - a > 2) {
@@ -821,19 +822,27 @@ function awning_(B, f, pal, a, b, yT, i, wall) {
  const BL = A.blade;
  if (hh(sd, 944, i + wall * 31) < BL.chance && b - a > 3) {
   const x = a + (b - a) * (hh(sd, 945, i) < 0.5 ? 0.12 : 0.88);
+  if (Math.abs(x - door) < BL.doorClear) return; /* the entrance canopy slab covers the sign there */
   const y = yT + BL.y + BL.h / 2;
   const bc = pickW(ML.sign.boards.map(v => [v, 1]), hh(sd, 946, i));
   B.box('metal', f, x, y + BL.h / 2 + 0.02, BL.out / 2, 0.03, 0.03, BL.out, [0.18, 0.18, 0.2]);
   B.box('concrete', f, x, y, BL.out - BL.w / 2, BL.t, BL.h, BL.w, bc);
   const lc = pickW(ML.sign.letters.map(v => [v, 1]), hh(sd, 947, i));
-  for (const sg of [-1, 1]) qd2(B, f, x + sg * (BL.t / 2 + 0.004), y, BL.out - BL.w / 2, BL.w * 0.6, BL.h * 0.55, sg, encLit(lc, 0.9));
+  /* a short word of this shop's kind, as large as the board face allows (cap height from the face height and the word width) */
+  const wk = signWord(ML.shop.types[ty].name, hh(sd, 948, i), BL.maxEm);
+  const fw = BL.w * BL.faceW;
+  const cap = Math.min(BL.h * BL.faceH * ML.sign.capK, (fw * 0.716) / wordEm(wk));
+  for (const sg of [-1, 1]) qd2(B, f, x + sg * (BL.t / 2 + 0.004), y, BL.out - BL.w / 2, wk, cap, sg, lc, 'wsign');
   snowCap(B, f, pal, 'rail', x, y + BL.h / 2, BL.out - BL.w, BL.out, BL.t + 0.04);
  }
 }
-/* a lit sign face on the side of a blade sign: centre (x, y), z = distance out, size w (along the bracket) x h */
-function qd2(B, f, x, y, z, w, h, sg, col) {
+/* a word on the side of a blade sign: centre (x, y), z = distance out, word wk at capital height cap; sg = side (+1 / -1 along the wall axis), the text reads left to right seen from that side */
+function qd2(B, f, x, y, z, wk, cap, sg, col, key) {
  const P = (xx, yy, zz) => toW(f, xx, yy, zz);
- B.quad('wlit', P(x, y - h / 2, z - w / 2), P(x, y - h / 2, z + w / 2), P(x, y + h / 2, z + w / 2), P(x, y + h / 2, z - w / 2), [f.r[0] * sg, 0, f.r[2] * sg], col);
+ const q = signQuad(wk, cap);
+ const z0 = z - sg * q.w / 2;
+ const z1 = z + sg * q.w / 2;
+ B.quad(key, P(x, y - q.h / 2, z0), P(x, y - q.h / 2, z1), P(x, y + q.h / 2, z1), P(x, y + q.h / 2, z0), [f.r[0] * sg, 0, f.r[2] * sg], col, { uv: [[0, q.v0], [q.u1, q.v0], [q.u1, q.v1], [0, q.v1]] });
 }
 
 /* shop front: glazed units of 4-7 m (each open and lit warm or cool, or shuttered and dark), posts, a door bay under the canopy, a fascia board per unit with sign letters.
@@ -883,37 +892,16 @@ function shop_(B, m, f, pal) {
   const fy = y1 + 0.12 + m.fas / 2;
   B.box('concrete', f, (a + b) / 2, fy, SP.fasciaD / 2, b - a - 0.1, m.fas, SP.fasciaD, bc, 'bd');
   snowCap(B, f, pal, 'fascia', (a + b) / 2, fy + m.fas / 2, 0, SP.fasciaD, b - a - 0.1);
-  awning_(B, f, pal, a, b, y1 + 0.1, i, m.wall);
+  awning_(B, f, pal, a, b, y1 + 0.1, i, m.wall, ty, door);
+  /* the shop's name: a word of its kind in the sign atlas (backlit letters after dark, dim and unlit when shut) */
   const lc = pickW(ML.sign.letters.map(x => [x, 1]), hh(sd, 927, i));
-  /* letters as thin 7-segment style glyphs (2-5 strokes each), not solid squares */
-  const nl = 3 + Math.floor(hh(sd, 928, i) * 5);
-  const lw = Math.min(0.32, (b - a - 1.2) / (nl * 1.5));
-  const tot = nl * lw * 1.5;
-  const lh = m.fas * 0.5;
-  const st = 0.045;
+  const wk = signWord(T.name, hh(sd, 928, i));
+  const cap = Math.min(m.fas * ML.sign.capFit, ((b - a - 0.5) * 0.716) / wordEm(wk));
+  const sq = signQuad(wk, cap);
   const zl = SP.fasciaD + 0.01;
-  const lk = open ? 'wlit' : 'concrete';
-  const lcol = open ? encLit(lc, 0.95) : lc.map(x => x * 0.5);
-  for (let q = 0; q < nl; q++) {
-   const lx = (a + b) / 2 - tot / 2 + q * lw * 1.5 + lw / 2;
-   const g = Math.floor(hh(sd, 930 + q, i) * 127) + 1;
-   const segs = [[0, 1, 0], [0, 0, 1], [1, 0, 1], [0, -1, 0], [0, 0, -1], [1, 0, -1], [0, 0, 0]];
-   let any = 0;
-   segs.forEach(([v, s2, s3], si) => {
-    if (!(g >> si & 1)) return;
-    any++;
-    const cy = fy + (s2 || s3 ? 0 : 0);
-    if (si === 0 || si === 3 || si === 6) {
-     const yy = fy + (si === 0 ? lh / 2 : si === 3 ? -lh / 2 : 0);
-     qd(B, lk, f, lx - lw / 2, yy - st / 2, lx + lw / 2, yy + st / 2, zl, lcol);
-    } else {
-     const xx = lx + (si === 1 || si === 4 ? -lw / 2 + st / 2 : lw / 2 - st / 2);
-     const yc = fy + (si < 3 ? lh / 4 : -lh / 4);
-     qd(B, lk, f, xx - st / 2, yc - lh / 4, xx + st / 2, yc + lh / 4, zl, lcol);
-    }
-   });
-   if (!any) qd(B, lk, f, lx - lw / 2, fy - st / 2, lx + lw / 2, fy + st / 2, zl, lcol);
-  }
+  const cx = (a + b) / 2;
+  B.quad(open ? 'wsign' : 'wsignd', toW(f, cx - sq.w / 2, fy - sq.h / 2, zl), toW(f, cx + sq.w / 2, fy - sq.h / 2, zl), toW(f, cx + sq.w / 2, fy + sq.h / 2, zl), toW(f, cx - sq.w / 2, fy + sq.h / 2, zl), f.n,
+   open ? lc : lc.map(x => x * ML.sign.closedDim), { uv: [[sq.u1, sq.v0], [0, sq.v0], [0, sq.v1], [sq.u1, sq.v1]] });
  });
  qd(B, 'metal', rf, x0, y1 - 0.06, x1, y1, 0.05, M.frame);
  /* door bay: frame posts and head over the glass, handle bar */

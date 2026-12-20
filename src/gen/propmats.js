@@ -11,6 +11,7 @@ import { bakePaving } from '../lib/paving.js';
 import { STREET_NAMES } from '../lib/townClutter.js';
 import RUNES from './runes.json' with { type: 'json' };
 import ML from '../graph/nodes/building/styles/modernLook.json' with { type: 'json' };
+import { SIGN_WORDS, SIGN_ATLAS } from './signText.js';
 import { roomEmissive, shopEmissive, darkEmissive } from './roomNode.js';
 import OLDSHOP from '../graph/nodes/building/oldShop.json' with { type: 'json' };
 import { wetRoad } from './roadNode.js';
@@ -256,6 +257,22 @@ const plaqueTex = () => {
  plaqueT.anisotropy = 4;
  return plaqueT;
 };
+/* modern shop sign words (signText.js, modernLook.json sign): one 1024 x 128 cell per word, white capitals on transparent, tinted by the vertex colour; alpha-tested */
+let signT = null;
+const signTex = () => {
+ if (signT) return signT;
+ const A = SIGN_ATLAS;
+ const c = cvs(A.w, A.h);
+ const x = c.getContext('2d');
+ x.textBaseline = 'middle';
+ x.fillStyle = '#ffffff';
+ x.font = A.font.replace('{px}', String(Math.round((A.cell * A.capK) / 0.716)));
+ SIGN_WORDS.forEach((s, k) => x.fillText(s.w, A.pad * ((A.cell * A.capK) / 0.716), k * A.cell + A.cell / 2 + A.cell * 0.02));
+ signT = new THREE.CanvasTexture(c);
+ signT.colorSpace = THREE.SRGBColorSpace;
+ signT.anisotropy = 8;
+ return signT;
+};
 export const PM = {
  plaque: () => ({ map: plaqueTex(), roughness: 0.35 }),
  cobble: pave('cobble'), setts: pave('setts'), herringbone: pave('herringbone'), fan: pave('fan'), asphalt: pave('asphalt'), pavers: pave('pavers'), granite: pave('granite'), slush: pave('slush'),
@@ -325,6 +342,9 @@ export const PM = {
  wglass3: (G, on) => ({ roughness: 0.06, metalness: 0.15, ...(on && { emissive: '#ffd096', emissiveIntensity: 2.6 }) }),
  /* lit window / shop glass of the modern styles: the vertex colour carries the glow colour x brightness / 0.12 (buildingMods encLit), so the albedo is a dark pane by day and the emissive node (propMesh) lights it up when `on` */
  wlit: (G, on) => ({ roughness: 0.12, metalness: 0.1, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
+ /* modern shop sign letters: word atlas (signTex) alpha-tested, backlit (emissive = vertex colour x on) after dark; wsignd = the same unlit (shut shops) */
+ wsign: (G, on) => ({ roughness: 0.4, metalness: 0, map: signTex(), alphaTest: 0.5, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
+ wsignd: () => ({ roughness: 0.5, metalness: 0, map: signTex(), alphaTest: 0.5 }),
  /* lit window with an interior room (interior mapping, roomNode.js); same on / off switch as wlit */
  wroom: (G, on) => ({ roughness: 0.12, metalness: 0.1, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
  /* shop glazing with a deeper shop interior (shopEmissive); same on / off switch */
@@ -421,6 +441,7 @@ export const propMesh = (G, k, on) => {
  }
  if (k === 'stallbulb') m.material.emissiveNode = vec3(...KIT.stall.bulbCol).mul(vertexColor()).mul(POOL.mul(float(KIT.stall.bulbGain)));
  if (k === 'wlit') m.material.emissiveNode = materialEmissive.mul(vertexColor().mul(1 / 0.12));
+ if (k === 'wsign') m.material.emissiveNode = materialEmissive.mul(vertexColor());
  if (k === 'wroom') m.material.emissiveNode = roomEmissive({ ...ML.room, ...ML.glass, night: POOL, enc: ML.light.enc, on: 2.4 });
  if (k === 'wdark') m.material.emissiveNode = darkEmissive({ ...ML.dark, ...ML.glass, night: POOL });
  if (k === 'wshop') m.material.emissiveNode = shopEmissive({ ...ML.shop, enc: ML.light.enc, on: 2.4 });

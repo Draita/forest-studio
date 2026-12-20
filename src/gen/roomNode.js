@@ -259,7 +259,17 @@ export const shopEmissive = R => {
   const rc = vec3(Hc(cell, 3), Hc(cell, 4), Hc(cell, 5));
   const mn = min(min(rc.x, rc.y), rc.z);
   const mx = max(max(rc.x, rc.y), rc.z);
-  const gc = rc.sub(mn).div(mx.sub(mn).add(0.05)).mul(float(R.goodsSat)).add(float(1).sub(R.goodsSat).mul(R.goodsLum ?? 0.6)).mul(Hc(cell, 9).mul(0.4).add(0.6));
+  let gc = rc.sub(mn).div(mx.sub(mn).add(0.05)).mul(float(R.goodsSat)).add(float(1).sub(R.goodsSat).mul(R.goodsLum ?? 0.6)).mul(Hc(cell, 9).mul(0.4).add(0.6));
+  /* R.goodsPal: a palette of product colours (tins, packs, bottles, boxes) picked per cell, each a little brighter or darker, instead of the near-grey tint */
+  if (R.goodsPal) {
+   const np = R.goodsPal.length;
+   /* product colour per group of R.goodsGroup cells (a row of the same pack), brightness and height per cell */
+   const grp = vec2(floor(a.div(gcell * (R.goodsGroup ?? 3))), row);
+   const pi = floor(Hc(grp, 3).mul(np));
+   let pc = vec3(...R.goodsPal[np - 1]);
+   for (let k = np - 2; k >= 0; k--) pc = select(pi.lessThan(float(k + 0.5)), vec3(...R.goodsPal[k]), pc);
+   gc = pc.mul(Hc(cell, 9).mul(R.goodsVar ?? 0.7).add(1 - (R.goodsVar ?? 0.7) * 0.5));
+  }
   const zone = step(0.0, v).mul(step(v, 2.1)).mul(step(0.12, a)).mul(step(a, span.sub(0.12)));
   return { mask: zone, plank: plank.mul(zone), goods: goods.mul(zone), gc };
  };
@@ -285,7 +295,15 @@ export const shopEmissive = R => {
  alb = mix(alb, R.plank ? vec3(...R.plank) : byType('wall').mul(1.1), plank.mul(0.8));
  /* even ceiling light: a broad ambient plus strip fittings (rows along z every 1.6 m), a mild falloff with depth */
  const strip = isCeil.mul(step(abs(fract(hx.div(1.6)).sub(0.5)), 0.07)).mul(step(abs(fract(hz.div(1.8)).sub(0.5)), 0.32));
- let lit = float(R.ambient).add(float(R.lamp).mul(exp(hz.mul(0.16))).mul(hy.div(h.add(0.3)).clamp(0, 1).mul(0.6).add(0.4)));
+ let lit = float(R.ambient).add(float(R.lamp).mul(exp(hz.mul(R.fall ?? 0.16))).mul(hy.div(h.add(0.3)).clamp(0, 1).mul(0.6).add(0.4)));
+ /* R.fall: depth falloff of the light (per m); R.pool { gain, rad, sp, spz }: warm downlight pools on the floor (and the wall tops) under a grid of ceiling fittings sp x spz m apart; R.back: extra darkening of the back wall */
+ if (R.pool) {
+  const px = fract(hx.div(R.pool.sp)).sub(0.5).mul(R.pool.sp);
+  const pz = fract(hz.div(R.pool.spz)).sub(0.5).mul(R.pool.spz);
+  const pd = px.mul(px).add(pz.mul(pz));
+  lit = lit.add(float(R.pool.gain).mul(exp(pd.div(R.pool.rad * R.pool.rad).negate())).mul(isFloor).mul(exp(hz.mul(R.fall ?? 0.16))));
+  lit = lit.add(float(R.pool.wash).mul(exp(hy.sub(h.add(0.3)).mul(2.2))).mul(float(1).sub(isFlat)).mul(exp(hz.mul(R.fall ?? 0.16))));
+ }
 
  /* R.pendants { sp, drop, z, bright, rad, bulb }: hanging lamps every ~sp m across the window at depth fraction z: a light pool on whatever the eye ray hits, and the bare bulb with its halo where the ray passes it */
  const lampK = (px, nl) => floor(px.div(w.div(nl))).clamp(0, nl.sub(1));
@@ -298,7 +316,7 @@ export const shopEmissive = R => {
   lit = lit.add(float(R.pendants.bright).mul(exp(d2.div(R.pendants.rad * R.pendants.rad).negate())));
  }
  /* counter (front plane z = -zc, top plane y = 1) and display silhouettes (plane z = -0.35): found by their own plane hits, kept when nearer than the room hit */
- const zc = D.mul(0.45);
+ const zc = D.mul(R.counterZ ?? 0.45);
  const cOn = step(0.5, byType('counter')).mul(step(0.3, H(7)));
  const cx0 = w.mul(0.12);
  const cx1 = w.mul(H(8).mul(0.15).add(0.62));
@@ -311,6 +329,15 @@ export const shopEmissive = R => {
  const ctz = dz.mul(tct);
  const cTop = cOn.mul(step(0.0, tct)).mul(step(tct, t)).mul(step(1.0, ym)).mul(step(cx0, ctx)).mul(step(ctx, cx1)).mul(step(ctz, zc.negate())).mul(step(zc.negate().sub(0.6), ctz)).mul(float(1).sub(cFront));
  const cMask = max(cFront, cTop);
+ /* R.till { w, h, off, screen, gain }: a till on the counter top (dark box with a lit screen) facing the street, found on the counter-front plane above the counter */
+ let tillMask = float(0);
+ let tillScr = float(0);
+ if (R.till) {
+  const tx0 = cx0.add(R.till.off);
+  const tOnC = cOn.mul(step(tcf, t)).mul(step(0.0, tcf)).mul(step(tx0, cfx)).mul(step(cfx, tx0.add(R.till.w))).mul(step(1.0, cfy)).mul(step(cfy, 1.0 + R.till.h));
+  tillMask = tOnC;
+  tillScr = tOnC.mul(step(tx0.add(R.till.w * 0.15), cfx)).mul(step(cfx, tx0.add(R.till.w * 0.85))).mul(step(1.0 + R.till.h * 0.3, cfy)).mul(step(cfy, 1.0 + R.till.h * 0.85));
+ }
  const tdz = float(-0.35).div(dz);
  const dxp = xm.add(dx.mul(tdz));
  const dyp = ym.add(dy.mul(tdz));
@@ -324,6 +351,10 @@ export const shopEmissive = R => {
  const woodC = vec3(0.5, 0.34, 0.2);
  col = mix(col, woodC.mul(glow).mul(lit).mul(mix(float(0.9), float(1.3), cTop)), cMask);
  col = mix(col, alb.mul(glow).mul(lit).mul(0.08).add(glow.mul(0.02)), dMask);
+ if (R.till) {
+  col = mix(col, vec3(0.05, 0.05, 0.055).mul(glow).mul(lit), tillMask);
+  col = mix(col, vec3(...R.till.screen).mul(R.till.gain), tillScr);
+ }
 /* R.tables: round tables (top plane y = 0.75, 1.1 m grid, hashed per cell, per type `tables` = share of cells), lit like the room, wood coloured */
  if (R.types.some(x => x.tables)) {
   const tt = float(0.75).sub(ym).div(sg(dy));
@@ -351,7 +382,22 @@ export const shopEmissive = R => {
  col = mix(col, night, closed);
  /* glass: darker and a little sky at grazing angles, and the pane edge in shade */
  const gr = float(1).sub(abs(dot(V.normalize(), n)));
- col = col.mul(float(1).sub(gr.mul(gr).mul(R.graze))).add(vec3(0.05, 0.07, 0.1).mul(gr.mul(gr).mul(gr)).mul(R.graze));
+if (R.refl) {
+  /* street reflection: Schlick fresnel F; the reflected ray sees a dusk street (a cool dark ground, a lighter sky band, warm lamp blobs on a hashed azimuth grid, a lit window opposite); the interior shows through (1 - F) */
+  const Vn = V.normalize();
+  const cs = abs(dot(Vn, n));
+  const F = float(R.refl.f0).add(float(1 - R.refl.f0).mul(pow(float(1).sub(cs), R.refl.pow))).clamp(0, 1);
+  const rv = reflect(Vn.negate(), n);
+  const sky = smoothstep(-0.05, 0.5, rv.y);
+  let rc = mix(vec3(...R.refl.ground), vec3(...R.refl.sky), sky);
+  const az = rv.x.div(rv.z.abs().add(0.25));
+  const cell = floor(az.mul(R.refl.cells));
+  const lampOn = step(fract(sin(cell.mul(12.9898).add(78.233)).mul(43758.5453)), R.refl.lampProb);
+  const dx2 = fract(az.mul(R.refl.cells)).sub(0.5);
+  const dy2 = rv.y.sub(R.refl.lampEl);
+  rc = rc.add(vec3(...R.refl.lamp).mul(lampOn).mul(exp(dx2.mul(dx2).mul(R.refl.lampW).add(dy2.mul(dy2).mul(R.refl.lampH)).negate())).mul(R.refl.lampGain));
+  col = col.mul(float(1).sub(F)).add(rc.mul(F).mul(R.refl.gain));
+ } else col = col.mul(float(1).sub(gr.mul(gr).mul(R.graze))).add(vec3(0.05, 0.07, 0.1).mul(gr.mul(gr).mul(gr)).mul(R.graze));
  const u01 = xm.div(w);
  const edge = min(u01, float(1).sub(u01));
  col = col.mul(smoothstep(0.0, 0.06, edge).mul(0.2).add(0.8)).mul(R.gain);

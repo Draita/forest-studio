@@ -44,7 +44,7 @@
   "depth": [3, 5],
   "tint": [0.45, 0.88],
   "sat": 0.55,
-  "ambient": 0.3,
+  "ambient": 0.14,
   "lamp": 1.3,
   "lampDisc": 2.2,
   "furniture": 0.8,
@@ -83,32 +83,47 @@
   "gradH": 90
  },
  "shop": {
-  "_": "interior mapping of the shop glazing (gen/roomNode.js shopEmissive, material key wshop): types = weighted shop kinds (w = weight, colors = light colour list [rgb, weight], bright = brightness, d = room depth range m, shelf = shelf fill 0..1, counter = has a counter, display = display silhouettes near the glass, gain = exposure), closed = share of shut shops (dim, only a security light), closedLevel = how much light a closed shop keeps, ambient + lamp = even ceiling light level, lampDisc = strip fitting brightness, goodsSat = shelf goods colour saturation (low = muted goods, not pastel tiles), goodsLum = goods brightness base, shelfDark = how dark the empty shelf backing is (gaps), wall / floor per type = wall and floor albedo, graze = reflection / darkening at grazing angles, gain = overall exposure",
+  "_": "interior mapping of the shop glazing (gen/roomNode.js shopEmissive, material key wshop): types = weighted shop kinds (w = weight, colors = light colour list [rgb, weight], bright = brightness, d = room depth range m, shelf = shelf fill 0..1, counter = has a counter, display = display silhouettes near the glass, gain = exposure), closed = share of shut shops (dim, only a security light), closedLevel = how much light a closed shop keeps, ambient + lamp = even ceiling light level, lampDisc = strip fitting brightness, goodsSat = shelf goods colour saturation (low = muted goods, not pastel tiles), goodsLum = goods brightness base, shelfDark = how dark the empty shelf backing is (gaps), wall / floor per type = wall and floor albedo, graze = reflection / darkening at grazing angles (used without refl), gain = overall exposure, fall = light falloff per m of depth, counterZ = counter depth as a share of the room depth, plank = shelf plank albedo, goodsCell / goodsGroup = goods cell width m and how many cells share one pack colour, goodsPal / goodsVar = product colour palette (albedo) and its per-cell brightness spread, pool { gain, rad, sp, spz, wash } = warm downlight pools on the floor under a ceiling grid (sp x spz m) and the wall wash near the ceiling, till { w, h, off, screen, gain } = a till on the counter (size m, offset from the counter end, screen colour), refl { f0, pow } = Schlick fresnel of the street reflection that covers the interior at grazing angles, ground / sky = reflected street colours, lamp* = warm lamp blobs in the reflection (cells = azimuth cells, lampProb, lampEl = elevation, lampW / lampH = blob sharpness, lampGain), gain = reflection strength",
   "closed": 0.18,
   "closedLevel": 0.05,
-  "ambient": 0.3,
-  "lamp": 1.1,
+  "ambient": 0.14,
+  "lamp": 0.75,
   "lampDisc": 1.2,
   "goodsSat": 0.1, "goodsLum": 0.3, "shelfDark": 0.92,
   "graze": 0.55,
   "gain": 0.9,
+  "fall": 0.42, "goodsCell": 0.12, "goodsGroup": 3, "counterZ": 0.18, "plank": [0.42, 0.3, 0.18],
+  "goodsPal": [[0.42, 0.06, 0.05], [0.08, 0.2, 0.09], [0.5, 0.3, 0.05], [0.08, 0.12, 0.35], [0.22, 0.12, 0.07], [0.5, 0.42, 0.3], [0.1, 0.3, 0.32], [0.5, 0.16, 0.05], [0.05, 0.05, 0.06], [0.35, 0.07, 0.22]], "goodsVar": 0.8,
+  "pool": { "gain": 1.6, "rad": 0.55, "sp": 1.8, "spz": 1.8, "wash": 0.5 },
+  "till": { "w": 0.4, "h": 0.32, "off": 0.5, "screen": [0.35, 0.9, 0.6], "gain": 1.2 },
+  "refl": { "f0": 0.1, "pow": 3, "ground": [0.02, 0.022, 0.03], "sky": [0.07, 0.09, 0.13], "gain": 2, "cells": 7, "lampProb": 0.5, "lampEl": 0.12, "lampW": 45, "lampH": 300, "lamp": [1, 0.75, 0.45], "lampGain": 4 },
   "types": [
-   { "name": "fashion", "wall": [0.9, 0.88, 0.84], "floor": [0.42, 0.33, 0.24], "w": 3, "colors": [[[1, 0.88, 0.68], 3], [[1, 0.93, 0.8], 3], [[1, 0.93, 0.82], 1]], "bright": 1, "d": [5, 8], "shelf": 0.35, "counter": 0, "display": 0.6, "gain": 1 },
-   { "name": "grocery", "wall": [0.85, 0.9, 0.82], "floor": [0.5, 0.5, 0.48], "w": 3, "colors": [[[1, 0.92, 0.74], 3], [[1, 0.85, 0.62], 1], [[1, 0.96, 0.88], 1]], "bright": 1.1, "d": [6, 8], "shelf": 0.6, "counter": 1, "display": 0.25, "gain": 0.9 },
-   { "name": "cafe", "wall": [0.62, 0.42, 0.28], "floor": [0.3, 0.2, 0.13], "w": 2, "colors": [[[1, 0.72, 0.4], 3], [[1, 0.62, 0.3], 2], [[1, 0.82, 0.58], 2]], "bright": 0.8, "d": [4, 6], "shelf": 0.2, "counter": 1, "display": 0.5, "gain": 0.9 },
-   { "name": "electronics", "wall": [0.34, 0.36, 0.4], "floor": [0.18, 0.18, 0.2], "w": 2, "colors": [[[0.85, 0.92, 1], 3], [[0.95, 0.95, 1], 2]], "bright": 1.15, "d": [4, 7], "shelf": 0.3, "counter": 1, "display": 0.7, "gain": 0.9 }
+   { "name": "fashion", "wall": [0.66, 0.6, 0.52], "floor": [0.42, 0.33, 0.24], "w": 3, "colors": [[[1, 0.88, 0.68], 3], [[1, 0.93, 0.8], 3], [[1, 0.93, 0.82], 1]], "bright": 1, "d": [5, 8], "shelf": 0.55, "counter": 0, "display": 0.6, "gain": 1 },
+   { "name": "grocery", "wall": [0.62, 0.64, 0.54], "floor": [0.5, 0.5, 0.48], "w": 3, "colors": [[[1, 0.92, 0.74], 3], [[1, 0.85, 0.62], 1], [[1, 0.96, 0.88], 1]], "bright": 1.1, "d": [6, 8], "shelf": 0.85, "counter": 1, "display": 0.25, "gain": 0.9 },
+   { "name": "cafe", "wall": [0.62, 0.42, 0.28], "floor": [0.3, 0.2, 0.13], "w": 2, "colors": [[[1, 0.72, 0.4], 3], [[1, 0.62, 0.3], 2], [[1, 0.82, 0.58], 2]], "bright": 0.8, "d": [4, 6], "shelf": 0.4, "counter": 1, "display": 0.5, "gain": 0.9 },
+   { "name": "electronics", "wall": [0.3, 0.28, 0.26], "floor": [0.13, 0.12, 0.12], "w": 2, "colors": [[[1, 0.92, 0.8], 3], [[1, 0.88, 0.7], 2]], "bright": 1.15, "d": [4, 7], "shelf": 0.65, "counter": 1, "display": 0.7, "gain": 0.9 }
   ]
  },
  "awning": {
-  "_": "Shop awnings and blade signs (buildingMods shop_): per shop unit `chance` of a sloped fabric awning over the glass (depth m out, drop m at the front edge, valance = hanging front band height, stripe = stripe width m, colors = fabric sRGB list, inset = m short of the unit ends), snow lies on it (snowK x the scene snow thickness, lip overhang m, thinner at the front by frontK). blade = chance per unit of a projecting sign on a bracket (w x h, out = bracket length m, y = height above the glass top), lit warm after dark, with snow on its top.",
+  "_": "Shop awnings and blade signs (buildingMods shop_): per shop unit `chance` of a sloped fabric awning over the glass (depth m out, drop m at the front edge, valance = hanging front band height, stripe = stripe width m, colors = fabric sRGB list, inset = m short of the unit ends), snow lies on it (snowK x the scene snow thickness, lip overhang m, thinner at the front by frontK). blade = chance per unit of a projecting sign on a bracket (w x h, out = bracket length m, y = bottom of the sign above the glass top: 0.05 hangs it beside the fascia, below a canopy slab), shows a short word of the shop's kind (faceW / faceH = share of the board the text may fill, maxEm = widest word in em, doorClear = no blade within this many m of the door: the entrance canopy slab hides it), lit after dark, with snow on its top.",
   "chance": 0.45, "depth": 1.15, "drop": 0.55, "valance": 0.2, "stripe": 0.32, "inset": 0.15,
   "colors": [[0.62, 0.12, 0.12], [0.12, 0.28, 0.5], [0.13, 0.4, 0.27], [0.72, 0.55, 0.14], [0.2, 0.2, 0.22]],
   "snowK": 0.55, "lip": 0.03, "frontK": 0.55,
-  "blade": { "chance": 0.4, "w": 0.55, "h": 0.55, "t": 0.08, "out": 0.7, "y": 0.5 }
+  "blade": { "chance": 0.4, "w": 0.8, "h": 0.48, "faceW": 0.86, "faceH": 0.8, "maxEm": 5.2, "doorClear": 4.8, "t": 0.08, "out": 0.95, "y": 0.05 }
  },
  "sign": {
-  "boards": [[0.55, 0.1, 0.1], [0.1, 0.25, 0.5], [0.12, 0.4, 0.28], [0.9, 0.78, 0.2], [0.85, 0.85, 0.82], [0.15, 0.15, 0.17], [0.7, 0.3, 0.1]],
-  "letters": [[1, 0.9, 0.7], [1, 1, 1], [1, 0.55, 0.3], [0.5, 0.9, 1], [1, 0.4, 0.5]]
+  "_": "Shop signs (buildingMods shop_ / awning_): `boards` = fascia / blade board colours (dark, so the lit letters read), `letters` = backlit letter colours (sRGB, lit by the 'wsign' material after dark). Real words: `words` = per shop type (name in shop.types) a list of the shop names (German, as the old town's shops.json), drawn in `font` into one atlas (gen/signText.js, propmats signTex): one cellW x cellH px cell per word, white capitals on transparent, cap height = capK x cell height, `adv` = advance widths of the bold sans capitals in em (so geometry knows the word's width), `pad` = em of empty space each side. Fascia letters are capFit x the board height tall (shrunk to fit the shop width); the vertex colour tints them; closedDim = brightness of a shut shop's (unlit) letters.",
+  "boards": [[0.1, 0.11, 0.13], [0.07, 0.12, 0.2], [0.06, 0.14, 0.1], [0.16, 0.09, 0.08], [0.13, 0.13, 0.14], [0.18, 0.17, 0.15], [0.08, 0.08, 0.1]],
+  "letters": [[1, 0.9, 0.7], [1, 1, 1], [1, 0.55, 0.3], [0.5, 0.9, 1], [1, 0.4, 0.5], [0.55, 1, 0.6]],
+  "font": "bold {px}px 'Helvetica Neue', Arial, 'Segoe UI', sans-serif",
+  "cellW": 1024, "cellH": 128, "capK": 0.5, "pad": 0.25, "closedDim": 0.3, "capFit": 0.6,
+  "adv": { "_": 0.7, "A": 0.722, "Ä": 0.722, "B": 0.722, "C": 0.722, "D": 0.722, "E": 0.667, "É": 0.667, "F": 0.611, "G": 0.778, "H": 0.722, "I": 0.278, "J": 0.556, "K": 0.722, "L": 0.611, "M": 0.833, "N": 0.722, "O": 0.778, "P": 0.667, "Q": 0.778, "R": 0.722, "S": 0.667, "T": 0.611, "U": 0.722, "V": 0.667, "W": 0.944, "X": 0.667, "Y": 0.667, "Z": 0.611, " ": 0.278 },
+  "words": {
+   "fashion": ["MODE", "SCHUHE", "BOUTIQUE", "JEANS", "HERREN", "DAMEN"],
+   "grocery": ["SUPERMARKT", "BÄCKEREI", "APOTHEKE", "KIOSK", "BLUMEN", "DROGERIE", "METZGEREI"],
+   "cafe": ["CAFÉ", "BISTRO", "EISCAFÉ", "PIZZERIA", "IMBISS"],
+   "electronics": ["ELEKTRO", "HANDY", "OPTIK", "FOTO", "UHREN"]
+  }
  },
  "styles": {
   "concreteBlock": {
