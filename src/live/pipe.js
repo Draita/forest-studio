@@ -6,7 +6,7 @@ import { Fn, step, max, min, select, If, pass, mrt, output, normalView, diffuseC
 import { ssgi } from 'three/addons/tsl/display/SSGINode.js';
 import { ssr } from 'three/addons/tsl/display/SSRNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
-import { traa } from 'three/addons/tsl/display/TRAANode.js';
+import { traa } from './traa.js'; /* three's TRAANode plus a current-weight floor (see traa.js) */
 import { volFog } from './volfog.js';
 import { froxelFog, ambT, fogDk, FAR, FXT, fxA } from './froxel.js';
 import { contactShadow, fogBlur } from './contact.js';
@@ -22,12 +22,14 @@ import LQ from './quality.json' with { type: 'json' }; /* Live tuning start valu
 export const LQE = { env: 0 }; /* env light scale while the probe GI runs: 0, the probes carry the sky light (sky radiance on misses); the specular sky reflection comes back in the SSR blend, weighted by the probe sky visibility */
 /* per-pixel temporal noise threshold: alphaTestNode of the cards in Live, so TRAA resolves soft edges like the tracer's stochastic alpha (three r187 has no alphaHash on node materials) */
 /* white per-pixel hash + golden-ratio step per frame: interleaved-gradient noise here left its diagonal grid on far twig cards as a halftone hatch that the frame average never removed */
-const LQN = fract(hash(screenCoordinate.x.add(screenCoordinate.y.mul(4099))).add(float(frameId.mod(4096)).mul(0.6180339887)));
+const LQN0 = fract(hash(screenCoordinate.x.add(screenCoordinate.y.mul(4099)))); /* the same hash without the per-frame step: a fixed screen pattern */
+const LQN = fract(LQN0.add(float(frameId.mod(4096)).mul(0.6180339887)));
 /* the tracer reads the needle alpha unfiltered (nearly 0 or 1), the raster reads a mip chain whose edge pixels are fractions: a threshold spread over 0..1 turns those fractions into a thin see-through crown. The threshold dithers around the 0.5 cut by +-band/2 instead (band 1 = the full 0..1 spread) */
-export const LQB = uniform(LQ.lqb);
-export const LQD = { near: uniform(LQ.lqd.near), far: uniform(LQ.lqd.far), c: uniform(LQ.lqd.c) }; /* c: the far threshold's centre. Mips average the needles' soft alpha down below the tracer's full-res coverage, so 0.25 matched Render's crown coverage on sunny Hill Line (0.5 gave half) */ /* card distance (m) over which the threshold spread widens from LQB to the full 0-1 */
+export const LQB = uniform(LQ.lqb); /* quality.json lqb 0: near cards cut at a fixed 0.5. The per-frame spread re-rolled which edge pixels of every near needle card were kept, and TRAA's neighbourhood clip let it through: half of the still-camera edge flicker on Forest Path (tools/live-audit/passes.py: edge flips 3.4% -> 1.8%). Far cards keep the full spread, their coverage needs it */
+export const LQD = { near: uniform(LQ.lqd.near), far: uniform(LQ.lqd.far), c: uniform(LQ.lqd.c), t: uniform(LQ.lqd.t ?? 1) }; /* t: 1 = the far cards' threshold re-rolls every frame, 0 = a fixed screen pattern (TRAA's jitter still moves the card under it) */ /* c: the far threshold's centre. Mips average the needles' soft alpha down below the tracer's full-res coverage, so 0.25 matched Render's crown coverage on sunny Hill Line (0.5 gave half) */ /* card distance (m) over which the threshold spread widens from LQB to the full 0-1 */
 const lqS = smoothstep(LQD.near, LQD.far, positionView.z.negate());
-export const LQA = mix(float(0.5), LQD.c, lqS).add(LQN.sub(0.5).mul(mix(LQB, 1, lqS))); /* far off, mip-averaged needle alpha (~.1-.3) failed every threshold near .5 and far spruce read as bare stems: a 0-1 spread keeps each pixel with odds = coverage, as the tracer's stochastic alpha does (near cards keep the tight spread) */ /* interleaved gradient noise (Jimenez 2014) + golden-ratio step per frame: each pixel's threshold sequence is equidistributed, so TRAA's history converges in a few frames (white per-frame noise never did: the needles crawled on a still camera) */
+export const LQA = mix(float(0.5), LQD.c, lqS).add(mix(LQN0, LQN, LQD.t).sub(0.5).mul(mix(LQB, 1, lqS))); /* far off, mip-averaged needle alpha (~.1-.3) failed every threshold near .5 and far spruce read as bare stems: a 0-1 spread keeps each pixel with odds = coverage, as the tracer's stochastic alpha does (near cards keep the tight spread) */ /* interleaved gradient noise (Jimenez 2014) + golden-ratio step per frame: each pixel's threshold sequence is equidistributed, so TRAA's history converges in a few frames (white per-frame noise never did: the needles crawled on a still camera) */
+const RAMP = 14; /* frames of the post-hand-over current-weight ramp (see ramp in lqPipe) */
 export const LQTA = { ...LQ.lqta }; /* TRAA build settings (read when a pipeline is built): sub, three's subpixel correction (raises the current-frame weight by up to .25 under sub-pixel motion); maxV, pixels of motion at which history is dropped */
 /* per-material scale of the MRT reflection weight (normal.a): planar.js sets 0 on the materials that read a mirror, so SSR does not reflect them twice. A prototype default, so every material reads 1 (a material mrtNode replaced the whole output in a pass without MRT, as the reflector's own draw) */
 THREE.Material.prototype.lqSSR = 1;
@@ -61,6 +63,20 @@ const lampStar = (bl, cam) => {
  return rtt(vec4(sum, 1), null, null, { resolutionScale: 0.25 });
 };
 
+/* hand-over between the settled and the moving pipeline (main.js LQM): the new one's TRAA history starts from the other's resolved image, resampled to its size,
+   instead of from its own raw jittered frame (that restart popped: aliased needles, a brightness step, then ~15 frames crawling back). One frame with the
+   disocclusion test off, as the history depth is from the other size; the velocity reprojects it and the variance clip keeps it honest */
+let SEED = null; /* built on first use: three's node classes are not ready while this module loads */
+const seedQ = () => {
+ if (SEED) return SEED;
+ const t0 = new THREE.Texture();
+ const t = texture(t0);
+ const k = uniform(new THREE.Vector2(1, 1)); /* this buffer's frame fit / the other's (traa.js fit): the moving buffer runs half a pixel past the frame */
+ const q = new THREE.QuadMesh(new THREE.NodeMaterial());
+ q.material.colorNode = t.sample(screenUV.mul(k));
+ q.name = 'TRAA seed';
+ return (SEED = { q, t, t0, k });
+};
 export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, gi = null, giReady = () => false, sky: SK = null }) {
  const rp = new THREE.RenderPipeline(renderer);
  const sp = pass(scene, cam);
@@ -125,7 +141,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  let ind = null;
  const gk = uniform(0).onRenderUpdate(() => (gk.value = giReady() ? 1 : 0)); /* the probe GI and its contact shadows stay out until the GI cache is ready */
  if (q.gi && gi) {
-  probes = screenProbes({ renderer, cam, depthNode: depthP, normalNode: normal, colorNode: col, velocityNode: vel, cache: gi, thinNode: dif.a, cap: q.fxy ?? 1 });
+  probes = screenProbes({ renderer, cam, depthNode: depthP, normalNode: normal, colorNode: col, velocityNode: vel, cache: gi, thinNode: dif.a, cap: q.fxy ?? 1, cell: q.probeStore ? Math.round(16 * (q.fxy ?? 1)) : 16, store: q.probeStore ?? null }); /* probeStore: shared with this view's other pipeline (main.js lqStore) */
   ind = dif.rgb.mul(probes.node.mul(LQT.giK).min(LQT.giMax)).mul(sky.oneMinus()).mul(gk); /* albedo x irradiance / pi; the scene colour has its env ambient and hemisphere bounce turned down while this runs */
  }
  /* contact shadows take sun light out of the scene colour, which holds only the direct light while the probe GI runs (env and hemisphere are off then): what the sun map already shadowed is not darkened twice */
@@ -133,8 +149,8 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  if (q.ssgi) {
   const g = ssgi(col, depth, normal, cam);
   aoV = g.getAONode();
-  g.sliceCount.value = 3;
-  g.stepCount.value = 12;
+  g.sliceCount.value = q.ssgiLite ? 1 : 3; /* ssgiLite: the moving pipeline keeps the AO (dropping it brightened every move by ~4 levels and darkened every stop) at a third of the cost */
+  g.stepCount.value = q.ssgiLite ? 8 : 12;
   g.resolutionScale = q.scale * (q.full ? 1 : 0.5); /* pass-level scale breaks the depth copies, so only the heavy passes scale; half resolution, TRAA hides the upscale */
   const ao = g.getAONode();
   if (ind) c = c.add(ind).mul(multiBounceAO(ao, dif.rgb));
@@ -246,6 +262,9 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   n = vec4(n.rgb.add(add), n.a);
  }
  let ta = null;
+ const DT = uniform(0.0005);
+ let seeded = false; /* the frame after a seed: DT is off for it */
+ let ramp = 0; /* frames since a seed or restart: the current frame's weight is floored at 1/(ramp+3) for RAMP frames, a running mean, so the other pipeline's softer image (or a raw jittered restart) is gone in ~8 frames; at the fixed 5% the seed still made up 2/3 of the image 8 frames later (ghosted edges, a slow sharpen-up after every stop) */
  /* q.traa false (quick render): the app jitters the camera itself and averages the frames, TRAA would overwrite that jitter with its own */
  if (q.traa !== false) {
   ta = n = traa(n, depth, vel, cam);
@@ -257,6 +276,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
    cam.aspect = a;
    cam.updateProjectionMatrix();
   };
+  ta.depthThreshold = DT; /* the disocclusion threshold as a uniform, so a seeded frame can switch the test off without a rebuild */
   n.useSubpixelCorrection = LQTA.sub;
   n.maxVelocityLength = LQTA.maxV;
  }
@@ -272,22 +292,47 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const n2 = tS(vec2(0, px.y));
   const n3 = tS(vec2(0, px.y.negate()));
   const nb = n0.add(n1).add(n2).add(n3);
+  const c0 = tm(t.sample(screenUV).rgb);
   const cc = q.fogblur ? fogBlur({ tex: t, sAt: uv => fogAt(uv).T.oneMinus(), s0: T.oneMinus(), radius: LQT.fbr, taps: 8 }) : t.sample(screenUV).rgb;
   const ct = tm(cc);
-  const y = ct.add(ct.mul(4).sub(nb).mul(LQT.sharp.mul(T.mul(T)))).max(0).min(ct.max(n0).max(n1).max(n2).max(n3)); /* no overshoot past the local max: y near 1 inverted to ~1e4 */
+  /* the sharpen stays inside its 5 taps' range (AMD RCAS's limiter): unclamped below, it drew dark rims along every trunk and twig (halo p95 11-20 levels on Forest Path) that also flickered as TRAA's jitter moved the edge; the top clamp also stops y near 1 inverting to ~1e4 */
+  const lo = min(min(min(n0, n1), min(n2, n3)), c0).min(ct);
+  const hi = max(max(max(n0, n1), max(n2, n3)), c0).max(ct);
+  const y = ct.add(ct.mul(4).sub(nb).mul(LQT.sharp.mul(T.mul(T)))).clamp(lo, hi);
   n = q.sharpen ? vec4(y.div(float(1).sub(y).max(1e-4)), 1) : vec4(cc, 1); /* sharpen 0.1 and fades with fog (T^2): Render (denoised) has about half Live's edge energy on Forest Path (mean |dx| 1.45 vs 2.98 at 0.25), and fogged plants read soft there */
  }
  const ov = pass(overlay, cam).getTextureNode();
  rp.outputColorTransform = false;
- const dz = LQN.add(fract(LQN.mul(7.13).add(0.37))).sub(1).div(255); /* ~1 level of triangular dither after the sRGB encode: the 8-bit canvas stepped the smooth fog and sky gradients into visible contour bands (the tracer's noise dithers them) */
+ const dN = mix(LQN0, LQN, LQT.dzT);
+ const dz = dN.add(fract(dN.mul(7.13).add(0.37))).sub(1).div(255); /* ~1 level of triangular dither after the sRGB encode: the 8-bit canvas stepped the smooth fog and sky gradients into visible contour bands (the tracer's noise dithers them) */
  const OUT = [mix(renderOutput(n).add(vec4(vec3(dz), 0)), renderOutput(ov, THREE.NoToneMapping), ov.a), mix(n, ov, ov.a)];
  rp.outputNode = OUT[0];
  const hist = () => ta?._historyRenderTarget?.setSize(1, 1); /* TRAA sees a size change next frame and refills its history from this frame */
  let pu = false; /* the probes have run for this pipeline since it last drew (main.js restarts a pipeline it switches to) */
  let pr = false; /* the probes were first filled after the last frame: drop the TRAA history (flat ambient) before the next */
+ let sf = null; /* the pipeline this one was last seeded from, until its probes have refilled */
  const restart = () => {
   hist();
   pu = false;
+  sf = null;
+  ramp = 1;
+ };
+ /* copy the other pipeline's resolved TRAA history, resampled to this buffer and frame fit, into this one's (one frame with the disocclusion test off: the
+    history depth is from the other size; the velocity reprojects it and the variance clip keeps it honest) */
+ const seedFrom = from => {
+  const z = renderer.getDrawingBufferSize(new THREE.Vector2());
+  ta.setSize(z.x, z.y);
+  const Q = seedQ();
+  Q.t.value = from.ta._historyRenderTarget.texture;
+  Q.k.value.set(ta.fit[0] / from.ta.fit[0], ta.fit[1] / from.ta.fit[1]);
+  const rt = renderer.getRenderTarget();
+  renderer.setRenderTarget(ta._historyRenderTarget);
+  Q.q.render(renderer);
+  renderer.setRenderTarget(rt);
+  Q.t.value = Q.t0;
+  DT.value = 1e9;
+  seeded = true;
+  ramp = 1;
  };
  return {
   fx,
@@ -298,6 +343,16 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
    restart();
    fx?.reset?.();
   },
+  ta,
+  fit: (x, y) => ta && ((ta.fit[0] = x), (ta.fit[1] = y)) /* drawing buffer / frame, traa.js */,
+  /* a still / moving pipeline switch (main.js LQM.seed): start this pipeline's TRAA history from the image the other one just showed (see seedQ), not from
+     its own raw jittered frame. No TRAA (quick render) or no usable source: restart */
+  seed: from => {
+   if (!ta || !(from?.ta?._historyRenderTarget?.width >= 4)) return restart();
+   seedFrom(from);
+   pu = !!(q.probeStore && probes?.warm()); /* shared probes (q.probeStore) hold the other pipeline's last frame: warm, no refill. Own probes are from the last time this one drew, at another view: they refill after this frame, as on a restart */
+   sf = from; /* and the history drop that refill asks for (pr) re-seeds from the same image instead, else the seed lasted one frame */
+  },
   lin: on => rp.outputNode !== OUT[+on] && ((rp.outputNode = OUT[+on]), (rp.needsUpdate = true)),
   render: () => {
    BGF.value = fcK(cam.position.y); /* the same factors as FC */
@@ -305,10 +360,14 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
    BGS.value = 1;
    fx?.update(cam);
    vf?.update(cam);
-   if (pr) hist();
+   if (pr) (sf ? seedFrom(sf) : hist()), (sf = null); /* after a seeded switch the other pipeline has not drawn since: its image is still the right start */
    pr = false;
    /* first GI frame of this pipeline (or after a still / moving switch): the probes read the buffers of a frame that was drawn (an update before it read a never-drawn G-buffer), so this frame draws, the probes fill after it, and the next one starts a fresh TRAA history, else TRAA kept the flat ambient. A second draw in the same frame would not help: the passes and TRAA update once per node frame */
    if (probes && giReady() && !pu) pr = true;
+   if (ta) {
+    ta.minWeight.value = ramp && ramp <= RAMP ? 1 / (ramp + 3) : 0; /* the seed counts as 3 frames */
+    ramp = ramp && ramp <= RAMP ? ramp + 1 : 0;
+   }
    rp.render();
    /* the editor panes must not inherit Live's background fog */
    BGF.value = 1;
@@ -318,6 +377,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
     probes.update();
     pu = true;
    } /* after the frame: it reads this frame's buffers, not the last one's (stale after a still / moving pipeline switch) */
+   if (seeded) (DT.value = 0.0005), (seeded = false); /* the seeded frame is drawn: the disocclusion test is back on */
   },
   dispose: () => {
    BGF.value = 1;

@@ -125,15 +125,8 @@ export function roofKit_(B, spec, roof, y0, pal, crown) {
    if (taken.some(o => Math.hypot(o.x - x, o.z - z) < o.r + rad + K.clear * 0.6)) continue;
    taken.push({ x, z, r: rad });
    const rot = Math.atan2(dz, dx);
-   rooftop_(B, { type: 'rooftop', ...it, pos: [x, z], rot, y: y0 });
+   rooftop_(B, { type: 'rooftop', ...it, pos: [x, z], rot, y: y0 }, pal);
    placed++;
-   if (it.var !== 'vent') {
-    const f = frameOf([x, 0, z], Math.cos(rot), Math.sin(rot), -Math.sin(rot), Math.cos(rot));
-    const plate = it.var === 'hvac' ? [0.12, 0.7, 0.7] : [0.1, 1, 1];
-    const pw = it.var === 'hvac' ? it.w * 0.7 : it.w + 0.15;
-    const pd = it.var === 'hvac' ? it.d * 0.7 : it.d + 0.15;
-    snowCap(B, f, pal, 'box', 0, y0 + it.h + plate[0], -pd / 2, pd / 2, pw);
-   }
    break;
   }
  });

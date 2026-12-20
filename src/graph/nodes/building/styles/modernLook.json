@@ -1,6 +1,29 @@
 {
  "_": "Modern facade looks, read by gen/buildings.js + gen/buildingMods.js (era 'modern' styles only; old styles never touch this file). Colours sRGB hex or 0..1 rgb. `zone` = [min, max] bays of one ribbon / curtain run sharing one lit state (top level default, a style may override: short runs on small blocks so a 4-bay ribbon is not one coin flip). `lit` = evening window light: on [lo, hi] = share of lit windows per building (one draw per building), fullFloor / darkFloor = chance a whole floor is lit (cool office light) / empty, cool = chance a lit window is cool white instead of warm, blind = chance of a half-pulled blind. `palettes` = whole-building looks (wall tone, glass, frame, spandrel), one draw per building. `base` = dark plinth course on the ground floor of open walls (gen/buildings.js; h and d in m, tint of the wall tone; absent = none), `shop` = street-wall ground floor shop fronts (chance, minimum wall length, shop unit width range, sign board colours).",
  "zone": [1, 3],
+ "concrete": {
+  "_": "Precast concrete textures (gen/concreteTex.js, built once). 'panel' set = the concreteBlock wall (key cpanel): tile [w, h] m = `panels` panels across one storey (h = style storeyH so the horizontal joints land on the floor slabs), px = canvas width; joint = groove width w m, darkness k, soot ribbon beside it; panelVar = tone variation per panel (+-), panelGrad = vertical gradient per panel, foot = darkening at the foot of a panel; streaks = rain streaks from the joint above (count per tile, w / len ranges m, k = darkness), drip / dripH = soot band under each horizontal joint (strength, height m); ties = formwork tie holes (x, y = shares of a panel, r m, k); pores = bug holes (per m2, r range m, k); noise = [scale m, amplitude] value-noise layers, grain = per-pixel grain, mean = overall albedo (x 255, sRGB; vertex colour sets the hue), normal / normalScale = bump strength, rough = roughness. `flat` = the plain concrete of trims, sills and slabs (key concrete): noise + pores only.",
+  "seed": 71,
+  "tile": [8.4, 3.4],
+  "px": 2048,
+  "panels": 4,
+  "joint": { "w": 0.012, "k": 0.6, "soot": 0.22 },
+  "panelVar": 0.1,
+  "panelGrad": 0.05,
+  "foot": 0.14,
+  "streaks": { "count": 150, "w": [0.025, 0.1], "len": [0.4, 3.2], "k": 0.28 },
+  "drip": 0.12,
+  "dripH": 0.35,
+  "ties": { "x": [0.25, 0.75], "y": [0.2, 0.5, 0.8], "r": 0.016, "k": 0.45 },
+  "pores": { "perM2": 22, "r": [0.002, 0.006], "k": 0.4 },
+  "noise": [[0.04, 0.05], [0.2, 0.06], [1.1, 0.07]],
+  "grain": 0.05,
+  "mean": 0.84,
+  "normal": 2.2,
+  "normalScale": 1.0,
+  "rough": 0.92,
+  "flat": { "tile": [2, 2], "px": 512 }
+ },
  "light": {
   "warm": [[[1, 0.52, 0.2], 3], [[1, 0.62, 0.3], 4], [[1, 0.74, 0.46], 3], [[1, 0.85, 0.66], 2]],
   "cool": [[[1, 0.86, 0.7], 3], [[0.95, 0.95, 0.96], 3], [[1, 0.93, 0.82], 3], [[0.82, 0.9, 1], 1]],
@@ -15,7 +38,7 @@
   "ribbon": { "mullionD": 0.07, "transom": 0.6, "transomAt": [0.66, 0.8], "transomW": 0.05, "transomD": 0.07 },
   "curtain": { "major": 4, "majorW": 1.7, "majorD": 1.5, "spandrelVar": 0.16, "shadowBox": 0.25, "shadowTint": 0.72, "transomD": 0.55, "midTransom": 0.4, "midAt": 0.62 },
   "coping": { "cap": 0.035, "lip": 0.07, "out": 0.04, "tint": [0.66, 0.68, 0.7], "tintVar": 0.1, "stain": { "odds": 0.65, "spacing": 3.4, "w": [0.16, 0.5], "len": [0.8, 2.6], "k": 0.3 } },
-  "weather": { "z": 0.008, "sill": { "odds": 0.75, "w": 0.8, "len": [0.5, 1.3], "k": 0.24 }, "dirt": { "h": 1.4, "k": 0.3 } },
+  "weather": { "z": 0.008, "sill": { "odds": 0.75, "w": 0.8, "len": [0.5, 1.3], "k": 0.24 }, "dirt": { "h": 1.8, "k": 0.4 } },
   "roof": {
    "minFloors": 2,
    "clear": 1.0,
@@ -148,14 +171,14 @@
   },
   "brickApartment": {
    "palettes": [
-    { "wall": "#8a4b3a", "glass": "#3a4650", "frame": "#e8e6e0" },
-    { "wall": "#a2614a", "glass": "#36444c", "frame": "#f2f0ea" },
-    { "wall": "#b98a6a", "glass": "#3a4650", "frame": "#3b4045" },
-    { "wall": "#6b4a3c", "glass": "#33414a", "frame": "#e8e6e0" },
-    { "wall": "#c0b49a", "glass": "#3a4650", "frame": "#4a3a2c" },
-    { "wall": "#9c9488", "glass": "#36444c", "frame": "#e8e6e0" },
-    { "wall": "#c9a08a", "glass": "#3a4650", "frame": "#f2f0ea" },
-    { "wall": "#7c4636", "glass": "#2e3b44", "frame": "#d6d3cc" }
+    { "wall": "#d7765a", "glass": "#3a4650", "frame": "#e8e6e0" },
+    { "wall": "#fd9773", "glass": "#36444c", "frame": "#f2f0ea" },
+    { "wall": "#ffd7a6", "glass": "#3a4650", "frame": "#3b4045" },
+    { "wall": "#a7735e", "glass": "#33414a", "frame": "#e8e6e0" },
+    { "wall": "#fffff0", "glass": "#3a4650", "frame": "#4a3a2c" },
+    { "wall": "#f4e6d4", "glass": "#36444c", "frame": "#e8e6e0" },
+    { "wall": "#fffad7", "glass": "#3a4650", "frame": "#f2f0ea" },
+    { "wall": "#c16d54", "glass": "#2e3b44", "frame": "#d6d3cc" }
    ],
    "tone": [0.9, 1.1],
    "lit": { "on": [0.4, 0.72], "fullFloor": 0.02, "darkFloor": 0.08, "cool": 0.15, "blind": 0.4 },

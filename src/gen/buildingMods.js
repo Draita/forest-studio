@@ -12,8 +12,10 @@ import ML from '../graph/nodes/building/styles/modernLook.json' with { type: 'js
 import { signQuad, signWord, wordEm } from './signText.js';
 
 /* colours and the window / door kit: buildingLook.json; modern module sizes shared with styles/modernModules.json */
+const FD = LOOK.facadeDetail; /* per-window variation: buildingLook.json facadeDetail */
+const lerp = (r, t) => r[0] + (r[1] - r[0]) * t;
 const SC = LOOK.snowCaps; /* snow cap tuning: buildingLook.json snowCaps */
-const { glass: GLASS, dark: DARK, white: WHITE, alu: ALU, blinds: BLINDS, boxes: BOXES, brightDoors: BRIGHT_DOORS, grid: GRID, replaced: RP, modern: MC } = LOOK;
+const { glass: GLASS, dark: DARK, white: WHITE, alu: ALU, blinds: BLINDS, brightDoors: BRIGHT_DOORS, grid: GRID, replaced: RP, modern: MC } = LOOK;
 
 /* integer hash -> [0,1): a stream separate from mul(seed), so adding variation never shifts the seeded rng draws */
 export const hh = (a, b = 0, c = 0) => {
@@ -43,11 +45,11 @@ export const vn = (s, x, y) => {
 /* snow on a flat top of a facade module (sill, box, ledge, canopy, rail ...): a two-step pillow, a lip slab that overhangs the front and sides, then a domed slab on it, resting exactly on
    the host's top surface `top` (bottom faces skipped, no gap, no float) and tucked against the wall (z0 = wall side). Thickness from the scene snow like the roof slabs, varied per place
    (own hash). Runs longer than the kind's seg are cut into pieces of slightly different depth. Merged into the 'rsnow' buffer, so no extra draw call. Records B.caps for the checks. */
-export function snowCap(B, f, pal, kind, cx, top, z0, z1, w, meta) {
+export function snowCap(B, f, pal, kind, cx, top, z0, z1, w, meta, kk = 1) {
  const S = SC[kind];
  if (!S || !(pal.sn >= SC.minSn) || w < 0.05 || z1 <= z0) return;
  const p = toW(f, cx, top, (z0 + z1) / 2);
- const th = S.k * (SC.base + SC.gain * pal.sn) * (0.8 + 0.4 * hh(pal.seed + 211, Math.round(p[0] * 10), Math.round(p[1] * 10) + Math.round(p[2] * 10) * 977));
+ const th = kk * S.k * (SC.base + SC.gain * pal.sn) * (0.8 + 0.4 * hh(pal.seed + 211, Math.round(p[0] * 10), Math.round(p[1] * 10) + Math.round(p[2] * 10) * 977));
  const n = S.seg && w > S.seg ? Math.ceil(w / S.seg) : 1;
  const sw = w / n;
  const t1 = th * S.lipShare;
@@ -238,7 +240,13 @@ export function window_(B, m, f, pal, lit, rc = 0) {
   B.box(pal.fk, fo, 0, y - 0.03, sillZ, w + 0.2, 0.07, sillD, trim);
   B.box(pal.fk, fo, 0, y - 0.1, 0.05, w + 0.08, 0.07, 0.1, trim.map(x => x * 0.93));
   /* snow on the proud part of the sill (top = y + 0.005), banked against the wall plane, clear of the recessed glass */
-  snowCap(B, fo, pal, 'sill', 0, y + 0.005, 0, 0.15, w + 0.2, m);
+  /* per window (own hash): some sills are bare, the cap is thin or thick, and some cover only part of the sill */
+  const SV = FD.sill;
+  if (wh(pal.seed, m, 31) >= SV.bare) {
+   const cw = wh(pal.seed, m, 32) < SV.partial ? (w + 0.2) * lerp(SV.partialW, wh(pal.seed, m, 33)) : w + 0.2;
+   const cc = (wh(pal.seed, m, 34) - 0.5) * (w + 0.2 - cw);
+   snowCap(B, fo, pal, 'sill', cc, y + 0.005, 0, 0.15, cw, m, lerp([SV.thin, SV.thick], wh(pal.seed, m, 35)));
+  }
  };
  /* pane, a hair proud of the frame plane; arched windows get a round or pointed head */
  if (m.var === 'arched' && h > w * 1.3 && pal.gothic) {
@@ -308,10 +316,36 @@ export function window_(B, m, f, pal, lit, rc = 0) {
   sill();
   /* window box on some sills (rate per house), with a snow cap */
   if (m.wall >= 0 && m.y > 1 && wh(pal.seed, m, 5) < pal.wbox) {
-   const bc = BOXES[Math.floor(wh(pal.seed, m, 6) * BOXES.length)];
-   B.box(pal.fk, fo, 0, y - 0.15, 0.24, w * 0.9, 0.2, 0.18, bc, 'b');
-   /* snow heaped on the soil (box top = y - 0.05) */
-   snowCap(B, fo, pal, 'box', 0, y - 0.05, 0.15, 0.33, w * 0.9, m);
+   const FB = FD.box;
+   const bc = FB.colors[Math.floor(wh(pal.seed, m, 6) * FB.colors.length)];
+   const bw = w * lerp(FB.w, wh(pal.seed, m, 36));
+   const bh = lerp(FB.h, wh(pal.seed, m, 37));
+   const bd = lerp(FB.d, wh(pal.seed, m, 38));
+   const bx = (wh(pal.seed, m, 39) - 0.5) * (w * 0.95 - bw);
+   const top = y - 0.05;
+   B.box(pal.fk, fo, bx, top - bh / 2, 0.15 + bd / 2, bw, bh, bd, bc, 'b');
+   /* rim board, a darker front strip */
+   B.box(pal.fk, fo, bx, top - 0.011, 0.15 + bd / 2, bw + 0.03, 0.03, bd + 0.03, bc.map(x => x * 0.85), 'bd');
+   /* plant kind (own hash): snow only, evergreen sprigs, blooms, dry stalks */
+   let kr = wh(pal.seed, m, 40);
+   let kind = 0;
+   while (kind < 3 && (kr -= FB.kinds[kind]) >= 0) kind++;
+   const np = Math.max(3, Math.round(bw / 0.11));
+   for (let i = 0; i < np && kind > 0; i++) {
+    const hk = k => wh(pal.seed + 131 * i, m, 41 + k);
+    const px = bx - bw / 2 + 0.05 + (bw - 0.1) * ((i + 0.2 + 0.6 * hk(0)) / np);
+    const pz = 0.15 + bd * (0.3 + 0.4 * hk(1));
+    const base = toW(fo, px, top, pz);
+    const leaf = FB.leaf[Math.floor(hk(2) * FB.leaf.length)];
+    if (kind === 3) {
+     B.box('plain', fo, px, top + 0.1 + 0.08 * hk(3), pz, 0.012, 0.2 + 0.16 * hk(3), 0.012, FB.dry);
+    } else {
+     B.cone('plain', base, 0.05 + 0.03 * hk(3), 0.012, 0.1 + 0.12 * hk(4), 4, leaf);
+     if (kind === 2 && hk(5) < 0.8) B.box('plain', fo, px, top + 0.15 + 0.1 * hk(4), pz, 0.05, 0.05, 0.05, FB.bloom[Math.floor(hk(6) * FB.bloom.length)]);
+    }
+   }
+   /* snow heaped on the soil (box top = y - 0.05), thinner where plants stand in it */
+   snowCap(B, fo, pal, 'box', bx, top, 0.15, 0.15 + bd, bw, m, FB.snowK[kind]);
   }
   if (h > 0.6) {
    B.box(pal.fk, fo, 0, y + h + 0.06, 0.06, w + 0.26, 0.1, 0.12, trim);
@@ -330,7 +364,8 @@ export function door_(B, m, f, pal) {
  }
  const { w, h, y } = m;
  const dk = wh(pal.seed, m, 9);
- const col = m.var === 'barn' ? pal.wall : dk < 0.22 ? BRIGHT_DOORS[Math.floor(wh(pal.seed, m, 10) * BRIGHT_DOORS.length)] : pal.door || DARK;
+ const col0 = m.var === 'barn' ? pal.wall : dk < 0.22 ? BRIGHT_DOORS[Math.floor(wh(pal.seed, m, 10) * BRIGHT_DOORS.length)] : pal.door || DARK;
+ const col = col0 === pal.wall ? col0 : col0.map(x => Math.min(0.95, x * FD.door.lift));
  B.box(pal.fk, f, 0, y + h / 2, 0.025, w, h, 0.05, col);
  /* plank doors (own hash): raised-panel, half-glazed, or plank with a round-headed light */
  const fq = (x0, y0, x1, y1, k, c) => B.quad(k, toW(f, x0, y0, 0.052), toW(f, x1, y0, 0.052), toW(f, x1, y1, 0.052), toW(f, x0, y1, 0.052), f.n, c);
@@ -351,6 +386,47 @@ export function door_(B, m, f, pal) {
   const yb = y + h - aw / 2 - 0.1;
   B.poly(pal.lit ? 'wglass1' : 'wglass', archPts(aw, yb, false).map(p => toW(f, p[0], p[1], 0.053)), f.n, GLASS);
   fq(-aw / 2, yb - 0.04, aw / 2, yb, pal.fk, col);
+ }
+ /* relief and hardware on the plain doors (own hash): raised panels or plank joints, paint scuffs, kick plate, handle, letterbox, hinges */
+ const DD = FD.door;
+ const hd = k => wh(pal.seed, m, 70 + k);
+ const plainLeaf = m.var !== 'barn' && !(m.var === 'plank' && ds < 0.75);
+ if (plainLeaf) {
+  if (hd(0) < DD.panelOdds) {
+   const rows = h > 2 ? 3 : 2;
+   const pc = col.map(x => x * FD.door.panelTone);
+   const ph = (h - 0.3 - 0.1 * rows) / rows;
+   for (const sx of [-1, 1]) {
+    for (let r = 0; r < rows; r++) {
+     const yc = y + 0.15 + 0.1 * r + ph * (r + 0.5) + 0.05;
+     B.box(pal.fk, f, sx * (w / 4 + 0.02), yc, 0.056, w / 2 - 0.16, ph, DD.relief, pc, 'bd');
+    }
+   }
+  } else {
+   const nb = Math.max(3, Math.round(w / 0.16));
+   for (let i = 1; i < nb; i++) B.quad(pal.fk, toW(f, -w / 2 + (w * i) / nb - 0.005, y + 0.02, 0.0525), toW(f, -w / 2 + (w * i) / nb + 0.005, y + 0.02, 0.0525), toW(f, -w / 2 + (w * i) / nb + 0.005, y + h - 0.02, 0.0525), toW(f, -w / 2 + (w * i) / nb - 0.005, y + h - 0.02, 0.0525), f.n, col.map(x => x * 0.55));
+   B.box(pal.fk, f, 0, y + 0.25, 0.057, w - 0.1, 0.1, 0.012, col.map(x => x * 1.05), 'bd');
+   B.box(pal.fk, f, 0, y + h - 0.25, 0.057, w - 0.1, 0.1, 0.012, col.map(x => x * 1.05), 'bd');
+  }
+  /* scuffed foot and a flaked patch */
+  B.quad(pal.fk, toW(f, -w / 2, y, 0.0645), toW(f, w / 2, y, 0.0645), toW(f, w / 2, y + 0.3 + 0.2 * hd(1), 0.0645), toW(f, -w / 2, y + 0.3 + 0.2 * hd(1), 0.0645), f.n, col.map(x => x * (1 - DD.scuff * 0.45)));
+  if (hd(2) < 0.5) {
+   const fx = (hd(3) - 0.5) * (w - 0.3);
+   B.quad(pal.fk, toW(f, fx, y + h * 0.4, 0.0655), toW(f, fx + 0.12, y + h * 0.4, 0.0655), toW(f, fx + 0.12, y + h * 0.4 + 0.16, 0.0655), toW(f, fx, y + h * 0.4 + 0.16, 0.0655), f.n, FD.shutter.flakeCol);
+  }
+  B.box('plain', f, 0, y + h * 0.7, 0.062, 0.3, 0.06, 0.014, hd(5) < 0.5 ? DD.brass : DD.iron);
+  B.box('plain', f, 0, y + h * 0.7, 0.07, 0.24, 0.02, 0.004, [0.02, 0.02, 0.02]);
+ }
+ if (m.var !== 'barn') {
+  const hx = (hd(4) < 0.5 ? 1 : -1) * (w / 2 - 0.13);
+  const metal = hd(5) < 0.5 ? DD.brass : DD.iron;
+  const gold = metal === DD.brass;
+  /* handle plate and bar (or knob), letterbox slot, kick plate, hinges on the other side */
+  B.box('plain', f, hx, y + h * 0.46, 0.066, 0.05, 0.16, 0.014, metal);
+  if (hd(6) < 0.5) B.box('plain', f, hx, y + h * 0.46, 0.08, 0.025, 0.025, 0.04, metal);
+  else B.box('plain', f, hx - Math.sign(hx) * 0.02, y + h * 0.44, 0.08, 0.02, 0.14, 0.03, metal);
+  if (hd(7) < DD.kickOdds) B.box('plain', f, 0, y + DD.kick / 2 + 0.03, 0.062, w - 0.12, DD.kick, 0.012, gold ? DD.brass.map(x => x * 0.8) : DD.iron);
+  for (const hy of [0.22, 0.5, 0.78]) B.box('plain', f, -Math.sign(hx) * (w / 2 - 0.02), y + h * hy, 0.062, 0.06, 0.09, 0.014, DD.iron);
  }
  if (m.var === 'arched') B.quad(pal.fk, toW(f, -w / 2, y + h, 0.03), toW(f, w / 2, y + h, 0.03), toW(f, 0, y + h + w * 0.35, 0.03), toW(f, 0, y + h + w * 0.35, 0.03), f.n, col);
  B.box(pal.fk, f, -w / 2 - 0.07, y + h / 2, 0.05, 0.14, h + 0.1, 0.1, pal.frame);
@@ -393,18 +469,64 @@ export function shutter_(B, m, f, pal) {
   const nx = [-s * Math.sin(a) * f.r[0] + Math.cos(a) * f.n[0], -s * Math.sin(a) * f.r[2] + Math.cos(a) * f.n[2]];
   const L = frameOf(toW(f, s * (m.w / 2 + 0.05), 0, 0.01), rx[0], rx[1], nx[0], nx[1]);
   const cx = sw / 2;
-  B.box(pal.fk, L, cx, m.y + m.h / 2, 0.02, sw, m.h, 0.04, col);
-  const fq = (x0, y0, x1, y1) => B.quad(pal.fk, toW(L, x0, y0, 0.042), toW(L, x1, y0, 0.042), toW(L, x1, y1, 0.042), toW(L, x0, y1, 0.042), L.n, dc);
+  const SF = FD.shutter;
+  const hs = k => wh(pal.seed + 977 * (s + 2), m, 50 + k);
+  /* per leaf paint: tone varies, the foot is grimed, flaked patches show bare grey wood */
+  const tone = 1 + SF.toneVar * (hs(0) - 0.5) * 2;
+  const cl = col.map(x => x * tone);
+  const gap = cl.map(x => x * SF.gap);
+  const wz = [0.08, 0.0605, 0.0635][pal.shStyle] || 0.0635;
+  const fq = (x0, y0, x1, y1, c, z = 0.043) => B.quad(pal.fk, toW(L, x0, y0, z), toW(L, x1, y0, z), toW(L, x1, y1, z), toW(L, x0, y1, z), L.n, c);
   if (pal.shStyle === 0) {
-   const ns = Math.max(3, Math.round(m.h / 0.22));
-   for (let i = 0; i < ns; i++) fq(0.04, m.y + 0.08 + ((m.h - 0.16) * (i + 0.3)) / ns, sw - 0.04, m.y + 0.08 + ((m.h - 0.16) * (i + 0.55)) / ns);
+   /* louvres: dark leaf, slanted slats (top edge in, bottom edge out) of the leaf colour, stiles and rails */
+   B.box(pal.fk, L, cx, m.y + m.h / 2, 0.02, sw, m.h, 0.04, gap);
+   const ns = Math.max(3, Math.floor((m.h - 0.2) / SF.slat));
+   const x0 = 0.05;
+   const x1 = sw - 0.05;
+   const nn = [L.n[0] * 0.8, 0.5, L.n[2] * 0.8];
+   for (let i = 0; i < ns; i++) {
+    const yt = m.y + m.h - 0.1 - ((m.h - 0.2) * i) / ns;
+    const yb = yt - SF.slat * 1.05;
+    const sc = cl.map(x => x * (0.94 + 0.12 * wh(pal.seed + 31 * i + 977 * (s + 2), m, 60)));
+    B.poly(pal.fk, [toW(L, x0, yb, 0.04 + SF.slatD), toW(L, x1, yb, 0.04 + SF.slatD), toW(L, x1, yt, 0.04), toW(L, x0, yt, 0.04)], nn, sc);
+   }
+   B.box(pal.fk, L, 0.03, m.y + m.h / 2, 0.035, 0.06, m.h, 0.05, cl);
+   B.box(pal.fk, L, sw - 0.03, m.y + m.h / 2, 0.035, 0.06, m.h, 0.05, cl);
+   B.box(pal.fk, L, cx, m.y + m.h - 0.05, 0.035, sw, 0.1, 0.05, cl);
+   B.box(pal.fk, L, cx, m.y + 0.05, 0.035, sw, 0.1, 0.05, cl);
   } else if (pal.shStyle === 1) {
-   fq(0.05, m.y + 0.08, sw - 0.05, m.y + m.h * 0.46);
-   fq(0.05, m.y + m.h * 0.54, sw - 0.05, m.y + m.h - 0.08);
+   /* panelled: raised frame, two recessed panels with a lighter bevel */
+   B.box(pal.fk, L, cx, m.y + m.h / 2, 0.02, sw, m.h, 0.04, cl);
+   const pc = cl.map(x => x * 0.7);
+   const lc = cl.map(x => x * 1.06);
+   for (const [ya, yb] of [[m.y + 0.1, m.y + m.h * 0.47], [m.y + m.h * 0.53, m.y + m.h - 0.1]]) {
+    fq(0.08, ya, sw - 0.08, yb, pc, 0.041);
+    B.box(pal.fk, L, 0.065, (ya + yb) / 2, 0.048, 0.03, yb - ya + 0.03, 0.02, lc);
+    B.box(pal.fk, L, sw - 0.065, (ya + yb) / 2, 0.048, 0.03, yb - ya + 0.03, 0.02, lc);
+    B.box(pal.fk, L, cx, ya - 0.0, 0.048, sw - 0.13, 0.03, 0.02, lc);
+    B.box(pal.fk, L, cx, yb - 0.0, 0.048, sw - 0.13, 0.03, 0.02, lc);
+   }
   } else {
-   fq(0, m.y + 0.12, sw, m.y + 0.22);
-   fq(0, m.y + m.h - 0.22, sw, m.y + m.h - 0.12);
-   B.poly(pal.fk, [toW(L, 0.02, m.y + 0.22, 0.042), toW(L, 0.1, m.y + 0.22, 0.042), toW(L, sw - 0.02, m.y + m.h - 0.22, 0.042), toW(L, sw - 0.1, m.y + m.h - 0.22, 0.042)], L.n, dc);
+   /* board and batten: planks with dark joints, each its own tone, ledges and a diagonal brace */
+   B.box(pal.fk, L, cx, m.y + m.h / 2, 0.02, sw, m.h, 0.04, cl);
+   const nb = SF.battens;
+   for (let i = 0; i < nb; i++) {
+    const pt = cl.map(x => x * (0.92 + 0.16 * wh(pal.seed + 17 * i + 977 * (s + 2), m, 61)));
+    fq((sw * i) / nb + 0.004, m.y + 0.02, (sw * (i + 1)) / nb - 0.004, m.y + m.h - 0.02, pt, 0.0415);
+   }
+   for (let i = 1; i < nb; i++) fq((sw * i) / nb - 0.006, m.y + 0.02, (sw * i) / nb + 0.006, m.y + m.h - 0.02, gap, 0.042);
+   const lc = cl.map(x => x * 0.9);
+   B.box(pal.fk, L, cx, m.y + 0.17, 0.05, sw, 0.1, 0.022, lc);
+   B.box(pal.fk, L, cx, m.y + m.h - 0.17, 0.05, sw, 0.1, 0.022, lc);
+   B.poly(pal.fk, [toW(L, 0.02, m.y + 0.22, 0.062), toW(L, 0.1, m.y + 0.22, 0.062), toW(L, sw - 0.02, m.y + m.h - 0.22, 0.062), toW(L, sw - 0.1, m.y + m.h - 0.22, 0.062)], L.n, lc);
+  }
+  /* wear: grimed foot and flaked patches, on top of whatever style */
+  fq(0.01, m.y, sw - 0.01, m.y + SF.grimeH * (0.6 + 0.8 * hs(1)), cl.map(x => x * (1 - SF.grime * 0.5)), wz);
+  const nf = hs(2) < SF.flake ? 1 + Math.floor(hs(3) * 3) : 0;
+  for (let i = 0; i < nf; i++) {
+   const fx = 0.05 + (sw - 0.2) * hs(4 + i);
+   const fy = m.y + 0.1 + (m.h - 0.3) * hs(8 + i);
+   fq(fx, fy, fx + 0.04 + 0.1 * hs(12 + i), fy + 0.03 + 0.12 * hs(16 + i), SF.flakeCol.map(x => x * (0.8 + 0.4 * hs(20 + i))), wz + 0.001);
   }
  }
 }
@@ -477,6 +599,11 @@ export function dormer_(B, m0, pal, snow, SN) {
   const win = { w: w * (type === 1 ? 0.7 : 0.55), h: h * 0.62, y: y + h * 0.18, var: 'sash' };
   const wf = frameOf(toW(f, 0, 0, 0.05), f.r[0], f.r[2], f.n[0], f.n[2]);
   window_(B, win, wf, pal, false);
+  /* cheek corner boards, and vertical boarding on clad cheeks */
+  const tc = pal.trim.map(x => x * 0.95);
+  for (const sx of [-1, 1]) B.box(pal.fk, f, sx * (w / 2 - 0.025), y + bh / 2, 0.062, 0.05, bh, 0.02, tc);
+  if (clad) for (let i = 1; i < 6; i++) B.quad(pal.fk, toW(f, -w / 2 + (w * i) / 6 - 0.006, y, 0.0515), toW(f, -w / 2 + (w * i) / 6 + 0.006, y, 0.0515), toW(f, -w / 2 + (w * i) / 6 + 0.006, y + bh, 0.0515), toW(f, -w / 2 + (w * i) / 6 - 0.006, y + bh, 0.0515), f.n, cheek.map(x => x * 0.6));
+  B.box(pal.fk, f, 0, y - 0.03, 0.09, w + 0.06, 0.06, 0.1, tc);
  }
  const r0 = w / 2 + 0.2 * sm;
  const P = (x, yy, z) => toW(f, x, yy, z);
@@ -508,6 +635,9 @@ export function dormer_(B, m0, pal, snow, SN) {
    if (snow > 0.05) B.poly('rsnow', [P(s * r0, y + h - 0.05 + sy, 0.25), P(s * r0, y + h - 0.05 + sy, -d - 0.1), P(0, ru + sy, -d - 0.1), P(0, ru + sy, 0.25)], nn, SN);
   }
   B.poly(clad ? pal.rk : pal.wk, [P(-w / 2, y + h, 0.05), P(w / 2, y + h, 0.05), P(0, ru - 0.05, 0.05)], f.n, cheek);
+  /* bargeboards along the gable edges */
+  const bg = FD.dormer.barge;
+  for (const s of [-1, 1]) B.poly(pal.fk, [P(s * r0, y + h - 0.05, 0.262), P(0, ru, 0.262), P(0, ru - bg, 0.262), P(s * r0, y + h - 0.05 - bg, 0.262)], f.n, pal.trim.map(x => x * 0.95));
  }
 }
 
@@ -763,18 +893,13 @@ export function modern_(B, m, f, pal, k = 0) {
   const n = m.cols || 1;
   for (let i = 0; i <= n; i++) B.box('metal', f, -m.w / 2 + m.w * i / n, m.y + m.h / 2, 0.08, MM['curtain/grid'].mullionW, m.h, 0.1, MC.metal);
  } else if (m.type === 'shopfront' && M) shop_(B, m, f, pal);
- else if (m.type === 'balcony') {
-  const slab = MM['balcony/bar'].slab;
-  B.box('concrete', f, 0, m.y + slab / 2, dep / 2, m.w, slab, dep, MC.slab);
-  B.box('metal', f, 0, m.y + 0.6, dep - 0.03, m.w, MC.railH, 0.04, MC.metal);
-  snowCap(B, f, pal, 'balcony', 0, m.y + slab, 0, dep - 0.05, m.w);
-  snowCap(B, f, pal, 'rail', 0, m.y + 0.6 + MC.railH / 2, dep - 0.05, dep - 0.01, m.w);
-  balconyClutter_(B, m, f, pal, m.y + slab, dep, m.y + 0.6 + MC.railH / 2);
- } else if (m.type === 'pier') {
+ else if (m.type === 'balcony') balcony_(B, m, f, pal, dep);
+ else if (m.type === 'pier') {
   B.box('concrete', f, 0, m.y + m.h / 2, m.d / 2, m.w, m.h, m.d, M ? M.wall.map(x => x * 1.1) : MC.slab, 'bd');
  } else if (m.type === 'canopy') {
   B.box('metal', f, 0, m.y + m.h / 2, m.d / 2, m.w, m.h, m.d, MC.canopy);
   snowCap(B, f, pal, 'canopy', 0, m.y + m.h, 0, m.d, m.w);
+  canopyDetail_(B, m, f);
  }
 }
 
@@ -913,8 +1038,158 @@ function shop_(B, m, f, pal) {
  }
 }
 
-/* rooftop plant of the modern styles: m = { var, pos, rot, y, w, h, d }; every kind a few boxes / cylinders, colours from MC.rooftop varied per unit (own hash) */
-export function rooftop_(B, m) {
+/* local normal -> world (frame f: x = f.r, z = f.n) */
+const nwOf = (f, v) => [f.r[0] * v[0] + f.n[0] * v[2], v[1], f.r[2] * v[0] + f.n[2] * v[2]];
+/* quad in the y-z plane at x (a cheek / side face), facing +x for sg > 0, -x otherwise */
+const sideQ = (B, k, f, x, ya, yb, z0, z1, sg, col) => {
+ const P = (y, z) => toW(f, x, y, z);
+ if (sg > 0) B.quad(k, P(ya, z1), P(ya, z0), P(yb, z0), P(yb, z1), f.r, col);
+ else B.quad(k, P(ya, z0), P(ya, z1), P(yb, z1), P(yb, z0), f.r.map(x => -x), col);
+};
+/* thin rod in the y-z plane at x from (yA, zA) to (yB, zB): a face and a crossing face */
+const rod_ = (B, f, x, yA, zA, yB, zB, r, col) => {
+ const dy = yB - yA;
+ const dz = zB - zA;
+ const L = Math.hypot(dy, dz) || 1;
+ const ny = dz / L;
+ const nz = -dy / L;
+ const P = (xx, y, z) => toW(f, xx, y, z);
+ B.quad('metal', P(x - r, yA, zA), P(x + r, yA, zA), P(x + r, yB, zB), P(x - r, yB, zB), nwOf(f, [0, ny, nz]), col);
+ B.quad('metal', P(x, yA - ny * r, zA - nz * r), P(x, yB - ny * r, zB - nz * r), P(x, yB + ny * r, zB + nz * r), P(x, yA + ny * r, zA + nz * r), f.r.map(v => -v), col);
+};
+
+/* balcony: slab + a railing by m.var (buildingLook.json modern.balc): bar = vertical balusters + top rail, solid = concrete / panel parapet with coping, glass = glass panel + metal top rail.
+   Balusters are two quads each (front + one cheek), the whole balcony merges into the building buffers */
+function balcony_(B, m, f, pal, dep) {
+ const C = MC.balc;
+ const slab = MM['balcony/bar'].slab;
+ const w = m.w;
+ const y0 = m.y + slab;
+ const top = m.y + 0.6 + MC.railH / 2;
+ const v = m.var === 'solid' || m.var === 'glass' ? m.var : 'bar';
+ const zf = dep - 0.03;
+ const hx = w / 2 - 0.02;
+ B.box('concrete', f, 0, m.y + slab / 2, dep / 2, w, slab, dep, MC.slab);
+ snowCap(B, f, pal, 'balcony', 0, y0, 0, dep - 0.05, w);
+ if (v === 'bar') {
+  const rl = C.rail;
+  B.box('metal', f, 0, top - rl / 2, zf, w, rl, C.railD, MC.metal);
+  for (const s of [-1, 1]) B.box('metal', f, s * hx, top - rl / 2, dep / 2, C.railD, rl, dep - 0.06, MC.metal);
+  B.box('metal', f, 0, y0 + 0.04, zf, w, 0.04, 0.04, MC.metal);
+  const yb = y0 + C.barBase;
+  const yt = top - rl;
+  const nb = Math.max(2, Math.round((w - 0.1) / C.gap));
+  for (let i = 0; i <= nb; i++) {
+   const x = -w / 2 + 0.05 + (w - 0.1) * i / nb;
+   qd(B, 'metal', f, x - C.bar / 2, yb, x + C.bar / 2, yt, zf + C.railD / 2 - 0.005, C.baluster);
+  }
+  const nc = Math.max(1, Math.round((dep - 0.2) / C.gap2));
+  for (let i = 0; i <= nc; i++) {
+   const z = 0.1 + (dep - 0.2) * i / nc;
+   for (const s of [-1, 1]) {
+    sideQ(B, 'metal', f, s * hx + s * C.bar / 2, yb, yt, z - C.bar / 2, z + C.bar / 2, s, C.baluster);
+   }
+  }
+ } else if (v === 'solid') {
+  const T = C.parapetT;
+  const cp = C.coping;
+  const h = top - C.copingH - y0;
+  const hv = hh(pal.seed, 950, Math.round(m.u * 10) + (m.wall | 0) * 977 + Math.round(m.y * 10) * 31);
+  const col = hv < C.panelChance ? C.panel : MC.slab.map(x => x * C.parapetTint);
+  const mat = hv < C.panelChance ? 'metal' : 'concrete';
+  B.box(mat, f, 0, y0 + h / 2, dep - T / 2, w, h, T, col, 'bd');
+  for (const s of [-1, 1]) B.box(mat, f, s * (w / 2 - T / 2), y0 + h / 2, (dep - T) / 2, T, h, dep - T, col, 'bd');
+  const cc = MC.slab.map(x => x * 1.12);
+  B.box('concrete', f, 0, top - C.copingH / 2, dep - T / 2, w + 2 * cp, C.copingH, T + 2 * cp, cc, 'd');
+  for (const s of [-1, 1]) B.box('concrete', f, s * (w / 2 - T / 2), top - C.copingH / 2, (dep - T) / 2, T + 2 * cp, C.copingH, dep - T + cp, cc, 'd');
+  snowCap(B, f, pal, 'rail', 0, top, dep - T - cp, dep + cp, w + 2 * cp);
+  for (const s of [-1, 1]) snowCap(B, f, pal, 'rail', s * (w / 2 - T / 2), top, 0, dep - T - cp, T + 2 * cp);
+ } else {
+  const gt = C.glassT;
+  const ya = y0 + C.glassLow;
+  const yt = top - C.glassTop;
+  const gh = yt - ya;
+  B.box('wglass', f, 0, ya + gh / 2, zf, w - 0.1, gh, gt, GLASS, 'd');
+  for (const s of [-1, 1]) B.box('wglass', f, s * hx, ya + gh / 2, dep / 2 - 0.02, gt, gh, dep - 0.1, GLASS, 'd');
+  B.box('metal', f, 0, y0 + C.glassLow / 2, zf, w, C.glassLow, 0.05, MC.metal);
+  B.box('metal', f, 0, top - C.glassTop / 2, zf, w, C.glassTop, C.railD, MC.metal);
+  for (const s of [-1, 1]) {
+   B.box('metal', f, s * hx, top - C.glassTop / 2, dep / 2, C.railD, C.glassTop, dep - 0.04, MC.metal);
+   B.box('metal', f, s * (w / 2 - 0.03), (y0 + top) / 2 - C.glassTop / 2, zf, C.post, top - y0 - C.glassTop, C.post, MC.metal, 'd');
+   B.box('metal', f, s * (w / 2 - 0.03), (y0 + top) / 2 - C.glassTop / 2, 0.05, C.post, top - y0 - C.glassTop, C.post, MC.metal, 'd');
+  }
+  snowCap(B, f, pal, 'rail', 0, top, zf - C.railD / 2, zf + C.railD / 2, w);
+  for (const s of [-1, 1]) snowCap(B, f, pal, 'rail', s * hx, top, 0, dep - 0.04, C.railD);
+ }
+ balconyClutter_(B, m, f, pal, y0, dep, top);
+}
+
+/* canopy extras (buildingLook.json modern.canopyU): a drip lip along the front edge, a wall plate and a tie rod to the front edge every rodEvery m */
+function canopyDetail_(B, m, f) {
+ const U = MC.canopyU;
+ const top = m.y + m.h;
+ B.box('metal', f, 0, m.y + (m.h - U.lipH) / 2, m.d + U.lipT / 2, m.w, m.h + U.lipH, U.lipT, MC.canopy.map(x => x * 0.8), 'd');
+ const n = Math.max(2, Math.round(m.w / U.rodEvery) + 1);
+ for (let i = 0; i < n; i++) {
+  const x = -m.w / 2 + 0.3 + (m.w - 0.6) * i / (n - 1);
+  B.box('metal', f, x, top + U.rise, 0.015, U.plate * 2, U.plate * 2, 0.03, MC.metal);
+  rod_(B, f, x, top + U.rise, 0.03, top + 0.01, m.d - 0.06, U.rod, MC.metal);
+  B.box('metal', f, x, top + 0.02, m.d - 0.06, U.plate, 0.04, U.plate, MC.metal);
+ }
+}
+
+/* solar rows: modules in aluminium frames on the tilted plane, snow covering part of the slope from the top with a ragged lower edge (slid off), some modules keep a ridge on the lower frame */
+function solar_(B, m, f, pal) {
+ const S = MC.solarU;
+ const T = S.tilt;
+ const sn = pal && pal.sn >= SC.minSn ? pal.sn : 0;
+ const rows = Math.max(1, Math.floor(m.d / S.rowStep));
+ const dy = T.rise;
+ const dz = T.zHigh - T.zLow;
+ const L = Math.hypot(dy, dz);
+ const ny = dz / L;
+ const nz = -dy / L;
+ const nrm = nwOf(f, [0, ny, nz]);
+ const dn = nwOf(f, [0, -dy / L, -dz / L]);
+ const cols = Math.max(1, Math.round(m.w / S.panel));
+ const pw = m.w / cols;
+ for (let r = 0; r < rows; r++) {
+  const zz = -m.d / 2 + (r + 0.5) * (m.d / rows);
+  const pt = (u, s, o) => toW(f, u, m.y + T.y + dy * s + ny * o, zz + T.zLow + dz * s + nz * o);
+  const hs = i => hh(Math.round(m.pos[0] * 10), Math.round(m.pos[1] * 10), 960 + r * 31 + i);
+  for (let c = 0; c < cols; c++) {
+   const u0 = -m.w / 2 + c * pw + S.gap;
+   const u1 = -m.w / 2 + (c + 1) * pw - S.gap;
+   const tint = 0.9 + 0.2 * hs(c);
+   B.quad('wglass', pt(u0, 0, 0), pt(u1, 0, 0), pt(u1, 1, 0), pt(u0, 1, 0), nrm, MC.solar.map(x => x * tint));
+   const fs = S.frame / L;
+   const o = 0.012;
+   B.quad('metal', pt(u0, 0, o), pt(u1, 0, o), pt(u1, fs, o), pt(u0, fs, o), nrm, S.alu);
+   B.quad('metal', pt(u0, 1 - fs, o), pt(u1, 1 - fs, o), pt(u1, 1, o), pt(u0, 1, o), nrm, S.alu);
+   B.quad('metal', pt(u0, 0, o), pt(u0 + S.frame, 0, o), pt(u0 + S.frame, 1, o), pt(u0, 1, o), nrm, S.alu);
+   B.quad('metal', pt(u1 - S.frame, 0, o), pt(u1, 0, o), pt(u1, 1, o), pt(u1 - S.frame, 1, o), nrm, S.alu);
+   if (!sn) continue;
+   const cover = S.cover[0] + (S.cover[1] - S.cover[0]) * hs(100 + c);
+   const th = (SC.base + SC.gain * sn) * S.k * (0.8 + 0.4 * hs(200 + c));
+   const ns = 4;
+   for (let j = 0; j < ns; j++) {
+    const a = u0 + (u1 - u0) * j / ns;
+    const b = u0 + (u1 - u0) * (j + 1) / ns;
+    let lo = cover >= 0.98 ? 0 : Math.min(0.9, Math.max(0, 1 - cover + S.rag * (hs(300 + c * 4 + j) * 2 - 1)));
+    if (lo <= 0 && hs(400 + c) > S.lip) lo = 0.05;
+    B.quad('rsnow', pt(a, lo, th), pt(b, lo, th), pt(b, 1, th), pt(a, 1, th), nrm, pal.SNOW);
+    B.quad('rsnow', pt(a, lo, 0), pt(b, lo, 0), pt(b, lo, th), pt(a, lo, th), dn, pal.SNOW);
+    if (j === 0) B.quad('rsnow', pt(a, lo, 0), pt(a, lo, th), pt(a, 1, th), pt(a, 1, 0), nwOf(f, [-1, 0, 0]), pal.SNOW);
+    if (j === ns - 1) B.quad('rsnow', pt(b, lo, th), pt(b, lo, 0), pt(b, 1, 0), pt(b, 1, th), nwOf(f, [1, 0, 0]), pal.SNOW);
+   }
+  }
+  B.box('metal', f, 0, m.y + 0.08, zz - 0.1, m.w, 0.16, 0.12, MC.rooftop.map(x => x * 0.85), 'd');
+ }
+}
+
+/* rooftop plant of the modern styles: m = { var, pos, rot, y, w, h, d }; every kind a few boxes / cylinders, colours from MC.rooftop varied per unit (own hash).
+   pal = building palette (snow: every unit gets a snow cap, rect tops through snowCap 'box', round ones a snow cone); tuning in buildingLook.json modern.roofU / solarU */
+export function rooftop_(B, m, pal) {
  const f = frameOf([m.pos[0], 0, m.pos[1]], Math.cos(m.rot), Math.sin(m.rot), -Math.sin(m.rot), Math.cos(m.rot));
  const q = j => hh(Math.round(m.pos[0] * 10), Math.round(m.pos[1] * 10), 940 + j);
  const t = 0.85 + 0.3 * q(1);
@@ -922,34 +1197,50 @@ export function rooftop_(B, m) {
  const dark = [0.08, 0.09, 0.1];
  const top = m.y + m.h;
  const v = m.var;
- if (v === 'solar') {
-  const rows = Math.max(1, Math.floor(m.d / 1.0));
-  for (let r = 0; r < rows; r++) {
-   const zz = -m.d / 2 + (r + 0.5) * (m.d / rows);
-   const hh2 = 0.55;
-   B.quad('wglass', toW(f, -m.w / 2, m.y + 0.15, zz - 0.35), toW(f, m.w / 2, m.y + 0.15, zz - 0.35), toW(f, m.w / 2, m.y + 0.15 + hh2, zz + 0.2), toW(f, -m.w / 2, m.y + 0.15 + hh2, zz + 0.2), [0, 0.8, 0.6], MC.solar);
-   B.box('metal', f, 0, m.y + 0.08, zz - 0.1, m.w, 0.16, 0.12, base, 'd');
-  }
-  return;
- }
+ const RU = MC.roofU;
+ const N = RU.seg;
+ const sn = pal && pal.sn >= SC.minSn ? pal.sn : 0;
+ const sth = k => Math.min(0.2, (SC.base + SC.gain * sn) * RU.k * k * (0.85 + 0.3 * q(7)));
+ /* snow cone over a round top: base radius r0 at y, tapering to r1 */
+ const dome = (x, y, z, r0, r1, h) => {
+  if (!sn) return;
+  const th = sth(1);
+  if (h < 0.1) B.poly('rsnow', [...Array(8)].map((_, i) => toW(f, x + Math.cos(i / 8 * 6.2832) * (r0 + th * 0.5), y + th, z + Math.sin(i / 8 * 6.2832) * (r0 + th * 0.5))), [0, 1, 0], pal.SNOW);
+  else B.cone('rsnow', toW(f, x, y, z), r0 + th * 0.7, r1 + th * 0.5, h + th, 8, pal.SNOW);
+ };
+ const flat = (x, y, z0, z1, w) => sn && snowCap(B, f, pal, 'unit', x, y, z0, z1, w);
+ /* fan grille: dark disc in a rim, two crossed bars and a hub */
+ const fan = (x, z, y, r) => {
+  const ring = [...Array(RU.fanSeg)].map((_, i) => toW(f, x + Math.cos(i / RU.fanSeg * 6.2832) * r, y + 0.02, z + Math.sin(i / RU.fanSeg * 6.2832) * r));
+  B.poly('metal', ring, [0, 1, 0], RU.grille);
+  B.box('metal', f, x, y + 0.03, z, 2 * r, 0.012, 0.025, RU.bar, 'db');
+  B.box('metal', f, x, y + 0.03, z, 0.025, 0.012, 2 * r, RU.bar, 'db');
+ };
+ if (v === 'solar') return solar_(B, m, f, pal);
  if (v === 'tank') {
   const r = m.w / 2;
-  B.cone('metal', toW(f, 0, m.y + 0.6, 0), r, r, m.h - 1.2, 10, base);
-  B.cone('metal', toW(f, 0, top - 0.6, 0), r, r * 0.3, 0.6, 10, base.map(x => x * 0.9));
+  B.cone('metal', toW(f, 0, m.y + 0.6, 0), r, r, m.h - 1.2, N, base);
+  for (const hf of [0.3, 0.7]) B.cone('metal', toW(f, 0, m.y + 0.6 + (m.h - 1.2) * hf, 0), r + 0.012, r + 0.012, 0.05, N, RU.hoop);
+  B.cone('metal', toW(f, 0, top - 0.6, 0), r, r * 0.3, 0.6, N, base.map(x => x * 0.9));
   for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) B.box('metal', f, sx * r * 0.7, m.y + 0.3, sz * r * 0.7, 0.12, 0.6, 0.12, dark);
+  dome(0, top - 0.6, 0, r, r * 0.3, 0.6);
   return;
  }
  if (v === 'antenna') {
   B.box('metal', f, 0, m.y + m.h / 2, 0, 0.14, m.h, 0.14, base);
   B.box('metal', f, 0, top - 1.4, 0, 1.6, 0.06, 0.06, base);
   B.box('metal', f, 0, top - 2.6, 0, 1.0, 0.06, 0.06, base);
-  B.cone('metal', toW(f, 0.5, top - 3.6, 0.2), 0.45, 0.05, 0.25, 8, [0.85, 0.86, 0.86]);
+  B.cone('metal', toW(f, 0.5, top - 3.6, 0.2), 0.45, 0.05, 0.25, 12, [0.85, 0.86, 0.86]);
   B.box('wlit', f, 0, top + 0.1, 0, 0.16, 0.16, 0.16, encLit([1, 0.08, 0.05], 1));
   return;
  }
  if (v === 'skylight') {
   B.box('metal', f, 0, m.y + 0.12, 0, m.w, 0.24, m.d, base);
   B.box('wglass', f, 0, m.y + 0.3, 0, m.w - 0.3, 0.12, m.d - 0.3, MC.solar);
+  B.box('metal', f, 0, m.y + 0.365, 0, m.w - 0.3, 0.015, 0.03, RU.bar);
+  const gd = m.d - 0.3;
+  const open = q(8) < RU.skyOpen;
+  flat(0, m.y + 0.36, -gd / 2 + (open ? gd * 0.45 : 0), gd / 2, m.w - 0.3);
   return;
  }
  /* duct run: a raised square duct on one centre leg; `corner` has an arm along +x and one along +z (WFC roof tiles, styles/modernWfc.json) */
@@ -960,24 +1251,41 @@ export function rooftop_(B, m) {
   if (m.shape === 'corner') {
    B.box('metal', f, m.w / 4 + dw / 4, yc, 0, m.w / 2 + dw / 2, dw, dw, base);
    B.box('metal', f, 0, yc, m.w / 4 - dw / 4, dw, dw, m.w / 2 - dw / 2, base);
-  } else B.box('metal', f, 0, yc, 0, m.w, dw, dw, base);
+   flat(m.w / 4 + dw / 4, yc + dw / 2, -dw / 2, dw / 2, m.w / 2 + dw / 2);
+   flat(0, yc + dw / 2, dw / 2, m.w / 2 - dw / 2, dw);
+  } else {
+   B.box('metal', f, 0, yc, 0, m.w, dw, dw, base);
+   flat(0, yc + dw / 2, -dw / 2, dw / 2, m.w);
+  }
   return;
  }
  if (v === 'vent') {
-  B.cone('metal', toW(f, 0, m.y, 0), m.w * 0.3, m.w * 0.3, m.h * 0.8, 8, base);
-  B.cone('metal', toW(f, 0, m.y + m.h * 0.8, 0), m.w * 0.5, m.w * 0.1, m.h * 0.2, 8, base.map(x => x * 0.85));
+  const r = m.w * 0.3;
+  B.cone('metal', toW(f, 0, m.y, 0), r, r, m.h * 0.8, N, base);
+  B.cone('metal', toW(f, 0, m.y + m.h * 0.8, 0), m.w * 0.5, m.w * 0.1, m.h * 0.2, N, base.map(x => x * 0.85));
+  dome(0, m.y + m.h * 0.8, 0, m.w * 0.5, m.w * 0.1, m.h * 0.2);
   return;
  }
  if (v === 'cooling') {
   B.box('metal', f, 0, m.y + m.h / 2, 0, m.w, m.h, m.d, base);
-  for (const s of [-1, 1]) B.cone('metal', toW(f, s * m.w * 0.25, top, 0), Math.min(m.w, m.d) * 0.3, Math.min(m.w, m.d) * 0.3, 0.04, 12, dark);
+  const fr = Math.min(m.w, m.d) * 0.3;
+  for (const s of [-1, 1]) fan(s * m.w * 0.25, 0, top, fr);
   for (let i = 0; i < 4; i++) qd(B, 'metal', f, -m.w / 2 + 0.2, m.y + 0.4 + i * 0.5, m.w / 2 - 0.2, m.y + 0.55 + i * 0.5, m.d / 2 + 0.01, dark);
+  if (m.d / 2 > fr + 0.15) {
+   flat(0, top, fr + 0.06, m.d / 2, m.w);
+   flat(0, top, -m.d / 2, -fr - 0.06, m.w);
+  }
   return;
  }
- B.box(v === 'stair' ? 'concrete' : 'metal', f, 0, m.y + m.h / 2, 0, m.w, m.h, m.d, v === 'stair' ? [0.62 * t, 0.61 * t, 0.58 * t] : base);
- if (v === 'stair') {
+ const stair = v === 'stair';
+ const hvac = !stair && v !== 'lift' && v !== 'mech';
+ const c0 = hvac ? RU.curb : 0;
+ if (hvac) B.box('concrete', f, 0, m.y + c0 / 2, 0, m.w + 0.08, c0, m.d + 0.08, base.map(x => x * RU.curbTint), 'd');
+ B.box(stair ? 'concrete' : 'metal', f, 0, m.y + c0 + (m.h - c0) / 2, 0, m.w, m.h - c0, m.d, stair ? [0.62 * t, 0.61 * t, 0.58 * t] : base);
+ if (stair) {
   qd(B, 'metal', f, -0.5, m.y, 0.5, m.y + 2.1, m.d / 2 + 0.01, dark);
   B.box('concrete', f, 0, top + 0.05, 0, m.w + 0.2, 0.1, m.d + 0.2, [0.7, 0.7, 0.68], 'd');
+  flat(0, top + 0.1, -m.d / 2 - 0.1, m.d / 2 + 0.1, m.w + 0.2);
  } else if (v === 'lift' || v === 'mech') {
   const rows = v === 'mech' ? 4 : 3;
   for (let i = 0; i < rows; i++) {
@@ -986,9 +1294,22 @@ export function rooftop_(B, m) {
    qd(B, 'metal', f, -m.d / 2 + 0.3, yy, m.d / 2 - 0.3, yy + 0.18, m.w / 2 + 0.01, dark);
   }
   B.box('metal', f, 0, top + 0.05, 0, m.w + 0.15, 0.1, m.d + 0.15, base.map(x => x * 1.1), 'd');
-  if (v === 'mech') for (let i = 0; i < 2; i++) B.cone('metal', toW(f, (i - 0.5) * m.w * 0.45, top + 0.1, 0), 0.35, 0.35, 0.8, 8, base);
+  flat(0, top + 0.1, -m.d / 2 - 0.075, m.d / 2 + 0.075, m.w + 0.15);
+  if (v === 'mech') {
+   for (let i = 0; i < 2; i++) {
+    const x = (i - 0.5) * m.w * 0.45;
+    B.cone('metal', toW(f, x, top + 0.1, 0), 0.35, 0.35, 0.8, N, base);
+    dome(x, top + 0.9, 0, 0.35, 0.3, 0.02);
+   }
+  }
  } else {
+  /* HVAC: curb, body with louvres, a fan housing on top carrying a grille; snow on the deck round the housing (the running fan stays clear) */
   B.box('metal', f, 0, top + 0.06, 0, m.w * 0.7, 0.12, m.d * 0.7, dark, 'd');
-  qd(B, 'metal', f, -m.w * 0.4, m.y + 0.2, m.w * 0.4, m.y + m.h - 0.2, m.d / 2 + 0.01, base.map(x => x * 0.75));
+  fan(0, 0, top + 0.12, Math.min(m.w, m.d) * 0.26);
+  qd(B, 'metal', f, -m.w * 0.4, m.y + c0 + 0.1, m.w * 0.4, m.y + m.h - 0.2, m.d / 2 + 0.01, base.map(x => x * 0.75));
+  if (m.d * 0.15 > 0.06) {
+   flat(0, top, m.d * 0.35, m.d / 2, m.w);
+   flat(0, top, -m.d / 2, -m.d * 0.35, m.w);
+  }
  }
 }

@@ -28,8 +28,11 @@ export const typeCfg = type => {
  };
 };
 /* strengths 0..: night = POOL (0 by day), fog = S.fog.on ? S.fog.density : 0, snowCount / snowOn = S.snowfall; grow = halo radius multiplier */
-export function glowGain(night, fog, snowCount = 0, snowOn = false) {
+export function glowGain(night, fog, snowCount = 0, snowOn = false, sunElev = -90) {
  const G = LG.gain;
+ /* daylight gate by the sun's elevation (deg): a preset that forces its lamps 'on' (light: 'on') still has no air glow in full daylight: 1 at or below G.dayFull, 0 at or above G.dayOff */
+ const dk = clamp01((G.dayOff - sunElev) / (G.dayOff - G.dayFull));
+ night = night * dk * dk * (3 - 2 * dk);
  const fogN = clamp01(fog / G.fogRef);
  const snowN = snowOn ? clamp01(snowCount / G.snowRef) : 0;
  const n = clamp01(night);
@@ -137,7 +140,7 @@ export function orientHalo(geo, right, up, grow = 1) {
 const REG = new Map();
 export const registerLampHeads = (obj, heads) => (heads.length ? REG.set(obj, heads) : REG.delete(obj));
 /* the n lamps nearest to (cx, cy, cz) in world space: [{ x, y, z, gy, type, d2 }] (gy = ground y in world); wm = optional out-of-the-box transform per obj via obj.matrixWorld */
-export function nearestLampHeads(cx, cy, cz, n) {
+export function nearestLampHeads(cx, cy, cz, n, fwd = null, fwdMin = 0) {
  const out = [];
  for (const [obj, heads] of REG) {
   if (!obj.parent) {
@@ -150,7 +153,10 @@ export function nearestLampHeads(cx, cy, cz, n) {
    const y = e[1] * h.x + e[5] * h.y + e[9] * h.z + e[13];
    const z = e[2] * h.x + e[6] * h.y + e[10] * h.z + e[14];
    const gy = e[1] * h.x + e[5] * h.gy + e[9] * h.z + e[13];
-   out.push({ x, y, z, gy, type: h.type, d2: (x - cx) ** 2 + (y - cy) ** 2 + (z - cz) ** 2 });
+   const d2 = (x - cx) ** 2 + (y - cy) ** 2 + (z - cz) ** 2;
+   /* fwd = unit camera forward: lamps behind the camera (cos < fwdMin) cannot be seen, so they do not take one of the n slots from the far street ahead */
+   if (fwd && (x - cx) * fwd[0] + (y - cy) * fwd[1] + (z - cz) * fwd[2] < fwdMin * Math.sqrt(d2)) continue;
+   out.push({ x, y, z, gy, type: h.type, d2 });
   }
  }
  return out.sort((a, b) => a.d2 - b.d2).slice(0, n);

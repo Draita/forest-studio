@@ -23,10 +23,10 @@ const tint = (c, r, k) => c.map(x => Math.min(1, Math.max(0, x * (1 + (r - 0.5) 
 
 /* one part into the list: geometry g (any), transform m, colour c (sRGB) */
 function add(list, g, m, c) {
- if (g.index) g = g.toNonIndexed();
  g.applyMatrix4(m);
  for (const a of Object.keys(g.attributes)) if (!['position', 'normal'].includes(a)) g.deleteAttribute(a);
- g.computeVertexNormals();
+ g.computeVertexNormals(); /* smooth on the shared vertices (coat loft, limbs, head): soft cloth shading; boxes keep hard edges (their faces own their vertices) */
+ if (g.index) g = g.toNonIndexed();
  const n = g.attributes.position.count;
  const col = new Float32Array(n * 3);
  const cc = lin(c);
@@ -44,7 +44,7 @@ const RY = a => new THREE.Matrix4().makeRotationY(a);
 const S = (x, y, z) => new THREE.Matrix4().makeScale(x, y, z);
 const mm = (...ms) => ms.reduce((a, b) => a.multiply(b), new THREE.Matrix4());
 /* a tapered limb hanging from its top: radius r0 at the top, r1 at the bottom, length L, 6 sides; pivot at the top so a rotation swings it */
-const limb = (r0, r1, L, seg = 6) => new THREE.CylinderGeometry(r0, r1, L, seg, 1).translate(0, -L / 2, 0);
+const limb = (r0, r1, L, seg = 7) => new THREE.CylinderGeometry(r0, r1, L, seg, 1).translate(0, -L / 2, 0);
 /* a loft through rings [y, rx, rz, cz] (8 sides, front = +z), closed at both ends */
 function loft(rings, seg = 8) {
  const pos = [];
