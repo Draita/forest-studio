@@ -87,6 +87,10 @@ class Acc {
   return g;
  }
 }
+const asIndexed = x => {
+ if (!x.index) x.setIndex(new THREE.BufferAttribute(Uint32Array.from({ length: x.attributes.position.count }, (_, i) => i), 1));
+ return x;
+};
 /* wet slush / puddles: uv1.x = wetness 0..1 (street snow cover 'rwet' here, the town ribbons in sinks/city.js) read through this ramp as the roughnessMap (g: 1 dry -> 0.1 wet),
    so a plain map, no node: Live's SSR (roughness < 0.35) and the tracer's roughnessMap both see it, at no extra cost */
 let WETR;
@@ -995,9 +999,10 @@ export function buildStreets(P, deps) {
    if (POOLK.has(k))
     for (const x of parts[k]) bakePool(x, allLight);
  for (const k in parts) {
-  const m = mergeGeometries(parts[k].map(x => (x.index ? x.toNonIndexed() : x)));
+  /* indexed merge: the snow / road grids share their vertices (toNonIndexed tripled-sextupled them: ~10 M vertices, 1 GB raster + 1 GB tracer buffers for a modern town); a non-indexed prop part gets an identity index */
+  const m = mergeGeometries(parts[k].map(asIndexed));
   if (m) g[k] = m;
-  stats.tris += m ? m.attributes.position.count / 3 : 0;
+  stats.tris += m ? m.index.count / 3 : 0;
  }
  stats.props = pts.length;
  stats.pools = pools.length;

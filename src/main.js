@@ -1119,7 +1119,7 @@ const builders = {
   o.userData.town = t;
   applyTown(o, t, { ground: (x, z) => Ht(x + at[0], z + at[1]) - gy, groundY: gy });
   /* modern / mixed: the street layer (kerbs, lamps, furniture) follows the town's era and road graph, built on a stand-in host and kept in one child group */
-  if (o.userData.tsGroup) (o.remove(o.userData.tsGroup), disposeTree(o.userData.tsGroup), (o.userData.tsGroup = null));
+  if (o.userData.tsGroup) (o.remove(o.userData.tsGroup), freeGroup(o.userData.tsGroup), (o.userData.tsGroup = null));
   o.userData.relight = null;
   if (t.era && t.era !== 'old' && t.list?.length) {
    const host = new THREE.Group();
@@ -2097,11 +2097,13 @@ const builders = {
 };
 // people / model meshes share cached geometry and materials (PMESH, MODELS): only their own snow patches, placeholders and a People group's trees (userData.sub, freed like a Trees layer) are disposed
 /* every mesh leaving: the 'dispose' event frees three's render object for it, which otherwise stays in RenderObjects._renderObjects (a strong Set) and keeps the mesh, its geometry and arrays alive while the geometry and material are shared caches (~600 MB after 5 scene switches) */
+/* a town's street layer (builders.streets output): its geometry is its own, tree.js disposeTree only frees userData.tdG, so the merged street / snow meshes (millions of vertices) stayed on the GPU after every scene switch */
+const freeGroup = g => g.traverse(m => m.geometry && (m.dispatchEvent({ type: 'dispose' }), m.geometry.dispose()));
 const clear = (o, kind = o.userData.kind) => (
  o.traverse(m => m !== o && m.isMesh && (m.dispatchEvent({ type: 'dispose' }), m.userData.ig?.dispose())) /* ig: the level-3 impostor geometry (impostor.js impGeo) */,
  /* crows: their InstancedMeshes sit in per-slot Groups (no material on o's children), birds.js crowBuild lists the per-set materials in o.userData.mats */
  kind === 'birds' && (o.userData.mats?.forEach(m => m.dispose()), (o.userData.mats = null)),
- kind === 'town' ? (clearTown(o), o.userData.tsGroup && (o.remove(o.userData.tsGroup), disposeTree(o.userData.tsGroup), (o.userData.tsGroup = null))) : (o.userData.tdG && disposeTree(o), o.children.slice().forEach(c => {
+ kind === 'town' ? (clearTown(o), o.userData.tsGroup && (o.remove(o.userData.tsGroup), freeGroup(o.userData.tsGroup), (o.userData.tsGroup = null))) : (o.userData.tdG && disposeTree(o), o.children.slice().forEach(c => {
   o.remove(c);
   if (c.userData.sub) return clear(c, 'trees');
   if ((['model', 'person', 'group'].includes(kind) && !c.userData.patch) || !c.material) return;
