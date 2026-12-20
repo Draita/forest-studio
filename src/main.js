@@ -2322,8 +2322,11 @@ export const applySky = () => {
 // It moves in whole shadow texels across the light: a box sliding by fractions of a texel made every shadow edge, and Live's fog sun shafts in the sky, crawl and flicker as the camera moved
 /* sun shadow cache: the 4096 shadow map was redrawn every frame, and once more for every other camera drawing the scene (Live's mirror and probes): ~90% of an editor frame
    (Return Home 325-680 ms of GPU per frame, ~50 ms without), and wind sway keeps the editor drawing every frame. It now redraws when the sun box moves, after an edit, a rebuild
-   or an LOD change (shadowDirty), while something is dragged, sculpted or a sequence renders, and at least once a second while the editor draws (anything else that moved) */
+   or an LOD change (shadowDirty), while something is dragged, sculpted or a sequence renders, and as a safety redraw for casters that moved without a shadowDirty():
+   once a second while trees sway (they move every frame), else every 10 s. Without sway every caster change already calls shadowDirty() (edits, rebuilds, LOD swaps,
+   bird re-buckets, the sun box), and the once-a-second redraw of an unchanged 4096 map was only a GPU hitch every second on a settled Live frame */
 sun.shadow.autoUpdate = false;
+const shPeriod = () => (swayBuilt ? 1000 : 10000);
 function shadowDirty() {
  sun.userData.shF = true; /* a function on sun.userData: build() and applyLOD() may run before this line */
 }
@@ -2334,7 +2337,7 @@ const shadowTick = t => {
  const P = sun.position,
   T = sun.target.position,
   k = shK;
- if (!(sun.userData.shF !== false || k[0] !== P.x || k[1] !== P.y || k[2] !== P.z || k[3] !== T.x || k[4] !== T.y || k[5] !== T.z || k[6] !== +sun.castShadow || drag || tween || tool?.on || tc.dragging || anim.busy || anim.playing || t - shT > 1000)) return;
+ if (!(sun.userData.shF !== false || k[0] !== P.x || k[1] !== P.y || k[2] !== P.z || k[3] !== T.x || k[4] !== T.y || k[5] !== T.z || k[6] !== +sun.castShadow || drag || tween || tool?.on || tc.dragging || anim.busy || anim.playing || t - shT > shPeriod())) return;
  sun.shadow.needsUpdate = true;
  (k[0] = P.x), (k[1] = P.y), (k[2] = P.z), (k[3] = T.x), (k[4] = T.y), (k[5] = T.z), (k[6] = +sun.castShadow);
  shT = t;
