@@ -1,7 +1,7 @@
 // ---------- prop materials: scanned Poly Haven sets (CC0) and the procedural ones (end grain, carrot, carved runes), the PM registry and propMesh ----------
 import { cvs } from '../lib/dom.js';
 import * as THREE from 'three/webgpu';
-import { materialEmissive, vertexColor, uniform, attribute, diffuseColor, float, vec3 } from 'three/tsl';
+import { materialEmissive, vertexColor, uniform, attribute, diffuseColor, float, vec3, clamp } from 'three/tsl';
 import { createNoise2D } from 'simplex-noise';
 import { mul, sstep } from '../lib/util.js';
 import { normTex, hNorm, AS } from '../lib/tex.js';
@@ -14,6 +14,9 @@ import ML from '../graph/nodes/building/styles/modernLook.json' with { type: 'js
 import { roomEmissive, shopEmissive } from './roomNode.js';
 import OLDSHOP from '../graph/nodes/building/oldShop.json' with { type: 'json' };
 import { wetRoad } from './roadNode.js';
+import { wetStreak } from './snowSurface.js';
+import PAVE_WS from '../lib/paving.json' with { type: 'json' };
+const WS = PAVE_WS.snowLook.wetStreak;
 import KIT from '../lib/streetKit.json' with { type: 'json' };
 import SL from '../lib/stringLights.json' with { type: 'json' };
 
@@ -401,7 +404,9 @@ export const propMesh = (G, k, on) => {
  /* wet asphalt (modern / mixed carriageways): colour + roughness nodes on the plain material; the tracer keeps the baked plain wet-ish roughness and darker albedo (paving.json asphalt).
     Same cache-key reason: the pipeline key ignores node contents, so key = kind + hash of the road.wet params (a fresh pipeline when the JSON changes) */
  if (k === 'asphalt' && G.g[k].attributes.uv1) {
-  Object.assign(m.material, wetRoad(KIT.road.wet));
+  const wr = wetRoad(KIT.road.wet);
+  m.material.userData.wetNode = wr.wetNode;
+  Object.assign(m.material, { colorNode: wr.colorNode, roughnessNode: wr.roughnessNode });
   m.material.lqRoad = 1; /* Live: wider SSR ramp + streak (live/pipe.js) */
   const ck = `asphalt:${nodeKeyHash(JSON.stringify(KIT.road.wet))}`;
   m.material.customProgramCacheKey = () => ck;
@@ -413,8 +418,10 @@ export const propMesh = (G, k, on) => {
    m.material.userData.poolE = pe;
    m.material.emissiveNode = m.material.emissiveNode.add(pe);
   } else {
-   m.material.emissiveNode = m.material.emissiveNode ? m.material.emissiveNode.add(pe) : pe;
-   const ck = `${k}:${nodeKeyHash(JSON.stringify([k === 'asphalt' ? KIT.road.wet : null, KIT.road.poolLight]))}:pool`;
+   const wn = m.material.userData.wetNode;
+   const pe2 = wn ? pe.add(wetStreak(clamp(float(WS.roughWet).sub(wn).div(WS.roughSpan), 0, 1), false)) : pe;
+   m.material.emissiveNode = m.material.emissiveNode ? m.material.emissiveNode.add(pe2) : pe2;
+   const ck = `${k}:${nodeKeyHash(JSON.stringify([k === 'asphalt' ? [KIT.road.wet, WS] : null, KIT.road.poolLight]))}:pool`;
    m.material.customProgramCacheKey = () => ck;
   }
  }

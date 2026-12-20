@@ -1,7 +1,7 @@
 // Live preview pipeline: scene MRT (fog-free) -> AO (SSGI) + GI (DDGI cache + screen probes, SSGI as fallback) -> SSR blend (water / ice)
 // -> froxel fog (sun shafts, height falloff) -> DOF + motion blur -> bloom -> TRAA -> light sharpen -> overlay mix.
 import * as THREE from 'three/webgpu';
-import { Fn, step, max, select, If, pass, mrt, output, normalView, diffuseColor, velocity, roughness, packNormalToRGB, unpackRGBToNormal, sample, vec2, vec3, vec4, mix, smoothstep, renderOutput, screenUV, screenSize, uniform, float, exp, dot, normalize, getViewPosition, convertToTexture, hash, fract, frameId, projectionDepth, screenCoordinate, materialAlphaTest, reflect, positionView, texture, rtt, uv, materialReference } from 'three/tsl';
+import { Fn, step, max, min, select, If, pass, mrt, output, normalView, diffuseColor, velocity, roughness, packNormalToRGB, unpackRGBToNormal, sample, vec2, vec3, vec4, mix, smoothstep, renderOutput, screenUV, screenSize, uniform, float, exp, dot, normalize, getViewPosition, convertToTexture, hash, fract, frameId, projectionDepth, screenCoordinate, materialAlphaTest, reflect, positionView, texture, rtt, uv, materialReference } from 'three/tsl';
 import { ssgi } from 'three/addons/tsl/display/SSGINode.js';
 import { ssr } from 'three/addons/tsl/display/SSRNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
@@ -171,7 +171,9 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
    return vec4(sAcc.div(sW.max(1e-3)), sA);
   })();
   const sA = streak.a;
-  const rgbS = select(isRoad, max(r.rgb, streak.rgb.mul(LQT.ssrSG)), r.rgb);
+  /* firefly clamp: the mirror tap may not exceed ssrFF x the vertical local mean (+ ssrFB), so single bright texels stop speckling the wet road (quality.json lqt) */
+  const tap = min(r.rgb, streak.rgb.mul(LQT.ssrFF).add(LQT.ssrFB));
+  const rgbS = select(isRoad, max(tap, streak.rgb.mul(LQT.ssrSG)), r.rgb);
   const refl = rgbS.div(wa.max(0.05)).div(float(1).sub(nov.mul(nov)).max(0.05));
   const hit = sA.mul(20).min(1); /* r.a is the hit's world distance in metres (0 on a miss): a 5 cm hit counts in full */
   const rough = wa.div(0.8).oneMinus().mul(0.25).add(0.1);

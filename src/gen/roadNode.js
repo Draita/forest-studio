@@ -48,5 +48,6 @@ export function wetRoad(W) {
   c = c.mul(mix(f(1), f(W.puddle.dark), pud));
   return c;
  })();
- return { colorNode: vec4(col, materialColor.a), roughnessNode: rough };
+ /* wetness 0..1 of the glossy share for the lamp streak (gen/snowSurface.js wetStreak, paving.json snowLook.wetStreak.roughWet / roughSpan) */
+ return { colorNode: vec4(col, materialColor.a), roughnessNode: rough, wetNode: rough };
 }

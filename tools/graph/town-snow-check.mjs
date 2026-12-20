@@ -248,6 +248,8 @@ ok(tally.wet / tally.n > 0.08, 'wet (puddle / slush gloss) >= 8%');
  ok(['wetLo', 'wetHi', 'sharp', 'reach', 'graze', 'grazeMin', 'gain', 'max'].every(k => typeof W[k] === 'number'), 'wetStreak keys exist');
  ok(['lump', 'floor', 'ceil'].every(k => typeof PV.poolSnow[k] === 'number') && typeof PV.sparkle.poolGain === 'number', 'poolSnow + sparkle.poolGain keys exist');
  const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+ const Q = (await import('../../src/live/quality.json', { with: { type: 'json' } })).default.lqt;
+ ok(typeof Q.ssrFF === 'number' && typeof Q.ssrFB === 'number' && typeof W.roughWet === 'number' && typeof W.roughSpan === 'number', 'SSR firefly clamp + asphalt wetness keys exist');
  ok(ss(W.wetLo, W.wetHi, 0) === 0 && ss(W.wetLo, W.wetHi, W.wetLo) === 0 && ss(W.wetLo, W.wetHi, 1) === 1 && W.reach < 1 && W.wetLo < W.wetHi, 'wet mask: 0 on dry (uv1.x <= wetLo), 1 when wet');
 }
 if (bad) {

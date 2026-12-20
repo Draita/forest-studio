@@ -79,9 +79,10 @@ export const poolSnow = pe => {
 /* extra glints inside the pools; sparkle(): snowSparkle() times this */
 export const poolSparkleGain = () => float(1).add(plLum().mul(L.sparkle.poolGain));
 /* long streaks along the ground-projected view direction on wet / icy patches (uv1.x wetness); 0 on dry or fresh snow */
-export const wetStreak = () => {
+export const wetStreak = (wetNode, snow = true) => {
  const K = L.wetStreak;
- const wet = smoothstep(K.wetLo, K.wetHi, attribute('uv1', 'vec2').x).mul(float(1).sub(fresh()));
+ const wet0 = smoothstep(K.wetLo, K.wetHi, wetNode ?? attribute('uv1', 'vec2').x);
+ const wet = snow ? wet0.mul(float(1).sub(fresh())) : wet0;
  const v = cameraPosition.sub(positionWorld);
  const vg = normalize(v.xz.add(1e-6));
  const align = pow(abs(dot(toLamp(), vg)), K.sharp);
