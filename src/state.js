@@ -72,7 +72,7 @@ export const DEF = () => ({
   ...featSec('defaults', 'nature'),
   reroll: 0
  }, // automatic life layer (see "nature details")
- world: { on: false, size: 10000, seed: 1, mtnH: 900, mtnScale: 1, erosion: 0.6, treeline: 1150, snowline: 1300, cover: 0.6, horizonH: 2800, lowCloud: 0.5, wx: null, wz: null } /* 10 km macro world (src/macro/world.js); wx, wz = window centre in macro coordinates, null = picked by the window placement */,
+ world: { on: false, size: 10000, seed: 1, mtnH: 900, mtnScale: 1, erosion: 0.6, treeline: 1150, snowline: 1300, cover: 0.6, horizonH: 2800, lowCloud: 0.3, wx: null, wz: null } /* 10 km macro world (src/macro/world.js); wx, wz = window centre in macro coordinates, null = picked by the window placement */,
  shots: [],
  anim: animDef() // timeline: fps, duration, scene time and camera keys (see anim.js)
 });

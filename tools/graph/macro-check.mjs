@@ -105,7 +105,7 @@ ok(Math.abs(sw.M(0, 0)) < 1.5, 'M at the window centre is ~0 (datum)');
  cov /= A.cloudTex.image.data.length;
  ok(lp.every(Number.isFinite) && Math.abs(at) < 1e-3 && step < raw / 2 && ms < 300, `phase 5 valley fog base: low-pass ${A.VN}^2 in ${ms.toFixed(0)} ms, max step ${step.toFixed(1)} m per 78 m texel (< half the land's ${raw.toFixed(0)} m), offset at the camera target ${at.toExponential(1)} m`);
  ok(vN > 50 && rN > 50 && vIn / vN > .95 && rIn / rN < .05, `phase 5 valley fog pools: land under the draped 66 m layer in valleys ${(vIn / vN * 100).toFixed(0)} % (${vN}), on ridges (> 100 m above it) ${(rIn / rN * 100).toFixed(0)} % (${rN})`);
- ok(cov > .3 && cov < .6 && A.CLY.value.x === 1300 - L0 - 60 && A.CLD.value === .004, `phase 5 low cloud: cover ${(cov * 100).toFixed(0)} % (30-60), band ${A.CLY.value.x.toFixed(0)}..${A.CLY.value.y.toFixed(0)} scene y (snowline -60..+140), extinction ${A.CLD.value}/m`);
+ ok(cov > .3 && cov < .6 && Math.abs(A.CLY.value.x - (1300 - L0 - 250)) < 1e-6 && Math.abs(A.CLD.value - .00125) < 1e-9, `phase 5 low cloud: cover ${(cov * 100).toFixed(0)} % (30-60), band ${A.CLY.value.x.toFixed(0)}..${A.CLY.value.y.toFixed(0)} scene y (snowline -250..+250), extinction ${A.CLD.value}/m`);
  A.setAtmos(null); ok(A.FVK.value === 0 && A.CLD.value === 0, 'phase 5 world off: valley offset and cloud off');
 }
 const t0 = performance.now(), sh = sunShadow(g, 200, 15), t1 = performance.now(), ex = exposure(g, 270), t2 = performance.now();
@@ -148,6 +148,13 @@ ok(g.timings.total < 5000, `macroGrid ${g.timings.total} ms < 5000`);
   const bx = (best % N) * 20 - HALF - pw.wx, bz = (best / N | 0) * 20 - HALF - pw.wz; buildChunk(sw.M, MF.lyr, bx - 160, bz - 160, 320, out); buildChunk(sw.M, sg, bx - 160, bz - 160, 320, out2);
   let dc = 0; for (let k = 0; k < NC * NC * 3; k++) dc = Math.max(dc, Math.abs(out.col[k] - out2.col[k]));
   ok(steepB > .05 && flatB < 1e-6 && scr < -.05 && dc > .02, `G15 strata: colour range over 64 m of a 52 deg face ${steepB.toFixed(3)}, of a 17 deg slope ${flatB.toFixed(3)}; scree tint ${scr.toFixed(3)}; chunk colours with scree differ by ${dc.toFixed(3)}`);
+/* bare rock in winter: faces over ~40 deg and wind-scoured crests shed snow even above the snowline; gentle snowfields keep it */
+{
+ const L = { treeline: 1150, snowline: 1300, cover: .6 }, lum = c => (c[0] + c[1] + c[2]) / 3;
+ const face = lum(layerCol(1600, Math.tan(45 * Math.PI / 180), .5, .5, L)), field = lum(layerCol(1600, Math.tan(15 * Math.PI / 180), .5, .5, L));
+ const crest = lum(layerCol(1100, .6, 1, .5, L)), lee = lum(layerCol(1600, .6, 0, .5, L));
+ ok(face < .6 && field > .95 && crest < .6 && lee > .8, `bare rock in winter: 45 deg face above the snowline ${face.toFixed(2)} (< 0.6), 15 deg snowfield ${field.toFixed(2)}, windward crest near the treeline ${crest.toFixed(2)} (< 0.6), lee slope ${lee.toFixed(2)}`);
+}
   MF.M = MF.lyr = null; MF.key = '';
 }
 /* grep test (plan 2f.5): the window code's absolute water literals the datum shift M' = M - L0 relies on */
