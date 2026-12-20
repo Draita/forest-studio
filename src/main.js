@@ -102,7 +102,7 @@ import { vigA, VIG, setDenoise, applyArt, compose, grainTick, BW } from './film.
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
 import { PM, propMesh, clothMat } from './gen/propmats.js';
 import { buildStreets, wetRamp } from './gen/streets.js';
-import { isLit, registerLampHeads } from './gen/lampGlowData.js';
+import { isLit, lampDayGate, registerLampHeads } from './gen/lampGlowData.js';
 import KIT_STREET from './lib/streetKit.json' with { type: 'json' };
 import { setCrowd } from './lib/streetPeople.js';
 import { sceneHash } from './devhash.js';
@@ -1132,6 +1132,7 @@ const builders = {
     o.add(ts);
     o.userData.tsGroup = ts;
     o.userData.relight = host.userData.relight;
+    o.userData.lampMats = host.userData.lampMats ?? [];
    } catch (e) {
     console.warn('town streets', e);
    }
@@ -1700,6 +1701,12 @@ const builders = {
    /* rwet: the snow material with the wet ramp as its roughness map on uv1 (replaces the crust map on the trodden carriageway only) */
    const m = k === 'rwet' ? propMesh({ g: { rsnow: R.g.rwet } }, 'rsnow', false) : propMesh(G, k, !!p.light);
    if (k === 'rwet') m.material.roughnessMap = wetRamp();
+   /* lamp head emitters: remembered so a town's photocell (townLit) can dim them by day */
+   if (p.light && LAMP_EMIT.has(k)) {
+    m.material.userData.lampGain = m.material.emissiveIntensity;
+    m.material.userData.lampDay = k === 'bulbLant' ? KIT_STREET.streetLight.lanternDay : 0;
+    (o.userData.lampMats ??= []).push(m.material);
+   }
    m.position.y = -o.position.y;
    o.add(m);
    R.g[k].dispose();
@@ -2448,12 +2455,16 @@ const aimSun = () => {
  sun.target.updateMatrixWorld();
 };
 // a town's string bulbs and shop glow: p.light 'auto' follows the sun (on below 4 deg), 'on' / 'off' force it; uniforms only, no rebuild
+const LAMP_EMIT = new Set(['bulb', 'bulbLant', 'bulbNa', 'bulbLed', 'bulbSod', 'bulbWarm', 'led']);
 const townLit = o => {
  const on = o.userData.p.light === 'on' || (o.userData.p.light !== 'off' && S.sun.elev < 4);
  /* lamp pools fade in with the dusk (streetKit.json road.poolLight: 0 at dayElev, 1 at fullElev), 'on' forces them full */
  const PL = KIT_STREET.road.poolLight;
  const k = o.userData.p.light === 'on' ? 1 : o.userData.p.light === 'off' ? 0 : Math.min(1, Math.max(0, (PL.dayElev - S.sun.elev) / (PL.dayElev - PL.fullElev)));
- townLight(o, on, k * k * (3 - 2 * k));
+ /* photocell: lamp heads and pools follow the sun even when the preset forces 'on' (gain.dayFull / dayOff of gen/lampGlow.json) */
+ const pc = lampDayGate(S.sun.elev);
+ townLight(o, on, k * k * (3 - 2 * k) * pc, pc);
+ for (const m of o.userData.lampMats ?? []) m.emissiveIntensity = (o.userData.p.light === 'off' ? 0 : (m.userData.lampGain ?? 0) * pc) + (m.userData.lampDay ?? 0) * (1 - pc);
 };
 export const applySun = () => {
  clampS('sun');

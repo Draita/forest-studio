@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildingMesh } from '../../gen/buildings.js';
 import { propMesh, POOL, poolEmissive } from '../../gen/propmats.js';
-import { snowNormal, snowSparkle, poolSnow, poolSparkleGain, wetStreak } from '../../gen/snowSurface.js';
+import { snowNormal, snowSparkle, poolSnow, poolSparkleGain, poolGlint, wetStreak } from '../../gen/snowSurface.js';
 import { poolOf, makePoolLight, makeSpillLight, addLights, bakePool } from '../../gen/poolLight.js';
 import { townLamps, doorSpots } from '../../lib/townLamps.js';
 import { lampHeads, registerLampHeads } from '../../gen/lampGlowData.js';
@@ -37,7 +37,7 @@ const streetMat = () => {
  m.polygonOffsetFactor = -2;
  /* lamp pools: emissive from the baked per-vertex light 'pl' (every street2 geometry carries it); plain material, so the pipeline key names the pool params */
  if (!m.emissiveNode) {
-  m.emissiveNode = poolSnow(poolEmissive()).add(snowSparkle().mul(poolSparkleGain())).add(wetStreak());
+  m.emissiveNode = poolSnow(poolEmissive()).add(snowSparkle().mul(poolSparkleGain())).add(poolGlint()).add(wetStreak());
   m.normalNode = snowNormal();
   const ck = `street2:${hash(JSON.stringify([KIT.road.poolLight, PAVE.snowLook]))}:pool`;
   m.customProgramCacheKey = () => ck;
@@ -142,7 +142,7 @@ function realOne(s, gy, ground, snow, mixed = false) {
  const g = new THREE.Group();
  for (const k in G.g) {
   const glow = /^wglass[123]$/.test(k);
-  const lit = k === 'wlit' || k === 'wroom' || k === 'wshop';
+  const lit = k === 'wlit' || k === 'wroom' || k === 'wshop' || k === 'wsign' || k === 'wspill';
   const m = propMesh(G, k, (lit && winOn) || glow);
   if (lit || glow) m.userData.winLit = true;
   if (glow) {
@@ -432,10 +432,11 @@ export function applyTown(group, town, opts = {}) {
  st.lampBulbs = [];
  const LP = propSet(lamps, ground);
  for (const k in LP.g) {
-  const bulb = k === 'bulb' || k === 'bulbNa' || k === 'bulbLed' || k === 'bulbSod' || k === 'bulbWarm';
+  const bulb = k === 'bulb' || k === 'bulbNa' || k === 'bulbLant' || k === 'bulbLed' || k === 'bulbSod' || k === 'bulbWarm';
   const m = propMesh(LP, k, bulb);
   if (bulb) {
    m.material.userData.lampGain = m.material.emissiveIntensity;
+   m.material.userData.lampDay = k === 'bulbLant' ? KIT.streetLight.lanternDay : 0;
    st.lampBulbs.push(m.material);
   }
   st.misc.add(m);
@@ -491,7 +492,7 @@ export function applyTown(group, town, opts = {}) {
 
 /* lights on/off without a rebuild: uniforms only (string bulbs 40 or unlit; shop windows warm glow or daytime glass with a faint interior).
    ponytail: the shop-glow material is shared by every town layer, so the last town set wins; per-town clones if towns ever differ */
-export function townLight(group, on, night = on ? 1 : 0) {
+export function townLight(group, on, night = on ? 1 : 0, lamp = 1) {
  const st = group.userData.townSink;
  winOn = !!on;
  POOL.value = night;
@@ -499,7 +500,7 @@ export function townLight(group, on, night = on ? 1 : 0) {
   if (o.userData.winLit) o.material.emissiveIntensity = on ? o.userData.winGlow ?? 2.4 : 0;
  });
  for (const b of st?.bulbs ?? []) b.emissiveIntensity = on ? STRJ.fairyEmissive : 0;
- for (const b of st?.lampBulbs ?? []) b.emissiveIntensity = on ? b.userData.lampGain ?? 40 : 0;
+ for (const b of st?.lampBulbs ?? []) b.emissiveIntensity = on ? (b.userData.lampGain ?? 40) * lamp + (b.userData.lampDay ?? 0) * (1 - lamp) : b.userData.lampDay ?? 0;
  const g = MAT.facadeGlow;
  if (g) {
   g.color.set(on ? '#000000' : '#2e3338');

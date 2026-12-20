@@ -79,7 +79,7 @@ export function placeModernModules(spec, style, rng, o = {}) {
    const gh = Math.min(shop.glassH, h0 - shop.bulkhead - shop.fascia - 0.25);
    const can = out.find(q => q.type === 'canopy' && q.wall === w.i);
    const span = w.len - 1.6;
-   if (gh > 1.6 && span > 5) out.push({ type: 'shopfront', var: 'glass', wall: w.i, u: w.len / 2, y: ys[0], w: span, h: shop.bulkhead + gh + shop.fascia, bulk: shop.bulkhead, gh, fas: shop.fascia, du: can ? can.u : w.len / 2 + (wallRand(spec, 98, 6) - 0.5) * span * 0.5, floor: 0 });
+   if (gh > 1.6 && span > 5) { const du = can ? can.u : w.len / 2 + (wallRand(spec, 98, 6) - 0.5) * span * 0.5; if (can) out.splice(out.indexOf(can), 1) /* a shop bay carries an awning or its own fascia, never a second canopy slab in front of the sign */; out.push({ type: 'shopfront', var: 'glass', wall: w.i, u: w.len / 2, y: ys[0], w: span, h: shop.bulkhead + gh + shop.fascia, bulk: shop.bulkhead, gh, fas: shop.fascia, du, floor: 0 }); }
   }
  }
 

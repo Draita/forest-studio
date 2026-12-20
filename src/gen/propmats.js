@@ -1,7 +1,7 @@
 // ---------- prop materials: scanned Poly Haven sets (CC0) and the procedural ones (end grain, carrot, carved runes), the PM registry and propMesh ----------
 import { cvs } from '../lib/dom.js';
 import * as THREE from 'three/webgpu';
-import { materialEmissive, vertexColor, uniform, attribute, diffuseColor, float, vec3, clamp } from 'three/tsl';
+import { materialEmissive, vertexColor, uniform, attribute, diffuseColor, float, vec3, clamp, uv, pow, smoothstep } from 'three/tsl';
 import { createNoise2D } from 'simplex-noise';
 import { mul, sstep } from '../lib/util.js';
 import { normTex, hNorm, AS } from '../lib/tex.js';
@@ -12,6 +12,7 @@ import { STREET_NAMES } from '../lib/townClutter.js';
 import RUNES from './runes.json' with { type: 'json' };
 import ML from '../graph/nodes/building/styles/modernLook.json' with { type: 'json' };
 import { concreteSet } from './concreteTex.js';
+import { SIGN_WORDS, SIGN_ATLAS } from './signText.js';
 import { roomEmissive, shopEmissive, darkEmissive } from './roomNode.js';
 import OLDSHOP from '../graph/nodes/building/oldShop.json' with { type: 'json' };
 import { wetRoad } from './roadNode.js';
@@ -270,6 +271,22 @@ const plaqueTex = () => {
  plaqueT.anisotropy = 4;
  return plaqueT;
 };
+/* modern shop sign words (signText.js, modernLook.json sign): one 1024 x 128 cell per word, white capitals on transparent, tinted by the vertex colour; alpha-tested */
+let signT = null;
+const signTex = () => {
+ if (signT) return signT;
+ const A = SIGN_ATLAS;
+ const c = cvs(A.w, A.h);
+ const x = c.getContext('2d');
+ x.textBaseline = 'middle';
+ x.fillStyle = '#ffffff';
+ x.font = A.font.replace('{px}', String(Math.round((A.cell * A.capK) / 0.716)));
+ SIGN_WORDS.forEach((s, k) => x.fillText(s.w, A.pad * ((A.cell * A.capK) / 0.716), k * A.cell + A.cell / 2 + A.cell * 0.02));
+ signT = new THREE.CanvasTexture(c);
+ signT.colorSpace = THREE.SRGBColorSpace;
+ signT.anisotropy = 8;
+ return signT;
+};
 export const PM = {
  plaque: () => ({ map: plaqueTex(), roughness: 0.35 }),
  cobble: pave('cobble'), setts: pave('setts'), herringbone: pave('herringbone'), fan: pave('fan'), asphalt: pave('asphalt'), pavers: pave('pavers'), granite: pave('granite'), slush: pave('slush'),
@@ -298,6 +315,8 @@ export const PM = {
  gwood: () => phSet('rough_wood', 2),
  twood: () => phSet('wood_table_worn', 1.5),
  paint: () => phSet('green_metal_rust', 2),
+ /* painted cast iron of the old-town lanterns (streetKit.json lantern.paint): the scan's colour and normal, the metal map dropped (a dark metal with no environment reads black), a low metalness and a satin roughness give the slight sheen */
+ lpaint: () => ({ ...phSet('green_metal_rust', 2, 1), metalnessMap: null, aoMap: null, metalness: KIT.lantern.paint.metal, roughness: KIT.lantern.paint.rough }),
  steel: () => phSet('rusty_metal_02', 3),
  knit: () => phSet('knitted_fleece', 1, 1),
  carrot: () => carrotTex(),
@@ -318,6 +337,7 @@ export const PM = {
  carmetal: () => ({ roughness: 0.3, metalness: 0.85 }),
  carhead: (G, on) => (on ? { roughness: 0.2, emissive: CARKIT.lights.headCol, emissiveIntensity: CARKIT.lights.headGain } : { roughness: 0.2 }),
  cartail: (G, on) => (on ? { roughness: 0.3, emissive: CARKIT.lights.tailCol, emissiveIntensity: CARKIT.lights.tailGain } : { roughness: 0.3 }),
+ bulbLant: (G, on) => (on ? { roughness: 0.4, emissive: KIT.streetLight.lanternCol, emissiveIntensity: KIT.streetLight.lanternGain } : { roughness: 0.4 }),
  bulbLed: (G, on) => (on ? { roughness: 0.4, emissive: KIT.streetLight.lightCol, emissiveIntensity: KIT.streetLight.lightGain } : { roughness: 0.4 }),
  bulbSod: (G, on) => (on ? { roughness: 0.4, emissive: KIT.streetLight.states.sodiumCol, emissiveIntensity: KIT.streetLight.states.sodiumGain } : { roughness: 0.4 }),
  bulbWarm: (G, on) => (on ? { roughness: 0.4, emissive: KIT.streetLight.states.warmCol, emissiveIntensity: KIT.streetLight.states.warmGain } : { roughness: 0.4 }),
@@ -343,6 +363,11 @@ export const PM = {
  wglass3: (G, on) => ({ roughness: 0.06, metalness: 0.15, ...(on && { emissive: '#ffd096', emissiveIntensity: 2.6 }) }),
  /* lit window / shop glass of the modern styles: the vertex colour carries the glow colour x brightness / 0.12 (buildingMods encLit), so the albedo is a dark pane by day and the emissive node (propMesh) lights it up when `on` */
  wlit: (G, on) => ({ roughness: 0.12, metalness: 0.1, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
+ /* modern shop sign letters: word atlas (signTex) alpha-tested, backlit (emissive = vertex colour x on) after dark; wsignd = the same unlit (shut shops) */
+ wsign: (G, on) => ({ roughness: 0.4, metalness: 0, map: signTex(), alphaTest: 0.5, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
+ wsignd: () => ({ roughness: 0.5, metalness: 0, map: signTex(), alphaTest: 0.5 }),
+ /* warm light the open shop fronts throw on the pavement: an additive decal quad per unit (uv.x across, uv.y 0 at the glass to 1 at the far edge), black albedo + emissive = warm colour x depth falloff x lateral softness x night, drawn over the snow (modernLook.json shop.spill) */
+ wspill: (G, on) => ({ vertexColors: false, color: '#000000', roughness: 1, metalness: 0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, side: THREE.DoubleSide, emissive: '#ffffff', emissiveIntensity: on ? ML.shop.spill.gain : 0 }),
  /* lit window with an interior room (interior mapping, roomNode.js); same on / off switch as wlit */
  wroom: (G, on) => ({ roughness: 0.12, metalness: 0.1, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
  /* shop glazing with a deeper shop interior (shopEmissive); same on / off switch */
@@ -396,7 +421,7 @@ export const poolEmissive = () => {
  return diffuseColor.rgb.max(vec3(float(PL.albedoMin))).mul(attribute('pl', 'vec3')).mul(POOL.mul(float(PL.gain)));
 };
 const POOLK = new Set(['asphalt', 'mark', 'pavers', 'granite', 'slush', 'cobble', 'setts', 'herringbone', 'fan', 'rsnow']);
-const EMIT = new Set(['bulb', 'fairy', 'bulbNa', 'bulbLed', 'bulbSod', 'bulbWarm', 'led', 'carhead', 'cartail']);
+const EMIT = new Set(['bulbLant', 'bulb', 'fairy', 'bulbNa', 'bulbLed', 'bulbSod', 'bulbWarm', 'led', 'carhead', 'cartail']);
 export const propMesh = (G, k, on) => {
  const sn = k === 'rsnow' || k === 'snow';
  const m = new THREE.Mesh(
@@ -452,6 +477,15 @@ export const propMesh = (G, k, on) => {
  }
  if (k === 'stallbulb') m.material.emissiveNode = vec3(...KIT.stall.bulbCol).mul(vertexColor()).mul(POOL.mul(float(KIT.stall.bulbGain)));
  if (k === 'wlit') m.material.emissiveNode = materialEmissive.mul(vertexColor().mul(1 / 0.12));
+ if (k === 'wsign') m.material.emissiveNode = materialEmissive.mul(vertexColor());
+ if (k === 'wspill') {
+  const SP = ML.shop.spill;
+  const u = uv();
+  const lat = smoothstep(float(0), float(SP.edge), u.x).mul(smoothstep(float(1), float(1 - SP.edge), u.x));
+  m.material.emissiveNode = materialEmissive.mul(vertexColor()).mul(pow(float(1).sub(u.y).max(0), float(SP.exp))).mul(lat).mul(POOL);
+  const ck = `wspill:${nodeKeyHash(JSON.stringify(SP))}`;
+  m.material.customProgramCacheKey = () => ck;
+ }
  if (k === 'wroom') m.material.emissiveNode = roomEmissive({ ...ML.room, ...ML.glass, night: POOL, enc: ML.light.enc, on: 2.4 });
  if (k === 'wdark') m.material.emissiveNode = darkEmissive({ ...ML.dark, ...ML.glass, night: POOL });
  if (k === 'wshop') m.material.emissiveNode = shopEmissive({ ...ML.shop, enc: ML.light.enc, on: 2.4 });

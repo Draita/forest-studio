@@ -136,11 +136,12 @@ const BLACK = [0.07, 0.07, 0.08];
 /* ---------- old lamps ---------- */
 /* cast iron, green-black: darker than the old IRON so the paint map reads as aged cast iron, not grey paint */
 const CAST = [0.3, 0.38, 0.33];
+/* painted cast iron of the lanterns: dark bottle green, light enough that the texture and a slight sheen read (streetKit.json lantern.paint* sets the material) */
 /* old-town lantern posts: dark green-black cast iron, lighter green highlight on the mouldings and the lantern frame */
-const POST = [0.1, 0.15, 0.12];
-const POST_HI = [0.36, 0.46, 0.38];
+const POST = [0.38, 0.5, 0.42];
+const POST_HI = [0.6, 0.72, 0.62];
 /* a torus ring lying flat at height y: a turned moulding on a post (r ring radius, t tube radius) */
-const ring = (G, r, t, y, c = CAST, x = 0, z = 0) => put(G, 'paint', new THREE.TorusGeometry(r, t, 8, 24).rotateX(Math.PI / 2), { p: [x, y, z], c });
+const ring = (G, r, t, y, c = CAST, x = 0, z = 0) => put(G, 'lpaint', new THREE.TorusGeometry(r, t, 8, 24).rotateX(Math.PI / 2), { p: [x, y, z], c });
 /* a spiral scroll in the plane spanned by u (unit, in xz) and y, from p0: n turns, ending radius r1 */
 const scroll = (G, p0, u, r0, r1, turns, t, c = CAST) => {
  const pts = [];
@@ -150,7 +151,7 @@ const scroll = (G, p0, u, r0, r1, turns, t, c = CAST) => {
   const r = r0 + (r1 - r0) * f;
   pts.push([p0[0] + u[0] * (Math.sin(a) * r), p0[1] + (1 - Math.cos(a)) * r, p0[2] + u[1] * (Math.sin(a) * r)]);
  }
- put(G, 'paint', tube(pts, t, 28, 5), { c });
+ put(G, 'lpaint', tube(pts, t, 28, 5), { c });
 };
 /* dirty lamp glass (streetKit.json streetLight.grime): a yellowed-dark band over the lower share of a tapered pane (top radius rT, bottom rB, height hh, `sides` sides, centre (x, y, z), rot = pane rotation), plus a few dark specks (dead insects) on the lower part */
 function lanternGrime(G, x, y, z, sides, rT, rB, hh, rot = 0) {
@@ -179,16 +180,16 @@ function lantern(G, x, y, z, k = 1, snowOn = true) {
   const sa = Math.sin(a);
   const ca = Math.cos(a);
   const bar = tube([[x + sa * r0, y - 0.12 * k, z + ca * r0], [x + sa * r1, y + 0.22 * k, z + ca * r1]], 0.0085 * k, 2, 5);
-  put(G, 'paint', bar, { c: CAST });
+  put(G, 'lpaint', bar, { c: CAST });
  }
- put(G, 'paint', new THREE.CylinderGeometry(r1 + 0.012 * k, r1 + 0.012 * k, 0.025 * k, 6), { p: [x, y + 0.215 * k, z], c: CAST, flat: true });
- put(G, 'paint', new THREE.CylinderGeometry(r0 + 0.012 * k, r0 + 0.02 * k, 0.04 * k, 6), { p: [x, y - 0.155 * k, z], c: CAST, flat: true });
+ put(G, 'lpaint', new THREE.CylinderGeometry(r1 + 0.012 * k, r1 + 0.012 * k, 0.025 * k, 6), { p: [x, y + 0.215 * k, z], c: CAST, flat: true });
+ put(G, 'lpaint', new THREE.CylinderGeometry(r0 + 0.012 * k, r0 + 0.02 * k, 0.04 * k, 6), { p: [x, y - 0.155 * k, z], c: CAST, flat: true });
  /* roof: flared eave, pyramid, neck, finial ball and spike */
- put(G, 'paint', new THREE.CylinderGeometry(0.19 * k, 0.2 * k, 0.015 * k, 6), { p: [x, y + 0.235 * k, z], c: CAST, flat: true });
- put(G, 'paint', new THREE.CylinderGeometry(0.02 * k, 0.2 * k, 0.17 * k, 6), { p: [x, y + 0.335 * k, z], c: CAST, flat: true });
- put(G, 'paint', cyl(0.022 * k, 0.014 * k, 0.05 * k, 10), { p: [x, y + 0.415 * k, z], c: CAST });
- put(G, 'paint', ball(0.03 * k, 12, 9), { p: [x, y + 0.455 * k, z], c: CAST });
- put(G, 'paint', cyl(0.012 * k, 0.002 * k, 0.07 * k, 6), { p: [x, y + 0.475 * k, z], c: CAST });
+ put(G, 'lpaint', new THREE.CylinderGeometry(0.19 * k, 0.2 * k, 0.015 * k, 6), { p: [x, y + 0.235 * k, z], c: CAST, flat: true });
+ put(G, 'lpaint', new THREE.CylinderGeometry(0.02 * k, 0.2 * k, 0.17 * k, 6), { p: [x, y + 0.335 * k, z], c: CAST, flat: true });
+ put(G, 'lpaint', cyl(0.022 * k, 0.014 * k, 0.05 * k, 10), { p: [x, y + 0.415 * k, z], c: CAST });
+ put(G, 'lpaint', ball(0.03 * k, 12, 9), { p: [x, y + 0.455 * k, z], c: CAST });
+ put(G, 'lpaint', cyl(0.012 * k, 0.002 * k, 0.07 * k, 6), { p: [x, y + 0.475 * k, z], c: CAST });
  put(G, 'steel', cyl(0.026 * k, 0.022 * k, 0.05 * k, 12), { p: [x, y - 0.12 * k, z], c: [0.45, 0.45, 0.45] });
  put(G, 'bulb', ball(STREET_KIT.lantern.bulbR * k, 14, 10), { p: [x, y, z], s: [1, 1.35, 1], c: [1, 0.97, 0.9] });
  if (snowOn) {
@@ -203,37 +204,44 @@ function lanternPost(seed) {
  const C = POST;
  const HI = POST_HI;
  /* decorative foot: a broad stepped base under the plinth */
- put(G, 'paint', cyl(0.3, 0.27, 0.07, 8), { c: C, flat: true });
- put(G, 'paint', cyl(0.26, 0.22, 0.08, 8), { p: [0, 0.07, 0], c: HI, flat: true });
+ put(G, 'lpaint', cyl(0.3, 0.27, 0.07, 8), { c: C, flat: true });
+ put(G, 'lpaint', cyl(0.26, 0.22, 0.08, 8), { p: [0, 0.07, 0], c: HI, flat: true });
  /* turned cast-iron post: stepped octagonal plinth, fluted tapering base with mouldings, collar, tapering 24-sided shaft, bracket cup under the lantern */
- put(G, 'paint', cyl(0.22, 0.22, 0.08, 8), { c: C, flat: true });
- put(G, 'paint', cyl(0.19, 0.17, 0.1, 8), { p: [0, 0.08, 0], c: C, flat: true });
- put(G, 'paint', lathe([[0.0, 0.18], [0.165, 0.18], [0.16, 0.22], [0.145, 0.3], [0.125, 0.5], [0.105, 0.72], [0.1, 0.78], [0.0, 0.78]], 24), { c: C });
+ put(G, 'lpaint', cyl(0.22, 0.22, 0.08, 8), { c: C, flat: true });
+ put(G, 'lpaint', cyl(0.19, 0.17, 0.1, 8), { p: [0, 0.08, 0], c: C, flat: true });
+ put(G, 'lpaint', lathe([[0.0, 0.18], [0.165, 0.18], [0.16, 0.22], [0.145, 0.3], [0.125, 0.5], [0.105, 0.72], [0.1, 0.78], [0.0, 0.78]], 24), { c: C });
  for (let i = 0; i < 10; i++) {
   const a = (i / 10) * 6.2832;
-  const f = put(G, 'paint', cyl(0.02, 0.014, 0.52, 6), { p: [Math.cos(a) * 0.122, 0.24, Math.sin(a) * 0.122], c: C });
+  const f = put(G, 'lpaint', cyl(0.02, 0.014, 0.52, 6), { p: [Math.cos(a) * 0.122, 0.24, Math.sin(a) * 0.122], c: C });
   void f;
  }
  ring(G, 0.168, 0.02, 0.2, HI);
  ring(G, 0.145, 0.018, 0.34, HI);
  ring(G, 0.104, 0.022, 0.78, HI);
  ring(G, 0.092, 0.016, 0.84, HI);
- put(G, 'paint', lathe([[0.0, 0.8], [0.088, 0.8], [0.078, 0.9], [0.072, 1.0], [0.062, 1.7], [0.058, H - 0.3], [0.05, H - 0.25], [0.0, H - 0.25]], 24), { c: C });
+ put(G, 'lpaint', lathe([[0.0, 0.8], [0.088, 0.8], [0.078, 0.9], [0.072, 1.0], [0.062, 1.7], [0.058, H - 0.3], [0.05, H - 0.25], [0.0, H - 0.25]], 24), { c: C });
  /* decorative collar: swelling bead pair, mid-height */
- put(G, 'paint', lathe([[0.0, 1.32], [0.07, 1.32], [0.1, 1.36], [0.105, 1.4], [0.1, 1.44], [0.07, 1.48], [0.0, 1.48]], 24), { c: C });
+ put(G, 'lpaint', lathe([[0.0, 1.32], [0.07, 1.32], [0.1, 1.36], [0.105, 1.4], [0.1, 1.44], [0.07, 1.48], [0.0, 1.48]], 24), { c: C });
  ring(G, 0.075, 0.014, 1.5, HI);
  ring(G, 0.07, 0.012, 1.3, HI);
  /* upper collar and lantern cup */
  ring(G, 0.07, 0.016, H - 0.28, HI);
- put(G, 'paint', lathe([[0.0, H - 0.24], [0.055, H - 0.24], [0.075, H - 0.15], [0.07, H - 0.1], [0.11, H - 0.02], [0.13, H + 0.04], [0.125, H + 0.08], [0.0, H + 0.08]], 24), { c: C });
+ put(G, 'lpaint', lathe([[0.0, H - 0.24], [0.055, H - 0.24], [0.075, H - 0.15], [0.07, H - 0.1], [0.11, H - 0.02], [0.13, H + 0.04], [0.125, H + 0.08], [0.0, H + 0.08]], 24), { c: C });
  ring(G, 0.12, 0.014, H + 0.075, HI);
  /* ladder bar with knobbed ends, and scrolled brackets */
- put(G, 'paint', new THREE.CylinderGeometry(0.011, 0.011, 0.64, 8), { p: [0, H - 0.55, 0], rz: Math.PI / 2, c: C });
+ put(G, 'lpaint', new THREE.CylinderGeometry(0.011, 0.011, 0.64, 8), { p: [0, H - 0.55, 0], rz: Math.PI / 2, c: C });
  for (const sd of [-1, 1]) {
-  put(G, 'paint', ball(0.026, 10, 8), { p: [sd * 0.33, H - 0.55 + 0.0, 0], c: C });
-  put(G, 'paint', tube([[sd * 0.04, H - 0.72, 0], [sd * 0.14, H - 0.64, 0], [sd * 0.18, H - 0.5, 0], [sd * 0.14, H - 0.4, 0]], 0.011, 14, 5), { c: C });
+  put(G, 'lpaint', ball(0.026, 10, 8), { p: [sd * 0.33, H - 0.55 + 0.0, 0], c: C });
+  put(G, 'lpaint', tube([[sd * 0.04, H - 0.72, 0], [sd * 0.14, H - 0.64, 0], [sd * 0.18, H - 0.5, 0], [sd * 0.14, H - 0.4, 0]], 0.011, 14, 5), { c: C });
   scroll(G, [sd * 0.04, H - 0.9, 0], [sd, 0], 0.07, 0.025, 1.1, 0.008);
  }
+ /* snow on the ledges: the lantern cup, the ladder bar and its knobs, the collars, the plinth steps */
+ snow(G, [0, H + 0.085, 0], 0.115, 0.022, 0.115);
+ snow(G, [0, H - 0.55 + 0.014, 0], 0.3, 0.014, 0.022);
+ for (const sd of [-1, 1]) snow(G, [sd * 0.33, H - 0.55 + 0.026, 0], 0.024, 0.012, 0.024);
+ for (const [yy, rr] of [[1.5, 0.08], [1.3, 0.075], [0.84, 0.095], [0.34, 0.15]]) snow(G, [0.0, yy + 0.014, 0], rr, 0.012, rr * 0.9, yy * 3);
+ snow(G, [0, 0.19, 0], 0.17, 0.016, 0.17);
+ snow(G, [0, 0.075, 0], 0.255, 0.016, 0.255);
  const y0 = H + 0.22;
  lanternHead(G, 0, y0, 0);
  /* snow drifted round the foot: a ring of lumpy mounds, half sunk in the ground */
@@ -251,13 +259,13 @@ function lanternPost(seed) {
 function wallLantern(seed) {
  const G = newG(0.4);
  const y = 2.7;
- put(G, 'paint', box(0.1, 0.4, 0.02), { p: [0, y - 0.32, 0.01], c: CAST });
- put(G, 'paint', ball(0.03, 8, 6), { p: [0, y - 0.32, 0.03], c: CAST });
- put(G, 'paint', tube([[0, y - 0.2, 0.02], [0, y - 0.19, 0.2], [0, y - 0.1, 0.3], [0, y - 0.0, 0.33]], 0.016, 14, 8), { c: CAST });
+ put(G, 'lpaint', box(0.1, 0.4, 0.02), { p: [0, y - 0.32, 0.01], c: CAST });
+ put(G, 'lpaint', ball(0.03, 8, 6), { p: [0, y - 0.32, 0.03], c: CAST });
+ put(G, 'lpaint', tube([[0, y - 0.2, 0.02], [0, y - 0.19, 0.2], [0, y - 0.1, 0.3], [0, y - 0.0, 0.33]], 0.016, 14, 8), { c: CAST });
  /* curly bracket: a scroll under the arm and a flourish at the wall */
  scroll(G, [0, y - 0.34, 0.03], [0, 1], 0.1, 0.03, 1.3, 0.011);
  scroll(G, [0, y - 0.12, 0.03], [0, 1], 0.07, 0.02, 1.0, 0.008);
- put(G, 'paint', tube([[0, y - 0.3, 0.02], [0, y - 0.27, 0.14], [0, y - 0.1, 0.28]], 0.011, 10, 6), { c: CAST });
+ put(G, 'lpaint', tube([[0, y - 0.3, 0.02], [0, y - 0.27, 0.14], [0, y - 0.1, 0.28]], 0.011, 10, 6), { c: CAST });
  lantern(G, 0, y + 0.05, 0.36, 0.7, true);
  G.lt = [0, y + 0.05, 0.36];
  return fin(G);
@@ -973,7 +981,7 @@ export function propSet(list, ground) {
   if (!G) continue;
   M.makeRotationY(o.rot).setPosition(o.x, o.y ?? ground(o.x, o.z), o.z);
   const stK = LAMP_KIT.bulbTypes.includes(o.type) ? lampState(o) : 'mercury';
-  for (const k in G.g) (parts[k === 'bulb' && stK !== 'mercury' ? LAMP_KIT.bulbMat[stK] : k] ??= []).push(G.g[k].clone().applyMatrix4(M));
+  for (const k in G.g) (parts[k === 'bulb' ? (stK !== 'mercury' ? LAMP_KIT.bulbMat[stK] : LAMP_KIT.typeBulb[o.type] ?? k) : k] ??= []).push(G.g[k].clone().applyMatrix4(M));
  }
  const S = newG(1);
  for (const k in parts) S.g[k] = mergeGeometries(parts[k]);
@@ -992,14 +1000,14 @@ function lanternHead(G, x, y, z) {
  put(G, 'bulb', ball(STREET_KIT.lantern.headBulbR, 12, 9), { p: [x, y, z], s: [1, 1.3, 1], c: [1, 0.97, 0.9] });
  for (let i = 0; i < 4; i++) {
   const a = Math.PI / 4 + (i * Math.PI) / 2;
-  put(G, 'paint', tube([[x + Math.cos(a) * w0, y - hh / 2, z + Math.sin(a) * w0], [x + Math.cos(a) * w1, y + hh / 2, z + Math.sin(a) * w1]], 0.014, 2, 5), { c: POST_HI });
+  put(G, 'lpaint', tube([[x + Math.cos(a) * w0, y - hh / 2, z + Math.sin(a) * w0], [x + Math.cos(a) * w1, y + hh / 2, z + Math.sin(a) * w1]], 0.014, 2, 5), { c: POST_HI });
  }
- put(G, 'paint', box(0.34, 0.05, 0.34), { p: [x, y - hh / 2 - 0.05, z], c: POST, ry: 0.0 });
- put(G, 'paint', cyl(0.1, 0.05, 0.08, 8), { p: [x, y - hh / 2 - 0.12, z], c: POST });
- put(G, 'paint', box(0.42, 0.03, 0.42), { p: [x, y + hh / 2, z], c: POST_HI });
- put(G, 'paint', new THREE.CylinderGeometry(0.03, 0.27, 0.15, 4).rotateY(Math.PI / 4), { p: [x, y + hh / 2 + 0.105, z], c: POST, flat: true });
- put(G, 'paint', ball(0.035, 10, 8), { p: [x, y + hh / 2 + 0.2, z], c: POST_HI });
- put(G, 'paint', cyl(0.012, 0.002, 0.07, 6), { p: [x, y + hh / 2 + 0.22, z], c: POST });
+ put(G, 'lpaint', box(0.34, 0.05, 0.34), { p: [x, y - hh / 2 - 0.05, z], c: POST, ry: 0.0 });
+ put(G, 'lpaint', cyl(0.1, 0.05, 0.08, 8), { p: [x, y - hh / 2 - 0.12, z], c: POST });
+ put(G, 'lpaint', box(0.42, 0.03, 0.42), { p: [x, y + hh / 2, z], c: POST_HI });
+ put(G, 'lpaint', new THREE.CylinderGeometry(0.03, 0.27, 0.15, 4).rotateY(Math.PI / 4), { p: [x, y + hh / 2 + 0.105, z], c: POST, flat: true });
+ put(G, 'lpaint', ball(0.035, 10, 8), { p: [x, y + hh / 2 + 0.2, z], c: POST_HI });
+ put(G, 'lpaint', cyl(0.012, 0.002, 0.07, 6), { p: [x, y + hh / 2 + 0.22, z], c: POST });
  snow(G, [x, y + hh / 2 + 0.07, z], 0.2, 0.05, 0.2);
 }
 /* a wooden bench with cast-iron ends and a cap of snow on the seat and the back rail */
