@@ -649,8 +649,8 @@ function nearUpdate(cp, ca, changed) {
     const t = 0.85 + 0.3 * ((((w * 0.6180339) % 1) + 1) % 1);
     nc.setRGB(t, t * (0.97 + 0.06 * ((w * 0.3819) % 1)), t).toArray(Cc, j * 3);
    }
-   AA.push(CA);
-   CC.push(Cc);
+   AA.push(k ? CA : new Float32Array(0)); // the nearest band has dense real cards: no dark core cone behind them
+   CC.push(k ? Cc : new Float32Array(0));
    parts.forEach((L, pj) => {
     if (!kindOf(s) && k && L.vox?.d) return; // conifer LOD 1 / 2: no bark part
     let im = n.ims[pj * 3 + k];
