@@ -4,7 +4,7 @@
    the sun-shadow grid as a texture, and a discard where max(|x|, |z|) < 450 (the window draws there). Not built for the tracer: userData.noTrace, hidden while it walks the scene. */
 import { NF, FCELL, blur } from './fine.js';
 import * as THREE from 'three/webgpu';
-import { texture, attribute, vec3, vec2, uniform, positionWorld, normalWorld, cameraPosition, materialColor, float, smoothstep, mix, abs, max, step, length, vertexColor, dot, mx_noise_float, bumpMap, transformNormalToView, dFdx, dFdy, cross } from 'three/tsl';
+import { texture, attribute, vec3, vec2, uniform, positionWorld, normalWorld, cameraPosition, materialColor, materialNormal, materialClearcoat, float, smoothstep, mix, abs, max, step, length, vertexColor, dot, mx_noise_float, bumpMap, transformNormalToView, dFdx, dFdy, cross } from 'three/tsl';
 import { snowMat, sssN } from '../snowmat.js';
 import { macro, mx, onMacro, onShade } from './world.js';
 import { MF } from './field.js';
@@ -76,7 +76,7 @@ const setCRU = C => Object.keys(CRU).forEach(k => CRU[k].value.setRGB(...C[k]));
 setCRU(CROWNS);
 onCrowns(setCRU);
 const NOREL = (() => { try { return localStorage.getItem('noRel') === '1'; } catch { return false; } })();
-const SNOWT = vec3(0.9, 0.955, 1.08);
+const SNOWT = vec3(0.95, 0.975, 1.03);
 /* smooth downhill direction for the rib noise: the macro grid's height gradient (central difference over +-3 cells, then a 3x3 blur), baked to a half-float texture on each world publish.
    The vertex normal it replaces flips between triangles and drew zigzags. topU = the highest ground (window y) for the wind-scoured summit rock */
 const topU = uniform(1e4);
@@ -165,12 +165,17 @@ const mkMat = () => {
  m.sheenColor = new THREE.Color('#dde8f3');
  m.clearcoat = 1;
  m.clearcoatRoughness = 1;
+ return groundNodes(m);
+};
+/* the ground look (rock, snow, relief) for the macro chunks and, with win, for the 450 m window: one rule, so their edge does not show. win: snowMat keeps its own snow normal
+   map, coat and glow on snow, and has no canopy tier (no cf attribute) */
+const groundNodes = (m, win) => {
  /* bare rock (field.js layerCol: faces over ~40 deg and wind-scoured crests shed their snow): where the layer tint is rock or scree (luminance < 0.5-0.64,
     snow and meadow sit at 0.93-1, the forest floor at 0.7) the snow's sheen, clearcoat and subsurface glow go, so rock reads as rock and not as grey snow */
  /* far tier (plan 4b): the baked canopy `cf` = (cover, conifer share, snag share) fades in past the mid-tier trees (they fade out over the same 2.2-2.6 km):
     the crown colour over the ground tint by cover, as canopy.js canopyCol; under the crowns the snow's sheen and glow go as on rock */
  const far = smoothstep(FAR[0], FAR[1], length(positionWorld.xz.sub(cameraPosition.xz))),
-  cf = attribute('cf', 'vec3'),
+  cf = win ? vec3(0) : attribute('cf', 'vec3'),
   crown = mix(mix(CRU.brd, CRU.con, cf.y), CRU.sng, cf.z),
   cov = cf.x.mul(far);
  /* sub-grid detail (world space, so it holds still when the camera moves; each octave fades out before it goes sub-pixel): ridged noise breaks the 20 m grid's
@@ -199,8 +204,6 @@ const mkMat = () => {
   nc = smoothstep(0.5, 1.1, length(gr)).mul(smoothstep(0.2, 0.6, coh)).mul(mx_noise_float(vec3(uu.div(24), P.y.div(110), P.y.div(400)).add(8.8)).mul(0.7)),
   hgt = r1.mul(1.4).add(r2.mul(0.12)).add(r3.mul(0.01)).add(rip.mul(0.05)),
   vc = vertexColor(),
-  lum = dot(vc, vec3(1 / 3)),
-  snowy = smoothstep(0.78, 0.93, lum.add(r1.sub(0.5).mul(0.07))),
   cvx = texture(grTex ??= gradTex()).sample(vec2(positionWorld.x.add(wxu).add(HALF).div(CELL).add(0.5).div(N), positionWorld.z.add(wzu).add(HALF).div(CELL).add(0.5).div(N))).z.div(22),
   rl1 = mx_noise_float(vec3(P.x.div(70), P.y.div(400), P.z.div(70)).add(21.3)).abs().oneMinus().pow(2),
   rl2 = mx_noise_float(vec3(P.x.div(13), P.y.div(110), P.z.div(13)).add(5.9)).abs().oneMinus().pow(2),
@@ -227,7 +230,8 @@ const mkMat = () => {
   sl = dot(gf, gf).add(1).pow(-0.5).oneMinus(),
   /* snow plasters faces to ~50 deg; steeper, rock on the ribs (r1 high), snow kept on ledges (sb) and in couloirs (nc), ragged at the small scale (r3) */
   t = sl.add(r1.sub(0.5).mul(0.035)).add(crag.mul(0.09)).add(r1.mul(0.02)).sub(smoothstep(0.1, 0.4, nc).mul(0.025)).sub(mx_noise_float(vec3(P.x.div(34), P.y.div(90), P.z.div(34)).add(17.3)).mul(0.09).mul(fd(60, 3500))).add(cvx.clamp(-1, 1).mul(0.06)).add(rib.mul(0.13)).sub(rl.mul(0.16)).add(smoothstep(topU.sub(260), topU.sub(40), P.y).mul(r1.mul(0.25).add(0.1))),
- rockD = smoothstep(0.345, 0.375, t).mul(snowy).max(smoothstep(0.42, 0.2, lum).max(smoothstep(0.86, 0.6, lum).mul(smoothstep(0.2, 0.3, sl))).mul(smoothstep(0.1, 0.2, sl))),
+ /* only the slope decides, not the layer tint in vc: that sits on the vertices, so its rock ended in saw teeth and left dark grey under the snow */
+ rockD = smoothstep(0.332, 0.35, t.add(r3.mul(0.02)).add(mx_noise_float(P.div(0.8)).mul(0.012).mul(fd(15, 90)))),
   stB = mx_noise_float(vec3(P.x.div(300), P.y.div(90), P.z.div(300)).add(61)).mul(30).add(P.y).mul(2 * Math.PI / 41).sin(),
   stR = mx_noise_float(vec3(uu.div(9), P.y.div(140), 7.3)).add(mx_noise_float(vec3(uu.div(3.1), P.y.div(60), 2.1)).mul(0.5)),
   strat = stR.mul(0.9).mul(fd(60, 2600)).mul(smoothstep(0.35, 0.6, sl)).mul(0.22).add(1),
@@ -240,19 +244,19 @@ const mkMat = () => {
   wx2 = mx_noise_float(P.div(130).add(3.7)),
   wm = mix(vec3(1.01, 1.0, 0.99), vec3(0.99, 1.0, 1.0), wx2.mul(0.5).add(0.5)).mul(mx_noise_float(P.div(45).add(9.1)).mul(0.18).add(1.05)),
   rockCol = vec3(0.172, 0.168, 0.164).mul(mix(vec3(1.02, 1, 0.98), vec3(0.98, 1, 1.02), smoothstep(-0.5, 0.5, cvx))).mul(tch).mul(strat.max(0.35)).mul(crag.mul(0.9).add(1).clamp(0.35, 1.7)).mul(wm).mul(td.sub(0.42).mul(2.8).add(1).max(0.4)).mul(mix(0.82, 1.12, smoothstep(-0.6, 0.7, cvx))).mul(rl.mul(0.15).add(1)).mul(lit.add(1).clamp(0.5, 1.6)).mul(mx_noise_float(P.div(320).add(2.2)).mul(0.28).add(1)).mul(mix(vec3(1), vec3(1.06, 0.99, 0.94), smoothstep(0.35, 0.6, mx_noise_float(vec3(P.x.div(45), P.y.div(14), P.z.div(45)).add(40))).mul(0.55))).mul(r1.mul(0.35).add(0.75)).mul(nc.mul(0.55).add(1)).mul(r2.mul(0.35).add(r3.mul(0.1)).add(0.75)),
-  rk = smoothstep(0.5, 0.35, lum).max(rockD),
-  gul = smoothstep(0.34, 0.37, nc).mul(smoothstep(0.62, 0.45, sl)).mul(rk).mul(fd(300, 5000).max(fd(100, 900))),
+  rk = rockD,
   tint = mix(SNOWT.mul(r1.mul(1.4).clamp(0, 1).mul(0.08).add(0.92)), vec3(1), rockD),
-  sm0 = smoothstep(0.3, 0.16, sl).mul(smoothstep(0.25, 0.5, lum)).mul(smoothstep(0.9, 0.8, lum)).mul(smoothstep(0.1, 0.2, vc.g.add(0.5))),
-  gulM = mix(vec3(1), vec3(0.9, 0.945, 1.04).div(vc.max(1e-3)), gul.max(smoothstep(0.3, 0.16, sl).mul(smoothstep(0.3, 0.55, lum)).mul(smoothstep(0.92, 0.82, lum))));
+  snowC = vc.max(0.88).div(vc.max(1e-3)); // snow is white whatever the layer tint under it
  const nb = bumpMap(hgt.add(crag.mul(2.2).mul(rk)).add(td.mul(0.22).mul(rk)).add(rl.mul(70).mul(rk)), 3);
  const fN = transformNormalToView(vec3(fs.x.negate(), 1, fs.y.negate()).normalize().sub(normalWorld)).mul(smoothstep(250, 700, dist));
- m.normalNode = NOREL ? nb : nb.add(fN).sub(transformNormalToView(gT).mul(rk)).sub(transformNormalToView(dTex.mul(rk.mul(0.5).add(0.5))).mul(0.5)).normalize();
- const bare = smoothstep(0.5, 0.64, lum).oneMinus().max(cov).max(rockD).mul(gul.oneMinus());
- m.emissiveNode = sssN.mul(bare.oneMinus());
- m.clearcoatNode = bare.oneMinus();
+ const rn0 = NOREL ? nb : nb.add(fN).sub(transformNormalToView(gT).mul(rk)).sub(transformNormalToView(dTex.mul(rk.mul(0.5).add(0.5))).mul(0.5)).normalize();
+ const bare = cov.max(rockD);
+ m.normalNode = win ? mix(materialNormal, rn0, smoothstep(0, 0.5, rockD).max(smoothstep(60, 250, dist))).normalize() : rn0;
+ /* window: Live owns the emissive (snow glow, sparkle); it scales with the diffuse colour, so it is dark on rock by itself */
+ if (!win) m.emissiveNode = sssN.mul(bare.oneMinus());
+ m.clearcoatNode = win ? materialClearcoat.mul(bare.oneMinus()) : bare.oneMinus();
  m.sheenNode = vec3(m.sheenColor.r, m.sheenColor.g, m.sheenColor.b).mul(m.sheen).mul(bare.oneMinus());
- m.colorNode = materialColor.mul(tint).mul(gulM).mul(mix(vec3(1), rockCol.div(vc.max(1e-3)), rockD)).mul(mix(1, mix(0.55, 1.3, smoothstep(-0.6, 0.7, cvx)), rk.mul(rockD.oneMinus()))).mul(mix(vec3(1), crown.div(vc.max(1e-3)), cov)).mul(mix(1, mix(0.86, 1.06, smoothstep(-0.7, 0.7, cvx)), rockD.oneMinus())).mul(shade(texture(shTex))).mul(slopeF()).mul(mix(0.62, 1.1, smoothstep(-1.1, 0.9, rib))).mul(macroBright); // rib: less sky seen from a gully floor than from a crest
+ m.colorNode = materialColor.mul(tint).mul(mix(snowC, rockCol.div(vc.max(1e-3)), rockD)).mul(mix(vec3(1), crown.div(vc.max(1e-3)), cov)).mul(mix(1, mix(0.86, 1.06, smoothstep(-0.7, 0.7, cvx)), rockD.oneMinus())).mul(shade(texture(shTex))).mul(mix(mix(1, slopeF(), 0.55), slopeF(), rockD)).mul(mix(mix(0.74, 0.62, rockD), mix(1.04, 1.1, rockD), smoothstep(-1.1, 0.9, rib))).mul(macroBright); // rib: less sky seen from a gully floor than from a crest
  /* the window draws max(|x|, |z|) < 450: discard it here. A mask, not alphaTest: Live's G-buffer reads alphaTest > 0 as a thin foliage card
     (pipe.js diffuseColor.a), which the probe GI lights partly from below (wrong for ground) */
  return m;
@@ -360,7 +364,8 @@ function on() {
 function windowShade(onn) {
  if (onn === winOn) return;
  winOn = onn;
- snowMat.colorNode = onn ? materialColor.mul(SNOWT).mul(shade(texture(shTex))).mul(vertexColor().max(0.84).div(vertexColor().max(1e-3))).mul(mix(0.8, 1.04, cross(dFdx(positionWorld), dFdy(positionWorld)).normalize().y.abs().pow(2))): null;
+ if (onn) groundNodes(snowMat, true);
+ else snowMat.colorNode = snowMat.normalNode = snowMat.clearcoatNode = snowMat.sheenNode = null;
  snowMat.needsUpdate = true;
 }
 
