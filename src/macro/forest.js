@@ -51,6 +51,8 @@ const GAIN = [0.9, 0.8, 0.8, 0.8],
 const LIMBR = uniform(0); // bare broadleaf: the painted bough cards give way to the real limb mesh inside this distance (0: no limb mesh, cards all the way in)
 const nearFade = () => float(1).sub(smoothstep(0, 150, cameraPosition.x.abs().max(cameraPosition.z.abs()).sub(LOD.window))),
  FIG = FAR.color; // spruce, broadleaf, birch, snag (dark, as the window trees): gen/forestSpecies.json `far`
+/* level direction from the surface to the camera (world) */
+const toCam = () => cameraPosition.sub(positionWorld).mul(vec3(1, 0, 1)).normalize();
 // kind: 0 conifer, 1 broadleaf, 2 birch, 3 snag. Returns the material: the mask is the alphaTest, the colour comes from the silhouette
 function makeMat(kind) {
  const w = attribute('inst', 'vec4').w,
@@ -114,7 +116,7 @@ function makeMat(kind) {
  mat.emissiveNode = tr.greaterThan(0.5).select(vec3(0.07, 0.06, 0.05), vec3(0, 0, 0)); // trunks never go black in shadow
  mat.opacityNode = m.select(1, 0);
  mat.alphaTest = 0.5; /* three r187 node materials ignore alphaHash */
- mat.normalNode = cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz; /* fixed up-facing normal: sun and sky from above */
+ mat.normalNode = cameraViewMatrix.mul(vec4(toCam().mul(0.8).add(vec3(0, 0.55, 0)), 0)).xyz.normalize(); /* the side you see, tipped up to the sky: straight up lit the shadow side in full, so a wood seen against the sun turned pale brown */
  return mat;
 }
 const quad = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0),
@@ -239,7 +241,7 @@ function impMatFor(s) {
  const fadeIn = mix(float(1), smoothstep(U.cut.mul(0.4).min(60), U.cut.min(120).max(1), dist), nearFade().mul(U.win)).greaterThan(ign());
  mat.opacityNode = fadeIn.and(mix(float(2), smoothstep(8, 30, dist), U.win).greaterThan(ign())).and(dist.greaterThan(U.cut.sub(r2.mul(16)))).and(cov.mul(farOut()).greaterThan(kd === 0 ? ign() : mix(float(0.3), ign(), smoothstep(300, 1000, dist)))).select(1, 0); // spruce: the bake alpha is the spray coverage (MSAA), so it is a probability at every distance (a fixed 0.3 cut kept only the solid trunk)
  mat.alphaTest = 0.5;
- mat.normalNode = cameraViewMatrix.mul(vec4(nW, 0)).xyz.normalize();
+ mat.normalNode = cameraViewMatrix.mul(vec4(kd === 0 ? nW.add(toCam().mul(0.35)) : nW.mul(0.3).add(toCam().mul(0.7)).add(vec3(0, 0.25, 0)), 0)).xyz.normalize(); /* twigs average to a normal that says nothing: bare crowns take the side you see */
  mat.name = 'macroTreesImp';
  mat.userData.U = U;
  return mat;
