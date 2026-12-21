@@ -197,11 +197,11 @@ const mkMat = () => {
   rl = rl1.mul(0.85).add(rl2.mul(0.15)).sub(0.5).mul(fd(120, 2800)),
   sl = dot(gr, gr).add(1).pow(-0.5).oneMinus(),
   /* snow plasters faces to ~50 deg; steeper, rock on the ribs (r1 high), snow kept on ledges (sb) and in couloirs (nc), ragged at the small scale (r3) */
-  t = sl.add(r1.sub(0.5).mul(0.035)).add(r1.mul(0.02)).sub(smoothstep(0.3, 0.9, sb).mul(0.06)).sub(smoothstep(0.1, 0.4, nc).mul(0.025)).sub(smoothstep(0.55, 0.8, mx_noise_float(vec3(P.x.div(45), P.y.div(5), P.z.div(45)).add(31))).mul(0.015).mul(fd(100, 1800))).add(cvx.clamp(-1, 1).mul(0.11)).sub(rl.mul(0.16)).add(smoothstep(topU.sub(260), topU.sub(40), P.y).mul(r1.mul(0.25).add(0.1))),
- rockD = smoothstep(0.25, 0.258, t).mul(snowy).max(smoothstep(0.33, 0.27, lum)).max(smoothstep(0.86, 0.6, lum).mul(smoothstep(0.2, 0.3, sl))),
+  t = sl.add(r1.sub(0.5).mul(0.035)).add(r1.mul(0.02)).sub(smoothstep(0.1, 0.4, nc).mul(0.025)).sub(mx_noise_float(vec3(uu.div(4.5), P.y.div(38), 17.3)).add(mx_noise_float(vec3(uu.div(1.6), P.y.div(9), 3.9)).mul(0.5)).mul(0.07).mul(fd(60, 3200))).add(cvx.clamp(-1, 1).mul(0.11)).sub(rl.mul(0.16)).add(smoothstep(topU.sub(260), topU.sub(40), P.y).mul(r1.mul(0.25).add(0.1))),
+ rockD = smoothstep(0.215, 0.285, t).mul(snowy).max(smoothstep(0.33, 0.27, lum)).max(smoothstep(0.86, 0.6, lum).mul(smoothstep(0.2, 0.3, sl))),
   stB = mx_noise_float(vec3(P.x.div(300), P.y.div(90), P.z.div(300)).add(61)).mul(30).add(P.y).mul(2 * Math.PI / 41).sin(),
   stR = mx_noise_float(vec3(uu.div(9), P.y.div(140), 7.3)).add(mx_noise_float(vec3(uu.div(3.1), P.y.div(60), 2.1)).mul(0.5)),
-  strat = stB.mul(0.5).add(stR.mul(0.9)).mul(fd(60, 2600)).mul(smoothstep(0.35, 0.6, sl)).mul(0.6).add(1),
+  strat = stB.mul(0.5).add(stR.mul(0.9)).mul(fd(60, 2600)).mul(smoothstep(0.35, 0.6, sl)).mul(0.22).add(1),
   tpo = sc => P.mul(0.7071).div(sc),
   tq = sc => texture(rockT.d, P.zy.div(sc)).rgb.mul(nws.x).add(texture(rockT.d, P.xz.div(sc)).rgb.mul(nws.y)).add(texture(rockT.d, P.xy.div(sc)).rgb.mul(nws.z)),
   tc3 = tq(3).mul(0.3).add(tq(11).mul(0.35)).add(tq(60).mul(0.35)),
@@ -210,9 +210,9 @@ const mkMat = () => {
   td = tp(3).mul(0.3).add(tp(11).mul(0.35)).add(tp(60).mul(0.35)).mul(fd(300, 3500)).add(float(0.5).mul(smoothstep(300, 3500, dist))),
   wx2 = mx_noise_float(P.div(130).add(3.7)),
   wm = mix(vec3(1.07, 1.0, 0.93), vec3(0.94, 1.0, 1.07), wx2.mul(0.5).add(0.5)).mul(mx_noise_float(P.div(45).add(9.1)).mul(0.18).add(1.05)),
-  rockCol = vec3(0.115, 0.11, 0.115).mul(tch).mul(strat.max(0.35)).mul(wm).mul(td.sub(0.5).mul(3.4).add(1).max(0.25)).mul(mix(0.6, 1.4, smoothstep(-0.6, 0.7, cvx))).mul(rl.mul(0.15).add(1)).mul(lit.add(1).clamp(0.5, 1.6)).mul(mx_noise_float(P.div(320).add(2.2)).mul(0.28).add(1)).mul(mix(vec3(1), vec3(1.18, 0.97, 0.8), smoothstep(0.35, 0.6, mx_noise_float(vec3(P.x.div(45), P.y.div(14), P.z.div(45)).add(40))).mul(0.55))).mul(r1.mul(0.35).add(0.75)).mul(nc.mul(0.55).add(1)).mul(r2.mul(0.35).add(r3.mul(0.1)).add(0.75)),
+  rockCol = vec3(0.235, 0.225, 0.225).mul(tch).mul(strat.max(0.35)).mul(wm).mul(td.sub(0.5).mul(3.4).add(1).max(0.25)).mul(mix(0.6, 1.4, smoothstep(-0.6, 0.7, cvx))).mul(rl.mul(0.15).add(1)).mul(lit.add(1).clamp(0.5, 1.6)).mul(mx_noise_float(P.div(320).add(2.2)).mul(0.28).add(1)).mul(mix(vec3(1), vec3(1.18, 0.97, 0.8), smoothstep(0.35, 0.6, mx_noise_float(vec3(P.x.div(45), P.y.div(14), P.z.div(45)).add(40))).mul(0.55))).mul(r1.mul(0.35).add(0.75)).mul(nc.mul(0.55).add(1)).mul(r2.mul(0.35).add(r3.mul(0.1)).add(0.75)),
   rk = smoothstep(0.5, 0.35, lum).max(rockD),
-  gul = smoothstep(0.7, 0.8, sb.add(r3.mul(0.1))).max(smoothstep(0.3, 0.38, nc.add(r3.mul(0.08)))).max(smoothstep(0.22, 0.14, td).mul(0.85).mul(fd(100, 900))).mul(smoothstep(0.62, 0.45, sl)).mul(rk).mul(fd(300, 5000).max(fd(100, 900))),
+  gul = (smoothstep(0.3, 0.38, nc.add(r3.mul(0.08)))).max(smoothstep(0.22, 0.14, td).mul(0.85).mul(fd(100, 900))).mul(smoothstep(0.62, 0.45, sl)).mul(rk).mul(fd(300, 5000).max(fd(100, 900))),
   tint = mix(SNOWT.mul(r1.mul(1.4).clamp(0, 1).mul(0.08).add(0.92)), vec3(1), rockD),
   sm0 = smoothstep(0.3, 0.16, sl).mul(smoothstep(0.25, 0.5, lum)).mul(smoothstep(0.9, 0.8, lum)).mul(smoothstep(0.1, 0.2, vc.g.add(0.5))),
   gulM = mix(vec3(1), vec3(0.9, 0.945, 1.04).div(vc.max(1e-3)), gul.max(smoothstep(0.3, 0.16, sl).mul(smoothstep(0.3, 0.55, lum)).mul(smoothstep(0.92, 0.82, lum))));
@@ -347,7 +347,9 @@ function lakeLevel(x, z) {
  const l = Math.max(id[c], id[c + 1], id[c + N], id[c + N + 1]);
  return l >= 0 ? macro.grid.lakes[l].level - w.L0 : null;
 }
-let dtl = false;
+let dtl = false, dres = 5;
+const MiceBase = (x, z) => { const m = macro.S.M(x, z), d = Math.max(Math.abs(x), Math.abs(z)); if (d < 450) return Math.min(m, ctx.Ht(x, z) - 3); const lv = lakeLevel(x, z); return lv != null ? Math.max(m, lv) : m; };
+const dgrad = (x, z) => [(macro.S.M(x + 8, z) - macro.S.M(x - 8, z)) / 16, (macro.S.M(x, z + 8) - macro.S.M(x, z - 8)) / 16];
 const Mice = (x, z) => {
  let m = macro.S.M(x, z);
  const d = Math.max(Math.abs(x), Math.abs(z));
@@ -361,8 +363,9 @@ const Mice = (x, z) => {
  const S = macro.S;
  const gx = (S.M(x + e, z) - S.M(x - e, z)) / (2 * e);
  const gz = (S.M(x, z + e) - S.M(x, z - e)) / (2 * e);
- return m + sstep(450, 520, d) * detailH(x, z, m, Math.hypot(gx, gz), macro.grid.seed | 0, gx, gz);
+ return m + sstep(450, 520, d) * detailH(x, z, m, Math.hypot(gx, gz), macro.grid.seed | 0, gx, gz, dres, 1, dgrad);
 };
+Mice.base = MiceBase;
 function iceTint() {
  const { pos, col } = out;
  for (let p = 0; p < NC * NC; p++) {
@@ -410,7 +413,7 @@ function place(c) {
  out.nor = g.attributes.normal.array;
  out.col = g.attributes.color.array;
  out.uv = g.attributes.uv.array;
- dtl = c.size <= 160;
+ dtl = c.size <= 640; dres = c.size / 32;
  const [lo, hi] = buildChunk(Mice, MF.lyr, c.x0, c.z0, c.size, out);
  iceTint();
  canopyTint(g.attributes.cf.array, c.size);
