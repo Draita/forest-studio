@@ -128,7 +128,7 @@ function warp(f, w, n, s) {
   const G = 8, g = Math.ceil((n - 1) / G) + 1, dx = new Float32Array(g * g), dz = new Float32Array(g * g), src = Float32Array.from(f);
   for (let b = 0; b < g; b++) for (let a = 0; a < g; a++) {
     const x = a * G * FCELL, z = b * G * FCELL, c = Math.min(n - 1, b * G) * n + Math.min(n - 1, a * G);
-    const m = w[c] * sstep(200, 520, src[c]);
+    const m = w[c] * sstep(450, 700, src[c]);
     dx[b * g + a] = m * (120 * (vn(x / 380, z / 380, s + 71) - .5) + 40 * (vn(x / 140, z / 140, s + 72) - .5)) / FCELL;
     dz[b * g + a] = m * (120 * (vn(x / 380, z / 380, s + 73) - .5) + 40 * (vn(x / 140, z / 140, s + 74) - .5)) / FCELL;
   }
@@ -138,18 +138,26 @@ function warp(f, w, n, s) {
     if (!X && !dz[o] && !dz[o + 1] && !dz[o + g] && !dz[o + g + 1]) continue;
     const Z = (dz[o] * (1 - u) + dz[o + 1] * u) * (1 - v) + (dz[o + g] * (1 - u) + dz[o + g + 1] * u) * v;
     const x = Math.max(0, Math.min(n - 1.001, i + X)), y = Math.max(0, Math.min(n - 1.001, j + Z)), xi = x | 0, yi = y | 0, fx = x - xi, fy = y - yi, q = yi * n + xi;
-    f[j * n + i] = (src[q] * (1 - fx) + src[q + 1] * fx) * (1 - fy) + (src[q + n] * (1 - fx) + src[q + n + 1] * fx) * fy;
+    const vv = (src[q] * (1 - fx) + src[q + 1] * fx) * (1 - fy) + (src[q + n] * (1 - fx) + src[q + n + 1] * fx) * fy, o2 = j * n + i;
+    f[o2] = src[o2] + 24 * Math.tanh((vv - src[o2]) / 24); /* never more than 24 m from the unwarped ground */
   }
 }
-/* sharper crests with uneven notches: the convex part of the height (against a 100 m and a 40 m blur) is pushed up, the concave part down. Strength changes along the ridge. */
+/* horns with a steeper side and uneven notches. The height is compared with its 140 m mean (box blur on a 20 m grid, interpolated back): where it stands above it a third of the excess is added, tilted toward one side, and where a wide, irregular noise is high the crest is cut down in a notch.
+   Between notches the ridge stays quiet for a long stretch. */
 function crest(f, w, n, s) {
-  const b1 = blur(f, 30), g = (n >> 2) + 1, kk = new Float32Array(g * g), pp = new Float32Array(g * g);
-  for (let b = 0; b < g; b++) for (let a = 0; a < g; a++) { kk[b * g + a] = .5 + 1.1 * vn(a / 6.5, b / 6.5, s + 81); pp[b * g + a] = 20 + 22 * vn(a / 17.5, b / 17.5, s + 82); }
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const c = j * n + i, m = w[c] * sstep(200, 520, f[c]); if (!m) continue;
-    const L = (j >> 2) * g + (i >> 2), k = kk[L], d1 = f[c] - b1[c];
-    f[c] += m * (d1 > 0 ? k * 1.4 * d1 : .6 * d1);
-    const sl = Math.hypot(f[c + 1] - f[c - 1], f[c + n] - f[c - n]) / (2 * FCELL), P = pp[L], fr = (f[c] / P) % 1;
-    f[c] += m * sstep(.1, .4, sl) * 3.5 * (sstep(.55, 1, fr) - .5 - .5 * fr); /* uneven ledges on the faces */
+  const m = (n - 1) / FR + 1, a = new Float32Array(m * m), t = new Float32Array(m * m), R = 3, ne = new Float32Array(m * m * 3);
+  for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) { const o = (j * m + i) * 3, x = i * FR, y = j * FR; ne[o] = vn(x / 40, y / 40, s + 81); ne[o + 1] = vn(x / 17, y / 17, s + 83); ne[o + 2] = vn(x / 55, y / 55, s + 84); }
+  for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) a[j * m + i] = f[j * FR * n + i * FR];
+  for (let p = 0; p < 2; p++) {
+    for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) { let u = 0; for (let d = -R; d <= R; d++) u += a[j * m + Math.max(0, Math.min(m - 1, i + d))]; t[j * m + i] = u / (2 * R + 1); }
+    for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) { let u = 0; for (let d = -R; d <= R; d++) u += t[Math.max(0, Math.min(m - 1, j + d)) * m + i]; a[j * m + i] = u / (2 * R + 1); }
+  }
+  for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
+    const c = j * n + i, q = w[c] * sstep(450, 700, f[c]); if (!q) continue;
+    const x = i / FR, y = j / FR, xi = Math.min(m - 2, x | 0), yi = Math.min(m - 2, y | 0), fx = x - xi, fy = y - yi, o = yi * m + xi;
+    const d = f[c] - ((a[o] * (1 - fx) + a[o + 1] * fx) * (1 - fy) + (a[o + m] * (1 - fx) + a[o + m + 1] * fx) * fy);
+    if (d <= 0) continue;
+    const k = (o + m) * 3, h = (o + 1) * 3, l = (o + m + 1) * 3, o3 = o * 3, z = (u) => (ne[o3 + u] * (1 - fx) + ne[h + u] * fx) * (1 - fy) + (ne[k + u] * (1 - fx) + ne[l + u] * fx) * fy, e = z(0), nt = sstep(.62, .8, z(1)) * sstep(.45, .6, e);
+    f[c] += q * d * (.34 * (.5 + e) - 1.1 * nt) * (1 + .5 * (z(2) - .5));
   }
 }
