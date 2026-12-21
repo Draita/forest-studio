@@ -3,8 +3,7 @@
 // Pure logic lives in forestCore.js (tested by tools/graph/macro-forest-check.mjs); this file is the three.js and worker side.
 // Main-thread work per frame is capped at BUDGET_MS: result intake, then the culling plan (a diff against the active set).
 import * as THREE from 'three/webgpu';
-import { attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, fwidth, log2, round, screenCoordinate, hash, frameId } from 'three/tsl';
-import { IMPN } from '../gen/impostor.js';
+import { attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, fwidth, log2, select, normalView, screenCoordinate, hash, frameId } from 'three/tsl';
 import { LODK, lodGeo } from '../gen/lod.js';
 import FW from './forestWorker.js?worker&inline';
 import { macro, onMacro } from './world.js';
@@ -138,93 +137,164 @@ function pick(s, W) {
   f = c.length ? c : W.filter(e => ok(e) && (k === 3 || (famOf(e.P) === 'Pine') === (k === 0)));
  return f.length ? f[(k === 3 ? s - 15 : s % 3) % f.length] : null;
 }
-const copyRT = (R, t, w, h) => {
- const o = new THREE.RenderTarget(w, h, { depthBuffer: false });
- Object.assign(o.texture, { colorSpace: t.colorSpace, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: 4 });
- R.initRenderTarget(o);
- R.copyTextureToTexture(t, o.texture); // level 0: the copy rebuilds the mips
- return o;
-};
 // the impostor material of shape s: textures and the bake's box are uniforms, so a re-bake swaps them without a recompile
+const HG = 8, // hemi-octahedral impostors: HG x HG frames over the upper hemisphere (elevation 0-90 degrees, straight down included), after Ryan Brucks' octahedral impostor method
+ CELL = 96, // px of one albedo frame (normals bake at half that)
+ Y3 = new THREE.Vector3(0, 1, 0);
+// the material of shape s over its hemi-oct atlases: per instance the view direction (in the tree's own frame) picks the 3 nearest frames and blends them on a camera-facing quad
 function impMatFor(s) {
  const inst = attribute('inst', 'vec4'),
   w = inst.w,
-  U = { tA: texture(new THREE.Texture()), tN: texture(new THREE.Texture()), r: uniform(1), y0: uniform(0), h: uniform(1), dw: uniform(1), dh: uniform(1), cut: uniform(0), win: uniform(1) },
+  U = { tA: texture(new THREE.Texture()), tN: texture(new THREE.Texture()), R: uniform(1), yc: uniform(0), hc: uniform(1), cut: uniform(0), win: uniform(1) },
   yaw = w.mod(512).div(512).mul(TAU),
-  cr = CROP[kindOf(s)],
-  sc = w.div(512).floor().div(600).mul(HT(s)).div(U.h.mul(1 - cr)), // the bake's top at the macro tree's height, its cropped base on the ground
-  d = cameraPosition.sub(inst.xyz),
-  hd = vec2(d.x, d.z).length().max(0.01),
-  iv = round(atan(d.x, d.z).sub(yaw).mul(IMPN / TAU)).add(IMPN * 2).mod(IMPN), // the view nearest the camera (impostor.js bill)
-  th = yaw.add(iv.mul(TAU / IMPN)),
-  ct = cos(th),
-  st = sin(th),
-  pitch = atan(d.y, hd),
-  fl = smoothstep(0.75, 1.2, pitch), // 43-69 deg: the side picture lies down into a round crown seen from above (the bake has no view from above)
-  tilt = mix(clamp(pitch.mul(0.5), 0, 0.6), float(Math.PI / 2), fl), // the top leans away from a high camera (the side views hold to ~20 deg; the old silhouettes did the same)
-  away = vec3(d.x.negate(), 0, d.z.negate()).div(hd),
-  x = positionLocal.x.mul(U.r.mul(mix(float(2), float(1.1).mul(r2.mul(0.5).add(0.8)), fl))).mul(sc), // seen from above the crown is about half the side picture's width
-  y = positionLocal.y.mul(mix(U.h.mul(1 - cr), U.r.mul(1.1).mul(r2.mul(0.5).add(0.8)), fl)).mul(sc),
-  Zw = vec3(st, 0, ct),
-  u2 = vec2(uv().x.add(iv).div(IMPN), uv().y.mul(1 - cr).add(cr).oneMinus()),
-  ml = log2(fwidth(u2.x).mul(U.dw).max(fwidth(u2.y).mul(U.dh)).max(1)),
-  cap = log2(U.dw.div(IMPN)).sub(1), // no coarser mip than ~2 texels a view: further down the 16 views blend side by side into horizontal smears
-  lv = ml.min(cap), // full-res mip up close: sharp needles
-  A = U.tA.sample(u2).level(lv),
-  Nt = U.tN.sample(u2).level(lv),
-  /* near crowns: the alpha is dilated over four taps ~1.5 texels out (fading out by 500 m), so needle gaps close into a dense serrated cone */
-  dl = float(1.0).mul(float(1).sub(smoothstep(150, 500, positionWorld.sub(cameraPosition).length()))),
-  oo = vec2(dl.div(U.dw), dl.div(U.dh)),
-  T1 = U.tA.sample(u2.add(vec2(oo.x, 0))).level(lv),
-  T2 = U.tA.sample(u2.sub(vec2(oo.x, 0))).level(lv),
-  T3 = U.tA.sample(u2.add(vec2(0, oo.y))).level(lv),
-  T4 = U.tA.sample(u2.sub(vec2(0, oo.y))).level(lv),
-  aMax = A.a.max(T1.a).max(T2.a).max(T3.a).max(T4.a),
-  rgbS = A.rgb.add(T1.rgb).add(T2.rgb).add(T3.rgb).add(T4.rgb),
-  aS = A.a.add(T1.a).add(T2.a).add(T3.a).add(T4.a),
-  a = A.a.max(1e-3),
+  kd = kindOf(s),
+  sc = w.div(512).floor().div(600).mul(HT(s)).div(U.hc), // the bake's cropped crown at the macro tree's height
+  ctr = inst.xyz.add(vec3(0, U.yc.mul(sc), 0)),
+  d = cameraPosition.sub(ctr),
+  vw = d.normalize(),
+  hd = vec2(vw.x, vw.z).length().max(1e-3),
+  rw = vec3(vw.z, 0, vw.x.negate()).div(hd).normalize(), // billboard right (Y x v) and up (v x right) in the world
+  uw = vw.cross(rw),
+  ph = atan(vw.x, vw.z).sub(yaw), // view azimuth in the tree's own frame
+  vl = vec3(sin(ph).mul(hd), vw.y.max(0), cos(ph).mul(hd)),
+  n1 = vl.x.abs().add(vl.y).add(vl.z.abs()),
+  g = vec2(vl.x.add(vl.z), vl.x.sub(vl.z)).div(n1).mul(0.5).add(0.5).mul(HG - 1),
+  i0 = g.x.floor().min(HG - 2),
+  j0 = g.y.floor().min(HG - 2),
+  fx = g.x.sub(i0),
+  fy = g.y.sub(j0),
+  tri = fx.add(fy).lessThan(1),
+  F0 = select(tri, vec2(i0, j0), vec2(i0.add(1), j0.add(1))),
+  F1 = vec2(i0.add(1), j0),
+  F2 = vec2(i0, j0.add(1)),
+  w0 = select(tri, float(1).sub(fx).sub(fy), fx.add(fy).sub(1)),
+  w1 = select(tri, fx, float(1).sub(fy)),
+  w2 = select(tri, fy, float(1).sub(fx)),
+  q = uv(),
+  fuv = F => vec2(F.x.add(q.x), F.y.add(float(1).sub(q.y))).div(HG),
+  ml = log2(fwidth(q.x).max(fwidth(q.y)).mul(CELL).max(1)),
+  lv = ml.min(3), // frames are 96 px: no coarser than 8 px, the cells keep apart
+  sA = F => U.tA.sample(fuv(F)).level(lv),
+  sN = F => U.tN.sample(fuv(F)).level(lv.sub(1).max(0)),
+  A0 = sA(F0), A1 = sA(F1), A2 = sA(F2),
+  A = A0.mul(w0).add(A1.mul(w1)).add(A2.mul(w2)),
+  N0 = sN(F0), N1 = sN(F1), N2 = sN(F2),
+  Nt = N0.mul(w0).add(N1.mul(w1)).add(N2.mul(w2)),
   nq = Nt.xyz.div(Nt.a.max(1e-3)).mul(2).sub(1),
-  Z = cameraViewMatrix.mul(vec4(Zw, 0)).xyz.normalize(),
-  X = cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz.cross(Z).normalize(),
+  nW = rw.mul(nq.x).add(uw.mul(nq.y)).add(vw.mul(nq.z)),
   r = nz(w.mod(512)),
   r2 = nz(w.div(512).floor()),
-  px = nz(u2.x.mul(173).floor().add(u2.y.mul(91).floor().mul(57.3)).add(r.mul(40))),
   dist = positionWorld.sub(cameraPosition).length(),
-  /* coverage lift as impostor.js impMat (thin needles bake as faint alpha, mips average it further), then the dithered fade-in 150-300 m */
-  cov = aMax.mul(ml.mul(0.35).add(1.3)).mul(COVK[kindOf(s)]).min(1),
+  /* coverage lift (thin needles and twigs bake as faint alpha, mips average it further) */
+  cov = A.a.mul(ml.mul(0.35).add(1.3)).mul(COVK[kd]).min(1),
   tint = r.mul(0.3).add(0.85).mul(vec3(r2.mul(0.08).add(0.96), 1, float(1.04).sub(r2.mul(0.08)))), // per-tree tint, like the window's instance colours
   mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
- mat.positionNode = inst.xyz.add(vec3(x.mul(ct), 0, x.mul(st).negate())).add(away.mul(y.mul(tilt.sin()).sub(U.r.mul(0.55).mul(sc).mul(fl)))).add(vec3(0, y.mul(tilt.cos()).add(U.h.mul(sc).mul(0.5 * (1 - cr)).mul(fl)), 0));
- const cb0 = rgbS.div(aS.max(1e-3)).mul(tint),
+ mat.positionNode = ctr.add(rw.mul(positionLocal.x.mul(U.R).mul(2).mul(sc))).add(uw.mul(positionLocal.y.sub(0.5).mul(U.R).mul(2).mul(sc)));
+ const cb0 = A.rgb.div(A.a.max(1e-3)).mul(tint),
   lum0 = cb0.dot(vec3(0.3, 0.59, 0.11)),
-  // conifer needles: dark blue-green keyed by the bake's own shading, the brown of twigs and trunk only near the base
-  ndl = vec3(0.045, 0.075, 0.07).mul(lum0.mul(2.4).add(0.45)),
-  cb = kindOf(s) === 0 ? mix(cb0, ndl, smoothstep(0.0, 0.12, uv().y).mul(0.9)) : cb0,
+  ndl = vec3(0.045, 0.075, 0.07).mul(lum0.mul(2.4).add(0.45)), // conifer needles: dark blue-green keyed by the bake's own shading
+  cb = kd === 0 ? mix(cb0, ndl, 0.9) : cb0,
   lum = cb.dot(vec3(0.3, 0.59, 0.11)),
-  sn = smoothstep(0.3, 0.6, lum).mul(0.7); // snow on the branches: white with soft shading, not blue-grey blotches
-const e2 = uv().sub(0.5),
-  rr = e2.length().mul(2),
-  cell2 = nz(e2.x.mul(13).floor().mul(7.7).add(e2.y.mul(13).floor().mul(31.1)).add(r2.mul(40))),
-  SA = U.tA.sample(vec2(iv.add(0.5).div(IMPN), 0.72)).level(lv.add(3)), // one smooth crown colour per tree from the side bake (a per-texel sample read as pixel noise)
-  cF0 = SA.rgb.div(SA.a.max(1e-3)).mul(tint),
-  lF = cF0.dot(vec3(0.3, 0.59, 0.11)),
-  ang = atan(e2.y, e2.x),
-  sun = positionWorld.xz.sub(inst.xz).div(U.r.mul(sc).mul(0.6)).dot(vec2(0.6, 0.8)), // fixed world light direction: a sunlit and a shaded side
-  sh = sun.mul(0.35).add(0.85).clamp(0.55, 1.2),
-  lobe = ang.mul(r.mul(3).floor().add(5)).add(r2.mul(6)).sin().mul(0.5).add(0.5), // 5-7 sub-clumps
-  star = float(0.7).add(ang.mul(float(3).add(r.mul(3).floor())).add(r2.mul(6)).sin().abs().mul(0.2)).add(nz(ang.mul(31 / TAU).floor().add(r.mul(50))).sub(0.5).mul(0.12)), // branch tips: a serrated star
-  tip = smoothstep(star.sub(0.2), star, rr),
-  cF = kindOf(s) === 0 ? vec3(0.06, 0.11, 0.09).mul(lF.mul(2.4).add(0.45)).mul(float(0.5).add(rr.mul(0.7))).mul(tip.mul(0.9).add(1)) : mix(cF0, vec3(lF), 0.5).mul(float(0.72).add(lobe.mul(0.5).mul(smoothstep(0.1, 0.7, rr)))),
-  flatM = kindOf(s) === 0 ? rr.lessThan(star) : rr.lessThan(float(0.66).add(lobe.mul(0.3))).and(cell2.greaterThan(rr.mul(0.4).add(0.1))),
-  isF = fl.greaterThan(0.5);
- mat.colorNode = isF.select(cF.mul(sh).mul(float(GAIN[kindOf(s)])), mix(cb, vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(mix(float(0.95), float(GAIN[kindOf(s)]), smoothstep(200, 800, dist)), float(1), sn)));
- /* hashed alpha (per screen pixel) against the coverage: a leafless crown bakes as faint twig alpha that a plain alphaTest .5 cut to bare trunks; hashed it reads as the grey twig haze it is */
- mat.opacityNode = mix(float(1), smoothstep(U.cut.mul(0.4).min(60), U.cut.min(120).max(1), dist), nearFade().mul(U.win)).greaterThan(ign()).and(smoothstep(U.cut.sub(25), U.cut, dist).greaterThan(ign())).and(isF.select(flatM, cov.mul(farOut()).greaterThan(mix(float(0.3), ign(), smoothstep(300, 1000, dist))))).select(1, 0);
+  sn = smoothstep(0.3, 0.6, lum).mul(0.7); // snow on the branches: white with soft shading
+ mat.colorNode = mix(cb, vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(mix(float(0.95), float(GAIN[kd]), smoothstep(200, 800, dist)), float(1), sn));
+ /* hashed alpha against the coverage: a leafless crown bakes as faint twig alpha that a plain alphaTest .5 cut to bare trunks (hashed it reads as the grey twig haze it is) */
+ const fadeIn = mix(float(1), smoothstep(U.cut.mul(0.4).min(60), U.cut.min(120).max(1), dist), nearFade().mul(U.win)).greaterThan(ign());
+ mat.opacityNode = fadeIn.and(smoothstep(U.cut.sub(25), U.cut, dist).greaterThan(ign())).and(cov.mul(farOut()).greaterThan(mix(float(0.3), ign(), smoothstep(300, 1000, dist)))).select(1, 0);
  mat.alphaTest = 0.5;
- mat.normalNode = isF.select(cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz, X.mul(nq.x).add(Z.cross(X).mul(nq.y)).add(Z.mul(nq.z)).normalize());
+ mat.normalNode = cameraViewMatrix.mul(vec4(nW, 0)).xyz.normalize();
  mat.name = 'macroTreesImp';
  mat.userData.U = U;
  return mat;
+}
+// the hemi-oct bake of a window tree shape (its LOD 0 parts, the lower share cr cropped): HG x HG frames of one ortho camera, each a copy of the tree turned to face it.
+// albedo 768 px square (sRGB), normals 384 (frame axes), 8 bit with mips: ~3.1 MB + 0.8 MB a shape source
+const HB = new Map(), // window shape getter -> bake
+ hbMats = (m, yCut) => {
+  const o = { side: THREE.DoubleSide, alphaTest: Math.max(m.alphaTest || 0, 0.01), vertexColors: m.vertexColors },
+   cut = positionLocal.y.greaterThan(yCut).select(1, 0),
+   a = new THREE.MeshBasicNodeMaterial({ ...o, map: m.map, color: m.color }),
+   n = new THREE.MeshBasicNodeMaterial(o),
+   v = normalView.normalize();
+  n.colorNode = vec4(select(v.z.lessThan(0), v.negate(), v).mul(0.5).add(0.5), 1);
+  a.opacityNode = (m.map ? texture(m.map).a : float(1)).mul(cut);
+  n.opacityNode = (m.map ? texture(m.map).a : float(1)).mul(cut);
+  return [a, n];
+ },
+ hemiDir = (i, j) => {
+  const ex = (i / (HG - 1)) * 2 - 1,
+   ey = (j / (HG - 1)) * 2 - 1,
+   x = (ex + ey) / 2,
+   z = (ex - ey) / 2;
+  return new THREE.Vector3(x, 1 - Math.abs(x) - Math.abs(z), z).normalize();
+ };
+function bakeHemi(R, e, cr) {
+ const parts = e.parts.map(L => [L.geo, L.mat]);
+ if (!parts.every(([, m]) => !m.map || (m.map.image?.width > 1 && m.map.image.complete !== false))) return null;
+ const bb = new THREE.Box3();
+ parts.forEach(([g]) => bb.union((g.boundingBox ?? (g.computeBoundingBox(), g.boundingBox))));
+ const y0 = bb.min.y,
+  h = bb.max.y - y0,
+  yc = y0 + h / 2,
+  yCut = y0 + cr * h,
+  rr = Math.hypot(Math.max(-bb.min.x, bb.max.x, -bb.min.z, bb.max.z) * Math.SQRT2, h / 2) * 1.02,
+  S = 2 * rr,
+  W = HG * CELL,
+  cam = new THREE.OrthographicCamera(-HG * rr, HG * rr, HG * rr, -HG * rr, 0.01, 8 * rr + 10),
+  cs = [THREE.SRGBColorSpace, THREE.NoColorSpace],
+  mk = (c, o, sz) => {
+   const t = new THREE.RenderTarget(sz, sz, o);
+   Object.assign(t.texture, { colorSpace: c, generateMipmaps: !o.samples, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: 4 });
+   return t;
+  },
+  rts = [mk(cs[0], { depthBuffer: false }, W), mk(cs[1], { depthBuffer: false }, W / 2)],
+  prt = R.getRenderTarget(),
+  pc = R.getClearColor(new THREE.Color()),
+  pa = R.getClearAlpha(),
+  pt = R.toneMapping,
+  mats = [];
+ cam.position.z = 4 * rr + 5;
+ cam.updateMatrixWorld();
+ R.setClearColor(0, 0);
+ R.toneMapping = THREE.NoToneMapping;
+ const M4 = new THREE.Matrix4(),
+  rg = new THREE.Vector3(),
+  up = new THREE.Vector3();
+ [0, 1].forEach(w => {
+  const sc = new THREE.Scene(),
+   bm = new Map();
+  for (let j = 0; j < HG; j++)
+   for (let i = 0; i < HG; i++) {
+    const d = hemiDir(i, j);
+    rg.crossVectors(Y3, d);
+    if (rg.lengthSq() < 1e-8) rg.set(1, 0, 0);
+    rg.normalize();
+    up.crossVectors(d, rg);
+    const c = new THREE.Group(),
+     inner = new THREE.Group();
+    c.quaternion.setFromRotationMatrix(M4.makeBasis(rg, up, d).transpose());
+    c.position.set((i + 0.5 - HG / 2) * S, (HG / 2 - j - 0.5) * S, 0);
+    inner.position.set(0, -yc, 0);
+    parts.forEach(([g, m]) => {
+     if (!bm.has(m)) (bm.set(m, hbMats(m, yCut)), mats.push(...bm.get(m)));
+     inner.add(new THREE.Mesh(g, bm.get(m)[w]));
+    });
+    c.add(inner);
+    sc.add(c);
+   }
+  const tmp = mk(cs[w], { samples: 4 }, w ? W / 2 : W);
+  R.setRenderTarget(tmp);
+  R.clear();
+  R.render(sc, cam);
+  R.initRenderTarget(rts[w]);
+  R.copyTextureToTexture(tmp.texture, rts[w].texture); // level 0: the copy rebuilds the mips
+  tmp.dispose();
+  setTimeout(() => sc.traverse(o => o.isMesh && o.dispatchEvent({ type: 'dispose' })), 2000);
+ });
+ R.setRenderTarget(prt);
+ R.setClearColor(pc, pa);
+ R.toneMapping = pt;
+ setTimeout(() => mats.forEach(m => m.dispose()), 2000);
+ return { rts, R: rr, yc: yc - yCut, hc: h * (1 - cr), parts: e.parts };
 }
 // every 2 s while the world is on (200 ms while a bake is still to come): bake (within impostor.js's 20 ms / 150 ms budget) and take up the window's shapes; true while one is still waiting for its bake
 function takeBakes() {
@@ -235,33 +305,44 @@ function takeBakes() {
  if (off || t - scanAt < scanDt) return false;
  scanAt = t;
  const W = windowShapes();
- let wait = false;
+ let wait = false,
+  baked = false;
  for (let s = 0; s < NS; s++) {
   const e = pick(s, W),
    cur = IMP[s];
   if (!e) continue;
-  const I = e.get(ST.R);
-  if (!I) {
-   wait = true;
-   continue;
-  }
+  const cr = CROP[kindOf(s)],
+   key = e.get;
   if (cur) cur.parts = e.parts;
-  if (cur?.src === I) continue;
-  const rt = I.tex.map((tx, i) => copyRT(ST.R, tx, i ? I.dim[0] / 2 : I.dim[0], i ? I.dim[1] / 2 : I.dim[1])),
+  if (cur?.src === key && cur.cr === cr) continue;
+  let I = HB.get(key);
+  if (!I || I.cr !== cr) {
+   if (baked) {
+    wait = true; // one bake a pass (64 frames each)
+    continue;
+   }
+   I = bakeHemi(ST.R, e, cr);
+   if (!I) {
+    wait = true;
+    continue;
+   }
+   baked = true;
+   I.cr = cr;
+   HB.set(key, I);
+  }
+  const rt = I.rts,
    mat = cur?.mat ?? impMatFor(s),
    U = mat.userData.U;
   U.tA.value = rt[0].texture;
   U.tN.value = rt[1].texture;
-  U.r.value = I.r;
-  U.y0.value = I.ym - I.h / 2;
-  U.h.value = I.h;
-  U.dw.value = I.dim[0];
-  U.dh.value = I.dim[1];
-  cur?.rt.forEach(o => o.dispose());
-  IMP[s] = { src: I, rt, mat, from: e.P, parts: e.parts };
+  U.R.value = I.R;
+  U.yc.value = I.yc;
+  U.hc.value = I.hc;
+  IMP[s] = { src: key, cr, rt, mat, from: e.P, parts: e.parts };
   meanOf(s, rt[0]);
   if (shapes[s] && shapes[s].material.name !== 'macroTreesImp') (shapes[s].material.dispose(), (shapes[s].material = mat)); // the silhouette clone goes
  }
+ for (const [k, I] of HB) if (!IMP.some(o => o?.src === k && o.cr === I.cr)) (I.rts.forEach(o => o.dispose()), HB.delete(k));
  scanDt = wait ? 200 : 2000; // a bake still to come: look again soon
  waits = wait ? waits + 1 : 0;
  return wait && waits < 50; // keeps the editor awake for it, ~10 s at most (a bake that never comes must not hold it awake)
@@ -296,35 +377,13 @@ function silMat(s) {
   d = cameraPosition.sub(inst.xyz),
   right = vec3(d.z, 0, d.x.negate()).normalize(),
   hd = vec2(d.x, d.z).length().max(0.01),
-  pitch = atan(d.y, hd), // this tree's own view elevation
-  fl = smoothstep(0.75, 1.2, pitch),
-  tilt = mix(clamp(pitch.mul(0.5), 0, 0.6), float(Math.PI / 2), fl), // top leans away from a high camera, pivot at the base
+  tilt = clamp(atan(d.y, hd).mul(0.5), 0, 0.6), // top leans away from a high camera, pivot at the base
   away = vec3(d.x.negate(), 0, d.z.negate()).div(hd),
   asp = nz(w.mod(512)).mul(0.4).add(0.8), // width / height ratio per instance
   y = positionLocal.y,
   lean = nz(w.div(512).floor()).sub(0.5).mul(0.16).mul(y), // the top leans up to 8 % of the height
-  kd = kindOf(s),
-  mat = mats[kd].clone(),
-  wid = asp.mul(0.6).mul(k),
-  yl = mix(k, wid, fl);
- mat.positionNode = inst.xyz.add(right.mul(positionLocal.x.mul(asp).mul(0.6).add(lean.mul(float(1).sub(fl))).mul(k))).add(away.mul(y.mul(tilt.sin()).mul(yl).sub(wid.mul(0.5).mul(fl)))).add(vec3(0, y.mul(tilt.cos()).mul(yl).add(k.mul(kd === 3 ? 0.8 : 0.67).mul(fl)), 0));
- // seen from above: a twig disc (denser and darker toward the centre, ragged rim), a dot for a snag; no trunk
- const e2 = uv().sub(0.5),
-  rr = e2.length().mul(2),
-  rw = nz(w.mod(512)),
-  cell = nz(e2.x.mul(13).floor().add(e2.y.mul(13).floor().mul(57.3)).add(rw.mul(40))),
-  ang = atan(e2.y, e2.x),
-  isF = fl.greaterThan(0.5),
-  lobe = ang.mul(rw.mul(3).floor().add(5)).add(rw.mul(9)).sin().mul(0.5).add(0.5),
-  star = float(0.7).add(ang.mul(float(3).add(rw.mul(3).floor())).add(rw.mul(9)).sin().abs().mul(0.2)),
-  sun = positionWorld.xz.sub(inst.xz).div(wid.mul(0.5).max(0.5)).dot(vec2(0.6, 0.8)),
-  sh = sun.mul(0.35).add(0.85).clamp(0.55, 1.2),
-  fm = kd === 3 ? rr.lessThan(0.14) : kd === 0 ? rr.lessThan(star) : rr.lessThan(float(0.66).add(lobe.mul(0.3))).and(cell.greaterThan(rr.mul(0.4).add(0.1))),
-  b0 = vec3(...FIG[kd]).mul(float(0.75).add(rw.mul(0.4))),
-  fc = (kd === 0 ? b0.mul(float(0.6).add(rr.mul(0.8))).mul(smoothstep(star.sub(0.2), star, rr).mul(0.9).add(1)) : mix(b0, vec3(b0.dot(vec3(0.3, 0.59, 0.11))), 0.5).mul(float(0.72).add(lobe.mul(0.5).mul(smoothstep(0.1, 0.7, rr))))).mul(sh);
- mat.colorNode = isF.select(fc, mat.colorNode);
- mat.opacityNode = isF.select(fm.and(farOut().greaterThan(ign())).select(1, 0), mat.opacityNode);
- mat.normalNode = isF.select(cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz, cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz);
+  mat = mats[kindOf(s)].clone();
+ mat.positionNode = inst.xyz.add(right.mul(positionLocal.x.mul(asp).mul(0.6).add(lean).mul(k))).add(away.mul(y.mul(tilt.sin()).mul(k))).add(vec3(0, y.mul(tilt.cos()).mul(k), 0));
  mat.name = 'macroTrees';
  return mat;
 }
