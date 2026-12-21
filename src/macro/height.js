@@ -1,4 +1,5 @@
 /* Macro height grid (plan 2a). Pure: no DOM, no three.js. Grid index (i, j): x = -5000 + 20 i, z = -5000 + 20 j, value at j * n + i. Compass: 0 deg = -z (north), 90 = +x. */
+import { carveRivers } from './riverBed.js';
 import { mul, sstep } from '../lib/util.js';
 import REG from './presets/regions.json' with { type: 'json' };
 import { erode, upliftField, findPeaks } from './erode.js';
@@ -245,6 +246,7 @@ export function macroGrid(world = {}) {
   for (let c = 0; c < M; c++) h[c] = Math.min(h[c], mtnH);
   lap('9 derived', t);
   t = performance.now(); const hf = EROD ? fineGrid({ h, water, lakeId, mtnH, s }) : null; lap('10 fine', t);
+  t = performance.now(); if (hf) carveRivers(hf, rivers); lap('11 river beds', t);
   let hh = 2166136261 >>> 0; for (const a of [h, ...(hf ? [hf] : []), flow, scree, avalanche, rock, water]) { const u = new Uint32Array(a.buffer); for (let k = 0; k < u.length; k++) hh = Math.imul(hh ^ u[k], 16777619) >>> 0; }
   hh = Math.imul(hh ^ lakes.length * 977 ^ rivers.length * 131 ^ knolls.length * 7 ^ peaks.length, 16777619) >>> 0;
   tm.total = +(performance.now() - T0).toFixed(1);

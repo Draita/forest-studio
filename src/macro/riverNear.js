@@ -1,7 +1,7 @@
 /* CPU side of the painted river (riverPaint.js): metres from the drawn river edge (negative inside) at a world point, from the same smoothed polylines and
    2-7 m half widths the distance field is baked from. Used by the tree worker to keep trees out of the channel. smooth() repeats riverPaint.js' (kept apart so
    that file stays untouched); the two must change together. Pure data in, no DOM, so it runs in the worker. */
-const smooth = l => {
+export const smooth = l => {
  let q = l;
  for (let it = 0; it < 3; it++) {
   const o = [q[0]];

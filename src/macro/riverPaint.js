@@ -5,26 +5,11 @@
    open water sits only in the middle of the channel and ice / snow bridges close it over about a third of its length; toward the banks the channel is
    snow-covered ice, which is simply the ground snow, so only the open water is painted. */
 import * as THREE from 'three/webgpu';
-import { texture, vec2, vec3, uniform, mx_noise_float, smoothstep } from 'three/tsl';
+import { Fn, If, texture, vec2, vec3, vec4, float, mix, uniform, mx_noise_float, mx_worley_noise_float, cameraPosition, smoothstep } from 'three/tsl';
 import { NF, FCELL } from './fine.js';
 import { HALF } from './height.js';
 import { macro, onMacro } from './world.js';
-import { ribbons } from './rivers.js';
-
-/* Chaikin corner cutting (3 passes) so the bends are round, then a slow width swell along the flow */
-const smooth = l => {
- let q = l;
- for (let it = 0; it < 3; it++) {
-  const o = [q[0]];
-  for (let i = 0; i < q.length - 1; i++) {
-   const a = q[i], b = q[i + 1];
-   o.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25, a[2] * 0.75 + b[2] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75, a[2] * 0.25 + b[2] * 0.75]);
-  }
-  o.push(q[q.length - 1]);
-  q = o;
- }
- return q.map((p, i) => [p[0], p[1], p[2] * (0.75 + 0.5 * (0.5 + 0.5 * Math.sin(i * 0.11 + p[0] * 0.003)))]);
-};
+import { smooth } from './riverNear.js';
 
 const FAR = 40;
 let tex = null;
@@ -78,21 +63,52 @@ export const initRiverPaint = () => onMacro(() => {
  bake();
 });
 
-/* P: the position in macro coordinates (world + wx, wz). Returns { water, ice }: the open-water weight 0..1 and the shelf-ice weight (the grey ice rim along the banks and under the bridges) */
+/* the channel at P (macro coordinates), d = the baked distance: (open water 0..1, shelf ice 0..1, metres in from the bank, wet boulder rim 0..1). All the noise sits
+   behind the distance test, so ground away from a river pays one texture read */
+const channel = Fn(([P, d]) => {
+ const o = vec4(0, 0, 0, 0).toVar();
+ If(d.lessThan(9), () => {
+  /* the banks wander: 40-150 m swings of a few metres, 6-15 m ragged edges, 1-3 m broken rim */
+  const n = (k, y) => mx_noise_float(vec3(P.x.div(k), y, P.z.div(k)));
+  const dd = d.add(n(97, 3.1).mul(3.2)).add(n(41, 8.3).mul(1.8)).add(n(13, 5.7).mul(1.2)).add(n(5, 1.9).mul(0.7)).add(n(1.7, 6.4).mul(0.35)).toVar();
+  /* ice and snow bridges close the water over about a third of the length; their ends are ragged tongues, not a fade across the channel */
+  const br = n(83, 11.3).add(n(29, 2.2).mul(0.25)).add(n(6, 4.4).mul(0.12)).add(n(2, 9.1).mul(0.05));
+  /* boulders in the bed: one per ~6 m cell on some reaches, a snow cap over a dark wet rim */
+  const w = mx_worley_noise_float(P.xz.div(6)).add(n(1.3, 7.7).mul(0.03)),
+   some = smoothstep(-0.05, 0.15, n(23, 14.6)),
+   cap = smoothstep(0.17, 0.14, w).mul(some), rim = smoothstep(0.24, 0.2, w).mul(some).mul(cap.oneMinus());
+  const alt = smoothstep(tl.add(100), tl, P.y),
+   water = smoothstep(-0.7, -1.1, dd).mul(smoothstep(0.05, 0.02, br)).mul(cap.oneMinus()).mul(alt);
+  o.assign(vec4(water, smoothstep(1.2, -0.2, dd).mul(water.oneMinus()).mul(cap.oneMinus()).mul(alt), dd.negate(), rim));
+ });
+ return o;
+});
+/* the water's colour: a pebble bed in the shallows, dark green-blue mid-channel, near black where it sits against a boulder */
+const waterCol = Fn(([P, c]) => {
+ const o = vec3(0.05, 0.07, 0.085).toVar();
+ If(c.x.greaterThan(0.001), () => {
+  const near = smoothstep(260, 60, P.sub(cameraPosition).length());
+  const w = mx_worley_noise_float(P.xz.div(0.75)), t = mx_noise_float(vec3(P.x.div(3.1), 2.7, P.z.div(3.1))),
+   bed = mix(vec3(0.115, 0.1, 0.078), vec3(0.17, 0.158, 0.135), t.mul(0.5).add(0.5)).mul(mix(float(1), smoothstep(0.75, 0.2, w).mul(0.8).add(0.55), near)),
+   deep = vec3(0.022, 0.04, 0.045),
+   depth = smoothstep(0.7, 4.2, c.z.add(t.mul(0.9)));
+  o.assign(mix(bed, deep, depth).mul(mix(1, 0.35, c.w)));
+ });
+ return o;
+});
+const ripple = Fn(([P, c]) => {
+ const o = vec3(0, 1, 0).toVar();
+ If(c.x.greaterThan(0.001), () => {
+  const q = vec3(P.x.div(1.6), 0.3, P.z.div(1.6)), h = mx_noise_float(q);
+  o.assign(vec3(mx_noise_float(q.add(vec3(0.2, 0, 0))).sub(h), 0.2, mx_noise_float(q.add(vec3(0, 0, 0.2))).sub(h)).mul(vec3(0.05, 1, 0.05).mul(5)).normalize());
+ });
+ return o;
+});
+/* P: the position in macro coordinates (world + wx, wz). Returns { water, ice }: the open-water weight 0..1 and the shelf-ice weight (the grey ice rim along the banks and
+   under the bridges), the water's colour and its world normal */
 export const riverNodes = P => {
  tex ??= makeTex();
- const d = texture(tex, vec2(P.x.add(HALF).div(FCELL).add(0.5).div(NF), P.z.add(HALF).div(FCELL).add(0.5).div(NF))).x;
- /* the banks wander: 40-150 m swings of a few metres, 6-15 m ragged edges */
- const n1 = mx_noise_float(vec3(P.x.div(97), 3.1, P.z.div(97))),
-  n2 = mx_noise_float(vec3(P.x.div(41), 8.3, P.z.div(41))),
-  n3 = mx_noise_float(vec3(P.x.div(13), 5.7, P.z.div(13))),
-  n4 = mx_noise_float(vec3(P.x.div(7), 1.9, P.z.div(7)));
- const dd = d.add(n1.mul(3.2)).add(n2.mul(1.8)).add(n3.mul(1.0)).add(n4.mul(0.4));
- /* open water only in the middle; ice and snow bridges close it over about a third of the length */
- const open = smoothstep(-0.5, -1.4, dd);
- const shelf = smoothstep(1.2, -0.2, dd);
- const bridge = smoothstep(-0.02, 0.1, mx_noise_float(vec3(P.x.div(83), 11.3, P.z.div(83))).add(mx_noise_float(vec3(P.x.div(29), 2.2, P.z.div(29))).mul(0.25)));
- const alt = smoothstep(tl.add(100), tl, P.y);
- const water = open.mul(bridge.oneMinus()).mul(alt);
- return { water, ice: shelf.mul(water.oneMinus()).mul(alt) };
+ const d = texture(tex, vec2(P.x.add(HALF).div(FCELL).add(0.5).div(NF), P.z.add(HALF).div(FCELL).add(0.5).div(NF))).x,
+  c = channel(P, d).toVar();
+ return { water: c.x, ice: c.y, col: waterCol(P, c), nrm: ripple(P, c) };
 };
