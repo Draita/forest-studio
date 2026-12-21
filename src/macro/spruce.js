@@ -163,7 +163,7 @@ export function buildSpruce(seed, lod = 0) {
    }
    limbTube(pts, 0.012 + 0.03 * (1 - t) * (L / (H * 0.2)), 0.003);
    // cards: 2-4 positions along the limb, 1-2 cards each (3-7 in all)
-   const np = 4 + Math.floor(r(10, wi, l) * 3.99),
+   const np = 9 + Math.floor(r(10, wi, l) * 6.99), // twigs 12-30 cm wide, many per limb: the needle texture is gone by 14 m
     ao0 = 0.42 + 0.58 * Math.min(1, L / (H * 0.12));
    let made = 0;
    for (let j = 0; j < np; j++) {
@@ -172,16 +172,21 @@ export function buildSpruce(seed, lod = 0) {
      T = dirs[seg].clone().normalize(),
      P = pts[seg].clone().lerp(pts[seg + 1], f * NS - seg),
      n0 = V(0, 1, 0).addScaledVector(T, -T.y).normalize(),
-     len = Math.min(1.5, Math.max(0.45, 0.34 * L + 0.55)) * (0.82 + 0.36 * r(12, wi, l, j)),
+     len = Math.min(0.8, Math.max(0.38, 0.2 * L + 0.3)) * (0.8 + 0.4 * r(12, wi, l, j)),
      rad = Math.hypot(P.x, P.z),
      ao = 0.62 + 0.38 * sm(0.0, 1, rad / Math.max(0.5, axisR(P.y))),
-     nc = r(13, wi, l, j) < 0.45 ? 3 : 2;
+     nc = r(13, wi, l, j) < 0.5 ? 3 : 2;
     for (let c = 0; c < nc; c++) {
      const pri = r(14, wi, l, j * 2 + c);
      if (!(c === 0 && j === 0) && pri > keep) continue; // LOD: the first card of every limb always stays
      const roll = (c ? (c === 2 ? -1 : 1) * (0.9 + 0.7 * r(15, wi, l, j)) : (r(16, wi, l, j) < 0.45 ? (r(16, wi, l, j + 9) - 0.5) * 2.4 : (r(16, wi, l, j) - 0.5) * 0.9)) * (c === 1 && r(17, wi, l, j) < 0.5 ? -1 : 1),
       sz = grow * (c ? 0.85 : 1) * (1 + 0.15 * (r(18, wi, l, j) - 0.5));
-     card(P.clone().addScaledVector(T, -0.08 * len), T, n0, roll, len * sz, Math.floor(r(19, wi, l, j * 2 + c) * 4), ao, 0.9 + 0.2 * r(20, wi, l) , P.y);
+     // twigs leave the limb sideways (45-65 deg left / right / near straight on) and hang a little, like a spruce's side shoots: not a chain of sprays along the limb
+     const ang = (c === 0 ? 1 : c === 1 ? -1 : 0.25) * (0.75 + 0.45 * r(22, wi, l, j * 2 + c)) * (j % 2 ? -1 : 1),
+      Tc = T.clone().applyAxisAngle(V(0, 1, 0), ang),
+      nT = (Tc.y -= 0.22, Tc.normalize()),
+      nn0 = V(0, 1, 0).addScaledVector(nT, -nT.y).normalize();
+     card(P.clone().addScaledVector(T, -0.04 * len), nT, nn0, roll * 0.7, len * sz, Math.floor(r(19, wi, l, j * 2 + c) * 4), ao, 0.9 + 0.2 * r(20, wi, l) , P.y);
      made++;
     }
    }
@@ -230,12 +235,12 @@ export const vnoise = p => {
 // the shared spruce materials over the spray atlas: foliage (alpha-tested, vertex AO, snow on the upward cards) and bark
 // snow amount from a world normal and a world position: up-facing x low-frequency noise (no per-texel pattern), shared by the near cards and the impostors
 export const snowAmt = (nUp, p) => {
- const nzs = vnoise(vec2(p.x.add(p.y.mul(0.7)), p.z.add(p.y.mul(0.4))).mul(0.9)).mul(0.65).add(vnoise(vec2(p.x.add(p.z.mul(0.3)), p.y.add(p.z.mul(0.5))).mul(2.3)).mul(0.35));
- return smoothstep(0.71, 0.83, nUp.mul(0.7).add(nzs.mul(0.55))).mul(0.97); // clumps along the limb tops
+ const nzs = vnoise(vec2(p.x.add(p.y.mul(0.7)), p.z.add(p.y.mul(0.4))).mul(0.9)).mul(0.8).add(vnoise(vec2(p.x.add(p.z.mul(0.3)), p.y.add(p.z.mul(0.5))).mul(2.3)).mul(0.2)); // pads about a limb long
+ return smoothstep(0.75, 0.86, nUp.mul(0.7).add(nzs.mul(0.55))).mul(0.97); // clumps along the limb tops
 };
 export const SNOW = vec3(0.9, 0.93, 0.97);
 export function spruceMats(map) {
- const fol = new THREE.MeshStandardNodeMaterial({ map, color: new THREE.Color(0.95, 1.0, 1.45), vertexColors: true, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.85, metalness: 0 }),
+ const fol = new THREE.MeshStandardNodeMaterial({ map, color: new THREE.Color(0.8, 1.0, 1.6), vertexColors: true, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.85, metalness: 0 }),
   b = materialColor,
   sn = snowAmt(normalWorld.y, positionWorld); // the bent normals: snow on the card tops, white and soft-edged
  fol.colorNode = vec4(mix(b.rgb, SNOW, sn), b.a);
