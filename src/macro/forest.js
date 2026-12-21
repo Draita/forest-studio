@@ -75,7 +75,7 @@ function makeMat(kind) {
  } else if (kind === 3) {
   m = ax.lessThan(float(0.02).mul(float(1).sub(v.mul(0.5)))).and(v.lessThan(float(0.8).add(r.mul(0.15)))).and(cameraPosition.y.sub(positionWorld.y).div(dist).lessThan(0.6)); // a snag seen from above is a bar: gone
  } else {
-  const R = kind === 1 ? vec2(0.46, 0.3) : vec2(0.28, 0.33),
+  const R = (kind === 1 ? vec2(0.46, 0.3) : vec2(0.28, 0.33)).mul(fract(hash(r2.mul(917.3).add(r.mul(31.7)))).mul(0.45).add(0.6)),
    e = vec2(x, v.sub(kind === 1 ? 0.68 : 0.66)).div(R),
    edge = e.length().mul(rag.mul(0.25).add(1)),
    tk = ax.lessThan(float(0.016).mul(float(1).sub(v))).and(v.lessThan(0.5)).and(cameraPosition.y.sub(positionWorld.y).div(dist).lessThan(0.6)); // no trunk stick from above
@@ -155,7 +155,7 @@ function impMatFor(s) {
   U = { tA: texture(new THREE.Texture()), tN: texture(new THREE.Texture()), R: uniform(1), yc: uniform(0), hc: uniform(1), cut: uniform(0), win: uniform(1) },
   yaw = w.mod(512).div(512).mul(TAU),
   kd = kindOf(s),
-  sc = w.div(512).floor().div(600).mul(HT(s)).div(U.hc), // the bake's cropped crown at the macro tree's height
+  sc = w.div(512).floor().div(600).mul(HT(s)).div(U.hc).mul(fract(hash(inst.x.mul(13.1).add(inst.z.mul(7.7)))).mul(kd ? 0.5 : 0.7).add(kd ? 0.8 : 1.0)), // the bake's cropped crown at the macro tree's height, +-35 % per tree (spruce only larger: stands merge)
   ctr = inst.xyz.add(vec3(0, U.yc.mul(sc), 0)),
   d = cameraPosition.sub(ctr),
   vw = d.normalize(),
@@ -494,9 +494,13 @@ const THIN = new Map(),
    n2 = nz(q2.x.floor().add(q2.y.floor().mul(91.7)).add(q2.z.floor().mul(17.9)));
   m.opacityNode = smoothstep(40, 60, positionWorld.sub(cameraPosition).length()).mul(smoothstep(110, 70, cameraPosition.y.sub(positionWorld.y))).greaterThan(ign()).select(1, 0); // also gone seen from high above: the cards carry the crown, a solid black cone read as angular black blobs; // gone within the full-detail band (LOD 0 under 35 m): up close the real cards carry the crown and the solid core read as stacked grey cones
   const up = cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz,
-   n3 = nz(positionLocal.x.mul(23).floor().add(positionLocal.y.mul(29).floor().mul(57.3)).add(positionLocal.z.mul(23).floor().mul(131.1)));
+   qa = positionLocal.x.add(positionLocal.z.mul(0.7)).add(positionLocal.y.mul(0.35)),
+   qb = positionLocal.z.sub(positionLocal.x.mul(0.6)).add(positionLocal.y.mul(0.8)),
+   c1 = nz(qa.mul(6).floor().add(qb.mul(6).floor().mul(57.3)).add(positionLocal.y.mul(4).floor().mul(131.1))),
+   c2 = nz(qa.mul(15).floor().add(qb.mul(15).floor().mul(77.3)).add(positionLocal.y.mul(9).floor().mul(31.7)).add(9.1)),
+   n3 = c1.mul(0.65).add(c2.mul(0.35)); // irregular branch clumps, no visible grid
   m.normalNode = normalView.mul(0.3).add(up).normalize(); // soft, mostly-up shading: the tier facets must not read as a geometric cone
-  m.opacityNode = m.opacityNode.mul(n3.greaterThan(0.22).select(1, 0)); // ragged needle-tuft silhouette instead of a clean tier edge
+  m.opacityNode = m.opacityNode.mul(n3.greaterThan(0.3).select(1, 0)); // ragged needle-tuft silhouette instead of a clean tier edge
   m.alphaTest = 0.5;
   m.emissiveNode = vec3(0.022, 0.045, 0.03); // same floor as the near needle cards, so no black band between near and far
   m.colorNode = vec3(0.02, 0.04, 0.026).mul(n3.mul(0.8).add(0.6)).mul(n1.mul(0.9).add(0.45)).mul(n2.mul(0.5).add(0.75)); // near-black blue-green, only a backdrop for the cards
