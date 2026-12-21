@@ -62,6 +62,36 @@ export function fineGrid({ h, water, lakeId, mtnH, s }) {
     { const kd = .08, p = Float32Array.from(f); for (let c = n + 1; c < M - n - 1; c++) if (w[c]) f[c] += kd * w[c] * (p[c - 1] + p[c + 1] + p[c - n] + p[c + n] - 4 * p[c]); }
     for (let p = 0; p < 2; p++) for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const c = j * n + i; if (!w[c]) continue; for (let k = 0; k < 4; k++) { const q = c + NB[k]; if (!w[q]) continue; const d = f[c] - f[q], e = Math.abs(d) - TAL * ND[k]; if (e > 0) { const g = Math.sign(d) * .25 * e; f[c] -= g; f[q] += g; } } }
   }
+  facets(f, up, w, n, s);
   for (let c = 0; c < M; c++) f[c] = Math.min(f[c], mtnH);
   return f;
+}
+
+// Plane-cut faceting: planar rock faces meeting in sharp arêtes on high steep ground.
+const hsh = (a, b, s) => { let x = Math.imul(a, 374761393) ^ Math.imul(b, 668265263) ^ Math.imul(s, 2147483647); x = Math.imul(x ^ (x >>> 13), 1274126177); return ((x ^ (x >>> 16)) >>> 0) / 4294967296; };
+function facets(f, up, w, n, s) {
+  const hs = blur(up, 16), M = n * n;
+  for (const [S, NP, amp, D] of [[300, 4, 1, 280], [90, 3, .6, 90]]) {
+    const q = Math.ceil(n * FCELL / S) + 2, cn = new Float32Array(q * q * NP * 4), cx = new Float32Array(q * q), cz = new Float32Array(q * q), ch = new Float32Array(q * q);
+    for (let b = 0; b < q; b++) for (let a = 0; a < q; a++) {
+      const o = b * q + a, x = (a - 1 + hsh(a, b, s + 1)) * S, z = (b - 1 + hsh(a, b, s + 2)) * S, i = Math.max(2, Math.min(n - 3, Math.round(x / FCELL))), j = Math.max(2, Math.min(n - 3, Math.round(z / FCELL))), c = j * n + i;
+      cx[o] = x; cz[o] = z; ch[o] = hs[c];
+      const gx = (hs[c + 2] - hs[c - 2]) / (4 * FCELL), gz = (hs[c + 2 * n] - hs[c - 2 * n]) / (4 * FCELL), sl = Math.hypot(gx, gz), az = Math.atan2(gz, gx);
+      for (let k = 0; k < NP; k++) {
+        const e = hsh(a * 7 + k, b, s + 3), r = az + (hsh(a, b * 7 + k, s + 4) - .5) * 2.6, sp = Math.max(1, Math.min(2.7, sl * (.8 + .6 * hsh(a + k, b + 5, s + 6)))) * amp + (1 - amp), d = e * 22 * amp, o4 = (o * NP + k) * 4;
+        cn[o4] = Math.cos(r) * sp; cn[o4 + 1] = Math.sin(r) * sp; cn[o4 + 2] = d;
+      }
+    }
+    for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
+      const c = j * n + i, hc = up[c];
+      if (!w[c] || hc < 700 || j < 5 || i < 5 || i > n - 6 || j > n - 6) continue;
+      const sl = Math.hypot(hs[c + 4] - hs[c - 4], hs[c + 4 * n] - hs[c - 4 * n]) / (8 * FCELL), m = w[c] * sstep(.25, .55, sl) * sstep(700, 1050, hc);
+      if (m <= 0) continue;
+      const x = i * FCELL + (vn(i / 40, j / 40, s + 9) - .5) * 60, z = j * FCELL + (vn(i / 40, j / 40, s + 10) - .5) * 60, a = Math.max(0, Math.min(q - 1, Math.floor(x / S) + 1)), b = Math.max(0, Math.min(q - 1, Math.floor(z / S) + 1)), o = b * q + a;
+      let pm = 1e9;
+      for (let k = 0; k < NP; k++) { const o4 = (o * NP + k) * 4, v = ch[o] + cn[o4 + 2] + cn[o4] * (x - cx[o]) + cn[o4 + 1] * (z - cz[o]); if (v < pm) pm = v; }
+      const cut = f[c] - pm;
+      if (cut > 0) f[c] -= m * Math.min(D, cut);
+    }
+  }
 }
