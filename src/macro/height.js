@@ -98,11 +98,15 @@ export function macroGrid(world = {}) {
   for (const p of peaks) for (let j = Math.max(0, px2(p.z - p.R * 1.4) | 0); j <= Math.min(n - 1, px2(p.z + p.R * 1.4) | 0); j++) for (let i = Math.max(0, px2(p.x - p.R * 1.4) | 0); i <= Math.min(n - 1, px2(p.x + p.R * 1.4) | 0); i++) {
     const dx = i * CELL - HALF - p.x, dz = j * CELL - HALF - p.z, d = Math.hypot(dx, dz), th = Math.atan2(dz, dx), c = j * n + i;
     let f, scoop = 0; if (p.type === 'horn') {
-      const a1 = hs(p.region, 1, s + 201) * 6.283, Rr = p.R * (1 + .4 * Math.cos(4 * (th - p.a0)) + .15 * Math.cos(7 * th)) * (1 + .3 * Math.cos(2 * (th - a1)));
+      const a1 = hs(p.region, 1, s + 201) * 6.283, Rr = p.R * (1 + .4 * Math.cos(4 * (th - p.a0)) + .15 * Math.cos(7 * th)) * (1 + .5 * Math.cos(2 * (th - a1))) * (1 - .3 * sstep(.2, .9, Math.sin(th - a1)));
       f = Math.pow(Math.max(0, 1 - d / Rr), 1.15) * (.8 + .4 * vn(dx / 220, dz / 220, s + 80));
       for (let k = 0; k < 2; k++) { const an = p.a0 + (k ? 2.1 : -1.9) + (hs(p.region, k, s + 202) - .5) * .8, sd = p.R * (.55 + .25 * hs(p.region, k, s + 203)), d2 = Math.hypot(dx - Math.cos(an) * sd, dz - Math.sin(an) * sd); f = Math.max(f, (.35 + .25 * hs(p.region, k, s + 204)) * Math.pow(Math.max(0, 1 - d2 / (p.R * .35)), 1.2)); }
       for (let k = 0; k < 3; k++) { const an = hs(p.region, k, s + 205) * 6.283, cd = p.R * (.45 + .2 * hs(p.region, k, s + 206)), Rc = p.R * (.28 + .1 * hs(p.region, k, s + 207)), q = Math.hypot(dx - Math.cos(an) * cd, dz - Math.sin(an) * cd) / Rc; if (q < 1) scoop = Math.max(scoop, (1 - q * q) ** .7); }
-    } else if (p.type === 'dome') f = Math.pow(Math.max(0, 1 - (d / p.R) ** 2), 1.5); else f = Math.pow(Math.max(0, 1 - d / p.R), .8) * (.8 + .2 * Math.cos(th - p.a0));
+    } else if (p.type === 'dome') f = Math.pow(Math.max(0, 1 - (d / p.R) ** 2), 1.5); else {
+      const co = Math.cos(p.a0), si = Math.sin(p.a0), al = dx * co + dz * si, ac = -dx * si + dz * co, e = Math.hypot(al / (1.9 * p.R), (ac + 80 * Math.sin(al / 300)) / (.65 * p.R));
+      f = Math.pow(Math.max(0, 1 - e), 1.3) * (.7 + .6 * vn(al / 280 + 40, 3.1, s + 81)) * (.85 + .3 * vn(dx / 200, dz / 200, s + 82));
+      for (let k = 0; k < 4; k++) { const an = hs(p.region, k, s + 205) * 6.283, cd = p.R * (.35 + .25 * hs(p.region, k, s + 206)), Rc = p.R * (.25 + .1 * hs(p.region, k, s + 207)), q = Math.hypot(dx - Math.cos(an) * cd, dz - Math.sin(an) * cd) / Rc; if (q < 1) scoop = Math.max(scoop, (1 - q * q) ** .7); }
+    }
     if (f > 0 && p.h > h[c]) h[c] += (p.h - h[c]) * f;
     if (scoop > 0) h[c] -= 170 * scoop * sstep(.05, .25, f);
   }
@@ -121,7 +125,7 @@ export function macroGrid(world = {}) {
   /* talus relaxation (Jacobi, all lower neighbours): ~38 deg (.78) on most of the map, steeper rock faces (up to 1.3) on a few percent, so no long vertical walls */
   /* G14 / G11: crest cells (convex: the top 3 % of 4-neighbour curvature after incision) and peak cells hold a steeper talus (crest +0.25, peaks 45 deg) instead of being
      skipped: a full skip left 9 % of cells with > 40 m neighbour drops (cliff curtains, macro-check) */
-  const FLU = 230, crest = new Uint8Array(M), CRT = .1, PKT = 1; { const cv = new Float32Array(M); for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const c = j * n + i; cv[c] = 4 * h[c] - h[c - 1] - h[c + 1] - h[c - n] - h[c + n]; } const q = Float32Array.from(cv).sort()[M * .97 | 0]; for (let c = 0; c < M; c++) crest[c] = cv[c] > Math.max(q, 1) ? 1 : 0; }
+  const FLU = 330, crest = new Uint8Array(M), CRT = .1, PKT = 1; { const cv = new Float32Array(M); for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const c = j * n + i; cv[c] = 4 * h[c] - h[c - 1] - h[c + 1] - h[c - n] - h[c + n]; } const q = Float32Array.from(cv).sort()[M * .97 | 0]; for (let c = 0; c < M; c++) crest[c] = cv[c] > Math.max(q, 1) ? 1 : 0; }
   const tal = new Float32Array(M); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const c = j * n + i; tal[c] = (.62 + .5 * vn(i / 11, j / 11, s + 12)) * (.78 + .25 * sstep(450, 1000, h[c])) / .87 + .55 * sstep(.74, .86, vn(i / 9, j / 9, s + 9)) * sstep(.3, .6, vn(i / 40, j / 40, s + 10)); }
   for (let c = 0; c < M; c++) tal[c] = Math.max(tal[c] + (crest[c] ? CRT : 0), pkm[c] ? PKT : 0);
   const relax = (passes) => {
@@ -139,12 +143,17 @@ export function macroGrid(world = {}) {
   /* 5c fall-line fluting: ribs and gullies parallel to the slope on high steep faces (noise across the fall line, long along it) */
   t = performance.now(); { const sl = slopeGrid(h, n), g = Float32Array.from(h);
     for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
+      const c = j * n + i, m = sstep(.55, .85, sl[c]) * sstep(500, 800, g[c]) * sstep(.5, .7, vn(i / 25, j / 25, s + 90)); if (m < .01) continue;
+      const P = 45 + 35 * vn(i / 60, j / 60, s + 91), u = g[c] / P + 1.5 * vn(i / 18, j / 18, s + 92), fr = u - Math.floor(u);
+      h[c] += m * .6 * P * (sstep(.55, .92, fr) - fr);
+    }
+    for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
       const c = j * n + i, A = FLU * sstep(.2, .55, sl[c]) * sstep(350, 900, g[c]); if (A < 1) continue;
       const gx = g[c + 1] - g[c - 1], gz = g[c + n] - g[c - n], m = Math.hypot(gx, gz) || 1, ux = -gz / m, uz = gx / m, x = i * CELL - HALF, z = j * CELL - HALF, q = x * ux + z * uz, a = x * gx / m + z * gz / m;
-      const r = 1 - Math.abs(2 * vn(q / 420, a / 1300, s + 70) - 1), r2 = 1 - Math.abs(2 * vn(q / 170, a / 700, s + 71) - 1);
-      h[c] += A * (.6 * (r - .5) + .4 * (r2 - .5));
+      const r = 1 - Math.abs(2 * vn(q / 420, a / 1300, s + 70) - 1), r2 = 1 - Math.abs(2 * vn(q / 170, a / 700, s + 71) - 1), r4 = 1 - Math.abs(2 * vn(q / 240, a / 900 + .5 * vn(q / 500, a / 500, s + 73), s + 74) - 1);
+      h[c] += A * (.35 * (r - .5) + .3 * (r2 - .5) + .75 * (r4 - .5)) * (.5 + .9 * vn(x / 800, z / 800, s + 75));
     } }
-  relax(10); lap('5c flutes', t);
+  relax(3); lap("5c flutes", t);
   /* 6 flow */
   t = performance.now(); fl = fill(h); acc = accum(fl, n); lap('6 flow', t);
   /* 6b U-shaped main valleys: around high-flow channels (acc >= 300) the walls are cut back to a 4 % bank for ~300 m, then rise steeply */
