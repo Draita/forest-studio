@@ -43,7 +43,7 @@ export function buildChunk(M, Y, x0, z0, size, out) {
 }
 
 /* quadtree over the macro grid (root centred at (cx, cz), 10 km): leaves where dist >= 2.5 * size or at the 312.5 m level; capped at `cap` leaves (coarser instead of more) */
-export const ROOT = 10000, MAXL = 5;
+export const ROOT = 10000, MAXL = 6;
 /* gy = ground height under the camera (scene y): LOD distance uses the height above it */
 export function selectChunks(cx, cz, px, py, pz, cap = 320, gy = 150) {
   const dist = (x0, z0, s) => { const dx = Math.max(0, Math.abs(x0 + s / 2 - px) - s / 2), dz = Math.max(0, Math.abs(z0 + s / 2 - pz) - s / 2); return Math.hypot(dx, Math.max(0, py - gy), dz); };
@@ -51,7 +51,7 @@ export function selectChunks(cx, cz, px, py, pz, cap = 320, gy = 150) {
   const geo = n => { const s = ROOT / (1 << n.l); return [cx - ROOT / 2 + n.i * s, cz - ROOT / 2 + n.j * s, s]; };
   for (let lim = MAXL; lim >= 0; lim--) {
     const out = []; let ok = true;
-    const rec = n => { const [x0, z0, s] = geo(n); if (n.l < lim && dist(x0, z0, s) < 2.5 * s) for (let b = 0; b < 4; b++) rec({ l: n.l + 1, i: n.i * 2 + (b & 1), j: n.j * 2 + (b >> 1) }); else out.push(n); };
+    const rec = n => { const [x0, z0, s] = geo(n); if (n.l < lim && dist(x0, z0, s) < (n.l >= 4 ? 1.2 : 2.5) * s) for (let b = 0; b < 4; b++) rec({ l: n.l + 1, i: n.i * 2 + (b & 1), j: n.j * 2 + (b >> 1) }); else out.push(n); };
     rec(leaves[0]);
     if (out.length <= cap || lim === 0) { leaves = out; break; }
   }
