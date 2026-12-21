@@ -163,8 +163,8 @@ function impMatFor(s) {
   fl = smoothstep(0.75, 1.2, pitch), // 43-69 deg: the side picture lies down into a round crown seen from above (the bake has no view from above)
   tilt = mix(clamp(pitch.mul(0.5), 0, 0.6), float(Math.PI / 2), fl), // the top leans away from a high camera (the side views hold to ~20 deg; the old silhouettes did the same)
   away = vec3(d.x.negate(), 0, d.z.negate()).div(hd),
-  x = positionLocal.x.mul(U.r.mul(mix(float(2), float(1.1), fl))).mul(sc), // seen from above the crown is about half the side picture's width
-  y = positionLocal.y.mul(mix(U.h.mul(1 - cr), U.r.mul(1.1), fl)).mul(sc),
+  x = positionLocal.x.mul(U.r.mul(mix(float(2), float(1.1).mul(r2.mul(0.5).add(0.8)), fl))).mul(sc), // seen from above the crown is about half the side picture's width
+  y = positionLocal.y.mul(mix(U.h.mul(1 - cr), U.r.mul(1.1).mul(r2.mul(0.5).add(0.8)), fl)).mul(sc),
   Zw = vec3(st, 0, ct),
   u2 = vec2(uv().x.add(iv).div(IMPN), uv().y.mul(1 - cr).add(cr).oneMinus()),
   ml = log2(fwidth(u2.x).mul(U.dw).max(fwidth(u2.y).mul(U.dh)).max(1)),
@@ -211,10 +211,11 @@ const e2 = uv().sub(0.5),
   cF0 = SA.rgb.div(SA.a.max(1e-3)).mul(tint),
   lF = cF0.dot(vec3(0.3, 0.59, 0.11)),
   cF = kindOf(s) === 0 ? vec3(0.045, 0.075, 0.07).mul(lF.mul(2.4).add(0.45)) : cF0,
-  rim = nz(atan(e2.y, e2.x).mul(9 / TAU * 2).floor().add(r.mul(50))).sub(0.5).mul(0.24),
-  flatM = rr.lessThan(float(0.94).add(rim)).and(cell2.greaterThan(rr.mul(0.25)).or(kindOf(s) === 0)),
+  ang = atan(e2.y, e2.x),
+  star = float(0.62).add(ang.mul(float(7).add(r.mul(3).floor())).add(r2.mul(6)).sin().abs().mul(0.3)).add(nz(ang.mul(23 / TAU).floor().add(r.mul(50))).sub(0.5).mul(0.14)), // branch tips: a serrated star
+  flatM = rr.lessThan(kindOf(s) === 0 ? star : float(0.94).add(nz(ang.mul(9 / TAU * 2).floor().add(r.mul(50))).sub(0.5).mul(0.24))).and(cell2.greaterThan(rr.mul(0.25)).or(kindOf(s) === 0)),
   isF = fl.greaterThan(0.5);
- mat.colorNode = isF.select(cF.mul(mix(float(0.7), float(1), smoothstep(1, 0.3, rr))).mul(float(GAIN[kindOf(s)])), mix(cb, vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(mix(float(0.95), float(GAIN[kindOf(s)]), smoothstep(200, 800, dist)), float(1), sn)));
+ mat.colorNode = isF.select(cF.mul(mix(float(0.7), float(1.25), smoothstep(0.35, 0.0, rr)).mul(mix(float(1), float(1.35), smoothstep(0.6, 1, rr)))).mul(float(GAIN[kindOf(s)])), mix(cb, vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(mix(float(0.95), float(GAIN[kindOf(s)]), smoothstep(200, 800, dist)), float(1), sn)));
  /* hashed alpha (per screen pixel) against the coverage: a leafless crown bakes as faint twig alpha that a plain alphaTest .5 cut to bare trunks; hashed it reads as the grey twig haze it is */
  mat.opacityNode = mix(float(1), smoothstep(U.cut.mul(0.4).min(60), U.cut.min(120).max(1), dist), nearFade().mul(U.win)).greaterThan(ign()).and(smoothstep(U.cut.sub(25), U.cut, dist).greaterThan(ign())).and(isF.select(flatM, cov.mul(farOut()).greaterThan(mix(float(0.3), ign(), smoothstep(300, 1000, dist))))).select(1, 0);
  mat.alphaTest = 0.5;
@@ -293,13 +294,33 @@ function silMat(s) {
   d = cameraPosition.sub(inst.xyz),
   right = vec3(d.z, 0, d.x.negate()).normalize(),
   hd = vec2(d.x, d.z).length().max(0.01),
-  tilt = clamp(atan(d.y, hd).mul(0.5), 0, 0.6), // top leans away from a high camera, pivot at the base
+  pitch = atan(d.y, hd), // this tree's own view elevation
+  fl = smoothstep(0.75, 1.2, pitch),
+  tilt = mix(clamp(pitch.mul(0.5), 0, 0.6), float(Math.PI / 2), fl), // top leans away from a high camera, pivot at the base
   away = vec3(d.x.negate(), 0, d.z.negate()).div(hd),
   asp = nz(w.mod(512)).mul(0.4).add(0.8), // width / height ratio per instance
   y = positionLocal.y,
   lean = nz(w.div(512).floor()).sub(0.5).mul(0.16).mul(y), // the top leans up to 8 % of the height
-  mat = mats[kindOf(s)].clone();
- mat.positionNode = inst.xyz.add(right.mul(positionLocal.x.mul(asp).mul(0.6).add(lean).mul(k))).add(away.mul(y.mul(tilt.sin()).mul(k))).add(vec3(0, y.mul(tilt.cos()).mul(k), 0));
+  kd = kindOf(s),
+  mat = mats[kd].clone(),
+  wid = asp.mul(0.6).mul(k),
+  yl = mix(k, wid, fl);
+ mat.positionNode = inst.xyz.add(right.mul(positionLocal.x.mul(asp).mul(0.6).add(lean.mul(float(1).sub(fl))).mul(k))).add(away.mul(y.mul(tilt.sin()).mul(yl).sub(wid.mul(0.5).mul(fl)))).add(vec3(0, y.mul(tilt.cos()).mul(yl).add(k.mul(kd === 3 ? 0.8 : 0.67).mul(fl)), 0));
+ // seen from above: a twig disc (denser and darker toward the centre, ragged rim), a dot for a snag; no trunk
+ const e2 = uv().sub(0.5),
+  rr = e2.length().mul(2),
+  rw = nz(w.mod(512)),
+  cell = nz(e2.x.mul(29).floor().add(e2.y.mul(29).floor().mul(57.3)).add(rw.mul(40))),
+  ang = atan(e2.y, e2.x),
+  rad = nz(ang.mul(7 / TAU * 2).floor().add(rw.mul(50))), // radial twigs
+  rimF = float(0.95).add(nz(ang.mul(11 / TAU * 2).floor().add(rw.mul(30))).sub(0.5).mul(0.3)),
+  isF = fl.greaterThan(0.5),
+  dens = float(0.9).sub(rr.mul(0.5)).add(rad.sub(0.5).mul(0.35)),
+  fm = kd === 3 ? rr.lessThan(0.14) : rr.lessThan(rimF).and(cell.lessThan(dens)),
+  fc = vec3(...FIG[kd]).mul(float(0.75).add(rw.mul(0.4))).mul(float(0.65).add(rr.mul(0.5)).add(cell.mul(0.25)));
+ mat.colorNode = isF.select(fc, mat.colorNode);
+ mat.opacityNode = isF.select(fm.and(farOut().greaterThan(ign())).select(1, 0), mat.opacityNode);
+ mat.normalNode = isF.select(cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz, cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz);
  mat.name = 'macroTrees';
  return mat;
 }
@@ -396,7 +417,7 @@ const THIN = new Map(),
    n1 = nz(q.x.floor().add(q.y.floor().mul(57.3)).add(q.z.floor().mul(131.1))),
    q2 = positionLocal.mul(vec3(1.3, 1.1, 1.3)),
    n2 = nz(q2.x.floor().add(q2.y.floor().mul(91.7)).add(q2.z.floor().mul(17.9)));
-  m.opacityNode = smoothstep(3.5, 7, positionWorld.sub(cameraPosition).length()).greaterThan(ign()).select(1, 0); // inside a crown the core's faceted triangles are gone
+  m.opacityNode = smoothstep(40, 60, positionWorld.sub(cameraPosition).length()).greaterThan(ign()).select(1, 0); // inside a crown the core's faceted triangles are gone
   m.alphaTest = 0.5;
   m.colorNode = vec3(0.012, 0.02, 0.019).mul(n1.mul(0.9).add(0.45)).mul(n2.mul(0.5).add(0.75)); // near-black blue-green, only a backdrop for the cards
   return m;
