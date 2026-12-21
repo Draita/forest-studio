@@ -1,9 +1,10 @@
 /* Macro sampler (plan 'How the heights combine', 3a). Pure. M(x, z) = grid(x + wx, z + wz) - L0 + 2 analytic octaves + knolls. */
 import { vn, regionAt, los, N, CELL, HALF } from './height.js';
 import { sstep } from '../lib/util.js';
+import { NF, FCELL } from './fine.js';
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
 const cr = (p0, p1, p2, p3, t) => p1 + .5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
-const bicubic = (a, x, z) => { const u = clamp((x + HALF) / CELL, 0, N - 1.0001), v = clamp((z + HALF) / CELL, 0, N - 1.0001), i = u | 0, j = v | 0, fx = u - i, fz = v - j, r = [0, 0, 0, 0]; for (let b = 0; b < 4; b++) { const row = clamp(j + b - 1, 0, N - 1) * N, g = k => a[row + clamp(i + k, 0, N - 1)]; r[b] = cr(g(-1), g(0), g(1), g(2), fx); } return cr(r[0], r[1], r[2], r[3], fz); };
+const bicubic = (a, x, z, N, CELL) => { const u = clamp((x + HALF) / CELL, 0, N - 1.0001), v = clamp((z + HALF) / CELL, 0, N - 1.0001), i = u | 0, j = v | 0, fx = u - i, fz = v - j, r = [0, 0, 0, 0]; for (let b = 0; b < 4; b++) { const row = clamp(j + b - 1, 0, N - 1) * N, g = k => a[row + clamp(i + k, 0, N - 1)]; r[b] = cr(g(-1), g(0), g(1), g(2), fx); } return cr(r[0], r[1], r[2], r[3], fz); };
 const bil = (a, x, z) => { const u = clamp((x + HALF) / CELL, 0, N - 1.0001), v = clamp((z + HALF) / CELL, 0, N - 1.0001), i = u | 0, j = v | 0, fx = u - i, fz = v - j, c = j * N + i; return (a[c] * (1 - fx) + a[c + 1] * fx) * (1 - fz) + (a[c + N] * (1 - fx) + a[c + N + 1] * fx) * fz; };
 const BK = 128;
 
@@ -13,7 +14,8 @@ export function sampler(g, { wx = 0, wz = 0, L0 = 0 } = {}) {
   const knollH = (x, z) => { let t = 0; const bx = Math.floor(x / BK), bz = Math.floor(z / BK); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const l = idx.get((bx + a) * 4096 + bz + b); if (!l) continue; for (const k of l) { const dx = x - k.x, dz = z - k.z; if (dx * dx + dz * dz > k.len * k.len) continue; const co = Math.cos(k.a), si = Math.sin(k.a), u = dx * co + dz * si, v = -dx * si + dz * co, rho = Math.hypot(u / (u > 0 ? k.len * .22 : k.len * .5), v / (k.len * .25)) * (1 + .2 * (vn(x * .1, z * .1, 5) - .5)), w = 1 - rho; if (w > 0) t += k.h * w * w * (3 - 2 * w); } } return t; };
   /* two analytic octaves under the 20 m cell; amplitudes kept small so the grid stays the landform */
   const oct = (x, z) => (vn(x / 16, z / 16, 71) - .5) * .3 + (vn(x / 8 + 3.3, z / 8 - 1.1, 72) - .5) * .1;
-  const A = (x, z) => bicubic(g.h, x + wx, z + wz) + oct(x + wx, z + wz) + knollH(x + wx, z + wz);
+  const [gh, gn, gc] = g.hf ? [g.hf, NF, FCELL] : [g.h, N, CELL]; /* the 5 m eroded grid (fine.js) when there is one */
+  const A = (x, z) => bicubic(gh, x + wx, z + wz, gn, gc) + oct(x + wx, z + wz) + knollH(x + wx, z + wz);
   const M = (x, z) => A(x, z) - L0, alt = (x, z) => A(x, z);
   const grad = (x, z) => { const e = 5, hx = (A(x + e, z) - A(x - e, z)) / (2 * e), hz = (A(x, z + e) - A(x, z - e)) / (2 * e); return [hx, hz]; };
   return {
