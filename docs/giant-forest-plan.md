@@ -352,6 +352,8 @@ Moved to optional (audit: high cost, low certainty):
 
 Only for a faster machine later. Until then, nothing in phases 0-G may depend on Render mode. The one rule that still applies now: macro chunks and macro impostors must not reach `pt.setScene`. Mark them with `userData.noTrace` and skip them in the tracer's scene walk, so Live GI's BVH stays as small as today.
 
+**Built so far (terrain only):** `src/macro/tracer.js` puts the mountains in a real render as two plain meshes (1.9M triangles) with their ground colour baked top-down into two 4096 px maps, plus the horizon ring. The raster meshes stay `noTrace`, and Live GI's BVH is unchanged. Never compile `groundNodes` into the tracer: it took minutes and ran the GPU out of memory. Still missing: macro trees and rock blocks.
+
 - **Window**: as today. `lodRec` render rules give level 0 within 30 m, in view, or for shadow casters up to 100 m (`main.js:520-565`).
 - **Macro terrain**: chunks at the current split, merged and capped at 300k triangles.
 - **Macro trees**: never impostors (`impostor.js:3`).
