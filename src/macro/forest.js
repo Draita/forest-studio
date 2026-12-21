@@ -425,12 +425,12 @@ const NDARK = new Map(),
  darkMat = (m, kind) => {
   if (!kind && m?.color && !(m.alphaTest > 0)) {
    let b = NDARK.get(m); // bark: dark, so stray branch sticks do not glow orange against the needles
-   if (!b) (b = m.clone()), b.color.multiplyScalar(0.4), NDARK.set(m, b);
+   if (!b) (b = m.clone()), b.color.multiplyScalar(0.2), NDARK.set(m, b);
    return b;
   }
   if (kind || !m?.map || !(m.alphaTest > 0) || !m.color) return m;
   let c = NDARK.get(m);
-  if (!c) (c = m.clone()), c.color.multiplyScalar(0.9), NDARK.set(m, c);
+  if (!c) (c = m.clone()), c.color.multiplyScalar(0.9), c.emissive?.setRGB(0.02, 0.04, 0.025), NDARK.set(m, c); // dark-green ambient floor: near cards read as the impostors do, not pure black
   return c;
  };
 // a conifer's lighter near LODs: the bark part drops out (the cone hides the trunk) and the needle cards are thinned to every n-th card pair (the cone behind them keeps the crown dense)
@@ -488,7 +488,7 @@ const THIN = new Map(),
    n2 = nz(q2.x.floor().add(q2.y.floor().mul(91.7)).add(q2.z.floor().mul(17.9)));
   m.opacityNode = smoothstep(40, 60, positionWorld.sub(cameraPosition).length()).mul(smoothstep(110, 70, cameraPosition.y.sub(positionWorld.y))).greaterThan(ign()).select(1, 0); // also gone seen from high above: the cards carry the crown, a solid black cone read as angular black blobs; // gone within the full-detail band (LOD 0 under 35 m): up close the real cards carry the crown and the solid core read as stacked grey cones
   m.alphaTest = 0.5;
-  m.colorNode = vec3(0.012, 0.02, 0.019).mul(n1.mul(0.9).add(0.45)).mul(n2.mul(0.5).add(0.75)); // near-black blue-green, only a backdrop for the cards
+  m.colorNode = vec3(0.02, 0.04, 0.026).mul(n1.mul(0.9).add(0.45)).mul(n2.mul(0.5).add(0.75)); // near-black blue-green, only a backdrop for the cards
   return m;
  })();
 // soft blue-grey contact shadow under every near spruce (a flat radial-alpha disc on the ground, ~0.95 crown radius), so the stand does not end in a clean cut along the snow
