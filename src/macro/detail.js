@@ -21,8 +21,8 @@ const gul = (x, z, ux, uz, seed, res, wl0, amp0) => {
   }
   return g;
 };
-export function detailH(x, z, y, slope, seed = 0, gx = 0, gz = 0, res = 3, k = 1, G = null, wl0 = 55, amp0 = 9) {
-  const st = sstep(0.3, 0.9, slope);
+export function detailH(x, z, y, slope, seed = 0, gx = 0, gz = 0, res = 3, k = 1, G = null, wl0 = 55, amp0 = 9, lo = 0.3, hi = 0.9) {
+  const st = sstep(lo, hi, slope);
   if (st <= 0) return 0;
   let g;
   if (G) {
@@ -33,12 +33,12 @@ export function detailH(x, z, y, slope, seed = 0, gx = 0, gz = 0, res = 3, k = 1
   return k * st * (0.5 + Math.min(slope, 1.6) * 0.6) * g;
 }
 /* Erosion-scale couloirs for the 20 m grid itself (so every LOD, 2 km and beyond included, carries them): fall-line ridged gullies of 240 m wavelength on steep faces. Adds in place. */
-export function ridgeGrid(h, n, CELL, HALF, seed, amp = 24) {
+export function ridgeGrid(h, n, CELL, HALF, seed, amp = 24, wl0 = 240, lo = 0.3, hi = 0.9) {
   dirsBy.delete(seed + 77);
   const hc = Float32Array.from(h), at = (i, j) => hc[Math.min(n - 1, Math.max(0, j)) * n + Math.min(n - 1, Math.max(0, i))];
   const G = (x, z) => { const i = Math.round((x + HALF) / CELL), j = Math.round((z + HALF) / CELL); return [at(i + 2, j) - at(i - 2, j), at(i, j + 2) - at(i, j - 2)]; };
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const gx = (at(i + 2, j) - at(i - 2, j)) / (4 * CELL), gz = (at(i, j + 2) - at(i, j - 2)) / (4 * CELL);
-    h[j * n + i] += detailH(i * CELL - HALF, j * CELL - HALF, 0, Math.hypot(gx, gz), seed + 77, gx, gz, CELL, 1, G, 240, amp);
+    h[j * n + i] += detailH(i * CELL - HALF, j * CELL - HALF, 0, Math.hypot(gx, gz), seed + 77, gx, gz, CELL, 1, G, wl0, amp, lo, hi);
   }
 }
