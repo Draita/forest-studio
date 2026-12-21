@@ -308,7 +308,7 @@ function makeMesh(s) {
 
 // ---- near band: real meshes of the window's own grown trees (their geometry and materials, simplified by the window's LOD levels) for the macro trees closer than NR[2],
 // instanced per shape part (bark, twig cards, snow...) and LOD band; the impostors dissolve out under them (U.cut). Rebuilt when the camera moved NMOVE m or turned, or the instances changed.
-const NR = [45, 100, 210], // band edges (m): LOD 0 full, 1 the 30 % mesh, 2 the 8 % mesh
+const NR = [35, 100, 210], // band edges (m): LOD 0 full, 1 the 30 % mesh, 2 the 8 % mesh
  NMAX = 700, // real trees at most, all shapes together
  NMOVE = 8,
  NEAR = [], // shape s -> { ims: part x band InstancedMesh }
@@ -329,6 +329,45 @@ const NDARK = new Map(),
   if (!c) (c = m.clone()), c.color.multiplyScalar(0.72), NDARK.set(m, c);
   return c;
  };
+// a conifer's lighter near LODs: the bark part drops out (the cone hides the trunk) and the needle cards are thinned to every n-th card pair (the cone behind them keeps the crown dense)
+const THIN = new Map(),
+ thin = (g, n) => {
+  const k = g.id + '|' + n;
+  let t = THIN.get(k);
+  if (!t) {
+   t = new THREE.BufferGeometry();
+   for (const a in g.attributes) t.setAttribute(a, g.attributes[a]);
+   const I = g.index ? g.index.array : Uint32Array.from({ length: g.attributes.position.count }, (_, i) => i),
+    o = [];
+   for (let i = 0; i + 5 < I.length; i += 6) if (((i / 6) | 0) % n === 0) o.push(I[i], I[i + 1], I[i + 2], I[i + 3], I[i + 4], I[i + 5]);
+   t.setIndex(o);
+   t.boundingBox = g.boundingBox;
+   t.boundingSphere = g.boundingSphere;
+   THIN.set(k, t);
+  }
+  return t;
+ },
+ // the dense dark core of a spruce: a tiered drooping cone (tree-local metres, ground at y0, top at y1, crown radius R), hides the trunk and the sky between the cards
+ coneGeo = (R, y0, y1) => {
+  const P = [],
+   N = 9,
+   M = 10 * N;
+  for (let i = 0; i <= M; i++) {
+   const t = i / M,
+    u = (t * N) % 1,
+    r = R * (1 - t) ** 0.85 * (0.55 + 0.45 * (1 - u) ** 1.5);
+   P.push(new THREE.Vector2(Math.max(0.02, r), y0 + (y1 - y0) * t));
+  }
+  return new THREE.LatheGeometry(P, 14);
+ },
+ coneMat = (() => {
+  const m = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0, side: THREE.DoubleSide }),
+   q = positionLocal.mul(vec3(7, 9, 7)),
+   n1 = nz(q.x.floor().add(q.y.floor().mul(57.3)).add(q.z.floor().mul(131.1))),
+   n2 = nz(q.x.mul(3.1).floor().add(q.y.mul(2.3).floor().mul(91.7)).add(q.z.mul(3.1).floor().mul(17.9)));
+  m.colorNode = vec3(0.024, 0.044, 0.043).mul(n1.mul(0.9).add(0.45)).mul(n2.mul(0.5).add(0.75)); // dark blue-green needle mass, speckled
+  return m;
+ })();
 function nearFree(s) {
  const n = NEAR[s];
  if (!n) return;
@@ -337,6 +376,7 @@ function nearFree(s) {
 }
 function nearHide(s) {
  NEAR[s]?.ims.forEach(im => (im.visible = false));
+ if (NEAR[s]?.cone) NEAR[s].cone.visible = false;
  const m = IMP[s]?.mat;
  if (m) m.userData.U.cut.value = 0;
 }
@@ -386,7 +426,21 @@ function nearUpdate(cp, ca, changed) {
    n.ims.forEach(im => (im.removeFromParent(), im.dispose()));
    n.ims = [];
    n.parts = parts;
+   n.cone?.removeFromParent();
+   n.cone?.geometry.dispose();
+   n.cone = null;
   }
+  if (!kindOf(s) && !n.cone) {
+   const bb = parts.reduce((m, L) => m.union(L.geo.boundingBox), new THREE.Box3()),
+    c = (n.cone = new THREE.InstancedMesh(coneGeo(0.5 * Math.max(bb.max.x, -bb.min.x, bb.max.z, -bb.min.z), cr * ymax, 0.96 * ymax), coneMat, NMAX));
+   c.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(NMAX * 3), 3);
+   c.frustumCulled = false;
+   c.userData.noTrace = true;
+   c.name = 'macro-near-cone-' + s;
+   ST.scene.add(c);
+  }
+  const AA = [],
+   CC = [];
   lists[s].forEach((l, k) => {
    const nn = l.length,
     A = new Float32Array(nn * 16),
@@ -402,10 +456,13 @@ function nearUpdate(cp, ca, changed) {
     const t = 0.85 + 0.3 * ((((w * 0.6180339) % 1) + 1) % 1);
     nc.setRGB(t, t * (0.97 + 0.06 * ((w * 0.3819) % 1)), t).toArray(Cc, j * 3);
    }
+   AA.push(A);
+   CC.push(Cc);
    parts.forEach((L, pj) => {
+    if (!kindOf(s) && k && L.vox?.d) return; // conifer LOD 1 / 2: no bark part
     let im = n.ims[pj * 3 + k];
     if (!im) {
-     im = new THREE.InstancedMesh(geoAt(L, k), darkMat(L.mats?.[k] ?? L.mat, kindOf(s)), NMAX);
+     im = new THREE.InstancedMesh(kindOf(s) || !k ? geoAt(L, k) : thin(L.geo, k === 1 ? 2 : 3), darkMat(L.mats?.[k] ?? L.mat, kindOf(s)), NMAX);
      im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(NMAX * 3), 3);
      im.frustumCulled = false;
      im.receiveShadow = true;
@@ -421,6 +478,13 @@ function nearUpdate(cp, ca, changed) {
     im.visible = nn > 0 && !ST.tracing;
    });
   });
+  if (n.cone) {
+   let o = 0;
+   AA.forEach((A, k) => (n.cone.instanceMatrix.array.set(A, o * 16), n.cone.instanceColor.array.set(CC[k], o * 3), (o += A.length / 16)));
+   n.cone.instanceMatrix.needsUpdate = n.cone.instanceColor.needsUpdate = true;
+   n.cone.count = o;
+   n.cone.visible = o > 0 && !ST.tracing;
+  }
   // the impostors dissolve out under the real trees only while this cap holds them all (past it the farthest keep their impostor: cut shrinks to the farthest real tree)
   e.mat.userData.U.cut.value = C.length >= NMAX ? Math.max(0, Math.min(NR[2] - 25, Math.sqrt(C[NMAX - 1][2]) - 4)) : NR[2] - 25;
  }
@@ -523,6 +587,6 @@ export const macroForest = {
  trace(on) {
   ST.tracing = on;
   shapes.forEach((h, s) => (h.visible = !on && sm.slots[s].end > 0));
-  NEAR.forEach(n => n?.ims.forEach(im => (im.visible = !on && im.count > 0)));
+  NEAR.forEach(n => (n?.ims.forEach(im => (im.visible = !on && im.count > 0)), n?.cone && (n.cone.visible = !on && n.cone.count > 0)));
  }
 };
