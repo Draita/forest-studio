@@ -42,7 +42,7 @@ export default defineNode({
    expect(o) {
     const m = o.spec.modules;
     if (!m.some(x => x.type === 'balcony')) return 'no balconies';
-    if (!m.some(x => x.type === 'canopy')) return 'no canopy';
+    if (!m.some(x => x.type === 'canopy' || x.type === 'shopfront')) return 'no canopy or shop front'; /* a shop bay replaces the canopy on its wall (modernModules.js) */
     return m.every(x => Number.isFinite(x.y) && Number.isFinite(x.u)) || 'non-finite module';
    }
   },
