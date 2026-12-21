@@ -70,9 +70,8 @@ export function fineGrid({ h, water, lakeId, mtnH, s }) {
     { const kd = .08, p = Float32Array.from(f); for (let c = n + 1; c < M - n - 1; c++) if (w[c]) f[c] += kd * w[c] * (p[c - 1] + p[c + 1] + p[c - n] + p[c + n] - 4 * p[c]); }
     for (let p = 0; p < 2; p++) for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const c = j * n + i; if (!w[c]) continue; for (let k = 0; k < 4; k++) { const q = c + NB[k]; if (!w[q]) continue; const d = f[c] - f[q], e = Math.abs(d) - TAL * ND[k]; if (e > 0) { const g = Math.sign(d) * .25 * e; f[c] -= g; f[q] += g; } } }
   }
-  warp(f, wn, n, s);
   facets(f, wn, n, s);
-  crest(f, wn, n, s);
+  chutes(f, wn, n, s);
   for (let c = 0; c < M; c++) f[c] = Math.min(f[c], mtnH);
   return f;
 }
@@ -123,41 +122,42 @@ function facets(f, w, n, s) {
   for (let j = 1; j < n - 1; j++) for (let c = j * n + 1, e = c + n - 2; c < e; c++) if (w[c]) f[c] += .15 * w[c] * (big[c - 1] + big[c + 1] + big[c - n] + big[c + n] - 4 * big[c]);
 }
 
-/* spurs of different width, spacing and lean: the ground is read from a point moved by a smooth field (350 m and 140 m waves), which widens some spurs, pinches others and tips their crests to one side. Fades out toward water and on low ground. */
-function warp(f, w, n, s) {
-  const G = 8, g = Math.ceil((n - 1) / G) + 1, dx = new Float32Array(g * g), dz = new Float32Array(g * g), src = Float32Array.from(f);
-  for (let b = 0; b < g; b++) for (let a = 0; a < g; a++) {
-    const x = a * G * FCELL, z = b * G * FCELL, c = Math.min(n - 1, b * G) * n + Math.min(n - 1, a * G);
-    const m = w[c] * sstep(450, 700, src[c]);
-    dx[b * g + a] = m * (120 * (vn(x / 380, z / 380, s + 71) - .5) + 40 * (vn(x / 140, z / 140, s + 72) - .5)) / FCELL;
-    dz[b * g + a] = m * (120 * (vn(x / 380, z / 380, s + 73) - .5) + 40 * (vn(x / 140, z / 140, s + 74) - .5)) / FCELL;
+/* Face relief on steep ground: chutes that follow the fall line with sharp buttresses between them. One 256 x 256 tile (6 m a pixel) holds ridged noise
+   stretched along the chute direction at three widths (about 25, 50 and 100 m) with irregular lengths. Each cell reads it in a frame turned to the local fall
+   line, taken from the 20 m lattice and snapped to 24 directions; two neighbouring directions are cross-faded. */
+let tile = null;
+const hs = (a, b, c) => { let x = Math.imul(a, 374761393) ^ Math.imul(b, 668265263) ^ Math.imul(c, 1274126177); x = Math.imul(x ^ x >>> 13, 1103515245); return ((x ^ x >>> 16) >>> 0) / 4294967296; };
+const pn = (x, y, px, py, c) => { const u = x * px / 256, v = y * py / 256, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, s = a * a * (3 - 2 * a), q = b * b * (3 - 2 * b), I = k => (k % px + px) % px, J = k => (k % py + py) % py; return (hs(I(i), J(j), c) * (1 - s) + hs(I(i + 1), J(j), c) * s) * (1 - q) + (hs(I(i), J(j + 1), c) * (1 - s) + hs(I(i + 1), J(j + 1), c) * s) * q; };
+const mkTile = () => {
+  const T = new Float32Array(256 * 256);
+  for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+    let m = 0;
+    for (const [px, py, k, a] of [[32, 6, 1, 1], [16, 4, 2, .85], [54, 15, 3, .6]]) {
+      const r = 1 - Math.abs(2 * pn(x, y, px, py, k * 7) - 1), len = sstep(.1, .4, pn(x, y, px / 2 | 0 || 1, py, k * 7 + 3));
+      m = Math.max(m, a * sstep(.4, .75, r) * (.35 + .65 * len));
+    }
+    T[y * 256 + x] = m;
   }
+  return T;
+};
+function chutes(f, w, n, s) {
+  tile ||= mkTile();
+  const S = 24, G = 4, g = ((n - 1) / G | 0) + 1, i1 = new Uint8Array(g * g), wt = new Float32Array(g * g), md = new Float32Array(g * g), L = new Float32Array(g * g), cs = [], sn = [];
+  for (let k = 0; k < S; k++) { cs.push(Math.cos(k * 2 * Math.PI / S)); sn.push(Math.sin(k * 2 * Math.PI / S)); }
+  for (let b = 0; b < g; b++) for (let a = 0; a < g; a++) L[b * g + a] = f[Math.min(n - 1, b * G) * n + Math.min(n - 1, a * G)];
+  for (let b = 2; b < g - 2; b++) for (let a = 2; a < g - 2; a++) {
+    const o = b * g + a, c = (b * G) * n + a * G, h = L[o];
+    if (!w[c] || h < 450) continue;
+    const gx = (L[o + 1] - L[o - 1]) / (2 * G * FCELL), gz = (L[o + g] - L[o - g]) / (2 * G * FCELL), sl = Math.hypot(gx, gz);
+    const sx = L[o + 2] + L[o + 1] - L[o - 1] - L[o - 2], sz = L[o + 2 * g] + L[o + g] - L[o - g] - L[o - 2 * g], u = Math.atan2(sz, sx) / (2 * Math.PI) * S, k = Math.floor(u);
+    i1[o] = (k % S + S) % S; wt[o] = 1 - (u - k);
+    md[o] = w[c] * sstep(.35, .65, sl) * sstep(450, 600, h) * sstep(.2, .4, vn(a * G * FCELL / 260, b * G * FCELL / 260, s + 91)) * (48 + 30 * vn(a * G * FCELL / 150, b * G * FCELL / 150, s + 92));
+  }
+  const bil = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, o = (yi & 255) * 256 + (xi & 255), o1 = (xi + 1 & 255) - (xi & 255), o2 = ((yi + 1 & 255) - (yi & 255)) * 256; return (tile[o] * (1 - fx) + tile[o + o1] * fx) * (1 - fy) + (tile[o + o2] * (1 - fx) + tile[o + o2 + o1] * fx) * fy; };
   for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
-    const a = Math.min(g - 2, i / G | 0), b = Math.min(g - 2, j / G | 0), u = i / G - a, v = j / G - b, o = b * g + a;
-    const X = (dx[o] * (1 - u) + dx[o + 1] * u) * (1 - v) + (dx[o + g] * (1 - u) + dx[o + g + 1] * u) * v;
-    if (!X && !dz[o] && !dz[o + 1] && !dz[o + g] && !dz[o + g + 1]) continue;
-    const Z = (dz[o] * (1 - u) + dz[o + 1] * u) * (1 - v) + (dz[o + g] * (1 - u) + dz[o + g + 1] * u) * v;
-    const x = Math.max(0, Math.min(n - 1.001, i + X)), y = Math.max(0, Math.min(n - 1.001, j + Z)), xi = x | 0, yi = y | 0, fx = x - xi, fy = y - yi, q = yi * n + xi;
-    const vv = (src[q] * (1 - fx) + src[q + 1] * fx) * (1 - fy) + (src[q + n] * (1 - fx) + src[q + n + 1] * fx) * fy, o2 = j * n + i;
-    f[o2] = src[o2] + 24 * Math.tanh((vv - src[o2]) / 24); /* never more than 24 m from the unwarped ground */
-  }
-}
-/* horns with a steeper side and uneven notches. The height is compared with its 140 m mean (box blur on a 20 m grid, interpolated back): where it stands above it a third of the excess is added, tilted toward one side, and where a wide, irregular noise is high the crest is cut down in a notch.
-   Between notches the ridge stays quiet for a long stretch. */
-function crest(f, w, n, s) {
-  const m = (n - 1) / FR + 1, a = new Float32Array(m * m), t = new Float32Array(m * m), R = 3, ne = new Float32Array(m * m * 3);
-  for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) { const o = (j * m + i) * 3, x = i * FR, y = j * FR; ne[o] = vn(x / 40, y / 40, s + 81); ne[o + 1] = vn(x / 17, y / 17, s + 83); ne[o + 2] = vn(x / 55, y / 55, s + 84); }
-  for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) a[j * m + i] = f[j * FR * n + i * FR];
-  for (let p = 0; p < 2; p++) {
-    for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) { let u = 0; for (let d = -R; d <= R; d++) u += a[j * m + Math.max(0, Math.min(m - 1, i + d))]; t[j * m + i] = u / (2 * R + 1); }
-    for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) { let u = 0; for (let d = -R; d <= R; d++) u += t[Math.max(0, Math.min(m - 1, j + d)) * m + i]; a[j * m + i] = u / (2 * R + 1); }
-  }
-  for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
-    const c = j * n + i, q = w[c] * sstep(450, 700, f[c]); if (!q) continue;
-    const x = i / FR, y = j / FR, xi = Math.min(m - 2, x | 0), yi = Math.min(m - 2, y | 0), fx = x - xi, fy = y - yi, o = yi * m + xi;
-    const d = f[c] - ((a[o] * (1 - fx) + a[o + 1] * fx) * (1 - fy) + (a[o + m] * (1 - fx) + a[o + m + 1] * fx) * fy);
-    if (d <= 0) continue;
-    const k = (o + m) * 3, h = (o + 1) * 3, l = (o + m + 1) * 3, o3 = o * 3, z = (u) => (ne[o3 + u] * (1 - fx) + ne[h + u] * fx) * (1 - fy) + (ne[k + u] * (1 - fx) + ne[l + u] * fx) * fy, e = z(0), nt = sstep(.62, .8, z(1)) * sstep(.45, .6, e);
-    f[c] += q * d * (.34 * (.5 + e) - 1.1 * nt) * (1 + .5 * (z(2) - .5));
+    const o = (j >> 2) * g + (i >> 2), d = md[o]; if (d <= 0) continue;
+    const x = i * FCELL / 6, z = j * FCELL / 6, k = i1[o], q = (k + 1) % S, a = wt[o];
+    const v = a * bil(-x * sn[k] + z * cs[k], x * cs[k] + z * sn[k]) + (1 - a) * bil(-x * sn[q] + z * cs[q], x * cs[q] + z * sn[q]);
+    f[j * n + i] -= Math.min(38, d * v);
   }
 }
