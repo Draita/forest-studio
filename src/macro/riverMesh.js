@@ -21,7 +21,9 @@ function build() {
  const { wx, wz } = macro.world;
  const { P, I } = ribbonGeo(ribbons(macro.grid), macro.S.M, wx, wz);
  /* drop segments that would float or show as dashes: the strip is flat across, so on a slope one bank rises above it (white dashes) */
- const M = macro.S.M, keep = [], bad = i => { const x = P[i * 3], z = P[i * 3 + 2]; return Math.abs(M(x, z) - P[i * 3 + 1]) > 0.7; };
+ const M = macro.S.M;
+ for (let i = 0; i < P.length / 3; i++) P[i * 3 + 1] = M(P[i * 3], P[i * 3 + 2]) + 0.25; // every vertex follows the macro ground (the strip was flat across the channel and floated over or cut through slopes)
+ const keep = [], bad = i => { const x = P[i * 3], z = P[i * 3 + 2]; return Math.abs(M(x, z) - P[i * 3 + 1]) > 0.7; };
  for (let k = 0; k < I.length; k += 6) if (![0, 1, 2, 5].some(j => bad(I[k + j]))) keep.push(...I.slice(k, k + 6));
  const geo = new THREE.BufferGeometry();
  geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
