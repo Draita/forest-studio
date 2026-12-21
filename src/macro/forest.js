@@ -88,7 +88,13 @@ function makeMat(kind) {
    h1 = fract(hash(cp.x.mul(7).floor().add(cp.y.mul(7).floor().mul(131.7)))),
    h2 = fract(hash(cp.x.mul(17).floor().add(cp.y.mul(17).floor().mul(77.3)).add(5.5)));
   clump = h1.mul(0.6).add(h2.mul(0.4)); // twig clumps with dark gaps between them
-  m = edge.lessThan(1).and(fine.greaterThan(float(0.4).add(edge.mul(0.3)))).and(clump.greaterThan(0.33)).or(tk);
+  /* branches, not per-pixel dust: radial boughs that fork (two angular scales, swirled by the radius), at least ~1.6 px wide at any distance (fwidth), thicker toward the centre */
+  const pw = fwidth(x).max(1e-5),
+   ang = atan(e.y, e.x).div(Math.PI * 2).add(sin(e.length().mul(7).add(r2.mul(9))).mul(0.06).add(sin(e.x.mul(11).add(e.y.mul(5))).mul(0.03))), // warped: boughs bend and fork, not a starburst
+   rr = e.length(),
+   bough = (K, sw, o) => fract(ang.mul(K).add(rr.mul(sw)).add(o).add(r2.mul(7))).sub(0.5).abs().mul(2 * Math.PI / K).mul(rr.max(0.08)).mul(R.x), // distance to the bough, in x units
+   tw = bough(9, 0.9, 0).lessThan(pw.mul(float(0.8).add(float(1).sub(rr).mul(1.4)))).or(bough(23, 1.7, 0.31).lessThan(pw.mul(1.1)));
+  m = edge.lessThan(1).and(tw).and(clump.greaterThan(0.25)).and(fine.greaterThan(edge.mul(0.25))).or(tk);
  }
  m = m.and(smoothstep(kind === 0 ? 6 : 18, kind === 0 ? 22 : 45, dist).greaterThan(ign())).and(mix(float(1), smoothstep(60, 120, dist), nearFade()).greaterThan(ign())).and(farOut().greaterThan(ign())); // dithered fade-in 150-300 m, fade-out 2.2-2.6 km
  const base = vec3(...FIG[kind]).mul(r.mul(0.4).add(0.8)).mul(vec3(r2.mul(0.2).add(0.9), 1, float(1.1).sub(r2.mul(0.2)))),
@@ -200,10 +206,10 @@ function impMatFor(s) {
  mat.positionNode = ctr.add(rw.mul(positionLocal.x.mul(U.R).mul(2).mul(sc))).add(uw.mul(positionLocal.y.sub(0.5).mul(U.R).mul(2).mul(sc)));
  const cb0 = A.rgb.div(A.a.max(1e-3)).mul(tint),
   lum0 = cb0.dot(vec3(0.3, 0.59, 0.11)),
-  ndl = vec3(0.09, 0.2, 0.12).mul(lum0.mul(3).add(0.6)), // spruce green keyed by the bake's own shading, lifted
-  cb = kd === 0 ? mix(cb0, ndl, 0.45).mul(1.5) : cb0,
-  lum = cb.dot(vec3(0.3, 0.59, 0.11)),
-  sn = smoothstep(0.3, 0.6, lum).mul(0.7); // snow on the branches: white with soft shading
+  /* the spruce bake is pale (needle card x snow, mean lum 0.8) where the window's trees read dark green: its tone is kept as the shading only, over the window's green; snow only on the brightest texels */
+  cb = kd === 0 ? vec3(0.07, 0.15, 0.09).mul(lum0.mul(1.8).add(0.3)).mul(tint) : cb0,
+  lum = kd === 0 ? lum0 : cb.dot(vec3(0.3, 0.59, 0.11)),
+  sn = (kd === 0 ? smoothstep(0.62, 0.9, lum) : smoothstep(0.3, 0.6, lum)).mul(0.7); // snow on the branches: white with soft shading
  mat.colorNode = mix(cb, vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(mix(float(0.95), float(GAIN[kd]), smoothstep(200, 800, dist)), float(1), sn));
  /* hashed alpha against the coverage: a leafless crown bakes as faint twig alpha that a plain alphaTest .5 cut to bare trunks (hashed it reads as the grey twig haze it is) */
  const fadeIn = mix(float(1), smoothstep(U.cut.mul(0.4).min(60), U.cut.min(120).max(1), dist), nearFade().mul(U.win)).greaterThan(ign());

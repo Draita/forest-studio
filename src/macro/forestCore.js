@@ -19,12 +19,12 @@ const inWindow = (ix, iz) => ix * CHUNK >= -WIN && ix * CHUNK + CHUNK <= WIN && 
 
 // one chunk -> { ix, iz, n, counts[NS], start[NS], data, bb }. data: n x [x, y, z, w] float32 sorted by shape, then priority (high first), so a prefix is a priority thinning.
 // w = yaw (9 bits) | scale k x 600 (10 bits) << 9, as an integer-valued float (exact below 2^24): the vertex shader splits it with mod / floor.
-export function buildChunk(world, S, ix, iz) {
+export function buildChunk(world, S, ix, iz, edge) {
  const rows = chunkTrees(world, S, ix * CHUNK, iz * CHUNK, CHUNK),
   idx = [];
  for (let i = 0; i < rows.length / ROW; i++) {
   const r = i * ROW;
-  if (Math.max(Math.abs(rows[r]), Math.abs(rows[r + 2])) >= WIN) idx.push(i);
+  if (Math.max(Math.abs(rows[r]), Math.abs(rows[r + 2])) >= WIN && !(edge && edge(rows[r], rows[r + 2]) < 2)) idx.push(i); /* none within 2 m of the painted river's edge */
  }
  idx.sort((a, b) => rows[a * ROW + 5] - rows[b * ROW + 5] || rows.pri[b] - rows.pri[a]);
  const n = idx.length,
