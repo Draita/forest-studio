@@ -29,9 +29,11 @@ export function sampler(g, { wx = 0, wz = 0, L0 = 0 } = {}) {
   };
 }
 
+/* the datum: the ground the sampler draws there (the 5 m grid can lie metres off the 20 m one) */
+const datum = (g, x, z) => g.hf ? bicubic(g.hf, x, z, NF, FCELL) : bil(g.h, x, z);
 /* 3a: score candidate spots (valley floor, slope < 15 deg, open view to peaks, water within 1 km) */
 export function pickWindow(g) {
-  if (g.trunk) { const x = Math.round(g.trunk.x / 100) * 100, z = Math.round(g.trunk.z / 100) * 100; return { wx: x, wz: z, L0: bil(g.h, x, z), score: 9 }; }
+  if (g.trunk) { const x = Math.round(g.trunk.x / 100) * 100, z = Math.round(g.trunk.z / 100) * 100; return { wx: x, wz: z, L0: datum(g, x, z), score: 9 }; }
   let best = null; const lim = HALF - 650;
   for (let z = -lim; z <= lim; z += 100) for (let x = -lim; x <= lim; x += 100) {
     const h0 = bil(g.h, x, z), wd = bil(g.water, x, z); if (wd < 1) continue;
@@ -40,7 +42,7 @@ export function pickWindow(g) {
     let view = 0; for (const p of g.peaks) { const d = Math.hypot(p.x - x, p.z - z); if (d < 7000 && los(g.h, x, z, h0 + 20, p.x, p.z, p.h)) view++; }
     let wmin = wd; for (const [a, b] of [[500, 0], [-500, 0], [0, 500], [0, -500]]) wmin = Math.min(wmin, bil(g.water, clamp(x + a, -HALF, HALF), clamp(z + b, -HALF, HALF)));
     const score = 1.5 * (1 - sstep(.12, .27, sl)) + sstep(0, 250, ring - h0) + (1 - sstep(300, 1000, wmin)) + Math.min(1, view / 2) + (sl > .268 ? -2 : 0);
-    if (!best || score > best.score) best = { score, wx: x, wz: z, L0: h0 };
+    if (!best || score > best.score) best = { score, wx: x, wz: z };
   }
-  return { wx: best.wx, wz: best.wz, L0: best.L0, score: best.score };
+  return { wx: best.wx, wz: best.wz, L0: datum(g, best.wx, best.wz), score: best.score };
 }
