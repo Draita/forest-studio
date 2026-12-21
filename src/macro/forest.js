@@ -204,18 +204,20 @@ function impMatFor(s) {
   sn = smoothstep(0.3, 0.6, lum).mul(0.7); // snow on the branches: white with soft shading, not blue-grey blotches
 const e2 = uv().sub(0.5),
   rr = e2.length().mul(2),
-  cell = nz(e2.x.mul(23).floor().add(e2.y.mul(23).floor().mul(57.3)).add(r.mul(40))),
-  cell2 = nz(e2.x.mul(11).floor().mul(7.7).add(e2.y.mul(11).floor().mul(31.1)).add(r2.mul(40))),
-  su = vec2(iv.add(float(0.25).add(cell.mul(0.5))).div(IMPN), float(0.78).sub(cell2.mul(0.22))), // a crown texel from the middle of the side view, per cell
-  SA = U.tA.sample(su).level(lv),
+  cell2 = nz(e2.x.mul(13).floor().mul(7.7).add(e2.y.mul(13).floor().mul(31.1)).add(r2.mul(40))),
+  SA = U.tA.sample(vec2(iv.add(0.5).div(IMPN), 0.72)).level(lv.add(3)), // one smooth crown colour per tree from the side bake (a per-texel sample read as pixel noise)
   cF0 = SA.rgb.div(SA.a.max(1e-3)).mul(tint),
   lF = cF0.dot(vec3(0.3, 0.59, 0.11)),
-  cF = kindOf(s) === 0 ? vec3(0.045, 0.075, 0.07).mul(lF.mul(2.4).add(0.45)) : cF0,
   ang = atan(e2.y, e2.x),
-  star = float(0.62).add(ang.mul(float(7).add(r.mul(3).floor())).add(r2.mul(6)).sin().abs().mul(0.3)).add(nz(ang.mul(23 / TAU).floor().add(r.mul(50))).sub(0.5).mul(0.14)), // branch tips: a serrated star
-  flatM = rr.lessThan(kindOf(s) === 0 ? star : float(0.94).add(nz(ang.mul(9 / TAU * 2).floor().add(r.mul(50))).sub(0.5).mul(0.24))).and(cell2.greaterThan(rr.mul(0.25)).or(kindOf(s) === 0)),
+  sun = positionWorld.xz.sub(inst.xz).div(U.r.mul(sc).mul(0.6)).dot(vec2(0.6, 0.8)), // fixed world light direction: a sunlit and a shaded side
+  sh = sun.mul(0.35).add(0.85).clamp(0.55, 1.2),
+  lobe = ang.mul(r.mul(3).floor().add(5)).add(r2.mul(6)).sin().mul(0.5).add(0.5), // 5-7 sub-clumps
+  star = float(0.7).add(ang.mul(float(3).add(r.mul(3).floor())).add(r2.mul(6)).sin().abs().mul(0.2)).add(nz(ang.mul(31 / TAU).floor().add(r.mul(50))).sub(0.5).mul(0.12)), // branch tips: a serrated star
+  tip = smoothstep(star.sub(0.2), star, rr),
+  cF = kindOf(s) === 0 ? vec3(0.06, 0.11, 0.09).mul(lF.mul(2.4).add(0.45)).mul(float(0.5).add(rr.mul(0.7))).mul(tip.mul(0.9).add(1)) : mix(cF0, vec3(lF), 0.5).mul(float(0.72).add(lobe.mul(0.5).mul(smoothstep(0.1, 0.7, rr)))),
+  flatM = kindOf(s) === 0 ? rr.lessThan(star) : rr.lessThan(float(0.66).add(lobe.mul(0.3))).and(cell2.greaterThan(rr.mul(0.4).add(0.1))),
   isF = fl.greaterThan(0.5);
- mat.colorNode = isF.select(cF.mul(mix(float(0.7), float(1.25), smoothstep(0.35, 0.0, rr)).mul(mix(float(1), float(1.35), smoothstep(0.6, 1, rr)))).mul(float(GAIN[kindOf(s)])), mix(cb, vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(mix(float(0.95), float(GAIN[kindOf(s)]), smoothstep(200, 800, dist)), float(1), sn)));
+ mat.colorNode = isF.select(cF.mul(sh).mul(float(GAIN[kindOf(s)])), mix(cb, vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(mix(float(0.95), float(GAIN[kindOf(s)]), smoothstep(200, 800, dist)), float(1), sn)));
  /* hashed alpha (per screen pixel) against the coverage: a leafless crown bakes as faint twig alpha that a plain alphaTest .5 cut to bare trunks; hashed it reads as the grey twig haze it is */
  mat.opacityNode = mix(float(1), smoothstep(U.cut.mul(0.4).min(60), U.cut.min(120).max(1), dist), nearFade().mul(U.win)).greaterThan(ign()).and(smoothstep(U.cut.sub(25), U.cut, dist).greaterThan(ign())).and(isF.select(flatM, cov.mul(farOut()).greaterThan(mix(float(0.3), ign(), smoothstep(300, 1000, dist))))).select(1, 0);
  mat.alphaTest = 0.5;
@@ -310,14 +312,16 @@ function silMat(s) {
  const e2 = uv().sub(0.5),
   rr = e2.length().mul(2),
   rw = nz(w.mod(512)),
-  cell = nz(e2.x.mul(29).floor().add(e2.y.mul(29).floor().mul(57.3)).add(rw.mul(40))),
+  cell = nz(e2.x.mul(13).floor().add(e2.y.mul(13).floor().mul(57.3)).add(rw.mul(40))),
   ang = atan(e2.y, e2.x),
-  rad = nz(ang.mul(7 / TAU * 2).floor().add(rw.mul(50))), // radial twigs
-  rimF = float(0.95).add(nz(ang.mul(11 / TAU * 2).floor().add(rw.mul(30))).sub(0.5).mul(0.3)),
   isF = fl.greaterThan(0.5),
-  dens = float(0.9).sub(rr.mul(0.5)).add(rad.sub(0.5).mul(0.35)),
-  fm = kd === 3 ? rr.lessThan(0.14) : rr.lessThan(rimF).and(cell.lessThan(dens)),
-  fc = vec3(...FIG[kd]).mul(float(0.75).add(rw.mul(0.4))).mul(float(0.65).add(rr.mul(0.5)).add(cell.mul(0.25)));
+  lobe = ang.mul(rw.mul(3).floor().add(5)).add(rw.mul(9)).sin().mul(0.5).add(0.5),
+  star = float(0.7).add(ang.mul(float(3).add(rw.mul(3).floor())).add(rw.mul(9)).sin().abs().mul(0.2)),
+  sun = positionWorld.xz.sub(inst.xz).div(wid.mul(0.5).max(0.5)).dot(vec2(0.6, 0.8)),
+  sh = sun.mul(0.35).add(0.85).clamp(0.55, 1.2),
+  fm = kd === 3 ? rr.lessThan(0.14) : kd === 0 ? rr.lessThan(star) : rr.lessThan(float(0.66).add(lobe.mul(0.3))).and(cell.greaterThan(rr.mul(0.4).add(0.1))),
+  b0 = vec3(...FIG[kd]).mul(float(0.75).add(rw.mul(0.4))),
+  fc = (kd === 0 ? b0.mul(float(0.6).add(rr.mul(0.8))).mul(smoothstep(star.sub(0.2), star, rr).mul(0.9).add(1)) : mix(b0, vec3(b0.dot(vec3(0.3, 0.59, 0.11))), 0.5).mul(float(0.72).add(lobe.mul(0.5).mul(smoothstep(0.1, 0.7, rr))))).mul(sh);
  mat.colorNode = isF.select(fc, mat.colorNode);
  mat.opacityNode = isF.select(fm.and(farOut().greaterThan(ign())).select(1, 0), mat.opacityNode);
  mat.normalNode = isF.select(cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz, cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz);
