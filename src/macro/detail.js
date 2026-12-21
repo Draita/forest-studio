@@ -42,3 +42,24 @@ export function ridgeGrid(h, n, CELL, HALF, seed, amp = 24, wl0 = 240, lo = 0.3,
     h[j * n + i] += detailH(i * CELL - HALF, j * CELL - HALF, 0, Math.hypot(gx, gz), seed + 77, gx, gz, CELL, 1, G, wl0, amp, lo, hi);
   }
 }
+
+/* Window gullies (only ever lower the ground): V-section channels along the macro fall line, spaced sp m across it with jittered positions, floors sharp, shoulders rounded,
+   depth varies slowly along the line and fades on flat ground. Per pivot corner like detailH (smooth in space); a lowering-only carve along the flow cannot close a pit. */
+const gulq = (x, z, ux, uz, seed, sp, depth) => {
+  const q = x * -uz + z * ux, a = x * ux + z * uz, k = Math.floor(q / sp);
+  let r = 0;
+  for (let o = -1; o <= 1; o++) {
+    const n = vn((k + o) * 3.7, a / 260, seed + 900), c = (k + o + 0.5 + 0.7 * (vn((k + o) * 5.1, a / 140, seed + 910) - 0.5)) * sp;
+    const d = Math.abs(q - c) / (0.3 * sp), s = Math.max(0, 1 - d);
+    r = Math.max(r, depth * sstep(0.3, 0.7, n) * s * s);
+  }
+  return r;
+};
+export function gulleyH(x, z, slope, seed, G, sp = 60, depth = 7, lo = 0.03, hi = 0.2) {
+  const st = sstep(lo, hi, slope);
+  if (st <= 0) return 0;
+  const i = Math.floor(x / PV), j = Math.floor(z / PV), fx = sstep(0, 1, x / PV - i), fz = sstep(0, 1, z / PV - j);
+  const c = (di, dj) => { const d = dirAt(i + di, j + dj, G, seed); return gulq(x, z, d[0], d[1], seed, sp, depth); };
+  const g = (c(0, 0) * (1 - fx) + c(1, 0) * fx) * (1 - fz) + (c(0, 1) * (1 - fx) + c(1, 1) * fx) * fz;
+  return -st * g;
+}

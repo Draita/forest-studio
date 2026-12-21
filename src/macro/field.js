@@ -2,7 +2,7 @@
    every height path (terrainH makeTerrain, terrainStages terrain.noise / terrain.mesh, erode hv) reads it. With MF.M null nothing changes (byte-identical). */
 import { sstep } from '../lib/util.js';
 import { vn } from './height.js';
-import { detailH } from './detail.js';
+import { detailH, gulleyH } from './detail.js';
 import LOOK from './presets/look.json' with { type: 'json' };
 
 /* M(x, z) = M' (macro height minus L0, window coordinates); key identifies grid + window for cache keys; ver bumps on each rebuild; lyr = layer inputs for tCol */
@@ -22,7 +22,7 @@ export const blend = (T, x, z, hd) => {
   let dt = detailH(x, z, m, Math.hypot(gx, gz), T.seed | 0, gx, gz, 8, 0.6, (px, pz) => [(MF.M(px + 8, pz) - MF.M(px - 8, pz)) / 16, (MF.M(px, pz + 8) - MF.M(px, pz - 8)) / 16]); /* the macro rock detail carries into the window so faces there are ribbed too */
   const gm = (px, pz) => [(MF.M(px + 8, pz) - MF.M(px - 8, pz)) / 16, (MF.M(px, pz + 8) - MF.M(px, pz - 8)) / 16];
   const dm = detailH(x, z, m, Math.hypot(gx, gz), (T.seed | 0) + 5, gx, gz, 8, 1, gm, 120, 30, 0.02, 0.35); /* 50-170 m spurs and gullies on the gentle slopes the rock detail skips (the foreground was one smooth pillow) */
-  dt += dm;
+  dt += dm + gulleyH(x, z, Math.hypot(gx, gz), (T.seed | 0) + 11, gm, 50, 10);
   return w >= 1 ? hd(x, z, m) + dt : w <= 0 ? m : m + w * (hd(x, z, m) + dt - m);
 };
 
