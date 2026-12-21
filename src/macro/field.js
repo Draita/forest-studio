@@ -23,8 +23,24 @@ export const blend = (T, x, z, hd) => {
   const gm = (px, pz) => [(MF.M(px + 8, pz) - MF.M(px - 8, pz)) / 16, (MF.M(px, pz + 8) - MF.M(px, pz - 8)) / 16];
   const dm = detailH(x, z, m, Math.hypot(gx, gz), (T.seed | 0) + 5, gx, gz, 8, 1, gm, 120, 30, 0.02, 0.35); /* 50-170 m spurs and gullies on the gentle slopes the rock detail skips (the foreground was one smooth pillow) */
   dt += dm + gulleyH(x, z, Math.hypot(gx, gz), (T.seed | 0) + 11, gm, 50, 10);
-  return w >= 1 ? hd(x, z, m) + dt : w <= 0 ? m : m + w * (hd(x, z, m) + dt - m);
+  if (w <= 0) return m;
+  const sl = Math.hypot(gx, gz), hv = hd(x, z, m) + dt, sd = T.seed | 0, ex = windowShape(x, z, m, hv, sl, gx, gz, sd);
+  return w >= 1 ? hv + ex : m + w * (hv + ex - m);
 };
+
+/* extra window shape (all on the final height): arete sharpening of convex crests above the treeline, soft 2-4 m benches on 0.25-0.55 slopes (a monotonic stair of the height: no new pits),
+   and talus aprons (a concave raise) on the flatter ground below steep faces */
+const slopeAt = (x, z) => Math.hypot(MF.M(x + 8, z) - MF.M(x - 8, z), MF.M(x, z + 8) - MF.M(x, z - 8)) / 16;
+function windowShape(x, z, m, hv, sl, gx, gz, sd) {
+  const L = MF.lyr; if (!L) return 0;
+  let r = 0;
+  const cv = m - (MF.M(x + 24, z) + MF.M(x - 24, z) + MF.M(x, z + 24) + MF.M(x, z - 24)) / 4;
+  if (cv > 0) r += Math.min(25, 1.3 * cv * sstep(L.treeline, L.treeline + 150, m + L.L0));
+  const bt = 0; /* benches off: 2-4 m steps on the 3 m mesh read as faceted low-poly shading */
+  if (bt > 0) { const st = 2 + 2 * vn(x / 200, z / 200, sd + 31), ph = hv / st, f = ph - Math.floor(ph); r += bt * 0.3 * st * (Math.floor(ph) + sstep(0, 1, f) - ph); }
+  if (sl < 0.4) { const l = Math.hypot(gx, gz) || 1, su = slopeAt(x + gx / l * 60, z + gz / l * 60), t = sstep(0.7, 0.9, su) * sstep(0.4, 0.15, sl); if (t > 0) r += 5 * t; }
+  return r;
+}
 
 /* M' under the window lake disc (+ 30 m margin) is flattened to the water level 0 */
 export const flatLake = (T, x, z, m) => (T.lake ? m * sstep(T.lakeR, T.lakeR + 30, Math.hypot(x - T.lakeX, z - T.lakeZ)) : m);
