@@ -168,9 +168,14 @@ const mkMat = () => {
   lum = dot(vc, vec3(1 / 3)),
   snowy = smoothstep(0.86, 0.9, lum.add(r3.mul(0.06)).add(r1.sub(0.5).mul(0.05))),
   cvx = texture(grTex ??= gradTex()).sample(vec2(positionWorld.x.add(wxu).add(HALF).div(CELL).add(0.5).div(N), positionWorld.z.add(wzu).add(HALF).div(CELL).add(0.5).div(N))).z.div(22),
+  rl1 = mx_noise_float(vec3(P.x.div(70), P.y.div(400), P.z.div(70)).add(21.3)).abs().oneMinus().pow(2),
+  rl2 = mx_noise_float(vec3(P.x.div(13), P.y.div(110), P.z.div(13)).add(5.9)).abs().oneMinus().pow(2),
+  rl1o = mx_noise_float(vec3(P.x.add(11).div(70), P.y.add(40).div(400), P.z.add(11).div(70)).add(21.3)).abs().oneMinus().pow(2),
+  lit = rl1.sub(rl1o).mul(fd(120, 2800)).mul(1.3),
+  rl = rl1.mul(0.85).add(rl2.mul(0.15)).sub(0.5).mul(fd(120, 2800)),
   sl = normalWorld.y.oneMinus(),
   /* snow plasters faces to ~50 deg; steeper, rock on the ribs (r1 high), snow kept on ledges (sb) and in couloirs (nc), ragged at the small scale (r3) */
-  t = sl.add(r1.sub(0.5).mul(0.07)).add(r3.mul(0.025)).sub(smoothstep(0.3, 0.9, sb).mul(0.06)).sub(smoothstep(0.1, 0.4, nc).mul(0.015)).add(cvx.clamp(-1, 1).mul(0.05)).sub(r3.mul(0.03)).add(smoothstep(topU.sub(260), topU.sub(40), P.y).mul(r1.mul(0.25).add(0.1))),
+  t = sl.add(r1.sub(0.5).mul(0.07)).add(r3.mul(0.025)).sub(smoothstep(0.3, 0.9, sb).mul(0.06)).sub(smoothstep(0.1, 0.4, nc).mul(0.015)).add(cvx.clamp(-1, 1).mul(0.05)).sub(rl.mul(0.16)).sub(r3.mul(0.03)).add(smoothstep(topU.sub(260), topU.sub(40), P.y).mul(r1.mul(0.25).add(0.1))),
   rockD = smoothstep(0.375, 0.382, t).mul(snowy),
   nw = normalWorld.abs().pow(10),
   nws = nw.div(nw.x.add(nw.y).add(nw.z)),
@@ -182,13 +187,13 @@ const mkMat = () => {
   crk = ck1.mul(fd(40, 900)).mul(0.6).max(ck2.mul(fd(60, 1800)).mul(0.8)),
   wx2 = mx_noise_float(P.div(130).add(3.7)),
   wm = mix(vec3(1.07, 1.0, 0.93), vec3(0.94, 1.0, 1.07), wx2.mul(0.5).add(0.5)).mul(mx_noise_float(P.div(45).add(9.1)).mul(0.18).add(1.05)),
-  rockCol = vec3(0.3, 0.29, 0.295).mul(wm).mul(td.sub(0.5).mul(2.6).add(1).max(0.25)).mul(mix(0.6, 1.4, smoothstep(-0.6, 0.7, cvx))).mul(crk.oneMinus().mul(0.8).add(0.2)).mul(r1.mul(0.35).add(0.75)).mul(nc.mul(0.55).add(1)).mul(r2.mul(0.35).add(r3.mul(0.1)).add(0.75)),
+  rockCol = vec3(0.3, 0.29, 0.295).mul(wm).mul(td.sub(0.5).mul(2.6).add(1).max(0.25)).mul(mix(0.6, 1.4, smoothstep(-0.6, 0.7, cvx))).mul(crk.oneMinus().mul(0.8).add(0.2)).mul(rl.mul(0.45).add(1)).mul(lit.add(1).clamp(0.5, 1.6)).mul(mx_noise_float(P.div(320).add(2.2)).mul(0.28).add(1)).mul(mix(vec3(1), vec3(1.35, 0.95, 0.6), smoothstep(0.35, 0.6, mx_noise_float(vec3(P.x.div(45), P.y.div(14), P.z.div(45)).add(40))).mul(0.55))).mul(r1.mul(0.35).add(0.75)).mul(nc.mul(0.55).add(1)).mul(r2.mul(0.35).add(r3.mul(0.1)).add(0.75)),
   rk = smoothstep(0.5, 0.35, lum).max(rockD),
   gul = smoothstep(0.7, 0.8, sb.add(r3.mul(0.1))).max(smoothstep(0.3, 0.38, nc.add(r3.mul(0.08)))).max(smoothstep(0.22, 0.14, td).mul(0.85).mul(fd(100, 900))).mul(smoothstep(0.62, 0.45, sl)).mul(rk).mul(fd(300, 5000).max(fd(100, 900))),
   tint = mix(SNOWT.mul(r1.mul(1.4).clamp(0, 1).mul(0.08).add(0.92)), vec3(1), rockD),
   sm0 = smoothstep(0.3, 0.16, sl).mul(smoothstep(0.25, 0.5, lum)).mul(smoothstep(0.9, 0.8, lum)).mul(smoothstep(0.1, 0.2, vc.g.add(0.5))),
   gulM = mix(vec3(1), vec3(0.9, 0.945, 1.04).div(vc.max(1e-3)), gul.max(smoothstep(0.3, 0.16, sl).mul(smoothstep(0.3, 0.55, lum)).mul(smoothstep(0.92, 0.82, lum))));
- m.normalNode = bumpMap(hgt.add(td.mul(0.22).mul(rk)), 3);
+ m.normalNode = bumpMap(hgt.add(td.mul(0.22).mul(rk)).add(rl.mul(70).mul(rk)), 3);
  const bare = smoothstep(0.5, 0.64, lum).oneMinus().max(cov).max(rockD).mul(gul.oneMinus());
  m.emissiveNode = sssN.mul(bare.oneMinus());
  m.clearcoatNode = bare.oneMinus();
