@@ -17,7 +17,7 @@ import { AS as ASSETS } from '../lib/tex.js';
 import LOOK from './presets/look.json' with { type: 'json' };
 import LOD from './presets/lod.json' with { type: 'json' };
 import { sstep } from '../lib/util.js';
-import { detailH, DR } from './detail.js';
+import { detailH } from './detail.js';
 import { NC, NV, chunkIndex, buildChunk, selectChunks, makeBook, ROOT } from './chunkgrid.js';
 
 const POOL = 240; /* a weak iGPU: fewer live chunk meshes (each holds 3 vertex arrays); selection is capped at POOL - 20, the rest hold placeholders */
@@ -344,7 +344,7 @@ function lakeLevel(x, z) {
  const l = Math.max(id[c], id[c + 1], id[c + N], id[c + N + 1]);
  return l >= 0 ? macro.grid.lakes[l].level - w.L0 : null;
 }
-let dtl = false;
+let dtl = false, dres = 5;
 const Mice = (x, z) => {
  let m = macro.S.M(x, z);
  const d = Math.max(Math.abs(x), Math.abs(z));
@@ -358,7 +358,7 @@ const Mice = (x, z) => {
  const S = macro.S;
  const gx = (S.M(x + e, z) - S.M(x - e, z)) / (2 * e);
  const gz = (S.M(x, z + e) - S.M(x, z - e)) / (2 * e);
- return m + sstep(450, 520, d) * detailH(x, z, m, Math.hypot(gx, gz), macro.grid.seed | 0, gx, gz);
+ return m + sstep(450, 520, d) * detailH(x, z, m, Math.hypot(gx, gz), macro.grid.seed | 0, gx, gz, dres);
 };
 function iceTint() {
  const { pos, col } = out;
@@ -407,7 +407,7 @@ function place(c) {
  out.nor = g.attributes.normal.array;
  out.col = g.attributes.color.array;
  out.uv = g.attributes.uv.array;
- dtl = c.size <= 320; DR.res = c.size / 32;
+ dtl = c.size <= 640; dres = c.size / 32;
  const [lo, hi] = buildChunk(Mice, MF.lyr, c.x0, c.z0, c.size, out);
  iceTint();
  canopyTint(g.attributes.cf.array, c.size);
