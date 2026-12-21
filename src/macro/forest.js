@@ -614,25 +614,28 @@ function limbGeo(seed) {
    const b = a.clone().addScaledVector(d, len);
    seg(a, b, r, r * 0.3);
    if (lv > 4) return;
-   const nk = lv === 0 ? 5 + Math.floor(h(n++) * 3) : lv > 2 ? 3 + Math.floor(h(n++) * 2) : 2 + Math.floor(h(n++) * 2);
+   const nk = lv === 0 ? 5 + Math.floor(h(n++) * 3) : lv > 2 ? 2 + Math.floor(h(n++) * 1.5) : 2 + Math.floor(h(n++) * 2);
    for (let i = 0; i < nk; i++) {
     const t = lv === 0 ? 0.55 + 0.45 * (i / nk) : 0.5 + 0.5 * h(n++),
      o = a.clone().lerp(b, t),
      az = (i / nk) * TAU + h(n++) * 1.2,
      el = lv === 0 ? 0.6 + h(n++) * 0.5 : 0.5 + h(n++) * 0.7,
      nd = new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(el) * 0.9 + 0.2, Math.sin(az) * Math.cos(el)).add(d.clone().multiplyScalar(lv === 0 ? 0 : 0.7)).normalize();
-    grow(o, nd, len * (lv === 0 ? 0.62 : 0.55) * (0.8 + 0.4 * h(n++)), r * 0.5, lv + 1);
+    grow(o, nd, len * (lv === 0 ? 0.62 : 0.55) * (0.8 + 0.4 * h(n++)), r * (lv > 2 ? 0.62 : 0.5), lv + 1);
    }
   };
- // trunk straight up, limbs from its upper half
- const th = 0.38 + 0.2 * h(77), // trunk height varies per variant
-  top = new THREE.Vector3(0, th, 0);
- seg(new THREE.Vector3(0, -0.02, 0), top, 0.014, 0.01);
- for (let i = 0; i < 6; i++) {
-  const az = (i / 6) * TAU + h(n++) * 1,
-   el = 0.45 + h(79) * 0.5 + h(n++) * 0.5,
-   o = new THREE.Vector3(0, th * 0.7 + th * 0.3 * (i / 6), 0);
-  grow(o, new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)).normalize(), (0.22 + 0.2 * h(78)) + 0.1 * h(n++), 0.0075, 1);
+ // a leaning, slightly bent trunk (not a straight pole); forks start low and climb, a few limbs long and a few short
+ const th = 0.38 + 0.2 * h(77),
+  lean = new THREE.Vector3((h(80) - 0.5) * 0.12, 0, (h(81) - 0.5) * 0.12),
+  tp = f => new THREE.Vector3(lean.x * f * f + Math.sin(f * 5 + h(82) * 6) * 0.008, th * f, lean.z * f * f + Math.cos(f * 4 + h(83) * 6) * 0.008);
+ for (let i = 0; i < 4; i++) seg(i ? tp(i / 4) : new THREE.Vector3(0, -0.02, 0), tp((i + 1) / 4), 0.014 - 0.0025 * i, 0.014 - 0.0025 * (i + 1));
+ const nl = 6 + Math.floor(h(84) * 4);
+ for (let i = 0; i < nl; i++) {
+  const f = 0.32 + 0.68 * ((i + h(n++) * 0.8) / nl),
+   az = i * 2.4 + h(n++) * 1.2,
+   el = 0.3 + h(79) * 0.5 + h(n++) * 0.7,
+   o = tp(Math.min(f, 1));
+  grow(o, new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)).normalize(), (0.12 + 0.3 * h(78) * (1.1 - f * 0.5)) + 0.12 * h(n++), 0.0065, 1);
  }
  const g = new THREE.BufferGeometry();
  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
