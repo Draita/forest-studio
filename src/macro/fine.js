@@ -71,6 +71,7 @@ export function fineGrid({ h, water, lakeId, mtnH, s }) {
     for (let p = 0; p < 2; p++) for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const c = j * n + i; if (!w[c]) continue; for (let k = 0; k < 4; k++) { const q = c + NB[k]; if (!w[q]) continue; const d = f[c] - f[q], e = Math.abs(d) - TAL * ND[k]; if (e > 0) { const g = Math.sign(d) * .25 * e; f[c] -= g; f[q] += g; } } }
   }
   facets(f, wn, n, s);
+  domes(f, wn, n, s);
   chutes(f, wn, n, s);
   for (let c = 0; c < M; c++) f[c] = Math.min(f[c], mtnH);
   return f;
@@ -132,9 +133,9 @@ const mkTile = () => {
   const T = new Float32Array(256 * 256);
   for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
     let m = 0;
-    for (const [px, py, k, a] of [[32, 6, 1, 1], [16, 4, 2, .85], [54, 15, 3, .6]]) {
-      const r = 1 - Math.abs(2 * pn(x, y, px, py, k * 7) - 1), len = sstep(.1, .4, pn(x, y, px / 2 | 0 || 1, py, k * 7 + 3));
-      m = Math.max(m, a * sstep(.4, .75, r) * (.35 + .65 * len));
+    for (const [px, py, k, a] of [[30, 4, 1, 1], [14, 3, 2, .9], [44, 7, 3, .5]]) {
+      const r = 1 - Math.abs(2 * pn(x, y, px, py, k * 7) - 1), th = .5 + .3 * pn(x, y, px >> 3 || 1, 2, k * 7 + 3);
+      m = Math.max(m, a * sstep(th, th + .22, r));
     }
     T[y * 256 + x] = m;
   }
@@ -159,5 +160,14 @@ function chutes(f, w, n, s) {
     const x = i * FCELL / 6, z = j * FCELL / 6, k = i1[o], q = (k + 1) % S, a = wt[o];
     const v = a * bil(-x * sn[k] + z * cs[k], x * cs[k] + z * sn[k]) + (1 - a) * bil(-x * sn[q] + z * cs[q], x * cs[q] + z * sn[q]);
     f[j * n + i] -= Math.min(38, d * v);
+  }
+}
+
+/* Round tops at 80-300 m are cut to planes: a triangle net (320 m and 100 m) whose corners sit on the strongest curvature, and wherever the ground stands above it
+   (the convex tops) it is lowered toward it, softly capped (30 m and 12 m). The planes meet at sharp edges and the chutes then bite into them. */
+function domes(f, w, n, s) {
+  for (const [S, R, cap] of [[64, 14, 30], [22, 4, 12]]) {
+    const nt = net(f, n, S, R), c0 = S === 64 ? 1 : .8;
+    for (let c = 0; c < n * n; c++) { const q = w[c]; if (!q) continue; const d = f[c] - nt[c]; if (d > 0) f[c] -= c0 * q * cap * Math.tanh(d / cap); }
   }
 }
