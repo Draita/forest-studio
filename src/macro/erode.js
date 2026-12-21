@@ -29,7 +29,7 @@ export function findPeaks(h, n, CELL, HALF, peaks, mtnH) {
 }
 export function erode(o) {
   const { n, CELL, fill, accum, U, h0, mtnH, ero, s, hs, vn } = o, HALF = n * CELL / 2 - CELL / 2, M = n * n, h = new Float32Array(M), ND = [1, 1, 1, 1, 1.414, 1.414, 1.414, 1.414].map(v => v * CELL);
-  const EP = globalThis.EP || {}, steps = EP.steps ?? 420, RE = EP.RE ?? 14, UM = (EP.UM ?? 24) * (.7 + .6 * ero), K = EP.K ?? 17, m = EP.m ?? .45, kd = .02, tUp = .7, tRock = 1.45;
+  const EP = globalThis.EP || {}, steps = EP.steps ?? 340, RE = EP.RE ?? 20, UM = (EP.UM ?? 29) * (.7 + .6 * ero), K = EP.K ?? 17, m = EP.m ?? .45, kd = .02, tUp = .7, tRock = 1.45;
   for (let c = 0; c < M; c++) h[c] = h0[c] + (1.2 + 22 * sst(.25, .6, U[c])) * hs(c % n, c / n | 0, s + 310);
   const kh = new Float32Array(M); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = i * CELL - HALF, z = j * CELL - HALF, bd = .5 + .5 * Math.sin((x * .8 + z * .6) / 620 + 3 * vn(x / 2500, z / 2500, s + 330)); kh[j * n + i] = .75 + .45 * sst(.3, .7, .6 * vn(x / 3000 + 4, z / 3000, s + 331) + .4 * bd); }
   const Fc = new Float32Array(M), dU = new Float32Array(M), tal = new Float32Array(M);
@@ -58,7 +58,7 @@ export function erode(o) {
   thermal(16, Math.min(sc, EP.tmax ?? 1));
   { let m2 = 0; for (let c = 0; c < M; c++) m2 = Math.max(m2, h[c]); const k2 = (mtnH - 150) / Math.max(1, m2 - 150); for (let c = 0; c < M; c++) h[c] = 150 + (h[c] - 150) * k2; }
   /* glacial scour: overdeepen trough floors (big drainage area) in a few places so the later raw-vs-filled test finds closed depressions there (the lakes) */
-  { fl = fill(h, .001); acc = accum(fl, n); for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const c = j * n + i; if (acc[c] > 300) { const x = i * CELL - HALF, z = j * CELL - HALF; h[c] -= 16 * sst(.62, .8, vn(x / 650, z / 650, s + 340)) * sst(300, 800, acc[c]); } } }
+  { fl = fill(h, .001); acc = accum(fl, n); for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const c = j * n + i; if (acc[c] > 300) { const x = i * CELL - HALF, z = j * CELL - HALF; h[c] -= 16 * sst(.66, .82, vn(x / 650, z / 650, s + 340)) * sst(300, 800, acc[c]); } } }
   for (let c = 0; c < M; c++) h[c] = Math.min(h[c], mtnH);
   return h;
 }
