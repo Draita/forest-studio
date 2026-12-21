@@ -50,17 +50,19 @@ export function erode(o) {
   /* glacial: above the ELA, U-valleys (parabolic, width ~ sqrt(A)) around channels and cirque bowls at channel heads */
   const ela = 150 + .55 * mtnH; fl = fill(h, .001); acc = accum(fl, n);
   const D = new Float32Array(M).fill(1e9), B = new Float32Array(M), R = new Float32Array(M), W0 = new Float32Array(M), TH = 70, TT = 220;
-  for (let c = 0; c < M; c++) { const a = acc[c]; if (EP.noGlac) break; if (a >= TT && h[c] > ela - (EP.gl ?? 300)) { D[c] = 0; B[c] = h[c] - Math.min(EP.od ?? 80, .4 * Math.sqrt(a)); R[c] = Math.min(800, 70 + 22 * Math.sqrt(a)); W0[c] = 1; } else if (a >= TH && h[c] > ela - 120) { D[c] = 0; B[c] = h[c] - (a < TH * 1.8 ? (EP.cq ?? 28) : 0); R[c] = Math.min(450, 60 + 14 * Math.sqrt(a)); W0[c] = Math.min(1, (h[c] - (ela - 120)) / 240); } }
+  for (let c = 0; c < M; c++) { const a = acc[c]; if (EP.noGlac) break; if (a >= TT && h[c] > ela - (EP.gl ?? 300)) { D[c] = 0; B[c] = h[c] - Math.min(EP.od ?? 200, .9 * Math.sqrt(a)); R[c] = Math.min(800, 70 + 22 * Math.sqrt(a)); W0[c] = 1; } else if (a >= TH && h[c] > ela - 120) { D[c] = 0; B[c] = h[c] - (a < TH * 1.8 ? (EP.cq ?? 28) : 0); R[c] = Math.min(450, 60 + 14 * Math.sqrt(a)); W0[c] = Math.min(1, (h[c] - (ela - 120)) / 240); } }
   const rel = (c, q, w) => { if (D[q] + w < D[c]) { D[c] = D[q] + w; B[c] = B[q]; R[c] = R[q]; W0[c] = W0[q]; } };
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const c = j * n + i; if (i) rel(c, c - 1, 1); if (j) rel(c, c - n, 1); if (i && j) rel(c, c - n - 1, 1.41); if (j && i < n - 1) rel(c, c - n + 1, 1.41); }
   for (let j = n - 1; j >= 0; j--) for (let i = n - 1; i >= 0; i--) { const c = j * n + i; if (i < n - 1) rel(c, c + 1, 1); if (j < n - 1) rel(c, c + n, 1); if (i < n - 1 && j < n - 1) rel(c, c + n + 1, 1.41); if (j < n - 1 && i) rel(c, c + n - 1, 1.41); }
-  for (let c = 0; c < M; c++) { const d = D[c] * CELL; if (D[c] > 45 || d >= R[c] * 1.4 || W0[c] <= 0) continue; const fw = R[c] * (EP.fw ?? .3), e = Math.max(0, d - fw), tg = B[c] + 6 + .9 * e * e / R[c]; if (h[c] > tg) h[c] += (tg - h[c]) * W0[c]; }
+  for (let c = 0; c < M; c++) { const d = D[c] * CELL; if (D[c] > 45 || d >= R[c] * 1.4 || W0[c] <= 0) continue; const fw = R[c] * (EP.fw ?? .4), e = Math.max(0, d - fw), tg = B[c] + 6 + 1.3 * e * e / R[c]; if (h[c] > tg) h[c] += (tg - h[c]) * W0[c]; }
   thermal(16, Math.min(sc, EP.tmax ?? 1));
   /* arete sharpening: raise convex crests above the local mean (positive part only, so glacial floors stay) */
   { const bl = Float32Array.from(h), t2 = new Float32Array(M); for (let p = 0; p < 2; p++) { for (let j = 2; j < n - 2; j++) for (let i = 2; i < n - 2; i++) { let a = 0; const c = j * n + i; for (let b = -2; b <= 2; b++) for (let d = -2; d <= 2; d++) a += bl[c + b * n + d]; t2[c] = a / 25; } bl.set(t2.subarray(0), 0); for (let c = 0; c < M; c++) if (!t2[c]) bl[c] = h[c]; } for (let c = 0; c < M; c++) { const cv = h[c] - bl[c]; if (cv > 0) h[c] += (EP.sh ?? 1.3) * cv * sst(ela - 250, ela - 50, h[c]); } }
   { let m2 = 0; for (let c = 0; c < M; c++) m2 = Math.max(m2, h[c]); const k2 = (mtnH - 150) / Math.max(1, m2 - 150); for (let c = 0; c < M; c++) h[c] = 150 + (h[c] - 150) * k2; }
   /* glacial scour: overdeepen trough floors (big drainage area) in a few places so the later raw-vs-filled test finds closed depressions there (the lakes) */
   { fl = fill(h, .001); acc = accum(fl, n); for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const c = j * n + i; if (acc[c] > 300) { const x = i * CELL - HALF, z = j * CELL - HALF; h[c] -= 16 * sst(.66, .82, vn(x / 650, z / 650, s + 340)) * sst(300, 800, acc[c]); } } }
+  /* incised V valleys along every stream below the glaciers (a trench of a cell, shoulders half as deep) */
+  { const t = Float32Array.from(h), inc = c => 14 * sst(25, 250, acc[c]); for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const c = j * n + i, v = inc(c); if (v > 0) { h[c] -= v; for (const q of [c - 1, c + 1, c - n, c + n]) h[q] = Math.min(h[q], t[q] - v * .4); } } }
   for (let c = 0; c < M; c++) h[c] = Math.min(h[c], mtnH);
   return h;
 }
