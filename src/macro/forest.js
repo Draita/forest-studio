@@ -626,17 +626,29 @@ function limbGeo(seed) {
   }
  },
   grow = (a, d, len, r, lv) => {
-   const b = a.clone().addScaledVector(d, len);
-   seg(a, b, r, r * 0.3);
-   if (lv > 4) return;
-   const nk = lv === 0 ? 5 + Math.floor(h(n++) * 3) : lv > 2 ? 2 + Math.floor(h(n++) * 1.5) : 2 + Math.floor(h(n++) * 2);
+   // a limb is 1-2 gently bent, drooping segments tapering from r to 0.3 r; forks leave from points along it, fine twigs at the tips
+   const ns = lv < 3 ? 2 : 1,
+    pts = [a.clone()],
+    dir = d.clone();
+   for (let g = 0; g < ns; g++) {
+    dir.x += (h(n++) - 0.5) * 0.5;
+    dir.z += (h(n++) - 0.5) * 0.5;
+    dir.y += (lv > 1 ? -0.1 : 0.02) + (h(n++) - 0.5) * 0.2;
+    dir.normalize();
+    const e = pts[g].clone().addScaledVector(dir, len / ns);
+    seg(pts[g], e, r * (1 - (0.7 * g) / ns), r * (1 - (0.7 * (g + 1)) / ns));
+    pts.push(e);
+   }
+   if (lv > 3) return;
+   const b = pts[ns],
+    nk = lv === 0 ? 5 + Math.floor(h(n++) * 3) : 2 + Math.floor(h(n++) * 1.8);
    for (let i = 0; i < nk; i++) {
-    const t = lv === 0 ? 0.55 + 0.45 * (i / nk) : 0.5 + 0.5 * h(n++),
+    const t = lv === 0 ? 0.55 + 0.45 * (i / nk) : 0.35 + 0.65 * ((i + h(n++) * 0.6) / nk),
      o = a.clone().lerp(b, t),
      az = (i / nk) * TAU + h(n++) * 1.2,
-     el = lv === 0 ? 0.6 + h(n++) * 0.5 : 0.5 + h(n++) * 0.7,
-     nd = new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(el) * 0.9 + 0.2, Math.sin(az) * Math.cos(el)).add(d.clone().multiplyScalar(lv === 0 ? 0 : 0.7)).normalize();
-    grow(o, nd, len * (lv === 0 ? 0.62 : 0.55) * (0.8 + 0.4 * h(n++)), r * (lv > 2 ? 0.62 : 0.5), lv + 1);
+     el = lv === 0 ? 0.6 + h(n++) * 0.5 : 0.3 + h(n++) * 0.6,
+     nd = new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(el) * 0.8 + 0.1, Math.sin(az) * Math.cos(el)).add(dir.clone().multiplyScalar(lv === 0 ? 0 : 1.1)).normalize();
+    grow(o, nd, len * (lv === 0 ? 0.62 : 0.6) * (0.75 + 0.5 * h(n++)), r * (1 - 0.7 * t) * 0.62 + r * 0.04, lv + 1);
    }
   };
  // a leaning, slightly bent trunk (not a straight pole); forks start low and climb, a few limbs long and a few short
