@@ -9,6 +9,10 @@ const N = 501, CELL = 20;
 export const FR = 4, NF = (N - 1) * FR + 1, FCELL = CELL / FR;
 const cr = (a, b, c, d, t) => b + .5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
 
+/* value noise of vn, one lattice per scale, fade curves per column and row: no hash per cell */
+const mkn = (sc, sd) => { const n = NF; const q = Math.ceil((n - 1) * FCELL / sc) + 2, L = new Float32Array(q * q), ix = new Int32Array(n), fd = new Float32Array(n); for (let j = 0; j < q; j++) for (let i = 0; i < q; i++) L[j * q + i] = vn(i, j, sd); for (let i = 0; i < n; i++) { const x = i * FCELL / sc, a = Math.floor(x), t = x - a; ix[i] = a; fd[i] = t * t * t * (t * (t * 6 - 15) + 10); } return { q, L, ix, fd }; };
+const nz = (g, i, j) => { const o = g.ix[j] * g.q + g.ix[i], a = g.L[o], b = g.L[o + 1], c = g.L[o + g.q], d = g.L[o + g.q + 1], u = g.fd[i], v = g.fd[j]; return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; };
+
 /* bicubic (Catmull-Rom) upsample, separable */
 const upsample = h => {
   const t = new Float32Array(N * NF), o = new Float32Array(NF * NF), ix = (i, m) => Math.min(m - 1, Math.max(0, i));
@@ -50,29 +54,30 @@ const route = (f, recv, order, deg, n, s) => {
 };
 
 export function fineGrid({ h, water, lakeId, mtnH, s }) {
-  const n = NF, M = n * n, up = upsample(h), f = Float32Array.from(up), recv = new Int32Array(M), order = new Int32Array(M), deg = new Uint8Array(M), w = new Float32Array(M), wn = new Float32Array(M), Fm = new Float32Array(M);
-  const K = 6, rounds = 2, its = 4, TAL = 1.25, NB = [1, n, n + 1, n - 1], ND = [1, 1, 1.414, 1.414].map(v => v * FCELL);
+  const n = NF, M = n * n; const up = upsample(h); const f = Float32Array.from(up), recv = new Int32Array(M), order = new Int32Array(M), deg = new Uint8Array(M), w = new Float32Array(M), wn = new Float32Array(M), Fm = new Float32Array(M);
+  const g1 = mkn(110, s + 401), g2 = mkn(47, s + 402), g3 = mkn(19, s + 403);
+  const K = 6, rounds = 2, its = 4, TAL = 1.25, NB = [1, n, n + 1, n - 1], ND = [1, 1, 1.414, 1.414].map(v => v * FCELL), LM = ND.map(v => TAL * v);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const c = j * n + i, a = Math.min(N - 1, Math.round(i / FR)), b = Math.min(N - 1, Math.round(j / FR)), q = b * N + a;
     w[c] = lakeId[q] >= 0 ? 0 : sstep(15, 70, water[q]);
     if (!w[c] || !i || !j || i === n - 1 || j === n - 1) { w[c] = 0; continue; }
     wn[c] = lakeId[q] >= 0 ? 0 : sstep(60, 160, water[q]); /* the net keeps off the river banks */
-    const sl = Math.hypot(up[c + 1] - up[c - 1], up[c + n] - up[c - n]) / (2 * FCELL), x = i * FCELL, z = j * FCELL;
-    w[c] *= sstep(.08, .35, sl);
-    f[c] += w[c] * 43 * Math.min(1.2, sl) * (vn(x / 110, z / 110, s + 401) - .5 + .5 * (vn(x / 47, z / 47, s + 402) - .5) + .15 * (vn(x / 19, z / 19, s + 403) - .5));
+    const sl = Math.hypot(up[c + 1] - up[c - 1], up[c + n] - up[c - n]) / (2 * FCELL);
+    w[c] *= sstep(.08, .35, sl); if (!w[c]) continue;
+    f[c] += w[c] * 43 * Math.min(1.2, sl) * (nz(g1, i, j) - .5 + .5 * (nz(g2, i, j) - .5) + .15 * (nz(g3, i, j) - .5));
   }
-  const back = k => { const d = new Float32Array(M); for (let c = 0; c < M; c++) d[c] = up[c] - f[c]; const b = blur(d, 15); for (let c = 0; c < M; c++) if (w[c]) f[c] += k * w[c] * b[c]; };
+  let na = 0; for (let c = 0; c < M; c++) if (w[c]) na++; const act = new Int32Array(na); for (let c = 0, o = 0; c < M; c++) if (w[c]) act[o++] = c; const ord = new Int32Array(M);
+  const back = k => { const d = new Float32Array(M); for (let c = 0; c < M; c++) d[c] = up[c] - f[c]; const b = blur(d, 15); for (let o = 0; o < na; o++) { const c = act[o]; f[c] += k * w[c] * b[c]; } };
   for (let r = 0; r < rounds; r++) {
     route(f, recv, order, deg, n, s + r); const acc = accum({ recv, order }, n);
-    for (let c = 0; c < M; c++) { const q = recv[c]; Fm[c] = q < 0 ? 0 : w[c] * K * FCELL * Math.sqrt(Math.min(acc[c], 4000)) / 100 / (Math.abs(c - q) === 1 || Math.abs(c - q) === n ? FCELL : FCELL * 1.414); }
-    for (let t = 0; t < its; t++) for (let k = 0; k < M; k++) { const c = order[k], q = recv[c]; if (q >= 0 && f[c] > f[q]) f[c] = (f[c] + Fm[c] * f[q]) / (1 + Fm[c]); }
-    back(1);
-    { const kd = .08, p = Float32Array.from(f); for (let c = n + 1; c < M - n - 1; c++) if (w[c]) f[c] += kd * w[c] * (p[c - 1] + p[c + 1] + p[c - n] + p[c + n] - 4 * p[c]); }
-    for (let p = 0; p < 2; p++) for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const c = j * n + i; if (!w[c]) continue; for (let k = 0; k < 4; k++) { const q = c + NB[k]; if (!w[q]) continue; const d = f[c] - f[q], e = Math.abs(d) - TAL * ND[k]; if (e > 0) { const g = Math.sign(d) * .25 * e; f[c] -= g; f[q] += g; } } }
+    let no = 0; for (let o = 0; o < na; o++) { const c = act[o], q = recv[c]; Fm[c] = q < 0 ? 0 : w[c] * K * FCELL * Math.sqrt(Math.min(acc[c], 4000)) / 100 / (Math.abs(c - q) === 1 || Math.abs(c - q) === n ? FCELL : FCELL * 1.414); }
+    for (let k = 0; k < M; k++) if (Fm[order[k]] > 0) ord[no++] = order[k];
+    for (let t = 0; t < its; t++) for (let k = 0; k < no; k++) { const c = ord[k], q = recv[c]; if (f[c] > f[q]) f[c] = (f[c] + Fm[c] * f[q]) / (1 + Fm[c]); }
+    back(1);    { const kd = .08, p = Float32Array.from(f); for (let o = 0; o < na; o++) { const c = act[o]; f[c] += kd * w[c] * (p[c - 1] + p[c + 1] + p[c - n] + p[c + n] - 4 * p[c]); } }
+    for (let p = 0; p < 1 + r; p++) for (let o = 0; o < na; o++) { const c = act[o]; let fc = f[c]; for (let k = 0; k < 4; k++) { const q = c + NB[k]; if (!w[q]) continue; const d = fc - f[q], e = (d < 0 ? -d : d) - LM[k]; if (e > 0) { const g = (d < 0 ? -.25 : .25) * e; fc -= g; f[q] += g; } } f[c] = fc; }
   }
-  facets(f, wn, n, s);
-  domes(f, wn, n, s);
-  chutes(f, wn, n, s);
+  facets(f, wn, n, s);  domes(f, wn, n, s);
+  faces(f, wn, n, s, mtnH);
   for (let c = 0; c < M; c++) f[c] = Math.min(f[c], mtnH);
   return f;
 }
@@ -95,8 +100,12 @@ function net(f, n, S, R) {
     const ha = f[ay * n + ax], hb = f[by * n + bx], hc = f[cy * n + cx];
     const x0 = Math.min(ax, bx, cx), x1 = Math.max(ax, bx, cx), y1 = Math.max(ay, by, cy), ux = (cy - ay) / D, uy = (ax - cx) / D, vX = (ay - by) / D, vY = (bx - ax) / D, E = -1e-9;
     for (let y = Math.min(ay, by, cy); y <= y1; y++) {
-      let u = (x0 - ax) * ux + (y - ay) * uy, v = (x0 - ax) * vX + (y - ay) * vY;
-      for (let x = x0, o = y * n + x0; x <= x1; x++, o++, u += ux, v += vX) if (u >= E && v >= E && u + v <= 1 - E) out[o] = ha + u * (hb - ha) + v * (hc - ha);
+      let u = (x0 - ax) * ux + (y - ay) * uy, v = (x0 - ax) * vX + (y - ay) * vY, lo = 0, hi = x1 - x0, ok = 1;
+      /* only the part of the row inside the triangle (one cell of slack each side, the exact test stays) */
+      const cl = (p, q, e) => { if (q > 0) lo = Math.max(lo, Math.ceil((e - p) / q) - 1); else if (q < 0) hi = Math.min(hi, Math.floor((e - p) / q) + 1); else if (p < e - 1e-6) ok = 0; };
+      cl(u, ux, E); cl(v, vX, E); cl(1 - E - u - v, -(ux + vX), 0); if (!ok || lo > hi) continue;
+      u += ux * lo; v += vX * lo;
+      for (let x = x0 + lo, o = y * n + x, xe = x0 + hi; x <= xe; x++, o++, u += ux, v += vX) if (u >= E && v >= E && u + v <= 1 - E) out[o] = ha + u * (hb - ha) + v * (hc - ha);
     }
   };
   const miss = (A, B) => { let m = 0; for (let k = 1; k < 4; k++) { const t = k / 4, x = Math.round(vx[A] + t * (vx[B] - vx[A])), y = Math.round(vy[A] + t * (vy[B] - vy[A])); m += Math.abs(f[y * n + x] - f[vy[A] * n + vx[A]] * (1 - t) - f[vy[B] * n + vx[B]] * t); } return m; };
@@ -126,7 +135,7 @@ function facets(f, w, n, s) {
 /* Face relief on steep ground: chutes that follow the fall line with sharp buttresses between them. One 256 x 256 tile (6 m a pixel) holds ridged noise
    stretched along the chute direction at three widths (about 25, 50 and 100 m) with irregular lengths. Each cell reads it in a frame turned to the local fall
    line, taken from the 20 m lattice and snapped to 24 directions; two neighbouring directions are cross-faded. */
-let tile = null;
+let tile = null, tileG = null;
 const hs = (a, b, c) => { let x = Math.imul(a, 374761393) ^ Math.imul(b, 668265263) ^ Math.imul(c, 1274126177); x = Math.imul(x ^ x >>> 13, 1103515245); return ((x ^ x >>> 16) >>> 0) / 4294967296; };
 const pn = (x, y, px, py, c) => { const u = x * px / 256, v = y * py / 256, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, s = a * a * (3 - 2 * a), q = b * b * (3 - 2 * b), I = k => (k % px + px) % px, J = k => (k % py + py) % py; return (hs(I(i), J(j), c) * (1 - s) + hs(I(i + 1), J(j), c) * s) * (1 - q) + (hs(I(i), J(j + 1), c) * (1 - s) + hs(I(i + 1), J(j + 1), c) * s) * q; };
 const mkTile = () => {
@@ -141,32 +150,65 @@ const mkTile = () => {
   }
   return T;
 };
-function chutes(f, w, n, s) {
-  tile ||= mkTile();
-  const S = 24, G = 4, g = ((n - 1) / G | 0) + 1, i1 = new Uint8Array(g * g), wt = new Float32Array(g * g), md = new Float32Array(g * g), L = new Float32Array(g * g), cs = [], sn = [];
+const mkTileG = () => {
+  const T = new Float32Array(256 * 256);
+  for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+    let m = 0;
+    for (const [px, py, k, a] of [[6, 2, 1, 1], [10, 3, 2, .6]]) m = Math.max(m, a * sstep(.62, .95, 1 - Math.abs(2 * pn(x, y, px, py, k * 11) - 1)));
+    T[y * 256 + x] = m;
+  }
+  return T;
+};
+function faces(f, w, n, s, mtnH) {
+  tile ||= mkTile(); tileG ||= mkTileG();
+  const S = 24, G = 4, g = ((n - 1) / G | 0) + 1, i1 = new Uint8Array(g * g), wt = new Float32Array(g * g), md = new Float32Array(g * g), mg = new Float32Array(g * g), ma = new Float32Array(g * g), L = new Float32Array(g * g), cs = [], sn = [];
   for (let k = 0; k < S; k++) { cs.push(Math.cos(k * 2 * Math.PI / S)); sn.push(Math.sin(k * 2 * Math.PI / S)); }
-  for (let b = 0; b < g; b++) for (let a = 0; a < g; a++) L[b * g + a] = f[Math.min(n - 1, b * G) * n + Math.min(n - 1, a * G)];
+  const lat = () => { for (let b = 0; b < g; b++) for (let a = 0; a < g; a++) L[b * g + a] = f[Math.min(n - 1, b * G) * n + Math.min(n - 1, a * G)]; };
+  lat();
   for (let b = 2; b < g - 2; b++) for (let a = 2; a < g - 2; a++) {
     const o = b * g + a, c = (b * G) * n + a * G, h = L[o];
-    if (!w[c] || h < 450) continue;
-    const gx = (L[o + 1] - L[o - 1]) / (2 * G * FCELL), gz = (L[o + g] - L[o - g]) / (2 * G * FCELL), sl = Math.hypot(gx, gz);
+    if (!w[c] || h < 200) continue;
+    const gx = (L[o + 1] - L[o - 1]) / (2 * G * FCELL), gz = (L[o + g] - L[o - g]) / (2 * G * FCELL), sl = Math.hypot(gx, gz), X = a * G * FCELL, Z = b * G * FCELL;
     const sx = L[o + 2] + L[o + 1] - L[o - 1] - L[o - 2], sz = L[o + 2 * g] + L[o + g] - L[o - g] - L[o - 2 * g], u = Math.atan2(sz, sx) / (2 * Math.PI) * S, k = Math.floor(u);
     i1[o] = (k % S + S) % S; wt[o] = 1 - (u - k);
-    md[o] = w[c] * sstep(.35, .65, sl) * sstep(450, 600, h) * sstep(.2, .4, vn(a * G * FCELL / 260, b * G * FCELL / 260, s + 91)) * (48 + 30 * vn(a * G * FCELL / 150, b * G * FCELL / 150, s + 92));
+    md[o] = w[c] * sstep(.3, .6, sl) * sstep(200, 380, h) * sstep(.1, .3, vn(X / 260, Z / 260, s + 91)) * (48 + 30 * vn(X / 150, Z / 150, s + 92));
+    /* buttresses: wide gullies (one every 150-250 m, 20-60 m deep) that die out toward the summit */
+    mg[o] = w[c] * sstep(.4, .65, sl) * sstep(350, 500, h) * (1 - .9 * sstep(.55, .95, h / mtnH)) * sstep(.05, .3, vn(X / 420, Z / 420, s + 93)) * (30 + 50 * vn(X / 300, Z / 300, s + 94));
   }
-  const bil = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, o = (yi & 255) * 256 + (xi & 255), o1 = (xi + 1 & 255) - (xi & 255), o2 = ((yi + 1 & 255) - (yi & 255)) * 256; return (tile[o] * (1 - fx) + tile[o + o1] * fx) * (1 - fy) + (tile[o + o2] * (1 - fx) + tile[o + o2 + o1] * fx) * fy; };
-  for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
-    const o = (j >> 2) * g + (i >> 2), d = md[o]; if (d <= 0) continue;
-    const x = i * FCELL / 6, z = j * FCELL / 6, k = i1[o], q = (k + 1) % S, a = wt[o];
-    const v = a * bil(-x * sn[k] + z * cs[k], x * cs[k] + z * sn[k]) + (1 - a) * bil(-x * sn[q] + z * cs[q], x * cs[q] + z * sn[q]);
-    f[j * n + i] -= Math.min(38, d * v);
+  const bil = (T, x, y) => { const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, o = (yi & 255) * 256 + (xi & 255), o1 = (xi + 1 & 255) - (xi & 255), o2 = ((yi + 1 & 255) - (yi & 255)) * 256; return (T[o] * (1 - fx) + T[o + o1] * fx) * (1 - fy) + (T[o + o2] * (1 - fx) + T[o + o2 + o1] * fx) * fy; };
+  const carve = (T, A, cap) => {
+    for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
+      const o = (j >> 2) * g + (i >> 2), d = A[o]; if (d <= 0) continue;
+      const x = i * FCELL / 6, z = j * FCELL / 6, k = i1[o], q = (k + 1) % S, a = wt[o];
+      f[j * n + i] -= Math.min(cap, d * (a * bil(T, -x * sn[k] + z * cs[k], x * cs[k] + z * sn[k]) + (1 - a) * bil(T, -x * sn[q] + z * cs[q], x * cs[q] + z * sn[q])));
+    }
+  };
+  carve(tileG, mg, 70);
+  /* ledges: one bed direction per massif (dip 11 degrees), only on faces that look into it, never on round tops, in gullies or in patches that end after 100-400 m */
+  lat();
+  for (let b = 9; b < g - 9; b++) for (let a = 9; a < g - 9; a++) {
+    const o = b * g + a, c = (b * G) * n + a * G, h = L[o]; ma[o] = 0;
+    if (!w[c] || h < 300) continue;
+    const gx = (L[o + 1] - L[o - 1]) / (2 * G * FCELL), gz = (L[o + g] - L[o - g]) / (2 * G * FCELL), sl = Math.hypot(gx, gz); if (sl < .55) continue;
+    const ang = 6.2832 * vn(a * G * FCELL / 3000, b * G * FCELL / 3000, s + 511), asp = -(gx * Math.cos(ang) + gz * Math.sin(ang)) / sl;
+    const c160 = (L[o - 8] + L[o + 8] + L[o - 8 * g] + L[o + 8 * g]) / 4 - h, c40 = (L[o - 2] + L[o + 2] + L[o - 2 * g] + L[o + 2 * g]) / 4 - h;
+    ma[o] = w[c] * sstep(.55, .9, sl) * sstep(.15, .55, asp) * sstep(-30, -12, c160) * (1 - sstep(1, 3, c40)) * sstep(300, 420, h);
   }
+  const gm = mkn(230, s + 501), th = 6.2832 * vn(3.3, 7.1, s + 504), cx = .2 * Math.cos(th), cz = .2 * Math.sin(th);
+  for (let j = 2; j < n - 2; j++) for (let i = 2, c = j * n + 2; i < n - 2; i++, c++) {
+    const a = i >> 2, b = j >> 2, o = b * g + a; if (!ma[o] && !ma[o + 1] && !ma[o + g] && !ma[o + g + 1]) continue;
+    const fx = (i & 3) / 4, fy = (j & 3) / 4, m = (ma[o] * (1 - fx) + ma[o + 1] * fx) * (1 - fy) + (ma[o + g] * (1 - fx) + ma[o + g + 1] * fx) * fy; if (m < .02) continue;
+    const pm = sstep(.38, .58, nz(gm, i, j)); if (!pm) continue;
+    const h = f[c], u = (h + cx * i * FCELL + cz * j * FCELL) / 64, k = Math.floor(u), fr = u - k; if (hs(k, 3, s) < .4) continue;
+    f[c] += m * pm * (10 + 35 * hs(k, 5, s)) * (sstep(.2 + .45 * hs(k, 7, s), .5 + .45 * hs(k, 7, s), fr) - fr);
+  }
+  carve(tile, md, 38);
 }
 
 /* Round tops at 80-300 m are cut to planes: a triangle net (320 m and 100 m) whose corners sit on the strongest curvature, and wherever the ground stands above it
    (the convex tops) it is lowered toward it, softly capped (30 m and 12 m). The planes meet at sharp edges and the chutes then bite into them. */
 function domes(f, w, n, s) {
-  for (const [S, R, cap] of [[64, 14, 30], [22, 4, 12]]) {
+  for (const [S, R, cap] of [[64, 14, 40], [22, 4, 14]]) {
     const nt = net(f, n, S, R), c0 = S === 64 ? 1 : .8;
     for (let c = 0; c < n * n; c++) { const q = w[c]; if (!q) continue; const d = f[c] - nt[c]; if (d > 0) f[c] -= c0 * q * cap * Math.tanh(d / cap); }
   }
