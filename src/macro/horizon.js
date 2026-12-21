@@ -15,6 +15,19 @@ const bil = (a, n, c0, cs, x, z) => {
  const c = j * n + i;
  return (a[c] * (1 - fx) + a[c + 1] * fx) * (1 - fz) + (a[c + n] * (1 - fx) + a[c + n + 1] * fx) * fz;
 };
+/* smoothstep-weighted bilinear: plain bilinear on the 400 m cells leaves a crease at every node, a row of evenly spaced teeth along a crest */
+const bilS = (a, n, c0, cs, x, z) => {
+ const u = clamp((x - c0) / cs, 0, n - 1.001);
+ const v = clamp((z - c0) / cs, 0, n - 1.001);
+ const i = u | 0;
+ const j = v | 0;
+ let fx = u - i;
+ let fz = v - j;
+ fx *= fx * (3 - 2 * fx);
+ fz *= fz * (3 - 2 * fz);
+ const c = j * n + i;
+ return (a[c] * (1 - fx) + a[c + 1] * fx) * (1 - fz) + (a[c + n] * (1 - fx) + a[c + n + 1] * fx) * fz;
+};
 const edge = (g, x, z) => bil(g.h, N, -HALF, CELL, clamp(x, -HALF, HALF), clamp(z, -HALF, HALF));
 const seedOf = w => (typeof w.seed === 'string' ? [...w.seed].reduce((a, c) => (Math.imul(a, 31) + c.charCodeAt(0)) | 0, 7) : w.seed | 0);
 
@@ -62,8 +75,9 @@ export function horizonGrid(world, g, wx, wz) {
    let fx = (x + wxp) * f0;
    let fz = (z + wzp) * f0;
    let prev = 1;
-   for (let k = 0; k < 6; k++) {
-    const rg = 1 - Math.abs(2 * vn(fx, fz, s + 20 + k * 3) - 1);
+   for (let k = 0; k < 4; k++) { /* octaves 5-6 (435 and 250 m) aliased on the 400 m grid into evenly spaced teeth */
+    const u2 = 2 * vn(fx, fz, s + 20 + k * 3) - 1;
+    const rg = k < 2 ? 1 - Math.abs(u2) : 1 - u2 * u2; /* fine octaves: a rounded crest, the sharp crease of |u| repeats once per lattice cell = evenly spaced teeth */
     const t = Math.pow(rg, 1.4) * (k ? 0.35 + 0.65 * prev : 1);
     sum += amp * t;
     prev = t;
@@ -117,12 +131,15 @@ export function ringH(hz, g, x, z) {
  const e = edge(g, x, z);
  const w = sstep(RIN, RIN + 600, Math.max(Math.abs(x), Math.abs(z)));
  if (w <= 0) return e;
- const b = bil(hz, HN, -HH, HC, x, z);
+ const b = bilS(hz, HN, -HH, HC, x, z);
  /* sub-cell ridges and gullies (the 400 m grid is too smooth): ridged noise that grows with the height above the lowlands, so valley floors stay flat */
  const up = sstep(250, 1500, b);
- const q1 = vn(x / 1500, z / 1500, 4401), q2 = vn(x / 620 + 5, z / 620, 4407), q3 = vn(x / 260, z / 260 + 3, 4411);
- const r1 = Math.pow(1 - Math.abs(2 * q1 - 1), 1.5), r2 = Math.pow(1 - Math.abs(2 * q2 - 1), 1.5) * (0.4 + 0.6 * r1), r3 = (1 - Math.abs(2 * q3 - 1)) * (0.3 + 0.7 * r2);
- const fd = 1 - 0.8 * sstep(9000, 32000, Math.max(Math.abs(x), Math.abs(z))); /* fine octaves fade with distance: past the mesh spacing they alias into a regular saw-tooth crest */
- const d = r1 * 520 + (r2 * 220 + r3 * 70) * fd - 400 + (1 - fd) * 40;
+ /* warped lattice + a broad amplitude field: the ridge creases no longer sit on an even grid (that made a regular saw-tooth crest) */
+ const ux = x + (vn(x / 3300 + 2, z / 3300, 4421) - 0.5) * 2600, uz = z + (vn(x / 3300, z / 3300 + 6, 4422) - 0.5) * 2600;
+ const ab = 0.35 + 1.1 * Math.pow(vn(x / 5200 + 9, z / 5200, 4423), 1.3);
+ const q1 = vn(ux / 1500, uz / 1500, 4401), q2 = vn(ux / 620 + 5, uz / 620, 4407), q3 = vn(ux / 260, uz / 260 + 3, 4411);
+ const cr = sstep(10000, 24000, Math.max(Math.abs(x), Math.abs(z))), u1 = 2 * q1 - 1, r1 = Math.pow(1 - Math.abs(u1), 1.5) * (1 - cr) + (1 - u1 * u1) * cr, /* far: rounded, the crease repeats per lattice cell */ r2 = (1 - (2 * q2 - 1) ** 2) ** 1.3 * (0.4 + 0.6 * r1), r3 = (1 - (2 * q3 - 1) ** 2) * (0.3 + 0.7 * r2);
+ const fd = 1 - sstep(6000, 22000, Math.max(Math.abs(x), Math.abs(z))); /* fine octaves fade with distance: past the mesh spacing they alias into a regular saw-tooth crest */
+ const d = r1 * 520 * Math.min(1.3, ab) * (1 - 0.35 * (1 - fd)) + (r2 * 170 + r3 * 45) * fd - 400 + (1 - fd) * 70;
  return e * (1 - w) + (b + d * up) * w;
 }
