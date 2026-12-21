@@ -4,7 +4,7 @@
    the sun-shadow grid as a texture, and a discard where max(|x|, |z|) < 450 (the window draws there). Not built for the tracer: userData.noTrace, hidden while it walks the scene. */
 import { NF, FCELL, blur } from './fine.js';
 import * as THREE from 'three/webgpu';
-import { texture, attribute, vec3, vec2, uniform, positionWorld, normalWorld, cameraPosition, materialColor, materialNormal, materialClearcoat, float, smoothstep, mix, abs, max, step, length, vertexColor, dot, mx_noise_float, bumpMap, transformNormalToView, dFdx, dFdy, cross } from 'three/tsl';
+import { texture, attribute, vec3, vec2, uniform, positionWorld, normalWorld, cameraPosition, materialColor, materialNormal, materialClearcoat, float, smoothstep, mix, abs, max, step, length, vertexColor, dot, mx_noise_float, mx_noise_vec3, bumpMap, transformNormalToView, dFdx, dFdy, cross } from 'three/tsl';
 import { snowMat, sssN } from '../snowmat.js';
 import { macro, mx, onMacro, onShade } from './world.js';
 import { MF } from './field.js';
@@ -215,12 +215,12 @@ const groundNodes = (m, win) => {
   gW = vec3(rf(5, 0).sub(rl1), 0, rf(0, 5).sub(rl1)).mul(fd(120, 2500).mul(14)),
   nw = cross(dFdx(P), dFdy(P)).normalize().abs().pow(4),
   nws = nw.div(nw.x.add(nw.y).add(nw.z)),
-  nfa = smoothstep(500, 120, dist),
+  nfa = smoothstep(900, 150, dist),
   nmp = (uv) => texture(rockT.n, uv).xy.mul(2).sub(1),
   nX = nmp(P.zy.div(4)),
   nY = nmp(P.xz.div(4)),
   nZ = nmp(P.xy.div(4)),
-  dTex = vec3(nY.x.mul(nws.y).add(nZ.x.mul(nws.z)), nX.y.mul(nws.x).add(nZ.y.mul(nws.z)), nX.x.mul(nws.x).add(nY.y.mul(nws.y))).mul(nfa).mul(0.25),
+  dTex = vec3(nY.x.mul(nws.y).add(nZ.x.mul(nws.z)), nX.y.mul(nws.x).add(nZ.y.mul(nws.z)), nX.x.mul(nws.x).add(nY.y.mul(nws.y))).mul(nfa).mul(0.42),
   sNm = texture(rockT.sn, P.xz.div(2.5)).xy.mul(2).sub(1),
   dSnow = vec3(sNm.x, 0, sNm.y).mul(smoothstep(350, 40, dist)).mul(0), // off: the 2.5 m snow normal read as a repeating chain-mail pattern on slopes (any strength that showed at all)
   gT = gW.sub(normalWorld.mul(dot(gW, normalWorld))),
@@ -245,13 +245,30 @@ const groundNodes = (m, win) => {
   td = tp(3).mul(0.3).add(tp(11).mul(0.35)).add(tp(60).mul(0.35)).mul(fd(300, 3500)).add(float(0.5).mul(smoothstep(300, 3500, dist))),
   wx2 = mx_noise_float(P.div(130).add(3.7)),
   wm = mix(vec3(1.01, 1.0, 0.99), vec3(0.99, 1.0, 1.0), wx2.mul(0.5).add(0.5)).mul(mx_noise_float(P.div(45).add(9.1)).mul(0.18).add(1.05)),
-  rockCol = vec3(0.172, 0.168, 0.164).mul(mix(vec3(1.02, 1, 0.98), vec3(0.98, 1, 1.02), smoothstep(-0.5, 0.5, cvx))).mul(tch).mul(strat.max(0.35)).mul(crag.mul(0.9).add(1).clamp(0.35, 1.7)).mul(wm).mul(td.sub(0.42).mul(2.8).add(1).max(0.4)).mul(mix(0.82, 1.12, smoothstep(-0.6, 0.7, cvx))).mul(rl.mul(0.15).add(1)).mul(lit.add(1).clamp(0.5, 1.6)).mul(mx_noise_float(P.div(320).add(2.2)).mul(0.28).add(1)).mul(mix(vec3(1), vec3(1.06, 0.99, 0.94), smoothstep(0.35, 0.6, mx_noise_float(vec3(P.x.div(45), P.y.div(14), P.z.div(45)).add(40))).mul(0.55))).mul(r1.mul(0.35).add(0.75)).mul(nc.mul(0.55).add(1)).mul(r2.mul(0.35).add(r3.mul(0.1)).add(0.75)),
+  /* broken rock: three skewed joint sets cut the face into blocks (planes, not noise: no veins or grain); each block gets its own tone and tilt, its joints are dark cracks,
+     the layering plane (n3, tilted) leaves a snow lip on the upper edge of flat-ish blocks. Fine set 5 m (near), coarse set 24 m (to 1.5 km) */
+  jn1 = vec3(0.82, 0.18, 0.54).normalize(), jn2 = vec3(-0.45, 0.25, 0.86).normalize(), jn3 = vec3(0.12, 0.96, -0.25).normalize(),
+  jh = id => id.dot(vec3(12.9898, 78.233, 37.719)).sin().mul(43758.5453).fract(),
+  jw = mx_noise_vec3(P.div(8).add(2.9)).mul(1.3), jwB = mx_noise_vec3(P.div(40).add(6.1)).mul(13), jm = smoothstep(-0.15, 0.3, mx_noise_float(P.div(2.6).add(8.8))),
+  jset = (s, o, w) => { const Q = P.add(w); return vec3(Q.dot(jn1).div(s).add(o), Q.dot(jn2).div(s).add(o.mul(1.7)), Q.dot(jn3).div(s.mul(0.7)).add(o.mul(2.3))); },
+  jA = jset(float(5), float(3.3), jw), jB = jset(float(24), float(9.1), jwB),
+  jfA = jA.fract(), jfB = jB.fract(), jiA = jA.floor(), jiB = jB.floor(),
+  jeA = jfA.min(jfA.oneMinus()).x.min(jfA.min(jfA.oneMinus()).y).min(jfA.min(jfA.oneMinus()).z).mul(5),
+  jeB = jfB.min(jfB.oneMinus()).x.min(jfB.min(jfB.oneMinus()).y).min(jfB.min(jfB.oneMinus()).z).mul(24),
+  hA = jh(jiA), hB = jh(jiB.add(41)),
+  fA = fd(60, 420), fB = fd(400, 3600),
+  crackA = smoothstep(0.16, 0.02, jeA).mul(fA).mul(jm), crackB = smoothstep(1.0, 0.15, jeB).mul(fB).mul(smoothstep(0.0, 0.4, mx_noise_float(P.div(15).add(3.4)))),
+  bTilt = vec3(hA.sub(0.5).mul(fA).add(hB.sub(0.5).mul(fB).mul(2)), 0, jh(jiA.add(7)).sub(0.5).mul(fA).add(jh(jiB.add(5)).sub(0.5).mul(fB).mul(2))).mul(0.5),
+  ledge = smoothstep(0.84, 0.97, jfA.z).mul(smoothstep(0.55, 0.8, jh(jiA.add(3)))).mul(smoothstep(0.5, 0.3, sl)).mul(fd(30, 220)).mul(jm),
+  ph = tp(2.2).mul(0.3).add(tp(9).mul(0.4)).add(tp(30).mul(0.3)),
+  phc = ph.sub(0.45).mul(mix(2.6, 1.0, smoothstep(300, 2200, dist))).add(1).max(0.35),
+  rockCol = mix(vec3(0.19, 0.185, 0.18).mul(mix(vec3(1.02, 1, 0.98), vec3(0.98, 1, 1.02), smoothstep(-0.5, 0.5, cvx))).mul(tch).mul(phc).mul(hA.mul(0.26).add(0.87).mul(fA).add(fA.oneMinus())).mul(hB.mul(0.4).add(0.82).mul(fB).add(fB.oneMinus())).mul(crackA.mul(-0.65).add(1)).mul(crackB.mul(-0.3).add(1)).mul(mix(0.92, 1.1, smoothstep(-0.6, 0.7, cvx))).mul(mix(vec3(1), vec3(1.06, 0.99, 0.94), smoothstep(0.35, 0.6, mx_noise_float(vec3(P.x.div(45), P.y.div(14), P.z.div(45)).add(40))).mul(0.3))), vec3(0.62, 0.65, 0.7), ledge.mul(0.85)),
   rk = rockD,
   tint = mix(SNOWT.mul(r1.mul(1.4).clamp(0, 1).mul(0.08).add(0.92)), vec3(1), rockD),
   snowC = vc.max(0.88).div(vc.max(1e-3)); // snow is white whatever the layer tint under it
- const nb = bumpMap(hgt.add(crag.mul(2.2).mul(rk)).add(td.mul(0.22).mul(rk)).add(rl.mul(70).mul(rk)), 3);
+ const nb = bumpMap(hgt.add(hA.sub(0.5).mul(1.1).mul(fA).add(hB.sub(0.5).mul(1.6).mul(fB)).sub(crackA.mul(0.9)).sub(crackB.mul(1.4)).mul(rk)).add(td.mul(0.22).mul(rk)), 3);
  const fN = transformNormalToView(vec3(fs.x.negate(), 1, fs.y.negate()).normalize().sub(normalWorld)).mul(smoothstep(250, 700, dist));
- const rn0 = NOREL ? nb : nb.add(fN).sub(transformNormalToView(gT).mul(rk)).sub(transformNormalToView(dTex.mul(rk.mul(0.5).add(0.5))).mul(0.5)).normalize();
+ const rn0 = NOREL ? nb : nb.add(fN).sub(transformNormalToView(gT).mul(rk)).sub(transformNormalToView(bTilt).mul(rk)).sub(transformNormalToView(dTex.mul(rk.mul(0.5).add(0.5))).mul(0.5)).normalize();
  const bare = cov.max(rockD).max(rw);
  m.normalNode = win ? mix(materialNormal, rn0, smoothstep(0, 0.5, rockD).max(smoothstep(60, 250, dist))).normalize() : mix(rn0, transformNormalToView(vec3(0, 1, 0)), rw).normalize(); /* water lies flat */
  if (!win) m.roughnessNode = mix(float(0.85), float(0.05), rw);
