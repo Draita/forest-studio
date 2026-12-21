@@ -4,7 +4,6 @@
    floors keep their place and only the detail stays. Nothing changes on or beside water. Deterministic per seed. */
 import { sstep } from '../lib/util.js';
 import { accum, vn } from './height.js';
-import { gulleyH } from './detail.js';
 /* literals, not height.js N / CELL: the two modules import each other, and those are not initialised yet when this one is evaluated first */
 const N = 501, CELL = 20;
 export const FR = 4, NF = (N - 1) * FR + 1, FCELL = CELL / FR;
@@ -63,12 +62,6 @@ export function fineGrid({ h, water, lakeId, mtnH, s }) {
     { const kd = .08, p = Float32Array.from(f); for (let c = n + 1; c < M - n - 1; c++) if (w[c]) f[c] += kd * w[c] * (p[c - 1] + p[c + 1] + p[c - n] + p[c + n] - 4 * p[c]); }
     for (let p = 0; p < 2; p++) for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const c = j * n + i; if (!w[c]) continue; for (let k = 0; k < 4; k++) { const q = c + NB[k]; if (!w[q]) continue; const d = f[c] - f[q], e = Math.abs(d) - TAL * ND[k]; if (e > 0) { const g = Math.sign(d) * .25 * e; f[c] -= g; f[q] += g; } } }
   }
-  /* flutes: irregular fall-line V gullies (spacing 55-90 m, jittered, some faces plain) cut into the steep faces, lowering only, so big faces are ribbed unevenly */
-  { const at = (i, j) => up[Math.min(n - 1, Math.max(0, j)) * n + Math.min(n - 1, Math.max(0, i))], G = (x, z) => { const i = Math.round((x + 5000) / FCELL), j = Math.round((z + 5000) / FCELL); return [at(i + 8, j) - at(i - 8, j), at(i, j + 8) - at(i, j - 8)]; };
-    /* computed on every 4th cell (20 m, flutes are 75 m wide), bilinear between: the cost stays small */
-    const D = new Float32Array(M), T = 4, dd = (i, j) => { const c = j * n + i; if (!w[c]) return 0; const sl = Math.hypot(up[c + 1] - up[c - 1], up[c + n] - up[c - n]) / (2 * FCELL); return sl < .45 ? 0 : gulleyH(i * FCELL - 5000, j * FCELL - 5000, sl, s + 21, G, 90, 32, .45, .9); };
-    const K = Math.floor((n - 2) / T); const L = new Float32Array((K + 2) * (K + 2)); for (let b = 0; b <= K + 1; b++) for (let a = 0; a <= K + 1; a++) L[b * (K + 2) + a] = dd(Math.min(n - 2, 1 + a * T), Math.min(n - 2, 1 + b * T));
-    for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const u = (i - 1) / T, v = (j - 1) / T, a = u | 0, b = v | 0, fx = u - a, fz = v - b, q = b * (K + 2) + a; f[j * n + i] += w[j * n + i] ? (L[q] * (1 - fx) + L[q + 1] * fx) * (1 - fz) + (L[q + K + 2] * (1 - fx) + L[q + K + 3] * fx) * fz : 0; } }
   for (let c = 0; c < M; c++) f[c] = Math.min(f[c], mtnH);
   return f;
 }
