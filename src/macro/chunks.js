@@ -198,7 +198,7 @@ const mkMat = () => {
   sl = normalWorld.y.oneMinus(),
   /* snow plasters faces to ~50 deg; steeper, rock on the ribs (r1 high), snow kept on ledges (sb) and in couloirs (nc), ragged at the small scale (r3) */
   t = sl.add(r1.sub(0.5).mul(0.07)).add(r1.mul(0.02)).sub(smoothstep(0.3, 0.9, sb).mul(0.06)).sub(smoothstep(0.1, 0.4, nc).mul(0.025)).sub(smoothstep(0.55, 0.8, mx_noise_float(vec3(P.x.div(45), P.y.div(5), P.z.div(45)).add(31))).mul(0.035).mul(fd(100, 1800))).add(cvx.clamp(-1, 1).mul(0.05)).sub(rl.mul(0.16)).add(smoothstep(topU.sub(260), topU.sub(40), P.y).mul(r1.mul(0.25).add(0.1))),
-  rockD = smoothstep(0.375, 0.382, t).mul(snowy),
+ rockD = smoothstep(0.31, 0.318, t).mul(snowy).max(smoothstep(0.42, 0.28, lum)),
   tpo = sc => P.mul(0.7071).div(sc),
   tq = sc => texture(rockT.d, P.zy.div(sc)).rgb.mul(nws.x).add(texture(rockT.d, P.xz.div(sc)).rgb.mul(nws.y)).add(texture(rockT.d, P.xy.div(sc)).rgb.mul(nws.z)),
   tc3 = tq(3).mul(0.3).add(tq(11).mul(0.35)).add(tq(60).mul(0.35)),

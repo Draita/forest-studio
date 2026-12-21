@@ -32,7 +32,7 @@ export function layerCol(alt, slope, expo, n, L, sc = 0, sw = 0) {
   const tl = L.treeline, sl = L.snowline - 220 * (1 - expo), cover = L.cover;
   /* wind-scoured crests (windward, from 200 m below the treeline up) and faces steeper than ~40 deg (slope 0.84) hold no snow, even in winter: bare rock and scree */
   const crest = sstep(0.85, 1, expo) * sstep(tl - 200, tl, alt) * sstep(0.25, 0.5, slope);
-  const shed = sstep(1.1, 1.5, slope);
+  const shed = sstep(0.72, 0.98, slope);
   const rock = Math.max(sstep(LAYER.rockSlope[0], LAYER.rockSlope[1], slope), crest);
   const tree = (1 - sstep(tl - 60, tl + 40, alt)) * sstep(0.35 - 0.3 * cover, 0.65 - 0.3 * cover, n);
   /* lee slopes hold more snow (G6): the snowline drops up to 220 m and the cover is x1.3 where expo = 0; neutral (x1) on open ground, expo = 1 */
