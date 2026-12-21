@@ -90,11 +90,15 @@ function makeMat(kind) {
   clump = h1.mul(0.6).add(h2.mul(0.4)); // twig clumps with dark gaps between them
   /* branches, not per-pixel dust: radial boughs that fork (two angular scales, swirled by the radius), at least ~1.6 px wide at any distance (fwidth), thicker toward the centre */
   const pw = fwidth(x).max(1e-5),
-   ang = atan(e.y, e.x).div(Math.PI * 2).add(sin(e.length().mul(7).add(r2.mul(9))).mul(0.06).add(sin(e.x.mul(11).add(e.y.mul(5))).mul(0.03))), // warped: boughs bend and fork, not a starburst
-   rr = e.length(),
+   eo = vec2(x, v.sub(0.45)).div(R), // boughs fan out from the top of the trunk, not from the crown's middle
+   rr = eo.length(),
+   ang = atan(eo.y, eo.x).div(Math.PI * 2).add(sin(rr.mul(6).add(r2.mul(9))).mul(0.05).add(sin(eo.x.mul(9).add(eo.y.mul(5))).mul(0.025))), // warped: boughs bend
    bough = (K, sw, o) => fract(ang.mul(K).add(rr.mul(sw)).add(o).add(r2.mul(7))).sub(0.5).abs().mul(2 * Math.PI / K).mul(rr.max(0.08)).mul(R.x), // distance to the bough, in x units
-   tw = bough(9, 0.9, 0).lessThan(pw.mul(float(0.8).add(float(1).sub(rr).mul(1.4)))).or(bough(23, 1.7, 0.31).lessThan(pw.mul(1.1)));
-  m = edge.lessThan(1).and(tw).and(clump.greaterThan(0.25)).and(fine.greaterThan(edge.mul(0.25))).or(tk);
+   main = bough(5, 0.5, 0).lessThan(pw.mul(float(1.3).add(float(1).sub(rr).mul(2.2)))),
+   fork = bough(13, 1.1, 0.31).lessThan(pw.mul(float(0.9).add(float(1).sub(rr).mul(0.8)))).and(rr.greaterThan(0.4)),
+   twig = bough(31, 2.3, 0.57).lessThan(pw.mul(0.9)).and(rr.greaterThan(0.7)).and(clump.greaterThan(0.4)),
+   tw = main.or(fork).or(twig);
+  m = edge.lessThan(1).and(tw).and(fine.greaterThan(edge.mul(0.12))).or(tk);
  }
  m = m.and(smoothstep(kind === 0 ? 6 : 18, kind === 0 ? 22 : 45, dist).greaterThan(ign())).and(mix(float(1), smoothstep(60, 120, dist), nearFade()).greaterThan(ign())).and(farOut().greaterThan(ign())); // dithered fade-in 150-300 m, fade-out 2.2-2.6 km
  const base = vec3(...FIG[kind]).mul(r.mul(0.4).add(0.8)).mul(vec3(r2.mul(0.2).add(0.9), 1, float(1.1).sub(r2.mul(0.2)))),
@@ -200,20 +204,24 @@ function impMatFor(s) {
   r2 = nz(w.div(512).floor()),
   dist = positionWorld.sub(cameraPosition).length(),
   /* coverage lift (thin needles and twigs bake as faint alpha, mips average it further) */
-  cov = kd > 0 ? smoothstep(0.03, 0.3, A.a.mul(ml.mul(0.5).add(1.4))).mul(0.92) : A.a.mul(ml.mul(0.35).add(1.3)).mul(COVK[kd]).min(1), // bare crowns: twig contrast, not haze
+  cov0 = kd > 0 ? smoothstep(0.03, 0.3, A.a.mul(ml.mul(0.5).add(1.4))).mul(0.92) : A.a.mul(ml.mul(0.35).add(1.3)).mul(COVK[kd]).min(1), // bare crowns: twig contrast, not haze
+  /* spruce: drooping tiers. The bake is a column of round clumps; boughs sloping down away from the axis cut gaps in its edge, so it reads as a cone of skirts */
+  ax = q.x.sub(0.5).abs().mul(2),
+  tier = fract(q.y.mul(17).add(ax.mul(2.6)).add(r2.mul(3.1)).add(sin(q.x.mul(23).add(q.y.mul(9))).mul(0.12))),
+  cov = kd === 0 ? cov0.mul(smoothstep(0.88, 0.72, tier.add(ax.mul(0.55)))) : cov0,
   tint = r.mul(0.3).add(0.85).mul(vec3(r2.mul(0.08).add(0.96), 1, float(1.04).sub(r2.mul(0.08)))), // per-tree tint, like the window's instance colours
   mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
  mat.positionNode = ctr.add(rw.mul(positionLocal.x.mul(U.R).mul(2).mul(sc))).add(uw.mul(positionLocal.y.sub(0.5).mul(U.R).mul(2).mul(sc)));
  const cb0 = A.rgb.div(A.a.max(1e-3)).mul(tint),
   lum0 = cb0.dot(vec3(0.3, 0.59, 0.11)),
   /* the spruce bake is pale (needle card x snow, mean lum 0.8) where the window's trees read dark green: its tone is kept as the shading only, over the window's green; snow only on the brightest texels */
-  cb = kd === 0 ? vec3(0.07, 0.15, 0.09).mul(lum0.mul(1.8).add(0.3)).mul(tint) : cb0,
+  cb = kd === 0 ? vec3(0.06, 0.108, 0.078).mul(lum0.mul(1.8).add(0.3)).mul(tint).mul(r2.mul(0.5).add(0.75)) : cb0, // dark desaturated green, a different depth per tree
   lum = kd === 0 ? lum0 : cb.dot(vec3(0.3, 0.59, 0.11)),
-  sn = (kd === 0 ? smoothstep(0.62, 0.9, lum) : smoothstep(0.3, 0.6, lum)).mul(0.7); // snow on the branches: white with soft shading
+  sn = kd === 0 ? smoothstep(0.3, 0.8, nW.y).mul(r.mul(0.55).add(0.3)).add(smoothstep(0.7, 0.92, lum).mul(0.3)).min(0.85) : smoothstep(0.3, 0.6, lum).mul(0.7); // spruce snow lies on the upward side of the boughs, more on some trees
  mat.colorNode = mix(cb, vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(mix(float(0.95), float(GAIN[kd]), smoothstep(200, 800, dist)), float(1), sn));
  /* hashed alpha against the coverage: a leafless crown bakes as faint twig alpha that a plain alphaTest .5 cut to bare trunks (hashed it reads as the grey twig haze it is) */
  const fadeIn = mix(float(1), smoothstep(U.cut.mul(0.4).min(60), U.cut.min(120).max(1), dist), nearFade().mul(U.win)).greaterThan(ign());
- mat.opacityNode = fadeIn.and(mix(float(2), smoothstep(8, 30, dist), U.win).greaterThan(ign())).and(smoothstep(U.cut.sub(25), U.cut, dist).greaterThan(ign())).and(cov.mul(farOut()).greaterThan(mix(float(0.3), ign(), smoothstep(300, 1000, dist)))).select(1, 0);
+ mat.opacityNode = fadeIn.and(mix(float(2), smoothstep(8, 30, dist), U.win).greaterThan(ign())).and(dist.greaterThan(U.cut.sub(r2.mul(16)))).and(cov.mul(farOut()).greaterThan(mix(float(0.3), ign(), smoothstep(300, 1000, dist)))).select(1, 0);
  mat.alphaTest = 0.5;
  mat.normalNode = cameraViewMatrix.mul(vec4(nW, 0)).xyz.normalize();
  mat.name = 'macroTreesImp';
@@ -499,7 +507,7 @@ const THIN = new Map(),
    n1 = nz(q.x.floor().add(q.y.floor().mul(57.3)).add(q.z.floor().mul(131.1))),
    q2 = positionLocal.mul(vec3(1.3, 1.1, 1.3)),
    n2 = nz(q2.x.floor().add(q2.y.floor().mul(91.7)).add(q2.z.floor().mul(17.9)));
-  m.opacityNode = smoothstep(40, 60, positionWorld.sub(cameraPosition).length()).mul(smoothstep(110, 70, cameraPosition.y.sub(positionWorld.y))).greaterThan(ign()).select(1, 0); // also gone seen from high above: the cards carry the crown, a solid black cone read as angular black blobs; // gone within the full-detail band (LOD 0 under 35 m): up close the real cards carry the crown and the solid core read as stacked grey cones
+  m.opacityNode = positionWorld.sub(cameraPosition).length().greaterThan(48).and(smoothstep(110, 70, cameraPosition.y.sub(positionWorld.y)).greaterThan(0.5)).select(1, 0); // also gone seen from high above: the cards carry the crown, a solid black cone read as angular black blobs; // gone within the full-detail band (LOD 0 under 35 m): up close the real cards carry the crown and the solid core read as stacked grey cones
   const up = cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz,
    qa = positionLocal.x.add(positionLocal.z.mul(0.7)).add(positionLocal.y.mul(0.35)),
    qb = positionLocal.z.sub(positionLocal.x.mul(0.6)).add(positionLocal.y.mul(0.8)),

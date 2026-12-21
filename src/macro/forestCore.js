@@ -24,7 +24,7 @@ export function buildChunk(world, S, ix, iz, edge) {
   idx = [];
  for (let i = 0; i < rows.length / ROW; i++) {
   const r = i * ROW;
-  if (Math.max(Math.abs(rows[r]), Math.abs(rows[r + 2])) >= WIN && !(edge && edge(rows[r], rows[r + 2]) < 2)) idx.push(i); /* none within 2 m of the painted river's edge */
+  if (Math.max(Math.abs(rows[r]), Math.abs(rows[r + 2])) >= WIN && !(edge && edge(rows[r], rows[r + 2]) < 2.5 + 5 * (Math.abs(Math.sin(rows[r] * 12.9898 + rows[r + 2] * 78.233) * 43758.5453) % 1))) idx.push(i); /* none within 2 m of the painted river's edge */
  }
  idx.sort((a, b) => rows[a * ROW + 5] - rows[b * ROW + 5] || rows.pri[b] - rows.pri[a]);
  const n = idx.length,
