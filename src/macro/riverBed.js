@@ -1,0 +1,61 @@
+/* River beds in the 5 m grid (fine.js hf). Pure. The rivers are D8 lines of the 20 m grid; the finer erosion and the drawn bends move the ground under them, so a
+   painted river climbed over humps. Here every course gets a water level that only falls downstream and the ground is cut (or filled) to it, with banks. */
+import { NF, FCELL } from './fine.js';
+import { HALF } from './height.js';
+import { smooth } from './riverNear.js';
+
+export const DROP = 0.9; /* water below the bank (m) */
+const KR = 4;
+const at = (f, x, z) => {
+ const u = Math.min(NF - 1.001, Math.max(0, (x + HALF) / FCELL)), v = Math.min(NF - 1.001, Math.max(0, (z + HALF) / FCELL)), i = u | 0, j = v | 0, a = u - i, b = v - j, c = j * NF + i;
+ return (f[c] * (1 - a) + f[c + 1] * a) * (1 - b) + (f[c + NF] * (1 - a) + f[c + NF + 1] * a) * b;
+};
+/* the water level along a course: between the running minimum from the source (all cut) and the running maximum from the outlet (all fill), both falling
+   downstream, half and half; `end` is the level of the river it joins */
+export function levels(f, l, end = -1e9) {
+ const n = l.length, lo = new Float64Array(n), hi = new Float64Array(n);
+ for (let i = 0; i < n; i++) lo[i] = hi[i] = at(f, l[i][0], l[i][1]) - DROP;
+ for (let i = 1; i < n; i++) lo[i] = Math.min(lo[i], lo[i - 1]);
+ for (let i = n - 2; i >= 0; i--) hi[i] = Math.max(hi[i], hi[i + 1]);
+ let L = lo.map((v, i) => Math.max(end, (v + hi[i]) / 2));
+ for (let k = 0; k < 6; k++) L = L.map((v, i) => (i && i < n - 1 ? (L[i - 1] + 2 * v + L[i + 1]) / 4 : v));
+ return L;
+}
+/* cuts every river into f in place; returns the courses with their level: [[x, z, width, level], ...] */
+export function carveRivers(f, rivers) {
+ const R = 22, cell = new Map(), out = [], D = new Float32Array(NF * NF).fill(1e9), Y = new Float32Array(NF * NF), hit = []; /* per cell the distance from the nearest drawn edge and its level */
+ for (const raw of (rivers ?? []).filter(l => l.length > 2)) {
+  const e = raw[raw.length - 1], l = smooth(raw), L = levels(f, l, cell.get(e[0] + ',' + e[1]));
+  for (let i = 0, k = 0; i < raw.length; i++) {
+   /* the drawn line runs along the raw cells in order: the nearest drawn point from the last one on */
+   let b = 1e9, m = k;
+   for (let q = k; q < Math.min(l.length, k + 40); q++) { const d = Math.hypot(l[q][0] - raw[i][0], l[q][1] - raw[i][1]); if (d < b) (b = d), (m = q); }
+   k = m;
+   const c = raw[i][0] + ',' + raw[i][1];
+   if (!cell.has(c)) cell.set(c, L[m]);
+  }
+  for (let s = 0; s < l.length - 1; s++) {
+   const a = l[s], b = l[s + 1], ra = Math.min(7, Math.max(2, a[2] / 2)), dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1, W = ra + R;
+   const i0 = Math.max(0, Math.ceil((Math.min(a[0], b[0]) - W + HALF) / FCELL)), i1 = Math.min(NF - 1, Math.floor((Math.max(a[0], b[0]) + W + HALF) / FCELL));
+   const j0 = Math.max(0, Math.ceil((Math.min(a[1], b[1]) - W + HALF) / FCELL)), j1 = Math.min(NF - 1, Math.floor((Math.max(a[1], b[1]) + W + HALF) / FCELL));
+   for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const px = i * FCELL - HALF - a[0], pz = j * FCELL - HALF - a[1], u = Math.min(1, Math.max(0, (px * dx + pz * dz) / l2)), ex = px - u * dx, ez = pz - u * dz, e2 = ex * ex + ez * ez;
+    if (e2 > W * W) continue;
+    const d = Math.sqrt(e2) - ra, c = j * NF + i;
+    if (d >= D[c]) continue;
+    if (D[c] === 1e9) hit.push(c);
+    D[c] = d;
+    Y[c] = L[s] + (L[s + 1] - L[s]) * u;
+   }
+  }
+  out.push(l.map((p, i) => [...p, L[i]]));
+ }
+ /* banks: a low cut bank, then a slope that steepens fast, so only the ground right at the river moves; on the far side of R nothing does */
+ for (const c of hit) {
+  const t = Math.max(0, D[c] - 1), up = Y[c] + DROP * Math.min(1, t / 3) + 0.45 * Math.max(0, t - 3) + t * t / 20, dn = Y[c] + DROP * Math.min(1, t / 3) - 0.6 * Math.max(0, t - 12); /* no pit below the water beside the channel */
+  /* a rounded crease where the bank meets the old ground, sharp at the water */
+  const k = Math.min(KR, t * 0.6), a = Math.max(0, k - Math.abs(up - f[c])), v = Math.min(up, f[c]) - (k ? (a * a) / (4 * k) : 0), b = Math.max(0, k - Math.abs(v - dn));
+  f[c] = Math.max(dn, v) + (k ? (b * b) / (4 * k) : 0);
+ }
+ return out;
+}

@@ -272,14 +272,14 @@ const groundNodes = (m, win) => {
  const fN = transformNormalToView(vec3(fs.x.negate(), 1, fs.y.negate()).normalize().sub(normalWorld)).mul(smoothstep(250, 700, dist));
  const rn0 = NOREL ? nb : nb.add(fN).sub(transformNormalToView(gT).mul(rk)).sub(transformNormalToView(bTilt).mul(rk)).sub(transformNormalToView(dTex.mul(rk.mul(0.5).add(0.5))).mul(0.5)).normalize();
  const bare = cov.max(rockD).max(rw);
- m.normalNode = win ? mix(materialNormal, rn0, smoothstep(0, 0.5, rockD).max(smoothstep(60, 250, dist))).normalize() : mix(rn0, transformNormalToView(vec3(0, 1, 0)), rw).normalize(); /* water lies flat */
+ m.normalNode = win ? mix(materialNormal, rn0, smoothstep(0, 0.5, rockD).max(smoothstep(60, 250, dist))).normalize() : mix(rn0, transformNormalToView(rv.nrm), rw).normalize(); /* water lies flat */
  if (!win) m.roughnessNode = mix(float(0.85), float(0.05), rw);
  /* window: Live owns the emissive (snow glow, sparkle); it scales with the diffuse colour, so it is dark on rock by itself */
  if (!win) m.emissiveNode = sssN.mul(bare.oneMinus());
  m.clearcoatNode = win ? materialClearcoat.mul(bare.oneMinus()) : bare.oneMinus();
  m.sheenNode = vec3(m.sheenColor.r, m.sheenColor.g, m.sheenColor.b).mul(m.sheen).mul(bare.oneMinus());
  const gcol = materialColor.mul(tint).mul(mix(snowC, rockCol.div(vc.max(1e-3)), rockD)).mul(mix(vec3(1), crown.div(vc.max(1e-3)), cov)).mul(mix(1, mix(0.86, 1.06, smoothstep(-0.7, 0.7, cvx)), rockD.oneMinus())).mul(shade(texture(shTex))).mul(mix(mix(1, slopeF(), 0.55), slopeF(), rockD)).mul(mix(mix(0.74, 0.62, rockD), mix(1.04, 1.1, rockD), smoothstep(-1.1, 0.9, rib))).mul(macroBright); // rib: less sky seen from a gully floor than from a crest
- m.colorNode = win ? gcol : mix(mix(gcol, gcol.mul(vec3(0.8, 0.86, 0.92)), rv.ice), vec3(0.05, 0.07, 0.085), rw);
+ m.colorNode = win ? gcol : mix(mix(gcol, gcol.mul(vec3(0.8, 0.86, 0.92)), rv.ice), rv.col, rw);
  /* the window draws max(|x|, |z|) < 450: discard it here. A mask, not alphaTest: Live's G-buffer reads alphaTest > 0 as a thin foliage card
     (pipe.js diffuseColor.a), which the probe GI lights partly from below (wrong for ground) */
  return m;
