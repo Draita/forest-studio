@@ -62,6 +62,7 @@ function makeMat(kind) {
  let m,
   inner = float(1), // 0 at the silhouette edge, 1 deeper than ~15 % in
   snow = float(0),
+  clump = float(1),
   tr = float(0); // trunk
  if (kind === 0) {
   const N = r.mul(4).floor().add(5), // 5-8 drooping tiers
@@ -82,17 +83,22 @@ function makeMat(kind) {
   tr = tk.select(1, 0);
   /* leafless crown: dithered twig mass, sparser toward the rim, sky shows through */
   const   fine = fract(hash(screenCoordinate.x.add(screenCoordinate.y.mul(4099)))); // per-pixel twig dither (a cell grid read as blocks up close)
-  m = edge.lessThan(1).and(fine.greaterThan(float(0.55).add(edge.mul(0.3)))).or(tk);
+  const cp = vec2(x.add(v.mul(0.37)), v.sub(x.mul(0.41))).add(r2.mul(9)), // skewed, per-tree offset: no visible grid
+   h1 = fract(hash(cp.x.mul(7).floor().add(cp.y.mul(7).floor().mul(131.7)))),
+   h2 = fract(hash(cp.x.mul(17).floor().add(cp.y.mul(17).floor().mul(77.3)).add(5.5)));
+  clump = h1.mul(0.6).add(h2.mul(0.4)); // twig clumps with dark gaps between them
+  m = edge.lessThan(1).and(fine.greaterThan(float(0.4).add(edge.mul(0.3)))).and(clump.greaterThan(0.33)).or(tk);
  }
  m = m.and(smoothstep(kind === 0 ? 6 : 30, kind === 0 ? 22 : 80, dist).greaterThan(ign())).and(mix(float(1), smoothstep(60, 120, dist), nearFade()).greaterThan(ign())).and(farOut().greaterThan(ign())); // dithered fade-in 150-300 m, fade-out 2.2-2.6 km
  const base = vec3(...FIG[kind]).mul(r.mul(0.4).add(0.8)).mul(vec3(r2.mul(0.2).add(0.9), 1, float(1.1).sub(r2.mul(0.2)))),
-  c0 = tr.greaterThan(0.5).select(vec3(...FAR.trunk[kind]).mul(0.8), base), // dark bark: the pale trunk read as grey poles and slabs
+  c0 = tr.greaterThan(0.5).select(vec3(...FAR.trunk[kind]).mul(1.1), base), // dark bark: the pale trunk read as grey poles and slabs
   side = r2.greaterThan(0.5).select(1, -1),
   lit = smoothstep(-0.4, 0.4, x.mul(side)).mul(0.3).add(0.7), // fixed left-right gradient, side keyed per instance
   vert = smoothstep(0, 0.7, v).mul(0.4).add(0.6),
   c = c0.mul(lit).mul(vert).mul(inner.mul(0.5).add(0.5)), // darkest at the rim
   mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
- mat.colorNode = mix(c, vec3(0.8, 0.84, 0.9), snow);
+ mat.colorNode = mix(kind === 1 || kind === 2 ? mix(c, vec3(0.1, 0.085, 0.07).mul(clump.mul(1.2).add(0.5)), tr.greaterThan(0.5).select(0, 0.7)) : c, vec3(0.8, 0.84, 0.9), snow); // bare crowns: dark twiggy brown-grey
+ mat.emissiveNode = tr.greaterThan(0.5).select(vec3(0.07, 0.06, 0.05), vec3(0, 0, 0)); // trunks never go black in shadow
  mat.opacityNode = m.select(1, 0);
  mat.alphaTest = 0.5; /* three r187 node materials ignore alphaHash */
  mat.normalNode = cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz; /* fixed up-facing normal: sun and sky from above */
@@ -604,7 +610,7 @@ function nearUpdate(cp, ca, changed) {
   }
   if (!kindOf(s) && !n.cone) {
    const bb = parts.reduce((m, L) => m.union(L.geo.boundingBox), new THREE.Box3()),
-    c = (n.cone = new THREE.InstancedMesh(coneGeo(0.42 * Math.max(bb.max.x, -bb.min.x, bb.max.z, -bb.min.z), cr * ymax, 0.94 * ymax, s), coneMat, NMAX));
+    c = (n.cone = new THREE.InstancedMesh(coneGeo(0.34 * Math.max(bb.max.x, -bb.min.x, bb.max.z, -bb.min.z), cr * ymax, 0.94 * ymax, s), coneMat, NMAX));
    c.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(NMAX * 3), 3);
    c.frustumCulled = false;
    c.userData.noTrace = true;
