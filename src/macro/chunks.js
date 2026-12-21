@@ -190,7 +190,7 @@ const mkMat = () => {
   nZ = nmp(P.xy.div(4)),
   dTex = vec3(nY.x.mul(nws.y).add(nZ.x.mul(nws.z)), nX.y.mul(nws.x).add(nZ.y.mul(nws.z)), nX.x.mul(nws.x).add(nY.y.mul(nws.y))).mul(nfa).mul(0.25),
   sNm = texture(rockT.sn, P.xz.div(2.5)).xy.mul(2).sub(1),
-  dSnow = vec3(sNm.x, 0, sNm.y).mul(smoothstep(350, 40, dist)).mul(0.12),
+  dSnow = vec3(sNm.x, 0, sNm.y).mul(smoothstep(350, 40, dist)).mul(0), // off: the 2.5 m snow normal read as a repeating chain-mail pattern on slopes (any strength that showed at all)
   gT = gW.sub(normalWorld.mul(dot(gW, normalWorld))),
   rl = rl1.mul(0.85).add(rl2.mul(0.15)).sub(0.5).mul(fd(120, 2800)),
   sl = normalWorld.y.oneMinus(),
