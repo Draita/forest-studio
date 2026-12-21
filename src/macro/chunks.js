@@ -258,15 +258,17 @@ const groundNodes = (m, win) => {
   hA = jh(jiA), hB = jh(jiB.add(41)),
   fA = fd(60, 420), fB = fd(400, 3600),
   crackA = smoothstep(0.16, 0.02, jeA).mul(fA).mul(jm), crackB = smoothstep(1.0, 0.15, jeB).mul(fB).mul(smoothstep(0.0, 0.4, mx_noise_float(P.div(15).add(3.4)))),
-  bTilt = vec3(hA.sub(0.5).mul(fA).add(hB.sub(0.5).mul(fB).mul(2)), 0, jh(jiA.add(7)).sub(0.5).mul(fA).add(jh(jiB.add(5)).sub(0.5).mul(fB).mul(2))).mul(0.5),
-  ledge = smoothstep(0.84, 0.97, jfA.z).mul(smoothstep(0.55, 0.8, jh(jiA.add(3)))).mul(smoothstep(0.5, 0.3, sl)).mul(fd(30, 220)).mul(jm),
-  ph = tp(2.2).mul(0.3).add(tp(9).mul(0.4)).add(tp(30).mul(0.3)),
-  phc = ph.sub(0.45).mul(mix(2.6, 1.0, smoothstep(300, 2200, dist))).add(1).max(0.35),
-  rockCol = mix(vec3(0.19, 0.185, 0.18).mul(mix(vec3(1.02, 1, 0.98), vec3(0.98, 1, 1.02), smoothstep(-0.5, 0.5, cvx))).mul(tch).mul(phc).mul(hA.mul(0.26).add(0.87).mul(fA).add(fA.oneMinus())).mul(hB.mul(0.4).add(0.82).mul(fB).add(fB.oneMinus())).mul(crackA.mul(-0.65).add(1)).mul(crackB.mul(-0.3).add(1)).mul(mix(0.92, 1.1, smoothstep(-0.6, 0.7, cvx))).mul(mix(vec3(1), vec3(1.06, 0.99, 0.94), smoothstep(0.35, 0.6, mx_noise_float(vec3(P.x.div(45), P.y.div(14), P.z.div(45)).add(40))).mul(0.3))), vec3(0.62, 0.65, 0.7), ledge.mul(0.85)),
+  bTilt = vec3(hA.sub(0.5).mul(fA).add(hB.sub(0.5).mul(fB).mul(2)), 0, jh(jiA.add(7)).sub(0.5).mul(fA).add(jh(jiB.add(5)).sub(0.5).mul(fB).mul(2))).mul(0.15),
+  ledge = smoothstep(0.84, 0.97, jfA.z).mul(smoothstep(0.55, 0.8, jh(jiA.add(3)))).mul(smoothstep(0.5, 0.3, sl)).mul(fd(30, 220)).mul(jm).mul(0.35),
+  /* the photo at five sizes, the ones a pixel can still show at this distance; 83 / 210 m carry the far faces; 0.277 is the photo's mean (linear) */
+  phN = tp(2.2).mul(0.3).add(tp(9).mul(0.4)).add(tp(31).mul(0.3)), phF = tp(31).mul(0.3).add(tp(83).mul(0.4)).add(tp(210).mul(0.3)),
+  ph = mix(phN, phF, smoothstep(150, 900, dist)),
+  phc = ph.sub(0.277).mul(8.5).add(1).clamp(0.3, 2.2),
+  rockCol = mix(vec3(0.15, 0.147, 0.144).mul(mix(vec3(1.02, 1, 0.98), vec3(0.98, 1, 1.02), smoothstep(-0.5, 0.5, cvx))).mul(tch).mul(phc).mul(hA.mul(0.1).add(0.95).mul(fA).add(fA.oneMinus())).mul(hB.mul(0.12).add(0.94).mul(fB).add(fB.oneMinus())).mul(crackA.mul(-0.3).add(1)).mul(crackB.mul(-0.15).add(1)).mul(mix(0.92, 1.1, smoothstep(-0.6, 0.7, cvx))).mul(mix(vec3(1), vec3(1.06, 0.99, 0.94), smoothstep(0.35, 0.6, mx_noise_float(vec3(P.x.div(45), P.y.div(14), P.z.div(45)).add(40))).mul(0.3))), vec3(0.62, 0.65, 0.7), ledge.mul(0.85)),
   rk = rockD,
   tint = mix(SNOWT.mul(r1.mul(1.4).clamp(0, 1).mul(0.08).add(0.92)), vec3(1), rockD),
   snowC = vc.max(0.88).div(vc.max(1e-3)); // snow is white whatever the layer tint under it
- const nb = bumpMap(hgt.add(hA.sub(0.5).mul(1.1).mul(fA).add(hB.sub(0.5).mul(1.6).mul(fB)).sub(crackA.mul(0.9)).sub(crackB.mul(1.4)).mul(rk)).add(td.mul(0.22).mul(rk)), 3);
+ const nb = bumpMap(hgt.add(hA.sub(0.5).mul(0.3).mul(fA).add(hB.sub(0.5).mul(0.4).mul(fB)).sub(crackA.mul(0.4)).sub(crackB.mul(0.5)).mul(rk)).add(td.mul(0.22).mul(rk)), 3);
  const fN = transformNormalToView(vec3(fs.x.negate(), 1, fs.y.negate()).normalize().sub(normalWorld)).mul(smoothstep(250, 700, dist));
  const rn0 = NOREL ? nb : nb.add(fN).sub(transformNormalToView(gT).mul(rk)).sub(transformNormalToView(bTilt).mul(rk)).sub(transformNormalToView(dTex.mul(rk.mul(0.5).add(0.5))).mul(0.5)).normalize();
  const bare = cov.max(rockD).max(rw);
