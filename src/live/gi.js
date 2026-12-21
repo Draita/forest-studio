@@ -12,7 +12,7 @@
 //   each frame, after pt has a built scene:  gi.update(editCam, pt)    // pt = the WebGPUPathTracer; reads pt._bvhData and pt._shadingModel (main.js ensurePT, `pt = new WebGPUPathTracer`)
 //   in a material: colorNode = ... .add(albedo.mul(gi.sample(positionWorld, normalWorld, cameraPosition.sub(positionWorld).normalize())))
 import * as THREE from 'three/webgpu';
-import { storage, uniform, globalId, Fn, float, exp, dot } from 'three/tsl';
+import { storage, uniform, globalId, Fn, float, exp, dot, abs, max, mix, smoothstep } from 'three/tsl';
 import { wgslTagFn as W, contextProxy, contextProxyFn, rayStruct } from 'three-mesh-bvh/webgpu';
 import { ComputeKernel } from 'gpt/webgpu/compute/ComputeKernel.js';
 import { hitRecordStruct } from 'gpt/webgpu/nodes/structs.wgsl.js';
@@ -20,6 +20,7 @@ import { rngInit } from 'gpt/webgpu/nodes/random.wgsl.js';
 import { FOGD, FKK, FB0, FTOP, FOGC } from '../fog.js';
 import { fogDk, ambT, fxA, FXT } from './froxel.js';
 import { S } from '../state.js';
+import { MF } from '../macro/field.js';
 
 const DX = 16,
  DY = 8,
@@ -97,6 +98,7 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
   round: uniform(ROUND, 'uint') /* a probe is retraced every round-th frame */,
   vp: uniform(new THREE.Matrix4()) /* camera view-projection: probes in view rebake first */,
   cp: uniform(new THREE.Vector3()),
+  win: uniform(1e5) /* half size of the traced ground (the 450 m window) while the macro world is on */,
   slow: uniform(0, 'uint') /* which quarter of the out-of-view probes rebakes this round */
  };
 
@@ -225,6 +227,10 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
  // the finest cascade that holds the point one cell inside its edge, faded into the next coarser one over the last 2 cells
  const smp = W`
   fn dg_sample( pos: vec3f, n: vec3f, view: vec3f ) -> vec3f {
+   /* the macro ground is not in the BVH, so probes past the window sit under or over ground they never hit and gave dirty blotches: open sky there, as past the last cascade */
+   let out = smoothstep( ${u.win} - 20.0, ${u.win} + 5.0, max( abs( pos.x ), abs( pos.z ) ) );
+   let open = mix( ${u.skyH}, ${u.skyZ}, sqrt( clamp( n.y, 0.0, 1.0 ) ) ) * ( 0.75 + 0.25 * n.y );
+   if ( out >= 1.0 ) { return open; }
    var c = 2u;
    var f = 1.0;
    var mo = 0.0;
@@ -242,8 +248,8 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
    var o = ${sc}( c, pos, n, view );
    if ( c < 2u && f < 1.0 ) { o = mix( ${sc}( c + 1u, pos, n, view ), o, f ); }
    /* past the coarsest cascade (the 10 km world's far terrain, ~250 m+ out) no probe holds the point: fade to the open sky's irradiance for this normal instead of clamped edge probes (black) */
-   if ( c == 2u ) { o = mix( mix( ${u.skyH}, ${u.skyZ}, sqrt( clamp( n.y, 0.0, 1.0 ) ) ) * ( 0.75 + 0.25 * n.y ), o, smoothstep( -1.0, 1.0, mo ) ); }
-   return o;
+   if ( c == 2u ) { o = mix( open, o, smoothstep( -1.0, 1.0, mo ) ); }
+   return mix( o, open, out );
   }
  `;
  // transmittance of the height-falloff fog between two points: fog.js fogOD (mean of exp(-k (y - base)) over the y span, clamped to the layer) x length x FOGD
@@ -540,6 +546,7 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
    u.slow.value = Math.floor(frame / u.round.value) % 4;
    u.vp.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
    u.cp.value.copy(_p);
+   u.win.value = MF.M ? 450 : 1e5;
    u.frame.value = frame++;
    renderer.compute(kTrace.kernel, [Math.ceil((NP * RAYS) / 64), 1, 1]);
    renderer.compute(kBlend.kernel, [Math.ceil((NP * (IRN * IRN + DPN * DPN)) / 64), 1, 1]);
@@ -593,6 +600,13 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
   }),
   /* TSL: (posW, nrmW, viewW = nrmW) -> vec3, the mean incoming radiance (E / pi): multiply by albedo only */
   sample: (p, n, v) => smp({ pos: p, n, view: v ?? n }).mul(u.on),
+  /* what a screen probe's ray that met nothing brings back from its end point p, travelling along d: the cache, and past the macro window (no probe there knows the ground) the sky along d, or going down the land below:
+     snow and forest (mean albedo 0.6) under that sky, whose cosine mean is 0.2 horizon + 0.8 zenith. Without it steep slopes, which face the valley, went grey */
+  far: (p, d) => {
+   const open = smoothstep(u.win.sub(20), u.win.add(5), max(abs(p.x), abs(p.z)));
+   const land = mix(u.skyH, u.skyZ, 0.8).mul(0.6);
+   return mix(smp({ pos: p, n: d.negate(), view: d.negate() }), mix(land, skyF({ d }), smoothstep(-0.05, 0.1, d.y)), open).mul(u.on);
+  },
   setEnabled(v) {
    on = !!v;
    u.on.value = on ? 1 : 0;
