@@ -100,7 +100,7 @@ function makeMat(kind) {
    tw = main.or(fork).or(twig);
   m = edge.lessThan(1).and(tw).and(fine.greaterThan(edge.mul(0.12))).or(tk);
  }
- m = m.and(smoothstep(kind === 0 ? 6 : 18, kind === 0 ? 22 : 45, dist).greaterThan(ign())).and(mix(float(1), smoothstep(60, 120, dist), nearFade()).greaterThan(ign())).and(farOut().greaterThan(ign())); // dithered fade-in 150-300 m, fade-out 2.2-2.6 km
+ m = m.and(kind === 0 ? smoothstep(6, 22, dist).greaterThan(ign()) : smoothstep(85, 125, dist).greaterThan(ign())).and(mix(float(1), smoothstep(60, 120, dist), nearFade()).greaterThan(ign())).and(farOut().greaterThan(ign())); // dithered fade-in 150-300 m, fade-out 2.2-2.6 km
  const base = vec3(...FIG[kind]).mul(r.mul(0.4).add(0.8)).mul(vec3(r2.mul(0.2).add(0.9), 1, float(1.1).sub(r2.mul(0.2)))),
   c0 = tr.greaterThan(0.5).select(vec3(...FAR.trunk[kind]).mul(1.1), base), // dark bark: the pale trunk read as grey poles and slabs
   side = r2.greaterThan(0.5).select(1, -1),
@@ -452,7 +452,7 @@ const NDARK = new Map(),
   }
   if (kind || !m?.map || !(m.alphaTest > 0) || !m.color) return m;
   let c = NDARK.get(m);
-  if (!c) (c = m.clone()), c.color.multiply(new THREE.Color(0.5, 0.56, 0.52)), c.emissive?.setRGB(0.012, 0.022, 0.016), c.isNodeMaterial && (c.emissiveNode = vec3(0.8, 0.86, 0.92).mul(smoothstep(0.5, 0.88, normalWorld.y)).mul(0.32).add(vec3(0.012, 0.022, 0.016))), NDARK.set(m, c); // dark desaturated needles with snow on the upward sides, as the impostors behind // dark-green ambient floor: near cards read as the impostors do, not pure black
+  if (!c) (c = m.clone()), c.color.multiply(new THREE.Color(0.66, 0.74, 0.68)), c.emissive?.setRGB(0.012, 0.022, 0.016), c.isNodeMaterial && (c.emissiveNode = vec3(0.8, 0.86, 0.92).mul(smoothstep(0.5, 0.88, normalWorld.y)).mul(0.32).add(vec3(0.012, 0.022, 0.016))), NDARK.set(m, c); // dark desaturated needles with snow on the upward sides, as the impostors behind // dark-green ambient floor: near cards read as the impostors do, not pure black
   return c;
  };
 // a conifer's lighter near LODs: the bark part drops out (the cone hides the trunk) and the needle cards are thinned to every n-th card pair (the cone behind them keeps the crown dense)
@@ -508,7 +508,7 @@ const THIN = new Map(),
    n1 = nz(q.x.floor().add(q.y.floor().mul(57.3)).add(q.z.floor().mul(131.1))),
    q2 = positionLocal.mul(vec3(1.3, 1.1, 1.3)),
    n2 = nz(q2.x.floor().add(q2.y.floor().mul(91.7)).add(q2.z.floor().mul(17.9)));
-  m.opacityNode = positionWorld.sub(cameraPosition).length().greaterThan(100).and(smoothstep(110, 70, cameraPosition.y.sub(positionWorld.y)).greaterThan(0.5)).select(1, 0); // also gone seen from high above: the cards carry the crown, a solid black cone read as angular black blobs; // gone within the full-detail band (LOD 0 under 35 m): up close the real cards carry the crown and the solid core read as stacked grey cones
+  m.opacityNode = positionWorld.sub(cameraPosition).length().greaterThan(40).and(smoothstep(110, 70, cameraPosition.y.sub(positionWorld.y)).greaterThan(0.5)).select(1, 0); // also gone seen from high above: the cards carry the crown, a solid black cone read as angular black blobs; // gone within the full-detail band (LOD 0 under 35 m): up close the real cards carry the crown and the solid core read as stacked grey cones
   const up = cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz,
    qa = positionLocal.x.add(positionLocal.z.mul(0.7)).add(positionLocal.y.mul(0.35)),
    qb = positionLocal.z.sub(positionLocal.x.mul(0.6)).add(positionLocal.y.mul(0.8)),
@@ -516,10 +516,10 @@ const THIN = new Map(),
    c2 = nz(qa.mul(15).floor().add(qb.mul(15).floor().mul(77.3)).add(positionLocal.y.mul(9).floor().mul(31.7)).add(9.1)),
    n3 = c1.mul(0.65).add(c2.mul(0.35)); // irregular branch clumps, no visible grid
   m.normalNode = normalView.mul(0.3).add(up).normalize(); // soft, mostly-up shading: the tier facets must not read as a geometric cone
-  m.opacityNode = m.opacityNode.mul(n3.greaterThan(0.3).select(1, 0)); // ragged needle-tuft silhouette instead of a clean tier edge
+  m.opacityNode = m.opacityNode.mul(n3.greaterThan(0.12).select(1, 0)); // ragged needle-tuft silhouette instead of a clean tier edge
   m.alphaTest = 0.5;
   m.emissiveNode = vec3(0.022, 0.045, 0.03); // same floor as the near needle cards, so no black band between near and far
-  m.colorNode = vec3(0.02, 0.04, 0.026).mul(n3.mul(0.8).add(0.6)).mul(n1.mul(0.9).add(0.45)).mul(n2.mul(0.5).add(0.75)); // near-black blue-green, only a backdrop for the cards
+  m.colorNode = vec3(0.02, 0.038, 0.028).mul(n3.mul(0.8).add(0.6)).mul(n1.mul(0.9).add(0.45)).mul(n2.mul(0.5).add(0.75)); // near-black blue-green, only a backdrop for the cards
   return m;
  })();
 // soft blue-grey contact shadow under every near spruce (a flat radial-alpha disc on the ground, ~0.95 crown radius), so the stand does not end in a clean cut along the snow
