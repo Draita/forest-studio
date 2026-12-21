@@ -198,7 +198,7 @@ const mkMat = () => {
   sl = normalWorld.y.oneMinus(),
   /* snow plasters faces to ~50 deg; steeper, rock on the ribs (r1 high), snow kept on ledges (sb) and in couloirs (nc), ragged at the small scale (r3) */
   t = sl.add(r1.sub(0.5).mul(0.035)).add(r1.mul(0.02)).sub(smoothstep(0.3, 0.9, sb).mul(0.06)).sub(smoothstep(0.1, 0.4, nc).mul(0.025)).sub(smoothstep(0.55, 0.8, mx_noise_float(vec3(P.x.div(45), P.y.div(5), P.z.div(45)).add(31))).mul(0.015).mul(fd(100, 1800))).add(cvx.clamp(-1, 1).mul(0.11)).sub(rl.mul(0.16)).add(smoothstep(topU.sub(260), topU.sub(40), P.y).mul(r1.mul(0.25).add(0.1))),
- rockD = smoothstep(0.31, 0.318, t).mul(snowy).max(smoothstep(0.33, 0.27, lum)),
+ rockD = smoothstep(0.27, 0.37, t).mul(snowy).max(smoothstep(0.33, 0.27, lum)),
   stB = mx_noise_float(vec3(P.x.div(300), P.y.div(90), P.z.div(300)).add(61)).mul(30).add(P.y).mul(2 * Math.PI / 41).sin(),
   stR = mx_noise_float(vec3(uu.div(9), P.y.div(140), 7.3)).add(mx_noise_float(vec3(uu.div(3.1), P.y.div(60), 2.1)).mul(0.5)),
   strat = stB.mul(0.5).add(stR.mul(0.9)).mul(fd(60, 2600)).mul(smoothstep(0.35, 0.6, sl)).mul(0.34).add(1),
@@ -348,6 +348,8 @@ function lakeLevel(x, z) {
  return l >= 0 ? macro.grid.lakes[l].level - w.L0 : null;
 }
 let dtl = false, dres = 5;
+const MiceBase = (x, z) => { const m = macro.S.M(x, z), d = Math.max(Math.abs(x), Math.abs(z)); if (d < 450) return Math.min(m, ctx.Ht(x, z) - 3); const lv = lakeLevel(x, z); return lv != null ? Math.max(m, lv) : m; };
+const dgrad = (x, z) => [(macro.S.M(x + 8, z) - macro.S.M(x - 8, z)) / 16, (macro.S.M(x, z + 8) - macro.S.M(x, z - 8)) / 16];
 const Mice = (x, z) => {
  let m = macro.S.M(x, z);
  const d = Math.max(Math.abs(x), Math.abs(z));
@@ -361,8 +363,9 @@ const Mice = (x, z) => {
  const S = macro.S;
  const gx = (S.M(x + e, z) - S.M(x - e, z)) / (2 * e);
  const gz = (S.M(x, z + e) - S.M(x, z - e)) / (2 * e);
- return m + sstep(450, 520, d) * detailH(x, z, m, Math.hypot(gx, gz), macro.grid.seed | 0, gx, gz, dres);
+ return m + sstep(450, 520, d) * detailH(x, z, m, Math.hypot(gx, gz), macro.grid.seed | 0, gx, gz, dres, 1, dgrad);
 };
+Mice.base = MiceBase;
 function iceTint() {
  const { pos, col } = out;
  for (let p = 0; p < NC * NC; p++) {

@@ -7,10 +7,11 @@ import { sstep } from '../lib/util.js';
 /* res = vertex spacing of the mesh being built: each octave fades out between 4 and 8 vertices per wavelength (a hard skip made neighbouring LODs differ and the coarse parent poked through the fine child); k scales the amplitude.
    Crests are smooth (sqrt-rounded abs), the mean is removed, so no spikes and no net rise or sink. */
 const rid = u => { const d = Math.abs(2 * u - 1), c = Math.sqrt(0.05); return 1 - (Math.sqrt(d * d + 0.05) - c) / (Math.sqrt(1.05) - c); };
-export function detailH(x, z, y, slope, seed = 0, gx = 0, gz = 0, res = 3, k = 1) {
-  const st = sstep(0.3, 0.9, slope);
-  if (st <= 0) return 0;
-  const gl = Math.hypot(gx, gz) || 1, ux = gx / gl, uz = gz / gl;
+/* The fall-line direction rotates the noise about the origin, so a per-vertex direction moved the pattern by radius*dtheta (metres at 1.7 km): adjacent vertices got unrelated heights (the white slabs and fangs).
+   Instead each of the 4 corners of a 96 m cell carries one fixed direction (cached), the noise is evaluated per corner (smooth in space) and the four results are blended. */
+const PV = 96, dirs = new Map();
+const dirAt = (i, j, G) => { const key = i * 65536 + j; let d = dirs.get(key); if (!d) { const [gx, gz] = G(i * PV, j * PV), l = Math.hypot(gx, gz) || 1; d = [gx / l, gz / l]; if (dirs.size > 40000) dirs.clear(); dirs.set(key, d); } return d; };
+const gul = (x, z, ux, uz, seed, res) => {
   const q = x * -uz + z * ux, a = x * ux + z * uz;
   let g = 0, amp = 9, fq = q / 55, fa = a / 260, wl = 55;
   for (let o = 0; o < 4; o++) {
@@ -18,5 +19,16 @@ export function detailH(x, z, y, slope, seed = 0, gx = 0, gz = 0, res = 3, k = 1
     if (w > 0) { const r = rid(vn(fq, fa, seed + 500 + o * 5)); g += w * amp * (r * r - 0.34); }
     amp *= 0.5; fq = fq * 2.2 + 5.1; fa = fa * 1.8 - 3.3; wl /= 2.2;
   }
+  return g;
+};
+export function detailH(x, z, y, slope, seed = 0, gx = 0, gz = 0, res = 3, k = 1, G = null) {
+  const st = sstep(0.3, 0.9, slope);
+  if (st <= 0) return 0;
+  let g;
+  if (G) {
+    const i = Math.floor(x / PV), j = Math.floor(z / PV), fx = sstep(0, 1, x / PV - i), fz = sstep(0, 1, z / PV - j);
+    const c = (di, dj) => { const d = dirAt(i + di, j + dj, G); return gul(x, z, d[0], d[1], seed, res); };
+    g = (c(0, 0) * (1 - fx) + c(1, 0) * fx) * (1 - fz) + (c(0, 1) * (1 - fx) + c(1, 1) * fx) * fz;
+  } else { const gl = Math.hypot(gx, gz) || 1; g = gul(x, z, gx / gl, gz / gl, seed, res); }
   return k * st * (0.5 + Math.min(slope, 1.6) * 0.6) * g;
 }
