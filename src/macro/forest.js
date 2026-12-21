@@ -72,19 +72,19 @@ function makeMat(kind) {
   /* patches on the upper face of each tier, inside the silhouette only */
   snow = smoothstep(0.5, 0.75, f).mul(smoothstep(0.3, 0.7, px.add(r2.mul(0.3)))).mul(smoothstep(0.1, 0.3, v)).mul(inner).mul(0.75);
  } else if (kind === 3) {
-  m = ax.lessThan(float(0.02).mul(float(1).sub(v.mul(0.5)))).and(v.lessThan(float(0.8).add(r.mul(0.15))));
+  m = ax.lessThan(float(0.02).mul(float(1).sub(v.mul(0.5)))).and(v.lessThan(float(0.8).add(r.mul(0.15)))).and(cameraPosition.y.sub(positionWorld.y).div(dist).lessThan(0.6)); // a snag seen from above is a bar: gone
  } else {
   const R = kind === 1 ? vec2(0.46, 0.3) : vec2(0.28, 0.33),
    e = vec2(x, v.sub(kind === 1 ? 0.68 : 0.66)).div(R),
    edge = e.length().mul(rag.mul(0.25).add(1)),
-   tk = ax.lessThan(float(0.016).mul(float(1).sub(v))).and(v.lessThan(0.5));
+   tk = ax.lessThan(float(0.016).mul(float(1).sub(v))).and(v.lessThan(0.5)).and(cameraPosition.y.sub(positionWorld.y).div(dist).lessThan(0.6)); // no trunk stick from above
   inner = smoothstep(1, 0.8, edge);
   tr = tk.select(1, 0);
   /* leafless crown: dithered twig mass, sparser toward the rim, sky shows through */
   const   fine = fract(hash(screenCoordinate.x.add(screenCoordinate.y.mul(4099)))); // per-pixel twig dither (a cell grid read as blocks up close)
   m = edge.lessThan(1).and(fine.greaterThan(float(0.55).add(edge.mul(0.3)))).or(tk);
  }
- m = m.and(smoothstep(6, 22, dist).greaterThan(ign())).and(mix(float(1), smoothstep(60, 120, dist), nearFade()).greaterThan(ign())).and(farOut().greaterThan(ign())); // dithered fade-in 150-300 m, fade-out 2.2-2.6 km
+ m = m.and(smoothstep(kind === 0 ? 6 : 30, kind === 0 ? 22 : 80, dist).greaterThan(ign())).and(mix(float(1), smoothstep(60, 120, dist), nearFade()).greaterThan(ign())).and(farOut().greaterThan(ign())); // dithered fade-in 150-300 m, fade-out 2.2-2.6 km
  const base = vec3(...FIG[kind]).mul(r.mul(0.4).add(0.8)).mul(vec3(r2.mul(0.2).add(0.9), 1, float(1.1).sub(r2.mul(0.2)))),
   c0 = tr.greaterThan(0.5).select(vec3(...FAR.trunk[kind]).mul(0.4), base), // dark bark: the pale trunk read as grey poles and slabs
   side = r2.greaterThan(0.5).select(1, -1),
@@ -423,9 +423,14 @@ const NR = [35, 100, 210], // band edges (m): LOD 0 full, 1 the 30 % mesh, 2 the
 // the winter-frosted window cards read pale next to the impostors' dark needles: a conifer's needle cards get a darker clone (cached per source material)
 const NDARK = new Map(),
  darkMat = (m, kind) => {
+  if (!kind && m?.color && !(m.alphaTest > 0)) {
+   let b = NDARK.get(m); // bark: dark, so stray branch sticks do not glow orange against the needles
+   if (!b) (b = m.clone()), b.color.multiplyScalar(0.4), NDARK.set(m, b);
+   return b;
+  }
   if (kind || !m?.map || !(m.alphaTest > 0) || !m.color) return m;
   let c = NDARK.get(m);
-  if (!c) (c = m.clone()), c.color.multiplyScalar(0.72), NDARK.set(m, c);
+  if (!c) (c = m.clone()), c.color.multiplyScalar(0.9), NDARK.set(m, c);
   return c;
  };
 // a conifer's lighter near LODs: the bark part drops out (the cone hides the trunk) and the needle cards are thinned to every n-th card pair (the cone behind them keeps the crown dense)
