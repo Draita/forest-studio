@@ -83,7 +83,7 @@ function build() {
   m.polygonOffsetFactor = -2;
   m.polygonOffsetUnits = -2;
   /* 0.06 % of the camera distance over the coarse far chunks */
-  m.positionNode = positionLocal.add(vec3(0, length(positionLocal.xz.sub(cameraPosition.xz)).mul(0.0006), 0));
+  m.positionNode = positionLocal.add(vec3(0, length(positionLocal.xz.sub(cameraPosition.xz)).mul(0.0004).add(0.3), 0));
   /* the window cut as a mask, not alphaTest (Live would light the ribbon as a two-sided foliage card: chunks.js mkMat) */
   m.maskNode = max(abs(positionWorld.x), abs(positionWorld.z)).greaterThanEqual(450);
   mesh = new THREE.Mesh(geo, m);
