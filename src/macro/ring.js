@@ -12,7 +12,11 @@ import LOOK from './presets/look.json' with { type: 'json' };
 import { canopyCol, onCrowns } from './canopy.js';
 import { FOGC } from '../fog.js';
 
-const K = 140;
+/* ring radii: 1.8 % steps, at most 350 m apart (wider steps sampled a distant crest into evenly spaced teeth) */
+const RAD = [];
+for (let r = RIN; r < HH; r += Math.min(r * 0.018, 350)) RAD.push(r);
+RAD.push(HH);
+const K = RAD.length;
 const SIDE = 260;
 const P = SIDE * 4;
 const { snow: SNOW, rock: ROCK, aerial: AER } = LOOK.ring;
@@ -42,7 +46,7 @@ function build() {
  const col = new Float32Array(K * P * 3);
  const fw = new Float32Array(K * P);
  for (let k = 0; k < K; k++) {
-  const r = RIN * Math.pow(HH / RIN, k / (K - 1));
+  const r = RAD[k];
   for (let p = 0; p < P; p++) {
    const s = (p / SIDE) | 0;
    const t = (((p % SIDE) / SIDE) * 2 - 1) * r;
@@ -86,9 +90,9 @@ function build() {
   const lit = Math.max(0, ny[i * 3] * -0.55 + ny[i * 3 + 1] * 0.55 + ny[i * 3 + 2] * -0.62);
   const gul = 1 - Math.abs(2 * vn(x / 230, z / 230 + 4, sd + 11) - 1);
   const k = (0.74 + 0.6 * lit) * (1 - 0.35 * Math.min(1, steepRaw * 1.5) * gul * gul);
-  c[0] *= k * 0.96;
+  c[0] *= k * 0.995;
   c[1] *= k;
-  c[2] *= k * 1.06;
+  c[2] *= k * 1.015;
   col.set(c, i * 3);
   fw[i] = f * (1 - Math.min(1, steep) * 0.85) * (1 - sn);
  }
