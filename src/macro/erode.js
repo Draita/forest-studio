@@ -34,14 +34,36 @@ export function erode(o) {
   const kh = new Float32Array(M); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = i * CELL - HALF, z = j * CELL - HALF, bd = .5 + .5 * Math.sin((x * .8 + z * .6) / 620 + 3 * vn(x / 2500, z / 2500, s + 330)); kh[j * n + i] = .75 + .45 * sst(.3, .7, .6 * vn(x / 3000 + 4, z / 3000, s + 331) + .4 * bd); }
   const Fc = new Float32Array(M), dU = new Float32Array(M), tal = new Float32Array(M);
   for (let c = 0; c < M; c++) { dU[c] = U[c] * UM; tal[c] = tUp + (tRock - tUp) * Math.min(1, (kh[c] - .75) / .45) ** 1.3; }
-  const thermal = (passes, tm = 1) => { for (let p = 0; p < passes; p++) for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const c = j * n + i; for (let k = 0; k < 8; k++) { const q = c + NB[k][1] * n + NB[k][0], e = h[c] - h[q] - tal[c] * tm * ND[k]; if (e > 0) { h[c] -= .25 * e; h[q] += .25 * e; } } } };
+  /* neighbour offsets and limits kept in locals: the same sums in the same order as a plain loop over NB */
+  const [q0, q1, q2, q3, q4, q5, q6, q7] = NB.map(b => b[1] * n + b[0]), fr = Math.fround;
+  const thermal = (passes, tm = 1) => {
+    for (let p = 0; p < passes; p++) for (let j = 1; j < n - 1; j++) for (let c = j * n + 1, end = j * n + n - 1; c < end; c++) {
+      const T = tal[c] * tm, a = T * ND[0], d = T * ND[4]; let v = h[c], e;
+      if ((e = v - h[c + q0] - a) > 0) { v = fr(v - .25 * e); h[c + q0] += .25 * e; }
+      if ((e = v - h[c + q1] - a) > 0) { v = fr(v - .25 * e); h[c + q1] += .25 * e; }
+      if ((e = v - h[c + q2] - a) > 0) { v = fr(v - .25 * e); h[c + q2] += .25 * e; }
+      if ((e = v - h[c + q3] - a) > 0) { v = fr(v - .25 * e); h[c + q3] += .25 * e; }
+      if ((e = v - h[c + q4] - d) > 0) { v = fr(v - .25 * e); h[c + q4] += .25 * e; }
+      if ((e = v - h[c + q5] - d) > 0) { v = fr(v - .25 * e); h[c + q5] += .25 * e; }
+      if ((e = v - h[c + q6] - d) > 0) { v = fr(v - .25 * e); h[c + q6] += .25 * e; }
+      if ((e = v - h[c + q7] - d) > 0) { v = fr(v - .25 * e); h[c + q7] += .25 * e; }
+      h[c] = v;
+    }
+  };
   let fl, acc;
+  const ho = new Float32Array(M), fo = new Float32Array(M), uo = new Float32Array(M), ro = new Int32Array(M), pos = new Int32Array(M); // the same cells laid out in flow order: each step then runs through memory in a line
   for (let it = 0; it < steps; it++) {
     if (it % RE === 0) {
       fl = fill(h, .001); acc = accum(fl, n); const f = fl.f, rec = fl.recv; for (let c = 0; c < M; c++) { h[c] = f[c]; const r = rec[c]; Fc[c] = r < 0 ? 0 : K / (.2 + kh[c]) * Math.pow(acc[c], m) / (Math.abs((c % n) - (r % n)) + Math.abs((c / n | 0) - (r / n | 0)) > 1 ? CELL * 1.414 : CELL); }
     }
     const { recv, order } = fl, ramp = Math.min(1, (it + 1) / 120);
-    for (let k = 0; k < M; k++) { const c = order[k], r = recv[c]; if (r < 0) continue; const F = Fc[c], hc = h[c] + dU[c] * ramp; h[c] = hc > h[r] ? (hc + F * h[r]) / (1 + F) : hc; }
+    if (it % RE === 0) {
+      for (let k = 0; k < M; k++) pos[order[k]] = k;
+      for (let k = 0; k < M; k++) { const c = order[k], r = recv[c]; ro[k] = r < 0 ? -1 : pos[r]; fo[k] = Fc[c]; uo[k] = dU[c]; }
+    }
+    if (it % RE === 0 || it % 6 === 0) for (let k = 0; k < M; k++) ho[k] = h[order[k]];
+    for (let k = 0; k < M; k++) { const r = ro[k]; if (r < 0) continue; const F = fo[k], hc = ho[k] + uo[k] * ramp, hr = ho[r]; ho[k] = hc > hr ? (hc + F * hr) / (1 + F) : hc; }
+    if (it % 6 === 5 || it % RE === RE - 1 || it === steps - 1) for (let k = 0; k < M; k++) h[order[k]] = ho[k];
     if (it % 6 === 5) { const t = Float32Array.from(h); for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const c = j * n + i; h[c] += kd * (t[c - 1] + t[c + 1] + t[c - n] + t[c + n] - 4 * t[c]); } thermal(1); }
   }
   thermal(6);
