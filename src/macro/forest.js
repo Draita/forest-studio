@@ -34,6 +34,7 @@ const sm = new Streamer(CAP, {
 
 // ---- far trees: one camera-facing quad per instance, the silhouette is drawn in the fragment shader (no bakes, no grown shapes).
 // shape s = species * 3 + 0..2, 15 / 16 snags. Quad height = scale x the species' real height, width 0.6 x height.
+const HCAP = s => (kindOf(s) ? 22 : 35); // realistic tallest tree per kind, m
 const HT = s => REAL[SP[SPECIES[s < 15 ? (s / 3) | 0 : s - 15]].preset] ?? 12;
 const nz = x => fract(sin(x.mul(12.9898)).mul(43758.5453));
 /* stochastic coverage noise, as Live's cards (live/pipe.js LQN): a white per-pixel hash stepped by the golden ratio each frame, so TRAA and the quick
@@ -155,7 +156,7 @@ function impMatFor(s) {
   U = { tA: texture(new THREE.Texture()), tN: texture(new THREE.Texture()), R: uniform(1), yc: uniform(0), hc: uniform(1), cut: uniform(0), win: uniform(1) },
   yaw = w.mod(512).div(512).mul(TAU),
   kd = kindOf(s),
-  sc = w.div(512).floor().div(600).mul(HT(s)).div(U.hc).mul(fract(hash(inst.x.mul(13.1).add(inst.z.mul(7.7)))).mul(kd ? 0.5 : 0.7).add(kd ? 0.8 : 1.0)), // the bake's cropped crown at the macro tree's height, +-35 % per tree (spruce only larger: stands merge)
+  sc = w.div(512).floor().div(600).mul(HT(s)).mul(fract(hash(inst.x.mul(13.1).add(inst.z.mul(7.7)))).mul(kd ? 0.5 : 0.7).add(kd ? 0.8 : 1.0)).min(HCAP(s)).div(U.hc), // the bake's cropped crown at the macro tree's height, +-35 % per tree (spruce only larger: stands merge)
   ctr = inst.xyz.add(vec3(0, U.yc.mul(sc), 0)),
   d = cameraPosition.sub(ctr),
   vw = d.normalize(),
@@ -380,7 +381,7 @@ function crowns() {
 function silMat(s) {
  const inst = attribute('inst', 'vec4'),
   w = inst.w,
-  k = w.div(512).floor().div(600).mul(HT(s)), // height in m
+  k = w.div(512).floor().div(600).mul(HT(s)).min(HCAP(s)), // height in m
   d = cameraPosition.sub(inst.xyz),
   right = vec3(d.z, 0, d.x.negate()).normalize(),
   hd = vec2(d.x, d.z).length().max(0.01),
@@ -632,7 +633,7 @@ function nearUpdate(cp, ca, changed) {
    for (let j = 0; j < nn; j++) {
     const i = l[j],
      w = b[i * 4 + 3],
-     sc = (Math.floor(w / 512) / 600) * HT(s) / (ymax * (1 - cr));
+     sc = Math.min((Math.floor(w / 512) / 600) * HT(s), HCAP(s)) / (ymax * (1 - cr));
     nq.setFromAxisAngle(nY, ((w % 512) / 512) * TAU);
     nv.set(b[i * 4], b[i * 4 + 1] - cr * ymax * sc, b[i * 4 + 2]);
     ns.setScalar(sc);
