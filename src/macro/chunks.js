@@ -320,8 +320,7 @@ export const groundNodes = (m, win, tr) => {
  if (!tr) m.clearcoatNode = win ? materialClearcoat.mul(bare.oneMinus()) : bare.oneMinus();
  if (!tr) m.sheenNode = vec3(m.sheenColor.r, m.sheenColor.g, m.sheenColor.b).mul(m.sheen).mul(bare.oneMinus());
  const gcol = materialColor.mul(tint).mul(mix(snowC, rockCol.div(vc.max(1e-3)), rockD)).mul(mix(vec3(1), crown.div(vc.max(1e-3)), cov)).mul(mix(1, mix(0.86, 1.06, smoothstep(-0.7, 0.7, cvx)), rockD.oneMinus())).mul(sRip.mul(rockD.oneMinus()).mul(0.5).add(1)).mul(mix(vec3(1), mix(vec3(0.95, 0.975, 1.035), vec3(1), smoothstep(-0.8, 0.3, cvx)), rockD.oneMinus())).mul(mix(vec3(1), vec3(0.3, 0.27, 0.2).div(0.8), spot.mul(rockD.oneMinus()))).mul(sunF).mul(mix(mix(1, steepF, 0.55), steepF, rockD)).mul(mix(mix(0.74, 0.76, rockD), mix(1.04, 1.06, rockD), smoothstep(-1.1, 0.9, rib))).mul(tr ? 1 : macroBright); // rib: less sky seen from a gully floor than from a crest
- /* window: the probe GI darkens the mid-distance snow (about 140 against 180 near and on the far chunks): lift it back toward the far chunk tone; snow only */
- m.colorNode = win ? gcol.mul(mix(mix(vec3(1), vec3(1.06, 1.1, 1.16), smoothstep(90, 400, dist)), vec3(1), rockD)) : mix(mix(gcol, gcol.mul(vec3(0.8, 0.86, 0.92)), rv.ice), rv.col, rw);
+ m.colorNode = win ? gcol : mix(mix(gcol, gcol.mul(vec3(0.8, 0.86, 0.92)), rv.ice), rv.col, rw);
  /* the window draws max(|x|, |z|) < 450: discard it here. A mask, not alphaTest: Live's G-buffer reads alphaTest > 0 as a thin foliage card
     (pipe.js diffuseColor.a), which the probe GI lights partly from below (wrong for ground) */
  return m;

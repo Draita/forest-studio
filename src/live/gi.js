@@ -605,7 +605,9 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
   far: (p, d) => {
    const open = smoothstep(u.win.sub(20), u.win.add(5), max(abs(p.x), abs(p.z)));
    const land = mix(u.skyH, u.skyZ, 0.8).mul(0.6);
-   return mix(smp({ pos: p, n: d.negate(), view: d.negate() }), mix(land, skyF({ d }), smoothstep(-0.05, 0.1, d.y)), open).mul(u.on);
+   /* macro world: the ray met nothing, so it brings the light arriving along d; the lookup facing back (-d) gave upward rays the ground below and turned the window's hills grey. Elsewhere the look is tuned on -d */
+   const n = d.mul(u.win.lessThan(1e4).select(1, -1));
+   return mix(smp({ pos: p, n, view: n }), mix(land, skyF({ d }), smoothstep(-0.05, 0.1, d.y)), open).mul(u.on);
   },
   setEnabled(v) {
    on = !!v;
