@@ -5,6 +5,7 @@
 import * as THREE from 'three/webgpu';
 import { attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, fwidth, log2, round, screenCoordinate, hash, frameId } from 'three/tsl';
 import { IMPN } from '../gen/impostor.js';
+import { LODK, lodGeo } from '../gen/lod.js';
 import FW from './forestWorker.js?worker&inline';
 import { macro, onMacro } from './world.js';
 import { S as AS } from '../state.js';
@@ -120,7 +121,8 @@ function windowShapes() {
   const P = L.par.userData.p?.preset;
   if (!P || L.par.userData.p.sk) return;
   let e = m.get(L.vox.get);
-  if (!e) m.set(L.vox.get, (e = { get: L.vox.get, P, par: L.par, cards: 0, h: 0 }));
+  if (!e) m.set(L.vox.get, (e = { get: L.vox.get, P, par: L.par, cards: 0, h: 0, parts: [] }));
+  e.parts.push(L);
   if (L.mat.alphaTest > 0 || L.mat.userData?.at) e.cards++;
   if (L.vox.d) e.h = (L.geo.boundingBox ?? (L.geo.computeBoundingBox(), L.geo.boundingBox)).max.y;
  });
@@ -147,7 +149,7 @@ const copyRT = (R, t, w, h) => {
 function impMatFor(s) {
  const inst = attribute('inst', 'vec4'),
   w = inst.w,
-  U = { tA: texture(new THREE.Texture()), tN: texture(new THREE.Texture()), r: uniform(1), y0: uniform(0), h: uniform(1), dw: uniform(1), dh: uniform(1) },
+  U = { tA: texture(new THREE.Texture()), tN: texture(new THREE.Texture()), r: uniform(1), y0: uniform(0), h: uniform(1), dw: uniform(1), dh: uniform(1), cut: uniform(0) },
   yaw = w.mod(512).div(512).mul(TAU),
   cr = CROP[kindOf(s)],
   sc = w.div(512).floor().div(600).mul(HT(s)).div(U.h.mul(1 - cr)), // the bake's top at the macro tree's height, its cropped base on the ground
@@ -200,7 +202,7 @@ function impMatFor(s) {
   sn = smoothstep(0.3, 0.6, lum).mul(0.7); // snow on the branches: white with soft shading, not blue-grey blotches
  mat.colorNode = mix(cb, vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(mix(float(0.95), float(GAIN[kindOf(s)]), smoothstep(200, 800, dist)), float(1), sn));
  /* hashed alpha (per screen pixel) against the coverage: a leafless crown bakes as faint twig alpha that a plain alphaTest .5 cut to bare trunks; hashed it reads as the grey twig haze it is */
- mat.opacityNode = mix(float(1), smoothstep(60, 120, dist), nearFade()).greaterThan(ign()).and(cov.mul(farOut()).greaterThan(mix(float(0.3), ign(), smoothstep(300, 1000, dist)))).select(1, 0);
+ mat.opacityNode = mix(float(1), smoothstep(60, 120, dist), nearFade()).greaterThan(ign()).and(smoothstep(U.cut.sub(25), U.cut, dist).greaterThan(ign())).and(cov.mul(farOut()).greaterThan(mix(float(0.3), ign(), smoothstep(300, 1000, dist)))).select(1, 0);
  mat.alphaTest = 0.5;
  mat.normalNode = X.mul(nq.x).add(Z.cross(X).mul(nq.y)).add(Z.mul(nq.z)).normalize();
  mat.name = 'macroTreesImp';
@@ -226,6 +228,7 @@ function takeBakes() {
    wait = true;
    continue;
   }
+  if (cur) cur.parts = e.parts;
   if (cur?.src === I) continue;
   const rt = I.tex.map((tx, i) => copyRT(ST.R, tx, i ? I.dim[0] / 2 : I.dim[0], i ? I.dim[1] / 2 : I.dim[1])),
    mat = cur?.mat ?? impMatFor(s),
@@ -238,7 +241,7 @@ function takeBakes() {
   U.dw.value = I.dim[0];
   U.dh.value = I.dim[1];
   cur?.rt.forEach(o => o.dispose());
-  IMP[s] = { src: I, rt, mat, from: e.P };
+  IMP[s] = { src: I, rt, mat, from: e.P, parts: e.parts };
   meanOf(s, rt[0]);
   if (shapes[s] && shapes[s].material.name !== 'macroTreesImp') (shapes[s].material.dispose(), (shapes[s].material = mat)); // the silhouette clone goes
  }
@@ -301,6 +304,126 @@ function makeMesh(s) {
  m.name = 'macro-trees-' + s;
  ST.scene.add(m);
  return (shapes[s] = m);
+}
+
+// ---- near band: real meshes of the window's own grown trees (their geometry and materials, simplified by the window's LOD levels) for the macro trees closer than NR[2],
+// instanced per shape part (bark, twig cards, snow...) and LOD band; the impostors dissolve out under them (U.cut). Rebuilt when the camera moved NMOVE m or turned, or the instances changed.
+const NR = [45, 100, 210], // band edges (m): LOD 0 full, 1 the 30 % mesh, 2 the 8 % mesh
+ NMAX = 700, // real trees at most, all shapes together
+ NMOVE = 8,
+ NEAR = [], // shape s -> { ims: part x band InstancedMesh }
+ nm = new THREE.Matrix4(),
+ nq = new THREE.Quaternion(),
+ nv = new THREE.Vector3(),
+ ns = new THREE.Vector3(),
+ nY = new THREE.Vector3(0, 1, 0),
+ nsph = new THREE.Sphere(),
+ nat = { x: 1e9, z: 1e9, a: 9 },
+ nc = new THREE.Color(),
+ geoAt = (L, l) => (l ? (L.G[l] ??= (L.lod ?? lodGeo)(L.geo, LODK[l], L.thin)) : L.geo);
+// the winter-frosted window cards read pale next to the impostors' dark needles: a conifer's needle cards get a darker clone (cached per source material)
+const NDARK = new Map(),
+ darkMat = (m, kind) => {
+  if (kind || !m?.map || !(m.alphaTest > 0) || !m.color) return m;
+  let c = NDARK.get(m);
+  if (!c) (c = m.clone()), c.color.multiplyScalar(0.72), NDARK.set(m, c);
+  return c;
+ };
+function nearFree(s) {
+ const n = NEAR[s];
+ if (!n) return;
+ n.ims.forEach(im => (im.removeFromParent(), im.dispose()));
+ NEAR[s] = null;
+}
+function nearHide(s) {
+ NEAR[s]?.ims.forEach(im => (im.visible = false));
+ const m = IMP[s]?.mat;
+ if (m) m.userData.U.cut.value = 0;
+}
+function nearUpdate(cp, ca, changed) {
+ const off = !!globalThis.fs?.noMacroImp || globalThis.fs?.noNear;
+ if (!changed && !off && Math.hypot(cp.x - nat.x, cp.z - nat.z) < NMOVE && Math.abs(ca - nat.a) < 0.14) return;
+ nat.x = cp.x;
+ nat.z = cp.z;
+ nat.a = ca;
+ const R2 = NR[2] * NR[2],
+  P = [], // per shape: its live window parts, or null
+  C = []; // candidates [shape, instance, d2]
+ for (let s = 0; s < NS; s++) {
+  const e = IMP[s],
+   parts = e?.parts?.filter(L => L.ms[0].parent);
+  if (off || !parts?.length || !shapes[s] || !shapes[s].visible || !e.mean) {
+   nearHide(s);
+   continue;
+  }
+  P[s] = parts;
+  const b = buf(s),
+   end = sm.slots[s].end;
+  for (let i = 0; i < end; i++) {
+   if (!b[i * 4 + 3]) continue;
+   const dx = b[i * 4] - cp.x,
+    dz = b[i * 4 + 2] - cp.z,
+    d2 = dx * dx + dz * dz;
+   if (d2 > R2) continue;
+   nsph.center.set(b[i * 4], b[i * 4 + 1] + 10, b[i * 4 + 2]);
+   nsph.radius = 28;
+   if (d2 > 900 && !fr.intersectsSphere(nsph)) continue;
+   C.push([s, i, d2]);
+  }
+ }
+ if (C.length > NMAX) C.sort((a, c) => a[2] - c[2]).length = NMAX; // the nearest NMAX trees of every shape together: the part meshes are ~100k triangles a tree
+ const lists = P.map(() => [[], [], []]);
+ C.forEach(([s, i, d2]) => lists[s][d2 < NR[0] * NR[0] ? 0 : d2 < NR[1] * NR[1] ? 1 : 2].push(i));
+ for (let s = 0; s < NS; s++) {
+  const parts = P[s];
+  if (!parts) continue;
+  const e = IMP[s],
+   b = buf(s),
+   cr = CROP[kindOf(s)] + (kindOf(s) ? 0 : 0.1), // a little deeper than the bake: the grown spruce's bare trunk goes under the ground
+   ymax = parts.reduce((m, L) => Math.max(m, (L.geo.boundingBox ?? (L.geo.computeBoundingBox(), L.geo.boundingBox)).max.y), 0) || 1,
+   n = (NEAR[s] ??= { ims: [], parts: null });
+  if (n.parts?.length !== parts.length || n.parts.some((L, j) => L !== parts[j])) {
+   n.ims.forEach(im => (im.removeFromParent(), im.dispose()));
+   n.ims = [];
+   n.parts = parts;
+  }
+  lists[s].forEach((l, k) => {
+   const nn = l.length,
+    A = new Float32Array(nn * 16),
+    Cc = new Float32Array(nn * 3);
+   for (let j = 0; j < nn; j++) {
+    const i = l[j],
+     w = b[i * 4 + 3],
+     sc = (Math.floor(w / 512) / 600) * HT(s) / (ymax * (1 - cr));
+    nq.setFromAxisAngle(nY, ((w % 512) / 512) * TAU);
+    nv.set(b[i * 4], b[i * 4 + 1] - cr * ymax * sc, b[i * 4 + 2]);
+    ns.setScalar(sc);
+    nm.compose(nv, nq, ns).toArray(A, j * 16);
+    const t = 0.85 + 0.3 * ((((w * 0.6180339) % 1) + 1) % 1);
+    nc.setRGB(t, t * (0.97 + 0.06 * ((w * 0.3819) % 1)), t).toArray(Cc, j * 3);
+   }
+   parts.forEach((L, pj) => {
+    let im = n.ims[pj * 3 + k];
+    if (!im) {
+     im = new THREE.InstancedMesh(geoAt(L, k), darkMat(L.mats?.[k] ?? L.mat, kindOf(s)), NMAX);
+     im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(NMAX * 3), 3);
+     im.frustumCulled = false;
+     im.receiveShadow = true;
+     im.userData.noTrace = true;
+     im.name = 'macro-near-' + s + '-' + pj + '-' + k;
+     ST.scene.add(im);
+     n.ims[pj * 3 + k] = im;
+    }
+    im.instanceMatrix.array.set(A);
+    im.instanceColor.array.set(Cc);
+    im.instanceMatrix.needsUpdate = im.instanceColor.needsUpdate = true;
+    im.count = nn;
+    im.visible = nn > 0 && !ST.tracing;
+   });
+  });
+  // the impostors dissolve out under the real trees only while this cap holds them all (past it the farthest keep their impostor: cut shrinks to the farthest real tree)
+  e.mat.userData.U.cut.value = C.length >= NMAX ? Math.max(0, Math.min(NR[2] - 25, Math.sqrt(C[NMAX - 1][2]) - 4)) : NR[2] - 25;
+ }
 }
 
 // ---- streaming
@@ -379,6 +502,7 @@ export const macroForest = {
   const planes = noCull ? null : fr.planes.map(p => [p.normal.x, p.normal.y, p.normal.z, p.constant]);
   const sy = sm.sync(plan(lru.values(), cp, planes));
   busy ||= sy.written + sy.freed > 0 || sy.compacted;
+  nearUpdate(cp, Math.atan2(dir.x, dir.z), sy.written + sy.freed > 0 || sy.compacted);
   busy ||= dirty.size > 0;
   busy ||= takeBakes();
   this.flush();
@@ -399,5 +523,6 @@ export const macroForest = {
  trace(on) {
   ST.tracing = on;
   shapes.forEach((h, s) => (h.visible = !on && sm.slots[s].end > 0));
+  NEAR.forEach(n => n?.ims.forEach(im => (im.visible = !on && im.count > 0)));
  }
 };
