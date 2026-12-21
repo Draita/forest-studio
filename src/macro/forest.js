@@ -159,10 +159,12 @@ function impMatFor(s) {
   th = yaw.add(iv.mul(TAU / IMPN)),
   ct = cos(th),
   st = sin(th),
-  tilt = clamp(atan(d.y, hd).mul(0.5), 0, 0.6), // the top leans away from a high camera (the side views hold to ~20 deg; the old silhouettes did the same)
+  pitch = atan(d.y, hd),
+  fl = smoothstep(0.75, 1.2, pitch), // 43-69 deg: the side picture lies down into a round crown seen from above (the bake has no view from above)
+  tilt = mix(clamp(pitch.mul(0.5), 0, 0.6), float(Math.PI / 2), fl), // the top leans away from a high camera (the side views hold to ~20 deg; the old silhouettes did the same)
   away = vec3(d.x.negate(), 0, d.z.negate()).div(hd),
-  x = positionLocal.x.mul(U.r.mul(2)).mul(sc),
-  y = positionLocal.y.mul(U.h.mul(1 - cr)).mul(sc),
+  x = positionLocal.x.mul(U.r.mul(mix(float(2), float(1.1), fl))).mul(sc), // seen from above the crown is about half the side picture's width
+  y = positionLocal.y.mul(mix(U.h.mul(1 - cr), U.r.mul(1.1), fl)).mul(sc),
   Zw = vec3(st, 0, ct),
   u2 = vec2(uv().x.add(iv).div(IMPN), uv().y.mul(1 - cr).add(cr).oneMinus()),
   ml = log2(fwidth(u2.x).mul(U.dw).max(fwidth(u2.y).mul(U.dh)).max(1)),
@@ -192,7 +194,7 @@ function impMatFor(s) {
   cov = aMax.mul(ml.mul(0.35).add(1.3)).mul(COVK[kindOf(s)]).min(1),
   tint = r.mul(0.3).add(0.85).mul(vec3(r2.mul(0.08).add(0.96), 1, float(1.04).sub(r2.mul(0.08)))), // per-tree tint, like the window's instance colours
   mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
- mat.positionNode = inst.xyz.add(vec3(x.mul(ct), 0, x.mul(st).negate())).add(away.mul(y.mul(tilt.sin()))).add(vec3(0, y.mul(tilt.cos()), 0));
+ mat.positionNode = inst.xyz.add(vec3(x.mul(ct), 0, x.mul(st).negate())).add(away.mul(y.mul(tilt.sin()).sub(U.r.mul(0.55).mul(sc).mul(fl)))).add(vec3(0, y.mul(tilt.cos()).add(U.h.mul(sc).mul(0.5 * (1 - cr)).mul(fl)), 0));
  const cb0 = rgbS.div(aS.max(1e-3)).mul(tint),
   lum0 = cb0.dot(vec3(0.3, 0.59, 0.11)),
   // conifer needles: dark blue-green keyed by the bake's own shading, the brown of twigs and trunk only near the base
@@ -200,11 +202,23 @@ function impMatFor(s) {
   cb = kindOf(s) === 0 ? mix(cb0, ndl, smoothstep(0.0, 0.12, uv().y).mul(0.9)) : cb0,
   lum = cb.dot(vec3(0.3, 0.59, 0.11)),
   sn = smoothstep(0.3, 0.6, lum).mul(0.7); // snow on the branches: white with soft shading, not blue-grey blotches
- mat.colorNode = mix(cb, vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(mix(float(0.95), float(GAIN[kindOf(s)]), smoothstep(200, 800, dist)), float(1), sn));
+const e2 = uv().sub(0.5),
+  rr = e2.length().mul(2),
+  cell = nz(e2.x.mul(23).floor().add(e2.y.mul(23).floor().mul(57.3)).add(r.mul(40))),
+  cell2 = nz(e2.x.mul(11).floor().mul(7.7).add(e2.y.mul(11).floor().mul(31.1)).add(r2.mul(40))),
+  su = vec2(iv.add(float(0.25).add(cell.mul(0.5))).div(IMPN), float(0.78).sub(cell2.mul(0.22))), // a crown texel from the middle of the side view, per cell
+  SA = U.tA.sample(su).level(lv),
+  cF0 = SA.rgb.div(SA.a.max(1e-3)).mul(tint),
+  lF = cF0.dot(vec3(0.3, 0.59, 0.11)),
+  cF = kindOf(s) === 0 ? vec3(0.045, 0.075, 0.07).mul(lF.mul(2.4).add(0.45)) : cF0,
+  rim = nz(atan(e2.y, e2.x).mul(9 / TAU * 2).floor().add(r.mul(50))).sub(0.5).mul(0.24),
+  flatM = rr.lessThan(float(0.94).add(rim)).and(cell2.greaterThan(rr.mul(0.25)).or(kindOf(s) === 0)),
+  isF = fl.greaterThan(0.5);
+ mat.colorNode = isF.select(cF.mul(mix(float(0.7), float(1), smoothstep(1, 0.3, rr))).mul(float(GAIN[kindOf(s)])), mix(cb, vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(mix(float(0.95), float(GAIN[kindOf(s)]), smoothstep(200, 800, dist)), float(1), sn)));
  /* hashed alpha (per screen pixel) against the coverage: a leafless crown bakes as faint twig alpha that a plain alphaTest .5 cut to bare trunks; hashed it reads as the grey twig haze it is */
- mat.opacityNode = mix(float(1), smoothstep(U.cut.mul(0.4).min(60), U.cut.min(120).max(1), dist), nearFade().mul(U.win)).greaterThan(ign()).and(smoothstep(U.cut.sub(25), U.cut, dist).greaterThan(ign())).and(cov.mul(farOut()).greaterThan(mix(float(0.3), ign(), smoothstep(300, 1000, dist)))).select(1, 0);
+ mat.opacityNode = mix(float(1), smoothstep(U.cut.mul(0.4).min(60), U.cut.min(120).max(1), dist), nearFade().mul(U.win)).greaterThan(ign()).and(smoothstep(U.cut.sub(25), U.cut, dist).greaterThan(ign())).and(isF.select(flatM, cov.mul(farOut()).greaterThan(mix(float(0.3), ign(), smoothstep(300, 1000, dist))))).select(1, 0);
  mat.alphaTest = 0.5;
- mat.normalNode = X.mul(nq.x).add(Z.cross(X).mul(nq.y)).add(Z.mul(nq.z)).normalize();
+ mat.normalNode = isF.select(cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz, X.mul(nq.x).add(Z.cross(X).mul(nq.y)).add(Z.mul(nq.z)).normalize());
  mat.name = 'macroTreesImp';
  mat.userData.U = U;
  return mat;
