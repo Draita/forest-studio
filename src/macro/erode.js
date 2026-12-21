@@ -14,7 +14,7 @@ export function upliftField(n, CELL, HALF, s, hs, vn) {
     const x = i * CELL - HALF, z = j * CELL - HALF; let u = .02;
     for (const b of belts) { const dx = x - b.cx, dz = z - b.cz, al = dx * b.co + dz * b.si, ac = -dx * b.si + dz * b.co, wob = ac + 700 * (vn(al / 1500, 3.1, s + 302) - .5) * 2; u = Math.max(u, b.a * Math.exp(-(wob * wob) / (2 * b.w * b.w)) * (.3 + .9 * sst(.25, .75, vn(al / 1100 + 9, ac / 1100, s + 303)))); }
     let dm = 1e9, tt = 0; for (const pts of cor) for (let q = 0; q <= 160; q += 2) { const P = pts[q], d = (x - P[0]) ** 2 + (z - P[1]) ** 2; if (d < dm) { dm = d; tt = P[2]; } }
-    dm = Math.sqrt(dm); u *= 1 - .96 * Math.exp(-(dm * dm) / (2 * 520 * 520)); h0[j * n + i] = Math.min(60, .04 * dm) + 8 * (1 - tt) * Math.exp(-dm / 900);
+    u = .9 + .4 * (Math.min(1, u) - .5); dm = Math.sqrt(dm); u *= 1 - .96 * Math.exp(-(dm * dm) / (2 * 520 * 520)); h0[j * n + i] = Math.min(60, .04 * dm) + 8 * (1 - tt) * Math.exp(-dm / 900);
     if (Math.abs(x) > HALF - 250 || Math.abs(z) > HALF - 250) u *= .3;
     U[j * n + i] = u;
   }
@@ -29,11 +29,11 @@ export function findPeaks(h, n, CELL, HALF, peaks, mtnH) {
 }
 export function erode(o) {
   const { n, CELL, fill, accum, U, h0, mtnH, ero, s, hs, vn } = o, HALF = n * CELL / 2 - CELL / 2, M = n * n, h = new Float32Array(M), ND = [1, 1, 1, 1, 1.414, 1.414, 1.414, 1.414].map(v => v * CELL);
-  const steps = 560, RE = 40, UM = 21 * (.7 + .6 * ero), K = 17, m = .45, kd = .02, tUp = .7, tRock = 1.45;
+  const steps = 420, RE = 14, UM = 24 * (.7 + .6 * ero), K = 17, m = .45, kd = .02, tUp = .7, tRock = 1.45;
   for (let c = 0; c < M; c++) h[c] = h0[c] + (1.2 + 22 * sst(.25, .6, U[c])) * hs(c % n, c / n | 0, s + 310);
-  const kh = new Float32Array(M); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = i * CELL - HALF, z = j * CELL - HALF, bd = .5 + .5 * Math.sin((x * .8 + z * .6) / 620 + 3 * vn(x / 2500, z / 2500, s + 330)); kh[j * n + i] = .5 + .9 * sst(.3, .7, .6 * vn(x / 3000 + 4, z / 3000, s + 331) + .4 * bd); }
+  const kh = new Float32Array(M); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = i * CELL - HALF, z = j * CELL - HALF, bd = .5 + .5 * Math.sin((x * .8 + z * .6) / 620 + 3 * vn(x / 2500, z / 2500, s + 330)); kh[j * n + i] = .75 + .45 * sst(.3, .7, .6 * vn(x / 3000 + 4, z / 3000, s + 331) + .4 * bd); }
   const Fc = new Float32Array(M), dU = new Float32Array(M), tal = new Float32Array(M);
-  for (let c = 0; c < M; c++) { dU[c] = U[c] * UM; tal[c] = tUp + (tRock - tUp) * Math.min(1, (kh[c] - .5) / .9) ** 1.3; }
+  for (let c = 0; c < M; c++) { dU[c] = U[c] * UM; tal[c] = tUp + (tRock - tUp) * Math.min(1, (kh[c] - .75) / .45) ** 1.3; }
   const thermal = (passes) => { for (let p = 0; p < passes; p++) for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const c = j * n + i; for (let k = 0; k < 8; k++) { const q = c + NB[k][1] * n + NB[k][0], e = h[c] - h[q] - tal[c] * ND[k]; if (e > 0) { h[c] -= .25 * e; h[q] += .25 * e; } } } };
   let fl, acc;
   for (let it = 0; it < steps; it++) {
