@@ -3,7 +3,7 @@
 // Pure logic lives in forestCore.js (tested by tools/graph/macro-forest-check.mjs); this file is the three.js and worker side.
 // Main-thread work per frame is capped at BUDGET_MS: result intake, then the culling plan (a diff against the active set).
 import * as THREE from 'three/webgpu';
-import { attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, normalLocal, positionWorld, atan, clamp, texture, uniform, fwidth, log2, round, screenCoordinate, hash, frameId } from 'three/tsl';
+import { attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, fwidth, log2, round, screenCoordinate, hash, frameId } from 'three/tsl';
 import { IMPN } from '../gen/impostor.js';
 import { LODK, lodGeo } from '../gen/lod.js';
 import FW from './forestWorker.js?worker&inline';
@@ -381,12 +381,30 @@ const THIN = new Map(),
    q = positionLocal.mul(vec3(7, 9, 7)),
    n1 = nz(q.x.floor().add(q.y.floor().mul(57.3)).add(q.z.floor().mul(131.1))),
    q2 = positionLocal.mul(vec3(1.3, 1.1, 1.3)),
-   n2 = nz(q2.x.floor().add(q2.y.floor().mul(91.7)).add(q2.z.floor().mul(17.9))),
-   up = normalLocal.y,
-   sn = smoothstep(0.1, 0.45, up).mul(smoothstep(0.4, 0.7, n2)).mul(0.55); // snow clumps on the upward faces, in irregular patches
-  m.colorNode = mix(vec3(0.012, 0.02, 0.019).mul(n1.mul(0.9).add(0.45)).mul(n2.mul(0.5).add(0.75)), vec3(0.5, 0.53, 0.58), sn); // near-black blue-green, only a backdrop for the cards
+   n2 = nz(q2.x.floor().add(q2.y.floor().mul(91.7)).add(q2.z.floor().mul(17.9)));
+  m.colorNode = vec3(0.012, 0.02, 0.019).mul(n1.mul(0.9).add(0.45)).mul(n2.mul(0.5).add(0.75)); // near-black blue-green, only a backdrop for the cards
   return m;
  })();
+// soft blue-grey contact shadow under every near spruce (a flat radial-alpha disc on the ground, ~0.95 crown radius), so the stand does not end in a clean cut along the snow
+const aoMesh = (() => {
+  const m = new THREE.MeshBasicNodeMaterial({ polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+   r = uv().sub(0.5).length().mul(2);
+  m.colorNode = vec3(0.045, 0.06, 0.085);
+  m.opacityNode = smoothstep(0.2, 1, r).oneMinus().mul(0.85).greaterThan(ign()).select(1, 0); // hashed coverage (as the trees): the transparent path did not blend here
+  m.alphaTest = 0.5;
+  const o = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), m, 0);
+  return o;
+ })(),
+ aoOn = () => {
+  if (!aoMesh.parent && aoMesh.count === 0 && aoMesh.instanceMatrix.count !== NMAX) {
+   aoMesh.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(NMAX * 16), 16);
+   aoMesh.frustumCulled = false;
+   aoMesh.renderOrder = 1;
+   aoMesh.userData.noTrace = true;
+   aoMesh.name = 'macro-near-ao';
+  }
+  if (!aoMesh.parent) ST.scene.add(aoMesh);
+ };
 function nearFree(s) {
  const n = NEAR[s];
  if (!n) return;
@@ -433,12 +451,15 @@ function nearUpdate(cp, ca, changed) {
  if (C.length > NMAX) C.sort((a, c) => a[2] - c[2]).length = NMAX; // the nearest NMAX trees of every shape together: the part meshes are ~100k triangles a tree
  const lists = P.map(() => [[], [], []]);
  C.forEach(([s, i, d2]) => lists[s][d2 < NR[0] * NR[0] ? 0 : d2 < NR[1] * NR[1] ? 1 : 2].push(i));
+ aoOn();
+ let aoN = 0;
  for (let s = 0; s < NS; s++) {
   const parts = P[s];
   if (!parts) continue;
   const e = IMP[s],
    b = buf(s),
    cr = CROP[kindOf(s)] + (kindOf(s) ? 0 : 0.1), // a little deeper than the bake: the grown spruce's bare trunk goes under the ground
+   rb = parts.reduce((m, L) => Math.max(m, L.geo.boundingBox.max.x, -L.geo.boundingBox.min.x, L.geo.boundingBox.max.z, -L.geo.boundingBox.min.z), 0),
    ymax = parts.reduce((m, L) => Math.max(m, (L.geo.boundingBox ?? (L.geo.computeBoundingBox(), L.geo.boundingBox)).max.y), 0) || 1,
    n = (NEAR[s] ??= { ims: [], parts: null });
   if (n.parts?.length !== parts.length || n.parts.some((L, j) => L !== parts[j])) {
@@ -464,6 +485,7 @@ function nearUpdate(cp, ca, changed) {
    const nn = l.length,
     A = new Float32Array(nn * 16),
     CA = new Float32Array(nn * 16),
+    AOA = new Float32Array(nn * 16),
     Cc = new Float32Array(nn * 3);
    for (let j = 0; j < nn; j++) {
     const i = l[j],
@@ -478,6 +500,10 @@ function nearUpdate(cp, ca, changed) {
      la = hh(2.71) * TAU;
     nq.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(Math.cos(la), 0, Math.sin(la)), (hh(3.3) - 0.5) * 0.1));
     nm.compose(nv, nq, ns.set(wj, sc * (0.9 + 0.1 * hh(4.9)), wj)).toArray(CA, j * 16);
+    if (!kindOf(s) && aoN < NMAX) {
+     const d = 3.2 * rb * wj;
+     nm.compose(nv.set(b[i * 4], b[i * 4 + 1] + 0.1, b[i * 4 + 2]), nq.identity(), ns.set(d, 1, d)).toArray(aoMesh.instanceMatrix.array, aoN++ * 16);
+    }
     const t = 0.85 + 0.3 * ((((w * 0.6180339) % 1) + 1) % 1);
     nc.setRGB(t, t * (0.97 + 0.06 * ((w * 0.3819) % 1)), t).toArray(Cc, j * 3);
    }
@@ -513,8 +539,10 @@ function nearUpdate(cp, ca, changed) {
   // the impostors dissolve out under the real trees only while this cap holds them all (past it the farthest keep their impostor: cut shrinks to the farthest real tree)
   e.mat.userData.U.cut.value = C.length >= NMAX ? Math.max(0, Math.min(NR[2] - 25, Math.sqrt(C[NMAX - 1][2]) - 4)) : NR[2] - 25;
  }
+ aoMesh.count = aoN;
+ aoMesh.visible = aoN > 0 && !ST.tracing;
+ aoMesh.instanceMatrix.needsUpdate = true;
 }
-
 // ---- streaming
 function reset() {
  ST.on = false;
@@ -612,6 +640,7 @@ export const macroForest = {
  trace(on) {
   ST.tracing = on;
   shapes.forEach((h, s) => (h.visible = !on && sm.slots[s].end > 0));
+  aoMesh.visible = !on && aoMesh.count > 0;
   NEAR.forEach(n => (n?.ims.forEach(im => (im.visible = !on && im.count > 0)), n?.cone && (n.cone.visible = !on && n.cone.count > 0)));
  }
 };
