@@ -30,7 +30,7 @@ function build() {
  geo.computeBoundingSphere();
  if (!mesh) {
   const m = new THREE.MeshPhysicalNodeMaterial();
-  m.color.setRGB(...LOOK.ice.map(v => v * LOOK.river));
+  m.color.setRGB(...LOOK.ice.map(v => v * LOOK.river * 0.4));
   /* snow-dusted ice in the terrain's light: the window's ice strip is mostly snow cover, so the ribbon takes the macro ground's sheen, sss glow and shadow grid */
   m.roughness = 0.7;
   m.metalness = 0;
