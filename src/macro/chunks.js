@@ -193,7 +193,7 @@ const mkMat = () => {
  m.emissiveNode = sssN.mul(bare.oneMinus());
  m.clearcoatNode = bare.oneMinus();
  m.sheenNode = vec3(m.sheenColor.r, m.sheenColor.g, m.sheenColor.b).mul(m.sheen).mul(bare.oneMinus());
- m.colorNode = materialColor.mul(tint).mul(gulM).mul(mix(vec3(1), rockCol.div(vc.max(1e-3)), rockD)).mul(mix(1, mix(0.55, 1.3, smoothstep(-0.6, 0.7, cvx)), rk.mul(rockD.oneMinus()))).mul(mix(vec3(1), crown.div(vc.max(1e-3)), cov)).mul(shade(texture(shTex))).mul(slopeF()).mul(macroBright).mul(mix(float(0.68), float(1), smoothstep(450, 1200, max(abs(positionWorld.x), abs(positionWorld.z)))));
+ m.colorNode = materialColor.mul(tint).mul(gulM).mul(mix(vec3(1), rockCol.div(vc.max(1e-3)), rockD)).mul(mix(1, mix(0.55, 1.3, smoothstep(-0.6, 0.7, cvx)), rk.mul(rockD.oneMinus()))).mul(mix(vec3(1), crown.div(vc.max(1e-3)), cov)).mul(shade(texture(shTex))).mul(slopeF()).mul(macroBright);
  /* the window draws max(|x|, |z|) < 450: discard it here. A mask, not alphaTest: Live's G-buffer reads alphaTest > 0 as a thin foliage card
     (pipe.js diffuseColor.a), which the probe GI lights partly from below (wrong for ground) */
  m.maskNode = max(abs(positionWorld.x), abs(positionWorld.z)).greaterThanEqual(450);
