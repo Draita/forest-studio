@@ -3,6 +3,7 @@ import { mul, sstep } from '../lib/util.js';
 import REG from './presets/regions.json' with { type: 'json' };
 import { erode, upliftField, findPeaks } from './erode.js';
 import { ridgeGrid } from './detail.js';
+import { fineGrid } from './fine.js';
 export const N = 501, CELL = 20, HALF = 5000, RC = REG.cell;
 const JIT = REG.jitter, DEN = REG.density, RGH = REG.roughness, DST = REG.disturbance;
 const NB = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]], ND = NB.map(([a, b]) => Math.hypot(a, b) * CELL);
@@ -58,7 +59,7 @@ function mkFill(n) {
     return { f, recv, order };
   };
 }
-const accum = (fl, n) => { const acc = new Float32Array(n * n).fill(1), { recv, order } = fl; for (let k = order.length - 1; k >= 0; k--) { const c = order[k], r = recv[c]; if (r >= 0) acc[r] += acc[c]; } return acc; };
+export const accum = (fl, n) => { const acc = new Float32Array(n * n).fill(1), { recv, order } = fl; for (let k = order.length - 1; k >= 0; k--) { const c = order[k], r = recv[c]; if (r >= 0) acc[r] += acc[c]; } return acc; };
 const slopeGrid = (h, n) => { const o = new Float32Array(n * n); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const c = j * n + i, a = h[j * n + Math.min(n - 1, i + 1)] - h[j * n + Math.max(0, i - 1)], b = h[Math.min(n - 1, j + 1) * n + i] - h[Math.max(0, j - 1) * n + i], sx = i === 0 || i === n - 1 ? 1 : 2, sz = j === 0 || j === n - 1 ? 1 : 2; o[c] = Math.hypot(a / (sx * CELL), b / (sz * CELL)); } return o; };
 const blur = (h, n, r) => { const t = new Float32Array(n * n), o = new Float32Array(n * n); for (let p = 0; p < 2; p++) { const src = p ? t : h, dst = p ? o : t; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { let s = 0, m = 0; for (let d = -r; d <= r; d++) { const a = p ? i : clamp(i + d, 0, n - 1), b = p ? clamp(j + d, 0, n - 1) : j; s += src[b * n + a]; m++; } dst[j * n + i] = s / m; } } return o; };
 const bil = (a, x, z) => { const u = clamp(px2(x), 0, N - 1.001), v = clamp(px2(z), 0, N - 1.001), i = u | 0, j = v | 0, fx = u - i, fz = v - j, c = j * N + i; return (a[c] * (1 - fx) + a[c + 1] * fx) * (1 - fz) + (a[c + N] * (1 - fx) + a[c + N + 1] * fx) * fz; };
@@ -243,8 +244,9 @@ export function macroGrid(world = {}) {
   }
   for (let c = 0; c < M; c++) h[c] = Math.min(h[c], mtnH);
   lap('9 derived', t);
-  let hh = 2166136261 >>> 0; for (const a of [h, flow, scree, avalanche, rock, water]) { const u = new Uint32Array(a.buffer); for (let k = 0; k < u.length; k++) hh = Math.imul(hh ^ u[k], 16777619) >>> 0; }
+  t = performance.now(); const hf = EROD ? fineGrid({ h, water, lakeId, mtnH, s }) : null; lap('10 fine', t);
+  let hh = 2166136261 >>> 0; for (const a of [h, ...(hf ? [hf] : []), flow, scree, avalanche, rock, water]) { const u = new Uint32Array(a.buffer); for (let k = 0; k < u.length; k++) hh = Math.imul(hh ^ u[k], 16777619) >>> 0; }
   hh = Math.imul(hh ^ lakes.length * 977 ^ rivers.length * 131 ^ knolls.length * 7 ^ peaks.length, 16777619) >>> 0;
   tm.total = +(performance.now() - T0).toFixed(1);
-  return { n, cell: CELL, half: HALF, seed: s, mtnH, trunk, h, flow, slope, regions: R, knolls, lakes, lakeId, rivers, water, masks: { scree, avalanche, rock }, peaks, hash: hh.toString(16).padStart(8, '0'), timings: tm };
+  return { n, cell: CELL, half: HALF, seed: s, mtnH, trunk, h, hf, flow, slope, regions: R, knolls, lakes, lakeId, rivers, water, masks: { scree, avalanche, rock }, peaks, hash: hh.toString(16).padStart(8, '0'), timings: tm };
 }

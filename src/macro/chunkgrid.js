@@ -52,7 +52,7 @@ export function selectChunks(cx, cz, px, py, pz, cap = 320, gy = 150) {
   const geo = n => { const s = ROOT / (1 << n.l); return [cx - ROOT / 2 + n.i * s, cz - ROOT / 2 + n.j * s, s]; };
   for (let lim = MAXL; lim >= 0; lim--) {
     const out = []; let ok = true;
-    const rec = n => { const [x0, z0, s] = geo(n); if (n.l < lim && dist(x0, z0, s) < (n.l >= 4 ? 1.2 : 2.5) * s) for (let b = 0; b < 4; b++) rec({ l: n.l + 1, i: n.i * 2 + (b & 1), j: n.j * 2 + (b >> 1) }); else out.push(n); };
+    const rec = n => { const [x0, z0, s] = geo(n); if (n.l < lim && dist(x0, z0, s) < (n.l >= 5 ? 1.5 : n.l >= 4 ? 2 : 2.5) * s) for (let b = 0; b < 4; b++) rec({ l: n.l + 1, i: n.i * 2 + (b & 1), j: n.j * 2 + (b >> 1) }); else out.push(n); };
     rec(leaves[0]);
     if (out.length <= cap || lim === 0) { leaves = out; break; }
   }
