@@ -425,7 +425,7 @@ const NDARK = new Map(),
  darkMat = (m, kind) => {
   if (!kind && m?.color && !(m.alphaTest > 0)) {
    let b = NDARK.get(m); // bark: dark, so stray branch sticks do not glow orange against the needles
-   if (!b) (b = m.clone()), b.color.multiplyScalar(0.2), NDARK.set(m, b);
+   if (!b) (b = m.clone()), b.color.setRGB(0.1, 0.085, 0.075), b.map = null, b.emissive?.setRGB(0, 0, 0), (b.emissiveMap = null), (b.vertexColors = false), (b.sheen = 0), NDARK.set(m, b);
    return b;
   }
   if (kind || !m?.map || !(m.alphaTest > 0) || !m.color) return m;
@@ -488,6 +488,7 @@ const THIN = new Map(),
    n2 = nz(q2.x.floor().add(q2.y.floor().mul(91.7)).add(q2.z.floor().mul(17.9)));
   m.opacityNode = smoothstep(40, 60, positionWorld.sub(cameraPosition).length()).mul(smoothstep(110, 70, cameraPosition.y.sub(positionWorld.y))).greaterThan(ign()).select(1, 0); // also gone seen from high above: the cards carry the crown, a solid black cone read as angular black blobs; // gone within the full-detail band (LOD 0 under 35 m): up close the real cards carry the crown and the solid core read as stacked grey cones
   m.alphaTest = 0.5;
+  m.emissiveNode = vec3(0.022, 0.045, 0.03); // same floor as the near needle cards, so no black band between near and far
   m.colorNode = vec3(0.02, 0.04, 0.026).mul(n1.mul(0.9).add(0.45)).mul(n2.mul(0.5).add(0.75)); // near-black blue-green, only a backdrop for the cards
   return m;
  })();
