@@ -7,7 +7,7 @@ import { MF } from './field.js';
 import { macro, onMacro, buildWorld, worldChanged, horizonChanged } from './world.js';
 import { initMacro } from './chunks.js';
 import { initRing } from './ring.js';
-import { initRivers } from './riverMesh.js';
+import { initRiverPaint } from './riverPaint.js';
 import { initRocks } from './rockMesh.js';
 import { setCloud } from './atmos.js';
 
@@ -25,7 +25,7 @@ export function wireMacro({ scene, Ht, tCol, farHills, rebuild, refog, dirty }) 
  redraw = () => dirty('scene');
  initMacro({ scene, Ht, tCol });
  initRing(scene);
- initRivers(scene);
+ initRiverPaint();
  initRocks(scene);
  onMacro(() => {
   const on = !!MF.M;
