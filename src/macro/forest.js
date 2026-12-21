@@ -219,7 +219,7 @@ function impMatFor(s) {
   r2 = nz(w.div(512).floor()),
   dist = positionWorld.sub(cameraPosition).length(),
   /* coverage lift (thin needles and twigs bake as faint alpha, mips average it further) */
-  cov0 = kd > 0 ? smoothstep(0.03, 0.3, A.a.mul(ml.mul(0.5).add(1.4))).mul(0.92) : kd === 0 ? A.a.mul(1.05).min(1) : A.a.mul(ml.mul(0.35).add(1.3)).mul(COVK[kd]).min(1), // bare crowns: twig contrast, not haze
+  cov0 = kd > 0 ? smoothstep(0.03, 0.3, A.a.mul(ml.mul(0.5).add(1.4))).mul(0.92) : kd === 0 ? A.a.mul(mix(1.05, 1.75, smoothstep(40, 260, dist))).min(1) : A.a.mul(ml.mul(0.35).add(1.3)).mul(COVK[kd]).min(1), // bare crowns: twig contrast, not haze
   /* spruce: drooping tiers. The bake is a column of round clumps; boughs sloping down away from the axis cut gaps in its edge, so it reads as a cone of skirts */
   ax = q.x.sub(0.5).abs().mul(2),
   tier = fract(q.y.mul(r.mul(7).add(14)).mul(sin(q.y.mul(5).add(r2.mul(6))).mul(0.12).add(1)).add(ax.mul(r2.mul(1.8).add(1.6))).add(r.mul(5)).add(nz(q.x.mul(14).floor().add(q.y.mul(9).floor().mul(31.7)).add(r2.mul(40))).mul(0.35))),
@@ -231,9 +231,9 @@ function impMatFor(s) {
  const cb0 = A.rgb.div(A.a.max(1e-3)).mul(tint),
   lum0 = cb0.dot(vec3(0.3, 0.59, 0.11)),
   /* the spruce bake is pale (needle card x snow, mean lum 0.8) where the window's trees read dark green: its tone is kept as the shading only, over the window's green; snow only on the brightest texels */
-  cb = kd === 0 ? cb0.mul(r.mul(0.2).add(0.9)): cb0, // the bake's own albedo (measured against the near tree: coverage about +8 %, colour within 3 %) // the bake is the spruce's own albedo (AO included): the same colour as the near cards // dark desaturated green, a different depth per tree
+  cb = kd === 0 ? cb0.mul(r.mul(0.2).add(0.9)) : cb0, // the bake is the spruce's own albedo (AO included): the same colour as the near cards // dark desaturated green, a different depth per tree
   lum = kd === 0 ? lum0 : cb.dot(vec3(0.3, 0.59, 0.11)),
-  sn = kd === 0 ? snowAmt(nW.y, positionWorld) : smoothstep(0.3, 0.6, lum).mul(0.7); // spruce snow lies on the upward side of the boughs (spruce.js: world normal x low-frequency noise)
+  sn = kd === 0 ? mix(snowAmt(nW.y, positionWorld), smoothstep(0.35, 0.95, tier.mul(0.55).add(nW.y.mul(0.6))).mul(r2.mul(0.3).add(0.35)), smoothstep(40, 260, dist)) : /* far: the averaged normal no longer reaches the threshold, so the snow lies on the upper side of each tier */ smoothstep(0.3, 0.6, lum).mul(0.7); // spruce snow lies on the upward side of the boughs (spruce.js: world normal x low-frequency noise)
  mat.colorNode = mix(cb, kd === 0 ? SNOW : vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(mix(float(0.95), float(GAIN[kd]), smoothstep(200, 800, dist)), float(1), sn));
  /* hashed alpha against the coverage: a leafless crown bakes as faint twig alpha that a plain alphaTest .5 cut to bare trunks (hashed it reads as the grey twig haze it is) */
  const fadeIn = mix(float(1), smoothstep(U.cut.mul(0.4).min(60), U.cut.min(120).max(1), dist), nearFade().mul(U.win)).greaterThan(ign());
@@ -395,7 +395,7 @@ async function meanOf(s, rt) {
  let a = 0;
  for (let i = 0; i < px.length; i += 4) if (px[i + 3]) for (let k = 0; k < 4; k++) k < 3 ? (m[k] += lin(px[i + k])) : (a += px[i + 3] / 255);
  if (IMP[s]?.rt[0] !== rt || a < 1) return;
- IMP[s].mean = m.map((v, k) => (v / a) * GAIN[kindOf(s)] * 1);
+ IMP[s].mean = m.map(v => (v / a) * GAIN[kindOf(s)]);
  crowns();
 }
 /* canopy.js crown colours from the bakes: conifer = the spruce shapes, broadleaf = the broadleaf and birch shapes, snag = the snags; each the mean of its
