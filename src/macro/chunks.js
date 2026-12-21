@@ -219,10 +219,10 @@ export const groundNodes = (m, win, tr) => {
   nws = nw.div(nw.x.add(nw.y).add(nw.z)),
   nfa = smoothstep(900, 150, dist),
   nmp = (uv) => texture(rockT.n, uv).xy.mul(2).sub(1),
-  nX = nmp(P.zy.div(4)),
-  nY = nmp(P.xz.div(4)),
-  nZ = nmp(P.xy.div(4)),
-  dTex = vec3(nY.x.mul(nws.y).add(nZ.x.mul(nws.z)), nX.y.mul(nws.x).add(nZ.y.mul(nws.z)), nX.x.mul(nws.x).add(nY.y.mul(nws.y))).mul(nfa).mul(0.42),
+  /* relief from the rock photo's normal map at 4, 45 and 230 m: each size fades out where its detail drops under a pixel, the big one carries the far faces */
+  nAt = sc => { const x = nmp(P.zy.div(sc)), y = nmp(P.xz.div(sc)), z = nmp(P.xy.div(sc)); return vec3(y.x.mul(nws.y).add(z.x.mul(nws.z)), x.y.mul(nws.x).add(z.y.mul(nws.z)), x.x.mul(nws.x).add(y.y.mul(nws.y))); },
+  dTex = nAt(4).mul(nfa).mul(0.42),
+  dBig = nAt(45).mul(fd(500, 3000)).mul(0.9).add(nAt(230).mul(smoothstep(80, 700, dist).mul(1.3).add(0.3))),
   sNm = texture(rockT.sn, P.xz.div(2.5)).xy.mul(2).sub(1),
   dSnow = vec3(sNm.x, 0, sNm.y).mul(smoothstep(350, 40, dist)).mul(0), // off: the 2.5 m snow normal read as a repeating chain-mail pattern on slopes (any strength that showed at all)
   gT = gW.sub(normalWorld.mul(dot(gW, normalWorld))),
@@ -279,11 +279,11 @@ export const groundNodes = (m, win, tr) => {
   bedc = yb.add(mx_noise_float(P.div(5).add(1.3)).mul(1.2)).div(13), bedL = yb.div(46),
   uS = bedc.add(bedc.mul(0.9).add(wd).sin().mul(0.22)), uL = bedL.add(bedL.mul(1.3).add(wd).sin().mul(0.3)),
   bf = uS.fract(), bfL = uL.fract(), bh = jh(vec3(uS.floor(), 3.1, 7.7)), bh2 = jh(vec3(uS.floor(), 9.3, 1.9)), bhL = jh(vec3(uL.floor(), 4.4, 2.2)),
-  bm2 = smoothstep(-0.25, 0.25, mx_noise_float(P.div(17).add(2.2))), bmL = smoothstep(-0.3, 0.2, mx_noise_float(P.div(70).add(5.5))), fE = fd(120, 1500), fL = fd(250, 6000),
+  bm2 = smoothstep(-0.25, 0.25, mx_noise_float(P.div(17).add(2.2))), bmL = smoothstep(-0.05, 0.4, mx_noise_float(P.div(55).add(5.5))), fE = fd(120, 1500), fL = fd(250, 6000),
   bCol = mix(mix(vec3(0.96, 0.99, 1.04), vec3(1.03, 1.0, 0.975), smoothstep(0.4, 0.7, bh)), vec3(1.1, 0.98, 0.88), smoothstep(0.93, 0.99, bh).mul(0.25)).mul(bh2.mul(0.5).add(0.78)),
   bColL = mix(mix(vec3(0.94, 0.98, 1.05), vec3(1.04, 1.0, 0.97), smoothstep(0.4, 0.7, bhL)), vec3(1.12, 0.98, 0.86), smoothstep(0.93, 0.99, bhL).mul(0.3)).mul(bhL.mul(0.6).add(0.72)),
-  bShade = smoothstep(0.2, 0.0, bf).mul(0.75).sub(smoothstep(0.88, 1, bf).mul(0.3)).mul(bm2).mul(fE).mul(smoothstep(0.2, 0.5, sl)),
-  bShadeL = smoothstep(0.14, 0.0, bfL).mul(0.8).sub(smoothstep(0.9, 1, bfL).mul(0.35)).mul(bmL).mul(fL).mul(smoothstep(0.2, 0.5, sl)),
+  bShade = smoothstep(0.3, 0.0, bf).mul(0.5).sub(smoothstep(0.88, 1, bf).mul(0.3)).mul(bm2).mul(fE).mul(smoothstep(0.2, 0.5, sl)),
+  bShadeL = smoothstep(0.3, 0.0, bfL).mul(0.38).sub(smoothstep(0.9, 1, bfL).mul(0.35)).mul(bmL).mul(fL).mul(smoothstep(0.2, 0.5, sl)),
   /* joints: straight, short, broken segments in 3 fixed directions per 400 m block (no warped isolines); grid A 7x9 m near, B 26x31 m far */
   kb = jh(vec3(P.x.div(400).floor(), P.z.div(400).floor(), 6.6)), ang = kb.mul(3.1416),
   d1 = vec2(ang.cos(), ang.sin()), d2 = vec2(ang.add(1.05).cos(), ang.add(1.05).sin()), d3 = vec2(ang.add(2.1).cos(), ang.add(2.1).sin()),
@@ -316,7 +316,7 @@ export const groundNodes = (m, win, tr) => {
  const nb = bumpMap(hgt.add(sRip.mul(rk.oneMinus())).add(hA.sub(0.5).mul(0.3).mul(fA).add(hB.sub(0.5).mul(0.4).mul(fB)).sub(crackA.mul(0.4)).sub(crackB.mul(0.5)).mul(rk)).add(td.mul(0.22).mul(rk)), 3);
  const toV = v => cameraViewMatrix.mul(vec4(v, 0)).xyz; /* a difference of normals must keep its length: transformNormalToView normalises, so every tilt became a unit push and a tilt that faded to 0 became NaN (no direct light on any ground past the fades) */
  const fN = toV(vec3(fs.x.negate(), 1, fs.y.negate()).normalize().sub(normalWorld)).mul(smoothstep(250, 700, dist));
- const rn0 = NOREL ? nb : nb.add(fN).sub(toV(gT).mul(rk.mul(0.4))).sub(toV(bTilt).mul(rk)).sub(toV(dTex.mul(rk.mul(0.5).add(0.5))).mul(0.5)).normalize();
+ const rn0 = NOREL ? nb : nb.add(fN).sub(toV(gT).mul(rk.mul(0.4))).sub(toV(bTilt).mul(rk)).sub(toV(dTex.mul(rk.mul(1.5).add(0.25)).add(dBig.mul(rk)))).normalize();
  const bare = cov.max(rockD).max(rw);
  const sunF = tr ? float(1) : shade(texture(shTex)), steepF = tr ? float(1) : slopeF();
   m.normalNode = win ? mix(materialNormal, rn0, smoothstep(0, 0.5, rockD)).normalize() : mix(rn0, transformNormalToView(rv.nrm), rw).normalize(); /* water lies flat */
