@@ -233,7 +233,7 @@ const groundNodes = (m, win) => {
   /* snow plasters faces to ~50 deg; steeper, rock on the ribs (r1 high), snow kept on ledges (sb) and in couloirs (nc), ragged at the small scale (r3) */
   t = sl.add(r1.sub(0.5).mul(0.035)).add(crag.mul(0.09)).add(r1.mul(0.02)).sub(smoothstep(0.1, 0.4, nc).mul(0.025)).sub(mx_noise_float(vec3(P.x.div(34), P.y.div(90), P.z.div(34)).add(17.3)).mul(0.09).mul(fd(60, 3500))).add(cvx.clamp(-1, 1).mul(0.06)).add(rib.mul(0.13)).sub(rl.mul(0.16)).add(smoothstep(topU.sub(260), topU.sub(40), P.y).mul(r1.mul(0.25).add(0.1))),
  /* only the slope decides, not the layer tint in vc: that sits on the vertices, so its rock ended in saw teeth and left dark grey under the snow */
- rockD = smoothstep(0.332, 0.35, t.add(r3.mul(0.02)).add(mx_noise_float(P.div(5.5).add(13.1)).mul(0.03).add(mx_noise_float(P.div(1.7).add(2.7)).mul(0.02)).mul(fd(250, 2800))).add(mx_noise_float(P.div(0.8)).mul(0.012).mul(fd(15, 90)))).mul(rw.oneMinus()),
+ rockD = smoothstep(0.334, 0.341, t.add(r3.mul(0.02)).add(mx_noise_float(P.div(5.5).add(13.1)).mul(0.045).add(mx_noise_float(P.div(1.7).add(2.7)).mul(0.04)).mul(fd(250, 2800))).add(mx_noise_float(P.div(0.8)).mul(0.012).mul(fd(15, 90)))).mul(rw.oneMinus()),
   stB = mx_noise_float(vec3(P.x.div(300), P.y.div(90), P.z.div(300)).add(61)).mul(30).add(P.y).mul(2 * Math.PI / 41).sin(),
   stR = mx_noise_float(vec3(uu.div(9), P.y.div(140), 7.3)).add(mx_noise_float(vec3(uu.div(3.1), P.y.div(60), 2.1)).mul(0.5)),
   strat = stR.mul(0.9).mul(fd(60, 2600)).mul(smoothstep(0.35, 0.6, sl)).mul(0.22).add(1),
@@ -249,7 +249,7 @@ const groundNodes = (m, win) => {
      the layering plane (n3, tilted) leaves a snow lip on the upper edge of flat-ish blocks. Fine set 5 m (near), coarse set 24 m (to 1.5 km) */
   jn1 = vec3(0.82, 0.18, 0.54).normalize(), jn2 = vec3(-0.45, 0.25, 0.86).normalize(), jn3 = vec3(0.12, 0.96, -0.25).normalize(),
   jh = id => id.dot(vec3(12.9898, 78.233, 37.719)).sin().mul(43758.5453).fract(),
-  jw = mx_noise_vec3(P.div(8).add(2.9)).mul(1.3), jwB = mx_noise_vec3(P.div(40).add(6.1)).mul(13), jm = smoothstep(-0.15, 0.3, mx_noise_float(P.div(2.6).add(8.8))),
+  jw = mx_noise_vec3(P.div(8).add(2.9)).mul(0.5), jwB = mx_noise_vec3(P.div(40).add(6.1)).mul(3), jm = smoothstep(-0.15, 0.3, mx_noise_float(P.div(2.6).add(8.8))),
   jset = (s, o, w) => { const Q = P.add(w); return vec3(Q.dot(jn1).div(s).add(o), Q.dot(jn2).div(s).add(o.mul(1.7)), Q.dot(jn3).div(s.mul(0.7)).add(o.mul(2.3))); },
   jA = jset(float(5), float(3.3), jw), jB = jset(float(24), float(9.1), jwB),
   jfA = jA.fract(), jfB = jB.fract(), jiA = jA.floor(), jiB = jB.floor(),
@@ -266,18 +266,25 @@ const groundNodes = (m, win) => {
   phc = ph.sub(0.277).mul(mix(8.5, 4.5, smoothstep(150, 900, dist))).add(1).clamp(0.3, 2.2),
   /* beds: tilt per block, faults, uneven thickness (3-60 m), pinch-outs, two scales (11 m near, 45 m far), crossed by joints; wet streaks are a few irregular patches */
   tl = mx_noise_float(P.div(310).add(6.1)), flt = smoothstep(0.5, 0.53, mx_noise_float(vec3(P.x.div(430), 1.7, P.z.div(430)))).mul(6),
-  yb = P.y.add(P.x.mul(tl.mul(0.35))).sub(P.z.mul(tl.mul(0.2).add(0.11))).add(mx_noise_float(P.div(23).add(4.7)).mul(9)).add(flt),
+  yb = P.y.add(P.x.mul(tl.mul(0.35))).sub(P.z.mul(tl.mul(0.2).add(0.11))).add(mx_noise_float(P.div(120).add(4.7)).mul(4)).add(flt.mul(0.5)),
   wd = mx_noise_float(P.div(90).add(1.9)).mul(5),
-  bedc = yb.add(mx_noise_float(P.div(5).add(1.3)).mul(1.2)).div(13), bedL = yb.add(mx_noise_float(P.div(110).add(8.8)).mul(30)).div(46),
-  uS = bedc.add(bedc.mul(0.9).add(wd).sin().mul(0.5)), uL = bedL.add(bedL.mul(1.3).add(wd).sin().mul(0.45)),
+  bedc = yb.add(mx_noise_float(P.div(5).add(1.3)).mul(1.2)).div(13), bedL = yb.div(46),
+  uS = bedc.add(bedc.mul(0.9).add(wd).sin().mul(0.22)), uL = bedL.add(bedL.mul(1.3).add(wd).sin().mul(0.3)),
   bf = uS.fract(), bfL = uL.fract(), bh = jh(vec3(uS.floor(), 3.1, 7.7)), bh2 = jh(vec3(uS.floor(), 9.3, 1.9)), bhL = jh(vec3(uL.floor(), 4.4, 2.2)),
   bm2 = smoothstep(-0.25, 0.25, mx_noise_float(P.div(17).add(2.2))), bmL = smoothstep(-0.3, 0.2, mx_noise_float(P.div(70).add(5.5))), fE = fd(120, 1500), fL = fd(250, 6000),
-  bCol = mix(mix(vec3(0.95, 0.985, 1.05), vec3(1.06, 1.0, 0.94), smoothstep(0.3, 0.6, bh)), vec3(1.14, 0.97, 0.82), smoothstep(0.88, 0.97, bh).mul(0.4)).mul(bh2.mul(0.5).add(0.78)),
-  bColL = mix(mix(vec3(0.9, 0.95, 1.06), vec3(1.1, 1.02, 0.92), smoothstep(0.3, 0.6, bhL)), vec3(1.22, 0.95, 0.76), smoothstep(0.85, 0.97, bhL).mul(0.4)).mul(bhL.mul(0.6).add(0.72)),
+  bCol = mix(mix(vec3(0.96, 0.99, 1.04), vec3(1.03, 1.0, 0.975), smoothstep(0.4, 0.7, bh)), vec3(1.1, 0.98, 0.88), smoothstep(0.93, 0.99, bh).mul(0.25)).mul(bh2.mul(0.5).add(0.78)),
+  bColL = mix(mix(vec3(0.94, 0.98, 1.05), vec3(1.04, 1.0, 0.97), smoothstep(0.4, 0.7, bhL)), vec3(1.12, 0.98, 0.86), smoothstep(0.93, 0.99, bhL).mul(0.3)).mul(bhL.mul(0.6).add(0.72)),
   bShade = smoothstep(0.2, 0.0, bf).mul(0.75).sub(smoothstep(0.88, 1, bf).mul(0.3)).mul(bm2).mul(fE).mul(smoothstep(0.2, 0.5, sl)),
   bShadeL = smoothstep(0.14, 0.0, bfL).mul(0.8).sub(smoothstep(0.9, 1, bfL).mul(0.35)).mul(bmL).mul(fL).mul(smoothstep(0.2, 0.5, sl)),
-  jq = P.x.mul(0.8).add(P.z.mul(0.6)).add(mx_noise_float(P.div(40).add(3.7)).mul(22)).div(37).fract(), jq2 = jq.sub(0.5).abs().mul(2),
-  jcr = smoothstep(0.97, 1, jq2).mul(smoothstep(-0.1, 0.4, mx_noise_float(P.div(60).add(7.1)))).mul(fL).mul(smoothstep(0.3, 0.55, sl)),
+  /* joints: straight, short, broken segments in 3 fixed directions per 400 m block (no warped isolines); grid A 7x9 m near, B 26x31 m far */
+  kb = jh(vec3(P.x.div(400).floor(), P.z.div(400).floor(), 6.6)), ang = kb.mul(3.1416),
+  d1 = vec2(ang.cos(), ang.sin()), d2 = vec2(ang.add(1.05).cos(), ang.add(1.05).sin()), d3 = vec2(ang.add(2.1).cos(), ang.add(2.1).sin()),
+  ja = P.xz.dot(d1), jb = P.xz.dot(d2), jc = P.xz.dot(d3), jr = P.xz.dot(vec2(d1.y.negate(), d1.x)),
+  jA1 = ja.div(7), jB1 = jb.div(9), jC1 = jc.div(26),
+  seg1 = step(0.4, jh(vec3(jA1.floor(), jr.div(11).floor(), 1.3))), seg2 = step(0.4, jh(vec3(jB1.floor(), jr.div(13).floor(), 2.4))), seg3 = step(0.35, jh(vec3(jC1.floor(), jr.div(40).floor(), 3.5))),
+  ln = x => x.fract().sub(0.5).abs().mul(2),
+  jcr = smoothstep(0.93, 1, ln(jC1)).mul(seg3).mul(fL).mul(smoothstep(0.3, 0.55, sl)).mul(0.9).max(smoothstep(0.9, 1, ln(jA1)).mul(seg1).mul(fE).mul(smoothstep(0.3, 0.55, sl)).mul(0.7)).max(smoothstep(0.9, 1, ln(jB1)).mul(seg2).mul(fE).mul(smoothstep(0.3, 0.55, sl)).mul(0.6)),
+  blk = jh(vec3(jA1.floor(), jB1.floor(), 8.1)), blkL = jh(vec3(jC1.floor(), jr.div(31).floor(), 9.9)),
   wet = smoothstep(0.5, 0.66, mx_noise_float(vec3(P.x.div(7), P.y.div(46), P.z.div(7)).add(3.3))).mul(smoothstep(0.1, 0.5, mx_noise_float(vec3(P.x.div(30), P.y.div(90), P.z.div(30)).add(9.9)))).mul(fd(25, 2500)).mul(smoothstep(0.25, 0.45, sl)),
   ledgeB = smoothstep(0.86, 0.97, bf).mul(smoothstep(0.55, 0.8, jh(vec3(uS.floor(), P.x.div(6).floor(), P.z.div(6).floor())))).mul(smoothstep(0.55, 0.3, sl)).mul(fd(60, 2200)).mul(bm2),
   /* snow: sastrugi and ripples (0.3-3 m) streaked along the wind, small drifts (3-12 m) */
@@ -287,14 +294,14 @@ const groundNodes = (m, win) => {
   bedO = Fn(() => {
    const c = vec3(1).toVar(), l = float(0).toVar();
    If(rockD.greaterThan(0.004), () => {
-    c.assign(mix(vec3(1), bCol, fE).mul(mix(vec3(1), bColL, fL.mul(bmL))).mul(bShade.negate().add(1)).mul(bShadeL.negate().add(1)).mul(jcr.mul(-0.22).add(1)).mul(wet.mul(-0.55).add(1)));
-    l.assign(ledgeB.mul(0.6));
+    c.assign(mix(vec3(1), bCol, fE).mul(mix(vec3(1), bColL, fL.mul(bmL))).mul(bShade.negate().add(1)).mul(bShadeL.negate().add(1)).mul(jcr.mul(-0.55).add(1)).mul(mix(1, blk.mul(0.7).add(0.65), fE)).mul(mix(1, blkL.mul(0.55).add(0.72), fL)).mul(wet.mul(-0.55).add(1)));
+    l.assign(ledgeB.mul(0.6).max(smoothstep(0.88, 1, blk).mul(smoothstep(0.5, 0.3, sl)).mul(fE).mul(0.5)));
    });
    return vec4(c, l);
   })(),
   rcell = P.xz.div(1.4), spotH = jh(vec3(rcell.x.floor(), rcell.y.floor(), 5.5)), spotD = length(rcell.fract().sub(0.5)),
   spot = step(0.955, spotH).mul(smoothstep(0.3, 0.2, spotD)).mul(fd(5, 45)).mul(smoothstep(0.25, 0.1, sl)),
-  rockCol = mix(vec3(0.15, 0.147, 0.144).mul(mix(vec3(1.02, 1, 0.98), vec3(0.98, 1, 1.02), smoothstep(-0.5, 0.5, cvx))).mul(tch).mul(phc).mul(hA.mul(0.1).add(0.95).mul(fA).add(fA.oneMinus())).mul(hB.mul(0.12).add(0.94).mul(fB).add(fB.oneMinus())).mul(crackA.mul(-0.3).add(1)).mul(crackB.mul(-0.15).add(1)).mul(mix(0.92, 1.1, smoothstep(-0.6, 0.7, cvx))).mul(bedO.rgb).mul(rockD.mul(rockD.oneMinus()).mul(1.2).add(1)), vec3(0.62, 0.65, 0.7), ledge.max(bedO.a).max(smoothstep(0.4, 0.35, t).mul(0.4)).mul(0.85)),
+  rockCol = mix(vec3(0.15, 0.147, 0.144).mul(mix(vec3(1.02, 1, 0.98), vec3(0.98, 1, 1.02), smoothstep(-0.5, 0.5, cvx))).mul(tch).mul(phc).mul(hA.mul(0.1).add(0.95).mul(fA).add(fA.oneMinus())).mul(hB.mul(0.12).add(0.94).mul(fB).add(fB.oneMinus())).mul(crackA.mul(-0.3).add(1)).mul(crackB.mul(-0.15).add(1)).mul(mix(0.92, 1.1, smoothstep(-0.6, 0.7, cvx))).mul(bedO.rgb).mul(rockD.mul(rockD.oneMinus()).mul(1.2).add(1)), vec3(0.62, 0.65, 0.7), ledge.max(bedO.a).max(smoothstep(0.372, 0.358, t).mul(0.4)).mul(0.85)),
   rk = rockD,
   tint = mix(SNOWT.mul(r1.mul(1.4).clamp(0, 1).mul(0.08).add(0.92)), vec3(1), rockD),
   snowC = vc.max(0.88).div(vc.max(1e-3)); // snow is white whatever the layer tint under it
@@ -302,14 +309,15 @@ const groundNodes = (m, win) => {
  const fN = transformNormalToView(vec3(fs.x.negate(), 1, fs.y.negate()).normalize().sub(normalWorld)).mul(smoothstep(250, 700, dist));
  const rn0 = NOREL ? nb : nb.add(fN).sub(transformNormalToView(gT).mul(rk.mul(0.4))).sub(transformNormalToView(bTilt).mul(rk)).sub(transformNormalToView(dTex.mul(rk.mul(0.5).add(0.5))).mul(0.5)).normalize();
  const bare = cov.max(rockD).max(rw);
-  m.normalNode = win ? mix(materialNormal, rn0, smoothstep(0, 0.5, rockD).max(smoothstep(60, 250, dist))).normalize() : mix(rn0, transformNormalToView(rv.nrm), rw).normalize(); /* water lies flat */
+  m.normalNode = win ? mix(materialNormal, rn0, smoothstep(0, 0.5, rockD)).normalize() : mix(rn0, transformNormalToView(rv.nrm), rw).normalize(); /* water lies flat */
  if (!win) m.roughnessNode = mix(float(0.85), float(0.05), rw);
  /* window: Live owns the emissive (snow glow, sparkle); it scales with the diffuse colour, so it is dark on rock by itself */
  if (!win) m.emissiveNode = sssN.mul(bare.oneMinus());
  m.clearcoatNode = win ? materialClearcoat.mul(bare.oneMinus()) : bare.oneMinus();
  m.sheenNode = vec3(m.sheenColor.r, m.sheenColor.g, m.sheenColor.b).mul(m.sheen).mul(bare.oneMinus());
  const gcol = materialColor.mul(tint).mul(mix(snowC, rockCol.div(vc.max(1e-3)), rockD)).mul(mix(vec3(1), crown.div(vc.max(1e-3)), cov)).mul(mix(1, mix(0.86, 1.06, smoothstep(-0.7, 0.7, cvx)), rockD.oneMinus())).mul(sRip.mul(rockD.oneMinus()).mul(0.5).add(1)).mul(mix(vec3(1), mix(vec3(0.95, 0.975, 1.035), vec3(1), smoothstep(-0.8, 0.3, cvx)), rockD.oneMinus())).mul(mix(vec3(1), vec3(0.3, 0.27, 0.2).div(0.8), spot.mul(rockD.oneMinus()))).mul(shade(texture(shTex))).mul(mix(mix(1, slopeF(), 0.55), slopeF(), rockD)).mul(mix(mix(0.74, 0.76, rockD), mix(1.04, 1.06, rockD), smoothstep(-1.1, 0.9, rib))).mul(macroBright); // rib: less sky seen from a gully floor than from a crest
- m.colorNode = win ? gcol : mix(mix(gcol, gcol.mul(vec3(0.8, 0.86, 0.92)), rv.ice), rv.col, rw);
+ /* window: the probe GI darkens the mid-distance snow (about 140 against 180 near and on the far chunks): lift it back toward the far chunk tone; snow only */
+ m.colorNode = win ? gcol.mul(mix(1, 1.22, smoothstep(90, 400, dist)).mul(rockD.oneMinus()).add(rockD)) : mix(mix(gcol, gcol.mul(vec3(0.8, 0.86, 0.92)), rv.ice), rv.col, rw);
  /* the window draws max(|x|, |z|) < 450: discard it here. A mask, not alphaTest: Live's G-buffer reads alphaTest > 0 as a thin foliage card
     (pipe.js diffuseColor.a), which the probe GI lights partly from below (wrong for ground) */
  return m;
