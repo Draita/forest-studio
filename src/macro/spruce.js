@@ -121,7 +121,7 @@ export function buildSpruce(seed, lod = 0) {
    FP.push(q[k].x, q[k].y, q[k].z);
    FU.push(uu[k], vv[k]);
    FN.push(nb.x, nb.y, nb.z);
-   const g = ao * (k < 2 ? 0.78 : 1.0) * tint;
+   const g = ao * (k < 2 ? 0.85 : 1.0) * tint;
    FC.push(g, g, g);
   }
   FI.push(o, o + 1, o + 2, o, o + 2, o + 3);
@@ -139,10 +139,10 @@ export function buildSpruce(seed, lod = 0) {
    Lc = H * 0.2 * Math.max(0.1, 1 - t) ** 1.05 * (0.85 + 0.3 * r(4, wi)); // limb length: narrow cone, base ~0.135 H (the cards add ~0.05 H)
   for (let l = 0; l < nl; l++) {
    if (r(5, wi, l) < 0.15) continue; // a fifth of the limbs missing
-   const az = a0 + (l / nl) * 6.2832 + (r(6, wi, l) - 0.5) * 0.55,
-    L = Lc * (0.62 + 0.7 * r(7, wi, l)),
+   const az = a0 + (l / nl) * 6.2832 + (r(6, wi, l) - 0.5) * (0.55 + 0.5 * t),
+    L = Lc * (0.75 + 0.5 * r(7, wi, l)) * (t > 0.5 && r(5, wi, l) < 0.35 ? 0.6 : 1),
     // elevation at the base: upper third rises 20-30 deg, middle level, lower droops 15-30 deg
-    e0 = t > 0.62 ? 0.35 + 0.17 * r(8, wi, l) : t > 0.33 ? 0.05 + (r(8, wi, l) - 0.5) * 0.3 : -(0.26 + 0.26 * r(8, wi, l)),
+    e0 = t > 0.62 ? 0.22 + 0.4 * r(8, wi, l) : t > 0.33 ? 0.05 + (r(8, wi, l) - 0.5) * 0.3 : -(0.26 + 0.26 * r(8, wi, l)),
     droop = t < 0.62 ? 0.3 : 0.14,
     curl = t > 0.62 ? 0 : 0.6 + 0.3 * r(9, wi, l); // lower limbs: the tips turn up
    const ca = Math.cos(az),
@@ -174,7 +174,7 @@ export function buildSpruce(seed, lod = 0) {
      n0 = V(0, 1, 0).addScaledVector(T, -T.y).normalize(),
      len = Math.min(1.5, Math.max(0.45, 0.34 * L + 0.55)) * (0.82 + 0.36 * r(12, wi, l, j)),
      rad = Math.hypot(P.x, P.z),
-     ao = 0.55 + 0.45 * sm(0.0, 1, rad / Math.max(0.5, axisR(P.y))),
+     ao = 0.62 + 0.38 * sm(0.0, 1, rad / Math.max(0.5, axisR(P.y))),
      nc = r(13, wi, l, j) < 0.45 ? 3 : 2;
     for (let c = 0; c < nc; c++) {
      const pri = r(14, wi, l, j * 2 + c);
@@ -186,7 +186,7 @@ export function buildSpruce(seed, lod = 0) {
     }
    }
   }
-  y += 0.4 + 0.22 * r(21, wi);
+  y += (0.4 - 0.14 * t) + 0.22 * r(21, wi); // tighter whorls toward the top
   wi++;
  }
  // ---- the leader: a thin spire with a few upright cards around it
@@ -231,14 +231,17 @@ export const vnoise = p => {
 // snow amount from a world normal and a world position: up-facing x low-frequency noise (no per-texel pattern), shared by the near cards and the impostors
 export const snowAmt = (nUp, p) => {
  const nzs = vnoise(vec2(p.x.add(p.y.mul(0.7)), p.z.add(p.y.mul(0.4))).mul(0.9)).mul(0.65).add(vnoise(vec2(p.x.add(p.z.mul(0.3)), p.y.add(p.z.mul(0.5))).mul(2.3)).mul(0.35));
- return smoothstep(0.55, 0.9, nUp.add(nzs.sub(0.5).mul(0.6))).mul(0.5);
+ return smoothstep(0.71, 0.83, nUp.mul(0.7).add(nzs.mul(0.55))).mul(0.97); // clumps along the limb tops
 };
-export const SNOW = vec3(0.86, 0.9, 0.95);
+export const SNOW = vec3(0.9, 0.93, 0.97);
 export function spruceMats(map) {
- const fol = new THREE.MeshStandardNodeMaterial({ map, color: new THREE.Color(0.34, 0.45, 0.37), vertexColors: true, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.85, metalness: 0 }),
+ const fol = new THREE.MeshStandardNodeMaterial({ map, color: new THREE.Color(0.95, 1.0, 1.45), vertexColors: true, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.85, metalness: 0 }),
   b = materialColor,
   sn = snowAmt(normalWorld.y, positionWorld); // the bent normals: snow on the card tops, white and soft-edged
  fol.colorNode = vec4(mix(b.rgb, SNOW, sn), b.a);
+ // translucency: needles and snow glow a little from the light behind and from the sky (nothing is pure black)
+ fol.emissiveNode = fol.colorNode.rgb.mul(0.22);
+ fol.userData.soft = true;
  fol.name = 'macroSpruceFol';
  const bark = new THREE.MeshStandardNodeMaterial({ color: new THREE.Color(1, 1, 1), vertexColors: true, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
  bark.name = 'macroSpruceBark';
