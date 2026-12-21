@@ -51,7 +51,13 @@ function build() {
     P[k * 3] = cx + (P[k * 3] - cx) * f;
     P[k * 3 + 2] = cz + (P[k * 3 + 2] - cz) * f;
    }
-   const y = Math.min(M(cx, cz), M(P[v * 3], P[v * 3 + 2]), M(P[v * 3 + 3], P[v * 3 + 5])) + 0.15;
+   /* the drawn chunk is linear between vertices 5-40 m apart, so across a V channel it sits ABOVE the true bed: take the highest ground over the channel and 12 m beyond each bank */
+   const ex = P[v * 3] - cx, ez = P[v * 3 + 2] - cz, el = Math.hypot(ex, ez) || 1, ux = ex / el, uz = ez / el;
+   let y = M(cx, cz);
+   for (const t of [-1, 1]) {
+    y = Math.max(y, M(cx + t * ux * (el + 12), cz + t * uz * (el + 12)), M(cx + t * ux * el, cz + t * uz * el));
+   }
+   y += 0.3;
    P[v * 3 + 1] = y;
    P[v * 3 + 4] = y;
    fade[v] = fade[v + 1] = y > TL ? 0 : 1;
