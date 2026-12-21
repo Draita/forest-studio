@@ -114,12 +114,18 @@ export function macroGrid(world = {}) {
   /* 4 pit fill */
   t = performance.now(); let fl = fill(h); h = Float32Array.from(fl.f); lap('4 fill', t);
   /* 5 stream-power incision (implicit, receivers first, flow refreshed every round) + 4 thermal passes */
-  t = performance.now(); const rounds = 10, per = Math.round((100 + 100 * ero) / rounds), kE = .003 * (.5 + ero), U = .3; let acc;
+  /* r9 uplift + stream-power (Cordonnier 2016 / FastScape idea, own code): the formula relief is only the UPLIFT pattern (ridge belts, horns, blocks): the ground starts at 30 % of it and is raised
+     by that pattern over `its` steps while every cell cuts into its D8 receiver with a drainage-area law (implicit, receivers first), so channels branch, concave valleys form and ridges
+     sharpen where drainage is small; a small diffusion keeps hillslopes smooth. The result is rescaled to the formula's top so peak heights and dominance hold. */
+  t = performance.now(); const rounds = 12, per = Math.round((18 + 14 * ero)), its = rounds * per, kE = .006 * (.5 + ero), hf = Float32Array.from(h); let acc, hfMax = 0;
+  for (let c = 0; c < M; c++) { hfMax = Math.max(hfMax, hf[c]); h[c] = 150 + .3 * (hf[c] - 150); }
+  const dU = new Float32Array(M); for (let c = 0; c < M; c++) dU[c] = .7 * (hf[c] - 150) / its;
   for (let rd = 0; rd < rounds; rd++) {
-    if (rd) fl = fill(h);
+    fl = fill(h);
     acc = accum(fl, n); const { recv, order } = fl;
-    for (let it = 0; it < per; it++) for (let k = 0; k < order.length; k++) { const c = order[k], r = recv[c]; if (r < 0) continue; const F = Math.min(.9, kE * Math.sqrt(acc[c])), hc = h[c] + U; h[c] = h[r] < hc ? (hc + F * h[r]) / (1 + F) : hc; }
+    for (let it = 0; it < per; it++) for (let k = 0; k < order.length; k++) { const c = order[k], r = recv[c]; if (r < 0) continue; const F = Math.min(.95, kE * Math.pow(acc[c], .5)), hc = h[c] + dU[c]; h[c] = h[r] < hc ? (hc + F * h[r]) / (1 + F) : hc; }
   }
+  { let mx = 0; for (let c = 0; c < M; c++) mx = Math.max(mx, h[c]); const k = (hfMax - 150) / Math.max(1, mx - 150); for (let c = 0; c < M; c++) h[c] = 150 + (h[c] - 150) * k; }
   lap('5a incision', t); t = performance.now();
   const pkm = new Uint8Array(M); for (const p of peaks) for (let j = Math.max(0, px2(p.z - p.R) | 0); j <= Math.min(n - 1, px2(p.z + p.R) | 0); j++) for (let i = Math.max(0, px2(p.x - p.R) | 0); i <= Math.min(n - 1, px2(p.x + p.R) | 0); i++) pkm[j * n + i] = 1;
   /* talus relaxation (Jacobi, all lower neighbours): ~38 deg (.78) on most of the map, steeper rock faces (up to 1.3) on a few percent, so no long vertical walls */

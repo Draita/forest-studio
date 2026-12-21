@@ -14,6 +14,5 @@ export function detailH(x, z, y, slope, seed = 0) {
     g += amp * r * r / (1 + damp);
     amp *= 0.5; fx = fx * 2.1 + 5.1; fz = fz * 2.1 - 3.3; px = a;
   }
-  const u = y / 7 + 0.7 * vn(x / 45, z / 45, seed + 520), s = Math.floor(u), f = u - s, stair = s + sstep(0.2, 0.8, f);
-  return st * (g - 3.2 * 0.45 + (stair - u) * 2.4);
+  return st * (g - 3.2 * 0.45);
 }
