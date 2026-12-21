@@ -30,6 +30,7 @@
 - wood_planks_grey_diff_1k.jpg: Rob Tuytel (cc0, https://polyhaven.com/a/wood_planks_grey)
 - wood_planks_grey_nor_gl_1k.jpg: Rob Tuytel (cc0, https://polyhaven.com/a/wood_planks_grey)
 - wood_planks_grey_arm_1k.jpg: Rob Tuytel (cc0, https://polyhaven.com/a/wood_planks_grey)
+- fir_twigs_1k.webp, fir_twigs_nor_gl_1k.jpg (scanned fir spray atlas with alpha, the conifer foliage cards in src/gen/trees.js needleTex and the macro forest near spruces), fir_bark_*_1k.jpg, pine_twigs_*_1k: Rob Tuytel / Rico Cilliers (cc0, https://polyhaven.com/a/fir_tree_01, https://polyhaven.com/a/pine_tree_01)
 
 ## People (assets/people/man.glb, woman.glb, child.glb, poses.json)
 Rigged figures built with Blender 5.0 + MPFB 2.0.13 (MakeHuman plugin, GPL-3.0 code; MakeHuman models and their output are CC0, https://extensions.blender.org/add-ons/mpfb/). Parka, coat skirt and scarf are procedural (tools/people/build.py). MakeHuman assets used, from http://static.makehumancommunity.org/assets/assetpacks.html:

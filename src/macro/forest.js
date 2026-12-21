@@ -12,6 +12,7 @@ import { REAL } from '../gen/trees.js';
 import { SP, SPECIES, FAR } from '../gen/forest.js';
 import { plain } from './height.js';
 import { setCrowns } from './canopy.js';
+import { buildSpruce, spruceMats, sprayAtlas, snowAmt, SNOW, NV } from './spruce.js';
 import LOD from './presets/lod.json' with { type: 'json' };
 import { NS, keyOf, order, plan, LRU, Streamer, freezeWindowTrees as freeze } from './forestCore.js';
 
@@ -43,9 +44,9 @@ const nz = x => fract(sin(x.mul(12.9898)).mul(43758.5453));
 const ign = () => fract(hash(screenCoordinate.x.add(screenCoordinate.y.mul(4099))).add(float(frameId.mod(4096)).mul(0.6180339887))),
  farOut = () => smoothstep(LOD.fade[0], LOD.fade[1], positionWorld.xz.sub(cameraPosition.xz).length()).oneMinus();
 // per-kind tone and coverage of the baked impostors (overcast winter: conifers read near black-green against snow, bare crowns a grey-brown twig mass, not pale haze)
-const GAIN = [0.7, 0.8, 0.8, 0.8],
+const GAIN = [0.9, 0.8, 0.8, 0.8],
  COVK = [1, 2.4, 2, 1],
- CROP = [0.4, 0.3, 0.3, 0]; // the lower share of a bake dropped (the window trees' bare trunk): the crown then reaches the ground, no stilts
+ CROP = [0.02, 0.3, 0.3, 0]; // the lower share of a bake dropped (the window trees' bare trunk): the crown then reaches the ground, no stilts
 // the dithered fade-in (150-300 m) hands over to the window's real trees, so it only applies while the camera is in the window; outside it nothing replaces the impostors
 const LIMBR = uniform(0); // bare broadleaf: the painted bough cards give way to the real limb mesh inside this distance (0: no limb mesh, cards all the way in)
 const nearFade = () => float(1).sub(smoothstep(0, 150, cameraPosition.x.abs().max(cameraPosition.z.abs()).sub(LOD.window))),
@@ -129,6 +130,18 @@ let scanAt = -1e9,
  waits = 0, // scans in a row with a bake still to come
  wasOff = false;
 const famOf = P => P?.split(' ')[0];
+// the macro forest's own spruces (spruce.js): NV variants, each with its LOD 0-2 foliage meshes and the trunk + limbs; near meshes and impostor bakes both come from them
+const SPR = { v: null };
+sprayAtlas().then(map => {
+ if (!map) return;
+ const M = spruceMats(map);
+ SPR.v = Array.from({ length: NV }, (_, i) => {
+  const G = [0, 1, 2].map(l => buildSpruce(i + 1, l)),
+   fol = { geo: G[0].fol, G: G.map(g => g.fol), mat: M.fol, ms: [{ parent: true }], own: true, vox: {} },
+   bark = { geo: G[0].bark, G: G.map(g => g.bark), mat: M.bark, ms: [{ parent: true }], own: true, vox: { d: 1 } };
+  return { get: fol, P: 'Spruce', cards: 1, h: 16, parts: [fol, bark], snag: false, adult: true };
+ });
+});
 const kindOf = s => (s > 14 ? 3 : SP[SPECIES[(s / 3) | 0]].far);
 // the window's tree shapes: one entry per impostor getter (shared by the shape's parts), adult crowns vs snags (no alpha-tested cards) vs juveniles (under 60 % of the layer's tallest)
 function windowShapes() {
@@ -149,6 +162,7 @@ function windowShapes() {
  return [...m.values()].map(e => ({ ...e, snag: !e.cards, adult: e.cards > 0 && e.h >= 0.6 * top.get(e.par) })).sort((a, b) => (REAL[b.P] ?? 12) - (REAL[a.P] ?? 12) || b.h - a.h);
 }
 function pick(s, W) {
+ if (kindOf(s) === 0) return SPR.v?.[s % NV] ?? null;
  const k = kindOf(s),
   fam = k === 3 ? null : famOf(SP[SPECIES[(s / 3) | 0]].preset),
   ok = e => (k === 3 ? e.snag : k === 0 ? e.adult : e.adult || e.snag), // a leafless broadleaf has no cards (reads as a snag): its twig crown is the bake
@@ -205,25 +219,25 @@ function impMatFor(s) {
   r2 = nz(w.div(512).floor()),
   dist = positionWorld.sub(cameraPosition).length(),
   /* coverage lift (thin needles and twigs bake as faint alpha, mips average it further) */
-  cov0 = kd > 0 ? smoothstep(0.03, 0.3, A.a.mul(ml.mul(0.5).add(1.4))).mul(0.92) : kd === 0 ? smoothstep(0.22, 0.6, A.a.mul(ml.mul(0.3).add(1.2)).add(nz(q.x.mul(150).floor().add(q.y.mul(150).floor().mul(57.3))).sub(0.5).mul(0.3))) : A.a.mul(ml.mul(0.35).add(1.3)).mul(COVK[kd]).min(1), // bare crowns: twig contrast, not haze
+  cov0 = kd > 0 ? smoothstep(0.03, 0.3, A.a.mul(ml.mul(0.5).add(1.4))).mul(0.92) : kd === 0 ? A.a.mul(1.15).min(1) : A.a.mul(ml.mul(0.35).add(1.3)).mul(COVK[kd]).min(1), // bare crowns: twig contrast, not haze
   /* spruce: drooping tiers. The bake is a column of round clumps; boughs sloping down away from the axis cut gaps in its edge, so it reads as a cone of skirts */
   ax = q.x.sub(0.5).abs().mul(2),
   tier = fract(q.y.mul(r.mul(7).add(14)).mul(sin(q.y.mul(5).add(r2.mul(6))).mul(0.12).add(1)).add(ax.mul(r2.mul(1.8).add(1.6))).add(r.mul(5)).add(nz(q.x.mul(14).floor().add(q.y.mul(9).floor().mul(31.7)).add(r2.mul(40))).mul(0.35))),
   tierAmt = smoothstep(0.9, 0.5, vw.y).mul(smoothstep(0.22, 0.55, ax)), // the V cut is for a side view: it fades out looking down, and never crosses the crown's middle
-  cov = kd === 0 ? mix(cov0, cov0.mul(smoothstep(0.9, 0.7, tier.add(ax.mul(0.5)))), tierAmt) : cov0,
+  cov = cov0, // spruce: the bake of the real tree already has its gaps
   tint = r.mul(0.3).add(0.85).mul(vec3(r2.mul(0.08).add(0.96), 1, float(1.04).sub(r2.mul(0.08)))), // per-tree tint, like the window's instance colours
   mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
  mat.positionNode = ctr.add(rw.mul(positionLocal.x.mul(U.R).mul(2).mul(sc))).add(uw.mul(positionLocal.y.sub(0.5).mul(U.R).mul(2).mul(sc)));
  const cb0 = A.rgb.div(A.a.max(1e-3)).mul(tint),
   lum0 = cb0.dot(vec3(0.3, 0.59, 0.11)),
   /* the spruce bake is pale (needle card x snow, mean lum 0.8) where the window's trees read dark green: its tone is kept as the shading only, over the window's green; snow only on the brightest texels */
-  cb = kd === 0 ? vec3(0.06, 0.108, 0.078).mul(lum0.mul(1.8).add(0.3)).mul(tint).mul(r2.mul(0.5).add(0.75)) : cb0, // dark desaturated green, a different depth per tree
+  cb = kd === 0 ? cb0.mul(r.mul(0.2).add(0.9)) : cb0, // the bake is the spruce's own albedo (AO included): the same colour as the near cards // dark desaturated green, a different depth per tree
   lum = kd === 0 ? lum0 : cb.dot(vec3(0.3, 0.59, 0.11)),
-  sn = kd === 0 ? smoothstep(0.3, 0.8, nW.y).mul(nz(q.x.mul(170).floor().add(q.y.mul(170).floor().mul(31.7)).add(r2.mul(50))).mul(0.9).add(0.35)).mul(r.mul(0.55).add(0.3)).add(smoothstep(0.7, 0.92, lum).mul(0.3)).min(0.85) : smoothstep(0.3, 0.6, lum).mul(0.7); // spruce snow lies on the upward side of the boughs, more on some trees
- mat.colorNode = mix(cb, vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(mix(float(0.95), float(GAIN[kd]), smoothstep(200, 800, dist)), float(1), sn));
+  sn = kd === 0 ? snowAmt(nW.y, positionWorld) : smoothstep(0.3, 0.6, lum).mul(0.7); // spruce snow lies on the upward side of the boughs (spruce.js: world normal x low-frequency noise)
+ mat.colorNode = mix(cb, kd === 0 ? SNOW : vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(mix(float(0.95), float(GAIN[kd]), smoothstep(200, 800, dist)), float(1), sn));
  /* hashed alpha against the coverage: a leafless crown bakes as faint twig alpha that a plain alphaTest .5 cut to bare trunks (hashed it reads as the grey twig haze it is) */
  const fadeIn = mix(float(1), smoothstep(U.cut.mul(0.4).min(60), U.cut.min(120).max(1), dist), nearFade().mul(U.win)).greaterThan(ign());
- mat.opacityNode = fadeIn.and(mix(float(2), smoothstep(8, 30, dist), U.win).greaterThan(ign())).and(dist.greaterThan(U.cut.sub(r2.mul(16)))).and(cov.mul(farOut()).greaterThan(mix(float(0.3), ign(), smoothstep(300, 1000, dist)))).select(1, 0);
+ mat.opacityNode = fadeIn.and(mix(float(2), smoothstep(8, 30, dist), U.win).greaterThan(ign())).and(dist.greaterThan(U.cut.sub(r2.mul(16)))).and(cov.mul(farOut()).greaterThan(kd === 0 ? ign() : mix(float(0.3), ign(), smoothstep(300, 1000, dist)))).select(1, 0); // spruce: the bake alpha is the spray coverage (MSAA), so it is a probability at every distance (a fixed 0.3 cut kept only the solid trunk)
  mat.alphaTest = 0.5;
  mat.normalNode = cameraViewMatrix.mul(vec4(nW, 0)).xyz.normalize();
  mat.name = 'macroTreesImp';
@@ -234,7 +248,8 @@ function impMatFor(s) {
 // albedo 768 px square (sRGB), normals 384 (frame axes), 8 bit with mips: ~3.1 MB + 0.8 MB a shape source
 const HB = new Map(), // window shape getter -> bake
  hbMats = (m, yCut) => {
-  const o = { side: THREE.DoubleSide, alphaTest: Math.max(m.alphaTest || 0, 0.01), vertexColors: m.vertexColors },
+  const soft = !!m.userData?.soft, // spruce foliage: the bake blends the spray coverage (a 6 px card would alpha-test to a few dots, and the crown bakes as a bare trunk)
+   o = { side: THREE.DoubleSide, alphaTest: soft ? 0 : Math.max(m.alphaTest || 0, 0.01), vertexColors: m.vertexColors, transparent: soft, depthWrite: !soft },
    cut = positionLocal.y.greaterThan(yCut).select(1, 0),
    a = new THREE.MeshBasicNodeMaterial({ ...o, map: m.map, color: m.color }),
    n = new THREE.MeshBasicNodeMaterial(o),
@@ -614,25 +629,28 @@ function limbGeo(seed) {
    const b = a.clone().addScaledVector(d, len);
    seg(a, b, r, r * 0.3);
    if (lv > 4) return;
-   const nk = lv === 0 ? 5 + Math.floor(h(n++) * 3) : lv > 2 ? 3 + Math.floor(h(n++) * 2) : 2 + Math.floor(h(n++) * 2);
+   const nk = lv === 0 ? 5 + Math.floor(h(n++) * 3) : lv > 2 ? 2 + Math.floor(h(n++) * 1.5) : 2 + Math.floor(h(n++) * 2);
    for (let i = 0; i < nk; i++) {
     const t = lv === 0 ? 0.55 + 0.45 * (i / nk) : 0.5 + 0.5 * h(n++),
      o = a.clone().lerp(b, t),
      az = (i / nk) * TAU + h(n++) * 1.2,
      el = lv === 0 ? 0.6 + h(n++) * 0.5 : 0.5 + h(n++) * 0.7,
      nd = new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(el) * 0.9 + 0.2, Math.sin(az) * Math.cos(el)).add(d.clone().multiplyScalar(lv === 0 ? 0 : 0.7)).normalize();
-    grow(o, nd, len * (lv === 0 ? 0.62 : 0.55) * (0.8 + 0.4 * h(n++)), r * 0.5, lv + 1);
+    grow(o, nd, len * (lv === 0 ? 0.62 : 0.55) * (0.8 + 0.4 * h(n++)), r * (lv > 2 ? 0.62 : 0.5), lv + 1);
    }
   };
- // trunk straight up, limbs from its upper half
- const th = 0.38 + 0.2 * h(77), // trunk height varies per variant
-  top = new THREE.Vector3(0, th, 0);
- seg(new THREE.Vector3(0, -0.02, 0), top, 0.014, 0.01);
- for (let i = 0; i < 6; i++) {
-  const az = (i / 6) * TAU + h(n++) * 1,
-   el = 0.45 + h(79) * 0.5 + h(n++) * 0.5,
-   o = new THREE.Vector3(0, th * 0.7 + th * 0.3 * (i / 6), 0);
-  grow(o, new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)).normalize(), (0.22 + 0.2 * h(78)) + 0.1 * h(n++), 0.0075, 1);
+ // a leaning, slightly bent trunk (not a straight pole); forks start low and climb, a few limbs long and a few short
+ const th = 0.38 + 0.2 * h(77),
+  lean = new THREE.Vector3((h(80) - 0.5) * 0.12, 0, (h(81) - 0.5) * 0.12),
+  tp = f => new THREE.Vector3(lean.x * f * f + Math.sin(f * 5 + h(82) * 6) * 0.008, th * f, lean.z * f * f + Math.cos(f * 4 + h(83) * 6) * 0.008);
+ for (let i = 0; i < 4; i++) seg(i ? tp(i / 4) : new THREE.Vector3(0, -0.02, 0), tp((i + 1) / 4), 0.014 - 0.0025 * i, 0.014 - 0.0025 * (i + 1));
+ const nl = 6 + Math.floor(h(84) * 4);
+ for (let i = 0; i < nl; i++) {
+  const f = 0.32 + 0.68 * ((i + h(n++) * 0.8) / nl),
+   az = i * 2.4 + h(n++) * 1.2,
+   el = 0.3 + h(79) * 0.5 + h(n++) * 0.7,
+   o = tp(Math.min(f, 1));
+  grow(o, new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)).normalize(), (0.12 + 0.3 * h(78) * (1.1 - f * 0.5)) + 0.12 * h(n++), 0.0065, 1);
  }
  const g = new THREE.BufferGeometry();
  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
@@ -749,7 +767,7 @@ function nearUpdate(cp, ca, changed) {
   if (!parts) continue;
   const e = IMP[s],
    b = buf(s),
-   cr = CROP[kindOf(s)] + (kindOf(s) ? 0 : 0.1), // a little deeper than the bake: the grown spruce's bare trunk goes under the ground
+   cr = CROP[kindOf(s)],
    rb = parts.reduce((m, L) => Math.max(m, L.geo.boundingBox.max.x, -L.geo.boundingBox.min.x, L.geo.boundingBox.max.z, -L.geo.boundingBox.min.z), 0),
    ymax = parts.reduce((m, L) => Math.max(m, (L.geo.boundingBox ?? (L.geo.computeBoundingBox(), L.geo.boundingBox)).max.y), 0) || 1,
    n = (NEAR[s] ??= { ims: [], parts: null, in2: [] });
@@ -763,7 +781,7 @@ function nearUpdate(cp, ca, changed) {
    n.cone?.geometry.dispose();
    n.cone = null;
   }
-  if (!kindOf(s) && !n.cone) {
+  if (!kindOf(s) && !n.cone && !parts[0].own) {
    const bb = parts.reduce((m, L) => m.union(L.geo.boundingBox), new THREE.Box3()),
     c = (n.cone = new THREE.InstancedMesh(coneGeo(0.34 * Math.max(bb.max.x, -bb.min.x, bb.max.z, -bb.min.z), cr * ymax, 0.94 * ymax, s), coneMat, NMAX));
    c.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(NMAX * 3), 3);
@@ -810,7 +828,7 @@ function nearUpdate(cp, ca, changed) {
     if (!kindOf(s) && k && L.vox?.d) return; // conifer LOD 1 / 2: no bark part
     let im = n.ims[pj * 3 + k];
     if (!im) {
-     im = new THREE.InstancedMesh(kindOf(s) || !k ? geoAt(L, k) : thin(L.geo, k === 1 ? 2 : 3), darkMat(L.mats?.[k] ?? L.mat, kindOf(s)), NMAX);
+     im = new THREE.InstancedMesh(kindOf(s) || !k || L.own ? geoAt(L, k) : thin(L.geo, k === 1 ? 2 : 3), L.own ? L.mat : darkMat(L.mats?.[k] ?? L.mat, kindOf(s)), NMAX);
      im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(NMAX * 3), 3);
      im.frustumCulled = false;
      im.receiveShadow = true;
@@ -820,7 +838,7 @@ function nearUpdate(cp, ca, changed) {
      n.ims[pj * 3 + k] = im;
     }
     im.instanceMatrix.array.set(A);
-    if (!kindOf(s) && k === 1 && (L.mats?.[k] ?? L.mat).alphaTest > 0) {
+    if (!kindOf(s) && !L.own && k === 1 && (L.mats?.[k] ?? L.mat).alphaTest > 0) {
      let i2 = n.in2[pj * 3 + k];
      if (!i2) {
       i2 = new THREE.InstancedMesh(thin(geoAt(L, k), 3), innerMat(darkMat(L.mats?.[k] ?? L.mat, 0)), NMAX);
