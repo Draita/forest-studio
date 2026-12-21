@@ -29,6 +29,7 @@ export function sampler(g, { wx = 0, wz = 0, L0 = 0 } = {}) {
 
 /* 3a: score candidate spots (valley floor, slope < 15 deg, open view to peaks, water within 1 km) */
 export function pickWindow(g) {
+  if (g.trunk) { const x = Math.round(g.trunk.x / 100) * 100, z = Math.round(g.trunk.z / 100) * 100; return { wx: x, wz: z, L0: bil(g.h, x, z), score: 9 }; }
   let best = null; const lim = HALF - 650;
   for (let z = -lim; z <= lim; z += 100) for (let x = -lim; x <= lim; x += 100) {
     const h0 = bil(g.h, x, z), wd = bil(g.water, x, z); if (wd < 1) continue;

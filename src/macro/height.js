@@ -1,6 +1,7 @@
 /* Macro height grid (plan 2a). Pure: no DOM, no three.js. Grid index (i, j): x = -5000 + 20 i, z = -5000 + 20 j, value at j * n + i. Compass: 0 deg = -z (north), 90 = +x. */
 import { mul, sstep } from '../lib/util.js';
 import REG from './presets/regions.json' with { type: 'json' };
+import { erode, upliftField, findPeaks } from './erode.js';
 export const N = 501, CELL = 20, HALF = 5000, RC = REG.cell;
 const JIT = REG.jitter, DEN = REG.density, RGH = REG.roughness, DST = REG.disturbance;
 const NB = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]], ND = NB.map(([a, b]) => Math.hypot(a, b) * CELL);
@@ -114,11 +115,21 @@ export function macroGrid(world = {}) {
   /* 4 pit fill */
   t = performance.now(); let fl = fill(h); h = Float32Array.from(fl.f); lap('4 fill', t);
   /* 5 stream-power incision (implicit, receivers first, flow refreshed every round) + 4 thermal passes */
-  t = performance.now(); const rounds = 10, per = Math.round((100 + 100 * ero) / rounds), kE = .003 * (.5 + ero), U = .3; let acc;
+  /* r9 uplift + stream-power (Cordonnier 2016 / FastScape idea, own code): the formula relief is only the UPLIFT pattern (ridge belts, horns, blocks): the ground starts at 30 % of it and is raised
+     by that pattern over `its` steps while every cell cuts into its D8 receiver with a drainage-area law (implicit, receivers first), so channels branch, concave valleys form and ridges
+     sharpen where drainage is small; a small diffusion keeps hillslopes smooth. The result is rescaled to the formula's top so peak heights and dominance hold. */
+  t = performance.now(); let acc, trunk; const EROD = world.erode !== false;
+  if (EROD) { const uf = upliftField(n, CELL, HALF, s, hs, vn); h = erode({ n, CELL, fill, accum, U: uf.U, h0: uf.h0, mtnH, ero, s, hs, vn }); trunk = uf.trunk; findPeaks(h, n, CELL, HALF, peaks, mtnH); }
+  else {
+  t = performance.now(); const rounds = 12, per = Math.round((18 + 14 * ero)), its = rounds * per, kE = .006 * (.5 + ero), hf = Float32Array.from(h); let hfMax = 0;
+  for (let c = 0; c < M; c++) { hfMax = Math.max(hfMax, hf[c]); h[c] = 150 + .3 * (hf[c] - 150); }
+  const dU = new Float32Array(M); for (let c = 0; c < M; c++) dU[c] = .7 * (hf[c] - 150) / its;
   for (let rd = 0; rd < rounds; rd++) {
-    if (rd) fl = fill(h);
+    fl = fill(h);
     acc = accum(fl, n); const { recv, order } = fl;
-    for (let it = 0; it < per; it++) for (let k = 0; k < order.length; k++) { const c = order[k], r = recv[c]; if (r < 0) continue; const F = Math.min(.9, kE * Math.sqrt(acc[c])), hc = h[c] + U; h[c] = h[r] < hc ? (hc + F * h[r]) / (1 + F) : hc; }
+    for (let it = 0; it < per; it++) for (let k = 0; k < order.length; k++) { const c = order[k], r = recv[c]; if (r < 0) continue; const F = Math.min(.95, kE * Math.pow(acc[c], .5)), hc = h[c] + dU[c]; h[c] = h[r] < hc ? (hc + F * h[r]) / (1 + F) : hc; }
+  }
+  { let mx = 0; for (let c = 0; c < M; c++) mx = Math.max(mx, h[c]); const k = (hfMax - 150) / Math.max(1, mx - 150); for (let c = 0; c < M; c++) h[c] = 150 + (h[c] - 150) * k; }
   }
   lap('5a incision', t); t = performance.now();
   const pkm = new Uint8Array(M); for (const p of peaks) for (let j = Math.max(0, px2(p.z - p.R) | 0); j <= Math.min(n - 1, px2(p.z + p.R) | 0); j++) for (let i = Math.max(0, px2(p.x - p.R) | 0); i <= Math.min(n - 1, px2(p.x + p.R) | 0); i++) pkm[j * n + i] = 1;
@@ -138,10 +149,10 @@ export function macroGrid(world = {}) {
     h = out;
   }
     for (let i = 0; i < n; i++) { h[i] = h[n + i]; h[M - 1 - i] = h[M - 1 - n - i]; h[i * n] = h[i * n + 1]; h[i * n + n - 1] = h[i * n + n - 2]; } /* edge ring follows its neighbour: the relax loop skips it */
-  }; relax(60);
+  }; relax(EROD ? 0 : 60);
   lap('5b thermal', t); globalThis.DBG?.('thermal', h);
   /* 5c fall-line fluting: ribs and gullies parallel to the slope on high steep faces (noise across the fall line, long along it) */
-  t = performance.now(); { const sl = slopeGrid(h, n), g = Float32Array.from(h);
+  t = performance.now(); if (!EROD) { const sl = slopeGrid(h, n), g = Float32Array.from(h);
     for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
       const c = j * n + i, m = sstep(.55, .85, sl[c]) * sstep(500, 800, g[c]) * sstep(.5, .7, vn(i / 25, j / 25, s + 90)); if (m < .01) continue;
       const P = 45 + 35 * vn(i / 60, j / 60, s + 91), u = g[c] / P + 1.5 * vn(i / 18, j / 18, s + 92), fr = u - Math.floor(u);
@@ -157,7 +168,7 @@ export function macroGrid(world = {}) {
   /* 6 flow */
   t = performance.now(); fl = fill(h); acc = accum(fl, n); lap('6 flow', t);
   /* 6b U-shaped main valleys: around high-flow channels (acc >= 300) the walls are cut back to a 4 % bank for ~300 m, then rise steeply */
-  t = performance.now(); { const D = new Float32Array(M).fill(1e9), B = new Float32Array(M);
+  t = performance.now(); if (!EROD) { const D = new Float32Array(M).fill(1e9), B = new Float32Array(M);
     for (let c = 0; c < M; c++) if (acc[c] >= 300) { D[c] = 0; B[c] = h[c]; }
     const rel = (c, q, w) => { if (D[q] + w < D[c]) { D[c] = D[q] + w; B[c] = B[q]; } };
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const c = j * n + i; if (i) rel(c, c - 1, 1); if (j) rel(c, c - n, 1); if (i && j) rel(c, c - n - 1, 1.41); if (j && i < n - 1) rel(c, c - n + 1, 1.41); }
@@ -167,17 +178,17 @@ export function macroGrid(world = {}) {
   /* 7 valley floors + plateaus toward the 150 m low-pass, then cirque basins */
   t = performance.now(); const Lp = blur(h, n, 7), sL = slopeGrid(Lp, n);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const c = j * n + i, x = i * CELL - HALF, z = j * CELL - HALF, m1 = (1 - sstep(.08, .2, sL[c])) * sstep(60, 300, acc[c]), m2 = sstep(.62, .78, vn(x / 3000, z / 3000, s + 5)) * (1 - sstep(.1, .25, sL[c])), m = Math.max(m1, m2) * (1 - sstep(450, 750, h[c])), k = .25 + .25 * vn(x / 1000, z / 1000, s + 6);
+    const c = j * n + i, x = i * CELL - HALF, z = j * CELL - HALF, m1 = (1 - sstep(.08, .2, sL[c])) * (EROD ? sstep(250, 900, acc[c]) : sstep(60, 300, acc[c])), m2 = EROD ? 0 : sstep(.62, .78, vn(x / 3000, z / 3000, s + 5)) * (1 - sstep(.1, .25, sL[c])), m = Math.max(m1, m2) * (1 - sstep(450, 750, h[c])), k = .25 + .25 * vn(x / 1000, z / 1000, s + 6);
     h[c] = Lp[c] + (h[c] - Lp[c]) * (1 - m * (1 - k));
   }
   globalThis.DBG?.('flatten', h); const sl0 = slopeGrid(h, n);
-  for (const p of [...peaks, ...peaks, ...peaks]) {
+  for (const p of EROD ? [] : [...peaks, ...peaks, ...peaks]) {
     let best = null; for (let a = 0; a < 16; a++) { const an = rnd() * 6.283, d = 500 + 700 * rnd(), x = p.x + Math.cos(an) * d, z = p.z + Math.sin(an) * d; if (Math.abs(x) > 4500 || Math.abs(z) > 4500) continue; const sv = bil(sl0, x, z), hv = bil(h, x, z); if (sv < .5 && hv > .2 * p.h && (!best || sv < best.sv)) best = { x, z, sv }; }
     if (!best) continue; const Rb = 130 + 70 * rnd(), depth = 45 + 20 * rnd(); let ring = 1e9; for (let a = 0; a < 64; a++) for (const m of [1, 1.15]) ring = Math.min(ring, bil(h, best.x + Math.cos(a * .098175) * Rb * m, best.z + Math.sin(a * .098175) * Rb * m));
     const F = ring - depth; for (let j = px2(best.z - Rb) | 0; j <= px2(best.z + Rb) + 1 | 0; j++) for (let i = px2(best.x - Rb) | 0; i <= px2(best.x + Rb) + 1 | 0; i++) { const d = Math.hypot(i * CELL - HALF - best.x, j * CELL - HALF - best.z); if (d < Rb) h[j * n + i] = Math.min(h[j * n + i], F + depth * (d / Rb) ** 2); }
     p.cirque = best;
   }
-  relax(12);
+  relax(EROD ? 0 : 12);
   lap('7 flatten+cirque', t); globalThis.DBG?.('floor', h);
   /* 8 final fill + flow (keep the raw bed for lakes) */
   t = performance.now(); const raw = Float32Array.from(h); fl = fill(h); const filled = Float32Array.from(fl.f), recv = Int32Array.from(fl.recv), order = Int32Array.from(fl.order); acc = accum(fl, n); const f2 = Float32Array.from(fill(raw, .12).f); lap('8 final fill', t);
@@ -234,5 +245,5 @@ export function macroGrid(world = {}) {
   let hh = 2166136261 >>> 0; for (const a of [h, flow, scree, avalanche, rock, water]) { const u = new Uint32Array(a.buffer); for (let k = 0; k < u.length; k++) hh = Math.imul(hh ^ u[k], 16777619) >>> 0; }
   hh = Math.imul(hh ^ lakes.length * 977 ^ rivers.length * 131 ^ knolls.length * 7 ^ peaks.length, 16777619) >>> 0;
   tm.total = +(performance.now() - T0).toFixed(1);
-  return { n, cell: CELL, half: HALF, seed: s, mtnH, h, flow, slope, regions: R, knolls, lakes, lakeId, rivers, water, masks: { scree, avalanche, rock }, peaks, hash: hh.toString(16).padStart(8, '0'), timings: tm };
+  return { n, cell: CELL, half: HALF, seed: s, mtnH, trunk, h, flow, slope, regions: R, knolls, lakes, lakeId, rivers, water, masks: { scree, avalanche, rock }, peaks, hash: hh.toString(16).padStart(8, '0'), timings: tm };
 }

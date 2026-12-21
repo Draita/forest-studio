@@ -16,6 +16,8 @@ import { S as AS } from '../state.js';
 import { AS as ASSETS } from '../lib/tex.js';
 import LOOK from './presets/look.json' with { type: 'json' };
 import LOD from './presets/lod.json' with { type: 'json' };
+import { sstep } from '../lib/util.js';
+import { detailH } from './detail.js';
 import { NC, NV, chunkIndex, buildChunk, selectChunks, makeBook, ROOT } from './chunkgrid.js';
 
 const POOL = 240; /* a weak iGPU: fewer live chunk meshes (each holds 3 vertex arrays); selection is capped at POOL - 20, the rest hold placeholders */
@@ -342,13 +344,21 @@ function lakeLevel(x, z) {
  const l = Math.max(id[c], id[c + 1], id[c + N], id[c + N + 1]);
  return l >= 0 ? macro.grid.lakes[l].level - w.L0 : null;
 }
+let dtl = false;
 const Mice = (x, z) => {
  let m = macro.S.M(x, z);
  const d = Math.max(Math.abs(x), Math.abs(z));
  /* under the window the macro lies 3 m below the window ground, so depth hides it: no discard (a discarded macro fragment left a sky-coloured hole over window crests) */
  if (d < 450) return Math.min(m, ctx.Ht(x, z) - 3);
  const lv = lakeLevel(x, z);
- return lv == null ? m : Math.max(m, lv);
+ if (lv != null) return Math.max(m, lv);
+ /* near chunks (<= 160 m): 5 m rock detail on steep faces, faded in over 450-520 m so it meets the window edge */
+ if (!dtl || d > 4200) return m;
+ const e = 4;
+ const S = macro.S;
+ const gx = (S.M(x + e, z) - S.M(x - e, z)) / (2 * e);
+ const gz = (S.M(x, z + e) - S.M(x, z - e)) / (2 * e);
+ return m + sstep(450, 520, d) * detailH(x, z, m, Math.hypot(gx, gz), macro.grid.seed | 0, gx, gz);
 };
 function iceTint() {
  const { pos, col } = out;
@@ -397,6 +407,7 @@ function place(c) {
  out.nor = g.attributes.normal.array;
  out.col = g.attributes.color.array;
  out.uv = g.attributes.uv.array;
+ dtl = c.size <= 160;
  const [lo, hi] = buildChunk(Mice, MF.lyr, c.x0, c.z0, c.size, out);
  iceTint();
  canopyTint(g.attributes.cf.array, c.size);
