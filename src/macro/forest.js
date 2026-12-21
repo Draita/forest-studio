@@ -3,7 +3,7 @@
 // Pure logic lives in forestCore.js (tested by tools/graph/macro-forest-check.mjs); this file is the three.js and worker side.
 // Main-thread work per frame is capped at BUDGET_MS: result intake, then the culling plan (a diff against the active set).
 import * as THREE from 'three/webgpu';
-import { attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, fwidth, log2, select, normalView, screenCoordinate, hash, frameId } from 'three/tsl';
+import { normalWorld, attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, fwidth, log2, select, normalView, screenCoordinate, hash, frameId } from 'three/tsl';
 import { LODK, lodGeo } from '../gen/lod.js';
 import FW from './forestWorker.js?worker&inline';
 import { macro, onMacro } from './world.js';
@@ -89,14 +89,14 @@ function makeMat(kind) {
    h2 = fract(hash(cp.x.mul(17).floor().add(cp.y.mul(17).floor().mul(77.3)).add(5.5)));
   clump = h1.mul(0.6).add(h2.mul(0.4)); // twig clumps with dark gaps between them
   /* branches, not per-pixel dust: radial boughs that fork (two angular scales, swirled by the radius), at least ~1.6 px wide at any distance (fwidth), thicker toward the centre */
-  const pw = fwidth(x).max(1e-5),
+  const pw = fwidth(x).max(0.006), // never a hairline: up close the limbs stay a few cm thick, not aliased rings
    eo = vec2(x, v.sub(0.45)).div(R), // boughs fan out from the top of the trunk, not from the crown's middle
    rr = eo.length(),
    ang = atan(eo.y, eo.x).div(Math.PI * 2).add(sin(rr.mul(6).add(r2.mul(9))).mul(0.05).add(sin(eo.x.mul(9).add(eo.y.mul(5))).mul(0.025))), // warped: boughs bend
    bough = (K, sw, o) => fract(ang.mul(K).add(rr.mul(sw)).add(o).add(r2.mul(7))).sub(0.5).abs().mul(2 * Math.PI / K).mul(rr.max(0.08)).mul(R.x), // distance to the bough, in x units
    main = bough(5, 0.5, 0).lessThan(pw.mul(float(1.3).add(float(1).sub(rr).mul(2.2)))),
    fork = bough(13, 1.1, 0.31).lessThan(pw.mul(float(0.9).add(float(1).sub(rr).mul(0.8)))).and(rr.greaterThan(0.4)),
-   twig = bough(31, 2.3, 0.57).lessThan(pw.mul(0.9)).and(rr.greaterThan(0.7)).and(clump.greaterThan(0.4)),
+   twig = bough(31, 2.3, 0.57).lessThan(pw.mul(0.9)).and(rr.greaterThan(0.8)).and(fwidth(x).greaterThan(0.004)).and(clump.greaterThan(0.55)),
    tw = main.or(fork).or(twig);
   m = edge.lessThan(1).and(tw).and(fine.greaterThan(edge.mul(0.12))).or(tk);
  }
@@ -108,7 +108,7 @@ function makeMat(kind) {
   vert = smoothstep(0, 0.7, v).mul(0.4).add(0.6),
   c = c0.mul(lit).mul(vert).mul(inner.mul(0.5).add(0.5)), // darkest at the rim
   mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
- mat.colorNode = mix(kind === 1 || kind === 2 ? mix(c, vec3(0.1, 0.085, 0.07).mul(clump.mul(1.2).add(0.5)), tr.greaterThan(0.5).select(0, 0.7)) : c, vec3(0.8, 0.84, 0.9), snow); // bare crowns: dark twiggy brown-grey
+ mat.colorNode = mix(kind === 1 || kind === 2 ? mix(c, vec3(0.085, 0.08, 0.075).mul(clump.mul(1.2).add(0.5)), tr.greaterThan(0.5).select(0, 0.88)) : c, vec3(0.8, 0.84, 0.9), snow); // bare crowns: dark twiggy brown-grey
  mat.emissiveNode = tr.greaterThan(0.5).select(vec3(0.07, 0.06, 0.05), vec3(0, 0, 0)); // trunks never go black in shadow
  mat.opacityNode = m.select(1, 0);
  mat.alphaTest = 0.5; /* three r187 node materials ignore alphaHash */
@@ -191,7 +191,7 @@ function impMatFor(s) {
   q = uv(),
   fuv = F => vec2(F.x.add(q.x), F.y.add(float(1).sub(q.y))).div(HG),
   ml = log2(fwidth(q.x).max(fwidth(q.y)).mul(CELL).max(1)),
-  lv = ml.min(3), // frames are 96 px: no coarser than 8 px, the cells keep apart
+  lv = (kd === 0 ? ml.sub(0.9).max(0) : ml).min(3), // frames are 96 px: no coarser than 8 px, the cells keep apart
   sA = F => U.tA.sample(fuv(F)).level(lv),
   sN = F => U.tN.sample(fuv(F)).level(lv.sub(1).max(0)),
   A0 = sA(F0), A1 = sA(F1), A2 = sA(F2),
@@ -204,11 +204,12 @@ function impMatFor(s) {
   r2 = nz(w.div(512).floor()),
   dist = positionWorld.sub(cameraPosition).length(),
   /* coverage lift (thin needles and twigs bake as faint alpha, mips average it further) */
-  cov0 = kd > 0 ? smoothstep(0.03, 0.3, A.a.mul(ml.mul(0.5).add(1.4))).mul(0.92) : A.a.mul(ml.mul(0.35).add(1.3)).mul(COVK[kd]).min(1), // bare crowns: twig contrast, not haze
+  cov0 = kd > 0 ? smoothstep(0.03, 0.3, A.a.mul(ml.mul(0.5).add(1.4))).mul(0.92) : kd === 0 ? smoothstep(0.22, 0.6, A.a.mul(ml.mul(0.3).add(1.2)).add(nz(q.x.mul(150).floor().add(q.y.mul(150).floor().mul(57.3))).sub(0.5).mul(0.3))) : A.a.mul(ml.mul(0.35).add(1.3)).mul(COVK[kd]).min(1), // bare crowns: twig contrast, not haze
   /* spruce: drooping tiers. The bake is a column of round clumps; boughs sloping down away from the axis cut gaps in its edge, so it reads as a cone of skirts */
   ax = q.x.sub(0.5).abs().mul(2),
-  tier = fract(q.y.mul(17).add(ax.mul(2.6)).add(r2.mul(3.1)).add(sin(q.x.mul(23).add(q.y.mul(9))).mul(0.12))),
-  cov = kd === 0 ? cov0.mul(smoothstep(0.88, 0.72, tier.add(ax.mul(0.55)))) : cov0,
+  tier = fract(q.y.mul(r.mul(7).add(14)).mul(sin(q.y.mul(5).add(r2.mul(6))).mul(0.12).add(1)).add(ax.mul(r2.mul(1.8).add(1.6))).add(r.mul(5)).add(nz(q.x.mul(14).floor().add(q.y.mul(9).floor().mul(31.7)).add(r2.mul(40))).mul(0.35))),
+  tierAmt = smoothstep(0.9, 0.5, vw.y).mul(smoothstep(0.22, 0.55, ax)), // the V cut is for a side view: it fades out looking down, and never crosses the crown's middle
+  cov = kd === 0 ? mix(cov0, cov0.mul(smoothstep(0.9, 0.7, tier.add(ax.mul(0.5)))), tierAmt) : cov0,
   tint = r.mul(0.3).add(0.85).mul(vec3(r2.mul(0.08).add(0.96), 1, float(1.04).sub(r2.mul(0.08)))), // per-tree tint, like the window's instance colours
   mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
  mat.positionNode = ctr.add(rw.mul(positionLocal.x.mul(U.R).mul(2).mul(sc))).add(uw.mul(positionLocal.y.sub(0.5).mul(U.R).mul(2).mul(sc)));
@@ -451,7 +452,7 @@ const NDARK = new Map(),
   }
   if (kind || !m?.map || !(m.alphaTest > 0) || !m.color) return m;
   let c = NDARK.get(m);
-  if (!c) (c = m.clone()), c.color.multiplyScalar(0.9), c.emissive?.setRGB(0.02, 0.04, 0.025), NDARK.set(m, c); // dark-green ambient floor: near cards read as the impostors do, not pure black
+  if (!c) (c = m.clone()), c.color.multiply(new THREE.Color(0.5, 0.56, 0.52)), c.emissive?.setRGB(0.012, 0.022, 0.016), c.isNodeMaterial && (c.emissiveNode = vec3(0.8, 0.86, 0.92).mul(smoothstep(0.5, 0.88, normalWorld.y)).mul(0.32).add(vec3(0.012, 0.022, 0.016))), NDARK.set(m, c); // dark desaturated needles with snow on the upward sides, as the impostors behind // dark-green ambient floor: near cards read as the impostors do, not pure black
   return c;
  };
 // a conifer's lighter near LODs: the bark part drops out (the cone hides the trunk) and the needle cards are thinned to every n-th card pair (the cone behind them keeps the crown dense)
@@ -507,7 +508,7 @@ const THIN = new Map(),
    n1 = nz(q.x.floor().add(q.y.floor().mul(57.3)).add(q.z.floor().mul(131.1))),
    q2 = positionLocal.mul(vec3(1.3, 1.1, 1.3)),
    n2 = nz(q2.x.floor().add(q2.y.floor().mul(91.7)).add(q2.z.floor().mul(17.9)));
-  m.opacityNode = positionWorld.sub(cameraPosition).length().greaterThan(48).and(smoothstep(110, 70, cameraPosition.y.sub(positionWorld.y)).greaterThan(0.5)).select(1, 0); // also gone seen from high above: the cards carry the crown, a solid black cone read as angular black blobs; // gone within the full-detail band (LOD 0 under 35 m): up close the real cards carry the crown and the solid core read as stacked grey cones
+  m.opacityNode = positionWorld.sub(cameraPosition).length().greaterThan(100).and(smoothstep(110, 70, cameraPosition.y.sub(positionWorld.y)).greaterThan(0.5)).select(1, 0); // also gone seen from high above: the cards carry the crown, a solid black cone read as angular black blobs; // gone within the full-detail band (LOD 0 under 35 m): up close the real cards carry the crown and the solid core read as stacked grey cones
   const up = cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz,
    qa = positionLocal.x.add(positionLocal.z.mul(0.7)).add(positionLocal.y.mul(0.35)),
    qb = positionLocal.z.sub(positionLocal.x.mul(0.6)).add(positionLocal.y.mul(0.8)),
