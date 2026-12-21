@@ -175,7 +175,7 @@ const mkMat = () => {
   hgt = r1.mul(1.4).add(r2.mul(0.12)).add(r3.mul(0.01)).add(rip.mul(0.05)),
   vc = vertexColor(),
   lum = dot(vc, vec3(1 / 3)),
-  snowy = smoothstep(0.86, 0.9, lum.add(r1.sub(0.5).mul(0.07))),
+  snowy = smoothstep(0.78, 0.93, lum.add(r1.sub(0.5).mul(0.07))),
   cvx = texture(grTex ??= gradTex()).sample(vec2(positionWorld.x.add(wxu).add(HALF).div(CELL).add(0.5).div(N), positionWorld.z.add(wzu).add(HALF).div(CELL).add(0.5).div(N))).z.div(22),
   rl1 = mx_noise_float(vec3(P.x.div(70), P.y.div(400), P.z.div(70)).add(21.3)).abs().oneMinus().pow(2),
   rl2 = mx_noise_float(vec3(P.x.div(13), P.y.div(110), P.z.div(13)).add(5.9)).abs().oneMinus().pow(2),
@@ -198,7 +198,7 @@ const mkMat = () => {
   sl = dot(gr, gr).add(1).pow(-0.5).oneMinus(),
   /* snow plasters faces to ~50 deg; steeper, rock on the ribs (r1 high), snow kept on ledges (sb) and in couloirs (nc), ragged at the small scale (r3) */
   t = sl.add(r1.sub(0.5).mul(0.035)).add(r1.mul(0.02)).sub(smoothstep(0.1, 0.4, nc).mul(0.025)).sub(mx_noise_float(vec3(P.x.div(34), P.y.div(90), P.z.div(34)).add(17.3)).mul(0.09).mul(fd(60, 3500))).add(cvx.clamp(-1, 1).mul(0.11)).sub(rl.mul(0.16)).add(smoothstep(topU.sub(260), topU.sub(40), P.y).mul(r1.mul(0.25).add(0.1))),
- rockD = smoothstep(0.24, 0.256, t).mul(snowy).max(smoothstep(0.33, 0.27, lum).max(smoothstep(0.86, 0.6, lum).mul(smoothstep(0.2, 0.3, sl))).mul(smoothstep(0.1, 0.2, sl))),
+ rockD = smoothstep(0.24, 0.256, t).mul(snowy).max(smoothstep(0.42, 0.2, lum).max(smoothstep(0.86, 0.6, lum).mul(smoothstep(0.2, 0.3, sl))).mul(smoothstep(0.1, 0.2, sl))),
   stB = mx_noise_float(vec3(P.x.div(300), P.y.div(90), P.z.div(300)).add(61)).mul(30).add(P.y).mul(2 * Math.PI / 41).sin(),
   stR = mx_noise_float(vec3(uu.div(9), P.y.div(140), 7.3)).add(mx_noise_float(vec3(uu.div(3.1), P.y.div(60), 2.1)).mul(0.5)),
   strat = stR.mul(0.9).mul(fd(60, 2600)).mul(smoothstep(0.35, 0.6, sl)).mul(0.22).add(1),
@@ -209,8 +209,8 @@ const mkMat = () => {
   tp = sc => tq(sc).r,
   td = tp(3).mul(0.3).add(tp(11).mul(0.35)).add(tp(60).mul(0.35)).mul(fd(300, 3500)).add(float(0.5).mul(smoothstep(300, 3500, dist))),
   wx2 = mx_noise_float(P.div(130).add(3.7)),
-  wm = mix(vec3(1.03, 1.0, 0.97), vec3(0.97, 1.0, 1.03), wx2.mul(0.5).add(0.5)).mul(mx_noise_float(P.div(45).add(9.1)).mul(0.18).add(1.05)),
-  rockCol = vec3(0.165, 0.163, 0.17).mul(mix(vec3(1.08, 1, 0.92), vec3(0.92, 1, 1.08), smoothstep(-0.5, 0.5, cvx))).mul(tch).mul(strat.max(0.35)).mul(wm).mul(td.sub(0.42).mul(2.8).add(1).max(0.4)).mul(mix(0.82, 1.12, smoothstep(-0.6, 0.7, cvx))).mul(rl.mul(0.15).add(1)).mul(lit.add(1).clamp(0.5, 1.6)).mul(mx_noise_float(P.div(320).add(2.2)).mul(0.28).add(1)).mul(mix(vec3(1), vec3(1.18, 0.97, 0.8), smoothstep(0.35, 0.6, mx_noise_float(vec3(P.x.div(45), P.y.div(14), P.z.div(45)).add(40))).mul(0.55))).mul(r1.mul(0.35).add(0.75)).mul(nc.mul(0.55).add(1)).mul(r2.mul(0.35).add(r3.mul(0.1)).add(0.75)),
+  wm = mix(vec3(1.01, 1.0, 0.99), vec3(0.99, 1.0, 1.0), wx2.mul(0.5).add(0.5)).mul(mx_noise_float(P.div(45).add(9.1)).mul(0.18).add(1.05)),
+  rockCol = vec3(0.172, 0.168, 0.164).mul(mix(vec3(1.08, 1, 0.92), vec3(0.92, 1, 1.08), smoothstep(-0.5, 0.5, cvx))).mul(tch).mul(strat.max(0.35)).mul(wm).mul(td.sub(0.42).mul(2.8).add(1).max(0.4)).mul(mix(0.82, 1.12, smoothstep(-0.6, 0.7, cvx))).mul(rl.mul(0.15).add(1)).mul(lit.add(1).clamp(0.5, 1.6)).mul(mx_noise_float(P.div(320).add(2.2)).mul(0.28).add(1)).mul(mix(vec3(1), vec3(1.18, 0.97, 0.8), smoothstep(0.35, 0.6, mx_noise_float(vec3(P.x.div(45), P.y.div(14), P.z.div(45)).add(40))).mul(0.55))).mul(r1.mul(0.35).add(0.75)).mul(nc.mul(0.55).add(1)).mul(r2.mul(0.35).add(r3.mul(0.1)).add(0.75)),
   rk = smoothstep(0.5, 0.35, lum).max(rockD),
   gul = smoothstep(0.34, 0.37, nc).mul(smoothstep(0.62, 0.45, sl)).mul(rk).mul(fd(300, 5000).max(fd(100, 900))),
   tint = mix(SNOWT.mul(r1.mul(1.4).clamp(0, 1).mul(0.08).add(0.92)), vec3(1), rockD),
@@ -328,7 +328,7 @@ function on() {
 function windowShade(onn) {
  if (onn === winOn) return;
  winOn = onn;
- snowMat.colorNode = onn ? materialColor.mul(SNOWT).mul(shade(texture(shTex))).mul(vertexColor().max(0.88).div(vertexColor().max(1e-3))) : null;
+ snowMat.colorNode = onn ? materialColor.mul(SNOWT).mul(shade(texture(shTex))).mul(vertexColor().max(0.84).div(vertexColor().max(1e-3))).mul(mix(0.8, 1.04, cross(dFdx(positionWorld), dFdy(positionWorld)).normalize().y.abs().pow(2))) : null;
  snowMat.needsUpdate = true;
 }
 
