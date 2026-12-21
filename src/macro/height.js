@@ -2,6 +2,7 @@
 import { mul, sstep } from '../lib/util.js';
 import REG from './presets/regions.json' with { type: 'json' };
 import { erode, upliftField, findPeaks } from './erode.js';
+import { ridgeGrid } from './detail.js';
 export const N = 501, CELL = 20, HALF = 5000, RC = REG.cell;
 const JIT = REG.jitter, DEN = REG.density, RGH = REG.roughness, DST = REG.disturbance;
 const NB = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]], ND = NB.map(([a, b]) => Math.hypot(a, b) * CELL);
@@ -119,7 +120,7 @@ export function macroGrid(world = {}) {
      by that pattern over `its` steps while every cell cuts into its D8 receiver with a drainage-area law (implicit, receivers first), so channels branch, concave valleys form and ridges
      sharpen where drainage is small; a small diffusion keeps hillslopes smooth. The result is rescaled to the formula's top so peak heights and dominance hold. */
   t = performance.now(); let acc, trunk; const EROD = world.erode !== false;
-  if (EROD) { const uf = upliftField(n, CELL, HALF, s, hs, vn); h = erode({ n, CELL, fill, accum, U: uf.U, h0: uf.h0, mtnH, ero, s, hs, vn }); trunk = uf.trunk; findPeaks(h, n, CELL, HALF, peaks, mtnH); }
+  if (EROD) { const uf = upliftField(n, CELL, HALF, s, hs, vn); h = erode({ n, CELL, fill, accum, U: uf.U, h0: uf.h0, mtnH, ero, s, hs, vn }); trunk = uf.trunk; ridgeGrid(h, n, CELL, HALF, s); findPeaks(h, n, CELL, HALF, peaks, mtnH); }
   else {
   t = performance.now(); const rounds = 12, per = Math.round((18 + 14 * ero)), its = rounds * per, kE = .006 * (.5 + ero), hf = Float32Array.from(h); let hfMax = 0;
   for (let c = 0; c < M; c++) { hfMax = Math.max(hfMax, hf[c]); h[c] = 150 + .3 * (hf[c] - 150); }

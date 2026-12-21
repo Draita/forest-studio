@@ -19,7 +19,7 @@ export const blendW = (x, z) => 1 - sstep(400, 450, Math.max(Math.abs(x), Math.a
 export const blend = (T, x, z, hd) => {
   const m = flatLake(T, x, z, MF.M(x, z)), w = blendW(x, z);
   const e = 4, gx = (MF.M(x + e, z) - MF.M(x - e, z)) / 8, gz = (MF.M(x, z + e) - MF.M(x, z - e)) / 8;
-  const dt = detailH(x, z, m, Math.hypot(gx, gz), T.seed | 0, gx, gz, 3, 0.6, (px, pz) => [(MF.M(px + 8, pz) - MF.M(px - 8, pz)) / 16, (MF.M(px, pz + 8) - MF.M(px, pz - 8)) / 16]); /* the macro rock detail carries into the window so faces there are ribbed too */
+  const dt = detailH(x, z, m, Math.hypot(gx, gz), T.seed | 0, gx, gz, 8, 0.6, (px, pz) => [(MF.M(px + 8, pz) - MF.M(px - 8, pz)) / 16, (MF.M(px, pz + 8) - MF.M(px, pz - 8)) / 16]); /* the macro rock detail carries into the window so faces there are ribbed too */
   return w >= 1 ? hd(x, z, m) + dt : w <= 0 ? m : m + w * (hd(x, z, m) + dt - m);
 };
 
