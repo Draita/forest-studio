@@ -1,7 +1,7 @@
 /* Macro height grid (plan 2a). Pure: no DOM, no three.js. Grid index (i, j): x = -5000 + 20 i, z = -5000 + 20 j, value at j * n + i. Compass: 0 deg = -z (north), 90 = +x. */
 import { mul, sstep } from '../lib/util.js';
 import REG from './presets/regions.json' with { type: 'json' };
-import { erode, upliftField } from './erode.js';
+import { erode, upliftField, findPeaks } from './erode.js';
 export const N = 501, CELL = 20, HALF = 5000, RC = REG.cell;
 const JIT = REG.jitter, DEN = REG.density, RGH = REG.roughness, DST = REG.disturbance;
 const NB = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]], ND = NB.map(([a, b]) => Math.hypot(a, b) * CELL);
@@ -118,8 +118,8 @@ export function macroGrid(world = {}) {
   /* r9 uplift + stream-power (Cordonnier 2016 / FastScape idea, own code): the formula relief is only the UPLIFT pattern (ridge belts, horns, blocks): the ground starts at 30 % of it and is raised
      by that pattern over `its` steps while every cell cuts into its D8 receiver with a drainage-area law (implicit, receivers first), so channels branch, concave valleys form and ridges
      sharpen where drainage is small; a small diffusion keeps hillslopes smooth. The result is rescaled to the formula's top so peak heights and dominance hold. */
-  t = performance.now(); let acc; const EROD = world.erode !== false;
-  if (EROD) h = erode({ n, CELL, fill, accum, U: upliftField(n, CELL, HALF, s, peaks, hs, vn), mtnH, ero, s, hs });
+  t = performance.now(); let acc, trunk; const EROD = world.erode !== false;
+  if (EROD) { const uf = upliftField(n, CELL, HALF, s, hs, vn); h = erode({ n, CELL, fill, accum, U: uf.U, h0: uf.h0, mtnH, ero, s, hs, vn }); trunk = uf.trunk; findPeaks(h, n, CELL, HALF, peaks, mtnH); }
   else {
   t = performance.now(); const rounds = 12, per = Math.round((18 + 14 * ero)), its = rounds * per, kE = .006 * (.5 + ero), hf = Float32Array.from(h); let hfMax = 0;
   for (let c = 0; c < M; c++) { hfMax = Math.max(hfMax, hf[c]); h[c] = 150 + .3 * (hf[c] - 150); }
@@ -245,5 +245,5 @@ export function macroGrid(world = {}) {
   let hh = 2166136261 >>> 0; for (const a of [h, flow, scree, avalanche, rock, water]) { const u = new Uint32Array(a.buffer); for (let k = 0; k < u.length; k++) hh = Math.imul(hh ^ u[k], 16777619) >>> 0; }
   hh = Math.imul(hh ^ lakes.length * 977 ^ rivers.length * 131 ^ knolls.length * 7 ^ peaks.length, 16777619) >>> 0;
   tm.total = +(performance.now() - T0).toFixed(1);
-  return { n, cell: CELL, half: HALF, seed: s, mtnH, h, flow, slope, regions: R, knolls, lakes, lakeId, rivers, water, masks: { scree, avalanche, rock }, peaks, hash: hh.toString(16).padStart(8, '0'), timings: tm };
+  return { n, cell: CELL, half: HALF, seed: s, mtnH, trunk, h, flow, slope, regions: R, knolls, lakes, lakeId, rivers, water, masks: { scree, avalanche, rock }, peaks, hash: hh.toString(16).padStart(8, '0'), timings: tm };
 }
