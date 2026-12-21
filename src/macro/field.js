@@ -2,6 +2,7 @@
    every height path (terrainH makeTerrain, terrainStages terrain.noise / terrain.mesh, erode hv) reads it. With MF.M null nothing changes (byte-identical). */
 import { sstep } from '../lib/util.js';
 import { vn } from './height.js';
+import { detailH } from './detail.js';
 import LOOK from './presets/look.json' with { type: 'json' };
 
 /* M(x, z) = M' (macro height minus L0, window coordinates); key identifies grid + window for cache keys; ver bumps on each rebuild; lyr = layer inputs for tCol */
@@ -17,7 +18,9 @@ export const blendW = (x, z) => 1 - sstep(400, 450, Math.max(Math.abs(x), Math.a
 /* final window blend H = M + w (Hdetail - M); the detail function is only evaluated where w > 0 */
 export const blend = (T, x, z, hd) => {
   const m = flatLake(T, x, z, MF.M(x, z)), w = blendW(x, z);
-  return w >= 1 ? hd(x, z, m) : w <= 0 ? m : m + w * (hd(x, z, m) - m);
+  const e = 4, gx = (MF.M(x + e, z) - MF.M(x - e, z)) / 8, gz = (MF.M(x, z + e) - MF.M(x, z - e)) / 8;
+  const dt = detailH(x, z, m, Math.hypot(gx, gz), T.seed | 0, gx, gz); /* the macro rock detail carries into the window so faces there are ribbed too */
+  return w >= 1 ? hd(x, z, m) + dt : w <= 0 ? m : m + w * (hd(x, z, m) + dt - m);
 };
 
 /* M' under the window lake disc (+ 30 m margin) is flattened to the water level 0 */

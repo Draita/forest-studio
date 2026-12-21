@@ -17,7 +17,7 @@ import { AS as ASSETS } from '../lib/tex.js';
 import LOOK from './presets/look.json' with { type: 'json' };
 import LOD from './presets/lod.json' with { type: 'json' };
 import { sstep } from '../lib/util.js';
-import { detailH } from './detail.js';
+import { detailH, DR } from './detail.js';
 import { NC, NV, chunkIndex, buildChunk, selectChunks, makeBook, ROOT } from './chunkgrid.js';
 
 const POOL = 240; /* a weak iGPU: fewer live chunk meshes (each holds 3 vertex arrays); selection is capped at POOL - 20, the rest hold placeholders */
@@ -198,7 +198,7 @@ const mkMat = () => {
   sl = normalWorld.y.oneMinus(),
   /* snow plasters faces to ~50 deg; steeper, rock on the ribs (r1 high), snow kept on ledges (sb) and in couloirs (nc), ragged at the small scale (r3) */
   t = sl.add(r1.sub(0.5).mul(0.07)).add(r1.mul(0.02)).sub(smoothstep(0.3, 0.9, sb).mul(0.06)).sub(smoothstep(0.1, 0.4, nc).mul(0.025)).sub(smoothstep(0.55, 0.8, mx_noise_float(vec3(P.x.div(45), P.y.div(5), P.z.div(45)).add(31))).mul(0.035).mul(fd(100, 1800))).add(cvx.clamp(-1, 1).mul(0.05)).sub(rl.mul(0.16)).add(smoothstep(topU.sub(260), topU.sub(40), P.y).mul(r1.mul(0.25).add(0.1))),
-  rockD = smoothstep(0.375, 0.382, t).mul(snowy),
+  rockD = smoothstep(0.35, 0.42, t).mul(snowy),
   tpo = sc => P.mul(0.7071).div(sc),
   tq = sc => texture(rockT.d, P.zy.div(sc)).rgb.mul(nws.x).add(texture(rockT.d, P.xz.div(sc)).rgb.mul(nws.y)).add(texture(rockT.d, P.xy.div(sc)).rgb.mul(nws.z)),
   tc3 = tq(3).mul(0.3).add(tq(11).mul(0.35)).add(tq(60).mul(0.35)),
@@ -407,7 +407,7 @@ function place(c) {
  out.nor = g.attributes.normal.array;
  out.col = g.attributes.color.array;
  out.uv = g.attributes.uv.array;
- dtl = c.size <= 160;
+ dtl = c.size <= 320; DR.res = c.size / 32;
  const [lo, hi] = buildChunk(Mice, MF.lyr, c.x0, c.z0, c.size, out);
  iceTint();
  canopyTint(g.attributes.cf.array, c.size);

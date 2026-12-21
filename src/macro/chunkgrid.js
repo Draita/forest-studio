@@ -27,7 +27,8 @@ export function buildChunk(M, Y, x0, z0, size, out) {
     const p = j * NC + i, x = x0 + i * c, z = z0 + j * c, y = h(i, j), gx = (M(x + e, z) - M(x - e, z)) / (2 * e), gz = (M(x, z + e) - M(x, z - e)) / (2 * e), l = Math.hypot(gx, 1, gz);
     pos[p * 3] = x; pos[p * 3 + 1] = y; pos[p * 3 + 2] = z;
     nor[p * 3] = -gx / l; nor[p * 3 + 1] = 1 / l; nor[p * 3 + 2] = -gz / l;
-    const q = layerCol(y + Y.L0, Math.hypot(gx, gz), Y.expo(x, z), layerN(x, z), Y, Y.scree ? Y.scree(x, z) : 0, strataW(x, z));
+    const e2 = 24, sl2 = Math.hypot(M(x + e2, z) - M(x - e2, z), M(x, z + e2) - M(x, z - e2)) / (2 * e2); /* layer slope over ~50 m so 5-12 m gully detail does not flip snow/rock vertex by vertex */
+    const q = layerCol(y + Y.L0, sl2, Y.expo(x, z), layerN(x, z), Y, Y.scree ? Y.scree(x, z) : 0, strataW(x, z));
     col[p * 3] = q[0]; col[p * 3 + 1] = q[1]; col[p * 3 + 2] = q[2];
     uv[p * 2] = .5 + x / 900; uv[p * 2 + 1] = .5 - z / 900;
     if (y < mn) mn = y; if (y > mx) mx = y;
