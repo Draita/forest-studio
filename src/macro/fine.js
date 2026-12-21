@@ -70,7 +70,9 @@ export function fineGrid({ h, water, lakeId, mtnH, s }) {
     { const kd = .08, p = Float32Array.from(f); for (let c = n + 1; c < M - n - 1; c++) if (w[c]) f[c] += kd * w[c] * (p[c - 1] + p[c + 1] + p[c - n] + p[c + n] - 4 * p[c]); }
     for (let p = 0; p < 2; p++) for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const c = j * n + i; if (!w[c]) continue; for (let k = 0; k < 4; k++) { const q = c + NB[k]; if (!w[q]) continue; const d = f[c] - f[q], e = Math.abs(d) - TAL * ND[k]; if (e > 0) { const g = Math.sign(d) * .25 * e; f[c] -= g; f[q] += g; } } }
   }
+  warp(f, wn, n, s);
   facets(f, wn, n, s);
+  crest(f, wn, n, s);
   for (let c = 0; c < M; c++) f[c] = Math.min(f[c], mtnH);
   return f;
 }
@@ -119,4 +121,35 @@ function facets(f, w, n, s) {
   /* a crease one cell wide is sharper than the chunk triangles can follow: round it off by a few dm */
   big.set(f);
   for (let j = 1; j < n - 1; j++) for (let c = j * n + 1, e = c + n - 2; c < e; c++) if (w[c]) f[c] += .15 * w[c] * (big[c - 1] + big[c + 1] + big[c - n] + big[c + n] - 4 * big[c]);
+}
+
+/* spurs of different width, spacing and lean: the ground is read from a point moved by a smooth field (350 m and 140 m waves), which widens some spurs, pinches others and tips their crests to one side. Fades out toward water and on low ground. */
+function warp(f, w, n, s) {
+  const G = 8, g = Math.ceil((n - 1) / G) + 1, dx = new Float32Array(g * g), dz = new Float32Array(g * g), src = Float32Array.from(f);
+  for (let b = 0; b < g; b++) for (let a = 0; a < g; a++) {
+    const x = a * G * FCELL, z = b * G * FCELL, c = Math.min(n - 1, b * G) * n + Math.min(n - 1, a * G);
+    const m = w[c] * sstep(200, 520, src[c]);
+    dx[b * g + a] = m * (120 * (vn(x / 380, z / 380, s + 71) - .5) + 40 * (vn(x / 140, z / 140, s + 72) - .5)) / FCELL;
+    dz[b * g + a] = m * (120 * (vn(x / 380, z / 380, s + 73) - .5) + 40 * (vn(x / 140, z / 140, s + 74) - .5)) / FCELL;
+  }
+  for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
+    const a = Math.min(g - 2, i / G | 0), b = Math.min(g - 2, j / G | 0), u = i / G - a, v = j / G - b, o = b * g + a;
+    const X = (dx[o] * (1 - u) + dx[o + 1] * u) * (1 - v) + (dx[o + g] * (1 - u) + dx[o + g + 1] * u) * v;
+    if (!X && !dz[o] && !dz[o + 1] && !dz[o + g] && !dz[o + g + 1]) continue;
+    const Z = (dz[o] * (1 - u) + dz[o + 1] * u) * (1 - v) + (dz[o + g] * (1 - u) + dz[o + g + 1] * u) * v;
+    const x = Math.max(0, Math.min(n - 1.001, i + X)), y = Math.max(0, Math.min(n - 1.001, j + Z)), xi = x | 0, yi = y | 0, fx = x - xi, fy = y - yi, q = yi * n + xi;
+    f[j * n + i] = (src[q] * (1 - fx) + src[q + 1] * fx) * (1 - fy) + (src[q + n] * (1 - fx) + src[q + n + 1] * fx) * fy;
+  }
+}
+/* sharper crests with uneven notches: the convex part of the height (against a 100 m and a 40 m blur) is pushed up, the concave part down. Strength changes along the ridge. */
+function crest(f, w, n, s) {
+  const b1 = blur(f, 30), g = (n >> 2) + 1, kk = new Float32Array(g * g), pp = new Float32Array(g * g);
+  for (let b = 0; b < g; b++) for (let a = 0; a < g; a++) { kk[b * g + a] = .5 + 1.1 * vn(a / 6.5, b / 6.5, s + 81); pp[b * g + a] = 20 + 22 * vn(a / 17.5, b / 17.5, s + 82); }
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const c = j * n + i, m = w[c] * sstep(200, 520, f[c]); if (!m) continue;
+    const L = (j >> 2) * g + (i >> 2), k = kk[L], d1 = f[c] - b1[c];
+    f[c] += m * (d1 > 0 ? k * 1.4 * d1 : .6 * d1);
+    const sl = Math.hypot(f[c + 1] - f[c - 1], f[c + n] - f[c - n]) / (2 * FCELL), P = pp[L], fr = (f[c] / P) % 1;
+    f[c] += m * sstep(.1, .4, sl) * 3.5 * (sstep(.55, 1, fr) - .5 - .5 * fr); /* uneven ledges on the faces */
+  }
 }
