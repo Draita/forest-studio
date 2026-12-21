@@ -233,7 +233,7 @@ export const groundNodes = (m, win, tr) => {
   gf = mix(gr, fs.xy, 0.7), /* the rock line follows the real 5 m slope, held together by the 120 m one */
   sl = dot(gf, gf).add(1).pow(-0.5).oneMinus(),
   /* snow plasters faces to ~50 deg; steeper, rock on the ribs (r1 high), snow kept on ledges (sb) and in couloirs (nc), ragged at the small scale (r3) */
-  t = sl.add(r1.sub(0.5).mul(0.035)).add(crag.mul(0.09)).add(r1.mul(0.02)).sub(smoothstep(0.1, 0.4, nc).mul(0.025)).sub(mx_noise_float(vec3(P.x.div(34), P.y.div(90), P.z.div(34)).add(17.3)).mul(0.09).mul(fd(60, 3500))).add(cvx.clamp(-1, 1).mul(0.06)).add(rib.mul(0.13)).sub(rl.mul(0.16)).add(smoothstep(topU.sub(260), topU.sub(40), P.y).mul(r1.mul(0.25).add(0.1))),
+  t = sl.mul(1.1).sub(0.012).add(r1.sub(0.5).mul(0.016)).add(crag.mul(0.09)).add(r1.mul(0.008)).sub(smoothstep(0.1, 0.4, nc).mul(0.025)).sub(mx_noise_float(vec3(P.x.div(34), P.y.div(90), P.z.div(34)).add(17.3)).mul(0.04).mul(fd(60, 3500))).add(cvx.clamp(-1, 1).mul(0.1)).add(rib.mul(0.19)).sub(rl.mul(0.16)).add(smoothstep(topU.sub(260), topU.sub(40), P.y).mul(r1.mul(0.25).add(0.1))),
  /* only the slope decides, not the layer tint in vc: that sits on the vertices, so its rock ended in saw teeth and left dark grey under the snow */
  rockD = smoothstep(0.334, 0.341, t.add(r3.mul(0.02)).add(mx_noise_float(P.div(5.5).add(13.1)).mul(0.045).add(mx_noise_float(P.div(1.7).add(2.7)).mul(0.04)).mul(fd(250, 2800))).add(mx_noise_float(P.div(0.8)).mul(0.012).mul(fd(15, 90)))).mul(rw.oneMinus()),
   stB = mx_noise_float(vec3(P.x.div(300), P.y.div(90), P.z.div(300)).add(61)).mul(30).add(P.y).mul(2 * Math.PI / 41).sin(),
@@ -321,7 +321,8 @@ export const groundNodes = (m, win, tr) => {
  if (!tr) m.sheenNode = vec3(m.sheenColor.r, m.sheenColor.g, m.sheenColor.b).mul(m.sheen).mul(bare.oneMinus());
  const gcol = materialColor.mul(tint).mul(mix(snowC, rockCol.div(vc.max(1e-3)), rockD)).mul(mix(vec3(1), crown.div(vc.max(1e-3)), cov)).mul(mix(1, mix(0.86, 1.06, smoothstep(-0.7, 0.7, cvx)), rockD.oneMinus())).mul(sRip.mul(rockD.oneMinus()).mul(0.45).add(1)).mul(mix(vec3(1), mix(vec3(0.95, 0.975, 1.035), vec3(1), smoothstep(-0.8, 0.3, cvx)), rockD.oneMinus())).mul(mix(vec3(1), vec3(0.3, 0.27, 0.2).div(0.8), spot.mul(rockD.oneMinus()))).mul(sunF).mul(mix(mix(1, steepF, 0.55), steepF, rockD)).mul(mix(mix(0.74, 0.76, rockD), mix(1.04, 1.06, rockD), smoothstep(-1.1, 0.9, rib))).mul(tr ? 1 : macroBright); // rib: less sky seen from a gully floor than from a crest
  /* window: the probe GI darkens the mid-distance snow (about 140 against 180 near and on the far chunks): lift it back toward the far chunk tone; snow only */
- m.colorNode = win ? mix(gcol, mix(gcol, vec3(dot(gcol, vec3(0.3, 0.59, 0.11))), 1).mul(vec3(1.08, 1.18, 1.34)), smoothstep(90, 400, dist).mul(rockD.oneMinus())) : mix(mix(gcol, gcol.mul(vec3(0.8, 0.86, 0.92)), rv.ice), rv.col, rw);
+ /* albedo is stored 8-bit (max 1) in Live's G-buffer, so the window (white snow, lit lower by the probe GI) cannot be lifted: the chunks beside it are lowered instead, back to full by 2.5 km */
+ m.colorNode = win ? mix(gcol, vec3(0.97, 0.985, 1), smoothstep(90, 400, dist).mul(rockD.oneMinus())) : mix(mix(gcol, gcol.mul(vec3(0.8, 0.86, 0.92)), rv.ice), rv.col, rw).mul(mix(0.84, 1, smoothstep(500, 2500, dist)));
  /* the window draws max(|x|, |z|) < 450: discard it here. A mask, not alphaTest: Live's G-buffer reads alphaTest > 0 as a thin foliage card
     (pipe.js diffuseColor.a), which the probe GI lights partly from below (wrong for ground) */
  return m;
