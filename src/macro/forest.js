@@ -81,14 +81,12 @@ function makeMat(kind) {
   inner = smoothstep(1, 0.8, edge);
   tr = tk.select(1, 0);
   /* leafless crown: dithered twig mass, sparser toward the rim, sky shows through */
-  const ang = atan(e.y, e.x).div(Math.PI * 2).add(1),
-   tw = fract(ang.mul(13).add(edge.mul(0.25)).add(r)).sub(0.5).abs().lessThan(float(0.045).add(edge.mul(0.04))), // radial boughs
-   fine = fract(hash(screenCoordinate.x.add(screenCoordinate.y.mul(4099)))); // per-pixel twig dither (a cell grid read as blocks up close)
-  m = edge.lessThan(1).and(tw.and(edge.greaterThan(0.18)).and(dist.greaterThan(90)).or(fine.greaterThan(float(0.62).add(edge.mul(0.25))))).or(tk);
+  const   fine = fract(hash(screenCoordinate.x.add(screenCoordinate.y.mul(4099)))); // per-pixel twig dither (a cell grid read as blocks up close)
+  m = edge.lessThan(1).and(fine.greaterThan(float(0.55).add(edge.mul(0.3)))).or(tk);
  }
- m = m.and(mix(float(1), smoothstep(60, 120, dist), nearFade()).greaterThan(ign())).and(farOut().greaterThan(ign())); // dithered fade-in 150-300 m, fade-out 2.2-2.6 km
+ m = m.and(smoothstep(6, 22, dist).greaterThan(ign())).and(mix(float(1), smoothstep(60, 120, dist), nearFade()).greaterThan(ign())).and(farOut().greaterThan(ign())); // dithered fade-in 150-300 m, fade-out 2.2-2.6 km
  const base = vec3(...FIG[kind]).mul(r.mul(0.4).add(0.8)).mul(vec3(r2.mul(0.2).add(0.9), 1, float(1.1).sub(r2.mul(0.2)))),
-  c0 = tr.greaterThan(0.5).select(vec3(...FAR.trunk[kind]), base),
+  c0 = tr.greaterThan(0.5).select(vec3(...FAR.trunk[kind]).mul(0.4), base), // dark bark: the pale trunk read as grey poles and slabs
   side = r2.greaterThan(0.5).select(1, -1),
   lit = smoothstep(-0.4, 0.4, x.mul(side)).mul(0.3).add(0.7), // fixed left-right gradient, side keyed per instance
   vert = smoothstep(0, 0.7, v).mul(0.4).add(0.6),
@@ -346,7 +344,6 @@ function takeBakes() {
   if (shapes[s] && shapes[s].material.name !== 'macroTreesImp') (shapes[s].material.dispose(), (shapes[s].material = mat)); // the silhouette clone goes
  }
  for (const [k, I] of HB) if (!IMP.some(o => o?.src === k && o.cr === I.cr)) (I.rts.forEach(o => o.dispose()), HB.delete(k));
- if (globalThis.fs) globalThis.fs.impDbg = [...Array(NS)].map((_, i) => (IMP[i] ? 1 : 0) + ':' + kindOf(i));
  scanDt = wait ? 200 : 2000; // a bake still to come: look again soon
  waits = wait ? waits + 1 : 0;
  return wait && waits < 50; // keeps the editor awake for it, ~10 s at most (a bake that never comes must not hold it awake)
