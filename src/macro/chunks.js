@@ -217,12 +217,12 @@ const mkMat = () => {
   sm0 = smoothstep(0.3, 0.16, sl).mul(smoothstep(0.25, 0.5, lum)).mul(smoothstep(0.9, 0.8, lum)).mul(smoothstep(0.1, 0.2, vc.g.add(0.5))),
   gulM = mix(vec3(1), vec3(0.9, 0.945, 1.04).div(vc.max(1e-3)), gul.max(smoothstep(0.3, 0.16, sl).mul(smoothstep(0.3, 0.55, lum)).mul(smoothstep(0.92, 0.82, lum))));
  const nb = bumpMap(hgt.add(td.mul(0.22).mul(rk)).add(rl.mul(70).mul(rk)), 3);
- m.normalNode = NOREL ? nb : nb.sub(transformNormalToView(gT).mul(rk)).sub(transformNormalToView(dTex.mul(rk).add(dSnow.mul(rk.oneMinus()))).mul(0.5)).normalize();
+ m.normalNode = NOREL ? nb : nb.sub(transformNormalToView(gT).mul(rk)).sub(transformNormalToView(dTex.mul(rk.mul(0.5).add(0.5))).mul(0.5)).normalize();
  const bare = smoothstep(0.5, 0.64, lum).oneMinus().max(cov).max(rockD).mul(gul.oneMinus());
  m.emissiveNode = sssN.mul(bare.oneMinus());
  m.clearcoatNode = bare.oneMinus();
  m.sheenNode = vec3(m.sheenColor.r, m.sheenColor.g, m.sheenColor.b).mul(m.sheen).mul(bare.oneMinus());
- m.colorNode = materialColor.mul(tint).mul(gulM).mul(mix(vec3(1), rockCol.div(vc.max(1e-3)), rockD)).mul(mix(1, mix(0.55, 1.3, smoothstep(-0.6, 0.7, cvx)), rk.mul(rockD.oneMinus()))).mul(mix(vec3(1), crown.div(vc.max(1e-3)), cov)).mul(shade(texture(shTex))).mul(slopeF()).mul(macroBright);
+ m.colorNode = materialColor.mul(tint).mul(gulM).mul(mix(vec3(1), rockCol.div(vc.max(1e-3)), rockD)).mul(mix(1, mix(0.55, 1.3, smoothstep(-0.6, 0.7, cvx)), rk.mul(rockD.oneMinus()))).mul(mix(vec3(1), crown.div(vc.max(1e-3)), cov)).mul(mix(1, mix(0.86, 1.06, smoothstep(-0.7, 0.7, cvx)), rockD.oneMinus())).mul(shade(texture(shTex))).mul(slopeF()).mul(macroBright);
  /* the window draws max(|x|, |z|) < 450: discard it here. A mask, not alphaTest: Live's G-buffer reads alphaTest > 0 as a thin foliage card
     (pipe.js diffuseColor.a), which the probe GI lights partly from below (wrong for ground) */
  return m;
@@ -325,10 +325,15 @@ function on() {
 }
 
 /* the window material samples the same shadow grid (its own sun shadow only reaches Â±60 m); off restores snowMat exactly */
+/* cavity: mean curvature of the smooth vertex normal (convex +), so overcast snow shows its gullies as darker creases and its crests a touch lighter (sky occlusion stand-in) */
+const cavity = () => {
+ const n = normalWorld, p = positionWorld, k = dot(dFdx(n), dFdx(p)).div(dot(dFdx(p), dFdx(p)).max(1e-6)).add(dot(dFdy(n), dFdy(p)).div(dot(dFdy(p), dFdy(p)).max(1e-6)));
+ return k.mul(7).add(1).clamp(0.8, 1.08);
+};
 function windowShade(onn) {
  if (onn === winOn) return;
  winOn = onn;
- snowMat.colorNode = onn ? materialColor.mul(SNOWT).mul(shade(texture(shTex))).mul(vertexColor().max(0.84).div(vertexColor().max(1e-3))).mul(mix(0.8, 1.04, cross(dFdx(positionWorld), dFdy(positionWorld)).normalize().y.abs().pow(2))) : null;
+ snowMat.colorNode = onn ? materialColor.mul(SNOWT).mul(shade(texture(shTex))).mul(vertexColor().max(0.84).div(vertexColor().max(1e-3))).mul(mix(0.8, 1.04, cross(dFdx(positionWorld), dFdy(positionWorld)).normalize().y.abs().pow(2))).mul(cavity()) : null;
  snowMat.needsUpdate = true;
 }
 
