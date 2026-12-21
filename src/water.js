@@ -1046,7 +1046,7 @@ function lkBuild() {
   const p = ix[t],
    q = ix[t + 1],
    r = ix[t + 2];
-  (Math.max(b[p * 3 + 1], b[q * 3 + 1], b[r * 3 + 1]) < -0.8 || (wt(p) && wt(q) && wt(r)) ? Bd : A).push(p, q, r);
+  ((T.lake && Math.max(b[p * 3 + 1], b[q * 3 + 1], b[r * 3 + 1]) < -0.8) || (wt(p) && wt(q) && wt(r)) ? Bd : A).push(p, q, r);
  }
  g.setIndex(A.concat(Bd));
  g.clearGroups();
