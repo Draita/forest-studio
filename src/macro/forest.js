@@ -3,7 +3,7 @@
 // Pure logic lives in forestCore.js (tested by tools/graph/macro-forest-check.mjs); this file is the three.js and worker side.
 // Main-thread work per frame is capped at BUDGET_MS: result intake, then the culling plan (a diff against the active set).
 import * as THREE from 'three/webgpu';
-import { attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, fwidth, log2, round, screenCoordinate, hash, frameId } from 'three/tsl';
+import { attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, normalLocal, positionWorld, atan, clamp, texture, uniform, fwidth, log2, round, screenCoordinate, hash, frameId } from 'three/tsl';
 import { IMPN } from '../gen/impostor.js';
 import { LODK, lodGeo } from '../gen/lod.js';
 import FW from './forestWorker.js?worker&inline';
@@ -348,24 +348,43 @@ const THIN = new Map(),
   return t;
  },
  // the dense dark core of a spruce: a tiered drooping cone (tree-local metres, ground at y0, top at y1, crown radius R), hides the trunk and the sky between the cards
- coneGeo = (R, y0, y1) => {
-  const P = [],
-   N = 9,
-   M = 10 * N;
-  for (let i = 0; i <= M; i++) {
-   const t = i / M,
-    u = (t * N) % 1,
-    r = R * (1 - t) ** 0.85 * (0.55 + 0.45 * (1 - u) ** 1.5);
-   P.push(new THREE.Vector2(Math.max(0.02, r), y0 + (y1 - y0) * t));
+ coneGeo = (R, y0, y1, sd) => {
+  // irregular tiers: random spacing and skirt length, an uneven radius around the axis, drooping and sticking-out branches, a crooked top
+  const h = x => (((Math.sin(x * 12.9898 + sd * 78.233) * 43758.5453) % 1) + 1) % 1,
+   P = [],
+   T = [0];
+  while (T[T.length - 1] < 1) T.push(T[T.length - 1] + 0.05 + 0.08 * h(T.length * 3.7));
+  T[T.length - 1] = 1;
+  T.forEach((t, k) => {
+   const rr = R * (1 - t) ** 0.9 * (0.78 + 0.3 * h(k * 5.1)),
+    y = y0 + (y1 - y0) * t,
+    t1 = k < T.length - 1 ? T[k + 1] : 1;
+   P.push(new THREE.Vector2(Math.max(0.02, rr), y), new THREE.Vector2(Math.max(0.02, rr * (0.45 + 0.2 * h(k * 7.3))), y + (y1 - y0) * (t1 - t) * (0.55 + 0.3 * h(k * 2.9))));
+  });
+  P.push(new THREE.Vector2(0.01, y1));
+  const g = new THREE.LatheGeometry(P, 20),
+   pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+   const x = pos.getX(i),
+    z = pos.getZ(i),
+    y = pos.getY(i),
+    t = (y - y0) / (y1 - y0),
+    a = Math.atan2(z, x),
+    f = 1 + 0.3 * Math.sin(a * 3 + h(1) * 6.28 + t * 9) * Math.sin(a * 2 + h(2) * 6.28) + 0.14 * Math.sin(a * 7 + y * 4 + sd);
+   pos.setXYZ(i, x * f + 0.05 * R * t * t, y, z * f);
   }
-  return new THREE.LatheGeometry(P, 14);
+  g.computeVertexNormals();
+  return g;
  },
  coneMat = (() => {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0, side: THREE.DoubleSide }),
    q = positionLocal.mul(vec3(7, 9, 7)),
    n1 = nz(q.x.floor().add(q.y.floor().mul(57.3)).add(q.z.floor().mul(131.1))),
-   n2 = nz(q.x.mul(3.1).floor().add(q.y.mul(2.3).floor().mul(91.7)).add(q.z.mul(3.1).floor().mul(17.9)));
-  m.colorNode = vec3(0.024, 0.044, 0.043).mul(n1.mul(0.9).add(0.45)).mul(n2.mul(0.5).add(0.75)); // dark blue-green needle mass, speckled
+   q2 = positionLocal.mul(vec3(1.3, 1.1, 1.3)),
+   n2 = nz(q2.x.floor().add(q2.y.floor().mul(91.7)).add(q2.z.floor().mul(17.9))),
+   up = normalLocal.y,
+   sn = smoothstep(0.1, 0.45, up).mul(smoothstep(0.4, 0.7, n2)).mul(0.55); // snow clumps on the upward faces, in irregular patches
+  m.colorNode = mix(vec3(0.012, 0.02, 0.019).mul(n1.mul(0.9).add(0.45)).mul(n2.mul(0.5).add(0.75)), vec3(0.5, 0.53, 0.58), sn); // near-black blue-green, only a backdrop for the cards
   return m;
  })();
 function nearFree(s) {
@@ -432,7 +451,7 @@ function nearUpdate(cp, ca, changed) {
   }
   if (!kindOf(s) && !n.cone) {
    const bb = parts.reduce((m, L) => m.union(L.geo.boundingBox), new THREE.Box3()),
-    c = (n.cone = new THREE.InstancedMesh(coneGeo(0.5 * Math.max(bb.max.x, -bb.min.x, bb.max.z, -bb.min.z), cr * ymax, 0.96 * ymax), coneMat, NMAX));
+    c = (n.cone = new THREE.InstancedMesh(coneGeo(0.42 * Math.max(bb.max.x, -bb.min.x, bb.max.z, -bb.min.z), cr * ymax, 0.94 * ymax, s), coneMat, NMAX));
    c.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(NMAX * 3), 3);
    c.frustumCulled = false;
    c.userData.noTrace = true;
@@ -444,6 +463,7 @@ function nearUpdate(cp, ca, changed) {
   lists[s].forEach((l, k) => {
    const nn = l.length,
     A = new Float32Array(nn * 16),
+    CA = new Float32Array(nn * 16),
     Cc = new Float32Array(nn * 3);
    for (let j = 0; j < nn; j++) {
     const i = l[j],
@@ -453,10 +473,15 @@ function nearUpdate(cp, ca, changed) {
     nv.set(b[i * 4], b[i * 4 + 1] - cr * ymax * sc, b[i * 4 + 2]);
     ns.setScalar(sc);
     nm.compose(nv, nq, ns).toArray(A, j * 16);
+    const hh = x => (((Math.sin(w * x) * 43758.5453) % 1) + 1) % 1,
+     wj = (hh(0.37) > 0.82 ? 0.62 : 0.82 + 0.34 * hh(1.13)) * sc,
+     la = hh(2.71) * TAU;
+    nq.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(Math.cos(la), 0, Math.sin(la)), (hh(3.3) - 0.5) * 0.1));
+    nm.compose(nv, nq, ns.set(wj, sc * (0.9 + 0.1 * hh(4.9)), wj)).toArray(CA, j * 16);
     const t = 0.85 + 0.3 * ((((w * 0.6180339) % 1) + 1) % 1);
     nc.setRGB(t, t * (0.97 + 0.06 * ((w * 0.3819) % 1)), t).toArray(Cc, j * 3);
    }
-   AA.push(A);
+   AA.push(CA);
    CC.push(Cc);
    parts.forEach((L, pj) => {
     if (!kindOf(s) && k && L.vox?.d) return; // conifer LOD 1 / 2: no bark part
