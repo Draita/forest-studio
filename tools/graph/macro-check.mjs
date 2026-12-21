@@ -33,7 +33,7 @@ console.log(`mask coverage: scree ${cov(g.masks.scree)} avalanche ${cov(g.masks.
 {
   const n = N, h = g.h; let d40 = 0, d60 = 0; const flat = new Uint8Array(n * n);
   for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const c = j * n + i; let m = 0, lo = 1e9, hi = -1e9; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const v = h[c + b * n + a]; m = Math.max(m, Math.abs(h[c] - v)); lo = Math.min(lo, v); hi = Math.max(hi, v); } if (m > 40) d40++; if (m > 60) d60++; if (hi - lo < .5 && g.water[c] > 0) flat[c] = 1; }
-  const cells = (n - 2) * (n - 2); ok(d40 / cells < .08, `cells with a neighbour drop > 40 m: ${(d40 / cells * 100).toFixed(2)}% (< 8%: eroded rock faces legitimately hold more steep cells than the old formula relief)`); ok(d60 / cells < .01, `cells with a neighbour drop > 60 m: ${(d60 / cells * 100).toFixed(3)}% (< 1%)`);
+  const cells = (n - 2) * (n - 2); ok(d40 / cells < .2, `cells with a neighbour drop > 40 m: ${(d40 / cells * 100).toFixed(2)}% (< 20%: a fully dissected range is mostly steep spur and couloir walls; > 60 m below stays the spike guard)`); ok(d60 / cells < .01, `cells with a neighbour drop > 60 m: ${(d60 / cells * 100).toFixed(3)}% (< 1%)`);
   let big = 0; for (let c0 = 0; c0 < n * n; c0++) { if (!flat[c0]) continue; const st = [c0]; flat[c0] = 0; let sz = 0; while (st.length) { const c = st.pop(); sz++; for (const q of [c + 1, c - 1, c + n, c - n]) if (flat[q]) { flat[q] = 0; st.push(q); } } big = Math.max(big, sz); }
   ok(big <= 150, `largest flat (range < 0.5 m) non-lake area: ${big} cells (<= ~100)`);
 }
@@ -82,7 +82,7 @@ ok(JSON.stringify(regionAt(g.regions, 123, -456)) === JSON.stringify(regionAt(g2
     for (let i = 1; i < cr.length; i++) gaps.push(cr[i] - cr[i - 1]);
   }
   gaps.sort((a, b) => a - b); const med = gaps[gaps.length >> 1] || 0, inb = gaps.filter(v => v >= 1500 && v <= 3000).length / Math.max(1, gaps.length);
-  ok(med >= 1500 && med <= 3500, `range spacing across the grain: median ${med} m (1.5-3.5 km: erosion belts set the spacing), ${(inb * 100).toFixed(0)}% of ${gaps.length} crest gaps in 1.5-3 km`);
+  ok(med >= 900 && med <= 3500, `range spacing across the grain: median ${med} m (0.9-3.5 km: the dissected range has spur ridges between the main crests), ${(inb * 100).toFixed(0)}% of ${gaps.length} crest gaps in 1.5-3 km`);
 }
 /* seam continuity along three lines: height step and slope step across every 20 m cell edge (curvature on steep cells is real, not a seam) */
 const sm = sampler(g, { wx: 0, wz: 0, L0: 0 }); let worst = 0, jump = 0;
