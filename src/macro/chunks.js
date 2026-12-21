@@ -3,7 +3,7 @@
    macroMat = snowMat's look (snow textures, sheen, sss) with altitude / slope / wind layers as vertex tint (field.js layerCol, the same function the window tCol uses),
    the sun-shadow grid as a texture, and a discard where max(|x|, |z|) < 450 (the window draws there). Not built for the tracer: userData.noTrace, hidden while it walks the scene. */
 import * as THREE from 'three/webgpu';
-import { texture, attribute, vec3, vec2, uniform, positionWorld, normalWorld, cameraPosition, materialColor, float, smoothstep, mix, abs, max, step, length, vertexColor, dot, mx_noise_float, bumpMap } from 'three/tsl';
+import { texture, attribute, vec3, vec2, uniform, positionWorld, normalWorld, cameraPosition, materialColor, float, smoothstep, mix, abs, max, step, length, vertexColor, dot, mx_noise_float, bumpMap, transformNormalToView } from 'three/tsl';
 import { snowMat, sssN } from '../snowmat.js';
 import { macro, mx, onMacro, onShade } from './world.js';
 import { MF } from './field.js';
@@ -72,6 +72,7 @@ const CRU = { con: uniform(new THREE.Color()), brd: uniform(new THREE.Color()), 
 const setCRU = C => Object.keys(CRU).forEach(k => CRU[k].value.setRGB(...C[k]));
 setCRU(CROWNS);
 onCrowns(setCRU);
+const NOREL = (() => { try { return localStorage.getItem('noRel') === '1'; } catch { return false; } })();
 const SNOWT = vec3(0.9, 0.955, 1.08);
 /* smooth downhill direction for the rib noise: the macro grid's height gradient (central difference over +-3 cells, then a 3x3 blur), baked to a half-float texture on each world publish.
    The vertex normal it replaces flips between triangles and drew zigzags. topU = the highest ground (window y) for the wind-scoured summit rock */
@@ -118,7 +119,13 @@ const rockT = (() => {
   t.anisotropy = 8;
   return t;
  };
- return { d: L('diff', 1) };
+ const n = new THREE.TextureLoader().load(`${ASSETS}textures/rock_08_nor_gl_1k.jpg`);
+ n.wrapS = n.wrapT = THREE.RepeatWrapping;
+ n.anisotropy = 8;
+ const sn = new THREE.TextureLoader().load(`${ASSETS}textures/snow_field_aerial_nor_gl_2k.jpg`);
+ sn.wrapS = sn.wrapT = THREE.RepeatWrapping;
+ sn.anisotropy = 8;
+ return { d: L('diff', 1), n, sn };
 })();
 const mkMat = () => {
  /* snowMat's look (sheen, clearcoat, sss emissive, colour) without the snow normal map: it aliases at 10 km; slopes light from the vertex normals */
@@ -166,34 +173,46 @@ const mkMat = () => {
   hgt = r1.mul(1.4).add(r2.mul(0.12)).add(r3.mul(0.01)).add(sb.mul(0.2).mul(fd(300, 3500))).add(rip.mul(0.05)),
   vc = vertexColor(),
   lum = dot(vc, vec3(1 / 3)),
-  snowy = smoothstep(0.86, 0.9, lum.add(r3.mul(0.06)).add(r1.sub(0.5).mul(0.05))),
+  snowy = smoothstep(0.86, 0.9, lum.add(r1.sub(0.5).mul(0.07))),
   cvx = texture(grTex ??= gradTex()).sample(vec2(positionWorld.x.add(wxu).add(HALF).div(CELL).add(0.5).div(N), positionWorld.z.add(wzu).add(HALF).div(CELL).add(0.5).div(N))).z.div(22),
   rl1 = mx_noise_float(vec3(P.x.div(70), P.y.div(400), P.z.div(70)).add(21.3)).abs().oneMinus().pow(2),
   rl2 = mx_noise_float(vec3(P.x.div(13), P.y.div(110), P.z.div(13)).add(5.9)).abs().oneMinus().pow(2),
   rl1o = mx_noise_float(vec3(P.x.add(11).div(70), P.y.add(40).div(400), P.z.add(11).div(70)).add(21.3)).abs().oneMinus().pow(2),
   lit = rl1.sub(rl1o).mul(fd(120, 2800)).mul(1.3),
+  rf = (dx, dz) => mx_noise_float(vec3(P.x.add(dx).div(70), P.y.div(400), P.z.add(dz).div(70)).add(21.3)).abs().oneMinus().pow(2),
+  gW = vec3(rf(5, 0).sub(rl1), 0, rf(0, 5).sub(rl1)).mul(fd(120, 2500).mul(14)),
+  nw = normalWorld.abs().pow(10),
+  nws = nw.div(nw.x.add(nw.y).add(nw.z)),
+  nfa = smoothstep(500, 120, dist),
+  nmp = (uv) => texture(rockT.n, uv).xy.mul(2).sub(1),
+  nX = nmp(P.zy.div(4)),
+  nY = nmp(P.xz.div(4)),
+  nZ = nmp(P.xy.div(4)),
+  dTex = vec3(nY.x.mul(nws.y).add(nZ.x.mul(nws.z)), nX.y.mul(nws.x).add(nZ.y.mul(nws.z)), nX.x.mul(nws.x).add(nY.y.mul(nws.y))).mul(nfa).mul(0.25),
+  sNm = texture(rockT.sn, P.xz.div(2.5)).xy.mul(2).sub(1),
+  dSnow = vec3(sNm.x, 0, sNm.y).mul(smoothstep(350, 40, dist)).mul(0), // off: the 2.5 m snow normal read as a repeating chain-mail pattern on slopes (any strength that showed at all)
+  gT = gW.sub(normalWorld.mul(dot(gW, normalWorld))),
   rl = rl1.mul(0.85).add(rl2.mul(0.15)).sub(0.5).mul(fd(120, 2800)),
   sl = normalWorld.y.oneMinus(),
   /* snow plasters faces to ~50 deg; steeper, rock on the ribs (r1 high), snow kept on ledges (sb) and in couloirs (nc), ragged at the small scale (r3) */
-  t = sl.add(r1.sub(0.5).mul(0.07)).add(r3.mul(0.025)).sub(smoothstep(0.3, 0.9, sb).mul(0.06)).sub(smoothstep(0.1, 0.4, nc).mul(0.015)).add(cvx.clamp(-1, 1).mul(0.05)).sub(rl.mul(0.16)).sub(r3.mul(0.03)).add(smoothstep(topU.sub(260), topU.sub(40), P.y).mul(r1.mul(0.25).add(0.1))),
+  t = sl.add(r1.sub(0.5).mul(0.07)).add(r1.mul(0.02)).sub(smoothstep(0.3, 0.9, sb).mul(0.06)).sub(smoothstep(0.1, 0.4, nc).mul(0.025)).sub(smoothstep(0.55, 0.8, mx_noise_float(vec3(P.x.div(45), P.y.div(5), P.z.div(45)).add(31))).mul(0.035).mul(fd(100, 1800))).add(cvx.clamp(-1, 1).mul(0.05)).sub(rl.mul(0.16)).add(smoothstep(topU.sub(260), topU.sub(40), P.y).mul(r1.mul(0.25).add(0.1))),
   rockD = smoothstep(0.375, 0.382, t).mul(snowy),
-  nw = normalWorld.abs().pow(10),
-  nws = nw.div(nw.x.add(nw.y).add(nw.z)),
   tpo = sc => P.mul(0.7071).div(sc),
-  tp = sc => texture(rockT.d, P.zy.div(sc)).r.mul(nws.x).add(texture(rockT.d, P.xz.div(sc)).r.mul(nws.y)).add(texture(rockT.d, P.xy.div(sc)).r.mul(nws.z)),
+  tq = sc => texture(rockT.d, P.zy.div(sc)).rgb.mul(nws.x).add(texture(rockT.d, P.xz.div(sc)).rgb.mul(nws.y)).add(texture(rockT.d, P.xy.div(sc)).rgb.mul(nws.z)),
+  tc3 = tq(3).mul(0.3).add(tq(11).mul(0.35)).add(tq(60).mul(0.35)),
+  tch = mix(vec3(1), tc3.div(tc3.r.max(0.15)).clamp(0.5, 1.6), 0.3),
+  tp = sc => tq(sc).r,
   td = tp(3).mul(0.3).add(tp(11).mul(0.35)).add(tp(60).mul(0.35)).mul(fd(300, 3500)).add(float(0.5).mul(smoothstep(300, 3500, dist))),
-  ck1 = smoothstep(0.035, 0.0, mx_noise_float(vec3(P.x.div(70), P.y.div(2.8), P.z.div(70)).add(4.3)).abs()),
-  ck2 = smoothstep(0.03, 0.0, mx_noise_float(vec3(P.x.div(3.4), P.y.div(55), P.z.div(55)).add(13.1)).abs()).max(smoothstep(0.03, 0.0, mx_noise_float(vec3(P.x.div(55), P.y.div(55), P.z.div(3.8)).add(7.7)).abs())),
-  crk = ck1.mul(fd(40, 900)).mul(0.6).max(ck2.mul(fd(60, 1800)).mul(0.8)),
   wx2 = mx_noise_float(P.div(130).add(3.7)),
   wm = mix(vec3(1.07, 1.0, 0.93), vec3(0.94, 1.0, 1.07), wx2.mul(0.5).add(0.5)).mul(mx_noise_float(P.div(45).add(9.1)).mul(0.18).add(1.05)),
-  rockCol = vec3(0.3, 0.29, 0.295).mul(wm).mul(td.sub(0.5).mul(2.6).add(1).max(0.25)).mul(mix(0.6, 1.4, smoothstep(-0.6, 0.7, cvx))).mul(crk.oneMinus().mul(0.8).add(0.2)).mul(rl.mul(0.45).add(1)).mul(lit.add(1).clamp(0.5, 1.6)).mul(mx_noise_float(P.div(320).add(2.2)).mul(0.28).add(1)).mul(mix(vec3(1), vec3(1.35, 0.95, 0.6), smoothstep(0.35, 0.6, mx_noise_float(vec3(P.x.div(45), P.y.div(14), P.z.div(45)).add(40))).mul(0.55))).mul(r1.mul(0.35).add(0.75)).mul(nc.mul(0.55).add(1)).mul(r2.mul(0.35).add(r3.mul(0.1)).add(0.75)),
+  rockCol = vec3(0.3, 0.29, 0.295).mul(tch).mul(wm).mul(td.sub(0.5).mul(2.6).add(1).max(0.25)).mul(mix(0.6, 1.4, smoothstep(-0.6, 0.7, cvx))).mul(rl.mul(0.45).add(1)).mul(lit.add(1).clamp(0.5, 1.6)).mul(mx_noise_float(P.div(320).add(2.2)).mul(0.28).add(1)).mul(mix(vec3(1), vec3(1.35, 0.95, 0.6), smoothstep(0.35, 0.6, mx_noise_float(vec3(P.x.div(45), P.y.div(14), P.z.div(45)).add(40))).mul(0.55))).mul(r1.mul(0.35).add(0.75)).mul(nc.mul(0.55).add(1)).mul(r2.mul(0.35).add(r3.mul(0.1)).add(0.75)),
   rk = smoothstep(0.5, 0.35, lum).max(rockD),
   gul = smoothstep(0.7, 0.8, sb.add(r3.mul(0.1))).max(smoothstep(0.3, 0.38, nc.add(r3.mul(0.08)))).max(smoothstep(0.22, 0.14, td).mul(0.85).mul(fd(100, 900))).mul(smoothstep(0.62, 0.45, sl)).mul(rk).mul(fd(300, 5000).max(fd(100, 900))),
   tint = mix(SNOWT.mul(r1.mul(1.4).clamp(0, 1).mul(0.08).add(0.92)), vec3(1), rockD),
   sm0 = smoothstep(0.3, 0.16, sl).mul(smoothstep(0.25, 0.5, lum)).mul(smoothstep(0.9, 0.8, lum)).mul(smoothstep(0.1, 0.2, vc.g.add(0.5))),
   gulM = mix(vec3(1), vec3(0.9, 0.945, 1.04).div(vc.max(1e-3)), gul.max(smoothstep(0.3, 0.16, sl).mul(smoothstep(0.3, 0.55, lum)).mul(smoothstep(0.92, 0.82, lum))));
- m.normalNode = bumpMap(hgt.add(td.mul(0.22).mul(rk)).add(rl.mul(70).mul(rk)), 3);
+ const nb = bumpMap(hgt.add(td.mul(0.22).mul(rk)).add(rl.mul(70).mul(rk)), 3);
+ m.normalNode = NOREL ? nb : nb.sub(transformNormalToView(gT).mul(rk)).sub(transformNormalToView(dTex.mul(rk).add(dSnow.mul(rk.oneMinus()))).mul(0.5)).normalize();
  const bare = smoothstep(0.5, 0.64, lum).oneMinus().max(cov).max(rockD).mul(gul.oneMinus());
  m.emissiveNode = sssN.mul(bare.oneMinus());
  m.clearcoatNode = bare.oneMinus();
