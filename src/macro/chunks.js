@@ -13,6 +13,7 @@ import { riverTrace } from './riverMesh.js';
 import { rockTrace, rocksFollow } from './rockMesh.js';
 import { canopyAt, CROWNS, onCrowns } from './canopy.js';
 import { S as AS } from '../state.js';
+import { AS as ASSETS } from '../lib/tex.js';
 import LOOK from './presets/look.json' with { type: 'json' };
 import LOD from './presets/lod.json' with { type: 'json' };
 import { NC, NV, chunkIndex, buildChunk, selectChunks, makeBook, ROOT } from './chunkgrid.js';
@@ -72,6 +73,46 @@ const setCRU = C => Object.keys(CRU).forEach(k => CRU[k].value.setRGB(...C[k]));
 setCRU(CROWNS);
 onCrowns(setCRU);
 const SNOWT = vec3(0.9, 0.955, 1.08);
+/* smooth downhill direction for the rib noise: the macro grid's height gradient (central difference over +-3 cells, then a 3x3 blur), baked to a half-float texture on each world publish.
+   The vertex normal it replaces flips between triangles and drew zigzags. topU = the highest ground (window y) for the wind-scoured summit rock */
+const topU = uniform(1e4);
+let grTex = null;
+const gradTex = () => {
+ const a = new Uint16Array(N * N * 4);
+ const t = new THREE.DataTexture(a, N, N, THREE.RGBAFormat, THREE.HalfFloatType);
+ t.minFilter = t.magFilter = THREE.LinearFilter;
+ t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+ return t;
+};
+const fillGrad = () => {
+ const h = macro.grid?.h;
+ if (!h) return;
+ const a = grTex.image.data, g = new Float32Array(N * N * 2), K = 6, at = (i, j) => h[Math.min(N - 1, Math.max(0, j)) * N + Math.min(N - 1, Math.max(0, i))];
+ let top = -1e9;
+ for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+  g[(j * N + i) * 2] = (at(i + K, j) - at(i - K, j)) / (2 * K * CELL);
+  g[(j * N + i) * 2 + 1] = (at(i, j + K) - at(i, j - K)) / (2 * K * CELL);
+  top = Math.max(top, h[j * N + i]);
+ }
+ for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) for (let c = 0; c < 2; c++) {
+  let t = 0;
+  for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) t += g[(Math.min(N - 1, Math.max(0, j + dj)) * N + Math.min(N - 1, Math.max(0, i + di))) * 2 + c];
+  a[(j * N + i) * 4 + c] = THREE.DataUtils.toHalfFloat(t / 9);
+ }
+ grTex.needsUpdate = true;
+ topU.value = top - (macro.world?.L0 ?? 0);
+};
+/* rock_08 (Poly Haven, CC0, assets/textures) in world space, triplanar */
+const rockT = (() => {
+ const L = (ch, srgb) => {
+  const t = new THREE.TextureLoader().load(`${ASSETS}textures/rock_08_${ch}_1k.jpg`);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  t.anisotropy = 8;
+  return t;
+ };
+ return { d: L('diff', 1) };
+})();
 const mkMat = () => {
  /* snowMat's look (sheen, clearcoat, sss emissive, colour) without the snow normal map: it aliases at 10 km; slopes light from the vertex normals */
  const m = new THREE.MeshPhysicalNodeMaterial();
@@ -107,24 +148,35 @@ const mkMat = () => {
   bm = smoothstep(0.1, 0.45, mx_noise_float(P.div(260).add(6.6))),
   sb = mx_noise_float(P.div(90).add(4.4)).mul(14).add(P.y).add(P.x.mul(0.06)).mul(2 * Math.PI / 37).sin().add(mx_noise_float(P.div(9).add(5.1)).mul(0.5)).add(mx_noise_float(P.div(33).add(8.1)).mul(0.6)).mul(bm),
   rip = mx_noise_float(vec3(P.x.div(4.5), P.y.div(30), P.z.div(1.7)).add(2.5)).mul(fd(40, 450)),
-  dd = normalWorld.xz.normalize(),
+  gat = (ox, oz) => texture(grTex ??= gradTex()).sample(vec2(positionWorld.x.add(wxu).add(ox).add(HALF).div(CELL).add(0.5).div(N), positionWorld.z.add(wzu).add(oz).add(HALF).div(CELL).add(0.5).div(N))).xy,
+  gr = gat(0, 0),
+  gdir = v => v.negate().div(length(v).max(1e-4)),
+  coh = dot(gdir(gr), gdir(gat(240, 0))).min(dot(gdir(gr), gdir(gat(-240, 0)))).min(dot(gdir(gr), gdir(gat(0, 240)))).min(dot(gdir(gr), gdir(gat(0, -240)))),
+  dd = gr.negate().div(length(gr).max(1e-4)),
   uu = P.x.mul(dd.y.negate()).add(P.z.mul(dd.x)),
   ww = P.x.mul(dd.x).add(P.z.mul(dd.y)),
-  nc = mx_noise_float(vec3(uu.div(26), ww.div(170), P.y.div(150)).add(8.8)).mul(0.7).add(mx_noise_float(vec3(uu.div(5.5), ww.div(60), P.y.div(60)).add(1.8)).mul(0.15).mul(fd(400, 3500))),
+  nc = smoothstep(0.5, 1.1, length(gr)).mul(smoothstep(0.35, 0.8, coh)).mul(mx_noise_float(vec3(uu.div(24), P.y.div(110), P.y.div(400)).add(8.8)).mul(0.7).add(mx_noise_float(vec3(uu.div(6), P.y.div(30), P.y.div(120)).add(1.8)).mul(0.3).mul(fd(400, 3500)))),
   hgt = r1.mul(1.4).add(r2.mul(0.12)).add(r3.mul(0.01)).add(sb.mul(0.2).mul(fd(300, 3500))).add(rip.mul(0.05)),
   vc = vertexColor(),
   lum = dot(vc, vec3(1 / 3)),
   snowy = smoothstep(0.8, 0.95, lum),
   sl = normalWorld.y.oneMinus(),
   /* snow plasters faces to ~50 deg; steeper, rock on the ribs (r1 high), snow kept on ledges (sb) and in couloirs (nc), ragged at the small scale (r3) */
-  t = sl.add(r1.sub(0.5).mul(0.07)).add(r3.mul(0.025)).sub(smoothstep(0.3, 0.9, sb).mul(0.06)).sub(smoothstep(0.1, 0.4, nc).mul(0.14)).add(smoothstep(-0.1, -0.4, nc).mul(0.07)),
+  t = sl.add(r1.sub(0.5).mul(0.07)).add(r3.mul(0.025)).sub(smoothstep(0.3, 0.9, sb).mul(0.06)).sub(smoothstep(0.1, 0.4, nc).mul(0.14)).add(smoothstep(-0.1, -0.4, nc).mul(0.07)).add(smoothstep(topU.sub(260), topU.sub(40), P.y).mul(r1.mul(0.25).add(0.1))),
   rockD = smoothstep(0.37, 0.39, t).mul(snowy),
-  rockCol = vec3(0.2, 0.2, 0.215).mul(nc.mul(0.55).add(1)).mul(r2.mul(0.35).add(r3.mul(0.1)).add(0.75)),
+  nw = normalWorld.abs().pow(4),
+  nws = nw.div(nw.x.add(nw.y).add(nw.z)),
+  tp = sc => texture(rockT.d, P.zy.div(sc)).r.mul(nws.x).add(texture(rockT.d, P.xz.div(sc)).r.mul(nws.y)).add(texture(rockT.d, P.xy.div(sc)).r.mul(nws.z)),
+  td = tp(6).mul(0.6).add(tp(19).mul(0.4)).mul(fd(150, 2500)).add(float(0.5).mul(smoothstep(150, 2500, dist))),
+  wx2 = mx_noise_float(P.div(130).add(3.7)),
+  wm = mix(vec3(1.07, 1.0, 0.93), vec3(0.94, 1.0, 1.07), wx2.mul(0.5).add(0.5)).mul(mx_noise_float(P.div(45).add(9.1)).mul(0.18).add(1.05)),
+  rockCol = vec3(0.2, 0.2, 0.215).mul(wm).mul(td.mul(1.7).add(0.35)).mul(r1.mul(0.35).add(0.75)).mul(nc.mul(0.55).add(1)).mul(r2.mul(0.35).add(r3.mul(0.1)).add(0.75)),
   rk = smoothstep(0.5, 0.35, lum).max(rockD),
-  gul = smoothstep(0.7, 0.8, sb.add(r3.mul(0.1))).max(smoothstep(0.3, 0.38, nc.add(r3.mul(0.08)))).mul(smoothstep(0.62, 0.45, sl)).mul(rk).mul(fd(300, 5000)),
+  gul = smoothstep(0.7, 0.8, sb.add(r3.mul(0.1))).max(smoothstep(0.3, 0.38, nc.add(r3.mul(0.08)))).max(smoothstep(0.22, 0.14, td).mul(0.85).mul(fd(100, 900))).mul(smoothstep(0.62, 0.45, sl)).mul(rk).mul(fd(300, 5000).max(fd(100, 900))),
   tint = mix(SNOWT.mul(r1.mul(1.4).clamp(0, 1).mul(0.08).add(0.92)), vec3(1), rockD),
-  gulM = mix(vec3(1), vec3(0.9, 0.945, 1.04).div(vc.max(1e-3)), gul);
- m.normalNode = bumpMap(hgt, 3);
+  sm0 = smoothstep(0.3, 0.16, sl).mul(smoothstep(0.25, 0.5, lum)).mul(smoothstep(0.9, 0.8, lum)).mul(smoothstep(0.1, 0.2, vc.g.add(0.5))),
+  gulM = mix(vec3(1), vec3(0.9, 0.945, 1.04).div(vc.max(1e-3)), gul.max(smoothstep(0.3, 0.16, sl).mul(smoothstep(0.3, 0.55, lum)).mul(smoothstep(0.92, 0.82, lum))));
+ m.normalNode = bumpMap(hgt.add(td.mul(0.12).mul(rk)), 3);
  const bare = smoothstep(0.5, 0.64, lum).oneMinus().max(cov).max(rockD).mul(gul.oneMinus());
  m.emissiveNode = sssN.mul(bare.oneMinus());
  m.clearcoatNode = bare.oneMinus();
@@ -226,6 +278,8 @@ function on() {
  wxu.value = macro.world.wx;
  wzu.value = macro.world.wz;
  refill();
+ grTex ??= gradTex();
+ fillGrad();
  windowShade(true);
  ver = -1;
 }
