@@ -229,7 +229,8 @@ function impMatFor(s) {
   cov = cov0, // spruce: the bake of the real tree already has its gaps
   tint = r.mul(0.3).add(0.85).mul(vec3(r2.mul(0.08).add(0.96), 1, float(1.04).sub(r2.mul(0.08)))), // per-tree tint, like the window's instance colours
   mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
- mat.positionNode = ctr.add(rw.mul(positionLocal.x.mul(U.R).mul(2).mul(sc))).add(uw.mul(positionLocal.y.sub(0.5).mul(U.R).mul(2).mul(sc)));
+ // spruce: the 128 px bake cell loses about 7 % of the crown's width at the twig tips (measured near 44.3 vs impostor 41 of 128), so the card is 7 % wider
+ mat.positionNode = ctr.add(rw.mul(positionLocal.x.mul(U.R).mul(2).mul(sc).mul(kd === 0 ? 1.07 : 1))).add(uw.mul(positionLocal.y.sub(0.5).mul(U.R).mul(2).mul(sc)));
  const cb0 = A.rgb.div(A.a.max(1e-3)).mul(tint),
   lum0 = cb0.dot(vec3(0.3, 0.59, 0.11)),
   /* the spruce bake is pale (needle card x snow, mean lum 0.8) where the window's trees read dark green: its tone is kept as the shading only, over the window's green; snow only on the brightest texels */
@@ -655,16 +656,16 @@ function limbGeo(seed) {
   };
  // a leaning, slightly bent trunk (not a straight pole); forks start low and climb, a few limbs long and a few short
  const th = 0.38 + 0.2 * h(77),
-  lean = new THREE.Vector3((h(80) - 0.5) * 0.12, 0, (h(81) - 0.5) * 0.12),
-  tp = f => new THREE.Vector3(lean.x * f * f + Math.sin(f * 5 + h(82) * 6) * 0.008, th * f, lean.z * f * f + Math.cos(f * 4 + h(83) * 6) * 0.008);
- for (let i = 0; i < 4; i++) seg(i ? tp(i / 4) : new THREE.Vector3(0, -0.02, 0), tp((i + 1) / 4), 0.014 - 0.0025 * i, 0.014 - 0.0025 * (i + 1));
+  lean = new THREE.Vector3((h(80) - 0.5) * 0.2, 0, (h(81) - 0.5) * 0.2),
+  tp = f => new THREE.Vector3(lean.x * f * f + Math.sin(f * 5 + h(82) * 6) * 0.016, th * f, lean.z * f * f + Math.cos(f * 4 + h(83) * 6) * 0.016);
+ for (let i = 0; i < 6; i++) seg(i ? tp(i / 6) : new THREE.Vector3(0, -0.02, 0), tp((i + 1) / 6), [0.03, 0.017, 0.0125, 0.0105, 0.0085, 0.0065][i], [0.017, 0.0125, 0.0105, 0.0085, 0.0065, 0.0045][i]); // root flare, then a steady taper
  const nl = 6 + Math.floor(h(84) * 4);
  for (let i = 0; i < nl; i++) {
   const f = 0.32 + 0.68 * ((i + h(n++) * 0.8) / nl),
    az = i * 2.4 + h(n++) * 1.2,
    el = 0.3 + h(79) * 0.5 + h(n++) * 0.7,
    o = tp(Math.min(f, 1));
-  grow(o, new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)).normalize(), (0.12 + 0.3 * h(78) * (1.1 - f * 0.5)) + 0.12 * h(n++), 0.0065, 1);
+  grow(o, new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)).normalize(), (0.12 + 0.3 * h(78) * (1.1 - f * 0.5)) + 0.12 * h(n++), 0.0045, 1);
  }
  const g = new THREE.BufferGeometry();
  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
