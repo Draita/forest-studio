@@ -201,7 +201,6 @@ const mkMat = () => {
  m.colorNode = materialColor.mul(tint).mul(gulM).mul(mix(vec3(1), rockCol.div(vc.max(1e-3)), rockD)).mul(mix(1, mix(0.55, 1.3, smoothstep(-0.6, 0.7, cvx)), rk.mul(rockD.oneMinus()))).mul(mix(vec3(1), crown.div(vc.max(1e-3)), cov)).mul(shade(texture(shTex))).mul(slopeF()).mul(macroBright);
  /* the window draws max(|x|, |z|) < 450: discard it here. A mask, not alphaTest: Live's G-buffer reads alphaTest > 0 as a thin foliage card
     (pipe.js diffuseColor.a), which the probe GI lights partly from below (wrong for ground) */
- m.maskNode = max(abs(positionWorld.x), abs(positionWorld.z)).greaterThanEqual(450);
  return m;
 };
 
@@ -325,8 +324,10 @@ function lakeLevel(x, z) {
  return l >= 0 ? macro.grid.lakes[l].level - w.L0 : null;
 }
 const Mice = (x, z) => {
- const m = macro.S.M(x, z);
- if (Math.max(Math.abs(x), Math.abs(z)) < 450) return m;
+ let m = macro.S.M(x, z);
+ const d = Math.max(Math.abs(x), Math.abs(z));
+ /* under the window the macro lies 3 m below the window ground, so depth hides it: no discard (a discarded macro fragment left a sky-coloured hole over window crests) */
+ if (d < 450) return Math.min(m, ctx.Ht(x, z) - 3);
  const lv = lakeLevel(x, z);
  return lv == null ? m : Math.max(m, lv);
 };
