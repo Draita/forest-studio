@@ -149,7 +149,7 @@ const copyRT = (R, t, w, h) => {
 function impMatFor(s) {
  const inst = attribute('inst', 'vec4'),
   w = inst.w,
-  U = { tA: texture(new THREE.Texture()), tN: texture(new THREE.Texture()), r: uniform(1), y0: uniform(0), h: uniform(1), dw: uniform(1), dh: uniform(1), cut: uniform(0) },
+  U = { tA: texture(new THREE.Texture()), tN: texture(new THREE.Texture()), r: uniform(1), y0: uniform(0), h: uniform(1), dw: uniform(1), dh: uniform(1), cut: uniform(0), win: uniform(1) },
   yaw = w.mod(512).div(512).mul(TAU),
   cr = CROP[kindOf(s)],
   sc = w.div(512).floor().div(600).mul(HT(s)).div(U.h.mul(1 - cr)), // the bake's top at the macro tree's height, its cropped base on the ground
@@ -202,7 +202,7 @@ function impMatFor(s) {
   sn = smoothstep(0.3, 0.6, lum).mul(0.7); // snow on the branches: white with soft shading, not blue-grey blotches
  mat.colorNode = mix(cb, vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(mix(float(0.95), float(GAIN[kindOf(s)]), smoothstep(200, 800, dist)), float(1), sn));
  /* hashed alpha (per screen pixel) against the coverage: a leafless crown bakes as faint twig alpha that a plain alphaTest .5 cut to bare trunks; hashed it reads as the grey twig haze it is */
- mat.opacityNode = mix(float(1), smoothstep(60, 120, dist), nearFade()).greaterThan(ign()).and(smoothstep(U.cut.sub(25), U.cut, dist).greaterThan(ign())).and(cov.mul(farOut()).greaterThan(mix(float(0.3), ign(), smoothstep(300, 1000, dist)))).select(1, 0);
+ mat.opacityNode = mix(float(1), smoothstep(U.cut.mul(0.4).min(60), U.cut.min(120).max(1), dist), nearFade().mul(U.win)).greaterThan(ign()).and(smoothstep(U.cut.sub(25), U.cut, dist).greaterThan(ign())).and(cov.mul(farOut()).greaterThan(mix(float(0.3), ign(), smoothstep(300, 1000, dist)))).select(1, 0);
  mat.alphaTest = 0.5;
  mat.normalNode = X.mul(nq.x).add(Z.cross(X).mul(nq.y)).add(Z.mul(nq.z)).normalize();
  mat.name = 'macroTreesImp';
@@ -382,6 +382,8 @@ const THIN = new Map(),
    n1 = nz(q.x.floor().add(q.y.floor().mul(57.3)).add(q.z.floor().mul(131.1))),
    q2 = positionLocal.mul(vec3(1.3, 1.1, 1.3)),
    n2 = nz(q2.x.floor().add(q2.y.floor().mul(91.7)).add(q2.z.floor().mul(17.9)));
+  m.opacityNode = smoothstep(3.5, 7, positionWorld.sub(cameraPosition).length()).greaterThan(ign()).select(1, 0); // inside a crown the core's faceted triangles are gone
+  m.alphaTest = 0.5;
   m.colorNode = vec3(0.012, 0.02, 0.019).mul(n1.mul(0.9).add(0.45)).mul(n2.mul(0.5).add(0.75)); // near-black blue-green, only a backdrop for the cards
   return m;
  })();
@@ -434,12 +436,12 @@ function nearHide(s) {
  NEAR[s]?.ims.forEach(im => (im.visible = false));
  if (NEAR[s]?.cone) NEAR[s].cone.visible = false;
  const m = IMP[s]?.mat;
- if (m) m.userData.U.cut.value = 0;
+ if (m) (m.userData.U.cut.value = 0), (m.userData.U.win.value = 0); // no real meshes of this shape: the impostor stays all the way in
 }
 function nearUpdate(cp, ca, changed) {
  const off = !!globalThis.fs?.noMacroImp || globalThis.fs?.noNear;
  const fl = [globalThis.fs?.noNearMesh, globalThis.fs?.noNearCone, globalThis.fs?.noNearAO].join(); // console profiling switches
- if (!changed && !off && fl === nat.fl && Math.hypot(cp.x - nat.x, cp.z - nat.z) < NMOVE && Math.abs(ca - nat.a) < 0.14) return;
+ if (!changed && !off && fl === nat.fl && Math.hypot(cp.x - nat.x, cp.z - nat.z) < NMOVE && Math.abs(ca - nat.a) < 0.08) return;
  nat.fl = fl;
  nat.x = cp.x;
  nat.z = cp.z;
@@ -464,7 +466,7 @@ function nearUpdate(cp, ca, changed) {
     d2 = dx * dx + dz * dz;
    if (d2 > R2) continue;
    nsph.center.set(b[i * 4], b[i * 4 + 1] + 10, b[i * 4 + 2]);
-   nsph.radius = 28;
+   nsph.radius = 48;
    if (d2 > 900 && !fr.intersectsSphere(nsph)) continue;
    C.push([s, i, d2]);
   }
@@ -546,23 +548,34 @@ function nearUpdate(cp, ca, changed) {
     im.instanceMatrix.array.set(A);
     im.instanceColor.array.set(Cc);
     im.instanceMatrix.needsUpdate = im.instanceColor.needsUpdate = true;
-    im.count = nn;
-    im.visible = nn > 0 && !ST.tracing && !globalThis.fs?.noNearMesh;
+    // first time: one far-away, tiny instance is drawn so the pipeline compiles now, not at the first near view
+    const prime = !nn && !im.userData.primed;
+    if (prime) {
+     im.userData.primed = 1;
+     im.instanceMatrix.array.set([1e-4, 0, 0, 0, 0, 1e-4, 0, 0, 0, 0, 1e-4, 0, 0, -1e5, 0, 1]);
+    }
+    im.count = prime ? 1 : nn;
+    im.visible = (nn > 0 || prime) && !ST.tracing && !globalThis.fs?.noNearMesh;
    });
   });
   if (n.cone) {
    let o = 0;
    AA.forEach((A, k) => (n.cone.instanceMatrix.array.set(A, o * 16), n.cone.instanceColor.array.set(CC[k], o * 3), (o += A.length / 16)));
    n.cone.instanceMatrix.needsUpdate = n.cone.instanceColor.needsUpdate = true;
-   n.cone.count = o;
-   n.cone.visible = o > 0 && !ST.tracing && !globalThis.fs?.noNearCone;
+   const pc = !o && !n.cone.userData.primed;
+   if (pc) (n.cone.userData.primed = 1, n.cone.instanceMatrix.array.set([1e-4, 0, 0, 0, 0, 1e-4, 0, 0, 0, 0, 1e-4, 0, 0, -1e5, 0, 1]), (n.cone.instanceMatrix.needsUpdate = true));
+   n.cone.count = pc ? 1 : o;
+   n.cone.visible = (o > 0 || pc) && !ST.tracing && !globalThis.fs?.noNearCone;
   }
   // the impostors dissolve out under the real trees only while this cap holds them all (past it the farthest keep their impostor: cut shrinks to the farthest real tree)
+  e.mat.userData.U.win.value = 1;
   e.mat.userData.U.cut.value = C.length >= NMAX ? Math.max(0, Math.min(NR[2] - 25, Math.sqrt(C[NMAX - 1][2]) - 4)) : NR[2] - 25;
  }
- aoMesh.count = aoN;
+ const pa = !aoN && !aoMesh.userData.primed;
+ if (pa) (aoMesh.userData.primed = 1, aoMesh.instanceMatrix.array.set([1e-4, 0, 0, 0, 0, 1e-4, 0, 0, 0, 0, 1e-4, 0, 0, -1e5, 0, 1]));
+ aoMesh.count = pa ? 1 : aoN;
 
- aoMesh.visible = aoN > 0 && !ST.tracing && !globalThis.fs?.noNearAO;
+ aoMesh.visible = (aoN > 0 || pa) && !ST.tracing && !globalThis.fs?.noNearAO;
  aoMesh.instanceMatrix.needsUpdate = true;
 }
 // ---- streaming
