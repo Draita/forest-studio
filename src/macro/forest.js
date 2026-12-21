@@ -81,7 +81,10 @@ function makeMat(kind) {
   inner = smoothstep(1, 0.8, edge);
   tr = tk.select(1, 0);
   /* leafless crown: dithered twig mass, sparser toward the rim, sky shows through */
-  m = edge.lessThan(1).and(px.greaterThan(float(0.3).add(edge.mul(0.35)))).or(tk);
+  const ang = atan(e.y, e.x).div(Math.PI * 2).add(1),
+   tw = fract(ang.mul(13).add(edge.mul(0.25)).add(r)).sub(0.5).abs().lessThan(float(0.045).add(edge.mul(0.04))), // radial boughs
+   fine = fract(hash(screenCoordinate.x.add(screenCoordinate.y.mul(4099)))); // per-pixel twig dither (a cell grid read as blocks up close)
+  m = edge.lessThan(1).and(tw.and(edge.greaterThan(0.18)).and(dist.greaterThan(90)).or(fine.greaterThan(float(0.62).add(edge.mul(0.25))))).or(tk);
  }
  m = m.and(mix(float(1), smoothstep(60, 120, dist), nearFade()).greaterThan(ign())).and(farOut().greaterThan(ign())); // dithered fade-in 150-300 m, fade-out 2.2-2.6 km
  const base = vec3(...FIG[kind]).mul(r.mul(0.4).add(0.8)).mul(vec3(r2.mul(0.2).add(0.9), 1, float(1.1).sub(r2.mul(0.2)))),
@@ -132,7 +135,7 @@ function windowShapes() {
 function pick(s, W) {
  const k = kindOf(s),
   fam = k === 3 ? null : famOf(SP[SPECIES[(s / 3) | 0]].preset),
-  ok = e => (k === 3 ? e.snag : e.adult),
+  ok = e => (k === 3 ? e.snag : k === 0 ? e.adult : e.adult || e.snag), // a leafless broadleaf has no cards (reads as a snag): its twig crown is the bake
   c = W.filter(e => ok(e) && famOf(e.P) === fam),
   f = c.length ? c : W.filter(e => ok(e) && (k === 3 || (famOf(e.P) === 'Pine') === (k === 0)));
  return f.length ? f[(k === 3 ? s - 15 : s % 3) % f.length] : null;
@@ -186,20 +189,20 @@ function impMatFor(s) {
   r2 = nz(w.div(512).floor()),
   dist = positionWorld.sub(cameraPosition).length(),
   /* coverage lift (thin needles and twigs bake as faint alpha, mips average it further) */
-  cov = A.a.mul(ml.mul(0.35).add(1.3)).mul(COVK[kd]).min(1),
+  cov = kd > 0 ? smoothstep(0.03, 0.3, A.a.mul(ml.mul(0.5).add(1.4))).mul(0.92) : A.a.mul(ml.mul(0.35).add(1.3)).mul(COVK[kd]).min(1), // bare crowns: twig contrast, not haze
   tint = r.mul(0.3).add(0.85).mul(vec3(r2.mul(0.08).add(0.96), 1, float(1.04).sub(r2.mul(0.08)))), // per-tree tint, like the window's instance colours
   mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
  mat.positionNode = ctr.add(rw.mul(positionLocal.x.mul(U.R).mul(2).mul(sc))).add(uw.mul(positionLocal.y.sub(0.5).mul(U.R).mul(2).mul(sc)));
  const cb0 = A.rgb.div(A.a.max(1e-3)).mul(tint),
   lum0 = cb0.dot(vec3(0.3, 0.59, 0.11)),
-  ndl = vec3(0.045, 0.075, 0.07).mul(lum0.mul(2.4).add(0.45)), // conifer needles: dark blue-green keyed by the bake's own shading
-  cb = kd === 0 ? mix(cb0, ndl, 0.9) : cb0,
+  ndl = vec3(0.09, 0.2, 0.12).mul(lum0.mul(3).add(0.6)), // spruce green keyed by the bake's own shading, lifted
+  cb = kd === 0 ? mix(cb0, ndl, 0.45).mul(1.5) : cb0,
   lum = cb.dot(vec3(0.3, 0.59, 0.11)),
   sn = smoothstep(0.3, 0.6, lum).mul(0.7); // snow on the branches: white with soft shading
  mat.colorNode = mix(cb, vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(mix(float(0.95), float(GAIN[kd]), smoothstep(200, 800, dist)), float(1), sn));
  /* hashed alpha against the coverage: a leafless crown bakes as faint twig alpha that a plain alphaTest .5 cut to bare trunks (hashed it reads as the grey twig haze it is) */
  const fadeIn = mix(float(1), smoothstep(U.cut.mul(0.4).min(60), U.cut.min(120).max(1), dist), nearFade().mul(U.win)).greaterThan(ign());
- mat.opacityNode = fadeIn.and(smoothstep(U.cut.sub(25), U.cut, dist).greaterThan(ign())).and(cov.mul(farOut()).greaterThan(mix(float(0.3), ign(), smoothstep(300, 1000, dist)))).select(1, 0);
+ mat.opacityNode = fadeIn.and(mix(float(2), smoothstep(8, 30, dist), U.win).greaterThan(ign())).and(smoothstep(U.cut.sub(25), U.cut, dist).greaterThan(ign())).and(cov.mul(farOut()).greaterThan(mix(float(0.3), ign(), smoothstep(300, 1000, dist)))).select(1, 0);
  mat.alphaTest = 0.5;
  mat.normalNode = cameraViewMatrix.mul(vec4(nW, 0)).xyz.normalize();
  mat.name = 'macroTreesImp';
@@ -343,6 +346,7 @@ function takeBakes() {
   if (shapes[s] && shapes[s].material.name !== 'macroTreesImp') (shapes[s].material.dispose(), (shapes[s].material = mat)); // the silhouette clone goes
  }
  for (const [k, I] of HB) if (!IMP.some(o => o?.src === k && o.cr === I.cr)) (I.rts.forEach(o => o.dispose()), HB.delete(k));
+ if (globalThis.fs) globalThis.fs.impDbg = [...Array(NS)].map((_, i) => (IMP[i] ? 1 : 0) + ':' + kindOf(i));
  scanDt = wait ? 200 : 2000; // a bake still to come: look again soon
  waits = wait ? waits + 1 : 0;
  return wait && waits < 50; // keeps the editor awake for it, ~10 s at most (a bake that never comes must not hold it awake)
@@ -480,7 +484,7 @@ const THIN = new Map(),
    n1 = nz(q.x.floor().add(q.y.floor().mul(57.3)).add(q.z.floor().mul(131.1))),
    q2 = positionLocal.mul(vec3(1.3, 1.1, 1.3)),
    n2 = nz(q2.x.floor().add(q2.y.floor().mul(91.7)).add(q2.z.floor().mul(17.9)));
-  m.opacityNode = smoothstep(40, 60, positionWorld.sub(cameraPosition).length()).greaterThan(ign()).select(1, 0); // gone within the full-detail band (LOD 0 under 35 m): up close the real cards carry the crown and the solid core read as stacked grey cones
+  m.opacityNode = smoothstep(40, 60, positionWorld.sub(cameraPosition).length()).mul(smoothstep(110, 70, cameraPosition.y.sub(positionWorld.y))).greaterThan(ign()).select(1, 0); // also gone seen from high above: the cards carry the crown, a solid black cone read as angular black blobs; // gone within the full-detail band (LOD 0 under 35 m): up close the real cards carry the crown and the solid core read as stacked grey cones
   m.alphaTest = 0.5;
   m.colorNode = vec3(0.012, 0.02, 0.019).mul(n1.mul(0.9).add(0.45)).mul(n2.mul(0.5).add(0.75)); // near-black blue-green, only a backdrop for the cards
   return m;
@@ -673,7 +677,7 @@ function nearUpdate(cp, ca, changed) {
  if (pa) (aoMesh.userData.primed = 1, aoMesh.instanceMatrix.array.set([1e-4, 0, 0, 0, 0, 1e-4, 0, 0, 0, 0, 1e-4, 0, 0, -1e5, 0, 1]));
  aoMesh.count = pa ? 1 : aoN;
 
- aoMesh.visible = (aoN > 0 || pa) && !ST.tracing && !globalThis.fs?.noNearAO;
+ aoMesh.visible = !!globalThis.fs?.nearAO && (aoN > 0 || pa) && !ST.tracing; // off: the flat discs cut the slope into grey wedges and dark halos
  aoMesh.instanceMatrix.needsUpdate = true;
 }
 // ---- streaming
