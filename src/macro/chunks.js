@@ -99,6 +99,8 @@ const fineTex = () => {
  t.anisotropy = 8;
  return t;
 };
+/* the slope texture for the far ring (ring.js), which is built from the same ground */
+export const fineT = () => (fnTex ??= fineTex());
 const fillFine = () => {
  const h = macro.grid?.hf;
  if (!h) return;
@@ -137,7 +139,7 @@ const fillGrad = () => {
  topU.value = top - (macro.world?.L0 ?? 0);
 };
 /* rock_08 (Poly Haven, CC0, assets/textures) in world space, triplanar */
-const rockT = (() => {
+export const rockT = (() => {
  const L = (ch, srgb) => {
   const t = new THREE.TextureLoader().load(`${ASSETS}textures/rock_08_${ch}_1k.jpg`);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
