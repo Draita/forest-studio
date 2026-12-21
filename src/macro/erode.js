@@ -29,7 +29,7 @@ export function findPeaks(h, n, CELL, HALF, peaks, mtnH) {
 }
 export function erode(o) {
   const { n, CELL, fill, accum, U, h0, mtnH, ero, s, hs, vn } = o, HALF = n * CELL / 2 - CELL / 2, M = n * n, h = new Float32Array(M), ND = [1, 1, 1, 1, 1.414, 1.414, 1.414, 1.414].map(v => v * CELL);
-  const steps = 560, RE = 40, UM = 4.2 * (.7 + .6 * ero), K = 7, m = .45, kd = .02, tUp = .7, tRock = 1.45;
+  const steps = 560, RE = 40, UM = 21 * (.7 + .6 * ero), K = 17, m = .45, kd = .02, tUp = .7, tRock = 1.45;
   for (let c = 0; c < M; c++) h[c] = h0[c] + (1.2 + 22 * sst(.25, .6, U[c])) * hs(c % n, c / n | 0, s + 310);
   const kh = new Float32Array(M); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = i * CELL - HALF, z = j * CELL - HALF, bd = .5 + .5 * Math.sin((x * .8 + z * .6) / 620 + 3 * vn(x / 2500, z / 2500, s + 330)); kh[j * n + i] = .5 + .9 * sst(.3, .7, .6 * vn(x / 3000 + 4, z / 3000, s + 331) + .4 * bd); }
   const Fc = new Float32Array(M), dU = new Float32Array(M), tal = new Float32Array(M);
@@ -46,7 +46,7 @@ export function erode(o) {
   }
   thermal(6);
   /* rescale to the scene's altitude range */
-  const srt = Float32Array.from(h).sort(); const mx = srt[M * .998 | 0]; const sc = (mtnH - 150) * .92 / Math.max(1, mx); globalThis.DBGS?.(sc); for (let c = 0; c < M; c++) h[c] = 150 + h[c] * sc;
+  let mx = 0; for (let c = 0; c < M; c++) mx = Math.max(mx, h[c]); const sc = (mtnH - 150) / Math.max(1, mx); globalThis.DBGS?.(sc); for (let c = 0; c < M; c++) h[c] = 150 + h[c] * sc;
   /* glacial: above the ELA, U-valleys (parabolic, width ~ sqrt(A)) around channels and cirque bowls at channel heads */
   const ela = 150 + .55 * mtnH; fl = fill(h, .001); acc = accum(fl, n);
   const D = new Float32Array(M).fill(1e9), B = new Float32Array(M), R = new Float32Array(M), W0 = new Float32Array(M), TH = 70, TT = 220;
@@ -56,9 +56,9 @@ export function erode(o) {
   for (let j = n - 1; j >= 0; j--) for (let i = n - 1; i >= 0; i--) { const c = j * n + i; if (i < n - 1) rel(c, c + 1, 1); if (j < n - 1) rel(c, c + n, 1); if (i < n - 1 && j < n - 1) rel(c, c + n + 1, 1.41); if (j < n - 1 && i) rel(c, c + n - 1, 1.41); }
   for (let c = 0; c < M; c++) { const d = D[c] * CELL; if (D[c] > 45 || d >= R[c] * 1.4 || W0[c] <= 0) continue; const fw = R[c] * .18, e = Math.max(0, d - fw), tg = B[c] + 6 + .9 * e * e / R[c]; if (h[c] > tg) h[c] += (tg - h[c]) * W0[c]; }
   thermal(16);
-  /* lakes: scoop basins into a few mid-order, low-slope valley cells (hash-ranked, spaced >= 900 m); the later raw-vs-filled test turns them into lakes */
-  { fl = fill(h, .001); acc = accum(fl, n); const cand = []; for (let j = 12; j < n - 12; j++) for (let i = 12; i < n - 12; i++) { const c = j * n + i, sl = Math.hypot(h[c + 1] - h[c - 1], h[c + n] - h[c - n]) / (2 * CELL); if (acc[c] > 60 && acc[c] < 2500 && sl < .3 && h[c] > 180 && h[c] < 900) cand.push([hs(i, j, s + 320), i, j]); }
-    cand.sort((a, b) => a[0] - b[0]); const lk = []; for (const [, i, j] of cand) { if (lk.length >= 16) break; if (lk.some(q => Math.hypot(q[0] - i, q[1] - j) < 45)) continue; lk.push([i, j]); const R = 8 + (hs(i, j, s + 321) * 4 | 0), dep = 9 + 6 * hs(i, j, s + 322), b = h[j * n + i]; for (let dj = -R; dj <= R; dj++) for (let di = -R; di <= R; di++) { const d = Math.hypot(di, dj) / R; if (d < 1) { const q = (j + dj) * n + i + di; h[q] = Math.min(h[q], b - dep * (1 - d * d)); } } } }
+  { let m2 = 0; for (let c = 0; c < M; c++) m2 = Math.max(m2, h[c]); const k2 = (mtnH - 150) / Math.max(1, m2 - 150); for (let c = 0; c < M; c++) h[c] = 150 + (h[c] - 150) * k2; }
+  /* glacial scour: overdeepen trough floors (big drainage area) in a few places so the later raw-vs-filled test finds closed depressions there (the lakes) */
+  { fl = fill(h, .001); acc = accum(fl, n); for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const c = j * n + i; if (acc[c] > 300) { const x = i * CELL - HALF, z = j * CELL - HALF; h[c] -= 16 * sst(.62, .8, vn(x / 650, z / 650, s + 340)) * sst(300, 800, acc[c]); } } }
   for (let c = 0; c < M; c++) h[c] = Math.min(h[c], mtnH);
   return h;
 }

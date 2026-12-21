@@ -4,15 +4,17 @@
 import { vn } from './height.js';
 import { sstep } from '../lib/util.js';
 
-export function detailH(x, z, y, slope, seed = 0) {
+export function detailH(x, z, y, slope, seed = 0, gx = 0, gz = 0) {
   const st = sstep(0.45, 1.1, slope);
   if (st <= 0) return 0;
-  let g = 0, amp = 3.2, fx = x / 22, fz = z / 22, damp = 0, px = 0;
-  for (let k = 0; k < 4; k++) {
-    const a = vn(fx, fz, seed + 500 + k * 5), b = vn(fx + 0.07, fz, seed + 500 + k * 5), r = 1 - Math.abs(2 * a - 1);
-    damp += Math.abs(b - a) * 16;
-    g += amp * r * r / (1 + damp);
-    amp *= 0.5; fx = fx * 2.1 + 5.1; fz = fz * 2.1 - 3.3; px = a;
+  /* gullies are ridged noise stretched along the local fall line (gx, gz = macro gradient): parallel couloirs and spurs, amplitude follows the slope */
+  const gl = Math.hypot(gx, gz) || 1, ux = gx / gl, uz = gz / gl;
+  const q = x * -uz + z * ux, a = x * ux + z * uz;
+  let g = 0, amp = 4.2, fq = q / 20, fa = a / 120;
+  for (let k = 0; k < 3; k++) {
+    const r = 1 - Math.abs(2 * vn(fq, fa, seed + 500 + k * 5) - 1);
+    g += amp * r * r;
+    amp *= 0.5; fq = fq * 2.2 + 5.1; fa = fa * 1.7 - 3.3;
   }
-  return st * (g - 3.2 * 0.45);
+  return st * (0.6 + slope * 0.5) * (g - 4.2 * 0.45);
 }

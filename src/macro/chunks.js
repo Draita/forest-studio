@@ -356,8 +356,9 @@ const Mice = (x, z) => {
  if (!dtl || d > 4200) return m;
  const e = 4;
  const S = macro.S;
- const sl = Math.hypot(S.M(x + e, z) - S.M(x - e, z), S.M(x, z + e) - S.M(x, z - e)) / (2 * e);
- return m + sstep(450, 520, d) * detailH(x, z, m, sl, macro.grid.seed | 0);
+ const gx = (S.M(x + e, z) - S.M(x - e, z)) / (2 * e);
+ const gz = (S.M(x, z + e) - S.M(x, z - e)) / (2 * e);
+ return m + sstep(450, 520, d) * detailH(x, z, m, Math.hypot(gx, gz), macro.grid.seed | 0, gx, gz);
 };
 function iceTint() {
  const { pos, col } = out;
