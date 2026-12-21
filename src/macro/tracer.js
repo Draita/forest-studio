@@ -62,8 +62,8 @@ function bake(R, geos, x0, z0, size) {
  R.setClearColor(pc, pa);
  R.toneMapping = pt;
  const t = rt.texture;
- t.repeat.setScalar(900 / size);
- t.offset.set((-450 - x0) / size, (z0 + size - 450) / size);
+ t.repeat.set(900 / size, -900 / size); /* row 0 = z0 (north) */
+ t.offset.set((-450 - x0) / size, (450 - z0) / size);
  return rt;
 }
 
@@ -82,7 +82,8 @@ function build(R, cam) {
  win?.dispose();
  win = new THREE.MeshPhysicalMaterial().copy(snowMat);
  win.map = tiles[0].rt.texture;
- win.color.set('#fff'); /* in the map */
+ win.color.set('#fff');
+ Object.assign(win, { vertexColors: false, sheen: 0, clearcoat: 0, userData: {} }); /* tint and rock are in the map; sheen and coat would whiten the rock, sss (userData) would turn it blue next to the chunks */
 }
 
 export function tracerOff(scene) {
