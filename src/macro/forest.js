@@ -546,23 +546,33 @@ function nearUpdate(cp, ca, changed) {
     im.instanceMatrix.array.set(A);
     im.instanceColor.array.set(Cc);
     im.instanceMatrix.needsUpdate = im.instanceColor.needsUpdate = true;
-    im.count = nn;
-    im.visible = nn > 0 && !ST.tracing && !globalThis.fs?.noNearMesh;
+    // first time: one far-away, tiny instance is drawn so the pipeline compiles now, not at the first near view
+    const prime = !nn && !im.userData.primed;
+    if (prime) {
+     im.userData.primed = 1;
+     im.instanceMatrix.array.set([1e-4, 0, 0, 0, 0, 1e-4, 0, 0, 0, 0, 1e-4, 0, 0, -1e5, 0, 1]);
+    }
+    im.count = prime ? 1 : nn;
+    im.visible = (nn > 0 || prime) && !ST.tracing && !globalThis.fs?.noNearMesh;
    });
   });
   if (n.cone) {
    let o = 0;
    AA.forEach((A, k) => (n.cone.instanceMatrix.array.set(A, o * 16), n.cone.instanceColor.array.set(CC[k], o * 3), (o += A.length / 16)));
    n.cone.instanceMatrix.needsUpdate = n.cone.instanceColor.needsUpdate = true;
-   n.cone.count = o;
-   n.cone.visible = o > 0 && !ST.tracing && !globalThis.fs?.noNearCone;
+   const pc = !o && !n.cone.userData.primed;
+   if (pc) (n.cone.userData.primed = 1, n.cone.instanceMatrix.array.set([1e-4, 0, 0, 0, 0, 1e-4, 0, 0, 0, 0, 1e-4, 0, 0, -1e5, 0, 1]), (n.cone.instanceMatrix.needsUpdate = true));
+   n.cone.count = pc ? 1 : o;
+   n.cone.visible = (o > 0 || pc) && !ST.tracing && !globalThis.fs?.noNearCone;
   }
   // the impostors dissolve out under the real trees only while this cap holds them all (past it the farthest keep their impostor: cut shrinks to the farthest real tree)
   e.mat.userData.U.cut.value = C.length >= NMAX ? Math.max(0, Math.min(NR[2] - 25, Math.sqrt(C[NMAX - 1][2]) - 4)) : NR[2] - 25;
  }
- aoMesh.count = aoN;
+ const pa = !aoN && !aoMesh.userData.primed;
+ if (pa) (aoMesh.userData.primed = 1, aoMesh.instanceMatrix.array.set([1e-4, 0, 0, 0, 0, 1e-4, 0, 0, 0, 0, 1e-4, 0, 0, -1e5, 0, 1]));
+ aoMesh.count = pa ? 1 : aoN;
 
- aoMesh.visible = aoN > 0 && !ST.tracing && !globalThis.fs?.noNearAO;
+ aoMesh.visible = (aoN > 0 || pa) && !ST.tracing && !globalThis.fs?.noNearAO;
  aoMesh.instanceMatrix.needsUpdate = true;
 }
 // ---- streaming
