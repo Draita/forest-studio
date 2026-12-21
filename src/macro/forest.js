@@ -3,7 +3,7 @@
 // Pure logic lives in forestCore.js (tested by tools/graph/macro-forest-check.mjs); this file is the three.js and worker side.
 // Main-thread work per frame is capped at BUDGET_MS: result intake, then the culling plan (a diff against the active set).
 import * as THREE from 'three/webgpu';
-import { normalWorld, attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, fwidth, log2, select, normalView, screenCoordinate, hash, frameId } from 'three/tsl';
+import { materialColor, normalWorld, attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, fwidth, log2, select, normalView, screenCoordinate, hash, frameId } from 'three/tsl';
 import { LODK, lodGeo } from '../gen/lod.js';
 import FW from './forestWorker.js?worker&inline';
 import { macro, onMacro } from './world.js';
@@ -452,7 +452,7 @@ const NDARK = new Map(),
   }
   if (kind || !m?.map || !(m.alphaTest > 0) || !m.color) return m;
   let c = NDARK.get(m);
-  if (!c) (c = m.clone()), c.color.multiply(new THREE.Color(0.5, 0.56, 0.52)), c.emissive?.setRGB(0.012, 0.022, 0.016), c.isNodeMaterial && (c.emissiveNode = vec3(0.8, 0.86, 0.92).mul(smoothstep(0.5, 0.88, normalWorld.y)).mul(0.32).add(vec3(0.012, 0.022, 0.016))), NDARK.set(m, c); // dark desaturated needles with snow on the upward sides, as the impostors behind // dark-green ambient floor: near cards read as the impostors do, not pure black
+  if (!c) (c = m.clone()), c.color.multiply(new THREE.Color(0.86, 0.8, 0.88)), c.emissive?.setRGB(0.022, 0.036, 0.028), (c.colorNode = ((b) => vec4(mix(b.rgb, vec3(0.8, 0.84, 0.9), smoothstep(0.35, 0.85, normalWorld.y).mul(0.6)), b.a))(vec4(m.colorNode ?? materialColor))), NDARK.set(m, c); // dark desaturated needles with snow on the upward sides, as the impostors behind // dark-green ambient floor: near cards read as the impostors do, not pure black
   return c;
  };
 // a conifer's lighter near LODs: the bark part drops out (the cone hides the trunk) and the needle cards are thinned to every n-th card pair (the cone behind them keeps the crown dense)
