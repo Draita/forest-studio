@@ -47,6 +47,7 @@ const GAIN = [0.7, 0.8, 0.8, 0.8],
  COVK = [1, 2.4, 2, 1],
  CROP = [0.4, 0.3, 0.3, 0]; // the lower share of a bake dropped (the window trees' bare trunk): the crown then reaches the ground, no stilts
 // the dithered fade-in (150-300 m) hands over to the window's real trees, so it only applies while the camera is in the window; outside it nothing replaces the impostors
+const LIMBR = uniform(0); // bare broadleaf: the painted bough cards give way to the real limb mesh inside this distance (0: no limb mesh, cards all the way in)
 const nearFade = () => float(1).sub(smoothstep(0, 150, cameraPosition.x.abs().max(cameraPosition.z.abs()).sub(LOD.window))),
  FIG = FAR.color; // spruce, broadleaf, birch, snag (dark, as the window trees): gen/forestSpecies.json `far`
 // kind: 0 conifer, 1 broadleaf, 2 birch, 3 snag. Returns the material: the mask is the alphaTest, the colour comes from the silhouette
@@ -100,7 +101,7 @@ function makeMat(kind) {
    tw = main.or(fork).or(twig);
   m = edge.lessThan(1).and(tw).and(fine.greaterThan(edge.mul(0.12))).or(tk);
  }
- m = m.and(smoothstep(kind === 0 ? 6 : 18, kind === 0 ? 22 : 45, dist).greaterThan(ign())).and(mix(float(1), smoothstep(60, 120, dist), nearFade()).greaterThan(ign())).and(farOut().greaterThan(ign())); // dithered fade-in 150-300 m, fade-out 2.2-2.6 km
+ m = m.and(kind === 0 ? smoothstep(6, 22, dist).greaterThan(ign()) : smoothstep(18, 45, dist).mul(smoothstep(LIMBR.sub(30), LIMBR, dist)).greaterThan(ign())).and(mix(float(1), smoothstep(60, 120, dist), nearFade()).greaterThan(ign())).and(farOut().greaterThan(ign())); // dithered fade-in 150-300 m, fade-out 2.2-2.6 km
  const base = vec3(...FIG[kind]).mul(r.mul(0.4).add(0.8)).mul(vec3(r2.mul(0.2).add(0.9), 1, float(1.1).sub(r2.mul(0.2)))),
   c0 = tr.greaterThan(0.5).select(vec3(...FAR.trunk[kind]).mul(1.1), base), // dark bark: the pale trunk read as grey poles and slabs
   side = r2.greaterThan(0.5).select(1, -1),
@@ -157,7 +158,7 @@ function pick(s, W) {
 }
 // the impostor material of shape s: textures and the bake's box are uniforms, so a re-bake swaps them without a recompile
 const HG = 8, // hemi-octahedral impostors: HG x HG frames over the upper hemisphere (elevation 0-90 degrees, straight down included), after Ryan Brucks' octahedral impostor method
- CELL = 96, // px of one albedo frame (normals bake at half that)
+ CELL = 128, // px of one albedo frame (normals bake at half that)
  Y3 = new THREE.Vector3(0, 1, 0);
 // the material of shape s over its hemi-oct atlases: per instance the view direction (in the tree's own frame) picks the 3 nearest frames and blends them on a camera-facing quad
 function impMatFor(s) {
@@ -218,7 +219,7 @@ function impMatFor(s) {
   /* the spruce bake is pale (needle card x snow, mean lum 0.8) where the window's trees read dark green: its tone is kept as the shading only, over the window's green; snow only on the brightest texels */
   cb = kd === 0 ? vec3(0.06, 0.108, 0.078).mul(lum0.mul(1.8).add(0.3)).mul(tint).mul(r2.mul(0.5).add(0.75)) : cb0, // dark desaturated green, a different depth per tree
   lum = kd === 0 ? lum0 : cb.dot(vec3(0.3, 0.59, 0.11)),
-  sn = kd === 0 ? smoothstep(0.3, 0.8, nW.y).mul(r.mul(0.55).add(0.3)).add(smoothstep(0.7, 0.92, lum).mul(0.3)).min(0.85) : smoothstep(0.3, 0.6, lum).mul(0.7); // spruce snow lies on the upward side of the boughs, more on some trees
+  sn = kd === 0 ? smoothstep(0.3, 0.8, nW.y).mul(nz(q.x.mul(170).floor().add(q.y.mul(170).floor().mul(31.7)).add(r2.mul(50))).mul(0.9).add(0.35)).mul(r.mul(0.55).add(0.3)).add(smoothstep(0.7, 0.92, lum).mul(0.3)).min(0.85) : smoothstep(0.3, 0.6, lum).mul(0.7); // spruce snow lies on the upward side of the boughs, more on some trees
  mat.colorNode = mix(cb, vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(mix(float(0.95), float(GAIN[kd]), smoothstep(200, 800, dist)), float(1), sn));
  /* hashed alpha against the coverage: a leafless crown bakes as faint twig alpha that a plain alphaTest .5 cut to bare trunks (hashed it reads as the grey twig haze it is) */
  const fadeIn = mix(float(1), smoothstep(U.cut.mul(0.4).min(60), U.cut.min(120).max(1), dist), nearFade().mul(U.win)).greaterThan(ign());
@@ -443,7 +444,13 @@ const NR = [35, 100, 210], // band edges (m): LOD 0 full, 1 the 30 % mesh, 2 the
  nc = new THREE.Color(),
  geoAt = (L, l) => (l ? (L.G[l] ??= (L.lod ?? lodGeo)(L.geo, LODK[l], L.thin)) : L.geo);
 // the winter-frosted window cards read pale next to the impostors' dark needles: a conifer's needle cards get a darker clone (cached per source material)
-const NDARK = new Map(),
+const INNER = new Map(),
+ innerMat = m => {
+  let c = INNER.get(m);
+  if (!c) (c = m.clone()), c.color.multiplyScalar(0.75), INNER.set(m, c); // the inner needle cards: the same alpha texture, darker
+  return c;
+ },
+ NDARK = new Map(),
  darkMat = (m, kind) => {
   if (m?.color && !(m.alphaTest > 0)) {
    let b = NDARK.get(m); // bark: dark, so stray branch sticks do not glow orange against the needles
@@ -573,11 +580,136 @@ function nearHide(s) {
  const m = IMP[s]?.mat;
  if (m) (m.userData.U.cut.value = 0), (m.userData.U.win.value = 0); // no real meshes of this shape: the impostor stays all the way in
 }
+
+// ---- bare broadleaf limbs: inside LIMR m the card's painted boughs give way to a cheap real mesh (trunk + 3 levels of tapered 4-sided limbs, 4 seeded variants, instanced)
+const LIMR = 125,
+ LIMN = 300,
+ LV = [],
+ LIMB = [];
+function limbGeo(seed) {
+ const h = k => (((Math.sin((k + 1) * 12.9898 + seed * 78.233) * 43758.5453) % 1) + 1) % 1,
+  P = [],
+  I = [];
+ let n = 0;
+ const seg = (a, b, r0, r1) => {
+  const d = new THREE.Vector3().subVectors(b, a).normalize(),
+   u = new THREE.Vector3(0, 1, 0).cross(d);
+  if (u.lengthSq() < 1e-4) u.set(1, 0, 0);
+  u.normalize();
+  const w = new THREE.Vector3().crossVectors(d, u),
+   o = P.length / 3;
+  for (let q = 0; q < 4; q++) {
+   const t = (q / 4) * TAU,
+    c = Math.cos(t),
+    sn = Math.sin(t);
+   for (const [pt, r] of [[a, r0], [b, r1]]) P.push(pt.x + (u.x * c + w.x * sn) * r, pt.y + (u.y * c + w.y * sn) * r, pt.z + (u.z * c + w.z * sn) * r);
+  }
+  for (let q = 0; q < 4; q++) {
+   const i0 = o + q * 2,
+    i1 = o + ((q + 1) % 4) * 2;
+   I.push(i0, i1, i0 + 1, i1, i1 + 1, i0 + 1);
+  }
+ },
+  grow = (a, d, len, r, lv) => {
+   const b = a.clone().addScaledVector(d, len);
+   seg(a, b, r, r * 0.3);
+   if (lv > 4) return;
+   const nk = lv === 0 ? 5 + Math.floor(h(n++) * 3) : lv > 2 ? 3 + Math.floor(h(n++) * 2) : 2 + Math.floor(h(n++) * 2);
+   for (let i = 0; i < nk; i++) {
+    const t = lv === 0 ? 0.55 + 0.45 * (i / nk) : 0.5 + 0.5 * h(n++),
+     o = a.clone().lerp(b, t),
+     az = (i / nk) * TAU + h(n++) * 1.2,
+     el = lv === 0 ? 0.6 + h(n++) * 0.5 : 0.5 + h(n++) * 0.7,
+     nd = new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(el) * 0.9 + 0.2, Math.sin(az) * Math.cos(el)).add(d.clone().multiplyScalar(lv === 0 ? 0 : 0.7)).normalize();
+    grow(o, nd, len * (lv === 0 ? 0.62 : 0.55) * (0.8 + 0.4 * h(n++)), r * 0.5, lv + 1);
+   }
+  };
+ // trunk straight up, limbs from its upper half
+ const th = 0.38 + 0.2 * h(77), // trunk height varies per variant
+  top = new THREE.Vector3(0, th, 0);
+ seg(new THREE.Vector3(0, -0.02, 0), top, 0.014, 0.01);
+ for (let i = 0; i < 6; i++) {
+  const az = (i / 6) * TAU + h(n++) * 1,
+   el = 0.45 + h(79) * 0.5 + h(n++) * 0.5,
+   o = new THREE.Vector3(0, th * 0.7 + th * 0.3 * (i / 6), 0);
+  grow(o, new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)).normalize(), (0.22 + 0.2 * h(78)) + 0.1 * h(n++), 0.0075, 1);
+ }
+ const g = new THREE.BufferGeometry();
+ g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+ g.setIndex(I);
+ g.computeVertexNormals();
+ return g;
+}
+const trunkGeo = (() => {
+ const P = [],
+  I = [];
+ for (let q = 0; q < 5; q++) {
+  const t = (q / 5) * TAU;
+  P.push(Math.cos(t) * 0.008, -0.03, Math.sin(t) * 0.008, Math.cos(t) * 0.0025, 0.97, Math.sin(t) * 0.0025);
+ }
+ for (let q = 0; q < 5; q++) {
+  const i0 = q * 2,
+   i1 = ((q + 1) % 5) * 2;
+  I.push(i0, i1, i0 + 1, i1, i1 + 1, i0 + 1);
+ }
+ const g = new THREE.BufferGeometry();
+ g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+ g.setIndex(I);
+ g.computeVertexNormals();
+ return g;
+})();
+const limbMat = (() => {
+ const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
+ m.colorNode = mix(vec3(0.12, 0.108, 0.1), vec3(0.8, 0.84, 0.9), smoothstep(0.55, 0.9, normalWorld.y).mul(0.55));
+ return m;
+})();
+function nearLimbs(cp, off) {
+ const on = !off && !globalThis.fs?.noNearMesh;
+ for (let s = 0; s < NS; s++) {
+  if (kindOf(s) > 2) continue;
+  const con = kindOf(s) === 0,
+   L = (LIMB[s] ??= { ms: null });
+  if (on && !L.ms) {
+   L.ms = (con ? [0] : [0, 1, 2, 3]).map(v => {
+    const g = con ? trunkGeo : (LV[v] ??= limbGeo(v + 1)),
+     m = new THREE.InstancedMesh(g, limbMat, LIMN);
+    m.frustumCulled = false;
+    m.userData.noTrace = true;
+    m.name = 'macro-limbs-' + s + '-' + v;
+    m.count = 0;
+    ST.scene.add(m);
+    return m;
+   });
+  }
+  if (!L.ms) continue;
+  const b = shapes[s] && buf(s),
+   end = b ? sm.slots[s].end : 0,
+   cnt = [0, 0, 0, 0],
+   R = con ? 100 : LIMR;
+  for (let i = 0; i < end && on; i++) {
+   const w = b[i * 4 + 3];
+   if (!w) continue;
+   const dx = b[i * 4] - cp.x,
+    dz = b[i * 4 + 2] - cp.z;
+   if (dx * dx + dz * dz > R * R || (con && dx * dx + dz * dz < NR[0] * NR[0])) continue; // a spruce's own bark part draws inside the nearest band
+   const v = con ? 0 : ((w * 7) | 0) & 3,
+    m = L.ms[v];
+   if (cnt[v] >= LIMN) continue;
+   const H = Math.min((Math.floor(w / 512) / 600) * HT(s), HCAP(s)) * (kindOf(s) === 1 ? 1 : 0.95);
+   nq.setFromAxisAngle(nY, ((w % 512) / 512) * TAU);
+   nm.compose(nv.set(b[i * 4], b[i * 4 + 1], b[i * 4 + 2]), nq, ns.set(H * (0.9 + 0.2 * ((w * 0.37) % 1)), H, H * (0.9 + 0.2 * ((w * 0.73) % 1))));
+   nm.toArray(m.instanceMatrix.array, cnt[v]++ * 16);
+  }
+  L.ms.forEach((m, v) => ((m.count = cnt[v]), (m.instanceMatrix.needsUpdate = true), (m.visible = cnt[v] > 0)));
+ }
+ LIMBR.value = on ? LIMR : 0;
+}
 function nearUpdate(cp, ca, changed) {
  const off = !!globalThis.fs?.noMacroImp || globalThis.fs?.noNear;
  const fl = [globalThis.fs?.noNearMesh, globalThis.fs?.noNearCone, globalThis.fs?.noNearAO].join(); // console profiling switches
  if (!changed && !off && fl === nat.fl && Math.hypot(cp.x - nat.x, cp.z - nat.z) < NMOVE && Math.abs(ca - nat.a) < 0.08) return;
  nat.fl = fl;
+ nearLimbs(cp, off);
  nat.x = cp.x;
  nat.z = cp.z;
  nat.a = ca;
@@ -620,10 +752,12 @@ function nearUpdate(cp, ca, changed) {
    cr = CROP[kindOf(s)] + (kindOf(s) ? 0 : 0.1), // a little deeper than the bake: the grown spruce's bare trunk goes under the ground
    rb = parts.reduce((m, L) => Math.max(m, L.geo.boundingBox.max.x, -L.geo.boundingBox.min.x, L.geo.boundingBox.max.z, -L.geo.boundingBox.min.z), 0),
    ymax = parts.reduce((m, L) => Math.max(m, (L.geo.boundingBox ?? (L.geo.computeBoundingBox(), L.geo.boundingBox)).max.y), 0) || 1,
-   n = (NEAR[s] ??= { ims: [], parts: null });
+   n = (NEAR[s] ??= { ims: [], parts: null, in2: [] });
   if (n.parts?.length !== parts.length || n.parts.some((L, j) => L !== parts[j])) {
    n.ims.forEach(im => (im.removeFromParent(), im.dispose()));
    n.ims = [];
+   n.in2.forEach(im => (im.removeFromParent(), im.dispose()));
+   n.in2 = [];
    n.parts = parts;
    n.cone?.removeFromParent();
    n.cone?.geometry.dispose();
@@ -644,6 +778,7 @@ function nearUpdate(cp, ca, changed) {
    const nn = l.length,
     A = new Float32Array(nn * 16),
     CA = new Float32Array(nn * 16),
+    A2 = new Float32Array(nn * 16),
     AOA = new Float32Array(nn * 16),
     Cc = new Float32Array(nn * 3);
    for (let j = 0; j < nn; j++) {
@@ -655,6 +790,8 @@ function nearUpdate(cp, ca, changed) {
     nv.set(b[i * 4], b[i * 4 + 1] - cr * ymax * sc, b[i * 4 + 2]);
     ns.setScalar(sc);
     nm.compose(nv, nq, ns).toArray(A, j * 16);
+    nm.compose(nv, nq, ns.set(sc * 0.6, sc, sc * 0.6)).toArray(A2, j * 16);
+    ns.setScalar(sc);
     const hh = x => (((Math.sin(w * x) * 43758.5453) % 1) + 1) % 1,
      wj = (hh(0.37) > 0.82 ? 0.62 : 0.82 + 0.34 * hh(1.13)) * sc,
      la = hh(2.71) * TAU;
@@ -683,6 +820,23 @@ function nearUpdate(cp, ca, changed) {
      n.ims[pj * 3 + k] = im;
     }
     im.instanceMatrix.array.set(A);
+    if (!kindOf(s) && k === 1 && (L.mats?.[k] ?? L.mat).alphaTest > 0) {
+     let i2 = n.in2[pj * 3 + k];
+     if (!i2) {
+      i2 = new THREE.InstancedMesh(thin(geoAt(L, k), 3), innerMat(darkMat(L.mats?.[k] ?? L.mat, 0)), NMAX);
+      i2.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(NMAX * 3), 3);
+      i2.frustumCulled = false;
+      i2.userData.noTrace = true;
+      i2.name = 'macro-near-in-' + s + '-' + pj + '-' + k;
+      ST.scene.add(i2);
+      n.in2[pj * 3 + k] = i2;
+     }
+     i2.instanceMatrix.array.set(A2);
+     i2.instanceColor.array.set(Cc);
+     i2.instanceMatrix.needsUpdate = i2.instanceColor.needsUpdate = true;
+     i2.count = nn;
+     i2.visible = nn > 0 && !ST.tracing && !globalThis.fs?.noNearMesh;
+    }
     im.instanceColor.array.set(Cc);
     im.instanceMatrix.needsUpdate = im.instanceColor.needsUpdate = true;
     // first time: one far-away, tiny instance is drawn so the pipeline compiles now, not at the first near view

@@ -71,6 +71,8 @@ export function fineGrid({ h, water, lakeId, mtnH, s }) {
     for (let p = 0; p < 2; p++) for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const c = j * n + i; if (!w[c]) continue; for (let k = 0; k < 4; k++) { const q = c + NB[k]; if (!w[q]) continue; const d = f[c] - f[q], e = Math.abs(d) - TAL * ND[k]; if (e > 0) { const g = Math.sign(d) * .25 * e; f[c] -= g; f[q] += g; } } }
   }
   facets(f, wn, n, s);
+  domes(f, wn, n, s);
+  chutes(f, wn, n, s);
   for (let c = 0; c < M; c++) f[c] = Math.min(f[c], mtnH);
   return f;
 }
@@ -119,4 +121,53 @@ function facets(f, w, n, s) {
   /* a crease one cell wide is sharper than the chunk triangles can follow: round it off by a few dm */
   big.set(f);
   for (let j = 1; j < n - 1; j++) for (let c = j * n + 1, e = c + n - 2; c < e; c++) if (w[c]) f[c] += .15 * w[c] * (big[c - 1] + big[c + 1] + big[c - n] + big[c + n] - 4 * big[c]);
+}
+
+/* Face relief on steep ground: chutes that follow the fall line with sharp buttresses between them. One 256 x 256 tile (6 m a pixel) holds ridged noise
+   stretched along the chute direction at three widths (about 25, 50 and 100 m) with irregular lengths. Each cell reads it in a frame turned to the local fall
+   line, taken from the 20 m lattice and snapped to 24 directions; two neighbouring directions are cross-faded. */
+let tile = null;
+const hs = (a, b, c) => { let x = Math.imul(a, 374761393) ^ Math.imul(b, 668265263) ^ Math.imul(c, 1274126177); x = Math.imul(x ^ x >>> 13, 1103515245); return ((x ^ x >>> 16) >>> 0) / 4294967296; };
+const pn = (x, y, px, py, c) => { const u = x * px / 256, v = y * py / 256, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, s = a * a * (3 - 2 * a), q = b * b * (3 - 2 * b), I = k => (k % px + px) % px, J = k => (k % py + py) % py; return (hs(I(i), J(j), c) * (1 - s) + hs(I(i + 1), J(j), c) * s) * (1 - q) + (hs(I(i), J(j + 1), c) * (1 - s) + hs(I(i + 1), J(j + 1), c) * s) * q; };
+const mkTile = () => {
+  const T = new Float32Array(256 * 256);
+  for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+    let m = 0;
+    for (const [px, py, k, a] of [[30, 4, 1, 1], [14, 3, 2, .9], [44, 7, 3, .5]]) {
+      const r = 1 - Math.abs(2 * pn(x, y, px, py, k * 7) - 1), th = .5 + .3 * pn(x, y, px >> 3 || 1, 2, k * 7 + 3);
+      m = Math.max(m, a * sstep(th, th + .22, r));
+    }
+    T[y * 256 + x] = m;
+  }
+  return T;
+};
+function chutes(f, w, n, s) {
+  tile ||= mkTile();
+  const S = 24, G = 4, g = ((n - 1) / G | 0) + 1, i1 = new Uint8Array(g * g), wt = new Float32Array(g * g), md = new Float32Array(g * g), L = new Float32Array(g * g), cs = [], sn = [];
+  for (let k = 0; k < S; k++) { cs.push(Math.cos(k * 2 * Math.PI / S)); sn.push(Math.sin(k * 2 * Math.PI / S)); }
+  for (let b = 0; b < g; b++) for (let a = 0; a < g; a++) L[b * g + a] = f[Math.min(n - 1, b * G) * n + Math.min(n - 1, a * G)];
+  for (let b = 2; b < g - 2; b++) for (let a = 2; a < g - 2; a++) {
+    const o = b * g + a, c = (b * G) * n + a * G, h = L[o];
+    if (!w[c] || h < 450) continue;
+    const gx = (L[o + 1] - L[o - 1]) / (2 * G * FCELL), gz = (L[o + g] - L[o - g]) / (2 * G * FCELL), sl = Math.hypot(gx, gz);
+    const sx = L[o + 2] + L[o + 1] - L[o - 1] - L[o - 2], sz = L[o + 2 * g] + L[o + g] - L[o - g] - L[o - 2 * g], u = Math.atan2(sz, sx) / (2 * Math.PI) * S, k = Math.floor(u);
+    i1[o] = (k % S + S) % S; wt[o] = 1 - (u - k);
+    md[o] = w[c] * sstep(.35, .65, sl) * sstep(450, 600, h) * sstep(.2, .4, vn(a * G * FCELL / 260, b * G * FCELL / 260, s + 91)) * (48 + 30 * vn(a * G * FCELL / 150, b * G * FCELL / 150, s + 92));
+  }
+  const bil = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, o = (yi & 255) * 256 + (xi & 255), o1 = (xi + 1 & 255) - (xi & 255), o2 = ((yi + 1 & 255) - (yi & 255)) * 256; return (tile[o] * (1 - fx) + tile[o + o1] * fx) * (1 - fy) + (tile[o + o2] * (1 - fx) + tile[o + o2 + o1] * fx) * fy; };
+  for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
+    const o = (j >> 2) * g + (i >> 2), d = md[o]; if (d <= 0) continue;
+    const x = i * FCELL / 6, z = j * FCELL / 6, k = i1[o], q = (k + 1) % S, a = wt[o];
+    const v = a * bil(-x * sn[k] + z * cs[k], x * cs[k] + z * sn[k]) + (1 - a) * bil(-x * sn[q] + z * cs[q], x * cs[q] + z * sn[q]);
+    f[j * n + i] -= Math.min(38, d * v);
+  }
+}
+
+/* Round tops at 80-300 m are cut to planes: a triangle net (320 m and 100 m) whose corners sit on the strongest curvature, and wherever the ground stands above it
+   (the convex tops) it is lowered toward it, softly capped (30 m and 12 m). The planes meet at sharp edges and the chutes then bite into them. */
+function domes(f, w, n, s) {
+  for (const [S, R, cap] of [[64, 14, 30], [22, 4, 12]]) {
+    const nt = net(f, n, S, R), c0 = S === 64 ? 1 : .8;
+    for (let c = 0; c < n * n; c++) { const q = w[c]; if (!q) continue; const d = f[c] - nt[c]; if (d > 0) f[c] -= c0 * q * cap * Math.tanh(d / cap); }
+  }
 }
