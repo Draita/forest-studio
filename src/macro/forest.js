@@ -633,7 +633,8 @@ function nearUpdate(cp, ca, changed) {
    for (let j = 0; j < nn; j++) {
     const i = l[j],
      w = b[i * 4 + 3],
-     sc = Math.min((Math.floor(w / 512) / 600) * HT(s), HCAP(s)) / (ymax * (1 - cr));
+     sc0 = Math.min((Math.floor(w / 512) / 600) * HT(s), HCAP(s)) / (ymax * (1 - cr)),
+     sc = kindOf(s) ? Math.min(sc0, HCAP(s) / 25) : sc0; // the broadleaf bark mesh is natively 25 m: its total height must obey the cap
     nq.setFromAxisAngle(nY, ((w % 512) / 512) * TAU);
     nv.set(b[i * 4], b[i * 4 + 1] - cr * ymax * sc, b[i * 4 + 2]);
     ns.setScalar(sc);
