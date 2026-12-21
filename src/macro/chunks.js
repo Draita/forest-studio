@@ -3,7 +3,7 @@
    macroMat = snowMat's look (snow textures, sheen, sss) with altitude / slope / wind layers as vertex tint (field.js layerCol, the same function the window tCol uses),
    the sun-shadow grid as a texture, and a discard where max(|x|, |z|) < 450 (the window draws there). Not built for the tracer: userData.noTrace, hidden while it walks the scene. */
 import * as THREE from 'three/webgpu';
-import { texture, attribute, vec3, vec2, uniform, positionWorld, normalWorld, cameraPosition, materialColor, float, smoothstep, mix, abs, max, step, length, vertexColor, dot, mx_noise_float, bumpMap, transformNormalToView } from 'three/tsl';
+import { texture, attribute, vec3, vec2, uniform, positionWorld, normalWorld, cameraPosition, materialColor, float, smoothstep, mix, abs, max, step, length, vertexColor, dot, mx_noise_float, bumpMap, transformNormalToView, dFdx, dFdy, cross } from 'three/tsl';
 import { snowMat, sssN } from '../snowmat.js';
 import { macro, mx, onMacro, onShade } from './world.js';
 import { MF } from './field.js';
@@ -183,7 +183,7 @@ const mkMat = () => {
   lit = rl1.sub(rl1o).mul(fd(120, 2800)).mul(1.3),
   rf = (dx, dz) => mx_noise_float(vec3(P.x.add(dx).div(70), P.y.div(400), P.z.add(dz).div(70)).add(21.3)).abs().oneMinus().pow(2),
   gW = vec3(rf(5, 0).sub(rl1), 0, rf(0, 5).sub(rl1)).mul(fd(120, 2500).mul(14)),
-  nw = vec3(gr.x.abs().mul(1.6), 1, gr.y.abs().mul(1.6)).normalize().pow(3),
+  nw = cross(dFdx(P), dFdy(P)).normalize().abs().pow(4),
   nws = nw.div(nw.x.add(nw.y).add(nw.z)),
   nfa = smoothstep(500, 120, dist),
   nmp = (uv) => texture(rockT.n, uv).xy.mul(2).sub(1),
@@ -210,7 +210,7 @@ const mkMat = () => {
   td = tp(3).mul(0.3).add(tp(11).mul(0.35)).add(tp(60).mul(0.35)).mul(fd(300, 3500)).add(float(0.5).mul(smoothstep(300, 3500, dist))),
   wx2 = mx_noise_float(P.div(130).add(3.7)),
   wm = mix(vec3(1.03, 1.0, 0.97), vec3(0.97, 1.0, 1.03), wx2.mul(0.5).add(0.5)).mul(mx_noise_float(P.div(45).add(9.1)).mul(0.18).add(1.05)),
-  rockCol = vec3(0.165, 0.163, 0.17).mul(cvx.clamp(-1, 1).mul(0.5).add(1).mul(fd(150, 4000)).add(float(1).sub(fd(150, 4000)))).mul(mix(vec3(1.08, 1, 0.92), vec3(0.92, 1, 1.08), smoothstep(-0.5, 0.5, cvx))).mul(tch).mul(strat.max(0.35)).mul(wm).mul(td.sub(0.42).mul(2.8).add(1).max(0.4)).mul(mix(0.6, 1.4, smoothstep(-0.6, 0.7, cvx))).mul(rl.mul(0.15).add(1)).mul(lit.add(1).clamp(0.5, 1.6)).mul(mx_noise_float(P.div(320).add(2.2)).mul(0.28).add(1)).mul(mix(vec3(1), vec3(1.18, 0.97, 0.8), smoothstep(0.35, 0.6, mx_noise_float(vec3(P.x.div(45), P.y.div(14), P.z.div(45)).add(40))).mul(0.55))).mul(r1.mul(0.35).add(0.75)).mul(nc.mul(0.55).add(1)).mul(r2.mul(0.35).add(r3.mul(0.1)).add(0.75)),
+  rockCol = vec3(0.165, 0.163, 0.17).mul(mix(vec3(1.08, 1, 0.92), vec3(0.92, 1, 1.08), smoothstep(-0.5, 0.5, cvx))).mul(tch).mul(strat.max(0.35)).mul(wm).mul(td.sub(0.42).mul(2.8).add(1).max(0.4)).mul(mix(0.82, 1.12, smoothstep(-0.6, 0.7, cvx))).mul(rl.mul(0.15).add(1)).mul(lit.add(1).clamp(0.5, 1.6)).mul(mx_noise_float(P.div(320).add(2.2)).mul(0.28).add(1)).mul(mix(vec3(1), vec3(1.18, 0.97, 0.8), smoothstep(0.35, 0.6, mx_noise_float(vec3(P.x.div(45), P.y.div(14), P.z.div(45)).add(40))).mul(0.55))).mul(r1.mul(0.35).add(0.75)).mul(nc.mul(0.55).add(1)).mul(r2.mul(0.35).add(r3.mul(0.1)).add(0.75)),
   rk = smoothstep(0.5, 0.35, lum).max(rockD),
   gul = smoothstep(0.34, 0.37, nc).mul(smoothstep(0.62, 0.45, sl)).mul(rk).mul(fd(300, 5000).max(fd(100, 900))),
   tint = mix(SNOWT.mul(r1.mul(1.4).clamp(0, 1).mul(0.08).add(0.92)), vec3(1), rockD),
@@ -328,7 +328,7 @@ function on() {
 function windowShade(onn) {
  if (onn === winOn) return;
  winOn = onn;
- snowMat.colorNode = onn ? materialColor.mul(SNOWT).mul(shade(texture(shTex))).mul(slopeF()) : null;
+ snowMat.colorNode = onn ? materialColor.mul(SNOWT).mul(shade(texture(shTex))).mul(vertexColor().max(0.88).div(vertexColor().max(1e-3))) : null;
  snowMat.needsUpdate = true;
 }
 
