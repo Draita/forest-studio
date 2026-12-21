@@ -19,6 +19,7 @@ import LOOK from './presets/look.json' with { type: 'json' };
 import LOD from './presets/lod.json' with { type: 'json' };
 import { sstep } from '../lib/util.js';
 import { detailH } from './detail.js';
+import { tracerOn, tracerOff } from './tracer.js';
 import { NC, NV, chunkIndex, buildChunk, selectChunks, makeBook, ROOT } from './chunkgrid.js';
 
 const POOL = 240; /* a weak iGPU: fewer live chunk meshes (each holds 3 vertex arrays); selection is capped at POOL - 20, the rest hold placeholders */
@@ -168,13 +169,14 @@ const mkMat = () => {
  return groundNodes(m);
 };
 /* the ground look (rock, snow, relief) for the macro chunks and, with win, for the 450 m window: one rule, so their edge does not show. win: snowMat keeps its own snow normal
-   map, coat and glow on snow, and has no canopy tier (no cf attribute) */
-const groundNodes = (m, win) => {
+   map, coat and glow on snow, and has no canopy tier (no cf attribute).
+   tr: colour only, for the path tracer's map (tracer.js): a uniform with the render camera's position; the light is left to the tracer (no baked sun shadow or steep-face shade) */
+export const groundNodes = (m, win, tr) => {
  /* bare rock (field.js layerCol: faces over ~40 deg and wind-scoured crests shed their snow): where the layer tint is rock or scree (luminance < 0.5-0.64,
     snow and meadow sit at 0.93-1, the forest floor at 0.7) the snow's sheen, clearcoat and subsurface glow go, so rock reads as rock and not as grey snow */
  /* far tier (plan 4b): the baked canopy `cf` = (cover, conifer share, snag share) fades in past the mid-tier trees (they fade out over the same 2.2-2.6 km):
     the crown colour over the ground tint by cover, as canopy.js canopyCol; under the crowns the snow's sheen and glow go as on rock */
- const far = smoothstep(FAR[0], FAR[1], length(positionWorld.xz.sub(cameraPosition.xz))),
+ const far = tr ? float(1) : smoothstep(FAR[0], FAR[1], length(positionWorld.xz.sub(cameraPosition.xz))),
   cf = win ? vec3(0) : attribute('cf', 'vec3'),
   crown = mix(mix(CRU.brd, CRU.con, cf.y), CRU.sng, cf.z),
   cov = cf.x.mul(far);
@@ -184,7 +186,7 @@ const groundNodes = (m, win) => {
  const P = positionWorld.add(vec3(wxu, 0, wzu)),
   rv = win ? { water: float(0), ice: float(0) } : riverNodes(P),
   rw = rv.water, /* open river water (riverPaint.js): no rock, snow coat or glow there, dark and smooth */
-  dist = length(positionWorld.sub(cameraPosition)),
+  dist = length(positionWorld.sub(tr ?? cameraPosition)),
   fd = (a, b) => smoothstep(a, b, dist).oneMinus(),
   rg = (s, o) => float(1).sub(mx_noise_float(P.mul(s).add(o)).abs()),
   r1 = rg(1 / 45, 3.1),
@@ -310,13 +312,14 @@ const groundNodes = (m, win) => {
  const fN = transformNormalToView(vec3(fs.x.negate(), 1, fs.y.negate()).normalize().sub(normalWorld)).mul(smoothstep(250, 700, dist));
  const rn0 = NOREL ? nb : nb.add(fN).sub(transformNormalToView(gT).mul(rk.mul(0.4))).sub(transformNormalToView(bTilt).mul(rk)).sub(transformNormalToView(dTex.mul(rk.mul(0.5).add(0.5))).mul(0.5)).normalize();
  const bare = cov.max(rockD).max(rw);
+ const sunF = tr ? float(1) : shade(texture(shTex)), steepF = tr ? float(1) : slopeF();
   m.normalNode = win ? mix(materialNormal, rn0, smoothstep(0, 0.5, rockD)).normalize() : mix(rn0, transformNormalToView(rv.nrm), rw).normalize(); /* water lies flat */
  if (!win) m.roughnessNode = mix(float(0.85), float(0.05), rw);
  /* window: Live owns the emissive (snow glow, sparkle); it scales with the diffuse colour, so it is dark on rock by itself */
- if (!win) m.emissiveNode = sssN.mul(bare.oneMinus());
- m.clearcoatNode = win ? materialClearcoat.mul(bare.oneMinus()) : bare.oneMinus();
- m.sheenNode = vec3(m.sheenColor.r, m.sheenColor.g, m.sheenColor.b).mul(m.sheen).mul(bare.oneMinus());
- const gcol = materialColor.mul(tint).mul(mix(snowC, rockCol.div(vc.max(1e-3)), rockD)).mul(mix(vec3(1), crown.div(vc.max(1e-3)), cov)).mul(mix(1, mix(0.86, 1.06, smoothstep(-0.7, 0.7, cvx)), rockD.oneMinus())).mul(sRip.mul(rockD.oneMinus()).mul(0.5).add(1)).mul(mix(vec3(1), mix(vec3(0.95, 0.975, 1.035), vec3(1), smoothstep(-0.8, 0.3, cvx)), rockD.oneMinus())).mul(mix(vec3(1), vec3(0.3, 0.27, 0.2).div(0.8), spot.mul(rockD.oneMinus()))).mul(shade(texture(shTex))).mul(mix(mix(1, slopeF(), 0.55), slopeF(), rockD)).mul(mix(mix(0.74, 0.76, rockD), mix(1.04, 1.06, rockD), smoothstep(-1.1, 0.9, rib))).mul(macroBright); // rib: less sky seen from a gully floor than from a crest
+ if (!win && !tr) m.emissiveNode = sssN.mul(bare.oneMinus());
+ if (!tr) m.clearcoatNode = win ? materialClearcoat.mul(bare.oneMinus()) : bare.oneMinus();
+ if (!tr) m.sheenNode = vec3(m.sheenColor.r, m.sheenColor.g, m.sheenColor.b).mul(m.sheen).mul(bare.oneMinus());
+ const gcol = materialColor.mul(tint).mul(mix(snowC, rockCol.div(vc.max(1e-3)), rockD)).mul(mix(vec3(1), crown.div(vc.max(1e-3)), cov)).mul(mix(1, mix(0.86, 1.06, smoothstep(-0.7, 0.7, cvx)), rockD.oneMinus())).mul(sRip.mul(rockD.oneMinus()).mul(0.5).add(1)).mul(mix(vec3(1), mix(vec3(0.95, 0.975, 1.035), vec3(1), smoothstep(-0.8, 0.3, cvx)), rockD.oneMinus())).mul(mix(vec3(1), vec3(0.3, 0.27, 0.2).div(0.8), spot.mul(rockD.oneMinus()))).mul(sunF).mul(mix(mix(1, steepF, 0.55), steepF, rockD)).mul(mix(mix(0.74, 0.76, rockD), mix(1.04, 1.06, rockD), smoothstep(-1.1, 0.9, rib))).mul(tr ? 1 : macroBright); // rib: less sky seen from a gully floor than from a crest
  /* window: the probe GI darkens the mid-distance snow (about 140 against 180 near and on the far chunks): lift it back toward the far chunk tone; snow only */
  m.colorNode = win ? gcol.mul(mix(mix(vec3(1), vec3(1.06, 1.1, 1.16), smoothstep(90, 400, dist)), vec3(1), rockD)) : mix(mix(gcol, gcol.mul(vec3(0.8, 0.86, 0.92)), rv.ice), rv.col, rw);
  /* the window draws max(|x|, |z|) < 450: discard it here. A mask, not alphaTest: Live's G-buffer reads alphaTest > 0 as a thin foliage card
@@ -504,18 +507,22 @@ function canopyTint(cf, size) {
 }
 
 const out = { pos: null, nor: null, col: null, uv: null };
+/* one chunk into the caller's arrays; can: forest cover on the small near chunks too (the tracer draws no macro trees) */
+export function fillChunk(c, o, cf, can) {
+ Object.assign(out, o);
+ dtl = c.size <= 640;
+ dres = c.size / 32;
+ const r = buildChunk(Mice, MF.lyr, c.x0, c.z0, c.size, out);
+ iceTint();
+ canopyTint(cf, can ? CAN_MIN : c.size);
+ return r;
+}
 function place(c) {
  const m = book.take(c);
  if (!m) return false;
  const g = m.geometry;
- out.pos = g.attributes.position.array;
- out.nor = g.attributes.normal.array;
- out.col = g.attributes.color.array;
- out.uv = g.attributes.uv.array;
- dtl = c.size <= 640; dres = c.size / 32;
- const [lo, hi] = buildChunk(Mice, MF.lyr, c.x0, c.z0, c.size, out);
- iceTint();
- canopyTint(g.attributes.cf.array, c.size);
+ const a = g.attributes;
+ const [lo, hi] = fillChunk(c, { pos: a.position.array, nor: a.normal.array, col: a.color.array, uv: a.uv.array }, a.cf.array);
  for (const k of ['position', 'normal', 'color', 'uv', 'cf']) g.attributes[k].needsUpdate = true;
  g.boundingSphere.center.set(c.x0 + c.size / 2, (lo + hi) / 2, c.z0 + c.size / 2);
  g.boundingSphere.radius = Math.hypot(c.size / 2 * 1.42, (hi - lo) / 2) + 1;
@@ -557,8 +564,9 @@ export function updateChunks(cam) {
  return changed;
 }
 
-/* the path tracer walks the scene: macro meshes stay out of its BVH (plan phase 6 rule) */
-export const macroTrace = tracing => {
+/* the path tracer walks the scene: these raster meshes stay out of its BVH; for a real render (cam = its camera, not the Live GI build) tracer.js stands in for them */
+export const macroTrace = (tracing, cam, R) => {
+ if (ctx) tracing && cam ? tracerOn(ctx.scene, cam, R) : tracerOff(ctx.scene);
  root.userData.hid = tracing;
  root.visible = !tracing && !!MF.M;
  if (skirt) skirt.visible = !tracing && !!MF.M;

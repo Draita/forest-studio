@@ -2,7 +2,7 @@
    Heights come from horizon.js ringH (altitude - L0 = scene y); positions are offset by -wx, -wz like the macro chunks. Vertex colour: snow above a snowline that rises
    with distance, grey rock on steep faces, a dark forest tint below the treeline. Lit by the sun and sky from the normals only. Rebuilt on onHorizon (new grid or window). */
 import * as THREE from 'three/webgpu';
-import { attribute, vertexColor, mix as tMix, float, vec3, positionWorld, cameraPosition, exp, uniform, normalWorld, smoothstep, mx_noise_float } from 'three/tsl';
+import { uv, attribute, vertexColor, mix as tMix, float, vec3, positionWorld, cameraPosition, exp, uniform, normalWorld, smoothstep, mx_noise_float } from 'three/tsl';
 import { macro, onHorizon, onShade } from './world.js';
 import { ringH, ringShadow, RIN, HH } from './horizon.js';
 import { S } from '../state.js';
@@ -45,6 +45,7 @@ function build() {
  const pos = new Float32Array(K * P * 3);
  const col = new Float32Array(K * P * 3);
  const fw = new Float32Array(K * P);
+ const flat = new Float32Array(K * P * 3); /* the colour without the painted key light: Render mode has real light */
  for (let k = 0; k < K; k++) {
   const r = RAD[k];
   for (let p = 0; p < P; p++) {
@@ -90,6 +91,8 @@ function build() {
   const lit = Math.max(0, ny[i * 3] * -0.55 + ny[i * 3 + 1] * 0.55 + ny[i * 3 + 2] * -0.62);
   const gul = 1 - Math.abs(2 * vn(x / 230, z / 230 + 4, sd + 11) - 1);
   const k = (0.74 + 0.6 * lit) * (1 - 0.35 * Math.min(1, steepRaw * 1.5) * gul * gul);
+  const kf = 0.95 * (1 - 0.35 * Math.min(1, steepRaw * 1.5) * gul * gul);
+  flat.set([c[0] * kf * 0.995, c[1] * kf, c[2] * kf * 1.015], i * 3);
   c[0] *= k * 0.995;
   c[1] *= k;
   c[2] *= k * 1.015;
@@ -100,29 +103,9 @@ function build() {
  geo.setAttribute('shade', new THREE.BufferAttribute(new Float32Array(K * P).fill(1), 1));
  geo.setAttribute('fw', new THREE.BufferAttribute(fw, 1));
  geo.computeBoundingSphere();
+ geo.userData.flat = flat;
  if (!mesh) {
-  const m = new THREE.MeshPhysicalNodeMaterial();
-  m.vertexColors = true;
-  m.roughness = 0.9;
-  m.metalness = 0;
-  /* aerial perspective: past the canopy the ring goes lighter and bluer with distance (1 - e^(-d / AER.dist), a Rayleigh-tinted share of the fog colour added
-     as in-scatter and the albedo pulled toward it), under the pipeline's own height fog; shadows fade with it */
-  const a = exp(positionWorld.sub(cameraPosition).length().div(-AER.dist)).oneMinus();
-  const haze = vec3(...AER.tint);
-  const base = tMix(vertexColor().add(dF.mul(attribute('fw', 'float'))).mul(tMix(shadowK, float(1), attribute('shade'))), haze.mul(0.75), a.mul(AER.k)); /* 2g: the mountains' sun shadow, as the macro ground's (chunks.js shade) */
-  /* per-pixel gullies: noise stretched along the fall line (couloirs and ribs) darkens steep faces to rock and brightens the gentle snow between; the same rock/snow language as the near terrain, 1.0 -> 0.35 with distance */
-  const pw = positionWorld;
-  const q = vec3(pw.x.mul(1 / 140), pw.y.mul(1 / 900), pw.z.mul(1 / 140));
-  const g1 = mx_noise_float(q).mul(0.5).add(0.5);
-  const g2 = mx_noise_float(q.mul(vec3(3.1, 2.3, 3.1)).add(7.3)).mul(0.5).add(0.5);
-  const stp = smoothstep(0.93, 0.62, normalWorld.y);
-  const rib = smoothstep(0.38, 0.62, g1.mul(0.65).add(g2.mul(0.35)));
-  const dk = stp.mul(rib).mul(0.62).mul(float(1).sub(a.mul(0.5)));
-  const snowUp = float(1).add(g2.sub(0.5).mul(0.16).mul(stp.oneMinus()));
-  const cn = base.mul(snowUp).mul(float(1).sub(dk));
-  m.colorNode = cn;
-  m.emissiveNode = FOGC.mul(haze).mul(a.mul(AER.k * 0.5)).add(cn.mul(0.08)); /* self-fill: far faces turned from the sky stay readable with the sun off */
-  mesh = new THREE.Mesh(geo, m);
+  mesh = new THREE.Mesh(geo, ringMat());
   mesh.name = 'horizonRing';
   mesh.userData.noTrace = true;
   mesh.frustumCulled = false;
@@ -134,6 +117,51 @@ function build() {
  mesh.visible = !tracing;
  shadeRing();
 }
+/* tr: the path tracer's form: fw in uv.x, no baked sun shadow */
+function ringMat(tr) {
+  const m = new THREE.MeshPhysicalNodeMaterial();
+  m.vertexColors = true;
+  m.roughness = 0.9;
+  m.metalness = 0;
+  /* aerial perspective: past the canopy the ring goes lighter and bluer with distance (1 - e^(-d / AER.dist), a Rayleigh-tinted share of the fog colour added
+     as in-scatter and the albedo pulled toward it), under the pipeline's own height fog; shadows fade with it */
+  const a = exp(positionWorld.sub(cameraPosition).length().div(-AER.dist)).oneMinus();
+  const haze = vec3(...AER.tint);
+  const base = tMix(vertexColor().add(dF.mul(tr ? uv(0).x : attribute('fw', 'float'))).mul(tr ? float(1) : tMix(shadowK, float(1), attribute('shade'))), haze.mul(0.75), a.mul(AER.k)); /* 2g: the mountains' sun shadow, as the macro ground's (chunks.js shade) */
+  /* per-pixel gullies: noise stretched along the fall line (couloirs and ribs) darkens steep faces to rock and brightens the gentle snow between; the same rock/snow language as the near terrain, 1.0 -> 0.35 with distance */
+  const pw = positionWorld;
+  const q = vec3(pw.x.mul(1 / 140), pw.y.mul(1 / 900), pw.z.mul(1 / 140));
+  const g1 = mx_noise_float(q).mul(0.5).add(0.5);
+  const g2 = mx_noise_float(q.mul(vec3(3.1, 2.3, 3.1)).add(7.3)).mul(0.5).add(0.5);
+  const stp = smoothstep(0.93, 0.62, normalWorld.y);
+  const rib = smoothstep(0.38, 0.62, g1.mul(0.65).add(g2.mul(0.35)));
+  const dk = stp.mul(rib).mul(0.62).mul(float(1).sub(a.mul(0.5)));
+  const snowUp = float(1).add(g2.sub(0.5).mul(0.16).mul(stp.oneMinus()));
+  const cn = base.mul(snowUp).mul(float(1).sub(dk)).mul(tr ? vertexColor() : vec3(1)); /* raster multiplies the vertex colour in again */
+  m.colorNode = cn;
+  m.emissiveNode = FOGC.mul(haze).mul(a.mul(AER.k * 0.5)).add(cn.mul(tr ? 0 : 0.08)); /* self-fill: far faces turned from the sky stay readable with the sun off */
+  return m;
+}
+/* the ring as the path tracer draws it (tracer.js); make = build it when missing or out of date */
+let pm = null;
+export const ringPT = make => {
+ if (!make) return pm;
+ if (!mesh || !macro.hz) return null;
+ const g = mesh.geometry;
+ if (pm?.userData.src === g) return pm;
+ pm?.parent?.remove(pm);
+ const q = new THREE.BufferGeometry(), fw = g.attributes.fw.array, w = new Float32Array(fw.length * 2);
+ fw.forEach((v, i) => (w[i * 2] = v));
+ q.setAttribute('position', g.attributes.position);
+ q.setAttribute('normal', g.attributes.normal);
+ q.setAttribute('color', new THREE.BufferAttribute(g.userData.flat, 3));
+ q.setAttribute('uv', new THREE.BufferAttribute(w, 2));
+ q.setIndex(g.index);
+ pm = new THREE.Mesh(q, pm?.material ?? new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.9 }));
+ pm.name = 'horizonTracer';
+ pm.userData.src = g;
+ return pm;
+};
 /* 2g: the ring's sun shadow (horizon.js ringShadow over the ring and the macro grid), again when the sun moves */
 function shadeRing() {
  if (!mesh || !macro.hz || !macro.world) return;

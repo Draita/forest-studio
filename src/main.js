@@ -2810,7 +2810,7 @@ const cardMats = on => {
  /* noImp stays on until cardMats(false): setScene reads materials asynchronously, and a LOD pass in between (a camera move, a layer the open queue builds late) put the impostor material (fwidth, illegal in compute) back */
  if (on) (noImp = true), scene.traverse(o => o.userData.lod && lodRec(o.userData.lod, lodP));
  else (noImp = false), (lodKey = ''); /* raster re-buckets impostors back */
- macroTrace(on);
+ macroTrace(on, traced() && pcam, renderer);
  macroForest.trace(on);
  noTrace(on);
  waterPT(on);
