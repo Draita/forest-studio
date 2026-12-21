@@ -89,7 +89,7 @@ function makeMat(kind) {
   clump = h1.mul(0.6).add(h2.mul(0.4)); // twig clumps with dark gaps between them
   m = edge.lessThan(1).and(fine.greaterThan(float(0.4).add(edge.mul(0.3)))).and(clump.greaterThan(0.33)).or(tk);
  }
- m = m.and(smoothstep(kind === 0 ? 6 : 30, kind === 0 ? 22 : 80, dist).greaterThan(ign())).and(mix(float(1), smoothstep(60, 120, dist), nearFade()).greaterThan(ign())).and(farOut().greaterThan(ign())); // dithered fade-in 150-300 m, fade-out 2.2-2.6 km
+ m = m.and(smoothstep(kind === 0 ? 6 : 18, kind === 0 ? 22 : 45, dist).greaterThan(ign())).and(mix(float(1), smoothstep(60, 120, dist), nearFade()).greaterThan(ign())).and(farOut().greaterThan(ign())); // dithered fade-in 150-300 m, fade-out 2.2-2.6 km
  const base = vec3(...FIG[kind]).mul(r.mul(0.4).add(0.8)).mul(vec3(r2.mul(0.2).add(0.9), 1, float(1.1).sub(r2.mul(0.2)))),
   c0 = tr.greaterThan(0.5).select(vec3(...FAR.trunk[kind]).mul(1.1), base), // dark bark: the pale trunk read as grey poles and slabs
   side = r2.greaterThan(0.5).select(1, -1),
