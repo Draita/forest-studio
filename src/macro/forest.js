@@ -411,6 +411,25 @@ function nearFree(s) {
  n.ims.forEach(im => (im.removeFromParent(), im.dispose()));
  NEAR[s] = null;
 }
+// the lower LODs (meshopt simplification, the thinned card sets) are built ahead, one per update, as soon as a shape's window parts are known: the first near view then has no hitch
+const warmed = new Set();
+function warmNear() {
+ if (!ST.on || globalThis.fs?.noNear) return;
+ for (let s = 0; s < NS; s++)
+  for (const L of IMP[s]?.parts ?? []) {
+   if (!L.ms[0].parent) continue;
+   const kind = kindOf(s);
+   for (const k of [1, 2]) {
+    if (!kind && L.vox?.d) continue;
+    const key = L.geo.id + '|' + kind + '|' + k;
+    if (warmed.has(key)) continue;
+    warmed.add(key);
+    L.geo.boundingBox ?? L.geo.computeBoundingBox();
+    kind || !k ? geoAt(L, k) : thin(L.geo, k === 1 ? 2 : 3);
+    return; // one a call
+   }
+  }
+}
 function nearHide(s) {
  NEAR[s]?.ims.forEach(im => (im.visible = false));
  if (NEAR[s]?.cone) NEAR[s].cone.visible = false;
@@ -419,7 +438,9 @@ function nearHide(s) {
 }
 function nearUpdate(cp, ca, changed) {
  const off = !!globalThis.fs?.noMacroImp || globalThis.fs?.noNear;
- if (!changed && !off && Math.hypot(cp.x - nat.x, cp.z - nat.z) < NMOVE && Math.abs(ca - nat.a) < 0.14) return;
+ const fl = [globalThis.fs?.noNearMesh, globalThis.fs?.noNearCone, globalThis.fs?.noNearAO].join(); // console profiling switches
+ if (!changed && !off && fl === nat.fl && Math.hypot(cp.x - nat.x, cp.z - nat.z) < NMOVE && Math.abs(ca - nat.a) < 0.14) return;
+ nat.fl = fl;
  nat.x = cp.x;
  nat.z = cp.z;
  nat.a = ca;
@@ -526,7 +547,7 @@ function nearUpdate(cp, ca, changed) {
     im.instanceColor.array.set(Cc);
     im.instanceMatrix.needsUpdate = im.instanceColor.needsUpdate = true;
     im.count = nn;
-    im.visible = nn > 0 && !ST.tracing;
+    im.visible = nn > 0 && !ST.tracing && !globalThis.fs?.noNearMesh;
    });
   });
   if (n.cone) {
@@ -534,13 +555,14 @@ function nearUpdate(cp, ca, changed) {
    AA.forEach((A, k) => (n.cone.instanceMatrix.array.set(A, o * 16), n.cone.instanceColor.array.set(CC[k], o * 3), (o += A.length / 16)));
    n.cone.instanceMatrix.needsUpdate = n.cone.instanceColor.needsUpdate = true;
    n.cone.count = o;
-   n.cone.visible = o > 0 && !ST.tracing;
+   n.cone.visible = o > 0 && !ST.tracing && !globalThis.fs?.noNearCone;
   }
   // the impostors dissolve out under the real trees only while this cap holds them all (past it the farthest keep their impostor: cut shrinks to the farthest real tree)
   e.mat.userData.U.cut.value = C.length >= NMAX ? Math.max(0, Math.min(NR[2] - 25, Math.sqrt(C[NMAX - 1][2]) - 4)) : NR[2] - 25;
  }
  aoMesh.count = aoN;
- aoMesh.visible = aoN > 0 && !ST.tracing;
+
+ aoMesh.visible = aoN > 0 && !ST.tracing && !globalThis.fs?.noNearAO;
  aoMesh.instanceMatrix.needsUpdate = true;
 }
 // ---- streaming
@@ -619,6 +641,7 @@ export const macroForest = {
   const planes = noCull ? null : fr.planes.map(p => [p.normal.x, p.normal.y, p.normal.z, p.constant]);
   const sy = sm.sync(plan(lru.values(), cp, planes));
   busy ||= sy.written + sy.freed > 0 || sy.compacted;
+  warmNear();
   nearUpdate(cp, Math.atan2(dir.x, dir.z), sy.written + sy.freed > 0 || sy.compacted);
   busy ||= dirty.size > 0;
   busy ||= takeBakes();
