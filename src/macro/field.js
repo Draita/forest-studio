@@ -21,7 +21,7 @@ export const blend = (T, x, z, hd) => {
   const e = 4, gx = (MF.M(x + e, z) - MF.M(x - e, z)) / 8, gz = (MF.M(x, z + e) - MF.M(x, z - e)) / 8;
   let dt = detailH(x, z, m, Math.hypot(gx, gz), T.seed | 0, gx, gz, 8, 0.6, (px, pz) => [(MF.M(px + 8, pz) - MF.M(px - 8, pz)) / 16, (MF.M(px, pz + 8) - MF.M(px, pz - 8)) / 16]); /* the macro rock detail carries into the window so faces there are ribbed too */
   const gm = (px, pz) => [(MF.M(px + 8, pz) - MF.M(px - 8, pz)) / 16, (MF.M(px, pz + 8) - MF.M(px, pz - 8)) / 16];
-  const dm = detailH(x, z, m, Math.hypot(gx, gz), (T.seed | 0) + 5, gx, gz, 8, 1, gm, 120, 30, 0.02, 0.35); /* 50-170 m spurs and gullies on the gentle slopes the rock detail skips (the foreground was one smooth pillow) */
+  const dm = detailH(x, z, m, Math.hypot(gx, gz), (T.seed | 0) + 5, gx, gz, 8, 1, gm, 100, 46, 0.02, 0.35); /* 50-170 m spurs and gullies on the gentle slopes the rock detail skips (the foreground was one smooth pillow) */
   dt += dm;
   return w >= 1 ? hd(x, z, m) + dt : w <= 0 ? m : m + w * (hd(x, z, m) + dt - m);
 };
