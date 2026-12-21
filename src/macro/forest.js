@@ -382,7 +382,7 @@ const THIN = new Map(),
    n1 = nz(q.x.floor().add(q.y.floor().mul(57.3)).add(q.z.floor().mul(131.1))),
    q2 = positionLocal.mul(vec3(1.3, 1.1, 1.3)),
    n2 = nz(q2.x.floor().add(q2.y.floor().mul(91.7)).add(q2.z.floor().mul(17.9)));
-  m.opacityNode = smoothstep(3.5, 7, positionWorld.sub(cameraPosition).length()).greaterThan(ign()).select(1, 0); // inside a crown the core's faceted triangles are gone
+  m.opacityNode = smoothstep(40, 60, positionWorld.sub(cameraPosition).length()).greaterThan(ign()).select(1, 0); // gone within the full-detail band (LOD 0 under 35 m): up close the real cards carry the crown and the solid core read as stacked grey cones
   m.alphaTest = 0.5;
   m.colorNode = vec3(0.012, 0.02, 0.019).mul(n1.mul(0.9).add(0.45)).mul(n2.mul(0.5).add(0.75)); // near-black blue-green, only a backdrop for the cards
   return m;
