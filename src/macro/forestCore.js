@@ -17,6 +17,7 @@ const THIN = LOD.thin;
 export const keyOf = (ix, iz) => ix + ',' + iz;
 const inWindow = (ix, iz) => ix * CHUNK >= -WIN && ix * CHUNK + CHUNK <= WIN && iz * CHUNK >= -WIN && iz * CHUNK + CHUNK <= WIN;
 
+const FOOT = 1.2; // m, the root flare's radius of a full-size tree
 // one chunk -> { ix, iz, n, counts[NS], start[NS], data, bb }. data: n x [x, y, z, w] float32 sorted by shape, then priority (high first), so a prefix is a priority thinning.
 // w = yaw (9 bits) | scale k x 600 (10 bits) << 9, as an integer-valued float (exact below 2^24): the vertex shader splits it with mod / floor.
 export function buildChunk(world, S, ix, iz, edge) {
@@ -35,8 +36,9 @@ export function buildChunk(world, S, ix, iz, edge) {
  idx.forEach((i, j) => {
   const r = i * ROW,
    x = rows[r],
-   y = rows[r + 1],
-   z = rows[r + 2];
+   z = rows[r + 2],
+   sl = Math.hypot(S.M(x + 1.5, z) - S.M(x - 1.5, z), S.M(x, z + 1.5) - S.M(x, z - 1.5)) / 3,
+   y = rows[r + 1] - rows[r + 4] * (0.35 + FOOT * Math.min(1.3, sl)); // the foot goes into the snow, deeper on a slope: its downhill edge must not hang in the air
   data.set([x, y, z, (Math.round((rows[r + 3] / TAU) * 512) & 511) | (Math.min(1023, Math.round(rows[r + 4] * 600)) << 9)], j * 4);
   counts[rows[r + 5]]++;
   bb[0] = Math.min(bb[0], x);
