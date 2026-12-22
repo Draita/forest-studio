@@ -46,7 +46,8 @@ export function regionAt(R, x, z, o = {}) {
 
 /* priority-flood fill with epsilon slope; returns shared buffers (f filled, recv receiver or -1, order receivers-first) */
 function mkFill(n) {
-  const M = n * n, hk = new Float32Array(M), hi = new Int32Array(M), closed = new Uint8Array(M), f = new Float32Array(M), recv = new Int32Array(M), order = new Int32Array(M), NQ = Int32Array.from(NB, b => b[1] * n + b[0]);
+  const M = n * n, hk = new Float32Array(M), hi = new Int32Array(M), closed = new Uint8Array(M), f = new Float32Array(M), recv = new Int32Array(M), order = new Int32Array(M), NQ = Int32Array.from(NB, b => b[1] * n + b[0]), inner = new Uint8Array(M);
+  for (let j = 1; j < n - 1; j++) inner.fill(1, j * n + 1, j * n + n - 1);
   return (h, EPS = .002) => {
     let sz = 0, oc = 0;
     const push = (k, i) => { let p = sz++; while (p > 0) { const q = p - 1 >> 1; if (hk[q] <= k) break; hk[p] = hk[q]; hi[p] = hi[q]; p = q; } hk[p] = k; hi[p] = i; };
@@ -54,8 +55,9 @@ function mkFill(n) {
     closed.fill(0); recv.fill(-1);
     for (let i = 0; i < n; i++) for (const j of [0, n - 1]) for (const c of [j * n + i, i * n + j]) if (!closed[c]) { closed[c] = 1; f[c] = h[c]; push(h[c], c); }
     while (sz) {
-      const c = pop(), ci = c % n, cj = c / n | 0; order[oc++] = c;
-      if (ci > 0 && cj > 0 && ci < n - 1 && cj < n - 1) { const lo = f[c] + EPS; for (let k = 0; k < 8; k++) { const q = c + NQ[k]; if (closed[q]) continue; closed[q] = 1; recv[q] = c; const v = Math.fround(h[q] > lo ? h[q] : lo); f[q] = v; push(v, q); } continue; }
+      const c = pop(); order[oc++] = c;
+      if (inner[c]) { const lo = f[c] + EPS; for (let k = 0; k < 8; k++) { const q = c + NQ[k]; if (closed[q]) continue; closed[q] = 1; recv[q] = c; const v = Math.fround(h[q] > lo ? h[q] : lo); f[q] = v; push(v, q); } continue; }
+      const ci = c % n, cj = c / n | 0;
       for (let k = 0; k < 8; k++) { const a = ci + NB[k][0], b = cj + NB[k][1]; if (a < 0 || b < 0 || a >= n || b >= n) continue; const q = b * n + a; if (closed[q]) continue; closed[q] = 1; recv[q] = c; f[q] = Math.max(h[q], f[c] + EPS); push(f[q], q); }
     }
     return { f, recv, order };

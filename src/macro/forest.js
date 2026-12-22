@@ -178,7 +178,24 @@ function windowShapes() {
  return [...m.values()].map(e => ({ ...e, snag: !e.cards, adult: e.cards > 0 && e.h >= 0.6 * top.get(e.par) })).sort((a, b) => (REAL[b.P] ?? 12) - (REAL[a.P] ?? 12) || b.h - a.h);
 }
 /* for Render mode (forestPT.js): the scene's grown pines, and every loaded forest chunk */
-export const grown = W => (ST.scene ? (W ?? windowShapes()).filter(e => e.adult && famOf(e.P) === 'Pine').sort((a, b) => light(a) - light(b)).slice(0, 6) : []);
+/* a grown tree's snow without the flat ring round its foot: made for level ground, on a slope it stood out of the snow as a jagged sheet */
+const BARE = new WeakMap();
+const bare = L => {
+ if (L.vox?.d || leafy(L) || L.own) return L;
+ let b = BARE.get(L);
+ if (b) return b;
+ const P = L.geo.attributes.position, I = L.geo.index?.array;
+ if (!I) return L;
+ const g = new THREE.BufferGeometry(), low = i => P.getY(i) < 0.9, o = [];
+ for (let i = 0; i < I.length; i += 3) if (!(low(I[i]) && low(I[i + 1]) && low(I[i + 2]))) o.push(I[i], I[i + 1], I[i + 2]);
+ for (const k in L.geo.attributes) g.setAttribute(k, L.geo.attributes[k]);
+ g.setIndex(o);
+ g.computeBoundingBox();
+ g.computeBoundingSphere();
+ BARE.set(L, (b = { ...L, geo: g, G: [g], lod: null }));
+ return b;
+};
+export const grown = W => (ST.scene ? (W ?? windowShapes()).filter(e => e.adult && famOf(e.P) === 'Pine').sort((a, b) => light(a) - light(b)).slice(0, 6).map(e => ({ ...e, parts: e.parts.map(bare) })) : []);
 export const chunksPT = () => (ST.on ? lru.values() : []);
 function pick(s, W) {
  if (kindOf(s) === 0) {

@@ -2,10 +2,10 @@
    the macro's own eroded ground; positions are offset by -wx, -wz like the macro chunks. The raster look is ringLook (rock, snow and gullies per pixel);
    Render mode draws the same rule into maps (tracer.js). Rebuilt on onHorizon (new grid or window). */
 import * as THREE from 'three/webgpu';
-import { attribute, mix as tMix, float, vec2, vec3, vec4, positionWorld, cameraPosition, cameraViewMatrix, exp, uniform, smoothstep, mx_noise_float, texture } from 'three/tsl';
+import { attribute, mix as tMix, float, vec2, vec3, vec4, positionWorld, cameraPosition, cameraViewMatrix, exp, uniform, smoothstep, mx_noise_float, texture, dot, length } from 'three/tsl';
 import { macro, onHorizon, onShade } from './world.js';
 import { ringH, ringMix, ringShadow, TILE, RIN, HH } from './horizon.js';
-import { fineT, rockT, macroBright } from './chunks.js';
+import { fineT, rockT, macroBright, topU } from './chunks.js';
 import { HALF } from './height.js';
 import { NF, FCELL } from './fine.js';
 import { S } from '../state.js';
@@ -148,7 +148,14 @@ function ringLook(tr) {
   b1 = ph(230), b2 = ph(870),
   chute = mx_noise_float(vec3(P.x.div(60), P.y.div(420), P.z.div(60)).add(17.3)).mul(0.07),
   bw = tMix(0.035, 0.09, smoothstep(5000, 30000, dist)),
-  t = sl.mul(1.08).add(rib.mul(0.19)).add(b1.mul(1.3)).add(b2.mul(0.9)).add(chute),
+  /* wall / snowfield / mixed as in chunks.js groundNodes: the ~160 m slope (a coarse mip of the same texture), wind aspect and altitude pick the face type; rib and chute act on the mixed faces only */
+  grL = A.xy.add(texture(fineT(), p1.clamp(-HALF, HALF).add(HALF).div(FCELL).add(0.5).div(NF)).level(5).xy.mul(f1).mul(A.z)),
+  sL = dot(grL, grL).add(1).pow(-0.5).oneMinus(),
+  ddL = grL.negate().div(length(grL).max(1e-4)),
+  fm = sL.add(mx_noise_float(vec3(P.x.div(420), P.y.div(320), P.z.div(420)).add(37.7)).mul(0.05)).add(dot(ddL, vec2(0.8, 0.6)).mul(0.025)).add(smoothstep(topU.sub(900), topU.sub(150), P.y).mul(0.05)),
+  wallF = smoothstep(0.3, 0.4, fm), snowF = smoothstep(0.24, 0.14, fm),
+  mixK = tMix(0.3, 1, smoothstep(0.28, 0.2, fm).mul(smoothstep(0.1, 0.18, fm)).max(smoothstep(0.4, 0.3, fm).mul(smoothstep(0.2, 0.28, fm)))),
+  t = sl.mul(1.08).add(wallF.mul(0.06)).sub(snowF.mul(0.07)).add(rib.mul(0.19).add(chute).mul(mixK)).add(b1.mul(1.3)).add(b2.mul(0.9)),
   rock = smoothstep(bw.negate().add(0.338), bw.add(0.338), t),
   rockC = vec3(0.15, 0.147, 0.144).mul(b1.mul(3).add(b2.mul(2.5)).add(1).clamp(0.4, 1.8)),
   a = exp(dist.sub(4500).max(0).div(-AER.dist)).oneMinus(), haze = vec3(...AER.tint),
