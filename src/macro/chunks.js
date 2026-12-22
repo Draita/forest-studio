@@ -316,8 +316,6 @@ export const groundNodes = (m, win, tr) => {
    });
    return vec4(c, l);
   })(),
-  rcell = P.xz.div(1.4), spotH = jh(vec3(rcell.x.floor(), rcell.y.floor(), 5.5)), spotD = length(rcell.fract().sub(0.5)),
-  spot = step(0.955, spotH).mul(smoothstep(0.3, 0.2, spotD)).mul(fd(5, 45)).mul(smoothstep(0.25, 0.1, sl)),
   rockCol = mix(vec3(0.15, 0.147, 0.144).mul(mix(vec3(1.02, 1, 0.98), vec3(0.98, 1, 1.02), smoothstep(-0.5, 0.5, cvx))).mul(tch).mul(phc).mul(hA.mul(0.1).add(0.95).mul(fA).add(fA.oneMinus())).mul(hB.mul(0.12).add(0.94).mul(fB).add(fB.oneMinus())).mul(crackA.mul(-0.3).add(1)).mul(crackB.mul(-0.15).add(1)).mul(mix(0.92, 1.1, smoothstep(-0.6, 0.7, cvx))).mul(bedO.rgb).mul(rockD.mul(rockD.oneMinus()).mul(1.2).add(1)), vec3(0.62, 0.65, 0.7), ledge.max(bedO.a).max(smoothstep(0.372, 0.358, t).mul(smoothstep(150, 500, dist)).mul(0.4)).mul(0.85)),
   rk = rockD,
   tint = mix(SNOWT.mul(r1.mul(1.4).clamp(0, 1).mul(0.08).add(0.92)), vec3(1), rockD),
@@ -334,7 +332,7 @@ export const groundNodes = (m, win, tr) => {
  if (!win && !tr) m.emissiveNode = sssN.mul(bare.oneMinus());
  if (!tr) m.clearcoatNode = win ? materialClearcoat.mul(bare.oneMinus()) : bare.oneMinus();
  if (!tr) m.sheenNode = vec3(m.sheenColor.r, m.sheenColor.g, m.sheenColor.b).mul(m.sheen).mul(bare.oneMinus());
- const gcol = materialColor.mul(tint).mul(mix(snowC, rockCol.div(vc.max(1e-3)), rockD)).mul(mix(vec3(1), crown.div(vc.max(1e-3)), cov)).mul(mix(1, mix(0.86, 1.06, smoothstep(-0.7, 0.7, cvx)), rockD.oneMinus())).mul(sRip.mul(rockD.oneMinus()).mul(0.5).add(1)).mul(mix(vec3(1), mix(vec3(0.95, 0.975, 1.035), vec3(1), smoothstep(-0.8, 0.3, cvx)), rockD.oneMinus())).mul(mix(vec3(1), vec3(0.3, 0.27, 0.2).div(0.8), spot.mul(rockD.oneMinus()))).mul(sunF).mul(mix(mix(1, steepF, 0.55), steepF, rockD)).mul(mix(mix(0.74, 0.76, rockD), mix(1.04, 1.06, rockD), smoothstep(-1.1, 0.9, rib))).mul(tr ? 1 : macroBright); // rib: less sky seen from a gully floor than from a crest
+ const gcol = materialColor.mul(tint).mul(mix(snowC, rockCol.div(vc.max(1e-3)), rockD)).mul(mix(vec3(1), crown.div(vc.max(1e-3)), cov)).mul(mix(1, mix(0.86, 1.06, smoothstep(-0.7, 0.7, cvx)), rockD.oneMinus())).mul(sRip.mul(rockD.oneMinus()).mul(0.5).add(1)).mul(mix(vec3(1), mix(vec3(0.95, 0.975, 1.035), vec3(1), smoothstep(-0.8, 0.3, cvx)), rockD.oneMinus())).mul(sunF).mul(mix(mix(1, steepF, 0.55), steepF, rockD)).mul(mix(mix(0.74, 0.76, rockD), mix(1.04, 1.06, rockD), smoothstep(-1.1, 0.9, rib))).mul(tr ? 1 : macroBright); // rib: less sky seen from a gully floor than from a crest
  m.colorNode = win ? gcol : mix(mix(gcol, gcol.mul(vec3(0.8, 0.86, 0.92)), rv.ice), rv.col, rw);
  /* the window draws max(|x|, |z|) < 450: discard it here. A mask, not alphaTest: Live's G-buffer reads alphaTest > 0 as a thin foliage card
     (pipe.js diffuseColor.a), which the probe GI lights partly from below (wrong for ground) */
@@ -556,7 +554,7 @@ export function updateChunks(cam) {
   lastSel = '';
   changed = true;
  }
- if (rocksFollow(cam)) changed = true;
+ if (globalThis.fs?.macroRocks && rocksFollow(cam)) changed = true; /* off (console: fs.macroRocks = 1) until the scanned boulders replace the ball-shaped blocks */
  const p = cam.position;
  const key = [p.x >> 4, p.y >> 4, p.z >> 4].join();
  if (key !== lastSel) {
