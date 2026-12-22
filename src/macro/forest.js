@@ -320,7 +320,7 @@ function impMatFor(s) {
   above = py.greaterThan(uw.y.mul(kk.mul(0.8).sub(U.yc.mul(sc))).sub(vw.y.max(0).mul(kk)));
  /* per tree, on the map: a card tilted at the camera has pixels nearer and farther than its tree, and drew half of itself over the real mesh */
  const dT = inst.xz.sub(cameraPosition.xz).length();
- mat.opacityNode = fadeIn.and(above).and(mix(float(2), smoothstep(8, 30, dist), U.win).greaterThan(ign())).and(dT.greaterThan(U.cut)).and(cov.mul(farOut()).greaterThan(kd === 0 ? ign() : mix(float(0.3), ign(), smoothstep(300, 1000, dist)))).select(1, 0); // spruce: the bake alpha is the spray coverage (MSAA), so it is a probability at every distance (a fixed 0.3 cut kept only the solid trunk)
+ mat.opacityNode = fadeIn.and(above).and(mix(float(2), smoothstep(8, 30, dist), U.win).greaterThan(ign())).and(dT.greaterThan(U.cut)).and(cov.mul(farOut()).greaterThan(kd === 0 ? mix(mix(float(0.45), ign(), smoothstep(350, 1200, dist)), ign(), U.spr) : mix(float(0.3), ign(), smoothstep(300, 1000, dist)))).select(1, 0); // spruce: the bake alpha is the spray coverage (MSAA), so it is a probability at every distance (a fixed 0.3 cut kept only the solid trunk)
  mat.alphaTest = 0.5;
  mat.normalNode = cameraViewMatrix.mul(vec4(kd === 0 ? nW.add(toCam().mul(0.35)) : nW.mul(0.3).add(toCam().mul(0.7)).add(vec3(0, 0.25, 0)), 0)).xyz.normalize(); /* twigs average to a normal that says nothing: bare crowns take the side you see */
  mat.name = 'macroTreesImp';
@@ -339,8 +339,10 @@ const HB = new Map(), // window shape getter -> bake
    n = new THREE.MeshBasicNodeMaterial(o),
    v = normalView.normalize();
   n.colorNode = vec4(select(v.z.lessThan(0), v.negate(), v).mul(0.5).add(0.5), 1);
-  a.opacityNode = (m.map ? texture(m.map).a : float(1)).mul(cut);
-  n.opacityNode = (m.map ? texture(m.map).a : float(1)).mul(cut);
+  /* a grown pine's needles bake opaque where the near mesh draws them (its cut): blended at their raw alpha they let the snow and bark behind shine through, a grey speckle */
+ const al = m.map ? texture(m.map).a : float(1), sol = soft && !own ? smoothstep(0.1, 0.32, al) : al;
+ a.opacityNode = sol.mul(cut);
+  n.opacityNode = sol.mul(cut);
   return [a, n];
  },
  hemiDir = (i, j) => {
