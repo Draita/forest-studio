@@ -163,7 +163,7 @@ const mkTileG = () => {
 };
 function faces(f, w, n, s, mtnH) {
   tile ||= mkTile(); tileG ||= mkTileG();
-  const S = 24, G = 4, SX = new Float32Array((((n - 1) / 4 | 0) + 1) ** 2), SZ = new Float32Array(SX.length), g = ((n - 1) / G | 0) + 1, md = new Float32Array(g * g), mg = new Float32Array(g * g), ma = new Float32Array(g * g), L = new Float32Array(g * g), cs = [], sn = [];
+  const S = 24, G = 4, SX = new Float32Array((((n - 1) / 4 | 0) + 1) ** 2), g = ((n - 1) / G | 0) + 1, md = new Float32Array(g * g), mg = new Float32Array(g * g), ma = new Float32Array(g * g), L = new Float32Array(g * g), cs = [], sn = [];
   for (let k = 0; k < S; k++) { cs.push(Math.cos(k * 2 * Math.PI / S)); sn.push(Math.sin(k * 2 * Math.PI / S)); }
   const lat = () => { for (let b = 0; b < g; b++) for (let a = 0; a < g; a++) L[b * g + a] = f[Math.min(n - 1, b * G) * n + Math.min(n - 1, a * G)]; };
   lat();
@@ -172,19 +172,25 @@ function faces(f, w, n, s, mtnH) {
     if (!w[c] || h < 200) continue;
     const gx = (L[o + 1] - L[o - 1]) / (2 * G * FCELL), gz = (L[o + g] - L[o - g]) / (2 * G * FCELL), sl = Math.hypot(gx, gz), X = a * G * FCELL, Z = b * G * FCELL;
     const sx = L[o + 2] + L[o + 1] - L[o - 1] - L[o - 2], sz = L[o + 2 * g] + L[o + g] - L[o - g] - L[o - 2 * g], u = Math.atan2(sz, sx) / (2 * Math.PI) * S, k = Math.floor(u);
-    SX[o] = sx; SZ[o] = sz;
+    SX[o] = Math.atan2(sz, sx) / (2 * Math.PI) * S;
     md[o] = w[c] * sstep(.3, .6, sl) * sstep(200, 380, h) * sstep(.1, .3, vn(X / 260, Z / 260, s + 91)) * (48 + 30 * vn(X / 150, Z / 150, s + 92));
     /* buttresses: wide gullies (one every 150-250 m, 20-60 m deep) that die out toward the summit */
     mg[o] = w[c] * sstep(.4, .65, sl) * sstep(350, 500, h) * (1 - .9 * sstep(.55, .95, h / mtnH)) * sstep(.05, .3, vn(X / 420, Z / 420, s + 93)) * (30 + 50 * vn(X / 300, Z / 300, s + 94));
   }
   const bil = (T, x, y) => { const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, o = (yi & 255) * 256 + (xi & 255), o1 = (xi + 1 & 255) - (xi & 255), o2 = ((yi + 1 & 255) - (yi & 255)) * 256; return (T[o] * (1 - fx) + T[o + o1] * fx) * (1 - fy) + (T[o + o2] * (1 - fx) + T[o + o2 + o1] * fx) * fy; };
+  /* per 20 m block (4 x 4 cells): mask and fall-line angle blend bilinear from the block corners (a nearest read leaves 20 m steps wherever the depth or the direction changes: dark staircase lines);
+     the angle is blended unwrapped around the first corner that has a mask, corners without one do not turn it */
+  const BW = [0, 1, 2, 3].map(iy => [0, 1, 2, 3].map(ix => { const fx = ix / 4, fy = iy / 4; return [(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy]; }));
   const carve = (T, A, cap) => {
-    /* mask and fall line are read bilinear from the 20 m lattice (a nearest read leaves 20 m steps wherever the depth or the direction changes: dark staircase lines) */
-    for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
-      const o = (j >> 2) * g + (i >> 2); if (!A[o] && !A[o + 1] && !A[o + g] && !A[o + g + 1]) continue;
-      const fx = (i & 3) / 4, fy = (j & 3) / 4, B = V => (V[o] * (1 - fx) + V[o + 1] * fx) * (1 - fy) + (V[o + g] * (1 - fx) + V[o + g + 1] * fx) * fy, d = B(A); if (d <= 0) continue;
-      const x = i * FCELL / 6, z = j * FCELL / 6, uu = Math.atan2(B(SZ), B(SX)) / (2 * Math.PI) * S, kk = Math.floor(uu), k = (kk % S + S) % S, q = (k + 1) % S, a = 1 - (uu - kk);
-      f[j * n + i] -= Math.min(cap, d * (a * bil(T, -x * sn[k] + z * cs[k], x * cs[k] + z * sn[k]) + (1 - a) * bil(T, -x * sn[q] + z * cs[q], x * cs[q] + z * sn[q])));
+    for (let b = 0; b < g - 1; b++) for (let a = 0; a < g - 1; a++) {
+      const o = b * g + a, A0 = A[o], A1 = A[o + 1], A2 = A[o + g], A3 = A[o + g + 1]; if (!A0 && !A1 && !A2 && !A3) continue;
+      const e = [o, o + 1, o + g, o + g + 1], m = [A0, A1, A2, A3], r0 = A0 ? 0 : A1 ? 1 : A2 ? 2 : 3, u0 = SX[e[r0]], dd = [0, 0, 0, 0];
+      for (let k = 0; k < 4; k++) if (m[k] && k !== r0) { const d = SX[e[k]] - u0; dd[k] = d - S * Math.round(d / S); }
+      for (let iy = 0; iy < 4; iy++) for (let ix = 0; ix < 4; ix++) {
+        const i = a * 4 + ix, j = b * 4 + iy; if (!i || !j) continue; const W = BW[iy][ix], d = A0 * W[0] + A1 * W[1] + A2 * W[2] + A3 * W[3]; if (d <= 0) continue;
+        const uu = u0 + dd[1] * W[1] + dd[2] * W[2] + dd[3] * W[3], kk = Math.floor(uu), k = (kk % S + S) % S, q = (k + 1) % S, w1 = 1 - (uu - kk), x = i * FCELL / 6, z = j * FCELL / 6;
+        f[j * n + i] -= Math.min(cap, d * (w1 * bil(T, -x * sn[k] + z * cs[k], x * cs[k] + z * sn[k]) + (1 - w1) * bil(T, -x * sn[q] + z * cs[q], x * cs[q] + z * sn[q])));
+      }
     }
   };
   carve(tileG, mg, 70);
