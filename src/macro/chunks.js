@@ -80,7 +80,7 @@ const NOREL = (() => { try { return localStorage.getItem('noRel') === '1'; } cat
 const SNOWT = vec3(0.95, 0.975, 1.03);
 /* smooth downhill direction for the rib noise: the macro grid's height gradient (central difference over +-3 cells, then a 3x3 blur), baked to a half-float texture on each world publish.
    The vertex normal it replaces flips between triangles and drew zigzags. topU = the highest ground (window y) for the wind-scoured summit rock */
-const topU = uniform(1e4);
+export const topU = uniform(1e4);
 let grTex = null;
 const gradTex = () => {
  const a = new Uint16Array(N * N * 4);
