@@ -1,6 +1,5 @@
-/* Macro cliffs and outcrops (plan 3d). Pure: no DOM, no three.js. Rock blocks on ground steeper than 40 degrees within R (400 m) of the camera, outside the
-   detail window (it places its own outcrops and boulders, gen/forest.js), plus a cluster on the steep end of every knoll flagged outcrop (G8).
-   Sites come from a fixed 12 m lattice in macro coordinates, each cell hashed from the world seed and its index, so a block never moves or changes as
+/* Macro cliffs and outcrops (plan 3d). Pure: no DOM, no three.js. Scanned rocks below the rock faces within R (400 m) of the camera, outside the
+   detail window (it places its own outcrops and boulders, gen/forest.js). Sites come from a fixed 64 m lattice in macro coordinates, each cell hashed from the world seed and its index, so a block never moves or changes as
    the camera walks: only which cells are in reach changes. Nothing here is saved; rockMesh.js draws the list instanced. */
 import { mul, sstep } from '../lib/util.js';
 
@@ -38,15 +37,14 @@ export function rockSites(g, S, wx, wz, cx, cz, R = 400) {
    for (let i = 0; i < n; i++) {
     const a = r() * 6.283, rr = spread * Math.sqrt(r());
     /* talus runs downhill: stretch along the fall line, bigger rocks further down */
-    const px = gx + Math.cos(a) * rr * 0.6 - ux * rr * Math.sin(a) * 1.0, pz = gz + Math.sin(a) * rr * 0.6 - uz * rr * Math.sin(a) * 1.0;
+    const la = Math.cos(a) * rr * 1.1, dn = Math.sin(a) * rr * 1.4, px = gx + uz * la - ux * dn, pz = gz - ux * la - uz * dn; /* across and down the slope: a fan, not a row */
     const t = Math.max(0, Math.min(1, 0.5 - (((px - gx) * ux + (pz - gz) * uz) / (2 * spread)))); /* 0 uphill .. 1 downhill */
     const size = (0.5 + 5.5 * r() ** 3.4) * (0.55 + 0.9 * t);
-    const rx = r(), rv = r(), ryj = r();
+    const rv = r(), ryj = r();
     if (far(px, pz)) continue;
     const [qx, qz, sl] = grad(px, pz);
     if (S.M(px + (qx / (sl || 1)) * 8, pz + (qz / (sl || 1)) * 8) < S.M(px, pz) - 0.3) continue; /* crest: falls away uphill as well */
     out.push({ x: px, y: S.M(px, pz), z: pz, v: (rv * VARIANTS) | 0, s: [size, size, size], ry: Math.atan2(qx, qz) + (ryj - 0.5) * 1.6, sl, kind: 'talus' });
-    void rx;
    }
    /* two or three stuck in the face above, sunk deep */
    for (let i = 0, m = (r() * 3) | 0; i < m; i++) {

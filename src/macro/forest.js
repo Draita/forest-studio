@@ -155,7 +155,7 @@ sprayAtlas().then(map => {
 /* the forest grows what the scene grows: a scene with pines only gets a pure pine forest (every shape a conifer), one with broadleaves too gets its mixed kinds */
 let mixed = false;
 /* the grown needles are toned for fog and dusk (albedo ~0.02): in open daylight a crown read as a black cut-out. Lifted to a real conifer's ~0.05, in the near meshes, the cutouts and Render mode alike */
-export const LIFT = new THREE.Color(4.2, 5, 3.6);
+export const LIFT = new THREE.Color(5, 5, 4.9);
 export const leafy = L => !L.own && !!(L.mat.alphaTest > 0 || L.mat.userData.at > 0);
 const light = e => e.parts.reduce((a, L) => a + (L.geo.index?.count ?? L.geo.attributes.position.count), 0);
 export const kindOf = s => (!mixed ? 0 : s > 14 ? 3 : SP[SPECIES[(s / 3) | 0]].far);
@@ -201,7 +201,11 @@ function pick(s, W) {
  if (kindOf(s) === 0) {
   // the scene's own grown pines (whole tree, bark included) while it has any; the macro spruces of spruce.js only as the fallback. Each shape takes another of the six lightest (5 is coprime with 6), so neighbouring shapes do not repeat
   const pines = grown(W);
-  return pines.length ? pines[(s * 5) % pines.length] : (SPR.v?.[s % NV] ?? null);
+  if (pines.length) return pines[(s * 5) % pines.length];
+  /* the scene's pines are still growing: wait for them, the stand-in spruces would flash up first */
+  let soon = false;
+  ST.scene.traverse(o => (soon ||= famOf(o.userData?.p?.preset) === 'Pine'));
+  return soon ? null : (SPR.v?.[s % NV] ?? null);
  }
  const k = kindOf(s),
   fam = k === 3 ? null : famOf(SP[SPECIES[(s / 3) | 0]].preset),
@@ -278,7 +282,12 @@ function impMatFor(s) {
  mat.colorNode = mix(cb, kd === 0 ? SNOW : vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(mix(mix(float(1), float(0.95), U.spr), float(GAIN[kd]), smoothstep(200, 800, dist)), float(1), sn));
  /* hashed alpha against the coverage: a leafless crown bakes as faint twig alpha that a plain alphaTest .5 cut to bare trunks (hashed it reads as the grey twig haze it is) */
  const fadeIn = mix(float(1), smoothstep(U.cut.mul(0.4).min(60), U.cut.min(120).max(1), dist), nearFade().mul(U.win)).greaterThan(ign());
- mat.opacityNode = fadeIn.and(mix(float(2), smoothstep(8, 30, dist), U.win).greaterThan(ign())).and(dist.greaterThan(U.cut.sub(r2.mul(16)))).and(cov.mul(farOut()).greaterThan(kd === 0 ? ign() : mix(float(0.3), ign(), smoothstep(300, 1000, dist)))).select(1, 0); // spruce: the bake alpha is the spray coverage (MSAA), so it is a probability at every distance (a fixed 0.3 cut kept only the solid trunk)
+ /* the ground hides the sunk foot (forestCore.js): the card lies in front of the snow when seen from above, so its buried part is cut here, under the trunk's near edge */
+ const kk = w.div(512).floor().div(600), py = positionLocal.y.sub(0.5).mul(U.R).mul(2).mul(sc),
+  above = py.greaterThan(uw.y.mul(kk.mul(0.8).sub(U.yc.mul(sc))).sub(vw.y.max(0).mul(kk)));
+ /* per tree, on the map: a card tilted at the camera has pixels nearer and farther than its tree, and drew half of itself over the real mesh */
+ const dT = inst.xz.sub(cameraPosition.xz).length();
+ mat.opacityNode = fadeIn.and(above).and(mix(float(2), smoothstep(8, 30, dist), U.win).greaterThan(ign())).and(dT.greaterThan(U.cut)).and(cov.mul(farOut()).greaterThan(kd === 0 ? ign() : mix(float(0.3), ign(), smoothstep(300, 1000, dist)))).select(1, 0); // spruce: the bake alpha is the spray coverage (MSAA), so it is a probability at every distance (a fixed 0.3 cut kept only the solid trunk)
  mat.alphaTest = 0.5;
  mat.normalNode = cameraViewMatrix.mul(vec4(kd === 0 ? nW.add(toCam().mul(0.35)) : nW.mul(0.3).add(toCam().mul(0.7)).add(vec3(0, 0.25, 0)), 0)).xyz.normalize(); /* twigs average to a normal that says nothing: bare crowns take the side you see */
  mat.name = 'macroTreesImp';
@@ -510,6 +519,13 @@ const NR = [14, 45, 85], // band edges (m): LOD 0 full, 1 the 30 % mesh, 2 the 8
  };
 // bare-bark darkening for the broadleaf near meshes (stray branch sticks must not glow orange)
 const NDARK = new Map(),
+ /* needles past the first band: the texture's smaller mips average the needles' alpha below the cut and the crown went to a see-through haze, so the cut drops with it */
+ MID = new WeakMap(),
+ midMat = m => {
+  let c = MID.get(m);
+  if (!c) (c = m.clone()), (c.alphaTest = 0.24), (c.transparent = false), (c.userData = { ...m.userData, at: undefined }), MID.set(m, c);
+  return c;
+ },
  darkMat = m => {
   if (!m?.color || m.alphaTest > 0) return m;
   let b = NDARK.get(m);
@@ -777,7 +793,7 @@ function nearUpdate(cp, ca, changed) {
    parts.forEach((L, pj) => {
     let im = n.ims[pj * 3 + k];
     if (!im) {
-     im = new THREE.InstancedMesh(kindOf(s) === 0 || !k ? geoAt(L, k) : thin(L.geo, k === 1 ? 2 : 3), L.own || kindOf(s) === 0 ? (L.mats?.[k] ?? L.mat) : darkMat(L.mats?.[k] ?? L.mat), NMAX); // a conifer is shown untouched: its own LOD mesh and material, every part at every LOD
+     im = new THREE.InstancedMesh(kindOf(s) === 0 || !k ? geoAt(L, k === 1 && leafy(L) ? 0 : k) : thin(L.geo, k === 1 ? 2 : 3), k && leafy(L) ? midMat(L.mat) : L.own || kindOf(s) === 0 ? (L.mats?.[k] ?? L.mat) : darkMat(L.mats?.[k] ?? L.mat), NMAX); // a conifer is shown untouched: its own LOD mesh and material, every part at every LOD
      im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(NMAX * 3), 3);
      im.frustumCulled = false;
      im.receiveShadow = true;
@@ -802,7 +818,7 @@ function nearUpdate(cp, ca, changed) {
   });
   // the impostors dissolve out under the real trees only while this cap holds them all (past it the farthest keep their impostor: cut shrinks to the farthest real tree)
   e.mat.userData.U.win.value = 1;
-  e.mat.userData.U.cut.value = C.length >= NMAX ? Math.max(0, Math.min(NR[2] - 25, Math.sqrt(C[NMAX - 1][2]) - 4)) : NR[2] - 25;
+  e.mat.userData.U.cut.value = C.length >= NMAX ? Math.max(0, Math.min(NR[2] - NMOVE - 1, Math.sqrt(C[NMAX - 1][2]) - 4)) : NR[2] - NMOVE - 1; // the list is NMOVE m old at most: no tree is ever without mesh and card
  }
 }
 // ---- streaming
