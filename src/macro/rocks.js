@@ -10,46 +10,52 @@ export const VARIANTS = 3; /* the scanned rocks of assets/models (rock_07, rock_
 const WIN = 460; /* window half size + 10 m, so no block pokes into the window */
 const cellRnd = (seed, ix, iz) => mul((Math.imul(seed + 1, 73856093) ^ Math.imul(ix, 19349663) ^ Math.imul(iz, 83492791)) >>> 0);
 
-/* sites [{ x, y, z, v (variant), s: [sx, sy, sz], ry, kind }] in scene (window) coordinates. S = macro sampler (M', slope, grad), cx, cz = camera */
+/* sites [{ x, y, z, v (variant), s: [size, size, size], ry, sl, kind }] in scene (window) coordinates. S = macro sampler (M', slope, grad), cx, cz = camera.
+   Rocks lie only where the ground itself shows rock or just below it: talus groups of 5-20 at the foot of a rock face (slope over STEEP within 45 m uphill),
+   many 0.5-1.5 m and few 3-6 m, the bigger ones further downhill, and a few stuck in the face. A site on a crest (ground falling away uphill too) is skipped. */
+const GC = 64; /* group cell, m */
 export function rockSites(g, S, wx, wz, cx, cz, R = 400) {
  const out = [];
  const far = (x, z) => Math.max(Math.abs(x), Math.abs(z)) < WIN || (x - cx) ** 2 + (z - cz) ** 2 > R * R;
- const i0 = Math.floor((cx + wx - R) / CELL);
- const i1 = Math.floor((cx + wx + R) / CELL);
- const k0 = Math.floor((cz + wz - R) / CELL);
- const k1 = Math.floor((cz + wz + R) / CELL);
+ const grad = (x, z) => {
+  const e = 3, hx = (S.M(x + e, z) - S.M(x - e, z)) / (2 * e), hz = (S.M(x, z + e) - S.M(x, z - e)) / (2 * e);
+  return [hx, hz, Math.hypot(hx, hz)];
+ };
+ const i0 = Math.floor((cx + wx - R - 30) / GC), i1 = Math.floor((cx + wx + R + 30) / GC);
+ const k0 = Math.floor((cz + wz - R - 30) / GC), k1 = Math.floor((cz + wz + R + 30) / GC);
  for (let iz = k0; iz <= k1; iz++)
   for (let ix = i0; ix <= i1; ix++) {
    const r = cellRnd(g.seed, ix, iz);
-   const x = (ix + r()) * CELL - wx;
-   const z = (iz + r()) * CELL - wz;
-   if (far(x, z)) continue;
-   const e = 3;
-   const hx = (S.M(x + e, z) - S.M(x - e, z)) / (2 * e);
-   const hz = (S.M(x, z + e) - S.M(x, z - e)) / (2 * e);
-   const sl = Math.hypot(hx, hz);
-   /* clusters: a coarse 72 m cell either holds talus (dense) or almost none; its own hash, no draw from the cell stream */
-   const cl = cellRnd(g.seed ^ 0x2545f491, Math.floor(x / 72), Math.floor(z / 72))();
-   if (sl < STEEP || r() > (0.1 + 0.2 * sstep(STEEP, 1.6, sl)) * (cl > 0.55 ? 1.3 : 0.08)) continue;
-   /* a scanned rock: s = [size, size, size] (its longest side in metres; rockMesh.js scales it uniformly, at most 20 % apart per axis). y is the ground at the site: rockMesh sinks the foot and tilts it with slope sl */
-   const L = 2.5 + 6 * r() ** 1.6;
-   out.push({ x, y: S.M(x, z), z, v: (r() * VARIANTS) | 0, s: [L, L, L], ry: Math.atan2(hx, hz) + (r() - 0.5) * 1.2, sl, kind: 'cliff' });
+   const gx = (ix + r()) * GC - wx, gz = (iz + r()) * GC - wz;
+   if (far(gx, gz) && (gx - cx) ** 2 + (gz - cz) ** 2 > (R + 30) ** 2) continue;
+   const [hx, hz, sl0] = grad(gx, gz);
+   if (sl0 < 0.3 || sl0 > STEEP * 1.3) continue; /* the foot of a face, not the face or the flat */
+   const ux = hx / sl0, uz = hz / sl0; /* uphill */
+   let face = 0;
+   for (const d of [15, 30, 45]) face = Math.max(face, grad(gx + ux * d, gz + uz * d)[2]);
+   if (face < STEEP || r() > 0.55) continue;
+   const n = 5 + ((r() * 16) | 0), spread = 7 + 3 * r();
+   for (let i = 0; i < n; i++) {
+    const a = r() * 6.283, rr = spread * Math.sqrt(r());
+    /* talus runs downhill: stretch along the fall line, bigger rocks further down */
+    const px = gx + Math.cos(a) * rr * 0.6 - ux * rr * Math.sin(a) * 1.0, pz = gz + Math.sin(a) * rr * 0.6 - uz * rr * Math.sin(a) * 1.0;
+    const t = Math.max(0, Math.min(1, 0.5 - (((px - gx) * ux + (pz - gz) * uz) / (2 * spread)))); /* 0 uphill .. 1 downhill */
+    const size = (0.5 + 5.5 * r() ** 3.4) * (0.55 + 0.9 * t);
+    const rx = r(), rv = r(), ryj = r();
+    if (far(px, pz)) continue;
+    const [qx, qz, sl] = grad(px, pz);
+    if (S.M(px + (qx / (sl || 1)) * 8, pz + (qz / (sl || 1)) * 8) < S.M(px, pz) - 0.3) continue; /* crest: falls away uphill as well */
+    out.push({ x: px, y: S.M(px, pz), z: pz, v: (rv * VARIANTS) | 0, s: [size, size, size], ry: Math.atan2(qx, qz) + (ryj - 0.5) * 1.6, sl, kind: 'talus' });
+    void rx;
+   }
+   /* two or three stuck in the face above, sunk deep */
+   for (let i = 0, m = (r() * 3) | 0; i < m; i++) {
+    const d = 12 + 28 * r(), px = gx + ux * d + (r() - 0.5) * 16, pz = gz + uz * d + (r() - 0.5) * 16, size = 1 + 3 * r() ** 1.5, rv = r(), ryj = r();
+    if (far(px, pz)) continue;
+    const [qx, qz, sl] = grad(px, pz);
+    if (sl < STEEP) continue;
+    out.push({ x: px, y: S.M(px, pz), z: pz, v: (rv * VARIANTS) | 0, s: [size, size, size], ry: Math.atan2(qx, qz) + (ryj - 0.5) * 0.8, sl, kind: 'cliff', deep: 1 });
+   }
   }
- /* G8 knolls flagged outcrop: 3-5 blocks on the steep (lee) end, along the grain */
- for (const k of g.knolls) {
-  if (!k.outcrop) continue;
-  const r = cellRnd(g.seed ^ 0x5bd1e995, Math.round(k.x), Math.round(k.z));
-  const n = 3 + ((r() * 3) | 0);
-  for (let i = 0; i < n; i++) {
-   const t = 0.25 + 0.2 * r();
-   const o = (r() - 0.5) * k.len * 0.25;
-   const x = k.x + Math.cos(k.a) * k.len * t - Math.sin(k.a) * o - wx;
-   const z = k.z + Math.sin(k.a) * k.len * t + Math.cos(k.a) * o - wz;
-   if (far(x, z)) continue;
-   const s0 = (i ? 1.5 : 3) + k.h * 0.4 * r();
-   const sl = Math.hypot(S.M(x + 3, z) - S.M(x - 3, z), S.M(x, z + 3) - S.M(x, z - 3)) / 6;
-   out.push({ x, y: S.M(x, z), z, v: (r() * VARIANTS) | 0, s: [s0, s0, s0], ry: r() * 6.283, sl, kind: 'knoll' });
-  }
- }
  return out;
 }

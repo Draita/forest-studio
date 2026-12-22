@@ -6,7 +6,7 @@
    World on only, never inside the window, not saved, userData.noTrace and hidden while the path tracer walks the scene; rocksPT puts plain-material copies in it instead. */
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { texture, uv, vec3, float, mix, smoothstep, normalWorld, positionWorld, mx_noise_float } from 'three/tsl';
+import { texture, uv, vec3, float, mix, smoothstep, normalWorld, positionLocal } from 'three/tsl';
 import { mul } from '../lib/util.js';
 import { macro, onMacro } from './world.js';
 import { rockSites, VARIANTS } from './rocks.js';
@@ -33,6 +33,13 @@ const nrm = new THREE.Vector3();
 const p = new THREE.Vector3();
 const sc = new THREE.Vector3();
 
+/* the scan's lightness (relative to its mean) at a uv, for the vertex-colour snow edge of Render mode */
+const lumAt = (R, u, v) => {
+ const l = R.map.userData.lum;
+ if (!l) return 1;
+ const x = Math.min(l.w - 1, Math.max(0, Math.floor((((u % 1) + 1) % 1) * l.w))), y = Math.min(l.h - 1, Math.max(0, Math.floor(((l.flip ? 1 - (((v % 1) + 1) % 1) : ((v % 1) + 1) % 1)) * l.h)));
+ return l.L[y * l.w + x] / l.m;
+};
 /* the map pulled 78 % to grey, for the plain materials of Render mode (the raster's node material does the same in the shader) */
 function greyMap(map) {
  try {
@@ -42,10 +49,15 @@ function greyMap(map) {
   const g = c.getContext('2d', { willReadFrequently: true });
   g.drawImage(im, 0, 0);
   const d = g.getImageData(0, 0, c.width, c.height);
+  const L = new Float32Array(c.width * c.height);
+  let ls = 0;
   for (let i = 0; i < d.data.length; i += 4) {
    const l = 0.2126 * d.data[i] + 0.7152 * d.data[i + 1] + 0.0722 * d.data[i + 2];
+   L[i / 4] = l;
+   ls += l;
    for (let k = 0; k < 3; k++) d.data[i + k] = l + (d.data[i + k] - l) * 0.22;
   }
+  map.userData.lum = { w: c.width, h: c.height, L, m: ls / L.length, flip: map.flipY };
   g.putImageData(d, 0, 0);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = map.colorSpace;
@@ -88,8 +100,8 @@ function load() {
      const b = lod[0].boundingBox, sz = new THREE.Vector3().subVectors(b.max, b.min), k = 1 / Math.max(sz.x, sz.y, sz.z);
      /* the largest side 1, the foot centre at the origin, ground at y 0 */
      lod.forEach(geo => (geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2), geo.scale(k, k, k), geo.computeBoundingSphere()));
-     const map = ms[0].material.map;
-     return { lod, map, tone: Math.min(3, 0.17 / Math.max(0.02, meanLin(map.image))), hy: sz.y * k };
+     const map = ms[0].material.map, nmap = ms[0].material.normalMap;
+     return { lod, map, nmap, mean: meanLin(map.image), tone: Math.min(3, 0.17 / Math.max(0.02, meanLin(map.image))), hy: sz.y * k };
     })
   )
  ).then(r => {
@@ -103,10 +115,13 @@ function build() {
  return rocks.map((R, v) => {
   const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
   const t0 = texture(R.map, uv()).rgb, lum = t0.dot(vec3(0.2126, 0.7152, 0.0722));
+  mat.normalMap = R.nmap;
+  mat.normalScale.set(1, 1);
   const rock = mix(vec3(lum), t0, 0.22).mul(R.tone).mul(vec3(0.97, 1, 1.04)); /* the scans are rust-brown: pulled to the ground's cool grey rock */
-  /* snow on the upward faces: world normal plus two noises (patches 1 m, specks 20 cm), so the edge breaks up instead of following the triangles */
-  const sn = smoothstep(0.74, 0.9, normalWorld.y.add(mx_noise_float(positionWorld.mul(1.1)).mul(0.3)).add(mx_noise_float(positionWorld.mul(5.3)).mul(0.15)));
-  mat.colorNode = mix(rock, vec3(0.8, 0.84, 0.9), sn).mul(macroLit());
+  /* snow on faces whose world normal y is over ~0.75 (about a third of a rock seen from the side), its edge cut by the scan's own light/dark detail, so it breaks along the cracks */
+  const sn = smoothstep(0.015, 0.04, normalWorld.y.sub(0.75).add(lum.div(R.mean).sub(1).mul(0.12)));
+  const foot = mix(float(0.7), float(1), smoothstep(0, 0.2, positionLocal.y.div(R.hy)));
+  mat.colorNode = mix(rock, vec3(0.8, 0.84, 0.9).mul(lum.div(R.mean).mul(0.12).add(0.9)), sn).mul(mix(foot, float(1), sn)).mul(macroLit());
   mat.roughnessNode = mix(float(0.95), float(0.7), sn);
   return R.lod.map(geo => {
    const m = new THREE.InstancedMesh(geo, mat, MAX);
@@ -132,7 +147,7 @@ function matrixOf(s, out) {
  q.setFromAxisAngle(up, s.ry + h(4.9) * 0.6);
  q2.multiply(q);
  const hh = R.hy * sc.y, run = 0.5 * Math.max(sc.x, sc.z) * 0.5;
- const sink = hh * (0.25 + 0.15 * h(5.3)) + s.sl * run * 0.5; /* the foot 25-40 % under, deeper where the slope would lift the downhill edge */
+ const sink = hh * ((s.deep ? 0.45 : 0.35) + 0.15 * h(5.3)) + s.sl * run * 0.6; /* the foot 25-40 % under, deeper where the slope would lift the downhill edge */
  p.set(s.x, s.y - sink, s.z);
  return out.compose(p, q2, sc);
 }
@@ -183,7 +198,7 @@ export function rocksPTOff(scene) {
 export function rocksPT(scene, cam) {
  rocksPTOff(scene);
  if (!rocks || !macro.S) return 0;
- const cp = cam.position, B = rocks.map(() => [[], []]), mats = rocks.map(R => new THREE.MeshStandardMaterial({ map: (R.mapPT ??= greyMap(R.map)), color: new THREE.Color().setScalar(R.tone), vertexColors: true, roughness: 0.95, metalness: 0 }));
+ const cp = cam.position, B = rocks.map(() => [[], []]), mats = rocks.map(R => new THREE.MeshStandardMaterial({ map: (R.mapPT ??= greyMap(R.map)), normalMap: R.nmap, color: new THREE.Color().setScalar(R.tone), vertexColors: true, roughness: 0.95, metalness: 0 }));
  let n = 0;
  for (const s of rockSites(macro.grid, macro.S, macro.world.wx, macro.world.wz, cp.x, cp.z, 700)) {
   const d = Math.hypot(s.x - cp.x, s.z - cp.z), l = d < 120 ? 0 : 1, v = s.v % rocks.length;
@@ -195,10 +210,10 @@ export function rocksPT(scene, cam) {
    if (!M.length) return;
    const g = rocks[v].lod[l].clone(), P = g.attributes.position, N = g.attributes.normal, C = new Float32Array(P.count * 3);
    for (let i = 0; i < P.count; i++) {
-    const t = Math.min(1, Math.max(0, ((N.getY(i) + 0.3 * Math.sin(P.getX(i) * 7.1 + P.getZ(i) * 5.3) * Math.sin(P.getY(i) * 6.7 + 1.3) - 0.74) / 0.16))), k = 1 / rocks[v].tone;
-    C[i * 3] = 1 + t * (0.86 * k - 1);
-    C[i * 3 + 1] = 1 + t * (0.89 * k - 1);
-    C[i * 3 + 2] = 1 + t * (0.94 * k - 1);
+    const t = Math.min(1, Math.max(0, (N.getY(i) - 0.8 + (lumAt(rocks[v], g.attributes.uv.getX(i), g.attributes.uv.getY(i)) - 1) * 0.12) / 0.03)), k = 1 / (rocks[v].tone * rocks[v].mean);
+    C[i * 3] = 1 + t * (0.6 * k - 1);
+    C[i * 3 + 1] = 1 + t * (0.63 * k - 1);
+    C[i * 3 + 2] = 1 + t * (0.67 * k - 1);
    }
    g.setAttribute('color', new THREE.BufferAttribute(C, 3));
    const m = new THREE.InstancedMesh(g, mats[v], M.length);
