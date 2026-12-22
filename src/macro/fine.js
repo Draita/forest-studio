@@ -61,6 +61,8 @@ const route = (f, recv, order, deg, n, s) => {
   let o = M; for (let c = 0; c < M; c++) if (!deg[c]) { let q = c; do { deg[q] = 255; order[--o] = q; q = recv[q]; } while (q >= 0 && --deg[q] === 0); }
 };
 
+/* lattice blends use a smoothstep weight: a linear one has a gradient jump on every 20 m line, which the carve depths turn into axis-aligned scratch lines */
+const sm3 = t => t + .7 * (t * t * (3 - 2 * t) - t);
 export function fineGrid({ h, water, lakeId, mtnH, s }) {
   const n = NF, M = n * n; const up = upsample(h); const f = Float32Array.from(up), recv = new Int32Array(M), order = new Int32Array(M), deg = new Uint8Array(M), w = new Float32Array(M), wn = new Float32Array(M), Fm = new Float32Array(M);
   const g1 = mkn(110, s + 401), g2 = mkn(47, s + 402), g3 = mkn(19, s + 403);
@@ -68,7 +70,7 @@ export function fineGrid({ h, water, lakeId, mtnH, s }) {
   /* masks are read bilinear from the 20 m lattice: a nearest read leaves 20 m terraces (dark staircase lines) wherever a mask weight changes */
   const WL = new Float32Array(N * N), WNL = new Float32Array(N * N); for (let q = 0; q < N * N; q++) if (lakeId[q] < 0) { WL[q] = sstep(15, 70, water[q]); WNL[q] = sstep(60, 160, water[q]); }
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const c = j * n + i, a = Math.min(N - 2, i / FR | 0), b = Math.min(N - 2, j / FR | 0), fx = i / FR - a, fy = j / FR - b, q = b * N + a, bl = A => (A[q] * (1 - fx) + A[q + 1] * fx) * (1 - fy) + (A[q + N] * (1 - fx) + A[q + N + 1] * fx) * fy;
+    const c = j * n + i, a = Math.min(N - 2, i / FR | 0), b = Math.min(N - 2, j / FR | 0), fx = sm3(i / FR - a), fy = sm3(j / FR - b), q = b * N + a, bl = A => (A[q] * (1 - fx) + A[q + 1] * fx) * (1 - fy) + (A[q + N] * (1 - fx) + A[q + N + 1] * fx) * fy;
     w[c] = bl(WL);
     if (!w[c] || !i || !j || i === n - 1 || j === n - 1) { w[c] = 0; continue; }
     wn[c] = bl(WNL); /* the net keeps off the river banks */
@@ -188,7 +190,7 @@ function faces(f, w, n, s, mtnH) {
   const bil = (T, x, y) => { const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, o = (yi & 255) * 256 + (xi & 255), o1 = (xi + 1 & 255) - (xi & 255), o2 = ((yi + 1 & 255) - (yi & 255)) * 256; return (T[o] * (1 - fx) + T[o + o1] * fx) * (1 - fy) + (T[o + o2] * (1 - fx) + T[o + o2 + o1] * fx) * fy; };
   /* per 20 m block (4 x 4 cells): mask and fall-line angle blend bilinear from the block corners (a nearest read leaves 20 m steps wherever the depth or the direction changes: dark staircase lines);
      the angle is blended unwrapped around the first corner that has a mask, corners without one do not turn it */
-  const BW = [0, 1, 2, 3].map(iy => [0, 1, 2, 3].map(ix => { const fx = ix / 4, fy = iy / 4; return [(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy]; }));
+  const BW = [0, 1, 2, 3].map(iy => [0, 1, 2, 3].map(ix => { const fx = sm3(ix / 4), fy = sm3(iy / 4); return [(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy]; }));
   /* the stripes bend: the across coordinate is shifted by a slow noise, so neighbouring chutes drift together, merge and part instead of running parallel */
   const WP = new Float32Array(g * g), gw1 = mkn(210, s + 701), gw2 = mkn(90, s + 702); for (let b = 0; b < g; b++) for (let a = 0; a < g; a++) WP[b * g + a] = 10 * (2 * nz(gw1, a * G, b * G) - 1 + .5 * (2 * nz(gw2, a * G, b * G) - 1));
   const carve = (T, A, cap) => {
@@ -217,7 +219,7 @@ function faces(f, w, n, s, mtnH) {
   const gm = mkn(230, s + 501), th = 6.2832 * vn(3.3, 7.1, s + 504), cx = .2 * Math.cos(th), cz = .2 * Math.sin(th);
   for (let j = 2; j < n - 2; j++) for (let i = 2, c = j * n + 2; i < n - 2; i++, c++) {
     const a = i >> 2, b = j >> 2, o = b * g + a; if (!ma[o] && !ma[o + 1] && !ma[o + g] && !ma[o + g + 1]) continue;
-    const fx = (i & 3) / 4, fy = (j & 3) / 4, m = (ma[o] * (1 - fx) + ma[o + 1] * fx) * (1 - fy) + (ma[o + g] * (1 - fx) + ma[o + g + 1] * fx) * fy; if (m < .02) continue;
+    const fx = sm3((i & 3) / 4), fy = sm3((j & 3) / 4), m = (ma[o] * (1 - fx) + ma[o + 1] * fx) * (1 - fy) + (ma[o + g] * (1 - fx) + ma[o + g + 1] * fx) * fy; if (m < .02) continue;
     const pm = sstep(.38, .58, nz(gm, i, j)); if (!pm) continue;
     const h = f[c], u = (h + cx * i * FCELL + cz * j * FCELL) / 64, k = Math.floor(u), fr = u - k; if (hs(k, 3, s) < .4) continue;
     f[c] += m * pm * (10 + 35 * hs(k, 5, s)) * (sstep(.2 + .45 * hs(k, 7, s), .5 + .45 * hs(k, 7, s), fr) - fr);
