@@ -1,4 +1,4 @@
-/* Macro cliffs and outcrops (plan 3d): the rocks.js sites drawn as instanced SCANNED rocks. assets/models/rock_07.glb, rock_09.glb, rock_face_01.glb are Poly Haven (CC0)
+/* Macro cliffs and outcrops (plan 3d): the rocks.js sites drawn as instanced SCANNED rocks. assets/models/namaqualand_boulder_03|04|05.glb are Poly Haven (CC0), closed meshes
    scans decimated to ~3500 triangles (lod0, up to LOD0_D m from the camera) and 450 (lod1) with their 1k diffuse map (CREDITS.md). Loaded lazily, the first time the 10 km world
    is on, and nothing is drawn until they are in. Each rock is scaled uniformly (at most 20 % apart per axis), yawed, tilted 55 % with the slope and sunk 25-40 % so no
    underside shows from downhill. The tone is matched to the ground's rock (chunks.js rockCol), snow lies on the upward faces by world normal and noise (no shell geometry).
@@ -10,11 +10,12 @@ import { texture, uv, vec3, float, mix, smoothstep, normalWorld, positionLocal }
 import { mul } from '../lib/util.js';
 import { macro, onMacro } from './world.js';
 import { rockSites, VARIANTS } from './rocks.js';
+import { rockPose } from './rockPose.js';
 import { Ht } from '../terrainField.js';
 import { macroLit } from './chunks.js';
 import { AS } from '../lib/tex.js';
 
-const FILES = ['rock_07', 'rock_09', 'rock_face_01'];
+const FILES = ['namaqualand_boulder_03', 'namaqualand_boulder_04', 'namaqualand_boulder_05'];
 const MAX = 1500; /* instances per variant and LOD */
 const LOD0_D = 80;
 const root = new THREE.Group();
@@ -27,12 +28,6 @@ let at = null;
 let tracing = false;
 let ptMeshes = [];
 const m4 = new THREE.Matrix4();
-const q = new THREE.Quaternion();
-const q2 = new THREE.Quaternion();
-const up = new THREE.Vector3(0, 1, 0);
-const nrm = new THREE.Vector3();
-const p = new THREE.Vector3();
-const sc = new THREE.Vector3();
 
 /* the scan's lightness (relative to its mean) at a uv, for the vertex-colour snow edge of Render mode */
 const lumAt = (R, u, v) => {
@@ -114,15 +109,15 @@ function load() {
 
 function build() {
  return rocks.map((R, v) => {
-  const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
+  const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
   const t0 = texture(R.map, uv()).rgb, lum = t0.dot(vec3(0.2126, 0.7152, 0.0722));
   mat.normalMap = R.nmap;
   mat.normalScale.set(1, 1);
   const rock = mix(vec3(lum), t0, 0.22).mul(R.tone).mul(vec3(0.97, 1, 1.04)); /* the scans are rust-brown: pulled to the ground's cool grey rock */
   /* snow on faces whose world normal y is over ~0.75 (about a third of a rock seen from the side), its edge cut by the scan's own light/dark detail, so it breaks along the cracks */
-  const sn = smoothstep(0.015, 0.04, normalWorld.y.sub(0.75).add(lum.div(R.mean).sub(1).mul(0.12)));
+  const sn = smoothstep(0.015, 0.04, normalWorld.y.sub(0.8).add(lum.div(R.mean).sub(1).mul(0.12)));
   /* contact: the part that shows above the sunk foot is blended into the ground's snow, so the rock grows out of it instead of sitting on it */
-  const snowCol = vec3(0.8, 0.84, 0.9), bank = float(1).sub(smoothstep(0.3, 0.7, positionLocal.y.div(R.hy))).mul(0.8);
+  const snowCol = vec3(0.8, 0.84, 0.9), bank = float(1).sub(smoothstep(0.1, 0.22, positionLocal.y.div(R.hy))).mul(0.6);
   mat.colorNode = mix(mix(rock, snowCol.mul(lum.div(R.mean).mul(0.12).add(0.9)), sn), snowCol, bank).mul(macroLit());
   mat.roughnessNode = mix(float(0.95), float(0.7), sn);
   return R.lod.map(geo => {
@@ -148,31 +143,17 @@ function winOpt() {
  });
  return gen ? null : { Ht, keep };
 }
-/* the instance matrix of a site: uniform size (+-20 % per axis at most), yaw, a 55 % tilt toward the slope normal, the foot sunk. false when it does not stand */
-function matrixOf(s, out) {
- const R = rocks[s.v % rocks.length], h = k => ((Math.sin((s.x * 12.9898 + s.z * 78.233) * k) * 43758.5453) % 1 + 1) % 1;
- const size = s.s[0], e = 3, S = macro.S;
- sc.set(size * (0.8 + 0.4 * h(1.3)) * (h(6.1) < 0.5 ? -1 : 1), size * (0.8 + 0.4 * h(2.1)), size * (0.8 + 0.4 * h(3.7))); /* half of them mirrored on x (the materials are double sided), so three scans read as many */
- sc.y = Math.min(sc.y, Math.max(Math.abs(sc.x), sc.z) * 1.2); /* the vertical never more than 20 % over the footprint */
- const hx = (S.M(s.x + e, s.z) - S.M(s.x - e, s.z)) / (2 * e), hz = (S.M(s.x, s.z + e) - S.M(s.x, s.z - e)) / (2 * e);
- nrm.set(-hx, 1, -hz).normalize();
- q2.setFromUnitVectors(up, nrm);
- q2.slerp(q.identity(), 0.25 + 0.5 * h(7.7)); /* 55 % of the way to the slope normal */
- q.setFromAxisAngle(up, s.ry + (h(4.9) - 0.5) * 3.2 * (h(8.3) < 0.5 ? 1 : 0.2));
- q2.multiply(q);
- const hh = R.hy * sc.y, run = 0.5 * Math.max(Math.abs(sc.x), sc.z) * 0.5;
- const sink = hh * ((s.deep ? 0.45 : 0.35) + 0.15 * h(5.3)) + s.sl * run * 0.6; /* the foot 25-40 % under, deeper where the slope would lift the downhill edge */
- p.set(s.x, s.y - sink, s.z);
- return out.compose(p, q2, sc);
-}
+let gw = null; /* the window's ground (Ht) while rocks stand in it */
+const ground = (x, z) => (gw && Math.max(Math.abs(x), Math.abs(z)) < 460 ? gw.Ht(x, z) : macro.S.M(x, z));
+const matrixOf = (s, out) => rockPose(s, ground, rocks[s.v % rocks.length].hy, out);
 
 function place(cx, cz) {
  at = [cx, cz];
  const n = meshes.map(() => [0, 0]);
- for (const s of rockSites(macro.grid, macro.S, macro.world.wx, macro.world.wz, cx, cz, 400, winOpt())) {
+ for (const s of rockSites(macro.grid, macro.S, macro.world.wx, macro.world.wz, cx, cz, 400, (gw = winOpt()))) {
   const v = s.v % rocks.length, l = (s.x - cx) ** 2 + (s.z - cz) ** 2 < LOD0_D * LOD0_D ? 0 : 1;
   if (n[v][l] >= MAX) continue;
-  meshes[v][l].setMatrixAt(n[v][l]++, matrixOf(s, m4));
+  if (matrixOf(s, m4)) meshes[v][l].setMatrixAt(n[v][l]++, m4);
  }
  meshes.forEach((ms, v) =>
   ms.forEach((m, l) => {
@@ -212,11 +193,12 @@ export function rocksPTOff(scene) {
 export function rocksPT(scene, cam) {
  rocksPTOff(scene);
  if (!rocks || !macro.S) return 0;
- const cp = cam.position, B = rocks.map(() => [[], []]), mats = rocks.map(R => new THREE.MeshStandardMaterial({ map: (R.mapPT ??= greyMap(R.map)), normalMap: R.nmap, color: new THREE.Color().setScalar(R.tone), vertexColors: true, roughness: 0.95, metalness: 0, side: THREE.DoubleSide }));
+ const cp = cam.position, B = rocks.map(() => [[], []]), mats = rocks.map(R => new THREE.MeshStandardMaterial({ map: (R.mapPT ??= greyMap(R.map)), normalMap: R.nmap, color: new THREE.Color().setScalar(R.tone), vertexColors: true, roughness: 0.95, metalness: 0 }));
  let n = 0;
- for (const s of rockSites(macro.grid, macro.S, macro.world.wx, macro.world.wz, cp.x, cp.z, 700, winOpt())) {
+ for (const s of rockSites(macro.grid, macro.S, macro.world.wx, macro.world.wz, cp.x, cp.z, 700, (gw = winOpt()))) {
   const d = Math.hypot(s.x - cp.x, s.z - cp.z), l = d < 120 ? 0 : 1, v = s.v % rocks.length;
-  B[v][l].push(matrixOf(s, new THREE.Matrix4()));
+  const mx = matrixOf(s, new THREE.Matrix4());
+  if (mx) B[v][l].push(mx);
   n++;
  }
  B.forEach((ls, v) =>
@@ -224,7 +206,7 @@ export function rocksPT(scene, cam) {
    if (!M.length) return;
    const g = rocks[v].lod[l].clone(), P = g.attributes.position, N = g.attributes.normal, C = new Float32Array(P.count * 3);
    for (let i = 0; i < P.count; i++) {
-    const bank = 0.8 * (1 - Math.min(1, Math.max(0, (P.getY(i) / rocks[v].hy - 0.3) / 0.4))), t0 = Math.min(1, Math.max(0, (N.getY(i) - 0.8 + (lumAt(rocks[v], g.attributes.uv.getX(i), g.attributes.uv.getY(i)) - 1) * 0.12) / 0.03)), t = Math.max(t0, bank), k = 1 / (rocks[v].tone * rocks[v].mean);
+    const bank = 0.6 * (1 - Math.min(1, Math.max(0, (P.getY(i) / rocks[v].hy - 0.1) / 0.12))), t0 = Math.min(1, Math.max(0, (N.getY(i) - 0.8 + (lumAt(rocks[v], g.attributes.uv.getX(i), g.attributes.uv.getY(i)) - 1) * 0.12) / 0.03)), t = Math.max(t0, bank), k = 1 / (rocks[v].tone * rocks[v].mean);
     C[i * 3] = 1 + t * (0.6 * k - 1);
     C[i * 3 + 1] = 1 + t * (0.63 * k - 1);
     C[i * 3 + 2] = 1 + t * (0.67 * k - 1);
