@@ -33,6 +33,30 @@ const nrm = new THREE.Vector3();
 const p = new THREE.Vector3();
 const sc = new THREE.Vector3();
 
+/* the map pulled 78 % to grey, for the plain materials of Render mode (the raster's node material does the same in the shader) */
+function greyMap(map) {
+ try {
+  const c = document.createElement('canvas'), im = map.image;
+  c.width = im.width;
+  c.height = im.height;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(im, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height);
+  for (let i = 0; i < d.data.length; i += 4) {
+   const l = 0.2126 * d.data[i] + 0.7152 * d.data[i + 1] + 0.0722 * d.data[i + 2];
+   for (let k = 0; k < 3; k++) d.data[i + k] = l + (d.data[i + k] - l) * 0.22;
+  }
+  g.putImageData(d, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = map.colorSpace;
+  t.flipY = map.flipY;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+ } catch {
+  return map;
+ }
+}
+
 /* mean linear luminance of the diffuse map, to bring the scan to the terrain's rock tone */
 function meanLin(img) {
  try {
@@ -159,7 +183,7 @@ export function rocksPTOff(scene) {
 export function rocksPT(scene, cam) {
  rocksPTOff(scene);
  if (!rocks || !macro.S) return 0;
- const cp = cam.position, B = rocks.map(() => [[], []]), mats = rocks.map(R => new THREE.MeshStandardMaterial({ map: R.map, color: new THREE.Color().setScalar(R.tone), vertexColors: true, roughness: 0.95, metalness: 0 }));
+ const cp = cam.position, B = rocks.map(() => [[], []]), mats = rocks.map(R => new THREE.MeshStandardMaterial({ map: (R.mapPT ??= greyMap(R.map)), color: new THREE.Color().setScalar(R.tone), vertexColors: true, roughness: 0.95, metalness: 0 }));
  let n = 0;
  for (const s of rockSites(macro.grid, macro.S, macro.world.wx, macro.world.wz, cp.x, cp.z, 700)) {
   const d = Math.hypot(s.x - cp.x, s.z - cp.z), l = d < 120 ? 0 : 1, v = s.v % rocks.length;

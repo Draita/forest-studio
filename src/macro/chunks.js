@@ -554,7 +554,7 @@ export function updateChunks(cam) {
   lastSel = '';
   changed = true;
  }
- if (globalThis.fs?.macroRocks && rocksFollow(cam)) changed = true; /* off (console: fs.macroRocks = 1) until the scanned boulders replace the ball-shaped blocks */
+ if (rocksFollow(cam)) changed = true;
  const p = cam.position;
  const key = [p.x >> 4, p.y >> 4, p.z >> 4].join();
  if (key !== lastSel) {
