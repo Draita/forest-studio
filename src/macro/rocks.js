@@ -43,7 +43,8 @@ export function rockSites(g, S, wx, wz, cx, cz, R = 400, win = null) {
     /* talus runs downhill: stretch along the fall line, bigger rocks further down */
     const la = Math.cos(a) * rr * 1.1, dn = Math.sin(a) * rr * 1.4, px = gx + uz * la - ux * dn, pz = gz - ux * la - uz * dn; /* across and down the slope: a fan, not a row */
     const t = Math.max(0, Math.min(1, 0.5 - (((px - gx) * ux + (pz - gz) * uz) / (2 * spread)))); /* 0 uphill .. 1 downhill */
-    const size = (0.5 + 5.5 * r() ** 3.4) * (0.55 + 0.9 * t);
+    /* 80 % between 0.3 and 1.2 m, a few up to 4 m, the big ones more likely downhill */
+    const big = r() < 0.05 + 0.2 * t, size = big ? 1.2 + 2.8 * r() ** 1.6 : 0.3 + 0.9 * r();
     const rv = r(), ryj = r();
     if (far(px, pz)) continue;
     const [qx, qz, sl] = grad(px, pz);
