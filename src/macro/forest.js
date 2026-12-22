@@ -265,10 +265,10 @@ function impMatFor(s) {
 // albedo 768 px square (sRGB), normals 384 (frame axes), 8 bit with mips: ~3.1 MB + 0.8 MB a shape source
 const HB = new Map(), // window shape getter -> bake
  hbMats = (m, yCut) => {
-  const soft = !!m.userData?.soft, // spruce foliage: the bake blends the spray coverage (a 6 px card would alpha-test to a few dots, and the crown bakes as a bare trunk)
+  const own = !!m.userData?.soft, soft = own || m.alphaTest > 0 || m.userData?.at > 0, // spruce foliage: the bake blends the spray coverage (a 6 px card would alpha-test to a few dots, and the crown bakes as a bare trunk)
    o = { side: THREE.DoubleSide, alphaTest: soft ? 0 : Math.max(m.alphaTest || 0, 0.01), vertexColors: m.vertexColors, transparent: soft, depthWrite: !soft },
    cut = positionLocal.y.greaterThan(yCut).select(1, 0),
-   a = new THREE.MeshBasicNodeMaterial({ ...o, map: m.map, color: leafy({ mat: m, own: soft }) ? m.color.clone().multiply(LIFT) : m.color }),
+   a = new THREE.MeshBasicNodeMaterial({ ...o, map: m.map, color: soft && !own ? m.color.clone().multiply(LIFT) : m.color }),
    n = new THREE.MeshBasicNodeMaterial(o),
    v = normalView.normalize();
   n.colorNode = vec4(select(v.z.lessThan(0), v.negate(), v).mul(0.5).add(0.5), 1);
@@ -464,7 +464,7 @@ function makeMesh(s) {
 
 // ---- near band: real meshes of the window's own grown trees (their geometry and materials, simplified by the window's LOD levels) for the macro trees closer than NR[2],
 // instanced per shape part (bark, twig cards, snow...) and LOD band; the impostors dissolve out under them (U.cut). Rebuilt when the camera moved NMOVE m or turned, or the instances changed.
-const NR = [22, 60, 120], // band edges (m): LOD 0 full, 1 the 30 % mesh, 2 the 8 % mesh
+const NR = [14, 45, 85], // band edges (m): LOD 0 full, 1 the 30 % mesh, 2 the 8 % mesh
  NMAX = 700, // real trees at most, all shapes together
  NMOVE = 8,
  NEAR = [], // shape s -> { ims: part x band InstancedMesh }
@@ -476,7 +476,13 @@ const NR = [22, 60, 120], // band edges (m): LOD 0 full, 1 the 30 % mesh, 2 the 
  nsph = new THREE.Sphere(),
  nat = { x: 1e9, z: 1e9, a: 9 },
  nc = new THREE.Color(),
- geoAt = (L, l) => (l ? (L.G[l] ??= (L.lod ?? lodGeo)(L.geo, LODK[l], L.thin)) : L.geo);
+ n3 = g => g.index?.count ?? g.attributes.position.count,
+ /* a part whose own LOD keeps (nearly) everything, a pine's snow pads, is simplified here: it was half the triangles of a far tree */
+ geoAt = (L, l) => {
+  if (!l) return L.geo;
+  const g = (L.G[l] ??= (L.lod ?? lodGeo)(L.geo, LODK[l], L.thin));
+  return n3(g) > 6000 && n3(g) > 0.6 * n3(L.geo) ? lodGeo(L.geo, LODK[l], true) : g;
+ };
 // bare-bark darkening for the broadleaf near meshes (stray branch sticks must not glow orange)
 const NDARK = new Map(),
  darkMat = m => {
