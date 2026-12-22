@@ -1,6 +1,6 @@
 /* Horizon ring (plan 2g). Pure: no DOM, no three.js. horizonGrid = 301^2 heights (altitude, same datum as the macro grid) over +-60 km at 400 m cells, built in the macro worker.
    Cells inside 7 km are blended from the macro edge height (clamped bilinear) to the horizon (smoothstep 5-7 km, Chebyshev radius), so the macro square meets the ring without a wall.
-   ringH = the height the ring mesh uses: exact macro edge at r = 5000, the grid beyond. */
+   ringH = the height the ring mesh uses: exact macro edge at r = 5000, beyond it the macro's own eroded ground, as high as this grid says. */
 import { vn, N, CELL, HALF } from './height.js';
 import { sstep } from '../lib/util.js';
 export const HN = 301, HC = 400, HH = 60000, RIN = 5000, RJ = 7000;
@@ -126,20 +126,45 @@ export function ringShadow(hz, g, xyz, azDeg, elevDeg) {
  return o;
 }
 
-/* ring mesh height at macro coordinates (x, z): exact macro edge at r = 5000, the grid from 5.6 km on */
+/* The land past 5 km is made of the macro's own eroded ground, so it has the same ribs, gullies and crests: first mirrored at the edge (no seam), then, from 6-10 km on, a copy
+   turned by TILE.a and TILE.s times as large (its slopes stay the same), as high as the horizon grid's ranges say. TILE is shared with the ring's shader (ring.js), which lights the 5 m gullies per pixel. */
+export const TILE = { s: 1.5, c: Math.cos(0.64), n: Math.sin(0.64), ox: 1900, oz: -2700, L: 4960 };
+export const fold = v => { const q = (v + TILE.L) / (2 * TILE.L), k = Math.floor(q), f = q - k; return ((k & 1 ? 1 - f : f) * 2 - 1) * TILE.L; };
+const box = (h, n, r) => {
+ const o = new Float32Array(n * n), t = new Float32Array(n * n), k = 1 / (2 * r + 1);
+ for (let j = 0; j < n; j++) { let a = 0; for (let i = -r; i <= r; i++) a += h[j * n + clamp(i, 0, n - 1)]; for (let i = 0; i < n; i++) { t[j * n + i] = a * k; a += h[j * n + Math.min(n - 1, i + r + 1)] - h[j * n + Math.max(0, i - r)]; } }
+ for (let i = 0; i < n; i++) { let a = 0; for (let j = -r; j <= r; j++) a += t[clamp(j, 0, n - 1) * n + i]; for (let j = 0; j < n; j++) { o[j * n + i] = a * k; a += t[Math.min(n - 1, j + r + 1) * n + i] - t[Math.max(0, j - r) * n + i]; } }
+ return o;
+};
+/* smoothed copies: the ring's vertices lie 40-350 m apart, a 20 m crest sampled that wide turns into teeth */
+const LV = new WeakMap();
+const lv = h => { let q = LV.get(h); if (!q) { let lo = 1e9; for (const v of h) lo = Math.min(lo, v); LV.set(h, (q = { lo, a: box(h, N, 1), b: box(h, N, 4) })); } return q; };
+const EN = new WeakMap();
+const env = hz => { let q = EN.get(hz); if (!q) EN.set(hz, (q = box(box(hz, HN, 2), HN, 2))); return q; };
+/* the ring's height = B + A1 * (mirrored ground) + A2 * (turned ground); o = [B, A1, A2] */
+export function ringMix(hz, x, z, o) {
+ const w = sstep(6000, 10000, Math.max(Math.abs(x), Math.abs(z)));
+ if (w <= 0) return (o[0] = 0), (o[1] = 1), (o[2] = 0), o;
+ const e = bilS(env(hz), HN, -HH, HC, x, z);
+ o[0] = (250 + (e - 250) * 0.6) * w;
+ o[1] = 1 - w;
+ o[2] = TILE.s * (0.3 + 0.75 * sstep(300, 1500, e)) * w;
+ return o;
+}
+const O = [0, 0, 0];
+/* ring mesh height at macro coordinates (x, z): exact macro edge at r = 5000 */
 export function ringH(hz, g, x, z) {
- const e = edge(g, x, z);
- const w = sstep(RIN, RIN + 600, Math.max(Math.abs(x), Math.abs(z)));
- if (w <= 0) return e;
- const b = bilS(hz, HN, -HH, HC, x, z);
- /* sub-cell ridges and gullies (the 400 m grid is too smooth): ridged noise that grows with the height above the lowlands, so valley floors stay flat */
- const up = sstep(250, 1500, b);
- /* warped lattice + a broad amplitude field: the ridge creases no longer sit on an even grid (that made a regular saw-tooth crest) */
- const ux = x + (vn(x / 3300 + 2, z / 3300, 4421) - 0.5) * 2600, uz = z + (vn(x / 3300, z / 3300 + 6, 4422) - 0.5) * 2600;
- const ab = 0.35 + 1.1 * Math.pow(vn(x / 5200 + 9, z / 5200, 4423), 1.3);
- const q1 = vn(ux / 1500, uz / 1500, 4401), q2 = vn(ux / 620 + 5, uz / 620, 4407), q3 = vn(ux / 260, uz / 260 + 3, 4411);
- const cr = sstep(10000, 24000, Math.max(Math.abs(x), Math.abs(z))), u1 = 2 * q1 - 1, r1 = Math.pow(1 - Math.abs(u1), 1.5) * (1 - cr) + (1 - u1 * u1) * cr, /* far: rounded, the crease repeats per lattice cell */ r2 = (1 - (2 * q2 - 1) ** 2) ** 1.3 * (0.4 + 0.6 * r1), r3 = (1 - (2 * q3 - 1) ** 2) * (0.3 + 0.7 * r2);
- const fd = 1 - sstep(6000, 22000, Math.max(Math.abs(x), Math.abs(z))); /* fine octaves fade with distance: past the mesh spacing they alias into a regular saw-tooth crest */
- const d = r1 * 520 * Math.min(1.3, ab) * (1 - 0.35 * (1 - fd)) + (r2 * 170 + r3 * 45) * fd - 400 + (1 - fd) * 70;
- return e * (1 - w) + (b + d * up) * w;
+ const r = Math.max(Math.abs(x), Math.abs(z)), q = lv(g.h);
+ ringMix(hz, x, z, O);
+ let h = O[0];
+ if (O[1] > 0) {
+  const mx = x > HALF ? 2 * HALF - x : x < -HALF ? -2 * HALF - x : x, mz = z > HALF ? 2 * HALF - z : z < -HALF ? -2 * HALF - z : z;
+  const w = sstep(RIN, RIN + 900, r), a = bil(g.h, N, -HALF, CELL, mx, mz);
+  h += O[1] * (w > 0 ? a + (bil(q.a, N, -HALF, CELL, mx, mz) - a) * w : a);
+ }
+ if (O[2] > 0) {
+  const u = fold((x * TILE.c + z * TILE.n) / TILE.s + TILE.ox), v = fold((z * TILE.c - x * TILE.n) / TILE.s + TILE.oz), f = sstep(12000, 34000, r);
+  h += O[2] * ((f < 1 ? bil(q.a, N, -HALF, CELL, u, v) * (1 - f) : 0) + (f > 0 ? bil(q.b, N, -HALF, CELL, u, v) * f : 0) - q.lo);
+ }
+ return h;
 }
