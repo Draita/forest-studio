@@ -57,11 +57,13 @@ export function fineGrid({ h, water, lakeId, mtnH, s }) {
   const n = NF, M = n * n; const up = upsample(h); const f = Float32Array.from(up), recv = new Int32Array(M), order = new Int32Array(M), deg = new Uint8Array(M), w = new Float32Array(M), wn = new Float32Array(M), Fm = new Float32Array(M);
   const g1 = mkn(110, s + 401), g2 = mkn(47, s + 402), g3 = mkn(19, s + 403);
   const K = 6, rounds = 2, its = 4, TAL = 1.25, NB = [1, n, n + 1, n - 1], ND = [1, 1, 1.414, 1.414].map(v => v * FCELL), LM = ND.map(v => TAL * v);
+  /* masks are read bilinear from the 20 m lattice: a nearest read leaves 20 m terraces (dark staircase lines) wherever a mask weight changes */
+  const WL = new Float32Array(N * N), WNL = new Float32Array(N * N); for (let q = 0; q < N * N; q++) if (lakeId[q] < 0) { WL[q] = sstep(15, 70, water[q]); WNL[q] = sstep(60, 160, water[q]); }
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const c = j * n + i, a = Math.min(N - 1, Math.round(i / FR)), b = Math.min(N - 1, Math.round(j / FR)), q = b * N + a;
-    w[c] = lakeId[q] >= 0 ? 0 : sstep(15, 70, water[q]);
+    const c = j * n + i, a = Math.min(N - 2, i / FR | 0), b = Math.min(N - 2, j / FR | 0), fx = i / FR - a, fy = j / FR - b, q = b * N + a, bl = A => (A[q] * (1 - fx) + A[q + 1] * fx) * (1 - fy) + (A[q + N] * (1 - fx) + A[q + N + 1] * fx) * fy;
+    w[c] = bl(WL);
     if (!w[c] || !i || !j || i === n - 1 || j === n - 1) { w[c] = 0; continue; }
-    wn[c] = lakeId[q] >= 0 ? 0 : sstep(60, 160, water[q]); /* the net keeps off the river banks */
+    wn[c] = bl(WNL); /* the net keeps off the river banks */
     const sl = Math.hypot(up[c + 1] - up[c - 1], up[c + n] - up[c - n]) / (2 * FCELL);
     w[c] *= sstep(.08, .35, sl); if (!w[c]) continue;
     f[c] += w[c] * 43 * Math.min(1.2, sl) * (nz(g1, i, j) - .5 + .5 * (nz(g2, i, j) - .5) + .15 * (nz(g3, i, j) - .5));
@@ -161,7 +163,7 @@ const mkTileG = () => {
 };
 function faces(f, w, n, s, mtnH) {
   tile ||= mkTile(); tileG ||= mkTileG();
-  const S = 24, G = 4, g = ((n - 1) / G | 0) + 1, i1 = new Uint8Array(g * g), wt = new Float32Array(g * g), md = new Float32Array(g * g), mg = new Float32Array(g * g), ma = new Float32Array(g * g), L = new Float32Array(g * g), cs = [], sn = [];
+  const S = 24, G = 4, SX = new Float32Array((((n - 1) / 4 | 0) + 1) ** 2), SZ = new Float32Array(SX.length), g = ((n - 1) / G | 0) + 1, md = new Float32Array(g * g), mg = new Float32Array(g * g), ma = new Float32Array(g * g), L = new Float32Array(g * g), cs = [], sn = [];
   for (let k = 0; k < S; k++) { cs.push(Math.cos(k * 2 * Math.PI / S)); sn.push(Math.sin(k * 2 * Math.PI / S)); }
   const lat = () => { for (let b = 0; b < g; b++) for (let a = 0; a < g; a++) L[b * g + a] = f[Math.min(n - 1, b * G) * n + Math.min(n - 1, a * G)]; };
   lat();
@@ -170,16 +172,18 @@ function faces(f, w, n, s, mtnH) {
     if (!w[c] || h < 200) continue;
     const gx = (L[o + 1] - L[o - 1]) / (2 * G * FCELL), gz = (L[o + g] - L[o - g]) / (2 * G * FCELL), sl = Math.hypot(gx, gz), X = a * G * FCELL, Z = b * G * FCELL;
     const sx = L[o + 2] + L[o + 1] - L[o - 1] - L[o - 2], sz = L[o + 2 * g] + L[o + g] - L[o - g] - L[o - 2 * g], u = Math.atan2(sz, sx) / (2 * Math.PI) * S, k = Math.floor(u);
-    i1[o] = (k % S + S) % S; wt[o] = 1 - (u - k);
+    SX[o] = sx; SZ[o] = sz;
     md[o] = w[c] * sstep(.3, .6, sl) * sstep(200, 380, h) * sstep(.1, .3, vn(X / 260, Z / 260, s + 91)) * (48 + 30 * vn(X / 150, Z / 150, s + 92));
     /* buttresses: wide gullies (one every 150-250 m, 20-60 m deep) that die out toward the summit */
     mg[o] = w[c] * sstep(.4, .65, sl) * sstep(350, 500, h) * (1 - .9 * sstep(.55, .95, h / mtnH)) * sstep(.05, .3, vn(X / 420, Z / 420, s + 93)) * (30 + 50 * vn(X / 300, Z / 300, s + 94));
   }
   const bil = (T, x, y) => { const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, o = (yi & 255) * 256 + (xi & 255), o1 = (xi + 1 & 255) - (xi & 255), o2 = ((yi + 1 & 255) - (yi & 255)) * 256; return (T[o] * (1 - fx) + T[o + o1] * fx) * (1 - fy) + (T[o + o2] * (1 - fx) + T[o + o2 + o1] * fx) * fy; };
   const carve = (T, A, cap) => {
+    /* mask and fall line are read bilinear from the 20 m lattice (a nearest read leaves 20 m steps wherever the depth or the direction changes: dark staircase lines) */
     for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
-      const o = (j >> 2) * g + (i >> 2), d = A[o]; if (d <= 0) continue;
-      const x = i * FCELL / 6, z = j * FCELL / 6, k = i1[o], q = (k + 1) % S, a = wt[o];
+      const o = (j >> 2) * g + (i >> 2); if (!A[o] && !A[o + 1] && !A[o + g] && !A[o + g + 1]) continue;
+      const fx = (i & 3) / 4, fy = (j & 3) / 4, B = V => (V[o] * (1 - fx) + V[o + 1] * fx) * (1 - fy) + (V[o + g] * (1 - fx) + V[o + g + 1] * fx) * fy, d = B(A); if (d <= 0) continue;
+      const x = i * FCELL / 6, z = j * FCELL / 6, uu = Math.atan2(B(SZ), B(SX)) / (2 * Math.PI) * S, kk = Math.floor(uu), k = (kk % S + S) % S, q = (k + 1) % S, a = 1 - (uu - kk);
       f[j * n + i] -= Math.min(cap, d * (a * bil(T, -x * sn[k] + z * cs[k], x * cs[k] + z * sn[k]) + (1 - a) * bil(T, -x * sn[q] + z * cs[q], x * cs[q] + z * sn[q])));
     }
   };
