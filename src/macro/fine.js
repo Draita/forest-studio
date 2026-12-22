@@ -47,7 +47,15 @@ const route = (f, recv, order, deg, n, s) => {
   for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
     const c = j * n + i, h = f[c]; let r = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(s, 1274126177), b = 0, bq = -1;
     r = Math.imul(r ^ r >>> 13, 1103515245); const dg = 1 / (2 - ((r ^ r >>> 16) >>> 0) / 4294967296);
-    for (let k = 0; k < 8; k++) { const q = c + D[k], e = (h - f[q]) * (k < 4 ? 1 : dg); if (e > b) (b = e, bq = q); }
+    /* the eight neighbours unrolled, in the order of D, first strict maximum wins */
+    let q = c + 1, e = h - f[q]; if (e > b) (b = e, bq = q);
+    q = c - 1; e = h - f[q]; if (e > b) (b = e, bq = q);
+    q = c + n; e = h - f[q]; if (e > b) (b = e, bq = q);
+    q = c - n; e = h - f[q]; if (e > b) (b = e, bq = q);
+    q = c + n + 1; e = (h - f[q]) * dg; if (e > b) (b = e, bq = q);
+    q = c + n - 1; e = (h - f[q]) * dg; if (e > b) (b = e, bq = q);
+    q = c - n + 1; e = (h - f[q]) * dg; if (e > b) (b = e, bq = q);
+    q = c - n - 1; e = (h - f[q]) * dg; if (e > b) (b = e, bq = q);
     recv[c] = bq; if (bq >= 0) deg[bq]++;
   }
   let o = M; for (let c = 0; c < M; c++) if (!deg[c]) { let q = c; do { deg[q] = 255; order[--o] = q; q = recv[q]; } while (q >= 0 && --deg[q] === 0); }
@@ -64,17 +72,17 @@ export function fineGrid({ h, water, lakeId, mtnH, s }) {
     w[c] = bl(WL);
     if (!w[c] || !i || !j || i === n - 1 || j === n - 1) { w[c] = 0; continue; }
     wn[c] = bl(WNL); /* the net keeps off the river banks */
-    const sl = Math.hypot(up[c + 1] - up[c - 1], up[c + n] - up[c - n]) / (2 * FCELL);
+    const gx = up[c + 1] - up[c - 1], gz = up[c + n] - up[c - n], sl = Math.sqrt(gx * gx + gz * gz) / (2 * FCELL);
     w[c] *= sstep(.08, .35, sl); if (!w[c]) continue;
     f[c] += w[c] * 43 * Math.min(1.2, sl) * (nz(g1, i, j) - .5 + .5 * (nz(g2, i, j) - .5) + .15 * (nz(g3, i, j) - .5));
   }
-  let na = 0; for (let c = 0; c < M; c++) if (w[c]) na++; const act = new Int32Array(na); for (let c = 0, o = 0; c < M; c++) if (w[c]) act[o++] = c; const ord = new Int32Array(M);
+  let na = 0; for (let c = 0; c < M; c++) if (w[c]) na++; const act = new Int32Array(na); for (let c = 0, o = 0; c < M; c++) if (w[c]) act[o++] = c; const ord = new Int32Array(M), rq = new Int32Array(M), Fo = new Float32Array(M);
   const back = k => { const d = new Float32Array(M); for (let c = 0; c < M; c++) d[c] = up[c] - f[c]; const b = blur(d, 15); for (let o = 0; o < na; o++) { const c = act[o]; f[c] += k * w[c] * b[c]; } };
   for (let r = 0; r < rounds; r++) {
     route(f, recv, order, deg, n, s + r); const acc = accum({ recv, order }, n);
     let no = 0; for (let o = 0; o < na; o++) { const c = act[o], q = recv[c]; Fm[c] = q < 0 ? 0 : w[c] * K * FCELL * Math.sqrt(Math.min(acc[c], 4000)) / 100 / (Math.abs(c - q) === 1 || Math.abs(c - q) === n ? FCELL : FCELL * 1.414); }
-    for (let k = 0; k < M; k++) if (Fm[order[k]] > 0) ord[no++] = order[k];
-    for (let t = 0; t < its; t++) for (let k = 0; k < no; k++) { const c = ord[k], q = recv[c]; if (f[c] > f[q]) f[c] = (f[c] + Fm[c] * f[q]) / (1 + Fm[c]); }
+    for (let k = 0; k < M; k++) { const c = order[k], m = Fm[c]; if (m > 0) { ord[no] = c; rq[no] = recv[c]; Fo[no++] = m; } } /* strength and receiver laid out in flow order: the sweeps below read them in a line */
+    for (let t = 0; t < its; t++) for (let k = 0; k < no; k++) { const c = ord[k], q = rq[k]; if (f[c] > f[q]) f[c] = (f[c] + Fo[k] * f[q]) / (1 + Fo[k]); }
     back(1);    { const kd = .08, p = Float32Array.from(f); for (let o = 0; o < na; o++) { const c = act[o]; f[c] += kd * w[c] * (p[c - 1] + p[c + 1] + p[c - n] + p[c + n] - 4 * p[c]); } }
     for (let p = 0; p < 1 + r; p++) for (let o = 0; o < na; o++) { const c = act[o]; let fc = f[c]; for (let k = 0; k < 4; k++) { const q = c + NB[k]; if (!w[q]) continue; const d = fc - f[q], e = (d < 0 ? -d : d) - LM[k]; if (e > 0) { const g = (d < 0 ? -.25 : .25) * e; fc -= g; f[q] += g; } } f[c] = fc; }
   }
