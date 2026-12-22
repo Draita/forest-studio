@@ -306,9 +306,17 @@ export const groundNodes = (m, win, tr) => {
   ledgeB = smoothstep(0.86, 0.97, bf).mul(smoothstep(0.55, 0.8, jh(vec3(uS.floor(), P.x.div(6).floor(), P.z.div(6).floor())))).mul(smoothstep(0.55, 0.3, sl)).mul(fd(60, 2200)).mul(bm2),
   /* snow: sastrugi and ripples (0.3-3 m) streaked along the wind, small drifts (3-12 m) */
   wu = P.x.mul(0.87).add(P.z.mul(0.5)), wv = P.z.mul(0.87).sub(P.x.mul(0.5)),
-  sRip = mx_noise_float(vec3(wu.div(5.5), wv.div(0.9), 3.3)).mul(0.5).mul(0.25).mul(fd(8, 110)).add(mx_noise_float(vec3(wu.div(15), wv.div(4.5), 1.1)).mul(0.5).mul(fd(30, 260))),
+  sRip = mx_noise_float(vec3(wu.div(5.5), wv.div(0.9), 3.3)).mul(0.5).mul(0.12).mul(fd(8, 110)).add(mx_noise_float(vec3(wu.div(15), wv.div(4.5), 1.1)).mul(0.5).mul(fd(30, 260))),
   /* eye-level snow: sastrugi (long crests along the wind), a crust grain and a blue-shade to warm-light drift of tone, world-anchored, each faded before it aliases */
-  sDet = mx_noise_float(vec3(wu.div(9), wv.add(mx_noise_float(vec3(wu.div(14), wv.div(9), 1.9)).mul(3.2)).div(0.7), 7.7)).abs().sub(0.3).mul(0.7).mul(smoothstep(-0.35, 0.45, mx_noise_float(vec3(P.x.div(19), 6.1, P.z.div(19)))).mul(0.8).add(0.2)).mul(fd(3, 70)).add(mx_noise_float(P.div(0.17).add(2.2)).mul(0.05).mul(fd(2, 16))),
+  /* sastrugi: short (0.5-3 m) broken crests in patches, a sharp windward face and a long taper behind (a sawtooth along the wind, its spacing varied 4x by a slow noise), nothing between the patches; gone above ~20 deg and under dense canopy; steep snow gets sparse downslope runnels instead; crust grain, tiny pits and faint crust edges everywhere near */
+  shelter = (win ? float(0.9) : cov.mul(-0.9).add(1)).mul(smoothstep(0.1, 0.05, sl)),
+  sasP = smoothstep(-0.25, 0.25, mx_noise_float(vec3(wu.div(7), wv.div(5), 2.6))).mul(smoothstep(-0.3, 0.25, mx_noise_float(vec3(wu.div(2.4), wv.div(1.5), 6.3)))),
+  sasL = mix(0.55, 2.4, mx_noise_float(vec3(P.x.div(23), 3.3, P.z.div(23))).mul(0.5).add(0.5)),
+  sasS = wu.div(sasL).add(mx_noise_float(vec3(wu.div(3), wv.div(1.1), 9.1)).mul(0.7)).fract(),
+  sas = sasS.mul(sasS).mul(sasS.oneMinus().pow(0.4)).mul(2.2).mul(sasP).mul(shelter).mul(fd(3, 60)),
+  runn = mx_noise_float(vec3(uu.div(0.45), ww.div(7), 4.9)).abs().oneMinus().pow(6).mul(smoothstep(0.1, 0.45, mx_noise_float(vec3(uu.div(6), ww.div(14), 1.4)))).mul(smoothstep(0.05, 0.12, sl)).mul(fd(3, 40)).mul(0.5),
+  grn = mx_noise_float(P.div(0.3).add(2.2)).mul(0.14).mul(fd(2, 16)).add(smoothstep(0.35, 0.6, mx_noise_float(P.div(0.4).add(7.2))).mul(-0.16).mul(fd(2, 10))).add(mx_noise_float(P.div(1.3).add(3.3)).abs().oneMinus().pow(5).mul(0.14).mul(fd(2, 14))),
+  sDet = sas.mul(0.6).add(runn.mul(0.1)).add(grn),
   sTone = mix(vec3(0.965, 0.985, 1.03), vec3(1.025, 1.005, 0.965), smoothstep(-0.4, 0.4, mx_noise_float(vec3(P.x.div(34), 4.4, P.z.div(34))))),
   /* the bed terms only run where rock shows (a branch): snow, the window and the far snowfields skip their ~12 noise samples */
   bedO = Fn(() => {
