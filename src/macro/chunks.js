@@ -178,7 +178,7 @@ export const groundNodes = (m, win, tr) => {
     snow and meadow sit at 0.93-1, the forest floor at 0.7) the snow's sheen, clearcoat and subsurface glow go, so rock reads as rock and not as grey snow */
  /* far tier (plan 4b): the baked canopy `cf` = (cover, conifer share, snag share) fades in past the mid-tier trees (they fade out over the same 2.2-2.6 km):
     the crown colour over the ground tint by cover, as canopy.js canopyCol; under the crowns the snow's sheen and glow go as on rock */
- const far = tr ? float(1) : smoothstep(FAR[0], FAR[1], length(positionWorld.xz.sub(cameraPosition.xz))),
+ const far = smoothstep(FAR[0], FAR[1], length(positionWorld.xz.sub((tr ?? cameraPosition).xz))),
   cf = win ? vec3(0) : attribute('cf', 'vec3'),
   crown = mix(mix(CRU.brd, CRU.con, cf.y), CRU.sng, cf.z),
   cov = cf.x.mul(far);

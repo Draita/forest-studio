@@ -1,19 +1,20 @@
 /* The macro world in Render mode. The raster meshes (chunks.js pool, ring.js) stay out of the tracer: compiled into its kernels, their ground rule (~100 noise calls) took minutes and ran the GPU
    out of memory. While it traces, the same camera quadtree stands in as two plain meshes, with the ground colour (snow, rock, rivers, far canopy) drawn top-down by the rasterizer into two maps:
    NEAR m round the camera and the whole 10 km. The map shares the chunks' uv (0.5 + x / 900, 0.5 - z / 900), which the 450 m window ground also has, so it wears the near map too.
-   Not drawn: the macro trees (forest colour on the ground instead) and the rock blocks. Only for a real render: the Live GI build also runs cardMats(true) and must not pay for this. */
+   The far ring (ring.js) gets two maps of its own the same way; the forest is real instanced trees (forestPT.js) to the canopy's edge, forest colour on the ground past it. Not drawn: the rock blocks. Only for a real render: the Live GI build also runs cardMats(true) and must not pay for this. */
 import * as THREE from 'three/webgpu';
 import { uniform } from 'three/tsl';
 import { snowMat } from '../snowmat.js';
 import { macro } from './world.js';
 import { MF } from './field.js';
 import { fillChunk, groundNodes } from './chunks.js';
-import { ringPT } from './ring.js';
+import { ringPT, ringBake, RSPLIT } from './ring.js';
+import { treesOn, treesOff } from './forestPT.js';
 import { ROOT, NV, chunkIndex, selectChunks } from './chunkgrid.js';
 
-const CAP = 240, NEAR = 2500, PX = 4096;
+const CAP = 240, NEAR = 2500;
 const eye = uniform(new THREE.Vector3()); /* the render camera: the rule's detail fades with the distance to it, not to the top-down bake camera */
-let tiles = [], bakeMat = null, win = null, key = '';
+let tiles = [], bakeMat = null, ringMat = null, win = null, key = '';
 const held = []; /* [mesh, its own material array] */
 
 function geometry(sel) {
@@ -29,7 +30,7 @@ function geometry(sel) {
 }
 
 /* the ground colour of these geometries over the square (x0, z0, size), from above */
-function bake(R, geos, x0, z0, size) {
+function bake(R, geos, x0, z0, size, mat = bakeMat, PX = 4096) {
  const rt = new THREE.RenderTarget(PX, PX, { generateMipmaps: false });
  rt.texture.colorSpace = THREE.SRGBColorSpace;
  const cam = new THREE.OrthographicCamera(-size / 2, size / 2, size / 2, -size / 2, 1, 20000), sc = new THREE.Scene();
@@ -37,7 +38,7 @@ function bake(R, geos, x0, z0, size) {
  cam.rotation.x = -Math.PI / 2; /* up = -z */
  cam.updateMatrixWorld();
  geos.forEach(g => {
-  const m = new THREE.Mesh(g, bakeMat);
+  const m = new THREE.Mesh(g, mat);
   m.frustumCulled = false;
   sc.add(m);
  });
@@ -79,6 +80,14 @@ function build(R, cam) {
   mesh.name = 'macroTracer' + i;
   return { mesh, rt };
  });
+ /* the ring: 8 m texels to 16 km, 29 m past it */
+ const c = [macro.world.wx, macro.world.wz].map(v => -v), far = macro.hz ? ringPT() : null;
+ ringMat ??= ringBake(eye);
+ far?.forEach((g, i) => {
+  const h = i ? 60000 : RSPLIT, rt = bake(R, [g], c[0] - h, c[1] - h, 2 * h, ringMat), mesh = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.9, side: THREE.DoubleSide }));
+  mesh.name = 'horizonTracer' + i;
+  tiles.push({ mesh, rt });
+ });
  win?.dispose();
  win = new THREE.MeshPhysicalMaterial().copy(snowMat);
  win.map = tiles[0].rt.texture;
@@ -88,22 +97,20 @@ function build(R, cam) {
 
 export function tracerOff(scene) {
  tiles.forEach(t => scene.remove(t.mesh));
- const r = ringPT();
- if (r) scene.remove(r);
+ treesOff(scene);
  held.splice(0).forEach(([o, m, w]) => o.material === w && (o.material = m));
 }
 
 export function tracerOn(scene, cam, R) {
  tracerOff(scene);
  if (!MF.M || !macro.S) return;
- const p = cam.position, k = [macro.ver, macro.world.wx, macro.world.wz, ...[p.x, p.y, p.z].map(v => Math.round(v / 50))].join();
+ const p = cam.position, k = [macro.ver, !!macro.hz, macro.world.wx, macro.world.wz, ...[p.x, p.y, p.z].map(v => Math.round(v / 50))].join();
  if (k !== key) {
   build(R, cam);
   key = k;
  }
  tiles.forEach(t => scene.add(t.mesh));
- const r = ringPT(true);
- if (r) scene.add(r);
+ macro.ptTrees = treesOn(scene, cam); /* count, for checks */
  /* the window ground wears the near map while the camera is close enough for the map to hold all of it */
  if (Math.max(Math.abs(p.x), Math.abs(p.z)) > NEAR / 2 - 450) return;
  scene.traverse(o => {

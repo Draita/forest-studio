@@ -35,8 +35,8 @@ const sm = new Streamer(CAP, {
 
 // ---- far trees: one camera-facing quad per instance, the silhouette is drawn in the fragment shader (no bakes, no grown shapes).
 // shape s = species * 3 + 0..2, 15 / 16 snags. Quad height = scale x the species' real height, width 0.6 x height.
-const HCAP = s => (kindOf(s) ? 22 : 35); // realistic tallest tree per kind, m
-const HT = s => REAL[SP[SPECIES[s < 15 ? (s / 3) | 0 : s - 15]].preset] ?? 12;
+export const HCAP = s => (kindOf(s) ? 22 : 35); // realistic tallest tree per kind, m
+export const HT = s => REAL[SP[SPECIES[s < 15 ? (s / 3) | 0 : s - 15]].preset] ?? 12;
 const nz = x => fract(sin(x.mul(12.9898)).mul(43758.5453));
 /* stochastic coverage noise, as Live's cards (live/pipe.js LQN): a white per-pixel hash stepped by the golden ratio each frame, so TRAA and the quick
    render's frame average resolve hashed coverage into smooth partial cover (a fixed pattern stayed a visible stipple). And the trees' fade-out over the far
@@ -144,7 +144,7 @@ sprayAtlas().then(map => {
   return { get: fol, P: 'Spruce', cards: 1, h: 16, parts: [fol, bark], snag: false, adult: true };
  });
 });
-const kindOf = s => (s > 14 ? 3 : SP[SPECIES[(s / 3) | 0]].far);
+export const kindOf = s => (s > 14 ? 3 : SP[SPECIES[(s / 3) | 0]].far);
 // the window's tree shapes: one entry per impostor getter (shared by the shape's parts), adult crowns vs snags (no alpha-tested cards) vs juveniles (under 60 % of the layer's tallest)
 function windowShapes() {
  const m = new Map();
@@ -163,6 +163,9 @@ function windowShapes() {
  for (const e of m.values()) top.set(e.par, Math.max(top.get(e.par) ?? 0, e.h));
  return [...m.values()].map(e => ({ ...e, snag: !e.cards, adult: e.cards > 0 && e.h >= 0.6 * top.get(e.par) })).sort((a, b) => (REAL[b.P] ?? 12) - (REAL[a.P] ?? 12) || b.h - a.h);
 }
+/* for Render mode (forestPT.js): the scene's grown pines, and every loaded forest chunk */
+export const grown = () => (ST.scene ? windowShapes().filter(e => e.adult && famOf(e.P) === 'Pine') : []);
+export const chunksPT = () => (ST.on ? lru.values() : []);
 function pick(s, W) {
  if (kindOf(s) === 0) return SPR.v?.[s % NV] ?? null;
  const k = kindOf(s),
@@ -604,7 +607,7 @@ const LIMR = 125,
  LIMN = 300,
  LV = [],
  LIMB = [];
-function limbGeo(seed) {
+export function limbGeo(seed) {
  const h = k => (((Math.sin((k + 1) * 12.9898 + seed * 78.233) * 43758.5453) % 1) + 1) % 1,
   P = [],
   I = [];
@@ -985,6 +988,13 @@ export const macroForest = {
   this.flush();
   this.ms = performance.now() - t0;
   return busy || ST.inflight.size > 0 || ST.q.length > 0;
+ },
+ /* a render reads the forest once, so it waits here until every chunk round its camera is grown (10 s at most) */
+ async ready(camera) {
+  for (const t = performance.now(); ST.on && macro.S && performance.now() - t < 10000; await new Promise(r => setTimeout(r, 30))) {
+   this.update(camera, true);
+   if (!ST.q.length && !ST.inflight.size && !ST.done.length) return;
+  }
  },
  flush() {
   if (!ST.scene) return;

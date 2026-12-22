@@ -2850,7 +2850,7 @@ const cardMats = on => {
 /* setScene calls run one after another: two overlapping builds mutated cards and LOD under each other */
 let PTQ = Promise.resolve();
 const ptScene = () =>
- (PTQ = PTQ.catch(() => {}).then(wellsIdle).then(() => {
+ (PTQ = PTQ.catch(() => {}).then(wellsIdle).then(() => traced() && macroForest.ready(pcam)).then(() => {
   if (!traced()) return; /* left Render while queued: cardMats(true) would stick in the editor */
   lodTr = true;
   applyLOD(pcam);
@@ -6686,8 +6686,9 @@ const flyable = () => mode === 'render' || hoverCam || (!multi() && view === 'ca
 const townLayers = () => objs.children.filter(o => o.userData.kind === 'town' && o.userData.townSink);
 /* ground cover keeps off every town layer's streets, plaza, footprints and yards (features/groundEnv.js plantEnv) */
 export const townNoGrow = (x, z) => townLayers().some(o => townNoGrowAt(o, x - o.position.x, z - o.position.z));
+/* Walk stands on the ground anywhere on the 10 km map (Ht alone is the 450 m window's: past it the camera sank under the terrain) */
 const eyeLevel = () => {
- const dy = Ht(pcam.position.x, pcam.position.z) + S.cam.eye + (townLayers().some(o => townStreetAt(o, pcam.position.x - o.position.x, pcam.position.z - o.position.z)) ? 0.05 : 0) - pcam.position.y;
+ const dy = groundH(Ht)(pcam.position.x, pcam.position.z) + S.cam.eye + (townLayers().some(o => townStreetAt(o, pcam.position.x - o.position.x, pcam.position.z - o.position.z)) ? 0.05 : 0) - pcam.position.y;
  pcam.position.y += dy;
  ctlC.target.y += dy;
 };
@@ -6725,6 +6726,10 @@ function fly(dt) {
   }
  ctlC.target.add(d);
  if (S.cam.walk) eyeLevel();
+ else {
+  const up = groundH(Ht)(pcam.position.x, pcam.position.z) + 0.3 - pcam.position.y; /* flying never goes under the ground */
+  if (up > 0) (pcam.position.y += up, ctlC.target.y += up);
+ }
  flying = true;
  dirty('cam');
 }
