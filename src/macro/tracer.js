@@ -10,6 +10,7 @@ import { MF } from './field.js';
 import { fillChunk, groundNodes } from './chunks.js';
 import { ringPT, ringBake, RSPLIT } from './ring.js';
 import { treesOn, treesOff } from './forestPT.js';
+import { rocksPT, rocksPTOff } from './rockMesh.js';
 import { ROOT, NV, chunkIndex, selectChunks } from './chunkgrid.js';
 
 const CAP = 240, NEAR = 2500;
@@ -98,6 +99,7 @@ function build(R, cam) {
 export function tracerOff(scene) {
  tiles.forEach(t => scene.remove(t.mesh));
  treesOff(scene);
+ rocksPTOff(scene);
  held.splice(0).forEach(([o, m, w]) => o.material === w && (o.material = m));
 }
 
@@ -111,6 +113,7 @@ export function tracerOn(scene, cam, R) {
  }
  tiles.forEach(t => scene.add(t.mesh));
  macro.ptTrees = treesOn(scene, cam); /* count, for checks */
+ macro.ptRocks = rocksPT(scene, cam);
  /* the window ground wears the near map while the camera is close enough for the map to hold all of it */
  if (Math.max(Math.abs(p.x), Math.abs(p.z)) > NEAR / 2 - 450) return;
  scene.traverse(o => {

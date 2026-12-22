@@ -1,62 +1,132 @@
-/* Macro cliffs and outcrops (plan 3d): the rocks.js sites drawn as instanced rock blocks, the boulder / outcrop geometry of gen/props.js (rockGeo, with its
-   snow cap merged in), VARIANTS shapes, one InstancedMesh each. The site list follows the camera (rocksFollow, called per frame by chunks.js updateChunks): rebuilt when it has moved 50 m from the last build.
-   World on only, never inside the window, not saved, userData.noTrace and hidden while the path tracer walks the scene. */
+/* Macro cliffs and outcrops (plan 3d): the rocks.js sites drawn as instanced SCANNED rocks. assets/models/rock_07.glb, rock_09.glb, rock_face_01.glb are Poly Haven (CC0)
+   scans decimated to ~3500 triangles (lod0, up to LOD0_D m from the camera) and 450 (lod1) with their 1k diffuse map (CREDITS.md). Loaded lazily, the first time the 10 km world
+   is on, and nothing is drawn until they are in. Each rock is scaled uniformly (at most 20 % apart per axis), yawed, tilted 55 % with the slope and sunk 25-40 % so no
+   underside shows from downhill. The tone is matched to the ground's rock (chunks.js rockCol), snow lies on the upward faces by world normal and noise (no shell geometry).
+   The site list follows the camera (rocksFollow, called per frame by chunks.js updateChunks): rebuilt when it has moved 30 m from the last build.
+   World on only, never inside the window, not saved, userData.noTrace and hidden while the path tracer walks the scene; rocksPT puts plain-material copies in it instead. */
 import * as THREE from 'three/webgpu';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { materialColor } from 'three/tsl';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { texture, uv, vec3, float, mix, smoothstep, normalWorld, positionWorld, mx_noise_float } from 'three/tsl';
 import { mul } from '../lib/util.js';
-import { rockGeo } from '../gen/props.js';
 import { macro, onMacro } from './world.js';
 import { rockSites, VARIANTS } from './rocks.js';
 import { macroLit } from './chunks.js';
+import { AS } from '../lib/tex.js';
 
-const MAX = 1500; /* instances per variant */
+const FILES = ['rock_07', 'rock_09', 'rock_face_01'];
+const MAX = 1500; /* instances per variant and LOD */
+const LOD0_D = 80;
 const root = new THREE.Group();
 root.name = 'macroRocks';
 root.userData.noTrace = true;
-let meshes = null;
+let rocks = null; /* [{ lod: [geo0, geo1], map, tone, hy }] once loaded */
+let loading = null;
+let meshes = null; /* [v][lod] */
 let at = null;
 let tracing = false;
+let ptMeshes = [];
 const m4 = new THREE.Matrix4();
 const q = new THREE.Quaternion();
+const q2 = new THREE.Quaternion();
 const up = new THREE.Vector3(0, 1, 0);
+const nrm = new THREE.Vector3();
 const p = new THREE.Vector3();
 const sc = new THREE.Vector3();
 
-function variants() {
- const mat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 });
- mat.colorNode = materialColor.mul(0.85).mul(macroLit()); /* the terrain's sun-shadow grid and steep shade, so the blocks sit in the slope's light */
- return Array.from({ length: VARIANTS }, (_, v) => {
-  const g = rockGeo(mul(v * 977 + 13), new THREE.Color('#524c44'), v % 3 === 0 ? 0.3 : 0.04 /* steep rock: snow only in the cracks and on top */, { sink: [0.3, 0.4], cut: 1 + (v % 3), det: 3 /* 320 faces: seen from 20 m or more */ });
-  const keep = h => (['uv', 'uv1'].forEach(a => h.attributes[a] && h.deleteAttribute(a)), h.index ? h.toNonIndexed() : h);
-  const geo = mergeGeometries([keep(g), ...(g.userData.snow ? [keep(g.userData.snow)] : [])]);
-  /* to a unit box (x, z -0.5..0.5, ground y 0 to the top at 1; the sunk foot stays below 0): rocks.js site sizes are the block's metres */
-  geo.computeBoundingBox();
-  const b = geo.boundingBox;
-  geo.translate(-(b.min.x + b.max.x) / 2, 0, -(b.min.z + b.max.z) / 2);
-  geo.scale(1 / (b.max.x - b.min.x), 1 / b.max.y, 1 / (b.max.z - b.min.z));
-  const m = new THREE.InstancedMesh(geo, mat, MAX);
-  m.count = 0;
-  m.frustumCulled = false;
-  m.userData.noTrace = true;
-  root.add(m);
-  return m;
+/* mean linear luminance of the diffuse map, to bring the scan to the terrain's rock tone */
+function meanLin(img) {
+ try {
+  const c = document.createElement('canvas');
+  c.width = c.height = 16;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(img, 0, 0, 16, 16);
+  const d = g.getImageData(0, 0, 16, 16).data;
+  let s = 0;
+  for (let i = 0; i < d.length; i += 4) s += (0.2126 * (d[i] / 255) ** 2.2 + 0.7152 * (d[i + 1] / 255) ** 2.2 + 0.0722 * (d[i + 2] / 255) ** 2.2);
+  return s / 256;
+ } catch {
+  return 0.2;
+ }
+}
+
+function load() {
+ return (loading ??= Promise.all(
+  FILES.map(f =>
+   fetch(AS + 'models/' + f + '.glb')
+    .then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(f))))
+    .then(b => new GLTFLoader().parseAsync(b, ''))
+    .then(g => {
+     const ms = [];
+     g.scene.traverse(c => c.isMesh && ms.push(c));
+     ms.sort((a, b) => b.geometry.attributes.position.count - a.geometry.attributes.position.count);
+     const lod = ms.map(m => m.geometry);
+     lod[0].computeBoundingBox();
+     const b = lod[0].boundingBox, sz = new THREE.Vector3().subVectors(b.max, b.min), k = 1 / Math.max(sz.x, sz.y, sz.z);
+     /* the largest side 1, the foot centre at the origin, ground at y 0 */
+     lod.forEach(geo => (geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2), geo.scale(k, k, k), geo.computeBoundingSphere()));
+     const map = ms[0].material.map;
+     return { lod, map, tone: Math.min(3, 0.17 / Math.max(0.02, meanLin(map.image))), hy: sz.y * k };
+    })
+  )
+ ).then(r => {
+  rocks = r;
+  at = null;
+  if (macro.S) meshes = build();
+ }).catch(() => (loading = null)));
+}
+
+function build() {
+ return rocks.map((R, v) => {
+  const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
+  const t0 = texture(R.map, uv()).rgb, lum = t0.dot(vec3(0.2126, 0.7152, 0.0722));
+  const rock = mix(vec3(lum), t0, 0.22).mul(R.tone).mul(vec3(0.97, 1, 1.04)); /* the scans are rust-brown: pulled to the ground's cool grey rock */
+  /* snow on the upward faces: world normal plus two noises (patches 1 m, specks 20 cm), so the edge breaks up instead of following the triangles */
+  const sn = smoothstep(0.74, 0.9, normalWorld.y.add(mx_noise_float(positionWorld.mul(1.1)).mul(0.3)).add(mx_noise_float(positionWorld.mul(5.3)).mul(0.15)));
+  mat.colorNode = mix(rock, vec3(0.8, 0.84, 0.9), sn).mul(macroLit());
+  mat.roughnessNode = mix(float(0.95), float(0.7), sn);
+  return R.lod.map(geo => {
+   const m = new THREE.InstancedMesh(geo, mat, MAX);
+   m.count = 0;
+   m.frustumCulled = false;
+   m.userData.noTrace = true;
+   root.add(m);
+   return m;
+  });
  });
+}
+
+/* the instance matrix of a site: uniform size (+-20 % per axis at most), yaw, a 55 % tilt toward the slope normal, the foot sunk. false when it does not stand */
+function matrixOf(s, out) {
+ const R = rocks[s.v % rocks.length], h = k => ((Math.sin((s.x * 12.9898 + s.z * 78.233) * k) * 43758.5453) % 1 + 1) % 1;
+ const size = s.s[0], e = 3, S = macro.S;
+ sc.set(size * (0.9 + 0.2 * h(1.3)), size * (0.85 + 0.3 * h(2.1)), size * (0.9 + 0.2 * h(3.7)));
+ sc.y = Math.min(sc.y, Math.max(sc.x, sc.z) * 1.2); /* the vertical never more than 20 % over the footprint */
+ const hx = (S.M(s.x + e, s.z) - S.M(s.x - e, s.z)) / (2 * e), hz = (S.M(s.x, s.z + e) - S.M(s.x, s.z - e)) / (2 * e);
+ nrm.set(-hx, 1, -hz).normalize();
+ q2.setFromUnitVectors(up, nrm);
+ q2.slerp(q.identity(), 0.45); /* 55 % of the way to the slope normal */
+ q.setFromAxisAngle(up, s.ry + h(4.9) * 0.6);
+ q2.multiply(q);
+ const hh = R.hy * sc.y, run = 0.5 * Math.max(sc.x, sc.z) * 0.5;
+ const sink = hh * (0.25 + 0.15 * h(5.3)) + s.sl * run * 0.5; /* the foot 25-40 % under, deeper where the slope would lift the downhill edge */
+ p.set(s.x, s.y - sink, s.z);
+ return out.compose(p, q2, sc);
 }
 
 function place(cx, cz) {
  at = [cx, cz];
- const n = new Array(VARIANTS).fill(0);
+ const n = meshes.map(() => [0, 0]);
  for (const s of rockSites(macro.grid, macro.S, macro.world.wx, macro.world.wz, cx, cz)) {
-  const m = meshes[s.v];
-  if (n[s.v] >= MAX) continue;
-  q.setFromAxisAngle(up, s.ry);
-  m.setMatrixAt(n[s.v]++, m4.compose(p.set(s.x, s.y, s.z), q, sc.set(...s.s)));
+  const v = s.v % rocks.length, l = (s.x - cx) ** 2 + (s.z - cz) ** 2 < LOD0_D * LOD0_D ? 0 : 1;
+  if (n[v][l] >= MAX) continue;
+  meshes[v][l].setMatrixAt(n[v][l]++, matrixOf(s, m4));
  }
- meshes.forEach((m, v) => {
-  m.count = n[v];
-  m.instanceMatrix.needsUpdate = true;
- });
+ meshes.forEach((ms, v) =>
+  ms.forEach((m, l) => {
+   m.count = n[v][l];
+   m.instanceMatrix.needsUpdate = true;
+  })
+ );
 }
 
 export function initRocks(scene) {
@@ -65,14 +135,14 @@ export function initRocks(scene) {
  onMacro(() => {
   at = null;
   root.visible = !!macro.S && !tracing;
-  if (macro.S && !meshes) meshes = variants();
+  if (macro.S && !meshes) rocks ? (meshes = build()) : load();
  });
 }
 /* per frame from chunks.js updateChunks: true when the blocks were re-placed */
 export function rocksFollow(cam) {
  if (!macro.S || !meshes) return false;
  const { x, z } = cam.position;
- if (at && Math.hypot(x - at[0], z - at[1]) <= 50) return false;
+ if (at && Math.hypot(x - at[0], z - at[1]) <= 30) return false;
  place(x, z);
  return true;
 }
@@ -80,3 +150,40 @@ export const rockTrace = t => {
  tracing = t;
  root.visible = !t && !!macro.S;
 };
+
+/* Render mode: the same rocks as plain materials (the tracer takes no node materials). Snow is in the vertex colours, from the rock's own normal and position. */
+export function rocksPTOff(scene) {
+ ptMeshes.forEach(m => (scene.remove(m), m.geometry.dispose(), m.dispose()));
+ ptMeshes = [];
+}
+export function rocksPT(scene, cam) {
+ rocksPTOff(scene);
+ if (!rocks || !macro.S) return 0;
+ const cp = cam.position, B = rocks.map(() => [[], []]), mats = rocks.map(R => new THREE.MeshStandardMaterial({ map: R.map, color: new THREE.Color().setScalar(R.tone), vertexColors: true, roughness: 0.95, metalness: 0 }));
+ let n = 0;
+ for (const s of rockSites(macro.grid, macro.S, macro.world.wx, macro.world.wz, cp.x, cp.z, 700)) {
+  const d = Math.hypot(s.x - cp.x, s.z - cp.z), l = d < 120 ? 0 : 1, v = s.v % rocks.length;
+  B[v][l].push(matrixOf(s, new THREE.Matrix4()));
+  n++;
+ }
+ B.forEach((ls, v) =>
+  ls.forEach((M, l) => {
+   if (!M.length) return;
+   const g = rocks[v].lod[l].clone(), P = g.attributes.position, N = g.attributes.normal, C = new Float32Array(P.count * 3);
+   for (let i = 0; i < P.count; i++) {
+    const t = Math.min(1, Math.max(0, ((N.getY(i) + 0.3 * Math.sin(P.getX(i) * 7.1 + P.getZ(i) * 5.3) * Math.sin(P.getY(i) * 6.7 + 1.3) - 0.74) / 0.16))), k = 1 / rocks[v].tone;
+    C[i * 3] = 1 + t * (0.86 * k - 1);
+    C[i * 3 + 1] = 1 + t * (0.89 * k - 1);
+    C[i * 3 + 2] = 1 + t * (0.94 * k - 1);
+   }
+   g.setAttribute('color', new THREE.BufferAttribute(C, 3));
+   const m = new THREE.InstancedMesh(g, mats[v], M.length);
+   M.forEach((x, i) => m.setMatrixAt(i, x));
+   m.name = 'macroRocksPT';
+   m.frustumCulled = false;
+   scene.add(m);
+   ptMeshes.push(m);
+  })
+ );
+ return n;
+}
