@@ -13,7 +13,7 @@ import { treesOn, treesOff } from './forestPT.js';
 import { rocksPT, rocksPTOff } from './rockMesh.js';
 import { ROOT, NV, chunkIndex, selectChunks } from './chunkgrid.js';
 
-const CAP = 240, NEAR = 2500;
+const CAP = 300, NEAR = 2500;
 const eye = uniform(new THREE.Vector3()); /* the render camera: the rule's detail fades with the distance to it, not to the top-down bake camera */
 let tiles = [], bakeMat = null, ringMat = null, win = null, key = '';
 const held = []; /* [mesh, its own material array] */

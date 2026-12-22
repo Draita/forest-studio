@@ -4,7 +4,7 @@
    the sun-shadow grid as a texture, and a discard where max(|x|, |z|) < 450 (the window draws there). Not built for the tracer: userData.noTrace, hidden while it walks the scene. */
 import { NF, FCELL, blur } from './fine.js';
 import * as THREE from 'three/webgpu';
-import { texture, attribute, vec3, vec2, uniform, positionWorld, normalWorld, cameraPosition, cameraViewMatrix, normalView, materialColor, materialNormal, materialClearcoat, float, smoothstep, mix, abs, max, step, length, vertexColor, dot, mx_noise_float, mx_noise_vec3, bumpMap, transformNormalToView, dFdx, dFdy, cross, Fn, If, vec4 } from 'three/tsl';
+import { texture, attribute, vec3, vec2, uniform, positionWorld, normalWorld, cameraPosition, cameraViewMatrix, materialColor, materialNormal, materialClearcoat, float, smoothstep, mix, abs, max, step, length, vertexColor, dot, mx_noise_float, mx_noise_vec3, bumpMap, transformNormalToView, dFdx, dFdy, cross, Fn, If, vec4 } from 'three/tsl';
 import { snowMat, sssN } from '../snowmat.js';
 import { macro, mx, onMacro, onShade } from './world.js';
 import { MF } from './field.js';
@@ -22,7 +22,7 @@ import { detailH } from './detail.js';
 import { tracerOn, tracerOff } from './tracer.js';
 import { NC, NV, chunkIndex, buildChunk, selectChunks, makeBook, ROOT } from './chunkgrid.js';
 
-const POOL = 240; /* a weak iGPU: fewer live chunk meshes (each holds 3 vertex arrays); selection is capped at POOL - 20, the rest hold placeholders */
+const POOL = 320; /* near the ground a view needs 250-280 chunks: at 240 (220 usable) the whole selection fell back a level, 10 m facets at the camera. a weak iGPU: fewer live chunk meshes (each holds 3 vertex arrays); selection is capped at POOL - 20, the rest hold placeholders */
 const root = new THREE.Group();
 root.name = 'macroTerrain';
 root.userData.noTrace = true;
@@ -225,8 +225,11 @@ export const groundNodes = (m, win, tr) => {
   nAt = sc => { const x = nmp(P.zy.div(sc)), y = nmp(P.xz.div(sc)), z = nmp(P.xy.div(sc)); return vec3(y.x.mul(nws.y).add(z.x.mul(nws.z)), x.y.mul(nws.x).add(z.y.mul(nws.z)), x.x.mul(nws.x).add(y.y.mul(nws.y))); },
   dTex = nAt(4).mul(nfa).mul(0.42),
   dBig = nAt(45).mul(fd(500, 3000)).mul(0.9).add(nAt(230).mul(smoothstep(80, 700, dist).mul(1.3).add(0.3))),
-  sNm = texture(rockT.sn, P.xz.div(2.5)).xy.mul(2).sub(1),
-  dSnow = vec3(sNm.x, 0, sNm.y).mul(smoothstep(350, 40, dist)).mul(0), // off: the 2.5 m snow normal read as a repeating chain-mail pattern on slopes (any strength that showed at all)
+  /* the snow's own surface: a scanned wind-worn snow field (Poly Haven snow_field_aerial, 80 x 80 m) at its true size, and a second copy turned and at 19 m for the metres near the camera
+     (squeezed into 2.5 m tiles it was the chain-mail pattern of old) */
+  sN1 = texture(rockT.sn, P.xz.div(80)).xy.mul(2).sub(1),
+  sN2 = texture(rockT.sn, vec2(P.x.mul(0.8).sub(P.z.mul(0.6)), P.x.mul(0.6).add(P.z.mul(0.8))).div(19)).xy.mul(2).sub(1),
+  dSnow = vec3(sN1.x, 0, sN1.y).mul(2).add(vec3(sN2.x.mul(0.8).add(sN2.y.mul(0.6)), 0, sN2.y.mul(0.8).sub(sN2.x.mul(0.6))).mul(fd(30, 220)).mul(1.7)).mul(fd(250, 1500)),
   gT = gW.sub(normalWorld.mul(dot(gW, normalWorld))),
   rl = rl1.mul(0.85).add(rl2.mul(0.15)).sub(0.5).mul(fd(120, 2800)),
   /* broken rock at 26, 8 and 3.5 m, only partly ridged (all-ridged noise reads as marble veins), in fixed world axes (the fall-line coordinate uu swirls like wood grain wherever the slope turns) */
@@ -274,7 +277,7 @@ export const groundNodes = (m, win, tr) => {
   hA = jh(jiA), hB = jh(jiB.add(41)),
   fA = fd(60, 420), fB = fd(400, 3600),
   crackA = smoothstep(0.16, 0.02, jeA).mul(fA).mul(jm), crackB = smoothstep(1.0, 0.15, jeB).mul(fB).mul(smoothstep(0.0, 0.4, mx_noise_float(P.div(15).add(3.4)))),
-  bTilt = vec3(hA.sub(0.5).mul(fA).add(hB.sub(0.5).mul(fB).mul(2)), 0, jh(jiA.add(7)).sub(0.5).mul(fA).add(jh(jiB.add(5)).sub(0.5).mul(fB).mul(2))).mul(0.15),
+  bTilt = vec3(hA.sub(0.5).mul(fA).add(hB.sub(0.5).mul(fB).mul(0.5)), 0, jh(jiA.add(7)).sub(0.5).mul(fA).add(jh(jiB.add(5)).sub(0.5).mul(fB).mul(0.5))).mul(0.15),
   ledge = smoothstep(0.84, 0.97, jfA.z).mul(smoothstep(0.55, 0.8, jh(jiA.add(3)))).mul(smoothstep(0.5, 0.3, sl)).mul(fd(30, 220)).mul(jm).mul(0.35),
   /* the photo at five sizes, the ones a pixel can still show at this distance; 83 / 210 m carry the far faces; 0.277 is the photo's mean (linear) */
   phN = tp(2.2).mul(0.3).add(tp(9).mul(0.4)).add(tp(31).mul(0.3)), phF = tp(31).mul(0.5).add(tp(83).mul(0.3)).add(tp(210).mul(0.2)),
@@ -304,25 +307,11 @@ export const groundNodes = (m, win, tr) => {
   blk = jh(vec3(jA1.floor(), jB1.floor(), 8.1)), blkL = jh(vec3(jC1.floor(), jr.div(31).floor(), 9.9)),
   wet = smoothstep(0.5, 0.66, mx_noise_float(vec3(P.x.div(7), P.y.div(46), P.z.div(7)).add(3.3))).mul(smoothstep(0.1, 0.5, mx_noise_float(vec3(P.x.div(30), P.y.div(90), P.z.div(30)).add(9.9)))).mul(fd(25, 2500)).mul(smoothstep(0.25, 0.45, sl)),
   ledgeB = smoothstep(0.86, 0.97, bf).mul(smoothstep(0.55, 0.8, jh(vec3(uS.floor(), P.x.div(6).floor(), P.z.div(6).floor())))).mul(smoothstep(0.55, 0.3, sl)).mul(fd(60, 2200)).mul(bm2),
-  /* snow: sastrugi and ripples (0.3-3 m) streaked along the wind, small drifts (3-12 m) */
-  wu = P.x.mul(0.87).add(P.z.mul(0.5)), wv = P.z.mul(0.87).sub(P.x.mul(0.5)),
-  sRip = mx_noise_float(vec3(wu.div(5.5), wv.div(0.9), 3.3)).mul(0.5).mul(0.12).mul(fd(8, 110)).add(mx_noise_float(vec3(wu.div(15), wv.div(4.5), 1.1)).mul(0.5).mul(fd(30, 260))),
-  /* eye-level snow: sastrugi (long crests along the wind), a crust grain and a blue-shade to warm-light drift of tone, world-anchored, each faded before it aliases */
-  /* sastrugi: short (0.5-3 m) broken crests in patches, a sharp windward face and a long taper behind (a sawtooth along the wind, its spacing varied 4x by a slow noise), nothing between the patches; gone above ~20 deg and under dense canopy; steep snow gets sparse downslope runnels instead; crust grain, tiny pits and faint crust edges everywhere near */
-  shelter = (win ? float(0.9) : cov.mul(-0.9).add(1)).mul(smoothstep(0.1, 0.05, sl)),
-  sasP = smoothstep(-0.25, 0.25, mx_noise_float(vec3(wu.div(7), wv.div(5), 2.6))).mul(smoothstep(-0.3, 0.25, mx_noise_float(vec3(wu.div(2.4), wv.div(1.5), 6.3)))),
-  sasL = mix(0.55, 2.4, mx_noise_float(vec3(P.x.div(23), 3.3, P.z.div(23))).mul(0.5).add(0.5)),
-  sasS = wu.div(sasL).add(mx_noise_float(vec3(wu.div(3), wv.div(1.1), 9.1)).mul(0.7)).fract(),
-  sas = sasS.mul(sasS).mul(sasS.oneMinus().pow(0.4)).mul(2.2).mul(sasP).mul(shelter).mul(fd(3, 60)),
-  runn = mx_noise_float(vec3(uu.div(0.45), ww.div(7), 4.9)).abs().oneMinus().pow(6).mul(smoothstep(0.1, 0.45, mx_noise_float(vec3(uu.div(6), ww.div(14), 1.4)))).mul(smoothstep(0.05, 0.12, sl)).mul(fd(3, 40)).mul(0.5),
-  grn = mx_noise_float(P.div(0.3).add(2.2)).mul(0.14).mul(fd(2, 16)).add(smoothstep(0.35, 0.6, mx_noise_float(P.div(0.4).add(7.2))).mul(-0.16).mul(fd(2, 10))).add(mx_noise_float(P.div(1.3).add(3.3)).abs().oneMinus().pow(5).mul(0.14).mul(fd(2, 14))),
-  sDet = sas.mul(0.6).add(runn.mul(0.1)).add(grn),
-  sTone = mix(vec3(0.965, 0.985, 1.03), vec3(1.025, 1.005, 0.965), smoothstep(-0.4, 0.4, mx_noise_float(vec3(P.x.div(34), 4.4, P.z.div(34))))),
   /* the bed terms only run where rock shows (a branch): snow, the window and the far snowfields skip their ~12 noise samples */
   bedO = Fn(() => {
    const c = vec3(1).toVar(), l = float(0).toVar();
    If(rockD.greaterThan(0.004), () => {
-    c.assign(mix(vec3(1), bCol, fE).mul(mix(vec3(1), bColL, fL.mul(bmL))).mul(bShade.negate().add(1)).mul(bShadeL.negate().add(1)).mul(jcr.mul(-0.55).add(1)).mul(mix(1, blk.mul(0.36).add(0.82), fE)).mul(mix(1, blkL.mul(0.4).add(0.8), fL)).mul(wet.mul(-0.55).add(1)));
+    c.assign(mix(vec3(1), bCol, fE).mul(mix(vec3(1), bColL, fL.mul(bmL))).mul(bShade.negate().add(1)).mul(bShadeL.negate().add(1)).mul(jcr.mul(-0.55).add(1)).mul(mix(1, blk.mul(0.12).add(0.94), fE)).mul(mix(1, blkL.mul(0.06).add(0.97), fL)).mul(wet.mul(-0.55).add(1)));
     l.assign(ledgeB.mul(0.6).max(smoothstep(0.88, 1, blk).mul(smoothstep(0.5, 0.3, sl)).mul(fE).mul(0.5)));
    });
    return vec4(c, l);
@@ -331,19 +320,20 @@ export const groundNodes = (m, win, tr) => {
   rk = rockD,
   tint = mix(SNOWT.mul(r1.mul(1.4).clamp(0, 1).mul(0.08).add(0.92)), vec3(1), rockD),
   snowC = vc.max(0.88).div(vc.max(1e-3)); // snow is white whatever the layer tint under it
- const nb = bumpMap(hgt.add(sRip.add(sDet).mul(rk.oneMinus())).add(hA.sub(0.5).mul(0.3).mul(fA).add(hB.sub(0.5).mul(0.4).mul(fB)).sub(crackA.mul(0.4)).sub(crackB.mul(0.5)).mul(rk)).add(td.mul(0.22).mul(rk)), 3);
+ const nb = bumpMap(hgt.add(hA.sub(0.5).mul(0.3).mul(fA).add(hB.sub(0.5).mul(0.4).mul(fB)).sub(crackA.mul(0.4)).sub(crackB.mul(0.5)).mul(rk)).add(td.mul(0.22).mul(rk)), 3);
  const toV = v => cameraViewMatrix.mul(vec4(v, 0)).xyz; /* a difference of normals must keep its length: transformNormalToView normalises, so every tilt became a unit push and a tilt that faded to 0 became NaN (no direct light on any ground past the fades) */
  const fN = toV(vec3(fs.x.negate(), 1, fs.y.negate()).normalize().sub(normalWorld)).mul(smoothstep(250, 700, dist));
  const rn0 = NOREL ? nb : nb.add(fN).sub(toV(gT).mul(rk.mul(0.4))).sub(toV(bTilt).mul(rk)).sub(toV(dTex.mul(rk.mul(1.5).add(0.25)).add(dBig.mul(rk)))).normalize();
+ const snowRel = toV(dSnow).mul(rk.oneMinus()).mul(rw.oneMinus());
  const bare = cov.max(rockD).max(rw);
  const sunF = tr ? float(1) : shade(texture(shTex)), steepF = tr ? float(1) : slopeF();
-  m.normalNode = win ? mix(materialNormal.add(nb.sub(normalView)), rn0, smoothstep(0, 0.5, rockD)).normalize() : mix(rn0, transformNormalToView(rv.nrm), rw).normalize(); /* water lies flat */
+  m.normalNode = win ? mix(materialNormal, rn0, smoothstep(0, 0.5, rockD)).add(snowRel).normalize() : mix(rn0.add(snowRel), transformNormalToView(rv.nrm), rw).normalize(); /* water lies flat */
  if (!win) m.roughnessNode = mix(float(0.85), float(0.05), rw);
  /* window: Live owns the emissive (snow glow, sparkle); it scales with the diffuse colour, so it is dark on rock by itself */
  if (!win && !tr) m.emissiveNode = sssN.mul(bare.oneMinus());
  if (!tr) m.clearcoatNode = win ? materialClearcoat.mul(bare.oneMinus()) : bare.oneMinus();
  if (!tr) m.sheenNode = vec3(m.sheenColor.r, m.sheenColor.g, m.sheenColor.b).mul(m.sheen).mul(bare.oneMinus());
- const gcol = materialColor.mul(tint).mul(mix(snowC, rockCol.div(vc.max(1e-3)), rockD)).mul(mix(vec3(1), crown.div(vc.max(1e-3)), cov)).mul(mix(1, mix(0.86, 1.06, smoothstep(-0.7, 0.7, cvx)), rockD.oneMinus())).mul(sRip.add(sDet.mul(2.5)).mul(rockD.oneMinus()).mul(0.5).add(1)).mul(mix(mix(vec3(1), sTone, fd(20, 300)), vec3(1), rockD)).mul(mix(vec3(1), mix(vec3(0.95, 0.975, 1.035), vec3(1), smoothstep(-0.8, 0.3, cvx)), rockD.oneMinus())).mul(sunF).mul(mix(mix(1, steepF, 0.55), steepF, rockD)).mul(mix(mix(0.74, 0.76, rockD), mix(1.04, 1.06, rockD), smoothstep(-1.1, 0.9, rib))).mul(tr ? 1 : macroBright); // rib: less sky seen from a gully floor than from a crest
+ const gcol = materialColor.mul(tint).mul(mix(snowC, rockCol.div(vc.max(1e-3)), rockD)).mul(mix(vec3(1), crown.div(vc.max(1e-3)), cov)).mul(mix(1, mix(0.86, 1.06, smoothstep(-0.7, 0.7, cvx)), rockD.oneMinus())).mul(mix(vec3(1), mix(vec3(0.95, 0.975, 1.035), vec3(1), smoothstep(-0.8, 0.3, cvx)), rockD.oneMinus())).mul(sunF).mul(mix(mix(1, steepF, 0.55), steepF, rockD)).mul(mix(mix(0.74, 0.76, rockD), mix(1.04, 1.06, rockD), smoothstep(-1.1, 0.9, rib))).mul(tr ? 1 : macroBright); // rib: less sky seen from a gully floor than from a crest
  m.colorNode = win ? gcol : mix(mix(gcol, gcol.mul(vec3(0.8, 0.86, 0.92)), rv.ice), rv.col, rw);
  /* the window draws max(|x|, |z|) < 450: discard it here. A mask, not alphaTest: Live's G-buffer reads alphaTest > 0 as a thin foliage card
     (pipe.js diffuseColor.a), which the probe GI lights partly from below (wrong for ground) */
