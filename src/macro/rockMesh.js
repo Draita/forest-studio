@@ -10,6 +10,7 @@ import { texture, uv, vec3, float, mix, smoothstep, normalWorld, positionLocal }
 import { mul } from '../lib/util.js';
 import { macro, onMacro } from './world.js';
 import { rockSites, VARIANTS } from './rocks.js';
+import { Ht } from '../terrainField.js';
 import { macroLit } from './chunks.js';
 import { AS } from '../lib/tex.js';
 
@@ -113,15 +114,16 @@ function load() {
 
 function build() {
  return rocks.map((R, v) => {
-  const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
+  const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
   const t0 = texture(R.map, uv()).rgb, lum = t0.dot(vec3(0.2126, 0.7152, 0.0722));
   mat.normalMap = R.nmap;
   mat.normalScale.set(1, 1);
   const rock = mix(vec3(lum), t0, 0.22).mul(R.tone).mul(vec3(0.97, 1, 1.04)); /* the scans are rust-brown: pulled to the ground's cool grey rock */
   /* snow on faces whose world normal y is over ~0.75 (about a third of a rock seen from the side), its edge cut by the scan's own light/dark detail, so it breaks along the cracks */
   const sn = smoothstep(0.015, 0.04, normalWorld.y.sub(0.75).add(lum.div(R.mean).sub(1).mul(0.12)));
-  const foot = mix(float(0.7), float(1), smoothstep(0, 0.2, positionLocal.y.div(R.hy)));
-  mat.colorNode = mix(rock, vec3(0.8, 0.84, 0.9).mul(lum.div(R.mean).mul(0.12).add(0.9)), sn).mul(mix(foot, float(1), sn)).mul(macroLit());
+  /* contact: the part that shows above the sunk foot is blended into the ground's snow, so the rock grows out of it instead of sitting on it */
+  const snowCol = vec3(0.8, 0.84, 0.9), bank = float(1).sub(smoothstep(0.3, 0.7, positionLocal.y.div(R.hy))).mul(0.8);
+  mat.colorNode = mix(mix(rock, snowCol.mul(lum.div(R.mean).mul(0.12).add(0.9)), sn), snowCol, bank).mul(macroLit());
   mat.roughnessNode = mix(float(0.95), float(0.7), sn);
   return R.lod.map(geo => {
    const m = new THREE.InstancedMesh(geo, mat, MAX);
@@ -134,19 +136,31 @@ function build() {
  });
 }
 
+/* the window holds rocks too while it has no generated layers (forest.js scanObjs: the same rule), none within an object's reach */
+function winOpt() {
+ const keep = [];
+ let gen = false;
+ root.parent?.traverse(o => {
+  const k = o.userData?.kind, p = o.userData?.p;
+  if (!k) return;
+  if (p?.gen) gen = true;
+  else if (k !== 'trees') keep.push([o.position.x, o.position.z, 3 + Math.max(p?.radius ?? 0, p?.width ?? 0, p?.depth ?? 0, p?.length ?? 0, p?.size ?? 0) * (o.scale?.x ?? 1)]);
+ });
+ return gen ? null : { Ht, keep };
+}
 /* the instance matrix of a site: uniform size (+-20 % per axis at most), yaw, a 55 % tilt toward the slope normal, the foot sunk. false when it does not stand */
 function matrixOf(s, out) {
  const R = rocks[s.v % rocks.length], h = k => ((Math.sin((s.x * 12.9898 + s.z * 78.233) * k) * 43758.5453) % 1 + 1) % 1;
  const size = s.s[0], e = 3, S = macro.S;
- sc.set(size * (0.9 + 0.2 * h(1.3)), size * (0.85 + 0.3 * h(2.1)), size * (0.9 + 0.2 * h(3.7)));
- sc.y = Math.min(sc.y, Math.max(sc.x, sc.z) * 1.2); /* the vertical never more than 20 % over the footprint */
+ sc.set(size * (0.8 + 0.4 * h(1.3)) * (h(6.1) < 0.5 ? -1 : 1), size * (0.8 + 0.4 * h(2.1)), size * (0.8 + 0.4 * h(3.7))); /* half of them mirrored on x (the materials are double sided), so three scans read as many */
+ sc.y = Math.min(sc.y, Math.max(Math.abs(sc.x), sc.z) * 1.2); /* the vertical never more than 20 % over the footprint */
  const hx = (S.M(s.x + e, s.z) - S.M(s.x - e, s.z)) / (2 * e), hz = (S.M(s.x, s.z + e) - S.M(s.x, s.z - e)) / (2 * e);
  nrm.set(-hx, 1, -hz).normalize();
  q2.setFromUnitVectors(up, nrm);
- q2.slerp(q.identity(), 0.45); /* 55 % of the way to the slope normal */
- q.setFromAxisAngle(up, s.ry + h(4.9) * 0.6);
+ q2.slerp(q.identity(), 0.25 + 0.5 * h(7.7)); /* 55 % of the way to the slope normal */
+ q.setFromAxisAngle(up, s.ry + (h(4.9) - 0.5) * 3.2 * (h(8.3) < 0.5 ? 1 : 0.2));
  q2.multiply(q);
- const hh = R.hy * sc.y, run = 0.5 * Math.max(sc.x, sc.z) * 0.5;
+ const hh = R.hy * sc.y, run = 0.5 * Math.max(Math.abs(sc.x), sc.z) * 0.5;
  const sink = hh * ((s.deep ? 0.45 : 0.35) + 0.15 * h(5.3)) + s.sl * run * 0.6; /* the foot 25-40 % under, deeper where the slope would lift the downhill edge */
  p.set(s.x, s.y - sink, s.z);
  return out.compose(p, q2, sc);
@@ -155,7 +169,7 @@ function matrixOf(s, out) {
 function place(cx, cz) {
  at = [cx, cz];
  const n = meshes.map(() => [0, 0]);
- for (const s of rockSites(macro.grid, macro.S, macro.world.wx, macro.world.wz, cx, cz)) {
+ for (const s of rockSites(macro.grid, macro.S, macro.world.wx, macro.world.wz, cx, cz, 400, winOpt())) {
   const v = s.v % rocks.length, l = (s.x - cx) ** 2 + (s.z - cz) ** 2 < LOD0_D * LOD0_D ? 0 : 1;
   if (n[v][l] >= MAX) continue;
   meshes[v][l].setMatrixAt(n[v][l]++, matrixOf(s, m4));
@@ -198,9 +212,9 @@ export function rocksPTOff(scene) {
 export function rocksPT(scene, cam) {
  rocksPTOff(scene);
  if (!rocks || !macro.S) return 0;
- const cp = cam.position, B = rocks.map(() => [[], []]), mats = rocks.map(R => new THREE.MeshStandardMaterial({ map: (R.mapPT ??= greyMap(R.map)), normalMap: R.nmap, color: new THREE.Color().setScalar(R.tone), vertexColors: true, roughness: 0.95, metalness: 0 }));
+ const cp = cam.position, B = rocks.map(() => [[], []]), mats = rocks.map(R => new THREE.MeshStandardMaterial({ map: (R.mapPT ??= greyMap(R.map)), normalMap: R.nmap, color: new THREE.Color().setScalar(R.tone), vertexColors: true, roughness: 0.95, metalness: 0, side: THREE.DoubleSide }));
  let n = 0;
- for (const s of rockSites(macro.grid, macro.S, macro.world.wx, macro.world.wz, cp.x, cp.z, 700)) {
+ for (const s of rockSites(macro.grid, macro.S, macro.world.wx, macro.world.wz, cp.x, cp.z, 700, winOpt())) {
   const d = Math.hypot(s.x - cp.x, s.z - cp.z), l = d < 120 ? 0 : 1, v = s.v % rocks.length;
   B[v][l].push(matrixOf(s, new THREE.Matrix4()));
   n++;
@@ -210,7 +224,7 @@ export function rocksPT(scene, cam) {
    if (!M.length) return;
    const g = rocks[v].lod[l].clone(), P = g.attributes.position, N = g.attributes.normal, C = new Float32Array(P.count * 3);
    for (let i = 0; i < P.count; i++) {
-    const t = Math.min(1, Math.max(0, (N.getY(i) - 0.8 + (lumAt(rocks[v], g.attributes.uv.getX(i), g.attributes.uv.getY(i)) - 1) * 0.12) / 0.03)), k = 1 / (rocks[v].tone * rocks[v].mean);
+    const bank = 0.8 * (1 - Math.min(1, Math.max(0, (P.getY(i) / rocks[v].hy - 0.3) / 0.4))), t0 = Math.min(1, Math.max(0, (N.getY(i) - 0.8 + (lumAt(rocks[v], g.attributes.uv.getX(i), g.attributes.uv.getY(i)) - 1) * 0.12) / 0.03)), t = Math.max(t0, bank), k = 1 / (rocks[v].tone * rocks[v].mean);
     C[i * 3] = 1 + t * (0.6 * k - 1);
     C[i * 3 + 1] = 1 + t * (0.63 * k - 1);
     C[i * 3 + 2] = 1 + t * (0.67 * k - 1);
