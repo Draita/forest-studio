@@ -25,7 +25,8 @@ export function buildChunk(world, S, ix, iz, edge) {
   idx = [];
  for (let i = 0; i < rows.length / ROW; i++) {
   const r = i * ROW;
-  if (Math.max(Math.abs(rows[r]), Math.abs(rows[r + 2])) >= WIN && !(edge && edge(rows[r], rows[r + 2]) < 2.5 + 5 * (Math.abs(Math.sin(rows[r] * 12.9898 + rows[r + 2] * 78.233) * 43758.5453) % 1))) idx.push(i); /* none within 2 m of the painted river's edge */
+  /* world.fill: the editable window has no generated forest of its own, so the streamed one grows there too (forest.js fits it to the window's ground and objects) */
+  if ((world.fill || Math.max(Math.abs(rows[r]), Math.abs(rows[r + 2])) >= WIN) && !(edge && edge(rows[r], rows[r + 2]) < 2.5 + 5 * (Math.abs(Math.sin(rows[r] * 12.9898 + rows[r + 2] * 78.233) * 43758.5453) % 1))) idx.push(i); /* none within 2 m of the painted river's edge */
  }
  idx.sort((a, b) => rows[a * ROW + 5] - rows[b * ROW + 5] || rows.pri[b] - rows.pri[a]);
  const n = idx.length,
@@ -61,7 +62,7 @@ export function order(cx, cz, fx, fz, have, R = MID + CHUNK) {
    const mx = (ix + 0.5) * CHUNK,
     mz = (iz + 0.5) * CHUNK,
     d = Math.hypot(mx - cx, mz - cz);
-   if (d > R || Math.abs(mx) > EXT + CHUNK || Math.abs(mz) > EXT + CHUNK || inWindow(ix, iz) || have.has(keyOf(ix, iz))) continue;
+   if (d > R || Math.abs(mx) > EXT + CHUNK || Math.abs(mz) > EXT + CHUNK || (!have.fill && inWindow(ix, iz)) || have.has(keyOf(ix, iz))) continue;
    const c = d < CHUNK ? 1 : ((mx - cx) * fx + (mz - cz) * fz) / (d * fl);
    out.push({ ix, iz, s: d * (1.8 - 0.8 * c) });
   }
