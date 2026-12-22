@@ -13,9 +13,13 @@ const cellRnd = (seed, ix, iz) => mul((Math.imul(seed + 1, 73856093) ^ Math.imul
    Rocks lie only where the ground itself shows rock or just below it: talus groups of 5-20 at the foot of a rock face (slope over STEEP within 45 m uphill),
    many 0.5-1.5 m and few 3-6 m, the bigger ones further downhill, and a few stuck in the face. A site on a crest (ground falling away uphill too) is skipped. */
 const GC = 64; /* group cell, m */
-export function rockSites(g, S, wx, wz, cx, cz, R = 400) {
+export function rockSites(g, S, wx, wz, cx, cz, R = 400, win = null) {
  const out = [];
- const far = (x, z) => Math.max(Math.abs(x), Math.abs(z)) < WIN || (x - cx) ** 2 + (z - cz) ** 2 > R * R;
+ const inW = (x, z) => Math.max(Math.abs(x), Math.abs(z)) < WIN,
+  /* in the window only when it is filled (win.Ht = its ground), and not within an object's reach */
+  blocked = (x, z) => inW(x, z) && (!win || win.keep.some(([a, c, r]) => (x - a) ** 2 + (z - c) ** 2 < r * r)),
+  gy = (x, z) => (win && inW(x, z) ? win.Ht(x, z) : S.M(x, z)),
+  far = (x, z) => blocked(x, z) || (x - cx) ** 2 + (z - cz) ** 2 > R * R;
  const grad = (x, z) => {
   const e = 3, hx = (S.M(x + e, z) - S.M(x - e, z)) / (2 * e), hz = (S.M(x, z + e) - S.M(x, z - e)) / (2 * e);
   return [hx, hz, Math.hypot(hx, hz)];
@@ -44,7 +48,7 @@ export function rockSites(g, S, wx, wz, cx, cz, R = 400) {
     if (far(px, pz)) continue;
     const [qx, qz, sl] = grad(px, pz);
     if (S.M(px + (qx / (sl || 1)) * 8, pz + (qz / (sl || 1)) * 8) < S.M(px, pz) - 0.3) continue; /* crest: falls away uphill as well */
-    out.push({ x: px, y: S.M(px, pz), z: pz, v: (rv * VARIANTS) | 0, s: [size, size, size], ry: Math.atan2(qx, qz) + (ryj - 0.5) * 1.6, sl, kind: 'talus' });
+    out.push({ x: px, y: gy(px, pz), z: pz, v: (rv * VARIANTS) | 0, s: [size, size, size], ry: Math.atan2(qx, qz) + (ryj - 0.5) * 1.6, sl, kind: 'talus' });
    }
    /* two or three stuck in the face above, sunk deep */
    for (let i = 0, m = (r() * 3) | 0; i < m; i++) {
@@ -52,7 +56,7 @@ export function rockSites(g, S, wx, wz, cx, cz, R = 400) {
     if (far(px, pz)) continue;
     const [qx, qz, sl] = grad(px, pz);
     if (sl < STEEP) continue;
-    out.push({ x: px, y: S.M(px, pz), z: pz, v: (rv * VARIANTS) | 0, s: [size, size, size], ry: Math.atan2(qx, qz) + (ryj - 0.5) * 0.8, sl, kind: 'cliff', deep: 1 });
+    out.push({ x: px, y: gy(px, pz), z: pz, v: (rv * VARIANTS) | 0, s: [size, size, size], ry: Math.atan2(qx, qz) + (ryj - 0.5) * 0.8, sl, kind: 'cliff', deep: 1 });
    }
   }
  return out;
