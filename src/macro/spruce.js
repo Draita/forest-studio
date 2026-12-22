@@ -163,7 +163,7 @@ export function buildSpruce(seed, lod = 0) {
    }
    limbTube(pts, 0.012 + 0.03 * (1 - t) * (L / (H * 0.2)), 0.003);
    // cards: 2-4 positions along the limb, 1-2 cards each (3-7 in all)
-   const np = 9 + Math.floor(r(10, wi, l) * 6.99), // twigs 12-30 cm wide, many per limb: the needle texture is gone by 14 m
+   const np = 11 + Math.floor(r(10, wi, l) * 6.99), // twigs 12-30 cm wide, many per limb: the needle texture is gone by 14 m
     ao0 = 0.42 + 0.58 * Math.min(1, L / (H * 0.12));
    let made = 0;
    for (let j = 0; j < np; j++) {
@@ -175,7 +175,7 @@ export function buildSpruce(seed, lod = 0) {
      len = Math.min(0.8, Math.max(0.38, 0.2 * L + 0.3)) * (0.8 + 0.4 * r(12, wi, l, j)),
      rad = Math.hypot(P.x, P.z),
      ao = 0.62 + 0.38 * sm(0.0, 1, rad / Math.max(0.5, axisR(P.y))),
-     nc = r(13, wi, l, j) < 0.5 ? 3 : 2;
+     nc = r(13, wi, l, j) < 0.65 ? 3 : 2;
     for (let c = 0; c < nc; c++) {
      const pri = r(14, wi, l, j * 2 + c);
      if (!(c === 0 && j === 0) && pri > keep) continue; // LOD: the first card of every limb always stays
@@ -235,8 +235,10 @@ export const vnoise = p => {
 // the shared spruce materials over the spray atlas: foliage (alpha-tested, vertex AO, snow on the upward cards) and bark
 // snow amount from a world normal and a world position: up-facing x low-frequency noise (no per-texel pattern), shared by the near cards and the impostors
 export const snowAmt = (nUp, p) => {
- const nzs = vnoise(vec2(p.x.add(p.y.mul(0.7)), p.z.add(p.y.mul(0.4))).mul(0.9)).mul(0.8).add(vnoise(vec2(p.x.add(p.z.mul(0.3)), p.y.add(p.z.mul(0.5))).mul(2.3)).mul(0.2)); // pads about a limb long
- return smoothstep(0.75, 0.86, nUp.mul(0.7).add(nzs.mul(0.55))).mul(0.97); // clumps along the limb tops
+ const q = vec2(p.x.add(p.y.mul(0.7)), p.z.add(p.y.mul(0.4))),
+  pad = vnoise(q.mul(1.3)), // pads 0.5-1 m across
+  brk = vnoise(vec2(p.x.add(p.z.mul(0.3)), p.y.add(p.z.mul(0.5))).mul(4.5)); // holes inside a pad, 15-25 cm: green shows through
+ return smoothstep(0.83, 0.93, nUp.mul(0.55).add(pad.mul(0.5)).add(brk.mul(0.25))).mul(0.95); // broken pads on the upper side of the boughs only
 };
 export const SNOW = vec3(0.9, 0.93, 0.97);
 export function spruceMats(map) {
