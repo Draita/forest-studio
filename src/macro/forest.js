@@ -51,6 +51,8 @@ const GAIN = [0.9, 0.8, 0.8, 0.8],
 const LIMBR = uniform(0); // bare broadleaf: the painted bough cards give way to the real limb mesh inside this distance (0: no limb mesh, cards all the way in)
 const nearFade = () => float(1).sub(smoothstep(0, 150, cameraPosition.x.abs().max(cameraPosition.z.abs()).sub(LOD.window))),
  FIG = FAR.color; // spruce, broadleaf, birch, snag (dark, as the window trees): gen/forestSpecies.json `far`
+/* level direction from the surface to the camera (world) */
+const toCam = () => cameraPosition.sub(positionWorld).mul(vec3(1, 0, 1)).normalize();
 // kind: 0 conifer, 1 broadleaf, 2 birch, 3 snag. Returns the material: the mask is the alphaTest, the colour comes from the silhouette
 function makeMat(kind) {
  const w = attribute('inst', 'vec4').w,
@@ -114,7 +116,7 @@ function makeMat(kind) {
  mat.emissiveNode = tr.greaterThan(0.5).select(vec3(0.07, 0.06, 0.05), vec3(0, 0, 0)); // trunks never go black in shadow
  mat.opacityNode = m.select(1, 0);
  mat.alphaTest = 0.5; /* three r187 node materials ignore alphaHash */
- mat.normalNode = cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz; /* fixed up-facing normal: sun and sky from above */
+ mat.normalNode = cameraViewMatrix.mul(vec4(toCam().mul(0.8).add(vec3(0, 0.55, 0)), 0)).xyz.normalize(); /* the side you see, tipped up to the sky: straight up lit the shadow side in full, so a wood seen against the sun turned pale brown */
  return mat;
 }
 const quad = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0),
@@ -219,7 +221,7 @@ function impMatFor(s) {
   r2 = nz(w.div(512).floor()),
   dist = positionWorld.sub(cameraPosition).length(),
   /* coverage lift (thin needles and twigs bake as faint alpha, mips average it further) */
-  cov0 = kd > 0 ? smoothstep(0.03, 0.3, A.a.mul(ml.mul(0.5).add(1.4))).mul(0.92) : kd === 0 ? A.a.mul(1.15).min(1) : A.a.mul(ml.mul(0.35).add(1.3)).mul(COVK[kd]).min(1), // bare crowns: twig contrast, not haze
+  cov0 = kd > 0 ? smoothstep(0.03, 0.3, A.a.mul(ml.mul(0.5).add(1.4))).mul(0.92) : kd === 0 ? A.a.mul(mix(1.05, 1.75, smoothstep(40, 260, dist))).min(1) : A.a.mul(ml.mul(0.35).add(1.3)).mul(COVK[kd]).min(1), // bare crowns: twig contrast, not haze
   /* spruce: drooping tiers. The bake is a column of round clumps; boughs sloping down away from the axis cut gaps in its edge, so it reads as a cone of skirts */
   ax = q.x.sub(0.5).abs().mul(2),
   tier = fract(q.y.mul(r.mul(7).add(14)).mul(sin(q.y.mul(5).add(r2.mul(6))).mul(0.12).add(1)).add(ax.mul(r2.mul(1.8).add(1.6))).add(r.mul(5)).add(nz(q.x.mul(14).floor().add(q.y.mul(9).floor().mul(31.7)).add(r2.mul(40))).mul(0.35))),
@@ -233,13 +235,13 @@ function impMatFor(s) {
   /* the spruce bake is pale (needle card x snow, mean lum 0.8) where the window's trees read dark green: its tone is kept as the shading only, over the window's green; snow only on the brightest texels */
   cb = kd === 0 ? cb0.mul(r.mul(0.2).add(0.9)) : cb0, // the bake is the spruce's own albedo (AO included): the same colour as the near cards // dark desaturated green, a different depth per tree
   lum = kd === 0 ? lum0 : cb.dot(vec3(0.3, 0.59, 0.11)),
-  sn = kd === 0 ? snowAmt(nW.y, positionWorld) : smoothstep(0.3, 0.6, lum).mul(0.7); // spruce snow lies on the upward side of the boughs (spruce.js: world normal x low-frequency noise)
+  sn = kd === 0 ? mix(snowAmt(nW.y, positionWorld), smoothstep(0.35, 0.95, tier.mul(0.55).add(nW.y.mul(0.6))).mul(r2.mul(0.3).add(0.35)), smoothstep(40, 260, dist)) : /* far: the averaged normal no longer reaches the threshold, so the snow lies on the upper side of each tier */ smoothstep(0.3, 0.6, lum).mul(0.7); // spruce snow lies on the upward side of the boughs (spruce.js: world normal x low-frequency noise)
  mat.colorNode = mix(cb, kd === 0 ? SNOW : vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(mix(float(0.95), float(GAIN[kd]), smoothstep(200, 800, dist)), float(1), sn));
  /* hashed alpha against the coverage: a leafless crown bakes as faint twig alpha that a plain alphaTest .5 cut to bare trunks (hashed it reads as the grey twig haze it is) */
  const fadeIn = mix(float(1), smoothstep(U.cut.mul(0.4).min(60), U.cut.min(120).max(1), dist), nearFade().mul(U.win)).greaterThan(ign());
  mat.opacityNode = fadeIn.and(mix(float(2), smoothstep(8, 30, dist), U.win).greaterThan(ign())).and(dist.greaterThan(U.cut.sub(r2.mul(16)))).and(cov.mul(farOut()).greaterThan(kd === 0 ? ign() : mix(float(0.3), ign(), smoothstep(300, 1000, dist)))).select(1, 0); // spruce: the bake alpha is the spray coverage (MSAA), so it is a probability at every distance (a fixed 0.3 cut kept only the solid trunk)
  mat.alphaTest = 0.5;
- mat.normalNode = cameraViewMatrix.mul(vec4(nW, 0)).xyz.normalize();
+ mat.normalNode = cameraViewMatrix.mul(vec4(kd === 0 ? nW.add(toCam().mul(0.35)) : nW.mul(0.3).add(toCam().mul(0.7)).add(vec3(0, 0.25, 0)), 0)).xyz.normalize(); /* twigs average to a normal that says nothing: bare crowns take the side you see */
  mat.name = 'macroTreesImp';
  mat.userData.U = U;
  return mat;
@@ -626,17 +628,29 @@ function limbGeo(seed) {
   }
  },
   grow = (a, d, len, r, lv) => {
-   const b = a.clone().addScaledVector(d, len);
-   seg(a, b, r, r * 0.3);
-   if (lv > 4) return;
-   const nk = lv === 0 ? 5 + Math.floor(h(n++) * 3) : lv > 2 ? 2 + Math.floor(h(n++) * 1.5) : 2 + Math.floor(h(n++) * 2);
+   // a limb is 1-2 gently bent, drooping segments tapering from r to 0.3 r; forks leave from points along it, fine twigs at the tips
+   const ns = lv < 3 ? 2 : 1,
+    pts = [a.clone()],
+    dir = d.clone();
+   for (let g = 0; g < ns; g++) {
+    dir.x += (h(n++) - 0.5) * 0.5;
+    dir.z += (h(n++) - 0.5) * 0.5;
+    dir.y += (lv > 1 ? -0.1 : 0.02) + (h(n++) - 0.5) * 0.2;
+    dir.normalize();
+    const e = pts[g].clone().addScaledVector(dir, len / ns);
+    seg(pts[g], e, r * (1 - (0.7 * g) / ns), r * (1 - (0.7 * (g + 1)) / ns));
+    pts.push(e);
+   }
+   if (lv > 3) return;
+   const b = pts[ns],
+    nk = lv === 0 ? 5 + Math.floor(h(n++) * 3) : 2 + Math.floor(h(n++) * 1.8);
    for (let i = 0; i < nk; i++) {
-    const t = lv === 0 ? 0.55 + 0.45 * (i / nk) : 0.5 + 0.5 * h(n++),
+    const t = lv === 0 ? 0.55 + 0.45 * (i / nk) : 0.35 + 0.65 * ((i + h(n++) * 0.6) / nk),
      o = a.clone().lerp(b, t),
      az = (i / nk) * TAU + h(n++) * 1.2,
-     el = lv === 0 ? 0.6 + h(n++) * 0.5 : 0.5 + h(n++) * 0.7,
-     nd = new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(el) * 0.9 + 0.2, Math.sin(az) * Math.cos(el)).add(d.clone().multiplyScalar(lv === 0 ? 0 : 0.7)).normalize();
-    grow(o, nd, len * (lv === 0 ? 0.62 : 0.55) * (0.8 + 0.4 * h(n++)), r * (lv > 2 ? 0.62 : 0.5), lv + 1);
+     el = lv === 0 ? 0.6 + h(n++) * 0.5 : 0.3 + h(n++) * 0.6,
+     nd = new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(el) * 0.8 + 0.1, Math.sin(az) * Math.cos(el)).add(dir.clone().multiplyScalar(lv === 0 ? 0 : 1.1)).normalize();
+    grow(o, nd, len * (lv === 0 ? 0.62 : 0.6) * (0.75 + 0.5 * h(n++)), r * (1 - 0.7 * t) * 0.62 + r * 0.04, lv + 1);
    }
   };
  // a leaning, slightly bent trunk (not a straight pole); forks start low and climb, a few limbs long and a few short
@@ -759,7 +773,7 @@ function nearUpdate(cp, ca, changed) {
  }
  if (C.length > NMAX) C.sort((a, c) => a[2] - c[2]).length = NMAX; // the nearest NMAX trees of every shape together: the part meshes are ~100k triangles a tree
  const lists = P.map(() => [[], [], []]);
- C.forEach(([s, i, d2]) => lists[s][d2 < NR[0] * NR[0] ? 0 : d2 < NR[1] * NR[1] ? 1 : 2].push(i));
+ C.forEach(([s, i, d2]) => lists[s][d2 < (kindOf(s) === 1 || kindOf(s) === 2 ? 144 : NR[0] * NR[0]) ? 0 : d2 < NR[1] * NR[1] ? 1 : 2].push(i)); // bare broadleaf: the full branch mesh (a few thick straight sticks) only inside 12 m, the finer 30 % mesh beyond
  aoOn();
  let aoN = 0;
  for (let s = 0; s < NS; s++) {
