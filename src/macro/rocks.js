@@ -36,8 +36,8 @@ export function rockSites(g, S, wx, wz, cx, cz, R = 400, win = null) {
    const ux = hx / sl0, uz = hz / sl0; /* uphill */
    let face = 0;
    for (const d of [15, 30, 45]) face = Math.max(face, grad(gx + ux * d, gz + uz * d)[2]);
-   if (face < STEEP || r() > 0.55) continue;
-   const n = 5 + ((r() * 16) | 0), spread = 7 + 3 * r();
+   if (face < STEEP || r() > 0.9) continue;
+   const n = 8 + ((r() * 20) | 0), spread = 7 + 3 * r();
    for (let i = 0; i < n; i++) {
     const a = r() * 6.283, rr = spread * Math.sqrt(r());
     /* talus runs downhill: stretch along the fall line, bigger rocks further down */

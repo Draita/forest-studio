@@ -324,7 +324,7 @@ export const groundNodes = (m, win, tr) => {
  const toV = v => cameraViewMatrix.mul(vec4(v, 0)).xyz; /* a difference of normals must keep its length: transformNormalToView normalises, so every tilt became a unit push and a tilt that faded to 0 became NaN (no direct light on any ground past the fades) */
  const fN = toV(vec3(fs.x.negate(), 1, fs.y.negate()).normalize().sub(normalWorld)).mul(smoothstep(250, 700, dist));
  const rn0 = NOREL ? nb : nb.add(fN).sub(toV(gT).mul(rk.mul(0.4))).sub(toV(bTilt).mul(rk)).sub(toV(dTex.mul(rk.mul(1.5).add(0.25)).add(dBig.mul(rk)))).normalize();
- const snowRel = toV(dSnow).mul(rk.oneMinus()).mul(rw.oneMinus());
+ const snowRel = toV(dSnow).mul(smoothstep(0.42, 0.22, sl)) /* seen from above it stretches into stripes on steep banks */.mul(rk.oneMinus()).mul(rw.oneMinus());
  const bare = cov.max(rockD).max(rw);
  const sunF = tr ? float(1) : shade(texture(shTex)), steepF = tr ? float(1) : slopeF();
   m.normalNode = win ? mix(materialNormal, rn0, smoothstep(0, 0.5, rockD)).add(snowRel).normalize() : mix(rn0.add(snowRel), transformNormalToView(rv.nrm), rw).normalize(); /* water lies flat */

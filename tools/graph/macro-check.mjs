@@ -137,7 +137,7 @@ ok(g.timings.total < 5000, `macroGrid ${g.timings.total} ms < 5000`);
   console.log(`chunk ${ch.k} size ${ch.size.toFixed(0)} m: triangle mesh vs exact M at x = 450: max ${worstC.toFixed(3)} m (the 10 m skirts cover it)`);
   ok(worstC < .5, `chunk mesh within 0.5 m of M at the window edge (${worstC.toFixed(3)}); skirt 10 m`);
   const sel = selectChunks(-pw.wx, -pw.wz, 0, 2, 0); ok(sel.length <= 320 && sel.length > 20, `chunk selection at the window: ${sel.length} leaves (<= 320), vertices ${sel.length * NV}`);
-  ok(chunkIndex().length === (32 * 32 * 2 + 4 * 32 * 2) * 3 && sel.every(c => c.size >= 156 && c.size <= 10000), 'index buffer and chunk sizes (156 m .. 10 km, MAXL 6)');
+  ok(chunkIndex().length === (32 * 32 * 2 + 4 * 32 * 2) * 3 && sel.every(c => c.size >= 39 && c.size <= 10000), 'index buffer and chunk sizes (39 m .. 10 km, MAXL 8)');
   const q = layerCol(1000, .3, 1, .5, MF.lyr), qs = layerCol(1500, .2, 1, .5, MF.lyr), qr = layerCol(800, 1, 1, .5, MF.lyr);
   ok([q, qs, qr].every(a => a.every(v => isFinite(v) && v > 0)) && qs[0] > q[0] && qr[0] < q[0], 'layer colours: snow above the snowline is brighter, steep slopes darker (rock)');
   /* G15: horizontal rock bands on faces over ~40 deg only, rubble tint where scree lies, both seen by the chunk vertices */
