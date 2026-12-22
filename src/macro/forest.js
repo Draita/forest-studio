@@ -3,7 +3,7 @@
 // Pure logic lives in forestCore.js (tested by tools/graph/macro-forest-check.mjs); this file is the three.js and worker side.
 // Main-thread work per frame is capped at BUDGET_MS: result intake, then the culling plan (a diff against the active set).
 import * as THREE from 'three/webgpu';
-import { materialColor, normalWorld, attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, fwidth, log2, select, normalView, screenCoordinate, hash, frameId } from 'three/tsl';
+import { Fn, positionPrevious, materialColor, normalWorld, attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, fwidth, log2, select, normalView, screenCoordinate, hash, frameId } from 'three/tsl';
 import { LODK, lodGeo } from '../gen/lod.js';
 import FW from './forestWorker.js?worker&inline';
 import { macro, onMacro } from './world.js';
@@ -51,6 +51,14 @@ const GAIN = [0.9, 0.8, 0.8, 0.8],
 const LIMBR = uniform(0); // bare broadleaf: the painted bough cards give way to the real limb mesh inside this distance (0: no limb mesh, cards all the way in)
 const nearFade = () => float(1).sub(smoothstep(0, 150, cameraPosition.x.abs().max(cameraPosition.z.abs()).sub(LOD.window))),
  FIG = FAR.color; // spruce, broadleaf, birch, snag (dark, as the window trees): gen/forestSpecies.json `far`
+/* a card is put in place by its positionNode, which three's velocity does not know: it took the bare quad at the world origin as last frame's position, so still trees had a huge false
+   speed and Live's motion blur smeared every far tree into a tall streak. Last frame's position is set to this one's; the camera's own motion still counts */
+const placed = p =>
+ Fn(() => {
+  const q = p.toVar();
+  positionPrevious.assign(q);
+  return q;
+ })();
 /* level direction from the surface to the camera (world) */
 const toCam = () => cameraPosition.sub(positionWorld).mul(vec3(1, 0, 1)).normalize();
 // kind: 0 conifer, 1 broadleaf, 2 birch, 3 snag. Returns the material: the mask is the alphaTest, the colour comes from the silhouette
@@ -243,7 +251,7 @@ function impMatFor(s) {
   tint = kd === 0 ? mix(float(1), r.mul(0.3).add(0.85), U.spr).mul(vec3(1, 1, 1)) : r.mul(0.3).add(0.85).mul(vec3(r2.mul(0.08).add(0.96), 1, float(1.04).sub(r2.mul(0.08)))), // per-tree tint, like the window's instance colours
   mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
  // spruce: the 128 px bake cell loses about 7 % of the crown's width at the twig tips (measured near 44.3 vs impostor 41 of 128), so the card is 7 % wider
- mat.positionNode = ctr.add(rw.mul(positionLocal.x.mul(U.R).mul(2).mul(sc).mul(kd === 0 ? mix(float(1), float(1.07), U.spr) : 1))).add(uw.mul(positionLocal.y.sub(0.5).mul(U.R).mul(2).mul(sc)));
+ mat.positionNode = placed(ctr.add(rw.mul(positionLocal.x.mul(U.R).mul(2).mul(sc).mul(kd === 0 ? mix(float(1), float(1.07), U.spr) : 1))).add(uw.mul(positionLocal.y.sub(0.5).mul(U.R).mul(2).mul(sc))));
  const cb0 = A.rgb.div(A.a.max(1e-3)).mul(tint),
   lum0 = cb0.dot(vec3(0.3, 0.59, 0.11)),
   /* the spruce bake is pale (needle card x snow, mean lum 0.8) where the window's trees read dark green: its tone is kept as the shading only, over the window's green; snow only on the brightest texels */
@@ -441,7 +449,7 @@ function silMat(s) {
   y = positionLocal.y,
   lean = nz(w.div(512).floor()).sub(0.5).mul(0.16).mul(y), // the top leans up to 8 % of the height
   mat = mats[kindOf(s)].clone();
- mat.positionNode = inst.xyz.add(right.mul(positionLocal.x.mul(asp).mul(0.6).add(lean).mul(k))).add(away.mul(y.mul(tilt.sin()).mul(k))).add(vec3(0, y.mul(tilt.cos()).mul(k), 0));
+ mat.positionNode = placed(inst.xyz.add(right.mul(positionLocal.x.mul(asp).mul(0.6).add(lean).mul(k))).add(away.mul(y.mul(tilt.sin()).mul(k))).add(vec3(0, y.mul(tilt.cos()).mul(k), 0)));
  mat.name = 'macroTrees';
  return mat;
 }
