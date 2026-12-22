@@ -208,7 +208,7 @@ export const groundNodes = (m, win, tr) => {
   uu = P.x.mul(dd.y.negate()).add(P.z.mul(dd.x)),
   ww = P.x.mul(dd.x).add(P.z.mul(dd.y)),
   nc = smoothstep(0.5, 1.1, length(gr)).mul(smoothstep(0.2, 0.6, coh)).mul(mx_noise_float(vec3(uu.div(24), P.y.div(110), P.y.div(400)).add(8.8)).mul(0.7)),
-  hgt = r1.mul(1.4).add(r2.mul(0.12)).add(r3.mul(0.01)).add(rip.mul(0.05)),
+  hgt = r1.mul(1.4).add(r2.mul(0.12)).add(r3.mul(0.01)),
   vc = vertexColor(),
   cvx = texture(grTex ??= gradTex()).sample(vec2(positionWorld.x.add(wxu).add(HALF).div(CELL).add(0.5).div(N), positionWorld.z.add(wzu).add(HALF).div(CELL).add(0.5).div(N))).z.div(22),
   rl1 = mx_noise_float(vec3(P.x.div(70), P.y.div(400), P.z.div(70)).add(21.3)).abs().oneMinus().pow(2),
@@ -320,7 +320,7 @@ export const groundNodes = (m, win, tr) => {
   rk = rockD,
   tint = mix(SNOWT.mul(r1.mul(1.4).clamp(0, 1).mul(0.08).add(0.92)), vec3(1), rockD),
   snowC = vc.max(0.88).div(vc.max(1e-3)); // snow is white whatever the layer tint under it
- const nb = bumpMap(hgt.add(hA.sub(0.5).mul(0.3).mul(fA).add(hB.sub(0.5).mul(0.4).mul(fB)).sub(crackA.mul(0.4)).sub(crackB.mul(0.5)).mul(rk)).add(td.mul(0.22).mul(rk)), 3);
+ const nb = bumpMap(hgt.add(rip.mul(0.05).mul(rk)) /* upright streaks: for rock, on a snow bank they read as a curtain */.add(hA.sub(0.5).mul(0.3).mul(fA).add(hB.sub(0.5).mul(0.4).mul(fB)).sub(crackA.mul(0.4)).sub(crackB.mul(0.5)).mul(rk)).add(td.mul(0.22).mul(rk)), 3);
  const toV = v => cameraViewMatrix.mul(vec4(v, 0)).xyz; /* a difference of normals must keep its length: transformNormalToView normalises, so every tilt became a unit push and a tilt that faded to 0 became NaN (no direct light on any ground past the fades) */
  const fN = toV(vec3(fs.x.negate(), 1, fs.y.negate()).normalize().sub(normalWorld)).mul(smoothstep(250, 700, dist));
  const rn0 = NOREL ? nb : nb.add(fN).sub(toV(gT).mul(rk.mul(0.4))).sub(toV(bTilt).mul(rk)).sub(toV(dTex.mul(rk.mul(1.5).add(0.25)).add(dBig.mul(rk)))).normalize();
