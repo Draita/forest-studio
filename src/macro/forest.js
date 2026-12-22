@@ -11,6 +11,7 @@ import { S as AS } from '../state.js';
 import { REAL } from '../gen/trees.js';
 import { SP, SPECIES, FAR } from '../gen/forest.js';
 import { plain } from './height.js';
+import { Ht } from '../terrainField.js';
 import { setCrowns } from './canopy.js';
 import { buildSpruce, spruceMats, sprayAtlas, snowAmt, SNOW, NV } from './spruce.js';
 import LOD from './presets/lod.json' with { type: 'json' };
@@ -18,7 +19,39 @@ import { NS, keyOf, order, plan, LRU, Streamer, freezeWindowTrees as freeze } fr
 
 const CAP = 48000, // instances per shape buffer (16 B each)
  BUDGET_MS = 4;
-const worldOf = () => ({ ...macro.world, windDir: ((AS.wind?.dir ?? 0) * Math.PI) / 180 });
+/* ---- the forest inside the 900 m editable window: the streamed trees grow there as well, unless the scene holds the generated window layers (freezeWindowTrees). Each chunk is fitted
+   on arrival and again when an object is placed, moved or removed: trees stand on the window's own ground, and none within an object's reach (w = 0: skipped everywhere) */
+const WIN = LOD.window;
+let fill = false, objSig = '', keepOut = [];
+const scanObjs = () => {
+ const a = [];
+ let gen = false;
+ ST.scene.traverse(o => {
+  const k = o.userData?.kind, p = o.userData?.p;
+  if (!k) return;
+  if (p?.gen) gen = true;
+  else if (k !== 'trees') a.push([Math.round(o.position.x), Math.round(o.position.z), Math.round(3 + Math.max(p?.radius ?? 0, p?.width ?? 0, p?.depth ?? 0, p?.length ?? 0, p?.size ?? 0) * (o.scale?.x ?? 1))]);
+ });
+ const sig = gen + a.join('|');
+ if (sig === objSig) return;
+ objSig = sig;
+ keepOut = a;
+ if (fill !== !gen) return (fill = !gen), reset();
+ for (const r of lru.values()) if (r.o) fit(r), sm.act.has(keyOf(r.ix, r.iz)) && sm.drop(keyOf(r.ix, r.iz));
+};
+const fit = r => {
+ const b = r.bb;
+ if (!r.n || b[0] > WIN || b[3] < -WIN || b[2] > WIN || b[5] < -WIN) return r;
+ r.o ??= r.data.slice();
+ for (let i = 0; i < r.n; i++) {
+  const x = r.o[i * 4], z = r.o[i * 4 + 2];
+  if (Math.max(Math.abs(x), Math.abs(z)) >= WIN) continue;
+  r.data[i * 4 + 1] = r.o[i * 4 + 1] + Ht(x, z) - macro.S.M(x, z);
+  r.data[i * 4 + 3] = keepOut.some(([a, c, R]) => (x - a) ** 2 + (z - c) ** 2 < R * R) ? 0 : r.o[i * 4 + 3];
+ }
+ return r;
+};
+const worldOf = () => ({ ...macro.world, fill, windDir: ((AS.wind?.dir ?? 0) * Math.PI) / 180 });
 // the GUI's "Generate world": objs in, objs out (unedited frozen layers replaced, everything else kept). The app applies the list.
 export const freezeWindowTrees = (objs = [], cap = 6000) => freeze(worldOf(), macro.S, objs, cap);
 
@@ -394,6 +427,7 @@ function takeBakes() {
  if (off !== wasOff) (wasOff = off), crowns();
  if (off || t - scanAt < scanDt) return false;
  scanAt = t;
+ scanObjs();
  const W = windowShapes();
  mixed = W.some(e => famOf(e.P) !== 'Pine');
  let wait = false,
@@ -876,13 +910,13 @@ export const macroForest = {
   while (ST.done.length && performance.now() - t0 < BUDGET_MS) {
    const r = ST.done.shift(),
     k = keyOf(r.ix, r.iz);
-   if (ST.inflight.get(k) === r.gen) (ST.inflight.delete(k), lru.set(k, r, q => sm.act.has(q)));
+   if (ST.inflight.get(k) === r.gen) (ST.inflight.delete(k), lru.set(k, fit(r), q => sm.act.has(q)));
   }
   // 2 requests: re-order when the camera moved 60 m, keep every worker busy
   camera.getWorldDirection(dir);
   if (Math.hypot(cp.x - ST.last.x, cp.z - ST.last.z) > 60 || ST.q.length === 0) {
    ST.last = { x: cp.x, z: cp.z };
-   ST.q = order(cp.x, cp.z, dir.x, dir.z, { has: k => lru.has(k) || ST.inflight.has(k) });
+   ST.q = order(cp.x, cp.z, dir.x, dir.z, { has: k => lru.has(k) || ST.inflight.has(k), fill });
   }
   for (const w of ST.workers) {
    if (w.busy || !ST.q.length) continue;
