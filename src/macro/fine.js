@@ -181,6 +181,8 @@ function faces(f, w, n, s, mtnH) {
   /* per 20 m block (4 x 4 cells): mask and fall-line angle blend bilinear from the block corners (a nearest read leaves 20 m steps wherever the depth or the direction changes: dark staircase lines);
      the angle is blended unwrapped around the first corner that has a mask, corners without one do not turn it */
   const BW = [0, 1, 2, 3].map(iy => [0, 1, 2, 3].map(ix => { const fx = ix / 4, fy = iy / 4; return [(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy]; }));
+  /* the stripes bend: the across coordinate is shifted by a slow noise, so neighbouring chutes drift together, merge and part instead of running parallel */
+  const WP = new Float32Array(g * g), gw1 = mkn(210, s + 701), gw2 = mkn(90, s + 702); for (let b = 0; b < g; b++) for (let a = 0; a < g; a++) WP[b * g + a] = 10 * (2 * nz(gw1, a * G, b * G) - 1 + .5 * (2 * nz(gw2, a * G, b * G) - 1));
   const carve = (T, A, cap) => {
     for (let b = 0; b < g - 1; b++) for (let a = 0; a < g - 1; a++) {
       const o = b * g + a, A0 = A[o], A1 = A[o + 1], A2 = A[o + g], A3 = A[o + g + 1]; if (!A0 && !A1 && !A2 && !A3) continue;
@@ -188,8 +190,8 @@ function faces(f, w, n, s, mtnH) {
       for (let k = 0; k < 4; k++) if (m[k] && k !== r0) { const d = SX[e[k]] - u0; dd[k] = d - S * Math.round(d / S); }
       for (let iy = 0; iy < 4; iy++) for (let ix = 0; ix < 4; ix++) {
         const i = a * 4 + ix, j = b * 4 + iy; if (!i || !j) continue; const W = BW[iy][ix], d = A0 * W[0] + A1 * W[1] + A2 * W[2] + A3 * W[3]; if (d <= 0) continue;
-        const uu = u0 + dd[1] * W[1] + dd[2] * W[2] + dd[3] * W[3], kk = Math.floor(uu), k = (kk % S + S) % S, q = (k + 1) % S, w1 = 1 - (uu - kk), x = i * FCELL / 6, z = j * FCELL / 6;
-        f[j * n + i] -= Math.min(cap, d * (w1 * bil(T, -x * sn[k] + z * cs[k], x * cs[k] + z * sn[k]) + (1 - w1) * bil(T, -x * sn[q] + z * cs[q], x * cs[q] + z * sn[q])));
+        const wp = WP[o] * W[0] + WP[o + 1] * W[1] + WP[o + g] * W[2] + WP[o + g + 1] * W[3], uu = u0 + dd[1] * W[1] + dd[2] * W[2] + dd[3] * W[3], kk = Math.floor(uu), k = (kk % S + S) % S, q = (k + 1) % S, w1 = 1 - (uu - kk), x = i * FCELL / 6, z = j * FCELL / 6;
+        f[j * n + i] -= Math.min(cap, d * (w1 * bil(T, -x * sn[k] + z * cs[k] + wp, x * cs[k] + z * sn[k]) + (1 - w1) * bil(T, -x * sn[q] + z * cs[q] + wp, x * cs[q] + z * sn[q])));
       }
     }
   };
