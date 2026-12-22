@@ -144,7 +144,13 @@ sprayAtlas().then(map => {
   return { get: fol, P: 'Spruce', cards: 1, h: 16, parts: [fol, bark], snag: false, adult: true };
  });
 });
-export const kindOf = s => (s > 14 ? 3 : SP[SPECIES[(s / 3) | 0]].far);
+/* the forest grows what the scene grows: a scene with pines only gets a pure pine forest (every shape a conifer), one with broadleaves too gets its mixed kinds */
+let mixed = false;
+/* the grown needles are toned for fog and dusk (albedo ~0.02): in open daylight a crown read as a black cut-out. Lifted to a real conifer's ~0.05, in the near meshes, the cutouts and Render mode alike */
+export const LIFT = new THREE.Color(4.2, 5, 3.6);
+export const leafy = L => !L.own && !!(L.mat.alphaTest > 0 || L.mat.userData.at > 0);
+const light = e => e.parts.reduce((a, L) => a + (L.geo.index?.count ?? L.geo.attributes.position.count), 0);
+export const kindOf = s => (!mixed ? 0 : s > 14 ? 3 : SP[SPECIES[(s / 3) | 0]].far);
 // the window's tree shapes: one entry per impostor getter (shared by the shape's parts), adult crowns vs snags (no alpha-tested cards) vs juveniles (under 60 % of the layer's tallest)
 function windowShapes() {
  const m = new Map();
@@ -164,12 +170,12 @@ function windowShapes() {
  return [...m.values()].map(e => ({ ...e, snag: !e.cards, adult: e.cards > 0 && e.h >= 0.6 * top.get(e.par) })).sort((a, b) => (REAL[b.P] ?? 12) - (REAL[a.P] ?? 12) || b.h - a.h);
 }
 /* for Render mode (forestPT.js): the scene's grown pines, and every loaded forest chunk */
-export const grown = () => (ST.scene ? windowShapes().filter(e => e.adult && famOf(e.P) === 'Pine') : []);
+export const grown = W => (ST.scene ? (W ?? windowShapes()).filter(e => e.adult && famOf(e.P) === 'Pine').sort((a, b) => light(a) - light(b)).slice(0, 6) : []);
 export const chunksPT = () => (ST.on ? lru.values() : []);
 function pick(s, W) {
  if (kindOf(s) === 0) {
-  // the scene's own grown pines (whole tree, bark included) while it has any; the macro spruces of spruce.js only as the fallback. Each shape takes another pine (5 is coprime with 12), so neighbouring shapes do not repeat
-  const pines = W.filter(e => e.adult && famOf(e.P) === 'Pine');
+  // the scene's own grown pines (whole tree, bark included) while it has any; the macro spruces of spruce.js only as the fallback. Each shape takes another of the six lightest (5 is coprime with 6), so neighbouring shapes do not repeat
+  const pines = grown(W);
   return pines.length ? pines[(s * 5) % pines.length] : (SPR.v?.[s % NV] ?? null);
  }
  const k = kindOf(s),
@@ -190,7 +196,7 @@ function impMatFor(s) {
   U = { tA: texture(new THREE.Texture()), tN: texture(new THREE.Texture()), spr: uniform(0), R: uniform(1), yc: uniform(0), hc: uniform(1), cut: uniform(0), win: uniform(1) },
   yaw = w.mod(512).div(512).mul(TAU),
   kd = kindOf(s),
-  sc = w.div(512).floor().div(600).mul(HT(s)).mul(fract(hash(inst.x.mul(13.1).add(inst.z.mul(7.7)))).mul(kd ? 0.5 : 0.7).add(kd ? 0.8 : 1.0)).min(HCAP(s)).div(U.hc), // the bake's cropped crown at the macro tree's height, +-35 % per tree (spruce only larger: stands merge)
+  sc = w.div(512).floor().div(600).mul(HT(s)).min(HCAP(s)).div(U.hc), // the bake at the macro tree's own height: the same as its near mesh, so nothing grows or shrinks at the swap
   ctr = inst.xyz.add(vec3(0, U.yc.mul(sc), 0)),
   d = cameraPosition.sub(ctr),
   vw = d.normalize(),
@@ -228,7 +234,7 @@ function impMatFor(s) {
   r2 = nz(w.div(512).floor()),
   dist = positionWorld.sub(cameraPosition).length(),
   /* coverage lift (thin needles and twigs bake as faint alpha, mips average it further) */
-  cov0 = kd > 0 ? smoothstep(0.03, 0.3, A.a.mul(ml.mul(0.5).add(1.4))).mul(0.92) : kd === 0 ? A.a.mul(mix(1.05, 1.75, smoothstep(40, 260, dist))).min(1) : A.a.mul(ml.mul(0.35).add(1.3)).mul(COVK[kd]).min(1), // bare crowns: twig contrast, not haze
+  cov0 = kd > 0 ? smoothstep(0.03, 0.3, A.a.mul(ml.mul(0.5).add(1.4))).mul(0.92) : kd === 0 ? A.a.mul(mix(mix(1.7, 3.4, smoothstep(40, 400, dist)), mix(1.05, 1.75, smoothstep(40, 260, dist)), U.spr)).min(1) : A.a.mul(ml.mul(0.35).add(1.3)).mul(COVK[kd]).min(1), // bare crowns: twig contrast, not haze
   /* spruce: drooping tiers. The bake is a column of round clumps; boughs sloping down away from the axis cut gaps in its edge, so it reads as a cone of skirts */
   ax = q.x.sub(0.5).abs().mul(2),
   tier = fract(q.y.mul(r.mul(7).add(14)).mul(sin(q.y.mul(5).add(r2.mul(6))).mul(0.12).add(1)).add(ax.mul(r2.mul(1.8).add(1.6))).add(r.mul(5)).add(nz(q.x.mul(14).floor().add(q.y.mul(9).floor().mul(31.7)).add(r2.mul(40))).mul(0.35))),
@@ -252,6 +258,7 @@ function impMatFor(s) {
  mat.normalNode = cameraViewMatrix.mul(vec4(kd === 0 ? nW.add(toCam().mul(0.35)) : nW.mul(0.3).add(toCam().mul(0.7)).add(vec3(0, 0.25, 0)), 0)).xyz.normalize(); /* twigs average to a normal that says nothing: bare crowns take the side you see */
  mat.name = 'macroTreesImp';
  mat.userData.U = U;
+ mat.userData.kd = kd;
  return mat;
 }
 // the hemi-oct bake of a window tree shape (its LOD 0 parts, the lower share cr cropped): HG x HG frames of one ortho camera, each a copy of the tree turned to face it.
@@ -261,7 +268,7 @@ const HB = new Map(), // window shape getter -> bake
   const soft = !!m.userData?.soft, // spruce foliage: the bake blends the spray coverage (a 6 px card would alpha-test to a few dots, and the crown bakes as a bare trunk)
    o = { side: THREE.DoubleSide, alphaTest: soft ? 0 : Math.max(m.alphaTest || 0, 0.01), vertexColors: m.vertexColors, transparent: soft, depthWrite: !soft },
    cut = positionLocal.y.greaterThan(yCut).select(1, 0),
-   a = new THREE.MeshBasicNodeMaterial({ ...o, map: m.map, color: m.color }),
+   a = new THREE.MeshBasicNodeMaterial({ ...o, map: m.map, color: leafy({ mat: m, own: soft }) ? m.color.clone().multiply(LIFT) : m.color }),
    n = new THREE.MeshBasicNodeMaterial(o),
    v = normalView.normalize();
   n.colorNode = vec4(select(v.z.lessThan(0), v.negate(), v).mul(0.5).add(0.5), 1);
@@ -354,6 +361,7 @@ function takeBakes() {
  if (off || t - scanAt < scanDt) return false;
  scanAt = t;
  const W = windowShapes();
+ mixed = W.some(e => famOf(e.P) !== 'Pine');
  let wait = false,
   baked = false;
  for (let s = 0; s < NS; s++) {
@@ -380,7 +388,7 @@ function takeBakes() {
    HB.set(key, I);
   }
   const rt = I.rts,
-   mat = cur?.mat ?? impMatFor(s),
+   mat = cur?.mat.userData.kd === kindOf(s) ? cur.mat : impMatFor(s),
    U = mat.userData.U;
   U.tA.value = rt[0].texture;
   U.tN.value = rt[1].texture;
@@ -390,7 +398,7 @@ function takeBakes() {
   U.spr.value = e.get.own ? 1 : 0;
   IMP[s] = { src: key, cr, rt, mat, from: e.P, parts: e.parts };
   meanOf(s, rt[0]);
-  if (shapes[s] && shapes[s].material.name !== 'macroTreesImp') (shapes[s].material.dispose(), (shapes[s].material = mat)); // the silhouette clone goes
+  if (shapes[s] && shapes[s].material !== mat) (shapes[s].material.dispose(), (shapes[s].material = mat)); // the silhouette clone goes
  }
  for (const [k, I] of HB) if (!IMP.some(o => o?.src === k && o.cr === I.cr)) (I.rts.forEach(o => o.dispose()), HB.delete(k));
  scanDt = wait ? 200 : 2000; // a bake still to come: look again soon
@@ -456,7 +464,7 @@ function makeMesh(s) {
 
 // ---- near band: real meshes of the window's own grown trees (their geometry and materials, simplified by the window's LOD levels) for the macro trees closer than NR[2],
 // instanced per shape part (bark, twig cards, snow...) and LOD band; the impostors dissolve out under them (U.cut). Rebuilt when the camera moved NMOVE m or turned, or the instances changed.
-const NR = [35, 100, 210], // band edges (m): LOD 0 full, 1 the 30 % mesh, 2 the 8 % mesh
+const NR = [22, 60, 120], // band edges (m): LOD 0 full, 1 the 30 % mesh, 2 the 8 % mesh
  NMAX = 700, // real trees at most, all shapes together
  NMOVE = 8,
  NEAR = [], // shape s -> { ims: part x band InstancedMesh }
@@ -628,6 +636,10 @@ function nearLimbs(cp, off) {
   if (kindOf(s) > 2) continue;
   const con = kindOf(s) === 0,
    L = (LIMB[s] ??= { ms: null });
+  if (con && !IMP[s]?.parts?.[0]?.own) { // a grown pine has its own trunk and boughs
+   L.ms?.forEach(m => (m.visible = false));
+   continue;
+  }
   if (on && !L.ms) {
    L.ms = (con ? [0] : [0, 1, 2, 3]).map(v => {
     const g = con ? trunkGeo : (LV[v] ??= limbGeo(v + 1)),
@@ -744,7 +756,8 @@ function nearUpdate(cp, ca, changed) {
      n.ims[pj * 3 + k] = im;
     }
     im.instanceMatrix.array.set(A);
-    im.instanceColor.array.set(Cc);
+    if (leafy(L)) for (let j = 0; j < nn; j++) LIFT.toArray(im.instanceColor.array, j * 3);
+    else im.instanceColor.array.set(Cc);
     im.instanceMatrix.needsUpdate = im.instanceColor.needsUpdate = true;
     // first time: one far-away, tiny instance is drawn so the pipeline compiles now, not at the first near view
     const prime = !nn && !im.userData.primed;

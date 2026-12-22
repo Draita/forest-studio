@@ -3,13 +3,12 @@
    Positions come from the loaded forest chunks, not from the raster's culled buffers, so any render camera sees them. Instancing: the BVH holds each tree shape once. */
 import * as THREE from 'three/webgpu';
 import { LODK, lodGeo } from '../gen/lod.js';
-import { grown, chunksPT, limbGeo, kindOf, HT, HCAP } from './forest.js';
+import { grown, chunksPT, limbGeo, kindOf, leafy, LIFT, HT, HCAP } from './forest.js';
 
 const FULL = 70, ROUND = 60, MAX = 9000, KINDS = 4;
 let meshes = [];
 const LG = [], barkM = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(0.13, 0.115, 0.105), roughness: 0.95, side: THREE.DoubleSide });
 const limb = v => (LG[v] ??= ((g) => (g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)), g))(limbGeo(v + 1)));
-const tris = e => e.parts.reduce((a, L) => a + (L.geo.index?.count ?? L.geo.attributes.position.count), 0);
 
 export function treesOff(scene) {
  meshes.forEach(m => (scene.remove(m), m.dispose()));
@@ -17,8 +16,8 @@ export function treesOff(scene) {
 }
 export function treesOn(scene, cam) {
  treesOff(scene);
- /* the lightest of the grown pines: each shape costs its triangles twice (full and far) in the BVH */
- const G = grown().map(e => [tris(e), e]).sort((a, b) => a[0] - b[0]).slice(0, KINDS).map(q => q[1]);
+ /* the lightest of the grown pines (grown sorts them): each shape costs its triangles twice (full and far) in the BVH */
+ const G = grown().slice(0, KINDS);
  const cp = cam.position, W = new THREE.PerspectiveCamera().copy(cam);
  W.fov = Math.min(150, cam.fov * 1.2);
  W.updateProjectionMatrix();
@@ -43,9 +42,9 @@ export function treesOn(scene, cam) {
   L.has(key) || L.set(key, []);
   L.get(key).push(m4.clone());
  });
- const add = (g, mat, M) => {
+ const add = (g, mat, M, tint) => {
   const im = new THREE.InstancedMesh(g, mat, M.length);
-  M.forEach((m, i) => im.setMatrixAt(i, m));
+  M.forEach((m, i) => (im.setMatrixAt(i, m), tint && im.setColorAt(i, tint)));
   im.name = 'macroTreesPT';
   im.frustumCulled = false;
   scene.add(im);
@@ -54,7 +53,7 @@ export function treesOn(scene, cam) {
  for (const [key, M] of L) {
   const v = +key.slice(1);
   if (key[0] === 'b') add(limb(v), barkM, M);
-  else G[v].parts.forEach(P => add(key[0] === 'n' ? P.geo : (P.G[2] ??= (P.lod ?? lodGeo)(P.geo, LODK[2], P.thin)), P.mat, M));
+  else G[v].parts.forEach(P => add(key[0] === 'n' ? P.geo : (P.G[2] ??= (P.lod ?? lodGeo)(P.geo, LODK[2], P.thin)), P.mat, M, leafy(P) && LIFT));
  }
  return T.length;
 }
