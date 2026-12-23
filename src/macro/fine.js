@@ -63,6 +63,7 @@ const route = (f, recv, order, deg, n, s) => {
 
 /* lattice blends use a smoothstep weight: a linear one has a gradient jump on every 20 m line, which the carve depths turn into axis-aligned scratch lines */
 const sm3 = t => t + .7 * (t * t * (3 - 2 * t) - t);
+let lastAcc = null;
 export function fineGrid({ h, water, lakeId, mtnH, s }) {
   const n = NF, M = n * n; const up = upsample(h); const f = Float32Array.from(up), recv = new Int32Array(M), order = new Int32Array(M), deg = new Uint8Array(M), w = new Float32Array(M), wn = new Float32Array(M), Fm = new Float32Array(M);
   const g1 = mkn(110, s + 401), g2 = mkn(47, s + 402), g3 = mkn(19, s + 403);
@@ -81,7 +82,7 @@ export function fineGrid({ h, water, lakeId, mtnH, s }) {
   let na = 0; for (let c = 0; c < M; c++) if (w[c]) na++; const act = new Int32Array(na); for (let c = 0, o = 0; c < M; c++) if (w[c]) act[o++] = c; const ord = new Int32Array(M), rq = new Int32Array(M), Fo = new Float32Array(M);
   const back = k => { const d = new Float32Array(M); for (let c = 0; c < M; c++) d[c] = up[c] - f[c]; const b = blur(d, 15); for (let o = 0; o < na; o++) { const c = act[o]; f[c] += k * w[c] * b[c]; } };
   for (let r = 0; r < rounds; r++) {
-    route(f, recv, order, deg, n, s + r); const acc = accum({ recv, order }, n);
+    route(f, recv, order, deg, n, s + r); const acc = accum({ recv, order }, n); lastAcc = acc;
     let no = 0; for (let o = 0; o < na; o++) { const c = act[o], q = recv[c]; Fm[c] = q < 0 ? 0 : w[c] * K * FCELL * Math.sqrt(Math.min(acc[c], 4000)) / 100 / (Math.abs(c - q) === 1 || Math.abs(c - q) === n ? FCELL : FCELL * 1.414); }
     for (let k = 0; k < M; k++) { const c = order[k], m = Fm[c]; if (m > 0) { ord[no] = c; rq[no] = recv[c]; Fo[no++] = m; } } /* strength and receiver laid out in flow order: the sweeps below read them in a line */
     for (let t = 0; t < its; t++) for (let k = 0; k < no; k++) { const c = ord[k], q = rq[k]; if (f[c] > f[q]) f[c] = (f[c] + Fo[k] * f[q]) / (1 + Fo[k]); }
@@ -90,6 +91,7 @@ export function fineGrid({ h, water, lakeId, mtnH, s }) {
   }
   facets(f, wn, n, s);  domes(f, wn, n, s);
   faces(f, wn, n, s, mtnH);
+  if (!globalThis.NOCOUL) couloirs(f, lastAcc, wn, n, s, mtnH);
   for (let c = 0; c < M; c++) f[c] = Math.min(f[c], mtnH);
   return f;
 }
@@ -234,4 +236,19 @@ function domes(f, w, n, s) {
     const nt = net(f, n, S, R), c0 = S === 64 ? 1 : .8;
     for (let c = 0; c < n * n; c++) { const q = w[c]; if (!q) continue; const d = f[c] - nt[c]; if (d > 0) f[c] -= c0 * q * cap * Math.tanh(d / cap); }
   }
+}
+
+/* Couloirs: on faces steeper than about 45 degrees the drainage the 5 m stage already found (Rho8 flow, merging downhill) is cut into a chute 5-25 m deep, deeper where more
+   water collects, so the chutes start thin under the crest and join as they go down. A slow noise switches whole stretches on and off (spacing 60-180 m, patches that end), the
+   cut fades out where the slope eases at the foot, and the strips between are left standing as rock ribs. Nothing is radial: the paths are the flow lines. */
+function couloirs(f, acc, w, n, s, mtnH) {
+  const M = n * n, D = new Float32Array(M), g2 = mkn(70, s + 811), g3 = mkn(26, s + 812); let any = false;
+  for (let j = 2; j < n - 2; j++) for (let i = 2, c = j * n + 2; i < n - 2; i++, c++) {
+    const a = acc[c]; if (a < 3 || !w[c]) continue; const h = f[c]; if (h < 350) continue;
+    const gx = f[c + 1] - f[c - 1], gz = f[c + n] - f[c - n], sl = Math.sqrt(gx * gx + gz * gz) / (2 * FCELL), st = sstep(.75, 1.05, sl); if (!st) continue;
+    const on = sstep(.2, .45, nz(g2, i, j)); if (!on) continue;
+    D[c] = Math.min(25, 3.2 * Math.sqrt(a)) * st * on * (.55 + .9 * nz(g3, i, j)) * w[c] * (1 - .8 * sstep(.8, .97, h / mtnH)); any = true;
+  }
+  if (!any) return; const B = blur(D, 1);
+  for (let c = 0; c < M; c++) if (B[c] > 0) f[c] -= Math.min(25, 4.5 * B[c]);
 }
