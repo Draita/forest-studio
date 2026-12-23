@@ -144,13 +144,13 @@ function winOpt() {
  return gen ? null : { Ht, keep };
 }
 let gw = null; /* the window's ground (Ht) while rocks stand in it */
-const ground = (x, z) => (gw && Math.max(Math.abs(x), Math.abs(z)) < 460 ? gw.Ht(x, z) : macro.S.M(x, z));
+const ground = (x, z) => (gw && Math.max(Math.abs(x), Math.abs(z)) < 460 ? gw.Ht(x, z) : macro.S.top(x, z));
 const matrixOf = (s, out) => rockPose(s, ground, rocks[s.v % rocks.length].hy, out);
 
 function place(cx, cz) {
  at = [cx, cz];
  const n = meshes.map(() => [0, 0]);
- for (const s of rockSites(macro.grid, macro.S, macro.world.wx, macro.world.wz, cx, cz, 400, (gw = winOpt()))) {
+ for (const s of rockSites(macro.grid, { ...macro.S, M: macro.S.top }, macro.world.wx, macro.world.wz, cx, cz, 400, (gw = winOpt()))) {
   const v = s.v % rocks.length, l = (s.x - cx) ** 2 + (s.z - cz) ** 2 < LOD0_D * LOD0_D ? 0 : 1;
   if (n[v][l] >= MAX) continue;
   if (matrixOf(s, m4)) meshes[v][l].setMatrixAt(n[v][l]++, m4);
@@ -195,7 +195,7 @@ export function rocksPT(scene, cam) {
  if (!rocks || !macro.S) return 0;
  const cp = cam.position, B = rocks.map(() => [[], []]), mats = rocks.map(R => new THREE.MeshStandardMaterial({ map: (R.mapPT ??= greyMap(R.map)), normalMap: R.nmap, color: new THREE.Color().setScalar(R.tone), vertexColors: true, roughness: 0.95, metalness: 0 }));
  let n = 0;
- for (const s of rockSites(macro.grid, macro.S, macro.world.wx, macro.world.wz, cp.x, cp.z, 700, (gw = winOpt()))) {
+ for (const s of rockSites(macro.grid, { ...macro.S, M: macro.S.top }, macro.world.wx, macro.world.wz, cp.x, cp.z, 700, (gw = winOpt()))) {
   const d = Math.hypot(s.x - cp.x, s.z - cp.z), l = d < 120 ? 0 : 1, v = s.v % rocks.length;
   const mx = matrixOf(s, new THREE.Matrix4());
   if (mx) B[v][l].push(mx);

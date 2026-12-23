@@ -2,6 +2,8 @@
 import { vn, regionAt, los, N, CELL, HALF } from './height.js';
 import { sstep } from '../lib/util.js';
 import { NF, FCELL } from './fine.js';
+import { detailH, freshDirs } from './detail.js';
+export const DRES = 2.9; /* the detail's finest spacing (its 55 and 25 m gullies in full, the 11 m ones off): every chunk with cells up to 5 m draws the same detail, so tiles meet and what stands on the ground knows its height */
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
 const cr = (p0, p1, p2, p3, t) => p1 + .5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
 const bicubic = (a, x, z, N, CELL) => { const u = clamp((x + HALF) / CELL, 0, N - 1.0001), v = clamp((z + HALF) / CELL, 0, N - 1.0001), i = u | 0, j = v | 0, fx = u - i, fz = v - j, r = [0, 0, 0, 0]; for (let b = 0; b < 4; b++) { const row = clamp(j + b - 1, 0, N - 1) * N, g = k => a[row + clamp(i + k, 0, N - 1)]; r[b] = cr(g(-1), g(0), g(1), g(2), fx); } return cr(r[0], r[1], r[2], r[3], fz); };
@@ -18,8 +20,17 @@ export function sampler(g, { wx = 0, wz = 0, L0 = 0 } = {}) {
   const A = (x, z) => bicubic(gh, x + wx, z + wz, gn, gc) + oct(x + wx, z + wz) + knollH(x + wx, z + wz);
   const M = (x, z) => A(x, z) - L0, alt = (x, z) => A(x, z);
   const grad = (x, z) => { const e = 5, hx = (A(x + e, z) - A(x - e, z)) / (2 * e), hz = (A(x, z + e) - A(x, z - e)) / (2 * e); return [hx, hz]; };
+  /* the macro ground as it is drawn (chunks.js Mice): M plus the rock detail of steep faces outside the window. Trees, rocks and the walking camera stand on this, M alone was metres off on a slope */
+  const dg = (x, z) => [(M(x + 8, z) - M(x - 8, z)) / 16, (M(x, z + 8) - M(x, z - 8)) / 16];
+  freshDirs(g.seed | 0);
+  const top = (x, z, cell = 5) => {
+    const m = M(x, z), d = Math.max(Math.abs(x), Math.abs(z));
+    if (d <= 450 || d > 4200) return m;
+    const e = 4, gx = (M(x + e, z) - M(x - e, z)) / (2 * e), gz = (M(x, z + e) - M(x, z - e)) / (2 * e);
+    return m + sstep(450, 520, d) * detailH(x, z, m, Math.hypot(gx, gz), g.seed | 0, gx, gz, Math.max(DRES, cell * 0.69), 1, dg);
+  };
   return {
-    M, alt, knollH: (x, z) => knollH(x + wx, z + wz),
+    M, top, alt, knollH: (x, z) => knollH(x + wx, z + wz),
     slope: (x, z) => { const [a, b] = grad(x, z); return Math.hypot(a, b); },
     aspect: (x, z) => { const [a, b] = grad(x, z); return (Math.atan2(-a, b) * 180 / Math.PI + 360) % 360; }, /* compass deg the slope faces (0 = north = -z) */
     flow: (x, z) => g.flow[clamp(Math.round((z + wz + HALF) / CELL), 0, N - 1) * N + clamp(Math.round((x + wx + HALF) / CELL), 0, N - 1)],

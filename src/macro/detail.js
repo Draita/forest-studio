@@ -10,6 +10,7 @@ const rid = u => { const d = Math.abs(2 * u - 1), c = Math.sqrt(0.05); return 1 
 /* The fall-line direction rotates the noise about the origin, so a per-vertex direction moved the pattern by radius*dtheta (metres at 1.7 km): adjacent vertices got unrelated heights (the white slabs and fangs).
    Instead each of the 4 corners of a 96 m cell carries one fixed direction (cached), the noise is evaluated per corner (smooth in space) and the four results are blended. */
 const PV = 96, dirsBy = new Map();
+export const freshDirs = seed => dirsBy.delete(seed); /* the cached directions belong to one window origin: a new sampler starts clean */
 const dirAt = (i, j, G, seed) => { let dirs = dirsBy.get(seed); if (!dirs) dirsBy.set(seed, dirs = new Map()); const key = i * 65536 + j; let d = dirs.get(key); if (!d) { const [gx, gz] = G(i * PV, j * PV), l = Math.hypot(gx, gz) || 1; d = [gx / l, gz / l]; if (dirs.size > 40000) dirs.clear(); dirs.set(key, d); } return d; };
 const gul = (x, z, ux, uz, seed, res, wl0, amp0) => {
   const q = x * -uz + z * ux, a = x * ux + z * uz;

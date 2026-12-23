@@ -18,7 +18,7 @@ import { AS as ASSETS } from '../lib/tex.js';
 import LOOK from './presets/look.json' with { type: 'json' };
 import LOD from './presets/lod.json' with { type: 'json' };
 import { sstep } from '../lib/util.js';
-import { detailH } from './detail.js';
+
 import { tracerOn, tracerOff } from './tracer.js';
 import { NC, NV, chunkIndex, buildChunk, selectChunks, makeBook, ROOT } from './chunkgrid.js';
 
@@ -324,7 +324,7 @@ export const groundNodes = (m, win, tr) => {
  const toV = v => cameraViewMatrix.mul(vec4(v, 0)).xyz; /* a difference of normals must keep its length: transformNormalToView normalises, so every tilt became a unit push and a tilt that faded to 0 became NaN (no direct light on any ground past the fades) */
  const fN = toV(vec3(fs.x.negate(), 1, fs.y.negate()).normalize().sub(normalWorld)).mul(smoothstep(250, 700, dist));
  const rn0 = NOREL ? nb : nb.add(fN).sub(toV(gT).mul(rk.mul(0.4))).sub(toV(bTilt).mul(rk)).sub(toV(dTex.mul(rk.mul(1.5).add(0.25)).add(dBig.mul(rk)))).normalize();
- const snowRel = toV(dSnow).mul(smoothstep(0.42, 0.22, sl)) /* seen from above it stretches into stripes on steep banks */.mul(rk.oneMinus()).mul(rw.oneMinus());
+ const snowRel = toV(dSnow).mul(smoothstep(0.74, 0.9, normalWorld.y)) /* seen from above it stretches into stripes on steep banks */.mul(rk.oneMinus()).mul(rw.oneMinus());
  const bare = cov.max(rockD).max(rw);
  const sunF = tr ? float(1) : shade(texture(shTex)), steepF = tr ? float(1) : slopeF();
   m.normalNode = win ? mix(materialNormal, rn0, smoothstep(0, 0.5, rockD)).add(snowRel).normalize() : mix(rn0.add(snowRel), transformNormalToView(rv.nrm), rw).normalize(); /* water lies flat */
@@ -464,7 +464,6 @@ function lakeLevel(x, z) {
 }
 let dtl = false, dres = 5;
 const MiceBase = (x, z) => { const m = macro.S.M(x, z), d = Math.max(Math.abs(x), Math.abs(z)); if (d < 450) return Math.min(m, ctx.Ht(x, z) - 3); const lv = lakeLevel(x, z); return lv != null ? Math.max(m, lv) : m; };
-const dgrad = (x, z) => [(macro.S.M(x + 8, z) - macro.S.M(x - 8, z)) / 16, (macro.S.M(x, z + 8) - macro.S.M(x, z - 8)) / 16];
 const Mice = (x, z) => {
  let m = macro.S.M(x, z);
  const d = Math.max(Math.abs(x), Math.abs(z));
@@ -473,12 +472,7 @@ const Mice = (x, z) => {
  const lv = lakeLevel(x, z);
  if (lv != null) return Math.max(m, lv);
  /* near chunks (<= 160 m): 5 m rock detail on steep faces, faded in over 450-520 m so it meets the window edge */
- if (!dtl || d > 4200) return m;
- const e = 4;
- const S = macro.S;
- const gx = (S.M(x + e, z) - S.M(x - e, z)) / (2 * e);
- const gz = (S.M(x, z + e) - S.M(x, z - e)) / (2 * e);
- return m + sstep(450, 520, d) * detailH(x, z, m, Math.hypot(gx, gz), macro.grid.seed | 0, gx, gz, dres, 1, dgrad);
+ return dtl ? macro.S.top(x, z, dres) : m;
 };
 Mice.base = MiceBase;
 function iceTint() {

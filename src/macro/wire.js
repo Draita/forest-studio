@@ -15,7 +15,7 @@ import { setCloud } from './atmos.js';
 export const topY = () => (MF.M ? Math.max(S.world.mtnH, 250 + (S.world.horizonH ?? 2800)) - (macro.world?.L0 ?? 0) + 200 : 600);
 
 /* height for the ground march: the window's rendered Ht inside it, the macro M' beyond; 90 km reach with the world (the ring corners sit at ~84.9 km) */
-export const groundH = Ht => (MF.M ? (x, z) => (Math.max(Math.abs(x), Math.abs(z)) < 450 ? Ht(x, z) : macro.H && Math.max(Math.abs(x + macro.world.wx), Math.abs(z + macro.world.wz)) > 5000 ? macro.H(x, z) : MF.M(x, z)) : Ht);
+export const groundH = Ht => (MF.M ? (x, z) => (Math.max(Math.abs(x), Math.abs(z)) < 450 ? Ht(x, z) : macro.H && Math.max(Math.abs(x + macro.world.wx), Math.abs(z + macro.world.wz)) > 5000 ? macro.H(x, z) : (macro.S?.top ?? MF.M)(x, z)) : Ht);
 export const groundFar = () => (MF.M ? 90000 : 1500);
 export const traceFar = () => (MF.M ? 16000 : 6000);
 

@@ -38,8 +38,9 @@ export function buildChunk(world, S, ix, iz, edge) {
   const r = i * ROW,
    x = rows[r],
    z = rows[r + 2],
+   T = S.top ?? S.M,
    sl = Math.hypot(S.M(x + 1.5, z) - S.M(x - 1.5, z), S.M(x, z + 1.5) - S.M(x, z - 1.5)) / 3,
-   y = rows[r + 1] - rows[r + 4] * (0.35 + FOOT * Math.min(1.3, sl)); // the foot goes into the snow, deeper on a slope: its downhill edge must not hang in the air
+   y = rows[r + 1] + T(x, z) - S.M(x, z) - rows[r + 4] * (0.35 + FOOT * Math.min(1.3, sl)); // the foot goes into the snow, deeper on a slope: its downhill edge must not hang in the air
   data.set([x, y, z, (Math.round((rows[r + 3] / TAU) * 512) & 511) | (Math.min(1023, Math.round(rows[r + 4] * 600)) << 9)], j * 4);
   counts[rows[r + 5]]++;
   bb[0] = Math.min(bb[0], x);
