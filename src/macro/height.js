@@ -36,9 +36,9 @@ const _D = new Float64Array(9), _R = new Array(9);
 export function regionAt(R, x, z, o = {}) {
   const s = R.s, px = x + (vn(x / 1200, z / 1200, s + 11) - .5) * 600, pz = z + (vn(x / 1200 + 9.1, z / 1200, s + 12) - .5) * 600, gi = Math.floor((px + HALF) / RC), gj = Math.floor((pz + HALF) / RC);
   let dm = 1e30, k = 0, near = null;
-  for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++, k++) { const r = R.at(gi + a, gj + b), d = Math.hypot(px - r.x, pz - r.z); _R[k] = r; _D[k] = d; if (d < dm) { dm = d; near = r; } }
+  for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++, k++) { const r = R.at(gi + a, gj + b), ex = px - r.x, ez = pz - r.z, d = Math.sqrt(ex * ex + ez * ez); _R[k] = r; _D[k] = d; if (d < dm) { dm = d; near = r; } }
   let w = 0, de = 0, ro = 0, gc = 0, gs = 0, gw = 0;
-  for (k = 0; k < 9; k++) { const q = Math.max(0, 1 - (_D[k] - dm) / 200), r = _R[k]; w += q; de += q * r.density; ro += q * r.roughness; const g = Math.exp(-((Math.hypot(x - r.x, z - r.z) / 700) ** 2)); gc += g * Math.cos(2 * r.grain); gs += g * Math.sin(2 * r.grain); gw += g; }
+  for (k = 0; k < 9; k++) { const q = Math.max(0, 1 - (_D[k] - dm) / 200), r = _R[k]; w += q; de += q * r.density; ro += q * r.roughness; const gx = x - r.x, gz = z - r.z, g = Math.exp(-((Math.sqrt(gx * gx + gz * gz) / 700) ** 2)); gc += g * Math.cos(2 * r.grain); gs += g * Math.sin(2 * r.grain); gw += g; }
   o.id = near.id; o.density = de / w; o.roughness = ro / w; o.peak = near.peak; o.grain = gw > 1e-6 ? Math.atan2(gs, gc) / 2 : near.grain;
   const dt = near.dist; o.disturbance = dt ? 1 - sstep(DST.edge * dt.r, dt.r, Math.hypot(x - dt.x, z - dt.z)) : 0; o.kind = dt ? dt.kind : null;
   return o;
