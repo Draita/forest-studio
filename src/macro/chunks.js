@@ -223,7 +223,7 @@ export const groundNodes = (m, win, tr) => {
   nmp = (uv) => texture(rockT.n, uv).xy.mul(2).sub(1),
   /* relief from the rock photo's normal map at 4, 45 and 230 m: each size fades out where its detail drops under a pixel, the big one carries the far faces */
   nAt = sc => { const x = nmp(P.zy.div(sc)), y = nmp(P.xz.div(sc)), z = nmp(P.xy.div(sc)); return vec3(y.x.mul(nws.y).add(z.x.mul(nws.z)), x.y.mul(nws.x).add(z.y.mul(nws.z)), x.x.mul(nws.x).add(y.y.mul(nws.y))); },
-  dTex = nAt(4).mul(nfa).mul(0.42),
+  dTex = nAt(3.1).mul(nfa).mul(mix(0.42, 0.95, smoothstep(60, 8, dist))),
   dBig = nAt(45).mul(fd(500, 3000)).mul(0.9).add(nAt(230).mul(smoothstep(80, 700, dist).mul(1.3).add(0.3))),
   /* the snow's own surface: a scanned wind-worn snow field (Poly Haven snow_field_aerial, 80 x 80 m) at its true size, and a second copy turned and at 19 m for the metres near the camera
      (squeezed into 2.5 m tiles it was the chain-mail pattern of old) */
@@ -259,7 +259,7 @@ export const groundNodes = (m, win, tr) => {
   strat = stR.mul(0.9).mul(fd(60, 2600)).mul(smoothstep(0.35, 0.6, sl)).mul(0.22).add(1),
   tpo = sc => P.mul(0.7071).div(sc),
   tc3 = tq(3).mul(0.3).add(tq(11).mul(0.35)).add(tq(60).mul(0.35)),
-  tch = mix(vec3(1), tc3.div(tc3.r.max(0.15)).clamp(0.7, 1.3), 0.1),
+  tch = mix(vec3(1), tc3.div(tc3.r.max(0.15)).clamp(0.7, 1.3), mix(0.1, 0.4, smoothstep(60, 8, dist))),
   tp = sc => tq(sc).r,
   td = tp(3).mul(0.3).add(tp(11).mul(0.35)).add(tp(60).mul(0.35)).mul(fd(300, 3500)).add(float(0.5).mul(smoothstep(300, 3500, dist))),
   wx2 = mx_noise_float(P.div(130).add(3.7)),
@@ -280,7 +280,8 @@ export const groundNodes = (m, win, tr) => {
   bTilt = vec3(hA.sub(0.5).mul(fA).add(hB.sub(0.5).mul(fB).mul(0.5)), 0, jh(jiA.add(7)).sub(0.5).mul(fA).add(jh(jiB.add(5)).sub(0.5).mul(fB).mul(0.5))).mul(0.15),
   ledge = smoothstep(0.84, 0.97, jfA.z).mul(smoothstep(0.55, 0.8, jh(jiA.add(3)))).mul(smoothstep(0.5, 0.3, sl)).mul(fd(30, 220)).mul(jm).mul(0.35),
   /* the photo at five sizes, the ones a pixel can still show at this distance; 83 / 210 m carry the far faces; 0.277 is the photo's mean (linear) */
-  phN = tp(2.2).mul(0.3).add(tp(9).mul(0.4)).add(tp(31).mul(0.3)), phF = tp(31).mul(0.5).add(tp(83).mul(0.3)).add(tp(210).mul(0.2)),
+  /* by the camera one size leads (its grain and cracks stay sharp, in step with its normal map); three averaged sizes read as a blurred cloud */
+  ph3 = tp(3.1), ph9 = tp(9), phN = mix(ph3.mul(0.3).add(ph9.mul(0.4)).add(tp(31).mul(0.3)), ph3.mul(0.78).add(ph9.mul(0.22)), smoothstep(60, 8, dist)), phF = tp(31).mul(0.5).add(tp(83).mul(0.3)).add(tp(210).mul(0.2)),
   ph = mix(phN, phF, smoothstep(150, 900, dist)),
   phc = ph.sub(0.277).mul(mix(8.5, 4.5, smoothstep(150, 900, dist))).add(1).clamp(0.3, 2.2),
   /* beds: tilt per block, faults, uneven thickness (3-60 m), pinch-outs, two scales (11 m near, 45 m far), crossed by joints; wet streaks are a few irregular patches */
@@ -316,7 +317,7 @@ export const groundNodes = (m, win, tr) => {
    });
    return vec4(c, l);
   })(),
-  rockCol = mix(vec3(0.15, 0.147, 0.144).mul(mix(vec3(1.02, 1, 0.98), vec3(0.98, 1, 1.02), smoothstep(-0.5, 0.5, cvx))).mul(tch).mul(phc).mul(hA.mul(0.1).add(0.95).mul(fA).add(fA.oneMinus())).mul(hB.mul(0.12).add(0.94).mul(fB).add(fB.oneMinus())).mul(crackA.mul(-0.3).add(1)).mul(crackB.mul(-0.15).add(1)).mul(mix(0.92, 1.1, smoothstep(-0.6, 0.7, cvx))).mul(bedO.rgb).mul(rockD.mul(rockD.oneMinus()).mul(1.2).add(1)), vec3(0.62, 0.65, 0.7), ledge.max(bedO.a).max(smoothstep(0.372, 0.358, t).mul(smoothstep(150, 500, dist)).mul(0.4)).mul(0.85)),
+  rockCol = mix(vec3(0.15, 0.147, 0.144).mul(mix(vec3(1.02, 1, 0.98), vec3(0.98, 1, 1.02), smoothstep(-0.5, 0.5, cvx))).mul(tch).mul(phc).mul(hA.mul(0.1).add(0.95).mul(fA).add(fA.oneMinus())).mul(hB.mul(0.12).add(0.94).mul(fB).add(fB.oneMinus())).mul(crackA.mul(-0.3).add(1)).mul(crackB.mul(-0.15).add(1)).mul(mix(0.92, 1.1, smoothstep(-0.6, 0.7, cvx))).mul(bedO.rgb).mul(rockD.mul(rockD.oneMinus()).mul(1.2).add(1)), vec3(0.62, 0.65, 0.7), ledge.max(bedO.a).mul(smoothstep(0.31, 0.2, ph)) /* snow dust on the ledges, only in the photo's cracks and hollows: a whole band read as a smooth pale strip */.max(smoothstep(0.372, 0.358, t).mul(smoothstep(150, 500, dist)).mul(0.4)).mul(0.85)),
   rk = rockD,
   tint = mix(SNOWT.mul(r1.mul(1.4).clamp(0, 1).mul(0.08).add(0.92)), vec3(1), rockD),
   snowC = vc.max(0.88).div(vc.max(1e-3)); // snow is white whatever the layer tint under it
