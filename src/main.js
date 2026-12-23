@@ -58,7 +58,7 @@ import GUI from 'lil-gui';
 import { createNoise2D } from 'simplex-noise';
 import { D2R, mul, sstep } from './lib/util.js';
 import { AS } from './lib/tex.js';
-import { LODK, lodV, lodGeo, cardLOD, woodLOD, blurMat } from './gen/lod.js';
+import { LODK, lodV, lodGeo, noFoot, cardLOD, woodLOD, blurMat } from './gen/lod.js';
 import { impostor, impGeo, impWait, impRelease } from './gen/impostor.js';
 import { macroForest, freezeWindowTrees } from './macro/forest.js';
 import { worldHash } from './macro/forestCore.js';
@@ -1469,6 +1469,8 @@ const builders = {
       j.map(x => +x.toFixed(4))
      )
    );
+   /* on the 10 km map a stand grows on slopes: the foot goes into the snow by the slope, as the macro forest's (forestCore.js), so its downhill edge does not hang in the air */
+   if (S.world.on) v.y -= sc * (0.3 + 1.2 * Math.min(1.3, Math.hypot(Ht(wx + 1.5, wz) - Ht(wx - 1.5, wz), Ht(wx, wz + 1.5) - Ht(wx, wz - 1.5)) / 3));
    q.setFromAxisAngle(Y, ro).premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(Math.cos(la), 0, Math.sin(la)), lt));
    M[s].push(new THREE.Matrix4().compose(v, q, new THREE.Vector3(sc * j[0], sc * j[1], sc * j[2])));
    TIX[s].push(i);
@@ -1509,7 +1511,7 @@ const builders = {
        ]
      : []),
     ...(g.co ? [[g.co, (CONEM ??= new THREE.MeshStandardMaterial({ map: coneTex(), normalMap: coneTex().userData.nor, roughness: 0.85 }))]] : []),
-    ...(g.s ? [[g.s, (TSNOW ??= snowMat.clone())]] : []),
+    ...(g.s ? [[S.world.on ? noFoot(g.s) : g.s, (TSNOW ??= snowMat.clone())]] : []),
     ...(leaf ? [[g.l, leaf]] : [])
    ].forEach(([geo, mat, L = M[i]]) => {
     // editor-only LOD (the path tracer always gets the full trees): cards thinned and tubes/snow simplified past ~70 m at 50 mm

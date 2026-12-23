@@ -438,7 +438,7 @@ export function wells(o) {
   W = o.userData.W,
   k = (p.well ?? 1) || (CON(p) ? 0.35 * NAT().un : 0);
  WJ.delete(o);
- if (!W?.length || !k) return putWells(o);
+ if (!W?.length || !k || S.world.on) return putWells(o); /* the 10 km map has its own snow surface: a well patch lay on it as a brighter sheet */
  o.updateMatrixWorld(true);
  const a = [W, CON(p), k, p.seed * 31 + 3, o.matrixWorld.clone().invert(), debrisK()];
  if (lazyW() || CX.opening()) (WJ.set(o, { it: wellGen(...a) }), lazyW() || wellPump()); /* a scene opening makes them in slices too */

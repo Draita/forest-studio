@@ -4,7 +4,7 @@
 // Main-thread work per frame is capped at BUDGET_MS: result intake, then the culling plan (a diff against the active set).
 import * as THREE from 'three/webgpu';
 import { Fn, positionPrevious, materialColor, normalWorld, attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, fwidth, log2, select, normalView, screenCoordinate, hash, frameId } from 'three/tsl';
-import { LODK, lodGeo } from '../gen/lod.js';
+import { LODK, lodGeo, noFoot } from '../gen/lod.js';
 import FW from './forestWorker.js?worker&inline';
 import { macro, onMacro } from './world.js';
 import { S as AS } from '../state.js';
@@ -217,14 +217,7 @@ const bare = L => {
  if (L.vox?.d || leafy(L) || L.own) return L;
  let b = BARE.get(L);
  if (b) return b;
- const P = L.geo.attributes.position, I = L.geo.index?.array;
- if (!I) return L;
- const g = new THREE.BufferGeometry(), low = i => P.getY(i) < 0.9, o = [];
- for (let i = 0; i < I.length; i += 3) if (!(low(I[i]) && low(I[i + 1]) && low(I[i + 2]))) o.push(I[i], I[i + 1], I[i + 2]);
- for (const k in L.geo.attributes) g.setAttribute(k, L.geo.attributes[k]);
- g.setIndex(o);
- g.computeBoundingBox();
- g.computeBoundingSphere();
+ const g = noFoot(L.geo);
  BARE.set(L, (b = { ...L, geo: g, G: [g], lod: null }));
  return b;
 };

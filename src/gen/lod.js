@@ -17,6 +17,24 @@ const pick = (src, map, cnt, Q = 1) => {
  for (const nm in src.attributes) { const a = src.attributes[nm], z = a.itemSize * Q, arr = new a.array.constructor(cnt * z); for (let q = 0; q < map.length; q++) if (map[q] >= 0) cp(a, q * Q, Q, arr, map[q] * z); out.setAttribute(nm, new THREE.BufferAttribute(arr, a.itemSize, a.normalized)); }
  return out;
 };
+/* a tree's snow without the flat ring round its foot (gen/trees.js "snow well"): made for level ground, on the 10 km map's slopes it stood out of the snow as a jagged white sheet. The coarser sets in
+   userData.lo lose it too; cached per geometry, attributes shared */
+const NOFOOT = new WeakMap();
+export function noFoot(g) {
+ let b = NOFOOT.get(g);
+ if (b) return b;
+ const P = g.attributes.position, I = g.index?.array ?? Uint32Array.from({ length: P.count }, (_, i) => i), low = i => P.getY(i) < 0.9, o = [];
+ for (let i = 0; i < I.length; i += 3) if (!(low(I[i]) && low(I[i + 1]) && low(I[i + 2]))) o.push(I[i], I[i + 1], I[i + 2]);
+ b = new THREE.BufferGeometry();
+ for (const k in g.attributes) b.setAttribute(k, g.attributes[k]);
+ b.setIndex(o);
+ b.computeBoundingBox();
+ b.computeBoundingSphere();
+ b.userData = { ...g.userData, ...(g.userData.lo && { lo: g.userData.lo.map(noFoot) }) };
+ NOFOOT.set(g, b);
+ NOFOOT.set(b, b);
+ return b;
+}
 // open = thin ribbons (grass blades): unlock borders, or nothing can collapse
 // err: allowed deviation as a fraction of the mesh size (default .1; wood passes far less, or a 0.6 m trunk on a 20 m tree collapses into a flat 3-sided prism)
 export function lodGeo(g, k, open, err) {
