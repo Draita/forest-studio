@@ -33,7 +33,7 @@ import {
 } from 'three/tsl';
 import { float as tFloat } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
-import { lqPipe, LQE, LQT, LQA, LQB, LQD, LQTA } from './live/pipe.js';
+import { lqPipe, lqDof, LQE, LQT, LQA, LQB, LQD, LQTA } from './live/pipe.js';
 import { FXT, ambT, fogDk } from './live/froxel.js';
 import { planarSet } from './live/planar.js';
 import { ddgi } from './live/gi.js';
@@ -2310,11 +2310,11 @@ export function layout() {
   return;
  } // window resize while rendering: rescale on screen only, keep the samples
  layKey = key;
+ lqUnclip(); /* also for a fixed render size: a Render started while the moving Live pipeline drew left #frame clipped to the old size */
  if (fixed) {
   renderer.setDrawingBufferSize(outW, outH, 1);
   Object.assign(renderer.domElement.style, { width: w + 'px', height: h + 'px' });
  } else {
-  lqUnclip();
   renderer.setPixelRatio(devicePixelRatio * S.render.res);
   renderer.setSize(w, h);
  }
@@ -2607,7 +2607,7 @@ const lqGi = () => (giObj ??= ddgi({ renderer, scene, sun, sky: LQSKY, ground: H
    try {
     await pt.setScene(scene, pcam);
     lqGi().update(pcam, pt); /* the cache kernel builds its material graphs on first use: do it while the tracer's materials are on, not the raster TSL ones */
-    lqGiOk = true;
+    lqGiOk = lqOn(); /* Live may have been switched off while the scene built */
    } finally {
     if (!traced()) fg.forEach(b => (b.material = b.userData.raster));
     if (!traced()) cardMats(false);
@@ -4191,7 +4191,7 @@ export const dup = o => {
  const LQG = new Proxy({}, { get: (_, k) => S.render.lq[k], set: (_, k, v) => ((S.render.lq[k] = v), true) }); /* S.render.lq is replaced on load: bind through S */
  for (const [k, n] of [['ssgi', 'Bounce light + soft shadows (GI, AO)'], ['ssr', 'Reflections (water, ice)'], ['planar', 'Planar water reflections'],['vol', 'Volumetric fog + sun shafts'], ['bloom', 'Bloom'], ['sparkle', 'Snow sparkle'], ['gi', 'Bounce light probes (GI)'], ['froxel', 'Fast fog (froxel)'], ['dof', 'Depth of field + motion blur'], ['sharpen', 'Sharpen'], ['contact', 'Contact shadows'], ['fogblur', 'Soft fog scatter']])
   lg.add(LQG, k).name(n).onChange(() => (lqReset(), lqMats()));
- lg.add(LQG, 'scale', ...LIM.render.lq.scale, 0.25).name('Effects resolution (×)').onChange(lqReset);
+ lg.add(LQG, 'scale', ...LIM.render.lq.scale, 0.25).name('Effects resolution (×)').onFinishChange(lqReset); /* on release: every step of the drag rebuilt all pipelines */
  lg.close();
  const a = gui.addFolder('Art finish');
  a.add(S.art, 'preset', Object.keys(ART))
@@ -6678,6 +6678,7 @@ function lqUnclip() {
    on the half-res one a slow pan crawled (every edge re-sampled at half res each frame: tools/live-audit/artifacts.py EDGE-CRAWL x6-13 on Forest Path / Hill Line). A held drag
    that pauses stays moving for 1 s, so a hand that stops and goes does not flip the pipelines */
 const lqMoving = cam => {
+ cam.updateMatrixWorld(); /* the controls moved the camera this frame, but its world matrix is only refreshed by the draw: without this a move was seen a frame late */
  const L = [cam.fov, cam.zoom, cam.left, cam.right, cam.top, cam.bottom].join();
  const p = lqCamK.get(cam);
  const now = performance.now();
@@ -6696,7 +6697,7 @@ const lqMoving = cam => {
 };
 const LQP = new Map(),
  lqPipes = (cam, mv = false) => {
-  const key = [S.cam.focal, S.cam.fStop, renderer.domElement.width, +mv].join();
+  const key = [+(cam === pcam && lqDof(renderer.domElement.width)), renderer.domElement.width, +mv].join(); /* the lens itself is a uniform (pipe.js): only blur on / off rebuilds */
   let m = LQP.get(cam);
   if (!m) LQP.set(cam, (m = new Map()));
   let p = m.get(key);
@@ -6804,7 +6805,8 @@ function pass(cam, r, trc, lv) {
   scene.environmentIntensity = S.sky.intensity * (gOn ? LQE.env : 1); /* the cache supplies the sky light and the bounce: the env and the hemisphere stand-in would count twice */
   bounce.visible = !gOn;
   const sub = multi(),
-   mv = !sub && (!wantCap || capMv) && lqMoving(cam);
+   mvd = lqMoving(cam) /* asked in every layout, so its last-seen matrix is not stale when a split view goes back to one pane */,
+   mv = !sub && (!wantCap || capMv) && mvd;
   lqMovingNow = mv;
   /* one camera places the light cache: with two Live panes (editor and camera view) each pass snapped the cascades to its own camera, so every frame
      re-stamped and re-traced the probes between the two, twice, and the cache never settled or froze. The camera pane leads, else the first Live pane */

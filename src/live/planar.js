@@ -8,6 +8,8 @@ import { scene } from '../view.js';
 import { S } from '../state.js';
 
 let REF = [];
+const hid = []; /* the meshes hidden for the mirrors' draws, found once a frame */
+let hidF = -1;
 let R0 = null; /* water roughness while planar is off */
 let ICE = []; /* ice sheets lying on a mirrored water level: they reflect through the same mirror */
 let EM = new Set(); /* the materials that read a mirror (water, mirrored ice); sparkle.js wraps their emissiveNode later, so the material is the key */
@@ -62,12 +64,20 @@ export function planarSet(on, mat) {
    scene.environmentIntensity = S.sky.intensity;
    /* the water and the mirrored ice sample the mirrors: drawn into one, they bind the target it writes (a WebGPU usage error that drops the frame, whenever they are in the mirror's view). The example hides reflector.target,
       here an empty Object3D, so every mesh whose material reads a mirror is hidden for the mirror's draw, found again each time (scene rebuilds swap the meshes) */
-   const hid = [];
-   scene.traverse(o => o.isMesh && o.visible && EM.has(o.material) && hid.push(o));
+   if (hidF !== f.frameId) {
+    /* once a frame for both mirrors: each walked the whole scene (every tree and card) on every frame */
+    hidF = f.frameId;
+    hid.length = 0;
+    scene.traverse(o => o.isMesh && o.visible && EM.has(o.material) && hid.push(o));
+   }
    hid.forEach(o => (o.visible = false));
-   ub(f);
-   hid.forEach(o => (o.visible = true));
-   scene.environmentIntensity = e;
+   try {
+    ub(f);
+   } finally {
+    /* a draw that threw left the water hidden and the env light up for the rest of the session */
+    hid.forEach(o => (o.visible = true));
+    scene.environmentIntensity = e;
+   }
   };
   return r;
  });

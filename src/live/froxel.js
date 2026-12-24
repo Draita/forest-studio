@@ -88,7 +88,9 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
   let cs = null;
   let csT = null; // the shadow depth texture the compute graph was built on: a shadow-map type switch (VSM) destroys it, so the graph is rebuilt on the new one
   let wait = -1; // frames left before rebuilding after the shadow map was disposed (-1: not waiting)
+  let old = null; // the passes built on a shadow map that is gone: freed at the next rebuild, not inside three's dispose event
   const onGone = () => {
+    old = cs ?? old;
     cs = null;
     wait = 2;
   };
@@ -172,7 +174,9 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
     const sdt = shadow.shadow.map?.depthTexture;
     if (wait > 0 && --wait) return;
     if (sdt !== csT || !wait) {
-      cs?.flat().forEach((k) => k.dispose?.());
+      (cs ?? old)?.flat().forEach((k) => k.dispose?.());
+      old = null;
+      if (csT !== sdt) csT?.removeEventListener('dispose', onGone);
       cs = sdt ? build() : null; // wait one frame for the shadow map
       csT = sdt;
       wait = -1;
@@ -184,7 +188,7 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
     if (!cs) return;
     camW.value.copy(c.matrixWorld);
     projInv.value.copy(c.projectionMatrixInverse);
-    camPos.value.copy(c.position);
+    camPos.value.setFromMatrixPosition(c.matrixWorld);
     fogD.value = FOGD.value * fogDk();
     fogC.value.copy(FOGC.value).multiplyScalar(FXT.L);
     fogA.value.copy(FOGC.value).multiplyScalar(FXT.L /  Math.max(1e-3, (S.sky.intensity * 0.8 + S.sun.intensity * 0.57) * Math.min(1, S.fog.glow * 1.4)));
@@ -223,7 +227,9 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
 
   const dispose = () => {
     for (const t of [...scat, integ]) t.dispose();
-    cs = null;
+    (cs ?? old)?.flat().forEach((k) => k.dispose?.()); /* the compute pipelines and bindings, and the listener on the sun's shadow texture: both outlived every rebuilt grid */
+    csT?.removeEventListener('dispose', onGone);
+    cs = csT = old = null;
   };
   return { apply, update, dispose };
 }

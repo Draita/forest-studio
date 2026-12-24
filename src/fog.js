@@ -254,26 +254,33 @@ export const tintFog = () => {
 // valley-fog pockets: 2 nested domes (bigger = thinner) per hollow of the terrain, so fog pools and edges fade instead of a flat sheet.
 // the tracer sums nested volumes (stack of 4: slab + 3 layers), so pockets are kept apart and every layer gets its own material
 const pockets = new THREE.Group();
+const FVM = new WeakMap(),
+ fvS = new THREE.Sphere();
 scene.add(pockets);
 export const allFog = () => [...fogBoxes, ...pockets.children],
  /* the pockets, wisps and banks as ellipsoids for the Live froxel fog: per volume 3 rows of the world -> unit-sphere map (its mesh's bounding box) and (density, ground height); empty when the fog is off, as in the tracer */
  fogVols = (n, fr) => {
-  if (!S.fog.on) return [];
-  const sp = new THREE.Sphere();
-  return pockets.children.filter(b => {
+  const out = [];
+  if (!S.fog.on) return out;
+  for (const b of pockets.children) {
+   if (out.length >= n) break;
    const g = b.geometry;
    g.boundingSphere ?? g.computeBoundingSphere();
    b.updateMatrixWorld();
-   return fr.intersectsSphere(sp.copy(g.boundingSphere).applyMatrix4(b.matrixWorld));
-  }).slice(0, n).map(b => {
-   const g = b.geometry;
-   g.boundingBox ?? g.computeBoundingBox();
-   const c = g.boundingBox.getCenter(new THREE.Vector3());
-   const h = g.boundingBox.getSize(new THREE.Vector3()).multiplyScalar(0.5);
-   const M = new THREE.Matrix4().multiplyMatrices(b.matrixWorld, new THREE.Matrix4().makeTranslation(c.x, c.y, c.z).scale(h)).invert();
-   const e = M.elements;
-   return [0, 1, 2].map(r => new THREE.Vector4(e[r], e[4 + r], e[8 + r], e[12 + r])).concat([new THREE.Vector4(S.fog.density * b.userData.dk, b.userData.hy, 0, 0)]);
-  });
+   if (!fr.intersectsSphere(fvS.copy(g.boundingSphere).applyMatrix4(b.matrixWorld))) continue;
+   /* the map is kept per volume until it moves: Live asks every frame, and building it anew (a matrix inverse and ten objects per volume) fed the garbage collector */
+   let v = FVM.get(b);
+   if (!v || v.g !== g || !v.m.equals(b.matrixWorld)) {
+    g.boundingBox ?? g.computeBoundingBox();
+    const c = g.boundingBox.getCenter(new THREE.Vector3());
+    const h = g.boundingBox.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+    const e = new THREE.Matrix4().multiplyMatrices(b.matrixWorld, new THREE.Matrix4().makeTranslation(c.x, c.y, c.z).scale(h)).invert().elements;
+    FVM.set(b, (v = { g, m: b.matrixWorld.clone(), r: [0, 1, 2].map(r => new THREE.Vector4(e[r], e[4 + r], e[8 + r], e[12 + r])).concat([new THREE.Vector4()]) }));
+   }
+   v.r[3].set(S.fog.density * b.userData.dk, b.userData.hy, 0, 0);
+   out.push(v.r);
+  }
+  return out;
  },
  AIR = 1200,
  fogShow = b => S.fog.on || fogBoxes.includes(b); // fog off still leaves clear winter air (~1.2 km visibility, no pockets): real air always fades distance

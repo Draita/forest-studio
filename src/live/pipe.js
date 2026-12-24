@@ -2,7 +2,7 @@
 // -> froxel fog (sun shafts, height falloff) -> DOF + motion blur -> bloom -> TRAA -> light sharpen -> overlay mix.
 // Follows three.js r187 examples webgpu_postprocessing_ssgi / ssr / traa (MIT, three.js authors).
 import * as THREE from 'three/webgpu';
-import { texture, step, pass, mrt, output, normalView, diffuseColor, velocity, roughness, packNormalToRGB, unpackRGBToNormal, sample, vec2, vec3, vec4, mix, smoothstep, renderOutput, screenUV, screenSize, uniform, float, exp, dot, normalize, getViewPosition, convertToTexture, hash, fract, frameId, projectionDepth, screenCoordinate, materialAlphaTest, reflect, positionView, min, max } from 'three/tsl';
+import { texture, pass, mrt, output, normalView, diffuseColor, velocity, roughness, packNormalToRGB, unpackRGBToNormal, sample, vec2, vec3, vec4, mix, smoothstep, renderOutput, screenUV, screenSize, uniform, float, exp, dot, normalize, getViewPosition, convertToTexture, fract, frameId, projectionDepth, screenCoordinate, materialAlphaTest, reflect, positionView, min, max } from 'three/tsl';
 import { ssgi } from 'three/addons/tsl/display/SSGINode.js';
 import { ssr } from 'three/addons/tsl/display/SSRNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
@@ -11,7 +11,7 @@ import { volFog } from './volfog.js';
 import { froxelFog, ambT, fogDk, FAR, FXT, fxA } from './froxel.js';
 import { contactShadow, fogBlur } from './contact.js';
 import { screenProbes } from './screenprobes.js';
-import { camFx } from './camfx.js';
+import { camFx, cocPx, dofOn } from './camfx.js';
 import { multiBounceAO, SpecularAO_Lagarde } from './filament.js';
 import { FB0, FTOP, FKK, FOGD, FOGC, FOGH, FOGK, BGF, BGD, BGS } from '../fog.js';
 import { S } from '../state.js';
@@ -57,6 +57,8 @@ const fxPut = cam => {
  const e = FXS.get(cam);
  if (e && !--e.n) e.fx.dispose(), FXS.delete(cam);
 };
+/* whether a pipeline for this lens holds the depth-of-field blur: the only thing about the lens a pipeline is built on (main.js keys its pipelines with it) */
+export const lqDof = w => dofOn(S.cam.focal, S.cam.fStop, S.cam.focus, w);
 export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, gi = null, giReady = () => false, sky: SK = null }) {
  const rp = new THREE.RenderPipeline(renderer);
  const sp = pass(scene, cam);
@@ -181,7 +183,9 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  let n = vec4(c, col.a);
  if (q.dof && isCam) {
   const fd = uniform(15).onRenderUpdate(() => (fd.value = S.cam.focus));
-  const fs = uniform(8).onRenderUpdate(() => (fs.value = S.cam.fStop));
+  /* the blur circle follows the lens as a uniform: it was a number read at build, so every focal length or f-stop built a new pipeline (a shader build per step of
+     a lens slider) and a focus change did not reach it at all */
+  const coc = uniform(0).onRenderUpdate(() => (coc.value = cocPx(S.cam.focal, S.cam.fStop, S.cam.focus, renderer.domElement.width)));
   let t0 = 0;
   /* the velocity is this frame's motion: the shutter's share of it is shutter / frame time. A fixed 30 fps assumed it, and Live, slower than that while the camera moves, smeared each frame's larger motion several times longer than the shutter */
   const sh = uniform(0).onRenderUpdate(() => {
@@ -189,7 +193,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
    sh.value = S.cam.shutter / Math.max(1 / 120, (t - t0) / 1000);
    t0 = t;
   });
-  n = vec4(camFx({ cam, colorNode: rtt(n), depthNode: dp, velocityNode: vel.sample(screenUV).xy.mul(vec2(0.5, -0.5)) /* the MRT velocity is an NDC delta (TRAA converts it the same way) */, focusDist: fd, fStop: fs, shutter: sh, fps: 1, samples: 12, focalMm: S.cam.focal, widthPx: renderer.domElement.width, s0: S.cam.focus, n0: S.cam.fStop }).rgb, col.a);
+  n = vec4(camFx({ cam, colorNode: rtt(n), depthNode: dp, velocityNode: vel.sample(screenUV).xy.mul(vec2(0.5, -0.5)) /* the MRT velocity is an NDC delta (TRAA converts it the same way) */, focusDist: fd, shutter: sh, fps: 1, samples: 12, coc, useDof: lqDof(renderer.domElement.width), own }).rgb, col.a);
  }
  if (q.bloom) {
   /* only true highlights (sun disk and glints, ice / water speculars): the threshold is a post-exposure luminance (LQT.bloomT), well above exposed snow white, with a wide soft knee */
@@ -215,7 +219,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const c0 = t.sample(screenUV).rgb;
   const lo = min(min(min(e, w), min(s, nn)), c0);
   const hi = max(max(max(e, w), max(s, nn)), c0); /* the sharpen stays inside its 5 taps' range (AMD RCAS's limiter): unclamped, it drew bright/dark rims along every trunk and twig (halo p95 11-20 levels on Forest Path) that also flickered as TRAA's jitter moved the edge */
-  const cc = q.fogblur ? fogBlur({ tex: t, sAt: uv => fogAt(uv).T.oneMinus(), s0: T.oneMinus(), radius: LQT.fbr, taps: 8 }) : t.sample(screenUV).rgb;
+  const cc = q.fogblur ? fogBlur({ tex: t, sAt: uv => fogAt(uv).T.oneMinus(), s0: T.oneMinus(), radius: LQT.fbr, taps: 8, rot01: LQN0 /* a fixed pattern: this blur runs after TRAA, so a rotation that changed every frame was never averaged and thick fog shimmered on a still camera */ }) : t.sample(screenUV).rgb;
   n = q.sharpen ? vec4(cc.add(cc.mul(4).sub(nb).mul(LQT.sharp.mul(T.mul(T)))).clamp(min(lo, cc), max(hi, cc)), 1) : vec4(cc, 1); /* sharpen 0.1 and fades with fog (T^2): Render (denoised) has about half Live's edge energy on Forest Path (mean |dx| 1.45 vs 2.98 at 0.25), and fogged plants read soft there */
  }
  const op = pass(overlay, cam);
@@ -260,8 +264,14 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
    vf?.update(cam);
    ta.minWeight.value = ramp && ramp <= RAMP ? 1 / (ramp + 3) : 0; /* the seed counts as 3 frames */
    ramp = ramp && ramp <= RAMP ? ramp + 1 : 0;
-   rp.render();
-   if (seeded) (DT.value = 0.0005), (seeded = false);
+   try {
+    rp.render();
+   } catch (e) {
+    cam.clearViewOffset(); /* TRAA jitters the camera before the draw and clears it after: a draw that threw left the editor and the tracer a sub-pixel off */
+    throw e;
+   } finally {
+    if (seeded) (DT.value = 0.0005), (seeded = false); /* else a failed frame left the disocclusion test off for good */
+   }
   },
   dispose: () => {
    BGF.value = 1;

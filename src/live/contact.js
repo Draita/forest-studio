@@ -36,12 +36,13 @@ export function contactShadow({ cam, sun, depthP, vp, camN, camF, steps = 12 }) 
 }
 
 /* fogTex: texture node of vec4(fogged colour, T) where T is the pixel's fog transmittance (1 = clear). Returns the spread colour */
-export function fogBlur({ tex, sAt, s0, radius = 0.006, taps = 12 }) {
+/* rot01: the disc's rotation per pixel, 0..1. The default changes every frame, for a blur that runs before the temporal filter; after it, pass a fixed pattern */
+export function fogBlur({ tex, sAt, s0, radius = 0.006, taps = 12, rot01 = ign() }) {
  return Fn(() => {
   const c0 = tex.sample(screenUV);
   const s = s0.clamp(0, 1); /* scattered fraction at this pixel */
   const r = s.mul(radius); /* radius as a fraction of the frame height */
-  const rot = ign().mul(6.2831853);
+  const rot = rot01.mul(6.2831853);
   const acc = vec3(0).toVar();
   const wsum = float(0).toVar();
   Loop(taps, ({ i }) => {
