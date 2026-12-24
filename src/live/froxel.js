@@ -14,6 +14,7 @@ import { Fn, If, uniformArray, float, vec2, vec3, vec4, ivec2, uvec3, uniform, i
 import { FB0, FTOP, FKK, FOGD, FOGC, FARK, FPK, fogVols } from '../fog.js';
 import { valleyOff, cloudCover, cloudBand, FVK, FVO, FVW, CLD, CLY } from '../macro/atmos.js';
 import { S } from '../state.js';
+import { envK } from '../skyBalance.js';
 import LQ from './quality.json' with { type: 'json' }; /* fxt: Live fog handle start values */
 
 /* diffuse sky light that reaches a point under a fog layer of vertical optical depth tau: two-stream transmission of a conservative scatterer, 1 / (1 + 3/4 (1 - g) tau) (Eddington; Hillaire's multi-scatter fog sees the same fall-off). FXT.k scales the exponent (console handle) */
@@ -212,7 +213,7 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
     cly.value.copy(CLY.value);
     ambK.value = 0.75 * (1 - S.fog.aniso) * FXT.k;
     ambS.value = fxA();
-    fogS.value.copy(fogA.value).multiplyScalar(S.sky.intensity * 0.8 * Math.min(1, S.fog.glow * 1.4));
+    fogS.value.copy(fogA.value).multiplyScalar(S.sky.intensity * envK(S) * 0.8 * Math.min(1, S.fog.glow * 1.4));
     sunS.value = FXT.s;
     const V = fogVols(MAXV, fr.setFromProjectionMatrix(vpM.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse))); /* only the volumes in view: the grid's loop walks every one per froxel */
     V.forEach((v, j) => {

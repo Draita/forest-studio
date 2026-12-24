@@ -20,6 +20,7 @@ import { rngInit } from 'gpt/webgpu/nodes/random.wgsl.js';
 import { FOGD, FKK, FB0, FTOP, FOGC } from '../fog.js';
 import { fogDk, ambT, fxA, FXT } from './froxel.js';
 import { S } from '../state.js';
+import { envK } from '../skyBalance.js';
 import { MF } from '../macro/field.js';
 
 const DX = 16,
@@ -519,7 +520,7 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
    /* the snapped cascade-0 centre height, not the camera's: a vertical camera move changes it only when the grid scrolls, so it doesn't thaw the bake */
    const gl = Math.min(1, S.fog.glow * 1.4);
    u.fogA.value.copy(FOGC.value).multiplyScalar(FXT.L / Math.max(1e-3, (S.sky.intensity * 0.8 + S.sun.intensity * 0.57) * gl)); /* as froxel.js: FOGC's light level already holds the sun (.57), which dg_fl adds as its own term */
-   u.fogS.value.copy(u.fogA.value).multiplyScalar(S.sky.intensity * 0.8 * gl * fxA() * ambT((base[0].y + DY / 2) * SP[0]));
+   u.fogS.value.copy(u.fogA.value).multiplyScalar(S.sky.intensity * envK(S) * 0.8 * gl * fxA() * ambT((base[0].y + DY / 2) * SP[0]));
    /* a fresh quasi-random rotation of the ray set each frame (golden-ratio sequence): the probes see different directions over time */
    u.rot.value.setFromMatrix4(_m.makeRotationFromEuler(_e.set(frame * 2.399963, frame * 1.618034, frame * 0.754878)));
    /* bake, freeze, rebake (as baked probe volumes in games, with Lumen-style budgeted updates on change): with HYST 0.97 a probe settles in about 100 updates,
