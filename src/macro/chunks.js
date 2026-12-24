@@ -270,7 +270,7 @@ export const groundNodes = (m, win, tr) => {
   rf = (dx, dz) => mx_noise_float(vec3(P.x.add(dx).div(70), P.y.div(400), P.z.add(dz).div(70)).add(21.3)).abs().oneMinus().pow(2),
   gW = vec3(rf(5, 0).sub(rl1), 0, rf(0, 5).sub(rl1)).mul(fd(120, 2500).mul(14)),
   /* the triplanar weights from the 5 m slope texture's normal, smooth in space: from the face normal (cross of the screen derivatives) they were constant over each 10-20 m triangle of the mesh and jumped at its edges, and the rock photo's offset of the snow line (brk) with them: a saw along every crest */
-  nF = vec3(fs.x.negate(), 1, fs.y.negate()).normalize(),
+  nF = mix(vec3(fs.x.negate(), 1, fs.y.negate()).normalize(), normalWorld, fd(20, 500).mul(0.55)).normalize(), /* + the mesh's own (smooth, vertex) normal near the camera: the 5 m texture does not hold the 1-5 m relief of the near mesh, and a tilted bench or rib face read its photo from the wrong side (tight stripes) */
   nw = nF.abs().pow(4),
   nws = nw.div(nw.x.add(nw.y).add(nw.z)),
   nfa = smoothstep(900, 150, dist),
