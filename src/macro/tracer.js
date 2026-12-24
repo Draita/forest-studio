@@ -7,15 +7,17 @@ import { uniform } from 'three/tsl';
 import { snowMat } from '../snowmat.js';
 import { macro } from './world.js';
 import { MF } from './field.js';
-import { fillChunk, groundNodes } from './chunks.js';
+import { fillChunk, groundNodes, rockT } from './chunks.js';
+import { tangents, clipSquare, snowNear } from './tracerGround.js';
 import { ringPT, ringBake, RSPLIT } from './ring.js';
 import { treesOn, treesOff } from './forestPT.js';
 import { rocksPT, rocksPTOff } from './rockMesh.js';
 import { ROOT, NV, chunkIndex, selectChunks } from './chunkgrid.js';
 
-const CAP = 300, NEAR = 2500;
+const CAP = 300, NEAR = 2500, SMALL = 240; /* SMALL: the sharp tile round the camera, 240 m in 4096 px = 5.9 cm a texel */
 const eye = uniform(new THREE.Vector3()); /* the render camera: the rule's detail fades with the distance to it, not to the top-down bake camera */
-let tiles = [], bakeMat = null, ringMat = null, win = null, key = '';
+let tiles = [], bakeMat = null, ringMat = null, win = null, key = '', snowT = null;
+const tanAdded = []; /* geometries that got a tangent attribute for Render (taken off again in tracerOff) */
 const held = []; /* [mesh, its own material array] */
 
 function geometry(sel) {
@@ -27,6 +29,44 @@ function geometry(sel) {
   for (let i = 0; i < ci.length; i++) I[s * ci.length + i] = ci[i] + s * NV;
  });
  g.setIndex(new THREE.BufferAttribute(I, 1));
+ g.setAttribute('tangent', new THREE.BufferAttribute(tangents(A.position.array, A.normal.array, n, -1), 4));
+ return g;
+}
+
+/* the snow relief of Live's ground (chunks.js sN1 / sN2) as plain normal maps: the 80 m scan alone for the big tile (the uv is the chunks' 900 m one, repeat 900 / 80, negative in v: the map's v runs with +z
+   there, and the tangent's w is -1 to match), and the scan combined with its quarter turn at 20 m for the sharp tile; normalScale 2 is Live's strength. null until the scan has loaded. */
+function snowTex() {
+ const s = rockT.sn;
+ if (!s.image || !(s.image.width > 1) || s.image.complete === false) return snowT;
+ if (snowT) return snowT;
+ const rep = 900 / 80, set = t => (t.wrapS = t.wrapT = THREE.RepeatWrapping, t.repeat.set(rep, -rep), t.offset.set(-0.5 * rep, 0.5 * rep), t.colorSpace = THREE.NoColorSpace, t.anisotropy = 1, t.needsUpdate = true, t);
+ const base = set(s.clone()), w = s.image.width, h = s.image.height, c = document.createElement('canvas');
+ c.width = w;
+ c.height = h;
+ const g = c.getContext('2d', { willReadFrequently: true });
+ g.drawImage(s.image, 0, 0);
+ const d = g.getImageData(0, 0, w, h), o = snowNear(d.data, w, h);
+ g.putImageData(new ImageData(o, w, h), 0, 0);
+ return (snowT = { base, near: set(new THREE.CanvasTexture(c)) });
+}
+
+/* the near tile's triangles cut to a square (see tracerGround.js clipSquare), lifted 3 cm so they lie over the big tile */
+function clipped(gs, x0, z0, size) {
+ const parts = gs.map(g => {
+  const a = g.attributes, A = {};
+  for (const k of ['position', 'normal', 'color', 'uv', 'cf']) A[k] = [a[k].array, a[k].itemSize];
+  return clipSquare(A, g.index.array, x0, z0, x0 + size, z0 + size, 0.03);
+ }).filter(r => r.n), n = parts.reduce((q, r) => q + r.n, 0), g = new THREE.BufferGeometry();
+ if (!n) return null;
+ for (const k of ['position', 'normal', 'color', 'uv', 'cf']) {
+  const w = parts[0].A[k][1], arr = new Float32Array(n * w);
+  let o = 0;
+  for (const r of parts) (arr.set(r.A[k][0], o), (o += r.A[k][0].length));
+  g.setAttribute(k, new THREE.BufferAttribute(arr, w));
+ }
+ const N = g.attributes.normal.array;
+ for (let i = 0; i < n; i++) { const l = Math.hypot(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]) || 1; N[i * 3] /= l; N[i * 3 + 1] /= l; N[i * 3 + 2] /= l; }
+ g.setAttribute('tangent', new THREE.BufferAttribute(tangents(g.attributes.position.array, N, n, -1), 4));
  return g;
 }
 
@@ -76,11 +116,21 @@ function build(R, cam) {
  const sel = selectChunks(-w.wx, -w.wz, p.x, p.y, p.z, CAP, macro.S.M(p.x, p.z)), near = c => c.x0 >= nx && c.z0 >= nz && c.x0 + c.size <= nx + NEAR && c.z0 + c.size <= nz + NEAR;
  const gs = [sel.filter(near), sel.filter(c => !near(c))].map(geometry);
  tiles.forEach(t => (t.mesh.geometry.dispose(), t.mesh.material.dispose(), t.rt.dispose()));
+ const sn = snowTex();
  tiles = [[nx, nz, NEAR], [ox, oz, ROOT]].map((q, i) => {
-  const rt = bake(R, gs, ...q), mesh = new THREE.Mesh(gs[i], new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, side: THREE.DoubleSide }));
+  const rt = bake(R, gs, ...q), mesh = new THREE.Mesh(gs[i], new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, side: THREE.DoubleSide, ...(sn && { normalMap: sn.base, normalScale: new THREE.Vector2(2, 2) }) }));
   mesh.name = 'macroTracer' + i;
   return { mesh, rt };
  });
+ /* the sharp tile: 240 m round the camera (snapped to 50 m, like the rebuild key) in 4096 px, its own cut of the near geometry, the 80 m and 20 m snow relief combined */
+ {
+  const sx = Math.round(p.x / 50) * 50 - SMALL / 2, sz = Math.round(p.z / 50) * 50 - SMALL / 2, cg = clipped(gs, sx, sz, SMALL);
+  if (cg) {
+   const rt = bake(R, gs, sx, sz, SMALL), mesh = new THREE.Mesh(cg, new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, side: THREE.DoubleSide, ...(sn && { normalMap: sn.near, normalScale: new THREE.Vector2(2, 2) }) }));
+   mesh.name = 'macroTracerSharp';
+   tiles.push({ mesh, rt });
+  }
+ }
  /* the ring: 8 m texels to 16 km, 29 m past it */
  const c = [macro.world.wx, macro.world.wz].map(v => -v), far = macro.hz ? ringPT() : null;
  ringMat ??= ringBake(eye);
@@ -101,6 +151,7 @@ export function tracerOff(scene) {
  treesOff(scene);
  rocksPTOff(scene);
  held.splice(0).forEach(([o, m, w]) => o.material === w && (o.material = m));
+ tanAdded.splice(0).forEach(g => g.deleteAttribute('tangent'));
 }
 
 export function tracerOn(scene, cam, R) {
@@ -121,5 +172,8 @@ export function tracerOn(scene, cam, R) {
   const w = o.material.map(m => (m === snowMat ? win : m));
   held.push([o, o.material, w]);
   o.material = w;
+  /* the path tracer reads a normal map only where the geometry has tangents: the window ground has none, so it gets planar ones (its uv is the chunks' 900 m one) for as long as it is traced */
+  const g = o.geometry, a = g?.attributes;
+  if (a?.position && a.normal && a.uv && !a.tangent) (g.setAttribute('tangent', new THREE.BufferAttribute(tangents(a.position.array, a.normal.array, a.position.count, 1), 4)), tanAdded.push(g));
  });
 }
