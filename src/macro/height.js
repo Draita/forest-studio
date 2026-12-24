@@ -69,19 +69,19 @@ function mkFill(n) {
    the ground is relaxed to the angle of repose (talus .68, 34 degrees, a little varied): material moves down to the foot, where it lies as an apron. Walls keep their slopes. The 450 m
    window stays as it is. Returns the wall weight (0..1) for the 5 m stage, which keeps its small detail off the calm ground. */
 export function wallRelax(h, n, peaks, s, mtnH) {
-  const M = n * n, Lp = blur(h, n, 5), sL = slopeGrid(Lp, n), W = new Float32Array(M), T = new Float32Array(M), TH = globalThis.WTH ?? .68;
+  const M = n * n, Lc = blur(h, n, 20), Lp = blur(h, n, 5), sL = slopeGrid(Lp, n), W = new Float32Array(M), T = new Float32Array(M), TH = globalThis.WTH ?? .74;
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const c = j * n + i, x = i * CELL - HALF, z = j * CELL - HALF, rs = .65 * vn(x / 420 + 7.1, z / 420, s + 160) + .35 * vn(x / 170, z / 170 + 3, s + 161);
-    W[c] = Math.max(sstep(TH - .04, TH + .04, rs) * sstep(.4, .7, sL[c]) * sstep(450, 800, h[c]), sstep(.62, .74, h[c] / mtnH));
+    W[c] = Math.max(sstep(TH - .04, TH + .04, rs) * sstep(.4, .7, sL[c]) * sstep(450, 800, h[c]), sstep(.62, .74, h[c] / mtnH), sstep(80, 200, h[c] - Lc[c]) * sstep(450, 700, h[c])); /* crests and summits keep their rock */
   }
   for (const p of peaks) for (let j = Math.max(0, px2(p.z - 450) | 0); j <= Math.min(n - 1, px2(p.z + 450) | 0); j++) for (let i = Math.max(0, px2(p.x - 450) | 0); i <= Math.min(n - 1, px2(p.x + 450) | 0); i++) { const d = Math.hypot(i * CELL - HALF - p.x, j * CELL - HALF - p.z), c = j * n + i; W[c] = Math.max(W[c], 1 - sstep(250, 450, d)); }
-  const Ws = blur(W, n, 2);
+  const Ws = blur(W, n, 3);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const c = j * n + i, x = i * CELL - HALF, z = j * CELL - HALF, w = Math.min(1, Ws[c] * 1.6); Ws[c] = w;
+    const c = j * n + i, x = i * CELL - HALF, z = j * CELL - HALF, w = Math.min(1, Ws[c] * 1.45); Ws[c] = w;
     const win = 1 - sstep(450, 700, Math.max(Math.abs(x), Math.abs(z))); /* the opening window stays */
-    T[c] = (.64 + .09 * (2 * vn(x / 110, z / 110, s + 162) - 1) + .07 * (2 * vn(x / 320 + 3.3, z / 320, s + 163) - 1) + w * (4 - .66)) + win * 50;
+    T[c] = (.64 + .09 * (2 * vn(x / 110, z / 110, s + 162) - 1) + .07 * (2 * vn(x / 320 + 3.3, z / 320, s + 163) - 1) + w * w * (4 - .66));
   }
-  const q = NB.map(b => b[1] * n + b[0]);
+  const h0 = Float32Array.from(h), q = NB.map(b => b[1] * n + b[0]);
   const thermal = passes => {
   for (let pass = 0; pass < passes; pass++) {
     let moved = 0;
@@ -102,6 +102,8 @@ export function wallRelax(h, n, peaks, s, mtnH) {
     }
     thermal(globalThis.WPASS2 ?? 8); }
   for (let i = 0; i < n; i++) { h[i] = h[n + i]; h[M - 1 - i] = h[M - 1 - n - i]; h[i * n] = h[i * n + 1]; h[i * n + n - 1] = h[i * n + n - 2]; }
+  /* the opening window (450 m) and the valley floors (below 250 m) stay as they were: the relaxed ground fades in over 450-700 m and over 240-330 m of height; there the 5 m stage keeps its old (wall) rules */
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const c = j * n + i, keep = sstep(520, 800, Math.max(Math.abs(i * CELL - HALF), Math.abs(j * CELL - HALF))) * sstep(240, 330, h0[c]); h[c] = h0[c] + (h[c] - h0[c]) * keep; Ws[c] += (1 - Ws[c]) * (1 - keep); }
   globalThis.DBGW?.(Ws);
   return Ws;
 }
@@ -260,7 +262,8 @@ export function macroGrid(world = {}) {
       const inC = new Set(comp); let out = -1, ol = 1e9; for (const c of comp) { const r = recv[c]; if (r >= 0 && !inC.has(r) && filled[c] < ol) { ol = filled[c]; out = r; } } if (out < 0) continue;
       const cx = (sx / comp.length) * CELL - HALF, cz = (sz / comp.length) * CELL - HALF, ox = (out % n) * CELL - HALF, oz = (out / n | 0) * CELL - HALF, od = Math.hypot(ox - cx, oz - cz) || 1;
       let keep = false; for (const p of peaks) { const dx = p.x - cx, dz = p.z - cz, d = Math.hypot(dx, dz); if (d > 4500 || d < 1) continue; if (-((ox - cx) * dx + (oz - cz) * dz) / od / d < Math.cos(1.3)) continue; if (los(raw, cx, cz, lv + 3, p.x, p.z, p.h)) { keep = true; break; } }
-      if (!keep) keep = hs(out, 7, s) < (globalThis.LKP ?? 0); if (lv > (globalThis.LKMAX ?? 300)) keep = false; /* noise basins on the calm slopes are no lakes */
+      const far = Math.max(Math.abs(cx), Math.abs(cz)) > 900; /* the opening window keeps the old rule */
+      if (!keep) keep = hs(out, 7, s) < (far ? (globalThis.LKP ?? 0) : .25); if (far && lv > (globalThis.LKMAX ?? 300)) keep = false; /* noise basins on the calm slopes are no lakes */
       if (!keep) { for (const c of comp) h[c] = f2[c]; continue; }
       for (const c of comp) lakeId[c] = lakes.length; for (const c of comp) h[c] = raw[c];
       lakes.push({ x: cx, z: cz, r: Math.sqrt(comp.length * CELL * CELL / Math.PI), level: lv, outlet: out });

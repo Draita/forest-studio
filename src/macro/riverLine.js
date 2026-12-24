@@ -69,6 +69,8 @@ export function riverLine(raw, hAt) {
   if (!any) break;
   for (let i = 0; i < out.length; i++) (out[i][0] = nx[i][0]), (out[i][1] = nx[i][1]);
  }
+ // points that bunch up (a spline kink where the course doubles back) fold the banks: points closer than 1.5 m to the last kept one go
+ for (let i = out.length - 2, last = out.length - 1; i > 0; i--) { if (Math.hypot(out[i][0] - out[last][0], out[i][1] - out[last][1]) < 1.5) { out.splice(i, 1); last = i; } else last = i; }
  return out;
 }
 export const riverLines = (rivers, hAt) => (rivers ?? []).filter(l => l.length > 2).map(l => riverLine(l, hAt));

@@ -82,7 +82,7 @@ export function fineGrid({ h, water, lakeId, mtnH, s, wall = null }) {
   const n = NF, M = n * n; const up = upsample(h); const f = Float32Array.from(up), recv = new Int32Array(M), order = new Int32Array(M), deg = new Uint8Array(M), w = new Float32Array(M), wn = new Float32Array(M), Fm = new Float32Array(M);
   const TF = new Float32Array(NF * NF); /* talus factor per cell: calm slopes stop at about 35 degrees, walls at the old limit */
   WALL = new Float32Array(NF * NF); if (wall) { for (let j = 0; j < NF; j++) for (let i = 0; i < NF; i++) { const a = Math.min(N - 2, i / FR | 0), b = Math.min(N - 2, j / FR | 0), fx = sm3(i / FR - a), fy = sm3(j / FR - b); WALL[j * NF + i] = bl2(wall, b * N + a, fx, fy); } } else WALL.fill(1);
-  for (let c = 0; c < NF * NF; c++) TF[c] = .52 + .48 * WALL[c];
+  for (let c = 0; c < NF * NF; c++) TF[c] = .52 + .48 * WALL[c] * WALL[c];
   const g1 = mkn(110, s + 401), g2 = mkn(47, s + 402), g3 = mkn(19, s + 403);
   const SQ = new Float64Array(4001); /* acc counts whole cells: the root once per value */
   const K = 6, rounds = 2, its = 4, TAL = 1.25, NB = [1, n, n + 1, n - 1], ND = [1, 1, 1.414, 1.414].map(v => v * FCELL), LM = ND.map(v => TAL * v);
@@ -121,12 +121,50 @@ export function fineGrid({ h, water, lakeId, mtnH, s, wall = null }) {
   if (!globalThis.NOTRUNK) trunks(f, lastAcc, wn, n, s, mtnH);
   if (!globalThis.NOBRK) breakup(f, lastAcc, wn, n, s, mtnH);
   if (!globalThis.NOBW) bigWalls(f, h, wn, n, s);
+  if (!globalThis.NOCALM) calmCreases(f, wn, n, s, mtnH);
   if (!globalThis.NORK) rockify(f, wn, n, s);
   if (!globalThis.NOCAP) capBumps(f, wn, n);
   for (let c = 0; c < M; c++) f[c] = Math.min(f[c], mtnH);
   return f;
 }
 
+
+/* The calm ground (25-38 degrees) is not smooth cream: planar facets that meet in crisp creases. Everything runs along the fall line (the smoothed downhill direction, so the lines are continuous from the walls
+   down to the valley): V-shaped gullies 3-7 m deep every 80-250 m that join downward (two scales, the fine one a branch of the coarse), sharp spurs between them fanning out below a summit, and rock ribs
+   (outcrops 5-14 m high, 15-30 m wide, 60-150 m long) on 10-20 % of the flank, more towards the crest. Weight: the calm ground (1 - WALL) above the treeline on slopes over about 20 degrees. */
+function calmCreases(f, w, n, s, mtnH) {
+  const G = 2, g = ((n - 1) / G | 0) + 1, M = n * n, GX = new Float32Array(g * g), GZ = new Float32Array(g * g);
+  const lo = new Float32Array(g * g); for (let b = 0; b < g; b++) for (let a = 0; a < g; a++) lo[b * g + a] = f[b * G * n + a * G];
+  const bl = (X, r) => { let A = X; for (let p = 0; p < 3; p++) { const B = new Float32Array(g * g), T = new Float32Array(g * g); for (let j = 0; j < g; j++) { let sum = 0, cnt = 0; for (let i = -r; i <= r; i++) { if (i >= 0 && i < g) { sum += A[j * g + i]; cnt++; } } for (let i = 0; i < g; i++) { T[j * g + i] = sum / cnt; const a = i - r, b = i + r + 1; if (a >= 0) { sum -= A[j * g + a]; cnt--; } if (b < g) { sum += A[j * g + b]; cnt++; } } } for (let i = 0; i < g; i++) { let sum = 0, cnt = 0; for (let j = 0; j <= r && j < g; j++) { sum += T[j * g + i]; cnt++; } for (let j = 0; j < g; j++) { B[j * g + i] = sum / cnt; const a = j - r, b = j + r + 1; if (a >= 0) { sum -= T[a * g + i]; cnt--; } if (b < g) { sum += T[b * g + i]; cnt++; } } } A = B; } return A; };
+  const sm = bl(lo, 12); /* the 300 m ground: its downhill is the fall line */
+  for (let b = 1; b < g - 1; b++) for (let a = 1; a < g - 1; a++) { GX[b * g + a] = sm[b * g + a + 1] - sm[b * g + a - 1]; GZ[b * g + a] = sm[(b + 1) * g + a] - sm[(b - 1) * g + a]; }
+  const GXs = bl(GX, 4), GZs = bl(GZ, 4), src = Float32Array.from(f), D = new Float32Array(n * n);
+  const cr = (x, z, sd) => Math.abs(2 * vn(x, z, sd) - 1); /* 0 on the crease, 1 midway */
+  const V = (c, wd) => Math.max(0, 1 - c / wd); /* a sharp V of relative width wd */
+  for (let j = 2; j < n - 2; j += G) for (let i = 2; i < n - 2; i += G) {
+    const c = j * n + i, wt = w[c]; if (!wt) continue;
+    const h = src[c], hf = h / mtnH; if (h < 330) continue;
+    const gx = (src[c + 2] - src[c - 2]) / (4 * FCELL), gz = (src[c + 2 * n] - src[c - 2 * n]) / (4 * FCELL), sl = Math.hypot(gx, gz), ca = sstep(.3, .5, sl); if (!ca) continue;
+    const a = i >> 1, b = j >> 1, o = b * g + a; if (a < 1 || b < 1 || a >= g - 1 || b >= g - 1) continue;
+    let fx = GXs[o], fz = GZs[o]; const fl = Math.hypot(fx, fz) || 1; fx /= fl; fz /= fl; /* uphill, unit */
+    const X = i * FCELL, Z = j * FCELL, u = X * fx + Z * fz, v = -X * fz + Z * fx; /* u up the fall line, v across */
+    const wall = 1 - (WALL[c] ?? 0), crest = .35 + .65 * sstep(.35, .7, hf);
+    const warp = 40 * (vn(X / 300, Z / 300, s + 1201) - .5);
+    /* the coarse V gullies: across wavelength 150-250 m, long along the line; the fine ones branch off, joining downward */
+    const gv = cr((v + warp) / 190, u / 520, s + 1202), g2 = cr((v + warp * .6) / 70 + 3.1, u / 190, s + 1203), g2m = sstep(.1, .5, 1 - gv * .6);
+    let dz = -(3 + 4 * vn(X / 400, Z / 400, s + 1204)) * V(gv, .16) - 2.6 * g2m * V(g2, .18) * (.5 + .5 * sstep(.2, .6, vn(X / 250, Z / 250, s + 1205)));
+    /* the spurs: sharp crests between the gullies, higher where the gullies are far */
+    dz += 2.4 * V(1 - gv, .18) * crest;
+    /* rock ribs */
+    const rm = sstep(.72, .84, vn(X / 140 + 9, Z / 140, s + 1206) * (.85 + .3 * crest)), rb = cr((v + 20 * (vn(X / 60, Z / 60, s + 1207) - .5)) / 30, u / 120, s + 1208);
+    dz += rm * (5 + 9 * vn(X / 90, Z / 90, s + 1209)) * V(rb, .5);
+    D[c] = dz * (globalThis.CAMP ?? 1.7) * wall * wt * ca;
+  }
+  /* the lattice cells in between: bilinear fill from the even cells */
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { if (!(i & 1) && !(j & 1) && i >= 2 && j >= 2 && i < n - 2 && j < n - 2) continue; const i0 = Math.min(n - 3, Math.max(2, i & ~1)), j0 = Math.min(n - 3, Math.max(2, j & ~1)), i1 = Math.min(n - 3, i0 + 2), j1 = Math.min(n - 3, j0 + 2), fx = (i - i0) / 2, fy = (j - j0) / 2; D[j * n + i] = (D[j0 * n + i0] * (1 - fx) + D[j0 * n + i1] * fx) * (1 - fy) + (D[j1 * n + i0] * (1 - fx) + D[j1 * n + i1] * fx) * fy; }
+  if (globalThis.DBGC) { let mx = 0, nz = 0; for (let c = 0; c < M; c++) { mx = Math.max(mx, Math.abs(D[c])); if (D[c]) nz++; } console.log("calm D", mx, nz); }
+  for (let c = 0; c < M; c++) f[c] += D[c] * HOLD[c];
+}
 
 /* Directional opening: a bump shorter than 60 m in every direction (a saw tooth on a ridge, a cone) is cut toward the lowest ground that still joins it along some line.
    open(x) = max over 8 orientations of the longest-reach segments (about 60 m: 13 cells on an axis, 9 on a diagonal, 6 on a knight step) holding x of the minimum height on the segment.

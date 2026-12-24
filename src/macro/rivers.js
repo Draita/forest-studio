@@ -90,13 +90,15 @@ export function ribbonGeo(lines, M, wx, wz) {
  const I = [];
  for (const l of lines) {
   const base = P.length / 3;
+  /* on a tight bend the inner bank stays inside the turn radius (also of the neighbours), or the strip folds over and faces down */
+  const HW = l.map((p, i) => { let w = p[2] / 2; if (i && i < l.length - 1) { const q = l[i - 1], r = l[i + 1], d1 = Math.hypot(p[0] - q[0], p[1] - q[1]), d2 = Math.hypot(r[0] - p[0], r[1] - p[1]), ang = Math.abs(Math.atan2((p[0] - q[0]) * (r[1] - p[1]) - (p[1] - q[1]) * (r[0] - p[0]), (p[0] - q[0]) * (r[0] - p[0]) + (p[1] - q[1]) * (r[1] - p[1]))); if (ang > 1e-3) w = Math.min(w, Math.max(.2, .12 * (d1 + d2) / ang)); } return w; }).map((w, i, A) => Math.min(w, A[Math.max(0, i - 1)] * 2.5, A[Math.min(A.length - 1, i + 1)] * 2.5));
   for (let i = 0; i < l.length; i++) {
    const a = l[Math.max(0, i - 1)];
    const b = l[Math.min(l.length - 1, i + 1)];
    const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
    const nx = -(b[1] - a[1]) / d;
    const nz = (b[0] - a[0]) / d;
-   const hw = l[i][2] / 2;
+   const hw = HW[i];
    const x = l[i][0] - wx;
    const z = l[i][1] - wz;
    const y = Math.min(M(x, z), M(x + nx * hw, z + nz * hw), M(x - nx * hw, z - nz * hw)) + 0.25;
