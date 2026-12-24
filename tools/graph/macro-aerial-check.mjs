@@ -2,8 +2,12 @@
    1. no lattice: pits of the 20 m height grid that stand in rows, and the strongest regular wave in the holes of a closed painted stand on level ground (peak of the holes' power spectrum over its mean: 1 = the same
       everywhere, pure chance gives about ln(number of waves));
    2. the forest's tone: a stand as Live draws it (thinned, fading trees over the painted canopy) against the same stand with every tree and no paint, at each distance of the hand-over;
-   3. the river: the water a stream shows in all has to stay the same as the pixel grows, its darkest pixel has to fall with the stream's width in pixels, and part of its length is closed. */
+   3. the river: the water a stream shows in all has to stay the same as the pixel grows, its darkest pixel has to fall with the stream's width in pixels, and part of its length is closed;
+   4. shimmer: what one sample a pixel misses of the far ground. */
+import fs from 'fs';
+import os from 'os';
 import path from 'path';
+import { execFileSync } from 'child_process';
 import { world, camera, heights, march, shade, splat } from './aerialGround.mjs';
 import { texDirty } from './tslcpu.mjs';
 const root = path.resolve(process.argv[2] ?? path.join(import.meta.dirname, '../..')), w = await world(root), M = heights(w), lum = (a, o = 0) => 0.2126 * a[o] + 0.7152 * a[o + 1] + 0.0722 * a[o + 2];
@@ -28,7 +32,7 @@ const ok = (n, c, t) => { if (!c) bad++; console.log(`${c ? 'ok  ' : 'FAIL'} ${n
 }
 /* 2. closed stands seen under 25 degrees */
 {
- const { N, CELL, HALF } = w.CM, map = w.map, at = (x, z) => (Math.floor((z + w.wz + HALF) / CELL) * N + Math.floor((x + w.wx + HALF) / CELL)) * 4, sites = [], G = w.tex.shTex.image.data, D = [700, 1300, 1600, 1900, 2200, 2500, 2800, 3500];
+ const { N, CELL, HALF } = w.CM, map = w.map, at = (x, z) => (Math.floor((z + w.wz + HALF) / CELL) * N + Math.floor((x + w.wx + HALF) / CELL)) * 4, sites = [], G = w.tex.shTex.image.data, D = [300, 400, 500, 600, 700, 850, 1000, 1150, 1300, 1450, 1600, 1750, 1900, 2050, 2200, 2350, 2500, 2650, 2800, 3500];
  for (let z = -3200; z <= 3200 && sites.length < 60; z += 200) for (let x = -3600; x <= 3600; x += 200) {
   let c = 0, k = 0, b = 0; for (let v = -80; v <= 80; v += 16) for (let u = -80; u <= 80; u += 16) { const q = at(x + u, z + v); c += map[q + 1]; b += map[q + 2]; k++; }
   if (c / k > 150 && Math.abs(M(x + 80, z) - M(x - 80, z)) < 70 && Math.abs(M(x, z + 80) - M(x, z - 80)) < 70) sites.push([x, z, b / k / 255]);
@@ -49,8 +53,10 @@ const ok = (n, c, t) => { if (!c) bad++; console.log(`${c ? 'ok  ' : 'FAIL'} ${n
  const m = D.map((_, i) => { let a = 0, b = 0, k = 0; use.forEach((_, s) => { if (drawn[s][i] != null && ref[s][i] != null) a += drawn[s][i], b += ref[s][i], k++; }); return [a / k, b / k]; });
  console.log(`     ${use.length} stands, conifer share ${use.map(s => s[2].toFixed(1)).join(' ')}`);
  console.log(D.map((d, i) => `     ${d} m: drawn ${m[i][0].toFixed(3)}, every tree ${m[i][1].toFixed(3)}, ${((m[i][0] / m[i][1] - 1) * 100).toFixed(0)} %`).join('\n'));
- const h = D.map((d, i) => [d, m[i][0] / m[i][1] - 1]).filter(([d]) => d >= 1900 && d <= 2800), st = Math.max(...D.slice(1).map((d, i) => (d > 1900 && d <= 2800 ? Math.abs(m[i + 1][0] / m[i][0] / (m[i + 1][1] / m[i][1]) - 1) : 0)));
- ok('forest tone at the hand-over', h.every(([, e]) => Math.abs(e) < 0.1) && st < 0.1, `1900 to 2800 m within ${(Math.max(...h.map(([, e]) => Math.abs(e))) * 100).toFixed(1)} % of the stand with every tree, largest step ${(st * 100).toFixed(1)} % (at most 10)`);
+ const e = m.map(([a, b]) => a / b - 1), far = D.map((d, i) => i).filter(i => D[i] >= 500 && D[i] <= 2800), st = D.map((d, i) => (i && d <= 2800 ? Math.abs((1 + e[i]) / (1 + e[i - 1]) - 1) : 0)), worst = I => I.reduce((a, i) => Math.max(a, Math.abs(e[i])), 0);
+ ok('forest tone where the trees thin out', worst(far) < 0.15, `500 to 2800 m within ${(worst(far) * 100).toFixed(1)} % of the stand with every tree (at most 15)`);
+ ok('forest tone at the hand-over', worst(far.filter(i => D[i] >= 1900)) < 0.1, `1900 to 2800 m within ${(worst(far.filter(i => D[i] >= 1900)) * 100).toFixed(1)} % (at most 10)`);
+ ok('no ring of another tone', Math.max(...st) < 0.06, `from one distance to the next (100 to 150 m), 300 to 2800 m, the tone against every tree changes by at most ${(Math.max(...st) * 100).toFixed(1)} % (at most 6), at ${D[st.indexOf(Math.max(...st))]} m`);
 }
 /* 1b. level ground, a closed conifer stand everywhere, sun: only the canopy's own noise is left */
 {
@@ -70,6 +76,13 @@ const ok = (n, c, t) => { if (!c) bad++; console.log(`${c ? 'ok  ' : 'FAIL'} ${n
   res.push([D, top, Math.log(P.length)]);
  }
  ok('no lattice in the painted stands', res.every(([, t, l]) => t[0] < l * 1.8), res.map(([D, t, l]) => `${D} m: strongest wave ${t[0].toFixed(1)} x the mean (${t[1].toFixed(0)} m, ${t[2].toFixed(0)} degrees), chance ${l.toFixed(1)}`).join('; '));
+}
+/* 4. shimmer: the ground of the aerial picture (macro-aerial-look.mjs, a slope of stands and clearings about 3 km away) with one sample a pixel, as the card draws it, against nine: what differs is what flickers as the camera moves */
+{
+ const crop = [440, 530, 520, 575], W = crop[2] - crop[0], H = crop[3] - crop[1], dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aerial-')), L = [1, 3].map(ss => { const f = path.join(dir, ss + '.bin'); execFileSync(process.execPath, [path.join(import.meta.dirname, 'macro-aerial-look.mjs'), path.join(dir, 'o.png'), crop.join(','), root], { env: { ...process.env, SS: ss, NOTREES: 1, DUMP: f }, stdio: 'ignore' }); const b = fs.readFileSync(f), a = new Float32Array(b.buffer, b.byteOffset, b.length / 4), o = new Float64Array(W * H); for (let i = 0; i < W * H * ss * ss; i++) { const x = i % (W * ss), y = Math.floor(i / (W * ss)); o[Math.floor(y / ss) * W + Math.floor(x / ss)] += lum(a, i * 3) / ss / ss; } return o; });
+ fs.rmSync(dir, { recursive: true });
+ const mean = L[1].reduce((a, b) => a + b, 0) / (W * H), con = Math.sqrt(L[1].reduce((a, b) => a + (b - mean) ** 2, 0) / (W * H)), rms = Math.sqrt(L[0].reduce((a, b, i) => a + (b - L[1][i]) ** 2, 0) / (W * H));
+ ok('shimmer of the far ground', rms < 0.0238, `one sample a pixel is ${rms.toFixed(4)} off the mean of nine (rms; at most 0.0238: the smooth paint before it had 0.019), contrast of the picture ${con.toFixed(3)}`);
 }
 console.log(bad ? `${bad} FAILED` : 'all ok');
 process.exitCode = bad ? 1 : 0;
