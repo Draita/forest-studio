@@ -1,6 +1,7 @@
 /* The rock tiles on screen (rockTiles.js has the geometry and the bookkeeping, pure): one mesh per tile with the chunk material, built in the chunk workers (chunkWorker.js, a { tile } job), uploaded 2 a frame.
    chunks.js calls updateRockTiles once a frame (after its own dispatch, so chunks go first). localStorage noRockTiles = 1 switches them off. */
 import * as THREE from 'three/webgpu';
+import { fillSkyAttr, onSkyBake } from './skybake.js';
 import { TILE, tileInfo, tilesWanted, makeTileBook, tileKey, tileG } from './rockTiles.js';
 
 const book = makeTileBook(), meshes = new Map(), info = new Map(), inq = [], hooked = new WeakSet();
@@ -22,6 +23,9 @@ const growStep = (m, now) => {
  P.needsUpdate = true;
  if (s0 >= 1) { A.set(G.fin); m.userData.grow = null; growing.delete(m); }
 };
+/* the sky view per vertex, like the chunks under the tiles (the chunk material reads attribute 'sky'; missing it the tile would be black) */
+const skyFill = (g, w) => { const a = g.attributes.sky; fillSkyAttr(a.array, g.attributes.position.array, w?.wx ?? 0, w?.wz ?? 0, 1.2); a.needsUpdate = true; };
+onSkyBake(() => { for (const m of meshes.values()) skyFill(m.geometry, lastEnv?.world); });
 function mesh(r, root, mat, t0) {
  const g = new THREE.BufferGeometry();
  g.setAttribute('position', new THREE.BufferAttribute(r.pos, 3));
@@ -29,6 +33,8 @@ function mesh(r, root, mat, t0) {
  g.setAttribute('color', new THREE.BufferAttribute(r.col, 3));
  g.setAttribute('uv', new THREE.BufferAttribute(r.uv, 2));
  g.setAttribute('cf', new THREE.BufferAttribute(new Float32Array(r.nv * 3), 3));
+ g.setAttribute('sky', new THREE.BufferAttribute(new Float32Array(r.nv).fill(1), 1));
+ skyFill(g, lastEnv?.world);
  g.setIndex(new THREE.BufferAttribute(r.idx, 1));
  g.boundingSphere = new THREE.Sphere(new THREE.Vector3((r.i + 0.5) * TILE, (r.lo + r.hi) / 2, (r.j + 0.5) * TILE), Math.hypot(TILE * 0.72, (r.hi - r.lo) / 2) + 1);
  const m = new THREE.Mesh(g, mat);
