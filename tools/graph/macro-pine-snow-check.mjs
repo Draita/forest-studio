@@ -6,7 +6,7 @@ import fs from 'fs';
 import zlib from 'zlib';
 import path from 'path';
 import os from 'os';
-import { potential, thresholdFor, thresholdAt, bakeSnow, cover, shareOf, SHARE, SNOW_LIN } from '../../src/macro/pineSnow.js';
+import { potential, thresholdFor, thresholdAt, bakeSnow, cover, shareOf, SHARE, SNOW_LIN, snowCard } from '../../src/macro/pineSnow.js';
 const out = process.argv[2] || path.join(os.tmpdir(), 'macro-pine-snow'); /* never the working directory */
 fs.mkdirSync(out, { recursive: true });
 const rnd = (() => { let s = 12345; return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296); })();
@@ -87,5 +87,20 @@ png('pine_side.png', PW * rows.length, PH, sheet2);
 const mid = (res[2].white / res[2].vis) * 100, hi = (res[1].white / res[1].vis) * 100, lo = (res[3].white / res[3].vis) * 100;
 console.log(`share range ${lo.toFixed(1)} - ${hi.toFixed(1)} % (middle ${mid.toFixed(1)}), the near, cutout and Render middle values are the same texture`);
 const eq = res[2].white === res[4].white && res[4].white === res[5].white;
-console.log(eq ? 'ALL OK' : 'FAILED');
-process.exit(eq && hi < 60 && lo > 5 ? 0 : 1);
+/* Render mode with the scene's real card colour (dark green, x LIFT): a fully snowed texel must come out as snow and a bare one as the needles' own colour (dividing the green out of the snow clipped it to light green) */
+const lin8 = v => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4), CARD = [0.093, 0.117, 0.068], sc = snowCard(CARD, LIFT), rd = bakeSnow(A, pot, thrMid, SNOW_LIN, sc.mul);
+let eS = 0, eN = 0, nS = 0;
+for (let i = 0; i < W * H; i++) {
+ if (pot.al[i] < 0.5) continue;
+ const c = cover(pot.P[i], thrMid);
+ if (c > 0 && c < 1) continue;
+ if (c) nS++;
+ for (let k = 0; k < 3; k++) {
+  const got = lin8(rd[i * 4 + k]) * sc.color[k] * LIFT[k], want = c ? SNOW_LIN[k] : Math.min(sc.color[k], lin8(A[i * 4 + k]) * CARD[k]) * LIFT[k];
+  if (c) eS = Math.max(eS, Math.abs(got - want)); else eN = Math.max(eN, Math.abs(got - want));
+ }
+}
+const pt = nS > 100 && eS < 0.01 && eN < 0.01;
+console.log(`${pt ? 'ok  ' : 'FAIL'} Render card: ${nS} snowed texels, snow off by at most ${eS.toFixed(4)}, needles by ${eN.toFixed(4)} (linear)`);
+console.log(eq && pt ? 'ALL OK' : 'FAILED');
+process.exit(eq && pt && hi < 60 && lo > 5 ? 0 : 1);

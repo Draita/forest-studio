@@ -59,14 +59,21 @@ export function thresholdFor(pot, share) {
 }
 export const thresholdAt = (thrHi, thrLo, k) => thrHi + (thrLo - thrHi) * k; // k 0 = most snowed tree .. 1 = least
 /* the card texture with snow baked in at one threshold (for the cutout bake and Render mode): RGBA8 copy; lift = the multiplier the card material applies later, divided out of the snow colour */
-export function bakeSnow(d, pot, thr, lift) {
+/* Render mode's card: the snow stored as plain white, the material colour carrying its brightness (lift = the instance tint x the crown's mean tint). Dividing the green card colour out of the snow instead needed
+   texels up to 5 times white: they clipped, and the snow came out as light green needles. mul = the needles' factor that keeps their colour */
+export const snowCard = (color, lift) => {
+ const c = SNOW_LIN.map((s, k) => s / lift[k]);
+ return { color: c, mul: color.map((v, k) => v / c[k]) };
+};
+/* mul = a factor on the needles (snowCard), 1 = as they are */
+export function bakeSnow(d, pot, thr, lift, mul = null) {
  const o = new Uint8ClampedArray(d), n = pot.P.length;
  for (let i = 0; i < n; i++) {
   if (pot.al[i] < 0.5) continue;
   const c = cover(pot.P[i], thr);
-  if (c <= 0) continue;
+  if (c <= 0 && !mul) continue;
   for (let k = 0; k < 3; k++) {
-   const base = dec(d[i * 4 + k]), snow = SNOW_LIN[k] / lift[k];
+   const base = dec(d[i * 4 + k]) * (mul ? mul[k] : 1), snow = SNOW_LIN[k] / lift[k];
    o[i * 4 + k] = enc(base + (snow - base) * c);
   }
  }

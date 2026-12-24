@@ -4,7 +4,7 @@
 // Main-thread work per frame is capped at BUDGET_MS: result intake, then the culling plan (a diff against the active set).
 import * as THREE from 'three/webgpu';
 import { Fn, positionPrevious, positionGeometry, vertexColor, materialColor, normalWorld, attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, fwidth, log2, select, normalView, screenCoordinate, hash, frameId, instanceColor } from 'three/tsl';
-import { potential, thresholdFor, thresholdAt, bakeSnow, SHARE, SNOW_LIN, COVER_W } from './pineSnow.js';
+import { potential, thresholdFor, thresholdAt, bakeSnow, snowCard, SHARE, SNOW_LIN, COVER_W } from './pineSnow.js';
 import { LODK, lodGeo, noFoot, slimFoot } from '../gen/lod.js';
 import FW from './forestWorker.js?worker&inline';
 import { macro, onMacro } from './world.js';
@@ -237,7 +237,7 @@ const snowData = map => {
  SNOWD.set(map, e);
  return e;
 };
-/* the card texture with snow baked in at the middle threshold, the card colour and LIFT divided out of the snow (plain texture: cutout bake and Render mode) */
+/* the card texture with snow baked in at the middle threshold (Render mode), the snow as white and its brightness in the card colour (pineSnow.js snowCard) */
 const meanTint = g => {
  const a = g?.attributes.color, t = [0, 0, 0];
  if (!a) return [1, 1, 1];
@@ -248,21 +248,21 @@ const meanTint = g => {
 export const snowBaked = (m, geo) => {
  const e = snowData(m.map);
  if (!e) return null;
- let t = SNOWB.get(m);
- if (t) return t;
+ let r = SNOWB.get(m);
+ if (r) return r;
  const g = m.vertexColors ? meanTint(geo) : [1, 1, 1], /* a plain texture has no vertex colour to divide by: the crown's mean green instead */
-  lift = [LIFT.r * m.color.r * g[0], LIFT.g * m.color.g * g[1], LIFT.b * m.color.b * g[2]].map(v => Math.max(1e-3, v)),
-  o = bakeSnow(e.d, e.pot, thresholdAt(e.hi, e.lo, 0.5), lift);
- t = likeMap(m.map, new Uint8Array(o.buffer), e.w, e.h, m.map.colorSpace);
- SNOWB.set(m, t);
- return t;
+  k = snowCard(m.color.toArray(), [LIFT.r * g[0], LIFT.g * g[1], LIFT.b * g[2]]),
+  o = bakeSnow(e.d, e.pot, thresholdAt(e.hi, e.lo, 0.5), SNOW_LIN, k.mul);
+ r = { map: likeMap(m.map, new Uint8Array(o.buffer), e.w, e.h, m.map.colorSpace), color: new THREE.Color(...k.color) };
+ SNOWB.set(m, r);
+ return r;
 };
 /* Render mode: a clone of the pine card material over the baked texture */
 export const snowCardPT = (m, geo) => {
  const t = snowBaked(m, geo);
  if (!t) return m;
  let c = SNOWB.get(m.userData);
- if (!c) (c = Object.assign(m.clone(), { map: t, alphaTest: 0, transparent: true, transmission: 0.2, ior: 1, thickness: 0 })), SNOWB.set(m.userData, c); /* soft edges and a little light through, as main.js cardMats gives the scene's own cards */
+ if (!c) (c = Object.assign(m.clone(), { ...t, alphaTest: 0, transparent: true, transmission: 0.2, ior: 1, thickness: 0 })), SNOWB.set(m.userData, c); /* soft edges and a little light through, as main.js cardMats gives the scene's own cards */
  return c;
 };
 /* cover of a card texel at threshold thr, moved by clumps in the tree's own metres: whole boughs white, others green. The card's fine pattern alone averaged to a pale green wash a few trees away; near mesh
