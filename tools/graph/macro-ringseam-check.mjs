@@ -7,9 +7,9 @@ const bad = [], ok = (c, m) => (console.log((c ? 'ok   ' : 'FAIL ') + m), c || b
 const g = macroGrid(W), hz = horizonGrid(W, g, 300, -200);
 let dh = 0, kink = 0, sIn = 0, sOut = 0, n = 0, worst = 0;
 const L = 90; /* the ring's first vertex step */
-for (let k = 0; k < 200; k++) {
- const t = -4900 + (k / 199) * 9800, e = [[t, 1], [t, -1]][k & 1][1], x = t, z = e * HALF; /* the +-z edges (x edges alike by the grid's symmetry of construction) */
- const h = d => ringH(hz, g, x, z + e * d);
+for (let k = 0; k < 400; k++) {
+ const t = -4900 + ((k % 200 >> 1) / 99) * 9800, e = k & 1 ? -1 : 1, ax = k < 200 ? 0 : 1, x = ax ? e * HALF : t, z = ax ? t : e * HALF; /* k < 200: the +-z edges, the rest the +-x edges */
+ const h = d => ringH(hz, g, x + (ax ? e * d : 0), z + (ax ? 0 : e * d));
  dh = Math.max(dh, Math.abs(h(0.5) - h(-0.5)));
  const sin = (h(-0) - h(-L)) / L * e, sout = (h(L) - h(0)) / L * e; /* slope along +outward */
  kink = Math.max(kink, Math.abs(sout - sin)); sIn += Math.abs(sin); sOut += Math.abs(sout); n++;
