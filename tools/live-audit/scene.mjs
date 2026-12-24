@@ -1,9 +1,10 @@
 /*
  * scene - one still of a whole scene exactly as the app's Live quick render draws it, from any camera position and rotation. Hidden Edge (quickd.mjs) behind the GPU guard (gpu-guard.mjs).
- *   node tools/live-audit/scene.mjs "Fog Grove" [--pos x,y,z] [--rot x,y,z] [--focal 35] [--preset draft|good] [--w 1600] [--out file.png]
+ *   node tools/live-audit/scene.mjs "Fog Grove" [--pos x,y,z] [--rot x,y,z] [--focal 35] [--preset draft|good] [--w 1600] [--size 1280x900] [--out file.png]
  * The scene is a preset name or a .json / .forest file.
  *   --pos  metres, y above the ground (as in the scene files). Default: the scene's camera
  *   --rot  degrees: x tilt (+ up), y heading (+ left, 0 looks along -z), z roll. Default: the scene's camera, or its target when --pos moves it
+ *   --size the app window while the scene loads (default 1280x900). The 10 km map loads under the guard's limit at 900x600; the still keeps its own width (--w)
  * Prints the camera it used, ready to paste back. Default output: shots/render/<scene>.png
  * Exit 1: bad input or the render failed. Exit 2: could not run safely (card busy or not answering, guard stopped it, not on the NVIDIA card).
  */
@@ -28,7 +29,7 @@ function options() {
  const names = [];
  const args = process.argv.slice(2);
  for (let i = 0; i < args.length; i++) {
-  const m = /^--(pos|rot|focal|preset|w|out)(?:=(.*))?$/.exec(args[i]);
+  const m = /^--(pos|rot|focal|preset|w|size|out)(?:=(.*))?$/.exec(args[i]);
   if (m) o[m[1]] = m[2] ?? args[++i];
   else if (args[i].startsWith('--')) throw stop(`unknown option ${args[i]}`);
   else names.push(args[i]);
@@ -40,6 +41,7 @@ function options() {
   if (o[k].length !== 3 || !o[k].every(Number.isFinite)) throw stop(`--${k} is three numbers: x,y,z`);
  }
  for (const k of ['focal', 'w']) if (k in o && !((o[k] = +o[k]) > 0)) throw stop(`--${k} is a positive number`);
+ if (o.size && !/^\d+x\d+$/.test(o.size)) throw stop('--size is WIDTHxHEIGHT');
  if (!['draft', 'good'].includes(o.preset)) throw stop('--preset is draft or good');
  const file = /\.(json|forest)$/i.test(names[0]);
  if (file) {
@@ -153,7 +155,7 @@ try {
  for (let i = 0; i < 40 && !watched(); i++) await sleep(250);
  if (!watched()) throw stop('the GPU guard did not start: ' + guardLog.trim().slice(-200), 2);
  console.log('starting the app (the first run is slower)');
- const start = await quickd(['start'], 240000, /^started/m);
+ const start = await quickd(['start', ...(o.size ? ['--size', o.size] : [])], 240000, /^started/m);
  if (!/"v":"nvidia"/i.test(start)) throw stop('not running on the NVIDIA card: ' + start.slice(-200), 2);
  for (let i = 0; !(await quickd(['eval', '!!window.fs?.setLq'], 30000)).includes('true'); i++) {
   if (i > 40) throw stop('the app did not start');
