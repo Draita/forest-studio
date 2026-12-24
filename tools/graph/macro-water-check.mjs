@@ -44,7 +44,7 @@ for (const line of g.rl) {
    if (Math.max(Math.abs(x), Math.abs(z)) < 450) continue;
    const f = (a, b) => { const m = S.M(a, b), q = lakeSurf(E, a, b, m); return q !== m ? q : bankLimit(E, a, b, m, S.top(a, b, sp)); }, h = f(x, z); pts++;
    { const fo = (a, b) => { const m = S.M(a, b), q = oldSurf(a, b, m); return q !== m ? q : S.top(a, b, sp); }, ho = fo(x, z); let s = 0, mx = -1e9; for (const [a, b] of [[sp, 0], [-sp, 0], [0, sp], [0, -sp]]) { const v = fo(x + a, z + b); s += v; mx = Math.max(mx, v); } if (ho - s / 4 > 2.5 && ho - mx > 1.25) rb++; }
-   { const fm = (a, b) => S.M(a, b), hm = fm(x, z); let s = 0, mx = -1e9; for (const [a, b] of [[sp, 0], [-sp, 0], [0, sp], [0, -sp]]) { const v = fm(x + a, z + b); s += v; mx = Math.max(mx, v); } if (hm - s / 4 > 2.5 && hm - mx > 1.25) rm++; }
+   { const fm = (a, b) => S.M(a, b), hm = fm(x, z); let s = 0, mx = -1e9; for (const [a, b] of [[sp, 0], [-sp, 0], [0, sp], [0, -sp]]) { const v = fm(x + a, z + b); s += v; mx = Math.max(mx, v); } if (hm - s / 4 > 2.5 && hm - mx > 1.25) { rm++; if (process.env.V) console.log("M spike", Math.round(x + pw.wx - 500), Math.round(z + pw.wz + 200), (hm - s / 4).toFixed(1), "water", S.water(x, z).toFixed(0)); } }
    let s = 0, mx = -1e9; for (const [a, b] of [[sp, 0], [-sp, 0], [0, sp], [0, -sp]]) { const v = f(x + a, z + b); s += v; mx = Math.max(mx, v); }
    if (h - s / 4 > 2.5 && h - mx > 1.25) { rs++; if (worst.length < 400) worst.push([Math.round(x + pw.wx - 500), Math.round(z + pw.wz + 200), +(h - s / 4).toFixed(1)]); }
   }
@@ -52,6 +52,6 @@ for (const line of g.rl) {
 }
 console.log('before (old lake rule, unlimited rock detail):', rb, 'spikes; the height field M alone (fine.js, no detail) has', rm);
 console.log(`river banks: ${pts} bank points over ${g.rl.length} rivers, ${rs} spikes over 2.5 m (scene x, z, m):`, worst.map(w => w.join(',')).join(' ; '));
-ok(rs <= 8 && rs < rb / 10, `river banks: the rock detail adds no spike (${rb} before, ${rs} now, ${rm} of them in the height field itself)`);
+ok(rs <= rm + 1 && rs < rb / 10, `river banks: the rock detail adds no spike (${rb} before, ${rs} now, ${rm} of them in the height field itself)`);
 console.log(fails.length ? fails.length + ' failures' : 'macro water ok');
 process.exit(fails.length ? 1 : 0);

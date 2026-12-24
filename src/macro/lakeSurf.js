@@ -53,12 +53,12 @@ export function lakeIce(E, x, z, ground) {
  return a ? a.k * (1 - sstep(0, 1.5, ground() - a.level)) : 0;
 }
 /* The rock detail (S.top = m + detail) stands as lips and pyramids on the rim of a river gully or a lake bank: a gully 8 m wide and 8 m deep leaves the 5 m detail on its edge, a chunk vertex lands on the peak
-   and a 3-5 m pyramid stands over the snow. Within 90 m of the water the detail's rise over the macro ground is limited (soft, tanh): 1.5 m at the water, free from 90 m (steep walls keep their ribs) */
+   and a 3-5 m pyramid stands over the snow. Within 90 m of the water the detail's rise over the macro ground is limited (soft, tanh): 1 m at the water, free from 90 m (steep walls keep their ribs) */
 export function bankLimit(E, x, z, m, t) {
  const d = t - m;
  if (d <= 0) return t;
  const wd = E.S.water(x, z);
  if (wd >= 90) return t;
- const cap = 1.5 + 8 * sstep(25, 90, wd);
+ const cap = 1 + 8 * sstep(30, 90, wd);
  return m + cap * Math.tanh(d / cap);
 }
