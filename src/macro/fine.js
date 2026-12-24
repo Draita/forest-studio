@@ -93,6 +93,7 @@ export function fineGrid({ h, water, lakeId, mtnH, s }) {
   faces(f, wn, n, s, mtnH);
   if (!globalThis.NOCOUL) couloirs(f, lastAcc, wn, n, s, mtnH);
   if (!globalThis.NOBRK) breakup(f, lastAcc, wn, n, s, mtnH);
+  if (!globalThis.NOBW) bigWalls(f, h, wn, n, s);
   for (let c = 0; c < M; c++) f[c] = Math.min(f[c], mtnH);
   return f;
 }
@@ -288,4 +289,53 @@ function breakup(f, acc, w, n, s, mtnH) {
     let sm = 0; for (let b = -4; b <= 4; b += 2) for (let a2 = -4; a2 <= 4; a2 += 2) sm += up[c + b * n + a2]; sm /= 25; if (sm > h) D[c] += .7 * ap * (sm - h);
   }
   for (let c = 0; c < M; c++) if (D[c]) f[c] += D[c];
+}
+
+/* The largest walls (steeper than about 50 degrees over more than 150 m of height, found on the 20 m grid as connected steep areas with that relief) get large rock structure in the 5 m grid:
+   - two joint sets per massif, 60-90 degrees apart, whose direction turns slowly (noise over 1.2-1.8 km), cut the wall into blocks 28-78 m wide (the block coordinate is a rotated, warped lattice, so
+     no joint line is straight for more than one block and corners look like broken rock, not waves);
+   - every block sits 0-30 m in or (a few) out of the wall, with the step between neighbours rounded over about 2.5 m: dihedrals, corners, detached pillars; one block in eight along its first joint is a chimney
+     10-25 m deeper and a few metres wide;
+   - tilted ledges: bedding at about 15 degrees to the horizontal (its tilt follows the second joint set), 22-52 m apart in height, broken by noise so each ledge is a patch, not a line round the wall;
+   - heights near the local top are left alone (the cut fades in over 10-55 m below the local summit), so peaks keep their height.
+   A horizontal shift of d metres of a wall of slope s is a height change of d * s. */
+function bigWalls(f, h, w, n, s) {
+  const N20 = N, M20 = N * N, st = new Uint8Array(M20), lab = new Int32Array(M20), BW = new Float32Array(M20), LT = new Float32Array(M20), TMP = new Float32Array(M20), SL = new Float32Array(M20);
+  for (let j = 1; j < N20 - 1; j++) for (let i = 1; i < N20 - 1; i++) { const c = j * N20 + i, gx = (h[c + 1] - h[c - 1]) / 40, gz = (h[c + N20] - h[c - N20]) / 40; const g2 = gx * gx + gz * gz; SL[c] = Math.min(2.2, Math.max(1, Math.sqrt(g2))); if (g2 > 1) st[c] = 1; } /* 45 degrees on the smoothed 20 m grid */
+  const q = new Int32Array(M20); let any = false;
+  for (let c0 = 0; c0 < M20; c0++) {
+    if (!st[c0] || lab[c0]) continue; let qh = 0, qt = 0, mn = 1e9, mx = -1e9; q[qt++] = c0; lab[c0] = 1;
+    while (qh < qt) { const c = q[qh++], i = c % N20, j = c / N20 | 0; if (h[c] < mn) mn = h[c]; if (h[c] > mx) mx = h[c];
+      for (let d = 0; d < 8; d++) { const a = i + (d === 0 || d === 4 || d === 5 ? 1 : d === 1 || d === 6 || d === 7 ? -1 : 0), b = j + (d === 2 || d === 4 || d === 6 ? 1 : d === 3 || d === 5 || d === 7 ? -1 : 0); if (a < 1 || b < 1 || a >= N20 - 1 || b >= N20 - 1) continue; const k = b * N20 + a; if (st[k] && !lab[k]) { lab[k] = 1; q[qt++] = k; } } }
+    if (mx - mn > 150 && qt > 25) { for (let k = 0; k < qt; k++) BW[q[k]] = 1; any = true; }
+  }
+  if (!any) return;
+  /* soft edge: one blur of the 20 m mask, and the local top (max over +-6 lattice cells = 120 m, two 1-D passes) */
+  for (let j = 1; j < N20 - 1; j++) for (let i = 1; i < N20 - 1; i++) { const c = j * N20 + i; TMP[c] = (BW[c - 1] + 2 * BW[c] + BW[c + 1]) / 4; } for (let j = 1; j < N20 - 1; j++) for (let i = 1; i < N20 - 1; i++) { const c = j * N20 + i; BW[c] = (TMP[c - N20] + 2 * TMP[c] + TMP[c + N20]) / 4; }
+  for (let j = 0; j < N20; j++) for (let i = 0; i < N20; i++) { let m = 0; for (let a = Math.max(0, i - 6); a <= Math.min(N20 - 1, i + 6); a++) m = Math.max(m, h[j * N20 + a]); TMP[j * N20 + i] = m; }
+  for (let j = 0; j < N20; j++) for (let i = 0; i < N20; i++) { let m = 0; for (let b = Math.max(0, j - 6); b <= Math.min(N20 - 1, j + 6); b++) m = Math.max(m, TMP[b * N20 + i]); LT[j * N20 + i] = m; }
+  const gD = mkn(70, s + 934), gF = mkn(140, s + 936), gG = mkn(45, s + 937), gH = mkn(900, s + 938), up = Float32Array.from(f), D = new Float32Array(n * n);
+  const bil = (A, i, j) => { const a = Math.min(N20 - 2, i / 4 | 0), b = Math.min(N20 - 2, j / 4 | 0), fx = i / 4 - a, fy = j / 4 - b, o = b * N20 + a; return (A[o] * (1 - fx) + A[o + 1] * fx) * (1 - fy) + (A[o + N20] * (1 - fx) + A[o + N20 + 1] * fx) * fy; };
+  /* per block: offset, chimney flag and bedding gate from a small direct-mapped cache (the same block is asked for by hundreds of cells) */
+  const CK = new Int32Array(8192 * 2).fill(1 << 30), CV = new Float32Array(8192 * 4), blk = (ia, ib, k) => { const h = (Math.imul(ia, 73856093) ^ Math.imul(ib, 19349663) ^ k * 83492791) >>> 0 & 8191; if (CK[h * 2] !== ia || CK[h * 2 + 1] !== ib + k * 100003) { CK[h * 2] = ia; CK[h * 2 + 1] = ib + k * 100003; const u = hs(ia, ib, s + 940), v = hs(ia, ib, s + 941); CV[h * 4] = u < .55 ? 3 + 7 * v : u < .85 ? 9 + 9 * v : u < .95 ? 16 + 14 * v : -2 - 4 * v; CV[h * 4 + 1] = hs(ia, ib, s + 942 + k) < .125 ? 10 + 15 * hs(ia, ib, s + 943) : 0; CV[h * 4 + 2] = hs(ia, ib, s + 944); } return h * 4; };
+  const DT = [0, 1, 2, 3].map(k => { const th1 = 6.2832 * hs(k, 0, s + 950), th2 = th1 + 1.05 + .52 * hs(k, 1, s + 950); return { c1: Math.cos(th1), s1: Math.sin(th1), c2: Math.cos(th2), s2: Math.sin(th2), S1: 30 + 45 * hs(k, 2, s + 950), S2: 30 + 45 * hs(k, 3, s + 950) }; }); /* metres in (positive) or out (negative) */
+  for (let j = 6; j < n - 6; j++) for (let i = 6, c = j * n + 6; i < n - 6; i++, c++) {
+    const o4 = (j >> 2) * N20 + (i >> 2); if (!(BW[o4] || BW[o4 + 1] || BW[o4 + N20] || BW[o4 + N20 + 1])) continue; const bw = bil(BW, i, j); if (bw < .05) continue; const hc = up[c]; if (hc < 380 || !w[c]) continue;
+    const gx = up[c + 1] - up[c - 1], gz = up[c + n] - up[c - n], sl = Math.sqrt(gx * gx + gz * gz) / (2 * FCELL), m = sl > 1.05 ? bw * sstep(1.05, 1.35, sl) * sstep(380, 560, hc) : 0; if (m < .02) continue;
+    const keep = sstep(16, 60, bil(LT, i, j) - hc); if (keep <= 0) continue;
+    const x = i * FCELL, z = j * FCELL, nD = nz(gD, i, j), nG = nz(gG, i, j), wa = 44 * (nD - .5), wb = 44 * (nG - .5), dv = nz(gH, i, j) * 4, k0 = Math.min(3, Math.floor(dv)), fq = dv - k0;
+    /* four joint domains (the massifs): each has its own pair of joint directions 60-90 degrees apart and its own block widths; where two domains meet the offsets cross-fade, so there is no straight domain line */
+    const RA = { off: 0, g: 0, q: DT[0] }, RB = { off: 0, g: 0, q: DT[0] }, dom = (k, R) => { const q = DT[k], a = (x * q.c1 + z * q.s1 + wa) / q.S1, b = (x * q.c2 + z * q.s2 + wb) / q.S2, ia = Math.floor(a), ib = Math.floor(b), fa = a - ia, fb = b - ib, da = Math.min(fa, 1 - fa) * q.S1, db = Math.min(fb, 1 - fb) * q.S2;
+      const B0 = blk(ia, ib, k), o0 = CV[B0], ea = .5 * (1 - sstep(0, 4.5, da)), eb = .5 * (1 - sstep(0, 4.5, db));
+      let off = o0; if (ea > 0) off += ea * (CV[blk(fa < .5 ? ia - 1 : ia + 1, ib, k)] - o0); if (eb > 0) off += eb * (CV[blk(ia, fb < .5 ? ib - 1 : ib + 1, k)] - o0);
+      if (CV[B0 + 1] > 0) off += CV[B0 + 1] * (1 - sstep(0, 3.5, da));
+      R.off = off; R.g = CV[B0 + 2]; R.q = q; };
+    dom(k0, RA); const R = RA; const wn1 = sstep(.8, 1, fq), wn0 = 1 - sstep(.2, 0, fq), kk = fq > .5 ? Math.min(3, k0 + 1) : Math.max(0, k0 - 1), wo = fq > .5 ? wn1 : 1 - wn0;
+    if (wo > 0 && kk !== k0) { dom(kk, RB); R.off += wo * (RB.off - R.off); }
+    const off = R.off, c2 = R.q.c2, s2 = R.q.s2;
+    /* tilted, broken ledges */
+    const gate = sstep(.42, .58, nG * .7 + .3 * R.g); let led = 0; if (gate > 0) { const P = 22 + 30 * nz(gF, i, j), u = (hc + .27 * (x * c2 + z * s2)) / P + .6 * nD, fr = u - Math.floor(u); led = 4.5 * gate * (sstep(.55, .88, fr) - fr); }
+    D[c] = Math.min(4, Math.max(-32, led - off * bil(SL, i, j))) * m * keep;
+  }
+  for (let c = 0; c < n * n; c++) if (D[c]) f[c] += D[c];
 }
