@@ -17,6 +17,7 @@ import { canopyJob, CM, CMJ, CROWNS, onCrowns } from './canopy.js';
 import { S as AS } from '../state.js';
 import { farTreeShadow } from './farShadow.js';
 import { apronMesh, APRON } from './apron.js';
+import { footMul } from './footTex.js';
 import { GT } from '../gen/terrain.js';
 import { bumpN } from '../terrainField.js';
 import { AS as ASSETS } from '../lib/tex.js';
@@ -535,6 +536,7 @@ export const groundNodes = (m, win, tr, tx) => {
  const gcol = materialColor.mul(tint).mul(mix(snowC, rockCol.div(vc.max(1e-3)), rockC)).mul(mix(vec3(1), crown.div(vc.max(1e-3)), cov)).mul(mix(1, mix(0.86, 1.06, smoothstep(-0.7, 0.7, cvx)), rockD.oneMinus())).mul(mix(vec3(1), mix(vec3(0.95, 0.975, 1.035), vec3(1), smoothstep(-0.8, 0.3, cvx)), rockD.oneMinus())).mul(tr ? sunS.mul(mix(1, TR_ROCK, rockD)).mul(mix(mix(0.74, 0.76, rockD), mix(1.04, 1.06, rockD), smoothstep(-1.1, 0.9, rib))) : mix(lightK.max(0.5), lightK, rockC)).mul(tr ? 1 : macroBright); // rib: less sky seen from a gully floor than from a crest
  const col0 = win ? gcol : mix(mix(gcol, gcol.mul(vec3(0.8, 0.86, 0.92)), rv.ice), rv.col, rp), litCol = vec3(0.21, 0.16, 0.115).mul(mx_noise_float(P.div(0.3)).mul(0.25).add(0.9));
  m.colorNode = mix(col0.mul(fl.dk.oneMinus()), litCol, fl.lit.mul(0.75).mul(rockD.oneMinus()).mul(rp.oneMinus()));
+ if (!tr) m.colorNode = m.colorNode.mul(footMul(dist)); /* the near trees' contact shade (footTex.js): a term of the ground's own colour, 0 from 40 m on, never in the tracer */
  /* the window draws max(|x|, |z|) < 450: discard it here. A mask, not alphaTest: Live's G-buffer reads alphaTest > 0 as a thin foliage card
     (pipe.js diffuseColor.a), which the probe GI lights partly from below (wrong for ground) */
  /* the baked sky view (skybake.js): sky and bounced light only. Chunks carry it per vertex (no new sampler), the window reads the byte texture. aoNode reaches the environment and hemisphere light (the Live pass without the GI cache),

@@ -3,12 +3,12 @@
 // Pure logic lives in forestCore.js (tested by tools/graph/macro-forest-check.mjs); this file is the three.js and worker side.
 // Main-thread work per frame is capped at BUDGET_MS: result intake, then the culling plan (a diff against the active set).
 import * as THREE from 'three/webgpu';
-import { Fn, positionPrevious, positionGeometry, vertexColor, materialColor, normalWorld, attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, normalMap, normalize, fwidth, log2, select, normalView, screenCoordinate, hash, frameId, instanceColor, mrt } from 'three/tsl';
+import { Fn, positionPrevious, positionGeometry, vertexColor, materialColor, normalWorld, attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, normalMap, normalize, fwidth, log2, select, normalView, screenCoordinate, hash, frameId, instanceColor } from 'three/tsl';
 import { potential, thresholdFor, thresholdAt, bakeSnow, snowCard, SHARE, CLUMP, SNOW_LIN, COVER_W } from './pineSnow.js';
 import { LODK, lodGeo, noFoot, slimFoot, snowLOD } from '../gen/lod.js';
 import FW from './forestWorker.js?worker&inline';
 import { macro, onMacro } from './world.js';
-import { treeSky, groundSky } from './skybake.js';
+import { treeSky } from './skybake.js';
 import { S as AS } from '../state.js';
 import { REAL } from '../gen/trees.js';
 import { SP, SPECIES, FAR } from '../gen/forest.js';
@@ -22,7 +22,8 @@ import { SHAPE_OPEN, SHAPE_YOUNG, SLEND, LEAN, TONE } from './trees.js';
 import { pickNear } from './nearPick.js';
 import { needleNodes, needleRgb } from '../live/needleCut.js';
 import { OFFSET } from './shadowTree.js';
-import { footData, lineTSL, grainTSL, ringTSL, WIND as FWIND, SNOWC, RING } from './treeFoot.js';
+import { footBegin, footAdd, footEnd } from './footTex.js';
+import { footData, lineTSL, grainTSL, WIND as FWIND, SNOWC, RING } from './treeFoot.js';
 import { casterOf, castersReady, castSun, keep as keepCasters, CAST_LAYER } from './shadowCast.js';
 import { NS, keyOf, order, plan, LRU, Streamer, freezeWindowTrees as freeze } from './forestCore.js';
 
@@ -789,58 +790,6 @@ const FOOTM = new WeakMap(),
   t.setAttribute('fg', new THREE.InstancedBufferAttribute(new Float32Array(NMAX * 2), 2));
   return t;
  };
-/* the contact shade in the snow round every near conifer (treeFoot.js ringTSL): one mesh, a 5 x 5 vertex grid per tree, each vertex on the drawn ground, so on uneven ground it neither floats nor cuts. Multiply blending: it only darkens,
-   by about 25 % at the bark and to nothing before the patch's edge; no depth write, a polygon offset; fades out between RING.near and RING.far m. fs.noFootShade switches it off */
-const RMAX = 1200, RG = 5, RV = RG * RG, RT = (RG - 1) * (RG - 1) * 2,
- RNG = { n: 0, mesh: null, pos: null, uv: null, rg: null };
-function footShade() {
- if (RNG.mesh) return RNG.mesh;
- const g = new THREE.BufferGeometry(), idx = new Uint32Array(RMAX * RT * 3);
- for (let t = 0; t < RMAX; t++) for (let y = 0; y < RG - 1; y++) for (let x = 0; x < RG - 1; x++) {
-  const a = t * RV + y * RG + x, o = (t * RT + (y * (RG - 1) + x) * 2) * 3;
-  idx.set([a, a + RG, a + 1, a + 1, a + RG, a + RG + 1], o);
- }
- RNG.pos = new Float32Array(RMAX * RV * 3); RNG.uv = new Float32Array(RMAX * RV * 2); RNG.rg = new Float32Array(RMAX * RV);
- g.setAttribute('position', new THREE.BufferAttribute(RNG.pos, 3).setUsage(THREE.DynamicDrawUsage));
- g.setAttribute('uv', new THREE.BufferAttribute(RNG.uv, 2).setUsage(THREE.DynamicDrawUsage));
- g.setAttribute('sd', new THREE.BufferAttribute(RNG.rg, 1).setUsage(THREE.DynamicDrawUsage));
- g.setIndex(new THREE.BufferAttribute(idx, 1));
- const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest: true, side: THREE.DoubleSide, blending: THREE.MultiplyBlending, premultipliedAlpha: true /* three refuses to multiply without it and drew white squares */, toneMapped: false, fog: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
-  uu = uv().mul(2).sub(1), a = ringTSL(uu.x, uu.y, attribute('sd', 'float')).mul(float(1).sub(smoothstep(RING.near, RING.far, positionWorld.sub(cameraPosition).length())));
- m.colorNode = mix(vec3(1, 1, 1), vec3(...RING.dark), a);
- m.opacityNode = float(1);
- /* Live draws colour, albedo, normal and motion at once, and only the colour blends (three takes the blend modes from the pass, not from the material): the patch writes the snow's own albedo with an open sky
- and the slope of its own flat faces, and nothing at all where it does not darken, so no square shows. Only where the pass has them: the editor's pass has the colour alone */
- m.flatShading = true;
- m.maskNode = a.greaterThan(0.02);
- const own = mrt({ diffuseColor: vec4(...SNOWC, float(0.49).mul(float(1).sub(groundSky(positionWorld)))) }); /* a: 0.49 x (1 - sky view), as live/pipe.js writes it for the ground; an open sky here left a pale oval */
- Object.defineProperty(m, 'mrtNode', { configurable: true, get: () => (ST.R?.getMRT()?.has('diffuseColor') ? own : null), set: () => {} });
- RNG.mesh = new THREE.Mesh(g, m);
- RNG.mesh.frustumCulled = false;
- RNG.mesh.renderOrder = 1;
- RNG.mesh.userData.noTrace = true;
- RNG.mesh.name = 'macro-foot-shade';
- ST.scene.add(RNG.mesh);
- return RNG.mesh;
-}
-/* a tree at (x, z) of scale sc, seed sd: its patch of the ground (G(x, z) the drawn ground) */
-function ringAdd(G, x, z, sc, sd) {
- if (RNG.n >= RMAX) return;
- if (!RNG.pos) footShade(); /* the arrays come with the mesh, on the first tree */
- const R = RING.R * sc, o = RNG.n++ * RV;
- for (let j = 0; j < RG; j++) for (let i = 0; i < RG; i++) {
-  const u = i / (RG - 1), v = j / (RG - 1), k = o + j * RG + i, px = x + (u * 2 - 1) * R, pz = z + (v * 2 - 1) * R;
-  RNG.pos[k * 3] = px; RNG.pos[k * 3 + 1] = G(px, pz) + 0.04; RNG.pos[k * 3 + 2] = pz;
-  RNG.uv[k * 2] = u; RNG.uv[k * 2 + 1] = v; RNG.rg[k] = sd;
- }
-}
-function ringDone() {
- const m = RNG.mesh ?? (RNG.n && !globalThis.fs?.noFootShade ? footShade() : null);
- if (!m) return;
- m.geometry.setDrawRange(0, RNG.n * RT * 3);
- for (const a of ['position', 'uv', 'sd']) m.geometry.attributes[a].needsUpdate = true;
- m.visible = RNG.n > 0 && !ST.tracing && !globalThis.fs?.noFootShade;
-}
 /* the drawn ground under (x, z): the snow top; inside the editable window the window's own ground (forestCore.js fits the trees to it the same way) */
 const groundOf = () => {
  const S = macro.S, T = S.top ?? S.M, fill = macro.world?.fill;
@@ -1094,7 +1043,7 @@ function nearUpdate(cp, ca, changed) {
  keepCasters(used); // a template that left the scene takes its caster along
  const sun = sunCast(), { list: C, casters, cut2 } = pickNear(Q, { x: cp.x, z: cp.z, R: NR[2], near: 30, planes: fr.planes.map(p => [p.normal.x, p.normal.y, p.normal.z, p.constant]), sun, max: NMAX, maxCast: CMAX }); // the nearest NMAX trees of every shape together: the part meshes are ~100k triangles a tree
  const lists = P.map(() => [[], [], []]), cl = P.map(() => []);
- RNG.n = 0;
+ footBegin(cp.x, cp.z, !!globalThis.fs?.noFootShade); // the contact shade of the near trees, in the ground's own colour (footTex.js)
  casters.forEach(([s, i]) => cl[s].push(i));
  C.forEach(([s, i, d2, caster]) => lists[s][caster ? 2 : d2 < (kindOf(s) === 1 || kindOf(s) === 2 ? 144 : NR[0] * NR[0]) ? 0 : d2 < NR[1] * NR[1] ? 1 : 2].push(i)); // bare broadleaf: the full branch mesh (a few thick straight sticks) only inside 12 m, the finer 30 % mesh beyond
  for (let s = 0; s < NS; s++) {
@@ -1140,7 +1089,7 @@ function nearUpdate(cp, ca, changed) {
      FTMP[1] *= ns.x / ns.y; FTMP[2] *= ns.x / ns.y;
      FA.set(FTMP.slice(0, 4), j * 4); FB.set(FTMP.slice(4), j * 2);
      const dx = nv.x - cp.x, dz = nv.z - cp.z;
-     if (k < 2 && dx * dx + dz * dz < RING.far * RING.far && !globalThis.fs?.noFootShade) ringAdd(FT, b[i * 4], b[i * 4 + 2], ns.y, ((w % 512) / 512) * TAU);
+     if (k < 2 && dx * dx + dz * dz < RING.far * RING.far && !globalThis.fs?.noFootShade) footAdd(b[i * 4], b[i * 4 + 2], ns.y, ((w % 512) / 512) * TAU);
     }
     const t = 0.85 + 0.3 * ((((w * 0.6180339) % 1) + 1) % 1);
     (kindOf(s) ? nc.setRGB(t, t * (0.97 + 0.06 * ((w * 0.3819) % 1)), t) : nc.setRGB(1, 1, 1)).toArray(Cc, j * 3);
@@ -1182,7 +1131,7 @@ function nearUpdate(cp, ca, changed) {
   e.mat.userData.U.win.value = 1;
   e.mat.userData.U.cut.value = cut2 !== null ? Math.max(0, Math.min(NR[2] - NMOVE - 1, Math.sqrt(cut2) - 4)) : NR[2] - NMOVE - 1; // the list is NMOVE m old at most: no tree is ever without mesh and card
  }
- ringDone();
+ footEnd();
 }
 // ---- streaming
 function reset() {
