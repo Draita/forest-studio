@@ -6,7 +6,7 @@ import { mul, sstep, wrapA } from '../lib/util.js';
 import { SNOW } from './snow.js';
 import { MF, flatLake, riverT } from '../macro/field.js';
 
-const N1 = 301, NN = N1 * N1, CS = 8, G = 115, lerp = (a, b, t) => a + (b - a) * t, cl = (v, a, b) => Math.min(b, Math.max(a, v));
+const N1 = 301, NN = N1 * N1, CS = 8, G = 120, CO = 480, /* the stream cells cover the window and the 30 m round it (the river runs on under the apron) */ lerp = (a, b, t) => a + (b - a) * t, cl = (v, a, b) => Math.min(b, Math.max(a, v));
 let EC = { key: '', f: null }, T0 = null, ST = null, HFN = null;
 const Q = { d: 0, k: 0, i: 0, t: 0, ex: 0 };
 const DX = [1, -1, 0, 0, 1, 1, -1, -1], DZ = [0, 0, 1, -1, 1, -1, 1, -1], DD = [1, 1, 1, 1, 1.414, 1.414, 1.414, 1.414];
@@ -124,12 +124,12 @@ function river(T, H, rnd) {
    const v = Wi * (.85 + .3 * (.5 + .5 * n2(i / 60, 21))) * (.85 + .3 * i / L) * (1 + .1 * n2(i / 11, 51) + .05 * n2(i / 3.5, 52));
    w[i] = cl(Wi + (v - Wi) * (1 - me), 3.5, T.riverEdge ? 30 : 15); } /* + ragged width, so the banks are never parallel */ wm = Math.max(wm, w[i]);
   bed[i] = hm - (1.2 + .6 * (.5 + .5 * n2(i / 40, 41))) * (lakeEnd ? sstep(0, 12, L - 1 - i) : 1); }
- if (T.riverEdge) for (let i = 0; i < L; i++) { const hw = w[i] / 2, nx = -tz[i], nz = tx[i], fm = (x, z) => flatLake(T, x, z, MF.M(x, z)), lv = Math.min(fm(X[i], Z[i]), fm(X[i] + nx * hw, Z[i] + nz * hw), fm(X[i] - nx * hw, Z[i] - nz * hw)); /* the macro ribbon lies .25 over the lowest of centre and both banks */ bed[i] += (lv + .25 - (T.riverIce ? .09 : .75) - bed[i]) * sstep(400, 436, Math.max(Math.abs(X[i]), Math.abs(Z[i]))); } /* full weight 14 m before the border, so the smoothing and the 3 m grid do not pull the level off the macro's at the crossing */ // macro river (3b): over the blend band the ice rises to the macro ribbon (M + 0.25 m)
+ if (T.riverEdge) { const LV = new Float32Array(L); for (let i = 0; i < L; i++) { const hw = w[i] / 2, nx = -tz[i], nz = tx[i], fm = (x, z) => flatLake(T, x, z, MF.M(x, z)); LV[i] = Math.min(fm(X[i], Z[i]), fm(X[i] + nx * hw, Z[i] + nz * hw), fm(X[i] - nx * hw, Z[i] - nz * hw)); } /* the macro ribbon lies .25 over the lowest of centre and both banks; its 1 m jitter is averaged over 9 stations except in the last 10 m, where the window meets the macro's own */ for (let i = 0; i < L; i++) { let sm = 0, cn = 0; for (let o = -4; o <= 4; o++) { const j = i + o; if (j >= 0 && j < L) { sm += LV[j]; cn++; } } const dd = Math.max(Math.abs(X[i]), Math.abs(Z[i])), lv = LV[i] + (sm / cn - LV[i]) * (1 - sstep(466, 476, dd)); bed[i] += (lv + .25 - (T.riverIce ? .09 : .75) - bed[i]) * sstep(400, 436, Math.max(Math.abs(X[i]), Math.abs(Z[i]))); } } /* full weight 14 m before the border, so the smoothing and the 3 m grid do not pull the level off the macro's at the crossing */ // macro river (3b): over the blend band the ice rises to the macro ribbon (M + 0.25 m)
  return { x: X, z: Z, tx, tz, w, bed, n: L, river: true, slump: !!T.macro, open: !T.riverIce, ex: Math.max(0, wm / 2 - 1.5) };
 }
 
 function near(x, z, R = 8.6) { // nearest stream segment within R m (8.6 + a river's extra half-width) -> Q
- const cx = (x + 450) / CS | 0, cz = (z + 450) / CS | 0; if (cx < 0 || cz < 0 || cx >= G || cz >= G) return false; const l = ST.cells[cz * G + cx]; if (!l) return false;
+ const cx = (x + CO) / CS | 0, cz = (z + CO) / CS | 0; if (cx < 0 || cz < 0 || cx >= G || cz >= G) return false; const l = ST.cells[cz * G + cx]; if (!l) return false;
  let bd = 1e9; Q.sl = 1e9; for (const c of l) { const s = ST.str[c >> 11], i = c & 2047; if (i >= s.n - 1) continue; const ax = s.x[i], az = s.z[i], dx = s.x[i + 1] - ax, dz = s.z[i + 1] - az, t = cl(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1), d = Math.hypot(x - ax - dx * t, z - az - dz * t); if (d < bd) { bd = d; Q.k = c >> 11; Q.i = i; Q.t = t; } if (s.slump) { const v = lerp(s.bed[i], s.bed[i + 1], t) + .7 * Math.max(0, d - lerp(s.w[i], s.w[i + 1], t) / 2); if (v < Q.sl) Q.sl = v; } /* the slump of every reach in range: the lowest wins, so two reaches at different heights (a meander neck) meet in a ridge, not a cliff */ }
  Q.d = bd; Q.ex = ST.str[Q.k]?.ex ?? 0; return bd < R + Q.ex; // a river's fine ribbon reaches ex further out (its half-width less a stream's)
 }
@@ -373,11 +373,13 @@ function rvRockGeo(TH, rocks, s, n2, y0) {
 
 export const GT = {
  snk: null, ms: 0, lens: () => ST?.str.map(s => s.n),
+ /* how far (m) the ground under (x, z) is sunk where a fine ribbon lies over it: the window ground's own rule (vertices within 5.8 m of a macro river, 3.2 m of a stream sink 3 m); the apron beyond the window takes it too (apron.js) */
+ sink: (x, z) => (ST && near(x, z) && Q.d < (T0?.macro && ST.str[Q.k].river ? 5.8 : 3.2) + Q.ex ? 3 : 0),
  rivers: () => ST?.str.filter(q => q.river) ?? [], /* every river of the window: x, z, w, bed arrays (tools/graph/macro-window-edge-check.mjs) */
  // the river's centre line every 4 m: [x, z, normal x, normal z, half width]
  rpts() { const s = ST?.str.find(q => q.river); return s ? [...Array(s.n >> 2)].map((_, k) => [s.x[k * 4], s.z[k * 4], -s.tz[k * 4], s.tx[k * 4], s.w[k * 4] / 2]) : []; },
  // distance (m) from a point to the river's water edge (negative on the water), 99 beyond ~16 m
- wd(x, z) { const cx = (x + 450) / CS | 0, cz = (z + 450) / CS | 0; if (!ST || cx < 0 || cz < 0 || cx >= G || cz >= G) return 99; let bd = 99;
+ wd(x, z) { const cx = (x + CO) / CS | 0, cz = (z + CO) / CS | 0; if (!ST || cx < 0 || cz < 0 || cx >= G || cz >= G) return 99; let bd = 99;
   for (const c of ST.cells[cz * G + cx] ?? []) { const s = ST.str[c >> 11], i = c & 2047; if (!s.river || i >= s.n - 1) continue; const ax = s.x[i], az = s.z[i], dx = s.x[i + 1] - ax, dz = s.z[i + 1] - az, t = cl(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1); bd = Math.min(bd, Math.hypot(x - ax - dx * t, z - az - dz * t) - lerp(s.w[i], s.w[i + 1], t) / 2); }
   return bd; },
  // erosion offset (m) at a point, faded out toward the lake so it never raises ground into it
@@ -398,7 +400,7 @@ export const GT = {
  prep(T, noise, H) { 
   const t0 = performance.now(); T0 = T; ST = null; MF.bank = null; HFN = H; this.snk = null; EC.f = erode(T, noise); this.ms = performance.now() - t0; T = riverT(T); if (!T || !T.stream && !T.river) return; // world.on: only the macro river (3b), no auto-streams
   const str = T.stream ? trace(T, H, mul(T.seed * 977 + 13)) : [], cells = new Array(G * G);
-  if (T.river) { const rv = river(T, H, mul(T.seed * 641 + 29)); rv && str.push(rv); } (T.riverMore ?? []).forEach((r, k) => { const rv = river({ ...T, riverPath: r.path, riverW: Math.min(30, Math.max(4, r.w)), riverWE: r.we }, H, mul(T.seed * 641 + 29 + 97 * (k + 1))); rv && str.push(rv); }); str.forEach((s, k) => { const rr = s.river ? 2 : 1; for (let i = 0; i < s.n; i++) { const cx = (s.x[i] + 450) / CS | 0, cz = (s.z[i] + 450) / CS | 0; for (let b = -rr; b <= rr; b++) for (let a = -rr; a <= rr; a++) { const x = cx + a, z = cz + b; if (x < 0 || z < 0 || x >= G || z >= G) continue; (cells[z * G + x] ??= []).push(k << 11 | i); } } });
+  if (T.river) { const rv = river(T, H, mul(T.seed * 641 + 29)); rv && str.push(rv); } (T.riverMore ?? []).forEach((r, k) => { const rv = river({ ...T, riverPath: r.path, riverW: Math.min(30, Math.max(4, r.w)), riverWE: r.we }, H, mul(T.seed * 641 + 29 + 97 * (k + 1))); rv && str.push(rv); }); str.forEach((s, k) => { const rr = s.river ? 2 : 1; for (let i = 0; i < s.n; i++) { const cx = (s.x[i] + CO) / CS | 0, cz = (s.z[i] + CO) / CS | 0; for (let b = -rr; b <= rr; b++) for (let a = -rr; a <= rr; a++) { const x = cx + a, z = cz + b; if (x < 0 || z < 0 || x >= G || z >= G) continue; (cells[z * G + x] ??= []).push(k << 11 | i); } } });
   if (str.length) ST = { str, cells, on: false };
   MF.bank = ST && str.some(s => s.slump) ? (x, z) => { if (!near(x, z, 40)) return 1; const s = ST.str[Q.k]; return s.slump ? sstep(lerp(s.w[Q.i], s.w[Q.i + 1], Q.t) / 2 + 8, lerp(s.w[Q.i], s.w[Q.i + 1], Q.t) / 2 + 24, Q.d) : 1; } : null;
  },

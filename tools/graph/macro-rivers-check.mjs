@@ -4,7 +4,7 @@
    (ribbonGeo, M' + 0.25 m) on the edge within 0.3 m; the ribbons are finite. */
 import { macroGrid } from '../../src/macro/height.js';
 import { sampler, pickWindow } from '../../src/macro/sample.js';
-import { windowRiver, ribbons, ribbonGeo, WIN } from '../../src/macro/rivers.js';
+import { windowRiver, ribbons, ribbonGeo, WIN, EXT } from '../../src/macro/rivers.js';
 import { MF } from '../../src/macro/field.js';
 import { buildStreams } from '../../src/graph/lib/erode.js';
 import { makeTerrain, decodeSculpt, TERRAIN_DEF } from '../../src/graph/lib/terrainH.js';
@@ -42,7 +42,7 @@ for (const seed of GOLD.seeds) {
  }
  withRiver++;
  const e = p => Math.max(Math.abs(p[0]), Math.abs(p[1]));
- const onE = p => Math.abs(e(p) - WIN) < 0.2;
+ const onE = p => Math.abs(e(p) - WIN) < 0.2 || Math.abs(e(p) - WIN - EXT) < 0.2; /* the river runs EXT m on past the border (rivers.js) */
  ok(r.path.length <= 200 && (onE(r.path[0]) || r.src) && onE(r.path.at(-1)), `seed ${seed}: window river ${r.path.length} points (<= 200), ends on the edge or at its source (${e(r.path[0]).toFixed(1)}${r.src ? ' source' : ''}, ${e(r.path.at(-1)).toFixed(1)}), width ${r.w.toFixed(1)} m`);
  /* the window carves it: world.on, M' under the stack, only the handed-in river */
  MF.M = S2.M;

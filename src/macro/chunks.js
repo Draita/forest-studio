@@ -16,7 +16,8 @@ import { floorNodes, floorFollow } from './floor.js';
 import { canopyJob, CM, CMJ, CROWNS, onCrowns } from './canopy.js';
 import { S as AS } from '../state.js';
 import { farTreeShadow } from './farShadow.js';
-import { apronMesh } from './apron.js';
+import { apronMesh, APRON } from './apron.js';
+import { GT } from '../gen/terrain.js';
 import { bumpN } from '../terrainField.js';
 import { AS as ASSETS } from '../lib/tex.js';
 import LOOK from './presets/look.json' with { type: 'json' };
@@ -623,6 +624,7 @@ function alloc() {
   g.setAttribute('normal', new THREE.Float32BufferAttribute(ring.flatMap(() => [0, 1, 0, 0, 1, 0]), 3));
   skirt.geometry.dispose();
   skirt.geometry = g;
+  APRON.sink = GT.sink; /* the apron and the macro band sink under the river's ribbon that runs on past the border */
   const A = apronMesh(Ht, macro.S.M, tCol), ag = new THREE.BufferGeometry();
   ag.setAttribute('position', new THREE.Float32BufferAttribute(A.P, 3));
   ag.setAttribute('color', new THREE.Float32BufferAttribute(A.C, 3));
