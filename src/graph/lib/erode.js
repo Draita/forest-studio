@@ -470,7 +470,7 @@ function river(T, H, rnd) {
  }
  /* a macro river (3b): over the 410-450 m blend band the ice rises to the macro ribbon's level, M' + 0.25 m (the window height on its edge), so the two meet on the window edge */
  if (T.riverEdge) for (let i = 0; i < L; i++) bed[i] += (flatLake(T, X[i], Z[i], MF.M(X[i], Z[i])) + 0.25 - (T.riverIce ? 0.09 : 0.75) - bed[i]) * sstep(410, 450, Math.max(Math.abs(X[i]), Math.abs(Z[i])));
- return { x: X, z: Z, tx, tz, w, bed, n: L, river: true, open: !T.riverIce, ex: Math.max(0, wm / 2 - 1.5) };
+ return { x: X, z: Z, tx, tz, w, bed, n: L, river: true, slump: !!T.macro, open: !T.riverIce, ex: Math.max(0, wm / 2 - 1.5) };
 }
 
 /* GT.prep's stream part: springs / river paths traced over H, binned into 8 m cells; null when there is nothing to carve */
@@ -548,6 +548,7 @@ export function makeCut(ST) {
    const f = bed + 1.4 + 0.09 * Math.max(0, Q.d - a);
    if (h > f) h += (f - h) * (1 - sstep(a + 3, 15.5, Q.d));
   }
+  if (s.slump) return Math.min(h, bed + 0.7 * Math.max(0, Q.d - a)); /* a macro river: the bank slumps at 35 degrees from the water edge (gen/terrain.js build follows it) */
   return bed < h ? h + (bed - h) * (1 - sstep(a * 0.7, a + 1.7, Q.d)) : h;
  };
 }

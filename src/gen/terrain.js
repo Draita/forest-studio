@@ -122,7 +122,7 @@ function river(T, H, rnd) {
   w[i] = cl(W * (.85 + .3 * (.5 + .5 * n2(i / 60, 21))) * (.85 + .3 * i / L) * (1 + .1 * n2(i / 11, 51) + .05 * n2(i / 3.5, 52)), 3.5, 15); /* + ragged width, so the banks are never parallel */ wm = Math.max(wm, w[i]);
   bed[i] = hm - (1.2 + .6 * (.5 + .5 * n2(i / 40, 41))) * (lakeEnd ? sstep(0, 12, L - 1 - i) : 1); }
  if (T.riverEdge) for (let i = 0; i < L; i++) bed[i] += (flatLake(T, X[i], Z[i], MF.M(X[i], Z[i])) + .25 - (T.riverIce ? .09 : .75) - bed[i]) * sstep(410, 450, Math.max(Math.abs(X[i]), Math.abs(Z[i]))); // macro river (3b): over the blend band the ice rises to the macro ribbon (M + 0.25 m)
- return { x: X, z: Z, tx, tz, w, bed, n: L, river: true, open: !T.riverIce, ex: Math.max(0, wm / 2 - 1.5) };
+ return { x: X, z: Z, tx, tz, w, bed, n: L, river: true, slump: !!T.macro, open: !T.riverIce, ex: Math.max(0, wm / 2 - 1.5) };
 }
 
 function near(x, z, R = 8.6) { // nearest stream segment within R m (8.6 + a river's extra half-width) -> Q
@@ -378,6 +378,7 @@ export const GT = {
   if (!s.river && Q.d >= 8.6) return h;
   // a river runs in a floodplain: ground within ~15 m is pulled down toward a bank plane 1.4 m over the bed that rises 9 % outward, so the water is never hidden in a slot between hills
   if (s.river) { const f = bed + 1.4 + .09 * Math.max(0, Q.d - a); if (h > f) h += (f - h) * (1 - sstep(a + 3, 15.5, Q.d)); }
+  if (s.slump) return Math.min(h, bed + .7 * Math.max(0, Q.d - a)); /* a macro river: the bank slumps at 35 degrees from the water edge (the ribbon's wall in build() follows it) */
   return bed < h ? h + (bed - h) * (1 - sstep(a * .7, a + 1.7, Q.d)) : h;
  },
  // height as rendered inside the fine stream ribbon (else null: the caller falls back to the 3 m grid)
@@ -391,9 +392,9 @@ export const GT = {
  // fine meshes: snow bank ribbon (undercut cornice along both edges, the bed, blend back into the 3 m grid) and the ice strip. ctx: { THREE, group, Hg, tCol, snow (the lake-skirt snow material), carve }
  build(c) { 
   if (!ST) return; const { THREE: TH, group, Hg, tCol, snow } = c, H = HFN, n2 = createNoise2D(mul(T0.seed * 5 + 3)), b0 = c.base; this.snk = []; const sk = new Set();
-  for (let i = 0; i < b0.length / 3; i++) { near(b0[i * 3], b0[i * 3 + 2]) && Q.d < 5.8 + Q.ex && sk.add(i); } this.snk = [...sk]; c.carve(); // vertices within 5.8 m (the slumped wall is up to 3.7 m wide) sink 3 m under the ribbon
+  for (let i = 0; i < b0.length / 3; i++) { near(b0[i * 3], b0[i * 3 + 2]) && Q.d < (T0?.macro && ST.str[Q.k >> 11].river ? 5.8 : 3.2) + Q.ex && sk.add(i); } this.snk = [...sk]; c.carve(); // vertices within 5.8 m (the slumped wall is up to 3.7 m wide) sink 3 m under the ribbon
   ST.str.forEach(s => {
-   const L = s.n, FAR = [1.3, 2.4, 4.2, 5.4, 6.6, 7.6, 8.6].map(o => o + s.ex), M = 1 + 2 * (8 + FAR.length), P = new Float32Array(L * M * 3), C = new Float32Array(L * M * 3), U = new Float32Array(L * M * 2), I = new Uint32Array((L - 1) * (M - 1) * 6);
+   const wide = !!(T0?.macro && s.river), Hs = wide ? Hg : H, /* a macro river: the ground as drawn (the 3 m grid under the window blend, with the cut) - the plain H is not what stands there */ L = s.n, FAR = [1.3, 2.4, 4.2, 5.4, 6.6, 7.6, 8.6].map(o => o + s.ex), M = 1 + 2 * (8 + FAR.length), P = new Float32Array(L * M * 3), C = new Float32Array(L * M * 3), U = new Float32Array(L * M * 2), I = new Uint32Array((L - 1) * (M - 1) * 6);
    for (let i = 0; i < L; i++) {
     const nx = -s.tz[i], nz = s.tx[i], a = s.w[i] / 2, bed = s.bed[i], at = (o, sg) => [s.x[i] + nx * o * sg, s.z[i] + nz * o * sg];
     const side = sg => {
@@ -403,29 +404,42 @@ export const GT = {
       cb = sstep(.55, .78, n2(i / 6 + 40, sg * 2.9 + 13)),
       lip = (.12 + .22 * (.5 + .5 * n2(i / 6, sg * 5.1 + 8))) * (1 - .8 * cb),
       sl = .3 + .2 * (.5 + .5 * n2(i / 8, sg * 4.4 + 1)),
-      [tx, tz] = at(a + 3, sg),
-      top = Math.max(H(tx, tz), bed + .3) + .1 * n2(i / 5, sg * 2.3 + 6),
+      [tx, tz] = at(a + (wide ? 3 : 2.6), sg),
+      top = Math.max(Hs(tx, tz), bed + .3) + .1 * n2(i / 5, sg * 2.3 + 6),
       hg = top - bed,
       /* slumped bank: snow does not stand steeper than about 50 degrees, so the wall runs out at 30-40 degrees (run = height x 1.2-1.9), the lip is rounded and broken (cb), not an overhang */
-      run = Math.max(sl + .4, hg * (1.5 + .35 * n2(i / 14, sg * 1.7 + 9))) * (1 - .12 * cb),
+      run = wide ? Math.max(sl + .4, hg * (1.5 + .35 * n2(i / 14, sg * 1.7 + 9))) * (1 - .12 * cb) : 0, /* only a river in a macro world (T0.macro, passed in by riverT) gets the slumped bank; scenes and streams keep the undercut cornice */
       wob = (f, k) => .16 * n2(i / 1.8 + k * 5, f * 4 + sg * 3 + k),
       ledge = (f, k) => .07 * hg * n2(i / 2.4 + k * 9, f * 3 + sg),
       [cx, cz] = at(ab + run + .55 + cb * .3, sg),
-      crest = .5 * (top + H(cx, cz)) + .05 + .05 * n2(i / 4, sg * 1.9 + 3) - cb * .1,
+      crest = .5 * (top + Hs(cx, cz)) + .05 + .05 * n2(i / 4, sg * 1.9 + 3) - cb * .1,
+      /* a wall row follows the ground H the trees and the walker stand on (cut() gives the same 35 degree slump) to within 3 cm below it: a row is lifted to H - 3 cm, never lowered */
+      hr = (o, y, tt, sc) => [o, Math.max(y, Hs(...at(o, sg)) - .03), tt, sc],
       rows = [
-       [a * .5, bed + .02, 1, 0],
+       ...(wide ? [
+[a * .5, bed + .02, 1, 0],
        [ab + .1, bed + .04, 1, 0],
-       [ab + .1 + run * .2 + wob(.2, 1), bed + .22 * hg + ledge(.2, 1), 1, .05],
-       [ab + run * .46 + wob(.4, 2), bed + .5 * hg + ledge(.5, 2), 1, .25],
-       [ab + run * .76 + wob(.7, 3), bed + .78 * hg + ledge(.8, 3), 1, .5],
-       [ab + run * .95 - lip * .3, top - .12 - cb * .22, 1, .85 * (1 - cb) + .1],
-       [ab + run + .12 + cb * .3 + .1 * n2(i / 2.2 + 55, sg * 1.7), top + .04 - cb * .1 + .09 * n2(i / 3.1 + 61, sg * 2.1) + .04 * n2(i / .9, sg + 9), 0, 1],
-       [ab + run + .55 + cb * .3 + .18 * n2(i / 3.4 + 77, sg * 2.6), crest + .1 * n2(i / 4.3 + 83, sg * 1.3) + .05 * n2(i / 1.3 + 3, sg * 4.1), 0, 1]]; /* bed, toe, three undercut wall rows, cornice tip (overhangs the water edge), roll, crest. The 4th value is the snow cover on the wall */
+       hr(ab + .1 + run * .2 + wob(.2, 1), bed + .22 * hg + ledge(.2, 1), 1, .05),
+       hr(ab + run * .46 + wob(.4, 2), bed + .5 * hg + ledge(.5, 2), 1, .25),
+       hr(ab + run * .76 + wob(.7, 3), bed + .78 * hg + ledge(.8, 3), 1, .5),
+       hr(ab + run * .95 - lip * .3, top - .12 - cb * .22, 1, .85 * (1 - cb) + .1),
+       hr(ab + run + .12 + cb * .3 + .1 * n2(i / 2.2 + 55, sg * 1.7), top + .04 - cb * .1 + .09 * n2(i / 3.1 + 61, sg * 2.1) + .04 * n2(i / .9, sg + 9), 0, 1),
+       hr(ab + run + .55 + cb * .3 + .18 * n2(i / 3.4 + 77, sg * 2.6), crest + .1 * n2(i / 4.3 + 83, sg * 1.3) + .05 * n2(i / 1.3 + 3, sg * 4.1), 0, 1),
+       ] : [
+[a * .5, bed + .02, 1, 0],
+       [ab + .1, bed + .04, 1, 0],
+       [ab + .1 + (sl - .1) * .5 + wob(.2, 1), bed + .22 * hg + ledge(.2, 1), 1, .05],
+       [ab + sl + wob(.4, 2), bed + .5 * hg + ledge(.5, 2), 1, .25],
+       [ab + sl * .5 - lip * .4 + wob(.7, 3), bed + .76 * hg + ledge(.8, 3), 1, .5],
+       [ab - lip, top - .1 - cb * .22, 1, .85 * (1 - cb) + .1],
+       [ab + .12 + cb * .3 + .1 * n2(i / 2.2 + 55, sg * 1.7), top + .04 - cb * .1 + .09 * n2(i / 3.1 + 61, sg * 2.1) + .04 * n2(i / .9, sg + 9), 0, 1],
+       [ab + .55 + cb * .3 + .18 * n2(i / 3.4 + 77, sg * 2.6), crest + .1 * n2(i / 4.3 + 83, sg * 1.3) + .05 * n2(i / 1.3 + 3, sg * 4.1), 0, 1]
+       ])]; /* bed, toe, three undercut wall rows, cornice tip (overhangs the water edge), roll, crest. The 4th value is the snow cover on the wall */
      FAR.forEach((o, fi) => {
       const o2 = Math.max(o, ab + run + .85 + fi * .3),
        [x, z] = at(o2, sg),
        g = Hg(x, z),
-       f = H(x, z),
+       f = Hs(x, z),
        fl = 1 - sstep(4 + s.ex, 8.6 + s.ex, o2);
       rows.push([o2, g + (f - g) * fl + .01 + .07 * n2(x / 2.3, z / 2.3) * fl, 0, 0]);
      });
