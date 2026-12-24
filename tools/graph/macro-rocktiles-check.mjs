@@ -4,8 +4,21 @@ import { macroGrid, plain, N, HALF, CELL } from '../../src/macro/height.js';
 import { sampler, pickWindow } from '../../src/macro/sample.js';
 import { buildChunk, selectChunks, NV, NC } from '../../src/macro/chunkgrid.js';
 import { fillMacro } from '../../src/macro/chunkFill.js';
+import fs from 'node:fs';
+import { setRockPhoto, photoRel, planeW, levelFor, REL_AMP, photoReady } from '../../src/macro/rockPhoto.js';
 import { TILE, TIERS, CAP, SK, tileInfo, buildTile, tilesWanted, makeTileBook } from '../../src/macro/rockTiles.js';
 const fails = [], ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails.push(m); };
+const PHOTO = fs.readFileSync('assets/textures/rock_cliff_height_512.bin'); setRockPhoto(new Uint8Array(PHOTO));
+/* 0. the photo's orientation, in numbers: the shader reads rock_cliff_pack_2k.jpg with flipY (v = 1 at the top row of the file), uv = P.zy / 14 (x faces), P.xz / 14 (y), P.xy / 14 (z), repeat. At the centre of file texel (row r, column c) the z plane (u = x / 14, v = y / 14)
+   must give exactly that texel; x plane: u = z, v = y; y plane: u = x, v = z; a whole tile (14 m) further along the repeat the same. Level 0 only (no blur). */
+{
+ let bad = 0, n = 0; const med = [...PHOTO].sort((a, b) => a - b)[PHOTO.length >> 1], q = [...PHOTO].sort((a, b) => a - b), sc = REL_AMP / (q[Math.floor(q.length * 0.95)] - q[Math.floor(q.length * 0.05)]);
+ for (const [r, c] of [[0, 0], [0, 511], [511, 0], [100, 300], [300, 100], [257, 31], [31, 257], [400, 480]]) {
+  const u = (c + 0.5) / 512, v = 1 - (r + 0.5) / 512, want = (PHOTO[r * 512 + c] - med) * sc;
+  for (const [x, y, z, w, name] of [[u * 14 + 14, v * 14, 5, [0, 0, 1], 'z'], [3, v * 14, u * 14 - 28, [1, 0, 0], 'x'], [u * 14, 9, v * 14 + 14, [0, 1, 0], 'y']]) { const got = photoRel(x, y, z, w, 0); n++; if (Math.abs(got - want) > 1e-5) { bad++; console.log('orientation', name, r, c, got, want); } }
+ }
+ ok(bad === 0 && photoReady(), `photo orientation: ${n} reads at texel centres of the three planes equal the file's texels with flipY (row 0 = v 1) and repeat`);
+}
 const seed = 1, g = macroGrid({ seed, size: 10000, mtnH: 1500, mtnScale: 1, erosion: 0.6 }), pw = pickWindow(g), L0 = sampler(g, pw).alt(0, 0), wx = pw.wx, wz = pw.wz;
 const S = sampler(g, { wx, wz, L0 }), world = { wx, wz, L0 };
 const expo = new Float32Array(N * N); for (let i = 0; i < expo.length; i++) expo[i] = 0.5 + 0.5 * Math.sin(i * 0.37) * Math.cos(i * 0.011);
@@ -32,28 +45,30 @@ for (const tier of [0, 1]) {
  ms.sort((a, b) => a - b); const med = ms[ms.length >> 1];
  console.log(`tier ${tier} (${TIERS[tier].h} m along the face): ${ms.length} tiles, ${(tris / ms.length) | 0} triangles each; build ms: median ${med.toFixed(1)}, 90% ${ms[Math.floor(ms.length * 0.9)].toFixed(1)}, worst ${ms[ms.length - 1].toFixed(1)}`);
  ok(med < 15, `tier ${tier}: median build time ${med.toFixed(1)} ms < 15`);
+ if (tier === 0) { const w4 = ms.slice(-4); ok(w4[0] < 60 && w4[3] < 60, `tier 0: the four worst tiles build in ${w4.map(v => v.toFixed(0)).join(', ')} ms (< 60 ms each; a first run of a worker is slower: the median of these is not)`); }
 }
 
 /* the quality of the drawn tiles of one camera: turn against the smooth base normal, edge length against the target, relief size */
 const COS75 = Math.cos(75 * Math.PI / 180);
 function quality(tiles) {
- let tri = 0, bad = 0, worst = 0, fold = 0, rim = 0, rimBad = 0; const rat = [], ratB = []; let s2 = 0, sn = 0;
+ let tri = 0, bad = 0, worst = 0, fold = 0, rim = 0, rimBad = 0; const rat = [], ratB = [], ang = []; let s2 = 0, sn = 0;
  for (const t of tiles) {
-  const h = TIERS[t.tier].h, P = i => [t.pos[i * 3], t.pos[i * 3 + 1], t.pos[i * 3 + 2]];
+  const h = t.h, P = i => [t.pos[i * 3], t.pos[i * 3 + 1], t.pos[i * 3 + 2]];
   for (let v = 0; v < t.nreal; v++) { if (t.g[v] === 0) { rim++; if (t.off[v] !== 0) rimBad++; } else if (t.g[v] > 0.9 && !t.peri[v]) { s2 += t.rel[v] ** 2; sn++; } }
   for (let k = 0; k < t.ncell * 3; k += 3) {
    const ia = t.idx[k], ib = t.idx[k + 1], ic = t.idx[k + 2], a = P(ia), b = P(ib), c = P(ic), u = b.map((v, i) => v - a[i]), w = c.map((v, i) => v - a[i]);
    const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], L = Math.hypot(...n);
    tri++; if (L < 1e-12) { fold++; continue; }
    const sm = [0, 1, 2].map(i => (t.smooth[ia * 3 + i] + t.smooth[ib * 3 + i] + t.smooth[ic * 3 + i]) / 3), sl = Math.hypot(...sm), cs = (n[0] * sm[0] + n[1] * sm[1] + n[2] * sm[2]) / L / sl;
-   if (cs < COS75) bad++; worst = Math.max(worst, Math.acos(Math.max(-1, Math.min(1, cs))) * 180 / Math.PI);
+   const an = Math.acos(Math.max(-1, Math.min(1, cs))) * 180 / Math.PI; ang.push(an); if (cs < COS75) bad++; worst = Math.max(worst, an);
    for (const [p, q] of [[ia, ib], [ib, ic], [ic, ia]]) { const l = Math.hypot(...P(p).map((v, i) => v - P(q)[i])); (t.peri[p] && t.peri[q] ? ratB : rat).push(l / h); }
   }
  }
  const pc = (A, f) => { A.sort((a, b) => a - b); return A[Math.min(A.length - 1, Math.floor(A.length * f))]; };
- return { tri, bad, worst, fold, rim, rimBad, med: pc(rat, 0.5), p1: pc(rat, 0.01), p99: pc(rat, 0.99), rms: sn ? Math.sqrt(s2 / sn) : 0, sn };
+ const angs = Float32Array.from(ang).sort(), ap = f => angs[Math.min(angs.length - 1, Math.floor(angs.length * f))];
+ return { ap: [0.5, 0.9, 0.99, 0.999].map(ap), tri, bad, worst, fold, rim, rimBad, med: pc(rat, 0.5), p1: pc(rat, 0.01), p99: pc(rat, 0.99), rms: sn ? Math.sqrt(s2 / sn) : 0, sn };
 }
-const report = (name, q) => console.log(`${name}: ${q.tri} triangles; turned more than 75 degrees from the smooth normal ${q.bad} (worst ${q.worst.toFixed(0)} deg); edge length / target median ${q.med.toFixed(2)}, 1 % ${q.p1.toFixed(2)}, 99 % ${q.p99.toFixed(2)}; relief rms ${q.rms.toFixed(3)} m over ${q.sn} points`);
+const report = (name, q) => console.log(`${name}: ${q.tri} triangles; turned more than 75 degrees from the smooth normal ${q.bad} (worst ${q.worst.toFixed(0)} deg); edge length / target median ${q.med.toFixed(2)}, 1 % ${q.p1.toFixed(2)}, 99 % ${q.p99.toFixed(2)}; relief rms ${q.rms.toFixed(3)} m over ${q.sn} points; slope of the relief (angle of each triangle to the smooth surface) median ${q.ap[0].toFixed(0)}, 90 % ${q.ap[1].toFixed(0)}, 99 % ${q.ap[2].toFixed(0)}, 99.9 % ${q.ap[3].toFixed(0)} deg`);
 const camOf = (x, z, up, lx, lz) => ({ x, z, y: topY(x, z) + up, dir: unit(lx - x, lz - z) });
 const wantAt = (c, live = null) => tilesWanted(c.x, c.y, c.z, c.dir.x, c.dir.z, (x, z) => S.M(x, z), rockAt, live);
 const dbgTiles = want => want.map(c => buildTile(E, c.i, c.j, c.tier, true)).filter(Boolean);
@@ -130,6 +145,7 @@ for (const [name, c] of [['G3', G3], ['C2', C2], ['C10', C10]]) {
  globalThis.self = { postMessage: m => posted.push(m) };
  await import('../../src/macro/chunkWorker.js');
  self.onmessage({ data: structuredClone({ grid: plain(g), world, lyr: lyrIn, expo }) });
+ self.onmessage({ data: { photo: PHOTO.buffer.slice(PHOTO.byteOffset, PHOTO.byteOffset + PHOTO.length) } }); /* the photo's message, as chunks.js sends it */
  let eq = 0, tot = 0;
  for (const { I, J } of near.slice(0, 12)) for (const tier of [0, 1]) {
   posted.length = 0; self.onmessage({ data: { tile: { i: I, j: J, tier }, tg: 7 } });

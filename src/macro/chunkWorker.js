@@ -4,6 +4,7 @@ import { withAt, N, HALF, CELL } from './height.js';
 import { fillMacro } from './chunkFill.js';
 import { NV } from './chunkgrid.js';
 import { buildTile } from './rockTiles.js';
+import { setRockPhoto } from './rockPhoto.js';
 
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 let E = null, expo = null;
@@ -14,6 +15,7 @@ self.onmessage = ({ data: m }) => {
   E = { S, grid: m.grid, world: m.world, lyr: { ...m.lyr, L0, scree: S.scree, expo: (x, z) => (expo ? bil(expo, x + wx, z + wz) : 1) } };
   return;
  }
+ if (m.photo) return void setRockPhoto(new Uint8Array(m.photo)); /* the cliff scan's height (rockPhoto.js), once, before any tile */
  if (m.expoOnly) return void (expo = m.expo);
  /* a rock tile (rockTiles.js): a pure function of its key; the reply has no gen field of a chunk (chunks.js intake skips it) and carries tg for rockTileMesh.js */
  if (m.tile) {

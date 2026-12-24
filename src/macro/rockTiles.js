@@ -1,5 +1,5 @@
 /* Rock tiles (step 3 of the rock plan): within about 80 m of the camera, steep rock gets its own fine mesh, points spaced ALONG THE FACE (0.25 m up to 25 m, 0.5 m up to 80 m), pushed out along the smooth surface normal by
-   detail.js rockFineH (broken blocks, open cracks, chips, small ledges). Pure (no three.js, no DOM): the chunk workers, the main thread, node checks and later the path tracer all call buildTile and get the same bits.
+   the measured height of the cliff scan the ground material shows (rockPhoto.js: triplanar at 14 m, the same planes as the shader). Pure (no three.js, no DOM): the chunk workers, the main thread, node checks and later the path tracer all call buildTile and get the same bits.
 
    Tiles sit on a fixed world grid of 8 m squares: a tile (i, j, tier) is a pure function of its key, whatever the camera did before (the camera only chooses which keys are wanted: tilesWanted).
    Surface: the one the near chunks draw (lakeSurf / bankLimit(S.top at 1.2 m cells)), sampled at the tile's own spacing. A cell is a quad of an n x n grid (n a power of two, 8..128: the spacing along the face is
@@ -9,13 +9,13 @@
    through a crack; a skirt of SK m (into the rock) closes every open edge: tile borders where a finer neighbour has extra points, and the rim.
    Normals come from the displaced positions at full resolution (cross product of the neighbours, a ring of margin vertices makes border normals the same on both sides). */
 import { sstep } from '../lib/util.js';
-import { rockFineH } from './detail.js';
+import { photoRel, planeW, levelFor } from './rockPhoto.js';
 import { lakeSurf, bankLimit } from './lakeSurf.js';
 import { layerCol, layerN, strataW } from './field.js';
 
 export const TILE = 8, TIERS = [{ h: 0.25, r: 25 }, { h: 0.5, r: 80 }], CAP = 400000, HYST = 4;
 export const LIFT = 0.3, FLOOR = -0.3, SK = 0.35;
-const GMAX = 0.8, DL = 0.05, CELL_H = 1.2, WIN0 = 520, WIN1 = 600, NS = 0.5, GS = 2, CS = 1;
+const GMAX = 1.6, DL = 0.05, CELL_H = 1.2, WIN0 = 520, WIN1 = 600, NS = 0.5, GS = 2, CS = 1;
 const key = (i, j, t) => i + ':' + j + ':' + t;
 export const tileKey = key;
 /* the push, never under FLOOR (soft: no flat bottoms) */
@@ -44,7 +44,7 @@ function gNodes(E, X0, Z0) {
   return { g: gb, cv, smax: sw > 0 ? Math.sqrt(s2 / sw) : -1, nrm: [mx / (sw || 1) / nl, 1 / nl, mz / (sw || 1) / nl] };
 }
 const C8 = 39.0625 / 32; /* the 1.2 m lattice of the level-8 chunks (chunkgrid.js: root 10 km centred on the world): the tiles are built on its triangles */
-const TGT_B = 0.5, RAISE = 1, RW = 0.1;
+const TMAX = 20000, TGT_B = 0.5, RAISE = 1, RW = 0.1;
 const cnt = v => Math.max(1, Math.ceil(v - 1e-9));
 
 /* The chunk lattice under a tile (8 m square in the world: the cells whose lower corner lies in it), its vertex normals (central differences of the surface at one cell, as the chunk mesh), the kept cells,
@@ -79,7 +79,9 @@ function plan(E, i, j, nd, surf) {
   /* the triangles of a tier, skirts included (exact: buildTile makes this many) */
   const isK = (a, b) => a >= 0 && b >= 0 && a < NA && b < NB && kept[b * NA + a] === 1;
   const count = h => { const L = levels(h); let t = 0; for (let b = 0; b < NB; b++) for (let a = 0; a < NA; a++) if (kept[b * NA + a]) { const c = cellN(L, a, b); t += 2 * c.nu * c.nv + 2 * ((isK(a, b - 1) ? 0 : c.nu) + (isK(a, b + 1) ? 0 : c.nu) + (isK(a - 1, b) ? 0 : c.nv) + (isK(a + 1, b) ? 0 : c.nv)); } return t; };
-  return { ox, oz, X0, Z0, a0, b0, NA, NB, LW, P, gc, kept, nk, levels, cellN, count, hOf, facet };
+  /* the spacing of a tier in this tile: the fine tier of a huge wall tile (50-70 k triangles, 100-150 ms) is made coarser (up to the coarse tier's 0.5 m) so that it has about TMAX triangles: the build time of the worst tile is bounded; the tile border stays at 0.5 m whatever */
+  const hFor = tier => { const h = TIERS[tier].h; if (tier) return h; const c = count(h); return c <= TMAX || h >= TGT_B ? h : Math.min(TGT_B, h * Math.sqrt(c / TMAX)); };
+  return { ox, oz, X0, Z0, a0, b0, NA, NB, LW, P, gc, kept, nk, levels, cellN, count, hFor, hOf, facet };
 }
 /* the rock weight at a position: bilinear in the tile's 2 m nodes, faded in beyond the window edge */
 /* the push, closed in smoothly where the base is concave (curvature k): about 0.12 / k at most */
@@ -91,7 +93,7 @@ export function tileInfo(E, i, j) {
   const nd = gNodes(E, i * TILE, j * TILE);
   if (nd.smax < 0) return null;
   const pl = plan(E, i, j, nd, surfOf(E));
-  return pl.nk ? { smax: nd.smax, nrm: nd.nrm, tris: [pl.count(TIERS[0].h), pl.count(TIERS[1].h)] } : null;
+  return pl.nk ? { smax: nd.smax, nrm: nd.nrm, tris: [pl.count(pl.hFor(0)), pl.count(TIERS[1].h)] } : null;
 }
 
 const cr = (p0, p1, p2, p3, t) => p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
@@ -100,15 +102,15 @@ const bil = (A, W, u, v) => { const a = Math.floor(u), b = Math.floor(v), fu = u
 /* the tile: { i, j, tier, n, nv, nt, pos, nor, col, uv, idx, lo, hi } or null when no cell is drawn.
    Every cell of the chunk lattice (two triangles a c b / b c d) becomes a grid of nu x nv parts (powers of two from the 3D lengths of its edges, so the parts are about the target spacing h along the face, whatever the slope).
    A grid point is the base surface at that point (Catmull-Rom bicubic through the lattice heights: the 1.2 m facets vanish), then pushed along the interpolated smooth normal by g * (LIFT + relief), the relief a function of
-   the 3D position (rockFineH); its slope along the face is limited (GMAX). Points on cell edges depend on that edge alone (welded between cells and tiles); where a cell has finer parts than an edge's own count the extra points lie on the
+   the measured cliff height at the 3D position (rockPhoto.photoRel, read at the displaced point); its slope along the face is limited (GMAX). Points on cell edges depend on that edge alone (welded between cells and tiles); where a cell has finer parts than an edge's own count the extra points lie on the
    edge's polyline. */
 export function buildTile(E, i, j, tier, dbg = false) {
-  const h = TIERS[tier].h, X0 = i * TILE, Z0 = j * TILE, seed = E.grid.seed | 0, surf = surfOf(E);
+  const X0 = i * TILE, Z0 = j * TILE, surf = surfOf(E);
   const nd = gNodes(E, X0, Z0);
   if (nd.smax < 0) return null;
   const pl = plan(E, i, j, nd, surf);
   if (!pl.nk) return null;
-  const { NA, NB, LW, P, Nn, kept, a0, b0 } = pl, L = pl.levels(h);
+  const { NA, NB, LW, P, Nn, kept, a0, b0 } = pl, h = pl.hFor(tier), L = pl.levels(h);
   /* vertex store (growing) */
   const VX = [], VY = [], VZ = [], BX = [], BY = [], BZ = [], SX = [], SY = [], SZ = [], AX = [], AY = [], AZ = [], VG = [], VR = [], VO = [], VP = [], VC = [], VW = [], PA = [], PB = [], PT = [];
   const push = (px, py, pz, bx, by, bz, sx, sy, sz, ax, ay, az, g, rv, off, peri, cap = 0) => { VC.push(cap); VW.push(1); PA.push(-1); PB.push(-1); PT.push(0); VX.push(px); VY.push(py); VZ.push(pz); BX.push(bx); BY.push(by); BZ.push(bz); SX.push(sx); SY.push(sy); SZ.push(sz); AX.push(ax); AY.push(ay); AZ.push(az); VG.push(g); VR.push(rv); VO.push(off); VP.push(peri); return VX.length - 1; };
@@ -122,15 +124,17 @@ export function buildTile(E, i, j, tier, dbg = false) {
     const g = Gat(nd, X0, Z0, bx, bz);
     if (g <= 0) return push(bx, by, bz, bx, by, bz, nx, ny, nz, nx, ny, nz, 0, 0, 0, peri, 0);
     /* the relief: its resolution is the coarse tier's on the tile border lines and eases to this tier's over one cell (the border points are the same whatever the tier) */
-    const cv = bil(nd.cv, 9, (bx - X0) / GS + 2, (bz - Z0) / GS + 2), xa = pl.ox + a0 * C8, xb = pl.ox + (a0 + NA) * C8, za = pl.oz + b0 * C8, zb = pl.oz + (b0 + NB) * C8;
+    const xa = pl.ox + a0 * C8, xb = pl.ox + (a0 + NA) * C8, za = pl.oz + b0 * C8, zb = pl.oz + (b0 + NB) * C8;
     const dB = Math.min(bx - xa, xb - bx, bz - za, zb - bz), res = TIERS[1].h + (h - TIERS[1].h) * sstep(0, C8, dB);
     /* tangents of the face: along the slope (up projected) and across */
     let ex = -nx * ny, ey = 1 - ny * ny, ez = -nz * ny, el = Math.hypot(ex, ey, ez);
     if (el < 0.3) { ex = 1 - nx * nx; ey = -ny * nx; ez = -nz * nx; el = Math.hypot(ex, ey, ez); }
     ex /= el; ey /= el; ez /= el;
-    const fx = ny * ez - nz * ey, fy = nz * ex - nx * ez, fz = nx * ey - ny * ex, r0 = rockFineH(bx, bz, by, cv, res, seed);
-    const d1 = (rockFineH(bx + DL * ex, bz + DL * ez, by + DL * ey, cv, res, seed) - r0) / DL, d2 = (rockFineH(bx + DL * fx, bz + DL * fz, by + DL * fy, cv, res, seed) - r0) / DL;
-    const psi = Math.min(1, GMAX / (Math.hypot(d1, d2) + 1e-9)), rv = floorR(r0 * psi) * sstep(0, 0.35, dB), /* the relief eases in from the tile border: there only the smooth push stands */ off = soft(g * (LIFT + rv + rise), kappa);
+    const fx = ny * ez - nz * ey, fy = nz * ex - nx * ez, fz = nx * ey - ny * ex;
+    /* the measured relief (rockPhoto.js) is read where the shader reads the photo: at the point displaced by the smooth push, with the same planes and weights */
+    const w = planeW(nx, ny, nz), lv = levelFor(res), o1 = soft(g * (LIFT + rise), kappa), qx = bx + nx * o1, qy = by + ny * o1, qz = bz + nz * o1, r0 = photoRel(qx, qy, qz, w, lv);
+    const d1 = (photoRel(qx + DL * ex, qy + DL * ey, qz + DL * ez, w, lv) - r0) / DL, d2 = (photoRel(qx + DL * fx, qy + DL * fy, qz + DL * fz, w, lv) - r0) / DL;
+    const psi = Math.min(1, GMAX / (Math.hypot(d1, d2) + 1e-9)), rv = floorR(r0 * psi), /* no fade at the tile border: the relief is a function of the position alone, both sides agree */ off = soft(g * (LIFT + rv + rise), kappa);
     /* the analytic normal (for the tile border points: both sides agree): the smooth normal tilted by the relief's gradient */
     let ax = nx - g * psi * (d1 * ex + d2 * fx), ay = ny - g * psi * (d1 * ey + d2 * fy), az = nz - g * psi * (d1 * ez + d2 * fz); const al = Math.hypot(ax, ay, az); ax /= al; ay /= al; az /= al;
     return push(bx + nx * off, by + ny * off, bz + nz * off, bx, by, bz, nx, ny, nz, ax, ay, az, g, rv, off, peri, kappa);
@@ -245,7 +249,7 @@ export function buildTile(E, i, j, tier, dbg = false) {
   const nt = ncell + edges.length * 2, I = NVt > 65535 ? new Uint32Array(nt * 3) : new Uint16Array(nt * 3);
   I.set(idx); let t = ncell * 3;
   for (const [p, q] of edges) { const c = sk.get(p), d = sk.get(q); I[t++] = p; I[t++] = c; I[t++] = q; I[t++] = q; I[t++] = c; I[t++] = d; }
-  const r = { i, j, tier, n: 0, nv: NVt, nt, pos, nor, col, uv, idx: I, lo, hi };
+  const r = { h, i, j, tier, n: 0, nv: NVt, nt, pos, nor, col, uv, idx: I, lo, hi };
   if (dbg) {
     r.nreal = nreal; r.ncell = ncell; r.g = Float32Array.from(VG); r.off = Float32Array.from(VO); r.rel = Float32Array.from(VR); r.peri = Uint8Array.from(VP);
     r.base = new Float32Array(NVt * 3); r.smooth = new Float32Array(NVt * 3);

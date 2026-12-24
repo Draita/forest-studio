@@ -179,6 +179,8 @@ const fillGrad = () => {
 };
 /* rock_08 (Poly Haven, CC0, assets/textures) in world space, triplanar. d is packed (one sampler): r = rock_08's albedo (fine grain), g = the albedo of a real cliff face (marble_cliff_03, Poly Haven, CC0: joints,
    beds and blocks; its broad patches taken out, mean and spread as r), b = that cliff's height (0..1) */
+/* the cliff scan's height for the rock tiles' workers (tools/pack-rock-height.py) */
+const photoP = fetch(`${ASSETS}textures/rock_cliff_height_512.bin`).then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
 export const rockT = (() => {
  const d = new THREE.TextureLoader().load(`${ASSETS}textures/rock_cliff_pack_2k.jpg`);
  d.wrapS = d.wrapT = THREE.RepeatWrapping;
@@ -616,6 +618,7 @@ function initWorkers() {
  const W = macro.world, L = MF.lyr;
  const m = { grid: plain(macro.grid), world: { wx: W.wx, wz: W.wz, L0: W.L0 }, lyr: { treeline: L.treeline, snowline: L.snowline, cover: L.cover }, expo: mx.expo };
  WK.list.forEach(w => w.postMessage(m));
+ photoP.then(b => { if (b) { WK.list.forEach(w => w.postMessage({ photo: b })); WK.photo = true; } }); /* messages are in order: the grid, then the photo, then the tiles */
 }
 /* sun / wind only: the exposure grid for the chunks still to come (built ones keep theirs, as before) */
 const sendExpo = () => WK.list.forEach(w => w.postMessage({ expoOnly: true, expo: mx.expo }));
@@ -722,7 +725,7 @@ export function updateChunks(cam) {
  const got = intake();
  if (got) (refresh(p, dir), (changed = true));
  dispatch();
- if (updateRockTiles(cam, { root, mat, workers: WK.list, ver: macro.ver, env: { S: macro.S, grid: macro.grid, world: macro.world } })) changed = true; /* the fine rock tiles (rockTileMesh.js) */
+ if (WK.photo && updateRockTiles(cam, { root, mat, workers: WK.list, ver: macro.ver, env: { S: macro.S, grid: macro.grid, world: macro.world } })) changed = true; /* the fine rock tiles (rockTileMesh.js) */
  const wc = book.want.find(c => !c.base && !book.live.has(c.k) && inWindow(c));
  if (wc && place(wc)) (refresh(p, dir), (changed = true));
  /* placeholders whose cover is done */
