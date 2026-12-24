@@ -116,6 +116,7 @@ export function fineGrid({ h, water, lakeId, mtnH, s }) {
   if (!globalThis.NOCOUL) couloirs(f, lastAcc, wn, n, s, mtnH);
   if (!globalThis.NOBRK) breakup(f, lastAcc, wn, n, s, mtnH);
   if (!globalThis.NOBW) bigWalls(f, h, wn, n, s);
+  if (!globalThis.NORK) rockify(f, wn, n, s);
   if (!globalThis.NOCAP) capBumps(f, wn, n);
   for (let c = 0; c < M; c++) f[c] = Math.min(f[c], mtnH);
   return f;
@@ -127,6 +128,53 @@ export function fineGrid({ h, water, lakeId, mtnH, s }) {
    Long aretes and monotone slopes have a segment along them, so they stay exactly; only isolated bumps drop. 85 % of the bump goes, 15 % stays, so a cut top is not a table.
    Only candidates are tested (a cell over 2 m above the mean of its 15-20 m ring, on ground steeper than .45), reading a copy. The summits keep their shape (HOLD). */
 const CAPD = [[1, 0, 13], [0, 1, 13], [1, 1, 9], [1, -1, 9], [2, 1, 6], [1, 2, 6], [2, -1, 6], [1, -2, 6]];
+/* Walls read as layered, broken rock, not as folded cloth. Two steps on steep ground (slope .6 and up, none on summits, softer on crest lines):
+   1. sharpening: the ground minus its 14 m low-pass is added back (limited to +-10 m), so a rounded rib gets an arris and a gully a floor line; flat faces stay flat;
+   2. bedding ledges in the tilt of the rock texture (chunks.js: yb = y + .16 x - .11 z): the surface is read a distance A downhill that grows from 0 to A over the lower part of every bed
+      and falls back to 0 at the bed boundary. Where the wall rises, that flattens it into a bench (width A, 3-15 m, the same on a steep or a gentle wall) and the fall back is a riser
+      of A * slope (5-25 m). Beds are 16, 28 or 40 m thick in patches of a few hundred metres, each with its own bench width and a wandering phase, on about 60 % of the walls. */
+const RKT = [16, 28, 40];
+/* 7 x 7 box mean (running sums, edges clamped): the low-pass of the sharpening and of the slope test */
+function box7(a, n) {
+  const t = new Float32Array(n * n), o = new Float32Array(n * n), L = n - 1;
+  for (let j = 0; j < n; j++) { const b = j * n; let s = 0; for (let d = -3; d <= 3; d++) s += a[b + (d < 0 ? 0 : d)]; for (let i = 0; i < n; i++) { t[b + i] = s / 7; s += a[b + Math.min(L, i + 4)] - a[b + Math.max(0, i - 3)]; } }
+  const q = new Float64Array(n); for (let d = -3; d <= 3; d++) { const b = (d < 0 ? 0 : d) * n; for (let i = 0; i < n; i++) q[i] += t[b + i]; }
+  for (let j = 0; j < n; j++) { const b = j * n, u = Math.min(L, j + 4) * n, v = Math.max(0, j - 3) * n; for (let i = 0; i < n; i++) { o[b + i] = q[i] / 7; q[i] += t[u + i] - t[v + i]; } }
+  return o;
+}
+function rockify(f, w, n, s) {
+  const M = n * n, lp = box7(f, n), gT = mkn(330, s + 951), gG = mkn(420, s + 952), gW = mkn(60, s + 953), out = Float32Array.from(f); /* reads come from f, results go to out */
+  /* the two slow noises (patches of 330-420 m) are read from a 20 m lattice */
+  const g4 = ((n - 1) >> 2) + 1, LG = new Float32Array(g4 * g4), LT = new Float32Array(g4 * g4); for (let b = 0; b < g4; b++) for (let a = 0; a < g4; a++) { LG[b * g4 + a] = sstep(.3, .4, nz(gG, a * 4, b * 4)); LT[b * g4 + a] = nz(gT, a * 4, b * 4); }
+  const AT = new Float32Array(3 * 2048); for (let m = 0; m < 3; m++) for (let k = 0; k < 2048; k++) AT[m * 2048 + k] = 6 + 11 * hs(k, m, s + 955);
+  const SHG = globalThis.RK_SH ?? 1.1, CAPS = 10;
+  for (let j = 7; j < n - 7; j++) for (let c = j * n + 7, e = j * n + n - 7, i = 7; c < e; c++, i++) {
+    const q = w[c] * HOLD[c]; if (!q) continue;
+    if (Math.abs(f[c + 2] - f[c - 2]) + Math.abs(f[c + 2 * n] - f[c - 2 * n]) < 9) continue; /* a slope of .6 needs 12 m over 4 cells (|gx| + |gz| >= hypot); 9 m lets the noisy ones through */
+    const gx = lp[c + 2] - lp[c - 2], gz = lp[c + 2 * n] - lp[c - 2 * n], gl = Math.sqrt(gx * gx + gz * gz), sl = gl / (4 * FCELL), st = (sl < .6 ? 0 : sl > 1 ? 1 : sstep(.6, 1, sl)) * q; if (st < .02) continue;
+    const v = f[c]; let r = v;
+    const d = v - lp[c]; r += SHG * st * Math.max(-CAPS, Math.min(CAPS, d));
+    const gate = (globalThis.RK_G ? 1 : LG[(j >> 2) * g4 + (i >> 2)]) * (sl > .8 ? 1 : sstep(.6, .8, sl)) * q;
+    if (gate > .02) {
+      const crest = 1 - .35 * sstep(2, 10, v - (f[c - 6] + f[c + 6] + f[c - 6 * n] + f[c + 6 * n]) * .25), X = i * FCELL, Z = j * FCELL;
+      const yb = v + .16 * X - .11 * Z + 12 * (nz(gW, i, j) - .5), tv = LT[(j >> 2) * g4 + (i >> 2)];
+      const s1 = sstep(.28, .38, tv), s2 = sstep(.62, .72, tv);
+      let sh = 0; /* downhill shift in metres: thickness 16 (weight 1 - s1), 28 (s1 - s2 band) or 40 (s2) */
+      for (let m = 0; m < 3; m++) {
+        const wm = m === 0 ? 1 - s1 : m === 1 ? s1 * (1 - s2) : s2; if (wm < .01) continue;
+        const T = RKT[m], u = yb / T, k = Math.floor(u), fr = u - k, A = AT[m * 2048 + (k & 2047)], pb = Math.min(.85, Math.max(.2, A * sl / T));
+        sh += wm * A * (fr < pb ? fr / pb : 1);
+      }
+      sh *= gate * crest * (globalThis.RK_ST ?? 1);
+      /* read the old ground sh metres downhill (bilinear) */
+      const px = i - gx / gl * sh / FCELL, py = j - gz / gl * sh / FCELL, ix = Math.floor(px), iy = Math.floor(py), fx = px - ix, fy = py - iy, o = iy * n + ix;
+      const hd = (f[o] * (1 - fx) + f[o + 1] * fx) * (1 - fy) + (f[o + n] * (1 - fx) + f[o + n + 1] * fx) * fy;
+      r += hd - v;
+    }
+    out[c] = r;
+  }
+  f.set(out);
+}
 /* the highest summits (local maxima over 40 m, over 70 % of the top height, 100 m apart, at most 48) keep the shape they had before the crest and ledge rules: HOLD is 0 on the summit and rises to 1 at 120 m */
 let HOLD = null;
 function summitHold(f, n, mtnH) {
