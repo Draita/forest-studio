@@ -351,6 +351,9 @@ export const groundNodes = (m, win, tr) => {
   /* grain: rock_08's albedo and normal at 0.8 m, within 14 m of the camera (rock only), so 2 m from a wall still shows grit */
   dtCond = dist.lessThan(14).and(rk0),
   grain = tq(0.8, dtCond).r.sub(0.277).mul(3.2).mul(fd(4, 14)).add(1).clamp(0.4, 1.8),
+  /* depth in the cracks: the cliff scan's occlusion (read with the normal, no extra sample) darkens joints and hollows within 15 m. Not a parallax offset: it would take 4-8 more reads of the packed cliff
+     per pixel (over the read budget), the dominant axis of a triplanar flips along the mesh and the offset would tear there; the scan's own occlusion is real data and shows depth at any angle */
+  occ = mix(1, CR.ao.div(0.6).clamp(0, 1), fd(5, 15).mul(0.8)),
   detT = nAt(0.8, dtCond).mul(0.6).mul(fd(4, 14)),
   rip = gc(dist.lessThan(450).and(rk0), () => mx_noise_float(vec3(P.x.div(4.5), P.y.div(30), P.z.div(1.7)).add(2.5)).mul(fd(40, 450))),
   dBig = nAt(45, dist.lessThan(3000).and(rk0)).mul(fd(500, 3000)).mul(0.5).add(nAt(230, rk0).mul(smoothstep(80, 700, dist).mul(1.3).add(0.3))),
@@ -394,7 +397,7 @@ export const groundNodes = (m, win, tr) => {
    });
    return vec4(c, l);
   })(),
-  rockCol = mix(vec3(0.185, 0.178, 0.168).mul(mix(vec3(1.02, 1, 0.98), vec3(0.98, 1, 1.02), smoothstep(-0.5, 0.5, cvx))).mul(phc).mul(grain).mul(mix(vec3(1), vec3(1.22, 1.2, 1.02), lich)).mul(mix(0.92, 1.1, smoothstep(-0.6, 0.7, cvx))).mul(bedO.rgb).mul(rockD.mul(rockD.oneMinus()).mul(1.2).add(1)), vec3(0.62, 0.65, 0.7), bedO.a.mul(smoothstep(0.31, 0.2, ph)) /* snow dust on the ledges, only in the photo's cracks and hollows: a whole band read as a smooth pale strip */.max(smoothstep(0.372, 0.358, t).mul(smoothstep(150, 500, dist)).mul(0.4)).mul(0.85)),
+  rockCol = mix(vec3(0.185, 0.178, 0.168).mul(mix(vec3(1.02, 1, 0.98), vec3(0.98, 1, 1.02), smoothstep(-0.5, 0.5, cvx))).mul(phc).mul(grain).mul(occ).mul(mix(vec3(1), vec3(1.22, 1.2, 1.02), lich)).mul(mix(0.92, 1.1, smoothstep(-0.6, 0.7, cvx))).mul(bedO.rgb).mul(rockD.mul(rockD.oneMinus()).mul(1.2).add(1)), vec3(0.62, 0.65, 0.7), bedO.a.mul(smoothstep(0.31, 0.2, ph)) /* snow dust on the ledges, only in the photo's cracks and hollows: a whole band read as a smooth pale strip */.max(smoothstep(0.372, 0.358, t).mul(smoothstep(150, 500, dist)).mul(0.4)).mul(0.85)),
   rk = rockD,
   tint = mix(SNOWT.mul(r1.mul(1.4).clamp(0, 1).mul(0.08).add(0.92)), vec3(1), rockD),
   snowC = vc.max(0.88).div(vc.max(1e-3)); // snow is white whatever the layer tint under it
