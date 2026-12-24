@@ -44,6 +44,19 @@ const seedQ = () => {
  q.name = 'TRAA seed';
  return (SEED = { q, t, t0, k });
 };
+/* one fog grid per camera, shared by its settled and its moving pipeline: the grid has its own size (froxel.js), so the two held the same 75 MB of 3D textures
+   twice, and each kept its own fog history, which was a few hundred ms stale at every hand-over. It is freed with the last pipeline that uses it */
+const FXS = new Map();
+const fxGet = (cam, mk) => {
+ let e = FXS.get(cam);
+ if (!e) FXS.set(cam, (e = { fx: mk(), n: 0 }));
+ e.n++;
+ return e.fx;
+};
+const fxPut = cam => {
+ const e = FXS.get(cam);
+ if (e && !--e.n) e.fx.dispose(), FXS.delete(cam);
+};
 export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, gi = null, giReady = () => false, sky: SK = null }) {
  const rp = new THREE.RenderPipeline(renderer);
  const sp = pass(scene, cam);
@@ -153,7 +166,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  let vf = null;
  let fx = null;
  if (q.froxel) {
-  fx = froxelFog({ renderer, cam, sun, depthNode: dp, ambient: new THREE.Color(4 * Math.PI, 4 * Math.PI, 4 * Math.PI) });
+  fx = fxGet(cam, () => froxelFog({ renderer, cam, sun, ambient: new THREE.Color(4 * Math.PI, 4 * Math.PI, 4 * Math.PI) }));
   const fa = mix(FC, c, T);
   const fogged = mix(fa, fx.apply(vec4(c, 1), dp, vec4(fa, 1)).rgb, LQT.fxK); /* c * T + in-scatter at the pixel's depth (sun shafts, ambient), T = the editor law; fxK 0 = the editor's plain haze (A/B handle) */
   const tK = uniform(1).onRenderUpdate(() => (tK.value = S.fog.on ? FXT.tf : FXT.air)); /* fog off (clear air, fog.js AIR): past the grid the height-limited law left ridges above the thin air layer dark at the horizon, where the tracer fades them out; FXT.air x on the tail only matches it (calibrated on Forest Path; nearer hills inside the grid keep the grid's fog) */
@@ -255,7 +268,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
    BGD.value = 1;
    BGS.value = 0;
    if (vf) scene.remove(vf.mesh);
-   fx?.dispose();
+   if (fx) fxPut(cam);
    probes?.dispose();
    rp.dispose?.();
    setTimeout(() => own.forEach(n => n.dispose())); /* a task later: seed() still reads this pipeline's last image for the frame that replaces it */

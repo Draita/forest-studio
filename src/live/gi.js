@@ -405,39 +405,60 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
  /* probes buried deeper than 1.5 spacings under the terrain (lowest of 5 heights around) are switched off, as DDGI's probe classification does: no point above
     ground has one among its 8 surrounding probes, so none of their light is ever used. On Forest Path that is about a third of the grid */
  let dead = 0;
+ const wrap = (v, b, d) => b + ((((v - b) % d) + d) % d) /* the world cell that slot v holds in a box whose min corner is b */,
+  colH = new Float64Array(DX * DZ) /* lowest ground around each probe column: one lookup for the DY probes above each other; NaN = not read yet */;
+ /* slot i of cascade c holds the cell (cx, cy, cz) */
+ const buryAt = (c, i, cx, cy, cz) => {
+  const s = SP[c],
+   col = (i % DX) + DX * Math.floor(i / (DX * DY));
+  if (colH[col] !== colH[col]) {
+   const x = cx * s,
+    z = cz * s;
+   colH[col] = Math.min(ground(x, z), ground(x - s, z - s), ground(x + s, z - s), ground(x - s, z + s), ground(x + s, z + s));
+  }
+  const d = +(cy * s < colH[col] - 1.5 * s);
+  dead += d - deadA.array[c * PP + i];
+  deadA.array[c * PP + i] = d;
+ };
  const bury = c => {
   if (!ground) return;
-  const b = base[c],
-   s = SP[c];
-  for (let i = 0; i < PP; i++) {
-   const sl = [i % DX, Math.floor(i / DX) % DY, Math.floor(i / (DX * DY))],
-    [x, y, z] = sl.map((v, a) => (b.getComponent(a) + ((((v - b.getComponent(a)) % [DX, DY, DZ][a]) + [DX, DY, DZ][a]) % [DX, DY, DZ][a])) * s),
-    h = Math.min(ground(x, z), ground(x - s, z - s), ground(x + s, z - s), ground(x - s, z + s), ground(x + s, z + s)),
-    d = +(y < h - 1.5 * s);
-   dead += d - deadA.array[c * PP + i];
-   deadA.array[c * PP + i] = d;
-  }
+  const b = base[c];
+  colH.fill(NaN);
+  for (let i = 0; i < PP; i++) buryAt(c, i, wrap(i % DX, b.x, DX), wrap(Math.floor(i / DX) % DY, b.y, DY), wrap(Math.floor(i / (DX * DY)), b.z, DZ));
   deadA.needsUpdate = true;
  };
+ /* a probe that stays inside the box keeps its place in the world, so only the scrolled-in ones get a new stamp and a new ground test (the old scroll tested
+    all 2048 probes of the cascade against the ground, 10 240 height lookups for each 2 m the camera moved, and uploaded the stamps on every frame) */
  const scroll = pc => {
-  SP.forEach((s, c) => {
-   const nb = [pc.x, pc.y, pc.z].map((x, i) => Math.floor(x / s) - [DX, DY, DZ][i] / 2),
-    ob = base[c];
-   if (nb[0] === ob.x && nb[1] === ob.y && nb[2] === ob.z) return;
+  let moved = false;
+  for (let c = 0; c < NC; c++) {
+   const s = SP[c],
+    ob = base[c],
+    nx = Math.floor(pc.x / s) - DX / 2,
+    ny = Math.floor(pc.y / s) - DY / 2,
+    nz = Math.floor(pc.z / s) - DZ / 2,
+    ox = ob.x,
+    oy = ob.y,
+    oz = ob.z;
+   if (nx === ox && ny === oy && nz === oz) continue;
+   colH.fill(NaN);
    for (let i = 0; i < PP; i++) {
-    const sl = [i % DX, Math.floor(i / DX) % DY, Math.floor(i / (DX * DY))],
-     out = sl.some((v, a) => {
-      const d = [DX, DY, DZ][a],
-       cell = nb[a] + (((v - nb[a]) % d) + d) % d;
-      return cell < ob.getComponent(a) || cell >= ob.getComponent(a) + d;
-     });
-    if (out) stampA.array[c * PP + i]++, (scrolled = true), (work += FRESH);
+    const cx = wrap(i % DX, nx, DX),
+     cy = wrap(Math.floor(i / DX) % DY, ny, DY),
+     cz = wrap(Math.floor(i / (DX * DY)), nz, DZ);
+    if (cx >= ox && cx < ox + DX && cy >= oy && cy < oy + DY && cz >= oz && cz < oz + DZ) continue;
+    stampA.array[c * PP + i]++;
+    work += FRESH;
+    if (ground) buryAt(c, i, cx, cy, cz);
    }
-   ob.set(nb[0], nb[1], nb[2]);
-   u.cas[c].value.set(nb[0], nb[1], nb[2], s);
-   bury(c);
-  });
+   ob.set(nx, ny, nz);
+   u.cas[c].value.set(nx, ny, nz, s);
+   moved = true;
+  }
+  if (!moved) return;
+  scrolled = true;
   stampA.needsUpdate = true;
+  if (ground) deadA.needsUpdate = true;
  };
 
  let still = 0,

@@ -24,7 +24,7 @@ const NT = 64; /* octahedral texels per probe (8x8) */
 const RAYS = 64;
 const STEPS = 16;
 const CW = 320;
-const CH = 180; /* probe-grid capacity: 2560x1440 */
+const CH = 180; /* probe-grid capacity: 2560x1440 at most; the width is cut to the canvas when a pipeline is built (cw below) */
 const MAXL = 4; /* firefly cap: lamps and lit windows already light by their own lights, a ray that hits one only adds a soft bounce (24 let one lucky ray flash a whole 16 px cell as a white blob) */
 const DW = (4 * Math.PI) / NT; /* texel solid angle (octahedral map is near uniform) */
 const Y0 = 0.282095;
@@ -62,9 +62,12 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
   const P = uniform(cam.projectionMatrix);
   const PI = uniform(cam.projectionMatrixInverse);
   const W = uniform(cam.matrixWorld);
-  const meta = [0, 1].map(() => mkTex(CW * 3, CH, THREE.FloatType)); /* per probe: [pos, valid] [nrm, viewDepth] [prevCell.xy, histValid, pdfTotal] */
-  const rad = [0, 1].map(() => mkTex(CW * 8, CH * 8, THREE.HalfFloatType));
-  const sh = mkTex(CW * 6, CH, THREE.FloatType); /* per probe: 4 SH coeffs (rgb), [pos, valid], [nrm, viewDepth] */
+  /* as wide as this pipeline's drawing buffer needs (a pipeline is rebuilt when the canvas width changes, main.js lqPipes), not the 2560 px capacity: the probe
+     textures took ~70 MB per pipeline whatever the canvas size, and two pipelines per camera hold them (settled and moving, the moving one at half the width) */
+  const cw = Math.min(CW, Math.ceil(renderer.getDrawingBufferSize(new THREE.Vector2()).x / CELL) + 1);
+  const meta = [0, 1].map(() => mkTex(cw * 3, CH, THREE.FloatType)); /* per probe: [pos, valid] [nrm, viewDepth] [prevCell.xy, histValid, pdfTotal] */
+  const rad = [0, 1].map(() => mkTex(cw * 8, CH * 8, THREE.HalfFloatType));
+  const sh = mkTex(cw * 6, CH, THREE.FloatType); /* per probe: 4 SH coeffs (rgb), [pos, valid], [nrm, viewDepth] */
 
   const D = uv => depthNode.sample(uv).r;
   const vpos = uv => getViewPosition(uv, D(uv), PI);
@@ -277,7 +280,7 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
       if (renderer._initialized === false) return;
       renderer.getDrawingBufferSize(sz);
       res.value.copy(sz);
-      const gw = Math.min(CW, Math.ceil(sz.x / CELL));
+      const gw = Math.min(cw, Math.ceil(sz.x / CELL));
       const gh = Math.min(CH, Math.ceil(sz.y / CELL));
       pw.value = gw;
       ph.value = gh;

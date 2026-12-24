@@ -6806,7 +6806,11 @@ function pass(cam, r, trc, lv) {
   const sub = multi(),
    mv = !sub && (!wantCap || capMv) && lqMoving(cam);
   lqMovingNow = mv;
-  if (gOn) giObj?.update(cam, pt, mv && LQM.gi); /* moving: a cheaper update (gi.js) */
+  /* one camera places the light cache: with two Live panes (editor and camera view) each pass snapped the cascades to its own camera, so every frame
+     re-stamped and re-traced the probes between the two, twice, and the cache never settled or froze. The camera pane leads, else the first Live pane */
+  const lvP = PR.filter(x => x.sh === 'live'),
+   giCam = (lvP.find(x => x.cam === pcam) ?? lvP[0])?.cam;
+  if (gOn && (cam === giCam || !lvP.some(x => x.cam === cam))) giObj?.update(cam, pt, mv && LQM.gi); /* moving: a cheaper update (gi.js) */
   const pf = devicePixelRatio * S.render.res,
    pr = pf * (mv ? LQM.scale : 1);
   if (renderer.getPixelRatio() !== pr || (!mv && lqZ)) {
