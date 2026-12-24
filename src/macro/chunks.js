@@ -258,7 +258,7 @@ export const groundNodes = (m, win, tr) => {
   dd = gr.negate().div(length(gr).max(1e-4)),
   uu = P.x.mul(dd.y.negate()).add(P.z.mul(dd.x)),
   ww = P.x.mul(dd.x).add(P.z.mul(dd.y)),
-  nc = smoothstep(0.5, 1.1, length(gr)).mul(smoothstep(0.2, 0.6, coh)).mul(mx_noise_float(vec3(uu.div(24), P.y.div(110), P.y.div(400)).add(8.8)).mul(0.7)),
+  nc = smoothstep(0.5, 1.1, length(gr)).mul(smoothstep(0.2, 0.6, coh)).mul(mx_noise_float(vec3(uu.div(24), P.y.div(42), P.y.div(400)).add(8.8)).mul(0.7)), /* shorter streaks (was 110 m tall tongues) */
   hgt = r1.mul(1.4).add(r2.mul(0.12)).add(r3.mul(0.01)),
   vc = vertexColor(),
   gs4 = texture(grTex ??= gradTex()).sample(vec2(positionWorld.x.add(wxu).add(HALF).div(CELL).add(0.5).div(N), positionWorld.z.add(wzu).add(HALF).div(CELL).add(0.5).div(N))),
@@ -270,7 +270,7 @@ export const groundNodes = (m, win, tr) => {
   rf = (dx, dz) => mx_noise_float(vec3(P.x.add(dx).div(70), P.y.div(400), P.z.add(dz).div(70)).add(21.3)).abs().oneMinus().pow(2),
   gW = vec3(rf(5, 0).sub(rl1), 0, rf(0, 5).sub(rl1)).mul(fd(120, 2500).mul(14)),
   /* the triplanar weights from the 5 m slope texture's normal, smooth in space: from the face normal (cross of the screen derivatives) they were constant over each 10-20 m triangle of the mesh and jumped at its edges, and the rock photo's offset of the snow line (brk) with them: a saw along every crest */
-  nF = vec3(fs.x.negate(), 1, fs.y.negate()).normalize(),
+  nF = mix(vec3(fs.x.negate(), 1, fs.y.negate()).normalize(), normalWorld, fd(20, 500).mul(0.55)).normalize(), /* + the mesh's own (smooth, vertex) normal near the camera: the 5 m texture does not hold the 1-5 m relief of the near mesh, and a tilted bench or rib face read its photo from the wrong side (tight stripes) */
   nw = nF.abs().pow(4),
   nws = nw.div(nw.x.add(nw.y).add(nw.z)),
   nfa = smoothstep(900, 150, dist),
@@ -314,7 +314,7 @@ export const groundNodes = (m, win, tr) => {
   wallF = smoothstep(0.3, 0.4, fm),
   snowF = smoothstep(0.24, 0.14, fm),
   mixK = mix(0.3, 1, smoothstep(0.28, 0.2, fm).mul(smoothstep(0.1, 0.18, fm)).max(smoothstep(0.4, 0.3, fm).mul(smoothstep(0.2, 0.28, fm)))),
-  t = sl.mul(1.08).sub(0.008).add(wallF.mul(0.06)).sub(snowF.mul(0.07)).add(crag.mul(0.05).add(chute).add(rib.mul(0.19)).mul(mixK)).sub(smoothstep(0.1, 0.4, nc).mul(0.025)).add(cvx.clamp(-1, 1).mul(0.1)).sub(rl.mul(0.1)).add(smoothstep(topU.sub(260), topU.sub(40), P.y).mul(r1.mul(0.25).add(0.1))),
+  t = sl.mul(1.08).sub(0.008).add(wallF.mul(0.06)).sub(snowF.mul(0.07)).add(crag.mul(0.05).add(chute).add(rib.mul(0.19)).mul(mixK)).sub(smoothstep(0.1, 0.4, nc).mul(0.012)).sub(smoothstep(0.62, 0.86, normalWorld.y).mul(0.2).mul(fd(30, 900)).mul(smoothstep(0.08, 0.2, sL))).add(cvx.clamp(-1, 1).mul(0.1)).sub(rl.mul(0.1)).add(smoothstep(topU.sub(260), topU.sub(40), P.y).mul(r1.mul(0.25).add(0.1))),
  /* only the slope decides, not the layer tint in vc: that sits on the vertices, so its rock ended in saw teeth and left dark grey under the snow */
  /* the rock line is ONE threshold: the old rule's t and the new rule's tN are mixed as inputs (by distance), then a single narrow smoothstep, so every point is rock or snow at every distance, never a half tone */
  xO = t.add(brk).add(r3.mul(0.02)).add(mx_noise_float(P.div(5.5).add(13.1)).mul(0.045).add(mx_noise_float(P.div(1.7).add(2.7)).mul(0.04)).mul(fd(250, 2800))).add(mx_noise_float(P.div(0.8)).mul(0.012).mul(fd(15, 90))).sub(0.338),
