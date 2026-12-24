@@ -70,6 +70,17 @@ const meanK = S => {
 const kD = meanK(stub(1300, 1)), kS = meanK(stub(1300, 0.15));
 console.log('G4 mean scale dense', kD.toFixed(3), 'sparse', kS.toFixed(3));
 ok(kS < kD * 0.8 && kS > kD * 0.5, 'G4 sparse stands 0.5-0.8 x the dense scale');
+// 4c minimum spacing: no two trees closer than 1.2 m (trunks must not intersect; the clump factor of the hard-core radius is floored at 0.7)
+{
+ let minD = 1e9, n = 0;
+ for (const [x0, z0, p] of [[0, 0, 1], [800, 400, 1], [0, 0, 0.5]]) {
+  const r = chunkTrees(flat, stub(1300, p), x0, z0, 300), g = new Map(), key = (a, b) => a * 4099 + b;
+  for (let i = 0; i < r.length; i += ROW) { const k = key(Math.floor(r[i] / 4), Math.floor(r[i + 2] / 4)); (g.get(k) ?? g.set(k, []).get(k)).push(i); }
+  for (let i = 0; i < r.length; i += ROW) for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) for (const j of g.get(key(Math.floor(r[i] / 4) + a, Math.floor(r[i + 2] / 4) + c)) ?? []) if (j > i) (minD = Math.min(minD, Math.hypot(r[i] - r[j], r[i + 2] - r[j + 2]))), n++;
+ }
+ console.log('minimum tree spacing', minD.toFixed(2), 'm over', n, 'close pairs');
+ ok(minD >= 1.2, 'minimum tree spacing >= 1.2 m');
+}
 // 5 speed
 chunkTrees(W, Sm, 0, 0, 312);
 const t0 = performance.now();

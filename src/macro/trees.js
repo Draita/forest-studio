@@ -28,7 +28,7 @@ const PAD = 6.5; // birch group radius: survivors this far outside the chunk can
 const BPAD = 5; // cells beyond the survivor pad, enough to see every blocker (7 m spacing max)
 const CELL = 2;
 const D = 8;
-const CLUMP = 0.3, KD = 1.8; // clumps and gaps: the hard-core radius swings by +-CLUMP on a 14 m scale (KD keeps the stand's density), so trees stand in groups with open ground between, not in an even net (Clark-Evans 1.18 -> 1.0) // clumps and gaps: the stand's density swings by +-CLUMP on a 14 m scale (mean 1), so trees stand in groups with open ground between, not in an even net
+const CLUMP = 0.3, KD = 1.03; // clumps and gaps: the hard-core radius is KD x (1 + CLUMP x vn), vn in -1..1: +-30 % on a 14 m scale, never below 0.7 KD (KD keeps the stand's density), so trees stand in groups with open ground between, not in an even net (Clark-Evans 1.18 -> 1.0) // clumps and gaps: the stand's density swings by +-CLUMP on a 14 m scale (mean 1), so trees stand in groups with open ground between, not in an even net
 const KX = 1.7; // the most the stand, hollow and treeline factors add to the density over the clump noise (the cheap early reject needs the bound)
 
 // clump noise of forest.js:143 plus 150 m stands and 600 m patches, normalised to mean 1 (sampled once, seed-free)
@@ -209,7 +209,7 @@ export function chunkTrees(world, S, x0, z0, size) {
    // Matern II: any candidate (passed or not) with higher priority inside this candidate's spacing blocks it
    const spc = SP[SPECIES[sp]],
     matN = 0.5 + 0.5 * cl(fbm(x / 150, z / 150, 61 + s) * 2, -1, 1),
-    d = isK ? TLZ.krumSpacing : (spc.d[0] + (spc.d[1] - spc.d[0]) * Dr[o + 5]) * (0.85 + 0.15 * matN) * dsc * KD * (1 - CLUMP + 2 * CLUMP * vn(x / 14, z / 14, s + 77)),
+    d = isK ? TLZ.krumSpacing : (spc.d[0] + (spc.d[1] - spc.d[0]) * Dr[o + 5]) * (0.85 + 0.15 * matN) * dsc * KD * (1 + CLUMP * vn(x / 14, z / 14, s + 77)),
     pr = Dr[o + 2],
     nc = Math.ceil(d / CELL) + 1;
    let blocked = false;
