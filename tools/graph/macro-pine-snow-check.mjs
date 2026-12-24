@@ -1,12 +1,13 @@
-/* node tools/graph/macro-pine-snow-check.mjs <outDir>: the pine snow rule (src/macro/pineSnow.js) on a synthetic needle atlas and a synthetic pine, projected from the side with a software z-buffer.
+/* node tools/graph/macro-pine-snow-check.mjs [outDir, default the system temp folder]: the pine snow rule (src/macro/pineSnow.js) on a synthetic needle atlas and a synthetic pine, projected from the side with a software z-buffer.
    Prints the snow share of the visible crown pixels for the near mesh (three trees: most, middle and least snowed), the cutout bake and Render mode (both: the baked texture at the middle threshold), before (no rule) and after,
    and writes PNGs: the atlas before/after and the pine for each path. The real atlas is a canvas drawing made in the browser (gen/trees.js needleTex), so this uses a stand-in with the same kind of content:
    dark needle strokes with a few light ones, a clean half and a dusted half with white tufts. */
 import fs from 'fs';
 import zlib from 'zlib';
 import path from 'path';
+import os from 'os';
 import { potential, thresholdFor, thresholdAt, bakeSnow, cover, shareOf, SHARE, SNOW_LIN } from '../../src/macro/pineSnow.js';
-const out = process.argv[2] || '.';
+const out = process.argv[2] || path.join(os.tmpdir(), 'macro-pine-snow'); /* never the working directory */
 fs.mkdirSync(out, { recursive: true });
 const rnd = (() => { let s = 12345; return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296); })();
 const W = 512, H = 256, A = new Uint8ClampedArray(W * H * 4);
