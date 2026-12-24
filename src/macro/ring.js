@@ -16,6 +16,7 @@ import LOOK from './presets/look.json' with { type: 'json' };
 import { canopyCol, onCrowns } from './canopy.js';
 import { FOGC } from '../fog.js';
 import { sssN } from '../snowmat.js';
+import { skyK, skyShare, SK } from './skybake.js';
 
 /* ring radii: 1.8 % steps, at most 350 m apart (wider steps sampled a distant crest into evenly spaced teeth) */
 const RAD = [];
@@ -185,7 +186,9 @@ function ringLook(tr) {
  /* aerial perspective: lighter and bluer with distance (1 - e^(-d / AER.dist), counted from the 5 km edge: the ground inside it has none, so a start at the camera drew a tone step there), under the pipeline's own height fog */
  if (tr) return (m.colorNode = c), m;
  m.normalNode = cameraViewMatrix.mul(vec4(nW, 0)).xyz.normalize();
- m.colorNode = tMix(c.mul(macroBright).mul(tMix(shadowK, float(1), attribute('shade'))), haze.mul(0.75), a.mul(AER.k));
+ /* the sky view past 5 km: the mean of the baked world (SK.mean 0.93) on the sky share of the light, so the chunks' fade to their baked value meets the ring without a step */
+ const ringSky = float(1).sub(float(1 - SK.mean).mul(skyK).mul(skyShare));
+ m.colorNode = tMix(c.mul(macroBright).mul(ringSky).mul(tMix(shadowK, float(1), attribute('shade'))), haze.mul(0.75), a.mul(AER.k));
  m.emissiveNode = FOGC.mul(haze).mul(a.mul(AER.k * 0.5)).add(sssN.mul(rock.oneMinus()).mul(wood.oneMinus())); /* the near snow's own glow */
  return m;
 }

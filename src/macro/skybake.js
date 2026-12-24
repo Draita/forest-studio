@@ -16,6 +16,7 @@ import { onSky } from './world.js';
 import { S } from '../state.js';
 
 export const SK = {
+ mean: 0.93, /* the world's mean sky view (macro-skyview-check: 0.929), what the ring past 5 km uses */
  fade: 1200, /* ms from the grid arriving to the whole factor */
  window: 0.5, /* strength inside the 450 m window: its probes already see the window's own geometry */
  steepCut: 0.35, /* the steep-face shade (chunks.js slopeF / steepK) stood in for sky occlusion: its depth is cut by this share where the bake is on */
