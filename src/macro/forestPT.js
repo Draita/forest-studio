@@ -27,7 +27,7 @@ export function treesOn(scene, cam) {
   for (let k = 0; k < r.counts.length; k++)
    for (let i = r.start[k], e = i + r.counts[k]; i < e; i++) {
     const x = r.data[i * 4], y = r.data[i * 4 + 1], z = r.data[i * 4 + 2], w = r.data[i * 4 + 3], d = Math.hypot(x - cp.x, y - cp.y, z - cp.z);
-    if (!w || d < 4) continue;
+    if (!w || Math.hypot(x - cp.x, z - cp.z) < 0.8) continue; /* only a trunk round the camera itself */
     s.center.set(x, y + 10, z);
     s.radius = 16;
     if (d > ROUND && !F.intersectsSphere(s)) continue;

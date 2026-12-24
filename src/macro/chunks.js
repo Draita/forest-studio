@@ -540,6 +540,18 @@ function place(c) {
 }
 
 /* per frame: reselect when the camera moved, build the nearest missing chunk, release meshes whose replacement is complete (placeholders sink 3 m so they never z-fight) */
+/* the height of the ground mesh on screen at (x, z), -Infinity where no chunk is live: ice, and the coarser tiles that show while finer ones still load, lie above the height functions */
+export function drawnH(x, z) {
+ let y = -Infinity;
+ if (book && macro.S) for (const m of book.live.values()) {
+  const c = m.userData.c;
+  if (!m.visible || !c || x < c.x0 || z < c.z0 || x > c.x0 + c.size || z > c.z0 + c.size) continue;
+  const P = m.geometry.attributes.position.array, e = c.size / (NC - 1), u = (x - c.x0) / e, v = (z - c.z0) / e, i = Math.min(NC - 2, u | 0), j = Math.min(NC - 2, v | 0), fx = u - i, fz = v - j,
+   h = (a, b) => P[((j + b) * NC + i + a) * 3 + 1];
+  y = Math.max(y, m.position.y + (fx + fz <= 1 ? h(0, 0) + (h(1, 0) - h(0, 0)) * fx + (h(0, 1) - h(0, 0)) * fz : h(1, 1) + (h(0, 1) - h(1, 1)) * (1 - fx) + (h(1, 0) - h(1, 1)) * (1 - fz)));
+ }
+ return y;
+}
 export function updateChunks(cam) {
  if (!MF.M || !macro.S || !skirt) return false;
  let changed = false;

@@ -28,6 +28,7 @@ import { ampAt } from './graph/lib/windstate.js';
 import { dirty, V3, terrain, traced, active } from './main.js';
 import { MF } from './macro/field.js';
 import { valleyOff, setValleyRef } from './macro/atmos.js';
+import { groundH } from './macro/wire.js';
 import FOGP from './fog.json' with { type: 'json' };
 
 // ---------- fog / snowfall ----------
@@ -179,7 +180,16 @@ export const fogK = () => {
   }
  };
 // the tracer's fog: a single round layer (48-gon: a square's corners made the horizon haze thicker looking diagonally) with height falloff (vendor/gpt, patched: heightFalloff / heightBase)
-let fogFall = [0.04, -4];
+let fogFall = [0.04, -4],
+ fogAt = null; /* 10 km map: where the layer was last anchored */
+/* the layer sits on the ground under the camera there (a layer fixed at the map's centre was left behind: no visibility setting did anything a few km out or up a mountain). True when it moved */
+export const fogFollow = () => {
+ if (!MF.M) return false;
+ const p = pcam.position;
+ if (fogAt && Math.hypot(p.x - fogAt[0], p.z - fogAt[1]) < 60 && Math.abs(p.y - fogAt[2]) < 12) return false;
+ applyFog();
+ return true;
+};
 const fogBoxes = [0].map(() => {
  const b = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1, 48), new FogVolumeNodeMaterial());
  b.userData.raster = b.material;
@@ -555,36 +565,52 @@ export const applyFog = () => {
  const E = FT.map(t => -4 + t * f.height),
   E1 = -4 + 0.085 * f.height;
  // ground mist follows the land: lift every slab top so the dense bottom layer covers the hills around the scene (75th percentile of terrain within 240 m + 2 m), else trees up a slope stand above the haze and read as pasted on
- const hs = [];
- for (let x = -240; x <= 240; x += 30) for (let z = -240; z <= 240; z += 30) hs.push(Ht(ctlC.target.x + x, ctlC.target.z + z));
+ const hs = [],
+  W = MF.M,
+  G = W ? groundH(Ht) : Ht,
+  o = W ? pcam.position : ctlC.target;
+ for (let x = -240; x <= 240; x += 30) for (let z = -240; z <= 240; z += 30) hs.push(G(o.x + x, o.z + z));
  hs.sort((a, b) => a - b);
  const lift = Math.max(0, hs[Math.floor(hs.length * 0.75)] + 2 - E1);
- for (let i = 1; i < E.length; i++) E[i] += lift;
+ if (W) {
+  /* anchored: from 4 m under the ground at the camera (or the land around it, when that is higher) up through the fog height */
+  const g = Math.max(hs[Math.floor(hs.length * 0.75)], G(o.x, o.z));
+  for (let i = 0; i < E.length; i++) E[i] += g;
+  fogAt = [o.x, o.z, o.y];
+ } else for (let i = 1; i < E.length; i++) E[i] += lift;
  // one fog layer whose density falls off exponentially with height (the tracer integrates it exactly: no slab steps). The falloff follows the profile's drop from the ground to 60% of its height, and at least
  // to 1/6 at the top so the layer's lid never reads as an edge; ground density stays fd * w0 / avg, so eye-level visibility (the slider) is unchanged
  const y0 = E[0],
   y1 = E[7],
   k = Math.max(Math.log(w[0] / w[4]) / (E[4] - y0), Math.log(6) / (y1 - y0)),
-  D = 5600,
+  D = W ? 40000 : 5600,
   b = fogBoxes[0];
  FB0.value = y0;
  FTOP.value = y1;
- setValleyRef(ctlC.target.x, ctlC.target.z); /* phase 5: the valley offset is 0 at the target, where y0 / y1 were measured */
+ setValleyRef(o.x, o.z); /* phase 5: the valley offset is 0 at the target, where y0 / y1 were measured */
  FKK.value = k;
  FOGK.value = (1 - Math.exp(-k * (y1 - y0))) / (k * (y1 - y0));
- fogFall = [k, y0];
- b.scale.set(D, y1 - y0, D);
- b.position.y = (y0 + y1) / 2; // 2.8 km radius: past the far hills (.5-2.5 km), so farther ridges fade more, like the editor's distance fog
+ /* the tracer's layer is flat, the editor's follows the valleys: on the 10 km map it reaches down to the lowest land within 2.5 km, thinner per metre (at most 4 x denser down there), with the
+    same density at the camera's eye */
+ let yb = y0, kt = k, dt = 1;
+ if (W) {
+  for (let x = -2500; x <= 2500; x += 250) for (let z = -2500; z <= 2500; z += 250) yb = Math.min(yb, G(o.x + x, o.z + z) - 4);
+  kt = Math.min(k, Math.log(4) / Math.max(1, y0 - yb));
+  dt = Math.exp(kt * (y0 - yb + 5.6) - k * 5.6);
+ }
+ fogFall = [kt, yb];
+ b.scale.set(D, y1 - yb, D);
+ b.position.set(W ? o.x : 0, (yb + y1) / 2, W ? o.z : 0); // 2.8 km radius: past the far hills (.5-2.5 km), so farther ridges fade more, like the editor's distance fog
  for (const m of [b.userData.raster, b.userData.trace]) {
-  m.density = fogD0 * (pk ? FPK : 1);
+  m.density = fogD0 * (pk ? FPK : 1) * dt;
   m.color.set(f.color);
   m.scatterAnisotropy = fogAn(f.aniso);
  }
- Object.assign(b.userData.trace, { heightFalloff: k, heightBase: y0 });
+ Object.assign(b.userData.trace, { heightFalloff: kt, heightBase: yb });
  b.userData.tk = f.glow * 1.3;
  fogTr(b.userData.trace, b.userData.tk); // the old bottom slabs glowed up to 1.4x: most of the fog's light now scatters near the ground
  const k0 = pockK + slabK;
- slabK = [f.on, f.height, lift.toFixed(1)].join();
+ slabK = [f.on, f.height, lift.toFixed(1), ...(W && traced() ? fogAt.map(Math.round) : [])].join(); /* only a running render has to rebuild for a moved layer: the editor and Live read it from uniforms */
  buildPockets();
  fogVis();
  tintFog();

@@ -98,7 +98,7 @@ import { ecam, pcam, ctlE, ctlC, renderer, scene, objs, tcam, sky, sun, canvas, 
 import { setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, Hg, Ht, snDepth } from './terrainField.js';
 import LOOK_BL from './gen/buildingLook.json' with { type: 'json' };
 import { waterMat, waterPT, buildShore, skirtMat, lkH, startLake, lakeAt, lakeEnd, waterY, lkHook } from './water.js';
-import { buildSnow, applyFog, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, AIR, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, FOGE, FTOP, FB0, snowMesh, applyClouds } from './fog.js';
+import { buildSnow, applyFog, fogFollow, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, AIR, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, FOGE, FTOP, FB0, snowMesh, applyClouds } from './fog.js';
 import { vigA, VIG, setDenoise, applyArt, compose, grainTick, BW } from './film.js';
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
 import { PM, propMesh, clothMat } from './gen/propmats.js';
@@ -122,7 +122,7 @@ import { registry as nodeReg } from './graph/core/registry.js';
 import { groupVariant, groupShape, treeWorkers, treesAsync, treeNeed, treesWaiting, shapesFrom, shapesPrune } from './graph/sinks/groupGeo.js';
 import { MF } from './macro/field.js';
 import { worldChanged, macro, onMacro, buildWorld } from './macro/world.js';
-import { updateChunks, macroTrace } from './macro/chunks.js';
+import { updateChunks, macroTrace, drawnH } from './macro/chunks.js';
 import { wireMacro, worldGui, topY, groundH, groundFar, traceFar } from './macro/wire.js';
 import { spawnTreeWorker } from './graph/lib/treeSpawn.js';
 import { wireGraph } from './graph/ui/wire.js';
@@ -3351,6 +3351,7 @@ const camSettled = () => {
   lifeD = (lastD ?? dv).clone();
  }
  lastD = dv;
+ fogFollow();
  /* view-tier jobs run when the camera settles: the life layer follows the camera past 15 m, and a turn past ~20 deg (the blown-snow veils are baked to the build camera's orientation) */
  if (lifeC && (pcam.position.distanceTo(lifeC) > 15 || (S.snowfall.blow && dv.dot(lifeD) < 0.94))) sched.request('view', lifeQ, 'life.view');
  aimSun();
@@ -6691,8 +6692,9 @@ const townLayers = () => objs.children.filter(o => o.userData.kind === 'town' &&
 /* ground cover keeps off every town layer's streets, plaza, footprints and yards (features/groundEnv.js plantEnv) */
 export const townNoGrow = (x, z) => townLayers().some(o => townNoGrowAt(o, x - o.position.x, z - o.position.z));
 /* Walk stands on the ground anywhere on the 10 km map (Ht alone is the 450 m window's: past it the camera sank under the terrain) */
+const standH = (x, z) => Math.max(groundH(Ht)(x, z), S.world.on ? drawnH(x, z) : -Infinity);
 const eyeLevel = () => {
- const dy = groundH(Ht)(pcam.position.x, pcam.position.z) + S.cam.eye + (townLayers().some(o => townStreetAt(o, pcam.position.x - o.position.x, pcam.position.z - o.position.z)) ? 0.05 : 0) - pcam.position.y;
+ const dy = standH(pcam.position.x, pcam.position.z) + S.cam.eye + (townLayers().some(o => townStreetAt(o, pcam.position.x - o.position.x, pcam.position.z - o.position.z)) ? 0.05 : 0) - pcam.position.y;
  pcam.position.y += dy;
  ctlC.target.y += dy;
 };
@@ -6731,12 +6733,21 @@ function fly(dt) {
  ctlC.target.add(d);
  if (S.cam.walk) eyeLevel();
  else {
-  const up = groundH(Ht)(pcam.position.x, pcam.position.z) + 0.3 - pcam.position.y; /* flying never goes under the ground */
+  const up = standH(pcam.position.x, pcam.position.z) + 0.3 - pcam.position.y; /* flying never goes under the ground */
   if (up > 0) (pcam.position.y += up, ctlC.target.y += up);
  }
  flying = true;
  dirty('cam');
 }
+/* every frame on the 10 km map: whatever moved the camera (wheel, drag, a tile that loaded higher), it never stays in the ground; Walk keeps its eye height */
+const keepAbove = () => {
+ if (!S.world.on || mode !== 'edit' || !macro.S) return;
+ const up = standH(pcam.position.x, pcam.position.z) + (S.cam.walk ? S.cam.eye : 0.3) - pcam.position.y;
+ if (!(up > 0.02)) return;
+ pcam.position.y += up;
+ ctlC.target.y += up;
+ dirty('cam');
+};
 function flyEnd() {
  flying = false;
  camSettled();
@@ -7831,6 +7842,7 @@ const loopFn = t => {
  const dt = Math.min(0.1, (t - last) / 1000);
  last = t;
  fly(dt);
+ keepAbove();
  tweenStep();
  crowdLodTick(viewCam());
  if (tool?.type === 'sculpt' && tool.on) sculptAt(dt);

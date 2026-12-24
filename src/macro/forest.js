@@ -785,7 +785,6 @@ function nearUpdate(cp, ca, changed) {
    nsph.center.set(b[i * 4], b[i * 4 + 1] + 10, b[i * 4 + 2]);
    nsph.radius = 48;
    if (d2 > 900 && !fr.intersectsSphere(nsph)) continue;
-   if (d2 < 36) continue; // the camera inside a trunk/crown: a lone near-clipped bare pole is worse than the impostor
    C.push([s, i, d2]);
   }
  }
