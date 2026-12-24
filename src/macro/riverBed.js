@@ -1,7 +1,7 @@
 /* River beds in the 5 m grid (fine.js hf). Pure. The rivers are D8 lines of the 20 m grid; the finer erosion and the drawn bends move the ground under them, so a
    painted river climbed over humps. Here every course gets a water level that only falls downstream and the ground is cut (or filled) to it, with banks. */
 import { NF, FCELL } from './fine.js';
-import { HALF } from './height.js';
+import { HALF, vn } from './height.js';
 import { curvatures } from './riverLine.js';
 
 export const DROP = 0.9; /* water below the bank (m) */
@@ -24,7 +24,7 @@ export function levels(f, l, end = -1e9) {
 /* cuts every river into f in place along its drawn line (riverLine.js: lines[i] belongs to rivers.filter(long)[i]); returns the courses with their level: [[x, z, width, braid, level], ...].
    Banks are asymmetric: a cut bank, higher and steeper, on the outside of a bend, a low gravel slope on the inside */
 export function carveRivers(f, rivers, lines) {
- const R = 22, cell = new Map(), out = [], D = new Float32Array(NF * NF).fill(1e9), Y = new Float32Array(NF * NF), O = new Float32Array(NF * NF), hit = []; /* per cell the distance from the nearest drawn edge and its level */
+ const R = 40, cell = new Map(), out = [], D = new Float32Array(NF * NF).fill(1e9), Y = new Float32Array(NF * NF), O = new Float32Array(NF * NF), hit = []; /* per cell the distance from the nearest drawn edge and its level */
  for (const [ri, raw] of (rivers ?? []).filter(l => l.length > 2).entries()) {
   const e = raw[raw.length - 1], l = lines[ri], K = curvatures(l), L = levels(f, l, cell.get(e[0] + ',' + e[1]));
   for (let i = 0, k = 0; i < raw.length; i++) {
@@ -36,13 +36,13 @@ export function carveRivers(f, rivers, lines) {
    if (!cell.has(c)) cell.set(c, L[m]);
   }
   for (let s = 0; s < l.length - 1; s++) {
-   const a = l[s], b = l[s + 1], ra = a[2] / 2, dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1, W = ra + R;
+   const a = l[s], b = l[s + 1], ra = a[2] / 2, rb = b[2] / 2, dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1, W = Math.max(ra, rb) + R;
    const i0 = Math.max(0, Math.ceil((Math.min(a[0], b[0]) - W + HALF) / FCELL)), i1 = Math.min(NF - 1, Math.floor((Math.max(a[0], b[0]) + W + HALF) / FCELL));
    const j0 = Math.max(0, Math.ceil((Math.min(a[1], b[1]) - W + HALF) / FCELL)), j1 = Math.min(NF - 1, Math.floor((Math.max(a[1], b[1]) + W + HALF) / FCELL));
    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
     const px = i * FCELL - HALF - a[0], pz = j * FCELL - HALF - a[1], u = Math.min(1, Math.max(0, (px * dx + pz * dz) / l2)), ex = px - u * dx, ez = pz - u * dz, e2 = ex * ex + ez * ez;
     if (e2 > W * W) continue;
-    const d = Math.sqrt(e2) - ra, c = j * NF + i;
+    const d = Math.sqrt(e2) - ra - (rb - ra) * u, c = j * NF + i;
     if (d >= D[c]) continue;
     if (D[c] === 1e9) hit.push(c);
     D[c] = d;
@@ -53,9 +53,9 @@ export function carveRivers(f, rivers, lines) {
   }
   out.push(l.map((p, i) => [...p, L[i]]));
  }
- /* banks: a low cut bank, then a slope that steepens fast, so only the ground right at the river moves; on the far side of R nothing does */
+ /* banks: a low cut bank, then a slope that steepens slowly (55 % at 10 m, 80 % at 20 m): steeper than the 5 m grid can draw it became a row of ribs. Slow noise stretches it, so a bank is broad here and short there */
  for (const c of hit) {
-  const t = Math.max(0, D[c] - 1), o = O[c], bk = 1 + (o > 0 ? 0.5 * o * Math.min(1, t / 2.5) : 0.3 * o * Math.min(1, t / 3)), up = Y[c] + DROP * bk * Math.min(1, t / 4.5) + 0.45 * Math.max(0, t - 3) + t * t / 20, dn = Y[c] + DROP * Math.min(1, t / 3) - 0.6 * Math.max(0, t - 12); /* no pit below the water beside the channel */
+  const x = c % NF, z = (c / NF) | 0, t = Math.max(0, D[c] - 1) * (0.62 + 0.55 * vn(x / 9, z / 9, 811) + 0.3 * vn(x / 3.7, z / 3.7, 812)), o = O[c], bk = 1 + (o > 0 ? 0.5 * o * Math.min(1, t / 2.5) : 0.3 * o * Math.min(1, t / 3)), up = Y[c] + DROP * bk * Math.min(1, t / 4.5) + 0.3 * Math.max(0, t - 3) + t * t / 80, dn = Y[c] + DROP * Math.min(1, t / 3) - 0.6 * Math.max(0, t - 12); /* no pit below the water beside the channel */
   /* a rounded crease where the bank meets the old ground, sharp at the water */
   const k = Math.min(KR, t * 0.6), a = Math.max(0, k - Math.abs(up - f[c])), v = Math.min(up, f[c]) - (k ? (a * a) / (4 * k) : 0), b = Math.max(0, k - Math.abs(v - dn));
   f[c] = Math.max(dn, v) + (k ? (b * b) / (4 * k) : 0);

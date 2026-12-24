@@ -3,7 +3,7 @@
    A raw river is a D8 course on the 20 m grid, [[x, z, width], ...] in macro coordinates, its width the accumulated flow (1.6 m at a spring, about 30 m at the outlet). Here it becomes
    - a smooth line: three moving-average passes (the staircase), then a Catmull-Rom spline sampled every 5 m;
    - meanders: where the valley floor is flat the line is pushed sideways by a smooth 2D noise field of wavelength 12 widths (a spatial field, not an arc-length one, so a tributary meets its river at the
-     same point whatever line it is on), 1.8 band widths in amplitude at most, never up the banks: a sample whose displaced ground is more than 1.2 m above the old one gives the displacement up in halves;
+     same point whatever line it is on), 2.8 band widths in amplitude at most, never up the banks: a sample whose displaced ground is more than 2.5 m above the old one gives the displacement up in halves;
    - a width that follows the drainage (the raw width) and swells and narrows by +-20 % on a 90 m noise; 3.6-30 m;
    - braid 0..1: how much the reach is a wide river on flat ground (a gravel-bar, split-channel stretch).
    Points: [x, z, full width, braid]. */
@@ -37,19 +37,19 @@ export function riverLine(raw, hAt) {
  // 3 width and meanders, from position alone
  const out = S.map(([x, z, w]) => {
   const e = 40, gx = (hAt(x + e, z) - hAt(x - e, z)) / (2 * e), gz = (hAt(x, z + e) - hAt(x, z - e)) / (2 * e), sl = Math.hypot(gx, gz);
-  const flat = ss(0.14, 0.03, sl), wd = cl(w, 3.6, 30) * (0.8 + 0.2 * (vn(x / 90, z / 90, 5) + 1) * 0.5 * 2 - 0.0);
+  const flat = ss(0.2, 0.05, sl), wd = cl(w, 3.6, 30) * (0.8 + 0.2 * (vn(x / 90, z / 90, 5) + 1) * 0.5 * 2 - 0.0);
   // meanders: three bands by width, wavelength 12 widths of the band
   const bands = [4, 10, 24]; // band centres in widths (metres): the wavelength is 12 of them, the amplitude 1.8 of them
   let dx = 0, dz = 0;
   for (const [i, wb] of bands.entries()) {
    const r = Math.abs(Math.log(Math.max(w, 1) / wb)) / Math.log(2.5), k = i === 0 && w < wb ? 1 : i === 2 && w > wb ? 1 : Math.max(0, 1 - r), lam = 12 * wb;
    if (k <= 0.001) continue;
-   dx += k * 1.8 * wb * vn(x / lam + 3.1 * i, z / lam, 11 + i);
-   dz += k * 1.8 * wb * vn(x / lam, z / lam + 5.7 * i, 17 + i);
+   dx += k * 2.8 * wb * vn(x / lam + 3.1 * i, z / lam, 11 + i);
+   dz += k * 2.8 * wb * vn(x / lam, z / lam + 5.7 * i, 17 + i);
   }
   dx *= flat; dz *= flat;
   let s = 1;
-  for (let q = 0; q < 3; q++) { if (hAt(x + dx * s, z + dz * s) - hAt(x, z) <= 1.2) break; s *= 0.5; }
+  for (let q = 0; q < 3; q++) { if (hAt(x + dx * s, z + dz * s) - hAt(x, z) <= 2.5) break; s *= 0.5; }
   return [x + dx * s, z + dz * s, wd, flat * ss(9, 20, wd)];
  });
  // the displacement is smoothed along the line, the ends stay
