@@ -5,7 +5,10 @@ import { mul, sstep } from '../lib/util.js';
 
 export const CELL = 12;
 export const STEEP = Math.tan((40 * Math.PI) / 180);
-export const VARIANTS = 3; /* the scanned rocks of assets/models (rock_07, rock_09, rock_face_01) */
+export const NROCK = 9; /* round scans (3) and broken cuts of them (6): src/macro/rockCut.js */
+export const NRUBBLE = 3; /* small stones of 80 triangles */
+export const VARIANTS = NROCK + NRUBBLE;
+const hr = (x, z, k) => (((Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453) % 1) + 1) % 1; /* a hash of the rock's place: the rubble does not use the cell's stream, which the camera's far() skips change */
 const WIN = 460; /* window half size + 10 m, so no block pokes into the window */
 const cellRnd = (seed, ix, iz) => mul((Math.imul(seed + 1, 73856093) ^ Math.imul(ix, 19349663) ^ Math.imul(iz, 83492791)) >>> 0);
 
@@ -49,7 +52,14 @@ export function rockSites(g, S, wx, wz, cx, cz, R = 400, win = null) {
     if (far(px, pz)) continue;
     const [qx, qz, sl] = grad(px, pz);
     if (S.M(px + (qx / (sl || 1)) * 8, pz + (qz / (sl || 1)) * 8) < S.M(px, pz) - 0.3) continue; /* crest: falls away uphill as well */
-    out.push({ x: px, y: gy(px, pz), z: pz, v: (rv * VARIANTS) | 0, s: [size, size, size], ry: Math.atan2(qx, qz) + (ryj - 0.5) * 1.6, sl, kind: 'talus' });
+    out.push({ x: px, y: gy(px, pz), z: pz, v: (rv * NROCK) | 0, s: [size, size, size], ry: Math.atan2(qx, qz) + (ryj - 0.5) * 1.6, sl, kind: 'talus' });
+    /* rubble round the larger rocks: 2-4 stones of 0.1-0.3 m, a little more downhill */
+    if (size > 0.7)
+     for (let k = 0, nk = 2 + ((hr(px, pz, 9) * 3) | 0); k < nk; k++) {
+      const aa = hr(px, pz, k * 5) * 6.283, rd = size * (0.5 + 0.9 * hr(px, pz, k * 5 + 1)), bx = px + Math.cos(aa) * rd - ux * rd * 0.4, bz = pz + Math.sin(aa) * rd - uz * rd * 0.4, sz2 = 0.1 + 0.2 * hr(px, pz, k * 5 + 2);
+      if (far(bx, bz)) continue;
+      out.push({ x: bx, y: gy(bx, bz), z: bz, v: NROCK + ((hr(px, pz, k * 5 + 3) * NRUBBLE) | 0), s: [sz2, sz2, sz2], ry: hr(px, pz, k * 5 + 4) * 6.283, sl: grad(bx, bz)[2], kind: 'rubble' });
+     }
    }
    /* two or three stuck in the face above, sunk deep */
    for (let i = 0, m = (r() * 3) | 0; i < m; i++) {
@@ -57,7 +67,7 @@ export function rockSites(g, S, wx, wz, cx, cz, R = 400, win = null) {
     if (far(px, pz)) continue;
     const [qx, qz, sl] = grad(px, pz);
     if (sl < STEEP) continue;
-    out.push({ x: px, y: gy(px, pz), z: pz, v: (rv * VARIANTS) | 0, s: [size, size, size], ry: Math.atan2(qx, qz) + (ryj - 0.5) * 0.8, sl, kind: 'cliff', deep: 1 });
+    out.push({ x: px, y: gy(px, pz), z: pz, v: (rv * NROCK) | 0, s: [size, size, size], ry: Math.atan2(qx, qz) + (ryj - 0.5) * 0.8, sl, kind: 'cliff', deep: 1 });
    }
   }
  return out;
