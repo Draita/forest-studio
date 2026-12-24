@@ -25,7 +25,7 @@ export function faceData(P, N, I, nt) {
   return { F, A };
 }
 
-/* o: { cx, cz (camera), cy (its height: then the tiers' reach is the slant distance, from the air), vis(x, y, z) (only triangles it accepts are patched), tiers: [reach m, patch cell m, wanted px per metre] nearest first, PX: 4096 }
+/* o: { cx, cz (camera), cy (its height: then the tiers' reach is the slant distance, from the air), vis(x, y, z) (only triangles it accepts are patched), tiers: [reach m, patch cell m, wanted px per metre, atlas px (default PX)] nearest first, PX: 4096 }
    returns { atlases: [one per tier], steep: Uint8Array per triangle (1 = steep, in a patch) }, each atlas { PX, dens, patches: [...], tris: [triangle ids in patch order], verts: n, uv, tan } */
 export function planSteep(P, N, I, nt, o) {
   const { cx, cz, cy, vis, PX = 4096, tiers = [[70, 24, 24], [400, 60, 6], [Infinity, 240, 0.6]] } = o, { F, A } = faceData(P, N, I, nt), idx = (t, k) => (I ? I[t * 3 + k] : t * 3 + k);
@@ -40,7 +40,7 @@ export function planSteep(P, N, I, nt, o) {
     let g = keyOf.get(key); if (!g) keyOf.set(key, (g = { atlas: tier, tris: [], nx: 0, ny: 0, nz: 0 }));
     g.tris.push(t); g.nx += F[t * 3] * A[t]; g.ny += F[t * 3 + 1] * A[t]; g.nz += F[t * 3 + 2] * A[t];
   }
-  const atlases = tiers.map(q => ({ PX, dens: q[2], patches: [], tris: [] }));
+  const atlases = tiers.map(q => ({ PX: q[3] || PX, dens: q[2], patches: [], tris: [] }));
   for (const g of keyOf.values()) {
     const dir = unit([g.nx, g.ny, g.nz]); let up = [-dir[0] * dir[1], 1 - dir[1] * dir[1], -dir[2] * dir[1]]; up = unit(up);
     const right = unit(cross(up, dir)); /* three.js: the camera's x axis is up x back, back = dir */
@@ -50,7 +50,7 @@ export function planSteep(P, N, I, nt, o) {
     atlases[g.atlas].patches.push({ tris: g.tris, dir, up, right, origin, ...b });
   }
   for (const at of atlases) {
-    let d = at.dens, rects;
+    const PX = at.PX; let d = at.dens, rects;
     for (let tries = 0; tries < 40; tries++) { rects = shelf(at.patches, d, PX); if (rects) break; d *= 0.85; }
     if (!rects) throw new Error('steep atlas does not fit');
     at.dens = d; at.patches.forEach((p, i) => (p.rect = rects[i]));
@@ -65,6 +65,28 @@ export function planSteep(P, N, I, nt, o) {
     Object.assign(at, { uv, tan, src, nv });
   }
   return { atlases, steep, F, A };
+}
+
+/* The pad pass of the bake: the patch triangles grown outwards by G texels in the patch plane (a mitre at every corner, at most 16 G long), drawn before the faces in place, so every texel a bilinear read of
+   a face can touch (the pad round a patch, the corner of an acute triangle) holds that face's own colour instead of the clear colour (white lines along creases). pos: the atlas's triangle soup positions (nv * 3).
+   Returns grown positions: x, y, z moved by (dx right - dy up) / dens, the attributes stay the vertices' own. */
+export function growPositions(at, pos, G = PAD) {
+  const out = Float32Array.from(pos), d = at.dens, PXv = at.PX;
+  for (const p of at.patches) for (let j = 0; j < p.count; j++) {
+    const q = (p.start + j) * 3, X = [], Y = [];
+    for (let k = 0; k < 3; k++) { X.push(at.uv[(q + k) * 2] * PXv); Y.push(at.uv[(q + k) * 2 + 1] * PXv); }
+    const ar = (X[1] - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (Y[1] - Y[0]);
+    if (Math.abs(ar) < 1e-6) continue;
+    const nrm = []; /* outward normal of the edge k -> k + 1 */
+    for (let k = 0; k < 3; k++) { const k1 = (k + 1) % 3, ex = X[k1] - X[k], ey = Y[k1] - Y[k], l = Math.hypot(ex, ey) || 1; let nx = ey / l, ny = -ex / l; const o = (k + 2) % 3; if (nx * (X[o] - X[k]) + ny * (Y[o] - Y[k]) > 0) { nx = -nx; ny = -ny; } nrm.push([nx, ny]); }
+    for (let k = 0; k < 3; k++) {
+      const a = nrm[(k + 2) % 3], b = nrm[k], c = 1 + a[0] * b[0] + a[1] * b[1];
+      let mx = (a[0] + b[0]) / Math.max(c, 0.002), my = (a[1] + b[1]) / Math.max(c, 0.002); const ml = Math.hypot(mx, my); if (ml > 16) (mx *= 16 / ml, my *= 16 / ml);
+      const dx = mx * G, dy = my * G, v = q + k;
+      for (let m = 0; m < 3; m++) out[v * 3 + m] = pos[v * 3 + m] + (p.right[m] * dx - p.up[m] * dy) / d;
+    }
+  }
+  return out;
 }
 
 /* shelf packing: rect sizes from the patch extents at density d, tallest first; returns the rects in patch order or null when it does not fit */
