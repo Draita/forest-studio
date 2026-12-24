@@ -81,7 +81,7 @@ async function quickd(args, ms, until) {
  });
  child = null;
  if (code === 'guard' || (guard && guard.exitCode !== null)) throw stop('the GPU guard stopped the render: ' + (guardLog.match(/KILLED: .*/)?.[0] ?? guardLog.trim().slice(-200)), 2);
- if (code !== 0) throw stop(`quickd ${args[0]} ${code === 'timeout' ? 'took too long' : 'failed'}: ${out.match(/Error: .*/)?.[0] ?? out.trim().slice(-300)}`);
+ if (code !== 0) throw stop(`quickd ${args[0]} ${code === 'timeout' ? 'took too long' : 'failed'}: ${out.match(/Error: .*(?:\r?\n\s+at .*){0,4}/)?.[0].replace(/\s*\r?\n\s+/g, ' ') ?? out.trim().slice(-300)}`);
  return out.trim();
 }
 
