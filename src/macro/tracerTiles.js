@@ -26,8 +26,8 @@ export function buildTileSet(E, p, dir, cap = TRI_CAP) {
   return { dmin, pos, nor, col, uv, cf, idx, nt, nv, tiles: built.length, want: want.length, have, gf, list: built.map(r => ({ i: r.i, j: r.j, tier: r.tier })), bytes: pos.byteLength + nor.byteLength + col.byteLength + uv.byteLength + cf.byteLength + idx.byteLength };
 }
 
-/* The chunk under the tiles goes down (rockTiles.js chunkSink, the same rule as Live): for the 1.2 m chunks of the list (chunk s has its NV vertices at s * NV in pos) every vertex with a built tile of full weight on all four cells round
-   it drops SINKC m. Triangles are not dropped (dropping the vertical riser of a cliff step left rays a gap: 1.5 % of the rays at G3 went through into the back of the next wall): the sunk chunk lies under the tile, it never z-fights
+/* The chunk under the tiles goes down (rockTiles.js chunkSink, the same rule as Live): for the 1.2 m chunks of the list (chunk s has its NV vertices at s * NV in pos) every vertex with a built tile and a weight of GSINK or more on all four cells round
+   it drops SINKC m or more (further on tall cells). Triangles are not dropped (dropping the vertical riser of a cliff step left rays a gap: 1.5 % of the rays at G3 went through into the back of the next wall): the sunk chunk lies under the tile, it never z-fights
    with it and never pokes through. Returns the number of lowered grid vertices. */
 import { chunkSink } from './rockTiles.js';
 export function sinkChunks(ts, chunks, pos, NVc, NCc, ox, oz) {

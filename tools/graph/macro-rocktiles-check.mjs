@@ -120,7 +120,7 @@ const measure = () => {
  sinkLive = new Set(near.slice(0, 40).filter(({ I, J }) => rockAt(I, J)).map(({ I, J }) => I + ':' + J)); cache = new Map();
  const { n, under5, mn, sum, nF, underF, mnF } = measure();
  console.log(`over the 1.2 m chunk, sunk under the live tiles (chunkSink): ${n} tile points, mean ${(sum / n).toFixed(2)} m over it, ${(100 * under5 / n).toFixed(2)} % more than 5 cm under, deepest ${mn.toFixed(2)} m`);
- console.log(`  full-weight points (g >= 0.999, where the chunk is sunk): ${nF}, ${(100 * underF / nF).toFixed(2)} % more than 5 cm under the chunk, deepest ${mnF.toFixed(2)} m; as built ${(100 * before.underF / before.nF).toFixed(2)} %, ${before.mnF.toFixed(2)} m`);
+ console.log(`  full-weight points (g >= 0.999; the chunk is sunk from GSINK on): ${nF}, ${(100 * underF / nF).toFixed(2)} % more than 5 cm under the chunk, deepest ${mnF.toFixed(2)} m; as built ${(100 * before.underF / before.nF).toFixed(2)} %, ${before.mnF.toFixed(2)} m`);
  ok(underF / nF < 0.005 && mnF > -0.2, `at full weight the tile lies over the sunk 1.2 m chunk: ${(100 * underF / nF).toFixed(2)} % of ${nF} points more than 5 cm under it (< 0.5 %), deepest ${mnF.toFixed(2)} m (> -0.2 m); as built ${(100 * before.underF / before.nF).toFixed(2)} %, ${before.mnF.toFixed(2)} m`);
  ok(under5 / n < 0.08 && mn > -0.8, `the rim (weight 0.5 to 1, the chunk stays) lies over the chunk except in concave creases: ${(100 * under5 / n).toFixed(2)} % of all points over 5 cm under (< 8 %), deepest ${mn.toFixed(2)} m (> -0.8 m)`);
  /* the selection: 1.2 m chunks (size < 40) under every wanted tile (the tile's 8 m square), and the chunk count: with the tile rule against 1.2 m chunks everywhere (before) */
