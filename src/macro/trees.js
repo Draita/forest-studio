@@ -28,6 +28,7 @@ const PAD = 6.5; // birch group radius: survivors this far outside the chunk can
 const BPAD = 5; // cells beyond the survivor pad, enough to see every blocker (7 m spacing max)
 const CELL = 2;
 const D = 8;
+const CLUMP = 0.3, KD = 1.8; // clumps and gaps: the hard-core radius swings by +-CLUMP on a 14 m scale (KD keeps the stand's density), so trees stand in groups with open ground between, not in an even net (Clark-Evans 1.18 -> 1.0) // clumps and gaps: the stand's density swings by +-CLUMP on a 14 m scale (mean 1), so trees stand in groups with open ground between, not in an even net
 const KX = 1.7; // the most the stand, hollow and treeline factors add to the density over the clump noise (the cheap early reject needs the bound)
 
 // clump noise of forest.js:143 plus 150 m stands and 600 m patches, normalised to mean 1 (sampled once, seed-free)
@@ -208,7 +209,7 @@ export function chunkTrees(world, S, x0, z0, size) {
    // Matern II: any candidate (passed or not) with higher priority inside this candidate's spacing blocks it
    const spc = SP[SPECIES[sp]],
     matN = 0.5 + 0.5 * cl(fbm(x / 150, z / 150, 61 + s) * 2, -1, 1),
-    d = isK ? TLZ.krumSpacing : (spc.d[0] + (spc.d[1] - spc.d[0]) * Dr[o + 5]) * (0.85 + 0.15 * matN) * dsc,
+    d = isK ? TLZ.krumSpacing : (spc.d[0] + (spc.d[1] - spc.d[0]) * Dr[o + 5]) * (0.85 + 0.15 * matN) * dsc * KD * (1 - CLUMP + 2 * CLUMP * vn(x / 14, z / 14, s + 77)),
     pr = Dr[o + 2],
     nc = Math.ceil(d / CELL) + 1;
    let blocked = false;
@@ -260,15 +261,20 @@ export function chunkTrees(world, S, x0, z0, size) {
     let pi = -1;
     if (ts >= FP.weak) {
      const a0 = fr(uX * 17.3) * TAU;
-     for (let i = 0; i < FP.probes.length && pi < 0; i++) for (let q = 0; q < 4; q++) if (tAt(x + Math.cos(a0 + q * 1.5708) * FP.probes[i], z + Math.sin(a0 + q * 1.5708) * FP.probes[i], s, SQ, S) < FP.edge) { pi = i; break; }
+     for (let i = 0; i < FP.probes.length && pi < 0; i++) for (let q = 0; q < 4; q += i === 2 ? 2 : 1) if (tAt(x + Math.cos(a0 + q * 1.5708) * FP.probes[i], z + Math.sin(a0 + q * 1.5708) * FP.probes[i], s, SQ, S) < FP.edge) { pi = i; break; }
     }
     if (ts < FP.weak ? u < FP.lone : pi >= 0 && u < FP.young[pi] + FP.open[pi]) {
-     if (ts >= FP.weak && u < FP.young[pi]) (shape = SHAPE_YOUNG), (base = FORMS.young.height), (hgt = FP.youngH[0] + (FP.youngH[1] - FP.youngH[0]) * fr(uX * 53.3));
+     if (ts >= FP.weak ? u < FP.young[pi] : fr(uX * 257.3) < FP.loneYoung) (shape = SHAPE_YOUNG), (base = FORMS.young.height), (hgt = FP.youngH[0] + (FP.youngH[1] - FP.youngH[0]) * fr(uX * 53.3));
      else shape = SHAPE_OPEN;
-    } else if (ts >= FP.weak && pi < 0) {
-     const w = fr(uX * 29.9);
-     if (w < FP.emergent[0]) hgt *= FP.emergent[1] + FP.emergent[2] * fr(uX * 71.9);
-     else if (w > 1 - FP.suppressed[0]) hgt *= FP.suppressed[1] + FP.suppressed[2] * fr(uX * 83.1);
+    } else if (ts >= FP.weak) {
+     /* the stand trees take their crown base from the light: the shaded edge (variant 0, crown from 16-30 %), inside (variant 1, 34-50 %), deep inside (variant 2, 46-62 %) */
+     const v = fr(uX * 337.9);
+     shape = sp * SHAPES_PER_SPECIES + (pi >= 0 ? (v < FP.shade[pi] ? 0 : 1) : v < FP.deep ? 2 : 1);
+     if (pi < 0) {
+      const w = fr(uX * 29.9);
+      if (w < FP.emergent[0]) hgt *= FP.emergent[1] + FP.emergent[2] * fr(uX * 71.9);
+      else if (w > 1 - FP.suppressed[0]) hgt *= FP.suppressed[1] + FP.suppressed[2] * fr(uX * 83.1);
+     }
     }
    }
    const k = cl(hgt / base, 0.1, 1.6),

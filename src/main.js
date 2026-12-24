@@ -1289,7 +1289,7 @@ const builders = {
    EC = N > 4 && V > 1 && NJ,
    /* every layer is grown from its species group (see graph/lib/treeGroups.js); dead snags stay legacy */
    /* the macro forest's growth forms (gen/treeForms.json): the stand variants 0-2 of its generated spruce layers grow with the stand's crown base, 3 open grown, 4 young (own height), the same group, only gp and height differ */
-   FRM = p.gen && /^Pine/.test(p.preset) && !p.sk ? [...TREE_FORMS.stand.variants.map(variant => ({ ...TREE_FORMS.stand, variant })), TREE_FORMS.open, TREE_FORMS.young] : [],
+   FRM = p.gen && /^Pine/.test(p.preset) && !p.sk ? [...TREE_FORMS.stand.variants.map(variant => ({ ...TREE_FORMS.stand, variant, gp: { ...TREE_FORMS.stand.gp, silhouette: { ...TREE_FORMS.stand.gp.silhouette, ...TREE_FORMS.stand.byVariant?.[variant]?.silhouette } } })), TREE_FORMS.open, TREE_FORMS.young] : [],
    fv = i => (i < V ? FRM.find(f => f.variant === i) : undefined),
    formP = f => ({ ...p, gp: Object.fromEntries([...new Set([...Object.keys(p.gp ?? {}), ...Object.keys(f.gp)])].map(k => [k, { ...p.gp?.[k], ...f.gp[k] }])) }),
    gv = (i, ...a) => {
