@@ -361,13 +361,14 @@ function pick(s, W) {
 }
 // the impostor material of shape s: textures and the bake's box are uniforms, so a re-bake swaps them without a recompile
 const HG = 8, // hemi-octahedral impostors: HG x HG frames over the upper hemisphere (elevation 0-90 degrees, straight down included), after Ryan Brucks' octahedral impostor method
- CELL = 128, // px of one albedo frame (normals bake at half that)
+ PPM = 12, // texels per metre of a frame (the crown's own size, not a square round it); the whole albedo atlas is held to ATLAS texels, normals bake at half that. The old square 128 px frames (22 m wide round a 26 m pine: 6 px/m, 1 px = 17 cm) drew a crown as hard-edged balls
+ ATLAS = 1.7e6,
  Y3 = new THREE.Vector3(0, 1, 0);
 // the material of shape s over its hemi-oct atlases: per instance the view direction (in the tree's own frame) picks the 3 nearest frames and blends them on a camera-facing quad
 function impMatFor(s) {
  const inst = attribute('inst', 'vec4'),
   w = inst.w,
-  U = { tA: texture(new THREE.Texture()), tN: texture(new THREE.Texture()), spr: uniform(0), R: uniform(1), yc: uniform(0), hc: uniform(1), cut: uniform(0), win: uniform(1) },
+  U = { tA: texture(new THREE.Texture()), tN: texture(new THREE.Texture()), spr: uniform(0), R: uniform(1), Rw: uniform(1), cw: uniform(128), ch: uniform(128), yc: uniform(0), hc: uniform(1), cut: uniform(0), win: uniform(1) },
   yaw = w.mod(512).div(512).mul(TAU),
   kd = kindOf(s),
   sc = w.div(512).floor().div(600).mul(HT(s)).min(HCAP(s)).div(U.hc), // the bake at the macro tree's own height: the same as its near mesh, so nothing grows or shrinks at the swap
@@ -394,8 +395,8 @@ function impMatFor(s) {
   w2 = select(tri, fy, float(1).sub(fx)),
   q = uv(),
   fuv = F => vec2(F.x.add(q.x), F.y.add(float(1).sub(q.y))).div(HG),
-  ml = log2(fwidth(q.x).max(fwidth(q.y)).mul(CELL).max(1)),
-  lv = (kd === 0 ? ml.sub(0.9).max(0) : ml).min(3), // frames are 96 px: no coarser than 8 px, the cells keep apart
+  ml = log2(fwidth(q.x).mul(U.cw).max(fwidth(q.y).mul(U.ch)).max(1)),
+  lv = (kd === 0 ? ml.sub(0.5).max(0) : ml).min(3), // no coarser than 8 px of a frame, the cells keep apart
   sA = F => U.tA.sample(fuv(F)).level(lv),
   sN = F => U.tN.sample(fuv(F)).level(lv.sub(1).max(0)),
   A0 = sA(F0), A1 = sA(F1), A2 = sA(F2),
@@ -411,7 +412,7 @@ function impMatFor(s) {
   slend = fract(w.mod(512).mul(0.6180339).add(0.31)).mul(0.24).add(0.88), // trees.js SLEND: the slenderness of this tree, as its window tree and near mesh have it
   dist = positionWorld.sub(cameraPosition).length(),
   /* coverage lift (thin needles and twigs bake as faint alpha, mips average it further) */
-  cov0 = kd > 0 ? smoothstep(0.03, 0.3, A.a.mul(ml.mul(0.5).add(1.4))).mul(0.92) : kd === 0 ? A.a.mul(mix(mix(1.7, 3.4, smoothstep(40, 400, dist)), mix(1.05, 1.75, smoothstep(40, 260, dist)), U.spr)).min(1) : A.a.mul(ml.mul(0.35).add(1.3)).mul(COVK[kd]).min(1), // bare crowns: twig contrast, not haze
+  cov0 = kd > 0 ? smoothstep(0.03, 0.3, A.a.mul(ml.mul(0.5).add(1.4))).mul(0.92) : kd === 0 ? A.a.mul(mix(mix(1.15, 1.5, smoothstep(100, 400, dist)), mix(1.05, 1.75, smoothstep(40, 260, dist)), U.spr)).min(1) : A.a.mul(ml.mul(0.35).add(1.3)).mul(COVK[kd]).min(1), // bare crowns: twig contrast, not haze
   /* spruce: drooping tiers. The bake is a column of round clumps; boughs sloping down away from the axis cut gaps in its edge, so it reads as a cone of skirts */
   ax = q.x.sub(0.5).abs().mul(2),
   tier = fract(q.y.mul(r.mul(7).add(14)).mul(sin(q.y.mul(5).add(r2.mul(6))).mul(0.12).add(1)).add(ax.mul(r2.mul(1.8).add(1.6))).add(r.mul(5)).add(nz(q.x.mul(14).floor().add(q.y.mul(9).floor().mul(31.7)).add(r2.mul(40))).mul(0.35))),
@@ -420,7 +421,7 @@ function impMatFor(s) {
   tint = kd === 0 ? mix(tone, r.mul(0.3).add(0.85), U.spr).mul(vec3(1, 1, 1)) : r.mul(0.3).add(0.85).mul(vec3(r2.mul(0.08).add(0.96), 1, float(1.04).sub(r2.mul(0.08)))), // per-tree tint, like the window's instance colours
   mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
  // spruce: the 128 px bake cell loses about 7 % of the crown's width at the twig tips (measured near 44.3 vs impostor 41 of 128), so the card is 7 % wider
- mat.positionNode = placed(ctr.add(rw.mul(positionLocal.x.mul(U.R).mul(2).mul(sc).mul(slend).mul(kd === 0 ? mix(float(1), float(1.07), U.spr) : 1))).add(uw.mul(positionLocal.y.sub(0.5).mul(U.R).mul(2).mul(sc))).add(vec3(sin(yaw).negate(), 0, cos(yaw)).mul(sin(leanA)).mul(positionLocal.y.sub(0.5).mul(U.R).mul(2).mul(sc).mul(uw.y).add(U.yc.mul(sc)).max(0))));
+ mat.positionNode = placed(ctr.add(rw.mul(positionLocal.x.mul(U.Rw).mul(2).mul(sc).mul(slend).mul(kd === 0 ? mix(float(1), float(1.07), U.spr) : 1))).add(uw.mul(positionLocal.y.sub(0.5).mul(U.R).mul(2).mul(sc))).add(vec3(sin(yaw).negate(), 0, cos(yaw)).mul(sin(leanA)).mul(positionLocal.y.sub(0.5).mul(U.R).mul(2).mul(sc).mul(uw.y).add(U.yc.mul(sc)).max(0))));
  const cb0 = A.rgb.div(A.a.max(1e-3)).mul(tint),
   lum0 = cb0.dot(vec3(0.3, 0.59, 0.11)),
   /* the spruce bake is pale (needle card x snow, mean lum 0.8) where the window's trees read dark green: its tone is kept as the shading only, over the window's green; snow only on the brightest texels */
@@ -435,7 +436,7 @@ function impMatFor(s) {
   above = py.greaterThan(uw.y.mul(kk.mul(0.8).sub(U.yc.mul(sc))).sub(vw.y.max(0).mul(kk)));
  /* per tree, on the map: a card tilted at the camera has pixels nearer and farther than its tree, and drew half of itself over the real mesh */
  const dT = inst.xz.sub(cameraPosition.xz).length();
- mat.opacityNode = fadeIn.and(above).and(mix(float(2), smoothstep(8, 30, dist), U.win).greaterThan(ign())).and(dT.greaterThan(U.cut)).and(cov.mul(farOut()).greaterThan(kd === 0 ? mix(mix(float(0.45), ign(), smoothstep(350, 1200, dist)), ign(), U.spr) : mix(float(0.3), ign(), smoothstep(300, 1000, dist)))).select(1, 0); // spruce: the bake alpha is the spray coverage (MSAA), so it is a probability at every distance (a fixed 0.3 cut kept only the solid trunk)
+ mat.opacityNode = fadeIn.and(above).and(mix(float(2), smoothstep(8, 30, dist), U.win).greaterThan(ign())).and(dT.greaterThan(U.cut)).and(cov.mul(farOut()).greaterThan(kd === 0 ? ign() : /* a conifer: its baked alpha is the coverage (the mips keep it), hashed at every distance: a fixed cut of a lifted alpha made the crown hard-edged balls */ mix(float(0.3), ign(), smoothstep(300, 1000, dist)))).select(1, 0); // spruce: the bake alpha is the spray coverage (MSAA), so it is a probability at every distance (a fixed 0.3 cut kept only the solid trunk)
  mat.alphaTest = 0.5;
  mat.normalNode = cameraViewMatrix.mul(vec4(kd === 0 ? nW.add(toCam().mul(0.35)) : nW.mul(0.3).add(toCam().mul(0.7)).add(vec3(0, 0.25, 0)), 0)).xyz.normalize(); /* twigs average to a normal that says nothing: bare crowns take the side you see */
  mat.name = 'macroTreesImp';
@@ -480,17 +481,23 @@ function* bakeHemi(R, e, cr) {
   h = bb.max.y - y0,
   yc = y0 + h / 2,
   yCut = y0 + cr * h,
-  rr = Math.hypot(Math.max(-bb.min.x, bb.max.x, -bb.min.z, bb.max.z) * Math.SQRT2, h / 2) * 1.02,
-  S = 2 * rr,
-  W = HG * CELL,
-  cam = new THREE.OrthographicCamera(-HG * rr, HG * rr, HG * rr, -HG * rr, 0.01, 8 * rr + 10),
+  rm = parts.reduce((m, [g]) => { const a = g.attributes.position.array; for (let i = 0; i < a.length; i += 3) m = Math.max(m, a[i] * a[i] + a[i + 2] * a[i + 2]); return m; }, 0) ** 0.5 * 1.08, /* the widest reach of the crown from the trunk, with a margin the mips do not bleed over */
+  hw = rm, /* a frame is as wide as the crown and as tall as the tree turned up to the view (half a height, the radius): not a square round the whole tree */
+  hh = Math.hypot(h / 2, rm) * 1.02,
+  ppm = Math.min(PPM, Math.sqrt(ATLAS / (HG * HG * 4 * hw * hh))),
+  cw = Math.max(8, Math.round(2 * hw * ppm)),
+  ch = Math.max(8, Math.round(2 * hh * ppm)),
+  rr = hh,
+  W = HG * cw,
+  Hp = HG * ch,
+  cam = new THREE.OrthographicCamera(-HG * hw, HG * hw, HG * hh, -HG * hh, 0.01, 8 * rr + 10),
   cs = [THREE.SRGBColorSpace, THREE.NoColorSpace],
-  mk = (c, o, sz) => {
-   const t = new THREE.RenderTarget(sz, sz, o);
+  mk = (c, o, sw, sh) => {
+   const t = new THREE.RenderTarget(sw, sh, o);
    Object.assign(t.texture, { colorSpace: c, generateMipmaps: !o.samples, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: 4 });
    return t;
   },
-  rts = [mk(cs[0], { depthBuffer: false }, W), mk(cs[1], { depthBuffer: false }, W / 2)],
+  rts = [mk(cs[0], { depthBuffer: false }, W, Hp), mk(cs[1], { depthBuffer: false }, W >> 1, Hp >> 1)],
   mats = [];
  cam.position.z = 4 * rr + 5;
  cam.updateMatrixWorld();
@@ -514,7 +521,7 @@ function* bakeHemi(R, e, cr) {
  for (const w of [0, 1]) {
   const bm = new Map(),
    scs = [],
-   tmp = mk(cs[w], { samples: 4 }, w ? W / 2 : W);
+   tmp = mk(cs[w], { samples: 4 }, w ? W >> 1 : W, w ? Hp >> 1 : Hp);
   for (let j = 0; j < HG; j++) {
    const sc = new THREE.Scene();
    scs.push(sc);
@@ -527,7 +534,7 @@ function* bakeHemi(R, e, cr) {
     const c = new THREE.Group(),
      inner = new THREE.Group();
     c.quaternion.setFromRotationMatrix(M4.makeBasis(rg, up, d).transpose());
-    c.position.set((i + 0.5 - HG / 2) * S, (HG / 2 - j - 0.5) * S, 0);
+    c.position.set((i + 0.5 - HG / 2) * 2 * hw, (HG / 2 - j - 0.5) * 2 * hh, 0);
     inner.position.set(0, -yc, 0);
     parts.forEach(([g, m, wood]) => {
      if (!bm.has(m)) (bm.set(m, hbMats(m, yCut, wood, snowyBake)), mats.push(...bm.get(m)));
@@ -546,7 +553,7 @@ function* bakeHemi(R, e, cr) {
   if (!w) yield;
  }
  setTimeout(() => mats.forEach(m => m.dispose()), 2000);
- return { rts, R: rr, yc: yc - yCut, hc: h * (1 - cr), parts: e.parts };
+ return { rts, R: rr, Rw: hw, cw, ch, yc: yc - yCut, hc: h * (1 - cr), parts: e.parts };
 }
 // every 2 s while the world is on (200 ms while a bake is still to come): bake (within impostor.js's 20 ms / 150 ms budget) and take up the window's shapes; true while one is still waiting for its bake
 let JOB = null; /* the bake under way { key, cr, it } */
@@ -598,6 +605,9 @@ function takeBakes() {
   U.tA.value = rt[0].texture;
   U.tN.value = rt[1].texture;
   U.R.value = I.R;
+  U.Rw.value = I.Rw;
+  U.cw.value = I.cw;
+  U.ch.value = I.ch;
   U.yc.value = I.yc;
   U.hc.value = I.hc;
   U.spr.value = e.get.own ? 1 : 0;
