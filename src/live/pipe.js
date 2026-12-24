@@ -57,8 +57,8 @@ const fxPut = cam => {
  const e = FXS.get(cam);
  if (e && !--e.n) e.fx.dispose(), FXS.delete(cam);
 };
-/* whether a pipeline for this lens holds the depth-of-field blur: the only thing about the lens a pipeline is built on (main.js keys its pipelines with it) */
-export const lqDof = w => dofOn(S.cam.focal, S.cam.fStop, S.cam.focus, w);
+/* whether this lens blurs anything at this frame width: asked every frame, the blur's passes are skipped while it says no (camfx.js) */
+const lqDof = w => dofOn(S.cam.focal, S.cam.fStop, S.cam.focus, w);
 export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, gi = null, giReady = () => false, sky: SK = null }) {
  const rp = new THREE.RenderPipeline(renderer);
  const sp = pass(scene, cam);
@@ -193,7 +193,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
    sh.value = S.cam.shutter / Math.max(1 / 120, (t - t0) / 1000);
    t0 = t;
   });
-  n = vec4(camFx({ cam, colorNode: rtt(n), depthNode: dp, velocityNode: vel.sample(screenUV).xy.mul(vec2(0.5, -0.5)) /* the MRT velocity is an NDC delta (TRAA converts it the same way) */, focusDist: fd, shutter: sh, fps: 1, samples: 12, coc, useDof: lqDof(renderer.domElement.width), own }).rgb, col.a);
+  n = vec4(camFx({ cam, colorNode: rtt(n), depthNode: dp, velocityNode: vel.sample(screenUV).xy.mul(vec2(0.5, -0.5)) /* the MRT velocity is an NDC delta (TRAA converts it the same way) */, focusDist: fd, shutter: sh, fps: 1, samples: 12, coc, useDof: () => lqDof(renderer.domElement.width), own }).rgb, col.a);
  }
  if (q.bloom) {
   /* only true highlights (sun disk and glints, ice / water speculars): the threshold is a post-exposure luminance (LQT.bloomT), well above exposed snow white, with a wide soft knee */

@@ -33,7 +33,7 @@ import {
 } from 'three/tsl';
 import { float as tFloat } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
-import { lqPipe, lqDof, LQE, LQT, LQA, LQB, LQD, LQTA } from './live/pipe.js';
+import { lqPipe, LQE, LQT, LQA, LQB, LQD, LQTA } from './live/pipe.js';
 import { FXT, ambT, fogDk } from './live/froxel.js';
 import { planarSet } from './live/planar.js';
 import { ddgi } from './live/gi.js';
@@ -2408,7 +2408,10 @@ export function dirty(k) {
  wake = performance.now();
  shadowDirty();
  if (pt && !traced() && lqOn() && k === 'scene') {
-  sched.request('tracer', () => lqScene().catch(lqErr), 'rebuild');
+  /* the build holds the page for seconds (Forest Path: 3.6 s of BVH build, then a 1.9 s frame), and it used to start 300 ms after any change, in the middle of
+     a slider drag or between two brush strokes. It now waits until the hands have been off for 800 ms; the cache it replaces lights the view until then */
+  const go = () => (performance.now() - inT < 800 || drag || tween ? sched.request('tracer', go, 'rebuild', 400) : lqScene().catch(lqErr));
+  sched.request('tracer', go, 'rebuild', 400);
   return;
  }
  if (!pt || !traced()) return;
@@ -2588,6 +2591,7 @@ function lqErr(e) {
  toast('Live GI is off: this GPU or browser cannot build the GI cache');
 }
 let giObj = null,
+ lqBusy = false /* the tracer's materials and full-detail trees are swapped in for a scene build: the loop draws nothing meanwhile */,
  lqGiOk = false;
 const lqGi = () => (giObj ??= ddgi({ renderer, scene, sun, sky: LQSKY, ground: Ht })),
  lqScene = () =>
@@ -2604,11 +2608,13 @@ const lqGi = () => (giObj ??= ddgi({ renderer, scene, sun, sky: LQSKY, ground: H
    cardMats(true);
    const fg = allFog();
    fg.forEach(b => ((b.material = b.userData.trace), (b.visible = false))); /* the raster volume material's screen-depth graph can't compile in a compute kernel */
+   lqBusy = true;
    try {
     await pt.setScene(scene, pcam);
     lqGi().update(pcam, pt); /* the cache kernel builds its material graphs on first use: do it while the tracer's materials are on, not the raster TSL ones */
     lqGiOk = lqOn(); /* Live may have been switched off while the scene built */
    } finally {
+    lqBusy = false;
     if (!traced()) fg.forEach(b => (b.material = b.userData.raster));
     if (!traced()) cardMats(false);
     lqCards();
@@ -6658,7 +6664,7 @@ function tweenStep() {
 /* Live while the camera moves (LQM): a camera that moved in the last LQM.hold ms draws at LQM.scale resolution through a second pipeline without the passes in LQM.q;
    once it stops, the full pipeline takes over again with its TRAA history restarted and converges as before, so the settled image is the same. Both pipelines stay
    built (per camera, kind and size), so switching costs no shader build. console: fs.lqMove() reads / edits it */
-const LQM = { on: true, scale: 0.5, hold: 250, gi: true, seed: true, slow: 4, d0: 4, q: { ssgiLite: true } },
+const LQM = { on: true, scale: 0.5, hold: 250, gi: true, seed: true, warm: true, slow: 4, d0: 4, q: { ssgiLite: true } },
  lqCamK = new Map(),
  lqLast = new Map();
 let lqMovT = -1e9,
@@ -6697,13 +6703,14 @@ const lqMoving = cam => {
 };
 const LQP = new Map(),
  lqPipes = (cam, mv = false) => {
-  const key = [+(cam === pcam && lqDof(renderer.domElement.width)), renderer.domElement.width, +mv].join(); /* the lens itself is a uniform (pipe.js): only blur on / off rebuilds */
+  const key = [renderer.domElement.width, +mv].join(); /* nothing of the lens: it reaches the pipeline as uniforms (pipe.js, camfx.js) */
   let m = LQP.get(cam);
   if (!m) LQP.set(cam, (m = new Map()));
   let p = m.get(key);
   if (!p) {
    for (const [k, o] of m) if (k.endsWith(',' + +mv)) o.dispose(), m.delete(k); /* the same kind at an old lens or size */
    m.set(key, (p = lqPipeNew(cam, mv)));
+   p.mv = mv;
   }
   return p;
  },
@@ -6757,6 +6764,46 @@ function aoSub(cam, r) {
  renderer.setViewport(...r);
  renderer.setScissor(...r);
  PQ.render(renderer);
+}
+/* one Live draw of a pane through its settled (mv false) or moving pipeline: sets the drawing buffer for that kind, hands the TRAA history over and renders */
+function lqDraw(cam, r, mv, sub) {
+ const pf = devicePixelRatio * S.render.res,
+  pr = pf * (mv ? LQM.scale : 1);
+ if (renderer.getPixelRatio() !== pr || (!mv && lqZ)) {
+  /* moving: the drawing buffer is ceil(W/2) x ceil(H/2) of the full W x H, its CSS box sized so one of its pixels covers exactly 2x2 full ones and #frame clips
+     the spare half row / column. floor(size * pr) of the old resize gave 597 rows for 1195 / 2, stretched by the browser over 597.5: every hand-over slid the
+     whole image by up to half a pixel (tools/live-audit: the moving frames came out 1 px shorter) */
+  const z = lqZ && renderer.getPixelRatio() !== pf ? lqZ : renderer.getSize(new THREE.Vector2());
+  renderer.setPixelRatio(pr);
+  if (mv) {
+   const W = Math.floor(z.x * pf),
+    H = Math.floor(z.y * pf),
+    bw = Math.ceil(W * LQM.scale),
+    bh = Math.ceil(H * LQM.scale);
+   lqZ = z;
+   Object.assign(renderer.domElement.parentElement.style, { width: z.x + 'px', height: z.y + 'px', overflow: 'hidden' });
+   renderer.setSize((bw + 1e-3) / pr, (bh + 1e-3) / pr);
+   lqFit = [bw / (W * LQM.scale), bh / (H * LQM.scale)];
+   lqVP = [0, 0, bw / pr, bh / pr];
+  } else {
+   lqUnclip();
+   renderer.setSize(z.x, z.y);
+   renderer.setViewport(...r);
+   renderer.setScissor(...r);
+  }
+ }
+ const lp = lqPipes(cam, mv);
+ if (mv && lqZ) renderer.setViewport(...lqVP), renderer.setScissor(...lqVP);
+ lp.fit(...(mv && lqZ ? lqFit : [1, 1])); /* before the seed, which maps between the two fits */
+ if (lqLast.get(cam) !== lp) (LQM.seed ? lp.seed(lqLast.get(cam)) : lp.restart()), lqLast.set(cam, lp); /* its TRAA history is from the last time it drew, at another view: start it from the image the other pipeline just showed */
+ lp.lin(sub);
+ if (sub) {
+  const z = renderer.getDrawingBufferSize(new THREE.Vector2());
+  PRT.setSize(z.x, z.y);
+  renderer.setRenderTarget(PRT);
+ }
+ lp.n = (lp.n ?? 0) + 1;
+ return lp.render();
 }
 function pass(cam, r, trc, lv) {
  if (r) {
@@ -6813,42 +6860,17 @@ function pass(cam, r, trc, lv) {
   const lvP = PR.filter(x => x.sh === 'live'),
    giCam = (lvP.find(x => x.cam === pcam) ?? lvP[0])?.cam;
   if (gOn && (cam === giCam || !lvP.some(x => x.cam === cam))) giObj?.update(cam, pt, mv && LQM.gi); /* moving: a cheaper update (gi.js) */
-  const pf = devicePixelRatio * S.render.res,
-   pr = pf * (mv ? LQM.scale : 1);
-  if (renderer.getPixelRatio() !== pr || (!mv && lqZ)) {
-   /* moving: the drawing buffer is ceil(W/2) x ceil(H/2) of the full W x H, its CSS box sized so one of its pixels covers exactly 2x2 full ones and #frame clips
-      the spare half row / column. floor(size * pr) of the old resize gave 597 rows for 1195 / 2, stretched by the browser over 597.5: every hand-over slid the
-      whole image by up to half a pixel (tools/live-audit: the moving frames came out 1 px shorter) */
-   const z = lqZ && renderer.getPixelRatio() !== pf ? lqZ : renderer.getSize(new THREE.Vector2());
-   renderer.setPixelRatio(pr);
-   if (mv) {
-    const W = Math.floor(z.x * pf),
-     H = Math.floor(z.y * pf),
-     bw = Math.ceil(W * LQM.scale),
-     bh = Math.ceil(H * LQM.scale);
-    lqZ = z;
-    Object.assign(renderer.domElement.parentElement.style, { width: z.x + 'px', height: z.y + 'px', overflow: 'hidden' });
-    renderer.setSize((bw + 1e-3) / pr, (bh + 1e-3) / pr);
-    lqFit = [bw / (W * LQM.scale), bh / (H * LQM.scale)];
-    lqVP = [0, 0, bw / pr, bh / pr];
-   } else {
-    lqUnclip();
-    renderer.setSize(z.x, z.y);
-    renderer.setViewport(...r);
-    renderer.setScissor(...r);
-   }
+  /* the moving pipeline is built here, two frames after its settled twin first drew, by drawing it twice (its probe passes come in two alternating sets) before
+     this frame's own draw replaces the picture. It used to be built on the first camera move after Live came on, a resize or a setting change: 1.6 s of
+     frozen frames at the start of that drag (818, 397 and 398 ms, Forest Path). The settled pipeline did not draw in between, so its history is untouched */
+  const cur = lqLast.get(cam);
+  if (LQM.on && LQM.warm && !mv && !sub && !wantCap && cur && !cur.mv && !cur.warm && cur.n >= 2) {
+   cur.warm = true;
+   lqDraw(cam, r, true, false);
+   lqDraw(cam, r, true, false);
+   lqLast.set(cam, cur);
   }
-  const lp = lqPipes(cam, mv);
-  if (mv && lqZ) renderer.setViewport(...lqVP), renderer.setScissor(...lqVP);
-  lp.fit(...(mv && lqZ ? lqFit : [1, 1])); /* before the seed, which maps between the two fits */
-  if (lqLast.get(cam) !== lp) (LQM.seed ? lp.seed(lqLast.get(cam)) : lp.restart()), lqLast.set(cam, lp); /* its TRAA history is from the last time it drew, at another view: start it from the image the other pipeline just showed */
-  lp.lin(sub);
-  if (sub) {
-   const z = renderer.getDrawingBufferSize(new THREE.Vector2());
-   PRT.setSize(z.x, z.y);
-   renderer.setRenderTarget(PRT);
-  }
-  const out = lp.render(); /* export after the Live pipeline has drawn, so the file is what Live shows */
+  const out = lqDraw(cam, r, mv, sub); /* export after the Live pipeline has drawn, so the file is what Live shows */
   grainTick(performance.now());
   if (sub) {
    renderer.setRenderTarget(null);
@@ -6939,6 +6961,7 @@ const loopFn = t => {
  for (const c of [ctlE, ctlT, ctlC]) if (c.enabled && c.update()) wake = t;
  if (wake !== wakeSelf) (wakeExt = wake), (lqN = 0);
  if (!L && lqIdle(t)) return; /* L: a Render pane is sampling, keep going */
+ if (!L && lqBusy) return; /* a frame drawn now shows the tracer's card and water materials and no fog volumes, and the build then holds it on screen for seconds: keep the last good one */
  if (!L && t - wake > 1500 && !tween && !drag && !tool) return; // editor renders on demand: an idle view costs no GPU (and its canvas reads back blank, so grain is rebuilt only on drawn frames)
  shadowTick(t);
  camProxy.position.copy(pcam.position);
