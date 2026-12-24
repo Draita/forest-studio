@@ -7,7 +7,7 @@
    The trunks are the forest's own: forestCore.buildChunk with the same world and river clearance. Live and Render mode use the same meshes (plain materials, traced as they are) and the same fields (tracer.js bakes
    groundNodes: the litter and the hollows' shade are in its colour; the relief is the raster's). */
 import * as THREE from 'three/webgpu';
-import { If, vec2, vec3, vec4, float, mix, smoothstep, texture, uniform, mx_noise_float, sqrt } from 'three/tsl';
+import { Fn, If, vec2, vec3, vec4, float, mix, smoothstep, texture, uniform, mx_noise_float, sqrt } from 'three/tsl';
 import { macro, onMacro } from './world.js';
 import { CHUNK, buildChunk } from './forestCore.js';
 import { riverEdge } from './riverNear.js';
@@ -33,10 +33,12 @@ const texA = mkTex(), texB = mkTex(), floorC = uniform(new THREE.Vector2(1e9, 1e
 
 /* the ground shader's part: { rel: the world-space tilt of the normal (x, 0, z) the hollows and dents make, dk: darkening 0..1, lit: litter weight 0..1 }. Away from the field all three are 0. */
 export const floorNodes = P => {
+ /* in an Fn: If needs a shader function round it (groundNodes builds its graph outside one: without it the whole ground material failed) */
+ const f = Fn(() => {
  const uv = P.xz.sub(floorC).div(FS).add(0.5), inside = uv.x.greaterThan(0.01).and(uv.x.lessThan(0.99)).and(uv.y.greaterThan(0.01)).and(uv.y.lessThan(0.99));
  const rel = vec3(0, 0, 0).toVar(), dk = float(0).toVar(), lit = float(0).toVar();
  If(inside, () => {
-  const a = texture(texA, uv), b = texture(texB, uv);
+  const a = texture(texA, uv).level(0), b = texture(texB, uv).level(0); /* no derivatives inside a branch */
   /* the hollow round a trunk: 0.2 m deep over the hollow radius Rh, a smooth bowl; the surface tilts toward the trunk */
   const d = a.r.mul(4), Rh = a.a.mul(HOLLOW[1] - HOLLOW[0]).add(HOLLOW[0]), u = d.div(Rh).clamp(0, 1), s = smoothstep(0, 1, u),
    dT = vec2(a.g, a.b).mul(2).sub(1),
@@ -51,7 +53,9 @@ export const floorNodes = P => {
   lit.assign(smoothstep(0.05, 0.35, lw.mul(1.1).add(n1.mul(0.35)).add(n2.mul(0.12)).sub(0.2)));
   dk.assign(float(1).sub(s).mul(0.1).add(inD.mul(0.06)).add(inD.mul(smoothstep(0.1, 0.05, rd)).mul(0.1)));
  });
- return { rel, dk, lit };
+ return vec4(rel.x, rel.z, dk, lit);
+ })();
+ return { rel: vec3(f.x, 0, f.y), dk: f.z, lit: f.w };
 };
 
 const gen = () => {
