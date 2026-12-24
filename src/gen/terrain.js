@@ -475,6 +475,16 @@ export const GT = {
      U.set([.5 + x / 900, .5 - z / 900], (i * M + j) * 2);
     });
    }
+   /* lumps, not teeth: the rows are built station by station from noise and the ground under them, which at 1 m spacing turns the bank edge into a row of 0.5-1.5 m teeth (bends of 50-60 degrees between neighbours). Every column but the bed, the centre and the outer ground rows is smoothed along the stations (offset across the stream and height, 7 stations: features under about 4 m go, the bends and the slow width stay); the lip rows are only smoothed where the macro world's slumped bank is built (wide) */
+   if (wide) {
+    const KW = [1, 2, 3, 4, 3, 2, 1], KS = 16, JS = [], C0 = 8 + FAR.length; for (let j = 0; j < M; j++) if (j >= 2 && j <= 2 * (8 + FAR.length) - 2 && j !== C0) JS.push(j);
+    const off = new Float32Array(L), hy = new Float32Array(L);
+    for (const j of JS) {
+     if (Math.abs(j - C0) > 8) continue; /* the 8 rows each side of the centre: bed to crest; the FAR rows keep following the ground */
+     for (let i = 0; i < L; i++) { const q = (i * M + j) * 3; off[i] = (P[q] - s.x[i]) * -s.tz[i] + (P[q + 2] - s.z[i]) * s.tx[i]; hy[i] = P[q + 1]; }
+     for (let i = 0; i < L; i++) { let so = 0, sh = 0, sw = 0; for (let k = -3; k <= 3; k++) { const ii = i + k; if (ii < 0 || ii >= L) continue; const w = KW[k + 3]; so += w * off[ii]; sh += w * hy[ii]; sw += w; } const q = (i * M + j) * 3, o = so / sw; P[q] = s.x[i] - s.tz[i] * o; P[q + 2] = s.z[i] + s.tx[i] * o; P[q + 1] = sh / sw; }
+    }
+   }
    for (let i = 0, n = 0; i < L - 1; i++) for (let j = 0; j < M - 1; j++) { const A = i * M + j, B = (i + 1) * M + j; I.set([A, A + 1, B, B, A + 1, B + 1], n); n += 6; }
    const g = new TH.BufferGeometry(); g.setAttribute('position', new TH.BufferAttribute(P, 3)); g.setAttribute('color', new TH.BufferAttribute(C, 3)); g.setAttribute('uv', new TH.BufferAttribute(U, 2)); g.setIndex(new TH.BufferAttribute(I, 1)); g.computeVertexNormals();
    const m = new TH.Mesh(g, snow); m.castShadow = m.receiveShadow = true; group.add(m);
