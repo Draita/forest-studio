@@ -195,6 +195,7 @@ if (location.hash === '#dev')
   scene,
   addObj: (...a) => addObj(...a),
   applyFog: () => applyFog(),
+  applyCam: () => applyCam() /* after a camera move from a script: lens, autofocus */,
   applySun: () => applySun() /* after a change of S.sun from the console or an audit script: light, sky and the macro shadow grid */,
   del: o => (del(o), commit()),
   gstore: () => [gst, gstore, cardG] /* the graph panel's store, this module's instance (a dynamic import gets an HMR twin) */,
@@ -2717,6 +2718,11 @@ function autofocus() {
  if (!h) {
   ray.setFromCamera({ x: 0, y: 0 }, pcam);
   h = hit([terrain, water], false);
+  /* the 10 km world is no mesh here: march its height. The sky in the middle = far away. Without this the focus stayed at its last value (15 m) and a 35 mm lens blurred every mountain */
+  if (!h && MF.M) {
+   const g = marchGround();
+   h = { distance: Math.min(5000, g ? g.distanceTo(ray.ray.origin) : 5000) };
+  }
  }
  if (h) {
   S.cam.focus = +h.distance.toFixed(2);
@@ -5969,8 +5975,8 @@ function hit(L, rec = true) {
  return ray.intersectObjects(L, rec).find(solid);
 } // hoisted: autofocus can run before this line
 // ray against the height field: march, then bisect (no triangle raycast against the 180k-triangle terrain)
-function hitGround(e) {
- if (!pick(e)) return null;
+const hitGround = e => (pick(e) ? marchGround() : null);
+function marchGround() {
  const o = ray.ray.origin,
   d = ray.ray.direction,
   at = t => o.clone().addScaledVector(d, t),
@@ -7315,6 +7321,7 @@ wireMacro({ scene, Ht, tCol, farHills, rebuild: buildTerrain, refog: () => world
 onMacro(() => {
  reseatScene(); /* after wireMacro's own handler: the terrain is rebuilt first */
  aimSun(); /* the macro world moved the ground: the shadow box re-aims */
+ if (S.cam.af) applyCam(); /* the mountains came or went: focus again */
  /* plan 4a: frozen window layers follow the world. After a seed, cover, treeline or snowline change the unedited ones regenerate (edited layers stay) */
  if (macro.S && objs.children.some(o => o.userData.kind === 'trees' && o.userData.p.gen && o.userData.p.gen.worldHash !== worldHash(macro.world))) freezeWorld();
 });
