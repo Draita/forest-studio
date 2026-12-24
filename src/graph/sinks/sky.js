@@ -117,7 +117,9 @@ export function apply(outputs, ctx, part = 'both') {
  const env = outputs.env;
  if (part !== 'sky') setSun(env, ctx);
  skyGen(env, ctx);
- if (part !== 'sun') { ctx.scene.backgroundIntensity = env.sky.intensity; ctx.scene.environmentIntensity = env.sky.intensity * balance(env.sunParams?.visible === false ? 0 : env.sunParams?.intensity ?? 0, env.sunParams?.elev ?? 0).sky; const si = env.sky.intensity; ctx.BGI.value = si * (si < SL.thr ? Math.min(SL.cap, SL.min / si) : 1); } /* dim ambient, brighter visible sky: gen/skyLook.json */
+ /* on a sun change too: the sky's share follows the sun, and Render reads it here only (no pass() sets it there) */
+ ctx.scene.environmentIntensity = env.sky.intensity * balance(env.sunParams?.visible === false ? 0 : env.sunParams?.intensity ?? 0, env.sunParams?.elev ?? 0).sky;
+ if (part !== 'sun') { ctx.scene.backgroundIntensity = env.sky.intensity; const si = env.sky.intensity; ctx.BGI.value = si * (si < SL.thr ? Math.min(SL.cap, SL.min / si) : 1); } /* dim ambient, brighter visible sky: gen/skyLook.json */
  ctx.tintFog();
  ctx.clouds?.();
  if (part !== 'sky') ctx.dirty('lights');
