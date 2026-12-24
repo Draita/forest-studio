@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { macroGrid, HALF } from '../../src/macro/height.js';
+import { blur as fblur } from '../../src/macro/fine.js';
+import { N as GN, CELL as GCELL } from '../../src/macro/height.js';
 import { sampler, pickWindow } from '../../src/macro/sample.js';
 const bad = [], ok = (c, m) => (console.log((c ? 'ok   ' : 'FAIL ') + m), c || bad.push(m));
 const OUT = process.argv[2];
@@ -62,6 +64,7 @@ function photo(P, N, d, fp, mode) {
   const ph = { A: cA * 5.5 * aw, B: cB * 4.2 * fd(1500, 7000, d) * cBw, C: cC * 3.6 * ss(150, 1200, d), M: cM * 3.4 * cMw * (cBw * 0.5 + 0.5) };
   return ph;
 }
+const NOH = process.env.RN_NOH || '';
 const KV = +(process.env.RN_KV || 1);
 const OFFS = Object.fromEntries((process.env.RN_OFF || '').split(',').filter(Boolean).map(k => [k, 1]));
 const toneOf = (P, N, d, fp, mode, off = OFFS) => { const ph = photo(P, N, d, fp, mode); let q = mode === 'new' ? 1 - 0.006 * ss(40, 300, d) : 1; /* the less blurred reads lift the mean by about 1 % (cracks take some back); taken off from 40 m */ for (const k of 'ABCM') if (!off[k]) q += ph[k]; q = Math.min(2.2, Math.max(0.22, q)); if (mode === 'new') q *= 1 - 0.45 * ss(0.05, 0, Math.abs(noise(P[0] / 9 + P[2] / 13 + 3.7, P[1] / 80 + 3.7, P[2] / 9 - P[0] / 11 + 3.7))) * ss(0.3, 0.6, 1 - N[1]) * ss(-0.1, 0.35, noise(P[0] / 120 + 8.8, P[1] / 120 + 8.8, P[2] / 120 + 8.8)) * fd(60, 1500, d); return off.bed ? q : q * beds(P, N, d, mode); };
@@ -70,10 +73,11 @@ console.log('building the world (seed 1) ...');
 const g = macroGrid({ seed: 1, size: 10000, mtnH: 1500, mtnScale: 1, erosion: 0.6 }), pw = pickWindow(g), L0 = sampler(g, pw).alt(0, 0), wx = pw.wx, wz = pw.wz, hf = g.hf, NF = 2001, FC = 5;
 const hAt = (xm, zm) => { const u = Math.min(NF - 1.001, Math.max(0, (xm + HALF) / FC)), v = Math.min(NF - 1.001, Math.max(0, (zm + HALF) / FC)), i = u | 0, j = v | 0, fx = u - i, fz = v - j, c = j * NF + i; return (hf[c] * (1 - fx) + hf[c + 1] * fx) * (1 - fz) + (hf[c + NF] * (1 - fx) + hf[c + NF + 1] * fx) * fz; };
 const normAt = (xm, zm) => { const e = 8, gx = (hAt(xm + e, zm) - hAt(xm - e, zm)) / (2 * e), gz = (hAt(xm, zm + e) - hAt(xm, zm - e)) / (2 * e), l = Math.hypot(gx, 1, gz); return [-gx / l, 1 / l, -gz / l]; };
-const CAMS = { K: { p: [0, 0, 60], look: [-67, -2275], crop: [300, 100] }, G3: { p: [-520, -4900, 150], look: [-540, -4400], crop: [150, 100] }, P: { p: [1500, -900, 60], look: [2380, -1800], fit85: 1, crop: [150, 100] } }; /* P: the target 60 m below the camera's ground (the brief says 'at -60 m'); a pitch of -120 m over the distance */
-const FPX = 600 / Math.tan(27.4 * Math.PI / 180), CW = 900, CH = 600;
+const CAMS = { K: { p: [0, 0, 60], look: [-67, -2275], crop: [300, 100] }, G3: { p: [-520, -4900, 150], look: [-540, -4400], crop: [150, 100] }, G10: { p: [-534.67, -4434.28, 44.82], look: [-542.07, -4426.96], tgtY: 7.97, focal: 28, crop: [150, 100] }, P: { p: [1500, -900, 60], look: [2380, -1800], fit85: 1, crop: [150, 100] } }; /* P: the target 60 m below the camera's ground (the brief says 'at -60 m'); a pitch of -120 m over the distance */
+let FPX = 1166; const CW = 900, CH = 600, HK = +(process.env.RN_HK || 0.3);
 function render(cam) {
-  const [cx, cz, up] = [cam.p[0] + wx, cam.p[1] + wz, cam.p[2]], cy = hAt(cx, cz) + up, fx = cam.look[0] - cam.p[0], fz = cam.look[1] - cam.p[1], fl = Math.hypot(fx, fz), pit = cam.fit85 ? (() => { let best = -9; for (let t = 1000; t < 1700; t += 10) for (let s = -80; s <= 80; s += 10) { const x = cx + fx / fl * t - fz / fl * s, z = cz + fz / fl * t + fx / fl * s; best = Math.max(best, Math.atan2(hAt(x, z) - cy, t)); } return best - 85 / FPX; })() : Math.atan2(cam.ly || 0, fl), cp = Math.cos(pit), sp = Math.sin(pit), fwd = [fx / fl * cp, sp, fz / fl * cp], right = [-fz / fl, 0, fx / fl], upv = [-sp * fx / fl, cp, -sp * fz / fl];
+  FPX = 600 * (cam.focal || 35) / 18;
+  const [cx, cz, up] = [cam.p[0] + wx, cam.p[1] + wz, cam.p[2]], cy = hAt(cx, cz) + up, fx = cam.look[0] - cam.p[0], fz = cam.look[1] - cam.p[1], fl = Math.hypot(fx, fz), pit = cam.tgtY !== undefined ? Math.atan2(hAt(cam.look[0] + wx, cam.look[1] + wz) + cam.tgtY - cy, fl) : cam.fit85 ? (() => { let best = -9; for (let t = 1000; t < 1700; t += 10) for (let s = -80; s <= 80; s += 10) { const x = cx + fx / fl * t - fz / fl * s, z = cz + fz / fl * t + fx / fl * s; best = Math.max(best, Math.atan2(hAt(x, z) - cy, t)); } return best - 85 / FPX; })() : Math.atan2(cam.ly || 0, fl), cp = Math.cos(pit), sp = Math.sin(pit), fwd = [fx / fl * cp, sp, fz / fl * cp], right = [-fz / fl, 0, fx / fl], upv = [-sp * fx / fl, cp, -sp * fz / fl];
   const px = []; for (let j = 0; j < CH; j++) for (let i = 0; i < CW; i++) {
     const u = (cam.crop[0] + i + 0.5 - 600) / FPX, v = (400 - (cam.crop[1] + j + 0.5)) / FPX; let dx = fwd[0] + right[0] * u + upv[0] * v, dy = fwd[1] + upv[1] * v, dz = fwd[2] + right[2] * u + upv[2] * v; const l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l;
     let t = 5, hit = -1, tp = 5; for (; t < 7000; ) { const x = cx + dx * t, z = cz + dz * t, y = cy + dy * t; if (y < hAt(x, z)) { let a = tp, b = t; for (let k = 0; k < 8; k++) { const m = (a + b) / 2; if (cy + dy * m < hAt(cx + dx * m, cz + dz * m)) b = m; else a = m; } hit = (a + b) / 2; break; } tp = t; t += Math.max(2, t * 0.003); }
@@ -85,23 +89,30 @@ function render(cam) {
 const shadeOf = N => 0.35 + 0.65 * Math.max(0, (N[0] * 0.5 + N[1] * 0.6 + N[2] * 0.62) / Math.hypot(0.5, 0.6, 0.62));
 
 /* ---- towerface: the form terms from the 5 m map (stand-ins for the shader's gs4.z / fs.z, fs.w): cvx > 0 convex, rib > 0 on a rib; dd = the downhill direction */
+/* the REAL fields, filled as chunks.js fillGrad / fillFine do: fs.z = hf - blur(hf, 2), fs.w = hf - blur(hf, 8) (5 m grid); gs4.z = the 3x3 mean of (mean of the 4 neighbours 80 m away - h) on the 20 m grid */
+const FZ = (() => { const b = fblur(hf, 2); return Float32Array.from(hf, (v, i) => v - b[i]); })(), FW = (() => { const b = fblur(hf, 8); return Float32Array.from(hf, (v, i) => v - b[i]); })();
+const GZ = (() => { const h = g.h, at = (i, j) => h[Math.min(GN - 1, Math.max(0, j)) * GN + Math.min(GN - 1, Math.max(0, i))], c = new Float32Array(GN * GN), o = new Float32Array(GN * GN); for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) c[j * GN + i] = -(at(i, j) * 4 - at(i + 4, j) - at(i - 4, j) - at(i, j + 4) - at(i, j - 4)) / 4; for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) { let t = 0; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) t += c[Math.min(GN - 1, Math.max(0, j + dj)) * GN + Math.min(GN - 1, Math.max(0, i + di))]; o[j * GN + i] = t / 9; } return o; })();
+const fAt = (A, x, z) => A[Math.min(NF - 1, Math.max(0, Math.round((z + HALF) / FC))) * NF + Math.min(NF - 1, Math.max(0, Math.round((x + HALF) / FC)))];
+const gAt = (x, z) => { const u = Math.min(GN - 1.001, Math.max(0, (x + HALF) / GCELL + 0.5 - 0.5)), v = Math.min(GN - 1.001, Math.max(0, (z + HALF) / GCELL)), i = u | 0, j = v | 0, fx = u - i, fz = v - j, c = j * GN + i; return (GZ[c] * (1 - fx) + GZ[c + 1] * fx) * (1 - fz) + (GZ[c + GN] * (1 - fx) + GZ[c + GN + 1] * fx) * fz; };
+const realRib = (x, z) => Math.max(-1.5, Math.min(1.5, fAt(FZ, x, z) / 3 + fAt(FW, x, z) / 11)), realCvx = (x, z) => gAt(x, z) / 22;
 const mean4 = (x, z, r) => (hAt(x + r, z) + hAt(x - r, z) + hAt(x, z + r) + hAt(x, z - r)) / 4;
 const cvxP = (x, z) => (hAt(x, z) - mean4(x, z, 20)) / 20, ribP = (x, z) => Math.max(-1.5, Math.min(1.5, (hAt(x, z) - mean4(x, z, 80)) / 60));
 const thB = 1 - Math.cos(44 * Math.PI / 180), n3 = (x, y, z) => noise(x, y, z);
-const formQ = (cvx, rib) => 0.12 + 0.88 * Math.max(ss(0.05, -0.45, rib + cvx * 0.6), ss(0.35, 0.9, Math.abs(cvx)));
-function holdOf(P, N, d, cvx, rib, mode) {
+const ribS = (x, z, fp) => { const s = Math.max(5, fp), k = [-1, 0, 1]; let a = 0; for (const i of k) for (const j of k) a += realRib(x + i * s, z + j * s); return a / 9; }; /* the shader reads fs through mips: averaged over the pixel */
+const formQ = (cI, cvx) => 0.12 + 0.88 * Math.max(ss(0.1, -0.5, cI), ss(1.5, 3, Math.abs(cvx)));
+function holdOf(P, N, d, cI, mode) {
   if (mode === 'old') return 0; const [x, y, z] = P, dl = Math.hypot(N[0], N[2]) || 1, dd = [N[0] / dl, N[2] / dl];
-  const tilt = y + x * n3(x / 60 + 2.2, y / 60 + 2.2, z / 60 + 2.2) * 0.9 - z * 0.3, ledge = (ss(0.1, 0.5, n3(x / 14 + 5.1, tilt / 3.2 + 5.1, z / 14 + 5.1)) * fd(500, 1100, d) + ss(0.1, 0.5, n3(x / 44 + 9.3, tilt / 10 + 9.3, z / 44 + 9.3)) * ss(300, 900, d) * fd(2800, 5000, d)) * ss(-0.2, 0.3, n3(x / 30 + 7.7, y / 30 + 7.7, z / 30 + 7.7)) * ss(0.2, -0.4, rib + cvx) * 0.45;
-  return Math.min(1, Math.max(0, ss(0, -0.6, rib + cvx) * 0.6 + ss(0.1, 0.8, dd[0] * 0.8 + dd[1] * 0.6) * 0.35 + ledge)) * ss(150, 700, d);
+  const tilt = y + x * n3(x / 60 + 2.2, y / 60 + 2.2, z / 60 + 2.2) * 0.9 - z * 0.3, ledge = (ss(0, 0.7, n3(x / 14 + 5.1, tilt / 3.2 + 5.1, z / 14 + 5.1)) * fd(500, 1100, d) + ss(0, 0.7, n3(x / 44 + 9.3, tilt / 10 + 9.3, z / 44 + 9.3)) * ss(300, 900, d) * fd(2800, 5000, d)) * ss(-0.2, 0.3, n3(x / 30 + 7.7, y / 30 + 7.7, z / 30 + 7.7)) * ss(0.2, -0.4, cI) * 0.4 * (NOH.includes('ledge') ? 0 : 1);
+  return Math.min(1, Math.max(0, ss(-0.1, -0.8, cI) * 0.5 * (NOH.includes('hollow') ? 0 : 1) + ss(0.1, 0.8, dd[0] * 0.8 + dd[1] * 0.6) * 0.12 + ledge)) * ss(150, 700, d);
 }
 function surf(p, mode, off = {}) { /* -> { rockW, alb:[r,g,b], N } */
-  const { P, N, t: d } = p, [x, y, z] = P, xm = x, zm = z, cvx = cvxP(x, z), rib = ribP(x, z), N60 = normAt60(x, z), slB = 1 - N60[1], hold = holdOf(P, N60, d, cvx, rib, mode);
-  const xN = slB - thB - hold * 0.34, rockW = ss(-0.012, 0.012, xN), fp = d / FPX, fq = mode === 'new' ? formQ(cvx, rib) : 1;
-  let q = 1; if (!off.photo) { const ph = photo(P, N, d, fp, mode); const lq = (v, k) => mode === 'new' ? Math.max(0, v) * (fq * 0.4 + 0.6) + Math.min(0, v) * (fq * (1 - k) + k) : v; q += lq(ph.A, 0.1) + lq(ph.B, 0.08) + lq(ph.C, 0.12) + lq(ph.M, 0.1); if (mode === 'new') q -= 0.006 * ss(40, 300, d); } q = Math.min(2.2, Math.max(0.22, q));
+  const { P, N, t: d } = p, [x, y, z] = P, xm = x, zm = z, cvx = realCvx(x, z), rib = ribS(x, z, d / FPX), cI = rib * 0.2 - cvx * 0.45, N60 = normAt60(x, z), slB = 1 - N60[1], hold = holdOf(P, N60, d, cI, mode);
+  const xN0 = slB - thB, xN = xN0 - hold * HK * ss(0, 0.06, xN0), rockW = ss(-0.012, 0.012, xN), fp = d / FPX, fq = mode === 'new' ? formQ(cI, cvx) : 1, qd = ss(700, 1300, d);
+  let q = 1; if (!off.photo) { const ph = photo(P, N, d, fp, mode); const lq = (v, k) => mode === 'new' ? Math.max(0, v) * (1 + (fq * 0.4 + 0.6 - 1) * qd) + Math.min(0, v) * ((fq * 0.1 + 0.9) * (1 - qd) + (fq * (1 - k) + k) * qd) : v; q += lq(ph.A, 0.1) + lq(ph.B, 0.08) + lq(ph.C, 0.12) + lq(ph.M, 0.1); if (mode === 'new') q -= 0.006 * ss(40, 300, d); } q = Math.min(2.2, Math.max(0.22, q));
   if (mode === 'new' && !off.crack) q *= 1 - 0.55 * fq * ss(0.05, 0, Math.abs(n3(x / 9 + z / 13 + 3.7, y / 80 + 3.7, z / 9 - x / 11 + 3.7))) * ss(0.3, 0.6, 1 - N[1]) * ss(-0.1, 0.35, n3(x / 120 + 8.8, y / 120 + 8.8, z / 120 + 8.8)) * fd(60, 1500, d);
   if (!off.bed) q *= beds(P, N, d, mode);
   let f = [1, 1, 1];
-  if (mode === 'new' && !off.facet) { const facS = N[0] * -0.62 + N[1] * 0.2 + N[2] * 0.76, facN = d < 9000 ? n3(x / 38 + 21.7, y / 22 + 21.7, z / 38 + 21.7) : 0, facT = Math.max(-1, Math.min(1, facS * 1.3 + facN * 0.6)), b = (1 + facS * 0.3 + facN * 0.12) * (1 - ss(0.05, 0.7, -(rib * 0.5 + cvx)) * 0.32); f = [(1 + facT * 0.05) * b, (1 + facT * 0.01) * b, (1 - facT * 0.05) * b]; }
+  if (mode === 'new' && !off.facet) { const facS = N[0] * -0.62 + N[1] * 0.2 + N[2] * 0.76, facN = d < 9000 ? n3(x / 38 + 21.7, y / 22 + 21.7, z / 38 + 21.7) : 0, facT = Math.max(-1, Math.min(1, facS * 1.3 + facN * 0.6)), b = (1 + facS * 0.3 + facN * 0.12) * (1 - ss(0.05, 0.8, -cI) * 0.24) * 1.1; f = [(1 + facT * 0.025) * b, (1 + facT * 0.005) * b, (1 - facT * 0.025) * b].map(v => 1 + (v * 1 - 1) * ss(40, 250, d)); }
   const cvxT = ss(-0.5, 0.5, cvx), tint = [1.02 + (0.98 - 1.02) * cvxT, 1, 0.98 + (1.02 - 0.98) * cvxT], bri = 0.92 + 0.18 * ss(-0.6, 0.7, cvx);
   return { rockW, alb: [0.185 * tint[0] * q * bri * f[0], 0.178 * tint[1] * q * bri * f[1], 0.168 * tint[2] * q * bri * f[2]], N };
 }
@@ -117,16 +128,17 @@ function shade(px, mode, sun, off, camDir) { /* -> Buffer rgb, luminance array f
 const blur = (a, r) => { const o = new Float32Array(CW * CH), t = new Float32Array(CW * CH); for (let j = 0; j < CH; j++) { let s = 0; for (let i = -r; i <= r; i++) s += a[j * CW + Math.min(CW - 1, Math.max(0, i))]; for (let i = 0; i < CW; i++) { t[j * CW + i] = s / (2 * r + 1); s += a[j * CW + Math.min(CW - 1, i + r + 1)] - a[j * CW + Math.max(0, i - r)]; } } for (let i = 0; i < CW; i++) { let s = 0; for (let j = -r; j <= r; j++) s += t[Math.min(CH - 1, Math.max(0, j)) * CW + i]; for (let j = 0; j < CH; j++) { o[j * CW + i] = s / (2 * r + 1); s += t[Math.min(CH - 1, j + r + 1) * CW + i] - t[Math.max(0, j - r) * CW + i]; } } return o; };
 const bandSd = (lum, rk, r1, r2) => { const a = blur(lum, r1), b = blur(lum, r2); let q = 0, n = 0; for (let k = 0; k < CW * CH; k++) if (rk[k]) { q += (a[k] - b[k]) ** 2; n++; } return n ? Math.sqrt(q / n) : 0; };
 const quiet = (lum, rk) => { const a = blur(lum, 2), b = blur(lum, 6), inner = blur(Float32Array.from(rk), 8); let n = 0, qn = 0; for (let k = 0; k < CW * CH; k++) if (rk[k] && inner[k] > 0.999) { n++; if (Math.abs(a[k] - b[k]) < 0.012) qn++; } return n ? qn / n : 0; };
+const octs = (lum, rk) => [2, 4, 8, 16, 32].map(s => { const inner = blur(Float32Array.from(rk), 2 * s), a = blur(lum, Math.max(1, s >> 1)), b = blur(lum, s); let q = 0, n = 0; for (let k = 0; k < CW * CH; k++) if (rk[k] && inner[k] > 0.999) { q += (a[k] - b[k]) ** 2; n++; } return n > 200 ? Math.sqrt(q / n) : NaN; });
 const SUNS = ['front', 'side'], only = process.env.RN_CAM;
 
 for (const [name, cam] of Object.entries(CAMS)) {
   if (only && only !== name) continue;
   const px = render(cam), cd = (() => { const fx = cam.look[0] - cam.p[0], fz = cam.look[1] - cam.p[1], l = Math.hypot(fx, fz); return [fx / l, fz / l]; })();
   for (const sun of SUNS) {
-    const A = shade(px, 'old', sun, {}, cd), B = shade(px, 'new', sun, {}, cd), both = Buffer.alloc(CW * CH * 6);
+    const OF = Object.fromEntries((process.env.RN_OFF || '').split(',').filter(Boolean).map(k => [k, 1])), A = shade(px, 'old', sun, OF, cd), B = shade(px, 'new', sun, OF, cd), both = Buffer.alloc(CW * CH * 6);
     for (let j = 0; j < CH; j++) { A.out.copy(both, j * CW * 6, j * CW * 3, (j + 1) * CW * 3); B.out.copy(both, j * CW * 6 + CW * 3, j * CW * 3, (j + 1) * CW * 3); }
     if (OUT) { fs.mkdirSync(OUT, { recursive: true }); fs.writeFileSync(`${OUT}/tf_${name}_${sun}.png`, pngRGB(2 * CW, CH, both)); }
-    const nr = o => o.rk.reduce((a, b) => a + b, 0);
+    const nr = o => o.rk.reduce((a, b) => a + b, 0); if (sun === 'front') { const oa = octs(A.lum, A.rk), ob = octs(B.lum, B.rk); console.log(`${name} contrast per octave (2 4 8 16 32 px) of the rock luminance, new / old: ` + ob.map((v, i) => (v / oa[i]).toFixed(2)).join(' ') + ' (old ' + oa.map(v => v.toFixed(4)).join(' ') + ')'); }
     console.log(`${name} ${sun}: rock pixels old ${nr(A)} new ${nr(B)} (snow on steep ground: rock share new/old ${(nr(B) / Math.max(1, nr(A))).toFixed(2)}); fine band (box 2 - 6 px) sd old ${bandSd(A.lum, A.rk, 2, 6).toFixed(4)} new ${bandSd(B.lum, B.rk, 2, 6).toFixed(4)}; quiet rock share old ${(quiet(A.lum, A.rk) * 100).toFixed(0)} % new ${(quiet(B.lum, B.rk) * 100).toFixed(0)} %`);
     if (sun === 'front' && (name === 'P' || name === 'G3')) { /* what makes the pattern: the band variance with each part of the old and the new tone switched off in turn */
       for (const [mode, offs] of [['old', [{}, { photo: 1 }, { bed: 1 }, { photo: 1, bed: 1 }]], ['new', [{}, { photo: 1 }, { crack: 1 }, { bed: 1 }, { facet: 1 }, { photo: 1, crack: 1, bed: 1, facet: 1 }]]]) for (const o of offs) { const R = shade(px, mode, sun, o, cd); console.log(`   ${name} ${mode} without [${Object.keys(o).join(',') || 'nothing'}]: fine band sd ${bandSd(R.lum, R.rk, 2, 6).toFixed(4)}, mid band (6 - 24 px) sd ${bandSd(R.lum, R.rk, 6, 24).toFixed(4)}, quiet ${(quiet(R.lum, R.rk) * 100).toFixed(0)} %`); }
@@ -134,3 +146,4 @@ for (const [name, cam] of Object.entries(CAMS)) {
   }
 }
 if (process.env.RN_DBG) { const px = render(CAMS.P), v = px.filter(p => p && p.N[1] < 0.6).map(p => cvxP(p.P[0], p.P[2]) + ribP(p.P[0], p.P[2])).sort((a, b) => a - b), c = px.filter(p => p && p.N[1] < 0.6).map(p => cvxP(p.P[0], p.P[2])).sort((a, b) => a - b); const q = (a, f) => a[Math.floor(a.length * f)].toFixed(2); console.log('rib+cvx pct 5/25/50/75/95', [0.05, 0.25, 0.5, 0.75, 0.95].map(f => q(v, f)).join(' '), ' cvx', [0.05, 0.25, 0.5, 0.75, 0.95].map(f => q(c, f)).join(' ')); }
+if (process.env.RN_REAL) { const pc = (a, f) => a[Math.floor(a.length * f)].toFixed(2), P5 = [0.05, 0.25, 0.5, 0.75, 0.95]; for (const nm of ['P', 'G3', 'K']) { const px = render(CAMS[nm]).filter(p => p && p.N[1] < 0.6); const col = f => px.map(p => f(p.P[0], p.P[2])).sort((a, b) => a - b); const rr = px.map(p => realRib(p.P[0], p.P[2])), rc = px.map(p => realCvx(p.P[0], p.P[2])); let sa = 0, sb = 0, sab = 0, ma = rr.reduce((a, b) => a + b, 0) / rr.length, mb = rc.reduce((a, b) => a + b, 0) / rc.length; rr.forEach((a, i) => { sa += (a - ma) ** 2; sb += (rc[i] - mb) ** 2; sab += (a - ma) * (rc[i] - mb); }); console.log(`${nm}: real rib ${P5.map(f => pc(col(realRib), f)).join(' ')} | real cvx ${P5.map(f => pc(col(realCvx), f)).join(' ')} | stand-in rib ${P5.map(f => pc(col(ribP), f)).join(' ')} | stand-in cvx ${P5.map(f => pc(col(cvxP), f)).join(' ')} | corr(real rib, real cvx) ${(sab / Math.sqrt(sa * sb)).toFixed(2)}`); } }
