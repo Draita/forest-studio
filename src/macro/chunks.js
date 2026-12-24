@@ -332,7 +332,7 @@ export const groundNodes = (m, win, tr) => {
  const fN = toV(vec3(fs.x.negate(), 1, fs.y.negate()).normalize().sub(normalWorld)).mul(smoothstep(250, 700, dist));
  const rn0 = NOREL ? nb : nb.add(fN).sub(toV(gT).mul(rk.mul(0.4))).sub(toV(bTilt).mul(rk)).sub(toV(dTex.mul(rk.mul(1.5).add(0.25)).add(dBig.mul(rk)))).normalize();
  const snowRel = toV(dSnow).mul(smoothstep(0.74, 0.9, normalWorld.y)) /* seen from above it stretches into stripes on steep banks */.mul(rk.oneMinus()).mul(rp.oneMinus());
- const fl = floorNodes(P), /* the forest floor (floor.js): hollows and dents tilt the normal, litter and shade go into the colour */
+ const fl = floorNodes(P, tr ?? cameraPosition), /* the forest floor (floor.js): hollows and dents tilt the normal, litter and shade go into the colour */
   floorRel = toV(fl.rel).mul(rp.oneMinus()).mul(rockD.oneMinus());
  const bare = cov.max(rockD).max(rp);
  const sunF = tr ? float(1) : shade(texture(shTex)), steepF = tr ? float(1) : slopeF();

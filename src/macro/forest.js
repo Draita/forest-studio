@@ -190,8 +190,8 @@ sprayAtlas().then(map => {
 let mixed = false;
 /* the grown needles are toned for fog and dusk (albedo ~0.02): in open daylight a crown read as a black cut-out. Lifted to a real conifer's ~0.05, in the near meshes, the cutouts and Render mode alike */
 export const LIFT = new THREE.Color(5, 5, 4.9);
-/* winter bark: grey-brown. The grown pine's is a bright orange, toned for the small scenes' dusk */
-export const PINE_BARK = new THREE.Color(0.55, 0.56, 0.6);
+/* winter bark: grey-brown. The grown pine's has bright orange plates, toned for the small scenes' dusk */
+export const PINE_BARK = new THREE.Color(0.42, 0.5, 0.58);
 /* ---- snow on the grown pines (pineSnow.js): the rule lives in the card texture's snow potential; the near mesh reads the potential in its material with a threshold per tree, the cutout bake and Render mode
    (forestPT.js) use the card texture with the snow baked in at the middle threshold, so all three show the same amount */
 const SNOWD = new WeakMap(), SNOWB = new WeakMap(), SNOWN = new WeakMap();
@@ -450,7 +450,8 @@ const HB = new Map(), // window shape getter -> bake
    z = (ex - ey) / 2;
   return new THREE.Vector3(x, 1 - Math.abs(x) - Math.abs(z), z).normalize();
  };
-function bakeHemi(R, e, cr) {
+/* a generator: one row of frames a step (2 x HG steps). All HG x HG copies of a grown tree in one render held the card at full load for over a second */
+function* bakeHemi(R, e, cr) {
  const parts = e.parts.map(L => [L.geo, L.mat, !L.own && L.vox?.d]),
   snowyBake = famOf(e.P) === 'Pine' && !e.parts.some(L => L.own); // the grown pines of the 10 km map carry snow in the bake too
  if (!parts.every(([, m]) => !m.map || (m.map.image?.width > 1 && m.map.image.complete !== false))) return null;
@@ -471,22 +472,33 @@ function bakeHemi(R, e, cr) {
    return t;
   },
   rts = [mk(cs[0], { depthBuffer: false }, W), mk(cs[1], { depthBuffer: false }, W / 2)],
-  prt = R.getRenderTarget(),
-  pc = R.getClearColor(new THREE.Color()),
-  pa = R.getClearAlpha(),
-  pt = R.toneMapping,
   mats = [];
  cam.position.z = 4 * rr + 5;
  cam.updateMatrixWorld();
- R.setClearColor(0, 0);
- R.toneMapping = THREE.NoToneMapping;
+ /* the renderer's state is the frame's own again after every step */
+ const draw = (tmp, sc, first) => {
+  const prt = R.getRenderTarget(), pc = R.getClearColor(new THREE.Color()), pa = R.getClearAlpha(), pt = R.toneMapping, ac = R.autoClear;
+  R.setClearColor(0, 0);
+  R.toneMapping = THREE.NoToneMapping;
+  R.autoClear = false;
+  R.setRenderTarget(tmp);
+  if (first) R.clear();
+  R.render(sc, cam);
+  R.setRenderTarget(prt);
+  R.setClearColor(pc, pa);
+  R.toneMapping = pt;
+  R.autoClear = ac;
+ };
  const M4 = new THREE.Matrix4(),
   rg = new THREE.Vector3(),
   up = new THREE.Vector3();
- [0, 1].forEach(w => {
-  const sc = new THREE.Scene(),
-   bm = new Map();
-  for (let j = 0; j < HG; j++)
+ for (const w of [0, 1]) {
+  const bm = new Map(),
+   scs = [],
+   tmp = mk(cs[w], { samples: 4 }, w ? W / 2 : W);
+  for (let j = 0; j < HG; j++) {
+   const sc = new THREE.Scene();
+   scs.push(sc);
    for (let i = 0; i < HG; i++) {
     const d = hemiDir(i, j);
     rg.crossVectors(Y3, d);
@@ -505,27 +517,32 @@ function bakeHemi(R, e, cr) {
     c.add(inner);
     sc.add(c);
    }
-  const tmp = mk(cs[w], { samples: 4 }, w ? W / 2 : W);
-  R.setRenderTarget(tmp);
-  R.clear();
-  R.render(sc, cam);
+   draw(tmp, sc, !j);
+   if (j < HG - 1) yield;
+  }
   R.initRenderTarget(rts[w]);
   R.copyTextureToTexture(tmp.texture, rts[w].texture); // level 0: the copy rebuilds the mips
   tmp.dispose();
-  setTimeout(() => sc.traverse(o => o.isMesh && o.dispatchEvent({ type: 'dispose' })), 2000);
- });
- R.setRenderTarget(prt);
- R.setClearColor(pc, pa);
- R.toneMapping = pt;
+  setTimeout(() => scs.forEach(sc => sc.traverse(o => o.isMesh && o.dispatchEvent({ type: 'dispose' }))), 2000);
+  if (!w) yield;
+ }
  setTimeout(() => mats.forEach(m => m.dispose()), 2000);
  return { rts, R: rr, yc: yc - yCut, hc: h * (1 - cr), parts: e.parts };
 }
 // every 2 s while the world is on (200 ms while a bake is still to come): bake (within impostor.js's 20 ms / 150 ms budget) and take up the window's shapes; true while one is still waiting for its bake
+let JOB = null; /* the bake under way { key, cr, it } */
 function takeBakes() {
  const t = performance.now(),
   off = !!globalThis.fs?.noMacroImp;
  shapes.forEach((h, s) => h && IMP[s] && (h.material.name === 'macroTreesImp') === off && (off ? (h.material = silMat(s)) : (h.material.dispose(), (h.material = IMP[s].mat))));
  if (off !== wasOff) (wasOff = off), crowns();
+ if (JOB && !off) {
+  const { value: I, done } = JOB.it.next();
+  if (!done) return true;
+  if (I) (I.cr = JOB.cr), HB.set(JOB.key, I);
+  JOB = null;
+  scanAt = 0; /* take it up now */
+ }
  if (off || t - scanAt < scanDt) return false;
  scanAt = t;
  scanObjs();
@@ -549,14 +566,12 @@ function takeBakes() {
     wait = true; // one bake a pass (64 frames each)
     continue;
    }
-   I = bakeHemi(ST.R, e, cr);
-   if (!I) {
-    wait = true;
-    continue;
-   }
-   baked = true;
-   I.cr = cr;
-   HB.set(key, I);
+   JOB = { key, cr, it: bakeHemi(ST.R, e, cr) };
+   const n = JOB.it.next();
+   if (n.done) JOB = null; /* its textures are not loaded yet */
+   else baked = true;
+   wait = true;
+   continue;
   }
   const rt = I.rts,
    mat = cur?.mat.userData.kd === kindOf(s) ? cur.mat : impMatFor(s),

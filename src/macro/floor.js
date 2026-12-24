@@ -7,7 +7,7 @@
    The trunks are the forest's own: forestCore.buildChunk with the same world and river clearance. Live and Render mode use the same meshes (plain materials, traced as they are) and the same fields (tracer.js bakes
    groundNodes: the litter and the hollows' shade are in its colour; the relief is the raster's). */
 import * as THREE from 'three/webgpu';
-import { Fn, If, vec2, vec3, vec4, float, mix, smoothstep, texture, uniform, mx_noise_float, sqrt } from 'three/tsl';
+import { Fn, If, vec2, vec3, vec4, float, mix, smoothstep, texture, uniform, mx_noise_float, sqrt, cameraPosition } from 'three/tsl';
 import { macro, onMacro } from './world.js';
 import { CHUNK, buildChunk } from './forestCore.js';
 import { riverEdge } from './riverNear.js';
@@ -23,7 +23,7 @@ const R_PROPS = 60, R_TREES = 90, MOVE = 24, WIN = 450, MAXI = 1500;
 let at = null, ver = -1, E = null, meshes = null, cache = new Map(), cacheKey = '', counts = { tris: 0, inst: 0 };
 const mkTex = () => {
  const t = new THREE.DataTexture(new Uint8Array(FN * FN * 4), FN, FN, THREE.RGBAFormat, THREE.UnsignedByteType);
- t.minFilter = t.magFilter = THREE.LinearFilter;
+ t.minFilter = t.magFilter = THREE.NearestFilter; /* nearest: read without a sampler. A shader may hold 16 and the window ground is close to that; over it the ground is not drawn at all */
  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
  t.generateMipmaps = false;
  t.needsUpdate = true;
@@ -31,14 +31,19 @@ const mkTex = () => {
 };
 const texA = mkTex(), texB = mkTex(), floorC = uniform(new THREE.Vector2(1e9, 1e9));
 
+/* bilinear by hand from four texels (see mkTex) */
+const bil = (t, uv) => {
+ const p = uv.mul(FN).sub(0.5), i = p.floor(), f = p.sub(i), at4 = (x, y) => texture(t, i.add(vec2(x + 0.5, y + 0.5)).div(FN)).level(0);
+ return mix(mix(at4(0, 0), at4(1, 0), f.x), mix(at4(0, 1), at4(1, 1), f.x), f.y);
+};
 /* the ground shader's part: { rel: the world-space tilt of the normal (x, 0, z) the hollows and dents make, dk: darkening 0..1, lit: litter weight 0..1 }. Away from the field all three are 0. */
-export const floorNodes = P => {
+export const floorNodes = (P, eye = cameraPosition) => {
  /* in an Fn: If needs a shader function round it (groundNodes builds its graph outside one: without it the whole ground material failed) */
  const f = Fn(() => {
  const uv = P.xz.sub(floorC).div(FS).add(0.5), inside = uv.x.greaterThan(0.01).and(uv.x.lessThan(0.99)).and(uv.y.greaterThan(0.01)).and(uv.y.lessThan(0.99));
  const rel = vec3(0, 0, 0).toVar(), dk = float(0).toVar(), lit = float(0).toVar();
  If(inside, () => {
-  const a = texture(texA, uv).level(0), b = texture(texB, uv).level(0); /* no derivatives inside a branch */
+  const a = bil(texA, uv).toVar(), b = bil(texB, uv).toVar();
   /* the hollow round a trunk: 0.2 m deep over the hollow radius Rh, a smooth bowl; the surface tilts toward the trunk */
   const d = a.r.mul(4), Rh = a.a.mul(HOLLOW[1] - HOLLOW[0]).add(HOLLOW[0]), u = d.div(Rh).clamp(0, 1), s = smoothstep(0, 1, u),
    dT = vec2(a.g, a.b).mul(2).sub(1),
@@ -48,9 +53,10 @@ export const floorNodes = P => {
    slopeD = ub.mul(float(0.18).div(rd).min(1)).mul(inD);
   const t = dT.mul(slope).add(dD.mul(slopeD));
   rel.assign(vec3(t.x, 0, t.y));
-  /* litter: dark needles and bark near the trunk, broken up (a rim of bare patches, not a disc) */
-  const Rl = Rh.mul(0.4), lw = float(1).sub(smoothstep(0.1, 0.85, d.div(Rl))), n1 = mx_noise_float(vec3(P.x.div(0.45), 1.3, P.z.div(0.45))), n2 = mx_noise_float(vec3(P.x.div(0.14), 4.1, P.z.div(0.14)));
-  lit.assign(smoothstep(0.05, 0.35, lw.mul(1.1).add(n1.mul(0.35)).add(n2.mul(0.12)).sub(0.2)));
+  /* litter: single dark needles and bark crumbs, dense at the trunk and thinning out to nothing (never a filled disc) */
+  const lw = float(1).sub(smoothstep(0, 1, d.div(Rh.mul(0.55)))), n1 = mx_noise_float(vec3(P.x.div(0.16), 1.3, P.z.div(0.16))), n2 = mx_noise_float(vec3(P.x.div(0.012), 4.1, P.z.div(0.012))), nr = float(1).sub(smoothstep(3, 9, P.xz.sub(eye.xz).length())); /* single needles only where a pixel can show them; further off their mean, a faint grey-brown tone */
+  const speck = smoothstep(0.3, 0.45, n2.add(n1.mul(0.4)).add(lw.mul(0.22)).sub(0.1)).mul(0.6), mean = lw.mul(lw).mul(n1.mul(0.6).add(0.7)).mul(0.13);
+  lit.assign(mix(mean, speck, nr).mul(smoothstep(0, 0.3, lw)));
   dk.assign(float(1).sub(s).mul(0.1).add(inD.mul(0.06)).add(inD.mul(smoothstep(0.1, 0.05, rd)).mul(0.1)));
  });
  return vec4(rel.x, rel.z, dk, lit);
@@ -78,10 +84,11 @@ function treesNear(cx, cz, R, gw) {
   }
  return out;
 }
+const USE = ['twig']; /* the other shapes of floorProps.js (seedling, bush, log, stump) looked like paper cones and prisms up close: off until they are the studio's own models */
 const mats = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, side: THREE.DoubleSide });
 function make() {
  const sh = SHAPES(), M = mats(), o = {};
- for (const [k, g] of Object.entries(sh)) {
+ for (const [k, g] of Object.entries(sh).filter(([k]) => USE.includes(k))) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(g.P, 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(g.N, 3));
@@ -133,7 +140,9 @@ export function floorUpdate(cx, cz) {
  const sites = floorSites(trunks, cx, cz, R_PROPS, accept, 1);
  let tris = 0, inst = 0;
  const put = (name, list, fn) => {
-  const m = meshes[name], n = Math.min(MAXI, list.length);
+  const m = meshes[name];
+  if (!m) return;
+  const n = Math.min(MAXI, list.length);
   for (let i = 0; i < n; i++) m.setMatrixAt(i, fn(list[i]));
   m.count = n;
   m.instanceMatrix.needsUpdate = true;
