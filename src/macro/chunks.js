@@ -190,7 +190,11 @@ export const rockT = (() => {
  const sn = new THREE.TextureLoader().load(`${ASSETS}textures/snow_field_aerial_nor_gl_2k.jpg`);
  sn.wrapS = sn.wrapT = THREE.RepeatWrapping;
  sn.anisotropy = 8;
- return { d, n, sn };
+ /* cn: the cliff's own normal map (marble_cliff_03 nor_gl, x and y) and its occlusion (b, mean 0.6): packed by tools/pack-rock-nor.py, one sampler. Same uv and size as the albedo in d. */
+ const cn = new THREE.TextureLoader().load(`${ASSETS}textures/rock_cliff_nor_pack_2k.jpg`);
+ cn.wrapS = cn.wrapT = THREE.RepeatWrapping;
+ cn.anisotropy = 8;
+ return { d, n, sn, cn };
 })();
 const mkMat = () => {
  /* snowMat's look (sheen, clearcoat, sss emissive, colour) without the snow normal map: it aliases at 10 km; slopes light from the vertex normals */
@@ -277,7 +281,7 @@ export const groundNodes = (m, win, tr) => {
   rl2f = () => mx_noise_float(vec3(P.x.div(13), P.y.div(110), P.z.div(13)).add(5.9)).abs().oneMinus().pow(2),
   rf = (dx, dz) => mx_noise_float(vec3(P.x.add(dx).div(70), P.y.div(400), P.z.add(dz).div(70)).add(21.3)).abs().oneMinus().pow(2),
   /* the triplanar weights from the 5 m slope texture's normal, smooth in space: from the face normal (cross of the screen derivatives) they were constant over each 10-20 m triangle of the mesh and jumped at its edges, and the rock photo's offset of the snow line (brk) with them: a saw along every crest */
-  nF = mix(vec3(fs.x.negate(), 1, fs.y.negate()).normalize(), normalWorld, fd(20, 500).mul(0.55)).normalize(), /* + the mesh's own (smooth, vertex) normal near the camera: the 5 m texture does not hold the 1-5 m relief of the near mesh, and a tilted bench or rib face read its photo from the wrong side (tight stripes) */
+  nF = mix(vec3(fs.x.negate(), 1, fs.y.negate()).normalize(), normalWorld, fd(20, 500).mul(0.55).max(smoothstep(40, 12, dist))).normalize(), /* within 12 m the per-pixel mesh normal alone (the 5 m texture still took the wrong side of the photo somewhere); the same as before from 40 m out */ /* + the mesh's own (smooth, vertex) normal near the camera: the 5 m texture does not hold the 1-5 m relief of the near mesh, and a tilted bench or rib face read its photo from the wrong side (tight stripes) */
   nw = nF.abs().pow(4),
   nws = nw.div(nw.x.add(nw.y).add(nw.z)),
   nfa = smoothstep(900, 150, dist),
@@ -287,8 +291,12 @@ export const groundNodes = (m, win, tr) => {
   /* the same photo read a second time, turned 37 degrees and offset, at 52 m: the mid scale (blocks of 10-50 m) that is missing at 150-600 m: tone +-20 % and relief */
   Pr = vec3(P.x.mul(0.8).sub(P.z.mul(0.6)).add(17.3), P.y, P.x.mul(0.6).add(P.z.mul(0.8)).add(41.1)),
   /* the cliff photo (5.7 m of real wall) at three sizes: 14 m by the camera, 47 m (turned 37 degrees, so the two never repeat together) for the middle distance, 160 m for the far faces */
-  tq = (sc, cond) => rd(rockT.d, P.zy.div(sc), cond).rgb.mul(nws.x).add(rd(rockT.d, P.xz.div(sc), cond).rgb.mul(nws.y)).add(rd(rockT.d, P.xy.div(sc), cond).rgb.mul(nws.z)),
-  cA = tq(14, dist.lessThan(1400)), /* cA: brk (inside 1100 m), phc (1400), ph (700) and the bump (900) are all 0 past 1400 m */
+  /* the 14 m cliff tile repeats along a wall: inside 55 m it is read through a slightly shifted position (a smooth shift of up to 2.5 m over 30 m patches: at most about 15 % stretch, no seam, no second read). A shift only:
+     a turn by an angle that varies with the place, about the world's origin km away, smeared the photo into rings like wood grain */
+  wOff = gd(55, () => mx_noise_float(P.div(30).add(31.7)).mul(2.5).mul(fd(15, 55))),
+  Pq = P.add(vec3(wOff, wOff.mul(0.6), wOff.mul(-0.8))),
+  tq = (sc, cond, Pp = P) => rd(rockT.d, Pp.zy.div(sc), cond).rgb.mul(nws.x).add(rd(rockT.d, Pp.xz.div(sc), cond).rgb.mul(nws.y)).add(rd(rockT.d, Pp.xy.div(sc), cond).rgb.mul(nws.z)),
+  cA = tq(14, dist.lessThan(1400), Pq), /* cA: brk (inside 1100 m), phc (1400), ph (700) and the bump (900) are all 0 past 1400 m */
   lich = smoothstep(0.5, 0.75, nF.y).mul(gd(700, () => smoothstep(0.35, 0.65, mx_noise_float(P.div(1.8).add(6.2))).mul(fd(30, 700)))).mul(0.5),
   dTex = nAt(3.1, dist.lessThan(900)).mul(nfa).mul(mix(0.42, 0.95, smoothstep(60, 8, dist))),
   /* the snow's own surface: a scanned wind-worn snow field (Poly Haven snow_field_aerial, 80 x 80 m) at its true size, and a second copy turned and at 19 m for the metres near the camera
@@ -339,6 +347,19 @@ export const groundNodes = (m, win, tr) => {
   wF = mix(bw, mix(0.005, 0.012, smoothstep(300, 5000, dist)), kF),
   rockD = smoothstep(wF.negate(), wF, mix(xO, xN, kF)).mul(rp.oneMinus()),
   rk0 = rockD.greaterThan(0), /* the rock-only terms below are multiplied by rockD: exactly 0 where it is 0 */
+  /* the cliff's normal map at the albedo's 14 m size and in its projection (the same planes and weights as tq): its painted cracks catch the light. Read as a world tilt like nAt (same sign: both are GL maps);
+     within 140 m of the camera, on rock only; the three reads carry the occlusion in b as well (CR.ao) */
+  crCond = dist.lessThan(140).and(rk0),
+  CR = (() => { const f = uv => rd(rockT.cn, uv, crCond), x = f(Pq.zy.div(14)), y = f(Pq.xz.div(14)), z = f(Pq.xy.div(14)), c2 = v => v.xy.mul(2).sub(1), xn = c2(x), yn = c2(y), zn = c2(z);
+   return { t: vec3(yn.x.mul(nws.y).add(zn.x.mul(nws.z)), xn.y.mul(nws.x).add(zn.y.mul(nws.z)), xn.x.mul(nws.x).add(yn.y.mul(nws.y))), ao: x.z.mul(nws.x).add(y.z.mul(nws.y)).add(z.z.mul(nws.z)) }; })(),
+  cliffT = CR.t.mul(0.9).mul(fd(25, 140)),
+  /* grain: rock_08's albedo and normal at 0.8 m, within 14 m of the camera (rock only), so 2 m from a wall still shows grit */
+  dtCond = dist.lessThan(14).and(rk0),
+  grain = tq(0.8, dtCond).r.sub(0.277).mul(3.2).mul(fd(4, 14)).add(1).clamp(0.4, 1.8),
+  /* depth in the cracks: the cliff scan's occlusion (read with the normal, no extra sample) darkens joints and hollows within 15 m. Not a parallax offset: it would take 4-8 more reads of the packed cliff
+     per pixel (over the read budget), the dominant axis of a triplanar flips along the mesh and the offset would tear there; the scan's own occlusion is real data and shows depth at any angle */
+  occ = mix(1, CR.ao.div(0.6).clamp(0, 1), fd(5, 15).mul(0.8)),
+  detT = nAt(0.8, dtCond).mul(0.6).mul(fd(4, 14)),
   rip = gc(dist.lessThan(450).and(rk0), () => mx_noise_float(vec3(P.x.div(4.5), P.y.div(30), P.z.div(1.7)).add(2.5)).mul(fd(40, 450))),
   dBig = nAt(45, dist.lessThan(3000).and(rk0)).mul(fd(500, 3000)).mul(0.5).add(nAt(230, rk0).mul(smoothstep(80, 700, dist).mul(1.3).add(0.3))),
   gW = gc(dist.lessThan(2500).and(rk0), () => vec3(rf(5, 0).sub(rl1f()), 0, rf(0, 5).sub(rl1f())).mul(fd(120, 2500).mul(14)), vec3(0, 0, 0)),
@@ -381,14 +402,16 @@ export const groundNodes = (m, win, tr) => {
    });
    return vec4(c, l);
   })(),
-  rockCol = mix(vec3(0.185, 0.178, 0.168).mul(mix(vec3(1.02, 1, 0.98), vec3(0.98, 1, 1.02), smoothstep(-0.5, 0.5, cvx))).mul(phc).mul(mix(vec3(1), vec3(1.22, 1.2, 1.02), lich)).mul(mix(0.92, 1.1, smoothstep(-0.6, 0.7, cvx))).mul(bedO.rgb).mul(rockD.mul(rockD.oneMinus()).mul(1.2).add(1)), vec3(0.62, 0.65, 0.7), bedO.a.mul(smoothstep(0.31, 0.2, ph)) /* snow dust on the ledges, only in the photo's cracks and hollows: a whole band read as a smooth pale strip */.max(smoothstep(0.372, 0.358, t).mul(smoothstep(150, 500, dist)).mul(0.4)).mul(0.85)),
+  rockCol = mix(vec3(0.185, 0.178, 0.168).mul(mix(vec3(1.02, 1, 0.98), vec3(0.98, 1, 1.02), smoothstep(-0.5, 0.5, cvx))).mul(phc).mul(grain).mul(occ).mul(mix(vec3(1), vec3(1.22, 1.2, 1.02), lich)).mul(mix(0.92, 1.1, smoothstep(-0.6, 0.7, cvx))).mul(bedO.rgb).mul(rockD.mul(rockD.oneMinus()).mul(1.2).add(1)), vec3(0.62, 0.65, 0.7), bedO.a.mul(smoothstep(0.31, 0.2, ph)) /* snow dust on the ledges, only in the photo's cracks and hollows: a whole band read as a smooth pale strip */.max(smoothstep(0.372, 0.358, t).mul(smoothstep(150, 500, dist)).mul(0.4)).mul(0.85)),
   rk = rockD,
   tint = mix(SNOWT.mul(r1.mul(1.4).clamp(0, 1).mul(0.08).add(0.92)), vec3(1), rockD),
   snowC = vc.max(0.88).div(vc.max(1e-3)); // snow is white whatever the layer tint under it
  const nb = bumpMap(hgt.add(rip.mul(0.05).mul(rk)) /* upright streaks: for rock, on a snow bank they read as a curtain */.add(cA.b.mul(0.55).mul(fd(150, 900)).add(cB.b.mul(1.6).mul(fd(700, 4000)).mul(cBw)).add(cC.b.mul(4).mul(smoothstep(300, 1500, dist)).mul(fd(4000, 9000))).mul(rk)).add(td.mul(0.22).mul(rk)), 3);
  const toV = v => cameraViewMatrix.mul(vec4(v, 0)).xyz; /* a difference of normals must keep its length: transformNormalToView normalises, so every tilt became a unit push and a tilt that faded to 0 became NaN (no direct light on any ground past the fades) */
  const fN = toV(vec3(fs.x.negate(), 1, fs.y.negate()).normalize().sub(normalWorld)).mul(smoothstep(250, 700, dist));
- const rn0 = NOREL ? nb : nb.add(fN).sub(toV(gT).mul(rk.mul(0.4))).sub(toV(dTex.mul(rk.mul(1.5).add(0.25)).add(dBig.mul(rk)))).normalize();
+ const rn0 = NOREL ? nb : nb.add(fN).sub(toV(gT).mul(rk.mul(0.4))).sub(toV(dTex.mul(rk.mul(1.5).add(0.25)).add(dBig.mul(rk)).add(cliffT.mul(rk)).add(detT.mul(rk)))).normalize();
+ /* the relief's world-space normal (the tilt terms of rn0 on the mesh normal, without the screen-space bump), a separate output for baking: m.reliefNormalNode */
+ m.reliefNormalNode = normalWorld.sub(gT.mul(rk.mul(0.4))).sub(dTex.mul(rk.mul(1.5).add(0.25)).add(dBig.mul(rk)).add(cliffT.mul(rk)).add(detT.mul(rk))).normalize();
  const snowRel = toV(dSnow).mul(smoothstep(0.74, 0.9, normalWorld.y)) /* seen from above it stretches into stripes on steep banks */.mul(rk.oneMinus()).mul(rp.oneMinus());
  const fl = floorNodes(P, tr ?? cameraPosition), /* the forest floor (floor.js): hollows and dents tilt the normal, litter and shade go into the colour */
   floorRel = toV(fl.rel).mul(rp.oneMinus()).mul(rockD.oneMinus());
