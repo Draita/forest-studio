@@ -60,8 +60,7 @@ const geom = (P, s) => {
  const n = (k, y) => mx_noise_float(vec3(P.x.div(k), y, P.z.div(k)));
  const hw = s.y.abs().sub(s.x).max(1.2); /* half width here */
  /* the banks wander: 40-100 m swings of a couple of metres, 5-15 m ragged edges, a broken rim; in metres in from the bank */
- /* the big swings (97, 41, 13 m) only pull the painted water edge in from the drawn edge, never out: the ground is carved to the drawn edge, so an outward swing painted water and its streaks up the sloped bank wall (the concrete trough); the ragged scales (5 m and under) stay both ways */
- const wob = n(97, 3.1).mul(2.4).add(n(41, 8.3).mul(1.5)).add(n(13, 5.7)).max(0).add(n(5, 1.9).mul(0.6)).add(n(1.7, 6.4).mul(0.3)),
+ const wob = n(97, 3.1).mul(2.4).add(n(41, 8.3).mul(1.5)).add(n(13, 5.7)).add(n(5, 1.9).mul(0.6)).add(n(1.7, 6.4).mul(0.3)),
   m = s.x.add(wob.mul(hw.div(12).min(1))).negate(),
   bend = s.z.div(1.5).clamp(-1, 1),
   sideIn = s.y.div(hw).clamp(-1, 1).mul(bend); /* + on the inside of a bend, - on the outside */
