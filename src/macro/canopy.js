@@ -4,7 +4,7 @@
 import { SP, SPECIES, FAR, vn } from '../gen/forest.js';
 import SPZ from './presets/species.json' with { type: 'json' };
 import REG from './presets/regions.json' with { type: 'json' };
-import { cl, ss, fbm, clump, meadow, shelter, standLite, standFull, standBoost } from './trees.js';
+import { cl, ss, fbm, clump, meadow, shelter, standLite, standFull, standBoost, beltAt, groundOk, BELT } from './trees.js';
 
 const ZN = SPZ.zones,
  ALT = SPZ.altitude,
@@ -95,16 +95,18 @@ export function canopyAt(world, S, x, z, pre) {
   sh = (a, b) => (1 - kShare) * ((1 - pB) * (pLow * LOW[a] + pMid * MID[a] + pHigh * HIGH[a]) + pB * BURN[a]) + kShare * b;
  const d = sh(0, TLZ.krumSpacing),
   con = sh(1, 1);
- const mk = ss(2, 5.5, water) * (1 - ss(0.75, 0.85, slope)) * (1 - ss(0.4, 0.7, S.rock(x, z))) * (1 - ss(0.3, 0.6, S.avalanche(x, z)));
- let pn = c;
+ const bb = world.noClump ? 0 : beltAt(x, z, s, Math.cos(((pre ? pre.aspect : S.aspect(x, z)) * Math.PI) / 180)),
+  mk = groundOk(water, slope, S.rock(x, z), S.avalanche(x, z), bb, false);
+ let pn = Math.max(c, BELT.c * bb);
  if (wt) pn *= 1 - DIS.windthrow.cut * ss(DIS.windthrow.band[0], DIS.windthrow.band[1], fbm((Math.cos(windDir) * x + Math.sin(windDir) * z) / DIS.windthrow.along, (-Math.sin(windDir) * x + Math.cos(windDir) * z) / DIS.windthrow.across, 83 + s));
  if (burn) pn *= DIS.burnDensity;
  const cvo = [0],
-  shl = shelter(S, x, z, alt, TL, slope, cvo),
+  shl = shelter(S, x, z, alt, TL, slope, cvo, bb),
   [, dpatch, gl] = standLite(x, z, s, !!world.noClump, [0, 0, 0]),
-  extra = standFull(S, x, z, s, !!world.noClump, TL, aT, slope, cvo[0], false, dpatch, gl, [0, 0, 0, 0])[0],
-  [boost, dsc] = world.noClump ? [1, 1] : standBoost(c * dpatch * (1 - 0.97 * gl)),
-  p = cl(cover * pn * R.density * zf * mk * (1 - mead) * shl * extra * boost, 0, 1),
+  glB = gl * (1 - BELT.gl * bb),
+  extra = standFull(S, x, z, s, !!world.noClump, TL, aT, slope, cvo[0], false, dpatch, glB, [0, 0, 0, 0])[0],
+  [boost, dsc] = world.noClump ? [1, 1] : standBoost(Math.max(c * dpatch * (1 - 0.97 * gl), bb * BELT.q * (1 - 0.97 * glB))),
+  p = cl(cover * pn * R.density * zf * mk * (1 - mead * (1 - BELT.soft * bb)) * shl * extra * boost * (1 + (BELT.dens - 1) * bb), 0, 1),
   /* birch groups: 35 % of the survivors in clear stands (burn or pn x density < 0.3) bring 2 or 4 birches */
   grp = burn || pn * R.density < 0.3 ? 1 + 0.35 * 3 * (1 - kShare) : 1,
   kp = (1 - kShare) * ((1 - pB) * (pLow * at(KLOW, dsc) + pMid * at(KMID, dsc) + pHigh * at(KHIGH, dsc)) + pB * at(KBURN, dsc)) + kShare * KKRUM,

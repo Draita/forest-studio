@@ -79,12 +79,28 @@ export const standBoost = q0 => {
  return [STB[2] + (STB[3] - STB[2]) * t, 1 - STB[4] * t];
 };
 const STB = [0.75, 1.7, 0.03, 2.3, 0.22];
+/* forest belts: the large-scale structure of an alpine valley forest. b 0..1 is the share of a point that lies in a belt (a smooth 0.8 km noise with 240 m ragged edges, wider on north faces: nth = cos aspect,
+   +1 north): inside, the stand strength is lifted to BELT[0] (closed forest at the stand boost's top), glades are rarer (BELT[1]), meadows and the altitude thinning weaker (BELT[2]), and steep ground and avalanche
+   tracks (the open strips) tolerate more (groundOk). trees, canopyAt and the shader (through canopyAt's map) all read these, so they agree. */
+export const BELT = { on: true, win: [450, 900], q: 1.9, c: 0.85, gl: 0.95, soft: 0.7, thr: [-0.55, -0.25], north: 0.3, slope: [0.3, 0.4], rock: 0.2, av: 0.2, floor: 0.75, flat: 0.45, dens: 1.8 };
+export const beltAt = (x, z, s, nth) => {
+ if (!BELT.on) return 0;
+ const n = fbm(x / 800 + 13, z / 800, 91 + s) + 0.45 * vn(x / 230 + 3, z / 230, 93 + s);
+ return ss(BELT.thr[0] - BELT.north * nth, BELT.thr[1] - BELT.north * nth, n) * ss(BELT.win[0], BELT.win[1], Math.hypot(x, z)); // not in the 450 m window and the ring round it (the opening view keeps its forest)
+};
+// the ground a tree can stand on: water, steep ground, rock and avalanche tracks (belts allow steeper slopes and fewer tracks: b)
+export const groundOk = (water, slope, rock, av, b, alder) => {
+ const m = (alder ? ss(1, 2.5, water) : ss(2, 5.5, water)) * (1 - ss(0.75 + BELT.slope[0] * b, 0.85 + BELT.slope[1] * b, slope)) * (1 - ss(0.4 + BELT.rock * b, 0.7 + BELT.rock * b, rock)) * (1 - ss(0.3 + BELT.av * b, 0.6 + BELT.av * b, av));
+ // in a belt broken rock and short steep pitches between the trees do not end the forest: a floor under the water, true cliff and track tests
+ const open = 1 - BELT.flat * b * (1 - ss(0.05, 0.15, slope)); // the flat valley floor keeps meadows
+ return open * (b > 0 ? Math.max(m, BELT.floor * b * (alder ? ss(1, 2.5, water) : ss(2, 5.5, water)) * (1 - ss(1, 1.35, slope)) * (1 - ss(0.8, 0.95, rock)) * (1 - ss(0.55, 0.85, av))) : m);
+};
 // the stand strength 0..1 (smoothstep of q0) at a point: the growth form of a tree follows it (gen/treeForms.json pick)
 const tAt = (x, z, s, o, S) => {
  standLite(x, z, s, false, o);
- const t = ss(STB[0], STB[1], clump(x, z, s) * o[1] * (1 - 0.97 * o[2]));
+ const b = S ? beltAt(x, z, s, Math.cos((S.aspect(x, z) * Math.PI) / 180)) : 0, t = ss(STB[0], STB[1], Math.max(clump(x, z, s) * o[1] * (1 - 0.97 * o[2]), b * BELT.q * (1 - BELT.gl * o[2])));
  // the ground the forest stops at as well: water, rock and steep faces end a stand as sharply as a glade (chunkTrees mk)
- return S ? t * ss(2, 5.5, S.water(x, z)) * (1 - ss(0.75, 0.85, S.slope(x, z))) * (1 - ss(0.4, 0.7, S.rock(x, z))) : t;
+ return S ? t * groundOk(S.water(x, z), S.slope(x, z), S.rock(x, z), 0, b) : t;
 };
 // the rest of the stand density factor (extra, <= KX): gullies (concave channels on steep ground), hollows denser, the treeline dissolving into clumps; cv: shelter()'s curvature at 70 m
 export function standFull(S, x, z, s, flat, TL, aT, slope, cv, isK, dpatch, gl, o) { // o = [extra, hollow, ridge, treeline share]
@@ -103,12 +119,12 @@ export function standFull(S, x, z, s, flat, TL, aT, slope, cv, isK, dpatch, gl, 
 // shelter and altitude factor 0..1 on the tree density: crests and exposed shoulders thin out (curvature against the ground 70 m around), hollows and
 // valley sides keep their trees, the density falls toward the treeline from 450 m below it, steep ground thins before it goes bare.
 const EX = { r: 70, crest: [6, 36], alt: [-450, -60], slope: [0.5, 0.85] };
-export function shelter(S, x, z, alt, TL, slope, out) {
+export function shelter(S, x, z, alt, TL, slope, out, b = 0) {
  const r = EX.r,
   m = S.M(x, z),
   cv = m - (S.M(x + r, z) + S.M(x - r, z) + S.M(x, z + r) + S.M(x, z - r)) / 4;
  if (out) out[0] = cv;
- return (1 - 0.92 * ss(EX.crest[0], EX.crest[1], cv)) * (1 - 0.75 * ss(EX.alt[0], EX.alt[1], alt - TL)) * (1 - 0.5 * ss(EX.slope[0], EX.slope[1], slope));
+ return (1 - 0.92 * ss(EX.crest[0], EX.crest[1], cv)) * (1 - 0.75 * (1 - BELT.soft * b) * ss(EX.alt[0], EX.alt[1], alt - TL)) * (1 - 0.5 * ss(EX.slope[0], EX.slope[1], slope));
 }
 
 export function chunkTrees(world, S, x0, z0, size) {
@@ -152,8 +168,8 @@ export function chunkTrees(world, S, x0, z0, size) {
     [age, dpatch, gl] = standLite(x, z, s, flat, SL),
     mead = meadow(x, z, s),
     mv = mead > 0.5 && uX < 2e-4; // a lone veteran in a meadow, about 1 per 2 ha
-   const q0 = c * dpatch * (1 - 0.97 * gl), [boost, dsc] = flat ? [1, 1] : standBoost(q0);
-   if (!mv && uDen >= cover * q0 * 1.3 * boost) continue;
+   const bb = flat ? 0 : beltAt(x, z, s, Math.cos((S.aspect(x, z) * Math.PI) / 180)), glB = gl * (1 - BELT.gl * bb), q0 = Math.max(c * dpatch * (1 - 0.97 * gl), bb * BELT.q * (1 - 0.97 * glB)), [boost, dsc] = flat ? [1, 1] : standBoost(q0);
+   if (!mv && uDen >= cover * Math.max(c * dpatch * (1 - 0.97 * gl) * 1.3, bb * KX * BELT.c) * boost * BELT.dens) continue;
    const R = S.region(x, z),
     alt = S.alt(x, z),
     slope = S.slope(x, z),
@@ -172,14 +188,14 @@ export function chunkTrees(world, S, x0, z0, size) {
    const isK = fr(uSp * 53.1) * zf < kr * TLZ.krummholz * fade;
    const sp = isK ? 0 : pickSpecies(uSp, aEff, water, burn);
    // edges of contrast: water, rock/steep and avalanche gullies cut p to 0 over 3-6 m; meadows by noise
-   const mk = (sp === 4 ? ss(1, 2.5, water) : ss(2, 5.5, water)) * (1 - ss(0.75, 0.85, slope)) * (1 - ss(0.4, 0.7, rock)) * (1 - ss(0.3, 0.6, av));
+   const mk = groundOk(water, slope, rock, av, bb, sp === 4);
    // gullies: concave channels on steep ground carry no trees (snow slides down them); hollows and lower slopes are denser, ridges thinner
-   let pn = c;
+   let pn = Math.max(c, BELT.c * bb);
    if (wt) pn *= 1 - DIS.windthrow.cut * ss(DIS.windthrow.band[0], DIS.windthrow.band[1], fbm((Math.cos(windDir) * x + Math.sin(windDir) * z) / DIS.windthrow.along, (-Math.sin(windDir) * x + Math.cos(windDir) * z) / DIS.windthrow.across, 83 + s));
    if (burn) pn *= DIS.burnDensity;
-   const sh = shelter(S, x, z, alt, TL, slope, cvo),
-    [extra, hol, rdg, tlb] = standFull(S, x, z, s, flat, TL, aT, slope, cvo[0], isK, dpatch, gl, SF),
-    p = cover * pn * R.density * zf * mk * (1 - mead) * sh * extra * boost;
+   const sh = shelter(S, x, z, alt, TL, slope, cvo, bb),
+    [extra, hol, rdg, tlb] = standFull(S, x, z, s, flat, TL, aT, slope, cvo[0], isK, dpatch, glB, SF),
+    p = cover * pn * R.density * zf * mk * (1 - mead * (1 - BELT.soft * bb)) * sh * extra * boost * (1 + (BELT.dens - 1) * bb);
    if (mv ? mk < 0.5 : uDen >= p) continue;
    // Matern II: any candidate (passed or not) with higher priority inside this candidate's spacing blocks it
    const spc = SP[SPECIES[sp]],
