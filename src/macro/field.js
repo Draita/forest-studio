@@ -6,7 +6,7 @@ import { detailH, gulleyH } from './detail.js';
 import LOOK from './presets/look.json' with { type: 'json' };
 
 /* M(x, z) = M' (macro height minus L0, window coordinates); key identifies grid + window for cache keys; ver bumps on each rebuild; lyr = layer inputs for tCol */
-export const MF = { M: null, key: '', ver: 0, lyr: null, riv: null };
+export const MF = { M: null, key: '', ver: 0, lyr: null, riv: null, bank: null }; /* bank(x, z) 0..1: how much of the rock detail the window ground keeps beside a macro river (set by the river carve, gen/terrain.js / graph/lib/erode.js; null = 1) */
 
 /* plan 3b: with world.on the window runs no auto-streams, only the macro river handed in (MF.riv = rivers.js windowRiver: a course ending on the +-450 edge).
    Returns the terrain params the window river code should use (its riverPath, width, the 450 clamp), or null when there is nothing to carve. */
@@ -26,7 +26,10 @@ export const blend = (T, x, z, hd) => {
   const gen = 1 - sstep(.3, .5, Math.hypot(gx, gz)), dmc = dm + gen * (4.2 * Math.tanh(dm / 4.2) - dm);
   dt += dmc + gulleyH(x, z, Math.hypot(gx, gz), (T.seed | 0) + 11, gm, 50, 3);
   if (w <= 0) return m;
-  const sl = Math.hypot(gx, gz), hv = hd(x, z, m) + dt, sd = T.seed | 0, ex = windowShape(x, z, m, hv, sl, gx, gz, sd);
+  /* beside a macro river the rock detail fades out towards the bank: the carve's 35 degree slump from the water edge is the bank, and detail added on top of it stood up as a 2-6 m wall (the cut cube at the K bend) */
+  const rb = MF.bank ? MF.bank(x, z) : 1;
+  if (rb < 1) dt *= rb;
+  const sl = Math.hypot(gx, gz), hv = hd(x, z, m) + dt, sd = T.seed | 0, ex = windowShape(x, z, m, hv, sl, gx, gz, sd) * rb;
   return w >= 1 ? hv + ex : m + w * (hv + ex - m);
 };
 

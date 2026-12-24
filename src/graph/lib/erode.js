@@ -503,6 +503,7 @@ export function buildStreams(T, H) {
 
 /* GT.cut: stream bed carved into the height, a smooth bowl (width a, 0.4-1 m deep) below the centre-line level */
 export function makeCut(ST) {
+ MF.bank = null;
  if (!ST) return (x, z, h) => h;
  const Q = { d: 0, k: 0, i: 0, t: 0 };
  /* nearest stream segment within R m (8.6 + a river's extra half-width) -> Q */
@@ -513,6 +514,7 @@ export function makeCut(ST) {
   const l = ST.cells[cz * G + cx];
   if (!l) return false;
   let bd = 1e9;
+  Q.sl = 1e9;
   for (const c of l) {
    const s = ST.str[c >> 11];
    const i = c & 2047;
@@ -529,12 +531,27 @@ export function makeCut(ST) {
     Q.i = i;
     Q.t = t;
    }
+   if (s.slump) {
+    /* the slump of every reach in range: the lowest wins, so two reaches at different heights (a meander neck) meet in a ridge, not a cliff */
+    const v = lerp(s.bed[i], s.bed[i + 1], t) + 0.7 * Math.max(0, d - lerp(s.w[i], s.w[i + 1], t) / 2);
+    if (v < Q.sl) Q.sl = v;
+   }
   }
   Q.d = bd;
   /* a river's ribbon reaches ex further out (its half-width less a stream's) */
   const ex = ST.str[Q.k]?.ex ?? 0;
   return bd < R + ex;
  };
+ /* beside a macro river the window keeps less rock detail towards the bank (macro/field.js blend) */
+ if (ST.str.some(s => s.slump)) {
+  MF.bank = (x, z) => {
+   if (!near(x, z, 40)) return 1;
+   const s = ST.str[Q.k];
+   if (!s.slump) return 1;
+   const a = lerp(s.w[Q.i], s.w[Q.i + 1], Q.t) / 2;
+   return sstep(a + 8, a + 24, Q.d);
+  };
+ }
  return (x, z, h) => {
   if (!near(x, z, 16)) return h;
   const s = ST.str[Q.k];
@@ -548,7 +565,7 @@ export function makeCut(ST) {
    const f = bed + 1.4 + 0.09 * Math.max(0, Q.d - a);
    if (h > f) h += (f - h) * (1 - sstep(a + 3, 15.5, Q.d));
   }
-  if (s.slump) return Math.min(h, bed + 0.7 * Math.max(0, Q.d - a)); /* a macro river: the bank slumps at 35 degrees from the water edge (gen/terrain.js build follows it) */
+  if (s.slump) return Math.min(h, Q.sl); /* a macro river: the bank slumps at 35 degrees from the water edge (gen/terrain.js build follows it) */
   return bed < h ? h + (bed - h) * (1 - sstep(a * 0.7, a + 1.7, Q.d)) : h;
  };
 }
