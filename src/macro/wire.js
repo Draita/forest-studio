@@ -9,6 +9,7 @@ import { initMacro } from './chunks.js';
 import { initRing } from './ring.js';
 import { initRiverPaint } from './riverPaint.js';
 import { initRocks } from './rockMesh.js';
+import { initFloor } from './floor.js';
 import { setCloud } from './atmos.js';
 
 /* top camera height: 200 m over the highest macro or horizon peak in scene y (altitude - L0) with the world, else the usual 600 */
@@ -27,6 +28,7 @@ export function wireMacro({ scene, Ht, tCol, farHills, rebuild, refog, dirty }) 
  initRing(scene);
  initRiverPaint();
  initRocks(scene);
+ initFloor(scene);
  onMacro(() => {
   const on = !!MF.M;
   farHills.visible = !on;

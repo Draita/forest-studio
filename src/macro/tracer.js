@@ -13,6 +13,7 @@ import { planSteep, faceData, CUT, PAD } from './tracerSteep.js';
 import { ringPT, ringBake, RSPLIT } from './ring.js';
 import { treesOn, treesOff } from './forestPT.js';
 import { rocksPT, rocksPTOff } from './rockMesh.js';
+import { floorUpdate } from './floor.js';
 import { ROOT, NV, chunkIndex, selectChunks } from './chunkgrid.js';
 
 const CAP = 300, NEAR = 2500, SMALL = 240; /* SMALL: the sharp tile round the camera, 240 m in 4096 px = 5.9 cm a texel */
@@ -198,6 +199,7 @@ function bake(R, geos, x0, z0, size, mat = bakeMat, PX = 4096) {
 function build(R, cam) {
  const p = cam.position, w = macro.world, ox = -w.wx - ROOT / 2, oz = -w.wz - ROOT / 2, nx = p.x - NEAR / 2, nz = p.z - NEAR / 2;
  eye.value.copy(p);
+ floorUpdate(p.x, p.z); /* the forest floor round the render camera: its field is in the ground colour the bake below draws, its props are plain meshes the tracer takes as they are */
  bakeMat ??= groundNodes(new THREE.MeshBasicNodeMaterial({ vertexColors: true, color: '#fbfcfd', side: THREE.DoubleSide, fog: false }), false, eye);
  const sel = selectChunks(-w.wx, -w.wz, p.x, p.y, p.z, CAP, macro.S.M(p.x, p.z)), near = c => c.x0 >= nx && c.z0 >= nz && c.x0 + c.size <= nx + NEAR && c.z0 + c.size <= nz + NEAR;
  const gs = [sel.filter(near), sel.filter(c => !near(c))].map(geometry);

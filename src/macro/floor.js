@@ -1,0 +1,160 @@
+/* The forest floor of the 10 km map near the camera (plan: what stands on the ground under and between the trees). Two parts, neither a flat mesh:
+   1 the ground shader (chunks.js groundNodes, floorNodes below): two baked nearest-feature fields over 128 m round the camera (floorField.js: the nearest trunk, the nearest dent) give each ground pixel a hollow in the
+     snow round a trunk and the dents of snow dropped from boughs and of paw prints (through the normal, a slight darkening) and dark needle and bark litter near trunks (through the colour, broken up by noise).
+     Inside the field a pixel pays 2 texture reads and 2 noise calls; outside it, none (the test is a branch).
+   2 instanced meshes within 60 m (floorProps.js): fir seedlings, bush tops, fallen twigs, snow-capped logs and stumps, all plain vertex-coloured materials, standing on the drawn ground (S.top, the window's Ht where the
+     window carries the forest), sunk into the snow, never in a trunk's hollow nor in an object's reach (the rocks' winOpt: forest.js scanObjs's rule), not in the river, on rock, steep or over the treeline.
+   The trunks are the forest's own: forestCore.buildChunk with the same world and river clearance. Live and Render mode use the same meshes (plain materials, traced as they are) and the same fields (tracer.js bakes
+   groundNodes: the litter and the hollows' shade are in its colour; the relief is the raster's). */
+import * as THREE from 'three/webgpu';
+import { If, vec2, vec3, vec4, float, mix, smoothstep, texture, uniform, mx_noise_float, sqrt } from 'three/tsl';
+import { macro, onMacro } from './world.js';
+import { CHUNK, buildChunk } from './forestCore.js';
+import { riverEdge } from './riverNear.js';
+import { S as AS } from '../state.js';
+import { Ht } from '../terrainField.js';
+import { winOpt } from './rockMesh.js';
+import { FS, FN, HOLLOW, DENT_R, buildField, trunkOf, dentsOf, tracksIn } from './floorField.js';
+import { SHAPES, floorSites } from './floorProps.js';
+
+const root = new THREE.Group();
+root.name = 'macroFloor';
+const R_PROPS = 60, R_TREES = 90, MOVE = 24, WIN = 450, MAXI = 1500;
+let at = null, ver = -1, E = null, meshes = null, cache = new Map(), cacheKey = '', counts = { tris: 0, inst: 0 };
+const mkTex = () => {
+ const t = new THREE.DataTexture(new Uint8Array(FN * FN * 4), FN, FN, THREE.RGBAFormat, THREE.UnsignedByteType);
+ t.minFilter = t.magFilter = THREE.LinearFilter;
+ t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+ t.generateMipmaps = false;
+ t.needsUpdate = true;
+ return t;
+};
+const texA = mkTex(), texB = mkTex(), floorC = uniform(new THREE.Vector2(1e9, 1e9));
+
+/* the ground shader's part: { rel: the world-space tilt of the normal (x, 0, z) the hollows and dents make, dk: darkening 0..1, lit: litter weight 0..1 }. Away from the field all three are 0. */
+export const floorNodes = P => {
+ const uv = P.xz.sub(floorC).div(FS).add(0.5), inside = uv.x.greaterThan(0.01).and(uv.x.lessThan(0.99)).and(uv.y.greaterThan(0.01)).and(uv.y.lessThan(0.99));
+ const rel = vec3(0, 0, 0).toVar(), dk = float(0).toVar(), lit = float(0).toVar();
+ If(inside, () => {
+  const a = texture(texA, uv), b = texture(texB, uv);
+  /* the hollow round a trunk: 0.2 m deep over the hollow radius Rh, a smooth bowl; the surface tilts toward the trunk */
+  const d = a.r.mul(4), Rh = a.a.mul(HOLLOW[1] - HOLLOW[0]).add(HOLLOW[0]), u = d.div(Rh).clamp(0, 1), s = smoothstep(0, 1, u),
+   dT = vec2(a.g, a.b).mul(2).sub(1),
+   slope = sqrt(float(1).sub(s).max(0)).mul(u.mul(float(1).sub(u))).mul(1.8).div(Rh);
+  /* a dent: a bowl of radius rd, depth min(rd / 2, 9 cm), the same tilt toward its centre */
+  const ub = b.r.mul(1.3), rd = b.a.mul(DENT_R).max(0.03), inD = float(1).sub(smoothstep(0.7, 1, ub)), dD = vec2(b.g, b.b).mul(2).sub(1),
+   slopeD = ub.mul(float(0.18).div(rd).min(1)).mul(inD);
+  const t = dT.mul(slope).add(dD.mul(slopeD));
+  rel.assign(vec3(t.x, 0, t.y));
+  /* litter: dark needles and bark near the trunk, broken up (a rim of bare patches, not a disc) */
+  const Rl = Rh.mul(0.4), lw = float(1).sub(smoothstep(0.1, 0.85, d.div(Rl))), n1 = mx_noise_float(vec3(P.x.div(0.45), 1.3, P.z.div(0.45))), n2 = mx_noise_float(vec3(P.x.div(0.14), 4.1, P.z.div(0.14)));
+  lit.assign(smoothstep(0.05, 0.35, lw.mul(1.1).add(n1.mul(0.35)).add(n2.mul(0.12)).sub(0.2)));
+  dk.assign(float(1).sub(s).mul(0.1).add(inD.mul(0.06)).add(inD.mul(smoothstep(0.1, 0.05, rd)).mul(0.1)));
+ });
+ return { rel, dk, lit };
+};
+
+const gen = () => {
+ /* rebuilt on a new world / window state */
+ const gw = winOpt(), key = macro.ver + '|' + !!gw;
+ if (key !== cacheKey) { cache = new Map(); cacheKey = key; }
+ return gw;
+};
+function treesNear(cx, cz, R, gw) {
+ const w = macro.world, world = { ...w, fill: !!gw, windDir: ((AS.wind?.dir ?? 0) * Math.PI) / 180 }, out = [];
+ for (let ix = Math.floor((cx - R) / CHUNK); ix <= Math.floor((cx + R) / CHUNK); ix++)
+  for (let iz = Math.floor((cz - R) / CHUNK); iz <= Math.floor((cz + R) / CHUNK); iz++) {
+   const k = ix + ',' + iz;
+   let c = cache.get(k);
+   if (!c) { c = buildChunk(world, macro.S, ix, iz, E); cache.set(k, c); if (cache.size > 24) cache.delete(cache.keys().next().value); }
+   for (let i = 0; i < c.n; i++) {
+    const x = c.data[i * 4], z = c.data[i * 4 + 2], kk = Math.floor(c.data[i * 4 + 3] / 512) / 600;
+    if (Math.abs(x - cx) < R && Math.abs(z - cz) < R && (!gw || !gw.keep.some(([a, b, r]) => (x - a) ** 2 + (z - b) ** 2 < r * r))) out.push([x, z, kk]);
+   }
+  }
+ return out;
+}
+const mats = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, side: THREE.DoubleSide });
+function make() {
+ const sh = SHAPES(), M = mats(), o = {};
+ for (const [k, g] of Object.entries(sh)) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(g.P, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(g.N, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(g.C, 3));
+  geo.setIndex(new THREE.BufferAttribute(g.I, 1));
+  geo.computeBoundingSphere();
+  const m = new THREE.InstancedMesh(geo, M, MAXI);
+  m.count = 0;
+  m.frustumCulled = false;
+  m.name = 'macroFloor-' + k;
+  m.userData.tris = g.I.length / 3;
+  root.add(m);
+  o[k] = m;
+ }
+ return o;
+}
+const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
+const lay = new THREE.Quaternion().setFromAxisAngle(Z, Math.PI / 2); /* the geometry's +y turned to +x: lying */
+
+/* the field and the props round (cx, cz) (scene coordinates). Call when the camera has moved MOVE m, the world changed, or Render mode starts. */
+export function floorUpdate(cx, cz) {
+ const S = macro.S;
+ if (!S || !macro.world?.on) return void (root.visible = false);
+ root.visible = true;
+ meshes ??= make();
+ if (ver !== macro.ver) { ver = macro.ver; E = riverEdge(macro.grid?.rl, macro.world.wx, macro.world.wz); }
+ const gw = gen(), top = S.top ?? S.M, TL = macro.world.treeline ?? 1800;
+ cx = Math.round(cx / 8) * 8;
+ cz = Math.round(cz / 8) * 8;
+ at = [cx, cz];
+ const trees = treesNear(cx, cz, R_TREES, gw), trunks = trees.map(([x, z, k]) => trunkOf(x, z, k)), dents = [];
+ for (const [x, z, k] of trees) if (Math.abs(x - cx) < FS / 2 + 3 && Math.abs(z - cz) < FS / 2 + 3) dents.push(...dentsOf(x, z, k));
+ dents.push(...tracksIn(cx - FS / 2, cz - FS / 2, cx + FS / 2, cz + FS / 2));
+ const f = buildField(trunks.filter(t => Math.abs(t[0] - cx) < FS / 2 + 5 && Math.abs(t[1] - cz) < FS / 2 + 5), dents, cx, cz);
+ texA.image.data.set(f.A);
+ texB.image.data.set(f.B);
+ texA.needsUpdate = texB.needsUpdate = true;
+ floorC.value.set(cx + macro.world.wx, cz + macro.world.wz);
+ /* where a prop may stand: the drawn ground's height, or NaN */
+ const accept = (x, z) => {
+  const inWin = Math.max(Math.abs(x), Math.abs(z)) < WIN;
+  if (inWin && (!gw || gw.keep.some(([a, b, r]) => (x - a) ** 2 + (z - b) ** 2 < r * r))) return NaN;
+  if (E(x, z) < 4) return NaN;
+  if (Math.hypot(S.M(x + 2, z) - S.M(x - 2, z), S.M(x, z + 2) - S.M(x, z - 2)) / 4 > 0.55) return NaN;
+  if (S.alt(x, z) > TL - 30) return NaN;
+  if (S.rock && S.rock(x, z) > 0.4) return NaN;
+  return inWin ? Ht(x, z) : top(x, z);
+ };
+ const sites = floorSites(trunks, cx, cz, R_PROPS, accept, 1);
+ let tris = 0, inst = 0;
+ const put = (name, list, fn) => {
+  const m = meshes[name], n = Math.min(MAXI, list.length);
+  for (let i = 0; i < n; i++) m.setMatrixAt(i, fn(list[i]));
+  m.count = n;
+  m.instanceMatrix.needsUpdate = true;
+  tris += n * m.userData.tris;
+  inst += n;
+ };
+ put('seedling', sites.seedling, ([x, y, z, yaw, s]) => (q.setFromAxisAngle(Y, yaw), m4.compose(p.set(x, y - 0.16 * s, z), q, sc.set(s, s, s))));
+ put('bush', sites.bush, ([x, y, z, yaw, s]) => (q.setFromAxisAngle(Y, yaw), m4.compose(p.set(x, y - 0.22 * s, z), q, sc.set(s, s * 0.8, s))));
+ put('twig', sites.twig, ([x, y, z, yaw, len]) => (q.setFromAxisAngle(Y, yaw).multiply(lay), m4.compose(p.set(x - Math.cos(yaw) * len * 0.5, y + 0.01, z + Math.sin(yaw) * len * 0.5), q, sc.set(0.018, len, 0.018))));
+ put('log', sites.log, ([x, y, z, yaw, len, r]) => (q.setFromAxisAngle(Y, yaw).multiply(lay), m4.compose(p.set(x - Math.cos(yaw) * len * 0.5, y + r * 0.55, z + Math.sin(yaw) * len * 0.5), q, sc.set(r, len, r))));
+ put('stump', sites.stump, ([x, y, z, yaw, h, r]) => (q.setFromAxisAngle(Y, yaw), m4.compose(p.set(x, y - 0.18 * h, z), q, sc.set(r, h, r))));
+ counts = { tris, inst, trunks: trunks.length, dents: dents.length };
+ macro.floorStats = counts;
+ void q2;
+}
+/* per frame (chunks.js updateChunks): true when the floor was rebuilt */
+export function floorFollow(cam) {
+ if (!macro.S || !macro.world?.on) return false;
+ const { x, z } = cam.position;
+ if (at && ver === macro.ver && Math.hypot(x - at[0], z - at[1]) <= MOVE) return false;
+ floorUpdate(x, z);
+ return true;
+}
+export const initFloor = scene => {
+ scene.add(root);
+ root.visible = false;
+ onMacro(() => ((at = null), (root.visible = !!macro.S && !!macro.world?.on)));
+};
