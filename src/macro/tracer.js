@@ -9,6 +9,7 @@ import { macro } from './world.js';
 import { MF } from './field.js';
 import { fillChunk, groundNodes, rockT } from './chunks.js';
 import { tangents, clipSquare, snowNear } from './tracerGround.js';
+import { planSteep, faceData, CUT, PAD } from './tracerSteep.js';
 import { ringPT, ringBake, RSPLIT } from './ring.js';
 import { treesOn, treesOff } from './forestPT.js';
 import { rocksPT, rocksPTOff } from './rockMesh.js';
@@ -70,6 +71,85 @@ function clipped(gs, x0, z0, size) {
  return g;
 }
 
+/* Steep ground (normal.y < CUT) leaves the top tiles: the triangles of all the tile geometries are merged, planned into patches (tracerSteep.js) and drawn from two atlases, each patch baked by an orthographic
+   camera looking along the patch's own normal with the same bakeMat (groundNodes works in world position, so the colour at a point equals the top bake's). Returns the top-only geometries (same attributes,
+   fewer indices) and the steep meshes. Only plain materials are traced; the bakes run in one small submit per patch. */
+function steepSplit(R, gs, p) {
+ const parts = gs.map(g => ({ g, nv: g.attributes.position.count, nt: g.index.count / 3 })), NVt = parts.reduce((q, x) => q + x.nv, 0), NT = parts.reduce((q, x) => q + x.nt, 0), K = ['position', 'normal', 'color', 'uv', 'cf'];
+ const M = {}, I = new Uint32Array(NT * 3);
+ for (const k of K) { const w = gs[0].attributes[k].itemSize; M[k] = new Float32Array(NVt * w); let o = 0; for (const x of parts) (M[k].set(x.g.attributes[k].array, o), (o += x.g.attributes[k].array.length)); }
+ { let vo = 0, to = 0; for (const x of parts) { for (let i = 0; i < x.nt * 3; i++) I[to * 3 + i] = x.g.index.array[i] + vo; x.to = to; vo += x.nv; to += x.nt; } }
+ const plan = planSteep(M.position, M.normal, I, NT, { cx: p.x, cz: p.z });
+ const tops = parts.map(x => {
+  const keep = []; for (let t = x.to; t < x.to + x.nt; t++) if (!plan.steep[t]) keep.push(I[t * 3] - (x.to ? 0 : 0), I[t * 3 + 1], I[t * 3 + 2]);
+  const off = parts.slice(0, parts.indexOf(x)).reduce((q, y) => q + y.nv, 0), g = new THREE.BufferGeometry();
+  for (const k of [...K, 'tangent']) if (x.g.attributes[k]) g.setAttribute(k, x.g.attributes[k]);
+  g.setIndex(new THREE.BufferAttribute(Uint32Array.from(keep, v => v - off), 1));
+  return g;
+ });
+ const col = new THREE.Color(), acc = [0, 0, 0]; let na = 0;
+ const meshes = plan.atlases.map((at, ai) => {
+  if (!at.nv) return null;
+  const g = new THREE.BufferGeometry(), b = new THREE.BufferGeometry();
+  for (const k of K) { const w = M[k].length / NVt, arr = new Float32Array(at.nv * w); for (let i = 0; i < at.nv; i++) for (let c = 0; c < w; c++) arr[i * w + c] = M[k][at.src[i] * w + c]; b.setAttribute(k, new THREE.BufferAttribute(arr, w)); if (k !== 'uv') g.setAttribute(k, b.attributes[k]); }
+  g.setAttribute('uv', new THREE.BufferAttribute(at.uv, 2));
+  g.setAttribute('tangent', new THREE.BufferAttribute(at.tan, 4));
+  const C = b.attributes.color.array; for (let i = 0; i < at.nv; i += 7) { acc[0] += C[i * 3]; acc[1] += C[i * 3 + 1]; acc[2] += C[i * 3 + 2]; na++; }
+  return { at, g, b };
+ });
+ if (na) col.setRGB(acc[0] / na, acc[1] / na, acc[2] / na);
+ const out = meshes.map((m, ai) => {
+  if (!m) return null;
+  const { at, g, b } = m, rt = new THREE.RenderTarget(at.PX, at.PX, { generateMipmaps: false }), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 10), sc = new THREE.Scene(), me = new THREE.Mesh(b, bakeMat);
+  rt.texture.colorSpace = THREE.SRGBColorSpace;
+  me.frustumCulled = false;
+  sc.add(me);
+  const prt = R.getRenderTarget(), pc = R.getClearColor(new THREE.Color()), pa = R.getClearAlpha(), pt = R.toneMapping, ac = R.autoClear;
+  R.toneMapping = THREE.NoToneMapping;
+  R.autoClear = false;
+  R.setClearColor(col, 1); /* the pad texels outside a patch's triangles: the average ground colour (a clear cannot be scissored) */
+  R.setRenderTarget(rt);
+  R.clear();
+  rt.scissorTest = true;
+  const d = at.dens;
+  for (const q of at.patches) {
+   const r = q.rect, o = q.origin, L = q.maxD + 10;
+   cam.left = q.minR - PAD / d; cam.right = cam.left + r.w / d; cam.top = q.maxU + PAD / d; cam.bottom = cam.top - r.h / d; cam.near = 1; cam.far = L - q.minD + 10;
+   cam.up.set(...q.up);
+   cam.position.set(o[0] + q.dir[0] * L, o[1] + q.dir[1] * L, o[2] + q.dir[2] * L);
+   cam.lookAt(o[0], o[1], o[2]);
+   cam.updateProjectionMatrix();
+   cam.updateMatrixWorld();
+   b.setDrawRange(q.start * 3, q.count * 3);
+   rt.viewport.set(r.x, r.y, r.w, r.h);
+   rt.scissor.set(r.x, r.y, r.w, r.h);
+   R.setRenderTarget(rt);
+   R.render(sc, cam);
+  }
+  rt.scissorTest = false;
+  R.autoClear = ac;
+  R.setRenderTarget(prt);
+  R.setClearColor(pc, pa);
+  R.toneMapping = pt;
+  /* rock detail where the texel is finer than a few decimetres: the rock normal map at about 3 m a repeat (atlas uv is metres / (PX / dens)) */
+  let nm = null;
+  if (ai === 0 && rockT.n?.image && rockT.n.image.width > 1) { nm = rockT.n.clone(); nm.wrapS = nm.wrapT = THREE.RepeatWrapping; nm.repeat.set(at.PX / d / 3, at.PX / d / 3); nm.colorSpace = THREE.NoColorSpace; nm.needsUpdate = true; }
+  const mesh = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, side: THREE.DoubleSide, ...(nm && { normalMap: nm, normalScale: new THREE.Vector2(1, 1) }) }));
+  mesh.name = 'macroTracerSteep' + ai;
+  return { mesh, rt };
+ }).filter(Boolean);
+ return { tops, out, plan };
+}
+
+/* a non-indexed geometry (the clipped sharp tile) without its steep triangles */
+function dropSteep(g) {
+ const a = g.attributes, nt = a.position.count / 3, { F, A } = faceData(a.position.array, a.normal.array, null, nt), keep = [];
+ for (let t = 0; t < nt; t++) if (A[t] && F[t * 3 + 1] >= CUT) keep.push(t);
+ const o = new THREE.BufferGeometry();
+ for (const k of Object.keys(a)) { const w = a[k].itemSize, arr = new Float32Array(keep.length * 3 * w); keep.forEach((t, j) => arr.set(a[k].array.subarray(t * 3 * w, t * 3 * w + 3 * w), j * 3 * w)); o.setAttribute(k, new THREE.BufferAttribute(arr, w)); }
+ return o;
+}
+
 /* the ground colour of these geometries over the square (x0, z0, size), from above */
 function bake(R, geos, x0, z0, size, mat = bakeMat, PX = 4096) {
  const rt = new THREE.RenderTarget(PX, PX, { generateMipmaps: false });
@@ -117,8 +197,9 @@ function build(R, cam) {
  const gs = [sel.filter(near), sel.filter(c => !near(c))].map(geometry);
  tiles.forEach(t => (t.mesh.geometry.dispose(), t.mesh.material.dispose(), t.rt.dispose()));
  const sn = snowTex();
+ const sp = steepSplit(R, gs, p);
  tiles = [[nx, nz, NEAR], [ox, oz, ROOT]].map((q, i) => {
-  const rt = bake(R, gs, ...q), mesh = new THREE.Mesh(gs[i], new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, side: THREE.DoubleSide, ...(sn && { normalMap: sn.base, normalScale: new THREE.Vector2(2, 2) }) }));
+  const rt = bake(R, gs, ...q), mesh = new THREE.Mesh(sp.tops[i], new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, side: THREE.DoubleSide, ...(sn && { normalMap: sn.base, normalScale: new THREE.Vector2(2, 2) }) }));
   mesh.name = 'macroTracer' + i;
   return { mesh, rt };
  });
@@ -126,11 +207,12 @@ function build(R, cam) {
  {
   const sx = Math.round(p.x / 50) * 50 - SMALL / 2, sz = Math.round(p.z / 50) * 50 - SMALL / 2, cg = clipped(gs, sx, sz, SMALL);
   if (cg) {
-   const rt = bake(R, gs, sx, sz, SMALL), mesh = new THREE.Mesh(cg, new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, side: THREE.DoubleSide, ...(sn && { normalMap: sn.near, normalScale: new THREE.Vector2(2, 2) }) }));
+   const rt = bake(R, gs, sx, sz, SMALL), mesh = new THREE.Mesh(dropSteep(cg), new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, side: THREE.DoubleSide, ...(sn && { normalMap: sn.near, normalScale: new THREE.Vector2(2, 2) }) }));
    mesh.name = 'macroTracerSharp';
    tiles.push({ mesh, rt });
   }
  }
+ tiles.push(...sp.out); /* the steep patches */
  /* the ring: 8 m texels to 16 km, 29 m past it */
  const c = [macro.world.wx, macro.world.wz].map(v => -v), far = macro.hz ? ringPT() : null;
  ringMat ??= ringBake(eye);
