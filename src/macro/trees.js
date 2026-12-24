@@ -65,6 +65,13 @@ export function standLite(x, z, s, flat, o) { // o = [age, dpatch, gl]
  o[2] = ss(0.3, 0.4, 0.8 * vn(x / 75 + 17, z / 75, 227 + s) + 0.2 * vn(x / 17, z / 17, 229 + s) + 0.04);
  return o;
 }
+/* closed stands with clear edges (the audit: the forest was a scatter, 55-70 stems a ha on average, 6-9 % of the hectares closed): the stand strength q0 = clump x patch x (1 - glade) sharpens the density: weak spots
+   (q0 < 0.6) lose most of their trees (lone trees stay only where a stand thins out), strong ones gain up to 1.9x and stand 20 % closer, as a real closed stand does (400-900 stems a ha) */
+export const standBoost = q0 => {
+ const t = ss(STB[0], STB[1], q0);
+ return [STB[2] + (STB[3] - STB[2]) * t, 1 - STB[4] * t];
+};
+const STB = [1.55, 3.1, 0.03, 5.5, 0.4];
 // the rest of the stand density factor (extra, <= KX): gullies (concave channels on steep ground), hollows denser, the treeline dissolving into clumps; cv: shelter()'s curvature at 70 m
 export function standFull(S, x, z, s, flat, TL, aT, slope, cv, isK, dpatch, gl, o) { // o = [extra, hollow, ridge, treeline share]
  const gu = flat ? 0 : slope > 0.4 ? ss(0.7, 1.9, -(S.M(x, z) - (S.M(x + 14, z) + S.M(x - 14, z) + S.M(x, z + 14) + S.M(x, z - 14)) / 4)) * ss(0.4, 0.55, slope) : 0,
@@ -130,7 +137,8 @@ export function chunkTrees(world, S, x0, z0, size) {
     [age, dpatch, gl] = standLite(x, z, s, flat, SL),
     mead = meadow(x, z, s),
     mv = mead > 0.5 && uX < 2e-4; // a lone veteran in a meadow, about 1 per 2 ha
-   if (!mv && uDen >= cover * c * dpatch * 1.3 * (1 - 0.97 * gl)) continue;
+   const q0 = c * dpatch * (1 - 0.97 * gl), [boost, dsc] = flat ? [1, 1] : standBoost(q0);
+   if (!mv && uDen >= cover * q0 * 1.3 * boost) continue;
    const R = S.region(x, z),
     alt = S.alt(x, z),
     slope = S.slope(x, z),
@@ -156,12 +164,12 @@ export function chunkTrees(world, S, x0, z0, size) {
    if (burn) pn *= DIS.burnDensity;
    const sh = shelter(S, x, z, alt, TL, slope, cvo),
     [extra, hol, rdg, tlb] = standFull(S, x, z, s, flat, TL, aT, slope, cvo[0], isK, dpatch, gl, SF),
-    p = cover * pn * R.density * zf * mk * (1 - mead) * sh * extra;
+    p = cover * pn * R.density * zf * mk * (1 - mead) * sh * extra * boost;
    if (mv ? mk < 0.5 : uDen >= p) continue;
    // Matern II: any candidate (passed or not) with higher priority inside this candidate's spacing blocks it
    const spc = SP[SPECIES[sp]],
     matN = 0.5 + 0.5 * cl(fbm(x / 150, z / 150, 61 + s) * 2, -1, 1),
-    d = isK ? TLZ.krumSpacing : (spc.d[0] + (spc.d[1] - spc.d[0]) * Dr[o + 5]) * (0.85 + 0.15 * matN),
+    d = isK ? TLZ.krumSpacing : (spc.d[0] + (spc.d[1] - spc.d[0]) * Dr[o + 5]) * (0.85 + 0.15 * matN) * dsc,
     pr = Dr[o + 2],
     nc = Math.ceil(d / CELL) + 1;
    let blocked = false;

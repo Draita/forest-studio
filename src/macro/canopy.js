@@ -4,7 +4,7 @@
 import { SP, SPECIES, FAR, vn } from '../gen/forest.js';
 import SPZ from './presets/species.json' with { type: 'json' };
 import REG from './presets/regions.json' with { type: 'json' };
-import { cl, ss, fbm, clump, meadow, shelter, standLite, standFull } from './trees.js';
+import { cl, ss, fbm, clump, meadow, shelter, standLite, standFull, standBoost } from './trees.js';
 
 const ZN = SPZ.zones,
  ALT = SPZ.altitude,
@@ -32,7 +32,7 @@ const ZN = SPZ.zones,
  BURN = [dOf(ZN.burn.species), conOf(ZN.burn.species)];
 // Matérn II survival of a passed candidate: every candidate within d blocks, priorities uniform, ~q = LAM pi d^2 rivals on the grid
 const KN = 1.2; // the grid jitter blocks less than a Poisson field: fitted against chunkTrees (tools/graph/macro-forest-check.mjs)
-const keep = d => 1 / (1 + LAM * Math.PI * d * d * 0.86); // d x (0.85 + 0.15 matN), matN ~ 0.5 on average
+const keep = d => 1 / (1 + LAM * Math.PI * d * d * 0.86 * (d < 2.6 ? 0.15 + 0.85 * (d / 2.6) ** 2 : 1)); // under 2.6 m the 2 m candidate grid cannot place rivals that close: fewer block (the stand boost packs closed stands to 1.5-2.5 m) // d x (0.85 + 0.15 matN), matN ~ 0.5 on average
 // crown radius as a share of the spacing, and how much more of the ground a low view hides than a top view
 export const CROWN = 0.45,
  VIEW = 5;
@@ -74,10 +74,11 @@ export function canopyAt(world, S, x, z, pre) {
   shl = shelter(S, x, z, alt, TL, slope, cvo),
   [, dpatch, gl] = standLite(x, z, s, !!world.noClump, [0, 0, 0]),
   extra = standFull(S, x, z, s, !!world.noClump, TL, aT, slope, cvo[0], false, dpatch, gl, [0, 0, 0, 0])[0],
-  p = cl(cover * pn * R.density * zf * mk * (1 - mead) * shl * extra, 0, 1),
+  [boost, dsc] = world.noClump ? [1, 1] : standBoost(c * dpatch * (1 - 0.97 * gl)),
+  p = cl(cover * pn * R.density * zf * mk * (1 - mead) * shl * extra * boost, 0, 1),
   /* birch groups: 35 % of the survivors in clear stands (burn or pn x density < 0.3) bring 2 or 4 birches */
   grp = burn || pn * R.density < 0.3 ? 1 + 0.35 * 3 * (1 - kShare) : 1,
-  n = LAM * p * keep(d) * grp * KN,
+  n = LAM * p * keep(d * dsc) * grp * KN,
   r = CROWN * d * (1 - 0.6 * kShare);
  return { n, cover: 1 - Math.exp(-VIEW * n * Math.PI * r * r), con, snag: burn ? 0.15 : 0 };
 }
