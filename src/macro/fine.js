@@ -260,28 +260,32 @@ function couloirs(f, acc, w, n, s, mtnH) {
    2. summits: the same cut is stronger above 80 % of the top height, so the tops are blocky and uneven instead of a cone tip;
    3. walls over 45 degrees: horizontal rock steps of 2-6 m (period 14-30 m in altitude, the hardness bands) that stop and start with noise, and a talus apron at 30-36 degrees where a wall meets a slope. */
 function breakup(f, acc, w, n, s, mtnH) {
-  const M = n * n, g1 = mkn(41, s + 901), g2 = mkn(17, s + 902), g3 = mkn(230, s + 903), g4 = mkn(33, s + 904), g5 = mkn(90, s + 905), g6 = mkn(24, s + 906), up = Float32Array.from(f), D = new Float32Array(M), wall = new Float32Array(M), apron = new Float32Array(M);
+  const M = n * n, g1 = mkn(41, s + 901), g2 = mkn(17, s + 902), g3 = mkn(230, s + 903), g4 = mkn(33, s + 904), g5 = mkn(90, s + 905), g6 = mkn(24, s + 906), up = Float32Array.from(f), D = new Float32Array(M), wall = new Float32Array(M), WLs = new Int32Array(M >> 1); let nw = 0;
   for (let j = 4; j < n - 4; j++) for (let i = 4, c = j * n + 4; i < n - 4; i++, c++) {
-    const h = up[c]; if (h < 450 || !w[c]) continue;
-    const gx = up[c + 1] - up[c - 1], gz = up[c + n] - up[c - n], sl = Math.sqrt(gx * gx + gz * gz) / (2 * FCELL);
-    const hard = .55 + .9 * nz(g3, i, j), steep = sstep(.7, 1.3, sl), top = sstep(.78, .95, h / mtnH);
+    const h = up[c]; if (h < 620 || !w[c]) continue;
+    const gx = up[c + 1] - up[c - 1], gz = up[c + n] - up[c - n], g2s = gx * gx + gz * gz, sl = g2s > 0 ? Math.sqrt(g2s) / (2 * FCELL) : 0;
     /* crest */
-    if (acc[c] <= 3) { const k3 = (up[c + 3] + up[c - 3] + up[c + 3 * n] + up[c - 3 * n]) / 4 - h, cr = sstep(2.5, 8, -k3); if (cr > 0) {
+    if (acc[c] <= 3 && (up[c + 3] + up[c - 3] + up[c + 3 * n] + up[c - 3 * n]) / 4 - h < -2.5) { const hard = .55 + .9 * nz(g3, i, j), steep = sstep(.7, 1.3, sl), top = sstep(.78, .95, h / mtnH), k3 = (up[c + 3] + up[c - 3] + up[c + 3 * n] + up[c - 3 * n]) / 4 - h, cr = sstep(2.5, 8, -k3); if (cr > 0) {
       const v = .65 * nz(g1, i, j) + .35 * nz(g2, i, j), q = sstep(.3, .36, v) + sstep(.62, .68, v) - .75, A = Math.min(12, (3 + 9 * nz(g5, i, j)) * hard * (.6 + .8 * steep) * (1 + .5 * top));
-      let mx = h; for (let b = -12; b <= 12; b += 3) for (let a = -12; a <= 12; a += 3) { const v = up[c + b * n + a]; if (v > mx) mx = v; }
+      let mx = h; for (let b = -12; b <= 12; b += 6) for (let a = -12; a <= 12; a += 6) { const v = up[c + b * n + a]; if (v > mx) mx = v; }
       const keep = sstep(0, 14, mx - h); /* the highest points of a summit keep their height (and place): the cut grows with the drop below the local top */
       D[c] += cr * A * q * keep; } }
     /* wall steps and the apron mask */
-    if (sl > .8) wall[c] = sstep(.8, 1.05, sl);
+    if (g2s > 64) { wall[c] = sstep(.8, 1.05, sl); WLs[nw++] = c; }
   }
+  for (let k = 0; k < nw; k++) { const c = WLs[k], wl = wall[c], i = c % n, j = c / n | 0, h = up[c];
+    { const gate = sstep(.38, .55, nz(g6, i, j));
+      if (gate > 0) { const P = 14 + 16 * nz(g5, i, j), u = h / P + 1.3 * nz(g4, i, j), fr = u - Math.floor(u); D[c] += wl * gate * (2 + 4 * nz(g3, i, j)) * (sstep(.5, .9, fr) - fr); } }
+  }
+  /* apron: slopes of 22-45 degrees within about 60 m of a wall are filled toward the mean height of their 25 m neighbourhood (raise only: a concave 30-36 degree fan, no lowering of crests).
+     "Near a wall" is read bilinear from the 20 m lattice of the wall mask, dilated by 3 cells. */
+  const G = 4, g = ((n - 1) / G | 0) + 1, WL = new Float32Array(g * g), W2 = new Float32Array(g * g);
+  for (let c = 0; c < M; c++) if (wall[c] > 0) { const o = ((c / n | 0) >> 2) * g + ((c % n) >> 2); if (wall[c] > WL[o]) WL[o] = wall[c]; }
+  for (let p = 0; p < 3; p++) { for (let b = 1; b < g - 1; b++) for (let a = 1; a < g - 1; a++) { const o = b * g + a; W2[o] = Math.max(WL[o], WL[o - 1] * .8, WL[o + 1] * .8, WL[o - g] * .8, WL[o + g] * .8); } WL.set(W2); }
   for (let j = 4; j < n - 4; j++) for (let i = 4, c = j * n + 4; i < n - 4; i++, c++) {
-    const wl = wall[c]; const h = up[c]; if (h < 450) continue;
-    if (wl > 0) { const P = 14 + 16 * nz(g5, i, j), u = h / P + 1.3 * nz(g4, i, j), fr = u - Math.floor(u), gate = sstep(.4, .55, nz(g6, i, j) * .6 + .4 * nz(g1, i, j));
-      if (gate > 0) D[c] += wl * gate * (2 + 4 * nz(g3, i, j)) * (sstep(.5, .9, fr) - fr); }
+    const h = up[c]; if (h < 620 || !w[c]) continue; const o = (j >> 2) * g + (i >> 2); if (WL[o] + WL[o + 1] + WL[o + g] + WL[o + g + 1] < .08) continue; const fx = (i & 3) / 4, fy = (j & 3) / 4, a = (WL[o] * (1 - fx) + WL[o + 1] * fx) * (1 - fy) + (WL[o + g] * (1 - fx) + WL[o + g + 1] * fx) * fy; if (a < .08) continue;
+    const gx = up[c + 1] - up[c - 1], gz = up[c + n] - up[c - n], sl = Math.sqrt(gx * gx + gz * gz) / (2 * FCELL), ap = sstep(.08, .25, a) * sstep(.4, .55, sl) * (1 - sstep(.8, .95, sl)); if (!ap) continue;
+    let sm = 0; for (let b = -4; b <= 4; b += 2) for (let a2 = -4; a2 <= 4; a2 += 2) sm += up[c + b * n + a2]; sm /= 25; if (sm > h) D[c] += .7 * ap * (sm - h);
   }
-  /* apron: slopes of 25-37 degrees within about 60 m below a wall are eased to a concave 30-36 degree fan (a blur of the height, weighted by the nearby wall) */
-  const near = blur(wall, 6); let any = false;
-  for (let c = 0; c < M; c++) { const a = near[c]; if (a < .08 || !w[c] || up[c] < 450) continue; const gx = up[c + 1] - up[c - 1], gz = up[c + n] - up[c - n], sl = Math.sqrt(gx * gx + gz * gz) / (2 * FCELL); apron[c] = sstep(.08, .25, a) * sstep(.4, .55, sl) * (1 - sstep(.8, .95, sl)); if (apron[c] > 0) any = true; }
   for (let c = 0; c < M; c++) if (D[c]) f[c] += D[c];
-  if (any) { const B = blur(f, 3); for (let c = 0; c < M; c++) if (apron[c] > 0) f[c] += .7 * apron[c] * Math.max(0, B[c] - f[c]); }
 }
