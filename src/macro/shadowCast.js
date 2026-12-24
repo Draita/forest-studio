@@ -12,6 +12,7 @@ const free = g => {
  const e = C.get(g);
  if (!e) return;
  C.delete(g);
+ for (const [k, v] of WAIT) if (v === g) WAIT.delete(k); // its job, if still out, is stale: a new caster of the same bark must not take the old result
  g.removeEventListener('dispose', e.off);
  e.geo?.dispose(); e.mat?.dispose(); e.tex?.dispose();
  if (e.geo) ready++; // forest.js picks again: the real meshes cast until the next one is there
@@ -47,12 +48,14 @@ const plain = (geo, k) => { const a = geo.attributes[k]; return a && !a.isInterl
 export function casterOf(parts, isCard) {
  const bark = parts.find(L => L.vox?.d)?.geo;
  if (!bark?.userData.wl || typeof Worker === 'undefined') return null;
+ const cards = parts.filter(isCard), map = cards[0]?.mat.map;
  let e = C.get(bark);
+ if (e && e.map !== map) (free(bark), (e = null)); // the needle texture changed under the same bark (a season or snow switch): its alpha is the caster's holes, so it is built again; the real meshes cast meanwhile
  if (e) return e.state === 'ok' ? e : null;
- const cards = parts.filter(isCard), alpha = alphaOf(cards[0]?.mat.map);
+ const alpha = alphaOf(map);
  if (cards.length !== 1 || !alpha) return null;
  const send = parts.map(L => ({ P: plain(L.geo, 'position'), I: L.geo.index?.array ?? Uint32Array.from({ length: L.geo.attributes.position.count }, (_, i) => i), U: isCard(L) ? plain(L.geo, 'uv') : null, W: L.geo === bark ? bark.userData.wl : null, cut: L.mat.userData.at ?? L.mat.alphaTest }));
- C.set(bark, (e = { state: 'wait', off: () => free(bark) }));
+ C.set(bark, (e = { state: 'wait', map, off: () => free(bark) }));
  bark.addEventListener('dispose', e.off);
  if (send.some((p, i) => !p.P || (isCard(parts[i]) && !p.U))) return void (e.state = 'none') ?? null;
  if (!W) {

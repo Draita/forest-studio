@@ -2,10 +2,10 @@
    deterministic, no three.js: shadowWorker.js runs it off the main thread, tools/graph/macro-shadowtree-check.mjs in node.
    - Every triangle but the trunk's (cards, twigs, limbs, snow, cones) is split into clusters of neighbours, the thickest and best seen cluster first, until the triangles are used up. A cluster is drawn flat into its own plane: one quad with
      a tile of coverage, 3 cm a texel (the 120 m, 4096 texel sun map has 2.9 cm). So the holes between the needles are the tree's own, only moved by the cluster's thickness.
-   - The coverage at which a texel counts (cut) is chosen per tree, so that the area of the shadow equals the full tree's at sun heights of 10, 25 and 45 degrees as nearly as one number can.
+   - The coverage at which a texel counts (cut) is chosen per tree, so that the area of the shadow equals the full tree's at sun heights of 15, 40 and 60 degrees as nearly as one number can.
    shadowTree({ parts: [{ P, I, U, W, cut }], alpha }) -> { pos, uv, idx, tex, w, h, cut, tri } | null. P, I: positions and index; U: uv of an alpha-tested part (alpha: its texture's alpha mips [{ d, w, h, l }], l the level); W: the
    wood's branch level per vertex (below 1: the trunk). */
-export const MAX_TRI = 3000, TEXEL = 0.03, ELS = [10, 25, 45];
+export const MAX_TRI = 3000, TEXEL = 0.03, ELS = [15, 40, 60];
 const SIDES = 6, RINGS = 14, SUB = 2, RAD = Math.PI / 180;
 
 /* eigenvalues (ascending) and vectors of the symmetric [xx, xy, xz, yy, yz, zz] (Jacobi) */
@@ -213,10 +213,10 @@ function cutOf(L, trunk, g, alpha) {
  for (const Q of [L.P, TP]) for (let i = 0; i < Q.length; i += 3) (R = Math.max(R, Math.hypot(Q[i], Q[i + 2]))), (top = Math.max(top, Q[i + 1]));
  R += 0.2;
  for (let i = 0; i < m; i++) { const v = g.idx[i]; P.set(g.pos.subarray(v * 3, v * 3 + 3), i * 3); U[i * 2] = g.uv[v * 2]; U[i * 2 + 1] = g.uv[v * 2 + 1]; }
- const mip = [{ d: g.tex, w: g.w, h: g.h, l: 0 }], views = ELS.map((e, k) => {
+ const mip = [{ d: g.tex, w: g.w, h: g.h, l: 0 }], views = ELS.flatMap((e, k) => [0, 1, 2, 3].map(j => [e, k * 0.7 + 0.8 + j * 1.5708])).map(([e, az]) => {
   const el = e * RAD, W = Math.ceil((2 * R) / px), H = Math.ceil((top * Math.cos(el) + 2 * R * Math.sin(el)) / px), A = new Uint8Array(W * H), B = new Float32Array(W * H), h = new Uint32Array(101);
-  for (const [Q, V] of [[TP, null], [L.P, L.U]]) { const [X, Y] = project(Q, el, k * 2.1 + 0.3, px, R); fill(Q.length / 9, X, Y, V, alpha, L.cut, W, H, A); }
-  const [X, Y] = project(P, el, k * 2.1 + 0.3, px, R);
+  for (const [Q, V] of [[TP, null], [L.P, L.U]]) { const [X, Y] = project(Q, el, az, px, R); fill(Q.length / 9, X, Y, V, alpha, L.cut, W, H, A); }
+  const [X, Y] = project(P, el, az, px, R);
   fill(m / 3, X, Y, U, mip, 0, W, H, B, true);
   for (const b of B) if (b > 0) h[Math.floor(b * 100)]++;
   return { a: A.reduce((s, v) => s + v, 0), h };

@@ -4,7 +4,7 @@
    beside it, and the coarsest LOD that cast before.
    Self-shadow: the light (0..1, read through the filter) at points of the full tree's surface: the first surface the sun meets, up to 1 m behind it, deeper. The mean must stay the full tree's; behind the ~: the rms difference point by
    point, which is the speckle. The caster stands OFFSET m away from the sun, as forest.js puts it.
-   firAlpha.bin: the alpha of the needle atlas (assets/textures/fir_twigs_1k.webp laid out as gen/trees.js needleTex does) at mip 3 (public domain, Poly Haven), 4 cells, 256 x 128 bytes, bottom row first. The dusted half is taken as the clean one. */
+   firAlpha.bin: the alpha of the needle atlas (assets/textures/fir_twigs_1k.webp laid out as gen/trees.js needleTex does) at mip 3 (public domain, Poly Haven), 4 cells, 256 x 128 bytes, bottom row first. The dusted half is taken as the clean one. Made by tools/graph/firAlpha.py (python, PIL): rerun it when the webp or coverTex changes. */
 import { register } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -24,7 +24,7 @@ const CUT = 0.35, PX = 120 / 4096, RAD = Math.PI / 180, pc = v => (v * 100).toFi
 const alpha = (() => {
  const raw = readFileSync(new URL('./firAlpha.bin', import.meta.url)); let w = 512, h = 128, d = new Uint8Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) d[y * w + x] = raw[y * 256 + (x % 256)];
  const c0 = d.filter(v => v > CUT * 255).length / d.length, out = [{ d, w, h, l: 3 }];
- while (out.length < 6) { const W = w >> 1, H = h >> 1, b = new Float32Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) b[y * W + x] = (d[2 * y * w + 2 * x] + d[2 * y * w + 2 * x + 1] + d[(2 * y + 1) * w + 2 * x] + d[(2 * y + 1) * w + 2 * x + 1]) / 4; let lo = 1, hi = 16; for (let i = 0; i < 14; i++) { const m = (lo + hi) / 2; b.filter(v => v * m > CUT * 255).length / b.length < c0 ? (lo = m) : (hi = m); } d = Uint8Array.from(b, v => Math.min(255, v * hi)); w = W; h = H; out.push({ d, w, h, l: out.length + 3 }); }
+ while (out.length < 6) { const W = w >> 1, H = h >> 1, b = new Float32Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) b[y * W + x] = (d[2 * y * w + 2 * x] + d[2 * y * w + 2 * x + 1] + d[(2 * y + 1) * w + 2 * x] + d[(2 * y + 1) * w + 2 * x + 1]) / 4; { const lv = out.length + 3; for (let i = 0; i < b.length; i++) { const x = (i % W) * 12.9898 + Math.floor(i / W) * 78.233 + lv * 37.719, n = Math.sin(x) * 43758.5453; b[i] *= 1 + 0.7 * (2 * (n - Math.floor(n)) - 1); } } /* ragged mips, as coverTex(.., .7) */ let lo = 1, hi = 16; for (let i = 0; i < 14; i++) { const m = (lo + hi) / 2; b.filter(v => v * m > CUT * 255).length / b.length < c0 ? (lo = m) : (hi = m); } d = Uint8Array.from(b, v => Math.min(255, v * hi)); w = W; h = H; out.push({ d, w, h, l: out.length + 3 }); }
  return out;
 })();
 const host = { needleTex: () => ({}), frostTex: () => ({}), twigTex: () => ({ map: {} }) };
@@ -73,7 +73,7 @@ for (let v = 0; v < 5; v++) {
    if (a < 1) { S.half.push(cmp(A, soft(draw(full, V, alpha, null, 0.5), V)).iou); S.lod.push(cmp(A, soft(draw(low, V, alpha), V)).iou);
     S.self = [[Z, 0], [draw(low, V, alpha), 0], [C, OFFSET]].map(([M, o]) => light(hits, Z, M, o, V)); }
   }
-  const txt = q => q.map(p => p.l.toFixed(2) + '~' + p.e.toFixed(2)).join(' '), [F0, F1, F2] = S.self; self.off = Math.max(self.off, ...F0.map((p, k) => Math.abs(F2[k].l - p.l))); self.rms = Math.max(self.rms, ...F2.map((p, k) => p.e - F1[k].e));
+  const txt = q => q.map(p => p.l.toFixed(2) + '~' + p.e.toFixed(2)).join(' '), [F0, F1, F2] = S.self; self.off = Math.max(self.off, ...F0.map((p, k) => (p.l === p.l && F2[k].l === F2[k].l ? Math.abs(F2[k].l - p.l) : 0)) /* a class with no points (a 9 m tree has no deeper one) is NaN */); self.rms = Math.max(self.rms, ...F2.map((p, k) => (p.e === p.e && F1[k].e === F1[k].e ? p.e - F1[k].e : -1)));
   const mean = x => x.reduce((s, y) => s + y, 0) / x.length; worst.area = Math.max(worst.area, ...S.area.map(Math.abs)); worst.over = Math.min(worst.over, ...S.over);
   console.log(`  sun ${e}: area ${S.area.map(x => pc(x)).join(' / ')} %, overlap ${S.over.map(x => pc(x)).join(' / ')} %, IoU ${mean(S.iou).toFixed(2)} (LOD ${S.lod[0].toFixed(2)}, full tree half a texel over ${S.half[0].toFixed(2)}); light at the first surface / to 1 m / deeper: full ${txt(S.self[0])}, LOD ${txt(S.self[1])}, caster ${txt(S.self[2])}`);
  }
