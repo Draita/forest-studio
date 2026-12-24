@@ -77,11 +77,13 @@ const route = (f, recv, order, deg, n, s) => {
 const sm3 = t => t + .7 * (t * t * (3 - 2 * t) - t);
 let lastAcc = null;
 const bl2 = (A, q, fx, fy) => (A[q] * (1 - fx) + A[q + 1] * fx) * (1 - fy) + (A[q + N] * (1 - fx) + A[q + N + 1] * fx) * fy;
+let WALLR = null; /* the real wall weight (0 in the window and on the valley floors, where WALL is held at 1 for the old rules) */
 let WALL = null; /* wall weight per 5 m cell (1 wall, 0 calm slope), from height.js wallRelax */
 export function fineGrid({ h, water, lakeId, mtnH, s, wall = null }) {
   const n = NF, M = n * n; const up = upsample(h); const f = Float32Array.from(up), recv = new Int32Array(M), order = new Int32Array(M), deg = new Uint8Array(M), w = new Float32Array(M), wn = new Float32Array(M), Fm = new Float32Array(M);
   const TF = new Float32Array(NF * NF); /* talus factor per cell: calm slopes stop at about 35 degrees, walls at the old limit */
   WALL = new Float32Array(NF * NF); if (wall) { for (let j = 0; j < NF; j++) for (let i = 0; i < NF; i++) { const a = Math.min(N - 2, i / FR | 0), b = Math.min(N - 2, j / FR | 0), fx = sm3(i / FR - a), fy = sm3(j / FR - b); WALL[j * NF + i] = bl2(wall, b * N + a, fx, fy); } } else WALL.fill(1);
+  WALLR = new Float32Array(NF * NF); if (wall?.real) for (let j = 0; j < NF; j++) for (let i = 0; i < NF; i++) { const a = Math.min(N - 2, i / FR | 0), b = Math.min(N - 2, j / FR | 0), fx = sm3(i / FR - a), fy = sm3(j / FR - b); WALLR[j * NF + i] = bl2(wall.real, b * N + a, fx, fy); }
   for (let c = 0; c < NF * NF; c++) TF[c] = .52 + .48 * WALL[c] * WALL[c];
   const g1 = mkn(110, s + 401), g2 = mkn(47, s + 402), g3 = mkn(19, s + 403);
   const SQ = new Float64Array(4001); /* acc counts whole cells: the root once per value */
@@ -149,7 +151,14 @@ function calmCreases(f, w, n, s, mtnH) {
     const a = i >> 1, b = j >> 1, o = b * g + a; if (a < 1 || b < 1 || a >= g - 1 || b >= g - 1) continue;
     let fx = GXs[o], fz = GZs[o]; const fl = Math.hypot(fx, fz) || 1; fx /= fl; fz /= fl; /* uphill, unit */
     const X = i * FCELL, Z = j * FCELL, u = X * fx + Z * fz, v = -X * fz + Z * fx; /* u up the fall line, v across */
-    const wall = 1 - (WALL[c] ?? 0), crest = .35 + .65 * sstep(.35, .7, hf);
+    const wall = 1 - (WALL[c] ?? 0), wr = WALLR[c], crest = .35 + .65 * sstep(.35, .7, hf);
+    let dw = 0;
+    if (wr > .02 && sl > .5) { /* walls: gullies of three widths (110, 44 and 17 m lanes, each lane with its own width and depth), each only above a ledge of its own and ending at the next one, V floors: the ribs between differ in width and have crisp edges */
+      const yb = h + .16 * X - .11 * Z, vw = v + 26 * (vn(X / 170 + 3, Z / 170, s + 1210) - .5);
+      for (let q = 0; q < 3; q++) { const Ls = q === 0 ? 110 : q === 1 ? 44 : 17, k = Math.floor(vw / Ls), pr = hs(k, q, s + 1211); if (pr < (q === 0 ? .3 : q === 1 ? .42 : .55)) continue; const cen = (k + .5 + .7 * (hs(k, q + 5, s + 1211) - .5)) * Ls, wd = Ls * (.12 + .14 * hs(k, q + 9, s + 1211)), dd = Math.abs(vw - cen); if (dd > wd) continue; const Pb = 50 + 60 * hs(k, q + 13, s + 1211), fr0 = yb / Pb + hs(k, q + 17, s + 1211), fr = fr0 - Math.floor(fr0); dw -= (q === 0 ? 17 : q === 1 ? 8 : 3.4) * (.6 + .8 * hs(k, q + 21, s + 1211)) * (1 - dd / wd) * sstep(0, .2, fr) * (fr < .93 ? 1 : 0); }
+      dw *= sstep(.55, .85, sl) * wr;
+    }
+    if (wall < .02) { D[c] = dw; continue; }
     const warp = 40 * (vn(X / 300, Z / 300, s + 1201) - .5);
     /* the coarse V gullies: across wavelength 150-250 m, long along the line; the fine ones branch off, joining downward */
     const gv = cr((v + warp) / 190, u / 520, s + 1202), g2 = cr((v + warp * .6) / 70 + 3.1, u / 190, s + 1203), g2m = sstep(.1, .5, 1 - gv * .6);
@@ -159,7 +168,7 @@ function calmCreases(f, w, n, s, mtnH) {
     /* rock ribs */
     const rm = sstep(.72, .84, vn(X / 140 + 9, Z / 140, s + 1206) * (.85 + .3 * crest)), rb = cr((v + 20 * (vn(X / 60, Z / 60, s + 1207) - .5)) / 30, u / 120, s + 1208);
     dz += rm * (5 + 9 * vn(X / 90, Z / 90, s + 1209)) * V(rb, .5);
-    D[c] = dz * (globalThis.CAMP ?? 1.7) * wall * wt * ca;
+    D[c] = dz * (globalThis.CAMP ?? 1.7) * wall * wt * ca + dw;
   }
   /* the lattice cells in between: bilinear fill from the even cells */
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { if (!(i & 1) && !(j & 1) && i >= 2 && j >= 2 && i < n - 2 && j < n - 2) continue; const i0 = Math.min(n - 3, Math.max(2, i & ~1)), j0 = Math.min(n - 3, Math.max(2, j & ~1)), i1 = Math.min(n - 3, i0 + 2), j1 = Math.min(n - 3, j0 + 2), fx = (i - i0) / 2, fy = (j - j0) / 2; D[j * n + i] = (D[j0 * n + i0] * (1 - fx) + D[j0 * n + i1] * fx) * (1 - fy) + (D[j1 * n + i0] * (1 - fx) + D[j1 * n + i1] * fx) * fy; }

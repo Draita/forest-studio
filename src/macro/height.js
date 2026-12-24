@@ -110,7 +110,9 @@ export function wallRelax(h, n, peaks, s, mtnH) {
     thermal(globalThis.WPASS2 ?? 8); }
   for (let i = 0; i < n; i++) { h[i] = h[n + i]; h[M - 1 - i] = h[M - 1 - n - i]; h[i * n] = h[i * n + 1]; h[i * n + n - 1] = h[i * n + n - 2]; }
   /* the opening window (450 m) and the valley floors (below 250 m) stay as they were: the relaxed ground fades in over 450-700 m and over 240-330 m of height; there the 5 m stage keeps its old (wall) rules */
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const c = j * n + i, keep = sstep(520, 800, Math.max(Math.abs(i * CELL - HALF), Math.abs(j * CELL - HALF))) * sstep(240, 330, h0[c]); h[c] = h0[c] + (h[c] - h0[c]) * keep; Ws[c] += (1 - Ws[c]) * (1 - keep); }
+  const Wr = Float32Array.from(Ws);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const c = j * n + i, keep = sstep(520, 800, Math.max(Math.abs(i * CELL - HALF), Math.abs(j * CELL - HALF))) * sstep(240, 330, h0[c]); h[c] = h0[c] + (h[c] - h0[c]) * keep; Ws[c] += (1 - Ws[c]) * (1 - keep); Wr[c] *= keep; }
+  Ws.real = Wr;
   globalThis.DBGW?.(Ws);
   return Ws;
 }
