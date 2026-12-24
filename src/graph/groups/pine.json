@@ -229,8 +229,8 @@
    "params": {
     "level": 1,
     "mode": "rings",
-    "count": 4,
-    "spacing": 0.65,
+    "count": 3,
+    "spacing": 0.34,
     "offset": 137.5,
     "start": 0.12,
     "end": 1,

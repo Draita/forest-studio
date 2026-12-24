@@ -17,8 +17,8 @@
   "byVariant": {
    "0": {
     "silhouette": {
-     "crownBase": 0.16,
-     "crownBaseTo": 0.3
+     "crownBase": 0.1,
+     "crownBaseTo": 0.24
     }
    },
    "1": {
@@ -70,7 +70,7 @@
     }
    },
    "whorls": {
-    "spacing": 0.58
+    "spacing": 0.5
    }
   }
  },
@@ -97,14 +97,14 @@
    22
   ],
   "young": [
-   0.4,
-   0.15,
-   0.03
+   0.5,
+   0.3,
+   0.12
   ],
   "open": [
-   0.45,
-   0.35,
-   0.07
+   0.5,
+   0.4,
+   0.2
   ],
   "youngH": [
    2,
@@ -125,7 +125,8 @@
    1,
    0.55
   ],
-  "deep": 0.65,
-  "loneYoung": 0.2
+  "deep": 0.5,
+  "loneYoung": 0.2,
+  "low": 0.12
  }
 }
