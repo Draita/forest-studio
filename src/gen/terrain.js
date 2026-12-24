@@ -484,7 +484,7 @@ export const GT = {
        pt = .6 * n2(i / 4 + 20, hh * 2.5 + o) + .4 * n2(i / 1.9 + 33, hh * 4 + o * 1.5),
        rt = sstep(.55, .9, n2(i / 2 + 90, hh * 3 + o)) * .8,
        sf = sstep(.1, .9, pt + (sc - .5) * 1.5) * kk * .8,
-       PP = pv = t === 2 ? 1 : sstep(.46, .62, sF[o < 0 ? 0 : 1] + .14 * n2(i / 1.6 + 210, hh * 3.5 + o * .7)), /* 1 in a soil patch */
+       PP = pv = t === 2 ? 1 : sstep(.5, .58, sF[o < 0 ? 0 : 1] + .14 * n2(i / 1.6 + 210, hh * 3.5 + o * .7)), /* 1 in a soil patch */
        stn = sstep(.72, .86, n2(i / .8 + 230, hh * 5 + o * 2.3)), dust = sstep(.55, .85, n2(i / .9 + 240, hh * 6 + o)) * .75,
        sn0 = col0.map((v, d) => v * [.96, .98, 1][d]); /* the snow on the wall is the ground's own snow colour, not a grey */
       col0 = [.1, .085, .07].map((v, d) => {
