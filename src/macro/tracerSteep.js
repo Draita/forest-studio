@@ -1,0 +1,87 @@
+/* Render-mode colour on steep ground (tracer.js), pure arrays so node proves it (tools/graph/macro-tracer-steep-check.mjs).
+   The ground colour map is baked from above, so on a face steeper than about 50 degrees one texel covers 1 / normal.y times its area: long vertical smears. Here the triangles with a face normal.y under CUT
+   leave the top tiles and go into PATCHES, each projected along its own mean normal and baked into an atlas by an orthographic camera looking along that normal (tracer.js does the baking, the same groundNodes rule
+   as the top bake, so the colour at a point is the same either way and there is no seam in colour).
+   Why patches and not three axis groups: a projection along x or z overlaps wherever one face lies behind another (every ridge), so it needs depth slabs; a patch is one ground cell (60 m near the camera,
+   240 m far) of one of four compass sectors of the face normal, so its triangles all face within about 45 degrees of the patch normal (stretch <= 1.4 on level terms), overlap inside a patch is rare, and
+   patches never overlap each other in the atlas (shelf packing, a pad of PAD texels round each). Extra code is small: a group key, an average, a projection and a shelf packer. */
+export const CUT = 0.64, PAD = 2;
+export const STRETCH_BINS = [1, 1.25, 1.5, 2, 3, 5, 10, Infinity];
+
+const unit = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+/* per triangle: the face normal (oriented with the vertex normals), its area; I may be null (triangle soup) */
+export function faceData(P, N, I, nt) {
+  const F = new Float32Array(nt * 3), A = new Float32Array(nt), idx = (t, k) => (I ? I[t * 3 + k] : t * 3 + k);
+  for (let t = 0; t < nt; t++) {
+    const a = idx(t, 0), b = idx(t, 1), c = idx(t, 2), u = [P[b * 3] - P[a * 3], P[b * 3 + 1] - P[a * 3 + 1], P[b * 3 + 2] - P[a * 3 + 2]], v = [P[c * 3] - P[a * 3], P[c * 3 + 1] - P[a * 3 + 1], P[c * 3 + 2] - P[a * 3 + 2]];
+    let f = cross(u, v); const l = Math.hypot(f[0], f[1], f[2]); A[t] = l / 2; if (!l) continue; f = [f[0] / l, f[1] / l, f[2] / l];
+    const nx = N[a * 3] + N[b * 3] + N[c * 3], ny = N[a * 3 + 1] + N[b * 3 + 1] + N[c * 3 + 1], nz = N[a * 3 + 2] + N[b * 3 + 2] + N[c * 3 + 2];
+    if (f[0] * nx + f[1] * ny + f[2] * nz < 0) f = [-f[0], -f[1], -f[2]];
+    F[t * 3] = f[0]; F[t * 3 + 1] = f[1]; F[t * 3 + 2] = f[2];
+  }
+  return { F, A };
+}
+
+/* o: { cx, cz (camera), near: 400, cellNear: 60, cellFar: 240, dens: [6, 0.6] px per metre, PX: 4096 }
+   returns { atlases: [near, far], steep: Uint8Array per triangle (1 = steep, in a patch) }, each atlas { PX, dens, patches: [...], tris: [triangle ids in patch order], verts: n, uv, tan } */
+export function planSteep(P, N, I, nt, o) {
+  const { cx, cz, near = 400, cellNear = 60, cellFar = 240, PX = 4096 } = o, dens0 = o.dens ?? [6, 0.6], { F, A } = faceData(P, N, I, nt), idx = (t, k) => (I ? I[t * 3 + k] : t * 3 + k);
+  const steep = new Uint8Array(nt), keyOf = new Map(), cen = t => { let x = 0, z = 0; for (let k = 0; k < 3; k++) { const v = idx(t, k); x += P[v * 3]; z += P[v * 3 + 2]; } return [x / 3, z / 3]; };
+  for (let t = 0; t < nt; t++) {
+    if (!A[t] || F[t * 3 + 1] >= CUT) continue;
+    steep[t] = 1;
+    const [x, z] = cen(t), isNear = Math.max(Math.abs(x - cx), Math.abs(z - cz)) < near, cell = isNear ? cellNear : cellFar, sec = Math.floor((Math.atan2(F[t * 3 + 2], F[t * 3]) + Math.PI * 1.25) / (Math.PI / 2)) % 4;
+    const key = (isNear ? 'n' : 'f') + Math.floor(x / cell) + ',' + Math.floor(z / cell) + ',' + sec;
+    let g = keyOf.get(key); if (!g) keyOf.set(key, (g = { atlas: isNear ? 0 : 1, tris: [], nx: 0, ny: 0, nz: 0 }));
+    g.tris.push(t); g.nx += F[t * 3] * A[t]; g.ny += F[t * 3 + 1] * A[t]; g.nz += F[t * 3 + 2] * A[t];
+  }
+  const atlases = [0, 1].map(i => ({ PX, dens: dens0[i], patches: [], tris: [] }));
+  for (const g of keyOf.values()) {
+    const dir = unit([g.nx, g.ny, g.nz]); let up = [-dir[0] * dir[1], 1 - dir[1] * dir[1], -dir[2] * dir[1]]; up = unit(up);
+    const right = unit(cross(up, dir)); /* three.js: the camera's x axis is up x back, back = dir */
+    let ox = 0, oy = 0, oz = 0, cnt = 0; for (const t of g.tris) for (let k = 0; k < 3; k++) { const v = idx(t, k); ox += P[v * 3]; oy += P[v * 3 + 1]; oz += P[v * 3 + 2]; cnt++; }
+    const origin = [ox / cnt, oy / cnt, oz / cnt], b = { minR: 1e9, maxR: -1e9, minU: 1e9, maxU: -1e9, minD: 1e9, maxD: -1e9 };
+    for (const t of g.tris) for (let k = 0; k < 3; k++) { const v = idx(t, k), d = [P[v * 3] - origin[0], P[v * 3 + 1] - origin[1], P[v * 3 + 2] - origin[2]], r = dot(d, right), u = dot(d, up), q = dot(d, dir); b.minR = Math.min(b.minR, r); b.maxR = Math.max(b.maxR, r); b.minU = Math.min(b.minU, u); b.maxU = Math.max(b.maxU, u); b.minD = Math.min(b.minD, q); b.maxD = Math.max(b.maxD, q); }
+    atlases[g.atlas].patches.push({ tris: g.tris, dir, up, right, origin, ...b });
+  }
+  for (const at of atlases) {
+    let d = at.dens, rects;
+    for (let tries = 0; tries < 40; tries++) { rects = shelf(at.patches, d, PX); if (rects) break; d *= 0.85; }
+    if (!rects) throw new Error('steep atlas does not fit');
+    at.dens = d; at.patches.forEach((p, i) => (p.rect = rects[i]));
+    /* vertices: the patch triangles unshared (3 per triangle), uv into the atlas, tangent = the patch's right axis, w = -1 (the map's v runs down the image, against up) */
+    at.tris = []; at.patches.forEach(p => { p.start = at.tris.length; at.tris.push(...p.tris); p.count = p.tris.length; });
+    const nv = at.tris.length * 3, uv = new Float32Array(nv * 2), tan = new Float32Array(nv * 4), src = new Int32Array(nv); let o2 = 0;
+    for (const p of at.patches) for (const t of p.tris) for (let k = 0; k < 3; k++) {
+      const v = idx(t, k), dd = [P[v * 3] - p.origin[0], P[v * 3 + 1] - p.origin[1], P[v * 3 + 2] - p.origin[2]];
+      uv[o2 * 2] = (p.rect.x + PAD + (dot(dd, p.right) - p.minR) * d) / PX; uv[o2 * 2 + 1] = (p.rect.y + PAD + (p.maxU - dot(dd, p.up)) * d) / PX;
+      tan.set([p.right[0], p.right[1], p.right[2], -1], o2 * 4); src[o2] = v; o2++;
+    }
+    Object.assign(at, { uv, tan, src, nv });
+  }
+  return { atlases, steep, F, A };
+}
+
+/* shelf packing: rect sizes from the patch extents at density d, tallest first; returns the rects in patch order or null when it does not fit */
+function shelf(patches, d, PX) {
+  const sz = patches.map(p => [Math.ceil((p.maxR - p.minR) * d) + 2 * PAD, Math.ceil((p.maxU - p.minU) * d) + 2 * PAD]);
+  if (sz.some(s => s[0] > PX || s[1] > PX)) return null;
+  const order = sz.map((_, i) => i).sort((a, b) => sz[b][1] - sz[a][1]), rects = new Array(sz.length);
+  let x = 0, y = 0, rowH = 0;
+  for (const i of order) { const [w, h] = sz[i]; if (x + w > PX) { x = 0; y += rowH; rowH = 0; } if (y + h > PX) return null; rects[i] = { x, y, w, h }; x += w; rowH = Math.max(rowH, h); }
+  return rects;
+}
+
+/* stretch of a triangle's texture: how many square metres of surface one square metre of its map covers (>= 1; 1 = unstretched). top: the planar map (area ratio = face normal.y); atlas: the patch projection */
+export function stretchTop(F, A, steepOnly) { const S = []; for (let t = 0; t < A.length; t++) if (A[t] && (!steepOnly || F[t * 3 + 1] < CUT)) S.push(1 / Math.max(1e-3, Math.abs(F[t * 3 + 1]))); return S; }
+export function stretchAtlas(plan, P, I) {
+  const S = [], idx = (t, k) => (I ? I[t * 3 + k] : t * 3 + k);
+  for (const at of plan.atlases) { const sc = at.PX / at.dens; /* metres per uv unit */
+    at.patches.forEach(p => p.tris.forEach((t, j) => { const q = (p.start + j) * 3, u = (k) => [at.uv[(q + k) * 2] * sc, at.uv[(q + k) * 2 + 1] * sc];
+      const a = u(0), b = u(1), c = u(2), ua = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) / 2, sa = plan.A[t]; S.push(ua > 1e-9 ? Math.max(1, sa / ua) : 1e3); })); }
+  return S;
+}
+export function histogram(S) { const H = new Array(STRETCH_BINS.length - 1).fill(0); for (const s of S) { let k = 0; while (k < H.length - 1 && s >= STRETCH_BINS[k + 1]) k++; H[k]++; } return H; }
