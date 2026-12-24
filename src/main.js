@@ -58,9 +58,9 @@ import GUI from 'lil-gui';
 import { createNoise2D } from 'simplex-noise';
 import { D2R, mul, sstep } from './lib/util.js';
 import { AS } from './lib/tex.js';
-import { LODK, lodV, lodGeo, noFoot, cardLOD, woodLOD, blurMat } from './gen/lod.js';
+import { LODK, lodV, lodGeo, noFoot, slimFoot, cardLOD, woodLOD, blurMat } from './gen/lod.js';
 import { impostor, impGeo, impWait, impRelease } from './gen/impostor.js';
-import { macroForest, freezeWindowTrees } from './macro/forest.js';
+import { macroForest, freezeWindowTrees, LIFT, PINE_BARK } from './macro/forest.js';
 import { worldHash } from './macro/forestCore.js';
 import { PROPS, propC, propMake } from './gen/props.js';
 import { scatterInto } from './gen/scatterInto.js';
@@ -1470,7 +1470,7 @@ const builders = {
      )
    );
    /* on the 10 km map a stand grows on slopes: the foot goes into the snow by the slope, as the macro forest's (forestCore.js), so its downhill edge does not hang in the air */
-   if (S.world.on) v.y -= sc * (0.3 + 1.2 * Math.min(1.3, Math.hypot(Ht(wx + 1.5, wz) - Ht(wx - 1.5, wz), Ht(wx, wz + 1.5) - Ht(wx, wz - 1.5)) / 3));
+   if (S.world.on) v.y -= sc * (0.3 + 0.65 * Math.min(1.3, Math.hypot(Ht(wx + 1.5, wz) - Ht(wx - 1.5, wz), Ht(wx, wz + 1.5) - Ht(wx, wz - 1.5)) / 3));
    q.setFromAxisAngle(Y, ro).premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(Math.cos(la), 0, Math.sin(la)), lt));
    M[s].push(new THREE.Matrix4().compose(v, q, new THREE.Vector3(sc * j[0], sc * j[1], sc * j[2])));
    TIX[s].push(i);
@@ -1493,7 +1493,7 @@ const builders = {
   o.userData.TM = V && G[0]?.grp && { M, Y: G.map(g => g.b.boundingBox?.max.y || 1), S: T.map(t => t[6]), V, hh, bc, mats: { b: bark, l: leaf || (gTw(G[0]) ? twP : null), t: twP, co: CONEM, s: (TSNOW ??= snowMat.clone()) } };
   G.forEach((g, i) =>
    [
-    [g.b, bark],
+    [S.world.on && isConifer(p.preset) ? slimFoot(g.b) : g.b, bark],
     /* a group broadleaf's shoot cards (g.l, twig texture) are its twig cards: drawn as twigs when the layer has no leaves */ ...(g.t ? [[g.t, twP]] : gTw(g) ? [[g.l, twP]] : []),
     ...(g.d
      ? [
@@ -1522,6 +1522,8 @@ const builders = {
        h = a > 0.2 ? (rc() - 0.5) * 0.08 : 0;
       return new THREE.Color(v * (1 + h), v, v * (1 - h));
      }); // per-tree tint on every part (snow only faintly)
+    /* on the 10 km map the scene's own pines take the macro forest's tones, or they stand out of it */
+    if (S.world.on && isConifer(p.preset) && (mat === bark || (mat === leaf && mat))) C.forEach(c => c.multiply(mat === bark ? PINE_BARK : LIFT));
     lodInst(o, geo, mat, L, false, {
      k: 2,
      C,

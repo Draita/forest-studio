@@ -4,7 +4,7 @@
 // Main-thread work per frame is capped at BUDGET_MS: result intake, then the culling plan (a diff against the active set).
 import * as THREE from 'three/webgpu';
 import { Fn, positionPrevious, materialColor, normalWorld, attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, fwidth, log2, select, normalView, screenCoordinate, hash, frameId } from 'three/tsl';
-import { LODK, lodGeo, noFoot } from '../gen/lod.js';
+import { LODK, lodGeo, noFoot, slimFoot } from '../gen/lod.js';
 import FW from './forestWorker.js?worker&inline';
 import { macro, onMacro } from './world.js';
 import { S as AS } from '../state.js';
@@ -189,6 +189,8 @@ sprayAtlas().then(map => {
 let mixed = false;
 /* the grown needles are toned for fog and dusk (albedo ~0.02): in open daylight a crown read as a black cut-out. Lifted to a real conifer's ~0.05, in the near meshes, the cutouts and Render mode alike */
 export const LIFT = new THREE.Color(5, 5, 4.9);
+/* winter bark: grey-brown. The grown pine's is a bright orange, toned for the small scenes' dusk */
+export const PINE_BARK = new THREE.Color(0.55, 0.56, 0.6);
 export const leafy = L => !L.own && !!(L.mat.alphaTest > 0 || L.mat.userData.at > 0);
 const light = e => e.parts.reduce((a, L) => a + (L.geo.index?.count ?? L.geo.attributes.position.count), 0);
 export const kindOf = s => (!mixed ? 0 : s > 14 ? 3 : SP[SPECIES[(s / 3) | 0]].far);
@@ -214,9 +216,10 @@ function windowShapes() {
 /* a grown tree's snow without the flat ring round its foot: made for level ground, on a slope it stood out of the snow as a jagged sheet */
 const BARE = new WeakMap();
 const bare = L => {
- if (L.vox?.d || leafy(L) || L.own) return L;
+ if (leafy(L) || L.own) return L;
  let b = BARE.get(L);
  if (b) return b;
+ if (L.vox?.d) return BARE.set(L, (b = { ...L, geo: slimFoot(L.geo), G: [slimFoot(L.geo)], lod: (_, k, t) => slimFoot((L.lod ?? lodGeo)(L.geo, k, t)) })), b;
  const g = noFoot(L.geo);
  BARE.set(L, (b = { ...L, geo: g, G: [g], lod: null }));
  return b;
@@ -324,11 +327,11 @@ function impMatFor(s) {
 // the hemi-oct bake of a window tree shape (its LOD 0 parts, the lower share cr cropped): HG x HG frames of one ortho camera, each a copy of the tree turned to face it.
 // albedo 768 px square (sRGB), normals 384 (frame axes), 8 bit with mips: ~3.1 MB + 0.8 MB a shape source
 const HB = new Map(), // window shape getter -> bake
- hbMats = (m, yCut) => {
+ hbMats = (m, yCut, wood) => {
   const own = !!m.userData?.soft, soft = own || m.alphaTest > 0 || m.userData?.at > 0, // spruce foliage: the bake blends the spray coverage (a 6 px card would alpha-test to a few dots, and the crown bakes as a bare trunk)
    o = { side: THREE.DoubleSide, alphaTest: soft ? 0 : Math.max(m.alphaTest || 0, 0.01), vertexColors: m.vertexColors, transparent: soft, depthWrite: !soft },
    cut = positionLocal.y.greaterThan(yCut).select(1, 0),
-   a = new THREE.MeshBasicNodeMaterial({ ...o, map: m.map, color: soft && !own ? m.color.clone().multiply(LIFT) : m.color }),
+   a = new THREE.MeshBasicNodeMaterial({ ...o, map: m.map, color: soft && !own ? m.color.clone().multiply(LIFT) : wood ? m.color.clone().multiply(PINE_BARK) : m.color }),
    n = new THREE.MeshBasicNodeMaterial(o),
    v = normalView.normalize();
   n.colorNode = vec4(select(v.z.lessThan(0), v.negate(), v).mul(0.5).add(0.5), 1);
@@ -346,7 +349,7 @@ const HB = new Map(), // window shape getter -> bake
   return new THREE.Vector3(x, 1 - Math.abs(x) - Math.abs(z), z).normalize();
  };
 function bakeHemi(R, e, cr) {
- const parts = e.parts.map(L => [L.geo, L.mat]);
+ const parts = e.parts.map(L => [L.geo, L.mat, !L.own && L.vox?.d]);
  if (!parts.every(([, m]) => !m.map || (m.map.image?.width > 1 && m.map.image.complete !== false))) return null;
  const bb = new THREE.Box3();
  parts.forEach(([g]) => bb.union((g.boundingBox ?? (g.computeBoundingBox(), g.boundingBox))));
@@ -392,8 +395,8 @@ function bakeHemi(R, e, cr) {
     c.quaternion.setFromRotationMatrix(M4.makeBasis(rg, up, d).transpose());
     c.position.set((i + 0.5 - HG / 2) * S, (HG / 2 - j - 0.5) * S, 0);
     inner.position.set(0, -yc, 0);
-    parts.forEach(([g, m]) => {
-     if (!bm.has(m)) (bm.set(m, hbMats(m, yCut)), mats.push(...bm.get(m)));
+    parts.forEach(([g, m, wood]) => {
+     if (!bm.has(m)) (bm.set(m, hbMats(m, yCut, wood)), mats.push(...bm.get(m)));
      inner.add(new THREE.Mesh(g, bm.get(m)[w]));
     });
     c.add(inner);
@@ -753,7 +756,7 @@ function nearLimbs(cp, off) {
 }
 function nearUpdate(cp, ca, changed) {
  const off = !!globalThis.fs?.noMacroImp || globalThis.fs?.noNear;
- const fl = [globalThis.fs?.noNearMesh, globalThis.fs?.noNearCone, globalThis.fs?.noNearAO].join(); // console profiling switches
+ const fl = [globalThis.fs?.noNearMesh, globalThis.fs?.noNearCone, globalThis.fs?.noNearAO, ...IMP.map((e, s) => (e?.mean && shapes[s]?.visible ? e.parts.length : 0))].join(); // console profiling switches, and which shapes are ready: a camera that stood still while the last bake came in kept the blurred cutouts right in front of it for good
  if (!changed && !off && fl === nat.fl && Math.hypot(cp.x - nat.x, cp.z - nat.z) < NMOVE && Math.abs(ca - nat.a) < 0.08) return;
  nat.fl = fl;
  nearLimbs(cp, off);
@@ -832,7 +835,8 @@ function nearUpdate(cp, ca, changed) {
      n.ims[pj * 3 + k] = im;
     }
     im.instanceMatrix.array.set(A);
-    if (leafy(L)) for (let j = 0; j < nn; j++) LIFT.toArray(im.instanceColor.array, j * 3);
+    const tn = leafy(L) ? LIFT : !L.own && L.vox?.d && kindOf(s) === 0 ? PINE_BARK : null;
+    if (tn) for (let j = 0; j < nn; j++) tn.toArray(im.instanceColor.array, j * 3);
     else im.instanceColor.array.set(Cc);
     im.instanceMatrix.needsUpdate = im.instanceColor.needsUpdate = true;
     // first time: one far-away, tiny instance is drawn so the pipeline compiles now, not at the first near view

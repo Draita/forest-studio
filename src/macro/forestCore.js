@@ -17,7 +17,7 @@ const THIN = LOD.thin;
 export const keyOf = (ix, iz) => ix + ',' + iz;
 const inWindow = (ix, iz) => ix * CHUNK >= -WIN && ix * CHUNK + CHUNK <= WIN && iz * CHUNK >= -WIN && iz * CHUNK + CHUNK <= WIN;
 
-const FOOT = 1.2; // m, the root flare's radius of a full-size tree
+const FOOT = 0.65; // m, the trunk's radius at the ground of a full-size tree (lod.js slimFoot)
 // one chunk -> { ix, iz, n, counts[NS], start[NS], data, bb }. data: n x [x, y, z, w] float32 sorted by shape, then priority (high first), so a prefix is a priority thinning.
 // w = yaw (9 bits) | scale k x 600 (10 bits) << 9, as an integer-valued float (exact below 2^24): the vertex shader splits it with mod / floor.
 export function buildChunk(world, S, ix, iz, edge) {
