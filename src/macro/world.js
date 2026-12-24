@@ -22,7 +22,7 @@ export const onMacro = fn => (subs.add(fn), () => subs.delete(fn));
 const skySubs = new Set();
 export const onSky = fn => (skySubs.add(fn), () => skySubs.delete(fn));
 
-const CODE = 164; /* bump when height.js output changes: invalidates cached grids */
+const CODE = 166; /* bump when height.js output changes: invalidates cached grids */
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 let wk = null;
 let wkKey = null; /* gkey of the grid the worker holds (set when the grid / load message is posted: the worker runs messages in order) */

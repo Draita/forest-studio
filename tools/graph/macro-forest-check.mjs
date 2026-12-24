@@ -3,6 +3,7 @@ import { buildChunk, order, plan, LRU, Slots, Streamer, freezeWindowTrees, isEdi
 import { vn } from '../../src/gen/forest.js';
 import { canopyAt, canopyCol, canopyJob, canopyRows } from '../../src/macro/canopy.js';
 import { chunkTrees, ROW } from '../../src/macro/trees.js';
+import FRM from '../../src/gen/treeForms.json' with { type: 'json' };
 
 const fails = [];
 const ok = (c, m) => {
@@ -127,9 +128,9 @@ for (const [t, p, pos, rot] of objs) {
 }
 ok(rowsOk, 'pts rows valid (10 numbers, shape 0-2, 3-4 (the spruce open grown and young forms) or 100-101, inside the tile)');
 ok(objs.every(o => !isEdited(o)), 'fresh layers read as unedited');
-{ // growth forms (gen/treeForms.json): the spruce layers carry open grown (variant 3) and young (variant 4, 9 m base height, 2-10 m trees) trees, slenderness and lean follow the yaw
+{ // growth forms (gen/treeForms.json): the spruce layers carry open grown (variant 3) and young (variant 4, the young form's base height from treeForms.json, 2-7 m trees) trees, slenderness and lean follow the yaw
  const sp = objs.filter(o => o[1].preset === 'Pine Large').flatMap(o => o[1].pts), c3 = sp.filter(r => r[6] === 3).length, c4 = sp.filter(r => r[6] === 4);
- ok(c3 > 0 && c4.length > 0 && c3 < sp.length * 0.5 && c4.every(r => r[2] * 9 >= 1.9 && r[2] * 9 <= 10.1), `window forms: ${c3} open grown, ${c4.length} young of ${sp.length} spruces`);
+ ok(c3 > 0 && c4.length > 0 && c3 < sp.length * 0.5 && c4.every(r => r[2] * FRM.young.height >= 1.9 && r[2] * FRM.young.height <= FRM.pick.youngH[1] + 0.1), `window forms: ${c3} open grown, ${c4.length} young of ${sp.length} spruces`);
  ok(sp.every(r => Math.abs(r[5]) <= 0.0501 && r[7] >= 0.87 && r[7] <= 1.13 * 1.45 && r[7] === r[9]), 'window trees: lean within 2.9 degrees, one slenderness for both horizontal scales');
 }
 const user = ['trees', { name: 'mine', preset: 'Ash Large', pts: [[0, 0, 1, 0, 0, 0, 0, 1, 1, 1]], count: 1 }, [0, 0, 0], 0];

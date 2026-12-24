@@ -26,7 +26,7 @@ import { tracerOn, tracerFree } from './tracer.js';
 import { NC, NV, chunkIndex, selectChunks, baseChunks, wantWithBases, makeBook, ROOT } from './chunkgrid.js';
 import { fillMacro, inWindow } from './chunkFill.js';
 import { makeMorph } from './chunkMorph.js';
-import { updateRockTiles, rockWantedList, rockWantSig, rockLive, rockLiveEpoch } from './rockTileMesh.js';
+import { setRockSky, rockSkyRefill, updateRockTiles, rockWantedList, rockWantSig, rockLive, rockLiveEpoch } from './rockTileMesh.js';
 import { tileWant, chunkSink } from './rockTiles.js';
 import { setRockPhoto } from './rockPhoto.js';
 import CW from './chunkWorker.js?worker&inline';
@@ -597,7 +597,9 @@ function alloc() {
 }
 
 /* the sky view arrived (or went): every chunk on screen takes its per-vertex values from it */
+setRockSky(fillSkyAttr);
 onSkyBake(() => {
+ rockSkyRefill();
  for (const m of slots) if (m.visible && m.userData.c) { const g = m.geometry, c = m.userData.c; fillSkyAttr(g.attributes.sky.array, g.attributes.position.array, wxu.value, wzu.value, c.size / 32); g.attributes.sky.needsUpdate = true; }
 });
 const refill = () => {
