@@ -44,7 +44,7 @@ function gNodes(E, X0, Z0) {
   return { g: gb, cv, smax: sw > 0 ? Math.sqrt(s2 / sw) : -1, nrm: [mx / (sw || 1) / nl, 1 / nl, mz / (sw || 1) / nl] };
 }
 const C8 = 39.0625 / 32; /* the 1.2 m lattice of the level-8 chunks (chunkgrid.js: root 10 km centred on the world): the tiles are built on its triangles */
-const TMAX = 20000, TGT_B = 0.5, RAISE = 1, RW = 0.1;
+const TMAX = 16000, TGT_B = 0.5, RAISE = 1, RW = 0.1;
 const cnt = v => Math.max(1, Math.ceil(v - 1e-9));
 
 /* The chunk lattice under a tile (8 m square in the world: the cells whose lower corner lies in it), its vertex normals (central differences of the surface at one cell, as the chunk mesh), the kept cells,
@@ -246,10 +246,13 @@ export function buildTile(E, i, j, tier, dbg = false) {
     uv[o * 2] = uv[v * 2]; uv[o * 2 + 1] = uv[v * 2 + 1];
     if (pos[o * 3 + 1] < lo) lo = pos[o * 3 + 1];
   }
+  const bse = new Float32Array(NVt * 3); /* the smooth base surface (no push) under every vertex, the skirt hanging from its edge's base: the tile grows from it on screen (rockTileMesh.js) */
+  for (let v = 0; v < nreal; v++) { bse[v * 3] = BX[v]; bse[v * 3 + 1] = BY[v]; bse[v * 3 + 2] = BZ[v]; }
+  for (const [v, o] of sk) for (let k = 0; k < 3; k++) bse[o * 3 + k] = bse[v * 3 + k] - nor[v * 3 + k] * SK;
   const nt = ncell + edges.length * 2, I = NVt > 65535 ? new Uint32Array(nt * 3) : new Uint16Array(nt * 3);
   I.set(idx); let t = ncell * 3;
   for (const [p, q] of edges) { const c = sk.get(p), d = sk.get(q); I[t++] = p; I[t++] = c; I[t++] = q; I[t++] = q; I[t++] = c; I[t++] = d; }
-  const r = { h, i, j, tier, n: 0, nv: NVt, nt, pos, nor, col, uv, idx: I, lo, hi };
+  const r = { h, i, j, tier, n: 0, nv: NVt, nt, pos, nor, col, uv, bse, idx: I, lo, hi };
   if (dbg) {
     r.nreal = nreal; r.ncell = ncell; r.g = Float32Array.from(VG); r.off = Float32Array.from(VO); r.rel = Float32Array.from(VR); r.peri = Uint8Array.from(VP);
     r.base = new Float32Array(NVt * 3); r.smooth = new Float32Array(NVt * 3);
@@ -332,4 +335,31 @@ export function makeTileBook(cap = CAP) {
     },
     reset() { const a = [...live.keys()]; live.clear(); fly.clear(); want = []; wk = new Set(); return a; },
   };
+}
+
+/* the rock weight g at (x, z) for the tile (i, j): null where it has no rock */
+export function tileG(E, i, j) { const X0 = i * TILE, Z0 = j * TILE, nd = gNodes(E, X0, Z0); return nd.smax < 0 ? null : (x, z) => Gat(nd, X0, Z0, x, z); }
+export const LATTICE = C8;
+
+/* The chunk under finished tiles (chunks.js): a vertex of the 1.2 m chunk goes SINKC m down where the tile of each of the four cells round it is on screen (live: has(i, j)) and the rock weight at the vertex is >= 0.999 (every one of those
+   cells is then drawn by its tile): the chunk no longer pokes through creases and crests (it did at 5-6 % of the pixels, median 7 cm, up to 0.8 m). The cells of a vertex are the same whichever chunk asks, so two neighbouring chunks agree.
+   P: the chunk's positions (NC * NC grid, then the skirt vertices, which follow the grid vertex they hang from), Y0: the heights as built. Returns the number of lowered grid vertices. */
+export const SINKC = 1;
+export function chunkSink(c, P, Y0, ox, oz, NCv, live, gOf) {
+  const e = c.size / (NCv - 1), ia0 = Math.round((c.x0 - ox) / C8), ib0 = Math.round((c.z0 - oz) / C8), tX = ia => Math.floor((ox + ia * C8) / TILE + 1e-9), tZ = ib => Math.floor((oz + ib * C8) / TILE + 1e-9), flag = new Uint8Array(NCv * NCv);
+  let n = 0;
+  if (Math.abs(e - C8) < 1e-3) for (let j = 0; j < NCv; j++) for (let i = 0; i < NCv; i++) {
+    const ia = ia0 + i, ib = ib0 + j;
+    if (!(live.has(tX(ia - 1) + ':' + tZ(ib - 1)) && live.has(tX(ia) + ':' + tZ(ib - 1)) && live.has(tX(ia - 1) + ':' + tZ(ib)) && live.has(tX(ia) + ':' + tZ(ib)))) continue;
+    const g = gOf(tX(ia), tZ(ib));
+    if (g && g(ox + ia * C8, oz + ib * C8) >= 0.999) { flag[j * NCv + i] = 1; n++; }
+  }
+  const nv = P.length / 3;
+  for (let v = 0; v < nv; v++) {
+    let f = 0;
+    if (v < NCv * NCv) f = flag[v];
+    else { const gi = Math.round((P[v * 3] - c.x0) / e), gj = Math.round((P[v * 3 + 2] - c.z0) / e); if (gi >= 0 && gj >= 0 && gi < NCv && gj < NCv) f = flag[gj * NCv + gi]; }
+    P[v * 3 + 1] = Y0[v] - f * SINKC;
+  }
+  return n;
 }
