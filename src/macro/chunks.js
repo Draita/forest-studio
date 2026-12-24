@@ -571,11 +571,12 @@ export function updateChunks(cam) {
   book.retarget(selectChunks(-macro.world.wx, -macro.world.wz, p.x, p.y, p.z, POOL - 20, gy)).forEach(m => (m.visible = false));
   book.live.forEach(m => (m.position.y = m.userData.old ? -3 : 0));
  }
- const t0 = performance.now();
+ /* most of the ground missing (the scene just opened, or a jump): more time per frame, or trees stand in the air for seconds where their hill is still to come */
+ const t0 = performance.now(), ms = book.want.length - book.live.size > 40 ? 14 : 4;
  for (const c of book.want) {
   if (book.live.has(c.k)) continue;
   changed = true;
-  if (!place(c) || performance.now() - t0 > 4) break; /* at least one chunk, then until 4 ms are used */
+  if (!place(c) || performance.now() - t0 > ms) break; /* at least one chunk, then until the time is used */
  }
  /* placeholders whose cover is done */
  const gone = book.sweep();

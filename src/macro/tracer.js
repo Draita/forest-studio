@@ -124,7 +124,13 @@ function steepSplit(R, gs, p) {
    rt.viewport.set(r.x, r.y, r.w, r.h);
    rt.scissor.set(r.x, r.y, r.w, r.h);
    R.setRenderTarget(rt);
-   R.render(sc, cam);
+   /* first the same faces shifted a texel and a half both ways, so the pad round the patch holds their own colour (the average ground colour there showed as white lines), then the faces in place */
+   for (const e of [-1.5, 1.5, 0]) {
+    cam.setViewOffset(r.w, r.h, e, e, r.w, r.h);
+    R.clearDepth();
+    R.render(sc, cam);
+   }
+   cam.clearViewOffset();
   }
   rt.scissorTest = false;
   R.autoClear = ac;
@@ -133,7 +139,7 @@ function steepSplit(R, gs, p) {
   R.toneMapping = pt;
   /* rock detail where the texel is finer than a few decimetres: the rock normal map at about 3 m a repeat (atlas uv is metres / (PX / dens)) */
   let nm = null;
-  if (ai === 0 && rockT.n?.image && rockT.n.image.width > 1) { nm = rockT.n.clone(); nm.wrapS = nm.wrapT = THREE.RepeatWrapping; nm.repeat.set(at.PX / d / 3, at.PX / d / 3); nm.colorSpace = THREE.NoColorSpace; nm.needsUpdate = true; }
+  if (ai < 2 && rockT.n?.image && rockT.n.image.width > 1) { nm = rockT.n.clone(); nm.wrapS = nm.wrapT = THREE.RepeatWrapping; nm.repeat.set(at.PX / d / 3, at.PX / d / 3); nm.colorSpace = THREE.NoColorSpace; nm.needsUpdate = true; }
   const mesh = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, side: THREE.DoubleSide, ...(nm && { normalMap: nm, normalScale: new THREE.Vector2(1, 1) }) }));
   mesh.name = 'macroTracerSteep' + ai;
   return { mesh, rt };

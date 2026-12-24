@@ -25,20 +25,20 @@ export function faceData(P, N, I, nt) {
   return { F, A };
 }
 
-/* o: { cx, cz (camera), near: 400, cellNear: 60, cellFar: 240, dens: [6, 0.6] px per metre, PX: 4096 }
-   returns { atlases: [near, far], steep: Uint8Array per triangle (1 = steep, in a patch) }, each atlas { PX, dens, patches: [...], tris: [triangle ids in patch order], verts: n, uv, tan } */
+/* o: { cx, cz (camera), tiers: [reach m, patch cell m, wanted px per metre] nearest first, PX: 4096 }
+   returns { atlases: [one per tier], steep: Uint8Array per triangle (1 = steep, in a patch) }, each atlas { PX, dens, patches: [...], tris: [triangle ids in patch order], verts: n, uv, tan } */
 export function planSteep(P, N, I, nt, o) {
-  const { cx, cz, near = 400, cellNear = 60, cellFar = 240, PX = 4096 } = o, dens0 = o.dens ?? [6, 0.6], { F, A } = faceData(P, N, I, nt), idx = (t, k) => (I ? I[t * 3 + k] : t * 3 + k);
+  const { cx, cz, PX = 4096, tiers = [[70, 24, 24], [400, 60, 6], [Infinity, 240, 0.6]] } = o, { F, A } = faceData(P, N, I, nt), idx = (t, k) => (I ? I[t * 3 + k] : t * 3 + k);
   const steep = new Uint8Array(nt), keyOf = new Map(), cen = t => { let x = 0, z = 0; for (let k = 0; k < 3; k++) { const v = idx(t, k); x += P[v * 3]; z += P[v * 3 + 2]; } return [x / 3, z / 3]; };
   for (let t = 0; t < nt; t++) {
     if (!A[t] || F[t * 3 + 1] >= CUT) continue;
     steep[t] = 1;
-    const [x, z] = cen(t), isNear = Math.max(Math.abs(x - cx), Math.abs(z - cz)) < near, cell = isNear ? cellNear : cellFar, sec = Math.floor((Math.atan2(F[t * 3 + 2], F[t * 3]) + Math.PI * 1.25) / (Math.PI / 2)) % 4;
-    const key = (isNear ? 'n' : 'f') + Math.floor(x / cell) + ',' + Math.floor(z / cell) + ',' + sec;
-    let g = keyOf.get(key); if (!g) keyOf.set(key, (g = { atlas: isNear ? 0 : 1, tris: [], nx: 0, ny: 0, nz: 0 }));
+    const [x, z] = cen(t), far = Math.max(Math.abs(x - cx), Math.abs(z - cz)), tier = tiers.findIndex(q => far < q[0]), cell = tiers[tier][1], sec = Math.floor((Math.atan2(F[t * 3 + 2], F[t * 3]) + Math.PI * 1.25) / (Math.PI / 2)) % 4;
+    const key = tier + ':' + Math.floor(x / cell) + ',' + Math.floor(z / cell) + ',' + sec;
+    let g = keyOf.get(key); if (!g) keyOf.set(key, (g = { atlas: tier, tris: [], nx: 0, ny: 0, nz: 0 }));
     g.tris.push(t); g.nx += F[t * 3] * A[t]; g.ny += F[t * 3 + 1] * A[t]; g.nz += F[t * 3 + 2] * A[t];
   }
-  const atlases = [0, 1].map(i => ({ PX, dens: dens0[i], patches: [], tris: [] }));
+  const atlases = tiers.map(q => ({ PX, dens: q[2], patches: [], tris: [] }));
   for (const g of keyOf.values()) {
     const dir = unit([g.nx, g.ny, g.nz]); let up = [-dir[0] * dir[1], 1 - dir[1] * dir[1], -dir[2] * dir[1]]; up = unit(up);
     const right = unit(cross(up, dir)); /* three.js: the camera's x axis is up x back, back = dir */

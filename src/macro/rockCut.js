@@ -1,6 +1,6 @@
 /* Rock variants made from the closed scans, in plain typed arrays (no three, no GPU; node proves them in tools/graph/macro-rocks-open-check.mjs).
    cutRock: a closed mesh { P, N, U, I } cut by a plane, the cut capped by a flat face, so the result is closed again and reads as a broken, angular block.
-   The cap's UVs are a planar projection onto the same texture around the mean UV of the cut; its normals are the plane's. rubbleRock: a closed, noise-pushed icosphere of 80 triangles (small stones).
+   The cap's UVs are a planar projection into the largest clean spot of the scan's texture; its normals are the plane's. rubbleRock: a closed, noise-pushed icosphere of 80 triangles (small stones).
    makeVariants: the round scans first, then NBROKEN cut ones (one or two planes each), all normalised like rockMesh does (largest side 1, ground at y 0, foot centred). */
 const hash = (a, b = 0, c = 0) => {
  let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(c | 0, 2147483647);
@@ -10,7 +10,33 @@ const hash = (a, b = 0, c = 0) => {
 export const NROUND = 3, NBROKEN = 6, NRUBBLE = 3;
 const key = (x, y, z) => Math.round(x * 1e5) + ',' + Math.round(y * 1e5) + ',' + Math.round(z * 1e5);
 
-export function cutRock(m, nx, ny, nz, d) {
+/* the largest clean spot of a scan's texture: [u, v, half size] of the biggest square wholly covered by its triangles. Between the charts of a photogrammetry atlas lies smeared filler, which showed as a star on
+   the cut faces */
+export function cleanSpot(m, G = 160) {
+ const on = new Uint8Array(G * G), D = new Uint16Array(G * G);
+ for (let t = 0; t < m.I.length; t += 3) {
+  const q = [0, 1, 2].map(k => [m.U[m.I[t + k] * 2] * G, m.U[m.I[t + k] * 2 + 1] * G]), [a, b, e] = q, ar = (b[0] - a[0]) * (e[1] - a[1]) - (e[0] - a[0]) * (b[1] - a[1]);
+  if (!ar) continue;
+  const x0 = Math.floor(Math.min(...q.map(v => v[0]))), x1 = Math.ceil(Math.max(...q.map(v => v[0]))), y0 = Math.floor(Math.min(...q.map(v => v[1]))), y1 = Math.ceil(Math.max(...q.map(v => v[1])));
+  for (let y = Math.max(0, y0); y < Math.min(G, y1); y++)
+   for (let x = Math.max(0, x0); x < Math.min(G, x1); x++) {
+    const X = x + 0.5, Y = y + 0.5, w0 = ((b[0] - X) * (e[1] - Y) - (e[0] - X) * (b[1] - Y)) / ar, w1 = ((e[0] - X) * (a[1] - Y) - (a[0] - X) * (e[1] - Y)) / ar;
+    if (w0 >= -1e-6 && w1 >= -1e-6 && w0 + w1 <= 1 + 1e-6) on[y * G + x] = 1;
+   }
+ }
+ /* D = side of the largest covered square ending at (x, y) */
+ let best = 0, at = [0.5, 0.5];
+ for (let y = 1; y < G; y++)
+  for (let x = 1; x < G; x++) {
+   const i = y * G + x;
+   if (!on[i]) continue;
+   D[i] = 1 + Math.min(D[i - 1], D[i - G], D[i - G - 1]);
+   if (D[i] > best) (best = D[i]), (at = [(x + 1 - best / 2) / G, (y + 1 - best / 2) / G]);
+  }
+ return [...at, best / 2 / G];
+}
+
+export function cutRock(m, nx, ny, nz, d, spot = cleanSpot(m)) {
  const P = [], N = [], U = [], I = [], segs = new Map(); // segs: start key -> [end key, end position]
  const vp = new Map(), cutPos = new Map();
  const nv = m.P.length / 3;
@@ -69,8 +95,8 @@ export function cutRock(m, nx, ny, nz, d) {
  t1[0] /= tl; t1[1] /= tl; t1[2] /= tl;
  const t2 = [ny * t1[2] - nz * t1[1], nz * t1[0] - nx * t1[2], nx * t1[1] - ny * t1[0]];
  loops.forEach(loop => {
-  const n = loop.length, cx = loop.reduce((p, q) => p + q.px, 0) / n, cy = loop.reduce((p, q) => p + q.py, 0) / n, cz = loop.reduce((p, q) => p + q.pz, 0) / n, cu = loop.reduce((p, q) => p + q.u, 0) / n, cv = loop.reduce((p, q) => p + q.v, 0) / n;
-  const uvOf = (x, y, z) => [cu + ((x - cx) * t1[0] + (y - cy) * t1[1] + (z - cz) * t1[2]) * 0.4, cv + ((x - cx) * t2[0] + (y - cy) * t2[1] + (z - cz) * t2[2]) * 0.4];
+  const n = loop.length, cx = loop.reduce((p, q) => p + q.px, 0) / n, cy = loop.reduce((p, q) => p + q.py, 0) / n, cz = loop.reduce((p, q) => p + q.pz, 0) / n, R = Math.max(...loop.map(q => Math.hypot(q.px - cx, q.py - cy, q.pz - cz))), k = Math.min(0.4, (0.95 * spot[2]) / R);
+  const uvOf = (x, y, z) => [spot[0] + ((x - cx) * t1[0] + (y - cy) * t1[1] + (z - cz) * t1[2]) * k, spot[1] + ((x - cx) * t2[0] + (y - cy) * t2[1] + (z - cz) * t2[2]) * k];
   const outer = loop.map(q => { const [u, v] = uvOf(q.px, q.py, q.pz); return add(q.px, q.py, q.pz, nx, ny, nz, u, v); });
   const c0 = add(cx, cy, cz, nx, ny, nz, ...uvOf(cx, cy, cz));
   for (let k = 0; k < n; k++) {
@@ -122,8 +148,9 @@ export function makeVariants(bases) {
  const out = bases.map((b, i) => ({ ...b, base: i, kind: 'round' }));
  for (let q = 0; q < NBROKEN; q++) {
   const bi = q % bases.length, b = bases[bi], pl = planes(b.lod[0], 100 + q * 17, q < 3 ? 1 : 2);
+  const spots = b.lod.map(g => cleanSpot(g));
   let lod = b.lod.map(g => ({ P: Float32Array.from(g.P), N: g.N, U: g.U, I: g.I }));
-  pl.forEach(([nx, ny, nz, d]) => (lod = lod.map(g => cutRock(g, nx, ny, nz, d))));
+  pl.forEach(([nx, ny, nz, d]) => (lod = lod.map((g, l) => cutRock(g, nx, ny, nz, d, spots[l]))));
   const hy = normalise(lod);
   out.push({ lod, hy, base: bi, kind: 'broken' });
  }

@@ -3,7 +3,7 @@
 // Pure logic lives in forestCore.js (tested by tools/graph/macro-forest-check.mjs); this file is the three.js and worker side.
 // Main-thread work per frame is capped at BUDGET_MS: result intake, then the culling plan (a diff against the active set).
 import * as THREE from 'three/webgpu';
-import { Fn, positionPrevious, materialColor, normalWorld, attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, fwidth, log2, select, normalView, screenCoordinate, hash, frameId, instanceColor } from 'three/tsl';
+import { Fn, positionPrevious, positionGeometry, vertexColor, materialColor, normalWorld, attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, fwidth, log2, select, normalView, screenCoordinate, hash, frameId, instanceColor } from 'three/tsl';
 import { potential, thresholdFor, thresholdAt, bakeSnow, SHARE, SNOW_LIN, COVER_W } from './pineSnow.js';
 import { LODK, lodGeo, noFoot, slimFoot } from '../gen/lod.js';
 import FW from './forestWorker.js?worker&inline';
@@ -230,24 +230,45 @@ const snowData = map => {
  return e;
 };
 /* the card texture with snow baked in at the middle threshold, the card colour and LIFT divided out of the snow (plain texture: cutout bake and Render mode) */
-export const snowBaked = m => {
+const meanTint = g => {
+ const a = g?.attributes.color, t = [0, 0, 0];
+ if (!a) return [1, 1, 1];
+ for (let i = 0; i < a.count; i++) (t[0] += a.getX(i)), (t[1] += a.getY(i)), (t[2] += a.getZ(i));
+ const l = 0.2126 * t[0] + 0.7152 * t[1] + 0.0722 * t[2] || 1;
+ return t.map(v => Math.max(0.05, v / l));
+};
+export const snowBaked = (m, geo) => {
  const e = snowData(m.map);
  if (!e) return null;
  let t = SNOWB.get(m);
  if (t) return t;
- const lift = [LIFT.r * m.color.r, LIFT.g * m.color.g, LIFT.b * m.color.b].map(v => Math.max(1e-3, v)),
+ const g = m.vertexColors ? meanTint(geo) : [1, 1, 1], /* a plain texture has no vertex colour to divide by: the crown's mean green instead */
+  lift = [LIFT.r * m.color.r * g[0], LIFT.g * m.color.g * g[1], LIFT.b * m.color.b * g[2]].map(v => Math.max(1e-3, v)),
   o = bakeSnow(e.d, e.pot, thresholdAt(e.hi, e.lo, 0.5), lift);
  t = likeMap(m.map, new Uint8Array(o.buffer), e.w, e.h, m.map.colorSpace);
  SNOWB.set(m, t);
  return t;
 };
 /* Render mode: a clone of the pine card material over the baked texture */
-export const snowCardPT = m => {
- const t = snowBaked(m);
+export const snowCardPT = (m, geo) => {
+ const t = snowBaked(m, geo);
  if (!t) return m;
  let c = SNOWB.get(m.userData);
  if (!c) (c = Object.assign(m.clone(), { map: t, alphaTest: 0, transparent: true, transmission: 0.2, ior: 1, thickness: 0 })), SNOWB.set(m.userData, c); /* soft edges and a little light through, as main.js cardMats gives the scene's own cards */
  return c;
+};
+/* cover of a card texel at threshold thr, moved by clumps in the tree's own metres: whole boughs white, others green. The card's fine pattern alone averaged to a pale green wash a few trees away; near mesh
+   and cutout bake read the same clumps, so they stay on their boughs at the switch */
+const coverAt = (e, thr) => {
+ const p = positionGeometry, clump = sin(p.x.mul(2.3).add(p.y.mul(1.1))).add(sin(p.y.mul(3.1).sub(p.z.mul(1.7)))).add(sin(p.z.mul(2.7).add(p.x.mul(1.3)).add(2))).div(3),
+  t = thr.sub(clump.mul(0.34));
+ return smoothstep(t, t.add(COVER_W), texture(e.potTex, uv()).r);
+};
+/* the cards' vertex colours carry the needles' green and the crown's shade: snow keeps the shade, the green is divided out (it came out teal) */
+const greyOf = m => {
+ if (!m.vertexColors) return vec3(1);
+ const c = vertexColor().rgb.max(0.02);
+ return vec3(c.dot(vec3(0.2126, 0.7152, 0.0722))).div(c);
 };
 /* the near mesh: the same cover function in TSL with a threshold per tree, read from the instance colour (forest.js writes LIFT.r x (1 + 0.04 (k - 0.5)), k from the tree's w; the wobble is divided out here) */
 export const snowNear = m => {
@@ -263,8 +284,8 @@ export const snowNear = m => {
    f = instanceColor.x.div(LIFT.r),
    k = f.sub(1).div(0.04).add(0.5).clamp(0, 1),
    thr = mix(float(e.hi), float(e.lo), k),
-   cov = smoothstep(thr, thr.add(COVER_W), texture(e.potTex, uv()).r),
-   snow = vec3(SNOW_LIN[0] / LIFT.r, SNOW_LIN[1] / LIFT.g, SNOW_LIN[2] / LIFT.b);
+   cov = coverAt(e, thr),
+   snow = vec3(SNOW_LIN[0] / LIFT.r, SNOW_LIN[1] / LIFT.g, SNOW_LIN[2] / LIFT.b).mul(greyOf(m));
   n.colorNode = vec4(mix(base.rgb, snow, cov).div(vec3(f, 1, 1)), base.a);
  } catch {
   n = null;
@@ -410,12 +431,14 @@ const HB = new Map(), // window shape getter -> bake
   const own = !!m.userData?.soft, soft = own || m.alphaTest > 0 || m.userData?.at > 0, // spruce foliage: the bake blends the spray coverage (a 6 px card would alpha-test to a few dots, and the crown bakes as a bare trunk)
    o = { side: THREE.DoubleSide, alphaTest: soft ? 0 : Math.max(m.alphaTest || 0, 0.01), vertexColors: m.vertexColors, transparent: soft, depthWrite: !soft },
    cut = positionLocal.y.greaterThan(yCut).select(1, 0),
-   a = new THREE.MeshBasicNodeMaterial({ ...o, map: snowy && soft && !own ? (snowBaked(m) ?? m.map) : m.map, color: soft && !own ? m.color.clone().multiply(LIFT) : wood ? m.color.clone().multiply(PINE_BARK) : m.color }),
+   a = new THREE.MeshBasicNodeMaterial({ ...o, map: m.map, color: soft && !own ? m.color.clone().multiply(LIFT) : wood ? m.color.clone().multiply(PINE_BARK) : m.color }),
    n = new THREE.MeshBasicNodeMaterial(o),
    v = normalView.normalize();
   n.colorNode = vec4(select(v.z.lessThan(0), v.negate(), v).mul(0.5).add(0.5), 1);
   /* a grown pine's needles bake opaque where the near mesh draws them (its cut): blended at their raw alpha they let the snow and bark behind shine through, a grey speckle */
  const al = m.map ? texture(m.map).a : float(1), sol = soft && !own ? smoothstep(0.1, 0.32, al) : al;
+  const sd = snowy && soft && !own ? snowData(m.map) : null;
+  if (sd) a.colorNode = vec4(mix(materialColor.rgb, vec3(...SNOW_LIN).mul(greyOf(m)), coverAt(sd, float(thresholdAt(sd.hi, sd.lo, 0.5)))), 1);
  a.opacityNode = sol.mul(cut);
   n.opacityNode = sol.mul(cut);
   return [a, n];
