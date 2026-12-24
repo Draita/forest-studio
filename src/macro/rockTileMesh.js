@@ -7,12 +7,13 @@ const book = makeTileBook(), meshes = new Map(), info = new Map(), inq = [], hoo
 let ver = -1, tg = 0, lastKey = '', ms = 0, built = 0, wantN = 0, root0 = null;
 const off = () => { try { return localStorage.getItem('noRockTiles') === '1'; } catch { return false; } };
 let epoch = 0, liveSet = null, liveEp = -1, lastEnv = null; const gcache = new Map();
-const kill = k => { const m = meshes.get(k); if (!m) return; growing.delete(m); m.parent?.remove(m); m.geometry.dispose(); meshes.delete(k); epoch++; };
+const placeOf = k => k.slice(0, k.lastIndexOf(':')), other = k => placeOf(k) + ':' + (1 - k.slice(-1)); /* a tile's key without its tier; the same place in the other tier */
+const kill = k => { const m = meshes.get(k); if (!m) return; growing.delete(m); m.parent?.remove(m); m.geometry.dispose(); meshes.delete(k); if (!meshes.has(other(k))) gcache.delete(placeOf(k)); epoch++; };
 /* the tiles on screen, for the chunk under them (chunks.js, rockTiles.js chunkSink): live.has('i:j'), gOf(i, j) = the rock weight function of a tile; epoch changes when the set does */
 export const rockLiveEpoch = () => epoch;
 export function rockLive() { if (liveEp !== epoch) { liveSet = new Set([...meshes.keys()].map(k => k.split(':').slice(0, 2).join(':'))); liveEp = epoch; } return { has: k => liveSet.has(k), gOf: (i, j) => { const k = i + ':' + j; let g = gcache.get(k); if (g === undefined) gcache.set(k, g = lastEnv ? tileG(lastEnv, i, j) : null); return g; }, size: liveSet.size }; }
 function clear() { for (const k of [...meshes.keys()]) kill(k); book.reset(); lastKey = ''; inq.length = 0; tg++; gcache.clear(); epoch++; }
-export const rockTileStats = () => ({ tiles: meshes.size, tris: book.tris(), inflight: book.fly.size, wanted: wantN, msPerTile: built ? ms / built : 0, built });
+export const rockTileStats = () => ({ tiles: meshes.size, tris: book.tris(), inflight: book.fly.size, wanted: wantN, growing: growing.size, cached: gcache.size, msPerTile: built ? ms / built : 0, built });
 
 const GROW_MS = 700, growing = new Set();
 const growStep = (m, now) => {
@@ -21,7 +22,7 @@ const growStep = (m, now) => {
  P.needsUpdate = true;
  if (s0 >= 1) { A.set(G.fin); m.userData.grow = null; growing.delete(m); }
 };
-function mesh(r, root, mat) {
+function mesh(r, root, mat, t0) {
  const g = new THREE.BufferGeometry();
  g.setAttribute('position', new THREE.BufferAttribute(r.pos, 3));
  g.setAttribute('normal', new THREE.BufferAttribute(r.nor, 3));
@@ -31,7 +32,7 @@ function mesh(r, root, mat) {
  g.setIndex(new THREE.BufferAttribute(r.idx, 1));
  g.boundingSphere = new THREE.Sphere(new THREE.Vector3((r.i + 0.5) * TILE, (r.lo + r.hi) / 2, (r.j + 0.5) * TILE), Math.hypot(TILE * 0.72, (r.hi - r.lo) / 2) + 1);
  const m = new THREE.Mesh(g, mat);
- if (r.bse) { m.userData.grow = { bse: r.bse, fin: Float32Array.from(r.pos), t0: performance.now() }; growStep(m, performance.now()); growing.add(m); } /* a tile comes up out of the base surface over GROW_MS: the push (0.3 m and the relief) is not a one frame pop */
+ if (r.bse) { m.userData.grow = { bse: r.bse, fin: Float32Array.from(r.pos), t0 }; growing.add(m); growStep(m, performance.now()); } /* a tile comes up out of the base surface over GROW_MS: the push (0.3 m and the relief) is not a one frame pop. t0: when that began */
  m.receiveShadow = true; m.userData.noTrace = true; m.userData.rockTile = true;
  root.add(m);
  return m;
@@ -70,9 +71,9 @@ export function updateRockTiles(cam, c) {
   const a = inq.shift(), r = a.r;
   if (!r) { book.fly.delete(tileKey(a.t.i, a.t.j, a.t.tier)); info.set(a.t.i + ':' + a.t.j, null); lastKey = ''; continue; }
   ms += a.ms; built++;
-  const res = book.add(r);
+  const res = book.add(r), k0 = tileKey(r.i, r.j, r.tier), old = meshes.get(other(k0)), t0 = old ? old.userData.grow?.t0 ?? -Infinity : performance.now(); /* the other detail level of a tile on screen takes over at its height: grown is grown */
   for (const k of res.rm) kill(k);
-  if (res.ok) { meshes.set(tileKey(r.i, r.j, r.tier), mesh(r, c.root, c.mat)); changed = true; epoch++; }
+  if (res.ok) { meshes.set(k0, mesh(r, c.root, c.mat, t0)); changed = true; epoch++; }
  }
  return changed || book.fly.size > 0;
 }
