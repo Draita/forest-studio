@@ -1,7 +1,7 @@
 // node tools/graph/macro-forest-check.mjs : LRU, slot bookkeeping, culling counts, 150k impostor budget, windowPts -> layers, canopyAt determinism (stub sampler, no GPU)
 import { buildChunk, order, plan, LRU, Slots, Streamer, freezeWindowTrees, isEdited, keyOf, NS, BUDGET, CHUNK, MID, WIN } from '../../src/macro/forestCore.js';
 import { vn } from '../../src/gen/forest.js';
-import { canopyAt, canopyCol } from '../../src/macro/canopy.js';
+import { canopyAt, canopyCol, canopyJob } from '../../src/macro/canopy.js';
 import { chunkTrees, ROW } from '../../src/macro/trees.js';
 
 const fails = [];
@@ -154,6 +154,14 @@ for (const [cov, x0, z0] of [[0.6, 600, 0], [0.6, 2000, 800], [0.3, -1500, 3000]
  let e = 0, k = 0;
  for (let z = z0 + 2.5; z < z0 + 200; z += 5) for (let x = x0 + 2.5; x < x0 + 200; x += 5) (e += canopyAt(w, Sm, x, z).n), k++;
  ok(Math.abs(e / k / real - 1) < 0.15, `canopy trees/m2 ${(e / k).toFixed(4)} vs chunkTrees ${real.toFixed(4)} (cover ${cov}, ${x0}, ${z0})`);
+}
+{ // the canopy map job: a small grid (N 60, 40 m texels), the coarse pass first, then every texel; each texel = canopyAt at its centre
+ const g = { N: 60, CELL: 40, HALF: 1200, STRIDE: 5 }, data = new Uint8Array(60 * 60 * 4), w2 = { ...W, wx: 0, wz: 0 }, job = canopyJob(w2, Sm, data, g);
+ const p1 = job.step(1);
+ let n = 0; while (!job.done && n++ < 100000) job.step(5);
+ let mism = 0;
+ for (let j = 0; j < 60; j += 7) for (let i = 0; i < 60; i += 7) { const c = canopyAt(w2, Sm, -1200 + (i + 0.5) * 40, -1200 + (j + 0.5) * 40), o = (j * 60 + i) * 4; if (Math.abs(data[o + 1] - Math.round(c.cover * 255)) > 1 || Math.abs(data[o + 2] - Math.round(c.con * 255)) > 1) mism++; }
+ ok(job.done && mism === 0 && p1 >= 0 && p1 <= 1 && data.some((v, i) => i % 4 === 1 && v > 100) && data.every((v, i) => i % 4 !== 0 || v === 0), `canopy map job: ${mism} texels differ from canopyAt, R channel untouched`);
 }
 const bare = canopyAt({ ...W, treeline: 300 }, Sm, 100, 100);
 ok(bare.n === 0 && bare.cover === 0, 'no canopy above the treeline');

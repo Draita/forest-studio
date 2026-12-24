@@ -134,3 +134,44 @@ export const crownOf = c => mixc(mixc(CROWNS.brd, CROWNS.con, c.con), CROWNS.sng
 export function canopyCol(c, g) {
  return mixc(g, crownOf(c), c.cover);
 }
+
+/* ---- the canopy map: canopyAt on a grid of the whole macro world (one RGBA8 texture, chunks.js packs it with the sun-shadow grid: R = shadow, G = cover, B = conifer share, A = snag share).
+   The far tiers read it per pixel (a stand's edge, a glade of 20 m show up) where the per-vertex bake of the chunks (cells of 40-150 m) smeared them. CELL 8 m, N x N texels over [-HALF, HALF) in macro coordinates. */
+export const CM = { N: 1250, CELL: 8, HALF: 5000, STRIDE: 5 };
+/* a job that fills data (Uint8Array N x N x 4, channel R left alone): first one canopyAt per 5 x 5 texels (the block takes it, a 40 m picture in ~0.2 s), then every texel.
+   step(ms) works for ms and returns the share done 0..1 (1 = finished). world.wx / wz: macro coordinates minus them are the sampler's scene coordinates. */
+export function canopyJob(world, S, data, g = CM) {
+ const { N, CELL, HALF, STRIDE } = g, NB = Math.ceil(N / STRIDE), wx = world.wx ?? 0, wz = world.wz ?? 0;
+ let k = 0, phase = 0;
+ const put = (i, j, c) => {
+  const o = (j * N + i) * 4;
+  data[o + 1] = Math.round(c.cover * 255);
+  data[o + 2] = Math.round(c.con * 255);
+  data[o + 3] = Math.round(c.snag * 255);
+ };
+ const top = world.treeline + TLZ.fade[1] + ALT.wobble + ALT.treelineWobble + ALT.aspect, NONE = { cover: 0, con: 0, snag: 0 };
+ /* above the treeline's fade (and its wobbles) canopyAt is zero: the altitude test alone skips those texels (half the world) */
+ const at = (i, j) => {
+  const x = -HALF + (i + 0.5) * CELL - wx, z = -HALF + (j + 0.5) * CELL - wz;
+  return S.alt(x, z) > top ? NONE : canopyAt(world, S, x, z);
+ };
+ return {
+  get done() { return phase === 2; },
+  step(ms) {
+   const t0 = performance.now();
+   while (phase < 2 && performance.now() - t0 < ms) {
+    for (let n = 0; n < 64 && phase < 2; n++) {
+     if (phase === 0) {
+      const a = k % NB, b = (k / NB) | 0, c = at(Math.min(N - 1, a * STRIDE + 2), Math.min(N - 1, b * STRIDE + 2));
+      for (let j = b * STRIDE; j < Math.min(N, b * STRIDE + STRIDE); j++) for (let i = a * STRIDE; i < Math.min(N, a * STRIDE + STRIDE); i++) put(i, j, c);
+      if (++k === NB * NB) (phase = 1), (k = 0);
+     } else {
+      put(k % N, (k / N) | 0, at(k % N, (k / N) | 0));
+      if (++k === N * N) phase = 2;
+     }
+    }
+   }
+   return phase === 2 ? 1 : phase === 0 ? (0.05 * k) / (NB * NB) : 0.05 + (0.95 * k) / (N * N);
+  }
+ };
+}
