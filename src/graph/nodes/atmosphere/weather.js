@@ -5,6 +5,9 @@
  */
 import { defineNode, bool, num } from '../../core/define.js';
 import { T } from '../../core/types.js';
+import { WORLD_DEFAULTS } from '../../migrate.js';
+
+const D = WORLD_DEFAULTS.snowfall; /* blow / drift / gust defaults: state.js DEF().snowfall */
 
 export default defineNode({
  id: 'atmosphere.weather',
@@ -12,7 +15,7 @@ export default defineNode({
  domain: 'atmosphere',
  version: 1,
  cost: 'fast',
- inputs: { stands: T.Any, blow: bool(false), drift: bool(false), gust: num(0.5, { min: 0, max: 1 }) },
+ inputs: { stands: T.Any, blow: bool(D.blow), drift: bool(D.drift), gust: num(D.gust, { min: 0, max: 1 }) },
  outputs: { feature: T.Any },
  run(i) {
   return { feature: { key: 'weather', early: false, blow: i.blow, drift: i.drift, gust: i.gust } };

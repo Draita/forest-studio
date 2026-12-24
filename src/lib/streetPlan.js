@@ -5,13 +5,18 @@
  *   curvesToList(curves)                   Curves value -> [{ pts, width, cls }]  (attrs.width[], attrs.class[]; missing = lane 4 m)
  *   planStreets(list, opts)                -> ribbon specs { id, pts, width, cls, era, surface, pattern, gutter, kerb, sidewalk, markings, seed }
  *   findJunctions(specs)                   -> [{ x, z, R, arms: [{ a, hw, spec, s, end }], kind }]  (X / T / Y crossings and endpoint joins)
- *   junctionPoly(j)                        -> corner ring [[x, z]..] of the N-way junction patch (after godot-road-generator intersection_ngon, MIT)
+ *   junctionPoly(j)                        -> corner ring [[x, z]..] of the N-way junction patch
  *   resample / nearestOn / insideOther     polyline helpers
  *
- * Junction logic after TheDuckCow/godot-road-generator procgen/intersection_ngon.gd (MIT) and MicroGSD/RoadArchitect GSDRoadIntersection.cs (MIT): the arms of a
- * junction are sorted by angle and each pair of neighbouring arms is closed at the crossing of their edge lines. Ported as logic, not code. See CREDITS.md.
+ * Junction logic: the arms of a
+ * junction are sorted by angle and each pair of neighbouring arms is closed at the crossing of their edge lines.
  */
+import RC from './roadClasses.json' with { type: 'json' };
+import ERA from './streetEras.json' with { type: 'json' };
+
 export const CLASSES = ['main', 'lane', 'alley', 'plaza', 'court'];
+/* per-class value of an era table (streetEras.json): the class's own entry, else '*' */
+const byCls = (t, cls) => (Object.hasOwn(t, cls) ? t[cls] : t['*']);
 const D = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 export const polyLen = p => {
  let s = 0;
@@ -68,8 +73,8 @@ export function curvesToList(c) {
   if (pts.length < 2) continue;
   const w = c.attrs?.width?.[i];
   const cls = c.attrs?.class?.[i];
-  const width = Number.isFinite(w) && w > 0.5 ? w : cls === 'main' ? 6 : cls === 'alley' ? 2.6 : cls === 'plaza' ? 14 : 4;
-  list.push({ pts, width, cls: CLASSES.includes(cls) ? cls : width >= 5.5 ? 'main' : width >= 3.2 ? 'lane' : 'alley' });
+  const width = Number.isFinite(w) && w > 0.5 ? w : cls === 'main' ? RC.town.main : cls === 'alley' ? RC.town.alley : cls === 'plaza' ? RC.town.plaza : RC.town.lane;
+  list.push({ pts, width, cls: CLASSES.includes(cls) ? cls : width >= RC.guess.main ? 'main' : width >= RC.guess.lane ? 'lane' : 'alley' });
  }
  return list;
 }
@@ -109,13 +114,8 @@ function cutByCircle(pts, cx, cz, r) {
  runs.push({ pts: cur, inside });
  return runs.filter(r => r.pts.length > 1 && polyLen(r.pts) > 0.05);
 }
-const surfaceFor = (cls, era) => {
- if (era === 'modern') return cls === 'court' ? { surface: 'pavers', pattern: 'running' } : { surface: 'asphalt', pattern: 'none' };
- if (cls === 'plaza') return { surface: 'fan', pattern: 'fan' };
- if (cls === 'court') return { surface: 'herringbone', pattern: 'herringbone' };
- if (cls === 'main') return { surface: 'setts', pattern: 'running' };
- return { surface: 'cobble', pattern: 'stones' };
-};
+/* paving of a class: modern table only for era 'modern', every other era paves old */
+const surfaceFor = (cls, era) => ({ ...byCls(ERA[era === 'modern' ? 'modern' : 'old'].surface, cls) });
 /* ribbon specs. opts: era old|modern|mixed, coreX/coreZ/coreR (mixed: cobble core, asphalt outside), kerbs, sidewalks, markings, seed */
 export function planStreets(list, { era = 'old', coreX = 0, coreZ = 0, coreR = 60, kerbs = true, sidewalks = true, markings = true, seed = 1 } = {}) {
  const out = [];
@@ -124,7 +124,7 @@ export function planStreets(list, { era = 'old', coreX = 0, coreZ = 0, coreR = 6
   zones.forEach((z, k) => {
    const old = z.era === 'old';
    const sf = surfaceFor(st.cls, z.era);
-   const modern = !old;
+   const E = ERA[old ? 'old' : 'modern'];
    out.push({
     id: `s${i}.${k}`,
     street: i,
@@ -133,10 +133,10 @@ export function planStreets(list, { era = 'old', coreX = 0, coreZ = 0, coreR = 6
     cls: st.cls,
     era: z.era,
     ...sf,
-    gutter: old ? (st.cls === 'main' ? 'edge' : 'center') : 'edge',
-    kerb: (old ? st.cls === 'main' || st.cls === 'plaza' : st.cls !== 'alley') && kerbs,
-    sidewalk: modern && sidewalks && (st.cls === 'main' || st.cls === 'lane') ? 2.5 : 0,
-    markings: modern && markings && (st.cls === 'main' || st.cls === 'lane'),
+    gutter: byCls(E.gutter, st.cls),
+    kerb: byCls(E.kerb, st.cls) && kerbs,
+    sidewalk: sidewalks ? byCls(E.sidewalk, st.cls) : 0,
+    markings: byCls(E.markings, st.cls) && markings,
     seed: (seed * 7919 + i * 131 + k) | 0
    });
   });

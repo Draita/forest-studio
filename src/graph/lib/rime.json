@@ -1,0 +1,6 @@
+{
+  "_doc": "rime (freezing fog): the fog density ramp sstep(fog[0], fog[1], density) that scales S.nature.rime (features/frost.js, features/plants.js, nature.js, ground.frostPlace); icicle sources near the camera: props within propNear m, at most propEdges edges each (gen/frost.js iceJobs)",
+  "fog": [0.003, 0.03],
+  "propNear": 80,
+  "propEdges": 18
+}

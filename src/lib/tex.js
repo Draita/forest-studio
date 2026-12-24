@@ -1,16 +1,15 @@
 import * as THREE from 'three/webgpu';
 import { createNoise4D } from 'simplex-noise';
-import { mul, sstep } from './util.js';
+import { mul, sstep, normH } from './util.js';
 
 export function normTex(N, f, k = 2) {
- const n4 = createNoise4D(mul(N + k * 97)), h = new Float32Array(N * N), T = 6.2832;
- for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = i / N * T, b = j / N * T; h[j * N + i] = f((u, v, s = 1) => n4(Math.cos(a) * u * s, Math.sin(a) * u * s, Math.cos(b) * v * s, Math.sin(b) * v * s), i / N, j / N); }
- return hNorm(N, h, k);
+ return hNorm(N, normH(createNoise4D, N, f, k), k);
 }
-export function hNorm(N, h, k) {
+/* flip: the texture uploads flipped (CanvasTexture's default), so canvas rows run against v and the green slope is h[j+1] - h[j-1]; pass false for flipY = false maps (birds.js) */
+export function hNorm(N, h, k, flip = true) {
  const c = Object.assign(document.createElement('canvas'), { width: N, height: N }), x = c.getContext('2d'), id = x.createImageData(N, N);
  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-  const H_ = (a, b) => h[((b + N) % N) * N + (a + N) % N], dx = (H_(i - 1, j) - H_(i + 1, j)) * k, dy = (H_(i, j - 1) - H_(i, j + 1)) * k, l = Math.hypot(dx, dy, 1), o = (j * N + i) * 4;
+  const H_ = (a, b) => h[((b + N) % N) * N + (a + N) % N], dx = (H_(i - 1, j) - H_(i + 1, j)) * k, dy = (H_(i, j - 1) - H_(i, j + 1)) * (flip ? -k : k), l = Math.hypot(dx, dy, 1), o = (j * N + i) * 4;
   id.data[o] = (dx / l * .5 + .5) * 255; id.data[o + 1] = (dy / l * .5 + .5) * 255; id.data[o + 2] = (1 / l * .5 + .5) * 255; id.data[o + 3] = 255;
  }
  x.putImageData(id, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.NoColorSpace; t.userData.h = h; return t;

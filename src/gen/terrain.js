@@ -4,6 +4,7 @@
 import { createNoise2D } from 'simplex-noise';
 import { mul, sstep, wrapA } from '../lib/util.js';
 import { SNOW } from './snow.js';
+import { MF, flatLake, riverT } from '../macro/field.js';
 
 const N1 = 301, NN = N1 * N1, CS = 8, G = 115, lerp = (a, b, t) => a + (b - a) * t, cl = (v, a, b) => Math.min(b, Math.max(a, v));
 let EC = { key: '', f: null }, T0 = null, ST = null, HFN = null;
@@ -13,9 +14,9 @@ const DX = [1, -1, 0, 0, 1, 1, -1, -1], DZ = [0, 0, 1, -1, 1, -1, 1, -1], DD = [
 // ---------- erosion ----------
 // Heights are normalised (std 8 units, 1 cell = 1 unit) so the same constants work for every hills value; the resulting change is rescaled to a soft 0.15-0.75 m amplitude at the end.
 function erode(T, n) {
- const key = [T.seed, T.hills, T.scale].join(); if (EC.key === key) return EC.f;
+ const mac = T.macro && MF.M, key = mac ? [T.seed, T.hills, T.scale, MF.key, T.lake ? [T.lakeX, T.lakeZ, T.lakeR] : 0].join() : [T.seed, T.hills, T.scale].join(); if (EC.key === key) return EC.f; /* world.on: hv includes M' (same as graph/lib/erode.js) */
  const k = T.scale, r = createNoise2D(mul(T.seed * 31 + 7)), hv = new Float32Array(NN); let m = 0, m2 = 0;
- for (let j = 0, p = 0; j < N1; j++) for (let i = 0; i < N1; i++, p++) { const x = -450 + i * 3, z = -450 + j * 3, v = (n(x * k, z * k) * .7 + n(x * k * 2.7 + 9, z * k * 2.7) * .3) * T.hills + n(x / 14 + 41, z / 14 - 9) * .06 + r(x / 45, z / 45) * .5 + r(x / 17 + 9, z / 17) * .2; hv[p] = v; m += v; m2 += v * v; } // same hills formula as H(), plus a little fixed relief so a flat map still drains
+ for (let j = 0, p = 0; j < N1; j++) for (let i = 0; i < N1; i++, p++) { const x = -450 + i * 3, z = -450 + j * 3, v = (n(x * k, z * k) * .7 + n(x * k * 2.7 + 9, z * k * 2.7) * .3) * T.hills + n(x / 14 + 41, z / 14 - 9) * .06 + r(x / 45, z / 45) * .5 + r(x / 17 + 9, z / 17) * .2 + (mac ? flatLake(T, x, z, MF.M(x, z)) : 0); hv[p] = v; m += v; m2 += v * v; } // same hills formula as H(), plus a little fixed relief so a flat map still drains
  m /= NN; const sc = 8 / Math.max(Math.sqrt(m2 / NN - m * m), .05); for (let p = 0; p < NN; p++) hv[p] = (hv[p] - m) * sc;
  const h0 = hv.slice(), rc = new Int32Array(NN).fill(-1), A = new Float32Array(NN).fill(1), S = new Float32Array(NN);
  for (let j = 1; j < N1 - 1; j++) for (let i = 1; i < N1 - 1; i++) { const p = j * N1 + i; let b = 1e-5, o = -1; for (let d = 0; d < 8; d++) { const q = p + DZ[d] * N1 + DX[d], s = (hv[p] - hv[q]) / DD[d]; if (s > b) { b = s; o = q; } } rc[p] = o; } // steepest of 8 neighbours; pits and the border keep -1
@@ -64,8 +65,8 @@ function trace(T, H, rnd) {
 }
 // ---------- river ----------
 // centripetal Catmull-Rom through points [x, z] (as THREE.CatmullRomCurve3 draws it in the pen overlay), ~2 m apart, kept on the map
-function crSample(pts) {
- const Pp = pts.map(p => [cl(p[0], -440, 440), cl(p[1], -440, 440)]), n = Pp.length, out = [Pp[0]], g = i => Pp[cl(i, 0, n - 1)];
+function crSample(pts, lim = 440) { // lim 450 for a macro river (plan 3b), so it meets the macro ribbon on the edge
+ const Pp = pts.map(p => [cl(p[0], -lim, lim), cl(p[1], -lim, lim)]), n = Pp.length, out = [Pp[0]], g = i => Pp[cl(i, 0, n - 1)];
  for (let i = 0; i < n - 1; i++) {
   let p0 = g(i - 1), p1 = g(i), p2 = g(i + 1), p3 = g(i + 2);
   if (i === 0) p0 = [2 * p1[0] - p2[0], 2 * p1[1] - p2[1]];
@@ -86,7 +87,7 @@ function crSample(pts) {
 function river(T, H, rnd) {
  const n2 = createNoise2D(rnd), CG = 12, NG = 76, NN2 = NG * NG, h = new Float32Array(NN2), W = T.riverW ?? 8, lk = T.lake, R2 = T.lakeR * 1.35, p0 = i => -450 + i * CG;
  let P;
- if (T.riverPath?.length > 1) P = crSample(T.riverPath); // a drawn course (S.terrain.riverPath): a smooth curve through the points, no meanders
+ if (T.riverPath?.length > 1) P = crSample(T.riverPath, T.riverLim); // a drawn course (S.terrain.riverPath): a smooth curve through the points, no meanders
  else {
  for (let j = 0; j < NG; j++) for (let i = 0; i < NG; i++) h[j * NG + i] = H(p0(i), p0(j));
  const lo = Float32Array.from(h).sort()[NN2 * .2 | 0], ax = T.shape === 'valley' || T.shape === 'ridge' ? Math.abs(Math.cos(T.shapeA)) >= Math.abs(Math.sin(T.shapeA)) : rnd() < .5, t0 = (rnd() - .5) * 500, t1 = (rnd() - .5) * 500;
@@ -120,6 +121,7 @@ function river(T, H, rnd) {
   let s = 0, c = 0; for (let o = -25; o <= 25; o++) { const j = i + o; if (j >= 0 && j < L) { s += raw[j]; c++; } } hm = Math.min(hm - .003, s / c);
   w[i] = cl(W * (.85 + .3 * (.5 + .5 * n2(i / 60, 21))) * (.85 + .3 * i / L) * (1 + .1 * n2(i / 11, 51) + .05 * n2(i / 3.5, 52)), 3.5, 15); /* + ragged width, so the banks are never parallel */ wm = Math.max(wm, w[i]);
   bed[i] = hm - (1.2 + .6 * (.5 + .5 * n2(i / 40, 41))) * (lakeEnd ? sstep(0, 12, L - 1 - i) : 1); }
+ if (T.riverEdge) for (let i = 0; i < L; i++) bed[i] += (flatLake(T, X[i], Z[i], MF.M(X[i], Z[i])) + .25 - (T.riverIce ? .09 : .75) - bed[i]) * sstep(410, 450, Math.max(Math.abs(X[i]), Math.abs(Z[i]))); // macro river (3b): over the blend band the ice rises to the macro ribbon (M + 0.25 m)
  return { x: X, z: Z, tx, tz, w, bed, n: L, river: true, open: !T.riverIce, ex: Math.max(0, wm / 2 - 1.5) };
 }
 
@@ -145,7 +147,7 @@ function iceTex(THREE, n2, L, ae) {
  }
  const pa = 2 * ae / W, ps = L / Hh;
  for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) { const p = j * W + i, gx = (HI[p - (i > 0)] - HI[p + (i < W - 1)]) / (2 * pa), gy = (HI[p + W * (j < Hh - 1)] - HI[p - W * (j > 0)]) / (2 * ps), l = Math.hypot(gx, gy, 1); const d = inn.data; d[p * 4] = (gx / l * .5 + .5) * 255; d[p * 4 + 1] = (gy / l * .5 + .5) * 255; d[p * 4 + 2] = (.5 / l + .5) * 255; d[p * 4 + 3] = 255; }
- const T = [cc, rr, nn].map((c, m) => { c.getContext('2d').putImageData([ic, ir, inn][m], 0, 0); const t = new THREE.CanvasTexture(c); t.anisotropy = 8; t.colorSpace = m ? THREE.NoColorSpace : THREE.SRGBColorSpace; return t; });
+ const T = [cc, rr, nn].map((c, m) => { c.getContext('2d').putImageData([ic, ir, inn][m], 0, 0); const t = new THREE.CanvasTexture(c); t.anisotropy = 8; t.colorSpace = m ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.userData.own = true; /* main.js clear(shore) frees own textures */ return t; });
  return T;
 }
 
@@ -299,6 +301,7 @@ function rvTex(THREE, n2, L, ae, rocks) {
   const t = new THREE.CanvasTexture(c);
   t.anisotropy = 8;
   t.colorSpace = m ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+  t.userData.own = true; /* main.js clear(shore) frees own textures */
   return t;
  });
 }
@@ -380,7 +383,7 @@ export const GT = {
  // height as rendered inside the fine stream ribbon (else null: the caller falls back to the 3 m grid)
  ht(x, z, Hg) { if (!ST?.on || !near(x, z)) return null; const g = Hg(x, z); return g + (HFN(x, z) - g) * (1 - sstep(4 + Q.ex, 8.6 + Q.ex, Q.d)); },
  prep(T, noise, H) { 
-  const t0 = performance.now(); T0 = T; ST = null; HFN = H; this.snk = null; EC.f = erode(T, noise); this.ms = performance.now() - t0; if (!T.stream && !T.river) return;
+  const t0 = performance.now(); T0 = T; ST = null; HFN = H; this.snk = null; EC.f = erode(T, noise); this.ms = performance.now() - t0; T = riverT(T); if (!T || !T.stream && !T.river) return; // world.on: only the macro river (3b), no auto-streams
   const str = T.stream ? trace(T, H, mul(T.seed * 977 + 13)) : [], cells = new Array(G * G);
   if (T.river) { const rv = river(T, H, mul(T.seed * 641 + 29)); rv && str.push(rv); } str.forEach((s, k) => { const rr = s.river ? 2 : 1; for (let i = 0; i < s.n; i++) { const cx = (s.x[i] + 450) / CS | 0, cz = (s.z[i] + 450) / CS | 0; for (let b = -rr; b <= rr; b++) for (let a = -rr; a <= rr; a++) { const x = cx + a, z = cz + b; if (x < 0 || z < 0 || x >= G || z >= G) continue; (cells[z * G + x] ??= []).push(k << 11 | i); } } });
   if (str.length) ST = { str, cells, on: false };

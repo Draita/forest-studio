@@ -5,7 +5,8 @@ import { mul } from './lib/util.js';
 import { REAL } from './gen/trees.js';
 import { rg, ri, pk, f1, SKY, CON, BIR, MIX, BRD, SHORE, M, MOODS } from './gen/moods.js';
 export { rg, ri, pk, f1, SKY, M, MOODS };
-const FIG = [['group', { variant: 'Standing alone', tone: .95 }], ['group', { variant: 'Lone walker', tone: .95 }], ['person', { who: 'man', pose: 'stand', mirror: false, tone: .95 }], ['group', { variant: 'Mother and child', tone: .95 }], ['group', { variant: 'Parent and child walking', tone: .95 }]];
+import C from './inspire.json' with { type: 'json' }; /* composition presets: figure subjects, subject tree / figure framing, foreground dressing (grass, rocks, a prop) */
+const FIG = C.fig, SJ = C.subject, GR = C.grass, RK = C.rocks, PR = C.prop;
 // o.mood forces a mood; o.cam = { x, z, tx, tz, s: S.cam copy, rel: serialize().cam } keeps the existing camera and composes the scene around it
 export function inspire(seed, o = {}) {
  const r = mul((seed | 0) * 7919 + 13), pm = pk(r, MOODS), name = o.mood ?? pm, m = M[name], K = o.cam, lake = !!m.lake;
@@ -26,7 +27,8 @@ export function inspire(seed, o = {}) {
  const sp = () => r() < con ? [pk(r, CON), true] : [pk(r, m.br), false];
  // a stand = one 'trees' object; width/depth are padded 4 m inside the wanted area because the clump generator spills about that far out
  const stand = (uc, vc, w, d, n, h, ex = {}) => { if (w < 6 || !clear(uc, vc, w, d)) return; const [p, lf] = ex.sp ?? sp(), [x, z] = W(uc, vc);
-  O.push(['trees', { preset: p, leaves: lf, count: Math.max(1, n | 0), width: f1(w, 1), depth: f1(d, 1), seed: ri(r, [1, 9999]), scale: f1(Math.min(1.6, h / REAL[p])), vary: .35, snow: f1(rg(r, [.15, .45])), well: .6 }, [x, 0, z], th]); };
+  const o = ['trees', { preset: p, leaves: lf, count: Math.max(1, n | 0), width: f1(w, 1), depth: f1(d, 1), seed: ri(r, [1, 9999]), scale: f1(Math.min(1.6, h / REAL[p])), vary: .35, snow: f1(rg(r, [.15, .45])), well: .6 }, [x, 0, z], th];
+  if (n >= .5) O.push(o); }; // a stand that rounds to no tree (the lone-tree moods' near-0 density) stays empty; its draws are still taken, so the rest of the seed is unchanged
  const side = (v, g, ext, d, n, h) => { for (const sg of [-1, 1]) { const out = g + ext, w = out - g - 8; stand(sg * (g + out) / 2, v, w, d, n * dens, h); } };
  // subject distance D along the view axis
  const D = lake ? lv + R + 12 : ri(r, m.D), su = f1(rg(r, [-1, 1]) * Math.max(5, vh(D) * m.gap) * .3, 1);
@@ -38,18 +40,68 @@ export function inspire(seed, o = {}) {
  { const vn = rg(r, [11, 18]); side(vn, Math.max(6, vh(vn) * m.gap * .9), ri(r, [14, 30]), rg(r, [8, 14]), ri(r, [2, 5]), rg(r, [12, 18])); }
  // subject
  const [sx, sz] = W(su, D); let ty = eye + D * .07;
- if (m.subj === 'shore' || m.subj === 'tree') { const [p, lf] = m.subj === 'shore' ? [pk(r, SHORE), false] : r() < con ? ['Pine Large', true] : [pk(r, m.br), false]; O.push(['trees', { preset: p, leaves: lf, count: 1, seed: ri(r, [1, 9999]), scale: f1(Math.min(1.6, rg(r, [16, 22]) / REAL[p])), snow: f1(rg(r, [.2, .45])) }, [sx, 0, sz], th + rg(r, [0, 6.28])]); if (m.subj === 'shore') ty = eye + D * .075; }
- else if (m.subj === 'figure') { const [k, p] = pk(r, FIG); O.push([k, { ...p }, [sx, 0, sz], th + Math.PI + rg(r, [-.7, .7])]); ty = 1.3; }
- else ty = eye + D * .03;
+ if (m.subj === 'shore' || m.subj === 'tree') { const [p, lf] = m.subj === 'shore' ? [pk(r, SHORE), false] : r() < con ? [SJ.conifer, true] : [pk(r, m.br), false]; O.push(['trees', { preset: p, leaves: lf, count: 1, seed: ri(r, [1, 9999]), scale: f1(Math.min(1.6, rg(r, m.sh ?? SJ.h) / REAL[p])), snow: f1(rg(r, m.tsn ?? SJ.snow)), well: SJ.well }, [sx, 0, sz], th + rg(r, [0, 6.28])]); if (m.subj === 'shore') ty = eye + D * SJ.shoreTy; }
+ else if (m.subj === 'figure') { const [k, p] = pk(r, FIG); O.push([k, { ...p }, [sx, 0, sz], th + Math.PI + rg(r, SJ.figTurn)]); ty = SJ.figTy; }
+ else ty = eye + D * SJ.otherTy;
  // trail: a footpath from just ahead of the camera through the gap to (and past) the subject
  if (!lake && (m.subj === 'trail' || r() < (m.trail ?? 0))) { const n = 7, e = D + (m.subj === 'trail' ? 24 : 10), ph = rg(r, [0, 6.28]), am = rg(r, [.5, 1.6]), path = [...Array(n)].map((_, i) => { const v = 2 + (e - 2) * i / (n - 1), t = v / D; return W(f1((t < 1 ? su * t : su) + Math.sin(ph + v * .12) * am, 1), v); });
   O.push(['trail', { length: 30, stride: f1(rg(r, [.55, .75])), wander: .08, walkers: 1, seed: ri(r, [1, 999]), color: '#7a838b', depth: .16, drag: .5, age: .15, path }, [0, 0, 0], 0]); }
  // ground cover and a prop beside the path, in the foreground only (never in the lake)
- if (!lake) { if (r() < (m.grass ?? 0)) { const v = rg(r, [8, 14]); O.push(['scatter', { type: 'dry grass', count: ri(r, [120, 300]), width: 2 * vh(v) + 14, depth: 14, seed: ri(r, [1, 999]), scale: 1.1, snow: .3, color: '#4f4536' }, P3(0, v + 4), th]); }
-  if (r() < .35) { const v = rg(r, [9, 16]), u = pk(r, [-1, 1]) * (vh(v) * .55 + 3); O.push(['scatter', { type: 'rocks', count: ri(r, [6, 12]), width: 12, depth: 8, seed: ri(r, [1, 999]), scale: .6, snow: .8, color: '#5d5a55' }, P3(u, v), th]); }
-  if (r() < .3) { const v = rg(r, [10, 16]), u = pk(r, [-1, 1]) * (vh(v) * .5 + 3.5), [x, z] = W(u, v); O.push(['prop', { type: pk(r, ['fallen log', 'tree stump']), seed: ri(r, [1, 999]), scale: f1(rg(r, [.8, 1.2])), snow: .6 }, [x, 0, z], rg(r, [0, 6.28])]); } }
+ if (!lake) { if (r() < (m.grass ?? 0)) { const v = rg(r, GR.v); O.push(['scatter', { type: GR.type, count: ri(r, GR.count), width: 2 * vh(v) + GR.pad, depth: GR.depth, seed: ri(r, [1, 999]), scale: GR.scale, snow: GR.snow, color: GR.color }, P3(0, v + GR.ahead), th]); }
+  if (r() < RK.p) { const v = rg(r, RK.v), u = pk(r, [-1, 1]) * (vh(v) * RK.side + RK.off); if (!m.bare) O.push(['scatter', { type: RK.type, count: ri(r, RK.count), width: RK.width, depth: RK.depth, seed: ri(r, [1, 999]), scale: RK.scale, snow: RK.snow, color: RK.color }, P3(u, v), th]); }
+  if (r() < PR.p) { const v = rg(r, PR.v), u = pk(r, [-1, 1]) * (vh(v) * PR.side + PR.off), [x, z] = W(u, v); if (!m.bare) O.push(['prop', { type: pk(r, PR.types), seed: ri(r, [1, 999]), scale: f1(rg(r, PR.scale)), snow: PR.snow }, [x, 0, z], rg(r, [0, 6.28])]); } }
  // camera: focused on the subject (autofocus off, so the distance is the one composed here)
  const [tx, tz] = [sx, sz], foc = f1(Math.hypot(tx - cx, tz - cz), 1);
  s.cam = K ? { ...K.s } : { focal, fStop: fst, aspect: asp, af: false, focus: foc, eye: f1(eye, 1) }; s.art = { preset: art };
+ if (m.exp) s.render = { exposure: f1(rg(r, m.exp)) };
+ if (m.nat != null) s.nature = { amount: m.nat };
+ if (m.clouds) s.clouds = { cover: f1(rg(r, m.clouds[0])), dark: f1(rg(r, m.clouds[1])), streak: f1(rg(r, m.clouds[2])), dir: ri(r, [0, 359]) };
  return { u: 2, mood: name, s, cam: K ? K.rel : [f1(cx, 1), f1(eye, 2), f1(cz, 1), tx, f1(ty, 1), tz], objs: O };
+}
+/* 10 km world: turn a framed scene (camera, objects, lake, trail path; all about the origin) to the heading whose skyline shows the most separate ridge layers,
+   each one rising above the last as seen from eye height, with the top of the skyline low in the frame (negative space). M(x, z) = macro height over the window ground; H(x, z) = macro + horizon ring height (optional) for the 5-60 km view.
+   Deterministic: 24 headings, the first best wins. Returns the turn (radians) */
+export function aimWorld(st, M, H) {
+ const [cx, cy, cz, tx, , tz] = st.cam,
+  h0 = Math.atan2(tx - cx, tz - cz);
+ let best = -1e9,
+  phi = 0;
+ for (let k = 0; k < 24; k++) {
+  const a = h0 + (k / 24) * 6.2832,
+   sa = Math.sin(a),
+   ca = Math.cos(a);
+  let top = -1,
+   layers = 0,
+   lastD = 0;
+  for (let d = 300; d < 6000; d *= 1.12) {
+   const e = Math.atan((M(cx + sa * d, cz + ca * d) - cy) / d);
+   if (e > top + 0.002) {
+    if (d > lastD * 1.6) layers++;
+    lastD = d;
+    top = e;
+   }
+  }
+  /* real peaks over the horizon (up to 0.12 rad) score, a flat run-out at the edge costs */
+  const s = Math.min(layers, 4) - Math.max(0, top - 0.1) * 30 - (k ? 0 : -0.01) + (H ? Math.min(top, 0.12) * 8 - (top < 0.01 ? 1 : 0) : 0);
+  if (s > best) {
+   best = s;
+   phi = (k / 24) * 6.2832;
+  }
+ }
+ if (!phi) return 0;
+ const c = Math.cos(phi),
+  s = Math.sin(phi),
+  R = (x, z) => [x * c + z * s, -x * s + z * c];
+ const [ax, az] = R(cx, cz),
+  [bx, bz] = R(tx, tz);
+ st.cam = [ax, cy, az, bx, st.cam[4], bz];
+ for (const o of st.objs) {
+  const [x, z] = R(o[2][0], o[2][2]);
+  o[2] = [x, o[2][1], z];
+  o[3] = (o[3] ?? 0) + phi;
+  if (o[1].path) o[1].path = o[1].path.map(([px, pz]) => R(px, pz));
+ }
+ const T = st.s.terrain;
+ if (T?.lake) [T.lakeX, T.lakeZ] = R(T.lakeX, T.lakeZ);
+ return phi;
 }

@@ -1,6 +1,6 @@
 /*
  * roofs/pyramidal - four triangles meeting at one apex over the box centre (rectangles; other outlines use the straight skeleton).
- * Apex height = short half-width * tan(pitch), so the long sides keep the pitch. Height rule after OSM2World (tordanik, MIT) PyramidalRoof.
+ * Apex height = short half-width * tan(pitch), so the long sides keep the pitch.
  */
 import { RAD, rectBox, toWorld, face, pushFace } from './common.js';
 import { skeletonRoof } from './skeleton.js';

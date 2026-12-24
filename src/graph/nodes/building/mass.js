@@ -9,6 +9,8 @@ import { defineNode, num, int, enumOf } from '../../core/define.js';
 import { T } from '../../core/types.js';
 import { insetEdges, bbox, centroid } from '../../lib/poly.js';
 import { normSpec, mul, styleOf, rr, clamp, fin } from './common.js';
+import { STYLE_IDS } from './styles/index.js';
+import LOOK from '../../../gen/buildingLook.json' with { type: 'json' };
 
 const edgeLen = (r, i) => Math.hypot(r[(i + 1) % r.length][0] - r[i][0], r[(i + 1) % r.length][1] - r[i][1]);
 
@@ -76,7 +78,11 @@ export function massStage(spec, o, ground) {
  let prev = s.footprint;
  for (let k = 0; k < n; k++) {
   const h = (k === 0 ? S.groundH : sh) * (0.96 + 0.08 * rng());
-  const f = { h: clamp(h, 1.8, 12), inset: 0, jetty: 0 };
+  /* church tower (narrow church footprint, buildingLook.json church.tower): one tall storey of `height` m, exempt from the 12 m storey clamp up to maxFloorH */
+  const TW = LOOK.church.tower;
+  const bb = bbox(s.footprint);
+  const tower = S.id === 'church' && Math.min(bb.x1 - bb.x0, bb.z1 - bb.z0) <= TW.maxSide;
+  const f = { h: tower && k === 0 ? clamp(TW.height * (0.96 + 0.08 * rng()), 1.8, TW.maxFloorH) : clamp(h, 1.8, 12), inset: 0, jetty: 0 };
   if (k >= 1 && k <= 2 && jet > 0.01) {
    const grown = insetEdges(prev, s.walls.map(w => (w.party ? 0 : -jet)));
    if (grown) {
@@ -100,6 +106,7 @@ export default defineNode({
  cost: 'fast',
  inputs: {
   spec: T.BuildingSpec,
+  style: enumOf(['keep', ...STYLE_IDS], 'keep'),
   ground: T.Field,
   floors: int(0, { min: 0, max: 12 }),
   storeyH: num(0, { min: 0, max: 6, unit: 'm' }),

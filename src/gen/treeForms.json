@@ -1,0 +1,134 @@
+{
+ "about": "Growth forms of the macro forest's conifer (the spruce, preset Pine Large) besides the stand trees (variants 0-2, one crown base each by light: 0 the shaded edge, 1 inside, 2 deep inside). Each form is one more variant of the same layer, grown by the same species group with other numbers: gp = node parameter overrides (silhouette crown base, whorl spacing), height = the variant's own height in m (0 = the preset's). shape = the macro shape id (trees.js, after the species shapes 0-14 and the snags 15-16), variant = its index in the layer (pts[6]), form = the id the impostor and Render picks use. Open grown: edge and lone trees keep the crown almost down to the snow. Young: the mantle of 2-10 m trees along a stand edge. crownLow 0: the form sets the crown base itself, not the pine template's share of open-grown trees.",
+ "stand": {
+  "variants": [
+   0,
+   1,
+   2
+  ],
+  "form": 0,
+  "height": 0,
+  "gp": {
+   "silhouette": {
+    "crownBase": 0.24,
+    "crownBaseTo": 0.5,
+    "crownLow": 0
+   }
+  },
+  "byVariant": {
+   "0": {
+    "silhouette": {
+     "crownBase": 0.16,
+     "crownBaseTo": 0.3
+    }
+   },
+   "1": {
+    "silhouette": {
+     "crownBase": 0.34,
+     "crownBaseTo": 0.5
+    }
+   },
+   "2": {
+    "silhouette": {
+     "crownBase": 0.46,
+     "crownBaseTo": 0.62
+    }
+   }
+  }
+ },
+ "open": {
+  "shape": 17,
+  "variant": 3,
+  "form": 1,
+  "height": 0,
+  "gp": {
+   "silhouette": {
+    "crownBase": 0.02,
+    "crownBaseTo": 0.09,
+    "profile": {
+     "pts": [
+      [
+       0,
+       1.2
+      ],
+      [
+       0.25,
+       1.04
+      ],
+      [
+       0.5,
+       0.78
+      ],
+      [
+       0.75,
+       0.42
+      ],
+      [
+       1,
+       0.07
+      ]
+     ]
+    },
+    "crownLow": 0
+   },
+   "whorls": {
+    "spacing": 0.58
+   }
+  }
+ },
+ "young": {
+  "shape": 18,
+  "variant": 4,
+  "form": 2,
+  "height": 9,
+  "gp": {
+   "silhouette": {
+    "crownBase": 0,
+    "crownBaseTo": 0.06,
+    "crownLow": 0
+   }
+  }
+ },
+ "pick": {
+  "about": "chunkTrees: the form of a conifer from the stand strength t = smoothstep of q0 (trees.js STB) at the tree and at probes 7, 13 and 22 m round it. Under weak: lone trees (t below it) are open grown or young. Edge: a probe on weak ground (t below edge) puts the tree in the mantle: young with the odds by distance, else open, the rest the shaded-edge stand tree (variant 0, crown from 16-30 %), 'inner' of the rest the middle stand tree (variant 1, 34-50 %), the others deep inside variant 2 (46-62 %). Young trees are 2-10 m. Inside, heights differ: a few emergent tops, some suppressed.",
+  "weak": 0.5,
+  "edge": 0.38,
+  "lone": 1.0,
+  "probes": [
+   7,
+   13,
+   22
+  ],
+  "young": [
+   0.4,
+   0.15,
+   0.03
+  ],
+  "open": [
+   0.45,
+   0.35,
+   0.07
+  ],
+  "youngH": [
+   2,
+   10
+  ],
+  "emergent": [
+   0.07,
+   1.2,
+   0.14
+  ],
+  "suppressed": [
+   0.18,
+   0.7,
+   0.14
+  ],
+  "shade": [
+   1,
+   1,
+   0.55
+  ],
+  "deep": 0.65,
+  "loneYoung": 0.2
+ }
+}

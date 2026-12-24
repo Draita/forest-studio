@@ -12,17 +12,12 @@
 import * as G from '../core/graph.js';
 import { Evaluator } from '../core/eval.js';
 import { registry } from '../core/registry.js';
+import SK from './sketchTree.json' with { type: 'json' };
 
-const CONIFER_REACH = [[0, 0.885], [0.25, 0.68], [0.5, 0.47], [0.75, 0.26], [1, 0.04]];
+/* per species data: sketchTree.json */
+const CONIFER_REACH = SK.coniferReach;
 /* fam: conifer | broad; tex: species name the bark and twig textures know; preset: legacy preset name kept on the layer (bark, wells, snow) */
-export const SPECIES = {
- Pine: { fam: 'conifer', tex: 'Pine' },
- Spruce: { fam: 'conifer', tex: 'Pine' },
- Oak: { fam: 'broad', tex: 'Oak' },
- Beech: { fam: 'broad', tex: 'Beech' },
- Ash: { fam: 'broad', tex: 'Ash' },
- Birch: { fam: 'broad', tex: 'Birch' }
-};
+export const SPECIES = SK.species;
 export const SPECIES_LIST = Object.keys(SPECIES);
 export const DEF_CFG = { sp: 'Oak', size: 1, crown: 1, density: 1, snow: 0.5, leaves: false, seed: 7 };
 export const CFG_LIM = { size: [0.5, 1.6, 0.05], crown: [0.5, 1.6, 0.05], density: [0.4, 2, 0.05], snow: [0, 1, 0.01], seed: [1, 999, 1] };
@@ -83,12 +78,7 @@ export function sketchTreeGraph(cfg, stroke, reg = registry) {
   radius = 'radius';
   step('radius', 'curve.pipeRadius', { mode: 'taper', tip: 0.004, slenderness: R2(33 / c.size), flare: 0.55, limbRatio: 0.2, limbPerMeter: 0.016, taperExp: 1.8 });
  } else {
-  const fx = {
-   Oak: { cb: 0.34, ct: 0.68, prof: [[0, 0.62], [0.35, 1], [0.7, 0.8], [1, 0.3]], ang: 64, angT: 45, lr: [[6, 0.692], [12, 0.683], [20, 0.61]], leaf: 0.5, mode: 'spiral', grav: -0.02, wan: 0.25, lean: 0.12, sl: 27 },
-   Beech: { cb: 0.3, ct: 0.7, prof: [[0, 0.7], [0.4, 1], [0.75, 0.8], [1, 0.3]], ang: 48, angT: 40, lr: [[6, 0.6], [12, 0.58], [20, 0.52]], leaf: 0.38, mode: 'spiral', grav: 0.02, wan: 0.18, lean: 0.05, sl: 30 },
-   Ash: { cb: 0.42, ct: 0.7, prof: [[0, 0.55], [0.4, 0.95], [0.75, 0.8], [1, 0.35]], ang: 52, angT: 42, lr: [[6, 0.5], [12, 0.46], [20, 0.4]], leaf: 0.42, mode: 'opposite', grav: 0, wan: 0.2, lean: 0.06, sl: 31 },
-   Birch: { cb: 0.4, ct: 0.75, prof: [[0, 0.5], [0.4, 0.8], [0.75, 0.7], [1, 0.25]], ang: 38, angT: 30, lr: [[6, 0.4], [12, 0.38], [20, 0.34]], leaf: 0.28, mode: 'spiral', grav: -0.06, wan: 0.3, lean: 0.1, sl: 40 }
-  }[c.sp];
+  const fx = structuredClone(SK.broad[c.sp]); /* a fresh copy: prof goes into the graph params */
   const sp3 = tab([[6, 0.12], [12, 0.308], [20, 0.801]], H) / c.density;
   const lr = tab(fx.lr, H) * c.crown;
   step('silhouette', 'tree.silhouette', { crownBase: fx.cb, crownTop: fx.ct, profile: { pts: fx.prof } });

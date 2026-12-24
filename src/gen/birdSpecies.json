@@ -1,0 +1,8 @@
+{
+  "_doc": "birds (gen/birds.js). species: s size (crow-sized model = 1), v cruise speed (m/s), hz wingbeat rate, tail end shape of the procedural body (+ notched, - rounded fan), baked: uses the baked crow model (assets/local/crow.glb.txt) when present. defaults: the object's parameters (route: id of a flight path the flock follows; follow 0-1 how tightly; pace speed factor)",
+  "species": {
+    "crow": { "s": 1, "v": 9.5, "hz": 3.2, "tail": -0.03, "baked": true },
+    "small bird": { "s": 0.4, "v": 7, "hz": 11, "tail": 0.06 }
+  },
+  "defaults": { "kind": "perched", "species": "crow", "tint": "#1b1b1f", "count": 5, "seed": 1, "t": 8, "spread": 30, "alt": 40, "route": "", "follow": 0.7, "pace": 1 }
+}

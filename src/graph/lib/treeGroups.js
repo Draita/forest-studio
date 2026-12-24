@@ -173,6 +173,8 @@ function treeGraph(kind, p, seed, hh) {
 }
 
 const evs = new Map();
+/* a scene replace (groupGeo.js shapesFrom): the evaluators of the last scene's species go (each caches up to 256 MB) */
+export const clearGroups = () => evs.clear();
 export function growGroup(p, seed, hh = 0) {
  const kind = kindOf(p);
  if (!kind) return null;

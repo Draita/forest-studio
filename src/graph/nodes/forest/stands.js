@@ -2,12 +2,14 @@
    (what nature.js buildLife keeps as ST from o.userData.W / o.userData.wp). Tiny adapter, pure.
    Inputs: `layers` (host / tree layers: already-built { W, con, sn, seed } rows, used as they are: exact crown and height from the grown meshes),
            `points` (forest.generate stands Points: r, h, con per tree, preferred), `scene` (legacy.forest scene: objs [['trees', p, [x, y, z], yaw]] with frozen p.pts rows [x, z, size k, ...] local to the layer).
-   From a scene the rows are estimated: world position = layer position + yaw-rotated local point, h = REAL height of the preset x scale x k, crown = 12 % (conifer) / 28 % of h.
+   From a scene the rows are estimated: world position = layer position + yaw-rotated local point, h = REAL height of the preset x scale x k, crown = CROWN.stands x h (12 % conifer / 28 %;
+   forest.generate's own estimate uses 17 / 26 %, both kept in gen/forestSpecies.json).
    Output `stands`. */
 import { defineNode } from '../../core/define.js';
 import { T } from '../../core/types.js';
 import { REAL, CON } from '../../lib/legacy.js';
 import { legacyHost } from '../../lib/legacyHost.js';
+import { CROWN } from '../../../gen/forest.js';
 
 export default defineNode({
  id: 'forest.stands',
@@ -49,7 +51,7 @@ export default defineNode({
    const real = (REAL[p.preset] ?? 12) * (p.scale ?? 1);
    const W = p.pts.map(t => {
     const h = real * (t[2] ?? 1);
-    return [cx + t[0] * c + t[1] * s, cz - t[0] * s + t[1] * c, h * (con ? 0.12 : 0.28), h];
+    return [cx + t[0] * c + t[1] * s, cz - t[0] * s + t[1] * c, h * (con ? CROWN.stands.conifer : CROWN.stands.broadleaf), h];
    });
    stands.push({ W, con, sn: p.snow ?? 0.5, seed: p.seed | 0 });
   }

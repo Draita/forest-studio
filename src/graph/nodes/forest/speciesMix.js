@@ -10,23 +10,13 @@
 import { defineNode, num, enumOf } from '../../core/define.js';
 import { T } from '../../core/types.js';
 import { copy } from '../../lib/points.js';
-import { sstep, clamp, isUnset } from '../../lib/fields.js';
+import { sstep, isUnset } from '../../lib/fields.js';
 import { fbm } from '../../lib/noise.js';
+/* one source with gen/forest.js: the species registry (gen/forestSpecies.json), the mix presets, site and age rules (gen/forestMixes.json) */
+import { SP, SPECIES as KEYS, MIXES, SHORE, AGE_NOISE, mixWeights, siteWeights, maturity, isVeteran, spacingOf, sizeOf } from '../../../gen/forest.js';
 
-/* spacing range, mature height (m) and real height of the preset */
-export const SPECIES = [
- { id: 'spruce', d: [2.5, 4], h: 30, real: 26 },
- { id: 'beech', d: [4, 7], h: 27, real: 28 },
- { id: 'hornbeam', d: [3.8, 6], h: 21, real: 18 },
- { id: 'birch', d: [3, 5], h: 20, real: 20 },
- { id: 'alder', d: [3.2, 5.5], h: 16, real: 20 }
-];
-const CAT = {
- spruce: () => [1, 0.04, 0.02, 0.12, 0],
- mixed: q => [0.35 + 0.6 * q.e + 0.5 * Math.min(1, q.s * 2.5) + 0.3 * q.nf, 0.65 * (1 - q.e) + 0.1, 0.25 * (1 - q.e), 0.15, 0],
- broadleaf: q => [0.06 + 0.15 * q.e, 0.8 * (1 - q.e) + 0.25, 0.45, 0.1, 0],
- birch: q => [0.15 + 0.15 * q.e, 0.05, 0.02, 1, 0.05]
-};
+/* spacing range, mature height (m) and real height of the preset, by species index */
+export const SPECIES = KEYS.map(id => ({ id, d: SP[id].d, h: SP[id].h, real: SP[id].real }));
 
 export default defineNode({
  id: 'forest.speciesMix',
@@ -40,7 +30,7 @@ export default defineNode({
   core: T.Field,
   clearing: T.Field,
   shore: T.Field,
-  mix: enumOf(['spruce', 'mixed', 'broadleaf', 'birch', 'custom'], 'mixed'),
+  mix: enumOf(Object.keys(MIXES), 'mixed'),
   wSpruce: num(0, { min: 0, max: 100, unit: '%' }),
   wBeech: num(0, { min: 0, max: 100, unit: '%' }),
   wHornbeam: num(0, { min: 0, max: 100, unit: '%' }),
@@ -92,32 +82,20 @@ export default defineNode({
    const c = hasClear ? i.clearing.sample(x, z) : 0;
    const core = hasCore ? i.core.sample(x, z) : 1;
    const q = { e: (h[k] - hlo) / Math.max(hhi - hlo, 1), s: s[k], nf: nf[k] };
-   const w = (mix === 'custom' ? wt : CAT[mix](q)).slice();
-   w[3] += 0.9 * c + 0.7 * (1 - core);
-   w[0] *= 1 - 0.5 * c;
-   if (wet) {
-    const sh = i.shore.sample(x, z);
-    const m = 1 - sstep(8, 30, sh);
-    w[4] += 1.4 * m;
-    w[3] += 0.9 * m;
-    w[0] *= 1 - 0.8 * m;
-    w[1] *= 1 - 0.6 * m;
-   }
+   const w = siteWeights(mix === 'custom' ? wt.slice() : mixWeights(mix, q), c, core, wet ? 1 - sstep(SHORE.from, SHORE.to, i.shore.sample(x, z)) : undefined);
    let t = r() * w.reduce((a, b) => a + b, 0);
    let sp = 0;
-   for (let j = 0; j < 5; j++) {
+   for (let j = 0; j < KEYS.length; j++) {
     sp = j;
     if ((t -= w[j]) <= 0) break;
    }
-   const nz = fbm(x / 40 + 5, z / 40 + 8, 44);
-   const m = clamp(0.18 + 0.85 * core * (0.7 + 0.3 * (0.5 + 0.5 * nz)) - 0.55 * c + 0.1 * gauss(), 0.05, 1.05);
-   const d = SPECIES[sp].d;
+   const nz = fbm(x / AGE_NOISE[0] + AGE_NOISE[1], z / AGE_NOISE[0] + AGE_NOISE[2], AGE_NOISE[3]);
+   const m = maturity(core, c, nz, gauss());
    species[k] = sp;
    mat[k] = m;
-   spacing[k] = d[0] + (d[1] - d[0]) * Math.min(1, m);
-   vet[k] = m > 0.8 && r() < 0.07 ? 1 : 0;
-   const hgt = SPECIES[sp].h * (0.16 + 0.84 * Math.min(1, m)) * Math.exp(0.17 * gauss()) * (vet[k] ? 1.22 : 1);
-   o.scale[k] = clamp(hgt / SPECIES[sp].real, 0.1, 1.6);
+   spacing[k] = spacingOf(KEYS[sp], m);
+   vet[k] = isVeteran(m, r) ? 1 : 0;
+   o.scale[k] = sizeOf(KEYS[sp], m, gauss(), vet[k]);
   }
   Object.assign(o.attrs, { species, mat, spacing, vet });
   return { points: o };

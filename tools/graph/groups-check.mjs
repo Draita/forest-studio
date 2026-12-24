@@ -5,7 +5,7 @@
  * 2. demo: fernsAvoidPathsFollowMoisture keeps ferns off the paths and puts them on wetter ground
  * 3. L3 equivalence (the tolerances come from the group's meta.tolerance):
  *    legacyForest vs gen/forest.js forest()   point count, bounding box, species mix (same terrain, no water)
- *    legacyFloor  vs gen/floor.js floorRules  density field RMS per layer, accepted fern count (the real floorRules source is evaluated here)
+ *    legacyFloor  vs graph/lib/floorPlace.js floorRules  density field RMS per layer, accepted fern count (the real floorRules is imported here)
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,8 +19,7 @@ const { defineNode, enumOf } = await imp('src/graph/core/define.js');
 const { T, hashAny, makePoints } = await imp('src/graph/core/types.js');
 const { TiledField } = await imp('src/graph/core/tiles.js');
 const { Evaluator, outputHashes } = await imp('src/graph/core/eval.js');
-const { mul, sstep } = await imp('src/lib/util.js');
-const { createNoise2D } = await imp('src/graph/lib/noise.js');
+const { mul } = await imp('src/lib/util.js');
 const { forest } = await imp('src/gen/forest.js');
 
 const fails = [];
@@ -210,11 +209,8 @@ const errs = [];
 /* 3b. L3 floor */
 {
  const tol = groups.legacyFloor.meta.tolerance;
- const src = readFileSync(join(rootDir, 'src/gen/floor.js'), 'utf8');
- const a = src.indexOf('const RULES');
- const b = src.indexOf('// ---------- geometry', a);
- const trunkR = t => t[3] / (t[4] ? 70 : 60);
- const floorRules = new Function('mul', 'sstep', 'createNoise2D', 'trunkR', src.slice(a, b).replace('export function', 'function') + '\nreturn floorRules;')(mul, sstep, createNoise2D, trunkR);
+ const trunkR = t => t[3] / (t[4] ? 70 : 60); /* same as floorPlace.js */
+ const { floorRules } = await imp('src/graph/lib/floorPlace.js');
  const ht = (x, z) => 5 * Math.sin(x / 17) * Math.cos(z / 23) + 3 * Math.sin((x - z) / 9) + 0.05 * x;
  const depth = (x, z) => 0.25 + 0.2 * Math.sin(x / 13 + z / 29);
  const wet = (x, z) => Math.hypot(x - 20, z + 15) < 8;

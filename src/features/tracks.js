@@ -23,20 +23,20 @@ export function trackMesh({ P, U, C, I }) {
  g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
  g.setIndex(I);
  g.computeVertexNormals();
- PRM ??= new THREE.MeshPhysicalMaterial({
+ /* a snowMat clone: sss, userData.snowL (main.js lqMats gives it the Live nodes) and the snow colour; the print atlas replaces the 12 m snow tiles, no crust clearcoat as before */
+ PRM ??= Object.assign(snowMat.clone(), {
   map: printAtlas().map,
   normalMap: printAtlas().nor,
+  roughnessMap: null,
+  clearcoat: 0,
   alphaTest: 0.5,
   vertexColors: true,
-  color: snowMat.color,
-  roughness: snowMat.roughness,
-  sheen: snowMat.sheen,
-  sheenRoughness: snowMat.sheenRoughness,
-  sheenColor: snowMat.sheenColor,
   polygonOffset: true,
   polygonOffsetFactor: -2,
   polygonOffsetUnits: -2
  });
+ PRM.normalScale.setScalar(1);
+ PRM.color.copy(snowMat.color); /* the cache follows a snow colour change at the next rebuild */
  LIFE.add(Object.assign(new THREE.Mesh(g, PRM), { receiveShadow: true, name: 'tracks' }));
 }
 // registry entry (src/features.js): defaults, limits and GUI rows per state section, the LIFE builder, the path-tracer switch

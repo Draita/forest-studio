@@ -1,0 +1,7 @@
+{
+ "grown": { "main": 8, "lane": 5 },
+ "town": { "main": 6, "lane": 4, "alley": 2.6, "plaza": 14 },
+ "bridge": 8,
+ "track": { "min": 2, "ofLane": 0.75 },
+ "guess": { "main": 5.5, "lane": 3.2 }
+}

@@ -5,6 +5,9 @@
  */
 import { defineNode, num, bool, color } from '../../core/define.js';
 import { T } from '../../core/types.js';
+import { WORLD_DEFAULTS } from '../../migrate.js';
+
+const D = WORLD_DEFAULTS.fog; /* the one copy of state.js DEF().fog in the graph */
 
 export default defineNode({
  id: 'atmosphere.fog',
@@ -14,20 +17,20 @@ export default defineNode({
  cost: 'fast',
  inputs: {
   pockets: T.Volume,
-  on: bool(true),
-  density: num(0.013, { min: 0.002, max: 0.06, step: 0.0005 }),
-  color: color('#e3e8ee'),
-  glow: num(1.7, { min: 0.6, max: 2.2, step: 0.01 }),
-  height: num(70, { min: 10, max: 150, step: 1 }),
-  aniso: num(0.6, { min: 0.2, max: 0.85, step: 0.01 }),
-  falloff: num(0.7, { min: 0, max: 1, step: 0.01 })
+  on: bool(D.on),
+  density: num(D.density, { min: 0.0001, max: 0.336, step: 0.0001 } /* 10 km .. 3 m of visibility at the default falloff */),
+  color: color(D.color),
+  glow: num(D.glow, { min: 0.6, max: 2.2, step: 0.01 }),
+  height: num(D.height, { min: 10, max: 150, step: 1 }),
+  aniso: num(D.aniso, { min: 0.2, max: 0.85, step: 0.01 }),
+  falloff: num(D.falloff, { min: 0, max: 1, step: 0.01 })
  },
  outputs: {
   fog: T.Volume
  },
  run(i) {
   const p = i.pockets?.items?.find(it => it.kind === 'pockets');
-  const o = { on: i.on, density: i.density, color: i.color, glow: i.glow, height: i.height, aniso: i.aniso, falloff: i.falloff, pockets: p ? p.pockets : 8 };
+  const o = { on: i.on, density: i.density, color: i.color, glow: i.glow, height: i.height, aniso: i.aniso, falloff: i.falloff, pockets: p ? p.pockets : D.pockets };
   return { fog: { items: [{ kind: 'fog', ...o }] } };
  }
 });

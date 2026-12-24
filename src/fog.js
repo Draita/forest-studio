@@ -3,6 +3,7 @@ import { cvs } from './lib/dom.js';
 import * as THREE from 'three/webgpu';
 import {
  mix,
+ vec2 as tV2,
  fog as tFog,
  uniform as tUni,
  float as tF,
@@ -10,7 +11,6 @@ import {
  positionView as tPV,
  texture as tTex,
  equirectUV,
- vec2 as tV2,
  positionWorldDirection as tDir,
  smoothstep as tSmooth,
  positionWorld as tPW,
@@ -19,20 +19,25 @@ import {
 } from 'three/tsl';
 import { FogVolumeNodeMaterial } from 'gpt/webgpu/materials/FogVolumeNodeMaterial.js';
 import { FogVolumeMaterial } from 'gpt/materials/surface/FogVolumeMaterial.js';
-import { createNoise3D } from 'simplex-noise';
+import { fogMain } from 'gpt/webgpu/nodes/medium.wgsl.js';
+import { createNoise3D, createNoise4D } from 'simplex-noise';
 import { D2R, mul } from './lib/util.js';
 import { S, clampS } from './state.js';
 import { pcam, ctlC, scene, sky } from './view.js';
 import { H, Ht } from './terrainField.js';
 import { ampAt } from './graph/lib/windstate.js';
 import { dirty, V3, terrain, traced, active } from './main.js';
+import { MF } from './macro/field.js';
+import { valleyOff, setValleyRef } from './macro/atmos.js';
+import { groundH } from './macro/wire.js';
+import FOGP from './fog.json' with { type: 'json' };
 
 // ---------- fog / snowfall ----------
 // fog density by height: exp(-k (y - base)) from -4 m to the fog height, the same in the editor and the tracer (vendor/gpt patched to integrate it exactly). FT / FKN / fogW only set the
 // falloff (from the old hand-tuned profile) and the normalisation that keeps the density slider's total column of fog
 // render-group uniforms: written every render call. Default (object-group) uniforms only reach the GPU when the mesh/material changes, so the fog froze at its load-time value and a split view's top pass (FOGD 0) never differed
-const FT = [0, 0.06, 0.14, 0.3, 0.6, 0.7, 0.85, 1],
- FKN = [4.4, 3.4, 1.7, 0.85, 0.3, 0.27, 0.22, 0.2],
+const FT = FOGP.profile.t /* height share of the fog layer */,
+ FKN = FOGP.profile.k /* relative density there at Ground hugging 1 (fog.json) */,
  fogW = fo => FT.map((t, i) => (1 + (FKN[i] - 1) * fo) * (t <= 0.7 ? 1 : (s => s * s * (3 - 2 * s))((1 - t) / 0.3))),
  fogAvg = w => w.reduce((a, x, i) => (i ? a + ((FT[i] - FT[i - 1]) * (x + w[i - 1])) / 2 : 0), 0);
 const rUni = v => tUni(v).setGroup(renderGroup),
@@ -40,26 +45,36 @@ const rUni = v => tUni(v).setGroup(renderGroup),
  FTOP = rUni(66),
  FKK = rUni(0.04),
  FOGK = rUni(0.6),
+ /* world.on (10 km macro world): FARK 1 drops the hard 2.4-3.1 km fade to solid fog, so the haze is the optical depth law all the way to 60 km; FOGCAP raises the 440 m caps of the sky and reflection haze */
+ FARK = rUni(0),
+ FOGCAP = rUni(440),
  fogOD = (() => {
-  const m = tCP.y.add(tPW.y).mul(0.5),
+  const vo = valleyOff(tPW.xz) /* phase 5: the layer drapes over the low-passed macro land at the point (0 without the world) */,
+   b0 = FB0.add(vo),
+   b1 = FTOP.add(vo),
+   m = tCP.y.add(tPW.y).mul(0.5),
    hh = tCP.y.sub(tPW.y).abs().mul(0.5).max(0.5),
-   a = m.sub(hh).clamp(FB0, FTOP),
-   b = m.add(hh).clamp(FB0, FTOP),
+   a = m.sub(hh).clamp(b0, b1),
+   b = m.add(hh).clamp(b0, b1),
    x = b.sub(a).mul(FKK).max(1e-5);
-  return tExp(a.sub(FB0).mul(FKK).negate())
+  return tExp(a.sub(b0).mul(FKK).negate())
    .mul(b.sub(a))
    .mul(tF(1).sub(tExp(x.negate())).div(x))
    .div(hh.mul(2));
  })(); // mean of exp(-k (y - base)) over the height span the camera->point ray crosses (0 outside the layer)
 export const FOGC = rUni(new THREE.Color()),
- FOGD = rUni(0);
+ FOGD = rUni(0),
+ FOGE = rUni(1); /* editor haze on (1) / off (0) per pass: a Live pane draws its own fog, the Editor panes beside it keep this one */
 export let fogD0 = 0;
-export { FB0, FTOP, FKK, FOGK }; // height-falloff uniforms for live/volfog.js
+export { FB0, FTOP, FKK, FOGK, FOGCAP, FARK };
+export const FPK = 0.3 / 0.65; /* tracer fog slab / editor haze density with valley pockets on (applyFog); Live's froxel fogDk uses the same ratio */
+export const fogWorld = on => ((FARK.value = on ? 1 : 0), (FOGCAP.value = on ? 60000 : 440)); // height-falloff uniforms for live/volfog.js
 scene.fogNode = tFog(
  FOGC,
  tF(1)
   .sub(tExp(tPV.length().negate().mul(FOGD).mul(fogOD)))
-  .max(tSmooth(2400, 3100, tPV.length()).mul(FOGD.sign()))
+  .max(tSmooth(2400, 3100, tPV.length()).mul(FOGD.sign()).mul(tF(1).sub(FARK)))
+  .mul(FOGE)
 ); // by distance, not view depth, so the haze doesn't shift as the camera turns; the terrain's far edge (450 m) melts fully into the fog
 // the edit-view sky gets the same haze, for the fog a ray crosses up to the slab tops (FOGK = column mean / bottom density) (all of it at and below the horizon), so sky and fogged ground meet without a seam
 export const FOGH = rUni(0),
@@ -67,6 +82,57 @@ export const FOGH = rUni(0),
  BGF = rUni(1),
  BGD = rUni(1),
  BGS = rUni(0); /* Live: the haze veil never darkens the sky (the tracer's in-scatter is lit by the same env, so fog only adds light to the sky) */ /* likewise the haze density scale (Live: the tracer's thinner slab) */ /* scale of the sky haze colour: 1 in the editor, Live dims it by the fog layer's diffuse transmission (live/froxel.js ambT) */
+// clouds over the edit / Live sky (S.clouds; the env and the tracer keep the cloudless sky, so ground light and exposure hold): a baked tiling fBm on a
+// plane above the camera, its coordinates squeezed along the wind (streak) and smeared by 5 taps for the long-exposure look; cover thresholds it, dark shades the cloud base.
+// After three.js SkyMesh (MIT, examples/jsm/objects/SkyMesh.js: clouds from a baked tiling noise texture on a sky plane), reimplemented for this sky.
+const CLU = { cover: rUni(0), dark: rUni(0), streak: rUni(0), dir: rUni(new THREE.Vector2(1, 0)) },
+ /* full size and repeat wrap from the start (a 1x1 placeholder kept a clamped sampler); the data is filled on first use */
+ clTex = Object.assign(new THREE.DataTexture(new Uint8Array(256 * 256 * 4), 256, 256), { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true }),
+ clMake = () => {
+  /* 256² periodic fBm: 4D simplex on a torus, so the texture tiles; 5 octaves, built once on first use (~0.2 s) */
+  const N = 256,
+   n4 = createNoise4D(mul(911)),
+   d = clTex.image.data;
+  for (let y = 0; y < N; y++)
+   for (let x = 0; x < N; x++) {
+    const a = (x / N) * 6.2832,
+     b = (y / N) * 6.2832;
+    let v = 0,
+     A = 0.5;
+    for (let o = 0, f = 1; o < 5; o++, f *= 2, A *= 0.5) v += A * n4(Math.cos(a) * f, Math.sin(a) * f, Math.cos(b) * f, Math.sin(b) * f);
+    d.fill(Math.max(0, Math.min(255, (v * 0.6 + 0.5) * 255)), (y * N + x) * 4, (y * N + x) * 4 + 4);
+   }
+  clTex.needsUpdate = true;
+  clTex.made = true;
+ },
+ clouds = (() => {
+  const y = tDir.y,
+   h = y.max(0.03).add(0.1),
+   px = tDir.x.div(h),
+   pz = tDir.z.div(h),
+   u = px.mul(CLU.dir.x).add(pz.mul(CLU.dir.y)),
+   v = pz.mul(CLU.dir.x).sub(px.mul(CLU.dir.y)),
+   q = tV2(u.mul(tF(1).sub(CLU.streak.mul(0.92))), v).mul(0.06);
+  let n = tF(0);
+  for (let k = 0; k < 5; k++) {
+   const o = tV2(CLU.streak.mul((k - 2) * 0.05), 0);
+   n = n.add(tTex(clTex, q.add(o)).r.mul(0.65).add(tTex(clTex, q.mul(2.3).add(o.mul(2.3)).add(0.37)).r.mul(0.35)));
+  }
+  n = n.div(5);
+  const fade = tSmooth(0, 0.18, y),
+   c = tSmooth(tF(1).sub(CLU.cover).sub(0.12), tF(1.2).sub(CLU.cover), n).mul(fade);
+  return tF(1).sub(c.mul(CLU.dark)).add(tF(1).sub(c).mul(CLU.cover).mul(fade).mul(0.08));
+ })();
+export function applyClouds() {
+ clampS('clouds');
+ const c = S.clouds;
+ if (c.cover > 0 && !clTex.made) clMake();
+ CLU.cover.value = c.cover;
+ CLU.dark.value = c.dark;
+ CLU.streak.value = c.streak;
+ CLU.dir.value.set(Math.cos(c.dir * D2R), Math.sin(c.dir * D2R));
+ dirty('env');
+}
 /* the sky as a cubic B-spline over its 256-row texture (4 bilinear taps, Sigg & Hadwiger 2005): plain bilinear made the gradient piecewise linear in elevation, a slope kink every 0.7 deg that read as
  concentric rings around the zenith in Live's sky and fog (the tracer's noise hides them). Level 0: the texture has no mips */
 const skyBs = (uvN) => {
@@ -87,7 +153,7 @@ const skyBs = (uvN) => {
  const t = (x, y) => tTex(sky, tV2(x, y)).level(0);
  return t(u0.x, u0.y).mul(g0.x).add(t(u1.x, u0.y).mul(g1.x)).mul(g0.y).add(t(u0.x, u1.y).mul(g0.x).add(t(u1.x, u1.y).mul(g1.x)).mul(g1.y));
 };
-const skyC = skyBs(equirectUV(tDir)).mul(BGI);
+const skyC = skyBs(equirectUV(tDir)).mul(BGI).mul(clouds);
 scene.backgroundNode = mix(
  skyC,
  mix(FOGC.mul(BGF), FOGC.mul(BGF).max(skyC), BGS),
@@ -96,7 +162,7 @@ scene.backgroundNode = mix(
    FOGD.mul(BGD)
     .mul(FOGK)
     .negate()
-    .mul(FOGH.div(tDir.y.max(1e-3)).min(440))
+    .mul(FOGH.div(tDir.y.max(1e-3)).min(FOGCAP))
   )
  )
 );
@@ -108,14 +174,27 @@ export const fogK = () => {
  fogVis2m = d => 3.912 / (d * fogK()),
  FV = {
   get m() {
-   return Math.round(fogVis2m(S.fog.density));
+   const v = fogVis2m(S.fog.density);
+   return v < 100 ? Math.round(v * 10) / 10 : Math.round(v);
   },
   set m(v) {
-   S.fog.density = +(3.912 / (v * fogK())).toFixed(5);
+   S.fog.density = +(3.912 / (v * fogK())).toPrecision(6);
+   S.fog.on = true; /* a visibility was asked for: with the fog switched off the slider did nothing */
   }
  };
 // the tracer's fog: a single round layer (48-gon: a square's corners made the horizon haze thicker looking diagonally) with height falloff (vendor/gpt, patched: heightFalloff / heightBase)
-let fogFall = [0.04, -4];
+let fogFall = [0.04, -4],
+ fogAt = null; /* 10 km map: where the layer was last anchored */
+/* the layer sits on the ground under the camera there (a layer fixed at the map's centre was left behind: no visibility setting did anything a few km out or up a mountain). True when it moved */
+export const fogFollow = () => {
+ if (!MF.M) return false;
+ const p = pcam.position;
+ if (fogAt && Math.hypot(p.x - fogAt[0], p.z - fogAt[1]) < 60 && Math.abs(p.y - fogAt[2]) < 12) return false;
+ applyFog();
+ return true;
+};
+/* the 10 km map's main layer in the tracer is decided from the ray's height (vendor/gpt nodes/medium.wgsl.js "fogMain"), not by hitting its cylinder: the mesh is hidden there and its numbers go in as uniforms. Pockets, wisps and banks stay meshes */
+export const fogAnalytic = (t = traced()) => !!(t && MF.M);
 const fogBoxes = [0].map(() => {
  const b = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1, 48), new FogVolumeNodeMaterial());
  b.userData.raster = b.material;
@@ -124,6 +203,8 @@ const fogBoxes = [0].map(() => {
  return b;
 });
 // flakes: camera-facing quads with a soft gaussian alpha (no hard edges), so near ones read as soft specks/streaks, not opaque chips
+import WX from './gen/weather.json' with { type: 'json' };
+const FK = WX.flake; /* near-flake size / stretch / tone: gen/weather.json flake */
 export const flakeMat = new THREE.MeshStandardMaterial({
  color: '#ffffff',
  emissive: '#c8d0dc',
@@ -131,7 +212,9 @@ export const flakeMat = new THREE.MeshStandardMaterial({
  roughness: 0.9,
  transparent: true,
  opacity: 0.85,
- depthWrite: false,
+ /* a flake writes its depth and discards its thin rim: Live's AO, GI and fog read the depth buffer, and a depth-less flake took the light of the ground behind it (dark specks, and near flakes as squares) */
+ depthWrite: true,
+ alphaTest: 0.3,
  side: THREE.DoubleSide,
  map: (() => {
   const N = 64,
@@ -169,7 +252,8 @@ export function buildSnow() {
   v = new THREE.Vector3(),
   sc = new THREE.Vector3(),
   qr = new THREE.Quaternion(),
-  wh = new THREE.Color(1, 1, 1);
+  wh = new THREE.Color(1, 1, 1),
+  wn = new THREE.Color(FK.nearTone, FK.nearTone, FK.nearTone);
  snowMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), flakeMat, F.count);
  const dd = new Float32Array(F.count),
   cq = pcam.getWorldQuaternion(new THREE.Quaternion());
@@ -183,11 +267,11 @@ export function buildSnow() {
      : Math.cbrt(27 + r() * (F.area ** 3 - 27));
   v.set((r() * 2 - 1) * d * th, (r() * 2 - 1) * d * tv, -d).applyMatrix4(pcam.matrixWorld);
   dd[i] = d;
-  const z = F.size * 0.9 *(0.25 + r() ** 2.5 * 1.35) * (nr ? 2.5 : d > F.area * 0.5 ? 0.7 : 1);
+  const z = F.size * 0.9 *(0.25 + r() ** 2.5 * 1.35) * (nr ? FK.nearSize : d > F.area * 0.5 ? 0.7 : 1);
   const ang = F.streak > 0 ? (F.wind + (r() - 0.5) * 8) * D2R : r() * 6.2832;
   q.copy(cq).multiply(qr.set(0, 0, Math.sin(ang / 2), Math.cos(ang / 2))); // real flakes 2-5 mm, a few clumps, more tiny far ones; full random roll unless streaked by wind
-  snowMesh.setMatrixAt(i, m.compose(v, q, sc.set(z, z + (F.streak > 0 ? 0.05 * F.streak * (0.8 + r() * 0.4) : 0), z)));
-  snowMesh.setColorAt(i, wh); // streak: fall ~1 m/s × shutter (slider = shutter × 10 s); white, sky glow (emissive) so no grey specks in shade
+  snowMesh.setMatrixAt(i, m.compose(v, q, sc.set(z, z * (nr ? FK.nearStretch : 1) + (F.streak > 0 ? 0.05 * F.streak * (0.8 + r() * 0.4) : 0), z)));
+  snowMesh.setColorAt(i, nr ? wn : wh); // streak: fall ~1 m/s × shutter (slider = shutter × 10 s); white, sky glow (emissive) so no grey specks in shade
  }
  snowMesh.computeBoundingSphere();
  snowMesh.userData.b = { m: snowMesh.instanceMatrix.array.slice(), d: dd, h: tv, q0: pcam.quaternion.clone(), p0: pcam.position.clone() };
@@ -218,7 +302,7 @@ export function snowAt(t) {
    r = Math.abs(hsh(i)),
    r2 = Math.abs(hsh(i + 0.5)),
    fall = wrapB((0.7 + 0.5 * r) * t, h),
-   dr = wrapB((0.3 + 0.5 * r2) * t, h) + 0.12 * Math.sin(t * 1.3 + i);
+   dr = wrapB((0.3 + 0.5 * r2) * t, h) + 0.12 * (Math.sin(t * 1.3 + i) - Math.sin(i));
   for (let c = 0; c < 3; c++) {
    v.fromArray(b.m, o + c * 4)
     .applyQuaternion(dq)
@@ -250,6 +334,7 @@ export const tintFog = () => {
   fogCol(b.userData.raster.color).multiplyScalar(k);
   fogTr(b.userData.trace, b.userData.tk ?? S.fog.glow);
  });
+ syncFogMain();
 };
 // valley-fog pockets: 2 nested domes (bigger = thinner) per hollow of the terrain, so fog pools and edges fade instead of a flat sheet.
 // the tracer sums nested volumes (stack of 4: slab + 3 layers), so pockets are kept apart and every layer gets its own material
@@ -286,7 +371,7 @@ export const allFog = () => [...fogBoxes, ...pockets.children],
  fogShow = b => S.fog.on || fogBoxes.includes(b); // fog off still leaves clear winter air (~1.2 km visibility, no pockets): real air always fades distance
 // forward-scatter glow: the traced sun lights the fog, a mild forward bias (0 -> 0.22) brightens fog looking toward the sun and leaves it flatter away from it
 const fogAn = a => Math.min(0.9, a + 0.22 * (1 - a));
-const fogDens = () => (S.fog.on ? S.fog.density : 3.912 / (AIR * fogK()));
+const fogDens = () => (S.fog.on ? S.fog.density : 3.912 / ((MF.M ? 12000 : AIR) * fogK())); // world.on: clear air carries 12 km, so the far mountains fade instead of vanishing at 1.2 km
 let pockK = '',
  slabK = '';
 // pockets are placed again only when their count or the terrain changed; slider ticks just set the material values (no new shaders)
@@ -477,10 +562,18 @@ const fogHF = b => Object.assign(b.userData.trace, { heightFalloff: fogFall[0], 
 export const fogVis = (t = traced()) => {
  pockets.visible = t;
  allFog().forEach(b => {
-  b.visible = fogShow(b) && active === pcam;
+  b.visible = fogShow(b) && (t || active === pcam) && !(t && MF.M && b === fogBoxes[0]); /* a render always looks through the camera, whatever view the editor had active: without the t it lost its fog there */
   b.material = b.userData[t ? 'trace' : 'raster'];
  });
+ syncFogMain(t); /* with the mesh: hidden here without the uniforms switched on, Render had no main layer at all */
 }; // editor preview: slabs only, the tracer adds the pockets (t: per pane, so Live / editor panes beside a Render pane keep the raster fog)
+/* the main layer's material as the kernels derive it (GLTFShadingModel writeMaterialsBuffer / getMaterialMedium): extinction = density, falloff and base height, albedo = colour, anisotropy; its height range is the mesh's */
+export const syncFogMain = (t = traced()) => {
+ const b = fogBoxes[0], m = b.userData.trace, on = fogAnalytic(t) && b.scale.y > 1;
+ fogMain.a.value.set(m.density, m.density, m.density, m.heightFalloff ?? 0);
+ fogMain.b.value.set(m.heightBase ?? 0, b.position.y + b.scale.y / 2, on ? 1 : 0, 0);
+ fogMain.c.value.set(m.color.r, m.color.g, m.color.b, m.scatterAnisotropy ?? 0);
+};
 export const applyFog = () => {
  clampS('fog');
  const f = S.fog,
@@ -493,37 +586,55 @@ export const applyFog = () => {
  const E = FT.map(t => -4 + t * f.height),
   E1 = -4 + 0.085 * f.height;
  // ground mist follows the land: lift every slab top so the dense bottom layer covers the hills around the scene (75th percentile of terrain within 240 m + 2 m), else trees up a slope stand above the haze and read as pasted on
- const hs = [];
- for (let x = -240; x <= 240; x += 30) for (let z = -240; z <= 240; z += 30) hs.push(Ht(ctlC.target.x + x, ctlC.target.z + z));
+ const hs = [],
+  W = MF.M,
+  G = W ? groundH(Ht) : Ht,
+  o = W ? pcam.position : ctlC.target;
+ for (let x = -240; x <= 240; x += 30) for (let z = -240; z <= 240; z += 30) hs.push(G(o.x + x, o.z + z));
  hs.sort((a, b) => a - b);
  const lift = Math.max(0, hs[Math.floor(hs.length * 0.75)] + 2 - E1);
- for (let i = 1; i < E.length; i++) E[i] += lift;
+ if (W) {
+  /* anchored: from 4 m under the ground at the camera (or the land around it, when that is higher) up through the fog height */
+  const g = Math.max(hs[Math.floor(hs.length * 0.75)], G(o.x, o.z));
+  for (let i = 0; i < E.length; i++) E[i] += g;
+  fogAt = [o.x, o.z, o.y];
+ } else for (let i = 1; i < E.length; i++) E[i] += lift;
  // one fog layer whose density falls off exponentially with height (the tracer integrates it exactly: no slab steps). The falloff follows the profile's drop from the ground to 60% of its height, and at least
  // to 1/6 at the top so the layer's lid never reads as an edge; ground density stays fd * w0 / avg, so eye-level visibility (the slider) is unchanged
  const y0 = E[0],
   y1 = E[7],
   k = Math.max(Math.log(w[0] / w[4]) / (E[4] - y0), Math.log(6) / (y1 - y0)),
-  D = 5600,
+  D = W ? 40000 : 5600,
   b = fogBoxes[0];
  FB0.value = y0;
  FTOP.value = y1;
+ setValleyRef(o.x, o.z); /* phase 5: the valley offset is 0 at the target, where y0 / y1 were measured */
  FKK.value = k;
  FOGK.value = (1 - Math.exp(-k * (y1 - y0))) / (k * (y1 - y0));
- fogFall = [k, y0];
- b.scale.set(D, y1 - y0, D);
- b.position.y = (y0 + y1) / 2; // 2.8 km radius: past the far hills (.5-2.5 km), so farther ridges fade more, like the editor's distance fog
+ /* the tracer's layer is flat, the editor's follows the valleys: on the 10 km map it reaches down to the lowest land within 2.5 km, thinner per metre (at most 4 x denser down there), with the
+    same density at the camera's eye */
+ let yb = y0, kt = k, dt = 1;
+ if (W) {
+  for (let x = -2500; x <= 2500; x += 250) for (let z = -2500; z <= 2500; z += 250) yb = Math.min(yb, G(o.x + x, o.z + z) - 4);
+  kt = Math.min(k, Math.log(4) / Math.max(1, y0 - yb));
+  dt = Math.exp(kt * (y0 - yb + 5.6) - k * 5.6);
+ }
+ fogFall = [kt, yb];
+ b.scale.set(D, y1 - yb, D);
+ b.position.set(W ? o.x : 0, (yb + y1) / 2, W ? o.z : 0); // 2.8 km radius: past the far hills (.5-2.5 km), so farther ridges fade more, like the editor's distance fog
  for (const m of [b.userData.raster, b.userData.trace]) {
-  m.density = fogD0 * (pk ? 0.3 / 0.65 : 1);
+  m.density = fogD0 * (pk ? FPK : 1) * dt;
   m.color.set(f.color);
   m.scatterAnisotropy = fogAn(f.aniso);
  }
- Object.assign(b.userData.trace, { heightFalloff: k, heightBase: y0 });
+ Object.assign(b.userData.trace, { heightFalloff: kt, heightBase: yb });
  b.userData.tk = f.glow * 1.3;
  fogTr(b.userData.trace, b.userData.tk); // the old bottom slabs glowed up to 1.4x: most of the fog's light now scatters near the ground
  const k0 = pockK + slabK;
- slabK = [f.on, f.height, lift.toFixed(1)].join();
+ slabK = [f.on, f.height, lift.toFixed(1), ...(W && traced() ? fogAt.map(Math.round) : [])].join(); /* only a running render has to rebuild for a moved layer: the editor and Live read it from uniforms */
  buildPockets();
  fogVis();
  tintFog();
+ syncFogMain();
  dirty(k0 === pockK + slabK ? 'mat' : 'scene');
 };

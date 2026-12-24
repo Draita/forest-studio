@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { buildFloor, floorMeshes } from '../gen/floor.js';
 import { S } from '../state.js';
 import { pcam } from '../view.js';
-import { PM } from '../gen/propmats.js';
+import { PM, snowGeo, snowClone } from '../gen/propmats.js';
 import { LIFE } from '../main.js';
 import { Ht, snDepth } from '../terrainField.js';
 
@@ -24,16 +24,18 @@ export function lifeFloor(R_, ST, TR, amt, sn) {
   depth: (x, z) => snDepth(x, z, sn),
   sd: S.terrain.seed * 101 + (S.nature.reroll | 0) * 7919,
   out,
-  wood: (k, G) => (FLW[k + G.sp] ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, ...(PM[k] ?? PM.snow)(G) }))
+  wood: floorWood
  });
  window.fsFloor.ms = performance.now() - t0;
 }
+/* log / stump snow uses the prop snow material (sss, sheen, Live glint) so it matches a placed log; snowGeo rescales its metric uv to the terrain's */
+const floorWood = (k, G) => (k === 'snow' || k === 'rsnow' ? (snowGeo(G.g[k]), (FLW[k] ??= snowClone())) : (FLW[k + G.sp] ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, ...(PM[k] ?? PM.snow)(G) })));
 // the meshes of a ground.floorPlace placement (the sink calls this; the placement already ran in the graph)
 export function lifeFloorPlaced(pl) {
  const out = new THREE.Group();
  out.name = 'floor';
  LIFE.add(out);
- window.fsFloor = floorMeshes(pl, { out, wood: (k, G) => (FLW[k + G.sp] ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, ...(PM[k] ?? PM.snow)(G) })) });
+ window.fsFloor = floorMeshes(pl, { out, wood: floorWood });
 }
 // registry entry (src/features.js): defaults, limits and GUI rows per state section, the LIFE builder, the path-tracer switch
 export default {

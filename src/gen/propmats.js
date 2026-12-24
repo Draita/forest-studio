@@ -1,12 +1,33 @@
 // ---------- prop materials: scanned Poly Haven sets (CC0) and the procedural ones (end grain, carrot, carved runes), the PM registry and propMesh ----------
 import { cvs } from '../lib/dom.js';
 import * as THREE from 'three/webgpu';
+import { normalView, materialNormal, positionWorld, materialEmissive, vertexColor, uniform, attribute, diffuseColor, float, vec3, vec4, materialColor, clamp, uv, mix, smoothstep, min, pow, vec2, floor, fract, sin, step, exp, length, Fn, If, mx_noise_float } from 'three/tsl';
 import { createNoise2D } from 'simplex-noise';
 import { mul, sstep } from '../lib/util.js';
+import { liftColors } from './bgeo.js';
 import { normTex, hNorm, AS } from '../lib/tex.js';
 import { scanBark } from './trees.js';
-import { dirty, barkTex, snowMat } from '../main.js';
+import { dirty, barkTex, snowMat, snowLiveN } from '../main.js';
 import { bakePaving } from '../lib/paving.js';
+import { STREET_NAMES } from '../lib/townClutter.js';
+import RUNES from './runes.json' with { type: 'json' };
+import ML from '../graph/nodes/building/styles/modernLook.json' with { type: 'json' };
+import { concreteSet } from './concreteTex.js';
+import { SIGN_WORDS, SIGN_ATLAS } from './signText.js';
+import { roomEmissive, shopEmissive, darkEmissive } from './roomNode.js';
+import OLDSHOP from '../graph/nodes/building/oldShop.json' with { type: 'json' };
+import { wetRoad, markWear } from './roadNode.js';
+import { wallWeather } from './wallWeather.js';
+import WW from './wallWeather.json' with { type: 'json' };
+import { wetStreak } from './snowSurface.js';
+import PAVE_WS from '../lib/paving.json' with { type: 'json' };
+const WS = PAVE_WS.snowLook.wetStreak;
+import KIT from '../lib/streetKit.json' with { type: 'json' };
+import LAMP_KIT from '../lib/lampKits.json' with { type: 'json' };
+import LOOK_B from './buildingLook.json' with { type: 'json' };
+import CARKIT from './carKit.json' with { type: 'json' };
+import SL from '../lib/stringLights.json' with { type: 'json' };
+import LOOK from './buildingLook.json' with { type: 'json' };
 
 // scanned Poly Haven (CC0) material set n (diff / nor_gl / arm, 1k): arm R = ao, G = roughness; vertex colour only tints it. rock_08 on the rocks' per-face projected uv (2.2 tiles per rock unit);
 // rough_wood (0.5 m tile, grain along v) on the hut's logs and the feeder post, wood_planks_grey (1.5 m, 5 planks, grain along v) on boards and roofs
@@ -55,9 +76,10 @@ const propTex = () =>
    snow: normTex(128, (n, u, v) => n(4, 4) * 0.6 + n(10, 10) * 0.4, 1.2)
   };
  })());
+const CT = {};
 // scanned Poly Haven sets (CC0) on the props: diff / nor_gl / arm (ao, rough, metal) at 1k; rep = tiles per metre of the props' metric uv; grey: the diffuse as a grey detail map (mean ~.78) so vertex colours set the hue (the knit)
 const PHT = {},
- phSet = (id, rep = 1, grey, ns = 1) =>
+ phSet = (id, rep = 1, grey, ns = 1, lift = 0) =>
   (PHT[id] ??= (() => {
    const L = (ch, srgb) => {
      const t = new THREE.TextureLoader().load(`${AS}textures/${id}_${ch}_1k.jpg`);
@@ -69,12 +91,13 @@ const PHT = {},
     },
     a = L('arm');
    let map = L('diff', 1);
-   if (grey) {
-    map = new THREE.CanvasTexture(cvs(1));
+   if (grey || lift) {
+    /* lift: the canvas starts at the 1k size of the scan and is filled in place (a 1x1 GPU texture is not re-created on resize) */
+    map = new THREE.CanvasTexture(cvs(lift ? 1024 : 1));
     Object.assign(map, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, colorSpace: THREE.SRGBColorSpace, anisotropy: 8 });
     map.repeat.set(rep, rep);
     new THREE.ImageLoader().load(`${AS}textures/${id}_diff_1k.jpg`, im => {
-     const c = cvs(im.width, im.height),
+     const c = lift ? map.image : cvs(im.width, im.height),
       x = c.getContext('2d');
      x.drawImage(im, 0, 0);
      const D = x.getImageData(0, 0, c.width, c.height),
@@ -83,14 +106,23 @@ const PHT = {},
      let m = 0;
      for (let i = 0; i < d.length; i += 4) m += l(i);
      m /= d.length / 4;
-     for (let i = 0; i < d.length; i += 4) d.fill(Math.min(255, (l(i) / m) * 200), i, i + 3);
+     /* lift: dark pixels (mortar joins) are scaled toward the mean luminance by lift * (1 - l / m), hue kept (buildingLook.json church.wall.mortarLift) */
+     if (!grey) {
+      /* lime joints: dark pixels blend (weight 2 * lift * (1 - l / m), clamped to 1) to the scan's mean colour x mortarCol, so the joints turn light grey-beige */
+      let mr = 0, mg = 0, mb = 0;
+      for (let i = 0; i < d.length; i += 4) { mr += d[i]; mg += d[i + 1]; mb += d[i + 2]; }
+      const n = d.length / 4, mc = LOOK_B.church.wall.mortarCol;
+      mr = (mr / n) * mc[0]; mg = (mg / n) * mc[1]; mb = (mb / n) * mc[2];
+      for (let i = 0; i < d.length; i += 4) { const k = Math.min(1, lift * 2 * Math.max(0, 1 - l(i) / m)); d[i] += (mr - d[i]) * k; d[i + 1] += (mg - d[i + 1]) * k; d[i + 2] += (mb - d[i + 2]) * k; }
+     }
+     else for (let i = 0; i < d.length; i += 4) d.fill(Math.min(255, (l(i) / m) * 200), i, i + 3);
      x.putImageData(D, 0, 0);
      map.image = c;
      map.needsUpdate = true;
      dirty('scene');
     });
    }
-   return { map, normalMap: L('nor_gl'), normalScale: new THREE.Vector2(ns, ns), aoMap: a, roughnessMap: a, metalnessMap: a, roughness: 1, metalness: 1 };
+   return { map, normalMap: L('nor_gl'), normalScale: new THREE.Vector2(ns, ns), aoMap: a, ...(lift && { aoMapIntensity: LOOK_B.church.wall.aoK }), roughnessMap: a, metalnessMap: a, roughness: 1, metalness: 1 };
   })());
 // snowman's carrot (no carrot scan on Poly Haven): orange root, pale streaks along it, ~26 uneven growth rings as shallow grooves fading round the circumference (u around, v along)
 let CRT;
@@ -127,61 +159,7 @@ const carrotTex = () =>
  })());
 // carved runes on the signpost boards: one row per board face ({ t: text, a: face aspect, s: seed }), Younger Futhark staves as polylines in glyph units (stave x = 0, height 1, y down);
 // colour = dark weathered groove, alpha = the cut (decal, alphaTest), normal map from the blurred cut (V-shaped grooves)
-const RUNE = {
- f: [
-  [0, 0, 0, 1],
-  [0, 0.35, 0.35, 0.1],
-  [0, 0.6, 0.35, 0.35]
- ],
- u: [[0, 1, 0, 0, 0.35, 0.4, 0.35, 1]],
- þ: [
-  [0, 0, 0, 1],
-  [0, 0.3, 0.3, 0.5, 0, 0.7]
- ],
- o: [
-  [0, 0, 0, 1],
-  [0, 0.2, -0.3, 0.45],
-  [0, 0.45, -0.3, 0.7]
- ],
- r: [[0, 1, 0, 0, 0.33, 0.22, 0, 0.45, 0.33, 1]],
- k: [
-  [0, 0, 0, 1],
-  [0, 0.4, 0.33, 0.1]
- ],
- h: [
-  [0, 0, 0, 1],
-  [-0.3, 0.25, 0.3, 0.65],
-  [0.3, 0.25, -0.3, 0.65]
- ],
- n: [
-  [0, 0, 0, 1],
-  [-0.25, 0.35, 0.25, 0.6]
- ],
- i: [[0, 0, 0, 1]],
- a: [
-  [0, 0, 0, 1],
-  [-0.25, 0.6, 0.25, 0.35]
- ],
- s: [[-0.15, 0, -0.15, 0.45, 0.15, 0.55, 0.15, 1]],
- t: [
-  [0, 0, 0, 1],
-  [-0.3, 0.3, 0, 0, 0.3, 0.3]
- ],
- b: [[0, 1, 0, 0, 0.3, 0.25, 0, 0.5, 0.3, 0.75, 0, 1]],
- m: [
-  [0, 0, 0, 1],
-  [-0.3, 0, 0, 0.35, 0.3, 0]
- ],
- l: [
-  [0, 0, 0, 1],
-  [0, 0, 0.33, 0.35]
- ],
- R: [
-  [0, 0, 0, 1],
-  [-0.3, 1, 0, 0.65, 0.3, 1]
- ],
- ':': []
-};
+const RUNE = RUNES.glyphs;
 const runeTex = rows => {
  const N = 1024,
   rh = N / rows.length,
@@ -271,12 +249,55 @@ const pave = kind => G => {
  }
  return { ...m };
 };
+/* street-name plaques (streetProps namePlaque): 16 rows of 512 x 64 px, white rim and capitals on cobalt enamel, one row per name */
+let plaqueT = null;
+const plaqueTex = () => {
+ if (plaqueT) return plaqueT;
+ const c = cvs(512, 1024);
+ const x = c.getContext('2d');
+ x.textAlign = 'center';
+ x.textBaseline = 'middle';
+ STREET_NAMES.forEach((t, k) => {
+  const y = k * 64;
+  x.fillStyle = '#1f3f7a';
+  x.fillRect(0, y, 512, 64);
+  x.strokeStyle = '#f4f2ec';
+  x.lineWidth = 4;
+  x.strokeRect(8, y + 7, 496, 50);
+  let px = 40;
+  x.font = `bold ${px}px Arial, sans-serif`;
+  while (x.measureText(t).width > 470 && px > 12) x.font = `bold ${(px -= 2)}px Arial, sans-serif`;
+  x.fillStyle = '#f4f2ec';
+  x.fillText(t, 256, y + 34);
+ });
+ plaqueT = new THREE.CanvasTexture(c);
+ plaqueT.colorSpace = THREE.SRGBColorSpace;
+ plaqueT.anisotropy = 4;
+ return plaqueT;
+};
+/* modern shop sign words (signText.js, modernLook.json sign): one 1024 x 128 cell per word, white capitals on transparent, tinted by the vertex colour; alpha-tested */
+let signT = null;
+const signTex = () => {
+ if (signT) return signT;
+ const A = SIGN_ATLAS;
+ const c = cvs(A.w, A.h);
+ const x = c.getContext('2d');
+ x.textBaseline = 'middle';
+ x.fillStyle = '#ffffff';
+ x.font = A.font.replace('{px}', String(Math.round((A.cell * A.capK) / 0.716)));
+ SIGN_WORDS.forEach((s, k) => x.fillText(s.w, A.pad * ((A.cell * A.capK) / 0.716), k * A.cell + A.cell / 2 + A.cell * 0.02));
+ signT = new THREE.CanvasTexture(c);
+ signT.colorSpace = THREE.SRGBColorSpace;
+ signT.anisotropy = 8;
+ return signT;
+};
 export const PM = {
+ plaque: () => ({ map: plaqueTex(), roughness: 0.35 }),
  cobble: pave('cobble'), setts: pave('setts'), herringbone: pave('herringbone'), fan: pave('fan'), asphalt: pave('asphalt'), pavers: pave('pavers'), granite: pave('granite'), slush: pave('slush'),
  mark: () => ({ roughness: 0.7 }),
  ice: () => ({ roughness: 0.12 }),
- led: (G, on) => ({ roughness: 0.4, emissive: '#f4f1e6', emissiveIntensity: on ? 30 : 1.5 }),
- tred: (G, on) => ({ roughness: 0.4, emissive: '#ff2a1a', emissiveIntensity: on ? 8 : 0 }),
+ led: (G, on) => ({ roughness: 0.6, emissive: KIT.streetLight.lightCol, emissiveIntensity: on ? KIT.streetLight.ledGain : 1.5 }),
+ tred: (G, on) => ({ roughness: 0.25, emissive: '#ff2a1a', emissiveIntensity: on ? 8 : 0 }),
  tamber: () => ({ roughness: 0.4 }),
  tgreen: () => ({ roughness: 0.4 }),
  bark: G => {
@@ -293,36 +314,169 @@ export const PM = {
  rock: () => rockMat(),
  log: () => scanMat('rough_wood'),
  plank: () => scanMat('wood_planks_grey'),
- metal: () => ({ roughness: 0.5, metalness: 0.5 }),
+ /* painted sheet metal (kick plates, spandrels, panels): metalness from buildingLook.json albedoFloor.metal (a dark metal with no environment map reads black) */
+ metal: () => ({ roughness: LOOK.albedoFloor.metalRough.base, metalness: LOOK.albedoFloor.metal }),
  plain: () => ({}),
  gwood: () => phSet('rough_wood', 2),
  twood: () => phSet('wood_table_worn', 1.5),
  paint: () => phSet('green_metal_rust', 2),
+ /* painted cast iron of the old-town lanterns (streetKit.json lantern.paint): the scan's colour and normal, the metal map dropped (a dark metal with no environment reads black), a low metalness and a satin roughness give the slight sheen */
+ lpaint: () => ({ ...phSet('green_metal_rust', 2, 1), metalnessMap: null, aoMap: null, metalness: KIT.lantern.paint.metal, roughness: KIT.lantern.paint.rough }),
  steel: () => phSet('rusty_metal_02', 3),
  knit: () => phSet('knitted_fleece', 1, 1),
  carrot: () => carrotTex(),
  rune: G => (G.rt ??= runeTex(G.rune)),
  // lamp bulb: frosted; "Light on" makes it a warm emitter (the tracer samples it as an area light; the editor adds a point light in builders.prop)
- bulb: (G, on) => (on ? { roughness: 0.4, emissive: '#ffb468', emissiveIntensity: 40 } : { roughness: 0.4 }),
+ bulb: (G, on) => (on ? { roughness: 0.4, emissive: KIT.streetLight.lightCol, emissiveIntensity: KIT.streetLight.lightGain } : { roughness: 0.4 }),
+ /* fairy-light bulbs (string lights, garlands, tub firs, market tree): a small emissive that blooms modestly (stringLights.json fairyEmissive; the street lamps' 40 made 2 cm bulbs bloom into 0.5 m halos) */
+ fairy: (G, on) => (on ? { roughness: 0.4, emissive: SL.fairyCol, emissiveIntensity: SL.fairyEmissive } : { roughness: 0.4 }),
+ /* market stall string lights (streetKit.json stall): lit only at night, by the shared POOL uniform (propMesh adds the emissiveNode; "Light on" gives the tracer a plain emissive) */
+ stallbulb: (G, on) => (on ? { roughness: 0.4, emissive: '#ffb468', emissiveIntensity: KIT.stall.bulbGain } : { roughness: 0.4 }),
+ /* lantern glass (streetKit.json lantern): dark glossy pane, faint warm glow by night via POOL (see propMesh) */
+ lglass: () => ({ roughness: KIT.lantern.rough, metalness: 0 }),
+ /* street lamp colour classes (streets.js lampVar): deep sodium ~2000 K and a cool retrofitted LED ~4500 K, at the warm bulb's power */
+ bulbNa: (G, on) => (on ? { roughness: 0.4, emissive: KIT.streetLight.agedCol, emissiveIntensity: KIT.streetLight.agedGain } : { roughness: 0.4 }),
+ /* modern cars (gen/carModel.js): lacquer, tinted glass, wheel metal; head / tail lamps glow at night, scaled per car by the vertex colour's r (lit cars 1, parked-dark ones faint) */
+ carpaint: () => ({ roughness: 0.34, metalness: 0.25 }),
+ carglass: () => ({ roughness: 0.06, metalness: 0.5 }),
+ carmetal: () => ({ roughness: 0.3, metalness: 0.85 }),
+ carhead: (G, on) => (on ? { roughness: 0.2, emissive: CARKIT.lights.headCol, emissiveIntensity: CARKIT.lights.headGain } : { roughness: 0.2 }),
+ cartail: (G, on) => (on ? { roughness: 0.3, emissive: CARKIT.lights.tailCol, emissiveIntensity: CARKIT.lights.tailGain } : { roughness: 0.3 }),
+ bulbLant: (G, on) => (on ? { roughness: 0.4, emissive: KIT.streetLight.lanternCol, emissiveIntensity: KIT.streetLight.lanternGain } : { roughness: 0.4 }),
+ bulbLed: (G, on) => (on ? { roughness: 0.4, emissive: KIT.streetLight.lightCol, emissiveIntensity: KIT.streetLight.lightGain } : { roughness: 0.4 }),
+ bulbSod: (G, on) => (on ? { roughness: 0.4, emissive: KIT.streetLight.states.sodiumCol, emissiveIntensity: KIT.streetLight.states.sodiumGain } : { roughness: 0.4 }),
+ bulbWarm: (G, on) => (on ? { roughness: 0.4, emissive: KIT.streetLight.states.warmCol, emissiveIntensity: KIT.streetLight.states.warmGain } : { roughness: 0.4 }),
+ bulbDead: () => ({ roughness: 0.5 }),
+ /* dirty lamp glass: grime band over the lower part of the pane (streetKit.json streetLight.grime) */
+ lgrime: () => ({ roughness: 0.7, metalness: 0 }),
  /* buildings (src/gen/buildings.js): scanned CC0 sets, rep = tiles per metre of the metric uv */
  plaster: () => phSet('plaster_grey_04', 0.9, 1, 2.2),
- brick: () => phSet('red_brick_03', 1, 0, 1.6),
- stone: () => phSet('stone_wall_04', 0.6, 0, 1.8),
+ brick: () => phSet('red_brick_03', 1, 1, 1.6),
+ stone: () => phSet('stone_wall_04', 0.6, 0, WW.enabled ? WW.ashlar.nsScan : 1.8, LOOK_B.church.wall.mortarLift),
  slate: () => phSet('roof_slates_03', 0.34),
  rtile: () => phSet('clay_roof_tiles_02', 0.4),
  htimber: () => phSet('rough_wood', 1.4, 1),
- concrete: () => ({ roughness: 0.95 }),
+ concrete: () => (CT.flat ??= concreteSet(ML.concrete, 'flat')),
+ /* concreteBlock walls: panelled precast concrete, joints on the floor slabs (gen/concreteTex.js) */
+ cpanel: () => (CT.panel ??= concreteSet(ML.concrete, 'panel')),
  bitumen: () => ({ roughness: 0.85, metalness: 0 }),
+ /* icicles (buildingLook.json ice): translucent glossy ice, see propMesh */
+ bice: () => ({ roughness: 0.08, metalness: 0 }),
  /* window pane: plain glossy standard material (the path tracer wants plain maps); `on` lights it warm from inside */
  wglass1: (G, on) => ({ roughness: 0.2, metalness: 0.05, ...(on && { emissive: '#ff9a4a', emissiveIntensity: 0.6 }) }),
  wglass2: (G, on) => ({ roughness: 0.06, metalness: 0.15, ...(on && { emissive: '#ffb36a', emissiveIntensity: 1.6 }) }),
  wglass3: (G, on) => ({ roughness: 0.06, metalness: 0.15, ...(on && { emissive: '#ffd096', emissiveIntensity: 2.6 }) }),
- wglass: (G, on) => ({ roughness: 0.06, metalness: 0.15, ...(on && { emissive: '#ffcf8a', emissiveIntensity: 2.2 }) })
+ /* lit window / shop glass of the modern styles: the vertex colour carries the glow colour x brightness / 0.12 (buildingMods encLit), so the albedo is a dark pane by day and the emissive node (propMesh) lights it up when `on` */
+ wlit: (G, on) => ({ roughness: 0.12, metalness: 0.1, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
+ /* modern shop sign letters: word atlas (signTex) alpha-tested, backlit (emissive = vertex colour x on) after dark; wsignd = the same unlit (shut shops) */
+ wsign: (G, on) => ({ roughness: 0.4, metalness: 0, map: signTex(), alphaTest: 0.5, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
+ wsignd: () => ({ roughness: 0.5, metalness: 0, map: signTex(), alphaTest: 0.5 }),
+ /* warm light the open shop fronts throw on the pavement: an additive decal quad per unit (uv.x across, uv.y 0 at the glass to 1 at the far edge), black albedo + emissive = warm colour x depth falloff x lateral softness x night, drawn over the snow (modernLook.json shop.spill) */
+ wspill: (G, on) => ({ vertexColors: false, color: '#000000', roughness: 1, metalness: 0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, side: THREE.DoubleSide, emissive: '#ffffff', emissiveIntensity: on ? ML.shop.spill.gain : 0 }),
+ /* lit window with an interior room (interior mapping, roomNode.js); same on / off switch as wlit */
+ wroom: (G, on) => ({ roughness: 0.12, metalness: 0.1, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
+ /* shop glazing with a deeper shop interior (shopEmissive); same on / off switch */
+ wshop: (G, on) => ({ vertexColors: false, color: '#000000', roughness: 0.08, metalness: 0, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
+ /* old-town shop window interiors (oldShop.json, shopEmissive); its mesh is merged by the town sink (oldShopMat), not built per building */
+ wshopold: (G, on) => ({ vertexColors: false, color: '#000000', roughness: 0.08, metalness: 0, emissive: '#ffffff', emissiveIntensity: on ? 2.4 : 0 }),
+ /* unlit pane of the modern styles: dim room + fresnel sky reflection (darkEmissive); the vertex colour is the glass tint and the room seed */
+ wdark: () => ({ roughness: 0.06, metalness: 0.15 }),
+ /* the main pane quad of the old-town windows (buildingMods window_): same glass, plus the per-window glow variation and ceiling-light falloff of its emissiveNode (below) */
+ wglassq1: (G, on) => PM.wglass1(G, on),
+ wglassq2: (G, on) => PM.wglass2(G, on),
+ wglassq3: (G, on) => PM.wglass3(G, on),
+ wglass: (G, on) => ({ roughness: 0.28, metalness: 0.15, envMapIntensity: 0.7, ...(on && { emissive: '#ffcf8a', emissiveIntensity: 2.2 }) })
+};
+/* snow keys (rsnow roof slabs, wall drifts, cornices, prop caps; snow) take the terrain's snow material: its maps (snowN grain/ripples/clumps 12 m tile, snowF/snowC crystal glints 1.5 m,
+   snowA/snowR crust patches 45 m) expect the terrain's world uv (1 uv = 900 m). Builders that emit metric uv (bgeo roofs, streetProps, props' per-face uv) had a 1.3 cm normal tile
+   that mipmapped to flat: smooth plastic roofs, so metric uv is rescaled here. Test per uv axis: world uv spans (position span) / 900 on each axis, metric spans ~ the position span.
+   (u and v pooled used to misfire on world uv far from the origin, where u ~ 0.5 + x / 900 and v ~ 0.5 - z / 900 sit apart.) snowFit / streets rewrite uv later anyway.
+   Same shared textures and shader as the ground: no new texture; the tracer reads the same normalMap / clearcoat maps on that uv */
+export const snowGeo = g => {
+ const U = g.attributes.uv;
+ if (!U) return g;
+ g.computeBoundingBox();
+ const d = g.boundingBox.getSize(new THREE.Vector3()),
+  s = Math.max(d.x, d.y, d.z),
+  lo = [Infinity, Infinity],
+  hi = [-Infinity, -Infinity];
+ for (let i = 0; i < U.array.length; i++) {
+  const a = i & 1;
+  lo[a] = Math.min(lo[a], U.array[i]);
+  hi[a] = Math.max(hi[a], U.array[i]);
+ }
+ if (s > 0 && Math.max(hi[0] - lo[0], hi[1] - lo[1]) > s * 0.05) {
+  for (let i = 0; i < U.array.length; i++) U.array[i] /= 900;
+  U.needsUpdate = true;
+ }
+ return g;
+};
+/* Live sparkle: the clone takes the current Live nodes (sssMat reset its emissive to plain sss): snowMat's roughness AA, and snowLiveN's sparse prop glint instead of the ground's
+   (which read as white salt on far roofs and blotches on street snow); main.js lqMats keeps snowW materials in step when Live toggles */
+export const snowClone = (toe = false) => {
+ const m = Object.assign(snowMat.clone(), { vertexColors: true, roughnessNode: snowMat.roughnessNode, emissiveNode: snowLiveN() });
+ /* wall-foot drift: the normal map fades out towards the outer edge (vertex attribute 'toe'), so the drift meets the street snow's own shading without an outline */
+ if (toe) {
+  m.normalNode = mix(normalView, materialNormal, float(1).sub(attribute('toe', 'float')));
+  m.customProgramCacheKey = () => 'snowToe';
+ }
+ m.userData.snowW = true;
+ return m;
+};
+const nodeKeyHash = str => {
+ let h = 5381;
+ for (let i = 0; i < str.length; i++) h = ((h * 33) ^ str.charCodeAt(i)) >>> 0;
+ return h.toString(36);
+};
+/* lamp light pools (streetKit.json road.poolLight): night factor 0..1 shared by every pool material, set by townLight (graph/sinks/city.js) / the street layer; emissive = albedo * baked per-vertex light 'pl' * gain * night */
+export const POOL = uniform(0);
+/* photocell of the warm lanterns: 0 (day / unlit) .. 1 (full night), set by townLight / townLit; each lamp compares it with its own threshold 'th' (lampKits.json vary) */
+export const LAMP_PC = uniform(0);
+export const poolEmissive = () => {
+ const PL = KIT.road.poolLight;
+ /* soft cap (PL.cap): emissive / (1 + emissive / cap), so a bright paint or snow under the pool's core reads as lit, not blown out; dark asphalt (low emissive) is unchanged */
+ const em = diffuseColor.rgb.max(vec3(float(PL.albedoMin))).mul(attribute('pl', 'vec3')).mul(POOL.mul(float(PL.gain)));
+ return em.div(vec3(1).add(em.div(float(PL.cap))));
+};
+const POOLK = new Set(['asphalt', 'mark', 'pavers', 'granite', 'slush', 'cobble', 'setts', 'herringbone', 'fan', 'rsnow']);
+const EMIT = new Set(['bulbLant', 'bulb', 'fairy', 'bulbNa', 'bulbLed', 'bulbSod', 'bulbWarm', 'led', 'carhead', 'cartail']);
+/* crystalline window frost (buildingLook.json facadeDetail.frost.crystal): the amount fr.x (soft, from the pane's lower corners) is eaten by domain-warped ridged noise before the threshold, so the
+   edge is a dendritic fringe of thin branches, not a blur. Only evaluated where the pane carries frost (branch on fr.x), two noise octaves + a warp: small pane areas, no extra geometry */
+const frostMask = (FR, C) => {
+ const fr = attribute('frost', 'vec3');
+ return Fn(() => {
+  const m = float(0).toVar();
+  If(fr.x.greaterThan(0.002), () => {
+   const p = fr.yz.mul(C.freq);
+   const w = vec2(mx_noise_float(vec3(p.mul(0.35), 1.7)), mx_noise_float(vec3(p.mul(0.35), 9.1))).mul(C.warp);
+   const q = p.add(w);
+   const r1 = float(1).sub(mx_noise_float(vec3(q, 3.3)).abs()).pow(C.sharp);
+   const r2 = float(1).sub(mx_noise_float(vec3(q.mul(2.3), 6.1)).abs()).pow(C.sharp);
+   const d = r1.mul(1 - C.fine).add(r2.mul(C.fine));
+   /* soft translucent density (smooth vertex amount) x milky alpha, the ridged noise only modulates it (fern detail) */
+   m.assign(smoothstep(float(0), float(C.dens), fr.x).mul(float(C.alpha).add(d.sub(0.4).mul(C.fern))).clamp(0, 1));
+  });
+  return m;
+ })();
 };
 export const propMesh = (G, k, on) => {
+ const sn = k === 'rsnow' || k === 'snow';
  const m = new THREE.Mesh(
-  G.g[k].clone(),
-  k === 'glass'
+  sn ? snowGeo(G.g[k].clone()) : liftColors(k, G.g[k].clone()),
+  k === 'lglass'
+   ? new THREE.MeshPhysicalMaterial({
+      vertexColors: false,
+      color: new THREE.Color(KIT.lantern.glassCol),
+      roughness: KIT.lantern.rough,
+      metalness: 0,
+      ior: 1.5,
+      specularIntensity: KIT.lantern.spec,
+      transparent: KIT.lantern.opacity < 1,
+      opacity: KIT.lantern.opacity,
+      depthWrite: KIT.lantern.opacity >= 1,
+      side: THREE.DoubleSide
+     })
+   : k === 'glass'
    ? new THREE.MeshPhysicalMaterial({
       transmission: 1,
       roughness: 0.04,
@@ -331,10 +485,142 @@ export const propMesh = (G, k, on) => {
       color: '#e8eef0',
       ...(on && { emissive: '#ffcf9a', emissiveIntensity: 0.6 })
      })
-   : k === 'rsnow'
-   ? Object.assign(snowMat.clone(), { vertexColors: true })
+   : k === 'bice'
+   ? new THREE.MeshPhysicalMaterial({
+      vertexColors: true,
+      roughness: LOOK.ice.rough,
+      metalness: 0,
+      ior: LOOK.ice.ior,
+      specularIntensity: LOOK.ice.spec,
+      clearcoat: LOOK.ice.clear,
+      clearcoatRoughness: 0.05,
+      transparent: true,
+      opacity: LOOK.ice.opacity,
+      depthWrite: false
+     })
+   : k === 'lgrime'
+   ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, transparent: true, opacity: KIT.streetLight.grime.opacity, depthWrite: false, side: THREE.DoubleSide })
+   : sn
+   ? snowClone(!!G.g[k].attributes.toe)
    : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, ...PM[k](G, on) })
  );
+ /* painted sheet metal: roughness varies slowly across the panels (albedoFloor.metalRough), so the sun and lamp highlight breaks up like orange-peel paint instead of one flat grey-blue sheen; the env map is off in Live, so this is the only spec cue */
+ if (k === 'metal') {
+  const MR = LOOK.albedoFloor.metalRough;
+  const pw = positionWorld.mul(MR.freq);
+  m.material.roughnessNode = float(MR.base).add(sin(pw.x.add(pw.z.mul(0.7)).mul(1.0)).mul(sin(pw.y.mul(1.3).add(pw.z.mul(0.5)))).mul(MR.amp));
+  const rk = `metal:${nodeKeyHash(JSON.stringify(MR))}`;
+  m.material.customProgramCacheKey = () => rk;
+ }
+ /* wall weathering (wallWeather.json): colour + detail-normal nodes on the plain wall material; the pipeline key ignores node contents, so key = kind + hash of the params */
+ if (WW.kinds[k] && WW.enabled) {
+  const wx = wallWeather(k, WW, m.material.map, !!G.g[k].attributes.gy);
+  if (wx) {
+   m.material.colorNode = wx.colorNode;
+   if (wx.normalNode) m.material.normalNode = wx.normalNode;
+   const ck = `wall:${k}:${!!G.g[k].attributes.gy}:${nodeKeyHash(JSON.stringify(WW))}`;
+   m.material.customProgramCacheKey = () => ck;
+  }
+ }
+ /* emitters: per-lamp brightness from the vertex colour's r (1 on every unvaried bulb, so other lamps are unchanged); raster only, the tracer reads the plain emissive */
+ if (k === 'bulbLant') {
+  /* warm lantern bulb: rgb vertex colour = per-lamp dimming / warmth, own photocell threshold 'th'; by day only a faint globe (day / gain) */
+  const g = smoothstep(attribute('th', 'float'), attribute('th', 'float').add(0.35), LAMP_PC);
+  m.material.emissiveNode = materialEmissive.mul(vertexColor()).mul(mix(float(LAMP_KIT.vary.off), float(1), g));
+ } else if (EMIT.has(k)) m.material.emissiveNode = materialEmissive.mul(vertexColor().r);
+ if (k === 'lglass') {
+  const LK = KIT.lantern;
+  /* the glow spreads through the frosted glass: brighter toward the top (glowTop), corners darker than the pane centres (glowEdge); 'gl' = (height 0..1, corner 0..1) from streetProps put */
+  const gl = attribute('gl', 'vec2');
+  const shape = float(1).sub(float(LK.glowTop).mul(float(1).sub(gl.x))).mul(float(1).sub(float(LK.glowEdge).mul(gl.y.mul(gl.y))));
+  m.material.emissiveNode = vec3(...LK.glowCol).mul(float(LK.glowDay).add(POOL.mul(float(LK.glowGain)).mul(shape)));
+  const ck = `lglass:${nodeKeyHash(JSON.stringify(LK))}`;
+  m.material.customProgramCacheKey = () => ck;
+ }
+ if (k === 'stallbulb') m.material.emissiveNode = vec3(...KIT.stall.bulbCol).mul(vertexColor()).mul(POOL.mul(float(KIT.stall.bulbGain)));
+ if (/^wglassq[123]$/.test(k)) {
+  const WG = LOOK.winGlow;
+  const b = WG.base[+k[7]].map(x => Math.max(1e-3, Math.min(0.9, x ** 2.2)));
+  const mul = vertexColor().div(vec3(...b)).clamp(0, WG.cap);
+  const u0 = uv();
+  const kx = floor(u0.x);
+  const u = vec2(fract(u0.x).sub(0.001).div(0.998).clamp(0, 1), u0.y);
+  const edge = min(min(u.x, float(1).sub(u.x)), min(u.y, float(1).sub(u.y)));
+  const fall = mix(float(1).sub(WG.fall), float(1), pow(u.y, 0.8)).mul(WG.gain);
+  const rim = mix(float(WG.rim), float(1), smoothstep(0, WG.rimW, edge));
+  /* WG.room: the room behind the lit pane (per-window hash kx): the recess shadows one side and the top of the pane (reveal / revealW), a dark furniture band (sill-height cabinet / sofa back), one brighter lamp blob (lamp), a side-to-side light gradient (skew) and a wall tone drift (tone) - never one flat cream sheet */
+  const RM = WG.room;
+  const H = c => fract(sin(kx.mul(12.9898).add(c * 78.233)).mul(43758.5453));
+  const sd = mix(u.x, float(1).sub(u.x), step(0.5, H(1)));
+  const sdo = mix(float(1).sub(u.x), u.x, step(0.5, H(1)));
+  const shade = float(1).sub(float(RM.reveal).mul(float(1).sub(smoothstep(0, RM.revealW, sd)))).mul(float(1).sub(float(RM.revealOther).mul(float(1).sub(smoothstep(0, RM.revealW * 0.7, sdo))))).mul(float(1).sub(float(RM.revealTop).mul(float(1).sub(smoothstep(0, RM.revealW * 1.6, float(1).sub(u.y))))));
+  const furn = float(1).sub(float(RM.furn).mul(step(H(2), float(RM.furnOdds))).mul(float(1).sub(smoothstep(H(3).mul(0.2).add(0.06), H(3).mul(0.2).add(0.2), u.y))));
+  const lampD = length(u.sub(vec2(H(4).mul(0.6).add(0.2), H(5).mul(0.25).add(0.55))).mul(vec2(1, 1.6)));
+  const lamp = float(1).add(float(RM.lamp).mul(exp(lampD.mul(lampD).mul(-30)).mul(step(H(7), float(RM.lampOdds)))));
+  const skew = mix(float(1).sub(RM.skew), float(1), mix(u.x, float(1).sub(u.x), step(0.5, H(6))));
+  const tone = float(1).add(H(8).sub(0.5).mul(2 * RM.tone));
+  m.material.emissiveNode = materialEmissive.mul(mul).mul(fall).mul(rim).mul(shade).mul(furn).mul(lamp).mul(skew).mul(tone);
+ }
+ if (k.startsWith('wglass') && G.g[k].attributes.frost) {
+  const FRC = LOOK.facadeDetail.frost.crystal;
+  const fm = frostMask(LOOK.facadeDetail.frost, FRC);
+  const fc = LOOK.facadeDetail.frost.col;
+  /* white frost over the pane colour (the vertex colour multiplies colorNode), rougher where frosted */
+  m.material.colorNode = mix(vec3(1), vec3(...fc).div(vertexColor().max(0.03)), fm);
+  m.material.roughnessNode = mix(float(m.material.roughness), float(FRC.rough), fm);
+  const fk = `${k}:frost:${nodeKeyHash(JSON.stringify(FRC))}`;
+  m.material.customProgramCacheKey = () => fk;
+ }
+ if (k === 'wlit') m.material.emissiveNode = materialEmissive.mul(vertexColor().mul(1 / 0.12));
+ if (k === 'wsign') m.material.emissiveNode = materialEmissive.mul(vertexColor());
+ if (k === 'wspill') {
+  const SP = ML.shop.spill;
+  const u = uv();
+  const lat = smoothstep(float(0), float(SP.edge), u.x).mul(smoothstep(float(1), float(1 - SP.edge), u.x));
+  m.material.emissiveNode = materialEmissive.mul(vertexColor()).mul(pow(float(1).sub(u.y).max(0), float(SP.exp))).mul(lat).mul(POOL);
+  const ck = `wspill:${nodeKeyHash(JSON.stringify(SP))}`;
+  m.material.customProgramCacheKey = () => ck;
+ }
+ if (k === 'wroom') m.material.emissiveNode = roomEmissive({ ...ML.room, ...ML.glass, night: POOL, enc: ML.light.enc, on: 2.4 });
+ if (k === 'wdark') m.material.emissiveNode = darkEmissive({ ...ML.dark, ...ML.glass, night: POOL });
+ if (k === 'wshop') m.material.emissiveNode = shopEmissive({ ...ML.shop, enc: ML.light.enc, on: 2.4 });
+ if (k === 'wshopold') m.material.emissiveNode = shopEmissive({ ...OLDSHOP, on: 2.4 });
+ if (k === 'wroom' || k === 'wshop') m.userData.room = true;
+ /* three's render-object key for a plain (non-Node) material ignores emissiveNode (Material.customProgramCacheKey() is just onBeforeCompile.toString(), and getMaterialCacheKey reduces an object value to '{}'),
+    so every MeshStandardMaterial of equal properties shared the first-compiled pipeline (wshop rendered the wroom shader). Key by node kind + the params feeding it: one pipeline per kind, fresh one when the JSON changes. */
+ if (m.material.emissiveNode && !sn) {
+  const j = k === 'wroom' ? [ML.room, ML.glass] : k === 'wdark' ? [ML.dark, ML.glass] : k === 'wshop' ? ML.shop : k === 'wshopold' ? OLDSHOP : null;
+  const ck = `${k}:${nodeKeyHash(JSON.stringify([j, j && (k === 'wshopold' ? OLDSHOP.enc : ML.light.enc)]))}`;
+  m.material.customProgramCacheKey = () => ck;
+ }
+ /* wet asphalt (modern / mixed carriageways): colour + roughness nodes on the plain material; the tracer keeps the baked plain wet-ish roughness and darker albedo (paving.json asphalt).
+    Same cache-key reason: the pipeline key ignores node contents, so key = kind + hash of the road.wet params (a fresh pipeline when the JSON changes) */
+ if (k === 'asphalt' && G.g[k].attributes.uv1) {
+  const wr = wetRoad(KIT.road.wet);
+  m.material.userData.wetNode = wr.wetNode;
+  Object.assign(m.material, { colorNode: wr.colorNode, roughnessNode: wr.roughnessNode, normalNode: wr.normalNode });
+  m.material.lqRoad = 1; /* Live: wider SSR ramp + streak (live/pipe.js) */
+  const ck = `asphalt:${nodeKeyHash(JSON.stringify(KIT.road.wet))}`;
+  m.material.customProgramCacheKey = () => ck;
+ }
+ if (k === 'mark' && G.g[k].attributes.pl) {
+  const mw = markWear(KIT.road.markWear);
+  m.material.colorNode = vec4(materialColor.rgb.mul(mw.rgb), materialColor.a);
+ }
+ /* lamp pools: street meshes carrying the baked light attribute 'pl'; the cache key adds the pool params (plain material, node contents are not in the pipeline key) */
+ if (POOLK.has(k) && G.g[k].attributes.pl) {
+  const pe = poolEmissive();
+  if (sn) {
+   m.material.userData.poolE = pe;
+   m.material.emissiveNode = m.material.emissiveNode.add(pe);
+  } else {
+   const wn = m.material.userData.wetNode;
+   const pe2 = wn ? pe.add(wetStreak(clamp(float(WS.roughWet).sub(wn).div(WS.roughSpan), 0, 1), false)) : pe;
+   m.material.emissiveNode = m.material.emissiveNode ? m.material.emissiveNode.add(pe2) : pe2;
+   const ck = `${k}:${nodeKeyHash(JSON.stringify([k === 'asphalt' ? [KIT.road.wet, WS] : null, KIT.road.poolLight, k === 'mark' ? KIT.road.markWear : null]))}:pool`;
+   m.material.customProgramCacheKey = () => ck;
+  }
+ }
  m.castShadow = m.receiveShadow = k !== 'rune';
  return m;
 };
@@ -454,10 +740,7 @@ const bakeCloth = (m, img, meshes) => {
    hf[k] = 0;
    continue;
   }
-  // bright cloth (scarf / collar band) reads as a flat pale strip: pull it down and give it knit ribs plus a slow stripe
-  const bright = sstep(120, 190, lum);
-  const rib = 1 - bright * (0.3 + 0.16 * Math.sin(pos[k * 3 + 1] * 520) + 0.1 * Math.sin(pos[k * 3 + 1] * 90 + sd));
-  // fold AO baked into the albedo (creases dark, ridges lit), light-struck shoulders/hood, darker wet lower coat, vertical seam lines, snow clinging to the boots
+  // fold AO baked into the albedo (creases dark, ridges lit), light-struck shoulders/hood, darker wet lower coat, vertical seam lines (no painted snow: the white stripes of the old pass read as a decal)
   const px3 = pos[k * 3] - cx;
   const pz3 = pos[k * 3 + 2] - cz;
   const ang = Math.atan2(pz3, px3);
@@ -465,9 +748,8 @@ const bakeCloth = (m, img, meshes) => {
   const ao = 0.62 + 0.62 * fa + 0.5 * (fa - 0.5) * (fa - 0.5);
   const lit = 1 + 0.32 * sstep(0.68, 0.9, yn) * (0.6 + 0.4 * cNoise(px3 * 30 / hy, pz3 * 30 / hy + sd));
   const wet = 1 - 0.3 * sstep(0.3, 0.1, yn) * (0.5 + 0.5 * cNoise(ang * 9 + sd, yn * 14));
-  const seam = 1 - 0.22 * Math.exp(-Math.pow(Math.sin(ang * 2 + sd) * 7, 2)) * sstep(0.12, 0.3, yn) * sstep(0.88, 0.7, yn);
-  const dust = sstep(0.8, 0.97, yn) * sstep(0.58, 0.75, cNoise(px3 * 55 / hy, pz3 * 55 / hy));
-  const val = (0.72 + 0.5 * f) * rib * (ao / 0.9) * lit * wet * seam * (1 + 0.6 * dust);
+  const seam = 1 - 0.07 * Math.exp(-Math.pow(Math.sin(ang * 2 + sd) * 7, 2)) * sstep(0.12, 0.3, yn) * sstep(0.88, 0.7, yn);
+  const val = (0.72 + 0.5 * f) * (ao / 0.9) * lit * wet * seam;
   const dirt = sstep(0.4, 0, yn) * (0.45 + 0.55 * cNoise(pos[k * 3] * 14 / hy * 1.7, pos[k * 3 + 2] * 14 / hy * 1.7 + yn * 5)) * 0.45;
   const cr = (lum + (r - lum) * 0.88) * val;
   const cg = (lum + (g - lum) * 0.88) * val;
@@ -489,7 +771,7 @@ const bakeCloth = (m, img, meshes) => {
  nc.height = H;
  const nctx = nc.getContext('2d');
  const nd = nctx.createImageData(W, H);
- const S = 40;
+ const S = 7;
  const hAt = (x, y) => {
   const xx = Math.min(W - 1, Math.max(0, x));
   const yy = Math.min(H - 1, Math.max(0, y));
@@ -544,12 +826,13 @@ const bakeCloth = (m, img, meshes) => {
 // meshes: the figure's meshes in rest pose (matrixWorld current); baked once per source material, as soon as its image has loaded
 export const clothMat = (src, meshes = []) => {
  if (!CLOTH.has(src)) {
-  const m = new THREE.MeshPhysicalMaterial({ map: src.map, color: src.color, side: src.side });
+  /* vertexColors: the crowd figures carry their tint in the vertex colours (main.js tinted); a cool grey sheen at 0.3 lit the quilting ridges as pale stripes, so the fuzz is faint and warm */
+  const m = new THREE.MeshPhysicalMaterial({ map: src.map, color: src.color, side: src.side, vertexColors: !!src.vertexColors });
   m.roughness = 1;
   m.metalness = 0;
-  m.sheen = 0.3;
-  m.sheenRoughness = 0.85;
-  m.sheenColor = new THREE.Color('#9aa3ad');
+  m.sheen = 0.14;
+  m.sheenRoughness = 0.9;
+  m.sheenColor = new THREE.Color('#a79c90');
   CLOTH.set(src, m);
   const mine = meshes.filter(o => o.material === src && o.geometry.attributes.uv);
   const img = src.map?.image;

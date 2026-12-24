@@ -1,0 +1,12 @@
+{
+  "cell": 1500,
+  "jitter": 0.7,
+  "density": { "even": [0.7, 0.3], "odd": [0.3, 0.3] },
+  "roughness": [0.2, 0.8],
+  "disturbance": { "burn": 0.2, "windthrow": 0.3, "offset": 600, "radius": [100, 300], "edge": 0.7 },
+  "effect": {
+    "threshold": 0.5,
+    "burnDensity": 0.45,
+    "windthrow": { "cut": 0.9, "band": [0.3, 0.5], "along": 160, "across": 25 }
+  }
+}

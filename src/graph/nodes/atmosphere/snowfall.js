@@ -5,6 +5,9 @@
  */
 import { defineNode, num, int, bool } from '../../core/define.js';
 import { T } from '../../core/types.js';
+import { WORLD_DEFAULTS } from '../../migrate.js';
+
+const D = WORLD_DEFAULTS.snowfall; /* the one copy of state.js DEF().snowfall in the graph */
 
 export default defineNode({
  id: 'atmosphere.snowfall',
@@ -13,12 +16,12 @@ export default defineNode({
  version: 1,
  cost: 'view',
  inputs: {
-  on: bool(false),
-  count: int(8000, { min: 500, max: 15000 }),
-  size: num(0.006, { min: 0.003, max: 0.015, step: 0.0005 }),
-  area: num(45, { min: 10, max: 100, step: 1 }),
-  streak: num(0.15, { min: 0, max: 0.6, step: 0.01 }),
-  wind: num(10, { min: -45, max: 45, step: 1 })
+  on: bool(D.on),
+  count: int(D.count, { min: 500, max: 15000 }),
+  size: num(D.size, { min: 0.003, max: 0.015, step: 0.0005 }),
+  area: num(D.area, { min: 10, max: 100, step: 1 }),
+  streak: num(D.streak, { min: 0, max: 0.6, step: 0.01 }),
+  wind: num(D.wind, { min: -45, max: 45, step: 1 })
  },
  outputs: {
   snow: T.Volume

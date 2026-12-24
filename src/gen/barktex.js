@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { TWIG, SCAN, SCANA, RY, HGT } from './trees.js';
-import { loadBark } from './barkrelief.js';
+import { loadBark, BARKP } from './barkrelief.js';
 import { normTex, whiteBark, AS } from '../lib/tex.js';
 import { sstep } from '../lib/util.js';
 import { cvs } from '../lib/dom.js';
@@ -31,37 +31,44 @@ export async function loadBarkTextures() {
 await Promise.all(
  Object.keys(SCANA).map(async sp => {
   try {
-   const im = await new THREE.ImageLoader().loadAsync(`${AS}textures/${SCAN[sp]}_arm_1k.jpg`),
+   const im = await new THREE.ImageLoader().loadAsync(`${AS}textures/${SCAN[sp]}_armB_128.webp`),
     w = 128,
     h = 256,
     c = cvs(w, h),
     x = c.getContext('2d');
    x.drawImage(im, 0, 0, w, h);
    const d = x.getImageData(0, 0, w, h).data,
-    ry = RY[sp] ?? 0.7;
+    ry = RY[sp] ?? BARKP.default.ry;
    HGT[sp] = (u, v) => d[(((h - 1 - ((((v * ry) % 1) + 1) % 1) * h) | 0) * w + (((((u % 1) + 1) % 1) * w) | 0)) * 4 + 2] / 255;
   } catch (e) {
    console.warn('bark height', sp, e);
   }
  })
 );
-await Promise.all([[['Oak', 'Ash'], 'bark_brown_02_disp_2k.jpg'], ['Pine', 'pine_bark_disp_2k.jpg']].map(([sp, f, lum]) => loadBark(sp, `${AS}textures/${f}`, lum).catch(e => console.warn('bark relief', sp, e))));
+// the relief species (bark.json relief) grouped by scan: one decoded <scan>_disp_1k height field each
+const RS = {};
+for (const [sp, v] of Object.entries(BARKP.species)) if ('relief' in v) (RS[v.scan] ??= []).push(sp);
+await Promise.all(Object.entries(RS).map(([f, sp]) => loadBark(sp, `${AS}textures/${f}_disp_1k.webp`).catch(e => console.warn('bark relief', sp, e))));
 }
+// a bark.json tex recipe: base + sum of w * factors, a factor n(fx, fy) then abs, sstep(lo, hi), a + m * v, v ** p (in that order)
+const barkFac = (n, q) => {
+ let v = n(q.n[0], q.n[1]);
+ if (q.abs) v = Math.abs(v);
+ if (q.ss) v = sstep(q.ss[0], q.ss[1], v);
+ if (q.m !== undefined) v = q.a + q.m * v;
+ if (q.p) v = v ** q.p;
+ return v;
+};
+export const barkHeight = (B, n) => B.terms.reduce((h, [w, ...F]) => h + F.reduce((x, q) => x * barkFac(n, q), w), B.base ?? 0);
 export const BARK = {},
  barkTex = sp =>
   (BARK[sp] ??=
    sp === 'Aspen' || sp === 'Birch'
     ? whiteBark()
     : (() => {
-       const [f, k, s, tint] = {
-        Oak: [(n, u, v) => sstep(0.05, 0.4, Math.abs(n(8, 1.5))) * (0.7 + 0.3 * sstep(0.1, 0.4, Math.abs(n(4, 9)))) + 0.1 * n(40, 15), 7, 1.6, [1, 0.97, 0.93]],
-        Aspen: [(n, u, v) => 0.55 + 0.12 * n(3, 2) + 0.06 * n(16, 6) - 0.55 * sstep(0.55, 0.8, n(5, 70)), 3, 0.7, [1, 1, 0.98]],
-        Beech: [(n, u, v) => 0.58 + 0.1 * n(3, 2) + 0.05 * n(18, 7) - 0.2 * sstep(0.6, 0.8, n(4, 30)), 2, 0.5, [1, 1, 1.03]],
-        Hornbeam: [(n, u, v) => 0.5 + 0.18 * n(12, 1.2) + 0.06 * n(36, 9), 3, 0.7, [1, 1, 1.02]],
-        Pine: [(n, u, v) => 0.15 + 0.7 * sstep(0.15, 0.35, Math.abs(n(5, 2))) * sstep(0.1, 0.3, Math.abs(n(3, 6))) + 0.15 * n(40, 20), 6, 1.5, [1, 0.88, 0.8]]
-       }[sp] ?? [(n, u, v) => 0.6 * (1 - Math.abs(n(9, 2))) ** 2 + 0.25 * Math.abs(n(22, 7)) + 0.15 * n(60, 18), 7, 1.5, [1, 1, 0.97]];
+       const B = BARKP.species[sp]?.tex ?? BARKP.default.tex, { k, s, tint } = B, f = n => barkHeight(B, n);
        // after Infinigen (Princeton, BSD-3) shader_bark: dark ramp (~.02 -> .22 linear, i.e. ~1:11) and a very sharp .627 -> .63 ramp on fine 16-detail noise: near-black fissures, cut deep into the height
-       const fz = { Beech: 0.3, Hornbeam: 0.45, Aspen: 0.5 }[sp] ?? 1,
+       const fz = BARKP.species[sp]?.fissure ?? BARKP.default.fissure,
         CR = new Float32Array(512 * 512);
        let qi = 0;
        const N = 512,

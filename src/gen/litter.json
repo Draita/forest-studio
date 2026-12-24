@@ -1,0 +1,5 @@
+{
+  "_doc": "ground litter atlas (gen/life.js litterAtlas): items per 256 px cell. conifer cells 0-11 by type (cell % 4: needle sprinkle, twigs, bark flakes, drop pits); broadleaf cells 12-15 (leaf bits, twigs x twigMul, seeds)",
+  "conifer": { "needles": [2400, 1300, 900, 700], "twigs": [30, 110, 40, 25], "flakes": [80, 120, 420, 60] },
+  "broadleaf": { "needles": 250, "twigMul": 1.4, "flakes": 260, "seeds": 80 }
+}

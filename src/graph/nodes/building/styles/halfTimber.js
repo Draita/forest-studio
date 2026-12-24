@@ -1,6 +1,6 @@
 /*
  * styles/halfTimber - medieval timber-framed town house (jettied upper floors, plaster infill, tiled roof). Pure data, no run().
- * Period proportions and ratios are ours, informed by the building_data.js idea of gddickinson/building-gen (MIT). Lengths m, pitch deg.
+ * Period proportions and ratios are ours. Lengths m, pitch deg.
  */
 export default {
  id: 'halfTimber', title: 'Half-timber', era: 'medieval',

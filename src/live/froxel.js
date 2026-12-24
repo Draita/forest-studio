@@ -1,40 +1,41 @@
 // Froxel volumetric fog for the Live preview (replaces scene.fogNode haze while Live is on).
 // After Wronski, "Volumetric Fog: Unified Compute Shader-Based Solution to Atmospheric Scattering" (Assassin's Creed 4, SIGGRAPH 2014),
 // with the analytic slice integral of Hillaire 2015 / 2020 (Frostbite, energy conserving), the multi-scatter octave approximation of
-// Wrenninge 2010 (a = b = c = 0.5), and the TSL compute + Storage3DTexture usage of three.js r187 webgpu_compute_texture_3d (MIT, three.js authors).
+// Wrenninge 2010 (a = b = c = 0.5), and the TSL compute + Storage3DTexture usage.
 // Grid 240x135x96, exponential depth slices 0.5..300 m. Pass 1: per-froxel density (the fog.js height falloff, as fogOD) + in-scatter
 // (sun x shadow map x dual-lobe HG, plus sky ambient), jittered inside the slice per frame and blended 0.9 with the reprojected previous froxel.
 // Pass 2: front-to-back integration along z -> (inscatter rgb, transmittance a). apply() = colour * T + inscatter at the pixel's depth.
 //
-// CALLER: the editor haze is scene.fogNode (fog.js applyFog). While Live runs do
-//   const fogOn = scene.fogNode; scene.fogNode = null;   // before the first Live render
-// and on Live exit  scene.fogNode = fogOn; fx.dispose();  (applyFog may reassign it, so also re-run applyFog on exit). Never apply both: haze would count twice.
+// CALLER: the editor haze is scene.fogNode (fog.js). Live passes set FOGE.value = 0 (editor haze off for that pass), other panes 1. Never apply both: haze would count twice.
+// On Live exit fx.dispose(); on a restart fx.reset() drops the history.
 // Per frame before rp.render(): fx.update(cam). In the chain: c = fx.apply(c) (pass the raw depth sample as depthNode at creation or as 2nd arg).
 import * as THREE from 'three/webgpu';
 import { Fn, If, uniformArray, float, vec2, vec3, vec4, ivec2, uvec3, uniform, instanceIndex, textureStore, texture, texture3D, texture3DLevel, hash, fract, exp, log, max, mix, dot, normalize, pow, Loop, select, screenUV, perspectiveDepthToViewZ, renderGroup } from 'three/tsl';
-import { FB0, FTOP, FKK, FOGD, FOGC, fogVols } from '../fog.js';
+import { FB0, FTOP, FKK, FOGD, FOGC, FARK, FPK, fogVols } from '../fog.js';
+import { valleyOff, cloudCover, cloudBand, FVK, FVO, FVW, CLD, CLY } from '../macro/atmos.js';
 import { S } from '../state.js';
+import LQ from './quality.json' with { type: 'json' }; /* fxt: Live fog handle start values */
 
 /* diffuse sky light that reaches a point under a fog layer of vertical optical depth tau: two-stream transmission of a conservative scatterer, 1 / (1 + 3/4 (1 - g) tau) (Eddington; Hillaire's multi-scatter fog sees the same fall-off). FXT.k scales the exponent (console handle) */
 /* Live fog handles (console: fs.lqDbg().FXT). k = 1 is the two-stream law itself: the old 8x dimmed the fog below the snow it hides, so every horizon and far ridge showed as a line (the tracer has none).
  a = .75: the ambient in-scatter took the full sky radiance from every direction; under an overcast layer the lower half is snow (albedo ~.8) and the sky's horizon is darker than its zenith, so the mean is about 3/4 of it (matches the tracer within ~5/255 on Fog Grove and Hill Line).
  kc / L: extra dimming of the analytic fog colour and a global fog light scale, both neutral; s: sun in-scatter scale; sky: sky pixels fogged too */
-export const FXT = { k: 1, kc: 1, d: 1, a: 0.75, s: 1, sky: 1, L: 1, air: 3, ac: 0.75, tf: 1 }; /* tf: the fog-on tail past the grid (FAR). 1: far hills fade to the fog colour; 0 left them at the grid's last slice, a dark band that flickered with the TRAA jitter */
+export const FXT = { ...LQ.fxt }; /* tf: the fog-on tail past the grid (FAR). 1: far hills fade to the fog colour; 0 left them at the grid's last slice, a dark band that flickered with the TRAA jitter */
 /* the sky ambient's share: a under fog (an overcast layer: snow below, the horizon darker than the zenith), ac in clear air (fog off: a clear sky brightens toward the horizon, so the haze along low rays takes more of it) */
 export const fxA = () => (S.fog.on ? FXT.a : FXT.ac);
-/* the tracer's fog slab is thinner than the editor haze when valley pockets are on (fog.js applyFog: slab 0.5 vs editor 0.65 of the full density; the pockets add the rest locally), so Live scales the editor's extinction by the same ratio */
-export const fogDk = () => ((S.fog.on && S.fog.pockets ? 0.5 / 0.65 : 1) * FXT.d);
+/* the tracer's fog slab is thinner than the editor haze when valley pockets are on (fog.js applyFog: slab 0.3 vs editor 0.65 (FPK) of the full density; the pockets add the rest locally), so Live scales the editor's extinction by the same ratio */
+export const fogDk = () => (FARK.value && !S.fog.on ? 0 : (S.fog.on && S.fog.pockets ? FPK : 1) * FXT.d);
 export const tauAbove = (y, d, k, b0, top) => (d * (Math.exp(-k * (Math.min(Math.max(y, b0), top) - b0)) - Math.exp(-k * (top - b0)))) / Math.max(k, 1e-4);
 export const ambT = (y, k = FXT.k) => 1 / (1 + 0.75 * (1 - S.fog.aniso) * k * tauAbove(y, FOGD.value * fogDk(), FKK.value, FB0.value, FTOP.value));
 
-const W = 240;
-const H = 135;
+const W0 = 240;
+const H0 = 135;
 const D = 96;
 const NEAR = 0.5;
 export const FAR = 1500; /* far enough for the tracer's distant fog banks (up to ~1.4 km): past it the pipe carries on with the analytic law */
 const LR = Math.log(FAR / NEAR);
 const OCT = 3;
-const MAXV = 48; /* fog volumes the grid adds to the main layer: 12 pockets x 2 domes + 12 wisps + 9 banks */
+const MAXV = 72; /* fog volumes the grid adds to the main layer: 12 pockets x 2 domes + 12 wisps, the pockets' 2x layering wisps (fog.js buildPockets) + 9 banks = 69 */
 let SM = 4096; // sun shadow map size (texel offset for the 4-tap PCF), read from sun.shadow.mapSize in build()
 
 // HG phase incl. 1/4pi
@@ -49,7 +50,10 @@ const phaseMS = (c) => {
   return s;
 };
 
-export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, ambient = null }) {
+export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, ambient = null, xy = 1 }) {
+  /* perf-live: xy scales the grid across the screen (the moving Live pipeline draws at LQM.scale resolution: its grid keeps the same froxels per pixel, 4x fewer threads at 0.5) */
+  const W = Math.round(W0 * xy);
+  const H = Math.round(H0 * xy);
   const mk = () => {
     const t = new THREE.Storage3DTexture(W, H, D);
     t.type = THREE.HalfFloatType;
@@ -78,9 +82,13 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
   const fb0 = uniform(0);
   const ftop = uniform(0);
   const fkk = uniform(0);
+  const va = { FVK: uniform(0), FVO: uniform(0), FVW: uniform(new THREE.Vector2()) }; /* phase 5 valley fog and low cloud (atmos.js), mirrored like fb0 */
+  const cld = uniform(0);
+  const cly = uniform(new THREE.Vector2(1e5, 1e5));
   const ambK = uniform(0);
   const sunS = uniform(1); /* FXT.s: scale of the direct sun in-scatter */
   const ambS = uniform(1); /* FXT.a: scale of the sky ambient in-scatter */
+  const shOn = uniform(1); /* 0 while the sun casts no shadow (intensity < .3) or is hidden: its map is stale then, so the fog is lit everywhere */
   /* the tracer's local fog volumes (fog.js pockets, wisps, banks), as ellipsoids: 3 rows of the world -> unit-sphere affine map, then (density, ground height) */
   const vol = uniformArray(Array.from({ length: MAXV * 4 }, () => new THREE.Vector4()), 'vec4');
   const nV = uniform(0, 'int');
@@ -92,6 +100,7 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
   const onGone = () => {
     old = cs ?? old;
     cs = null;
+    ready.value = 0; /* apply falls back to the analytic fog until the rebuild: the stale grid no longer matches the scene */
     wait = 2;
   };
 
@@ -110,7 +119,7 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
         const d = texture(sdt).load(ivec2(uv.mul(SM).add(vec2(dx, dy).mul(0.5)).floor())).r;
         v = v.add(select(p.z.sub(0.002).lessThanEqual(d), 0.25, 0));
       }
-      return select(inside, v, 1);
+      return select(inside.and(shOn.greaterThan(0.5)), v, 1);
     };
     const pass1 = (hist, out) => Fn(() => {
       const id = instanceIndex;
@@ -125,7 +134,8 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
       const vp = vd.xyz.div(vd.z.negate()).mul(vz); // view-space position at view depth vz
       const wp = camW.mul(vec4(vp, 1)).xyz;
       const rd = normalize(wp.sub(camPos)); // camera -> froxel; toSun = scene -> sun, so dot = 1 looking into the sun (forward lobe)
-      const sigma = select(wp.y.greaterThanEqual(fb0).and(wp.y.lessThanEqual(ftop)), fogD.mul(fkk.mul(wp.y.sub(fb0)).negate().exp()), 0);
+      const vo = valleyOff(wp.xz, va); /* the layer follows the low-passed macro land (0 without the world) */
+      const sigma = select(wp.y.greaterThanEqual(fb0.add(vo)).and(wp.y.lessThanEqual(ftop.add(vo))), fogD.mul(fkk.mul(wp.y.sub(fb0.add(vo))).negate().exp()), 0).add(cld.mul(cloudBand(wp.y, { CLY: cly })).mul(cloudCover(wp.xz)));
       const sv = float(0).toVar();
       const p4 = vec4(wp, 1);
       Loop(nV, ({ i }) => {
@@ -144,7 +154,7 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
       const cur = vec4(L.mul(sigmaT), sigmaT);
       const pc = prevVP.mul(vec4(wp, 1)); // where this world point was last frame
       const pn = pc.xyz.div(pc.w);
-      const puv = vec3(pn.x.mul(0.5).add(0.5), pn.y.mul(-0.5).add(0.5), log(max(pc.w, NEAR).div(NEAR)).div(LR));
+      const puv = vec3(pn.x.mul(0.5).add(0.5), pn.y.mul(0.5).add(0.5), log(max(pc.w, NEAR).div(NEAR)).div(LR));
       const ok = puv.x.greaterThan(0).and(puv.x.lessThan(1)).and(puv.y.greaterThan(0)).and(puv.y.lessThan(1)).and(puv.z.greaterThan(0)).and(puv.z.lessThan(1)).and(pc.w.greaterThan(0)).and(first.lessThan(0.5));
       textureStore(out, uvec3(x, y, z), select(ok, mix(cur, texture3DLevel(hist, puv, 0), 0.9), cur)).toWriteOnly();
     })().compute(W * H * D, [64]);
@@ -154,10 +164,13 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
       const y = id.div(W);
       const acc = vec3(0).toVar();
       const T = float(1).toVar();
+      const nd = vec2(float(x).add(0.5).div(W), float(y).add(0.5).div(H)).mul(2).sub(1);
+      const vr = projInv.mul(vec4(nd, 1, 1));
+      const rl = vr.xyz.div(vr.z).length(); /* ray length per metre of view depth: slices are view-z thick, the ray through a corner froxel crosses more fog */
       Loop(D, ({ i }) => {
         const s = texture3DLevel(src, vec3(float(x).add(0.5).div(W), float(y).add(0.5).div(H), float(i).add(0.5).div(D)), 0);
         const sg = max(s.a, 1e-5);
-        const Ts = exp(sg.negate().mul(sliceZ(float(i).add(1)).sub(sliceZ(float(i)))));
+        const Ts = exp(sg.negate().mul(sliceZ(float(i).add(1)).sub(sliceZ(float(i)))).mul(rl));
         acc.addAssign(T.mul(s.rgb.sub(s.rgb.mul(Ts)).div(sg))); // Hillaire 2015: analytic integral over the slice
         T.mulAssign(Ts);
         textureStore(integ, uvec3(x, y, i), vec4(acc, T)).toWriteOnly();
@@ -195,6 +208,11 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
     fb0.value = FB0.value;
     ftop.value = FTOP.value;
     fkk.value = FKK.value;
+    va.FVK.value = FVK.value;
+    va.FVO.value = FVO.value;
+    va.FVW.value.copy(FVW.value);
+    cld.value = CLD.value;
+    cly.value.copy(CLY.value);
     ambK.value = 0.75 * (1 - S.fog.aniso) * FXT.k;
     ambS.value = fxA();
     fogS.value.copy(fogA.value).multiplyScalar(S.sky.intensity * 0.8 * Math.min(1, S.fog.glow * 1.4));
@@ -207,22 +225,36 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
     toSun.value.copy(sun.position).sub(sun.target.position).normalize();
     sunCol.value.copy(sun.color).multiplyScalar(sun.intensity);
     shM.value.copy(shadow.shadow.matrix);
+    shOn.value = +(shadow.castShadow && sun.visible);
     prevVP.value.copy(prev);
-    first.value = frame.value === 0 ? 1 : 0;
     ready.value = frame.value > 0 ? 1 : 0;
     const [a, b] = cs[frame.value & 1];
     renderer.compute(a);
     renderer.compute(b);
+    first.value = 0; /* history off only for the first frame and the frame after a rebuild (first = 1 there): resetting it from frame === 0 above undid the rebuild's reset */
     prev.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
     frame.value++;
   };
 
   // apply(colorNode, rawDepth?) -> fogged colour; rawDepth = non-linear depth at the pixel (lqPipe: depth.sample(screenUV)).
   // Until the grid exists apply returns fb (the caller's analytic fog), so a rebuilt pipeline does not flash unfogged.
+  /* near / far as uniforms that follow the camera: the 10 km world switches cam.far without rebuilding the pipeline */
+  const camN = uniform(cam.near).onRenderUpdate(() => (camN.value = cam.near));
+  const camF = uniform(cam.far).onRenderUpdate(() => (camF.value = cam.far));
   const apply = (colorNode, dNode = depthNode, fb = colorNode) => {
-    const vz = perspectiveDepthToViewZ(dNode, cam.near, cam.far).negate().clamp(NEAR, FAR);
-    const f = texture3D(integ, vec3(screenUV.x, screenUV.y.oneMinus(), log(vz.div(NEAR)).div(LR)));
+    const vz = perspectiveDepthToViewZ(dNode, camN, camF).negate().clamp(NEAR, FAR);
+    const t = log(vz.div(NEAR)).div(LR);
+    /* texel i holds the integral up to sliceZ(i + 1), so sample half a slice back; inside the first slice fade from no fog */
+    const f = mix(vec4(0, 0, 0, 1), texture3D(integ, vec3(screenUV.x, screenUV.y.oneMinus(), t.sub(0.5 / D))), t.mul(D).clamp(0, 1));
     return mix(fb, colorNode.mul(f.a).add(f.rgb), ready);
+  };
+
+  /* farFog(fb) -> the fog's own radiance along this pixel's ray at the grid's end: in-scatter / opacity of the last slice, what a fully fogged surface fades to.
+     Where the grid is nearly clear (opacity < 5 %) it keeps fb (the analytic colour) */
+  const farFog = fb => {
+    const f = texture3D(integ, vec3(screenUV.x, screenUV.y.oneMinus(), 1));
+    const o = float(1).sub(f.a);
+    return mix(fb, o.greaterThan(0.05).select(f.rgb.div(o.max(1e-3)), fb), ready);
   };
 
   const dispose = () => {
@@ -231,5 +263,5 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
     csT?.removeEventListener('dispose', onGone);
     cs = csT = old = null;
   };
-  return { apply, update, dispose };
+  return { apply, farFog, update, dispose, reset: () => (first.value = 1) };
 }

@@ -1,20 +1,17 @@
-// Planar reflections for flat water, Live only. Pattern from three.js r187 examples/webgpu_reflection.html
-// (https://raw.githubusercontent.com/mrdoob/three.js/r187/examples/webgpu_reflection.html): reflector({ resolutionScale }),
+// Planar reflections for flat water, Live only. Uses reflector({ resolutionScale }),
 // target.rotateX(-Math.PI / 2), uvNode offset by a normal map. Fresnel blend and the height pick are ours.
 import * as THREE from 'three/webgpu';
-import { reflector, texture, float, select, positionWorld, positionView, normalView, cameraPosition, cameraNear, cameraFar, uniform, logarithmicDepthToViewZ, exp, mix, materialRoughness, smoothstep } from 'three/tsl';
-import { FB0, FTOP, FKK, FOGD, FOGC } from '../fog.js';
-import { fogDk, ambT, fxA, FXT } from './froxel.js';
+import { envK } from '../skyBalance.js';
+import { reflector, texture, float, select, positionWorld, positionView, normalView, cameraPosition, cameraNear, cameraFar, logarithmicDepthToViewZ, exp, mix, materialRoughness, smoothstep, uniform } from 'three/tsl';
+import { FB0, FTOP, FKK, FOGC, FOGE } from '../fog.js';
+import { fcK, fdK } from './pipe.js';
 import { scene } from '../view.js';
 import { S } from '../state.js';
+import { LK, LKG } from '../water.js';
 
-/* the main view's fog density and colour (pipe.js FDl / FC), recomputed per draw from the drawing camera */
-const MFD = uniform(0).onRenderUpdate(() => (MFD.value = FOGD.value * fogDk()));
-const MFC = uniform(new THREE.Color()).onRenderUpdate(({ camera }) => MFC.value.copy(FOGC.value).multiplyScalar(ambT(camera.position.y, FXT.kc) * FXT.L * (S.sky.intensity * 0.8 * fxA() + S.sun.intensity * 0.57) / Math.max(1e-3, S.sky.intensity * 0.8 + S.sun.intensity * 0.57)));
 let REF = [];
 const hid = []; /* the meshes hidden for the mirrors' draws, found once a frame */
 let hidF = -1;
-let R0 = null; /* water roughness while planar is off */
 let ICE = []; /* ice sheets lying on a mirrored water level: they reflect through the same mirror */
 let EM = new Set(); /* the materials that read a mirror (water, mirrored ice); sparkle.js wraps their emissiveNode later, so the material is the key */
 /* on: Live planar on. mat: waterMat (shared by every flat water mesh, so the tracer keeps its own material). One reflector per water height, the two most used heights; the fragment picks the nearer one */
@@ -27,16 +24,21 @@ export function planarSet(on, mat) {
  EM = new Set();
  ICE.forEach(m => {
   m.emissiveNode = null;
-  m.roughnessNode = null;
+  delete m.lqSSR;
   m.needsUpdate = true;
  });
  ICE = [];
  const hs = new Map();
  if (on)
   scene.traverse(o => {
-   if (o.isMesh && o.material === mat) {
-    const y = Math.round(new THREE.Box3().setFromObject(o).max.y * 20) / 20;
-    hs.set(y, (hs.get(y) ?? 0) + 1);
+   if (o.isMesh && o.visible && o.material === mat) {
+    /* weight = water area (m2): the painted lakes are one mesh over all their levels, so each lake counts at its own level */
+    const b = new THREE.Box3().setFromObject(o);
+    const L = o.parent === LKG ? LK.lakes.map(l => [l.y, l.cells.length * 9]) : [[b.max.y, (b.max.x - b.min.x) * (b.max.z - b.min.z)]];
+    L.forEach(([h, w]) => {
+     const y = Math.round(h * 20) / 20;
+     hs.set(y, (hs.get(y) ?? 0) + w);
+    });
    }
   });
  const ices = [];
@@ -47,11 +49,11 @@ export function planarSet(on, mat) {
   });
  const H = [...hs].sort((a, b) => b[1] - a[1]).slice(0, 2).map(e => e[0]);
  mat.emissiveNode = null;
- R0 ??= mat.roughness;
- mat.roughness = R0;
+ delete mat.lqSSR;
  mat.needsUpdate = true;
  if (!H.length) return;
- const ripple = texture(mat.normalMap).xy.sub(0.5).mul(0.06); /* the example's floorNormalOffset: normal map nudges the mirror uv */
+ const rk = uniform(0.06).onRenderUpdate(() => (rk.value = mat.normalScale.x * 3)); /* follows the Ripples slider (normalScale .02 -> .06) */
+ const ripple = texture(mat.normalMap).xy.sub(0.5).mul(rk); /* the example's floorNormalOffset: normal map nudges the mirror uv */
  const R = H.map(h => {
   const r = reflector({ resolutionScale: 0.5, depth: true });
   r.target.rotateX(-Math.PI / 2);
@@ -65,7 +67,10 @@ export function planarSet(on, mat) {
   const ub = r.reflector.updateBefore.bind(r.reflector);
   r.reflector.updateBefore = f => {
    const e = scene.environmentIntensity;
-   scene.environmentIntensity = S.sky.intensity;
+   scene.environmentIntensity = S.sky.intensity * envK(S);
+   /* the mirror image is fogged here (Tr): an editor pane's haze (FOGE 1) on its draw fogged it twice */
+   const fe = FOGE.value;
+   FOGE.value = 0;
    /* the water and the mirrored ice sample the mirrors: drawn into one, they bind the target it writes (a WebGPU usage error that drops the frame, whenever they are in the mirror's view). The example hides reflector.target,
       here an empty Object3D, so every mesh whose material reads a mirror is hidden for the mirror's draw, found again each time (scene rebuilds swap the meshes) */
    if (hidF !== f.frameId) {
@@ -78,13 +83,18 @@ export function planarSet(on, mat) {
    try {
     ub(f);
    } finally {
-    /* a draw that threw left the water hidden and the env light up for the rest of the session */
+    /* a draw that threw left the water hidden, the env light and the fog switch changed for the rest of the session */
     hid.forEach(o => (o.visible = true));
     scene.environmentIntensity = e;
+    FOGE.value = fe;
    }
   };
   return r;
  });
+ /* the pipe's MRT normal.a (reflection weight, pipe.js) is scaled by material.lqSSR, 0 for a mirrored material: it stops reflecting twice, its shading roughness (sun glint) unchanged */
+ /* Live's fog extinction and colour, as pipe.js FDl / FC */
+ const FD = uniform(0).onRenderUpdate(() => (FD.value = fdK()));
+ const FCr = uniform(new THREE.Color()).onRenderUpdate(({ camera }) => FCr.value.copy(FOGC.value).multiplyScalar(fcK(camera.position.y)));
  const V = positionView.negate().normalize();
  const fr = float(0.02).add(float(0.98).mul(float(1).sub(normalView.dot(V).abs()).pow(5))); /* Schlick, F0 .02 */
  const col = R[1] ? select(positionWorld.y.sub(H[0]).abs().lessThan(positionWorld.y.sub(H[1]).abs()), R[0].rgb, R[1].rgb) : R[0].rgb;
@@ -103,19 +113,17 @@ export function planarSet(on, mat) {
  const b = m.add(hh).clamp(FB0, FTOP);
  const xx = b.sub(a).mul(FKK).max(1e-5);
  const od = exp(a.sub(FB0).mul(FKK).negate()).mul(b.sub(a)).mul(float(1).sub(exp(xx.negate())).div(xx)).div(hh.mul(2));
- /* same density and colour as the main view (pipe.js FDl = FOGD * fogDk, FC = FOGC dimmed by ambT * FXT.L * fcA), else the mirror was foggier / brighter-hazed than the water around it */
- const Tr = exp(Lr.negate().mul(MFD).mul(od));
- const refl = mix(MFC, col, Tr).mul(fr).mul(0.9);
- mat.emissiveNode = refl;
- /* black ice is a mirror like the water it floats on (F0 .02, roughness .1 .. .15, the wet rim of a floe .4): through the pass's SSR it only reflected what is on screen and the sky at the dimmed fog colour, a dark grey sheet where the tracer shows the pale haze. Same mirror, weighted by the sheet's own roughness: a rough floe edge still reflects the haze, which has no detail to blur, so no dark outline; the snow-dusted patches (.85) get none. The roughness the pass sees goes to .45 so SSR stays off for them too */
+ const Tr = exp(Lr.negate().mul(FD).mul(od));
+ const refl = mix(FCr, col, Tr).mul(fr).mul(0.9); mat.emissiveNode = refl;
+ /* black ice is a mirror like the water it floats on (F0 .02, roughness .1 .. .15, the wet rim of a floe .4): through the pass's SSR it only reflected what is on screen and the sky at the dimmed fog colour, a dark grey sheet where the tracer shows the pale haze. Same mirror, weighted by the sheet's own roughness: a rough floe edge still reflects the haze, which has no detail to blur, so no dark outline; the snow-dusted patches (.85) get none. Their MRT reflection weight goes to 0 so SSR stays off for them too */
  ices.forEach(([m, y]) => {
   if (!H.some(h => Math.abs(h - y) < 0.3)) return;
   m.emissiveNode = refl.mul(smoothstep(0.35, 0.8, materialRoughness).oneMinus());
-  m.roughnessNode = materialRoughness.max(0.45);
+  m.lqSSR = 0;
   m.needsUpdate = true;
   ICE.push(m);
  });
  EM = new Set([mat, ...ICE]);
- mat.roughness = 0.45; /* the Live pass writes an SSR weight only for roughness < .35: water stops reflecting twice */
+ mat.lqSSR = 0;
  mat.needsUpdate = true;
 }

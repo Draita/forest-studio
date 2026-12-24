@@ -6,17 +6,18 @@ import { initUNetFromURL } from 'oidn-webgpu';
 import { createNoise2D } from 'simplex-noise';
 import { mul } from './lib/util.js';
 import { S, clampS, grainMin } from './state.js';
-import { $, fail } from './ui/boot.js';
+import { BW, LENS } from './art.js';
+import { $, fail, yieldNow } from './ui/boot.js';
 import { canvas } from './view.js';
 import { mode, lq, grainC, pt, saveFile } from './main.js';
 
 /* the art grade shows in Render, in Live, and in the plain editor when 'Show while editing' is on */
 const artOn = () => mode === 'render' || (lq && mode === 'edit') || S.art.inEditor;
 
-// mono keeps ~12% chroma: warm reeds and blue-grey ice still read through a b&w grade
-const filt = (blur = true) => {
+// mono keeps ~12% chroma: warm reeds and blue-grey ice still read through a b&w grade. With a colour filter (BW below) the b&w is a full channel mix instead, no chroma kept
+const filt = (blur = true, k = 1) => {
  const a = S.art;
- return `grayscale(${a.mono * 0.88}) sepia(${a.sepia}) url(#fsGrade)${blur && a.soft && mode === 'render' ? ` blur(${a.soft}px)` : ''}`;
+ return `${BW[a.filter] ? 'url(#fsBW)' : `grayscale(${a.mono * 0.88})`} sepia(${a.sepia}) url(#fsGrade)${blur && a.soft && mode === 'render' ? ` blur(${a.soft * k}px)` : ''}`; /* k: output px per CSS px (compose), as the on-screen filter blurs in CSS px */
 };
 // contrast + brightness as one tone curve (an SVG table, display units): CSS contrast()/brightness() clipped snow above ~.95 and crushed the darks to 0;
 // here the overflow past a shoulder (.75) / under a toe (.1) is rolled off into [0, 1] (slope 1 at the knee), so whites keep their gradations and blacks their detail.
@@ -33,14 +34,26 @@ fsvg.setAttribute('style', 'position:absolute;width:0;height:0;pointer-events:no
 fsvg.setAttribute('aria-hidden', 'true');
 const cm = (v, o) => `<feColorMatrix in="SourceGraphic" values="${v} 0 0 0 1 0" result="${o}"/>`,
  dm = (i, o) => `<feDisplacementMap in="${i}" in2="m" xChannelSelector="R" yChannelSelector="G" result="${o}"/>`;
-fsvg.innerHTML = `<filter id="fsGrade" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncR type="table"/><feFuncG type="table"/><feFuncB type="table"/></feComponentTransfer></filter>
+fsvg.innerHTML = `<filter id="fsBW" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0"/></filter><filter id="fsGrade" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncR type="table"/><feFuncG type="table"/><feFuncB type="table"/></feComponentTransfer></filter>
 <filter id="fsCA" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feImage href="${caMap.toDataURL()}" preserveAspectRatio="none" result="m"/>${cm('1 0 0 0 0 0 0 0 0 0 0 0 0 0 0', 'cr')}${cm('0 0 0 0 0 0 1 0 0 0 0 0 0 0 0', 'cg')}${cm('0 0 0 0 0 0 0 0 0 0 0 0 1 0 0', 'cb')}${dm('cr', 'r')}${dm('cb', 'b')}
 <feComposite in="r" in2="cg" operator="arithmetic" k2="1" k3="1" result="rg"/><feComposite in="b" in2="cb" operator="over" result="b2"/><feComposite in="rg" in2="b2" operator="arithmetic" k2="1" k3="1"/></filter>`; /* b over the unshifted cb: blue sampled outward past the edge was transparent, a yellow/purple edge strip */
+// b&w through a lens filter: grey = r·wr + g·wg + b·wb (a red filter darkens blue sky and lifts warm tones; green lifts foliage; the weights in art.json bw). The matrix blends identity -> that grey by mono
+export { BW };
+const bwMix = a => {
+ const w = BW[a.filter];
+ if (!w) return;
+ const m = a.mono,
+  v = [0, 1, 2].flatMap(i => [...[0, 1, 2].map(j => (1 - m) * (i === j) + m * w[j]), 0, 0]);
+ fsvg.querySelector('#fsBW feColorMatrix').setAttribute('values', [...v, 0, 0, 0, 1, 0].join(' '));
+};
 const gradeCurve = a => {
+ /* p: the tone contrast turns about (a fog scene lives in .55-.85, so a .5 pivot only pushed it all up into white) */
  const c = a.contrast,
   b = a.bright,
-  hi = (0.5 * c + 0.5) * b,
-  lo = (0.5 - 0.5 * c) * b,
+  p = a.pivot ?? 0.5,
+  hc = a.hiCon ?? c /* contrast above the pivot (snow, fog): a fog scene wants dark trunks but even snow, where c alone doubled every gentle swell into bright and grey bands */,
+  hi = ((1 - p) * hc + p) * b,
+  lo = (p - p * c) * b,
   K = 0.75,
   k0 = 0.1;
  const f = u =>
@@ -49,7 +62,7 @@ const gradeCurve = a => {
    : u < k0 && lo < 0
      ? k0 - (k0 - u) / (1 + ((k0 - u) * -lo) / (k0 * (k0 - lo)))
      : Math.min(1, Math.max(0, u));
- const v = Array.from({ length: 65 }, (_, i) => f(((i / 64 - 0.5) * c + 0.5) * b).toFixed(4)).join(' ');
+ const v = Array.from({ length: 65 }, (_, i) => f(((i / 64 - p) * (i / 64 > p ? hc : c) + p) * b).toFixed(4)).join(' ');
  fsvg.querySelectorAll('#fsGrade feComponentTransfer > *').forEach(e => e.setAttribute('tableValues', v));
 };
 // lift colour: screen-blending a cool colour raises the shadows toward blue (overcast skylight) and leaves the highlights alone.
@@ -58,11 +71,12 @@ const liftRGB = a => {
  const c = new THREE.Color(a.liftTint ?? '#ffffff').getRGB({}, THREE.SRGBColorSpace);
  return `rgb(${[c.r, c.g, c.b].map(v => v * a.lift * 255).join()})`;
 };
-// film + lens: a faint lens (halation on bright fog, soft corners) on every look but 'Clean'; the vignette slider strengthens it. Grain can go to 0 on every look (grainMin)
+// film + lens: a faint lens (halation on bright fog, soft corners) on every look but those with lens 0 (art.json lens: 'Clean'); the vignette slider strengthens it. Grain can go to 0 on every look (grainMin)
 const film = a => {
- const l = a.preset === 'Clean' ? 0 : 0.6 + a.vignette;
- return { g: a.grain, l, h: 0.16 * l * (a.preset === 'Overcast photo' ? 0.5 : 1) };
-}; // h = halation strength, half on the overcast look (no bright sources to bloom)
+ const L = LENS[a.preset],
+  l = L?.lens === 0 ? 0 : 0.6 + a.vignette;
+ return { g: a.grain, l, h: 0.16 * l * (L?.halation ?? 1) };
+}; // h = halation strength, scaled per look (art.json lens: half on the overcast look, no bright sources to bloom)
 // halation: only near-white tones (above ~.97 display, after the grade: fog glare, a sun) blurred wide and barely warm, screen-blended at low strength. out = small canvas, stretched by CSS or compose
 // brightness(b) contrast(C) maps .97 -> 0 and 1 -> 1: C = (1 + .97) / (1 - .97), b = .5 + .5 / C (the old .6 / 5 started at .67, so all snow got a warm veil)
 function lensMap(src, w, h, out = document.createElement('canvas')) {
@@ -80,6 +94,30 @@ function lensMap(src, w, h, out = document.createElement('canvas')) {
 }
 // cos^4 lens falloff as gradient stops (r = 0 centre .. 1 corner), strength set by the layer opacity
 export const VIG = Array.from({ length: 33 }, (_, i) => [i / 32, Math.round(255 * Math.cos(Math.atan((i / 32) * 1.1)) ** 4)]); // 33 stops: no visible kinks between linear gradient segments
+/* the vignette as pixels (the VIG falloff, cos^4 of the field angle) with a random +-.5 level dither: a canvas radial gradient was banded in 8 bit and drawn in GPU tiles, a staggered ~32 px block pattern with rings across smooth fog skies */
+/* soft: the corner-softening mask instead (alpha ramps 0 at .55 of the half diagonal to 1 at the corner, as the old gradient stops) */
+const vMs = {};
+const vigMap = (w, h, soft = false) => {
+ const o = vMs[+soft];
+ if (o?.width === w && o?.height === h) return o;
+ const vM = (vMs[+soft] = document.createElement('canvas'));
+ vM.width = w;
+ vM.height = h;
+ const y = vM.getContext('2d'),
+  id = y.createImageData(w, h),
+  R = Math.hypot(w, h) / 2,
+  r = mul(w * 31 + h);
+ for (let j = 0; j < h; j++)
+  for (let i = 0; i < w; i++) {
+   const d = Math.hypot(i + 0.5 - w / 2, j + 0.5 - h / 2) / R,
+    v = 255 * Math.cos(Math.atan(d * 1.1)) ** 4 + r() - 0.5,
+    k = (j * w + i) * 4;
+   id.data[k] = id.data[k + 1] = id.data[k + 2] = soft ? 0 : v;
+   id.data[k + 3] = soft ? 255 * Math.min(1, Math.max(0, (d - 0.55) / 0.45)) + r() - 0.5 : 255;
+  }
+ y.putImageData(id, 0, 0);
+ return vM;
+};
 // vignette opacity: the slider times the lens: wider angle (cos^4 falls faster) and wider aperture (optical vignetting) darken the corners more; 1 at 50 mm f/5.6
 export const vigA = () => S.art.vignette * Math.min(1.8, Math.max(0.5, (50 / S.cam.focal) ** 0.4 * (5.6 / S.cam.fStop) ** 0.3));
 // toning = a white-balance gain, not a 'color' blend (that replaced the hue, so blue shadows went warm too): the tint scaled to max channel 1, multiplied at 2x the amount
@@ -95,6 +133,7 @@ export function applyArt() {
  const a = S.art,
   on = artOn();
  gradeCurve(a);
+ bwMix(a);
  $('frame').classList.toggle('art', on);
  canvas.style.filter = on ? filt() + (a.ca ? ' url(#fsCA)' : '') : '';
  const k = (a.ca ?? 0) * 1e-3 * (canvas.clientWidth || 1000);
@@ -120,6 +159,7 @@ const paper = document.createElement('canvas'),
   id = x.createImageData(1024, 1024),
   lo = createNoise2D(r);
  for (let i = 0; i < 1024 * 1024; i++) {
+  if (!(i & 16383)) await yieldNow(); /* 64 slices: no long task while the engine loads behind home */
   const px = i % 1024,
    py = (i / 1024) | 0,
    v = 236 + lo(px / 160, py / 160) * 7 + lo(px / 30, py / 30) * 3 + (r() - 0.5) * 14;
@@ -146,7 +186,7 @@ const paper = document.createElement('canvas'),
   gd.data.set([v, v, v, 255], i * 4);
  }
  g.putImageData(gd, 0, 0);
- $('paper').style.backgroundImage = `url(${paper.toDataURL('image/jpeg', 0.9)})`;
+ paper.toBlob(b => ($('paper').style.backgroundImage = `url(${URL.createObjectURL(b)})`), 'image/jpeg', 0.9); /* encoded off the main thread */
 }
 
 const OIDNW = 'https://cdn.jsdelivr.net/npm/oidn-weights@2.3.0-1/';
@@ -179,12 +219,18 @@ function softNoise(w, h, r) {
  return a;
 }
 /* the noise fields depend only on the size (fixed seed): built once per size, they were three blurs of the whole frame every 1.5 s (a ~600 ms stall in Live) */
-let gN = null;
+/* two sizes kept: Live's moving half-res toggles between full and half size on every move start / stop */
+const gN = new Map();
 const grainNoise = (w, h) => {
- if (gN?.w === w && gN?.h === h) return gN;
+ const key = w + '|' + h;
+ const hit = gN.get(key);
+ if (hit) return hit;
  const r = mul(w * 7919 + h),
   cw = (w >> 1) + 2;
- return (gN = { w, h, cw, co: Float32Array.from({ length: cw * ((h >> 1) + 2) }, () => r() + r() + r() - 1.5), nl: softNoise(w, h, r), nr: softNoise(w, h, r), nb: softNoise(w, h, r) });
+ const n = { w, h, cw, co: Float32Array.from({ length: cw * ((h >> 1) + 2) }, () => r() + r() + r() - 1.5), nl: softNoise(w, h, r), nr: softNoise(w, h, r), nb: softNoise(w, h, r) };
+ if (gN.size >= 2) gN.delete(gN.keys().next().value);
+ gN.set(key, n);
+ return n;
 };
 /* per-tone factors of the grain below, tabulated over 1024 tones */
 const GL = (() => {
@@ -262,6 +308,19 @@ export function setDenoise() {
 }
 // split: save only the film layer, grain on 50% grey for a Hard Light layer on top. Exact: grain is the last step, and hard light at opacity a = hard light of lerp(grey, layer, a).
 // halation (warm, screen-blended before the later steps), soft corners and vignette are not neutral or not last, so they stay in the clean image
+/* +-1 level triangular dither over a 2D canvas (in place) */
+const dither = (x, w, h, seed) => {
+ const d = x.getImageData(0, 0, w, h),
+  p = d.data,
+  r = mul(seed);
+ for (let i = 0; i < p.length; i += 4) {
+  const n = r() - r();
+  p[i] += n;
+  p[i + 1] += n;
+  p[i + 2] += n;
+ }
+ x.putImageData(d, 0, 0);
+};
 export function compose(src, ret, split) {
  const ex = mode === 'render' && S.render.outW,
   w = ex ? S.render.outW : src.width,
@@ -272,7 +331,16 @@ export function compose(src, ret, split) {
   art = artOn();
  c.width = w;
  c.height = h;
- if (art) x.filter = filt();
+ if (art) {
+  /* the frame is dithered before the tone curve as well: an averaged (Good / Final) frame has no noise left, and the look's contrast (2 on Fog minimal) doubled its 8-bit steps into bands across the fog sky */
+  const t = document.createElement('canvas');
+  t.width = w;
+  t.height = h;
+  t.getContext('2d').drawImage(src, 0, 0, w, h);
+  dither(t.getContext('2d'), w, h, w * 97 + h);
+  src = t;
+  x.filter = filt(true, w / (canvas.clientWidth || w));
+ }
  x.drawImage(src, 0, 0, w, h);
  x.filter = 'none';
  if (art) {
@@ -309,18 +377,14 @@ export function compose(src, ret, split) {
    L('screen', F.h, () => x.drawImage(lensMap(src, w, h), 0, 0, w, h)); // halation, then corners softened: a blurred copy masked by a radial ramp (as #soft)
    const t = document.createElement('canvas'),
     y = t.getContext('2d'),
-    b = (1.2 * w) / (canvas.clientWidth || w),
-    gr = y.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.hypot(w, h) / 2);
+    b = (1.2 * w) / (canvas.clientWidth || w);
    t.width = w;
    t.height = h;
    y.filter = `blur(${b}px)`;
    y.drawImage(c, 0, 0);
    y.filter = 'none';
-   gr.addColorStop(0.55, '#0000');
-   gr.addColorStop(1, '#000');
    y.globalCompositeOperation = 'destination-in';
-   y.fillStyle = gr;
-   y.fillRect(0, 0, w, h);
+   y.drawImage(vigMap(w, h, true), 0, 0);
    L('source-over', Math.min(1, F.l), () => x.drawImage(t, 0, 0));
   }
   L('screen', 1, () => {
@@ -332,14 +396,13 @@ export function compose(src, ret, split) {
    x.fillRect(0, 0, w, h);
   });
   L('multiply', A.paper, () => x.drawImage(paper, 0, 0, w, h));
-  L('multiply', vigA(), () => {
-   const g = x.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.hypot(w, h) / 2);
-   VIG.forEach(([t, v]) => g.addColorStop(t, `rgb(${v},${v},${v})`));
-   x.fillStyle = g;
-   x.fillRect(0, 0, w, h);
-  });
+  L('multiply', vigA(), () => x.drawImage(vigMap(w, h), 0, 0));
   if (F.g && !split) L('hard-light', F.g, () => x.drawImage(grainMap(c, w, h), 0, 0));
   L('source-over', 1, () => 0);
+  if (!split) {
+   /* last: +-1 level triangular dither. Every layer above is blended in 8 bit, and the rounding of the low-opacity ones (vignette, lift, tone) leaves one-level contour rings across a smooth fog sky; a level of noise hides them as film grain would */
+   dither(x, w, h, w * 131 + h);
+  }
  }
  if (ret) return c;
  const nm = `forest-studio-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}`,

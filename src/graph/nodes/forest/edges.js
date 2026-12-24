@@ -5,6 +5,7 @@
 import { defineNode, num, int } from '../../core/define.js';
 import { T } from '../../core/types.js';
 import { makeLike, sstep, clamp } from '../../lib/fields.js';
+import { EDGE } from '../../../gen/forest.js'; /* gen/forestDefaults.json `edge` */
 
 export default defineNode({
  id: 'forest.edges',
@@ -26,7 +27,7 @@ export default defineNode({
  run(i) {
   const f = makeLike(i.like, i.size, i.res);
   const half = f.nx * f.cell / 2;
-  const w = i.width > 0 ? i.width : clamp(half * 0.3, 25, 70);
+  const w = i.width > 0 ? i.width : clamp(half * EDGE.share, EDGE.min, EDGE.max);
   const cx = f.x0 + f.nx * f.cell / 2;
   const cz = f.z0 + f.nz * f.cell / 2;
   f.fill((x, z) => sstep(0, w, Math.min(half - Math.abs(x - cx), f.nz * f.cell / 2 - Math.abs(z - cz))));

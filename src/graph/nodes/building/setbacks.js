@@ -1,5 +1,5 @@
 /*
- * building.setbacks - towers stepping back (phase 2b, R10 `potentiallyShrink` idea from magnificus/Procedural-Cities, MIT; re-written here).
+ * building.setbacks - towers stepping back (phase 2b)).
  * Writes, per floor k of the BuildingSpec:
  *   floors[k].inset      absolute inset (m) of this floor's outline from spec.footprint
  *   floors[k].footprint  that outline (CCW, edge i stays edge i, so spec.walls indices still match)
@@ -47,6 +47,37 @@ export function setbackProfile(n, o, rng) {
  return out;
 }
 
+/* the node body as a function (specFromLot runs it for modern lots); i = { floors, mode, podiumFloors, stepEvery, stepDepth, towerInset, jitter, minWidth } */
+export function setbackStage(spec, i, rng) {
+ /* the socket default is an empty BuildingSpec: treat it like "no spec" */
+ const s = spec && spec.footprint && spec.footprint.length >= 3 ? spec : fallbackSpec(rng);
+ const base = s.footprint;
+ let floors = (s.floors || []).map(f => ({ ...f }));
+ /* optional storey count override: repeat the last upper floor */
+ if (i.floors > 0) {
+  const proto = floors[floors.length - 1] || { h: 3.2, inset: 0, jetty: 0 };
+  floors = Array.from({ length: i.floors }, (_, k) => ({ ...(floors[k] || proto) }));
+ }
+ const want = setbackProfile(floors.length, i, rng);
+ /* never inset below minWidth: cap by the largest valid inset of the base outline */
+ const cap = Math.max(0, maxInset(base, 1) - i.minWidth / 2);
+ let prev = 0;
+ floors.forEach((f, k) => {
+  let d = Math.min(Math.max(want[k], prev), cap);
+  let fp = d > 0 ? inset(base, d) : base;
+  while (d > 0 && (!fp || area(fp) < 1)) {
+   d *= 0.8;
+   fp = d > 0.01 ? inset(base, d) : base;
+   if (d <= 0.01) d = 0;
+  }
+  f.inset = d;
+  f.footprint = (fp || base).map(q => [q[0], q[1]]);
+  f.terrace = d > prev ? d - prev : 0;
+  prev = d;
+ });
+ return { ...s, floors };
+}
+
 export default defineNode({
  id: 'building.setbacks',
  title: 'Setbacks',
@@ -66,33 +97,7 @@ export default defineNode({
  },
  outputs: { spec: SPEC },
  run(i, ctx) {
-  /* the socket default is an empty BuildingSpec: treat it like "no spec" */
-  const s = i.spec && i.spec.footprint && i.spec.footprint.length >= 3 ? i.spec : fallbackSpec(ctx.rng);
-  const base = s.footprint;
-  let floors = (s.floors || []).map(f => ({ ...f }));
-  /* optional storey count override: repeat the last upper floor */
-  if (i.floors > 0) {
-   const proto = floors[floors.length - 1] || { h: 3.2, inset: 0, jetty: 0 };
-   floors = Array.from({ length: i.floors }, (_, k) => ({ ...(floors[k] || proto) }));
-  }
-  const want = setbackProfile(floors.length, i, ctx.rng);
-  /* never inset below minWidth: cap by the largest valid inset of the base outline */
-  const cap = Math.max(0, maxInset(base, 1) - i.minWidth / 2);
-  let prev = 0;
-  floors.forEach((f, k) => {
-   let d = Math.min(Math.max(want[k], prev), cap);
-   let fp = d > 0 ? inset(base, d) : base;
-   while (d > 0 && (!fp || area(fp) < 1)) {
-    d *= 0.8;
-    fp = d > 0.01 ? inset(base, d) : base;
-    if (d <= 0.01) d = 0;
-   }
-   f.inset = d;
-   f.footprint = (fp || base).map(q => [q[0], q[1]]);
-   f.terrace = d > prev ? d - prev : 0;
-   prev = d;
-  });
-  return { spec: { ...s, floors } };
+  return { spec: setbackStage(i.spec, i, ctx.rng) };
  },
  examples: [
   {

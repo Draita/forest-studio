@@ -476,6 +476,16 @@ export class PathTracerMegaKernel extends ComputeKernel {
 							isFullyTransmissive = false;
 							fogBounces ++;
 
+							// forest-studio: the fog itself fills the denoiser's guides (its albedo, no normal, as the sky has). Left open, the guide
+							// showed whatever surface the path hit later, or the land behind the fog, and the denoiser painted it back in
+							if ( ! auxFound ) {
+
+								auxFound = true;
+								auxAlbedo = saturate( throughputColor * medium.albedo );
+								auxNormal = vec3f( 0.0 );
+
+							}
+
 						} else
 					` } {
 

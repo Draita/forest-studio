@@ -1,19 +1,32 @@
 /*
  * city.lots - building lots, church and market.
- * Lot split after magnificus/Procedural-Cities BaseLibrary.h FHousePolygon::recursiveSplit / splitAlongMax (MIT, https://github.com/magnificus/Procedural-Cities),
- * changed: the cut goes through the street frontage at a jittered burgage width instead of the midpoint, a parallel cut limits the lot depth,
- * and a piece with no street edge is a yard (not built). Slope filter after jstrait/city-tour zoned_block_generator.js maxBlockSteepness (MIT).
+ * Lot split: the cut goes through the street frontage at a jittered burgage width instead of the midpoint, a parallel cut limits the lot depth,
+ * and a piece with no street edge is a yard (not built).
  * Footprints: street edge set back 0..setback, shared (cut) edges 0 and flagged party=true (terraces), back / wall edges 0.4 m.
  * Church: nave + tower rectangles on the longest street edge of the church block. Market: well + stalls on the plaza.
- * Farmsteads: cottage + barn beside the track edge of a farm patch.
+ * Farmsteads: cottage + barn beside the track edge of a farm patch. Ward styles and the farmstead / church recipes are in lotPresets.json.
  * Output `lots` = [{ id, ward, style, p:[[x,z]] CCW, party:[bool], street:[bool], front:[ux,uz], base, plinth, farm? }]
  *        `specials` = [{ type:'well'|'stall', p:[x,z], rot }]   `plaza` = polygon
  */
 import { defineNode, num } from '../../core/define.js';
 import { T } from '../../core/types.js';
 import { area, clipHalf, insetTagged, obb, pip, fs, ekey, centroid, dist, isField } from '../../lib/citygeo.js';
+import LP from './lotPresets.json' with { type: 'json' };
 
-const kindFor = ward => ward === 'craft' ? 'halfTimber' : ward === 'modern' ? 'concreteBlock' : 'plasterTown';
+/* ward -> house style, farmstead and church recipes: lotPresets.json */
+const kindFor = ward => Object.hasOwn(LP.wardStyle, ward) ? LP.wardStyle[ward] : LP.wardStyleDefault;
+
+/* modern / mixed towns: lotPresets.json "era" by block.era (set by city.roadBlocks); a weighted style pick, by distance band when the era has bands */
+const pickStyle = (E, rn, rng) => {
+ const w = E.styles || (E.bands.find(b => rn <= b.to) || E.bands[E.bands.length - 1]).styles;
+ const ks = Object.keys(w);
+ let r = rng() * ks.reduce((s, k) => s + w[k], 0);
+ for (const k of ks) {
+  r -= w[k];
+  if (r <= 0) return k;
+ }
+ return ks[ks.length - 1];
+};
 
 export default defineNode({
  id: 'city.lots',
@@ -51,11 +64,14 @@ export default defineNode({
    }
    return [lo, hi];
   };
+  /* lot inputs of the block being split: the node inputs, or those overridden by its era */
+  let K = i;
   const emit = (b, poly, id) => {
-   const d = poly.t.map(t => t === 'street' ? rng() * i.setback : t === 'cut' ? 0.02 : 0.4);
+   const fixed = Array.isArray(K.setback) ? K.setback[0] + rng() * (K.setback[1] - K.setback[0]) : -1;
+   const d = poly.t.map(t => t === 'street' ? (fixed >= 0 ? fixed : rng() * K.setback) : t === 'cut' ? LP.cutInset : 0.4);
    const tg = { p: poly.p, t: poly.p.map((_, k) => k) };
    const r = insetTagged(tg, d);
-   if (!r || area(r.p) < i.minArea) return;
+   if (!r || area(r.p) < K.minArea) return;
    const bb = obb(r.p);
    if (bb.d < 3.2) return;
    const kinds = r.t.map(t => poly.t[t]);
@@ -76,7 +92,7 @@ export default defineNode({
    });
    const a = r.p[fi];
    const e = r.p[(fi + 1) % r.p.length];
-   lots.push({ id, ward: b.ward, style: kindFor(b.ward), p: r.p, party: kinds.map(k => k === 'cut'), street, front: [(e[0] - a[0]) / fl, (e[1] - a[1]) / fl], base: lo, plinth: hi - lo + 0.3, wd: bb.d, len: bb.w });
+   lots.push({ id, ward: b.ward, style: b.era ? pickStyle(LP.era[b.era], b.rn, rng) : kindFor(b.ward), p: r.p, party: kinds.map(k => k === 'cut'), street, front: [(e[0] - a[0]) / fl, (e[1] - a[1]) / fl], base: lo, plinth: hi - lo + 0.3, wd: bb.d, len: bb.w });
   };
   const split = (b, poly, id, depth) => {
    let fi = -1;
@@ -99,13 +115,13 @@ export default defineNode({
    const nz = ux;
    let dp = 0;
    for (const q of poly.p) dp = Math.max(dp, (q[0] - a[0]) * nx + (q[1] - a[1]) * nz);
-   if (dp > i.maxDepth * 1.15) {
-    const cut = i.maxDepth * (0.85 + rng() * 0.15);
+   if (dp > K.maxDepth * 1.15) {
+    const cut = K.maxDepth * (0.85 + rng() * 0.15);
     const c = nx * a[0] + nz * a[1] + cut;
     split(b, clipHalf(poly, -nx, -nz, -c, 'back'), id, depth + 1);
     return;
    }
-   const F = i.frontage * (0.85 + rng() * 0.3);
+   const F = K.frontage * (0.85 + rng() * 0.3);
    if (fl > F * 1.45) {
     const pieces = Math.max(2, Math.round(fl / F));
     const t = Math.floor(pieces / 2) / pieces + (rng() - 0.5) * 0.12 / pieces;
@@ -119,6 +135,7 @@ export default defineNode({
    emit(b, poly, id);
   };
   for (const b of blocks) {
+   K = b.era ? { ...i, ...LP.era[b.era].lot } : i;
    const poly = { p: b.p, t: b.k };
    if (b.ward === 'church' && church(b, lots, i)) continue;
    split(b, poly, b.cell + '', 0);
@@ -142,7 +159,8 @@ export default defineNode({
       best = [a, b2, e];
      }
     }
-    if (!best || bl < 14) continue;
+    const FS = LP.farmstead;
+    if (!best || bl < FS.minEdge) continue;
     const A = W.verts[best[0]];
     const B = W.verts[best[1]];
     const ux = (B[0] - A[0]) / bl;
@@ -150,18 +168,17 @@ export default defineNode({
     const nx = -uz;
     const nz = ux;
     const cellP = c.v.map(v => W.verts[v]);
-    const setb = best[2].w / 2 + 1.2;
+    const setb = best[2].w / 2 + FS.setback;
     const house = (s0, L, D, id, style) => {
-     if (s0 + L > bl - 1) return;
+     if (s0 + L > bl - FS.endMargin) return;
      const p0 = [A[0] + ux * s0 + nx * setb, A[1] + uz * s0 + nz * setb];
      const p = [p0, [p0[0] + ux * L, p0[1] + uz * L], [p0[0] + ux * L + nx * D, p0[1] + uz * L + nz * D], [p0[0] + nx * D, p0[1] + nz * D]];
      if (!p.every(q => pip(cellP, q[0], q[1]))) return;
      const [lo, hi] = probe(p);
      lots.push({ id, ward: 'farm', style, p, party: [false, false, false, false], street: [true, false, false, false], front: [ux, uz], base: lo, plinth: hi - lo + 0.3, wd: D, len: L, farm: true });
     };
-    const s0 = bl * (0.25 + rng() * 0.2);
-    house(s0, 9, 6.5, c.id + 'h', 'cottage');
-    if (rng() < 0.7) house(s0 + 11, 11, 8, c.id + 'b', 'barn');
+    const s0 = bl * (FS.start[0] + rng() * FS.start[1]);
+    for (const h of FS.buildings) if (h.chance === undefined || rng() < h.chance) house(s0 + h.at, h.L, h.D, c.id + h.id, h.style);
    }
   }
   /* market */
@@ -184,6 +201,7 @@ export default defineNode({
 
 /* church nave + tower on the longest street edge; false when the block is too small */
 function church(b, lots, i) {
+ const C = LP.church;
  const P = b.p;
  const n = P.length;
  let fi = -1;
@@ -196,7 +214,7 @@ function church(b, lots, i) {
    fi = k;
   }
  }
- if (fi < 0 || fl < 16) return false;
+ if (fi < 0 || fl < C.minFront) return false;
  const a = P[fi];
  const e = P[(fi + 1) % n];
  const ux = (e[0] - a[0]) / fl;
@@ -208,11 +226,11 @@ function church(b, lots, i) {
   return [p0, [p0[0] + ux * L, p0[1] + uz * L], [p0[0] + ux * L + nx * D, p0[1] + uz * L + nz * D], [p0[0] + nx * D, p0[1] + nz * D]];
  };
  const inside = p => p.every(q => pip(P, q[0], q[1]));
- const L = Math.min(fl - 6, 22);
- for (let D = 10; D >= 6; D -= 1) {
-  const nave = rect(0.5 + (fl - 6 - L) / 2, L, D, 0.5);
-  const s0 = 0.5 + (fl - 6 - L) / 2;
-  const tower = rect(s0 + L, 5, 5, 0.5);
+ const L = Math.min(fl - C.margin, C.maxLen);
+ for (let D = C.depth[0]; D >= C.depth[1]; D -= 1) {
+  const s0 = C.start + (fl - C.margin - L) / 2;
+  const nave = rect(s0, L, D, C.offset);
+  const tower = rect(s0 + L, C.tower[0], C.tower[1], C.offset);
   if (!inside(nave) || !inside(tower)) continue;
   const mk = (p, style, id) => {
    let lo = Infinity;
@@ -224,8 +242,8 @@ function church(b, lots, i) {
    }
    lots.push({ id, ward: 'church', style, p, party: [false, false, false, false], street: [true, false, false, false], front: [ux, uz], base: lo, plinth: hi - lo + 0.3, wd: D, len: L });
   };
-  mk(nave, 'church', b.cell + 'n');
-  mk(tower, 'churchTower', b.cell + 't');
+  mk(nave, C.nave.style, b.cell + C.nave.id);
+  mk(tower, C.towerLot.style, b.cell + C.towerLot.id);
   return true;
  }
  return false;

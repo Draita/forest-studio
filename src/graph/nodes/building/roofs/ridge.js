@@ -1,15 +1,16 @@
 /*
  * roofs/ridge - analytic ridge roofs over a rectangle: gabled (hip run 0), half-hipped (short hip run) and hipped (hip run = half width).
  * One construction covers all three: the ridge runs along the long axis u, a main slope on each side, and a hip triangle at each end when the
- * hip run r > 0; r = 0 leaves a vertical gable wall, 0 < r < b a clipped gable wall (half-hip). Height rules after OSM2World (tordanik, MIT)
- * GabledRoof / HalfHippedRoof / HippedRoof; the geometry here is our own derivation (all faces are planar: each is a piece of one pitch plane).
+ * hip run r > 0; r = 0 leaves a vertical gable wall, 0 < r < b a clipped gable wall (half-hip). The geometry here is our own derivation (all faces are planar: each is a piece of one pitch plane).
  * Non-rectangular outlines fall back to the straight skeleton (roofs/skeleton.js), which is a hipped roof.
  * Local frame: U along the ridge, V across; (a, b) half extents; t = tan(pitch); ridge height H = b t; overhang ov grows the eaves and verges.
  */
 import { RAD, rectBox, toWorld, face, pushFace } from './common.js';
 import { skeletonRoof } from './skeleton.js';
+import KIT from './roofKit.json' with { type: 'json' };
 
-const HIP = { gable: 0, half: 0.42, hip: 1 };
+/* hip run as a share of the half width per mode */
+const HIP = KIT.hipRun;
 
 export function ridgeRoof(ring, p = {}, mode = 'gable') {
  const bx = rectBox(ring, p.ridgeDir);

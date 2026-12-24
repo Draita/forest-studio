@@ -16,11 +16,11 @@ export const nPanes = P => SPL[P.s];
 export function normPanes(P) {
  const s = SPL[P?.s] ? P.s : '1',
   n = SPL[s],
-  p = (Array.isArray(P?.p) ? P.p : []).slice(0, 4).map(q => ({ c: CAMN[q?.c] ? q.c : '3d', sh: SHN[q?.sh] ? q.sh : 'ed' }));
+  p = (Array.isArray(P?.p) ? P.p : []).slice(0, 4).map(q => ({ c: CAMN[q?.c] ? q.c : '3d', sh: SHN[q?.sh] ? q.sh : 'ed', ...(q?.lv && { lv: 1 }) }));
  while (p.length < n) p.push({ ...DEF[p.length] });
  let r = false;
  p.forEach((q, i) => {
-  if (q.sh === 'live' && q.c === 'top') q.sh = 'ed'; /* the Live pipeline is perspective only */
+  if (q.sh === 'live' && q.c === 'top') (q.sh = 'ed'), (q.lv = 1); /* the Live pipeline is perspective only: lv remembers Live for when the pane turns 3D / Camera again (main.js setPanes) */
   if (q.sh !== 'render') return;
   if (r || i >= n) q.sh = 'ed';
   else (q.c = 'cam'), (r = true);
@@ -29,7 +29,7 @@ export function normPanes(P) {
 }
 // the old single `view` values (keys 1/2/3/0, View menu, older saves): one pane, or 'split' = top view beside the camera
 export function fromView(v, P) {
- const sh = P?.p?.find(q => q.sh === 'render') ? 'render' : 'ed';
+ const sh = P?.p?.find(q => q.sh === 'render') ? 'render' : P?.p?.slice(0, SPL[P.s]).some(q => q.sh === 'live') ? 'live' : 'ed';
  if (v === 'split') return normPanes({ s: 'h2', x: 0.5, p: [{ c: 'top', sh: 'ed' }, { c: 'cam', sh }], f: 0 });
  return normPanes({ s: '1', p: [{ c: CAMN[v] ? v : 'cam', sh: v === 'cam' || !v ? sh : 'ed' }] });
 }

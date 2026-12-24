@@ -76,7 +76,7 @@ export function Hg(x, z) {
   fx = gx - ix,
   fz = gz - iz,
   b = terrain.geometry.userData.base,
-  h = (i, k) => b?.[(k * 301 + i) * 3 + 1] ?? H(-450 + i * 3, -450 + k * 3);
+  h = (i, k) => (i < 0 || i > 300 || k < 0 || k > 300 ? undefined : b?.[(k * 301 + i) * 3 + 1]) ?? H(-450 + i * 3, -450 + k * 3);
  return fx + fz <= 1
   ? h(ix, iz) + (h(ix + 1, iz) - h(ix, iz)) * fx + (h(ix, iz + 1) - h(ix, iz)) * fz
   : h(ix + 1, iz + 1) + (h(ix, iz + 1) - h(ix + 1, iz + 1)) * (1 - fx) + (h(ix + 1, iz) - h(ix + 1, iz + 1)) * (1 - fz);
@@ -88,6 +88,7 @@ export function carve() {
   b = g.userData.base;
  if (!b) return;
  p.array.set(b);
+ g.computeVertexNormals(); /* from the unsunk grid: the hidden sinks below no longer tilt their visible neighbours' normals */
  const v = new THREE.Vector3();
  SINK?.forEach(i => p.setY(i, b[i * 3 + 1] - 1.5));
  GT.snk?.forEach(i => p.setY(i, b[i * 3 + 1] - 3)); // under the fine lake-bank skirt / stream ribbon
@@ -114,7 +115,6 @@ export function carve() {
  }
  lifeQ();
  p.needsUpdate = true;
- g.computeVertexNormals();
  for (let i = 0, N = g.attributes.normal.array; i < p.count; i++) bumpN(N, i, b[i * 3], b[i * 3 + 2], p.getY(i));
  g.computeBoundingSphere();
  g.boundsTree = null;
@@ -130,8 +130,9 @@ const hb = (x, z) => {
 };
 export function bumpN(A, i, x, z, h) {
  if (h < -0.7) return;
- const gx = (hb(x + 0.5, z) - hb(x - 0.5, z)) * S.terrain.tex,
-  gz = (hb(x, z + 0.5) - hb(x, z - 0.5)) * S.terrain.tex,
+ const tk = S.terrain.tex ?? 1,
+  gx = (hb(x + 0.5, z) - hb(x - 0.5, z)) * tk,
+  gz = (hb(x, z + 0.5) - hb(x, z - 0.5)) * tk,
   nx = A[i * 3] - gx * A[i * 3 + 1],
   ny = A[i * 3 + 1],
   nz = A[i * 3 + 2] - gz * A[i * 3 + 1],

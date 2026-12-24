@@ -8,6 +8,7 @@ import { T } from '../../core/types.js';
 import { sstep } from '../../../lib/util.js';
 import { icePoints } from '../../lib/frostPlace.js';
 import { legacyHost } from '../../lib/legacyHost.js';
+import RIME from '../../lib/rime.json' with { type: 'json' };
 
 export default defineNode({
  id: 'ground.frostPlace',
@@ -21,7 +22,7 @@ export default defineNode({
   const ri = i.life && typeof i.life.a?.ri === 'number' ? i.life.a.ri : 0;
   const fogOn = i.fog && typeof i.fog === 'object' ? !!i.fog.on : true;
   const fd = i.fog && typeof i.fog.density === 'number' ? i.fog.density : 0.013;
-  const k = Math.min(1, ri * (fogOn ? sstep(0.003, 0.03, fd) : 0));
+  const k = Math.min(1, ri * (fogOn ? sstep(RIME.fog[0], RIME.fog[1], fd) : 0));
   const st = Array.isArray(i.stands) ? i.stands : [];
   const sn = st.length ? st.reduce((s, l) => s + (l.sn ?? 0.5), 0) / st.length : 0.5;
   const env = i.env ?? legacyHost().ground?.();

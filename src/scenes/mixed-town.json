@@ -1,0 +1,74 @@
+{
+ "s": {
+  "terrain": {
+   "hills": 0.4,
+   "shape": "basin",
+   "shapeH": 20,
+   "shapeR": 420
+  },
+  "sky": {
+   "top": "#1b2742",
+   "bottom": "#8f9ab0",
+   "exponent": 1.1,
+   "intensity": 1
+  },
+  "sun": {
+   "elev": 3,
+   "azim": 250,
+   "intensity": 0.45,
+   "color": "#ff9d62"
+  },
+  "fog": {
+   "density": 0.0022,
+   "color": "#7a869c",
+   "glow": 0.7
+  },
+  "snowfall": {
+   "on": true,
+   "count": 5000,
+   "size": 0.006,
+   "area": 35,
+   "streak": 0.15
+  },
+  "render": {
+   "exposure": 2.1
+  },
+  "art": {
+   "preset": "Clean",
+   "grain": 0.04,
+   "vignette": 0.1,
+   "glare": 1
+  }
+ },
+ "cam": [
+  125.3,
+  1.7,
+  23.6,
+  68,
+  6,
+  5.8
+ ],
+ "objs": [
+  [
+   "town",
+   {
+    "seed": 6,
+    "era": "mixed",
+    "radius": 220,
+    "cells": 125,
+    "wall": false,
+    "gates": 4,
+    "lanes": 0.4,
+    "streetW": 6,
+    "coreR": 80,
+    "light": "on"
+   },
+   [
+    0,
+    0,
+    0
+   ],
+   0
+  ]
+ ]
+}

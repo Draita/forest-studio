@@ -1,6 +1,6 @@
 /*
  * roofs/gambrel - barn roof: a steep lower slope (68 deg) and a shallower upper slope on each side of the ridge (rectangles; others hipped by skeleton).
- * The break sits at 62% of the half width; the upper slope pitch is the node pitch * .6. Idea after OSM2World (tordanik, MIT) GambrelRoof, own geometry.
+ * The break sits at 62% of the half width; the upper slope pitch is the node pitch * .6.
  */
 import { RAD, rectBox, toWorld, face, pushFace } from './common.js';
 import { skeletonRoof } from './skeleton.js';

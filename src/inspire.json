@@ -1,0 +1,13 @@
+{
+ "fig": [
+  ["group", { "variant": "Standing alone", "tone": 0.95 }],
+  ["group", { "variant": "Lone walker", "tone": 0.95 }],
+  ["person", { "who": "man", "pose": "stand", "mirror": false, "tone": 0.95 }],
+  ["group", { "variant": "Mother and child", "tone": 0.95 }],
+  ["group", { "variant": "Parent and child walking", "tone": 0.95 }]
+ ],
+ "subject": { "conifer": "Pine Large", "h": [16, 22], "snow": [0.2, 0.45], "shoreTy": 0.075, "figTurn": [-0.7, 0.7], "figTy": 1.3, "otherTy": 0.03, "well": 0.6 },
+ "grass": { "v": [8, 14], "type": "dry grass", "count": [120, 300], "pad": 14, "depth": 14, "scale": 1.1, "snow": 0.3, "color": "#4f4536", "ahead": 4 },
+ "rocks": { "p": 0.35, "v": [9, 16], "side": 0.55, "off": 3, "type": "rocks", "count": [6, 12], "width": 12, "depth": 8, "scale": 0.6, "snow": 0.8, "color": "#5d5a55" },
+ "prop": { "p": 0.3, "v": [10, 16], "side": 0.5, "off": 3.5, "types": ["fallen log", "tree stump"], "scale": [0.8, 1.2], "snow": 0.6 }
+}

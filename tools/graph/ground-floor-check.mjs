@@ -64,6 +64,21 @@ for (const c of cases) {
 if (!any) fail('the synthetic scenes placed nothing');
 console.log(`ground-floor-check: placeFloor ${cases.length} cases, ${any} items`);
 
+/* G9: inside a macro windthrow patch the logs lie downwind +-15 deg; outside one (windthrow 0) the placement is the same as with no macro world */
+{
+ const { MF } = await imp('src/macro/field.js'), c = cases.find(q => q.un > 0) ?? cases[0], DW = 0.7;
+ const yaws = p => p.logs.filter(l => l.type === 'log').flatMap(l => l.items.map(m => Math.atan2(m[2], m[0])));
+ MF.M = () => 0;
+ MF.lyr = { windthrow: () => 0, downwind: () => DW };
+ const calm = hashAny(placeFloor({ ...ctxOf(c), scan }));
+ MF.lyr = { windthrow: () => 1, downwind: () => DW };
+ const y = yaws(placeFloor({ ...ctxOf(c), scan })), off = y.map(a => Math.abs(((a - DW + 3 * Math.PI) % (2 * Math.PI)) - Math.PI));
+ MF.M = MF.lyr = null;
+ if (calm !== gold['floor ' + c.name]) fail(`G9: windthrow 0 changed the ${c.name} placement`);
+ if (!y.length || off.some(d => d > 0.262)) fail(`G9: ${y.length} windthrow logs, max ${(Math.max(...off) * 57.3).toFixed(1)} deg off downwind (<= 15)`);
+ console.log(`G9 windthrow: ${y.length} logs, all within ${(Math.max(...off) * 57.3).toFixed(1)} deg of downwind; windthrow 0 leaves the placement unchanged`);
+}
+
 /* track quads: pure lib, deterministic regression hash (the original lifeTracks needs the full app; the lib body is its unchanged transplant) */
 const { standCtx, trackQuads } = await imp('src/graph/lib/trackPlace.js');
 let nq = 0;

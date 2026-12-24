@@ -4,12 +4,40 @@ import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.j
 import { sstep } from '../lib/util.js';
 
 export const LODK = [1, .3, .08], lodC = new WeakMap(), lodV = new THREE.Vector3(), lc = g => lodC.get(g) ?? lodC.set(g, new Map()).get(g); // lc: the per-geometry LOD cache
+/* cp: n vertices of attribute a from vertex v into arr at o; an InterleavedBufferAttribute (wind windA / windB) is read per element, its .array is the whole interleaved buffer */
+const cp = (a, v, n, arr, o) => {
+ const z = a.itemSize;
+ if (!a.isInterleavedBufferAttribute) return arr.set(a.array.subarray(v * z, (v + n) * z), o);
+ const D = a.data.array, st = a.data.stride;
+ for (let i = 0; i < n; i++) for (let c = 0; c < z; c++) arr[o + i * z + c] = D[(v + i) * st + a.offset + c];
+};
 // the vertices (Q per group) of src whose map entry is >= 0, copied to slot map[i] (cnt slots) of a new geometry
 const pick = (src, map, cnt, Q = 1) => {
  const out = new THREE.BufferGeometry();
- for (const nm in src.attributes) { const a = src.attributes[nm], z = a.itemSize * Q, arr = new a.array.constructor(cnt * z); for (let q = 0; q < map.length; q++) if (map[q] >= 0) arr.set(a.array.subarray(q * z, q * z + z), map[q] * z); out.setAttribute(nm, new THREE.BufferAttribute(arr, a.itemSize, a.normalized)); }
+ for (const nm in src.attributes) { const a = src.attributes[nm], z = a.itemSize * Q, arr = new a.array.constructor(cnt * z); for (let q = 0; q < map.length; q++) if (map[q] >= 0) cp(a, q * Q, Q, arr, map[q] * z); out.setAttribute(nm, new THREE.BufferAttribute(arr, a.itemSize, a.normalized)); }
  return out;
 };
+/* a tree's snow without the flat ring round its foot (gen/trees.js "snow well"): made for level ground, on the 10 km map's slopes it stood out of the snow as a jagged white sheet. The coarser sets in
+   userData.lo lose it too; cached per geometry, attributes shared */
+const NOFOOT = new WeakMap();
+export function noFoot(g) {
+ let b = NOFOOT.get(g);
+ if (b) return b;
+ const P = g.attributes.position, I = g.index?.array ?? Uint32Array.from({ length: P.count }, (_, i) => i), low = i => P.getY(i) < 0.9, o = [];
+ for (let i = 0; i < I.length; i += 3) if (!(low(I[i]) && low(I[i + 1]) && low(I[i + 2]))) o.push(I[i], I[i + 1], I[i + 2]);
+ b = new THREE.BufferGeometry();
+ for (const k in g.attributes) b.setAttribute(k, g.attributes[k]);
+ b.setIndex(o);
+ b.computeBoundingBox();
+ b.computeBoundingSphere();
+ b.userData = { ...g.userData, ...(g.userData.lo && { lo: g.userData.lo.map(noFoot) }) };
+ NOFOOT.set(g, b);
+ NOFOOT.set(b, b);
+ return b;
+}
+/* the trunk's foot stays as grown: the grown pines' root flare (the group's pipe radius, ~1.5 x the girth at the snow, easing out by 2 m) is real and must show above the snow. It used to be
+   narrowed to half at the ground (the old 1.2 m bell foot); the callers keep the call */
+export const slimFoot = g => g;
 // open = thin ribbons (grass blades): unlock borders, or nothing can collapse
 // err: allowed deviation as a fraction of the mesh size (default .1; wood passes far less, or a 0.6 m trunk on a 20 m tree collapses into a flat 3-sided prism)
 export function lodGeo(g, k, open, err) {
@@ -40,7 +68,7 @@ function keepHosts(g, out, cg, k) {
  for (let t = 0; t < gi.length; t += 3) if ([0, 1, 2].some(e => near(U, gp[gi[t + e] * 3], gp[gi[t + e] * 3 + 1], gp[gi[t + e] * 3 + 2]))) for (let e = 0; e < 3; e++) { if (!map.has(gi[t + e])) map.set(gi[t + e], map.size); add.push(map.get(gi[t + e])); }
  if (!add.length) return out;
  const n0 = P.length / 3, res = new THREE.BufferGeometry();
- for (const nm in out.attributes) { const a = out.attributes[nm], z = a.itemSize, src = g.attributes[nm]; if (!src) continue; const arr = new a.array.constructor(a.array.length + map.size * z); arr.set(a.array); for (const [v, i] of map) arr.set(src.array.subarray(v * z, v * z + z), a.array.length + i * z); res.setAttribute(nm, new THREE.BufferAttribute(arr, z, a.normalized)); }
+ for (const nm in out.attributes) { const a = out.attributes[nm], z = a.itemSize, src = g.attributes[nm]; if (!src) continue; const arr = new a.array.constructor(a.count * z + map.size * z); cp(a, 0, a.count, arr, 0); for (const [v, i] of map) cp(src, v, 1, arr, a.count * z + i * z); res.setAttribute(nm, new THREE.BufferAttribute(arr, z, a.normalized)); }
  const ni = new Uint32Array(I.length + add.length); ni.set(I); for (let i = 0; i < add.length; i++) ni[I.length + i] = n0 + add[i];
  res.setIndex(new THREE.BufferAttribute(ni, 1)); res.userData = out.userData; res.computeBoundingSphere(); return res;
 }
@@ -48,16 +76,25 @@ function keepHosts(g, out, cg, k) {
 // reordering doesn't matter), each grown about its centre so the crown keeps its cover. Falls back to meshopt for other leaf meshes
 export function cardLOD(g, k) {
  const c = lc(g); if (c.has('c' + k)) return c.get('c' + k);
- const I = g.index?.array, P = g.attributes.position, Q = g.userData.cardV ?? 4, kk = Math.min(1, .45 * (k / .08) ** .35), ni = []; if (!I || P.count % Q) return lodGeo(g, k, true); // ~45% of the cards at LOD2, ~70% at LOD1: a thinner crown, not a blob
+ const I = g.index?.array, P = g.attributes.position, Q = g.userData.cardV ?? 4, kk = Math.min(1, .45 * (k / .08) ** .35) * (Q === 4 ? .75 : 1), ni = []; if (!I || P.count % Q) return lodGeo(g, k, true); // ~45% of the cards at LOD2, ~70% at LOD1: a thinner crown, not a blob
  // keep the crown periphery (the grey twig haze on the silhouette) over the hidden interior: keep odds ~ ellipsoidal radius of the card centre, mean kept at kk
- const A0 = P.array, nC = P.count / Q, cm = new Float32Array(nC * 3), w = new Float32Array(nC); let y0 = 1e9, y1 = -1e9, rx = 1e-6, wm = 0;
+ const A0 = P.array, nC = P.count / Q, cm = new Float32Array(nC * 3), w = new Float32Array(nC), ec = new Float32Array(nC); let y0 = 1e9, y1 = -1e9, rx = 1e-6, wm = 0;
  for (let q = 0; q < nC; q++) { for (let e = 0; e < Q; e++) for (let d = 0; d < 3; d++) cm[q * 3 + d] += A0[(q * Q + e) * 3 + d] / Q; y0 = Math.min(y0, cm[q * 3 + 1]); y1 = Math.max(y1, cm[q * 3 + 1]); rx = Math.max(rx, Math.hypot(cm[q * 3], cm[q * 3 + 2])); }
- for (let q = 0; q < nC; q++) { const e = Math.min(1, Math.hypot(cm[q * 3] / rx, (cm[q * 3 + 1] - (y0 + y1) / 2) / ((y1 - y0) / 2 || 1), cm[q * 3 + 2] / rx)); wm += w[q] = .35 + e * e * 1.3; } wm /= nC || 1;
+ for (let q = 0; q < nC; q++) { const e = Math.min(1, Math.hypot(cm[q * 3] / rx, (cm[q * 3 + 1] - (y0 + y1) / 2) / ((y1 - y0) / 2 || 1), cm[q * 3 + 2] / rx)); ec[q] = e; wm += w[q] = Q === 4 ? .5 + 1.8 * e * (1 - e) : .35 + e * e * 1.3; } wm /= nC || 1; /* quad twig cards (broadleaf haze): densest mid-crown, thinning toward the edge; conifer shelves keep the periphery bias */
  for (let t = 0; t < I.length; t += 3) { const q = I[t] / Q | 0; if ((I[t + 1] / Q | 0) !== q || (I[t + 2] / Q | 0) !== q) return lodGeo(g, k, true); if (((q * 2654435761) >>> 0) / 4294967296 < Math.min(1, kk * w[q] / wm)) ni.push(I[t], I[t + 1], I[t + 2]); }
  const kp = new Int32Array(nC).fill(-1); let nk = 0; for (const i of ni) { const q = i / Q | 0; if (kp[q] < 0) kp[q] = nk++; } // forest-studio: compact to the kept cards (clone() kept every vertex: LOD1/LOD2 weighed as much as LOD0)
  const out = pick(g, kp, nk, Q); (cardKept.get(g) ?? cardKept.set(g, new Map()).get(g)).set(k, kp);
- const A = out.attributes.position.array, s = Math.min(1.35, 1 / Math.sqrt(kk)), C = out.attributes.color?.array;
- for (let v = 0; v < A.length; v += Q * 3) for (let d = 0; d < 3; d++) { let m = 0; for (let e = 0; e < Q * 3; e += 3) m += A[v + e + d] / Q; for (let e = 0; e < Q * 3; e += 3) A[v + e + d] = m + (A[v + e + d] - m) * s; }
+ const A = out.attributes.position.array, s0 = Math.min(1.35, 1 / Math.sqrt(kk)), C = out.attributes.color?.array, ek = new Float32Array(nk);
+ for (let q = 0; q < nC; q++) if (kp[q] >= 0) ek[kp[q]] = ec[q];
+ for (let v = 0, c = 0; v < A.length; v += Q * 3, c++) {
+  /* quad cards: growth fades to nothing (and a slight shrink) at the crown edge, so the silhouette keeps its fine twig tips instead of a ring of enlarged sprays */
+  const s = Q === 4 ? 1 + (s0 - 1) * (1 - ek[c]) ** 2 - .2 * ek[c] ** 3 : s0
+  for (let d = 0; d < 3; d++) {
+   let m = 0
+   for (let e = 0; e < Q * 3; e += 3) m += A[v + e + d] / Q
+   for (let e = 0; e < Q * 3; e += 3) A[v + e + d] = m + (A[v + e + d] - m) * s
+  }
+ }
  if (C && Q === 4) for (let i = 0; i < C.length; i++) C[i] *= .88; // grown far sprays read as a slightly darker, sparser haze, not a pale blob
  out.setIndex(ni.map(i => kp[i / Q | 0] * Q + i % Q)); out.userData = { cardV: Q }; out.computeBoundingSphere(); c.set('c' + k, out); return out;
 }

@@ -4,6 +4,8 @@ import { defineNode, int, num, bool, color } from '../../core/define.js';
 import { T } from '../../core/types.js';
 import { mul } from '../../../lib/util.js';
 import { grassGeo, linearHex, asGeometry } from '../../lib/foliageGeo.js';
+import { PLANT_KINDS } from '../../lib/plantRules.js';
+const G = PLANT_KINDS[0];
 
 export default defineNode({
  id: 'foliage.grass',
@@ -12,16 +14,16 @@ export default defineNode({
  version: 1,
  cost: 'slow',
  inputs: {
-  seed: int(900, { min: 0, max: 99999 }),
-  variants: int(6, { min: 1, max: 8 }),
+  seed: int(G.seed, { min: 0, max: 99999 }),
+  variants: int(G.variants, { min: 1, max: 8 }),
   snow: num(0.5, { min: 0, max: 1 }),
   sparse: bool(true),
-  tint: color('#7a6c55')
+  tint: color(G.tint)
  },
  outputs: { geometry: T.Geometry, snowGeometry: T.Geometry, variants: T.Any, asset: T.Asset },
  run(i) {
   const col = linearHex(i.tint);
-  const g = Array.from({ length: Math.max(1, Math.round(i.variants)) }, (_, k) => grassGeo(mul(i.seed + k * 37), i.sparse, i.snow, col));
+  const g = Array.from({ length: Math.max(1, Math.round(i.variants)) }, (_, k) => grassGeo(mul(i.seed + k * G.seedStep), i.sparse, i.snow, col));
   return {
    geometry: asGeometry(g[0]),
    snowGeometry: asGeometry(g[0].snow),

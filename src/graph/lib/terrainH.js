@@ -7,6 +7,7 @@
  *   GT     gen/terrain.js GT (only dh() and cut() are read)   scAt(x, z) / hf() optional: live sculpt sampler, fine-octave flag (terrainField)            lakeH(x, z, h, noise) painted-lake change, optional
  */
 import { sstep } from '../../lib/util.js';
+import { MF, blend, flatLake, layerCol, layerN, strataW } from '../../macro/field.js';
 
 export const N1 = 301;
 
@@ -69,13 +70,15 @@ export function makeTerrain(T, { noise, SC, GT, lakeH, scAt: sc, hf }) {
   }
   return 0;
  };
- const H = (x, z) => {
+ const Hd = (x, z, m) => {
   const k = T.scale;
   /* hf() = the fine octaves the lake-bank skirt turns on (terrainField HF), absent in graph runs */
   let h =
    (noise(x * k, z * k) * 0.7 + noise(x * k * 2.7 + 9, z * k * 2.7) * 0.3) * T.hills * (T.shape === 'flat' ? 0.2 : 1) +
    noise(x / 14 + 41, z / 14 - 9) * 0.06 +
    (hf?.() ? noise(x / 7 + 3, z / 7 - 5) * 0.06 + noise(x / 3 - 11, z / 3 + 7) * 0.03 + noise(x / 1.2 + 23, z / 1.2) * 0.01 : 0);
+  /* world.on: the macro height M' is the base the detail stack sits on */
+  if (m) h += m;
   h += GT.dh(x, z);
   if (T.shape && T.shape !== 'none') h += shapeAt(x, z);
   if (T.lake) {
@@ -120,6 +123,10 @@ export function makeTerrain(T, { noise, SC, GT, lakeH, scAt: sc, hf }) {
   const hh = GT.cut(x, z, h + scAt(x, z));
   return lakeH ? lakeH(x, z, hh, noise) : hh;
  };
+ /* world.on: H = M + w (Hdetail - M), w fading 400..450 m; off: today's function */
+ const H = (x, z) => (MF.M ? blend(T, x, z, Hd) : Hd(x, z, 0));
+ /* the detail height before the window blend (what the graph's riverCarve sees): GT.prep traces the streams / river on it; == H with the world off */
+ const Hu = (x, z) => Hd(x, z, MF.M ? flatLake(T, x, z, MF.M(x, z)) : 0);
  /* rendered height on the 3 m triangle grid; base = interleaved xyz of the grid (y = H) */
  const Hg = base => (x, z) => {
   const gx = (x + 450) / 3;
@@ -128,7 +135,7 @@ export function makeTerrain(T, { noise, SC, GT, lakeH, scAt: sc, hf }) {
   const iz = Math.floor(gz);
   const fx = gx - ix;
   const fz = gz - iz;
-  const h = (i, k) => base?.[(k * 301 + i) * 3 + 1] ?? H(-450 + i * 3, -450 + k * 3);
+  const h = (i, k) => (i < 0 || i > 300 || k < 0 || k > 300 ? undefined : base?.[(k * 301 + i) * 3 + 1]) ?? H(-450 + i * 3, -450 + k * 3);
   return fx + fz <= 1
    ? h(ix, iz) + (h(ix + 1, iz) - h(ix, iz)) * fx + (h(ix, iz + 1) - h(ix, iz)) * fz
    : h(ix + 1, iz + 1) + (h(ix, iz + 1) - h(ix + 1, iz + 1)) * (1 - fx) + (h(ix + 1, iz) - h(ix + 1, iz + 1)) * (1 - fz);
@@ -154,9 +161,22 @@ export function makeTerrain(T, { noise, SC, GT, lakeH, scAt: sc, hf }) {
   const ro = sstep(0.1, 0.35, pa);
   const ea = sstep(-0.1, -0.35, pa);
   const P = [0, 1, 2].map(i => [0.29, 0.24, 0.19][i] * ea + [0.46, 0.46, 0.47][i] * ro + [0.3, 0.23, 0.24][i] * (1 - ro - ea));
+  /* world.on: the same altitude / slope / wind layers as the macro terrain (no square colour seam), the micro variation c and the lake silt kept */
+  const Y = MF.lyr;
+  if (Y) {
+   const gs = Math.hypot(a - b, d - e) / 6,
+    sc = Y.scree ? Y.scree(x, z) : 0,
+    sw = strataW(x, z),
+    q = layerCol(h + Y.L0, gs, Y.expo(x, z), layerN(x, z), Y, sc, sw),
+    q0 = layerCol(h + Y.L0, gs, Y.expo(x, z), 0, Y, sc, sw), /* n = 0: no forest patch */
+    u = Math.min(1, Math.max(0, (Math.max(Math.abs(x), Math.abs(z)) - 150) / 270)),
+    f = u * u * (3 - 2 * u); /* the forest tint (.72) stands for canopy seen from km away; under the camera it read as grey snow with a hard patch edge, so it fades in from 150 m to the window's 420 m (macro seam unchanged) */
+   for (let i = 0; i < 3; i++) q[i] = q0[i] + (q[i] - q0[i]) * f;
+   return [q[0] * c * (1 - w) + 0.08 * w, q[1] * c * (1 - w) + 0.072 * w, q[2] * c * (1 - w) + 0.06 * w];
+  }
   return [k(c, P[0], 0.08), k(c, P[1], 0.072), k(c * 1.01, P[2], 0.06)];
  };
- return { H, Hg, tCol, lakeLo };
+ return { H, Hu, Hg, tCol, lakeLo };
 }
 
 /* S.terrain defaults (copy of state.js DEF().terrain), only used to fill keys a settings object leaves out */

@@ -917,7 +917,7 @@ export function optsUI() {
     v => useBrush(BRUSHES.find(x => x.name === v)),
     'Preset'
    ),
-   ...(MODELS.size ? [choose('Model', { m: '' }, 'm', ['', ...MODELS.keys()], v => v && startPlace('model', { asset: v }, Math.PI))] : []),
+   ...(MODELS.size + MODELS.lazy.size ? [choose('Model', { m: '' }, 'm', ['', ...MODELS.keys(), ...MODELS.lazy.keys()], v => v && startPlace('model', { asset: v }, Math.PI))] : []),
    ...(tool?.airborne
      ? [num('Height', tool, 'height', 2, 300, 1, 'm', () => updatePlacePreview())]
     : [dim('Click in any view · R turns it · V to stop')])

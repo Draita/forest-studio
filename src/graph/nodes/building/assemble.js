@@ -8,7 +8,7 @@ import { T } from '../../core/types.js';
 import { bbox } from '../../lib/poly.js';
 import { normSpec, floorYs, fin } from './common.js';
 
-const NEEDS_WALL = new Set(['window', 'door', 'shutter', 'sign', 'balcony', 'brace', 'post', 'canopy', 'curtain']);
+const NEEDS_WALL = new Set(['window', 'door', 'shutter', 'sign', 'balcony', 'brace', 'post', 'canopy', 'curtain', 'vent']);
 
 export function assembleStage(spec, o = {}) {
  const s = normSpec(spec);
@@ -19,7 +19,7 @@ export function assembleStage(spec, o = {}) {
  s.modules = s.modules.filter(m => {
   if (!NEEDS_WALL.has(m.type)) return true;
   if (!(m.wall >= 0 && m.wall < n)) return false;
-  return !(o.enforceParty !== false && s.walls[m.wall].party);
+  return !(o.enforceParty !== false && s.walls[m.wall].party && !m.open);
  });
  for (const m of s.modules) for (const k of ['u', 'y', 'w', 'h']) m[k] = fin(m[k], 0);
  const b = bbox(s.footprint);

@@ -10,6 +10,7 @@ import { defineNode, num, int } from '../../core/define.js';
 import { T } from '../../core/types.js';
 import { fs, isField, segX, segDist, dist } from '../../lib/citygeo.js';
 import { majorAt } from './tensorField.js';
+import RC from '../../../lib/roadClasses.json' with { type: 'json' };
 
 class Q {
  constructor() {
@@ -79,7 +80,7 @@ export default defineNode({
   const inb = (x, z) => Math.abs(x - i.cx) < half && Math.abs(z - i.cz) < half;
   const pop = (x, z) => Math.exp(-((x - i.cx) ** 2 + (z - i.cz) ** 2) / (2 * (i.size / 2.6) ** 2));
   const addV = (x, z) => V.push([x, z]) - 1;
-  const addE = (a, b, cls, bridge) => E.push({ a: Math.min(a, b), b: Math.max(a, b), cls, w: cls === 'main' ? 8 : 5, bridge: !!bridge });
+  const addE = (a, b, cls, bridge) => E.push({ a: Math.min(a, b), b: Math.max(a, b), cls, w: cls === 'main' ? RC.grown.main : RC.grown.lane, bridge: !!bridge });
   const split = (ei, x, z) => {
    const e = E[ei];
    const m = addV(x, z);

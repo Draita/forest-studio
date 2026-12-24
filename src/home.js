@@ -1,14 +1,13 @@
 // App entry: the home screen (Photoshop-style start: New / Open and a gallery of saves) and the boot of the engine behind it.
-// Nothing here imports three.js. main.js imports this file first, so home is drawn while the engine (WebGPU, textures, generators) loads; picking or creating a scene waits on provide() and shows "Preparing…" only if the user was faster.
+// Nothing here imports three.js. index.html loads this file and it imports main.js last, so home is drawn while the engine (WebGPU, textures, generators) loads; picking or creating a scene waits on provide() and shows "Preparing…" only if the user was faster.
 import { showTips } from './ui/tips.js';
 import './style.css';
-import { $, bg, fail } from './ui/boot.js';
+import { $, bg, fail, paint } from './ui/boot.js';
+import './snowjobs.js'; // starts the snow and ripple workers at page load
 import { mk } from './lib/dom.js';
 import { snowTile } from './lib/tiles.js';
 import { gz } from './lib/gz.js';
 import * as SP from './lib/saves.js';
-import { newDialog } from './ui/newdlg.js';
-import { SCENES } from './scenes.js';
 addEventListener('contextmenu', e => e.target.closest?.('input, textarea, [contenteditable]') || e.preventDefault()); // no browser menu anywhere (home included, before the engine loads); text fields keep copy and paste
 
 bg.hold = true;
@@ -19,8 +18,9 @@ let eng = null,
  dlg = null,
  root,
  prog,
- homeOpen = false;
-// the engine: src/main.js imports this file first (so home is drawn while the engine's imports and awaits run) and calls provide() with its API once it is ready
+ homeOpen = false,
+ homeP = Promise.resolve(); // resolves once home is drawn and painted
+// the engine: src/main.js (imported at the end of this file) calls provide() with its API once it is ready
 let ready;
 const engineP = new Promise(r => (ready = r));
 export const provide = m => {
@@ -56,9 +56,15 @@ const openId = id => withEngine(m => m.openSave(id));
 // ---------- New dialog ----------
 const openNew = async tab => {
  if (!dlg) {
-  const th = await Promise.race([SP.thumbs().catch(() => ({})), new Promise(r => setTimeout(r, 1500, {}))]); // storage blocked or stalled (Brave Shields, an old tab holding the db): open without cached thumbnails instead of never
-  dlg = newDialog(Object.fromEntries(Object.entries(th).map(([k, v]) => [k, v.data])));
-  engineP.then(m => m.presetThumbs((k, d) => dlg.setThumb(k, d))).catch(() => {});
+  const [th, { newDialog }, { SCENES }, pre] = await Promise.all([
+   Promise.race([SP.thumbs().catch(() => ({})), new Promise(r => setTimeout(r, 1500, {}))]), // storage blocked or stalled (Brave Shields, an old tab holding the db): open without cached thumbnails instead of never
+   import('./ui/newdlg.js') /* the dialog, the presets and the forest generator it previews: loaded on the first New…, not before home is drawn */,
+   import('./scenes.js'),
+   import('./scene-thumbs.json').then(m => m.default, () => ({})) /* the presets' thumbnails, committed: building every preset to draw them took minutes on a slow PC */
+  ]),
+  fresh = Object.fromEntries(Object.entries(pre).filter(([k, v]) => v.len === JSON.stringify(SCENES[k] ?? null).length)); /* a preset changed since keeps the engine-drawn one */
+  dlg = newDialog(Object.fromEntries(Object.entries({ ...th, ...fresh }).map(([k, v]) => [k, v.data])));
+  engineP.then(m => m.presetThumbs((k, d) => dlg.setThumb(k, d), fresh)).catch(() => {});
  }
  dlg.open(go, tab);
 };
@@ -203,7 +209,8 @@ if (skip) {
  bg.hold = false;
  root = mk('div');
  engineP.then(async m => {
-  const name = decodeURIComponent((location.hash.match(/^#scene=(.*)/) || [])[1] || ''),
+  const { SCENES } = await import('./scenes.js'),
+   name = decodeURIComponent((location.hash.match(/^#scene=(.*)/) || [])[1] || ''),
    last = name ? null : (await SP.list()).find(s => s.auto);
   if (last) await m.openSave(last.id);
   else await m.createScene({ type: 'preset', name: name in SCENES ? name : 'Return Home' });
@@ -239,6 +246,9 @@ if (skip) {
  ]);
  document.body.append(root);
  homeOpen = true;
- refresh().then(() => (T.home = Math.round(performance.now())));
+ homeP = refresh().then(() => (T.home = Math.round(performance.now()))).then(paint);
  $('hNew').focus();
 }
+// the engine loads once home is drawn and painted: home is the page's entry, so the engine's module graph (three.js, the generators, ~250 files) no longer holds back the first paint
+// the build starts at main.js instead (vite.config.js), so there this import is dropped
+if (import.meta.env.DEV) homeP.catch(() => {}).then(() => import('./main.js'));

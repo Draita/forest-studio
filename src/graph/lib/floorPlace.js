@@ -11,21 +11,16 @@
  */
 import { mul, sstep } from '../../lib/util.js';
 import { createNoise2D } from './noise.js';
+import FLOOR from './floorRules.json' with { type: 'json' };
+import { MF } from '../../macro/field.js';
 import { cross, normalize, addScaled, quatEulerXYZ, quatAxisAngle, applyQuat, basis, rotY, mulM, scaleM, setPos, compose } from './mat.js';
 
 const Y = [0, 1, 0];
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const trunkR = t => t[3] / (t[4] ? 70 : 60);
 
-/* per type: sl slope (rise/run) fade-out [from, to]; sh crown-cover ramp-in; td distance-to-trunk band [in0, in1, out0, out1]; sn snow-depth fade-out; hl weight of hollows; nz [freq, lo, hi] noise mask */
-export const RULES = {
- log: { sl: [0.4, 0.8], nz: [0.04, -0.9, -0.4] },
- stump: { sl: [0.4, 0.8], nz: [0.04, -0.9, -0.4] },
- moss: { sl: [0.5, 1], sh: [0.15, 0.8], sn: [0.4, 1], hl: 0.4, nz: [0.12, -0.6, 0.1] },
- mush: { sl: [0.4, 0.9], sh: [0.3, 1], sn: [0.3, 0.8], hl: 0.6, nz: [0.15, -0.4, 0.2] },
- fern: { sl: [0.35, 0.8], sh: [0.2, 1], td: [0.5, 1.2, 5, 10], sn: [0.12, 0.42], hl: 0.5, nz: [0.1, -0.5, 0.3] },
- plant: { sl: [0.5, 1], nz: [0.2, -0.9, -0.3] }
-};
+/* per type density rules (floorRules.json layers: slope fade-out, crown-cover ramp-in, trunk-distance band, snow fade-out, hollows, noise mask) */
+export const RULES = FLOOR.layers;
 
 export function floorRules({ TR, ht, depth, wet, sd }) {
  const CS = 12;
@@ -175,6 +170,8 @@ export function placeFloor(ctx) {
    });
  };
  /* ---- logs fall away from a stand, stumps stand in it and at its edge */
+ const wt = MF.M && MF.lyr?.windthrow,
+  wd = wt ? MF.lyr.downwind() : 0;
  for (const st of stands) {
   const W = st.W;
   const n = W.length;
@@ -200,7 +197,9 @@ export function placeFloor(ctx) {
     const sc = scanOf('log', vi, sn);
     const s = clamp(mh / 13, 0.5, 2.2) * (0.75 + r() * 0.5);
     const L = sc.L * s;
-    const away = Math.atan2(t[1] - cz, t[0] - cx) + (r() - 0.5) * (n < 3 ? 6.283 : 1.3);
+    let away = Math.atan2(t[1] - cz, t[0] - cx) + (r() - 0.5) * (n < 3 ? 6.283 : 1.3);
+    /* G9: in a macro windthrow patch the logs lie downwind +-15 deg (a hash of the tree, so the r() sequence and every other placement stay as they were) */
+    if (wt && wt(t[0], t[1]) > 0.5) away = wd + (((Math.sin(t[0] * 12.9898 + t[1] * 78.233 + i * 3.7) * 43758.5453) % 1) + 1) % 1 * 0.5236 - 0.2618;
     const dx = Math.cos(away);
     const dz = Math.sin(away);
     const D = trunkR(t) + L / 2 + 0.1 + r() * t[3] * 0.2;

@@ -1,4 +1,4 @@
-/* styles/plasterTown - 18th/19th c. plastered town house, shuttered windows, slate roof. Pure data, no run(). Ratios after the gddickinson/building-gen (MIT) idea. */
+/* styles/plasterTown - 18th/19th c. plastered town house, shuttered windows, slate roof. Pure data, no run(). */
 export default {
  id: 'plasterTown', title: 'Plaster town house', era: 'baroque',
  floors: [2, 4], storeyH: 3.1, groundH: 3.4, plinth: 0.6, cornice: 0.28, jetty: 0,

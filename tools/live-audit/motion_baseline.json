@@ -1,0 +1,140 @@
+{
+ "Forest_Path_hold": {
+  "flags": [],
+  "frames": 30,
+  "kind": "hold",
+  "mad": 0.311,
+  "pop": 0.033,
+  "shift": 0.058
+ },
+ "Forest_Path_micro": {
+  "flags": [],
+  "frames": 40,
+  "kind": "micro",
+  "mad": 0.313,
+  "pop": 0.029,
+  "shift": 0.063
+ },
+ "Forest_Path_orbit": {
+  "flags": [
+   "CRAWL",
+   "POP"
+  ],
+  "frames": 60,
+  "kind": "orbit",
+  "pop": 22.15,
+  "warp": 114.965
+ },
+ "Forest_Path_slow": {
+  "flags": [],
+  "frames": 60,
+  "kind": "slow",
+  "mad": 0.803,
+  "pop": 0.146,
+  "wobble": 0.052
+ },
+ "Forest_Path_stop": {
+  "flags": [
+   "POP",
+   "SHARPEN-POP",
+   "SHIFT",
+   "SLOW-SETTLE"
+  ],
+  "frames": 60,
+  "kind": "stop",
+  "pop": 2.547,
+  "settle": 44.0,
+  "sharp": 3.812,
+  "shift": 0.807
+ },
+ "Hill_Line_hold": {
+  "flags": [],
+  "frames": 30,
+  "kind": "hold",
+  "mad": 0.193,
+  "pop": 0.012,
+  "shift": 0.109
+ },
+ "Hill_Line_micro": {
+  "flags": [],
+  "frames": 40,
+  "kind": "micro",
+  "mad": 0.189,
+  "pop": 0.01,
+  "shift": 0.095
+ },
+ "Hill_Line_orbit": {
+  "flags": [],
+  "frames": 60,
+  "kind": "orbit",
+  "pop": 1.972,
+  "warp": 8.915
+ },
+ "Hill_Line_slow": {
+  "flags": [
+   "POP"
+  ],
+  "frames": 60,
+  "kind": "slow",
+  "mad": 0.848,
+  "pop": 1.527,
+  "wobble": 0.1
+ },
+ "Hill_Line_stop": {
+  "flags": [
+   "POP",
+   "SHARPEN-POP",
+   "SHIFT"
+  ],
+  "frames": 60,
+  "kind": "stop",
+  "pop": 1.608,
+  "settle": 3.0,
+  "sharp": 2.139,
+  "shift": 0.307
+ },
+ "Modern_city_hold": {
+  "flags": [
+   "FLICKER",
+   "POP",
+   "SHIFT"
+  ],
+  "frames": 30,
+  "kind": "hold",
+  "mad": 1.003,
+  "pop": 7.177,
+  "shift": 0.435
+ },
+ "Modern_city_micro": {
+  "flags": [],
+  "frames": 40,
+  "kind": "micro",
+  "mad": 0.56,
+  "pop": 0.172,
+  "shift": 0.063
+ },
+ "Modern_city_slow": {
+  "flags": [
+   "SHIMMER",
+   "WOBBLE"
+  ],
+  "frames": 60,
+  "kind": "slow",
+  "mad": 1.434,
+  "pop": 0.229,
+  "wobble": 0.146
+ },
+ "Modern_city_stop": {
+  "flags": [
+   "POP",
+   "SHARPEN-POP",
+   "SHIFT"
+  ],
+  "frames": 60,
+  "kind": "stop",
+  "pop": 4.457,
+  "settle": 2.0,
+  "sharp": 3.925,
+  "shift": 0.494
+ }
+}

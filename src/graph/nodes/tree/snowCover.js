@@ -87,6 +87,7 @@ export default defineNode({
   level: int(1, { min: 1, max: 4 }),
   size: num(1, { min: 0.2, max: 3 }),
   foot: num(1, { min: 0, max: 1 }),
+  footHeight: num(1, { min: 0.5, max: 4, step: 0.1 }) /* height scale of the foot bank and rim (lone open-grown trees: drifts pile well up the trunk) */,
   rate: num(1, { min: 0, max: 2 }),
   step: num(0.1, { min: 0.01, max: 0.5, unit: 'm' }),
   /* broadleaf twig snow: small low-poly crumbs strung along the level + 2 shoots (gen/trees.js snow on the fine twigs); 0 = none */
@@ -156,7 +157,8 @@ export default defineNode({
   if (i.foot > 0 && list[0]) {
    const bank = G.P.length / 3;
    const NA = 16;
-   const h0 = Math.min(0.18, 0.05 + R0 * 0.7) * Math.min(1, snow * 1.6) * (0.7 + 0.5 * r()) * i.foot;
+   const fh = i.footHeight ?? 1;
+   const h0 = Math.min(0.18, 0.05 + R0 * 0.7) * fh * Math.min(1, snow * 1.6) * (0.7 + 0.5 * r()) * i.foot;
    for (let q = 0; q <= 4; q++) {
     const u = q / 4;
     for (let k = 0; k < NA; k++) {
@@ -177,7 +179,7 @@ export default defineNode({
    }
    const well = G.P.length / 3;
    const NW = 28;
-   const hw = (0.022 + R0 * 0.22) * Math.min(1, snow * 1.6) * i.foot;
+   const hw = (0.022 + R0 * 0.22) * fh * Math.min(1, snow * 1.6) * i.foot;
    const PR = [[1.1, -0.02], [1.7, 0.25], [2.5, 1], [3.2, 0.6], [4.2, 0.05]];
    for (const [rm, hm] of PR)
     for (let k = 0; k < NW; k++) {

@@ -1,5 +1,5 @@
 // Camera effects for the Live preview: depth of field from the PhysicalCamera lens (S.cam.focus / S.cam.fStop, see main.js applyCamera)
-// and velocity-based motion blur scaled by the shutter. Both follow three.js r187 examples (MIT, three.js authors):
+// and velocity-based motion blur scaled by the shutter. Both use three.js:
 // tsl/display/DepthOfFieldNode.js (near/far CoC, 64/16-tap bokeh) and tsl/display/MotionBlur.js (here with jittered taps, see mBlur).
 // bentSky (bent-normal sky occlusion) is NOT provided: r187 GTAONode exposes only the AO term, no bent normals.
 import { float, clamp, min, mix, uniform, perspectiveDepthToViewZ, Fn, Loop, int, uv, vec4, fract, screenCoordinate, frameId, screenSize, convertToTexture } from 'three/tsl';
@@ -39,7 +39,10 @@ export function camFx({ cam, colorNode, depthNode, velocityNode = null, focusDis
   let c = colorNode;
   if (velocityNode && shutter) c = mBlur(c, velocityNode.mul(clamp(float(shutter).mul(fps), 0, 1)), samples);
   if (!useDof) return c;
-  const vz = perspectiveDepthToViewZ(depthNode, cam.near, cam.far);
+  /* near / far as uniforms that follow the camera: the 10 km world switches pcam.far without rebuilding the pipeline */
+  const camN = uniform(cam.near).onRenderUpdate(() => (camN.value = cam.near));
+  const camF = uniform(cam.far).onRenderUpdate(() => (camF.value = cam.far));
+  const vz = perspectiveDepthToViewZ(depthNode, camN, camF);
   // dof(node, viewZ, focusDistance, focalLength = depth range that goes fully blurred, bokehScale)
   const t = convertToTexture(c);
   if (t !== c) own.push(t);

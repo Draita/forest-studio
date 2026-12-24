@@ -9,6 +9,9 @@
  */
 import * as THREE from 'three/webgpu';
 import { D2R } from '../../lib/util.js';
+import { balance } from '../../skyBalance.js';
+import SL from '../../gen/skyLook.json' with { type: 'json' };
+import SW from '../../lib/skyWarm.json' with { type: 'json' };
 
 const lumC = c => c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722;
 const _sd = new THREE.Vector3();
@@ -17,6 +20,8 @@ function skyGen(env, ctx) {
  const { sky, sun, bounce, LQSKY } = ctx;
  const k = env.sky;
  const sp = env.sunParams;
+ const bal = balance(sp.visible === false ? 0 : sp.intensity, sp.elev); /* the shared sun / sky balance (skyBalance.js): 1 everywhere except a strong, high sun */
+ const tc = new THREE.Color(bal.tint[0], bal.tint[1], bal.tint[2]);
  const t = new THREE.Color(k.top);
  const b = new THREE.Color(k.bottom);
  const e = k.exponent;
@@ -42,18 +47,23 @@ function skyGen(env, ctx) {
  const Uv = d && new THREE.Vector3().crossVectors(d, Rv);
  const dh = d ? Math.hypot(d.x, d.z) || 1 : 1;
  const wt = 0.025 + 0.025 * Math.min(1, sp.intensity / 0.35);
+ /* low sun: the extra horizon warmth (lib/skyWarm.json), smoothstep from fadeElev (0) down to lowElev (1) */
+ const lk = Math.min(1, Math.max(0, (SW.fadeElev - sp.elev) / (SW.fadeElev - SW.lowElev)));
+ const wb = SW.warm * lk * lk * (3 - 2 * lk);
  /* the cloud-lit sky: warmer toward the sun's azimuth, cooler opposite and at the zenith; sun through cloud: ~1 deg disc, ~5 deg aureole, faint ~15 deg glow (see main.js history) */
  sky.generationCallback = (polar, uv, coord, c) => {
   const sn = Math.sin(polar.phi);
   _sd.set(sn * Math.cos(polar.theta), Math.cos(polar.phi), sn * Math.sin(polar.theta));
   const y = Math.max(0, _sd.y);
-  c.lerpColors(bn, tn, y ** (e / 1.5)).multiplyScalar((Lz * (1 + 2 * y)) / 3);
+  c.lerpColors(bn, tn, y ** (e / 1.5)).multiply(tc).multiplyScalar((Lz * (1 + 2 * y)) / 3);
   if (d) {
    const w = wt * (((_sd.x * d.x + _sd.z * d.z) / dh / (Math.hypot(_sd.x, _sd.z) || 1)) * (1 - y) ** 1.5 - 0.4 * y);
+   const az = (_sd.x * d.x + _sd.z * d.z) / dh / (Math.hypot(_sd.x, _sd.z) || 1);
+   const w2 = wb * (az > 0 ? az : az * SW.away) * (1 - y) ** SW.band; /* warm toward the sun, a little cool opposite */
    const L = lumC(c);
-   c.r *= 1 + w;
-   c.g *= 1 + 0.3 * w;
-   c.b *= 1 - 1.1 * w;
+   c.r *= 1 + w + w2;
+   c.g *= 1 + 0.3 * (w + w2);
+   c.b *= 1 - 1.1 * (w + w2);
    c.multiplyScalar(L / (lumC(c) || 1));
   }
   if (si && _sd.y > -0.02) {
@@ -74,17 +84,17 @@ function skyGen(env, ctx) {
  };
  sky.update();
  /* editor only: snow bounce hemisphere light (the tracer bounces for real) */
- const Es = Math.PI * Lz * k.intensity * 0.351;
- const Eu = sp.intensity * Math.max(0, Math.sin(sp.elev * D2R)) * 1.45 * 0.88;
+ const Es = Math.PI * Lz * k.intensity * bal.sky * 0.351;
+ const Eu = sp.intensity * bal.sun * Math.max(0, Math.sin(sp.elev * D2R)) * 1.45 * 0.88;
  const g = bn
   .clone()
   .lerp(tn, 0.5)
   .multiplyScalar(Es / (lumC(bn.clone().lerp(tn, 0.5)) || 1))
   .add(sc.clone().multiplyScalar(Eu / (lumC(sc) || 1)))
   .multiply(new THREE.Color(0.965, 0.973, 0.98));
- LQSKY.zenith.copy(tn).multiplyScalar(Lz);
- LQSKY.horizon.copy(bn).multiplyScalar(Lz / 3);
- LQSKY.k = k.intensity;
+ LQSKY.zenith.copy(tn).multiply(tc).multiplyScalar(Lz);
+ LQSKY.horizon.copy(bn).multiply(tc).multiplyScalar(Lz / 3);
+ LQSKY.k = k.intensity * bal.sky;
  bounce.intensity = lumC(g);
  bounce.groundColor.copy(g.multiplyScalar(1 / (bounce.intensity || 1)));
 }
@@ -94,11 +104,12 @@ const setSun = (env, ctx) => {
  const sp = env.sunParams;
  sun.userData.dir = new THREE.Vector3(...env.sun);
  ctx.aimSun();
- sun.intensity = sp.intensity;
+ const bal = balance(sp.visible === false ? 0 : sp.intensity, sp.elev);
+ sun.intensity = sp.intensity * bal.sun; /* the light carries the balance's gain, the setting stays what the user set */
  sun.color.set(sp.color);
  sun.visible = sp.visible;
  ctx.sunU.value.copy(sun.userData.dir);
- ctx.sunC.value.copy(sun.color).multiplyScalar(sp.intensity);
+ ctx.sunC.value.copy(sun.color).multiplyScalar(sp.intensity * bal.sun);
  sun.castShadow = sp.castShadow;
 };
 
@@ -106,8 +117,11 @@ export function apply(outputs, ctx, part = 'both') {
  const env = outputs.env;
  if (part !== 'sky') setSun(env, ctx);
  skyGen(env, ctx);
- if (part !== 'sun') ctx.scene.environmentIntensity = ctx.scene.backgroundIntensity = ctx.BGI.value = env.sky.intensity;
+ /* on a sun change too: the sky's share follows the sun, and Render reads it here only (no pass() sets it there) */
+ ctx.scene.environmentIntensity = env.sky.intensity * balance(env.sunParams?.visible === false ? 0 : env.sunParams?.intensity ?? 0, env.sunParams?.elev ?? 0).sky;
+ if (part !== 'sun') { ctx.scene.backgroundIntensity = env.sky.intensity; const si = env.sky.intensity; ctx.BGI.value = si * (si < SL.thr ? Math.min(SL.cap, SL.min / si) : 1); } /* dim ambient, brighter visible sky: gen/skyLook.json */
  ctx.tintFog();
+ ctx.clouds?.();
  if (part !== 'sky') ctx.dirty('lights');
  ctx.dirty('env');
 }

@@ -6,12 +6,14 @@ import { bld, grassGeo } from './gen/props.js';
 import { floorRules } from './gen/floor.js';
 import { needleTex, WIND } from './gen/trees.js';
 import { isConifer } from './graph/lib/species.js';
-import { cardRime } from './gen/frost.js';
+import { cardRime, rimeFog } from './gen/frost.js';
 import { lodC } from './gen/lod.js';
 import { litterAtlas } from './gen/life.js';
+import WELLS from './gen/wells.json' with { type: 'json' };
 import { S, DEF } from './state.js';
 import { pcam, scene, objs } from './view.js';
-import { noise, Ht, N1, snDepth } from './terrainField.js';
+import { noise, Ht, N1, snDepth, tCol } from './terrainField.js';
+import { MF } from './macro/field.js';
 import { LK } from './water.js';
 import { FEATURES } from './features.js';
 import { tool, dirty, snowMat } from './main.js';
@@ -29,7 +31,8 @@ let WELLM,
 /* a generator so the layer rebuild can run it in time slices (it yields at every tree once past the deadline WD); wellGeo runs it to the end */
 let WD = Infinity;
 function* wellGen(W, con, k, seed, inv, dk0 = 1) {
- const r = mul(seed),
+ const Q = WELLS[con ? 'conifer' : 'broadleaf'] /* well shape and debris recipe (gen/wells.json) */,
+  r = mul(seed),
   S_ = [],
   L = [],
   TS = [],
@@ -40,15 +43,15 @@ function* wellGen(W, con, k, seed, inv, dk0 = 1) {
   C = new THREE.Color();
  for (const [x, z, cr, h] of W) {
   if (performance.now() > WD) yield;
-  const Rw = con ? Math.min(Math.max(cr * 0.55, 0.7), 4) : Math.min(Math.max(cr * 0.25, h * 0.06, 0.6), 2.2),
-   rt = h / (con ? 70 : 60),
-   hg = (con ? 0.45 * Math.min(1, 0.25 + Rw * 0.3) : 0.05) * k * (0.7 + r() * 0.6),
+  const Rw = Math.min(Math.max(cr * Q.rw[0], h * Q.rw[1], Q.rw[2]), Q.rw[3]),
+   rt = h / Q.trunkDiv,
+   hg = Q.berm[0] * Math.min(1, Q.berm[1] + Rw * Q.berm[2]) * k * (0.7 + r() * 0.6),
    pos = [],
    col = [],
    uv = [],
    id = [],
-   bw = r() < (con ? 0.85 : 0.55) ? (con ? 0.1 + r() * 0.22 : 0.03 + r() * 0.17) : 0; // broadleaf: soft shallow bowl, feathered rim; conifer berm scales with the well (small trees: no hard-edged hump); bw: width of the bare contact band (0: snow right up to the bark)
-  const hm = (con ? 0.32 : 0.08) * k * (0.7 + r() * 0.6) * Math.min(1.5, 0.6 + Rw * 0.4),
+   bw = r() < Q.bare[0] ? Q.bare[1] + r() * Q.bare[2] : 0; // broadleaf: soft shallow bowl, feathered rim; conifer berm scales with the well (small trees: no hard-edged hump); bw: width of the bare contact band (0: snow right up to the bark)
+  const hm = Q.mound * k * (0.7 + r() * 0.6) * Math.min(1.5, 0.6 + Rw * 0.4),
    surf = (px, pz, d, c) =>
     Ht(px, pz) +
     0.006 +
@@ -70,11 +73,16 @@ function* wellGen(W, con, k, seed, inv, dk0 = 1) {
     uv.push(...CX.uvAt(px, pz)); // outer rim tucks under the terrain: no visible edge where the grid's triangles and Ht disagree
     const e = rad - rt,
      soil = C.setRGB(0.15 + r() * 0.08, 0.11 + r() * 0.03, 0.08),
-     m = bw ? (con ? 0.3 : 0) + (con ? 0.7 : 1) * sstep(bw * 0.3, bw, e + nz * 0.03) : 1; // snow stays white: only a narrow band of earth/needles right at the trunk (a few cm .. ~30 cm, not on every tree); the bowl reads through shading alone
+     m = bw ? Q.soil[0] + Q.soil[1] * sstep(bw * 0.3, bw, e + nz * 0.03) : 1; // snow stays white: only a narrow band of earth/needles right at the trunk (a few cm .. ~30 cm, not on every tree); the bowl reads through shading alone
     C.lerp(new THREE.Color(1, 1, 1), m);
     if (UN) {
-     const gy = UN * (con ? 0.16 : 0.05) * sstep(1.3, 0.4, d);
+     const gy = UN * Q.under * sstep(1.3, 0.4, d);
      C.setRGB(C.r * (1 - gy * 0.85), C.g * (1 - gy * 0.95), C.b * (1 - gy * 1.1));
+    }
+    if (MF.lyr) {
+     /* 10 km world: the terrain under the well takes the world's ground tint (meadow ~.93); the well's own white then stood out as a bright disc round every tree */
+     const q = tCol(px, pz);
+     C.setRGB(C.r * q[0], C.g * q[1], C.b * q[2]);
     }
     col.push(C.r, C.g, C.b); // nature details: thinner, greyer snow under the crown
     if (j < RG) {
@@ -90,7 +98,7 @@ function* wellGen(W, con, k, seed, inv, dk0 = 1) {
   g.setIndex(id);
   g.computeVertexNormals();
   S_.push(g);
-  TS.push({ x, z, Rw, rt, surf, R: con ? Math.max(Rw * 1.1, 1) : Math.max(cr * 0.8, 1) });
+  TS.push({ x, z, Rw, rt, surf, R: Math.max(Rw * Q.reach[0] + cr * Q.reach[1], 1) });
  }
  // stand-wide debris: litter patches, twigs, fallen sprays, lichen, cones and grass, scattered from every tree's drip line (denser under the crown edge, shifted and stretched
  // downwind) and gated by a world-space patch mask, in clumps; neighbouring trees' litter overlaps, so there are no rings around trunks. Twigs and cones follow the well surfaces
@@ -130,15 +138,10 @@ function* wellGen(W, con, k, seed, inv, dk0 = 1) {
   return null;
  };
  const near = ([px, pz], s) => [px + (r() - 0.5) * 2 * s, pz + (r() - 0.5) * 2 * s],
-  SNC = [0.8, 0.82, 0.85],
+  SNC = WELLS.debris.snow,
   sn = Math.min(1, k * 0.8),
   mx3 = (a, b, f) => a.map((v, i) => v + (b[i] - v) * f),
-  BARK = [
-   [0.2, 0.16, 0.13],
-   [0.27, 0.23, 0.19],
-   [0.14, 0.11, 0.09],
-   [0.33, 0.29, 0.25]
-  ];
+  BARK = WELLS.debris.bark;
  const twig = ([px, pz], len, rad) => {
   const B = bld(),
    col = BARK[(r() * 4) | 0].map(v => v * (0.85 + r() * 0.3)); // curved, forked, tapered; one end often sunk in the snow; snow dusting on the top side
@@ -192,7 +195,7 @@ function* wellGen(W, con, k, seed, inv, dk0 = 1) {
   delete e.attributes.uv;
   e.computeVertexNormals();
   const N = e.attributes.normal,
-   cc = core ? [0.36, 0.26, 0.16] : [0.24, 0.15, 0.085].map(v => v * (0.8 + r() * 0.4));
+   cc = core ? WELLS.debris.coneCore : WELLS.debris.cone.map(v => v * (0.8 + r() * 0.4));
   e.setAttribute(
    'color',
    new THREE.Float32BufferAttribute(Array.from({ length: P.count }, (_, i) => mx3(cc, SNC, core ? 0 : sn * 0.6 * sstep(0.6, 0.95, N.getY(i)))).flat(), 3)
@@ -290,7 +293,7 @@ function* wellGen(W, con, k, seed, inv, dk0 = 1) {
   const A = Math.min(4, t.R / 1.5),
    dk = Math.hypot(t.x - pcam.position.x, t.z - pcam.position.z) < 50 ? 1 : dk0 * dk0; /* forest-studio: big scenes keep full litter near the camera only */
   // conifer: shed needles and twigs heaped right around the trunk, inside the well where the crown kept the snow off (the drop() scatter leaves the trunk itself clear)
-  if (con && k > 0.05) {
+  if (Q.heap && k > 0.05) {
    for (let n = 3 + ((r() * 3) | 0); n-- > 0;) {
     const a = r() * 6.283,
      d = t.rt + 0.05 + r() * Math.min(0.6, t.Rw * 0.3);
@@ -303,21 +306,21 @@ function* wellGen(W, con, k, seed, inv, dk0 = 1) {
    }
   }
   if (UN)
-   for (let n = Math.round(UN * (con ? 1.6 : 0.7) * t.R * t.R * (0.6 + r() * 0.8) * dk); n-- > 0;) {
+   for (let n = Math.round(UN * Q.patches * t.R * t.R * (0.6 + r() * 0.8) * dk); n-- > 0;) {
     const p = drop(t);
-    if (p) patch(p, 0.5 + r() * 0.7, con ? (r() * 12) | 0 : 12 + ((r() * 4) | 0));
+    if (p) patch(p, 0.5 + r() * 0.7, Q.cells[0] + ((r() * Q.cells[1]) | 0));
    }
-  for (let n = Math.round(k * (con ? 3.5 : 1.5) * A * (0.5 + r()) * dk); n-- > 0;) {
+  for (let n = Math.round(k * Q.twigs * A * (0.5 + r()) * dk); n-- > 0;) {
    const p = drop(t, 1.15);
    if (p) for (let m = 1 + ((r() * 3) | 0); m-- > 0;) L.push(twig(near(p, 0.35), 0.1 + r() ** 1.6 * 0.55, 0.003 + r() * 0.006));
   }
-  if (con)
-   for (let n = Math.round(k * 1.6 * A * (0.3 + r()) * dk); n-- > 0;) {
+  if (Q.cones)
+   for (let n = Math.round(k * Q.cones * A * (0.3 + r()) * dk); n-- > 0;) {
     const p = drop(t, 0.8);
     if (p) for (let m = 2 + ((r() * 4) | 0); m-- > 0;) L.push(cone(near(p, 0.25), r() < 0.15));
    }
-  if (UN && con)
-   for (let n = Math.round(UN * 1.2 * A * r() * 1.5 * dk); n-- > 0;) {
+  if (UN && Q.spray)
+   for (let n = Math.round(UN * Q.spray * A * r() * 1.5 * dk); n-- > 0;) {
     const p = drop(t, 1.3);
     if (p) spray(p);
    }
@@ -325,7 +328,7 @@ function* wellGen(W, con, k, seed, inv, dk0 = 1) {
    const p = drop(t, 1.2);
    if (p) L.push(lichen(p));
   }
-  for (let n = Math.round((con ? 2 : 3.5) * k * (0.4 + r()) * dk); n-- > 0;) {
+  for (let n = Math.round(Q.grass * k * (0.4 + r()) * dk); n-- > 0;) {
    const p = drop(t, 0.9);
    if (p)
     for (let m = 1 + (r() < 0.4); m-- > 0;) {
@@ -435,23 +438,23 @@ export function wells(o) {
   W = o.userData.W,
   k = (p.well ?? 1) || (CON(p) ? 0.35 * NAT().un : 0);
  WJ.delete(o);
- if (!W?.length || !k) return putWells(o);
+ if (!W?.length || !k || S.world.on) return putWells(o); /* the 10 km map has its own snow surface: a well patch lay on it as a brighter sheet */
  o.updateMatrixWorld(true);
  const a = [W, CON(p), k, p.seed * 31 + 3, o.matrixWorld.clone().invert(), debrisK()];
- if (lazyW()) WJ.set(o, { it: wellGen(...a) });
+ if (lazyW() || CX.opening()) (WJ.set(o, { it: wellGen(...a) }), lazyW() || wellPump()); /* a scene opening makes them in slices too */
  else putWells(o, wellGeo(...a));
 }
 // wind plastering: wet snow stuck to the windward side (WIND, as H()'s drifts) of trunks and limbs, rime brightening the windward sprays; baked into the shared tree geometry's
 // vertex colours from a pristine copy (raster and path tracer alike). Snow drives the plaster, fog the rime
 const windK = sn => {
  const a = NAT().wd,
-  f = S.fog.on ? sstep(0.003, 0.03, S.fog.density) : 0;
+  f = rimeFog(S.fog);
  return [a * Math.min(1, sn * 1.6) * (0.8 + 0.4 * f), a * (0.25 * Math.min(1, sn * 2) + 0.75 * f), NAT().ri * f];
 }; // + rime (freezing fog, S.nature.rime): feathery windward crown tips (frost.js)
 function windCol(g, kind, k, ST, R = 0) {
  const c = g?.attributes.color,
   kk = k + '|' + R;
- if (!c || g.userData.wk === kk) return;
+ if (!c || g.userData.wk === kk) return false;
  const c0 = (g.userData.c0 ??= c.array.slice()),
   P = g.attributes.position,
   N = g.attributes.normal,
@@ -487,6 +490,7 @@ function windCol(g, kind, k, ST, R = 0) {
  c.needsUpdate = true;
  g.userData.wk = kk;
  lodC.delete(g);
+ return true; /* rebaked: windSync redraws only then */
 }
 export const windG = (G, bc, sn) => {
  const [kb, kr, ri] = windK(sn),
@@ -504,19 +508,25 @@ export const windG = (G, bc, sn) => {
  });
 };
 function windSync() {
+ let hit = false; /* a fog commit changes K.w without moving the plaster: no GI rebuild then */
  objs.traverse(m => {
   const L = m.userData.lod,
    w = L?.geo.userData.ws;
   if (!w) return;
-  windCol(L.geo, w[0], windK(w[2])[w[0]], w[1], w[0] ? windK(w[2])[2] : 0);
+  hit = windCol(L.geo, w[0], windK(w[2])[w[0]], w[1], w[0] ? windK(w[2])[2] : 0) || hit;
   L.G = [L.geo];
  });
+ if (!hit) return;
  CX.lodKeyReset();
  CX.lodPReset();
  dirty('scene');
 }
 // water: the lake basin or a painted lake's cells
-export const wet = (x, z) => (S.terrain.lake && Ht(x, z) < -0.65) || LK?.wv?.[Math.round((z + 450) / 3) * N1 + Math.round((x + 450) / 3)] >= 0;
+export const wet = (x, z) => {
+ if (S.terrain.lake && Ht(x, z) < -0.65) return true;
+ const i = Math.round((x + 450) / 3), j = Math.round((z + 450) / 3);
+ return i >= 0 && i < N1 && j >= 0 && j < N1 && LK?.wv?.[j * N1 + i] >= 0; /* off the grid is dry: the row index would wrap to the other edge */
+};
 // spatial hash over [x, z, ...] rows: q(x, z, f) visits rows in the 3×3 cells around (x, z)
 import { hashQ } from './graph/lib/trackPlace.js';
 export { hashQ };
@@ -585,14 +595,14 @@ export const setLifeSink = f => (lifeSink = f);
 export function buildLife() {
  lifeSink?.();
 }
-export const lifeQ = () => sched.request('life', () => (lazyW() ? lifeQ() : buildLife()), 'life'); /* 400 ms; not while a brush stroke is held: it would rebuild the tracks and plants under every pause */
+export const lifeQ = () => sched.request('life', () => (lazyW() ? lifeQ() : CX.opening() ? 0 : buildLife()), 'life'); /* 400 ms; not while a brush stroke is held: it would rebuild the tracks and plants under every pause; nor while a scene opens (main.js runs it after) */
 // on commit / undo: re-well, re-plaster or rebuild only what the changed settings touch
 export function natSync() {
  const a = NAT(),
   K = {
    u: a.un,
    w: [a.wd, a.ri, S.fog.on, S.fog.density].join(),
-   l: JSON.stringify([S.nature, S.snowfall.on, S.snowfall.count, S.snowfall.blow, S.snowfall.drift, S.snowfall.gust, S.snowfall.wind, S.fog.on, S.fog.density])
+   l: JSON.stringify([S.nature, S.snowfall.on, S.snowfall.count, S.snowfall.blow, S.snowfall.drift, S.snowfall.gust, S.snowfall.wind, a.ri * rimeFog(S.fog)]) /* of the fog, LIFE reads only the rime it frosts (features/frost.js, plants.js, frostPlace): a Visibility drag in clear air or without rime rebuilds nothing */
   };
  if (NK.u != null && K.u !== NK.u) {
   objs.traverse(o => o.userData.wp && wells(o));

@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { PhysicalCamera } from 'gpt/objects/PhysicalCamera.js';
 import { GradientEquirectTexture } from 'gpt/textures/GradientEquirectTexture.js';
+import { uniform as tslUniform, dot as tslDot, sqrt as tslSqrt, float as tslFloat, normalWorldGeometry } from 'three/tsl';
 import { $, boot, fail } from './ui/boot.js';
 
 // ---------- renderer / scenes: the WebGPU renderer, scene graph, cameras (edit, physical render camera, top) and their controls ----------
@@ -34,9 +35,18 @@ export const sun = new THREE.DirectionalLight();
 sun.castShadow = true;
 Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, far: 600 });
 sun.shadow.mapSize.set(4096, 4096);
-sun.shadow.bias = -0.0005;
+sun.shadow.bias = -0.0001; /* depth bias is in [0,1] of the ortho range (near 0.5, far 600): -0.0005 was ~0.3 m and detached shadows from casters; ~6 cm now, normalBias handles acne */
 sun.shadow.normalBias = 0.03;
 sun.shadow.radius = 3;
+/* slope-scaled bias: the filter reads texels up to ~radius away, and on a surface the light grazes (N.L small) a texel step is a depth step of texel * tan(angle): a fixed 6 cm bias left contour-parallel acne
+   on lit snow slopes (N.L 0.2-0.6 needs 6-30 cm at 3 cm texels). The node adds 2 texels * tan(angle) (tan capped at 5, so at most ~29 cm) to the fixed bias, per pixel; a surface facing the light, a wall, a tree
+   keep the old 6 cm, and normalBias (3 cm) is as before. */
+{
+ const sunL = tslUniform(new THREE.Vector3(0, 1, 0)), texelU = tslUniform(0.03), cam = sun.shadow.camera;
+ sunL.onFrameUpdate(() => { sunL.value.copy(sun.position).sub(sun.target.position).normalize(); texelU.value = (cam.right - cam.left) / sun.shadow.mapSize.x; });
+ const ndl = tslDot(normalWorldGeometry, sunL).abs().max(0.2), tanA = tslSqrt(ndl.mul(ndl).oneMinus().max(0)).div(ndl).min(5);
+ sun.shadow.biasNode = tslFloat(-0.0001).sub(texelU.mul(2).mul(tanA).div(599.5));
+}
 scene.add(sun, sun.target);
 export const ecam = new THREE.PerspectiveCamera(50, 1, 0.5, 3000);
 ecam.position.set(30, 22, 40);

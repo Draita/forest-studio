@@ -5,11 +5,13 @@
  * kinds: cobble (Voronoi stones), setts (running bond), herringbone, fan (Bogenpflaster), asphalt, pavers (slabs), granite (kerb), slush
  * PAVE_TILE[kind] = metres per tile (uv = metres / tile). `dust` (0..1) fills the mortar and low spots with packed snow.
  *
- * Credits (see CREDITS.md): tileable Voronoi stones with mortar from F2-F1 and a dome per cell after three.js r187 examples/jsm/tsl/math/voronoiNoise.js (MIT),
- * the cobble_stone and tiles/{brick,herringbone,shell} material graphs of Infinigen (princeton-vl, BSD-3-Clause), and the cellular / tileable pattern noises of
- * stegu/webgl-noise (MIT) and tuxalin/procedural-tileable-shaders (MIT) for the asphalt grain and cracks. All ported to this CPU bake; no code copied verbatim.
+ * Credits (see CREDITS.md): tileable Voronoi stones with mortar from F2-F1 and a dome per cell 
+ * the cobble_stone and tiles/{brick,herringbone,shell} material graphs of Infinigen (princeton-vl, BSD-3-Clause), and cellular / tileable pattern noises for the asphalt grain and cracks, baked on the CPU.
  */
-export const PAVE_TILE = { cobble: 2, setts: 2, herringbone: 2, fan: 2, asphalt: 3, pavers: 2, granite: 1, slush: 3 };
+import PV from './paving.json' with { type: 'json' };
+
+/* the paving preset (paving.json): tile sizes, stone palette, per-kind stone counts and mortar colours */
+export const PAVE_TILE = PV.tile;
 const hash = (a, b, c = 0, s = 0) => {
  let h = Math.imul(a | 0, 0x27d4eb2d) ^ Math.imul(b | 0, 0x165667b1) ^ Math.imul(c | 0, 0x9e3779b1) ^ Math.imul(s | 0, 0x85ebca6b);
  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
@@ -72,18 +74,9 @@ const vor = (u, v, G, s, jit = 0.9) => {
  return { f1: f1 / G, f2: f2 / G, id, cx: cx / G, cy: cy / G, pair: hash(Math.min(n1, n2), Math.max(n1, n2), 4, s) };
 }
 const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-const SNOWC = [214, 220, 228];
+const SNOWC = PV.snow;
 /* stone colour palettes (sRGB 0..255): granite greys with a warm / cool cast, a few ochre and rust stones */
-const STONE = [
- [118, 114, 108],
- [136, 130, 122],
- [102, 104, 106],
- [148, 138, 124],
- [96, 92, 88],
- [128, 122, 112],
- [112, 106, 98],
- [156, 148, 136]
-];
+const STONE = PV.stone;
 const stoneCol = (id, t) => {
  const a = STONE[Math.floor(id * STONE.length) % STONE.length];
  const b = STONE[Math.floor(hash(id * 9973, 5) * STONE.length) % STONE.length];
@@ -92,8 +85,8 @@ const stoneCol = (id, t) => {
 /* each kind returns per pixel { h 0..1 (stone height), c [r,g,b], rough 0..1, ao 0..1 } */
 const KINDS = {
  cobble(u, v, s) {
-  const G = 15;
-  const c = vor(u, v, G, s, 0.85);
+  const G = PV.cobble.cells;
+  const c = vor(u, v, G, s, PV.cobble.jitter);
   const e = (c.f2 - c.f1) * 0.5 * G;
   const mortar = 1 - sst(0.03, 0.075, e + (fbm(u, v, 64, s) - 0.5) * 0.04);
   const dome = sst(0.03, 0.34, e) ** 0.7;
@@ -102,12 +95,12 @@ const KINDS = {
   const grain = fbm(u, v, 96, s + 3);
   const col = stoneCol(c.id, hash(0, 0, 6, c.id * 777));
   const wear = 0.82 + 0.3 * grain + 0.25 * (dome - 0.5) * hash(0, 0, 8, c.id * 99);
-  const rgb = mixc(col.map(x => x * wear), [38, 34, 30], mortar * 0.92);
+  const rgb = mixc(col.map(x => x * wear), PV.cobble.mortar, mortar * 0.92);
   return { h, c: rgb, rough: 0.82 - 0.15 * dome * hash(0, 0, 9, c.id * 31), ao: 0.35 + 0.65 * (1 - mortar) * sst(0.0, 0.2, e) };
  },
  setts(u, v, s, o = {}) {
-  const C = o.cols ?? 8;
-  const R = o.rows ?? 16;
+  const C = o.cols ?? PV.setts.cols;
+  const R = o.rows ?? PV.setts.rows;
   const row = Math.floor(v * R);
   const uu = u * C + (row % 2) * 0.5;
   const fx = uu - Math.floor(uu);
@@ -118,10 +111,10 @@ const KINDS = {
   const dome = sst(0.05, 0.35, e) ** 0.6;
   const col = stoneCol(bid, hash(row, 3, 3, s));
   const wear = 0.84 + 0.3 * fbm(u, v, 80, s + 3);
-  return { h: dome * (0.8 + 0.2 * bid) * (1 - mortar), c: mixc(col.map(x => x * wear * (o.tone ?? 1)), [40, 36, 32], mortar * 0.9), rough: 0.8, ao: 0.4 + 0.6 * (1 - mortar) };
+  return { h: dome * (0.8 + 0.2 * bid) * (1 - mortar), c: mixc(col.map(x => x * wear * (o.tone ?? 1)), PV.setts.mortar, mortar * 0.9), rough: 0.8, ao: 0.4 + 0.6 * (1 - mortar) };
  },
  herringbone(u, v, s) {
-  const K = 20;
+  const K = PV.herringbone.cells;
   const x = u * K;
   const y = v * K;
   const p = Math.floor(x);
@@ -154,12 +147,12 @@ const KINDS = {
   const col = stoneCol(bid, 0.5);
   /* clay-brick tint on pavers: warmer, less grey */
   const warm = [col[0] * 1.05, col[1] * 0.92, col[2] * 0.84];
-  return { h: dome * (0.8 + 0.2 * bid) * (1 - mortar), c: mixc(warm.map(x => x * (0.85 + 0.3 * fbm(u, v, 80, s + 3))), [44, 40, 36], mortar * 0.9), rough: 0.78, ao: 0.4 + 0.6 * (1 - mortar) };
+  return { h: dome * (0.8 + 0.2 * bid) * (1 - mortar), c: mixc(warm.map(x => x * (0.85 + 0.3 * fbm(u, v, 80, s + 3))), PV.herringbone.mortar, mortar * 0.9), rough: 0.78, ao: 0.4 + 0.6 * (1 - mortar) };
  },
  fan(u, v, s) {
   /* Bogenpflaster: a staggered lattice of arc centres (3 columns x 6 rows), stones in concentric rings round the nearest centre, half-stone offset per ring */
-  const CX = 3;
-  const CY = 6;
+  const CX = PV.fan.cols;
+  const CY = PV.fan.rows;
   const x = u * CX;
   const y = v * CY;
   let best = 9;
@@ -186,10 +179,10 @@ const KINDS = {
   const ry = ((y - by) / CY) * 2;
   const rho = Math.hypot(rx, ry);
   const th = Math.atan2(ry, rx) / (2 * Math.PI) + 0.5;
-  const step = 0.07;
+  const step = PV.fan.ring;
   const ring = Math.floor(rho / step);
   const fr = rho / step - ring;
-  const n = Math.max(5, Math.round((2 * Math.PI * (ring + 0.5) * step) / 0.1));
+  const n = Math.max(5, Math.round((2 * Math.PI * (ring + 0.5) * step) / PV.fan.stone));
   const tt = th * n + (ring % 2) * 0.5;
   const ft = tt - Math.floor(tt);
   const e = Math.min(Math.min(fr, 1 - fr), Math.min(ft, 1 - ft) * Math.min(1, ((2 * Math.PI * (ring + 0.5) * step) / n / step) * 0.5));
@@ -197,16 +190,16 @@ const KINDS = {
   const mortar = 1 - sst(0.05, 0.11, e + (fbm(u, v, 64, s) - 0.5) * 0.03);
   const dome = sst(0.07, 0.4, e) ** 0.6;
   const col = stoneCol(bid, 0.4);
-  return { h: dome * (0.8 + 0.2 * bid) * (1 - mortar), c: mixc(col.map(q => q * (0.85 + 0.3 * fbm(u, v, 80, s + 3))), [40, 36, 32], mortar * 0.9), rough: 0.8, ao: 0.4 + 0.6 * (1 - mortar) };
+  return { h: dome * (0.8 + 0.2 * bid) * (1 - mortar), c: mixc(col.map(q => q * (0.85 + 0.3 * fbm(u, v, 80, s + 3))), PV.fan.mortar, mortar * 0.9), rough: 0.8, ao: 0.4 + 0.6 * (1 - mortar) };
  },
  asphalt(u, v, s) {
   /* aggregate grain (cellular), mottling, repair patches, thresholded Voronoi-edge cracks */
   const gr = vor(u, v, 96, s + 20, 1);
   const grain = sst(0.0, 0.006, gr.f1) * 0.5 + (gr.id > 0.82 ? 0.5 : 0);
   const mot = fbm(u, v, 6, s) * 0.5 + fbm(u, v, 24, s + 5) * 0.5;
-  let base = 0.19 + 0.07 * mot + 0.05 * (gr.id - 0.5);
+  let base = (0.19 + 0.07 * mot + 0.05 * (gr.id - 0.5)) * PV.asphalt.dark;
   let h = 0.5 + 0.18 * (gr.id - 0.5) - 0.06 * grain;
-  let rough = 0.88 - 0.1 * (gr.id > 0.82 ? 1 : 0);
+  let rough = PV.asphalt.rough - PV.asphalt.stoneGloss * (gr.id > 0.82 ? 1 : 0);
   /* patches: four wrapped rectangles of a smoother, blacker repair */
   for (let k = 0; k < 4; k++) {
    const pu = hash(k, 1, 30, s);
@@ -218,7 +211,7 @@ const KINDS = {
    if (Math.abs(du) < pw / 2 && Math.abs(dv) < ph / 2 && hash(k, 5, 30, s) < 0.7) {
     base *= 0.78;
     h = 0.55 + 0.05 * (gr.id - 0.5);
-    rough = 0.8;
+    rough = PV.asphalt.patchRough;
     if (Math.abs(du) > pw / 2 - 0.004 || Math.abs(dv) > ph / 2 - 0.004) base *= 1.3;
    }
   }
@@ -235,15 +228,15 @@ const KINDS = {
   return { h, c: [g * 1.0, g * 1.01, g * 1.04], rough: rough, ao: 1 - 0.5 * cc };
  },
  pavers(u, v, s) {
-  const r = KINDS.setts(u, v, s, { cols: 4, rows: 4, tone: 1.15 });
+  const r = KINDS.setts(u, v, s, PV.pavers);
   const g = (r.c[0] + r.c[1] + r.c[2]) / 3;
-  return { ...r, c: [g * 1.04, g * 1.02, g * 0.98] };
+  return { ...r, c: PV.pavers.tint.map(t => g * t) };
  },
  granite(u, v, s) {
   const sp = vor(u, v, 48, s, 1);
   const n = fbm(u, v, 32, s + 1);
-  const g = 112 + 34 * (n - 0.5) + (sp.id - 0.5) * 60 * (sp.f1 < 0.004 ? 1 : 0.3);
-  return { h: 0.5 + 0.2 * (n - 0.5), c: [g * 1.02, g * 0.97, g * 0.95], rough: 0.7, ao: 1 };
+  const g = PV.granite.grey + PV.granite.mottle * (n - 0.5) + (sp.id - 0.5) * PV.granite.speck * (sp.f1 < 0.004 ? 1 : 0.3);
+  return { h: 0.5 + 0.2 * (n - 0.5), c: PV.granite.tint.map(t => g * t), rough: 0.7, ao: 1 };
  },
  slush(u, v, s) {
   const n = fbm(u, v, 8, s);

@@ -12,13 +12,15 @@
 //   each frame, after pt has a built scene:  gi.update(editCam, pt)    // pt = the WebGPUPathTracer; reads pt._bvhData and pt._shadingModel (main.js ensurePT, `pt = new WebGPUPathTracer`)
 //   in a material: colorNode = ... .add(albedo.mul(gi.sample(positionWorld, normalWorld, cameraPosition.sub(positionWorld).normalize())))
 import * as THREE from 'three/webgpu';
-import { storage, uniform, globalId, Fn, float, exp, dot } from 'three/tsl';
+import { storage, uniform, globalId, Fn, float, exp, dot, abs, max, mix, smoothstep } from 'three/tsl';
 import { wgslTagFn as W, contextProxy, contextProxyFn, rayStruct } from 'three-mesh-bvh/webgpu';
 import { ComputeKernel } from 'gpt/webgpu/compute/ComputeKernel.js';
 import { hitRecordStruct } from 'gpt/webgpu/nodes/structs.wgsl.js';
 import { rngInit } from 'gpt/webgpu/nodes/random.wgsl.js';
 import { FOGD, FKK, FB0, FTOP, FOGC } from '../fog.js';
-import { fogDk, ambT } from './froxel.js';
+import { fogDk, ambT, fxA, FXT } from './froxel.js';
+import { S } from '../state.js';
+import { MF } from '../macro/field.js';
 
 const DX = 16,
  DY = 8,
@@ -38,7 +40,8 @@ const DX = 16,
  FILL = 512 /* fresh probes traced a frame at most, about: the first fill of the whole grid is spread out instead of tracing every probe for 16 frames */,
  AMB = 0.05 /* the fog's ambient share follows the camera height: a smaller change than this does not start a new bake */,
  DEPTH_SHARP = 50,
- MAXD = 2.5 /* depth clamp, in probe spacings */;
+ MAXD = 2.5 /* depth clamp, in probe spacings */,
+ OFS = 65536 /* off-screen screen-probe rays traced a frame (dg_ofs) */;
 
 export function ddgi({ renderer, scene, sun, sky, ground = null }) {
  const mk = (n, w, T = Float32Array) => new THREE.StorageBufferAttribute(new T(n * w), w);
@@ -48,7 +51,10 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
   stampA = mk(NP, 1, Uint32Array),
   seenA = mk(NP, 1, Uint32Array),
   deadA = mk(NP, 1, Uint32Array) /* 1: buried below the terrain, never traced */,
-  ageA = mk(NP, 1, Uint32Array) /* traces since the probe was scrolled in, up to 255 */;
+  ageA = mk(NP, 1, Uint32Array) /* traces since the probe was scrolled in, up to 255 */,
+  ofsReqA = mk(OFS * 3, 4) /* the screen probes' off-screen ray queue (dg_ofs): [org, texel x] [dir, texel y] [history rgb, history valid] */,
+  ofsResA = mk(OFS, 4) /* its traced radiance, hit distance */,
+  ofsNA = mk(1, 1, Uint32Array) /* rays queued this frame (atomic; may run past OFS) */;
  stampA.array.fill(1);
  const bind = (a, t, name, rw) => {
   const n = storage(a, t, a.count);
@@ -66,7 +72,18 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
   seenRW = bind(seenA, 'uint', 'dg_seenW', 1),
   deadRO = bind(deadA, 'uint', 'dg_dead'),
   ageRO = bind(ageA, 'uint', 'dg_age'),
-  ageRW = bind(ageA, 'uint', 'dg_ageW', 1);
+  ageRW = bind(ageA, 'uint', 'dg_ageW', 1),
+  ofsReqRO = bind(ofsReqA, 'vec4', 'dg_ofsReq'),
+  ofsResRW = bind(ofsResA, 'vec4', 'dg_ofsResW', 1),
+  ofsNRO = bind(ofsNA, 'uint', 'dg_ofsN');
+ /* the queue as the screen probes' TSL passes bind it (the same buffers) */
+ const ofs = {
+  OFS,
+  req: storage(ofsReqA, 'vec4', ofsReqA.count),
+  res: storage(ofsResA, 'vec4', ofsResA.count).toReadOnly(),
+  n: storage(ofsNA, 'uint', 1).toAtomic(),
+  nR: storage(ofsNA, 'uint', 1).toReadOnly()
+ };
  const u = {
   cas: SP.map(() => uniform(new THREE.Vector4())) /* xyz: min-corner cell of the cascade, w: spacing */,
   batch: uniform(0, 'uint'),
@@ -77,7 +94,8 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
   skyZ: uniform(new THREE.Color()),
   skyH: uniform(new THREE.Color()),
   fog: uniform(new THREE.Vector4()) /* FOGD, FKK, FB0, FTOP copied from fog.js: render-group uniforms don't update inside compute */,
-  fogC: uniform(new THREE.Color()) /* FOGC: the haze colour = in-scatter radiance at infinity */,
+  fogS: uniform(new THREE.Color()) /* the fog's sky-ambient in-scatter colour (froxel.js fogS x fxA x ambT): FOGC's light level without the sun's share */,
+  fogA: uniform(new THREE.Color()) /* FOGC without tintFog's light level: the fog's albedo tint, for the sun term (froxel.js fogA) */,
   thin: uniform(0.4) /* share of a thin card's light that comes through from the other side */,
   on: uniform(1),
   round: uniform(ROUND, 'uint') /* a probe is retraced every round-th frame */,
@@ -86,6 +104,7 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
   ramp: uniform(HYST) /* history weight cap: a running mean over the first rounds after a light change, then HYST */,
   fq: uniform(1, 'uint') /* a fresh probe is traced every fq-th frame */,
   fb: uniform(0, 'uint'),
+  win: uniform(1e5) /* half size of the traced ground (the 450 m window) while the macro world is on */,
   slow: uniform(0, 'uint') /* which quarter of the out-of-view probes rebakes this round */
  };
 
@@ -191,6 +210,8 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
     let sl = ( ( cell % d ) + d ) % d;
     let pid = c * ${PP}u + u32( sl.x + sl.y * ${DX} + sl.z * ${DX * DY} );
     if ( ${stampRO}[ pid ] != ${seenRO}[ pid ] ) { continue; } /* not traced since it was scrolled in (or buried): its texels are stale or empty */
+    /* a buried probe is never traced: a slot that scrolled in dead still holds the old cell's light and depth */
+    if ( ${deadRO}[ pid ] != 0u ) { continue; }
     let pp = vec3f( cell ) * s;
     let tw = select( 1.0 - a.x, a.x, o.x == 1 ) * select( 1.0 - a.y, a.y, o.y == 1 ) * select( 1.0 - a.z, a.z, o.z == 1 );
     let tp = normalize( pp - p );
@@ -216,12 +237,18 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
  // the finest cascade that holds the point one cell inside its edge, faded into the next coarser one over the last 2 cells
  const smp = W`
   fn dg_sample( pos: vec3f, n: vec3f, view: vec3f ) -> vec3f {
+   /* the macro ground is not in the BVH, so probes past the window sit under or over ground they never hit and gave dirty blotches: open sky there, as past the last cascade */
+   let out = smoothstep( ${u.win} - 20.0, ${u.win} + 5.0, max( abs( pos.x ), abs( pos.z ) ) );
+   let open = mix( ${u.skyH}, ${u.skyZ}, sqrt( clamp( n.y, 0.0, 1.0 ) ) ) * ( 0.75 + 0.25 * n.y );
+   if ( out >= 1.0 ) { return open; }
    var c = 2u;
    var f = 1.0;
+   var mo = 0.0;
    for ( var i = 0u; i < 3u; i = i + 1u ) {
     let k = ${cas}( i );
     let r = pos / k.w - floor( k.xyz );
     let m = min( min( r.x, ${DX - 1}.0 - r.x ), min( min( r.y, ${DY - 1}.0 - r.y ), min( r.z, ${DZ - 1}.0 - r.z ) ) );
+    mo = m;
     if ( m >= 1.0 ) {
      c = i;
      f = smoothstep( 1.0, 3.0, m );
@@ -230,7 +257,9 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
    }
    var o = ${sc}( c, pos, n, view );
    if ( c < 2u && f < 1.0 ) { o = mix( ${sc}( c + 1u, pos, n, view ), o, f ); }
-   return o;
+   /* past the coarsest cascade (the 10 km world's far terrain, ~250 m+ out) no probe holds the point: fade to the open sky's irradiance for this normal instead of clamped edge probes (black) */
+   if ( c == 2u ) { o = mix( open, o, smoothstep( -1.0, 1.0, mo ) ); }
+   return mix( o, open, out );
   }
  `;
  // transmittance of the height-falloff fog between two points: fog.js fogOD (mean of exp(-k (y - base)) over the y span, clamped to the layer) x length x FOGD
@@ -261,7 +290,7 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
     s = s + f * ( 0.7 * ${hg}( c, 0.7 * f ) + 0.3 * ${hg}( c, -0.3 * f ) );
     f = f * 0.5;
    }
-   return ${u.fogC} * ( 1.0 + ${u.sunL} * ${Math.PI} * s );
+   return ${u.fogS} + ${u.fogA} * ${u.sunL} * ${Math.PI} * s;
   }
  `;
  const skyF = W`
@@ -278,18 +307,10 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
   rcShadow = contextProxyFn('bvhData.fns.raycastShadow'),
   stp = contextProxyFn('bvhData.fns.sampleTrianglePoint'),
   gsr = contextProxyFn('shadingModel.fns.getSurfaceRecord');
- // one thread per ray of a due probe: closest hit, albedo x (sun with a shadow ray + last frame's irradiance at the hit = infinite bounce) + emission, fog attenuated
- const traceF = W`
-  fn dg_trace( globalId: vec3u ) -> void {
-   let idx = globalId.x;
-   if ( idx >= ${NP * RAYS}u ) { return; }
-   let p = idx / ${RAYS}u;
-   if ( ! ${due}( p ) ) { return; }
-   let r = idx % ${RAYS}u;
-   let org = ${pos}( p );
-   let dir = ${dir}( r );
-   let ms = ${cas}( p / ${PP}u ).w * ${MAXD};
-   ${rngInit}( 0u, vec2u( p & 0xffffu, r ), ${u.frame}, 0u );
+ /* the radiance a ray brings back from the scene, and its hit distance (ms on a miss or a thin card): closest hit, albedo x (sun with a shadow ray + last frame's
+    irradiance at the hit = infinite bounce) + emission, fog attenuated. Shared by the probe rays (dg_trace) and the screen probes' off-screen rays (dg_ofs) */
+ const hitF = W`
+  fn dg_hit( org: vec3f, dir: vec3f, ms: f32 ) -> vec4f {
    var ray: ${rayStruct};
    ray.origin = org;
    ray.direction = dir;
@@ -337,7 +358,32 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
     let tf = ${fog}( org, org + dir * 600.0 );
     rad = ${skyF}( dir ) * tf + ( 1.0 - tf ) * ${fogL}( dir );
    }
-   ${raysRW}[ idx ] = vec4f( min( rad, vec3f( 64.0 ) ), dist );
+   return vec4f( min( rad, vec3f( 64.0 ) ), dist );
+  }
+ `;
+ // one thread per ray of a due probe
+ const traceF = W`
+  fn dg_trace( globalId: vec3u ) -> void {
+   let idx = globalId.x;
+   if ( idx >= ${NP * RAYS}u ) { return; }
+   let p = idx / ${RAYS}u;
+   if ( ! ${due}( p ) ) { return; }
+   let r = idx % ${RAYS}u;
+   ${rngInit}( 0u, vec2u( p & 0xffffu, r ), ${u.frame}, 0u );
+   ${raysRW}[ idx ] = ${hitF}( ${pos}( p ), ${dir}( r ), ${cas}( p / ${PP}u ).w * ${MAXD} );
+  }
+ `;
+ /* off-screen rays of the screen probes (screenprobes.js): a probe ray that leaves the screen before it hits anything was shaded with the cache at its far end,
+    which knows nothing of the wall or tree just outside the frame. The probe pass queues it here instead (ofs: origin.xyz + dest texel x, dir.xyz + texel y,
+    history; ofsN counts them, atomically), this kernel traces the queue on the BVH as the probe rays are, and the screen probes write the results into their
+    radiance after it (screenprobes.js merge). Queue capacity OFS rays a frame: the rest keep the cache value, and as the importance pick differs every frame
+    each texel gets its traced ray every few frames */
+ const ofsF = W`
+  fn dg_ofs( globalId: vec3u ) -> void {
+   let i = globalId.x;
+   if ( i >= min( ${ofsNRO}[ 0 ], ${OFS}u ) ) { return; }
+   ${rngInit}( 0u, vec2u( i & 0xffffu, 0xfffeu ), ${u.frame}, 0u );
+   ${ofsResRW}[ i ] = ${hitF}( ${ofsReqRO}[ i * 3u ].xyz, ${ofsReqRO}[ i * 3u + 1u ].xyz, 1e4 );
   }
  `;
  // one thread per texel of a due probe (64 irradiance + 256 depth): weighted sum over the 64 rays, hysteresis blend (none for a fresh probe)
@@ -350,6 +396,7 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
    let k = t % ${IRN * IRN + DPN * DPN}u;
    let age = f32( ${ageRO}[ p ] );
    let h = select( min( ${u.ramp}, ( age + 1.0 ) / ( age + 2.0 ) ), 0.0, ${stampRO}[ p ] != ${seenRO}[ p ] ); /* a fresh probe averages its first traces evenly */
+   let h0 = h == 0.0; /* a fresh probe takes res as is: mix( res, old, 0 ) kept a NaN of the old texel */
    var e = ( vec2f( f32( k % ${IRN}u ), f32( k / ${IRN}u ) ) + 0.5 ) * ${2 / IRN} - 1.0;
    var ex = 1.0;
    if ( k >= ${IRN * IRN}u ) {
@@ -372,10 +419,10 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
    if ( any( res != res ) ) { return; }
    if ( k < ${IRN * IRN}u ) {
     let i = p * ${IRN * IRN}u + k;
-    ${irrRW}[ i ] = vec4f( mix( res, ${irrRW}[ i ].xyz, h ), 1.0 );
+    ${irrRW}[ i ] = vec4f( select( mix( res, ${irrRW}[ i ].xyz, h ), res, h0 ), 1.0 );
    } else {
     let i = p * ${DPN * DPN}u + k - ${IRN * IRN}u;
-    ${depRW}[ i ] = mix( res.xy, ${depRW}[ i ], h );
+    ${depRW}[ i ] = select( mix( res.xy, ${depRW}[ i ], h ), res.xy, h0 );
    }
   }
  `;
@@ -391,6 +438,7 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
  const kBlend = new ComputeKernel(blendF({ globalId })),
   kSeen = new ComputeKernel(seenF({ globalId }));
  let kTrace = null,
+  kOfs = null,
   curB = null,
   curS = null,
   curE = null,
@@ -470,6 +518,8 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
   amb = 0,
   since = 0 /* frames since the light or the geometry changed */,
   lastSig = '',
+  sigA = new Float64Array(24).fill(NaN),
+  _sa = [0, 0, 0, 0],
   stillB = null,
   skip = 0,
   roundFix = false /* set by fixRound: a fixed rate for timing */;
@@ -477,12 +527,15 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
   update(cam, bd, mv = false) {
    const bvh = bd?.bvhData ?? bd?._bvhData,
     sm = bd?.shadingModel ?? bd?._shadingModel;
-   if (!on || !renderer._initialized || !bvh?.bvh || !bvh.fns?.raycastFirstHit || !sm) return;
+   if (!on || !renderer._initialized || !bvh?.bvh || !bvh.fns?.raycastFirstHit || !sm) return false;
    const ev = sm.materialGraphs?.evaluateFn ?? null;
    /* rebuilt when the tracer rebuilds its own kernels too (new material graphs, WebGPUPathTracer.updateMaterials): the old kernel kept the old evaluateFn and graph indices */
    if (bvh !== curB || sm !== curS || ev !== curE) {
     kTrace?.dispose();
-    kTrace = new ComputeKernel(traceF({ globalId }), { context: { bvhData: bvh, shadingModel: sm, camera: bd._cameraUniforms ?? bd.cameraUniforms } });
+    kOfs?.dispose();
+    const ctx = { bvhData: bvh, shadingModel: sm, camera: bd._cameraUniforms ?? bd.cameraUniforms };
+    kTrace = new ComputeKernel(traceF({ globalId }), { context: ctx });
+    kOfs = new ComputeKernel(ofsF({ globalId }), { context: ctx });
     curB = bvh;
     curS = sm;
     curE = ev;
@@ -491,7 +544,7 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
       every 4th frame: a dispatch lasts as long as its slowest ray (Forest Path: 3.6 ms for 1/64 of the probes and for 1/16, 5.1 ms for 1/8), so few full ones
       beat many small ones. Before that the whole update runs on every other frame */
    const hold = mv && !roundFix && since > ROUND * HOLD;
-   if (mv && ++skip % (hold ? 4 : 2)) return;
+   if (mv && ++skip % (hold ? 4 : 2)) return true;
    scroll(cam.getWorldPosition(_p));
    if (sun?.isDirectionalLight) {
     u.sunD.value.copy(sun.position).sub(sun.target.position).normalize();
@@ -504,23 +557,35 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
    u.skyZ.value.copy(_c.set(sky?.zenith ?? (scene.background?.isColor ? scene.background : 0x9fb4c8))).multiplyScalar(k);
    u.skyH.value.copy(_c.set(sky?.horizon ?? 0xc9d3dc)).multiplyScalar(k);
    u.fog.value.set(FOGD.value * fogDk(), FKK.value, FB0.value, FTOP.value); /* the same extinction and fog light as the Live fog (pipe.js), so the cache sees what the pixels see */
-   const at = ambT(cam.position.y);
-   u.fogC.value.copy(FOGC.value).multiplyScalar(at);
+   const at = ambT((base[0].y + DY / 2) * SP[0]);
+   /* the snapped cascade-0 centre height, not the camera's: a vertical camera move changes it only when the grid scrolls, so it doesn't thaw the bake */
+   const gl = Math.min(1, S.fog.glow * 1.4);
+   u.fogA.value.copy(FOGC.value).multiplyScalar(FXT.L / Math.max(1e-3, (S.sky.intensity * 0.8 + S.sun.intensity * 0.57) * gl)); /* as froxel.js: FOGC's light level already holds the sun (.57), which dg_fl adds as its own term */
+   u.fogS.value.copy(u.fogA.value).multiplyScalar(S.sky.intensity * 0.8 * gl * fxA() * at);
    /* a fresh quasi-random rotation of the ray set each frame (golden-ratio sequence): the probes see different directions over time */
    u.rot.value.setFromMatrix4(_m.makeRotationFromEuler(_e.set(frame * 2.399963, frame * 1.618034, frame * 0.754878)));
    /* bake, freeze, rebake (as baked probe volumes in games, with Lumen-style budgeted updates on change): with HYST 0.97 a probe settles in about 100 updates,
       so after BAKE frames of unchanged sun, sky, fog and geometry the probes are left as they are and nothing is traced. A change bakes again at the normal rate
       (1/ROUND of the probes a frame); probes a camera move scrolls in are traced at once and FRESH times after (dg_due), even when baked; in-view probes rebake 4x as often as the rest. Moving figures sample the
       frozen probes but don't change them until something rebakes */
-   const sig = [u.sunD.value, u.sunL.value, u.skyZ.value, u.skyH.value, u.fog.value, FOGC.value].map(v => v.toArray().map(x => x.toPrecision(3)).join()).join('|');
+   /* perf-live: the change test on the 3-digit values, compared in place (it built ~50 arrays and strings a frame, frozen or not) */
+   let j = 0,
+    chg = false;
+   for (const v of [u.sunD.value, u.sunL.value, u.skyZ.value, u.skyH.value, u.fog.value, u.fogS.value, u.fogA.value])
+    for (let k = 0, n = v.isVector4 ? 4 : 3; k < n; k++) {
+     const x = v.toArray(_sa)[k],
+      r = x ? Math.round(x * 10 ** (2 - Math.floor(Math.log10(Math.abs(x))))) * 10 ** (Math.floor(Math.log10(Math.abs(x))) - 2) : 0;
+     if (sigA[j] !== r) (sigA[j] = r), (chg = true);
+     j++;
+    }
    if (bvh !== stillB) SP.forEach((s, c) => bury(c)); /* a new BVH: the terrain may have changed */
-   if (sig !== lastSig || bvh !== stillB) (lastSig = sig), (stillB = bvh), (still = since = 0);
+   if (chg || bvh !== stillB) (lastSig = sigA.join()), (stillB = bvh), (still = since = 0);
    if (Math.abs(at - amb) > AMB * amb) (amb = at), (still = 0); /* a small shift of the same light: a new bake, but no running mean */
    work = Math.min(work, (NP - dead) * FRESH);
    if (scrolled || work > 0) (scrolled = false), (fresh = 0); /* the FRESH frames after the spread fill trace every frame, for the probes it left short */
    fresh++;
    if (!hold) still++, since++;
-   if (!roundFix && (hold || still > BAKE) && fresh > FRESH + 1) return;
+   if (!roundFix && (hold || still > BAKE) && fresh > FRESH + 1) return true; /* frozen: the cache is valid as it is */
    /* baked: only the probes a camera move brought in are traced (batch matches no probe) */
    u.batch.value = !hold && (roundFix || still <= BAKE) ? frame % u.round.value : 0xffffffff;
    const fqn = Math.min(12, Math.max(1, Math.ceil(work / FRESH / FILL)));
@@ -532,12 +597,31 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
    u.slow.value = Math.floor(frame / u.round.value) % 4;
    u.vp.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
    u.cp.value.copy(_p);
+   u.win.value = MF.M ? 450 : 1e5;
    u.frame.value = frame++;
    renderer.compute(kTrace.kernel, [Math.ceil((NP * RAYS) / 64), 1, 1]);
    renderer.compute(kBlend.kernel, [Math.ceil((NP * (IRN * IRN + DPN * DPN)) / 64), 1, 1]);
    renderer.compute(kSeen.kernel, [Math.ceil(NP / 64), 1, 1]);
+   return true;
+  },
+  /* a new scene: restamp every probe, so none keeps the old scene's light or depth (dg_blend takes the first traces without hysteresis) */
+  reset() {
+   for (let i = 0; i < NP; i++) stampA.array[i]++;
+   stampA.needsUpdate = true;
+   still = 0;
+  },
+  /* bake again at the normal rate (a change the signature does not see) */
+  thaw() {
+   still = 0;
   },
   u,
+  ofs,
+  /* trace the screen probes' queued off-screen rays (after their probe pass, before their merge): false while the BVH kernels aren't built */
+  traceOfs() {
+   if (!on || !kOfs) return false;
+   renderer.compute(kOfs.kernel, [OFS / 64, 1, 1]);
+   return true;
+  },
   frozen: () => still > BAKE && fresh > FRESH + 1,
   still: () => ({ still, fresh, frozen: still > BAKE && fresh > FRESH + 1, dead, sig: lastSig, bvh: stillB === curB }) /* bake state (console: fs.lqDbg().gi.still()) */,
   fixRound(n) {
@@ -563,19 +647,30 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
     const k = Math.pow(0.5, i);
     s = s.add(hgT(0.7 * k).mul(0.7).add(hgT(-0.3 * k).mul(0.3)).mul(k));
    }
-   return u.fogC.mul(float(1).add(u.sunL.mul(Math.PI).mul(s)));
+   return u.fogS.add(u.fogA.mul(u.sunL).mul(Math.PI).mul(s));
   }),
   /* TSL: (posW, nrmW, viewW = nrmW) -> vec3, the mean incoming radiance (E / pi): multiply by albedo only */
   sample: (p, n, v) => smp({ pos: p, n, view: v ?? n }).mul(u.on),
+  /* what a screen probe's ray that met nothing brings back from its end point p, travelling along d: the cache, and past the macro window (no probe there knows the ground) the sky along d, or going down the land below:
+     snow and forest (mean albedo 0.6) under that sky, whose cosine mean is 0.2 horizon + 0.8 zenith. Without it steep slopes, which face the valley, went grey */
+  far: (p, d) => {
+   const open = smoothstep(u.win.sub(20), u.win.add(5), max(abs(p.x), abs(p.z)));
+   const land = mix(u.skyH, u.skyZ, 0.8).mul(0.6);
+   /* macro world: the ray met nothing, so it brings the light arriving along d; the lookup facing back (-d) gave upward rays the ground below and turned the window's hills grey. Elsewhere the look is tuned on -d */
+   const n = d.mul(u.win.lessThan(1e4).select(1, -1));
+   return mix(smp({ pos: p, n, view: n }), mix(land, skyF({ d }), smoothstep(-0.05, 0.1, d.y)), open).mul(u.on);
+  },
   setEnabled(v) {
    on = !!v;
    u.on.value = on ? 1 : 0;
   },
   dispose() {
    kTrace?.dispose();
+   kOfs?.dispose();
    kBlend.dispose();
    kSeen.dispose();
-   [irrA, depA, rayA, stampA, seenA, deadA, ageA].forEach(a => a.dispose?.());
+   /* r187 Attributes listens for an attribute's 'dispose' event and destroys its GPU buffer (StorageBufferAttribute has no dispose()) */
+   [irrA, depA, rayA, stampA, seenA, deadA, ageA, ofsReqA, ofsResA, ofsNA].forEach(a => a.dispatchEvent({ type: 'dispose' }));
   }
  };
 }

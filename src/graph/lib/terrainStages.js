@@ -12,6 +12,7 @@ import { sstep, mul } from '../../lib/util.js';
 import { createNoise2D } from './noise.js';
 import { TERRAIN_DEF, N1 } from './terrainH.js';
 import { HeightField } from './heightField.js';
+import { MF, flatLake } from '../../macro/field.js';
 
 export { N1 };
 export const mkNoise = seed => createNoise2D(mul(seed * 7919));
@@ -45,7 +46,9 @@ const spit = (px, pz) => {
 
 export const baseAt = (T, noise) => (x, z) => {
  const k = T.scale;
- return (noise(x * k, z * k) * 0.7 + noise(x * k * 2.7 + 9, z * k * 2.7) * 0.3) * T.hills * (T.shape === 'flat' ? 0.2 : 1) + noise(x / 14 + 41, z / 14 - 9) * 0.06;
+ const b = (noise(x * k, z * k) * 0.7 + noise(x * k * 2.7 + 9, z * k * 2.7) * 0.3) * T.hills * (T.shape === 'flat' ? 0.2 : 1) + noise(x / 14 + 41, z / 14 - 9) * 0.06;
+ /* T.macro (world.on): the macro height M' is the base the stack sits on (same as makeTerrain's Hd) */
+ return T.macro && MF.M ? b + flatLake(T, x, z, MF.M(x, z)) : b;
 };
 
 export const lakeLoAt = noise => a => sstep(0.2, 0.8, -noise(Math.cos(a) * 3 + 7, Math.sin(a) * 3 + 3));

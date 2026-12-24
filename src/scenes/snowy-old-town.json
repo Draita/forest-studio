@@ -1,0 +1,17 @@
+{
+ "s": {
+  "terrain": { "hills": 2, "shape": "basin", "shapeH": 60, "shapeR": 360 },
+  "sky": { "top": "#93a5ba", "bottom": "#e9eaea", "exponent": 1.1, "intensity": 1.2 },
+  "sun": { "elev": 14, "azim": 230, "intensity": 1.4, "color": "#ffe4c4" },
+  "fog": { "density": 0.0016, "color": "#d6d8da", "glow": 0.3 },
+  "render": { "exposure": 2.2 },
+  "art": { "preset": "Clean", "grain": 0.04, "vignette": 0.1 }
+ },
+ "cam": [14.6, 1.7, -12.5, 5, 6, -38],
+ "objs": [
+  ["town", { "seed": 3, "radius": 160, "cells": 110, "wall": true, "gates": 4 }, [0, 0, 0], 0],
+  ["trees", { "preset": "Pine Medium", "leaves": true, "count": 40, "width": 430, "depth": 30, "vary": 0.4, "seed": 5, "scale": 0.45 }, [0, 0, -215]],
+  ["trees", { "preset": "Pine Medium", "leaves": true, "count": 40, "width": 430, "depth": 30, "vary": 0.4, "seed": 6, "scale": 0.45 }, [215, 0, 0], 1.5708],
+  ["trees", { "preset": "Pine Small", "leaves": true, "count": 40, "width": 430, "depth": 30, "vary": 0.4, "seed": 7, "scale": 0.5 }, [-215, 0, 0], 1.5708]
+ ]
+}

@@ -7,13 +7,16 @@
  */
 import { defineNode, num, int, enumOf, bool } from '../../core/define.js';
 import { T } from '../../core/types.js';
+import { MF } from '../../../macro/field.js';
 import { baseAt, mkNoise, mkHF, tpOf, SHAPES } from '../../lib/terrainStages.js';
 
 export default defineNode({
  id: 'terrain.noise',
  title: 'Terrain Noise',
  domain: 'terrain',
- version: 1,
+ version: 2,
+ /* v2: macro (world.on) puts the macro height M' under the stack; mver = the macro grid version, so a rebuilt world re-runs the node. Old graphs migrate with both off */
+ migrate: p => ({ macro: false, mver: 0, ...p }),
  cost: 'fast',
  inputs: {
   hills: num(1.5, { min: 0, max: 12, step: 0.01 }),
@@ -23,14 +26,17 @@ export default defineNode({
   lake: bool(false),
   lakeX: num(0, { min: -450, max: 450, step: 1 }),
   lakeZ: num(-50, { min: -450, max: 450, step: 1 }),
-  lakeR: num(42, { min: 5, max: 200, step: 1 })
+  lakeR: num(42, { min: 5, max: 200, step: 1 }),
+  macro: bool(false),
+  mver: int(0, { min: 0, max: 1e9 })
  },
  outputs: {
   height: T.Field
  },
  run(i) {
   const own = { hills: i.hills, scale: i.scale, seed: i.seed, shape: i.shape, lake: i.lake, lakeX: i.lakeX, lakeZ: i.lakeZ, lakeR: i.lakeR };
-  const tp = tpOf(null, own);
-  return { height: mkHF(baseAt(tp, mkNoise(tp.seed)), tp, ['terrain.noise', own]) };
+  const mac = i.macro && !!MF.M;
+  const tp = tpOf(null, mac ? { ...own, macro: true, mkey: MF.key } : own);
+  return { height: mkHF(baseAt(tp, mkNoise(tp.seed)), tp, mac ? ['terrain.noise', own, MF.key, i.mver] : ['terrain.noise', own]) };
  }
 });

@@ -13,21 +13,72 @@
 // - Extras: fallen logs and stumps near old trees, outcrops and boulders on steep ground, rocks, dry grass in the clearings, reeds along the river bank.
 import { mul, sstep } from '../lib/util.js';
 import { SKY, M, rg, ri, pk, f1 } from './moods.js';
+/* the data: species registry, mix presets with their site and age rules, option defaults, sun presets (all plain JSON, shared with the forest.* nodes and the macro trees) */
+import SPJ from './forestSpecies.json' with { type: 'json' };
+import MIXJ from './forestMixes.json' with { type: 'json' };
+import DEF from './forestDefaults.json' with { type: 'json' };
+import SUNJ from './sunPresets.json' with { type: 'json' };
 
 // mix: 'spruce' | 'mixed' | 'broadleaf' | 'birch' (the species follow the site), or 'custom' with weights { spruce, beech, hornbeam, birch, alder } in percent
 // riverW: metres (0 = by map size); frozen: 'auto' | 'yes' | 'no' (the river's ice); weather: 'auto' | 'clear' | 'mist' | 'fog' | 'snowfall'; sun: 'auto' | 'dawn' | 'morning' | 'midday' | 'dusk' | 'overcast'
-export const FOREST_OPT = { area: 300, trees: 1500, shape: 'rolling', water: 'none', mix: 'mixed', snow: 0.5, clearings: 0.4, riverW: 0, frozen: 'auto', weather: 'auto', sun: 'auto', weights: null };
-export const SPECIES = ['spruce', 'beech', 'hornbeam', 'birch', 'alder'];
+export const FOREST_OPT = { ...DEF.opt };
+export const FOREST_AREAS = DEF.areas;
+export const FOREST_TREES = DEF.trees;
+/* { spruce: { name, preset, real, h, d: [young, mature] spacing, conifer, far } ... }: key order = species index */
+export const SP = SPJ.species;
+export const SPECIES = Object.keys(SP);
 export const SHAPES = ['flat', 'rolling', 'round hill', 'ridge', 'valley', 'basin'];
-export const SP = {
- spruce: { preset: 'Pine Large', real: 26, h: 30, d: [2.5, 4], name: 'Spruce' },
- beech: { preset: 'Beech Large', real: 28, h: 27, d: [4, 7], name: 'Beech' },
- hornbeam: { preset: 'Hornbeam Large', real: 18, h: 21, d: [3.8, 6], name: 'Hornbeam' },
- birch: { preset: 'Birch Large', real: 20, h: 20, d: [3, 5], name: 'Birch' },
- alder: { preset: 'Alder Large', real: 20, h: 16, d: [3.2, 5.5], name: 'Alder' }
-};
-const KEYS = Object.keys(SP);
+export const CROWN = SPJ.crown;
+export const FAR = SPJ.far;
+const strip_ = ({ about, ...o }) => o;
+export const MIXES = MIXJ.mixes;
+export const WEATHER = strip_(DEF.weather);
+export const SUN = strip_(SUNJ);
+export const STAND = strip_(DEF.stand);
+export const CLEARINGS = strip_(DEF.clearings);
+export const EDGE = strip_(DEF.edge);
+const KEYS = SPECIES;
 const cl = (v, a, b) => Math.min(b, Math.max(a, v));
+/* ---- shared stand rules (forest.speciesMix runs the same ones); weights are arrays in SPECIES order */
+const SITE = MIXJ.site,
+ AGE = MIXJ.age,
+ LAYER = SPJ.layer;
+const term = (t, q) => {
+ let v = t.c ?? 0;
+ if (t.e) v += t.e * q.e;
+ if (t.ie) v += t.ie * (1 - q.e);
+ if (t.steep) v += t.steep * Math.min(1, q.s * MIXJ.steepK);
+ if (t.nf) v += t.nf * q.nf;
+ return v;
+};
+/* species weights of a preset mix at a site q = { e elevation 0..1, s slope, nf north-facing } */
+export const mixWeights = (mix, q) => KEYS.map(k => term(MIXES[mix].w[k], q));
+/* clearing c, core, and (wet only) the water closeness k = 1 - smoothstep(shore.from, shore.to, distance); changes w in place */
+export const siteWeights = (w, c, core, wetK) => {
+ const CA = SITE.clearing.add,
+  CC = SITE.clearing.cut,
+  EA = SITE.edge.add,
+  SA = SITE.shore.add,
+  SC = SITE.shore.cut;
+ KEYS.forEach((k, j) => {
+  if (CA[k] || EA[k]) w[j] += (CA[k] ?? 0) * c + (EA[k] ?? 0) * (1 - core);
+  if (CC[k]) w[j] *= 1 - CC[k] * c;
+ });
+ if (wetK === undefined) return w;
+ KEYS.forEach((k, j) => {
+  if (SA[k]) w[j] += SA[k] * wetK;
+  if (SC[k]) w[j] *= 1 - SC[k] * wetK;
+ });
+ return w;
+};
+export const SHORE = SITE.shore;
+/* maturity from core, clearing, the age noise value n and a gauss draw g */
+export const AGE_NOISE = AGE.noiseAt;
+export const maturity = (core, c, n, g) => cl(AGE.base + AGE.coreW * core * (AGE.coreFloor + AGE.noise * (0.5 + 0.5 * n)) - AGE.clear * c + AGE.spread * g, AGE.min, AGE.max);
+export const isVeteran = (m, r) => m > AGE.vetFrom && r() < AGE.vetChance;
+export const spacingOf = (sp, m) => SP[sp].d[0] + (SP[sp].d[1] - SP[sp].d[0]) * Math.min(1, m);
+/* height factor (rendered height / the preset's real height) */
+export const sizeOf = (sp, m, g, vet) => cl((SP[sp].h * (AGE.young + AGE.grow * Math.min(1, m)) * Math.exp(AGE.heightSpread * g) * (vet ? AGE.vetBoost : 1)) / SP[sp].real, AGE.kMin, AGE.kMax);
 // value noise in -1..1 (own, so this file needs neither simplex-noise nor three)
 const hs = (i, j, s) => {
  let h = (Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(s, 1274126177)) | 0;
@@ -47,11 +98,11 @@ export const vn = (x, z, s = 0) => {
 const fbm = (x, z, s) => vn(x, z, s) * 0.65 + vn(x * 2.1 + 7, z * 2.1, s + 1) * 0.35;
 const norm = o => {
  const O = { ...FOREST_OPT, ...o };
- O.area = [150, 300, 600, 900].reduce((b, a) => (Math.abs(a - O.area) < Math.abs(b - O.area) ? a : b));
- O.trees = Math.round(cl(+O.trees || 0, 50, 6000));
+ O.area = FOREST_AREAS.reduce((b, a) => (Math.abs(a - O.area) < Math.abs(b - O.area) ? a : b));
+ O.trees = Math.round(cl(+O.trees || 0, FOREST_TREES[0], FOREST_TREES[1]));
  O.snow = cl(+O.snow, 0, 1);
  O.clearings = cl(+O.clearings, 0, 1);
- O.riverW = +O.riverW ? cl(+O.riverW, 4, 14) : 0;
+ O.riverW = +O.riverW ? cl(+O.riverW, DEF.riverW[0], DEF.riverW[1]) : 0;
  if (O.mix === 'custom' && !SPECIES.some(k => O.weights?.[k] > 0)) O.mix = 'spruce';
  return O;
 };
@@ -120,9 +171,9 @@ export function forest(seed, o = {}, env) {
   wetMode = !!(T.river || T.lake);
  // metres from the nearest water's edge (negative on the water); the lake edge is taken at 1.12 R (its shore wanders ±10 %)
  const shore = (x, z) => Math.min(T.river ? wd(x, z) : 99, lake ? Math.hypot(x - lake.x, z - lake.z) - lake.R * 1.12 : 99);
- const strip = (x, z) => 4 + 6 * (0.5 + 0.5 * vn(x / 23 + 3, z / 23 - 9, 5)); // clear bank strip width, 4-10 m
- const edgeW = cl(half * 0.3, 25, 70);
- const clearAt = (x, z) => sstep(0.8 - 0.85 * O.clearings, 1.1 - 0.85 * O.clearings, fbm(x / 85 + 11, z / 85 - 3, 21));
+ const strip = (x, z) => STAND.stripMin + (STAND.stripMax - STAND.stripMin) * (0.5 + 0.5 * vn(x / 23 + 3, z / 23 - 9, 5)); // clear bank strip width, 4-10 m
+ const edgeW = cl(half * EDGE.share, EDGE.min, EDGE.max);
+ const clearAt = (x, z) => sstep(CLEARINGS.lo - CLEARINGS.widen * O.clearings, CLEARINGS.hi - CLEARINGS.widen * O.clearings, fbm(x / CLEARINGS.scale + 11, z / CLEARINGS.scale - 3, CLEARINGS.seed));
  const slopeAt = (x, z) => Math.hypot(H(x + 2, z) - H(x - 2, z), H(x, z + 2) - H(x, z - 2)) / 4;
  // ---- candidates: jittered grid, density from clumps / clearings / edge / water (no height needed yet)
  const cs = cl(Math.sqrt((A * A) / (3 * O.trees)), 1.5, 5),
@@ -140,7 +191,7 @@ export function forest(seed, o = {}, env) {
     c = clearAt(x, z),
     sh = wetMode ? shore(x, z) : 99;
    if (sh < strip(x, z)) continue;
-   const rho = (0.25 + 0.75 * core) * cl(0.55 + 0.45 * fbm(x / 26 + 3, z / 26, 33), 0.1, 1) * (1 - 0.94 * c);
+   const rho = (STAND.base + (1 - STAND.base) * core) * cl(1 - STAND.clumpAmount + STAND.clumpAmount * fbm(x / STAND.clumpScale + 3, z / STAND.clumpScale, 33), 0.1, 1) * (1 - STAND.clearCut * c);
    sum += rho;
    C.push({ x, z, u, rho, core, c, sh });
   }
@@ -160,40 +211,25 @@ export function forest(seed, o = {}, env) {
   hhi = Math.max(hhi, q.h);
  }
  const mix = O.mix;
-const wt = O.weights;
- const CAT = {
-  custom: () => Object.fromEntries(SPECIES.map(k => [k, Math.max(0, +wt?.[k] || 0) / 100])),
-  spruce: q => ({ spruce: 1, beech: 0.04, hornbeam: 0.02, birch: 0.12, alder: 0 }),
-  mixed: q => ({ spruce: 0.35 + 0.6 * q.e + 0.5 * Math.min(1, q.s * 2.5) + 0.3 * q.nf, beech: 0.65 * (1 - q.e) + 0.1, hornbeam: 0.25 * (1 - q.e), birch: 0.15, alder: 0 }),
-  broadleaf: q => ({ spruce: 0.06 + 0.15 * q.e, beech: 0.8 * (1 - q.e) + 0.25, hornbeam: 0.45, birch: 0.1, alder: 0 }),
-  birch: q => ({ spruce: 0.15 + 0.15 * q.e, beech: 0.05, hornbeam: 0.02, birch: 1, alder: 0.05 })
- }[mix];
+ const wt = O.weights;
+ const CAT = mix === 'custom' ? () => SPECIES.map(k => Math.max(0, +wt?.[k] || 0) / 100) : q => mixWeights(mix, q);
  const gauss = () => Math.sqrt(-2 * Math.log(1 - r() * 0.9999)) * Math.cos(6.2832 * r());
  for (const q of K) {
   q.e = (q.h - hlo) / Math.max(hhi - hlo, 1);
-  q.rho *= 1 - sstep(0.4, 0.75, q.s);
-  const w = CAT(q);
-  w.birch += 0.9 * q.c + 0.7 * (1 - q.core);
-  w.spruce *= 1 - 0.5 * q.c;
-  if (wetMode) {
-   const k = 1 - sstep(8, 30, q.sh);
-   w.alder += 1.4 * k;
-   w.birch += 0.9 * k;
-   w.spruce *= 1 - 0.8 * k;
-   w.beech *= 1 - 0.6 * k;
-  }
-  let t = r() * KEYS.reduce((a, k) => a + w[k], 0),
+  q.rho *= 1 - sstep(STAND.slopeFrom, STAND.slopeTo, q.s);
+  const w = siteWeights(CAT(q), q.c, q.core, wetMode ? 1 - sstep(SHORE.from, SHORE.to, q.sh) : undefined);
+  let t = r() * w.reduce((a, v) => a + v, 0),
    sp = KEYS[0];
-  for (const k of KEYS) {
-   sp = k;
-   if ((t -= w[k]) <= 0) break;
+  for (let j = 0; j < KEYS.length; j++) {
+   sp = KEYS[j];
+   if ((t -= w[j]) <= 0) break;
   }
-  const n = fbm(q.x / 40 + 5, q.z / 40 + 8, 44),
-   mat = cl(0.18 + 0.85 * q.core * (0.7 + 0.3 * (0.5 + 0.5 * n)) - 0.55 * q.c + 0.1 * gauss(), 0.05, 1.05);
+  const n = fbm(q.x / AGE_NOISE[0] + AGE_NOISE[1], q.z / AGE_NOISE[0] + AGE_NOISE[2], AGE_NOISE[3]),
+   mat = maturity(q.core, q.c, n, gauss());
   q.sp = sp;
   q.mat = mat;
-  q.d = SP[sp].d[0] + (SP[sp].d[1] - SP[sp].d[0]) * Math.min(1, mat);
-  q.vet = mat > 0.8 && r() < 0.07;
+  q.d = spacingOf(sp, mat);
+  q.vet = isVeteran(mat, r);
   q.g = gauss();
  }
  // ---- dart throwing in random order against a spatial hash; the acceptance scale (lam) is tuned so the count lands near the request
@@ -343,8 +379,9 @@ const wt = O.weights;
  for (const sp of KEYS) {
   for (const l of [...L.values()].filter(v => v.sp === sp)) {
    const N = l.T.length,
-    Vc = Math.min(N, sp === 'spruce' ? 12 : 16),
-    EC = N > 4 && Vc > 1 && sp !== 'spruce',
+    con = SP[sp].conifer,
+    Vc = Math.min(N, LAYER.variants[con ? 'conifer' : 'broadleaf']),
+    EC = N > 4 && Vc > 1 && !con,
     base = SP[sp].name + ' · ' + dirOf(l.cx, l.cz),
     nm = (used[base] = (used[base] ?? 0) + 1) > 1 ? base + ' ' + used[base] : base,
     rk = mul(SEED[sp] * 131 + Math.round(l.cx) * 7 + Math.round(l.cz) * 13);
@@ -354,8 +391,7 @@ const wt = O.weights;
      shape = (shape & ~1) | (q.core < 0.45 ? 1 : 0);
      if (shape >= Vc) shape -= 2;
     }
-    let hgt = SP[sp].h * (0.16 + 0.84 * Math.min(1, q.mat)) * Math.exp(0.17 * q.g) * (q.vet ? 1.22 : 1);
-    const k = cl(hgt / SP[sp].real, 0.1, 1.6);
+    const k = sizeOf(sp, q.mat, q.g, q.vet);
     if (q.mat > 0.4 && rk() < 0.03) shape = 100 + ((rk() * 3) | 0); // dead snag (0-2: no neighbour-leaning one)
     return [
      +(q.x - l.cx).toFixed(2),
@@ -375,14 +411,14 @@ const wt = O.weights;
     {
      name: nm,
      preset: SP[sp].preset,
-     leaves: sp === 'spruce',
+     leaves: con,
      count: N,
      width: f1(ts, 0),
      depth: f1(ts, 0),
      seed: SEED[sp],
      scale: 1,
      vary: 0.25,
-     snow: f1(snowV + (sp === 'spruce' ? 0.1 : 0), 2),
+     snow: f1(snowV + (con ? LAYER.coniferSnow : 0), 2),
      well: 0.6,
      pts
     },
@@ -491,7 +527,9 @@ const wt = O.weights;
  }
  objs.push(...props);
  // ---- mood: a foggy grove for the dark woods, a thin mist for the light ones; the fog never thins below what hides the map edge
- const m = M[mix === 'spruce' || mix === 'mixed' || (mix === 'custom' && wt.spruce >= 40) ? 'foggy grove' : 'birch edge in thin mist'],
+ const MX = MIXES[mix],
+  dark = MX.dark || Object.entries(MX.darkAt ?? {}).some(([k, v]) => wt[k] >= v),
+  m = M[MIXJ.moods[dark ? 'dark' : 'light']],
   sky = SKY[m.sky],
   art = pk(r, m.art),
   s = {
@@ -503,13 +541,13 @@ const wt = O.weights;
    art: { preset: art }
   };
  // weather and time of day override the mood's fog and sun
- const WX = { clear: [[0.004, 0.007], 1.7], mist: [[0.009, 0.013], 1], fog: [[0.022, 0.03], 0.6], snowfall: [[0.014, 0.02], 0.5] }[O.weather],
-  SUN = { dawn: [[3, 7], 0.5, '#ffd9bc'], morning: [[12, 17], 0.55, '#fff0dc'], midday: [[22, 27], 0.6, '#fff6e8'], dusk: [[2, 5], 0.45, '#ffc8a0'], overcast: [[18, 24], 0.08, '#fff3e2'] }[O.sun];
+ const WX = WEATHER[O.weather],
+  SU = SUN[O.sun];
  if (WX) {
-  s.fog.density = f1(rg(r, WX[0]), 4);
-  s.sun.intensity = f1(Math.min(2, s.sun.intensity * WX[1]));
+  s.fog.density = f1(rg(r, WX.fog), 4);
+  s.sun.intensity = f1(Math.min(2, s.sun.intensity * WX.sun));
  }
- if (SUN) Object.assign(s.sun, { elev: f1(rg(r, SUN[0]), 1), intensity: SUN[1], color: SUN[2] });
+ if (SU) Object.assign(s.sun, { elev: f1(rg(r, SU.elev), 1), intensity: SU.intensity, color: SU.color });
  if (O.weather === 'snowfall' || (O.weather === 'auto' && O.snow > 0.85)) s.snowfall = { on: true, count: ri(r, [5000, 9000]), size: f1(rg(r, [0.006, 0.009]), 4), area: ri(r, [35, 50]), streak: f1(rg(r, [0.1, 0.3])) };
  // cam heights are relative to the ground (applyState adds H)
  return { u: 2, mood: 'random forest', s, cam: [f1(cx, 1), 1.7, f1(cz, 1), f1(cx + fx * 28, 1), 2.1, f1(cz + fz * 28, 1)], objs, info: { trees: P.length, props: props.length, scatter: [...SC.values()].reduce((a, v) => a + v.p.length, 0), layers: objs.filter(o => o[0] === 'trees').length } };

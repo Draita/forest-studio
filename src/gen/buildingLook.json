@@ -1,0 +1,119 @@
+{
+ "_": "Building looks: per-house colour palettes and odds for gen/buildings.js (sRGB hex or 0..1 rgb), window / door kit for gen/buildingMods.js, basic modern-module colours, and the roof snow LOD anchors [x, z, r, cell].",
+ "albedoFloor": {
+  "_": "Albedo floor of the building paints (bgeo.js poly): a vertex colour whose linear luminance is below `min` is scaled up (hue kept; pure black becomes grey) so no timber, shutter, kick plate or spandrel renders pitch black (real dark paint and stained wood reflect 8 to 12 percent; snow below bounces a lot). Keys matching `skip` (window glass, lit panes, signs, ice, snow, road surfaces and markings, emitters and glass of lamps and cars) keep their own values. propmats.js propMesh applies the same floor to every prop geometry's vertex colours (iron railings, lamp posts, car trim), not only to the buildings. `lift` caps the scale; `metal` = metalness of the painted-sheet 'metal' kind (was 0.5, which with no environment map ate the diffuse light).",
+  "min": 0.05,
+  "lift": 4.5,
+  "metal": 0.1,
+  "metalRough": { "_": "painted sheet metal (spandrels, kick plates): roughness = base + amp x a slow sin-product pattern over world position (freq = cycles per metre x 2pi); breaks the flat grey-blue sheen into soft panel-to-panel variation", "base": 0.4, "amp": 0.14, "freq": 0.9 },
+  "skip": "^(w|glass|lglass|bice|snow|rsnow|asphalt|mark|slush|pavers|granite|cobble|setts|herringbone|fan|led|tred|tamber|tgreen|bulb|fairy|stallbulb|carhead|cartail|carglass|lgrime|ice|bark|scan|end|rock|log|knit|carrot|rune|plaque)"
+ },
+ "winGlow": {
+  "_": "old-town lit panes (buildingMods window_ main quad, key wglassq1..3, propmats emissiveNode): per window the glow dims (dim range of the level's colour) and shifts warm/cool (warm = +-share on r vs b); in the pane the light falls off from the ceiling (fall = bottom darkening vs the top, 0 = flat; gain = overall level; blind = lit roller blind colour as a share of the pane glow) and the glass edge darkens (rim = edge level, rimW = edge width, share of the pane); base = each level's glass colour (the vertex colour is divided by its linear value to get the per-window multiplier), cap = max multiplier",
+  "dim": [0.55, 1.15],
+  "warm": 0.22,
+  "fall": 0.6,
+  "gain": 0.85,
+  "blind": 0.7,
+  "rim": 0.55,
+  "rimW": 0.14,
+  "cap": 1.6,
+  "room": { "_": "the room behind a lit old-town pane (propmats wglassq, per-window hash from buildingMods uv): reveal / revealOther / revealW = shadow the recess casts on one side and on the other (level 0..1, width as a share of the pane), revealTop = the same at the top, furn = darkening of a sill-height furniture band on furnOdds of the windows, lamp = brightness of one lamp blob on lampOdds of the windows, skew = side-to-side light gradient, tone = wall tone drift (+-share)", "reveal": 0.6, "revealOther": 0.3, "revealW": 0.22, "revealTop": 0.5, "furn": 0.55, "furnOdds": 0.5, "lamp": 0.5, "lampOdds": 0.5, "skew": 0.35, "tone": 0.18 },
+  "base": [null, [0.55, 0.36, 0.2], [0.85, 0.62, 0.34], [0.95, 0.78, 0.52]]
+ },
+ "plaster": ["#e4d8bd", "#d6bd82", "#ece8dd", "#dcb5a6", "#b9c7aa", "#b4c4cc", "#e0cf93", "#cf9d7e", "#c5bcc4", "#d8a590", "#a9c2b3", "#eadfc6", "#e8e2d2", "#c8a67a"],
+ "tiles": ["#a85a40", "#9c4f38", "#b5654a", "#8f4a36", "#a9694c"],
+ "frames": ["#3b2a1c", "#efeae0", "#2f3d33", "#5a4a3a", "#e4dccb"],
+ "shutters": ["#7a8f6e", "#2e3b4e", "#8a2f2a", "#c9c2ae", "#4a6b73", "#5b5b58", "#6e7f8c"],
+ "baseShutters": ["#3f5a46", "#5a3a30", "#41506b", "#6b5a3a"],
+ "doors": [[0.16, 0.1, 0.06], [0.25, 0.16, 0.1], [0.2, 0.3, 0.24], [0.3, 0.14, 0.12], [0.2, 0.24, 0.35]],
+ "doorOdds": 0.5,
+ "trim": { "lightOdds": 0.6, "light": "#efe9dc", "dark": "#cfc6b4" },
+ "roof": { "church": "#383d48", "redTileOdds": 0.55 },
+ "roofSnow": { "_": "Steep roof snow (rad, gen/buildings.js): the normal fade (0.45..1.05 rad) would leave a 56 deg church nave bare, so from `from` to `to` the depth floor rises to the fraction `keep`; from `spireFrom` to `spireTo` it falls to `spireKeep` (spires: a light dusting).", "from": 0.8, "to": 0.95, "keep": 0.5, "spireFrom": 1.0, "spireTo": 1.25, "spireKeep": 0.2 },
+ "panes": [2, 4, 6, 6, 9],
+ "grid": { "2": [2, 1], "4": [2, 2], "6": [2, 3], "9": [3, 3] },
+ "replaced": { "single": 0.1, "tilt": 0.2, "singleWhite": 0.6 },
+ "glass": [0.1, 0.13, 0.16],
+ "dark": [0.16, 0.1, 0.06],
+ "white": [0.9, 0.9, 0.88],
+ "alu": [0.3, 0.3, 0.29],
+ "blinds": [[0.85, 0.8, 0.68], [0.7, 0.6, 0.45], [0.55, 0.62, 0.6], [0.78, 0.72, 0.7]],
+ "boxes": [[0.62, 0.33, 0.22], [0.36, 0.25, 0.16], [0.25, 0.32, 0.26]],
+ "brightDoors": [[0.45, 0.12, 0.1], [0.12, 0.3, 0.2], [0.13, 0.2, 0.38], [0.6, 0.48, 0.2], [0.72, 0.72, 0.68]],
+ "modern": { "metal": [0.25, 0.27, 0.3], "canopy": [0.3, 0.32, 0.35], "slab": [0.6, 0.6, 0.58], "rooftop": [0.5, 0.52, 0.54], "solar": [0.1, 0.13, 0.2], "railH": 1,
+  "balc": {"_": "balcony variants (buildingMods modern_): bar = vertical balusters every `gap` m (gap2 on the cheeks) + top rail, solid = concrete/panel parapet with coping, glass = glass panel + metal top rail; sizes in m", "gap": 0.11, "gap2": 0.2, "bar": 0.026, "barBase": 0.07, "rail": 0.05, "railD": 0.06, "parapetT": 0.12, "parapetTint": 1.04, "panel": [0.46, 0.47, 0.49], "panelChance": 0.4, "coping": 0.03, "copingH": 0.05, "glassT": 0.025, "glassLow": 0.06, "post": 0.045, "glassTop": 0.05, "baluster": [0.2, 0.21, 0.23] },
+  "solarU": {"_": "rooftop solar rows (rooftop_): panel modules ~`panel` m wide in an aluminium frame `frame` m; snow covers `cover` [min,max] of the slope from the top, ragged by `rag`, thickness k * snow like snowCaps, a clear strip slid off at the lower edge, `lip` = share of panels keeping a snow ridge on the lower frame", "panel": 1.1, "frame": 0.035, "alu": [0.62, 0.64, 0.66], "cover": [0.45, 1], "rag": 0.14, "k": 0.5, "lip": 0.4, "tilt": {"y": 0.15, "rise": 0.55, "zLow": -0.35, "zHigh": 0.2}, "rowStep": 1.0, "gap": 0.015 },
+  "roofU": {"_": "rooftop units (rooftop_): `seg` = cylinder sides, fanSeg = fan grille sides, curb = HVAC curb height, grille / bar = fan grille colours, hoop = tank band colour, `k` = snow thickness share on round units, skyOpen = share of skylights with the glass partly slid clear; every unit gets snow (snowCap box on rect tops, a snow cone / disc on round ones)", "seg": 12, "fanSeg": 10, "curb": 0.16, "curbTint": 0.8, "grille": [0.07, 0.08, 0.09], "bar": [0.55, 0.57, 0.58], "hoop": [0.35, 0.37, 0.39], "k": 0.6, "skyOpen": 0.35 },
+  "canopyU": {"_": "canopy (modern_): drip lip down the front edge (h x t m), tie rods every `rodEvery` m from a wall plate `rise` m above the slab to the front edge, radius `rod`", "lipH": 0.09, "lipT": 0.025, "rodEvery": 2.8, "rise": 0.9, "rod": 0.012, "plate": 0.06 }
+ },
+ "church": {
+  "_": "Church stonework (buildings.js, pal.gothic only; modern and plaster walls ignore it). wall: vertex-colour variation on top of the stone scan, all in world wall space (u along the wall, y up): patch = broad tone patches (scale per m of u / y, amplitude), block = per 0.6 x 0.3 m cell tone range (narrow: the coursed ashlar of wallWeather.json carries the per-stone tone), cellEdge = [lower, upper] cell edge multiplier, soot = dark vertical streaks hanging from ledges (scale, amplitude, ledge drop in m), lichen = grey-green blotches (scale, odds threshold, amplitude, tint multiplier), damp = darker band up the foot (height m, ragged amplitude m, strength, green tint), mortarLift = how far the dark mortar of the scan is replaced by lime mortar (0 = scan as is, 1 = all joints full lime), mortarCol = lime colour as a multiplier of the scan's mean colour (light grey-beige), aoK = ambient occlusion strength of the stone scan (joints stay light; applied by propmats 'stone'). quoin: large corner blocks on every corner of a free church wall (rowH m, long / short block widths, proud m, tone). tower (height = storey height m set by building.mass, maxFloorH its clamp; a church-style building whose footprint is narrower than maxSide): buttress = stepped corner buttresses [height fraction, projection m] with width w, courses = string courses [height fraction, thickness m, projection m], belfry = louvred openings on every face between y0..y1 (fractions of the wall height; width / surround in m, slats = number of louvre boards, dark = opening colour), clock = a clock face on the street (or first free) face (y fraction, radius m, ring m, hands tone).",
+  "wall": { "patch": [0.3, 0.22, 0.2], "block": [0.95, 1.05], "cellEdge": [0.97, 1.0], "soot": [0.9, 0.34, 2.6], "lichen": [0.55, 0.58, 0.16, [0.93, 1.03, 0.9]], "damp": [1.5, 0.7, 0.3, [0.94, 1.0, 0.93]], "mortarLift": 1.3, "mortarCol": [1.12, 1.1, 1.02], "aoK": 0.45 },
+  "quoin": { "rowH": 0.45, "long": 0.8, "short": 0.42, "proud": 0.07, "tone": 1.1 },
+  "tower": {
+   "maxSide": 7.5, "height": 17, "maxFloorH": 24,
+   "buttress": { "w": 0.72, "steps": [[0.5, 0.62], [0.72, 0.46], [0.88, 0.3]], "tone": 0.95 },
+   "courses": [[0.22, 0.2, 0.1], [0.5, 0.2, 0.1], [0.9, 0.26, 0.14]],
+   "belfry": { "y0": 0.64, "y1": 0.86, "w": 1.15, "surround": 0.16, "slats": 8, "dark": [0.035, 0.032, 0.03], "slat": [0.2, 0.15, 0.1] },
+   "clock": { "y": 0.5, "r": 1.1, "ring": 0.1, "face": [0.82, 0.8, 0.72], "rim": [0.13, 0.12, 0.11], "hands": [0.05, 0.05, 0.05] }
+  }
+ },
+ "gothic": {
+  "_": "Church (gothic) windows and doors in buildingMods.js: m / fractions of the window width w or rise. window: stone surround (surroundW wide, surroundD proud of the wall), stepped chamfer reveal (stepW wide, at stepAt of the recess depth), one mullion (mullionW x mullionD at mullionZ) up to mullionTop of the head rise, Y tracery arms to armX / armY (of w / rise) of armW, an oculus ring (oculusR of w at oculusY of rise, ringW) in the head; leaded glass: cells of cellH x (light width / cols), came bars of bar width, per-cell tint from tints (x 1 +- tintVar), lit glow multiplied by litVar. door: oak double leaf in a stone surround (surroundW, reveal depth), planks per leaf, centre gap, iron straps at strapY (fractions of the door height) of strapH, tints.",
+  "window": { "surroundW": 0.22, "surroundD": 0.07, "stepW": 0.09, "stepAt": 0.45, "mullionW": 0.13, "mullionD": 0.16, "mullionZ": 0.1, "mullionTop": 0.3, "armX": 0.27, "armY": 0.58, "armW": 0.06, "oculusR": 0.14, "oculusY": 0.7, "ringW": 0.045, "oculusSeg": 8, "cellH": 0.42, "cols": 2, "bar": 0.022, "came": [0.07, 0.07, 0.075], "stone": 1.0, "stoneDark": 0.82,
+   "tints": [[0.05, 0.08, 0.15], [0.07, 0.11, 0.12], [0.11, 0.07, 0.1], [0.1, 0.1, 0.05], [0.06, 0.07, 0.1]], "tintVar": 0.3, "litVar": 0.35 },
+  "door": { "surroundW": 0.34, "reveal": 0.3, "leafZ": 0.04, "planks": 4, "gap": 0.025, "strapY": [0.16, 0.5, 0.84], "strapH": 0.11, "strapLen": 0.88, "iron": [0.05, 0.05, 0.055], "ring": 0.11,
+   "oak": [[0.2, 0.12, 0.065], [0.17, 0.1, 0.055], [0.23, 0.14, 0.08]], "plankVar": 0.22, "stone": 1.0, "soffit": 0.78 }
+ },
+ "snowCaps": {
+  "_": "Snow on the horizontal tops of facade modules (buildingMods.snowCap): thickness = k * (base + gain * snow) * (0.8..1.2 per piece), a rounded pillow (see `round`; lip = overhang past the front and sides in m; inset, lipShare and one are no longer used). seg = max run of a long ledge per cap. Old and modern punched styles, never curtain walls.",
+  "minSn": 0.05, "base": 0.07, "gain": 0.24,
+  "round": { "_": "Pillow profile of a cap (replaces the two stacked slabs): cols = m per column along the run, rows = rows across the depth, peak = depth share of the crest, wall = height share tucked at the wall, droop = how far the front roll hangs below the surface (x thickness), lip = extra front overhang (m, on top of the kind's lip), noise = per-vertex lumpiness (share), endR = rounded run end radius (m), bulge = share of thickness added to the middle of a run, colsMod / rowsMod = the coarse grid kept for the modern styles (triangle budget, town-modern build time); uvSkew = how much the height shifts the (x, z) uv so steep faces do not smear the snow grain into vertical streaks, wave / waveF = slow thickness waves along a run (share, per m), windLip = extra overhang m growing towards one (random) end, gapMin = runs longer than this are split in two, gapOdds / gapW = chance and width m of a bare gap at the split (the pieces get rounded ends)", "cols": 0.6, "rows": 6, "colsMod": 1.2, "rowsMod": 3, "uvSkew": 0.7, "wave": 0.4, "waveF": 1.3, "windLip": 0.1, "gapMin": 2.2, "gapOdds": 0.45, "gapW": 0.22, "peak": 0.55, "wall": 0.8, "droop": 0.22, "lip": 0.025, "noise": 0.4, "endR": 0.14, "bulge": 0.25 },
+  "sill": { "k": 0.75, "lip": 0.02, "inset": 0.03, "lipShare": 0.4 },
+  "box": { "k": 0.7, "lip": 0.02, "inset": 0.03, "lipShare": 0.4 }, "unit": { "k": 0.55, "one": 1, "lip": 0.02, "inset": 0.03, "lipShare": 0.4 },
+  "lintel": { "k": 0.3, "one": 1, "lip": 0.012, "inset": 0.02, "lipShare": 0.5 },
+  "door": { "k": 0.28, "one": 1, "lip": 0.015, "inset": 0.02, "lipShare": 0.5 },
+  "step": { "k": 0.2, "one": 1, "lip": 0.02, "inset": 0.04, "lipShare": 0.5 },
+  "belt": { "k": 0.4, "lip": 0.02, "inset": 0.025, "lipShare": 0.4, "seg": 5 },
+  "ledge": { "k": 0.45, "lip": 0.025, "inset": 0.03, "lipShare": 0.4, "seg": 3.2 },
+  "canopy": { "k": 0.7, "lip": 0.03, "inset": 0.04, "lipShare": 0.35, "seg": 3.2 },
+  "balcony": { "k": 0.6, "lip": 0.03, "inset": 0.04, "lipShare": 0.35, "seg": 3.2 },
+  "roofRail": { "k": 0.25, "one": 1, "lip": 0.012, "inset": 0.01, "lipShare": 0.5, "seg": 6 },
+  "rail": { "k": 0.25, "lip": 0.015, "inset": 0.012, "lipShare": 0.5, "seg": 3.2 },
+  "fascia": { "k": 0.4, "lip": 0.02, "inset": 0.025, "lipShare": 0.4, "seg": 3.2 }
+ },
+ "ice": { "_": "Icicles (buildings.js, bgeo icicle, material bice): translucent ice spikes. col = sRGB tip tint (clear, bluish), base = sRGB tint of the milky top, r = radius m [min, gain with length], sides, bend = sideways lean at the tip m, collar = unused (the collar cone was removed, it read as a floating cup), corner = extra length share of icicles within cornerReach m of an eave end (clusters at corners), twin = share of icicles with a shorter twin beside them; opacity, rough, spec = specular intensity, ior, clear = clearcoat (the glint)", "col": [0.7, 0.86, 0.97], "base": [0.95, 0.97, 0.99], "r": [0.012, 0.03], "sides": 6, "bend": 0.03, "collar": [1.5, 1.15, 0.05], "twin": 0.55, "corner": 0.8, "cornerReach": 0.7, "opacity": 0.62, "rough": 0.08, "spec": 1, "ior": 1.31, "clear": 1 },
+ "facadeDetail": {
+  "_": "Per-window variation of old-town facades (buildingMods window_ / shutter_ / door_ / dormer_, own hash per window): sill = odds a sill is bare, thickness factor range thin..thick, odds of a partial cap (width share range); box = flower box colours, size ranges, plant kind odds [snow only, evergreen, blooms, dry stalks], foliage and bloom colours; box taper = foot inset m (front and sides), plank = plank height m; shutter = slat depth, flaked paint odds, wear tint; door = panels, hardware",
+  "frost": { "_": "frost on old-town panes with snow lying: the glass is a grid (grid cols x rows) whose vertex colours fade towards col (glass colour space, brightens only) at the lower corners. odds = per lower corner (x min(1, 2 snow)), r = radius range m (x pane size share), soft = falloff exponent, k = peak strength; the edge is broken by per-vertex noise; gain = steepens the fade (crisper edge), rowPow = rows crowd to the bottom (y ~ row^rowPow), edge = strength of the broken band along the bottom edge (edgeH = its height as a share of the pane, 0 = none)", "odds": 0.85, "r": [0.22, 0.45], "grid": [10, 11], "soft": 1.1, "k": 1, "gain": 1.5, "rowPow": 1.4, "edge": 0.8, "edgeH": 0.16, "col": [0.9, 0.94, 1.0], "base": 0.4, "crystal": { "_": "soft translucent frost density with fern detail (propmats frostMask, TSL): ridged simplex noise, domain-warped (warp) and doubled (fine = share of the finer octave), freq = features per m, sharp = ridge sharpness exponent (higher = thinner branches), alpha = milky opacity at full density (translucent haze, 0.3-0.6), fern = how much the ridges modulate it (fine detail only), dens = vertex amount that counts as full density (soft gradient up from the pane bottom and corners); base above = share of the soft vertex-colour frost kept", "freq": 30, "warp": 0.8, "fine": 0.45, "sharp": 1.5, "alpha": 0.55, "fern": 0.5, "dens": 0.45, "rough": 0.85 } },
+  "sill": { "bare": 0.16, "thin": 0.3, "thick": 1.3, "partial": 0.3, "partialW": [0.5, 0.85] },
+  "box": {
+   "colors": [[0.62, 0.33, 0.22], [0.36, 0.25, 0.16], [0.25, 0.32, 0.26], [0.78, 0.74, 0.66], [0.16, 0.2, 0.3], [0.5, 0.18, 0.15], [0.3, 0.3, 0.3], [0.7, 0.55, 0.3]],
+   "w": [0.68, 1.0], "h": [0.15, 0.25], "d": [0.15, 0.22], "taper": 0.035, "plank": 0.075, "kinds": [0.22, 0.42, 0.2, 0.16],
+   "leaf": [[0.045, 0.1, 0.055], [0.06, 0.12, 0.06], [0.035, 0.085, 0.06], [0.08, 0.11, 0.05]], "plant": { "r": [0.025, 0.07], "h": [0.05, 0.3], "sink": 0.06, "lean": 0.35 },
+   "bloom": [[0.7, 0.12, 0.12], [0.85, 0.35, 0.5], [0.9, 0.88, 0.8], [0.45, 0.25, 0.6], [0.9, 0.7, 0.15]],
+   "dry": [0.33, 0.27, 0.18], "snowK": [1, 0.55, 0.5, 0.8]
+  },
+  "shutter": { "slat": 0.1, "slatD": 0.034, "gap": 0.55, "toneVar": 0.12, "flake": 0.35, "flakeCol": [0.42, 0.36, 0.3], "grime": 0.7, "grimeH": 0.26, "battens": 4 },
+  "door": { "lift": 1.7, "panelTone": 1.45, "panelOdds": 0.55, "relief": 0.014, "brass": [0.62, 0.5, 0.22], "iron": [0.07, 0.07, 0.075], "kick": 0.22, "kickOdds": 0.5, "scuff": 0.7 },
+  "dormer": { "barge": 0.09, "batten": 0.16 }
+ },
+ "wallBase": {
+  "_": "Wall foot in snow (buildings.js; open = height / width factor of the drift on back and side walls (not the street wall: open snow, no shovelled pavement), scoop = share the drift dips at the wall (eddy hollow) over scoopW of its width, ripple / rippleF = wind-sculpted crest lumps; back = share of the road grime kept on back and side walls (the street wall keeps it all), plinthLift = brightness multiplier of the foundation stone course (damp stone, not black)): a low drift along every non-party wall (height h[0]..h[1] m at full snow, noise along the wall, w m wide, heavier on the windward side: wind = direction the snow comes from in rad, same as trees.js WIND; lee = share kept on the lee side), no drift in doorways, a melt gap (height x doorMelt, grey slush colour) for doorGap m beside each door; damp = darker splash on the lowest h[0]..h[1] m of the wall, strength k x snow. depthSn = snow amount the sink uses to estimate the rendered snow surface (terrain + snDepth) the wedge rests on (spec.snowAt, local y); corner = [reach m, gain]: the wedge piles up to x(1+gain) within reach of a wall end that meets another open wall (eddy in the corner); segMod / rowsMod = station spacing and rows kept for the modern styles (build budget); cove / coveP = share of a concave cove profile (1 - q)^coveP mixed into the cosine bell (highest at the wall, running out flat into the ground snow: no crest line, no kink), toe = m the last row sits above the sampled surface, uv = world x, z like the ground; endTaper = m over which a run fades to nothing at both ends, wFreq = low-frequency noise along the wall for the reach (w) so the drift is a lumpy tongue not a ribbon, toeGrey (0 now: the grey blend made a dark outline) darkens the toe towards slush, styleK = per style [height x, reach x] (church: tall stone plinth with buttresses that visibly collects snow), toeBlend = share of the width [from, to] over which the snow normal map fades to the plain normal (shader, vertex attribute toe) so the drift meets the street snow's shading; skirt = m a closing skirt row drops below the toe (the drift is a closed solid: no gap under its edge from any angle); ripple 0 = monotonic cove rows (no fold); lift = extra m the wedge sits above the sampled surface so the toe never z-fights the snow layer.",
+  "minSn": 0.1, "wind": 0.52, "lee": 0.3, "seg": 0.25, "segMod": 0.5, "back": 0.2, "plinthLift": 1.6, "open": [1.25, 1.3], "scoop": 0, "scoopW": 0.22, "ripple": 0, "rippleF": 1.7, "skirt": 0.3,
+  "h": [0.16, 0.5], "w": [0.3, 1.2], "wFreq": 0.3, "endTaper": 1.5, "noise": 1, "mix": [0.65, 0.3], "fine": 1.4, "cove": 0.6, "coveP": 2.6, "toe": 0.003,
+  "dirt": { "_": "grime on the wall side of the drift wedge (linear colour col, strength k, fades out by `reach` of the wedge width)", "col": [0.36, 0.31, 0.26], "k": 0.75, "reach": 0.45 },
+  "depthSn": 0.4, "corner": [1.4, 0.6], "lift": -0.06, "doorGap": 1.0, "doorMelt": 0, "slush": [0.66, 0.69, 0.73], "rows": 7, "rowsMod": 4, "round": 0.9, "inset": 0.02, "tint": 0.035, "toeGrey": 0, "toeBlend": [0.55, 1.0], "styleK": { "church": [1.8, 1.5] }, "meltGrey": 0.6,
+  "damp": { "h": [0.3, 0.5], "k": 0.38, "feather": 0.1, "dirt": 0.7, "dirtH": 0.34, "dirtCol": [0.66, 0.58, 0.48] }
+ },
+ "roofLod": [[0, 150, 40, 0.25], [0, 0, 45, 0.375]],
+ "detail": {
+  "_": "Facade and roof detail (gen/buildingDetail.js, facadeProps.js): everything that stops buildings reading as clean CG blocks. All odds are per window / wall / building from the own hash stream, never the seeded rng.",
+  "tone": { "_": "per-building tone multiplier [min, max] on the wall colour and the roof colour (sun-bleached versus dirty), on top of the palette pick; hue = per-building warm / cool tilt of the wall colour (+- share on r vs b, own hash)", "wall": [0.9, 1.08], "roof": [0.88, 1.12], "hue": 0.05 },
+  "streak": { "_": "rain stains on old and modern walls: a dark vertical streak every `spacing` m along a wall (odds `odds` per slot), sigma `w` m wide, hanging `len` m down from the roof edge, darkening by `k`", "spacing": 2.6, "odds": 0.6, "w": 0.5, "len": 3.2, "k": 0.12 },
+  "window": { "_": "window dressing (buildingMods window_): `dress` = odds a dark (unlit) window still shows a curtain or blind, `blind` = share of those that are roller blinds (pulled to 3 heights), `bare` = share of lit windows with nothing, `open` = odds of a sash swung open (angle `openAngle` deg, opening shows the dark room)", "dress": 0.8, "blind": 0.4, "bare": 0.1, "open": 0.07, "openAngle": 55, "curtains": [[0.62, 0.55, 0.45], [0.5, 0.42, 0.4], [0.7, 0.68, 0.6], [0.38, 0.4, 0.45], [0.55, 0.3, 0.28]], "blindHeights": [0.3, 0.55, 0.8] },
+  "roof": { "_": "chimney extras (buildingMods chimney_): `aerial` = odds of a TV aerial on the stack, `cowl` = odds of a rotating cowl on a flue; sizes in m", "aerial": 0.3, "cowl": 0.18, "mast": 1.3, "boom": 0.9, "cowlR": 0.17, "metal": [0.55, 0.56, 0.58] },
+  "modern": { "_": "modern facade clutter (buildingMods modern_): `ac` = odds an air-conditioning unit hangs under a ribbon window (size w x h x d m), `dish` = odds of a satellite dish on a balcony rail, `balcony` = odds per balcony of a chair, a planter, a bike; clutter sits under the snow (top pad scaled by the scene snow)", "ac": 0.22, "acSize": [0.8, 0.55, 0.3], "acColor": [0.78, 0.8, 0.8], "dish": 0.25, "dishR": 0.32, "chair": 0.5, "plant": 0.45, "bike": 0.2 }
+ }
+}

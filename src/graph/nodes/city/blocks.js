@@ -1,6 +1,6 @@
 /*
  * city.blocks - building blocks: every built patch inset edge by edge (street edges by half the street width + kerb, wall edges by the
- * wall thickness, other edges by half an alley). Closing logic after magnificus/Procedural-Cities getSurroundingPolygons (MIT) but done
+ * wall thickness, other edges by half an alley). Done
  * as per-edge convex half-plane insets, so each block edge keeps the kind of the patch edge it came from.
  * Output `blocks` = [{ id, cell, ward, p:[[x,z]] CCW, k:['street'|'wall'|'back' per edge], sw:[street width per edge] }]
  */

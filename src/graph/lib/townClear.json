@@ -1,0 +1,7 @@
+{
+  "_doc": "ground cover (plants: grass, fern, bramble, spruce, seedling) stays off town ground (lib/townGrid.js townNoGrow, via features/groundEnv.js plantEnv): metres of clearance round a street ribbon edge (street), a plaza polygon (plaza), a building footprint / wall ribbon (footprint), and the wider yard band round buildings of an old town or the old core of a mixed one (oldYard)",
+  "street": 1,
+  "plaza": 1.5,
+  "footprint": 1.5,
+  "oldYard": 4
+}

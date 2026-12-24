@@ -1,5 +1,6 @@
 import { showShortcuts } from './ui/tips.js';
-import { provide } from './home.js'; /* first, so the home screen is drawn before the engine's own top-level awaits start */
+import { envK } from './skyBalance.js';
+import { provide } from './home.js'; /* the page's entry (index.html); it imports this file once home is drawn */
 import { cvs, lsArr, mk } from './lib/dom.js';
 import { mount } from 'svelte';
 import { ui } from './ui/bridge.svelte.js';
@@ -31,13 +32,16 @@ import {
  renderOutput,
  uniform as tUni
 } from 'three/tsl';
-import { float as tFloat } from 'three/tsl';
+import { float as tFloat, attribute as tAttr, texture as tTex, uv as tUv, positionLocal as tPos, sin as tSin, atan as tAtan, smoothstep as tSm, abs as tAbs } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { lqPipe, LQE, LQT, LQA, LQB, LQD, LQTA } from './live/pipe.js';
+import { QK, quickSetup, finalOk } from './live/quick.js';
 import { FXT, ambT, fogDk } from './live/froxel.js';
 import { planarSet } from './live/planar.js';
 import { ddgi } from './live/gi.js';
 import { applySnowSparkle } from './live/sparkle.js';
+import PAVE_J from './lib/paving.json' with { type: 'json' };
+const PAVE_SPARKLE = PAVE_J.snowLook.sparkle;
 import { crumb } from './ui/crumb.js';
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -52,20 +56,23 @@ import { PhysicalCamera } from 'gpt/objects/PhysicalCamera.js';
 import 'gpt/webgpu/shims/PhysicalCameraShim.js'; // ray generation with depth of field (not pulled in by the direct WebGPUPathTracer import)
 import { wgslTagFn, rayStruct } from 'three-mesh-bvh/webgpu';
 import GUI from 'lil-gui';
+import { logSlider } from './ui/logSlider.js';
 import { createNoise2D } from 'simplex-noise';
 import { D2R, mul, sstep } from './lib/util.js';
 import { AS } from './lib/tex.js';
-import { LODK, lodV, lodGeo, cardLOD, woodLOD, blurMat } from './gen/lod.js';
-import { impostor, impGeo, impWait } from './gen/impostor.js';
+import { LODK, lodV, lodGeo, noFoot, slimFoot, cardLOD, woodLOD, blurMat } from './gen/lod.js';
+import { impostor, impGeo, impWait, impRelease } from './gen/impostor.js';
+import { macroForest, freezeWindowTrees, LIFT, PINE_BARK } from './macro/forest.js';
+import { worldHash } from './macro/forestCore.js';
 import { PROPS, propC, propMake } from './gen/props.js';
 import { scatterInto } from './gen/scatterInto.js';
 import { PRESETS, REAL, TWIG, needleTex, frostTex, coneTex, treeGeo, treeCache, scanBark, dryLeafTex } from './gen/trees.js';
-import { inspire } from './inspire.js';
+import { inspire, aimWorld } from './inspire.js';
 // u:people
 import { SCENES } from './scenes.js';
 import { SKY } from './gen/moods.js';
-import { TEX, MODELS, snowN, snowF, snowC, snowA, snowR, snowMat, sunU, sunC, sssN, groundN, snowLook, setTex, init as initSnowmat } from './snowmat.js';
-export { TEX, MODELS, snowN, snowF, snowC, snowA, snowR, snowMat } from './snowmat.js';
+import { TEX, MODELS, snowN, snowF, snowC, snowA, snowR, snowMat, sunU, sunC, sssN, groundN, snowLook, setTex, snowLiveN, init as initSnowmat } from './snowmat.js';
+export { TEX, MODELS, snowN, snowF, snowC, snowA, snowR, snowMat, snowLiveN } from './snowmat.js';
 import { gz } from './lib/gz.js';
 import { dng } from './lib/dng.js';
 import { init as nInit, DWM, lifeC, sceneTrees, wells, windG, lazyW, WJ, wellsIdle, wellPump, buildLife, lifeClear, lifeStands, lifeRows, lifeDone, setLifeSink, LIFE, NAT, wet, smooth, hashQ, lifeQ, natSync } from './nature.js';
@@ -80,21 +87,29 @@ export { BARK, barkTex };
 import { lodC } from './gen/lod.js';
 import { undo, commit, realism, resetHist, hovS, undoPane, hist } from './history.js';
 import { FEATURES } from './features.js';
-import { bakeTreeWind, applySway, setWind, windTime } from './graph/sinks/windsway.js';
+import { bakeTreeWind, applySway, setWind, windTime, windPrev } from './graph/sinks/windsway.js';
 import { shutterPT } from './graph/sinks/shutter.js';
 import { WIND_DEFAULT } from './graph/lib/windfn.js';
-import { applyTown, clearTown, townPush, townStreetAt, specToBuilding } from './graph/sinks/city.js';
+import { applyTown, clearTown, townPush, townNoGrowAt, townStreetAt, townSurface, specToBuilding, townLight } from './graph/sinks/city.js';
+import { applyPrints, livePrint, liveDue } from './graph/sinks/townPrints.js';
+import TLIFE from './lib/townLife.json' with { type: 'json' };
 import { runTown } from './graph/sinks/townRun.js';
 import { S, tameP, DEF, clampS, grainMin, OLIM, LIM, ART, SHUTTER, SHUTTERS } from './state.js';
 import { $, boot, fail, busy, paint, yieldNow } from './ui/boot.js';
 import { ecam, pcam, ctlE, ctlC, renderer, scene, objs, tcam, sky, sun, canvas, sL, sR, tc, ctlT, overlay, camProxy, camHelper } from './view.js';
-import { setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, Hg, Ht } from './terrainField.js';
-import { waterMat, waterPT, buildShore, skirtMat, lkH, startLake, lakeAt, lakeEnd } from './water.js';
-import { buildSnow, applyFog, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, AIR, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, snowMesh } from './fog.js';
-import { vigA, VIG, setDenoise, applyArt, compose, grainTick } from './film.js';
+import { setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, Hg, Ht, snDepth } from './terrainField.js';
+import LOOK_BL from './gen/buildingLook.json' with { type: 'json' };
+import { waterMat, waterPT, buildShore, skirtMat, lkH, startLake, lakeAt, lakeEnd, waterY, lkHook } from './water.js';
+import { buildSnow, applyFog, fogFollow, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, AIR, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, FOGE, FTOP, FB0, snowMesh, applyClouds } from './fog.js';
+import { vigA, VIG, setDenoise, applyArt, compose, grainTick, BW } from './film.js';
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
 import { PM, propMesh, clothMat } from './gen/propmats.js';
-import { buildStreets } from './gen/streets.js';
+import { coverLook } from './gen/roadNode.js';
+import { buildStreets, wetRamp } from './gen/streets.js';
+import { isLit, lampDayGate, registerLampHeads } from './gen/lampGlowData.js';
+import KIT_STREET from './lib/streetKit.json' with { type: 'json' };
+import TREE_FORMS from './gen/treeForms.json' with { type: 'json' };
+import { setCrowd } from './lib/streetPeople.js';
 import { sceneHash } from './devhash.js';
 import { createWorld } from './graph/world.js';
 import { sched } from './graph/core/scheduler.js';
@@ -107,11 +122,15 @@ import { shapeMode } from './ui/shapeEdit.js';
 import { kindOf, growGroup, editTree, growLimbs, growNode, swapPart, groupParts, SLOTS, SPECIES_LIST as GROUPS_LIST } from './graph/lib/treeGroups.js';
 import { isConifer, isBroadleaf, SPECIES as TREE_SP, speciesOf } from './graph/lib/species.js';
 import { registry as nodeReg } from './graph/core/registry.js';
-import { groupVariant, groupShape, treeWorkers, treesAsync, treeNeed, treesWaiting } from './graph/sinks/groupGeo.js';
+import { groupVariant, groupShape, treeWorkers, treesAsync, treeNeed, treesWaiting, shapesFrom, shapesPrune } from './graph/sinks/groupGeo.js';
+import { MF } from './macro/field.js';
+import { worldChanged, macro, onMacro, buildWorld } from './macro/world.js';
+import { updateChunks, macroTrace, drawnH } from './macro/chunks.js';
+import { wireMacro, worldGui, topY, groundH, groundFar, traceFar } from './macro/wire.js';
 import { spawnTreeWorker } from './graph/lib/treeSpawn.js';
 import { wireGraph } from './graph/ui/wire.js';
-import { makeBuildingSpec } from './graph/lib/buildingPipeline.js';
-import { buildingMesh } from './gen/buildings.js';
+import { growHouse, editHouse, houseParts, swapPart as swapHousePart, SLOTS as HOUSE_SLOTS } from './graph/lib/houseGroups.js';
+import { buildingMesh, ROOF_LOD } from './gen/buildings.js';
 import { STYLE_IDS } from './graph/nodes/building/styles/index.js';
 import { ROOF_TYPES } from './graph/nodes/building/roofs/index.js';
 import { SKPRE, SKSP, smooth as skSm } from './gen/sketchtree.js';
@@ -149,6 +168,7 @@ export let grainC = null;
 
 if (location.hash === '#dev')
  window.fs = {
+  macro /* the 10 km world state (grid, H): a dev import() of world.js after an HMR update gets a separate, empty module */,
   ecam,
   pcam,
   ctlE,
@@ -161,6 +181,7 @@ if (location.hash === '#dev')
   gridNormals: (...a) => gridNormals(...a),
   buildSnow: () => buildSnow(),
   applyState: (...a) => applyState(...a),
+  world: on => ((S.world.on = on), worldChanged(), macro) /* the app's own module instance (a dynamic import after an edit gets an HMR twin) */,
   selectTree: (...a) => selectTree(...a),
   focus: () => [sel?.name, selT],
   objs,
@@ -173,6 +194,7 @@ if (location.hash === '#dev')
   scene,
   addObj: (...a) => addObj(...a),
   applyFog: () => applyFog(),
+  applySun: () => applySun() /* after a change of S.sun from the console or an audit script: light, sky and the macro shadow grid */,
   del: o => (del(o), commit()),
   gstore: () => [gst, gstore, cardG] /* the graph panel's store, this module's instance (a dynamic import gets an HMR twin) */,
   preview: (o, id) => {
@@ -201,6 +223,7 @@ if (location.hash === '#dev')
   lqDbg: () => ({ LQD, ambT, fogDk, cardNode: n => ((lqAN = n === undefined ? LQA : n), lqCards()), LQTA, FXT, fogD: FOGD.value, fogD0, LQT, LQE, LQB, giOk: lqGiOk, fog: !!scene.fogNode, env: scene.environmentIntensity, bounce: bounce.visible, gi: giObj }),
   lqPipes: c => lqPipes(c),
   lqMove: o => Object.assign(LQM, o ?? {}),
+  lqGov: o => Object.assign(LQG, o ?? {}),
   lod: () => ({ lodF, lodKey, lodP, active: active.type, PR }),
   panes: P => (P && setPanes(P), structuredClone(PN))
  }; // inspection hook for close-up checks
@@ -368,6 +391,7 @@ function evApply() {
 export const shore = new THREE.Group();
 scene.add(shore);
 const treeDirty = new Set(); /* tree layers edited in the node graph, regrown by the trees hook */
+const houseDirty = new Set(); /* the same for house layers */
 let GW; /* the node-graph panel wiring (graph/ui/wire.js), set once the panel is mounted */
 /* the scene's terrain, lake, streams and fog build through the world graph (graph/world.js): S -> migrateState -> evaluator -> sinks */
 export const world = createWorld({
@@ -381,11 +405,17 @@ export const world = createWorld({
  plantEnv,
  stands: lifeRows,
  terrainCtx: () => ({ S, createNoise2D, mul, terrain, shore, GT, snowLook, buildFar, Hg, tCol, carve, skirtMat, tf: { setNoise, setBank, setSink, scDec, getScKey: () => scKey, setScKey } }),
- waterCtx: () => ({ S, water, waterMat, waterPT, buildShore, clear, shore, circle: (r, n) => new THREE.CircleGeometry(r, n).rotateX(-Math.PI / 2) }),
+ waterCtx: () => ({ S, water, waterMat, waterPT,
+  /* a rebuilt shore has new materials (skirtMat()): Live's nodes go back on */
+  buildShore: T => {
+   buildShore(T);
+   if (lqWas) lqMats();
+  },
+  clear, shore, circle: (r, n) => new THREE.CircleGeometry(r, n).rotateX(-Math.PI / 2) }),
  atmosCtx: () => ({ S, applyFog, buildSnow }),
- skyCtx: () => ({ sky, sun, bounce, scene, BGI, LQSKY, sunU, sunC, aimSun, tintFog, dirty }),
- /* the tree layers join the graph: every trees layer with its Pine / Oak group (graph/migrate.js) */
- worldOpts: () => ({ objs: objs.children.filter(o => o.userData.kind === 'trees').map(o => ['trees', { ...o.userData.p, pts: undefined, sk: undefined }, o.position.toArray(), o.rotation.y, o.scale.x, o.name]) })
+ skyCtx: () => ({ sky, sun, bounce, scene, BGI, LQSKY, sunU, sunC, aimSun, tintFog, dirty, clouds: applyClouds }),
+ /* the tree and house layers join the graph: every trees layer with its Pine / Oak group, every building with its house group (graph/migrate.js) */
+ worldOpts: () => ({ objs: objs.children.filter(o => o.userData.kind === 'trees' || o.userData.kind === 'building').map(o => [o.userData.kind, o.userData.kind === 'trees' ? { ...o.userData.p, pts: undefined, sk: undefined } : o.userData.p, o.position.toArray(), o.rotation.y, o.scale.x, o.name]) })
 });
 /* the one host of the ground / plant sinks (graph/sinks/ground.js, foliage.js): buildLife = world.life(lifeHost). Wells and the weather sync stay with their feature entries and natSync */
 const lifeHost = {
@@ -400,7 +430,7 @@ const lifeHost = {
  plantEnv,
  feature: k => FEATURES.find(f => f.key === k)
 };
-setLifeSink(() => world.life(lifeHost));
+setLifeSink(() => applied && world.life(lifeHost)); /* nothing to plant before a scene is built */
 export function buildTerrain() {
  world.terrain();
  objs.children.forEach(o => {
@@ -414,7 +444,7 @@ let TSNOW, DLM, CONEM;
 let swayBuilt = false;
 /* the graph's atmosphere.windField (gusts, speed, shelter region) with the strength and direction sliders on top, which move without a graph run */
 const applySwayWind = () => setWind({ ...WIND_DEFAULT(), ...world.wind(), amp: S.wind.strength, dir: [Math.cos((S.wind.dir * Math.PI) / 180), Math.sin((S.wind.dir * Math.PI) / 180)] }, S.wind.sway);
-function swaySync() {
+export function swaySync() {
  applySwayWind();
  wake = performance.now();
  if (S.wind.sway > 0 === swayBuilt) return;
@@ -425,14 +455,21 @@ await loadBarkTextures();
 // ---------- distance LOD ----------
 // geometry simplified with meshoptimizer (cached per geometry+ratio); each instanced geometry gets 3 InstancedMeshes (full/30%/8%) and applyLOD rebuckets its instance matrices by camera distance
 await MeshoptSimplifier.ready;
-export const LQLOD = { k: 2 }; /* Live LOD distance scale (console: fs.LQLOD) */
+/* slow-device switch: a device setting in localStorage, never in the scene (S) or Render. Sets existing knobs only: Live passes off (lqQ), pixel ratio, LOD distance, idle / hidden / frame cap */
+let giBad = false;
+const LOW = { on: localStorage.getItem('fs.low') === '1', q: { gi: false, ssgi: false, ssr: false, planar: false, froxel: false, vol: true, contact: false, fogblur: false, dof: false, bloom: false, sharpen: false, sparkle: false }, res: 0.5, dpr: 1, lod: 1, fps: 30, shadow: 1024 },
+ lqQ = () => ({ ...(LOW.on ? { ...S.render.lq, ...LOW.q } : S.render.lq), ...(giBad ? { gi: false } : {}) }) /* giBad: GI failed to build this session (runtime only, never saved in the scene) */,
+ dprC = () => (LOW.on ? Math.min(devicePixelRatio, LOW.dpr) : devicePixelRatio);
+export const LQLOD = { k: LOW.on ? LOW.lod : 2 }; /* Live LOD distance scale (console: fs.LQLOD) */
+sun.shadow.mapSize.setScalar(LOW.on ? LOW.shadow : 4096); /* view.js sets 4096 */
+let noImp = false; // the tracer build: impostors use fwidth (illegal in compute) and the trace keeps full geometry anyway
 let lodTr = false; /* set while the tracer reads the scene (Live GI, a Render pane in edit mode): no impostors, it traces real trees */
 function lodRec(L, cp) {
  // R: the trace keeps full geometry, but twig cards past ~40 m (L.tb) go on a prefiltered-alpha twin (blurMat). V: raster (editor and Live) draws whole trees as baked impostors (level 3, gen/impostor.js) where level 2 began
  const fc = lodFC ?? S.cam.focal / 35, // zoom of the camera actually viewing (the editor camera is a 50° lens, not the render focal)
   f = fc * (L.k ?? 1) * (lq ? LQLOD.k : 1), // Live keeps full trees further: the tracer never simplifies them, and at 110 m+ the simplified crowns read as bare skeletons next to its render
   R = L.k && mode === 'render',
-  V = cp && L.vox && mode === 'edit' && !multi() && active !== tcam && !window.fs?.noImp && !lodTr,
+  V = cp && L.vox && !noImp && mode === 'edit' && !multi() && active !== tcam && !window.fs?.noImp && !lodTr,
   D3 = V ? ((window.fs?.impD ?? 60) * f) ** 2 : Infinity,
   D = [(30 * f) ** 2, Math.min((110 * f) ** 2, D3), D3], // an impostor is baked from the full tree, so past ~120 m (editor) it reads like the 30% mesh at a fraction of the triangles; steep views (> ~20 deg down) keep level 2
   B = [[], [], [], []];
@@ -454,11 +491,12 @@ function lodRec(L, cp) {
    pl = (L.pl?.length === L.M.length ? L.pl : (L.pl = new Int8Array(L.M.length).fill(-1)))[i],
    l0p = pl < 0 || l0 === pl ? l0 : l0 > pl ? (d > D[pl] * 1.3 ? l0 : pl) : d < D[l0] * 0.77 ? l0 : pl,
    l = l0p > 2 && (!V || !(I ??= L.vox.get(renderer) || 0) || (cp.y - lodV.y - I.ym * m.getMaxScaleOnAxis() * L.par.matrixWorld.getMaxScaleOnAxis()) ** 2 > 0.13 * ((cp.x - lodV.x) ** 2 + (cp.z - lodV.z) ** 2)) ? 2 : l0p;
-  L.pl[i] = l;
+  L.pl[i] = l0p; /* the distance level: a level 2 forced by an unbaked impostor (or a steep view) no longer sticks through the hysteresis */
   if (F && d > 625) {
+   const sc = L.par.matrixWorld.getMaxScaleOnAxis() * m.getMaxScaleOnAxis();
    sph.center.copy(lodV);
-   sph.radius = (bs.radius + bs.center.length()) * L.par.matrixWorld.getMaxScaleOnAxis() * m.getMaxScaleOnAxis();
-   if (!F.intersectsSphere(sph)) return;
+   sph.radius = (bs.radius + bs.center.length()) * sc;
+   if (!F.intersectsSphere(sph) && !(l < 2 && sun.visible && shadowIn(F, sph, lodV, bs, sc, 60))) return; /* a caster level keeps an off-screen tree whose shadow reaches the view */
   }
   if ((l === 2 && L.thin && ((i * 2654435761) >>> 0) / 4294967296 >= 0.4) || (l > 2 && !L.vox.d)) return;
   B[l].push(i);
@@ -470,8 +508,14 @@ function lodRec(L, cp) {
   /* levels 1-2 keep their simplified geometry while empty: swapping back to L.geo made a new render object + shader the first time they filled (a 240 ms frame on the first camera move) */
   if (l > 2 || b.length) im.geometry = l > 2 ? (b.length ? impGeo(im, I) : L.geo) : l && (!R || l === 2) ? (L.G[l] ??= (L.lod ?? lodGeo)(L.geo, LODK[l], L.thin)) : L.geo;
   const iv = l > 2 && b.length && im.geometry.attributes.iv;
+  if (l > 2 && !b.length) im.material = L.mats?.[2] ?? L.mat; /* an empty impostor level drops the impostor material: the tracer compiles every mesh's material, and its fwidth is illegal in compute */
   /* userData.trace: the tracer reads hidden meshes too, and a level-3 mesh kept the impostor material after it fell back to the full geometry: its fwidth and iv attribute can't build in the tracer's or the Live GI's compute kernel (GPU validation errors every frame, GI cache frozen) */
   if (iv) (im.userData.trace ??= im.material), (im.material = I.mat), (cpl = lodCp.copy(cp).applyMatrix4(lodIM.copy(L.par.matrixWorld).invert()));
+  /* perf-live: the same instances in this level as last time (same matrices, colours and geometry): skip the copy, the full buffer upload and the bounds. Impostor billboards face the camera, so they always rewrite */
+  const pb = (L.pb ??= [])[l];
+  L.pb[l] = { b, M: L.M, C: L.C, g: im.geometry };
+  if (!iv && pb && pb.M === L.M && pb.C === L.C && pb.g === im.geometry && pb.b.length === b.length && b.every((v, j) => v === pb.b[j])) return (im.count = b.length), (im.visible = !!b.length);
+  if (im.castShadow) lodSh = true; /* perf-live: a caster level changed, the shadow map redraws */
   b.forEach((i, j) => {
    iv ? ((iv.array[j] = I.bill(L.M[i], cpl, lodIM)), im.setMatrixAt(j, lodIM)) : im.setMatrixAt(j, L.M[i]);
    L.C && im.setColorAt(j, L.C[i]);
@@ -510,6 +554,7 @@ export function lodInst(par, geo, mat, M, thin, o) {
  lodKey = ''; // re-bucket from the view on the next frame: a new build otherwise stays all level 0 until the camera moves
 }
 let lodAt = 0,
+ lodSh = false,
  lodFC = null,
  lodP = null,
  lodKey = '',
@@ -540,7 +585,7 @@ function traceCullSetup(cam, cp) {
  ckey = cullKey();
  tcW.copy(cam);
  tcW.fov = Math.min(150, cam.fov * 1.25);
- tcW.far = 6000;
+ tcW.far = traceFar();
  tcW.updateProjectionMatrix();
  tcW.updateMatrixWorld();
  tcFr.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(tcW.projectionMatrix, tcW.matrixWorldInverse));
@@ -557,15 +602,21 @@ function traceCull(p, d, bs, sc) {
  tcS.center.copy(p);
  tcS.radius = r;
  if (tcFr.intersectsSphere(tcS)) return 0;
- if (t.sun) {
-  const len = Math.min(100, ((bs.center.y + bs.radius) * sc) / t.tn);
-  tcS.radius = r * 0.7;
-  for (let k = 1; k <= 4; k++) {
-   tcS.center.set(p.x + (t.sx * len * k) / 4, p.y, p.z + (t.sz * len * k) / 4);
-   if (tcFr.intersectsSphere(tcS)) return 0;
-  }
- }
+ if (t.sun && shadowIn(tcFr, tcS, p, bs, sc, 100)) return 0;
  return d > t.vis2 ? -1 : 2;
+}
+// the sun-extruded shadow of an instance at p (bounds bs, scale sc) reaches frustum Fr: 4 spheres (scratch s) along -sun up to mx m. traceCull and applyLOD's culling
+function shadowIn(Fr, s, p, bs, sc, mx) {
+ const dr = sun.userData.dir;
+ if (!dr) return false; /* before the first aimSun */
+ const h = Math.hypot(dr.x, dr.z) || 1,
+  len = Math.min(mx, ((bs.center.y + bs.radius) * sc) / Math.max(0.05, dr.y / h));
+ s.radius = bs.radius * sc * 0.7;
+ for (let k = 1; k <= 4; k++) {
+  s.center.set(p.x - (dr.x / h) * (len * k) / 4, p.y, p.z - (dr.z / h) * (len * k) / 4);
+  if (Fr.intersectsSphere(s)) return true;
+ }
+ return false;
 }
 // editor raster view: instances off screen (a widened frustum, so turning doesn't show pop-in before the next re-bucket) and > 25 m away (near ones still cast shadows into view) are skipped. Never in the trace, the top view or split view
 function applyLOD(cam) {
@@ -583,17 +634,24 @@ function applyLOD(cam) {
      lodFr.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(lodW.projectionMatrix, lodW.matrixWorldInverse)))
    : null;
  tcl = traceCullSetup(cam, cp);
- shadowDirty();
- scene.traverse(o => (o.userData.lod && lodRec(o.userData.lod, cp), o.userData.bv?.()));
+ lodSh = false;
+ scene.traverse(o => (o.userData.lod && lodRec(o.userData.lod, cp), o.userData.bv && ((lodSh = true), o.userData.bv())));
+ if (lodSh) shadowDirty(); /* perf-live: only when a shadow-casting level was rewritten (or birds re-bucketed): a re-bucket that left the casters as they were drew the full 4096 map again */
  warmBVH();
 }
+macroForest.init(scene, renderer); // macro forest impostors (src/macro/forest.js), updated each frame next to lodTick
 // editor: re-bucket from the viewing camera (top view uses the render camera) when it moved or turned, at most every 200 ms
+/* the camera far detail follows: a Live pane's (what Live shows), else the active view's (the top view uses the render camera) */
+const viewCam = () => PR.find(q => q.sh === 'live' && q.cam !== tcam)?.cam ?? (active === tcam ? pcam : active);
 function lodTick(t) {
  if (t - lodAt < 200) return;
- const c = active === tcam ? pcam : active,
+ const c = viewCam(),
   p = c.getWorldPosition(lodV);
- const k = active.id + '' + multi() + mode + live() + lq;
- if (k === lodKey && lodP && p.distanceTo(lodP) < 2 && c.getWorldDirection(lodS.center).dot(lodQ) > 0.985 && !impWait()) return;
+ /* fov / aspect: a zoom or pane resize changes the LOD distances (lodFC) and the culling frustum */
+ const k = active.id + '' + multi() + mode + live() + lq + '|' + Math.round((c.fov ?? 0) * 10) + '|' + (c.aspect ?? 1).toFixed(3);
+ /* turn threshold: half the widened frustum's margin (applyLOD: fov * 1.35 + 12), so a long lens re-buckets before off-screen trees turn into view */
+ const turn = Math.cos(Math.min(0.17, ((c.fov ?? 50) * 0.35 + 12) * Math.PI / 720));
+ if (k === lodKey && lodP && p.distanceTo(lodP) < 2 && c.getWorldDirection(lodS.center).dot(lodQ) > turn && !impWait()) return;
  lodKey = k;
  lodAt = t;
  applyLOD(c);
@@ -773,7 +831,11 @@ const loadGLB = path =>
   .then(r => (r.ok ? r.text() : Promise.reject(new Error(r.status))))
   .then(t => gltf.parseAsync(Uint8Array.from(atob(t), c => c.charCodeAt(0)).buffer, ''))
   .catch(() => gltf.loadAsync(path));
-const rebuildPeople = () => objs.children.filter(o => ['person', 'group', 'model'].includes(o.userData.kind)).forEach(build);
+const rebuildPeople = () => {
+ objs.children.filter(o => ['person', 'group', 'model'].includes(o.userData.kind)).forEach(build);
+ objs.children.filter(o => o.userData.kind === 'town').forEach(townFolk);
+ objs.children.forEach(mhCrowd);
+};
 const opaque = m => Object.assign(m, { transparent: false, opacity: 1, depthWrite: true, alphaTest: 0, transmission: 0 });
 // a bundled figure's rig, loaded on first use (undefined until then; null if the file has no usable skeleton)
 function personRig(who) {
@@ -813,21 +875,95 @@ const personMeshes = (who, pose, mirror) => {
  const rig = personRig(who);
  return rig ? posed('who:' + who, rig, pose, mirror) : null;
 };
-const toneMat = (m, t) => {
- if (!t) return m;
- const k = m.uuid + t.toFixed(2);
- if (!TONE.has(k)) {
-  const c = m.clone();
-  c.color = new THREE.Color().setScalar(1 - t * 0.92);
-  TONE.set(k, c);
- }
- return TONE.get(k);
+// clothing darkness: darkens a copy of the albedo atlas but keeps skin (warm hue between red and orange, moderate saturation, fairly light),
+// so a dark-coated figure still has a face and hands while red, tan or brown clothing still darkens; a CPU copy, so the path tracer sees it too.
+// Snaps to 0.05 steps: a slider drag makes at most 20 copies
+const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
+const toneTex = (t, k) => { const im = t.image, w = im.width, h = im.height, c = Object.assign(document.createElement('canvas'), { width: w, height: h }), x = c.getContext('2d'); x.drawImage(im, 0, 0);
+ const id = x.getImageData(0, 0, w, h), d = id.data;
+ for (let i = 0; i < d.length; i += 4) {
+  const r = d[i], g = d[i + 1], b = d[i + 2], mx = Math.max(r, g, b), sat = (mx - Math.min(r, g, b)) / (mx || 1), hue = (g - b) / Math.max(r - g, 1); // hue ~0 red, ~1 orange/tan
+  const skin = r - g > 8 ? clamp01((hue - .12) / .1) * clamp01((.85 - hue) / .15) * clamp01((sat - .1) / .06) * clamp01((.62 - sat) / .08) * clamp01((r - 110) / 30) : 0, f = k + (1 - k) * skin;
+  d[i] = r * f; d[i + 1] = g * f; d[i + 2] = b * f; }
+ x.putImageData(id, 0, 0); const n = t.clone(); n.image = c; n.needsUpdate = true; return n; };
+const toneMat = (m, t) => { t = Math.round(t * 20) / 20; if (!t) return m; const k = m.uuid + t; if (!TONE.has(k)) { const c = m.clone(), f = 1 - t * .85; if (m.map?.image?.width) c.map = toneTex(m.map, f); else c.color = m.color.clone().multiplyScalar(f); TONE.set(k, c); } return TONE.get(k); };
+/* crowd tint: the c_* figures keep their coat (mask R) and scarf (mask G) pale and carry the mask in COLOR_0; a copy of the geometry sharing every attribute but a colour attribute of its own multiplies the palette colour in
+   (townLife.json people.coats / scarves / value / hueJitter), cached per source geometry and look */
+const TGEO = new WeakMap();
+const tintCol = (hex, val, hue) => {
+ const c = new THREE.Color(hex);
+ const hsl = {};
+ c.getHSL(hsl);
+ return c.setHSL((hsl.h + hue + 1) % 1, hsl.s, Math.min(1, hsl.l * val)).multiplyScalar(1.4);
 };
-const meshGroup = (list, tone = 0, s = 1) => {
+const tintedGeo = (g, T) => {
+ const m = g.attributes.color;
+ if (!m || !T) return g;
+ let c = TGEO.get(g);
+ if (!c) TGEO.set(g, (c = new Map()));
+ if (!c.has(T.key)) {
+  const n = m.count,
+   col = new Float32Array(n * 3),
+   a = tintCol(T.coat, T.val, T.hue),
+   b = tintCol(T.scarf, 1, 0);
+  for (let i = 0; i < n; i++) {
+   const r = m.getX(i),
+    gg = m.getY(i);
+   col[i * 3] = (1 + (a.r - 1) * r) * (1 + (b.r - 1) * gg);
+   col[i * 3 + 1] = (1 + (a.g - 1) * r) * (1 + (b.g - 1) * gg);
+   col[i * 3 + 2] = (1 + (a.b - 1) * r) * (1 + (b.b - 1) * gg);
+  }
+  const t = new THREE.BufferGeometry();
+  for (const k in g.attributes) if (k !== 'color') t.setAttribute(k, g.attributes[k]);
+  t.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const sk = new Float32Array(n);
+  for (let i = 0; i < n; i++) sk[i] = m.getZ(i);
+  t.setAttribute('skin', new THREE.BufferAttribute(sk, 1)); /* mask B = bare skin: roughness and warm wrap in crowdMat */
+  t.setIndex(g.index);
+  t.groups = g.groups;
+  c.set(T.key, t);
+ }
+ return c.get(T.key);
+};
+/* crowd material: the figure's atlas material with a skin mask (vertex attribute 'skin'): skin gets people.skin.roughness and a faint warm wrap (a subsurface-like glow that stops shadowed faces going grey/dead); cloth keeps the baked roughness. A node material, lit by the scene lights and AO/GI like every other surface */
+const CMAT = new WeakMap();
+const crowdMat = m => {
+ if (!CMAT.has(m)) {
+  const S = TLIFE.people.skin ?? { roughness: 0.5, wrap: [0.05, 0.02, 0.01] },
+   n = new THREE.MeshStandardNodeMaterial({ map: m.map, vertexColors: true, side: m.side, roughness: m.roughness, metalness: 0 }),
+   sk = tAttr('skin', 'float');
+  n.roughnessNode = mix(tFloat(m.roughness), tFloat(S.roughness), sk);
+  n.emissiveNode = vec3(...S.wrap).mul(sk);
+  const F = TLIFE.people.folds;
+  if (F) {
+   // cloth shading on the bind pose: vertical pleats round the body (stronger below the belt), a dark belt line and an AO strip under each arm; skin is left alone
+   const p = tPos,
+    y = p.y,
+    ang = tAtan(p.x, p.z),
+    pl = tSin(ang.mul(F.count).add(tSin(y.mul(9)).mul(1.2)).add(tSin(ang.mul(5)).mul(0.8))).mul(0.5).add(0.5),
+    band = tSm(F.from, F.from + 0.08, y).mul(tFloat(1).sub(tSm(F.to - 0.08, F.to, y))),
+    skirt = tFloat(1).sub(tSm(F.belt - 0.02, F.belt + 0.02, y)),
+    pleat = tFloat(1).sub(pl.mul(mix(tFloat(F.upper), tFloat(F.skirt), skirt)).mul(band)),
+    belt = tFloat(1).sub(tFloat(F.beltDark).mul(tFloat(1).sub(tSm(0, F.beltW, tAbs(y.sub(F.belt)))))),
+    arm = tFloat(1).sub(tFloat(F.armDark).mul(tFloat(1).sub(tSm(0, F.armW, tAbs(y.sub(F.arm))))).mul(tSm(F.armX, F.armX + 0.05, tAbs(p.x)))),
+    k = mix(tFloat(1), pleat.mul(belt).mul(arm), tFloat(1).sub(sk));
+   n.aoNode = k; // ambient occlusion input: colorNode on this skinned atlas material turned the coat black, so the pleats go through AO and the belt/arm strips ride along
+  }
+  CMAT.set(m, n);
+ }
+ return CMAT.get(m);
+};
+const pickW = (list, r) => {
+ let a = r * list.reduce((s, e) => s + e[1], 0);
+ for (const e of list) if ((a -= e[1]) <= 0) return e[0];
+ return list[list.length - 1][0];
+};
+const meshGroup = (list, tone = 0, s = 1, tint = null) => {
  if (!list) return null;
  const g = new THREE.Group();
  for (const { geometry, material } of list) {
-  const m = new THREE.Mesh(geometry, toneMat(material, tone));
+  const tg = tintedGeo(geometry, tint),
+   m = new THREE.Mesh(tg, tg.attributes.skin ? crowdMat(toneMat(material, tone)) : toneMat(material, tone));
   m.castShadow = m.receiveShadow = true;
   g.add(m);
  }
@@ -864,6 +1000,135 @@ function addPerson(o, who, pose, mirror, x, z, r, s, tone) {
  m.rotation.y = r * D2R;
  m.scale.multiplyScalar(s);
  o.add(m);
+}
+// a town layer's passers-by (town.life.people, lib/oldTownCars.js): the person layers' baked figures (shared geometry, no new downloads), sunk like addPerson; rebuilt when a rig loads
+function townFolk(o) {
+ if (o.userData.folk) o.remove(o.userData.folk);
+ const g = (o.userData.folk = new THREE.Group());
+ for (const f of o.userData.town?.life?.people ?? []) {
+  const m = meshGroup(personMeshes(f.who, f.pose, false), f.tone);
+  if (!m) continue;
+  m.position.set(f.x, Ht(f.x + o.position.x, f.z + o.position.z) - o.position.y - 0.06, f.z);
+  m.rotation.y = f.rot;
+  g.add(m);
+ }
+ o.add(g);
+}
+/* the street crowd as real MakeHuman figures (tools/people/build.py variants c_*, baked to 4000 triangles, CC0 MakeHuman base + CC0/CC-BY clothes, see CREDITS.md): the sinks keep the placement as records on the
+   procedural crowd meshes (userData.people); once every crowd rig is loaded each tier's merged mesh is swapped for a group of shared baked poses (stand / walk / talk), same crowdTier, so setCrowd still thins it at night */
+const CROWD = ['c_man', 'c_woman', 'c_man2', 'c_woman2', 'c_man3', 'c_woman3', 'c_man4', 'c_woman4', 'c_man5', 'c_woman5', 'c_man6', 'c_woman6']; /* man6 / woman6 wear the short jacket, the rest the long coat */
+const LODS = ['', '_l1', '_l2']; /* 4000 / 1200 / 300 triangles per figure; switch distances (m) in townLife.json people.lod */
+const hsh = (x, z, k) => {
+ let h = Math.imul(Math.round(x * 37) ^ Math.imul(Math.round(z * 91), 668265263) ^ Math.imul(k + 1, 374761393), 2246822519);
+ h ^= h >>> 13;
+ h = Math.imul(h, 3266489917);
+ return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+function lookOf(q, k) {
+ const P = TLIFE.people,
+  coat = pickW(P.coats, hsh(q.x, q.z, k + 31)),
+  scarf0 = pickW(P.scarves, hsh(q.x, q.z, k + 41)),
+  val = P.value[0] + (P.value[1] - P.value[0]) * (Math.floor(hsh(q.x, q.z, k + 51) * 6) / 5),
+  hue = (Math.floor(hsh(q.x, q.z, k + 61) * 3) - 1) * P.hueJitter,
+  scarf = hsh(q.x, q.z, k + 71) < (P.scarfNone ?? 0) ? coat : scarf0;
+ return { coat, scarf, val, hue, key: coat + scarf + val.toFixed(2) + hue.toFixed(3) };
+}
+let SHADOW;
+/* soft dark disk under a figure (radial falloff), parented to the LOD so it follows the figure; not a level, so it stays at every distance */
+function shadowBlob(r, a) {
+ if (!SHADOW) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const x = c.getContext('2d'),
+   gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(0,0,0,1)');
+  gr.addColorStop(0.55, 'rgba(0,0,0,.55)');
+  gr.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = gr;
+  x.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c);
+  SHADOW = { geo: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mat: new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, fog: true }) };
+ }
+ const m = new THREE.Mesh(SHADOW.geo, SHADOW.mat.clone());
+ m.material.opacity = a;
+ m.scale.set(r * 2, 1, r * 2);
+ m.position.y = 0.05;
+ m.renderOrder = 1;
+ return m;
+}
+function mhFigs(q) {
+ const who = k => CROWD[Math.floor(hsh(q.x, q.z, k) * CROWD.length)];
+ const c = Math.cos(q.rot),
+  n = Math.sin(q.rot);
+ const at0 = (lx, lz, yl, k, pose, mirror = hsh(q.x, q.z, k + 9) < 0.5) => ({ who: who(k), pose, mirror, x: q.x + lx * c + lz * n, z: q.z - lx * n + lz * c, y: q.y, rot: q.rot + yl, s: 0.97 + hsh(q.x, q.z, k + 17) * 0.06, tint: lookOf(q, k) });
+ const stance = (k, p) => (p === 'stand' && TLIFE.people.stances ? pickW(TLIFE.people.stances, hsh(q.x, q.z, k + 81)) : p);
+ const at = (lx, lz, yl, k, pose, mirror) => at0(lx, lz, yl, k, stance(k, pose), mirror);
+ if (q.type === 'person-pair') return [at(-0.45, 0, Math.PI / 2 + 0.12, 1, 'talk'), at(0.45, 0, -Math.PI / 2 - 0.1, 2, 'stand')];
+ if (q.type === 'person-trio') {
+  const a0 = hsh(q.x, q.z, 5) * 6.2832;
+  return [0, 1, 2].map(i => {
+   const a = a0 + (i * 6.2832) / 3;
+   return at(Math.sin(a) * 0.55, Math.cos(a) * 0.55, Math.atan2(-Math.sin(a), -Math.cos(a)), 3 + i, i ? 'stand' : 'talk');
+  });
+ }
+ return [at(0, 0, 0, 1, q.type === 'person-walk' ? (TLIFE.people.walks ? pickW(TLIFE.people.walks, hsh(q.x, q.z, 91)) : 'walk') : 'stand')];
+}
+/* boot prints behind the crowd's walkers (the always-visible night tier 0), appended to the town's trails: townLife.json trails.crowd = prints per walker, step (m), side offset (m) */
+function crowdPrints(o, tr) {
+ const C = TLIFE.trails.crowd;
+ if (!tr || !C) return tr;
+ const p = [...(tr.p ?? [])];
+ const era = o.userData.town?.era === 'old' ? 1 : 2;
+ o.traverse(m => {
+  if (m.userData.crowdTier !== 0) return;
+  for (const q of m.userData.people ?? [])
+   if (q.type === 'person-walk')
+    for (let k = 1; k <= C.n; k++) {
+     const d = C.start + k * C.step,
+      sd = k % 2 ? 1 : -1;
+     p.push([q.x - Math.sin(q.rot) * d + Math.cos(q.rot) * sd * C.side, q.z - Math.cos(q.rot) * d - Math.sin(q.rot) * sd * C.side, q.rot, sd, C.len, C.wid, era, 1e6 + Math.round(q.x * 7 + q.z * 13)]);
+    }
+ });
+ return { ...tr, n: p.length, p };
+}
+/* no rigged person within townLife.json people.camClear metres (plan view) of any preset camera: a figure standing in the lens clips the near plane */
+const PCAMS = Object.values(SCENES).map(v => v.cam).filter(c => Array.isArray(c) && c.length > 2);
+const nearPresetCam = (par, x, z) => {
+ const w = par.localToWorld(new THREE.Vector3(x, 0, z)),
+  r2 = TLIFE.people.camClear ** 2;
+ return PCAMS.some(c => (c[0] - w.x) ** 2 + (c[2] - w.z) ** 2 < r2);
+};
+function mhCrowd(o) {
+ const list = [];
+ o.traverse(m => m.userData.people && m.userData.crowdTier != null && m.parent && list.push(m));
+ if (!list.length) return;
+ if (!poseLib()) return void POSEP.then(rebuildPeople);
+ const all = CROWD.flatMap(w => LODS.map(l => w + l));
+ for (const w of all) personRig(w);
+ if (all.some(w => !RIGS.get('who:' + w))) return; // each load calls rebuildPeople: the swap happens when the last rig is in
+ for (const m of list) {
+  const g = new THREE.Group();
+  g.position.copy(m.position);
+  g.userData.crowdTier = m.userData.crowdTier;
+  for (const q of m.userData.people)
+   for (const f of mhFigs(q)) {
+    if (nearPresetCam(m.parent, m.position.x + f.x, m.position.z + f.z)) continue;
+    const lod = new THREE.LOD();
+    LODS.forEach((l, i) => lod.addLevel(meshGroup(personMeshes(f.who + l, f.pose, f.mirror), 0, 1, f.tint), i ? TLIFE.people.lod[i - 1] : 0, TLIFE.people.lod[2] ?? 0.1));
+    const sh = TLIFE.people.shadow;
+    if (sh) lod.add(shadowBlob(sh[0], sh[1]));
+    crowdLods.push(lod);
+    lod.autoUpdate = false;
+    lod.position.set(f.x, f.y - 0.03, f.z);
+    lod.rotation.y = f.rot;
+    lod.scale.setScalar(f.s);
+    g.add(lod);
+   }
+  const par = m.parent;
+  par.remove(m);
+  m.geometry.dispose();
+  par.add(g);
+ }
 }
 function explode(o) {
  o.updateMatrixWorld();
@@ -908,7 +1173,7 @@ export const KIND = {
  flight: { name: 'Flight path', p: { loop: false, id: '' } },
  trail: { name: 'Footprints', p: { length: 14, stride: 0.75, wander: 0.25, walkers: 1, seed: 1, color: '#c9d0d6', depth: 0.09, drag: 0.5, age: 0.15 } },
  streets: { name: 'Streets', p: { era: 'old', layout: 'cross', seed: 1, snow: 0.7, lamps: true, furniture: true, light: false, houses: false, density: 1 } },
- town: { name: 'Town', p: { seed: 1, era: 'old', radius: 175, cells: 125, wall: true, gates: 4, lanes: 0.4, streetW: 6 } },
+ town: { name: 'Town', p: { seed: 1, era: 'old', radius: 175, cells: 125, wall: true, gates: 4, lanes: 0.4, streetW: 6, coreR: 70 } },
 };
 // terrain UV at a world point (bilinear on the arc-length UV grid), so snow meshes laid on the ground tile exactly like it
 const uvAt = (x, z) => {
@@ -957,6 +1222,16 @@ const layerMat = (o, name, Cls, opts) => {
   c = (o.userData.mc ??= {});
  return (c[name]?.k === k ? c[name] : (c[name] = { k, m: new Cls(opts) })).m;
 };
+/* a card material's far twin: hashed alpha at .02. Made while cardMats(true) holds the cards (m.userData.at set, alphaTest 0), it stays at 0 for the tracer and keeps its own .02 for cardMats(false), not the inherited .5 */
+function farTwin(m) {
+ const c = m.clone();
+ delete c.userData.at;
+ delete c.userData.far;
+ c.alphaHash = true;
+ if (m.userData.at == null) c.alphaTest = 0.02;
+ else c.userData.at = 0.02;
+ return c;
+}
 const builders = {
  // a town: the old-town graph (src/graph/graphs/town-old.json) sampled on the rendered ground and water, drawn by the city sink; layer-local x/z, no rotation or scale
  town(o, p) {
@@ -967,7 +1242,31 @@ const builders = {
    gy = o.position.y;
   const t = runTown(p, { H: Ht, wet, at });
   o.userData.town = t;
-  applyTown(o, t, { ground: (x, z) => Ht(x + at[0], z + at[1]) - gy, groundY: gy });
+  applyTown(o, t, { ground: (x, z) => Ht(x + at[0], z + at[1]) - gy, groundY: gy, depth: (x, z) => snDepth(x + at[0], z + at[1], LOOK_BL.wallBase.depthSn) });
+  /* modern / mixed: the street layer (kerbs, lamps, furniture) follows the town's era and road graph, built on a stand-in host and kept in one child group */
+  if (o.userData.tsGroup) (o.remove(o.userData.tsGroup), freeGroup(o.userData.tsGroup), (o.userData.tsGroup = null));
+  o.userData.relight = null;
+  if (t.era && t.era !== 'old' && t.list?.length) {
+   const host = new THREE.Group();
+   host.position.copy(o.position);
+   host.updateMatrixWorld(true);
+   try {
+    builders.streets(host, { ...KIND.streets.p, era: t.era, coreX: 0, coreZ: 0, coreR: p.coreR ?? Math.round(p.radius * 0.4), seed: p.seed, snow: 0.6, light: p.light === 'on', list: t.list, footprints: (t.specs ?? []).map(sp => sp.footprint) });
+    const ts = new THREE.Group();
+    host.children.slice().forEach(c => ts.add(c));
+    o.add(ts);
+    o.userData.tsGroup = ts;
+    o.userData.relight = host.userData.relight;
+    o.userData.lampMats = host.userData.lampMats ?? [];
+   } catch (e) {
+    console.warn('town streets', e);
+   }
+  }
+  townLit(o);
+  setCrowd(o, S.sun.elev);
+  townFolk(o);
+  mhCrowd(o);
+  applyPrints(o, crowdPrints(o, t.trails), (x, z) => Ht(x + at[0], z + at[1]) - gy); /* seeded boot prints in the snow (lib/townTrails.js) */
  },
  trees(o, p) {
   if (p.sk?.g) return (tdBuild(o, p, { layerMat, barkTex, twigTex, TEX }), wells(o)); // a drawn tree: grown by the tree graph (ui/treeDraw.js)
@@ -992,9 +1291,19 @@ const builders = {
    HJ = [1.9, 2.9, 3.9].map((x, n) => Math.round(Math.min(x, hw * [0.3, 0.42, 0.55][n]) * 10) / 10), // NJ juveniles grown at their own height (true young form, not a shrunk adult): a multi-stem bush and two saplings
    EC = N > 4 && V > 1 && NJ,
    /* every layer is grown from its species group (see graph/lib/treeGroups.js); dead snags stay legacy */
-   gv = (...a) => (a[2] >= 0 && kindOf(p) && (PROBE ? (PROBE.push(treeNeed(p, a[1], a[5])), PSTUB) : groupShape(p, a[1], a[5], a[4], { needleTex, frostTex, twigTex }))) || treeGeo(...a),
+   /* the macro forest's growth forms (gen/treeForms.json): the stand variants 0-2 of its generated spruce layers grow with the stand's crown base, 3 open grown, 4 young (own height), the same group, only gp and height differ */
+   FRM = p.gen && /^Pine/.test(p.preset) && !p.sk ? [...TREE_FORMS.stand.variants.map(variant => ({ ...TREE_FORMS.stand, variant, gp: { ...TREE_FORMS.stand.gp, silhouette: { ...TREE_FORMS.stand.gp.silhouette, ...TREE_FORMS.stand.byVariant?.[variant]?.silhouette } } })), TREE_FORMS.open, TREE_FORMS.young] : [],
+   fv = i => (i < V ? FRM.find(f => f.variant === i) : undefined),
+   formP = f => ({ ...p, gp: Object.fromEntries([...new Set([...Object.keys(p.gp ?? {}), ...Object.keys(f.gp)])].map(k => [k, { ...p.gp?.[k], ...f.gp[k] }])) }),
+   gv = (i, ...a) => {
+    const f = fv(i),
+     q = f ? formP(f) : p,
+     h = f?.height || a[5];
+    return (a[2] >= 0 && kindOf(q) && (PROBE ? (PROBE.push(treeNeed(q, a[1], h, a[4])), PSTUB) : groupShape(q, a[1], h, a[4], { needleTex, frostTex, twigTex }))) || treeGeo(...a);
+   },
    G = [...Array(V + NSG + NJ)].map((_, i) =>
     gv(
+     i,
      p.preset,
      p.seed + (i >= V + NSG ? i - NSG + NSG0 : i >= V + 2 ? i + 40 : i) * 17,
      i < V ? p.twigs : i < V + NSG ? -Math.max(p.twigs, 0.01) : p.twigs,
@@ -1010,12 +1319,12 @@ const builders = {
    TIX = G.map(() => []) /* instance j of shape s belongs to tree TIX[s][j]: the focus isolate hides the others */,
    HN = G.map(
     (g, i) =>
-     p.sk ? 1 : (i >= V + NSG ? HJ[i - V - NSG] / p.scale : hh ? hh / p.scale : (REAL[p.preset] ?? 12)) /
+     p.sk ? 1 : (i >= V + NSG ? HJ[i - V - NSG] / p.scale : fv(i)?.height || hh ? (fv(i)?.height || hh) / p.scale : (REAL[p.preset] ?? 12)) /
      (i < V || i >= V + NSG ? (g.b.boundingBox ?? (g.b.computeBoundingBox(), g.b.boundingBox)).max.y : hh || (REAL[p.preset] ?? 12))
    );
   if (PROBE || !N) return;
   windG(G, bc, p.snow ?? 0.5); // nature details: wind plastering
-  const bt = scanBark(p.preset.split(' ')[0]) || barkTex(p.preset.split(' ')[0]),
+  const bt = scanBark(p.preset.split(' ')[0], S.world.on && isConifer(p.preset)) || barkTex(p.preset.split(' ')[0]),
    bark = layerMat(o, 'bark', THREE.MeshStandardMaterial, {
     userData: { layer: 1 },
     vertexColors: true,
@@ -1176,6 +1485,8 @@ const builders = {
       j.map(x => +x.toFixed(4))
      )
    );
+   /* on the 10 km map a stand grows on slopes: the foot goes into the snow by the slope, as the macro forest's (forestCore.js), so its downhill edge does not hang in the air */
+   if (S.world.on) v.y -= sc * (0.3 + 0.65 * Math.min(1.3, Math.hypot(Ht(wx + 1.5, wz) - Ht(wx - 1.5, wz), Ht(wx, wz + 1.5) - Ht(wx, wz - 1.5)) / 3));
    q.setFromAxisAngle(Y, ro).premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(Math.cos(la), 0, Math.sin(la)), lt));
    M[s].push(new THREE.Matrix4().compose(v, q, new THREE.Vector3(sc * j[0], sc * j[1], sc * j[2])));
    TIX[s].push(i);
@@ -1185,7 +1496,7 @@ const builders = {
    tsn = (p.snow ?? 0.5) > 0.05,
    tw = twigTex(tsp, tsn),
    twP = tsn ? twigTex(tsp, false) : tw,
-   far = m => m && (m.userData.far ??= Object.assign(m.clone(), { alphaTest: 0.02, alphaHash: true })),
+   far = m => m && (m.userData.far ??= farTwin(m)),
    twF = far(twP),
    twS = far(tw); // far twig cards: plain (rimless) texture, hashed alpha: the mip-averaged ~5% twig coverage stays a grey haze instead of failing alphaTest .5 and vanishing
   swayBuilt = S.wind.sway > 0; // wind sway (off by default): bake the pivots once per tree shape and give the wood and card materials the sway node
@@ -1198,7 +1509,7 @@ const builders = {
   o.userData.TM = V && G[0]?.grp && { M, Y: G.map(g => g.b.boundingBox?.max.y || 1), S: T.map(t => t[6]), V, hh, bc, mats: { b: bark, l: leaf || (gTw(G[0]) ? twP : null), t: twP, co: CONEM, s: (TSNOW ??= snowMat.clone()) } };
   G.forEach((g, i) =>
    [
-    [g.b, bark],
+    [S.world.on && isConifer(p.preset) ? slimFoot(g.b) : g.b, bark],
     /* a group broadleaf's shoot cards (g.l, twig texture) are its twig cards: drawn as twigs when the layer has no leaves */ ...(g.t ? [[g.t, twP]] : gTw(g) ? [[g.l, twP]] : []),
     ...(g.d
      ? [
@@ -1216,7 +1527,7 @@ const builders = {
        ]
      : []),
     ...(g.co ? [[g.co, (CONEM ??= new THREE.MeshStandardMaterial({ map: coneTex(), normalMap: coneTex().userData.nor, roughness: 0.85 }))]] : []),
-    ...(g.s ? [[g.s, (TSNOW ??= snowMat.clone())]] : []),
+    ...(g.s ? [[S.world.on ? noFoot(g.s) : g.s, (TSNOW ??= snowMat.clone())]] : []),
     ...(leaf ? [[g.l, leaf]] : [])
    ].forEach(([geo, mat, L = M[i]]) => {
     // editor-only LOD (the path tracer always gets the full trees): cards thinned and tubes/snow simplified past ~70 m at 50 mm
@@ -1227,11 +1538,13 @@ const builders = {
        h = a > 0.2 ? (rc() - 0.5) * 0.08 : 0;
       return new THREE.Color(v * (1 + h), v, v * (1 - h));
      }); // per-tree tint on every part (snow only faintly)
+    /* on the 10 km map the scene's own pines take the macro forest's tones, or they stand out of it */
+    if (S.world.on && isConifer(p.preset) && (mat === bark || (mat === leaf && mat))) C.forEach(c => c.multiply(mat === bark ? PINE_BARK : LIFT));
     lodInst(o, geo, mat, L, false, {
      k: 2,
      C,
      ti: TIX[i],
-     lod: mat === bark ? woodLOD : mat.alphaTest ? cardLOD : mat === TSNOW ? (g, k) => g.userData.lo?.[k < 0.1 ? 1 : 0] ?? g : null,
+     lod: mat === bark ? woodLOD : (mat.userData.at ?? mat.alphaTest) ? cardLOD : /* userData.at: the cut cardMats(true) holds while tracing */ mat === TSNOW ? (g, k) => g.userData.lo?.[k < 0.1 ? 1 : 0] ?? g : null,
      /* limb snow never meshopt-simplified (it flattened into ribbons floating off the woodLOD limbs): spruce pillows bring their own coarser LOD sets */ vox: {
       get: impostor(
        [
@@ -1243,7 +1556,9 @@ const builders = {
         [g.co, CONEM]
        ].filter(([a, m]) => m && a?.attributes.position.count)
       ).get,
-      d: mat === bark
+      d: mat === bark,
+      form: fv(i)?.form ?? 0,
+      v: FRM.length && i < V ? i : undefined
      },
      ...((mat === tw || mat === twP || (mat === leaf && G[0].grp && !leaf.userData.leaf)) && { tb: mat }),
      /* group broadleaf shoot cards are the twig cards: same far hashed-alpha twin, or they fail alphaTest .5 on the mips and the crowns go bare */ ...(mat === leaf && G[0].grp && !leaf.userData.leaf && { mats: [leaf, far(leaf), far(leaf)] }),
@@ -1346,6 +1661,7 @@ const builders = {
  model(o, p) {
   const src = MODELS.get(p.asset);
   if (!src) {
+   needModel(p.asset);
    const m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.7, 0.5).translate(0, 0.85, 0), new THREE.MeshStandardMaterial({ color: '#555' }));
    return o.add(m);
   } // placeholder until the file is imported
@@ -1393,8 +1709,10 @@ const builders = {
    R = G.r * p.scale * s;
   let lo = Ht(o.position.x, o.position.z);
   for (let k = 0; k < 8; k++) lo = Math.min(lo, Ht(o.position.x + Math.cos(k * 0.785) * R, o.position.z + Math.sin(k * 0.785) * R));
-  const on = !!(p.light && G.lt),
-   y = Math.max(-0.5, lo - o.position.y) / s;
+  /* a jetty stands on the water at its far end (deck ~0.1 m + its own height over the surface), not on the lake bed */
+  const wj = p.type === 'jetty' ? waterY(o.position.x + Math.sin(o.rotation.y) * R * 1.6, o.position.z + Math.cos(o.rotation.y) * R * 1.6) : -Infinity,
+   on = !!(p.light && G.lt),
+   y = (wj > -1e9 ? wj + 0.1 - o.position.y : Math.max(-0.5, lo - o.position.y)) / s;
   for (const k in G.g) {
    const m = propMesh(G, k, on);
    m.scale.setScalar(p.scale);
@@ -1417,7 +1735,7 @@ const builders = {
   const key = JSON.stringify([p, Math.round(Ht(o.position.x, o.position.z) * 20), Math.round(o.rotation.y * 100), s, Math.round(o.position.x * 20), Math.round(o.position.z * 20)]);
   let G = o.userData.bc?.key === key ? o.userData.bc.G : null;
   if (!G) {
-   const spec = makeBuildingSpec({ ...p, x: 0, z: 0, rot: 0 }, ground);
+   const spec = growHouse(p, ground); /* the layer's house group (graph/lib/houseGroups.js) */
    G = Object.assign(buildingMesh(spec, p.snow), { spec });
    o.userData.bc = { key, G };
   }
@@ -1482,11 +1800,20 @@ const builders = {
   const r = mul(p.seed * 77 + 1);
   let cx = 0,
    cz = 0;
+  /* pattern: 'ring' = evenly round an ellipse of width x depth (a stone circle), 'line' = evenly along the width (a breakwater); default = clumps */
+  const lay = (u, w) => {
+   const v = new THREE.Vector3(u, 0, w).applyMatrix4(o.matrixWorld);
+   return [v.x, v.z, p.scale];
+  };
   const pts = p.pts
-   ? p.pts.map(([x, z]) => {
-      const v = new THREE.Vector3(x, 0, z).applyMatrix4(o.matrixWorld);
-      return [v.x, v.z, p.scale];
+   ? p.pts.map(([x, z]) => lay(x, z))
+   : p.pattern === 'ring'
+   ? [...Array(p.count)].map((_, i) => {
+      const a = ((i + (r() - 0.5) * 0.3) / p.count) * 6.283;
+      return lay(Math.cos(a) * p.width * 0.5 + (r() - 0.5) * 0.3, Math.sin(a) * p.depth * 0.5 + (r() - 0.5) * 0.3);
      })
+   : p.pattern === 'line'
+   ? [...Array(p.count)].map((_, i) => lay(((i + 0.5) / p.count - 0.5) * p.width + (r() - 0.5) * 0.4, (r() - 0.5) * p.depth))
    : [...Array(p.count)].map(() => {
       if (r() > 0.7) {
        cx = (r() - 0.5) * p.width;
@@ -1500,6 +1827,7 @@ const builders = {
  // prints are stamped into a fine snow patch: a heel/toe dent with a pushed-up rim, plus a drag trench between steps
  // street layer: planned ribbons, junctions, kerbs, snow ruts, banks, lamps and furniture (gen/streets.js); lit lamps = nearest 8 point lights (editor only, the tracer lights from the emissive bulbs)
  streets(o, p) {
+  const LAMPC = { warm: '#ffb070', sodium: '#ff8a2c', led: '#e6ecff', cool: '#f4f1e6' };
   const ox = o.position.x,
    oz = o.position.z,
    /* layer-local x/z to world, through the layer's rotation and scale */
@@ -1511,11 +1839,34 @@ const builders = {
    R = buildStreets(p, { Ht: (x, z) => Ht(wx(x, z), wz(x, z)), tCol: (x, z, h) => tCol(wx(x, z), wz(x, z), h) }),
    G = { g: R.g, pv: { seed: p.seed, dust: p.snow * 0.5 } };
   for (const k in R.g) {
-   const m = propMesh(G, k, !!p.light);
+   /* rwet: the snow material with the wet ramp as its roughness map on uv1 (replaces the crust map on the trodden carriageway only) */
+   const m = k === 'rwet' ? propMesh({ g: { rsnow: R.g.rwet } }, 'rsnow', false) : propMesh(G, k, !!p.light);
+   if (k === 'rwet') {
+    m.material.roughnessMap = wetRamp();
+    Object.assign(m.material, coverLook(KIT_STREET.road.roadSnow.edgeNoise, KIT_STREET.road.roadSnow.grit));
+    m.material.customProgramCacheKey = () => `rwetLook:${JSON.stringify([KIT_STREET.road.roadSnow.edgeNoise, KIT_STREET.road.roadSnow.grit])}`;
+   }
+   /* lamp head emitters: remembered so a town's photocell (townLit) can dim them by day */
+   if (p.light && LAMP_EMIT.has(k)) {
+    m.material.userData.lampGain = m.material.emissiveIntensity;
+    m.material.userData.lampDay = k === 'bulbLant' ? KIT_STREET.streetLight.lanternDay : 0;
+    (o.userData.lampMats ??= []).push(m.material);
+   }
    m.position.y = -o.position.y;
    o.add(m);
    R.g[k].dispose();
   }
+  for (const t in R.crowd)
+   for (const k in R.crowd[t]) {
+    const m = propMesh({ g: { [k]: R.crowd[t][k] }, pv: G.pv }, k, !!p.light);
+    m.position.y = -o.position.y;
+    m.userData.crowdTier = +t;
+    m.userData.people = R.crowdP[t] ?? []; /* records for the rigged crowd (mhCrowd) */
+    o.add(m);
+    R.crowd[t][k].dispose();
+   }
+  setCrowd(o, S.sun.elev);
+  mhCrowd(o);
   for (const b of R.buildings)
    for (const k in b.G.g) {
     const m = propMesh(b.G, k, !!p.light);
@@ -1523,6 +1874,7 @@ const builders = {
     o.add(m);
    }
   if (p.snow > 0.2) R.walks.slice(0, 3).forEach((w, i) => builders.trail(o, { ...KIND.trail.p, seed: p.seed * 7 + i, path: w.filter((_, j) => j % 3 === 0), depth: 0.05, age: 0.1 }));
+  registerLampHeads(o, R.lamps.filter(l => isLit(l.t)).map(l => ({ x: l.x, z: l.z, y: l.y - o.position.y, gy: l.gy - o.position.y, type: l.t })));
   if (p.light && R.lamps.length) {
    const L = [...Array(Math.min(8, R.lamps.length))].map(() => o.add(Object.assign(new THREE.PointLight('#ffb070', 1.6, 0, 2), { userData: { lamp: 1 } })).children.at(-1));
    o.userData.relight = () => {
@@ -1533,8 +1885,9 @@ const builders = {
      .slice(0, L.length)
      .forEach(([l], i) => {
       L[i].position.set(l.x, l.y - o.position.y, l.z);
-      L[i].color.set(l.k === 'cool' ? '#f4f1e6' : '#ffb070');
-      L[i].intensity = l.k === 'cool' ? 8 : 1.6;
+      /* same colour classes as the bulbs (streets.js lampVar, propmats bulb / bulbNa / bulbLed): cool = the 8 m LED poles */
+      L[i].color.set(LAMPC[l.k] ?? LAMPC.warm);
+      L[i].intensity = (l.k === 'cool' ? 8 : 1.6) * (l.b ?? 1);
      });
    };
    o.userData.relight();
@@ -1881,8 +2234,10 @@ const builders = {
       t = (mesh.material[ch] = cl.get(s) ?? s.clone());
      cl.set(s, t);
      t.userData.own = true;
-     t.repeat.set((W * s.repeat.x) / 900, (D * s.repeat.y) / 900);
-     t.offset.set(s.repeat.x * (0.5 + wo.x / 900), s.repeat.y * (0.5 - (wo.z + D) / 900));
+     /* the source's uv matrix (with its rotation, -0.52 on snowA / snowR) times the patch-uv → terrain-uv map: repeat / offset alone ignored the rotation and the pattern jumped at the patch edge (the tracer reads texture.matrix too) */
+     if (s.matrixAutoUpdate) s.updateMatrix();
+     t.matrixAutoUpdate = false;
+     t.matrix.copy(s.matrix).multiply(new THREE.Matrix3().set(W / 900, 0, 0.5 + wo.x / 900, 0, D / 900, 0.5 - (wo.z + D) / 900, 0, 0, 1));
      t.needsUpdate = true;
     }
    mesh.receiveShadow = mesh.castShadow = true;
@@ -1893,12 +2248,19 @@ const builders = {
  }
 };
 // people / model meshes share cached geometry and materials (PMESH, MODELS): only their own snow patches, placeholders and a People group's trees (userData.sub, freed like a Trees layer) are disposed
-const clear = (o, kind = o.userData.kind) =>
- kind === 'town' ? clearTown(o) : (o.userData.tdG && disposeTree(o), o.children.slice().forEach(c => {
+/* every mesh leaving: the 'dispose' event frees three's render object for it, which otherwise stays in RenderObjects._renderObjects (a strong Set) and keeps the mesh, its geometry and arrays alive while the geometry and material are shared caches (~600 MB after 5 scene switches) */
+/* a town's street layer (builders.streets output): its geometry is its own, tree.js disposeTree only frees userData.tdG, so the merged street / snow meshes (millions of vertices) stayed on the GPU after every scene switch */
+const freeGroup = g => g.traverse(m => m.geometry && (m.dispatchEvent({ type: 'dispose' }), m.geometry.dispose()));
+const clear = (o, kind = o.userData.kind) => (
+ o.traverse(m => m !== o && m.isMesh && (m.dispatchEvent({ type: 'dispose' }), m.userData.ig?.dispose())) /* ig: the level-3 impostor geometry (impostor.js impGeo) */,
+ /* crows: their InstancedMeshes sit in per-slot Groups (no material on o's children), birds.js crowBuild lists the per-set materials in o.userData.mats */
+ kind === 'birds' && (o.userData.mats?.forEach(m => m.dispose()), (o.userData.mats = null)),
+ kind === 'town' ? (clearTown(o), o.userData.tsGroup && (o.remove(o.userData.tsGroup), freeGroup(o.userData.tsGroup), (o.userData.tsGroup = null))) : (o.userData.tdG && disposeTree(o), o.children.slice().forEach(c => {
   o.remove(c);
   if (c.userData.sub) return clear(c, 'trees');
   if ((['model', 'person', 'group'].includes(kind) && !c.userData.patch) || !c.material) return;
-  if (kind !== 'trees' || c.material.userData.layer) {
+  /* userData.shared: a module-wide material (water.js SKM): disposing it recompiles every user; the geometry still goes */
+  if ((kind !== 'trees' || c.material.userData.layer) && !c.material.userData?.shared) {
    /* a trees layer disposes only its own bark and leaf materials: twig, snow, well and prop materials are shared module caches, and disposing one makes every layer using it recompile */
    for (const k in c.material) {
     const t = c.material[k];
@@ -1907,13 +2269,14 @@ const clear = (o, kind = o.userData.kind) =>
    c.material.dispose();
   }
   if (kind !== 'trees' || c.userData.well) c.geometry.dispose(); /* forest-studio: a layer's well/litter geometry is its own (the old code leaked it on delete) */
- }));
+ })));
 // tree / prop geometry caches, bounded: past the high-water mark the oldest entries no mesh in the scene uses are dropped and their geometry (and LOD twins) freed
 let trimT = 0,
  trimHi = 0;
-function trimCaches() {
+/* shapes (a scene replace: groupGeo.js shapesPrune): also keep only the cache entries the new scene uses */
+function trimCaches(shapes) {
  const n = treeCache.size + propC.size;
- if (n <= Math.max(400, trimHi)) return;
+ if (!shapes && n <= Math.max(400, trimHi)) return;
  const used = new Set(),
   geos = v => Object.values(v.g ?? v).filter(g => g?.isBufferGeometry),
   drop = [];
@@ -1922,8 +2285,8 @@ function trimCaches() {
   if (c.userData.lod) used.add(c.userData.lod.geo);
  });
  for (const [C, cap] of [
-  [treeCache, 320],
-  [propC, 80]
+  [treeCache, shapes ? 0 : 320],
+  [propC, shapes ? 0 : 80]
  ])
   for (const [k, v] of C) {
    if (C.size <= cap) break;
@@ -1931,6 +2294,7 @@ function trimCaches() {
    C.delete(k);
    drop.push(v);
   }
+ drop.push(...(shapes ?? []));
  for (const C of [treeCache, propC]) for (const v of C.values()) geos(v).forEach(g => used.add(g));
  for (const v of drop) {
   for (const g of geos(v)) {
@@ -1961,6 +2325,7 @@ const warmTree = o => {
  (window.requestIdleCallback ?? setTimeout)(() => o.parent && growGroup(o.userData.p, o.userData.p.seed + s0 * 17, T.hh));
 };
 export function build(o) {
+ if (OQ && !OQ.go) return void OQ.s.add(o); /* a scene is opening: its layers build in openPump */
  shadowDirty();
  if (o.userData.kind === 'trees' && treesAsync() && !o.userData.p.sk?.g) {
   tameP('trees', o.userData.p);
@@ -1996,7 +2361,8 @@ export function build(o) {
  if (pool) {
   const used = new Set(o.children.map(c => c.material)),
    tmp = new THREE.Group();
-  pool.forEach(ms => ms.forEach(m => used.has(m.material) || tmp.add(m))); /* meshes nobody took back: free their own materials */
+  /* meshes nobody took back (lodInst deletes taken keys from the pool): free their own materials; one whose material a new mesh still uses is freed as a mesh only (InstancedMesh.dispose fires 'dispose', its render object goes) */
+  pool.forEach(ms => ms.forEach(m => (used.has(m.material) ? (m.dispose(), m.userData.ig?.dispose()) : tmp.add(m))));
   clear(tmp, 'trees');
   o.userData.pool = null;
  }
@@ -2007,8 +2373,8 @@ export function build(o) {
   lodKey = '';
  }
  dirty('scene');
- lifeQ();
- o.userData.kind === 'trees' && GW?.refresh(); /* the graph panel lists this layer's tree group */
+ LIFEK.has(o.userData.kind) && lifeQ();
+ ['trees', 'building'].includes(o.userData.kind) && GW?.refresh(); /* the graph panel lists this layer's tree or house group */
  refreshMarks();
  warmBVH();
  clearTimeout(trimT);
@@ -2074,6 +2440,47 @@ export function warmBVH() {
   }
  }, 600);
 }
+/* scene open (applyState): every layer is queued and built one per task, nearest the camera first, so the page draws between them; with a 10 km world to come
+   (OQ.v: the MF.ver it waits past) nothing builds before it publishes, since the wireMacro rebuild would build every layer again on the new ground */
+var OQ = null, /* var: build() can run before this line */
+ OPN = false; /* from an open until its trees are grown: tree wells are made in slices (nature.js wells) */
+const openPump = () => {
+ const q = OQ;
+ if (!q) return;
+ if (q.v === MF.ver && performance.now() - q.t < 30000) return void setTimeout(openPump, 50); /* ponytail: a world build that never publishes lets the layers build after 30 s */
+ let b = null,
+  d = Infinity;
+ for (const o of q.s) {
+  const e = o.parent ? o.position.distanceToSquared(pcam.position) : -1;
+  if (e < 0) q.s.delete(o);
+  else if (e < d) ((d = e), (b = o));
+ }
+ if (b) {
+  q.s.delete(b);
+  q.go = true;
+  try {
+   build(b);
+  } finally {
+   q.go = false;
+  }
+  return void setTimeout(openPump);
+ }
+ OQ = null;
+ if (S.cam.af) applyCam(); /* autofocus casts at the built layers */
+ q.done();
+ treesDone().then(() => OQ || ((OPN = false), lifeQ()));
+};
+const openQueue = v => {
+ if (OQ) OQ.v = v;
+ else {
+  OQ = { s: new Set(), v, t: performance.now(), go: false };
+  OPN = true;
+  const pr = new Promise(r => (OQ.done = r));
+  TB.add(pr);
+  pr.finally(() => TB.delete(pr));
+  setTimeout(openPump);
+ }
+};
 export const ground = o => (flyingBirds(o) && o.userData.p.org ? o.position.y : (o.position.y = H(o.position.x, o.position.z)));
 export function addObj(kind, p = {}, pos = [0, 0, -10], rot = 0, scale = 1, uid = ++uidN) {
  if (kind === 'figure') {
@@ -2102,6 +2509,8 @@ export function addObj(kind, p = {}, pos = [0, 0, -10], rot = 0, scale = 1, uid 
  outline();
  return o;
 }
+/* the kinds LIFE reads (nature.js lifeStands, gen/frost.js, gen/weather.js, features/groundEnv.js): a town, fence, bird or trail build does not rebuild the ground plants */
+const LIFEK = new Set(['trees', 'scatter', 'prop', 'building', 'person', 'group', 'model']);
 export function del(o) {
  if (!o?.userData.kind) return;
  const selectedFollower = flockRoute(sel) === o;
@@ -2115,19 +2524,20 @@ export function del(o) {
  tdForget(o);
  clear(o);
  objs.remove(o);
- o.userData.kind === 'trees' && GW?.refresh();
+ ['trees', 'building'].includes(o.userData.kind) && GW?.refresh();
  if (selectedFollower) select(sel);
  if (o.userData.rects) carve();
  outline();
  dirty('scene');
- lifeQ();
+ LIFEK.has(o.userData.kind) && lifeQ();
 }
 let NTH = 0;
 nInit({
  uvAt: (x, z) => uvAt(x, z),
  nth: () => NTH,
  lodKeyReset: () => (lodKey = ''),
- lodPReset: () => (lodP = null)
+ lodPReset: () => (lodP = null),
+ opening: () => OPN
 });
 
 // ---------- apply settings ----------
@@ -2146,25 +2556,32 @@ export const applySky = () => {
 // It moves in whole shadow texels across the light: a box sliding by fractions of a texel made every shadow edge, and Live's fog sun shafts in the sky, crawl and flicker as the camera moved
 /* sun shadow cache: the 4096 shadow map was redrawn every frame, and once more for every other camera drawing the scene (Live's mirror and probes): ~90% of an editor frame
    (Return Home 325-680 ms of GPU per frame, ~50 ms without), and wind sway keeps the editor drawing every frame. It now redraws when the sun box moves, after an edit, a rebuild
-   or an LOD change (shadowDirty), while something is dragged, sculpted or a sequence renders, and at least once a second while the editor draws (anything else that moved) */
+   or an LOD change (shadowDirty), while something is dragged, sculpted or a sequence renders, and as a safety redraw for casters that moved without a shadowDirty():
+   once a second while trees sway (they move every frame), else every 10 s. Without sway every caster change already calls shadowDirty() (edits, rebuilds, LOD swaps,
+   bird re-buckets, the sun box), and the once-a-second redraw of an unchanged 4096 map was only a GPU hitch every second on a settled Live frame */
 sun.shadow.autoUpdate = false;
+const shPeriod = () => (swayBuilt ? 1000 : 10000);
 function shadowDirty() {
  sun.userData.shF = true; /* a function on sun.userData: build() and applyLOD() may run before this line */
 }
-let shK = '',
+let shK = new Float64Array(7).fill(NaN),
  shT = -1e9;
 const shadowTick = t => {
- const k = [...sun.position.toArray(), ...sun.target.position.toArray(), sun.castShadow].join();
- if (!(sun.userData.shF !== false || k !== shK || drag || tween || tool?.on || tc.dragging || anim.busy || anim.playing || t - shT > 1000)) return;
+ /* perf-live: the sun / target / cast key compared in place, not joined into a string every frame */
+ const P = sun.position,
+  T = sun.target.position,
+  k = shK;
+ if (!(sun.userData.shF !== false || k[0] !== P.x || k[1] !== P.y || k[2] !== P.z || k[3] !== T.x || k[4] !== T.y || k[5] !== T.z || k[6] !== +sun.castShadow || drag || tween || tool?.on || tc.dragging || anim.busy || anim.playing || t - shT > shPeriod())) return;
  sun.shadow.needsUpdate = true;
- shK = k;
+ (k[0] = P.x), (k[1] = P.y), (k[2] = P.z), (k[3] = T.x), (k[4] = T.y), (k[5] = T.z), (k[6] = +sun.castShadow);
  shT = t;
  sun.userData.shF = false;
 };
 const aimSun = () => {
  const d = sun.userData.dir;
  if (!d) return;
- const c = pcam.getWorldDirection(new THREE.Vector3()).setY(0).normalize().multiplyScalar(35).add(pcam.position);
+ const vc = viewCam(); /* the Live pane's camera, else the one in view */
+ const c = vc.getWorldDirection(new THREE.Vector3()).setY(0).normalize().multiplyScalar(35).add(vc.position);
  c.y = H(c.x, c.z);
  const sc = sun.shadow.camera,
   tx = (sc.right - sc.left) / sun.shadow.mapSize.x,
@@ -2182,9 +2599,24 @@ const aimSun = () => {
  sun.position.copy(c).addScaledVector(d, 250);
  sun.target.updateMatrixWorld();
 };
+// a town's string bulbs and shop glow: p.light 'auto' follows the sun (on below 4 deg), 'on' / 'off' force it; uniforms only, no rebuild
+const LAMP_EMIT = new Set(['bulb', 'bulbLant', 'bulbNa', 'bulbLed', 'bulbSod', 'bulbWarm', 'led']);
+const townLit = o => {
+ const on = o.userData.p.light === 'on' || (o.userData.p.light !== 'off' && S.sun.elev < 4);
+ /* lamp pools fade in with the dusk (streetKit.json road.poolLight: 0 at dayElev, 1 at fullElev), 'on' forces them full */
+ const PL = KIT_STREET.road.poolLight;
+ const k = o.userData.p.light === 'on' ? 1 : o.userData.p.light === 'off' ? 0 : Math.min(1, Math.max(0, (PL.dayElev - S.sun.elev) / (PL.dayElev - PL.fullElev)));
+ /* photocell: lamp heads and pools follow the sun even when the preset forces 'on' (gain.dayFull / dayOff of gen/lampGlow.json) */
+ const pc = lampDayGate(S.sun.elev);
+ townLight(o, on, k * k * (3 - 2 * k) * pc, pc);
+ for (const m of o.userData.lampMats ?? []) m.emissiveIntensity = (o.userData.p.light === 'off' ? 0 : (m.userData.lampGain ?? 0) * pc) + (m.userData.lampDay ?? 0) * (1 - pc);
+};
 export const applySun = () => {
  clampS('sun');
  world.sky('sun');
+ objs.children.forEach(o => o.userData.kind === 'town' && townLit(o));
+ objs.traverse(o => o.userData.crowdTier != null && setCrowd(o, S.sun.elev));
+ S.world.on && worldChanged(false, true);
 };
 // Live preview: crude (0.4 scale, 12 spp, 3 bounces, 1 fog bounce) only while the view or scene is changing; still for 0.7 s, it switches to the full Render settings and keeps refining
 let liveHi = false;
@@ -2217,8 +2649,12 @@ const liveQ = () => {
 };
 /* adaptive sampling targets: the standard error a pixel retires under; it stops the render once every pixel has */
 const NOISE = { None: 0, Low: 0.01, Medium: 0.02, High: 0.04 };
+let lqKey0 = null; /* S.render.lq as Live was last built: undo and scene open replace it without the GUI's lqReset */
 export const applyRender = () => {
  clampS('render');
+ const lk = JSON.stringify(S.render.lq);
+ if (lqKey0 === null) lqKey0 = lk;
+ else if (lk !== lqKey0) lqReset(), lqMats();
  const r = S.render;
  r.noise = Object.values(NOISE).reduce((a, v) => (Math.abs(v - r.noise) < Math.abs(a - r.noise) ? v : a), 0);
  PXF.value = r.filter ?? 0.5;
@@ -2252,7 +2688,7 @@ export function applyCam() {
  $('vig').style.opacity = vigA();
  pcam.fStop = c.fStop;
  pcam.apertureBlades = c.blades;
- if (c.af) autofocus();
+ if (c.af && !OQ) autofocus(); /* an opening scene focuses once its layers are built (openPump) */
  pcam.focusDistance = c.focus;
  pcam.updateProjectionMatrix();
  dirty('cam');
@@ -2309,7 +2745,7 @@ export function layout() {
  const key = [mode, JSON.stringify(E), S.cam.aspect, S.render.res, S.render.outW, S.render.outH].join();
  if (mode === 'render' && key === layKey) {
   for (const el of [renderer.domElement, sL]) Object.assign(el.style, { width: cw + 'px', height: ch + 'px' });
-  return;
+  return caFit();
  } // window resize while rendering: rescale on screen only, keep the samples
  layKey = key;
  lqUnclip(); /* also for a fixed render size: a Render started while the moving Live pipeline drew left #frame clipped to the old size */
@@ -2317,7 +2753,7 @@ export function layout() {
   renderer.setDrawingBufferSize(outW, outH, 1);
   Object.assign(renderer.domElement.style, { width: w + 'px', height: h + 'px' });
  } else {
-  renderer.setPixelRatio(devicePixelRatio * S.render.res);
+  renderer.setPixelRatio(dprC() * S.render.res * (lq && LOW.on ? LOW.res : 1)); /* the ratio Live's pass() sets: else every layout reallocated the canvas twice */
   renderer.setSize(w, h);
  }
  const { C, D } = cells(E, w, h);
@@ -2338,7 +2774,13 @@ export function layout() {
  PR.forEach(fitCam);
  fitCam(PR[hovI] ?? PR[0]);
  $('vig').style.background = `radial-gradient(circle farthest-corner,${VIG.map(([t, v]) => `rgb(${v},${v},${v}) ${t * 100}%`).join()})`;
+ caFit();
  dirty('reset');
+}
+/* the CA filter's displacement is in canvas CSS px (film.js applyArt): rescale it with the canvas. Only this part: applyArt also resets the grain and the grade tables */
+function caFit() {
+ const k = (S.art.ca ?? 0) * 1e-3 * (canvas.clientWidth || 1000);
+ document.querySelectorAll('#fsCA feDisplacementMap').forEach((e, i) => e.setAttribute('scale', i ? k : -k));
 }
 // ecam / tcam take the aspect of the pane they draw (per pass, and the hovered pane's for picking and gizmos)
 function fitCam(q) {
@@ -2349,6 +2791,9 @@ function fitCam(q) {
  if (q.cam === pcam) pcam.updateProjectionMatrix();
 }
 new ResizeObserver(layout).observe($('main'));
+/* the window moved to a monitor of another pixel ratio: no resize fires, so the canvas kept the old ratio. The query matches the current ratio only: re-armed per change */
+const dprWatch = () => matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', () => (layout(), dprWatch()), { once: true });
+dprWatch();
 
 // ---------- path tracer sync ----------
 // render only: cards get stochastic alpha (soft, film-like needle edges, no hard alphaTest cutout); needle cards also pass a little light (thin translucency)
@@ -2373,14 +2818,44 @@ const parkBlank = on =>
  );
 /* swaying trees: K posed copies over the shutter for the tracer's time sample (S.wind.keys, 1 = off); run last, so the copies carry the tracer's material tweaks */
 const shutterSync = on => shutterPT(on, objs, S.wind.keys || 1, S.cam.shutter);
+/* userData.noTrace (macro terrain, skirt, forest impostors): out of the scene while the tracer builds from it. Hidden is not enough: its BVH and material pass walk invisible meshes too */
+const ntHeld = [];
+let ntOn = false;
+/* one added while the tracer reads the scene (the macro forest's makeMesh during an async setScene) is held too: in the tracer it warned "Vertex attribute inst not found" */
+scene.addEventListener('childadded', e => ntOn && e.child.userData.noTrace && (ntHeld.push(e.child), scene.remove(e.child)));
+const noTrace = on => {
+ ntOn = on;
+ if (on) scene.children.filter(o => o.userData.noTrace).forEach(o => (ntHeld.push(o), scene.remove(o)));
+ else ntHeld.splice(0).forEach(o => scene.add(o));
+};
 const cardMats = on => {
+ /* noImp stays on until cardMats(false): setScene reads materials asynchronously, and a LOD pass in between (a camera move, a layer the open queue builds late) put the impostor material (fwidth, illegal in compute) back */
+ if (on) (noImp = true), scene.traverse(o => o.userData.lod && lodRec(o.userData.lod, lodP));
+ else (noImp = false), (lodKey = ''); /* raster re-buckets impostors back */
+ macroTrace(on, traced() && pcam, renderer);
+ macroForest.trace(on);
+ noTrace(on);
  waterPT(on);
  parkBlank(on);
  FEATURES.forEach(f => f.pt?.(on));
  objs.traverse(o => o.userData.lamp && (o.visible = !on));
+ /* lit windows: the tracer cannot run the interior-mapping node (nor read vertex colour as emission), so it gets a flat warm room glow at room-average brightness; townLight's on/off stays (intensity > 0 = lit) */
+ objs.traverse(o => {
+  const m = o.userData.winLit && o.userData.room && o.material;
+  if (!m) return;
+  if (on && m.userData.ptE == null) (m.userData.ptE = m.emissive.getHex()), m.emissive.set('#ffc080'), (m.emissiveIntensity = m.emissiveIntensity > 0 ? 0.8 : 0);
+  else if (!on && m.userData.ptE != null) (m.emissive.setHex(m.userData.ptE), (m.emissiveIntensity = m.emissiveIntensity > 0 ? 2.4 : 0), delete m.userData.ptE);
+ });
+ /* old-town shop windows (interior-mapped, facadeGlow): the tracer gets the old flat amber glow */
+ objs.traverse(o => {
+  const m = o.userData.oldShop && o.material;
+  if (!m) return;
+  if (on && m.userData.ptE == null) (m.userData.ptE = m.emissive.getHex()), m.emissive.set('#ffb46a'), (m.emissiveIntensity = m.emissiveIntensity > 0.5 ? 1.8 : 0.08);
+  else if (!on && m.userData.ptE != null) (m.emissive.setHex(m.userData.ptE), (m.emissiveIntensity = m.emissiveIntensity > 0.5 ? 2.4 : 0.08), delete m.userData.ptE);
+ });
  objs.traverse(o => o.userData.ed !== undefined && (o.visible = on || o.userData.ed)); /* bird motion blur copies: the tracer sees every time slot, the editor only the shown ones */
  /* lit lamps: the tracer lights from the emissive bulb, not the editor point light */ const S = new Set();
- objs.traverse(o => o.material && [o.material].flat().forEach(m => (m.alphaTest || m.userData.at != null || m.userData.thin) && S.add(m)));
+ /* LIFE: the ground plants' cards too */ [objs, LIFE].forEach(g => g.traverse(o => o.material && [o.material].flat().forEach(m => (m.alphaTest || m.userData.at != null || m.userData.thin) && S.add(m))));
  S.forEach(m => {
   const t = m.userData.thin;
   if (on && m.userData.at == null) {
@@ -2397,7 +2872,8 @@ const cardMats = on => {
 /* setScene calls run one after another: two overlapping builds mutated cards and LOD under each other */
 let PTQ = Promise.resolve();
 const ptScene = () =>
- (PTQ = PTQ.catch(() => {}).then(wellsIdle).then(() => {
+ (PTQ = PTQ.catch(() => {}).then(wellsIdle).then(() => traced() && macroForest.ready(pcam)).then(() => {
+  if (!traced()) return; /* left Render while queued: cardMats(true) would stick in the editor */
   lodTr = true;
   applyLOD(pcam);
   cardMats(true);
@@ -2408,7 +2884,12 @@ const ptScene = () =>
  }));
 export function dirty(k) {
  wake = performance.now();
- if (k !== 'cam') shadowDirty(); /* the lens changes nothing the sun sees: the 4096 px redraw cost Live one 300-450 ms frame per lens button (a moved camera still redraws it, through the shadow box in shadowTick) */
+ if (k !== 'cam') shadowDirty(); /* an orbit frame doesn't redraw the whole shadow map (shadowTick follows the camera) */
+ if (lqWas && k === 'scene') lqCards(); /* rebuilt flocks, tree layers and people get Live's card materials, GI on or off */
+ if (pt && !traced() && lqOn() && k === 'mat') {
+  sched.request('tracer', () => lqMat().catch(lqErr), 'lqmat'); /* a fog or colour slider: the tracer re-reads the materials, no scene rebuild */
+  return;
+ }
  if (pt && !traced() && lqOn() && k === 'scene') {
   /* the build holds the page for seconds (Forest Path: 3.6 s of BVH build, then a 1.9 s frame), and it used to start 300 ms after any change, in the middle of
      a slider drag or between two brush strokes. It now waits until the hands have been off for 800 ms; the cache it replaces lights the view until then */
@@ -2503,17 +2984,17 @@ const lqHide = tFloat(0).greaterThan(1); /* a maskNode that drops every fragment
 const lqSheen = new Map(),
  /* Live: cards (alpha-tested) get a per-pixel temporal noise threshold instead of the hard cut (shadows keep material.alphaTest), so TRAA resolves soft edges like the tracer's stochastic alpha */
  lqCards = () =>
-  objs.traverse(o => {
+  [objs, LIFE].forEach(g => g.traverse(o => {
    if (!o.isMesh) return;
    [o.material].flat().forEach(m => {
     if (m?.userData.tslot && (m.alphaHash || m.userData.ah)) return lqSlot(m);
     if (!m || !(m.alphaTest > 0 || m.userData.at != null)) return;
-    const w = lqWas ? lqAN : null;
+    const w = lqWas && !m.alphaHash ? lqAN : null; /* hashed-alpha far twins already discard stochastically: a second noise cut thinned them twice */
     if (m.alphaTestNode === w) return;
     m.alphaTestNode = w;
     m.needsUpdate = true;
    });
-  }),
+  })),
  /* Live: the editor's bird motion blur is K time-slot copies dithered by alphaHash (birds.js, tslot = K * 16 + i + 1). Live's TRAA can't resolve that noise on a bird that moves every frame
     (grainy birds), so Live draws only the middle slot, solid, and its camera pass blurs the motion */
  lqSlot = m => {
@@ -2534,24 +3015,21 @@ const lqSheen = new Map(),
   $('mLive').classList.toggle('on', mode === 'edit' && lq);
  },
  lqMats = () => {
-  snowMat.roughnessNode = null;
-  snowMat.emissiveNode = sssN;
-  if (lqWas && S.render.lq.sparkle) applySnowSparkle(snowMat, { sunDir: sunU, strength: 1.2 });
-  snowMat.needsUpdate = true;
+  /* needsUpdate only where a node changes: each one recompiles the material's pipelines */
+  const sn = (m, r, e) => (m.roughnessNode !== r || m.emissiveNode !== e) && Object.assign(m, { roughnessNode: r, emissiveNode: e, needsUpdate: true });
+  sn(snowMat, null, sssN);
+  /* sunC = sun colour × intensity: / 0.35 keeps the default sun (0.35) at the old fixed-colour strength 1.2, as snowLiveN does */
+  if (lqWas && lqQ().sparkle) applySnowSparkle(snowMat, { sunDir: sunU, sunColor: sunC, strength: PAVE_SPARKLE.strength, pin: PAVE_SPARKLE });
   /* branch snow (TSNOW) is a clone made at tree build: it follows snowMat's Live nodes like the terrain, else the clumps on the crowns missed the sparkle and read dimmer than the ground */
-  if (TSNOW) {
-   TSNOW.roughnessNode = snowMat.roughnessNode;
-   TSNOW.emissiveNode = snowMat.emissiveNode;
-   TSNOW.needsUpdate = true;
-  }
-  objs.traverse(o => {
+  if (TSNOW) sn(TSNOW, snowMat.roughnessNode, snowMat.emissiveNode);
+  /* snow clones elsewhere (lake / stream bank skirt, tree wells, rock / spruce snow, macro skirt, track prints: snowmat.js's snowMat.clone flags them userData.snowL) take the nodes like a patch. scene: objs, LIFE, shore, macro all sit under it */
+  scene.traverse(o => {
    const m = o.isMesh && o.material;
    if (!m?.isMeshPhysicalMaterial) return;
    /* a person's trail patch is snow, not clothing: no sheen (glowed as a pale square at grazing angles), and it follows snowMat's Live nodes like the terrain */
-   if (o.userData.patch) {
-    m.roughnessNode = snowMat.roughnessNode;
-    m.emissiveNode = snowMat.emissiveNode;
-    m.needsUpdate = true;
+   /* roof / prop snow (propmats.js snowClone) too, but with the sparse, dimmer, footprint-faded glint (snowmat.js snowLiveN): the ground's read as salt on far roofs */
+   if (o.userData.patch || m.userData.snowW || m.userData.snowL) {
+    sn(m, snowMat.roughnessNode, m.userData.snowW ? (m.userData.poolE ? snowLiveN().add(m.userData.poolE) : snowLiveN()) : snowMat.emissiveNode);
     return;
    }
    let p = o;
@@ -2566,7 +3044,7 @@ const lqSheen = new Map(),
    lqSheen.forEach(([s, r], m) => ((m.sheen = s), (m.sheenRoughness = r)));
    lqSheen.clear();
   }
-  planarSet(lqWas && S.render.lq.planar, waterMat);
+  planarSet(lqWas && lqQ().planar, waterMat);
   scene.traverse(
    o =>
     o.isMesh &&
@@ -2578,7 +3056,7 @@ const lqSheen = new Map(),
   );
  };
 /* Live GI needs the tracer's BVH: keep a path-tracer scene built in edit mode. cardMats(true) swaps the water / card materials for the tracer's during setScene, back afterwards */
-const lqOn = () => lqWas && S.render.lq.gi !== false;
+const lqOn = () => lqWas && lqQ().gi !== false;
 /* the DDGI kernel binds 41 sampled textures and 9 storage buffers next to the tracer's own: below that the pipeline fails to build, so GI goes off with a toast instead */
 const lqLimitsOk = () => {
  const L = renderer.backend?.device?.limits;
@@ -2586,48 +3064,76 @@ const lqLimitsOk = () => {
 };
 function lqErr(e) {
  console.warn('lq setScene', e);
- if (S.render.lq.gi === false) return;
- S.render.lq.gi = false;
+ lqBuild = false;
  lqGiOk = false;
+ if (e?.tooLarge) return fail(e.message); /* the scene is too big for the tracer: the next scene change retries */
+ if (giBad) return;
+ giOff('Live GI is off: this GPU or browser cannot build the GI cache');
+}
+/* GI off for this session only (giBad, see lqQ); the saved scene keeps its setting */
+function giOff(msg) {
+ giBad = true;
+ lqGiOk = false;
+ giObj?.dispose();
+ giObj = null;
  lqReset();
- toast('Live GI is off: this GPU or browser cannot build the GI cache');
+ toast(msg);
 }
 let giObj = null,
- lqBusy = false /* the tracer's materials and full-detail trees are swapped in for a scene build: the loop draws nothing meanwhile */,
- lqGiOk = false;
+ lqGiOk = false,
+ lqBuild = false;
 const lqGi = () => (giObj ??= ddgi({ renderer, scene, sun, sky: LQSKY, ground: Ht })),
  lqScene = () =>
-  (PTQ = PTQ.catch(() => {}).then(wellsIdle).then(async () => {
+  (PTQ = PTQ.catch(() => {}).then(wellsIdle).then(treesDone).then(async () => {
+   /* treesDone: an opening scene's layers are all built (open queue) before the GI scene is, so no layer lands mid-setScene and GI builds once, not per layer */
    if (!lqOn()) return;
-   if (!lqLimitsOk()) {
-    S.render.lq.gi = false;
-    lqReset();
-    return toast('Live GI is off: this GPU has too few texture / buffer slots (needs 41 / 9)');
-   }
+   if (!lqLimitsOk()) return giOff('Live GI is off: this GPU has too few texture / buffer slots (needs 41 / 9)');
    ensurePT();
    lodTr = true;
    applyLOD(pcam);
+   lqBuild = true; /* the loop skips Live frames while the tracer's materials are on (loopFn) */
    cardMats(true);
    const fg = allFog();
    fg.forEach(b => ((b.material = b.userData.trace), (b.visible = false))); /* the raster volume material's screen-depth graph can't compile in a compute kernel */
-   lqBusy = true;
    try {
     await pt.setScene(scene, pcam);
-    lqGi().update(pcam, pt); /* the cache kernel builds its material graphs on first use: do it while the tracer's materials are on, not the raster TSL ones */
-    lqGiOk = lqOn(); /* Live may have been switched off while the scene built */
+    const ok = lqGi().update(giCamOf(), pt); /* the cache kernel builds its material graphs on first use: do it while the tracer's materials are on, not the raster TSL ones */
+    if (lqOn() && ok !== false) lqGiOk = true; /* Live left during the build, or the update did not run: stays off */
    } finally {
-    lqBusy = false;
     if (!traced()) fg.forEach(b => (b.material = b.userData.raster));
     if (!traced()) cardMats(false);
+    lqBuild = false;
     lqCards();
     lodTr = false;
     lodP = null;
     wake = performance.now();
    }
   })),
+ /* 'mat' in Live with GI: the tracer re-reads the materials (vendor/gpt updateMaterials), with its card / impostor materials on like setScene; after any queued build */
+ lqMat = () =>
+  (PTQ = PTQ.catch(() => {}).then(() => {
+   if (!lqOn() || !lqGiOk) return;
+   lqBuild = true; /* like lqScene: the loop draws nothing while the tracer's materials are on */
+   cardMats(true);
+   const fg = allFog();
+   fg.forEach(b => ((b.material = b.userData.trace), (b.visible = false)));
+   try {
+    pt.updateMaterials();
+    giObj?.thaw?.(); /* the probes re-trace the new materials */
+    giObj?.update(giCamOf(), pt);
+   } catch (e) {
+    lqErr(e);
+   } finally {
+    if (!traced()) fg.forEach(b => (b.material = b.userData.raster));
+    if (!traced()) cardMats(false);
+    lqBuild = false;
+    lqCards();
+    wake = performance.now();
+   }
+  })),
  fogOn = scene.fogNode,
  lqFog = () => {
-  const w = lqWas && S.render.lq.froxel !== false ? null : fogOn;
+  const w = fogOn; /* Live keeps the editor fogNode: pass() zeroes it per pane with FOGE where the pipe fogs the frame itself (froxel, or the volume fallback) */
   if (scene.fogNode === w) return;
   scene.fogNode = w;
   scene.traverse(o => o.material && [o.material].flat().forEach(m => (m.needsUpdate = true)));
@@ -2638,7 +3144,7 @@ function lqSync() {
  if (on === lqWas) return;
  lqWas = on;
  lqFog();
- if (on && S.render.lq.gi !== false) {
+ if (on && lqQ().gi !== false) {
   ensurePT();
   sched.request('tracer', () => lqScene().catch(lqErr), 'rebuild', 100);
  }
@@ -2654,7 +3160,7 @@ function lqSync() {
  applyArt(); /* Live shows the art grade like Render: the look is part of the final image */
  if (!on) {
   lqReset();
-  scene.environmentIntensity = S.sky.intensity;
+  scene.environmentIntensity = S.sky.intensity * envK(S);
   bounce.visible = true;
   if (pt) {
    pt.updateEnvironment(); /* the tracer's scene was built (or updated) while Live had the env and the hemisphere stand-in turned down */
@@ -2667,6 +3173,7 @@ function lqSync() {
 function setLq(on) {
  const P = structuredClone(PN);
  P.p.forEach(q => (on ? q.sh === 'ed' && q.c !== 'top' && (q.sh = 'live') : q.sh === 'live' && (q.sh = 'ed')));
+ if (!on) P.p.forEach(q => delete q.lv); /* Live off: Top panes forget they were Live */
  if (mode !== 'edit') return (PN = normPanes(P)), (lq = on), setMode('edit');
  setPanes(P);
 }
@@ -2709,7 +3216,7 @@ async function setMode(m) {
   t0 = performance.now();
  } else {
   lodP = null;
-  cardMats(false);
+  PTQ.catch(() => {}).then(() => !traced() && cardMats(false)); /* after a queued tracer build, which needs its card materials on */
   $('hud').textContent = '';
   rViewReset();
   setPanes(prevView ?? PN);
@@ -2749,6 +3256,7 @@ setInterval(async () => {
 // ---------- view / selection ----------
 function setPanes(P) {
  PN = normPanes(P);
+ if (mode === 'edit') PN.p.forEach(q => q.lv && q.c !== 'top' && (lq && q.sh === 'ed' && (q.sh = 'live'), delete q.lv)); /* a Live pane that went Top and came back is Live again while Live is on */
  localStorage.setItem('fs.panes', JSON.stringify(PN));
  const E = eff(),
   f = E.p[E.f];
@@ -2756,7 +3264,7 @@ function setPanes(P) {
  active = CAMS[f.c];
  if (mode === 'edit') {
   S.render.live = live();
-  const l = visP().some(q => q.sh === 'live');
+  const l = visP().some(q => q.sh === 'live' || q.lv); /* a Live pane gone Top (lv) keeps Live on */
   if (l !== lq) (lq = l), lqSync();
  }
  lqUI();
@@ -2769,6 +3277,8 @@ function setPanes(P) {
  document.querySelectorAll('#views button').forEach(b => b.classList.toggle('on', SPL[E.s] === 1 && b.dataset.v === view));
  document.querySelectorAll('#paneL button').forEach(b => b.classList.toggle('on', b.dataset.s === E.s));
  $('lens').classList.toggle('on', camVis());
+ const hv = SURF[hovI];
+ if (hv?.matches(':hover') && hv.style.display !== 'none' && !tc.dragging) paneIn(hv); /* keys or a menu gave the pane under the pointer another camera: its controls and hoverCam follow (paneIn keeps a mid-drag control) */
 }
 // a pane object, or the old view names: one view ('3d' | 'top' | 'cam'), 'split' = top beside the camera. With several panes a name sets the pane under the pointer (or the focused one)
 function setView(v) {
@@ -2787,6 +3297,7 @@ function setPane(i, o) {
   q = P.p[i];
  if (o.sh === 'render') P.p.forEach(p => p.sh === 'render' && (p.sh = lq ? 'live' : 'ed')), (q.c = 'cam');
  if (o.c && o.c !== 'cam' && q.sh === 'render') q.sh = lq ? 'live' : 'ed';
+ if (o.sh) delete q.lv; /* a shading picked by hand forgets the Live a Top pane remembers */
  Object.assign(q, o);
  P.f = i;
  setPanes(P);
@@ -2801,14 +3312,16 @@ function paneMenu(i, k, x, y) {
 }
 function paneDrag(e, ax) {
  e.preventDefault();
+ document.documentElement.setPointerCapture(e.pointerId); /* keeps the drag outside the window; not on the divider: layout() rebuilds it each move, which would release the capture */
  const o = $('panes').getBoundingClientRect(),
   mv = ev => {
    PN[ax] = Math.min(0.85, Math.max(0.15, ax === 'x' ? (ev.clientX - o.left) / o.width : (ev.clientY - o.top) / o.height));
    layout();
   },
-  up = () => (removeEventListener('pointermove', mv), removeEventListener('pointerup', up), setPanes(PN));
+  up = () => (removeEventListener('pointermove', mv), removeEventListener('pointerup', up), removeEventListener('pointercancel', up), setPanes(PN));
  addEventListener('pointermove', mv);
  addEventListener('pointerup', up);
+ addEventListener('pointercancel', up);
 }
 const ctlOn = (on = true) => {
  const u = c => PR.some(q => q.cam === c);
@@ -2824,15 +3337,16 @@ function tcTo(el) {
  tc.showY = el.cam !== tcam || tc.mode !== 'translate';
 }
 // orbit / fly controls and the gizmo follow the pane under the pointer; a press focuses it
+function paneIn(el) {
+ hovI = el.pane;
+ hoverCam = el.cam === pcam;
+ const c = el.cam === ecam ? ctlE : el.cam === tcam ? ctlT : ctlC;
+ if (c.domElement !== el && !(c.state > -1)) c.connect(el);
+ fitCam(PR[el.pane]);
+ tcTo(el);
+}
 SURF.forEach(el => {
- el.addEventListener('pointerenter', () => {
-  hovI = el.pane;
-  hoverCam = el.cam === pcam;
-  const c = el.cam === ecam ? ctlE : el.cam === tcam ? ctlT : ctlC;
-  if (c.domElement !== el && !(c.state > -1)) c.connect(el);
-  fitCam(PR[el.pane]);
-  tcTo(el);
- });
+ el.addEventListener('pointerenter', () => paneIn(el));
  el.addEventListener('pointerleave', () => (hoverCam = false));
  el.addEventListener(
   'pointerdown',
@@ -2847,22 +3361,38 @@ SURF.forEach(el => {
   true
  );
 });
+/* the view direction the LIFE layer was built at: lifeC is a new vector per build (nature.js lifeClear), and between two settles the camera stood still, so a build since the last settle saw the last settle's direction */
+let lifeK = null,
+ lifeD = null,
+ lastD = null;
 const camSettled = () => {
- /* view-tier jobs run when the camera settles: the life layer follows the camera past 15 m */
- if (lifeC && pcam.position.distanceTo(lifeC) > 15) sched.request('view', lifeQ, 'life.view');
+ const dv = pcam.getWorldDirection(new THREE.Vector3());
+ if (lifeC !== lifeK) {
+  lifeK = lifeC;
+  lifeD = (lastD ?? dv).clone();
+ }
+ lastD = dv;
+ fogFollow();
+ /* view-tier jobs run when the camera settles: the life layer follows the camera past 15 m, and a turn past ~20 deg (the blown-snow veils are baked to the build camera's orientation) */
+ if (lifeC && (pcam.position.distanceTo(lifeC) > 15 || (S.snowfall.blow && dv.dot(lifeD) < 0.94))) sched.request('view', lifeQ, 'life.view');
  aimSun();
  if (S.cam.af) applyCam();
- if (S.snowfall.on) buildSnow();
+ /* the flakes ride with the camera (fog.js snowAt): a rebuild only for a new lens (the build's spread, userData.b.h = tan(fov / 2) * 1.15), else every flake jumped when the camera stopped */
+ const sb = snowMesh?.userData.b;
+ if (S.snowfall.on && (!sb || Math.abs(sb.h - Math.tan((pcam.fov * Math.PI) / 360) * 1.15) > 1e-4)) buildSnow();
+ else snowAt(S.anim.t);
  objs.traverse(o => o.userData.relight?.());
  sched.camSettled();
 };
 ctlC.addEventListener('change', () => {
  dirty('cam');
+ snowAt(S.anim.t); /* the flakes follow the camera while it moves (no-op without snowfall) */
 });
 ctlC.addEventListener('end', () => {
  camSettled();
  commit();
 });
+ctlE.addEventListener('end', aimSun); /* a Live pane on the editor camera: the shadow box follows it (aimSun centres on viewCam) */
 tc.addEventListener('dragging-changed', e => ctlOn(!e.value));
 tc.addEventListener('objectChange', () => {
  const o = tc.object;
@@ -2986,7 +3516,7 @@ let frT = 0;
 function frameTo(c, r) {
  if (active === tcam) {
   ctlT.target.set(c.x, 0, c.z);
-  tcam.position.set(c.x, 600, c.z);
+  tcam.position.set(c.x, topY(), c.z);
   return;
  }
  if (active !== ecam) setView('3d'); /* looking through the shot camera: frame in the 3D view, as Blender's Numpad . leaves camera view */
@@ -3814,6 +4344,26 @@ function treeParts(g, p) {
    .onFinishChange(v => (editTree(p, e.node, e.param, v), redo()));
  }
 }
+/* the house layer's group (graph/lib/houseGroups.js): one swap dropdown per part (shape, walls, roof: take it from another style) and the group's few sliders (edits go to p.gp) */
+function houseGroupGui(g, p) {
+ if (!sel) return;
+ const o = sel,
+  own = p.style || 'plasterTown',
+  f = g.addFolder('House group'),
+  redo = () => (build(o), commit(), GW?.refresh());
+ for (const slot of HOUSE_SLOTS)
+  f.add({ v: p.parts?.[slot] || own }, 'v', STYLE_IDS)
+   .name('Swap ' + slot)
+   .onChange(v => (swapHousePart(p, slot, v), redo()));
+ const gr = houseParts(p);
+ for (const e of gr.exposed) {
+  const n = gr.nodes.find(m => m.id === e.node),
+   d = nodeReg.get(n?.type)?.ins[e.param]?.desc || {};
+  f.add({ v: n.params[e.param] }, 'v', d.min ?? 0, d.max ?? Math.max(1, n.params[e.param] * 3), d.step ?? 0.01)
+   .name(e.label)
+   .onFinishChange(v => (editHouse(p, e.node, e.param, v), redo()));
+ }
+}
 export function objPanel() {
  // one of the panel's native dropdowns is open on the same object: rebuilding now orphans it and the pick lands on the destroyed select (jumps back); rebuild once it closes
  if (pkOpen?.isConnected && document.activeElement === pkOpen && sel === pObj) {
@@ -3907,7 +4457,7 @@ export function objPanel() {
    objGui.add({ s: () => explode(sel) }, 's').name('Separate into single people');
   },
   model: () => {
-   objGui.add(p, 'asset', [...MODELS.keys()]).name('Model');
+   objGui.add(p, 'asset', [...MODELS.keys(), ...MODELS.lazy.keys()]).name('Model');
    objGui.add(p, 'scale', 0.01, 10, 0.01).name('Scale');
    if (modelRig(p.asset)) {
     objGui.add({ e: () => editPose(sel) }, 'e').name('Pose…');
@@ -3917,6 +4467,7 @@ export function objPanel() {
   },
   scatter: () => {
    objGui.add(p, 'type', ['dry grass', 'reeds', 'branches', 'rocks']).name('Type');
+   objGui.add(Object.assign(p, { pattern: p.pattern ?? 'clumps' }), 'pattern', ['clumps', 'ring', 'line']).name('Pattern');
    area(2000, 200, 200);
    objGui.add(p, 'scale', ...OLIM.scatter.scale, 0.01).name('Size');
    objGui.add(p, 'seed', 1, 999, 1).name('Variation (seed)');
@@ -3953,6 +4504,11 @@ export function objPanel() {
    objGui.add(p, 'seed', 1, 999, 1).name('Variation (seed)');
    objGui.add(p, 'snow', 0, 1, 0.01).name('Snow cover');
    objGui.add(p, 'party', 0, 15, 1).name('Shared walls');
+   objGui.add({ r: () => startDraw(sel) }, 'r').name(p.fp ? 'Redraw outline' : 'Draw outline');
+   if (p.fp) objGui.add({ r: () => (delete p.fp, build(sel), commit(), rb()) }, 'r').name('Clear outline');
+   /* the whole design (style, outline, swapped parts, node edits) as a place brush under "Yours": each stamp gets the next seed, so copies vary. null clears a part when the brush is applied to another house */
+   objGui.add({ r: () => newBR({ name: sel.name || 'My house', kind: 'place', obj: 'building', p: { ...structuredClone(p), fp: p.fp ?? null, parts: p.parts ?? null, gp: p.gp ?? null } }, 'Name for your house design') }, 'r').name('Save as brush');
+   houseGroupGui(objGui, p);
   },
   birds: () => {
    const o = sel;
@@ -3978,6 +4534,8 @@ export function objPanel() {
    if (flockRoute(o)) advanced.add(p, 'follow', ...OLIM.birds.follow, 0.01).name('Follow strength');
   },
   town: () => {
+   objGui.add(p, 'era', ['old', 'modern', 'mixed']).name('Era');
+   if (p.era === 'mixed') objGui.add(p, 'coreR', 20, Math.max(40, p.radius), 1).name('Old core radius (m)');
    objGui.add(p, 'radius', ...OLIM.town.radius, 1).name('Radius (m)');
    objGui.add(p, 'cells', ...OLIM.town.cells, 1).name('Districts');
    objGui.add(p, 'wall').name('City wall');
@@ -3985,6 +4543,8 @@ export function objPanel() {
    objGui.add(p, 'lanes', 0, 1, 0.01).name('Lanes');
    objGui.add(p, 'streetW', 3, 12, 0.5).name('Street width (m)');
    objGui.add(p, 'seed', 1, 999, 1).name('Variation (seed)');
+   const o = sel; /* a proxy object, so this change skips the rebuild (onFinishChange rebuilds only when e.object === p) */
+   objGui.add({ get light() { return p.light ?? 'auto'; }, set light(v) { p.light = v; townLit(o); dirty('scene'); } }, 'light', ['auto', 'on', 'off']).name('Lights (auto = at dusk)');
    objGui.add({ r: () => startDraw(sel) }, 'r').name('Draw boundary');
    objGui.add({ r: () => bakeTown(sel) }, 'r').name('Bake to buildings');
   },
@@ -4024,7 +4584,7 @@ export function objPanel() {
   const MAIN = {
    building: ['Style', 'Footprint', 'Floors (0 = from style)', 'Roof', 'Snow cover'],
    streets: ['Era', 'Layout', 'Snow cover', 'Lamps lit', 'Furniture'],
-   town: ['Radius (m)', 'Districts', 'Draw boundary', 'Bake to buildings'],
+   town: ['Era', 'Old core radius (m)', 'Radius (m)', 'Districts', 'Lights (auto = at dusk)', 'Draw boundary', 'Bake to buildings'],
    trail: ['Length (m)', 'Walkers', 'Snow depth (m)', 'Redraw path', 'Draw a path for it', 'Figure at trail end']
   }[sel.userData.kind];
   const rest = MAIN && objGui.controllers.filter(c => !MAIN.includes(c._name));
@@ -4088,7 +4648,7 @@ export const dup = o => {
   .onChange(() => {
    snowLook();
    dirty('mat');
-  });
+  }); /* the settling bump (scaled by tex) is rebuilt on release: tf.onFinishChange re() */
  tf
   .add(
    {
@@ -4101,22 +4661,30 @@ export const dup = o => {
    'c'
   )
   .name('Clear sculpted hills');
- tf.onFinishChange(re);
+ tf.onFinishChange(e => e.property === 'tex' && re()); /* the elevation map and contour spacing are an overlay: no terrain rebuild */
  const sn = w.addFolder('Sun');
  sn.add(S.sun, 'elev', ...LIM.sun.elev, 0.5).name('Sun height (°)');
  sn.add(S.sun, 'azim', 0, 360, 1).name('Sun direction (°)');
  sn.add(S.sun, 'intensity', ...LIM.sun.intensity, 0.01).name('Sun strength');
  sn.addColor(S.sun, 'color').name('Sun colour');
  sn.onChange(applySun);
+ const cl = w.addFolder('Clouds');
+ cl.add(S.clouds, 'cover', ...LIM.clouds.cover, 0.01).name('Cloud cover (0 = off)');
+ cl.add(S.clouds, 'dark', ...LIM.clouds.dark, 0.01).name('Storm darkness');
+ cl.add(S.clouds, 'streak', ...LIM.clouds.streak, 0.01).name('Long-exposure streaks');
+ cl.add(S.clouds, 'dir', 0, 360, 1).name('Cloud direction (°)');
+ cl.onChange(applyClouds);
+ cl.close();
  const fg = w.addFolder('Fog volume');
- fg.add(FV, 'm', ...LIM.fog.density.map(fogVis2m).reverse().map(Math.round), 1).name('Visibility (m)');
+ logSlider(fg.add(FV, 'm', 3, 10000, 0.1)).name('Visibility (m)'); /* half of the slider is 3-50 m */
  fg.onChange(() => world.atmosphere('fog'));
  const wf = w.addFolder('Wind');
  wf.add(S.wind, 'sway', ...LIM.wind.sway, 0.05).name('Tree sway (0 = off)').onFinishChange(swaySync);
  wf.add(S.wind, 'strength', ...LIM.wind.strength, 0.05).name('Wind strength').onChange(applySwayWind);
- wf.add(S.wind, 'dir', -180, 180, 1).name('Wind direction (°)').onChange(applySwayWind);
+ wf.add(S.wind, 'dir', -180, 180, 1).name('Wind direction (°)').onChange(applySwayWind).onFinishChange(() => S.world.on && worldChanged(false, true));
  wf.add(S.wind, 'keys', 1, 9, 2).name('Motion-blur samples (1 = off)').onFinishChange(() => dirty('scene'));
  wf.close();
+ worldGui(w, freezeWorld);
  const sf = w.addFolder('Snowfall');
  FEATURES.forEach(f => f.gui?.snowfall?.(sf, S.snowfall));
  sf.onFinishChange(() => {
@@ -4196,10 +4764,18 @@ export const dup = o => {
  r.add(S.render, 'denoise').name('AI denoise').onChange(setDenoise);
  r.onFinishChange(applyRender);
  const lg = gui.addFolder('Live quality');
+ const LQC = {};
+ /* Slow device: the passes it forces (LOW.q) are greyed out, they no longer follow the checkbox */
+ const lqLowUI = () => Object.entries(LQC).forEach(([k, c]) => c.enable(!(LOW.on && k in LOW.q)));
  const LQG = new Proxy({}, { get: (_, k) => S.render.lq[k], set: (_, k, v) => ((S.render.lq[k] = v), true) }); /* S.render.lq is replaced on load: bind through S */
  for (const [k, n] of [['ssgi', 'Bounce light + soft shadows (GI, AO)'], ['ssr', 'Reflections (water, ice)'], ['planar', 'Planar water reflections'],['vol', 'Volumetric fog + sun shafts'], ['bloom', 'Bloom'], ['sparkle', 'Snow sparkle'], ['gi', 'Bounce light probes (GI)'], ['froxel', 'Fast fog (froxel)'], ['dof', 'Depth of field + motion blur'], ['sharpen', 'Sharpen'], ['contact', 'Contact shadows'], ['fogblur', 'Soft fog scatter']])
-  lg.add(LQG, k).name(n).onChange(() => (lqReset(), lqMats()));
+  LQC[k] = lg.add(LQG, k).name(n).onChange(() => (k === "gi" && (giBad = false), lqReset(), lqMats())) /* re-ticking GI retries after a failure */;
  lg.add(LQG, 'scale', ...LIM.render.lq.scale, 0.25).name('Effects resolution (×)').onFinishChange(lqReset); /* on release: every step of the drag rebuilt all pipelines */
+ lg.add(LOW, 'on').name('Slow device (this computer only)').onChange(() => {
+  lowApply();
+  lqLowUI();
+ });
+ lqLowUI();
  lg.close();
  const a = gui.addFolder('Art finish');
  a.add(S.art, 'preset', Object.keys(ART))
@@ -4211,14 +4787,18 @@ export const dup = o => {
   });
  a.add(S.art, 'inEditor').name('Show while editing');
  a.add(S.art, 'mono', 0, 1, 0.01).name('Black & white');
+ a.add(S.art, 'filter', ['none', ...Object.keys(BW)]).name('B&W lens filter');
  a.add(S.art, 'sepia', ...LIM.art.sepia, 0.01).name('Warmth');
  a.add(S.art, 'contrast', ...LIM.art.contrast, 0.01).name('Contrast');
+ a.add(S.art, 'pivot', ...LIM.art.pivot, 0.01).name('Contrast centre');
+ a.add(S.art, 'hiCon', ...LIM.art.hiCon, 0.01).name('Highlight contrast');
  a.add(S.art, 'bright', ...LIM.art.bright, 0.01).name('Brightness');
  a.add(S.art, 'lift', ...LIM.art.lift, 0.01).name('Raise black level');
  a.addColor(S.art, 'tint').name('Colour toning');
  a.add(S.art, 'tintAmt', ...LIM.art.tintAmt, 0.01).name('Colour toning amount');
  grainC = a.add(S.art, 'grain', grainMin(), LIM.art.grain[1], 0.01).name('Grain');
  a.add(S.art, 'vignette', ...LIM.art.vignette, 0.01).name('Vignette');
+ a.add(S.art, 'glare', ...LIM.art.glare, 0.01).name('Lamp glare (Live)');
  const aa = a.addFolder('Advanced');
  aa.add(S.art, 'paper', 0, 1, 0.01).name('Paper texture');
  aa.close();
@@ -4270,14 +4850,31 @@ export const dup = o => {
 }
 
 // ---------- scene presets: SCENES lives in src/scenes.js ----------
+/* camera on the ground H (pcam/ecam heights are relative); re-run once the world publishes, since H changes then */
+function placeCam(cam) {
+ const [x, y, z, tx, ty, tz] = cam;
+ pcam.position.set(x, y + H(x, z), z);
+ ctlC.target.set(tx, ty + H(tx, tz), tz);
+ pcam.lookAt(ctlC.target);
+ ecam.position.set(x + 25, y + 18 + H(x, z), z + 30);
+ ctlE.target.copy(ctlC.target);
+}
+let pendScene = null, /* the last loaded scene, until the macro world publishes (the world is built 600 ms later) */
+ aimed = false; /* applyState of a scene turned toward the published world (reseatScene): that world stays, nothing waits for it */
+let applied = false; /* no scene picked yet (boot, home open): the loop draws nothing and nothing is planted */
 function applyState(st, keepHist) {
  /* keepHist: stay one undoable step instead of starting a new history */
+ applied = true;
  endTool();
+ if (anim.playing) anim.pause(); /* a playing timeline would move the old scene's keys over the new one */
+ if (lqWas) lqGiOk = false; /* Live: the GI cache is the old scene's until lqScene rebuilds it */
+ if (lqWas && !keepHist) giObj?.reset?.(); /* a real scene open: every probe restamped */
  if (!keepHist) {
   $('layerFilter').value = '';
   $('out').scrollTop = 0;
  }
  objs.children.slice().forEach(del);
+ const sg = shapesFrom();
  NTH = st?.objs?.reduce?.((n, o) => n + (o?.[0] === 'trees' ? (o[1]?.pts?.length ?? o[1]?.count ?? 0) : 0), 0) ?? 0; /* the whole scene's tree count, known before its layers are built */
  const d = DEF();
  if (!st || typeof st !== 'object') st = {};
@@ -4288,13 +4885,17 @@ function applyState(st, keepHist) {
  };
  if (!st.u)
   st = { ...st, objs: st.objs.map(o => (o[0] === 'trees' ? [o[0], { ...o[1], scale: Math.min(2, (o[1].scale ?? 0.45) / 0.45) }, ...o.slice(2)] : o)) };
+ ROOF_LOD.at[0] = [st.cam[0], st.cam[2], ROOF_LOD.at[0][2], ROOF_LOD.at[0][3]]; /* fine roof snow around the scene's saved camera (build time only) */
  GW?.load(st);
  for (const k in d) k === 'graph' ? (S.graph = '') : Object.assign(S[k], d[k], st.s?.[k] || {});
+ S.render.lq = { ...d.render.lq, ...st.s?.render?.lq }; /* a save without newer Live keys keeps their defaults (the assign above is shallow) */
  clampS(...Object.keys(d));
  const arr = x => (Array.isArray(x) ? structuredClone(x) : []);
  S.shots = arr(st.s?.shots);
  S.anim.keys = arr(st.s?.anim?.keys);
- buildTerrain();
+ const wv = aimed ? -1 : S.world.on || MF.M ? MF.ver : -1; /* the world this scene stands on publishes later: its rebuild builds the terrain then */
+ openQueue(wv);
+ wv < 0 && buildTerrain();
  GW?.synced();
  st.objs.forEach(o => addObj(...o));
  GW?.synced(); /* the tree layers' graph nodes exist only now */
@@ -4302,12 +4903,8 @@ function applyState(st, keepHist) {
  const birds = () => objs.children.filter(o => o.userData.kind === 'birds').forEach(build);
  birds(); /* perched birds read the trees layers, which may come later in the list, and grow in the workers: again once they are in */
  TB.size && treesDone().then(birds);
- const [x, y, z, tx, ty, tz] = st.cam;
- pcam.position.set(x, y + H(x, z), z);
- ctlC.target.set(tx, ty + H(tx, tz), tz);
- pcam.lookAt(ctlC.target);
- ecam.position.set(x + 25, y + 18 + H(x, z), z + 30);
- ctlE.target.copy(ctlC.target);
+ treesDone().then(() => (trimCaches(shapesPrune(sg)), impRelease())); /* the last scene's tree shapes, cached geometry, BVHs and impostor bake meshes go */
+ placeCam(st.cam);
  world.sky('both');
  world.atmosphere('fog');
  applyRender();
@@ -4317,13 +4914,46 @@ function applyState(st, keepHist) {
  layout();
  sync();
  setPanes(legacyPanes(st));
+ const [, , , tx, , tz] = st.cam;
  ctlT.target.set(tx, 0, tz);
- tcam.position.set(tx, 600, tz);
+ tcam.position.set(tx, topY(), tz);
  tcam.zoom = 1;
  tcam.updateProjectionMatrix();
  select(null);
  renderShots();
  keepHist || resetHist();
+ commit();
+ if (aimed) return;
+ pendScene = S.world.on || MF.M ? structuredClone(st) : null; /* a copy: reseatScene edits it, and presets come straight from SCENES */
+ worldChanged();
+}
+/* world published after a scene load: objects were re-grounded by buildTerrain (wireMacro rebuild); the camera, and an aimWorld scene, follow */
+const reseatScene = () => {
+ const st = pendScene;
+ pendScene = null;
+ if (!st) return;
+ if (st.aimWorld && macro.S) {
+  st.aimWorld = false;
+  st.s = { ...st.s, world: { ...S.world, ...st.s?.world, wx: S.world.wx, wz: S.world.wz } };
+  if (aimWorld(st, macro.S.M, macro.H)) {
+   aimed = true;
+   try {
+    return applyState(st, true);
+   } finally {
+    aimed = false;
+   }
+  }
+ }
+ placeCam(st.cam);
+ pcam.updateMatrixWorld();
+ dirty('scene');
+};
+/* "Generate world": unedited frozen tree layers out, the macro rule's window layers in (forest.js freezeWindowTrees) */
+function freezeWorld() {
+ const cur = objs.children.map(o => [o.userData.kind, o.userData.p, o.position.toArray(), o.rotation.y, o.scale.x]);
+ const next = freezeWindowTrees(cur);
+ objs.children.slice().forEach((o, i) => next.includes(cur[i]) || del(o));
+ next.filter(o => !cur.includes(o)).forEach(o => addObj(...o));
  commit();
 }
 const serialize = () => ({
@@ -4345,10 +4975,29 @@ function legacyPanes(st) {
 }
 // New scene (src/home.js, src/ui/newdlg.js): the dialog hands over a spec ({ type: 'preset' | 'forest' | 'inspire' | 'blank', ... }); one applyState builds it, with a fresh history.
 // Inspire (src/inspire.js): seed + mood -> a framed scene
+/* in the macro world keep the world on; aim: turn the shot toward its most layered skyline (inspire.js aimWorld; only for Inspire scenes, as it does not turn rivers or paths). A no-op without the world */
+const inWorld = (st, aim = false) => {
+ if (S.world.on && macro.S) {
+  st.s.world = { ...S.world };
+  if (aim) aimWorld(st, macro.S.M, macro.H);
+ }
+ return st;
+};
+/* New scene with a world size (m): the world is built first so the scene can aim at it; 0 turns it off */
+const enterWorld = async size => {
+ if (!size) return void (S.world.on = false);
+ if (S.world.size !== size) S.world.wx = S.world.wz = null;
+ S.world.on = true;
+ S.world.size = size;
+ await buildWorld();
+ /* a build already queued (worldChanged's 600 ms timer) can take over from this one: wait for whichever finishes (a new world size builds its grid in a worker: a minute or more on a slow machine) */
+ for (let i = 0; i < 1200 && !macro.S && S.world.on; i++) await new Promise(r => setTimeout(r, 250));
+};
 const doInspire = (seed, mood) => {
  const st = inspire(seed, { mood }),
   a = st.s.art.preset;
  st.s.art = { preset: a, ...ART[a] };
+ inWorld(st, true);
  sceneName = 'Inspired ' + seed + ' · ' + st.mood;
  applyState(st);
  toast(st.mood + ', seed ' + seed);
@@ -4364,6 +5013,7 @@ const growForest = (seed, o, keep = true) => {
   st = forest(seed, o, { H, wd: (x, z) => GT.wd(x, z), rpts: () => GT.rpts() }),
   a = st.s.art.preset;
  st.s.art = { preset: a, ...ART[a] };
+ inWorld(st);
  sceneName = 'Forest ' + seed;
  const t2 = performance.now();
  applyState(st, keep);
@@ -4400,8 +5050,9 @@ export const createScene = async spec => {
  return exclusive(() =>
   busy(spec.type === 'preset' ? 'Building ' + spec.name + '…' : 'Growing the scene…', async () => {
    startScene(spec.type === 'preset' ? spec.name : spec.type === 'blank' ? 'Blank scene' : '');
-   if (spec.type === 'preset') applyState(SCENES[spec.name]);
-   else if (spec.type === 'blank') applyState(blankScene(spec));
+   if ('world' in spec) await enterWorld(spec.world);
+   if (spec.type === 'preset') applyState(inWorld(structuredClone(SCENES[spec.name])));
+   else if (spec.type === 'blank') applyState(inWorld(blankScene(spec)));
    else if (spec.type === 'inspire') doInspire(spec.seed, spec.mood);
    else {
     const i = growForest(spec.seed, spec.opts, false);
@@ -4436,12 +5087,23 @@ if (window.fs)
   setMode: (...a) => setMode(...a),
   setLq: on => setLq(on),
   LQLOD,
+  LOW,
+  lowApply,
   setView: v => setView(v),
   layout: () => layout(),
+  quick: o => quick(o),
   pass: () => ((wake = performance.now()), devPass()),
   frame: () => devPass() /* one Live frame without waking the editor loop (tools/live-audit/perf.js times it) */,
   ptScene: () => ptScene(),
-  grab: () => new Promise(r => (wantCap = c => c.toBlob(r, 'image/png'))),
+  grab: () =>
+   new Promise(r => {
+    if (multi() && mode === 'edit') {
+     snapBack = structuredClone(PN); /* captures run in one view only: as the snap button, the camera view, and the loop puts the panes back once captured */
+     setView(fromView('cam', PN));
+    }
+    wantCap = c => c.toBlob(r, 'image/png');
+    wake = performance.now(); /* an idle editor draws no frame to capture */
+   }),
   snapNow: () => new Promise(r => compose(canvas, true).toBlob(r, 'image/png')),
   treesDone: () => treesDone(),
   edSnap: async () =>
@@ -4450,21 +5112,47 @@ if (window.fs)
     devPass();
    })),
   /* one Live frame as the loop draws it, moving pipeline included (edSnap forces the settled one), captured: tools/live-audit/motion.js */
-  liveSnap: () =>
-   new Promise(r => {
+  /* after any queued Live GI build: devPass draws no frame while one runs (lqBuild), and with the recorder's loop paused nothing else would serve the capture */
+  liveSnap: async () => {
+   await PTQ.catch(() => {});
+   return new Promise(r => {
     wantCap = c => c.toBlob(r, 'image/png');
     capMv = true;
     devPass();
     capMv = false;
-   }),
+   });
+  },
+  lqReady: () => PTQ.catch(() => {}) /* the queued Live GI build is done (tools/live-audit/motion.js waits before its settle frames) */,
   lqState: () => ({ moving: lqMovingNow, pr: renderer.getPixelRatio(), w: renderer.domElement.width })
  });
+/* a frame drawn outside renderer.setAnimationLoop: advance the node frame as r187 Animation does each rAF, else per-frame nodes (TRAA jitter, time) never step */
+/* the crowd's distance LODs follow the camera pane each frame (the pipeline's cached render list does not run LOD.update itself) */
+const crowdLods = [];
+let lodN = 0;
+function crowdLodTick(cam) {
+ cam.updateMatrixWorld();
+ if (++lodN % 120 === 0)
+  for (let i = crowdLods.length - 1; i >= 0; i--) {
+   let a = crowdLods[i];
+   while (a.parent) a = a.parent;
+   if (a !== scene) crowdLods.splice(i, 1);
+  }
+ for (const l of crowdLods) l.update(cam);
+}
+function nfTick() {
+ const nf = renderer._nodes.nodeFrame;
+ nf.update();
+ renderer.info.frame = nf.frameId;
+}
 /* one frame of the camera pane as the loop draws it (the Live pipeline while Live is on), for the headless audit tools: a hidden page gets no requestAnimationFrame */
 function devPass() {
+ if (lqBuild) return; /* the tracer's materials are on: no frame (a quick render would accumulate them) */
+ nfTick();
  sun.shadow.needsUpdate = true;
  const q = PR.find(x => x.cam === pcam) ?? PR[0];
  fitCam(q);
- return pass(pcam, q.r, false, lq);
+ crowdLodTick(viewCam());
+ return pass(pcam, q.r, false, lq, PR.indexOf(q)); /* the loop's pane key: the same TRAA history */
 }
 // ---------- io ----------
 export async function saveFile(name, blob) {
@@ -4604,6 +5292,22 @@ $('snap').onclick = $('snapF').onclick = e => {
  }
  wantCap = e.currentTarget.id === 'snapF' ? 'film' : true;
 };
+$('qk').onclick = $('snapQ').onclick = async () => {
+ if (!lq || mode !== 'edit') return fail('Quick render needs Live mode');
+ const back = PN.s !== '1' || PN.p[0].c !== 'cam' ? structuredClone(PN) : null; /* a single non-camera Live pane switches to the camera view too */
+ if (back) setView(fromView('cam', PN));
+ const pl = anim.playing;
+ anim.pause(); /* a playing timeline would move the scene under the accumulation */
+ try {
+  saveFile(`forest-studio-quick-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.png`, await quick({ preset: $('qkp').value }));
+  $('qkp').querySelector('[value=final]').disabled = !finalOk(); /* 1+ Final: offered once a Good run finished in under 60 s */
+ } catch (e) {
+  if (e.message !== 'quick: cancelled') fail(e.message);
+ } finally {
+  if (pl) anim.play();
+ }
+ if (back) setView(back);
+};
 // Live video: the canvas as Live draws it, WebM at 30 fps and 12 Mbps; click again to stop and save
 let recLive = null,
  snapBack = null;
@@ -4614,6 +5318,7 @@ $('recLive').onclick = () => {
  recLive.ondataavailable = e => e.data.size && out.push(e.data);
  recLive.onstop = () => {
   const name = `forest-studio-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}-live.webm`;
+  recLive.stream.getTracks().forEach(t => t.stop()); /* the canvas capture keeps running otherwise */
   recLive = null;
   $('recLive').classList.remove('on');
   saveFile(name, new Blob(out, { type: 'video/webm' }));
@@ -4698,6 +5403,15 @@ gltf.register(parser => {
  parser.textureLoader = new THREE.TextureLoader(parser.options.manager).setCrossOrigin(parser.options.crossOrigin);
  return { name: 'fs_img_textures' };
 });
+function needModel(name) {
+ const u = MODELS.lazy.get(name);
+ if (!u) return;
+ MODELS.lazy.delete(name);
+ loadGLB(u).then(
+  g => addModel(name, g.scene),
+  e => fail(`Could not load ${name}: ${e.message}`)
+ );
+}
 // stand it on the ground; scans without normals (e.g. Meshy) get smooth ones
 function addModel(name, root) {
  root.traverse(c => {
@@ -4806,11 +5520,8 @@ fetch(AS + 'manifest.json', { cache: 'no-cache' })
  .then(r => (r.ok ? r.json() : {}))
  .then(m => {
   for (const [slot, chs] of Object.entries(m.textures || {})) for (const [ch, u] of Object.entries(chs)) TEX[slot] && setTex(slot, ch, AS + u);
-  for (const [name, u] of Object.entries(m.models || {}))
-   loadGLB(AS + (u.file ?? u)).then(
-    g => addModel(name, g.scene),
-    e => fail(`Could not load ${name}: ${e.message}`)
-   );
+  for (const [name, u] of Object.entries(m.models || {})) MODELS.lazy.set(name, AS + (u.file ?? u)); /* fetched on first use (needModel), not at boot */
+  objs.children.forEach(o => o.userData.kind === 'model' && needModel(o.userData.p.asset));
  })
  .catch(() => {});
 addEventListener('keydown', e => {
@@ -4958,6 +5669,7 @@ addEventListener('blur', () => {
  if (tool?.alt) tool.alt = false;
  keys.clear();
  if (flying) flyEnd();
+ if (drag) dragEnd(); /* a drag the window lost mid-way (alt-tab): no pointerup comes */
 });
 
 // ---------- viewport tools: place, draw trail, paint, handles, focus pick ----------
@@ -5252,17 +5964,18 @@ function hitGround(e) {
  const o = ray.ray.origin,
   d = ray.ray.direction,
   at = t => o.clone().addScaledVector(d, t),
-  on = q => ((q.y = Ht(q.x, q.z)), q);
+  Hh = groundH(Ht) /* world.on: M' beyond the window, Ht inside it, marched to 16 km */,
+  on = q => ((q.y = Hh(q.x, q.z)), q);
  if (d.y < -0.999) return on(o.clone());
- for (let t = 0, pv = 0; t < 1500; pv = t, t += 0.3 + t * 0.02) {
+ for (let t = 0, pv = 0; t < groundFar(); pv = t, t += 0.3 + t * 0.02) {
   const q = at(t);
-  if (q.y < Ht(q.x, q.z)) {
+  if (q.y < Hh(q.x, q.z)) {
    let a = pv,
     b = t;
    for (let k = 0; k < 20; k++) {
     const m = (a + b) / 2,
      s = at(m);
-    s.y < Ht(s.x, s.z) ? (b = m) : (a = m);
+    s.y < Hh(s.x, s.z) ? (b = m) : (a = m);
    }
    return on(at(b));
   }
@@ -5740,7 +6453,7 @@ export function startDraw(target, kind, flock) {
  begin(
   { type: 'draw', pts: [], target, k, flock, fly },
   'trail',
-  k === 'flight' ? 'Click two or more points, then choose Finish path' : `Click points for the ${{ trail: 'trail', fence: 'fence', river: 'river course', town: 'town boundary' }[k]} · drag for freehand · double-click or Enter finishes · Backspace removes the last point · Esc cancels`
+  k === 'flight' ? 'Click two or more points, then choose Finish path' : `Click points for the ${{ trail: 'trail', fence: 'fence', river: 'river course', town: 'town boundary', building: 'house corners' }[k]} · drag for freehand · double-click or Enter finishes · Backspace removes the last point · Esc cancels`
  );
  setLine(preview, []);
  tools.add(preview);
@@ -5774,6 +6487,8 @@ export function drawPreview() {
  if ((tool.k === 'river') !== !!rvLine.parent) rvShow(tool.k === 'river');
  const air = tool.k === 'flight',
   C = [...tool.pts, ...(tool.at && !tool.on ? [tool.at] : [])];
+ /* a house outline: straight walls, closed back to the first corner */
+ if (tool.k === 'building') return setLine(preview, C.length > 1 ? [...C, C[0]].map(v => new V3(v.x, Ht(v.x, v.z) + 0.1, v.z)) : []);
  const cv = new THREE.CatmullRomCurve3(
   C.map(v => new V3(v.x, air ? v.y + (tool.fly ?? DP.fly) : 0, v.z)),
   false,
@@ -5793,6 +6508,26 @@ function townFrom(P, T) {
  ground(o);
  build(o);
  select(o);
+}
+// a drawn house: the building moves to the outline's centre and keeps the corners in p.fp (house-local; graph/lib/houseGroups.js grows it with building.drawnFootprint)
+function houseFrom(P, T) {
+ endTool();
+ if (!T) return;
+ const c = P.reduce((a, v) => a.add(v), new V3()).divideScalar(P.length);
+ T.position.set(c.x, T.position.y, c.z);
+ /* the house turns to its longest drawn wall, so the outline sits square in the house's own frame (the roof snow mesh and the corner snap of building.drawnFootprint work along those axes) */
+ let ax = 0,
+  best = -1;
+ P.forEach((a, i) => {
+  const b = P[(i + 1) % P.length],
+   l = Math.hypot(b.x - a.x, b.z - a.z);
+  if (l > best) ((best = l), (ax = Math.atan2(-(b.z - a.z), b.x - a.x)));
+ });
+ T.rotation.y = ax;
+ T.userData.p.fp = P.map(v => loc(T, v));
+ ground(T);
+ build(T);
+ select(T);
 }
 // Bake to buildings: each lot spec becomes its own KIND.building layer (oriented rect on the ridge axis, same style / floors / roof / party walls / seed); the town layer is removed
 function bakeTown(o) {
@@ -5825,6 +6560,10 @@ export function finishDraw() {
  endTool();
  if (k === 'town') {
   townFrom(P, T);
+  return commit();
+ }
+ if (k === 'building') {
+  houseFrom(P, T);
   return commit();
  }
  if (T) {
@@ -5971,10 +6710,23 @@ document.querySelectorAll('#tools [data-t]').forEach(b => (b.onclick = () => set
 // camera: fly with WASD/QE, look with right drag (or left drag with the Camera tool), Shift/Space+drag = move sideways, wheel = move forward, Alt/Ctrl+wheel = lens zoom
 const flyable = () => mode === 'render' || hoverCam || (!multi() && view === 'cam');
 const townLayers = () => objs.children.filter(o => o.userData.kind === 'town' && o.userData.townSink);
+/* ground cover keeps off every town layer's streets, plaza, footprints and yards (features/groundEnv.js plantEnv) */
+export const townNoGrow = (x, z) => townLayers().some(o => townNoGrowAt(o, x - o.position.x, z - o.position.z));
+/* Walk stands on the ground anywhere on the 10 km map (Ht alone is the 450 m window's: past it the camera sank under the terrain) */
+const standH = (x, z) => Math.max(groundH(Ht)(x, z), S.world.on ? drawnH(x, z) : -Infinity);
 const eyeLevel = () => {
- const dy = Ht(pcam.position.x, pcam.position.z) + S.cam.eye + (townLayers().some(o => townStreetAt(o, pcam.position.x - o.position.x, pcam.position.z - o.position.z)) ? 0.05 : 0) - pcam.position.y;
+ const dy = standH(pcam.position.x, pcam.position.z) + S.cam.eye + (townLayers().some(o => townStreetAt(o, pcam.position.x - o.position.x, pcam.position.z - o.position.z)) ? 0.05 : 0) - pcam.position.y;
  pcam.position.y += dy;
  ctlC.target.y += dy;
+};
+/* the walker's own prints in a town's snow: one every ~0.7 m, a 400 print ring (sinks/townPrints.js); none on water or on a ploughed modern carriageway */
+const townWalk = o => {
+ const x = pcam.position.x - o.position.x,
+  z = pcam.position.z - o.position.z;
+ if (!liveDue(o, x, z, o.userData.p.radius)) return;
+ const k = townSurface(o, x, z);
+ if (k < 0 || wet(pcam.position.x, pcam.position.z)) return;
+ livePrint(o, x, z, Ht(pcam.position.x, pcam.position.z) - o.position.y, k);
 };
 function fly(dt) {
  const f = keys.has('w') - keys.has('s'),
@@ -5997,12 +6749,26 @@ function fly(dt) {
    pcam.position.z += dz;
    d.x += dx;
    d.z += dz;
+   townWalk(o);
   }
  ctlC.target.add(d);
  if (S.cam.walk) eyeLevel();
+ else {
+  const up = standH(pcam.position.x, pcam.position.z) + 0.3 - pcam.position.y; /* flying never goes under the ground */
+  if (up > 0) (pcam.position.y += up, ctlC.target.y += up);
+ }
  flying = true;
  dirty('cam');
 }
+/* every frame on the 10 km map: whatever moved the camera (wheel, drag, a tile that loaded higher), it never stays in the ground; Walk keeps its eye height */
+const keepAbove = () => {
+ if (!S.world.on || mode !== 'edit' || !macro.S) return;
+ const up = standH(pcam.position.x, pcam.position.z) + (S.cam.walk ? S.cam.eye : 0.3) - pcam.position.y;
+ if (!(up > 0.02)) return;
+ pcam.position.y += up;
+ ctlC.target.y += up;
+ dirty('cam');
+};
 function flyEnd() {
  flying = false;
  camSettled();
@@ -6028,7 +6794,8 @@ function pan(dx, dy) {
  dirty('cam');
 }
 const frame = $('frame');
-let wheelT = 0;
+let wheelT = 0,
+ focA = 0; /* the wheel lens zoom's unrounded focal */
 // render mode: wheel zooms and drag pans the finished pixels on screen (like an image viewer), so sampling never restarts; double-click resets
 let rz = 1,
  rt = [0, 0],
@@ -6110,13 +6877,15 @@ frame.addEventListener(
   e.preventDefault();
   e.stopPropagation();
   if (!e.ctrlKey && !e.altKey) {
-   const d = pcam.getWorldDirection(new V3()).multiplyScalar(-Math.max(-4, Math.min(4, e.deltaY * 0.02)) * (e.shiftKey ? 5 : 1));
+   const d = pcam.getWorldDirection(new V3()).multiplyScalar(-Math.max(-4, Math.min(4, e.deltaY * (e.deltaMode === 1 ? 16 : 1) * 0.02)) * (e.shiftKey ? 5 : 1)); /* deltaMode 1 = lines (Firefox) */
    pcam.position.add(d);
    ctlC.target.add(d);
    if (S.cam.walk) eyeLevel();
    dirty('cam');
   } else {
-   S.cam.focal = Math.round(Math.max(14, Math.min(300, S.cam.focal * Math.exp(-e.deltaY * 0.0012))));
+   if (Math.round(focA) !== S.cam.focal) focA = S.cam.focal; /* the focal changed elsewhere (slider, keys, a shot) */
+   focA = Math.max(14, Math.min(300, focA * Math.exp(-e.deltaY * (e.deltaMode === 1 ? 16 : 1) * 0.0012))); /* unrounded: small trackpad-pinch steps add up; deltaMode 1 = lines (Firefox) */
+   S.cam.focal = Math.round(focA);
    applyCam();
    sync();
   }
@@ -6353,9 +7122,14 @@ export function cancelStroke() {
   t.pts = [];
   setLine(preview, []);
  } else if (t.type === 'sculpt') sculptEnd();
- else if (t.type === 'lake') lakeEnd();
+ else if (t.type === 'lake') lakeLq();
  else strokeEnd();
 }
+/* a painted lake / ice stroke rebuilds the water and ice meshes (lkBuild runs a microtask later): Live's nodes (planar reflections, snow) go back on through water.js lkHook, at the end of every lkIce */
+function lakeLq() {
+ lakeEnd();
+}
+lkHook.fn = () => lqWas && lqMats();
 frame.addEventListener('pointermove', e => {
  if (mode !== 'edit' || e.timeStamp - stT < 60) return;
  stT = e.timeStamp;
@@ -6371,10 +7145,7 @@ frame.addEventListener(
  'pointerup',
  e => {
   if (drag) {
-   const d = drag;
-   drag = null;
-   d.type === 'pt' || d.type === 'skh' ? build(d.o) : camSettled();
-   commit();
+   dragEnd();
    return e.stopPropagation();
   }
   if (!tool?.on) return;
@@ -6383,11 +7154,19 @@ frame.addEventListener(
   if (tool.type === 'draw') drawPreview();
   else if (tool.type === 'sketch') skEnd();
   else if (tool.type === 'sculpt') sculptEnd();
-  else if (tool.type === 'lake') lakeEnd();
+  else if (tool.type === 'lake') lakeLq();
   else strokeEnd();
  },
  true
 );
+function dragEnd() {
+ const d = drag;
+ drag = null;
+ d.type === 'pt' || d.type === 'skh' ? build(d.o) : camSettled();
+ commit();
+}
+/* a cancelled touch or a lost capture (alt-tab mid-drag) ends the drag too, else the next plain move kept looking */
+['pointercancel', 'lostpointercapture'].forEach(t => frame.addEventListener(t, () => drag && dragEnd(), true));
 // lens bar, guides, walk
 function lensUI() {
  document.querySelectorAll('#lens [data-f]').forEach(b => b.classList.toggle('on', +b.dataset.f === Math.round(S.cam.focal)));
@@ -6496,6 +7275,17 @@ GW = wireGraph({
    treeDirty.forEach(o => o.parent && build(o));
    treeDirty.clear();
   },
+  /* house layer n the same way (lib/houseGroups.js); its transform stays the object's (moved in the viewport) */
+  houseEdit: (n, local, k, v) => {
+   const o = objs.children.filter(c => c.userData.kind === 'building')[n - 1];
+   if (!o || (!local && ['x', 'z', 'rot'].includes(k))) return;
+   editHouse(o.userData.p, local, k, v);
+   houseDirty.add(o);
+  },
+  houses: () => {
+   houseDirty.forEach(o => o.parent && build(o));
+   houseDirty.clear();
+  },
   sky: applySky,
   sun: applySun,
   wind: () => {
@@ -6511,8 +7301,15 @@ GW = wireGraph({
 });
 GW.synced();
 fieldPreview.attach(scene, Ht);
+wireMacro({ scene, Ht, tCol, farHills, rebuild: buildTerrain, refog: () => world.atmosphere('fog'), dirty });
+onMacro(() => {
+ reseatScene(); /* after wireMacro's own handler: the terrain is rebuilt first */
+ aimSun(); /* the macro world moved the ground: the shadow box re-aims */
+ /* plan 4a: frozen window layers follow the world. After a seed, cover, treeline or snowline change the unedited ones regenerate (edited layers stay) */
+ if (macro.S && objs.children.some(o => o.userData.kind === 'trees' && o.userData.p.gen && o.userData.p.gen.worldHash !== worldHash(macro.world))) freezeWorld();
+});
 initGraphDraw({ scene, Ht, ground: hitGround, rayOf: e => (pick(e) ? ray.ray : null), startBrush, setBrushSize: r => (B.paint.size = r), wake: () => (wake = performance.now()) });
-initLayerView({ scene, wake: () => (wake = performance.now()), roots: { terrain: () => [terrain], water: () => [water, shore], forest: () => objs.children.filter(o => ['trees', 'scatter', 'birds'].includes(o.userData.kind)), ground: () => LIFE.children.filter(o => o.name !== 'plants'), foliage: () => LIFE.children.filter(o => o.name === 'plants') } });
+initLayerView({ scene, wake: () => (wake = performance.now()), roots: { terrain: () => [terrain], water: () => [water, shore], forest: () => objs.children.filter(o => ['trees', 'scatter', 'birds'].includes(o.userData.kind)), houses: () => objs.children.filter(o => o.userData.kind === 'building'), ground: () => LIFE.children.filter(o => o.name !== 'plants'), foliage: () => LIFE.children.filter(o => o.name === 'plants') } });
 // ---------- animation timeline (anim.js, ui/Timeline.svelte): systems register fn(t) and follow the scene time ----------
 anim.init(() => S.anim);
 anim.on = () => ui.v++;
@@ -6666,10 +7463,13 @@ function tweenStep() {
 /* Live while the camera moves (LQM): a camera that moved in the last LQM.hold ms draws at LQM.scale resolution through a second pipeline without the passes in LQM.q;
    once it stops, the full pipeline takes over again with its TRAA history restarted and converges as before, so the settled image is the same. Both pipelines stay
    built (per camera, kind and size), so switching costs no shader build. console: fs.lqMove() reads / edits it */
-const LQM = { on: true, scale: 0.5, hold: 250, gi: true, seed: true, warm: true, slow: 4, d0: 4, q: { ssgiLite: true } },
+const LQM = { on: true, scale: 0.5, hold: 250, gi: true, seed: true, warm: true /* pre-build the moving pipeline while settled (pass) */, share: true /* still and moving pipelines share their screen probes (lqStore) */, slow: 4, d0: 4, q: { ssgiLite: true } },
  lqCamK = new Map(),
- lqLast = new Map();
-let lqFit = [1, 1],
+  lqLast = new Map(),
+ lqMv = new Map(), /* per pane + camera: moving at its last Live pane frame (multi-pane TRAA restart on a cut) */
+ lqJp = new Map(); /* per pane + camera: last frame's position and view direction (a jump cuts the history) */
+let lqGiN = 0,
+ lqFit = [1, 1],
  lqVP = null;
 /* var + function: the layout runs lqUnclip before this part of the module has run */
 var lqZ = null; /* the canvas's CSS size while the moving pipeline draws into a slightly larger, clipped one */
@@ -6680,50 +7480,108 @@ function lqUnclip() {
 }
 /* moved: the world matrix or the lens changed. The lens is read from the camera's own fields, not the projection matrix: its [0] holds the aspect, which the
    half-res drawing buffer rounds differently, so every switch between the two pipelines looked like a move and a still camera flipped between them every
-   LQM.hold ms (tools/live-audit/motion.py: hold .MMMMM.MMMMM). A pane resize wakes the loop on its own */
-/* slow: a move under LQM.slow full-res pixels a frame (rotation, plus translation seen at LQM.d0 m) stays on the full pipeline, whose TRAA reprojects it cleanly;
+   LQM.hold ms (tools/live-audit/motion.py: hold .MMMMM.MMMMM). A pane resize wakes the loop on its own.
+   slow: a move under LQM.slow full-res pixels a frame (rotation, plus translation seen at LQM.d0 m) stays on the full pipeline, whose TRAA reprojects it cleanly;
    on the half-res one a slow pan crawled (every edge re-sampled at half res each frame: tools/live-audit/artifacts.py EDGE-CRAWL x6-13 on Forest Path / Hill Line). A held drag
-   that pauses stays moving for 1 s, so a hand that stops and goes does not flip the pipelines */
+   that pauses stays moving for 1 s, so a hand that stops and goes does not flip the pipelines.
+   Per camera, compared in place (perf-live: no per-frame string or matrix clone): k[0..15] the world matrix, [16..21] the lens fields, [22] this camera's last move time */
+const lqLens = cam => [cam.fov, cam.zoom, cam.left, cam.right, cam.top, cam.bottom];
+/* Live frame-time governor (LQG) and the moving pipeline's resolution: it drew at a fixed LQM.scale (half) however fast the GPU was.
+   LQG times the Live pane's frames (EMA of the frame-to-frame interval; pauses over 500 ms are no frame time). At the start of each move it steps the moving scale
+   through LQG.steps from the last move's frame time: up when that ran under LQG.lo x the LQG.ms budget, down when it ran over the budget. Each scale keeps its own
+   built pipeline (lqPipes key), so a step costs a shader build only the first time. Settled frames over LQG.thin x the budget update the GI cache on every other
+   frame, as moving ones do (back to every frame under 0.7 x that). Single pane only: panes and the quick render keep their fixed settings.
+   console: fs.lqGov() reads / edits it (on: false = the fixed LQM.scale and the GI cache every settled frame, as before) */
+const LQG = { on: true, ms: 33, lo: 0.6, thin: 2, steps: [0.5, 0.625, 0.75], i: 0, ema: 0, emaS: 0, t: -1, mv: false, slow: false };
+const lqGovTick = (t, mv) => {
+ const dt = LQG.t < 0 ? 0 : t - LQG.t;
+ LQG.t = t;
+ if (mv !== LQG.mv) {
+  if (mv && LQG.ema) LQG.i = Math.max(0, Math.min(LQG.steps.length - 1, LQG.i + (LQG.ema < LQG.ms * LQG.lo ? 1 : LQG.ema > LQG.ms ? -1 : 0)));
+  LQG.mv = mv;
+  return; /* the switch frame (pipeline change, maybe a resize) is no measure of either */
+ }
+ if (!(dt > 0 && dt < 500)) return;
+ if (mv) LQG.ema = LQG.ema ? LQG.ema * 0.8 + dt * 0.2 : dt;
+ else {
+  LQG.emaS = LQG.emaS ? LQG.emaS * 0.9 + dt * 0.1 : dt;
+  LQG.slow = LQG.emaS > LQG.ms * LQG.thin ? true : LQG.emaS < LQG.ms * LQG.thin * 0.7 ? false : LQG.slow;
+ }
+};
+const lqScale = () => (LQG.on ? LQG.steps[LQG.i] : LQM.scale);
 const lqMoving = cam => {
  cam.updateMatrixWorld(); /* the controls moved the camera this frame, but its world matrix is only refreshed by the draw: without this a move was seen a frame late */
- const L = [cam.fov, cam.zoom, cam.left, cam.right, cam.top, cam.bottom].join();
- const p = lqCamK.get(cam);
- const now = performance.now();
- if (!p) lqCamK.set(cam, { m: cam.matrixWorld.clone(), L, t: -1e9 }); /* t: per camera, so a move in one pane does not drop the other into the moving pipeline */
- else if (p.L !== L || !p.m.equals(cam.matrixWorld)) {
-  const e0 = p.m.elements,
-   e1 = cam.matrixWorld.elements;
-  const th = Math.acos(Math.min(1, Math.abs(e0[8] * e1[8] + e0[9] * e1[9] + e0[10] * e1[10]))) + Math.acos(Math.min(1, e0[0] * e1[0] + e0[1] * e1[1] + e0[2] * e1[2])) * 0.5;
-  const tr = Math.hypot(e1[12] - e0[12], e1[13] - e0[13], e1[14] - e0[14]);
-  const fpx = cam.isPerspectiveCamera ? (0.5 * renderer.domElement.clientHeight * devicePixelRatio * S.render.res) / Math.tan((0.5 * cam.fov * Math.PI) / 180 / (cam.zoom || 1)) : 0;
-  if (p.L !== L || !fpx || (th + tr / LQM.d0) * fpx > LQM.slow) p.t = now;
-  p.m.copy(cam.matrixWorld);
-  p.L = L;
+ const e1 = cam.matrixWorld.elements,
+  Ln = lqLens(cam),
+  now = performance.now();
+ let k = lqCamK.get(cam);
+ if (!k) {
+  lqCamK.set(cam, (k = new Float64Array(23)));
+  k.set(e1);
+  Ln.forEach((v, i) => (k[16 + i] = v ?? 0));
+  k[22] = -1e9;
+ } else {
+  let lc = false,
+   mc = false;
+  for (let i = 0; i < 6; i++) lc ||= k[16 + i] !== (Ln[i] ?? 0);
+  for (let i = 0; i < 16; i++) mc ||= k[i] !== e1[i];
+  if (lc || mc) {
+   const e0 = k;
+   const th = Math.acos(Math.min(1, Math.abs(e0[8] * e1[8] + e0[9] * e1[9] + e0[10] * e1[10]))) + Math.acos(Math.min(1, e0[0] * e1[0] + e0[1] * e1[1] + e0[2] * e1[2])) * 0.5;
+   const tr = Math.hypot(e1[12] - e0[12], e1[13] - e0[13], e1[14] - e0[14]);
+   const fpx = cam.isPerspectiveCamera ? (0.5 * renderer.domElement.clientHeight * dprC() * S.render.res) / Math.tan((0.5 * cam.fov * Math.PI) / 180 / (cam.zoom || 1)) : 0;
+   if (lc || !fpx || (th + tr / LQM.d0) * fpx > LQM.slow) k[22] = now;
+   k.set(e1);
+   Ln.forEach((v, i) => (k[16 + i] = v ?? 0));
+  }
  }
- const t = lqCamK.get(cam).t;
- return LQM.on && (now - t < LQM.hold || (!!drag && now - t < 1000));
+ return LQM.on && (now - k[22] < LQM.hold || (!!drag && now - k[22] < 1000));
 };
 const LQP = new Map(),
- lqPipes = (cam, mv = false) => {
-  const key = [renderer.domElement.width, +mv].join(); /* nothing of the lens: it reaches the pipeline as uniforms (pipe.js, camfx.js) */
-  let m = LQP.get(cam);
-  if (!m) LQP.set(cam, (m = new Map()));
+ lqPipes = (cam, mv = false, qk = false, pk = '0:' + cam.uuid, sc = mv ? lqScale() : 1) => {
+  /* pk: pane index + camera, so two panes on one camera keep their own TRAA history */
+  const key = [renderer.domElement.width, +mv, +qk, qk ? QK.k : '', +(S.art.glare > 0), sc].join(); /* nothing of the lens: it reaches the pipeline as uniforms (pipe.js, camfx.js); qk: the quick render variant (no TRAA, full-size SSGI / SSR); glare: lamp glare on (its passes are only built when used) */
+  let m = LQP.get(pk);
+  if (!m) LQP.set(pk, (m = new Map()));
   let p = m.get(key);
   if (!p) {
-   for (const [k, o] of m) if (k.endsWith(',' + +mv)) o.dispose(), m.delete(k); /* the same kind at an old lens or size */
-   m.set(key, (p = lqPipeNew(cam, mv)));
+   for (const [k, o] of m) if (k.split(',')[1] === '' + +mv && k.split(',')[2] === '' + +qk && k.split(',')[5] === '' + sc) o.dispose(), m.delete(k); /* the same kind and moving scale at an old size (LQG keeps one per scale) */
+   m.set(key, (p = lqPipeNew(cam, mv, qk, sc, pk)));
    p.mv = mv;
   }
   return p;
  },
- lqPipeNew = (cam, mv) => lqPipe({ renderer, scene, overlay, cam, sun, isCam: cam === pcam, gi: S.render.lq.gi !== false ? lqGi() : null, giReady: () => lqGiOk, sky: LQSKY, q: { gi: true, froxel: true, dof: true, sharpen: true, contact: true, fogblur: true, ...S.render.lq, ...(mv ? LQM.q : {}), scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)) } });
+ /* one screen-probe store per view (pane + camera) and CSS size: its still and moving pipelines share their probes (screenprobes.js store), the quick render
+    keeps its own. LQM.share false: each its own, as before. An entry whose pipelines are all gone holds no textures (refs 0) and is refilled by the next */
+ LQPS = new Map(),
+ lqStore = pk => {
+  if (!LQM.share) return null;
+  const z = renderer.getSize(new THREE.Vector2()); /* CSS size: the moving pipeline's smaller drawing buffer keeps it (pass() sizes it to cover the same box) */
+  const k = pk + ',' + Math.round(z.x) + 'x' + Math.round(z.y);
+  for (const [k2, v] of LQPS) if (!v.refs && k2 !== k) LQPS.delete(k2);
+  return LQPS.get(k) ?? (LQPS.set(k, {}), LQPS.get(k));
+ },
+ lqPipeNew = (cam, mv, qk, sc = LQM.scale, pk = '0:' + cam.uuid) => lqPipe({ renderer, scene, overlay, cam, sun, isCam: cam === pcam, gi: lqQ().gi !== false ? lqGi() : null, giReady: () => lqGiOk, sky: LQSKY, q: { gi: true, froxel: true, dof: true, sharpen: true, contact: true, fogblur: true, glare: S.art.glare > 0, ...lqQ(), ...(mv ? { fxy: sc, ...LQM.q } : {}), probeStore: qk ? null : lqStore(pk), scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)), ...(qk ? { traa: false, full: true, ...QK.q } : {}) } });
 function lqReset() {
+ lqKey0 = JSON.stringify(S.render.lq);
  lqFog();
- if (lqWas && S.render.lq.gi !== false && !lqGiOk) dirty('scene');
+ if (lqWas && lqQ().gi !== false && !lqGiOk) ensurePT(), dirty('scene'); /* Live entered with GI off has no tracer yet: dirty() needs one to queue the GI build */
  LQP.forEach(m => m.forEach(p => p.dispose()));
  LQP.clear();
  lqLast.clear();
  wake = performance.now();
+}
+/* the slow-device switch (LOW) changed: store it on this computer and re-apply the knobs it sets */
+function lowApply() {
+ localStorage.setItem('fs.low', LOW.on ? '1' : '0');
+ LQLOD.k = LOW.on ? LOW.lod : 2;
+ sun.shadow.mapSize.setScalar(LOW.on ? LOW.shadow : 4096);
+ shadowDirty();
+ lodKey = '';
+ layKey = '';
+ layout();
+ lqReset();
+ lqMats();
 }
 // one viewport: scene, then overlay (gizmo, helpers, marks) on top
 const AOP = new Map(),
@@ -6755,6 +7613,28 @@ const AOP = new Map(),
 // into the pane rect through the normal output pass, which tone maps and encodes it once (the pipeline's own encoded output got it twice: washed white)
 const PRT = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType }),
  PQ = new THREE.QuadMesh(new THREE.MeshBasicNodeMaterial({ map: PRT.texture, depthTest: false, depthWrite: false }));
+const quick = quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass: devPass, layout, compose, hud: t => ($('hud').textContent = t),
+ wake: () => {
+  wake = performance.now();
+  /* the quick render is done: free its pipelines (key part 2: qk) */
+  LQP.forEach(m => m.forEach((p, k) => k.split(',')[2] === '1' && (p.dispose(), m.delete(k))));
+ },
+ fog: () => lqFog(),
+ ready: async frame => {
+  await treesDone();
+  await PTQ.catch(() => {}); /* a Live GI build (lqBuild: the tracer's materials on) finishes first; pass() skips Live while one runs */
+  applyLOD(pcam);
+  for (let i = 0; i < 30; i++) {
+   await frame();
+   if (!impWait()) break;
+   applyLOD(pcam);
+  }
+ },
+ pre: () => {
+  const a = updateChunks(pcam);
+  return macroForest.update(pcam) || a;
+ }
+});
 // AO in a pane: drawn straight to the canvas, the next pane's output pass copied its own buffer over it (only the last panes showed),
 // so like Live it renders linear into PRT and PQ draws that through the same output pass as the plain panes
 function aoSub(cam, r) {
@@ -6767,25 +7647,25 @@ function aoSub(cam, r) {
  renderer.setScissor(...r);
  PQ.render(renderer);
 }
-/* one Live draw of a pane through its settled (mv false) or moving pipeline: sets the drawing buffer for that kind, hands the TRAA history over and renders */
-function lqDraw(cam, r, mv, sub) {
- const pf = devicePixelRatio * S.render.res,
-  pr = pf * (mv ? LQM.scale : 1);
+/* one Live draw's set-up of a pane through its settled (mv false) or moving pipeline at moving scale sc: the drawing buffer for that kind, the pipeline (a new one is drawn once first), its fit and the TRAA history hand-over. Returns the pipeline, ready for lin() + render() */
+function lqDraw(cam, r, mv, sub, sc, pk) {
+ const pf = dprC() * S.render.res * (LOW.on ? LOW.res : 1),
+  pr = pf * sc;
  if (renderer.getPixelRatio() !== pr || (!mv && lqZ)) {
   /* moving: the drawing buffer is ceil(W/2) x ceil(H/2) of the full W x H, its CSS box sized so one of its pixels covers exactly 2x2 full ones and #frame clips
      the spare half row / column. floor(size * pr) of the old resize gave 597 rows for 1195 / 2, stretched by the browser over 597.5: every hand-over slid the
-     whole image by up to half a pixel (tools/live-audit: the moving frames came out 1 px shorter) */
+     whole image by up to half a pixel (tools/live-audit: the moving frames came out 1 px shorter). Only a single pane moves (mv needs !sub), so r is the whole canvas */
   const z = lqZ && renderer.getPixelRatio() !== pf ? lqZ : renderer.getSize(new THREE.Vector2());
-  renderer.setPixelRatio(pr);
+  renderer.setPixelRatio(pr); /* setPixelRatio resizes the canvas itself */
   if (mv) {
    const W = Math.floor(z.x * pf),
     H = Math.floor(z.y * pf),
-    bw = Math.ceil(W * LQM.scale),
-    bh = Math.ceil(H * LQM.scale);
+    bw = Math.ceil(W * sc),
+    bh = Math.ceil(H * sc);
    lqZ = z;
    Object.assign(renderer.domElement.parentElement.style, { width: z.x + 'px', height: z.y + 'px', overflow: 'hidden' });
    renderer.setSize((bw + 1e-3) / pr, (bh + 1e-3) / pr);
-   lqFit = [bw / (W * LQM.scale), bh / (H * LQM.scale)];
+   lqFit = [bw / (W * sc), bh / (H * sc)];
    lqVP = [0, 0, bw / pr, bh / pr];
   } else {
    lqUnclip();
@@ -6794,20 +7674,37 @@ function lqDraw(cam, r, mv, sub) {
    renderer.setScissor(...r);
   }
  }
- const lp = lqPipes(cam, mv);
+ const lp = lqPipes(cam, mv, QK.on, pk, sc);
  if (mv && lqZ) renderer.setViewport(...lqVP), renderer.setScissor(...lqVP);
  lp.fit(...(mv && lqZ ? lqFit : [1, 1])); /* before the seed, which maps between the two fits */
- if (lqLast.get(cam) !== lp) (LQM.seed ? lp.seed(lqLast.get(cam)) : lp.restart()), lqLast.set(cam, lp); /* its TRAA history is from the last time it drew, at another view: start it from the image the other pipeline just showed */
- lp.lin(sub);
- if (sub) {
-  const z = renderer.getDrawingBufferSize(new THREE.Vector2());
-  PRT.setSize(z.x, z.y);
-  renderer.setRenderTarget(PRT);
+ /* a pipeline's first draw comes out black (every Live feature off still did; the next frame's is right): a new one (lens, size, DOF gate, Live on) flashed a
+    black frame, and the seeded switch to it faded in from black over ~6 frames. Draw it once into the same target first and step the node frame (nfTick),
+    so the real draw runs its once-per-frame nodes (scene pass, TRAA) again as a frame of its own and replaces it before the canvas is shown; the seed /
+    restart below then sets its history as for any switch */
+ if (!lp.warm) {
+  lp.warm = true;
+  lp.lin(sub);
+  if (sub) {
+   const z = renderer.getDrawingBufferSize(new THREE.Vector2());
+   PRT.setSize(z.x, z.y);
+   renderer.setRenderTarget(PRT);
+  }
+  const a = cam.aspect;
+  lp.render();
+  nfTick();
+  if (cam.aspect !== a) (cam.aspect = a), cam.updateProjectionMatrix();
+  if (sub) renderer.setRenderTarget(null), renderer.setViewport(...r), renderer.setScissor(...r);
  }
- lp.n = (lp.n ?? 0) + 1;
- return lp.render();
+ /* a still / moving switch (or quick render on / off): its TRAA history is from the last time it drew, at another view. LQM.seed starts it from the image the
+    other pipeline just showed (pipe.js seed; a restart where that one has no TRAA). Real cuts keep cut() */
+ if (lqLast.get(pk) !== lp) (LQM.seed ? lp.seed(lqLast.get(pk)) : lp.restart()), lqLast.set(pk, lp), (lp.age = 0);
+ return lp;
 }
-function pass(cam, r, trc, lv) {
+/* the camera the GI cache follows: the camera's Live pane, else the first Live pane */
+function giCamOf(c = pcam) {
+ return (PR.find(q => q.sh === 'live' && q.cam === pcam) ?? PR.find(q => q.sh === 'live'))?.cam ?? c;
+}
+function pass(cam, r, trc, lv, pi = 0) {
  if (r) {
   renderer.setViewport(...r);
   renderer.setScissor(...r);
@@ -6816,12 +7713,14 @@ function pass(cam, r, trc, lv) {
   isT = cam === tcam;
  allFog().forEach(b => (b.visible = fogShow(b) && isP && !!trc));
  FOGD.value = isP && !trc ? fogD0 : 0;
- FOGH.value = Math.max(1, S.fog.height - 4 - cam.position.y);
+ FOGH.value = Math.max(1, FTOP.value - Math.max(cam.position.y, FB0.value)); /* FB0 / FTOP: the fog layer as applyFog lifted it with the terrain */
  if (snowMesh) snowMesh.visible = isP;
  const Q = lv && lq && mode === 'edit' && !trc && cam !== tcam,
   A = !trc && !Q && S.render.edAO && cam !== tcam && !wantCap;
+ const fq = { ...lqQ(), ...QK.q };
+ FOGE.value = Q && (fq.froxel !== false || fq.vol) ? 0 : 1; /* the Live pipe fogs the frame itself (froxel, or the volume fallback): the editor fogNode stays off there */
  if (!Q) {
-  scene.environmentIntensity = S.sky.intensity;
+  scene.environmentIntensity = S.sky.intensity * envK(S);
   bounce.visible = true;
  }
  trc ? pt.renderSample() : A || Q || renderer.render(scene, cam);
@@ -6848,40 +7747,86 @@ function pass(cam, r, trc, lv) {
   $('hz').style.display = y > 0 && y < 100 ? '' : 'none';
  }
  if (Q) {
+  if (lqBuild) {
+   FOGE.value = 1;
+   return; /* the Live GI build has the tracer's materials on (cardMats(true)): no Live frame for this pane until it is done; the loop and other panes keep running */
+  }
   wake = wakeSelf = performance.now(); /* TAA converges over frames: keep drawing while Live is on (until lqIdle) */
   lqN++;
-  const gOn = lqGiOk && S.render.lq.gi !== false;
-  scene.environmentIntensity = S.sky.intensity * (gOn ? LQE.env : 1); /* the cache supplies the sky light and the bounce: the env and the hemisphere stand-in would count twice */
+  if (S.fog.on && !drag && !lqMoving(cam)) buildPockets(); /* the pockets follow the camera once it settles (buildPockets keys on pcam itself) */
+  const gOn = lqGiOk && lqQ().gi !== false && QK.q.gi !== false; /* QK.q: the quick render's slow-PC fallback */
+  scene.environmentIntensity = S.sky.intensity * envK(S) * (gOn ? LQE.env : 1); /* the cache supplies the sky light and the bounce: the env and the hemisphere stand-in would count twice */
   bounce.visible = !gOn;
-  const sub = multi(),
-   mvd = lqMoving(cam) /* asked in every layout, so its last-seen matrix is not stale when a split view goes back to one pane */,
+  const sub = multi() || QK.on,
+   mvd = lqMoving(cam), /* asked in every layout, so its last-seen matrix is not stale when a split view goes back to one pane */
    mv = !sub && (!wantCap || capMv) && mvd;
   lqMovingNow = mv;
-  /* one camera places the light cache: with two Live panes (editor and camera view) each pass snapped the cascades to its own camera, so every frame
-     re-stamped and re-traced the probes between the two, twice, and the cache never settled or froze. The camera pane leads, else the first Live pane */
-  const lvP = PR.filter(x => x.sh === 'live'),
-   giCam = (lvP.find(x => x.cam === pcam) ?? lvP[0])?.cam;
-  if (gOn && (cam === giCam || !lvP.some(x => x.cam === cam))) giObj?.update(cam, pt, mv && LQM.gi); /* moving: a cheaper update (gi.js) */
+  if (!sub) lqGovTick(performance.now(), mv);
+  const sc = mv ? lqScale() : 1; /* LQG: the moving pipeline's resolution scale for this move */
+  /* moving: the probes a move scrolls in are traced on every other frame (their 16 traces spread over twice the time) */
+  const giCam = giCamOf(cam); /* one cache: snapped to every Live pane's camera in turn it never froze (no idle) and flickered */
+  if (gOn && cam === giCam && !(((mv && LQM.gi) || (!sub && LQG.on && LQG.slow)) && ++lqGiN % 2)) giObj?.update(cam, pt); /* LQG.slow: a settled frame over budget */
+  const pk = pi + ':' + cam.uuid;
   /* the moving pipeline is built here, two frames after its settled twin first drew, by drawing it twice (its probe passes come in two alternating sets) before
      this frame's own draw replaces the picture. It used to be built on the first camera move after Live came on, a resize or a setting change: 1.6 s of
-     frozen frames at the start of that drag (818, 397 and 398 ms, Forest Path). The settled pipeline did not draw in between, so its history is untouched */
-  const cur = lqLast.get(cam);
-  if (LQM.on && LQM.warm && !mv && !sub && !wantCap && cur && !cur.mv && !cur.warm && cur.n >= 2) {
-   cur.warm = true;
-   lqDraw(cam, r, true, false);
-   lqDraw(cam, r, true, false);
-   lqLast.set(cam, cur);
+     frozen frames at the start of that drag (818, 397 and 398 ms, Forest Path). The settled pipeline does not draw in between, so its history is untouched (cur.mvb: once) */
+  const cur = lqLast.get(pk);
+  if (LQM.on && LQM.warm && !mv && !sub && !wantCap && cur && !cur.mv && !cur.mvb && cur.n >= 2) {
+   cur.mvb = true;
+   const w = lqDraw(cam, r, true, false, lqScale(), pk);
+   w.lin(false);
+   w.render();
+   nfTick();
+   lqLast.set(pk, cur);
   }
-  const out = lqDraw(cam, r, mv, sub); /* export after the Live pipeline has drawn, so the file is what Live shows */
-  for (const c of [...LQP.keys()]) if (c !== cam && !lvP.some(x => x.cam === c)) (LQP.get(c).forEach(o => o.dispose()), LQP.delete(c), lqLast.delete(c), lqCamK.delete(c)); /* no Live pane shows it any more: free its targets (cam itself just drew) */
-  grainTick(performance.now());
+  const lp = lqDraw(cam, r, mv, sub, sc, pk);
+  lp.n = (lp.n ?? 0) + 1;
   if (sub) {
+   const m = mvd;
+   if (m && !lqMv.get(pk)) (lp.cut ?? lp.restart).call(lp), (lp.age = 0); /* a pane's camera cut or started moving: its history (TRAA and froxel) is from the old view */
+   lqMv.set(pk, m);
+  }
+  /* a camera cut (> 20 m or > 60 deg since this pane's last frame): history from the old view, also while already moving */
+  const ce = cam.matrixWorld.elements;
+  const j = lqJp.get(pk) ?? lqJp.set(pk, new Float64Array([ce[12], ce[13], ce[14], ce[8], ce[9], ce[10]])).get(pk);
+  const jump = Math.hypot(ce[12] - j[0], ce[13] - j[1], ce[14] - j[2]) > 20 || ce[8] * j[3] + ce[9] * j[4] + ce[10] * j[5] < 0.5;
+  if (jump) (lp.cut ?? lp.restart).call(lp), (lp.age = 0);
+  j.set(ce.slice(12, 15));
+  j[3] = ce[8];
+  j[4] = ce[9];
+  j[5] = ce[10];
+  lp.age = (lp.age ?? 0) + 1;
+  const capNow = wantCap && !multi() && (capMv || lp.age >= 30); /* export a converged frame: 30 frames after a TRAA restart. liveSnap (capMv) takes the frame as drawn: the motion recorder draws one frame per capture, so waiting for 30 deadlocked it after every pipeline switch */
+  lp.lin(sub);
+  if (sub) {
+   const z = renderer.getDrawingBufferSize(new THREE.Vector2());
+   PRT.setSize(z.x, z.y);
+   renderer.setRenderTarget(PRT);
+  }
+  const a0 = cam.aspect;
+  const ov0 = overlay.visible;
+  if (capNow) overlay.visible = false; /* the export leaves out the editor overlay (gizmo, helpers, marks) */
+  const out = lp.render(); /* export after the Live pipeline has drawn, so the file is what Live shows */
+  overlay.visible = ov0;
+  FOGE.value = 1; /* draws outside pass() (thumbnails) keep the editor haze */
+  if (!QK.on) {
+   /* no Live pane shows these views any more: free their pipelines (dispose releases their share of the screen-probe store), history and move state */
+   const lvK = new Set(PR.flatMap((x, i) => (x.sh === 'live' ? [i + ':' + x.cam.uuid] : []))),
+    lvC = new Set(PR.filter(x => x.sh === 'live').map(x => x.cam));
+   for (const k of [...LQP.keys()]) if (!lvK.has(k)) (LQP.get(k).forEach(o => o.dispose()), LQP.delete(k), lqLast.delete(k), lqMv.delete(k), lqJp.delete(k));
+   for (const c of [...lqCamK.keys()]) if (!lvC.has(c)) lqCamK.delete(c);
+  }
+  /* TRAA's setViewOffset sets aspect = buffer w/h (rounded): at the moving half size that differs from the pane's, lqMoving saw a lens change every frame and Live stayed at half res */
+  if (cam.aspect !== a0) (cam.aspect = a0), cam.updateProjectionMatrix();
+  if (sub) {
+   if (QK.rec) QK.add(); /* quick render: PRT is summed into the accumulation target, not drawn */
    renderer.setRenderTarget(null);
    renderer.setViewport(...r);
    renderer.setScissor(...r);
-   PQ.render(renderer);
+   if (!QK.on) PQ.render(renderer);
   }
-  if (wantCap && !multi()) {
+  if (!multi()) grainTick(performance.now()); /* multi: the end-of-loop grainTick reads the finished canvas */
+  if (capNow) {
    const f = wantCap;
    wantCap = false;
    cap(f);
@@ -6906,11 +7851,12 @@ const lqIdle = t =>
  lqN > 60 &&
  !tween &&
  !drag &&
- !tool &&
+ !tool?.on &&
  PR.some(q => q.sh === 'live') &&
- (!giObj || !lqGiOk || S.render.lq.gi === false || giObj.frozen()) &&
- !objs.children.some(o => ['birds', 'flight', 'person', 'figure'].includes(o.userData.kind)) &&
- !(water.visible && water.geometry.attributes.position?.count);
+ (!giObj || !lqGiOk || lqQ().gi === false || giObj.frozen()) &&
+ (LOW.on ||
+  (!objs.children.some(o => ['birds', 'flight', 'person', 'figure'].includes(o.userData.kind)) &&
+   !(water.visible && water.geometry.attributes.position?.count))); /* slow device: birds, people and water stop when the view settles */
 ['pointermove', 'pointerdown', 'wheel', 'keydown', 'input', 'change'].forEach(e => addEventListener(e, () => (wake = performance.now()), true));
 ['pointerdown', 'pointermove', 'wheel', 'keydown'].forEach(e => addEventListener(e, ev => (ev.type !== 'pointermove' || ev.buttons) && (inT = performance.now()), true)); // hands-on input, for the Render pane pause
 ['click', 'change', 'input', 'wheel', 'keyup'].forEach(e => addEventListener(e, () => setTimeout(() => (wake = performance.now()), 30), true)); // any UI action (lens buttons, menus...) wakes the on-demand editor after its handler ran
@@ -6939,10 +7885,15 @@ function vhDraw(q) {
  vhOn = true;
 }
 const loopFn = t => {
+ if (QK.on) return; /* a quick render drives its own frames */
+ if (!applied) return;
+ if (LOW.on && t - last < 1000 / LOW.fps - 2) return; /* slow device: frame cap */
  const dt = Math.min(0.1, (t - last) / 1000);
  last = t;
  fly(dt);
+ keepAbove();
  tweenStep();
+ crowdLodTick(viewCam());
  if (tool?.type === 'sculpt' && tool.on) sculptAt(dt);
  if (mode === 'render' && pt) {
   pt.renderSample();
@@ -6955,17 +7906,21 @@ const loopFn = t => {
   return thumbTick();
  }
  const L = live() && pt;
- L || lodTick(t);
+ L || lqBuild || lodTick(t); /* lqBuild: the tracer's materials are on, no LOD swap mid-build */
+ const vc = viewCam(); /* streaming follows the Live camera, else the active one (top view: the perspective camera), like lodTick */
+ if (!lqBuild && macroForest.update(vc, multi())) wake = t; /* multi: no frustum cull, the other panes look elsewhere */
  if (S.wind.sway > 0) {
+  windPrev.value = windTime.value;
   windTime.value = t / 1000;
   /* only a trees layer sways: with none, an idle editor keeps its on-demand rendering */
-  if (objs.children.some(o => o.userData.kind === 'trees')) wake = t;
+  if (!LOW.on && objs.children.some(o => o.userData.kind === 'trees')) wake = t; /* slow device: sway only while something else draws */
  }
  for (const c of [ctlE, ctlT, ctlC]) if (c.enabled && c.update()) wake = t;
+ if (MF.M && !lqBuild && updateChunks(vc)) wake = t;
  if (wake !== wakeSelf) (wakeExt = wake), (lqN = 0);
  if (!L && lqIdle(t)) return; /* L: a Render pane is sampling, keep going */
- if (!L && lqBusy) return; /* a frame drawn now shows the tracer's card and water materials and no fog volumes, and the build then holds it on screen for seconds: keep the last good one */
- if (!L && t - wake > 1500 && !tween && !drag && !tool) return; // editor renders on demand: an idle view costs no GPU (and its canvas reads back blank, so grain is rebuilt only on drawn frames)
+ if (!L && t - wake > 1500 && !tween && !drag && !tool?.on) return; // editor renders on demand: an idle view costs no GPU (and its canvas reads back blank, so grain is rebuilt only on drawn frames)
+ if (lqBuild && PR.some(q => q.sh === 'live')) return; /* the Live GI build has the tracer's materials on (editor panes too): draw nothing and the canvas keeps the last frame (controls ran above; LOD and streaming wait) */
  shadowTick(t);
  camProxy.position.copy(pcam.position);
  camProxy.quaternion.copy(pcam.quaternion);
@@ -6983,7 +7938,7 @@ const loopFn = t => {
   renderer.setViewport(...q.r);
   renderer.setScissor(...q.r);
   if (L) fogVis(q.sh === 'render');
-  pass(q.cam, q.r, L && q.sh === 'render', q.sh === 'live');
+  pass(q.cam, q.r, L && q.sh === 'render', q.sh === 'live', PR.indexOf(q));
   if (q.cam === ecam && q.sh !== 'render' && mode === 'edit') vhDraw(q);
   if (q.cam.view?.enabled) q.cam.clearViewOffset();
  }
@@ -7003,13 +7958,19 @@ renderer.setAnimationLoop(loopFn);
 /* a hidden tab gets no requestAnimationFrame (and throttled timers), which froze Render and animation renders when switching tabs.
    While hidden, a Worker (its timers are not throttled) ticks the same loop, so sampling carries on. Visible again: rAF takes over */
 {
- let bg = null;
+ let bg = null,
+  bgU = '';
  const stop = () => (bg?.terminate(), (bg = null));
  document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return stop();
-  if (bg) return;
-  bg = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),16)'], { type: 'text/javascript' })));
-  bg.onmessage = () => document.hidden && loopFn(performance.now());
+  if (bg || (LOW.on && mode !== 'render')) return; /* slow device: a hidden tab draws nothing (Render keeps sampling) */
+  bgU ||= URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),16)'], { type: 'text/javascript' })); /* one URL for every hide */
+  bg = new Worker(bgU);
+  bg.onmessage = () => {
+   if (!document.hidden) return;
+   nfTick();
+   loopFn(performance.now());
+  };
  });
 }
 
@@ -7061,7 +8022,11 @@ async function savePoint(name, manual) {
  if (!manual && state === lastSaved) return;
  lastSaved = state;
  try {
-  await SP.add({ t: Date.now(), name: name || sceneName, auto: !manual, thumb: await canvasThumb(), sid: sceneId, trees: treeCount(), state });
+  /* read before the thumbnail's await: a scene opened meanwhile would file this save under its id */
+  const sid = sceneId;
+  const trees = treeCount();
+  const nm = name || sceneName;
+  await SP.add({ t: Date.now(), name: nm, auto: !manual, thumb: await canvasThumb(), sid, trees, state });
   if (manual) toast('Saved save point “' + (name || sceneName) + '”');
  } catch (e) {
   console.warn('autosave', e);
@@ -7075,11 +8040,11 @@ export const hasScene = () => scened;
 mount(SavePoints, { target: $('spUI') });
 
 // preset thumbnails: each preset drawn once into the still empty editor (only while no scene is open) and cached in IndexedDB; the New dialog shows them as they arrive
-export const presetThumbs = async onThumb => {
+export const presetThumbs = async (onThumb, fresh = {}) => {
  const have = await SP.thumbs();
  for (const k of Object.keys(SCENES)) {
   const len = JSON.stringify(SCENES[k]).length;
-  if (have[k]?.len === len) continue;
+  if (have[k]?.len === len || fresh[k]) continue; /* fresh: committed in src/scene-thumbs.json */
   if (thumbStop) return;
   const data = await exclusive(async () => {
    if (scened || thumbStop) return 0;
@@ -7095,8 +8060,10 @@ export const presetThumbs = async onThumb => {
  }
 };
 
-// the engine starts out with an empty field; the home screen (src/home.js) picks the scene
+// the engine starts out with an empty field; the home screen (src/home.js) picks the scene. It is built (the first scene came out different ~1 in 3 times without it: fog over the far hills),
+// but not drawn or planted: its first render and life were ~6.6 s of main-thread work behind home
 applyState({ s: {}, cam: SCENES['Return Home'].cam, objs: [] });
+applied = false;
 
 // hand the engine to the home screen
 provide({ createScene, openState, openSave, flush, hasScene, presetThumbs, hooks });

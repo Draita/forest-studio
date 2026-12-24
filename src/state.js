@@ -42,6 +42,7 @@ export const DEF = () => ({
  graph: '',
  sky: { top: '#dde4ea', bottom: '#f6f3ec', exponent: 1.5, intensity: 1 },
  sun: { elev: 18, azim: 210, intensity: 0.35, color: '#fff3e2' },
+ clouds: { cover: 0, dark: 0.5, streak: 0, dir: 30 } /* clouds painted over the visible sky only (fog.js applyClouds); cover 0 = off */,
  fog: { on: true, density: 0.013, color: '#e3e8ee', glow: 1.7, height: 70, aniso: 0.6, falloff: 0.7, pockets: 8 },
  snowfall: { on: false, count: 8000, size: 0.006, area: 45, streak: 0.15, wind: 10, ...featSec('defaults', 'snowfall') },
  cam: { focal: 50, fStop: 8, focus: 15, af: true, blades: 6, aspect: '4:5', walk: false, eye: 1.6, shutter: 1 / 60, mbPrev: true },
@@ -64,13 +65,14 @@ export const DEF = () => ({
   lq: { ssgi: true, ssr: true, planar: true, vol: true, bloom: true, sparkle: true, scale: 1, gi: true, froxel: true, dof: true, sharpen: true, contact: true, fogblur: true },
   filter: 0.5
  },
- art: { preset: 'Overcast photo', inEditor: false, ...ART['Overcast photo'] },
+ art: { preset: 'Overcast photo', inEditor: false, glare: 0, ...ART['Overcast photo'] } /* glare: Live lamp bloom + star (live/pipe.js), 0 = off */,
  wind: { sway: 0, strength: 1, dir: 30, keys: 1 } /* raster tree sway: 0 = off (the path tracer always renders the static pose) */,
  nature: {
   amount: 1,
   ...featSec('defaults', 'nature'),
   reroll: 0
  }, // automatic life layer (see "nature details")
+ world: { on: false, size: 10000, seed: 1, mtnH: 900, mtnScale: 1, erosion: 0.6, treeline: 1150, snowline: 1300, cover: 0.6, horizonH: 2800, lowCloud: 0.3, wx: null, wz: null } /* 10 km macro world (src/macro/world.js); wx, wz = window centre in macro coordinates, null = picked by the window placement */,
  shots: [],
  anim: animDef() // timeline: fps, duration, scene time and camera keys (see anim.js)
 });
@@ -81,16 +83,18 @@ export const LIM = {
  terrain: { hills: [0, 12], drifts: [0, 1.5], tex: [0.3, 1.3], scale: [0.004, 0.02], mirror: [0.3, 1], ripples: [0, 0.8], reeds: [0, 400], streamN: [1, 4], shapeH: [0, 80], shapeR: [30, 400], riverW: [4, 14] },
  sky: { exponent: [0.6, 3], intensity: [0.4, 2] },
  sun: { elev: [-4, 40], intensity: [0, 2] },
- fog: { density: [0.002, 0.06], falloff: [0, 1], glow: [0.6, 2.2], height: [10, 150], aniso: [0.2, 0.85], pockets: [0, 12] },
+ clouds: { cover: [0, 1], dark: [0, 1], streak: [0, 1], dir: [0, 360] },
+ fog: { density: [0.0001, 0.336], falloff: [0, 1], glow: [0.6, 2.2], height: [10, 150], aniso: [0.2, 0.85], pockets: [0, 12] },
  snowfall: { count: [500, 15000], size: [0.003, 0.015], area: [10, 100], streak: [0, 0.6], ...featSec('lim', 'snowfall') },
  cam: { focal: [14, 300], fStop: [1.4, 22], eye: [0.5, 2], blades: [5, 9], shutter: [0, 1 / 4] /* s; 0 = off, below 1/4000 is no visible blur */ },
  render: { bounces: [2, 12], fogBounces: [1, 6], filter: [0.3, 1], exposure: [0.4, 6.4], lq: { scale: [0.5, 1] } },
- art: { sepia: [0, 0.4], contrast: [0.8, 1.6], bright: [0.8, 1.25], lift: [0, 0.15], tintAmt: [0, 0.4], grain: [0, 0.5], vignette: [0, 0.6] }
+ art: { sepia: [0, 0.4], contrast: [0.8, 3], hiCon: [0.6, 3], pivot: [0.3, 0.85], bright: [0.8, 1.25], lift: [0, 0.15], tintAmt: [0, 0.4], grain: [0, 0.5], vignette: [0, 0.6], glare: [0, 1] }
 };
 for (const k of ['terrain', 'sky', 'fog']) LIM[k] = nodeLim(k, LIM[k]);
 LIM.sun = nodeLim('sky', LIM.sun, k => 'sun' + k[0].toUpperCase() + k.slice(1));
 LIM.snowfall = nodeLim('snowfall', LIM.snowfall);
 LIM.wind = { sway: [0, 2], strength: [0, 3] };
+LIM.world = { size: [2000, 10000], mtnH: [0, 1500], mtnScale: [0.5, 2], erosion: [0, 1], treeline: [600, 1600], snowline: [400, 1600], cover: [0, 1], horizonH: [0, 3500], lowCloud: [0, 1] };
 LIM.nature = { amount: [0, 1], ...featSec('lim', 'nature') };
 // colour pickers stay free, but the colour used is pulled toward its own grey past a chroma cap [cap, hue band °, cap outside the band]: tints, not neon
 const CH = {

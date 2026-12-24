@@ -1,0 +1,17 @@
+{
+ "_": "Shop houses: building.facade (shopfront: chance stream, enlarged ground-floor windows; word index = a row of shops) and facadeProps.js (shops: word, board colour, letter colour; metal: gutter and pipe colours, sRGB before lin()).",
+ "shopfront": { "minWall": 4, "sill": 0.5, "winW": 1.4, "winH": 1.22 },
+ "shops": [
+  ["BÄCKEREI", "#2f4a3a", "#e8c66a"],
+  ["APOTHEKE", "#f1ece0", "#a3262a"],
+  ["CAFÉ", "#5a2b22", "#f2e6cf"],
+  ["BOOKS", "#1f2c44", "#e9d9a8"],
+  ["METZGEREI", "#7a1f1f", "#f3ead8"],
+  ["WEINSTUBE", "#3b2232", "#e2c27a"],
+  ["KONDITOREI", "#e9dfcf", "#5b3a26"],
+  ["UHREN", "#20201e", "#d9b45a"]
+ ],
+ "metal": { "copperOdds": 0.25, "copper": [0.36, 0.55, 0.47], "zinc": [0.52, 0.54, 0.55], "zincShade": [0.8, 0.3] },
+ "iron": [0.1, 0.095, 0.09],
+ "wood": [0.22, 0.15, 0.1]
+}

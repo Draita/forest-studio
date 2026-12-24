@@ -6,6 +6,7 @@ import { defineNode, num, int } from '../../core/define.js';
 import { T } from '../../core/types.js';
 import { makeLike, sstep } from '../../lib/fields.js';
 import { fbm } from '../../lib/noise.js';
+import { CLEARINGS as D } from '../../../gen/forest.js'; /* gen/forestDefaults.json `clearings` */
 
 export default defineNode({
  id: 'forest.clearings',
@@ -15,9 +16,9 @@ export default defineNode({
  cost: 'slow',
  inputs: {
   like: T.Field,
-  amount: num(0.4, { min: 0, max: 1 }),
-  scale: num(85, { min: 10, max: 300, unit: 'm' }),
-  seed: int(21, { min: 0, max: 9999 }),
+  amount: num(D.amount, { min: 0, max: 1 }),
+  scale: num(D.scale, { min: 10, max: 300, unit: 'm' }),
+  seed: int(D.seed, { min: 0, max: 9999 }),
   size: num(300, { min: 10, max: 1000, unit: 'm' }),
   res: int(64, { min: 2, max: 512 })
  },
@@ -29,7 +30,7 @@ export default defineNode({
  run(i) {
   const f = makeLike(i.like, i.size, i.res);
   const s = Math.max(i.scale, 1e-3);
-  f.fill((x, z) => sstep(0.8 - 0.85 * i.amount, 1.1 - 0.85 * i.amount, fbm(x / s + 11, z / s - 3, i.seed)));
+  f.fill((x, z) => sstep(D.lo - D.widen * i.amount, D.hi - D.widen * i.amount, fbm(x / s + 11, z / s - 3, i.seed)));
   f.takeDirty();
   return { clearing: f };
  }

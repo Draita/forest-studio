@@ -87,11 +87,13 @@ export class MaterialKernel extends ComputeKernel {
 				${ rngInit }( ${ params.globalSeed }, indexUV, input.sampleIndex, rngIndex );
 				var scatterDist = 0.0;
 				${ ifFeature( 'FOG' )/* wgsl */`
-					// forest-studio: the segment's height factors, stored with the medium LogicKernel weights it by
+					// forest-studio: the segment's height factors and the main fog layer's window, stored with the medium LogicKernel weights it by
 					var segMedium = medium;
 					${ setMediumRayFn }( &segMedium, origin, direction );
 					${ params.rayDataStorage }[ index ].medium.hs = segMedium.hs;
 					${ params.rayDataStorage }[ index ].medium.hb = segMedium.hb;
+					${ params.rayDataStorage }[ index ].medium.mta = segMedium.mta;
+					${ params.rayDataStorage }[ index ].medium.mtb = segMedium.mtb;
 					scatterDist = ${ sampleFogDistanceFn }( segMedium, throughput, ${ rand2 }( ${ RNG_INDEX_MEDIUM_DISTANCE } ) );
 				` }
 
@@ -183,6 +185,15 @@ export class MaterialKernel extends ComputeKernel {
 							scatterRec.color = vec3f( scatterRec.pdf );
 							isTerminated = fogBounces >= maxFogBounces;
 							fogBounces ++;
+
+							// forest-studio: the fog itself fills the denoiser's guides (its albedo, no normal, as the sky has). Left open, the guide
+							// showed whatever surface the path hit later, or the land behind the fog, and the denoiser painted it back in
+							if ( unpack4x8unorm( input.auxAlbedo ).a == 0.0 ) {
+
+								rayDataStorage[ index ].auxAlbedo = pack4x8unorm( vec4f( saturate( input.throughputColor * medium.albedo ), 1.0 ) );
+								rayDataStorage[ index ].auxNormal = 0u;
+
+							}
 
 						} else
 					` } {

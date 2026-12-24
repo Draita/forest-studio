@@ -12,6 +12,7 @@ import { TiledField } from '../../core/tiles.js';
 import { asFn } from '../../lib/heightField.js';
 import { makeTerrain, decodeSculpt } from '../../lib/terrainH.js';
 import { mkNoise, tpOf, N1 } from '../../lib/terrainStages.js';
+import { MF, blend } from '../../../macro/field.js';
 
 export default defineNode({
  id: 'terrain.mesh',
@@ -31,7 +32,9 @@ export default defineNode({
  run(i) {
   const tp = tpOf(i.height);
   const noise = mkNoise(tp.seed);
-  const H = asFn(i.height);
+  const H0 = asFn(i.height);
+  /* world.on: the final window blend H = M + w (Hdetail - M); the stack below already sits on M' */
+  const H = tp.macro && MF.M ? (x, z) => blend(tp, x, z, (a, b) => H0(a, b)) : H0;
   /* only Hg and tCol are used: they read the grid, never H, so the GT stand-in is never called */
   const t = makeTerrain(tp, { noise, SC: decodeSculpt(''), GT: { dh: () => 0, cut: (x, z, h) => h } });
   /* PlaneGeometry(900, 900, 300, 300).rotateX(-PI/2): x = 3 ix - 450, z = 3 iz - 450, rows along z */
@@ -59,8 +62,8 @@ export default defineNode({
    const iz = Math.floor(gz);
    const fx = gx - ix;
    const fz = gz - iz;
-   /* like the original, a column past the edge reads the next row of the flat array; only indices outside the array fall back to H */
-  const h = (a, k) => pos[(k * N1 + a) * 3 + 1] ?? H(-450 + a * 3, -450 + k * 3);
+   /* like makeTerrain's Hg: an index outside the 301 x 301 grid falls back to H (no wrap into the next row) */
+   const h = (a, k) => (a < 0 || a >= N1 || k < 0 || k >= N1 ? undefined : pos[(k * N1 + a) * 3 + 1]) ?? H(-450 + a * 3, -450 + k * 3);
    return fx + fz <= 1
     ? h(ix, iz) + (h(ix + 1, iz) - h(ix, iz)) * fx + (h(ix, iz + 1) - h(ix, iz)) * fz
     : h(ix + 1, iz + 1) + (h(ix, iz + 1) - h(ix + 1, iz + 1)) * (1 - fx) + (h(ix + 1, iz) - h(ix + 1, iz + 1)) * (1 - fz);
@@ -78,7 +81,9 @@ export default defineNode({
   /* triangles as PlaneGeometry orders them; fully drowned ones (all corners below -0.8) go last, in their own group (silt bed material) */
   const A = [];
   const B = [];
-  const tri = (a, b, c) => (Math.max(pos[a * 3 + 1], pos[b * 3 + 1], pos[c * 3 + 1]) < -0.8 ? B : A).push(a, b, c);
+  /* no window lake: the ground can dip below -0.8 without any water (macro valley floor), so nothing is a drowned silt bed (it showed as flat cream patches) */
+  const dry = !tp.lake;
+  const tri = (a, b, c) => (!dry && Math.max(pos[a * 3 + 1], pos[b * 3 + 1], pos[c * 3 + 1]) < -0.8 ? B : A).push(a, b, c);
   for (let iz = 0; iz < 300; iz++) {
    for (let ix = 0; ix < 300; ix++) {
     const a = ix + N1 * iz;

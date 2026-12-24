@@ -1,5 +1,5 @@
 // Volumetric height fog with sun shafts for the raster editor.
-// Adapted from three.js r187 examples/webgpu_volume_lighting.html (MIT, three.js authors): a box with VolumeNodeMaterial
+// A box with VolumeNodeMaterial
 // (ray steps, hash dither, scattering density), a 1/4-res pass that stops at the main-scene depth, gaussianBlur, additive composite.
 // Shadows: the sun's own shadow map, sampled by the volume's lighting model (a directional light is skipped by three's
 // VolumetricLightingModel, so SunModel accepts it and multiplies by light.shadowNode).
@@ -33,14 +33,14 @@ class SunModel extends BaseLM {
   }
 }
 
-export function volFog({ scene, camera, sun, depthNode = null }) {
+export function volFog({ scene, camera, sun, depthNode = null, density = FOGD }) {
   // direction from the scene toward the sun, refreshed each render (sun may move)
   const toSunV = new THREE.Vector3();
   const toSun = uniform(toSunV).onRenderUpdate(() => toSunV.copy(sun.position).sub(sun.target.position).normalize());
 
   // sigma(y) * phase(view . toSun), x100 because the volume lighting model scales density by 0.01
   const scatter = Fn(({ positionRay }) => {
-    const sigma = FOGD.mul(FKK.mul(positionRay.y.sub(FB0)).negate().exp());
+    const sigma = density.mul(FKK.mul(positionRay.y.sub(FB0)).negate().exp());
     const c = positionRay.sub(cameraPosition).normalize().dot(toSun);
     return phase(c).mul(sigma).mul(100);
   });

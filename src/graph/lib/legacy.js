@@ -6,6 +6,7 @@
  */
 import { sstep } from '../../lib/util.js';
 import { SPECIES_PRESETS, SPECIES_REAL, isConifer, isBroadleaf } from './species.js';
+import RIME from './rime.json' with { type: 'json' };
 
 /* species handled by gen/trees.js growBroad / growConifer, and the ez-tree only presets */
 export const CUSTOM_SP = ['Ash', 'Aspen', 'Birch', 'Oak', 'Pine', 'Alder', 'Beech', 'Hornbeam'];
@@ -59,7 +60,7 @@ export const natAmounts = n => {
 
 /* wind plaster strengths [snow on wood, snow on twigs / needles, rime] (main.js windK): wd, ri = natAmounts; fogOn, fogDensity from S.fog; sn = layer snow */
 export const windK = (wd, ri, fogOn, fogDensity, sn) => {
- const f = fogOn ? sstep(0.003, 0.03, fogDensity) : 0;
+ const f = fogOn ? sstep(RIME.fog[0], RIME.fog[1], fogDensity) : 0;
  return [wd * Math.min(1, sn * 1.6) * (0.8 + 0.4 * f), wd * (0.25 * Math.min(1, sn * 2) + 0.75 * f), ri * f];
 };
 

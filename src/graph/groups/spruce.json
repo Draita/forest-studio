@@ -18,7 +18,17 @@
     "thick": 0.03,
     "mid": 0.012,
     "trunkStep": 0.12,
-    "caps": true
+    "caps": true,
+    "tile": 1,
+    "ry": 0.25,
+    "relief": 0.03,
+    "zone": 2.5,
+    "reliefStep": 0.06,
+    "hf": "Pine",
+    "oval": 0.035,
+    "roots": 5,
+    "rootSpread": 0.4,
+    "rootHeight": 0.9
    },
    "pos": [
     1440,
@@ -102,9 +112,9 @@
     "mode": "taper",
     "tip": 0.004,
     "baseRadius": 0,
-    "slenderness": 33,
-    "flare": 0.55,
-    "flareHeight": 0.6,
+    "slenderness": 55,
+    "flare": 0.38,
+    "flareHeight": 1,
     "limbRatio": 0.2,
     "limbPerMeter": 0.016,
     "taperExp": 1.8

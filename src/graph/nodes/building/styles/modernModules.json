@@ -1,0 +1,22 @@
+{
+ "window/ribbon": { "type": "window", "var": "ribbon", "h": 1.5, "sill": 0.9, "frame": 0.06, "mullion": 0.05, "parts": ["frame", "glass", "sill"], "mat": { "glass": "wglass", "frame": "metal" }, "mullEvery": 1.5 },
+ "curtain/grid": { "type": "curtain", "var": "grid", "spandrelH": 0.9, "mullionW": 0.07, "transomW": 0.06, "depth": 0.12, "parts": ["mullion", "transom", "glass", "spandrel"], "mat": { "glass": "wglass", "mullion": "metal", "spandrel": "metal" } },
+ "curtain/lobby": { "type": "curtain", "var": "lobby", "spandrelH": 0, "mullionW": 0.09, "transomW": 0.08, "depth": 0.14, "parts": ["mullion", "transom", "glass"], "mat": { "glass": "wglass", "mullion": "metal" } },
+ "balcony/bar": { "type": "balcony", "var": "bar", "w": 2.6, "d": 1.4, "slab": 0.18, "rail": 1.05, "parts": ["slab", "post", "rail"], "mat": { "slab": "concrete", "rail": "metal" } },
+ "balcony/solid": { "type": "balcony", "var": "solid", "w": 2.6, "d": 1.4, "slab": 0.18, "rail": 1, "parts": ["slab", "parapet"], "mat": { "slab": "concrete", "rail": "concrete" } },
+ "balcony/glass": { "type": "balcony", "var": "glass", "w": 2.8, "d": 1.5, "slab": 0.16, "rail": 1.1, "parts": ["slab", "pane", "cap"], "mat": { "slab": "concrete", "rail": "wglass" } },
+ "canopy/flat": { "type": "canopy", "var": "flat", "w": 3.4, "d": 1.6, "h": 0.22, "clear": 2.7, "parts": ["slab", "rod"], "mat": { "slab": "metal", "rod": "metal" } },
+ "rooftop/hvac": { "type": "rooftop", "var": "hvac", "size": [2.2, 1.3, 1.5], "parts": ["box", "grille", "fan"], "mat": { "box": "metal" } },
+ "rooftop/stair": { "type": "rooftop", "var": "stair", "size": [3.2, 2.7, 3], "parts": ["box", "door"], "mat": { "box": "concrete" } },
+ "rooftop/lift": { "type": "rooftop", "var": "lift", "size": [4.5, 3.6, 4], "parts": ["box", "louvre"], "mat": { "box": "metal" } },
+ "rooftop/tank": { "type": "rooftop", "var": "tank", "size": [2.4, 2.8, 2.4], "parts": ["cylinder", "legs"], "mat": { "box": "metal" } },
+ "rooftop/solar": { "type": "rooftop", "var": "solar", "size": [4, 0.9, 2], "parts": ["panel", "frame"], "mat": { "box": "wglass" } },
+ "rooftop/antenna": { "type": "rooftop", "var": "antenna", "size": [0.4, 9, 0.4], "parts": ["mast", "dish"], "mat": { "box": "metal" } },
+ "rooftop/mech": { "type": "rooftop", "var": "mech", "size": [8, 3.2, 5], "parts": ["box", "louvre"], "mat": { "box": "metal" } },
+ "rooftop/vent": { "type": "rooftop", "var": "vent", "size": [0.9, 1.4, 0.9], "parts": ["stack", "cap"], "mat": { "box": "metal" } },
+ "rooftop/cooling": { "type": "rooftop", "var": "cooling", "size": [4.5, 2.4, 3], "parts": ["box", "fan"], "mat": { "box": "metal" } },
+ "shopfront/glass": { "type": "shopfront", "var": "glass", "recess": 0.22, "post": 0.08, "door": 1.5, "fasciaD": 0.12, "mat": { "glass": "wroom", "frame": "metal" } },
+ "rooftop/duct": { "type": "rooftop", "var": "duct", "size": [3, 0.6, 0.7], "parts": ["box", "leg"], "mat": { "box": "metal" } },
+ "rooftop/skylight": { "type": "rooftop", "var": "skylight", "size": [2.2, 0.5, 2.2], "parts": ["frame", "glass"], "mat": { "box": "metal" } },
+ "pier/fin": { "type": "pier", "var": "fin", "parts": ["box"], "mat": { "box": "concrete" } }
+}

@@ -5,8 +5,30 @@
  */
 import * as THREE from 'three/webgpu';
 import earcut from 'earcut';
+import LOOK from './buildingLook.json' with { type: 'json' };
 
 const SNOWK = new Set(['rsnow', 'snow']);
+/* albedo floor (buildingLook.json albedoFloor): dark paints never fall below a real paint's reflectance, so shaded walls take the snow bounce instead of reading pitch black */
+const AF = LOOK.albedoFloor;
+const AFSKIP = new RegExp(AF.skip);
+/* the same floor for the vertex colours of any prop geometry (propmats.js propMesh), in place on the (cloned) colour attribute */
+export const liftColors = (k, geo) => {
+ if (AFSKIP.test(k) || !geo.attributes.color) return geo;
+ const c = geo.attributes.color;
+ for (let i = 0; i < c.count; i++) {
+  const q = albedoLift(k, [c.getX(i), c.getY(i), c.getZ(i)]);
+  c.setXYZ(i, q[0], q[1], q[2]);
+ }
+ return geo;
+};
+export const albedoLift = (k, q) => {
+ if (AFSKIP.test(k)) return q;
+ const L = 0.2126 * q[0] + 0.7152 * q[1] + 0.0722 * q[2];
+ if (L >= AF.min) return q;
+ if (L < 1e-4) return [AF.min, AF.min, AF.min];
+ const s = Math.min(AF.lift, AF.min / L);
+ return q.map(x => x * s + (AF.min - L * s));
+};
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const nrm = v => {
@@ -21,9 +43,12 @@ export const toW = (f, x, y, z) => [f.o[0] + f.r[0] * x + f.n[0] * z, f.o[1] + y
 export class BGeo {
  constructor() {
   this.G = {};
+  /* per material key: added to the uv v of every face (the wall panel joints land on the slabs, buildings.js) */
+  this.vOff = {};
  }
  buf(k) {
-  return (this.G[k] ??= { P: [], N: [], C: [], U: [], I: [] });
+  /* window panes (wglass*) also carry F = per-vertex frost (amount, pane-local x, y m; 0 = none) for the crystalline frost shader (propmats.js frostMask) */
+  return (this.G[k] ??= { P: [], N: [], C: [], U: [], GY: [], I: [], F: k.startsWith('wglass') ? [] : null, T: k === 'rsnow' ? [] : null });
  }
  /* planar polygon (3D points, outward normal n, sRGB colour col or per-vertex fn); triangulated with earcut, winding fixed to n */
  poly(k, pts, n, col, op = {}) {
@@ -46,9 +71,14 @@ export class BGeo {
    b.P.push(p[0], p[1], p[2]);
    b.N.push(nn[0], nn[1], nn[2]);
    const c = typeof col === 'function' ? col(p, i) : col;
-   const q = SNOWK.has(k) ? c : c.map(x => x ** 2.2);
+   const q = SNOWK.has(k) ? c : albedoLift(k, c.map(x => x ** 2.2));
    b.C.push(Math.min(0.9, Math.max(0, q[0])), Math.min(0.9, Math.max(0, q[1])), Math.min(0.9, Math.max(0, q[2])));
-   b.U.push(dot(p, T) * s + (op.u0 || 0), dot(p, V) * s + (op.v0 || 0));
+   if (b.F) b.F.push(...(op.fr ? op.fr[i] : [0, 0, 0]));
+   /* op.uv = explicit per-vertex uv (the 'wroom' window-local uv, roomNode.js) */
+   if (op.uv) b.U.push(op.uv[i][0], op.uv[i][1]);
+   else b.U.push(dot(p, T) * s + (op.u0 || 0), dot(p, V) * s + (op.v0 || 0) + (this.vOff[k] || 0));
+   /* gy: ground height (local y) under this face, set by the builder via this.gyCur (wall weathering foot band) */
+   b.GY.push(this.gyCur || 0);
   });
   for (let i = 0; i < tri.length; i += 3) {
    const A = pts[tri[i]];
@@ -91,6 +121,26 @@ export class BGeo {
   }
   if (r1 > 1e-4) this.poly(k, B, [0, Math.sign(h || 1), 0], col);
  }
+ /* icicle: n-sided spike hanging from p down L, radius r0 at the top tapering as (1-t)^0.75 with a little wobble (ph = phase) and a slight sideways bend (bend x, z in m at the tip); ring colours run from
+    the milky base colour cb to the clear tip colour ct */
+ icicle(k, p, r0, L, n, cb, ct, ph = 0, bend = [0, 0]) {
+  const ts = [0, 0.25, 0.55, 0.8, 1];
+  const rings = ts.map(t => {
+   const r = t >= 1 ? 0.002 : r0 * (1 - t) ** 0.75 * (1 + 0.14 * Math.sin(ph * 6.28 + t * 9));
+   const c = [0, 1, 2].map(i => cb[i] + (ct[i] - cb[i]) * Math.min(1, t * 1.6));
+   return { r, c, y: -L * t, o: [bend[0] * t * t, bend[1] * t * t] };
+  });
+  for (let j = 0; j + 1 < rings.length; j++) {
+   const A = rings[j];
+   const Bq = rings[j + 1];
+   const ring = (q, i) => [p[0] + q.o[0] + Math.cos((i / n) * 6.2832 + ph) * q.r, p[1] + q.y, p[2] + q.o[1] + Math.sin((i / n) * 6.2832 + ph) * q.r];
+   for (let i = 0; i < n; i++) {
+    const m = ((i + 0.5) / n) * 6.2832 + ph;
+    const c = [0, 1, 2].map(q => (A.c[q] + Bq.c[q]) / 2);
+    this.poly(k, [ring(A, i), ring(A, i + 1), ring(Bq, i + 1), ring(Bq, i)], [Math.cos(m), (A.r - Bq.r) / (L / 4), Math.sin(m)], c);
+   }
+  }
+ }
  geos() {
   const out = {};
   for (const k in this.G) {
@@ -101,6 +151,10 @@ export class BGeo {
    g.setAttribute('normal', new THREE.Float32BufferAttribute(b.N, 3));
    g.setAttribute('color', new THREE.Float32BufferAttribute(b.C, 3));
    g.setAttribute('uv', new THREE.Float32BufferAttribute(b.U, 2));
+   if (b.F && b.F.length === b.P.length) g.setAttribute('frost', new THREE.Float32BufferAttribute(b.F, 3));
+   /* rsnow: T = sparse per-vertex 'toe' weight (wall-foot drift outer edge, 1 = street snow; 0 elsewhere): the shader fades the normal map to the plain normal there */
+   if (b.T) { const t = new Float32Array(b.P.length / 3); for (const i in b.T) t[i] = b.T[i]; g.setAttribute('toe', new THREE.Float32BufferAttribute(t, 1)); }
+   if (b.GY.length === b.U.length / 2) g.setAttribute('gy', new THREE.Float32BufferAttribute(b.GY, 1));
    g.setIndex(b.I);
    g.computeBoundingSphere();
    out[k] = g;

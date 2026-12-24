@@ -1,12 +1,14 @@
 // ---------- water: lake materials, the round lake's shore (bank skirt, reeds, rocks, ice), painted lakes and ice (masks, basins, ice sheets) and the lake brush ----------
 import { cvs } from './lib/dom.js';
 import * as THREE from 'three/webgpu';
-import { texture as tTex, vec4 as tVec4 } from 'three/tsl';
 import { createNoise2D } from 'simplex-noise';
 import { mul, sstep } from './lib/util.js';
-import { normTex } from './lib/tex.js';
+import { normTex, hNorm } from './lib/tex.js';
+import { rippleJob } from './snowjobs.js';
+import { yieldNow } from './ui/boot.js';
 import { commit } from './history.js';
 import { S } from './state.js';
+import WP from './waterPresets.json' with { type: 'json' };
 import { scene, objs } from './view.js';
 import { scatterInto } from './gen/scatterInto.js';
 import { bil, setLakeH, setBank, setSink, noise, H, tCol, carve, Hg, Ht, setHF, SINK, SPS, SPU, SPL, lakeLo, N1 } from './terrainField.js';
@@ -28,20 +30,18 @@ import {
  tool,
  hint
 } from './main.js';
+/* shore clutter and ice recipe numbers (round lake + painted lakes): src/waterPresets.json */
+const SH = WP.shore,
+ RL = SH.round,
+ SP = SH.painted,
+ FF = WP.fracture.feather,
+ FP = WP.fracture.planes;
 
 // water (baked maps, not TSL nodes: the path tracer reads plain material maps). ripple: wind-stretched capillary crests (~4:1) + a fine 2:1 layer, no isotropic blobs
 // to smear reflections into vertical streaks; mipmaps flatten it with distance, so the far water stays a crisp mirror
 // + mm-scale capillary fBm (tile ≈2.6 m at lakeR 42: base 13/tile ≈ 5 /m, 5 octaves, lacunarity 1.9, gain .5) whose amplitude a broad ~.9 m noise modulates, so calm and choppy patches alternate
 // after Infinigen (Princeton, BSD-3)
-const ripple = normTex(
- 512,
- (n, u, v) => {
-  let f = 0;
-  for (let o = 0, a = 0.5, s = 13; o < 5; o++, a *= 0.5, s *= 1.9) f += n(s, s) * a;
-  return (n(5, 20) * 0.6 + n(11, 44) * 0.25 + n(40, 80) * 0.15) * 0.6 + f * (0.25 + 0.75 * sstep(-0.4, 0.6, n(3, 3, 1.3))) * 0.5;
- },
- 0.8
-);
+const ripple = hNorm(512, await rippleJob, 0.8); /* heights: snowgen.js rippleH, in a worker home.js started at page load */
 ripple.repeat.set(40, 40);
 // body colour over the disc uv: silty brown-grey shallows at the rim, near-black blue-green deep water in the middle (multiplied by the mirror-driven base colour)
 const lakeCol = (() => {
@@ -64,13 +64,14 @@ const lakeCol = (() => {
 })();
 // roughness over the disc uv (shore at radius .82): mostly dead calm (.06) with a few wind-ruffled cat's-paw patches and streaks, fading to calm in the sheltered rim
 // so tree reflections stay crisp at the waterline and only soften with distance (the tracer's own spread), not smeared from the bank down
-const wind = (() => {
+const wind = await (async () => {
  const n = createNoise2D(mul(91)),
   N = 512,
   c = cvs(N),
   x = c.getContext('2d'),
   d = x.createImageData(N, N);
- for (let j = 0; j < N; j++)
+ for (let j = 0; j < N; j++) {
+  if (!(j & 63)) await yieldNow(); /* 8 slices: no long task while the engine loads behind home */
   for (let i = 0; i < N; i++) {
    const u = (i / N) * 2 - 1,
     v = (j / N) * 2 - 1,
@@ -79,6 +80,7 @@ const wind = (() => {
     k = (255 * (0.06 + 0.94 * sstep(0.2, 0.7, w) * sstep(0.97, 0.55 + 0.2 * n(u * 3 + 40, v * 3), rr))) | 0;
    d.data.set([k, k, k, 255], (j * N + i) * 4);
   }
+ }
  x.putImageData(d, 0, 0);
  return new THREE.CanvasTexture(c);
 })();
@@ -111,8 +113,6 @@ export const waterPT = on => {
 // lake shore, all keyed to E (waterline radius on the rendered terrain at 720 angles): reed beds of every size, clustered rocks / dry grass / fallen branches at the waterline,
 // a dark wet ice-free strip at the bank under an undercut snow lip of wandering height, and ice on the flat water plane: hard-edged zones of black ice (long dark cracks, fracture planes, bubbles), rarer milky ice, soft wind-drifted snow and open-water holes, a ragged melt edge breaking into floes
 // ice relief, 512² over a 3 m tile (heights in m): 3 cm fine bumps (~10 /m, 3 octaves) + 2.5 cm low swells (~4 /m, 3 octaves, domain-distorted); no broad swells, whose 4 m repeat read as stamped scallops under the snow. after Infinigen (Princeton, BSD-3)
-/* the ice canvases hold no colour under alpha 0 (the canvas premultiplies), so bilinear taps at a floe edge darken the rim; the hashed alpha then stipples that dark rim. Un-premultiply after the filter. */
-const iceCol = t => ((s => tVec4(s.rgb.div(s.a.max(0.02)).min(1), s.a))(tTex(t)));
 let ICEN;
 const iceN = () =>
  (ICEN ??= normTex(
@@ -149,6 +149,7 @@ export const skirtMat = () => {
    { rotation: -0.52, anisotropy: 16 }
   )
  }));
+ m.userData.shared = true; /* one cached material for every skirt: a shore rebuild's clear() must not dispose it */
  m.normalMap.repeat.setScalar(225);
  Object.assign(m, { map: snowMat.map, clearcoat: snowMat.clearcoat });
  m.normalScale.copy(snowMat.normalScale);
@@ -361,7 +362,7 @@ export function buildShore(T) {
     rp.push([T.lakeX + (SPS[0] + SPU[0] * t * SPL + SPU[1] * e) * R, T.lakeZ + (SPS[1] + SPU[1] * t * SPL - SPU[0] * e) * R, 0.6 + r() * 0.6]);
    }
   } // reed beds along the spit's edges blur its waterline
- if (rp.length) scatterInto(shore, 'reeds', '#c9a46a', 0, T.seed, rp);
+ if (rp.length) scatterInto(shore, 'reeds', SH.reeds.color, SH.reeds.snow, T.seed + RL.reeds.seed, rp);
  // clutter in irregular clusters (1 to k+1 per cluster, cluster count from the shore length): rocks half-buried at the waterline, dry tufts and fallen branches on the bank, some branches trailing into the water
  const rr = r;
  const clus = (G, k, d0, d1, s0, s1, r = rr) => {
@@ -377,20 +378,21 @@ export function buildShore(T) {
    }
    return p;
   },
-  G = Math.max(2, Math.round(R / 5));
+  G = Math.max(2, Math.round(R / RL.clusterDiv)),
+  clu = (c, rn) => clus(G * c[0], c[1], c[2], c[3], c[4], c[5], rn);
  /* rocks, broken row: clusters thin out where a slow shore noise is low, sizes are heavy-tailed (mostly pebbles, rare boulders), burial varies from shallow to mostly buried
     (a buried rock is a low snow-capped hump, not a fin), and the radial spread runs from the shallows to well up the bank */
- clus(G, 9, -2, 3.5, 0.15, 1.1); // burns the draws the old rock layout took, so the dry grass / branches after it lay out as before
+ clu(RL.burn); // burns the draws the old rock layout took, so the dry grass / branches after it lay out as before
  const rr2 = mul(T.seed * 5 + 77),
-  rk = clus(G * 2, 7, -3, 7, 0.1, 0.6, rr2)
+  rk = clu(RL.rocks.clus, rr2)
   .filter(p => we(Math.atan2(p[1] - T.lakeZ, p[0] - T.lakeX), 1.3, 31) > -0.15)
   .map(p => {
    const big = rr2() < 0.12 ? 1.6 + rr2() * 1.4 : 1;
    return [p[0], p[1], p[2] * big, p[2] * big * (0.15 + rr2() * 0.75)];
   });
- scatterInto(shore, 'rocks', '#d2cdc4', 0.85, T.seed + 11, rk); // mid-grey under the dark scan, snow-capped
- scatterInto(shore, 'dry grass', '#a08a62', 0.5, T.seed + 13, clus(G * 2, 16, -0.2, 6, 0.5, 1.7)); // fewer, bigger, deeper clusters: gaps between, some up the bank / in the water, mixed sizes // dense / big enough to read at 40-80 m
- scatterInto(shore, 'branches', '#6b5a48', 0.4, T.seed + 17, clus(G, 3, 0.2, 2.5, 0.6, 1.2));
+ scatterInto(shore, 'rocks', RL.rocks.color, RL.rocks.snow, T.seed + RL.rocks.seed, rk); // mid-grey under the dark scan, snow-capped
+ scatterInto(shore, 'dry grass', RL.dryGrass.color, RL.dryGrass.snow, T.seed + RL.dryGrass.seed, clu(RL.dryGrass.clus)); // fewer, bigger, deeper clusters: gaps between, some up the bank / in the water, mixed sizes // dense / big enough to read at 40-80 m
+ scatterInto(shore, 'branches', RL.branches.color, RL.branches.snow, T.seed + RL.branches.seed, clu(RL.branches.clus));
  // bank bands draped on the terrain, rows of [radial offset from E, lift, colour] per angle. Wet strip (wd wide, wider in the low spots) from under the water up the bank: the
  // dark contact line the reflection needs. It drapes the skirt's snow lip face
  const band = (f, mat) => {
@@ -453,7 +455,8 @@ export function buildShore(T) {
  // ice canvas over Ro: q = radius / waterline radius (1 = bank), qe = ragged melt edge (more ice -> further out). Separate colour and roughness canvases
  const N = 1024,
   Ro = R * 1.3,
-  qi = Math.max(0, 1 - T.ice * 0.45),
+  IC = WP.ice,
+  qi = Math.max(0, 1 - T.ice * IC.meltEdge),
   pm = N / 2 / Ro,
   cv = () => cvs(N),
   cp = (x, z) => [((x / Ro + 1) * N) / 2, ((z / Ro + 1) * N) / 2];
@@ -483,10 +486,10 @@ export function buildShore(T) {
     z1 = z + Math.sin(h + j) * l,
     tp = sstep(0, 0.06, s / L) * sstep(1, 0.7, s / L);
    seg(x, z, x1, z1, w * tp * (0.3 + 0.7 * sstep(-0.6, 0.6, n2(o, s * 0.2))), 255 * c0 * tp * (0.4 + 0.6 * sstep(-0.5, 0.5, n2(o + 40, s * 0.12))), 0);
-   if (r() < 0.06) {
-    const b = h + (r() < 0.5 ? 1 : -1) * (1.2 + r() * 0.6),
-     m = 0.2 + r() * 0.6;
-    seg(x1, z1, x1 + Math.cos(b) * m, z1 + Math.sin(b) * m, 0.12 + r() * 0.2, 0, 40 + r() * 60);
+   if (r() < FF.p) {
+    const b = h + (r() < 0.5 ? 1 : -1) * (FF.turn[0] + r() * FF.turn[1]),
+     m = FF.len[0] + r() * FF.len[1];
+    seg(x1, z1, x1 + Math.cos(b) * m, z1 + Math.sin(b) * m, FF.width[0] + r() * FF.width[1], 0, FF.g[0] + r() * FF.g[1]);
    } // fracture plane feathering off the crack
    if (br && r() < 0.025) crack(x1, z1, h + (r() < 0.5 ? 1 : -1) * (0.5 + r() * 0.6), (L - s) * (0.1 + r() * 0.25), w * 0.6, c0 * 0.8, 0);
    x = x1;
@@ -500,19 +503,19 @@ export function buildShore(T) {
    d = Ea(a) * (qi + r() * (1 - qi));
   return [Math.cos(a) * d, Math.sin(a) * d, a];
  };
- for (let k = 0, n = (2 + 3 * T.ice) | 0; k < n; k++) {
+ for (let k = 0, n = (IC.leads[0] + IC.leads[1] * T.ice) | 0; k < n; k++) {
   const [x, z, a] = ring();
   crack(x, z, r() < 0.45 ? a + 1.571 + (r() - 0.5) * 0.8 : 2.09 + (r() - 0.5) * 0.5, 15 + r() * R, 0.15 + r() * 0.25, 0.8 + r() * 0.2, 0);
  } // a few long, near-straight white leads / pressure ridges, along the sheet or across the wind
- for (let k = 0, n = (6 + 14 * T.ice) | 0; k < n; k++) {
+ for (let k = 0, n = (IC.faint[0] + IC.faint[1] * T.ice) | 0; k < n; k++) {
   const [x, z] = ring();
   crack(x, z, r() < 0.5 ? 2.09 + (r() - 0.5) * 0.6 : r() * 6.283, 1.5 + r() * 5, 0.03 + r() * 0.05, 0.1 + r() * 0.25, 0);
  } // short faint ones
- for (let k = 0, n = (30 + 60 * T.ice) | 0; k < n; k++) {
+ for (let k = 0, n = (IC.planes[0] + IC.planes[1] * T.ice) | 0; k < n; k++) {
   const [x, z] = ring(),
    b = r() * 6.283,
-   m = 0.3 + r() * 1.2;
-  seg(x, z, x + Math.cos(b) * m, z + Math.sin(b) * m, 0.1 + r() * 0.35, 0, 25 + r() * 50);
+   m = FP.len[0] + r() * FP.len[1];
+  seg(x, z, x + Math.cos(b) * m, z + Math.sin(b) * m, FP.width[0] + r() * FP.width[1], 0, FP.g[0] + r() * FP.g[1]);
  } // loose fracture planes
  /* fracture network (Voronoi edges on an integer hash, so it never touches the seeded RNG): irregular polygons of varying size, in patches over the sheet; Fx returns edge distance and cell id */
  const hh = (x, y, t) => {
@@ -545,7 +548,8 @@ export function buildShore(T) {
   [ci, cr] = C.map(c => c.getContext('2d').createImageData(N, N)),
   cw = Math.cos(0.52),
   sw = Math.sin(0.52),
-  L = (c, t, f) => c.map((x, m) => x + (t[m] - x) * f);
+  L = (c, t, f) => c.map((x, m) => x + (t[m] - x) * f),
+  [B0, TN, DR] = [IC.black, IC.tone, IC.drift];
  for (let j = 0; j < N; j++)
   for (let i = 0; i < N; i++) {
    const u = (i / N) * 2 - 1,
@@ -580,7 +584,7 @@ export function buildShore(T) {
     bc = sstep(-0.1, 0.5, n2(u * 5 + 70, v * 5 - 3)),
     bb = (sstep(0.8, 0.92, n2(u * 170, v * 170)) * 0.5 + sstep(0.9, 0.97, n2(u * 420 + 7, v * 420)) * 0.35) * (0.25 + 1.5 * bc) + sstep(0.55, 0.75, n2(u * 130 + 9, v * 260)) * 0.45 * bc * (1 - dk);
    const fv2 = sstep(0.45, 0.8, n2(u * 13 + 4, v * 13 - 2) * 0.6 + n2(u * 41, v * 41 + 6) * 0.4) * 0.45; // grey frost veils drifting over the black ice
-   let c = L(L(L(L([36 + 9 * tn, 44 + 9 * tn, 50 + 8 * tn], [92, 102, 112], fv2), [150, 158, 166], bb), [200, 207, 215], dk), [44, 50, 54], rim * 0.75),
+   let c = L(L(L(L([B0[0] + TN[0] * tn, B0[1] + TN[1] * tn, B0[2] + TN[2] * tn], IC.veil, fv2), IC.bubble, bb), IC.lead, dk), IC.rim, rim * IC.rimMix),
     ro = 0.1 + 0.03 * n2(u * 40, v * 40) + 0.3 * bb + 0.45 * dk + 0.25 * fv2;
    // wear: fine wind-direction scratches (thin streaks, sparse) and rough frosted patches, so near ice is not uniformly glossy
    const scr = sstep(0.82, 0.95, n2(wu * 9 + 3, wv * 0.9 + 1)) * sstep(-0.2, 0.4, n2(u * 7 + 2, v * 7 + 9)) * 0.35,
@@ -592,12 +596,12 @@ export function buildShore(T) {
     rv = v * cw - u * sw,
     pu = ru + n2(u * 4 + 11, v * 4 - 7) * 0.07,
     pv = rv + n2(u * 4 - 31, v * 4 + 5) * 0.07,
-    tt = 0.64 - 0.5 * sstep(qi, 1, q) * T.ice - 0.2 * T.ice;
+    tt = DR.t0 - DR.bank * sstep(qi, 1, q) * T.ice - DR.ice * T.ice;
    const dr = n2(pu * 3, pv * 6) * 0.5 + n2(pu * 8 + 7, pv * 14) * 0.25 + n2(u * 2.2 + 60, v * 2.2) * 0.35,
     sk = 0.5 + 0.5 * n2(pu * 12 + 17, pv * 20),
     g = n2(pu * 25, pv * 40) * 3;
    const sn = Math.max(sstep(tt - 0.05, tt + 0.3, dr), es * (1 - 0.8 * rim) * (0.45 + 0.55 * sk) * sstep(-0.6, 0.3, n2(pu * 9 + 3, pv * 27)));
-   c = L(c, [214 + g, 220 + g, 228 + g], sn * (0.7 + 0.3 * sk));
+   c = L(c, [IC.driftSnow[0] + g, IC.driftSnow[1] + g, IC.driftSnow[2] + g], sn * (0.7 + 0.3 * sk));
    ro += (0.85 - ro) * sn;
    // shore shelf: ice grown on the bank is thick, grey-white and snow-dusted (0.8-3 m wide), ended by a tide crack (dark core, white frost either side) that follows the bank, as in real lake photos
    const shw = (0.8 + 2.2 * sstep(-0.3, 0.6, we(a, 5, 17))) / e,
@@ -638,7 +642,7 @@ export function buildShore(T) {
  nx.userData.own = true;
  const ice = new THREE.Mesh(
   new THREE.PlaneGeometry(Ro * 2, Ro * 2).rotateX(-Math.PI / 2),
-  Object.assign(new THREE.MeshPhysicalMaterial({
+  new THREE.MeshPhysicalMaterial({
    map: tx,
    roughnessMap: rx,
    roughness: 1,
@@ -650,7 +654,7 @@ export function buildShore(T) {
    polygonOffset: true,
    polygonOffsetFactor: -2,
    ...TEX.ice
-  }), { colorNode: iceCol(tx) }) /* set after construction: the classic material's constructor drops a node ("not a property" warning), the WebGPU renderer's node copy keeps it */
+  })
  ); // transparent: the tracer's stochastic alpha
  ice.position.set(T.lakeX, -0.73, T.lakeZ);
  ice.receiveShadow = true;
@@ -682,18 +686,19 @@ export function buildShore(T) {
   shore.add(sm);
  }
  const gp = [],
-  n0 = shore.children.length;
- for (let k = 0; k < 60 * T.ice && gp.length < 50; k++) {
+  n0 = shore.children.length,
+  TF = IC.tufts;
+ for (let k = 0; k < TF.tries * T.ice && gp.length < TF.max; k++) {
   const a = r() * 6.283,
    d = Ea(a) * (0.86 + r() * 0.11),
    x = X(a, d),
    z = Z(a, d),
    h = H(x, z);
-  if (h > -1.03 && h < -0.95) gp.push([x, z, 0.7 + r() * 0.6]);
+  if (h > TF.h[0] && h < TF.h[1]) gp.push([x, z, 0.7 + r() * 0.6]);
  }
  if (gp.length) {
-  scatterInto(shore, 'dry grass', '#9a8662', 0.6, T.seed + 5, gp);
-  shore.children.slice(n0).forEach(c => (c.position.y = 0.23));
+  scatterInto(shore, 'dry grass', TF.color, TF.snow, T.seed + TF.seed, gp);
+  shore.children.slice(n0).forEach(c => (c.position.y = TF.lift));
  } // dry tufts rooted on the -1 shelf, lifted to poke through the ice
 }
 // ---------- lake & ice brush ----------
@@ -703,6 +708,8 @@ export function buildShore(T) {
 // gets a cut bank instead of a pit or a wall. H() adds the per-vertex change D. Surfaces: a flat waterMat plane per lake, hidden by the
 // banks; a thin alpha-hashed ice sheet (black / milky ice, cracks, drifted snow) wherever the ice mask lies on water (painted lakes or the round lake)
 export var LK = null;
+/* fn: called after every painted-lake ice rebuild (main.js re-applies the Live materials to the new meshes) */
+export const lkHook = { fn: null };
 export const NN = N1 * N1,
  Q4 = [
   [0, 0],
@@ -764,8 +771,23 @@ export function lkH(x, z, h) {
  return d === undefined ? h : h + d;
 }
 setLakeH(lkH);
+// water surface height at (x, z): a painted lake's level, else the round lake's (-0.8, where buildShore puts its edge), else -Infinity (dry land)
+export function waterY(x, z) {
+ const v = LK?.LV && bil(LK.LV, x, z);
+ if (v === v && v !== undefined) return v;
+ const T = S.terrain;
+ return T.lake && Math.hypot(x - T.lakeX, z - T.lakeZ) < T.lakeR * 1.3 && Ht(x, z) < -0.8 ? -0.8 : -Infinity;
+}
 // masks -> lakes (components, level, size), per-vertex height change D, water level LV, wet vertices (where ice may form)
+/* LK.off is true while it runs (H() without the lake): a throw left it on for good */
 function lkPrep() {
+ try {
+  lkPrep0();
+ } finally {
+  LK.off = false;
+ }
+}
+function lkPrep0() {
  const T = S.terrain;
  LK.noise = noise;
  if (T.water !== LK.kw) {
@@ -934,6 +956,7 @@ function lkPrep() {
      [0, 1],
      [0, -1]
     ]) {
+     if (k + dk < 0 || k + dk > 300 || i + di < 0 || i + di > 300) continue; /* a lake at the grid edge: no neighbour there (b ran off the grid and threw) */
      const b = (k + dk) * N1 + i + di;
      if (wv[b] < 0) continue;
      const L = lakes[wv[b]],
@@ -1023,7 +1046,7 @@ function lkBuild() {
   const p = ix[t],
    q = ix[t + 1],
    r = ix[t + 2];
-  (Math.max(b[p * 3 + 1], b[q * 3 + 1], b[r * 3 + 1]) < -0.8 || (wt(p) && wt(q) && wt(r)) ? Bd : A).push(p, q, r);
+  ((T.lake && Math.max(b[p * 3 + 1], b[q * 3 + 1], b[r * 3 + 1]) < -0.8) || (wt(p) && wt(q) && wt(r)) ? Bd : A).push(p, q, r);
  }
  g.setIndex(A.concat(Bd));
  g.clearGroups();
@@ -1054,12 +1077,12 @@ function lkBuild() {
       m = mg(l),
       cx = m ? T.lakeX : l.cx,
       cz = m ? T.lakeZ : l.cz,
-      r = m ? rc : 51.24;
+      r = rc;
      return [0.5 + (x - cx) / (2 * r), 0.5 - (z - cz) / (2 * r)];
     }
    ),
    waterMat
-  ); // the round lake's uv scale: same ripple size
+  ); // the round lake's uv scale (its disc radius): same ripple size
   w.receiveShadow = true;
   if (cells.length) LKG.add(w);
   const r = mul(T.seed * 31 + L.length),
@@ -1068,7 +1091,7 @@ function lkBuild() {
   for (const l of L) {
    const sh = l.shore;
    if (sh.length < 4) continue;
-   for (let c = 0, n = Math.max(1, (sh.length / 7) | 0); c < n; c++) {
+   for (let c = 0, n = Math.max(1, (sh.length / SP.reeds.every) | 0); c < n; c++) {
     const [x, z, nx, nz] = sh[(r() * sh.length) | 0],
      m = r() < 0.3 ? 1 : (3 + r() ** 2 * 18) | 0,
      hs = 0.7 + r() * 0.5;
@@ -1077,14 +1100,14 @@ function lkBuild() {
      rp.push([x + nx * o + (r() - 0.5) * 2.4 * Math.abs(nz), z + nz * o + (r() - 0.5) * 2.4 * Math.abs(nx), hs * (0.8 + r() * 0.4)]);
     }
    } // reed beds at the waterline
-   for (let c = 0, n = Math.max(1, (sh.length / 12) | 0); c < n; c++) {
+   for (let c = 0, n = Math.max(1, (sh.length / SP.rocks.every) | 0); c < n; c++) {
     const [x, z, nx, nz] = sh[(r() * sh.length) | 0];
     for (let q = 0, m = (1 + r() * 3) | 0; q < m; q++)
      rk.push([x - nx * r() * 0.8 + (r() - 0.5) * 1.5, z - nz * r() * 0.8 + (r() - 0.5) * 1.5, 0.3 + r() ** 2 * 1.1]);
    } // rocks half in the bank
   }
-  if (rp.length) scatterInto(LKG, 'reeds', '#c9a46a', 0, T.seed + 21, rp);
-  if (rk.length) scatterInto(LKG, 'rocks', '#7d776e', 0.5, T.seed + 23, rk);
+  if (rp.length) scatterInto(LKG, 'reeds', SH.reeds.color, SH.reeds.snow, T.seed + SP.reeds.seed, rp);
+  if (rk.length) scatterInto(LKG, 'rocks', SP.rocks.color, SP.rocks.snow, T.seed + SP.rocks.seed, rk);
  }
  lkIce();
 }
@@ -1123,6 +1146,7 @@ function lkIce() {
  for (const [o, B] of bodies) lkSheet(o < 0 ? -0.765 : LK.lakes[o].y + 0.03, B);
  dirty('scene');
  warmBVH();
+ lkHook.fn?.();
 }
 function lkSheet(y, B) {
  const I = LK.I,
@@ -1180,10 +1204,10 @@ function lkSheet(y, B) {
     z1 = z + Math.sin(h + j) * l,
     tp = sstep(0, 0.06, s / L) * sstep(1, 0.7, s / L);
    seg(x, z, x1, z1, wd * tp * (0.3 + 0.7 * sstep(-0.6, 0.6, n2(o, s * 0.2))), 255 * tp * (0.5 + 0.5 * sstep(-0.5, 0.5, n2(o + 40, s * 0.12))), 0);
-   if (r() < 0.06) {
-    const b2 = h + (r() < 0.5 ? 1 : -1) * (1.2 + r() * 0.6),
-     m = 0.2 + r() * 0.6;
-    seg(x1, z1, x1 + Math.cos(b2) * m, z1 + Math.sin(b2) * m, 0.12 + r() * 0.2, 0, 40 + r() * 60);
+   if (r() < FF.p) {
+    const b2 = h + (r() < 0.5 ? 1 : -1) * (FF.turn[0] + r() * FF.turn[1]),
+     m = FF.len[0] + r() * FF.len[1];
+    seg(x1, z1, x1 + Math.cos(b2) * m, z1 + Math.sin(b2) * m, FF.width[0] + r() * FF.width[1], 0, FF.g[0] + r() * FF.g[1]);
    }
    x = x1;
    z = z1;
@@ -1194,8 +1218,8 @@ function lkSheet(y, B) {
  for (let c = 0, n = (B.cells.length / 3) | 0; c < n; c++) {
   const [x, z] = pick(),
    b2 = r() * 6.283,
-   m = 0.3 + r() * 1.2;
-  seg(x, z, x + Math.cos(b2) * m, z + Math.sin(b2) * m, 0.1 + r() * 0.35, 0, 25 + r() * 50);
+   m = FP.len[0] + r() * FP.len[1];
+  seg(x, z, x + Math.cos(b2) * m, z + Math.sin(b2) * m, FP.width[0] + r() * FP.width[1], 0, FP.g[0] + r() * FP.g[1]);
  } // loose fracture planes
  const kd = kx.getImageData(0, 0, NW, NH).data,
   C = [cv(), cv()],
@@ -1260,7 +1284,7 @@ function lkSheet(y, B) {
    () => y,
    (x, z) => [((x - x0) * pm) / NW, 1 - ((z - z0) * pm) / NH]
   ),
-  Object.assign(new THREE.MeshPhysicalMaterial({
+  new THREE.MeshPhysicalMaterial({
    map: tx,
    roughnessMap: rx,
    roughness: 1,
@@ -1271,7 +1295,7 @@ function lkSheet(y, B) {
    transparent: true,
    polygonOffset: true,
    polygonOffsetFactor: -3
-  }), { colorNode: iceCol(tx) })
+  })
  );
  m.receiveShadow = true;
  LKI.add(m);

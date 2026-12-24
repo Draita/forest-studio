@@ -1,0 +1,6 @@
+{
+ "_doc": "building.footprint shape recipes: each part is a share of w or d as [min, spread], value = size * (min + spread * rng). L: corner cut cw x cd; T: stem width sw, bar depth bd; U: arm width aw, court depth ad.",
+ "L": { "cw": [0.35, 0.15], "cd": [0.4, 0.15] },
+ "T": { "sw": [0.38, 0.1], "bd": [0.36, 0.1] },
+ "U": { "aw": [0.28, 0.06], "ad": [0.42, 0.1] }
+}

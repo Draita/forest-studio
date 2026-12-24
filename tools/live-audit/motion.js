@@ -56,6 +56,7 @@ export async function motion(round, scenes, settle = 60, seqs = Object.keys(SEQ)
   await sleep(4000);
   if (window.__var) await (0, eval)('(async()=>{' + window.__var + '})()');
   await fs.treesDone();
+  await fs.lqReady?.(); /* the Live GI build: no Live frame (nor capture) is drawn while it runs */
   const c = fs.pcam,
    T = fs.ctlC.target,
    p0 = c.position.clone(),

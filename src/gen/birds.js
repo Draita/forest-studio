@@ -9,14 +9,16 @@ import { woodLOD } from './lod.js';
 import { WIND } from './trees.js';
 import { AS, hNorm } from '../lib/tex.js';
 import { cvs } from '../lib/dom.js';
+import BIRDS from './birdSpecies.json' with { type: 'json' };
 
-// size s scales the crow-sized model; v = cruise speed (m/s), hz = wingbeat rate
-export const SPECIES = { crow: { s: 1, v: 9.5, hz: 3.2 }, 'small bird': { s: .4, v: 7, hz: 11 } };
-export const BIRDS_P = { kind: 'perched', species: 'crow', tint: '#1b1b1f', count: 5, seed: 1, t: 8, spread: 30, alt: 40, route: '', follow: .7, pace: 1 }; // route: id of a flight path (main.js kind 'flight') the flock follows; follow 0-1 = how tightly; pace = speed factor
+// birdSpecies.json: size s scales the crow-sized model; v = cruise speed (m/s), hz = wingbeat rate, tail shape, baked model
+export const SPECIES = BIRDS.species;
+export const BIRDS_P = BIRDS.defaults; // route: id of a flight path (main.js kind 'flight') the flock follows; follow 0-1 = how tightly; pace = speed factor
+const baked = sp => !!SPECIES[sp]?.baked;
 const DT = .1, Z0 = () => 0;
 
 // ---------- flock: boids stepped deterministically, then read out as transforms + wing phases ----------
-let C = null; // one cached simulation: calling flockAt with a later t continues it, an earlier t or other parameters restarts it (same numbers either way)
+const CL = []; // cached simulations, one per (flockKey, ground), most recent last, at most 8: calling flockAt with a later t continues one, an earlier t restarts it (same numbers either way)
 // R = { pts: [Vector3] in the flock's frame, loop } (a drawn flight path) or null
 const flockKey = (p, R) => [p.seed, p.count, p.species, p.spread, p.alt, p.pace ?? 1, R ? [p.follow, R.loop, ...R.pts.flatMap(v => [v.x, v.y, v.z])].join() : ''].join();
 // the route goal at time t: a point riding the curve at cruise speed, a little ahead of the flock; held at the end unless the path loops
@@ -76,15 +78,19 @@ const _e = new THREE.Euler(0, 0, 0, 'YXZ'), _q = new THREE.Quaternion();
  * flap: Float32Array(n) (wing lift angle, rad: + = tips up, from the phase, glide-aware), hz }. Deterministic: same (p, t, ground) gives the same numbers, whatever was called before. */
 export function flockAt(p, t = p.t ?? 0, ground = Z0, route = null) {
  const key = flockKey(p, route); t = Math.max(0, t);
- if (!C || C.key !== key || C.g !== ground) C = init(p, ground, key, route);
- else if (C.step * DT > t + 1e-9) {
+ const ci = CL.findIndex(e => e.key === key && e.g === ground);
+ let C = ci < 0 ? init(p, ground, key, route) : CL.splice(ci, 1)[0];
+ if (ci >= 0 && C.step * DT > t + 1e-9) {
   const h = C.hist.findLast(e => e.s * DT <= t + 1e-9);
   if (!h) C = init(p, ground, key, route);
   else { C.x = h.x.slice(); C.v = h.v.slice(); C.a = h.a.slice(); C.step = h.s; C.hist = C.hist.filter(e => e.s <= h.s); }
  }
+ CL.push(C);
+ if (CL.length > 8) CL.shift();
  const { n, sp } = C; let b0 = new Float32Array(n * 3), b1 = new Float32Array(n * 3);
  while ((C.step + 1) * DT <= t + 1e-9) { stepOnce(C, p, C.step * DT, DT, C.x, C.v, b0, b1); [C.x, b0] = [b0, C.x]; [C.v, b1] = [b1, C.v]; C.step++; C.hist.push({ s: C.step, x: C.x.slice(), v: C.v.slice(), a: C.a.slice() }); C.hist.length > 12 && C.hist.shift(); }
  let X = C.x, V = C.v; const r = t - C.step * DT;
+ const a0 = r > 1e-6 ? C.a.slice() : null; /* the part-step's acceleration only banks this output: restored below, so whole-step outputs don't depend on earlier calls */
  if (r > 1e-6) { X = b0; V = b1; stepOnce(C, p, C.step * DT, r, C.x, C.v, X, V); } // the part-step goes to scratch copies: the cached state only moves in whole DT steps
  const pos = Float32Array.from(X), vel = Float32Array.from(V), quat = new Float32Array(n * 4), phase = new Float32Array(n), flap = new Float32Array(n), gl = new Float32Array(n);
  for (let i = 0; i < n; i++) {
@@ -95,6 +101,7 @@ export function flockAt(p, t = p.t ?? 0, ground = Z0, route = null) {
   const glide = sstep(.15, .45, Math.sin(t * .35 + C.ph[i])) * (1 - sstep(-.1, .25, pitch)); // some birds glide with wings set, mostly on the way down
   gl[i] = glide; flap[i] = (.18 * glide + (1 - glide) * Math.sin(ph * 6.2832) * 1.05) * (.35 + .65 * sstep(-.35, .2, pitch));
  }
+ if (a0) C.a = a0;
  return { n, pos, vel, quat, phase, flap, gl, hz: sp.hz };
 }
 
@@ -181,7 +188,7 @@ const crowNm = () => CNM ??= (() => {
  x.drawImage(CROW.map.image, 0, 0, N, N);
  const d = x.getImageData(0, 0, N, N).data, h = new Float32Array(N * N);
  for (let i = 0; i < N * N; i++) h[i] = Math.min(1, (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3 / 40);
- const t = hNorm(N, h, 5);
+ const t = hNorm(N, h, 5, false);
  t.flipY = false;
  return t;
 })();
@@ -204,6 +211,7 @@ function crowBuild(o, p, a) {
   o.add(g);
   return { i, m, g, im: [], c: new Int16Array(3 * NP) };
  });
+ o.userData.mats = sets.map(S => S.m);
  const mesh = (S, k) => (S.im[k] ??= (() => {
   const im = new THREE.InstancedMesh(CROW.lod[k / NP | 0][k % NP], S.m, n);
   im.castShadow = S.i === mid;
@@ -301,16 +309,16 @@ export function buildBirds(o, p, ctx) {
   // no wood around: sit on the snow instead (birds on the ground, a few metres around the object)
   if (!pts.length) for (let i = 0; i < n; i++) { const a = r() * 6.283, d = r() * Math.min(p.spread, 12), x = w.x + Math.cos(a) * d, z = w.z + Math.sin(a) * d; pts.push({ p: new THREE.Vector3(x, ctx.ground(x, z) + .02, z), n: _up.clone() }); }
   for (const { p: q, n: nn } of pts) {
-   const sc = s * (.92 + r() * .16), yaw = r() * 6.283, tilt = new THREE.Quaternion().setFromUnitVectors(_up, nn.clone().lerp(_up, .75).normalize()), crow = p.species === 'crow' && CROW, pv = crow ? Math.floor(r() * 3) : 0, qq = new THREE.Quaternion().setFromEuler(new THREE.Euler(crow ? 0 : -.14, yaw, 0, 'YXZ')).premultiply(tilt),
+   const sc = s * (.92 + r() * .16), yaw = r() * 6.283, tilt = new THREE.Quaternion().setFromUnitVectors(_up, nn.clone().lerp(_up, .75).normalize()), crow = baked(p.species) && CROW, pv = crow ? Math.floor(r() * 3) : 0, qq = new THREE.Quaternion().setFromEuler(new THREE.Euler(crow ? 0 : -.14, yaw, 0, 'YXZ')).premultiply(tilt),
     c = q.clone().addScaledVector(_up, (crow ? CLEG : LEG) * sc).applyMatrix4(inv); X.push({ pos: c.toArray(), quat: [qq.x, qq.y, qq.z, qq.w], fold: 1, flap: 0, sc, pv });
   }
  }
  if (!X.length) return X;
- if (p.species === 'crow') {
+ if (baked(p.species)) {
   if (CROW) return crowBuild(o, p, { X, K, mid, flying, ctx, poses, F, sh, dither: K > 1 && ctx.preview });
   loadCrow().then(ok => ok && o.parent && ctx.again?.()); // procedural stand-in until the baked crow arrives
  }
- const k = (flying ? 'f' : 'p') + p.species; GEO[k] ??= birdGeo(!flying, p.species === 'crow' ? -.03 : .06); GEO.al ??= wingGeo(false, 0); GEO.hl ??= wingGeo(false, 1); GEO.ar ??= wingGeo(true, 0); GEO.hr ??= wingGeo(true, 1);
+ const k = (flying ? 'f' : 'p') + p.species; GEO[k] ??= birdGeo(!flying, SPECIES[p.species]?.tail ?? .06); GEO.al ??= wingGeo(false, 0); GEO.hl ??= wingGeo(false, 1); GEO.ar ??= wingGeo(true, 0); GEO.hr ??= wingGeo(true, 1);
  const G = [GEO[k], GEO.al, GEO.hl, GEO.ar, GEO.hr].map(g => g.clone()), dither = K > 1 && ctx.preview, SL = []; // one geometry set shared by all slots: one BLAS in the tracer
  for (let i = 0; i < K; i++) {
   const m = plumage(p.tint, 1), ed = i === mid || dither; // ed: shown in the editor view

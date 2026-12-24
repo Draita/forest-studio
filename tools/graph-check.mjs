@@ -299,7 +299,9 @@ if (!only) {
   const r = new Evaluator(graph, { reg: registry }).evaluate({ seed: 3 });
   ok(!Object.keys(r.errors || {}).length, `groups/${f}: ${JSON.stringify(r.errors)}`);
   const o = r.out.get('out');
-  if (o) ok(o.geometry.index.length > 0, `groups/${f}: empty geometry`);
+  /* a house group's out is a BuildingSpec (lib/houseGroups.js), a tree group's a geometry */
+  if (o?.spec) ok(o.spec.footprint.length >= 3 && o.spec.floors.length > 0, `groups/${f}: empty house`);
+  else if (o) ok(o.geometry.index.length > 0, `groups/${f}: empty geometry`);
  }
  /* exit demo: the drawn profile with a 20-50 deg mask lifts only branches heading inside it */
  const { graph: dg } = G.loadGraph(JSON.parse(readFileSync(join(dir, 'branch-profile.json'), 'utf8')), registry);

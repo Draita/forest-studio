@@ -412,6 +412,13 @@ export function pipeRadii(list, o) {
    const y = b.pts[k] ? b.pts[k][1] : 0;
    return fin(base * (b.par >= 0 ? 1 + 0.08 * (1 - k / Math.max(n, 1)) : 1 + 0.22 * (1 - k / Math.max(n, 1)) + (o.flare ?? 0.35) * Math.exp(-y / Math.max(o.flareH, 0.01))));
   });
+  /* smooth (0 = off): a limb's radius eases from its base to its tip ring instead of holding steady between side branches */
+  const s = o.smooth ?? 0;
+  if (s > 0 && b.par >= 0 && n > 1) {
+   const r0 = b.rr[0],
+    r1 = b.rr[n];
+   b.rr = b.rr.map((r, k) => fin(r * (1 - s) + s * Math.min(r0, r1 + (r0 - r1) * (1 - k / n) ** 1.3)));
+  }
  });
  return list;
 }
@@ -422,36 +429,98 @@ export function pipeRadii(list, o) {
  * Parallel-transport frame, v along the branch is metric (bark texels stay square), closed with a cone cap at the tip.
  */
 const RING = []; /* cos, sin of a ring's corners per side count */
-export function tube(G, b, ci, sides, cap) {
+const hz = (a, b) => {
+ const q = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+ return q - Math.floor(q);
+};
+export function tube(G, b, ci, sides, cap, lobe, tex) {
  const P = b.pts;
  const n = P.length - 1;
  if (n < 1) return;
- const v0 = G.P.length / 3;
  const S = arc(P);
  const L = S[n] || 1e-6;
  let N;
  const s = sides;
  const cs = RING[s] ??= Float64Array.from({ length: 2 * s + 2 }, (_, k) => (k & 1 ? Math.sin : Math.cos)((6.283185 * (k >> 1)) / s));
  let vv = 0;
+ let last = G.P.length / 3;
+ let prev = -1;
+ /* tex = { tile, ry, hf, amp, zone, oval }: bark with a physical scale. The photo covers tile metres: nu = round(circumference / tile) repeats round (no seam), and the texel along the
+    trunk is as long as the one round it (square). Where nu steps (the trunk tapers) the ring is doubled with no band between: the pattern changes at a hairline, in the relief. v is in
+    tile units / ry (the material repeats v by ry). hf (u, v) -> 0..1 is the photo's height: a ring moves out by (h - .5) x amp, amp fading out over zone..1.6 zone metres up the trunk;
+    oval: a slight 2-4 lobe cross-section drifting with the height */
+ let vt = 0;
+ const nuK = [];
+ const teK = [];
+ if (tex) {
+  for (let k = 0; k <= n; k++) {
+   const C = 6.283185 * Math.max(b.rr[k] || 0, 1e-4);
+   nuK.push(Math.max(1, Math.round(C / tex.tile)));
+  }
+  /* where the repeats step (the trunk tapers) they change smoothly over about 2 x blend m: the texel size eases instead of jumping, the u wrap seam of those rings is a short vertical line in the bark's own cracks */
+  const nf = nuK.map((_, k) => {
+   let a = 0;
+   let m = 0;
+   for (let q = k; q >= 0 && S[k] - S[q] <= tex.blend; q--, m++) a += nuK[q];
+   for (let q = k + 1; q <= n && S[q] - S[k] <= tex.blend; q++, m++) a += nuK[q];
+   return a / m;
+  });
+  for (let k = 0; k <= n; k++) {
+   nuK[k] = nf[k];
+   teK.push((6.283185 * Math.max(b.rr[k] || 0, 1e-4)) / nf[k]);
+  }
+ }
+ const u0 = tex ? hz(Math.max(...b.rr) * 811, 5.1) : 0; /* a random turn and v offset per trunk (hashed from its girth): no two trees wear the same stretch of bark */
+ const voff = tex ? hz(Math.max(...b.rr) * 397, 1.7) * 8 : 0;
+ const ob = tex?.oval ? hz(Math.max(...b.rr) * 811, 3.3) : 0;
  for (let k = 0; k <= n; k++) {
   const T = tangentAt(P, k);
   N = N ? nrm3(add3(N, T, -dot3(N, T))) : perp3(T);
   const Bn = cross3(N, T);
   const r = Math.max(b.rr[k] || 0, 1e-4);
-  if (k) vv += (S[k] - S[k - 1]) / (6.283 * r);
-  for (let i = 0; i <= s; i++) {
-   const c = cs[2 * i], sn = cs[2 * i + 1];
-   G.P.push(P[k][0] + (N[0] * c + Bn[0] * sn) * r, P[k][1] + (N[1] * c + Bn[1] * sn) * r, P[k][2] + (N[2] * c + Bn[2] * sn) * r);
-   G.NR.push(N[0] * c + Bn[0] * sn, N[1] * c + Bn[1] * sn, N[2] * c + Bn[2] * sn);
-   G.UV.push(i / s, vv);
-   G.C.push(ci);
-   G.T.push(S[k] / L);
-  }
-  if (k < n) {
-   for (let i = 0; i < s; i++) {
-    const g = v0 + k * (s + 1) + i;
-    G.I.push(g, g + s + 1, g + 1, g + 1, g + s + 1, g + s + 2);
+  if (k && !tex) vv += (S[k] - S[k - 1]) / (6.283 * r);
+  if (k && tex) vt += (S[k] - S[k - 1]) / ((teK[k] + teK[k - 1]) / 2);
+  const step = false;
+  const ph = [tex ? nuK[k] : 1];
+  const ar = tex?.hf && tex.amp ? Math.min(tex.amp, 0.12 * r) * (1 - sstep(tex.zone, 1.6 * tex.zone, S[k])) : 0;
+  const ov = tex?.oval ? tex.oval * (1 - 0.85 * sstep(0.8, 1, S[k] / L)) * sstep(0, 1.5, S[k]) : 0;
+  for (let q = 0; q < ph.length; q++) {
+   const nu = ph[q];
+   const row = G.P.length / 3;
+   for (let i = 0; i <= s; i++) {
+    const c = cs[2 * i];
+    const sn = cs[2 * i + 1];
+    let rl = r;
+    /* lobe: root buttresses, n ridges round the butt that fade over h metres up the trunk */
+    if (lobe) rl = r * (1 + lobe.a * Math.exp(-(P[k][1] - P[0][1]) / lobe.h) * Math.max(0, Math.cos(lobe.n * ((6.283185 * i) / s + lobe.p) + 0.6 * Math.sin(3 * ((6.283185 * i) / s)))) ** 3);
+    if (ov) {
+     const a = (6.283185 * i) / s;
+     const nl = 2 + ((ob * 3) | 0);
+     rl *= 1 + ov * (0.6 + 0.5 * ob) * (Math.cos(nl * a + ob * 40 + S[k] * 0.05) + 0.6 * Math.cos((nl + 1) * a + ob * 90 - S[k] * 0.07));
+    }
+    if (ar) {
+     /* a doubled ring takes the mean of both patterns' heights: no ledge at the hairline */
+     let h = 0;
+     for (const m of ph) h += tex.hf(u0 + (i / s) * m, vt + voff);
+     if (i === 0 || i === s) h = (tex.hf(u0, vt + voff) + tex.hf(u0 + ph[0], vt + voff)) / 2; /* the u seam of a ring with fractional repeats: both sides take the mean height */
+     else h /= ph.length;
+     rl += (h - 0.5) * ar;
+    }
+    G.P.push(P[k][0] + (N[0] * c + Bn[0] * sn) * rl, P[k][1] + (N[1] * c + Bn[1] * sn) * rl, P[k][2] + (N[2] * c + Bn[2] * sn) * rl);
+    G.NR.push(N[0] * c + Bn[0] * sn, N[1] * c + Bn[1] * sn, N[2] * c + Bn[2] * sn);
+    if (tex) G.UV.push(u0 + (i / s) * nu, (vt + voff) / tex.ry);
+    else G.UV.push(i / s, vv);
+    G.C.push(ci);
+    G.T.push(S[k] / L);
    }
+   if (prev >= 0 && !(step && q === ph.length - 1)) {
+    for (let i = 0; i < s; i++) {
+     const g = prev + i;
+     G.I.push(g, g + s + 1, g + 1, g + 1, g + s + 1, g + s + 2);
+    }
+   }
+   prev = row;
+   last = row;
   }
  }
  if (cap) {
@@ -460,7 +529,6 @@ export function tube(G, b, ci, sides, cap) {
   const g0 = G.P.length / 3;
   const e = P[n];
   const r = Math.max(b.rr[n] || 0, 1e-4);
-  const last = v0 + n * (s + 1);
   for (let i = 0; i <= s; i++) {
    G.P.push(G.P[3 * (last + i)], G.P[3 * (last + i) + 1], G.P[3 * (last + i) + 2]);
    G.NR.push(T[0], T[1], T[2]);

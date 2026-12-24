@@ -17,7 +17,13 @@ TOKEN_FIELDS = (
 )
 
 
-def run_local(patch):
+def run_render(args=()):
+    # `render scene ...`: the app's own picture (hidden Edge + GPU guard); anything else: plain shapes on the CPU
+    tool = ["tools/live-audit/scene.mjs", *args[1:]] if args and args[0] == "scene" else ["tools/render.mjs", *args]
+    return subprocess.run(["node", *tool], cwd=ROOT).returncode
+
+
+def run_local(patch, motion=False, render=False):
     if patch:
         subprocess.run(["git", "apply", "--", str(patch.resolve())], cwd=ROOT, check=True)
     for args in (["git", "diff", "--check"], ["git", "diff", "--cached", "--check"]):
@@ -39,15 +45,25 @@ def run_local(patch):
         print(build.stdout, end="", file=sys.stderr)
         print(build.stderr, end="", file=sys.stderr)
         return build.returncode
+    if render and run_render():
+        print("Shape render failed.", file=sys.stderr)
+        return 1
     graph = subprocess.run(["node", "tools/graph-check.mjs"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if graph.returncode:
         print(graph.stdout, end="", file=sys.stderr)
         print(graph.stderr, end="", file=sys.stderr)
         return graph.returncode
     print("Diff checks, undef-check, build and graph-check passed (L1 scene golden, L4 round-trip, L5 perf included; skip with graph-check --no-l1/--no-l4/--no-l5). Model tokens used: 0.")
-    print("Browser steps, not run here: L6 py tools/audit/shot.py --graph r1 && node tools/audit/graph-render-diff.mjs r1 ; L9 tools/audit/graph-ui.js in #dev (see its header).")
+    print("Browser steps, not run here: L6 py tools/audit/shot.py --graph r1 && node tools/audit/graph-render-diff.mjs r1 ; L9 tools/audit/graph-ui.js in #dev (see its header)" + ("." if motion else " ; Live motion: claude_pipeline.py local --motion."))
     if build.stderr.strip():
         print(build.stderr, end="", file=sys.stderr)
+    if motion:
+        # Live camera-motion regression against tools/live-audit/motion_baseline.json: headless Edge on the GPU, ~10 min (take a browser slot first)
+        check = subprocess.run([sys.executable, "tools/live-audit/motion_check.py"], cwd=ROOT)
+        if check.returncode:
+            print(f"Live motion check: {check.returncode} regression(s) against the baseline.", file=sys.stderr)
+            return check.returncode
+        print("Live motion check passed (no sequence worse than tools/live-audit/motion_baseline.json).")
     return 0
 
 
@@ -105,14 +121,19 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     local = commands.add_parser("local", help="Apply an optional patch and check locally")
     local.add_argument("patch", type=Path, nargs="?")
+    local.add_argument("--motion", action="store_true", help="also run the Live motion regression check (browser + GPU, ~10 min)")
+    local.add_argument("--render", action="store_true", help="also draw a tree, the town and terrain on the CPU (no browser or GPU, ~5 s)")
+    commands.add_parser("render", add_help=False, help="Draw to shots/render: tree, town, terrain (CPU, tools/render.mjs) or scene <name> (as in the app, tools/live-audit/scene.mjs)")
     commands.add_parser("claude", help="Start a fresh Claude session for a scoped edit")
     audit = commands.add_parser("compare", help="Check the 100x target for equivalent tasks")
     audit.add_argument("baseline", type=Path)
     audit.add_argument("candidate", type=Path)
+    if sys.argv[1:2] == ["render"]:
+        return run_render(sys.argv[2:])
     args = parser.parse_args()
     try:
         if args.command == "local":
-            return run_local(args.patch)
+            return run_local(args.patch, args.motion, args.render)
         if args.command == "claude":
             return run_claude()
         return compare(args.baseline, args.candidate)

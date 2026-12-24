@@ -1,0 +1,17 @@
+{
+  "chunk": 312,
+  "window": 450,
+  "mid": 2500,
+  "far": 2000,
+  "farKeep": 0.12,
+  
+  
+  "interiorMin": 3,
+  "keepFrom": 120,
+  "keepPow": 0.65,
+  "fade": [2200, 2600],
+  "canopy": [1200, 2800],
+  "canopyLook": { "about": "the painted far canopy (chunks.js groundNodes, ring.js): the crown colour has its snow share snowOut (canopy.js DEF; the bakes carry about as much) taken out and snow put back, a dusting seen from the air, bare broadleaf crowns (grey-brown, 0.45 with their snow) x brdK since a leafless crown from above is a dark twig mass; dark = the crown colour factor reached by 5 km (the ring beyond is 0.36 of the crowns, so the two meet), ramped in over darkFrom; ring = the horizon ring's forest tone factor (was 0.36 = the old gap mean x dark; keep ring = 0.36 x new gap mean x dark / old), stand = [tone swing, scale m] per stand, brown = [share of the swing, scale m, noise threshold] patches of larch / bare broadleaf, interiorMin / keepFrom / keepPow / farKeep: the mid tier thins from keepFrom m to far over keepPow, trees deep in closed stands (20 m cells of at least interiorMin trees for 50 m round) first; edge = ragged cover threshold (smoothstep half width, noise swing); gap = darkest and brightest crown factor (a single crown lit on top, dark between), faded to its mean past gapFade m", "snowOut": 0, "snow": 0.04, "brdK": 0.5, "dark": 0.78, "ring": 0.53, "stand": [0.28, 220], "brown": [0.25, 240, 0.7], "darkFrom": [2400, 4500], "edge": [0.24, 0.2], "gap": [0.65, 1.2], "gapFade": [3500, 7000], "crown": 6 },
+  "budget": 75000,
+  "thin": [1, 0.875, 0.75, 0.625, 0.5, 0.4, 0.3, 0.2, 0.15, 0.1, 0.07, 0.05, 0.03]
+}

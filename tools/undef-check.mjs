@@ -34,5 +34,7 @@ for (const f of files) {
  for (const r of refs) if (!bound.has(r.name) && !G.has(r.name)) miss.has(r.name) || miss.set(r.name, r.loc.start.line);
  for (const [n, l] of miss) { console.log(`${f.replace(root, 'src')}:${l} ${n}`); bad++; }
 }
+/* three/tsl r187 exports that do not exist (the CDN import fails at load and the app never starts): atan2 is atan(y, x) */
+for (const f of files) for (const m of readFileSync(f, 'utf8').matchAll(/import\s*\{([^}]*)\}\s*from\s*'three\/tsl'/g)) if (/atan2/.test(m[1])) (console.log(`${f.replace(root, 'src')}: atan2 is not exported by three/tsl r187, use atan(y, x)`), bad++);
 console.log(bad ? `${bad} undefined` : 'undef-check clean');
 process.exit(bad ? 1 : 0);

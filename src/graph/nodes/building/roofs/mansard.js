@@ -1,6 +1,6 @@
 /*
  * roofs/mansard - steep skirt (70 deg, run <= 1.6 m) round the whole outline, then a shallow hipped top over the inset outline.
- * Skirt quads follow edge i of the footprint, so walls[i] and skirt i line up (dormers sit on them). Idea after OSM2World (tordanik, MIT) MansardRoof, own geometry.
+ * Skirt quads follow edge i of the footprint, so walls[i] and skirt i line up (dormers sit on them).
  */
 import { insetEdges } from '../../../lib/poly.js';
 import { RAD, face, pushFace } from './common.js';

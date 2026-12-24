@@ -414,7 +414,7 @@ body.dkDrag,body.dkDrag *{cursor:grabbing!important;user-select:none}
 .phd button{flex:none;width:auto;margin:0;height:20px;padding:0 6px;border:0;border-radius:3px;background:#000a;color:#e6e6e6;font-size:var(--fs-s);display:flex;align-items:center;gap:3px}.phd button:hover{background:#000d;color:#fff;border:0}
 .phd i{font-style:normal;font-size:8px;color:#aaa}.phd .sh-live{color:#9fd0ff}.phd .sh-render{color:#ffcf7a}
 .phd em{align-self:center;padding:0 6px;font:normal var(--fs-s) inherit;color:#ffcf7a;text-shadow:0 1px 2px #000}
-.pdv{position:absolute;pointer-events:auto;background:#1b1b1b}.pdv.x{cursor:ew-resize}.pdv.y{cursor:ns-resize}.pdv:hover{background:var(--acc)}
+.pdv{position:absolute;pointer-events:auto;touch-action:none;background:#1b1b1b}.pdv.x{cursor:ew-resize}.pdv.y{cursor:ns-resize}.pdv:hover{background:var(--acc)}
 #frame:has(.phd) #hud{top:32px}#panes.paused .sh-render::after{content:"paused";margin-left:4px;color:#aaa}
 #paneL button svg{width:16px;height:16px}
 /* ---- UX polish: no layout jumps, one focus ring, compact type ---- */

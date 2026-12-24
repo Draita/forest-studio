@@ -5,6 +5,7 @@ import { mul, sstep } from '../lib/util.js';
 import { bld, propMake } from './props.js';
 import { registerGrassSway } from '../graph/sinks/windsway.js';
 import { floorRules, placeFloor } from '../graph/lib/floorPlace.js';
+import FLOOR from '../graph/lib/floorRules.json' with { type: 'json' };
 
 // forest floor: fallen logs, stumps, moss, mushrooms, evergreen ferns, after Infinigen's tree-floor scatter (Princeton, BSD-3, https://github.com/princeton-vl/infinigen).
 // The placement (densities, spatial hash, matrices, colours) is pure and lives in graph/lib/floorPlace.js (the ground.floorPlace node runs the same code); this file keeps the three.js half:
@@ -61,13 +62,13 @@ const tpl = () => TPL ??= (() => {
   })
  })
  // mushroom cluster: 3-5 small caps on stems (stem pale, cap per instance tint via vertex colour), tiny (cap 1-3.5 cm)
- const mush = [0, 1, 2].map(s => { const r = mul(s * 17 + 3), parts = [], cap = [[.55, .38, .26], [.8, .55, .3], [.62, .6, .55]][s], n = 3 + (r() * 3 | 0);
+ const mush = [0, 1, 2].map(s => { const r = mul(s * 17 + 3), parts = [], cap = FLOOR.mushCaps[s], n = 3 + (r() * 3 | 0);
   for (let i = 0; i < n; i++) { const R = .012 + r() * .024, H = .02 + r() * .05, x = (r() - .5) * .08, z = (r() - .5) * .08, lean = (r() - .5) * .3;
    const st = new THREE.CylinderGeometry(R * .35, R * .45, H, 5, 1), cp = new THREE.SphereGeometry(R, 7, 3, 0, 6.2832, 0, 1.45); cp.scale(1, .6, 1); cp.translate(0, H / 2, 0); st.translate(0, H / 2, 0);
    for (const [g, c] of [[st, [.82, .78, .68]], [cp, mix(cap, [.9, .88, .8], r() * .25)]]) { g.rotateZ(lean); g.translate(x, 0, z); clean(g); colorize(g, (p, nn) => c.map(v => v * (.85 + .15 * nn.y))); parts.push(g.index ? g.toNonIndexed() : g); } }
   return mergeGeometries(parts); });
  // bracket fungus: 1-3 stacked half-disc shelves (+x outward from the bark, +y up), buff-brown banded top, pale underside; ~30 tris
- const brk = [0, 1].map(s => { const r = mul(s * 13 + 9), parts = [], c0 = [[.5, .36, .22], [.62, .56, .5]][s], n = 1 + (r() * 3 | 0);
+ const brk = [0, 1].map(s => { const r = mul(s * 13 + 9), parts = [], c0 = FLOOR.bracketTops[s], n = 1 + (r() * 3 | 0);
   for (let i = 0; i < n; i++) { const R = .05 + r() * .05, g = new THREE.CylinderGeometry(R, R * .9, .018, 9, 1, false, 0, Math.PI); g.scale(1, 1, .8 + r() * .4); g.rotateZ(-.12 - r() * .12); g.translate(0, i * (.035 + r() * .02), (r() - .5) * .03); clean(g);
    colorize(g, (p, nn) => nn.y < -.3 ? [.8, .76, .66] : mix(c0, [c0[0] * 1.6, c0[1] * 1.5, c0[2] * 1.3], sstep(.3, 1, Math.hypot(p.x, p.z) / R) * (.5 + .5 * Math.sin(Math.hypot(p.x, p.z) / R * 18)))); parts.push(g.toNonIndexed()); }
   return mergeGeometries(parts); });
@@ -85,7 +86,7 @@ const tpl = () => TPL ??= (() => {
 
 // ---------- logs and stumps: variants of props.js's meshes per snow level ----------
 const VC = new Map();
-const SEED = { log: [101, 7, 'fallen log'], stump: [211, 5, 'tree stump'] };
+const SEED = FLOOR.props; /* [first seed, seed step, props.js type] per log / stump */
 // built on first use (a propMake is ~40 ms, so only the variants a scene actually places are paid for), cached per snow level
 const variants = snow => { const k = Math.round(snow * 4) / 4; let v = VC.get(k); if (v) return v;
  const C = { log: [], stump: [] }; v = { get: (t, i) => C[t][i] ??= (([a, b, ty]) => { const G = propMake(ty, a + i * b, k), s = G.g.scan; s.computeBoundingBox(); return { G, L: s.boundingBox.max.x - s.boundingBox.min.x }; })(SEED[t]) };
