@@ -82,7 +82,7 @@ export function plan(recs, cam, planes, budget = BUDGET) {
   const b = rec.bb,
    d = Math.hypot(Math.max(b[0] - cam.x, 0, cam.x - b[3]), Math.max(b[2] - cam.z, 0, cam.z - b[5]));
   if (d > MID || (planes && !boxIn(b, planes))) continue;
-  const t = d > FAR ? LOD.farKeep : 1;
+  const t = 1 + (LOD.farKeep - 1) * Math.min(1, Math.max(0, (d - LOD.keepFrom) / (FAR - LOD.keepFrom))) ** 1.5; // thins from keepFrom to FAR (the painted canopy fades in over the same stretch), then keeps farKeep
   cand.push([rec, t]);
   tot += rec.n * t;
  }

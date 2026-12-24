@@ -8,6 +8,8 @@ import zlib from 'zlib';
 import { macroGrid } from '../../src/macro/height.js';
 import { sampler, pickWindow } from '../../src/macro/sample.js';
 import { canopyAt, canopyJob, canopyRows, CM, CROWNS } from '../../src/macro/canopy.js';
+import { BELT } from '../../src/macro/trees.js';
+if (process.env.NOBELT) BELT.on = false;
 import LOD from '../../src/macro/presets/lod.json' with { type: 'json' };
 const out = process.argv[2] || path.join(os.tmpdir(), 'macro-canopy'), tag = process.argv[3] || 'now';
 fs.mkdirSync(out, { recursive: true });
