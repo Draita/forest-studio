@@ -80,12 +80,20 @@
   "shape": 18,
   "variant": 4,
   "form": 2,
-  "height": 9,
+  "height": 4.5,
   "gp": {
    "silhouette": {
     "crownBase": 0,
     "crownBaseTo": 0.06,
     "crownLow": 0
+   },
+   "needles": {
+    "density": 8.0,
+    "length": 0.38,
+    "width": 0.3
+   },
+   "whorls": {
+    "spacing": 0.38
    }
   }
  },
@@ -111,7 +119,7 @@
   ],
   "youngH": [
    2,
-   10
+   7
   ],
   "emergent": [
    0.07,
