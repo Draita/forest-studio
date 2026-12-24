@@ -1,0 +1,60 @@
+/* The rock tiles on screen (rockTiles.js has the geometry and the bookkeeping, pure): one mesh per tile with the chunk material, built in the chunk workers (chunkWorker.js, a { tile } job), uploaded 2 a frame.
+   chunks.js calls updateRockTiles once a frame (after its own dispatch, so chunks go first). localStorage noRockTiles = 1 switches them off. */
+import * as THREE from 'three/webgpu';
+import { TILE, tileInfo, tilesWanted, makeTileBook, tileKey } from './rockTiles.js';
+
+const book = makeTileBook(), meshes = new Map(), info = new Map(), inq = [], hooked = new WeakSet();
+let ver = -1, tg = 0, lastKey = '', ms = 0, built = 0, wantN = 0, root0 = null;
+const off = () => { try { return localStorage.getItem('noRockTiles') === '1'; } catch { return false; } };
+const kill = k => { const m = meshes.get(k); if (!m) return; m.parent?.remove(m); m.geometry.dispose(); meshes.delete(k); };
+function clear() { for (const k of [...meshes.keys()]) kill(k); book.reset(); lastKey = ''; inq.length = 0; tg++; }
+export const rockTileStats = () => ({ tiles: meshes.size, tris: book.tris(), inflight: book.fly.size, wanted: wantN, msPerTile: built ? ms / built : 0, built });
+
+function mesh(r, root, mat) {
+ const g = new THREE.BufferGeometry();
+ g.setAttribute('position', new THREE.BufferAttribute(r.pos, 3));
+ g.setAttribute('normal', new THREE.BufferAttribute(r.nor, 3));
+ g.setAttribute('color', new THREE.BufferAttribute(r.col, 3));
+ g.setAttribute('uv', new THREE.BufferAttribute(r.uv, 2));
+ g.setAttribute('cf', new THREE.BufferAttribute(new Float32Array(r.nv * 3), 3));
+ g.setIndex(new THREE.BufferAttribute(r.idx, 1));
+ g.boundingSphere = new THREE.Sphere(new THREE.Vector3((r.i + 0.5) * TILE, (r.lo + r.hi) / 2, (r.j + 0.5) * TILE), Math.hypot(TILE * 0.72, (r.hi - r.lo) / 2) + 1);
+ const m = new THREE.Mesh(g, mat);
+ m.receiveShadow = true; m.userData.noTrace = true; m.userData.rockTile = true;
+ root.add(m);
+ return m;
+}
+
+/* c = { root, mat, workers: the chunk workers (w.n counts their jobs), ver, env: { S, grid, world, lyr } } */
+export function updateRockTiles(cam, c) {
+ if (off()) { if (meshes.size || book.live.size) clear(); return false; }
+ if (c.ver !== ver) { ver = c.ver; clear(); info.clear(); }
+ for (const w of c.workers) if (!hooked.has(w)) { hooked.add(w); w.addEventListener('message', ({ data }) => { if (data.tile && data.tg === tg) inq.push(data); }); }
+ const p = cam.position, d = new THREE.Vector3(); cam.getWorldDirection(d);
+ const dl = Math.hypot(d.x, d.z) || 1, key = [p.x >> 2, p.y >> 2, p.z >> 2, Math.round((Math.atan2(d.x, d.z) * 8) / Math.PI)].join();
+ let changed = false, budget = 120;
+ if (key !== lastKey) {
+  const rockAt = (i, j) => { const k = i + ':' + j; let v = info.get(k); if (v === undefined) { if (budget-- <= 0) return null; v = tileInfo(c.env, i, j); info.set(k, v); } return v; };
+  const w = tilesWanted(p.x, p.y, p.z, d.x / dl, d.z / dl, (x, z) => c.env.S.M(x, z), rockAt, new Set(book.live.keys()));
+  wantN = w.length;
+  for (const k of book.retarget(w)) (kill(k), (changed = true));
+  if (budget > 0) lastKey = key;
+ }
+ let busy = book.fly.size;
+ for (const w of c.workers) while (w.n < 3 && busy < 4) {
+  const t = book.next();
+  if (!t) break;
+  book.send(t); w.n++; busy++;
+  w.postMessage({ tile: { i: t.i, j: t.j, tier: t.tier }, tg });
+ }
+ const t0 = performance.now();
+ for (let n = 0; inq.length && n < 2 && performance.now() - t0 < 2; n++) {
+  const a = inq.shift(), r = a.r;
+  if (!r) { book.fly.delete(tileKey(a.t.i, a.t.j, a.t.tier)); info.set(a.t.i + ':' + a.t.j, null); lastKey = ''; continue; }
+  ms += a.ms; built++;
+  const res = book.add(r);
+  for (const k of res.rm) kill(k);
+  if (res.ok) { meshes.set(tileKey(r.i, r.j, r.tier), mesh(r, c.root, c.mat)); changed = true; }
+ }
+ return changed || book.fly.size > 0;
+}
