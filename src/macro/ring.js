@@ -140,7 +140,12 @@ function ringLook(tr) {
   tri = q.mul(0.5).fract().mul(2), up = tri.lessThan(1), f2 = vec2(up.x.select(1, -1), up.y.select(1, -1)),
   s2 = at(float(1).sub(tri.sub(1).abs()).mul(2).sub(1).mul(TILE.L)),
   g2 = s2.xy.mul(f2).div(TILE.s),
-  gr = A.xy.add(s1.xy.mul(f1).mul(A.z)).add(vec2(g2.x.mul(TILE.c).sub(g2.y.mul(TILE.n)), g2.x.mul(TILE.n).add(g2.y.mul(TILE.c))).mul(A.w)),
+  /* the strip past the border (ringH, horizon.js): the first 900 m go from the edge's slope continued (tapering over 700 m) to the mirrored ground; the shader's slope follows, so lighting and the snow / rock choice match the mesh */
+  dxo = P.x.abs().sub(HALF).max(0), dzo = P.z.abs().sub(HALF).max(0), bb = smoothstep(0, 900, dxo.max(dzo)),
+  tpd = u => u.lessThan(700).select(float(1).sub(u.div(350)), float(0)),
+  cont = s => vec2(dxo.greaterThan(0).select(s.x.clamp(-0.8, 0.8).mul(tpd(dxo)), s.x), dzo.greaterThan(0).select(s.y.clamp(-0.8, 0.8).mul(tpd(dzo)), s.y)),
+  strip = (g0, s) => tMix(cont(s), g0, bb),
+  gr = strip(A.xy.add(s1.xy.mul(f1).mul(A.z)).add(vec2(g2.x.mul(TILE.c).sub(g2.y.mul(TILE.n)), g2.x.mul(TILE.n).add(g2.y.mul(TILE.c))).mul(A.w)), at(P.xz.clamp(-HALF, HALF)).xy),
   rib = s1.z.div(3).add(s1.w.div(11)).mul(A.z).add(s2.z.div(3).add(s2.w.div(11)).mul(A.w.div(TILE.s))).clamp(-1.5, 1.5),
   nW = vec3(gr.x.negate(), 1, gr.y.negate()).normalize(),
   sl = float(1).sub(nW.y),
@@ -153,7 +158,7 @@ function ringLook(tr) {
   /* both copies of the ground, as gr above: past ~6 km the second one carries the relief */
   p2 = float(1).sub(tri.sub(1).abs()).mul(2).sub(1).mul(TILE.L),
   mip = (p, l) => texture(fineT(), p.add(HALF).div(FCELL).add(0.5).div(NF)).level(l),
-  grAt = l => { const h2 = mip(p2, l).xy.mul(f2).div(TILE.s); return A.xy.add(mip(p1.clamp(-HALF, HALF), l).xy.mul(f1).mul(A.z)).add(vec2(h2.x.mul(TILE.c).sub(h2.y.mul(TILE.n)), h2.x.mul(TILE.n).add(h2.y.mul(TILE.c))).mul(A.w)); },
+  grAt = l => { const h2 = mip(p2, l).xy.mul(f2).div(TILE.s); return strip(A.xy.add(mip(p1.clamp(-HALF, HALF), l).xy.mul(f1).mul(A.z)).add(vec2(h2.x.mul(TILE.c).sub(h2.y.mul(TILE.n)), h2.x.mul(TILE.n).add(h2.y.mul(TILE.c))).mul(A.w)), mip(P.xz.clamp(-HALF, HALF), l).xy); },
   grL = grAt(5),
   sL = dot(grL, grL).add(1).pow(-0.5).oneMinus(),
   ddL = grL.negate().div(length(grL).max(1e-4)),
