@@ -103,7 +103,7 @@ export function fineGrid({ h, water, lakeId, mtnH, s }) {
   if (!globalThis.NOBRK) breakup(f, lastAcc, wn, n, s, mtnH);
   if (!globalThis.NOBW) bigWalls(f, h, wn, n, s);
   for (let c = 0; c < M; c++) f[c] = Math.min(f[c], mtnH);
-  if (!globalThis.NOHC) holdCrests(f, n, h);
+  if (!globalThis.NOHC) holdCrests(f, n);
   return f;
 }
 
@@ -352,27 +352,25 @@ function bigWalls(f, h, w, n, s) {
 }
 
 /* Narrow crests alternate top, side, top, side along their line when the crest is about one 5 m cell wide (the mesh then draws a zigzag of 10-15 m teeth).
-   Crest cells are found from a step-2 Hessian (strong convex curvature across); along the crest direction (the other eigenvector) the height is low-passed with a
+   Crest cells (any height, any relief) are found from a step-2 Hessian (strong convex curvature across); along the crest direction (the other eigenvector) the height is low-passed with a
    5-tap binomial (it has no response at the 2-cell and little at the 3-cell period) and across the crest nothing changes. A crest that really rises or falls along its line
    keeps that slope; a notch gains at most 6 m; the highest cell within 3 cells (a summit, a tower top) is never lowered, any other crest cell loses at most 3 m. */
-function holdCrests(f, n, h) {
-  /* only where the 20 m ground has relief (a crest needs two flanks): 3 x 3 lattice cells with 40 m or more between top and bottom, and above 400 m */
-  const HM = new Uint8Array(N * N); for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) { let mn = 1e9, mx = -1e9; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const v = h[(j + b) * N + i + a]; if (v < mn) mn = v; if (v > mx) mx = v; } if (mx >= 400 && mx - mn >= 40) HM[j * N + i] = 1; }
-  const n2 = 2 * n, T = 2, ci = [], cx = [], cz = [], cw = []; let src = Float32Array.from(f);
+function holdCrests(f, n) {
+  const n2 = 2 * n, T = 2, cap = n * n >> 1, ci = new Int32Array(cap), cx = new Float32Array(cap), cz = new Float32Array(cap), cw = new Float32Array(cap); let nc = 0; let src = Float32Array.from(f);
   /* the crest cells, their direction and weight come from the first look; the second pass walks that list */
   for (let j = 4; j < n - 4; j++) for (let i = 4; i < n - 4; i++) {
-    const c = j * n + i, v = src[c]; if (!HM[(j >> 2) * N + (i >> 2)] || v < 400) continue;
+    const c = j * n + i, v = src[c]; 
     const xx = (src[c + 2] - 2 * v + src[c - 2]) * .25, zz = (src[c + n2] - 2 * v + src[c - n2]) * .25;
     if (xx + zz > -T) continue;
     const xz = (src[c + n2 + 2] - src[c + n2 - 2] - src[c - n2 + 2] + src[c - n2 - 2]) * .0625, tr = (xx + zz) * .5, d = Math.hypot((xx - zz) * .5, xz), l1 = tr - d, l2 = tr + d;
     if (l1 > -T || l2 > 1.5) continue;
     let tx = xz, tz = l2 - xx; const L = Math.hypot(tx, tz); if (L < 1e-6) { tx = 1; tz = 0; } else { tx /= L; tz /= L; }
-    ci.push(c); cx.push(tx); cz.push(tz); cw.push(Math.min(1, (-l1 - T) / 3));
+    if (nc < cap) { ci[nc] = c; cx[nc] = tx; cz[nc] = tz; cw[nc++] = Math.min(1, (-l1 - T) / 3); }
   }
   for (let p = 0; p < 2; p++) {
     if (p) src = Float32Array.from(f);
     const at = (x, z) => { const i = Math.floor(x), j = Math.floor(z), fx = x - i, fz = z - j, c = j * n + i; return (src[c] * (1 - fx) + src[c + 1] * fx) * (1 - fz) + (src[c + n] * (1 - fx) + src[c + n + 1] * fx) * fz; };
-    for (let o = 0; o < ci.length; o++) {
+    for (let o = 0; o < nc; o++) {
       const c = ci[o], v = src[c], i = c % n, j = (c - i) / n, tx = cx[o], tz = cz[o];
       const sm = (6 * v + 4 * (at(i + tx, j + tz) + at(i - tx, j - tz)) + at(i + 2 * tx, j + 2 * tz) + at(i - 2 * tx, j - 2 * tz)) * .0625;
       let lo = 0; if (sm < v) { lo = -3; top: for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) if (src[c + b * n + a] > v) break top; else if (a === 3 && b === 3) lo = 0; }

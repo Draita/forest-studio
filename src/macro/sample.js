@@ -9,6 +9,9 @@ const cr = (p0, p1, p2, p3, t) => p1 + .5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 
 const bicubic = (a, x, z, N, CELL) => { const u = clamp((x + HALF) / CELL, 0, N - 1.0001), v = clamp((z + HALF) / CELL, 0, N - 1.0001), i = u | 0, j = v | 0, fx = u - i, fz = v - j, r = [0, 0, 0, 0]; for (let b = 0; b < 4; b++) { const row = clamp(j + b - 1, 0, N - 1) * N, g = k => a[row + clamp(i + k, 0, N - 1)]; r[b] = cr(g(-1), g(0), g(1), g(2), fx); } return cr(r[0], r[1], r[2], r[3], fz); };
 const bil = (a, x, z) => { const u = clamp((x + HALF) / CELL, 0, N - 1.0001), v = clamp((z + HALF) / CELL, 0, N - 1.0001), i = u | 0, j = v | 0, fx = u - i, fz = v - j, c = j * N + i; return (a[c] * (1 - fx) + a[c + 1] * fx) * (1 - fz) + (a[c + N] * (1 - fx) + a[c + N + 1] * fx) * fz; };
 const BK = 128;
+/* cells wider than this (m) draw the low-passed grid */
+export const COARSE = 6.5;
+const lowpass = (a, n) => { let s = a; for (let p = 0; p < 4; p++) { const o = new Float32Array(n * n); if (p & 1) { for (let j = 0; j < n; j++) { const r = j * n, u = Math.max(0, j - 1) * n, d = Math.min(n - 1, j + 1) * n; for (let i = 0; i < n; i++) o[r + i] = (s[u + i] + 2 * s[r + i] + s[d + i]) * .25; } } else for (let j = 0; j < n; j++) { const r = j * n; for (let i = 0; i < n; i++) o[r + i] = (s[r + Math.max(0, i - 1)] + 2 * s[r + i] + s[r + Math.min(n - 1, i + 1)]) * .25; } s = o; } return s; };
 
 export function sampler(g, { wx = 0, wz = 0, L0 = 0 } = {}) {
   const idx = new Map(); for (const k of g.knolls) { const key = Math.floor(k.x / BK) * 4096 + Math.floor(k.z / BK); (idx.get(key) || idx.set(key, []).get(key)).push(k); }
@@ -17,20 +20,24 @@ export function sampler(g, { wx = 0, wz = 0, L0 = 0 } = {}) {
   /* two analytic octaves under the 20 m cell; amplitudes kept small so the grid stays the landform */
   const oct = (x, z) => (vn(x / 16, z / 16, 71) - .5) * .3 + (vn(x / 8 + 3.3, z / 8 - 1.1, 72) - .5) * .1;
   const [gh, gn, gc] = g.hf ? [g.hf, NF, FCELL] : [g.h, N, CELL]; /* the 5 m eroded grid (fine.js) when there is one */
+  /* a mesh with cells of 6 m or more samples the 5 m grid every second or third point: a crest one cell wide then reads top, side, top, side (teeth of 10-15 m). Those meshes read this copy instead,
+     the grid low-passed by two binomial passes twice (sigma about 5 m, period 10 m down to 1 %): built on first use */
+  let gsm = null; const smooth = () => (gsm ||= g.hf ? lowpass(g.hf, NF) : g.h);
+  const Ac = (x, z) => bicubic(smooth(), x + wx, z + wz, gn, gc) + oct(x + wx, z + wz) + knollH(x + wx, z + wz);
   const A = (x, z) => bicubic(gh, x + wx, z + wz, gn, gc) + oct(x + wx, z + wz) + knollH(x + wx, z + wz);
-  const M = (x, z) => A(x, z) - L0, alt = (x, z) => A(x, z);
+  const M = (x, z) => A(x, z) - L0, Mc = (x, z) => Ac(x, z) - L0, alt = (x, z) => A(x, z);
   const grad = (x, z) => { const e = 5, hx = (A(x + e, z) - A(x - e, z)) / (2 * e), hz = (A(x, z + e) - A(x, z - e)) / (2 * e); return [hx, hz]; };
   /* the macro ground as it is drawn (chunks.js Mice): M plus the rock detail of steep faces outside the window. Trees, rocks and the walking camera stand on this, M alone was metres off on a slope */
   const dg = (x, z) => [(M(x + 8, z) - M(x - 8, z)) / 16, (M(x, z + 8) - M(x, z - 8)) / 16];
   freshDirs(g.seed | 0);
   const top = (x, z, cell = 5) => {
-    const m = M(x, z), d = Math.max(Math.abs(x), Math.abs(z));
+    const m = cell > COARSE ? Mc(x, z) : M(x, z), d = Math.max(Math.abs(x), Math.abs(z));
     if (d <= 450 || d > 4200) return m;
     const e = 4, gx = (M(x + e, z) - M(x - e, z)) / (2 * e), gz = (M(x, z + e) - M(x, z - e)) / (2 * e);
     return m + sstep(450, 520, d) * detailH(x, z, m, Math.hypot(gx, gz), g.seed | 0, gx, gz, Math.max(DRES, cell * 0.69), 1, dg);
   };
   return {
-    M, top, alt, knollH: (x, z) => knollH(x + wx, z + wz),
+    M, Mc, top, alt, knollH: (x, z) => knollH(x + wx, z + wz),
     slope: (x, z) => { const [a, b] = grad(x, z); return Math.hypot(a, b); },
     aspect: (x, z) => { const [a, b] = grad(x, z); return (Math.atan2(-a, b) * 180 / Math.PI + 360) % 360; }, /* compass deg the slope faces (0 = north = -z) */
     flow: (x, z) => g.flow[clamp(Math.round((z + wz + HALF) / CELL), 0, N - 1) * N + clamp(Math.round((x + wx + HALF) / CELL), 0, N - 1)],
