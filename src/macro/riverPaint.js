@@ -7,7 +7,7 @@
    of its length, and split by snow islands on the braided reaches; grey gravel bars, dusted with snow, on the inside of bends. The water is shallow brown-grey at the shelf and dark green-blue
    at the thalweg: no outline. All the noise sits behind the distance test, so ground away from a river pays one texture read. */
 import * as THREE from 'three/webgpu';
-import { Fn, If, texture, vec2, vec3, vec4, float, mix, uniform, mx_noise_float, mx_worley_noise_vec2, cameraPosition, cameraProjectionMatrix, screenSize, positionWorld, smoothstep } from 'three/tsl';
+import { Fn, If, texture, vec2, vec3, vec4, float, mix, uniform, mx_noise_float, mx_worley_noise_vec2, cameraPosition, cameraProjectionMatrix, screenSize, positionWorld, normalWorld, smoothstep } from 'three/tsl';
 import { NF, FCELL } from './fine.js';
 import { HALF } from './height.js';
 import { macro, onMacro } from './world.js';
@@ -105,7 +105,17 @@ const edge = Fn(([P, s, c, pix]) => {
  });
  return o;
 });
-/* the surface colour: shallow pebble bed at the shelf, dark green-blue at the thalweg; gravel where a bar is. Pebbles of 6-20 cm with dark gaps near the camera, fading as they fall under a pixel */
+/* one size of stones: worley cells of size sz m, each a rounded dome (bright on top, falling off to its rim, a thin soft dark seam where two meet), fade 0..1 = resolved (a stone under a pixel is dropped).
+   x: the shade (about 0.6..1.1, 1 = flat), y: a per-stone value for the colour */
+const stones = Fn(([P, sz, fade]) => {
+ const o = vec2(1, 0).toVar();
+ If(fade.greaterThan(0.01), () => {
+  const w = mx_worley_noise_vec2(P.xz.div(sz).add(sz.mul(37))), dome = float(1.1).sub(w.x.mul(w.x).mul(1.1)), seam = smoothstep(0.0, 0.18, w.y.sub(w.x)).mul(0.25).add(0.75);
+  o.assign(vec2(mix(float(1), dome.mul(seam), fade), mx_noise_float(vec3(P.x.div(sz.mul(0.7)), 4.1, P.z.div(sz.mul(0.7)))).mul(fade)));
+ });
+ return o;
+});
+/* the surface colour: shallow pebble bed at the shelf, dark green-blue at the thalweg; gravel where a bar is. Stones of 3 to 30 cm in three mixed sizes, rounded, fading as they fall under a pixel; their contrast drops with the water over them */
 const waterCol = Fn(([P, c, pix]) => {
  const o = vec3(0.05, 0.07, 0.085).toVar();
  If(c.x.greaterThan(0.001).or(c.w.greaterThan(0.001)), () => {
@@ -113,23 +123,15 @@ const waterCol = Fn(([P, c, pix]) => {
    f1 = smoothstep(0.5, 0.12, pix.div(0.14)), /* the 14 cm pebbles are resolved */
    f2 = smoothstep(0.5, 0.12, pix.div(0.4));
   /* the worley noise only where its pebbles are still bigger than a pixel */
-  const gap1 = float(1).toVar(), gap2 = float(1).toVar(), tint = float(0).toVar(), cell = float(0).toVar();
-  If(f1.greaterThan(0.01), () => {
-   const p1 = mx_worley_noise_vec2(P.xz.div(0.14));
-   gap1.assign(smoothstep(0.02, 0.22, p1.y.sub(p1.x)));
-   cell.assign(p1.x);
-   tint.assign(mx_noise_float(vec3(P.x.div(0.09), 4.1, P.z.div(0.09)))); /* each pebble its own grey-brown (cheap: a value, not an id) */
-  });
-  If(f2.greaterThan(0.01), () => {
-   const p2 = mx_worley_noise_vec2(P.xz.div(0.4).add(11.3));
-   gap2.assign(smoothstep(0.02, 0.18, p2.y.sub(p2.x)));
-  });
-  const peb = mix(float(1), gap1.mul(0.5).add(0.5).mul(tint.mul(0.18).add(1)), f1).mul(mix(float(1), gap2.mul(0.35).add(0.65), f2)),
-   
+  const fs = smoothstep(0.5, 0.12, pix.div(0.05)), a = stones(P, float(0.05), fs), b = stones(P, float(0.12), f1), cc = stones(P, float(0.3), f2);
+  /* contrast: full on dry gravel, less under water (the sky and the depth wash it out) */
+  const k = float(1).sub(c.x.mul(0.45)).sub(c.z.mul(0.35)).max(0.2);
+  const sh = a.x.pow(0.8).mul(b.x).mul(cc.x.pow(1.2)), tint = a.y.mul(0.4).add(b.y.mul(0.35)).add(cc.y.mul(0.25)), cell = float(1).sub(sh.mul(0.5));
+  const peb = mix(float(1), sh.mul(tint.mul(0.2).add(1)), k),
    bed = mix(vec3(0.125, 0.105, 0.085), vec3(0.2, 0.18, 0.152), t.mul(0.5).add(0.5)).mul(peb),
    deep = vec3(0.034, 0.058, 0.068),
    wc = mix(bed, deep, smoothstep(0.0, 0.9, c.z.add(t.mul(0.15)))),
-   gravel = mix(vec3(0.17, 0.162, 0.15), vec3(0.26, 0.25, 0.235), t.mul(0.5).add(0.5)).mul(mix(float(1), cell.oneMinus().mul(0.5).add(0.6), f1));
+   gravel = mix(vec3(0.17, 0.162, 0.15), vec3(0.26, 0.25, 0.235), t.mul(0.5).add(0.5)).mul(mix(float(1), sh.mul(tint.mul(0.2).add(1)), k));
   o.assign(mix(gravel, wc, c.x.div(c.x.max(c.w).max(1e-3))));
  });
  return o;
@@ -164,7 +166,10 @@ const ripple = Fn(([P, s, c, pix]) => {
 export const riverNodes = P => {
  tex ??= makeTex();
  const s = texture(tex, uvAt(P.x, P.z)), pix = pixelM(positionWorld.sub(cameraPosition).length()),
-  c = channel(P, s, pix).toVar(), ed = edge(P, s, c, pix).toVar(), r = ripple(P, s, c, pix).toVar();
+  c = channel(P, s, pix).toVar();
+ /* gravel lies only on nearly flat ground by the water: the bar fades out over the slope of the ground under it (normal y 0.90 to 0.965, 26 to 15 degrees) */
+ c.w.assign(c.w.mul(smoothstep(0.9, 0.965, normalWorld.y)));
+ const ed = edge(P, s, c, pix).toVar(), r = ripple(P, s, c, pix).toVar();
  const base = waterCol(P, c, pix), rimCol = vec3(0.8, 0.88, 0.96);
  /* the rim is ice on the snow side (paints over the ground), the wet line darkens the water at its edge */
  const col = mix(base.mul(float(1).sub(ed.y.mul(0.55))), rimCol, ed.x.mul(c.x.oneMinus()));
