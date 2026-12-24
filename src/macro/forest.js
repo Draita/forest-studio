@@ -4,7 +4,7 @@
 // Main-thread work per frame is capped at BUDGET_MS: result intake, then the culling plan (a diff against the active set).
 import * as THREE from 'three/webgpu';
 import { Fn, positionPrevious, positionGeometry, vertexColor, materialColor, normalWorld, attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, fwidth, log2, select, normalView, screenCoordinate, hash, frameId, instanceColor } from 'three/tsl';
-import { potential, thresholdFor, thresholdAt, bakeSnow, snowCard, SHARE, SNOW_LIN, COVER_W } from './pineSnow.js';
+import { potential, thresholdFor, thresholdAt, bakeSnow, snowCard, SHARE, CLUMP, SNOW_LIN, COVER_W } from './pineSnow.js';
 import { LODK, lodGeo, noFoot, slimFoot } from '../gen/lod.js';
 import FW from './forestWorker.js?worker&inline';
 import { macro, onMacro } from './world.js';
@@ -265,11 +265,11 @@ export const snowCardPT = (m, geo) => {
  if (!c) (c = Object.assign(m.clone(), { ...t, alphaTest: 0, transparent: true, transmission: 0.2, ior: 1, thickness: 0 })), SNOWB.set(m.userData, c); /* soft edges and a little light through, as main.js cardMats gives the scene's own cards */
  return c;
 };
-/* cover of a card texel at threshold thr, moved by clumps in the tree's own metres: whole boughs white, others green. The card's fine pattern alone averaged to a pale green wash a few trees away; near mesh
+/* cover of a card texel at threshold thr, moved a little by clumps in the tree's own metres (CLUMP): more snow on some boughs, no bough all white; near mesh
    and cutout bake read the same clumps, so they stay on their boughs at the switch */
 const coverAt = (e, thr) => {
  const p = positionGeometry, clump = sin(p.x.mul(2.3).add(p.y.mul(1.1))).add(sin(p.y.mul(3.1).sub(p.z.mul(1.7)))).add(sin(p.z.mul(2.7).add(p.x.mul(1.3)).add(2))).div(3),
-  t = thr.sub(clump.mul(0.34));
+  t = thr.sub(clump.mul(CLUMP));
  return smoothstep(t, t.add(COVER_W), texture(e.potTex, uv()).r);
 };
 /* the cards' vertex colours carry the needles' green and the crown's shade: snow keeps the shade, the green is divided out (it came out teal) */

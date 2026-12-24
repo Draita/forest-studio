@@ -1,10 +1,11 @@
 /* Snow on the grown pines of the 10 km map, one rule for the near mesh, the cutout bake and Render mode (forest.js, forestPT.js).
    The rule lives in the card texture: every opaque texel gets a SNOW POTENTIAL 0..1 = how much it is a lighter texel (the needle sprays are drawn dark green with light highlights and the dusted half
    of the atlas already carries white) + how much it sits in the spray's middle (a blurred alpha: dense needles, the tips and the rim are thin) + a 2-octave noise that breaks the edge. Snow covers the texels whose
-   potential is over a threshold, with a soft step of COVER_W; the threshold is the quantile that gives the wanted share of the opaque texels (SHARE 25-40 %, per tree through the instance), so the needle tips and
+   potential is over a threshold, with a soft step of COVER_W; the threshold is the quantile that gives the wanted share of the opaque texels (SHARE, per tree through the instance), so the needle tips and
    the dark inner needles always stay green and no card turns white. The CPU side (potential, quantile, baked colour texture) is pure arrays: tools/graph/macro-pine-snow-check.mjs proves it in node;
    the near mesh's material reads the same potential from a texture and the same threshold through TSL (pineSnowNodes in forest.js). */
-export const SHARE = [0.4, 0.25]; // snow share of the opaque texels for the most and the least snowed tree
+export const SHARE = [0.16, 0.08]; // snow share of the opaque texels for the most and the least snowed tree: a dusting, the needles stay green (25-40 % read as white leaves)
+export const CLUMP = 0.05; // how far the clumps of the tree's own metres (-1..1) move the threshold: more snow on some boughs. 0.34 went below nearly every texel and turned whole boughs white, tips included
 export const COVER_W = 0.08; // the soft step, in potential units
 export const SNOW_LIN = [0.82, 0.86, 0.92]; // snow colour as it should come out (linear, after the card material's LIFT)
 
