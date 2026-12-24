@@ -30,9 +30,38 @@ const ZN = SPZ.zones,
  MID = mixStats(ZN.mid),
  HIGH = [dOf(ZN.high.species), conOf(ZN.high.species)],
  BURN = [dOf(ZN.burn.species), conOf(ZN.burn.species)];
-// Matérn II survival of a passed candidate: every candidate within d blocks, priorities uniform, ~q = LAM pi d^2 rivals on the grid
-const KN = 1.2; // the grid jitter blocks less than a Poisson field: fitted against chunkTrees (tools/graph/macro-forest-check.mjs)
-const keep = d => 1 / (1 + LAM * Math.PI * d * d * 0.86 * (d < 2.6 ? 0.15 + 0.85 * (d / 2.6) ** 2 : 1)); // under 2.6 m the 2 m candidate grid cannot place rivals that close: fewer block (the stand boost packs closed stands to 1.5-2.5 m) // d x (0.85 + 0.15 matN), matN ~ 0.5 on average
+/* Matérn II survival of a passed candidate with spacing d on the jittered 2 m candidate grid, simulated (60000 draws per row): [d, share]. A formula fitted at 2.5-7 m was up to 17 % off
+   in closed stands, whose spacing the stand boost shrinks */
+const KT = [[0, 1], [1, 0.8551], [1.25, 0.7419], [1.5, 0.6063], [1.75, 0.4731], [2, 0.3578], [2.25, 0.2732], [2.5, 0.2189], [2.75, 0.1726], [3, 0.1472], [3.5, 0.1074], [4, 0.0794], [4.5, 0.0639], [5, 0.0515], [6, 0.0355], [7, 0.0264], [8, 0.0203]];
+const keep = d => {
+ let i = 0;
+ while (i < KT.length - 2 && KT[i + 1][0] < d) i++;
+ const [a, b] = [KT[i], KT[i + 1]];
+ return Math.max(0.01, a[1] + ((b[1] - a[1]) * (d - a[0])) / (b[0] - a[0]));
+};
+/* mean survival of a mix at a spacing factor f (standBoost's second value), over each species' spacing range (x 0.925: chunkTrees' 0.85 + 0.15 matN, matN ~ 0.5): a table over f = 0.5 .. 1 */
+const NF = 20,
+ keepRow = m => {
+  const row = new Float64Array(NF + 1);
+  for (let k = 0; k <= NF; k++) {
+   let lo = 0;
+   for (const [n, hi] of m) {
+    const w = Math.min(hi, 1) - lo, [d0, d1] = SP[n].d;
+    for (let q = 0; q < 16; q++) row[k] += (w / 16) * keep((d0 + ((d1 - d0) * (q + 0.5)) / 16) * 0.925 * (0.5 + (0.5 * k) / NF));
+    lo = Math.min(hi, 1);
+   }
+  }
+  return row;
+ },
+ KLOW = keepRow(ZN.low.mix),
+ KMID = keepRow(ZN.mid),
+ KHIGH = keepRow([[ZN.high.species, 1]]),
+ KBURN = keepRow([[ZN.burn.species, 1]]),
+ KKRUM = keep(TLZ.krumSpacing),
+ at = (row, f) => {
+  const t = cl((f - 0.5) * 2 * NF, 0, NF), i = Math.min(NF - 1, Math.floor(t));
+  return row[i] + (row[i + 1] - row[i]) * (t - i);
+ };
 // crown radius as a share of the spacing, and how much more of the ground a low view hides than a top view
 export const CROWN = 0.45,
  VIEW = 5;
@@ -78,7 +107,8 @@ export function canopyAt(world, S, x, z, pre) {
   p = cl(cover * pn * R.density * zf * mk * (1 - mead) * shl * extra * boost, 0, 1),
   /* birch groups: 35 % of the survivors in clear stands (burn or pn x density < 0.3) bring 2 or 4 birches */
   grp = burn || pn * R.density < 0.3 ? 1 + 0.35 * 3 * (1 - kShare) : 1,
-  n = LAM * p * keep(d * dsc) * grp * KN,
+  kp = (1 - kShare) * ((1 - pB) * (pLow * at(KLOW, dsc) + pMid * at(KMID, dsc) + pHigh * at(KHIGH, dsc)) + pB * at(KBURN, dsc)) + kShare * KKRUM,
+  n = LAM * p * kp * grp,
   r = CROWN * d * (1 - 0.6 * kShare);
  return { n, cover: 1 - Math.exp(-VIEW * n * Math.PI * r * r), con, snag: burn ? 0.15 : 0 };
 }

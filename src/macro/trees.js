@@ -66,12 +66,12 @@ export function standLite(x, z, s, flat, o) { // o = [age, dpatch, gl]
  return o;
 }
 /* closed stands with clear edges (the audit: the forest was a scatter, 55-70 stems a ha on average, 6-9 % of the hectares closed): the stand strength q0 = clump x patch x (1 - glade) sharpens the density: weak spots
-   (q0 < 0.6) lose most of their trees (lone trees stay only where a stand thins out), strong ones gain up to 1.9x and stand 20 % closer, as a real closed stand does (400-900 stems a ha) */
+   (q0 < 0.75) lose most of their trees (lone trees stay only where a stand thins out), strong ones gain up to 2.3x and stand 22 % closer: a quarter of the low ground closed at about 260 stems a ha, up to 530 */
 export const standBoost = q0 => {
  const t = ss(STB[0], STB[1], q0);
  return [STB[2] + (STB[3] - STB[2]) * t, 1 - STB[4] * t];
 };
-const STB = [1.55, 3.1, 0.03, 5.5, 0.4];
+const STB = [0.75, 1.7, 0.03, 2.3, 0.22];
 // the rest of the stand density factor (extra, <= KX): gullies (concave channels on steep ground), hollows denser, the treeline dissolving into clumps; cv: shelter()'s curvature at 70 m
 export function standFull(S, x, z, s, flat, TL, aT, slope, cv, isK, dpatch, gl, o) { // o = [extra, hollow, ridge, treeline share]
  const gu = flat ? 0 : slope > 0.4 ? ss(0.7, 1.9, -(S.M(x, z) - (S.M(x + 14, z) + S.M(x - 14, z) + S.M(x, z + 14) + S.M(x, z - 14)) / 4)) * ss(0.4, 0.55, slope) : 0,
