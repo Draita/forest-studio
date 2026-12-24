@@ -278,7 +278,9 @@ export const groundNodes = (m, win, tr) => {
   jh = id => id.dot(vec3(12.9898, 78.233, 37.719)).sin().mul(43758.5453).fract(),
   /* tone: rock_08's grain by the camera, the cliff's joints and blocks at the sizes a pixel can still show at this distance; 0.277 is the mean of both (linear) */
   ph = mix(cA.g, mix(cB.g, cC.g, smoothstep(600, 2500, dist)), smoothstep(150, 700, dist)),
-  phc = tp(3.1).sub(0.277).mul(4.5).mul(fd(30, 350)).add(1).mul(cA.g.sub(0.277).mul(5.5).mul(fd(200, 1400)).add(cB.g.sub(0.277).mul(4.2).mul(fd(1500, 7000)).mul(mix(0.55, 1, smoothstep(40, 300, dist)))).add(cC.g.sub(0.277).mul(3.6).mul(smoothstep(150, 1200, dist))).add(1).clamp(0.22, 2.2)).clamp(0.2, 2.4),
+  /* the 47 m size comes and goes over 60-150 m patches: at one strength everywhere its beds repeated as even stripes at 200-800 m */
+  cBw = smoothstep(-0.45, 0.4, mx_noise_float(P.div(85).add(4.9))).mul(0.75).add(0.25).mul(mix(0.55, 1, smoothstep(40, 300, dist))),
+  phc = tp(3.1).sub(0.277).mul(4.5).mul(fd(30, 350)).add(1).mul(cA.g.sub(0.277).mul(5.5).mul(fd(200, 1400)).add(cB.g.sub(0.277).mul(4.2).mul(fd(1500, 7000)).mul(cBw)).add(cC.g.sub(0.277).mul(3.6).mul(smoothstep(150, 1200, dist))).add(1).clamp(0.22, 2.2)).clamp(0.2, 2.4),
   /* beds: tilt per block, faults, uneven thickness (3-60 m), pinch-outs, two scales (11 m near, 45 m far), crossed by joints; wet streaks are a few irregular patches */
   /* one dip for the whole range: a dip that varies from place to place, times a coordinate kilometres from the origin, bends the beds into swirls */
   flt = smoothstep(0.5, 0.53, mx_noise_float(vec3(P.x.div(430), 1.7, P.z.div(430)))).mul(6),
@@ -307,7 +309,7 @@ export const groundNodes = (m, win, tr) => {
   rk = rockD,
   tint = mix(SNOWT.mul(r1.mul(1.4).clamp(0, 1).mul(0.08).add(0.92)), vec3(1), rockD),
   snowC = vc.max(0.88).div(vc.max(1e-3)); // snow is white whatever the layer tint under it
- const nb = bumpMap(hgt.add(rip.mul(0.05).mul(rk)) /* upright streaks: for rock, on a snow bank they read as a curtain */.add(cA.b.mul(0.55).mul(fd(150, 900)).add(cB.b.mul(1.6).mul(fd(700, 4000))).add(cC.b.mul(4).mul(smoothstep(300, 1500, dist)).mul(fd(4000, 9000))).mul(rk)).add(td.mul(0.22).mul(rk)), 3);
+ const nb = bumpMap(hgt.add(rip.mul(0.05).mul(rk)) /* upright streaks: for rock, on a snow bank they read as a curtain */.add(cA.b.mul(0.55).mul(fd(150, 900)).add(cB.b.mul(1.6).mul(fd(700, 4000)).mul(cBw)).add(cC.b.mul(4).mul(smoothstep(300, 1500, dist)).mul(fd(4000, 9000))).mul(rk)).add(td.mul(0.22).mul(rk)), 3);
  const toV = v => cameraViewMatrix.mul(vec4(v, 0)).xyz; /* a difference of normals must keep its length: transformNormalToView normalises, so every tilt became a unit push and a tilt that faded to 0 became NaN (no direct light on any ground past the fades) */
  const fN = toV(vec3(fs.x.negate(), 1, fs.y.negate()).normalize().sub(normalWorld)).mul(smoothstep(250, 700, dist));
  const rn0 = NOREL ? nb : nb.add(fN).sub(toV(gT).mul(rk.mul(0.4))).sub(toV(dTex.mul(rk.mul(1.5).add(0.25)).add(dBig.mul(rk)))).normalize();

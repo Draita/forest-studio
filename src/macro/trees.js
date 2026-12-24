@@ -199,6 +199,8 @@ export function chunkTrees(world, S, x0, z0, size) {
     }
    }
    if (blocked) continue;
+   /* no lone tree on a rock summit: the ground 24 m away lies 12 m lower on average */
+   if (!flat && S.M(x, z) - (S.M(x + 24, z) + S.M(x - 24, z) + S.M(x, z + 24) + S.M(x, z - 24)) / 4 > 12) continue;
    // size: stand maturity, edge gradient (k x 0.6-1 where p is low), veterans x1.2-1.35
    let flags = isK ? FLAG.KRUM : 0,
     hgt = spc.h * (HT.base[0] + HT.base[1] * (HT.mature[0] + HT.mature[1] * 0.5) /* the old 150 m maturity noise is the stand age below */) * Math.exp(HT.jitter * (Dr[o + 6] * 2 - 1));

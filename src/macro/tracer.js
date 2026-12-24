@@ -127,9 +127,9 @@ function steepSplit(R, gs, p, so = {}) {
    rt.viewport.set(r.x, r.y, r.w, r.h);
    rt.scissor.set(r.x, r.y, r.w, r.h);
    R.setRenderTarget(rt);
-   /* first the same faces shifted a texel and a half both ways, so the pad round the patch holds their own colour (the average ground colour there showed as white lines), then the faces in place */
-   for (const e of [-1.5, 1.5, 0]) {
-    cam.setViewOffset(r.w, r.h, e, e, r.w, r.h);
+   /* first the same faces shifted a texel and a half to all four corners, so the pad round the patch holds their own colour (the average ground colour there showed as white lines), then the faces in place */
+   for (const [e, f] of [[-1.5, -1.5], [1.5, 1.5], [-1.5, 1.5], [1.5, -1.5], [0, 0]]) {
+    cam.setViewOffset(r.w, r.h, e, f, r.w, r.h);
     R.clearDepth();
     R.render(sc, cam);
    }
