@@ -19,7 +19,7 @@ import { farTreeShadow } from './farShadow.js';
 import { apronMesh, APRON } from './apron.js';
 import { footMul } from './footTex.js';
 import { GT } from '../gen/terrain.js';
-import { bumpN } from '../terrainField.js';
+import { bumpN, Hg as HgGrid } from '../terrainField.js';
 import { AS as ASSETS } from '../lib/tex.js';
 import LOOK from './presets/look.json' with { type: 'json' };
 import LOD from './presets/lod.json' with { type: 'json' };
@@ -627,7 +627,7 @@ function alloc() {
   skirt.geometry.dispose();
   skirt.geometry = g;
   APRON.sink = GT.sinkApron; /* the apron and the macro band sink under the river's ribbon that runs on past the border */
-  const A = apronMesh(Ht, macro.S.M, tCol), ag = new THREE.BufferGeometry();
+  const A = apronMesh(HgGrid, macro.S.M, tCol), /* the plain 3 m grid, not Ht: the river ribbon's banks follow the grid on both sides of the border, the apron must lie on the same ground */ ag = new THREE.BufferGeometry();
   ag.setAttribute('position', new THREE.Float32BufferAttribute(A.P, 3));
   ag.setAttribute('color', new THREE.Float32BufferAttribute(A.C, 3));
   ag.setAttribute('uv', new THREE.Float32BufferAttribute(A.U, 2));
@@ -636,7 +636,7 @@ function alloc() {
   /* the same settling relief the window ground gets (carve): by world position, so both sides of the border carry one surface */
   { const N = ag.attributes.normal.array; for (let i = 0; i < A.P.length / 3; i++) bumpN(N, i, A.P[i * 3], A.P[i * 3 + 2], A.P[i * 3 + 1]); }
   /* what the strip was built from: a few inner-row heights, checked against the live Ht (apronDrift) */
-  apronRef = []; for (let k = 0; k < 64; k++) { const t = -450 + (900 * k) / 63, q = [[t, -449.9], [449.9, t], [t, 449.9], [-449.9, t]][k & 3]; apronRef.push([q[0], q[1], Ht(q[0], q[1])]); }
+  apronRef = []; for (let k = 0; k < 64; k++) { const t = -450 + (900 * k) / 63, q = [[t, -449.9], [449.9, t], [t, 449.9], [-449.9, t]][k & 3]; apronRef.push([q[0], q[1], HgGrid(q[0], q[1])]); }
   winV = MF.win ?? 0;
   apron.geometry.dispose();
   apron.geometry = ag;
@@ -882,7 +882,7 @@ let apronRef = [], winV = 0, drift = 0;
 /* dev check: the apron's inner row must match the window ground as it is now; a change that did not bump MF.win shows here (and rebuilds once) */
 function apronDrift() {
  let m = 0;
- for (const [x, z, y] of apronRef) m = Math.max(m, Math.abs(ctx.Ht(x, z) - y));
+ for (const [x, z, y] of apronRef) m = Math.max(m, Math.abs(HgGrid(x, z) - y));
  return m;
 }
 const _d = new THREE.Vector3();
