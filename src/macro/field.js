@@ -21,8 +21,10 @@ export const blend = (T, x, z, hd) => {
   const e = 4, gx = (MF.M(x + e, z) - MF.M(x - e, z)) / 8, gz = (MF.M(x, z + e) - MF.M(x, z - e)) / 8;
   let dt = detailH(x, z, m, Math.hypot(gx, gz), T.seed | 0, gx, gz, 8, 0.6, (px, pz) => [(MF.M(px + 8, pz) - MF.M(px - 8, pz)) / 16, (MF.M(px, pz + 8) - MF.M(px, pz - 8)) / 16]); /* the macro rock detail carries into the window so faces there are ribbed too */
   const gm = (px, pz) => [(MF.M(px + 8, pz) - MF.M(px - 8, pz)) / 16, (MF.M(px, pz + 8) - MF.M(px, pz - 8)) / 16];
-  const dm = detailH(x, z, m, Math.hypot(gx, gz), (T.seed | 0) + 5, gx, gz, 8, 1, gm, 120, 30, 0.02, 0.35); /* 50-170 m spurs and gullies on the gentle slopes the rock detail skips (the foreground was one smooth pillow) */
-  dt += dm + gulleyH(x, z, Math.hypot(gx, gz), (T.seed | 0) + 11, gm, 50, 3);
+  const dm = detailH(x, z, m, Math.hypot(gx, gz), (T.seed | 0) + 5, gx, gz, 8, 1, gm, 120, 30, 0.08, 0.4); /* 50-170 m spurs and gullies on the gentle slopes the rock detail skips (the foreground was one smooth pillow) */
+  /* on gentle ground the spurs and gullies stay within about 4 m of M (they were up to 15 m: round pillows 10 m over the macro ground at the window); steeper ground keeps them whole */
+  const gen = 1 - sstep(.3, .5, Math.hypot(gx, gz)), dmc = dm + gen * (4.2 * Math.tanh(dm / 4.2) - dm);
+  dt += dmc + gulleyH(x, z, Math.hypot(gx, gz), (T.seed | 0) + 11, gm, 50, 3);
   if (w <= 0) return m;
   const sl = Math.hypot(gx, gz), hv = hd(x, z, m) + dt, sd = T.seed | 0, ex = windowShape(x, z, m, hv, sl, gx, gz, sd);
   return w >= 1 ? hv + ex : m + w * (hv + ex - m);
