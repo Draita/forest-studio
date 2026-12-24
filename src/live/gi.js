@@ -34,9 +34,12 @@ const DX = 16,
  DPN = 16,
  SP = [2, 8, 32],
  HYST = 0.97,
- ROUND = 4,
- BAKE = ROUND * 4 * 100 /* frames of unchanged lighting until the probes freeze: an off-view probe is traced every 4th round (dg_due), and at HYST .97 it needs ~100 updates to settle (ROUND * 120 froze them with ~40% stale light) */,
- FRESH = 16 /* traces a probe scrolled in by a camera move gets on consecutive frames (a running mean) before it joins the normal rate */,
+ ROUND = 16 /* the bake is the dearest pass of a Live frame: 1/16 of the probes a frame keeps it to a few ms */,
+ BAKE = ROUND * 80 /* frames of unchanged lighting until the probes freeze: with the running mean after a change (u.ramp) 80 rounds leave as little of the old light as 120 at a flat HYST */,
+ FRESH = 16 /* traces a probe scrolled in by a camera move gets (a running mean) before it joins the normal rate, on consecutive frames when few came in */,
+ HOLD = 24 /* rounds of a bake after which a moving camera puts the rest of it off */,
+ FILL = 512 /* fresh probes traced a frame at most, about: the first fill of the whole grid is spread out instead of tracing every probe for 16 frames */,
+ AMB = 0.05 /* the fog's ambient share follows the camera height: a smaller change than this does not start a new bake */,
  DEPTH_SHARP = 50,
  MAXD = 2.5 /* depth clamp, in probe spacings */,
  OFS = 65536 /* off-screen screen-probe rays traced a frame (dg_ofs) */;
@@ -99,6 +102,9 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
   round: uniform(ROUND, 'uint') /* a probe is retraced every round-th frame */,
   vp: uniform(new THREE.Matrix4()) /* camera view-projection: probes in view rebake first */,
   cp: uniform(new THREE.Vector3()),
+  ramp: uniform(HYST) /* history weight cap: a running mean over the first rounds after a light change, then HYST */,
+  fq: uniform(1, 'uint') /* a fresh probe is traced every fq-th frame */,
+  fb: uniform(0, 'uint'),
   win: uniform(1e5) /* half size of the traced ground (the 450 m window) while the macro world is on */,
   slow: uniform(0, 'uint') /* which quarter of the out-of-view probes rebakes this round */
  };
@@ -123,10 +129,11 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
    return vec3f( b + m ) * k.w;
   }
  `;
- const due = W`
-  fn dg_due( p: u32 ) -> bool {
+ const dueF = (name, seen, age) => W`
+  fn ${name}( p: u32 ) -> bool {
    if ( ${deadRO}[ p ] != 0u ) { return false; }
-   if ( ${stampRO}[ p ] != ${seenRO}[ p ] || ${ageRO}[ p ] < ${FRESH}u ) { return true; }
+   if ( ${stampRO}[ p ] != ${seen}[ p ] ) { return ( p % ${u.fq} ) == ${u.fb}; } /* the first trace is budgeted like the later fresh ones, else a teleport or the first fill traces the whole grid in one frame */
+   if ( ${age}[ p ] < ${FRESH}u ) { return ( p % ${u.fq} ) == ${u.fb}; }
    if ( ( p % ${u.round} ) != ${u.batch} ) { return false; }
    /* probes in view (a widened frustum) or near the camera rebake every round, the rest every 4th round */
    let x = ${pos}( p );
@@ -136,6 +143,8 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
    return inView || ( ( p / ${u.round} ) % 4u ) == ${u.slow};
   }
  `;
+ const due = dueF('dg_due', seenRO, ageRO),
+  dueW = dueF('dg_dueW', seenRW, ageRW) /* for the kernel that writes both */;
  const dir = W`
   fn dg_dir( r: u32 ) -> vec3f {
    let z = 1.0 - ( 2.0 * f32( r ) + 1.0 ) / ${RAYS}.0;
@@ -201,6 +210,7 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
     let cell = b + clamp( i0 + o, vec3i( 0 ), d - vec3i( 1 ) );
     let sl = ( ( cell % d ) + d ) % d;
     let pid = c * ${PP}u + u32( sl.x + sl.y * ${DX} + sl.z * ${DX * DY} );
+    if ( ${stampRO}[ pid ] != ${seenRO}[ pid ] ) { continue; } /* not traced since it was scrolled in (or buried): its texels are stale or empty */
     /* a buried probe is never traced: a slot that scrolled in dead still holds the old cell's light and depth */
     if ( ${deadRO}[ pid ] != 0u ) { continue; }
     let pp = vec3f( cell ) * s;
@@ -386,7 +396,7 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
    if ( ! ${due}( p ) ) { return; }
    let k = t % ${IRN * IRN + DPN * DPN}u;
    let age = f32( ${ageRO}[ p ] );
-   let h = select( min( ${HYST}, ( age + 1.0 ) / ( age + 2.0 ) ), 0.0, ${stampRO}[ p ] != ${seenRO}[ p ] ); /* a fresh probe averages its first traces evenly */
+   let h = select( min( ${u.ramp}, ( age + 1.0 ) / ( age + 2.0 ) ), 0.0, ${stampRO}[ p ] != ${seenRO}[ p ] ); /* a fresh probe averages its first traces evenly */
    let h0 = h == 0.0; /* a fresh probe takes res as is: mix( res, old, 0 ) kept a NaN of the old texel */
    var e = ( vec2f( f32( k % ${IRN}u ), f32( k / ${IRN}u ) ) + 0.5 ) * ${2 / IRN} - 1.0;
    var ex = 1.0;
@@ -420,7 +430,7 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
  const seenF = W`
   fn dg_seen( globalId: vec3u ) -> void {
    let i = globalId.x;
-   if ( i < ${NP}u && ${deadRO}[ i ] == 0u ) {
+   if ( i < ${NP}u && ${dueW}( i ) ) {
     ${ageRW}[ i ] = select( min( ${ageRW}[ i ] + 1u, 255u ), 0u, ${stampRO}[ i ] != ${seenRW}[ i ] );
     ${seenRW}[ i ] = ${stampRO}[ i ];
    }
@@ -445,51 +455,77 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
  /* probes buried deeper than 1.5 spacings under the terrain (lowest of 5 heights around) are switched off, as DDGI's probe classification does: no point above
     ground has one among its 8 surrounding probes, so none of their light is ever used. On Forest Path that is about a third of the grid */
  let dead = 0;
+ const wrap = (v, b, d) => b + ((((v - b) % d) + d) % d) /* the world cell that slot v holds in a box whose min corner is b */,
+  colH = new Float64Array(DX * DZ) /* lowest ground around each probe column: one lookup for the DY probes above each other; NaN = not read yet */;
+ /* slot i of cascade c holds the cell (cx, cy, cz) */
+ const buryAt = (c, i, cx, cy, cz) => {
+  const s = SP[c],
+   col = (i % DX) + DX * Math.floor(i / (DX * DY));
+  if (colH[col] !== colH[col]) {
+   const x = cx * s,
+    z = cz * s;
+   colH[col] = Math.min(ground(x, z), ground(x - s, z - s), ground(x + s, z - s), ground(x - s, z + s), ground(x + s, z + s));
+  }
+  const d = +(cy * s < colH[col] - 1.5 * s);
+  dead += d - deadA.array[c * PP + i];
+  deadA.array[c * PP + i] = d;
+ };
  const bury = c => {
   if (!ground) return;
-  const b = base[c],
-   s = SP[c];
-  for (let i = 0; i < PP; i++) {
-   const sl = [i % DX, Math.floor(i / DX) % DY, Math.floor(i / (DX * DY))],
-    [x, y, z] = sl.map((v, a) => (b.getComponent(a) + ((((v - b.getComponent(a)) % [DX, DY, DZ][a]) + [DX, DY, DZ][a]) % [DX, DY, DZ][a])) * s),
-    h = Math.min(ground(x, z), ground(x - s, z - s), ground(x + s, z - s), ground(x - s, z + s), ground(x + s, z + s)),
-    d = +(y < h - 1.5 * s);
-   dead += d - deadA.array[c * PP + i];
-   deadA.array[c * PP + i] = d;
-  }
+  const b = base[c];
+  colH.fill(NaN);
+  for (let i = 0; i < PP; i++) buryAt(c, i, wrap(i % DX, b.x, DX), wrap(Math.floor(i / DX) % DY, b.y, DY), wrap(Math.floor(i / (DX * DY)), b.z, DZ));
   deadA.needsUpdate = true;
  };
+ /* a probe that stays inside the box keeps its place in the world, so only the scrolled-in ones get a new stamp and a new ground test (the old scroll tested
+    all 2048 probes of the cascade against the ground, 10 240 height lookups for each 2 m the camera moved, and uploaded the stamps on every frame) */
  const scroll = pc => {
-  SP.forEach((s, c) => {
-   const nb = [pc.x, pc.y, pc.z].map((x, i) => Math.floor(x / s) - [DX, DY, DZ][i] / 2),
-    ob = base[c];
-   if (nb[0] === ob.x && nb[1] === ob.y && nb[2] === ob.z) return;
+  let moved = false;
+  for (let c = 0; c < NC; c++) {
+   const s = SP[c],
+    ob = base[c],
+    nx = Math.floor(pc.x / s) - DX / 2,
+    ny = Math.floor(pc.y / s) - DY / 2,
+    nz = Math.floor(pc.z / s) - DZ / 2,
+    ox = ob.x,
+    oy = ob.y,
+    oz = ob.z;
+   if (nx === ox && ny === oy && nz === oz) continue;
+   colH.fill(NaN);
    for (let i = 0; i < PP; i++) {
-    const sl = [i % DX, Math.floor(i / DX) % DY, Math.floor(i / (DX * DY))],
-     out = sl.some((v, a) => {
-      const d = [DX, DY, DZ][a],
-       cell = nb[a] + (((v - nb[a]) % d) + d) % d;
-      return cell < ob.getComponent(a) || cell >= ob.getComponent(a) + d;
-     });
-    if (out) stampA.array[c * PP + i]++, (scrolled = true);
+    const cx = wrap(i % DX, nx, DX),
+     cy = wrap(Math.floor(i / DX) % DY, ny, DY),
+     cz = wrap(Math.floor(i / (DX * DY)), nz, DZ);
+    if (cx >= ox && cx < ox + DX && cy >= oy && cy < oy + DY && cz >= oz && cz < oz + DZ) continue;
+    stampA.array[c * PP + i]++;
+    work += FRESH;
+    if (ground) buryAt(c, i, cx, cy, cz);
    }
-   ob.set(nb[0], nb[1], nb[2]);
-   u.cas[c].value.set(nb[0], nb[1], nb[2], s);
-   bury(c);
-  });
-  if (scrolled) stampA.needsUpdate = true; /* only when a slot was restamped */
+   ob.set(nx, ny, nz);
+   u.cas[c].value.set(nx, ny, nz, s);
+   moved = true;
+  }
+  if (!moved) return;
+  scrolled = true;
+  stampA.needsUpdate = true;
+  if (ground) deadA.needsUpdate = true;
  };
 
  let still = 0,
   fresh = 0,
   scrolled = false,
+  work = NP * FRESH /* fresh traces still to do: the whole grid is unfilled at the start */,
+  fqs = 1 /* fresh-probe spread, held for the length of a backlog so the per-frame count stays near FILL */,
+  amb = 0,
+  since = 0 /* frames since the light or the geometry changed */,
   lastSig = '',
   sigA = new Float64Array(24).fill(NaN),
   _sa = [0, 0, 0, 0],
   stillB = null,
+  skip = 0,
   roundFix = false /* set by fixRound: a fixed rate for timing */;
  return {
-  update(cam, bd) {
+  update(cam, bd, mv = false) {
    const bvh = bd?.bvhData ?? bd?._bvhData,
     sm = bd?.shadingModel ?? bd?._shadingModel;
    if (!on || !renderer._initialized || !bvh?.bvh || !bvh.fns?.raycastFirstHit || !sm) return false;
@@ -505,6 +541,11 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
     curS = sm;
     curE = ev;
    }
+   /* mv: the camera moves. Once the bake is past HOLD rounds the rest of it waits until the camera stops, and only the probes the move scrolls in are traced, on
+      every 4th frame: a dispatch lasts as long as its slowest ray (Forest Path: 3.6 ms for 1/64 of the probes and for 1/16, 5.1 ms for 1/8), so few full ones
+      beat many small ones. Before that the whole update runs on every other frame */
+   const hold = mv && !roundFix && since > ROUND * HOLD;
+   if (mv && ++skip % (hold ? 4 : 2)) return true;
    scroll(cam.getWorldPosition(_p));
    if (sun?.isDirectionalLight) {
     u.sunD.value.copy(sun.position).sub(sun.target.position).normalize();
@@ -517,15 +558,16 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
    u.skyZ.value.copy(_c.set(sky?.zenith ?? (scene.background?.isColor ? scene.background : 0x9fb4c8))).multiplyScalar(k);
    u.skyH.value.copy(_c.set(sky?.horizon ?? 0xc9d3dc)).multiplyScalar(k);
    u.fog.value.set(FOGD.value * fogDk(), FKK.value, FB0.value, FTOP.value); /* the same extinction and fog light as the Live fog (pipe.js), so the cache sees what the pixels see */
+   const at = ambT((base[0].y + DY / 2) * SP[0]);
    /* the snapped cascade-0 centre height, not the camera's: a vertical camera move changes it only when the grid scrolls, so it doesn't thaw the bake */
    const gl = Math.min(1, S.fog.glow * 1.4);
    u.fogA.value.copy(FOGC.value).multiplyScalar(FXT.L / Math.max(1e-3, (S.sky.intensity * 0.8 + S.sun.intensity * 0.57) * gl)); /* as froxel.js: FOGC's light level already holds the sun (.57), which dg_fl adds as its own term */
-   u.fogS.value.copy(u.fogA.value).multiplyScalar(S.sky.intensity * envK(S) * 0.8 * gl * fxA() * ambT((base[0].y + DY / 2) * SP[0]));
+   u.fogS.value.copy(u.fogA.value).multiplyScalar(S.sky.intensity * envK(S) * 0.8 * gl * fxA() * at);
    /* a fresh quasi-random rotation of the ray set each frame (golden-ratio sequence): the probes see different directions over time */
    u.rot.value.setFromMatrix4(_m.makeRotationFromEuler(_e.set(frame * 2.399963, frame * 1.618034, frame * 0.754878)));
    /* bake, freeze, rebake (as baked probe volumes in games, with Lumen-style budgeted updates on change): with HYST 0.97 a probe settles in about 100 updates,
       so after BAKE frames of unchanged sun, sky, fog and geometry the probes are left as they are and nothing is traced. A change bakes again at the normal rate
-      (a quarter of the probes a frame); probes a camera move scrolls in are traced at once and on FRESH frames after (dg_due), even when baked; in-view probes rebake 4x as often as the rest. Moving figures sample the
+      (1/ROUND of the probes a frame); probes a camera move scrolls in are traced at once and FRESH times after (dg_due), even when baked; in-view probes rebake 4x as often as the rest. Moving figures sample the
       frozen probes but don't change them until something rebakes */
    /* perf-live: the change test on the 3-digit values, compared in place (it built ~50 arrays and strings a frame, frozen or not) */
    let j = 0,
@@ -538,12 +580,21 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
      j++;
     }
    if (bvh !== stillB) SP.forEach((s, c) => bury(c)); /* a new BVH: the terrain may have changed */
-   if (chg || bvh !== stillB) (lastSig = sigA.join()), (stillB = bvh), (still = 0);
-   if (scrolled) (scrolled = false), (fresh = 0);
-   still++, fresh++;
-   if (!roundFix && still > BAKE && fresh > FRESH + 1) return true; /* frozen: the cache is valid as it is */
+   if (chg || bvh !== stillB) (lastSig = sigA.join()), (stillB = bvh), (still = since = 0);
+   if (Math.abs(at - amb) > AMB * amb) (amb = at), (still = 0); /* a small shift of the same light: a new bake, but no running mean */
+   work = Math.min(work, (NP - dead) * FRESH);
+   if (scrolled || work > 0) (scrolled = false), (fresh = 0); /* the FRESH frames after the spread fill trace every frame, for the probes it left short */
+   fresh++;
+   if (!hold) still++, since++;
+   if (!roundFix && (hold || still > BAKE) && fresh > FRESH + 1) return true; /* frozen: the cache is valid as it is */
    /* baked: only the probes a camera move brought in are traced (batch matches no probe) */
-   u.batch.value = roundFix || still <= BAKE ? frame % u.round.value : 0xffffffff;
+   u.batch.value = !hold && (roundFix || still <= BAKE) ? frame % u.round.value : 0xffffffff;
+   const fqn = Math.min(12, Math.max(1, Math.ceil(work / FRESH / FILL)));
+   u.fq.value = fqs = work > 0 ? Math.max(fqs, fqn) : fqn;
+   u.fb.value = frame % u.fq.value;
+   work = Math.max(0, work - Math.max(FILL, work / FRESH / u.fq.value));
+   const n = Math.floor(since / u.round.value) + 4;
+   u.ramp.value = Math.min(HYST, n / (n + 1));
    u.slow.value = Math.floor(frame / u.round.value) % 4;
    u.vp.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
    u.cp.value.copy(_p);

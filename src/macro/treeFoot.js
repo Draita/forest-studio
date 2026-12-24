@@ -10,7 +10,7 @@ import { float, sin, clamp, max, atan, length, vec3 } from 'three/tsl';
 export const WIND = 0.52; // trees.js WIND, the prevailing wind: the side whose normal points along (cos, sin) is windward
 export const SNOWC = [0.86, 0.88, 0.91]; // the ground snow's albedo (snow.json colour times the albedo map's mean), linear
 export const FOOT = { base: 0.02, wave: 0.04, wind: 0.09, up: 0.09, down: 0.02, edge: 0.02, grain: 0.011, damp: 0.35 }; // m
-export const RING = { R: 1.5, rho0: 0.25, dark: [0.74, 0.77, 0.84], near: 35, far: 45 }; // R: m of the patch round a scale 1 tree; dark: the multiply colour at the bark
+export const RING = { R: 1.5, rho0: 0.25, dark: [0.74, 0.77, 0.84], near: 30, far: 40 }; // R: m of the patch round a scale 1 tree; dark: the multiply colour at the bark
 
 /* the ground plane under a tree in the tree's own frame: local ground height = g0 + gx * x + gz * z (local units), sc the tree's scale; out[4], out[5]: the ground's slope in the world (x, z).
    T(x, z): the drawn ground (snow top), yaw: the instance's turn about Y, (ox, oy, oz): its origin */

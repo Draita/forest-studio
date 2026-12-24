@@ -71,6 +71,9 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
   const ambient = uniform(new THREE.Color(0.3, 0.38, 0.5));
   const maxT = uniform(24);
   const frame = uniform(0, 'uint');
+  /* hash() takes a uint: the seeds are built in uint, where they wrap. As floats (probe * 4 + frame * 100003) they lost their low bits within seconds, so neighbouring
+     probes and the x / y / gate draws of one probe shared a seed, and past frame 42 949 (12 min of Live) every seed clamped to 2^32 - 1: one jitter for all probes, never changing */
+  const seed = k => instanceIndex.mul(uint(4)).add(frame.mul(uint(100003))).add(uint(k));
   const pw = uniform(1);
   const ph = uniform(1);
   const res = uniform(new THREE.Vector2(1, 1));
@@ -100,9 +103,8 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
   /* A: place a probe on depth, find its history probe (velocity), build the importance normaliser */
   const passA = (r, w) =>
     Fn(() => {
-      const [i, px, py] = probe();
-      const s = instanceIndex.mul(4).add(frame.mul(100003)); /* uint: a float seed loses precision as frame grows */
-      const pix = vec2(px, py).add(vec2(hash(s), hash(s.add(1))).mul(0.8).add(0.1)).mul(cell);
+      const [, px, py] = probe();
+      const pix = vec2(px, py).add(vec2(hash(seed(0)), hash(seed(1))).mul(0.8).add(0.1)).mul(cell);
       const uv = min(pix.div(res), vec2(0.9999));
       const ok = pix.x.lessThan(res.x).and(pix.y.lessThan(res.y)).and(isSky(D(uv)).not());
       const vp = vpos(uv);
@@ -151,21 +153,20 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
       const n = m1.xyz;
       const vd = m1.w;
       const hv = m2.z.greaterThan(0.5);
-      const s = instanceIndex.mul(4).add(frame.mul(100003)).add(7);
       const tc = texC(t);
-      const d = octDec(tc.add(vec2(hash(s), hash(s.add(1))).sub(0.5).mul(0.9 / 8)));
+      const d = octDec(tc.add(vec2(hash(seed(7)), hash(seed(8))).sub(0.5).mul(0.9 / 8)));
       const cs = dot(n, octDec(tc));
       const [hx, hy] = texXY(t, m2.x, m2.y);
       const hr = ld(rad[r], hx, hy).rgb;
       const p = select(hv, clamp(wgt(cs, hr).mul(RAYS).div(max(m2.w, 1e-3)), 0.125, 1), float(1));
-      const go = m0.w.greaterThan(0.5).and(cs.greaterThan(0.02)).and(hash(s.add(2)).lessThan(p));
+      const go = m0.w.greaterThan(0.5).and(cs.greaterThan(0.02)).and(hash(seed(9)).lessThan(p));
       const L = vec3(0).toVar();
       If(go, () => {
         const o = pos.add(n.mul(vd.mul(0.004).add(0.03)));
         const hit = bool(false).toVar();
         const off = bool(false).toVar(); /* left the screen (or passed behind the camera) before it hit: what it meets is not in the frame */
         const huv = vec2(0).toVar();
-        const j0 = hash(s.add(3));
+        const j0 = hash(seed(10));
         Loop(STEPS, ({ i: k }) => {
           /* geometric steps: fine near the surface, coarse far away (cheap stand-in for a depth hierarchy) */
           const tt = float(0.1).mul(pow(maxT.div(0.1), k.toFloat().add(j0).div(STEPS)));
