@@ -8,6 +8,8 @@ export function normH(createNoise4D, N, f, k = 2) {
  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = i / N * T, b = j / N * T; h[j * N + i] = f((u, v, s = 1) => n4(Math.cos(a) * u * s, Math.sin(a) * u * s, Math.cos(b) * v * s, Math.sin(b) * v * s), i / N, j / N); }
  return h;
 }
+/* Math.hypot of two finite numbers, bit for bit (V8 scales by the larger one, then roots the sum), without the call and its array */
+export const hyp = (a, b) => { a = Math.abs(a); b = Math.abs(b); const m = a > b ? a : b; if (m === 0) return 0; const r = (a > b ? b : a) / m; return Math.sqrt(1 + r * r) * m; };
 export const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 export const dist3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), lerp3 = (a, b, f) => [0, 1, 2].map(d => a[d] + (b[d] - a[d]) * f), wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
 /* 3-vectors written out (same arithmetic as the map forms, which stay for other lengths): these run per vertex in the tree nodes */

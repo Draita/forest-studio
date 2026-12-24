@@ -54,8 +54,20 @@ let lastSel = '';
 /* the ground's one world map (RGBA8, CM.N x CM.N texels of 8 m over the 10 km): R = the sun-shadow factor (the 20 m grid, bilinear), G / B / A = the far canopy's cover, conifer share and snag share (canopy.js
    canopyJob, filled in slices by updateChunks). One texture for both, as the ground shader sits at the sampler limit. */
 const fillShadow = a => {
- const M = CM.N, sh = mx.shadow;
+ const M = CM.N, sh = mx.shadow, fn = mx.fine, FN = mx.fineN;
  if (!sh) return void a.forEach((_, i) => i % 4 || (a[i] = 255));
+ if (fn) { /* the 5 m shadow (world.js refineShadow): each 8 m texel is the mean of four bilinear taps 2 m off its centre */
+  const cs = (2 * HALF) / (FN - 1), T = [-2, 2];
+  for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) {
+   let t = 0;
+   for (const oz of T) for (const ox of T) {
+    const u = Math.min(FN - 1.001, Math.max(0, ((i + 0.5) * CM.CELL + ox) / cs)), v = Math.min(FN - 1.001, Math.max(0, ((j + 0.5) * CM.CELL + oz) / cs)), x0 = u | 0, z0 = v | 0, fx = u - x0, fz = v - z0, c = z0 * FN + x0;
+    t += (fn[c] * (1 - fx) + fn[c + 1] * fx) * (1 - fz) + (fn[c + FN] * (1 - fx) + fn[c + FN + 1] * fx) * fz;
+   }
+   a[(j * M + i) * 4] = Math.round(t / 4);
+  }
+  return;
+ }
  /* texel i's centre is macro x = -HALF + (i + 0.5) CELL_M; grid point g sits at -HALF + g CELL */
  const ix = new Int32Array(M), fx = new Float32Array(M);
  for (let i = 0; i < M; i++) {
@@ -86,7 +98,12 @@ const shadowTex = () => {
    sun shadow map's own (+-60 m). Window and macro alike: the macro ground kept the full grid shadow and read darker than the window at their edge by the camera */
 /* the map's uv of a macro position: texel i's centre is (i + 0.5) / N of 2 HALF */
 const mapUV = (x, z) => vec2(x.add(HALF).div(2 * HALF), z.add(HALF).div(2 * HALF));
-const shade = sh => {
+/* sun-only path (opt-in: localStorage sunOnly = 1; off by default, as its look is untried): the baked shadow multiplies the sun's own term (material.receivedShadowNode), not the whole ground colour, so a shaded slope keeps its sky light.
+   Same hand-over as shade: the sun shadow map's own up to 70 m, the baked one from 130 m. The path tracer never gets it (tr) */
+const SUNONLY = (() => { try { return localStorage.getItem('sunOnly') === '1'; } catch { return false; } })();
+const sunG = sh => mix(float(1), sh.sample(mapUV(positionWorld.x.add(wxu), positionWorld.z.add(wzu))).r, smoothstep(70, 130, length(positionWorld.xz.sub(cameraPosition.xz))));
+const shade = (sh, off) => {
+ if (off) return float(1); /* sun-only path: the sun's own term carries it (sunG) */
  const g = sh.sample(mapUV(positionWorld.x.add(wxu), positionWorld.z.add(wzu))).r;
  const f = mix(shadowK, float(1), g); /* LOOK.shadow in a full sun, weaker under a weaker one (ring.js shadowK) */
  return mix(float(1), f, smoothstep(70, 130, length(positionWorld.xz.sub(cameraPosition.xz))));
@@ -455,7 +472,9 @@ export const groundNodes = (m, win, tr, tx) => {
  const fl = floorNodes(P, tr ?? cameraPosition), /* the forest floor (floor.js): hollows and dents tilt the normal, litter and shade go into the colour */
   floorRel = toV(fl.rel).mul(rp.oneMinus()).mul(rockD.oneMinus());
  const bare = cov.max(rockD).max(rp);
- const sunF = tr ? float(1) : shade(texture(shTex)).mul(farTreeShadow({ sh: texture(shTex), pm: vec2(positionWorld.x.add(wxu), positionWorld.z.add(wzu)), ps: positionWorld.xz, n: normalWorld, dist: length(positionWorld.xz.sub(cameraPosition.xz)), sunD: sunU, shadowK })), steepF = tr ? float(1) : slopeF();
+ const sunOnly = SUNONLY && !tr && !win;
+ if (sunOnly) m.receivedShadowNode = sh => sh.mul(sunG(texture(shTex)));
+ const sunF = tr ? float(1) : shade(texture(shTex), sunOnly).mul(farTreeShadow({ sh: texture(shTex), pm: vec2(positionWorld.x.add(wxu), positionWorld.z.add(wzu)), ps: positionWorld.xz, n: normalWorld, dist: length(positionWorld.xz.sub(cameraPosition.xz)), sunD: sunU, shadowK })), steepF = tr ? float(1) : slopeF();
   m.normalNode = win ? mix(materialNormal, rn0, smoothstep(0, 0.5, rockD)).add(snowRel).add(floorRel).normalize() : mix(rn0.add(snowRel).add(floorRel), transformNormalToView(rv.nrm), rw).normalize(); /* water lies flat */
  if (!win) m.roughnessNode = mix(mix(float(0.85), mix(float(0.97), float(0.62), hardS), rockD.oneMinus().mul(0.7)), rv.rough, rw); /* rv.rough: 0.05 plus the slope variance of the ripples too small for the pixel (riverPaint.js) */
  /* window: Live owns the emissive (snow glow, sparkle); it scales with the diffuse colour, so it is dark on rock by itself */

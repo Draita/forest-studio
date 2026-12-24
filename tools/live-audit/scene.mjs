@@ -92,6 +92,7 @@ const setup = async o => {
  if (!o.state && !fs.SCENES[o.name]) return { error: `unknown scene "${o.name}": ${Object.keys(fs.SCENES).join(', ')}` };
  const st = structuredClone(o.state ?? fs.SCENES[o.name]);
  if (o.pos) st.cam = [...o.pos, ...(st.cam ?? fs.SCENES['Return Home'].cam).slice(3)];
+ window.__streamMs = 240000; /* throttled frames: 20 s were too few for the 10 km forest, the still had no trees */
  window.__slowMs = 1e9; /* the limiter's rests are not a slow card: keep GI, fog volume and SSGI */
  await fs.setMode('edit');
  fs.applyState(st);

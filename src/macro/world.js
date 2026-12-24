@@ -12,7 +12,7 @@ import { setAtmos } from './atmos.js';
 import { S } from '../state.js';
 
 export const macro = { grid: null, S: null, world: null, ver: 0, hz: null, H: null }; /* hz = horizon grid (2g), H(x, z) = its height in scene space (null without it) */
-export const mx = { shadow: null, expo: null, sky: null }; /* sky: the baked sky view (skyview.js) of the published grid, { v: Uint8Array, n, cell } or null until the worker has it */
+export const mx = { shadow: null, expo: null, fine: null, fineN: 0, sky: null }; /* fine: the sun shadow at 5 m (Uint8, 255 lit, fineN x fineN), null until the refine after the coarse 501^2 one; sky: the baked sky view (skyview.js) of the published grid, { v: Uint8Array, n, cell } or null until the worker has it */
 const subs = new Set();
 const shadeSubs = new Set();
 const hzSubs = new Set();
@@ -90,6 +90,21 @@ const cput = async (k, g) => {
 
 /* compass degrees for the marches: the sun vector is (sin azim, cos azim) in x, z, the wind slider is the (cos, sin) angle in x, z */
 const sunArgs = () => [(180 - S.sun.azim + 360) % 360, S.sun.elev];
+const sunRad = () => +(0.27 + 1.0 * (1 - Math.min(1, Math.max(0, S.sun?.intensity ?? 1)))).toFixed(2); /* the sun disc's half angle: 0.27 deg in a full sun, wider with a weaker (hazy, overcast) one */
+let fineTm = 0;
+/* the sharp shadow follows the coarse one once the sun has stood still for 350 ms (a drag of the slider shows the coarse result at once) */
+const refineShadow = sk => {
+ clearTimeout(fineTm);
+ fineTm = setTimeout(async () => {
+  try {
+   const r = await call({ type: 'sunfine', sun: sunArgs(), rad: sunRad() });
+   if (shK !== sk) return;
+   mx.fine = r.fine;
+   mx.fineN = r.n;
+   shadeSubs.forEach(f => f());
+  } catch {}
+ }, 350);
+};
 const windArgs = () => ((Math.atan2(Math.cos((S.wind.dir * Math.PI) / 180), -Math.sin((S.wind.dir * Math.PI) / 180)) * 180) / Math.PI + 360) % 360;
 const bilG = (a, x, z) => {
  const u = clamp((x + HALF) / CELL, 0, N - 1.001);
@@ -180,13 +195,15 @@ async function run(W, me, force, shadeOnly) {
   g.key = k;
  } else await sync(g);
  if (me !== busy) return;
- const sk = [k, ...sunArgs(), windArgs()].join();
+ const sk = [k, ...sunArgs(), windArgs(), sunRad()].join();
  if (sk !== shK) {
+  mx.fine = null;
   const sh = await call({ type: 'shade', sun: sunArgs(), wind: windArgs() });
   if (me !== busy) return;
   mx.shadow = sh.shadow;
   mx.expo = sh.expo;
   shK = sk;
+  refineShadow(sk);
  }
  /* sun / wind only: new shadow and exposure textures, no publish (no chunk rebuild, no forest reset) */
  if (shadeOnly && MF.M && macro.grid === g) return shadeSubs.forEach(f => f());

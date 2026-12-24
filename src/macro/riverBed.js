@@ -4,6 +4,7 @@ import { NF, FCELL } from './fine.js';
 import { HALF, vn } from './height.js';
 import { curvatures } from './riverLine.js';
 import { lakeWeight } from './lakeSurf.js';
+import { hyp } from '../lib/util.js';
 
 export const DROP = 0.9; /* water below the bank (m) */
 const KR = 4, KB = 8; /* KB: the rounding of the floodplain fill's end (where the fill level falling away from the bank meets the rising old ground) reaches 8 m of height, so a V that 5 m cells could not hold (0.513 m under the 4.9 m chunk mesh) reads 0.33 m */
@@ -30,12 +31,25 @@ export function levels(f, l, end = -1e9, lake = null) {
    Banks are asymmetric: a cut bank, higher and steeper, on the outside of a bend, a low gravel slope on the inside */
 export function carveRivers(f, rivers, lines, lake = null) {
  const R = 40, cell = new Map(), out = [], D = new Float32Array(NF * NF).fill(1e9), Y = new Float32Array(NF * NF), O = new Float32Array(NF * NF), hit = []; /* per cell the distance from the nearest drawn edge and its level */
+ /* one row of cells beside one segment */
+ const strip = (o, i0, i1, ax, pz, dx, dz, l2, W2, ra, dr, La, dL, bend, Ks) => {
+  for (let i = i0; i <= i1; i++) {
+   const px = i * FCELL - HALF - ax, t = px * dx + pz * dz, u = t <= 0 ? 0 : t >= l2 ? 1 : t / l2, ex = px - u * dx, ez = pz - u * dz, e2 = ex * ex + ez * ez;
+   if (e2 > W2) continue;
+   const d = Math.sqrt(e2) - ra - dr * u, c = o + i;
+   if (d >= D[c]) continue;
+   if (D[c] === 1e9) hit.push(c);
+   D[c] = d;
+   Y[c] = La + dL * u;
+   O[c] = bend * ((dx * ez - dz * ex) * Ks < 0 ? 1 : -1); /* + outside of the bend, - inside */
+  }
+ };
  for (const [ri, raw] of (rivers ?? []).filter(l => l.length > 2).entries()) {
   const e = raw[raw.length - 1], l = lines[ri], K = curvatures(l), L = levels(f, l, cell.get(e[0] + ',' + e[1]), lake);
   for (let i = 0, k = 0; i < raw.length; i++) {
    /* the drawn line runs along the raw cells in order: the nearest drawn point from the last one on */
    let b = 1e9, m = k;
-   for (let q = k; q < Math.min(l.length, k + 40); q++) { const d = Math.hypot(l[q][0] - raw[i][0], l[q][1] - raw[i][1]); if (d < b) (b = d), (m = q); }
+   for (let q = k; q < Math.min(l.length, k + 40); q++) { const d = hyp(l[q][0] - raw[i][0], l[q][1] - raw[i][1]); if (d < b) (b = d), (m = q); }
    k = m;
    const c = raw[i][0] + ',' + raw[i][1];
    if (!cell.has(c)) cell.set(c, L[m]);
@@ -44,16 +58,10 @@ export function carveRivers(f, rivers, lines, lake = null) {
    const a = l[s], b = l[s + 1], ra = a[2] / 2, rb = b[2] / 2, dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1, W = Math.max(ra, rb) + R;
    const i0 = Math.max(0, Math.ceil((Math.min(a[0], b[0]) - W + HALF) / FCELL)), i1 = Math.min(NF - 1, Math.floor((Math.max(a[0], b[0]) + W + HALF) / FCELL));
    const j0 = Math.max(0, Math.ceil((Math.min(a[1], b[1]) - W + HALF) / FCELL)), j1 = Math.min(NF - 1, Math.floor((Math.max(a[1], b[1]) + W + HALF) / FCELL));
-   for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-    const px = i * FCELL - HALF - a[0], pz = j * FCELL - HALF - a[1], u = Math.min(1, Math.max(0, (px * dx + pz * dz) / l2)), ex = px - u * dx, ez = pz - u * dz, e2 = ex * ex + ez * ez;
-    if (e2 > W * W) continue;
-    const d = Math.sqrt(e2) - ra - (rb - ra) * u, c = j * NF + i;
-    if (d >= D[c]) continue;
-    if (D[c] === 1e9) hit.push(c);
-    D[c] = d;
-    Y[c] = L[s] + (L[s + 1] - L[s]) * u;
-    const bend = Math.min(1, Math.max(0, (Math.abs(K[s]) - 0.004) / 0.016)), side = dx * ez - dz * ex; /* + outside of the bend, - inside */
-    O[c] = bend * (side * K[s] < 0 ? 1 : -1);
+   const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), z0 = Math.min(a[1], b[1]), z1 = Math.max(a[1], b[1]), bend = Math.min(1, Math.max(0, (Math.abs(K[s]) - 0.004) / 0.016));
+   for (let j = j0; j <= j1; j++) {
+    const z = j * FCELL - HALF, o = Math.max(0, z0 - z, z - z1), hw = Math.sqrt(Math.max(0, W * W - o * o)) + 0.01; /* the row only as far as the reach W goes at this distance from the segment */
+    strip(j * NF, Math.max(i0, Math.ceil((x0 - hw + HALF) / FCELL)), Math.min(i1, Math.floor((x1 + hw + HALF) / FCELL)), a[0], z - a[1], dx, dz, l2, W * W, ra, rb - ra, L[s], L[s + 1] - L[s], bend, K[s]);
    }
   }
   out.push(l.map((p, i) => [...p, L[i]]));
