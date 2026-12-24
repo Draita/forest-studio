@@ -11,12 +11,13 @@ export function upliftField(n, CELL, HALF, s, hs, vn) {
   for (let k = 0; k < 2; k++) { const a = hs(k, 20, s + 305) * 6.283, d = 4800, A = [Math.cos(a) * d, Math.sin(a) * d], B = [-A[0] * (.8 + .2 * hs(k, 21, s + 305)), -A[1] * (.8 + .2 * hs(k, 21, s + 305))], L = Math.hypot(B[0] - A[0], B[1] - A[1]), pe = [-(B[1] - A[1]) / L, (B[0] - A[0]) / L], amp = 500 + 500 * hs(k, 22, s + 305), ph = hs(k, 23, s + 305) * 6.283, pts = []; for (let q = 0; q <= 160; q++) { const t = q / 160, w = amp * Math.sin(ph + t * 8) * Math.sin(Math.PI * t); pts.push([A[0] + (B[0] - A[0]) * t + pe[0] * w, A[1] + (B[1] - A[1]) * t + pe[1] * w, t]); } cor.push(pts); }
   const trunk = cor[0][80]; let bestD = 0;
   /* the corridor points flat (every second one, as before): per row the squared z gap is computed once, and a point whose z gap alone is no closer than the best so far cannot win */
-  const CX = [], CZ = [], CT = []; for (const pts of cor) for (let q = 0; q <= 160; q += 2) { CX.push(pts[q][0]); CZ.push(pts[q][1]); CT.push(pts[q][2]); } const NP = CX.length, DZ2 = new Float64Array(NP);
+  const CX = [], CZ = [], CT = []; for (const pts of cor) for (let q = 0; q <= 160; q += 2) { CX.push(pts[q][0]); CZ.push(pts[q][1]); CT.push(pts[q][2]); } const NP = CX.length, DZ2 = new Float64Array(NP); let bq = 0;
   for (let j = 0; j < n; j++) { const z = j * CELL - HALF; for (let q = 0; q < NP; q++) DZ2[q] = (z - CZ[q]) ** 2;
    for (let i = 0; i < n; i++) {
     const x = i * CELL - HALF; let u = .02;
-    for (const b of belts) { const dx = x - b.cx, dz = z - b.cz, al = dx * b.co + dz * b.si, ac = -dx * b.si + dz * b.co, wob = ac + 700 * (vn(al / 1500, 3.1, s + 302) - .5) * 2; u = Math.max(u, b.a * Math.exp(-(wob * wob) / (2 * b.w * b.w)) * (.3 + .9 * sst(.25, .75, vn(al / 1100 + 9, ac / 1100, s + 303)))); }
-    let dm = 1e9, tt = 0; for (let q = 0; q < NP; q++) { const g2 = DZ2[q]; if (g2 >= dm) continue; const d = (x - CX[q]) ** 2 + g2; if (d < dm) { dm = d; tt = CT[q]; } }
+    for (const b of belts) { const dx = x - b.cx, dz = z - b.cz, al = dx * b.co + dz * b.si, ac = -dx * b.si + dz * b.co, wob = ac + 700 * (vn(al / 1500, 3.1, s + 302) - .5) * 2, e = b.a * Math.exp(-(wob * wob) / (2 * b.w * b.w)); if (e * 1.21 < u) continue; /* the factor below is at most 1.2 */ u = Math.max(u, e * (.3 + .9 * sst(.25, .75, vn(al / 1100 + 9, ac / 1100, s + 303)))); }
+    /* starts from the point that won in the last column; the first of equal distances wins */
+    let dm = (x - CX[bq]) ** 2 + DZ2[bq]; for (let q = 0; q < NP; q++) { const g2 = DZ2[q]; if (g2 > dm) continue; const d = (x - CX[q]) ** 2 + g2; if (d < dm || (d === dm && q < bq)) { dm = d; bq = q; } } const tt = CT[bq];
     u = .9 + .4 * (Math.min(1, u) - .5); dm = Math.sqrt(dm); u *= 1 - .96 * Math.exp(-(dm * dm) / (2 * 520 * 520)); h0[j * n + i] = Math.min(60, .04 * dm) + 8 * (1 - tt) * Math.exp(-dm / 900);
     if (Math.abs(x) > HALF - 250 || Math.abs(z) > HALF - 250) u *= .3;
     U[j * n + i] = u;
@@ -36,7 +37,7 @@ export function erode(o) {
   const EP = globalThis.EP || {}, steps = EP.steps ?? 340, RE = EP.RE ?? 20, UM = (EP.UM ?? 29) * (.7 + .6 * ero), K = EP.K ?? 17, m = EP.m ?? .45, kd = .02, tUp = .7, tRock = 1.45;
   for (let c = 0; c < M; c++) h[c] = h0[c] + (1.2 + 22 * sst(.25, .6, U[c])) * hs(c % n, c / n | 0, s + 310);
   const kh = new Float32Array(M); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = i * CELL - HALF, z = j * CELL - HALF, bd = .5 + .5 * Math.sin((x * .8 + z * .6) / 620 + 3 * vn(x / 2500, z / 2500, s + 330)); kh[j * n + i] = .75 + .45 * sst(.3, .7, .6 * vn(x / 3000 + 4, z / 3000, s + 331) + .4 * bd); }
-  const Fc = new Float32Array(M), dU = new Float32Array(M), tal = new Float32Array(M);
+  const dU = new Float32Array(M), tal = new Float32Array(M);
   for (let c = 0; c < M; c++) { dU[c] = U[c] * UM; tal[c] = tUp + (tRock - tUp) * Math.min(1, (kh[c] - .75) / .45) ** 1.3; }
   /* neighbour offsets and limits kept in locals: the same sums in the same order as a plain loop over NB */
   const [q0, q1, q2, q3, q4, q5, q6, q7] = NB.map(b => b[1] * n + b[0]), fr = Math.fround;
@@ -56,19 +57,26 @@ export function erode(o) {
   };
   let fl, acc;
   const PW = new Float64Array(M + 2); /* acc counts whole cells: one pow per distinct value */
-  const ho = new Float32Array(M), fo = new Float32Array(M), uo = new Float32Array(M), ro = new Int32Array(M), pos = new Int32Array(M); // the same cells laid out in flow order: each step then runs through memory in a line
+  const ho = new Float32Array(M), ao = new Float32Array(M), fo = new Float32Array(M), uo = new Float32Array(M), ro = new Int32Array(M), order = new Int32Array(M), head = new Int32Array(M), next = new Int32Array(M); // the same cells laid out in flow order: each step then runs through memory in a line
+  const h1 = new Float32Array(M); let nr = 0; /* the outlets, first in the order */
   for (let it = 0; it < steps; it++) {
     if (it % RE === 0) {
-      fl = fill(h, .001); acc = accum(fl, n); const f = fl.f, rec = fl.recv; for (let c = 0; c < M; c++) { h[c] = f[c]; const r = rec[c]; Fc[c] = r < 0 ? 0 : K / (.2 + kh[c]) * (PW[acc[c]] || (PW[acc[c]] = Math.pow(acc[c], m))) / ((c - r === 1 || r - c === 1 || c - r === n || r - c === n) ? CELL : CELL * 1.414); }
+      /* the ground (filled), the drainage area and the strengths in flow order. Any order with the receiver before its cells gives the same bits; this one goes outward ring by ring from the
+         outlets, so the receivers are read in a line and the cells of a ring do not wait for each other */
+      fl = fill(h, .001); const { f, recv } = fl; let sz = 0; nr = 0;
+      head.fill(-1); for (let c = 0; c < M; c++) { const r = recv[c]; if (r < 0) { ro[sz] = -1; order[sz++] = c; nr++; } else { next[c] = head[r]; head[r] = c; } }
+      for (let k = 0; k < M; k++) { const c = order[k]; ho[k] = f[c]; for (let e = head[c]; e >= 0; e = next[e]) { ro[sz] = k; order[sz++] = e; } }
+      ao.fill(1); for (let k = M - 1; k >= 0; k--) { const r = ro[k]; if (r >= 0) ao[r] += ao[k]; }
+      for (let k = 0; k < M; k++) { const c = order[k], r = recv[c], a = ao[k]; uo[k] = dU[c]; fo[k] = r < 0 ? 0 : K / (.2 + kh[c]) * (PW[a] || (PW[a] = Math.pow(a, m))) / ((c - r === 1 || r - c === 1 || c - r === n || r - c === n) ? CELL : CELL * 1.414); }
     }
-    const { recv, order } = fl, ramp = Math.min(1, (it + 1) / 120);
-    if (it % RE === 0) {
-      for (let k = 0; k < M; k++) pos[order[k]] = k;
-      for (let k = 0; k < M; k++) { const c = order[k], r = recv[c]; ro[k] = r < 0 ? -1 : pos[r]; fo[k] = Fc[c]; uo[k] = dU[c]; }
+    const ramp = Math.min(1, (it + 1) / 120), last = it => it % 6 === 5 || it % RE === RE - 1 || it === steps - 1; /* the ground is needed after this step */
+    if (it % RE !== 0 && it % 6 === 0) for (let k = 0; k < M; k++) ho[k] = h[order[k]];
+    if (last(it)) for (let k = nr; k < M; k++) { const F = fo[k], hc = ho[k] + uo[k] * ramp, hr = ho[ro[k]]; ho[k] = hc > hr ? (hc + F * hr) / (1 + F) : hc; }
+    else { /* two steps in one walk: h1 keeps the heights after the first one for the cells upstream */
+      it++; const ramp2 = Math.min(1, (it + 1) / 120); for (let k = 0; k < nr; k++) h1[k] = ho[k];
+      for (let k = nr; k < M; k++) { const F = fo[k], g = 1 + F, u = uo[k], r = ro[k], a = ho[k] + u * ramp, ar = h1[r], v = fr(a > ar ? (a + F * ar) / g : a), b = v + u * ramp2, br = ho[r]; h1[k] = v; ho[k] = b > br ? (b + F * br) / g : b; }
     }
-    if (it % RE === 0 || it % 6 === 0) for (let k = 0; k < M; k++) ho[k] = h[order[k]];
-    for (let k = 0; k < M; k++) { const r = ro[k]; if (r < 0) continue; const F = fo[k], hc = ho[k] + uo[k] * ramp, hr = ho[r]; ho[k] = hc > hr ? (hc + F * hr) / (1 + F) : hc; }
-    if (it % 6 === 5 || it % RE === RE - 1 || it === steps - 1) for (let k = 0; k < M; k++) h[order[k]] = ho[k];
+    if (last(it)) for (let k = 0; k < M; k++) h[order[k]] = ho[k];
     if (it % 6 === 5) { const t = Float32Array.from(h); for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const c = j * n + i; h[c] += kd * (t[c - 1] + t[c + 1] + t[c - n] + t[c + n] - 4 * t[c]); } thermal(1); }
   }
   thermal(6);
