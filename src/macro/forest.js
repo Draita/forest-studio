@@ -5,7 +5,7 @@
 import * as THREE from 'three/webgpu';
 import { Fn, positionPrevious, positionGeometry, vertexColor, materialColor, normalWorld, attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, fwidth, log2, select, normalView, screenCoordinate, hash, frameId, instanceColor } from 'three/tsl';
 import { potential, thresholdFor, thresholdAt, bakeSnow, snowCard, SHARE, CLUMP, SNOW_LIN, COVER_W } from './pineSnow.js';
-import { LODK, lodGeo, noFoot, slimFoot } from '../gen/lod.js';
+import { LODK, lodGeo, noFoot, slimFoot, snowLOD } from '../gen/lod.js';
 import FW from './forestWorker.js?worker&inline';
 import { macro, onMacro } from './world.js';
 import { treeSky } from './skybake.js';
@@ -700,7 +700,7 @@ const NR = [14, 45, 85], // band edges (m): LOD 0 full, 1 the 30 % mesh, 2 the 8
  geoAt = (L, l) => {
   if (!l) return L.geo;
   const g = (L.G[l] ??= (L.lod ?? lodGeo)(L.geo, LODK[l], L.thin));
-  return n3(g) > 6000 && n3(g) > 0.6 * n3(L.geo) ? lodGeo(L.geo, LODK[l], true) : g;
+  return n3(g) > 6000 && n3(g) > 0.6 * n3(L.geo) ? snowLOD(L.geo, LODK[l]) : g;
  };
 // bare-bark darkening for the broadleaf near meshes (stray branch sticks must not glow orange)
 const NDARK = new Map(),
