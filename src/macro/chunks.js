@@ -23,7 +23,9 @@ import { sstep } from '../lib/util.js';
 import { tracerOn, tracerOff } from './tracer.js';
 import { NC, NV, chunkIndex, selectChunks, baseChunks, wantWithBases, makeBook, ROOT } from './chunkgrid.js';
 import { fillMacro, inWindow } from './chunkFill.js';
-import { updateRockTiles } from './rockTileMesh.js';
+import { updateRockTiles, rockWantedList, rockWantSig, rockLive, rockLiveEpoch } from './rockTileMesh.js';
+import { tileWant, chunkSink } from './rockTiles.js';
+import { setRockPhoto } from './rockPhoto.js';
 import CW from './chunkWorker.js?worker&inline';
 
 const POOL = 384; /* near the ground a view needs 250-280 chunks: at 240 (220 usable) the whole selection fell back a level, 10 m facets at the camera. a weak iGPU: fewer live chunk meshes (each holds 3 vertex arrays); selection is capped at POOL - 20, the rest hold placeholders */
@@ -181,6 +183,7 @@ const fillGrad = () => {
    beds and blocks; its broad patches taken out, mean and spread as r), b = that cliff's height (0..1) */
 /* the cliff scan's height for the rock tiles' workers (tools/pack-rock-height.py) */
 const photoP = fetch(`${ASSETS}textures/rock_cliff_height_512.bin`).then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+export const chunkEnv = () => ({ S: macro.S, grid: macro.grid, world: macro.world, lyr: MF.lyr });
 export const rockT = (() => {
  const d = new THREE.TextureLoader().load(`${ASSETS}textures/rock_cliff_pack_2k.jpg`);
  d.wrapS = d.wrapT = THREE.RepeatWrapping;
@@ -636,7 +639,7 @@ function initWorkers() {
  const W = macro.world, L = MF.lyr;
  const m = { grid: plain(macro.grid), world: { wx: W.wx, wz: W.wz, L0: W.L0 }, lyr: { treeline: L.treeline, snowline: L.snowline, cover: L.cover }, expo: mx.expo };
  WK.list.forEach(w => w.postMessage(m));
- photoP.then(b => { if (b) { WK.list.forEach(w => w.postMessage({ photo: b })); WK.photo = true; } }); /* messages are in order: the grid, then the photo, then the tiles */
+ photoP.then(b => { if (b) { WK.list.forEach(w => w.postMessage({ photo: b })); setRockPhoto(new Uint8Array(b)); WK.photo = true; } }); /* messages are in order: the grid, then the photo, then the tiles */
 }
 /* sun / wind only: the exposure grid for the chunks still to come (built ones keep theirs, as before) */
 const sendExpo = () => WK.list.forEach(w => w.postMessage({ expoOnly: true, expo: mx.expo }));
@@ -660,6 +663,61 @@ function refresh(p, dir, force) {
  book.live.forEach(m => (m.position.y = sinkY(m)));
  sortTodo(p, dir);
 }
+/* A chunk that replaces another level (or appears over one) starts at the shape on screen there and eases to its own over MORPH_MS (CPU geomorph: the heights of two levels of one place differ by decimetres to 5 m on cliffs,
+   in one frame that is a hollow where a slope was). From the live meshes that cover each vertex (the finest), their heights as built. */
+const MORPH_MS = 800, morphing = new Set();
+const rawH = (q, x, z) => { const c = q.userData.c, P = q.geometry.attributes.position.array, Y0 = q.userData.y0, e = c.size / (NC - 1), u = Math.min(NC - 1.001, Math.max(0, (x - c.x0) / e)), v = Math.min(NC - 1.001, Math.max(0, (z - c.z0) / e)), i = u | 0, j = v | 0, fx = u - i, fz = v - j, h = (a, b) => (Y0 ? Y0[(j + b) * NC + i + a] : P[((j + b) * NC + i + a) * 3 + 1]); return fx + fz <= 1 ? h(0, 0) + (h(1, 0) - h(0, 0)) * fx + (h(0, 1) - h(0, 0)) * fz : h(1, 1) + (h(0, 1) - h(1, 1)) * (1 - fx) + (h(1, 0) - h(1, 1)) * (1 - fz); };
+function startMorph(m, c) {
+ const A = m.geometry.attributes.position, P = A.array, cov = [];
+ for (const q of book.live.values()) { const d = q.userData.c; if (q === m || !d || d.base || !q.visible || d.size === c.size && d.x0 === c.x0 && d.z0 === c.z0) continue; if (d.x0 <= c.x0 + c.size && d.x0 + d.size >= c.x0 && d.z0 <= c.z0 + c.size && d.z0 + d.size >= c.z0) cov.push(q); }
+ morphing.delete(m); m.userData.mo = null;
+ if (!cov.length) return;
+ const from = new Float32Array(NV), to = new Float32Array(NV); let mx = 0;
+ for (let v = 0; v < NV; v++) {
+  const x = P[v * 3], z = P[v * 3 + 2]; let b = null; to[v] = P[v * 3 + 1];
+  for (const q of cov) { const d = q.userData.c; if (x >= d.x0 && x <= d.x0 + d.size && z >= d.z0 && z <= d.z0 + d.size && (!b || d.size < b.userData.c.size)) b = q; }
+  from[v] = b ? rawH(b, x, z) : to[v];
+  if (v < NC * NC) mx = Math.max(mx, Math.abs(from[v] - to[v]));
+ }
+ if (mx < 0.03) return;
+ /* the skirt vertices hang below their edge vertex: keep that drop */
+ const e = c.size / (NC - 1);
+ for (let v = NC * NC; v < NV; v++) { const gi = Math.round((P[v * 3] - c.x0) / e), gj = Math.round((P[v * 3 + 2] - c.z0) / e), k = gj * NC + gi; if (gi >= 0 && gj >= 0 && gi < NC && gj < NC) from[v] = from[k] + (to[v] - to[k]); }
+ for (let v = 0; v < NV; v++) P[v * 3 + 1] = from[v];
+ A.needsUpdate = true;
+ m.userData.mo = { from, to, t0: performance.now() };
+ morphing.add(m);
+}
+function morphPass() {
+ if (!morphing.size) return false;
+ const now = performance.now();
+ for (const m of [...morphing]) {
+  const o = m.userData.mo;
+  if (!o || !m.visible) { morphing.delete(m); m.userData.mo = null; continue; }
+  const t = Math.min(1, (now - o.t0) / MORPH_MS), s = t * t * (3 - 2 * t), A = m.geometry.attributes.position, P = A.array, Y0 = m.userData.y0;
+  for (let v = 0; v < NV; v++) { const y = o.from[v] + (o.to[v] - o.from[v]) * s; P[v * 3 + 1] = y; if (Y0) Y0[v] = y; }
+  A.needsUpdate = true;
+  if (t >= 1) { morphing.delete(m); m.userData.mo = null; chunkEp++; }
+ }
+ return true;
+}
+/* the 1.2 m chunk under the finished tiles goes down (rockTiles.js chunkSink): redone when the set of tiles on screen or of chunks changes, at most every 120 ms */
+let chunkEp = 0, sinkSig = '', sinkT = 0;
+function sinkPass() {
+ if (!book || !macro.world || performance.now() - sinkT < 120) return false;
+ const L = rockLive(), sig = rockLiveEpoch() + ':' + chunkEp + ':' + book.live.size;
+ if (sig === sinkSig) return false;
+ sinkSig = sig; sinkT = performance.now();
+ const ox = -macro.world.wx - ROOT / 2, oz = -macro.world.wz - ROOT / 2; let any = false;
+ for (const m of book.live.values()) {
+  const c = m.userData.c, Y0 = m.userData.y0;
+  if (!c || c.base || c.size > 40 || !Y0 || !m.visible || m.userData.mo || (!L.size && !m.userData.sunk)) continue;
+  const a = m.geometry.attributes.position, n = chunkSink(c, a.array, Y0, ox, oz, NC, L, L.gOf);
+  if (n || m.userData.sunk) { a.needsUpdate = true; any = true; }
+  m.userData.sunk = n > 0;
+ }
+ return any;
+}
 /* answers into the pool: at most UPLOADS and UP_MS per frame (the copy into the attributes; the GPU upload comes with the render) */
 function intake() {
  const t0 = performance.now();
@@ -677,6 +735,7 @@ function intake() {
   a.color.array.set(r.col);
   a.uv.array.set(r.uv);
   show(m, c, r.lo, r.hi);
+  { const y0 = new Float32Array(NV), P = a.position.array; for (let v = 0; v < NV; v++) y0[v] = P[v * 3 + 1]; m.userData.y0 = y0; m.userData.sunk = false; chunkEp++; startMorph(m, c); } /* the heights as built: the chunk under finished tiles goes down from them (sinkPass) */
   WK.ms += r.ms;
   WK.n++;
   n++;
@@ -729,13 +788,13 @@ export function updateChunks(cam) {
  floorFollow(cam);
  cam.getWorldDirection(_d);
  const dl = Math.hypot(_d.x, _d.z) || 1, dir = { x: _d.x / dl, z: _d.z / dl };
- const key = [p.x >> 4, p.y >> 4, p.z >> 4, Math.round((Math.atan2(dir.x, dir.z) * 8) / Math.PI)].join();
+ const key = [p.x >> 4, p.y >> 4, p.z >> 4, Math.round((Math.atan2(dir.x, dir.z) * 8) / Math.PI), rockWantSig()].join();
  let force = false;
  if (key !== lastSel) {
   lastSel = key;
   force = true;
   const gy = macro.S.M(p.x, p.z), cx = -macro.world.wx, cz = -macro.world.wz;
-  WK.sel = selectChunks(cx, cz, p.x, p.y, p.z, POOL - 84, gy);
+  WK.sel = selectChunks(cx, cz, p.x, p.y, p.z, POOL - 84, gy, tileWant(rockWantedList()));
   WK.bases = baseChunks(cx, cz, p.x, p.y, p.z, gy);
  }
  refresh(p, dir, force);
@@ -743,6 +802,8 @@ export function updateChunks(cam) {
  const got = intake();
  if (got) (refresh(p, dir), (changed = true));
  dispatch();
+ if (morphPass()) changed = true;
+ if (sinkPass()) changed = true;
  if (WK.photo && updateRockTiles(cam, { root, mat, workers: WK.list, ver: macro.ver, env: { S: macro.S, grid: macro.grid, world: macro.world } })) changed = true; /* the fine rock tiles (rockTileMesh.js) */
  const wc = book.want.find(c => !c.base && !book.live.has(c.k) && inWindow(c));
  if (wc && place(wc)) (refresh(p, dir), (changed = true));

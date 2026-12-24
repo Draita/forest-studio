@@ -7,14 +7,17 @@ import { uniform } from 'three/tsl';
 import { snowMat } from '../snowmat.js';
 import { macro } from './world.js';
 import { MF } from './field.js';
-import { fillChunk, groundNodes, rockT } from './chunks.js';
+import { fillChunk, groundNodes, rockT, chunkEnv } from './chunks.js';
+import { photoReady } from './rockPhoto.js';
+import { tileWant } from './rockTiles.js';
+import { buildTileSet, sinkChunks, tileTiers, TILE_ATLAS_PX } from './tracerTiles.js';
 import { tangents, clipSquare, snowNear } from './tracerGround.js';
 import { planSteep, faceData, growPositions, CUT, PAD } from './tracerSteep.js';
 import { ringPT, ringBake, RSPLIT } from './ring.js';
 import { treesOn, treesOff } from './forestPT.js';
 import { rocksPT, rocksPTOff } from './rockMesh.js';
 import { floorUpdate } from './floor.js';
-import { ROOT, NV, chunkIndex, selectChunks } from './chunkgrid.js';
+import { ROOT, NV, NC, chunkIndex, selectChunks } from './chunkgrid.js';
 import LOOK from './presets/look.json' with { type: 'json' };
 import { footprint, planBands, steepTiers, pixelAt, horizonTable, cameraVis, HALF_W } from './tracerPlan.js';
 
@@ -86,7 +89,8 @@ function steepSplit(R, gs, p, so = {}) {
  const M = {}, I = new Uint32Array(NT * 3);
  for (const k of K) { const w = gs[0].attributes[k].itemSize; M[k] = new Float32Array(NVt * w); let o = 0; for (const x of parts) (M[k].set(x.g.attributes[k].array, o), (o += x.g.attributes[k].array.length)); }
  { let vo = 0, to = 0; for (const x of parts) { for (let i = 0; i < x.nt * 3; i++) I[to * 3 + i] = x.g.index.array[i] + vo; x.to = to; vo += x.nv; to += x.nt; } }
- const plan = planSteep(M.position, M.normal, I, NT, { cx: p.x, cz: p.z, ...so });
+ const tS = parts.length > 2 ? parts[0].nt + parts[1].nt : NT; /* the third part is the rock tiles: every triangle of it is patched (tracerSteep.js tile) */
+ const plan = planSteep(M.position, M.normal, I, NT, { cx: p.x, cz: p.z, ...so, ...(so.tile && { tile: { ...so.tile, force: t => t >= tS } }) });
  const tops = parts.map(x => {
   const keep = []; for (let t = x.to; t < x.to + x.nt; t++) if (!plan.steep[t]) keep.push(I[t * 3] - (x.to ? 0 : 0), I[t * 3 + 1], I[t * 3 + 2]);
   const off = parts.slice(0, parts.indexOf(x)).reduce((q, y) => q + y.nv, 0), g = new THREE.BufferGeometry();
@@ -121,8 +125,8 @@ function steepSplit(R, gs, p, so = {}) {
   rt.scissorTest = true;
   const d = at.dens;
   for (const q of at.patches) {
-   const r = q.rect, o = q.origin, L = q.maxD + 10;
-   cam.left = q.minR - PAD / d; cam.right = cam.left + r.w / d; cam.top = q.maxU + PAD / d; cam.bottom = cam.top - r.h / d; cam.near = 1; cam.far = L - q.minD + 10;
+   const dq = d * (q.k || 1), r = q.rect, o = q.origin, L = q.maxD + 10; /* the tile atlas: each patch has its own texels per metre (q.k) */
+   cam.left = q.minR - PAD / dq; cam.right = cam.left + r.w / dq; cam.top = q.maxU + PAD / dq; cam.bottom = cam.top - r.h / dq; cam.near = 1; cam.far = L - q.minD + 10;
    cam.up.set(...q.up);
    cam.position.set(o[0] + q.dir[0] * L, o[1] + q.dir[1] * L, o[2] + q.dir[2] * L);
    cam.lookAt(o[0], o[1], o[2]);
@@ -149,7 +153,7 @@ function steepSplit(R, gs, p, so = {}) {
   let nm = null;
   if (ai < 2 && rockT.n?.image && rockT.n.image.width > 1) { nm = rockT.n.clone(); nm.wrapS = nm.wrapT = THREE.RepeatWrapping; nm.repeat.set(at.PX / d / 3, at.PX / d / 3); nm.colorSpace = THREE.NoColorSpace; nm.needsUpdate = true; }
   const mesh = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, side: THREE.DoubleSide, ...(nm && { normalMap: nm, normalScale: new THREE.Vector2(1, 1) }) }));
-  mesh.name = 'macroTracerSteep' + ai;
+  mesh.name = at.tile ? 'macroTracerRockTiles' : 'macroTracerSteep' + ai;
   return { mesh, rt };
  }).filter(Boolean);
  return { tops, out, plan };
@@ -210,8 +214,12 @@ function build(R, cam) {
  eye.value.copy(p);
  floorUpdate(p.x, p.z); /* the forest floor round the render camera: its field is in the ground colour the bake below draws, its props are plain meshes the tracer takes as they are */
  bakeMat ??= groundNodes(new THREE.MeshBasicNodeMaterial({ vertexColors: true, color: '#fbfcfd', side: THREE.DoubleSide, fog: false }), false, eye);
- const sel = selectChunks(-w.wx, -w.wz, p.x, p.y, p.z, CAP, macro.S.M(p.x, p.z)), near = c => c.x0 >= nx && c.z0 >= nz && c.x0 + c.size <= nx + NEAR && c.z0 + c.size <= nz + NEAR;
- const gs = [sel.filter(near), sel.filter(c => !near(c))].map(geometry);
+  /* the rock tiles within 80 m (tracerTiles.js): built first, the 1.2 m chunks follow them as in Live */
+  let ts = null;
+  if (photoReady() && !localStorage.getItem('noRockTiles')) { cam.updateMatrixWorld(); const e = cam.matrixWorld.elements, dl = Math.hypot(e[8], e[10]) || 1; ts = buildTileSet(chunkEnv(), p, { x: -e[8] / dl, z: -e[10] / dl }); if (!ts.tiles) ts = null; }
+  const sel = selectChunks(-w.wx, -w.wz, p.x, p.y, p.z, CAP, macro.S.M(p.x, p.z), ts ? tileWant(ts.list) : null), near = c => c.x0 >= nx && c.z0 >= nz && c.x0 + c.size <= nx + NEAR && c.z0 + c.size <= nz + NEAR;
+ const lists = [sel.filter(near), sel.filter(c => !near(c))], gs = lists.map(geometry);
+ if (ts) lists.forEach((l, i) => sinkChunks(ts, l, gs[i].attributes.position.array, NV, NC, ox, oz)); /* the chunk under a tile goes 1 m down, as in Live */
  tiles.forEach(t => (t.mesh.geometry.dispose(), t.mesh.material.dispose(), t.rt.dispose()));
  const sn = snowTex();
  /* from anywhere the colour texels go by distance inside the frustum (tracerPlan.js): bands of the footprint (marched against the ground, so what a nearer ridge hides is not baked) instead of the sharp tile, and steep atlases
@@ -228,7 +236,10 @@ function build(R, cam) {
  const hz = horizonTable(p, macro.S.M, { maxD: DMAX });
  so = { cy: p.y, back: true, vis: cameraVis(p, B, hz, { widen: 1.25 }), tiers: bands ? steepTiers(bands.dmin, { W: Wp, n: 4, dmax: DMAX, px: [2048, 4096, 4096, 2048] }) : GROUND_TIERS };
  macro.ptPlan = bands && { bands: bands.bands.length, texels: bands.texels, mb: (bands.texels * 4) / 1048576, ratio: bands.ratio, k: bands.k };
- const sp = steepSplit(R, gs, p, so);
+ let tg = null;
+ if (ts) { tg = new THREE.BufferGeometry(); for (const [k, w2] of [['position', 3], ['normal', 3], ['color', 3], ['uv', 2], ['cf', 3]]) tg.setAttribute(k, new THREE.BufferAttribute(ts[k === 'position' ? 'pos' : k === 'normal' ? 'nor' : k === 'color' ? 'col' : k], w2)); tg.setIndex(new THREE.BufferAttribute(ts.idx, 1)); so.tile = { tiers: tileTiers(ts.dmin, Wp), px: TILE_ATLAS_PX }; }
+ macro.ptTiles = ts && { tiles: ts.tiles, triangles: ts.nt, geometryMB: ts.bytes / 1048576, atlasMB: (TILE_ATLAS_PX * TILE_ATLAS_PX * 4) / 1048576 };
+ const sp = steepSplit(R, tg ? [...gs, tg] : gs, p, so);
  tiles = [[nx, nz, NEAR], [ox, oz, ROOT]].map((q, i) => {
   const rt = bake(R, gs, ...q), mesh = new THREE.Mesh(sp.tops[i], new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, side: THREE.DoubleSide, ...(sn && { normalMap: sn.base, normalScale: new THREE.Vector2(2, 2) }) }));
   mesh.name = 'macroTracer' + i;

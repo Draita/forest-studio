@@ -20,7 +20,7 @@ self.onmessage = ({ data: m }) => {
  /* a rock tile (rockTiles.js): a pure function of its key; the reply has no gen field of a chunk (chunks.js intake skips it) and carries tg for rockTileMesh.js */
  if (m.tile) {
   const t = performance.now(), r = buildTile(E, m.tile.i, m.tile.j, m.tile.tier);
-  return void self.postMessage({ tile: 1, gen: -1, tg: m.tg, t: m.tile, ms: performance.now() - t, r }, r ? [r.pos.buffer, r.nor.buffer, r.col.buffer, r.uv.buffer, r.idx.buffer] : []);
+  return void self.postMessage({ tile: 1, gen: -1, tg: m.tg, t: m.tile, ms: performance.now() - t, r }, r ? [r.pos.buffer, r.nor.buffer, r.col.buffer, r.uv.buffer, r.bse.buffer, r.idx.buffer] : []);
  }
  const o = { pos: new Float32Array(NV * 3), nor: new Float32Array(NV * 3), col: new Float32Array(NV * 3), uv: new Float32Array(NV * 2) };
  const t = performance.now(), r = fillMacro(E, m.c, o, m.nowin);
