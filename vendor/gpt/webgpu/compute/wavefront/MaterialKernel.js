@@ -87,11 +87,13 @@ export class MaterialKernel extends ComputeKernel {
 				${ rngInit }( ${ params.globalSeed }, indexUV, input.sampleIndex, rngIndex );
 				var scatterDist = 0.0;
 				${ ifFeature( 'FOG' )/* wgsl */`
-					// forest-studio: the segment's height factors, stored with the medium LogicKernel weights it by
+					// forest-studio: the segment's height factors and the main fog layer's window, stored with the medium LogicKernel weights it by
 					var segMedium = medium;
 					${ setMediumRayFn }( &segMedium, origin, direction );
 					${ params.rayDataStorage }[ index ].medium.hs = segMedium.hs;
 					${ params.rayDataStorage }[ index ].medium.hb = segMedium.hb;
+					${ params.rayDataStorage }[ index ].medium.mta = segMedium.mta;
+					${ params.rayDataStorage }[ index ].medium.mtb = segMedium.mtb;
 					scatterDist = ${ sampleFogDistanceFn }( segMedium, throughput, ${ rand2 }( ${ RNG_INDEX_MEDIUM_DISTANCE } ) );
 				` }
 

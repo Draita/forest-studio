@@ -19,6 +19,7 @@ import {
 } from 'three/tsl';
 import { FogVolumeNodeMaterial } from 'gpt/webgpu/materials/FogVolumeNodeMaterial.js';
 import { FogVolumeMaterial } from 'gpt/materials/surface/FogVolumeMaterial.js';
+import { fogMain } from 'gpt/webgpu/nodes/medium.wgsl.js';
 import { createNoise3D, createNoise4D } from 'simplex-noise';
 import { D2R, mul } from './lib/util.js';
 import { S, clampS } from './state.js';
@@ -192,6 +193,8 @@ export const fogFollow = () => {
  applyFog();
  return true;
 };
+/* the 10 km map's main layer in the tracer is decided from the ray's height (vendor/gpt nodes/medium.wgsl.js "fogMain"), not by hitting its cylinder: the mesh is hidden there and its numbers go in as uniforms. Pockets, wisps and banks stay meshes */
+export const fogAnalytic = (t = traced()) => !!(t && MF.M);
 const fogBoxes = [0].map(() => {
  const b = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1, 48), new FogVolumeNodeMaterial());
  b.userData.raster = b.material;
@@ -331,6 +334,7 @@ export const tintFog = () => {
   fogCol(b.userData.raster.color).multiplyScalar(k);
   fogTr(b.userData.trace, b.userData.tk ?? S.fog.glow);
  });
+ syncFogMain();
 };
 // valley-fog pockets: 2 nested domes (bigger = thinner) per hollow of the terrain, so fog pools and edges fade instead of a flat sheet.
 // the tracer sums nested volumes (stack of 4: slab + 3 layers), so pockets are kept apart and every layer gets its own material
@@ -551,10 +555,17 @@ const fogHF = b => Object.assign(b.userData.trace, { heightFalloff: fogFall[0], 
 export const fogVis = (t = traced()) => {
  pockets.visible = t;
  allFog().forEach(b => {
-  b.visible = fogShow(b) && (t || active === pcam); /* a render always looks through the camera, whatever view the editor had active: without the t it lost its fog there */
+  b.visible = fogShow(b) && (t || active === pcam) && !(t && MF.M && b === fogBoxes[0]); /* a render always looks through the camera, whatever view the editor had active: without the t it lost its fog there */
   b.material = b.userData[t ? 'trace' : 'raster'];
  });
 }; // editor preview: slabs only, the tracer adds the pockets (t: per pane, so Live / editor panes beside a Render pane keep the raster fog)
+/* the main layer's material as the kernels derive it (GLTFShadingModel writeMaterialsBuffer / getMaterialMedium): extinction = density, falloff and base height, albedo = colour, anisotropy; its height range is the mesh's */
+export const syncFogMain = (t = traced()) => {
+ const b = fogBoxes[0], m = b.userData.trace, on = fogAnalytic(t) && b.scale.y > 1;
+ fogMain.a.value.set(m.density, m.density, m.density, m.heightFalloff ?? 0);
+ fogMain.b.value.set(m.heightBase ?? 0, b.position.y + b.scale.y / 2, on ? 1 : 0, 0);
+ fogMain.c.value.set(m.color.r, m.color.g, m.color.b, m.scatterAnisotropy ?? 0);
+};
 export const applyFog = () => {
  clampS('fog');
  const f = S.fog,
@@ -616,5 +627,6 @@ export const applyFog = () => {
  buildPockets();
  fogVis();
  tintFog();
+ syncFogMain();
  dirty(k0 === pockK + slabK ? 'mat' : 'scene');
 };
