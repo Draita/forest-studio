@@ -1,4 +1,5 @@
-import { StructTypeNode } from 'three/webgpu';
+import { StructTypeNode, Vector4 } from 'three/webgpu';
+import { uniform } from 'three/tsl';
 import { wgslTagFn, rayStruct, contextProxy, contextProxyFn } from 'three-mesh-bvh/webgpu';
 import { LIGHT_FAR_DISTANCE } from './lights.wgsl.js';
 import { rand2, RNG_INDEX_MEDIUM_DISTANCE, RNG_INDEX_MEDIUM_DIRECTION } from './random.wgsl.js';
@@ -52,6 +53,12 @@ const mediumMembers = {
 	hy: 'float',
 	hs: 'float',
 	hb: 'float',
+
+	// forest-studio: the main fog layer taken analytically (see "fogMain"): its share of "extinction", and the part of the
+	// segment being traced that lies inside its height range, from "mta" to "mtb" along it (empty when mtb <= mta)
+	mx: 'vec3f',
+	mta: 'float',
+	mtb: 'float',
 };
 
 export const mediumStruct = new DependentStructTypeNode( {
@@ -85,6 +92,15 @@ const getSingleScatterAlbedoFn = wgslTagFn/* wgsl */`
 
 `;
 
+// forest-studio: the main fog layer (src/fog.js, the 10 km map's 40 km wide layer) decided from the ray's height instead of by its
+// mesh: a plain height range [y0, y1] that covers everything, so a ray is inside it by its height alone. It was a cylinder whose
+// boundary hits cost a shapecast each (camera rays: up to 8 to find the layer they start in, shadow rays: every crossing) and
+// were a transparent bounce each. Off (b.z = 0) every kernel behaves as before.
+//   a = ( extinction r, g, b at the base height, height falloff per metre ), b = ( base height y0, top y1, on, 0 ), c = ( single scatter albedo r, g, b, anisotropy )
+export const fogMain = { a: uniform( new Vector4() ), b: uniform( new Vector4() ), c: uniform( new Vector4() ) };
+// the layer's reach along a ray: the cylinder's radius (20 km, the distance its wall was)
+const FOG_MAIN_REACH = 20000;
+
 // forest-studio: ( 1 - e^-x ) / x, stable near zero: the optical depth of a segment of length t with exponential
 // density is "density at its start * t * fogE( rate * t )"
 const fogEFn = wgslTagFn/* wgsl */`
@@ -92,6 +108,38 @@ const fogEFn = wgslTagFn/* wgsl */`
 	fn fogE( x: f32 ) -> f32 {
 
 		return select( ( 1.0 - exp( - x ) ) / x, 1.0 - x * ( 0.5 - x / 6.0 ), abs( x ) < 1e-3 );
+
+	}
+
+`;
+
+// the part of a ray from height "oy" going "dy" up per unit distance that lies in the main layer's height range: ( from, to ), empty when to <= from
+export const getFogMainWindowFn = wgslTagFn/* wgsl */`
+
+	fn getFogMainWindow( oy: f32, dy: f32 ) -> vec2f {
+
+		let y0 = ${ fogMain.b }.x;
+		let y1 = ${ fogMain.b }.y;
+		var lo = 0.0;
+		var hi = - 1.0;
+		if ( abs( dy ) < 1e-6 ) {
+
+			if ( oy >= y0 && oy <= y1 ) {
+
+				hi = ${ FOG_MAIN_REACH }.0;
+
+			}
+
+		} else {
+
+			let ta = ( y0 - oy ) / dy;
+			let tb = ( y1 - oy ) / dy;
+			lo = max( min( ta, tb ), 0.0 );
+			hi = min( max( ta, tb ), ${ FOG_MAIN_REACH }.0 );
+
+		}
+
+		return vec2f( lo, hi );
 
 	}
 
@@ -117,17 +165,55 @@ export const setMediumRayFn = wgslTagFn/* wgsl */`
 
 		medium.hs = exp( clamp( - medium.hk * ( origin.y - medium.hy ), - 60.0, 60.0 ) );
 		medium.hb = medium.hk * direction.y;
+		if ( any( medium.mx > vec3f( 0.0 ) ) ) {
+
+			let w = ${ getFogMainWindowFn }( origin.y, direction.y );
+			medium.mta = w.x;
+			medium.mtb = w.y;
+
+		}
 
 	}
 
 `;
 
 // the medium's transmittance over the first "dist" of the segment
+// forest-studio: the optical depth of the first "dist" of the segment: the medium's own part over all of it, the main layer's part over its window
+const getMediumDepthFn = wgslTagFn/* wgsl */`
+
+	fn getMediumDepth( medium: ${ mediumStruct }, dist: f32 ) -> vec3f {
+
+		var depth = max( medium.extinction - medium.mx, vec3f( 0.0 ) ) * medium.hs * dist * ${ fogEFn }( medium.hb * dist );
+		let t1 = min( dist, medium.mtb );
+		if ( t1 > medium.mta ) {
+
+			depth += medium.mx * medium.hs * ( t1 * ${ fogEFn }( medium.hb * t1 ) - medium.mta * ${ fogEFn }( medium.hb * medium.mta ) );
+
+		}
+
+		return depth;
+
+	}
+
+`;
+
+// the medium's density at distance "dist" along the segment
+const getMediumDensityFn = wgslTagFn/* wgsl */`
+
+	fn getMediumDensity( medium: ${ mediumStruct }, dist: f32 ) -> vec3f {
+
+		let inMain = dist >= medium.mta && dist <= medium.mtb;
+		return ( max( medium.extinction - medium.mx, vec3f( 0.0 ) ) + select( vec3f( 0.0 ), medium.mx, inMain ) ) * medium.hs * exp( - medium.hb * dist );
+
+	}
+
+`;
+
 const getMediumTransmittanceFn = wgslTagFn/* wgsl */`
 
 	fn getMediumTransmittance( medium: ${ mediumStruct }, dist: f32 ) -> vec3f {
 
-		return exp( - medium.extinction * medium.hs * dist * ${ fogEFn }( medium.hb * dist ) );
+		return exp( - ${ getMediumDepthFn }( medium, dist ) );
 
 	}
 
@@ -344,7 +430,26 @@ export const getCombinedMediumFn = wgslTagFn/* wgsl */`
 		var hk = 0.0;
 		var hy = 0.0;
 		var mixed = false;
+		var mx = vec3f( 0.0 );
 		var ids = stack.ids;
+		// forest-studio: the main layer is always among the volumes, decided from the height by the segment's window
+		if ( ${ fogMain.b }.z > 0.5 ) {
+
+			let mExt = ${ fogMain.a }.xyz;
+			let mAlbedo = ${ fogMain.c }.xyz;
+			let mAnisotropy = clamp( ${ fogMain.c }.w, - ${ MEDIUM_MAX_ANISOTROPY }, ${ MEDIUM_MAX_ANISOTROPY } );
+			hk = ${ fogMain.a }.w;
+			hy = ${ fogMain.b }.x;
+			mx = mExt;
+			extinction += mExt;
+			scattering += mAlbedo * mExt;
+			maxAlbedo = max( maxAlbedo, mAlbedo );
+			let mWeight = dot( mAlbedo * mExt, vec3f( 1.0 / 3.0 ) );
+			anisotropy += mAnisotropy * mWeight;
+			anisotropyWeight += mWeight;
+
+		}
+
 		for ( var i = 0u; i < ${ MEDIUM_STACK_SIZE }u; i ++ ) {
 
 			if ( ids[ i ] == ${ MEDIUM_STACK_EMPTY }u ) {
@@ -400,6 +505,7 @@ export const getCombinedMediumFn = wgslTagFn/* wgsl */`
 		medium.hy = hy;
 		medium.hs = 1.0;
 		medium.hb = 0.0;
+		medium.mx = mx;
 		return medium;
 
 	}
@@ -456,7 +562,22 @@ export const getShadowMediumDepthFn = wgslTagFn/* wgsl */`
 	fn getShadowMediumDepth( stack: ${ mediumStackStruct }, origin: vec3f, direction: vec3f, maxDist: f32 ) -> vec3f {
 
 		let medium = ${ getCombinedMediumFn }( stack );
-		return ${ getHeightFogDepthFn }( medium.extinction, medium.hk, medium.hy, origin.y, direction.y, 0.0, ${ getFogShadowDistanceFn }( maxDist ) );
+		var depth = ${ getHeightFogDepthFn }( max( medium.extinction - medium.mx, vec3f( 0.0 ) ), medium.hk, medium.hy, origin.y, direction.y, 0.0, ${ getFogShadowDistanceFn }( maxDist ) );
+		// forest-studio: the main layer, over the part of the ray inside its height range up to the light (the layer's reach for a distant one)
+		if ( any( medium.mx > vec3f( 0.0 ) ) ) {
+
+			let w = ${ getFogMainWindowFn }( origin.y, direction.y );
+			let reach = select( min( maxDist, ${ FOG_MAIN_REACH }.0 ), ${ FOG_MAIN_REACH }.0, maxDist <= 0.0 || maxDist >= ${ MEDIUM_DISTANT_SHADOW_DISTANCE } );
+			let hi = min( w.y, reach );
+			if ( hi > w.x ) {
+
+				depth += ${ getHeightFogDepthFn }( medium.mx, medium.hk, medium.hy, origin.y, direction.y, w.x, hi );
+
+			}
+
+		}
+
+		return depth;
 
 	}
 
@@ -519,17 +640,50 @@ export const sampleMediumDistanceFn = wgslTagFn/* wgsl */`
 		}
 
 		// forest-studio: inverts the optical depth of exponential height fog. A ray climbing out of it may never gather
-		// the sampled depth, and passes through
-		let a = max( extinction * medium.hs, 1e-30 );
+		// the sampled depth, and passes through. The main layer adds its part over its window [ mta, mtb ]: the depth is
+		// piecewise in the distance, so it is inverted per piece
+		let hs = medium.hs;
+		let hb = medium.hb;
+		let ao = max( ( extinction - medium.mx[ channel ] ) * hs, 0.0 );
+		let am = select( 0.0, medium.mx[ channel ] * hs, medium.mtb > medium.mta );
 		let depth = - log( 1.0 - u.y );
-		let x = depth * medium.hb / a;
+		var y = depth / max( ao, 1e-30 );
+		if ( am > 0.0 ) {
+
+			let fa = medium.mta * ${ fogEFn }( hb * medium.mta );
+			let fb = medium.mtb * ${ fogEFn }( hb * medium.mtb );
+			if ( depth < ao * fa ) {
+
+				y = depth / ao;
+
+			} else if ( depth < ( ao + am ) * fb - am * fa ) {
+
+				y = ( depth + am * fa ) / ( ao + am );
+
+			} else if ( ao > 0.0 ) {
+
+				y = ( depth - am * ( fb - fa ) ) / ao;
+
+			} else {
+
+				return ${ LIGHT_FAR_DISTANCE };
+
+			}
+
+		} else if ( ao <= 0.0 ) {
+
+			return ${ LIGHT_FAR_DISTANCE };
+
+		}
+
+		let x = y * hb;
 		if ( x >= 1.0 ) {
 
 			return ${ LIGHT_FAR_DISTANCE };
 
 		}
 
-		return depth / a * select( - log( 1.0 - x ) / x, 1.0 + x * ( 0.5 + x / 3.0 ), abs( x ) < 1e-3 );
+		return y * select( - log( 1.0 - x ) / x, 1.0 + x * ( 0.5 + x / 3.0 ), abs( x ) < 1e-3 );
 
 	}
 
@@ -541,7 +695,7 @@ export const getMediumDistancePdfFn = wgslTagFn/* wgsl */`
 	fn getMediumDistancePdf( medium: ${ mediumStruct }, dist: f32, scattered: bool ) -> vec3f {
 
 		let transmittance = ${ getMediumTransmittanceFn }( medium, dist );
-		return select( transmittance, medium.extinction * medium.hs * exp( - medium.hb * dist ) * transmittance, scattered );
+		return select( transmittance, ${ getMediumDensityFn }( medium, dist ) * transmittance, scattered );
 
 	}
 
@@ -593,7 +747,7 @@ export const getMediumSegmentWeightFn = wgslTagFn/* wgsl */`
 
 		}
 
-		return select( transmittance, medium.albedo * medium.extinction * medium.hs * exp( - medium.hb * segmentDist ) * transmittance, scattered ) / distancePdf;
+		return select( transmittance, medium.albedo * ${ getMediumDensityFn }( medium, segmentDist ) * transmittance, scattered ) / distancePdf;
 
 	}
 

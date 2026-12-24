@@ -1474,7 +1474,8 @@ export class WebGPUPathTracer extends EventDispatcher {
 		let cameraInVolume = false;
 		scene.traverse( child => {
 
-			if ( cameraInVolume || ! child.isMesh ) {
+			// forest-studio: a hidden volume (the main fog layer, which the kernels take from the ray's height) holds no camera
+			if ( cameraInVolume || ! child.isMesh || ! child.visible ) {
 
 				return;
 
