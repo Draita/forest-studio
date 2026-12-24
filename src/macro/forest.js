@@ -820,6 +820,7 @@ function footShade() {
 /* a tree at (x, z) of scale sc, seed sd: its patch of the ground (G(x, z) the drawn ground) */
 function ringAdd(G, x, z, sc, sd) {
  if (RNG.n >= RMAX) return;
+ if (!RNG.pos) footShade(); /* the arrays come with the mesh, on the first tree */
  const R = RING.R * sc, o = RNG.n++ * RV;
  for (let j = 0; j < RG; j++) for (let i = 0; i < RG; i++) {
   const u = i / (RG - 1), v = j / (RG - 1), k = o + j * RG + i, px = x + (u * 2 - 1) * R, pz = z + (v * 2 - 1) * R;
