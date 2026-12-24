@@ -36,7 +36,7 @@ export function planSteep(P, N, I, nt, o) {
     if (!A[t] || (!forced && F[t * 3 + 1] >= CUT)) continue;
     const [x, z, y] = cen(t);
     if (forced) {
-      const sl = Math.hypot(x - cx, z - cz, (cy ?? y) - y), seen = !vis || vis(x, y, z) || [0, 1, 2].some(k => { const v = idx(t, k); return vis(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]); }), ti = seen ? Math.max(0, tile.tiers.findIndex(q => sl < q[0])) : tile.tiers.length - 1, tq = tile.tiers[ti], cell = tq[1], sec = Math.floor((Math.atan2(F[t * 3 + 2], F[t * 3]) + Math.PI * 1.25) / (Math.PI / 2)) % 4, key = ti + ':' + Math.floor(x / cell) + ',' + Math.floor(z / cell) + ',' + Math.floor(y / cell) + ',' + sec;
+      const sl = Math.hypot(x - cx, z - cz, (cy ?? y) - y), facing = cy === undefined || (F[t * 3] * (cx - x) + F[t * 3 + 1] * (cy - y) + F[t * 3 + 2] * (cz - z)) / (sl || 1) > -0.08, seen = facing && (!vis || vis(x, y, z) || [0, 1, 2].some(k => { const v = idx(t, k); return vis(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]); })), ti = seen ? Math.max(0, tile.tiers.findIndex(q => sl < q[0])) : tile.tiers.length - 1, tq = tile.tiers[ti], cell = tq[1], sec = Math.floor((Math.atan2(F[t * 3 + 2], F[t * 3]) + Math.PI * 1.25) / (Math.PI / 2)) % 4, key = ti + ':' + Math.floor(x / cell) + ',' + Math.floor(z / cell) + ',' + Math.floor(y / cell) + ',' + sec;
       steep[t] = 1;
       let g = tkeys.get(key); if (!g) tkeys.set(key, (g = { atlas: -1, k: tq[2], tris: [], nx: 0, ny: 0, nz: 0 }));
       g.tris.push(t); g.nx += F[t * 3] * A[t]; g.ny += F[t * 3 + 1] * A[t]; g.nz += F[t * 3 + 2] * A[t];

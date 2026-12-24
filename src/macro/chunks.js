@@ -25,6 +25,7 @@ import { NC, NV, chunkIndex, selectChunks, baseChunks, wantWithBases, makeBook, 
 import { fillMacro, inWindow } from './chunkFill.js';
 import { updateRockTiles, rockWantedList, rockWantSig, rockLive, rockLiveEpoch } from './rockTileMesh.js';
 import { tileWant, chunkSink } from './rockTiles.js';
+import { setRockPhoto } from './rockPhoto.js';
 import CW from './chunkWorker.js?worker&inline';
 
 const POOL = 384; /* near the ground a view needs 250-280 chunks: at 240 (220 usable) the whole selection fell back a level, 10 m facets at the camera. a weak iGPU: fewer live chunk meshes (each holds 3 vertex arrays); selection is capped at POOL - 20, the rest hold placeholders */
@@ -182,6 +183,7 @@ const fillGrad = () => {
    beds and blocks; its broad patches taken out, mean and spread as r), b = that cliff's height (0..1) */
 /* the cliff scan's height for the rock tiles' workers (tools/pack-rock-height.py) */
 const photoP = fetch(`${ASSETS}textures/rock_cliff_height_512.bin`).then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+export const chunkEnv = () => ({ S: macro.S, grid: macro.grid, world: macro.world, lyr: MF.lyr });
 export const rockT = (() => {
  const d = new THREE.TextureLoader().load(`${ASSETS}textures/rock_cliff_pack_2k.jpg`);
  d.wrapS = d.wrapT = THREE.RepeatWrapping;
@@ -633,7 +635,7 @@ function initWorkers() {
  const W = macro.world, L = MF.lyr;
  const m = { grid: plain(macro.grid), world: { wx: W.wx, wz: W.wz, L0: W.L0 }, lyr: { treeline: L.treeline, snowline: L.snowline, cover: L.cover }, expo: mx.expo };
  WK.list.forEach(w => w.postMessage(m));
- photoP.then(b => { if (b) { WK.list.forEach(w => w.postMessage({ photo: b })); WK.photo = true; } }); /* messages are in order: the grid, then the photo, then the tiles */
+ photoP.then(b => { if (b) { WK.list.forEach(w => w.postMessage({ photo: b })); setRockPhoto(new Uint8Array(b)); WK.photo = true; } }); /* messages are in order: the grid, then the photo, then the tiles */
 }
 /* sun / wind only: the exposure grid for the chunks still to come (built ones keep theirs, as before) */
 const sendExpo = () => WK.list.forEach(w => w.postMessage({ expoOnly: true, expo: mx.expo }));
