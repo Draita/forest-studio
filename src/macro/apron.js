@@ -1,0 +1,39 @@
+/* The window's apron (Live and editor). The 450 m window ground ends in a straight edge where the macro chunks take over; a step of metres between them (the window carves the river bed and bank at 1 m,
+   the macro has 5-80 m samples) showed as a wall. The apron is a strip of ground that leaves the window's edge exactly, at the window spacing, and eases to the macro's height over AB m,
+   its last row a little under the macro. The macro chunk vertices in that band are sunk below the apron (the lowest apron height over their cell, less a margin), so the macro never stands above the
+   window edge and never pokes through the strip. Pure: Ht = the window ground, M = the macro's own height, tCol = the window's tint. tools/graph/macro-window-edge-check.mjs checks it. */
+export const AB = 20, DIP = 0.6, MARGIN = 0.4, SP = 0.5; /* band width, last row under the macro, macro under the apron, ring spacing (m) */
+export const ROWS = [0, 1.5, 4, 7.5, 12, 16, 20]; /* offsets of the rows outward (m) */
+const ss = t => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+const cl = v => Math.max(-449.999, Math.min(449.999, v));
+/* the apron's height at (x, z) outside the window (offset o = Chebyshev distance - 450, 0 .. AB) */
+export const apronH = (Ht, M, x, z) => {
+ const o = Math.max(Math.abs(x), Math.abs(z)) - 450;
+ if (o <= 0) return Ht(cl(x), cl(z));
+ const hw = Ht(cl(x), cl(z)), s = ss(o / AB), m = M(x, z);
+ return hw + (m - hw) * s - DIP * s * s * s;
+};
+/* the macro vertex's height in the band: under the apron over its cell (c = the vertex spacing, m) */
+export const bandMacro = (Ht, M, x, z, c) => {
+ let lo = Infinity;
+ const r = Math.max(1, c * 0.75);
+ for (const dz of [-r, 0, r]) for (const dx of [-r, 0, r]) lo = Math.min(lo, apronH(Ht, M, x + dx, z + dz));
+ return lo - MARGIN;
+};
+/* the strip's vertices: ring points every SP m round the edge (corners included), ROWS outward */
+export function apronMesh(Ht, M, tCol) {
+ const ring = [];
+ for (let s = 0; s < 4; s++) for (let i = 0; i < 900 / SP; i++) { const t = -450 + i * SP; ring.push(s === 0 ? [t, -450, 0, -1] : s === 1 ? [450, t, 1, 0] : s === 2 ? [-t, 450, 0, 1] : [-450, -t, -1, 0]); }
+ const nR = ROWS.length, P = [], C = [], U = [], I = [];
+ for (const [x, z, ox, oz] of ring) for (const o of ROWS) {
+  /* outward along the edge normal; the corners' normals are the sides' own, the strips overlap there and the later one is the same surface to the cm */
+  const px = x + ox * o, pz = z + oz * o, y = apronH(Ht, M, px, pz);
+  P.push(px, y, pz); C.push(...tCol(px, pz, y)); U.push(px / 8, pz / 8);
+ }
+ const L = ring.length;
+ for (let i = 0; i < L; i++) for (let k = 0; k < nR - 1; k++) {
+  const a = i * nR + k, b = ((i + 1) % L) * nR + k;
+  I.push(a, a + 1, b, b, a + 1, b + 1);
+ }
+ return { P, C, U, I };
+}

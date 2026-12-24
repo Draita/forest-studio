@@ -16,6 +16,7 @@ import { floorNodes, floorFollow } from './floor.js';
 import { canopyJob, CM, CMJ, CROWNS, onCrowns } from './canopy.js';
 import { S as AS } from '../state.js';
 import { farTreeShadow } from './farShadow.js';
+import { apronMesh } from './apron.js';
 import { AS as ASSETS } from '../lib/tex.js';
 import LOOK from './presets/look.json' with { type: 'json' };
 import LOD from './presets/lod.json' with { type: 'json' };
@@ -45,7 +46,7 @@ const windU = uniform(vec2(1, 0)).onRenderUpdate(() => { const a = ((AS.wind?.di
 let shTex = null;
 let winOn = false;
 let mat = null;
-let skirt = null;
+let skirt = null, apron = null; /* the window's apron (apron.js): ground from the window's edge out over 20 m */
 const slots = [];
 let book = null;
 let ver = -1;
@@ -546,6 +547,12 @@ function alloc() {
  skirt.visible = false;
  skirt.userData.noTrace = true;
  scene.add(skirt);
+ apron = new THREE.Mesh(new THREE.BufferGeometry(), skirt.material);
+ apron.visible = false;
+ apron.userData.noTrace = true;
+ apron.receiveShadow = true;
+ apron.frustumCulled = false;
+ scene.add(apron);
  skirt.userData.build = () => {
   const P = [];
   const C = [];
@@ -570,6 +577,14 @@ function alloc() {
   g.setAttribute('normal', new THREE.Float32BufferAttribute(ring.flatMap(() => [0, 1, 0, 0, 1, 0]), 3));
   skirt.geometry.dispose();
   skirt.geometry = g;
+  const A = apronMesh(Ht, macro.S.M, tCol), ag = new THREE.BufferGeometry();
+  ag.setAttribute('position', new THREE.Float32BufferAttribute(A.P, 3));
+  ag.setAttribute('color', new THREE.Float32BufferAttribute(A.C, 3));
+  ag.setAttribute('uv', new THREE.Float32BufferAttribute(A.U, 2));
+  ag.setIndex(A.I);
+  ag.computeVertexNormals();
+  apron.geometry.dispose();
+  apron.geometry = ag;
  };
 }
 
@@ -590,6 +605,7 @@ function on() {
  if (w && !skirt) alloc();
  if (!skirt) return;
  skirt.visible = w;
+ apron.visible = w;
  if (!w) {
   book.reset().forEach(m => (m.visible = false));
   stopWorkers();
@@ -644,8 +660,8 @@ function canopyWork() {
 /* the main-thread inputs of chunkFill.js */
 const env = () => ({ S: macro.S, grid: macro.grid, world: macro.world, lyr: MF.lyr, Ht: ctx.Ht });
 /* one chunk into the caller's arrays; can: forest cover on the small near chunks too (the tracer draws no macro trees). Synchronous, main thread (tracer.js) */
-export function fillChunk(c, o, cf, can) {
- const r = fillMacro(env(), c, o);
+export function fillChunk(c, o, cf, can, tr) {
+ const r = fillMacro({ ...env(), apron: !tr }, c, o); /* tr: the path tracer's ground has no apron mesh (it ramps the macro to the window's edge instead) */
  canopyTint(cf);
  return r;
 }
@@ -846,7 +862,7 @@ export const macroTrace = (tracing, cam, R) => {
  if (ctx) tracing && cam ? tracerOn(ctx.scene, cam, R) : tracerFree(ctx.scene); /* out of Render: its colour maps go */
  root.userData.hid = tracing;
  root.visible = !tracing && !!MF.M;
- if (skirt) skirt.visible = !tracing && !!MF.M;
+ if (skirt) apron.visible = skirt.visible = !tracing && !!MF.M;
  ringTrace(tracing);
  
  rockTrace(tracing);
