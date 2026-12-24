@@ -1,5 +1,5 @@
 /* Macro terrain chunks (plan 2b, 2d). Quadtree over the 10 km macro grid: 33^2 chunks, split while dist < 2.5 * size, 10 m skirts,
-   a fixed pool of meshes sharing one index buffer (vertex buffers are rewritten in place), built on the main thread, one chunk per frame at most (<= 4 ms budget).
+   a fixed pool of meshes sharing one index buffer (vertex buffers are rewritten in place), built in web workers (chunkWorker.js, chunkFill.js; the few touching the editable window on the main thread, one per frame), a coarse level-3 cover first so no frame has holes.
    macroMat = snowMat's look (snow textures, sheen, sss) with altitude / slope / wind layers as vertex tint (field.js layerCol, the same function the window tCol uses),
    the sun-shadow grid as a texture, and a discard where max(|x|, |z|) < 450 (the window draws there). Not built for the tracer: userData.noTrace, hidden while it walks the scene. */
 import { NF, FCELL, FR, blur } from './fine.js';
@@ -8,7 +8,7 @@ import { texture, attribute, vec3, vec2, uniform, positionWorld, normalWorld, ca
 import { snowMat, sssN } from '../snowmat.js';
 import { macro, mx, onMacro, onShade } from './world.js';
 import { MF } from './field.js';
-import { N, HALF, CELL } from './height.js';
+import { N, HALF, CELL, plain } from './height.js';
 import { ringTrace, shadowK } from './ring.js';
 import { riverNodes } from './riverPaint.js';
 import { rockTrace, rocksFollow } from './rockMesh.js';
@@ -21,10 +21,11 @@ import LOD from './presets/lod.json' with { type: 'json' };
 import { sstep } from '../lib/util.js';
 
 import { tracerOn, tracerOff } from './tracer.js';
-import { NC, NV, chunkIndex, buildChunk, selectChunks, makeBook, ROOT } from './chunkgrid.js';
-import { COARSE } from './sample.js';
+import { NC, NV, chunkIndex, selectChunks, baseChunks, wantWithBases, makeBook, ROOT } from './chunkgrid.js';
+import { fillMacro, inWindow } from './chunkFill.js';
+import CW from './chunkWorker.js?worker&inline';
 
-const POOL = 320; /* near the ground a view needs 250-280 chunks: at 240 (220 usable) the whole selection fell back a level, 10 m facets at the camera. a weak iGPU: fewer live chunk meshes (each holds 3 vertex arrays); selection is capped at POOL - 20, the rest hold placeholders */
+const POOL = 384; /* near the ground a view needs 250-280 chunks: at 240 (220 usable) the whole selection fell back a level, 10 m facets at the camera. a weak iGPU: fewer live chunk meshes (each holds 3 vertex arrays); selection is capped at POOL - 20, the rest hold placeholders */
 const root = new THREE.Group();
 root.name = 'macroTerrain';
 root.userData.noTrace = true;
@@ -465,6 +466,7 @@ function alloc() {
 
 const refill = () => {
  if (!shTex) return;
+ sendExpo();
  fillShadow(shTex.image.data);
  shTex.needsUpdate = true;
 };
@@ -477,6 +479,7 @@ function on() {
  skirt.visible = w;
  if (!w) {
   book.reset().forEach(m => (m.visible = false));
+  stopWorkers();
   windowShade(false);
   return;
  }
@@ -501,46 +504,6 @@ function windowShade(onn) {
  snowMat.needsUpdate = true;
 }
 
-/* lakes (grid.lakes and grid.lakeId per cell, water grid 0 inside lakes and on rivers) and rivers (flow >= 400): macro lake vertices are lifted to the lake level and tinted frozen, snow-dusted ice; river vertices a touch darker */
-const ICE = LOOK.ice;
-function lakeLevel(x, z) {
- const w = macro.world;
- const gx = x + w.wx;
- const gz = z + w.wz;
- if (macro.S.water(x, z) > 0.5) return null;
- /* a lake cell among the 4 around (x, z): river cells by the outlet stay at their own height */
- const id = macro.grid.lakeId;
- const u = Math.min(Math.max((gx + HALF) / CELL, 0), N - 1.001);
- const v = Math.min(Math.max((gz + HALF) / CELL, 0), N - 1.001);
- const c = (v | 0) * N + (u | 0);
- const l = Math.max(id[c], id[c + 1], id[c + N], id[c + N + 1]);
- return l >= 0 ? macro.grid.lakes[l].level - w.L0 : null;
-}
-let dtl = false, dres = 5;
-const MiceBase = (x, z) => { const m = macro.S.M(x, z), d = Math.max(Math.abs(x), Math.abs(z)); if (d < 450) return Math.min(m, ctx.Ht(x, z) - 3); const lv = lakeLevel(x, z); return lv != null ? Math.max(m, lv) : m; };
-const Mice = (x, z) => {
- let m = dres > COARSE ? macro.S.Mc(x, z) : macro.S.M(x, z); /* cells of 6.5 m and more read the low-passed grid (no top, side, top, side on a one-cell crest) */
- const d = Math.max(Math.abs(x), Math.abs(z));
- /* under the window the macro lies 3 m below the window ground, so depth hides it: no discard (a discarded macro fragment left a sky-coloured hole over window crests) */
- if (d < 450) return Math.min(m, ctx.Ht(x, z) - 3);
- const lv = lakeLevel(x, z);
- if (lv != null) return Math.max(m, lv);
- /* near chunks (<= 160 m): 5 m rock detail on steep faces, faded in over 450-520 m so it meets the window edge */
- return dtl ? macro.S.top(x, z, dres) : m;
-};
-Mice.base = MiceBase;
-function iceTint() {
- const { pos, col } = out;
- for (let p = 0; p < NC * NC; p++) {
-  const x = pos[p * 3];
-  const z = pos[p * 3 + 2];
-  if (Math.max(Math.abs(x), Math.abs(z)) < 450) continue;
-  const k = lakeLevel(x, z) != null ? 1 : macro.S.flow(x, z) >= 400 ? 2 : 0;
-  if (k === 1) for (let i = 0; i < 3; i++) col[p * 3 + i] = ICE[i];
-  else if (k === 2) for (let i = 0; i < 3; i++) col[p * 3 + i] *= LOOK.river;
- }
-}
-
 /* far canopy: no longer per vertex. The cover, conifer share and snag share live in the world map (shadowTex G / B / A, 8 m texels, canopy.js canopyJob) that groundNodes reads per pixel; cf stays a zero
    attribute (tracer.js merges it) */
 const canopyTint = cf => cf.fill(0);
@@ -562,30 +525,124 @@ function canopyWork() {
  if (!J.left) CMJ.job = null;
 }
 
-const out = { pos: null, nor: null, col: null, uv: null };
-/* one chunk into the caller's arrays; can: forest cover on the small near chunks too (the tracer draws no macro trees) */
+/* the main-thread inputs of chunkFill.js */
+const env = () => ({ S: macro.S, grid: macro.grid, world: macro.world, lyr: MF.lyr, Ht: ctx.Ht });
+/* one chunk into the caller's arrays; can: forest cover on the small near chunks too (the tracer draws no macro trees). Synchronous, main thread (tracer.js) */
 export function fillChunk(c, o, cf, can) {
- Object.assign(out, o);
- dtl = c.size <= 640;
- dres = c.size / 32;
- const r = buildChunk(Mice, MF.lyr, c.x0, c.z0, c.size, out);
- iceTint();
+ const r = fillMacro(env(), c, o);
  canopyTint(cf);
  return r;
 }
-function place(c) {
- const m = book.take(c);
- if (!m) return false;
+const SINK = 6; /* the coarse cover lies this far under the ground, placeholders of old chunks 3 m */
+const sinkY = m => (m.userData.c.base ? -SINK : m.userData.old ? -3 : 0);
+const show = (m, c, lo, hi) => {
  const g = m.geometry;
- const a = g.attributes;
- const [lo, hi] = fillChunk(c, { pos: a.position.array, nor: a.normal.array, col: a.color.array, uv: a.uv.array }, a.cf.array);
+ g.attributes.cf.array.fill(0);
  for (const k of ['position', 'normal', 'color', 'uv', 'cf']) g.attributes[k].needsUpdate = true;
  g.boundingSphere.center.set(c.x0 + c.size / 2, (lo + hi) / 2, c.z0 + c.size / 2);
  g.boundingSphere.radius = Math.hypot(c.size / 2 * 1.42, (hi - lo) / 2) + 1;
- m.position.y = 0;
+ m.position.y = sinkY(m);
  m.visible = true;
+};
+/* main thread: the chunks that read the window ground (Ht is editable state) */
+function place(c) {
+ const m = book.take(c);
+ if (!m) return false;
+ const a = m.geometry.attributes;
+ const [lo, hi] = fillChunk(c, { pos: a.position.array, nor: a.normal.array, col: a.color.array, uv: a.uv.array }, a.cf.array);
+ show(m, c, lo, hi);
  return true;
 }
+
+/* ---- the chunk workers: the macro grid once per world, then { c, gen, nowin } -> the vertex arrays (transferred). A result is dropped when its gen is stale or its chunk is no longer wanted. */
+const WK = { list: [], gen: 0, done: [], inflight: new Set(), todo: [], sel: [], bases: [], sig: '', ms: 0, n: 0 };
+const NJOB = 2, UPLOADS = 6, UP_MS = 3;
+function stopWorkers() {
+ WK.list.forEach(w => w.terminate());
+ WK.list = [];
+ WK.gen++;
+ WK.done = [];
+ WK.inflight.clear();
+ WK.todo = [];
+}
+/* a new world: stale answers drop by gen; the workers get the grid (each its own copy, as forest.js) */
+function initWorkers() {
+ WK.gen++;
+ WK.done = [];
+ WK.inflight.clear();
+ WK.todo = [];
+ if (!WK.list.length) {
+  const n = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 4) - 2));
+  WK.list = [...Array(n)].map(() => {
+   const w = new CW();
+   w.n = 0;
+   w.onmessage = ({ data }) => (w.n--, WK.done.push(data));
+   return w;
+  });
+ }
+ const W = macro.world, L = MF.lyr;
+ const m = { grid: plain(macro.grid), world: { wx: W.wx, wz: W.wz, L0: W.L0 }, lyr: { treeline: L.treeline, snowline: L.snowline, cover: L.cover }, expo: mx.expo };
+ WK.list.forEach(w => w.postMessage(m));
+}
+/* sun / wind only: the exposure grid for the chunks still to come (built ones keep theirs, as before) */
+const sendExpo = () => WK.list.forEach(w => w.postMessage({ expoOnly: true, expo: mx.expo }));
+/* the wanted chunks that are not live, coarse cover first, then nearest, those behind the camera last */
+function sortTodo(p, dir) {
+ const key = c => {
+  if (c.base) return c.d;
+  const dx = c.x0 + c.size / 2 - p.x, dz = c.z0 + c.size / 2 - p.z;
+  return 1e5 + c.d + (c.d > c.size * 0.5 && dx * dir.x + dz * dir.z < 0 ? 3000 : 0);
+ };
+ WK.todo = book.want.filter(c => !book.live.has(c.k)).map(c => [key(c), c]).sort((a, b) => a[0] - b[0]).map(a => a[1]);
+}
+/* the wanted set: the selection, plus every coarse cover chunk some selected chunk over it is still missing */
+const wantSet = () => wantWithBases(WK.sel, WK.bases, book.live);
+/* the sinking, the retarget and the order, when the selection or the set of live chunks changed */
+function refresh(p, dir, force) {
+ const w = wantSet(), sig = w.map(c => c.k).join();
+ if (!force && sig === WK.sig) return;
+ WK.sig = sig;
+ book.retarget(w).forEach(m => (m.visible = false));
+ book.live.forEach(m => (m.position.y = sinkY(m)));
+ sortTodo(p, dir);
+}
+/* answers into the pool: at most UPLOADS and UP_MS per frame (the copy into the attributes; the GPU upload comes with the render) */
+function intake() {
+ const t0 = performance.now();
+ let n = 0;
+ while (WK.done.length && n < UPLOADS && performance.now() - t0 < UP_MS) {
+  const r = WK.done.shift();
+  if (r.gen !== WK.gen) continue;
+  WK.inflight.delete(r.k);
+  const c = book.want.find(q => q.k === r.k);
+  const m = c && !book.live.has(r.k) ? book.take(c) : null;
+  if (!m) continue;
+  const a = m.geometry.attributes;
+  a.position.array.set(r.pos);
+  a.normal.array.set(r.nor);
+  a.color.array.set(r.col);
+  a.uv.array.set(r.uv);
+  show(m, c, r.lo, r.hi);
+  WK.ms += r.ms;
+  WK.n++;
+  n++;
+ }
+ return n;
+}
+function dispatch() {
+ for (const w of WK.list) {
+  while (w.n < NJOB) {
+   const c = WK.todo.find(q => !book.live.has(q.k) && !WK.inflight.has(q.k) && (q.base || !inWindow(q)));
+   if (!c) return;
+   WK.inflight.add(c.k);
+   w.n++;
+   w.postMessage({ c: { k: c.k, x0: c.x0, z0: c.z0, size: c.size }, gen: WK.gen, nowin: !!c.base && inWindow(c) });
+  }
+ }
+}
+/* wanted chunks not live yet (what is still to come) */
+export const chunksLeft = () => (book ? book.want.reduce((n, c) => n + (book.live.has(c.k) ? 0 : 1), 0) : 0);
+export const chunkStats = () => ({ workers: WK.list.length, inflight: WK.inflight.size, msPerChunk: WK.n ? WK.ms / WK.n : 0, built: WK.n });
 
 /* per frame: reselect when the camera moved, build the nearest missing chunk, release meshes whose replacement is complete (placeholders sink 3 m so they never z-fight) */
 /* the height of the ground mesh on screen at (x, z), -Infinity where no chunk is live: ice, and the coarser tiles that show while finer ones still load, lie above the height functions */
@@ -600,39 +657,45 @@ export function drawnH(x, z) {
  }
  return y;
 }
+const _d = new THREE.Vector3();
 export function updateChunks(cam) {
  if (!MF.M || !macro.S || !skirt) return false;
  let changed = false;
+ const p = cam.position;
  if (ver !== macro.ver) {
   ver = macro.ver;
   book.reset().forEach(m => (m.visible = false));
   skirt.userData.build();
+  initWorkers();
   lastSel = '';
   changed = true;
  }
  canopyWork();
  if (rocksFollow(cam)) changed = true;
  floorFollow(cam);
- const p = cam.position;
- const key = [p.x >> 4, p.y >> 4, p.z >> 4].join();
+ cam.getWorldDirection(_d);
+ const dl = Math.hypot(_d.x, _d.z) || 1, dir = { x: _d.x / dl, z: _d.z / dl };
+ const key = [p.x >> 4, p.y >> 4, p.z >> 4, Math.round((Math.atan2(dir.x, dir.z) * 8) / Math.PI)].join();
+ let force = false;
  if (key !== lastSel) {
   lastSel = key;
-  const gy = macro.S.M(p.x, p.z);
-  book.retarget(selectChunks(-macro.world.wx, -macro.world.wz, p.x, p.y, p.z, POOL - 20, gy)).forEach(m => (m.visible = false));
-  book.live.forEach(m => (m.position.y = m.userData.old ? -3 : 0));
+  force = true;
+  const gy = macro.S.M(p.x, p.z), cx = -macro.world.wx, cz = -macro.world.wz;
+  WK.sel = selectChunks(cx, cz, p.x, p.y, p.z, POOL - 84, gy);
+  WK.bases = baseChunks(cx, cz, p.x, p.y, p.z, gy);
  }
- /* most of the ground missing (the scene just opened, or a jump): more time per frame, or trees stand in the air for seconds where their hill is still to come */
- const t0 = performance.now(), ms = book.want.length - book.live.size > 40 ? 14 : 4;
- for (const c of book.want) {
-  if (book.live.has(c.k)) continue;
-  changed = true;
-  if (!place(c) || performance.now() - t0 > ms) break; /* at least one chunk, then until the time is used */
- }
+ refresh(p, dir, force);
+ /* workers' answers, at most UP_MS; then the next jobs; the chunks on the window ground: one per frame, nearest first */
+ const got = intake();
+ if (got) (refresh(p, dir), (changed = true));
+ dispatch();
+ const wc = book.want.find(c => !c.base && !book.live.has(c.k) && inWindow(c));
+ if (wc && place(wc)) (refresh(p, dir), (changed = true));
  /* placeholders whose cover is done */
  const gone = book.sweep();
  gone.forEach(m => (m.visible = false));
  if (gone.length) changed = true;
- return changed;
+ return changed || chunksLeft() > 0 && (WK.inflight.size > 0 || WK.done.length > 0 || !!wc);
 }
 
 /* the path tracer walks the scene: these raster meshes stay out of its BVH; for a real render (cam = its camera, not the Live GI build) tracer.js stands in for them */
