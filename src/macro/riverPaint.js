@@ -6,6 +6,13 @@
    What the channel shows: a shelf of snow-covered ice along both banks, thicker on the inside of bends, with a ragged edge; open dark water in the middle, broken by ice bridges along about a third
    of its length, and split by snow islands on the braided reaches; grey gravel bars, dusted with snow, on the inside of bends. The water is shallow brown-grey at the shelf and dark green-blue
    at the thalweg: no outline. All the noise sits behind the distance test, so ground away from a river pays one texture read. */
+import * as THREE from 'three/webgpu';
+import { Fn, If, texture, vec2, vec3, vec4, float, mix, uniform, mx_noise_float, mx_worley_noise_float, cameraPosition, smoothstep } from 'three/tsl';
+import { NF, FCELL } from './fine.js';
+import { HALF } from './height.js';
+import { macro, onMacro } from './world.js';
+import { bakeField } from './riverLine.js';
+
 const FAR = 40;
 let tex = null;
 const tl = uniform(1900);
