@@ -3,7 +3,8 @@
 // Pure logic lives in forestCore.js (tested by tools/graph/macro-forest-check.mjs); this file is the three.js and worker side.
 // Main-thread work per frame is capped at BUDGET_MS: result intake, then the culling plan (a diff against the active set).
 import * as THREE from 'three/webgpu';
-import { Fn, positionPrevious, materialColor, normalWorld, attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, fwidth, log2, select, normalView, screenCoordinate, hash, frameId } from 'three/tsl';
+import { Fn, positionPrevious, materialColor, normalWorld, attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, fwidth, log2, select, normalView, screenCoordinate, hash, frameId, instanceColor } from 'three/tsl';
+import { potential, thresholdFor, thresholdAt, bakeSnow, SHARE, SNOW_LIN, COVER_W } from './pineSnow.js';
 import { LODK, lodGeo, noFoot, slimFoot } from '../gen/lod.js';
 import FW from './forestWorker.js?worker&inline';
 import { macro, onMacro } from './world.js';
@@ -191,6 +192,89 @@ let mixed = false;
 export const LIFT = new THREE.Color(5, 5, 4.9);
 /* winter bark: grey-brown. The grown pine's is a bright orange, toned for the small scenes' dusk */
 export const PINE_BARK = new THREE.Color(0.55, 0.56, 0.6);
+/* ---- snow on the grown pines (pineSnow.js): the rule lives in the card texture's snow potential; the near mesh reads the potential in its material with a threshold per tree, the cutout bake and Render mode
+   (forestPT.js) use the card texture with the snow baked in at the middle threshold, so all three show the same amount */
+const SNOWD = new WeakMap(), SNOWB = new WeakMap(), SNOWN = new WeakMap();
+const snowData = map => {
+ if (!map?.image || !(map.image.width > 1) || map.image.complete === false) return null;
+ let e = SNOWD.get(map);
+ if (e) return e;
+ const im = map.image, w = im.width, h = im.height, c = document.createElement('canvas');
+ c.width = w;
+ c.height = h;
+ const g = c.getContext('2d', { willReadFrequently: true });
+ g.drawImage(im, 0, 0);
+ const d = g.getImageData(0, 0, w, h), pot = potential(d.data, w, h), pd = new Uint8ClampedArray(w * h * 4);
+ for (let i = 0; i < w * h; i++) {
+  const v = Math.round(pot.P[i] * 255);
+  pd[i * 4] = pd[i * 4 + 1] = pd[i * 4 + 2] = v;
+  pd[i * 4 + 3] = 255;
+ }
+ const pc = document.createElement('canvas');
+ pc.width = w;
+ pc.height = h;
+ pc.getContext('2d').putImageData(new ImageData(pd, w, h), 0, 0);
+ const potTex = new THREE.CanvasTexture(pc);
+ potTex.colorSpace = THREE.NoColorSpace;
+ potTex.flipY = map.flipY;
+ potTex.wrapS = map.wrapS;
+ potTex.wrapT = map.wrapT;
+ e = { d, w, h, pot, hi: thresholdFor(pot, SHARE[0]), lo: thresholdFor(pot, SHARE[1]), potTex };
+ SNOWD.set(map, e);
+ return e;
+};
+/* the card texture with snow baked in at the middle threshold, the card colour and LIFT divided out of the snow (plain texture: cutout bake and Render mode) */
+export const snowBaked = m => {
+ const e = snowData(m.map);
+ if (!e) return null;
+ let t = SNOWB.get(m);
+ if (t) return t;
+ const lift = [LIFT.r * m.color.r, LIFT.g * m.color.g, LIFT.b * m.color.b].map(v => Math.max(1e-3, v)),
+  o = bakeSnow(e.d.data, e.pot, thresholdAt(e.hi, e.lo, 0.5), lift),
+  c = document.createElement('canvas');
+ c.width = e.w;
+ c.height = e.h;
+ c.getContext('2d').putImageData(new ImageData(o, e.w, e.h), 0, 0);
+ t = new THREE.CanvasTexture(c);
+ t.colorSpace = m.map.colorSpace;
+ t.flipY = m.map.flipY;
+ t.wrapS = m.map.wrapS;
+ t.wrapT = m.map.wrapT;
+ t.anisotropy = m.map.anisotropy;
+ SNOWB.set(m, t);
+ return t;
+};
+/* Render mode: a clone of the pine card material over the baked texture */
+export const snowCardPT = m => {
+ const t = snowBaked(m);
+ if (!t) return m;
+ let c = SNOWB.get(m.userData);
+ if (!c) (c = m.clone()), (c.map = t), SNOWB.set(m.userData, c);
+ return c;
+};
+/* the near mesh: the same cover function in TSL with a threshold per tree, read from the instance colour (forest.js writes LIFT.r x (1 + 0.04 (k - 0.5)), k from the tree's w; the wobble is divided out here) */
+export const snowNear = m => {
+ let n = SNOWN.get(m);
+ if (n !== undefined) return n ?? m;
+ const e = snowData(m.map);
+ if (!e) return m; // texture not ready yet: ask again next time
+ try {
+  n = new THREE.MeshPhysicalNodeMaterial();
+  n.setValues({ color: m.color.clone(), map: m.map, normalMap: m.normalMap, normalScale: m.normalScale?.clone(), alphaTest: m.alphaTest, side: m.side, roughness: m.roughness, metalness: m.metalness, vertexColors: m.vertexColors, sheen: m.sheen, sheenRoughness: m.sheenRoughness, sheenColor: m.sheenColor?.clone(), transparent: m.transparent, alphaHash: m.alphaHash });
+  n.userData = { ...m.userData };
+  const base = materialColor,
+   f = instanceColor.x.div(LIFT.r),
+   k = f.sub(1).div(0.04).add(0.5).clamp(0, 1),
+   thr = mix(float(e.hi), float(e.lo), k),
+   cov = smoothstep(thr, thr.add(COVER_W), texture(e.potTex, uv()).r),
+   snow = vec3(SNOW_LIN[0] / LIFT.r, SNOW_LIN[1] / LIFT.g, SNOW_LIN[2] / LIFT.b);
+  n.colorNode = vec4(mix(base.rgb, snow, cov).div(vec3(f, 1, 1)), base.a);
+ } catch {
+  n = null;
+ }
+ SNOWN.set(m, n);
+ return n ?? m;
+};
 export const leafy = L => !L.own && !!(L.mat.alphaTest > 0 || L.mat.userData.at > 0);
 const light = e => e.parts.reduce((a, L) => a + (L.geo.index?.count ?? L.geo.attributes.position.count), 0);
 export const kindOf = s => (!mixed ? 0 : s > 14 ? 3 : SP[SPECIES[(s / 3) | 0]].far);
@@ -325,11 +409,11 @@ function impMatFor(s) {
 // the hemi-oct bake of a window tree shape (its LOD 0 parts, the lower share cr cropped): HG x HG frames of one ortho camera, each a copy of the tree turned to face it.
 // albedo 768 px square (sRGB), normals 384 (frame axes), 8 bit with mips: ~3.1 MB + 0.8 MB a shape source
 const HB = new Map(), // window shape getter -> bake
- hbMats = (m, yCut, wood) => {
+ hbMats = (m, yCut, wood, snowy) => {
   const own = !!m.userData?.soft, soft = own || m.alphaTest > 0 || m.userData?.at > 0, // spruce foliage: the bake blends the spray coverage (a 6 px card would alpha-test to a few dots, and the crown bakes as a bare trunk)
    o = { side: THREE.DoubleSide, alphaTest: soft ? 0 : Math.max(m.alphaTest || 0, 0.01), vertexColors: m.vertexColors, transparent: soft, depthWrite: !soft },
    cut = positionLocal.y.greaterThan(yCut).select(1, 0),
-   a = new THREE.MeshBasicNodeMaterial({ ...o, map: m.map, color: soft && !own ? m.color.clone().multiply(LIFT) : wood ? m.color.clone().multiply(PINE_BARK) : m.color }),
+   a = new THREE.MeshBasicNodeMaterial({ ...o, map: snowy && soft && !own ? (snowBaked(m) ?? m.map) : m.map, color: soft && !own ? m.color.clone().multiply(LIFT) : wood ? m.color.clone().multiply(PINE_BARK) : m.color }),
    n = new THREE.MeshBasicNodeMaterial(o),
    v = normalView.normalize();
   n.colorNode = vec4(select(v.z.lessThan(0), v.negate(), v).mul(0.5).add(0.5), 1);
@@ -347,7 +431,8 @@ const HB = new Map(), // window shape getter -> bake
   return new THREE.Vector3(x, 1 - Math.abs(x) - Math.abs(z), z).normalize();
  };
 function bakeHemi(R, e, cr) {
- const parts = e.parts.map(L => [L.geo, L.mat, !L.own && L.vox?.d]);
+ const parts = e.parts.map(L => [L.geo, L.mat, !L.own && L.vox?.d]),
+  snowyBake = famOf(e.P) === 'Pine' && !e.parts.some(L => L.own); // the grown pines of the 10 km map carry snow in the bake too
  if (!parts.every(([, m]) => !m.map || (m.map.image?.width > 1 && m.map.image.complete !== false))) return null;
  const bb = new THREE.Box3();
  parts.forEach(([g]) => bb.union((g.boundingBox ?? (g.computeBoundingBox(), g.boundingBox))));
@@ -394,7 +479,7 @@ function bakeHemi(R, e, cr) {
     c.position.set((i + 0.5 - HG / 2) * S, (HG / 2 - j - 0.5) * S, 0);
     inner.position.set(0, -yc, 0);
     parts.forEach(([g, m, wood]) => {
-     if (!bm.has(m)) (bm.set(m, hbMats(m, yCut, wood)), mats.push(...bm.get(m)));
+     if (!bm.has(m)) (bm.set(m, hbMats(m, yCut, wood, snowyBake)), mats.push(...bm.get(m)));
      inner.add(new THREE.Mesh(g, bm.get(m)[w]));
     });
     c.add(inner);
@@ -826,7 +911,7 @@ function nearUpdate(cp, ca, changed) {
    parts.forEach((L, pj) => {
     let im = n.ims[pj * 3 + k];
     if (!im) {
-     im = new THREE.InstancedMesh(kindOf(s) === 0 || !k ? geoAt(L, k === 1 && leafy(L) ? 0 : k) : thin(L.geo, k === 1 ? 2 : 3), k && leafy(L) ? midMat(L.mat) : L.own || kindOf(s) === 0 ? (L.mats?.[k] ?? L.mat) : darkMat(L.mats?.[k] ?? L.mat), NMAX); // a conifer is shown untouched: its own LOD mesh and material, every part at every LOD
+     im = new THREE.InstancedMesh(kindOf(s) === 0 || !k ? geoAt(L, k === 1 && leafy(L) ? 0 : k) : thin(L.geo, k === 1 ? 2 : 3), k && leafy(L) ? (kindOf(s) === 0 && !L.own ? snowNear(midMat(L.mat)) : midMat(L.mat)) : L.own || kindOf(s) === 0 ? (kindOf(s) === 0 && leafy(L) && !L.own ? snowNear(L.mats?.[k] ?? L.mat) : (L.mats?.[k] ?? L.mat)) : darkMat(L.mats?.[k] ?? L.mat), NMAX); // a conifer is shown untouched: its own LOD mesh and material, every part at every LOD
      im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(NMAX * 3), 3);
      im.frustumCulled = false;
      im.receiveShadow = true;
@@ -838,6 +923,7 @@ function nearUpdate(cp, ca, changed) {
     im.instanceMatrix.array.set(A);
     const tn = leafy(L) ? LIFT : !L.own && L.vox?.d && kindOf(s) === 0 ? PINE_BARK : null;
     if (tn) for (let j = 0; j < nn; j++) tn.toArray(im.instanceColor.array, j * 3);
+    if (tn === LIFT && kindOf(s) === 0 && !L.own) for (let j = 0; j < nn; j++) im.instanceColor.array[j * 3] = LIFT.r * (1 + 0.04 * ((((b[l[j] * 4 + 3] * 0.7548776662) % 1) + 1) % 1 - 0.5)); // the snow amount of this tree, read by snowNear
     else im.instanceColor.array.set(Cc);
     im.instanceMatrix.needsUpdate = im.instanceColor.needsUpdate = true;
     // first time: one far-away, tiny instance is drawn so the pipeline compiles now, not at the first near view
