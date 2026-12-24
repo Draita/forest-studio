@@ -6,7 +6,7 @@ import { curvatures } from './riverLine.js';
 import { lakeWeight } from './lakeSurf.js';
 
 export const DROP = 0.9; /* water below the bank (m) */
-const KR = 4;
+const KR = 4, KB = 8; /* KB: the rounding of the floodplain fill's end (where the fill level falling away from the bank meets the rising old ground) reaches 8 m of height, so a V that 5 m cells could not hold (0.513 m under the 4.9 m chunk mesh) reads 0.33 m */
 /* lake = { lakeId, lakes } of the 20 m grid: the level of the lake under (x, z), or null */
 const NN = 501, CC = 20;
 const lakeAtXZ = (lake, x, z) => { if (!lake) return -1; const i = Math.round((x + HALF) / CC), j = Math.round((z + HALF) / CC); return i < 0 || j < 0 || i >= NN || j >= NN ? -1 : lake.lakeId[j * NN + i]; };
@@ -62,8 +62,8 @@ export function carveRivers(f, rivers, lines, lake = null) {
  for (const c of hit) {
   const x = c % NF, z = (c / NF) | 0, f0 = f[c], t = Math.max(0, D[c] - 1) * (0.62 + 0.55 * vn(x / 9, z / 9, 811) + 0.3 * vn(x / 3.7, z / 3.7, 812)), o = O[c], bk = 1 + (o > 0 ? 0.5 * o * Math.min(1, t / 2.5) : 0.3 * o * Math.min(1, t / 3)), up = Y[c] + DROP * bk * Math.min(1, t / 4.5) + 0.3 * Math.max(0, t - 3) + t * t / 80, dn = Y[c] + DROP * Math.min(1, t / 3) - 0.6 * Math.max(0, t - 12); /* no pit below the water beside the channel */
   /* a rounded crease where the bank meets the old ground, sharp at the water */
-  const k = Math.min(KR, t * 0.6), a = Math.max(0, k - Math.abs(up - f[c])), v = Math.min(up, f[c]) - (k ? (a * a) / (4 * k) : 0), b = Math.max(0, k - Math.abs(v - dn));
-  f[c] = Math.max(dn, v) + (k ? (b * b) / (4 * k) : 0);
+  const k = Math.min(KR, t * 0.6), a = Math.max(0, k - Math.abs(up - f[c])), v = Math.min(up, f[c]) - (k ? (a * a) / (4 * k) : 0), kb = Math.min(KB, t * 0.6), b = Math.max(0, kb - Math.abs(v - dn));
+  f[c] = Math.max(dn, v) + (kb ? (b * b) / (4 * kb) : 0);
   /* a lake's bed is not a river bed: the cut and fill fade out over the lake (smooth weight of lakeSurf.js), no rectangular pits at the lake cells' edges */
   if (lake) { const w = lakeWeight(lake, x * FCELL - HALF, z * FCELL - HALF); if (w > 0) f[c] = f0 + (f[c] - f0) * (1 - w); }
  }
