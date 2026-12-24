@@ -116,8 +116,10 @@ export function rockFineH(x, z, y, conv, res, seed = 0) {
   const wu = S1 / F1, wv = S2 / F2; /* metres between the fine joints */
   const cu = Math.abs(fu - 0.5) * 2 * wu, cvv = Math.abs(fv - 0.5) * 2 * wv, major = ((ia + 2) & 3) === 0 ? 1 : 0, majorV = ((ib + 2) & 3) === 0 ? 1 : 0;
   const hu = hsh(ia, ib, seed + 3105), hv = hsh(ib, ia, seed + 3106);
-  const crk = (c, maj, h, vs) => { const w = maj ? 0.5 : 0.3, dp = maj ? 0.25 : 0.12; return h > (maj ? 0.15 : 0.55) ? dp * vs * Math.max(0, 1 - c / w) ** 2 * fadeW(w, res) : 0; };
-  d -= (crk(cu, major, hu, 1) + crk(cvv, majorV, hv, 1)) * (0.5 + 0.5 * cv);
+  /* a crack is a dash: it closes towards both ends of its cell (no step where the next cell has none) */
+  const env = f => sstep(0, 0.3, f) * sstep(1, 0.7, f);
+  const crk = (c, maj, h, al) => { const w = maj ? 0.5 : 0.3, dp = maj ? 0.25 : 0.12; return h > (maj ? 0.15 : 0.55) ? dp * env(al) * Math.max(0, 1 - c / w) ** 2 * fadeW(w, res) : 0; };
+  d -= (crk(cu, major, hu, fv) + crk(cvv, majorV, hv, fu)) * (0.5 + 0.5 * cv);
   const CS = 0.8, ci = Math.floor(x / CS), cj = Math.floor(z / CS), h1 = hsh(ci, cj, seed + 3107);
   if (h1 < 0.34) {
     const r = 0.15 + 0.2 * hsh(ci, cj, seed + 3108), px = (ci + 0.4 + 0.2 * hsh(ci, cj, seed + 3109)) * CS, pz = (cj + 0.4 + 0.2 * hsh(ci, cj, seed + 3110)) * CS;

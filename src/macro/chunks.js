@@ -23,6 +23,7 @@ import { sstep } from '../lib/util.js';
 import { tracerOn, tracerOff } from './tracer.js';
 import { NC, NV, chunkIndex, selectChunks, baseChunks, wantWithBases, makeBook, ROOT } from './chunkgrid.js';
 import { fillMacro, inWindow } from './chunkFill.js';
+import { updateRockTiles } from './rockTileMesh.js';
 import CW from './chunkWorker.js?worker&inline';
 
 const POOL = 384; /* near the ground a view needs 250-280 chunks: at 240 (220 usable) the whole selection fell back a level, 10 m facets at the camera. a weak iGPU: fewer live chunk meshes (each holds 3 vertex arrays); selection is capped at POOL - 20, the rest hold placeholders */
@@ -689,6 +690,7 @@ export function updateChunks(cam) {
  const got = intake();
  if (got) (refresh(p, dir), (changed = true));
  dispatch();
+ if (updateRockTiles(cam, { root, mat, workers: WK.list, ver: macro.ver, env: { S: macro.S, grid: macro.grid, world: macro.world } })) changed = true; /* the fine rock tiles (rockTileMesh.js) */
  const wc = book.want.find(c => !c.base && !book.live.has(c.k) && inWindow(c));
  if (wc && place(wc)) (refresh(p, dir), (changed = true));
  /* placeholders whose cover is done */
