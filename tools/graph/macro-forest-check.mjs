@@ -123,10 +123,15 @@ ok(objs.length > 3 && n > 500 && n <= 6000 + 9 * 5, 'window layers ' + objs.leng
 let rowsOk = true;
 for (const [t, p, pos, rot] of objs) {
  rowsOk &&= t === 'trees' && p.count === p.pts.length && pos.length === 3 && rot === 0 && p.gen?.tile && p.gen.worldHash;
- for (const r of p.pts) rowsOk &&= r.length === 10 && r.every(Number.isFinite) && (r[6] < 3 || r[6] === 100 || r[6] === 101) && r[2] > 0 && Math.abs(r[0]) <= 150 && Math.abs(r[1]) <= 150;
+ for (const r of p.pts) rowsOk &&= r.length === 10 && r.every(Number.isFinite) && (r[6] < 3 || (r[6] < 5 && p.preset === 'Pine Large') || r[6] === 100 || r[6] === 101) && r[2] > 0 && Math.abs(r[0]) <= 150 && Math.abs(r[1]) <= 150;
 }
-ok(rowsOk, 'pts rows valid (10 numbers, shape 0-2 or 100-101, inside the tile)');
+ok(rowsOk, 'pts rows valid (10 numbers, shape 0-2, 3-4 (the spruce open grown and young forms) or 100-101, inside the tile)');
 ok(objs.every(o => !isEdited(o)), 'fresh layers read as unedited');
+{ // growth forms (gen/treeForms.json): the spruce layers carry open grown (variant 3) and young (variant 4, 9 m base height, 2-10 m trees) trees, slenderness and lean follow the yaw
+ const sp = objs.filter(o => o[1].preset === 'Pine Large').flatMap(o => o[1].pts), c3 = sp.filter(r => r[6] === 3).length, c4 = sp.filter(r => r[6] === 4);
+ ok(c3 > 0 && c4.length > 0 && c3 < sp.length * 0.5 && c4.every(r => r[2] * 9 >= 1.9 && r[2] * 9 <= 10.1), `window forms: ${c3} open grown, ${c4.length} young of ${sp.length} spruces`);
+ ok(sp.every(r => Math.abs(r[5]) <= 0.0501 && r[7] >= 0.87 && r[7] <= 1.13 * 1.45 && r[7] === r[9]), 'window trees: lean within 2.9 degrees, one slenderness for both horizontal scales');
+}
 const user = ['trees', { name: 'mine', preset: 'Ash Large', pts: [[0, 0, 1, 0, 0, 0, 0, 1, 1, 1]], count: 1 }, [0, 0, 0], 0];
 const ed = objs[0];
 ed[1].pts.pop();

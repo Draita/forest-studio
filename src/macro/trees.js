@@ -5,6 +5,7 @@ import { vn, SP, SPECIES } from '../gen/forest.js';
 import { mul } from '../lib/util.js';
 import SPZ from './presets/species.json' with { type: 'json' };
 import REG from './presets/regions.json' with { type: 'json' };
+import FORMS from '../gen/treeForms.json' with { type: 'json' };
 
 const cl = (v, a, b) => Math.min(b, Math.max(a, v));
 const ss = (a, b, x) => {
@@ -16,7 +17,13 @@ const fbm = (x, z, s) => vn(x, z, s) * 0.65 + vn(x * 2.1 + 7, z * 2.1, s + 1) * 
 const TAU = Math.PI * 2;
 export const ROW = 8; // [x, y, z, yaw, scale, shape, species, flags]; y = S.M (relative height)
 export const FLAG = { VET: 1, SNAG: 2, KRUM: 4, BIRCH_GROUP: 8, WIDE: 16 };
-export const SHAPES_PER_SPECIES = 3; // shape = species * 3 + 0..2; snag shapes are 15 and 16 (17 shapes in all)
+export const SHAPES_PER_SPECIES = 3; // shape = species * 3 + 0..2; snag shapes are 15 and 16; 17 = open grown spruce, 18 = young spruce (gen/treeForms.json): 19 shapes in all
+export const SHAPE_OPEN = FORMS.open.shape,
+ SHAPE_YOUNG = FORMS.young.shape;
+export const variantOf = shape => (shape === SHAPE_OPEN ? FORMS.open.variant : shape === SHAPE_YOUNG ? FORMS.young.variant : shape % SHAPES_PER_SPECIES); // the shape's index in its window layer (pts[6])
+export const SLEND = yi => 0.88 + 0.24 * fr(yi * 0.6180339 + 0.31); // slenderness of a tree from its quantised yaw (0-511): the width factor of its crown, the same in the chunk instances, the impostors and the window layers
+export const LEAN = yi => (fr(yi * 0.5698402909 + 0.43) - 0.5) * 0.1; // the lean of a tree in rad (+-2.9 deg) towards (-sin yaw, cos yaw), yaw = yi / 512 x TAU: the window layers' pts[5], the near meshes and the impostors
+export const TONE = yi => 0.95 + 0.1 * fr(yi * 0.7548776662 + 0.17); // the tone of a tree's crown, +-5 %
 const PAD = 6.5; // birch group radius: survivors this far outside the chunk can still spawn children inside it
 const BPAD = 5; // cells beyond the survivor pad, enough to see every blocker (7 m spacing max)
 const CELL = 2;
@@ -72,6 +79,13 @@ export const standBoost = q0 => {
  return [STB[2] + (STB[3] - STB[2]) * t, 1 - STB[4] * t];
 };
 const STB = [0.75, 1.7, 0.03, 2.3, 0.22];
+// the stand strength 0..1 (smoothstep of q0) at a point: the growth form of a tree follows it (gen/treeForms.json pick)
+const tAt = (x, z, s, o, S) => {
+ standLite(x, z, s, false, o);
+ const t = ss(STB[0], STB[1], clump(x, z, s) * o[1] * (1 - 0.97 * o[2]));
+ // the ground the forest stops at as well: water, rock and steep faces end a stand as sharply as a glade (chunkTrees mk)
+ return S ? t * ss(2, 5.5, S.water(x, z)) * (1 - ss(0.75, 0.85, S.slope(x, z))) * (1 - ss(0.4, 0.7, S.rock(x, z))) : t;
+};
 // the rest of the stand density factor (extra, <= KX): gullies (concave channels on steep ground), hollows denser, the treeline dissolving into clumps; cv: shelter()'s curvature at 70 m
 export function standFull(S, x, z, s, flat, TL, aT, slope, cv, isK, dpatch, gl, o) { // o = [extra, hollow, ridge, treeline share]
  const gu = flat ? 0 : slope > 0.4 ? ss(0.7, 1.9, -(S.M(x, z) - (S.M(x + 14, z) + S.M(x - 14, z) + S.M(x, z + 14) + S.M(x, z - 14)) / 4)) * ss(0.4, 0.55, slope) : 0,
@@ -123,6 +137,7 @@ export function chunkTrees(world, S, x0, z0, size) {
  const cvo = [0], // shelter's curvature out
   SL = [0, 0, 0],
   SF = [0, 0, 0, 0],
+  SQ = [0, 0, 0],
   sv = [], // survivors in the pad: [x, z, species, pri, flags, k, shape, birchGroupSeed or -1]
   grid = new Map();
  for (let j = sj0 - ej0; j <= sj1 - ej0; j++) {
@@ -209,7 +224,28 @@ export function chunkTrees(world, S, x0, z0, size) {
     flags |= FLAG.SNAG;
     shape = 15 + (u2 < 0.5 ? 0 : 1);
    }
-   const k = cl(hgt / spc.real, 0.1, 1.6),
+   /* growth form of a spruce from the stand strength round it: lone and edge trees are open grown (crown to the snow), a mantle of young trees stands within ~12 m of a stand edge,
+      inside the heights differ (a few emergent tops, some suppressed) */
+   let base = spc.real;
+   if (sp === 0 && !snag && !isK && !flat && !(flags & FLAG.VET)) {
+    const FP = FORMS.pick,
+     ts = tAt(x, z, s, SQ, S),
+     u = fr(uX * 131.7);
+    let pi = -1;
+    if (ts >= FP.weak) {
+     const a0 = fr(uX * 17.3) * TAU;
+     for (let i = 0; i < FP.probes.length && pi < 0; i++) for (let q = 0; q < 4; q++) if (tAt(x + Math.cos(a0 + q * 1.5708) * FP.probes[i], z + Math.sin(a0 + q * 1.5708) * FP.probes[i], s, SQ, S) < FP.edge) { pi = i; break; }
+    }
+    if (ts < FP.weak ? u < FP.lone : pi >= 0 && u < FP.young[pi] + FP.open[pi]) {
+     if (ts >= FP.weak && u < FP.young[pi]) (shape = SHAPE_YOUNG), (base = FORMS.young.height), (hgt = FP.youngH[0] + (FP.youngH[1] - FP.youngH[0]) * fr(uX * 53.3));
+     else shape = SHAPE_OPEN;
+    } else if (ts >= FP.weak && pi < 0) {
+     const w = fr(uX * 29.9);
+     if (w < FP.emergent[0]) hgt *= FP.emergent[1] + FP.emergent[2] * fr(uX * 71.9);
+     else if (w > 1 - FP.suppressed[0]) hgt *= FP.suppressed[1] + FP.suppressed[2] * fr(uX * 83.1);
+    }
+   }
+   const k = cl(hgt / base, 0.1, 1.6),
     clear = burn || pn * R.density < 0.3;
    const e = [x, z, sp, pr, flags, k, shape, !isK && !snag && clear && fr(uX * 53.9) < 0.35 ? Dr[o + 7] : -1];
    sv.push(e);
@@ -299,11 +335,11 @@ export function windowPts(world, S, tileX0, tileZ0, size, cap = 6000) {
    +rows[r + 4].toFixed(3),
    +((g() * 2 - 1) * 0.436).toFixed(3),
    +rows[r + 3].toFixed(3),
-   +((g() * 2 - 1) * 0.05).toFixed(4),
-   fl & FLAG.SNAG ? 100 + (rows[r + 5] - 15) : rows[r + 5] % SHAPES_PER_SPECIES,
-   +((0.9 + g() * 0.2) * w).toFixed(3),
+   +LEAN(Math.round((rows[r + 3] / TAU) * 512) & 511).toFixed(4),
+   fl & FLAG.SNAG ? 100 + (rows[r + 5] - 15) : variantOf(rows[r + 5]),
+   +(SLEND(Math.round((rows[r + 3] / TAU) * 512) & 511) * w).toFixed(3),
    +(0.85 + g() * 0.3).toFixed(3),
-   +((0.9 + g() * 0.2) * w).toFixed(3)
+   +(SLEND(Math.round((rows[r + 3] / TAU) * 512) & 511) * w).toFixed(3)
   ]);
  }
  return { cx, cz, groups, total: Math.min(n, cap) };
