@@ -16,14 +16,14 @@ import { multiBounceAO, SpecularAO_Lagarde } from './filament.js';
 import { FB0, FTOP, FKK, FOGD, FOGC, FOGH, FOGK, FOGCAP, FARK, BGF, BGD, BGS } from '../fog.js';
 import { valleyOff, cloudCover, cloudTex, CLT, CLD, CLY } from '../macro/atmos.js';
 import { S } from '../state.js';
+import { LQN, LQN0 } from './needleCut.js';
 import LQ from './quality.json' with { type: 'json' }; /* Live tuning start values (lqb, lqd, lqta, lqt) */
 
 /* tuning handles (console: (await import('/src/live/pipe.js')).LQT.giMax.value = ...). volAdd only acts in the volFog fallback (q.froxel false). Lamp glare (art 'Lamp glare' > 0): glowK / glowR = extra bloom strength / radius per unit glare, starK / starL = star ray strength / length (frame heights) */
 export const LQE = { env: 0 }; /* env light scale while the probe GI runs: 0, the probes carry the sky light (sky radiance on misses); the specular sky reflection comes back in the SSR blend, weighted by the probe sky visibility */
 /* per-pixel temporal noise threshold: alphaTestNode of the cards in Live, so TRAA resolves soft edges like the tracer's stochastic alpha (three r187 has no alphaHash on node materials) */
 /* white per-pixel hash + golden-ratio step per frame: interleaved-gradient noise here left its diagonal grid on far twig cards as a halftone hatch that the frame average never removed */
-const LQN0 = fract(hash(screenCoordinate.x.add(screenCoordinate.y.mul(4099)))); /* the same hash without the per-frame step: a fixed screen pattern */
-const LQN = fract(LQN0.add(float(frameId.mod(4096)).mul(0.6180339887)));
+/* LQN and LQN0 (the same hash without the per-frame step: a fixed screen pattern) live in needleCut.js, which has the needle cards' own rule */
 /* the tracer reads the needle alpha unfiltered (nearly 0 or 1), the raster reads a mip chain whose edge pixels are fractions: a threshold spread over 0..1 turns those fractions into a thin see-through crown. The threshold dithers around the 0.5 cut by +-band/2 instead (band 1 = the full 0..1 spread) */
 export const LQB = uniform(LQ.lqb); /* quality.json lqb 0: near cards cut at a fixed 0.5. The per-frame spread re-rolled which edge pixels of every near needle card were kept, and TRAA's neighbourhood clip let it through: half of the still-camera edge flicker on Forest Path (tools/live-audit/passes.py: edge flips 3.4% -> 1.8%). Far cards keep the full spread, their coverage needs it */
 export const LQD = { near: uniform(LQ.lqd.near), far: uniform(LQ.lqd.far), c: uniform(LQ.lqd.c), t: uniform(LQ.lqd.t ?? 1) }; /* t: 1 = the far cards' threshold re-rolls every frame, 0 = a fixed screen pattern (TRAA's jitter still moves the card under it) */ /* c: the far threshold's centre. Mips average the needles' soft alpha down below the tracer's full-res coverage, so 0.25 matched Render's crown coverage on sunny Hill Line (0.5 gave half) */ /* card distance (m) over which the threshold spread widens from LQB to the full 0-1 */

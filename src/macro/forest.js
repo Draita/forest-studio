@@ -20,6 +20,7 @@ import LOD from './presets/lod.json' with { type: 'json' };
 import FORMS from '../gen/treeForms.json' with { type: 'json' };
 import { SHAPE_OPEN, SHAPE_YOUNG, SLEND, LEAN, TONE } from './trees.js';
 import { pickNear } from './nearPick.js';
+import { needleNodes, needleRgb } from '../live/needleCut.js';
 import { OFFSET } from './shadowTree.js';
 import { casterOf, castersReady, castSun, keep as keepCasters, CAST_LAYER } from './shadowCast.js';
 import { NS, keyOf, order, plan, LRU, Streamer, freezeWindowTrees as freeze } from './forestCore.js';
@@ -293,13 +294,14 @@ export const snowNear = m => {
   n = new THREE.MeshPhysicalNodeMaterial();
   n.setValues({ color: m.color.clone(), map: m.map, normalMap: m.normalMap, normalScale: m.normalScale?.clone(), alphaTest: m.alphaTest, side: m.side, roughness: m.roughness, metalness: m.metalness, vertexColors: m.vertexColors, sheen: m.sheen, sheenRoughness: m.sheenRoughness, sheenColor: m.sheenColor?.clone(), transparent: m.transparent, alphaHash: m.alphaHash });
   n.userData = { ...m.userData };
-  const base = materialColor,
+  Object.assign(n, needleNodes(m)); /* the cut and the cover: the same as the scene's own pines */
+  const base = needleRgb(m),
    f = instanceColor.x.div(LIFT.r),
    k = f.sub(1).div(0.04).add(0.5).clamp(0, 1),
    thr = mix(float(e.hi), float(e.lo), k),
    cov = coverAt(e, thr),
    snow = vec3(SNOW_LIN[0] / LIFT.r, SNOW_LIN[1] / LIFT.g, SNOW_LIN[2] / LIFT.b).mul(greyOf(m));
-  n.colorNode = vec4(mix(base.rgb, snow, cov).div(vec3(f, 1, 1)), base.a);
+  n.colorNode = vec4(mix(base, snow, cov).div(vec3(f, 1, 1)), 1);
  } catch {
   n = null;
  }
@@ -707,11 +709,12 @@ const NR = [14, 45, 85], // band edges (m): LOD 0 full, 1 the 30 % mesh, 2 the 8
  };
 // bare-bark darkening for the broadleaf near meshes (stray branch sticks must not glow orange)
 const NDARK = new Map(),
- /* needles past the first band: the texture's smaller mips average the needles' alpha below the cut and the crown went to a see-through haze, so the cut drops with it */
+ /* twig cards past the first band: the texture's smaller mips average the alpha below the cut and the crown went to a see-through haze, so the cut drops with it. The needle atlas keeps its cover down the mips:
+    its own cut (at 0.24 it covered 1.5 times too much, and the sprays read as holly leaves) */
  MID = new WeakMap(),
  midMat = m => {
   let c = MID.get(m);
-  if (!c) (c = m.clone()), (c.alphaTest = 0.24), (c.transparent = false), (c.userData = { ...m.userData, at: undefined }), MID.set(m, c);
+  if (!c) (c = m.clone()), (c.alphaTest = m.map?.userData.needle ? 0.35 : 0.24), (c.transparent = false), (c.userData = { ...m.userData, at: undefined }), MID.set(m, c);
   return c;
  },
  darkMat = m => {

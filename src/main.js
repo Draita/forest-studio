@@ -34,6 +34,7 @@ import {
 } from 'three/tsl';
 import { float as tFloat, attribute as tAttr, texture as tTex, uv as tUv, positionLocal as tPos, sin as tSin, atan as tAtan, smoothstep as tSm, abs as tAbs } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
+import { needleLive, needleNodes, isNeedle } from './live/needleCut.js';
 import { lqPipe, LQE, LQT, LQA, LQB, LQD, LQTA } from './live/pipe.js';
 import { QK, quickSetup, finalOk } from './live/quick.js';
 import { FXT, ambT, fogDk } from './live/froxel.js';
@@ -2984,6 +2985,13 @@ const lqSheen = new Map(),
    [o.material].flat().forEach(m => {
     if (m?.userData.tslot && (m.alphaHash || m.userData.ah)) return lqSlot(m);
     if (!m || !(m.alphaTest > 0 || m.userData.at != null)) return;
+    if (isNeedle(m)) {
+     /* the needles have one rule for every scene (live/needleCut.js) */
+     if (lqWas === !!m.colorNode) return;
+     Object.assign(m, lqWas ? needleNodes(m) : { alphaTestNode: null, colorNode: null, opacityNode: null });
+     m.needsUpdate = true;
+     return;
+    }
     const w = lqWas && !m.alphaHash ? lqAN : null; /* hashed-alpha far twins already discard stochastically: a second noise cut thinned them twice */
     if (m.alphaTestNode === w) return;
     m.alphaTestNode = w;
@@ -3138,6 +3146,7 @@ function lqSync() {
  lqUI();
  if (on === lqWas) return;
  lqWas = on;
+ needleLive(on);
  lqFog();
  if (on && lqQ().gi !== false) {
   ensurePT();
