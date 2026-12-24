@@ -7,7 +7,7 @@
  *   --size the app window while the scene loads (default 1280x900). The 10 km map loads under the guard's limit at 900x600; the still keeps its own width (--w)
  * Prints the camera it used, ready to paste back. Default output: shots/render/<scene>.png
  * Exit 1: bad input or the render failed. Exit 2: could not run safely (card busy or not answering, guard stopped it, not on the NVIDIA card).
- * Switched off (2026-12-24): renders go through the CPU renderer (tools/render.mjs), which starts no browser. FS_EDGE_RENDER=1 turns this one back on.
+ * Switched off (2026-12-24): tools/headless/scene.mjs draws the same still with no browser. FS_EDGE_RENDER=1 turns this one back on.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 
 if (process.env.FS_EDGE_RENDER !== '1') {
- console.error('render scene is switched off: it starts hidden Edge on the GPU. Use the CPU renderer: py tools/claude_pipeline.py render [tree|town|terrain]. FS_EDGE_RENDER=1 turns it back on.');
+ console.error('This hidden-Edge renderer is switched off. Use the no-browser one: py tools/claude_pipeline.py render scene "<name>" (tools/headless/scene.mjs). FS_EDGE_RENDER=1 turns this one back on.');
  process.exit(2);
 }
 
