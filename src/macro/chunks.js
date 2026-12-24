@@ -340,8 +340,8 @@ export const groundNodes = (m, win, tr) => {
   rockFar = smoothstep(mix(0.005, 0.012, smoothstep(300, 5000, dist)).negate(), mix(0.005, 0.012, smoothstep(300, 5000, dist)), xN).mul(rp.oneMinus()),
   cBC = dist.lessThan(1100).or(rockFar.greaterThan(0)),
   /* low-pass for grazing light: the cliff photo's cracks (1.6 m wide at 47 m, 5 m at 160 m) fall under 3 pixels from about 500 m / 800 m out (a pixel is dist / 480 to dist / 900 m at 35 mm), and their height was
-     read by the bump (x1.6, x4 m) as a tilt of up to 1 per pixel: with the sun low that flipped single pixels between lit and black. From 300 m the reads widen to 3 pixels (the mips average the cracks to the 20-200 m relief). */
-  kB = mix(1, 3, smoothstep(300, 1500, dist)),
+     read by the bump (x1.6, x4 m) as a tilt of up to 1 per pixel: with the sun low that flipped single pixels between lit and black. From 300 m the reads widen to 1.8 pixels (the terminator clamp does the rest) (the mips average the cracks to the 20-200 m relief). */
+  kB = mix(1, 1.8, smoothstep(300, 1500, dist)),
   cB = rd(rockT.d, Pr.zy.div(47), cBC, kB).rgb.mul(nws.x).add(rd(rockT.d, Pr.xz.div(47), cBC, kB).rgb.mul(nws.y)).add(rd(rockT.d, Pr.xy.div(47), cBC, kB).rgb.mul(nws.z)),
   cC = rd(rockT.d, P.zy.div(160), cBC, kB).rgb.mul(nws.x).add(rd(rockT.d, P.xz.div(160), cBC, kB).rgb.mul(nws.y)).add(rd(rockT.d, P.xy.div(160), cBC, kB).rgb.mul(nws.z)),
   brk = cA.g.sub(0.2773).mul(fd(500, 3000)).mul(0.6).add(cB.g.sub(0.2773)).mul(0.579).add(cC.g.sub(0.2773).mul(mix(0.35, 1.5, smoothstep(80, 700, dist)))),
