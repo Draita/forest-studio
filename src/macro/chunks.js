@@ -4,7 +4,7 @@
    the sun-shadow grid as a texture, and a discard where max(|x|, |z|) < 450 (the window draws there). Not built for the tracer: userData.noTrace, hidden while it walks the scene. */
 import { NF, FCELL, FR, blur } from './fine.js';
 import * as THREE from 'three/webgpu';
-import { texture, attribute, vec3, vec2, uniform, positionWorld, normalWorld, cameraPosition, cameraViewMatrix, materialColor, materialNormal, materialClearcoat, float, smoothstep, mix, abs, max, step, length, vertexColor, dot, mx_noise_float, mx_worley_noise_float, mx_noise_vec3, bumpMap, transformNormalToView, dFdx, dFdy, cross, Fn, If, vec4 } from 'three/tsl';
+import { texture, attribute, vec3, vec2, uniform, positionWorld, normalWorld, cameraPosition, cameraViewMatrix, materialColor, materialNormal, materialClearcoat, float, smoothstep, mix, abs, max, step, length, vertexColor, dot, normalize, mx_noise_float, mx_worley_noise_float, mx_noise_vec3, bumpMap, transformNormalToView, dFdx, dFdy, cross, Fn, If, vec4 } from 'three/tsl';
 import { snowMat, sssN, sunU } from '../snowmat.js';
 import { macro, mx, onMacro, onShade } from './world.js';
 import { MF } from './field.js';
@@ -37,6 +37,8 @@ const wxu = uniform(0);
 const wzu = uniform(0);
 /* tune the macro ring's brightness against the window (1 = as the window) */
 export const macroBright = uniform(1);
+/* downwind unit vector in xz (S.wind.dir is where the wind comes from): the snow's ripples and drifts line up with it */
+const windU = uniform(vec2(1, 0)).onRenderUpdate(() => { const a = ((AS.wind?.dir ?? 0) + 180) * Math.PI / 180; windU.value.set(Math.cos(a), Math.sin(a)); });
 let shTex = null;
 let winOn = false;
 let mat = null;
@@ -409,8 +411,17 @@ export const groundNodes = (m, win, tr) => {
   })(),
   rockCol = mix(vec3(0.185, 0.178, 0.168).mul(mix(vec3(1.02, 1, 0.98), vec3(0.98, 1, 1.02), smoothstep(-0.5, 0.5, cvx))).mul(phc).mul(grain).mul(occ).mul(mix(vec3(1), vec3(1.22, 1.2, 1.02), lich)).mul(mix(0.92, 1.1, smoothstep(-0.6, 0.7, cvx))).mul(bedO.rgb).mul(rockD.mul(rockD.oneMinus()).mul(1.2).add(1)), vec3(0.62, 0.65, 0.7), bedO.a.mul(smoothstep(0.31, 0.2, ph)) /* snow dust on the ledges, only in the photo's cracks and hollows: a whole band read as a smooth pale strip */.max(smoothstep(0.372, 0.358, t).mul(smoothstep(150, 500, dist)).mul(0.4)).mul(0.85)),
   rk = rockD,
-  tint = mix(SNOWT.mul(r1.mul(1.4).clamp(0, 1).mul(0.08).add(0.92)), vec3(1), rockD),
-  snowC = vc.max(0.88).div(vc.max(1e-3)); // snow is white whatever the layer tint under it
+  /* snow as it lies: ripples and drifts along the wind (on steep slopes along the fall line: old slide and roll tracks), scoured thin and hard on convex ground and ridges, loaded soft in hollows and on lee slopes,
+     slow tone patches of 20-200 m. One new noise read for the ripples (gated 500 m) and one for the patches (2.5 km); the rest is the curvature, the fall line and r1 already there */
+  stp = smoothstep(0.78, 0.55, normalWorld.y),
+  sd2 = normalize(mix(windU, dd, stp)), sp2 = vec2(sd2.y.negate(), sd2.x),
+  snRip = gd(500, () => mx_noise_float(vec3(dot(P.xz, sd2).div(41), dot(P.xz, sp2).div(5.2), P.y.div(26)).add(4.4))).mul(fd(40, 500)),
+  sdt = gd(2500, () => mx_noise_float(vec3(P.x.div(110), P.z.div(110), P.y.div(70)).add(9.1))),
+  scour = smoothstep(0.08, 0.55, cvx), load = smoothstep(-0.05, -0.5, cvx).max(smoothstep(0.2, 0.7, dot(dd, windU)).mul(0.6)),
+  hardS = scour.mul(0.8).add(sdt.mul(0.35)).add(0.25).sub(load.mul(0.5)).clamp(0, 1),
+  snowTone = float(1).add(sdt.mul(0.045)).sub(scour.mul(0.05)).add(load.mul(0.025)).sub(smoothstep(0.35, 0.8, snRip).mul(stp).mul(0.05)).sub(r1.mul(0.012)),
+  tint = mix(SNOWT.mul(r1.mul(1.4).clamp(0, 1).mul(0.08).add(0.92)).mul(snowTone).mul(mix(vec3(1), vec3(0.96, 0.975, 0.99), scour.mul(0.7))), vec3(1), rockD),
+  snowC = vc.max(0.93).div(vc.max(1e-3)); // snow is white whatever the layer tint under it
  const nb = bumpMap(hgt.add(rip.mul(0.05).mul(rk)) /* upright streaks: for rock, on a snow bank they read as a curtain */.add(cA.b.mul(0.55).mul(fd(150, 900)).add(cB.b.mul(1.6).mul(fd(700, 4000)).mul(cBw)).add(cC.b.mul(4).mul(smoothstep(300, 1500, dist)).mul(fd(4000, 9000))).mul(rk)).add(td.mul(0.22).mul(rk)), 3);
  const toV = v => cameraViewMatrix.mul(vec4(v, 0)).xyz; /* a difference of normals must keep its length: transformNormalToView normalises, so every tilt became a unit push and a tilt that faded to 0 became NaN (no direct light on any ground past the fades) */
  const fN = toV(vec3(fs.x.negate(), 1, fs.y.negate()).normalize().sub(normalWorld)).mul(smoothstep(250, 700, dist));
@@ -427,13 +438,13 @@ export const groundNodes = (m, win, tr) => {
  const rn0 = NOREL ? nb : mix(rnR, rnC, smoothstep(0, 0.3, rk));
  /* the relief's world-space normal (the tilt terms of rn0 on the mesh normal, without the screen-space bump), a separate output for baking: m.reliefNormalNode */
  m.reliefNormalNode = normalWorld.sub(relTc).normalize();
- const snowRel = toV(dSnow).mul(smoothstep(0.74, 0.9, normalWorld.y)) /* seen from above it stretches into stripes on steep banks */.mul(rk.oneMinus()).mul(rp.oneMinus());
+ const snowRel = toV(dSnow.mul(smoothstep(0.74, 0.9, normalWorld.y)).add(vec3(sp2.x, 0, sp2.y).mul(snRip).mul(mix(0.55, 0.3, stp)).mul(smoothstep(0.35, 0.6, normalWorld.y)))) /* seen from above it stretches into stripes on steep banks */.mul(rk.oneMinus()).mul(rp.oneMinus());
  const fl = floorNodes(P, tr ?? cameraPosition), /* the forest floor (floor.js): hollows and dents tilt the normal, litter and shade go into the colour */
   floorRel = toV(fl.rel).mul(rp.oneMinus()).mul(rockD.oneMinus());
  const bare = cov.max(rockD).max(rp);
  const sunF = tr ? float(1) : shade(texture(shTex)), steepF = tr ? float(1) : slopeF();
   m.normalNode = win ? mix(materialNormal, rn0, smoothstep(0, 0.5, rockD)).add(snowRel).add(floorRel).normalize() : mix(rn0.add(snowRel).add(floorRel), transformNormalToView(rv.nrm), rw).normalize(); /* water lies flat */
- if (!win) m.roughnessNode = mix(float(0.85), rv.rough, rw); /* rv.rough: 0.05 plus the slope variance of the ripples too small for the pixel (riverPaint.js) */
+ if (!win) m.roughnessNode = mix(mix(float(0.85), mix(float(0.97), float(0.62), hardS), rockD.oneMinus().mul(0.7)), rv.rough, rw); /* rv.rough: 0.05 plus the slope variance of the ripples too small for the pixel (riverPaint.js) */
  /* window: Live owns the emissive (snow glow, sparkle); it scales with the diffuse colour, so it is dark on rock by itself */
  if (!win && !tr) m.emissiveNode = sssN.mul(bare.oneMinus());
  if (!tr) m.clearcoatNode = win ? materialClearcoat.mul(bare.oneMinus()) : bare.oneMinus();

@@ -33,7 +33,7 @@ const wrap = raw => new Proxy(raw, {
 const Mk = (op, inputs) => { const raw = function () {}; raw.__node = { id: serial++, op, inputs, gates: gates.slice() }; return wrap(raw); };
 const N = n => (n && (typeof n === 'object' || typeof n === 'function') ? n.__node : undefined);
 /* the TSL functions */
-const fnNames = 'attribute vec3 vec2 vec4 float length vertexColor dot cross abs max step smoothstep mix bumpMap transformNormalToView dFdx dFdy mx_worley_noise_float mx_noise_vec3 uniform texture mx_noise_float'.split(' ');
+const fnNames = 'normalize attribute vec3 vec2 vec4 float length vertexColor dot cross abs max step smoothstep mix bumpMap transformNormalToView dFdx dFdy mx_worley_noise_float mx_noise_vec3 uniform texture mx_noise_float'.split(' ');
 const scope = {};
 for (const f of fnNames) scope[f] = (...args) => Mk('fn:' + f, args);
 scope.positionWorld = Mk('positionWorld', []);
