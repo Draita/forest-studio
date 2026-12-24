@@ -21,6 +21,7 @@ import FORMS from '../gen/treeForms.json' with { type: 'json' };
 import { SHAPE_OPEN, SHAPE_YOUNG, SLEND, LEAN, TONE } from './trees.js';
 import { pickNear } from './nearPick.js';
 import { OFFSET } from './shadowTree.js';
+import { footData, lineTSL, WIND as FWIND, SNOWC } from './treeFoot.js';
 import { casterOf, castersReady, castSun, keep as keepCasters, CAST_LAYER } from './shadowCast.js';
 import { NS, keyOf, order, plan, LRU, Streamer, freezeWindowTrees as freeze } from './forestCore.js';
 
@@ -438,7 +439,13 @@ function impMatFor(s) {
  const fadeIn = mix(float(1), smoothstep(U.cut.mul(0.4).min(60), U.cut.min(120).max(1), dist), nearFade().mul(U.win)).greaterThan(ign());
  /* the ground hides the sunk foot (forestCore.js): the card lies in front of the snow when seen from above, so its buried part is cut here, under the trunk's near edge */
  const kk = w.div(512).floor().div(600), py = positionLocal.y.sub(0.5).mul(U.R).mul(2).mul(sc),
-  above = py.greaterThan(uw.y.mul(kk.mul(0.8).sub(U.yc.mul(sc))).sub(vw.y.max(0).mul(kk)));
+  cutY = uw.y.mul(kk.mul(0.8).sub(U.yc.mul(sc))).sub(vw.y.max(0).mul(kk)),
+  above = py.greaterThan(cutY);
+ /* the snow line on the lowest bark (treeFoot.js), as the near mesh has it: across the card instead of round the trunk, no wind or slope side (the view turns, the card has no ground plane) */
+ if (kd === 0) {
+  const ln = lineTSL(py.sub(cutY), q.x.mul(6.2832), float(0.4), float(0), float(0), fract(r2.mul(7.31)).mul(6.28));
+  mat.colorNode = mix(mat.colorNode, vec3(...SNOWC), ln.snow);
+ }
  /* per tree, on the map: a card tilted at the camera has pixels nearer and farther than its tree, and drew half of itself over the real mesh */
  const dT = inst.xz.sub(cameraPosition.xz).length();
  mat.opacityNode = fadeIn.and(above).and(mix(float(2), smoothstep(8, 30, dist), U.win).greaterThan(ign())).and(dT.greaterThan(U.cut)).and(cov.mul(farOut()).greaterThan(kd === 0 ? ign() : /* a conifer: its baked alpha is the coverage (the mips keep it), hashed at every distance: a fixed cut of a lifted alpha made the crown hard-edged balls */ mix(float(0.3), ign(), smoothstep(300, 1000, dist)))).select(1, 0); // spruce: the bake alpha is the spray coverage (MSAA), so it is a probability at every distance (a fixed 0.3 cut kept only the solid trunk)
@@ -744,6 +751,35 @@ const shadowDirty = () => {
  const L = sunOf();
  if (L) L.userData.shF = true;
 };
+/* the near conifer bark: the snow line on its lowest 5 to 40 cm (treeFoot.js). Per instance 'ft' = (ground height in the tree's frame, ground slope x, z in it, scale), written by nearUpdate; a geometry of its own shares the template's buffers */
+const FOOTM = new WeakMap(),
+ footNear = m => {
+  let n = FOOTM.get(m);
+  if (n !== undefined) return n ?? m;
+  try {
+   n = m.clone();
+   const ft = attribute('ft', 'vec4'), lp = positionLocal, gl = ft.x.add(ft.y.mul(lp.x)).add(ft.z.mul(lp.z)), h = lp.y.sub(gl).mul(ft.w), rad = lp.xz.div(lp.xz.length().max(1e-3)), sl = ft.yz.length(),
+    seed = fract(sin(ft.x.mul(127.1).add(ft.y.mul(311.7)).add(ft.z.mul(74.7))).mul(43758.5453)).mul(6.2832),
+    ln = lineTSL(h, atan(lp.z, lp.x), normalWorld.x.mul(Math.cos(FWIND)).add(normalWorld.z.mul(Math.sin(FWIND))), rad.dot(ft.yz.div(sl.max(1e-3))), sl, seed),
+    base = materialColor,
+    ic = instanceColor.max(0.05).mul(m.vertexColors ? vertexColor().rgb.max(0.05) : float(1)),
+    snow = vec3(...SNOWC).div(ic),
+    dim = float(1).sub(ln.fringe.mul(0.2));
+   n.colorNode = vec4(mix(base.rgb.mul(dim), snow, ln.snow.mul(smoothstep(0.0, 0.03, h.add(0.02)))), base.a);
+  } catch {
+   n = null;
+  }
+  FOOTM.set(m, n);
+  return n ?? m;
+ },
+ footGeo = g => {
+  const t = new THREE.BufferGeometry();
+  for (const a in g.attributes) t.setAttribute(a, g.attributes[a]);
+  if (g.index) t.setIndex(g.index);
+  t.boundingBox = g.boundingBox; t.boundingSphere = g.boundingSphere; t.userData = g.userData;
+  t.setAttribute('ft', new THREE.InstancedBufferAttribute(new Float32Array(NMAX * 4), 4));
+  return t;
+ };
 const nearMeshes = n => (n?.cast ? [...n.ims, n.cast] : n?.ims ?? []);
 const castFree = n => {
  if (!n?.cast) return;
@@ -1023,11 +1059,15 @@ function nearUpdate(cp, ca, changed) {
    const nn = l.length,
     A = new Float32Array(nn * 16),
     AOA = new Float32Array(nn * 16),
-    Cc = new Float32Array(nn * 3);
+    Cc = new Float32Array(nn * 3),
+    FT = kindOf(s) === 0 && macro.S && !globalThis.fs?.noFootLine ? macro.S.top ?? macro.S.M : null,
+    FA = new Float32Array(nn * 4),
+    FTMP = [0, 0, 0, 0];
    for (let j = 0; j < nn; j++) {
     const i = l[j],
      w = b[i * 4 + 3];
     place(i).toArray(A, j * 16);
+    if (FT) (footData(FT, nv.x, nv.y, nv.z, ns.y, ((w % 512) / 512) * TAU, FTMP), (FTMP[1] *= ns.x / ns.y), (FTMP[2] *= ns.x / ns.y), FA.set(FTMP, j * 4));
     const t = 0.85 + 0.3 * ((((w * 0.6180339) % 1) + 1) % 1);
     (kindOf(s) ? nc.setRGB(t, t * (0.97 + 0.06 * ((w * 0.3819) % 1)), t) : nc.setRGB(1, 1, 1)).toArray(Cc, j * 3);
    }
@@ -1035,6 +1075,7 @@ function nearUpdate(cp, ca, changed) {
     let im = n.ims[pj * 3 + k];
     if (!im) {
      im = new THREE.InstancedMesh(kindOf(s) === 0 || !k ? geoAt(L, k === 1 && leafy(L) ? 0 : k) : thin(L.geo, k === 1 ? 2 : 3), k && leafy(L) ? (kindOf(s) === 0 && !L.own ? snowNear(midMat(L.mat)) : midMat(L.mat)) : L.own || kindOf(s) === 0 ? (kindOf(s) === 0 && leafy(L) && !L.own ? snowNear(L.mats?.[k] ?? L.mat) : (L.mats?.[k] ?? L.mat)) : darkMat(L.mats?.[k] ?? L.mat), NMAX); // a conifer is shown untouched: its own LOD mesh and material, every part at every LOD
+     if (kindOf(s) === 0 && !leafy(L) && !globalThis.fs?.noFootLine) (im.geometry = footGeo(im.geometry)), (im.material = footNear(im.material)), (im.userData.foot = true);
      im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(NMAX * 3), 3);
      im.frustumCulled = false;
      im.receiveShadow = true;
@@ -1045,6 +1086,7 @@ function nearUpdate(cp, ca, changed) {
      n.ims[pj * 3 + k] = im;
     }
     im.castShadow = !LC[s]; /* a light caster stands in for it */
+    if (im.userData.foot) im.geometry.attributes.ft.array.set(FA), (im.geometry.attributes.ft.needsUpdate = true);
     im.instanceMatrix.array.set(A);
     shadowDirty();
     const tn = leafy(L) ? LIFT : !L.own && L.vox?.d && kindOf(s) === 0 ? PINE_BARK : null;
