@@ -311,18 +311,19 @@ export const groundNodes = (m, win, tr) => {
   mixK = mix(0.3, 1, smoothstep(0.28, 0.2, fm).mul(smoothstep(0.1, 0.18, fm)).max(smoothstep(0.4, 0.3, fm).mul(smoothstep(0.2, 0.28, fm)))),
   t = sl.mul(1.08).sub(0.008).add(wallF.mul(0.06)).sub(snowF.mul(0.07)).add(crag.mul(0.05).add(chute).add(rib.mul(0.19)).mul(mixK)).sub(smoothstep(0.1, 0.4, nc).mul(0.025)).add(cvx.clamp(-1, 1).mul(0.1)).sub(rl.mul(0.1)).add(smoothstep(topU.sub(260), topU.sub(40), P.y).mul(r1.mul(0.25).add(0.1))),
  /* only the slope decides, not the layer tint in vc: that sits on the vertices, so its rock ended in saw teeth and left dark grey under the snow */
- rockO = smoothstep(bw.negate().add(0.338), bw.add(0.338), t.add(brk).add(r3.mul(0.02)).add(mx_noise_float(P.div(5.5).add(13.1)).mul(0.045).add(mx_noise_float(P.div(1.7).add(2.7)).mul(0.04)).mul(fd(250, 2800))).add(mx_noise_float(P.div(0.8)).mul(0.012).mul(fd(15, 90)))),
+ /* the rock line is ONE threshold: the old rule's t and the new rule's tN are mixed as inputs (by distance), then a single narrow smoothstep, so every point is rock or snow at every distance, never a half tone */
+ xO = t.add(brk).add(r3.mul(0.02)).add(mx_noise_float(P.div(5.5).add(13.1)).mul(0.045).add(mx_noise_float(P.div(1.7).add(2.7)).mul(0.04)).mul(fd(250, 2800))).add(mx_noise_float(P.div(0.8)).mul(0.012).mul(fd(15, 90))).sub(0.338),
  /* the far rock line (past 400 m, whole by 1100 m): the slope over a fixed 60 m (grTex.w) against a 44 degree line, the 240 m slope (sL) moving it a little (steep surroundings bare sooner, gentle ones keep snow), the 80 m convexity (fs.w: ribs stand out, couloirs hold snow),
-    the sun / wind side a little, then small ragged edges; snow lines on the ledges of the tilted beds (yb = y + .16 x - .11 z, a bed holds snow by its own chance). Faces read as wholes, whole slopes under the line stay clean white */
+    the sun / wind side a little, then small ragged edges. Snow on ledges only where the 5-10 m ground really has a bench (its own slope, fs.xy, well under the line while the 60 m face around it is steep): broken, wide where the bench is wide, opaque, a ragged lower edge, gone before it is under about 1.5 pixels */
   slB = gs4.w.mul(gs4.w).add(1).pow(-0.5).oneMinus(),
   thB = float(1 - Math.cos((44 * Math.PI) / 180)),
-  ybn = P.y.add(P.x.mul(0.16)).sub(P.z.mul(0.11)).add(mx_noise_float(P.div(120).add(4.7)).mul(4)).div(22),
-  jhn = vec3(ybn.floor(), 5.3, 2.7).dot(vec3(12.9898, 78.233, 37.719)).sin().mul(43758.5453).fract(),
-  ledgeN = smoothstep(0.8, 0.95, ybn.fract()).mul(smoothstep(0.35, 0.65, jhn)).mul(smoothstep(-0.25, 0.2, mx_noise_float(vec3(P.x.div(30), P.y.div(200), P.z.div(30)).add(3.3)))).mul(fd(150, 3200)).mul(smoothstep(thB.add(0.4), thB.add(0.2), slB)),
-  tN = slB.add(sL.sub(0.17).mul(0.5).clamp(-0.04, 0.05)).add(fs.w.div(7).clamp(-1, 1).mul(0.034)).add(dot(dd, vec2(0.8, 0.6)).mul(0.012)).add(mx_noise_float(P.div(5.5).add(13.1)).mul(0.012).add(mx_noise_float(P.div(1.7).add(2.7)).mul(0.008)).mul(fd(250, 2800))).sub(ledgeN.mul(0.04)),
-  bwN = mix(0.008, 0.02, smoothstep(300, 5000, dist)),
-  rockN = smoothstep(thB.sub(bwN), thB.add(bwN), tN).mul(ledgeN.mul(0.85).oneMinus()),
-  rockD = mix(rockO, rockN, smoothstep(400, 1100, dist)).mul(rp.oneMinus()),
+  slF = fs.x.mul(fs.x).add(fs.y.mul(fs.y)).add(1).pow(-0.5).oneMinus(),
+  benchN = mx_noise_float(P.div(vec3(2.2, 1.4, 2.2)).add(8.4)).mul(0.04),
+  ledgeN = smoothstep(0.25, 0.15, slF.add(benchN)).mul(smoothstep(thB.mul(0.85), thB.mul(1.05), slB)).mul(smoothstep(-0.3, 0.15, mx_noise_float(vec3(P.x.div(45), P.y.div(14), P.z.div(45)).add(3.3)))).mul(fd(250, 2600)),
+  xN = slB.add(sL.sub(0.17).mul(0.5).clamp(-0.04, 0.05)).add(fs.w.div(7).clamp(-1, 1).mul(0.034)).add(dot(dd, vec2(0.8, 0.6)).mul(0.012)).add(mx_noise_float(P.div(5.5).add(13.1)).mul(0.012).add(mx_noise_float(P.div(1.7).add(2.7)).mul(0.008)).mul(fd(250, 2800))).sub(ledgeN.mul(0.3)).sub(thB),
+  kF = smoothstep(400, 1100, dist),
+  wF = mix(bw, mix(0.005, 0.012, smoothstep(300, 5000, dist)), kF),
+  rockD = smoothstep(wF.negate(), wF, mix(xO, xN, kF)).mul(rp.oneMinus()),
   stB = mx_noise_float(vec3(P.x.div(300), P.y.div(90), P.z.div(300)).add(61)).mul(30).add(P.y).mul(2 * Math.PI / 41).sin(),
   stR = mx_noise_float(vec3(uu.div(9), P.y.div(140), 7.3)).add(mx_noise_float(vec3(uu.div(3.1), P.y.div(60), 2.1)).mul(0.5)),
   strat = stR.mul(0.9).mul(fd(60, 2600)).mul(smoothstep(0.35, 0.6, sl)).mul(0.22).add(1),
