@@ -6,7 +6,7 @@ import { sampler, pickWindow, COARSE } from '../../src/macro/sample.js';
 import { MF } from '../../src/macro/field.js';
 import { buildChunk, selectChunks, baseChunks, NV, NC } from '../../src/macro/chunkgrid.js';
 import { lakeAt } from '../../src/macro/lakeSurf.js';
-import { fillMacro, inWindow } from '../../src/macro/chunkFill.js';
+import { fillMacro, inWindow, edgeGround } from '../../src/macro/chunkFill.js';
 import LOOK from '../../src/macro/presets/look.json' with { type: 'json' };
 const fails = [], ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails.push(m); };
 const seed = 1, g = macroGrid({ seed, size: 10000, mtnH: 1500, mtnScale: 1, erosion: 0.6 }), pw = pickWindow(g), L0 = sampler(g, pw).alt(0, 0), wx = pw.wx, wz = pw.wz;
@@ -22,8 +22,10 @@ import { layerCol } from '../../src/macro/field.js';
 function oldFill(c, out) {
  const lakeLevel = (x, z) => { const gx = x + wx, gz = z + wz; if (S.water(x, z) > 0.5) return null; const id = g.lakeId, u = Math.min(Math.max((gx + HALF) / CELL, 0), N - 1.001), v = Math.min(Math.max((gz + HALF) / CELL, 0), N - 1.001), k = (v | 0) * N + (u | 0), l = Math.max(id[k], id[k + 1], id[k + N], id[k + N + 1]); return l >= 0 ? g.lakes[l].level - L0 : null; };
  const dtl = c.size <= 640, dres = c.size / 32;
- const MiceBase = (x, z) => { const m = S.M(x, z), d = Math.max(Math.abs(x), Math.abs(z)); if (d < 450) return Math.min(m, Ht(x, z) - 3); const lv = lakeLevel(x, z); return lv != null ? Math.max(m, lv) : m; };
- const Mice = (x, z) => { let m = dres > COARSE ? S.Mc(x, z) : S.M(x, z); const d = Math.max(Math.abs(x), Math.abs(z)); if (d < 450) return Math.min(m, Ht(x, z) - 3); const lv = lakeLevel(x, z); if (lv != null) return Math.max(m, lv); return dtl ? S.top(x, z, dres) : m; };
+ const MiceBase0 = (x, z) => { const m = S.M(x, z), d = Math.max(Math.abs(x), Math.abs(z)); if (d < 450) return edgeGround(Ht, x, z, m); const lv = lakeLevel(x, z); return lv != null ? Math.max(m, lv) : m; };
+ const Mice0 = (x, z) => { let m = dres > COARSE ? S.Mc(x, z) : S.M(x, z); const d = Math.max(Math.abs(x), Math.abs(z)); if (d < 450) return edgeGround(Ht, x, z, m); const lv = lakeLevel(x, z); if (lv != null) return Math.max(m, lv); return dtl ? S.top(x, z, dres) : m; };
+ const out2 = f => (x, z) => (Math.max(Math.abs(x), Math.abs(z)) >= 450 ? edgeGround(Ht, x, z, f(x, z)) : f(x, z)); /* the window edge blend (chunkFill.js edgeGround) outside the border too */
+ const MiceBase = out2(MiceBase0), Mice = out2(Mice0);
  Mice.base = MiceBase;
  const r = buildChunk(Mice, lyr, c.x0, c.z0, c.size, out), { pos, col } = out;
  for (let p = 0; p < NC * NC; p++) { const x = pos[p * 3], z = pos[p * 3 + 2]; if (Math.max(Math.abs(x), Math.abs(z)) < 450) continue; const k = lakeLevel(x, z) != null ? 1 : S.flow(x, z) >= 400 ? 2 : 0; if (k === 1) for (let i = 0; i < 3; i++) col[p * 3 + i] = LOOK.ice[i]; else if (k === 2) for (let i = 0; i < 3; i++) col[p * 3 + i] *= LOOK.river; }

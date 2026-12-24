@@ -109,19 +109,22 @@ function river(T, H, rnd) {
  for (let it = 0; it < 3; it++) { const Q2 = [P[0]]; for (let i = 0; i < P.length - 1; i++) { const a = P[i], b = P[i + 1]; Q2.push([.75 * a[0] + .25 * b[0], .75 * a[1] + .25 * b[1]], [.25 * a[0] + .75 * b[0], .25 * a[1] + .75 * b[1]]); } Q2.push(P.at(-1)); P = Q2; }
  }
  let R = [P[0]], acc = 0; for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]); while (acc + 1 <= l && R.length < 2040) { acc += 1; R.push([a[0] + (b[0] - a[0]) * acc / l, a[1] + (b[1] - a[1]) * acc / l]); } acc -= l; if (R.length >= 2040) break; } // 1 m steps
- const L0 = R.length; if (L0 < (T.riverPath?.length > 1 ? 45 : 80)) return null;
+ const L0 = R.length; if (L0 < (T.riverEdge ? 18 : T.riverPath?.length > 1 ? 45 : 80)) return null;
  R = R.map((q, i) => { const a = R[Math.max(0, i - 2)], b = R[Math.min(L0 - 1, i + 2)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, o = (T.riverPath?.length > 1 ? 0 : 9) * n2(i / 80, 7) * sstep(0, 50, i) * sstep(0, 50, L0 - 1 - i); return [q[0] - (b[1] - a[1]) / l * o, q[1] + (b[0] - a[0]) / l * o]; }); // meanders
- for (let it = 0; it < 6; it++) for (let i = 1; i < L0 - 1; i++) R[i] = [0, 1].map(d => R[i - 1][d] * .25 + R[i][d] * .5 + R[i + 1][d] * .25);
+ for (let it = 0; it < (T.riverEdge ? 1 : 6); it++) for (let i = 1; i < L0 - 1; i++) R[i] = [0, 1].map(d => R[i - 1][d] * .25 + R[i][d] * .5 + R[i + 1][d] * .25);
  const ev = (a, b) => { let s = 0; for (let i = a; i < b; i++) s += H(R[i][0], R[i][1]); return s / (b - a); };
- if (ev(0, 40) < ev(L0 - 40, L0)) R.reverse(); // flows from the higher end
+ { const q = Math.min(40, L0 >> 1); if (ev(0, q) < ev(L0 - q, L0)) R.reverse(); } // flows from the higher end
  const L = R.length, X = Float32Array.from(R, q => q[0]), Z = Float32Array.from(R, q => q[1]), tx = new Float32Array(L), tz = new Float32Array(L), w = new Float32Array(L), bed = new Float32Array(L), raw = Float32Array.from(R, q => H(q[0], q[1]));
  for (let i = 0; i < L; i++) { const a = Math.max(0, i - 1), b = Math.min(L - 1, i + 1), l = Math.hypot(X[b] - X[a], Z[b] - Z[a]) || 1; tx[i] = (X[b] - X[a]) / l; tz[i] = (Z[b] - Z[a]) / l; }
  let hm = 1e9, wm = 0; const lakeEnd = lk && Math.hypot(X[L - 1] - T.lakeX, Z[L - 1] - T.lakeZ) < T.lakeR * 1.5;
  for (let i = 0; i < L; i++) {
   let s = 0, c = 0; for (let o = -25; o <= 25; o++) { const j = i + o; if (j >= 0 && j < L) { s += raw[j]; c++; } } hm = Math.min(hm - .003, s / c);
-  w[i] = cl(W * (.85 + .3 * (.5 + .5 * n2(i / 60, 21))) * (.85 + .3 * i / L) * (1 + .1 * n2(i / 11, 51) + .05 * n2(i / 3.5, 52)), 3.5, 15); /* + ragged width, so the banks are never parallel */ wm = Math.max(wm, w[i]);
+  { /* a macro river: the width the macro ribbon has at each end (T.riverWE), eased by distance along; the ragged variation dies out to the edge so both sides have the same width there */
+   const dd = Math.max(Math.abs(X[i]), Math.abs(Z[i])), me = T.riverEdge ? sstep(380, 450, dd) : 0, we = T.riverWE, ds = Math.hypot(X[i] - T.riverPath?.[0]?.[0], Z[i] - T.riverPath?.[0]?.[1]), de = Math.hypot(X[i] - T.riverPath?.at(-1)?.[0], Z[i] - T.riverPath?.at(-1)?.[1]), Wi = we && ds + de > 1e-3 ? (we[0] * de + we[1] * ds) / (ds + de) : W;
+   const v = Wi * (.85 + .3 * (.5 + .5 * n2(i / 60, 21))) * (.85 + .3 * i / L) * (1 + .1 * n2(i / 11, 51) + .05 * n2(i / 3.5, 52));
+   w[i] = cl(Wi + (v - Wi) * (1 - me), 3.5, T.riverEdge ? 30 : 15); } /* + ragged width, so the banks are never parallel */ wm = Math.max(wm, w[i]);
   bed[i] = hm - (1.2 + .6 * (.5 + .5 * n2(i / 40, 41))) * (lakeEnd ? sstep(0, 12, L - 1 - i) : 1); }
- if (T.riverEdge) for (let i = 0; i < L; i++) bed[i] += (flatLake(T, X[i], Z[i], MF.M(X[i], Z[i])) + .25 - (T.riverIce ? .09 : .75) - bed[i]) * sstep(410, 450, Math.max(Math.abs(X[i]), Math.abs(Z[i]))); // macro river (3b): over the blend band the ice rises to the macro ribbon (M + 0.25 m)
+ if (T.riverEdge) for (let i = 0; i < L; i++) { const hw = w[i] / 2, nx = -tz[i], nz = tx[i], fm = (x, z) => flatLake(T, x, z, MF.M(x, z)), lv = Math.min(fm(X[i], Z[i]), fm(X[i] + nx * hw, Z[i] + nz * hw), fm(X[i] - nx * hw, Z[i] - nz * hw)); /* the macro ribbon lies .25 over the lowest of centre and both banks */ bed[i] += (lv + .25 - (T.riverIce ? .09 : .75) - bed[i]) * sstep(410, 450, Math.max(Math.abs(X[i]), Math.abs(Z[i]))); } // macro river (3b): over the blend band the ice rises to the macro ribbon (M + 0.25 m)
  return { x: X, z: Z, tx, tz, w, bed, n: L, river: true, slump: !!T.macro, open: !T.riverIce, ex: Math.max(0, wm / 2 - 1.5) };
 }
 
@@ -134,20 +137,28 @@ function near(x, z, R = 8.6) { // nearest stream segment within R m (8.6 + a riv
 // ice strip texture: u across (-1..1 over the channel), v along. Layers: snow-covered ice (drifts, thicker at the banks), dark clear ice with two crack sets and bubbles,
 // a few open dark-water riffles with a thin grey ice rim. Plain colour / roughness / normal maps (the tracer reads no nodes).
 function iceTex(THREE, n2, L, ae) {
- const W = 64, Hh = Math.min(2048, Math.max(256, Math.ceil(L / .2))), mk = () => Object.assign(document.createElement('canvas'), { width: W, height: Hh }), [cc, rr, nn] = [0, 1, 2].map(mk), [ic, ir, inn] = [cc, rr, nn].map(c => c.getContext('2d').createImageData(W, Hh)), HI = new Float32Array(W * Hh), col = [0, 0, 0], mix = (r, g, b, f) => { col[0] += (r - col[0]) * f; col[1] += (g - col[1]) * f; col[2] += (b - col[2]) * f; };
- for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) {
-  const c = (i + .5) / W * 2 - 1, s = (1 - (j + .5) / Hh) * L, ac = Math.abs(c), o = (j * W + i) * 4;
-  const dr = n2(s / 6 + 3, c * 1.3) * .6 + n2(s / 2.2 - 9, c * 3.5) * .3 + n2(s / 40 + 5, .5) * .35 + n2(s / 60 + 2, 7) * .3, thr = .6 - .6 * ac * ac;
+ /* texels of 0.1 m both ways (the strip was 64 wide and 2048 long over the whole course: 28 x 60 cm texels, which smeared into long streaks). A course over 80 m repeats one 80 m tile (the uv runs in metres, seamless: the tile end is cross-faded into its start), so memory stays about what it was */
+ const W = Math.max(32, Math.min(256, Math.round(2 * ae / .1))), TL = Math.min(L, 80), tiled = L > 80, Hh = Math.max(64, Math.ceil(TL / .1)), mk = () => Object.assign(document.createElement('canvas'), { width: W, height: Hh }), [cc, rr, nn] = [0, 1, 2].map(mk), [ic, ir, inn] = [cc, rr, nn].map(c => c.getContext('2d').createImageData(W, Hh)), HI = new Float32Array(W * Hh), col = [0, 0, 0], mix = (r, g, b, f) => { col[0] += (r - col[0]) * f; col[1] += (g - col[1]) * f; col[2] += (b - col[2]) * f; };
+ const F = (s, c) => { /* colour, roughness and height at s metres along, c across (-1..1) */
+  const ac = Math.abs(c);
+  const DR = (s, c) => n2(s / 6 + 3, c * 1.3) * .6 + n2(s / 2.2 - 9, c * 3.5) * .3 + n2(s / 40 + 5, .5) * .35 + n2(s / 60 + 2, 7) * .3, dr = DR(s, c), thr = .6 - .6 * ac * ac;
+  /* drifts: one wind for the whole course (across the channel, a little downstream). The edge of a drift is soft on the windward side (the field rises along the wind: about 0.5 m) and crisp on the lee side (it drops along the wind: about 7 cm). The distance to the edge is the field over its gradient in metres */
+  const e = .25, ds = (DR(s + e, c) - DR(s - e, c)) / (2 * e), dx = (DR(s, c + e / ae) - DR(s, c - e / ae)) / (2 * e), gl = Math.hypot(ds, dx) || 1e-4, wc = (ds * .35 + dx * -.94) / gl, hw = .07 + .43 * sstep(-.3, .3, wc), dd = (dr - thr) / gl, dft = sstep(-hw, hw, dd);
   const rf = n2(s / 3.2 + 40, c * 1.6 + 4) * .7 + n2(s / 9 + 11, c * .8) * .4, th = sstep(.62, .7, rf) * sstep(1, .55, ac), rim = sstep(.57, .62, rf) * (1 - th) * sstep(1, .55, ac);
-  const sn = Math.max(sstep(thr - .05, thr + .2, dr), sstep(.86, .97, ac) * (.65 + .35 * n2(s * 3, 9))) * (1 - th), g = n2(s * 8, c * 20) * 3;
-  const k1 = n2(s * .9 + 7, c * 5), k2 = n2(s * .5 - c * 2.5 + 20, c * 7 + 1), cr = Math.max((1 - Math.abs(k1)) ** 30 * .9, (1 - Math.abs(k2)) ** 30 * .7) * (1 - sn) * (1 - th) * (.5 + .5 * sstep(-.2, .4, n2(s / 7, c))), tn = n2(s / 3 + 3, c * 3) * .6 + n2(s * 2, c * 9) * .4, bb = sstep(.82, .94, n2(s * 9, c * 30)) * .5;
+  const sn = Math.max(dft, sstep(.86, .97, ac) * (.65 + .35 * n2(s * .9 + c * 8, 9 + s * .3))) * (1 - th), g = n2(s * 3, c * 9) * 3;
+  const xm = c * ae, k1 = n2((s * .8 + xm * .45) / 1.4 + 7, (xm * .7 - s * .4) / 1.4), k2 = n2((s * .5 - xm * .6) / 2.1 + 20, (xm * .5 + s * .55) / 2.1 + 1), cr = Math.max((1 - Math.abs(k1)) ** 40 * .9, (1 - Math.abs(k2)) ** 40 * .7) * sstep(.28, .56, n2(s / 11 + 30, xm / 6 + 5)) /* cracks only in patches */ * (1 - sn) * (1 - th) * (.5 + .5 * sstep(-.2, .4, n2(s / 7, c))), tn = n2(s / 3 + 3, c * 3) * .6 + n2(s * 1.5, c * 6) * .4, bb = sstep(.82, .94, n2(s * 3.3, c * 14)) * .5;
   col[0] = 38 + 4 * tn; col[1] = 46 + 4 * tn; col[2] = 54 + 4 * tn; mix(165, 175, 184, bb * (1 - sn)); mix(205, 212, 220, cr); mix(88, 98, 106, rim); mix(8, 20, 24, th); mix(SNOW[0] * 255 + g, SNOW[1] * 255 + g, SNOW[2] * 255 + g, sn * .92);
-  let ro = (.1 + .03 * n2(s * 4, c * 10) + .3 * bb + .45 * cr) * (1 - sn) + .85 * sn; ro = ro * (1 - th) + .03 * th; ro += (.4 - ro) * rim;
-  ic.data[o] = col[0]; ic.data[o + 1] = col[1]; ic.data[o + 2] = col[2]; ic.data[o + 3] = 255; ir.data[o + 1] = ro * 255; ir.data[o + 3] = 255; HI[j * W + i] = sn * (.05 + .02 * n2(s * 3, c * 6)) - th * .02 - cr * .004 + rim * .01 + n2(s * 20, c * 40) * .001;
+  let ro = (.1 + .03 * n2(s * 2.5, c * 8) + .3 * bb + .45 * cr) * (1 - sn) + .85 * sn; ro = ro * (1 - th) + .03 * th; ro += (.4 - ro) * rim;
+  return [col[0], col[1], col[2], ro, sn * (.05 + .02 * n2(s * 2, c * 5)) - th * .02 - cr * .004 + rim * .01 + n2(s * 4, c * 12) * .001];
+ };
+ for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) {
+  const c = (i + .5) / W * 2 - 1, s = (1 - (j + .5) / Hh) * TL, o = (j * W + i) * 4, w = tiled ? sstep(.8, 1, s / TL) : 0, A = F(s, c), B = w > 0 ? F(s - TL, c) : A, V = A.map((v, k) => v + (B[k] - v) * w);
+  ic.data[o] = V[0]; ic.data[o + 1] = V[1]; ic.data[o + 2] = V[2]; ic.data[o + 3] = 255; ir.data[o + 1] = V[3] * 255; ir.data[o + 3] = 255; HI[j * W + i] = V[4];
  }
- const pa = 2 * ae / W, ps = L / Hh;
- for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) { const p = j * W + i, gx = (HI[p - (i > 0)] - HI[p + (i < W - 1)]) / (2 * pa), gy = (HI[p + W * (j < Hh - 1)] - HI[p - W * (j > 0)]) / (2 * ps), l = Math.hypot(gx, gy, 1); const d = inn.data; d[p * 4] = (gx / l * .5 + .5) * 255; d[p * 4 + 1] = (gy / l * .5 + .5) * 255; d[p * 4 + 2] = (.5 / l + .5) * 255; d[p * 4 + 3] = 255; }
- const T = [cc, rr, nn].map((c, m) => { c.getContext('2d').putImageData([ic, ir, inn][m], 0, 0); const t = new THREE.CanvasTexture(c); t.anisotropy = 8; t.colorSpace = m ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.userData.own = true; /* main.js clear(shore) frees own textures */ return t; });
+ const pa = 2 * ae / W, ps = TL / Hh, jm = j => (tiled ? (j + Hh) % Hh : Math.max(0, Math.min(Hh - 1, j)));
+ for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) { const p = j * W + i, gx = (HI[p - (i > 0)] - HI[p + (i < W - 1)]) / (2 * pa), gy = (HI[jm(j + 1) * W + i] - HI[jm(j - 1) * W + i]) / (2 * ps), l = Math.hypot(gx, gy, 1); const d = inn.data; d[p * 4] = (gx / l * .5 + .5) * 255; d[p * 4 + 1] = (gy / l * .5 + .5) * 255; d[p * 4 + 2] = (.5 / l + .5) * 255; d[p * 4 + 3] = 255; }
+ const T = [cc, rr, nn].map((c, m) => { c.getContext('2d').putImageData([ic, ir, inn][m], 0, 0); const t = new THREE.CanvasTexture(c); t.anisotropy = 8; t.colorSpace = m ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.userData.own = true; /* main.js clear(shore) frees own textures */ if (tiled) t.wrapT = THREE.RepeatWrapping; return t; });
+ T.tl = tiled ? TL : 0; /* metres of one tile along the flow, 0 = the texture covers the whole course */
  return T;
 }
 
@@ -362,6 +373,7 @@ function rvRockGeo(TH, rocks, s, n2, y0) {
 
 export const GT = {
  snk: null, ms: 0, lens: () => ST?.str.map(s => s.n),
+ rivers: () => ST?.str.filter(q => q.river) ?? [], /* every river of the window: x, z, w, bed arrays (tools/graph/macro-window-edge-check.mjs) */
  // the river's centre line every 4 m: [x, z, normal x, normal z, half width]
  rpts() { const s = ST?.str.find(q => q.river); return s ? [...Array(s.n >> 2)].map((_, k) => [s.x[k * 4], s.z[k * 4], -s.tz[k * 4], s.tx[k * 4], s.w[k * 4] / 2]) : []; },
  // distance (m) from a point to the river's water edge (negative on the water), 99 beyond ~16 m
@@ -386,7 +398,7 @@ export const GT = {
  prep(T, noise, H) { 
   const t0 = performance.now(); T0 = T; ST = null; MF.bank = null; HFN = H; this.snk = null; EC.f = erode(T, noise); this.ms = performance.now() - t0; T = riverT(T); if (!T || !T.stream && !T.river) return; // world.on: only the macro river (3b), no auto-streams
   const str = T.stream ? trace(T, H, mul(T.seed * 977 + 13)) : [], cells = new Array(G * G);
-  if (T.river) { const rv = river(T, H, mul(T.seed * 641 + 29)); rv && str.push(rv); } str.forEach((s, k) => { const rr = s.river ? 2 : 1; for (let i = 0; i < s.n; i++) { const cx = (s.x[i] + 450) / CS | 0, cz = (s.z[i] + 450) / CS | 0; for (let b = -rr; b <= rr; b++) for (let a = -rr; a <= rr; a++) { const x = cx + a, z = cz + b; if (x < 0 || z < 0 || x >= G || z >= G) continue; (cells[z * G + x] ??= []).push(k << 11 | i); } } });
+  if (T.river) { const rv = river(T, H, mul(T.seed * 641 + 29)); rv && str.push(rv); } (T.riverMore ?? []).forEach((r, k) => { const rv = river({ ...T, riverPath: r.path, riverW: Math.min(30, Math.max(4, r.w)), riverWE: r.we }, H, mul(T.seed * 641 + 29 + 97 * (k + 1))); rv && str.push(rv); }); str.forEach((s, k) => { const rr = s.river ? 2 : 1; for (let i = 0; i < s.n; i++) { const cx = (s.x[i] + 450) / CS | 0, cz = (s.z[i] + 450) / CS | 0; for (let b = -rr; b <= rr; b++) for (let a = -rr; a <= rr; a++) { const x = cx + a, z = cz + b; if (x < 0 || z < 0 || x >= G || z >= G) continue; (cells[z * G + x] ??= []).push(k << 11 | i); } } });
   if (str.length) ST = { str, cells, on: false };
   MF.bank = ST && str.some(s => s.slump) ? (x, z) => { if (!near(x, z, 40)) return 1; const s = ST.str[Q.k]; return s.slump ? sstep(lerp(s.w[Q.i], s.w[Q.i + 1], Q.t) / 2 + 8, lerp(s.w[Q.i], s.w[Q.i + 1], Q.t) / 2 + 24, Q.d) : 1; } : null;
  },
@@ -396,6 +408,7 @@ export const GT = {
   for (let i = 0; i < b0.length / 3; i++) { near(b0[i * 3], b0[i * 3 + 2]) && Q.d < (T0?.macro && ST.str[Q.k >> 11].river ? 5.8 : 3.2) + Q.ex && sk.add(i); } this.snk = [...sk]; c.carve(); // vertices within 5.8 m (the slumped wall is up to 3.7 m wide) sink 3 m under the ribbon
   ST.str.forEach(s => {
    const wide = !!(T0?.macro && s.river), Hs = wide ? Hg : H, /* a macro river: the ground as drawn (the 3 m grid under the window blend, with the cut) - the plain H is not what stands there */ L = s.n, FAR = [1.3, 2.4, 4.2, 5.4, 6.6, 7.6, 8.6].map(o => o + s.ex), M = 1 + 2 * (8 + FAR.length), P = new Float32Array(L * M * 3), C = new Float32Array(L * M * 3), U = new Float32Array(L * M * 2), I = new Uint32Array((L - 1) * (M - 1) * 6);
+   const LP = new Float32Array(L * 6); /* per station and side: snow lip thickness, overhang, sag (applied after the column smoothing) */
    for (let i = 0; i < L; i++) {
     const nx = -s.tz[i], nz = s.tx[i], a = s.w[i] / 2, bed = s.bed[i], at = (o, sg) => [s.x[i] + nx * o * sg, s.z[i] + nz * o * sg];
     const side = sg => {
@@ -416,14 +429,22 @@ export const GT = {
       crest = .5 * (top + Hs(cx, cz)) + .05 + .05 * n2(i / 4, sg * 1.9 + 3) - cb * .1,
       /* a wall row follows the ground H the trees and the walker stand on (cut() gives the same 35 degree slump) to within 3 cm below it: a row is lifted to H - 3 cm, never lowered */
       hr = (o, y, tt, sc) => { const g = Hs(...at(o, sg)); return [o, Math.min(Math.max(y, Math.min(g, bed + .7 * Math.max(0, o - a)) - .03), g + .08), tt, sc]; }, /* within [the ground (never above the 35 degree slump) - 3 cm, the ground + 8 cm]: a row above the ground made a step down to the next ground row */ /* the ground, but never above the cut's own 35 degree slump from the water edge (the 3 m grid smears a 2 m step into a wall at the first row) */
+      /* snow lip with real thickness (wide banks): the tip row splits in three (dark recess under the slab, the slab front, the roll), all at one place here so the column smoothing leaves them alone; the thickness, overhang and sag are put on after the smoothing */
+      tipR = hr(ab + run * .95 - lip * .3, top - .12 - cb * .22, 2, 0),
+      gp = sstep(.5, .92, n2(i / 5 + 120, sg * 2.2 + 17)),
+      br = Math.max(cb, gp),
+      brs = [1, 2, 3, 2, 1].reduce((u, w, k) => u + w * Math.max(sstep(.55, .78, n2((i + k - 2) / 6 + 40, sg * 2.9 + 13)), sstep(.5, .92, n2((i + k - 2) / 5 + 120, sg * 2.2 + 17))), 0) / 9, /* the broken stretches fade in over a few stations */
+      th = (.2 + .28 * (.5 + .5 * n2(i / 5.2 + 130, sg * 3.3 + 21))) * (1 - .85 * brs),
+      ov = (.12 + .22 * (.5 + .5 * n2(i / 5.5 + 140, sg * 4.1 + 23))) * (1 - brs),
+      sag = .14 * sstep(-.2, .6, n2(i / 7 + 150, sg * 1.9 + 29)) * (1 - brs) + .05 * (.5 + .5 * n2(i / 1.7 + 160, sg * 5.3)),
       rows = [
        ...(wide ? [
 [a * .5, bed + .02, 1, 0],
        [ab + .1, bed + .04, 1, 0],
-       hr(ab + .1 + run * .2 + wob(.2, 1), bed + .22 * hg + ledge(.2, 1), 1, .05),
        hr(ab + run * .46 + wob(.4, 2), bed + .5 * hg + ledge(.5, 2), 1, .25),
        hr(ab + run * .76 + wob(.7, 3), bed + .78 * hg + ledge(.8, 3), 1, .5),
-       hr(ab + run * .95 - lip * .3, top - .12 - cb * .22, 1, .85 * (1 - cb) + .1),
+       tipR,
+       [tipR[0], tipR[1], br > .5 ? 1 : 0, br > .5 ? .1 : 1],
        hr(ab + run + .12 + cb * .3 + .1 * n2(i / 2.2 + 55, sg * 1.7), top + .04 - cb * .1 + .09 * n2(i / 3.1 + 61, sg * 2.1) + .04 * n2(i / .9, sg + 9), 0, 1),
        hr(ab + run + .55 + cb * .3 + .18 * n2(i / 3.4 + 77, sg * 2.6), crest + .1 * n2(i / 4.3 + 83, sg * 1.3) + .05 * n2(i / 1.3 + 3, sg * 4.1), 0, 1),
        ] : [
@@ -444,42 +465,71 @@ export const GT = {
        fl = 1 - sstep(4 + s.ex, 8.6 + s.ex, o2);
       rows.push([o2, g + (f - g) * fl + .01 + .07 * n2(x / 2.3, z / 2.3) * fl, 0, 0]);
      });
+     if (wide) LP.set([th, ov, sag], (i * 2 + (sg < 0 ? 0 : 1)) * 3);
      return rows;
     };
     const R = side(-1).reverse().map(([o, y, t, sc]) => [-o, y, t, sc]).concat([[0, bed, 1, 0]], side(1));
+    /* soil shows only in patches (about a third of the bank): the outer side of a bend (undercut), tall banks, and a slow noise; elsewhere the snow runs down to the ice */
+    const i3 = Math.min(L - 1, i + 3), i0 = Math.max(0, i - 3), kb = (s.tx[i3] - s.tx[i0]) * nx + (s.tz[i3] - s.tz[i0]) * nz,
+     sF = [-1, 1].map(sg => .5 + .5 * n2(i / 21 + 200, sg * 3.7 + 31) + .28 * sstep(.005, .05, -sg * kb) + .14 * sstep(1.6, 3, R[sg < 0 ? 0 : R.length - 1][1] - bed) - .27);
     R.forEach(([o, y, t, sc], j) => {
      const [x, z] = at(o, 1),
       q = (i * M + j) * 3,
       hh = y - bed,
       kk = sstep(.08, .3, hh);
-     let col0 = tCol(x, z, y);
+     let col0 = tCol(x, z, y), pv = 1;
      if (t) {
       /* bank face: dark soil in strata with rusty root seams, snow draped in patches that thickens toward the cornice */
       const st = n2(i / 11 + 70, hh * 7 + o * .3),
        pt = .6 * n2(i / 4 + 20, hh * 2.5 + o) + .4 * n2(i / 1.9 + 33, hh * 4 + o * 1.5),
        rt = sstep(.55, .9, n2(i / 2 + 90, hh * 3 + o)) * .8,
-       sf = sstep(.1, .9, pt + (sc - .5) * 1.5) * kk * .8;
+       sf = sstep(.1, .9, pt + (sc - .5) * 1.5) * kk * .8,
+       PP = pv = t === 2 ? 1 : sstep(.5, .58, sF[o < 0 ? 0 : 1] + .14 * n2(i / 1.6 + 210, hh * 3.5 + o * .7)), /* 1 in a soil patch */
+       stn = sstep(.72, .86, n2(i / .8 + 230, hh * 5 + o * 2.3)), dust = sstep(.55, .85, n2(i / .9 + 240, hh * 6 + o)) * .75,
+       sn0 = col0.map((v, d) => v * [.96, .98, 1][d]); /* the snow on the wall is the ground's own snow colour, not a grey */
       col0 = [.1, .085, .07].map((v, d) => {
-       const sv = (v + kk * [.13, .08, .06][d] * (.7 + .5 * st)) * (1 - .5 * rt);
-       return sv + ([.5, .56, .66][d] - sv) * sf;
+       const sv = ((v + kk * [.13, .08, .06][d] * (.7 + .5 * st)) * (1 - .5 * rt)) * (1 - stn * .5) + stn * [.3, .29, .27][d] * .5;
+       if (t === 2) return sv * .45;
+       const so = sv + (sn0[d] - sv) * Math.max(sf, dust);
+       return sn0[d] * (1 - PP) * .97 + so * PP;
       });
      }
-     const wet = t ? (1 - sstep(.12, .42, Math.abs(hh - .75))) * (.55 + .45 * n2(i / 3, o * .5 + 3)) * .8 : 0,
+     const wet = t ? (1 - sstep(.12, .42, Math.abs(hh - .75))) * (.55 + .45 * n2(i / 3, o * .5 + 3)) * .8 * pv : 0,
       col = col0.map(v => v + (.04 - v) * wet);
      P.set([x, y, z], q);
      C.set(col, q);
      U.set([.5 + x / 900, .5 - z / 900], (i * M + j) * 2);
     });
    }
+   /* lumps, not teeth: the rows are built station by station from noise and the ground under them, which at 1 m spacing turns the bank edge into a row of 0.5-1.5 m teeth (bends of 50-60 degrees between neighbours). Every column but the bed, the centre and the outer ground rows is smoothed along the stations (offset across the stream and height, 7 stations: features under about 4 m go, the bends and the slow width stay); the lip rows are only smoothed where the macro world's slumped bank is built (wide) */
+   if (wide) {
+    const KW = [1, 2, 3, 4, 3, 2, 1], KS = 16, JS = [], C0 = 8 + FAR.length; for (let j = 0; j < M; j++) if (j >= 2 && j <= 2 * (8 + FAR.length) - 2 && j !== C0) JS.push(j);
+    const off = new Float32Array(L), hy = new Float32Array(L);
+    for (const j of JS) {
+     if (Math.abs(j - C0) > 8) continue; /* the 8 rows each side of the centre: bed to crest; the FAR rows keep following the ground */
+     for (let i = 0; i < L; i++) { const q = (i * M + j) * 3; off[i] = (P[q] - s.x[i]) * -s.tz[i] + (P[q + 2] - s.z[i]) * s.tx[i]; hy[i] = P[q + 1]; }
+     for (let i = 0; i < L; i++) { let so = 0, sh = 0, sw = 0; for (let k = -3; k <= 3; k++) { const ii = i + k; if (ii < 0 || ii >= L) continue; const w = KW[k + 3]; so += w * off[ii]; sh += w * hy[ii]; sw += w; } const q = (i * M + j) * 3, o = so / sw; P[q] = s.x[i] - s.tz[i] * o; P[q + 2] = s.z[i] + s.tx[i] * o; P[q + 1] = sh / sw; }
+    }
+   }
+   if (wide) {
+    /* the lip: dark recess under the slab, the slab front overhangs the soil, the roll sags */
+    const C0 = 8 + FAR.length, ob = (q, i, sn) => ((P[q] - s.x[i]) * -s.tz[i] + (P[q + 2] - s.z[i]) * s.tx[i]) * sn, put = (q, i, sn, o, y) => { P[q] = s.x[i] - s.tz[i] * o * sn; P[q + 2] = s.z[i] + s.tx[i] * o * sn; P[q + 1] = y; };
+    for (let i = 0; i < L; i++) for (let sd = 0; sd < 2; sd++) {
+     const sn = sd ? 1 : -1, [th, ov, sag] = [LP[(i * 2 + sd) * 3], LP[(i * 2 + sd) * 3 + 1], LP[(i * 2 + sd) * 3 + 2]], qR = (i * M + C0 + sn * 5) * 3, qE = qR + sn * 3 * M * 0 + sn * 3, qL = qR + sn * 6, oR = ob(qR, i, sn), yR = P[qR + 1], oL = ob(qL, i, sn), yL = P[qL + 1];
+     put(qR, i, sn, oR + th * .4, yR - th);
+     put(qE, i, sn, oR - ov, yR - th * .4 - sag);
+     put(qL, i, sn, oL, yL);
+    }
+   }
    for (let i = 0, n = 0; i < L - 1; i++) for (let j = 0; j < M - 1; j++) { const A = i * M + j, B = (i + 1) * M + j; I.set([A, A + 1, B, B, A + 1, B + 1], n); n += 6; }
    const g = new TH.BufferGeometry(); g.setAttribute('position', new TH.BufferAttribute(P, 3)); g.setAttribute('color', new TH.BufferAttribute(C, 3)); g.setAttribute('uv', new TH.BufferAttribute(U, 2)); g.setIndex(new TH.BufferAttribute(I, 1)); g.computeVertexNormals();
    const m = new TH.Mesh(g, snow); m.castShadow = m.receiveShadow = true; group.add(m);
    // ice strip, .09 m over the bed, the full channel width
-   const wa = s.w.reduce((u, v) => u + v, 0) / L / 2, ae = wa + (s.open ? .35 : .05), rocks = s.river ? rvRocks(s, mul(T0.seed * 131 + 7)) : [], [tx, rx, nx] = s.open ? rvTex(TH, n2, L, ae, rocks) : iceTex(TH, n2, L, ae), K = 9, IP = new Float32Array(L * K * 3), IU = new Float32Array(L * K * 2), II = new Uint32Array((L - 1) * (K - 1) * 6);
-   for (let i = 0; i < L; i++) { const e = s.w[i] / 2 + (s.open ? .35 : .05); for (let j = 0; j < K; j++) { const u = j / (K - 1), o = (u * 2 - 1) * e; IP.set([s.x[i] - s.tz[i] * o, s.bed[i] + (s.open ? .75 : .09), s.z[i] + s.tx[i] * o], (i * K + j) * 3); IU.set([u, i / (L - 1)], (i * K + j) * 2); } }
+   const wa = s.w.reduce((u, v) => u + v, 0) / L / 2, ae = wa + (s.open ? .35 : .05), rocks = s.river ? rvRocks(s, mul(T0.seed * 131 + 7)) : [], TX = s.open ? rvTex(TH, n2, L, ae, rocks) : iceTex(TH, n2, L, ae), [tx, rx, nx] = TX, K = 9, IP = new Float32Array(L * K * 3), IU = new Float32Array(L * K * 2), IC = new Float32Array(L * K * 3), II = new Uint32Array((L - 1) * (K - 1) * 6);
+   for (let i = 0; i < L; i++) { const e = s.w[i] / 2 + (s.open ? .35 : .05); for (let j = 0; j < K; j++) { const u = j / (K - 1), o = (u * 2 - 1) * e; IP.set([s.x[i] - s.tz[i] * o, s.bed[i] + (s.open ? .75 : .09), s.z[i] + s.tx[i] * o], (i * K + j) * 3); IU.set([u, TX.tl ? i / TX.tl : i / (L - 1)], (i * K + j) * 2); const vv = TX.tl ? .9 + .1 * (.5 + .5 * n2(i / 37 + 300, u * .7 + 5)) * (.7 + .3 * n2(i / 13 + 330, u * 2 + 1)) / .85 : 1; IC.set([Math.min(1, vv * .985), Math.min(1, vv), 1], (i * K + j) * 3); } } /* a second, slow noise by course metres hides the 80 m repeat of the tile */
    for (let i = 0, n = 0; i < L - 1; i++) for (let j = 0; j < K - 1; j++) { const A = i * K + j, B = (i + 1) * K + j; II.set([A, A + 1, B, B, A + 1, B + 1], n); n += 6; }
-   const ig = new TH.BufferGeometry(); ig.setAttribute('position', new TH.BufferAttribute(IP, 3)); ig.setAttribute('uv', new TH.BufferAttribute(IU, 2)); ig.setIndex(new TH.BufferAttribute(II, 1)); ig.computeVertexNormals();
-   const im = new TH.Mesh(ig, s.open ? new TH.MeshPhysicalMaterial({ map: tx, roughnessMap: rx, roughness: 1, metalness: 0, ior: 1.33, normalMap: nx, normalScale: new TH.Vector2(1.2, 1.2), polygonOffset: true, polygonOffsetFactor: -2 }) : new TH.MeshPhysicalMaterial({ map: tx, roughnessMap: rx, roughness: 1, ior: 1.31, normalMap: nx, normalScale: new TH.Vector2(1, 1), polygonOffset: true, polygonOffsetFactor: -2 })); im.receiveShadow = true; group.add(im);
+   const ig = new TH.BufferGeometry(); ig.setAttribute('position', new TH.BufferAttribute(IP, 3)); ig.setAttribute('uv', new TH.BufferAttribute(IU, 2)); ig.setAttribute('color', new TH.BufferAttribute(IC, 3)); ig.setIndex(new TH.BufferAttribute(II, 1)); ig.computeVertexNormals();
+   const im = new TH.Mesh(ig, s.open ? new TH.MeshPhysicalMaterial({ map: tx, roughnessMap: rx, roughness: 1, metalness: 0, ior: 1.33, normalMap: nx, normalScale: new TH.Vector2(1.2, 1.2), polygonOffset: true, polygonOffsetFactor: -2 }) : new TH.MeshPhysicalMaterial({ map: tx, roughnessMap: rx, vertexColors: true, roughness: 1, ior: 1.31, normalMap: nx, normalScale: new TH.Vector2(1, 1), polygonOffset: true, polygonOffsetFactor: -2 })); im.receiveShadow = true; group.add(im);
    if (rocks.length) { const rm = new TH.Mesh(rvRockGeo(TH, rocks, s, n2, s.open ? .75 : .09), snow); rm.castShadow = rm.receiveShadow = true; group.add(rm); }
   });
   ST.on = true;
