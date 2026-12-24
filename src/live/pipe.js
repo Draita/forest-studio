@@ -14,7 +14,7 @@ import { screenProbes } from './screenprobes.js';
 import { camFx } from './camfx.js';
 import { multiBounceAO, SpecularAO_Lagarde } from './filament.js';
 import { FB0, FTOP, FKK, FOGD, FOGC, FOGH, FOGK, FOGCAP, FARK, BGF, BGD, BGS } from '../fog.js';
-import { valleyOff, cloudCover, CLD, CLY } from '../macro/atmos.js';
+import { valleyOff, cloudCover, cloudTex, CLT, CLD, CLY } from '../macro/atmos.js';
 import { S } from '../state.js';
 import LQ from './quality.json' with { type: 'json' }; /* Live tuning start values (lqb, lqd, lqta, lqt) */
 
@@ -129,7 +129,12 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const tb = m.add(hh).sub(CLY.x).div(bw).clamp(0, 1);
   const Fc = t => t.mul(t).mul(2).sub(t.mul(t).mul(t).mul(4 / 3));
   const tc = CLY.x.add(CLY.y).mul(0.5).sub(camP.y).div(wy.sub(camP.y).abs().max(1e-3).mul(wy.sub(camP.y).sign().add(0.5).sign())).clamp(0, 1);
-  const cod = CLD.mul(Fc(tb).sub(Fc(ta)).mul(bw).div(hh.mul(2))).mul(cloudCover(camP.xz.add(wp.xz.sub(camP.xz).mul(tc))));
+  const cod0 = CLD.mul(Fc(tb).sub(Fc(ta)).mul(bw).div(hh.mul(2))).mul(cloudCover(camP.xz.add(wp.xz.sub(camP.xz).mul(tc))));
+  /* a sky ray capped at 30 km carries the whole band's optical depth, a ray that ends on the far terrain almost none: the cloud stopped in a straight line at the horizon (the terrain's edge). The sky rays' cloud now fades in over
+     5 % of elevation (sin) above a threshold that wanders with the azimuth (a second look-up of the cover texture 9 km out, 0.37 of its tiling), so the base is soft and uneven */
+  const dv = wp.sub(camP), sinE = dv.y.div(dv.length().max(1e-3)), farP = camP.xz.add(dv.xz.div(dv.xz.length().max(1e-3)).mul(9000)),
+   e0 = mix(float(-0.01), float(0.06), texture(cloudTex, farP.div(CLT * 0.37)).r), fe = smoothstep(e0, e0.add(0.05), sinE),
+   cod = mix(cod0, cod0.mul(fe), sky);
   const len = vp.length();
   return { vp, sky, len, od, cod, T: mix(exp(len.negate().mul(FDl).mul(od)), 1, sky).mul(exp(len.min(30000).mul(cod).negate())) };
  };
