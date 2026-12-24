@@ -31,7 +31,7 @@ const world = { seed, cover: 0.6, treeline: TL, snowline: 1150, windDir: 0, wx: 
 // ---- the real shapes: spruce layer seed 1 + ((seed x 7) % 9000), variant v seed + v x 17
 const host = { needleTex: () => ({}), frostTex: () => ({}), twigTex: () => ({ map: {} }) };
 const LS = 1 + ((seed * 7) % 9000), NB = 40, SH = [];
-const stand = FORMS?.stand ? { gp: FORMS.stand.gp, height: 0 } : null, forms = [stand, stand, stand, FORMS?.open, FORMS?.young];
+const standV = v => (FORMS?.stand ? { gp: { ...FORMS.stand.gp, silhouette: { ...FORMS.stand.gp.silhouette, ...FORMS.stand.byVariant?.[v]?.silhouette } }, height: 0 } : null), forms = [standV(0), standV(1), standV(2), FORMS?.open, FORMS?.young]; // stand variants 0-2: one crown base each by light (treeForms.json byVariant)
 /* before the forms the far trees took the six lightest of the layer's 12 variants (forest.js grown()): the macro shape s drew variant light[(s x 5) % 6] */
 const NVAR = FORMS ? 5 : 12, tris = [];
 for (let v = 0; v < NVAR; v++) {
@@ -74,7 +74,7 @@ if (best.dir < 0) T.forEach(t => (t.fx = xs + W - (t.x - xs))); else T.forEach(t
 // ---- numbers
 const light = FORMS ? null : tris.map((n, v) => [n, v]).sort((a, b) => a[0] - b[0]).slice(0, 6).map(a => a[1]);
 if (light) console.log('  before: the far trees draw variants', light.join(', '));
-const form = t => (t.shape === 17 ? 'open' : t.shape === 18 ? 'young' : 'stand');
+const form = t => (t.shape === 17 ? 'open' : t.shape === 18 ? 'young' : FORMS?.stand?.byVariant ? 'stand' + t.shape : 'stand');
 const info = T.map(t => { const v = light ? light[(t.shape * 5) % 6] : variantOf(t.shape), s = SH[v], Hm = t.k * s.H; return { t, v, Hm, base: s.base * t.k, form: form(t) }; });
 const byForm = {}; for (const o of info) byForm[o.form] = (byForm[o.form] ?? 0) + 1;
 const low = info.filter(o => o.base < 3).length / info.length, mean = a => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
