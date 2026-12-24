@@ -240,6 +240,22 @@ function summitAretes(f, n, s, mtnH) {
       /* the fans at the foot of the gullies and faces: material comes down a face and lies in a cone 350-480 m out */
       if (r > 330 && r < 520 && mid < 60) { const rr = (r - 420) / 90, fh = Math.max(0, 1 - rr * rr) * Math.max(0, 1 - mid / 55) * 16 * rel * (sector === steep ? .6 : 1) * (1 - sstep(.5, .9, Math.hypot(f[c + 1] - f[c - 1], f[c + n] - f[c - n]) / (2 * FCELL))); if (fh > 0) f[c] += fh * prot[c]; }
     }
+    /* chunk-scale outline (40-200 m, what a 10-20 m chunk mesh at 1 km still shows): the three big summits are not pyramids. One side gets a shoulder at about 65 % of the height (a bench 45-70 m wide with a
+       step up to the top), the side next to it a second, lower step, and the steep face keeps its line; the middle of the cone is pushed off by a lean (the far side of the top is cut back harder) */
+    if (pn < 3) {
+      let base = 0, bc = 0; for (let q = 0; q < 24; q++) { const a = q * TP / 24, ii = Math.round(pi + 450 / FCELL * Math.cos(a)), jj = Math.round(pj + 450 / FCELL * Math.sin(a)); if (ii >= 0 && jj >= 0 && ii < n && jj < n) { base += src[jj * n + ii]; bc++; } }
+      base /= bc; const H = Math.max(80, ht - base), o1 = ak.map((x, q) => [Math.abs(((x - 2.1) % TP + 3 * Math.PI) % TP - Math.PI), q]).sort((u, v) => u[0] - v[0]), a1 = ak[o1[0][1]], a2 = ak[o1[1][1]] /* the two arêtes towards the west-north-west, where the long views come from */, lean = ph, D1 = .17 * H, D2 = .11 * H;
+      const ang = (a, b) => Math.abs(((a - b) % TP + 3 * Math.PI) % TP - Math.PI);
+      for (let j = Math.max(0, pj - 100); j <= Math.min(n - 1, pj + 100); j++) for (let i = Math.max(0, pi - 100); i <= Math.min(n - 1, pi + 100); i++) {
+        const dx = (i - pi) * FCELL, dz = (j - pj) * FCELL, r = Math.hypot(dx, dz); if (r < 40 || r > 480) continue;
+        const c = j * n + i, a0 = Math.atan2(dz, dx), hr = (f[c] - base) / H, w1 = 1 - sstep(.5, 1.0, ang(a0, a1)), w2 = 1 - sstep(.5, 1.0, ang(a0, a2));
+        const band1 = sstep(.5, .6, hr) * (1 - sstep(.74, .88, hr)), band2 = sstep(.3, .4, hr) * (1 - sstep(.5, .62, hr));
+        const wob = .75 + .5 * vn(r / 70 + a0 * 2, 4.4, s + 1310);
+        let dep = (D1 * w1 * band1 + D2 * w2 * band2) * wob;
+        const lw = Math.cos(a0 - lean); if (lw < 0) dep += .08 * H * -lw * sstep(.55, .9, hr) * (1 - sstep(.95, 1, hr)) * sstep(40, 110, r);
+        f[c] -= dep * prot[c];
+      }
+    }
   });
   if (globalThis.ALAP) console.log('cone list', JSON.stringify(report));
 }
