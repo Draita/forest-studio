@@ -127,16 +127,6 @@ function load() {
 }
 
 function build() {
- const bm = new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0 });
- bm.colorNode = vec3(0.82, 0.86, 0.92).mul(macroLit());
- bm.polygonOffset = true;
- bm.polygonOffsetFactor = -1;
- bm.polygonOffsetUnits = -1;
- bankMesh = new THREE.Mesh(new THREE.BufferGeometry(), bm);
- bankMesh.frustumCulled = false;
- bankMesh.userData.noTrace = true;
- bankMesh.visible = false;
- root.add(bankMesh);
  return rocks.map((R, v) => {
   const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
   const t0 = texture(R.map, uv()).rgb, lum = t0.dot(vec3(0.2126, 0.7152, 0.0722));
@@ -172,52 +162,6 @@ function winOpt() {
  });
  return gen ? null : { Ht, keep };
 }
-/* a low bank of snow on the uphill side of a rock over 0.8 m: a sector of ground patches (5 rings x 9 rays) lifted by a profile that is 0 at its outer rim and sides, so it grows out of the ground's snow;
-   its heights follow the ground (macro.S.top, or the window's Ht) at every vertex, its normals come from the patch itself */
-const BR = 4, BA = 8;
-function bankGeo(list) {
- const nv = (BR + 1) * (BA + 1), P = new Float32Array(list.length * nv * 3), N = new Float32Array(list.length * nv * 3), I = new Uint32Array(list.length * BR * BA * 6);
- list.forEach(([s, hy], b) => {
-  const e = 2, gx = ground(s.x + e, s.z) - ground(s.x - e, s.z), gz = ground(s.x, s.z + e) - ground(s.x, s.z - e), gl = Math.hypot(gx, gz) || 1, ux = gx / gl, uz = gz / gl, R0 = 0.5 * s.s[0], hb = Math.min(0.6, 0.22 * hy * s.s[0]);
-  const base = b * nv, at = (j, i) => (base + j * (BA + 1) + i) * 3;
-  for (let j = 0; j <= BR; j++)
-   for (let i = 0; i <= BA; i++) {
-    const t = j / BR, a = (i / BA) * 2 - 1, ang = a * 1.3, rho = R0 * (0.55 + 1.2 * t), dx = ux * Math.cos(ang) - uz * Math.sin(ang), dz = uz * Math.cos(ang) + ux * Math.sin(ang), x = s.x + dx * rho, z = s.z + dz * rho;
-    const h = hb * (1 - t) ** 1.4 * (1 - Math.abs(a) ** 2.5), o = at(j, i);
-    P[o] = x;
-    P[o + 1] = ground(x, z) + h + 0.012;
-    P[o + 2] = z;
-   }
-  for (let j = 0; j <= BR; j++)
-   for (let i = 0; i <= BA; i++) {
-    const o = at(j, i), a = at(Math.min(BR, j + 1), i), c = at(Math.max(0, j - 1), i), d = at(j, Math.min(BA, i + 1)), f = at(j, Math.max(0, i - 1));
-    const ax = P[a] - P[c], ay = P[a + 1] - P[c + 1], az = P[a + 2] - P[c + 2], bx = P[d] - P[f], by = P[d + 1] - P[f + 1], bz = P[d + 2] - P[f + 2];
-    let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
-    const l = Math.hypot(nx, ny, nz) || 1;
-    if (ny < 0) (nx = -nx, ny = -ny, nz = -nz);
-    N[o] = nx / l;
-    N[o + 1] = ny / l;
-    N[o + 2] = nz / l;
-   }
-  for (let j = 0; j < BR; j++)
-   for (let i = 0; i < BA; i++) {
-    const k = (b * BR * BA + j * BA + i) * 6, v0 = base + j * (BA + 1) + i, v1 = v0 + 1, v2 = v0 + BA + 1, v3 = v2 + 1;
-    I.set([v0, v1, v2, v1, v3, v2], k);
-   }
- });
- const g = new THREE.BufferGeometry();
- g.setAttribute('position', new THREE.BufferAttribute(P, 3));
- g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
- g.setIndex(new THREE.BufferAttribute(I, 1));
- return g;
-}
-let bankMesh = null;
-const bankList = (sites, cx, cz, R) => sites.filter(s => s.kind === 'talus' && s.s[0] >= 0.8 && (s.x - cx) ** 2 + (s.z - cz) ** 2 < R * R && s.sl > 0.08).slice(0, 700).map(s => [s, rocks[s.v % rocks.length].hy]);
-const setBank = list => {
- bankMesh.geometry.dispose();
- bankMesh.geometry = bankGeo(list);
- bankMesh.visible = list.length > 0;
-};
 let gw = null; /* the window's ground (Ht) while rocks stand in it */
 const ground = (x, z) => (gw && Math.max(Math.abs(x), Math.abs(z)) < 460 ? gw.Ht(x, z) : macro.S.top(x, z));
 const matrixOf = (s, out) => rockPose(s, ground, rocks[s.v % rocks.length].hy, out);
@@ -225,8 +169,7 @@ const matrixOf = (s, out) => rockPose(s, ground, rocks[s.v % rocks.length].hy, o
 function place(cx, cz) {
  at = [cx, cz];
  const n = meshes.map(() => [0, 0]);
-const sites = rockSites(macro.grid, { ...macro.S, M: macro.S.top }, macro.world.wx, macro.world.wz, cx, cz, 400, (gw = winOpt()));
- setBank(bankList(sites, cx, cz, 150));
+ const sites = rockSites(macro.grid, { ...macro.S, M: macro.S.top }, macro.world.wx, macro.world.wz, cx, cz, 400, (gw = winOpt()));
  for (const s of sites) {
   const v = s.v % rocks.length, l = (s.x - cx) ** 2 + (s.z - cz) ** 2 < LOD0_D * LOD0_D ? 0 : 1;
   if (n[v][l] >= MAX) continue;
@@ -272,14 +215,7 @@ export function rocksPT(scene, cam) {
  if (!rocks || !macro.S) return 0;
  const cp = cam.position, B = rocks.map(() => [[], []]), mats = rocks.map(R => new THREE.MeshStandardMaterial({ map: (R.map.userData.pt ??= greyMap(R.map)), normalMap: R.nmap, color: new THREE.Color().setScalar(R.tone), vertexColors: true, roughness: 0.95, metalness: 0 }));
  let n = 0;
-const sites = rockSites(macro.grid, { ...macro.S, M: macro.S.top }, macro.world.wx, macro.world.wz, cp.x, cp.z, 700, (gw = winOpt())), bl = bankList(sites, cp.x, cp.z, 250);
- if (bl.length) {
-  const bmesh = new THREE.Mesh(bankGeo(bl), new THREE.MeshStandardMaterial({ color: new THREE.Color(0.86, 0.89, 0.94), roughness: 0.9, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
-  bmesh.name = 'macroRocksPT';
-  bmesh.frustumCulled = false;
-  scene.add(bmesh);
-  ptMeshes.push(bmesh);
- }
+ const sites = rockSites(macro.grid, { ...macro.S, M: macro.S.top }, macro.world.wx, macro.world.wz, cp.x, cp.z, 700, (gw = winOpt()));
  for (const s of sites) {
   const d = Math.hypot(s.x - cp.x, s.z - cp.z), l = d < 120 ? 0 : 1, v = s.v % rocks.length;
   const mx = matrixOf(s, new THREE.Matrix4());

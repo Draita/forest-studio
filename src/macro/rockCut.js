@@ -1,5 +1,5 @@
 /* Rock variants made from the closed scans, in plain typed arrays (no three, no GPU; node proves them in tools/graph/macro-rocks-open-check.mjs).
-   cutRock: a closed mesh { P, N, U, I } cut by a plane, the cut capped by a slightly rough face (a ring and a centre pulled into the stone by a hash), so the result is closed again and reads as a broken, angular block.
+   cutRock: a closed mesh { P, N, U, I } cut by a plane, the cut capped by a flat face, so the result is closed again and reads as a broken, angular block.
    The cap's UVs are a planar projection onto the same texture around the mean UV of the cut; its normals are the plane's. rubbleRock: a closed, noise-pushed icosphere of 80 triangles (small stones).
    makeVariants: the round scans first, then NBROKEN cut ones (one or two planes each), all normalised like rockMesh does (largest side 1, ground at y 0, foot centred). */
 const hash = (a, b = 0, c = 0) => {
@@ -10,7 +10,7 @@ const hash = (a, b = 0, c = 0) => {
 export const NROUND = 3, NBROKEN = 6, NRUBBLE = 3;
 const key = (x, y, z) => Math.round(x * 1e5) + ',' + Math.round(y * 1e5) + ',' + Math.round(z * 1e5);
 
-export function cutRock(m, nx, ny, nz, d, seed) {
+export function cutRock(m, nx, ny, nz, d) {
  const P = [], N = [], U = [], I = [], segs = new Map(); // segs: start key -> [end key, end position]
  const vp = new Map(), cutPos = new Map();
  const nv = m.P.length / 3;
@@ -64,20 +64,18 @@ export function cutRock(m, nx, ny, nz, d, seed) {
   }
   if (ok && k === k0 && loop.length >= 3) loops.push(loop);
  }
- // caps: a rough ring and centre (pulled into the stone), outer ring on the cut itself; edges reversed against the mesh's so the surface closes
+ // caps: flat fans, their grain from the scan's own texture (depths per vertex folded the face into a star of rays); edges reversed against the mesh's so the surface closes
  const ax = Math.abs(nx) < 0.9 ? [1, 0, 0] : [0, 1, 0], t1 = [ny * ax[2] - nz * ax[1], nz * ax[0] - nx * ax[2], nx * ax[1] - ny * ax[0]], tl = Math.hypot(...t1);
  t1[0] /= tl; t1[1] /= tl; t1[2] /= tl;
  const t2 = [ny * t1[2] - nz * t1[1], nz * t1[0] - nx * t1[2], nx * t1[1] - ny * t1[0]];
- loops.forEach((loop, li) => {
+ loops.forEach(loop => {
   const n = loop.length, cx = loop.reduce((p, q) => p + q.px, 0) / n, cy = loop.reduce((p, q) => p + q.py, 0) / n, cz = loop.reduce((p, q) => p + q.pz, 0) / n, cu = loop.reduce((p, q) => p + q.u, 0) / n, cv = loop.reduce((p, q) => p + q.v, 0) / n;
-  const uvOf = (x, y, z) => [cu + ((x - cx) * t1[0] + (y - cy) * t1[1] + (z - cz) * t1[2]) * 0.22, cv + ((x - cx) * t2[0] + (y - cy) * t2[1] + (z - cz) * t2[2]) * 0.22];
-  const rough = (i, f) => (hash(seed, li, i) - 0.4) * f; // pulled in more often than not, along -normal
+  const uvOf = (x, y, z) => [cu + ((x - cx) * t1[0] + (y - cy) * t1[1] + (z - cz) * t1[2]) * 0.4, cv + ((x - cx) * t2[0] + (y - cy) * t2[1] + (z - cz) * t2[2]) * 0.4];
   const outer = loop.map(q => { const [u, v] = uvOf(q.px, q.py, q.pz); return add(q.px, q.py, q.pz, nx, ny, nz, u, v); });
-  const inner = loop.map((q, i) => { const f = rough(i, 0.035), x = cx + (q.px - cx) * 0.55 - nx * f, y = cy + (q.py - cy) * 0.55 - ny * f, z = cz + (q.pz - cz) * 0.55 - nz * f, [u, v] = uvOf(x, y, z); return add(x, y, z, nx, ny, nz, u, v); });
-  const f0 = rough(n + 1, 0.05), c0 = add(cx - nx * f0, cy - ny * f0, cz - nz * f0, nx, ny, nz, ...uvOf(cx, cy, cz));
+  const c0 = add(cx, cy, cz, nx, ny, nz, ...uvOf(cx, cy, cz));
   for (let k = 0; k < n; k++) {
    const k1 = (k + 1) % n;
-   I.push(outer[k1], outer[k], inner[k], outer[k1], inner[k], inner[k1], inner[k1], inner[k], c0);
+   I.push(outer[k1], outer[k], c0);
   }
  });
  return { P: Float32Array.from(P), N: Float32Array.from(N), U: Float32Array.from(U), I: P.length / 3 < 65536 ? Uint16Array.from(I) : Uint32Array.from(I) };
@@ -125,7 +123,7 @@ export function makeVariants(bases) {
  for (let q = 0; q < NBROKEN; q++) {
   const bi = q % bases.length, b = bases[bi], pl = planes(b.lod[0], 100 + q * 17, q < 3 ? 1 : 2);
   let lod = b.lod.map(g => ({ P: Float32Array.from(g.P), N: g.N, U: g.U, I: g.I }));
-  pl.forEach(([nx, ny, nz, d], k) => (lod = lod.map(g => cutRock(g, nx, ny, nz, d, 7 * q + k))));
+  pl.forEach(([nx, ny, nz, d]) => (lod = lod.map(g => cutRock(g, nx, ny, nz, d))));
   const hy = normalise(lod);
   out.push({ lod, hy, base: bi, kind: 'broken' });
  }
