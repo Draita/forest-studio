@@ -114,6 +114,7 @@ export function fineGrid({ h, water, lakeId, mtnH, s }) {
   HOLD = summitHold(f, n, mtnH);
   if (!globalThis.NOFACE) faces(f, wn, n, s, mtnH);
   if (!globalThis.NOCOUL) couloirs(f, lastAcc, wn, n, s, mtnH);
+  if (!globalThis.NOTRUNK) trunks(f, lastAcc, wn, n, s, mtnH);
   if (!globalThis.NOBRK) breakup(f, lastAcc, wn, n, s, mtnH);
   if (!globalThis.NOBW) bigWalls(f, h, wn, n, s);
   if (!globalThis.NORK) rockify(f, wn, n, s);
@@ -129,21 +130,13 @@ export function fineGrid({ h, water, lakeId, mtnH, s }) {
    Only candidates are tested (a cell over 2 m above the mean of its 15-20 m ring, on ground steeper than .45), reading a copy. The summits keep their shape (HOLD). */
 const CAPD = [[1, 0, 13], [0, 1, 13], [1, 1, 9], [1, -1, 9], [2, 1, 6], [1, 2, 6], [2, -1, 6], [1, -2, 6]];
 /* Walls read as layered, broken rock, not as folded cloth. Two steps on steep ground (slope .6 and up, none on summits, softer on crest lines):
-   1. sharpening: the ground minus its 14 m low-pass is added back (limited to +-10 m), so a rounded rib gets an arris and a gully a floor line; flat faces stay flat;
+   1. sharpening: the ground minus the mean of its four neighbours 15 m away is added back (limited to +-10 m), so a rounded rib gets an arris and a gully a floor line; flat faces stay flat;
    2. bedding ledges in the tilt of the rock texture (chunks.js: yb = y + .16 x - .11 z): the surface is read a distance A downhill that grows from 0 to A over the lower part of every bed
       and falls back to 0 at the bed boundary. Where the wall rises, that flattens it into a bench (width A, 3-15 m, the same on a steep or a gentle wall) and the fall back is a riser
       of A * slope (5-25 m). Beds are 16, 28 or 40 m thick in patches of a few hundred metres, each with its own bench width and a wandering phase, on about 60 % of the walls. */
 const RKT = [16, 28, 40];
-/* 7 x 7 box mean (running sums, edges clamped): the low-pass of the sharpening and of the slope test */
-function box7(a, n) {
-  const t = new Float32Array(n * n), o = new Float32Array(n * n), L = n - 1;
-  for (let j = 0; j < n; j++) { const b = j * n; let s = 0; for (let d = -3; d <= 3; d++) s += a[b + (d < 0 ? 0 : d)]; for (let i = 0; i < n; i++) { t[b + i] = s / 7; s += a[b + Math.min(L, i + 4)] - a[b + Math.max(0, i - 3)]; } }
-  const q = new Float64Array(n); for (let d = -3; d <= 3; d++) { const b = (d < 0 ? 0 : d) * n; for (let i = 0; i < n; i++) q[i] += t[b + i]; }
-  for (let j = 0; j < n; j++) { const b = j * n, u = Math.min(L, j + 4) * n, v = Math.max(0, j - 3) * n; for (let i = 0; i < n; i++) { o[b + i] = q[i] / 7; q[i] += t[u + i] - t[v + i]; } }
-  return o;
-}
 function rockify(f, w, n, s) {
-  const M = n * n, lp = box7(f, n), gT = mkn(330, s + 951), gG = mkn(420, s + 952), gW = mkn(60, s + 953), out = Float32Array.from(f); /* reads come from f, results go to out */
+  const M = n * n, gT = mkn(330, s + 951), gG = mkn(420, s + 952), gW = mkn(60, s + 953), out = Float32Array.from(f); /* reads come from f, results go to out */
   /* the two slow noises (patches of 330-420 m) are read from a 20 m lattice */
   const g4 = ((n - 1) >> 2) + 1, LG = new Float32Array(g4 * g4), LT = new Float32Array(g4 * g4); for (let b = 0; b < g4; b++) for (let a = 0; a < g4; a++) { LG[b * g4 + a] = sstep(.3, .4, nz(gG, a * 4, b * 4)); LT[b * g4 + a] = nz(gT, a * 4, b * 4); }
   const AT = new Float32Array(3 * 2048); for (let m = 0; m < 3; m++) for (let k = 0; k < 2048; k++) AT[m * 2048 + k] = 6 + 11 * hs(k, m, s + 955);
@@ -151,9 +144,9 @@ function rockify(f, w, n, s) {
   for (let j = 7; j < n - 7; j++) for (let c = j * n + 7, e = j * n + n - 7, i = 7; c < e; c++, i++) {
     const q = w[c] * HOLD[c]; if (!q) continue;
     if (Math.abs(f[c + 2] - f[c - 2]) + Math.abs(f[c + 2 * n] - f[c - 2 * n]) < 9) continue; /* a slope of .6 needs 12 m over 4 cells (|gx| + |gz| >= hypot); 9 m lets the noisy ones through */
-    const gx = lp[c + 2] - lp[c - 2], gz = lp[c + 2 * n] - lp[c - 2 * n], gl = Math.sqrt(gx * gx + gz * gz), sl = gl / (4 * FCELL), st = (sl < .6 ? 0 : sl > 1 ? 1 : sstep(.6, 1, sl)) * q; if (st < .02) continue;
+    const gx = (f[c + 3] - f[c - 3]) * .6667, gz = (f[c + 3 * n] - f[c - 3 * n]) * .6667, gl = Math.sqrt(gx * gx + gz * gz), sl = gl / (4 * FCELL), st = (sl < .6 ? 0 : sl > 1 ? 1 : sstep(.6, 1, sl)) * q; if (st < .02) continue;
     const v = f[c]; let r = v;
-    const d = v - lp[c]; r += SHG * st * Math.max(-CAPS, Math.min(CAPS, d));
+    const d = v - (f[c - 3] + f[c + 3] + f[c - 3 * n] + f[c + 3 * n]) * .25; r += SHG * st * Math.max(-CAPS, Math.min(CAPS, d));
     const gate = (globalThis.RK_G ? 1 : LG[(j >> 2) * g4 + (i >> 2)]) * (sl > .8 ? 1 : sstep(.6, .8, sl)) * q;
     if (gate > .02) {
       const crest = 1 - .35 * sstep(2, 10, v - (f[c - 6] + f[c + 6] + f[c - 6 * n] + f[c + 6 * n]) * .25), X = i * FCELL, Z = j * FCELL;
@@ -184,27 +177,40 @@ function summitHold(f, n, mtnH) {
   for (const [, pi, pj] of pk) for (let j = Math.max(0, pj - 24); j <= Math.min(n - 1, pj + 24); j++) for (let i = Math.max(0, pi - 24); i <= Math.min(n - 1, pi + 24); i++) { const d = Math.hypot(i - pi, j - pj) * FCELL, v = sstep(10, 120, d), c = j * n + i; if (v < hd[c]) hd[c] = v; }
   return hd;
 }
+/* one scan collects the candidates (local maxima, steep), then both scales read the untouched copy */
 function capBumps(f, w, n) {
-  const src = Float32Array.from(f), M = n * n, ring = 4, R = 13;
+  const src = Float32Array.from(f), R = 21, n3 = 3 * n, cand = []; 
   for (let j = R; j < n - R; j++) for (let c = j * n + R, e = j * n + n - R; c < e; c++) {
-    const v = src[c]; if (v < 300 || !w[c]) continue;
-    /* steep: the ground drops by over .45 toward some side within 15 m (the tip of a tooth has no gradient of its own) */
-    if (v - Math.min(src[c - 3], src[c + 3], src[c - 3 * n], src[c + 3 * n]) < 3 * FCELL * .45) continue;
-    const m = (src[c - 3] + src[c + 3] + src[c - 4] + src[c + 4] + src[c - 3 * n] + src[c + 3 * n] + src[c - 4 * n] + src[c + 4 * n]) * .125; if (v - m < 3.5 || v < src[c - 1] || v < src[c + 1] || v < src[c - n] || v < src[c + n]) continue;
-    let op = -1e9, lim = v - .3;
-    for (let d = 0; d < 8 && op < lim; d++) {
-      const dd = CAPD[d], o = dd[1] * n + dd[0], m2 = dd[2];
-      for (let k = 0; k < m2 && op < lim; k++) { /* segment start k steps behind c */
-        const s0 = c - k * o, x0 = (c % n) - k * dd[0], y0 = ((c / n) | 0) - k * dd[1], x1 = x0 + (m2 - 1) * dd[0], y1 = y0 + (m2 - 1) * dd[1];
-        if (x0 < 0 || x1 < 0 || x0 >= n || x1 >= n || y0 < 0 || y1 < 0 || y0 >= n || y1 >= n) continue;
-        let mn = 1e9; for (let q = 0, p = s0; q < m2; q++, p += o) { const u = src[p]; if (u < mn) { mn = u; if (mn <= op) break; } }
-        if (mn > op) op = mn;
-      }
-    }
-    if (op < -1e8) continue; const b = v - op; if (b <= .3) continue;
-    const fade = HOLD[c];
-    f[c] = v - .85 * b * fade * w[c];
+    const v = src[c]; if (v < 300 || v < src[c - 1] || v < src[c + 1] || v < src[c - n] || v < src[c + n]) continue;
+    if (v - Math.min(src[c - 3], src[c + 3], src[c - n3], src[c + n3]) < 6.75 || !w[c] || !HOLD[c]) continue; /* steep: the ground drops by over .45 toward some side within 15 m */
+    cand.push(c);
   }
+  const cut = new Float32Array(cand.length);
+  for (let q = 0; q < cand.length; q++) {
+    const c = cand[q], v = src[c], m1 = (src[c - 3] + src[c + 3] + src[c - 4] + src[c + 4] + src[c - n3] + src[c + n3] + src[c - 4 * n] + src[c + 4 * n]) * .125;
+    let b = 0;
+    if (v - m1 >= 3.5) b = capOpen(src, c, n, CAPD, v) * .85;
+    const m2 = (src[c - 7] + src[c + 7] + src[c - 9] + src[c + 9] + src[c - 7 * n] + src[c + 7 * n] + src[c - 9 * n] + src[c + 9 * n]) * .125;
+    if (v - m2 >= 9 && Math.max(src[c - 14], src[c + 14], src[c - 14 * n], src[c + 14 * n], src[c - 20], src[c + 20], src[c - 20 * n], src[c + 20 * n]) >= v + 6) b = Math.max(b, capOpen(src, c, n, CAPD2, v) * .75);
+    cut[q] = b;
+  }
+  for (let q = 0; q < cand.length; q++) if (cut[q]) { const c = cand[q]; f[c] = src[c] - cut[q] * HOLD[c] * w[c]; }
+}
+/* second scale (about 105 m): pillars and cones of 30-60 m standing in front of a wall (higher ground within 100 m behind them) are cut toward the wall's foot line */
+const CAPD2 = [[1, 0, 21], [0, 1, 21], [1, 1, 15], [1, -1, 15], [2, 1, 9], [1, 2, 9], [2, -1, 9], [1, -2, 9]];
+/* the bump above its opening: highest over all segments through c of the lowest height on the segment */
+function capOpen(src, c, n, dirs, v) {
+  let op = -1e9; const lim = v - .3;
+  for (let d = 0; d < 8 && op < lim; d++) {
+    const dd = dirs[d], o = dd[1] * n + dd[0], m2 = dd[2];
+    for (let k = 0; k < m2 && op < lim; k++) { /* segment start k steps behind c */
+      const s0 = c - k * o, x0 = (c % n) - k * dd[0], y0 = ((c / n) | 0) - k * dd[1], x1 = x0 + (m2 - 1) * dd[0], y1 = y0 + (m2 - 1) * dd[1];
+      if (x0 < 0 || x1 < 0 || x0 >= n || x1 >= n || y0 < 0 || y1 < 0 || y0 >= n || y1 >= n) continue;
+      let mn = 1e9; for (let q = 0, p = s0; q < m2; q++, p += o) { const u = src[p]; if (u < mn) { mn = u; if (mn <= op) break; } }
+      if (mn > op) op = mn;
+    }
+  }
+  return op < -1e8 ? 0 : Math.max(0, v - op - .3 > 0 ? v - op : 0);
 }
 
 /* flat rock faces that meet in sharp aretes: the steep ground is drawn toward two continuous triangle nets (160 m and 55 m) whose corners sit on the
@@ -296,9 +302,11 @@ function faces(f, w, n, s, mtnH) {
     const gx = (L[o + 1] - L[o - 1]) / (2 * G * FCELL), gz = (L[o + g] - L[o - g]) / (2 * G * FCELL), sl = Math.hypot(gx, gz), X = a * G * FCELL, Z = b * G * FCELL;
     const sx = L[o + 2] + L[o + 1] - L[o - 1] - L[o - 2], sz = L[o + 2 * g] + L[o + g] - L[o - g] - L[o - 2 * g], u = Math.atan2(sz, sx) / (2 * Math.PI) * S, k = Math.floor(u);
     SX[o] = Math.atan2(sz, sx) / (2 * Math.PI) * S;
+    /* joints steer the chutes: two joint directions (75 degrees apart, turning slowly over kilometres); a chute within 45 degrees of one leans up to 30 degrees toward it */
+    { const j1 = 12 * vn(X / 3200, Z / 3200, s + 97), d1 = ((SX[o] - j1) % 12 + 18) % 12 - 6, d2 = ((SX[o] - j1 - 5) % 12 + 18) % 12 - 6, dj = Math.abs(d1) < Math.abs(d2) ? d1 : d2; SX[o] -= .8 * Math.max(-2, Math.min(2, dj)) * HOLD[c]; }
     /* a crest is not carved into fins: where the ground is convex over 20 m the chutes fade out, so no row of teeth stands on the ridge line */
     const cv = (L[o - 1] + L[o + 1] + L[o - g] + L[o + g]) / 4 - h, crest = globalThis.CRESTK === 0 ? 1 : 1 - .65 * sstep(CK0, CK1, -cv) * HOLD[c];
-    md[o] = w[c] * sstep(.3, .6, sl) * sstep(200, 380, h) * crest * sstep(.1, .3, vn(X / 260, Z / 260, s + 91)) * (48 + 30 * vn(X / 150, Z / 150, s + 92));
+    md[o] = w[c] * sstep(.3, .6, sl) * sstep(200, 380, h) * crest * sstep(.1, .3, vn(X / 260, Z / 260, s + 91)) * (1 - HOLD[c] * (1 - sstep(.42, .56, vn(X / 210, Z / 210, s + 96)) * sstep(.3, .5, hs(Math.floor((h + .16 * X - .11 * Z) / 34), Math.floor((X * .8 + Z * .6) / 95), s + 98)))) * (48 + 30 * vn(X / 150, Z / 150, s + 92));
     /* buttresses: wide gullies (one every 150-250 m, 20-60 m deep) that die out toward the summit */
     mg[o] = crest * w[c] * sstep(.4, .65, sl) * sstep(350, 500, h) * (1 - .9 * sstep(.55, .95, h / mtnH)) * sstep(.05, .3, vn(X / 420, Z / 420, s + 93)) * (30 + 50 * vn(X / 300, Z / 300, s + 94));
   }
@@ -354,6 +362,24 @@ function domes(f, w, n, s) {
 /* Couloirs: on faces steeper than about 45 degrees the drainage the 5 m stage already found (Rho8 flow, merging downhill) is cut into a chute 5-25 m deep, deeper where more
    water collects, so the chutes start thin under the crest and join as they go down. A slow noise switches whole stretches on and off (spacing 60-180 m, patches that end), the
    cut fades out where the slope eases at the foot, and the strips between are left standing as rock ribs. Nothing is radial: the paths are the flow lines. */
+
+/* Big chutes follow the drainage: where much ground drains through one line of a steep wall, a broad chute is cut along it. The cut is made on the 20 m lattice (the deepest accumulation per
+   block, blurred), so it is 60-150 m wide for the biggest lines (they branch upward like a tree, as the drainage does) and 40-60 m for the next size down, 8-45 m deep; small lines get none.
+   Between them the wall stays whole (the small flutes of faces() are gated to part of the ground). */
+function trunks(f, acc, w, n, s, mtnH) {
+  const G = 4, g = ((n - 1) / G | 0) + 1, A = new Float32Array(g * g), D1 = new Float32Array(g * g), D2 = new Float32Array(g * g);
+  for (let j = 0; j < n; j++) for (let c = j * n, i = 0; i < n; i++, c++) { const a = acc[c]; if (a > 60) { const o = (j >> 2) * g + (i >> 2); if (a > A[o]) A[o] = a; } }
+  let any = false;
+  for (let b = 3; b < g - 3; b++) for (let a = 3; a < g - 3; a++) {
+    const o = b * g + a, v = A[o]; if (v <= 60) continue; const c = b * G * n + a * G, h = f[c]; if (h < 350 || !w[c]) continue;
+    const gx = (f[c + 4] - f[c - 4]) / (8 * FCELL), gz = (f[c + 4 * n] - f[c - 4 * n]) / (8 * FCELL), sl = Math.sqrt(gx * gx + gz * gz), st = (sl < .6 ? 0 : sl > .95 ? 1 : sstep(.6, .95, sl)) * w[c] * HOLD[c] * (1 - .8 * sstep(.8, .97, h / mtnH)); if (!st) continue;
+    if (v > 450) D1[o] = Math.min(45, 2.2 * Math.sqrt(v)) * st; else D2[o] = Math.min(20, 1.7 * Math.sqrt(v)) * st; any = true;
+  }
+  if (!any) return;
+  const lb = (X, r) => { let s0 = X; for (let p = 0; p < 4; p++) { const o = new Float32Array(g * g); for (let j = 0; j < g; j++) for (let i = 0; i < g; i++) { let sum = 0, m = 0; for (let d = -r; d <= r; d++) { const a = p & 1 ? i : Math.min(g - 1, Math.max(0, i + d)), b = p & 1 ? Math.min(g - 1, Math.max(0, j + d)) : j; sum += s0[b * g + a]; m++; } o[j * g + i] = sum / m; } s0 = o; } return s0; };
+  const B1 = lb(D1, 3), B2 = lb(D2, 1);
+  for (let j = 1; j < n - 1; j++) { const b = j >> 2, fy = sm3((j & 3) / 4); for (let c = j * n + 1, i = 1; i < n - 1; i++, c++) { const a = i >> 2, o = b * g + a; if (o + g + 1 >= g * g) continue; const q1 = B1[o] + B1[o + 1] + B1[o + g] + B1[o + g + 1], q2 = B2[o] + B2[o + 1] + B2[o + g] + B2[o + g + 1]; if (q1 + q2 < .05) continue; const fx = sm3((i & 3) / 4), k = [(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy]; const d1 = B1[o] * k[0] + B1[o + 1] * k[1] + B1[o + g] * k[2] + B1[o + g + 1] * k[3], d2 = B2[o] * k[0] + B2[o + 1] * k[1] + B2[o + g] * k[2] + B2[o + g + 1] * k[3]; f[c] -= Math.min(50, 3.2 * d1 + 2.4 * d2); } }
+}
 function couloirs(f, acc, w, n, s, mtnH) {
   const M = n * n, D = new Float32Array(M), g2 = mkn(70, s + 811), g3 = mkn(26, s + 812); let any = false;
   for (let j = 2; j < n - 2; j++) for (let i = 2, c = j * n + 2; i < n - 2; i++, c++) {
@@ -386,15 +412,7 @@ function breakup(f, acc, w, n, s, mtnH) {
     if (g2s > 64) wall[c] = sstep(.8, 1.05, sl);
     if (g2s > 25) { ledm[c] = sstep(.5, .85, sl); WLs[nw++] = c; }
   }
-  /* ledges and steps on every steep flank (from 27 degrees, strongest on walls): the spacing itself wanders (10-34 m, slow noise), the phase is warped by two noises so no step is a straight line
-     round the mountain, and a second set across it (vertical corners, 12-40 m apart) turns the steps into broken blocks. Patches, not coverage: the gate is open on about 45 % of the ground.
-     Fades out on convex crest lines so a ridge keeps its line instead of a row of teeth. */
-  for (let k = 0; k < nw; k++) { const c = WLs[k], wl = ledm[c], i = c % n, j = c / n | 0, h = up[c];
-    const crest = 1 - .85 * sstep(2, 10, h - (up[c - 6] + up[c + 6] + up[c - 6 * n] + up[c + 6 * n]) * .25);
-    const gate = sstep(.3, .48, nz(g6, i, j)) * crest * HOLD[c];
-    if (gate > 0) { const P = 10 + 24 * nz(g5, i, j), u = h / P + 1.3 * nz(g4, i, j) + .8 * nz(g2, i, j), fr = u - Math.floor(u); D[c] += wl * gate * (3 + 7 * nz(g3, i, j)) * (sstep(.5, .9, fr) - fr);
-      const Q = 12 + 28 * nz(g1, i, j), v = (i * (.8 + .5 * nz(g5, j, i)) + j * .6) * FCELL / Q + 1.1 * nz(g6, j, i), fq = v - Math.floor(v); D[c] += wl * gate * (1 + 2.5 * nz(g3, j, i)) * (sstep(.55, .85, fq) - fq); }
-  }
+  /* (the ledges and steps of the flanks are made by rockify(): bedding in the texture's tilt) */
   /* apron: slopes of 22-45 degrees within about 60 m of a wall are filled toward the mean height of their 25 m neighbourhood (raise only: a concave 30-36 degree fan, no lowering of crests).
      "Near a wall" is read bilinear from the 20 m lattice of the wall mask, dilated by 3 cells. */
   const G = 4, g = ((n - 1) / G | 0) + 1, WL = new Float32Array(g * g), W2 = new Float32Array(g * g);
