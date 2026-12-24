@@ -388,12 +388,10 @@ export const groundNodes = (m, win, tr, tx) => {
   /* cI: convexity from the real fields: rib (fs: height over the 20 m and 80 m means, 5 m grid, saturates at +-1.5) and cvx (gs4.z / 22: NOTE its sign: the grid holds mean of the 4 neighbours minus the centre, so it is positive in hollows, negative on ribs), about -1.1 (hollow) to 1.1 (rib) */
   cI = rib.mul(0.2).sub(cvx.mul(0.45)),
   qd = smoothstep(700, 1300, dist), /* the quieting of the photo's joints comes in between 700 m and 1.3 km, where they turn into a web */
-  /* towerface: snow stays on steep rock where it would hold: hollows and chimneys (rib + cvx negative), the lee side (down-wind), broken sloping ledge sheets (noise stretched along tilted planes, in 30 m patches with a random tilt, so no level rings; two sizes, 14 x 3 m inside 1.1 km and 44 x 10 m from 300 m, each faded by its pixel size, so no speckle). Moves the rock line up to 0.3 (44 -> 62 degrees); 0 inside 150 m */
-  holdF = gd(7000, () => smoothstep(-0.1, -0.8, cI).mul(0.5).add(smoothstep(0.1, 0.8, dot(dd, vec2(0.8, 0.6))).mul(0.12)).add(smoothstep(0, 0.7, mx_noise_float(vec3(P.x.div(14), P.y.add(P.x.mul(mx_noise_float(P.div(60).add(2.2)).mul(0.9))).sub(P.z.mul(0.3)).div(3.2), P.z.div(14)).add(5.1))).mul(fd(500, 1100)).add(smoothstep(0, 0.7, mx_noise_float(vec3(P.x.div(44), P.y.add(P.x.mul(mx_noise_float(P.div(60).add(2.2)).mul(0.9))).sub(P.z.mul(0.3)).div(10), P.z.div(44)).add(9.3))).mul(smoothstep(300, 900, dist).mul(fd(2800, 5000)))).mul(smoothstep(-0.2, 0.3, mx_noise_float(P.div(30).add(7.7)))).mul(smoothstep(0.2, -0.4, cI)).mul(0.4)).clamp(0, 1).mul(smoothstep(150, 700, dist)), float(0)),
   ledgeN = smoothstep(0.25, 0.15, slF.add(benchN)).mul(smoothstep(thB.mul(0.85), thB.mul(1.05), slB)).mul(gd(2600, () => smoothstep(-0.3, 0.15, mx_noise_float(vec3(P.x.div(45), P.y.div(14), P.z.div(45)).add(3.3))), undefined, 400)).mul(fd(250, 2600)),
   xN0 = slB.add(sL.sub(0.17).mul(0.5).clamp(-0.04, 0.05)).add(fs.w.div(7).clamp(-1, 1).mul(0.034)).add(dot(dd, vec2(0.8, 0.6)).mul(0.012)).add(gd(2800, () => mx_noise_float(P.div(5.5).add(13.1)).mul(0.012).add(mx_noise_float(P.div(1.7).add(2.7)).mul(0.008)).mul(fd(250, 2800)), undefined, 400)).sub(ledgeN.mul(0.3)).sub(thB),
   /* the held snow starts 0.06 inside the rock line, never at its edge: the edge keeps its old shape (no hairs along it, no slab eaten from its rim) */
-  xN = xN0.sub(holdF.mul(0.3).mul(smoothstep(0, 0.06, xN0))),
+  xN = xN0,
   /* the cliff photo at 47 and 160 m: the rock line reads it inside 1100 m (brk); past that only where rock shows, and there the rock line is xN alone (kF = 1), so the rock mask can be had without them (rockFar) */
   rockFar = smoothstep(mix(0.005, 0.012, smoothstep(300, 5000, dist)).negate(), mix(0.005, 0.012, smoothstep(300, 5000, dist)), xN).mul(rp.oneMinus()),
   cBC = dist.lessThan(1100).or(rockFar.greaterThan(0)),
@@ -409,7 +407,7 @@ export const groundNodes = (m, win, tr, tx) => {
   cC = sr(P.zy, 160, -0.17, 5.9, cBC, kB).mul(nws.x).add(sr(P.xz, 160, -0.17, 19.2, cBC, kB).mul(nws.y)).add(sr(P.xy, 160, -0.17, 31.8, cBC, kB).mul(nws.z)),
   brk = cA.g.sub(0.2773).mul(fd(500, 3000)).mul(0.6).add(cB.g.sub(0.2773)).mul(0.579).add(cC.g.sub(0.2773).mul(mix(0.35, 1.5, smoothstep(80, 700, dist)))),
  xO0 = t.add(brk).add(r3.mul(0.02)).add(gd(1100, () => mx_noise_float(P.div(5.5).add(13.1)).mul(0.045).add(mx_noise_float(P.div(1.7).add(2.7)).mul(0.04)).mul(fd(250, 2800)))).add(gd(90, () => mx_noise_float(P.div(0.8)).mul(0.012).mul(fd(15, 90)))).sub(0.338),
- xO = xO0.sub(holdF.mul(0.3).mul(smoothstep(0, 0.06, xO0))),
+ xO = xO0,
   kF = smoothstep(400, 1100, dist),
   wF = mix(bw, mix(0.005, 0.012, smoothstep(300, 5000, dist)), kF),
   rockD = smoothstep(wF.negate(), wF, mix(xO, xN, kF)).mul(rp.oneMinus()),
