@@ -90,6 +90,7 @@ export function fineGrid({ h, water, lakeId, mtnH, s, wall = null }) {
   const K = 6, rounds = 2, its = 4, TAL = 1.25, NB = [1, n, n + 1, n - 1], ND = [1, 1, 1.414, 1.414].map(v => v * FCELL), LM = ND.map(v => TAL * v);
   /* masks are read bilinear from the 20 m lattice: a nearest read leaves 20 m terraces (dark staircase lines) wherever a mask weight changes */
   const WL = new Float32Array(N * N), WNL = new Float32Array(N * N); for (let q = 0; q < N * N; q++) if (lakeId[q] < 0) { WL[q] = sstep(15, 70, water[q]); WNL[q] = sstep(60, 160, water[q]); }
+  const WAR = new Float32Array(N * N); for (let q = 0; q < N * N; q++) WAR[q] = sstep(15, 75, water[q]); /* 0 on the water, 1 from 75 m out (the lake shores too) */
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const c = j * n + i, a = Math.min(N - 2, i / FR | 0), b = Math.min(N - 2, j / FR | 0), fx = sm3(i / FR - a), fy = sm3(j / FR - b), q = b * N + a;
     w[c] = bl2(WL, q, fx, fy);
@@ -124,7 +125,7 @@ export function fineGrid({ h, water, lakeId, mtnH, s, wall = null }) {
   if (!globalThis.NOBRK) breakup(f, lastAcc, wn, n, s, mtnH);
   if (!globalThis.NOBW) bigWalls(f, h, wn, n, s);
   if (!globalThis.NOCALM) calmCreases(f, wn, n, s, mtnH);
-  if (!globalThis.NOARETE) summitAretes(f, n, s, mtnH);
+  if (!globalThis.NOARETE) summitAretes(f, n, s, mtnH, WAR);
   if (!globalThis.NORK) rockify(f, wn, n, s);
   if (!globalThis.NOCAP) capBumps(f, wn, n);
   for (let c = 0; c < M; c++) f[c] = Math.min(f[c], mtnH);
@@ -178,7 +179,7 @@ function calmCreases(f, w, n, s, mtnH) {
 
 /* A summit is not a round pyramid: three or four crisp arêtes run down from it at their own angles (wandering a little), between them faces of different steepness, and the arêtes carry notches.
    Only ever lowers the ground, and not within 25 m of the top, so the summit keeps its height and its place. Peaks: local maxima over 80 m radius and over half the range height (about 100 of them). */
-function summitAretes(f, n, s, mtnH) {
+function summitAretes(f, n, s, mtnH, WAR) {
   const R = 16, pk = [], lo = .5 * mtnH;
   for (let j = R; j < n - R; j += 2) for (let i = R; i < n - R; i += 2) { const v = f[j * n + i]; if (v < lo) continue; let ok = 1; for (let b = -R; b <= R && ok; b += 2) for (let a = -R; a <= R; a += 2) if (f[(j + b) * n + i + a] > v) { ok = 0; break; } if (ok) pk.push([v, i, j]); }
   pk.sort((p, q) => q[0] - p[0]); const P = []; for (const p of pk) { if (P.length >= 120) break; if (P.every(q => (q[1] - p[1]) ** 2 + (q[2] - p[2]) ** 2 > 3600)) P.push(p); }
@@ -257,6 +258,8 @@ function summitAretes(f, n, s, mtnH) {
       }
     }
   });
+  /* the arêtes, shoulders and fans keep off the rivers: their cut fades out within 75 m of the water (the river bed is carved afterwards into whatever the field holds: a gully or an arête that ends in the bank was a 6-9 m spike) */
+  if (WAR) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const c = j * n + i; if (f[c] === src[c]) continue; const a = Math.min(N - 2, i / FR | 0), b = Math.min(N - 2, j / FR | 0), wa = bl2(WAR, b * N + a, sm3(i / FR - a), sm3(j / FR - b)); if (wa < 1) f[c] = src[c] + (f[c] - src[c]) * wa; }
   if (globalThis.ALAP) console.log('cone list', JSON.stringify(report));
 }
 

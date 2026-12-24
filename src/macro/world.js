@@ -20,7 +20,7 @@ export const onHorizon = fn => (hzSubs.add(fn), () => hzSubs.delete(fn));
 export const onShade = fn => (shadeSubs.add(fn), () => shadeSubs.delete(fn));
 export const onMacro = fn => (subs.add(fn), () => subs.delete(fn));
 
-const CODE = 161; /* bump when height.js output changes: invalidates cached grids */
+const CODE = 162; /* bump when height.js output changes: invalidates cached grids */
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 let wk = null;
 let wkKey = null; /* gkey of the grid the worker holds (set when the grid / load message is posted: the worker runs messages in order) */
