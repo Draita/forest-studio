@@ -5,7 +5,7 @@
    ratio R in slant distance from one band to the next) are baked each at its own texel, within a memory budget. */
 export const HALF_W = 18 / 35; // half the sensor width over the focal length
 export const pixelAt = (d, W = 1920) => (2 * HALF_W * d) / W; // metres one image pixel covers at slant distance d
-export const K_TEXEL = 1.2; // the widest a ground texel may be, in pixels
+export const K_TEXEL = 1.0; // the widest a ground texel may be, in pixels
 export const TILE_MAX = 4096;
 
 /* the ground the camera sees: rays (unit vectors from o) marched against ground(x, z); [{ x, z, d (slant) }] for the rays that hit within maxT */
@@ -48,10 +48,43 @@ export function planBands(pts, { W = 1920, k = K_TEXEL, budget = 16.7e6, pad = 3
 }
 
 /* steep atlases by slant distance: [reach (slant m), patch cell m, px per metre] nearest first; density 1 / (K pixel(edge)) of the nearest edge of each tier, the last tier open */
-export function steepTiers(dmin, { W = 1920, k = K_TEXEL, n = 3, dmax = 3300 } = {}) {
+export function steepTiers(dmin, { W = 1920, k = K_TEXEL, n = 3, dmax = 3300, px = [] } = {}) {
  const R = Math.pow(dmax / Math.max(dmin, 30), 1 / n), t = [];
- for (let i = 0, e = Math.max(dmin, 30); i < n; i++, e *= R) t.push([i === n - 1 ? Infinity : e * R, Math.max(24, Math.min(240, e * R * 0.12)), Math.min(24, 1 / (k * pixelAt(e, W)))]);
+ for (let i = 0, e = Math.max(dmin, 30); i < n; i++, e *= R) t.push([i === n - 1 ? Infinity : e * R, Math.max(24, Math.min(240, e * R * 0.12)), Math.min(24, 1 / (k * pixelAt(e, W))), px[i] || TILE_MAX, true]);
  return t;
+}
+
+/* what the camera can see, for the steep atlases (a face that is out of view or hidden stays in the top tiles). B = { fwd, right, up (unit vectors), tanH, tanV } of the camera at o.
+   Frustum: widened by `widen` plus the sphere radius r (40 m); behind the camera only the 60 m round it. Horizon: for each of nAz azimuths the running maximum of tan(elevation) of the ground along the ray, stored at
+   log spaced distances (x 1.04 from 20 m); a point is hidden when its top (y + 25 m) lies under the horizon of everything nearer on that azimuth and its two neighbours (a 20 m grid is cheap, the bins are 0.5 degrees). */
+export function horizonTable(o, ground, { maxD = 5200, nAz = 720 } = {}) {
+ const nb = Math.ceil(Math.log(maxD / 20) / Math.log(1.04)) + 2, tab = new Float32Array(nAz * nb).fill(-9);
+ for (let a = 0; a < nAz; a++) {
+  const ca = Math.cos(((a + 0.5) / nAz) * Math.PI * 2), sa = Math.sin(((a + 0.5) / nAz) * Math.PI * 2);
+  let mx = -9, k = 0;
+  for (let d = 10; d <= maxD; d += Math.max(8, d * 0.008)) {
+   const kb = Math.max(0, Math.floor(Math.log(d / 20) / Math.log(1.04)) + 1);
+   while (k <= kb && k < nb) tab[a * nb + k++] = mx; // the horizon of everything nearer than this bin
+   mx = Math.max(mx, (ground(o.x + ca * d, o.z + sa * d) - o.y) / d);
+  }
+  while (k < nb) tab[a * nb + k++] = mx;
+ }
+ return { tab, nAz, nb, o };
+}
+export function hiddenBy(H, x, y, z, up = 25) {
+ const { tab, nAz, nb, o } = H, dx = x - o.x, dz = z - o.z, d = Math.hypot(dx, dz);
+ if (d < 60) return false;
+ const a = Math.floor(((Math.atan2(dz, dx) / (Math.PI * 2) + 1) % 1) * nAz), k = Math.min(nb - 1, Math.max(0, Math.floor(Math.log(d / 20) / Math.log(1.04))));
+ const h = Math.min(tab[a * nb + k], tab[((a + 1) % nAz) * nb + k], tab[((a + nAz - 1) % nAz) * nb + k]);
+ return (y + up - o.y) / d < h - 0.002;
+}
+export function cameraVis(o, B, H, { widen = 1.25, r = 40 } = {}) {
+ return (x, y, z) => {
+  const dx = x - o.x, dy = y - o.y, dz = z - o.z, zc = dx * B.fwd[0] + dy * B.fwd[1] + dz * B.fwd[2];
+  if (zc <= 0) { if (Math.hypot(dx, dy, dz) > 60) return false; }
+  else if (Math.abs(dx * B.right[0] + dy * B.right[1] + dz * B.right[2]) - r > zc * B.tanH * widen || Math.abs(dx * B.up[0] + dy * B.up[1] + dz * B.up[2]) - r > zc * B.tanV * widen) return false;
+  return !(H && hiddenBy(H, x, y, z));
+ };
 }
 
 /* trees to trace. rec: { data (x, y, z, w per tree, sorted by shape then priority high first), start[k], counts[k] }; keep(d): the share of trees kept at distance d (the painted canopy takes over where it falls),

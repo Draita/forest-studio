@@ -16,8 +16,9 @@ import { rocksPT, rocksPTOff } from './rockMesh.js';
 import { floorUpdate } from './floor.js';
 import { ROOT, NV, chunkIndex, selectChunks } from './chunkgrid.js';
 import LOOK from './presets/look.json' with { type: 'json' };
-import { footprint, planBands, steepTiers, pixelAt } from './tracerPlan.js';
+import { footprint, planBands, steepTiers, pixelAt, horizonTable, cameraVis, HALF_W } from './tracerPlan.js';
 
+const PIC_W = 1500, DMAX = 5200, BAND_TEXELS = 32e6; /* the picture width the texels are sized for, the reach of the bands and steep tiers, the band memory (128 MB; the steep atlases add at most 176) */
 const GROUND_TIERS = [[50, 24, 40, 2048], [200, 50, 12, 4096], [600, 120, 3.5, 4096], [Infinity, 240, 0.8, 2048]];
 const CAP = 300, NEAR = 2500, SMALL = 240; /* SMALL: the sharp tile round the camera, 240 m in 4096 px = 5.9 cm a texel */
 const eye = uniform(new THREE.Vector3()); /* the render camera: the rule's detail fades with the distance to it, not to the top-down bake camera */
@@ -209,25 +210,20 @@ function build(R, cam) {
  const gs = [sel.filter(near), sel.filter(c => !near(c))].map(geometry);
  tiles.forEach(t => (t.mesh.geometry.dispose(), t.mesh.material.dispose(), t.rt.dispose()));
  const sn = snowTex();
- /* from the air (150 m over the ground and more) the colour texels go by distance inside the frustum (tracerPlan.js): bands instead of the sharp tile, steep atlases by slant distance and only in view */
- const air = p.y - macro.S.M(p.x, p.z) > 150;
+ /* from anywhere the colour texels go by distance inside the frustum (tracerPlan.js): bands of the footprint (marched against the ground, so what a nearer ridge hides is not baked) instead of the sharp tile, and steep atlases
+    by slant distance only for faces that are in view, turned towards the camera and not hidden behind a nearer ridge (a horizon table): about one picture pixel (PIC_W wide) a texel to 5.2 km. Without a plan (the
+    footprint does not fit its memory) the fixed tiers of the ground view stay. */
  let bands = null, so = {};
  macro.ptPlan = null;
- /* the steep atlases always see only the frustum (widened) and go by slant distance; in the air the tiers follow the footprint, near the ground they are fixed (nearer than 50 m 3.5 cm a texel, 200 m 8 cm, 600 m 29 cm; 160 MB) */
  cam.updateMatrixWorld();
- const W = new THREE.PerspectiveCamera().copy(cam);
- W.fov = Math.min(150, air ? cam.fov * 1.2 : cam.fov * 1.6 + 12);
- W.updateProjectionMatrix();
- W.updateMatrixWorld();
- const F = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(W.projectionMatrix, W.matrixWorldInverse)), sph = new THREE.Sphere(new THREE.Vector3(), 40);
- so = { cy: p.y, vis: (x, y, z) => (sph.center.set(x, y, z), F.intersectsSphere(sph)), tiers: GROUND_TIERS };
- if (air) {
-  const rays = [], v = new THREE.Vector3();
-  for (let j = 0; j <= 32; j++) for (let i = 0; i <= 32; i++) (v.set(i / 16 - 1, j / 16 - 1, 0.5).unproject(cam).sub(p).normalize(), rays.push([v.x, v.y, v.z]));
-  bands = planBands(footprint(p, rays, macro.S.M));
-  if (bands) so.tiers = steepTiers(bands.dmin);
-  macro.ptPlan = bands && { bands: bands.bands.length, texels: bands.texels, mb: (bands.texels * 4) / 1048576, ratio: bands.ratio, k: bands.k };
- }
+ const E = cam.matrixWorld.elements, tanV = Math.tan((cam.fov * Math.PI) / 360), B = { fwd: [-E[8], -E[9], -E[10]], right: [E[0], E[1], E[2]], up: [E[4], E[5], E[6]], tanV, tanH: tanV * cam.aspect }, Wp = (PIC_W * HALF_W) / B.tanH; /* pixelAt assumes a 35 mm lens */
+ const rays = [];
+ for (let j = 0; j <= 32; j++) for (let i = 0; i <= 32; i++) { const a = (i / 16 - 1) * B.tanH, b = (j / 16 - 1) * B.tanV, r = [0, 1, 2].map(k => B.fwd[k] + B.right[k] * a + B.up[k] * b), l = Math.hypot(...r); rays.push(r.map(v => v / l)); }
+ bands = planBands(footprint(p, rays, macro.S.M, DMAX), { W: Wp, dmaxCap: DMAX, budget: BAND_TEXELS });
+ if (bands && !bands.bands.length) bands = null; /* the camera sees no ground */
+ const hz = horizonTable(p, macro.S.M, { maxD: DMAX });
+ so = { cy: p.y, back: true, vis: cameraVis(p, B, hz, { widen: 1.25 }), tiers: bands ? steepTiers(bands.dmin, { W: Wp, n: 4, dmax: DMAX, px: [2048, 4096, 4096, 2048] }) : GROUND_TIERS };
+ macro.ptPlan = bands && { bands: bands.bands.length, texels: bands.texels, mb: (bands.texels * 4) / 1048576, ratio: bands.ratio, k: bands.k };
  const sp = steepSplit(R, gs, p, so);
  tiles = [[nx, nz, NEAR], [ox, oz, ROOT]].map((q, i) => {
   const rt = bake(R, gs, ...q), mesh = new THREE.Mesh(sp.tops[i], new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, side: THREE.DoubleSide, ...(sn && { normalMap: sn.base, normalScale: new THREE.Vector2(2, 2) }) }));
@@ -277,7 +273,7 @@ export function tracerOff(scene) {
 export function tracerOn(scene, cam, R) {
  tracerOff(scene);
  if (!MF.M || !macro.S) return;
- const p = cam.position, k = [macro.ver, !!macro.hz, macro.world.wx, macro.world.wz, ...[p.x, p.y, p.z].map(v => Math.round(v / 50)), ...[cam.quaternion.x, cam.quaternion.y, cam.quaternion.z, cam.quaternion.w, cam.fov].map(v => Math.round(v * (p.y - macro.S.M(p.x, p.z) > 150 ? 40 : 10)))].join(); /* the bands (air) and the steep atlases (everywhere) follow where the camera looks: the ground key turns by about 11 degrees, the frustum is widened to cover that */
+ const p = cam.position, k = [macro.ver, !!macro.hz, macro.world.wx, macro.world.wz, ...[p.x, p.y, p.z].map(v => Math.round(v / 50)), ...[cam.quaternion.x, cam.quaternion.y, cam.quaternion.z, cam.quaternion.w, cam.fov].map(v => Math.round(v * 40))].join(); /* the bands and the steep atlases follow where the camera looks (about 3 degrees a step) */
  if (k !== key) {
   build(R, cam);
   key = k;
