@@ -1,4 +1,5 @@
 import { showShortcuts } from './ui/tips.js';
+import { envK } from './skyBalance.js';
 import { provide } from './home.js'; /* the page's entry (index.html); it imports this file once home is drawn */
 import { cvs, lsArr, mk } from './lib/dom.js';
 import { mount } from 'svelte';
@@ -3154,7 +3155,7 @@ function lqSync() {
  applyArt(); /* Live shows the art grade like Render: the look is part of the final image */
  if (!on) {
   lqReset();
-  scene.environmentIntensity = S.sky.intensity;
+  scene.environmentIntensity = S.sky.intensity * envK(S);
   bounce.visible = true;
   if (pt) {
    pt.updateEnvironment(); /* the tracer's scene was built (or updated) while Live had the env and the hemisphere stand-in turned down */
@@ -7659,7 +7660,7 @@ function pass(cam, r, trc, lv, pi = 0) {
  const fq = { ...lqQ(), ...QK.q };
  FOGE.value = Q && (fq.froxel !== false || fq.vol) ? 0 : 1; /* the Live pipe fogs the frame itself (froxel, or the volume fallback): the editor fogNode stays off there */
  if (!Q) {
-  scene.environmentIntensity = S.sky.intensity;
+  scene.environmentIntensity = S.sky.intensity * envK(S);
   bounce.visible = true;
  }
  trc ? pt.renderSample() : A || Q || renderer.render(scene, cam);
@@ -7694,7 +7695,7 @@ function pass(cam, r, trc, lv, pi = 0) {
   lqN++;
   if (S.fog.on && !drag && !lqMoving(cam)) buildPockets(); /* the pockets follow the camera once it settles (buildPockets keys on pcam itself) */
   const gOn = lqGiOk && lqQ().gi !== false && QK.q.gi !== false; /* QK.q: the quick render's slow-PC fallback */
-  scene.environmentIntensity = S.sky.intensity * (gOn ? LQE.env : 1); /* the cache supplies the sky light and the bounce: the env and the hemisphere stand-in would count twice */
+  scene.environmentIntensity = S.sky.intensity * envK(S) * (gOn ? LQE.env : 1); /* the cache supplies the sky light and the bounce: the env and the hemisphere stand-in would count twice */
   bounce.visible = !gOn;
   const sub = multi() || QK.on,
    mv = !sub && (!wantCap || capMv) && lqMoving(cam);

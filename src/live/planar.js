@@ -1,6 +1,7 @@
 // Planar reflections for flat water, Live only. Uses reflector({ resolutionScale }),
 // target.rotateX(-Math.PI / 2), uvNode offset by a normal map. Fresnel blend and the height pick are ours.
 import * as THREE from 'three/webgpu';
+import { envK } from '../skyBalance.js';
 import { reflector, texture, float, select, positionWorld, positionView, normalView, cameraPosition, cameraNear, cameraFar, logarithmicDepthToViewZ, exp, mix, materialRoughness, smoothstep, uniform } from 'three/tsl';
 import { FB0, FTOP, FKK, FOGC, FOGE } from '../fog.js';
 import { fcK, fdK } from './pipe.js';
@@ -64,7 +65,7 @@ export function planarSet(on, mat) {
   const ub = r.reflector.updateBefore.bind(r.reflector);
   r.reflector.updateBefore = f => {
    const e = scene.environmentIntensity;
-   scene.environmentIntensity = S.sky.intensity;
+   scene.environmentIntensity = S.sky.intensity * envK(S);
    /* the mirror image is fogged here (Tr): an editor pane's haze (FOGE 1) on its draw fogged it twice */
    const fe = FOGE.value;
    FOGE.value = 0;
