@@ -9,7 +9,7 @@ self.onmessage = ({ data: m }) => {
  if (m.grid) {
   W = m.world;
   S = sampler(withAt(m.grid), { wx: m.wx, wz: m.wz, L0: m.L0 });
-  E = riverEdge(m.grid.rivers, m.wx, m.wz);
+  E = riverEdge(m.grid.rl, m.wx, m.wz);
   return;
  }
  const r = buildChunk(W, S, m.ix, m.iz, E);
