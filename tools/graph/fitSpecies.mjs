@@ -53,7 +53,12 @@ for (const sp of Object.keys(PRESET).concat(['bush'])) {
   let H = L.H * (by('trunk').height / (sp === 'bush' ? 2.2 : { pine: 16, spruce: 16, fir: 16, oak: 12, ash: 14, aspen: 12, birch: 14, alder: 12, beech: 16, hornbeam: 11 }[sp]));
   let wk = by(lvl).lengthRel;
   let dk = con ? by('needles').density : by('boughs').spacing;
-  const mk = () => ({ trunk: { height: H }, [lvl]: { lengthRel: wk }, ...(con ? { needles: { density: dk } } : { boughs: { spacing: dk }, twigs: { spacing: dk } }) });
+  /* hanging sprays (tree.needles hang) grow with the size of the preset, as in growConifer (F) */
+  const F = Math.max(1, L.H / 16) ** 0.7;
+  const spray = con && by('needles').hang > 0 ? { length: +(by('needles').length * F).toFixed(3), width: +(by('needles').width * F).toFixed(3) } : {};
+  /* whorls stand closer on small trees (growConifer: (H / 16) ^ .3) */
+  const ring = spray.length ? { spacing: +(by('whorls').spacing * (L.H / 16) ** 0.3).toFixed(3) } : {};
+  const mk = () => ({ trunk: { height: H }, [lvl]: { lengthRel: wk, ...ring }, ...(con ? { needles: { density: dk, ...spray } } : { boughs: { spacing: dk }, twigs: { spacing: dk } }) });
   let m;
   /* damped steps, and the best round wins (the broadleaf knobs interact and can ring) */
   let best = { e: 9, H, wk, dk };
@@ -66,7 +71,7 @@ for (const sp of Object.keys(PRESET).concat(['bush'])) {
    dk = con ? clamp(dk * (L.tris / m.tris) ** 1, 1, 200) : clamp(dk * (m.tris / L.tris) ** 0.5, 0.1, 3);
   }
   ({ H, wk, dk } = best);
-  const P = { height: +H.toFixed(2), [lvl]: { lengthRel: +wk.toFixed(3) }, ...(con ? { needles: { density: +dk.toFixed(1) } } : { boughs: { spacing: +dk.toFixed(3) }, twigs: { spacing: +dk.toFixed(3) } }) };
+  const P = { height: +H.toFixed(2), [lvl]: { lengthRel: +wk.toFixed(3), ...ring }, ...(con ? { needles: { density: +dk.toFixed(1), ...spray } } : { boughs: { spacing: +dk.toFixed(3) }, twigs: { spacing: +dk.toFixed(3) } }) };
   const gp = { trunk: { height: P.height }, [lvl]: P[lvl], ...(con ? { needles: P.needles } : { boughs: P.boughs, twigs: P.twigs }) };
   m = stats(preset, gp);
   FIT[`${sp}-${size.toLowerCase()}`] = P;

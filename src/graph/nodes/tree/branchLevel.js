@@ -6,11 +6,12 @@
  * sectors = azimuth sector gaps (limbs where a two-wave pattern, random per tree, rises above 1 - sectors are left out) and lopsided lobes (asymmetry).
  * bend: the branch curve, a side view of the average limb (x along the limb 0..1, y = rise: 0.5 level, 1 = up one limb length); set, it replaces gravity / gravityTop / tipUp (bendK = how hard limbs follow it).
  * rules: range adjustments (Shape mode): limbs between two heights (m) or compass headings (deg, the tree's frame) turn up by lift deg, grow length x, thin to density.
+ * droopVar: how far the sag follows growConifer: a droopiness per tree, a spread per limb, and long limbs bowing more than short ones (0 = every limb gets the same gravity). shoots: up to n shorter limbs between two whorls.
  * mask: azimuth sector (deg), height range and radius of the branch heading that may carry a branch.
  */
 import { defineNode, num, int, enumOf, bool, region, curve1d, rules } from '../../core/define.js';
 import { T } from '../../core/types.js';
-import { mul } from '../../../lib/util.js';
+import { mul, sstep } from '../../../lib/util.js';
 import { toList, fromList, pointsAlong, growWalk, jit, lvOf, treeVar } from '../../lib/curves.js';
 
 export default defineNode({
@@ -55,6 +56,8 @@ export default defineNode({
   tiers: num(0, { min: 0, max: 0.6 }),
   tierFreq: num(2.5, { min: 0.5, max: 8 }),
   sectors: num(0, { min: 0, max: 1 }),
+  droopVar: num(0, { min: 0, max: 1 }),
+  shoots: int(0, { min: 0, max: 4 }),
   bend: curve1d([]),
   bendK: num(0.6, { min: 0, max: 1 }),
   rules: rules()
@@ -64,13 +67,14 @@ export default defineNode({
   const r = ctx.rng;
   const list = toList(i.parents);
   const nb = list.length;
-  const pts = pointsAlong(list, { level: i.level - 1, mode: i.mode, count: i.count, spacing: i.spacing, offset: i.offset, start: i.start, end: i.end, angle: i.angle, angleTop: i.angleTop, angleJitter: i.angleJitter, useMask: i.useMask, mask: i.mask, skipRing: i.skipRing, sparseRing: i.sparseRing, dropLimb: i.dropLimb, rules: i.rules?.list, max: 700 }, r);
+  const pts = pointsAlong(list, { level: i.level - 1, mode: i.mode, count: i.count, spacing: i.spacing, offset: i.offset, start: i.start, end: i.end, angle: i.angle, angleTop: i.angleTop, angleJitter: i.angleJitter, useMask: i.useMask, mask: i.mask, skipRing: i.skipRing, sparseRing: i.sparseRing, dropLimb: i.dropLimb, shoots: i.shoots, rules: i.rules?.list, max: 700 }, r);
   const n = ctx.budget.take(pts.n);
   const asA = r() * 6.283;
   const wide = treeVar(ctx.seed, i.treeVar).wide;
   const rq = mul((ctx.seed | 0) * 6151 + i.level * 977 + 5);
   const tp = [(0.5 + rq()) * i.tiers, rq() * 6.283, (0.6 + 0.8 * rq()) * i.tierFreq];
   const sp = [rq() * 6.283, rq() * 6.283, rq() * 6.283, rq() * 6.283];
+  const dT = 0.5 + 0.65 * rq();
   const sec = (a, y) => 0.6 * Math.sin(2 * a + sp[0] + 2 * y) + 0.4 * Math.sin(3 * a + sp[1] - 3 * y);
   for (let q = 0; q < n; q++) {
    const par = list[Math.round(pts.attrs.parent[q])];
@@ -87,7 +91,8 @@ export default defineNode({
    len *= jit(r, 1 - i.variation, 1 + i.variation * 0.7) * (1 + i.asymmetry * Math.cos(az - asA));
    len = Math.max(len, 0.1);
    const p0 = [pts.P[3 * q], pts.P[3 * q + 1], pts.P[3 * q + 2]];
-   const g = i.gravity + (i.gravityTop - i.gravity) * u;
+   const lh = len / (Hh || 1);
+   const g = (i.gravity + (i.gravityTop - i.gravity) * u) * (i.droopVar > 0 ? 1 + i.droopVar * (dT * jit(rq, 0.6, 1.4) * Math.min(1.6, 0.6 + lh / 0.2) * (1 + 0.6 * sstep(0.08, 0.24, lh)) - 1) : 1);
    const walk = growWalk(r, p0, dir, len, { seg: i.segment, momentum: i.momentum, wander: i.wander, gravity: g, tipUp: i.tipUp * (0.4 + 0.6 * u), kink: i.kink, flat: i.flat, minY: 0.07, bend: i.bend?.pts?.length > 1 ? i.bend : null, bendK: i.bendK });
    list.push({ pts: walk, rr: walk.map(() => 0), par: Math.round(pts.attrs.parent[q]), t, at: { level: i.level, age: (par.at.age || 0) + 1, height: Hh }, pa: {} });
   }
