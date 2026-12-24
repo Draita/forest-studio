@@ -214,22 +214,29 @@ export const groundNodes = (m, win, tr) => {
     snow and meadow sit at 0.93-1, the forest floor at 0.7) the snow's sheen, clearcoat and subsurface glow go, so rock reads as rock and not as grey snow */
  /* far tier (plan 4b): the baked canopy `cf` = (cover, conifer share, snag share) fades in past the mid-tier trees (they fade out over the same 2.2-2.6 km):
     the crown colour over the ground tint by cover, as canopy.js canopyCol; under the crowns the snow's sheen and glow go as on rock */
+
+ /* gates (speed): a term that is exactly 0 outside a distance band, or where the rock mask is 0, runs only inside it. Each gate builds its own nodes (nothing shared is first built inside the branch: a var node
+    first assigned in a branch would be stale outside it); texture reads that need uniform flow (mips) take their gradients before the branch and read with textureGrad (texG) */
+ const gc = (cond, f, z = float(0)) => Fn(() => { const r = z.toVar(); If(cond, () => { r.assign(f()); }); return r; })();
+ const texG = (T, uv, cond) => Fn(() => { const u = uv.toVar(), dx = dFdx(u).toVar(), dy = dFdy(u).toVar(), r = vec4(0).toVar(); If(cond, () => { r.assign(texture(T, u).grad(dx, dy)); }); return r; })();
+ const rd = (T, uv, cond) => (cond ? texG(T, uv, cond) : texture(T, uv));
  const dCam = length(positionWorld.xz.sub((tr ?? cameraPosition).xz)),
   far = smoothstep(FAR[0], FAR[1], dCam),
   Pm = positionWorld.add(vec3(wxu, 0, wzu)),
   cm = win ? vec4(0, 0, 0, 0) : ((shTex ??= shadowTex()), texture(shTex).sample(mapUV(Pm.x, Pm.z))), /* G cover, B conifer share, A snag share (canopy.js canopyJob) at 8 m */
   /* ragged stand edges: the cover threshold swings with 40 m and 11 m noise, so a stand's edge, a glade or a lone crown shows where the 8 m map only has a ramp. Dense ground (cover ~0.9) stays solid */
-  cnb = mx_noise_float(vec3(Pm.x.div(38), 1.7, Pm.z.div(38))).mul(0.7).add(mx_noise_float(vec3(Pm.x.div(11), 4.1, Pm.z.div(11))).mul(0.3)),
+  farC = dCam.greaterThan(FAR[0]), /* cov = cEff * far is exactly 0 up to FAR[0]: the crown's noises are only drawn past it */
+  cnb = gc(farC, () => mx_noise_float(vec3(Pm.x.div(38), 1.7, Pm.z.div(38))).mul(0.7).add(mx_noise_float(vec3(Pm.x.div(11), 4.1, Pm.z.div(11))).mul(0.3))),
   cthr = cnb.mul(CL.edge[1]).add(0.5),
   cEff = smoothstep(cthr.sub(CL.edge[0]), cthr.add(CL.edge[0]), cm.g),
   /* crowns: a lit top, dark between them (worley cells of ~6 m, more gap where the cover is thin); past gapFade they average out (sub-pixel) */
-  gapS = smoothstep(0.12, 0.7, mx_worley_noise_float(Pm.xz.div(CL.crown))).add(cm.g.oneMinus().mul(0.35)).min(1),
+  gapS = smoothstep(0.12, 0.7, gc(farC, () => mx_worley_noise_float(Pm.xz.div(CL.crown)))).add(cm.g.oneMinus().mul(0.35)).min(1),
   gapM = mix(float((CL.gap[0] + CL.gap[1]) * 0.5), mix(float(CL.gap[1]), float(CL.gap[0]), gapS), smoothstep(CL.gapFade[0], CL.gapFade[1], dCam).oneMinus()),
   darkK = mix(float(1), float(CL.dark), smoothstep(CL.darkFrom[0], CL.darkFrom[1], dCam)),
   dry = (c, k) => c.sub(CSNOW.mul(CL.snowOut)).max(0).div(1 - CL.snowOut).mul(k * (1 - CL.snow)).add(CSNOW.mul(CL.snow)), /* a crown's snow out (the mid tier's carry ~18 %), a dusting back */
   /* per stand: the crowns' tone swings +-CL.stand[0] over CL.stand[1] m, and patches of larch / bare broadleaf (browner) over CL.brown[1] m */
-  standK = float(1).add(mx_noise_float(vec3(Pm.x.div(CL.stand[1]), 9.3, Pm.z.div(CL.stand[1]))).mul(CL.stand[0] / 0.7)),
-  brownK = smoothstep(CL.brown[2], CL.brown[2] + 0.25, mx_noise_float(vec3(Pm.x.div(CL.brown[1]), 5.7, Pm.z.div(CL.brown[1]))).add(0.5)),
+  standK = float(1).add(gc(farC, () => mx_noise_float(vec3(Pm.x.div(CL.stand[1]), 9.3, Pm.z.div(CL.stand[1]))).mul(CL.stand[0] / 0.7))),
+  brownK = smoothstep(CL.brown[2], CL.brown[2] + 0.25, gc(farC, () => mx_noise_float(vec3(Pm.x.div(CL.brown[1]), 5.7, Pm.z.div(CL.brown[1])))).add(0.5)),
   crown0 = mix(mix(dry(CRU.brd, CL.brdK), dry(CRU.con, 1), cm.b), dry(CRU.sng, 1), cm.a).mul(gapM).mul(darkK).mul(standK),
   crown = mix(crown0, crown0.mul(vec3(1.35, 1.0, 0.62)), brownK.mul(CL.brown[0])), /* browner, a little lighter in red */
   cov = cEff.mul(far);
@@ -241,20 +248,22 @@ export const groundNodes = (m, win, tr) => {
   rw = rv.water, rp = rv.paint, /* rw: open river water, dark and smooth; rp: everything the river paints over the ground (water and gravel bars, riverPaint.js): no rock, snow coat or glow there */
   dist = length(positionWorld.sub(tr ?? cameraPosition)),
   fd = (a, b) => smoothstep(a, b, dist).oneMinus(),
+  gd = (hi, f, z, lo = 0) => gc(lo > 0 ? dist.greaterThan(lo).and(dist.lessThan(hi)) : dist.lessThan(hi), f, z),
   rg = (s, o) => float(1).sub(mx_noise_float(P.mul(s).add(o)).abs()),
   r1 = rg(1 / 45, 3.1),
-  r2 = rg(1 / 15, 7.7).mul(fd(300, 2600)),
-  r3 = mx_noise_float(P.mul(1 / 3.1).add(11.3)).mul(fd(80, 600)),
+  r2 = gd(2600, () => rg(1 / 15, 7.7).mul(fd(300, 2600))),
+  r3 = gd(600, () => mx_noise_float(P.mul(1 / 3.1).add(11.3)).mul(fd(80, 600))),
   /* strata: horizontal bands that tilt and wobble (a ledge every ~18 m of height); couloirs: vertical streaks */
   bm = smoothstep(0.1, 0.45, mx_noise_float(P.div(260).add(6.6))),
   sb = mx_noise_float(P.div(90).add(4.4)).mul(14).add(P.y).add(P.x.mul(0.06)).mul(2 * Math.PI / 37).sin().add(mx_noise_float(P.div(9).add(5.1)).mul(0.5)).add(mx_noise_float(P.div(33).add(8.1)).mul(0.6)).mul(bm),
-  rip = mx_noise_float(vec3(P.x.div(4.5), P.y.div(30), P.z.div(1.7)).add(2.5)).mul(fd(40, 450)),
   gat = (ox, oz) => texture(grTex ??= gradTex()).sample(vec2(positionWorld.x.add(wxu).add(ox).add(HALF).div(CELL).add(0.5).div(N), positionWorld.z.add(wzu).add(oz).add(HALF).div(CELL).add(0.5).div(N))).xy,
   fs = texture(fnTex ??= fineTex(), vec2(positionWorld.x.add(wxu).add(HALF).div(FCELL).add(0.5).div(NF), positionWorld.z.add(wzu).add(HALF).div(FCELL).add(0.5).div(NF))),
   rib = fs.z.div(3).add(fs.w.div(11)).clamp(-1.5, 1.5),
   gr = gat(0, 0),
   gdir = v => v.negate().div(length(v).max(1e-4)),
-  coh = dot(gdir(gr), gdir(gat(240, 0))).min(dot(gdir(gr), gdir(gat(-240, 0)))).min(dot(gdir(gr), gdir(gat(0, 240)))).min(dot(gdir(gr), gdir(gat(0, -240)))),
+  /* the 240 m neighbours only feed nc, and nc only the rock line inside 1100 m */
+  gatc = (ox, oz) => rd(grTex ??= gradTex(), vec2(positionWorld.x.add(wxu).add(ox).add(HALF).div(CELL).add(0.5).div(N), positionWorld.z.add(wzu).add(oz).add(HALF).div(CELL).add(0.5).div(N)), dist.lessThan(1100)).xy,
+  coh = dot(gdir(gr), gdir(gatc(240, 0))).min(dot(gdir(gr), gdir(gatc(-240, 0)))).min(dot(gdir(gr), gdir(gatc(0, 240)))).min(dot(gdir(gr), gdir(gatc(0, -240)))),
   dd = gr.negate().div(length(gr).max(1e-4)),
   uu = P.x.mul(dd.y.negate()).add(P.z.mul(dd.x)),
   ww = P.x.mul(dd.x).add(P.z.mul(dd.y)),
@@ -263,39 +272,33 @@ export const groundNodes = (m, win, tr) => {
   vc = vertexColor(),
   gs4 = texture(grTex ??= gradTex()).sample(vec2(positionWorld.x.add(wxu).add(HALF).div(CELL).add(0.5).div(N), positionWorld.z.add(wzu).add(HALF).div(CELL).add(0.5).div(N))),
   cvx = gs4.z.div(22),
-  rl1 = mx_noise_float(vec3(P.x.div(70), P.y.div(400), P.z.div(70)).add(21.3)).abs().oneMinus().pow(2),
-  rl2 = mx_noise_float(vec3(P.x.div(13), P.y.div(110), P.z.div(13)).add(5.9)).abs().oneMinus().pow(2),
-  rl1o = mx_noise_float(vec3(P.x.add(11).div(70), P.y.add(40).div(400), P.z.add(11).div(70)).add(21.3)).abs().oneMinus().pow(2),
-  lit = rl1.sub(rl1o).mul(fd(120, 2800)).mul(1.3),
+  rl1f = () => mx_noise_float(vec3(P.x.div(70), P.y.div(400), P.z.div(70)).add(21.3)).abs().oneMinus().pow(2),
+  rl2f = () => mx_noise_float(vec3(P.x.div(13), P.y.div(110), P.z.div(13)).add(5.9)).abs().oneMinus().pow(2),
   rf = (dx, dz) => mx_noise_float(vec3(P.x.add(dx).div(70), P.y.div(400), P.z.add(dz).div(70)).add(21.3)).abs().oneMinus().pow(2),
-  gW = vec3(rf(5, 0).sub(rl1), 0, rf(0, 5).sub(rl1)).mul(fd(120, 2500).mul(14)),
   /* the triplanar weights from the 5 m slope texture's normal, smooth in space: from the face normal (cross of the screen derivatives) they were constant over each 10-20 m triangle of the mesh and jumped at its edges, and the rock photo's offset of the snow line (brk) with them: a saw along every crest */
   nF = mix(vec3(fs.x.negate(), 1, fs.y.negate()).normalize(), normalWorld, fd(20, 500).mul(0.55)).normalize(), /* + the mesh's own (smooth, vertex) normal near the camera: the 5 m texture does not hold the 1-5 m relief of the near mesh, and a tilted bench or rib face read its photo from the wrong side (tight stripes) */
   nw = nF.abs().pow(4),
   nws = nw.div(nw.x.add(nw.y).add(nw.z)),
   nfa = smoothstep(900, 150, dist),
-  nmp = (uv) => texture(rockT.n, uv).xy.mul(2).sub(1),
+  nmp = (uv, cond) => rd(rockT.n, uv, cond).xy.mul(2).sub(1),
   /* relief from the rock photo's normal map at 4, 45 and 230 m: each size fades out where its detail drops under a pixel, the big one carries the far faces */
-  nAt = sc => { const x = nmp(P.zy.div(sc)), y = nmp(P.xz.div(sc)), z = nmp(P.xy.div(sc)); return vec3(y.x.mul(nws.y).add(z.x.mul(nws.z)), x.y.mul(nws.x).add(z.y.mul(nws.z)), x.x.mul(nws.x).add(y.y.mul(nws.y))); },
+  nAt = (sc, cond) => { const x = nmp(P.zy.div(sc), cond), y = nmp(P.xz.div(sc), cond), z = nmp(P.xy.div(sc), cond); return vec3(y.x.mul(nws.y).add(z.x.mul(nws.z)), x.y.mul(nws.x).add(z.y.mul(nws.z)), x.x.mul(nws.x).add(y.y.mul(nws.y))); },
   /* the same photo read a second time, turned 37 degrees and offset, at 52 m: the mid scale (blocks of 10-50 m) that is missing at 150-600 m: tone +-20 % and relief */
   Pr = vec3(P.x.mul(0.8).sub(P.z.mul(0.6)).add(17.3), P.y, P.x.mul(0.6).add(P.z.mul(0.8)).add(41.1)),
   /* the cliff photo (5.7 m of real wall) at three sizes: 14 m by the camera, 47 m (turned 37 degrees, so the two never repeat together) for the middle distance, 160 m for the far faces */
-  tq = sc => texture(rockT.d, P.zy.div(sc)).rgb.mul(nws.x).add(texture(rockT.d, P.xz.div(sc)).rgb.mul(nws.y)).add(texture(rockT.d, P.xy.div(sc)).rgb.mul(nws.z)),
-  cA = tq(14), cC = tq(160),
-  cB = texture(rockT.d, Pr.zy.div(47)).rgb.mul(nws.x).add(texture(rockT.d, Pr.xz.div(47)).rgb.mul(nws.y)).add(texture(rockT.d, Pr.xy.div(47)).rgb.mul(nws.z)),
-  lich = smoothstep(0.5, 0.75, nF.y).mul(smoothstep(0.35, 0.65, mx_noise_float(P.div(1.8).add(6.2)))).mul(fd(30, 700)).mul(0.5),
-  dTex = nAt(3.1).mul(nfa).mul(mix(0.42, 0.95, smoothstep(60, 8, dist))),
-  dBig = nAt(45).mul(fd(500, 3000)).mul(0.5).add(nAt(230).mul(smoothstep(80, 700, dist).mul(1.3).add(0.3))),
+  tq = (sc, cond) => rd(rockT.d, P.zy.div(sc), cond).rgb.mul(nws.x).add(rd(rockT.d, P.xz.div(sc), cond).rgb.mul(nws.y)).add(rd(rockT.d, P.xy.div(sc), cond).rgb.mul(nws.z)),
+  cA = tq(14, dist.lessThan(1400)), /* cA: brk (inside 1100 m), phc (1400), ph (700) and the bump (900) are all 0 past 1400 m */
+  lich = smoothstep(0.5, 0.75, nF.y).mul(gd(700, () => smoothstep(0.35, 0.65, mx_noise_float(P.div(1.8).add(6.2))).mul(fd(30, 700)))).mul(0.5),
+  dTex = nAt(3.1, dist.lessThan(900)).mul(nfa).mul(mix(0.42, 0.95, smoothstep(60, 8, dist))),
   /* the snow's own surface: a scanned wind-worn snow field (Poly Haven snow_field_aerial, 80 x 80 m) at its true size, and a second copy turned and at 19 m for the metres near the camera
      (squeezed into 2.5 m tiles it was the chain-mail pattern of old) */
-  sN1 = texture(rockT.sn, P.xz.div(80)).xy.mul(2).sub(1),
-  sN2 = texture(rockT.sn, vec2(P.x.mul(0.8).sub(P.z.mul(0.6)), P.x.mul(0.6).add(P.z.mul(0.8))).div(19)).xy.mul(2).sub(1),
+  sN1 = rd(rockT.sn, P.xz.div(80), dist.lessThan(1500)).xy.mul(2).sub(1),
+  sN2 = rd(rockT.sn, vec2(P.x.mul(0.8).sub(P.z.mul(0.6)), P.x.mul(0.6).add(P.z.mul(0.8))).div(19), dist.lessThan(1500)).xy.mul(2).sub(1),
   dSnow = vec3(sN1.x, 0, sN1.y).mul(2).add(vec3(sN2.x.mul(0.8).add(sN2.y.mul(0.6)), 0, sN2.y.mul(0.8).sub(sN2.x.mul(0.6))).mul(fd(30, 220)).mul(1.7)).mul(fd(250, 1500)),
-  gT = gW.sub(normalWorld.mul(dot(gW, normalWorld))),
-  rl = rl1.mul(0.85).add(rl2.mul(0.15)).sub(0.5).mul(fd(120, 2800)),
+  rl = gd(1100, () => rl1f().mul(0.85).add(rl2f().mul(0.15)).sub(0.5).mul(fd(120, 2800))), /* t, and so rl, crag and chute, only reach the rock line (xO) inside 1100 m: kF is 1 past it */
   /* broken rock at 26, 8 and 3.5 m, only partly ridged (all-ridged noise reads as marble veins), in fixed world axes (the fall-line coordinate uu swirls like wood grain wherever the slope turns) */
   rn = (h, v, o) => mx_noise_float(vec3(P.x.div(h), P.y.div(v), P.z.div(h)).add(o)).abs(),
-  crag = rn(26, 44, 31).mul(0.45).add(r1.sub(0.5).mul(0.5)).add(mx_noise_float(vec3(P.x.div(8), P.y.div(12), P.z.div(8)).add(12.7)).mul(0.75).mul(fd(500, 5000))).add(rn(3.5, 5, 3.3).mul(0.9).mul(fd(200, 1500))).sub(0.2).mul(fd(300, 7000)),
+  crag = gd(1100, () => rn(26, 44, 31).mul(0.45)).add(r1.sub(0.5).mul(0.5)).add(gd(1100, () => mx_noise_float(vec3(P.x.div(8), P.y.div(12), P.z.div(8)).add(12.7)).mul(0.75).mul(fd(500, 5000)))).add(gd(1100, () => rn(3.5, 5, 3.3).mul(0.9).mul(fd(200, 1500)))).sub(0.2).mul(fd(300, 7000)),
   gf = mix(gr, fs.xy, 0.7), /* the rock line follows the real 5 m slope, held together by the 120 m one */
   /* a crest is a zero of the slope (the gradient of its two flanks cancels in the 5 m central difference and in the bilinear read), which cut a snow stripe along it that followed the texel grid: where the ground stands above its 20 m mean on a prominent ridge, the flank's slope is
      taken from that height instead (about a fifth of it over the blur's half width of 10 m), smooth across the texels */
@@ -303,10 +306,9 @@ export const groundNodes = (m, win, tr) => {
   sl = dot(gf, gf).max(crest.mul(crest)).add(1).pow(-0.5).oneMinus(),
   /* snow plasters faces to ~50 deg; steeper, rock on the ribs (r1 high), snow kept on ledges (sb) and in couloirs (nc), ragged at the small scale (r3) */
   /* the cliff photo breaks the line up (dusted cracks, ledges) at 14, 47 and 160 m (the last carries the far slopes, where the finer two have averaged out); 1 sd moves the line by .045 near, .12 far. What distance fades out turns into a wider, softer line instead of a clean cut */
-  brk = cA.g.sub(0.2773).mul(fd(500, 3000)).mul(0.6).add(cB.g.sub(0.2773)).mul(0.579).add(cC.g.sub(0.2773).mul(mix(0.35, 1.5, smoothstep(80, 700, dist)))),
   bw = mix(0.012, 0.05, smoothstep(300, 5000, dist)),
   /* the line follows form (slope, 120 m curvature, ribs), then vertical chutes and spurs in fixed world axes, stretched up the face: round noise here drew oval rock islands */
-  chute = mx_noise_float(vec3(P.x.div(26), P.y.div(170), P.z.div(26)).add(17.3)).mul(0.07).mul(fd(400, 6000)).add(mx_noise_float(vec3(P.x.div(8), P.y.div(46), P.z.div(8)).add(4.4)).mul(0.075).mul(fd(250, 3500))).add(mx_noise_float(vec3(P.x.div(2.6), P.y.div(11), P.z.div(2.6)).add(9.6)).mul(0.055).mul(fd(80, 1100))),
+  chute = gd(1100, () => mx_noise_float(vec3(P.x.div(26), P.y.div(170), P.z.div(26)).add(17.3)).mul(0.07).mul(fd(400, 6000))).add(gd(1100, () => mx_noise_float(vec3(P.x.div(8), P.y.div(46), P.z.div(8)).add(4.4)).mul(0.075).mul(fd(250, 3500)))).add(gd(1100, () => mx_noise_float(vec3(P.x.div(2.6), P.y.div(11), P.z.div(2.6)).add(9.6)).mul(0.055).mul(fd(80, 1100)))),
   /* large-scale form decides wall, snowfield or mixed: the 120-400 m slope, aspect to the wind and altitude bias the line; the rib, chute and crag terms only act on the mixed (gullied) faces */
   sL = dot(gr, gr).add(1).pow(-0.5).oneMinus(),
   bigN = mx_noise_float(vec3(P.x.div(420), P.y.div(320), P.z.div(420)).add(37.7)),
@@ -317,24 +319,35 @@ export const groundNodes = (m, win, tr) => {
   t = sl.mul(1.08).sub(0.008).add(wallF.mul(0.06)).sub(snowF.mul(0.07)).add(crag.mul(0.05).add(chute).add(rib.mul(0.19)).mul(mixK)).sub(smoothstep(0.1, 0.4, nc).mul(0.012)).sub(smoothstep(0.62, 0.86, normalWorld.y).mul(0.2).mul(fd(30, 900)).mul(smoothstep(0.08, 0.2, sL))).add(cvx.clamp(-1, 1).mul(0.1)).sub(rl.mul(0.1)).add(smoothstep(topU.sub(260), topU.sub(40), P.y).mul(r1.mul(0.25).add(0.1))),
  /* only the slope decides, not the layer tint in vc: that sits on the vertices, so its rock ended in saw teeth and left dark grey under the snow */
  /* the rock line is ONE threshold: the old rule's t and the new rule's tN are mixed as inputs (by distance), then a single narrow smoothstep, so every point is rock or snow at every distance, never a half tone */
- xO = t.add(brk).add(r3.mul(0.02)).add(mx_noise_float(P.div(5.5).add(13.1)).mul(0.045).add(mx_noise_float(P.div(1.7).add(2.7)).mul(0.04)).mul(fd(250, 2800))).add(mx_noise_float(P.div(0.8)).mul(0.012).mul(fd(15, 90))).sub(0.338),
  /* the far rock line (past 400 m, whole by 1100 m): the slope over a fixed 60 m (grTex.w) against a 44 degree line, the 240 m slope (sL) moving it a little (steep surroundings bare sooner, gentle ones keep snow), the 80 m convexity (fs.w: ribs stand out, couloirs hold snow),
     the sun / wind side a little, then small ragged edges. Snow on ledges only where the 5-10 m ground really has a bench (its own slope, fs.xy, well under the line while the 60 m face around it is steep): broken, wide where the bench is wide, opaque, a ragged lower edge, gone before it is under about 1.5 pixels */
   slB = gs4.w.mul(gs4.w).add(1).pow(-0.5).oneMinus(),
   thB = float(1 - Math.cos((44 * Math.PI) / 180)),
   slF = fs.x.mul(fs.x).add(fs.y.mul(fs.y)).add(1).pow(-0.5).oneMinus(),
-  benchN = mx_noise_float(P.div(vec3(2.2, 1.4, 2.2)).add(8.4)).mul(0.04),
-  ledgeN = smoothstep(0.25, 0.15, slF.add(benchN)).mul(smoothstep(thB.mul(0.85), thB.mul(1.05), slB)).mul(smoothstep(-0.3, 0.15, mx_noise_float(vec3(P.x.div(45), P.y.div(14), P.z.div(45)).add(3.3)))).mul(fd(250, 2600)),
-  xN = slB.add(sL.sub(0.17).mul(0.5).clamp(-0.04, 0.05)).add(fs.w.div(7).clamp(-1, 1).mul(0.034)).add(dot(dd, vec2(0.8, 0.6)).mul(0.012)).add(mx_noise_float(P.div(5.5).add(13.1)).mul(0.012).add(mx_noise_float(P.div(1.7).add(2.7)).mul(0.008)).mul(fd(250, 2800))).sub(ledgeN.mul(0.3)).sub(thB),
+  benchN = gd(2600, () => mx_noise_float(P.div(vec3(2.2, 1.4, 2.2)).add(8.4)).mul(0.04), undefined, 400), /* xN (ledgeN, the 5.5 / 1.7 m noise) only counts past 400 m (kF 0 inside) */
+  ledgeN = smoothstep(0.25, 0.15, slF.add(benchN)).mul(smoothstep(thB.mul(0.85), thB.mul(1.05), slB)).mul(gd(2600, () => smoothstep(-0.3, 0.15, mx_noise_float(vec3(P.x.div(45), P.y.div(14), P.z.div(45)).add(3.3))), undefined, 400)).mul(fd(250, 2600)),
+  xN = slB.add(sL.sub(0.17).mul(0.5).clamp(-0.04, 0.05)).add(fs.w.div(7).clamp(-1, 1).mul(0.034)).add(dot(dd, vec2(0.8, 0.6)).mul(0.012)).add(gd(2800, () => mx_noise_float(P.div(5.5).add(13.1)).mul(0.012).add(mx_noise_float(P.div(1.7).add(2.7)).mul(0.008)).mul(fd(250, 2800)), undefined, 400)).sub(ledgeN.mul(0.3)).sub(thB),
+  /* the cliff photo at 47 and 160 m: the rock line reads it inside 1100 m (brk); past that only where rock shows, and there the rock line is xN alone (kF = 1), so the rock mask can be had without them (rockFar) */
+  rockFar = smoothstep(mix(0.005, 0.012, smoothstep(300, 5000, dist)).negate(), mix(0.005, 0.012, smoothstep(300, 5000, dist)), xN).mul(rp.oneMinus()),
+  cBC = dist.lessThan(1100).or(rockFar.greaterThan(0)),
+  cB = rd(rockT.d, Pr.zy.div(47), cBC).rgb.mul(nws.x).add(rd(rockT.d, Pr.xz.div(47), cBC).rgb.mul(nws.y)).add(rd(rockT.d, Pr.xy.div(47), cBC).rgb.mul(nws.z)),
+  cC = tq(160, cBC),
+  brk = cA.g.sub(0.2773).mul(fd(500, 3000)).mul(0.6).add(cB.g.sub(0.2773)).mul(0.579).add(cC.g.sub(0.2773).mul(mix(0.35, 1.5, smoothstep(80, 700, dist)))),
+ xO = t.add(brk).add(r3.mul(0.02)).add(gd(1100, () => mx_noise_float(P.div(5.5).add(13.1)).mul(0.045).add(mx_noise_float(P.div(1.7).add(2.7)).mul(0.04)).mul(fd(250, 2800)))).add(gd(90, () => mx_noise_float(P.div(0.8)).mul(0.012).mul(fd(15, 90)))).sub(0.338),
   kF = smoothstep(400, 1100, dist),
   wF = mix(bw, mix(0.005, 0.012, smoothstep(300, 5000, dist)), kF),
   rockD = smoothstep(wF.negate(), wF, mix(xO, xN, kF)).mul(rp.oneMinus()),
+  rk0 = rockD.greaterThan(0), /* the rock-only terms below are multiplied by rockD: exactly 0 where it is 0 */
+  rip = gc(dist.lessThan(450).and(rk0), () => mx_noise_float(vec3(P.x.div(4.5), P.y.div(30), P.z.div(1.7)).add(2.5)).mul(fd(40, 450))),
+  dBig = nAt(45, dist.lessThan(3000).and(rk0)).mul(fd(500, 3000)).mul(0.5).add(nAt(230, rk0).mul(smoothstep(80, 700, dist).mul(1.3).add(0.3))),
+  gW = gc(dist.lessThan(2500).and(rk0), () => vec3(rf(5, 0).sub(rl1f()), 0, rf(0, 5).sub(rl1f())).mul(fd(120, 2500).mul(14)), vec3(0, 0, 0)),
+  gT = gW.sub(normalWorld.mul(dot(gW, normalWorld))),
   stB = mx_noise_float(vec3(P.x.div(300), P.y.div(90), P.z.div(300)).add(61)).mul(30).add(P.y).mul(2 * Math.PI / 41).sin(),
   stR = mx_noise_float(vec3(uu.div(9), P.y.div(140), 7.3)).add(mx_noise_float(vec3(uu.div(3.1), P.y.div(60), 2.1)).mul(0.5)),
   strat = stR.mul(0.9).mul(fd(60, 2600)).mul(smoothstep(0.35, 0.6, sl)).mul(0.22).add(1),
   tpo = sc => P.mul(0.7071).div(sc),
-  tp = sc => tq(sc).r,
-  td = tp(3).mul(fd(40, 400)),
+  tp = (sc, cond) => tq(sc, cond).r,
+  td = tp(3, dist.lessThan(400).and(rockD.greaterThan(0))).mul(fd(40, 400)),
   wx2 = mx_noise_float(P.div(130).add(3.7)),
   wm = mix(vec3(1.01, 1.0, 0.99), vec3(0.99, 1.0, 1.0), wx2.mul(0.5).add(0.5)).mul(mx_noise_float(P.div(45).add(9.1)).mul(0.18).add(1.05)),
   jh = id => id.dot(vec3(12.9898, 78.233, 37.719)).sin().mul(43758.5453).fract(),
@@ -342,7 +355,7 @@ export const groundNodes = (m, win, tr) => {
   ph = mix(cA.g, mix(cB.g, cC.g, smoothstep(600, 2500, dist)), smoothstep(150, 700, dist)),
   /* the 47 m size comes and goes over 60-150 m patches: at one strength everywhere its beds repeated as even stripes at 200-800 m */
   cBw = smoothstep(-0.45, 0.4, mx_noise_float(P.div(85).add(4.9))).mul(0.75).add(0.25).mul(mix(0.55, 1, smoothstep(40, 300, dist))),
-  phc = tp(3.1).sub(0.277).mul(4.5).mul(fd(30, 350)).add(1).mul(cA.g.sub(0.277).mul(5.5).mul(fd(200, 1400)).add(cB.g.sub(0.277).mul(4.2).mul(fd(1500, 7000)).mul(cBw)).add(cC.g.sub(0.277).mul(3.6).mul(smoothstep(150, 1200, dist))).add(1).clamp(0.22, 2.2)).clamp(0.2, 2.4),
+  phc = tp(3.1, dist.lessThan(350).and(rockD.greaterThan(0))).sub(0.277).mul(4.5).mul(fd(30, 350)).add(1).mul(cA.g.sub(0.277).mul(5.5).mul(fd(200, 1400)).add(cB.g.sub(0.277).mul(4.2).mul(fd(1500, 7000)).mul(cBw)).add(cC.g.sub(0.277).mul(3.6).mul(smoothstep(150, 1200, dist))).add(1).clamp(0.22, 2.2)).clamp(0.2, 2.4),
   /* beds: tilt per block, faults, uneven thickness (3-60 m), pinch-outs, two scales (11 m near, 45 m far), crossed by joints; wet streaks are a few irregular patches */
   /* one dip for the whole range: a dip that varies from place to place, times a coordinate kilometres from the origin, bends the beds into swirls */
   flt = smoothstep(0.5, 0.53, mx_noise_float(vec3(P.x.div(430), 1.7, P.z.div(430)))).mul(6),
