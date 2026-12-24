@@ -85,7 +85,7 @@ console.log(`block of 6 x 6 tiles at ${I0 * TILE}, ${J0 * TILE}: ${blk.size} dra
    tris++;
    if (L < 1e-9) { degen++; continue; }
    const Bs = i => [t.base[i * 3], t.base[i * 3 + 1], t.base[i * 3 + 2]], A0 = Bs(a), u0 = Bs(b).map((x, i) => x - A0[i]), w0 = Bs(c).map((x, i) => x - A0[i]), n0 = [u0[1] * w0[2] - u0[2] * w0[1], u0[2] * w0[0] - u0[0] * w0[2], u0[0] * w0[1] - u0[1] * w0[0]];
-   if (n[0] * n0[0] + n[1] * n0[1] + n[2] * n0[2] < 0) folds++; /* turned over against the same triangle before the push: folded */
+   if (n[0] * n0[0] + n[1] * n0[1] + n[2] * n0[2] < 0) { folds++; if (process.env.FD) { const bb = [A, B, C].map(P => { const fx = ((P[0] % 8) + 8) % 8, fz = ((P[2] % 8) + 8) % 8; return Math.min(fx, 8 - fx, fz, 8 - fz); }); console.log("fold", t.i, t.j, "n", t.n, "dB", bb.map(v => v.toFixed(2)).join(" "), "off", [a, b, c].map(v => t.off[v].toFixed(2)).join(" "), "cos", ((n[0] * n0[0] + n[1] * n0[1] + n[2] * n0[2]) / L / Math.hypot(...n0)).toFixed(2)); } } /* turned over against the same triangle before the push: folded */
    for (const [p, q] of [[a, b], [b, c], [c, a]]) { const l = Math.hypot(...[0, 1, 2].map(i => t.base[p * 3 + i] - t.base[q * 3 + i])); /* along the undisplaced surface */ if (l > 1e-4) { const gd = Math.abs(t.off[p] - t.off[q]) / l; gradMax = Math.max(gradMax, gd); if (Math.min(t.g[p], t.g[q]) < 0.5) rimGrad = Math.max(rimGrad, gd); liftGrad = Math.max(liftGrad, LIFT * Math.abs(t.g[p] - t.g[q]) / l); edgesN++; } }
   }
  }
@@ -134,17 +134,28 @@ console.log(`block of 6 x 6 tiles at ${I0 * TILE}, ${J0 * TILE}: ${blk.size} dra
  };
  const stats = book => { const by = [0, 0]; for (const k of book.live.keys()) by[+k.slice(-1)]++; return by; };
  const unit = (a, b) => { const l = Math.hypot(a, b); return { x: a / l, z: b / l }; };
- for (const [name, x, z, up, dx, dz] of [['C', CX, CZ, 40, -880, 960], ['K', 0, 0, 60, -67, -2275]]) {
-  const book = makeTileBook(), dir = unit(dx, dz);
-  let capOk = true, maxT = 0, steps = 0;
-  const y0 = S.M(x, z);
-  for (let s = 0; s <= 30; s++) { const cam = { x: x + dir.x * s * 8, y: S.M(x + dir.x * s * 8, z + dir.z * s * 8) + up, z: z + dir.z * s * 8 }; if (!settle(book, cam, dir)) capOk = false; maxT = Math.max(maxT, book.tris()); steps++; }
-  /* back at the start: at rest */
-  const cam = { x, y: y0 + up, z }; if (!settle(book, cam, dir)) capOk = false;
-  const want = tilesWanted(cam.x, cam.y, cam.z, dir.x, dir.z, (a, b) => S.M(a, b), rockAt, null), wantEst = want.reduce((a, c) => a + c.est, 0);
-  const by = stats(book);
-  console.log(`camera ${name} (${x}, ${z}, ${up} m up): wants ${want.length} tiles (about ${wantEst} triangles if all fitted); at rest ${book.live.size} tiles (${by[0]} fine, ${by[1]} coarse), ${book.tris()} triangles; most along a ${steps}-step walk ${maxT}`);
-  ok(capOk && maxT <= CAP && book.tris() <= CAP, `camera ${name}: the ${CAP} triangle cap holds at every step of the walk (most ${maxT})`);
+ const foldsOf = t => { let fo = 0, dg = 0, rimBad = 0; const V = (A, i) => [A[i * 3], A[i * 3 + 1], A[i * 3 + 2]];
+  for (let v = 0; v < t.nreal; v++) if (t.g[v] === 0 && t.off[v] !== 0) rimBad++;
+  for (let k = 0; k < t.ncell * 6; k += 3) { const [p, q, r] = [t.idx[k], t.idx[k + 1], t.idx[k + 2]], A = V(t.pos, p), u = V(t.pos, q).map((x, i) => x - A[i]), w = V(t.pos, r).map((x, i) => x - A[i]), n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+   if (Math.hypot(...n) < 1e-9) { dg++; continue; } const A0 = V(t.base, p), u0 = V(t.base, q).map((x, i) => x - A0[i]), w0 = V(t.base, r).map((x, i) => x - A0[i]), n0 = [u0[1] * w0[2] - u0[2] * w0[1], u0[2] * w0[0] - u0[0] * w0[2], u0[0] * w0[1] - u0[1] * w0[0]]; if (n[0] * n0[0] + n[1] * n0[1] + n[2] * n0[2] < 0) fo++; }
+  return [fo, dg, rimBad]; };
+ const cams = [['C', CX, CZ, 40, -880, 960], ['G3', -520, -4900, 150, -20, 500], ['P', 1500, -900, 8, -1500, 900], ['T', 2420, 3120, 8, -720, -160], ['G3 wall', -540, -4450, 20, -20, 500], ['K', 0, 0, 60, -67, -2275]];
+ for (const [name, x, z, up, dx, dz] of cams) {
+  const dir = unit(dx, dz), y0 = S.M(x, z), cam = { x, y: y0 + up, z };
+  /* at rest: a fresh book, everything the selection wants is built (real triangle counts) and as much as the cap allows is let in */
+  const want = tilesWanted(cam.x, cam.y, cam.z, dir.x, dir.z, (a, b) => S.M(a, b), rockAt, null);
+  let real = 0, wantEst = 0, fo = 0, dg = 0, rb = 0; for (const c of want) { const r = nt(c); real += r ? r.nt : 0; wantEst += c.est; }
+  for (const c of want.slice(0, 40)) { const t = buildTile(E, c.i, c.j, c.tier, true); if (t) { const q = foldsOf(t); fo += q[0]; dg += q[1]; rb += q[2]; } }
+  const book = makeTileBook(); settle(book, cam, dir);
+  const by = stats(book), oldWant = tilesWanted(cam.x, cam.y, cam.z, 0, 0, (a, b) => S.M(a, b), rockAt, null).length;
+  console.log(`camera ${name} (${x}, ${z}, ${up} m up, looking (${dx}, ${dz})): wants ${want.length} tiles (${real} triangles built, estimate ${wantEst}); at rest ${book.live.size} fit (${by[0]} fine, ${by[1]} coarse), ${book.tris()} triangles, ${want.length ? (100 * book.live.size / want.length).toFixed(0) : 100} % of the wanted`);
+  ok(book.tris() <= CAP, `camera ${name}: at rest within the ${CAP} cap`);
+  ok(fo === 0 && dg === 0 && rb === 0, `camera ${name}: the first ${Math.min(40, want.length)} wanted tiles have no fold, no degenerate triangle, push exactly 0 at the rim (${fo}, ${dg}, ${rb})`);
+ }
+ { /* the walk from C along the view direction: the cap at every step */
+  const [name, x, z, up, dx, dz] = cams[0], book = makeTileBook(), dir = unit(dx, dz); let capOk = true, maxT = 0;
+  for (let s = 0; s <= 30; s++) { const cam = { x: x + dir.x * s * 8, y: S.M(x + dir.x * s * 8, z + dir.z * s * 8) + up, z: z + dir.z * s * 8 }; if (!settle(book, cam, dir)) capOk = false; maxT = Math.max(maxT, book.tris()); }
+  ok(capOk && maxT <= CAP, `camera C: the ${CAP} triangle cap holds at every step of a 31-step walk (most ${maxT})`);
  }
  /* the same tile after other tiles were built, built twice */
  const keys = [...built.keys()].filter(k => built.get(k)).slice(0, 400), pick = [keys[3], keys[len(keys) >> 1], keys[keys.length - 5]];

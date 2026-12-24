@@ -13,7 +13,7 @@ import { rockFineH } from './detail.js';
 import { lakeSurf, bankLimit } from './lakeSurf.js';
 import { layerCol, layerN, strataW } from './field.js';
 
-export const TILE = 8, TIERS = [{ h: 0.25, r: 25 }, { h: 0.5, r: 80 }], CAP = 400000, NMIN = 8, NMAX = 128, HYST = 4;
+export const TILE = 8, TIERS = [{ h: 0.25, r: 25 }, { h: 0.5, r: 80 }], CAP = 400000, NMIN = 16, NMAX = 128, HYST = 4;
 export const LIFT = 0.3, FLOOR = -0.3, SK = 0.35;
 const TAPER = 0.4, GMAX = 0.5, DL = 0.05, CELL_H = 1.2, WIN0 = 520, WIN1 = 600, NS = 0.5, GS = 2, CS = 1;
 const key = (i, j, t) => i + ':' + j + ':' + t;
@@ -30,24 +30,26 @@ const surfOf = E => (x, z) => { const m = E.S.M(x, z), ls = lakeSurf(E, x, z, m)
 /* the 2 m nodes of a tile (index a = 0..8 at X0 + (a - 2) * 2): the rock weight g (slope as S.top, away from water), the convexity, the slope of the rock (rms, weighted by g: one cliff node must not make the whole tile fine) */
 function gNodes(E, X0, Z0) {
   const { S } = E, W = 9, g = new Float64Array(W * W), cv = new Float64Array(W * W);
-  let sw = 0, s2 = 0;
+  let sw = 0, s2 = 0, mx = 0, mz = 0;
   for (let b = 0; b < W; b++) for (let a = 0; a < W; a++) {
     const x = X0 + (a - 2) * GS, z = Z0 + (b - 2) * GS, m = S.M(x, z), e = 4, xp = S.M(x + e, z), xm = S.M(x - e, z), zp = S.M(x, z + e), zm = S.M(x, z - e);
     const sl = Math.hypot(xp - xm, zp - zm) / (2 * e), lap = (xp + xm + zp + zm - 4 * m) / 16, d = Math.max(Math.abs(x), Math.abs(z));
     const k = b * W + a;
     g[k] = d > WIN0 - 40 && d < 5100 ? sstep(0.7, 1.05, sl) * sstep(10, 40, S.water(x, z)) : 0;
     cv[k] = sstep(0.004, 0.05, -lap);
-    if (g[k] > 0.02) { sw += g[k]; s2 += g[k] * sl * sl; }
+    if (g[k] > 0.02) { sw += g[k]; s2 += g[k] * sl * sl; mx -= g[k] * (xp - xm) / (2 * e); mz -= g[k] * (zp - zm) / (2 * e); }
   }
   /* the rim weight is blurred over 3 x 3 nodes (6 m): the push fades in over several metres, not over the 1 m the slope takes to cross 0.7 .. 1.05 */
   const gb = new Float64Array(W * W);
   for (let b = 1; b < W - 1; b++) for (let a = 1; a < W - 1; a++) { let t = 0; for (let q = -1; q <= 1; q++) for (let p = -1; p <= 1; p++) t += g[(b + q) * W + a + p]; gb[b * W + a] = t / 9; }
-  return { g: gb, cv, smax: sw > 0 ? Math.sqrt(s2 / sw) : -1 };
+  /* nrm: the mean face normal (g-weighted), for the selection: tiles facing away from the camera are not built */
+  const nl = Math.hypot(mx / (sw || 1), 1, mz / (sw || 1));
+  return { g: gb, cv, smax: sw > 0 ? Math.sqrt(s2 / sw) : -1, nrm: [mx / (sw || 1) / nl, 1 / nl, mz / (sw || 1) / nl] };
 }
 /* null: no rock here; else { smax, n: [n of tier 0, n of tier 1] } */
 export function tileInfo(E, i, j) {
   const nd = gNodes(E, i * TILE, j * TILE);
-  return nd.smax < 0 ? null : { smax: nd.smax, n: [nFor(nd.smax, TIERS[0].h), nFor(nd.smax, TIERS[1].h)] };
+  return nd.smax < 0 ? null : { smax: nd.smax, nrm: nd.nrm, n: [nFor(nd.smax, TIERS[0].h), nFor(nd.smax, TIERS[1].h)] };
 }
 
 const cr = (p0, p1, p2, p3, t) => p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
@@ -89,6 +91,9 @@ export function buildTile(E, i, j, tier, dbg = false) {
     if (G[k] > 0 || G[k + 1] > 0 || G[k + W] > 0 || G[k + W + 1] > 0) { kept[b * n + a] = 1; nc++; for (let q = 0; q < 4; q++) { const v = k + (q & 1) + (q >> 1) * W; for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) need[v + dz * W + dx] = 1; } }
   }
   if (!nc) return null;
+  /* tile border lines: every border vertex lies on the straight line between the 0.5 m points of its border (the coarsest tier's vertices), whatever n: a finer neighbour's extra points then lie exactly on the coarser one's edge, no T-junction gap. The 0.5 m points are needed even where no cell of this tile is drawn */
+  const ST = n >> 4, bpos = (sd, q) => sd === 0 ? W + q + 1 : sd === 1 ? (n + 1) * W + q + 1 : sd === 2 ? (q + 1) * W + 1 : (q + 1) * W + n + 1;
+  for (let sd = 0; sd < 4; sd++) for (let q = 0; q <= n; q++) if (need[bpos(sd, q)] && q % ST) { need[bpos(sd, q - (q % ST))] = 1; need[bpos(sd, q - (q % ST) + ST)] = 1; }
   for (let b = 0; b < W; b++) for (let a = 0; a < W; a++) {
     const k = b * W + a;
     if (!need[k]) continue;
@@ -109,15 +114,24 @@ export function buildTile(E, i, j, tier, dbg = false) {
     BY[k] = y; NX[k] = ax; NY[k] = ay; NZ[k] = az;
     GK[k] = g; OFF[k] = off; PX[k] = x + ax * off; PY[k] = y + ay * off; PZ[k] = z + az * off; if (dbg) NSD.set([x, y, z], k * 3);
   }
+  for (let sd = 0; sd < 4; sd++) for (let q = 0; q <= n; q++) {
+    const m = q % ST, k = bpos(sd, q); if (!m || !need[k]) continue;
+    const p0 = bpos(sd, q - m), p1 = bpos(sd, q - m + ST), t = m / ST;
+    /* the base, the push direction and the push are interpolated (not the final position): the chord is this tile's base surface, which the relax below measures folds against */
+    const L = (A) => A[p0] + (A[p1] - A[p0]) * t;
+    BY[k] = L(BY); NX[k] = L(NX); NY[k] = L(NY); NZ[k] = L(NZ); OFF[k] = L(OFF); PX[k] = UX[k] + NX[k] * OFF[k]; PY[k] = BY[k] + NY[k] * OFF[k]; PZ[k] = UZ[k] + NZ[k] * OFF[k]; if (dbg) NSD[k * 3 + 1] = BY[k];
+  }
   /* relax: a cell triangle turned over (or squeezed to a tenth) against the same triangle before the push gets its three vertices' push halved, up to 4 rounds. Vertices on the tile border lines keep their value
      (both tiles must agree on them), the others follow the triangles of this tile only */
-  for (let it = 0; it < 8; it++) {
+  const SC = new Float64Array(W * W).fill(1), onB = k => { const a = k % W, b = (k / W) | 0; return a === 1 || a === n + 1 || b === 1 || b === n + 1; };
+  for (let it = 0; it < 12; it++) {
     let any = false;
     const tri = (p, q, r) => {
       const u1 = [PX[q] - PX[p], PY[q] - PY[p], PZ[q] - PZ[p]], w1 = [PX[r] - PX[p], PY[r] - PY[p], PZ[r] - PZ[p]], u0 = [UX[q] - UX[p], BY[q] - BY[p], UZ[q] - UZ[p]], w0 = [UX[r] - UX[p], BY[r] - BY[p], UZ[r] - UZ[p]];
       const n1 = [u1[1] * w1[2] - u1[2] * w1[1], u1[2] * w1[0] - u1[0] * w1[2], u1[0] * w1[1] - u1[1] * w1[0]], n0 = [u0[1] * w0[2] - u0[2] * w0[1], u0[2] * w0[0] - u0[0] * w0[2], u0[0] * w0[1] - u0[1] * w0[0]];
       if (n1[0] * n0[0] + n1[1] * n0[1] + n1[2] * n0[2] > 0.01 * Math.hypot(...n0) ** 2) return;
-      for (const v of [p, q, r]) { if (RV[v] === 0) continue; RV[v] *= it < 6 ? 0.5 : 0; OFF[v] = GK[v] * (LIFT + RV[v]); PX[v] = UX[v] + NX[v] * OFF[v]; PY[v] = BY[v] + NY[v] * OFF[v]; PZ[v] = UZ[v] + NZ[v] * OFF[v]; any = true; }
+      /* the relief goes first; if the triangle still folds (a concave base: the offset surface closes in) the whole push of the vertex shrinks. Border-line vertices stay (both tiles agree on them) */
+      for (const v of [p, q, r]) { if (onB(v)) continue; if (RV[v] !== 0 && it < 6) RV[v] *= 0.5; else { RV[v] = 0; SC[v] *= 0.5; } OFF[v] = GK[v] * (LIFT * SC[v] + RV[v]); PX[v] = UX[v] + NX[v] * OFF[v]; PY[v] = BY[v] + NY[v] * OFF[v]; PZ[v] = UZ[v] + NZ[v] * OFF[v]; any = true; }
     };
     for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) { if (!kept[b * n + a]) continue; const k = (b + 1) * W + a + 1; tri(k, k + W, k + 1); tri(k + 1, k + W, k + W + 1); }
     if (!any) break;
@@ -204,8 +218,14 @@ export function tilesWanted(px, py, pz, dx, dz, yAt, rockAt, live = null) {
     if (!t1) continue;
     const info = rockAt(i, j);
     if (!info) continue;
-    const tier = t0 ? 0 : 1, cx = x0 + TILE / 2 - px, cz = z0 + TILE / 2 - pz;
-    out.push({ key: key(i, j, tier), i, j, tier, d, pri: d + (d > TILE && cx * dx + cz * dz < 0 ? 120 : 0), est: Math.round(info.n[tier] * info.n[tier] * 1.2) });
+    /* where it shows: a tile that faces away (the camera more than a tile behind its plane) or lies behind the camera (beyond 110 degrees from the view direction) is not built; the fine tier only within 72 degrees of the view
+       (or within 12 m), and a face seen at a grazing angle counts as farther (its cells are foreshortened): the fine tier where the cell is large on screen. The margins make a turn show tiles at once, not pop them. */
+    const cx = x0 + TILE / 2 - px, cz = z0 + TILE / 2 - pz, cy = yc - py, dl = Math.hypot(cx, cy, cz) || 1, nr = info.nrm, dn = -(cx * nr[0] + cy * nr[1] + cz * nr[2]), cosI = dn / dl, ch = (cx * dx + cz * dz) / (Math.hypot(cx, cz) || 1);
+    if (d > TILE && dn < -TILE) continue;
+    if (d > 2 * TILE && ch < -0.35) continue;
+    const near = d < 12, deff = d / Math.max(0.4, Math.min(1, cosI)), tier = (near || ch > 0.3) && (deff < TIERS[0].r + (live && live.has(key(i, j, 0)) ? HYST : 0)) ? 0 : 1;
+    if (tier === 1 && !t1) continue;
+    out.push({ key: key(i, j, tier), i, j, tier, d, pri: d + (ch < 0.3 ? 40 : 0) + (cosI < 0.2 ? 20 : 0), est: Math.round(info.n[tier] * info.n[tier] * 2.1) });
   }
   return out.sort((a, b) => a.pri - b.pri);
 }
