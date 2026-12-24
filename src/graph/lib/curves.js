@@ -453,9 +453,22 @@ export function tube(G, b, ci, sides, cap, lobe, tex) {
   for (let k = 0; k <= n; k++) {
    const C = 6.283185 * Math.max(b.rr[k] || 0, 1e-4);
    nuK.push(Math.max(1, Math.round(C / tex.tile)));
-   teK.push(C / nuK[k]);
+  }
+  /* where the repeats step (the trunk tapers) they change smoothly over about 2 x blend m: the texel size eases instead of jumping, the u wrap seam of those rings is a short vertical line in the bark's own cracks */
+  const nf = nuK.map((_, k) => {
+   let a = 0;
+   let m = 0;
+   for (let q = k; q >= 0 && S[k] - S[q] <= tex.blend; q--, m++) a += nuK[q];
+   for (let q = k + 1; q <= n && S[q] - S[k] <= tex.blend; q++, m++) a += nuK[q];
+   return a / m;
+  });
+  for (let k = 0; k <= n; k++) {
+   nuK[k] = nf[k];
+   teK.push((6.283185 * Math.max(b.rr[k] || 0, 1e-4)) / nf[k]);
   }
  }
+ const u0 = tex ? hz(Math.max(...b.rr) * 811, 5.1) : 0; /* a random turn and v offset per trunk (hashed from its girth): no two trees wear the same stretch of bark */
+ const voff = tex ? hz(Math.max(...b.rr) * 397, 1.7) * 8 : 0;
  const ob = tex?.oval ? hz(Math.max(...b.rr) * 811, 3.3) : 0;
  for (let k = 0; k <= n; k++) {
   const T = tangentAt(P, k);
@@ -464,8 +477,8 @@ export function tube(G, b, ci, sides, cap, lobe, tex) {
   const r = Math.max(b.rr[k] || 0, 1e-4);
   if (k && !tex) vv += (S[k] - S[k - 1]) / (6.283 * r);
   if (k && tex) vt += (S[k] - S[k - 1]) / ((teK[k] + teK[k - 1]) / 2);
-  const step = !!tex && k > 0 && nuK[k] !== nuK[k - 1];
-  const ph = step ? [nuK[k - 1], nuK[k]] : [tex ? nuK[k] : 1];
+  const step = false;
+  const ph = [tex ? nuK[k] : 1];
   const ar = tex?.hf && tex.amp ? Math.min(tex.amp, 0.12 * r) * (1 - sstep(tex.zone, 1.6 * tex.zone, S[k])) : 0;
   const ov = tex?.oval ? tex.oval * (1 - 0.85 * sstep(0.8, 1, S[k] / L)) * sstep(0, 1.5, S[k]) : 0;
   for (let q = 0; q < ph.length; q++) {
@@ -485,12 +498,14 @@ export function tube(G, b, ci, sides, cap, lobe, tex) {
     if (ar) {
      /* a doubled ring takes the mean of both patterns' heights: no ledge at the hairline */
      let h = 0;
-     for (const m of ph) h += tex.hf((i / s) * m, vt);
-     rl += (h / ph.length - 0.5) * ar;
+     for (const m of ph) h += tex.hf(u0 + (i / s) * m, vt + voff);
+     if (i === 0 || i === s) h = (tex.hf(u0, vt + voff) + tex.hf(u0 + ph[0], vt + voff)) / 2; /* the u seam of a ring with fractional repeats: both sides take the mean height */
+     else h /= ph.length;
+     rl += (h - 0.5) * ar;
     }
     G.P.push(P[k][0] + (N[0] * c + Bn[0] * sn) * rl, P[k][1] + (N[1] * c + Bn[1] * sn) * rl, P[k][2] + (N[2] * c + Bn[2] * sn) * rl);
     G.NR.push(N[0] * c + Bn[0] * sn, N[1] * c + Bn[1] * sn, N[2] * c + Bn[2] * sn);
-    if (tex) G.UV.push((i / s) * nu, vt / tex.ry);
+    if (tex) G.UV.push(u0 + (i / s) * nu, (vt + voff) / tex.ry);
     else G.UV.push(i / s, vv);
     G.C.push(ci);
     G.T.push(S[k] / L);

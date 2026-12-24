@@ -4,12 +4,25 @@
  */
 import { foliageOf } from './treeGroups.js';
 import { SPECIES, speciesOf } from './species.js';
+import { hfOf } from './barkTex.js';
 
 const sst = (a, b, x) => {
  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
  return t * t * (3 - 2 * t);
 };
 
+const WIND = 0.52; /* gen/trees.js WIND: the prevailing wind, snow plastered on the windward side of the foot */
+const vh = (a, b) => {
+ const q = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+ return q - Math.floor(q);
+};
+const vn = (a, b) => {
+ const i = Math.floor(a);
+ const j = Math.floor(b);
+ const u = (a - i) ** 2 * (3 - 2 * (a - i));
+ const v = (b - j) ** 2 * (3 - 2 * (b - j));
+ return (vh(i, j) * (1 - u) + vh(i + 1, j) * u) * (1 - v) + (vh(i, j + 1) * (1 - u) + vh(i + 1, j + 1) * u) * v;
+};
 const hs = q => (Math.imul(q + 1, 2654435761) >>> 0) / 4294967296;
 const cardCols = { 6: [0, 0, 0, 1, 1, 1], 4: [0, 0, 1, 1] };
 
@@ -21,15 +34,57 @@ export function shadeGroup(geo, p, tint0, o = {}) {
  const col = new Float32Array(n * 3);
  const tint = tint0 ?? [1, 1, 1];
  const ST = tint0 ? 2.3 : 7; /* bark snow white, as gen/trees.js treeGeo ST: the scan bark's vertex colour is a multiplier on a bright map, 1 would not show */
+ let top0 = o.top ?? 1;
+ if (!o.top) for (let i = 0; i < n; i++) if (part[i] === 0) top0 = Math.max(top0, geo.position[3 * i + 1]);
+ /* a conifer trunk is its own tree: tone +-18 %, a lichen patch or two on one side, the upper trunk of a pine ochre (Pinus sylvestris), a dark contact shade at the foot and snow plastered on
+    the windward side of the lowest metre, kept off the bark's cracks (the photo's height field). All hashed from the grown shape: a seed keeps its tree, no rng */
+ let tk = 0;
+ if (con) for (let i = 0; i < n; i += 97) tk += geo.position[3 * i] * 7.1 + geo.position[3 * i + 1] * 3.3 + geo.position[3 * i + 2] * 11.7;
+ const rk = k => hs(((tk * 1e4) | 0) + k * 7919);
+ const tone = 0.82 + 0.36 * rk(1);
+ const lA = rk(2) * 6.283;
+ const lN = rk(3) * 50;
+ const lichen = rk(4) < 0.6;
+ const pine = /^Pine/.test(p.preset ?? '');
+ const hf = con ? hfOf('Pine') : null;
+ const cur = geo.attrs.curve;
  for (let i = 0; i < n; i++) {
-  const w = snow * sst(0.2, 0.75, geo.normal[3 * i + 1]) * (part[i] === 0 ? 0.85 : 0.7);
-  for (let d = 0; d < 3; d++) col[3 * i + d] = part[i] === 0 ? tint[d] * (1 - w) + ST * w : 1;
+  let w = snow * sst(0.2, 0.75, geo.normal[3 * i + 1]) * (part[i] === 0 ? 0.85 : 0.7);
+  const c = [tint[0], tint[1], tint[2]];
+  if (con && part[i] === 0) {
+   for (let d = 0; d < 3; d++) c[d] *= tone;
+   if (cur[i] === 0) {
+    const x = geo.position[3 * i];
+    const y = geo.position[3 * i + 1];
+    const z = geo.position[3 * i + 2];
+    const nx = geo.normal[3 * i];
+    const nz = geo.normal[3 * i + 2];
+    if (pine) {
+     const oc = 0.85 * sst(0.45, 0.9, y / top0);
+     c[0] *= 1 + 0.2 * oc;
+     c[1] *= 1 + 0.01 * oc;
+     c[2] *= 1 - 0.3 * oc;
+    }
+    const az = Math.atan2(z, x);
+    const lm = lichen ? sst(0.5, 0.75, vn(y * 0.8 + lN, Math.cos(az) * 1.6 + Math.sin(az) * 1.6 + lN)) * sst(0, 0.8, Math.cos(az - lA)) * sst(0.8, 2, y) * sst(9, 5, y) : 0;
+    c[0] *= 1 - 0.1 * lm;
+    c[1] *= 1 + 0.28 * lm;
+    c[2] *= 1 - 0.12 * lm;
+    const f = 0.5 + 0.5 * sst(0.2, 1.5, y); /* contact shade: the snow and the foot's own shadow darken the lowest metre */
+    for (let d = 0; d < 3; d++) c[d] *= f;
+    if (hf) {
+     const h = hf(geo.uv[2 * i], geo.uv[2 * i + 1] * 0.25);
+     const pl = sst(0.1, 0.65, nx * Math.cos(WIND) + nz * Math.sin(WIND)) * (1 - sst(0.45, 1.15, y)) * (0.25 + 0.75 * sst(0.3, 0.65, h)) * (0.7 + 0.3 * vn(y * 6, az * 3));
+     w = Math.max(w, Math.min(1, pl * Math.min(1, snow * 1.4) * 0.95));
+    }
+   }
+  }
+  for (let d = 0; d < 3; d++) col[3 * i + d] = part[i] === 0 ? c[d] * (1 - w) + ST * w : 1;
  }
  const idx = [[], [], [], []];
  const PART = [0, 1, 1, 2, 3];
  for (let k = 0; k < geo.index.length; k += 3) idx[PART[part[geo.index[k]] | 0] ?? 1].push(geo.index[k], geo.index[k + 1], geo.index[k + 2]);
- let top = o.top ?? 1;
- if (!o.top) for (let i = 0; i < n; i++) if (part[i] === 0) top = Math.max(top, geo.position[3 * i + 1]);
+ const top = top0;
  /* each part gets its own compact vertex set (the LOD, the far stand-in and the bounds read every vertex of a geometry) */
  return idx.map((I, q) => {
   const map = new Int32Array(n).fill(-1);

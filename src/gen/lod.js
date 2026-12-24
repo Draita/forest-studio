@@ -35,29 +35,9 @@ export function noFoot(g) {
  NOFOOT.set(b, b);
  return b;
 }
-/* a grown pine's trunk without its bell foot: the root flare (1.2 m wide on a 25 m tree) narrows to about half at the ground, easing out by 5 m up. Cached per geometry; a slimmed one stays as it is */
-const SLIM = new WeakMap();
-export function slimFoot(g) {
- let b = SLIM.get(g);
- if (b) return b;
- const P = g.attributes.position.clone(), H = 5;
- for (let i = 0; i < P.count; i++) {
-  const y = P.getY(i);
-  if (y >= H) continue;
-  const t = Math.max(0, y) / H, k = 0.5 + 0.5 * t * (2 - t);
-  P.setX(i, P.getX(i) * k);
-  P.setZ(i, P.getZ(i) * k);
- }
- b = new THREE.BufferGeometry();
- for (const k in g.attributes) b.setAttribute(k, k === 'position' ? P : g.attributes[k]);
- if (g.index) b.setIndex(g.index.clone());
- b.computeBoundingBox();
- b.computeBoundingSphere();
- b.userData = g.userData;
- SLIM.set(g, b);
- SLIM.set(b, b);
- return b;
-}
+/* the trunk's foot stays as grown: the grown pines' root flare (the group's pipe radius, ~1.5 x the girth at the snow, easing out by 2 m) is real and must show above the snow. It used to be
+   narrowed to half at the ground (the old 1.2 m bell foot); the callers keep the call */
+export const slimFoot = g => g;
 // open = thin ribbons (grass blades): unlock borders, or nothing can collapse
 // err: allowed deviation as a fraction of the mesh size (default .1; wood passes far less, or a 0.6 m trunk on a 20 m tree collapses into a flat 3-sided prism)
 export function lodGeo(g, k, open, err) {

@@ -42,7 +42,7 @@ export default defineNode({
    const n = b.pts.length - 1;
    if (b.par < 0 || b.par >= q) {
     /* trunk: steady taper with a butt flare */
-    b.rr = b.pts.map(p => R0 * Math.max(0, 1 - p[1] / H) ** 1.1 * (1 + i.flare * 1.6 * Math.exp(-p[1] / Math.max(R0 * 3, 0.01))) + i.tip);
+    b.rr = b.pts.map(p => R0 * Math.max(0, 1 - p[1] / H) ** 1.1 * (1 + i.flare * 1.6 * Math.exp(-p[1] / Math.max(R0 * 3, i.flareHeight, 0.01))) + i.tip);
     return;
    }
    const par = list[b.par];

@@ -37,7 +37,8 @@ export default defineNode({
   zone: num(3, { min: 0.5, max: 10, unit: 'm' }),
   reliefStep: num(0.05, { min: 0.02, max: 0.3, step: 0.005, unit: 'm' }),
   hf: enumOf(['none', 'Pine'], 'none'),
-  oval: num(0, { min: 0, max: 0.2, step: 0.005 })
+  oval: num(0, { min: 0, max: 0.2, step: 0.005 }),
+  blend: num(0.8, { min: 0, max: 3, unit: 'm' })
  },
  outputs: { geometry: T.Geometry },
  run(i, ctx) {
@@ -69,7 +70,7 @@ export default defineNode({
    /* trunk sides by girth (a ring side ~3 cm at most): a young tree has no use for 56 */
    const s = trunk ? (i.tile > 0 ? Math.min(i.sidesTrunk, Math.max(16, Math.round((6.283 * r0) / 0.03))) : i.sidesTrunk) : r0 > i.thick ? i.sidesThick : r0 > i.mid ? i.sidesMid : i.sidesThin;
    const lobe = b.par < 0 && (i.roots ?? 0) > 0 ? { n: i.roots, a: i.rootSpread, h: i.rootHeight, p: c * 1.7 } : null;
-   tube(G, b, c, s, i.caps, lobe, i.tile > 0 ? { tile: i.tile, ry: i.ry, hf: trunk ? hf : null, amp: i.relief, zone: i.zone, oval: trunk ? i.oval : 0 } : undefined);
+   tube(G, b, c, s, i.caps, lobe, i.tile > 0 ? { tile: i.tile, ry: i.ry, hf: trunk ? hf : null, amp: i.relief, zone: i.zone, oval: trunk ? i.oval : 0, blend: i.blend } : undefined);
   }
   return { geometry: geoOut(G, 0) };
  }

@@ -27,8 +27,8 @@
     "hf": "Pine",
     "oval": 0.035,
     "roots": 5,
-    "rootSpread": 0.3,
-    "rootHeight": 0.7
+    "rootSpread": 0.4,
+    "rootHeight": 0.9
    },
    "pos": [
     1440,
@@ -111,8 +111,8 @@
     "tip": 0.004,
     "baseRadius": 0,
     "slenderness": 55,
-    "flare": 0.55,
-    "flareHeight": 0.6,
+    "flare": 0.38,
+    "flareHeight": 1,
     "limbRatio": 0.2,
     "limbPerMeter": 0.016,
     "taperExp": 1.8
