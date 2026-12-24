@@ -558,6 +558,7 @@ export const fogVis = (t = traced()) => {
   b.visible = fogShow(b) && (t || active === pcam) && !(t && MF.M && b === fogBoxes[0]); /* a render always looks through the camera, whatever view the editor had active: without the t it lost its fog there */
   b.material = b.userData[t ? 'trace' : 'raster'];
  });
+ syncFogMain(t); /* with the mesh: hidden here without the uniforms switched on, Render had no main layer at all */
 }; // editor preview: slabs only, the tracer adds the pockets (t: per pane, so Live / editor panes beside a Render pane keep the raster fog)
 /* the main layer's material as the kernels derive it (GLTFShadingModel writeMaterialsBuffer / getMaterialMedium): extinction = density, falloff and base height, albedo = colour, anisotropy; its height range is the mesh's */
 export const syncFogMain = (t = traced()) => {
