@@ -195,31 +195,37 @@ export const PINE_BARK = new THREE.Color(0.55, 0.56, 0.6);
 /* ---- snow on the grown pines (pineSnow.js): the rule lives in the card texture's snow potential; the near mesh reads the potential in its material with a threshold per tree, the cutout bake and Render mode
    (forestPT.js) use the card texture with the snow baked in at the middle threshold, so all three show the same amount */
 const SNOWD = new WeakMap(), SNOWB = new WeakMap(), SNOWN = new WeakMap();
+/* a texture like `map` over other pixels, in the map's own form: the grown pines' needles are raw data (gen/trees.js), a canvas would refuse them */
+const likeMap = (map, px, w, h, cs) => {
+ let t;
+ if (map.image.data) t = new THREE.DataTexture(px, w, h);
+ else {
+  const c = Object.assign(document.createElement('canvas'), { width: w, height: h });
+  c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer), w, h), 0, 0);
+  t = new THREE.CanvasTexture(c);
+ }
+ for (const k of ['flipY', 'wrapS', 'wrapT', 'minFilter', 'magFilter', 'generateMipmaps', 'anisotropy']) t[k] = map[k];
+ t.colorSpace = cs;
+ t.needsUpdate = true;
+ return t;
+};
 const snowData = map => {
  if (!map?.image || !(map.image.width > 1) || map.image.complete === false) return null;
  let e = SNOWD.get(map);
  if (e) return e;
- const im = map.image, w = im.width, h = im.height, c = document.createElement('canvas');
- c.width = w;
- c.height = h;
- const g = c.getContext('2d', { willReadFrequently: true });
- g.drawImage(im, 0, 0);
- const d = g.getImageData(0, 0, w, h), pot = potential(d.data, w, h), pd = new Uint8ClampedArray(w * h * 4);
+ const im = map.image, w = im.width, h = im.height;
+ let d = im.data;
+ if (!d) {
+  const g = Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d', { willReadFrequently: true });
+  g.drawImage(im, 0, 0);
+  d = g.getImageData(0, 0, w, h).data;
+ }
+ const pot = potential(d, w, h), pd = new Uint8Array(w * h * 4);
  for (let i = 0; i < w * h; i++) {
-  const v = Math.round(pot.P[i] * 255);
-  pd[i * 4] = pd[i * 4 + 1] = pd[i * 4 + 2] = v;
+  pd[i * 4] = pd[i * 4 + 1] = pd[i * 4 + 2] = Math.round(pot.P[i] * 255);
   pd[i * 4 + 3] = 255;
  }
- const pc = document.createElement('canvas');
- pc.width = w;
- pc.height = h;
- pc.getContext('2d').putImageData(new ImageData(pd, w, h), 0, 0);
- const potTex = new THREE.CanvasTexture(pc);
- potTex.colorSpace = THREE.NoColorSpace;
- potTex.flipY = map.flipY;
- potTex.wrapS = map.wrapS;
- potTex.wrapT = map.wrapT;
- e = { d, w, h, pot, hi: thresholdFor(pot, SHARE[0]), lo: thresholdFor(pot, SHARE[1]), potTex };
+ e = { d, w, h, pot, hi: thresholdFor(pot, SHARE[0]), lo: thresholdFor(pot, SHARE[1]), potTex: likeMap(map, pd, w, h, THREE.NoColorSpace) };
  SNOWD.set(map, e);
  return e;
 };
@@ -230,17 +236,8 @@ export const snowBaked = m => {
  let t = SNOWB.get(m);
  if (t) return t;
  const lift = [LIFT.r * m.color.r, LIFT.g * m.color.g, LIFT.b * m.color.b].map(v => Math.max(1e-3, v)),
-  o = bakeSnow(e.d.data, e.pot, thresholdAt(e.hi, e.lo, 0.5), lift),
-  c = document.createElement('canvas');
- c.width = e.w;
- c.height = e.h;
- c.getContext('2d').putImageData(new ImageData(o, e.w, e.h), 0, 0);
- t = new THREE.CanvasTexture(c);
- t.colorSpace = m.map.colorSpace;
- t.flipY = m.map.flipY;
- t.wrapS = m.map.wrapS;
- t.wrapT = m.map.wrapT;
- t.anisotropy = m.map.anisotropy;
+  o = bakeSnow(e.d, e.pot, thresholdAt(e.hi, e.lo, 0.5), lift);
+ t = likeMap(m.map, new Uint8Array(o.buffer), e.w, e.h, m.map.colorSpace);
  SNOWB.set(m, t);
  return t;
 };
@@ -249,7 +246,7 @@ export const snowCardPT = m => {
  const t = snowBaked(m);
  if (!t) return m;
  let c = SNOWB.get(m.userData);
- if (!c) (c = m.clone()), (c.map = t), SNOWB.set(m.userData, c);
+ if (!c) (c = Object.assign(m.clone(), { map: t, alphaTest: 0, transparent: true, transmission: 0.2, ior: 1, thickness: 0 })), SNOWB.set(m.userData, c); /* soft edges and a little light through, as main.js cardMats gives the scene's own cards */
  return c;
 };
 /* the near mesh: the same cover function in TSL with a threshold per tree, read from the instance colour (forest.js writes LIFT.r x (1 + 0.04 (k - 0.5)), k from the tree's w; the wobble is divided out here) */
