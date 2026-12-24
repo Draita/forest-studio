@@ -84,7 +84,7 @@ export const LIM = {
  sky: { exponent: [0.6, 3], intensity: [0.4, 2] },
  sun: { elev: [-4, 40], intensity: [0, 2] },
  clouds: { cover: [0, 1], dark: [0, 1], streak: [0, 1], dir: [0, 360] },
- fog: { density: [0.002, 0.15], falloff: [0, 1], glow: [0.6, 2.2], height: [10, 150], aniso: [0.2, 0.85], pockets: [0, 12] },
+ fog: { density: [0.0001, 0.336], falloff: [0, 1], glow: [0.6, 2.2], height: [10, 150], aniso: [0.2, 0.85], pockets: [0, 12] },
  snowfall: { count: [500, 15000], size: [0.003, 0.015], area: [10, 100], streak: [0, 0.6], ...featSec('lim', 'snowfall') },
  cam: { focal: [14, 300], fStop: [1.4, 22], eye: [0.5, 2], blades: [5, 9], shutter: [0, 1 / 4] /* s; 0 = off, below 1/4000 is no visible blur */ },
  render: { bounces: [2, 12], fogBounces: [1, 6], filter: [0.3, 1], exposure: [0.4, 6.4], lq: { scale: [0.5, 1] } },

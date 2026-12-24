@@ -55,6 +55,7 @@ import { PhysicalCamera } from 'gpt/objects/PhysicalCamera.js';
 import 'gpt/webgpu/shims/PhysicalCameraShim.js'; // ray generation with depth of field (not pulled in by the direct WebGPUPathTracer import)
 import { wgslTagFn, rayStruct } from 'three-mesh-bvh/webgpu';
 import GUI from 'lil-gui';
+import { logSlider } from './ui/logSlider.js';
 import { createNoise2D } from 'simplex-noise';
 import { D2R, mul, sstep } from './lib/util.js';
 import { AS } from './lib/tex.js';
@@ -4655,7 +4656,7 @@ export const dup = o => {
  cl.onChange(applyClouds);
  cl.close();
  const fg = w.addFolder('Fog volume');
- fg.add(FV, 'm', ...LIM.fog.density.map(fogVis2m).reverse().map(Math.round), 1).name('Visibility (m)');
+ logSlider(fg.add(FV, 'm', 3, 10000, 0.1)).name('Visibility (m)'); /* half of the slider is 3-50 m */
  fg.onChange(() => world.atmosphere('fog'));
  const wf = w.addFolder('Wind');
  wf.add(S.wind, 'sway', ...LIM.wind.sway, 0.05).name('Tree sway (0 = off)').onFinishChange(swaySync);

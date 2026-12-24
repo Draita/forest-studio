@@ -173,10 +173,12 @@ export const fogK = () => {
  fogVis2m = d => 3.912 / (d * fogK()),
  FV = {
   get m() {
-   return Math.round(fogVis2m(S.fog.density));
+   const v = fogVis2m(S.fog.density);
+   return v < 100 ? Math.round(v * 10) / 10 : Math.round(v);
   },
   set m(v) {
-   S.fog.density = +(3.912 / (v * fogK())).toFixed(5);
+   S.fog.density = +(3.912 / (v * fogK())).toPrecision(6);
+   S.fog.on = true; /* a visibility was asked for: with the fog switched off the slider did nothing */
   }
  };
 // the tracer's fog: a single round layer (48-gon: a square's corners made the horizon haze thicker looking diagonally) with height falloff (vendor/gpt, patched: heightFalloff / heightBase)
@@ -549,7 +551,7 @@ const fogHF = b => Object.assign(b.userData.trace, { heightFalloff: fogFall[0], 
 export const fogVis = (t = traced()) => {
  pockets.visible = t;
  allFog().forEach(b => {
-  b.visible = fogShow(b) && active === pcam;
+  b.visible = fogShow(b) && (t || active === pcam); /* a render always looks through the camera, whatever view the editor had active: without the t it lost its fog there */
   b.material = b.userData[t ? 'trace' : 'raster'];
  });
 }; // editor preview: slabs only, the tracer adds the pockets (t: per pane, so Live / editor panes beside a Render pane keep the raster fog)
