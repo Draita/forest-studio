@@ -32,9 +32,9 @@ const noise = (x, y, z) => { const X = Math.floor(x) & 255, Y = Math.floor(y) & 
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }, fract = x => x - Math.floor(x), jh = (a, b, c) => fract(Math.sin(a * 12.9898 + b * 78.233 + c * 37.719) * 43758.5453), fd = (a, b, d) => 1 - ss(a, b, d);
 const H2 = (x, y) => [fract(Math.sin(x * 127.1 + y * 311.7) * 43758.5453), fract(Math.sin(x * 269.5 + y * 183.3) * 43758.5453)];
 /* ---- the stochastic read (chunks.js sr): returns [g, b] */
-const SRC = 0.8, SRB = 0.08;
+const SRC = 0.8, SRB = 0.08, SRY = +(process.env.RN_SY || 0.8), AW = +(process.env.RN_AW || 0);
 function sr(a, b, sc, ang, seed, fp) {
-  const u = a / sc, v = b / sc, ca = Math.cos(ang), sa = Math.sin(ang), qx = (u * ca + v * sa) / SRC + seed, qy = (v * ca - u * sa) / SRC + seed, ix = Math.floor(qx), iy = Math.floor(qy), fx = qx - ix, fy = qy - iy;
+  const u = a / sc, v = b / sc, ca = Math.cos(ang), sa = Math.sin(ang), qx = (u * ca + v * sa) / SRC + seed, qy = (v * ca - u * sa) / SRY + seed, ix = Math.floor(qx), iy = Math.floor(qy), fx = qx - ix, fy = qy - iy;
   const tap = (cx, cy) => { const h = H2(cx, cy), o = H2(cx + 5.7, cy + 5.7), g2 = H2(cx + 11.3, cy + 11.3), sx = h[0] < 0.5 ? -1 : 1, sy = g2[0] < 0.5 ? -1 : 1, s2 = g2[1] * 0.3 + 0.85, tu = (u * sx * s2 + o[0]) * sc, tv = (v * sy * s2 + o[1]) * sc; return [tex(MG, tu, tv, sc, fp * s2), tex(MB, tu, tv, sc, fp * s2)]; };
   const ex = Math.min(fx, 1 - fx), ey = Math.min(fy, 1 - fy), e = Math.min(ex, ey), ta = tap(ix, iy);
   if (e >= SRB) return ta;
@@ -47,27 +47,28 @@ function beds(P, N, d, mode) {
   const bedc = (yb + noise(x / 5 + 1.3, y / 5 + 1.3, z / 5 + 1.3) * 1.2) / 13, bedL = yb / 46, uS = nw ? bedc + Math.sin(bedc * 0.9 + wd) * 0.6 + Math.sin(bedc * 0.37 + wd * 2 + 1.3) * 0.28 : bedc + Math.sin(bedc * 0.9 + wd) * 0.22, uL = bedL + Math.sin(bedL * 1.3 + wd) * 0.3, bf = fract(uS), bfL = fract(uL);
   const bh2 = jh(Math.floor(uS), 9.3, 1.9), bhL = jh(Math.floor(uL), 4.4, 2.2), bm2 = ss(-0.25, 0.25, noise(x / 17 + 2.2, y / 17 + 2.2, z / 17 + 2.2)), bmL = ss(-0.05, 0.4, noise(x / 55 + 5.5, y / 55 + 5.5, z / 55 + 5.5)), sl = 1 - N[1], slF = ss(0.2, 0.5, sl);
   const massF = nw ? ss(-0.3, 0.2, noise(x / 190 + 12.3, y / 190 + 12.3, z / 190 + 12.3)) : 1, fE = fd(120, 1500, d), fL = fd(250, 6000, d);
-  const bS = nw ? (ss(0.2, 0, bf) * 0.42 - ss(0.88, 1, bf) * 0.2) * ss(0.62, 0.97, bh2) * ss(-0.1, 0.4, noise(x / 70, Math.floor(uS) * 2.9 + 0.5, z / 70)) * massF * bm2 * fE * slF : (ss(0.3, 0, bf) * 0.42 - ss(0.88, 1, bf) * 0.2) * ss(0.45, 0.95, bh2) * bm2 * fE * slF;
-  const bL = nw ? (ss(0.2, 0, bfL) * 0.4 - ss(0.9, 1, bfL) * 0.25) * ss(0.55, 0.95, bhL) * massF * bmL * fL * slF : (ss(0.3, 0, bfL) * 0.4 - ss(0.9, 1, bfL) * 0.25) * ss(0.3, 0.85, bhL) * bmL * fL * slF;
+  const bS = nw ? (ss(0.2, 0, bf) * 0.5 - ss(0.88, 1, bf) * 0.2) * ss(0.62, 0.97, bh2) * ss(-0.1, 0.4, noise(x / 70, Math.floor(uS) * 2.9 + 0.5, z / 70)) * massF * bm2 * fE * slF : (ss(0.3, 0, bf) * 0.42 - ss(0.88, 1, bf) * 0.2) * ss(0.45, 0.95, bh2) * bm2 * fE * slF;
+  const bL = nw ? (ss(0.2, 0, bfL) * 0.46 - ss(0.9, 1, bfL) * 0.25) * ss(0.55, 0.95, bhL) * massF * bmL * fL * slF : (ss(0.3, 0, bfL) * 0.4 - ss(0.9, 1, bfL) * 0.25) * ss(0.3, 0.85, bhL) * bmL * fL * slF;
   return (1 - bS) * (1 - bL);
 }
 function photo(P, N, d, fp, mode) {
-  const [x, y, z] = P, nw = mode === 'new', kB = nw ? 1 + 4 * ss(150, 600, d) : 1 + 0.8 * ss(300, 1500, d), cBw = (ss(-0.45, 0.4, noise(x / 85 + 4.9, y / 85 + 4.9, z / 85 + 4.9)) * 0.75 + 0.25) * (0.55 + 0.45 * ss(40, 300, d));
+  const [x, y, z] = P, nw = mode === 'new', kB = nw ? 1 + 0.3 * ss(300, 1500, d) : 1 + 0.8 * ss(300, 1500, d), cBw = (ss(-0.45, 0.4, noise(x / 85 + 4.9, y / 85 + 4.9, z / 85 + 4.9)) * 0.75 + 0.25) * (0.55 + 0.45 * ss(40, 300, d));
   const nn = N.map(v => Math.pow(Math.abs(v), 4)), ns = nn[0] + nn[1] + nn[2], wx = nn[0] / ns, wy = nn[1] / ns, wz = nn[2] / ns;
   const xr = x * 0.8 - z * 0.6 + 17.3, zr = x * 0.6 + z * 0.8 + 41.1;
   const planes = (R, Pr) => R(Pr ? zr : z, y, 0) , lin3 = (f) => f;
   const rd = (scale, rot, k, seedBase, ang, which) => { /* the three planes: zy (weight wx), xz (wy), xy (wz) */
     const a = rot ? [zr, xr, xr] : [z, x, x], b = rot ? [y, zr, y] : [y, z, y], w = [wx, wy, wz];
-    let g = 0, h = 0; for (let p = 0; p < 3; p++) { if (w[p] < 1e-4) continue; const r = nw && which !== 'A' ? sr(a[p], b[p], scale, ang, seedBase + p * 11.3, fp * k) : [tex(MG, a[p], b[p], scale, fp * k), tex(MB, a[p], b[p], scale, fp * k)]; g += r[0] * w[p]; h += r[1] * w[p]; }
+    let g = 0, h = 0; for (let p = 0; p < 3; p++) { if (w[p] < 1e-4) continue; const r = nw ? sr(a[p], b[p], scale, ang, seedBase + p * 11.3, fp * k * (p !== 1 ? KV : 1)) : [tex(MG, a[p], b[p], scale, fp * k), tex(MB, a[p], b[p], scale, fp * k)]; g += r[0] * w[p]; h += r[1] * w[p]; }
     return [g - 0.277, h];
   };
-  const cA = rd(14, false, 1, 0, 0, 'A')[0], cB = rd(47, true, kB, 3.1, 0.14)[0], cC = rd(160, false, kB, 5.9, -0.17)[0], cM = nw && d >= 2600 ? 0 : rd(23, true, kB, 8.3, 0.1)[0];
-  const cMw = (nw ? ss(150, 450, d) : ss(180, 500, d)) * fd(1000, 2600, d), aw = nw ? fd(100, 300, d) : fd(200, 1400, d);
+  const cA = rd(14, false, 1, 1.7, 0.05, 'A')[0], cB = rd(47, true, kB, 3.1, 0.14)[0], cC = rd(160, false, kB, 5.9, -0.17)[0], cM = nw && d >= 2600 ? 0 : rd(23, true, kB, 8.3, 0.1)[0];
+  const cMw = (nw ? ss(150, 450, d) : ss(180, 500, d)) * fd(1000, 2600, d), aw = fd(200, 1400, d);
   const ph = { A: cA * 5.5 * aw, B: cB * 4.2 * fd(1500, 7000, d) * cBw, C: cC * 3.6 * ss(150, 1200, d), M: cM * 3.4 * cMw * (cBw * 0.5 + 0.5) };
   return ph;
 }
+const KV = +(process.env.RN_KV || 1);
 const OFFS = Object.fromEntries((process.env.RN_OFF || '').split(',').filter(Boolean).map(k => [k, 1]));
-const toneOf = (P, N, d, fp, mode, off = OFFS) => { const ph = photo(P, N, d, fp, mode); let q = 1; for (const k of 'ABCM') if (!off[k]) q += ph[k]; q = Math.min(2.2, Math.max(0.22, q)); return off.bed ? q : q * beds(P, N, d, mode); };
+const toneOf = (P, N, d, fp, mode, off = OFFS) => { const ph = photo(P, N, d, fp, mode); let q = mode === 'new' ? 1 - 0.006 * ss(40, 300, d) : 1; /* the less blurred reads lift the mean by about 1 % (cracks take some back); taken off from 40 m */ for (const k of 'ABCM') if (!off[k]) q += ph[k]; q = Math.min(2.2, Math.max(0.22, q)); if (mode === 'new') q *= 1 - 0.45 * ss(0.05, 0, Math.abs(noise(P[0] / 9 + P[2] / 13 + 3.7, P[1] / 80 + 3.7, P[2] / 9 - P[0] / 11 + 3.7))) * ss(0.3, 0.6, 1 - N[1]) * ss(-0.1, 0.35, noise(P[0] / 120 + 8.8, P[1] / 120 + 8.8, P[2] / 120 + 8.8)) * fd(60, 1500, d); return off.bed ? q : q * beds(P, N, d, mode); };
 /* ---- statistics */
 const acf = a => { const n = a.length, m = a.reduce((q, v) => q + v, 0) / n, c = a.map(v => v - m), v0 = c.reduce((q, v) => q + v * v, 0); if (v0 < 1e-12) return [0, m, 0]; let best = 0, falling = true; for (let l = 1; l <= 150; l++) { let q = 0; for (let i = 0; i + l < n; i++) q += c[i] * c[i + l]; const r = (q / v0) * (n / (n - l)); if (falling && r < 0.05) falling = false; if (!falling && r > best) best = r; } return [best, m, Math.sqrt(v0 / n)]; };
 const FLAT = [0, 0, 1];
@@ -104,23 +105,23 @@ for (const [sc, d] of [[47, 500], [47, 1000], [160, 3000]]) { const a = motif(sc
   ok(m.length > 100 && !/dist|cameraPosition|positionView/.test(m), 'chunks.js: the sr function (offsets, mirror, scale, blend) never reads the camera or a distance');
 }
 const src = fs.readFileSync(new URL('../../src/macro/chunks.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-ok((src.match(/\bsr\(/g) || []).length === 9 && !/mx_noise_vec3\(/.test(src), 'chunks.js: nine sr calls (B, C, M by three planes), no warp noise');
-ok(/kB = mix\(1, 5,/.test(src) && /fd\(100, 300\)/.test(src) && /cA = tq\(14, dist\.lessThan\(420\)\)/.test(src) && /mul\(0\.6\)\)\.add\(bedc\.mul\(0\.37\)/.test(src), 'chunks.js holds the parameters this port uses (blur 5 over 150-600 m, the 14 m tile to 300 m, beds spacing 4.6 x)');
+ok((src.match(/\bsr\(/g) || []).length === 12 && !/mx_noise_vec3\(/.test(src), 'chunks.js: twelve sr calls (A, B, C, M by three planes), no warp noise');
+ok(/kB = mix\(1, 1.3,/.test(src) && /cA = sr\(P\.zy, 14,/.test(src) && /mul\(0\.6\)\)\.add\(bedc\.mul\(0\.37\)/.test(src), 'chunks.js holds the parameters this port uses (blur 1.3, A read stochastically too, beds spacing 4.6 x)');
 /* texture reads per far rock pixel: old A 3 + B 3 + C 3 + M 3 = 12 inside 1100 m (A to 1400); new: B, C, M at 1 + the band share (0.2) per plane, A 3 only inside 420 m */
-{ const band = 1 - Math.pow(1 - 2 * SRB, 2), rp = d => (d < 420 ? 3 : 0) + 3 * (1 + band) * (1 + (d < 2600 ? 1 : 0) + 1), ro = d => (d < 1400 ? 3 : 0) + 3 + 3 + (d < 2600 ? 3 : 0); /* band: the share of cell area within SRB of a seam */
+{ const band = 1 - Math.pow(1 - 2 * SRB, 2), rp = d => (d < 1400 ? 3 * (1 + band) : 0) + 3 * (1 + band) * (1 + (d < 2600 ? 1 : 0) + 1), ro = d => (d < 1400 ? 3 : 0) + 3 + 3 + (d < 2600 ? 3 : 0); /* band: the share of cell area within SRB of a seam */
   const rows = [200, 400, 800, 1500, 3000].map(d => `${d} m ${ro(d)} -> ${rp(d).toFixed(1)}`); console.log(`texture reads per far rock pixel (before -> after, seam band ${(band * 100).toFixed(0)} % of the area): ${rows.join(', ')}`);
-  ok([400, 800, 1500, 3000].every(d => rp(d) <= ro(d) * 1.3), 'reads per far rock pixel grow by at most 30 % from 400 m (the near range, A included, is where the 14 m tile still reads)'); }
+  ok([400, 800, 1500, 3000].every(d => rp(d) <= ro(d) * 1.3 + 1e-9), 'reads per far rock pixel grow by at most 30 % from 400 m'); }
 /* ---- the real faces: cameras K and G3 */
 console.log('building the world (seed 1) ...');
 const g = macroGrid({ seed: 1, size: 10000, mtnH: 1500, mtnScale: 1, erosion: 0.6 }), pw = pickWindow(g), L0 = sampler(g, pw).alt(0, 0), wx = pw.wx, wz = pw.wz, hf = g.hf, NF = 2001, FC = 5;
 const hAt = (xm, zm) => { const u = Math.min(NF - 1.001, Math.max(0, (xm + HALF) / FC)), v = Math.min(NF - 1.001, Math.max(0, (zm + HALF) / FC)), i = u | 0, j = v | 0, fx = u - i, fz = v - j, c = j * NF + i; return (hf[c] * (1 - fx) + hf[c + 1] * fx) * (1 - fz) + (hf[c + NF] * (1 - fx) + hf[c + NF + 1] * fx) * fz; };
 const normAt = (xm, zm) => { const e = 8, gx = (hAt(xm + e, zm) - hAt(xm - e, zm)) / (2 * e), gz = (hAt(xm, zm + e) - hAt(xm, zm - e)) / (2 * e), l = Math.hypot(gx, 1, gz); return [-gx / l, 1 / l, -gz / l]; };
-const CAMS = { K: { p: [0, 0, 60], look: [-67, -2275], crop: [300, 100] }, G3: { p: [-520, -4900, 150], look: [-540, -4400], crop: [150, 100] } };
+const CAMS = { K: { p: [0, 0, 60], look: [-67, -2275], crop: [300, 100] }, G3: { p: [-520, -4900, 150], look: [-540, -4400], crop: [150, 100] }, P: { p: [1500, -900, 60], look: [2380, -1800], ly: -120, crop: [150, 100] } }; /* P: the target 60 m below the camera's ground (the brief says 'at -60 m'); a pitch of -120 m over the distance */
 const FPX = 600 / Math.tan(27.4 * Math.PI / 180), CW = 900, CH = 600;
 function render(cam) {
-  const [cx, cz, up] = [cam.p[0] + wx, cam.p[1] + wz, cam.p[2]], cy = hAt(cx, cz) + up, fx = cam.look[0] - cam.p[0], fz = cam.look[1] - cam.p[1], fl = Math.hypot(fx, fz), fwd = [fx / fl, 0, fz / fl], right = [-fwd[2], 0, fwd[0]], upv = [0, 1, 0];
+  const [cx, cz, up] = [cam.p[0] + wx, cam.p[1] + wz, cam.p[2]], cy = hAt(cx, cz) + up, fx = cam.look[0] - cam.p[0], fz = cam.look[1] - cam.p[1], fl = Math.hypot(fx, fz), pit = Math.atan2(cam.ly || 0, fl), cp = Math.cos(pit), sp = Math.sin(pit), fwd = [fx / fl * cp, sp, fz / fl * cp], right = [-fz / fl, 0, fx / fl], upv = [-sp * fx / fl, cp, -sp * fz / fl];
   const px = []; for (let j = 0; j < CH; j++) for (let i = 0; i < CW; i++) {
-    const u = (cam.crop[0] + i + 0.5 - 600) / FPX, v = (400 - (cam.crop[1] + j + 0.5)) / FPX; let dx = fwd[0] + right[0] * u, dy = v, dz = fwd[2] + right[2] * u; const l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l;
+    const u = (cam.crop[0] + i + 0.5 - 600) / FPX, v = (400 - (cam.crop[1] + j + 0.5)) / FPX; let dx = fwd[0] + right[0] * u + upv[0] * v, dy = fwd[1] + upv[1] * v, dz = fwd[2] + right[2] * u + upv[2] * v; const l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l;
     let t = 5, hit = -1, tp = 5; for (; t < 7000; ) { const x = cx + dx * t, z = cz + dz * t, y = cy + dy * t; if (y < hAt(x, z)) { let a = tp, b = t; for (let k = 0; k < 8; k++) { const m = (a + b) / 2; if (cy + dy * m < hAt(cx + dx * m, cz + dz * m)) b = m; else a = m; } hit = (a + b) / 2; break; } tp = t; t += Math.max(2, t * 0.003); }
     if (hit < 0) { px.push(null); continue; }
     const x = cx + dx * hit, z = cz + dz * hit; px.push({ P: [x, hAt(x, z) - L0, z], N: normAt(x, z), t: hit });
@@ -129,31 +130,38 @@ function render(cam) {
 }
 const shadeOf = N => 0.35 + 0.65 * Math.max(0, (N[0] * 0.5 + N[1] * 0.6 + N[2] * 0.62) / Math.hypot(0.5, 0.6, 0.62));
 const png = (w, h, gr) => { const crc = b => { let c = -1; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; } return (c ^ -1) >>> 0; }, ch = (t, d) => { const b = Buffer.alloc(12 + d.length); b.writeUInt32BE(d.length, 0); b.write(t, 4); d.copy(b, 8); b.writeUInt32BE(crc(b.subarray(4, 8 + d.length)), 8 + d.length); return b; }, ih = Buffer.alloc(13); ih.writeUInt32BE(w, 0); ih.writeUInt32BE(h, 4); ih[8] = 8; ih[9] = 0; const rows = Buffer.alloc((w + 1) * h); for (let j = 0; j < h; j++) gr.copy(rows, j * (w + 1) + 1, j * w, (j + 1) * w); return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), ch('IHDR', ih), ch('IDAT', zlib.deflateSync(rows)), ch('IEND', Buffer.alloc(0))]); };
-/* the share of the face width crossed by a level dark line at regular spacing: per column the tone profile over the rock pixels, minus a 40 px running mean, dark minima (below -1.5 sd), four in a row 5-40 px apart with the spacing varying by less than 30 % (coefficient of variation) */
+/* the share of the face width crossed by a level dark line at regular spacing: per pixel the tone minus a 41 px column mean; a dark minimum (below -1.2 sd of the face) counts as a level line only if the neighbour columns +-3, +-6, +-9 px hold a minimum within one row (it runs level for 18 px or more);
+   a column is crossed when four such lines in a row are 5-40 px apart with the spacing varying by less than 30 % */
 function levelShare(tone, rock) {
+  const hp = new Float32Array(CW * CH), isMin = new Uint8Array(CW * CH); let q = 0, n = 0;
+  for (let i = 0; i < CW; i++) for (let j = 0; j < CH; j++) { const k = j * CW + i; if (!rock[k]) continue; let a = 0, c = 0; for (let t = Math.max(0, j - 20); t <= Math.min(CH - 1, j + 20); t++) if (rock[t * CW + i]) { a += tone[t * CW + i]; c++; } hp[k] = tone[k] - a / c; q += hp[k] ** 2; n++; }
+  const sdv = Math.sqrt(q / Math.max(1, n));
+  for (let i = 1; i < CW - 1; i++) for (let j = 1; j < CH - 1; j++) { const k = j * CW + i; if (rock[k] && hp[k] < -1.2 * sdv && hp[k] <= hp[k - CW] && hp[k] <= hp[k + CW]) isMin[k] = 1; }
+  const near = (i, j) => { if (i < 0 || i >= CW) return false; for (let d = -1; d <= 1; d++) if (j + d >= 0 && j + d < CH && isMin[(j + d) * CW + i]) return true; return false; };
   let cols = 0, reg = 0;
-  for (let i = 0; i < CW; i++) {
-    const col = []; for (let j = 0; j < CH; j++) { const k = j * CW + i; col.push(rock[k] ? tone[k] : NaN); }
-    let run = []; const segs = []; for (const v of col) { if (Number.isNaN(v)) { if (run.length > 80) segs.push(run); run = []; } else run.push(v); } if (run.length > 80) segs.push(run); if (!segs.length) continue; cols++;
-    let regular = false;
-    for (const s of segs) { const n = s.length, hp = s.map((v, k) => { let a = 0, c = 0; for (let q = Math.max(0, k - 20); q <= Math.min(n - 1, k + 20); q++) { a += s[q]; c++; } return v - a / c; }), sdv = Math.sqrt(hp.reduce((q, v) => q + v * v, 0) / n); if (sdv < 1e-6) continue;
-      const mins = []; for (let k = 3; k < n - 3; k++) if (hp[k] < -1.5 * sdv && hp[k] <= hp[k - 1] && hp[k] <= hp[k + 1] && hp[k] < hp[k - 2] && hp[k] < hp[k + 2] && (!mins.length || k - mins[mins.length - 1] > 5)) mins.push(k);
-      for (let a = 0; a + 3 < mins.length && !regular; a++) { const sp = []; for (let q = a; q < a + 4; q++) sp.push(mins[q + 1 ? q + 1 : q] - mins[q]); const sp3 = [mins[a + 1] - mins[a], mins[a + 2] - mins[a + 1], mins[a + 3] - mins[a + 2]], m = (sp3[0] + sp3[1] + sp3[2]) / 3, cv = Math.sqrt(sp3.reduce((q, v) => q + (v - m) ** 2, 0) / 3) / m; if (cv < 0.3 && m >= 5 && m < 40) regular = true; } }
-    if (regular) reg++;
+  for (let i = 9; i < CW - 9; i++) {
+    const mins = []; for (let j = 0; j < CH; j++) if (isMin[j * CW + i] && [-9, -6, -3, 3, 6, 9].filter(d => near(i + d, j)).length >= 4 && (!mins.length || j - mins[mins.length - 1] > 4)) mins.push(j);
+    let any = false; for (let j = 0; j < CH; j++) if (rock[j * CW + i]) { any = true; break; } if (!any) continue; cols++;
+    for (let a = 0; a + 3 < mins.length; a++) { const sp = [mins[a + 1] - mins[a], mins[a + 2] - mins[a + 1], mins[a + 3] - mins[a + 2]], m = (sp[0] + sp[1] + sp[2]) / 3, cv = Math.sqrt(sp.reduce((z, v) => z + (v - m) ** 2, 0) / 3) / m; if (cv < 0.3 && m >= 5 && m < 40) { reg++; break; } }
   }
   return cols ? reg / cols : 0;
 }
+/* contrast per octave: rms of a band (box s minus box 2s, in pixels) over the rock pixels whose 2s window is all rock */
+const box = (a, w, h, r) => { const o = new Float32Array(w * h), t = new Float32Array(w * h); for (let j = 0; j < h; j++) { let s = 0; for (let i = -r; i <= r; i++) s += a[j * w + Math.min(w - 1, Math.max(0, i))]; for (let i = 0; i < w; i++) { t[j * w + i] = s / (2 * r + 1); s += a[j * w + Math.min(w - 1, i + r + 1)] - a[j * w + Math.max(0, i - r)]; } } for (let i = 0; i < w; i++) { let s = 0; for (let j = -r; j <= r; j++) s += t[Math.min(h - 1, Math.max(0, j)) * w + i]; for (let j = 0; j < h; j++) { o[j * w + i] = s / (2 * r + 1); s += t[Math.min(h - 1, j + r + 1) * w + i] - t[Math.max(0, j - r) * w + i]; } } return o; };
+function octaves(tone, rock) { const ok = Float32Array.from(rock), out = []; for (const s of [2, 4, 8, 16, 32]) { const full = box(ok, CW, CH, s * 2).map(v => v > 0.999 ? 1 : 0), b1 = box(tone, CW, CH, s >> 1 || 1), b2 = box(tone, CW, CH, s); let q = 0, n = 0; for (let k = 0; k < CW * CH; k++) if (full[k]) { q += (b1[k] - b2[k]) ** 2; n++; } out.push(n ? Math.sqrt(q / n) : 0); } return out; }
 const res = {};
 for (const [name, cam] of Object.entries(CAMS)) {
   const t0 = performance.now(), px = render(cam); const rockN = px.filter(p => p && p.N[1] < 0.75).length; console.log(`camera ${name}: ${(performance.now() - t0 / 1).toFixed(0) - 0 ? '' : ''}${px.filter(Boolean).length} of ${px.length} pixels hit the ground, ${rockN} are rock (slope over 41 deg); distance of the rock median ${px.filter(p => p && p.N[1] < 0.75).map(p => p.t).sort((a, b) => a - b)[rockN >> 1]?.toFixed(0)} m`);
-  res[name] = {};
+  res[name] = {}; const imgs = {};
   for (const mode of ['old', 'new']) {
     const tone = new Float32Array(CW * CH), rock = new Uint8Array(CW * CH), img = Buffer.alloc(CW * CH); let s = 0, n = 0;
     px.forEach((p, k) => { if (!p) { img[k] = 200; return; } if (p.N[1] >= 0.75) { img[k] = 235; return; } const fp = p.t / FPX, q = toneOf(p.P, p.N, p.t, fp, mode); tone[k] = q; rock[k] = 1; s += q; n++; img[k] = Math.max(0, Math.min(255, Math.round(255 * 0.7 * q * shadeOf(p.N) * 0.85))); });
-    const ls = levelShare(tone, rock); res[name][mode] = { mean: s / Math.max(1, n), ls, n };
-    if (OUT) { fs.mkdirSync(OUT, { recursive: true }); fs.writeFileSync(`${OUT}/face_${name}_${mode}.png`, png(CW, CH, img)); }
+    const ls = levelShare(tone, rock); res[name][mode] = { mean: s / Math.max(1, n), ls, n, oct: octaves(tone, rock) };
+    imgs[mode] = img;
   }
+  if (OUT) { fs.mkdirSync(OUT, { recursive: true }); const both = Buffer.alloc(2 * CW * CH); for (let j = 0; j < CH; j++) { imgs.old.copy(both, j * 2 * CW, j * CW, (j + 1) * CW); imgs.new.copy(both, j * 2 * CW + CW, j * CW, (j + 1) * CW); } fs.writeFileSync(`${OUT}/face_${name}_old_new.png`, png(2 * CW, CH, both)); }
   const r = res[name]; console.log(`  rock mean tone ${r.old.mean.toFixed(3)} -> ${r.new.mean.toFixed(3)} (${((r.new.mean / r.old.mean - 1) * 100).toFixed(2)} %); share of the face width crossed by a level dark line at regular spacing: ${(r.old.ls * 100).toFixed(1)} % -> ${(r.new.ls * 100).toFixed(1)} %`);
+  console.log('  contrast per octave (2 4 8 16 32 px) old ' + r.old.oct.map(v => v.toFixed(4)).join(' ') + ' new ' + r.new.oct.map(v => v.toFixed(4)).join(' ') + ' ratio ' + r.new.oct.map((v, i) => (v / r.old.oct[i]).toFixed(2)).join(' '));
   ok(Math.abs(r.new.mean / r.old.mean - 1) < 0.02, `camera ${name}: the mean tone of the face within 2 %`);
 }
 ok(res.G3.new.ls < res.G3.old.ls * 0.5 || res.G3.new.ls < 0.1, `camera G3: the share of the width with regular level lines falls (${(res.G3.old.ls * 100).toFixed(1)} % -> ${(res.G3.new.ls * 100).toFixed(1)} %)`);
