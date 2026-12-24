@@ -433,6 +433,7 @@ const lifeHost = {
 setLifeSink(() => applied && world.life(lifeHost)); /* nothing to plant before a scene is built */
 export function buildTerrain() {
  world.terrain();
+ MF.win = (MF.win ?? 0) + 1; /* the window ground changed (grid, ribbons): apron and macro band are rebuilt from it (chunks.js updateChunks) */
  objs.children.forEach(o => {
   ground(o);
   build(o);

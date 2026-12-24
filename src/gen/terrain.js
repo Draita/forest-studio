@@ -124,7 +124,7 @@ function river(T, H, rnd) {
    const v = Wi * (.85 + .3 * (.5 + .5 * n2(i / 60, 21))) * (.85 + .3 * i / L) * (1 + .1 * n2(i / 11, 51) + .05 * n2(i / 3.5, 52));
    w[i] = cl(Wi + (v - Wi) * (1 - me), 3.5, T.riverEdge ? 30 : 15); } /* + ragged width, so the banks are never parallel */ wm = Math.max(wm, w[i]);
   bed[i] = hm - (1.2 + .6 * (.5 + .5 * n2(i / 40, 41))) * (lakeEnd ? sstep(0, 12, L - 1 - i) : 1); }
- if (T.riverEdge) for (let i = 0; i < L; i++) { const hw = w[i] / 2, nx = -tz[i], nz = tx[i], fm = (x, z) => flatLake(T, x, z, MF.M(x, z)), lv = Math.min(fm(X[i], Z[i]), fm(X[i] + nx * hw, Z[i] + nz * hw), fm(X[i] - nx * hw, Z[i] - nz * hw)); /* the macro ribbon lies .25 over the lowest of centre and both banks */ bed[i] += (lv + .25 - (T.riverIce ? .09 : .75) - bed[i]) * sstep(410, 450, Math.max(Math.abs(X[i]), Math.abs(Z[i]))); } // macro river (3b): over the blend band the ice rises to the macro ribbon (M + 0.25 m)
+ if (T.riverEdge) for (let i = 0; i < L; i++) { const hw = w[i] / 2, nx = -tz[i], nz = tx[i], fm = (x, z) => flatLake(T, x, z, MF.M(x, z)), lv = Math.min(fm(X[i], Z[i]), fm(X[i] + nx * hw, Z[i] + nz * hw), fm(X[i] - nx * hw, Z[i] - nz * hw)); /* the macro ribbon lies .25 over the lowest of centre and both banks */ bed[i] += (lv + .25 - (T.riverIce ? .09 : .75) - bed[i]) * sstep(400, 436, Math.max(Math.abs(X[i]), Math.abs(Z[i]))); } /* full weight 14 m before the border, so the smoothing and the 3 m grid do not pull the level off the macro's at the crossing */ // macro river (3b): over the blend band the ice rises to the macro ribbon (M + 0.25 m)
  return { x: X, z: Z, tx, tz, w, bed, n: L, river: true, slump: !!T.macro, open: !T.riverIce, ex: Math.max(0, wm / 2 - 1.5) };
 }
 

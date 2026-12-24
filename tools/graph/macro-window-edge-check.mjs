@@ -70,7 +70,7 @@ for (const w of wins) {
  ok(minCol >= 0.15, `${w.n}: ground colour at the edge not dark (${minCol.toFixed(2)})`);
 
  /* river continuity: every river of the window where it meets the border, the window's river 3 m inside against the macro's drawn line g.rl: centre line within 0.5 m, width within 10 %, water level
-    within 0.2 m (the window's ice / water surface, bed + 0.09 / 0.75, against the macro ribbon: the lowest M of centre and banks + 0.25) */
+    within 0.1 m (the window's ice / water surface, bed + 0.09 / 0.75, against the macro ribbon: the lowest M of centre and banks + 0.25) */
  {
   let nCross = 0, mc = 0, mw = 0, ml = 0;
   const rl = g.rl ?? [];
@@ -87,7 +87,7 @@ for (const w of wins) {
    if (m.d > 0.5 || rel > 0.1 || dl > 0.1) console.log(`     crossing (${X.toFixed(0)}, ${Z.toFixed(0)}): centre ${m.d.toFixed(2)} m, width window ${s.w[k].toFixed(1)} macro ${wM.toFixed(1)}, level window ${lvW.toFixed(2)} macro ${lvM.toFixed(2)}`);
   }
   ok(nCross > 0, `${w.n}: ${nCross} river crossings of the border built in the window`);
-  ok(mc <= 0.5 && mw <= 0.1 && ml <= 0.2, `${w.n}: river continuity: centre ${mc.toFixed(2)} m, width ${(mw * 100).toFixed(1)} %, level ${ml.toFixed(2)} m`);
+  ok(mc <= 0.5 && mw <= 0.1 && ml <= 0.1, `${w.n}: river continuity: centre ${mc.toFixed(2)} m, width ${(mw * 100).toFixed(1)} %, level ${ml.toFixed(2)} m`);
   const inN = windowRivers(g, wx, wz).length + (MF.riv ? 1 : 0), strN = GT.rivers().length;
   ok(strN >= inN, `${w.n}: ${strN} window rivers for ${inN} macro courses or runs in the window`);
  }

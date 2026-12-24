@@ -17,6 +17,7 @@ import { canopyJob, CM, CMJ, CROWNS, onCrowns } from './canopy.js';
 import { S as AS } from '../state.js';
 import { farTreeShadow } from './farShadow.js';
 import { apronMesh } from './apron.js';
+import { bumpN } from '../terrainField.js';
 import { AS as ASSETS } from '../lib/tex.js';
 import LOOK from './presets/look.json' with { type: 'json' };
 import LOD from './presets/lod.json' with { type: 'json' };
@@ -584,6 +585,11 @@ function alloc() {
   ag.setAttribute('uv', new THREE.Float32BufferAttribute(A.U, 2));
   ag.setIndex(A.I);
   ag.computeVertexNormals();
+  /* the same settling relief the window ground gets (carve): by world position, so both sides of the border carry one surface */
+  { const N = ag.attributes.normal.array; for (let i = 0; i < A.P.length / 3; i++) bumpN(N, i, A.P[i * 3], A.P[i * 3 + 2], A.P[i * 3 + 1]); }
+  /* what the strip was built from: a few inner-row heights, checked against the live Ht (apronDrift) */
+  apronRef = []; for (let k = 0; k < 64; k++) { const t = -450 + (900 * k) / 63, q = [[t, -449.9], [449.9, t], [t, 449.9], [-449.9, t]][k & 3]; apronRef.push([q[0], q[1], Ht(q[0], q[1])]); }
+  winV = MF.win ?? 0;
   apron.geometry.dispose();
   apron.geometry = ag;
  };
@@ -812,12 +818,20 @@ export function drawnH(x, z) {
  }
  return y;
 }
+let apronRef = [], winV = 0, drift = 0;
+/* dev check: the apron's inner row must match the window ground as it is now; a change that did not bump MF.win shows here (and rebuilds once) */
+function apronDrift() {
+ let m = 0;
+ for (const [x, z, y] of apronRef) m = Math.max(m, Math.abs(ctx.Ht(x, z) - y));
+ return m;
+}
 const _d = new THREE.Vector3();
 export function updateChunks(cam) {
  if (!MF.M || !macro.S || !skirt) return false;
  let changed = false;
  const p = cam.position;
- if (ver !== macro.ver) {
+ if (ver === macro.ver && (++drift % 30 === 0) && apronRef.length && apronDrift() > 0.1) { console.warn('apron: the window ground changed by', apronDrift().toFixed(2), 'm without a version bump; rebuilding'); MF.win = (MF.win ?? 0) + 1; }
+ if (ver !== macro.ver || winV !== (MF.win ?? 0)) {
   ver = macro.ver;
   book.reset().forEach(m => (m.visible = false));
   skirt.userData.build();
