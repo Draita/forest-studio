@@ -2,7 +2,7 @@
    a fixed pool of meshes sharing one index buffer (vertex buffers are rewritten in place), built on the main thread, one chunk per frame at most (<= 4 ms budget).
    macroMat = snowMat's look (snow textures, sheen, sss) with altitude / slope / wind layers as vertex tint (field.js layerCol, the same function the window tCol uses),
    the sun-shadow grid as a texture, and a discard where max(|x|, |z|) < 450 (the window draws there). Not built for the tracer: userData.noTrace, hidden while it walks the scene. */
-import { NF, FCELL, blur } from './fine.js';
+import { NF, FCELL, FR, blur } from './fine.js';
 import * as THREE from 'three/webgpu';
 import { texture, attribute, vec3, vec2, uniform, positionWorld, normalWorld, cameraPosition, cameraViewMatrix, materialColor, materialNormal, materialClearcoat, float, smoothstep, mix, abs, max, step, length, vertexColor, dot, mx_noise_float, mx_worley_noise_float, mx_noise_vec3, bumpMap, transformNormalToView, dFdx, dFdy, cross, Fn, If, vec4 } from 'three/tsl';
 import { snowMat, sssN } from '../snowmat.js';
@@ -162,6 +162,16 @@ const fillGrad = () => {
   for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) t += g[N * N * 2 + Math.min(N - 1, Math.max(0, j + dj)) * N + Math.min(N - 1, Math.max(0, i + di))];
   a[(j * N + i) * 4 + 2] = THREE.DataUtils.toHalfFloat(t / 9);
  }
+ /* w: the slope (tan) over a fixed 60 m baseline of the 5 m ground, the rock line's input beyond ~500 m: the 5 m / 10 m slope and ribs in the old rule put rock on every steep bump and snow on every shelf (zebra) */
+ const hf = macro.grid?.hf, NFh = NF, sp = 6;
+ for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+  let s;
+  if (hf) {
+   const cx = Math.min(NFh - 1 - sp, Math.max(sp, i * FR)), cz = Math.min(NFh - 1 - sp, Math.max(sp, j * FR)), c = cz * NFh + cx;
+   s = Math.hypot(hf[c + sp] - hf[c - sp], hf[c + sp * NFh] - hf[c - sp * NFh]) / (2 * sp * FCELL);
+  } else s = Math.hypot(at(i + 3, j) - at(i - 3, j), at(i, j + 3) - at(i, j - 3)) / (6 * CELL);
+  a[(j * N + i) * 4 + 3] = THREE.DataUtils.toHalfFloat(s);
+ }
  grTex.needsUpdate = true;
  topU.value = top - (macro.world?.L0 ?? 0);
 };
@@ -246,7 +256,8 @@ export const groundNodes = (m, win, tr) => {
   nc = smoothstep(0.5, 1.1, length(gr)).mul(smoothstep(0.2, 0.6, coh)).mul(mx_noise_float(vec3(uu.div(24), P.y.div(110), P.y.div(400)).add(8.8)).mul(0.7)),
   hgt = r1.mul(1.4).add(r2.mul(0.12)).add(r3.mul(0.01)),
   vc = vertexColor(),
-  cvx = texture(grTex ??= gradTex()).sample(vec2(positionWorld.x.add(wxu).add(HALF).div(CELL).add(0.5).div(N), positionWorld.z.add(wzu).add(HALF).div(CELL).add(0.5).div(N))).z.div(22),
+  gs4 = texture(grTex ??= gradTex()).sample(vec2(positionWorld.x.add(wxu).add(HALF).div(CELL).add(0.5).div(N), positionWorld.z.add(wzu).add(HALF).div(CELL).add(0.5).div(N))),
+  cvx = gs4.z.div(22),
   rl1 = mx_noise_float(vec3(P.x.div(70), P.y.div(400), P.z.div(70)).add(21.3)).abs().oneMinus().pow(2),
   rl2 = mx_noise_float(vec3(P.x.div(13), P.y.div(110), P.z.div(13)).add(5.9)).abs().oneMinus().pow(2),
   rl1o = mx_noise_float(vec3(P.x.add(11).div(70), P.y.add(40).div(400), P.z.add(11).div(70)).add(21.3)).abs().oneMinus().pow(2),
@@ -300,7 +311,18 @@ export const groundNodes = (m, win, tr) => {
   mixK = mix(0.3, 1, smoothstep(0.28, 0.2, fm).mul(smoothstep(0.1, 0.18, fm)).max(smoothstep(0.4, 0.3, fm).mul(smoothstep(0.2, 0.28, fm)))),
   t = sl.mul(1.08).sub(0.008).add(wallF.mul(0.06)).sub(snowF.mul(0.07)).add(crag.mul(0.05).add(chute).add(rib.mul(0.19)).mul(mixK)).sub(smoothstep(0.1, 0.4, nc).mul(0.025)).add(cvx.clamp(-1, 1).mul(0.1)).sub(rl.mul(0.1)).add(smoothstep(topU.sub(260), topU.sub(40), P.y).mul(r1.mul(0.25).add(0.1))),
  /* only the slope decides, not the layer tint in vc: that sits on the vertices, so its rock ended in saw teeth and left dark grey under the snow */
- rockD = smoothstep(bw.negate().add(0.338), bw.add(0.338), t.add(brk).add(r3.mul(0.02)).add(mx_noise_float(P.div(5.5).add(13.1)).mul(0.045).add(mx_noise_float(P.div(1.7).add(2.7)).mul(0.04)).mul(fd(250, 2800))).add(mx_noise_float(P.div(0.8)).mul(0.012).mul(fd(15, 90)))).mul(rp.oneMinus()),
+ rockO = smoothstep(bw.negate().add(0.338), bw.add(0.338), t.add(brk).add(r3.mul(0.02)).add(mx_noise_float(P.div(5.5).add(13.1)).mul(0.045).add(mx_noise_float(P.div(1.7).add(2.7)).mul(0.04)).mul(fd(250, 2800))).add(mx_noise_float(P.div(0.8)).mul(0.012).mul(fd(15, 90)))),
+ /* the far rock line (past 400 m, whole by 1100 m): the slope over a fixed 60 m (grTex.w) against a 44 degree line, the 240 m slope (sL) moving it a little (steep surroundings bare sooner, gentle ones keep snow), the 80 m convexity (fs.w: ribs stand out, couloirs hold snow),
+    the sun / wind side a little, then small ragged edges; snow lines on the ledges of the tilted beds (yb = y + .16 x - .11 z, a bed holds snow by its own chance). Faces read as wholes, whole slopes under the line stay clean white */
+  slB = gs4.w.mul(gs4.w).add(1).pow(-0.5).oneMinus(),
+  thB = float(1 - Math.cos((44 * Math.PI) / 180)),
+  ybn = P.y.add(P.x.mul(0.16)).sub(P.z.mul(0.11)).add(mx_noise_float(P.div(120).add(4.7)).mul(4)).div(22),
+  jhn = vec3(ybn.floor(), 5.3, 2.7).dot(vec3(12.9898, 78.233, 37.719)).sin().mul(43758.5453).fract(),
+  ledgeN = smoothstep(0.8, 0.95, ybn.fract()).mul(smoothstep(0.35, 0.65, jhn)).mul(smoothstep(-0.25, 0.2, mx_noise_float(vec3(P.x.div(30), P.y.div(200), P.z.div(30)).add(3.3)))).mul(fd(150, 3200)).mul(smoothstep(thB.add(0.4), thB.add(0.2), slB)),
+  tN = slB.add(sL.sub(0.17).mul(0.5).clamp(-0.04, 0.05)).add(fs.w.div(7).clamp(-1, 1).mul(0.034)).add(dot(dd, vec2(0.8, 0.6)).mul(0.012)).add(mx_noise_float(P.div(5.5).add(13.1)).mul(0.012).add(mx_noise_float(P.div(1.7).add(2.7)).mul(0.008)).mul(fd(250, 2800))).sub(ledgeN.mul(0.04)),
+  bwN = mix(0.008, 0.02, smoothstep(300, 5000, dist)),
+  rockN = smoothstep(thB.sub(bwN), thB.add(bwN), tN).mul(ledgeN.mul(0.85).oneMinus()),
+  rockD = mix(rockO, rockN, smoothstep(400, 1100, dist)).mul(rp.oneMinus()),
   stB = mx_noise_float(vec3(P.x.div(300), P.y.div(90), P.z.div(300)).add(61)).mul(30).add(P.y).mul(2 * Math.PI / 41).sin(),
   stR = mx_noise_float(vec3(uu.div(9), P.y.div(140), 7.3)).add(mx_noise_float(vec3(uu.div(3.1), P.y.div(60), 2.1)).mul(0.5)),
   strat = stR.mul(0.9).mul(fd(60, 2600)).mul(smoothstep(0.35, 0.6, sl)).mul(0.22).add(1),

@@ -155,8 +155,13 @@ function ringLook(tr) {
   fm = sL.add(mx_noise_float(vec3(P.x.div(420), P.y.div(320), P.z.div(420)).add(37.7)).mul(0.05)).add(dot(ddL, vec2(0.8, 0.6)).mul(0.025)).add(smoothstep(topU.sub(900), topU.sub(150), P.y).mul(0.05)),
   wallF = smoothstep(0.3, 0.4, fm), snowF = smoothstep(0.24, 0.14, fm),
   mixK = tMix(0.3, 1, smoothstep(0.28, 0.2, fm).mul(smoothstep(0.1, 0.18, fm)).max(smoothstep(0.4, 0.3, fm).mul(smoothstep(0.2, 0.28, fm)))),
+  /* the rock line as chunks.js groundNodes draws it from 1100 m on (so the 5 km edge shows no seam): the slope over ~40-80 m (a mid mip of the 5 m slope texture) against a 44 degree line, the 160 m slope, the 80 m convexity and the sun side moving it; no photo or chute noise */
+  grB = A.xy.add(texture(fineT(), p1.clamp(-HALF, HALF).add(HALF).div(FCELL).add(0.5).div(NF)).level(3).xy.mul(f1).mul(A.z)),
+  thB = float(1 - Math.cos((44 * Math.PI) / 180)),
+  tN = dot(grB, grB).add(1).pow(-0.5).oneMinus().add(sL.sub(0.17).mul(0.5).clamp(-0.04, 0.05)).add(s1.w.mul(A.z).div(7).clamp(-1, 1).mul(0.034)).add(dot(ddL, vec2(0.8, 0.6)).mul(0.012)),
+  bwN = tMix(0.02, 0.04, smoothstep(5000, 30000, dist)),
   t = sl.mul(1.08).add(wallF.mul(0.06)).sub(snowF.mul(0.07)).add(rib.mul(0.19).add(chute).mul(mixK)).add(b1.mul(1.3)).add(b2.mul(0.9)),
-  rock = smoothstep(bw.negate().add(0.338), bw.add(0.338), t),
+  rock = smoothstep(thB.sub(bwN), thB.add(bwN), tN),
   rockC = vec3(0.15, 0.147, 0.144).mul(b1.mul(3).add(b2.mul(2.5)).add(1).clamp(0.4, 1.8)),
   a = exp(dist.sub(4500).max(0).div(-AER.dist)).oneMinus(), haze = vec3(...AER.tint),
   /* open ground is snow, as inside 5 km; the forest stands on it in dark stands with ragged edges and clearings, not as one even tint */
