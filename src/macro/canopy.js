@@ -4,7 +4,7 @@
 import { SP, SPECIES, FAR, vn } from '../gen/forest.js';
 import SPZ from './presets/species.json' with { type: 'json' };
 import REG from './presets/regions.json' with { type: 'json' };
-import { cl, ss, fbm, clump, meadow, shelter, standLite, standFull, standBoost, beltAt, groundOk, BELT } from './trees.js';
+import { cl, ss, fbm, clump, meadow, shelter, standLite, standFull, standBoost, beltAt, groundOk, trackAt, slopeSm, BELT } from './trees.js';
 
 const ZN = SPZ.zones,
  ALT = SPZ.altitude,
@@ -96,7 +96,8 @@ export function canopyAt(world, S, x, z, pre) {
  const d = sh(0, TLZ.krumSpacing),
   con = sh(1, 1);
  const bb = world.noClump ? 0 : beltAt(x, z, s, Math.cos(((pre ? pre.aspect : S.aspect(x, z)) * Math.PI) / 180)),
-  mk = groundOk(water, slope, S.rock(x, z), S.avalanche(x, z), bb, false);
+  slm = world.noClump ? slope : slopeSm(S, x, z),
+  mk = groundOk(water, slm, S.rock(x, z), S.avalanche(x, z), bb, false, world.noClump ? 0 : trackAt(x, z, s, pre ? pre.aspect : S.aspect(x, z), slm));
  let pn = Math.max(c, BELT.c * bb);
  if (wt) pn *= 1 - DIS.windthrow.cut * ss(DIS.windthrow.band[0], DIS.windthrow.band[1], fbm((Math.cos(windDir) * x + Math.sin(windDir) * z) / DIS.windthrow.along, (-Math.sin(windDir) * x + Math.cos(windDir) * z) / DIS.windthrow.across, 83 + s));
  if (burn) pn *= DIS.burnDensity;

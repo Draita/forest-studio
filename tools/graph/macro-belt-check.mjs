@@ -1,5 +1,5 @@
 /* node tools/graph/macro-belt-check.mjs [step m]: the large-scale structure of the forest on the 10 km map, from canopyAt (the same density the trees and the shader follow): over the ground under the
-   treeline outside the flat floors (slope < 0.1): the share with cover > 0.5 (closed), the share of the closed ground that lies in belts at least 200 m wide (still closed after an erosion by 100 m),
+   treeline outside the flat floors (slope < 0.1): the share with cover > 0.5 (closed), the share of the closed ground that lies in belts at least 200 m wide (still closed after an erosion by 100 m); the closed share counts gaps under 120 m (tracks, glades) as closed,
    the share by aspect (north / south) and by altitude band, and the mean cover over the 60 m opening view's disc (scene (0,0), 600 m). Same world as macro-canopy-look. */
 import { macroGrid } from '../../src/macro/height.js';
 import { sampler, pickWindow } from '../../src/macro/sample.js';
@@ -32,6 +32,7 @@ const pc = v => (100 * v).toFixed(1) + ' %';
  console.log(`for comparison: of the forestable ground itself ${pc(b / a)} lies in patches at least 200 m wide (the most a forest on it could have)`); }
 console.log(`${(performance.now() - t0).toFixed(0)} ms; ground under the treeline, slope >= 0.1: ${U * step * step / 1e6} km2`);
 console.log(`forestable ground (slope < 0.9, rock < 0.7): ${pc(F / U)} of it, closed on ${pc(FC / F)} of that`);
+{ let c0 = 0; for (let k = 0; k < n * n; k++) if (und[k]) c0 += cov[k] > 0.5 ? 1 : 0; console.log(`cover > 0.5 without closing the gaps under 120 m: ${pc(c0 / U)}`); }
 console.log(`closed (cover > 0.5): ${pc(C / U)}; in belts >= 200 m wide: ${pc(E / Math.max(1, C))} of the closed (${pc(E / U)} of the ground)`);
 console.log(`faces towards one side: aspect cos > 0.3 closed ${pc(Cn / Math.max(1, Un))}, < -0.3 closed ${pc(Cs / Math.max(1, Us))}`);
 console.log('by altitude, treeline - 600 .. TL in 150 m bands: ' + band.map((c, i) => pc(c / Math.max(1, bandU[i]))).join('  '));
@@ -41,7 +42,17 @@ let mk = 0, qk = 0; for (let t = 0; t <= 2275; t += 50) for (let w = -400; w <= 
 console.log(`mean cover along the opening view K (a 800 m wide strip from (0,0) to (-67,-2275)): ${(mk / qk).toFixed(3)}`);
 let bs = 0; for (let k = 0; k < n * n; k++) if (und[k]) { const x = -H + (k % n) * step, z = -H + Math.floor(k / n) * step; bs += beltAt(x, z, seed & 0xffff, asp[k]) > 0.5 ? 1 : 0; }
 console.log(`belt mask > 0.5 on ${pc(bs / U)} of that ground`);
-const lo = +process.env.LO || 0.25, hi = +process.env.HI || 0.35;
+/* lattice test: cover sampled every 10 m over steep wooded ground, high-passed, autocorrelated at lags 10..60 m; a slope threshold flipping per 20 m cell puts a peak at 20/40 m above the lags between */
+{ const L = 10, W = 240, cx = [1500, -1500, 2500], cz = [1500, 1500, -2000], rs = [0, 0, 0, 0, 0, 0, 0]; let cnt = 0;
+ for (let p = 0; p < cx.length; p++) { const g = new Float32Array(W * W), v = new Uint8Array(W * W);
+  for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) { const x = cx[p] + (i - W / 2) * L, z = cz[p] + (j - W / 2) * L; if (S.alt(x, z) < TL - 100 && S.slope(x, z) > 0.4) { v[j * W + i] = 1; g[j * W + i] = canopyAt(world, S, x, z).cover; } }
+  const hp = new Float32Array(W * W);
+  for (let j = 3; j < W - 3; j++) for (let i = 3; i < W - 3; i++) { let m = 0; for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) m += g[(j + b) * W + i + a]; hp[j * W + i] = g[j * W + i] - m / 49; }
+  const r = lag => { let sxy = 0, sxx = 0; for (let j = 4; j < W - 4; j++) for (let i = 4; i < W - 4 - lag; i++) { if (!v[j * W + i] || !v[j * W + i + lag] || !v[(j + lag) * W + i < W * W ? (j + lag) * W + i : 0]) continue; const a = hp[j * W + i]; sxy += a * hp[j * W + i + lag] ; sxx += a * a; if (j + lag < W - 3) { sxy += a * hp[(j + lag) * W + i]; sxx += a * a; } } return sxx ? sxy / sxx : 0; };
+  for (let k = 1; k <= 6; k++) rs[k] += r(k);  cnt++; }
+ const q = rs.map(v => v / cnt); console.log('autocorrelation of the cover, lags 10..60 m: ' + q.slice(1).map(v => v.toFixed(2)).join(' '));
+ ok(q[2] - (q[1] + q[3]) / 2 < 0.04 && q[4] - (q[3] + q[5]) / 2 < 0.04, `no lattice: the 20 m and 40 m lags (${q[2].toFixed(2)}, ${q[4].toFixed(2)}) do not rise above their neighbours`); }
+const lo = +process.env.LO || 0.38, hi = +process.env.HI || 0.48;
 ok(C / U >= lo && C / U <= hi, `closed share ${pc(C / U)} within ${pc(lo)}..${pc(hi)}`);
 ok(E / Math.max(1, C) >= 0.25, `a good share of the closed ground lies in belts at least 200 m wide (${pc(E / Math.max(1, C))})`);
 process.exit(fails.length ? 1 : 0);
