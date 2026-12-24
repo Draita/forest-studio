@@ -145,9 +145,9 @@ function steepSplit(R, gs, p, so = {}) {
   rt.scissorTest = true;
   const d = at.dens;
   for (const q of at.patches) {
-   const dq = d * (q.k || 1), r = q.rect, o = q.origin, L = q.maxD + 10; /* the tile atlas: each patch has its own texels per metre (q.k) */
-   cam.left = q.minR - PAD / dq; cam.right = cam.left + r.w / dq; cam.top = q.maxU + PAD / dq; cam.bottom = cam.top - r.h / dq; cam.near = 1; cam.far = L - q.minD + 10;
-   texel.value = 1 / dq;
+   const dq = d * (q.k || 1), dr = dq * q.fr, du = dq * q.fu, r = q.rect, o = q.origin, L = q.maxD + 10; /* the tile atlas: each patch has its own texels per metre (q.k; q.fr and q.fu of them along its axes, fewer where the face is seen at a grazing angle) */
+   cam.left = q.minR - PAD / dr; cam.right = cam.left + r.w / dr; cam.top = q.maxU + PAD / du; cam.bottom = cam.top - r.h / du; cam.near = 1; cam.far = L - q.minD + 10;
+   texel.value = 1 / Math.sqrt(dr * du);
    cam.up.set(...q.up);
    cam.position.set(o[0] + q.dir[0] * L, o[1] + q.dir[1] * L, o[2] + q.dir[2] * L);
    cam.lookAt(o[0], o[1], o[2]);
