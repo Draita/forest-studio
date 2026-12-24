@@ -21,6 +21,10 @@ import { snowAmt, SNOW } from './spruce.js';
 
 const root = new THREE.Group();
 root.name = 'macroFloor';
+/* logs and stumps wear node materials the path tracer cannot build: their group carries noTrace itself, as main.js only takes the scene's direct children out for a render */
+const kitRoot = new THREE.Group();
+kitRoot.name = 'macroFloorKit';
+kitRoot.userData.noTrace = true;
 const R_PROPS = 60, R_TREES = 90, MOVE = 24, WIN = 450, MAXI = 1500;
 let at = null, ver = -1, E = null, meshes = null, cache = new Map(), cacheKey = '', counts = { tris: 0, inst: 0 };
 const mkTex = () => {
@@ -114,9 +118,8 @@ function makeKit() {
   m.frustumCulled = false;
   m.receiveShadow = true;
   m.name = 'macroFloor-' + name;
-  m.userData.noTrace = true;
   m.userData.tris = tris;
-  root.add(m);
+  kitRoot.add(m);
   return m;
  };
  return {
@@ -152,8 +155,8 @@ const lay = new THREE.Quaternion().setFromAxisAngle(Z, Math.PI / 2); /* the geom
 /* the field and the props round (cx, cz) (scene coordinates). Call when the camera has moved MOVE m, the world changed, or Render mode starts. */
 export function floorUpdate(cx, cz) {
  const S = macro.S;
- if (!S || !macro.world?.on) return void (root.visible = false);
- root.visible = true;
+ if (!S || !macro.world?.on) return void (root.visible = kitRoot.visible = false);
+ root.visible = kitRoot.visible = true;
  meshes ??= make();
  if (ver !== macro.ver) { ver = macro.ver; E = riverEdge(macro.grid?.rl, macro.world.wx, macro.world.wz); }
  const gw = gen(), top = S.top ?? S.M, TL = macro.world.treeline ?? 1800;
@@ -219,7 +222,7 @@ export function floorFollow(cam) {
  return true;
 }
 export const initFloor = scene => {
- scene.add(root);
- root.visible = false;
- onMacro(() => ((at = null), (root.visible = !!macro.S && !!macro.world?.on)));
+ scene.add(root, kitRoot);
+ root.visible = kitRoot.visible = false;
+ onMacro(() => ((at = null), (root.visible = kitRoot.visible = !!macro.S && !!macro.world?.on)));
 };

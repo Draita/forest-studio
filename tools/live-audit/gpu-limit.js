@@ -7,9 +7,8 @@
  /* the watcher (gpu-guard.mjs) sets G.hold while the card is busier than its soft limit: nothing new starts until it is calm again */
  let until = 0; /* resting until: work sent in that time slips past the limiter; it is counted per caller for the watcher's log */
  const rest = async ms => {
-  until = performance.now() + ms;
-  await sl(ms);
-  while (G.hold > performance.now()) await sl(100);
+  until = Math.max(until, performance.now() + ms); /* one rest for all: a frame has several waiters, and the one with the shortest rest started the next frame while the others still rested */
+  for (let t; (t = Math.max(until, G.hold) - performance.now()) > 0; ) await sl(Math.min(t, 100));
  };
  let t0 = 0, dev = null, q = Promise.resolve();
  P.submit = function (b) {
