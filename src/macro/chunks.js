@@ -91,7 +91,7 @@ const shade = sh => {
 /* steep faces read darker so the sun/shade split shows even under flat sky light: LOOK.steepShade in a full sun; under a weak one (overcast) 40 % of it,
    the sky light a steep face still misses, so shaded slopes don't go near black under a dull sky */
 /* the path tracer's rock (tr): Live's rock is darkened by the steep shade and the ambient occlusion, the traced one gets all the light the snow round it throws back and came out 2.5x as bright against the snow */
-const TR_ROCK = 0.5;
+export const TR_ROCK = 0.5;
 const steepK = uniform(LOOK.steepShade).onRenderUpdate(() => (steepK.value = 1 - (1 - LOOK.steepShade) * (0.4 + 0.6 * Math.min(1, Math.max(0, AS.sun?.intensity ?? 1)))));
 const slopeF = () => mix(steepK, float(1), smoothstep(0.45, 0.95, normalWorld.y));
 /* the macro terrain's light (sun-shadow grid, steep-face shade, macroBright) as a colour factor, for the other macro meshes (river ribbons, rock blocks) so they
@@ -383,7 +383,11 @@ export const groundNodes = (m, win, tr) => {
   ph = mix(cA.g, mix(cB.g, cC.g, smoothstep(600, 2500, dist)), smoothstep(150, 700, dist)),
   /* the 47 m size comes and goes over 60-150 m patches: at one strength everywhere its beds repeated as even stripes at 200-800 m */
   cBw = smoothstep(-0.45, 0.4, mx_noise_float(P.div(85).add(4.9))).mul(0.75).add(0.25).mul(mix(0.55, 1, smoothstep(40, 300, dist))),
-  phc = tp(3.1, dist.lessThan(350).and(rockD.greaterThan(0))).sub(0.277).mul(4.5).mul(fd(30, 350)).add(1).mul(cA.g.sub(0.277).mul(5.5).mul(fd(200, 1400)).add(cB.g.sub(0.277).mul(4.2).mul(fd(1500, 7000)).mul(cBw)).add(cC.g.sub(0.277).mul(3.6).mul(smoothstep(150, 1200, dist))).add(1).clamp(0.22, 2.2)).clamp(0.2, 2.4),
+  /* mid-scale rock (23 m photo repeat, between the 14 m and 47 m reads): at 500-1500 m the 14 m cracks are gone and the 47 m ones are 1-2 pixels, the rock read as smooth. Rock only (rockD gate: no read on snow), same kB blur */
+  cMC = cBC.and(rockD.greaterThan(0.004)),
+  cM = rd(rockT.d, Pr.zy.div(23), cMC, kB).rgb.mul(nws.x).add(rd(rockT.d, Pr.xz.div(23), cMC, kB).rgb.mul(nws.y)).add(rd(rockT.d, Pr.xy.div(23), cMC, kB).rgb.mul(nws.z)),
+  cMw = smoothstep(180, 500, dist).mul(fd(1000, 2600)),
+  phc = tp(3.1, dist.lessThan(350).and(rockD.greaterThan(0))).sub(0.277).mul(4.5).mul(fd(30, 350)).add(1).mul(cA.g.sub(0.277).mul(5.5).mul(fd(200, 1400)).add(cB.g.sub(0.277).mul(4.2).mul(fd(1500, 7000)).mul(cBw)).add(cC.g.sub(0.277).mul(3.6).mul(smoothstep(150, 1200, dist))).add(cM.g.sub(0.277).mul(3.4).mul(cMw).mul(cBw.mul(0.5).add(0.5))).add(1).clamp(0.22, 2.2)).clamp(0.2, 2.4),
   /* beds: tilt per block, faults, uneven thickness (3-60 m), pinch-outs, two scales (11 m near, 45 m far), crossed by joints; wet streaks are a few irregular patches */
   /* one dip for the whole range: a dip that varies from place to place, times a coordinate kilometres from the origin, bends the beds into swirls */
   flt = smoothstep(0.5, 0.53, mx_noise_float(vec3(P.x.div(430), 1.7, P.z.div(430)))).mul(6),
@@ -412,7 +416,7 @@ export const groundNodes = (m, win, tr) => {
   rk = rockD,
   tint = mix(SNOWT.mul(r1.mul(1.4).clamp(0, 1).mul(0.08).add(0.92)), vec3(1), rockD),
   snowC = vc.max(0.88).div(vc.max(1e-3)); // snow is white whatever the layer tint under it
- const nb = bumpMap(hgt.add(rip.mul(0.05).mul(rk)) /* upright streaks: for rock, on a snow bank they read as a curtain */.add(cA.b.mul(0.55).mul(fd(150, 900)).add(cB.b.mul(1.6).mul(fd(700, 4000)).mul(cBw)).add(cC.b.mul(4).mul(smoothstep(300, 1500, dist)).mul(fd(4000, 9000))).mul(rk)).add(td.mul(0.22).mul(rk)), 3);
+ const nb = bumpMap(hgt.add(rip.mul(0.05).mul(rk)) /* upright streaks: for rock, on a snow bank they read as a curtain */.add(cA.b.mul(0.55).mul(fd(150, 900)).add(cB.b.mul(1.6).mul(fd(700, 4000)).mul(cBw)).add(cC.b.mul(4).mul(smoothstep(300, 1500, dist)).mul(fd(4000, 9000))).add(cM.b.mul(1.2).mul(cMw)).mul(rk)).add(td.mul(0.22).mul(rk)), 3);
  const toV = v => cameraViewMatrix.mul(vec4(v, 0)).xyz; /* a difference of normals must keep its length: transformNormalToView normalises, so every tilt became a unit push and a tilt that faded to 0 became NaN (no direct light on any ground past the fades) */
  const fN = toV(vec3(fs.x.negate(), 1, fs.y.negate()).normalize().sub(normalWorld)).mul(smoothstep(250, 700, dist));
  /* the sum of the world tilts is capped (1.2 near, 0.3 from 2.5 km): a face turned from the sun must not be lit by a tilt that is only there to give it grain, and in grazing light a big tilt at a pixel flips its shade */

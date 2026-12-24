@@ -6,7 +6,7 @@ import * as THREE from 'three/webgpu';
 import { attribute, mix as tMix, float, vec2, vec3, vec4, positionWorld, cameraPosition, cameraViewMatrix, exp, uniform, smoothstep, mx_noise_float, texture, dot, length } from 'three/tsl';
 import { macro, onHorizon, onShade } from './world.js';
 import { ringH, ringMix, ringShadow, TILE, RIN, HH } from './horizon.js';
-import { fineT, rockT, macroBright, topU } from './chunks.js';
+import { fineT, rockT, macroBright, topU, TR_ROCK } from './chunks.js';
 import { HALF } from './height.js';
 import { NF, FCELL } from './fine.js';
 import { S } from '../state.js';
@@ -172,7 +172,11 @@ function ringLook(tr) {
   /* open ground is snow, as inside 5 km; the forest stands on it in dark stands with ragged edges and clearings, not as one even tint */
   wood = smoothstep(0.5, 0.62, fw.mul(0.62).add(mx_noise_float(vec3(P.x.div(900), 3.3, P.z.div(900))).mul(0.3)).add(mx_noise_float(vec3(P.x.div(210), 8.1, P.z.div(210))).mul(0.17)).add(mx_noise_float(vec3(P.x.div(55), 2.3, P.z.div(55))).mul(0.1).add(mx_noise_float(vec3(P.x.div(17), 6.2, P.z.div(17))).mul(0.045)).mul(smoothstep(16000, 6000, dist))).add(b1.mul(0.5)).add(rib.mul(-0.06))).mul(smoothstep(0.03, 0.2, fw)).mul(0.8),
   gnd = tMix(vec3(...SNOWG), vec3(...FOREST).add(dF).mul(LOD.canopyLook.ring), wood),
-  c = tMix(gnd, rockC, rock).mul(tMix(0.8, 1.05, smoothstep(-1.1, 0.9, rib)));
+  /* tracer: the near ground's rock is Live's albedo x steepShade x 0.806 (TR_ROCK 0.5 / 0.62), the ring's rock has no steep shade in Live, so only the 0.806 (it came out 1.6x as bright as the chunks' rock out here, the pale far peaks) */
+  /* the border at 5 km: the macro's rock there is 0.185 x steepShade (Live) or x TR_ROCK (bake) = 0.115 / 0.0925, the ring's own 0.15 was 1.31 / 1.62 x as bright (a visible step): the ring's rock takes the macro's albedo at the edge and grows into its own over 2 km */
+  rk0 = tr ? 0.185 * TR_ROCK / 0.15 : 0.185 * LOOK.steepShade / 0.15, rk1 = tr ? TR_ROCK / LOOK.steepShade : 1,
+  rockK = tMix(rk0, rk1, smoothstep(5000, 7000, P.x.abs().max(P.z.abs()))),
+  c = tMix(gnd, rockC.mul(rockK), rock).mul(tMix(0.8, 1.05, smoothstep(-1.1, 0.9, rib)));
  /* aerial perspective: lighter and bluer with distance (1 - e^(-d / AER.dist), counted from the 5 km edge: the ground inside it has none, so a start at the camera drew a tone step there), under the pipeline's own height fog */
  if (tr) return (m.colorNode = c), m;
  m.normalNode = cameraViewMatrix.mul(vec4(nW, 0)).xyz.normalize();

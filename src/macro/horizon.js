@@ -160,7 +160,17 @@ export function ringH(hz, g, x, z) {
  if (O[1] > 0) {
   const mx = x > HALF ? 2 * HALF - x : x < -HALF ? -2 * HALF - x : x, mz = z > HALF ? 2 * HALF - z : z < -HALF ? -2 * HALF - z : z;
   const w = sstep(RIN, RIN + 900, r), a = bil(g.h, N, -HALF, CELL, mx, mz);
-  h += O[1] * (w > 0 ? a + (bil(q.a, N, -HALF, CELL, mx, mz) - a) * w : a);
+  let m = w > 0 ? a + (bil(q.a, N, -HALF, CELL, mx, mz) - a) * w : a;
+  /* the mirror folds the ground at the edge (the slope across it flips sign: a crease up to 68 deg along the whole 10 km border, macro-ringseam-check): the first 900 m go from the edge's own slope
+     continued (tapering to 0 over 700 m) to the mirrored ground, with a zero-slope blend weight, so height and slope are continuous at the border */
+  const dx = Math.max(0, Math.abs(x) - HALF), dz = Math.max(0, Math.abs(z) - HALF), d = Math.max(dx, dz);
+  if (d > 0 && d < 900) {
+   const cx = Math.max(-HALF, Math.min(HALF, x)), cz = Math.max(-HALF, Math.min(HALF, z)), h0 = bil(g.h, N, -HALF, CELL, cx, cz), E = 40, cl = v => Math.max(-0.8, Math.min(0.8, v));
+   const sx = dx > 0 ? cl((h0 - bil(g.h, N, -HALF, CELL, cx - Math.sign(x) * E, cz)) / E) : 0, sz = dz > 0 ? cl((h0 - bil(g.h, N, -HALF, CELL, cx, cz - Math.sign(z) * E)) / E) : 0;
+   const tp = u => (u > 0 && u < 700 ? u * (1 - u / 700) : 0), b = sstep(0, 900, d);
+   m = m * b + (h0 + sx * tp(dx) + sz * tp(dz)) * (1 - b);
+  }
+  h += O[1] * m;
  }
  if (O[2] > 0) {
   const u = fold((x * TILE.c + z * TILE.n) / TILE.s + TILE.ox), v = fold((z * TILE.c - x * TILE.n) / TILE.s + TILE.oz), f = sstep(12000, 34000, r);
