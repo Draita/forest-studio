@@ -226,15 +226,13 @@ const bare = L => {
 };
 export const grown = W => (ST.scene ? (W ?? windowShapes()).filter(e => e.adult && famOf(e.P) === 'Pine').sort((a, b) => light(a) - light(b)).slice(0, 6).map(e => ({ ...e, parts: e.parts.map(bare) })) : []);
 export const chunksPT = () => (ST.on ? lru.values() : []);
+/* the scene has a pine layer: its trees are (or will be) the forest's, so nothing stands in for them meanwhile. The cone silhouettes flashed up between the first baked trees after every load */
+let pines = false;
 function pick(s, W) {
  if (kindOf(s) === 0) {
   // the scene's own grown pines (whole tree, bark included) while it has any; the macro spruces of spruce.js only as the fallback. Each shape takes another of the six lightest (5 is coprime with 6), so neighbouring shapes do not repeat
-  const pines = grown(W);
-  if (pines.length) return pines[(s * 5) % pines.length];
-  /* the scene's pines are still growing: wait for them, the stand-in spruces would flash up first */
-  let soon = false;
-  ST.scene.traverse(o => (soon ||= famOf(o.userData?.p?.preset) === 'Pine'));
-  return soon ? null : (SPR.v?.[s % NV] ?? null);
+  const P = grown(W);
+  return P.length ? P[(s * 5) % P.length] : pines ? null : (SPR.v?.[s % NV] ?? null);
  }
  const k = kindOf(s),
   fam = k === 3 ? null : famOf(SP[SPECIES[(s / 3) | 0]].preset),
@@ -427,6 +425,8 @@ function takeBakes() {
  scanAt = t;
  scanObjs();
  const W = windowShapes();
+ pines = false;
+ ST.scene.traverse(o => (pines ||= famOf(o.userData?.p?.preset) === 'Pine'));
  mixed = W.some(e => famOf(e.P) !== 'Pine');
  let wait = false,
   baked = false;
@@ -466,6 +466,7 @@ function takeBakes() {
   meanOf(s, rt[0]);
   if (shapes[s] && shapes[s].material !== mat) (shapes[s].material.dispose(), (shapes[s].material = mat)); // the silhouette clone goes
  }
+ shapes.forEach((h, s) => h && !IMP[s] && (h.material.visible = !pines));
  for (const [k, I] of HB) if (!IMP.some(o => o?.src === k && o.cr === I.cr)) (I.rts.forEach(o => o.dispose()), HB.delete(k));
  scanDt = wait ? 200 : 2000; // a bake still to come: look again soon
  waits = wait ? waits + 1 : 0;
@@ -509,6 +510,7 @@ function silMat(s) {
   mat = mats[kindOf(s)].clone();
  mat.positionNode = placed(inst.xyz.add(right.mul(positionLocal.x.mul(asp).mul(0.6).add(lean).mul(k))).add(away.mul(y.mul(tilt.sin()).mul(k))).add(vec3(0, y.mul(tilt.cos()).mul(k), 0)));
  mat.name = 'macroTrees';
+ mat.visible = !pines;
  return mat;
 }
 const matOf = s => (IMP[s] && !globalThis.fs?.noMacroImp ? IMP[s].mat : silMat(s)); // fs.noMacroImp (console): the old silhouettes, for before / after views

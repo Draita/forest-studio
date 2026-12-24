@@ -18,7 +18,7 @@ export default defineNode({
  inputs: {
   pockets: T.Volume,
   on: bool(D.on),
-  density: num(D.density, { min: 0.002, max: 0.15, step: 0.0005 }),
+  density: num(D.density, { min: 0.0001, max: 0.336, step: 0.0001 } /* 10 km .. 3 m of visibility at the default falloff */),
   color: color(D.color),
   glow: num(D.glow, { min: 0.6, max: 2.2, step: 0.01 }),
   height: num(D.height, { min: 10, max: 150, step: 1 }),
