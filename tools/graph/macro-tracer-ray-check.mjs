@@ -19,6 +19,8 @@ for (let j = 0; j <= 32; j++) for (let i = 0; i <= 32; i++) rays.push(unit([0, 1
 const bands = planBands(footprint(o, rays, M, 5200), { W: Wp, dmaxCap: 5200, budget: 32e6 }), H = horizonTable(o, M, { maxD: 5200 });
 const plan = planSteep(P, N, Iu, nt, { cx: o.x, cz: o.z, cy: o.y, back: true, vis: cameraVis(o, B, H, { widen: 1.25 }), tiers: steepTiers(bands.dmin, { W: Wp, n: 4, dmax: 5200, px: [2048, 4096, 4096, 2048] }) });
 const nb = bands.bands.length, lift = i => 0.012 + (0.018 * (nb - 1 - i)) / Math.max(1, nb - 1), cen = t => [0, 1, 2].reduce((a, k) => { const v = Iu[t * 3 + k]; return [a[0] + P[v * 3] / 3, a[1] + P[v * 3 + 1] / 3, a[2] + P[v * 3 + 2] / 3]; }, [0, 0, 0]);
+/* tracer.js dropSteep: a band triangle turned away from the camera is not lifted */
+const away = (t, c) => plan.F[t * 3] * (o.x - c[0]) + plan.F[t * 3 + 1] * (o.y - c[1]) + plan.F[t * 3 + 2] * (o.z - c[2]) < 0;
 const bandOf = (x, z) => bands.bands.findIndex(b => x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1);
 console.log(`camera CT: ${nb} bands, lift of the nearest ${lift(0).toFixed(2)} m; steep triangles ${plan.steep.reduce((a, b) => a + b, 0)} of ${nt}`);
 const MODES = process.env.MODE ? [process.env.MODE] : ['flat'];
@@ -30,7 +32,7 @@ for (const mode of MODES) {
   layers.base.push([t, 0]);
   if (plan.steep[t]) layers.atlas.push([t, mode === 'band' && bi >= 0 ? lift(bi) : 0]);
   else layers.top.push([t, 0]);
-  if (plan.F[t * 3 + 1] >= CUT && plan.A[t]) for (let i = 0; i < nb; i++) { const b = bands.bands[i]; if (c[0] >= b.x0 && c[0] <= b.x1 && c[2] >= b.z0 && c[2] <= b.z1) layers.band.push([t, lift(i)]); }
+  if (plan.F[t * 3 + 1] >= CUT && plan.A[t]) for (let i = 0; i < nb; i++) { const b = bands.bands[i]; if (c[0] >= b.x0 && c[0] <= b.x1 && c[2] >= b.z0 && c[2] <= b.z1) layers.band.push([t, away(t, c) ? 0 : lift(i)]); }
  }
  const cells = new Map(); // cell -> [[layer, t, lift]]
  const cellOf = t => { const v = Iu[t * 3], j = Math.floor(v / n), i = v % n; return j * (n - 1) + i; };

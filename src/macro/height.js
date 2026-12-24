@@ -81,13 +81,20 @@ export function wallRelax(h, n, peaks, s, mtnH) {
     const win = 1 - sstep(450, 700, Math.max(Math.abs(x), Math.abs(z))); /* the opening window stays */
     T[c] = (.64 + .09 * (2 * vn(x / 110, z / 110, s + 162) - 1) + .07 * (2 * vn(x / 320 + 3.3, z / 320, s + 163) - 1) + w * w * (4 - .66));
   }
-  const h0 = Float32Array.from(h), q = NB.map(b => b[1] * n + b[0]);
+  const h0 = Float32Array.from(h), DG = Math.hypot(1, 1) * CELL;
   const thermal = passes => {
   for (let pass = 0; pass < passes; pass++) {
     let moved = 0;
-    for (let j = 1; j < n - 1; j++) for (let c = j * n + 1, e = c + n - 2; c < e; c++) {
-      const tc = T[c]; let v = h[c];
-      for (let k = 0; k < 8; k++) { const d = v - h[c + q[k]] - tc * ND[k]; if (d > 0) { v -= .25 * d; h[c + q[k]] += .25 * d; moved++; } }
+    for (let j = 1; j < n - 1; j++) for (let c = j * n + 1, e = c + n - 2; c < e; c++) { /* the eight neighbours unrolled in the order of NB (same arithmetic as the loop) */
+      const tc = T[c], ta = tc * CELL, td = tc * DG; let v = h[c], d, p;
+      p = c - n - 1; d = v - h[p] - td; if (d > 0) { v -= .25 * d; h[p] += .25 * d; moved++; }
+      p = c - n; d = v - h[p] - ta; if (d > 0) { v -= .25 * d; h[p] += .25 * d; moved++; }
+      p = c - n + 1; d = v - h[p] - td; if (d > 0) { v -= .25 * d; h[p] += .25 * d; moved++; }
+      p = c - 1; d = v - h[p] - ta; if (d > 0) { v -= .25 * d; h[p] += .25 * d; moved++; }
+      p = c + 1; d = v - h[p] - ta; if (d > 0) { v -= .25 * d; h[p] += .25 * d; moved++; }
+      p = c + n - 1; d = v - h[p] - td; if (d > 0) { v -= .25 * d; h[p] += .25 * d; moved++; }
+      p = c + n; d = v - h[p] - ta; if (d > 0) { v -= .25 * d; h[p] += .25 * d; moved++; }
+      p = c + n + 1; d = v - h[p] - td; if (d > 0) { v -= .25 * d; h[p] += .25 * d; moved++; }
       h[c] = v;
     }
     if (moved < 40) break;

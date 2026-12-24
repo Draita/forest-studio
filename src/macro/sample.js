@@ -32,7 +32,7 @@ export function sampler(g, { wx = 0, wz = 0, L0 = 0 } = {}) {
   freshDirs(g.seed | 0);
   const top = (x, z, cell = 5) => {
     const m = cell > COARSE ? Mc(x, z) : M(x, z), d = Math.max(Math.abs(x), Math.abs(z));
-    if (d <= 450 || d > 4200) return m;
+    if (d <= 450 || d > 5100) return m; /* the world ends at 5000 m; the old 4200 m limit (chunks.js, no reason given) kept G3 and the whole outer belt without the near detail */
     const e = 4, mxp = M(x + e, z), mxm = M(x - e, z), mzp = M(x, z + e), mzm = M(x, z - e), gx = (mxp - mxm) / (2 * e), gz = (mzp - mzm) / (2 * e);
     const sl = Math.hypot(gx, gz), res = Math.max(DRES, cell * 0.69), win = sstep(450, 520, d);
     let r = 0;

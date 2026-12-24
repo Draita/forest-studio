@@ -156,9 +156,11 @@ function steepSplit(R, gs, p, so = {}) {
 }
 
 /* a non-indexed geometry (the clipped sharp tile) without its steep triangles */
-function dropSteep(g) {
+/* a band triangle turned away from the camera is not lifted (lift L, camera cam): a ray grazing a crest by less than the lift hit the lifted far side from behind (a back face first). It cannot be seen from the front anyway, and the top tile lies under it. */
+function dropSteep(g, cam = null, L = 0) {
  const a = g.attributes, nt = a.position.count / 3, { F, A } = faceData(a.position.array, a.normal.array, null, nt), keep = [];
  for (let t = 0; t < nt; t++) if (A[t] && F[t * 3 + 1] >= CUT) keep.push(t);
+ if (cam && L) { const P = a.position.array, Nn = a.normal.array; for (const t of keep) { const q = t * 9, f = F.subarray(t * 3, t * 3 + 3), mx = (P[q] + P[q + 3] + P[q + 6]) / 3, my = (P[q + 1] + P[q + 4] + P[q + 7]) / 3, mz = (P[q + 2] + P[q + 5] + P[q + 8]) / 3; if (f[0] * (cam.x - mx) + f[1] * (cam.y - my) + f[2] * (cam.z - mz) < 0) for (let k = 0; k < 3; k++) for (let d = 0; d < 3; d++) P[q + k * 3 + d] -= Nn[q + k * 3 + d] * L; } }
  const o = new THREE.BufferGeometry();
  for (const k of Object.keys(a)) { const w = a[k].itemSize, arr = new Float32Array(keep.length * 3 * w); keep.forEach((t, j) => arr.set(a[k].array.subarray(t * 3 * w, t * 3 * w + 3 * w), j * 3 * w)); o.setAttribute(k, new THREE.BufferAttribute(arr, w)); }
  return o;
@@ -244,7 +246,7 @@ function build(R, cam) {
  bands?.bands.forEach((b, i, all) => {
   const cg = clipped(gs, b.x0, b.z0, b.x1 - b.x0, b.z1, BAND_LIFT(i, all.length)); /* the finer, nearer band lies above the coarser one */
   if (!cg) return;
-  const rt = bake(R, gs, b.x0, b.z0, b.x1 - b.x0, bakeMat, b.pw, b.z1 - b.z0, b.ph), mesh = new THREE.Mesh(dropSteep(cg), new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, side: THREE.DoubleSide, ...(sn && { normalMap: sn.base, normalScale: new THREE.Vector2(2, 2) }) }));
+  const rt = bake(R, gs, b.x0, b.z0, b.x1 - b.x0, bakeMat, b.pw, b.z1 - b.z0, b.ph), mesh = new THREE.Mesh(dropSteep(cg, p, BAND_LIFT(i, all.length)), new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, side: THREE.DoubleSide, ...(sn && { normalMap: sn.base, normalScale: new THREE.Vector2(2, 2) }) }));
   mesh.name = 'macroTracerBand' + i;
   tiles.push({ mesh, rt });
  });
