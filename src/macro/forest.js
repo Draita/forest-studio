@@ -18,6 +18,7 @@ import { buildSpruce, spruceMats, sprayAtlas, snowAmt, SNOW, NV } from './spruce
 import LOD from './presets/lod.json' with { type: 'json' };
 import FORMS from '../gen/treeForms.json' with { type: 'json' };
 import { SHAPE_OPEN, SHAPE_YOUNG, SLEND, LEAN, TONE } from './trees.js';
+import { pickNear } from './nearPick.js';
 import { NS, keyOf, order, plan, LRU, Streamer, freezeWindowTrees as freeze } from './forestCore.js';
 
 const CAP = 48000, // instances per shape buffer (16 B each)
@@ -690,7 +691,6 @@ const NR = [14, 45, 85], // band edges (m): LOD 0 full, 1 the 30 % mesh, 2 the 8
  nv = new THREE.Vector3(),
  ns = new THREE.Vector3(),
  nY = new THREE.Vector3(0, 1, 0),
- nsph = new THREE.Sphere(),
  nat = { x: 1e9, z: 1e9, a: 9 },
  nc = new THREE.Color(),
  n3 = g => g.index?.count ?? g.attributes.position.count,
@@ -733,9 +733,16 @@ const THIN = new Map(),
   }
   return t;
  };
+/* the sun's shadow map is cached (main.js shadowTick): it is drawn again after every change of the trees that cast into it */
+const sunOf = () => (ST.sun?.parent ? ST.sun : (ST.sun = ST.scene?.getObjectByProperty('isDirectionalLight', true) ?? null));
+const shadowDirty = () => {
+ const L = sunOf();
+ if (L) L.userData.shF = true;
+};
 function nearFree(s) {
  const n = NEAR[s];
  if (!n) return;
+ if (n.ims.some(im => im.visible)) shadowDirty();
  n.ims.forEach(im => (im.removeFromParent(), im.dispose()));
  NEAR[s] = null;
 }
@@ -758,6 +765,7 @@ function warmNear() {
   }
 }
 function nearHide(s) {
+ if (NEAR[s]?.ims.some(im => im.visible)) shadowDirty();
  NEAR[s]?.ims.forEach(im => (im.visible = false));
  const m = IMP[s]?.mat;
  if (m) (m.userData.U.cut.value = 0), (m.userData.U.win.value = 0); // no real meshes of this shape: the impostor stays all the way in
@@ -905,18 +913,26 @@ function nearLimbs(cp, off) {
  }
  LIMBR.value = on ? LIMR : 0;
 }
+/* the sun as nearPick.js takes it, null when it casts no shadow; and rounded, so the casters are picked again when it moved (a degree or so) */
+const sunCast = () => {
+ const L = sunOf(), d = L?.userData.dir, c = L?.target.position;
+ return d && L.visible && L.castShadow ? { d: [d.x, d.y, d.z], c: [c.x, c.y, c.z], half: L.shadow.camera.right + NMOVE } : null; /* + NMOVE: the box goes on with the camera until the next pick */
+};
+const sunKey = () => {
+ const s = sunCast();
+ return s ? s.d.map(v => Math.round(v * 50)) : [0];
+};
 function nearUpdate(cp, ca, changed) {
  const off = !!globalThis.fs?.noMacroImp || globalThis.fs?.noNear;
- const fl = [globalThis.fs?.noNearMesh, globalThis.fs?.noNearCone, globalThis.fs?.noNearAO, ...IMP.map((e, s) => (e?.mean && shapes[s]?.visible ? e.parts.length : 0))].join(); // console profiling switches, and which shapes are ready: a camera that stood still while the last bake came in kept the blurred cutouts right in front of it for good
+ const fl = [globalThis.fs?.noNearMesh, globalThis.fs?.noNearCone, globalThis.fs?.noNearAO, ...IMP.map((e, s) => (e?.mean && shapes[s]?.visible ? e.parts.length : 0)), ...sunKey()].join(); // console profiling switches, and which shapes are ready: a camera that stood still while the last bake came in kept the blurred cutouts right in front of it for good
  if (!changed && !off && fl === nat.fl && Math.hypot(cp.x - nat.x, cp.z - nat.z) < NMOVE && Math.abs(ca - nat.a) < 0.08) return;
  nat.fl = fl;
  nearLimbs(cp, off);
  nat.x = cp.x;
  nat.z = cp.z;
  nat.a = ca;
- const R2 = NR[2] * NR[2],
-  P = [], // per shape: its live window parts, or null
-  C = []; // candidates [shape, instance, d2]
+ const P = [], // per shape: its live window parts, or null
+  Q = []; // the shapes to pick from
  for (let s = 0; s < NS; s++) {
   const e = IMP[s],
    parts = e?.parts?.filter(L => L.ms[0].parent);
@@ -925,23 +941,12 @@ function nearUpdate(cp, ca, changed) {
    continue;
   }
   P[s] = parts;
-  const b = buf(s),
-   end = sm.slots[s].end;
-  for (let i = 0; i < end; i++) {
-   if (!b[i * 4 + 3]) continue;
-   const dx = b[i * 4] - cp.x,
-    dz = b[i * 4 + 2] - cp.z,
-    d2 = dx * dx + dz * dz;
-   if (d2 > R2) continue;
-   nsph.center.set(b[i * 4], b[i * 4 + 1] + 10, b[i * 4 + 2]);
-   nsph.radius = 48;
-   if (d2 > 900 && !fr.intersectsSphere(nsph)) continue;
-   C.push([s, i, d2]);
-  }
+  Q.push({ s, b: buf(s), end: sm.slots[s].end, h: w => Math.min((Math.floor(w / 512) / 600) * HT(s), HCAP(s)) });
  }
- if (C.length > NMAX) C.sort((a, c) => a[2] - c[2]).length = NMAX; // the nearest NMAX trees of every shape together: the part meshes are ~100k triangles a tree
+ /* the trees in view, then those out of view whose shadow can fall into it: a tree behind the camera with a low sun at its back */
+ const { list: C, cut2 } = pickNear(Q, { x: cp.x, z: cp.z, R: NR[2], near: 30, planes: fr.planes.map(p => [p.normal.x, p.normal.y, p.normal.z, p.constant]), sun: sunCast(), max: NMAX }); // the nearest NMAX trees of every shape together: the part meshes are ~100k triangles a tree
  const lists = P.map(() => [[], [], []]);
- C.forEach(([s, i, d2]) => lists[s][d2 < (kindOf(s) === 1 || kindOf(s) === 2 ? 144 : NR[0] * NR[0]) ? 0 : d2 < NR[1] * NR[1] ? 1 : 2].push(i)); // bare broadleaf: the full branch mesh (a few thick straight sticks) only inside 12 m, the finer 30 % mesh beyond
+ C.forEach(([s, i, d2, caster]) => lists[s][caster ? 2 : d2 < (kindOf(s) === 1 || kindOf(s) === 2 ? 144 : NR[0] * NR[0]) ? 0 : d2 < NR[1] * NR[1] ? 1 : 2].push(i)); // bare broadleaf: the full branch mesh (a few thick straight sticks) only inside 12 m, the finer 30 % mesh beyond
  for (let s = 0; s < NS; s++) {
   const parts = P[s];
   if (!parts) continue;
@@ -986,8 +991,7 @@ function nearUpdate(cp, ca, changed) {
      n.ims[pj * 3 + k] = im;
     }
     im.instanceMatrix.array.set(A);
-    const sunL = ST.scene.getObjectByProperty('isDirectionalLight', true);
-    if (sunL) sunL.userData.shF = true; /* the sun's shadow map is cached: redraw it for the rebuilt casters (main.js shadowDirty) */
+    shadowDirty();
     const tn = leafy(L) ? LIFT : !L.own && L.vox?.d && kindOf(s) === 0 ? PINE_BARK : null;
     if (tn) for (let j = 0; j < nn; j++) tn.toArray(im.instanceColor.array, j * 3);
     if (tn === LIFT && kindOf(s) === 0 && !L.own) for (let j = 0; j < nn; j++) ((im.instanceColor.array[j * 3] = LIFT.r * (1 + 0.04 * ((((b[l[j] * 4 + 3] * 0.7548776662) % 1) + 1) % 1 - 0.5))), (im.instanceColor.array[j * 3 + 1] = LIFT.g * TONE(b[l[j] * 4 + 3] % 512)), (im.instanceColor.array[j * 3 + 2] = LIFT.b * TONE(b[l[j] * 4 + 3] % 512))); // the snow amount of this tree, read by snowNear
@@ -1005,7 +1009,7 @@ function nearUpdate(cp, ca, changed) {
   });
   // the impostors dissolve out under the real trees only while this cap holds them all (past it the farthest keep their impostor: cut shrinks to the farthest real tree)
   e.mat.userData.U.win.value = 1;
-  e.mat.userData.U.cut.value = C.length >= NMAX ? Math.max(0, Math.min(NR[2] - NMOVE - 1, Math.sqrt(C[NMAX - 1][2]) - 4)) : NR[2] - NMOVE - 1; // the list is NMOVE m old at most: no tree is ever without mesh and card
+  e.mat.userData.U.cut.value = cut2 !== null ? Math.max(0, Math.min(NR[2] - NMOVE - 1, Math.sqrt(cut2) - 4)) : NR[2] - NMOVE - 1; // the list is NMOVE m old at most: no tree is ever without mesh and card
  }
 }
 // ---- streaming
@@ -1123,5 +1127,6 @@ export const macroForest = {
   ST.tracing = on;
   shapes.forEach((h, s) => (h.visible = !on && sm.slots[s].end > 0));
   NEAR.forEach(n => n?.ims.forEach(im => (im.visible = !on && im.count > 0)));
+  shadowDirty();
  }
 };

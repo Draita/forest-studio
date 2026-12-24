@@ -154,6 +154,27 @@ const measure = () => {
  ok(diff === 0, `a tile built after hundreds of others equals the one built first (${pick.length} tiles bit for bit)`);
 }
 
+/* 5b. the meshes (rockTileMesh.js, with a worker that answers at once): a new tile grows out of the ground, a change of detail takes over at full height, and nothing is kept of tiles that are gone */
+{
+ const { updateRockTiles, rockTileStats, rockLive } = await import('../../src/macro/rockTileMesh.js'), THREE = await import('three/webgpu');
+ const root = new THREE.Group(), L = [], w = { n: 0, addEventListener: (k, f) => L.push(f), postMessage(m) { this.n--; const r = buildTile(E, m.tile.i, m.tile.j, m.tile.tier); L.forEach(f => f({ data: { tile: 1, tg: m.tg, t: m.tile, ms: 0, r } })); } };
+ const cam = new THREE.PerspectiveCamera(), wait = ms => new Promise(r => setTimeout(r, ms)), pick = { x: -0.676, z: 0.737 };
+ const go = (x, z) => { const y = topY(x, z) + 5; cam.position.set(x, y, z); cam.lookAt(x + pick.x, y, z + pick.z); cam.updateMatrixWorld(); }, step = () => updateRockTiles(cam, { root, mat: null, workers: [w], ver: 1, env: E });
+ const tiles = () => new Map(root.children.map(m => { const b = m.geometry.boundingSphere.center; return [Math.floor(b.x / TILE) + ':' + Math.floor(b.z / TILE), m]; }));
+ let seen = new Map(), fresh = 0, freshLow = 0, swap = 0, swapLow = 0, most = 0;
+ const look = () => { const now = tiles(); for (const [k, m] of now) { const o = seen.get(k); if (o === m) continue; if (!o) { fresh++; if (m.userData.grow) freshLow++; } else { swap++; if (m.userData.grow && !o.userData.grow) swapLow++; } } seen = now; };
+ const near0 = near.map(({ I, J }) => ({ x: (I + 0.5) * TILE, z: (J + 0.5) * TILE })), t0 = near0[0];
+ for (const back of [45, 20, 6, 20, 45, 200]) {
+  go(t0.x - pick.x * back, t0.z - pick.z * back);
+  for (let n = 0; n < 400; n++) { step(); look(); const s = rockTileStats(); if (!s.inflight && n > 60) break; }
+  await wait(750); step(); look();
+  const s = rockTileStats(), gl = rockLive(); for (const k of seen.keys()) gl.gOf(...k.split(':').map(Number)); most = Math.max(most, rockTileStats().cached - s.tiles);
+ }
+ ok(fresh > 0 && freshLow === fresh, `a new tile grows out of the ground (${freshLow} of ${fresh})`);
+ ok(swap > 0 && swapLow === 0, `a tile that changes its detail does not fall back to the ground and grow again (${swapLow} of ${swap} changes)`);
+ ok(most <= 0, `the cache of rock weights holds no tile that is gone (${most} more than on screen)`);
+}
+
 /* 6. the chunk worker builds the same bits */
 {
  const posted = [];
