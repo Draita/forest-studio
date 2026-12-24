@@ -7,20 +7,22 @@ import { sampler, pickWindow } from './sample.js';
 import { N, HALF, CELL, withAt, plain } from './height.js';
 import { MF } from './field.js';
 import { ringH } from './horizon.js';
-import { windowRiver } from './rivers.js';
+import { windowRiver, windowRivers } from './rivers.js';
 import { setAtmos } from './atmos.js';
 import { S } from '../state.js';
 
 export const macro = { grid: null, S: null, world: null, ver: 0, hz: null, H: null }; /* hz = horizon grid (2g), H(x, z) = its height in scene space (null without it) */
-export const mx = { shadow: null, expo: null };
+export const mx = { shadow: null, expo: null, fine: null, fineN: 0, sky: null }; /* fine: the sun shadow at 5 m (Uint8, 255 lit, fineN x fineN), null until the refine after the coarse 501^2 one; sky: the baked sky view (skyview.js) of the published grid, { v: Uint8Array, n, cell } or null until the worker has it */
 const subs = new Set();
 const shadeSubs = new Set();
 const hzSubs = new Set();
 export const onHorizon = fn => (hzSubs.add(fn), () => hzSubs.delete(fn));
 export const onShade = fn => (shadeSubs.add(fn), () => shadeSubs.delete(fn));
 export const onMacro = fn => (subs.add(fn), () => subs.delete(fn));
+const skySubs = new Set();
+export const onSky = fn => (skySubs.add(fn), () => skySubs.delete(fn));
 
-const CODE = 164; /* bump when height.js output changes: invalidates cached grids */
+const CODE = 167; /* bump when height.js output changes: invalidates cached grids */
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 let wk = null;
 let wkKey = null; /* gkey of the grid the worker holds (set when the grid / load message is posted: the worker runs messages in order) */
@@ -88,6 +90,21 @@ const cput = async (k, g) => {
 
 /* compass degrees for the marches: the sun vector is (sin azim, cos azim) in x, z, the wind slider is the (cos, sin) angle in x, z */
 const sunArgs = () => [(180 - S.sun.azim + 360) % 360, S.sun.elev];
+const sunRad = () => +(0.27 + 1.0 * (1 - Math.min(1, Math.max(0, S.sun?.intensity ?? 1)))).toFixed(2); /* the sun disc's half angle: 0.27 deg in a full sun, wider with a weaker (hazy, overcast) one */
+let fineTm = 0;
+/* the sharp shadow follows the coarse one once the sun has stood still for 350 ms (a drag of the slider shows the coarse result at once) */
+const refineShadow = sk => {
+ clearTimeout(fineTm);
+ fineTm = setTimeout(async () => {
+  try {
+   const r = await call({ type: 'sunfine', sun: sunArgs(), rad: sunRad() });
+   if (shK !== sk) return;
+   mx.fine = r.fine;
+   mx.fineN = r.n;
+   shadeSubs.forEach(f => f());
+  } catch {}
+ }, 350);
+};
 const windArgs = () => ((Math.atan2(Math.cos((S.wind.dir * Math.PI) / 180), -Math.sin((S.wind.dir * Math.PI) / 180)) * 180) / Math.PI + 360) % 360;
 const bilG = (a, x, z) => {
  const u = clamp((x + HALF) / CELL, 0, N - 1.001);
@@ -119,7 +136,7 @@ const publish = (g, W, wx, wz, L0, hz) => {
   downwind: () => (S.wind.dir * Math.PI) / 180 + Math.PI
  };
  setAtmos(g, wx, wz, L0, W.snowline, W.lowCloud ?? 0.3); /* phase 5: valley fog base + low cloud band */
- MF.riv = windowRiver(g, wx, wz); /* 3b: the macro river the window carves (its riverPath), null when none crosses it */
+ MF.riv = windowRiver(g, wx, wz); MF.rivs = windowRivers(g, wx, wz); /* the other runs and courses in the window (rivers.js windowRivers) */ /* 3b: the macro river the window carves (its riverPath), null when none crosses it */
  MF.M = M; /* last: every height path reads M only once the layers are there */
  macro.ver = ++MF.ver;
  subs.forEach(f => f(macro));
@@ -128,7 +145,7 @@ const publish = (g, W, wx, wz, L0, hz) => {
 const off = () => {
  macro.S = macro.world = macro.grid = macro.hz = macro.H = null;
  if (!MF.M) return;
- MF.M = MF.lyr = MF.riv = null;
+ MF.M = MF.lyr = MF.riv = MF.rivs = null;
  setAtmos(null);
  macro.ver = ++MF.ver;
  subs.forEach(f => f(macro));
@@ -178,13 +195,15 @@ async function run(W, me, force, shadeOnly) {
   g.key = k;
  } else await sync(g);
  if (me !== busy) return;
- const sk = [k, ...sunArgs(), windArgs()].join();
+ const sk = [k, ...sunArgs(), windArgs(), sunRad()].join();
  if (sk !== shK) {
+  mx.fine = null;
   const sh = await call({ type: 'shade', sun: sunArgs(), wind: windArgs() });
   if (me !== busy) return;
   mx.shadow = sh.shadow;
   mx.expo = sh.expo;
   shK = sk;
+  refineShadow(sk);
  }
  /* sun / wind only: new shadow and exposure textures, no publish (no chunk rebuild, no forest reset) */
  if (shadeOnly && MF.M && macro.grid === g) return shadeSubs.forEach(f => f());
@@ -200,6 +219,20 @@ async function run(W, me, force, shadeOnly) {
  const hz = (await call({ type: 'horizon', world: W, wx, wz })).hz;
  if (me !== busy) return;
  publish(g, W, wx, wz, L0, hz);
+ startSky(g, k);
+}
+/* the sky view of this terrain, on the macro worker after the world is up (terrain only: a new grid key recomputes it, the sun, weather and camera never do) */
+let skyKey = null;
+function startSky(g, k) {
+ if (skyKey === k && mx.sky) return;
+ skyKey = k;
+ mx.sky = null;
+ skySubs.forEach(f => f(null));
+ call({ type: 'sky' }).then(r => {
+  if (skyKey !== k || macro.grid !== g || !r.sky) return;
+  mx.sky = r.sky;
+  skySubs.forEach(f => f(r.sky));
+ }).catch(e => console.error('macro sky view', e));
 }
 
 /* sliders: rebuild 600 ms after the last change. repick: a new grid picks a new window */

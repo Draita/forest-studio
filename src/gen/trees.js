@@ -7,6 +7,7 @@ import { hfOf } from '../graph/lib/barkTex.js';
 import { barkOn, barkUV, barkDense, barkSt, barkRelief, barkOf, BARKP } from './barkrelief.js';
 import HABITS from './treeHabits.json' with { type: 'json' };
 import TWIGS from './twigs.json' with { type: 'json' };
+import SPRAY from './needleSpray.json' with { type: 'json' };
 import { skBuild, skEnv, skKey } from './sketchtree.js';
 import { SPECIES_PRESETS, SPECIES_REAL } from '../graph/lib/species.js';
 import { D2R, mul, sstep, dist3, lerp3, wrapA, nrm3, add3, dot3, cross3, perp3, rot3, rj, rg } from '../lib/util.js';
@@ -180,6 +181,20 @@ let CTEX; export const coneTex = () => CTEX ??= (() => {
  }
  x.putImageData(id, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.userData.nor = hNorm(N, h, 3); return t;
 })();
+/* one scanned sprig as canvases: its colour, darker when it sits deep in the spray, and its normals turned with it, cut out by its alpha */
+const sprig = (n, w, h, ax, ay, ...mask) => {
+ const cut = () => { const c = cvs(w, h), g = c.getContext('2d'); g.drawImage(FIRI, ax, ay, w, h, 0, 0, w, h); g.clearRect(...mask); return [c, g]; };
+ return {
+  color: shade => { const [c, g] = cut(); g.globalCompositeOperation = 'source-atop'; g.fillStyle = `rgba(0,0,0,${shade})`; g.fillRect(0, 0, w, h); return c; },
+  normal: (a, flip) => {
+   const [c, g] = cut(); if (!FIRN) { g.globalCompositeOperation = 'source-in'; g.fillStyle = 'rgb(128,128,255)'; g.fillRect(0, 0, w, h); return c; }
+   g.globalCompositeOperation = 'source-in'; g.drawImage(FIRN, ax, ay, w, h, 0, 0, w, h);
+   const im = g.getImageData(0, 0, w, h), d = im.data, ca = Math.cos(a), sa = Math.sin(a);
+   for (let i = 0; i < d.length; i += 4) { const nx = (d[i] - 128) * flip, ny = d[i + 1] - 128; d[i] = 128 + nx * ca + ny * sa; d[i + 1] = 128 - nx * sa + ny * ca; } // clockwise by a, green up
+   g.putImageData(im, 0, 0); return c;
+  }
+ };
+};
 let NTEX; export const needleTex = () => NTEX ??= (() => { // spruce sprays, 4 variants side by side (512 x 1024 cells): main twig + alternating side twigs clothed in tapered ~2 cm needles; userData.tw = twig segments, userData.nor = matching normal map
  const CW = 512, W = CW * 4, Hh = 1024, K = 2, mk = () => Object.assign(document.createElement('canvas'), { width: W, height: Hh }), c = mk(), cn = mk(), x = c.getContext('2d'), xn = cn.getContext('2d'), r = mul(606), tw = [];
  x.lineCap = xn.lineCap = 'round'; xn.fillStyle = 'rgb(128,128,255)'; xn.fillRect(0, 0, W, Hh);
@@ -192,11 +207,15 @@ let NTEX; export const needleTex = () => NTEX ??= (() => { // spruce sprays, 4 v
   if (l > 14) { x.strokeStyle = 'rgba(225,235,230,.22)'; x.lineWidth = .8; x.beginPath(); x.moveTo(px + nx * w * .2, py + ny * w * .2); x.quadraticCurveTo(mx + nx * w * .2, my + ny * w * .2, px + dx * l * .85 + nx * cu * 1.4, py + dy * l * .85 + ny * cu * 1.4); x.stroke(); } // pale stomata band
  };
  const M = 24 + 26 * K; // every needle ends >= 24 px inside its cell: no cut, straight card edges
- if (FIRI) for (let q = 0; q < 4; q++) { // the cards stretch a cell ~1.66x across, so the scanned sprays are drawn squeezed by that much
-  const [ax, ay, aw, ah] = FIRR[q], o = q * CW, s = Math.min((Hh - 8) / ah, (CW - 16) * 1.66 / aw), dw = aw * s / 1.66, dh = ah * s, x0 = o + (CW - dw) / 2, y0 = Hh - dh, cx = o + CW / 2;
-  x.drawImage(FIRI, ax, ay, aw, ah, x0, y0, dw, dh); if (FIRN) xn.drawImage(FIRN, ax, ay, aw, ah, x0, y0, dw, dh);
-  tw.push([cx, Hh, cx, y0 + dh * .05]); for (const f of [.3, .5, .7]) for (const sd of [-1, 1]) tw.push([cx, y0 + dh * f, cx + sd * dw * .42, y0 + dh * (f - .2)]); // twig lines for the snow-on-spray textures
- }
+ if (FIRI) SPRAY.cells.forEach(({ stem, sprigs }, q) => { // a branchlet of scanned sprigs at their real size (needleSpray.json). The cards stretch a cell ~1.66x across, so everything is drawn squeezed by that much
+  const cx = (q + .5) * CW, X = u => cx + u * Hh / 1.66, Y = v => Hh * (1 - v);
+  stem.slice(1).forEach(([u, v], k) => { twig(X(stem[k][0]), Y(stem[k][1]), X(u), Y(v), k ? 2.4 : 3.8); });
+  for (const [n, u, v, deg, L, flip, shade] of sprigs) {
+   const [ax, ay, aw, ah] = FIRR[n], a = deg * D2R, [mx, my, mX, mY] = SPRAY.mask[n], sp = sprig(n, aw, ah, ax, ay, mx - ax, my - ay, mX - mx, mY - my);
+   for (const [g, im] of [[x, sp.color(shade)], [xn, sp.normal(a, flip)]]) { g.save(); g.beginPath(); g.rect(q * CW, 0, CW, Hh); g.clip(); g.translate(X(u), Y(v)); g.scale(L * Hh / ah / 1.66, L * Hh / ah); g.rotate(a); g.scale(flip, 1); g.drawImage(im, -aw / 2, -ah); g.restore(); }
+   if (shade < .2) tw.push([X(u), Y(v), X(u + Math.sin(a) * L * .9), Y(v + Math.cos(a) * L * .9)]); // the outer sprigs carry the snow of the dusted twin: about as many tufts a card as before
+  }
+ });
  else for (let o = 0; o < W; o += CW) {
   const n0 = tw.length, a0 = o + CW / 2, a1 = a0 + (r() - .5) * 13 * K, a2 = a1 + (r() - .5) * 15 * K, top = M, AX = y => y > Hh / 2 ? a1 + (a0 - a1) * (y - Hh / 2) / (Hh / 2) : a2 + (a1 - a2) * (y - top) / (Hh / 2 - top);
   twig(a0, Hh, a1, Hh / 2, 3.5 * K); twig(a1, Hh / 2, a2, top, 2.5 * K);
@@ -210,7 +229,7 @@ let NTEX; export const needleTex = () => NTEX ??= (() => { // spruce sprays, 4 v
      const a = sd ? (25 + r() * 55) * D2R * sd : r() * 6.283, l = (sd ? 10 + r() * 15 : 3 + r() * 7) * K * (1 - .3 * d / L), ca = Math.cos(a), sa = Math.sin(a), g = 70 + r() * 80, q = r(); /* dark blue-green spruce, not light yellow-green: no glow in fog */
      needle(x0 + ux * d, y0 + uy * d, ux * ca - uy * sa, ux * sa + uy * ca, l, (1.6 + r() * 1.1) * K * (sd ? 1 : 1.2), q < .05 ? `rgb(${g * .92 | 0},${g * .7 | 0},${g * .45 | 0})` : q < .25 ? `rgb(${g * .72 | 0},${g * .9 | 0},${g * .96 | 0})` : `rgb(${g * .76 | 0},${g | 0},${g * .86 | 0})`, (r() - .5) * l * .12); } } }
  }
- const t = coverTex(c, .35); t.userData.tw = tw; t.userData.k = K; t.userData.cn = cn;
+ const t = coverTex(c, .35, 8, .7); t.userData.needle = true; t.userData.tw = tw; t.userData.k = K; t.userData.cn = cn;
  const tn = new THREE.CanvasTexture(cn); tn.anisotropy = 8; t.userData.nor = tn; return t;
 })();
 // frosted twin of the spray atlas (8 cells: the 4 clean ones, then the same sprays dusted): snow settles on the flat tops of the needles, in the forks and at the twig tips, where small
@@ -235,7 +254,7 @@ let FTEX; export const frostTex = () => FTEX ??= (() => {
   if (fr > .01) for (let d = 0; d < 3; d++) D[i + d] += (SN[d] - D[i + d]) * fr;
  }
  x.putImageData(cd, W, 0); xn.putImageData(nd, W, 0);
- const t = coverTex(C, .35); t.userData.nor = Object.assign(new THREE.CanvasTexture(N), { anisotropy: 8 }); return t;
+ const t = coverTex(C, .35, 8, .7); t.userData.needle = true; t.userData.nor = Object.assign(new THREE.CanvasTexture(N), { anisotropy: 8 }); return t;
 })();
 const hash2 = (a, b) => {
  const q = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;

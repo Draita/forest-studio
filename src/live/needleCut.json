@@ -1,0 +1,8 @@
+{
+ "about": "Live's cut of the needle cards (needleCut.js). cut: the fixed threshold right at the lens, where the texture is sharp; soft: metres over which it turns into the band; near: the band's low and its far low, its high and its far high; far: metres between those two (a far card is a few pixels, its cover needs a lower band to stay as dark as the trees beside it); bias: mip levels sharper.",
+ "cut": 0.4,
+ "soft": [3, 12],
+ "near": [0.1, 0.05, 0.6, 0.36],
+ "far": [20, 60],
+ "bias": -1
+}

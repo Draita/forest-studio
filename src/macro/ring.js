@@ -6,7 +6,7 @@ import * as THREE from 'three/webgpu';
 import { attribute, mix as tMix, float, vec2, vec3, vec4, positionWorld, cameraPosition, cameraViewMatrix, exp, uniform, smoothstep, mx_noise_float, texture, dot, length } from 'three/tsl';
 import { macro, onHorizon, onShade } from './world.js';
 import { ringH, ringMix, ringShadow, TILE, RIN, HH } from './horizon.js';
-import { fineT, rockT, macroBright, topU } from './chunks.js';
+import { fineT, rockT, macroBright, topU, TR_ROCK } from './chunks.js';
 import { HALF } from './height.js';
 import { NF, FCELL } from './fine.js';
 import { S } from '../state.js';
@@ -16,6 +16,7 @@ import LOOK from './presets/look.json' with { type: 'json' };
 import { canopyCol, onCrowns } from './canopy.js';
 import { FOGC } from '../fog.js';
 import { sssN } from '../snowmat.js';
+import { skyK, skyShare, SK } from './skybake.js';
 
 /* ring radii: 1.8 % steps, at most 350 m apart (wider steps sampled a distant crest into evenly spaced teeth) */
 const RAD = [];
@@ -140,7 +141,12 @@ function ringLook(tr) {
   tri = q.mul(0.5).fract().mul(2), up = tri.lessThan(1), f2 = vec2(up.x.select(1, -1), up.y.select(1, -1)),
   s2 = at(float(1).sub(tri.sub(1).abs()).mul(2).sub(1).mul(TILE.L)),
   g2 = s2.xy.mul(f2).div(TILE.s),
-  gr = A.xy.add(s1.xy.mul(f1).mul(A.z)).add(vec2(g2.x.mul(TILE.c).sub(g2.y.mul(TILE.n)), g2.x.mul(TILE.n).add(g2.y.mul(TILE.c))).mul(A.w)),
+  /* the strip past the border (ringH, horizon.js): the first 900 m go from the edge's slope continued (tapering over 700 m) to the mirrored ground; the shader's slope follows, so lighting and the snow / rock choice match the mesh */
+  dxo = P.x.abs().sub(HALF).max(0), dzo = P.z.abs().sub(HALF).max(0), bb = smoothstep(0, 900, dxo.max(dzo)),
+  tpd = u => u.lessThan(700).select(float(1).sub(u.div(350)), float(0)),
+  cont = s => vec2(dxo.greaterThan(0).select(s.x.clamp(-0.8, 0.8).mul(tpd(dxo)), s.x), dzo.greaterThan(0).select(s.y.clamp(-0.8, 0.8).mul(tpd(dzo)), s.y)),
+  strip = (g0, s) => tMix(cont(s), g0, bb),
+  gr = strip(A.xy.add(s1.xy.mul(f1).mul(A.z)).add(vec2(g2.x.mul(TILE.c).sub(g2.y.mul(TILE.n)), g2.x.mul(TILE.n).add(g2.y.mul(TILE.c))).mul(A.w)), at(P.xz.clamp(-HALF, HALF)).xy),
   rib = s1.z.div(3).add(s1.w.div(11)).mul(A.z).add(s2.z.div(3).add(s2.w.div(11)).mul(A.w.div(TILE.s))).clamp(-1.5, 1.5),
   nW = vec3(gr.x.negate(), 1, gr.y.negate()).normalize(),
   sl = float(1).sub(nW.y),
@@ -153,7 +159,7 @@ function ringLook(tr) {
   /* both copies of the ground, as gr above: past ~6 km the second one carries the relief */
   p2 = float(1).sub(tri.sub(1).abs()).mul(2).sub(1).mul(TILE.L),
   mip = (p, l) => texture(fineT(), p.add(HALF).div(FCELL).add(0.5).div(NF)).level(l),
-  grAt = l => { const h2 = mip(p2, l).xy.mul(f2).div(TILE.s); return A.xy.add(mip(p1.clamp(-HALF, HALF), l).xy.mul(f1).mul(A.z)).add(vec2(h2.x.mul(TILE.c).sub(h2.y.mul(TILE.n)), h2.x.mul(TILE.n).add(h2.y.mul(TILE.c))).mul(A.w)); },
+  grAt = l => { const h2 = mip(p2, l).xy.mul(f2).div(TILE.s); return strip(A.xy.add(mip(p1.clamp(-HALF, HALF), l).xy.mul(f1).mul(A.z)).add(vec2(h2.x.mul(TILE.c).sub(h2.y.mul(TILE.n)), h2.x.mul(TILE.n).add(h2.y.mul(TILE.c))).mul(A.w)), mip(P.xz.clamp(-HALF, HALF), l).xy); },
   grL = grAt(5),
   sL = dot(grL, grL).add(1).pow(-0.5).oneMinus(),
   ddL = grL.negate().div(length(grL).max(1e-4)),
@@ -172,11 +178,17 @@ function ringLook(tr) {
   /* open ground is snow, as inside 5 km; the forest stands on it in dark stands with ragged edges and clearings, not as one even tint */
   wood = smoothstep(0.5, 0.62, fw.mul(0.62).add(mx_noise_float(vec3(P.x.div(900), 3.3, P.z.div(900))).mul(0.3)).add(mx_noise_float(vec3(P.x.div(210), 8.1, P.z.div(210))).mul(0.17)).add(mx_noise_float(vec3(P.x.div(55), 2.3, P.z.div(55))).mul(0.1).add(mx_noise_float(vec3(P.x.div(17), 6.2, P.z.div(17))).mul(0.045)).mul(smoothstep(16000, 6000, dist))).add(b1.mul(0.5)).add(rib.mul(-0.06))).mul(smoothstep(0.03, 0.2, fw)).mul(0.8),
   gnd = tMix(vec3(...SNOWG), vec3(...FOREST).add(dF).mul(LOD.canopyLook.ring), wood),
-  c = tMix(gnd, rockC, rock).mul(tMix(0.8, 1.05, smoothstep(-1.1, 0.9, rib)));
+  /* tracer: the near ground's rock is Live's albedo x steepShade x 0.806 (TR_ROCK 0.5 / 0.62), the ring's rock has no steep shade in Live, so only the 0.806 (it came out 1.6x as bright as the chunks' rock out here, the pale far peaks) */
+  /* the border at 5 km: the macro's rock there is 0.185 x steepShade (Live) or x TR_ROCK (bake) = 0.115 / 0.0925, the ring's own 0.15 was 1.31 / 1.62 x as bright (a visible step): the ring's rock takes the macro's albedo at the edge and grows into its own over 2 km */
+  rk0 = tr ? 0.185 * TR_ROCK / 0.15 : 0.185 * LOOK.steepShade / 0.15, rk1 = tr ? TR_ROCK / LOOK.steepShade : 1,
+  rockK = tMix(rk0, rk1, smoothstep(5000, 7000, P.x.abs().max(P.z.abs()))),
+  c = tMix(gnd, rockC.mul(rockK), rock).mul(tMix(0.8, 1.05, smoothstep(-1.1, 0.9, rib)));
  /* aerial perspective: lighter and bluer with distance (1 - e^(-d / AER.dist), counted from the 5 km edge: the ground inside it has none, so a start at the camera drew a tone step there), under the pipeline's own height fog */
  if (tr) return (m.colorNode = c), m;
  m.normalNode = cameraViewMatrix.mul(vec4(nW, 0)).xyz.normalize();
- m.colorNode = tMix(c.mul(macroBright).mul(tMix(shadowK, float(1), attribute('shade'))), haze.mul(0.75), a.mul(AER.k));
+ /* the sky view past 5 km: the mean of the baked world (SK.mean 0.93) on the sky share of the light, so the chunks' fade to their baked value meets the ring without a step */
+ const ringSky = float(1).sub(float(1 - SK.mean).mul(skyK).mul(skyShare));
+ m.colorNode = tMix(c.mul(macroBright).mul(ringSky).mul(tMix(shadowK, float(1), attribute('shade'))), haze.mul(0.75), a.mul(AER.k));
  m.emissiveNode = FOGC.mul(haze).mul(a.mul(AER.k * 0.5)).add(sssN.mul(rock.oneMinus()).mul(wood.oneMinus())); /* the near snow's own glow */
  return m;
 }

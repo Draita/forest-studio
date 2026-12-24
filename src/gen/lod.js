@@ -52,6 +52,33 @@ export function lodGeo(g, k, open, err) {
  }
  c.set(key, out); return out;
 }
+/* limb snow LOD: made of tufts (connected pieces of ~80 triangles). Simplifying the whole mesh at 8 % collapsed single tufts into 2-4 triangle flat plates with straight edges (white squares floating on the limbs).
+   Each tuft is simplified on its own, never below 14 triangles (a closed blob); where the share asks for fewer than that, a hashed share of the tufts is kept instead. Cached per geometry like lodGeo. */
+export function snowLOD(g, k) {
+ const c = lc(g), key = 's' + k; if (c.has(key)) return c.get(key);
+ const s = g.index ? g : mergeVertices(g.clone()), I = s.index.array, P = s.attributes.position, n = P.count, par = new Int32Array(n);
+ for (let i = 0; i < n; i++) par[i] = i;
+ const f = x => { while (par[x] !== x) x = par[x] = par[par[x]]; return x; };
+ for (let i = 0; i < I.length; i += 3) { par[f(I[i + 1])] = f(I[i]); par[f(I[i + 2])] = f(I[i]); }
+ const by = new Map();
+ for (let i = 0; i < I.length; i += 3) { const r = f(I[i]); (by.get(r) ?? by.set(r, []).get(r)).push(I[i], I[i + 1], I[i + 2]); }
+ let out = g;
+ if (by.size >= 20) {
+  const MIN = 14, keep = [];
+  for (const ix of by.values()) {
+   const t = ix.length / 3, p = Math.min(1, (t * k) / MIN), a = ix[0], h = Math.abs(Math.sin(P.array[a * 3] * 127.1 + P.array[a * 3 + 1] * 311.7 + P.array[a * 3 + 2] * 74.7) * 43758.5453) % 1;
+   if (h >= p) continue;
+   const want = Math.max(MIN, Math.round(t * k));
+   if (t <= want) for (const v of ix) keep.push(v);
+   else for (const v of MeshoptSimplifier.simplify(Uint32Array.from(ix), P.array, 3, want * 3, 0.2, [])[0]) keep.push(v);
+  }
+  const rm = new Int32Array(n).fill(-1); let m = 0;
+  const idx = Uint32Array.from(keep, v => rm[v] < 0 ? (rm[v] = m++) : rm[v]);
+  out = pick(s, rm, m);
+  out.setIndex(new THREE.BufferAttribute(m > 65535 ? idx : Uint16Array.from(idx), 1)); out.computeBoundingSphere();
+ } else out = lodGeo(g, k, true);
+ c.set(key, out); return out;
+}
 // wood geometry -> the card geometry hanging on it (set by sinks/groupGeo.js), cardLOD's kept cards per k (card index -> slot, -1 dropped)
 export const woodCards = new WeakMap(), cardKept = new WeakMap();
 const HOST_R = .3, ghash = (x, y, z) => x * 73856093 ^ y * 19349663 ^ z * 83492791;

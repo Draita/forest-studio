@@ -3,11 +3,12 @@
 // Pure logic lives in forestCore.js (tested by tools/graph/macro-forest-check.mjs); this file is the three.js and worker side.
 // Main-thread work per frame is capped at BUDGET_MS: result intake, then the culling plan (a diff against the active set).
 import * as THREE from 'three/webgpu';
-import { Fn, positionPrevious, positionGeometry, vertexColor, materialColor, normalWorld, attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, fwidth, log2, select, normalView, screenCoordinate, hash, frameId, instanceColor } from 'three/tsl';
+import { Fn, positionPrevious, positionGeometry, vertexColor, materialColor, normalWorld, attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, normalMap, normalize, fwidth, log2, select, normalView, screenCoordinate, hash, frameId, instanceColor } from 'three/tsl';
 import { potential, thresholdFor, thresholdAt, bakeSnow, snowCard, SHARE, CLUMP, SNOW_LIN, COVER_W } from './pineSnow.js';
-import { LODK, lodGeo, noFoot, slimFoot } from '../gen/lod.js';
+import { LODK, lodGeo, noFoot, slimFoot, snowLOD } from '../gen/lod.js';
 import FW from './forestWorker.js?worker&inline';
 import { macro, onMacro } from './world.js';
+import { treeSky } from './skybake.js';
 import { S as AS } from '../state.js';
 import { REAL } from '../gen/trees.js';
 import { SP, SPECIES, FAR } from '../gen/forest.js';
@@ -18,6 +19,12 @@ import { buildSpruce, spruceMats, sprayAtlas, snowAmt, SNOW, NV } from './spruce
 import LOD from './presets/lod.json' with { type: 'json' };
 import FORMS from '../gen/treeForms.json' with { type: 'json' };
 import { SHAPE_OPEN, SHAPE_YOUNG, SLEND, LEAN, TONE } from './trees.js';
+import { pickNear } from './nearPick.js';
+import { needleNodes, needleRgb } from '../live/needleCut.js';
+import { OFFSET } from './shadowTree.js';
+import { footBegin, footAdd, footEnd } from './footTex.js';
+import { footData, lineTSL, grainTSL, WIND as FWIND, SNOWC, RING } from './treeFoot.js';
+import { casterOf, castersReady, castSun, keep as keepCasters, CAST_LAYER } from './shadowCast.js';
 import { NS, keyOf, order, plan, LRU, Streamer, freezeWindowTrees as freeze } from './forestCore.js';
 
 const CAP = 48000, // instances per shape buffer (16 B each)
@@ -162,8 +169,9 @@ function makeMat(kind) {
   vert = smoothstep(0, 0.7, v).mul(0.4).add(0.6),
   c = c0.mul(lit).mul(vert).mul(inner.mul(0.5).add(0.5)), // darkest at the rim
   mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
- mat.colorNode = mix(kind === 1 || kind === 2 ? mix(c, vec3(0.085, 0.08, 0.075).mul(clump.mul(1.2).add(0.5)), tr.greaterThan(0.5).select(0, 0.88)) : c, vec3(0.8, 0.84, 0.9), snow); // bare crowns: dark twiggy brown-grey
- mat.emissiveNode = tr.greaterThan(0.5).select(vec3(0.07, 0.06, 0.05), vec3(0, 0, 0)); // trunks never go black in shadow
+ const tsk = treeSky(attribute('inst', 'vec4'), v); // the sky view at the tree's base
+ mat.colorNode = mix(kind === 1 || kind === 2 ? mix(c, vec3(0.085, 0.08, 0.075).mul(clump.mul(1.2).add(0.5)), tr.greaterThan(0.5).select(0, 0.88)) : c, vec3(0.8, 0.84, 0.9), snow).mul(tsk); // bare crowns: dark twiggy brown-grey
+ mat.emissiveNode = tr.greaterThan(0.5).select(vec3(0.07, 0.06, 0.05).mul(tsk), vec3(0, 0, 0)); // trunks never go black in shadow
  mat.opacityNode = m.select(1, 0);
  mat.alphaTest = 0.5; /* three r187 node materials ignore alphaHash */
  mat.normalNode = cameraViewMatrix.mul(vec4(toCam().mul(0.8).add(vec3(0, 0.55, 0)), 0)).xyz.normalize(); /* the side you see, tipped up to the sky: straight up lit the shadow side in full, so a wood seen against the sun turned pale brown */
@@ -288,13 +296,14 @@ export const snowNear = m => {
   n = new THREE.MeshPhysicalNodeMaterial();
   n.setValues({ color: m.color.clone(), map: m.map, normalMap: m.normalMap, normalScale: m.normalScale?.clone(), alphaTest: m.alphaTest, side: m.side, roughness: m.roughness, metalness: m.metalness, vertexColors: m.vertexColors, sheen: m.sheen, sheenRoughness: m.sheenRoughness, sheenColor: m.sheenColor?.clone(), transparent: m.transparent, alphaHash: m.alphaHash });
   n.userData = { ...m.userData };
-  const base = materialColor,
+  Object.assign(n, needleNodes(m)); /* the cut and the cover: the same as the scene's own pines */
+  const base = needleRgb(m),
    f = instanceColor.x.div(LIFT.r),
    k = f.sub(1).div(0.04).add(0.5).clamp(0, 1),
    thr = mix(float(e.hi), float(e.lo), k),
    cov = coverAt(e, thr),
    snow = vec3(SNOW_LIN[0] / LIFT.r, SNOW_LIN[1] / LIFT.g, SNOW_LIN[2] / LIFT.b).mul(greyOf(m));
-  n.colorNode = vec4(mix(base.rgb, snow, cov).div(vec3(f, 1, 1)), base.a);
+  n.colorNode = vec4(mix(base, snow, cov).div(vec3(f, 1, 1)), 1);
  } catch {
   n = null;
  }
@@ -428,12 +437,18 @@ function impMatFor(s) {
   cb = kd === 0 ? cb0.mul(mix(float(1), r.mul(0.2).add(0.9), U.spr)) : cb0, // the scene's own pines (spr 0): their baked albedo as it is, snow included // the bake is the spruce's own albedo (AO included): the same colour as the near cards // dark desaturated green, a different depth per tree
   lum = kd === 0 ? lum0 : cb.dot(vec3(0.3, 0.59, 0.11)),
   sn = kd === 0 ? U.spr.mul(mix(snowAmt(nW.y, positionWorld), smoothstep(0.35, 0.95, tier.mul(0.55).add(nW.y.mul(0.6))).mul(r2.mul(0.3).add(0.35)), smoothstep(40, 260, dist))) : /* far: the averaged normal no longer reaches the threshold, so the snow lies on the upper side of each tier */ smoothstep(0.3, 0.6, lum).mul(0.7); // spruce snow lies on the upward side of the boughs (spruce.js: world normal x low-frequency noise)
- mat.colorNode = mix(cb, kd === 0 ? SNOW : vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(mix(mix(float(1), float(0.95), U.spr), float(GAIN[kd]), smoothstep(200, 800, dist)), float(1), sn));
+ mat.colorNode = mix(cb, kd === 0 ? SNOW : vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(mix(mix(float(1), float(0.95), U.spr), float(GAIN[kd]), smoothstep(200, 800, dist)), float(1), sn)).mul(treeSky(inst, uv().y));
  /* hashed alpha against the coverage: a leafless crown bakes as faint twig alpha that a plain alphaTest .5 cut to bare trunks (hashed it reads as the grey twig haze it is) */
  const fadeIn = mix(float(1), smoothstep(U.cut.mul(0.4).min(60), U.cut.min(120).max(1), dist), nearFade().mul(U.win)).greaterThan(ign());
  /* the ground hides the sunk foot (forestCore.js): the card lies in front of the snow when seen from above, so its buried part is cut here, under the trunk's near edge */
  const kk = w.div(512).floor().div(600), py = positionLocal.y.sub(0.5).mul(U.R).mul(2).mul(sc),
-  above = py.greaterThan(uw.y.mul(kk.mul(0.8).sub(U.yc.mul(sc))).sub(vw.y.max(0).mul(kk)));
+  cutY = uw.y.mul(kk.mul(0.8).sub(U.yc.mul(sc))).sub(vw.y.max(0).mul(kk)),
+  above = py.greaterThan(cutY);
+ /* the snow line on the lowest bark (treeFoot.js), as the near mesh has it: across the card instead of round the trunk, no wind or slope side (the view turns, the card has no ground plane) */
+ if (kd === 0) {
+  const ln = lineTSL(py.sub(cutY), q.x.mul(6.2832), float(0.4), float(0), float(0), fract(r2.mul(7.31)).mul(6.28), sin(q.x.mul(997)).mul(sin(py.mul(433))));
+  mat.colorNode = mix(mat.colorNode, vec3(...SNOWC), ln.snow);
+ }
  /* per tree, on the map: a card tilted at the camera has pixels nearer and farther than its tree, and drew half of itself over the real mesh */
  const dT = inst.xz.sub(cameraPosition.xz).length();
  mat.opacityNode = fadeIn.and(above).and(mix(float(2), smoothstep(8, 30, dist), U.win).greaterThan(ign())).and(dT.greaterThan(U.cut)).and(cov.mul(farOut()).greaterThan(kd === 0 ? ign() : /* a conifer: its baked alpha is the coverage (the mips keep it), hashed at every distance: a fixed cut of a lifted alpha made the crown hard-edged balls */ mix(float(0.3), ign(), smoothstep(300, 1000, dist)))).select(1, 0); // spruce: the bake alpha is the spray coverage (MSAA), so it is a probability at every distance (a fixed 0.3 cut kept only the solid trunk)
@@ -683,14 +698,14 @@ function makeMesh(s) {
 // instanced per shape part (bark, twig cards, snow...) and LOD band; the impostors dissolve out under them (U.cut). Rebuilt when the camera moved NMOVE m or turned, or the instances changed.
 const NR = [14, 45, 85], // band edges (m): LOD 0 full, 1 the 30 % mesh, 2 the 8 % mesh
  NMAX = 700, // real trees at most, all shapes together
+ CMAX = 1400, // light shadow casters at most (3,000 triangles each): every tree of a dense stand whose shadow can be seen, those behind the camera too
  NMOVE = 8,
- NEAR = [], // shape s -> { ims: part x band InstancedMesh }
+ NEAR = [], // shape s -> { ims: part x band InstancedMesh, cast: the InstancedMesh of its light shadow caster }
  nm = new THREE.Matrix4(),
  nq = new THREE.Quaternion(),
  nv = new THREE.Vector3(),
  ns = new THREE.Vector3(),
  nY = new THREE.Vector3(0, 1, 0),
- nsph = new THREE.Sphere(),
  nat = { x: 1e9, z: 1e9, a: 9 },
  nc = new THREE.Color(),
  n3 = g => g.index?.count ?? g.attributes.position.count,
@@ -698,15 +713,16 @@ const NR = [14, 45, 85], // band edges (m): LOD 0 full, 1 the 30 % mesh, 2 the 8
  geoAt = (L, l) => {
   if (!l) return L.geo;
   const g = (L.G[l] ??= (L.lod ?? lodGeo)(L.geo, LODK[l], L.thin));
-  return n3(g) > 6000 && n3(g) > 0.6 * n3(L.geo) ? lodGeo(L.geo, LODK[l], true) : g;
+  return n3(g) > 6000 && n3(g) > 0.6 * n3(L.geo) ? snowLOD(L.geo, LODK[l]) : g;
  };
 // bare-bark darkening for the broadleaf near meshes (stray branch sticks must not glow orange)
 const NDARK = new Map(),
- /* needles past the first band: the texture's smaller mips average the needles' alpha below the cut and the crown went to a see-through haze, so the cut drops with it */
+ /* twig cards past the first band: the texture's smaller mips average the alpha below the cut and the crown went to a see-through haze, so the cut drops with it. The needle atlas keeps its cover down the mips:
+    its own cut (at 0.24 it covered 1.5 times too much, and the sprays read as holly leaves) */
  MID = new WeakMap(),
  midMat = m => {
   let c = MID.get(m);
-  if (!c) (c = m.clone()), (c.alphaTest = 0.24), (c.transparent = false), (c.userData = { ...m.userData, at: undefined }), MID.set(m, c);
+  if (!c) (c = m.clone()), (c.alphaTest = m.map?.userData.needle ? 0.35 : 0.24), (c.transparent = false), (c.userData = { ...m.userData, at: undefined }), MID.set(m, c);
   return c;
  },
  darkMat = m => {
@@ -733,10 +749,65 @@ const THIN = new Map(),
   }
   return t;
  };
+/* the sun's shadow map is cached (main.js shadowTick): it is drawn again after every change of the trees that cast into it */
+const sunOf = () => (ST.sun?.parent ? ST.sun : (ST.sun = ST.scene?.getObjectByProperty('isDirectionalLight', true) ?? null));
+const shadowDirty = () => {
+ const L = sunOf();
+ if (L) L.userData.shF = true;
+};
+/* the near conifer bark: the snow line on its lowest 5 to 40 cm (treeFoot.js). Per instance 'ft' = (ground height in the tree's frame, ground slope x, z in it, scale), written by nearUpdate; a geometry of its own shares the template's buffers */
+const FOOTM = new WeakMap(),
+ footNear = m => {
+  let n = FOOTM.get(m);
+  if (n !== undefined) return n ?? m;
+  try {
+   n = m.clone();
+   const ft = attribute('ft', 'vec4'), fg = attribute('fg', 'vec2'), lp = positionGeometry /* not positionLocal: the instance matrix is already in that one, so the line was measured from the map's origin and whole trunks went white */, gl = ft.x.add(ft.y.mul(lp.x)).add(ft.z.mul(lp.z)), h = lp.y.sub(gl).mul(ft.w), rad = lp.xz.div(lp.xz.length().max(1e-3)), sl = ft.yz.length(),
+    seed = fract(sin(ft.x.mul(127.1).add(ft.y.mul(311.7)).add(ft.z.mul(74.7))).mul(43758.5453)).mul(6.2832),
+    ln = lineTSL(h, atan(lp.z, lp.x), normalWorld.x.mul(Math.cos(FWIND)).add(normalWorld.z.mul(Math.sin(FWIND))), rad.dot(ft.yz.div(sl.max(1e-3))), sl, seed, grainTSL(lp)),
+    base = materialColor,
+    ic = instanceColor.max(0.05).mul(m.vertexColors ? vertexColor().rgb.max(0.05) : float(1)),
+    fade = float(1).sub(smoothstep(RING.near, RING.far, positionWorld.sub(cameraPosition).length())),
+    snow = vec3(...SNOWC).mul(mix(vec3(1, 1, 1), vec3(...RING.dark), float(1).sub(smoothstep(0.05, 0.6, h)).mul(fade))).div(ic), // in the contact shade like the ground beside it
+    dark = float(1).sub(ln.damp.mul(float(1).sub(ln.snow)).mul(0.3)), // the damp band above the line
+    bn = m.normalMap ? normalMap(texture(m.normalMap, uv()), vec2(m.normalScale?.x ?? 1, m.normalScale?.y ?? 1)) : normalView,
+    gn = normalize(cameraViewMatrix.mul(vec4(fg.x.negate(), 1, fg.y.negate(), 0)).xyz); // the snow on the bark is lit as the ground beside it is
+   n.colorNode = vec4(mix(base.rgb.mul(dark), snow, ln.snow), base.a);
+   n.normalNode = normalize(mix(bn, gn, ln.snow));
+   n.roughnessNode = mix(float(m.roughness ?? 0.9), float(0.85), ln.snow);
+  } catch {
+   n = null;
+  }
+  FOOTM.set(m, n);
+  return n ?? m;
+ },
+ footGeo = g => {
+  const t = new THREE.BufferGeometry();
+  for (const a in g.attributes) t.setAttribute(a, g.attributes[a]);
+  if (g.index) t.setIndex(g.index);
+  t.boundingBox = g.boundingBox; t.boundingSphere = g.boundingSphere; t.userData = g.userData;
+  t.setAttribute('ft', new THREE.InstancedBufferAttribute(new Float32Array(NMAX * 4), 4));
+  t.setAttribute('fg', new THREE.InstancedBufferAttribute(new Float32Array(NMAX * 2), 2));
+  return t;
+ };
+/* the drawn ground under (x, z): the snow top; inside the editable window the window's own ground (forestCore.js fits the trees to it the same way) */
+const groundOf = () => {
+ const S = macro.S, T = S.top ?? S.M, fill = macro.world?.fill;
+ return fill ? (x, z) => (Math.max(Math.abs(x), Math.abs(z)) < WIN ? Ht(x, z) : T(x, z)) : T;
+};
+const nearMeshes = n => (n?.cast ? [...n.ims, n.cast] : n?.ims ?? []);
+const castFree = n => {
+ if (!n?.cast) return;
+ n.cast.removeFromParent();
+ n.cast.dispose();
+ n.cast = null;
+};
 function nearFree(s) {
  const n = NEAR[s];
  if (!n) return;
+ if (nearMeshes(n).some(im => im.visible)) shadowDirty();
  n.ims.forEach(im => (im.removeFromParent(), im.dispose()));
+ castFree(n);
  NEAR[s] = null;
 }
 // the lower LODs (meshopt simplification, the thinned card sets) are built ahead, one per update, as soon as a shape's window parts are known: the first near view then has no hitch
@@ -758,7 +829,8 @@ function warmNear() {
   }
 }
 function nearHide(s) {
- NEAR[s]?.ims.forEach(im => (im.visible = false));
+ if (nearMeshes(NEAR[s]).some(im => im.visible)) shadowDirty();
+ nearMeshes(NEAR[s]).forEach(im => (im.visible = false));
  const m = IMP[s]?.mat;
  if (m) (m.userData.U.cut.value = 0), (m.userData.U.win.value = 0); // no real meshes of this shape: the impostor stays all the way in
 }
@@ -905,43 +977,75 @@ function nearLimbs(cp, off) {
  }
  LIMBR.value = on ? LIMR : 0;
 }
+/* the sun as nearPick.js takes it, null when it casts no shadow; and rounded, so the casters are picked again when it moved (a degree or so) */
+const sunCast = () => {
+ const L = sunOf(), d = L?.userData.dir, c = L?.target.position;
+ return d && L.visible && L.castShadow ? { d: [d.x, d.y, d.z], c: [c.x, c.y, c.z], half: L.shadow.camera.right + NMOVE } : null; /* + NMOVE: the box goes on with the camera until the next pick */
+};
+const sunKey = () => {
+ const s = sunCast();
+ return s ? s.d.map(v => Math.round(v * 50)) : [0];
+};
+/* the light shadow casters of shape s: the trees of l on their caster's mesh, OFFSET m away from the sun (d), which moves nothing in their shadow on the ground */
+function castUpdate(s, c, l, d, place) {
+ const n = NEAR[s];
+ if (n.cast && n.cast.geometry !== c.geo) castFree(n);
+ if (!n.cast) {
+  const im = (n.cast = new THREE.InstancedMesh(c.geo, c.mat, CMAX));
+  im.layers.set(CAST_LAYER);
+  im.frustumCulled = false;
+  im.castShadow = true;
+  im.receiveShadow = false;
+  im.userData.noTrace = true;
+  im.name = 'macro-near-cast-' + s;
+  ST.scene.add(im);
+ }
+ sunOf()?.shadow.camera.layers.enable(CAST_LAYER);
+ castSun(c, d);
+ l.forEach((i, j) => {
+  place(i);
+  nm.elements[12] -= d[0] * OFFSET;
+  nm.elements[13] -= d[1] * OFFSET;
+  nm.elements[14] -= d[2] * OFFSET;
+  nm.toArray(n.cast.instanceMatrix.array, j * 16);
+ });
+ n.cast.instanceMatrix.needsUpdate = true;
+ n.cast.count = l.length;
+ n.cast.visible = l.length > 0 && !ST.tracing && !globalThis.fs?.noNearMesh;
+}
 function nearUpdate(cp, ca, changed) {
  const off = !!globalThis.fs?.noMacroImp || globalThis.fs?.noNear;
- const fl = [globalThis.fs?.noNearMesh, globalThis.fs?.noNearCone, globalThis.fs?.noNearAO, ...IMP.map((e, s) => (e?.mean && shapes[s]?.visible ? e.parts.length : 0))].join(); // console profiling switches, and which shapes are ready: a camera that stood still while the last bake came in kept the blurred cutouts right in front of it for good
+ const fl = [globalThis.fs?.noNearMesh, globalThis.fs?.noNearCone, globalThis.fs?.noNearAO, ...IMP.map((e, s) => (e?.mean && shapes[s]?.visible ? e.parts.length : 0)), ...sunKey(), castersReady(), globalThis.fs?.noLightCast].join(); // console profiling switches, and which shapes are ready: a camera that stood still while the last bake came in kept the blurred cutouts right in front of it for good
  if (!changed && !off && fl === nat.fl && Math.hypot(cp.x - nat.x, cp.z - nat.z) < NMOVE && Math.abs(ca - nat.a) < 0.08) return;
  nat.fl = fl;
  nearLimbs(cp, off);
  nat.x = cp.x;
  nat.z = cp.z;
  nat.a = ca;
- const R2 = NR[2] * NR[2],
-  P = [], // per shape: its live window parts, or null
-  C = []; // candidates [shape, instance, d2]
+ const P = [], // per shape: its live window parts, or null
+  Q = [], // the shapes to pick from
+  LC = [], // per shape: its light shadow caster, or null: the real meshes cast
+  used = new Set(); // the templates in use
  for (let s = 0; s < NS; s++) {
   const e = IMP[s],
    parts = e?.parts?.filter(L => L.ms[0].parent);
+  const bark = kindOf(s) ? null : parts?.find(L => L.vox?.d)?.geo;
+  if (bark) used.add(bark);
   if (off || !parts?.length || !shapes[s] || !shapes[s].visible || !e.mean) {
    nearHide(s);
    continue;
   }
   P[s] = parts;
-  const b = buf(s),
-   end = sm.slots[s].end;
-  for (let i = 0; i < end; i++) {
-   if (!b[i * 4 + 3]) continue;
-   const dx = b[i * 4] - cp.x,
-    dz = b[i * 4 + 2] - cp.z,
-    d2 = dx * dx + dz * dz;
-   if (d2 > R2) continue;
-   nsph.center.set(b[i * 4], b[i * 4 + 1] + 10, b[i * 4 + 2]);
-   nsph.radius = 48;
-   if (d2 > 900 && !fr.intersectsSphere(nsph)) continue;
-   C.push([s, i, d2]);
-  }
+  LC[s] = kindOf(s) || globalThis.fs?.noLightCast ? null : casterOf(parts, leafy);
+  Q.push({ s, light: !!LC[s], b: buf(s), end: sm.slots[s].end, h: w => Math.min((Math.floor(w / 512) / 600) * HT(s), HCAP(s)) });
  }
- if (C.length > NMAX) C.sort((a, c) => a[2] - c[2]).length = NMAX; // the nearest NMAX trees of every shape together: the part meshes are ~100k triangles a tree
- const lists = P.map(() => [[], [], []]);
- C.forEach(([s, i, d2]) => lists[s][d2 < (kindOf(s) === 1 || kindOf(s) === 2 ? 144 : NR[0] * NR[0]) ? 0 : d2 < NR[1] * NR[1] ? 1 : 2].push(i)); // bare broadleaf: the full branch mesh (a few thick straight sticks) only inside 12 m, the finer 30 % mesh beyond
+ /* the trees in view, then those out of view whose shadow can fall into it: a tree behind the camera with a low sun at its back */
+ keepCasters(used); // a template that left the scene takes its caster along
+ const sun = sunCast(), { list: C, casters, cut2 } = pickNear(Q, { x: cp.x, z: cp.z, R: NR[2], near: 30, planes: fr.planes.map(p => [p.normal.x, p.normal.y, p.normal.z, p.constant]), sun, max: NMAX, maxCast: CMAX }); // the nearest NMAX trees of every shape together: the part meshes are ~100k triangles a tree
+ const lists = P.map(() => [[], [], []]), cl = P.map(() => []);
+ footBegin(cp.x, cp.z, !!globalThis.fs?.noFootShade); // the contact shade of the near trees, in the ground's own colour (footTex.js)
+ casters.forEach(([s, i]) => cl[s].push(i));
+ C.forEach(([s, i, d2, caster]) => lists[s][caster ? 2 : d2 < (kindOf(s) === 1 || kindOf(s) === 2 ? 144 : NR[0] * NR[0]) ? 0 : d2 < NR[1] * NR[1] ? 1 : 2].push(i)); // bare broadleaf: the full branch mesh (a few thick straight sticks) only inside 12 m, the finer 30 % mesh beyond
  for (let s = 0; s < NS; s++) {
   const parts = P[s];
   if (!parts) continue;
@@ -955,20 +1059,38 @@ function nearUpdate(cp, ca, changed) {
    n.ims = [];
    n.parts = parts;
   }
+  /* nm: where tree i stands */
+  const place = i => {
+   const w = b[i * 4 + 3],
+    sc0 = Math.min((Math.floor(w / 512) / 600) * HT(s), HCAP(s)) / (ymax * (1 - cr)),
+    sc = kindOf(s) ? Math.min(sc0, HCAP(s) / 25) : sc0; // the broadleaf bark mesh is natively 25 m: its total height must obey the cap
+   leanQ(nq.setFromAxisAngle(nY, ((w % 512) / 512) * TAU), w);
+   nv.set(b[i * 4], b[i * 4 + 1] - cr * ymax * sc, b[i * 4 + 2]);
+   ns.set(sc * SLEND(w % 512), sc, sc * SLEND(w % 512));
+   return nm.compose(nv, nq, ns);
+  };
+  if (LC[s]) castUpdate(s, LC[s], cl[s], sun?.d ?? [0, 0, 0], place);
+  else castFree(n);
   lists[s].forEach((l, k) => {
    const nn = l.length,
     A = new Float32Array(nn * 16),
     AOA = new Float32Array(nn * 16),
-    Cc = new Float32Array(nn * 3);
+    Cc = new Float32Array(nn * 3),
+    FT = kindOf(s) === 0 && macro.S && !globalThis.fs?.noFootLine ? groundOf() : null,
+    FA = new Float32Array(nn * 4),
+    FB = new Float32Array(nn * 2),
+    FTMP = [0, 0, 0, 0, 0, 0];
    for (let j = 0; j < nn; j++) {
     const i = l[j],
-     w = b[i * 4 + 3],
-     sc0 = Math.min((Math.floor(w / 512) / 600) * HT(s), HCAP(s)) / (ymax * (1 - cr)),
-     sc = kindOf(s) ? Math.min(sc0, HCAP(s) / 25) : sc0; // the broadleaf bark mesh is natively 25 m: its total height must obey the cap
-    leanQ(nq.setFromAxisAngle(nY, ((w % 512) / 512) * TAU), w);
-    nv.set(b[i * 4], b[i * 4 + 1] - cr * ymax * sc, b[i * 4 + 2]);
-    ns.set(sc * SLEND(w % 512), sc, sc * SLEND(w % 512));
-    nm.compose(nv, nq, ns).toArray(A, j * 16);
+     w = b[i * 4 + 3];
+    place(i).toArray(A, j * 16);
+    if (FT) {
+     footData(FT, nv.x, nv.y, nv.z, ns.y, ((w % 512) / 512) * TAU, FTMP);
+     FTMP[1] *= ns.x / ns.y; FTMP[2] *= ns.x / ns.y;
+     FA.set(FTMP.slice(0, 4), j * 4); FB.set(FTMP.slice(4), j * 2);
+     const dx = nv.x - cp.x, dz = nv.z - cp.z;
+     if (k < 2 && dx * dx + dz * dz < RING.far * RING.far && !globalThis.fs?.noFootShade) footAdd(b[i * 4], b[i * 4 + 2], ns.y, ((w % 512) / 512) * TAU);
+    }
     const t = 0.85 + 0.3 * ((((w * 0.6180339) % 1) + 1) % 1);
     (kindOf(s) ? nc.setRGB(t, t * (0.97 + 0.06 * ((w * 0.3819) % 1)), t) : nc.setRGB(1, 1, 1)).toArray(Cc, j * 3);
    }
@@ -976,6 +1098,7 @@ function nearUpdate(cp, ca, changed) {
     let im = n.ims[pj * 3 + k];
     if (!im) {
      im = new THREE.InstancedMesh(kindOf(s) === 0 || !k ? geoAt(L, k === 1 && leafy(L) ? 0 : k) : thin(L.geo, k === 1 ? 2 : 3), k && leafy(L) ? (kindOf(s) === 0 && !L.own ? snowNear(midMat(L.mat)) : midMat(L.mat)) : L.own || kindOf(s) === 0 ? (kindOf(s) === 0 && leafy(L) && !L.own ? snowNear(L.mats?.[k] ?? L.mat) : (L.mats?.[k] ?? L.mat)) : darkMat(L.mats?.[k] ?? L.mat), NMAX); // a conifer is shown untouched: its own LOD mesh and material, every part at every LOD
+     if (kindOf(s) === 0 && !leafy(L) && !globalThis.fs?.noFootLine) (im.geometry = footGeo(im.geometry)), (im.material = footNear(im.material)), (im.userData.foot = true);
      im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(NMAX * 3), 3);
      im.frustumCulled = false;
      im.receiveShadow = true;
@@ -985,9 +1108,10 @@ function nearUpdate(cp, ca, changed) {
      ST.scene.add(im);
      n.ims[pj * 3 + k] = im;
     }
+    im.castShadow = !LC[s]; /* a light caster stands in for it */
+    if (im.userData.foot) (im.geometry.attributes.ft.array.set(FA), im.geometry.attributes.fg.array.set(FB), (im.geometry.attributes.ft.needsUpdate = im.geometry.attributes.fg.needsUpdate = true));
     im.instanceMatrix.array.set(A);
-    const sunL = ST.scene.getObjectByProperty('isDirectionalLight', true);
-    if (sunL) sunL.userData.shF = true; /* the sun's shadow map is cached: redraw it for the rebuilt casters (main.js shadowDirty) */
+    shadowDirty();
     const tn = leafy(L) ? LIFT : !L.own && L.vox?.d && kindOf(s) === 0 ? PINE_BARK : null;
     if (tn) for (let j = 0; j < nn; j++) tn.toArray(im.instanceColor.array, j * 3);
     if (tn === LIFT && kindOf(s) === 0 && !L.own) for (let j = 0; j < nn; j++) ((im.instanceColor.array[j * 3] = LIFT.r * (1 + 0.04 * ((((b[l[j] * 4 + 3] * 0.7548776662) % 1) + 1) % 1 - 0.5))), (im.instanceColor.array[j * 3 + 1] = LIFT.g * TONE(b[l[j] * 4 + 3] % 512)), (im.instanceColor.array[j * 3 + 2] = LIFT.b * TONE(b[l[j] * 4 + 3] % 512))); // the snow amount of this tree, read by snowNear
@@ -1005,8 +1129,9 @@ function nearUpdate(cp, ca, changed) {
   });
   // the impostors dissolve out under the real trees only while this cap holds them all (past it the farthest keep their impostor: cut shrinks to the farthest real tree)
   e.mat.userData.U.win.value = 1;
-  e.mat.userData.U.cut.value = C.length >= NMAX ? Math.max(0, Math.min(NR[2] - NMOVE - 1, Math.sqrt(C[NMAX - 1][2]) - 4)) : NR[2] - NMOVE - 1; // the list is NMOVE m old at most: no tree is ever without mesh and card
+  e.mat.userData.U.cut.value = cut2 !== null ? Math.max(0, Math.min(NR[2] - NMOVE - 1, Math.sqrt(cut2) - 4)) : NR[2] - NMOVE - 1; // the list is NMOVE m old at most: no tree is ever without mesh and card
  }
+ footEnd();
 }
 // ---- streaming
 function reset() {
@@ -1023,6 +1148,9 @@ function reset() {
   /* world off: the workers (each holds a sampler over the grid) go; the next publish starts new ones */
   ST.workers.forEach(w => w.terminate());
   ST.workers = [];
+  /* the near trees and their casters go too: nothing updates them from here on */
+  NEAR.forEach((_, s) => nearFree(s));
+  keepCasters(new Set());
   return;
  }
  if (!ST.workers.length) {
@@ -1122,6 +1250,7 @@ export const macroForest = {
  trace(on) {
   ST.tracing = on;
   shapes.forEach((h, s) => (h.visible = !on && sm.slots[s].end > 0));
-  NEAR.forEach(n => n?.ims.forEach(im => (im.visible = !on && im.count > 0)));
+  NEAR.forEach(n => nearMeshes(n).forEach(im => (im.visible = !on && im.count > 0)));
+  shadowDirty();
  }
 };

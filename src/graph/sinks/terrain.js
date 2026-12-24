@@ -9,6 +9,7 @@
  * Before apply() the graph has run legacy.erosion (GT.prep) and legacy.terrain.
  */
 import * as THREE from 'three/webgpu';
+import { MF } from '../../macro/field.js';
 
 /* before the nodes run: buildTerrain's head (the field's noise, bank, sink and sculpt cache that H reads, so a painted lake re-preps on the new seed) */
 export function prelude(ctx) {
@@ -46,7 +47,8 @@ export function apply(outputs, ctx) {
 /* stream and river ribbons + ice (gen/terrain.js GT.build, three.js); after water.apply, which clears the shore group */
 export function applyStreams(outputs, ctx) {
  const T = ctx.S.terrain;
- if (T.stream || T.river) ctx.GT.build({ THREE, group: ctx.shore, Hg: ctx.Hg, tCol: ctx.tCol, snow: ctx.skirtMat(), base: ctx.terrain.geometry.userData.base, carve: ctx.carve });
+ /* with the 10 km world on, the window's rivers come from the macro world (field.js riverT), not from the scene's own stream / river switches */
+ if (MF.M ? MF.riv : T.stream || T.river) ctx.GT.build({ THREE, group: ctx.shore, Hg: ctx.Hg, tCol: ctx.tCol, snow: ctx.skirtMat(), bank: MF.M && ctx.riverMat?.(), base: ctx.terrain.geometry.userData.base, carve: ctx.carve });
 }
 
 export function dispose() {

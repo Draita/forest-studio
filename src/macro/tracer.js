@@ -26,6 +26,7 @@ export const BAND_LIFT = (i, n) => 0.012 + (0.018 * (n - 1 - i)) / Math.max(1, n
 const PIC_W = 1500, DMAX = 5200, BAND_TEXELS = 32e6; /* the picture width the texels are sized for, the reach of the bands and steep tiers, the band memory (128 MB; the steep atlases add at most 176) */
 const GROUND_TIERS = [[50, 24, 40, 2048], [200, 50, 12, 4096], [600, 120, 3.5, 4096], [Infinity, 240, 0.8, 2048]];
 const CAP = 300, NEAR = 2500, SMALL = 240; /* SMALL: the sharp tile round the camera, 240 m in 4096 px = 5.9 cm a texel */
+const texel = uniform(1); /* the bake's texel size in m: groundNodes fades terms finer than ~2 texels to their mean (chunks.js toMean) */
 const eye = uniform(new THREE.Vector3()); /* the render camera: the rule's detail fades with the distance to it, not to the top-down bake camera */
 let tiles = [], bakeMat = null, ringMat = null, win = null, key = '', snowT = null;
 const tanAdded = []; /* geometries that got a tangent attribute for Render (taken off again in tracerOff) */
@@ -56,7 +57,7 @@ function geometry(sel) {
  for (const [k, w] of [['position', 3], ['normal', 3], ['color', 3], ['uv', 2], ['cf', 3]]) g.setAttribute(k, (A[k] = new THREE.BufferAttribute(new Float32Array(n * w), w)));
  sel.forEach((c, s) => {
   const at = k => A[k].array.subarray(s * NV * A[k].itemSize, (s + 1) * NV * A[k].itemSize);
-  fillChunk(c, { pos: at('position'), nor: at('normal'), col: at('color'), uv: at('uv') }, at('cf'), true);
+  fillChunk(c, { pos: at('position'), nor: at('normal'), col: at('color'), uv: at('uv') }, at('cf'), true, true);
   for (let i = 0; i < ci.length; i++) I[s * ci.length + i] = ci[i] + s * NV;
  });
  g.setIndex(new THREE.BufferAttribute(I, 1));
@@ -146,6 +147,7 @@ function steepSplit(R, gs, p, so = {}) {
   for (const q of at.patches) {
    const dq = d * (q.k || 1), r = q.rect, o = q.origin, L = q.maxD + 10; /* the tile atlas: each patch has its own texels per metre (q.k) */
    cam.left = q.minR - PAD / dq; cam.right = cam.left + r.w / dq; cam.top = q.maxU + PAD / dq; cam.bottom = cam.top - r.h / dq; cam.near = 1; cam.far = L - q.minD + 10;
+   texel.value = 1 / dq;
    cam.up.set(...q.up);
    cam.position.set(o[0] + q.dir[0] * L, o[1] + q.dir[1] * L, o[2] + q.dir[2] * L);
    cam.lookAt(o[0], o[1], o[2]);
@@ -193,6 +195,7 @@ function dropSteep(g, cam = null, L = 0) {
 
 /* the ground colour of these geometries over the square (x0, z0, size), from above */
 function bake(R, geos, x0, z0, size, mat = bakeMat, PX = 4096, sizeZ = size, PXz = PX) {
+ texel.value = size / PX;
  const { rt, free } = target(PX, PXz);
  const cam = new THREE.OrthographicCamera(-size / 2, size / 2, sizeZ / 2, -sizeZ / 2, 1, 20000), sc = new THREE.Scene();
  cam.position.set(x0 + size / 2, 10000, z0 + sizeZ / 2);
@@ -234,7 +237,7 @@ function build(R, cam) {
  const p = cam.position, w = macro.world, ox = -w.wx - ROOT / 2, oz = -w.wz - ROOT / 2, nx = p.x - NEAR / 2, nz = p.z - NEAR / 2;
  eye.value.copy(p);
  floorUpdate(p.x, p.z); /* the forest floor round the render camera: its field is in the ground colour the bake below draws, its props are plain meshes the tracer takes as they are */
- bakeMat ??= groundNodes(new THREE.MeshBasicNodeMaterial({ vertexColors: true, color: '#fbfcfd', side: THREE.DoubleSide, fog: false }), false, eye);
+ bakeMat ??= groundNodes(new THREE.MeshBasicNodeMaterial({ vertexColors: true, color: '#fbfcfd', side: THREE.DoubleSide, fog: false }), false, eye, texel);
   /* the rock tiles within 80 m (tracerTiles.js): built first, the 1.2 m chunks follow them as in Live */
   let ts = null;
   if (photoReady() && !localStorage.getItem('noRockTiles')) { cam.updateMatrixWorld(); const e = cam.matrixWorld.elements, dl = Math.hypot(e[8], e[10]) || 1; ts = buildTileSet(chunkEnv(), p, { x: -e[8] / dl, z: -e[10] / dl }); if (!ts.tiles) ts = null; }
@@ -317,6 +320,8 @@ export function tracerOn(scene, cam, R) {
  tiles.forEach(t => scene.add(t.mesh));
  macro.ptTrees = treesOn(scene, cam); /* count, for checks */
  macro.ptRocks = rocksPT(scene, cam);
+ /* the river banks: the plain snow with their own vertex colours, at any distance */
+ scene.traverse(o => o.userData.ptMat && o.material !== o.userData.ptMat && (held.push([o, o.material, o.userData.ptMat]), (o.material = o.userData.ptMat)));
  /* the window ground wears the near map while the camera is close enough for the map to hold all of it */
  if (Math.max(Math.abs(p.x), Math.abs(p.z)) > NEAR / 2 - 450) return;
  scene.traverse(o => {

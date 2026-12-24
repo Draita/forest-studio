@@ -1,9 +1,10 @@
 /*
  * scene - one still of a whole scene exactly as the app's Live quick render draws it, from any camera position and rotation. Hidden Edge (quickd.mjs) behind the GPU guard (gpu-guard.mjs).
- *   node tools/live-audit/scene.mjs "Fog Grove" [--pos x,y,z] [--rot x,y,z] [--focal 35] [--preset draft|good] [--w 1600] [--out file.png]
+ *   node tools/live-audit/scene.mjs "Fog Grove" [--pos x,y,z] [--rot x,y,z] [--focal 35] [--preset draft|good] [--w 1600] [--size 1280x900] [--out file.png]
  * The scene is a preset name or a .json / .forest file.
  *   --pos  metres, y above the ground (as in the scene files). Default: the scene's camera
  *   --rot  degrees: x tilt (+ up), y heading (+ left, 0 looks along -z), z roll. Default: the scene's camera, or its target when --pos moves it
+ *   --size the app window while the scene loads (default 1280x900). The 10 km map loads under the guard's limit at 900x600; the still keeps its own width (--w)
  * Prints the camera it used, ready to paste back. Default output: shots/render/<scene>.png
  * Exit 1: bad input or the render failed. Exit 2: could not run safely (card busy or not answering, guard stopped it, not on the NVIDIA card).
  * Switched off (2026-12-24): tools/headless/scene.mjs draws the same still with no browser. FS_EDGE_RENDER=1 turns this one back on.
@@ -34,7 +35,7 @@ function options() {
  const names = [];
  const args = process.argv.slice(2);
  for (let i = 0; i < args.length; i++) {
-  const m = /^--(pos|rot|focal|preset|w|out)(?:=(.*))?$/.exec(args[i]);
+  const m = /^--(pos|rot|focal|preset|w|size|out)(?:=(.*))?$/.exec(args[i]);
   if (m) o[m[1]] = m[2] ?? args[++i];
   else if (args[i].startsWith('--')) throw stop(`unknown option ${args[i]}`);
   else names.push(args[i]);
@@ -46,6 +47,7 @@ function options() {
   if (o[k].length !== 3 || !o[k].every(Number.isFinite)) throw stop(`--${k} is three numbers: x,y,z`);
  }
  for (const k of ['focal', 'w']) if (k in o && !((o[k] = +o[k]) > 0)) throw stop(`--${k} is a positive number`);
+ if (o.size && !/^\d+x\d+$/.test(o.size)) throw stop('--size is WIDTHxHEIGHT');
  if (!['draft', 'good'].includes(o.preset)) throw stop('--preset is draft or good');
  const file = /\.(json|forest)$/i.test(names[0]);
  if (file) {
@@ -85,7 +87,7 @@ async function quickd(args, ms, until) {
  });
  child = null;
  if (code === 'guard' || (guard && guard.exitCode !== null)) throw stop('the GPU guard stopped the render: ' + (guardLog.match(/KILLED: .*/)?.[0] ?? guardLog.trim().slice(-200)), 2);
- if (code !== 0) throw stop(`quickd ${args[0]} ${code === 'timeout' ? 'took too long' : 'failed'}: ${out.match(/Error: .*/)?.[0] ?? out.trim().slice(-300)}`);
+ if (code !== 0) throw stop(`quickd ${args[0]} ${code === 'timeout' ? 'took too long' : 'failed'}: ${out.match(/Error: .*(?:\r?\n\s+at .*){0,4}/)?.[0].replace(/\s*\r?\n\s+/g, ' ') ?? out.trim().slice(-300)}`);
  return out.trim();
 }
 
@@ -96,6 +98,7 @@ const setup = async o => {
  if (!o.state && !fs.SCENES[o.name]) return { error: `unknown scene "${o.name}": ${Object.keys(fs.SCENES).join(', ')}` };
  const st = structuredClone(o.state ?? fs.SCENES[o.name]);
  if (o.pos) st.cam = [...o.pos, ...(st.cam ?? fs.SCENES['Return Home'].cam).slice(3)];
+ window.__streamMs = 240000; /* throttled frames: 20 s were too few for the 10 km forest, the still had no trees */
  window.__slowMs = 1e9; /* the limiter's rests are not a slow card: keep GI, fog volume and SSGI */
  await fs.setMode('edit');
  fs.applyState(st);
@@ -159,14 +162,17 @@ try {
  for (let i = 0; i < 40 && !watched(); i++) await sleep(250);
  if (!watched()) throw stop('the GPU guard did not start: ' + guardLog.trim().slice(-200), 2);
  console.log('starting the app (the first run is slower)');
- const start = await quickd(['start'], 240000, /^started/m);
+ const start = await quickd(['start', ...(o.size ? ['--size', o.size] : [])], 240000, /^started/m);
  if (!/"v":"nvidia"/i.test(start)) throw stop('not running on the NVIDIA card: ' + start.slice(-200), 2);
  for (let i = 0; !(await quickd(['eval', '!!window.fs?.setLq'], 30000)).includes('true'); i++) {
   if (i > 40) throw stop('the app did not start');
   await sleep(2000);
  }
+ await quickd(['eval', `(() => { window.__gpuErr = []; (fs.renderer).backend.device.addEventListener('uncapturederror', e => __gpuErr.push(e.error.message.slice(0, 300))); return 1; })()`], 30000); /* a refused pipeline draws nothing and only logs */
  const cam = JSON.parse(await quickd(['eval', `(${setup})(${JSON.stringify(o)}).then(JSON.stringify)`], 240000));
  if (cam.error) throw stop(cam.error);
+ const gpuErr = JSON.parse(await quickd(['eval', 'JSON.stringify(window.__gpuErr ?? [])'], 30000));
+ if (gpuErr.length) throw stop('the graphics card refused a material, so part of the scene is missing: ' + gpuErr.slice(0, 2).join(' | '));
  mkdirSync(dirname(o.out), { recursive: true });
  const shot = await quickd(['shot', '--preset', o.preset, '--out', o.out, ...(o.w ? ['--w', String(o.w)] : [])], 420000);
  if (/slow fallback/.test(shot)) throw stop('the still was drawn without GI and fog volume');

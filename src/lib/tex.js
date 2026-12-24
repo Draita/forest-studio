@@ -42,14 +42,17 @@ export function whiteBark() {
 }
 // alpha-tested sprite with coverage-preserving mips: each level's alpha is rescaled so the same share of texels passes `cut` as at full size
 // (plain box mips average thin needles to low alpha, so the cutoff erases foliage far off). WebGPU takes hand-made mips only on DataTexture
-export function coverTex(cv, cut, aniso = 8) {
+export function coverTex(cv, cut, aniso = 8, ragged = 0) {
  let w = cv.width, h = cv.height; const src = cv.getContext('2d').getImageData(0, 0, w, h).data, d = new Uint8Array(w * h * 4), A = cut * 255;
  for (let y = 0; y < h; y++) d.set(src.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4); // canvas rows top-down, data bottom-up (no flipY)
  const c0 = d.reduce((n, v, i) => n + ((i & 3) == 3 && v > A), 0) / (w * h), mips = [{ data: d, width: w, height: h }];
- for (let p = d; w > 1 || h > 1;) {
+ for (let p = d, lv = 0; w > 1 || h > 1;) {
+  lv++;
   const W = Math.max(1, w >> 1), H = Math.max(1, h >> 1), q = new Uint8Array(W * H * 4), b = new Float32Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let r = 0, g = 0, bl = 0, a = 0; for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const o = (Math.min(h - 1, 2 * y + j) * w + Math.min(w - 1, 2 * x + i)) * 4, k = p[o + 3]; r += p[o] * k; g += p[o + 1] * k; bl += p[o + 2] * k; a += k; }
    const o = (y * W + x) * 4; if (a) { q[o] = r / a; q[o + 1] = g / a; q[o + 2] = bl / a; } b[y * W + x] = a / 4; } // colour weighted by alpha: no dark fringe from empty texels
+  /* ragged (needle sprays): from the 3rd mip on, the alpha is scaled by a fixed per-texel noise before the cut. The coverage-kept mips alone leave only the densest texels (the stems), which grew into a few broad blades; with the noise the share that passes is scattered along the twigs, a brush of needles with gaps, at the same coverage */
+  if (ragged && lv >= 2) for (let i = 0; i < b.length; i++) { const x = (i % W) * 12.9898 + Math.floor(i / W) * 78.233 + lv * 37.719, n = Math.sin(x) * 43758.5453; b[i] *= 1 + ragged * (2 * (n - Math.floor(n)) - 1); }
   let lo = 1, hi = 16; for (let i = 0; i < 14; i++) { const m = (lo + hi) / 2; let n = 0; for (const v of b) n += v * m > A; n / b.length < c0 ? lo = m : hi = m; }
   for (let i = 0; i < b.length; i++) q[i * 4 + 3] = Math.min(255, b[i] * hi); mips.push({ data: q, width: W, height: H }); p = q; w = W; h = H;
  }

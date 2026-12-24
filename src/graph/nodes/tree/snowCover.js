@@ -46,12 +46,15 @@ function tuft(G, ci, tt, p, d, a, b, c, ph, lo) {
  const sd = sl < 1e-3 ? [0, 0, 1] : s0.map(x => x / sl);
  const up = cross3(sd, t);
  const g0 = G.P.length / 3;
+ /* near tufts: uneven lumps, a ragged underside and a thickness that thins toward the limb tip (tt = 0 at the trunk, 1 at the tip) */
+ const near = lo !== 2, tk = near ? 1 - 0.6 * tt ** 1.3 : 1;
  for (const [x, y, z] of lo === 2 ? OCT.P : lo ? ICO.P0 : ICO.P) {
-  const f = 1 + 0.45 * n3(x * 2 + ph, y * 2, z * 2) + 0.25 * n3(x * 4.5 + ph, y * 4.5 + 3, z * 4.5);
-  const yy = (y < 0 ? y * 0.3 : y) * c * f * (1 + 0.25 * n3(x * 7 + ph, y * 7, z * 7 + 5));
-  const sk = y < 0 ? 1.25 : 1;
+  const f = 1 + (near ? 0.6 : 0.45) * n3(x * 2 + ph, y * 2, z * 2) + (near ? 0.38 : 0.25) * n3(x * 4.5 + ph, y * 4.5 + 3, z * 4.5) + (near ? 0.2 * n3(x * 9 + ph, y * 9 + 1, z * 9 + 4) : 0);
+  const rag = near && y < 0 ? 0.5 + 0.9 * (n3(x * 5 + ph, y * 5 + 8, z * 5) * 0.5 + 0.5) : 1; /* the lower rim: some vertices pull in, some hang or spread */
+  const yy = (y < 0 ? y * (near ? 0.18 + 0.5 * (rag - 0.5) : 0.3) : y) * c * tk * f * (1 + 0.25 * n3(x * 7 + ph, y * 7, z * 7 + 5));
+  const sk = y < 0 ? (near ? 0.95 + 0.35 * rag : 1.25) : 1;
   const xx = x * a * f * sk;
-  const zz = z * b * f * sk;
+  const zz = z * b * f * sk * (near ? 1 - 0.3 * tt : 1);
   const X = p[0] + t[0] * xx + sd[0] * zz + up[0] * yy;
   const Z = p[2] + t[2] * xx + sd[2] * zz + up[2] * yy;
   G.P.push(X, p[1] + t[1] * xx + sd[1] * zz + up[1] * yy, Z);
@@ -133,11 +136,12 @@ export default defineNode({
     const dl = Math.hypot(...a.d) || 1;
     const ex = sstep(0.8, 0.4, Math.abs(a.d[1] / dl)) * (0.5 + 0.5 * sstep(0.05, 0.5, t)) * (1 - 0.5 * sstep(0.8, 0.97, y / H));
     const g = sstep(-0.3, 0.3, n3(x * 3 + 7, y * 3, z * 3 - 2));
-    if (ex < 0.15 || r() > ex * sc * bf * (0.35 + 0.9 * g) * i.rate) continue;
+    /* gaps along the limb where the twigs and needles poke through: a patchy cover, not a continuous ribbon */
+    if (n3(s * 6.5 + c * 3.1, y * 1.7, z * 2.3 + 11) > 0.42 || ex < 0.15 || r() > ex * sc * bf * (0.35 + 0.9 * g) * i.rate) continue;
     const k = Math.min(b.rr.length - 1, Math.round(t * (b.rr.length - 1)));
     const w = (0.12 + 0.3 * (1 - t)) * i.size;
-    const big = r() < 0.05 * sc * ex;
-    const s0 = big ? Math.min(0.11, w * (0.4 + 0.4 * r())) : Math.min(0.06, w * (0.12 + 0.3 * r() ** 1.4) + 0.012);
+    const big = r() < 0.03 * sc * ex;
+    const s0 = big ? Math.min(0.11, w * (0.4 + 0.4 * r())) : Math.min(0.06, w * (0.1 + 0.3 * r() ** 1.9) + 0.012); /* many small, few big */
     const ph = r() * 50;
     tuft(G, c, t, [x, y + (b.rr[k] || 0) + s0 * 0.12, z], a.d, s0 * (big ? 2 : 1.1) * (1 + 0.6 * g) * (0.55 + 0.55 * (n3(ph, 1.3, 0) + 1)), s0 * (big ? 1 : 0.8) * (0.65 + 0.45 * (n3(ph, 7.1, 0) + 1)), s0 * (big ? 0.85 : 0.8) * (0.5 + 0.5 * (n3(ph, 3.9, 0) + 1)), ph);
     made++;

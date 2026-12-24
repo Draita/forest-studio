@@ -36,4 +36,6 @@ ok(worst === 0, `${P.length} presets: sky, sun and tint factors exactly 1 (large
   ok(near(scene.environmentIntensity, want) && near(sun.intensity, I * b.sun) && near(ctx.LQSKY.k, want) && log.some(l => l[0] === 'env' && near(l[1], want)), `the sun alone set to I ${I}, e ${e}: sky x${(scene.environmentIntensity / 1.3).toFixed(3)} (${b.sky.toFixed(3)}), sun x${(sun.intensity / I).toFixed(3)} (${b.sun.toFixed(3)}), before the tracer reads them`);
  }
 }
+/* the Live fog's sky light (its sun is the balanced light itself) */
+for (const f of ['froxel', 'gi']) ok(/fogS\.value\.copy\([^\n]*S\.sky\.intensity \* envK\(S\)/.test(readFileSync(new URL(`../../src/live/${f}.js`, import.meta.url), 'utf8')), `live/${f}.js: the fog's sky light carries the balance`);
 console.log(bad.length ? 'FAILED: ' + bad.length : 'ALL OK'); process.exit(bad.length ? 1 : 0);

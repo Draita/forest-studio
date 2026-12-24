@@ -2,7 +2,7 @@
    Gullies are derivative-damped ridged noise (the fall-line branching erosion leaves: a gully's own slope suppresses finer cuts on its walls, the idea of Inigo Quilez's
    "Elevated" erosion fbm), ledges are a noisy staircase of altitude (strata), both weighted by the slope so floors, snowfields and scree stay as they are. */
 import { vn } from './height.js';
-import { sstep } from '../lib/util.js';
+import { sstep, hyp } from '../lib/util.js';
 
 /* res = vertex spacing of the mesh being built: each octave fades out between 4 and 8 vertices per wavelength (a hard skip made neighbouring LODs differ and the coarse parent poked through the fine child); k scales the amplitude.
    Crests are smooth (sqrt-rounded abs), the mean is removed, so no spikes and no net rise or sink. */
@@ -35,12 +35,27 @@ export function detailH(x, z, y, slope, seed = 0, gx = 0, gz = 0, res = 3, k = 1
 }
 /* Erosion-scale couloirs for the 20 m grid itself (so every LOD, 2 km and beyond included, carries them): fall-line ridged gullies of 240 m wavelength on steep faces. Adds in place. */
 export function ridgeGrid(h, n, CELL, HALF, seed, amp = 24, wl0 = 240, lo = 0.3, hi = 0.9) {
-  dirsBy.delete(seed + 77);
-  const hc = Float32Array.from(h), at = (i, j) => hc[Math.min(n - 1, Math.max(0, j)) * n + Math.min(n - 1, Math.max(0, i))];
-  const G = (x, z) => { const i = Math.round((x + HALF) / CELL), j = Math.round((z + HALF) / CELL); return [at(i + 2, j) - at(i - 2, j), at(i, j + 2) - at(i, j - 2)]; };
+  const hc = Float32Array.from(h), at = (i, j) => hc[Math.min(n - 1, Math.max(0, j)) * n + Math.min(n - 1, Math.max(0, i))], sd = seed + 77;
+  /* detailH with res = CELL written out for a whole grid: the directions of all pivot corners first, then only the octaves the grid can hold */
+  const p0 = Math.floor(-HALF / PV), np = Math.floor(HALF / PV) - p0 + 2, UX = new Float64Array(np * np), UZ = new Float64Array(np * np);
+  for (let b = 0; b < np; b++) for (let a = 0; a < np; a++) {
+    const i = Math.round(((a + p0) * PV + HALF) / CELL), j = Math.round(((b + p0) * PV + HALF) / CELL), gx = at(i + 2, j) - at(i - 2, j), gz = at(i, j + 2) - at(i, j - 2), l = hyp(gx, gz) || 1;
+    UX[b * np + a] = gx / l; UZ[b * np + a] = gz / l;
+  }
+  const OW = []; for (let o = 0, wl = wl0, a = amp; o < 4; o++, wl /= 2.2, a *= 0.5) { const w = sstep(4 * CELL, 8 * CELL, wl); if (w <= 0) break; OW.push(w * a); }
+  const no = OW.length, A = Float64Array.from({ length: n }, (_, i) => i * CELL - HALF), P = Int32Array.from(A, x => Math.floor(x / PV)), F = Float64Array.from(A, (x, i) => sstep(0, 1, x / PV - P[i]));
+  const corner = (o, x, z) => {
+    const ux = UX[o], uz = UZ[o]; let g = 0, fq = (x * -uz + z * ux) / wl0, fa = (x * ux + z * uz) / (wl0 * 4.7);
+    for (let k = 0; k < no; k++) { const r = rid(vn(fq, fa, sd + 500 + k * 5)); g += OW[k] * (r * r - 0.34); fq = fq * 2.2 + 5.1; fa = fa * 1.8 - 3.3; }
+    return g;
+  };
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const gx = (at(i + 2, j) - at(i - 2, j)) / (4 * CELL), gz = (at(i, j + 2) - at(i, j - 2)) / (4 * CELL);
-    h[j * n + i] += detailH(i * CELL - HALF, j * CELL - HALF, 0, Math.hypot(gx, gz), seed + 77, gx, gz, CELL, 1, G, wl0, amp, lo, hi);
+    const gx = (at(i + 2, j) - at(i - 2, j)) / (4 * CELL), gz = (at(i, j + 2) - at(i, j - 2)) / (4 * CELL), slope = Math.sqrt(gx * gx + gz * gz);
+    if (slope < lo * 0.999) continue;
+    const sl = hyp(gx, gz), st = sstep(lo, hi, sl); if (st <= 0) continue;
+    const x = A[i], z = A[j], fx = F[i], fz = F[j], o = (P[j] - p0) * np + P[i] - p0;
+    const g = (corner(o, x, z) * (1 - fx) + corner(o + 1, x, z) * fx) * (1 - fz) + (corner(o + np, x, z) * (1 - fx) + corner(o + np + 1, x, z) * fx) * fz;
+    h[j * n + i] += st * (0.5 + Math.min(sl, 1.6) * 0.6) * g;
   }
 }
 

@@ -30,10 +30,10 @@ const wrap = raw => new Proxy(raw, {
  },
  apply: (t, th, args) => t.__call(args),
 });
-const Mk = (op, inputs) => { const raw = function () {}; raw.__node = { id: serial++, op, inputs, gates: gates.slice() }; return wrap(raw); };
+const Mk = (op, inputs) => { const raw = function () {}; raw.__node = { id: serial++, op, inputs, gates: gates.slice() }; raw.__call = args => Mk('call:' + op, [raw, ...args]); return wrap(raw); };
 const N = n => (n && (typeof n === 'object' || typeof n === 'function') ? n.__node : undefined);
 /* the TSL functions */
-const fnNames = 'attribute vec3 vec2 vec4 float length vertexColor dot cross abs max step smoothstep mix bumpMap transformNormalToView dFdx dFdy mx_worley_noise_float mx_noise_vec3 uniform texture mx_noise_float'.split(' ');
+const fnNames = 'normalize attribute vec3 vec2 vec4 float length vertexColor dot cross abs max step smoothstep mix bumpMap transformNormalToView dFdx dFdy mx_worley_noise_float mx_noise_vec3 uniform texture mx_noise_float'.split(' ');
 const scope = {};
 for (const f of fnNames) scope[f] = (...args) => Mk('fn:' + f, args);
 scope.positionWorld = Mk('positionWorld', []);
@@ -54,7 +54,7 @@ const sc = new Proxy(scope, { has: (t, k) => typeof k === 'string' && !(k in glo
 const run = new Function('sc', `with (sc) { return (${body.replace(/^const groundNodes = /, '').replace(/;\s*$/, '')}); }`);
 const groundNodes = run(sc);
 const m = { color: { set() {} }, sheenColor: { r: 1, g: 1, b: 1 }, sheen: 1 };
-groundNodes(m, false, undefined);
+groundNodes(m, !!process.env.WIN, undefined);
 const outs = ['colorNode', 'normalNode', 'roughnessNode', 'emissiveNode', 'clearcoatNode', 'sheenNode'].map(k => m[k]).filter(Boolean);
 
 /* scenario: dist = distance to the camera (m), rock = rock mask > 0, far = the far canopy tier (dCam past FAR[0]) */

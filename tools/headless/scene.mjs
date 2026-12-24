@@ -13,6 +13,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { createCanvas, ImageData } from '@napi-rs/canvas';
 import { boot, step, readCanvas, syncPage, ready, issues, shutdown } from './app.mjs';
+import { guardStart, rest, peak } from './gpuSafe.mjs';
 
 const a = process.argv.slice(2),
  opt = (k, d) => (a.includes('--' + k) ? a[a.indexOf('--' + k) + 1] : d),
@@ -40,6 +41,8 @@ const say = s => process.stdout.write(s + '\n'); /* the harness keeps console fo
 const t0 = performance.now(),
  sec = () => ((performance.now() - t0) / 1000).toFixed(1) + ' s';
 
+await guardStart(); /* the kill switch: 60 % load, 230 W, 72 C */
+globalThis.__streamMs = 240000; /* the quick still waits this long for the 10 km forest to stream in; 20 s gave a map without trees */
 const fs = await boot({ width: W + 40, height: H + 40 }); /* the app keeps a 20 px margin round its view */
 if (!isFile && !fs.SCENES[name]) {
  say(`no scene "${name}". Scenes: ${Object.keys(fs.SCENES).join(', ')}`);
@@ -58,13 +61,13 @@ const frame = async () => {
  await dev.queue.onSubmittedWorkDone();
  const ms = performance.now() - t;
  DBG && say('frame ' + ms.toFixed(0) + ' ms');
- await sleep(REST);
+ await rest(REST);
  return ms;
 };
 await fs.setMode('edit');
 fs.applyState(st);
 fs.setView('cam');
-const rd = await ready({ timeout: 90000 }); /* trees, snow jobs, images, workers */
+const rd = await ready({ timeout: st.s?.world?.on ? 20000 : 90000 }); /* the 10 km forest only streams while frames are drawn: its workers stay busy here, and the quick still waits for them itself */ /* trees, snow jobs, images, workers */
 if (!rd.ok) say('not everything finished loading: ' + JSON.stringify(rd));
 if (fs.S().world?.on) {
  const m = fs.world(true); /* the 10 km world */
@@ -85,6 +88,7 @@ const aim = () => {
 aim();
 fs.lodNow?.();
 say(`scene built ${sec()}`);
+let refused = false;
 try {
 fs.layout();
 if (DBG) { const m = document.getElementById('main'), c = fs.renderer.domElement; say(`main ${m?.clientWidth}x${m?.clientHeight} inner ${innerWidth}x${innerHeight} canvas ${c.width}x${c.height} client ${c.clientWidth}x${c.clientHeight} panes ${JSON.stringify(fs.panes?.())}`); }
@@ -105,7 +109,7 @@ if (mode === 'draft' || mode === 'good') {
  /* the app's quick still drives its own frames, one after the other: give each the same rest */
  const q = dev.queue,
   done = q.onSubmittedWorkDone.bind(q);
- q.onSubmittedWorkDone = async () => (await done(), await sleep(REST));
+ q.onSubmittedWorkDone = async () => (await done(), await rest(REST));
  globalThis.__fsSync = syncPage; /* quick.js copies the finished frame to the CPU before its film finish (src/live/quick.js) */
  globalThis.__slowMs = 1e9; /* the rests are not a slow card: keep GI, fog volume and SSGI */
  const blob = await fs.quick({ preset: mode });
@@ -125,12 +129,14 @@ png = cv.toBuffer('image/png');
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, png);
 const s = [...times, 0].sort((x, y) => x - y);
-say(`${name} (${mode}${img.width ? ', ' + img.width + 'x' + img.height : ''}): ${png.length >> 10} KB, ${sec()} -> ${out}`);
+say(`${name} (${mode}${img.width ? ', ' + img.width + 'x' + img.height : ''}): ${png.length >> 10} KB, ${sec()}, GPU peak ${peak()[0]} % ${peak()[1]} W ${peak()[2]} C -> ${out}`);
 const bad = issues.filter(i => i.kind === 'error');
+refused = bad.some(i => /exceeds the maximum|pipeline creation failed|ValidationError|is invalid due to/i.test(i.msg)); /* the card refused a material: part of the scene is missing from the picture */
+if (refused) say('FAILED: the graphics card refused a material, part of the scene is missing');
 if (bad.length) say('errors:\n' + bad.slice(0, 8).map(i => ' - ' + i.msg.slice(0, 300)).join('\n'));
 } catch (e) {
  say('failed: ' + (e?.stack ?? e));
  issues.filter(i => i.kind === 'error').slice(0, 6).forEach(i => say(' - ' + i.msg.slice(0, 400)));
  await shutdown(1);
 }
-await shutdown(0);
+await shutdown(refused ? 1 : 0);

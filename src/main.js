@@ -34,6 +34,7 @@ import {
 } from 'three/tsl';
 import { float as tFloat, attribute as tAttr, texture as tTex, uv as tUv, positionLocal as tPos, sin as tSin, atan as tAtan, smoothstep as tSm, abs as tAbs } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
+import { needleLive, needleNodes, isNeedle } from './live/needleCut.js';
 import { lqPipe, LQE, LQT, LQA, LQB, LQD, LQTA } from './live/pipe.js';
 import { QK, quickSetup, finalOk } from './live/quick.js';
 import { FXT, ambT, fogDk } from './live/froxel.js';
@@ -100,7 +101,7 @@ import { ecam, pcam, ctlE, ctlC, renderer, scene, objs, tcam, sky, sun, canvas, 
 import { setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, Hg, Ht, snDepth } from './terrainField.js';
 import LOOK_BL from './gen/buildingLook.json' with { type: 'json' };
 import { waterMat, waterPT, buildShore, skirtMat, lkH, startLake, lakeAt, lakeEnd, waterY, lkHook } from './water.js';
-import { buildSnow, applyFog, fogFollow, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, AIR, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, FOGE, FTOP, FB0, snowMesh, applyClouds } from './fog.js';
+import { buildSnow, applyFog, fogFollow, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, AIR, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, FOGE, FTOP, FB0, snowMesh, applyClouds, syncFogEnergy } from './fog.js';
 import { vigA, VIG, setDenoise, applyArt, compose, grainTick, BW } from './film.js';
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
 import { PM, propMesh, clothMat } from './gen/propmats.js';
@@ -125,7 +126,7 @@ import { registry as nodeReg } from './graph/core/registry.js';
 import { groupVariant, groupShape, treeWorkers, treesAsync, treeNeed, treesWaiting, shapesFrom, shapesPrune } from './graph/sinks/groupGeo.js';
 import { MF } from './macro/field.js';
 import { worldChanged, macro, onMacro, buildWorld } from './macro/world.js';
-import { updateChunks, macroTrace, drawnH } from './macro/chunks.js';
+import { updateChunks, macroTrace, drawnH, riverMat } from './macro/chunks.js';
 import { wireMacro, worldGui, topY, groundH, groundFar, traceFar } from './macro/wire.js';
 import { spawnTreeWorker } from './graph/lib/treeSpawn.js';
 import { wireGraph } from './graph/ui/wire.js';
@@ -404,7 +405,7 @@ export const world = createWorld({
  ground: groundEnv,
  plantEnv,
  stands: lifeRows,
- terrainCtx: () => ({ S, createNoise2D, mul, terrain, shore, GT, snowLook, buildFar, Hg, tCol, carve, skirtMat, tf: { setNoise, setBank, setSink, scDec, getScKey: () => scKey, setScKey } }),
+ terrainCtx: () => ({ S, createNoise2D, mul, terrain, shore, GT, snowLook, buildFar, Hg, tCol, carve, skirtMat, riverMat, tf: { setNoise, setBank, setSink, scDec, getScKey: () => scKey, setScKey } }),
  waterCtx: () => ({ S, water, waterMat, waterPT,
   /* a rebuilt shore has new materials (skirtMat()): Live's nodes go back on */
   buildShore: T => {
@@ -433,6 +434,7 @@ const lifeHost = {
 setLifeSink(() => applied && world.life(lifeHost)); /* nothing to plant before a scene is built */
 export function buildTerrain() {
  world.terrain();
+ MF.win = (MF.win ?? 0) + 1; /* the window ground changed (grid, ribbons): apron and macro band are rebuilt from it (chunks.js updateChunks) */
  objs.children.forEach(o => {
   ground(o);
   build(o);
@@ -2627,7 +2629,7 @@ const ptQ = () => {
  const r = S.render;
  pt.renderScale = lo() ? 0.4 : r.draft ? 0.5 : 1;
  pt.maxBounces = fast() ? Math.min(r.bounces, 3) : r.bounces;
- pt.maxFogBounces = lo() ? Math.min(r.fogBounces, 1) : r.fogBounces;
+ pt.maxFogBounces = lo() ? Math.min(r.fogBounces, 1) : r.fogBounces; syncFogEnergy(LQSKY);
  pt.maxSamples = maxS();
 };
 const liveQ = () => {
@@ -2989,6 +2991,13 @@ const lqSheen = new Map(),
    [o.material].flat().forEach(m => {
     if (m?.userData.tslot && (m.alphaHash || m.userData.ah)) return lqSlot(m);
     if (!m || !(m.alphaTest > 0 || m.userData.at != null)) return;
+    if (isNeedle(m)) {
+     /* the needles have one rule for every scene (live/needleCut.js) */
+     if (lqWas === !!m.colorNode) return;
+     Object.assign(m, lqWas ? needleNodes(m) : { alphaTestNode: null, colorNode: null, opacityNode: null });
+     m.needsUpdate = true;
+     return;
+    }
     const w = lqWas && !m.alphaHash ? lqAN : null; /* hashed-alpha far twins already discard stochastically: a second noise cut thinned them twice */
     if (m.alphaTestNode === w) return;
     m.alphaTestNode = w;
@@ -3143,6 +3152,7 @@ function lqSync() {
  lqUI();
  if (on === lqWas) return;
  lqWas = on;
+ needleLive(on);
  lqFog();
  if (on && lqQ().gi !== false) {
   ensurePT();

@@ -98,6 +98,11 @@ const getSingleScatterAlbedoFn = wgslTagFn/* wgsl */`
 // were a transparent bounce each. Off (b.z = 0) every kernel behaves as before.
 //   a = ( extinction r, g, b at the base height, height falloff per metre ), b = ( base height y0, top y1, on, 0 ), c = ( single scatter albedo r, g, b, anisotropy )
 export const fogMain = { a: uniform( new Vector4() ), b: uniform( new Vector4() ), c: uniform( new Vector4() ) };
+// forest-studio: the fog's lost multiple scattering. A path out of fog bounces ends at its last vertex, which cut the light that fog of albedo 0.995
+// scatters on many more times (low fog rendered darker than Live's, which is the sky's own colour). xyz = the sky's mean radiance, w = the share of
+// it a thick fog returns (0 = off). The last vertex adds it times how thick the fog is above that vertex (1 - e^-optical depth to the top), so thin
+// high fog gets none and no light is made where there was no fog to scatter it
+export const fogEnergy = uniform( new Vector4() );
 // the layer's reach along a ray: the cylinder's radius (20 km, the distance its wall was)
 const FOG_MAIN_REACH = 20000;
 
@@ -181,8 +186,12 @@ export const setMediumRayFn = wgslTagFn/* wgsl */`
 // forest-studio: the optical depth of the first "dist" of the segment: the medium's own part over all of it, the main layer's part over its window
 const getMediumDepthFn = wgslTagFn/* wgsl */`
 
-	fn getMediumDepth( medium: ${ mediumStruct }, dist: f32 ) -> vec3f {
+	fn getMediumDepth( medium: ${ mediumStruct }, distance: f32 ) -> vec3f {
 
+		// forest-studio: a descending ray that found no surface has the far distance, where exp( - hb * dist ) overflows to infinity and a channel
+		// without the base extinction made 0 * inf = NaN: the weight of the segment was NaN and the pixel a white dot. Capped where the depth is
+		// already enormous (e^60), the transmittance is zero there as it was
+		let dist = select( distance, min( distance, - 60.0 / min( medium.hb, - 1e-30 ) ), medium.hb < 0.0 );
 		var depth = max( medium.extinction - medium.mx, vec3f( 0.0 ) ) * medium.hs * dist * ${ fogEFn }( medium.hb * dist );
 		let t1 = min( dist, medium.mtb );
 		if ( t1 > medium.mta ) {

@@ -2,7 +2,7 @@
 // -> froxel fog (sun shafts, height falloff) -> DOF + motion blur -> bloom -> TRAA -> light sharpen -> overlay mix.
 import { lampGlow } from './lampGlowPass.js';
 import * as THREE from 'three/webgpu';
-import { Fn, max, min, select, If, pass, mrt, output, normalView, diffuseColor, velocity, roughness, packNormalToRGB, unpackRGBToNormal, sample, vec2, vec3, vec4, mix, smoothstep, renderOutput, screenUV, screenSize, uniform, float, exp, dot, normalize, getViewPosition, convertToTexture, hash, fract, frameId, projectionDepth, screenCoordinate, materialAlphaTest, reflect, positionView, texture, rtt, uv, materialReference } from 'three/tsl';
+import { nodeObject, Fn, max, min, select, If, pass, mrt, output, normalView, diffuseColor, velocity, roughness, packNormalToRGB, unpackRGBToNormal, sample, vec2, vec3, vec4, mix, smoothstep, renderOutput, screenUV, screenSize, uniform, float, exp, dot, normalize, getViewPosition, convertToTexture, hash, fract, frameId, projectionDepth, screenCoordinate, materialAlphaTest, reflect, positionView, texture, rtt, uv, materialReference } from 'three/tsl';
 import { ssgi } from 'three/addons/tsl/display/SSGINode.js';
 import { ssr } from 'three/addons/tsl/display/SSRNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
@@ -16,14 +16,14 @@ import { multiBounceAO, SpecularAO_Lagarde } from './filament.js';
 import { FB0, FTOP, FKK, FOGD, FOGC, FOGH, FOGK, FOGCAP, FARK, BGF, BGD, BGS } from '../fog.js';
 import { valleyOff, cloudCover, cloudTex, CLT, CLD, CLY } from '../macro/atmos.js';
 import { S } from '../state.js';
+import { LQN, LQN0 } from './needleCut.js';
 import LQ from './quality.json' with { type: 'json' }; /* Live tuning start values (lqb, lqd, lqta, lqt) */
 
 /* tuning handles (console: (await import('/src/live/pipe.js')).LQT.giMax.value = ...). volAdd only acts in the volFog fallback (q.froxel false). Lamp glare (art 'Lamp glare' > 0): glowK / glowR = extra bloom strength / radius per unit glare, starK / starL = star ray strength / length (frame heights) */
 export const LQE = { env: 0 }; /* env light scale while the probe GI runs: 0, the probes carry the sky light (sky radiance on misses); the specular sky reflection comes back in the SSR blend, weighted by the probe sky visibility */
 /* per-pixel temporal noise threshold: alphaTestNode of the cards in Live, so TRAA resolves soft edges like the tracer's stochastic alpha (three r187 has no alphaHash on node materials) */
 /* white per-pixel hash + golden-ratio step per frame: interleaved-gradient noise here left its diagonal grid on far twig cards as a halftone hatch that the frame average never removed */
-const LQN0 = fract(hash(screenCoordinate.x.add(screenCoordinate.y.mul(4099)))); /* the same hash without the per-frame step: a fixed screen pattern */
-const LQN = fract(LQN0.add(float(frameId.mod(4096)).mul(0.6180339887)));
+/* LQN and LQN0 (the same hash without the per-frame step: a fixed screen pattern) live in needleCut.js, which has the needle cards' own rule */
 /* the tracer reads the needle alpha unfiltered (nearly 0 or 1), the raster reads a mip chain whose edge pixels are fractions: a threshold spread over 0..1 turns those fractions into a thin see-through crown. The threshold dithers around the 0.5 cut by +-band/2 instead (band 1 = the full 0..1 spread) */
 export const LQB = uniform(LQ.lqb); /* quality.json lqb 0: near cards cut at a fixed 0.5. The per-frame spread re-rolled which edge pixels of every near needle card were kept, and TRAA's neighbourhood clip let it through: half of the still-camera edge flicker on Forest Path (tools/live-audit/passes.py: edge flips 3.4% -> 1.8%). Far cards keep the full spread, their coverage needs it */
 export const LQD = { near: uniform(LQ.lqd.near), far: uniform(LQ.lqd.far), c: uniform(LQ.lqd.c), t: uniform(LQ.lqd.t ?? 1) }; /* t: 1 = the far cards' threshold re-rolls every frame, 0 = a fixed screen pattern (TRAA's jitter still moves the card under it) */ /* c: the far threshold's centre. Mips average the needles' soft alpha down below the tracer's full-res coverage, so 0.25 matched Render's crown coverage on sunny Hill Line (0.5 gave half) */ /* card distance (m) over which the threshold spread widens from LQB to the full 0-1 */
@@ -95,6 +95,13 @@ const fxPut = (cam, xy) => {
 };
 /* whether this lens blurs anything at this frame width: asked every frame, the blur's passes are skipped while it says no (camfx.js) */
 const lqDof = w => dofOn(S.cam.focal, S.cam.fStop, S.cam.focus, w);
+/* the macro ground's baked sky view (macro/skybake.js): the material's node m.lqSky (1 = open sky) read into the diffuse target's alpha. Thin foliage cards write 1 there; everything else 0.49 x (1 - sky view),
+   so a byte holds both (decoded below: a > 0.75 is a card). Materials without lqSky write 0. */
+class MatSky extends THREE.Node {
+ constructor() { super('float'); }
+ setup(builder) { return builder.material?.lqSky ?? float(1); }
+}
+const matSky = nodeObject(new MatSky());
 export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, gi = null, giReady = () => false, sky: SK = null }) {
  const rp = new THREE.RenderPipeline(renderer);
  const sp = pass(scene, cam);
@@ -102,7 +109,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  sp.setMRT(
   mrt({
    output,
-   diffuseColor: vec4(diffuseColor.rgb, materialAlphaTest.greaterThan(0).select(1, 0)) /* a: thin foliage card (alpha-tested), lit from both sides by the probes */,
+   diffuseColor: vec4(diffuseColor.rgb, materialAlphaTest.greaterThan(0).select(1, float(0.49).mul(float(1).sub(matSky)))) /* a: 1 = thin foliage card (alpha-tested), lit from both sides by the probes; else 0.49 x (1 - baked sky view) */,
    normal: vec4(packNormalToRGB(normalView), (() => { const road = materialReference('lqRoad', 'float'); const w = smoothstep(0.1, mix(float(0.35), LQT.ssrHi, road), roughness).oneMinus().mul(0.8).mul(materialReference('lqSSR', 'float')); return select(road.greaterThan(0.5), w.mul(0.19 / 0.8).add(0.81), w); })()) /* a (road pixels, the wet asphalt: 0.81 + weight x 0.19 / 0.8, above the 0.8 maximum of every other material; they alone use the wider ramp and the vertical streak): reflection weight, only low roughness (water, ice) reflects; kept in this attachment because 5 would exceed 32 bytes per sample */,
    velocity
   })
@@ -116,6 +123,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  const col = sp.getTextureNode('output');
  const depth = sp.getTextureNode('depth');
  const dif = sp.getTextureNode('diffuseColor');
+ const thinA = dif.a.greaterThan(0.75).select(1, 0), skyV = dif.a.greaterThan(0.75).select(float(1), float(1).sub(dif.a.div(0.49)).clamp(0, 1));
  const vel = sp.getTextureNode('velocity');
  const nrm = sp.getTextureNode('normal');
  const normal = sample(uv => unpackRGBToNormal(nrm.sample(uv)));
@@ -170,11 +178,11 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  let ind = null;
  const gk = uniform(0).onRenderUpdate(() => (gk.value = giReady() ? 1 : 0)); /* the probe GI and its contact shadows stay out until the GI cache is ready */
  if (q.gi && gi) {
-  probes = screenProbes({ renderer, cam, depthNode: depthP, normalNode: normal, colorNode: col, velocityNode: vel, cache: gi, thinNode: dif.a, cap: q.fxy ?? 1, cell: q.probeStore ? Math.round(16 * (q.fxy ?? 1)) : 16, store: q.probeStore ?? null }); /* probeStore: shared with this view's other pipeline (main.js lqStore) */
-  ind = dif.rgb.mul(probes.node.mul(LQT.giK).min(LQT.giMax)).mul(sky.oneMinus()).mul(gk); /* albedo x irradiance / pi; the scene colour has its env ambient and hemisphere bounce turned down while this runs */
+  probes = screenProbes({ renderer, cam, depthNode: depthP, normalNode: normal, colorNode: col, velocityNode: vel, cache: gi, thinNode: thinA, cap: q.fxy ?? 1, cell: q.probeStore ? Math.round(16 * (q.fxy ?? 1)) : 16, store: q.probeStore ?? null }); /* probeStore: shared with this view's other pipeline (main.js lqStore) */
+  ind = dif.rgb.mul(probes.node.mul(LQT.giK).min(LQT.giMax)).mul(multiBounceAO(skyV, dif.rgb)).mul(sky.oneMinus()).mul(gk); /* x the baked sky view with the multi-bounce curve on the albedo (macro ground only: others have skyV 1) */ /* albedo x irradiance / pi; the scene colour has its env ambient and hemisphere bounce turned down while this runs */
  }
  /* contact shadows take sun light out of the scene colour, which holds only the direct light while the probe GI runs (env and hemisphere are off then): what the sun map already shadowed is not darkened twice */
- if (q.contact && ind) c = c.mul(float(1).sub(contactShadow({ cam, sun, depthP, vp, camN, camF, nrm: unpackRGBToNormal(nrm.rgb), fade: LQT.cfa, thin: dif.a }).mul(sky.oneMinus()).mul(gk)));
+ if (q.contact && ind) c = c.mul(float(1).sub(contactShadow({ cam, sun, depthP, vp, camN, camF, nrm: unpackRGBToNormal(nrm.rgb), fade: LQT.cfa, thin: thinA }).mul(sky.oneMinus()).mul(gk)));
  if (q.ssgi) {
   const g = ssgi(col, depth, normal, cam);
   own.push(g);

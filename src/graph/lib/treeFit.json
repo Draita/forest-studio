@@ -27,12 +27,12 @@
   "height": 26.04,
   "whorls": {
    "lengthRel": 0.168,
-   "spacing": 0.578
+   "spacing": 0.4
   },
   "needles": {
-   "density": 6,
-   "length": 0.421,
-   "width": 0.351
+   "density": 3.5,
+   "length": 0.5,
+   "width": 0.42
   }
  },
  "aspen-small": {

@@ -6,7 +6,7 @@ import { rngInit, rand1, rand2, RNG_INDEX_RUSSIAN_ROULETTE, RNG_INDEX_MEDIUM_DIR
 import { rayDataStruct, traceQueuedRayStruct, RAY_QUEUE_LENGTH, SHADOW_RAY_QUEUE_LENGTH } from './structs.js';
 import {
 	mediumStruct, mediumStackStruct, addToMediumStackFn, removeFromMediumStackFn, getCombinedMediumFn, getSubsurfaceMediumFn,
-	isSubsurfaceMaterialFn, getShadowMediumStackFn, getShadowMediumDepthFn, sampleFogDistanceFn, setMediumRayFn,
+	isSubsurfaceMaterialFn, getShadowMediumStackFn, getShadowMediumDepthFn, sampleFogDistanceFn, setMediumRayFn, fogEnergy,
 } from '../../nodes/medium.wgsl.js';
 import { sampleHenyeyGreensteinFn, henyeyGreensteinPdfFn } from '../../nodes/sampling.wgsl.js';
 import { dispersionColorWeightFunc } from '../../nodes/material.wgsl.js';
@@ -185,6 +185,15 @@ export class MaterialKernel extends ComputeKernel {
 							scatterRec.color = vec3f( scatterRec.pdf );
 							isTerminated = fogBounces >= maxFogBounces;
 							fogBounces ++;
+
+							// forest-studio: the bounces this path would still have made, as the sky's light the fog around its last vertex returns (see fogEnergy)
+							if ( isTerminated && ${ fogEnergy }.w > 0.0 ) {
+
+								let hsV = exp( clamp( - medium.hk * ( input.origin.y - medium.hy ), - 60.0, 60.0 ) );
+								let tauUp = medium.extinction * hsV / max( medium.hk, 1e-6 );
+								emission = ${ fogEnergy }.xyz * ${ fogEnergy }.w * ( vec3f( 1.0 ) - exp( - tauUp ) ) * medium.albedo;
+
+							}
 
 							// forest-studio: the fog itself fills the denoiser's guides (its albedo, no normal, as the sky has). Left open, the guide
 							// showed whatever surface the path hit later, or the land behind the fog, and the denoiser painted it back in

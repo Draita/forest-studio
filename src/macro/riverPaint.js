@@ -166,9 +166,9 @@ const ripple = Fn(([P, s, c, pix]) => {
 export const riverNodes = P => {
  tex ??= makeTex();
  const s = texture(tex, uvAt(P.x, P.z)), pix = pixelM(positionWorld.sub(cameraPosition).length()),
-  c = channel(P, s, pix).toVar();
+  c0 = channel(P, s, pix).toVar();
  /* gravel lies only on nearly flat ground by the water: the bar fades out over the slope of the ground under it (normal y 0.90 to 0.965, 26 to 15 degrees) */
- c.w.assign(c.w.mul(smoothstep(0.9, 0.965, normalWorld.y)));
+ const c = vec4(c0.xyz, c0.w.mul(smoothstep(0.9, 0.965, normalWorld.y))).toVar(); /* not an assign: this runs outside an Fn, where it is dropped */
  const ed = edge(P, s, c, pix).toVar(), r = ripple(P, s, c, pix).toVar();
  const base = waterCol(P, c, pix), rimCol = vec3(0.8, 0.88, 0.96);
  /* the rim is ice on the snow side (paints over the ground), the wet line darkens the water at its edge */
