@@ -4,7 +4,7 @@
    the sun-shadow grid as a texture, and a discard where max(|x|, |z|) < 450 (the window draws there). Not built for the tracer: userData.noTrace, hidden while it walks the scene. */
 import { NF, FCELL, blur } from './fine.js';
 import * as THREE from 'three/webgpu';
-import { texture, attribute, vec3, vec2, uniform, positionWorld, normalWorld, cameraPosition, cameraViewMatrix, materialColor, materialNormal, materialClearcoat, float, smoothstep, mix, abs, max, step, length, vertexColor, dot, mx_noise_float, mx_noise_vec3, bumpMap, transformNormalToView, dFdx, dFdy, cross, Fn, If, vec4 } from 'three/tsl';
+import { texture, attribute, vec3, vec2, uniform, positionWorld, normalWorld, cameraPosition, cameraViewMatrix, materialColor, materialNormal, materialClearcoat, float, smoothstep, mix, abs, max, step, length, vertexColor, dot, mx_noise_float, mx_worley_noise_float, mx_noise_vec3, bumpMap, transformNormalToView, dFdx, dFdy, cross, Fn, If, vec4 } from 'three/tsl';
 import { snowMat, sssN } from '../snowmat.js';
 import { macro, mx, onMacro, onShade } from './world.js';
 import { MF } from './field.js';
@@ -13,7 +13,7 @@ import { ringTrace, shadowK } from './ring.js';
 import { riverNodes } from './riverPaint.js';
 import { rockTrace, rocksFollow } from './rockMesh.js';
 import { floorNodes, floorFollow } from './floor.js';
-import { canopyAt, CROWNS, onCrowns } from './canopy.js';
+import { canopyAt, canopyJob, CM, CROWNS, onCrowns } from './canopy.js';
 import { S as AS } from '../state.js';
 import { AS as ASSETS } from '../lib/tex.js';
 import LOOK from './presets/look.json' with { type: 'json' };
@@ -42,21 +42,43 @@ let book = null;
 let ver = -1;
 let lastSel = '';
 
-const fillShadow = a => (mx.shadow ? a.forEach((_, i) => (a[i] = Math.round(mx.shadow[i] * 255))) : a.fill(255));
+/* the ground's one world map (RGBA8, CM.N x CM.N texels of 8 m over the 10 km): R = the sun-shadow factor (the 20 m grid, bilinear), G / B / A = the far canopy's cover, conifer share and snag share (canopy.js
+   canopyJob, filled in slices by updateChunks). One texture for both, as the ground shader sits at the sampler limit. */
+const fillShadow = a => {
+ const M = CM.N, sh = mx.shadow;
+ if (!sh) return void a.forEach((_, i) => i % 4 || (a[i] = 255));
+ /* texel i's centre is macro x = -HALF + (i + 0.5) CELL_M; grid point g sits at -HALF + g CELL */
+ const ix = new Int32Array(M), fx = new Float32Array(M);
+ for (let i = 0; i < M; i++) {
+  const g = Math.min(N - 1.001, Math.max(0, ((i + 0.5) * CM.CELL) / CELL));
+  ix[i] = g | 0;
+  fx[i] = g - ix[i];
+ }
+ for (let j = 0; j < M; j++) {
+  const r0 = ix[j] * N, r1 = r0 + N, fz = fx[j];
+  for (let i = 0; i < M; i++) {
+   const a0 = ix[i], f = fx[i];
+   a[(j * M + i) * 4] = Math.round(((sh[r0 + a0] * (1 - f) + sh[r0 + a0 + 1] * f) * (1 - fz) + (sh[r1 + a0] * (1 - f) + sh[r1 + a0 + 1] * f) * fz) * 255);
+  }
+ }
+};
 const shadowTex = () => {
- const a = new Uint8Array(N * N);
+ const a = new Uint8Array(CM.N * CM.N * 4);
  fillShadow(a);
- const t = new THREE.DataTexture(a, N, N, THREE.RedFormat, THREE.UnsignedByteType);
- t.minFilter = t.magFilter = THREE.LinearFilter;
+ const t = new THREE.DataTexture(a, CM.N, CM.N, THREE.RGBAFormat, THREE.UnsignedByteType);
+ t.minFilter = THREE.LinearMipmapLinearFilter; /* a far pixel covers hundreds of metres: the mips average the cover and the shadow */
+ t.magFilter = THREE.LinearFilter;
+ t.generateMipmaps = true;
  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
  t.needsUpdate = true;
  return t;
 };
 /* sun shadow factor for a world xz: 1 in the sun, LOOK.shadow (x the sun's strength, shadowK) in the mountains' shadow, ramped in over 70-130 m from the camera: the near ground has the
    sun shadow map's own (+-60 m). Window and macro alike: the macro ground kept the full grid shadow and read darker than the window at their edge by the camera */
+/* the map's uv of a macro position: texel i's centre is (i + 0.5) / N of 2 HALF */
+const mapUV = (x, z) => vec2(x.add(HALF).div(2 * HALF), z.add(HALF).div(2 * HALF));
 const shade = sh => {
- /* grid point i sits at x = -HALF + i * CELL and texel i's centre is (i + 0.5) / N */
- const g = sh.sample(vec2(positionWorld.x.add(wxu).add(HALF).div(CELL).add(0.5).div(N), positionWorld.z.add(wzu).add(HALF).div(CELL).add(0.5).div(N))).r;
+ const g = sh.sample(mapUV(positionWorld.x.add(wxu), positionWorld.z.add(wzu))).r;
  const f = mix(shadowK, float(1), g); /* LOOK.shadow in a full sun, weaker under a weaker one (ring.js shadowK) */
  return mix(float(1), f, smoothstep(70, 130, length(positionWorld.xz.sub(cameraPosition.xz))));
 };
@@ -74,7 +96,8 @@ export const macroLit = () => {
  return shade(texture(shTex)).mul(slopeF()).mul(macroBright);
 };
 const FAR = LOD.canopy; /* canopy fade-in, m from the camera: from where the mid tier starts to thin (LOD.far, 1.5 km) to 200 m past where its trees are gone (LOD.fade, forest.js), 1.3 km soft, so the painted forest fills in what the thinned trees leave and no single dark tree stands on bare snow */
-const CAN_MIN = 600; /* chunks this size and up carry the canopy (they sit >= 1.5 km out); smaller ones keep cf = 0 (no cover) */
+const CSNOW = vec3(0.8, 0.84, 0.9); /* canopy.js SNOW */
+const CL = LOD.canopyLook; /* the far canopy's look (presets/lod.json canopyLook) */
 /* the crown colours (canopy.js CROWNS: the mid tier's bake means once it has them), uniforms so a new bake recolours the far canopy without a chunk rebuild */
 const CRU = { con: uniform(new THREE.Color()), brd: uniform(new THREE.Color()), sng: uniform(new THREE.Color()) };
 const setCRU = C => Object.keys(CRU).forEach(k => CRU[k].value.setRGB(...C[k]));
@@ -180,10 +203,21 @@ export const groundNodes = (m, win, tr) => {
     snow and meadow sit at 0.93-1, the forest floor at 0.7) the snow's sheen, clearcoat and subsurface glow go, so rock reads as rock and not as grey snow */
  /* far tier (plan 4b): the baked canopy `cf` = (cover, conifer share, snag share) fades in past the mid-tier trees (they fade out over the same 2.2-2.6 km):
     the crown colour over the ground tint by cover, as canopy.js canopyCol; under the crowns the snow's sheen and glow go as on rock */
- const far = smoothstep(FAR[0], FAR[1], length(positionWorld.xz.sub((tr ?? cameraPosition).xz))),
-  cf = win ? vec3(0) : attribute('cf', 'vec3'),
-  crown = mix(mix(CRU.brd, CRU.con, cf.y), CRU.sng, cf.z),
-  cov = cf.x.mul(far);
+ const dCam = length(positionWorld.xz.sub((tr ?? cameraPosition).xz)),
+  far = smoothstep(FAR[0], FAR[1], dCam),
+  Pm = positionWorld.add(vec3(wxu, 0, wzu)),
+  cm = win ? vec4(0, 0, 0, 0) : ((shTex ??= shadowTex()), texture(shTex).sample(mapUV(Pm.x, Pm.z))), /* G cover, B conifer share, A snag share (canopy.js canopyJob) at 8 m */
+  /* ragged stand edges: the cover threshold swings with 40 m and 11 m noise, so a stand's edge, a glade or a lone crown shows where the 8 m map only has a ramp. Dense ground (cover ~0.9) stays solid */
+  cnb = mx_noise_float(vec3(Pm.x.div(38), 1.7, Pm.z.div(38))).mul(0.7).add(mx_noise_float(vec3(Pm.x.div(11), 4.1, Pm.z.div(11))).mul(0.3)),
+  cthr = cnb.mul(CL.edge[1]).add(0.5),
+  cEff = smoothstep(cthr.sub(CL.edge[0]), cthr.add(CL.edge[0]), cm.g),
+  /* crowns: a lit top, dark between them (worley cells of ~6 m, more gap where the cover is thin); past gapFade they average out (sub-pixel) */
+  gapS = smoothstep(0.12, 0.7, mx_worley_noise_float(Pm.xz.div(CL.crown))).add(cm.g.oneMinus().mul(0.35)).min(1),
+  gapM = mix(float((CL.gap[0] + CL.gap[1]) * 0.5), mix(float(CL.gap[1]), float(CL.gap[0]), gapS), smoothstep(CL.gapFade[0], CL.gapFade[1], dCam).oneMinus()),
+  darkK = mix(float(1), float(CL.dark), smoothstep(CL.darkFrom[0], CL.darkFrom[1], dCam)),
+  dry = (c, k) => c.sub(CSNOW.mul(CL.snowOut)).max(0).div(1 - CL.snowOut).mul(k * (1 - CL.snow)).add(CSNOW.mul(CL.snow)), /* a crown's snow out (the mid tier's carry ~18 %), a dusting back */
+  crown = mix(mix(dry(CRU.brd, CL.brdK), dry(CRU.con, 1), cm.b), dry(CRU.sng, 1), cm.a).mul(gapM).mul(darkK),
+  cov = cEff.mul(far);
  /* sub-grid detail (world space, so it holds still when the camera moves; each octave fades out before it goes sub-pixel): ridged noise breaks the 20 m grid's
     smooth slopes into ribs and gullies (bump), and decides where the snow cover sheds to dark rock: faces over ~30 deg, sharp-edged, with snow kept in the
     gullies and on ledges. Snow reads blue-white under a grey sky, rock stays dark. */
@@ -420,6 +454,7 @@ function on() {
  wxu.value = macro.world.wx;
  wzu.value = macro.world.wz;
  refill();
+ canopyStart();
  grTex ??= gradTex();
  fillGrad();
  fnTex ??= fineTex();
@@ -477,30 +512,26 @@ function iceTint() {
  }
 }
 
-/* far canopy per vertex (cover, conifer share, snag share; the shader turns it into a colour, mkMat): canopyAt on every other vertex (17^2 of the 33^2,
-   ~0.6 ms), heights and slopes from the built vertices, bilinear in between; the skirt rows copy their edge vertex */
-const CH = (NC + 1) >> 1, cbuf = new Float32Array(CH * CH * 3), pre = { alt: 0, slope: 0, aspect: 0 };
-function canopyTint(cf, size) {
- const { pos, nor } = out;
- if (size < CAN_MIN) return cf.fill(0);
- const w = { ...macro.world, windDir: ((AS.wind?.dir ?? 0) * Math.PI) / 180 }, L0 = w.L0; /* windDir as forest.js worldOf: windthrow stripes line up with the mid-tier trees */
- for (let j = 0; j < CH; j++) for (let i = 0; i < CH; i++) {
-  const p = 2 * j * NC + 2 * i, ny = nor[p * 3 + 1], gx = -nor[p * 3] / ny, gz = -nor[p * 3 + 2] / ny;
-  pre.alt = pos[p * 3 + 1] + L0;
-  pre.slope = Math.hypot(gx, gz);
-  pre.aspect = (Math.atan2(-gx, gz) * 180 / Math.PI + 360) % 360;
-  const c = canopyAt(w, macro.S, pos[p * 3], pos[p * 3 + 2], pre);
-  cbuf.set([c.cover, c.con, c.snag], (j * CH + i) * 3);
+/* far canopy: no longer per vertex. The cover, conifer share and snag share live in the world map (shadowTex G / B / A, 8 m texels, canopy.js canopyJob) that groundNodes reads per pixel; cf stays a zero
+   attribute (tracer.js merges it) */
+const canopyTint = cf => cf.fill(0);
+let cjob = null, cUp = 0;
+/* a new world: the map is cleared and the job starts again (a 40 m picture in the first ~0.2 s of work, then every 8 m texel; ~1.56 M canopyAt, 3 ms a frame) */
+function canopyStart() {
+ const a = shTex.image.data;
+ for (let i = 0; i < a.length; i += 4) a[i + 1] = a[i + 2] = a[i + 3] = 0;
+ cjob = canopyJob({ ...macro.world, windDir: ((AS.wind?.dir ?? 0) * Math.PI) / 180 }, macro.S, a);
+ cUp = 0;
+}
+function canopyWork(ms) {
+ if (!cjob) return;
+ cjob.step(ms);
+ const t = performance.now();
+ if (cjob.done || t - cUp > 350) {
+  shTex.needsUpdate = true; /* uploads the map and its mips: 8 MB, so not every frame */
+  cUp = t;
+  if (cjob.done) cjob = null;
  }
- for (let j = 0; j < NC; j++) for (let i = 0; i < NC; i++) {
-  const a = Math.min(i >> 1, CH - 2), b = Math.min(j >> 1, CH - 2), fx = (i - 2 * a) / 2, fz = (j - 2 * b) / 2, p = j * NC + i;
-  for (let k = 0; k < 3; k++) {
-   const q = (b * CH + a) * 3 + k;
-   cf[p * 3 + k] = (cbuf[q] * (1 - fx) + cbuf[q + 3] * fx) * (1 - fz) + (cbuf[q + CH * 3] * (1 - fx) + cbuf[q + CH * 3 + 3] * fx) * fz;
-  }
- }
- const edge = [i => i, i => (NC - 1) * NC + i, i => i * NC, i => i * NC + NC - 1];
- for (let s = 0; s < 4; s++) for (let i = 0; i < NC; i++) for (let k = 0; k < 3; k++) cf[(NC * NC + s * NC + i) * 3 + k] = cf[edge[s](i) * 3 + k];
 }
 
 const out = { pos: null, nor: null, col: null, uv: null };
@@ -511,7 +542,7 @@ export function fillChunk(c, o, cf, can) {
  dres = c.size / 32;
  const r = buildChunk(Mice, MF.lyr, c.x0, c.z0, c.size, out);
  iceTint();
- canopyTint(cf, can ? CAN_MIN : c.size);
+ canopyTint(cf);
  return r;
 }
 function place(c) {
@@ -551,6 +582,7 @@ export function updateChunks(cam) {
   lastSel = '';
   changed = true;
  }
+ canopyWork(book.want.length - book.live.size > 40 ? 1 : 3);
  if (rocksFollow(cam)) changed = true;
  floorFollow(cam);
  const p = cam.position;

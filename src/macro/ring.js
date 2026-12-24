@@ -160,7 +160,7 @@ function ringLook(tr) {
   rockC = vec3(0.15, 0.147, 0.144).mul(b1.mul(3).add(b2.mul(2.5)).add(1).clamp(0.4, 1.8)),
   a = exp(dist.sub(4500).max(0).div(-AER.dist)).oneMinus(), haze = vec3(...AER.tint),
   /* open ground is snow, as inside 5 km; the forest stands on it in dark stands with ragged edges and clearings, not as one even tint */
-  wood = smoothstep(0.5, 0.62, fw.mul(0.62).add(mx_noise_float(vec3(P.x.div(900), 3.3, P.z.div(900))).mul(0.3)).add(mx_noise_float(vec3(P.x.div(210), 8.1, P.z.div(210))).mul(0.17)).add(b1.mul(0.5)).add(rib.mul(-0.06))).mul(smoothstep(0.03, 0.2, fw)).mul(0.8),
+  wood = smoothstep(0.5, 0.62, fw.mul(0.62).add(mx_noise_float(vec3(P.x.div(900), 3.3, P.z.div(900))).mul(0.3)).add(mx_noise_float(vec3(P.x.div(210), 8.1, P.z.div(210))).mul(0.17)).add(mx_noise_float(vec3(P.x.div(55), 2.3, P.z.div(55))).mul(0.1).add(mx_noise_float(vec3(P.x.div(17), 6.2, P.z.div(17))).mul(0.045)).mul(smoothstep(16000, 6000, dist))).add(b1.mul(0.5)).add(rib.mul(-0.06))).mul(smoothstep(0.03, 0.2, fw)).mul(0.8),
   gnd = tMix(vec3(...SNOWG), vec3(...FOREST).add(dF).mul(0.36), wood),
   c = tMix(gnd, rockC, rock).mul(tMix(0.8, 1.05, smoothstep(-1.1, 0.9, rib)));
  /* aerial perspective: lighter and bluer with distance (1 - e^(-d / AER.dist), counted from the 5 km edge: the ground inside it has none, so a start at the camera drew a tone step there), under the pipeline's own height fog */
