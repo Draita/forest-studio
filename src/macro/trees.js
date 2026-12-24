@@ -5,6 +5,7 @@ import { vn, SP, SPECIES } from '../gen/forest.js';
 import { mul } from '../lib/util.js';
 import SPZ from './presets/species.json' with { type: 'json' };
 import REG from './presets/regions.json' with { type: 'json' };
+import FORMS from '../gen/treeForms.json' with { type: 'json' };
 
 const cl = (v, a, b) => Math.min(b, Math.max(a, v));
 const ss = (a, b, x) => {
@@ -16,15 +17,22 @@ const fbm = (x, z, s) => vn(x, z, s) * 0.65 + vn(x * 2.1 + 7, z * 2.1, s + 1) * 
 const TAU = Math.PI * 2;
 export const ROW = 8; // [x, y, z, yaw, scale, shape, species, flags]; y = S.M (relative height)
 export const FLAG = { VET: 1, SNAG: 2, KRUM: 4, BIRCH_GROUP: 8, WIDE: 16 };
-export const SHAPES_PER_SPECIES = 3; // shape = species * 3 + 0..2; snag shapes are 15 and 16 (17 shapes in all)
+export const SHAPES_PER_SPECIES = 3; // shape = species * 3 + 0..2; snag shapes are 15 and 16; 17 = open grown spruce, 18 = young spruce (gen/treeForms.json): 19 shapes in all
+export const SHAPE_OPEN = FORMS.open.shape,
+ SHAPE_YOUNG = FORMS.young.shape;
+export const variantOf = shape => (shape === SHAPE_OPEN ? FORMS.open.variant : shape === SHAPE_YOUNG ? FORMS.young.variant : shape % SHAPES_PER_SPECIES); // the shape's index in its window layer (pts[6])
+export const SLEND = yi => 0.88 + 0.24 * fr(yi * 0.6180339 + 0.31); // slenderness of a tree from its quantised yaw (0-511): the width factor of its crown, the same in the chunk instances, the impostors and the window layers
+export const LEAN = yi => (fr(yi * 0.5698402909 + 0.43) - 0.5) * 0.1; // the lean of a tree in rad (+-2.9 deg) towards (-sin yaw, cos yaw), yaw = yi / 512 x TAU: the window layers' pts[5], the near meshes and the impostors
+export const TONE = yi => 0.95 + 0.1 * fr(yi * 0.7548776662 + 0.17); // the tone of a tree's crown, +-5 %
 const PAD = 6.5; // birch group radius: survivors this far outside the chunk can still spawn children inside it
 const BPAD = 5; // cells beyond the survivor pad, enough to see every blocker (7 m spacing max)
 const CELL = 2;
 const D = 8;
+const KX = 1.7; // the most the stand, hollow and treeline factors add to the density over the clump noise (the cheap early reject needs the bound)
 
 // clump noise of forest.js:143 plus 150 m stands and 600 m patches, normalised to mean 1 (sampled once, seed-free)
 const clump0 = (x, z, s) =>
- cl(0.55 + 0.45 * fbm(x / 26 + 3, z / 26, 33 + s), 0.1, 1) * cl(0.6 + 0.6 * fbm(x / 150, z / 150, 41 + s), 0.1, 1.5) * cl(0.65 + 0.7 * fbm(x / 600, z / 600, 47 + s), 0.1, 1.6);
+ cl(0.55 + 0.45 * fbm(x / 26 + 3, z / 26, 33 + s), 0.1, 1) * cl(0.6 + 0.6 * fbm(x / 150, z / 150, 41 + s), 0.1, 1.5) * cl(0.65 + 0.7 * fbm(x / 600, z / 600, 47 + s), 0.1, 1.6) * (0.2 + 0.8 * ss(-0.32, 0.05, fbm(x / 320 + 9 + vn(x / 55, z / 55, 57 + s) * 0.5, z / 320 + vn(x / 55 + 5, z / 55, 58 + s) * 0.5, 53 + s) + 0.1 * vn(x / 16, z / 16, 59 + s))); // + glades and ragged stand edges at 200-600 m
 let CM = 0;
 for (let n = 0; n < 4000; n++) CM += clump0(n * 37.31 + 11, n * 53.17 - 5000 * ((n * 7) % 13), 0);
 CM /= 4000;
@@ -55,6 +63,78 @@ function pickSpecies(u, aEff, water, burn) {
  return pick(Z.mid, v);
 }
 
+// stands of 60-300 m: age (0 young .. 1 old), a density patch (young stands dense, old ones open) and glades of 30-120 m with ragged edges (the 17 m term)
+export function standLite(x, z, s, flat, o) { // o = [age, dpatch, gl]
+ if (flat) return ((o[0] = 0.5), (o[1] = 1), (o[2] = 0), o);
+ const age = ss(-0.4, 0.4, 0.75 * vn(x / 120 + 31, z / 120, 211 + s) + 0.4 * vn(x / 47, z / 47 + 5, 213 + s));
+ o[0] = age;
+ o[1] = (1.3 - 0.55 * age) * cl(1 + 0.55 * vn(x / 85 + 7, z / 85, 217 + s), 0.45, 1.5) * 1.32;
+ o[2] = ss(0.3, 0.4, 0.8 * vn(x / 75 + 17, z / 75, 227 + s) + 0.2 * vn(x / 17, z / 17, 229 + s) + 0.04);
+ return o;
+}
+/* closed stands with clear edges (the audit: the forest was a scatter, 55-70 stems a ha on average, 6-9 % of the hectares closed): the stand strength q0 = clump x patch x (1 - glade) sharpens the density: weak spots
+   (q0 < 0.75) lose most of their trees (lone trees stay only where a stand thins out), strong ones gain up to 2.3x and stand 22 % closer: a quarter of the low ground closed at about 260 stems a ha, up to 530 */
+export const standBoost = q0 => {
+ const t = ss(STB[0], STB[1], q0);
+ return [STB[2] + (STB[3] - STB[2]) * t, 1 - STB[4] * t];
+};
+const STB = [0.75, 1.7, 0.03, 2.3, 0.22];
+/* forest belts: the large-scale structure of an alpine valley forest. b 0..1 is the share of a point that lies in a belt (a smooth 0.8 km noise with 240 m ragged edges, wider on north faces: nth = cos aspect,
+   +1 north): inside, the stand strength is lifted to BELT[0] (closed forest at the stand boost's top), glades are rarer (BELT[1]), meadows and the altitude thinning weaker (BELT[2]), and steep ground and avalanche
+   tracks (the open strips) tolerate more (groundOk). trees, canopyAt and the shader (through canopyAt's map) all read these, so they agree. */
+export const BELT = { on: true, win: [450, 900], q: 1.9, c: 0.85, gl: 0.7, soft: 0.7, thr: [-0.4, -0.1], north: 0.3, slope: [0.3, 0.4], rock: 0.2, av: 0.2, floor: 0.75, flat: 0.45, dens: 1.8, track: [0.0, 0.12, 200, 0.5] };
+export const beltAt = (x, z, s, nth) => {
+ if (!BELT.on) return 0;
+ const n = fbm(x / 800 + 13, z / 800, 91 + s) + 0.45 * vn(x / 230 + 3, z / 230, 93 + s);
+ return ss(BELT.thr[0] - BELT.north * nth, BELT.thr[1] - BELT.north * nth, n) * ss(BELT.win[0], BELT.win[1], Math.hypot(x, z)); // not in the 450 m window and the ring round it (the opening view keeps its forest)
+};
+// the ground a tree can stand on: water, steep ground, rock and avalanche tracks (belts allow steeper slopes and fewer tracks: b)
+/* avalanche tracks: clear strips running down the fall line from the gullies on slopes over about 30 degrees, 30-120 m wide, every 300-900 m (value noise stretched 5:1 along the fall line, in the frame of the local aspect) */
+export const trackAt = (x, z, s, aspDeg, slope) => {
+ if (!BELT.on || slope < BELT.track[3]) return 0;
+ const th = (aspDeg * Math.PI) / 180, sn = Math.sin(th), cs = Math.cos(th), along = x * sn - z * cs, across = x * cs + z * sn;
+ return ss(BELT.track[0], BELT.track[1], vn(across / BELT.track[2] + 17, along / (BELT.track[2] * 5), 97 + s)) * ss(BELT.track[3], BELT.track[3] + 0.1, slope) * ss(BELT.win[0], BELT.win[1], Math.hypot(x, z));
+};
+/* the slope the forest mask reads: over 60 m (a 20 m grid's slope jumps from cell to cell where the ground sits at one angle, and the threshold then flipped per cell: a lattice of dots) */
+export const slopeSm = (S, x, z) => Math.hypot(S.M(x + 30, z) - S.M(x - 30, z), S.M(x, z + 30) - S.M(x, z - 30)) / 60;
+export const groundOk = (water, slope, rock, av, b, alder, tr = 0) => {
+ const m = (alder ? ss(1, 2.5, water) : ss(2, 5.5, water)) * (1 - ss(0.75 + BELT.slope[0] * b, 0.97 + BELT.slope[1] * b, slope)) * (1 - ss(0.4 + BELT.rock * b, 0.7 + BELT.rock * b, rock)) * (1 - ss(0.3 + BELT.av * b, 0.6 + BELT.av * b, av));
+ // in a belt broken rock and short steep pitches between the trees do not end the forest: a floor under the water, true cliff and track tests
+ const open = 1 - BELT.flat * b * (1 - ss(0.05, 0.15, slope)); // the flat valley floor keeps meadows
+ return (1 - tr) * open * (b > 0 ? Math.max(m, BELT.floor * b * (alder ? ss(1, 2.5, water) : ss(2, 5.5, water)) * (1 - ss(1, 1.35, slope)) * (1 - ss(0.8, 0.95, rock)) * (1 - ss(0.55, 0.85, av))) : m);
+};
+// the stand strength 0..1 (smoothstep of q0) at a point: the growth form of a tree follows it (gen/treeForms.json pick)
+const tAt = (x, z, s, o, S) => {
+ standLite(x, z, s, false, o);
+ const b = S ? beltAt(x, z, s, Math.cos((S.aspect(x, z) * Math.PI) / 180)) : 0, t = ss(STB[0], STB[1], Math.max(clump(x, z, s) * o[1] * (1 - 0.97 * o[2]), b * BELT.q * (1 - BELT.gl * o[2])));
+ // the ground the forest stops at as well: water, rock and steep faces end a stand as sharply as a glade (chunkTrees mk)
+ return S ? t * groundOk(S.water(x, z), slopeSm(S, x, z), S.rock(x, z), 0, b, false, trackAt(x, z, s, S.aspect(x, z), slopeSm(S, x, z))) : t;
+};
+// the rest of the stand density factor (extra, <= KX): gullies (concave channels on steep ground), hollows denser, the treeline dissolving into clumps; cv: shelter()'s curvature at 70 m
+export function standFull(S, x, z, s, flat, TL, aT, slope, cv, isK, dpatch, gl, o) { // o = [extra, hollow, ridge, treeline share]
+ const gu = flat ? 0 : slope > 0.4 ? ss(0.7, 1.9, -(S.M(x, z) - (S.M(x + 14, z) + S.M(x - 14, z) + S.M(x, z + 14) + S.M(x, z - 14)) / 4)) * ss(0.4, 0.55, slope) : 0,
+  hol = flat ? 0 : ss(0, 24, -cv), // hollow 0..1
+  rdg = flat ? 0 : ss(6, 36, cv), // ridge 0..1
+  tlb = flat ? 0 : ss(-140, -5, aT - TL), // 0 well below the zone change .. 1 at it (aT: the wobbled altitude that switches to krummholz)
+  isl = tlb < 0.02 ? 1 : isK ? ss(-0.15, 0.2, vn(x / 14 + 41, z / 14, 233 + s) + 0.2) : ss(0.02, 0.3, vn(x / 16 + 41, z / 16, 233 + s) + 0.5 - 1.1 * tlb ** 1.3); // clumps of dwarfed trees
+ o[0] = cl(dpatch * (1 + 0.3 * hol) * (1 - 0.97 * gl) * (1 - gu) * (1 - tlb * 0.9 + tlb * 0.9 * isl), 0, KX);
+ o[1] = hol;
+ o[2] = rdg;
+ o[3] = tlb;
+ return o;
+}
+
+// shelter and altitude factor 0..1 on the tree density: crests and exposed shoulders thin out (curvature against the ground 70 m around), hollows and
+// valley sides keep their trees, the density falls toward the treeline from 450 m below it, steep ground thins before it goes bare.
+const EX = { r: 70, crest: [6, 36], alt: [-450, -60], slope: [0.5, 0.85] };
+export function shelter(S, x, z, alt, TL, slope, out, b = 0) {
+ const r = EX.r,
+  m = S.M(x, z),
+  cv = m - (S.M(x + r, z) + S.M(x - r, z) + S.M(x, z + r) + S.M(x, z - r)) / 4;
+ if (out) out[0] = cv;
+ return (1 - 0.92 * ss(EX.crest[0], EX.crest[1], cv)) * (1 - 0.75 * (1 - BELT.soft * b) * ss(EX.alt[0], EX.alt[1], alt - TL)) * (1 - 0.5 * ss(EX.slope[0], EX.slope[1], slope));
+}
+
 export function chunkTrees(world, S, x0, z0, size) {
  const { seed, cover, treeline: TL, windDir = 0 } = world,
   s = seed & 0xffff,
@@ -78,7 +158,11 @@ export function chunkTrees(world, S, x0, z0, size) {
  }
  const px = (i, o) => (ei0 + i + Dr[o]) * CELL;
  const pz = (j, o) => (ej0 + j + Dr[o + 1]) * CELL;
- const sv = [], // survivors in the pad: [x, z, species, pri, flags, k, shape, birchGroupSeed or -1]
+ const cvo = [0], // shelter's curvature out
+  SL = [0, 0, 0],
+  SF = [0, 0, 0, 0],
+  SQ = [0, 0, 0],
+  sv = [], // survivors in the pad: [x, z, species, pri, flags, k, shape, birchGroupSeed or -1]
   grid = new Map();
  for (let j = sj0 - ej0; j <= sj1 - ej0; j++) {
   for (let i = si0 - ei0; i <= si1 - ei0; i++) {
@@ -89,9 +173,11 @@ export function chunkTrees(world, S, x0, z0, size) {
     uSp = Dr[o + 4],
     uX = Dr[o + 6];
    const c = flat ? 1 : clump(x, z, s),
+    [age, dpatch, gl] = standLite(x, z, s, flat, SL),
     mead = meadow(x, z, s),
     mv = mead > 0.5 && uX < 2e-4; // a lone veteran in a meadow, about 1 per 2 ha
-   if (!mv && uDen >= cover * c) continue;
+   const bb = flat ? 0 : beltAt(x, z, s, Math.cos((S.aspect(x, z) * Math.PI) / 180)), glB = gl * (1 - BELT.gl * bb), q0 = Math.max(c * dpatch * (1 - 0.97 * gl), bb * BELT.q * (1 - 0.97 * glB)), [boost, dsc] = flat ? [1, 1] : standBoost(q0);
+   if (!mv && uDen >= cover * Math.max(c * dpatch * (1 - 0.97 * gl) * 1.3, bb * KX * BELT.c) * boost * BELT.dens) continue;
    const R = S.region(x, z),
     alt = S.alt(x, z),
     slope = S.slope(x, z),
@@ -110,16 +196,19 @@ export function chunkTrees(world, S, x0, z0, size) {
    const isK = fr(uSp * 53.1) * zf < kr * TLZ.krummholz * fade;
    const sp = isK ? 0 : pickSpecies(uSp, aEff, water, burn);
    // edges of contrast: water, rock/steep and avalanche gullies cut p to 0 over 3-6 m; meadows by noise
-   const mk = (sp === 4 ? ss(1, 2.5, water) : ss(2, 5.5, water)) * (1 - ss(0.75, 0.85, slope)) * (1 - ss(0.4, 0.7, rock)) * (1 - ss(0.3, 0.6, av));
-   let pn = c;
+   const slm = flat ? slope : slopeSm(S, x, z), mk = groundOk(water, slm, rock, av, bb, sp === 4, flat ? 0 : trackAt(x, z, s, S.aspect(x, z), slm));
+   // gullies: concave channels on steep ground carry no trees (snow slides down them); hollows and lower slopes are denser, ridges thinner
+   let pn = Math.max(c, BELT.c * bb);
    if (wt) pn *= 1 - DIS.windthrow.cut * ss(DIS.windthrow.band[0], DIS.windthrow.band[1], fbm((Math.cos(windDir) * x + Math.sin(windDir) * z) / DIS.windthrow.along, (-Math.sin(windDir) * x + Math.cos(windDir) * z) / DIS.windthrow.across, 83 + s));
    if (burn) pn *= DIS.burnDensity;
-   const p = cover * pn * R.density * zf * mk * (1 - mead);
+   const sh = shelter(S, x, z, alt, TL, slope, cvo, bb),
+    [extra, hol, rdg, tlb] = standFull(S, x, z, s, flat, TL, aT, slope, cvo[0], isK, dpatch, glB, SF),
+    p = cover * pn * R.density * zf * mk * (1 - mead * (1 - BELT.soft * bb)) * sh * extra * boost * (1 + (BELT.dens - 1) * bb);
    if (mv ? mk < 0.5 : uDen >= p) continue;
    // Matern II: any candidate (passed or not) with higher priority inside this candidate's spacing blocks it
    const spc = SP[SPECIES[sp]],
     matN = 0.5 + 0.5 * cl(fbm(x / 150, z / 150, 61 + s) * 2, -1, 1),
-    d = isK ? TLZ.krumSpacing : (spc.d[0] + (spc.d[1] - spc.d[0]) * Dr[o + 5]) * (0.85 + 0.15 * matN),
+    d = isK ? TLZ.krumSpacing : (spc.d[0] + (spc.d[1] - spc.d[0]) * Dr[o + 5]) * (0.85 + 0.15 * matN) * dsc,
     pr = Dr[o + 2],
     nc = Math.ceil(d / CELL) + 1;
    let blocked = false;
@@ -134,10 +223,14 @@ export function chunkTrees(world, S, x0, z0, size) {
     }
    }
    if (blocked) continue;
+   /* no lone tree on a rock summit: the ground 24 m away lies 12 m lower on average */
+   if (!flat && S.M(x, z) - (S.M(x + 24, z) + S.M(x - 24, z) + S.M(x, z + 24) + S.M(x, z - 24)) / 4 > 12) continue;
    // size: stand maturity, edge gradient (k x 0.6-1 where p is low), veterans x1.2-1.35
    let flags = isK ? FLAG.KRUM : 0,
-    hgt = spc.h * (HT.base[0] + HT.base[1] * (HT.mature[0] + HT.mature[1] * ss(HT.matureBand[0], HT.matureBand[1], fbm(x / 150, z / 150, 61 + s)))) * Math.exp(HT.jitter * (Dr[o + 6] * 2 - 1));
+    hgt = spc.h * (HT.base[0] + HT.base[1] * (HT.mature[0] + HT.mature[1] * 0.5) /* the old 150 m maturity noise is the stand age below */) * Math.exp(HT.jitter * (Dr[o + 6] * 2 - 1));
    hgt *= HT.edge[0] + HT.edge[1] * ss(HT.edgeBand[0], HT.edgeBand[1], pn * R.density);
+   // stand age (young stands low, old ones tall), taller in hollows, shorter on ridges and wind-exposed crests, dwarfed toward the treeline, young regrowth round glades
+   hgt *= 1.2 * (0.58 + 0.62 * age) * (1 + 0.18 * hol - 0.3 * rdg) * (1 - 0.55 * tlb) * (gl > 0.02 && gl < 0.98 ? 0.6 : 1) * Math.exp(0.16 * (fr(uX * 61.3) * 2 - 1));
    if (isK) hgt = TLZ.krumHeight[0] + TLZ.krumHeight[1] * fr(uX * 91.7);
    const u2 = fr(uX * 997.13),
     u3 = fr(uX * 7717.7);
@@ -152,11 +245,33 @@ export function chunkTrees(world, S, x0, z0, size) {
     const cv = (S.M(x + 8, z) + S.M(x - 8, z) + S.M(x, z + 8) + S.M(x, z - 8) - 4 * S.M(x, z)) / 64;
     snag = cv < -0.02;
    }
+   if (!snag && !isK && age > 0.45 && fr(uX * 443.1) < 0.012) snag = true; // a few standing dead
    if (snag) {
     flags |= FLAG.SNAG;
     shape = 15 + (u2 < 0.5 ? 0 : 1);
    }
-   const k = cl(hgt / spc.real, 0.1, 1.6),
+   /* growth form of a spruce from the stand strength round it: lone and edge trees are open grown (crown to the snow), a mantle of young trees stands within ~12 m of a stand edge,
+      inside the heights differ (a few emergent tops, some suppressed) */
+   let base = spc.real;
+   if (sp === 0 && !snag && !isK && !flat && !(flags & FLAG.VET)) {
+    const FP = FORMS.pick,
+     ts = tAt(x, z, s, SQ, S),
+     u = fr(uX * 131.7);
+    let pi = -1;
+    if (ts >= FP.weak) {
+     const a0 = fr(uX * 17.3) * TAU;
+     for (let i = 0; i < FP.probes.length && pi < 0; i++) for (let q = 0; q < 4; q++) if (tAt(x + Math.cos(a0 + q * 1.5708) * FP.probes[i], z + Math.sin(a0 + q * 1.5708) * FP.probes[i], s, SQ, S) < FP.edge) { pi = i; break; }
+    }
+    if (ts < FP.weak ? u < FP.lone : pi >= 0 && u < FP.young[pi] + FP.open[pi]) {
+     if (ts >= FP.weak && u < FP.young[pi]) (shape = SHAPE_YOUNG), (base = FORMS.young.height), (hgt = FP.youngH[0] + (FP.youngH[1] - FP.youngH[0]) * fr(uX * 53.3));
+     else shape = SHAPE_OPEN;
+    } else if (ts >= FP.weak && pi < 0) {
+     const w = fr(uX * 29.9);
+     if (w < FP.emergent[0]) hgt *= FP.emergent[1] + FP.emergent[2] * fr(uX * 71.9);
+     else if (w > 1 - FP.suppressed[0]) hgt *= FP.suppressed[1] + FP.suppressed[2] * fr(uX * 83.1);
+    }
+   }
+   const k = cl(hgt / base, 0.1, 1.6),
     clear = burn || pn * R.density < 0.3;
    const e = [x, z, sp, pr, flags, k, shape, !isK && !snag && clear && fr(uX * 53.9) < 0.35 ? Dr[o + 7] : -1];
    sv.push(e);
@@ -246,11 +361,11 @@ export function windowPts(world, S, tileX0, tileZ0, size, cap = 6000) {
    +rows[r + 4].toFixed(3),
    +((g() * 2 - 1) * 0.436).toFixed(3),
    +rows[r + 3].toFixed(3),
-   +((g() * 2 - 1) * 0.05).toFixed(4),
-   fl & FLAG.SNAG ? 100 + (rows[r + 5] - 15) : rows[r + 5] % SHAPES_PER_SPECIES,
-   +((0.9 + g() * 0.2) * w).toFixed(3),
+   +LEAN(Math.round((rows[r + 3] / TAU) * 512) & 511).toFixed(4),
+   fl & FLAG.SNAG ? 100 + (rows[r + 5] - 15) : variantOf(rows[r + 5]),
+   +(SLEND(Math.round((rows[r + 3] / TAU) * 512) & 511) * w).toFixed(3),
    +(0.85 + g() * 0.3).toFixed(3),
-   +((0.9 + g() * 0.2) * w).toFixed(3)
+   +(SLEND(Math.round((rows[r + 3] / TAU) * 512) & 511) * w).toFixed(3)
   ]);
  }
  return { cx, cz, groups, total: Math.min(n, cap) };

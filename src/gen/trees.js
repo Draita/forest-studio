@@ -3,6 +3,7 @@ import { Tree, TreePreset } from '@dgreenheck/ez-tree';
 import { createNoise3D, createNoise4D } from 'simplex-noise';
 import { coverTex, hNorm, AS } from '../lib/tex.js';
 import { tuft, TS } from './snow.js';
+import { hfOf } from '../graph/lib/barkTex.js';
 import { barkOn, barkUV, barkDense, barkSt, barkRelief, barkOf, BARKP } from './barkrelief.js';
 import HABITS from './treeHabits.json' with { type: 'json' };
 import TWIGS from './twigs.json' with { type: 'json' };
@@ -246,7 +247,7 @@ export function growConifer(H, r, twigs, wk = 0, snl = 0, br = 1) { // br: branc
  const j = rj(r), Y = [0, 1, 0], BR = [], LV = [], LU = [], LI = [], LF = [], SM = [], CN = [], lumps = [], gp = .5 * (H / 16) ** .3, jv = sstep(4, 1.5, H), cb0 = Math.min(H * j(.03, .13), 1.1) * (1 - jv), R0 = H / 66 * j(.85, 1.15), hz = (a, b = 0) => HZ(a, b, R0 * 977), rt = .004, F = H < 7 ? Math.max(.3, H / 7) : Math.max(1, H / 16) ** .7; // F: bigger trees, bigger sprays, same card count
  const full = j(.75, 1.3), crR = j(.75, 1.2) * (1 + .3 * jv), droop = j(.5, 1.15) * (1 - .7 * jv), thin = r() < .1, brk0 = r() < (sng ? .6 : .04), brk = wk ? wk === 3 : brk0, Ht = brk ? H * (wk === 3 ? j(.55, .78) : j(.8, .9)) : H, bd = [j(-1, 1), 0, j(-1, 1)], bt = j(.04, .12), asA = r() * 6.283, asK = j(.1, .45), shA = r() < .5 ? r() * 6.283 : NaN, wv = [j(1.5, 4), r() * 6.283, j(.08, .25)], dbl = r() < (H < 8 ? .15 : .05), gs = j(.8, 1.3), gc = [j(.25, .7), r() * 6.283, j(.15, .4)]; // character; gs, gc: the tree's whorl spacing and its good/lean growth-year cycles (bough rhythm differs tree to tree)
  const cq = mul(Math.round(R0 * 1e7) + 19), cbf = cq() < .3 ? .07 + .15 * cq() : .3 + .2 * cq(), cb = sng ? cb0 : Math.max(cb0, Math.min(H * cbf, 15) * (1 - jv)); // self-pruning: stand trees keep the live crown in the upper 50-70% (open-grown and edge trees carry it lower); own rng keeps the seed's tree
- const tr = y => R0 * Math.max(0, 1 - y / H) ** 1.1 * (1 + .55 * Math.exp(-y / (R0 * 3))) * (1 + .035 * Math.sin(y * 3.1 + hz(6) * 6.283) + .02 * Math.sin(y * 8.3 + hz(7) * 6.283)) + rt, /* butt flare + uneven annual growth */ nT = Math.max(16, Math.round(H / .3)), tp = [[0, 0, 0]]; let d = nrm3([j(-.02, .02), 1, j(-.02, .02)]);
+ const tr = y => .62 * R0 * Math.max(0, 1 - y / H) ** 1.1 * (1 + .55 * Math.exp(-y / (R0 * 3))) * (1 + .035 * Math.sin(y * 3.1 + hz(6) * 6.283) + .02 * Math.sin(y * 8.3 + hz(7) * 6.283)) + rt, /* butt flare + uneven annual growth */ nT = Math.max(16, Math.round(H / .3)), tp = [[0, 0, 0]]; let d = nrm3([j(-.02, .02), 1, j(-.02, .02)]);
  for (let k = 0; k < nT; k++) { d = nrm3(add3(add3(add3(d, [j(-1, 1), 0, j(-1, 1)], .012), Y, .04), bd, k > nT * .92 ? bt : 0)); tp.push(add3(tp[k], d, H / nT)); }
  { const sw = [hz(1) - .5, hz(2) - .5], ph = [hz(3) * 6.283, hz(4) * 6.283, hz(5) * 6.283, hz(8) * 6.283]; for (const p of tp) { const y = p[1], e = sstep(0, 2.5, y), kk = sstep(.8 * H, H, y); p[0] += e * sw[0] * H * .025 * (y / H) ** 1.6 + kk * Math.sin(y * 7 + ph[2]) * .03; p[2] += e * sw[1] * H * .025 * (y / H) ** 1.6 + kk * Math.sin(y * 8 + ph[1]) * .03; } } // a slight one-way sweep and a small leader kink: spruce stems are near straight, any wave along the height read as a wiggly trunk
  { const tq = brk ? tp.filter(p => p[1] <= Ht) : tp; BR.push({ pts: tq, rr: tq.map(p => tr(p[1])), lv: 0, brk, dead: sng }); }
@@ -610,8 +611,15 @@ const procBark = sp => BTX[sp] ??= (() => {
  };
  return { c: T(D, 1), n: T(N, 0), a: T(AR, 0), s: 2 };
 })();
-export const SCAN = barkOf('scan'), SCANA = barkOf('arm'), RY = barkOf('ry'), SCANT = {}, HGT = {}, scanBark = sp => BP[sp] ? procBark(sp) : SCAN[sp] && (SCANT[sp] ??= (() => {
- const L = (ch, srgb) => { const t = new THREE.TextureLoader().load(`${AS}textures/${SCAN[sp]}_${ch}_1k.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, RY[sp] ?? BARKP.default.ry); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; };
+/* the pine / spruce photo darkened in its cracks (its height field, gen/barkhf.json): the scan's cracks are as bright as its plates, a real trunk's are the darkest thing on it */
+const pineCracks = (x, w, h) => {
+ const hf = hfOf('Pine'), im = x.getImageData(0, 0, w, h), d = im.data;
+ if (!hf) return;
+ for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const f = 1 - .4 * (1 - sstep(.2, .6, hf((i + .5) / w, 1 - (j + .5) / h))), o = (j * w + i) * 4; d[o] *= f; d[o + 1] *= f; d[o + 2] *= f; }
+ x.putImageData(im, 0, 0);
+};
+export const SCAN = barkOf('scan'), SCANA = barkOf('arm'), RY = barkOf('ry'), SCANT = {}, HGT = {}, /* calm: the 10 km map's winter bark, the same photo at under half its colour (its orange plates glowed in grey light) */ scanBark = (sp, calm) => BP[sp] ? procBark(sp) : SCAN[sp] && (SCANT[sp + (calm ? '~' : '')] ??= (() => {
+ const L = (ch, srgb) => { const t = new THREE.TextureLoader().load(`${AS}textures/${SCAN[sp]}_${ch}_1k.jpg`, (calm || sp === 'Pine') && srgb ? t => { const { width: w, height: h } = t.image, c = Object.assign(document.createElement('canvas'), { width: w, height: h }), x = c.getContext('2d'); x.filter = `saturate(${sp === 'Pine' ? (calm ? .4 : .55) : .6})`; x.drawImage(t.image, 0, 0); if (sp === 'Pine') pineCracks(x, w, h); t.image = c; t.needsUpdate = true; } : undefined); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, RY[sp] ?? BARKP.default.ry); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; };
  return { c: L('diff', 1), n: L('nor_gl'), a: (SCANA[sp] || sp === 'Pine') && L('arm'), s: 1.3 }; // Pine (a spruce) wears the fir scan, arm = ao/roughness (its B is empty, so no HGT height)
 })());
 for (const sp of Object.keys(BP)) HGT[sp] = (u, v) => barkH(sp, u, v * RY[sp], sp === 'Pine' ? 2 : 3);

@@ -27,7 +27,8 @@ export function buildChunk(M, Y, x0, z0, size, out) {
     const p = j * NC + i, x = x0 + i * c, z = z0 + j * c, y = h(i, j), gx = (M(x + e, z) - M(x - e, z)) / (2 * e), gz = (M(x, z + e) - M(x, z - e)) / (2 * e), l = Math.hypot(gx, 1, gz);
     pos[p * 3] = x; pos[p * 3 + 1] = y; pos[p * 3 + 2] = z;
     nor[p * 3] = -gx / l; nor[p * 3 + 1] = 1 / l; nor[p * 3 + 2] = -gz / l;
-    const q = layerCol(y + Y.L0, Math.hypot(gx, gz), Y.expo(x, z), layerN(x, z), Y, Y.scree ? Y.scree(x, z) : 0, strataW(x, z));
+    const B = M.base || M, e2 = 24, sl2 = Math.hypot(B(x + e2, z) - B(x - e2, z), B(x, z + e2) - B(x, z - e2)) / (2 * e2); /* layer slope over ~50 m so 5-12 m gully detail does not flip snow/rock vertex by vertex */
+    const q = layerCol(B(x, z) + Y.L0, sl2, Y.expo(x, z), layerN(x, z), Y, Y.scree ? Y.scree(x, z) : 0, strataW(x, z));
     col[p * 3] = q[0]; col[p * 3 + 1] = q[1]; col[p * 3 + 2] = q[2];
     uv[p * 2] = .5 + x / 900; uv[p * 2 + 1] = .5 - z / 900;
     if (y < mn) mn = y; if (y > mx) mx = y;
@@ -42,8 +43,8 @@ export function buildChunk(M, Y, x0, z0, size, out) {
   return [mn - sk, mx];
 }
 
-/* quadtree over the macro grid (root centred at (cx, cz), 10 km): leaves where dist >= 2.5 * size or at the 312.5 m level; capped at `cap` leaves (coarser instead of more) */
-export const ROOT = 10000, MAXL = 5;
+/* quadtree over the macro grid (root centred at (cx, cz), 10 km): leaves where dist >= 2.5 * size or at the 39 m level (1.2 m cells, only right by the camera: 5 m cells showed as flat facets on bare rock); capped at `cap` leaves (coarser instead of more) */
+export const ROOT = 10000, MAXL = 8;
 /* gy = ground height under the camera (scene y): LOD distance uses the height above it */
 export function selectChunks(cx, cz, px, py, pz, cap = 320, gy = 150) {
   const dist = (x0, z0, s) => { const dx = Math.max(0, Math.abs(x0 + s / 2 - px) - s / 2), dz = Math.max(0, Math.abs(z0 + s / 2 - pz) - s / 2); return Math.hypot(dx, Math.max(0, py - gy), dz); };
@@ -51,11 +52,28 @@ export function selectChunks(cx, cz, px, py, pz, cap = 320, gy = 150) {
   const geo = n => { const s = ROOT / (1 << n.l); return [cx - ROOT / 2 + n.i * s, cz - ROOT / 2 + n.j * s, s]; };
   for (let lim = MAXL; lim >= 0; lim--) {
     const out = []; let ok = true;
-    const rec = n => { const [x0, z0, s] = geo(n); if (n.l < lim && dist(x0, z0, s) < 2.5 * s) for (let b = 0; b < 4; b++) rec({ l: n.l + 1, i: n.i * 2 + (b & 1), j: n.j * 2 + (b >> 1) }); else out.push(n); };
+    const rec = n => { const [x0, z0, s] = geo(n); if (n.l < lim && dist(x0, z0, s) < (n.l >= 7 ? 1.1 : n.l >= 6 ? 0.58 : n.l >= 5 ? 1.5 : n.l >= 4 ? 2 : 2.5) * s) for (let b = 0; b < 4; b++) rec({ l: n.l + 1, i: n.i * 2 + (b & 1), j: n.j * 2 + (b >> 1) }); else out.push(n); };
     rec(leaves[0]);
     if (out.length <= cap || lim === 0) { leaves = out; break; }
   }
   return leaves.map(n => { const [x0, z0, s] = geo(n); return { k: n.l + ':' + n.i + ':' + n.j, x0, z0, size: s, d: dist(x0, z0, s) }; }).sort((a, b) => a.d - b.d);
+}
+
+/* the coarse cover: every level-BASEL chunk of the 10 km (64 of 1250 m), wanted until the selection's chunks over it are live, so no frame looks into the mountains (same fields as selectChunks; the key has a b: a selected chunk of that level is another mesh) */
+export const BASEL = 3;
+export function baseChunks(cx, cz, px, py, pz, gy = 150) {
+  const s = ROOT / (1 << BASEL), out = [];
+  for (let j = 0; j < 1 << BASEL; j++) for (let i = 0; i < 1 << BASEL; i++) {
+    const x0 = cx - ROOT / 2 + i * s, z0 = cz - ROOT / 2 + j * s, dx = Math.max(0, Math.abs(x0 + s / 2 - px) - s / 2), dz = Math.max(0, Math.abs(z0 + s / 2 - pz) - s / 2);
+    out.push({ k: 'b' + BASEL + ':' + i + ':' + j, x0, z0, size: s, d: Math.hypot(dx, Math.max(0, py - gy), dz), base: true });
+  }
+  return out;
+}
+
+/* the wanted set: the selection plus every cover chunk that some selected chunk over it still misses (live: key -> item) */
+export function wantWithBases(sel, bases, live) {
+  const over = (a, b) => a.x0 < b.x0 + b.size && b.x0 < a.x0 + a.size && a.z0 < b.z0 + b.size && b.z0 < a.z0 + a.size;
+  return sel.concat(bases.filter(b => sel.some(w => over(w, b) && !live.has(w.k))));
 }
 
 /* Pure mesh bookkeeping for the chunk pool (Node-testable). Items are meshes ({ userData }); each is in exactly one place: `free` (a Set) or `live` (key -> item).

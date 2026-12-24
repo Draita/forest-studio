@@ -11,22 +11,33 @@ export const CHUNK = LOD.chunk,
  MID = LOD.mid, // mid tier reach
  FAR = LOD.far, // beyond this the mid tier keeps farKeep (50 %, by priority)
  BUDGET = LOD.budget, // impostor quads
- NS = 17, // shapes: 0-14 species x 3, 15-16 snags
+ NS = 19, // shapes: 0-14 species x 3, 15-16 snags, 17 open grown spruce, 18 young spruce
  TAU = Math.PI * 2;
 const THIN = LOD.thin;
 export const keyOf = (ix, iz) => ix + ',' + iz;
 const inWindow = (ix, iz) => ix * CHUNK >= -WIN && ix * CHUNK + CHUNK <= WIN && iz * CHUNK >= -WIN && iz * CHUNK + CHUNK <= WIN;
 
+const INT_PEN = 0.6, INT_MIN = +LOD.interiorMin || 6; // priority penalty and the trees a 20 m cell needs to count as closed
+const FOOT = 0.65; // m, the trunk's radius at the ground of a full-size tree (lod.js slimFoot)
 // one chunk -> { ix, iz, n, counts[NS], start[NS], data, bb }. data: n x [x, y, z, w] float32 sorted by shape, then priority (high first), so a prefix is a priority thinning.
 // w = yaw (9 bits) | scale k x 600 (10 bits) << 9, as an integer-valued float (exact below 2^24): the vertex shader splits it with mod / floor.
-export function buildChunk(world, S, ix, iz) {
+export function buildChunk(world, S, ix, iz, edge) {
  const rows = chunkTrees(world, S, ix * CHUNK, iz * CHUNK, CHUNK),
   idx = [];
  for (let i = 0; i < rows.length / ROW; i++) {
   const r = i * ROW;
-  if (Math.max(Math.abs(rows[r]), Math.abs(rows[r + 2])) >= WIN) idx.push(i);
+  /* world.fill: the editable window has no generated forest of its own, so the streamed one grows there too (forest.js fits it to the window's ground and objects) */
+  if ((world.fill || Math.max(Math.abs(rows[r]), Math.abs(rows[r + 2])) >= WIN) && !(edge && edge(rows[r], rows[r + 2]) < 2.5 + 5 * (Math.abs(Math.sin(rows[r] * 12.9898 + rows[r + 2] * 78.233) * 43758.5453) % 1))) idx.push(i); /* none within 2 m of the painted river's edge */
  }
- idx.sort((a, b) => rows[a * ROW + 5] - rows[b * ROW + 5] || rows.pri[b] - rows.pri[a]);
+ /* trees deep inside a closed stand are hidden by its edge trees from anywhere low or far: they sort behind the rest of their shape (priority - INT_PEN), so every thinning of a chunk (by distance, by the budget) takes them first.
+    Interior = the 20 m cells for 60 m round the tree all hold at least INT_MIN trees of this chunk (cells outside it count as empty). */
+ const CELLI = 20, NI = Math.ceil(CHUNK / CELLI), cellN = new Uint16Array(NI * NI), cx0 = ix * CHUNK, cz0 = iz * CHUNK, R3 = 2;
+ for (const i of idx) { const a = Math.floor((rows[i * ROW] - cx0) / CELLI), b = Math.floor((rows[i * ROW + 2] - cz0) / CELLI); if (a >= 0 && b >= 0 && a < NI && b < NI) cellN[b * NI + a]++; }
+ const dense = (a, b) => { for (let j = b - R3; j <= b + R3; j++) for (let i = a - R3; i <= a + R3; i++) if (i < 0 || j < 0 || i >= NI || j >= NI || cellN[j * NI + i] < INT_MIN) return false; return true; };
+ const key = new Float32Array(rows.length / ROW);
+ let ni = 0;
+ for (const i of idx) { const a = Math.floor((rows[i * ROW] - cx0) / CELLI), b = Math.floor((rows[i * ROW + 2] - cz0) / CELLI), inn = a >= 0 && b >= 0 && a < NI && b < NI && dense(a, b); key[i] = rows.pri[i] - (inn ? INT_PEN : 0); ni += inn ? 1 : 0; }
+ idx.sort((a, b) => rows[a * ROW + 5] - rows[b * ROW + 5] || key[b] - key[a]);
  const n = idx.length,
   data = new Float32Array(n * 4),
   counts = new Int32Array(NS),
@@ -35,8 +46,10 @@ export function buildChunk(world, S, ix, iz) {
  idx.forEach((i, j) => {
   const r = i * ROW,
    x = rows[r],
-   y = rows[r + 1],
-   z = rows[r + 2];
+   z = rows[r + 2],
+   T = S.top ?? S.M,
+   sl = Math.hypot(S.M(x + 1.5, z) - S.M(x - 1.5, z), S.M(x, z + 1.5) - S.M(x, z - 1.5)) / 3,
+   y = rows[r + 1] + T(x, z) - S.M(x, z) - rows[r + 4] * (0.35 + FOOT * Math.min(1.3, sl)); // the foot goes into the snow, deeper on a slope: its downhill edge must not hang in the air
   data.set([x, y, z, (Math.round((rows[r + 3] / TAU) * 512) & 511) | (Math.min(1023, Math.round(rows[r + 4] * 600)) << 9)], j * 4);
   counts[rows[r + 5]]++;
   bb[0] = Math.min(bb[0], x);
@@ -47,7 +60,7 @@ export function buildChunk(world, S, ix, iz) {
   bb[5] = Math.max(bb[5], z);
  });
  for (let s = 1; s < NS; s++) start[s] = start[s - 1] + counts[s - 1];
- return { ix, iz, n, counts, start, data, bb: n ? bb : [0, 0, 0, 0, 0, 0] };
+ return { ix, iz, n, counts, start, data, interior: ni, bb: n ? bb : [0, 0, 0, 0, 0, 0] };
 }
 
 // chunks worth loading around the camera (cx, cz) looking along (fx, fz): not in `have`, nearest first, weighted to the view direction
@@ -59,7 +72,7 @@ export function order(cx, cz, fx, fz, have, R = MID + CHUNK) {
    const mx = (ix + 0.5) * CHUNK,
     mz = (iz + 0.5) * CHUNK,
     d = Math.hypot(mx - cx, mz - cz);
-   if (d > R || Math.abs(mx) > EXT + CHUNK || Math.abs(mz) > EXT + CHUNK || inWindow(ix, iz) || have.has(keyOf(ix, iz))) continue;
+   if (d > R || Math.abs(mx) > EXT + CHUNK || Math.abs(mz) > EXT + CHUNK || (!have.fill && inWindow(ix, iz)) || have.has(keyOf(ix, iz))) continue;
    const c = d < CHUNK ? 1 : ((mx - cx) * fx + (mz - cz) * fz) / (d * fl);
    out.push({ ix, iz, s: d * (1.8 - 0.8 * c) });
   }
@@ -78,10 +91,11 @@ export function plan(recs, cam, planes, budget = BUDGET) {
   const b = rec.bb,
    d = Math.hypot(Math.max(b[0] - cam.x, 0, cam.x - b[3]), Math.max(b[2] - cam.z, 0, cam.z - b[5]));
   if (d > MID || (planes && !boxIn(b, planes))) continue;
-  const t = d > FAR ? LOD.farKeep : 1;
-  cand.push([rec, t]);
+  const t = 1 + (LOD.farKeep - 1) * Math.min(1, Math.max(0, (d - LOD.keepFrom) / (FAR - LOD.keepFrom))) ** LOD.keepPow; // thins from keepFrom to FAR (the painted canopy fades in over the same stretch), then keeps farKeep
+  cand.push([rec, t, d]);
   tot += rec.n * t;
  }
+ cand.sort((a, b) => a[2] - b[2]); // nearest first: a fresh write (and every compaction) lays the chunks front to back in the slot arrays, so early depth rejection of the alpha tested quads works from the near end
  const g = THIN.find(g => tot * g <= budget) ?? THIN.at(-1),
   out = new Map();
  for (const [rec, t] of cand) out.set(keyOf(rec.ix, rec.iz), { rec, frac: t * g });

@@ -1,7 +1,7 @@
 // node tools/graph/macro-forest-check.mjs : LRU, slot bookkeeping, culling counts, 150k impostor budget, windowPts -> layers, canopyAt determinism (stub sampler, no GPU)
 import { buildChunk, order, plan, LRU, Slots, Streamer, freezeWindowTrees, isEdited, keyOf, NS, BUDGET, CHUNK, MID, WIN } from '../../src/macro/forestCore.js';
 import { vn } from '../../src/gen/forest.js';
-import { canopyAt, canopyCol } from '../../src/macro/canopy.js';
+import { canopyAt, canopyCol, canopyJob, canopyRows } from '../../src/macro/canopy.js';
 import { chunkTrees, ROW } from '../../src/macro/trees.js';
 
 const fails = [];
@@ -123,10 +123,15 @@ ok(objs.length > 3 && n > 500 && n <= 6000 + 9 * 5, 'window layers ' + objs.leng
 let rowsOk = true;
 for (const [t, p, pos, rot] of objs) {
  rowsOk &&= t === 'trees' && p.count === p.pts.length && pos.length === 3 && rot === 0 && p.gen?.tile && p.gen.worldHash;
- for (const r of p.pts) rowsOk &&= r.length === 10 && r.every(Number.isFinite) && (r[6] < 3 || r[6] === 100 || r[6] === 101) && r[2] > 0 && Math.abs(r[0]) <= 150 && Math.abs(r[1]) <= 150;
+ for (const r of p.pts) rowsOk &&= r.length === 10 && r.every(Number.isFinite) && (r[6] < 3 || (r[6] < 5 && p.preset === 'Pine Large') || r[6] === 100 || r[6] === 101) && r[2] > 0 && Math.abs(r[0]) <= 150 && Math.abs(r[1]) <= 150;
 }
-ok(rowsOk, 'pts rows valid (10 numbers, shape 0-2 or 100-101, inside the tile)');
+ok(rowsOk, 'pts rows valid (10 numbers, shape 0-2, 3-4 (the spruce open grown and young forms) or 100-101, inside the tile)');
 ok(objs.every(o => !isEdited(o)), 'fresh layers read as unedited');
+{ // growth forms (gen/treeForms.json): the spruce layers carry open grown (variant 3) and young (variant 4, 9 m base height, 2-10 m trees) trees, slenderness and lean follow the yaw
+ const sp = objs.filter(o => o[1].preset === 'Pine Large').flatMap(o => o[1].pts), c3 = sp.filter(r => r[6] === 3).length, c4 = sp.filter(r => r[6] === 4);
+ ok(c3 > 0 && c4.length > 0 && c3 < sp.length * 0.5 && c4.every(r => r[2] * 9 >= 1.9 && r[2] * 9 <= 10.1), `window forms: ${c3} open grown, ${c4.length} young of ${sp.length} spruces`);
+ ok(sp.every(r => Math.abs(r[5]) <= 0.0501 && r[7] >= 0.87 && r[7] <= 1.13 * 1.45 && r[7] === r[9]), 'window trees: lean within 2.9 degrees, one slenderness for both horizontal scales');
+}
 const user = ['trees', { name: 'mine', preset: 'Ash Large', pts: [[0, 0, 1, 0, 0, 0, 0, 1, 1, 1]], count: 1 }, [0, 0, 0], 0];
 const ed = objs[0];
 ed[1].pts.pop();
@@ -149,6 +154,13 @@ for (const [cov, x0, z0] of [[0.6, 600, 0], [0.6, 2000, 800], [0.3, -1500, 3000]
  let e = 0, k = 0;
  for (let z = z0 + 2.5; z < z0 + 200; z += 5) for (let x = x0 + 2.5; x < x0 + 200; x += 5) (e += canopyAt(w, Sm, x, z).n), k++;
  ok(Math.abs(e / k / real - 1) < 0.15, `canopy trees/m2 ${(e / k).toFixed(4)} vs chunkTrees ${real.toFixed(4)} (cover ${cov}, ${x0}, ${z0})`);
+}
+{ // the canopy map job: a small grid (N 60, 40 m texels), the coarse pass first, then every texel; each texel = canopyAt at its centre
+ const g = { N: 60, CELL: 40, HALF: 1200, STRIDE: 5 }, data = new Uint8Array(60 * 60 * 4), w2 = { ...W, wx: 0, wz: 0 }, job = canopyJob(data, g);
+ for (const [st, j0, j1] of job.q) job.put(st, j0, canopyRows(w2, Sm, st, j0, j1, g));
+ let mism = 0;
+ for (let j = 0; j < 60; j += 7) for (let i = 0; i < 60; i += 7) { const c = canopyAt(w2, Sm, -1200 + (i + 0.5) * 40, -1200 + (j + 0.5) * 40), o = (j * 60 + i) * 4; if (Math.abs(data[o + 1] - Math.round(c.cover * 255)) > 1 || Math.abs(data[o + 2] - Math.round(c.con * 255)) > 1) mism++; }
+ ok(job.left === 0 && mism === 0 && data.some((v, i) => i % 4 === 1 && v > 100) && data.every((v, i) => i % 4 !== 0 || v === 0), `canopy map job: ${mism} texels differ from canopyAt, R channel untouched`);
 }
 const bare = canopyAt({ ...W, treeline: 300 }, Sm, 100, 100);
 ok(bare.n === 0 && bare.cover === 0, 'no canopy above the treeline');

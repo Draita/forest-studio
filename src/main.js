@@ -55,12 +55,13 @@ import { PhysicalCamera } from 'gpt/objects/PhysicalCamera.js';
 import 'gpt/webgpu/shims/PhysicalCameraShim.js'; // ray generation with depth of field (not pulled in by the direct WebGPUPathTracer import)
 import { wgslTagFn, rayStruct } from 'three-mesh-bvh/webgpu';
 import GUI from 'lil-gui';
+import { logSlider } from './ui/logSlider.js';
 import { createNoise2D } from 'simplex-noise';
 import { D2R, mul, sstep } from './lib/util.js';
 import { AS } from './lib/tex.js';
-import { LODK, lodV, lodGeo, cardLOD, woodLOD, blurMat } from './gen/lod.js';
+import { LODK, lodV, lodGeo, noFoot, slimFoot, cardLOD, woodLOD, blurMat } from './gen/lod.js';
 import { impostor, impGeo, impWait, impRelease } from './gen/impostor.js';
-import { macroForest, freezeWindowTrees } from './macro/forest.js';
+import { macroForest, freezeWindowTrees, LIFT, PINE_BARK } from './macro/forest.js';
 import { worldHash } from './macro/forestCore.js';
 import { PROPS, propC, propMake } from './gen/props.js';
 import { scatterInto } from './gen/scatterInto.js';
@@ -98,7 +99,7 @@ import { ecam, pcam, ctlE, ctlC, renderer, scene, objs, tcam, sky, sun, canvas, 
 import { setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, Hg, Ht, snDepth } from './terrainField.js';
 import LOOK_BL from './gen/buildingLook.json' with { type: 'json' };
 import { waterMat, waterPT, buildShore, skirtMat, lkH, startLake, lakeAt, lakeEnd, waterY, lkHook } from './water.js';
-import { buildSnow, applyFog, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, AIR, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, FOGE, FTOP, FB0, snowMesh, applyClouds } from './fog.js';
+import { buildSnow, applyFog, fogFollow, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, AIR, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, FOGE, FTOP, FB0, snowMesh, applyClouds } from './fog.js';
 import { vigA, VIG, setDenoise, applyArt, compose, grainTick, BW } from './film.js';
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
 import { PM, propMesh, clothMat } from './gen/propmats.js';
@@ -106,6 +107,7 @@ import { coverLook } from './gen/roadNode.js';
 import { buildStreets, wetRamp } from './gen/streets.js';
 import { isLit, lampDayGate, registerLampHeads } from './gen/lampGlowData.js';
 import KIT_STREET from './lib/streetKit.json' with { type: 'json' };
+import TREE_FORMS from './gen/treeForms.json' with { type: 'json' };
 import { setCrowd } from './lib/streetPeople.js';
 import { sceneHash } from './devhash.js';
 import { createWorld } from './graph/world.js';
@@ -122,7 +124,7 @@ import { registry as nodeReg } from './graph/core/registry.js';
 import { groupVariant, groupShape, treeWorkers, treesAsync, treeNeed, treesWaiting, shapesFrom, shapesPrune } from './graph/sinks/groupGeo.js';
 import { MF } from './macro/field.js';
 import { worldChanged, macro, onMacro, buildWorld } from './macro/world.js';
-import { updateChunks, macroTrace } from './macro/chunks.js';
+import { updateChunks, macroTrace, drawnH } from './macro/chunks.js';
 import { wireMacro, worldGui, topY, groundH, groundFar, traceFar } from './macro/wire.js';
 import { spawnTreeWorker } from './graph/lib/treeSpawn.js';
 import { wireGraph } from './graph/ui/wire.js';
@@ -165,6 +167,7 @@ export let grainC = null;
 
 if (location.hash === '#dev')
  window.fs = {
+  macro /* the 10 km world state (grid, H): a dev import() of world.js after an HMR update gets a separate, empty module */,
   ecam,
   pcam,
   ctlE,
@@ -190,6 +193,7 @@ if (location.hash === '#dev')
   scene,
   addObj: (...a) => addObj(...a),
   applyFog: () => applyFog(),
+  applySun: () => applySun() /* after a change of S.sun from the console or an audit script: light, sky and the macro shadow grid */,
   del: o => (del(o), commit()),
   gstore: () => [gst, gstore, cardG] /* the graph panel's store, this module's instance (a dynamic import gets an HMR twin) */,
   preview: (o, id) => {
@@ -1284,9 +1288,19 @@ const builders = {
    HJ = [1.9, 2.9, 3.9].map((x, n) => Math.round(Math.min(x, hw * [0.3, 0.42, 0.55][n]) * 10) / 10), // NJ juveniles grown at their own height (true young form, not a shrunk adult): a multi-stem bush and two saplings
    EC = N > 4 && V > 1 && NJ,
    /* every layer is grown from its species group (see graph/lib/treeGroups.js); dead snags stay legacy */
-   gv = (...a) => (a[2] >= 0 && kindOf(p) && (PROBE ? (PROBE.push(treeNeed(p, a[1], a[5], a[4])), PSTUB) : groupShape(p, a[1], a[5], a[4], { needleTex, frostTex, twigTex }))) || treeGeo(...a),
+   /* the macro forest's growth forms (gen/treeForms.json): the stand variants 0-2 of its generated spruce layers grow with the stand's crown base, 3 open grown, 4 young (own height), the same group, only gp and height differ */
+   FRM = p.gen && /^Pine/.test(p.preset) && !p.sk ? [...TREE_FORMS.stand.variants.map(variant => ({ ...TREE_FORMS.stand, variant })), TREE_FORMS.open, TREE_FORMS.young] : [],
+   fv = i => (i < V ? FRM.find(f => f.variant === i) : undefined),
+   formP = f => ({ ...p, gp: Object.fromEntries([...new Set([...Object.keys(p.gp ?? {}), ...Object.keys(f.gp)])].map(k => [k, { ...p.gp?.[k], ...f.gp[k] }])) }),
+   gv = (i, ...a) => {
+    const f = fv(i),
+     q = f ? formP(f) : p,
+     h = f?.height || a[5];
+    return (a[2] >= 0 && kindOf(q) && (PROBE ? (PROBE.push(treeNeed(q, a[1], h, a[4])), PSTUB) : groupShape(q, a[1], h, a[4], { needleTex, frostTex, twigTex }))) || treeGeo(...a);
+   },
    G = [...Array(V + NSG + NJ)].map((_, i) =>
     gv(
+     i,
      p.preset,
      p.seed + (i >= V + NSG ? i - NSG + NSG0 : i >= V + 2 ? i + 40 : i) * 17,
      i < V ? p.twigs : i < V + NSG ? -Math.max(p.twigs, 0.01) : p.twigs,
@@ -1302,12 +1316,12 @@ const builders = {
    TIX = G.map(() => []) /* instance j of shape s belongs to tree TIX[s][j]: the focus isolate hides the others */,
    HN = G.map(
     (g, i) =>
-     p.sk ? 1 : (i >= V + NSG ? HJ[i - V - NSG] / p.scale : hh ? hh / p.scale : (REAL[p.preset] ?? 12)) /
+     p.sk ? 1 : (i >= V + NSG ? HJ[i - V - NSG] / p.scale : fv(i)?.height || hh ? (fv(i)?.height || hh) / p.scale : (REAL[p.preset] ?? 12)) /
      (i < V || i >= V + NSG ? (g.b.boundingBox ?? (g.b.computeBoundingBox(), g.b.boundingBox)).max.y : hh || (REAL[p.preset] ?? 12))
    );
   if (PROBE || !N) return;
   windG(G, bc, p.snow ?? 0.5); // nature details: wind plastering
-  const bt = scanBark(p.preset.split(' ')[0]) || barkTex(p.preset.split(' ')[0]),
+  const bt = scanBark(p.preset.split(' ')[0], S.world.on && isConifer(p.preset)) || barkTex(p.preset.split(' ')[0]),
    bark = layerMat(o, 'bark', THREE.MeshStandardMaterial, {
     userData: { layer: 1 },
     vertexColors: true,
@@ -1468,6 +1482,8 @@ const builders = {
       j.map(x => +x.toFixed(4))
      )
    );
+   /* on the 10 km map a stand grows on slopes: the foot goes into the snow by the slope, as the macro forest's (forestCore.js), so its downhill edge does not hang in the air */
+   if (S.world.on) v.y -= sc * (0.3 + 0.65 * Math.min(1.3, Math.hypot(Ht(wx + 1.5, wz) - Ht(wx - 1.5, wz), Ht(wx, wz + 1.5) - Ht(wx, wz - 1.5)) / 3));
    q.setFromAxisAngle(Y, ro).premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(Math.cos(la), 0, Math.sin(la)), lt));
    M[s].push(new THREE.Matrix4().compose(v, q, new THREE.Vector3(sc * j[0], sc * j[1], sc * j[2])));
    TIX[s].push(i);
@@ -1490,7 +1506,7 @@ const builders = {
   o.userData.TM = V && G[0]?.grp && { M, Y: G.map(g => g.b.boundingBox?.max.y || 1), S: T.map(t => t[6]), V, hh, bc, mats: { b: bark, l: leaf || (gTw(G[0]) ? twP : null), t: twP, co: CONEM, s: (TSNOW ??= snowMat.clone()) } };
   G.forEach((g, i) =>
    [
-    [g.b, bark],
+    [S.world.on && isConifer(p.preset) ? slimFoot(g.b) : g.b, bark],
     /* a group broadleaf's shoot cards (g.l, twig texture) are its twig cards: drawn as twigs when the layer has no leaves */ ...(g.t ? [[g.t, twP]] : gTw(g) ? [[g.l, twP]] : []),
     ...(g.d
      ? [
@@ -1508,7 +1524,7 @@ const builders = {
        ]
      : []),
     ...(g.co ? [[g.co, (CONEM ??= new THREE.MeshStandardMaterial({ map: coneTex(), normalMap: coneTex().userData.nor, roughness: 0.85 }))]] : []),
-    ...(g.s ? [[g.s, (TSNOW ??= snowMat.clone())]] : []),
+    ...(g.s ? [[S.world.on ? noFoot(g.s) : g.s, (TSNOW ??= snowMat.clone())]] : []),
     ...(leaf ? [[g.l, leaf]] : [])
    ].forEach(([geo, mat, L = M[i]]) => {
     // editor-only LOD (the path tracer always gets the full trees): cards thinned and tubes/snow simplified past ~70 m at 50 mm
@@ -1519,6 +1535,8 @@ const builders = {
        h = a > 0.2 ? (rc() - 0.5) * 0.08 : 0;
       return new THREE.Color(v * (1 + h), v, v * (1 - h));
      }); // per-tree tint on every part (snow only faintly)
+    /* on the 10 km map the scene's own pines take the macro forest's tones, or they stand out of it */
+    if (S.world.on && isConifer(p.preset) && (mat === bark || (mat === leaf && mat))) C.forEach(c => c.multiply(mat === bark ? PINE_BARK : LIFT));
     lodInst(o, geo, mat, L, false, {
      k: 2,
      C,
@@ -1535,7 +1553,9 @@ const builders = {
         [g.co, CONEM]
        ].filter(([a, m]) => m && a?.attributes.position.count)
       ).get,
-      d: mat === bark
+      d: mat === bark,
+      form: fv(i)?.form ?? 0,
+      v: FRM.length && i < V ? i : undefined
      },
      ...((mat === tw || mat === twP || (mat === leaf && G[0].grp && !leaf.userData.leaf)) && { tb: mat }),
      /* group broadleaf shoot cards are the twig cards: same far hashed-alpha twin, or they fail alphaTest .5 on the mips and the crowns go bare */ ...(mat === leaf && G[0].grp && !leaf.userData.leaf && { mats: [leaf, far(leaf), far(leaf)] }),
@@ -2809,7 +2829,7 @@ const cardMats = on => {
  /* noImp stays on until cardMats(false): setScene reads materials asynchronously, and a LOD pass in between (a camera move, a layer the open queue builds late) put the impostor material (fwidth, illegal in compute) back */
  if (on) (noImp = true), scene.traverse(o => o.userData.lod && lodRec(o.userData.lod, lodP));
  else (noImp = false), (lodKey = ''); /* raster re-buckets impostors back */
- macroTrace(on);
+ macroTrace(on, traced() && pcam, renderer);
  macroForest.trace(on);
  noTrace(on);
  waterPT(on);
@@ -2849,7 +2869,7 @@ const cardMats = on => {
 /* setScene calls run one after another: two overlapping builds mutated cards and LOD under each other */
 let PTQ = Promise.resolve();
 const ptScene = () =>
- (PTQ = PTQ.catch(() => {}).then(wellsIdle).then(() => {
+ (PTQ = PTQ.catch(() => {}).then(wellsIdle).then(() => traced() && macroForest.ready(pcam)).then(() => {
   if (!traced()) return; /* left Render while queued: cardMats(true) would stick in the editor */
   lodTr = true;
   applyLOD(pcam);
@@ -3346,6 +3366,7 @@ const camSettled = () => {
   lifeD = (lastD ?? dv).clone();
  }
  lastD = dv;
+ fogFollow();
  /* view-tier jobs run when the camera settles: the life layer follows the camera past 15 m, and a turn past ~20 deg (the blown-snow veils are baked to the build camera's orientation) */
  if (lifeC && (pcam.position.distanceTo(lifeC) > 15 || (S.snowfall.blow && dv.dot(lifeD) < 0.94))) sched.request('view', lifeQ, 'life.view');
  aimSun();
@@ -4649,7 +4670,7 @@ export const dup = o => {
  cl.onChange(applyClouds);
  cl.close();
  const fg = w.addFolder('Fog volume');
- fg.add(FV, 'm', ...LIM.fog.density.map(fogVis2m).reverse().map(Math.round), 1).name('Visibility (m)');
+ logSlider(fg.add(FV, 'm', 3, 10000, 0.1)).name('Visibility (m)'); /* half of the slider is 3-50 m */
  fg.onChange(() => world.atmosphere('fog'));
  const wf = w.addFolder('Wind');
  wf.add(S.wind, 'sway', ...LIM.wind.sway, 0.05).name('Tree sway (0 = off)').onFinishChange(swaySync);
@@ -6685,8 +6706,10 @@ const flyable = () => mode === 'render' || hoverCam || (!multi() && view === 'ca
 const townLayers = () => objs.children.filter(o => o.userData.kind === 'town' && o.userData.townSink);
 /* ground cover keeps off every town layer's streets, plaza, footprints and yards (features/groundEnv.js plantEnv) */
 export const townNoGrow = (x, z) => townLayers().some(o => townNoGrowAt(o, x - o.position.x, z - o.position.z));
+/* Walk stands on the ground anywhere on the 10 km map (Ht alone is the 450 m window's: past it the camera sank under the terrain) */
+const standH = (x, z) => Math.max(groundH(Ht)(x, z), S.world.on ? drawnH(x, z) : -Infinity);
 const eyeLevel = () => {
- const dy = Ht(pcam.position.x, pcam.position.z) + S.cam.eye + (townLayers().some(o => townStreetAt(o, pcam.position.x - o.position.x, pcam.position.z - o.position.z)) ? 0.05 : 0) - pcam.position.y;
+ const dy = standH(pcam.position.x, pcam.position.z) + S.cam.eye + (townLayers().some(o => townStreetAt(o, pcam.position.x - o.position.x, pcam.position.z - o.position.z)) ? 0.05 : 0) - pcam.position.y;
  pcam.position.y += dy;
  ctlC.target.y += dy;
 };
@@ -6724,9 +6747,22 @@ function fly(dt) {
   }
  ctlC.target.add(d);
  if (S.cam.walk) eyeLevel();
+ else {
+  const up = standH(pcam.position.x, pcam.position.z) + 0.3 - pcam.position.y; /* flying never goes under the ground */
+  if (up > 0) (pcam.position.y += up, ctlC.target.y += up);
+ }
  flying = true;
  dirty('cam');
 }
+/* every frame on the 10 km map: whatever moved the camera (wheel, drag, a tile that loaded higher), it never stays in the ground; Walk keeps its eye height */
+const keepAbove = () => {
+ if (!S.world.on || mode !== 'edit' || !macro.S) return;
+ const up = standH(pcam.position.x, pcam.position.z) + (S.cam.walk ? S.cam.eye : 0.3) - pcam.position.y;
+ if (!(up > 0.02)) return;
+ pcam.position.y += up;
+ ctlC.target.y += up;
+ dirty('cam');
+};
 function flyEnd() {
  flying = false;
  camSettled();
@@ -7821,6 +7857,7 @@ const loopFn = t => {
  const dt = Math.min(0.1, (t - last) / 1000);
  last = t;
  fly(dt);
+ keepAbove();
  tweenStep();
  crowdLodTick(viewCam());
  if (tool?.type === 'sculpt' && tool.on) sculptAt(dt);

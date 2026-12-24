@@ -187,12 +187,36 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
    });
    return vec4(sAcc.div(sW.max(1e-3)), sA);
   })();
-  const sA = streak.a;
+  const sA0 = streak.a;
   /* firefly clamp: the mirror tap may not exceed ssrFF x the vertical local mean (+ ssrFB), so single bright texels stop speckling the wet road (quality.json lqt) */
   const tap = min(r.rgb, streak.rgb.mul(LQT.ssrFF).add(LQT.ssrFB));
   const rgbS = select(isRoad, max(tap, streak.rgb.mul(LQT.ssrSG)), r.rgb);
-  const refl = rgbS.div(wa.max(0.05)).div(float(1).sub(nov.mul(nov)).max(0.05));
-  const hit = sA.mul(20).min(1); /* r.a is the hit's world distance in metres (0 on a miss): a 5 cm hit counts in full */
+  const refl0 = rgbS.div(wa.max(0.05)).div(float(1).sub(nov.mul(nov)).max(0.05));
+  const hit0 = sA0.mul(20).min(1); /* r.a is the hit's world distance in metres (0 on a miss): a 5 cm hit counts in full */
+  /* the hit flag alone is a hard 0 / 1 on a half-res, stair-stepped grid: water showed pale sky fallback with dark islands of hits. Water and ice average the reflection over a disc
+     (12 gaussian taps on a golden-angle spiral, turned per pixel and per frame by interleaved gradient noise, so no contour lines: TRAA turns the dither into a smooth edge). Its radius follows the
+     roughness (3 px glossy, 17 px rough) and the hit distance (+8 px by 150 m). Each tap is premultiplied by its own hit, un-weighted by its own distance fade (1 - d / 400)^2 and fogged over its own
+     leg before it is averaged, so the colour and the flag move together. The wet road keeps its single tap and its streak path. */
+  const dfade = d => float(1).sub(d.div(400)).max(0.2).pow(2);
+  const fogd = (col, d) => mix(FC, col, exp(FDl.mul(FOGK).mul(d.min(FOGCAP)).negate()));
+  const soft = Fn(() => {
+   const cA = vec3(fogd(refl0.div(dfade(sA0)), sA0).mul(hit0)).toVar(), hA = float(hit0).toVar(), wS = float(1).toVar();
+   If(isRoad.not().and(wa.greaterThan(0.05)), () => {
+    const q = float(1).sub(wa.div(0.8)).clamp(0, 1), rad = float(3).add(q.mul(14)).add(smoothstep(5, 150, sA0).mul(8));
+    const ang0 = fract(float(52.9829189).mul(fract(dot(screenCoordinate.xy, vec2(0.06711056, 0.00583715)))).add(frameId.mul(0.61803399))).mul(6.2831853);
+    for (let i = 0; i < 12; i++) {
+     const rr = Math.sqrt((i + 0.5) / 12), w = Math.exp(-2 * rr * rr), th = ang0.add(i * 2.39996323);
+     const t = rt.sample(screenUV.add(vec2(th.cos(), th.sin()).mul(rr).mul(rad).div(screenSize))).level(0), h = t.a.mul(20).min(1).mul(w);
+     cA.addAssign(fogd(t.rgb.div(wa.max(0.05)).div(float(1).sub(nov.mul(nov)).max(0.05)).div(dfade(t.a)), t.a).mul(h));
+     hA.addAssign(h);
+     wS.addAssign(w);
+    }
+   });
+   return vec4(cA.div(hA.max(1e-3)), hA.div(wS));
+  })();
+  const roadF = fogd(refl0, sA0);
+  const rfl = select(isRoad, roadF, soft.rgb);
+  const hit = select(isRoad, hit0, soft.a);
   const rough = wa.div(0.8).oneMinus().mul(0.25).add(0.1);
   /* a miss reflects the sky (the env map is off in Live): sky radiance x haze along the reflected ray x sky visibility, which comes from the probes (their irradiance over the unoccluded sky irradiance) */
   let skyRefl = vec3(0);
@@ -214,8 +238,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const sao = q.ssgi ? SpecularAO_Lagarde(nov, aoV, rough) : float(1);
   const wf = fr.mul(wa.div(0.8)).mul(LQT.ssrK).mul(sao).clamp(0, 1);
   /* the reflected colour is fog-free (the MRT is): fog it over the reflected leg, r.a = the hit's world distance, at the layer's mean density as the sky haze above. Without it trees mirrored in the ice stayed dark speckles where the tracer shows pale haze */
-  const rT = exp(FDl.mul(FOGK).mul(sA.min(FOGCAP)).negate());
-  c = mix(c, mix(skyRefl, mix(FC, refl, rT), hit), wf);
+  c = mix(c, mix(skyRefl, rfl, hit), wf);
  }
  let vf = null;
  let fx = null;

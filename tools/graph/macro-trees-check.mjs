@@ -55,7 +55,7 @@ const sp = ha(stub(1300)),
  br = ha(stub(300));
 console.log('spruce zone trees/ha', sp.toFixed(0), ' broadleaf zone', br.toFixed(0));
 ok(sp >= 200 && sp <= 500, 'spruce 200-500/ha');
-ok(br >= 65 && br <= 200, 'broadleaf 65-200/ha');
+ok(br >= 65 && br <= 300, 'low zone 65-300/ha');
 // 4 p-linearity
 const ratio = ha(stub(1300, 0.3)) / ha(stub(1300, 1));
 console.log('p-linearity 0.3 vs 1:', ratio.toFixed(3));

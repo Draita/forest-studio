@@ -32,6 +32,7 @@ function course(p) {
  for (let q = p.next; q && !seen.has(q); q = q.next) seen.add(q), out.push(q);
  return out.map(q => [q.x, q.z, q.w]);
 }
+import { riverLine, makeHAt } from './riverLine.js';
 /* D8 steps are staircases at 45 degrees: a few moving-average passes, ends pinned */
 export function smooth(pts, passes = 4) {
  let P = pts;
@@ -58,7 +59,8 @@ export function windowRiver(g, wx, wz, maxPts = 200) {
  let best = null;
  for (const p of P.values()) if (inside([p.x - wx, p.z - wz], WIN) && (!best || p.w > best.w)) best = p;
  if (!best) return null;
- const C = smooth(course(best).map(([x, z, w]) => [x - wx, z - wz, w]));
+ /* the same line the painted river, the carved bed and the tree clearance use (riverLine.js), in window coordinates */
+ const C = riverLine(course(best), makeHAt(g.h, g.n, g.cell, g.half)).map(q => [q[0] - wx, q[1] - wz, q[2]]);
  /* the inside run that holds the widest point, with exact crossings on the edge */
  const i0 = C.reduce((m, q, i) => (inside(q, WIN) && (!inside(C[m], WIN) || q[2] > C[m][2]) ? i : m), 0);
  let a = i0;
@@ -78,23 +80,25 @@ export function windowRiver(g, wx, wz, maxPts = 200) {
 
 /* every course as one smoothed polyline [[x, z, w], ...] in macro coordinates (tributaries stop at their junction) */
 export function ribbons(g) {
- return (g?.rivers ?? []).filter(l => l.length > 2).map(l => smooth(l));
+ return g?.rl ?? (g?.rivers ?? []).filter(l => l.length > 2).map(l => smooth(l));
 }
 
 /* the ribbon mesh (riverMesh.js): positions and indices of every strip in scene coordinates, flat across at the lowest of M' on the centre and both banks + 0.25 m.
-   Half width 2-7 m, the window river's range (riverT clamps its width to 4-14 m), so the two match on the edge */
+   Half width from the line's own width (riverLine.js, 3.6-30 m full), the window river's range (riverT clamps its width to 4-30 m), so the two match on the edge */
 export function ribbonGeo(lines, M, wx, wz) {
  const P = [];
  const I = [];
  for (const l of lines) {
   const base = P.length / 3;
+  /* on a tight bend the inner bank stays inside the turn radius (also of the neighbours), or the strip folds over and faces down */
+  const HW = l.map((p, i) => { let w = p[2] / 2; if (i && i < l.length - 1) { const q = l[i - 1], r = l[i + 1], d1 = Math.hypot(p[0] - q[0], p[1] - q[1]), d2 = Math.hypot(r[0] - p[0], r[1] - p[1]), ang = Math.abs(Math.atan2((p[0] - q[0]) * (r[1] - p[1]) - (p[1] - q[1]) * (r[0] - p[0]), (p[0] - q[0]) * (r[0] - p[0]) + (p[1] - q[1]) * (r[1] - p[1]))); if (ang > 1e-3) w = Math.min(w, Math.max(.2, .12 * (d1 + d2) / ang)); } return w; }).map((w, i, A) => Math.min(w, A[Math.max(0, i - 1)] * 2.5, A[Math.min(A.length - 1, i + 1)] * 2.5));
   for (let i = 0; i < l.length; i++) {
    const a = l[Math.max(0, i - 1)];
    const b = l[Math.min(l.length - 1, i + 1)];
    const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
    const nx = -(b[1] - a[1]) / d;
    const nz = (b[0] - a[0]) / d;
-   const hw = Math.min(7, Math.max(2, l[i][2] / 2));
+   const hw = HW[i];
    const x = l[i][0] - wx;
    const z = l[i][1] - wz;
    const y = Math.min(M(x, z), M(x + nx * hw, z + nz * hw), M(x - nx * hw, z - nz * hw)) + 0.25;

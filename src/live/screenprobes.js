@@ -7,6 +7,7 @@
  * Contract (all buffers are those of the frame that was just rendered: call update() AFTER the scene pass):
  *   depthNode / colorNode / velocityNode: TextureNodes of the scene pass; normalNode: node with .sample(uv) -> view-space unit normal in .xyz.
  *   cache.sample(posW, nrmW) -> vec3 world radiance (DDGI); null -> ambient.
+ *   cache.far(posW, dir) -> vec3 radiance a ray that met nothing brings back from its end point (optional; default sample(posW, -dir)).
  *   bvhTrace(origin, dir, maxT) -> { hit, t, radiance } (object or TSL struct); null -> skipped.
  *   cache.ofs / cache.traceOfs(): a ray that leaves the screen is queued for the cache's BVH tracer (gi.js dg_ofs) and its texel rewritten with the result (merge).
  *   thinNode: 0..1 per pixel, thin foliage cards: part of their irradiance comes from the other side (cache.u.thin).
@@ -190,7 +191,7 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
           L.assign(fogged(colorNode.sample(huv).rgb, toW(vpos(huv))));
         }).Else(() => {
           const e = o.add(d.mul(maxT));
-          const far = () => (cache ? fogged(cache.sample(e, d.negate()), e) : ambient);
+          const far = () => (cache ? fogged(cache.far ? cache.far(e, d) : cache.sample(e, d.negate()), e) : ambient);
           if (bvhTrace) {
             const b = bvhTrace(o, d, maxT);
             If(pick(b, 'hit'), () => {
