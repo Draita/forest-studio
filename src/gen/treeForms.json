@@ -1,0 +1,101 @@
+{
+ "about": "Growth forms of the macro forest's conifer (the spruce, preset Pine Large) besides the stand tree (variants 0-2: crown in the upper part, bare lower trunk). Each form is one more variant of the same layer, grown by the same species group with other numbers: gp = node parameter overrides (silhouette crown base, whorl spacing), height = the variant's own height in m (0 = the preset's). shape = the macro shape id (trees.js, after the species shapes 0-14 and the snags 15-16), variant = its index in the layer (pts[6]), form = the id the impostor and Render picks use. Open grown: edge and lone trees keep the crown almost down to the snow. Young: the mantle of 2-10 m trees along a stand edge.",
+ "stand": {
+  "variants": [
+   0,
+   1,
+   2
+  ],
+  "form": 0,
+  "height": 0,
+  "gp": {
+   "silhouette": {
+    "crownBase": 0.24,
+    "crownBaseTo": 0.5
+   }
+  }
+ },
+ "open": {
+  "shape": 17,
+  "variant": 3,
+  "form": 1,
+  "height": 0,
+  "gp": {
+   "silhouette": {
+    "crownBase": 0.02,
+    "crownBaseTo": 0.09,
+    "profile": {
+     "pts": [
+      [
+       0,
+       0.95
+      ],
+      [
+       0.25,
+       0.86
+      ],
+      [
+       0.5,
+       0.66
+      ],
+      [
+       0.75,
+       0.36
+      ],
+      [
+       1,
+       0.06
+      ]
+     ]
+    }
+   },
+   "whorls": {
+    "spacing": 0.58
+   }
+  }
+ },
+ "young": {
+  "shape": 18,
+  "variant": 4,
+  "form": 2,
+  "height": 9,
+  "gp": {
+   "silhouette": {
+    "crownBase": 0,
+    "crownBaseTo": 0.06
+   }
+  }
+ },
+ "pick": {
+  "about": "chunkTrees: the form of a conifer from the stand strength t = smoothstep of q0 (trees.js STB) at the tree and at probes 7 and 13 m round it. Under weak: lone trees (t below it) are open grown. Edge: a probe on weak ground (t below edge) puts the tree in the mantle: young with the odds by distance, else open. Young trees are 2-10 m. Inside, heights differ: a few emergent tops, some suppressed.",
+  "weak": 0.5,
+  "edge": 0.38,
+  "lone": 0.85,
+  "probes": [
+   7,
+   13
+  ],
+  "young": [
+   0.45,
+   0.2
+  ],
+  "open": [
+   0.3,
+   0.3
+  ],
+  "youngH": [
+   2,
+   10
+  ],
+  "emergent": [
+   0.07,
+   1.2,
+   0.14
+  ],
+  "suppressed": [
+   0.18,
+   0.7,
+   0.14
+  ]
+ }
+}

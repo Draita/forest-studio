@@ -16,6 +16,8 @@ import { Ht } from '../terrainField.js';
 import { setCrowns } from './canopy.js';
 import { buildSpruce, spruceMats, sprayAtlas, snowAmt, SNOW, NV } from './spruce.js';
 import LOD from './presets/lod.json' with { type: 'json' };
+import FORMS from '../gen/treeForms.json' with { type: 'json' };
+import { SHAPE_OPEN, SHAPE_YOUNG, SLEND, LEAN, TONE } from './trees.js';
 import { NS, keyOf, order, plan, LRU, Streamer, freezeWindowTrees as freeze } from './forestCore.js';
 
 const CAP = 48000, // instances per shape buffer (16 B each)
@@ -70,7 +72,13 @@ const sm = new Streamer(CAP, {
 // ---- far trees: one camera-facing quad per instance, the silhouette is drawn in the fragment shader (no bakes, no grown shapes).
 // shape s = species * 3 + 0..2, 15 / 16 snags. Quad height = scale x the species' real height, width 0.6 x height.
 export const HCAP = s => (kindOf(s) ? 22 : 35); // realistic tallest tree per kind, m
-export const HT = s => REAL[SP[SPECIES[s < 15 ? (s / 3) | 0 : s - 15]].preset] ?? 12;
+/* the lean of a tree (trees.js LEAN, the window layers' pts[5]): its crown tilts a few degrees from the foot, towards (-sin yaw, cos yaw) */
+const tiltQ = new THREE.Quaternion(),
+ tiltA = new THREE.Vector3(),
+ leanQ = (q, w) => q.premultiply(tiltQ.setFromAxisAngle(tiltA.set(Math.cos(((w % 512) / 512) * Math.PI * 2), 0, Math.sin(((w % 512) / 512) * Math.PI * 2)), LEAN(w % 512)));
+/* the species of shape s: 0-14 three each, the snags 15-16 stand for the shape's own pick, 17 and 18 (the spruce's open grown and young forms) are the spruce */
+const spOf = s => (s < 15 ? (s / 3) | 0 : s > 16 ? 0 : s - 15);
+export const HT = s => (s === SHAPE_YOUNG ? FORMS.young.height : REAL[SP[SPECIES[spOf(s)]].preset] ?? 12);
 const nz = x => fract(sin(x.mul(12.9898)).mul(43758.5453));
 /* stochastic coverage noise, as Live's cards (live/pipe.js LQN): a white per-pixel hash stepped by the golden ratio each frame, so TRAA and the quick
    render's frame average resolve hashed coverage into smooth partial cover (a fixed pattern stayed a visible stipple). And the trees' fade-out over the far
@@ -295,7 +303,7 @@ export const snowNear = m => {
 };
 export const leafy = L => !L.own && !!(L.mat.alphaTest > 0 || L.mat.userData.at > 0);
 const light = e => e.parts.reduce((a, L) => a + (L.geo.index?.count ?? L.geo.attributes.position.count), 0);
-export const kindOf = s => (!mixed ? 0 : s > 14 ? 3 : SP[SPECIES[(s / 3) | 0]].far);
+export const kindOf = s => (!mixed ? 0 : s > 16 ? 0 : s > 14 ? 3 : SP[SPECIES[(s / 3) | 0]].far);
 // the window's tree shapes: one entry per impostor getter (shared by the shape's parts), adult crowns vs snags (no alpha-tested cards) vs juveniles (under 60 % of the layer's tallest)
 function windowShapes() {
  const m = new Map();
@@ -305,7 +313,7 @@ function windowShapes() {
   const P = L.par.userData.p?.preset;
   if (!P || L.par.userData.p.sk) return;
   let e = m.get(L.vox.get);
-  if (!e) m.set(L.vox.get, (e = { get: L.vox.get, P, par: L.par, cards: 0, h: 0, parts: [] }));
+  if (!e) m.set(L.vox.get, (e = { get: L.vox.get, P, par: L.par, cards: 0, h: 0, parts: [], form: L.vox.form ?? 0, v: L.vox.v }));
   e.parts.push(L);
   if (L.mat.alphaTest > 0 || L.mat.userData?.at) e.cards++;
   if (L.vox.d) e.h = (L.geo.boundingBox ?? (L.geo.computeBoundingBox(), L.geo.boundingBox)).max.y;
@@ -326,18 +334,26 @@ const bare = L => {
  BARE.set(L, (b = { ...L, geo: g, G: [g], lod: null }));
  return b;
 };
-export const grown = W => (ST.scene ? (W ?? windowShapes()).filter(e => e.adult && famOf(e.P) === 'Pine').sort((a, b) => light(a) - light(b)).slice(0, 6).map(e => ({ ...e, parts: e.parts.map(bare) })) : []);
+/* the stand shapes of a generated window (layers of freezeWindowTrees tag their variants: vox.v): variants 0-2, the three trees the window itself stands with (chunkTrees shape 0-2 = variant 0-2), one entry each */
+const standSet = W => [0, 1, 2].map(v => W.find(e => e.v === v && !e.form && famOf(e.P) === 'Pine')).filter(Boolean);
+export const grown = W => (ST.scene ? ((W ??= windowShapes()), standSet(W).length === 3 ? standSet(W).map(e => ({ ...e, adult: true, parts: e.parts.map(bare) })) : W.filter(e => e.adult && !e.form && e.v === undefined && famOf(e.P) === 'Pine').sort((a, b) => light(a) - light(b)).slice(0, 6).map(e => ({ ...e, parts: e.parts.map(bare) }))) : []);
+/* the window's open grown (form 1) or young (form 2) pine: the lightest of them, with its parts as grown() has them. null while the scene has none (forms go as the stand shapes then) */
+export const formShape = (f, W) => {
+ const e = (W ?? (ST.scene ? windowShapes() : [])).filter(e => e.form === f && famOf(e.P) === 'Pine').sort((a, b) => light(a) - light(b))[0];
+ return e ? { ...e, adult: true, parts: e.parts.map(bare) } : null;
+};
 export const chunksPT = () => (ST.on ? lru.values() : []);
 /* the scene has a pine layer: its trees are (or will be) the forest's, so nothing stands in for them meanwhile. The cone silhouettes flashed up between the first baked trees after every load */
 let pines = false;
 function pick(s, W) {
+ if (s >= SHAPE_OPEN) return formShape(s === SHAPE_OPEN ? FORMS.open.form : FORMS.young.form, W) ?? pick(s - SHAPE_OPEN, W);
  if (kindOf(s) === 0) {
   // the scene's own grown pines (whole tree, bark included) while it has any; the macro spruces of spruce.js only as the fallback. Each shape takes another of the six lightest (5 is coprime with 6), so neighbouring shapes do not repeat
   const P = grown(W);
   return P.length ? P[(s * 5) % P.length] : pines ? null : (SPR.v?.[s % NV] ?? null);
  }
  const k = kindOf(s),
-  fam = k === 3 ? null : famOf(SP[SPECIES[(s / 3) | 0]].preset),
+  fam = k === 3 ? null : famOf(SP[SPECIES[spOf(s)]].preset),
   ok = e => (k === 3 ? e.snag : k === 0 ? e.adult : e.adult || e.snag), // a leafless broadleaf has no cards (reads as a snag): its twig crown is the bake
   c = W.filter(e => ok(e) && famOf(e.P) === fam),
   f = c.length ? c : W.filter(e => ok(e) && (k === 3 || (famOf(e.P) === 'Pine') === (k === 0)));
@@ -390,6 +406,9 @@ function impMatFor(s) {
   nW = rw.mul(nq.x).add(uw.mul(nq.y)).add(vw.mul(nq.z)),
   r = nz(w.mod(512)),
   r2 = nz(w.div(512).floor()),
+  leanA = fract(w.mod(512).mul(0.5698402909).add(0.43)).sub(0.5).mul(0.1), // trees.js LEAN and TONE
+  tone = fract(w.mod(512).mul(0.7548776662).add(0.17)).mul(0.1).add(0.95),
+  slend = fract(w.mod(512).mul(0.6180339).add(0.31)).mul(0.24).add(0.88), // trees.js SLEND: the slenderness of this tree, as its window tree and near mesh have it
   dist = positionWorld.sub(cameraPosition).length(),
   /* coverage lift (thin needles and twigs bake as faint alpha, mips average it further) */
   cov0 = kd > 0 ? smoothstep(0.03, 0.3, A.a.mul(ml.mul(0.5).add(1.4))).mul(0.92) : kd === 0 ? A.a.mul(mix(mix(1.7, 3.4, smoothstep(40, 400, dist)), mix(1.05, 1.75, smoothstep(40, 260, dist)), U.spr)).min(1) : A.a.mul(ml.mul(0.35).add(1.3)).mul(COVK[kd]).min(1), // bare crowns: twig contrast, not haze
@@ -398,10 +417,10 @@ function impMatFor(s) {
   tier = fract(q.y.mul(r.mul(7).add(14)).mul(sin(q.y.mul(5).add(r2.mul(6))).mul(0.12).add(1)).add(ax.mul(r2.mul(1.8).add(1.6))).add(r.mul(5)).add(nz(q.x.mul(14).floor().add(q.y.mul(9).floor().mul(31.7)).add(r2.mul(40))).mul(0.35))),
   tierAmt = smoothstep(0.9, 0.5, vw.y).mul(smoothstep(0.22, 0.55, ax)), // the V cut is for a side view: it fades out looking down, and never crosses the crown's middle
   cov = cov0, // spruce: the bake of the real tree already has its gaps
-  tint = kd === 0 ? mix(float(1), r.mul(0.3).add(0.85), U.spr).mul(vec3(1, 1, 1)) : r.mul(0.3).add(0.85).mul(vec3(r2.mul(0.08).add(0.96), 1, float(1.04).sub(r2.mul(0.08)))), // per-tree tint, like the window's instance colours
+  tint = kd === 0 ? mix(tone, r.mul(0.3).add(0.85), U.spr).mul(vec3(1, 1, 1)) : r.mul(0.3).add(0.85).mul(vec3(r2.mul(0.08).add(0.96), 1, float(1.04).sub(r2.mul(0.08)))), // per-tree tint, like the window's instance colours
   mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
  // spruce: the 128 px bake cell loses about 7 % of the crown's width at the twig tips (measured near 44.3 vs impostor 41 of 128), so the card is 7 % wider
- mat.positionNode = placed(ctr.add(rw.mul(positionLocal.x.mul(U.R).mul(2).mul(sc).mul(kd === 0 ? mix(float(1), float(1.07), U.spr) : 1))).add(uw.mul(positionLocal.y.sub(0.5).mul(U.R).mul(2).mul(sc))));
+ mat.positionNode = placed(ctr.add(rw.mul(positionLocal.x.mul(U.R).mul(2).mul(sc).mul(slend).mul(kd === 0 ? mix(float(1), float(1.07), U.spr) : 1))).add(uw.mul(positionLocal.y.sub(0.5).mul(U.R).mul(2).mul(sc))).add(vec3(sin(yaw).negate(), 0, cos(yaw)).mul(sin(leanA)).mul(positionLocal.y.sub(0.5).mul(U.R).mul(2).mul(sc).mul(uw.y).add(U.yc.mul(sc)).max(0))));
  const cb0 = A.rgb.div(A.a.max(1e-3)).mul(tint),
   lum0 = cb0.dot(vec3(0.3, 0.59, 0.11)),
   /* the spruce bake is pale (needle card x snow, mean lum 0.8) where the window's trees read dark green: its tone is kept as the shading only, over the window's green; snow only on the brightest texels */
@@ -868,8 +887,8 @@ function nearLimbs(cp, off) {
     m = L.ms[v];
    if (cnt[v] >= LIMN) continue;
    const H = Math.min((Math.floor(w / 512) / 600) * HT(s), HCAP(s)) * (kindOf(s) === 1 ? 1 : 0.95);
-   nq.setFromAxisAngle(nY, ((w % 512) / 512) * TAU);
-   nm.compose(nv.set(b[i * 4], b[i * 4 + 1], b[i * 4 + 2]), nq, ns.set(H * (0.9 + 0.2 * ((w * 0.37) % 1)), H, H * (0.9 + 0.2 * ((w * 0.73) % 1))));
+   leanQ(nq.setFromAxisAngle(nY, ((w % 512) / 512) * TAU), w);
+   nm.compose(nv.set(b[i * 4], b[i * 4 + 1], b[i * 4 + 2]), nq, ns.set(H * SLEND(w % 512), H, H * SLEND(w % 512)));
    nm.toArray(m.instanceMatrix.array, cnt[v]++ * 16);
   }
   L.ms.forEach((m, v) => ((m.count = cnt[v]), (m.instanceMatrix.needsUpdate = true), (m.visible = cnt[v] > 0)));
@@ -936,9 +955,9 @@ function nearUpdate(cp, ca, changed) {
      w = b[i * 4 + 3],
      sc0 = Math.min((Math.floor(w / 512) / 600) * HT(s), HCAP(s)) / (ymax * (1 - cr)),
      sc = kindOf(s) ? Math.min(sc0, HCAP(s) / 25) : sc0; // the broadleaf bark mesh is natively 25 m: its total height must obey the cap
-    nq.setFromAxisAngle(nY, ((w % 512) / 512) * TAU);
+    leanQ(nq.setFromAxisAngle(nY, ((w % 512) / 512) * TAU), w);
     nv.set(b[i * 4], b[i * 4 + 1] - cr * ymax * sc, b[i * 4 + 2]);
-    ns.setScalar(sc);
+    ns.set(sc * SLEND(w % 512), sc, sc * SLEND(w % 512));
     nm.compose(nv, nq, ns).toArray(A, j * 16);
     const t = 0.85 + 0.3 * ((((w * 0.6180339) % 1) + 1) % 1);
     (kindOf(s) ? nc.setRGB(t, t * (0.97 + 0.06 * ((w * 0.3819) % 1)), t) : nc.setRGB(1, 1, 1)).toArray(Cc, j * 3);
@@ -958,7 +977,7 @@ function nearUpdate(cp, ca, changed) {
     im.instanceMatrix.array.set(A);
     const tn = leafy(L) ? LIFT : !L.own && L.vox?.d && kindOf(s) === 0 ? PINE_BARK : null;
     if (tn) for (let j = 0; j < nn; j++) tn.toArray(im.instanceColor.array, j * 3);
-    if (tn === LIFT && kindOf(s) === 0 && !L.own) for (let j = 0; j < nn; j++) im.instanceColor.array[j * 3] = LIFT.r * (1 + 0.04 * ((((b[l[j] * 4 + 3] * 0.7548776662) % 1) + 1) % 1 - 0.5)); // the snow amount of this tree, read by snowNear
+    if (tn === LIFT && kindOf(s) === 0 && !L.own) for (let j = 0; j < nn; j++) ((im.instanceColor.array[j * 3] = LIFT.r * (1 + 0.04 * ((((b[l[j] * 4 + 3] * 0.7548776662) % 1) + 1) % 1 - 0.5))), (im.instanceColor.array[j * 3 + 1] = LIFT.g * TONE(b[l[j] * 4 + 3] % 512)), (im.instanceColor.array[j * 3 + 2] = LIFT.b * TONE(b[l[j] * 4 + 3] % 512))); // the snow amount of this tree, read by snowNear
     else im.instanceColor.array.set(Cc);
     im.instanceMatrix.needsUpdate = im.instanceColor.needsUpdate = true;
     // first time: one far-away, tiny instance is drawn so the pipeline compiles now, not at the first near view

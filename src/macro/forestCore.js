@@ -11,7 +11,7 @@ export const CHUNK = LOD.chunk,
  MID = LOD.mid, // mid tier reach
  FAR = LOD.far, // beyond this the mid tier keeps farKeep (50 %, by priority)
  BUDGET = LOD.budget, // impostor quads
- NS = 17, // shapes: 0-14 species x 3, 15-16 snags
+ NS = 19, // shapes: 0-14 species x 3, 15-16 snags, 17 open grown spruce, 18 young spruce
  TAU = Math.PI * 2;
 const THIN = LOD.thin;
 export const keyOf = (ix, iz) => ix + ',' + iz;

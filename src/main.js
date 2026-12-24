@@ -107,6 +107,7 @@ import { coverLook } from './gen/roadNode.js';
 import { buildStreets, wetRamp } from './gen/streets.js';
 import { isLit, lampDayGate, registerLampHeads } from './gen/lampGlowData.js';
 import KIT_STREET from './lib/streetKit.json' with { type: 'json' };
+import TREE_FORMS from './gen/treeForms.json' with { type: 'json' };
 import { setCrowd } from './lib/streetPeople.js';
 import { sceneHash } from './devhash.js';
 import { createWorld } from './graph/world.js';
@@ -1286,9 +1287,19 @@ const builders = {
    HJ = [1.9, 2.9, 3.9].map((x, n) => Math.round(Math.min(x, hw * [0.3, 0.42, 0.55][n]) * 10) / 10), // NJ juveniles grown at their own height (true young form, not a shrunk adult): a multi-stem bush and two saplings
    EC = N > 4 && V > 1 && NJ,
    /* every layer is grown from its species group (see graph/lib/treeGroups.js); dead snags stay legacy */
-   gv = (...a) => (a[2] >= 0 && kindOf(p) && (PROBE ? (PROBE.push(treeNeed(p, a[1], a[5], a[4])), PSTUB) : groupShape(p, a[1], a[5], a[4], { needleTex, frostTex, twigTex }))) || treeGeo(...a),
+   /* the macro forest's growth forms (gen/treeForms.json): the stand variants 0-2 of its generated spruce layers grow with the stand's crown base, 3 open grown, 4 young (own height), the same group, only gp and height differ */
+   FRM = p.gen && /^Pine/.test(p.preset) && !p.sk ? [...TREE_FORMS.stand.variants.map(variant => ({ ...TREE_FORMS.stand, variant })), TREE_FORMS.open, TREE_FORMS.young] : [],
+   fv = i => (i < V ? FRM.find(f => f.variant === i) : undefined),
+   formP = f => ({ ...p, gp: Object.fromEntries([...new Set([...Object.keys(p.gp ?? {}), ...Object.keys(f.gp)])].map(k => [k, { ...p.gp?.[k], ...f.gp[k] }])) }),
+   gv = (i, ...a) => {
+    const f = fv(i),
+     q = f ? formP(f) : p,
+     h = f?.height || a[5];
+    return (a[2] >= 0 && kindOf(q) && (PROBE ? (PROBE.push(treeNeed(q, a[1], h, a[4])), PSTUB) : groupShape(q, a[1], h, a[4], { needleTex, frostTex, twigTex }))) || treeGeo(...a);
+   },
    G = [...Array(V + NSG + NJ)].map((_, i) =>
     gv(
+     i,
      p.preset,
      p.seed + (i >= V + NSG ? i - NSG + NSG0 : i >= V + 2 ? i + 40 : i) * 17,
      i < V ? p.twigs : i < V + NSG ? -Math.max(p.twigs, 0.01) : p.twigs,
@@ -1304,7 +1315,7 @@ const builders = {
    TIX = G.map(() => []) /* instance j of shape s belongs to tree TIX[s][j]: the focus isolate hides the others */,
    HN = G.map(
     (g, i) =>
-     p.sk ? 1 : (i >= V + NSG ? HJ[i - V - NSG] / p.scale : hh ? hh / p.scale : (REAL[p.preset] ?? 12)) /
+     p.sk ? 1 : (i >= V + NSG ? HJ[i - V - NSG] / p.scale : fv(i)?.height || hh ? (fv(i)?.height || hh) / p.scale : (REAL[p.preset] ?? 12)) /
      (i < V || i >= V + NSG ? (g.b.boundingBox ?? (g.b.computeBoundingBox(), g.b.boundingBox)).max.y : hh || (REAL[p.preset] ?? 12))
    );
   if (PROBE || !N) return;
@@ -1541,7 +1552,9 @@ const builders = {
         [g.co, CONEM]
        ].filter(([a, m]) => m && a?.attributes.position.count)
       ).get,
-      d: mat === bark
+      d: mat === bark,
+      form: fv(i)?.form ?? 0,
+      v: FRM.length && i < V ? i : undefined
      },
      ...((mat === tw || mat === twP || (mat === leaf && G[0].grp && !leaf.userData.leaf)) && { tb: mat }),
      /* group broadleaf shoot cards are the twig cards: same far hashed-alpha twin, or they fail alphaTest .5 on the mips and the crowns go bare */ ...(mat === leaf && G[0].grp && !leaf.userData.leaf && { mats: [leaf, far(leaf), far(leaf)] }),
