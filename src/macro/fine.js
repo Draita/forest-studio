@@ -187,7 +187,7 @@ function summitAretes(f, n, s, mtnH, WAR) {
   for (const [, pi, pj] of P) for (let j = Math.max(0, pj - 20); j <= Math.min(n - 1, pj + 20); j++) for (let i = Math.max(0, pi - 20); i <= Math.min(n - 1, pi + 20); i++) { const v = sstep(45, 95, Math.hypot(i - pi, j - pj) * FCELL); if (v < prot[j * n + i]) prot[j * n + i] = v; }
   /* how close to a cone is each summit: the spread of the heights on rings of 30 to 150 m around the top (azimuth), relative to the height of the top over the 150 m ring. A cone has none. */
   const cone = ([ht, pi, pj]) => { let sq = 0, m150 = 0; for (let r = 30; r <= 150; r += 20) { let sm = 0, s2 = 0; for (let q = 0; q < 24; q++) { const a = q * TP / 24, ii = Math.round(pi + r / FCELL * Math.cos(a)), jj = Math.round(pj + r / FCELL * Math.sin(a)); const v = ii >= 0 && jj >= 0 && ii < n && jj < n ? src[jj * n + ii] : ht; sm += v; s2 += v * v; } const mu = sm / 24; sq += Math.max(0, s2 / 24 - mu * mu); if (r === 150) m150 = mu; } return Math.sqrt(sq / 7) / Math.max(20, ht - m150); };
-  const report = [];
+  const report = [], topJobs = [];
   P.forEach(([ht, pi, pj], pn) => {
     const K = hs(pn, 1, s + 1301) > .45 ? 4 : 3, ph = TP * hs(pn, 2, s + 1301), amp = 95 + 60 * hs(pn, 3, s + 1301), rc = cone([ht, pi, pj]);
     let rim = 0, cnt = 0; for (let q = 0; q < 16; q++) { const a = q * TP / 16, ii = Math.round(pi + 60 * Math.cos(a)), jj = Math.round(pj + 60 * Math.sin(a)); if (ii >= 0 && jj >= 0 && ii < n && jj < n) { rim += src[jj * n + ii]; cnt++; } }
@@ -257,9 +257,29 @@ function summitAretes(f, n, s, mtnH, WAR) {
         f[c] -= dep * prot[c];
       }
     }
+    /* the top 30 % (20-80 m scale): a crest line instead of a point. The ground inside 110 m of the top is pulled towards a designed surface: along the crest (u) two or three uneven teeth with notches
+       between them (the top itself stays the highest, 5 m round it is untouched), across it (v) one side drops in a near-vertical face and the other is a ramp that climbs in steps. Moves are
+       capped at -45 m and +12 m, so it reads as a reshaping of the top and not a new mountain. */
+    if (pn < 3 || pn === 11) topJobs.push(() => { /* run after every summit: a later neighbour's cut (min with the old ground) would flatten what is added here */
+      const ph0 = pn === 0 ? 3.92 : TP * hs(pn, 70, s + 1320) /* the crest runs across the long view (WNW) for the first one */, cu = Math.cos(ph0), su = Math.sin(ph0), SD = hs(pn, 71, s + 1320) > .5 ? 1 : -1;
+      const nt = [[-30 - 14 * hs(pn, 72, s + 1320), 9 + 7 * hs(pn, 73, s + 1320), 10 + 9 * hs(pn, 74, s + 1320)], [26 + 18 * hs(pn, 75, s + 1320), 13 + 8 * hs(pn, 76, s + 1320), 16 + 12 * hs(pn, 77, s + 1320)], [-62 + 8 * hs(pn, 78, s + 1320), 8, 9]]; /* notch: centre along the crest, half width, depth */
+      const tl = [10 + 14 * hs(pn, 79, s + 1320), 16 + 14 * hs(pn, 80, s + 1320)]; /* how much lower the far teeth stand (west end, east end) */
+      const sv = [2.3 + .5 * hs(pn, 81, s + 1320), .62 + .15 * hs(pn, 82, s + 1320)], stp = [8 + 4 * hs(pn, 83, s + 1320), 13 + 5 * hs(pn, 84, s + 1320)]; /* slope of the steep face, of the ramp; ramp step height and tread */
+      const snap = Float32Array.from(f);
+      for (let j = Math.max(0, pj - 24); j <= Math.min(n - 1, pj + 24); j++) for (let i = Math.max(0, pi - 24); i <= Math.min(n - 1, pi + 24); i++) {
+        const dx = (i - pi) * FCELL, dz = (j - pj) * FCELL, rho = Math.hypot(dx, dz), wgt = sstep(5, 16, rho) * (1 - sstep(70, 112, rho)); if (wgt <= 0) continue;
+        const c = j * n + i, u = dx * cu + dz * su, v = (-dx * su + dz * cu) * SD;
+        let Ht = ht - (u < 0 ? tl[0] * sstep(0, -55, u) : tl[1] * sstep(10, 60, u)) - .3 * Math.abs(u);
+        for (const [uc, wn, dp] of nt) Ht -= 2.2 * dp * Math.pow(Math.max(0, 1 - Math.abs(u - uc) / wn), 1.3) * (1 - sstep(10, 40, Math.abs(v)));
+        let drop; if (v >= 0) drop = sv[0] * v; else { const a = -v, q = a / stp[1], k = Math.floor(q), fr = q - k; drop = sv[1] * a + stp[0] * (k + sstep(.6, 1, fr)) * .5; } /* the ramp: gentle slope plus a riser every tread */
+        const T = Math.min(ht, Ht - drop), d = Math.max(-45, Math.min(12, T - snap[c]));
+        f[c] = Math.min(ht, snap[c] + d * wgt);
+      }
+    });
   });
+  topJobs.forEach(fn => fn());
   /* the arêtes, shoulders and fans keep off the rivers: their cut fades out within 75 m of the water (the river bed is carved afterwards into whatever the field holds: a gully or an arête that ends in the bank was a 6-9 m spike) */
-  if (WAR) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const c = j * n + i; if (f[c] === src[c]) continue; const a = Math.min(N - 2, i / FR | 0), b = Math.min(N - 2, j / FR | 0), wa = bl2(WAR, b * N + a, sm3(i / FR - a), sm3(j / FR - b)); if (wa < 1) f[c] = src[c] + (f[c] - src[c]) * wa; }
+  if (WAR ) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const c = j * n + i; if (f[c] === src[c]) continue; const a = Math.min(N - 2, i / FR | 0), b = Math.min(N - 2, j / FR | 0), wa = bl2(WAR, b * N + a, sm3(i / FR - a), sm3(j / FR - b)); if (wa < 1) f[c] = src[c] + (f[c] - src[c]) * wa; }
   if (globalThis.ALAP) console.log('cone list', JSON.stringify(report));
 }
 

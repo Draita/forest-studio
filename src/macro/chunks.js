@@ -5,7 +5,7 @@
 import { NF, FCELL, FR, blur } from './fine.js';
 import * as THREE from 'three/webgpu';
 import { texture, attribute, vec3, vec2, uniform, positionWorld, normalWorld, cameraPosition, cameraViewMatrix, materialColor, materialNormal, materialClearcoat, float, smoothstep, mix, abs, max, step, length, vertexColor, dot, mx_noise_float, mx_worley_noise_float, mx_noise_vec3, bumpMap, transformNormalToView, dFdx, dFdy, cross, Fn, If, vec4 } from 'three/tsl';
-import { snowMat, sssN } from '../snowmat.js';
+import { snowMat, sssN, sunU } from '../snowmat.js';
 import { macro, mx, onMacro, onShade } from './world.js';
 import { MF } from './field.js';
 import { N, HALF, CELL, plain } from './height.js';
@@ -339,8 +339,8 @@ export const groundNodes = (m, win, tr) => {
   rockFar = smoothstep(mix(0.005, 0.012, smoothstep(300, 5000, dist)).negate(), mix(0.005, 0.012, smoothstep(300, 5000, dist)), xN).mul(rp.oneMinus()),
   cBC = dist.lessThan(1100).or(rockFar.greaterThan(0)),
   /* low-pass for grazing light: the cliff photo's cracks (1.6 m wide at 47 m, 5 m at 160 m) fall under 3 pixels from about 500 m / 800 m out (a pixel is dist / 480 to dist / 900 m at 35 mm), and their height was
-     read by the bump (x1.6, x4 m) as a tilt of up to 1 per pixel: with the sun low that flipped single pixels between lit and black. From 300 m the reads widen to 3 pixels (the mips average the cracks to the 20-200 m relief). */
-  kB = mix(1, 3, smoothstep(300, 1500, dist)),
+     read by the bump (x1.6, x4 m) as a tilt of up to 1 per pixel: with the sun low that flipped single pixels between lit and black. From 300 m the reads widen to 1.8 pixels (the terminator clamp does the rest) (the mips average the cracks to the 20-200 m relief). */
+  kB = mix(1, 1.8, smoothstep(300, 1500, dist)),
   cB = rd(rockT.d, Pr.zy.div(47), cBC, kB).rgb.mul(nws.x).add(rd(rockT.d, Pr.xz.div(47), cBC, kB).rgb.mul(nws.y)).add(rd(rockT.d, Pr.xy.div(47), cBC, kB).rgb.mul(nws.z)),
   cC = rd(rockT.d, P.zy.div(160), cBC, kB).rgb.mul(nws.x).add(rd(rockT.d, P.xz.div(160), cBC, kB).rgb.mul(nws.y)).add(rd(rockT.d, P.xy.div(160), cBC, kB).rgb.mul(nws.z)),
   brk = cA.g.sub(0.2773).mul(fd(500, 3000)).mul(0.6).add(cB.g.sub(0.2773)).mul(0.579).add(cC.g.sub(0.2773).mul(mix(0.35, 1.5, smoothstep(80, 700, dist)))),
@@ -413,7 +413,15 @@ export const groundNodes = (m, win, tr) => {
  const fN = toV(vec3(fs.x.negate(), 1, fs.y.negate()).normalize().sub(normalWorld)).mul(smoothstep(250, 700, dist));
  /* the sum of the world tilts is capped (1.2 near, 0.3 from 2.5 km): a face turned from the sun must not be lit by a tilt that is only there to give it grain, and in grazing light a big tilt at a pixel flips its shade */
  const relT = gT.mul(rk.mul(0.4)).add(dTex.mul(rk.mul(1.5).add(0.25))).add(dBig.mul(rk)).add(cliffT.mul(rk)).add(detT.mul(rk)), relTc = relT.mul(float(1).min(mix(1.2, 0.3, smoothstep(300, 2500, dist)).div(length(relT).max(1e-4))));
- const rn0 = NOREL ? nb : nb.add(fN).sub(toV(relTc)).normalize();
+ const rnR = nb.add(fN).sub(toV(relTc)).normalize();
+ /* the relief may not turn a face past the terminator that the face itself does not: with g = N_geo . L and n = N_relief . L, n is cut to max(0, g) + s * smoothstep(-0.1, 0.35, g) by removing the excess along L
+    (a face turned away from the sun, g < -0.1, gets none). N_geo is the mesh's smooth normal near the camera and, from 300 to 800 m out, the 20 m slope texture's (the 5 m one carries ribs that are not the face);
+    s 0.35 near, 0.2 from 3 km. Rock only: snow and the overcast ambient keep what they had. */
+ const gG = mix(normalWorld, vec3(gr.x.negate(), 1, gr.y.negate()).normalize(), smoothstep(300, 800, dist)).normalize(),
+  Lv = cameraViewMatrix.mul(vec4(sunU, 0)).xyz.normalize(), gg = toV(gG).dot(Lv), nn = rnR.dot(Lv),
+  allow = gg.max(0).add(mix(0.35, 0.2, smoothstep(300, 3000, dist)).mul(smoothstep(-0.1, 0.35, gg))),
+  rnC = rnR.sub(Lv.mul(nn.sub(allow).max(0))).normalize();
+ const rn0 = NOREL ? nb : mix(rnR, rnC, smoothstep(0, 0.3, rk));
  /* the relief's world-space normal (the tilt terms of rn0 on the mesh normal, without the screen-space bump), a separate output for baking: m.reliefNormalNode */
  m.reliefNormalNode = normalWorld.sub(relTc).normalize();
  const snowRel = toV(dSnow).mul(smoothstep(0.74, 0.9, normalWorld.y)) /* seen from above it stretches into stripes on steep banks */.mul(rk.oneMinus()).mul(rp.oneMinus());
