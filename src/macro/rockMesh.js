@@ -132,7 +132,7 @@ function build() {
 }
 
 /* the window holds rocks too while it has no generated layers (forest.js scanObjs: the same rule), none within an object's reach */
-function winOpt() {
+export function winOpt() {
  const keep = [];
  let gen = false;
  root.parent?.traverse(o => {
