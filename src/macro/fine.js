@@ -175,23 +175,64 @@ function summitAretes(f, n, s, mtnH) {
   pk.sort((p, q) => q[0] - p[0]); const P = []; for (const p of pk) { if (P.length >= 120) break; if (P.every(q => (q[1] - p[1]) ** 2 + (q[2] - p[2]) ** 2 > 3600)) P.push(p); }
   const src = Float32Array.from(f), RR = 90, TP = Math.PI * 2, prot = new Float32Array(n * n).fill(1); /* every summit keeps its top, also against the arêtes of its neighbours */
   for (const [, pi, pj] of P) for (let j = Math.max(0, pj - 20); j <= Math.min(n - 1, pj + 20); j++) for (let i = Math.max(0, pi - 20); i <= Math.min(n - 1, pi + 20); i++) { const v = sstep(45, 95, Math.hypot(i - pi, j - pj) * FCELL); if (v < prot[j * n + i]) prot[j * n + i] = v; }
+  /* how close to a cone is each summit: the spread of the heights on rings of 30 to 150 m around the top (azimuth), relative to the height of the top over the 150 m ring. A cone has none. */
+  const cone = ([ht, pi, pj]) => { let sq = 0, m150 = 0; for (let r = 30; r <= 150; r += 20) { let sm = 0, s2 = 0; for (let q = 0; q < 24; q++) { const a = q * TP / 24, ii = Math.round(pi + r / FCELL * Math.cos(a)), jj = Math.round(pj + r / FCELL * Math.sin(a)); const v = ii >= 0 && jj >= 0 && ii < n && jj < n ? src[jj * n + ii] : ht; sm += v; s2 += v * v; } const mu = sm / 24; sq += Math.max(0, s2 / 24 - mu * mu); if (r === 150) m150 = mu; } return Math.sqrt(sq / 7) / Math.max(20, ht - m150); };
+  const report = [];
   P.forEach(([ht, pi, pj], pn) => {
-    const K = hs(pn, 1, s + 1301) > .45 ? 4 : 3, ph = TP * hs(pn, 2, s + 1301), amp = 55 + 45 * hs(pn, 3, s + 1301);
+    const K = hs(pn, 1, s + 1301) > .45 ? 4 : 3, ph = TP * hs(pn, 2, s + 1301), amp = 95 + 60 * hs(pn, 3, s + 1301), rc = cone([ht, pi, pj]);
     let rim = 0, cnt = 0; for (let q = 0; q < 16; q++) { const a = q * TP / 16, ii = Math.round(pi + 60 * Math.cos(a)), jj = Math.round(pj + 60 * Math.sin(a)); if (ii >= 0 && jj >= 0 && ii < n && jj < n) { rim += src[jj * n + ii]; cnt++; } }
-    const rel = Math.min(1, Math.max(0, (ht - rim / cnt) / 260)); if (rel < .2) return; /* only real summits, not a bump on a plateau */
-    const ak = []; for (let k = 0; k < K; k++) ak.push(ph + TP * k / K + .5 * (hs(pn, 10 + k, s + 1301) - .5) * TP / K);
-    for (let j = Math.max(0, pj - RR); j <= Math.min(n - 1, pj + RR); j++) for (let i = Math.max(0, pi - RR); i <= Math.min(n - 1, pi + RR); i++) {
+    const rel = Math.min(1, Math.max(0, (ht - rim / cnt) / 260)); if (globalThis.ALAP) report.push([pn, Math.round(pi * FCELL - 5000), Math.round(pj * FCELL - 5000), Math.round(ht), +rc.toFixed(3), rel < .2 ? 'skip' : '']); if (rel < .2) return; /* only real summits, not a bump on a plateau */
+    const bad = 1 - sstep(.05, .2, rc), st = .8 + .9 * bad; /* the closer to a cone, the harder the cut */
+    /* the arêtes: three or four, at uneven angles (sectors from a third to twice the mean) */
+    /* the arêtes are the real ridges: the angles where the ring means at 120, 180 and 240 m peak (smoothed over 15 degrees), the highest K at least 50 degrees apart; missing ones at random angles */
+    const NA = 72, rg = new Float32Array(NA); for (let q = 0; q < NA; q++) { let sm = 0; for (let w = -1; w <= 1; w++) for (const rr of [120, 180, 240]) { const a = (q + w * .6) * TP / NA, ii = Math.round(pi + rr / FCELL * Math.cos(a)), jj = Math.round(pj + rr / FCELL * Math.sin(a)); sm += ii >= 0 && jj >= 0 && ii < n && jj < n ? src[jj * n + ii] - (ht - rr * .9) : 0; } rg[q] = sm; }
+    const cand = []; for (let q = 0; q < NA; q++) if (rg[q] >= rg[(q + NA - 1) % NA] && rg[q] > rg[(q + 1) % NA]) cand.push([rg[q], q]); cand.sort((u, v) => v[0] - u[0]);
+    const ak = []; for (const [, q] of cand) { if (ak.length >= K) break; const a = q * TP / NA; if (ak.every(o => Math.abs(((a - o) % TP + 3 * Math.PI) % TP - Math.PI) > 2.4 * Math.PI / 6 * .73)) ak.push(a); }
+    while (ak.length < K) ak.push(ph + TP * ak.length / K);
+    ak.sort((u, v) => u - v);
+    /* one face is the steep one (hardly cut), the others are cut hard; one arête carries a col and, beyond it, a second summit; each sector has one or two gullies */
+    const steep = Math.floor(hs(pn, 20, s + 1301) * K), colK = Math.floor(hs(pn, 21, s + 1301) * K), colR = 110 + 110 * hs(pn, 22, s + 1301), colD = 55 + 40 * hs(pn, 23, s + 1301);
+    const SS = s + 1301, FA = [], GW = [], GDp = [], G2on = [], NAm = [], GEN = []; /* per sector and arête, drawn once and not per cell */
+    for (let q = 0; q < 15; q++) { FA.push(q === steep ? .2 : .8 + 1.2 * hs(pn, 30 + q, SS)); GW.push(14 + 12 * hs(pn, 40 + q, SS)); GDp.push(9 + 12 * hs(pn, 45 + q, SS)); G2on.push(hs(pn, 50 + q, SS) > .5 ? 1 : 0); }
+    for (let k = 0; k < K; k++) { NAm.push(11 + 17 * hs(pn, 50 + k, SS)); const gl = []; for (let q = 0; q < 3; q++) gl.push([90 + 230 * hs(pn, 60 + k * 3 + q, SS), 14 + 12 * hs(pn, 80 + k * 3 + q, SS), 30 + 40 * hs(pn, 100 + k * 3 + q, SS)]); GEN.push(gl); }
+    const ks = pn < 3 ? 1 : .4; /* the three summits seen from the P camera keep the full cut; ordinary faces get half, which keeps the share of 60 degree ground down */
+    /* the three slow noises (70-120 m) on a 20 m lattice round the top, read bilinear: a tenth of the noise calls */
+    const LS = 4, LN = Math.ceil(RR * 2 / LS) + 2, mkL = (sc, ox, sd) => { const A = new Float32Array(LN * LN); for (let b = 0; b < LN; b++) for (let a = 0; a < LN; a++) A[b * LN + a] = vn(((a * LS - RR) * FCELL) / sc + ox, ((b * LS - RR) * FCELL) / sc, sd); return A; }, rdL = (A, i, j) => { const x = (i - pi + RR) / LS, y = (j - pj + RR) / LS, a = x | 0, b = y | 0, fx = x - a, fy = y - b, o = b * LN + a; return (A[o] * (1 - fx) + A[o + 1] * fx) * (1 - fy) + (A[o + LN] * (1 - fx) + A[o + LN + 1] * fx) * fy; };
+    const L70 = mkL(70, 5, s + 1302), L120 = mkL(120, 9, s + 1307), L90 = mkL(90, 0, s + 1304);
+    const RP = pn < 3 ? RR : 72; /* ordinary summits: the cut is 40 % and the gullies and fans past 360 m are not worth the cells */
+    const tpC = ht - 12 - 18 * hs(pn, 24, SS);
+    for (let j = Math.max(0, pj - RP); j <= Math.min(n - 1, pj + RP); j++) for (let i = Math.max(0, pi - RP); i <= Math.min(n - 1, pi + RP); i++) {
       const dx = (i - pi) * FCELL, dz = (j - pj) * FCELL, r = Math.hypot(dx, dz); if (r < 55 || r > RR * FCELL) continue;
-      const E = sstep(55, 150, r) * (1 - sstep(300, 440, r)), c = j * n + i, a0 = Math.atan2(dz, dx);
-      let best = 9, bi = 0, sec = 9; for (let k = 0; k < K; k++) { const a = ak[k] + .45 * Math.sin(r / 85 + k * 2.1); let d = Math.abs(((a0 - a) % TP + 3 * Math.PI) % TP - Math.PI); d = Math.abs(d); if (d < best) { sec = best; best = d; bi = k; } else if (d < sec) sec = d; }
-      /* a sector: the angle to the nearest arête over half the sector (0 on the arête, 1 midway), steepness of the face from the arête at its left */
-      const half = TP / K / 2, u = Math.min(1, best / half), fa = .55 + .9 * hs(pn, 30 + bi, s + 1301);
-      let dep = amp * rel * E * fa * Math.pow(u, .9) * (.6 + .5 * vn(dx / 70 + 5, dz / 70, s + 1302));
-      /* notches along the arêtes: a gap 20-40 m wide, 6-16 m deep, every 60-120 m */
-      const nt = sstep(.6, .78, vn(r / 55 + bi * 7.3, 3.3, s + 1303)); dep += nt * (1 - Math.min(1, best * r / 26)) * (11 + 17 * hs(pn, 50 + bi, s + 1301)) * sstep(80, 150, r) * rel;
-      f[c] = Math.min(f[c], src[c]) - dep * prot[c];
+      const c = j * n + i, a0 = Math.atan2(dz, dx);
+      let best = 9, bi = 0, sec = 9, si = 0; for (let k = 0; k < K; k++) { const a = ak[k] + .1 * Math.sin(r / 85 + k * 2.1); let d = Math.abs(((a0 - a) % TP + 3 * Math.PI) % TP - Math.PI); if (d < best) { sec = best; si = bi; best = d; bi = k; } else if (d < sec) { sec = d; si = k; } }
+      const E = sstep(55, 150, r) * (1 - sstep(300, 440, r)), half = (best + sec) / 2, u = Math.min(1, best / Math.max(1e-3, half)), t2 = Math.abs(.5 - u / 2) * 2; /* u 0 on the arête, 1 midway between two */
+      const sector = Math.min(bi, si) + (Math.max(bi, si) - Math.min(bi, si) > 1 ? 7 : 0), fa = FA[sector];
+      let dep = amp * rel * st * E * fa * Math.pow(u, 1.25) * (.6 + .5 * rdL(L70, i, j));
+      const across = (best + sec) * r / 2 * (1 - 2 * Math.abs(u / 2 - .25) * 0), mid = (1 - u) * (best + sec) * r / 2; /* metres from the middle line of the sector */
+      /* gullies splitting the faces: V, 25-45 m wide, from 70 m out to the fan */
+      const gw = GW[sector], gl = Math.max(0, 1 - mid / gw), gr = sstep(70, 140, r) * (1 - sstep(300, 400, r));
+      dep += GDp[sector] * gl * gr * rel * (sector === steep ? .6 : 1);
+      if (u > .8) { const g2 = Math.max(0, 1 - Math.abs(u - .55) * (best + sec) * r / 2 / (gw * .8)); dep += 5 * g2 * gr * rel * G2on[sector]; }
+      /* radial gullies on the faces, 28 round the top: 17 m apart at 100 m, 35 m at 200 m, 70 m at 400 m, wandering */
+      if (u > .12 && r > 60 && r < 440) { const ph2 = a0 / (TP / 28) + 2.2 * (vn(r / 95, bi * 3.3, s + 1306) - .5), gf = Math.abs(ph2 - Math.round(ph2)) * 2; dep += (3.5 + 5 * rdL(L120, i, j)) * Math.max(0, 1 - gf / .55) * sstep(.12, .4, u) * sstep(60, 130, r) * (1 - sstep(330, 440, r)) * rel * (sector === steep ? .5 : 1); }
+      /* notches on the arêtes */
+      const br = best * r; if (br < 26) { const nt = sstep(.6, .78, vn(r / 55 + bi * 7.3, 3.3, s + 1303)); dep += nt * (1 - br / 26) * NAm[bi] * sstep(80, 150, r) * rel; }
+      /* the ridge line itself undulates: dips of up to 45 m over 40-70 m, so the silhouette is not a straight line down from the top */
+      if (br < 38) dep += 45 * sstep(.42, .7, vn(r / 62 + bi * 5.1, 7.7, s + 1305)) * (1 - br / 38) * sstep(75, 130, r) * rel;
+      /* the col on one arête: the ridge dips 28-54 m over 50 m, and the part beyond it is a second summit */
+      if (bi === colK) dep += colD * Math.max(0, 1 - Math.abs(r - colR) / 34) * Math.max(0, 1 - best * r / 40) * rel;
+      /* shoulders: the faces step down in benches of 7 m every 38 m of height */
+      if (E > .2 && u > .2) { const q = (ht - src[c]) / 52 + .4 * rdL(L90, i, j), fr = q - Math.floor(q); dep += 9 * (fr < .8 ? fr / .8 : (1 - fr) / .2) * E * Math.min(1, u * 2) * rel * (sector === steep ? .3 : 1); }
+      /* gendarmes: two rock towers 22-45 m high on every arête, 90 to 300 m out (the silhouette is toothed, not straight) */
+      if (br < 22) for (const [rg, pw, gh] of GEN[bi]) if (Math.abs(r - rg) < pw * 1.5) dep -= gh * Math.max(0, 1 - Math.abs(r - rg) / pw) * Math.max(0, 1 - br / 14) * rel;
+      f[c] = Math.min(f[c], src[c]) - dep * ks * prot[c];
+      /* the second summit: on the arête with the col, beyond it, a tower that stands 12 to 30 m under the top */
+      if (bi === colK) { const rs = colR + 50, bmp = Math.max(0, 1 - Math.abs(r - rs) / 38) * Math.max(0, 1 - best * r / 30); if (bmp > 0) { const tp = tpC, rz = Math.min(110, Math.max(0, tp - src[c])) * bmp * bmp * (3 - 2 * bmp) * rel; if (src[c] + rz > f[c]) f[c] = src[c] + rz; } }
+      /* the fans at the foot of the gullies and faces: material comes down a face and lies in a cone 350-480 m out */
+      if (r > 330 && r < 520 && mid < 60) { const rr = (r - 420) / 90, fh = Math.max(0, 1 - rr * rr) * Math.max(0, 1 - mid / 55) * 16 * rel * (sector === steep ? .6 : 1) * (1 - sstep(.5, .9, Math.hypot(f[c + 1] - f[c - 1], f[c + n] - f[c - n]) / (2 * FCELL))); if (fh > 0) f[c] += fh * prot[c]; }
     }
   });
+  if (globalThis.ALAP) console.log('cone list', JSON.stringify(report));
 }
 
 /* Directional opening: a bump shorter than 60 m in every direction (a saw tooth on a ridge, a cone) is cut toward the lowest ground that still joins it along some line.
