@@ -6662,7 +6662,6 @@ const LQM = { on: true, scale: 0.5, hold: 250, gi: true, seed: true, slow: 4, d0
  lqCamK = new Map(),
  lqLast = new Map();
 let lqMovT = -1e9,
- lqGiN = 0,
  lqFit = [1, 1],
  lqVP = null;
 /* var + function: the layout runs lqUnclip before this part of the module has run */
@@ -6807,8 +6806,7 @@ function pass(cam, r, trc, lv) {
   const sub = multi(),
    mv = !sub && (!wantCap || capMv) && lqMoving(cam);
   lqMovingNow = mv;
-  /* moving: the probes a move scrolls in are traced on every other frame (their 16 traces spread over twice the time) */
-  if (gOn && !(mv && LQM.gi && ++lqGiN % 2)) giObj?.update(cam, pt);
+  if (gOn) giObj?.update(cam, pt, mv && LQM.gi); /* moving: a cheaper update (gi.js) */
   const pf = devicePixelRatio * S.render.res,
    pr = pf * (mv ? LQM.scale : 1);
   if (renderer.getPixelRatio() !== pr || (!mv && lqZ)) {

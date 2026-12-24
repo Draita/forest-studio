@@ -47,6 +47,7 @@ const seedQ = () => {
 export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, gi = null, giReady = () => false, sky: SK = null }) {
  const rp = new THREE.RenderPipeline(renderer);
  const sp = pass(scene, cam);
+ const own = [sp]; /* nodes with render targets of their own: RenderPipeline.dispose only frees its last quad, so each rebuild (lens, size, a setting) left ~20 full-size targets on the GPU */
  sp.setMRT(
   mrt({
    output,
@@ -56,6 +57,11 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   })
  );
  for (const k of ['diffuseColor', 'normal']) sp.getTexture(k).type = THREE.UnsignedByteType;
+ const rtt = n => {
+  const t = convertToTexture(n);
+  if (t !== n) own.push(t);
+  return t;
+ };
  const col = sp.getTextureNode('output');
  const depth = sp.getTextureNode('depth');
  const dif = sp.getTextureNode('diffuseColor');
@@ -102,6 +108,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  if (q.contact && ind) c = c.mul(float(1).sub(contactShadow({ cam, sun, depthP, vp, camN, camF }).mul(sky.oneMinus())));
  if (q.ssgi) {
   const g = ssgi(col, depth, normal, cam);
+  own.push(g);
   aoV = g.getAONode();
   g.sliceCount.value = q.ssgiLite ? 1 : 3; /* ssgiLite: the moving pipeline keeps the AO (dropping it brightened every move by ~4 levels and darkened every stop) at a third of the cost */
   g.stepCount.value = q.ssgiLite ? 8 : 12;
@@ -112,6 +119,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  } else if (ind) c = c.add(ind);
  if (q.ssr) {
   const r = ssr(col, depth, normal, { metalnessNode: nrm.a, roughnessNode: nrm.a.div(0.8).oneMinus().mul(0.25).add(0.1) });
+  own.push(r);
   r.resolutionScale = q.scale * 0.5;
   r.maxDistance.value = 400; /* default 1 m: only reflects what touches the water; trunks and banks stand tens of metres off */
   r.thickness.value = 0.6;
@@ -168,15 +176,17 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
    sh.value = S.cam.shutter / Math.max(1 / 120, (t - t0) / 1000);
    t0 = t;
   });
-  n = vec4(camFx({ cam, colorNode: convertToTexture(n), depthNode: dp, velocityNode: vel.sample(screenUV).xy.mul(vec2(0.5, -0.5)) /* the MRT velocity is an NDC delta (TRAA converts it the same way) */, focusDist: fd, fStop: fs, shutter: sh, fps: 1, samples: 12, focalMm: S.cam.focal, widthPx: renderer.domElement.width, s0: S.cam.focus, n0: S.cam.fStop }).rgb, col.a);
+  n = vec4(camFx({ cam, colorNode: rtt(n), depthNode: dp, velocityNode: vel.sample(screenUV).xy.mul(vec2(0.5, -0.5)) /* the MRT velocity is an NDC delta (TRAA converts it the same way) */, focusDist: fd, fStop: fs, shutter: sh, fps: 1, samples: 12, focalMm: S.cam.focal, widthPx: renderer.domElement.width, s0: S.cam.focus, n0: S.cam.fStop }).rgb, col.a);
  }
  if (q.bloom) {
   /* only true highlights (sun disk and glints, ice / water speculars): the threshold is a post-exposure luminance (LQT.bloomT), well above exposed snow white, with a wide soft knee */
   const bl = bloom(n, LQT.bloomK, 0.2, LQT.bloomT.div(EXP));
+  own.push(bl);
   bl.smoothWidth = LQT.bloomKnee.div(EXP);
   n = vec4(n.rgb.add(bl.rgb), n.a);
  }
- const ta = (n = traa(n, depth, vel, cam));
+ const ta = (n = traa(rtt(n), depth, vel, cam));
+ own.push(ta);
  const DT = uniform(0.0005); /* the TRAA disocclusion threshold as a uniform, so a seeded frame can switch the test off without a rebuild */
  ta.depthThreshold = DT;
  let seeded = false;
@@ -185,7 +195,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  n.maxVelocityLength = LQTA.maxV;
  if (q.sharpen || q.fogblur) {
   /* one texture for both: thick fog spreads a far object's image as well as fading it (the blur's own copy of the frame cost ~48 ms on Hill Line, as the extra pass re-ran upstream work), then a light sharpen that fades with fog */
-  const t = convertToTexture(n);
+  const t = rtt(n);
   const px = vec2(1).div(screenSize);
   const [e, w, s, nn] = [vec2(px.x, 0), vec2(px.x.negate(), 0), vec2(0, px.y), vec2(0, px.y.negate())].map((o) => t.sample(screenUV.add(o)).rgb);
   const nb = e.add(w).add(s).add(nn);
@@ -195,7 +205,9 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const cc = q.fogblur ? fogBlur({ tex: t, sAt: uv => fogAt(uv).T.oneMinus(), s0: T.oneMinus(), radius: LQT.fbr, taps: 8 }) : t.sample(screenUV).rgb;
   n = q.sharpen ? vec4(cc.add(cc.mul(4).sub(nb).mul(LQT.sharp.mul(T.mul(T)))).clamp(min(lo, cc), max(hi, cc)), 1) : vec4(cc, 1); /* sharpen 0.1 and fades with fog (T^2): Render (denoised) has about half Live's edge energy on Forest Path (mean |dx| 1.45 vs 2.98 at 0.25), and fogged plants read soft there */
  }
- const ov = pass(overlay, cam).getTextureNode();
+ const op = pass(overlay, cam);
+ own.push(op);
+ const ov = op.getTextureNode();
  rp.outputColorTransform = false;
  const dN = mix(LQN0, LQN, LQT.dzT);
  const dz = dN.add(fract(dN.mul(7.13).add(0.37))).sub(1).div(255); /* ~1 level of triangular dither after the sRGB encode: the 8-bit canvas stepped the smooth fog and sky gradients into visible contour bands (the tracer's noise dithers them) */
@@ -246,6 +258,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
    fx?.dispose();
    probes?.dispose();
    rp.dispose?.();
+   setTimeout(() => own.forEach(n => n.dispose())); /* a task later: seed() still reads this pipeline's last image for the frame that replaces it */
   }
  };
 }
