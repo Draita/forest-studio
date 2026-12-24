@@ -100,7 +100,7 @@ import { ecam, pcam, ctlE, ctlC, renderer, scene, objs, tcam, sky, sun, canvas, 
 import { setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, Hg, Ht, snDepth } from './terrainField.js';
 import LOOK_BL from './gen/buildingLook.json' with { type: 'json' };
 import { waterMat, waterPT, buildShore, skirtMat, lkH, startLake, lakeAt, lakeEnd, waterY, lkHook } from './water.js';
-import { buildSnow, applyFog, fogFollow, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, AIR, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, FOGE, FTOP, FB0, snowMesh, applyClouds } from './fog.js';
+import { buildSnow, applyFog, fogFollow, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, AIR, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, FOGE, FTOP, FB0, snowMesh, applyClouds, syncFogEnergy } from './fog.js';
 import { vigA, VIG, setDenoise, applyArt, compose, grainTick, BW } from './film.js';
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
 import { PM, propMesh, clothMat } from './gen/propmats.js';
@@ -2625,7 +2625,7 @@ const ptQ = () => {
  const r = S.render;
  pt.renderScale = lo() ? 0.4 : r.draft ? 0.5 : 1;
  pt.maxBounces = fast() ? Math.min(r.bounces, 3) : r.bounces;
- pt.maxFogBounces = lo() ? Math.min(r.fogBounces, 1) : r.fogBounces;
+ pt.maxFogBounces = lo() ? Math.min(r.fogBounces, 1) : r.fogBounces; syncFogEnergy(LQSKY);
  pt.maxSamples = maxS();
 };
 const liveQ = () => {

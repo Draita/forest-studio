@@ -19,7 +19,7 @@ import {
 } from 'three/tsl';
 import { FogVolumeNodeMaterial } from 'gpt/webgpu/materials/FogVolumeNodeMaterial.js';
 import { FogVolumeMaterial } from 'gpt/materials/surface/FogVolumeMaterial.js';
-import { fogMain } from 'gpt/webgpu/nodes/medium.wgsl.js';
+import { fogMain, fogEnergy } from 'gpt/webgpu/nodes/medium.wgsl.js';
 import { createNoise3D, createNoise4D } from 'simplex-noise';
 import { D2R, mul } from './lib/util.js';
 import { S, clampS } from './state.js';
@@ -566,6 +566,12 @@ export const syncFogMain = (t = traced()) => {
  fogMain.a.value.set(m.density, m.density, m.density, m.heightFalloff ?? 0);
  fogMain.b.value.set(m.heightBase ?? 0, b.position.y + b.scale.y / 2, on ? 1 : 0, 0);
  fogMain.c.value.set(m.color.r, m.color.g, m.color.b, m.scatterAnisotropy ?? 0);
+};
+/* Render: the light of the fog bounces a path no longer makes (fog albedo .995, S.render.fogBounces of them): the sky's mean radiance, a third zenith and two thirds horizon, times how much a thick fog returns of it */
+export const FOG_FILL = 0.5;
+export const syncFogEnergy = sky => {
+ const z = sky.zenith, h = sky.horizon, k = sky.k ?? 1;
+ fogEnergy.value.set(((z.r + 2 * h.r) / 3) * k, ((z.g + 2 * h.g) / 3) * k, ((z.b + 2 * h.b) / 3) * k, FOG_FILL);
 };
 export const applyFog = () => {
  clampS('fog');
