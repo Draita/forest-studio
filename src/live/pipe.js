@@ -187,12 +187,25 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
    });
    return vec4(sAcc.div(sW.max(1e-3)), sA);
   })();
-  const sA = streak.a;
+  const sA0 = streak.a;
   /* firefly clamp: the mirror tap may not exceed ssrFF x the vertical local mean (+ ssrFB), so single bright texels stop speckling the wet road (quality.json lqt) */
   const tap = min(r.rgb, streak.rgb.mul(LQT.ssrFF).add(LQT.ssrFB));
   const rgbS = select(isRoad, max(tap, streak.rgb.mul(LQT.ssrSG)), r.rgb);
-  const refl = rgbS.div(wa.max(0.05)).div(float(1).sub(nov.mul(nov)).max(0.05));
-  const hit = sA.mul(20).min(1); /* r.a is the hit's world distance in metres (0 on a miss): a 5 cm hit counts in full */
+  const refl0 = rgbS.div(wa.max(0.05)).div(float(1).sub(nov.mul(nov)).max(0.05));
+  const hit0 = sA0.mul(20).min(1); /* r.a is the hit's world distance in metres (0 on a miss): a 5 cm hit counts in full */
+  /* the hit flag alone is a hard 0 / 1 on a half-res, stair-stepped grid: water showed pale sky fallback with dark islands of hits. Water and ice take the flag and the colour from a 5-tap
+     footprint (centre x2, four diagonals about 1.25 half-res texels out), hit-weighted, so the edge of a hit region fades over a few pixels. The wet road keeps its own streak path. */
+  const dpx = float(2.5).div(screenSize);
+  let hW = hit0.mul(2), aW = sA0.mul(hit0).mul(2), cW = refl0.mul(hit0).mul(2);
+  for (const [ox, oy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+   const t = rt.sample(screenUV.add(vec2(ox, oy).mul(dpx))).level(0), h = t.a.mul(20).min(1);
+   hW = hW.add(h);
+   aW = aW.add(t.a.mul(h));
+   cW = cW.add(t.rgb.div(wa.max(0.05)).div(float(1).sub(nov.mul(nov)).max(0.05)).mul(h));
+  }
+  const refl = select(isRoad, refl0, cW.div(hW.max(1e-3)));
+  const hit = select(isRoad, hit0, hW.div(6));
+  const sA = select(isRoad, sA0, aW.div(hW.max(1e-3)));
   const rough = wa.div(0.8).oneMinus().mul(0.25).add(0.1);
   /* a miss reflects the sky (the env map is off in Live): sky radiance x haze along the reflected ray x sky visibility, which comes from the probes (their irradiance over the unoccluded sky irradiance) */
   let skyRefl = vec3(0);
