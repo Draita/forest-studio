@@ -348,6 +348,10 @@ export const groundNodes = (m, win, tr) => {
   CR = (() => { const f = uv => rd(rockT.cn, uv, crCond), x = f(P.zy.div(14)), y = f(P.xz.div(14)), z = f(P.xy.div(14)), c2 = v => v.xy.mul(2).sub(1), xn = c2(x), yn = c2(y), zn = c2(z);
    return { t: vec3(yn.x.mul(nws.y).add(zn.x.mul(nws.z)), xn.y.mul(nws.x).add(zn.y.mul(nws.z)), xn.x.mul(nws.x).add(yn.y.mul(nws.y))), ao: x.z.mul(nws.x).add(y.z.mul(nws.y)).add(z.z.mul(nws.z)) }; })(),
   cliffT = CR.t.mul(0.9).mul(fd(25, 140)),
+  /* grain: rock_08's albedo and normal at 0.8 m, within 14 m of the camera (rock only), so 2 m from a wall still shows grit */
+  dtCond = dist.lessThan(14).and(rk0),
+  grain = tq(0.8, dtCond).r.sub(0.277).mul(3.2).mul(fd(4, 14)).add(1).clamp(0.4, 1.8),
+  detT = nAt(0.8, dtCond).mul(0.6).mul(fd(4, 14)),
   rip = gc(dist.lessThan(450).and(rk0), () => mx_noise_float(vec3(P.x.div(4.5), P.y.div(30), P.z.div(1.7)).add(2.5)).mul(fd(40, 450))),
   dBig = nAt(45, dist.lessThan(3000).and(rk0)).mul(fd(500, 3000)).mul(0.5).add(nAt(230, rk0).mul(smoothstep(80, 700, dist).mul(1.3).add(0.3))),
   gW = gc(dist.lessThan(2500).and(rk0), () => vec3(rf(5, 0).sub(rl1f()), 0, rf(0, 5).sub(rl1f())).mul(fd(120, 2500).mul(14)), vec3(0, 0, 0)),
@@ -390,14 +394,14 @@ export const groundNodes = (m, win, tr) => {
    });
    return vec4(c, l);
   })(),
-  rockCol = mix(vec3(0.185, 0.178, 0.168).mul(mix(vec3(1.02, 1, 0.98), vec3(0.98, 1, 1.02), smoothstep(-0.5, 0.5, cvx))).mul(phc).mul(mix(vec3(1), vec3(1.22, 1.2, 1.02), lich)).mul(mix(0.92, 1.1, smoothstep(-0.6, 0.7, cvx))).mul(bedO.rgb).mul(rockD.mul(rockD.oneMinus()).mul(1.2).add(1)), vec3(0.62, 0.65, 0.7), bedO.a.mul(smoothstep(0.31, 0.2, ph)) /* snow dust on the ledges, only in the photo's cracks and hollows: a whole band read as a smooth pale strip */.max(smoothstep(0.372, 0.358, t).mul(smoothstep(150, 500, dist)).mul(0.4)).mul(0.85)),
+  rockCol = mix(vec3(0.185, 0.178, 0.168).mul(mix(vec3(1.02, 1, 0.98), vec3(0.98, 1, 1.02), smoothstep(-0.5, 0.5, cvx))).mul(phc).mul(grain).mul(mix(vec3(1), vec3(1.22, 1.2, 1.02), lich)).mul(mix(0.92, 1.1, smoothstep(-0.6, 0.7, cvx))).mul(bedO.rgb).mul(rockD.mul(rockD.oneMinus()).mul(1.2).add(1)), vec3(0.62, 0.65, 0.7), bedO.a.mul(smoothstep(0.31, 0.2, ph)) /* snow dust on the ledges, only in the photo's cracks and hollows: a whole band read as a smooth pale strip */.max(smoothstep(0.372, 0.358, t).mul(smoothstep(150, 500, dist)).mul(0.4)).mul(0.85)),
   rk = rockD,
   tint = mix(SNOWT.mul(r1.mul(1.4).clamp(0, 1).mul(0.08).add(0.92)), vec3(1), rockD),
   snowC = vc.max(0.88).div(vc.max(1e-3)); // snow is white whatever the layer tint under it
  const nb = bumpMap(hgt.add(rip.mul(0.05).mul(rk)) /* upright streaks: for rock, on a snow bank they read as a curtain */.add(cA.b.mul(0.55).mul(fd(150, 900)).add(cB.b.mul(1.6).mul(fd(700, 4000)).mul(cBw)).add(cC.b.mul(4).mul(smoothstep(300, 1500, dist)).mul(fd(4000, 9000))).mul(rk)).add(td.mul(0.22).mul(rk)), 3);
  const toV = v => cameraViewMatrix.mul(vec4(v, 0)).xyz; /* a difference of normals must keep its length: transformNormalToView normalises, so every tilt became a unit push and a tilt that faded to 0 became NaN (no direct light on any ground past the fades) */
  const fN = toV(vec3(fs.x.negate(), 1, fs.y.negate()).normalize().sub(normalWorld)).mul(smoothstep(250, 700, dist));
- const rn0 = NOREL ? nb : nb.add(fN).sub(toV(gT).mul(rk.mul(0.4))).sub(toV(dTex.mul(rk.mul(1.5).add(0.25)).add(dBig.mul(rk)).add(cliffT.mul(rk)))).normalize();
+ const rn0 = NOREL ? nb : nb.add(fN).sub(toV(gT).mul(rk.mul(0.4))).sub(toV(dTex.mul(rk.mul(1.5).add(0.25)).add(dBig.mul(rk)).add(cliffT.mul(rk)).add(detT.mul(rk)))).normalize();
  const snowRel = toV(dSnow).mul(smoothstep(0.74, 0.9, normalWorld.y)) /* seen from above it stretches into stripes on steep banks */.mul(rk.oneMinus()).mul(rp.oneMinus());
  const fl = floorNodes(P, tr ?? cameraPosition), /* the forest floor (floor.js): hollows and dents tilt the normal, litter and shade go into the colour */
   floorRel = toV(fl.rel).mul(rp.oneMinus()).mul(rockD.oneMinus());

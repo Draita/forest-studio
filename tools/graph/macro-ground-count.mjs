@@ -91,7 +91,7 @@ const count = S => {
  for (const n of reads) if (!cons.has(n.id)) tex++;
  return { noise: noise + worley, tex };
 };
-const scen = [['snow near', { dist: 60, rock: false }], ['snow far', { dist: 3000, rock: false }], ['rock near', { dist: 60, rock: true }], ['rock far', { dist: 3000, rock: true }], ['snow mid (800 m)', { dist: 800, rock: false }], ['rock mid (800 m)', { dist: 800, rock: true }]];
+const scen = [['snow near', { dist: 60, rock: false }], ['snow far', { dist: 3000, rock: false }], ['rock 2 m', { dist: 2, rock: true }], ['rock 10 m', { dist: 10, rock: true }], ['rock near', { dist: 60, rock: true }], ['rock far', { dist: 3000, rock: true }], ['snow mid (800 m)', { dist: 800, rock: false }], ['rock mid (800 m)', { dist: 800, rock: true }]];
 console.log(file.split(/[\\/]/).slice(-4).join('/'));
 console.log('scenario'.padEnd(20), 'noise', 'tex reads');
 for (const [name, S] of scen) { globalThis.__l = []; globalThis.__t = []; const r = count(S); if (process.env.LIST) { console.log(name, 'sample/grad:', globalThis.__l.join(' | ')); console.log(name, 'plain texture:', globalThis.__t.filter(n => !0).map(n => N(n.inputs[0])?.op + ':' + (N(n.inputs[0])?.op === 'ext:rockT' ? '' : '')).join(' | ')); } console.log(name.padEnd(20), String(r.noise).padStart(5), String(r.tex).padStart(9)); }
