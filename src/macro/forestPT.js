@@ -3,9 +3,15 @@
    Positions come from the loaded forest chunks, not from the raster's culled buffers, so any render camera sees them. Instancing: the BVH holds each tree shape once. */
 import * as THREE from 'three/webgpu';
 import { LODK, lodGeo } from '../gen/lod.js';
+import { pickTrees } from './tracerPlan.js';
+import LOD from './presets/lod.json' with { type: 'json' };
 import { grown, chunksPT, limbGeo, kindOf, leafy, snowCardPT, LIFT, PINE_BARK, HT, HCAP } from './forest.js';
 
-const FULL = 70, ROUND = 60, MAX = 9000, KINDS = 4;
+const FULL = 70, ROUND = 60, MAX = 40000, KINDS = 4; /* instances are cheap in the BVH (a 64 byte matrix and a node each, the shapes once): 40000 is 4 MB */
+const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/* the share of the forest's trees traced at distance d: all of them (Live thins them to half past LOD.far for its raster budget; instances are cheap here), fading out over 2.6-3.3 km, where the painted canopy
+   of the ground bake (LOD.canopy 1.5-2.8 km) is complete */
+const KEEP = d => 1 - ss(LOD.fade[1], LOD.fade[1] + 700, d);
 let meshes = [];
 const LG = [], barkM = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(0.13, 0.115, 0.105), roughness: 0.95, side: THREE.DoubleSide });
 const limb = v => (LG[v] ??= ((g) => (g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)), g))(limbGeo(v + 1)));
@@ -22,18 +28,8 @@ export function treesOn(scene, cam) {
  W.fov = Math.min(150, cam.fov * 1.2);
  W.updateProjectionMatrix();
  W.updateMatrixWorld();
- const F = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(W.projectionMatrix, W.matrixWorldInverse)), s = new THREE.Sphere(), T = [];
- for (const r of chunksPT())
-  for (let k = 0; k < r.counts.length; k++)
-   for (let i = r.start[k], e = i + r.counts[k]; i < e; i++) {
-    const x = r.data[i * 4], y = r.data[i * 4 + 1], z = r.data[i * 4 + 2], w = r.data[i * 4 + 3], d = Math.hypot(x - cp.x, y - cp.y, z - cp.z);
-    if (!w || Math.hypot(x - cp.x, z - cp.z) < 0.8) continue; /* only a trunk round the camera itself */
-    s.center.set(x, y + 10, z);
-    s.radius = 16;
-    if (d > ROUND && !F.intersectsSphere(s)) continue;
-    T.push([d, k, x, y, z, w]);
-   }
- T.sort((a, b) => a[0] - b[0]).length = Math.min(T.length, MAX);
+ const F = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(W.projectionMatrix, W.matrixWorldInverse)), s = new THREE.Sphere(new THREE.Vector3(), 16);
+ const T = pickTrees(chunksPT(), cp, (x, y, z) => (s.center.set(x, y + 10, z), F.intersectsSphere(s)), { max: MAX, near: 700, keep: KEEP, round: ROUND });
  const L = new Map(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), c = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
  const top = G.map(e => Math.max(...e.parts.map(L => (L.geo.boundingBox ?? (L.geo.computeBoundingBox(), L.geo.boundingBox)).max.y)));
  T.forEach(([d, k, x, y, z, w]) => {
