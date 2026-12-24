@@ -979,12 +979,15 @@ function nearUpdate(cp, ca, changed) {
      im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(NMAX * 3), 3);
      im.frustumCulled = false;
      im.receiveShadow = true;
+     im.castShadow = true; /* the near band (85 m) is all inside the +-60 m sun box: these real trees cast; without it the trees there threw no shadow at all (the window's own trees did) */
      im.userData.noTrace = true;
      im.name = 'macro-near-' + s + '-' + pj + '-' + k;
      ST.scene.add(im);
      n.ims[pj * 3 + k] = im;
     }
     im.instanceMatrix.array.set(A);
+    const sunL = ST.scene.getObjectByProperty('isDirectionalLight', true);
+    if (sunL) sunL.userData.shF = true; /* the sun's shadow map is cached: redraw it for the rebuilt casters (main.js shadowDirty) */
     const tn = leafy(L) ? LIFT : !L.own && L.vox?.d && kindOf(s) === 0 ? PINE_BARK : null;
     if (tn) for (let j = 0; j < nn; j++) tn.toArray(im.instanceColor.array, j * 3);
     if (tn === LIFT && kindOf(s) === 0 && !L.own) for (let j = 0; j < nn; j++) ((im.instanceColor.array[j * 3] = LIFT.r * (1 + 0.04 * ((((b[l[j] * 4 + 3] * 0.7548776662) % 1) + 1) % 1 - 0.5))), (im.instanceColor.array[j * 3 + 1] = LIFT.g * TONE(b[l[j] * 4 + 3] % 512)), (im.instanceColor.array[j * 3 + 2] = LIFT.b * TONE(b[l[j] * 4 + 3] % 512))); // the snow amount of this tree, read by snowNear
