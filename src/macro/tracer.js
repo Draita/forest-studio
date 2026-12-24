@@ -320,6 +320,8 @@ export function tracerOn(scene, cam, R) {
  tiles.forEach(t => scene.add(t.mesh));
  macro.ptTrees = treesOn(scene, cam); /* count, for checks */
  macro.ptRocks = rocksPT(scene, cam);
+ /* the river banks: the plain snow with their own vertex colours, at any distance */
+ scene.traverse(o => o.userData.ptMat && o.material !== o.userData.ptMat && (held.push([o, o.material, o.userData.ptMat]), (o.material = o.userData.ptMat)));
  /* the window ground wears the near map while the camera is close enough for the map to hold all of it */
  if (Math.max(Math.abs(p.x), Math.abs(p.z)) > NEAR / 2 - 450) return;
  scene.traverse(o => {

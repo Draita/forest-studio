@@ -386,8 +386,13 @@ export const groundNodes = (m, win, tr, tx) => {
   thB = float(1 - Math.cos((44 * Math.PI) / 180)),
   slF = fs.x.mul(fs.x).add(fs.y.mul(fs.y)).add(1).pow(-0.5).oneMinus(),
   benchN = gd(2600, () => mx_noise_float(P.div(vec3(2.2, 1.4, 2.2)).add(8.4)).mul(0.04), undefined, 400), /* xN (ledgeN, the 5.5 / 1.7 m noise) only counts past 400 m (kF 0 inside) */
+  /* cI: convexity from the real fields: rib (fs: height over the 20 m and 80 m means, 5 m grid, saturates at +-1.5) and cvx (gs4.z / 22: NOTE its sign: the grid holds mean of the 4 neighbours minus the centre, so it is positive in hollows, negative on ribs), about -1.1 (hollow) to 1.1 (rib) */
+  cI = rib.mul(0.2).sub(cvx.mul(0.45)),
+  qd = smoothstep(700, 1300, dist), /* the quieting of the photo's joints comes in between 700 m and 1.3 km, where they turn into a web */
   ledgeN = smoothstep(0.25, 0.15, slF.add(benchN)).mul(smoothstep(thB.mul(0.85), thB.mul(1.05), slB)).mul(gd(2600, () => smoothstep(-0.3, 0.15, mx_noise_float(vec3(P.x.div(45), P.y.div(14), P.z.div(45)).add(3.3))), undefined, 400)).mul(fd(250, 2600)),
-  xN = slB.add(sL.sub(0.17).mul(0.5).clamp(-0.04, 0.05)).add(fs.w.div(7).clamp(-1, 1).mul(0.034)).add(dot(dd, vec2(0.8, 0.6)).mul(0.012)).add(gd(2800, () => mx_noise_float(P.div(5.5).add(13.1)).mul(0.012).add(mx_noise_float(P.div(1.7).add(2.7)).mul(0.008)).mul(fd(250, 2800)), undefined, 400)).sub(ledgeN.mul(0.3)).sub(thB),
+  xN0 = slB.add(sL.sub(0.17).mul(0.5).clamp(-0.04, 0.05)).add(fs.w.div(7).clamp(-1, 1).mul(0.034)).add(dot(dd, vec2(0.8, 0.6)).mul(0.012)).add(gd(2800, () => mx_noise_float(P.div(5.5).add(13.1)).mul(0.012).add(mx_noise_float(P.div(1.7).add(2.7)).mul(0.008)).mul(fd(250, 2800)), undefined, 400)).sub(ledgeN.mul(0.3)).sub(thB),
+  /* the held snow starts 0.06 inside the rock line, never at its edge: the edge keeps its old shape (no hairs along it, no slab eaten from its rim) */
+  xN = xN0,
   /* the cliff photo at 47 and 160 m: the rock line reads it inside 1100 m (brk); past that only where rock shows, and there the rock line is xN alone (kF = 1), so the rock mask can be had without them (rockFar) */
   rockFar = smoothstep(mix(0.005, 0.012, smoothstep(300, 5000, dist)).negate(), mix(0.005, 0.012, smoothstep(300, 5000, dist)), xN).mul(rp.oneMinus()),
   cBC = dist.lessThan(1100).or(rockFar.greaterThan(0)),
@@ -402,7 +407,8 @@ export const groundNodes = (m, win, tr, tx) => {
   cB = sr(Pr.zy, 47, 0.14, 3.1, cBC, kB).mul(nws.x).add(sr(Pr.xz, 47, 0.14, 14.7, cBC, kB).mul(nws.y)).add(sr(Pr.xy, 47, 0.14, 26.3, cBC, kB).mul(nws.z)),
   cC = sr(P.zy, 160, -0.17, 5.9, cBC, kB).mul(nws.x).add(sr(P.xz, 160, -0.17, 19.2, cBC, kB).mul(nws.y)).add(sr(P.xy, 160, -0.17, 31.8, cBC, kB).mul(nws.z)),
   brk = cA.g.sub(0.2773).mul(fd(500, 3000)).mul(0.6).add(cB.g.sub(0.2773)).mul(0.579).add(cC.g.sub(0.2773).mul(mix(0.35, 1.5, smoothstep(80, 700, dist)))),
- xO = t.add(brk).add(r3.mul(0.02)).add(gd(1100, () => mx_noise_float(P.div(5.5).add(13.1)).mul(0.045).add(mx_noise_float(P.div(1.7).add(2.7)).mul(0.04)).mul(fd(250, 2800)))).add(gd(90, () => mx_noise_float(P.div(0.8)).mul(0.012).mul(fd(15, 90)))).sub(0.338),
+ xO0 = t.add(brk).add(r3.mul(0.02)).add(gd(1100, () => mx_noise_float(P.div(5.5).add(13.1)).mul(0.045).add(mx_noise_float(P.div(1.7).add(2.7)).mul(0.04)).mul(fd(250, 2800)))).add(gd(90, () => mx_noise_float(P.div(0.8)).mul(0.012).mul(fd(15, 90)))).sub(0.338),
+ xO = xO0,
   kF = smoothstep(400, 1100, dist),
   wF = mix(bw, mix(0.005, 0.012, smoothstep(300, 5000, dist)), kF),
   rockD = smoothstep(wF.negate(), wF, mix(xO, xN, kF)).mul(rp.oneMinus()),
@@ -442,8 +448,12 @@ export const groundNodes = (m, win, tr, tx) => {
   cM = sr(Pr.zy, 23, 0.1, 8.3, cMC, kB).mul(nws.x).add(sr(Pr.xz, 23, 0.1, 21.9, cMC, kB).mul(nws.y)).add(sr(Pr.xy, 23, 0.1, 37.4, cMC, kB).mul(nws.z)),
   cMw = smoothstep(150, 450, dist).mul(fd(1000, 2600)),
   /* rocknet: a few long steep joints (sheet cracks: the noise varies fast across the face, slowly up it), in patches so most are broken, only on steep rock; thin, so gone past 1.5 km. Written from the idea; not from the photo */
-  crackF = float(1).sub(smoothstep(0.05, 0.0, mx_noise_float(vec3(P.x.div(9).add(P.z.div(13)), P.y.div(80), P.z.div(9).sub(P.x.div(11))).add(3.7)).abs()).mul(smoothstep(0.3, 0.6, sl)).mul(smoothstep(-0.1, 0.35, mx_noise_float(P.div(120).add(8.8)))).mul(fd(60, 1500)).mul(rockD).mul(0.45)),
-  phc = tp(3.1, dist.lessThan(350).and(rockD.greaterThan(0))).sub(0.277).mul(4.5).mul(fd(30, 350)).add(1).mul(cA.g.sub(0.277).mul(5.5).mul(fd(200, 1400)).add(cB.g.sub(0.277).mul(4.2).mul(fd(1500, 7000)).mul(cBw)).add(cC.g.sub(0.277).mul(3.6).mul(smoothstep(150, 1200, dist))).add(cM.g.sub(0.277).mul(3.4).mul(cMw).mul(cBw.mul(0.5).add(0.5))).add(float(1).sub(smoothstep(40, 300, dist).mul(0.006))).clamp(0.22, 2.2)).clamp(0.2, 2.4).mul(crackF),
+  /* towerface: form decides where cracks show: strong in hollows (rib + cvx negative) and between facets (|cvx| large), weak on convex slabs, so most of a face is quiet rock */
+  formQ = mix(0.12, 1, smoothstep(0.1, -0.5, cI).max(smoothstep(1.5, 3, cvx.abs()))),
+  /* the photo's dark joints (the part under its mean) show by form like the cracks: k of them on a convex slab, all in hollows and between facets; the light part stays, so the tone patches stay */
+  lineQ = (c, k) => c.max(0).mul(mix(1, formQ.mul(0.4).add(0.6), qd)).add(c.min(0).mul(mix(formQ.mul(0.1).add(0.9), formQ.mul(1 - k).add(k), qd))),
+  crackF = float(1).sub(smoothstep(0.05, 0.0, mx_noise_float(vec3(P.x.div(9).add(P.z.div(13)), P.y.div(80), P.z.div(9).sub(P.x.div(11))).add(3.7)).abs()).mul(smoothstep(0.3, 0.6, sl)).mul(smoothstep(-0.1, 0.35, mx_noise_float(P.div(120).add(8.8)))).mul(fd(60, 1500)).mul(rockD).mul(0.55).mul(formQ)),
+  phc = tp(3.1, dist.lessThan(350).and(rockD.greaterThan(0))).sub(0.277).mul(4.5).mul(fd(30, 350)).add(1).mul(lineQ(cA.g.sub(0.277), 0.1).mul(5.5).mul(fd(200, 1400)).add(lineQ(cB.g.sub(0.277), 0.08).mul(4.2).mul(fd(1500, 7000)).mul(cBw)).add(lineQ(cC.g.sub(0.277), 0.12).mul(3.6).mul(smoothstep(150, 1200, dist))).add(lineQ(cM.g.sub(0.277), 0.1).mul(3.4).mul(cMw).mul(cBw.mul(0.5).add(0.5))).add(float(1).sub(smoothstep(40, 300, dist).mul(0.006))).clamp(0.22, 2.2)).clamp(0.2, 2.4).mul(crackF),
   /* beds: tilt per block, faults, uneven thickness (3-60 m), pinch-outs, two scales (11 m near, 45 m far), crossed by joints; wet streaks are a few irregular patches */
   /* one dip for the whole range: a dip that varies from place to place, times a coordinate kilometres from the origin, bends the beds into swirls */
   flt = smoothstep(0.5, 0.53, mx_noise_float(vec3(P.x.div(430), 1.7, P.z.div(430)))).mul(6),
@@ -469,7 +479,12 @@ export const groundNodes = (m, win, tr, tx) => {
    });
    return vec4(c, l);
   })(),
-  rockCol = mix(vec3(0.185, 0.178, 0.168).mul(mix(vec3(1.02, 1, 0.98), vec3(0.98, 1, 1.02), smoothstep(-0.5, 0.5, cvx))).mul(phc).mul(grain).mul(occ).mul(mix(vec3(1), vec3(1.22, 1.2, 1.02), lich)).mul(mix(0.92, 1.1, smoothstep(-0.6, 0.7, cvx))).mul(bedO.rgb).mul(rockD.mul(rockD.oneMinus()).mul(1.2).add(1)), vec3(0.62, 0.65, 0.7), bedO.a.mul(smoothstep(0.31, 0.2, ph)) /* snow dust on the ledges, only in the photo's cracks and hollows: a whole band read as a smooth pale strip */.max(smoothstep(0.372, 0.358, t).mul(smoothstep(150, 500, dist)).mul(0.4)).mul(0.85)),
+  /* towerface: the facets of a horn (10-60 m): brightness and a warm / cool tint by which way a facet faces (a fixed world side, so they differ in front light too), a 38 m noise for patches, darker recesses (hollows by rib + cvx). Colour only; the light stays the sun's */
+  facS = dot(normalWorld, vec3(-0.62, 0.2, 0.76)),
+  facN = gd(9000, () => mx_noise_float(vec3(P.x.div(38), P.y.div(22), P.z.div(38)).add(21.7)), float(0)),
+  facT = facS.mul(1.3).add(facN.mul(0.6)).clamp(-1, 1),
+  facC = vec3(facT.mul(0.025).add(1), facT.mul(0.005).add(1), float(1).sub(facT.mul(0.025))).mul(facS.mul(0.3).add(facN.mul(0.12)).add(1)).mul(float(1).sub(smoothstep(0.05, 0.8, cI.negate()).mul(0.24))).mul(1.1).sub(1).mul(smoothstep(40, 250, dist)).add(1), /* none inside 40 m (the near look), full from 250 m */
+  rockCol = mix(vec3(0.185, 0.178, 0.168).mul(facC).mul(mix(vec3(1.02, 1, 0.98), vec3(0.98, 1, 1.02), smoothstep(-0.5, 0.5, cvx))).mul(phc).mul(grain).mul(occ).mul(mix(vec3(1), vec3(1.22, 1.2, 1.02), lich)).mul(mix(0.92, 1.1, smoothstep(-0.6, 0.7, cvx))).mul(bedO.rgb).mul(rockD.mul(rockD.oneMinus()).mul(1.2).add(1)), vec3(0.62, 0.65, 0.7), bedO.a.mul(smoothstep(0.31, 0.2, ph)) /* snow dust on the ledges, only in the photo's cracks and hollows: a whole band read as a smooth pale strip */.max(smoothstep(0.372, 0.358, t).mul(smoothstep(150, 500, dist)).mul(0.4)).mul(0.85)),
   rk = rockD,
   /* snow as it lies: ripples and drifts along the wind (on steep slopes along the fall line: old slide and roll tracks), scoured thin and hard on convex ground and ridges, loaded soft in hollows and on lee slopes,
      slow tone patches of 20-200 m. One new noise read for the ripples (gated 500 m) and one for the patches (2.5 km); the rest is the curvature, the fall line and r1 already there */
@@ -665,13 +680,23 @@ function on() {
 }
 
 /* the window material samples the same shadow grid (its own sun shadow only reaches Â±60 m); off restores snowMat exactly */
+/* the snow and soil along the window's rivers (gen/terrain.js build): the window ground's own look times the ribbon's vertex colours. With the plain lake skirt snow the band stood out as a smooth white strip */
+let rivM = null;
+export const riverMat = () => {
+ if (!rivM) {
+  rivM = snowMat.clone();
+  winOn = false; /* the next windowShade(true) gives it the ground's nodes */
+  if (MF.M && skirt) windowShade(true);
+ }
+ return rivM;
+};
 function windowShade(onn) {
  if (onn === winOn) return;
  winOn = onn;
  if (onn) {
   groundNodes(snowMat, true);
   /* the skirt was cloned before these nodes existed: it took snowMat's plain look. Same ground look as the window it hangs from */
-  if (skirt) { const sm = skirt.material; sm.copy(snowMat); sm.vertexColors = true; sm.side = THREE.DoubleSide; sm.lqSky = snowMat.lqSky; sm.needsUpdate = true; }
+  for (const sm of [skirt?.material, rivM]) if (sm) { sm.copy(snowMat); for (const k of ['colorNode', 'normalNode', 'clearcoatNode', 'sheenNode', 'aoNode', 'roughnessNode', 'emissiveNode']) sm[k] = snowMat[k]; /* copy() leaves nodes behind: the apron and the river banks stayed plain white beside the ground */ sm.vertexColors = true; sm.side = THREE.DoubleSide; sm.lqSky = snowMat.lqSky; sm.needsUpdate = true; if (sm === rivM) sm.userData = { ...sm.userData, shared: true }; }
  } else snowMat.colorNode = snowMat.normalNode = snowMat.clearcoatNode = snowMat.sheenNode = snowMat.aoNode = snowMat.lqSky = null;
  snowMat.needsUpdate = true;
 }

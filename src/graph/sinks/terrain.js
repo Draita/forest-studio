@@ -48,7 +48,7 @@ export function apply(outputs, ctx) {
 export function applyStreams(outputs, ctx) {
  const T = ctx.S.terrain;
  /* with the 10 km world on, the window's rivers come from the macro world (field.js riverT), not from the scene's own stream / river switches */
- if (MF.M ? MF.riv : T.stream || T.river) ctx.GT.build({ THREE, group: ctx.shore, Hg: ctx.Hg, tCol: ctx.tCol, snow: ctx.skirtMat(), base: ctx.terrain.geometry.userData.base, carve: ctx.carve });
+ if (MF.M ? MF.riv : T.stream || T.river) ctx.GT.build({ THREE, group: ctx.shore, Hg: ctx.Hg, tCol: ctx.tCol, snow: ctx.skirtMat(), bank: MF.M && ctx.riverMat?.(), base: ctx.terrain.geometry.userData.base, carve: ctx.carve });
 }
 
 export function dispose() {
