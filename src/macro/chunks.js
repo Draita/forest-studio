@@ -290,11 +290,10 @@ export const groundNodes = (m, win, tr) => {
   /* the same photo read a second time, turned 37 degrees and offset, at 52 m: the mid scale (blocks of 10-50 m) that is missing at 150-600 m: tone +-20 % and relief */
   Pr = vec3(P.x.mul(0.8).sub(P.z.mul(0.6)).add(17.3), P.y, P.x.mul(0.6).add(P.z.mul(0.8)).add(41.1)),
   /* the cliff photo (5.7 m of real wall) at three sizes: 14 m by the camera, 47 m (turned 37 degrees, so the two never repeat together) for the middle distance, 160 m for the far faces */
-  /* the 14 m cliff tile repeats along a wall: inside 55 m (where the repeat is plain: farther out cB's turned 47 m copy mixes in) it is read through a turned and shifted copy of the position, the turn (up to 0.55 rad about the vertical, 30 m patches) and
-     the shift (up to 11 m) varying smoothly, so there is no seam to blend and no second read; both are 0 at 55 m, where the old read is back */
-  wAng = gd(55, () => mx_noise_float(P.div(30).add(31.7)).mul(0.55).mul(fd(15, 55))),
-  wOff = wAng.mul(20), /* one noise: the shift follows the turn (up to 11 m) */
-  Pq = vec3(P.x.mul(wAng.cos()).sub(P.z.mul(wAng.sin())).add(wOff), P.y.add(wOff.mul(0.6)), P.x.mul(wAng.sin()).add(P.z.mul(wAng.cos())).sub(wOff.mul(0.8))),
+  /* the 14 m cliff tile repeats along a wall: inside 55 m it is read through a slightly shifted position (a smooth shift of up to 2.5 m over 30 m patches: at most about 15 % stretch, no seam, no second read). A shift only:
+     a turn by an angle that varies with the place, about the world's origin km away, smeared the photo into rings like wood grain */
+  wOff = gd(55, () => mx_noise_float(P.div(30).add(31.7)).mul(2.5).mul(fd(15, 55))),
+  Pq = P.add(vec3(wOff, wOff.mul(0.6), wOff.mul(-0.8))),
   tq = (sc, cond, Pp = P) => rd(rockT.d, Pp.zy.div(sc), cond).rgb.mul(nws.x).add(rd(rockT.d, Pp.xz.div(sc), cond).rgb.mul(nws.y)).add(rd(rockT.d, Pp.xy.div(sc), cond).rgb.mul(nws.z)),
   cA = tq(14, dist.lessThan(1400), Pq), /* cA: brk (inside 1100 m), phc (1400), ph (700) and the bump (900) are all 0 past 1400 m */
   lich = smoothstep(0.5, 0.75, nF.y).mul(gd(700, () => smoothstep(0.35, 0.65, mx_noise_float(P.div(1.8).add(6.2))).mul(fd(30, 700)))).mul(0.5),
