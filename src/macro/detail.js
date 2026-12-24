@@ -92,3 +92,39 @@ export function rockH(x, z, y, slope, conv, res, seed = 0) {
   d -= sstep(0.3 * res, 0.9 * res, 0.45) * 0.7 * cv * Math.max(gj, gk) * (hsh(ia, ib, seed + 3004) > 0.35 ? 1 : 0.4);
   return d * rk * (0.45 + 0.55 * cv);
 }
+
+/* Fine rock relief for the rock tiles (rockTiles.js), 0.1 to 2.5 m scale, metres along the smooth surface normal, about -0.5 .. +0.2, mean near 0. Pure, a function of the position only.
+   The same bedding as rockH (yb = y + .16 x - .11 z + the same 70 m wobble) and the same two joint sets (J1, J2; the finer joints run at a quarter of the block spacing, so every fourth of them is a rockH joint).
+   1. ledges: sawtooth beds of 2.2 and 0.75 m in yb (the beds' own tilt, a lip on top, a face below);
+   2. fine blocks of 1.05 x 1.4 m: a height each, edges broken over about 0.3 m;
+   3. open cracks along the joints: 0.3 m wide and 0.12 m deep along the fine joints (some of them), 0.5 m and 0.25 m along the rockH joints;
+   4. chips: round dents of 0.15 to 0.35 m radius, one per 0.8 m cell in about a third of the cells, centred so they never cross the cell;
+   all stronger on convex edges (conv 0..1). res = spacing of the mesh along the face: each feature fades out as it falls under about 2 samples per width (no aliasing, and no pop from a different spacing).
+   Slopes are kept under about 0.9 so a point pushed along the normal never folds the surface. */
+const fadeW = (w, res) => sstep(0.9 * res, 2.4 * res, w);
+export function rockFineH(x, z, y, conv, res, seed = 0) {
+  const cv = 0.55 + 0.9 * conv;
+  const yb = y + 0.16 * x - 0.11 * z + 3 * vn(x / 70, z / 70, seed + 3000);
+  let d = 0;
+  d += fadeW(2.2, res) * 0.2 * saw(yb / 2.2 + 0.25 * vn(x / 9, z / 9, seed + 3100)) + fadeW(0.75, res) * 0.07 * saw(yb / 0.75 + 0.3 * vn(x / 4, z / 4, seed + 3101) + 0.41);
+  const S1 = 4.2, S2 = 5.6, F1 = 4, F2 = 4;
+  const u = (x * J1[0] + z * J1[1]) / S1 - 0.5, v = (x * J2[0] + z * J2[1]) / S2 - 0.5, uf = u * F1, vf = v * F2;
+  const ia = Math.floor(uf), ib = Math.floor(vf), fu = uf - ia, fv = vf - ib, tu = sstep(0.35, 0.65, fu), tv = sstep(0.35, 0.65, fv);
+  const bh = (a, b) => hsh(a, b, seed + 3103) - 0.5;
+  const blk = (bh(ia, ib) * (1 - tu) + bh(ia + 1, ib) * tu) * (1 - tv) + (bh(ia, ib + 1) * (1 - tu) + bh(ia + 1, ib + 1) * tu) * tv;
+  d += fadeW(0.3, res) * 0.17 * blk * cv * (0.5 + vn(x / 6, z / 6, seed + 3104));
+  const wu = S1 / F1, wv = S2 / F2; /* metres between the fine joints */
+  const cu = Math.abs(fu - 0.5) * 2 * wu, cvv = Math.abs(fv - 0.5) * 2 * wv, major = ((ia + 2) & 3) === 0 ? 1 : 0, majorV = ((ib + 2) & 3) === 0 ? 1 : 0;
+  const hu = hsh(ia, ib, seed + 3105), hv = hsh(ib, ia, seed + 3106);
+  /* a crack is a dash: it closes towards both ends of its cell (no step where the next cell has none) */
+  const env = f => sstep(0, 0.3, f) * sstep(1, 0.7, f);
+  const crk = (c, maj, h, al) => { const w = maj ? 0.5 : 0.3, dp = maj ? 0.25 : 0.12; return h > (maj ? 0.15 : 0.55) ? dp * env(al) * Math.max(0, 1 - c / w) ** 2 * fadeW(w, res) : 0; };
+  d -= (crk(cu, major, hu, fv) + crk(cvv, majorV, hv, fu)) * (0.5 + 0.5 * cv);
+  const CS = 0.8, ci = Math.floor(x / CS), cj = Math.floor(z / CS), h1 = hsh(ci, cj, seed + 3107);
+  if (h1 < 0.34) {
+    const r = 0.15 + 0.2 * hsh(ci, cj, seed + 3108), px = (ci + 0.4 + 0.2 * hsh(ci, cj, seed + 3109)) * CS, pz = (cj + 0.4 + 0.2 * hsh(ci, cj, seed + 3110)) * CS;
+    const q = ((x - px) ** 2 + (z - pz) ** 2) / (r * r);
+    if (q < 1) d -= fadeW(2 * r, res) * 0.11 * (1 - q) ** 2 * cv;
+  }
+  return d * (0.45 + 0.55 * cv);
+}
