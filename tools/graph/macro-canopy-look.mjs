@@ -50,7 +50,8 @@ function canopy(mode, x, z, d) {
  const gapS = Math.min(1, ss(0.12, 0.7, worley(X / CL.crown, Z / CL.crown)) + (1 - c) * 0.35);
  const gapM = mix((CL.gap[0] + CL.gap[1]) / 2, mix(CL.gap[1], CL.gap[0], gapS), 1 - ss(CL.gapFade[0], CL.gapFade[1], d));
  const dk = mix(1, CL.dark, ss(CL.darkFrom[0], CL.darkFrom[1], d));
- return { cov: cEff * far, col: crownCol(con, sn, true).map(v => v * gapM * dk) };
+ const sk = 1 + vnoise(X / CL.stand[1] + 9.3, Z / CL.stand[1]) * (CL.stand[0] / 0.7), bk = ss(CL.brown[2], CL.brown[2] + 0.25, vnoise(X / CL.brown[1] + 5.7, Z / CL.brown[1]) + 0.5) * CL.brown[0], bm = [1.35, 1, 0.62];
+ return { cov: cEff * far, col: crownCol(con, sn, true).map((v, i) => v * gapM * dk * sk * mix(1, bm[i], bk)) };
 }
 const lightOf = (x, z) => { const e = 6, dx = (S.M(x + e, z) - S.M(x - e, z)) / (2 * e), dz = (S.M(x, z + e) - S.M(x, z - e)) / (2 * e), nn = Math.hypot(dx, 1, dz); return Math.max(0, (-dx * 0.55 - dz * 0.3 + 0.78) / nn); };
 const ground = (x, z, sh) => { const rk = S.rock(x, z), sn = [0.88, 0.91, 0.97], rc = [0.2, 0.19, 0.18]; return [0, 1, 2].map(i => mix(sn[i], rc[i], ss(0.35, 0.8, rk)) * (0.25 + 0.75 * sh)); };

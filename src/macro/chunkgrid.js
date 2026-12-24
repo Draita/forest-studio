@@ -59,6 +59,23 @@ export function selectChunks(cx, cz, px, py, pz, cap = 320, gy = 150) {
   return leaves.map(n => { const [x0, z0, s] = geo(n); return { k: n.l + ':' + n.i + ':' + n.j, x0, z0, size: s, d: dist(x0, z0, s) }; }).sort((a, b) => a.d - b.d);
 }
 
+/* the coarse cover: every level-BASEL chunk of the 10 km (64 of 1250 m), wanted until the selection's chunks over it are live, so no frame looks into the mountains (same fields as selectChunks; the key has a b: a selected chunk of that level is another mesh) */
+export const BASEL = 3;
+export function baseChunks(cx, cz, px, py, pz, gy = 150) {
+  const s = ROOT / (1 << BASEL), out = [];
+  for (let j = 0; j < 1 << BASEL; j++) for (let i = 0; i < 1 << BASEL; i++) {
+    const x0 = cx - ROOT / 2 + i * s, z0 = cz - ROOT / 2 + j * s, dx = Math.max(0, Math.abs(x0 + s / 2 - px) - s / 2), dz = Math.max(0, Math.abs(z0 + s / 2 - pz) - s / 2);
+    out.push({ k: 'b' + BASEL + ':' + i + ':' + j, x0, z0, size: s, d: Math.hypot(dx, Math.max(0, py - gy), dz), base: true });
+  }
+  return out;
+}
+
+/* the wanted set: the selection plus every cover chunk that some selected chunk over it still misses (live: key -> item) */
+export function wantWithBases(sel, bases, live) {
+  const over = (a, b) => a.x0 < b.x0 + b.size && b.x0 < a.x0 + a.size && a.z0 < b.z0 + b.size && b.z0 < a.z0 + a.size;
+  return sel.concat(bases.filter(b => sel.some(w => over(w, b) && !live.has(w.k))));
+}
+
 /* Pure mesh bookkeeping for the chunk pool (Node-testable). Items are meshes ({ userData }); each is in exactly one place: `free` (a Set) or `live` (key -> item).
    A live item whose key is no longer wanted is a placeholder (userData.old) until every wanted chunk overlapping it is live. A full pool evicts the farthest placeholder, never stalls. */
 const overlap = (a, b) => a.x0 < b.x0 + b.size && b.x0 < a.x0 + a.size && a.z0 < b.z0 + b.size && b.z0 < a.z0 + a.size;
