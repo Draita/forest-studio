@@ -253,6 +253,7 @@ export const groundNodes = (m, win, tr, tx) => {
 
  /* gates (speed): a term that is exactly 0 outside a distance band, or where the rock mask is 0, runs only inside it. Each gate builds its own nodes (nothing shared is first built inside the branch: a var node
     first assigned in a branch would be stale outside it); texture reads that need uniform flow (mips) take their gradients before the branch and read with textureGrad (texG) */
+ const gv = (cond, f) => Fn(() => { const r = vec3(0).toVar(); If(cond, () => { r.assign(f()); }); return r; })(); /* gc for a vec3 (the photo's warp) */
  const gc = (cond, f, z = float(0)) => Fn(() => { const r = z.toVar(); If(cond, () => { r.assign(f()); }); return r; })();
   /* k: the read is blurred k times wider than the pixel (gradients scaled), so what a texture holds under k pixels averages out instead of flipping single pixels between lit and unlit */
  const texG = (T, uv, cond, k) => Fn(() => { const u = uv.toVar(), dx = dFdx(u).toVar(), dy = dFdy(u).toVar(), kk = k ? k.toVar() : null, r = vec4(0).toVar(); If(cond, () => { r.assign(texture(T, u).grad(kk ? dx.mul(kk) : dx, kk ? dy.mul(kk) : dy)); }); return r; })();
@@ -369,9 +370,15 @@ export const groundNodes = (m, win, tr, tx) => {
   cBC = dist.lessThan(1100).or(rockFar.greaterThan(0)),
   /* low-pass for grazing light: the cliff photo's cracks (1.6 m wide at 47 m, 5 m at 160 m) fall under 3 pixels from about 500 m / 800 m out (a pixel is dist / 480 to dist / 900 m at 35 mm), and their height was
      read by the bump (x1.6, x4 m) as a tilt of up to 1 per pixel: with the sun low that flipped single pixels between lit and black. From 300 m the reads widen to 1.8 pixels (the terminator clamp does the rest) (the mips average the cracks to the 20-200 m relief). */
-  kB = mix(1, 1.8, smoothstep(300, 1500, dist)),
-  cB = rd(rockT.d, Pr.zy.div(47), cBC, kB).rgb.mul(nws.x).add(rd(rockT.d, Pr.xz.div(47), cBC, kB).rgb.mul(nws.y)).add(rd(rockT.d, Pr.xy.div(47), cBC, kB).rgb.mul(nws.z)),
-  cC = rd(rockT.d, P.zy.div(160), cBC, kB).rgb.mul(nws.x).add(rd(rockT.d, P.xz.div(160), cBC, kB).rgb.mul(nws.y)).add(rd(rockT.d, P.xy.div(160), cBC, kB).rgb.mul(nws.z)),
+  kB = mix(1, 2.6, smoothstep(300, 1500, dist)), /* 1.8 -> 2.6 (rocknet): the photo's joints under ~3 pixels average out */
+  /* rocknet: the photo repeats every 23 / 47 / 160 m, and its joint network repeated with it: at 0.5-3 km a net of dark lines, evenly spaced (tile autocorrelation 0.5-0.9). Each scale's lookup is warped by its own low-frequency
+     noise (0.45 of a tile over 2.3 tiles), so the repeats bend and no two stay parallel (0.2 after); off up to 100 m (the near look), full by 450 m. Only where the coarse rock mask is on (no noise call on snow) */
+  wnet = smoothstep(100, 450, dist),
+  wB = gv(rockFar.greaterThan(0), () => mx_noise_vec3(Pr.div(47 * 2.3).add(2.2)).mul(47 * 0.45).mul(wnet.mul(rockFar))),
+  wC = gv(rockFar.greaterThan(0), () => mx_noise_vec3(P.div(160 * 2.3).add(3.3)).mul(160 * 0.45).mul(wnet.mul(rockFar))),
+  PrB = Pr.add(wB), PC = P.add(wC),
+  cB = rd(rockT.d, PrB.zy.div(47), cBC, kB).rgb.mul(nws.x).add(rd(rockT.d, PrB.xz.div(47), cBC, kB).rgb.mul(nws.y)).add(rd(rockT.d, PrB.xy.div(47), cBC, kB).rgb.mul(nws.z)),
+  cC = rd(rockT.d, PC.zy.div(160), cBC, kB).rgb.mul(nws.x).add(rd(rockT.d, PC.xz.div(160), cBC, kB).rgb.mul(nws.y)).add(rd(rockT.d, PC.xy.div(160), cBC, kB).rgb.mul(nws.z)),
   brk = cA.g.sub(0.2773).mul(fd(500, 3000)).mul(0.6).add(cB.g.sub(0.2773)).mul(0.579).add(cC.g.sub(0.2773).mul(mix(0.35, 1.5, smoothstep(80, 700, dist)))),
  xO = t.add(brk).add(r3.mul(0.02)).add(gd(1100, () => mx_noise_float(P.div(5.5).add(13.1)).mul(0.045).add(mx_noise_float(P.div(1.7).add(2.7)).mul(0.04)).mul(fd(250, 2800)))).add(gd(90, () => mx_noise_float(P.div(0.8)).mul(0.012).mul(fd(15, 90)))).sub(0.338),
   kF = smoothstep(400, 1100, dist),
@@ -410,9 +417,10 @@ export const groundNodes = (m, win, tr, tx) => {
   cBw = smoothstep(-0.45, 0.4, mx_noise_float(P.div(85).add(4.9))).mul(0.75).add(0.25).mul(mix(0.55, 1, smoothstep(40, 300, dist))),
   /* mid-scale rock (23 m photo repeat, between the 14 m and 47 m reads): at 500-1500 m the 14 m cracks are gone and the 47 m ones are 1-2 pixels, the rock read as smooth. Rock only (rockD gate: no read on snow), same kB blur */
   cMC = cBC.and(rockD.greaterThan(0.004)),
-  cM = rd(rockT.d, Pr.zy.div(23), cMC, kB).rgb.mul(nws.x).add(rd(rockT.d, Pr.xz.div(23), cMC, kB).rgb.mul(nws.y)).add(rd(rockT.d, Pr.xy.div(23), cMC, kB).rgb.mul(nws.z)),
-  cMw = smoothstep(180, 500, dist).mul(fd(1000, 2600)),
-  phc = tp(3.1, dist.lessThan(350).and(rockD.greaterThan(0))).sub(0.277).mul(4.5).mul(fd(30, 350)).add(1).mul(cA.g.sub(0.277).mul(5.5).mul(fd(200, 1400)).add(cB.g.sub(0.277).mul(4.2).mul(fd(1500, 7000)).mul(cBw)).add(cC.g.sub(0.277).mul(3.6).mul(smoothstep(150, 1200, dist))).add(cM.g.sub(0.277).mul(3.4).mul(cMw).mul(cBw.mul(0.5).add(0.5))).add(1).clamp(0.22, 2.2)).clamp(0.2, 2.4),
+  wM = gv(cMC, () => mx_noise_vec3(Pr.div(23 * 2.3).add(4.4)).mul(23 * 0.45).mul(wnet)), PrM = Pr.add(wM),
+  cM = rd(rockT.d, PrM.zy.div(23), cMC, kB).rgb.mul(nws.x).add(rd(rockT.d, PrM.xz.div(23), cMC, kB).rgb.mul(nws.y)).add(rd(rockT.d, PrM.xy.div(23), cMC, kB).rgb.mul(nws.z)),
+  cMw = smoothstep(150, 450, dist).mul(fd(1000, 2600)),
+  phc = tp(3.1, dist.lessThan(350).and(rockD.greaterThan(0))).sub(0.277).mul(4.5).mul(fd(30, 350)).add(1).mul(cA.g.sub(0.277).mul(5.5).mul(fd(150, 450)).add(cB.g.sub(0.277).mul(4.2).mul(fd(1500, 7000)).mul(cBw)).add(cC.g.sub(0.277).mul(3.6).mul(smoothstep(150, 1200, dist))).add(cM.g.sub(0.277).mul(3.4).mul(cMw).mul(cBw.mul(0.5).add(0.5))).add(1).clamp(0.22, 2.2)).clamp(0.2, 2.4),
   /* beds: tilt per block, faults, uneven thickness (3-60 m), pinch-outs, two scales (11 m near, 45 m far), crossed by joints; wet streaks are a few irregular patches */
   /* one dip for the whole range: a dip that varies from place to place, times a coordinate kilometres from the origin, bends the beds into swirls */
   flt = smoothstep(0.5, 0.53, mx_noise_float(vec3(P.x.div(430), 1.7, P.z.div(430)))).mul(6),
