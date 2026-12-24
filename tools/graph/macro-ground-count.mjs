@@ -54,7 +54,7 @@ const sc = new Proxy(scope, { has: (t, k) => typeof k === 'string' && !(k in glo
 const run = new Function('sc', `with (sc) { return (${body.replace(/^const groundNodes = /, '').replace(/;\s*$/, '')}); }`);
 const groundNodes = run(sc);
 const m = { color: { set() {} }, sheenColor: { r: 1, g: 1, b: 1 }, sheen: 1 };
-groundNodes(m, false, undefined);
+groundNodes(m, !!process.env.WIN, undefined);
 const outs = ['colorNode', 'normalNode', 'roughnessNode', 'emissiveNode', 'clearcoatNode', 'sheenNode'].map(k => m[k]).filter(Boolean);
 
 /* scenario: dist = distance to the camera (m), rock = rock mask > 0, far = the far canopy tier (dCam past FAR[0]) */
