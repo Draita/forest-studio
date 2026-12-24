@@ -1,0 +1,78 @@
+/* The baked sky view of the macro terrain in the renderer (the bake itself is skyview.js, run by the macro worker, mx.sky): one byte a texel at 10 m, mips, terrain only.
+   Live lit every macro point as if it saw the whole sky (the GI cache has no probe past ~250 m and falls back to the open sky, the environment / hemisphere light do the same), so gullies and
+   valleys came out flat where Render darkens them by itself. Here the factor goes on the SKY and BOUNCED light only, never the direct sun:
+     - the macro chunks carry it per vertex ('sky' attribute, filled on the main thread from the pyramid at the vertex spacing: the 5 m near chunks read the 10 m grid, a 80 m far vertex the 80 m mip),
+       so the ground material reads no new sampler (its 16 are tight: shTex, grTex and fnTex have no free channel);
+     - the window ground and the other macro meshes read the byte texture (skyTex), they have the room;
+     - on the material it is aoNode (env + hemisphere light, the Live pass without GI) and material.lqSky (a node the Live pipeline reads into the diffuse target's alpha, live/pipe.js: the screen-probe
+       GI is albedo x irradiance there, and the factor multiplies that irradiance with the multi-bounce curve on the albedo, so snow in a gully takes light back from the snow round it and does not go grey).
+   skyK fades in over FADE ms once the worker has the grid (1 until then = no occlusion) and is 0 with globalThis.fs.noSkyBake (the before / after pictures).
+   Never in the path tracer (tr): it traces the sky itself. */
+import * as THREE from 'three/webgpu';
+import { texture, vec2, float, uniform, mix, positionWorld, max } from 'three/tsl';
+import { skyPyramid, skyAt } from './skyview.js';
+import { HALF } from './height.js';
+import { onSky } from './world.js';
+import { S } from '../state.js';
+
+export const SK = {
+ fade: 1200, /* ms from the grid arriving to the whole factor */
+ window: 0.5, /* strength inside the 450 m window: its probes already see the window's own geometry */
+ steepCut: 0.35, /* the steep-face shade (chunks.js slopeF / steepK) stood in for sky occlusion: its depth is cut by this share where the bake is on */
+ ribCut: 0.5, /* the gully (rib) factor in lightK: cut by this share */
+};
+let pyr = null, tex = null, t0 = 0, ready = false;
+const skyTexture = () => {
+ if (tex) return tex;
+ const n = 1001, a = new Uint8Array(n * n).fill(255);
+ tex = new THREE.DataTexture(a, n, n, THREE.RedFormat, THREE.UnsignedByteType);
+ tex.minFilter = THREE.LinearMipmapLinearFilter;
+ tex.magFilter = THREE.LinearFilter;
+ tex.generateMipmaps = true;
+ tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+ tex.needsUpdate = true;
+ return tex;
+};
+export const skyReady = () => ready;
+const subs = new Set();
+export const onSkyBake = fn => (subs.add(fn), () => subs.delete(fn));
+onSky(sky => {
+ ready = !!sky;
+ pyr = sky ? skyPyramid(sky) : null;
+ if (sky) {
+  const t = skyTexture();
+  if (t.image.width === sky.n) { t.image.data.set(sky.v); t.needsUpdate = true; } else console.warn('sky view grid size', sky.n);
+  t0 = performance.now();
+ }
+ subs.forEach(f => f(!!sky));
+});
+/* 0 until the grid is there, then 0 to 1 over SK.fade ms; 0 with fs.noSkyBake */
+let kNow = 0;
+const kOf = () => (globalThis.fs?.noSkyBake || !ready ? 0 : Math.min(1, (performance.now() - t0) / SK.fade));
+export const skyKnum = () => (kNow = kOf());
+export const skyK = uniform(0).onRenderUpdate(() => (skyK.value = skyKnum()));
+/* the sky share of the light now (sky + bounce against sun), for colour factors that cannot split direct and indirect (macroLit users) */
+export const skyShare = uniform(0.35).onRenderUpdate(() => {
+ const sun = S.sun?.visible === false ? 0 : (S.sun?.intensity ?? 1), sky = S.sky?.intensity ?? 1;
+ skyShare.value = Math.min(0.9, Math.max(0.1, sky / Math.max(0.05, sky + sun * 1.6)));
+});
+/* JS: the sky view (0..1) at macro grid coordinates x, z (metres from the centre of the 10 km world) with vertex spacing sp; 1 without a grid */
+export const skyVis = (x, z, sp = 0) => (pyr ? skyAt(pyr, x, z, sp, HALF) : 1);
+/* fill a chunk's per-vertex attribute: pos = scene xyz of NV vertices, (wx, wz) = scene -> macro grid offset, sp = vertex spacing (m) */
+export function fillSkyAttr(out, pos, wx, wz, sp) {
+ for (let p = 0; p < out.length; p++) out[p] = skyVis(pos[p * 3] + wx, pos[p * 3 + 2] + wz, sp);
+}
+/* TSL: the byte texture at macro grid coordinates (x, z nodes) */
+export const skyTexAt = (gx, gz) => texture(skyTexture()).sample(vec2(gx.add(HALF).div(10).add(0.5).div(1001), gz.add(HALF).div(10).add(0.5).div(1001))).r;
+/* multi-bounce on the albedo (Jimenez et al. 2016, the same curve live/filament.js multiBounceAO uses): a bright surface takes the light of its surroundings back, so snow in a gully stays white */
+export const multiBounce = (v, albedo) => {
+ const a = albedo.mul(2.0404).sub(0.3324), b = albedo.mul(-4.7951).add(0.6417), c = albedo.mul(2.7552).add(0.6903);
+ return max(v, v.mul(a).add(b).mul(v).add(c).mul(v));
+};
+/* the occlusion node of a material: s = the raw sky view (node, 1 = open), albedo a scalar node, strength 0..1. Returns { occ: what the pipeline and aoNode use (1 open), raw } */
+export const skyOcc = (s, strength = 1) => mix(float(1), s, skyK.mul(strength));
+/* a colour factor for meshes lit by macroLit (rocks, ribbons): the sky share of the light is darkened by the sky view at the mesh's xz, the sun share is not */
+export const skyLitFactor = (wxu, wzu) => {
+ const gx = positionWorld.x.add(wxu), gz = positionWorld.z.add(wzu), s = skyOcc(skyTexAt(gx, gz));
+ return float(1).sub(float(1).sub(s).mul(skyShare));
+};

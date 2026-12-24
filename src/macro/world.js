@@ -12,13 +12,15 @@ import { setAtmos } from './atmos.js';
 import { S } from '../state.js';
 
 export const macro = { grid: null, S: null, world: null, ver: 0, hz: null, H: null }; /* hz = horizon grid (2g), H(x, z) = its height in scene space (null without it) */
-export const mx = { shadow: null, expo: null };
+export const mx = { shadow: null, expo: null, sky: null }; /* sky: the baked sky view (skyview.js) of the published grid, { v: Uint8Array, n, cell } or null until the worker has it */
 const subs = new Set();
 const shadeSubs = new Set();
 const hzSubs = new Set();
 export const onHorizon = fn => (hzSubs.add(fn), () => hzSubs.delete(fn));
 export const onShade = fn => (shadeSubs.add(fn), () => shadeSubs.delete(fn));
 export const onMacro = fn => (subs.add(fn), () => subs.delete(fn));
+const skySubs = new Set();
+export const onSky = fn => (skySubs.add(fn), () => skySubs.delete(fn));
 
 const CODE = 164; /* bump when height.js output changes: invalidates cached grids */
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -200,6 +202,20 @@ async function run(W, me, force, shadeOnly) {
  const hz = (await call({ type: 'horizon', world: W, wx, wz })).hz;
  if (me !== busy) return;
  publish(g, W, wx, wz, L0, hz);
+ startSky(g, k);
+}
+/* the sky view of this terrain, on the macro worker after the world is up (terrain only: a new grid key recomputes it, the sun, weather and camera never do) */
+let skyKey = null;
+function startSky(g, k) {
+ if (skyKey === k && mx.sky) return;
+ skyKey = k;
+ mx.sky = null;
+ skySubs.forEach(f => f(null));
+ call({ type: 'sky' }).then(r => {
+  if (skyKey !== k || macro.grid !== g || !r.sky) return;
+  mx.sky = r.sky;
+  skySubs.forEach(f => f(r.sky));
+ }).catch(e => console.error('macro sky view', e));
 }
 
 /* sliders: rebuild 600 ms after the last change. repick: a new grid picks a new window */

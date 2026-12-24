@@ -20,6 +20,7 @@ import { AS as ASSETS } from '../lib/tex.js';
 import LOOK from './presets/look.json' with { type: 'json' };
 import LOD from './presets/lod.json' with { type: 'json' };
 import { sstep } from '../lib/util.js';
+import { SK, skyK, skyKnum, skyTexAt, skyOcc, multiBounce, skyLitFactor, fillSkyAttr, onSkyBake } from './skybake.js';
 
 import { tracerOn, tracerFree } from './tracer.js';
 import { NC, NV, chunkIndex, selectChunks, baseChunks, wantWithBases, makeBook, ROOT } from './chunkgrid.js';
@@ -95,13 +96,13 @@ const shade = sh => {
    the sky light a steep face still misses, so shaded slopes don't go near black under a dull sky */
 /* the path tracer's rock (tr): Live's rock is darkened by the steep shade and the ambient occlusion, the traced one gets all the light the snow round it throws back and came out 2.5x as bright against the snow */
 export const TR_ROCK = 0.5;
-const steepK = uniform(LOOK.steepShade).onRenderUpdate(() => (steepK.value = 1 - (1 - LOOK.steepShade) * (0.4 + 0.6 * Math.min(1, Math.max(0, AS.sun?.intensity ?? 1)))));
+const steepK = uniform(LOOK.steepShade).onRenderUpdate(() => (steepK.value = ((v) => v + (1 - v) * SK.steepCut * skyKnum())(1 - (1 - LOOK.steepShade) * (0.4 + 0.6 * Math.min(1, Math.max(0, AS.sun?.intensity ?? 1))))));
 const slopeF = () => mix(steepK, float(1), smoothstep(0.45, 0.95, normalWorld.y));
 /* the macro terrain's light (sun-shadow grid, steep-face shade, macroBright) as a colour factor, for the other macro meshes (river ribbons, rock blocks) so they
    sit in the same light as the ground under them */
 export const macroLit = () => {
  shTex ??= shadowTex();
- return shade(texture(shTex)).mul(slopeF()).mul(macroBright);
+ return shade(texture(shTex)).mul(slopeF()).mul(macroBright).mul(skyLitFactor(wxu, wzu));
 };
 const FAR = LOD.canopy; /* canopy fade-in, m from the camera: from where the mid tier starts to thin (LOD.far, 1.5 km) to 200 m past where its trees are gone (LOD.fade, forest.js), 1.3 km soft, so the painted forest fills in what the thinned trees leave and no single dark tree stands on bare snow */
 const CSNOW = vec3(0.8, 0.84, 0.9); /* canopy.js SNOW */
@@ -464,12 +465,19 @@ export const groundNodes = (m, win, tr, tx) => {
  /* a snow patch keeps the albedo of snow: the cover edge is sharp (a half mix of snow and rock was putty grey on small patches high on a wall) and in open shade snow is floored at 0.55 of full light (sun-shadow grid x steep shade x rib took it to 0.3, rock level for the eye) */
  const rockC = smoothstep(0.3, 0.7, rockD), sunS = mix(sunF.max(0.55), sunF, rockC);
  /* sun-shadow grid x steep-face shade x gully (rib) shade: the product reached 0.22 on snow on a steep face in shade (0.04 for rock there), 5x rock but, with the cover edge and the dust, near rock's tone to the eye: snow's is floored at 0.5 */
- const lightK = sunS.mul(mix(mix(1, steepF, 0.55), steepF, rockD)).mul(mix(mix(0.74, 0.76, rockD), mix(1.04, 1.06, rockD), smoothstep(-1.1, 0.9, rib)));
+ const lightK = sunS.mul(mix(mix(1, steepF, 0.55), steepF, rockD)).mul(mix(mix(mix(0.74, 0.76, rockD), mix(1.04, 1.06, rockD), smoothstep(-1.1, 0.9, rib)), 1, skyK.mul(tr ? 0 : SK.ribCut)));
  const gcol = materialColor.mul(tint).mul(mix(snowC, rockCol.div(vc.max(1e-3)), rockC)).mul(mix(vec3(1), crown.div(vc.max(1e-3)), cov)).mul(mix(1, mix(0.86, 1.06, smoothstep(-0.7, 0.7, cvx)), rockD.oneMinus())).mul(mix(vec3(1), mix(vec3(0.95, 0.975, 1.035), vec3(1), smoothstep(-0.8, 0.3, cvx)), rockD.oneMinus())).mul(tr ? sunS.mul(mix(1, TR_ROCK, rockD)).mul(mix(mix(0.74, 0.76, rockD), mix(1.04, 1.06, rockD), smoothstep(-1.1, 0.9, rib))) : mix(lightK.max(0.5), lightK, rockC)).mul(tr ? 1 : macroBright); // rib: less sky seen from a gully floor than from a crest
  const col0 = win ? gcol : mix(mix(gcol, gcol.mul(vec3(0.8, 0.86, 0.92)), rv.ice), rv.col, rp), litCol = vec3(0.1, 0.085, 0.07).mul(mx_noise_float(P.div(0.3)).mul(0.25).add(0.9));
  m.colorNode = mix(col0.mul(fl.dk.oneMinus()), litCol, fl.lit.mul(0.75).mul(rockD.oneMinus()).mul(rp.oneMinus()));
  /* the window draws max(|x|, |z|) < 450: discard it here. A mask, not alphaTest: Live's G-buffer reads alphaTest > 0 as a thin foliage card
     (pipe.js diffuseColor.a), which the probe GI lights partly from below (wrong for ground) */
+ /* the baked sky view (skybake.js): sky and bounced light only. Chunks carry it per vertex (no new sampler), the window reads the byte texture. aoNode reaches the environment and hemisphere light (the Live pass without the GI cache),
+    m.lqSky is what live/pipe.js multiplies into the probe GI. Not for the path tracer. */
+ if (!tr) {
+  const sRaw = win ? skyTexAt(positionWorld.x.add(wxu), positionWorld.z.add(wzu)) : attribute('sky', 'float'), occ = skyOcc(sRaw, win ? SK.window : 1), alb = rockD.oneMinus().mul(0.7).add(0.18);
+  m.aoNode = multiBounce(occ, alb);
+  m.lqSky = occ;
+ }
  return m;
 };
 
@@ -495,6 +503,7 @@ function alloc() {
   g.setAttribute('color', a(0, 3));
   g.setAttribute('uv', a(0, 2));
   g.setAttribute('cf', a(0, 3));
+  g.setAttribute('sky', new THREE.BufferAttribute(new Float32Array(NV).fill(1), 1));
   g.setIndex(idx);
   g.boundingSphere = new THREE.Sphere();
   const m = new THREE.Mesh(g, mat);
@@ -544,6 +553,10 @@ function alloc() {
  };
 }
 
+/* the sky view arrived (or went): every chunk on screen takes its per-vertex values from it */
+onSkyBake(() => {
+ for (const m of slots) if (m.visible && m.userData.c) { const g = m.geometry, c = m.userData.c; fillSkyAttr(g.attributes.sky.array, g.attributes.position.array, wxu.value, wzu.value, c.size / 32); g.attributes.sky.needsUpdate = true; }
+});
 const refill = () => {
  if (!shTex) return;
  sendExpo();
@@ -580,7 +593,7 @@ function windowShade(onn) {
  if (onn === winOn) return;
  winOn = onn;
  if (onn) groundNodes(snowMat, true);
- else snowMat.colorNode = snowMat.normalNode = snowMat.clearcoatNode = snowMat.sheenNode = null;
+ else snowMat.colorNode = snowMat.normalNode = snowMat.clearcoatNode = snowMat.sheenNode = snowMat.aoNode = snowMat.lqSky = null;
  snowMat.needsUpdate = true;
 }
 
@@ -619,7 +632,8 @@ const sinkY = m => (m.userData.c.base ? -SINK : m.userData.old ? -3 : 0);
 const show = (m, c, lo, hi) => {
  const g = m.geometry;
  g.attributes.cf.array.fill(0);
- for (const k of ['position', 'normal', 'color', 'uv', 'cf']) g.attributes[k].needsUpdate = true;
+ fillSkyAttr(g.attributes.sky.array, g.attributes.position.array, wxu.value, wzu.value, c.size / 32);
+ for (const k of ['position', 'normal', 'color', 'uv', 'cf', 'sky']) g.attributes[k].needsUpdate = true;
  g.boundingSphere.center.set(c.x0 + c.size / 2, (lo + hi) / 2, c.z0 + c.size / 2);
  g.boundingSphere.radius = Math.hypot(c.size / 2 * 1.42, (hi - lo) / 2) + 1;
  m.position.y = sinkY(m);

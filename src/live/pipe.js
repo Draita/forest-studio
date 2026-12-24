@@ -2,7 +2,7 @@
 // -> froxel fog (sun shafts, height falloff) -> DOF + motion blur -> bloom -> TRAA -> light sharpen -> overlay mix.
 import { lampGlow } from './lampGlowPass.js';
 import * as THREE from 'three/webgpu';
-import { Fn, step, max, min, select, If, pass, mrt, output, normalView, diffuseColor, velocity, roughness, packNormalToRGB, unpackRGBToNormal, sample, vec2, vec3, vec4, mix, smoothstep, renderOutput, screenUV, screenSize, uniform, float, exp, dot, normalize, getViewPosition, convertToTexture, hash, fract, frameId, projectionDepth, screenCoordinate, materialAlphaTest, reflect, positionView, texture, rtt, uv, materialReference } from 'three/tsl';
+import { nodeObject, Fn, step, max, min, select, If, pass, mrt, output, normalView, diffuseColor, velocity, roughness, packNormalToRGB, unpackRGBToNormal, sample, vec2, vec3, vec4, mix, smoothstep, renderOutput, screenUV, screenSize, uniform, float, exp, dot, normalize, getViewPosition, convertToTexture, hash, fract, frameId, projectionDepth, screenCoordinate, materialAlphaTest, reflect, positionView, texture, rtt, uv, materialReference } from 'three/tsl';
 import { ssgi } from 'three/addons/tsl/display/SSGINode.js';
 import { ssr } from 'three/addons/tsl/display/SSRNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
@@ -77,13 +77,20 @@ const seedQ = () => {
  q.name = 'TRAA seed';
  return (SEED = { q, t, t0, k });
 };
+/* the macro ground's baked sky view (macro/skybake.js): the material's node m.lqSky (1 = open sky) read into the diffuse target's alpha. Thin foliage cards write 1 there; everything else 0.49 x (1 - sky view),
+   so a byte holds both (decoded below: a > 0.75 is a card). Materials without lqSky write 0. */
+class MatSky extends THREE.Node {
+ constructor() { super('float'); }
+ setup(builder) { return builder.material?.lqSky ?? float(1); }
+}
+const matSky = nodeObject(new MatSky());
 export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, gi = null, giReady = () => false, sky: SK = null }) {
  const rp = new THREE.RenderPipeline(renderer);
  const sp = pass(scene, cam);
  sp.setMRT(
   mrt({
    output,
-   diffuseColor: vec4(diffuseColor.rgb, materialAlphaTest.greaterThan(0).select(1, 0)) /* a: thin foliage card (alpha-tested), lit from both sides by the probes */,
+   diffuseColor: vec4(diffuseColor.rgb, materialAlphaTest.greaterThan(0).select(1, float(0.49).mul(float(1).sub(matSky)))) /* a: 1 = thin foliage card (alpha-tested), lit from both sides by the probes; else 0.49 x (1 - baked sky view) */,
    normal: vec4(packNormalToRGB(normalView), (() => { const road = materialReference('lqRoad', 'float'); const w = smoothstep(0.1, mix(float(0.35), LQT.ssrHi, road), roughness).oneMinus().mul(0.8).mul(materialReference('lqSSR', 'float')); return select(road.greaterThan(0.5), w.mul(0.19 / 0.8).add(0.81), w); })()) /* a (road pixels, the wet asphalt: 0.81 + weight x 0.19 / 0.8, above the 0.8 maximum of every other material; they alone use the wider ramp and the vertical streak): reflection weight, only low roughness (water, ice) reflects; kept in this attachment because 5 would exceed 32 bytes per sample */,
    velocity
   })
@@ -92,6 +99,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  const col = sp.getTextureNode('output');
  const depth = sp.getTextureNode('depth');
  const dif = sp.getTextureNode('diffuseColor');
+ const thinA = dif.a.greaterThan(0.75).select(1, 0), skyV = dif.a.greaterThan(0.75).select(float(1), float(1).sub(dif.a.div(0.49)).clamp(0, 1));
  const vel = sp.getTextureNode('velocity');
  const nrm = sp.getTextureNode('normal');
  const normal = sample(uv => unpackRGBToNormal(nrm.sample(uv)));
@@ -146,11 +154,11 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  let ind = null;
  const gk = uniform(0).onRenderUpdate(() => (gk.value = giReady() ? 1 : 0)); /* the probe GI and its contact shadows stay out until the GI cache is ready */
  if (q.gi && gi) {
-  probes = screenProbes({ renderer, cam, depthNode: depthP, normalNode: normal, colorNode: col, velocityNode: vel, cache: gi, thinNode: dif.a, cap: q.fxy ?? 1, cell: q.probeStore ? Math.round(16 * (q.fxy ?? 1)) : 16, store: q.probeStore ?? null }); /* probeStore: shared with this view's other pipeline (main.js lqStore) */
-  ind = dif.rgb.mul(probes.node.mul(LQT.giK).min(LQT.giMax)).mul(sky.oneMinus()).mul(gk); /* albedo x irradiance / pi; the scene colour has its env ambient and hemisphere bounce turned down while this runs */
+  probes = screenProbes({ renderer, cam, depthNode: depthP, normalNode: normal, colorNode: col, velocityNode: vel, cache: gi, thinNode: thinA, cap: q.fxy ?? 1, cell: q.probeStore ? Math.round(16 * (q.fxy ?? 1)) : 16, store: q.probeStore ?? null }); /* probeStore: shared with this view's other pipeline (main.js lqStore) */
+  ind = dif.rgb.mul(probes.node.mul(LQT.giK).min(LQT.giMax)).mul(multiBounceAO(skyV, dif.rgb)).mul(sky.oneMinus()).mul(gk); /* x the baked sky view with the multi-bounce curve on the albedo (macro ground only: others have skyV 1) */ /* albedo x irradiance / pi; the scene colour has its env ambient and hemisphere bounce turned down while this runs */
  }
  /* contact shadows take sun light out of the scene colour, which holds only the direct light while the probe GI runs (env and hemisphere are off then): what the sun map already shadowed is not darkened twice */
- if (q.contact && ind) c = c.mul(float(1).sub(contactShadow({ cam, sun, depthP, vp, camN, camF, nrm: unpackRGBToNormal(nrm.rgb), fade: LQT.cfa, thin: dif.a }).mul(sky.oneMinus()).mul(gk)));
+ if (q.contact && ind) c = c.mul(float(1).sub(contactShadow({ cam, sun, depthP, vp, camN, camF, nrm: unpackRGBToNormal(nrm.rgb), fade: LQT.cfa, thin: thinA }).mul(sky.oneMinus()).mul(gk)));
  if (q.ssgi) {
   const g = ssgi(col, depth, normal, cam);
   aoV = g.getAONode();
