@@ -3,6 +3,7 @@
 import { buildChunk, NC } from './chunkgrid.js';
 import { COARSE } from './sample.js';
 import { N, HALF, CELL } from './height.js';
+import { lakeSurf, lakeIce, bankLimit } from './lakeSurf.js';
 import LOOK from './presets/look.json' with { type: 'json' };
 
 const ICE = LOOK.ice;
@@ -34,16 +35,15 @@ export function fillMacro(E, c, o, nowin) {
   const d = Math.max(Math.abs(x), Math.abs(z));
   /* under the window the macro lies 3 m below the window ground, so depth hides it: no discard (a discarded macro fragment left a sky-coloured hole over window crests) */
   if (d < 450) return Math.min(m, Ht(x, z) - 3);
-  const lv = lakeLevel(E, x, z);
-  if (lv != null) return Math.max(m, lv);
+  const ls = lakeSurf(E, x, z, m);
+  if (ls !== m) return ls;
   /* near chunks (<= 160 m): 5 m rock detail on steep faces, faded in over 450-520 m so it meets the window edge */
-  return dtl ? S.top(x, z, dres) : m;
+  return dtl ? bankLimit(E, x, z, m, S.top(x, z, dres)) : m;
  };
  Mice.base = (x, z) => {
   const m = S.M(x, z), d = Math.max(Math.abs(x), Math.abs(z));
   if (d < 450) return Math.min(m, Ht(x, z) - 3);
-  const lv = lakeLevel(E, x, z);
-  return lv != null ? Math.max(m, lv) : m;
+  return lakeSurf(E, x, z, m);
  };
  const r = buildChunk(Mice, E.lyr, c.x0, c.z0, c.size, o);
  const { pos, col } = o;
@@ -51,9 +51,9 @@ export function fillMacro(E, c, o, nowin) {
   const x = pos[p * 3];
   const z = pos[p * 3 + 2];
   if (Math.max(Math.abs(x), Math.abs(z)) < 450) continue;
-  const k = lakeLevel(E, x, z) != null ? 1 : S.flow(x, z) >= 400 ? 2 : 0;
-  if (k === 1) for (let i = 0; i < 3; i++) col[p * 3 + i] = ICE[i];
-  else if (k === 2) for (let i = 0; i < 3; i++) col[p * 3 + i] *= LOOK.river;
+  const ik = lakeIce(E, x, z, () => (dres > COARSE ? S.Mc(x, z) : S.M(x, z)));
+  if (ik > 0) for (let i = 0; i < 3; i++) col[p * 3 + i] += (ICE[i] - col[p * 3 + i]) * ik;
+  else if (S.flow(x, z) >= 400) for (let i = 0; i < 3; i++) col[p * 3 + i] *= LOOK.river;
  }
  return r;
 }

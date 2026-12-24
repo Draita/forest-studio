@@ -5,6 +5,7 @@ import { macroGrid, plain, withAt, N, HALF, CELL } from '../../src/macro/height.
 import { sampler, pickWindow, COARSE } from '../../src/macro/sample.js';
 import { MF } from '../../src/macro/field.js';
 import { buildChunk, selectChunks, baseChunks, NV, NC } from '../../src/macro/chunkgrid.js';
+import { lakeAt } from '../../src/macro/lakeSurf.js';
 import { fillMacro, inWindow } from '../../src/macro/chunkFill.js';
 import LOOK from '../../src/macro/presets/look.json' with { type: 'json' };
 const fails = [], ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails.push(m); };
@@ -28,6 +29,8 @@ function oldFill(c, out) {
  for (let p = 0; p < NC * NC; p++) { const x = pos[p * 3], z = pos[p * 3 + 2]; if (Math.max(Math.abs(x), Math.abs(z)) < 450) continue; const k = lakeLevel(x, z) != null ? 1 : S.flow(x, z) >= 400 ? 2 : 0; if (k === 1) for (let i = 0; i < 3; i++) col[p * 3 + i] = LOOK.ice[i]; else if (k === 2) for (let i = 0; i < 3; i++) col[p * 3 + i] *= LOOK.river; }
  return r;
 }
+/* water within 95 m of the chunk: the lake surface and the bank limit of the rock detail (lakeSurf.js) intentionally differ from the code before them */
+const wet = c => { for (let j = 0; j <= 8; j++) for (let i = 0; i <= 8; i++) if (S.water(c.x0 - c.size / 16 + (c.size * 1.125 * i) / 8, c.z0 - c.size / 16 + (c.size * 1.125 * j) / 8) < 95) return true; return false; };
 const mk = () => ({ pos: new Float32Array(NV * 3), nor: new Float32Array(NV * 3), col: new Float32Array(NV * 3), uv: new Float32Array(NV * 2) });
 const same = (a, b) => ['pos', 'nor', 'col', 'uv'].every(k => a[k].length === b[k].length && a[k].every((v, i) => Object.is(v, b[k][i])));
 /* the worker, as a real one runs it */
@@ -45,20 +48,23 @@ for (const [px, pz, py] of [[0, 0, 80], [1500, -900, 300], [-3000, 2500, 900], [
  for (const l of bySize.values()) for (const c of [l[0], l[l.length >> 1], l[l.length - 1]]) if (!seen.has(c.k)) (seen.add(c.k), picks.push(c));
 }
 /* a lake and a river, each in chunks of 39 m to 1250 m */
-{ const li = g.lakeId.findIndex(v => v >= 0), ri = g.flow.findIndex((v, i) => v >= 400 && g.lakeId[i] < 0); for (const i of [li, ri]) if (i >= 0) { const x = (i % N) * CELL - HALF - wx, z = ((i / N) | 0) * CELL - HALF - wz; for (const s of [39.0625, 156.25, 625, 1250]) picks.push({ k: 'x' + i + ':' + s, x0: Math.floor(x / s) * s, z0: Math.floor(z / s) * s, size: s, d: 0 }); } }
+{ let li = -1; for (let i = 0; i < g.lakeId.length && li < 0; i++) if (g.lakeId[i] >= 0) { const x = (i % N) * CELL - HALF - wx, z = ((i / N) | 0) * CELL - HALF - wz, q = lakeAt({ grid: g, world }, x, z); if (q && q.k > 0.999 && S.M(x, z) < q.level - 1) li = i; }
+ const ri = g.flow.findIndex((v, i) => v >= 400 && g.lakeId[i] < 0); for (const i of [li, ri]) if (i >= 0) { const x = (i % N) * CELL - HALF - wx, z = ((i / N) | 0) * CELL - HALF - wz; for (const s of [39.0625, 156.25, 625, 1250]) picks.push({ k: 'x' + i + ':' + s, x0: Math.floor(x / s) * s, z0: Math.floor(z / s) * s, size: s, d: 0 }); } }
 for (const c of baseChunks(-wx, -wz, 0, 80, 0)) picks.push(c);
 const wins = picks.filter(inWindow), outs = picks.filter(c => !inWindow(c));
 console.log(picks.length, 'chunks:', outs.length, 'clear of the window,', wins.length, 'on it; sizes', [...new Set(picks.map(c => c.size))].sort((a, b) => a - b).join(' '), 'm');
-let nSame = 0, nOld = 0, ms = 0, lakes = 0, rivers = 0, nm = 0, msN = 0, nN = 0;
+let nSame = 0, nOld = 0, nDry = 0, ms = 0, lakes = 0, rivers = 0, nm = 0, msN = 0, nN = 0;
 for (const c of outs) {
  const a = mk(), b = mk(), t = performance.now(), r = inWorker(c, false); ms += r.ms; if (c.size <= 640) (msN += r.ms, nN++);
  const ra = fillMacro({ S, grid: g, world, lyr, Ht }, c, a), rb = oldFill(c, b);
  if (same(a, r)) nSame++; else console.log('worker differs', c.k);
+ lakes += r.col.some((v, i) => i % 3 === 0 && Math.abs(v - LOOK.ice[0]) < 1e-4 && Math.abs(r.col[i + 1] - LOOK.ice[1]) < 1e-4 && Math.abs(r.col[i + 2] - LOOK.ice[2]) < 1e-4) ? 1 : 0;
+ if (wet(c)) continue;
+ nDry++;
  if (same(b, r) && Object.is(rb[0], r.lo) && Object.is(rb[1], r.hi) && ra[0] === r.lo) nOld++; else console.log('old code differs', c.k);
- lakes += r.col.some((v, i) => i % 3 === 0 && v === Math.fround(LOOK.ice[0]) && r.col[i + 1] === Math.fround(LOOK.ice[1]) && r.col[i + 2] === Math.fround(LOOK.ice[2])) ? 1 : 0;
 }
 ok(nSame === outs.length, `worker == main-thread path, bit for bit, on ${nSame}/${outs.length} chunks outside the window`);
-ok(nOld === outs.length, `worker == the pre-split chunks.js code, bit for bit, on ${nOld}/${outs.length}`);
+ok(nOld === nDry && nDry >= 3, `worker == the pre-split chunks.js code, bit for bit, on ${nOld}/${nDry} chunks away from water`);
 ok(lakes > 0, `lake ice is covered (${lakes} chunks show it)`);
 console.log(`worker time here: ${(ms / outs.length).toFixed(1)} ms per chunk over all sizes, ${(msN / nN).toFixed(1)} ms for the ${nN} chunks of 640 m and less (the ones with rock detail)`);
 /* window chunks */
@@ -68,7 +74,7 @@ for (const c of wins) {
  if (c.base) { const r = inWorker(c, true), a = mk(); fillMacro({ S, grid: g, world, lyr, Ht: null }, c, a, true); if (same(a, r)) nowOk++; }
 }
 ok(thr > 0, `a chunk that reads the window ground throws in a worker (${thr} of ${wins.length} near it; the rest never sample inside): the main thread keeps them`);
-ok(wins.every(c => { const a = mk(), b = mk(); fillMacro({ S, grid: g, world, lyr, Ht }, c, a); oldFill(c, b); return same(a, b); }), `main-thread path on the window ground == the pre-split code (${wins.length} chunks)`);
+ok(wins.filter(c => !wet(c)).every(c => { const a = mk(), b = mk(); fillMacro({ S, grid: g, world, lyr, Ht }, c, a); oldFill(c, b); return same(a, b); }), `main-thread path on the window ground == the pre-split code (the ones away from water)`);
 ok(nowOk === wins.filter(c => c.base).length, 'the coarse cover on the window (nowin) is the same in a worker and here');
 /* the coarse cover alone tiles the 10 km */
 const B = baseChunks(-wx, -wz, 0, 80, 0);
