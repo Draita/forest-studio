@@ -414,8 +414,10 @@ export const groundNodes = (m, win, tr) => {
   /* snow as it lies: ripples and drifts along the wind (on steep slopes along the fall line: old slide and roll tracks), scoured thin and hard on convex ground and ridges, loaded soft in hollows and on lee slopes,
      slow tone patches of 20-200 m. One new noise read for the ripples (gated 500 m) and one for the patches (2.5 km); the rest is the curvature, the fall line and r1 already there */
   stp = smoothstep(0.78, 0.55, normalWorld.y),
-  sd2 = normalize(mix(windU, dd, stp)), sp2 = vec2(sd2.y.negate(), sd2.x),
-  snRip = gd(500, () => mx_noise_float(vec3(dot(P.xz, sd2).div(41), dot(P.xz, sp2).div(5.2), P.y.div(26)).add(4.4))).mul(fd(40, 500)),
+  wp = vec2(windU.y.negate(), windU.x), fp = vec2(dd.y.negate(), dd.x), /* noise coordinates use fixed axes only (wind, or upright); dd only turns the normal tilt, never a coordinate */
+  snRipW = gd(500, () => mx_noise_float(vec3(dot(P.xz, windU).div(41), dot(P.xz, wp).div(5.2), P.y.div(26)).add(4.4))).mul(fd(40, 500)),
+  snRipS = gc(dist.lessThan(500).and(stp.greaterThan(0.03)), () => mx_noise_float(vec3(P.x.div(7), P.y.div(36), P.z.div(7)).add(2.7))).mul(fd(40, 500)), /* slide tracks: long upright streaks */
+  snRip = mix(snRipW, snRipS, stp), sp2 = mix(wp, fp, stp),
   sdt = gd(2500, () => mx_noise_float(vec3(P.x.div(110), P.z.div(110), P.y.div(70)).add(9.1))),
   scour = smoothstep(0.08, 0.55, cvx), load = smoothstep(-0.05, -0.5, cvx).max(smoothstep(0.2, 0.7, dot(dd, windU)).mul(0.6)),
   hardS = scour.mul(0.8).add(sdt.mul(0.35)).add(0.25).sub(load.mul(0.5)).clamp(0, 1),

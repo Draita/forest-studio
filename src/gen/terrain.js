@@ -391,7 +391,7 @@ export const GT = {
  // fine meshes: snow bank ribbon (undercut cornice along both edges, the bed, blend back into the 3 m grid) and the ice strip. ctx: { THREE, group, Hg, tCol, snow (the lake-skirt snow material), carve }
  build(c) { 
   if (!ST) return; const { THREE: TH, group, Hg, tCol, snow } = c, H = HFN, n2 = createNoise2D(mul(T0.seed * 5 + 3)), b0 = c.base; this.snk = []; const sk = new Set();
-  for (let i = 0; i < b0.length / 3; i++) { near(b0[i * 3], b0[i * 3 + 2]) && Q.d < 3.2 + Q.ex && sk.add(i); } this.snk = [...sk]; c.carve(); // vertices within 3.2 m sink 3 m under the ribbon
+  for (let i = 0; i < b0.length / 3; i++) { near(b0[i * 3], b0[i * 3 + 2]) && Q.d < 5.8 + Q.ex && sk.add(i); } this.snk = [...sk]; c.carve(); // vertices within 5.8 m (the slumped wall is up to 3.7 m wide) sink 3 m under the ribbon
   ST.str.forEach(s => {
    const L = s.n, FAR = [1.3, 2.4, 4.2, 5.4, 6.6, 7.6, 8.6].map(o => o + s.ex), M = 1 + 2 * (8 + FAR.length), P = new Float32Array(L * M * 3), C = new Float32Array(L * M * 3), U = new Float32Array(L * M * 2), I = new Uint32Array((L - 1) * (M - 1) * 6);
    for (let i = 0; i < L; i++) {
@@ -403,24 +403,26 @@ export const GT = {
       cb = sstep(.55, .78, n2(i / 6 + 40, sg * 2.9 + 13)),
       lip = (.12 + .22 * (.5 + .5 * n2(i / 6, sg * 5.1 + 8))) * (1 - .8 * cb),
       sl = .3 + .2 * (.5 + .5 * n2(i / 8, sg * 4.4 + 1)),
-      [tx, tz] = at(a + 2.6, sg),
+      [tx, tz] = at(a + 3, sg),
       top = Math.max(H(tx, tz), bed + .3) + .1 * n2(i / 5, sg * 2.3 + 6),
       hg = top - bed,
+      /* slumped bank: snow does not stand steeper than about 50 degrees, so the wall runs out at 30-40 degrees (run = height x 1.2-1.9), the lip is rounded and broken (cb), not an overhang */
+      run = Math.max(sl + .4, hg * (1.5 + .35 * n2(i / 14, sg * 1.7 + 9))) * (1 - .12 * cb),
       wob = (f, k) => .16 * n2(i / 1.8 + k * 5, f * 4 + sg * 3 + k),
       ledge = (f, k) => .07 * hg * n2(i / 2.4 + k * 9, f * 3 + sg),
-      [cx, cz] = at(ab + .55 + cb * .3, sg),
+      [cx, cz] = at(ab + run + .55 + cb * .3, sg),
       crest = .5 * (top + H(cx, cz)) + .05 + .05 * n2(i / 4, sg * 1.9 + 3) - cb * .1,
       rows = [
        [a * .5, bed + .02, 1, 0],
        [ab + .1, bed + .04, 1, 0],
-       [ab + .1 + (sl - .1) * .5 + wob(.2, 1), bed + .22 * hg + ledge(.2, 1), 1, .05],
-       [ab + sl + wob(.4, 2), bed + .5 * hg + ledge(.5, 2), 1, .25],
-       [ab + sl * .5 - lip * .4 + wob(.7, 3), bed + .76 * hg + ledge(.8, 3), 1, .5],
-       [ab - lip, top - .1 - cb * .22, 1, .85 * (1 - cb) + .1],
-       [ab + .12 + cb * .3 + .1 * n2(i / 2.2 + 55, sg * 1.7), top + .04 - cb * .1 + .09 * n2(i / 3.1 + 61, sg * 2.1) + .04 * n2(i / .9, sg + 9), 0, 1],
-       [ab + .55 + cb * .3 + .18 * n2(i / 3.4 + 77, sg * 2.6), crest + .1 * n2(i / 4.3 + 83, sg * 1.3) + .05 * n2(i / 1.3 + 3, sg * 4.1), 0, 1]]; /* bed, toe, three undercut wall rows, cornice tip (overhangs the water edge), roll, crest. The 4th value is the snow cover on the wall */
+       [ab + .1 + run * .2 + wob(.2, 1), bed + .22 * hg + ledge(.2, 1), 1, .05],
+       [ab + run * .46 + wob(.4, 2), bed + .5 * hg + ledge(.5, 2), 1, .25],
+       [ab + run * .76 + wob(.7, 3), bed + .78 * hg + ledge(.8, 3), 1, .5],
+       [ab + run * .95 - lip * .3, top - .12 - cb * .22, 1, .85 * (1 - cb) + .1],
+       [ab + run + .12 + cb * .3 + .1 * n2(i / 2.2 + 55, sg * 1.7), top + .04 - cb * .1 + .09 * n2(i / 3.1 + 61, sg * 2.1) + .04 * n2(i / .9, sg + 9), 0, 1],
+       [ab + run + .55 + cb * .3 + .18 * n2(i / 3.4 + 77, sg * 2.6), crest + .1 * n2(i / 4.3 + 83, sg * 1.3) + .05 * n2(i / 1.3 + 3, sg * 4.1), 0, 1]]; /* bed, toe, three undercut wall rows, cornice tip (overhangs the water edge), roll, crest. The 4th value is the snow cover on the wall */
      FAR.forEach((o, fi) => {
-      const o2 = Math.max(o, ab + .85 + fi * .3),
+      const o2 = Math.max(o, ab + run + .85 + fi * .3),
        [x, z] = at(o2, sg),
        g = Hg(x, z),
        f = H(x, z),
