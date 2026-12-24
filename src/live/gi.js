@@ -112,7 +112,7 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
  const dueF = (name, seen, age) => W`
   fn ${name}( p: u32 ) -> bool {
    if ( ${deadRO}[ p ] != 0u ) { return false; }
-   if ( ${stampRO}[ p ] != ${seen}[ p ] ) { return true; }
+   if ( ${stampRO}[ p ] != ${seen}[ p ] ) { return ( p % ${u.fq} ) == ${u.fb}; } /* the first trace is budgeted like the later fresh ones, else a teleport or the first fill traces the whole grid in one frame */
    if ( ${age}[ p ] < ${FRESH}u ) { return ( p % ${u.fq} ) == ${u.fb}; }
    if ( ( p % ${u.round} ) != ${u.batch} ) { return false; }
    /* probes in view (a widened frustum) or near the camera rebake every round, the rest every 4th round */
@@ -190,6 +190,7 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
     let cell = b + clamp( i0 + o, vec3i( 0 ), d - vec3i( 1 ) );
     let sl = ( ( cell % d ) + d ) % d;
     let pid = c * ${PP}u + u32( sl.x + sl.y * ${DX} + sl.z * ${DX * DY} );
+    if ( ${stampRO}[ pid ] != ${seenRO}[ pid ] ) { continue; } /* not traced since it was scrolled in (or buried): its texels are stale or empty */
     let pp = vec3f( cell ) * s;
     let tw = select( 1.0 - a.x, a.x, o.x == 1 ) * select( 1.0 - a.y, a.y, o.y == 1 ) * select( 1.0 - a.z, a.z, o.z == 1 );
     let tp = normalize( pp - p );
@@ -464,7 +465,8 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
  let still = 0,
   fresh = 0,
   scrolled = false,
-  work = 0 /* fresh traces still to do */,
+  work = NP * FRESH /* fresh traces still to do: the whole grid is unfilled at the start */,
+  fqs = 1 /* fresh-probe spread, held for the length of a backlog so the per-frame count stays near FILL */,
   amb = 0,
   since = 0 /* frames since the light or the geometry changed */,
   lastSig = '',
@@ -521,7 +523,8 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
    if (!roundFix && (hold || still > BAKE) && fresh > FRESH + 1) return;
    /* baked: only the probes a camera move brought in are traced (batch matches no probe) */
    u.batch.value = !hold && (roundFix || still <= BAKE) ? frame % u.round.value : 0xffffffff;
-   u.fq.value = Math.min(12, Math.max(1, Math.ceil(work / FRESH / FILL)));
+   const fqn = Math.min(12, Math.max(1, Math.ceil(work / FRESH / FILL)));
+   u.fq.value = fqs = work > 0 ? Math.max(fqs, fqn) : fqn;
    u.fb.value = frame % u.fq.value;
    work = Math.max(0, work - Math.max(FILL, work / FRESH / u.fq.value));
    const n = Math.floor(since / u.round.value) + 4;

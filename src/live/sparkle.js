@@ -37,7 +37,7 @@ export const roughnessAA = Fn(({ roughness, normal }) => {
 
 /* Stochastic snow glint: scalar intensity, 0 except in cells whose random micro normal
  * reflects the sun into the eye. density = fraction of cells that sparkle. */
-export const glint = ({ roughness, worldPos = positionWorld, density = 1, size = 0.25, sunDir }) => {
+export const glint = ({ roughness, worldPos = positionWorld, density = 1, size = 0.25, sunDir, vis = 1 }) => {
   /* cell size follows the pixel footprint (power-of-two steps, so cells never pop): far snow gets coarse glints instead of sub-pixel shimmer */
   const ideal = 1 / CELLS;
   const fp = length(fwidth(worldPos));
@@ -54,14 +54,15 @@ export const glint = ({ roughness, worldPos = positionWorld, density = 1, size =
   const r = reflect(view.negate(), micro);
   const lobe = clamp(dot(r, normalize(vec3(sunDir))), 0, 1);
   const on = select(h4.lessThan(float(density)), 1, 0);
-  return pow(lobe, SHARP).mul(on);
+  /* vis = the sun's visibility at this point (shadow map x overcast dimming): a glint is a reflection of the sun, so no sun, no glint */
+  return pow(lobe, SHARP).mul(on).mul(vis);
 };
 
 /* Opt-in helper: sets roughnessNode (AA) and adds sun glint to emissiveNode. */
-export const applySnowSparkle = (material, { sunDir, strength = 1, sunColor = vec3(1, 0.95, 0.85), density = 1, size = 0.25 } = {}) => {
+export const applySnowSparkle = (material, { sunDir, strength = 1, sunColor = vec3(1, 0.95, 0.85), density = 1, size = 0.25, vis = 1 } = {}) => {
   const base = material.roughnessNode || materialRoughness;
   material.roughnessNode = roughnessAA({ roughness: base, normal: normalView });
-  const g = glint({ roughness: base, density, size, sunDir });
+  const g = glint({ roughness: base, density, size, sunDir, vis });
   const sun = vec3(sunColor).mul(g).mul(float(strength));
   material.emissiveNode = material.emissiveNode ? material.emissiveNode.add(sun) : sun;
   material.needsUpdate = true;

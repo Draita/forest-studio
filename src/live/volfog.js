@@ -88,5 +88,14 @@ export function volFog({ scene, camera, sun, depthNode = null }) {
   };
   update(camera);
 
-  return { node, mesh, update };
+  /* the box, its material, the 1/4-res pass and the blur own GPU resources: removing the mesh from the scene alone leaked them on every pipeline rebuild */
+  const dispose = () => {
+    scene.remove(mesh);
+    mesh.geometry.dispose();
+    mat.dispose();
+    node.dispose();
+    volPass.dispose();
+  };
+
+  return { node, mesh, update, dispose };
 }

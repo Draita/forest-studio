@@ -2,11 +2,15 @@
 // (https://raw.githubusercontent.com/mrdoob/three.js/r187/examples/webgpu_reflection.html): reflector({ resolutionScale }),
 // target.rotateX(-Math.PI / 2), uvNode offset by a normal map. Fresnel blend and the height pick are ours.
 import * as THREE from 'three/webgpu';
-import { reflector, texture, float, select, positionWorld, positionView, normalView, cameraPosition, cameraNear, cameraFar, logarithmicDepthToViewZ, exp, mix, materialRoughness, smoothstep } from 'three/tsl';
+import { reflector, texture, float, select, positionWorld, positionView, normalView, cameraPosition, cameraNear, cameraFar, uniform, logarithmicDepthToViewZ, exp, mix, materialRoughness, smoothstep } from 'three/tsl';
 import { FB0, FTOP, FKK, FOGD, FOGC } from '../fog.js';
+import { fogDk, ambT, fxA, FXT } from './froxel.js';
 import { scene } from '../view.js';
 import { S } from '../state.js';
 
+/* the main view's fog density and colour (pipe.js FDl / FC), recomputed per draw from the drawing camera */
+const MFD = uniform(0).onRenderUpdate(() => (MFD.value = FOGD.value * fogDk()));
+const MFC = uniform(new THREE.Color()).onRenderUpdate(({ camera }) => MFC.value.copy(FOGC.value).multiplyScalar(ambT(camera.position.y, FXT.kc) * FXT.L * (S.sky.intensity * 0.8 * fxA() + S.sun.intensity * 0.57) / Math.max(1e-3, S.sky.intensity * 0.8 + S.sun.intensity * 0.57)));
 let REF = [];
 const hid = []; /* the meshes hidden for the mirrors' draws, found once a frame */
 let hidF = -1;
@@ -99,8 +103,9 @@ export function planarSet(on, mat) {
  const b = m.add(hh).clamp(FB0, FTOP);
  const xx = b.sub(a).mul(FKK).max(1e-5);
  const od = exp(a.sub(FB0).mul(FKK).negate()).mul(b.sub(a)).mul(float(1).sub(exp(xx.negate())).div(xx)).div(hh.mul(2));
- const Tr = exp(Lr.negate().mul(FOGD).mul(od));
- const refl = mix(FOGC, col, Tr).mul(fr).mul(0.9);
+ /* same density and colour as the main view (pipe.js FDl = FOGD * fogDk, FC = FOGC dimmed by ambT * FXT.L * fcA), else the mirror was foggier / brighter-hazed than the water around it */
+ const Tr = exp(Lr.negate().mul(MFD).mul(od));
+ const refl = mix(MFC, col, Tr).mul(fr).mul(0.9);
  mat.emissiveNode = refl;
  /* black ice is a mirror like the water it floats on (F0 .02, roughness .1 .. .15, the wet rim of a floe .4): through the pass's SSR it only reflected what is on screen and the sky at the dimmed fog colour, a dark grey sheet where the tracer shows the pale haze. Same mirror, weighted by the sheet's own roughness: a rough floe edge still reflects the haze, which has no detail to blur, so no dark outline; the snow-dusted patches (.85) get none. The roughness the pass sees goes to .45 so SSR stays off for them too */
  ices.forEach(([m, y]) => {

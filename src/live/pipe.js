@@ -176,7 +176,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const skF = uniform(1).onRenderUpdate(() => (skF.value = FXT.sky)); /* sky pixels go through the froxel fog too: the tracer's view rays cross the fog layer on the way to the sky, so the sky above the haze dims toward the fog's own light (FXT.sky 0 = the old unfogged sky) */
   c = mix(mix(fogged, FC, float(1).sub(te).mul(sky.oneMinus())), c, sky.mul(skF.oneMinus()));
  } else if (q.vol) {
-  vf = volFog({ scene, camera: cam, sun, depthNode: depth.sample(screenUV) });
+  vf = volFog({ scene, camera: cam, sun, depthNode: dp }); /* perspective depth (as the froxel path gets): the volume material runs linearDepth() on it, the raw log depth marched the rays to the wrong distance */
   const haze = T.oneMinus().mul(sky.oneMinus());
   c = c.sub(FOGC.mul(haze).mul(LQT.volSub)).add(vf.node.rgb.mul(LQT.volAdd)); /* fallback: the editor haze is on, the volume replaces part of it and adds the sun shafts */
  }
@@ -277,7 +277,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
    BGF.value = 1;
    BGD.value = 1;
    BGS.value = 0;
-   if (vf) scene.remove(vf.mesh);
+   vf?.dispose();
    if (fx) fxPut(cam);
    probes?.dispose();
    rp.dispose?.();

@@ -467,7 +467,8 @@ function lodRec(L, cp) {
   const b = B[l];
   if (l === 1 && L.tb) im.material = tb || (L.mats?.[1] ?? L.mat);
   if (l === 2 && L.mats) im.material = R ? tb || L.mat : L.mats[2]; /* trace proxies wear the full-alpha card material (the blurred twin for twig cards) */
-  im.geometry = l > 2 ? (b.length ? impGeo(im, I) : L.geo) : b.length && l && (!R || l === 2) ? (L.G[l] ??= (L.lod ?? lodGeo)(L.geo, LODK[l], L.thin)) : L.geo;
+  /* levels 1-2 keep their simplified geometry while empty: swapping back to L.geo made a new render object + shader the first time they filled (a 240 ms frame on the first camera move) */
+  if (l > 2 || b.length) im.geometry = l > 2 ? (b.length ? impGeo(im, I) : L.geo) : l && (!R || l === 2) ? (L.G[l] ??= (L.lod ?? lodGeo)(L.geo, LODK[l], L.thin)) : L.geo;
   const iv = l > 2 && b.length && im.geometry.attributes.iv;
   /* userData.trace: the tracer reads hidden meshes too, and a level-3 mesh kept the impostor material after it fell back to the full geometry: its fwidth and iv attribute can't build in the tracer's or the Live GI's compute kernel (GPU validation errors every frame, GI cache frozen) */
   if (iv) (im.userData.trace ??= im.material), (im.material = I.mat), (cpl = lodCp.copy(cp).applyMatrix4(lodIM.copy(L.par.matrixWorld).invert()));
@@ -504,6 +505,7 @@ export function lodInst(par, geo, mat, M, thin, o) {
   });
  const L = { ms, M, par, geo, mat, thin, G: [geo], key, ...o };
  ms[0].userData.lod = L;
+ if (!old || !ms.every(m => m.userData.g)) ms.forEach((m, l) => l && l < 3 && ((m.userData.g = 1), (m.geometry = L.G[l] ??= (L.lod ?? lodGeo)(geo, LODK[l], thin)))); /* simplified geometry from the start: a level's first fill then changes no render object */
  lodRec(L, null);
  lodKey = ''; // re-bucket from the view on the next frame: a new build otherwise stays all level 0 until the camera moves
 }
@@ -2406,7 +2408,7 @@ const ptScene = () =>
  }));
 export function dirty(k) {
  wake = performance.now();
- shadowDirty();
+ if (k !== 'cam') shadowDirty(); /* the lens changes nothing the sun sees: the 4096 px redraw cost Live one 300-450 ms frame per lens button (a moved camera still redraws it, through the shadow box in shadowTick) */
  if (pt && !traced() && lqOn() && k === 'scene') {
   /* the build holds the page for seconds (Forest Path: 3.6 s of BVH build, then a 1.9 s frame), and it used to start 300 ms after any change, in the middle of
      a slider drag or between two brush strokes. It now waits until the hands have been off for 800 ms; the cache it replaces lights the view until then */
@@ -6667,8 +6669,7 @@ function tweenStep() {
 const LQM = { on: true, scale: 0.5, hold: 250, gi: true, seed: true, warm: true, slow: 4, d0: 4, q: { ssgiLite: true } },
  lqCamK = new Map(),
  lqLast = new Map();
-let lqMovT = -1e9,
- lqFit = [1, 1],
+let lqFit = [1, 1],
  lqVP = null;
 /* var + function: the layout runs lqUnclip before this part of the module has run */
 var lqZ = null; /* the canvas's CSS size while the moving pipeline draws into a slightly larger, clipped one */
@@ -6688,18 +6689,19 @@ const lqMoving = cam => {
  const L = [cam.fov, cam.zoom, cam.left, cam.right, cam.top, cam.bottom].join();
  const p = lqCamK.get(cam);
  const now = performance.now();
- if (!p) lqCamK.set(cam, { m: cam.matrixWorld.clone(), L });
+ if (!p) lqCamK.set(cam, { m: cam.matrixWorld.clone(), L, t: -1e9 }); /* t: per camera, so a move in one pane does not drop the other into the moving pipeline */
  else if (p.L !== L || !p.m.equals(cam.matrixWorld)) {
   const e0 = p.m.elements,
    e1 = cam.matrixWorld.elements;
   const th = Math.acos(Math.min(1, Math.abs(e0[8] * e1[8] + e0[9] * e1[9] + e0[10] * e1[10]))) + Math.acos(Math.min(1, e0[0] * e1[0] + e0[1] * e1[1] + e0[2] * e1[2])) * 0.5;
   const tr = Math.hypot(e1[12] - e0[12], e1[13] - e0[13], e1[14] - e0[14]);
   const fpx = cam.isPerspectiveCamera ? (0.5 * renderer.domElement.clientHeight * devicePixelRatio * S.render.res) / Math.tan((0.5 * cam.fov * Math.PI) / 180 / (cam.zoom || 1)) : 0;
-  if (p.L !== L || !fpx || (th + tr / LQM.d0) * fpx > LQM.slow) lqMovT = now;
+  if (p.L !== L || !fpx || (th + tr / LQM.d0) * fpx > LQM.slow) p.t = now;
   p.m.copy(cam.matrixWorld);
   p.L = L;
  }
- return LQM.on && (now - lqMovT < LQM.hold || (!!drag && now - lqMovT < 1000));
+ const t = lqCamK.get(cam).t;
+ return LQM.on && (now - t < LQM.hold || (!!drag && now - t < 1000));
 };
 const LQP = new Map(),
  lqPipes = (cam, mv = false) => {
@@ -6871,6 +6873,7 @@ function pass(cam, r, trc, lv) {
    lqLast.set(cam, cur);
   }
   const out = lqDraw(cam, r, mv, sub); /* export after the Live pipeline has drawn, so the file is what Live shows */
+  for (const c of [...LQP.keys()]) if (c !== cam && !lvP.some(x => x.cam === c)) (LQP.get(c).forEach(o => o.dispose()), LQP.delete(c), lqLast.delete(c), lqCamK.delete(c)); /* no Live pane shows it any more: free its targets (cam itself just drew) */
   grainTick(performance.now());
   if (sub) {
    renderer.setRenderTarget(null);
