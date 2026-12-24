@@ -9,7 +9,7 @@
    skyK fades in over FADE ms once the worker has the grid (1 until then = no occlusion) and is 0 with globalThis.fs.noSkyBake (the before / after pictures).
    Never in the path tracer (tr): it traces the sky itself. */
 import * as THREE from 'three/webgpu';
-import { texture, vec2, float, uniform, mix, positionWorld, max } from 'three/tsl';
+import { texture, vec2, float, uniform, mix, positionWorld, max, textureLoad, ivec2 } from 'three/tsl';
 import { skyPyramid, skyAt } from './skyview.js';
 import { HALF } from './height.js';
 import { onSky, macro } from './world.js';
@@ -42,7 +42,7 @@ onSky(sky => {
  pyr = sky ? skyPyramid(sky) : null;
  if (sky) {
   const t = skyTexture();
-  if (t.image.width === sky.n) { t.image.data.set(sky.v); t.needsUpdate = true; } else console.warn('sky view grid size', sky.n);
+  if (t.image.width === sky.n) { t.image.data.set(sky.v); t.needsUpdate = true; if (texP) texP.needsUpdate = true; } else console.warn('sky view grid size', sky.n);
   t0 = performance.now();
  }
  subs.forEach(f => f(!!sky));
@@ -65,6 +65,19 @@ export function fillSkyAttr(out, pos, wx, wz, sp) {
 }
 /* TSL: the byte texture at macro grid coordinates (x, z nodes) */
 export const skyTexAt = (gx, gz) => texture(skyTexture()).sample(vec2(gx.add(HALF).div(10).add(0.5).div(1001), gz.add(HALF).div(10).add(0.5).div(1001))).r;
+/* the same bytes read point by point (nearest filter, no sampler), blended by hand: for the window ground, whose shader sits at the 16 sampler limit. One sampler more and the graphics card
+   refuses the whole material: the window ground silently was not drawn, and the macro ground 3 m under it showed */
+let texP = null;
+export const skyTexPoint = (gx, gz) => {
+ if (!texP) {
+  texP = new THREE.DataTexture(skyTexture().image.data, 1001, 1001, THREE.RedFormat, THREE.UnsignedByteType);
+  texP.minFilter = texP.magFilter = THREE.NearestFilter;
+  texP.needsUpdate = true;
+ }
+ const u = gx.add(HALF).div(10).clamp(0, 999.99), v = gz.add(HALF).div(10).clamp(0, 999.99), i = u.floor(), j = v.floor(), fx = u.sub(i), fz = v.sub(j),
+  at = (a, b) => textureLoad(texP, ivec2(i.add(a), j.add(b))).r;
+ return mix(mix(at(0, 0), at(1, 0), fx), mix(at(0, 1), at(1, 1), fx), fz);
+};
 /* multi-bounce on the albedo (Jimenez et al. 2016, the same curve live/filament.js multiBounceAO uses): a bright surface takes the light of its surroundings back, so snow in a gully stays white */
 export const multiBounce = (v, albedo) => {
  const a = albedo.mul(2.0404).sub(0.3324), b = albedo.mul(-4.7951).add(0.6417), c = albedo.mul(2.7552).add(0.6903);

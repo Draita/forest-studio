@@ -162,8 +162,11 @@ try {
   if (i > 40) throw stop('the app did not start');
   await sleep(2000);
  }
+ await quickd(['eval', `(() => { window.__gpuErr = []; (fs.renderer).backend.device.addEventListener('uncapturederror', e => __gpuErr.push(e.error.message.slice(0, 300))); return 1; })()`], 30000); /* a refused pipeline draws nothing and only logs */
  const cam = JSON.parse(await quickd(['eval', `(${setup})(${JSON.stringify(o)}).then(JSON.stringify)`], 240000));
  if (cam.error) throw stop(cam.error);
+ const gpuErr = JSON.parse(await quickd(['eval', 'JSON.stringify(window.__gpuErr ?? [])'], 30000));
+ if (gpuErr.length) throw stop('the graphics card refused a material, so part of the scene is missing: ' + gpuErr.slice(0, 2).join(' | '));
  mkdirSync(dirname(o.out), { recursive: true });
  const shot = await quickd(['shot', '--preset', o.preset, '--out', o.out, ...(o.w ? ['--w', String(o.w)] : [])], 420000);
  if (/slow fallback/.test(shot)) throw stop('the still was drawn without GI and fog volume');

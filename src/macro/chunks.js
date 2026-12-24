@@ -22,7 +22,7 @@ import { AS as ASSETS } from '../lib/tex.js';
 import LOOK from './presets/look.json' with { type: 'json' };
 import LOD from './presets/lod.json' with { type: 'json' };
 import { sstep } from '../lib/util.js';
-import { SK, skyK, skyKnum, skyTexAt, skyOcc, multiBounce, skyLitFactor, fillSkyAttr, onSkyBake } from './skybake.js';
+import { SK, skyK, skyKnum, skyTexPoint, skyOcc, multiBounce, skyLitFactor, fillSkyAttr, onSkyBake } from './skybake.js';
 
 import { tracerOn, tracerFree } from './tracer.js';
 import { steepMap } from './steepMap.js';
@@ -524,7 +524,7 @@ export const groundNodes = (m, win, tr, tx) => {
  /* the baked sky view (skybake.js): sky and bounced light only. Chunks carry it per vertex (no new sampler), the window reads the byte texture. aoNode reaches the environment and hemisphere light (the Live pass without the GI cache),
     m.lqSky is what live/pipe.js multiplies into the probe GI. Not for the path tracer. */
  if (!tr) {
-  const sRaw = win ? skyTexAt(positionWorld.x.add(wxu), positionWorld.z.add(wzu)) : attribute('sky', 'float'), occ = skyOcc(sRaw, win ? SK.window : 1), alb = rockD.oneMinus().mul(0.7).add(0.18);
+  const sRaw = win ? skyTexPoint(positionWorld.x.add(wxu), positionWorld.z.add(wzu)) : attribute('sky', 'float'), occ = skyOcc(sRaw, win ? SK.window : 1), alb = rockD.oneMinus().mul(0.7).add(0.18);
   m.aoNode = multiBounce(occ, alb);
   m.lqSky = occ;
  }
