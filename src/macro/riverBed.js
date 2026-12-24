@@ -2,7 +2,7 @@
    painted river climbed over humps. Here every course gets a water level that only falls downstream and the ground is cut (or filled) to it, with banks. */
 import { NF, FCELL } from './fine.js';
 import { HALF } from './height.js';
-import { smooth } from './riverNear.js';
+import { curvatures } from './riverLine.js';
 
 export const DROP = 0.9; /* water below the bank (m) */
 const KR = 4;
@@ -21,11 +21,12 @@ export function levels(f, l, end = -1e9) {
  for (let k = 0; k < 6; k++) L = L.map((v, i) => (i && i < n - 1 ? (L[i - 1] + 2 * v + L[i + 1]) / 4 : v));
  return L;
 }
-/* cuts every river into f in place; returns the courses with their level: [[x, z, width, level], ...] */
-export function carveRivers(f, rivers) {
- const R = 22, cell = new Map(), out = [], D = new Float32Array(NF * NF).fill(1e9), Y = new Float32Array(NF * NF), hit = []; /* per cell the distance from the nearest drawn edge and its level */
- for (const raw of (rivers ?? []).filter(l => l.length > 2)) {
-  const e = raw[raw.length - 1], l = smooth(raw), L = levels(f, l, cell.get(e[0] + ',' + e[1]));
+/* cuts every river into f in place along its drawn line (riverLine.js: lines[i] belongs to rivers.filter(long)[i]); returns the courses with their level: [[x, z, width, braid, level], ...].
+   Banks are asymmetric: a cut bank, higher and steeper, on the outside of a bend, a low gravel slope on the inside */
+export function carveRivers(f, rivers, lines) {
+ const R = 22, cell = new Map(), out = [], D = new Float32Array(NF * NF).fill(1e9), Y = new Float32Array(NF * NF), O = new Float32Array(NF * NF), hit = []; /* per cell the distance from the nearest drawn edge and its level */
+ for (const [ri, raw] of (rivers ?? []).filter(l => l.length > 2).entries()) {
+  const e = raw[raw.length - 1], l = lines[ri], K = curvatures(l), L = levels(f, l, cell.get(e[0] + ',' + e[1]));
   for (let i = 0, k = 0; i < raw.length; i++) {
    /* the drawn line runs along the raw cells in order: the nearest drawn point from the last one on */
    let b = 1e9, m = k;
@@ -35,7 +36,7 @@ export function carveRivers(f, rivers) {
    if (!cell.has(c)) cell.set(c, L[m]);
   }
   for (let s = 0; s < l.length - 1; s++) {
-   const a = l[s], b = l[s + 1], ra = Math.min(7, Math.max(2, a[2] / 2)), dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1, W = ra + R;
+   const a = l[s], b = l[s + 1], ra = a[2] / 2, dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1, W = ra + R;
    const i0 = Math.max(0, Math.ceil((Math.min(a[0], b[0]) - W + HALF) / FCELL)), i1 = Math.min(NF - 1, Math.floor((Math.max(a[0], b[0]) + W + HALF) / FCELL));
    const j0 = Math.max(0, Math.ceil((Math.min(a[1], b[1]) - W + HALF) / FCELL)), j1 = Math.min(NF - 1, Math.floor((Math.max(a[1], b[1]) + W + HALF) / FCELL));
    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
@@ -46,13 +47,15 @@ export function carveRivers(f, rivers) {
     if (D[c] === 1e9) hit.push(c);
     D[c] = d;
     Y[c] = L[s] + (L[s + 1] - L[s]) * u;
+    const bend = Math.min(1, Math.max(0, (Math.abs(K[s]) - 0.004) / 0.016)), side = dx * ez - dz * ex; /* + outside of the bend, - inside */
+    O[c] = bend * (side * K[s] < 0 ? 1 : -1);
    }
   }
   out.push(l.map((p, i) => [...p, L[i]]));
  }
  /* banks: a low cut bank, then a slope that steepens fast, so only the ground right at the river moves; on the far side of R nothing does */
  for (const c of hit) {
-  const t = Math.max(0, D[c] - 1), up = Y[c] + DROP * Math.min(1, t / 3) + 0.45 * Math.max(0, t - 3) + t * t / 20, dn = Y[c] + DROP * Math.min(1, t / 3) - 0.6 * Math.max(0, t - 12); /* no pit below the water beside the channel */
+  const t = Math.max(0, D[c] - 1), o = O[c], bk = 1 + (o > 0 ? 0.5 * o * Math.min(1, t / 2.5) : 0.3 * o * Math.min(1, t / 3)), up = Y[c] + DROP * bk * Math.min(1, t / 4.5) + 0.45 * Math.max(0, t - 3) + t * t / 20, dn = Y[c] + DROP * Math.min(1, t / 3) - 0.6 * Math.max(0, t - 12); /* no pit below the water beside the channel */
   /* a rounded crease where the bank meets the old ground, sharp at the water */
   const k = Math.min(KR, t * 0.6), a = Math.max(0, k - Math.abs(up - f[c])), v = Math.min(up, f[c]) - (k ? (a * a) / (4 * k) : 0), b = Math.max(0, k - Math.abs(v - dn));
   f[c] = Math.max(dn, v) + (k ? (b * b) / (4 * k) : 0);
