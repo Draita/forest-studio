@@ -1,5 +1,8 @@
 /* camera moves through selectChunks + makeBook: full coverage once built, no mesh used twice, pool never stalls */
-import { selectChunks, baseChunks, wantWithBases, makeBook, ROOT } from '../../src/macro/chunkgrid.js';
+import fs from 'node:fs';
+import { selectChunks, baseChunks, wantWithBases, makeBook, buildChunk, ROOT, NC, NV } from '../../src/macro/chunkgrid.js';
+import { makeMorph, MORPH_MS } from '../../src/macro/chunkMorph.js';
+import { chunkSink } from '../../src/macro/rockTiles.js';
 const POOL = 240, items = Array.from({ length: POOL }, () => ({ userData: {} }));
 const b = makeBook(items);
 let bad = 0;
@@ -49,6 +52,32 @@ for (let step = 0; step < 300; step++) {
   ok(stalls === 0, 'the pool (384) never stalls with 300 + 64 wanted');
   ok(holes === 0, 'no point of the 10 km without a live chunk once the cover is up (' + holes + ' holes)');
   console.log('streaming: frames to finish a jump', frames.join(' '), '; most live', maxLive);
+}
+/* used meshes (chunkMorph.js): a mesh that carried another chunk keeps nothing of it, whichever way the new shape was built */
+{
+  const mk = () => ({ visible: false, userData: {}, geometry: { attributes: { position: { array: new Float32Array(NV * 3), needsUpdate: false } } } });
+  const live = new Map(), M = makeMorph(live), E8 = 39.0625;
+  const build = (m, c, h, now) => { for (const [k, q] of live) if (q === m) live.delete(k); m.userData.c = c; live.set(c.k, m); buildChunk(() => h, { treeline: 1000, snowline: 1150, cover: 0.6, L0: 0, expo: () => 0.5 }, c.x0, c.z0, c.size, o); m.geometry.attributes.position.array.set(o.pos); m.visible = true; M.built(m, c, now); };
+  const o = { pos: new Float32Array(NV * 3), nor: new Float32Array(NV * 3), col: new Float32Array(NV * 3), uv: new Float32Array(NV * 2) }, ys = m => { const P = m.geometry.attributes.position.array; let lo = 1e9, hi = -1e9; for (let v = 0; v < NC * NC; v++) (lo = Math.min(lo, P[v * 3 + 1]), hi = Math.max(hi, P[v * 3 + 1])); return [lo, hi]; };
+  const far = { k: 'far', x0: 3000, z0: 3000, size: E8 }, edge = { k: 'edge', x0: 460, z0: 0, size: E8 }, next = { k: 'next', x0: 460 + E8, z0: 0, size: E8 }, near = (a, h) => Math.abs(a[0] - h) < 0.01 && Math.abs(a[1] - h) < 0.01;
+  const m = mk(), n = mk();
+  build(m, far, 640, 0); m.userData.sunk = true;
+  build(m, edge, 100, 10);
+  ok(m.userData.sunk === false && near(ys(m), 100), 'a used mesh takes the new heights');
+  chunkSink(edge, m.geometry.attributes.position.array, m.userData.y0, -5000, -5000, NC, { has: () => false }, () => null);
+  ok(near(ys(m), 100), 'the sinking of a used mesh works from its own heights, not the last chunk (' + ys(m) + ')');
+  build(n, next, 101, 20);
+  ok(ys(n)[0] >= 99.99 && ys(n)[1] <= 101.01, 'a chunk next to a used mesh starts its morph from the heights on screen (' + ys(n) + ')');
+  /* a mesh taken in the middle of a morph (full pool) for a chunk elsewhere */
+  M.pass(100); const q = mk(); build(q, { k: 'half', x0: 460, z0: 0, size: E8 * 2 }, 150, 200); ok(M.morphing.has(q), 'a chunk over another level morphs');
+  build(q, { k: 'away', x0: -4000, z0: -4000, size: E8 }, 300, 300);
+  M.pass(400); M.pass(5000);
+  ok(near(ys(q), 300) && !M.morphing.has(q), 'a mesh taken in mid morph drops the old morph (' + ys(q) + ')');
+  /* and a morph ends on the chunk's own heights */
+  build(q, { k: 'half2', x0: 460, z0: 0, size: E8 * 2 }, 150, 6000); ok(!near(ys(q), 150), 'it starts at the old shape'); M.pass(6000 + MORPH_MS + 1); ok(near(ys(q), 150), 'and ends at its own');
+  /* chunks.js needs a browser: its one way to put a shape on screen must be the one tested here */
+  const src = fs.readFileSync(new URL('../../src/macro/chunks.js', import.meta.url), 'utf8').replace(/\r/g, ''), body = h => src.slice(src.indexOf(h), src.indexOf('\n}', src.indexOf(h)));
+  ok(/morph\.built\(m, c/.test(body('const show = (m, c, lo, hi)')) && /\bshow\(m, c/.test(body('function place(c)')) && /\bshow\(m, c/.test(body('function intake()')) && (src.match(/book\.take\(/g) || []).length === 2, 'both ways a chunk is built go through show() and morph.built()');
 }
 console.log(bad ? bad + ' failures' : 'macro chunks ok');
 process.exit(bad ? 1 : 0);
