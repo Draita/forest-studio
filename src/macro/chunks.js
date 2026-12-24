@@ -69,7 +69,7 @@ export const macroLit = () => {
  shTex ??= shadowTex();
  return shade(texture(shTex)).mul(slopeF()).mul(macroBright);
 };
-const FAR = LOD.fade; /* canopy fade-in, m from the camera (the mid-tier trees fade out over the same band, forest.js) */
+const FAR = LOD.canopy; /* canopy fade-in, m from the camera: from where the mid tier starts to thin (LOD.far, 1.5 km) to 200 m past where its trees are gone (LOD.fade, forest.js), 1.3 km soft, so the painted forest fills in what the thinned trees leave and no single dark tree stands on bare snow */
 const CAN_MIN = 600; /* chunks this size and up carry the canopy (they sit >= 1.5 km out); smaller ones keep cf = 0 (no cover) */
 /* the crown colours (canopy.js CROWNS: the mid tier's bake means once it has them), uniforms so a new bake recolours the far canopy without a chunk rebuild */
 const CRU = { con: uniform(new THREE.Color()), brd: uniform(new THREE.Color()), sng: uniform(new THREE.Color()) };
@@ -217,7 +217,9 @@ export const groundNodes = (m, win, tr) => {
   lit = rl1.sub(rl1o).mul(fd(120, 2800)).mul(1.3),
   rf = (dx, dz) => mx_noise_float(vec3(P.x.add(dx).div(70), P.y.div(400), P.z.add(dz).div(70)).add(21.3)).abs().oneMinus().pow(2),
   gW = vec3(rf(5, 0).sub(rl1), 0, rf(0, 5).sub(rl1)).mul(fd(120, 2500).mul(14)),
-  nw = cross(dFdx(P), dFdy(P)).normalize().abs().pow(4),
+  /* the triplanar weights from the 5 m slope texture's normal, smooth in space: from the face normal (cross of the screen derivatives) they were constant over each 10-20 m triangle of the mesh and jumped at its edges, and the rock photo's offset of the snow line (brk) with them: a saw along every crest */
+  nF = vec3(fs.x.negate(), 1, fs.y.negate()).normalize(),
+  nw = nF.abs().pow(4),
   nws = nw.div(nw.x.add(nw.y).add(nw.z)),
   nfa = smoothstep(900, 150, dist),
   nmp = (uv) => texture(rockT.n, uv).xy.mul(2).sub(1),
@@ -236,7 +238,10 @@ export const groundNodes = (m, win, tr) => {
   rn = (h, v, o) => mx_noise_float(vec3(P.x.div(h), P.y.div(v), P.z.div(h)).add(o)).abs(),
   crag = rn(26, 44, 31).mul(0.45).add(r1.sub(0.5).mul(0.5)).add(mx_noise_float(vec3(P.x.div(8), P.y.div(12), P.z.div(8)).add(12.7)).mul(0.75).mul(fd(500, 5000))).add(rn(3.5, 5, 3.3).mul(0.9).mul(fd(200, 1500))).sub(0.2).mul(fd(300, 7000)),
   gf = mix(gr, fs.xy, 0.7), /* the rock line follows the real 5 m slope, held together by the 120 m one */
-  sl = dot(gf, gf).add(1).pow(-0.5).oneMinus(),
+  /* a crest is a zero of the slope (the gradient of its two flanks cancels in the 5 m central difference and in the bilinear read), which cut a snow stripe along it that followed the texel grid: where the ground stands above its 20 m mean on a prominent ridge, the flank's slope is
+     taken from that height instead (about a fifth of it over the blur's half width of 10 m), smooth across the texels */
+  crest = fs.z.max(0).mul(0.15).mul(smoothstep(0.5, 3, fs.w)),
+  sl = dot(gf, gf).max(crest.mul(crest)).add(1).pow(-0.5).oneMinus(),
   /* snow plasters faces to ~50 deg; steeper, rock on the ribs (r1 high), snow kept on ledges (sb) and in couloirs (nc), ragged at the small scale (r3) */
   tq = sc => texture(rockT.d, P.zy.div(sc)).rgb.mul(nws.x).add(texture(rockT.d, P.xz.div(sc)).rgb.mul(nws.y)).add(texture(rockT.d, P.xy.div(sc)).rgb.mul(nws.z)),
   /* the rock photo breaks the line up (rubble, dusted cracks, ledges) at 11, 45 and 230 m (the last carries the far slopes, where the finer two have averaged out); 1 sd moves the line by .045 near, .12 far. What distance fades out turns into a wider, softer line instead of a clean cut */
