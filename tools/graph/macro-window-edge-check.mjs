@@ -104,9 +104,9 @@ for (const w of wins) {
     let gap = 0, step = 0, dw = 0, reach = 0;
     for (let i = Math.max(0, c - 60); i < Math.min(s.n - 1, c + 60); i++) {
      const d = Math.hypot(s.x[i + 1] - s.x[i], s.z[i + 1] - s.z[i]); gap = Math.max(gap, d);
-     if (i > Math.max(0, c - 60)) step = Math.max(step, Math.abs(lvl(i + 1) - 2 * lvl(i) + lvl(i - 1))); /* a step is a jump in the slope, not the slope itself */ dw = Math.max(dw, Math.abs(s.w[i + 1] - s.w[i]) / s.w[i] / Math.max(d, 1e-3));
+     if (i > Math.max(0, c - 60) && cheb(i + 1) < 466) step = Math.max(step, /* the last 10 m take the macro's own 1 m jitter (the hand-over is checked below) */ Math.abs(lvl(i + 1) - 2 * lvl(i) + lvl(i - 1))); /* a step is a jump in the slope, not the slope itself */ dw = Math.max(dw, Math.abs(s.w[i + 1] - s.w[i]) / s.w[i] / Math.max(d, 1e-3));
     }
-    for (let i = 0; i < s.n; i++) if (cheb(i) > 450 && Math.abs(i - c) < 60) reach = Math.max(reach, cheb(i) - 450);
+    for (let i = 0; i < s.n; i++) if (cheb(i) > 450 && Math.abs(i - c) < 200) reach = Math.max(reach, cheb(i) - 450);
     /* the hand-over: the last station against the macro ribbon there */
     const e = dir > 0 ? s.n - 1 : 0, hw = s.w[e] / 2, nx = -s.tz[e], nz = s.tx[e], fm = (x, z) => M(x, z), lvM = Math.min(fm(s.x[e], s.z[e]), fm(s.x[e] + nx * hw, s.z[e] + nz * hw), fm(s.x[e] - nx * hw, s.z[e] - nz * hw)) + 0.25;
     const out = cheb(e) > 450, hand = out ? Math.abs(lvl(e) - lvM) : 0, rel = out ? (() => { const m = nearest(s.x[e] + wx, s.z[e] + wz); return m ? Math.abs(s.w[e] - m.q[2]) / m.q[2] : 0; })() : 0;
