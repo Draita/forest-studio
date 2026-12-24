@@ -22,6 +22,7 @@ import { sstep } from '../lib/util.js';
 
 import { tracerOn, tracerOff } from './tracer.js';
 import { NC, NV, chunkIndex, buildChunk, selectChunks, makeBook, ROOT } from './chunkgrid.js';
+import { COARSE } from './sample.js';
 
 const POOL = 320; /* near the ground a view needs 250-280 chunks: at 240 (220 usable) the whole selection fell back a level, 10 m facets at the camera. a weak iGPU: fewer live chunk meshes (each holds 3 vertex arrays); selection is capped at POOL - 20, the rest hold placeholders */
 const root = new THREE.Group();
@@ -497,7 +498,7 @@ function lakeLevel(x, z) {
 let dtl = false, dres = 5;
 const MiceBase = (x, z) => { const m = macro.S.M(x, z), d = Math.max(Math.abs(x), Math.abs(z)); if (d < 450) return Math.min(m, ctx.Ht(x, z) - 3); const lv = lakeLevel(x, z); return lv != null ? Math.max(m, lv) : m; };
 const Mice = (x, z) => {
- let m = macro.S.M(x, z);
+ let m = dres > COARSE ? macro.S.Mc(x, z) : macro.S.M(x, z); /* cells of 6.5 m and more read the low-passed grid (no top, side, top, side on a one-cell crest) */
  const d = Math.max(Math.abs(x), Math.abs(z));
  /* under the window the macro lies 3 m below the window ground, so depth hides it: no discard (a discarded macro fragment left a sky-coloured hole over window crests) */
  if (d < 450) return Math.min(m, ctx.Ht(x, z) - 3);
