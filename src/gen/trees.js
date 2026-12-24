@@ -210,7 +210,7 @@ let NTEX; export const needleTex = () => NTEX ??= (() => { // spruce sprays, 4 v
      const a = sd ? (25 + r() * 55) * D2R * sd : r() * 6.283, l = (sd ? 10 + r() * 15 : 3 + r() * 7) * K * (1 - .3 * d / L), ca = Math.cos(a), sa = Math.sin(a), g = 70 + r() * 80, q = r(); /* dark blue-green spruce, not light yellow-green: no glow in fog */
      needle(x0 + ux * d, y0 + uy * d, ux * ca - uy * sa, ux * sa + uy * ca, l, (1.6 + r() * 1.1) * K * (sd ? 1 : 1.2), q < .05 ? `rgb(${g * .92 | 0},${g * .7 | 0},${g * .45 | 0})` : q < .25 ? `rgb(${g * .72 | 0},${g * .9 | 0},${g * .96 | 0})` : `rgb(${g * .76 | 0},${g | 0},${g * .86 | 0})`, (r() - .5) * l * .12); } } }
  }
- const t = coverTex(c, .35); t.userData.tw = tw; t.userData.k = K; t.userData.cn = cn;
+ const t = coverTex(c, .35, 8, .7); t.userData.tw = tw; t.userData.k = K; t.userData.cn = cn;
  const tn = new THREE.CanvasTexture(cn); tn.anisotropy = 8; t.userData.nor = tn; return t;
 })();
 // frosted twin of the spray atlas (8 cells: the 4 clean ones, then the same sprays dusted): snow settles on the flat tops of the needles, in the forks and at the twig tips, where small
@@ -235,7 +235,7 @@ let FTEX; export const frostTex = () => FTEX ??= (() => {
   if (fr > .01) for (let d = 0; d < 3; d++) D[i + d] += (SN[d] - D[i + d]) * fr;
  }
  x.putImageData(cd, W, 0); xn.putImageData(nd, W, 0);
- const t = coverTex(C, .35); t.userData.nor = Object.assign(new THREE.CanvasTexture(N), { anisotropy: 8 }); return t;
+ const t = coverTex(C, .35, 8, .7); t.userData.nor = Object.assign(new THREE.CanvasTexture(N), { anisotropy: 8 }); return t;
 })();
 const hash2 = (a, b) => {
  const q = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
