@@ -53,6 +53,20 @@ function exitPt(a, b, h) {
 
 /* the window's macro river: { path: [[x, z], ...] (<= 200 points, ends on the window edge; src: the first point is the river's source inside the window instead),
    w: width at the widest point inside } or null */
+/* each point of a window-coordinate path moved onto the nearest drawn macro line when that is within 3 m (the course of the widest branch and the drawn line differ a metre near a junction) */
+function snapToLines(path, rl, wx, wz) {
+ if (!rl?.length) return;
+ for (const p of path.slice(1, -1)) { /* the two ends stay where the course crosses the border */
+  let bd = 3, bq = null;
+  for (const l of rl) for (let i = 0; i + 1 < l.length; i++) {
+   const ax = l[i][0] - wx, az = l[i][1] - wz, dx = l[i + 1][0] - l[i][0], dz = l[i + 1][1] - l[i][1];
+   if (Math.abs(p[0] - ax) > 40 + Math.abs(dx) || Math.abs(p[1] - az) > 40 + Math.abs(dz)) continue;
+   const t = Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - az) * dz) / (dx * dx + dz * dz || 1))), qx = ax + dx * t, qz = az + dz * t, d = Math.hypot(p[0] - qx, p[1] - qz);
+   if (d < bd) { bd = d; bq = [qx, qz]; }
+  }
+  if (bq) { p[0] = +bq[0].toFixed(1); p[1] = +bq[1].toFixed(1); }
+ }
+}
 export function windowRiver(g, wx, wz, maxPts = 200) {
  if (!g?.rivers?.length) return null;
  const P = graph(g.rivers);
@@ -73,9 +87,56 @@ export function windowRiver(g, wx, wz, maxPts = 200) {
  if (run.length < 3) return null;
  const step = Math.ceil(run.length / maxPts);
  const path = run.filter((_, i) => i % step === 0 || i === run.length - 1).map(q => [+q[0].toFixed(1), +q[1].toFixed(1)]);
+ snapToLines(path, g.rl, wx, wz); /* the drawn lines (g.rl) are what the macro paints and carves beside the window: the same centre line to the cm on both sides of the border */
  let len = 0;
  for (let i = 1; i < path.length; i++) len += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]);
- return len < 60 ? null : { path, w: best.w, src: a === 0 };
+ return len < 60 ? null : { path, w: best.w, src: a === 0, we: [run[0][2] ?? best.w, run.at(-1)[2] ?? best.w] };
+}
+
+/* every other piece of a macro course inside the window: the pieces of the widest course besides the one windowRiver carries (a bend that leaves and comes back), and the other courses
+   (a second river, a tributary up to where it joins, one that only clips a corner). window coordinates, each [{ path, w, src }] a run of 20 m or more inside |x|, |z| < 450 with exact crossings on the edge.
+   Without them the macro paints and carves its river outside the border and the window ground there is plain snow: a river that stops dead along the edge. */
+export function windowRivers(g, wx, wz, maxPts = 200) {
+ const lines = g?.rl ?? [];
+ if (!lines.length) return [];
+ const mr = windowRiver(g, wx, wz, maxPts), out = [];
+ /* the drawn lines themselves (g.rl, what the macro paints and carves outside the border): the same centre line and width on both sides */
+ for (const l of lines) {
+  if (l.length < 3) continue;
+  const C = l.map(q => [q[0] - wx, q[1] - wz, q[2]]);
+  if (!C.some(q => Math.max(Math.abs(q[0]), Math.abs(q[1])) < WIN + 60)) continue;
+  for (const r of runs(C, 20)) out.push(pack(r, maxPts));
+ }
+ /* the widest run of the main course is MF.riv; a line that runs along one already kept (a tributary's last cells beside its main course) is not a second river */
+ const keep = mr ? [mr.path] : [], res = [];
+ for (const k of out) {
+  const tol = Math.max(6, k.w * 0.6), near = k.path.filter(p => keep.some(q => dist2(p, q) < tol)).length;
+  if (near > k.path.length * 0.6) continue;
+  res.push(k); keep.push(k.path);
+ }
+ return res;
+}
+const dist2 = (p, path) => { let b = 1e9; for (let i = 0; i + 1 < path.length; i++) { const a = path[i], c = path[i + 1], dx = c[0] - a[0], dz = c[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / (dx * dx + dz * dz || 1))); b = Math.min(b, Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dz * t)); } return b; };
+/* the inside runs of a smoothed polyline [x, z, w] (window coordinates) of 20 m or more, ends on the edge where it crosses it */
+function runs(C, minLen) {
+ const res = [];
+ for (let i = 0; i < C.length; ) {
+  if (!inside(C[i], WIN)) { i++; continue; }
+  let a = i, b = i;
+  while (b < C.length - 1 && inside(C[b + 1], WIN)) b++;
+  const run = C.slice(a, b + 1);
+  if (a > 0) run.unshift(exitPt(C[a], C[a - 1], WIN));
+  if (b < C.length - 1) run.push(exitPt(C[b], C[b + 1], WIN));
+  let len = 0;
+  for (let k = 1; k < run.length; k++) len += Math.hypot(run[k][0] - run[k - 1][0], run[k][1] - run[k - 1][1]);
+  if (len >= minLen && run.length >= 3) res.push({ run, w: Math.max(...run.map(q => q[2] ?? 0)), src: a === 0 });
+  i = b + 1;
+ }
+ return res;
+}
+function pack(r, maxPts) {
+ const step = Math.ceil(r.run.length / maxPts);
+ return { path: r.run.filter((_, i) => i % step === 0 || i === r.run.length - 1).map(q => [+q[0].toFixed(1), +q[1].toFixed(1)]), w: r.w, src: r.src, we: [r.run[0][2] ?? r.w, r.run.at(-1)[2] ?? r.w] };
 }
 
 /* every course as one smoothed polyline [[x, z, w], ...] in macro coordinates (tributaries stop at their junction) */

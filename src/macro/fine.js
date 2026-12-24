@@ -319,16 +319,20 @@ function summitAretes(f, n, s, mtnH, WAR) {
     }
     /* chunk-scale outline (40-200 m, what a 10-20 m chunk mesh at 1 km still shows): the three big summits are not pyramids. One side gets a shoulder at about 65 % of the height (a bench 45-70 m wide with a
        step up to the top), the side next to it a second, lower step, and the steep face keeps its line; the middle of the cone is pushed off by a lean (the far side of the top is cut back harder) */
-    if (pn < 3) {
+    if (pn < 3 && !globalThis.NOSHLD) {
       let base = 0, bc = 0; for (let q = 0; q < 24; q++) { const a = q * TP / 24, ii = Math.round(pi + 450 / FCELL * Math.cos(a)), jj = Math.round(pj + 450 / FCELL * Math.sin(a)); if (ii >= 0 && jj >= 0 && ii < n && jj < n) { base += src[jj * n + ii]; bc++; } }
       base /= bc; const H = Math.max(80, ht - base), o1 = ak.map((x, q) => [Math.abs(((x - 2.1) % TP + 3 * Math.PI) % TP - Math.PI), q]).sort((u, v) => u[0] - v[0]), a1 = ak[o1[0][1]], a2 = ak[o1[1][1]] /* the two arêtes towards the west-north-west, where the long views come from */, lean = ph, D1 = .17 * H, D2 = .11 * H;
       const ang = (a, b) => Math.abs(((a - b) % TP + 3 * Math.PI) % TP - Math.PI);
       for (let j = Math.max(0, pj - 100); j <= Math.min(n - 1, pj + 100); j++) for (let i = Math.max(0, pi - 100); i <= Math.min(n - 1, pi + 100); i++) {
         const dx = (i - pi) * FCELL, dz = (j - pj) * FCELL, r = Math.hypot(dx, dz); if (r < 40 || r > 480) continue;
-        const c = j * n + i, a0 = Math.atan2(dz, dx), hr = (f[c] - base) / H, w1 = 1 - sstep(.5, 1.0, ang(a0, a1)), w2 = 1 - sstep(.5, 1.0, ang(a0, a2));
-        const band1 = sstep(.5, .6, hr) * (1 - sstep(.74, .88, hr)), band2 = sstep(.3, .4, hr) * (1 - sstep(.5, .62, hr));
+        const c = j * n + i, a0 = Math.atan2(dz, dx), hr0 = (f[c] - base) / H;
+        /* the shoulder is not one band at one relative height all the way round (that was a bench of one altitude, with its snow): the height wanders by +-.15 (40-80 m of height) over 60-120 m, the span breaks into pieces with gaps and a height offset each, the lower edge is a slope (the band starts over .25 of hr), and the depth changes by a factor of 2 along the bearing */
+        const hr = hr0 + .15 * (2 * vn(r / 90 + a0 * 1.5, 2.2, s + 1311) - 1) + .1 * (vn(a0 * 2.5 + 7, 3.3, s + 1313) - .5);
+        const gap = sstep(.32, .5, vn(a0 * 2.3 + 9, r / 220, s + 1312)), dv = .67 + .66 * vn(a0 * 1.7 + 3, 5.5, s + 1314);
+        const w1 = (1 - sstep(.5, 1.0, ang(a0, a1))) * gap, w2 = (1 - sstep(.5, 1.0, ang(a0, a2))) * (.35 + .65 * sstep(.32, .5, vn(a0 * 2.1 + 21, r / 200, s + 1315)));
+        const band1 = sstep(.44, .68, hr) * (1 - sstep(.74, .88, hr)), band2 = sstep(.2, .42, hr) * (1 - sstep(.5, .62, hr));
         const wob = .75 + .5 * vn(r / 70 + a0 * 2, 4.4, s + 1310);
-        let dep = (D1 * w1 * band1 + D2 * w2 * band2) * wob;
+        let dep = (D1 * dv * w1 * band1 + D2 * w2 * band2) * wob;
         const lw = Math.cos(a0 - lean); if (lw < 0) dep += .08 * H * -lw * sstep(.55, .9, hr) * (1 - sstep(.95, 1, hr)) * sstep(40, 110, r);
         f[c] -= dep * prot[c];
       }

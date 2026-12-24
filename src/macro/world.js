@@ -7,7 +7,7 @@ import { sampler, pickWindow } from './sample.js';
 import { N, HALF, CELL, withAt, plain } from './height.js';
 import { MF } from './field.js';
 import { ringH } from './horizon.js';
-import { windowRiver } from './rivers.js';
+import { windowRiver, windowRivers } from './rivers.js';
 import { setAtmos } from './atmos.js';
 import { S } from '../state.js';
 
@@ -22,7 +22,7 @@ export const onMacro = fn => (subs.add(fn), () => subs.delete(fn));
 const skySubs = new Set();
 export const onSky = fn => (skySubs.add(fn), () => skySubs.delete(fn));
 
-const CODE = 166; /* bump when height.js output changes: invalidates cached grids */
+const CODE = 167; /* bump when height.js output changes: invalidates cached grids */
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 let wk = null;
 let wkKey = null; /* gkey of the grid the worker holds (set when the grid / load message is posted: the worker runs messages in order) */
@@ -136,7 +136,7 @@ const publish = (g, W, wx, wz, L0, hz) => {
   downwind: () => (S.wind.dir * Math.PI) / 180 + Math.PI
  };
  setAtmos(g, wx, wz, L0, W.snowline, W.lowCloud ?? 0.3); /* phase 5: valley fog base + low cloud band */
- MF.riv = windowRiver(g, wx, wz); /* 3b: the macro river the window carves (its riverPath), null when none crosses it */
+ MF.riv = windowRiver(g, wx, wz); MF.rivs = windowRivers(g, wx, wz); /* the other runs and courses in the window (rivers.js windowRivers) */ /* 3b: the macro river the window carves (its riverPath), null when none crosses it */
  MF.M = M; /* last: every height path reads M only once the layers are there */
  macro.ver = ++MF.ver;
  subs.forEach(f => f(macro));
@@ -145,7 +145,7 @@ const publish = (g, W, wx, wz, L0, hz) => {
 const off = () => {
  macro.S = macro.world = macro.grid = macro.hz = macro.H = null;
  if (!MF.M) return;
- MF.M = MF.lyr = MF.riv = null;
+ MF.M = MF.lyr = MF.riv = MF.rivs = null;
  setAtmos(null);
  macro.ver = ++MF.ver;
  subs.forEach(f => f(macro));

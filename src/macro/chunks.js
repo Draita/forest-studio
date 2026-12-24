@@ -16,13 +16,16 @@ import { floorNodes, floorFollow } from './floor.js';
 import { canopyJob, CM, CMJ, CROWNS, onCrowns, farCrown } from './canopy.js';
 import { S as AS } from '../state.js';
 import { farTreeShadow } from './farShadow.js';
+import { apronMesh } from './apron.js';
+import { bumpN } from '../terrainField.js';
 import { AS as ASSETS } from '../lib/tex.js';
 import LOOK from './presets/look.json' with { type: 'json' };
 import LOD from './presets/lod.json' with { type: 'json' };
 import { sstep } from '../lib/util.js';
-import { SK, skyK, skyKnum, skyTexAt, skyOcc, multiBounce, skyLitFactor, fillSkyAttr, onSkyBake } from './skybake.js';
+import { SK, skyK, skyKnum, skyTexPoint, skyOcc, multiBounce, skyLitFactor, fillSkyAttr, onSkyBake } from './skybake.js';
 
 import { tracerOn, tracerFree } from './tracer.js';
+import { steepMap } from './steepMap.js';
 import { NC, NV, chunkIndex, selectChunks, baseChunks, wantWithBases, makeBook, ROOT } from './chunkgrid.js';
 import { fillMacro, inWindow } from './chunkFill.js';
 import { makeMorph } from './chunkMorph.js';
@@ -36,6 +39,7 @@ const root = new THREE.Group();
 root.name = 'macroTerrain';
 root.userData.noTrace = true;
 root.visible = false;
+let steepG = null, steepF = null;
 const wxu = uniform(0);
 const wzu = uniform(0);
 /* tune the macro ring's brightness against the window (1 = as the window) */
@@ -45,7 +49,7 @@ const windU = uniform(vec2(1, 0)).onRenderUpdate(() => { const a = ((AS.wind?.di
 let shTex = null;
 let winOn = false;
 let mat = null;
-let skirt = null;
+let skirt = null, apron = null; /* the window's apron (apron.js): ground from the window's edge out over 20 m */
 const slots = [];
 let book = null;
 let ver = -1;
@@ -256,6 +260,24 @@ export const groundNodes = (m, win, tr, tx) => {
  const gc = (cond, f, z = float(0)) => Fn(() => { const r = z.toVar(); If(cond, () => { r.assign(f()); }); return r; })();
   /* k: the read is blurred k times wider than the pixel (gradients scaled), so what a texture holds under k pixels averages out instead of flipping single pixels between lit and unlit */
  const texG = (T, uv, cond, k) => Fn(() => { const u = uv.toVar(), dx = dFdx(u).toVar(), dy = dFdy(u).toVar(), kk = k ? k.toVar() : null, r = vec4(0).toVar(); If(cond, () => { r.assign(texture(T, u).grad(kk ? dx.mul(kk) : dx, kk ? dy.mul(kk) : dy)); }); return r; })();
+ /* stochastic tiling of the cliff photo (rocknet, see cB): uvw = the plane's world coordinates, sc = the tile's metres, ang = the cell grid's turn, seed = the plane's hash offset */
+ const SRM = vec3(0.2772, 0.2771, 0.6152), SRC = 0.8, SRB = 0.08, /* the photo's linear channel means, the cell size in tiles, the blend band in cells */
+  SRH = c => vec2(c.dot(vec2(127.1, 311.7)).sin().mul(43758.5453).fract(), c.dot(vec2(269.5, 183.3)).sin().mul(43758.5453).fract()),
+  sr = (uvw, sc, ang, seed, cond, k) => Fn(() => {
+   const T = rockT.d, u = uvw.div(sc).toVar(), gx = dFdx(u).toVar(), gy = dFdy(u).toVar(), ca = Math.cos(ang), sa = Math.sin(ang),
+    q = vec2(u.x.mul(ca).add(u.y.mul(sa)), u.y.mul(ca).sub(u.x.mul(sa))).div(SRC).add(seed).toVar(), id = q.floor().toVar(), f = q.fract().toVar(), r = vec3(SRM).toVar(),
+    tap = cid => { const h = SRH(cid), o = SRH(cid.add(5.7)), sx = h.x.lessThan(0.5).select(float(-1), float(1)); return texture(T, vec2(u.x.mul(sx).add(o.x), u.y.add(o.y))).grad(vec2(gx.x.mul(sx), gx.y).mul(k), vec2(gy.x.mul(sx), gy.y).mul(k)).rgb; };
+   If(cond, () => {
+    const ex = f.x.min(f.x.oneMinus()), ey = f.y.min(f.y.oneMinus()), e = ex.min(ey), ta = tap(id).toVar();
+    r.assign(ta);
+    If(e.lessThan(SRB), () => {
+     const nb = ex.lessThan(ey).select(vec2(f.x.lessThan(0.5).select(float(-1), float(1)), 0), vec2(0, f.y.lessThan(0.5).select(float(-1), float(1)))), tb = tap(id.add(nb)), ws = smoothstep(0, SRB, e).mul(0.5).add(0.5),
+      wa = ws.mul(ta.b.add(0.35)), wb = ws.oneMinus().mul(tb.b.add(0.35)), sm = wa.add(wb), na = wa.div(sm), nb2 = wb.div(sm);
+     r.assign(SRM.add(ta.sub(SRM).mul(na).add(tb.sub(SRM).mul(nb2)).div(na.mul(na).add(nb2.mul(nb2)).sqrt())));
+    });
+   });
+   return r;
+  })();
  const rd = (T, uv, cond, k) => (cond || k ? texG(T, uv, cond ?? dist.greaterThanEqual(0), k) : texture(T, uv));
  const dCam = length(positionWorld.xz.sub((tr ?? cameraPosition).xz)),
   FD = tr ? LOD.canopyTr : FAR, /* Render mode keeps every tree to 2.6 km (forestPT.js), so its paint comes in later than Live's, whose trees thin out from the camera on */
@@ -337,7 +359,8 @@ export const groundNodes = (m, win, tr, tx) => {
   Pr = vec3(P.x.mul(0.8).sub(P.z.mul(0.6)).add(17.3), P.y, P.x.mul(0.6).add(P.z.mul(0.8)).add(41.1)),
   /* the cliff photo (5.7 m of real wall) at three sizes: 14 m by the camera, 47 m (turned 37 degrees, so the two never repeat together) for the middle distance, 160 m for the far faces */
   tq = (sc, cond, Pp = P) => rd(rockT.d, Pp.zy.div(sc), cond).rgb.mul(nws.x).add(rd(rockT.d, Pp.xz.div(sc), cond).rgb.mul(nws.y)).add(rd(rockT.d, Pp.xy.div(sc), cond).rgb.mul(nws.z)),
-  cA = tq(14, dist.lessThan(1400)), /* cA: brk (inside 1100 m), phc (1400), ph (700) and the bump (900) are all 0 past 1400 m */
+  cAC = dist.lessThan(1400), /* cA: brk (inside 1100 m), phc (1400), ph (700) and the bump (900) are all 0 past 1400 m; read stochastically too (rocknet): the 14 m repeat made the level courses seen from 300-600 m */
+  cA = sr(P.zy, 14, 0.05, 1.7, cAC, 1).mul(nws.x).add(sr(P.xz, 14, 0.05, 9.4, cAC, 1).mul(nws.y)).add(sr(P.xy, 14, 0.05, 22.1, cAC, 1).mul(nws.z)),
   lich = smoothstep(0.5, 0.75, nF.y).mul(gd(700, () => toMean(smoothstep(0.35, 0.65, mx_noise_float(P.div(1.8).add(6.2))), BF_lich, 1.8).mul(fd(30, 700)))).mul(0.5),
   dTex = nAt(3.1, dist.lessThan(900)).mul(nfa).mul(mix(0.42, 0.95, smoothstep(60, 8, dist))),
   /* the snow's own surface: a scanned wind-worn snow field (Poly Haven snow_field_aerial, 80 x 80 m) at its true size, and a second copy turned and at 19 m for the metres near the camera
@@ -382,9 +405,14 @@ export const groundNodes = (m, win, tr, tx) => {
   cBC = dist.lessThan(1100).or(rockFar.greaterThan(0)),
   /* low-pass for grazing light: the cliff photo's cracks (1.6 m wide at 47 m, 5 m at 160 m) fall under 3 pixels from about 500 m / 800 m out (a pixel is dist / 480 to dist / 900 m at 35 mm), and their height was
      read by the bump (x1.6, x4 m) as a tilt of up to 1 per pixel: with the sun low that flipped single pixels between lit and black. From 300 m the reads widen to 1.8 pixels (the terminator clamp does the rest) (the mips average the cracks to the 20-200 m relief). */
-  kB = mix(1, 1.8, smoothstep(300, 1500, dist)),
-  cB = rd(rockT.d, Pr.zy.div(47), cBC, kB).rgb.mul(nws.x).add(rd(rockT.d, Pr.xz.div(47), cBC, kB).rgb.mul(nws.y)).add(rd(rockT.d, Pr.xy.div(47), cBC, kB).rgb.mul(nws.z)),
-  cC = rd(rockT.d, P.zy.div(160), cBC, kB).rgb.mul(nws.x).add(rd(rockT.d, P.xz.div(160), cBC, kB).rgb.mul(nws.y)).add(rd(rockT.d, P.xy.div(160), cBC, kB).rgb.mul(nws.z)),
+  kB = mix(1, 1.3, smoothstep(300, 1500, dist)), /* 1.8 -> 1.3 (rocknet): the random offsets of sr now break the repeat, so the blur only stops shimmer */
+  /* rocknet: the photo repeats every 23 / 47 / 160 m and its joint network repeated with it: at 0.5-3 km an even net of dark lines. Stochastic tiling, written here from the idea (cells with a random offset
+     and mirror, blended over a narrow band: the family of Inigo Quilez's "texture repetition" article, no code taken): the plane is cut into cells of SRC tile (the grid turned a few degrees per scale, so the seams of
+     the scales never line up), each cell reads the photo at its own offset (hash of the cell id: world position only, never the camera) and a mirror along the bed (beds stay level); inside SRB of a seam the
+     neighbour cell is read too and the two are blended with weights that favour the higher photo (joints end at the seam, no ghost), variance-preserving: mean + (w1 (t1 - mean) + w2 (t2 - mean)) / sqrt(w1^2 + w2^2).
+     Gradients of the continuous coordinate go to the reads (a cell's jump is not a texture edge). A second read only inside the band: about 1.25 reads a plane. */
+  cB = sr(Pr.zy, 47, 0.14, 3.1, cBC, kB).mul(nws.x).add(sr(Pr.xz, 47, 0.14, 14.7, cBC, kB).mul(nws.y)).add(sr(Pr.xy, 47, 0.14, 26.3, cBC, kB).mul(nws.z)),
+  cC = sr(P.zy, 160, -0.17, 5.9, cBC, kB).mul(nws.x).add(sr(P.xz, 160, -0.17, 19.2, cBC, kB).mul(nws.y)).add(sr(P.xy, 160, -0.17, 31.8, cBC, kB).mul(nws.z)),
   brk = cA.g.sub(0.2773).mul(fd(500, 3000)).mul(0.6).add(cB.g.sub(0.2773)).mul(0.579).add(cC.g.sub(0.2773).mul(mix(0.35, 1.5, smoothstep(80, 700, dist)))),
  xO = t.add(brk).add(r3.mul(0.02)).add(gd(1100, () => mx_noise_float(P.div(5.5).add(13.1)).mul(0.045).add(mx_noise_float(P.div(1.7).add(2.7)).mul(0.04)).mul(fd(250, 2800)))).add(gd(90, () => mx_noise_float(P.div(0.8)).mul(0.012).mul(fd(15, 90)))).sub(0.338),
   kF = smoothstep(400, 1100, dist),
@@ -422,23 +450,26 @@ export const groundNodes = (m, win, tr, tx) => {
   /* the 47 m size comes and goes over 60-150 m patches: at one strength everywhere its beds repeated as even stripes at 200-800 m */
   cBw = smoothstep(-0.45, 0.4, mx_noise_float(P.div(85).add(4.9))).mul(0.75).add(0.25).mul(mix(0.55, 1, smoothstep(40, 300, dist))),
   /* mid-scale rock (23 m photo repeat, between the 14 m and 47 m reads): at 500-1500 m the 14 m cracks are gone and the 47 m ones are 1-2 pixels, the rock read as smooth. Rock only (rockD gate: no read on snow), same kB blur */
-  cMC = cBC.and(rockD.greaterThan(0.004)),
-  cM = rd(rockT.d, Pr.zy.div(23), cMC, kB).rgb.mul(nws.x).add(rd(rockT.d, Pr.xz.div(23), cMC, kB).rgb.mul(nws.y)).add(rd(rockT.d, Pr.xy.div(23), cMC, kB).rgb.mul(nws.z)),
-  cMw = smoothstep(180, 500, dist).mul(fd(1000, 2600)),
-  phc = tp(3.1, dist.lessThan(350).and(rockD.greaterThan(0))).sub(0.277).mul(4.5).mul(fd(30, 350)).add(1).mul(cA.g.sub(0.277).mul(5.5).mul(fd(200, 1400)).add(cB.g.sub(0.277).mul(4.2).mul(fd(1500, 7000)).mul(cBw)).add(cC.g.sub(0.277).mul(3.6).mul(smoothstep(150, 1200, dist))).add(cM.g.sub(0.277).mul(3.4).mul(cMw).mul(cBw.mul(0.5).add(0.5))).add(1).clamp(0.22, 2.2)).clamp(0.2, 2.4),
+  cMC = cBC.and(rockD.greaterThan(0.004)).and(dist.lessThan(2600)), /* cMw is 0 from 2600 m */
+  cM = sr(Pr.zy, 23, 0.1, 8.3, cMC, kB).mul(nws.x).add(sr(Pr.xz, 23, 0.1, 21.9, cMC, kB).mul(nws.y)).add(sr(Pr.xy, 23, 0.1, 37.4, cMC, kB).mul(nws.z)),
+  cMw = smoothstep(150, 450, dist).mul(fd(1000, 2600)),
+  /* rocknet: a few long steep joints (sheet cracks: the noise varies fast across the face, slowly up it), in patches so most are broken, only on steep rock; thin, so gone past 1.5 km. Written from the idea; not from the photo */
+  crackF = float(1).sub(smoothstep(0.05, 0.0, mx_noise_float(vec3(P.x.div(9).add(P.z.div(13)), P.y.div(80), P.z.div(9).sub(P.x.div(11))).add(3.7)).abs()).mul(smoothstep(0.3, 0.6, sl)).mul(smoothstep(-0.1, 0.35, mx_noise_float(P.div(120).add(8.8)))).mul(fd(60, 1500)).mul(rockD).mul(0.45)),
+  phc = tp(3.1, dist.lessThan(350).and(rockD.greaterThan(0))).sub(0.277).mul(4.5).mul(fd(30, 350)).add(1).mul(cA.g.sub(0.277).mul(5.5).mul(fd(200, 1400)).add(cB.g.sub(0.277).mul(4.2).mul(fd(1500, 7000)).mul(cBw)).add(cC.g.sub(0.277).mul(3.6).mul(smoothstep(150, 1200, dist))).add(cM.g.sub(0.277).mul(3.4).mul(cMw).mul(cBw.mul(0.5).add(0.5))).add(float(1).sub(smoothstep(40, 300, dist).mul(0.006))).clamp(0.22, 2.2)).clamp(0.2, 2.4).mul(crackF),
   /* beds: tilt per block, faults, uneven thickness (3-60 m), pinch-outs, two scales (11 m near, 45 m far), crossed by joints; wet streaks are a few irregular patches */
   /* one dip for the whole range: a dip that varies from place to place, times a coordinate kilometres from the origin, bends the beds into swirls */
   flt = smoothstep(0.5, 0.53, mx_noise_float(vec3(P.x.div(430), 1.7, P.z.div(430)))).mul(6),
   yb = P.y.add(P.x.mul(0.16)).sub(P.z.mul(0.11)).add(mx_noise_float(P.div(120).add(4.7)).mul(4)).add(flt.mul(0.5)),
   wd = mx_noise_float(P.div(260).add(1.9)).mul(1.5),
   bedc = yb.add(mx_noise_float(P.div(5).add(1.3)).mul(1.2)).div(13), bedL = yb.div(46),
-  uS = bedc.add(bedc.mul(0.9).add(wd).sin().mul(0.22)), uL = bedL.add(bedL.mul(1.3).add(wd).sin().mul(0.3)),
+  uS = bedc.add(bedc.mul(0.9).add(wd).sin().mul(0.6)).add(bedc.mul(0.37).add(wd.mul(2)).add(1.3).sin().mul(0.28)), /* rocknet: the spacing varies 4.6 x (the density 1 + 0.54 cos + 0.10 cos stays above 0.36), was +-20 % */ uL = bedL.add(bedL.mul(1.3).add(wd).sin().mul(0.3)),
   bf = uS.fract(), bfL = uL.fract(), bh = jh(vec3(uS.floor(), 3.1, 7.7)), bh2 = jh(vec3(uS.floor(), 9.3, 1.9)), bhL = jh(vec3(uL.floor(), 4.4, 2.2)),
+  massF = smoothstep(-0.3, 0.2, mx_noise_float(P.div(190).add(12.3))),
   bm2 = smoothstep(-0.25, 0.25, mx_noise_float(P.div(17).add(2.2))), bmL = smoothstep(-0.05, 0.4, mx_noise_float(P.div(55).add(5.5))), fE = fd(120, 1500), fL = fd(250, 6000),
   bCol = mix(mix(vec3(0.99, 1.0, 1.01), vec3(1.03, 1.0, 0.975), smoothstep(0.4, 0.7, bh)), vec3(1.1, 0.98, 0.88), smoothstep(0.93, 0.99, bh).mul(0.25)).mul(bh2.mul(0.5).add(0.78)),
   bColL = mix(mix(vec3(0.94, 0.98, 1.05), vec3(1.04, 1.0, 0.97), smoothstep(0.4, 0.7, bhL)), vec3(1.12, 0.98, 0.86), smoothstep(0.93, 0.99, bhL).mul(0.3)).mul(bhL.mul(0.6).add(0.72)),
-  /* a bed shows by its own chance (none, weak or strong): the layers came at even steps, as masonry */ bShade = smoothstep(0.3, 0.0, bf).mul(0.42).sub(smoothstep(0.88, 1, bf).mul(0.2)).mul(smoothstep(0.45, 0.95, bh2)).mul(bm2).mul(fE).mul(smoothstep(0.2, 0.5, sl)),
-  bShadeL = smoothstep(0.3, 0.0, bfL).mul(0.4).sub(smoothstep(0.9, 1, bfL).mul(0.25)).mul(smoothstep(0.3, 0.85, bhL)).mul(bmL).mul(fL).mul(smoothstep(0.2, 0.5, sl)),
+  /* a bed shows by its own chance (none, weak or strong): the layers came at even steps, as masonry */ /* rocknet: a few strong beds (the top 35 % of the chances), each running 70 m or so then fading out (its own noise along its length, keyed by the bed's number), and massive parts (190 m) with none */ bShade = smoothstep(0.2, 0.0, bf).mul(0.5).sub(smoothstep(0.88, 1, bf).mul(0.2)).mul(smoothstep(0.62, 0.97, bh2)).mul(smoothstep(-0.1, 0.4, mx_noise_float(vec3(P.x.div(70), uS.floor().mul(2.9).add(0.5), P.z.div(70))))).mul(massF).mul(bm2).mul(fE).mul(smoothstep(0.2, 0.5, sl)),
+  bShadeL = smoothstep(0.2, 0.0, bfL).mul(0.46).sub(smoothstep(0.9, 1, bfL).mul(0.25)).mul(smoothstep(0.55, 0.95, bhL)).mul(massF).mul(bmL).mul(fL).mul(smoothstep(0.2, 0.5, sl)),
   wet = toMean(smoothstep(0.5, 0.66, mx_noise_float(vec3(P.x.div(7), P.y.div(46), P.z.div(7)).add(3.3))), BF_wet, 7).mul(smoothstep(0.1, 0.5, mx_noise_float(vec3(P.x.div(30), P.y.div(90), P.z.div(30)).add(9.9)))).mul(fd(25, 2500)).mul(smoothstep(0.25, 0.45, sl)),
   ledgeB = smoothstep(0.86, 0.97, bf).mul(toMean(smoothstep(0.55, 0.8, jh(vec3(uS.floor(), P.x.div(6).floor(), P.z.div(6).floor()))), BF_jh, 6)).mul(smoothstep(0.55, 0.3, sl)).mul(fd(60, 2200)).mul(bm2),
   /* the bed terms only run where rock shows (a branch): snow, the window and the far snowfields skip their ~12 noise samples */
@@ -499,14 +530,14 @@ export const groundNodes = (m, win, tr, tx) => {
  /* sun-shadow grid x steep-face shade x gully (rib) shade: the product reached 0.22 on snow on a steep face in shade (0.04 for rock there), 5x rock but, with the cover edge and the dust, near rock's tone to the eye: snow's is floored at 0.5 */
  const lightK = sunS.mul(mix(mix(1, steepF, 0.55), steepF, rockD)).mul(mix(mix(mix(0.74, 0.76, rockD), mix(1.04, 1.06, rockD), smoothstep(-1.1, 0.9, rib)), 1, skyK.mul(tr ? 0 : SK.ribCut)));
  const gcol = materialColor.mul(tint).mul(mix(snowC, rockCol.div(vc.max(1e-3)), rockC)).mul(mix(vec3(1), crown.div(vc.max(1e-3)), cov)).mul(mix(1, mix(0.86, 1.06, smoothstep(-0.7, 0.7, cvx)), rockD.oneMinus())).mul(mix(vec3(1), mix(vec3(0.95, 0.975, 1.035), vec3(1), smoothstep(-0.8, 0.3, cvx)), rockD.oneMinus())).mul(tr ? sunS.mul(mix(1, TR_ROCK, rockD)).mul(mix(mix(0.74, 0.76, rockD), mix(1.04, 1.06, rockD), smoothstep(-1.1, 0.9, rib))) : mix(lightK.max(0.5), lightK, rockC)).mul(tr ? 1 : macroBright); // rib: less sky seen from a gully floor than from a crest
- const col0 = win ? gcol : mix(mix(gcol, gcol.mul(vec3(0.8, 0.86, 0.92)), rv.ice), rv.col, rp), litCol = vec3(0.1, 0.085, 0.07).mul(mx_noise_float(P.div(0.3)).mul(0.25).add(0.9));
+ const col0 = win ? gcol : mix(mix(gcol, gcol.mul(vec3(0.8, 0.86, 0.92)), rv.ice), rv.col, rp), litCol = vec3(0.21, 0.16, 0.115).mul(mx_noise_float(P.div(0.3)).mul(0.25).add(0.9));
  m.colorNode = mix(col0.mul(fl.dk.oneMinus()), litCol, fl.lit.mul(0.75).mul(rockD.oneMinus()).mul(rp.oneMinus()));
  /* the window draws max(|x|, |z|) < 450: discard it here. A mask, not alphaTest: Live's G-buffer reads alphaTest > 0 as a thin foliage card
     (pipe.js diffuseColor.a), which the probe GI lights partly from below (wrong for ground) */
  /* the baked sky view (skybake.js): sky and bounced light only. Chunks carry it per vertex (no new sampler), the window reads the byte texture. aoNode reaches the environment and hemisphere light (the Live pass without the GI cache),
     m.lqSky is what live/pipe.js multiplies into the probe GI. Not for the path tracer. */
  if (!tr) {
-  const sRaw = win ? skyTexAt(positionWorld.x.add(wxu), positionWorld.z.add(wzu)) : attribute('sky', 'float'), occ = skyOcc(sRaw, win ? SK.window : 1), alb = rockD.oneMinus().mul(0.7).add(0.18);
+  const sRaw = win ? skyTexPoint(positionWorld.x.add(wxu), positionWorld.z.add(wzu)) : attribute('sky', 'float'), occ = skyOcc(sRaw, win ? SK.window : 1), alb = rockD.oneMinus().mul(0.7).add(0.18);
   m.aoNode = multiBounce(occ, alb);
   m.lqSky = occ;
  }
@@ -559,6 +590,12 @@ function alloc() {
  skirt.visible = false;
  skirt.userData.noTrace = true;
  scene.add(skirt);
+ apron = new THREE.Mesh(new THREE.BufferGeometry(), skirt.material);
+ apron.visible = false;
+ apron.userData.noTrace = true;
+ apron.receiveShadow = true;
+ apron.frustumCulled = false;
+ scene.add(apron);
  skirt.userData.build = () => {
   const P = [];
   const C = [];
@@ -577,11 +614,26 @@ function alloc() {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(ring.flatMap(([x, z]) => [x / 8, z / 8, x / 8, z / 8]), 2));
+  /* u along the ring, v down the wall: top and bottom vertex had the same uv, so the uv's derivative down the wall was 0 and the normal map's tangent frame (three derives it from dFdx / dFdy of uv) divided by 0: a NaN normal, a pitch black wall */
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(ring.flatMap(([x, z], i) => [i / 8, 0, i / 8, 1.25]), 2));
   g.setIndex(I);
-  g.computeVertexNormals();
+  /* up, like the snow beside it: the wall's own horizontal normals lit it as a steep face in shade (pitch black where a crack showed it) */
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(ring.flatMap(() => [0, 1, 0, 0, 1, 0]), 3));
   skirt.geometry.dispose();
   skirt.geometry = g;
+  const A = apronMesh(Ht, macro.S.M, tCol), ag = new THREE.BufferGeometry();
+  ag.setAttribute('position', new THREE.Float32BufferAttribute(A.P, 3));
+  ag.setAttribute('color', new THREE.Float32BufferAttribute(A.C, 3));
+  ag.setAttribute('uv', new THREE.Float32BufferAttribute(A.U, 2));
+  ag.setIndex(A.I);
+  ag.computeVertexNormals();
+  /* the same settling relief the window ground gets (carve): by world position, so both sides of the border carry one surface */
+  { const N = ag.attributes.normal.array; for (let i = 0; i < A.P.length / 3; i++) bumpN(N, i, A.P[i * 3], A.P[i * 3 + 2], A.P[i * 3 + 1]); }
+  /* what the strip was built from: a few inner-row heights, checked against the live Ht (apronDrift) */
+  apronRef = []; for (let k = 0; k < 64; k++) { const t = -450 + (900 * k) / 63, q = [[t, -449.9], [449.9, t], [t, 449.9], [-449.9, t]][k & 3]; apronRef.push([q[0], q[1], Ht(q[0], q[1])]); }
+  winV = MF.win ?? 0;
+  apron.geometry.dispose();
+  apron.geometry = ag;
  };
 }
 
@@ -604,6 +656,7 @@ function on() {
  if (w && !skirt) alloc();
  if (!skirt) return;
  skirt.visible = w;
+ apron.visible = w;
  if (!w) {
   book.reset().forEach(m => (m.visible = false));
   stopWorkers();
@@ -626,8 +679,11 @@ function on() {
 function windowShade(onn) {
  if (onn === winOn) return;
  winOn = onn;
- if (onn) groundNodes(snowMat, true);
- else snowMat.colorNode = snowMat.normalNode = snowMat.clearcoatNode = snowMat.sheenNode = snowMat.aoNode = snowMat.lqSky = null;
+ if (onn) {
+  groundNodes(snowMat, true);
+  /* the skirt was cloned before these nodes existed: it took snowMat's plain look. Same ground look as the window it hangs from */
+  if (skirt) { const sm = skirt.material; sm.copy(snowMat); sm.vertexColors = true; sm.side = THREE.DoubleSide; sm.lqSky = snowMat.lqSky; sm.needsUpdate = true; }
+ } else snowMat.colorNode = snowMat.normalNode = snowMat.clearcoatNode = snowMat.sheenNode = snowMat.aoNode = snowMat.lqSky = null;
  snowMat.needsUpdate = true;
 }
 
@@ -655,8 +711,8 @@ function canopyWork() {
 /* the main-thread inputs of chunkFill.js */
 const env = () => ({ S: macro.S, grid: macro.grid, world: macro.world, lyr: MF.lyr, Ht: ctx.Ht });
 /* one chunk into the caller's arrays; can: forest cover on the small near chunks too (the tracer draws no macro trees). Synchronous, main thread (tracer.js) */
-export function fillChunk(c, o, cf, can) {
- const r = fillMacro(env(), c, o);
+export function fillChunk(c, o, cf, can, tr) {
+ const r = fillMacro({ ...env(), apron: !tr }, c, o); /* tr: the path tracer's ground has no apron mesh (it ramps the macro to the window's edge instead) */
  canopyTint(cf);
  return r;
 }
@@ -806,12 +862,20 @@ export function drawnH(x, z) {
  }
  return y;
 }
+let apronRef = [], winV = 0, drift = 0;
+/* dev check: the apron's inner row must match the window ground as it is now; a change that did not bump MF.win shows here (and rebuilds once) */
+function apronDrift() {
+ let m = 0;
+ for (const [x, z, y] of apronRef) m = Math.max(m, Math.abs(ctx.Ht(x, z) - y));
+ return m;
+}
 const _d = new THREE.Vector3();
 export function updateChunks(cam) {
  if (!MF.M || !macro.S || !skirt) return false;
  let changed = false;
  const p = cam.position;
- if (ver !== macro.ver) {
+ if (ver === macro.ver && (++drift % 30 === 0) && apronRef.length && apronDrift() > 0.1) { console.warn('apron: the window ground changed by', apronDrift().toFixed(2), 'm without a version bump; rebuilding'); MF.win = (MF.win ?? 0) + 1; }
+ if (ver !== macro.ver || winV !== (MF.win ?? 0)) {
   ver = macro.ver;
   book.reset().forEach(m => (m.visible = false));
   skirt.userData.build();
@@ -830,7 +894,8 @@ export function updateChunks(cam) {
   lastSel = key;
   force = true;
   const gy = macro.S.M(p.x, p.z), cx = -macro.world.wx, cz = -macro.world.wz;
-  WK.sel = selectChunks(cx, cz, p.x, p.y, p.z, POOL - 84, gy, tileWant(rockWantedList()));
+  if (steepG !== macro.grid) { steepG = macro.grid; steepF = macro.grid?.hf ? steepMap(macro.grid.hf, NF, FCELL, 5000) : null; }
+  WK.sel = selectChunks(cx, cz, p.x, p.y, p.z, POOL - 84, gy, tileWant(rockWantedList()), steepF ? steepF(cx - ROOT / 2, cz - ROOT / 2) : null); /* steep rock splits one level further (steepMap.js) */
   WK.bases = baseChunks(cx, cz, p.x, p.y, p.z, gy);
  }
  refresh(p, dir, force);
@@ -857,7 +922,7 @@ export const macroTrace = (tracing, cam, R) => {
  if (ctx) tracing && cam ? tracerOn(ctx.scene, cam, R) : tracerFree(ctx.scene); /* out of Render: its colour maps go */
  root.userData.hid = tracing;
  root.visible = !tracing && !!MF.M;
- if (skirt) skirt.visible = !tracing && !!MF.M;
+ if (skirt) apron.visible = skirt.visible = !tracing && !!MF.M;
  ringTrace(tracing);
  
  rockTrace(tracing);

@@ -172,9 +172,9 @@ export const riverNodes = (P, tx) => {
  tex ??= makeTex();
  const s = texture(tex, uvAt(P.x, P.z)), eye = cameraPosition.sub(positionWorld), pix = tx ? float(tx) : pixelM(eye.length()),
   pf = tx ? pix : pix.div(normalWorld.dot(eye.normalize()).max(0.15).sqrt()), /* the slope stretches it one way only: the mean of the two sides */
-  c = channel(P, s, pix, pf).toVar();
+  c0 = channel(P, s, pix, pf).toVar();
  /* gravel lies only on nearly flat ground by the water: the bar fades out over the slope of the ground under it (normal y 0.90 to 0.965, 26 to 15 degrees) */
- c.w.assign(c.w.mul(smoothstep(0.9, 0.965, normalWorld.y)));
+ const c = vec4(c0.xyz, c0.w.mul(smoothstep(0.9, 0.965, normalWorld.y))).toVar(); /* not an assign: this runs outside an Fn, where it is dropped */
  const ed = edge(P, s, c, pix).toVar(), r = ripple(P, s, c, pix).toVar();
  const base = waterCol(P, c, pix), rimCol = vec3(0.8, 0.88, 0.96);
  /* the rim is ice on the snow side (paints over the ground), the wet line darkens the water at its edge */

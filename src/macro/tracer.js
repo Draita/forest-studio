@@ -57,7 +57,7 @@ function geometry(sel) {
  for (const [k, w] of [['position', 3], ['normal', 3], ['color', 3], ['uv', 2], ['cf', 3]]) g.setAttribute(k, (A[k] = new THREE.BufferAttribute(new Float32Array(n * w), w)));
  sel.forEach((c, s) => {
   const at = k => A[k].array.subarray(s * NV * A[k].itemSize, (s + 1) * NV * A[k].itemSize);
-  fillChunk(c, { pos: at('position'), nor: at('normal'), col: at('color'), uv: at('uv') }, at('cf'), true);
+  fillChunk(c, { pos: at('position'), nor: at('normal'), col: at('color'), uv: at('uv') }, at('cf'), true, true);
   for (let i = 0; i < ci.length; i++) I[s * ci.length + i] = ci[i] + s * NV;
  });
  g.setIndex(new THREE.BufferAttribute(I, 1));

@@ -45,9 +45,10 @@ export function buildChunk(M, Y, x0, z0, size, out) {
 
 /* quadtree over the macro grid (root centred at (cx, cz), 10 km): leaves where dist >= 2.5 * size or at the 39 m level (1.2 m cells, only right by the camera: 5 m cells showed as flat facets on bare rock); capped at `cap` leaves (coarser instead of more) */
 export const ROOT = 10000, MAXL = 8;
-/* gy = ground height under the camera (scene y): LOD distance uses the height above it */
+/* steep(x0, z0, s): the share of the square over 50 degrees (steepMap.js): a steep level-5 chunk (9.75 m cells) splits once more inside 3.8 sizes (1.2 km), its 4.9 m cells then stay under 5 pixels on screen
+   gy = ground height under the camera (scene y): LOD distance uses the height above it */
 /* want(x0, z0, s): true where a wanted rock tile lies on that square (rockTiles.js tileWant): only there the 1.2 m chunks reach 84 m (1.1 / 0.58 of the size); elsewhere the old ranges (0.35 / 0.45): 1.2 m cells cost 25 % more chunks for nothing where no tile sits on them */
-export function selectChunks(cx, cz, px, py, pz, cap = 320, gy = 150, want = null) {
+export function selectChunks(cx, cz, px, py, pz, cap = 320, gy = 150, want = null, steep = null) {
   const dist = (x0, z0, s) => { const dx = Math.max(0, Math.abs(x0 + s / 2 - px) - s / 2), dz = Math.max(0, Math.abs(z0 + s / 2 - pz) - s / 2); return Math.hypot(dx, Math.max(0, py - gy), dz); };
   let leaves = [{ l: 0, i: 0, j: 0 }];
   const geo = n => { const s = ROOT / (1 << n.l); return [cx - ROOT / 2 + n.i * s, cz - ROOT / 2 + n.j * s, s]; };
@@ -56,6 +57,13 @@ export function selectChunks(cx, cz, px, py, pz, cap = 320, gy = 150, want = nul
     const rec = n => { const [x0, z0, s] = geo(n); if (n.l < lim && dist(x0, z0, s) < (n.l >= 7 ? (want && want(x0, z0, s) ? 1e9 : 0.35) : n.l >= 6 ? (want && want(x0, z0, s) ? 1e9 : 0.45) : n.l >= 5 ? 1.5 : n.l >= 4 ? 2 : 2.5) * s) for (let b = 0; b < 4; b++) rec({ l: n.l + 1, i: n.i * 2 + (b & 1), j: n.j * 2 + (b >> 1) }); else out.push(n); };
     rec(leaves[0]);
     if (out.length <= cap || lim === 0) { leaves = out; break; }
+  }
+  /* steep rock: the nearest steep level-5 leaves (inside 3.8 sizes = 1.2 km) split once more while the leaf cap has room: the camera's own detail levels are never given up for it */
+  if (steep) {
+    const cand = []; for (const n of leaves) if (n.l === 5) { const [x0, z0, s] = geo(n), d = dist(x0, z0, s); if (d < 3.8 * s && steep(x0, z0, s) > 0.2) cand.push([d, n]); }
+    cand.sort((a, b) => a[0] - b[0]); let room = cap - leaves.length; const gone = new Set();
+    for (const [, n] of cand) { if (room < 3) break; room -= 3; gone.add(n); for (let b = 0; b < 4; b++) leaves.push({ l: 6, i: n.i * 2 + (b & 1), j: n.j * 2 + (b >> 1) }); }
+    if (gone.size) leaves = leaves.filter(n => !gone.has(n));
   }
   return leaves.map(n => { const [x0, z0, s] = geo(n); return { k: n.l + ':' + n.i + ':' + n.j, x0, z0, size: s, d: dist(x0, z0, s) }; }).sort((a, b) => a.d - b.d);
 }
