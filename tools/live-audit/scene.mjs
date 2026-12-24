@@ -6,6 +6,7 @@
  *   --rot  degrees: x tilt (+ up), y heading (+ left, 0 looks along -z), z roll. Default: the scene's camera, or its target when --pos moves it
  * Prints the camera it used, ready to paste back. Default output: shots/render/<scene>.png
  * Exit 1: bad input or the render failed. Exit 2: could not run safely (card busy or not answering, guard stopped it, not on the NVIDIA card).
+ * Switched off (2026-12-24): renders go through the CPU renderer (tools/render.mjs), which starts no browser. FS_EDGE_RENDER=1 turns this one back on.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
@@ -13,6 +14,11 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
+
+if (process.env.FS_EDGE_RENDER !== '1') {
+ console.error('render scene is switched off: it starts hidden Edge on the GPU. Use the CPU renderer: py tools/claude_pipeline.py render [tree|town|terrain]. FS_EDGE_RENDER=1 turns it back on.');
+ process.exit(2);
+}
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..', '..');
