@@ -8,7 +8,7 @@ import { potential, thresholdFor, thresholdAt, bakeSnow, snowCard, SHARE, CLUMP,
 import { LODK, lodGeo, noFoot, slimFoot, snowLOD } from '../gen/lod.js';
 import FW from './forestWorker.js?worker&inline';
 import { macro, onMacro } from './world.js';
-import { treeSky } from './skybake.js';
+import { treeSky, groundSky } from './skybake.js';
 import { S as AS } from '../state.js';
 import { REAL } from '../gen/trees.js';
 import { SP, SPECIES, FAR } from '../gen/forest.js';
@@ -813,7 +813,7 @@ function footShade() {
  and the slope of its own flat faces, and nothing at all where it does not darken, so no square shows. Only where the pass has them: the editor's pass has the colour alone */
  m.flatShading = true;
  m.maskNode = a.greaterThan(0.02);
- const own = mrt({ diffuseColor: vec4(...SNOWC, 0) });
+ const own = mrt({ diffuseColor: vec4(...SNOWC, float(0.49).mul(float(1).sub(groundSky(positionWorld)))) }); /* a: 0.49 x (1 - sky view), as live/pipe.js writes it for the ground; an open sky here left a pale oval */
  Object.defineProperty(m, 'mrtNode', { configurable: true, get: () => (ST.R?.getMRT()?.has('diffuseColor') ? own : null), set: () => {} });
  RNG.mesh = new THREE.Mesh(g, m);
  RNG.mesh.frustumCulled = false;

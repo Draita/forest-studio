@@ -67,7 +67,7 @@ const frame = async () => {
 await fs.setMode('edit');
 fs.applyState(st);
 fs.setView('cam');
-const rd = await ready({ timeout: 90000 }); /* trees, snow jobs, images, workers */
+const rd = await ready({ timeout: st.s?.world?.on ? 20000 : 90000 }); /* the 10 km forest only streams while frames are drawn: its workers stay busy here, and the quick still waits for them itself */ /* trees, snow jobs, images, workers */
 if (!rd.ok) say('not everything finished loading: ' + JSON.stringify(rd));
 if (fs.S().world?.on) {
  const m = fs.world(true); /* the 10 km world */
