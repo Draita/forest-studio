@@ -18,9 +18,6 @@ import { ROOT, NV, chunkIndex, selectChunks } from './chunkgrid.js';
 import LOOK from './presets/look.json' with { type: 'json' };
 import { footprint, planBands, steepTiers, pixelAt } from './tracerPlan.js';
 
-/* Live darkens steep faces by LOOK.steepShade (0.62 in a full sun, chunks.js slopeF) to stand in for the sky light a face turned from the sky misses under its flat ambient; the bake leaves it out (the tracer lights the
-   face for real), so a wall came out 1 / 0.62 = 1.6 times as bright as Live's. The steep atlases take the square root back (0.79): half of it, the other half being what the traced sky occlusion does itself. Not calibrated without a render. */
-const STEEP_ALB = Math.sqrt(LOOK.steepShade);
 const CAP = 300, NEAR = 2500, SMALL = 240; /* SMALL: the sharp tile round the camera, 240 m in 4096 px = 5.9 cm a texel */
 const eye = uniform(new THREE.Vector3()); /* the render camera: the rule's detail fades with the distance to it, not to the top-down bake camera */
 let tiles = [], bakeMat = null, ringMat = null, win = null, key = '', snowT = null;
@@ -146,7 +143,7 @@ function steepSplit(R, gs, p, so = {}) {
   /* rock detail where the texel is finer than a few decimetres: the rock normal map at about 3 m a repeat (atlas uv is metres / (PX / dens)) */
   let nm = null;
   if (ai < 2 && rockT.n?.image && rockT.n.image.width > 1) { nm = rockT.n.clone(); nm.wrapS = nm.wrapT = THREE.RepeatWrapping; nm.repeat.set(at.PX / d / 3, at.PX / d / 3); nm.colorSpace = THREE.NoColorSpace; nm.needsUpdate = true; }
-  const mesh = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ map: rt.texture, color: new THREE.Color(STEEP_ALB, STEEP_ALB, STEEP_ALB), roughness: 0.85, side: THREE.DoubleSide, ...(nm && { normalMap: nm, normalScale: new THREE.Vector2(1, 1) }) }));
+  const mesh = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, side: THREE.DoubleSide, ...(nm && { normalMap: nm, normalScale: new THREE.Vector2(1, 1) }) }));
   mesh.name = 'macroTracerSteep' + ai;
   return { mesh, rt };
  }).filter(Boolean);
