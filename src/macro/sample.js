@@ -2,7 +2,7 @@
 import { vn, regionAt, los, N, CELL, HALF } from './height.js';
 import { sstep } from '../lib/util.js';
 import { NF, FCELL } from './fine.js';
-import { detailH, freshDirs } from './detail.js';
+import { detailH, freshDirs, rockH } from './detail.js';
 export const DRES = 2.9; /* the detail's finest spacing (its 55 and 25 m gullies in full, the 11 m ones off): every chunk with cells up to 5 m draws the same detail, so tiles meet and what stands on the ground knows its height */
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
 const cr = (p0, p1, p2, p3, t) => p1 + .5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
@@ -33,8 +33,11 @@ export function sampler(g, { wx = 0, wz = 0, L0 = 0 } = {}) {
   const top = (x, z, cell = 5) => {
     const m = cell > COARSE ? Mc(x, z) : M(x, z), d = Math.max(Math.abs(x), Math.abs(z));
     if (d <= 450 || d > 4200) return m;
-    const e = 4, gx = (M(x + e, z) - M(x - e, z)) / (2 * e), gz = (M(x, z + e) - M(x, z - e)) / (2 * e);
-    return m + sstep(450, 520, d) * detailH(x, z, m, Math.hypot(gx, gz), g.seed | 0, gx, gz, Math.max(DRES, cell * 0.69), 1, dg);
+    const e = 4, mxp = M(x + e, z), mxm = M(x - e, z), mzp = M(x, z + e), mzm = M(x, z - e), gx = (mxp - mxm) / (2 * e), gz = (mzp - mzm) / (2 * e);
+    const sl = Math.hypot(gx, gz), res = Math.max(DRES, cell * 0.69), win = sstep(450, 520, d);
+    let r = 0;
+    if (cell < 20 && sl > 0.7 && !globalThis.NOROCKH) { const lap = (mxp + mxm + mzp + mzm - 4 * m) / 16; r = rockH(x, z, m, sl, sstep(0.004, 0.05, -lap), Math.max(1, cell * 0.69), g.seed | 0); }
+    return m + win * (detailH(x, z, m, sl, g.seed | 0, gx, gz, res, 1, dg) + r);
   };
   return {
     M, Mc, top, alt, knollH: (x, z) => knollH(x + wx, z + wz),

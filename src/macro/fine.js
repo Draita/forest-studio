@@ -122,6 +122,7 @@ export function fineGrid({ h, water, lakeId, mtnH, s, wall = null }) {
   if (!globalThis.NOBRK) breakup(f, lastAcc, wn, n, s, mtnH);
   if (!globalThis.NOBW) bigWalls(f, h, wn, n, s);
   if (!globalThis.NOCALM) calmCreases(f, wn, n, s, mtnH);
+  if (!globalThis.NOARETE) summitAretes(f, n, s, mtnH);
   if (!globalThis.NORK) rockify(f, wn, n, s);
   if (!globalThis.NOCAP) capBumps(f, wn, n);
   for (let c = 0; c < M; c++) f[c] = Math.min(f[c], mtnH);
@@ -164,6 +165,33 @@ function calmCreases(f, w, n, s, mtnH) {
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { if (!(i & 1) && !(j & 1) && i >= 2 && j >= 2 && i < n - 2 && j < n - 2) continue; const i0 = Math.min(n - 3, Math.max(2, i & ~1)), j0 = Math.min(n - 3, Math.max(2, j & ~1)), i1 = Math.min(n - 3, i0 + 2), j1 = Math.min(n - 3, j0 + 2), fx = (i - i0) / 2, fy = (j - j0) / 2; D[j * n + i] = (D[j0 * n + i0] * (1 - fx) + D[j0 * n + i1] * fx) * (1 - fy) + (D[j1 * n + i0] * (1 - fx) + D[j1 * n + i1] * fx) * fy; }
   if (globalThis.DBGC) { let mx = 0, nz = 0; for (let c = 0; c < M; c++) { mx = Math.max(mx, Math.abs(D[c])); if (D[c]) nz++; } console.log("calm D", mx, nz); }
   for (let c = 0; c < M; c++) f[c] += D[c] * HOLD[c];
+}
+
+/* A summit is not a round pyramid: three or four crisp arêtes run down from it at their own angles (wandering a little), between them faces of different steepness, and the arêtes carry notches.
+   Only ever lowers the ground, and not within 25 m of the top, so the summit keeps its height and its place. Peaks: local maxima over 80 m radius and over half the range height (about 100 of them). */
+function summitAretes(f, n, s, mtnH) {
+  const R = 16, pk = [], lo = .5 * mtnH;
+  for (let j = R; j < n - R; j += 2) for (let i = R; i < n - R; i += 2) { const v = f[j * n + i]; if (v < lo) continue; let ok = 1; for (let b = -R; b <= R && ok; b += 2) for (let a = -R; a <= R; a += 2) if (f[(j + b) * n + i + a] > v) { ok = 0; break; } if (ok) pk.push([v, i, j]); }
+  pk.sort((p, q) => q[0] - p[0]); const P = []; for (const p of pk) { if (P.length >= 120) break; if (P.every(q => (q[1] - p[1]) ** 2 + (q[2] - p[2]) ** 2 > 3600)) P.push(p); }
+  const src = Float32Array.from(f), RR = 90, TP = Math.PI * 2, prot = new Float32Array(n * n).fill(1); /* every summit keeps its top, also against the arêtes of its neighbours */
+  for (const [, pi, pj] of P) for (let j = Math.max(0, pj - 20); j <= Math.min(n - 1, pj + 20); j++) for (let i = Math.max(0, pi - 20); i <= Math.min(n - 1, pi + 20); i++) { const v = sstep(45, 95, Math.hypot(i - pi, j - pj) * FCELL); if (v < prot[j * n + i]) prot[j * n + i] = v; }
+  P.forEach(([ht, pi, pj], pn) => {
+    const K = hs(pn, 1, s + 1301) > .45 ? 4 : 3, ph = TP * hs(pn, 2, s + 1301), amp = 55 + 45 * hs(pn, 3, s + 1301);
+    let rim = 0, cnt = 0; for (let q = 0; q < 16; q++) { const a = q * TP / 16, ii = Math.round(pi + 60 * Math.cos(a)), jj = Math.round(pj + 60 * Math.sin(a)); if (ii >= 0 && jj >= 0 && ii < n && jj < n) { rim += src[jj * n + ii]; cnt++; } }
+    const rel = Math.min(1, Math.max(0, (ht - rim / cnt) / 260)); if (rel < .2) return; /* only real summits, not a bump on a plateau */
+    const ak = []; for (let k = 0; k < K; k++) ak.push(ph + TP * k / K + .5 * (hs(pn, 10 + k, s + 1301) - .5) * TP / K);
+    for (let j = Math.max(0, pj - RR); j <= Math.min(n - 1, pj + RR); j++) for (let i = Math.max(0, pi - RR); i <= Math.min(n - 1, pi + RR); i++) {
+      const dx = (i - pi) * FCELL, dz = (j - pj) * FCELL, r = Math.hypot(dx, dz); if (r < 55 || r > RR * FCELL) continue;
+      const E = sstep(55, 150, r) * (1 - sstep(300, 440, r)), c = j * n + i, a0 = Math.atan2(dz, dx);
+      let best = 9, bi = 0, sec = 9; for (let k = 0; k < K; k++) { const a = ak[k] + .45 * Math.sin(r / 85 + k * 2.1); let d = Math.abs(((a0 - a) % TP + 3 * Math.PI) % TP - Math.PI); d = Math.abs(d); if (d < best) { sec = best; best = d; bi = k; } else if (d < sec) sec = d; }
+      /* a sector: the angle to the nearest arête over half the sector (0 on the arête, 1 midway), steepness of the face from the arête at its left */
+      const half = TP / K / 2, u = Math.min(1, best / half), fa = .55 + .9 * hs(pn, 30 + bi, s + 1301);
+      let dep = amp * rel * E * fa * Math.pow(u, .9) * (.6 + .5 * vn(dx / 70 + 5, dz / 70, s + 1302));
+      /* notches along the arêtes: a gap 20-40 m wide, 6-16 m deep, every 60-120 m */
+      const nt = sstep(.6, .78, vn(r / 55 + bi * 7.3, 3.3, s + 1303)); dep += nt * (1 - Math.min(1, best * r / 26)) * (11 + 17 * hs(pn, 50 + bi, s + 1301)) * sstep(80, 150, r) * rel;
+      f[c] = Math.min(f[c], src[c]) - dep * prot[c];
+    }
+  });
 }
 
 /* Directional opening: a bump shorter than 60 m in every direction (a saw tooth on a ridge, a cone) is cut toward the lowest ground that still joins it along some line.
