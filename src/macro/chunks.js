@@ -226,7 +226,11 @@ export const groundNodes = (m, win, tr) => {
   gapM = mix(float((CL.gap[0] + CL.gap[1]) * 0.5), mix(float(CL.gap[1]), float(CL.gap[0]), gapS), smoothstep(CL.gapFade[0], CL.gapFade[1], dCam).oneMinus()),
   darkK = mix(float(1), float(CL.dark), smoothstep(CL.darkFrom[0], CL.darkFrom[1], dCam)),
   dry = (c, k) => c.sub(CSNOW.mul(CL.snowOut)).max(0).div(1 - CL.snowOut).mul(k * (1 - CL.snow)).add(CSNOW.mul(CL.snow)), /* a crown's snow out (the mid tier's carry ~18 %), a dusting back */
-  crown = mix(mix(dry(CRU.brd, CL.brdK), dry(CRU.con, 1), cm.b), dry(CRU.sng, 1), cm.a).mul(gapM).mul(darkK),
+  /* per stand: the crowns' tone swings +-CL.stand[0] over CL.stand[1] m, and patches of larch / bare broadleaf (browner) over CL.brown[1] m */
+  standK = float(1).add(mx_noise_float(vec3(Pm.x.div(CL.stand[1]), 9.3, Pm.z.div(CL.stand[1]))).mul(CL.stand[0] / 0.7)),
+  brownK = smoothstep(CL.brown[2], CL.brown[2] + 0.25, mx_noise_float(vec3(Pm.x.div(CL.brown[1]), 5.7, Pm.z.div(CL.brown[1]))).add(0.5)),
+  crown0 = mix(mix(dry(CRU.brd, CL.brdK), dry(CRU.con, 1), cm.b), dry(CRU.sng, 1), cm.a).mul(gapM).mul(darkK).mul(standK),
+  crown = mix(crown0, crown0.mul(vec3(1.35, 1.0, 0.62)), brownK.mul(CL.brown[0])), /* browner, a little lighter in red */
   cov = cEff.mul(far);
  /* sub-grid detail (world space, so it holds still when the camera moves; each octave fades out before it goes sub-pixel): ridged noise breaks the 20 m grid's
     smooth slopes into ribs and gullies (bump), and decides where the snow cover sheds to dark rock: faces over ~30 deg, sharp-edged, with snow kept in the
