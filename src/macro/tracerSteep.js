@@ -25,15 +25,17 @@ export function faceData(P, N, I, nt) {
   return { F, A };
 }
 
-/* o: { cx, cz (camera), tiers: [reach m, patch cell m, wanted px per metre] nearest first, PX: 4096 }
+/* o: { cx, cz (camera), cy (its height: then the tiers' reach is the slant distance, from the air), vis(x, y, z) (only triangles it accepts are patched), tiers: [reach m, patch cell m, wanted px per metre] nearest first, PX: 4096 }
    returns { atlases: [one per tier], steep: Uint8Array per triangle (1 = steep, in a patch) }, each atlas { PX, dens, patches: [...], tris: [triangle ids in patch order], verts: n, uv, tan } */
 export function planSteep(P, N, I, nt, o) {
-  const { cx, cz, PX = 4096, tiers = [[70, 24, 24], [400, 60, 6], [Infinity, 240, 0.6]] } = o, { F, A } = faceData(P, N, I, nt), idx = (t, k) => (I ? I[t * 3 + k] : t * 3 + k);
-  const steep = new Uint8Array(nt), keyOf = new Map(), cen = t => { let x = 0, z = 0; for (let k = 0; k < 3; k++) { const v = idx(t, k); x += P[v * 3]; z += P[v * 3 + 2]; } return [x / 3, z / 3]; };
+  const { cx, cz, cy, vis, PX = 4096, tiers = [[70, 24, 24], [400, 60, 6], [Infinity, 240, 0.6]] } = o, { F, A } = faceData(P, N, I, nt), idx = (t, k) => (I ? I[t * 3 + k] : t * 3 + k);
+  const steep = new Uint8Array(nt), keyOf = new Map(), cen = t => { let x = 0, y = 0, z = 0; for (let k = 0; k < 3; k++) { const v = idx(t, k); x += P[v * 3]; y += P[v * 3 + 1]; z += P[v * 3 + 2]; } return [x / 3, z / 3, y / 3]; };
   for (let t = 0; t < nt; t++) {
     if (!A[t] || F[t * 3 + 1] >= CUT) continue;
+    const [x, z, y] = cen(t);
+    if (vis && !vis(x, y, z)) continue; // out of view: it stays in the top tiles
     steep[t] = 1;
-    const [x, z] = cen(t), far = Math.max(Math.abs(x - cx), Math.abs(z - cz)), tier = tiers.findIndex(q => far < q[0]), cell = tiers[tier][1], sec = Math.floor((Math.atan2(F[t * 3 + 2], F[t * 3]) + Math.PI * 1.25) / (Math.PI / 2)) % 4;
+    const far = cy === undefined ? Math.max(Math.abs(x - cx), Math.abs(z - cz)) : Math.hypot(x - cx, z - cz, cy - y), tier = tiers.findIndex(q => far < q[0]), cell = tiers[tier][1], sec = Math.floor((Math.atan2(F[t * 3 + 2], F[t * 3]) + Math.PI * 1.25) / (Math.PI / 2)) % 4;
     const key = tier + ':' + Math.floor(x / cell) + ',' + Math.floor(z / cell) + ',' + sec;
     let g = keyOf.get(key); if (!g) keyOf.set(key, (g = { atlas: tier, tris: [], nx: 0, ny: 0, nz: 0 }));
     g.tris.push(t); g.nx += F[t * 3] * A[t]; g.ny += F[t * 3 + 1] * A[t]; g.nz += F[t * 3 + 2] * A[t];
