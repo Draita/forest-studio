@@ -58,9 +58,9 @@ import GUI from 'lil-gui';
 import { createNoise2D } from 'simplex-noise';
 import { D2R, mul, sstep } from './lib/util.js';
 import { AS } from './lib/tex.js';
-import { LODK, lodV, lodGeo, noFoot, cardLOD, woodLOD, blurMat } from './gen/lod.js';
+import { LODK, lodV, lodGeo, noFoot, slimFoot, cardLOD, woodLOD, blurMat } from './gen/lod.js';
 import { impostor, impGeo, impWait, impRelease } from './gen/impostor.js';
-import { macroForest, freezeWindowTrees } from './macro/forest.js';
+import { macroForest, freezeWindowTrees, LIFT, PINE_BARK } from './macro/forest.js';
 import { worldHash } from './macro/forestCore.js';
 import { PROPS, propC, propMake } from './gen/props.js';
 import { scatterInto } from './gen/scatterInto.js';
@@ -98,7 +98,7 @@ import { ecam, pcam, ctlE, ctlC, renderer, scene, objs, tcam, sky, sun, canvas, 
 import { setBank, setSink, setNoise, scKey, scDec, setScKey, noise, H, tCol, carve, Hg, Ht, snDepth } from './terrainField.js';
 import LOOK_BL from './gen/buildingLook.json' with { type: 'json' };
 import { waterMat, waterPT, buildShore, skirtMat, lkH, startLake, lakeAt, lakeEnd, waterY, lkHook } from './water.js';
-import { buildSnow, applyFog, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, AIR, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, FOGE, FTOP, FB0, snowMesh, applyClouds } from './fog.js';
+import { buildSnow, applyFog, fogFollow, BGI, tintFog, fogVis, buildPockets, FV, fogVis2m, AIR, snowAt, allFog, fogShow, FOGD, fogD0, FOGH, FOGE, FTOP, FB0, snowMesh, applyClouds } from './fog.js';
 import { vigA, VIG, setDenoise, applyArt, compose, grainTick, BW } from './film.js';
 import { toolUI, isBL, bsUI, newBR, bsGui, optsUI } from './ui/toolbar.js';
 import { PM, propMesh, clothMat } from './gen/propmats.js';
@@ -122,7 +122,7 @@ import { registry as nodeReg } from './graph/core/registry.js';
 import { groupVariant, groupShape, treeWorkers, treesAsync, treeNeed, treesWaiting, shapesFrom, shapesPrune } from './graph/sinks/groupGeo.js';
 import { MF } from './macro/field.js';
 import { worldChanged, macro, onMacro, buildWorld } from './macro/world.js';
-import { updateChunks, macroTrace } from './macro/chunks.js';
+import { updateChunks, macroTrace, drawnH } from './macro/chunks.js';
 import { wireMacro, worldGui, topY, groundH, groundFar, traceFar } from './macro/wire.js';
 import { spawnTreeWorker } from './graph/lib/treeSpawn.js';
 import { wireGraph } from './graph/ui/wire.js';
@@ -1470,7 +1470,7 @@ const builders = {
      )
    );
    /* on the 10 km map a stand grows on slopes: the foot goes into the snow by the slope, as the macro forest's (forestCore.js), so its downhill edge does not hang in the air */
-   if (S.world.on) v.y -= sc * (0.3 + 1.2 * Math.min(1.3, Math.hypot(Ht(wx + 1.5, wz) - Ht(wx - 1.5, wz), Ht(wx, wz + 1.5) - Ht(wx, wz - 1.5)) / 3));
+   if (S.world.on) v.y -= sc * (0.3 + 0.65 * Math.min(1.3, Math.hypot(Ht(wx + 1.5, wz) - Ht(wx - 1.5, wz), Ht(wx, wz + 1.5) - Ht(wx, wz - 1.5)) / 3));
    q.setFromAxisAngle(Y, ro).premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(Math.cos(la), 0, Math.sin(la)), lt));
    M[s].push(new THREE.Matrix4().compose(v, q, new THREE.Vector3(sc * j[0], sc * j[1], sc * j[2])));
    TIX[s].push(i);
@@ -1493,7 +1493,7 @@ const builders = {
   o.userData.TM = V && G[0]?.grp && { M, Y: G.map(g => g.b.boundingBox?.max.y || 1), S: T.map(t => t[6]), V, hh, bc, mats: { b: bark, l: leaf || (gTw(G[0]) ? twP : null), t: twP, co: CONEM, s: (TSNOW ??= snowMat.clone()) } };
   G.forEach((g, i) =>
    [
-    [g.b, bark],
+    [S.world.on && isConifer(p.preset) ? slimFoot(g.b) : g.b, bark],
     /* a group broadleaf's shoot cards (g.l, twig texture) are its twig cards: drawn as twigs when the layer has no leaves */ ...(g.t ? [[g.t, twP]] : gTw(g) ? [[g.l, twP]] : []),
     ...(g.d
      ? [
@@ -1522,6 +1522,8 @@ const builders = {
        h = a > 0.2 ? (rc() - 0.5) * 0.08 : 0;
       return new THREE.Color(v * (1 + h), v, v * (1 - h));
      }); // per-tree tint on every part (snow only faintly)
+    /* on the 10 km map the scene's own pines take the macro forest's tones, or they stand out of it */
+    if (S.world.on && isConifer(p.preset) && (mat === bark || (mat === leaf && mat))) C.forEach(c => c.multiply(mat === bark ? PINE_BARK : LIFT));
     lodInst(o, geo, mat, L, false, {
      k: 2,
      C,
@@ -3349,6 +3351,7 @@ const camSettled = () => {
   lifeD = (lastD ?? dv).clone();
  }
  lastD = dv;
+ fogFollow();
  /* view-tier jobs run when the camera settles: the life layer follows the camera past 15 m, and a turn past ~20 deg (the blown-snow veils are baked to the build camera's orientation) */
  if (lifeC && (pcam.position.distanceTo(lifeC) > 15 || (S.snowfall.blow && dv.dot(lifeD) < 0.94))) sched.request('view', lifeQ, 'life.view');
  aimSun();
@@ -6689,8 +6692,9 @@ const townLayers = () => objs.children.filter(o => o.userData.kind === 'town' &&
 /* ground cover keeps off every town layer's streets, plaza, footprints and yards (features/groundEnv.js plantEnv) */
 export const townNoGrow = (x, z) => townLayers().some(o => townNoGrowAt(o, x - o.position.x, z - o.position.z));
 /* Walk stands on the ground anywhere on the 10 km map (Ht alone is the 450 m window's: past it the camera sank under the terrain) */
+const standH = (x, z) => Math.max(groundH(Ht)(x, z), S.world.on ? drawnH(x, z) : -Infinity);
 const eyeLevel = () => {
- const dy = groundH(Ht)(pcam.position.x, pcam.position.z) + S.cam.eye + (townLayers().some(o => townStreetAt(o, pcam.position.x - o.position.x, pcam.position.z - o.position.z)) ? 0.05 : 0) - pcam.position.y;
+ const dy = standH(pcam.position.x, pcam.position.z) + S.cam.eye + (townLayers().some(o => townStreetAt(o, pcam.position.x - o.position.x, pcam.position.z - o.position.z)) ? 0.05 : 0) - pcam.position.y;
  pcam.position.y += dy;
  ctlC.target.y += dy;
 };
@@ -6729,12 +6733,21 @@ function fly(dt) {
  ctlC.target.add(d);
  if (S.cam.walk) eyeLevel();
  else {
-  const up = groundH(Ht)(pcam.position.x, pcam.position.z) + 0.3 - pcam.position.y; /* flying never goes under the ground */
+  const up = standH(pcam.position.x, pcam.position.z) + 0.3 - pcam.position.y; /* flying never goes under the ground */
   if (up > 0) (pcam.position.y += up, ctlC.target.y += up);
  }
  flying = true;
  dirty('cam');
 }
+/* every frame on the 10 km map: whatever moved the camera (wheel, drag, a tile that loaded higher), it never stays in the ground; Walk keeps its eye height */
+const keepAbove = () => {
+ if (!S.world.on || mode !== 'edit' || !macro.S) return;
+ const up = standH(pcam.position.x, pcam.position.z) + (S.cam.walk ? S.cam.eye : 0.3) - pcam.position.y;
+ if (!(up > 0.02)) return;
+ pcam.position.y += up;
+ ctlC.target.y += up;
+ dirty('cam');
+};
 function flyEnd() {
  flying = false;
  camSettled();
@@ -7829,6 +7842,7 @@ const loopFn = t => {
  const dt = Math.min(0.1, (t - last) / 1000);
  last = t;
  fly(dt);
+ keepAbove();
  tweenStep();
  crowdLodTick(viewCam());
  if (tool?.type === 'sculpt' && tool.on) sculptAt(dt);

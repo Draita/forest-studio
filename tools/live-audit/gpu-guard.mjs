@@ -1,5 +1,5 @@
 // GPU guard for the quickd test browser: a kill switch and a frame limiter. The graphics card dropped off the bus three times under test load ("GPU is lost", only a reboot helps).
-// node tools/live-audit/gpu-guard.mjs watch [--max 60] [--watts 230] [--temp 72] [--secs 2]   stays running; stops THIS slot's browser when the card is over a limit for that long, or does not answer
+// node tools/live-audit/gpu-guard.mjs watch [--max 60] [--watts 230] [--temp 72] [--secs 2] [--soft 40]   stays running; stops THIS slot's browser when the card is over a limit for that long, or does not answer
 // node tools/live-audit/gpu-guard.mjs kill       stop this slot's browser now (by hand)
 // node tools/live-audit/gpu-guard.mjs limit [--duty 35]   change how much the open page may work (needs a browser started with GPU_DUTY=0.3, see gpu-limit.js)
 // node tools/live-audit/gpu-guard.mjs status     the last readings
@@ -46,6 +46,15 @@ else if (cmd === 'limit') {
 } else if (cmd === 'watch') {
  const MAX = A.max || 60, W = A.watts || 230, T = A.temp || 72, SECS = A.secs || 2;
  const smi = spawn('nvidia-smi', ['--query-gpu=utilization.gpu,power.draw,temperature.gpu', '--format=csv,noheader,nounits', '-lms', '250'], { windowsHide: true });
+ const SOFT = A.soft || 40; /* above this over 1 s the page is told to hold for 1.2 s, long before the kill limit */
+ let ws = null, wsTry = 0, holds = 0;
+ const hold = () => {
+  if (ws?.readyState === 1) return holds++, ws.send(JSON.stringify({ id: 9, method: 'Runtime.evaluate', params: { expression: 'window.__guard&&(__guard.hold=performance.now()+1200,__guard.holds++)' } }));
+  if (Date.now() - wsTry < 1500) return;
+  wsTry = Date.now();
+  const s = st();
+  s && fetch(`http://127.0.0.1:${s.cdp}/json/list`).then(r => r.json()).then(l => { const t = l.find(t => t.type === 'page' && t.url.includes(`localhost:${s.port}`)); if (t) ws = new WebSocket(t.webSocketDebuggerUrl); }).catch(() => 0);
+ };
  const win = [];
  let last = Date.now(), buf = '', peak = [0, 0, 0], off = false;
  const stop = why => { if (off) return; off = true; console.log('KILLED: ' + why); kill(why); smi.kill(); process.exit(2); };
@@ -57,7 +66,9 @@ else if (cmd === 'limit') {
   while (win[0][0] < last - SECS * 1000) win.shift();
   const mean = i => win.reduce((a, r) => a + r[i], 0) / win.length, m = [mean(1), mean(2), v[2]];
   m.forEach((x, i) => (peak[i] = Math.max(peak[i], x)));
-  writeFileSync(BEAT, JSON.stringify({ t: last, util: +m[0].toFixed(0), watts: +m[1].toFixed(0), temp: v[2], peak: peak.map(x => Math.round(x)) }));
+  writeFileSync(BEAT, JSON.stringify({ t: last, util: +m[0].toFixed(0), watts: +m[1].toFixed(0), temp: v[2], peak: peak.map(x => Math.round(x)), holds }));
+  const near = win.filter(r => r[0] > last - 1000);
+  if (near.reduce((a, r) => a + r[1], 0) / near.length > SOFT || ws?.readyState !== 1) hold();
   if (win.length * 250 < SECS * 900) return; /* a full window first */
   if (m[0] > MAX) stop(`load ${m[0].toFixed(0)} % over ${SECS} s (limit ${MAX})`);
   else if (m[1] > W) stop(`power ${m[1].toFixed(0)} W over ${SECS} s (limit ${W})`);

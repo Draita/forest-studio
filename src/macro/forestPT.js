@@ -3,7 +3,7 @@
    Positions come from the loaded forest chunks, not from the raster's culled buffers, so any render camera sees them. Instancing: the BVH holds each tree shape once. */
 import * as THREE from 'three/webgpu';
 import { LODK, lodGeo } from '../gen/lod.js';
-import { grown, chunksPT, limbGeo, kindOf, leafy, LIFT, HT, HCAP } from './forest.js';
+import { grown, chunksPT, limbGeo, kindOf, leafy, LIFT, PINE_BARK, HT, HCAP } from './forest.js';
 
 const FULL = 70, ROUND = 60, MAX = 9000, KINDS = 4;
 let meshes = [];
@@ -27,7 +27,7 @@ export function treesOn(scene, cam) {
   for (let k = 0; k < r.counts.length; k++)
    for (let i = r.start[k], e = i + r.counts[k]; i < e; i++) {
     const x = r.data[i * 4], y = r.data[i * 4 + 1], z = r.data[i * 4 + 2], w = r.data[i * 4 + 3], d = Math.hypot(x - cp.x, y - cp.y, z - cp.z);
-    if (!w || d < 4) continue;
+    if (!w || Math.hypot(x - cp.x, z - cp.z) < 0.8) continue; /* only a trunk round the camera itself */
     s.center.set(x, y + 10, z);
     s.radius = 16;
     if (d > ROUND && !F.intersectsSphere(s)) continue;
@@ -53,7 +53,7 @@ export function treesOn(scene, cam) {
  for (const [key, M] of L) {
   const v = +key.slice(1);
   if (key[0] === 'b') add(limb(v), barkM, M);
-  else G[v].parts.forEach(P => add(key[0] === 'n' ? P.geo : (P.G[2] ??= (P.lod ?? lodGeo)(P.geo, LODK[2], P.thin)), P.mat, M, leafy(P) && LIFT));
+  else G[v].parts.forEach(P => add(key[0] === 'n' ? P.geo : (P.G[2] ??= (P.lod ?? lodGeo)(P.geo, LODK[2], P.thin)), P.mat, M, leafy(P) ? LIFT : P.vox?.d && PINE_BARK));
  }
  return T.length;
 }
