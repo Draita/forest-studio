@@ -7,7 +7,9 @@ import os from 'os';
 import path from 'path';
 import zlib from 'zlib';
 import { FS, FN, buildField, trunkOf, dentsOf, tracksIn, HOLLOW } from '../../src/macro/floorField.js';
-import { SHAPES, floorSites } from '../../src/macro/floorProps.js';
+import { SHAPES, floorSites, trunkPiece } from '../../src/macro/floorProps.js';
+globalThis.location = { protocol: 'http:' };
+const { buildSpruce } = await import('../../src/macro/spruce.js'); // the grown pine's own meshes (pure geometry in node)
 import { macroGrid } from '../../src/macro/height.js';
 import { sampler, pickWindow } from '../../src/macro/sample.js';
 import { buildChunk, CHUNK } from '../../src/macro/forestCore.js';
@@ -31,13 +33,25 @@ const fails = [], ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if 
 }
 // 2 shapes
 {
- const S = SHAPES(), want = { seedling: 40, bush: 80, twig: 8, log: 24, stump: 24 };
+ const S = SHAPES();
  for (const [k, g] of Object.entries(S)) {
   const nv = g.P.length / 3, tris = g.I.length / 3;
   let good = g.I.every(i => i < nv), un = true, col = true;
   for (let i = 0; i < nv; i++) { if (Math.abs(Math.hypot(g.N[i * 3], g.N[i * 3 + 1], g.N[i * 3 + 2]) - 1) > 1e-3) un = false; for (let c = 0; c < 3; c++) if (g.C[i * 3 + c] < 0 || g.C[i * 3 + c] > 1) col = false; }
-  ok(good && un && col && tris > 0 && tris <= 80, `shape ${k}: ${tris} triangles, ${nv} vertices, indices in range, normals unit, colours 0..1`);
-  void want;
+  ok(good && un && col && tris > 0 && tris <= 80 && Object.keys(S).join() === 'twig', `shape ${k}: ${tris} triangles, ${nv} vertices, indices in range, normals unit, colours 0..1`);
+ }
+}
+// 2b the pine kit: logs and stumps are cut out of the grown pine's bark mesh
+let KIT = { log: 0, stump: 0, seedling: 0 };
+{
+ const B = buildSpruce(1, 0).bark, pa = B.attributes.position.array, na = B.attributes.normal.array, ca = B.attributes.color.array, ia = B.index.array;
+ for (const [name, y] of [['log', 8], ['stump', 0.8], ['seedling', 15]]) {
+  const t = trunkPiece(pa, na, ca, ia, y), nv = t.P.length / 3;
+  let un = true, rmax = 0, ymax = 0;
+  for (let i = 0; i < nv; i++) { if (Math.abs(Math.hypot(t.N[i * 3], t.N[i * 3 + 1], t.N[i * 3 + 2]) - 1) > 0.02) un = false; rmax = Math.max(rmax, Math.hypot(t.P[i * 3], t.P[i * 3 + 2])); ymax = Math.max(ymax, t.P[i * 3 + 1]); }
+  KIT[name] = t.I.length / 3;
+  const edges = new Map(); for (let i = 0; i < t.I.length; i += 3) for (let k = 0; k < 3; k++) { const a = t.I[i + k], b = t.I[i + (k + 1) % 3], key = a < b ? a + '_' + b : b + '_' + a; edges.set(key, (edges.get(key) || 0) + 1); }
+  ok(t.I.every(i => i < nv) && un && rmax < 0.33 && Math.abs(ymax - t.h) < 1e-4 && t.h <= y + 1e-3 && t.h > y * 0.5, `pine ${name}: ${t.I.length / 3} triangles, trunk only (radius <= ${rmax.toFixed(2)} m), closed end at ${t.h.toFixed(2)} m, foot ${t.r.toFixed(2)} m`);
  }
 }
 // 3 sites on a synthetic forest
@@ -71,7 +85,8 @@ const fails = [], ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if 
   const t0 = performance.now(), f = buildField(trunks.filter(t => Math.abs(t[0] - cx) < FS / 2 + 5 && Math.abs(t[1] - cz) < FS / 2 + 5), dents, cx, cz), ms = performance.now() - t0;
   const top = S.top ?? S.M, acc = (x, z) => (E(x, z) < 4 || Math.hypot(S.M(x + 2, z) - S.M(x - 2, z), S.M(x, z + 2) - S.M(x, z - 2)) / 4 > 0.55 ? NaN : top(x, z));
   const t1 = performance.now(), sites = floorSites(trunks, cx, cz, 60, acc, 1), ms2 = performance.now() - t1, sh = SHAPES();
-  let tris = 0, inst = 0; for (const [k, v] of Object.entries(sites)) { tris += v.length * (sh[k].I.length / 3); inst += v.length; }
+  const FOL = (() => { const F = buildSpruce(1, 2).fol.index.count / 6; return Math.ceil(F / 3) * 2; })(); // the thinned seedling foliage, triangles
+  const cap = { seedling: 70, log: 40, stump: 60 }; let tris = 0, inst = 0; for (const [k, v] of Object.entries(sites)) { const n = Math.min(v.length, cap[k] ?? 1500); tris += n * (k === 'twig' ? sh.twig.I.length / 3 : k === 'seedling' ? FOL + KIT.seedling : KIT[k]); inst += n; }
   console.log(`densest 128 m square: ${n} trees, centre (${cx}, ${cz}) scene coordinates; field ${ms.toFixed(0)} ms, ${dents.length} dents/prints; sites ${ms2.toFixed(0)} ms:`, Object.entries(sites).map(([k, v]) => k + ' ' + v.length).join(', '));
   console.log(`props: ${inst} instances, ${tris} triangles (budget 150000); ground: 2 texture reads inside the 128 m field, 0 outside`);
   ok(tris <= 150000 && inst > 20, 'the props stay inside the triangle budget and exist');
@@ -80,7 +95,7 @@ const fails = [], ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if 
   for (let i = 0; i < FN * FN; i++) { const d = (f.A[i * 4] / 255) * 4, Rh = (f.A[i * 4 + 3] / 255) * (HOLLOW[1] - HOLLOW[0]) + HOLLOW[0], u = Math.min(1, d / Rh), lit = Math.max(0, 1 - d / (Rh * 0.55)), bd = f.B[i * 4] / 255 * 1.3; let c = [236, 240, 246].map(v => v * (1 - 0.22 * (1 - u * u * (3 - 2 * u)))); if (lit > 0.3) c = [34, 28, 22]; if (bd < 0.7) c = c.map(v => v * 0.8); img.set(c.map(Math.round), i * 3); }
   const dot = (x, z, r, c) => { const ci = Math.round(((x - (cx - FS / 2)) / FS) * FN), cj = Math.round(((z - (cz - FS / 2)) / FS) * FN), pr = Math.max(1, Math.round((r / FS) * FN)); for (let j = -pr; j <= pr; j++) for (let i = -pr; i <= pr; i++) if (i * i + j * j <= pr * pr) { const x2 = ci + i, z2 = cj + j; if (x2 >= 0 && z2 >= 0 && x2 < FN && z2 < FN) img.set(c, (z2 * FN + x2) * 3); } };
   for (const t of trunks) dot(t[0], t[1], t[2], [70, 45, 30]);
-  const cols = { seedling: [30, 110, 50], bush: [120, 80, 40], twig: [90, 60, 30], log: [150, 90, 40], stump: [200, 120, 40] }, rs = { seedling: 0.35, bush: 0.5, twig: 0.12, log: 0.4, stump: 0.3 };
+  const cols = { seedling: [30, 110, 50], twig: [90, 60, 30], log: [150, 90, 40], stump: [200, 120, 40] }, rs = { seedling: 0.35, twig: 0.12, log: 0.4, stump: 0.3 };
   for (const [k, v] of Object.entries(sites)) for (const s of v) dot(s[0], s[2], rs[k], cols[k]);
   const crc = (() => { const t = []; for (let n2 = 0; n2 < 256; n2++) { let c = n2; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n2] = c >>> 0; } return b => { let c = 0xffffffff; for (const x of b) c = t[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }; })();
   const raw = Buffer.alloc((FN * 3 + 1) * FN); for (let y = 0; y < FN; y++) Buffer.from(img.buffer, y * FN * 3, FN * 3).copy(raw, y * (FN * 3 + 1) + 1);
