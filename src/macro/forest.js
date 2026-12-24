@@ -193,7 +193,7 @@ let mixed = false;
 /* the grown needles are toned for fog and dusk (albedo ~0.02): in open daylight a crown read as a black cut-out. Lifted to a real conifer's ~0.05, in the near meshes, the cutouts and Render mode alike */
 export const LIFT = new THREE.Color(5, 5, 4.9);
 /* winter bark: grey-brown. The grown pine's has bright orange plates, toned for the small scenes' dusk */
-export const PINE_BARK = new THREE.Color(0.42, 0.5, 0.58);
+export const PINE_BARK = new THREE.Color(0.5, 0.53, 0.56);
 /* ---- snow on the grown pines (pineSnow.js): the rule lives in the card texture's snow potential; the near mesh reads the potential in its material with a threshold per tree, the cutout bake and Render mode
    (forestPT.js) use the card texture with the snow baked in at the middle threshold, so all three show the same amount */
 const SNOWD = new WeakMap(), SNOWB = new WeakMap(), SNOWN = new WeakMap();

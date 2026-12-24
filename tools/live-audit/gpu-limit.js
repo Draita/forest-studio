@@ -2,16 +2,22 @@
    and the next frame starts only after the last one is done and rested: the page works the card at most DUTY of the time (work w, then rest w (1 - DUTY) / DUTY). */
 (duty => {
  if (!window.GPUQueue) return;
- const P = GPUQueue.prototype, G = (window.__guard = { duty, waits: 0, last: 0, hold: 0, holds: 0 }), own = P.onSubmittedWorkDone, sub = P.submit, sl = ms => new Promise(r => setTimeout(r, ms));
+ const P = GPUQueue.prototype, G = (window.__guard = { duty, waits: 0, last: 0, hold: 0, holds: 0, big: [], leaks: {} }), own = P.onSubmittedWorkDone, sub = P.submit, sl = ms => new Promise(r => setTimeout(r, ms));
 
  /* the watcher (gpu-guard.mjs) sets G.hold while the card is busier than its soft limit: nothing new starts until it is calm again */
+ let until = 0; /* resting until: work sent in that time slips past the limiter; it is counted per caller for the watcher's log */
  const rest = async ms => {
+  until = performance.now() + ms;
   await sl(ms);
   while (G.hold > performance.now()) await sl(100);
  };
  let t0 = 0, dev = null, q = Promise.resolve();
  P.submit = function (b) {
   dev = this;
+  if (performance.now() < until - 5) {
+   const k = (new Error().stack || '').split('\n').slice(2).filter(l => !/three\.|gpu-limit/.test(l)).slice(0, 3).map(l => l.replace(/^.*at /, '').replace(/https?:\/\/[^/]*/, '').replace(/\?[^:)]*/, '')).join(' < ');
+   G.leaks[k] = (G.leaks[k] || 0) + 1;
+  }
   t0 ||= performance.now();
   return sub.call(this, b);
  };
@@ -22,6 +28,7 @@
    t0 = 0;
    G.waits++;
    G.last = w;
+   if (w > 250) G.big.push([Date.now(), Math.round(w)]), G.big.length > 12 && G.big.shift();
    return rest((w * (1 - G.duty)) / G.duty);
   });
  };

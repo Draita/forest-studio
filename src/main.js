@@ -1309,7 +1309,7 @@ const builders = {
    );
   if (PROBE || !N) return;
   windG(G, bc, p.snow ?? 0.5); // nature details: wind plastering
-  const bt = scanBark(p.preset.split(' ')[0]) || barkTex(p.preset.split(' ')[0]),
+  const bt = scanBark(p.preset.split(' ')[0], S.world.on && isConifer(p.preset)) || barkTex(p.preset.split(' ')[0]),
    bark = layerMat(o, 'bark', THREE.MeshStandardMaterial, {
     userData: { layer: 1 },
     vertexColors: true,

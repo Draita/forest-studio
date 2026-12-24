@@ -47,17 +47,17 @@ else if (cmd === 'limit') {
  const MAX = A.max || 60, W = A.watts || 230, T = A.temp || 72, SECS = A.secs || 2;
  const smi = spawn('nvidia-smi', ['--query-gpu=utilization.gpu,power.draw,temperature.gpu', '--format=csv,noheader,nounits', '-lms', '250'], { windowsHide: true });
  const SOFT = A.soft || 40; /* above this over 1 s the page is told to hold for 1.2 s, long before the kill limit */
- let ws = null, wsTry = 0, holds = 0;
+ let ws = null, wsTry = 0, holds = 0, page = ''; /* page: the limiter's last word on long frames and work past it, kept for the log of a kill */
  const hold = () => {
   if (ws?.readyState === 1) return holds++, ws.send(JSON.stringify({ id: 9, method: 'Runtime.evaluate', params: { expression: 'window.__guard&&(__guard.hold=performance.now()+1200,__guard.holds++)' } }));
   if (Date.now() - wsTry < 1500) return;
   wsTry = Date.now();
   const s = st();
-  s && fetch(`http://127.0.0.1:${s.cdp}/json/list`).then(r => r.json()).then(l => { const t = l.find(t => t.type === 'page' && t.url.includes(`localhost:${s.port}`)); if (t) ws = new WebSocket(t.webSocketDebuggerUrl); }).catch(() => 0);
+  s && fetch(`http://127.0.0.1:${s.cdp}/json/list`).then(r => r.json()).then(l => { const t = l.find(t => t.type === 'page' && t.url.includes(`localhost:${s.port}`)); if (t) (ws = new WebSocket(t.webSocketDebuggerUrl)), ws.addEventListener('message', e => { const m = JSON.parse(e.data); if (m.id === 8 && m.result?.result?.value) page = m.result.result.value; }); }).catch(() => 0);
  };
  const win = [];
  let last = Date.now(), buf = '', peak = [0, 0, 0], off = false;
- const stop = why => { if (off) return; off = true; console.log('KILLED: ' + why); kill(why); smi.kill(); process.exit(2); };
+ const stop = why => { if (off) return; off = true; console.log('KILLED: ' + why); console.log('load, 250 ms steps: ' + win.map(r => r[1]).join(' ') + '\npage at ' + Date.now() + ': ' + page); kill(why); smi.kill(); process.exit(2); };
  const line = l => {
   const v = l.split(',').map(Number);
   if (v.length < 3 || v.some(Number.isNaN)) return stop('the card does not answer: ' + l.trim().slice(0, 90));
@@ -77,6 +77,7 @@ else if (cmd === 'limit') {
  smi.stdout.on('data', d => { buf += d; const L = buf.split(/\r?\n/); buf = L.pop(); L.filter(Boolean).forEach(line); });
  smi.on('exit', () => stop('nvidia-smi ended'));
  smi.on('error', e => stop('nvidia-smi: ' + e.message));
+ setInterval(() => ws?.readyState === 1 && ws.send(JSON.stringify({ id: 8, method: 'Runtime.evaluate', params: { expression: 'window.__guard&&JSON.stringify({big:__guard.big,leaks:__guard.leaks})' } })), 400);
  setInterval(() => Date.now() - last > 3000 && stop('no reading for 3 s'), 500);
  console.log(`watching slot ${SLOT}: load ${MAX} %, ${W} W, ${T} C over ${SECS} s`);
 } else console.log('usage: watch | kill | limit | status (see the header)');

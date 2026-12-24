@@ -610,8 +610,8 @@ const procBark = sp => BTX[sp] ??= (() => {
  };
  return { c: T(D, 1), n: T(N, 0), a: T(AR, 0), s: 2 };
 })();
-export const SCAN = barkOf('scan'), SCANA = barkOf('arm'), RY = barkOf('ry'), SCANT = {}, HGT = {}, scanBark = sp => BP[sp] ? procBark(sp) : SCAN[sp] && (SCANT[sp] ??= (() => {
- const L = (ch, srgb) => { const t = new THREE.TextureLoader().load(`${AS}textures/${SCAN[sp]}_${ch}_1k.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, RY[sp] ?? BARKP.default.ry); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; };
+export const SCAN = barkOf('scan'), SCANA = barkOf('arm'), RY = barkOf('ry'), SCANT = {}, HGT = {}, /* calm: the 10 km map's winter bark, the same photo at under half its colour (its orange plates glowed in grey light) */ scanBark = (sp, calm) => BP[sp] ? procBark(sp) : SCAN[sp] && (SCANT[sp + (calm ? '~' : '')] ??= (() => {
+ const L = (ch, srgb) => { const t = new THREE.TextureLoader().load(`${AS}textures/${SCAN[sp]}_${ch}_1k.jpg`, calm && srgb ? t => { const { width: w, height: h } = t.image, c = Object.assign(document.createElement('canvas'), { width: w, height: h }), x = c.getContext('2d'); x.filter = 'saturate(0.4)'; x.drawImage(t.image, 0, 0); t.image = c; t.needsUpdate = true; } : undefined); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, RY[sp] ?? BARKP.default.ry); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; };
  return { c: L('diff', 1), n: L('nor_gl'), a: (SCANA[sp] || sp === 'Pine') && L('arm'), s: 1.3 }; // Pine (a spruce) wears the fir scan, arm = ao/roughness (its B is empty, so no HGT height)
 })());
 for (const sp of Object.keys(BP)) HGT[sp] = (u, v) => barkH(sp, u, v * RY[sp], sp === 'Pine' ? 2 : 3);

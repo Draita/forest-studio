@@ -7,7 +7,7 @@
    The trunks are the forest's own: forestCore.buildChunk with the same world and river clearance. Live and Render mode use the same meshes (plain materials, traced as they are) and the same fields (tracer.js bakes
    groundNodes: the litter and the hollows' shade are in its colour; the relief is the raster's). */
 import * as THREE from 'three/webgpu';
-import { Fn, If, vec2, vec3, vec4, float, mix, smoothstep, texture, uniform, mx_noise_float, sqrt, cameraPosition, normalWorld, positionWorld, vertexColor } from 'three/tsl';
+import { Fn, If, vec2, vec3, vec4, float, mix, smoothstep, texture, uniform, mx_noise_float, sqrt, cameraPosition, normalWorld, positionWorld, vertexColor, materialColor } from 'three/tsl';
 import { macro, onMacro } from './world.js';
 import { CHUNK, buildChunk } from './forestCore.js';
 import { riverEdge } from './riverNear.js';
@@ -106,7 +106,7 @@ function makeKit() {
  fol.setIndex(o);
  fol.computeBoundingSphere();
  const bm = K.bark.mat.clone();
- bm.colorNode = vec4(mix(vec3(1), SNOW.div(vertexColor().rgb.max(0.05)), snowAmt(normalWorld.y, positionWorld)), 1); /* the pine's snow rule; the vertex colour multiplies afterwards, so it is divided out of the snow */
+ bm.colorNode = vec4(mix(materialColor.rgb, SNOW.div(vertexColor().rgb.max(0.05)), snowAmt(normalWorld.y, positionWorld)), 1); /* the pine's snow rule; the vertex colour multiplies afterwards, so it is divided out of the snow */
  const mk = (geo, mat, n, name, tris) => {
   const m = new THREE.InstancedMesh(geo, mat, n);
   m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3).fill(1), 3);
