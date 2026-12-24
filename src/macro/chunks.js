@@ -258,6 +258,24 @@ export const groundNodes = (m, win, tr, tx) => {
  const gc = (cond, f, z = float(0)) => Fn(() => { const r = z.toVar(); If(cond, () => { r.assign(f()); }); return r; })();
   /* k: the read is blurred k times wider than the pixel (gradients scaled), so what a texture holds under k pixels averages out instead of flipping single pixels between lit and unlit */
  const texG = (T, uv, cond, k) => Fn(() => { const u = uv.toVar(), dx = dFdx(u).toVar(), dy = dFdy(u).toVar(), kk = k ? k.toVar() : null, r = vec4(0).toVar(); If(cond, () => { r.assign(texture(T, u).grad(kk ? dx.mul(kk) : dx, kk ? dy.mul(kk) : dy)); }); return r; })();
+ /* stochastic tiling of the cliff photo (rocknet, see cB): uvw = the plane's world coordinates, sc = the tile's metres, ang = the cell grid's turn, seed = the plane's hash offset */
+ const SRM = vec3(0.2772, 0.2771, 0.6152), SRC = 0.8, SRB = 0.08, /* the photo's linear channel means, the cell size in tiles, the blend band in cells */
+  SRH = c => vec2(c.dot(vec2(127.1, 311.7)).sin().mul(43758.5453).fract(), c.dot(vec2(269.5, 183.3)).sin().mul(43758.5453).fract()),
+  sr = (uvw, sc, ang, seed, cond, k) => Fn(() => {
+   const T = rockT.d, u = uvw.div(sc).toVar(), gx = dFdx(u).toVar(), gy = dFdy(u).toVar(), ca = Math.cos(ang), sa = Math.sin(ang),
+    q = vec2(u.x.mul(ca).add(u.y.mul(sa)), u.y.mul(ca).sub(u.x.mul(sa))).div(SRC).add(seed).toVar(), id = q.floor().toVar(), f = q.fract().toVar(), r = vec3(SRM).toVar(),
+    tap = cid => { const h = SRH(cid), o = SRH(cid.add(5.7)), sx = h.x.lessThan(0.5).select(float(-1), float(1)); return texture(T, vec2(u.x.mul(sx).add(o.x), u.y.add(o.y))).grad(vec2(gx.x.mul(sx), gx.y).mul(k), vec2(gy.x.mul(sx), gy.y).mul(k)).rgb; };
+   If(cond, () => {
+    const ex = f.x.min(f.x.oneMinus()), ey = f.y.min(f.y.oneMinus()), e = ex.min(ey), ta = tap(id).toVar();
+    r.assign(ta);
+    If(e.lessThan(SRB), () => {
+     const nb = ex.lessThan(ey).select(vec2(f.x.lessThan(0.5).select(float(-1), float(1)), 0), vec2(0, f.y.lessThan(0.5).select(float(-1), float(1)))), tb = tap(id.add(nb)), ws = smoothstep(0, SRB, e).mul(0.5).add(0.5),
+      wa = ws.mul(ta.b.add(0.35)), wb = ws.oneMinus().mul(tb.b.add(0.35)), sm = wa.add(wb), na = wa.div(sm), nb2 = wb.div(sm);
+     r.assign(SRM.add(ta.sub(SRM).mul(na).add(tb.sub(SRM).mul(nb2)).div(na.mul(na).add(nb2.mul(nb2)).sqrt())));
+    });
+   });
+   return r;
+  })();
  const rd = (T, uv, cond, k) => (cond || k ? texG(T, uv, cond ?? dist.greaterThanEqual(0), k) : texture(T, uv));
  const dCam = length(positionWorld.xz.sub((tr ?? cameraPosition).xz)),
   far = smoothstep(FAR[0], FAR[1], dCam),
@@ -326,7 +344,8 @@ export const groundNodes = (m, win, tr, tx) => {
   Pr = vec3(P.x.mul(0.8).sub(P.z.mul(0.6)).add(17.3), P.y, P.x.mul(0.6).add(P.z.mul(0.8)).add(41.1)),
   /* the cliff photo (5.7 m of real wall) at three sizes: 14 m by the camera, 47 m (turned 37 degrees, so the two never repeat together) for the middle distance, 160 m for the far faces */
   tq = (sc, cond, Pp = P) => rd(rockT.d, Pp.zy.div(sc), cond).rgb.mul(nws.x).add(rd(rockT.d, Pp.xz.div(sc), cond).rgb.mul(nws.y)).add(rd(rockT.d, Pp.xy.div(sc), cond).rgb.mul(nws.z)),
-  cA = tq(14, dist.lessThan(1400)), /* cA: brk (inside 1100 m), phc (1400), ph (700) and the bump (900) are all 0 past 1400 m */
+  cAC = dist.lessThan(1400), /* cA: brk (inside 1100 m), phc (1400), ph (700) and the bump (900) are all 0 past 1400 m; read stochastically too (rocknet): the 14 m repeat made the level courses seen from 300-600 m */
+  cA = sr(P.zy, 14, 0.05, 1.7, cAC, 1).mul(nws.x).add(sr(P.xz, 14, 0.05, 9.4, cAC, 1).mul(nws.y)).add(sr(P.xy, 14, 0.05, 22.1, cAC, 1).mul(nws.z)),
   lich = smoothstep(0.5, 0.75, nF.y).mul(gd(700, () => toMean(smoothstep(0.35, 0.65, mx_noise_float(P.div(1.8).add(6.2))), BF_lich, 1.8).mul(fd(30, 700)))).mul(0.5),
   dTex = nAt(3.1, dist.lessThan(900)).mul(nfa).mul(mix(0.42, 0.95, smoothstep(60, 8, dist))),
   /* the snow's own surface: a scanned wind-worn snow field (Poly Haven snow_field_aerial, 80 x 80 m) at its true size, and a second copy turned and at 19 m for the metres near the camera
@@ -371,9 +390,14 @@ export const groundNodes = (m, win, tr, tx) => {
   cBC = dist.lessThan(1100).or(rockFar.greaterThan(0)),
   /* low-pass for grazing light: the cliff photo's cracks (1.6 m wide at 47 m, 5 m at 160 m) fall under 3 pixels from about 500 m / 800 m out (a pixel is dist / 480 to dist / 900 m at 35 mm), and their height was
      read by the bump (x1.6, x4 m) as a tilt of up to 1 per pixel: with the sun low that flipped single pixels between lit and black. From 300 m the reads widen to 1.8 pixels (the terminator clamp does the rest) (the mips average the cracks to the 20-200 m relief). */
-  kB = mix(1, 1.8, smoothstep(300, 1500, dist)),
-  cB = rd(rockT.d, Pr.zy.div(47), cBC, kB).rgb.mul(nws.x).add(rd(rockT.d, Pr.xz.div(47), cBC, kB).rgb.mul(nws.y)).add(rd(rockT.d, Pr.xy.div(47), cBC, kB).rgb.mul(nws.z)),
-  cC = rd(rockT.d, P.zy.div(160), cBC, kB).rgb.mul(nws.x).add(rd(rockT.d, P.xz.div(160), cBC, kB).rgb.mul(nws.y)).add(rd(rockT.d, P.xy.div(160), cBC, kB).rgb.mul(nws.z)),
+  kB = mix(1, 1.3, smoothstep(300, 1500, dist)), /* 1.8 -> 1.3 (rocknet): the random offsets of sr now break the repeat, so the blur only stops shimmer */
+  /* rocknet: the photo repeats every 23 / 47 / 160 m and its joint network repeated with it: at 0.5-3 km an even net of dark lines. Stochastic tiling, written here from the idea (cells with a random offset
+     and mirror, blended over a narrow band: the family of Inigo Quilez's "texture repetition" article, no code taken): the plane is cut into cells of SRC tile (the grid turned a few degrees per scale, so the seams of
+     the scales never line up), each cell reads the photo at its own offset (hash of the cell id: world position only, never the camera) and a mirror along the bed (beds stay level); inside SRB of a seam the
+     neighbour cell is read too and the two are blended with weights that favour the higher photo (joints end at the seam, no ghost), variance-preserving: mean + (w1 (t1 - mean) + w2 (t2 - mean)) / sqrt(w1^2 + w2^2).
+     Gradients of the continuous coordinate go to the reads (a cell's jump is not a texture edge). A second read only inside the band: about 1.25 reads a plane. */
+  cB = sr(Pr.zy, 47, 0.14, 3.1, cBC, kB).mul(nws.x).add(sr(Pr.xz, 47, 0.14, 14.7, cBC, kB).mul(nws.y)).add(sr(Pr.xy, 47, 0.14, 26.3, cBC, kB).mul(nws.z)),
+  cC = sr(P.zy, 160, -0.17, 5.9, cBC, kB).mul(nws.x).add(sr(P.xz, 160, -0.17, 19.2, cBC, kB).mul(nws.y)).add(sr(P.xy, 160, -0.17, 31.8, cBC, kB).mul(nws.z)),
   brk = cA.g.sub(0.2773).mul(fd(500, 3000)).mul(0.6).add(cB.g.sub(0.2773)).mul(0.579).add(cC.g.sub(0.2773).mul(mix(0.35, 1.5, smoothstep(80, 700, dist)))),
  xO = t.add(brk).add(r3.mul(0.02)).add(gd(1100, () => mx_noise_float(P.div(5.5).add(13.1)).mul(0.045).add(mx_noise_float(P.div(1.7).add(2.7)).mul(0.04)).mul(fd(250, 2800)))).add(gd(90, () => mx_noise_float(P.div(0.8)).mul(0.012).mul(fd(15, 90)))).sub(0.338),
   kF = smoothstep(400, 1100, dist),
@@ -411,23 +435,26 @@ export const groundNodes = (m, win, tr, tx) => {
   /* the 47 m size comes and goes over 60-150 m patches: at one strength everywhere its beds repeated as even stripes at 200-800 m */
   cBw = smoothstep(-0.45, 0.4, mx_noise_float(P.div(85).add(4.9))).mul(0.75).add(0.25).mul(mix(0.55, 1, smoothstep(40, 300, dist))),
   /* mid-scale rock (23 m photo repeat, between the 14 m and 47 m reads): at 500-1500 m the 14 m cracks are gone and the 47 m ones are 1-2 pixels, the rock read as smooth. Rock only (rockD gate: no read on snow), same kB blur */
-  cMC = cBC.and(rockD.greaterThan(0.004)),
-  cM = rd(rockT.d, Pr.zy.div(23), cMC, kB).rgb.mul(nws.x).add(rd(rockT.d, Pr.xz.div(23), cMC, kB).rgb.mul(nws.y)).add(rd(rockT.d, Pr.xy.div(23), cMC, kB).rgb.mul(nws.z)),
-  cMw = smoothstep(180, 500, dist).mul(fd(1000, 2600)),
-  phc = tp(3.1, dist.lessThan(350).and(rockD.greaterThan(0))).sub(0.277).mul(4.5).mul(fd(30, 350)).add(1).mul(cA.g.sub(0.277).mul(5.5).mul(fd(200, 1400)).add(cB.g.sub(0.277).mul(4.2).mul(fd(1500, 7000)).mul(cBw)).add(cC.g.sub(0.277).mul(3.6).mul(smoothstep(150, 1200, dist))).add(cM.g.sub(0.277).mul(3.4).mul(cMw).mul(cBw.mul(0.5).add(0.5))).add(1).clamp(0.22, 2.2)).clamp(0.2, 2.4),
+  cMC = cBC.and(rockD.greaterThan(0.004)).and(dist.lessThan(2600)), /* cMw is 0 from 2600 m */
+  cM = sr(Pr.zy, 23, 0.1, 8.3, cMC, kB).mul(nws.x).add(sr(Pr.xz, 23, 0.1, 21.9, cMC, kB).mul(nws.y)).add(sr(Pr.xy, 23, 0.1, 37.4, cMC, kB).mul(nws.z)),
+  cMw = smoothstep(150, 450, dist).mul(fd(1000, 2600)),
+  /* rocknet: a few long steep joints (sheet cracks: the noise varies fast across the face, slowly up it), in patches so most are broken, only on steep rock; thin, so gone past 1.5 km. Written from the idea; not from the photo */
+  crackF = float(1).sub(smoothstep(0.05, 0.0, mx_noise_float(vec3(P.x.div(9).add(P.z.div(13)), P.y.div(80), P.z.div(9).sub(P.x.div(11))).add(3.7)).abs()).mul(smoothstep(0.3, 0.6, sl)).mul(smoothstep(-0.1, 0.35, mx_noise_float(P.div(120).add(8.8)))).mul(fd(60, 1500)).mul(rockD).mul(0.45)),
+  phc = tp(3.1, dist.lessThan(350).and(rockD.greaterThan(0))).sub(0.277).mul(4.5).mul(fd(30, 350)).add(1).mul(cA.g.sub(0.277).mul(5.5).mul(fd(200, 1400)).add(cB.g.sub(0.277).mul(4.2).mul(fd(1500, 7000)).mul(cBw)).add(cC.g.sub(0.277).mul(3.6).mul(smoothstep(150, 1200, dist))).add(cM.g.sub(0.277).mul(3.4).mul(cMw).mul(cBw.mul(0.5).add(0.5))).add(float(1).sub(smoothstep(40, 300, dist).mul(0.006))).clamp(0.22, 2.2)).clamp(0.2, 2.4).mul(crackF),
   /* beds: tilt per block, faults, uneven thickness (3-60 m), pinch-outs, two scales (11 m near, 45 m far), crossed by joints; wet streaks are a few irregular patches */
   /* one dip for the whole range: a dip that varies from place to place, times a coordinate kilometres from the origin, bends the beds into swirls */
   flt = smoothstep(0.5, 0.53, mx_noise_float(vec3(P.x.div(430), 1.7, P.z.div(430)))).mul(6),
   yb = P.y.add(P.x.mul(0.16)).sub(P.z.mul(0.11)).add(mx_noise_float(P.div(120).add(4.7)).mul(4)).add(flt.mul(0.5)),
   wd = mx_noise_float(P.div(260).add(1.9)).mul(1.5),
   bedc = yb.add(mx_noise_float(P.div(5).add(1.3)).mul(1.2)).div(13), bedL = yb.div(46),
-  uS = bedc.add(bedc.mul(0.9).add(wd).sin().mul(0.22)), uL = bedL.add(bedL.mul(1.3).add(wd).sin().mul(0.3)),
+  uS = bedc.add(bedc.mul(0.9).add(wd).sin().mul(0.6)).add(bedc.mul(0.37).add(wd.mul(2)).add(1.3).sin().mul(0.28)), /* rocknet: the spacing varies 4.6 x (the density 1 + 0.54 cos + 0.10 cos stays above 0.36), was +-20 % */ uL = bedL.add(bedL.mul(1.3).add(wd).sin().mul(0.3)),
   bf = uS.fract(), bfL = uL.fract(), bh = jh(vec3(uS.floor(), 3.1, 7.7)), bh2 = jh(vec3(uS.floor(), 9.3, 1.9)), bhL = jh(vec3(uL.floor(), 4.4, 2.2)),
+  massF = smoothstep(-0.3, 0.2, mx_noise_float(P.div(190).add(12.3))),
   bm2 = smoothstep(-0.25, 0.25, mx_noise_float(P.div(17).add(2.2))), bmL = smoothstep(-0.05, 0.4, mx_noise_float(P.div(55).add(5.5))), fE = fd(120, 1500), fL = fd(250, 6000),
   bCol = mix(mix(vec3(0.99, 1.0, 1.01), vec3(1.03, 1.0, 0.975), smoothstep(0.4, 0.7, bh)), vec3(1.1, 0.98, 0.88), smoothstep(0.93, 0.99, bh).mul(0.25)).mul(bh2.mul(0.5).add(0.78)),
   bColL = mix(mix(vec3(0.94, 0.98, 1.05), vec3(1.04, 1.0, 0.97), smoothstep(0.4, 0.7, bhL)), vec3(1.12, 0.98, 0.86), smoothstep(0.93, 0.99, bhL).mul(0.3)).mul(bhL.mul(0.6).add(0.72)),
-  /* a bed shows by its own chance (none, weak or strong): the layers came at even steps, as masonry */ bShade = smoothstep(0.3, 0.0, bf).mul(0.42).sub(smoothstep(0.88, 1, bf).mul(0.2)).mul(smoothstep(0.45, 0.95, bh2)).mul(bm2).mul(fE).mul(smoothstep(0.2, 0.5, sl)),
-  bShadeL = smoothstep(0.3, 0.0, bfL).mul(0.4).sub(smoothstep(0.9, 1, bfL).mul(0.25)).mul(smoothstep(0.3, 0.85, bhL)).mul(bmL).mul(fL).mul(smoothstep(0.2, 0.5, sl)),
+  /* a bed shows by its own chance (none, weak or strong): the layers came at even steps, as masonry */ /* rocknet: a few strong beds (the top 35 % of the chances), each running 70 m or so then fading out (its own noise along its length, keyed by the bed's number), and massive parts (190 m) with none */ bShade = smoothstep(0.2, 0.0, bf).mul(0.5).sub(smoothstep(0.88, 1, bf).mul(0.2)).mul(smoothstep(0.62, 0.97, bh2)).mul(smoothstep(-0.1, 0.4, mx_noise_float(vec3(P.x.div(70), uS.floor().mul(2.9).add(0.5), P.z.div(70))))).mul(massF).mul(bm2).mul(fE).mul(smoothstep(0.2, 0.5, sl)),
+  bShadeL = smoothstep(0.2, 0.0, bfL).mul(0.46).sub(smoothstep(0.9, 1, bfL).mul(0.25)).mul(smoothstep(0.55, 0.95, bhL)).mul(massF).mul(bmL).mul(fL).mul(smoothstep(0.2, 0.5, sl)),
   wet = toMean(smoothstep(0.5, 0.66, mx_noise_float(vec3(P.x.div(7), P.y.div(46), P.z.div(7)).add(3.3))), BF_wet, 7).mul(smoothstep(0.1, 0.5, mx_noise_float(vec3(P.x.div(30), P.y.div(90), P.z.div(30)).add(9.9)))).mul(fd(25, 2500)).mul(smoothstep(0.25, 0.45, sl)),
   ledgeB = smoothstep(0.86, 0.97, bf).mul(toMean(smoothstep(0.55, 0.8, jh(vec3(uS.floor(), P.x.div(6).floor(), P.z.div(6).floor()))), BF_jh, 6)).mul(smoothstep(0.55, 0.3, sl)).mul(fd(60, 2200)).mul(bm2),
   /* the bed terms only run where rock shows (a branch): snow, the window and the far snowfields skip their ~12 noise samples */
