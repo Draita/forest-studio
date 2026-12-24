@@ -42,10 +42,29 @@ export function lakeAt(E, x, z) {
  if (k <= 0) return null;
  return { k, level: Math.max(lv[c], lv[c + 1], lv[c + N], lv[c + N + 1]) - E.world.L0 };
 }
-/* the drawn height at (x, z) where the ground is m */
+/* ONE ground truth: the frozen sheet is part of the height fields themselves (the 20 m grid h and the 5 m grid hf), written once when the grid is made (height.js, after the river beds are cut):
+   ground = ground + w * max(0, level - ground), the same blend the chunks used to apply per vertex. Window ground (Ht reads S.M), chunks, tracer, trees, rocks, canopy map and walking all read the sheet.
+   The lake beds below it stay in no field (nothing else needs them: the rivers' levels, the water mask and the tree keep-out are made before this). */
+export function fillLakes(g) {
+ const { w, lv } = field(g), h = g.h;
+ for (let c = 0; c < h.length; c++) if (w[c] > 0 && lv[c] > h[c]) h[c] += w[c] * (lv[c] - h[c]);
+ const f = g.hf;
+ if (!f) return;
+ const NF = Math.round(Math.sqrt(f.length)), FC = 2 * 5000 / (NF - 1);
+ for (let j = 0; j < NF; j++) {
+  const v = Math.min(Math.max(j * FC / 20, 0), N - 1.001), r = v | 0, fz = v - r;
+  for (let i = 0; i < NF; i++) {
+   const u = Math.min(Math.max(i * FC / 20, 0), N - 1.001), q = u | 0, fx = u - q, c = r * N + q;
+   const k = (w[c] * (1 - fx) + w[c + 1] * fx) * (1 - fz) + (w[c + N] * (1 - fx) + w[c + N + 1] * fx) * fz;
+   if (k <= 0) continue;
+   const lev = Math.max(lv[c], lv[c + 1], lv[c + N], lv[c + N + 1]), p = j * NF + i;
+   if (lev > f[p]) f[p] += k * (lev - f[p]);
+  }
+ }
+}
+/* the drawn height at (x, z) where the ground is m: the sheet is in the ground now, so this is the ground */
 export function lakeSurf(E, x, z, m) {
- const a = lakeAt(E, x, z);
- return a && a.level > m ? m + a.k * (a.level - m) : m;
+ return m;
 }
 /* 0..1 how much of the vertex is ice sheet: the weight, and 0 where the ground (a function, read only inside the weight) stands more than 1.5 m over the level */
 export function lakeIce(E, x, z, ground) {
