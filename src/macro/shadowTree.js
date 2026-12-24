@@ -204,9 +204,9 @@ export function shadowTree({ parts, alpha, max = MAX_TRI }) {
   });
   idx.set([o, o + 1, o + 2, o, o + 2, o + 3], trunk.idx.length + n * 6);
  });
- return { pos, uv, idx, tex, w: W, h: Ht, cut: cutOf(L, trunk, { pos, uv, idx, tex, w: W, h: Ht }, alpha), tri: idx.length / 3 };
+ return { pos, uv, idx, tex, w: W, h: Ht, cuts: cutOf(L, trunk, { pos, uv, idx, tex, w: W, h: Ht }, alpha), tri: idx.length / 3 };
 }
-/* the coverage cut that gives the shadow the full tree's area: the worst of the three sun heights is made as small as it can be */
+/* the coverage cuts (one per sun height of ELS) that give the shadow the full tree's area at it, the worst of its four sides made as small as it can be */
 function cutOf(L, trunk, g, alpha) {
  const px = 0.0293, m = g.idx.length, P = new Float32Array(m * 3), U = new Float32Array(m * 2), TP = Float32Array.from(trunk.idx.flatMap(i => trunk.pos.slice(i * 3, i * 3 + 3)));
  let R = 0, top = 0;
@@ -221,13 +221,22 @@ function cutOf(L, trunk, g, alpha) {
   for (const b of B) if (b > 0) h[Math.floor(b * 100)]++;
   return { a: A.reduce((s, v) => s + v, 0), h };
  });
- let best = 0.3, err = 1e9;
- for (let c = 5; c <= 80; c++) {
-  const e = Math.max(...views.map(({ a, h }) => { let s = 0; for (let i = c; i < 101; i++) s += h[i]; return Math.abs(s / a - 1); }));
-  if (e < err) (err = e), (best = c / 100);
- }
+ const best = ELS.map((_, k) => { // one cut per sun height, fitted on its four sides
+  let bc = 0.3, err = 1e9;
+  for (let c = 5; c <= 80; c++) {
+   const e = Math.max(...views.slice(k * 4, k * 4 + 4).map(({ a, h }) => { let s = 0; for (let i = c; i < 101; i++) s += h[i]; return Math.abs(s / a - 1); }));
+   if (e < err) (err = e), (bc = c / 100);
+  }
+  return bc;
+ });
  return best;
 }
 /* how far (m) a caster stands off from its tree, away from the sun. Along the light its outline does not move, so the shadow on the ground is the same. Needles lie a few cm before or behind the plane they were flattened into and the bark on
    either side of the six-sided trunk: with 4 cm the lit side of the tree gets as much light as it gets from its own full mesh. More (0.2 m and up) leaves the first metre of the crown lit (macro-shadowtree-check.mjs) */
 export const OFFSET = 0.04;
+/* the cut for a sun at el degrees: linear between the fitted heights, the nearest one outside them */
+export const cutAt = (cuts, el) => {
+ if (el <= ELS[0]) return cuts[0];
+ for (let k = 1; k < ELS.length; k++) if (el <= ELS[k]) { const t = (el - ELS[k - 1]) / (ELS[k] - ELS[k - 1]); return cuts[k - 1] + (cuts[k] - cuts[k - 1]) * t; }
+ return cuts[ELS.length - 1];
+};

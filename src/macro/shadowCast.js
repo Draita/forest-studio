@@ -1,7 +1,8 @@
 /* The light shadow casters (shadowTree.js) of the near conifers, one per grown template, built in a worker. They stand on their own layer: only the sun's shadow camera has it switched on, so no view, mirror or probe camera draws them, and
    userData.noTrace keeps them out of the path tracer's scene, which goes on with the real trees. A template's caster is freed with the template (its geometry's dispose), or once no shape uses it any more (keep). */
 import * as THREE from 'three/webgpu';
-import { texture, uv } from 'three/tsl';
+import { texture, uv, uniform } from 'three/tsl';
+import { cutAt } from './shadowTree.js';
 import SW from './shadowWorker.js?worker&inline';
 
 export const CAST_LAYER = 11; // 0 the scene, 10 Live's fog box (live/volfog.js)
@@ -30,8 +31,9 @@ function done({ data: { id: k, r } }) {
  geo.setIndex(new THREE.BufferAttribute(r.idx, 1));
  tex.magFilter = tex.minFilter = THREE.LinearFilter; // no mips: a texel is a texel of the sun's map
  tex.needsUpdate = true;
- mat.maskShadowNode = texture(tex, uv()).r.greaterThanEqual(r.cut);
- Object.assign(e, { state: 'ok', geo, mat, tex });
+ const cut = uniform(cutAt(r.cuts, 40));
+ mat.maskShadowNode = texture(tex, uv()).r.greaterThanEqual(cut);
+ Object.assign(e, { state: 'ok', geo, mat, tex, cut, cuts: r.cuts });
  ready++;
 }
 /* the mips of a card texture the shadow map reads (3 and coarser), alpha only; null while the texture is not there */
@@ -74,3 +76,5 @@ export function keep(used) {
 }
 export const castersReady = () => ready; // changes with every caster that arrives or goes
 export const casterStats = () => ({ templates: C.size, ready: [...C.values()].filter(e => e.state === 'ok').length, waiting: WAIT.size, bytes: [...C.values()].reduce((s, e) => s + (e.tex?.image.data.length ?? 0), 0) });
+/* the caster's coverage cut for a sun at height d[1] (unit vector to the sun): fitted per sun height, interpolated here; the shadow map is redrawn when the sun moves, so a uniform is enough */
+export const castSun = (e, d) => { e.cut.value = cutAt(e.cuts, (Math.asin(Math.max(-1, Math.min(1, d[1]))) * 180) / Math.PI); };

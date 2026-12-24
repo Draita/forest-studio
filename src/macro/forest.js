@@ -21,7 +21,7 @@ import FORMS from '../gen/treeForms.json' with { type: 'json' };
 import { SHAPE_OPEN, SHAPE_YOUNG, SLEND, LEAN, TONE } from './trees.js';
 import { pickNear } from './nearPick.js';
 import { OFFSET } from './shadowTree.js';
-import { casterOf, castersReady, keep as keepCasters, CAST_LAYER } from './shadowCast.js';
+import { casterOf, castersReady, castSun, keep as keepCasters, CAST_LAYER } from './shadowCast.js';
 import { NS, keyOf, order, plan, LRU, Streamer, freezeWindowTrees as freeze } from './forestCore.js';
 
 const CAP = 48000, // instances per shape buffer (16 B each)
@@ -950,6 +950,7 @@ function castUpdate(s, c, l, d, place) {
   ST.scene.add(im);
  }
  sunOf()?.shadow.camera.layers.enable(CAST_LAYER);
+ castSun(c, d);
  l.forEach((i, j) => {
   place(i);
   nm.elements[12] -= d[0] * OFFSET;

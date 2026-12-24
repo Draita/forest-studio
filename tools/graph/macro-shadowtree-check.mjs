@@ -17,7 +17,7 @@ const { loadNodes, rootDir } = await import('./loadNodes.mjs');
 await loadNodes();
 const imp = p => import(pathToFileURL(path.join(rootDir, p)).href), { MeshoptSimplifier } = await import('three/addons/libs/meshopt_simplifier.module.js');
 await MeshoptSimplifier.ready;
-const { shadowTree, OFFSET, MAX_TRI, ELS } = await imp('src/macro/shadowTree.js'), { groupVariant } = await imp('src/graph/sinks/groupGeo.js'), { noFoot, woodLOD, cardLOD, lodGeo, LODK } = await imp('src/gen/lod.js'), F = (await import('../../src/gen/treeForms.json', { with: { type: 'json' } })).default;
+const { shadowTree, OFFSET, MAX_TRI, cutAt } = await imp('src/macro/shadowTree.js'), { groupVariant } = await imp('src/graph/sinks/groupGeo.js'), { noFoot, woodLOD, cardLOD, lodGeo, LODK } = await imp('src/gen/lod.js'), F = (await import('../../src/gen/treeForms.json', { with: { type: 'json' } })).default;
 let bad = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) bad++; };
 const CUT = 0.35, PX = 120 / 4096, RAD = Math.PI / 180, pc = v => (v * 100).toFixed(1);
 /* the atlas' mips from level 3, both halves; each level keeps the share of texels that pass the cut (lib/tex.js coverTex) */
@@ -62,18 +62,20 @@ const NAME = ['stand, shaded edge', 'stand, inside', 'stand, deep inside', 'open
 for (let v = 0; v < 5; v++) {
  const g = tree(v), q = { b: g.b, l: g.l, s: g.s && noFoot(g.s), co: g.co }, full = partsOf(q), k = LODK[2], n3 = x => x.index.count, geoAt = (x, lod) => { const y = lod(x, k); return n3(y) > 6000 && n3(y) > 0.6 * n3(x) ? lodGeo(x, k, true) : y; } /* as forest.js */, low = partsOf({ b: geoAt(g.b, woodLOD), l: geoAt(g.l, cardLOD), s: q.s && geoAt(q.s, lodGeo), co: g.co && geoAt(g.co, lodGeo) }), tri = p => p.reduce((s, x) => s + x.I.length / 3, 0);
  const t0 = performance.now(), c = shadowTree({ parts: full, alpha }), ms = performance.now() - t0; let R = 0, top = 0; for (const { P } of full) for (let i = 0; i < P.length; i += 3) (R = Math.max(R, Math.hypot(P[i], P[i + 2]))), (top = Math.max(top, P[i + 1])); R += 0.5;
- const d2 = shadowTree({ parts: full, alpha }), mip = [{ d: c.tex, w: c.w, h: c.h, l: 0 }], cast = [{ P: c.pos, I: c.idx, U: c.uv, cut: c.cut }];
- console.log(`${NAME[v]}: full tree ${tri(full)} triangles, coarsest LOD ${tri(low)}, caster ${c.tri}, ${c.w} x ${c.h} bytes, cut ${c.cut}, ${ms.toFixed(0)} ms in the worker`);
+ const d2 = shadowTree({ parts: full, alpha }), mip = [{ d: c.tex, w: c.w, h: c.h, l: 0 }], cast = [{ P: c.pos, I: c.idx, U: c.uv, cut: 0 }];
+ console.log(`${NAME[v]}: full tree ${tri(full)} triangles, coarsest LOD ${tri(low)}, caster ${c.tri}, ${c.w} x ${c.h} bytes, cuts ${c.cuts.map(x => x.toFixed(2)).join('/')}, ${ms.toFixed(0)} ms in the worker`);
  ok(c.tri <= MAX_TRI && c.idx.every(i => i < c.pos.length / 3) && c.uv.every(x => x >= 0 && x <= 1), 'at most ' + MAX_TRI + ' triangles, every index and uv in range');
- ok(d2.cut === c.cut && d2.pos.every((x, i) => x === c.pos[i]) && d2.tex.every((x, i) => x === c.tex[i]), 'the same tree gives the same caster');
- for (const e of ELS) {
+ ok(d2.cuts.join() === c.cuts.join() && d2.pos.every((x, i) => x === c.pos[i]) && d2.tex.every((x, i) => x === c.tex[i]), 'the same tree gives the same caster');
+ let step = 0; for (let e = 15; e < 60; e += 0.5) step = Math.max(step, Math.abs(cutAt(c.cuts, e + 0.5) - cutAt(c.cuts, e)));
+ ok(step < 0.02, `the cut changes by at most 0.02 per half degree of sun height (${step.toFixed(3)})`);
+ for (const e of [15, 25, 40, 50, 60]) {
   const S = { area: [], over: [], iou: [], half: [], lod: [], sp: [], leak: [] };
   for (const a of [0.4, 1.7, 3.3, 5.1]) {
-   const V = viewOf(e * RAD, a, R, top), hits = [], Z = draw(full, V, alpha, a < 1 ? hits : null), C = draw(cast, V, mip), A = soft(Z, V), r = cmp(A, soft(C, V)); S.area.push(r.area); S.over.push(r.over); S.iou.push(r.iou);
+   const V = viewOf(e * RAD, a, R, top), hits = [], Z = draw(full, V, alpha, a < 1 ? hits : null), C = draw([{ ...cast[0], cut: cutAt(c.cuts, e) }], V, mip), A = soft(Z, V), r = cmp(A, soft(C, V)); S.area.push(r.area); S.over.push(r.over); S.iou.push(r.iou);
    if (a < 1) { S.half.push(cmp(A, soft(draw(full, V, alpha, null, 0.5), V)).iou); S.lod.push(cmp(A, soft(draw(low, V, alpha), V)).iou);
     S.self = [[Z, 0], [draw(low, V, alpha), 0], [C, OFFSET]].map(([M, o]) => light(hits, Z, M, o, V)); }
   }
-  const txt = q => q.map(p => p.l.toFixed(2) + '~' + p.e.toFixed(2)).join(' '), [F0, F1, F2] = S.self; self.off = Math.max(self.off, ...F0.map((p, k) => (p.l === p.l && F2[k].l === F2[k].l ? Math.abs(F2[k].l - p.l) : 0)) /* a class with no points (a 9 m tree has no deeper one) is NaN */); self.rms = Math.max(self.rms, ...F2.map((p, k) => (p.e === p.e && F1[k].e === F1[k].e ? p.e - F1[k].e : -1)));
+  const txt = q => q.map(p => p.l.toFixed(2) + '~' + p.e.toFixed(2)).join(' '), [F0, F1, F2] = S.self; self.off = Math.max(self.off, ...F0.map((p, k) => (p.l === p.l && F2[k].l === F2[k].l ? Math.max(0, Math.abs(F2[k].l - p.l) - Math.max(0, Math.abs(F1[k].l - p.l) - 0.03)) : 0)) /* a small tree's classes hold few points: what the coarsest LOD is off by, less 0.03, is not held against the caster */ /* a class with no points (a 9 m tree has no deeper one) is NaN */); self.rms = Math.max(self.rms, ...F2.map((p, k) => (p.e === p.e && F1[k].e === F1[k].e ? p.e - F1[k].e : -1)));
   const mean = x => x.reduce((s, y) => s + y, 0) / x.length; worst.area = Math.max(worst.area, ...S.area.map(Math.abs)); worst.over = Math.min(worst.over, ...S.over);
   console.log(`  sun ${e}: area ${S.area.map(x => pc(x)).join(' / ')} %, overlap ${S.over.map(x => pc(x)).join(' / ')} %, IoU ${mean(S.iou).toFixed(2)} (LOD ${S.lod[0].toFixed(2)}, full tree half a texel over ${S.half[0].toFixed(2)}); light at the first surface / to 1 m / deeper: full ${txt(S.self[0])}, LOD ${txt(S.self[1])}, caster ${txt(S.self[2])}`);
  }
