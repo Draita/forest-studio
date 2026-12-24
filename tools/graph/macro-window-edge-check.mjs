@@ -40,7 +40,7 @@ for (const w of wins) {
  /* (1) the apron's inner row: ring points every metre, linear between, against Ht at 0.5 m */
  const A = apronMesh(Ht, M, tCol), nR = ROWS.length, L = A.P.length / 3 / nR;
  ok(ROWS.length >= 4 && ROWS[ROWS.length - 1] === AB, `${w.n}: apron has ${ROWS.length} rows out to ${AB} m`);
- const ringY = (e, a) => { const per = 900 / SP, u = (a + 450) / SP, i0 = Math.min(per - 1, Math.floor(u)) + e * per, i1 = (i0 + 1) % (4 * per), f = u - Math.floor(u); return A.P[(i0 * nR + 1) * 3 + 1] * (1 - f) + A.P[(i1 * nR + 1) * 3 + 1] * f; /* row 0 is the overlap strip 10 cm inside the window, 3 cm under it; row 1 is the border */ };
+ const ringY = (e, a) => { const per = 900 / SP, u = (a + 450) / SP, i0 = Math.min(per - 1, Math.floor(u)) + e * per, i1 = (i0 + 1) % (4 * per), f = u - Math.floor(u); return A.P[(i0 * nR + 1) * 3 + 1] * (1 - f) + A.P[(i1 * nR + 1) * 3 + 1] * f; /* row 0 is the overlap strip 6 cm inside the window, 5 cm under it; row 1 is the border */ };
  let m1 = 0, m2 = 0, m3 = 0, m4 = 0, minCol = 9;
  const E = { S, grid: g, world, lyr: MF.lyr, Ht, apron: true };
  const out = { pos: new Float32Array(NV * 3), nor: new Float32Array(NV * 3), col: new Float32Array(NV * 3), uv: new Float32Array(NV * 2) };
