@@ -35,12 +35,12 @@ for (const w of wins) {
  for (let iz = 0, p = 0; iz < N1; iz++) for (let ix = 0; ix < N1; ix++, p++) pos.set([ix * 3 - 450, t.H(ix * 3 - 450, iz * 3 - 450), iz * 3 - 450], p * 3);
  const Hg = t.Hg(pos), tCol = t.tCol(Hg), group = new THREE.Group();
  GT.build({ THREE, group, Hg, tCol, snow: new THREE.MeshBasicMaterial(), base: pos, carve() {} });
- APRON.sink = GT.sink; /* chunks.js sets this when it builds the apron */
+ APRON.sink = GT.sinkApron; /* chunks.js sets this when it builds the apron */
  const Ht = (x, z) => GT.ht(x, z, Hg) ?? Hg(x, z), M = S.M;
  /* (1) the apron's inner row: ring points every metre, linear between, against Ht at 0.5 m */
  const A = apronMesh(Ht, M, tCol), nR = ROWS.length, L = A.P.length / 3 / nR;
  ok(ROWS.length >= 4 && ROWS[ROWS.length - 1] === AB, `${w.n}: apron has ${ROWS.length} rows out to ${AB} m`);
- const ringY = (e, a) => { const per = 900 / SP, u = (a + 450) / SP, i0 = Math.min(per - 1, Math.floor(u)) + e * per, i1 = (i0 + 1) % (4 * per), f = u - Math.floor(u); return A.P[(i0 * nR) * 3 + 1] * (1 - f) + A.P[(i1 * nR) * 3 + 1] * f; };
+ const ringY = (e, a) => { const per = 900 / SP, u = (a + 450) / SP, i0 = Math.min(per - 1, Math.floor(u)) + e * per, i1 = (i0 + 1) % (4 * per), f = u - Math.floor(u); return A.P[(i0 * nR + 1) * 3 + 1] * (1 - f) + A.P[(i1 * nR + 1) * 3 + 1] * f; /* row 0 is the overlap strip 10 cm inside the window, 3 cm under it; row 1 is the border */ };
  let m1 = 0, m2 = 0, m3 = 0, m4 = 0, minCol = 9;
  const E = { S, grid: g, world, lyr: MF.lyr, Ht, apron: true };
  const out = { pos: new Float32Array(NV * 3), nor: new Float32Array(NV * 3), col: new Float32Array(NV * 3), uv: new Float32Array(NV * 2) };
@@ -49,12 +49,12 @@ for (const w of wins) {
  const macroY = (x, z, size) => { /* the chunk of this size that holds (x, z), vertices linear */ const cx = Math.floor(x / size) * size, cz = Math.floor(z / size) * size, P = chunkAt(cx, cz, size), c = size / (NC - 1), fi = (x - cx) / c, fj = (z - cz) / c, i = Math.min(NC - 2, Math.floor(fi)), j = Math.min(NC - 2, Math.floor(fj)), a = fi - i, b = fj - j, h = (ii, jj) => P[(jj * NC + ii) * 3 + 1]; return (h(i, j) * (1 - a) + h(i + 1, j) * a) * (1 - b) + (h(i, j + 1) * (1 - a) + h(i + 1, j + 1) * a) * b; };
  let over = 0, nOver = 0;
  /* under a river's ribbon the apron and the band are sunk 3 m on purpose (apron.js APRON.sink): those samples are checked by the river block, not here */
- const sk = (x, z, r = 0) => GT.sink(x, z) > 0 || (r > 0 && [[r, 0], [-r, 0], [0, r], [0, -r]].some(([a, b]) => GT.sink(x + a, z + b) > 0));
+ const sk = (x, z, r = 0) => GT.sinkApron(x, z) > 0 || (r > 0 && [[r, 0], [-r, 0], [0, r], [0, -r]].some(([a, b]) => GT.sinkApron(x + a, z + b) > 0));
  if (process.env.DBG && w.n === 'default') { const Pm = chunkAt(-480, 240, 80), c = 2.5; for (const px of [-450, -452.5, -455, -457.5]) { const i = Math.round((px + 480) / c), j = Math.round((246 - 240) / c); console.log('DBG', px, 'vertex y', Pm[(j * NC + i) * 3 + 1], 'apron', apronH(Ht, M, px, 240 + j * c), 'M', M(px, 240 + j * c)); } }
  for (let e = 0; e < 4; e++) for (let s = 0; s < 1800; s++) {
   const a = -450 + s * 0.5, [x, z, ox, oz] = e === 0 ? [a, -450, 0, -1] : e === 1 ? [450, a, 1, 0] : e === 2 ? [-a, 450, 0, 1] : [-450, -a, -1, 0];
   const hw = Ht(Math.max(-449.999, Math.min(449.999, x)), Math.max(-449.999, Math.min(449.999, z)));
-  { const d1 = Math.abs(ringY(e, a) - hw); if (d1 > m1) { m1 = d1; globalThis.M1 = [e, a, ringY(e, a), hw]; } } /* (1) */
+  if (!sk(x, z, 1)) { const d1 = Math.abs(ringY(e, a) - hw); if (d1 > m1) { m1 = d1; globalThis.M1 = [e, a, ringY(e, a), hw]; } } /* (1) */
   if (!sk(x + ox * 0.25, z + oz * 0.25, 1)) m2 = Math.max(m2, Math.abs(apronH(Ht, M, x + ox * 0.25, z + oz * 0.25) - hw)); /* (2) */
   let prev = hw;
   for (const o of [0.5, 1, 2, 3, 5, 7.5, 10, 12.5, 15, 17.5, 19.5]) { /* (4) and (3) */

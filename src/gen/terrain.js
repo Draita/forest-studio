@@ -5,6 +5,7 @@ import { createNoise2D } from 'simplex-noise';
 import { mul, sstep, wrapA } from '../lib/util.js';
 import { SNOW } from './snow.js';
 import { MF, flatLake, riverT } from '../macro/field.js';
+import { ribbonGround } from '../macro/apron.js';
 
 const N1 = 301, NN = N1 * N1, CS = 8, G = 120, CO = 480, /* the stream cells cover the window and the 30 m round it (the river runs on under the apron) */ lerp = (a, b, t) => a + (b - a) * t, cl = (v, a, b) => Math.min(b, Math.max(a, v));
 let EC = { key: '', f: null }, T0 = null, ST = null, HFN = null;
@@ -375,6 +376,8 @@ export const GT = {
  snk: null, ms: 0, lens: () => ST?.str.map(s => s.n),
  /* how far (m) the ground under (x, z) is sunk where a fine ribbon lies over it: the window ground's own rule (vertices within 5.8 m of a macro river, 3.2 m of a stream sink 3 m); the apron beyond the window takes it too (apron.js) */
  sink: (x, z) => (ST && near(x, z) && Q.d < (T0?.macro && ST.str[Q.k].river ? 5.8 : 3.2) + Q.ex ? 3 : 0),
+ /* the apron's own sink: the ribbon's whole footprint (its rim at 8.6 m + ex), not only the 3 m grid's 5.8 m: the drawn ribbon there is not the window's Ht, so the apron stays under it */
+ sinkApron: (x, z) => (ST && near(x, z) && Q.d < 8.1 + Q.ex ? 3 : 0),
  rivers: () => ST?.str.filter(q => q.river) ?? [], /* every river of the window: x, z, w, bed arrays (tools/graph/macro-window-edge-check.mjs) */
  // the river's centre line every 4 m: [x, z, normal x, normal z, half width]
  rpts() { const s = ST?.str.find(q => q.river); return s ? [...Array(s.n >> 2)].map((_, k) => [s.x[k * 4], s.z[k * 4], -s.tz[k * 4], s.tx[k * 4], s.w[k * 4] / 2]) : []; },
@@ -406,7 +409,7 @@ export const GT = {
  },
  // fine meshes: snow bank ribbon (undercut cornice along both edges, the bed, blend back into the 3 m grid) and the ice strip. ctx: { THREE, group, Hg, tCol, snow (the lake-skirt snow material), carve }
  build(c) { 
-  if (!ST) return; const { THREE: TH, group, Hg, tCol, snow } = c, H = HFN, n2 = createNoise2D(mul(T0.seed * 5 + 3)), b0 = c.base; this.snk = []; const sk = new Set();
+  if (!ST) return; const { THREE: TH, group, Hg: Hw, tCol, snow } = c, Hg = (x, z) => (Math.max(Math.abs(x), Math.abs(z)) > 450 && MF.M ? ribbonGround(Hw, MF.M, x, z) : Hw(x, z)), H = HFN, n2 = createNoise2D(mul(T0.seed * 5 + 3)), b0 = c.base; this.snk = []; const sk = new Set();
   for (let i = 0; i < b0.length / 3; i++) { near(b0[i * 3], b0[i * 3 + 2]) && Q.d < (T0?.macro && ST.str[Q.k >> 11].river ? 5.8 : 3.2) + Q.ex && sk.add(i); } this.snk = [...sk]; c.carve(); // vertices within 5.8 m (the slumped wall is up to 3.7 m wide) sink 3 m under the ribbon
   ST.str.forEach(s => {
    const wide = !!(T0?.macro && s.river), Hs = wide ? Hg : H, /* a macro river: the ground as drawn (the 3 m grid under the window blend, with the cut) - the plain H is not what stands there */ L = s.n, FAR = [1.3, 2.4, 4.2, 5.4, 6.6, 7.6, 8.6].map(o => o + s.ex), M = 1 + 2 * (8 + FAR.length), P = new Float32Array(L * M * 3), C = new Float32Array(L * M * 3), U = new Float32Array(L * M * 2), I = new Uint32Array((L - 1) * (M - 1) * 6);
@@ -465,7 +468,7 @@ export const GT = {
        g = Hg(x, z),
        f = Hs(x, z),
        fl = 1 - sstep(4 + s.ex, 8.6 + s.ex, o2);
-      rows.push([o2, g + (f - g) * fl + .01 + .07 * n2(x / 2.3, z / 2.3) * fl, 0, 0]);
+      rows.push([o2, g + (f - g) * fl + .01 - .03 * (1 - fl) + .07 * n2(x / 2.3, z / 2.3) * fl, 0, 0]); /* the outer rim ends 2 cm under the ground (the bank check wants it within 3 cm): overlap, not a lip or a slit */
      });
      if (wide) LP.set([th, ov, sag], (i * 2 + (sg < 0 ? 0 : 1)) * 3);
      return rows;
@@ -523,12 +526,13 @@ export const GT = {
      put(qL, i, sn, oL, yL);
     }
    }
+   if (wide) for (let i = 0; i < L; i++) { /* the hand-over to the painted river: the banks' last 10 m sink to just under the ground (the macro chunk), so the wall, lip and bed fade out instead of ending in a cut */ const fe = sstep(466, 476, Math.max(Math.abs(s.x[i]), Math.abs(s.z[i]))); if (fe > 0) for (let j = 0; j < M; j++) { const q = (i * M + j) * 3, gy = Hg(P[q], P[q + 2]) - .02; P[q + 1] += (gy - P[q + 1]) * fe; } }
    for (let i = 0, n = 0; i < L - 1; i++) for (let j = 0; j < M - 1; j++) { const A = i * M + j, B = (i + 1) * M + j; I.set([A, A + 1, B, B, A + 1, B + 1], n); n += 6; }
    const g = new TH.BufferGeometry(); g.setAttribute('position', new TH.BufferAttribute(P, 3)); g.setAttribute('color', new TH.BufferAttribute(C, 3)); g.setAttribute('uv', new TH.BufferAttribute(U, 2)); g.setIndex(new TH.BufferAttribute(I, 1)); g.computeVertexNormals();
    const m = new TH.Mesh(g, wide && c.bank ? c.bank : snow); if (wide && c.bank) m.userData.ptMat = snow; /* the path tracer takes no node material */ m.castShadow = m.receiveShadow = true; group.add(m);
    // ice strip, .09 m over the bed, the full channel width
    const wa = s.w.reduce((u, v) => u + v, 0) / L / 2, ae = wa + (s.open ? .35 : .05), rocks = s.river ? rvRocks(s, mul(T0.seed * 131 + 7)) : [], TX = s.open ? rvTex(TH, n2, L, ae, rocks) : iceTex(TH, n2, L, ae), [tx, rx, nx] = TX, K = 9, IP = new Float32Array(L * K * 3), IU = new Float32Array(L * K * 2), IC = new Float32Array(L * K * 3), II = new Uint32Array((L - 1) * (K - 1) * 6);
-   for (let i = 0; i < L; i++) { const e = s.w[i] / 2 + (s.open ? .35 : .05); for (let j = 0; j < K; j++) { const u = j / (K - 1), o = (u * 2 - 1) * e; IP.set([s.x[i] - s.tz[i] * o, s.bed[i] + (s.open ? .75 : .09), s.z[i] + s.tx[i] * o], (i * K + j) * 3); IU.set([u, TX.tl ? i / TX.tl : i / (L - 1)], (i * K + j) * 2); const vv = TX.tl ? .9 + .1 * (.5 + .5 * n2(i / 37 + 300, u * .7 + 5)) * (.7 + .3 * n2(i / 13 + 330, u * 2 + 1)) / .85 : 1; IC.set([Math.min(1, vv * .985), Math.min(1, vv), 1], (i * K + j) * 3); } } /* a second, slow noise by course metres hides the 80 m repeat of the tile */
+   for (let i = 0; i < L; i++) { const e = s.w[i] / 2 + (s.open ? .35 : .05); for (let j = 0; j < K; j++) { const u = j / (K - 1), o = (u * 2 - 1) * e; IP.set([s.x[i] - s.tz[i] * o, s.bed[i] + (s.open ? .75 : .09) - .35 * sstep(466, 476, Math.max(Math.abs(s.x[i]), Math.abs(s.z[i]))) /* the last 10 m dive under the macro's own water: no straight end line */, s.z[i] + s.tx[i] * o], (i * K + j) * 3); IU.set([u, TX.tl ? i / TX.tl : i / (L - 1)], (i * K + j) * 2); const vv = TX.tl ? .9 + .1 * (.5 + .5 * n2(i / 37 + 300, u * .7 + 5)) * (.7 + .3 * n2(i / 13 + 330, u * 2 + 1)) / .85 : 1; IC.set([Math.min(1, vv * .985), Math.min(1, vv), 1], (i * K + j) * 3); } } /* a second, slow noise by course metres hides the 80 m repeat of the tile */
    for (let i = 0, n = 0; i < L - 1; i++) for (let j = 0; j < K - 1; j++) { const A = i * K + j, B = (i + 1) * K + j; II.set([A, A + 1, B, B, A + 1, B + 1], n); n += 6; }
    const ig = new TH.BufferGeometry(); ig.setAttribute('position', new TH.BufferAttribute(IP, 3)); ig.setAttribute('uv', new TH.BufferAttribute(IU, 2)); ig.setAttribute('color', new TH.BufferAttribute(IC, 3)); ig.setIndex(new TH.BufferAttribute(II, 1)); ig.computeVertexNormals();
    const im = new TH.Mesh(ig, s.open ? new TH.MeshPhysicalMaterial({ map: tx, roughnessMap: rx, roughness: 1, metalness: 0, ior: 1.33, normalMap: nx, normalScale: new TH.Vector2(1.2, 1.2), polygonOffset: true, polygonOffsetFactor: -2 }) : new TH.MeshPhysicalMaterial({ map: tx, roughnessMap: rx, vertexColors: true, roughness: 1, ior: 1.31, normalMap: nx, normalScale: new TH.Vector2(1, 1), polygonOffset: true, polygonOffsetFactor: -2 })); im.receiveShadow = true; group.add(im);

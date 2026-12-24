@@ -624,7 +624,7 @@ function alloc() {
   g.setAttribute('normal', new THREE.Float32BufferAttribute(ring.flatMap(() => [0, 1, 0, 0, 1, 0]), 3));
   skirt.geometry.dispose();
   skirt.geometry = g;
-  APRON.sink = GT.sink; /* the apron and the macro band sink under the river's ribbon that runs on past the border */
+  APRON.sink = GT.sinkApron; /* the apron and the macro band sink under the river's ribbon that runs on past the border */
   const A = apronMesh(Ht, macro.S.M, tCol), ag = new THREE.BufferGeometry();
   ag.setAttribute('position', new THREE.Float32BufferAttribute(A.P, 3));
   ag.setAttribute('color', new THREE.Float32BufferAttribute(A.C, 3));
