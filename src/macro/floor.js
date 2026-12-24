@@ -2,7 +2,7 @@
    1 the ground shader (chunks.js groundNodes, floorNodes below): two baked nearest-feature fields over 128 m round the camera (floorField.js: the nearest trunk, the nearest dent) give each ground pixel a hollow in the
      snow round a trunk and the dents of snow dropped from boughs and of paw prints (through the normal, a slight darkening) and dark needle and bark litter near trunks (through the colour, broken up by noise).
      Inside the field a pixel pays 2 texture reads and 2 noise calls; outside it, none (the test is a branch).
-   2 instanced meshes within 60 m (floorProps.js): fallen twigs (plain vertex-coloured) and the studio's own pine as seedlings, logs and stumps (forest.js pineKit), standing on the drawn ground (S.top, the window's Ht where the
+   2 instanced meshes within 60 m (floorProps.js): fallen twigs (plain vertex-coloured) and the studio's own pine as logs and stumps (forest.js pineKit), standing on the drawn ground (S.top, the window's Ht where the
      window carries the forest), sunk into the snow, never in a trunk's hollow nor in an object's reach (the rocks' winOpt: forest.js scanObjs's rule), not in the river, on rock, steep or over the treeline.
    The trunks are the forest's own: forestCore.buildChunk with the same world and river clearance. Live and Render mode use the same meshes (plain materials, traced as they are) and the same fields (tracer.js bakes
    groundNodes: the litter and the hollows' shade are in its colour; the relief is the raster's). */
@@ -90,25 +90,19 @@ function treesNear(cx, cz, R, gw) {
   }
  return out;
 }
-const USE = ['twig']; /* the other shapes of floorProps.js (seedling, bush, log, stump) looked like paper cones and prisms up close: off until they are the studio's own models */
+const USE = ['twig']; /* the plain vertex-coloured shapes of floorProps.js; logs and stumps are the pine's own mesh (makeKit) */
 const mats = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, side: THREE.DoubleSide });
-/* seedlings, logs and stumps are the studio's own grown pine (forest.js pineKit): seedlings its foliage (LOD 2, every third card) and trunk at 0.6-1.5 m, half buried; logs and stumps the trunk of its bark
+/* logs and stumps are the studio's own grown pine (forest.js pineKit): the trunk of its bark
    mesh (floorProps.js trunkPiece) laid down / cut off, in a bark material with the pine's snow rule (spruce.js snowAmt) on top. Raster only (the pine's node materials are not traced). Built once the kit exists. */
-const KMAX = { seedling: 70, log: 40, stump: 60 };
+const KMAX = { log: 40, stump: 60 };
 let kit = null;
 function makeKit() {
  const K = pineKit();
  if (!K) return null;
  const geoOf = (t, base) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(t.P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(t.N, 3)); g.setAttribute('color', new THREE.BufferAttribute(t.C, 3)); g.setIndex(new THREE.BufferAttribute(t.I, 1)); g.computeBoundingSphere(); return g; };
  const B = K.bark.G[0], piece = y => { const t = trunkPiece(B.attributes.position.array, B.attributes.normal.array, B.attributes.color.array, B.index.array, y); return t && { geo: geoOf(t), h: t.h, r: t.r }; };
- const stem = piece(15), logP = piece(8), stP = piece(0.8);
- if (!stem || !logP || !stP) return null;
- const F = K.fol.G[2], I = F.index.array, o = [];
- for (let i = 0; i + 5 < I.length; i += 6) if (((i / 6) | 0) % 3 === 0) o.push(I[i], I[i + 1], I[i + 2], I[i + 3], I[i + 4], I[i + 5]);
- const fol = new THREE.BufferGeometry();
- for (const a in F.attributes) fol.setAttribute(a, F.attributes[a]);
- fol.setIndex(o);
- fol.computeBoundingSphere();
+ const logP = piece(8), stP = piece(0.8);
+ if (!logP || !stP) return null;
  const bm = K.bark.mat.clone();
  bm.colorNode = vec4(mix(materialColor.rgb, SNOW.div(vertexColor().rgb.max(0.05)), snowAmt(normalWorld.y, positionWorld)), 1); /* the pine's snow rule; the vertex colour multiplies afterwards, so it is divided out of the snow */
  const mk = (geo, mat, n, name, tris) => {
@@ -124,8 +118,6 @@ function makeKit() {
  };
  return {
   H: K.H, logH: logP.h, stH: stP.h,
-  seedFol: mk(fol, K.fol.mat, KMAX.seedling, 'seedling-fol', o.length / 3),
-  seedBark: mk(stem.geo, K.bark.mat, KMAX.seedling, 'seedling-bark', stem.geo.index.count / 3),
   log: mk(logP.geo, bm, KMAX.log, 'log', logP.geo.index.count / 3),
   stump: mk(stP.geo, bm, KMAX.stump, 'stump', stP.geo.index.count / 3)
  };
@@ -204,8 +196,6 @@ export function floorUpdate(cx, cz) {
  kit ??= makeKit();
  if (kit) {
   const near = list => list.map(a => [a, (a[0] - cx) ** 2 + (a[2] - cz) ** 2]).sort((a, b) => a[1] - b[1]).map(a => a[0]);
-  putK(kit.seedFol, near(sites.seedling).slice(0, KMAX.seedling), ([x, y, z, yaw, hh]) => (q.setFromAxisAngle(Y, yaw), m4.compose(p.set(x, y - 0.45 * hh, z), q, sc.setScalar(hh / kit.H))));
-  putK(kit.seedBark, near(sites.seedling).slice(0, KMAX.seedling), ([x, y, z, yaw, hh]) => (q.setFromAxisAngle(Y, yaw), m4.compose(p.set(x, y - 0.45 * hh, z), q, sc.setScalar(hh / kit.H))));
   putK(kit.log, near(sites.log).slice(0, KMAX.log), ([x, y, z, yaw, len, r]) => (q.setFromAxisAngle(Y, yaw).multiply(lay), m4.compose(p.set(x - Math.cos(yaw) * len * 0.5, y + r * 0.5, z + Math.sin(yaw) * len * 0.5), q, sc.set(r / 0.31, len / kit.logH, r / 0.31))));
   putK(kit.stump, near(sites.stump).slice(0, KMAX.stump), ([x, y, z, yaw, hh, r]) => (q.setFromAxisAngle(Y, yaw), m4.compose(p.set(x, y - 0.15 * hh, z), q, sc.set(r / 0.31, hh / kit.stH, r / 0.31))));
  }
