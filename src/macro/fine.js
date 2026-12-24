@@ -259,20 +259,19 @@ function summitAretes(f, n, s, mtnH, WAR) {
     }
     /* the top 30 % (20-80 m scale): a crest line instead of a point. The ground inside 110 m of the top is pulled towards a designed surface: along the crest (u) two or three uneven teeth with notches
        between them (the top itself stays the highest, 5 m round it is untouched), across it (v) one side drops in a near-vertical face and the other is a ramp that climbs in steps. Moves are
-       capped at -45 m and +12 m, so it reads as a reshaping of the top and not a new mountain. */
+       capped at -45 m and +30 m, so it reads as a reshaping of the top and not a new mountain. */
     if (pn < 3 || pn === 11) topJobs.push(() => { /* run after every summit: a later neighbour's cut (min with the old ground) would flatten what is added here */
       const ph0 = pn === 0 ? 3.92 : TP * hs(pn, 70, s + 1320) /* the crest runs across the long view (WNW) for the first one */, cu = Math.cos(ph0), su = Math.sin(ph0), SD = hs(pn, 71, s + 1320) > .5 ? 1 : -1;
       const nt = [[-30 - 14 * hs(pn, 72, s + 1320), 9 + 7 * hs(pn, 73, s + 1320), 10 + 9 * hs(pn, 74, s + 1320)], [26 + 18 * hs(pn, 75, s + 1320), 13 + 8 * hs(pn, 76, s + 1320), 16 + 12 * hs(pn, 77, s + 1320)], [-62 + 8 * hs(pn, 78, s + 1320), 8, 9]]; /* notch: centre along the crest, half width, depth */
-      const tl = [10 + 14 * hs(pn, 79, s + 1320), 16 + 14 * hs(pn, 80, s + 1320)]; /* how much lower the far teeth stand (west end, east end) */
+      const rr = k => hs(pn, 79 + k, s + 1320), tw = [[0, 0, 1.6 + .5 * rr(0)], [-(46 + 16 * rr(1)), 20 + 14 * rr(2), 1.4 + .5 * rr(3)], [50 + 18 * rr(4), 34 + 16 * rr(5), 1.5 + .5 * rr(6)]]; /* tower: position along the crest, how far under the top it stands, flank slope */
       const sv = [2.3 + .5 * hs(pn, 81, s + 1320), .62 + .15 * hs(pn, 82, s + 1320)], stp = [8 + 4 * hs(pn, 83, s + 1320), 13 + 5 * hs(pn, 84, s + 1320)]; /* slope of the steep face, of the ramp; ramp step height and tread */
       const snap = Float32Array.from(f);
       for (let j = Math.max(0, pj - 24); j <= Math.min(n - 1, pj + 24); j++) for (let i = Math.max(0, pi - 24); i <= Math.min(n - 1, pi + 24); i++) {
         const dx = (i - pi) * FCELL, dz = (j - pj) * FCELL, rho = Math.hypot(dx, dz), wgt = sstep(5, 16, rho) * (1 - sstep(70, 112, rho)); if (wgt <= 0) continue;
         const c = j * n + i, u = dx * cu + dz * su, v = (-dx * su + dz * cu) * SD;
-        let Ht = ht - (u < 0 ? tl[0] * sstep(0, -55, u) : tl[1] * sstep(10, 60, u)) - .3 * Math.abs(u);
-        for (const [uc, wn, dp] of nt) Ht -= 2.2 * dp * Math.pow(Math.max(0, 1 - Math.abs(u - uc) / wn), 1.3) * (1 - sstep(10, 40, Math.abs(v)));
+        let Ht = -1e9; for (const [uk, hk, sk] of tw) Ht = Math.max(Ht, ht - hk - sk * Math.abs(u - uk)); /* towers: the summit and two lower ones, steep flanks: between them a notch 25-60 m deep */
         let drop; if (v >= 0) drop = sv[0] * v; else { const a = -v, q = a / stp[1], k = Math.floor(q), fr = q - k; drop = sv[1] * a + stp[0] * (k + sstep(.6, 1, fr)) * .5; } /* the ramp: gentle slope plus a riser every tread */
-        const T = Math.min(ht, Ht - drop), d = Math.max(-45, Math.min(12, T - snap[c]));
+        const T = Math.min(ht, Ht - drop), d = Math.max(-45, Math.min(30, T - snap[c]));
         f[c] = Math.min(ht, snap[c] + d * wgt);
       }
     });
