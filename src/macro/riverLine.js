@@ -55,14 +55,14 @@ export function riverLine(raw, hAt) {
  // the displacement is smoothed along the line, the ends stay
  const sm = out.map(p => [p[0], p[1]]);
  for (let k = 0; k < 3; k++) for (let i = 1; i < out.length - 1; i++) { out[i][0] = 0.25 * sm[i - 1][0] + 0.5 * sm[i][0] + 0.25 * sm[i + 1][0]; out[i][1] = 0.25 * sm[i - 1][1] + 0.5 * sm[i][1] + 0.25 * sm[i + 1][1]; sm[i] = [out[i][0], out[i][1]]; }
- // a bend never tighter than 1.3 half widths of radius (else the banks fold into a hairpin): the offending stretch is relaxed until it is not
+ // a bend never tighter than 2.4 half widths of radius (else the banks fold into a hairpin): the offending stretch is relaxed until it is not
  for (let pass = 0; pass < 120; pass++) {
   const K = curvatures(out);
   let any = false;
   const nx = out.map(p => [p[0], p[1]]);
   for (let i = 1; i < out.length - 1; i++) {
    const d1x = out[i][0] - out[i - 1][0], d1z = out[i][1] - out[i - 1][1], d2x = out[i + 1][0] - out[i][0], d2z = out[i + 1][1] - out[i][1], k1 = Math.abs(Math.atan2(d1x * d2z - d1z * d2x, d1x * d2x + d1z * d2z)) / (0.5 * (Math.hypot(d1x, d1z) + Math.hypot(d2x, d2z)) || 1); // the turn over one sample (the strip's folding scale)
-   if (Math.abs(K[i]) * 1.5 * (out[i][2] / 2) <= 1 && k1 * 1.5 * (out[i][2] / 2) <= 1) continue;
+   if (Math.abs(K[i]) * 2.4 * (out[i][2] / 2) <= 1 && k1 * 2.4 * (out[i][2] / 2) <= 1) continue;
    any = true;
    for (const j of [i - 2, i - 1, i, i + 1, i + 2]) if (j > 0 && j < out.length - 1) { nx[j][0] = 0.2 * (out[j - 1][0] + out[j + 1][0]) + 0.6 * out[j][0]; nx[j][1] = 0.2 * (out[j - 1][1] + out[j + 1][1]) + 0.6 * out[j][1]; }
   }
