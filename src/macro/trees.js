@@ -21,6 +21,7 @@ const PAD = 6.5; // birch group radius: survivors this far outside the chunk can
 const BPAD = 5; // cells beyond the survivor pad, enough to see every blocker (7 m spacing max)
 const CELL = 2;
 const D = 8;
+const KX = 1.7; // the most the stand, hollow and treeline factors add to the density over the clump noise (the cheap early reject needs the bound)
 
 // clump noise of forest.js:143 plus 150 m stands and 600 m patches, normalised to mean 1 (sampled once, seed-free)
 const clump0 = (x, z, s) =>
@@ -55,13 +56,37 @@ function pickSpecies(u, aEff, water, burn) {
  return pick(Z.mid, v);
 }
 
+// stands of 60-300 m: age (0 young .. 1 old), a density patch (young stands dense, old ones open) and glades of 30-120 m with ragged edges (the 17 m term)
+export function standLite(x, z, s, flat, o) { // o = [age, dpatch, gl]
+ if (flat) return ((o[0] = 0.5), (o[1] = 1), (o[2] = 0), o);
+ const age = ss(-0.4, 0.4, 0.75 * vn(x / 120 + 31, z / 120, 211 + s) + 0.4 * vn(x / 47, z / 47 + 5, 213 + s));
+ o[0] = age;
+ o[1] = (1.3 - 0.55 * age) * cl(1 + 0.55 * vn(x / 85 + 7, z / 85, 217 + s), 0.45, 1.5) * 1.32;
+ o[2] = ss(0.3, 0.4, 0.8 * vn(x / 75 + 17, z / 75, 227 + s) + 0.2 * vn(x / 17, z / 17, 229 + s) + 0.04);
+ return o;
+}
+// the rest of the stand density factor (extra, <= KX): gullies (concave channels on steep ground), hollows denser, the treeline dissolving into clumps; cv: shelter()'s curvature at 70 m
+export function standFull(S, x, z, s, flat, TL, aT, slope, cv, isK, dpatch, gl, o) { // o = [extra, hollow, ridge, treeline share]
+ const gu = flat ? 0 : slope > 0.4 ? ss(0.7, 1.9, -(S.M(x, z) - (S.M(x + 14, z) + S.M(x - 14, z) + S.M(x, z + 14) + S.M(x, z - 14)) / 4)) * ss(0.4, 0.55, slope) : 0,
+  hol = flat ? 0 : ss(0, 24, -cv), // hollow 0..1
+  rdg = flat ? 0 : ss(6, 36, cv), // ridge 0..1
+  tlb = flat ? 0 : ss(-140, -5, aT - TL), // 0 well below the zone change .. 1 at it (aT: the wobbled altitude that switches to krummholz)
+  isl = tlb < 0.02 ? 1 : isK ? ss(-0.15, 0.2, vn(x / 14 + 41, z / 14, 233 + s) + 0.2) : ss(0.02, 0.3, vn(x / 16 + 41, z / 16, 233 + s) + 0.5 - 1.1 * tlb ** 1.3); // clumps of dwarfed trees
+ o[0] = cl(dpatch * (1 + 0.3 * hol) * (1 - 0.97 * gl) * (1 - gu) * (1 - tlb * 0.9 + tlb * 0.9 * isl), 0, KX);
+ o[1] = hol;
+ o[2] = rdg;
+ o[3] = tlb;
+ return o;
+}
+
 // shelter and altitude factor 0..1 on the tree density: crests and exposed shoulders thin out (curvature against the ground 70 m around), hollows and
 // valley sides keep their trees, the density falls toward the treeline from 450 m below it, steep ground thins before it goes bare.
 const EX = { r: 70, crest: [6, 36], alt: [-450, -60], slope: [0.5, 0.85] };
-export function shelter(S, x, z, alt, TL, slope) {
+export function shelter(S, x, z, alt, TL, slope, out) {
  const r = EX.r,
   m = S.M(x, z),
   cv = m - (S.M(x + r, z) + S.M(x - r, z) + S.M(x, z + r) + S.M(x, z - r)) / 4;
+ if (out) out[0] = cv;
  return (1 - 0.92 * ss(EX.crest[0], EX.crest[1], cv)) * (1 - 0.75 * ss(EX.alt[0], EX.alt[1], alt - TL)) * (1 - 0.5 * ss(EX.slope[0], EX.slope[1], slope));
 }
 
@@ -88,7 +113,10 @@ export function chunkTrees(world, S, x0, z0, size) {
  }
  const px = (i, o) => (ei0 + i + Dr[o]) * CELL;
  const pz = (j, o) => (ej0 + j + Dr[o + 1]) * CELL;
- const sv = [], // survivors in the pad: [x, z, species, pri, flags, k, shape, birchGroupSeed or -1]
+ const cvo = [0], // shelter's curvature out
+  SL = [0, 0, 0],
+  SF = [0, 0, 0, 0],
+  sv = [], // survivors in the pad: [x, z, species, pri, flags, k, shape, birchGroupSeed or -1]
   grid = new Map();
  for (let j = sj0 - ej0; j <= sj1 - ej0; j++) {
   for (let i = si0 - ei0; i <= si1 - ei0; i++) {
@@ -99,9 +127,10 @@ export function chunkTrees(world, S, x0, z0, size) {
     uSp = Dr[o + 4],
     uX = Dr[o + 6];
    const c = flat ? 1 : clump(x, z, s),
+    [age, dpatch, gl] = standLite(x, z, s, flat, SL),
     mead = meadow(x, z, s),
     mv = mead > 0.5 && uX < 2e-4; // a lone veteran in a meadow, about 1 per 2 ha
-   if (!mv && uDen >= cover * c) continue;
+   if (!mv && uDen >= cover * c * dpatch * 1.3 * (1 - 0.97 * gl)) continue;
    const R = S.region(x, z),
     alt = S.alt(x, z),
     slope = S.slope(x, z),
@@ -121,10 +150,13 @@ export function chunkTrees(world, S, x0, z0, size) {
    const sp = isK ? 0 : pickSpecies(uSp, aEff, water, burn);
    // edges of contrast: water, rock/steep and avalanche gullies cut p to 0 over 3-6 m; meadows by noise
    const mk = (sp === 4 ? ss(1, 2.5, water) : ss(2, 5.5, water)) * (1 - ss(0.75, 0.85, slope)) * (1 - ss(0.4, 0.7, rock)) * (1 - ss(0.3, 0.6, av));
+   // gullies: concave channels on steep ground carry no trees (snow slides down them); hollows and lower slopes are denser, ridges thinner
    let pn = c;
    if (wt) pn *= 1 - DIS.windthrow.cut * ss(DIS.windthrow.band[0], DIS.windthrow.band[1], fbm((Math.cos(windDir) * x + Math.sin(windDir) * z) / DIS.windthrow.along, (-Math.sin(windDir) * x + Math.cos(windDir) * z) / DIS.windthrow.across, 83 + s));
    if (burn) pn *= DIS.burnDensity;
-   const p = cover * pn * R.density * zf * mk * (1 - mead) * shelter(S, x, z, alt, TL, slope);
+   const sh = shelter(S, x, z, alt, TL, slope, cvo),
+    [extra, hol, rdg, tlb] = standFull(S, x, z, s, flat, TL, aT, slope, cvo[0], isK, dpatch, gl, SF),
+    p = cover * pn * R.density * zf * mk * (1 - mead) * sh * extra;
    if (mv ? mk < 0.5 : uDen >= p) continue;
    // Matern II: any candidate (passed or not) with higher priority inside this candidate's spacing blocks it
    const spc = SP[SPECIES[sp]],
@@ -146,8 +178,10 @@ export function chunkTrees(world, S, x0, z0, size) {
    if (blocked) continue;
    // size: stand maturity, edge gradient (k x 0.6-1 where p is low), veterans x1.2-1.35
    let flags = isK ? FLAG.KRUM : 0,
-    hgt = spc.h * (HT.base[0] + HT.base[1] * (HT.mature[0] + HT.mature[1] * ss(HT.matureBand[0], HT.matureBand[1], fbm(x / 150, z / 150, 61 + s)))) * Math.exp(HT.jitter * (Dr[o + 6] * 2 - 1));
+    hgt = spc.h * (HT.base[0] + HT.base[1] * (HT.mature[0] + HT.mature[1] * 0.5) /* the old 150 m maturity noise is the stand age below */) * Math.exp(HT.jitter * (Dr[o + 6] * 2 - 1));
    hgt *= HT.edge[0] + HT.edge[1] * ss(HT.edgeBand[0], HT.edgeBand[1], pn * R.density);
+   // stand age (young stands low, old ones tall), taller in hollows, shorter on ridges and wind-exposed crests, dwarfed toward the treeline, young regrowth round glades
+   hgt *= 1.2 * (0.58 + 0.62 * age) * (1 + 0.18 * hol - 0.3 * rdg) * (1 - 0.55 * tlb) * (gl > 0.02 && gl < 0.98 ? 0.6 : 1) * Math.exp(0.16 * (fr(uX * 61.3) * 2 - 1));
    if (isK) hgt = TLZ.krumHeight[0] + TLZ.krumHeight[1] * fr(uX * 91.7);
    const u2 = fr(uX * 997.13),
     u3 = fr(uX * 7717.7);
@@ -162,6 +196,7 @@ export function chunkTrees(world, S, x0, z0, size) {
     const cv = (S.M(x + 8, z) + S.M(x - 8, z) + S.M(x, z + 8) + S.M(x, z - 8) - 4 * S.M(x, z)) / 64;
     snag = cv < -0.02;
    }
+   if (!snag && !isK && age > 0.45 && fr(uX * 443.1) < 0.012) snag = true; // a few standing dead
    if (snag) {
     flags |= FLAG.SNAG;
     shape = 15 + (u2 < 0.5 ? 0 : 1);
