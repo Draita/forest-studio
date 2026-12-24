@@ -77,8 +77,12 @@ const route = (f, recv, order, deg, n, s) => {
 const sm3 = t => t + .7 * (t * t * (3 - 2 * t) - t);
 let lastAcc = null;
 const bl2 = (A, q, fx, fy) => (A[q] * (1 - fx) + A[q + 1] * fx) * (1 - fy) + (A[q + N] * (1 - fx) + A[q + N + 1] * fx) * fy;
-export function fineGrid({ h, water, lakeId, mtnH, s }) {
+let WALL = null; /* wall weight per 5 m cell (1 wall, 0 calm slope), from height.js wallRelax */
+export function fineGrid({ h, water, lakeId, mtnH, s, wall = null }) {
   const n = NF, M = n * n; const up = upsample(h); const f = Float32Array.from(up), recv = new Int32Array(M), order = new Int32Array(M), deg = new Uint8Array(M), w = new Float32Array(M), wn = new Float32Array(M), Fm = new Float32Array(M);
+  const TF = new Float32Array(NF * NF); /* talus factor per cell: calm slopes stop at about 35 degrees, walls at the old limit */
+  WALL = new Float32Array(NF * NF); if (wall) { for (let j = 0; j < NF; j++) for (let i = 0; i < NF; i++) { const a = Math.min(N - 2, i / FR | 0), b = Math.min(N - 2, j / FR | 0), fx = sm3(i / FR - a), fy = sm3(j / FR - b); WALL[j * NF + i] = bl2(wall, b * N + a, fx, fy); } } else WALL.fill(1);
+  for (let c = 0; c < NF * NF; c++) TF[c] = .52 + .48 * WALL[c];
   const g1 = mkn(110, s + 401), g2 = mkn(47, s + 402), g3 = mkn(19, s + 403);
   const SQ = new Float64Array(4001); /* acc counts whole cells: the root once per value */
   const K = 6, rounds = 2, its = 4, TAL = 1.25, NB = [1, n, n + 1, n - 1], ND = [1, 1, 1.414, 1.414].map(v => v * FCELL), LM = ND.map(v => TAL * v);
@@ -91,7 +95,7 @@ export function fineGrid({ h, water, lakeId, mtnH, s }) {
     wn[c] = bl2(WNL, q, fx, fy); /* the net keeps off the river banks */
     const gx = up[c + 1] - up[c - 1], gz = up[c + n] - up[c - n], sl = Math.sqrt(gx * gx + gz * gz) / (2 * FCELL);
     w[c] *= sstep(.08, .35, sl); if (!w[c]) continue;
-    f[c] += w[c] * 43 * Math.min(1.2, sl) * (nz(g1, i, j) - .5 + .5 * (nz(g2, i, j) - .5) + .15 * (nz(g3, i, j) - .5));
+    f[c] += w[c] * (.2 + .8 * WALL[c]) * 43 * Math.min(1.2, sl) * (nz(g1, i, j) - .5 + .5 * (nz(g2, i, j) - .5) + .15 * (nz(g3, i, j) - .5));
   }
   let na = 0; for (let c = 0; c < M; c++) if (w[c]) na++; const act = new Int32Array(na); for (let c = 0, o = 0; c < M; c++) if (w[c]) act[o++] = c; const ord = new Int32Array(M), rq = new Int32Array(M), Fo = new Float32Array(M);
   const back = k => { const d = new Float32Array(M); for (let c = 0; c < M; c++) d[c] = up[c] - f[c]; const b = blur(d, 15); for (let o = 0; o < na; o++) { const c = act[o]; f[c] += k * w[c] * b[c]; } };
@@ -103,11 +107,11 @@ export function fineGrid({ h, water, lakeId, mtnH, s }) {
     back(1);    { const kd = .08, p = Float32Array.from(f); for (let o = 0; o < na; o++) { const c = act[o]; f[c] += kd * w[c] * (p[c - 1] + p[c + 1] + p[c - n] + p[c + n] - 4 * p[c]); } }
     { const L0 = LM[0], L1 = LM[1], L2 = LM[2], L3 = LM[3], N0 = NB[0], N1 = NB[1], N2 = NB[2], N3 = NB[3]; /* the four neighbours unrolled */
     for (let p = 0; p < 1 + r; p++) for (let o = 0; o < na; o++) {
-      const c = act[o]; let fc = f[c], q = c + N0, d, e, g;
-      if (w[q]) { d = fc - f[q]; e = (d < 0 ? -d : d) - L0; if (e > 0) { g = (d < 0 ? -.25 : .25) * e; fc -= g; f[q] += g; } }
-      q = c + N1; if (w[q]) { d = fc - f[q]; e = (d < 0 ? -d : d) - L1; if (e > 0) { g = (d < 0 ? -.25 : .25) * e; fc -= g; f[q] += g; } }
-      q = c + N2; if (w[q]) { d = fc - f[q]; e = (d < 0 ? -d : d) - L2; if (e > 0) { g = (d < 0 ? -.25 : .25) * e; fc -= g; f[q] += g; } }
-      q = c + N3; if (w[q]) { d = fc - f[q]; e = (d < 0 ? -d : d) - L3; if (e > 0) { g = (d < 0 ? -.25 : .25) * e; fc -= g; f[q] += g; } }
+      const c = act[o], tf = TF[c]; let fc = f[c], q = c + N0, d, e, g;
+      if (w[q]) { d = fc - f[q]; e = (d < 0 ? -d : d) - L0 * tf; if (e > 0) { g = (d < 0 ? -.25 : .25) * e; fc -= g; f[q] += g; } }
+      q = c + N1; if (w[q]) { d = fc - f[q]; e = (d < 0 ? -d : d) - L1 * tf; if (e > 0) { g = (d < 0 ? -.25 : .25) * e; fc -= g; f[q] += g; } }
+      q = c + N2; if (w[q]) { d = fc - f[q]; e = (d < 0 ? -d : d) - L2 * tf; if (e > 0) { g = (d < 0 ? -.25 : .25) * e; fc -= g; f[q] += g; } }
+      q = c + N3; if (w[q]) { d = fc - f[q]; e = (d < 0 ? -d : d) - L3 * tf; if (e > 0) { g = (d < 0 ? -.25 : .25) * e; fc -= g; f[q] += g; } }
       f[c] = fc; } }
   }
   if (!globalThis.NOFAC) facets(f, wn, n, s);  if (!globalThis.NODOM) domes(f, wn, n, s);
@@ -142,7 +146,7 @@ function rockify(f, w, n, s) {
   const AT = new Float32Array(3 * 2048); for (let m = 0; m < 3; m++) for (let k = 0; k < 2048; k++) AT[m * 2048 + k] = 6 + 11 * hs(k, m, s + 955);
   const SHG = globalThis.RK_SH ?? 1.1, CAPS = 10;
   for (let j = 7; j < n - 7; j++) for (let c = j * n + 7, e = j * n + n - 7, i = 7; c < e; c++, i++) {
-    const q = w[c] * HOLD[c]; if (!q) continue;
+    const q = w[c] * HOLD[c] * WALL[c]; if (!q) continue;
     if (Math.abs(f[c + 2] - f[c - 2]) + Math.abs(f[c + 2 * n] - f[c - 2 * n]) < 9) continue; /* a slope of .6 needs 12 m over 4 cells (|gx| + |gz| >= hypot); 9 m lets the noisy ones through */
     const gx = (f[c + 3] - f[c - 3]) * .6667, gz = (f[c + 3 * n] - f[c - 3 * n]) * .6667, gl = Math.sqrt(gx * gx + gz * gz), sl = gl / (4 * FCELL), st = (sl < .6 ? 0 : sl > 1 ? 1 : sstep(.6, 1, sl)) * q; if (st < .02) continue;
     const v = f[c]; let r = v;
@@ -306,9 +310,9 @@ function faces(f, w, n, s, mtnH) {
     { const j1 = 12 * vn(X / 3200, Z / 3200, s + 97), d1 = ((SX[o] - j1) % 12 + 18) % 12 - 6, d2 = ((SX[o] - j1 - 5) % 12 + 18) % 12 - 6, dj = Math.abs(d1) < Math.abs(d2) ? d1 : d2; SX[o] -= .8 * Math.max(-2, Math.min(2, dj)) * HOLD[c]; }
     /* a crest is not carved into fins: where the ground is convex over 20 m the chutes fade out, so no row of teeth stands on the ridge line */
     const cv = (L[o - 1] + L[o + 1] + L[o - g] + L[o + g]) / 4 - h, crest = globalThis.CRESTK === 0 ? 1 : 1 - .65 * sstep(CK0, CK1, -cv) * HOLD[c];
-    md[o] = w[c] * sstep(.3, .6, sl) * sstep(200, 380, h) * crest * sstep(.1, .3, vn(X / 260, Z / 260, s + 91)) * (1 - HOLD[c] * (1 - sstep(.42, .56, vn(X / 210, Z / 210, s + 96)) * sstep(.3, .5, hs(Math.floor((h + .16 * X - .11 * Z) / 34), Math.floor((X * .8 + Z * .6) / 95), s + 98)))) * (48 + 30 * vn(X / 150, Z / 150, s + 92));
+    md[o] = w[c] * sstep(.3, .6, sl) * sstep(200, 380, h) * crest * ((1 - WALL[c]) * (3 + 5 * vn(X / 130, Z / 130, s + 92)) + WALL[c] * sstep(.1, .3, vn(X / 260, Z / 260, s + 91)) * (1 - HOLD[c] * (1 - sstep(.42, .56, vn(X / 210, Z / 210, s + 96)) * sstep(.3, .5, hs(Math.floor((h + .16 * X - .11 * Z) / 34), Math.floor((X * .8 + Z * .6) / 95), s + 98)))) * (48 + 30 * vn(X / 150, Z / 150, s + 92)));
     /* buttresses: wide gullies (one every 150-250 m, 20-60 m deep) that die out toward the summit */
-    mg[o] = crest * w[c] * sstep(.4, .65, sl) * sstep(350, 500, h) * (1 - .9 * sstep(.55, .95, h / mtnH)) * sstep(.05, .3, vn(X / 420, Z / 420, s + 93)) * (30 + 50 * vn(X / 300, Z / 300, s + 94));
+    mg[o] = WALL[c] * crest * w[c] * sstep(.4, .65, sl) * sstep(350, 500, h) * (1 - .9 * sstep(.55, .95, h / mtnH)) * sstep(.05, .3, vn(X / 420, Z / 420, s + 93)) * (30 + 50 * vn(X / 300, Z / 300, s + 94));
   }
   const bil = (T, x, y) => { const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, o = (yi & 255) * 256 + (xi & 255), o1 = (xi + 1 & 255) - (xi & 255), o2 = ((yi + 1 & 255) - (yi & 255)) * 256; return (T[o] * (1 - fx) + T[o + o1] * fx) * (1 - fy) + (T[o + o2] * (1 - fx) + T[o + o2 + o1] * fx) * fy; };
   /* per 20 m block (4 x 4 cells): mask and fall-line angle blend bilinear from the block corners (a nearest read leaves 20 m steps wherever the depth or the direction changes: dark staircase lines);
@@ -372,7 +376,7 @@ function trunks(f, acc, w, n, s, mtnH) {
   let any = false;
   for (let b = 3; b < g - 3; b++) for (let a = 3; a < g - 3; a++) {
     const o = b * g + a, v = A[o]; if (v <= 60) continue; const c = b * G * n + a * G, h = f[c]; if (h < 350 || !w[c]) continue;
-    const gx = (f[c + 4] - f[c - 4]) / (8 * FCELL), gz = (f[c + 4 * n] - f[c - 4 * n]) / (8 * FCELL), sl = Math.sqrt(gx * gx + gz * gz), st = (sl < .6 ? 0 : sl > .95 ? 1 : sstep(.6, .95, sl)) * w[c] * HOLD[c] * (1 - .8 * sstep(.8, .97, h / mtnH)); if (!st) continue;
+    const gx = (f[c + 4] - f[c - 4]) / (8 * FCELL), gz = (f[c + 4 * n] - f[c - 4 * n]) / (8 * FCELL), sl = Math.sqrt(gx * gx + gz * gz), st = (sl < .6 ? 0 : sl > .95 ? 1 : sstep(.6, .95, sl)) * w[c] * HOLD[c] * WALL[c] * (1 - .8 * sstep(.8, .97, h / mtnH)); if (!st) continue;
     if (v > 450) D1[o] = Math.min(45, 2.2 * Math.sqrt(v)) * st; else D2[o] = Math.min(20, 1.7 * Math.sqrt(v)) * st; any = true;
   }
   if (!any) return;
@@ -386,7 +390,7 @@ function couloirs(f, acc, w, n, s, mtnH) {
     const a = acc[c]; if (a < 3 || !w[c]) continue; const h = f[c]; if (h < 350) continue;
     const gx = f[c + 1] - f[c - 1], gz = f[c + n] - f[c - n], sl = Math.sqrt(gx * gx + gz * gz) / (2 * FCELL), st = sstep(.75, 1.05, sl); if (!st) continue;
     const on = sstep(.2, .45, nz(g2, i, j)); if (!on) continue;
-    D[c] = Math.min(25, 3.2 * Math.sqrt(a)) * st * on * (.55 + .9 * nz(g3, i, j)) * w[c] * (1 - .8 * sstep(.8, .97, h / mtnH)); any = true;
+    D[c] = Math.min(25, 3.2 * Math.sqrt(a)) * st * on * (.3 + .7 * WALL[c]) * (.55 + .9 * nz(g3, i, j)) * w[c] * (1 - .8 * sstep(.8, .97, h / mtnH)); any = true;
   }
   if (!any) return; const B = blur(D, 1);
   for (let c = 0; c < M; c++) if (B[c] > 0) f[c] -= Math.min(25, 4.5 * B[c]);

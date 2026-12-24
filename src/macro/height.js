@@ -64,6 +64,47 @@ function mkFill(n) {
     return { f, recv, order };
   };
 }
+/* Walls and slopes. The eroded ground is steep nearly everywhere; real glaciated ranges are calm (repose slopes of 30-38 degrees, scree fans at the foot) with the steep ground
+   concentrated in whole walls. Per 200-400 m region a rock-strength noise (and big-scale steepness, altitude, the peaks' surroundings) decides wall (1) or slope (0). Outside the walls
+   the ground is relaxed to the angle of repose (talus .68, 34 degrees, a little varied): material moves down to the foot, where it lies as an apron. Walls keep their slopes. The 450 m
+   window stays as it is. Returns the wall weight (0..1) for the 5 m stage, which keeps its small detail off the calm ground. */
+export function wallRelax(h, n, peaks, s, mtnH) {
+  const M = n * n, Lp = blur(h, n, 5), sL = slopeGrid(Lp, n), W = new Float32Array(M), T = new Float32Array(M), TH = globalThis.WTH ?? .68;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const c = j * n + i, x = i * CELL - HALF, z = j * CELL - HALF, rs = .65 * vn(x / 420 + 7.1, z / 420, s + 160) + .35 * vn(x / 170, z / 170 + 3, s + 161);
+    W[c] = Math.max(sstep(TH - .04, TH + .04, rs) * sstep(.4, .7, sL[c]) * sstep(450, 800, h[c]), sstep(.62, .74, h[c] / mtnH));
+  }
+  for (const p of peaks) for (let j = Math.max(0, px2(p.z - 450) | 0); j <= Math.min(n - 1, px2(p.z + 450) | 0); j++) for (let i = Math.max(0, px2(p.x - 450) | 0); i <= Math.min(n - 1, px2(p.x + 450) | 0); i++) { const d = Math.hypot(i * CELL - HALF - p.x, j * CELL - HALF - p.z), c = j * n + i; W[c] = Math.max(W[c], 1 - sstep(250, 450, d)); }
+  const Ws = blur(W, n, 2);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const c = j * n + i, x = i * CELL - HALF, z = j * CELL - HALF, w = Math.min(1, Ws[c] * 1.6); Ws[c] = w;
+    const win = 1 - sstep(450, 700, Math.max(Math.abs(x), Math.abs(z))); /* the opening window stays */
+    T[c] = (.64 + .09 * (2 * vn(x / 110, z / 110, s + 162) - 1) + .07 * (2 * vn(x / 320 + 3.3, z / 320, s + 163) - 1) + w * (4 - .66)) + win * 50;
+  }
+  const q = NB.map(b => b[1] * n + b[0]);
+  const thermal = passes => {
+  for (let pass = 0; pass < passes; pass++) {
+    let moved = 0;
+    for (let j = 1; j < n - 1; j++) for (let c = j * n + 1, e = c + n - 2; c < e; c++) {
+      const tc = T[c]; let v = h[c];
+      for (let k = 0; k < 8; k++) { const d = v - h[c + q[k]] - tc * ND[k]; if (d > 0) { v -= .25 * d; h[c + q[k]] += .25 * d; moved++; } }
+      h[c] = v;
+    }
+    if (moved < 40) break;
+  }
+  };
+  thermal(globalThis.WPASS ?? 70);
+  /* a repose slope is a plane: give the calm ground its spurs, gullies and bowls back (ridged noise from 70 m to 900 m, stronger where the ground is steeper), then relax again so no slope passes repose */
+  if (!globalThis.NOWNOISE) { const R = (x, z, sd) => 1 - Math.abs(2 * vn(x, z, s + sd) - 1);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const c = j * n + i, x = i * CELL - HALF, z = j * CELL - HALF, k = (1 - Ws[c]) * sstep(.12, .4, sL[c]) * (1 - sstep(450, 700, Math.max(Math.abs(x), Math.abs(z))) * 0 - (1 - sstep(450, 700, Math.max(Math.abs(x), Math.abs(z))))); if (k < .01) continue;
+      h[c] += k * (7 * (R(x / 70, z / 70, 170) - .5) + 14 * (R(x / 170 + 4, z / 170, 171) - .5) + 28 * (R(x / 400, z / 400 + 7, 172) - .5) + 40 * (R(x / 900 + 2, z / 900, 173) - .5)) * (globalThis.WNA ?? 2.2);
+    }
+    thermal(globalThis.WPASS2 ?? 8); }
+  for (let i = 0; i < n; i++) { h[i] = h[n + i]; h[M - 1 - i] = h[M - 1 - n - i]; h[i * n] = h[i * n + 1]; h[i * n + n - 1] = h[i * n + n - 2]; }
+  globalThis.DBGW?.(Ws);
+  return Ws;
+}
 export const accum = (fl, n) => { const acc = new Float32Array(n * n).fill(1), { recv, order } = fl; for (let k = order.length - 1; k >= 0; k--) { const c = order[k], r = recv[c]; if (r >= 0) acc[r] += acc[c]; } return acc; };
 const slopeGrid = (h, n) => { const o = new Float32Array(n * n); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const c = j * n + i, a = h[j * n + Math.min(n - 1, i + 1)] - h[j * n + Math.max(0, i - 1)], b = h[Math.min(n - 1, j + 1) * n + i] - h[Math.max(0, j - 1) * n + i], sx = i === 0 || i === n - 1 ? 1 : 2, sz = j === 0 || j === n - 1 ? 1 : 2; o[c] = Math.hypot(a / (sx * CELL), b / (sz * CELL)); } return o; };
 /* box blur, clamped edges, two passes. Running sums: the window holds at most 2r+1 float32 values, so every sum is exact in a double and the result is the same bits as summing each window afresh */
@@ -134,7 +175,8 @@ export function macroGrid(world = {}) {
      by that pattern over `its` steps while every cell cuts into its D8 receiver with a drainage-area law (implicit, receivers first), so channels branch, concave valleys form and ridges
      sharpen where drainage is small; a small diffusion keeps hillslopes smooth. The result is rescaled to the formula's top so peak heights and dominance hold. */
   t = performance.now(); let acc, trunk; const EROD = world.erode !== false;
-  if (EROD) { const uf = upliftField(n, CELL, HALF, s, hs, vn); h = erode({ n, CELL, fill, accum, U: uf.U, h0: uf.h0, mtnH, ero, s, hs, vn }); trunk = uf.trunk; ridgeGrid(h, n, CELL, HALF, s); ridgeGrid(h, n, CELL, HALF, s + 9, 20, 170, 0.04, 0.3); findPeaks(h, n, CELL, HALF, peaks, mtnH); }
+  let wallM = null;
+  if (EROD) { const uf = upliftField(n, CELL, HALF, s, hs, vn); h = erode({ n, CELL, fill, accum, U: uf.U, h0: uf.h0, mtnH, ero, s, hs, vn }); trunk = uf.trunk; ridgeGrid(h, n, CELL, HALF, s); ridgeGrid(h, n, CELL, HALF, s + 9, 20, 170, 0.04, 0.3); findPeaks(h, n, CELL, HALF, peaks, mtnH); if (!globalThis.NOWALLS) wallM = wallRelax(h, n, peaks, s, mtnH); }
   else {
   t = performance.now(); const rounds = 12, per = Math.round((18 + 14 * ero)), its = rounds * per, kE = .006 * (.5 + ero), hf = Float32Array.from(h); let hfMax = 0;
   for (let c = 0; c < M; c++) { hfMax = Math.max(hfMax, hf[c]); h[c] = 150 + .3 * (hf[c] - 150); }
@@ -218,7 +260,7 @@ export function macroGrid(world = {}) {
       const inC = new Set(comp); let out = -1, ol = 1e9; for (const c of comp) { const r = recv[c]; if (r >= 0 && !inC.has(r) && filled[c] < ol) { ol = filled[c]; out = r; } } if (out < 0) continue;
       const cx = (sx / comp.length) * CELL - HALF, cz = (sz / comp.length) * CELL - HALF, ox = (out % n) * CELL - HALF, oz = (out / n | 0) * CELL - HALF, od = Math.hypot(ox - cx, oz - cz) || 1;
       let keep = false; for (const p of peaks) { const dx = p.x - cx, dz = p.z - cz, d = Math.hypot(dx, dz); if (d > 4500 || d < 1) continue; if (-((ox - cx) * dx + (oz - cz) * dz) / od / d < Math.cos(1.3)) continue; if (los(raw, cx, cz, lv + 3, p.x, p.z, p.h)) { keep = true; break; } }
-      if (!keep) keep = hs(out, 7, s) < .25;
+      if (!keep) keep = hs(out, 7, s) < (globalThis.LKP ?? 0); if (lv > (globalThis.LKMAX ?? 300)) keep = false; /* noise basins on the calm slopes are no lakes */
       if (!keep) { for (const c of comp) h[c] = f2[c]; continue; }
       for (const c of comp) lakeId[c] = lakes.length; for (const c of comp) h[c] = raw[c];
       lakes.push({ x: cx, z: cz, r: Math.sqrt(comp.length * CELL * CELL / Math.PI), level: lv, outlet: out });
@@ -265,7 +307,7 @@ export function macroGrid(world = {}) {
   }
   for (let c = 0; c < M; c++) h[c] = Math.min(h[c], mtnH);
   lap('9 derived', t);
-  t = performance.now(); const hf = EROD ? fineGrid({ h, water, lakeId, mtnH, s }) : null; lap('10 fine', t);
+  t = performance.now(); const hf = EROD ? fineGrid({ h, water, lakeId, mtnH, s, wall: wallM }) : null; lap('10 fine', t);
   t = performance.now(); const rl = riverLines(rivers, makeHAt(h, n, CELL, HALF)); if (hf) carveRivers(hf, rivers, rl); lap('11 river beds', t);
   let hh = 2166136261 >>> 0; for (const a of [h, ...(hf ? [hf] : []), flow, scree, avalanche, rock, water]) { const u = new Uint32Array(a.buffer); for (let k = 0; k < u.length; k++) hh = Math.imul(hh ^ u[k], 16777619) >>> 0; }
   hh = Math.imul(hh ^ lakes.length * 977 ^ rivers.length * 131 ^ knolls.length * 7 ^ peaks.length, 16777619) >>> 0;
