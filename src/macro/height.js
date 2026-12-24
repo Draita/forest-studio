@@ -209,6 +209,12 @@ function findLakes({ h, n, raw, filled, f2, recv, peaks, s, lakeId, lakes }) {
       const far = Math.max(Math.abs(cx), Math.abs(cz)) > 900; /* the opening window keeps the old rule */
       if (!keep) keep = hs(out, 7, s) < (far ? (globalThis.LKP ?? 0) : .25); if (far && lv > (globalThis.LKMAX ?? 300)) keep = false; /* noise basins on the calm slopes are no lakes */
       if (!keep) { for (const c of comp) h[c] = f2[c]; continue; }
+      /* a lake's long arms one cell wide are pooled brooks: diagonal chains of single cells that drew as strings of pits. Only what lies within two cells of a 2 x 2 block of lake is lake, the arms stay brook beds; the
+         lakes of the opening window keep every cell */
+      if (far) {
+        let wide = new Set(comp.filter(c => [1, -1].some(a => [n, -n].some(b => inC.has(c + a) && inC.has(c + b) && inC.has(c + a + b))))); for (let p = 0; p < 2; p++) wide = new Set(comp.filter(c => wide.has(c) || NB.some(b => wide.has(c + b[1] * n + b[0]))));
+        for (const c of comp) h[c] = f2[c]; if (wide.size < 50) continue; comp.length = 0; comp.push(...wide);
+      }
       for (const c of comp) lakeId[c] = lakes.length; for (const c of comp) h[c] = raw[c];
       lakes.push({ x: cx, z: cz, r: Math.sqrt(comp.length * CELL * CELL / Math.PI), level: lv, outlet: out });
     }
@@ -234,12 +240,19 @@ function screeFans(h, n, slope, order) {
   for (let c = 0; c < M; c++) scree[c] = Math.min(1, scree[c] * .5);
   return scree;
 }
-function floorRelief(h, n, slope, water, s) {
+/* the cells of a brook (over 40 cells drain through them), but none within 8 cells of a lake of the opening window (findLakes): the banks there keep their slope */
+function brookBeds(n, flow, lakeId, lakes) {
+  const o = Uint8Array.from(flow, f => (f >= 40 ? 1 : 0)), R = 8;
+  for (let c = 0; c < n * n; c++) if (lakeId[c] >= 0 && Math.max(Math.abs(lakes[lakeId[c]].x), Math.abs(lakes[lakeId[c]].z)) <= 900) for (let b = -R; b <= R; b++) for (let a = -R; a <= R; a++) { const i = c % n + a, j = (c / n | 0) + b; if (i >= 0 && j >= 0 && i < n && j < n) o[j * n + i] = 0; }
+  return o;
+}
+function floorRelief(h, n, slope, water, s, bed) {
   /* floors: fill and flattening leave dead-level plains; add a few metres of undulation plus a slight fall toward water, only where the slope is tiny and clear of lakes/rivers */
   const sm1 = blur(h, n, 2), u0 = cellNoise(n, 30, s + 61), u1 = cellNoise(n, 14, s + 63, 4.4), u2 = cellNoise(n, 8, s + 64, -2.7, 1.9);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const c = j * n + i, w = water[c]; if (w <= 0) continue; const wd = sstep(0, 25, w), m = (1 - sstep(.03, .1, slope[c])) * wd, sm = (1 - sstep(.15, .35, slope[c])) * wd; if (!m && !sm) continue;
-    h[c] += .8 * sm * (sm1[c] - h[c]) + m * (8 * (gv(u0, i, j) - .5) + 5 * (gv(u1, i, j) - .5) + 3 * (gv(u2, i, j) - .5) + .04 * Math.min(w, 99));
+    /* a brook's bed (over 40 cells drain through it) is not lifted to its banks: between two banks the slope across it cancels, so every second cell of its D8 staircase passed for a floor: a row of round pits 40 m apart */
+    const up = sm1[c] - h[c]; h[c] += .8 * sm * (bed[c] && up > 0 ? 0 : up) + m * (8 * (gv(u0, i, j) - .5) + 5 * (gv(u1, i, j) - .5) + 3 * (gv(u2, i, j) - .5) + .04 * Math.min(w, 99));
   }
 }
 /* long planar slopes: on gentle ground every hump of 40-200 m is cut down toward the mean slope around it, channels stay (the valley sides read as round pillows). The steepness is the mean over
@@ -250,6 +263,13 @@ function planarSlopes(h, n, water) {
     for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const c = j * n + i; st[c] = hyp(h[c + 1] - h[c - 1], h[c + n] - h[c - n]) / (2 * CELL); }
     const sb = blur(st, n, 6); for (let c = 0; c < M; c++) st[c] = (1 - sstep(.45, .72, sb[c])) * (water[c] > 0 ? sstep(0, 40, water[c]) : 0);
     for (const [r, k] of [[5, .8], [3, .85], [2, .85]]) { const b = blur(blur(h, n, r), n, r); for (let c = 0; c < M; c++) { const d = h[c] - b[c]; if (d > 0) h[c] -= k * d * st[c]; } }
+}
+/* a brook that steps diagonally over the 20 m grid is a chain of pits between two banks once the grid is read smooth: the lower of the two corner cells at each such step goes down to the bed */
+function joinBeds(h, n, recv, bed, lakeId) {
+  for (let c = 0; c < n * n; c++) {
+    const r = recv[c]; if (r < 0 || !bed[c] || lakeId[r] >= 0) continue; const di = r % n - c % n, dj = (r / n | 0) - (c / n | 0); if (!di || !dj) continue;
+    const a = c + di, b = c + dj * n, q = h[a] < h[b] ? a : b, m = (h[c] + h[r]) / 2; if (lakeId[q] < 0 && h[q] - m > 2) h[q] = m;
+  }
 }
 const foldHash = (h, u) => { for (let k = 0; k < u.length; k++) h = Math.imul(h ^ u[k], 16777619); return h >>> 0; };
 
@@ -376,8 +396,8 @@ export function macroGrid(world = {}) {
   for (let c0 = 0; c0 < M; c0++) { if (slope[c0] < .58 || flow[c0] < 8 || flow[c0] > 600 || avalanche[c0]) continue; let c = c0, calm = 0; for (let st = 0; st < 150 && c >= 0 && calm < 3; st++) { avalanche[c] = 1; for (const k of [3, 4, 1, 6]) { const q = c + NB[k][1] * n + NB[k][0]; if (q >= 0 && q < M && !avalanche[q]) avalanche[q] = .5; } calm = slope[c] < .2 ? calm + 1 : 0; c = recv[c]; } }
   const scree = screeFans(h, n, slope, order);
   const rock = new Float32Array(M); for (let c = 0; c < M; c++) rock[c] = sstep(.65, .95, slope[c]);
-  floorRelief(h, n, slope, water, s);
-  if (EROD) planarSlopes(h, n, water);
+  const bed = brookBeds(n, flow, lakeId, lakes); floorRelief(h, n, slope, water, s, bed);
+  if (EROD) { planarSlopes(h, n, water); joinBeds(h, n, recv, bed, lakeId); }
   for (let c = 0; c < M; c++) h[c] = Math.min(h[c], mtnH);
   lap('9 derived', t);
   t = performance.now(); const hf = EROD ? fineGrid({ h, water, lakeId, mtnH, s, wall: wallM }) : null; lap('10 fine', t);

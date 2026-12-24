@@ -1,6 +1,6 @@
 /* node tools/graph/macro-belt-check.mjs [step m]: the large-scale structure of the forest on the 10 km map, from canopyAt (the same density the trees and the shader follow): over the ground under the
    treeline outside the flat floors (slope < 0.1): the share with cover > 0.5 (closed), the share of the closed ground that lies in belts at least 200 m wide (still closed after an erosion by 100 m); the closed share counts gaps under 120 m (tracks, glades) as closed,
-   the share by aspect (north / south) and by altitude band, and the mean cover over the 60 m opening view's disc (scene (0,0), 600 m). Same world as macro-canopy-look. */
+   the share by aspect (north / south) and by altitude band, and the mean cover over the 60 m opening view's disc (scene (0,0), 600 m). Same world as macro-aerial-check. */
 import { macroGrid } from '../../src/macro/height.js';
 import { sampler, pickWindow } from '../../src/macro/sample.js';
 import { canopyAt } from '../../src/macro/canopy.js';

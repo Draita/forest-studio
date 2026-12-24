@@ -10,10 +10,10 @@ import { macro, mx, onMacro, onShade } from './world.js';
 import { MF } from './field.js';
 import { N, HALF, CELL, plain } from './height.js';
 import { ringTrace, shadowK } from './ring.js';
-import { riverNodes } from './riverPaint.js';
+import { riverNodes, pixelM } from './riverPaint.js';
 import { rockTrace, rocksFollow } from './rockMesh.js';
 import { floorNodes, floorFollow } from './floor.js';
-import { canopyJob, CM, CMJ, CROWNS, onCrowns } from './canopy.js';
+import { canopyJob, CM, CMJ, CROWNS, onCrowns, farCrown } from './canopy.js';
 import { S as AS } from '../state.js';
 import { farTreeShadow } from './farShadow.js';
 import { AS as ASSETS } from '../lib/tex.js';
@@ -121,12 +121,12 @@ export const macroLit = () => {
  shTex ??= shadowTex();
  return shade(texture(shTex)).mul(slopeF()).mul(macroBright).mul(skyLitFactor(wxu, wzu));
 };
-const FAR = LOD.canopy; /* canopy fade-in, m from the camera: from where the mid tier starts to thin (LOD.far, 1.5 km) to 200 m past where its trees are gone (LOD.fade, forest.js), 1.3 km soft, so the painted forest fills in what the thinned trees leave and no single dark tree stands on bare snow */
+const FAR = LOD.canopy; /* canopy fade-in, m from the camera: whole before the mid tier's trees fade out (LOD.fade, forest.js), as they are thinned to LOD.farKeep on the way there, so the painted forest fills in what the thinned trees leave */
 const CSNOW = vec3(0.8, 0.84, 0.9); /* canopy.js SNOW */
 const CL = LOD.canopyLook; /* the far canopy's look (presets/lod.json canopyLook) */
 /* the crown colours (canopy.js CROWNS: the mid tier's bake means once it has them), uniforms so a new bake recolours the far canopy without a chunk rebuild */
 const CRU = { con: uniform(new THREE.Color()), brd: uniform(new THREE.Color()), sng: uniform(new THREE.Color()) };
-const setCRU = C => Object.keys(CRU).forEach(k => CRU[k].value.setRGB(...C[k]));
+const setCRU = C => { const F = farCrown(C); Object.keys(CRU).forEach(k => CRU[k].value.setRGB(...F[k])); };
 setCRU(CROWNS);
 onCrowns(setCRU);
 const NOREL = (() => { try { return localStorage.getItem('noRel') === '1'; } catch { return false; } })();
@@ -242,7 +242,7 @@ const mkMat = () => {
    map, coat and glow on snow, and has no canopy tier (no cf attribute).
    tr: colour only, for the path tracer's map (tracer.js): a uniform with the render camera's position; the light is left to the tracer (no baked sun shadow or steep-face shade) */
 /* bake prefilter means (tools/graph/macro-bakefilter-check.mjs checks them): the average of the term that fades to it when its period is under ~2 texels of the tracer's bake */
-const BF_lich = 0.0334, BF_wet = 0.0115, BF_jh = 0.3253, BF_crown = 0.5258;
+const BF_lich = 0.0334, BF_wet = 0.0115, BF_jh = 0.3253;
 export const groundNodes = (m, win, tr, tx) => {
  /* tx: the bake's texel size in m (a uniform, tracer.js): a term finer than ~2 texels is one sample per texel (aliasing the denoiser then guesses at), so it fades to its mean over 2-4 texels of its period; Live has none */
  const toMean = (v, mean, per) => (tx ? mix(float(mean), v, smoothstep(tx.mul(2), tx.mul(4), float(per))) : v);
@@ -258,30 +258,15 @@ export const groundNodes = (m, win, tr, tx) => {
  const texG = (T, uv, cond, k) => Fn(() => { const u = uv.toVar(), dx = dFdx(u).toVar(), dy = dFdy(u).toVar(), kk = k ? k.toVar() : null, r = vec4(0).toVar(); If(cond, () => { r.assign(texture(T, u).grad(kk ? dx.mul(kk) : dx, kk ? dy.mul(kk) : dy)); }); return r; })();
  const rd = (T, uv, cond, k) => (cond || k ? texG(T, uv, cond ?? dist.greaterThanEqual(0), k) : texture(T, uv));
  const dCam = length(positionWorld.xz.sub((tr ?? cameraPosition).xz)),
-  far = smoothstep(FAR[0], FAR[1], dCam),
+  FD = tr ? LOD.canopyTr : FAR, /* Render mode keeps every tree to 2.6 km (forestPT.js), so its paint comes in later than Live's, whose trees thin out from the camera on */
+  far = smoothstep(FD[0], FD[1], dCam),
   Pm = positionWorld.add(vec3(wxu, 0, wzu)),
-  cm = win ? vec4(0, 0, 0, 0) : ((shTex ??= shadowTex()), texture(shTex).sample(mapUV(Pm.x, Pm.z))), /* G cover, B conifer share, A snag share (canopy.js canopyJob) at 8 m */
-  /* ragged stand edges: the cover threshold swings with 40 m and 11 m noise, so a stand's edge, a glade or a lone crown shows where the 8 m map only has a ramp. Dense ground (cover ~0.9) stays solid */
-  farC = dCam.greaterThan(FAR[0]), /* cov = cEff * far is exactly 0 up to FAR[0]: the crown's noises are only drawn past it */
-  cnb = gc(farC, () => mx_noise_float(vec3(Pm.x.div(38), 1.7, Pm.z.div(38))).mul(0.7).add(mx_noise_float(vec3(Pm.x.div(11), 4.1, Pm.z.div(11))).mul(0.3))),
-  cthr = cnb.mul(CL.edge[1]).add(0.5),
-  cEff = smoothstep(cthr.sub(CL.edge[0]), cthr.add(CL.edge[0]), cm.g),
-  /* crowns: a lit top, dark between them (worley cells of ~6 m, more gap where the cover is thin); past gapFade they average out (sub-pixel) */
-  gapS = toMean(smoothstep(0.12, 0.7, gc(farC, () => mx_worley_noise_float(Pm.xz.div(CL.crown)))), BF_crown, CL.crown).add(cm.g.oneMinus().mul(0.35)).min(1),
-  gapM = mix(float((CL.gap[0] + CL.gap[1]) * 0.5), mix(float(CL.gap[1]), float(CL.gap[0]), gapS), smoothstep(CL.gapFade[0], CL.gapFade[1], dCam).oneMinus()),
-  darkK = mix(float(1), float(CL.dark), smoothstep(CL.darkFrom[0], CL.darkFrom[1], dCam)),
-  dry = (c, k) => c.sub(CSNOW.mul(CL.snowOut)).max(0).div(1 - CL.snowOut).mul(k * (1 - CL.snow)).add(CSNOW.mul(CL.snow)), /* a crown's snow out (the mid tier's carry ~18 %), a dusting back */
-  /* per stand: the crowns' tone swings +-CL.stand[0] over CL.stand[1] m, and patches of larch / bare broadleaf (browner) over CL.brown[1] m */
-  standK = float(1).add(gc(farC, () => mx_noise_float(vec3(Pm.x.div(CL.stand[1]), 9.3, Pm.z.div(CL.stand[1]))).mul(CL.stand[0] / 0.7))),
-  brownK = smoothstep(CL.brown[2], CL.brown[2] + 0.25, gc(farC, () => mx_noise_float(vec3(Pm.x.div(CL.brown[1]), 5.7, Pm.z.div(CL.brown[1])))).add(0.5)),
-  crown0 = mix(mix(dry(CRU.brd, CL.brdK), dry(CRU.con, 1), cm.b), dry(CRU.sng, 1), cm.a).mul(gapM).mul(darkK).mul(standK),
-  crown = mix(crown0, crown0.mul(vec3(1.35, 1.0, 0.62)), brownK.mul(CL.brown[0])), /* browner, a little lighter in red */
-  cov = cEff.mul(far);
+  cm = win ? vec4(0, 0, 0, 0) : ((shTex ??= shadowTex()), texture(shTex).sample(mapUV(Pm.x, Pm.z))); /* G cover, B conifer share, A snag share (canopy.js canopyJob) at 8 m */
  /* sub-grid detail (world space, so it holds still when the camera moves; each octave fades out before it goes sub-pixel): ridged noise breaks the 20 m grid's
     smooth slopes into ribs and gullies (bump), and decides where the snow cover sheds to dark rock: faces over ~30 deg, sharp-edged, with snow kept in the
     gullies and on ledges. Snow reads blue-white under a grey sky, rock stays dark. */
  const P = positionWorld.add(vec3(wxu, 0, wzu)),
-  rv = win ? { water: float(0), ice: float(0), paint: float(0) } : riverNodes(P),
+  rv = win ? { water: float(0), ice: float(0), paint: float(0) } : riverNodes(P, tx),
   rw = rv.water, rp = rv.paint, /* rw: open river water, dark and smooth; rp: everything the river paints over the ground (water and gravel bars, riverPaint.js): no rock, snow coat or glow there */
   dist = length(positionWorld.sub(tr ?? cameraPosition)),
   fd = (a, b) => smoothstep(a, b, dist).oneMinus(),
@@ -301,6 +286,34 @@ export const groundNodes = (m, win, tr, tx) => {
   /* the 240 m neighbours only feed nc, and nc only the rock line inside 1100 m */
   gatc = (ox, oz) => rd(grTex ??= gradTex(), vec2(positionWorld.x.add(wxu).add(ox).add(HALF).div(CELL).add(0.5).div(N), positionWorld.z.add(wzu).add(oz).add(HALF).div(CELL).add(0.5).div(N)), dist.lessThan(1100)).xy,
   coh = dot(gdir(gr), gdir(gatc(240, 0))).min(dot(gdir(gr), gdir(gatc(-240, 0)))).min(dot(gdir(gr), gdir(gatc(0, 240)))).min(dot(gdir(gr), gdir(gatc(0, -240)))),
+  /* the far canopy. The cover share c of the map is drawn as crowns against snow: a point is crown where c beats a noise U that is even over 0..1, so the area share stays c at every size and a stand thins out into
+     clumps and single trees where c runs out (a smooth threshold of c drew flat patches with one soft edge, like moss). The noise is as big as crowns near by (CL.grain[0] m) and never under CL.grain[1] pixels: two octaves of a
+     doubling series, cross-faded by the pixel's footprint on this slope, both fixed in the world, so it is grain at any distance and does not crawl. Turned 37 degrees off the grid and cut between the noise's own lattice planes,
+     where it is zero (the 38 m noise that stood here lay square on the map: rows of round holes 38 m apart). Under it a 90 m swing (CL.edge) for the stand edges, faded out before it is a few pixels */
+  farC = dCam.greaterThan(FD[0]), /* cov is exactly 0 up to FD[0]: the crown's noises are only drawn past it */
+  Qx = Pm.x.mul(0.8).sub(Pm.z.mul(0.6)), Qz = Pm.x.mul(0.6).add(Pm.z.mul(0.8)),
+  sinV = dot(vec3(gr.x.negate(), 1, gr.y.negate()).normalize(), (tr ?? cameraPosition).sub(positionWorld).div(dist)).max(0.2), /* the sine of the view over the slope */
+  pixC = tx ? float(tx) : pixelM(dist).div(sinV),
+  oct = pixC.mul(CL.grain[1] / CL.grain[0]).max(1).log2(), oI = oct.floor(), oF = oct.sub(oI), oS = CL.grain[0],
+  gO = k => gc(farC, () => { const o = oI.add(k), s = o.exp2().mul(oS); return mx_noise_float(vec3(Qx.div(s), o.mul(7).add(0.5), Qz.div(s))); }),
+  eW = smoothstep(9, 22, pixC).oneMinus().mul(CL.edge[1]),
+  cnb = gO(0).mul(oF.oneMinus()).add(gO(1).mul(oF)).div(oF.mul(oF).add(oF.oneMinus().mul(oF.oneMinus())).sqrt()).add(gc(farC, () => mx_noise_float(vec3(Qx.div(CL.edge[2]), 1.5, Qz.div(CL.edge[2])))).mul(eW)).div(eW.mul(eW).add(1).sqrt()),
+  cU = smoothstep(-0.557, 0.557, cnb), /* +-2.1 of the noise's 0.265 deviation: its own distribution, so U is even */
+  /* the share of crown in view: the map's cover is the plan's, a slanting view meets the trees' sides and less of the snow between them, 1 - (1 - c) ^ (1 + CL.side cot(view)); leafless crowns let snow through (CL.bare). No cover
+     stays none, a closed stand is CL.full crown. The fade-in with distance is in the share, so the paint comes in crown by crown and not as a grey veil over the snow */
+  covV = cm.g.mul(mix(float(CL.bare), float(1), cm.b)).min(0.98).oneMinus().pow(sinV.mul(sinV).oneMinus().max(0).sqrt().div(sinV).mul(CL.side).add(1)).oneMinus(),
+  covC = covV.mul(far).mul(CL.full + 2 * CL.edge[0]).sub(CL.edge[0]),
+  cEff = smoothstep(cU.sub(CL.edge[0]), cU.add(CL.edge[0]), covC),
+  /* the crowns' tone: snowy rims and lit tops where a clump ends, dark deep inside it */
+  gapM = mix(float(CL.gap[1]), float(CL.gap[0]), smoothstep(0, 0.85, covC.sub(cU))),
+  darkK = mix(float(1), float(CL.dark), smoothstep(CL.darkFrom[0], CL.darkFrom[1], dCam)),
+  dry = c => c.mul(1 - CL.snow).add(CSNOW.mul(CL.snow)), /* a dusting on the crowns (canopy.js farCrown took the bakes' snow out) */
+  /* per stand: the crowns' tone swings +-CL.stand[0] over CL.stand[1] m, and patches of larch / bare broadleaf (browner) over CL.brown[1] m */
+  standK = float(1).add(gc(farC, () => mx_noise_float(vec3(Pm.x.div(CL.stand[1]), 9.3, Pm.z.div(CL.stand[1]))).mul(CL.stand[0] / 0.7))),
+  brownK = smoothstep(CL.brown[2], CL.brown[2] + 0.25, gc(farC, () => mx_noise_float(vec3(Pm.x.div(CL.brown[1]), 5.7, Pm.z.div(CL.brown[1])))).add(0.5)),
+  crown0 = mix(mix(dry(CRU.brd), dry(CRU.con), cm.b), dry(CRU.sng), cm.a).mul(gapM).mul(darkK).mul(standK),
+  crown = mix(crown0, crown0.mul(vec3(1.35, 1.0, 0.62)), brownK.mul(CL.brown[0])), /* browner, a little lighter in red */
+  cov = cEff,
   dd = gr.negate().div(length(gr).max(1e-4)),
   uu = P.x.mul(dd.y.negate()).add(P.z.mul(dd.x)),
   ww = P.x.mul(dd.x).add(P.z.mul(dd.y)),

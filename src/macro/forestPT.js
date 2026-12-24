@@ -11,7 +11,7 @@ import { grown, formShape, chunksPT, limbGeo, kindOf, leafy, snowCardPT, LIFT, P
 const FULL = 70, ROUND = 60, MAX = 40000, KINDS = 4; /* instances are cheap in the BVH (a 64 byte matrix and a node each, the shapes once): 40000 is 4 MB */
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 /* the share of the forest's trees traced at distance d: all of them (Live thins them to half past LOD.far for its raster budget; instances are cheap here), fading out over 2.6-3.3 km, where the painted canopy
-   of the ground bake (LOD.canopy 1.5-2.8 km) is complete */
+   of the ground bake (LOD.canopyTr 1.2-2.8 km) is complete */
 const KEEP = d => 1 - ss(LOD.fade[1], LOD.fade[1] + 700, d);
 let meshes = [];
 const LG = [], barkM = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(0.13, 0.115, 0.105), roughness: 0.95, side: THREE.DoubleSide });

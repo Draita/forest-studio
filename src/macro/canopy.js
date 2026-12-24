@@ -131,11 +131,19 @@ export function setCrowns(c) {
  Object.assign(CROWNS, n);
  subs.forEach(f => f(CROWNS));
 }
+/* the crowns as they read from the air: the bakes' mean carries the snow of every view, straight down included, and came out at 0.2-0.3, where the impostors' own pixels sit at 0.05-0.08 (the stands of a Live picture): a pale
+   grey-green moss next to dark trees. The snow share s that leaves the bare crown at the luminance LUM[k] is taken out of the colour (c = (1 - s) bare + s SNOW); a darker bake stays as it is. The hue is
+   pulled 60 % of the way to HUE, as a warm bake with its white taken out turns olive: blue-green for needles through a kilometre of air, grey for bare twigs */
+const LUM = { con: 0.07, brd: 0.13, sng: 0.09 }, HUE = { con: [0.62, 1.08, 1.2], brd: [1, 1, 1], sng: [1, 1, 1] }, lumOf = c => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+export const farCrown = C => Object.fromEntries(Object.keys(LUM).map(k => {
+ const c = C[k], L = lumOf(c), s = Math.max(0, (L - LUM[k]) / (lumOf(SNOW) - LUM[k])), b = c.map((v, i) => Math.max(0.35 * LUM[k], (v - s * SNOW[i]) / (1 - s))), l = lumOf(b), t = Math.min(l, LUM[k]);
+ return [k, b.map((v, i) => t * (0.4 * v / l + 0.6 * HUE[k][i]))];
+}));
 /* the crown colour of a canopy (con, snag shares) */
-export const crownOf = c => mixc(mixc(CROWNS.brd, CROWNS.con, c.con), CROWNS.sng, c.snag);
-/* the ground colour g (the macro vertex tint, a snow-material multiplier ~1) under the canopy c, returned as a new array */
-export function canopyCol(c, g) {
- return mixc(g, crownOf(c), c.cover);
+export const crownOf = (c, C = CROWNS) => mixc(mixc(C.brd, C.con, c.con), C.sng, c.snag);
+/* the ground colour g (the macro vertex tint, a snow-material multiplier ~1) under the canopy c (C: other crown colours, farCrown), returned as a new array */
+export function canopyCol(c, g, C) {
+ return mixc(g, crownOf(c, C), c.cover);
 }
 
 /* ---- the canopy map: canopyAt on a grid of the whole macro world (one RGBA8 texture, chunks.js packs it with the sun-shadow grid: R = shadow, G = cover, B = conifer share, A = snag share).
