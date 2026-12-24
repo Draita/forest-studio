@@ -269,7 +269,7 @@ export function chunkTrees(world, S, x0, z0, size) {
     } else if (ts >= FP.weak) {
      /* the stand trees take their crown base from the light: the shaded edge (variant 0, crown from 16-30 %), inside (variant 1, 34-50 %), deep inside (variant 2, 46-62 %) */
      const v = fr(uX * 337.9);
-     shape = sp * SHAPES_PER_SPECIES + (pi >= 0 ? (v < FP.shade[pi] ? 0 : 1) : v < FP.deep ? 2 : 1);
+     shape = sp * SHAPES_PER_SPECIES + (pi >= 0 ? (v < FP.shade[pi] ? 0 : 1) : v < FP.deep ? 2 : v < FP.deep + FP.low ? 0 : 1); // inside: crown bases differ, some trees keep a low crown (FP.low)
      if (pi < 0) {
       const w = fr(uX * 29.9);
       if (w < FP.emergent[0]) hgt *= FP.emergent[1] + FP.emergent[2] * fr(uX * 71.9);
