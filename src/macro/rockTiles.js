@@ -258,6 +258,12 @@ export function buildTile(E, i, j, tier, dbg = false) {
   return r;
 }
 
+/* chunk selection helper: want(x0, z0, s) is true when a wanted tile (list of { i, j }) lies on the square (with 2.4 m for the lattice cells and the bicubic base beyond the tile) */
+export function tileWant(list) {
+  const set = new Set(list.map(t => t.i + ':' + t.j));
+  return (x0, z0, s) => { if (s > 700) return false; const i0 = Math.floor((x0 - 2.4) / TILE), i1 = Math.floor((x0 + s + 2.4) / TILE), j0 = Math.floor((z0 - 2.4) / TILE), j1 = Math.floor((z0 + s + 2.4) / TILE); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (set.has(i + ':' + j)) return true; return false; };
+}
+
 /* ---- which tiles: pure selection. yAt(x, z): the ground height; rockAt(i, j): tileInfo or null (the caller caches it); live: Set of keys on screen (the distances grow by HYST for them, no flicker at a border).
    Sorted: in view first (behind the camera 120 m later), then near. est: triangles to expect. */
 export function tilesWanted(px, py, pz, dx, dz, yAt, rockAt, live = null) {

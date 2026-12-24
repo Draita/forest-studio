@@ -46,13 +46,14 @@ export function buildChunk(M, Y, x0, z0, size, out) {
 /* quadtree over the macro grid (root centred at (cx, cz), 10 km): leaves where dist >= 2.5 * size or at the 39 m level (1.2 m cells, only right by the camera: 5 m cells showed as flat facets on bare rock); capped at `cap` leaves (coarser instead of more) */
 export const ROOT = 10000, MAXL = 8;
 /* gy = ground height under the camera (scene y): LOD distance uses the height above it */
-export function selectChunks(cx, cz, px, py, pz, cap = 320, gy = 150) {
+/* want(x0, z0, s): true where a wanted rock tile lies on that square (rockTiles.js tileWant): only there the 1.2 m chunks reach 84 m (1.1 / 0.58 of the size); elsewhere the old ranges (0.35 / 0.45): 1.2 m cells cost 25 % more chunks for nothing where no tile sits on them */
+export function selectChunks(cx, cz, px, py, pz, cap = 320, gy = 150, want = null) {
   const dist = (x0, z0, s) => { const dx = Math.max(0, Math.abs(x0 + s / 2 - px) - s / 2), dz = Math.max(0, Math.abs(z0 + s / 2 - pz) - s / 2); return Math.hypot(dx, Math.max(0, py - gy), dz); };
   let leaves = [{ l: 0, i: 0, j: 0 }];
   const geo = n => { const s = ROOT / (1 << n.l); return [cx - ROOT / 2 + n.i * s, cz - ROOT / 2 + n.j * s, s]; };
   for (let lim = MAXL; lim >= 0; lim--) {
     const out = []; let ok = true;
-    const rec = n => { const [x0, z0, s] = geo(n); if (n.l < lim && dist(x0, z0, s) < (n.l >= 7 ? 1.1 : n.l >= 6 ? 0.58 : n.l >= 5 ? 1.5 : n.l >= 4 ? 2 : 2.5) * s) for (let b = 0; b < 4; b++) rec({ l: n.l + 1, i: n.i * 2 + (b & 1), j: n.j * 2 + (b >> 1) }); else out.push(n); };
+    const rec = n => { const [x0, z0, s] = geo(n); if (n.l < lim && dist(x0, z0, s) < (n.l >= 7 ? (want && want(x0, z0, s) ? 1.1 : 0.35) : n.l >= 6 ? (want && want(x0, z0, s) ? 0.58 : 0.45) : n.l >= 5 ? 1.5 : n.l >= 4 ? 2 : 2.5) * s) for (let b = 0; b < 4; b++) rec({ l: n.l + 1, i: n.i * 2 + (b & 1), j: n.j * 2 + (b >> 1) }); else out.push(n); };
     rec(leaves[0]);
     if (out.length <= cap || lim === 0) { leaves = out; break; }
   }

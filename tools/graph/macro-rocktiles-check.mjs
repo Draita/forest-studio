@@ -6,7 +6,7 @@ import { buildChunk, selectChunks, NV, NC } from '../../src/macro/chunkgrid.js';
 import { fillMacro } from '../../src/macro/chunkFill.js';
 import fs from 'node:fs';
 import { setRockPhoto, photoRel, planeW, levelFor, REL_AMP, photoReady } from '../../src/macro/rockPhoto.js';
-import { TILE, TIERS, CAP, SK, tileInfo, buildTile, tilesWanted, makeTileBook } from '../../src/macro/rockTiles.js';
+import { tileWant, TILE, TIERS, CAP, SK, tileInfo, buildTile, tilesWanted, makeTileBook } from '../../src/macro/rockTiles.js';
 const fails = [], ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails.push(m); };
 const PHOTO = fs.readFileSync('assets/textures/rock_cliff_height_512.bin'); setRockPhoto(new Uint8Array(PHOTO));
 /* 0. the photo's orientation, in numbers: the shader reads rock_cliff_pack_2k.jpg with flipY (v = 1 at the top row of the file), uv = P.zy / 14 (x faces), P.xz / 14 (y), P.xy / 14 (z), repeat. At the centre of file texel (row r, column c) the z plane (u = x / 14, v = y / 14)
@@ -113,12 +113,17 @@ for (const [name, c] of [['G3', G3], ['C2', C2], ['C10', C10]]) {
  for (const { I, J } of near.slice(0, 40)) { const t = buildTile(E, I, J, 0, true); if (!t) continue; for (let v = 0; v < t.nreal; v += 3) { if (t.g[v] < 0.5) continue; const x = t.pos[v * 3], z = t.pos[v * 3 + 2], ch = chunkAt(x, z), sx = (hAt(ch, x + 1, z) - hAt(ch, x - 1, z)) / 2, sz = (hAt(ch, x, z + 1) - hAt(ch, x, z - 1)) / 2, gap = (t.pos[v * 3 + 1] - hAt(ch, x, z)) / Math.hypot(1, sx, sz); n++; sum += gap; mn = Math.min(mn, gap); if (gap < -0.05) under5++; } }
  console.log(`over the 1.2 m chunk: ${n} tile points, mean ${(sum / n).toFixed(2)} m over it, ${(100 * under5 / n).toFixed(2)} % more than 5 cm under, deepest ${mn.toFixed(2)} m`);
  ok(under5 / n < 0.08 && mn > -0.8, `the tile lies over the 1.2 m chunk except in concave creases: ${(100 * under5 / n).toFixed(2)} % of its points more than 5 cm under it (< 8 %), deepest ${mn.toFixed(2)} m (> -0.8 m)`);
- let worst = 0, leaves = 0;
- for (const [x, z, up] of [[CX, CZ, 2], [CX, CZ, 40], [CX + 300, CZ - 200, 10], [0, 0, 60], [G3.x, G3.z, 44.82]]) {
-  const gy = S.M(x, z), sel = selectChunks(-wx, -wz, x, gy + up, z, 300, gy), y = gy + up; leaves = Math.max(leaves, sel.filter(c => c.size < 40).length);
-  for (let k = 0; k < 3000; k++) { const a = k * 2.399, r = Math.sqrt(Math.max(0, 84 * 84 - up * up)) * Math.sqrt((k % 997) / 997), px = x + r * Math.cos(a), pz = z + r * Math.sin(a), c = sel.find(c => px >= c.x0 && px < c.x0 + c.size && pz >= c.z0 && pz < c.z0 + c.size); if (!c || c.size > 40) worst++; }
+ /* the selection: 1.2 m chunks (size < 40) under every wanted tile (the tile's 8 m square), and the chunk count: with the tile rule against 1.2 m chunks everywhere (before) */
+ let worst = 0, pts = 0;
+ const camsS = [['C 2 m', camOf(CX, CZ, 2, CX - 880, CZ + 960)], ['C 40 m', camOf(CX, CZ, 40, CX - 880, CZ + 960)], ['C2', C2], ['C10', C10], ['G3', G3], ['T', camOf(2420, 3120, 8, 1700, 2960)], ['P', camOf(1500, -900, 8, 0, 0)], ['K', camOf(0, 0, 60, -67, -2275)], ['G3 old', camOf(-520, -4900, 150, -540, -4400)]];
+ for (const [name, c] of camsS) {
+  const gy = S.M(c.x, c.z), want = wantAt(c), sel = selectChunks(-wx, -wz, c.x, c.y, c.z, 300, gy, tileWant(want)), all = selectChunks(-wx, -wz, c.x, c.y, c.z, 300, gy, () => true), none = selectChunks(-wx, -wz, c.x, c.y, c.z, 300, gy);
+  let bad = 0; for (const t of want) for (let k = 0; k < 64; k++) { const px = (t.i + ((k & 7) + 0.5) / 8) * TILE, pz = (t.j + ((k >> 3) + 0.5) / 8) * TILE, ch = sel.find(q => px >= q.x0 && px < q.x0 + q.size && pz >= q.z0 && pz < q.z0 + q.size); pts++; if (!ch || ch.size > 40) bad++; }
+  worst += bad; console.log(`camera ${name}: ${want.length} tiles wanted; chunks ${sel.length} (1.2 m chunks everywhere within 84 m: ${all.length}; without the tile rule: ${none.length}); points under tiles without a 1.2 m chunk ${bad}`);
+  ok(sel.length >= none.length && sel.length <= all.length && (want.length || sel.length === none.length), `camera ${name}: the chunk count lies between the old ranges' and all-1.2 m, and without tiles equals the old ranges' (${sel.length})`);
+  ok(JSON.stringify(sel.map(q => q.k)) === JSON.stringify(selectChunks(-wx, -wz, c.x, c.y, c.z, 300, gy, tileWant(wantAt(c))).map(q => q.k)), `camera ${name}: the selection is deterministic`);
  }
- ok(worst === 0, `the selection has a 1.2 m chunk under every point within 84 m (3D) of the camera (${worst} points without; up to ${leaves} chunks of 39 m)`);
+ ok(worst === 0, `a tile always lies on 1.2 m chunks: ${worst} of ${pts} points under the wanted tiles of ${camsS.length} cameras on a bigger chunk`);
 }
 
 /* 5. the cap, the counts at rest, a walk, the same bits after other tiles */

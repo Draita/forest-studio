@@ -26,6 +26,10 @@ function mesh(r, root, mat) {
 }
 
 /* c = { root, mat, workers: the chunk workers (w.n counts their jobs), ver, env: { S, grid, world, lyr } } */
+let wantList = [], wantSig = 0;
+/* the tiles wanted at the last update (chunks.js: the 1.2 m chunks reach 84 m only under them) */
+export const rockWantSig = () => (off() ? 0 : wantSig); /* the selection is redone when the wanted tiles change */
+export const rockWantedList = () => (off() ? [] : wantList);
 export function updateRockTiles(cam, c) {
  if (off()) { if (meshes.size || book.live.size) clear(); return false; }
  if (c.ver !== ver) { ver = c.ver; clear(); info.clear(); }
@@ -36,7 +40,7 @@ export function updateRockTiles(cam, c) {
  if (key !== lastKey) {
   const rockAt = (i, j) => { const k = i + ':' + j; let v = info.get(k); if (v === undefined) { if (budget-- <= 0) return null; v = tileInfo(c.env, i, j); info.set(k, v); } return v; };
   const w = tilesWanted(p.x, p.y, p.z, d.x / dl, d.z / dl, (x, z) => c.env.S.M(x, z), rockAt, new Set(book.live.keys()));
-  wantN = w.length;
+  wantN = w.length; wantList = w; wantSig = w.reduce((s, t) => (s * 31 + t.i * 7 + t.j) | 0, w.length);
   for (const k of book.retarget(w)) (kill(k), (changed = true));
   if (budget > 0) lastKey = key;
  }

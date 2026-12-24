@@ -23,7 +23,8 @@ import { sstep } from '../lib/util.js';
 import { tracerOn, tracerOff } from './tracer.js';
 import { NC, NV, chunkIndex, selectChunks, baseChunks, wantWithBases, makeBook, ROOT } from './chunkgrid.js';
 import { fillMacro, inWindow } from './chunkFill.js';
-import { updateRockTiles } from './rockTileMesh.js';
+import { updateRockTiles, rockWantedList, rockWantSig } from './rockTileMesh.js';
+import { tileWant } from './rockTiles.js';
 import CW from './chunkWorker.js?worker&inline';
 
 const POOL = 384; /* near the ground a view needs 250-280 chunks: at 240 (220 usable) the whole selection fell back a level, 10 m facets at the camera. a weak iGPU: fewer live chunk meshes (each holds 3 vertex arrays); selection is capped at POOL - 20, the rest hold placeholders */
@@ -725,13 +726,13 @@ export function updateChunks(cam) {
  floorFollow(cam);
  cam.getWorldDirection(_d);
  const dl = Math.hypot(_d.x, _d.z) || 1, dir = { x: _d.x / dl, z: _d.z / dl };
- const key = [p.x >> 4, p.y >> 4, p.z >> 4, Math.round((Math.atan2(dir.x, dir.z) * 8) / Math.PI)].join();
+ const key = [p.x >> 4, p.y >> 4, p.z >> 4, Math.round((Math.atan2(dir.x, dir.z) * 8) / Math.PI), rockWantSig()].join();
  let force = false;
  if (key !== lastSel) {
   lastSel = key;
   force = true;
   const gy = macro.S.M(p.x, p.z), cx = -macro.world.wx, cz = -macro.world.wz;
-  WK.sel = selectChunks(cx, cz, p.x, p.y, p.z, POOL - 84, gy);
+  WK.sel = selectChunks(cx, cz, p.x, p.y, p.z, POOL - 84, gy, tileWant(rockWantedList()));
   WK.bases = baseChunks(cx, cz, p.x, p.y, p.z, gy);
  }
  refresh(p, dir, force);
