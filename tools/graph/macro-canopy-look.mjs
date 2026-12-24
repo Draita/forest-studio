@@ -7,7 +7,7 @@ import path from 'path';
 import zlib from 'zlib';
 import { macroGrid } from '../../src/macro/height.js';
 import { sampler, pickWindow } from '../../src/macro/sample.js';
-import { canopyAt, canopyJob, CM, CROWNS } from '../../src/macro/canopy.js';
+import { canopyAt, canopyJob, canopyRows, CM, CROWNS } from '../../src/macro/canopy.js';
 import LOD from '../../src/macro/presets/lod.json' with { type: 'json' };
 const out = process.argv[2] || path.join(os.tmpdir(), 'macro-canopy'), tag = process.argv[3] || 'now';
 fs.mkdirSync(out, { recursive: true });
@@ -18,9 +18,9 @@ const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
 const mix = (a, b, t) => a + (b - a) * t;
 // ---- the map
 const data = new Uint8Array(CM.N * CM.N * 4);
-const t0 = performance.now(), job = canopyJob(world, S, data);
+const t0 = performance.now(), job = canopyJob(data);
 let first = 0;
-while (!job.done) { const p = job.step(50); if (!first && p > 0.05) first = performance.now() - t0; }
+for (const [st, j0, j1] of job.q) { job.put(st, j0, canopyRows(world, S, st, j0, j1)); first ||= performance.now() - t0; }
 const jobMs = performance.now() - t0;
 console.log(`canopy map ${CM.N} x ${CM.N} x 4 = ${(data.length / 1e6).toFixed(2)} MB (+ mips ${(data.length * 1.333 / 1e6).toFixed(2)} MB), ${jobMs.toFixed(0)} ms in all (${first.toFixed(0)} ms to the coarse 40 m picture)`);
 const mapAt = (x, z) => { // bilinear, scene coords -> macro

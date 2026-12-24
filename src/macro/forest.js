@@ -13,7 +13,7 @@ import { REAL } from '../gen/trees.js';
 import { SP, SPECIES, FAR } from '../gen/forest.js';
 import { plain } from './height.js';
 import { Ht } from '../terrainField.js';
-import { setCrowns } from './canopy.js';
+import { setCrowns, CMJ } from './canopy.js';
 import { buildSpruce, spruceMats, sprayAtlas, snowAmt, SNOW, NV } from './spruce.js';
 import LOD from './presets/lod.json' with { type: 'json' };
 import FORMS from '../gen/treeForms.json' with { type: 'json' };
@@ -63,7 +63,7 @@ const bufs = [], /* shape s's instance buffer, 768 KB, made on first use: the 17
  shapes = [], // shape s's mesh, made when its first instances arrive
  dirty = new Set(),
  lru = new LRU(512),
- ST = { gen: 0, scene: null, R: null, workers: [], inflight: new Map(), q: [], qAt: -1e9, done: [], ms: 0, last: { x: 1e9, z: 1e9 }, snags: 0 };
+ ST = { gen: 0, scene: null, R: null, workers: [], inflight: new Map(), q: [], qAt: -1e9, done: [], ms: 0, n: 0, last: { x: 1e9, z: 1e9 }, snags: 0 };
 const sm = new Streamer(CAP, {
  write: (s, o, a) => (buf(s).set(a, o * 4), dirty.add(s)),
  clear: (s, o, n) => (buf(s).fill(0, o * 4, (o + n) * 4), dirty.add(s))
@@ -1017,7 +1017,7 @@ function reset() {
   const n = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 4) - 2));
   ST.workers = [...Array(n)].map(() => {
    const w = new FW();
-   w.onmessage = ({ data }) => (ST.done.push(data), (w.busy = false));
+   w.onmessage = ({ data }) => ((w.busy = false), !data.canopy ? ST.done.push(data) : data.gen === CMJ.gen && CMJ.job?.put(data.st, data.j0, data.canopy));
    return w;
   });
  }
@@ -1059,7 +1059,16 @@ export const macroForest = {
    ST.q = order(cp.x, cp.z, dir.x, dir.z, { has: k => lru.has(k) || ST.inflight.has(k), fill });
   }
   for (const w of ST.workers) {
-   if (w.busy || !ST.q.length) continue;
+   if (w.busy) continue;
+   /* the far canopy's map (canopy.js): its first piece at once, the others when no chunk waits or every third job */
+   const J = CMJ.job;
+   if (J?.q.length && (J.q[0][0] > 1 || !ST.q.length || ++ST.n % 3 === 0)) {
+    const [st, j0, j1] = J.q.shift();
+    w.busy = true;
+    w.postMessage({ st, j0, j1, gen: CMJ.gen });
+    continue;
+   }
+   if (!ST.q.length) continue;
    const c = ST.q.shift();
    ST.inflight.set(keyOf(c.ix, c.iz), ST.gen);
    w.busy = true;
@@ -1077,7 +1086,7 @@ export const macroForest = {
   busy ||= takeBakes();
   this.flush();
   this.ms = performance.now() - t0;
-  return busy || ST.inflight.size > 0 || ST.q.length > 0;
+  return busy || ST.inflight.size > 0 || ST.q.length > 0 || !!CMJ.job;
  },
  /* a render reads the forest once, so it waits here until every chunk round its camera is grown (10 s at most) */
  async ready(camera) {

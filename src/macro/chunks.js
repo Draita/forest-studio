@@ -13,7 +13,7 @@ import { ringTrace, shadowK } from './ring.js';
 import { riverNodes } from './riverPaint.js';
 import { rockTrace, rocksFollow } from './rockMesh.js';
 import { floorNodes, floorFollow } from './floor.js';
-import { canopyAt, canopyJob, CM, CROWNS, onCrowns } from './canopy.js';
+import { canopyJob, CM, CMJ, CROWNS, onCrowns } from './canopy.js';
 import { S as AS } from '../state.js';
 import { AS as ASSETS } from '../lib/tex.js';
 import LOOK from './presets/look.json' with { type: 'json' };
@@ -517,23 +517,22 @@ function iceTint() {
 /* far canopy: no longer per vertex. The cover, conifer share and snag share live in the world map (shadowTex G / B / A, 8 m texels, canopy.js canopyJob) that groundNodes reads per pixel; cf stays a zero
    attribute (tracer.js merges it) */
 const canopyTint = cf => cf.fill(0);
-let cjob = null, cUp = 0;
-/* a new world: the map is cleared and the job starts again (a 40 m picture in the first ~0.2 s of work, then every 8 m texel; ~1.56 M canopyAt, 3 ms a frame) */
+let cUp = 0;
+/* a new world: the map is cleared and its work list handed to the chunk workers (forest.js); a 40 m picture within a second, every 8 m texel some seconds later */
 function canopyStart() {
  const a = shTex.image.data;
  for (let i = 0; i < a.length; i += 4) a[i + 1] = a[i + 2] = a[i + 3] = 0;
- cjob = canopyJob({ ...macro.world, windDir: ((AS.wind?.dir ?? 0) * Math.PI) / 180 }, macro.S, a);
+ CMJ.job = canopyJob(a);
+ CMJ.gen++;
  cUp = 0;
 }
-function canopyWork(ms) {
- if (!cjob) return;
- cjob.step(ms);
- const t = performance.now();
- if (cjob.done || t - cUp > 350) {
-  shTex.needsUpdate = true; /* uploads the map and its mips: 8 MB, so not every frame */
-  cUp = t;
-  if (cjob.done) cjob = null;
- }
+function canopyWork() {
+ const t = performance.now(), J = CMJ.job;
+ if (!J?.dirty || (J.left && cUp && t - cUp < 1500)) return;
+ shTex.needsUpdate = true; /* uploads the map and its mips: 8 MB, so at most every 1.5 s while it fills */
+ J.dirty = false;
+ cUp = t;
+ if (!J.left) CMJ.job = null;
 }
 
 const out = { pos: null, nor: null, col: null, uv: null };
@@ -584,7 +583,7 @@ export function updateChunks(cam) {
   lastSel = '';
   changed = true;
  }
- canopyWork(book.want.length - book.live.size > 40 ? 1 : 3);
+ canopyWork();
  if (rocksFollow(cam)) changed = true;
  floorFollow(cam);
  const p = cam.position;

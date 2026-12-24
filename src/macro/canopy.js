@@ -138,40 +138,38 @@ export function canopyCol(c, g) {
 /* ---- the canopy map: canopyAt on a grid of the whole macro world (one RGBA8 texture, chunks.js packs it with the sun-shadow grid: R = shadow, G = cover, B = conifer share, A = snag share).
    The far tiers read it per pixel (a stand's edge, a glade of 20 m show up) where the per-vertex bake of the chunks (cells of 40-150 m) smeared them. CELL 8 m, N x N texels over [-HALF, HALF) in macro coordinates. */
 export const CM = { N: 1250, CELL: 8, HALF: 5000, STRIDE: 5 };
-/* a job that fills data (Uint8Array N x N x 4, channel R left alone): first one canopyAt per 5 x 5 texels (the block takes it, a 40 m picture in ~0.2 s), then every texel.
-   step(ms) works for ms and returns the share done 0..1 (1 = finished). world.wx / wz: macro coordinates minus them are the sampler's scene coordinates. */
-export function canopyJob(world, S, data, g = CM) {
- const { N, CELL, HALF, STRIDE } = g, NB = Math.ceil(N / STRIDE), wx = world.wx ?? 0, wz = world.wz ?? 0;
- let k = 0, phase = 0;
- const put = (i, j, c) => {
-  const o = (j * N + i) * 4;
-  data[o + 1] = Math.round(c.cover * 255);
-  data[o + 2] = Math.round(c.con * 255);
-  data[o + 3] = Math.round(c.snag * 255);
- };
- const top = world.treeline + TLZ.fade[1] + ALT.wobble + ALT.treelineWobble + ALT.aspect, NONE = { cover: 0, con: 0, snag: 0 };
- /* above the treeline's fade (and its wobbles) canopyAt is zero: the altitude test alone skips those texels (half the world) */
- const at = (i, j) => {
-  const x = -HALF + (i + 0.5) * CELL - wx, z = -HALF + (j + 0.5) * CELL - wz;
-  return S.alt(x, z) > top ? NONE : canopyAt(world, S, x, z);
- };
+/* rows j0 .. j1 of the map at every st-th texel: Uint8Array of (cover, conifer share, snag share); pure, runs in the chunk workers (forestWorker.js). world.wx / wz: macro coordinates minus them are the
+   sampler's scene coordinates */
+export function canopyRows(world, S, st, j0, j1, g = CM) {
+ const { N, CELL, HALF } = g, n = Math.ceil(N / st), o = new Uint8Array(n * (j1 - j0) * 3), wx = world.wx ?? 0, wz = world.wz ?? 0;
+ /* above the treeline's fade (and its wobbles) canopyAt is zero: the altitude test alone skips those texels */
+ const top = world.treeline + TLZ.fade[1] + ALT.wobble + ALT.treelineWobble + ALT.aspect;
+ for (let j = j0, q = 0; j < j1; j++) for (let i = 0; i < n; i++, q += 3) {
+  const x = -HALF + (i + 0.5) * st * CELL - wx, z = -HALF + (j + 0.5) * st * CELL - wz;
+  if (S.alt(x, z) > top) continue;
+  const c = canopyAt(world, S, x, z);
+  o[q] = Math.round(c.cover * 255); o[q + 1] = Math.round(c.con * 255); o[q + 2] = Math.round(c.snag * 255);
+ }
+ return o;
+}
+/* the map's work list for data (Uint8Array N x N x 4, channel R left alone): q = [st, j0, j1] pieces, first the whole map at 40 m (put() spreads it bilinearly), then strips of every texel; left = pieces not back yet */
+export function canopyJob(data, g = CM) {
+ const { N, STRIDE } = g, n = Math.ceil(N / STRIDE), q = [[STRIDE, 0, n]];
+ for (let j = 0; j < N; j += 25) q.push([1, j, Math.min(N, j + 25)]);
  return {
-  get done() { return phase === 2; },
-  step(ms) {
-   const t0 = performance.now();
-   while (phase < 2 && performance.now() - t0 < ms) {
-    for (let n = 0; n < 64 && phase < 2; n++) {
-     if (phase === 0) {
-      const a = k % NB, b = (k / NB) | 0, c = at(Math.min(N - 1, a * STRIDE + 2), Math.min(N - 1, b * STRIDE + 2));
-      for (let j = b * STRIDE; j < Math.min(N, b * STRIDE + STRIDE); j++) for (let i = a * STRIDE; i < Math.min(N, a * STRIDE + STRIDE); i++) put(i, j, c);
-      if (++k === NB * NB) (phase = 1), (k = 0);
-     } else {
-      put(k % N, (k / N) | 0, at(k % N, (k / N) | 0));
-      if (++k === N * N) phase = 2;
-     }
+  q, left: q.length, dirty: false,
+  put(st, j0, r) {
+   if (st === 1) for (let k = 0, o = j0 * N * 4; k < r.length; k += 3, o += 4) (data[o + 1] = r[k]), (data[o + 2] = r[k + 1]), (data[o + 3] = r[k + 2]);
+   else for (let j = 0; j < N; j++) {
+    const v = Math.min(n - 1.001, Math.max(0, (j + 0.5) / st - 0.5)), b = v | 0, fz = v - b;
+    for (let i = 0; i < N; i++) {
+     const u = Math.min(n - 1.001, Math.max(0, (i + 0.5) / st - 0.5)), a = u | 0, fx = u - a, p = (b * n + a) * 3, o = (j * N + i) * 4;
+     for (let c = 0; c < 3; c++) data[o + 1 + c] = (r[p + c] * (1 - fx) + r[p + 3 + c] * fx) * (1 - fz) + (r[p + n * 3 + c] * (1 - fx) + r[p + n * 3 + 3 + c] * fx) * fz + 0.5;
     }
    }
-   return phase === 2 ? 1 : phase === 0 ? (0.05 * k) / (NB * NB) : 0.05 + (0.95 * k) / (N * N);
+   this.left--;
+   this.dirty = true;
   }
  };
 }
+export const CMJ = { job: null, gen: 0 }; /* the running job: chunks.js starts it, forest.js hands its pieces to the workers */
