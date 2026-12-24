@@ -20,6 +20,8 @@ import LOD from './presets/lod.json' with { type: 'json' };
 import FORMS from '../gen/treeForms.json' with { type: 'json' };
 import { SHAPE_OPEN, SHAPE_YOUNG, SLEND, LEAN, TONE } from './trees.js';
 import { pickNear } from './nearPick.js';
+import { OFFSET } from './shadowTree.js';
+import { casterOf, castersReady, castSun, keep as keepCasters, CAST_LAYER } from './shadowCast.js';
 import { NS, keyOf, order, plan, LRU, Streamer, freezeWindowTrees as freeze } from './forestCore.js';
 
 const CAP = 48000, // instances per shape buffer (16 B each)
@@ -686,8 +688,9 @@ function makeMesh(s) {
 // instanced per shape part (bark, twig cards, snow...) and LOD band; the impostors dissolve out under them (U.cut). Rebuilt when the camera moved NMOVE m or turned, or the instances changed.
 const NR = [14, 45, 85], // band edges (m): LOD 0 full, 1 the 30 % mesh, 2 the 8 % mesh
  NMAX = 700, // real trees at most, all shapes together
+ CMAX = 1400, // light shadow casters at most (3,000 triangles each): every tree of a dense stand whose shadow can be seen, those behind the camera too
  NMOVE = 8,
- NEAR = [], // shape s -> { ims: part x band InstancedMesh }
+ NEAR = [], // shape s -> { ims: part x band InstancedMesh, cast: the InstancedMesh of its light shadow caster }
  nm = new THREE.Matrix4(),
  nq = new THREE.Quaternion(),
  nv = new THREE.Vector3(),
@@ -741,11 +744,19 @@ const shadowDirty = () => {
  const L = sunOf();
  if (L) L.userData.shF = true;
 };
+const nearMeshes = n => (n?.cast ? [...n.ims, n.cast] : n?.ims ?? []);
+const castFree = n => {
+ if (!n?.cast) return;
+ n.cast.removeFromParent();
+ n.cast.dispose();
+ n.cast = null;
+};
 function nearFree(s) {
  const n = NEAR[s];
  if (!n) return;
- if (n.ims.some(im => im.visible)) shadowDirty();
+ if (nearMeshes(n).some(im => im.visible)) shadowDirty();
  n.ims.forEach(im => (im.removeFromParent(), im.dispose()));
+ castFree(n);
  NEAR[s] = null;
 }
 // the lower LODs (meshopt simplification, the thinned card sets) are built ahead, one per update, as soon as a shape's window parts are known: the first near view then has no hitch
@@ -767,8 +778,8 @@ function warmNear() {
   }
 }
 function nearHide(s) {
- if (NEAR[s]?.ims.some(im => im.visible)) shadowDirty();
- NEAR[s]?.ims.forEach(im => (im.visible = false));
+ if (nearMeshes(NEAR[s]).some(im => im.visible)) shadowDirty();
+ nearMeshes(NEAR[s]).forEach(im => (im.visible = false));
  const m = IMP[s]?.mat;
  if (m) (m.userData.U.cut.value = 0), (m.userData.U.win.value = 0); // no real meshes of this shape: the impostor stays all the way in
 }
@@ -924,9 +935,36 @@ const sunKey = () => {
  const s = sunCast();
  return s ? s.d.map(v => Math.round(v * 50)) : [0];
 };
+/* the light shadow casters of shape s: the trees of l on their caster's mesh, OFFSET m away from the sun (d), which moves nothing in their shadow on the ground */
+function castUpdate(s, c, l, d, place) {
+ const n = NEAR[s];
+ if (n.cast && n.cast.geometry !== c.geo) castFree(n);
+ if (!n.cast) {
+  const im = (n.cast = new THREE.InstancedMesh(c.geo, c.mat, CMAX));
+  im.layers.set(CAST_LAYER);
+  im.frustumCulled = false;
+  im.castShadow = true;
+  im.receiveShadow = false;
+  im.userData.noTrace = true;
+  im.name = 'macro-near-cast-' + s;
+  ST.scene.add(im);
+ }
+ sunOf()?.shadow.camera.layers.enable(CAST_LAYER);
+ castSun(c, d);
+ l.forEach((i, j) => {
+  place(i);
+  nm.elements[12] -= d[0] * OFFSET;
+  nm.elements[13] -= d[1] * OFFSET;
+  nm.elements[14] -= d[2] * OFFSET;
+  nm.toArray(n.cast.instanceMatrix.array, j * 16);
+ });
+ n.cast.instanceMatrix.needsUpdate = true;
+ n.cast.count = l.length;
+ n.cast.visible = l.length > 0 && !ST.tracing && !globalThis.fs?.noNearMesh;
+}
 function nearUpdate(cp, ca, changed) {
  const off = !!globalThis.fs?.noMacroImp || globalThis.fs?.noNear;
- const fl = [globalThis.fs?.noNearMesh, globalThis.fs?.noNearCone, globalThis.fs?.noNearAO, ...IMP.map((e, s) => (e?.mean && shapes[s]?.visible ? e.parts.length : 0)), ...sunKey()].join(); // console profiling switches, and which shapes are ready: a camera that stood still while the last bake came in kept the blurred cutouts right in front of it for good
+ const fl = [globalThis.fs?.noNearMesh, globalThis.fs?.noNearCone, globalThis.fs?.noNearAO, ...IMP.map((e, s) => (e?.mean && shapes[s]?.visible ? e.parts.length : 0)), ...sunKey(), castersReady(), globalThis.fs?.noLightCast].join(); // console profiling switches, and which shapes are ready: a camera that stood still while the last bake came in kept the blurred cutouts right in front of it for good
  if (!changed && !off && fl === nat.fl && Math.hypot(cp.x - nat.x, cp.z - nat.z) < NMOVE && Math.abs(ca - nat.a) < 0.08) return;
  nat.fl = fl;
  nearLimbs(cp, off);
@@ -934,20 +972,27 @@ function nearUpdate(cp, ca, changed) {
  nat.z = cp.z;
  nat.a = ca;
  const P = [], // per shape: its live window parts, or null
-  Q = []; // the shapes to pick from
+  Q = [], // the shapes to pick from
+  LC = [], // per shape: its light shadow caster, or null: the real meshes cast
+  used = new Set(); // the templates in use
  for (let s = 0; s < NS; s++) {
   const e = IMP[s],
    parts = e?.parts?.filter(L => L.ms[0].parent);
+  const bark = kindOf(s) ? null : parts?.find(L => L.vox?.d)?.geo;
+  if (bark) used.add(bark);
   if (off || !parts?.length || !shapes[s] || !shapes[s].visible || !e.mean) {
    nearHide(s);
    continue;
   }
   P[s] = parts;
-  Q.push({ s, b: buf(s), end: sm.slots[s].end, h: w => Math.min((Math.floor(w / 512) / 600) * HT(s), HCAP(s)) });
+  LC[s] = kindOf(s) || globalThis.fs?.noLightCast ? null : casterOf(parts, leafy);
+  Q.push({ s, light: !!LC[s], b: buf(s), end: sm.slots[s].end, h: w => Math.min((Math.floor(w / 512) / 600) * HT(s), HCAP(s)) });
  }
  /* the trees in view, then those out of view whose shadow can fall into it: a tree behind the camera with a low sun at its back */
- const { list: C, cut2 } = pickNear(Q, { x: cp.x, z: cp.z, R: NR[2], near: 30, planes: fr.planes.map(p => [p.normal.x, p.normal.y, p.normal.z, p.constant]), sun: sunCast(), max: NMAX }); // the nearest NMAX trees of every shape together: the part meshes are ~100k triangles a tree
- const lists = P.map(() => [[], [], []]);
+ keepCasters(used); // a template that left the scene takes its caster along
+ const sun = sunCast(), { list: C, casters, cut2 } = pickNear(Q, { x: cp.x, z: cp.z, R: NR[2], near: 30, planes: fr.planes.map(p => [p.normal.x, p.normal.y, p.normal.z, p.constant]), sun, max: NMAX, maxCast: CMAX }); // the nearest NMAX trees of every shape together: the part meshes are ~100k triangles a tree
+ const lists = P.map(() => [[], [], []]), cl = P.map(() => []);
+ casters.forEach(([s, i]) => cl[s].push(i));
  C.forEach(([s, i, d2, caster]) => lists[s][caster ? 2 : d2 < (kindOf(s) === 1 || kindOf(s) === 2 ? 144 : NR[0] * NR[0]) ? 0 : d2 < NR[1] * NR[1] ? 1 : 2].push(i)); // bare broadleaf: the full branch mesh (a few thick straight sticks) only inside 12 m, the finer 30 % mesh beyond
  for (let s = 0; s < NS; s++) {
   const parts = P[s];
@@ -962,6 +1007,18 @@ function nearUpdate(cp, ca, changed) {
    n.ims = [];
    n.parts = parts;
   }
+  /* nm: where tree i stands */
+  const place = i => {
+   const w = b[i * 4 + 3],
+    sc0 = Math.min((Math.floor(w / 512) / 600) * HT(s), HCAP(s)) / (ymax * (1 - cr)),
+    sc = kindOf(s) ? Math.min(sc0, HCAP(s) / 25) : sc0; // the broadleaf bark mesh is natively 25 m: its total height must obey the cap
+   leanQ(nq.setFromAxisAngle(nY, ((w % 512) / 512) * TAU), w);
+   nv.set(b[i * 4], b[i * 4 + 1] - cr * ymax * sc, b[i * 4 + 2]);
+   ns.set(sc * SLEND(w % 512), sc, sc * SLEND(w % 512));
+   return nm.compose(nv, nq, ns);
+  };
+  if (LC[s]) castUpdate(s, LC[s], cl[s], sun?.d ?? [0, 0, 0], place);
+  else castFree(n);
   lists[s].forEach((l, k) => {
    const nn = l.length,
     A = new Float32Array(nn * 16),
@@ -969,13 +1026,8 @@ function nearUpdate(cp, ca, changed) {
     Cc = new Float32Array(nn * 3);
    for (let j = 0; j < nn; j++) {
     const i = l[j],
-     w = b[i * 4 + 3],
-     sc0 = Math.min((Math.floor(w / 512) / 600) * HT(s), HCAP(s)) / (ymax * (1 - cr)),
-     sc = kindOf(s) ? Math.min(sc0, HCAP(s) / 25) : sc0; // the broadleaf bark mesh is natively 25 m: its total height must obey the cap
-    leanQ(nq.setFromAxisAngle(nY, ((w % 512) / 512) * TAU), w);
-    nv.set(b[i * 4], b[i * 4 + 1] - cr * ymax * sc, b[i * 4 + 2]);
-    ns.set(sc * SLEND(w % 512), sc, sc * SLEND(w % 512));
-    nm.compose(nv, nq, ns).toArray(A, j * 16);
+     w = b[i * 4 + 3];
+    place(i).toArray(A, j * 16);
     const t = 0.85 + 0.3 * ((((w * 0.6180339) % 1) + 1) % 1);
     (kindOf(s) ? nc.setRGB(t, t * (0.97 + 0.06 * ((w * 0.3819) % 1)), t) : nc.setRGB(1, 1, 1)).toArray(Cc, j * 3);
    }
@@ -992,6 +1044,7 @@ function nearUpdate(cp, ca, changed) {
      ST.scene.add(im);
      n.ims[pj * 3 + k] = im;
     }
+    im.castShadow = !LC[s]; /* a light caster stands in for it */
     im.instanceMatrix.array.set(A);
     shadowDirty();
     const tn = leafy(L) ? LIFT : !L.own && L.vox?.d && kindOf(s) === 0 ? PINE_BARK : null;
@@ -1029,6 +1082,9 @@ function reset() {
   /* world off: the workers (each holds a sampler over the grid) go; the next publish starts new ones */
   ST.workers.forEach(w => w.terminate());
   ST.workers = [];
+  /* the near trees and their casters go too: nothing updates them from here on */
+  NEAR.forEach((_, s) => nearFree(s));
+  keepCasters(new Set());
   return;
  }
  if (!ST.workers.length) {
@@ -1128,7 +1184,7 @@ export const macroForest = {
  trace(on) {
   ST.tracing = on;
   shapes.forEach((h, s) => (h.visible = !on && sm.slots[s].end > 0));
-  NEAR.forEach(n => n?.ims.forEach(im => (im.visible = !on && im.count > 0)));
+  NEAR.forEach(n => nearMeshes(n).forEach(im => (im.visible = !on && im.count > 0)));
   shadowDirty();
  }
 };
