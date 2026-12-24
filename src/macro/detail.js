@@ -64,3 +64,31 @@ export function gulleyH(x, z, slope, seed, G, sp = 60, depth = 7, lo = 0.03, hi 
   const g = (c(0, 0) * (1 - fx) + c(1, 0) * fx) * (1 - fz) + (c(0, 1) * (1 - fx) + c(1, 1) * fx) * fz;
   return -st * g;
 }
+
+/* Near rock, 1 to 8 m scale (sample.js top, cells under 20 m): what the 5 m grid cannot hold. A pure function of the position (hash and value noise), so the workers, the main thread and the tracer agree.
+   1. bedding steps in the texture's tilt (chunks.js yb = y + .16 x - .11 z): the ground is moved up by a sawtooth of yb, ramping up over 80 % of a bed and falling back over the last 20 %: where the rise
+      equals the fall the ground goes flat, a bench, and a little more makes an overhang-like lip. Beds of 13 m (benches 2-3 m deep) and of 4.3 m, each only while the mesh resolves it;
+   2. jointed blocks: two crossing joint sets (spacing 4.2 and 5.6 m), every block a random height of up to about a metre, the block edges steep (not blended over more than 25 % of the block);
+   3. grooves along the joints (a shadow line of 0.3 m depth);
+   all stronger on convex edges (conv 0..1: the outline against the sky is jagged) and only on rock (slope .7 to 1.05, never on snow or forest floor). */
+const hsh = (i, j, s) => { let h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(s, 2147483647); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+const saw = u => { const f = u - Math.floor(u); return (f < 0.8 ? f / 0.8 : (1 - f) / 0.2) - 0.5; };
+const J1 = [Math.cos(0.55), Math.sin(0.55)], J2 = [Math.cos(1.85), Math.sin(1.85)];
+export function rockH(x, z, y, slope, conv, res, seed = 0) {
+  const rk = sstep(0.7, 1.05, slope);
+  if (rk <= 0) return 0;
+  const cv = 0.55 + 0.9 * conv;
+  const yb = y + 0.16 * x - 0.11 * z + 3 * vn(x / 70, z / 70, seed + 3000);
+  let d = 0;
+  const w13 = sstep(1.5 * res, 4 * res, 13), w4 = sstep(1.5 * res, 4 * res, 4.3);
+  d += w13 * 3.7 * saw(yb / 13 + 0.2 * vn(x / 35, z / 35, seed + 3001)) + w4 * 1.4 * saw(yb / 4.3 + 0.3 * vn(x / 17, z / 17, seed + 3002) + 0.37);
+  const S1 = 4.2, S2 = 5.6, u = (x * J1[0] + z * J1[1]) / S1 - 0.5, v = (x * J2[0] + z * J2[1]) / S2 - 0.5;
+  const ia = Math.floor(u), ib = Math.floor(v), fu = u - ia, fv = v - ib, tu = sstep(0.38, 0.62, fu), tv = sstep(0.38, 0.62, fv);
+  const bh = (a, b) => hsh(a, b, seed + 3003) - 0.5;
+  const blk = (bh(ia, ib) * (1 - tu) + bh(ia + 1, ib) * tu) * (1 - tv) + (bh(ia, ib + 1) * (1 - tu) + bh(ia + 1, ib + 1) * tu) * tv;
+  const wb = sstep(1.2 * res, 3 * res, S1);
+  d += wb * 2.8 * blk * cv;
+  const gj = Math.max(0, 1 - Math.abs(fu - 0.5) * 2 * S1 / 0.45), gk = Math.max(0, 1 - Math.abs(fv - 0.5) * 2 * S2 / 0.45);
+  d -= sstep(0.3 * res, 0.9 * res, 0.45) * 0.7 * cv * Math.max(gj, gk) * (hsh(ia, ib, seed + 3004) > 0.35 ? 1 : 0.4);
+  return d * rk * (0.45 + 0.55 * cv);
+}
