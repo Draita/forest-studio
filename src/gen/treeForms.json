@@ -1,5 +1,5 @@
 {
- "about": "Growth forms of the macro forest's conifer (the spruce, preset Pine Large) besides the stand trees (variants 0-2, one crown base each by light: 0 the shaded edge, 1 inside, 2 deep inside). Each form is one more variant of the same layer, grown by the same species group with other numbers: gp = node parameter overrides (silhouette crown base, whorl spacing), height = the variant's own height in m (0 = the preset's). shape = the macro shape id (trees.js, after the species shapes 0-14 and the snags 15-16), variant = its index in the layer (pts[6]), form = the id the impostor and Render picks use. Open grown: edge and lone trees keep the crown almost down to the snow. Young: the mantle of 2-10 m trees along a stand edge.",
+ "about": "Growth forms of the macro forest's conifer (the spruce, preset Pine Large) besides the stand trees (variants 0-2, one crown base each by light: 0 the shaded edge, 1 inside, 2 deep inside). Each form is one more variant of the same layer, grown by the same species group with other numbers: gp = node parameter overrides (silhouette crown base, whorl spacing), height = the variant's own height in m (0 = the preset's). shape = the macro shape id (trees.js, after the species shapes 0-14 and the snags 15-16), variant = its index in the layer (pts[6]), form = the id the impostor and Render picks use. Open grown: edge and lone trees keep the crown almost down to the snow. Young: the mantle of 2-10 m trees along a stand edge. crownLow 0: the form sets the crown base itself, not the pine template's share of open-grown trees.",
  "stand": {
   "variants": [
    0,
@@ -11,7 +11,8 @@
   "gp": {
    "silhouette": {
     "crownBase": 0.24,
-    "crownBaseTo": 0.5
+    "crownBaseTo": 0.5,
+    "crownLow": 0
    }
   },
   "byVariant": {
@@ -48,26 +49,27 @@
      "pts": [
       [
        0,
-       0.95
+       1.2
       ],
       [
        0.25,
-       0.86
+       1.04
       ],
       [
        0.5,
-       0.66
+       0.78
       ],
       [
        0.75,
-       0.36
+       0.42
       ],
       [
        1,
-       0.06
+       0.07
       ]
      ]
-    }
+    },
+    "crownLow": 0
    },
    "whorls": {
     "spacing": 0.58
@@ -82,7 +84,8 @@
   "gp": {
    "silhouette": {
     "crownBase": 0,
-    "crownBaseTo": 0.06
+    "crownBaseTo": 0.06,
+    "crownLow": 0
    }
   }
  },
