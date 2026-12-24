@@ -66,7 +66,15 @@ function mkFill(n) {
 }
 export const accum = (fl, n) => { const acc = new Float32Array(n * n).fill(1), { recv, order } = fl; for (let k = order.length - 1; k >= 0; k--) { const c = order[k], r = recv[c]; if (r >= 0) acc[r] += acc[c]; } return acc; };
 const slopeGrid = (h, n) => { const o = new Float32Array(n * n); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const c = j * n + i, a = h[j * n + Math.min(n - 1, i + 1)] - h[j * n + Math.max(0, i - 1)], b = h[Math.min(n - 1, j + 1) * n + i] - h[Math.max(0, j - 1) * n + i], sx = i === 0 || i === n - 1 ? 1 : 2, sz = j === 0 || j === n - 1 ? 1 : 2; o[c] = Math.hypot(a / (sx * CELL), b / (sz * CELL)); } return o; };
-const blur = (h, n, r) => { const t = new Float32Array(n * n), o = new Float32Array(n * n); for (let p = 0; p < 2; p++) { const src = p ? t : h, dst = p ? o : t; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { let s = 0, m = 0; for (let d = -r; d <= r; d++) { const a = p ? i : clamp(i + d, 0, n - 1), b = p ? clamp(j + d, 0, n - 1) : j; s += src[b * n + a]; m++; } dst[j * n + i] = s / m; } } return o; };
+/* box blur, clamped edges, two passes. Running sums: the window holds at most 2r+1 float32 values, so every sum is exact in a double and the result is the same bits as summing each window afresh */
+const blur = (h, n, r) => {
+  const t = new Float32Array(n * n), o = new Float32Array(n * n), m = 2 * r + 1, L = n - 1;
+  for (let j = 0; j < n; j++) { const b = j * n; let s = 0; for (let d = -r; d <= r; d++) s += h[b + clamp(d, 0, L)]; for (let i = 0; i < n; i++) { t[b + i] = s / m; s += h[b + Math.min(L, i + r + 1)] - h[b + Math.max(0, i - r)]; } }
+  const q = new Float64Array(n);
+  for (let d = -r; d <= r; d++) { const b = clamp(d, 0, L) * n; for (let i = 0; i < n; i++) q[i] += t[b + i]; }
+  for (let j = 0; j < n; j++) { const b = j * n, u = Math.min(L, j + r + 1) * n, v = Math.max(0, j - r) * n; for (let i = 0; i < n; i++) { o[b + i] = q[i] / m; q[i] += t[u + i] - t[v + i]; } }
+  return o;
+};
 const bil = (a, x, z) => { const u = clamp(px2(x), 0, N - 1.001), v = clamp(px2(z), 0, N - 1.001), i = u | 0, j = v | 0, fx = u - i, fz = v - j, c = j * N + i; return (a[c] * (1 - fx) + a[c + 1] * fx) * (1 - fz) + (a[c + N] * (1 - fx) + a[c + N + 1] * fx) * fz; };
 /* line of sight over the grid from (x0,z0,y0) to (x1,z1,y1): true when no terrain rises above the ray */
 export function los(h, x0, z0, y0, x1, z1, y1, step = 40) { const d = Math.hypot(x1 - x0, z1 - z0), m = Math.max(1, d / step | 0); for (let k = 1; k < m; k++) { const t = k / m; if (bil(h, x0 + (x1 - x0) * t, z0 + (z1 - z0) * t) > y0 + (y1 - y0) * t + 2) return false; } return true; }

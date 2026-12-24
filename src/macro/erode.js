@@ -10,13 +10,17 @@ export function upliftField(n, CELL, HALF, s, hs, vn) {
   for (let k = 0; k < nb; k++) { const a = hs(k, 7, s + 301) * Math.PI, cx = (hs(k, 8, s + 301) - .5) * 6000, cz = (hs(k, 9, s + 301) - .5) * 6000; belts.push({ co: Math.cos(a), si: Math.sin(a), cx, cz, w: 850 + 800 * hs(k, 10, s + 301), a: .7 + .5 * hs(k, 11, s + 301) }); }
   for (let k = 0; k < 2; k++) { const a = hs(k, 20, s + 305) * 6.283, d = 4800, A = [Math.cos(a) * d, Math.sin(a) * d], B = [-A[0] * (.8 + .2 * hs(k, 21, s + 305)), -A[1] * (.8 + .2 * hs(k, 21, s + 305))], L = Math.hypot(B[0] - A[0], B[1] - A[1]), pe = [-(B[1] - A[1]) / L, (B[0] - A[0]) / L], amp = 500 + 500 * hs(k, 22, s + 305), ph = hs(k, 23, s + 305) * 6.283, pts = []; for (let q = 0; q <= 160; q++) { const t = q / 160, w = amp * Math.sin(ph + t * 8) * Math.sin(Math.PI * t); pts.push([A[0] + (B[0] - A[0]) * t + pe[0] * w, A[1] + (B[1] - A[1]) * t + pe[1] * w, t]); } cor.push(pts); }
   const trunk = cor[0][80]; let bestD = 0;
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const x = i * CELL - HALF, z = j * CELL - HALF; let u = .02;
+  /* the corridor points flat (every second one, as before): per row the squared z gap is computed once, and a point whose z gap alone is no closer than the best so far cannot win */
+  const CX = [], CZ = [], CT = []; for (const pts of cor) for (let q = 0; q <= 160; q += 2) { CX.push(pts[q][0]); CZ.push(pts[q][1]); CT.push(pts[q][2]); } const NP = CX.length, DZ2 = new Float64Array(NP);
+  for (let j = 0; j < n; j++) { const z = j * CELL - HALF; for (let q = 0; q < NP; q++) DZ2[q] = (z - CZ[q]) ** 2;
+   for (let i = 0; i < n; i++) {
+    const x = i * CELL - HALF; let u = .02;
     for (const b of belts) { const dx = x - b.cx, dz = z - b.cz, al = dx * b.co + dz * b.si, ac = -dx * b.si + dz * b.co, wob = ac + 700 * (vn(al / 1500, 3.1, s + 302) - .5) * 2; u = Math.max(u, b.a * Math.exp(-(wob * wob) / (2 * b.w * b.w)) * (.3 + .9 * sst(.25, .75, vn(al / 1100 + 9, ac / 1100, s + 303)))); }
-    let dm = 1e9, tt = 0; for (const pts of cor) for (let q = 0; q <= 160; q += 2) { const P = pts[q], d = (x - P[0]) ** 2 + (z - P[1]) ** 2; if (d < dm) { dm = d; tt = P[2]; } }
+    let dm = 1e9, tt = 0; for (let q = 0; q < NP; q++) { const g2 = DZ2[q]; if (g2 >= dm) continue; const d = (x - CX[q]) ** 2 + g2; if (d < dm) { dm = d; tt = CT[q]; } }
     u = .9 + .4 * (Math.min(1, u) - .5); dm = Math.sqrt(dm); u *= 1 - .96 * Math.exp(-(dm * dm) / (2 * 520 * 520)); h0[j * n + i] = Math.min(60, .04 * dm) + 8 * (1 - tt) * Math.exp(-dm / 900);
     if (Math.abs(x) > HALF - 250 || Math.abs(z) > HALF - 250) u *= .3;
     U[j * n + i] = u;
+   }
   }
   return { U, h0, trunk: { x: trunk[0], z: trunk[1] }, cor };
 }
@@ -51,10 +55,11 @@ export function erode(o) {
     }
   };
   let fl, acc;
+  const PW = new Float64Array(M + 2); /* acc counts whole cells: one pow per distinct value */
   const ho = new Float32Array(M), fo = new Float32Array(M), uo = new Float32Array(M), ro = new Int32Array(M), pos = new Int32Array(M); // the same cells laid out in flow order: each step then runs through memory in a line
   for (let it = 0; it < steps; it++) {
     if (it % RE === 0) {
-      fl = fill(h, .001); acc = accum(fl, n); const f = fl.f, rec = fl.recv; for (let c = 0; c < M; c++) { h[c] = f[c]; const r = rec[c]; Fc[c] = r < 0 ? 0 : K / (.2 + kh[c]) * Math.pow(acc[c], m) / (Math.abs((c % n) - (r % n)) + Math.abs((c / n | 0) - (r / n | 0)) > 1 ? CELL * 1.414 : CELL); }
+      fl = fill(h, .001); acc = accum(fl, n); const f = fl.f, rec = fl.recv; for (let c = 0; c < M; c++) { h[c] = f[c]; const r = rec[c]; Fc[c] = r < 0 ? 0 : K / (.2 + kh[c]) * (PW[acc[c]] || (PW[acc[c]] = Math.pow(acc[c], m))) / ((c - r === 1 || r - c === 1 || c - r === n || r - c === n) ? CELL : CELL * 1.414); }
     }
     const { recv, order } = fl, ramp = Math.min(1, (it + 1) / 120);
     if (it % RE === 0) {

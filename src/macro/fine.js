@@ -21,17 +21,20 @@ const upsample = h => {
   return o;
 };
 /* box blur of radius r cells, two passes (running sums; the vertical pass keeps one sum per column and walks row by row, several times faster than walking columns) */
+let BS1 = null, BS2 = null;
 export const blur = (a, r) => {
   const n = NF, L = n - 1, k = 1 / (2 * r + 1), q = new Float64Array(n); let s = a;
   for (let p = 0; p < 4; p++) {
-    const o = new Float32Array(n * n);
+    const o = p === 3 ? new Float32Array(n * n) : p & 1 ? (BS2 ||= new Float32Array(n * n)) : (BS1 ||= new Float32Array(n * n)); /* the middle passes ping-pong between two scratch grids; only the result is new */
     if (p & 1) {
       q.fill(0);
       for (let d = -r; d <= r; d++) { const b = Math.max(0, d) * n; for (let i = 0; i < n; i++) q[i] += s[b + i]; }
       for (let j = 0; j < n; j++) { const b = j * n, u = Math.min(L, j + r + 1) * n, v = Math.max(0, j - r) * n; for (let i = 0; i < n; i++) { o[b + i] = q[i] * k; q[i] += s[u + i] - s[v + i]; } }
     } else for (let j = 0; j < n; j++) {
       const b = j * n; let t = 0; for (let d = -r; d <= r; d++) t += s[b + Math.max(0, d)];
-      for (let i = 0; i < n; i++) { o[b + i] = t * k; t += s[b + Math.min(L, i + r + 1)] - s[b + Math.max(0, i - r)]; }
+      let i = 0; for (; i <= r && i < n; i++) { o[b + i] = t * k; t += s[b + Math.min(L, i + r + 1)] - s[b + Math.max(0, i - r)]; }
+      for (const ie = Math.max(i, n - r - 1); i < ie; i++) { o[b + i] = t * k; t += s[b + i + r + 1] - s[b + i - r]; }
+      for (; i < n; i++) { o[b + i] = t * k; t += s[b + Math.min(L, i + r + 1)] - s[b + Math.max(0, i - r)]; }
     }
     s = o;
   }
@@ -77,6 +80,7 @@ const bl2 = (A, q, fx, fy) => (A[q] * (1 - fx) + A[q + 1] * fx) * (1 - fy) + (A[
 export function fineGrid({ h, water, lakeId, mtnH, s }) {
   const n = NF, M = n * n; const up = upsample(h); const f = Float32Array.from(up), recv = new Int32Array(M), order = new Int32Array(M), deg = new Uint8Array(M), w = new Float32Array(M), wn = new Float32Array(M), Fm = new Float32Array(M);
   const g1 = mkn(110, s + 401), g2 = mkn(47, s + 402), g3 = mkn(19, s + 403);
+  const SQ = new Float64Array(4001); /* acc counts whole cells: the root once per value */
   const K = 6, rounds = 2, its = 4, TAL = 1.25, NB = [1, n, n + 1, n - 1], ND = [1, 1, 1.414, 1.414].map(v => v * FCELL), LM = ND.map(v => TAL * v);
   /* masks are read bilinear from the 20 m lattice: a nearest read leaves 20 m terraces (dark staircase lines) wherever a mask weight changes */
   const WL = new Float32Array(N * N), WNL = new Float32Array(N * N); for (let q = 0; q < N * N; q++) if (lakeId[q] < 0) { WL[q] = sstep(15, 70, water[q]); WNL[q] = sstep(60, 160, water[q]); }
@@ -93,7 +97,7 @@ export function fineGrid({ h, water, lakeId, mtnH, s }) {
   const back = k => { const d = new Float32Array(M); for (let c = 0; c < M; c++) d[c] = up[c] - f[c]; const b = blur(d, 15); for (let o = 0; o < na; o++) { const c = act[o]; f[c] += k * w[c] * b[c]; } };
   for (let r = 0; r < rounds; r++) {
     route(f, recv, order, deg, n, s + r); const acc = accum({ recv, order }, n); lastAcc = acc;
-    let no = 0; for (let o = 0; o < na; o++) { const c = act[o], q = recv[c]; Fm[c] = q < 0 ? 0 : w[c] * K * FCELL * Math.sqrt(Math.min(acc[c], 4000)) / 100 / (Math.abs(c - q) === 1 || Math.abs(c - q) === n ? FCELL : FCELL * 1.414); }
+    let no = 0; for (let o = 0; o < na; o++) { const c = act[o], q = recv[c]; Fm[c] = q < 0 ? 0 : w[c] * K * FCELL * (SQ[acc[c] > 4000 ? 4000 : acc[c]] || (SQ[acc[c] > 4000 ? 4000 : acc[c]] = Math.sqrt(Math.min(acc[c], 4000)))) / 100 / (Math.abs(c - q) === 1 || Math.abs(c - q) === n ? FCELL : FCELL * 1.414); }
     for (let k = 0; k < M; k++) { const c = order[k], m = Fm[c]; if (m > 0) { ord[no] = c; rq[no] = recv[c]; Fo[no++] = m; } } /* strength and receiver laid out in flow order: the sweeps below read them in a line */
     for (let t = 0; t < its; t++) for (let k = 0; k < no; k++) { const c = ord[k], q = rq[k]; if (f[c] > f[q]) f[c] = (f[c] + Fo[k] * f[q]) / (1 + Fo[k]); }
     back(1);    { const kd = .08, p = Float32Array.from(f); for (let o = 0; o < na; o++) { const c = act[o]; f[c] += kd * w[c] * (p[c - 1] + p[c + 1] + p[c - n] + p[c + n] - 4 * p[c]); } }
