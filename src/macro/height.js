@@ -247,6 +247,14 @@ export function macroGrid(world = {}) {
     const c = j * n + i, w = water[c]; if (w <= 0) continue; const wd = sstep(0, 25, w), m = (1 - sstep(.03, .1, slope[c])) * wd, sm = (1 - sstep(.15, .35, slope[c])) * wd;
     h[c] += .8 * sm * (sm1[c] - h[c]) + m * (8 * (vn(i / 30, j / 30, s + 61) - .5) + 5 * (vn(i / 14 + 4.4, j / 14, s + 63) - .5) + 3 * (vn(i / 8 - 2.7, j / 8 + 1.9, s + 64) - .5) + .04 * Math.min(w, 99));
   }
+  /* long planar slopes: on gentle ground every hump of 40-200 m is cut down toward the mean slope around it, channels stay (the valley sides read as round pillows). The steepness is the mean over
+     260 m: a mountain crest, level itself but with steep flanks, keeps its height */
+  if (EROD) {
+    const st = new Float32Array(M);
+    for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const c = j * n + i; st[c] = Math.hypot(h[c + 1] - h[c - 1], h[c + n] - h[c - n]) / (2 * CELL); }
+    const sb = blur(st, n, 6); for (let c = 0; c < M; c++) st[c] = (1 - sstep(.45, .72, sb[c])) * (water[c] > 0 ? sstep(0, 40, water[c]) : 0);
+    for (const [r, k] of [[5, .8], [3, .85], [2, .85]]) { const b = blur(blur(h, n, r), n, r); for (let c = 0; c < M; c++) { const d = h[c] - b[c]; if (d > 0) h[c] -= k * d * st[c]; } }
+  }
   for (let c = 0; c < M; c++) h[c] = Math.min(h[c], mtnH);
   lap('9 derived', t);
   t = performance.now(); const hf = EROD ? fineGrid({ h, water, lakeId, mtnH, s }) : null; lap('10 fine', t);
