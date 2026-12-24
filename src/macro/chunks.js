@@ -323,15 +323,15 @@ export const groundNodes = (m, win, tr) => {
   bm2 = smoothstep(-0.25, 0.25, mx_noise_float(P.div(17).add(2.2))), bmL = smoothstep(-0.05, 0.4, mx_noise_float(P.div(55).add(5.5))), fE = fd(120, 1500), fL = fd(250, 6000),
   bCol = mix(mix(vec3(0.99, 1.0, 1.01), vec3(1.03, 1.0, 0.975), smoothstep(0.4, 0.7, bh)), vec3(1.1, 0.98, 0.88), smoothstep(0.93, 0.99, bh).mul(0.25)).mul(bh2.mul(0.5).add(0.78)),
   bColL = mix(mix(vec3(0.94, 0.98, 1.05), vec3(1.04, 1.0, 0.97), smoothstep(0.4, 0.7, bhL)), vec3(1.12, 0.98, 0.86), smoothstep(0.93, 0.99, bhL).mul(0.3)).mul(bhL.mul(0.6).add(0.72)),
-  bShade = smoothstep(0.3, 0.0, bf).mul(0.1).sub(smoothstep(0.88, 1, bf).mul(0.06)).mul(bm2).mul(fE).mul(smoothstep(0.2, 0.5, sl)),
-  bShadeL = smoothstep(0.3, 0.0, bfL).mul(0.08).sub(smoothstep(0.9, 1, bfL).mul(0.07)).mul(bmL).mul(fL).mul(smoothstep(0.2, 0.5, sl)),
+  /* a bed shows by its own chance (none, weak or strong): the layers came at even steps, as masonry */ bShade = smoothstep(0.3, 0.0, bf).mul(0.42).sub(smoothstep(0.88, 1, bf).mul(0.2)).mul(smoothstep(0.45, 0.95, bh2)).mul(bm2).mul(fE).mul(smoothstep(0.2, 0.5, sl)),
+  bShadeL = smoothstep(0.3, 0.0, bfL).mul(0.4).sub(smoothstep(0.9, 1, bfL).mul(0.25)).mul(smoothstep(0.3, 0.85, bhL)).mul(bmL).mul(fL).mul(smoothstep(0.2, 0.5, sl)),
   /* joints: straight, short, broken segments in 3 fixed directions per 400 m block (no warped isolines); grid A 7x9 m near, B 26x31 m far */
   kb = jh(vec3(P.x.div(400).floor(), P.z.div(400).floor(), 6.6)), ang = kb.mul(3.1416),
   d1 = vec2(ang.cos(), ang.sin()), d2 = vec2(ang.add(1.05).cos(), ang.add(1.05).sin()), d3 = vec2(ang.add(2.1).cos(), ang.add(2.1).sin()),
   ja = P.xz.dot(d1), jb = P.xz.dot(d2), jc = P.xz.dot(d3), jr = P.xz.dot(vec2(d1.y.negate(), d1.x)),
   jA1 = ja.div(7), jB1 = jb.div(9), jC1 = jc.div(26),
   seg1 = step(0.4, jh(vec3(jA1.floor(), jr.div(11).floor(), 1.3))), seg2 = step(0.4, jh(vec3(jB1.floor(), jr.div(13).floor(), 2.4))), seg3 = step(0.35, jh(vec3(jC1.floor(), jr.div(40).floor(), 3.5))),
-  ln = (x, o) => { const m = x.add(0.5).floor(); return x.sub(m).abs().mul(2).oneMinus().mul(step(mix(0.3, 0.93, smoothstep(-0.25, 0.3, mx_noise_float(P.div(23).add(o)))), jh(vec3(m, o, 5.1)))); },
+  ln = (x, o) => { const m = x.add(0.5).floor(); return x.sub(m).abs().mul(2).oneMinus().mul(step(mix(0.12, 0.8, smoothstep(-0.25, 0.3, mx_noise_float(P.div(23).add(o)))), jh(vec3(m, o, 5.1)))); },
   jcr = smoothstep(0.93, 1, ln(jC1, 1.7)).mul(jzB).mul(seg3).mul(fL).mul(smoothstep(0.3, 0.55, sl)).mul(0.9).max(smoothstep(0.9, 1, ln(jA1, 3.1)).mul(jzA).mul(seg1).mul(fE).mul(smoothstep(0.3, 0.55, sl)).mul(0.7)).max(smoothstep(0.9, 1, ln(jB1, 5.9)).mul(jzA).mul(seg2).mul(fE).mul(smoothstep(0.3, 0.55, sl)).mul(0.6)),
   blk = jh(vec3(jA1.floor(), jB1.floor(), 8.1)), blkL = jh(vec3(jC1.floor(), jr.div(31).floor(), 9.9)),
   wet = smoothstep(0.5, 0.66, mx_noise_float(vec3(P.x.div(7), P.y.div(46), P.z.div(7)).add(3.3))).mul(smoothstep(0.1, 0.5, mx_noise_float(vec3(P.x.div(30), P.y.div(90), P.z.div(30)).add(9.9)))).mul(fd(25, 2500)).mul(smoothstep(0.25, 0.45, sl)),
@@ -340,16 +340,16 @@ export const groundNodes = (m, win, tr) => {
   bedO = Fn(() => {
    const c = vec3(1).toVar(), l = float(0).toVar();
    If(rockD.greaterThan(0.004), () => {
-    c.assign(mix(vec3(1), bCol, fE.mul(0.2)).mul(mix(vec3(1), bColL, fL.mul(bmL).mul(0.2))).mul(bShade.negate().add(1)).mul(bShadeL.negate().add(1)).mul(jcr.mul(-0.55).add(1)).mul(mix(1, blk.mul(0.12).add(0.94), fE)).mul(mix(1, blkL.mul(0.06).add(0.97), fL)).mul(wet.mul(-0.75).add(1)));
+    c.assign(mix(vec3(1), bCol, fE.mul(0.4)).mul(mix(vec3(1), bColL, fL.mul(bmL).mul(0.45))).mul(bShade.negate().add(1)).mul(bShadeL.negate().add(1)).mul(jcr.mul(-0.68).add(1)).mul(mix(1, blk.mul(0.12).add(0.94), fE)).mul(mix(1, blkL.mul(0.06).add(0.97), fL)).mul(wet.mul(-0.75).add(1)));
     l.assign(ledgeB.mul(0.6).max(smoothstep(0.88, 1, blk).mul(smoothstep(0.5, 0.3, sl)).mul(fE).mul(0.5)));
    });
    return vec4(c, l);
   })(),
-  rockCol = mix(vec3(0.185, 0.178, 0.168).mul(mix(vec3(1.02, 1, 0.98), vec3(0.98, 1, 1.02), smoothstep(-0.5, 0.5, cvx))).mul(tch).mul(phc).mul(hA.mul(0.08).add(0.96).mul(fA).add(fA.oneMinus())).mul(hB.mul(0.1).add(0.95).mul(fB).add(fB.oneMinus())).mul(crackA.mul(-0.3).add(1)).mul(crackB.mul(-0.15).add(1)).mul(crackC.mul(-0.22).add(1)).mul(midTone).mul(mix(vec3(1), vec3(1.22, 1.2, 1.02), lich)).mul(mix(0.92, 1.1, smoothstep(-0.6, 0.7, cvx))).mul(bedO.rgb).mul(rockD.mul(rockD.oneMinus()).mul(1.2).add(1)), vec3(0.62, 0.65, 0.7), ledge.max(bedO.a).mul(smoothstep(0.31, 0.2, ph)) /* snow dust on the ledges, only in the photo's cracks and hollows: a whole band read as a smooth pale strip */.max(smoothstep(0.372, 0.358, t).mul(smoothstep(150, 500, dist)).mul(0.4)).mul(0.85)),
+  rockCol = mix(vec3(0.185, 0.178, 0.168).mul(mix(vec3(1.02, 1, 0.98), vec3(0.98, 1, 1.02), smoothstep(-0.5, 0.5, cvx))).mul(tch).mul(phc).mul(hA.mul(0.14).add(0.93).mul(fA).add(fA.oneMinus())).mul(hB.mul(0.2).add(0.9).mul(fB).add(fB.oneMinus())).mul(crackA.mul(-0.5).add(1)).mul(crackB.mul(-0.42).add(1)).mul(crackC.mul(-0.35).add(1)).mul(midTone).mul(mix(vec3(1), vec3(1.22, 1.2, 1.02), lich)).mul(mix(0.92, 1.1, smoothstep(-0.6, 0.7, cvx))).mul(bedO.rgb).mul(rockD.mul(rockD.oneMinus()).mul(1.2).add(1)), vec3(0.62, 0.65, 0.7), ledge.max(bedO.a).mul(smoothstep(0.31, 0.2, ph)) /* snow dust on the ledges, only in the photo's cracks and hollows: a whole band read as a smooth pale strip */.max(smoothstep(0.372, 0.358, t).mul(smoothstep(150, 500, dist)).mul(0.4)).mul(0.85)),
   rk = rockD,
   tint = mix(SNOWT.mul(r1.mul(1.4).clamp(0, 1).mul(0.08).add(0.92)), vec3(1), rockD),
   snowC = vc.max(0.88).div(vc.max(1e-3)); // snow is white whatever the layer tint under it
- const nb = bumpMap(hgt.add(rip.mul(0.05).mul(rk)) /* upright streaks: for rock, on a snow bank they read as a curtain */.add(hA.sub(0.5).mul(0.24).mul(fA).add(hB.sub(0.5).mul(0.32).mul(fB)).sub(crackA.mul(0.4)).sub(crackB.mul(0.5)).sub(crackC.mul(0.15)).mul(rk)).add(td.mul(0.22).mul(rk)), 3);
+ const nb = bumpMap(hgt.add(rip.mul(0.05).mul(rk)) /* upright streaks: for rock, on a snow bank they read as a curtain */.add(hA.sub(0.5).mul(0.24).mul(fA).add(hB.sub(0.5).mul(0.32).mul(fB)).sub(crackA.mul(0.5)).sub(crackB.mul(0.9)).sub(crackC.mul(0.15)).mul(rk)).add(td.mul(0.22).mul(rk)), 3);
  const toV = v => cameraViewMatrix.mul(vec4(v, 0)).xyz; /* a difference of normals must keep its length: transformNormalToView normalises, so every tilt became a unit push and a tilt that faded to 0 became NaN (no direct light on any ground past the fades) */
  const fN = toV(vec3(fs.x.negate(), 1, fs.y.negate()).normalize().sub(normalWorld)).mul(smoothstep(250, 700, dist));
  const rn0 = NOREL ? nb : nb.add(fN).sub(toV(gT).mul(rk.mul(0.4))).sub(toV(bTilt).mul(rk)).sub(toV(dTex.mul(rk.mul(1.5).add(0.25)).add(dBig.mul(rk)))).normalize();

@@ -2,6 +2,7 @@
    and the next frame starts only after the last one is done and rested: the page works the card at most DUTY of the time (work w, then rest w (1 - DUTY) / DUTY). */
 (duty => {
  if (!window.GPUQueue) return;
+ Error.stackTraceLimit = 60; /* the outermost callers name the loop that did not wait */
  const P = GPUQueue.prototype, G = (window.__guard = { duty, waits: 0, last: 0, hold: 0, holds: 0, big: [], leaks: {} }), own = P.onSubmittedWorkDone, sub = P.submit, sl = ms => new Promise(r => setTimeout(r, ms));
 
  /* the watcher (gpu-guard.mjs) sets G.hold while the card is busier than its soft limit: nothing new starts until it is calm again */
@@ -14,7 +15,7 @@
  P.submit = function (b) {
   dev = this;
   if (performance.now() < until - 5) {
-   const k = (new Error().stack || '').split('\n').slice(2).filter(l => !/three\.|gpu-limit/.test(l)).slice(0, 3).map(l => l.replace(/^.*at /, '').replace(/https?:\/\/[^/]*/, '').replace(/\?[^:)]*/, '')).join(' < ');
+   const k = (new Error().stack || '').split('\n').slice(2).filter(l => !/three\.|gpu-limit/.test(l)).slice(-4).map(l => l.replace(/^.*at /, '').replace(/https?:\/\/[^/]*/, '').replace(/\?[^:)]*/, '')).join(' < ');
    G.leaks[k] = (G.leaks[k] || 0) + 1;
   }
   t0 ||= performance.now();
