@@ -184,6 +184,15 @@ export class MaterialKernel extends ComputeKernel {
 							isTerminated = fogBounces >= maxFogBounces;
 							fogBounces ++;
 
+							// forest-studio: the fog itself fills the denoiser's guides (its albedo, no normal, as the sky has). Left open, the guide
+							// showed whatever surface the path hit later, or the land behind the fog, and the denoiser painted it back in
+							if ( unpack4x8unorm( input.auxAlbedo ).a == 0.0 ) {
+
+								rayDataStorage[ index ].auxAlbedo = pack4x8unorm( vec4f( saturate( input.throughputColor * medium.albedo ), 1.0 ) );
+								rayDataStorage[ index ].auxNormal = 0u;
+
+							}
+
 						} else
 					` } {
 
