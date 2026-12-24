@@ -99,9 +99,9 @@ export function quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass, layo
    S.render.res = res0 * s;
    layout();
    await frame(); /* builds the pipeline variant */
-   /* the world streams around this camera first: until nothing is pending for 3 frames in a row, or 20 s */
+   /* the world streams around this camera first: until nothing is pending for 3 frames in a row, or 20 s (__streamMs: the audit tools run throttled, a second a frame, and need longer) */
    const ts = performance.now();
-   for (let idle = 0; idle < 3 && performance.now() - ts < 20000; ) {
+   for (let idle = 0; idle < 3 && performance.now() - ts < (globalThis.__streamMs ?? 20000); ) {
     await frame();
     idle = moved ? 0 : idle + 1;
    }
