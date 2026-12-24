@@ -164,6 +164,21 @@ function dropSteep(g) {
  return o;
 }
 
+/* a non-indexed geometry without the triangles that lie wholly inside one of the rects [x0, z0, x1, z1] (shrunk by m), where a finer band is drawn anyway: the nested bands then do not overlap, so a ray (and its albedo and normal guides) meets one layer, not a stack a centimetre apart */
+export function cutUnder(g, rects, m = 2) {
+ if (!rects.length) return g;
+ const a = g.attributes, P = a.position.array, nt = a.position.count / 3, keep = [];
+ for (let t = 0; t < nt; t++) {
+  let hid = false;
+  for (const r of rects) { let all = true; for (let v = 0; v < 3 && all; v++) { const x = P[(t * 3 + v) * 3], z = P[(t * 3 + v) * 3 + 2]; all = x >= r[0] + m && x <= r[2] - m && z >= r[1] + m && z <= r[3] - m; } if (all) { hid = true; break; } }
+  if (!hid) keep.push(t);
+ }
+ if (keep.length === nt) return g;
+ const o = new THREE.BufferGeometry();
+ for (const k of Object.keys(a)) { const w = a[k].itemSize, arr = new Float32Array(keep.length * 3 * w); keep.forEach((t, j) => arr.set(a[k].array.subarray(t * 3 * w, t * 3 * w + 3 * w), j * 3 * w)); o.setAttribute(k, new THREE.BufferAttribute(arr, w)); }
+ return o;
+}
+
 /* the ground colour of these geometries over the square (x0, z0, size), from above */
 function bake(R, geos, x0, z0, size, mat = bakeMat, PX = 4096, sizeZ = size, PXz = PX) {
  const rt = new THREE.RenderTarget(PX, PXz, { generateMipmaps: false });
@@ -244,7 +259,7 @@ function build(R, cam) {
  bands?.bands.forEach((b, i, all) => {
   const cg = clipped(gs, b.x0, b.z0, b.x1 - b.x0, b.z1, BAND_LIFT(i, all.length)); /* the finer, nearer band lies above the coarser one */
   if (!cg) return;
-  const rt = bake(R, gs, b.x0, b.z0, b.x1 - b.x0, bakeMat, b.pw, b.z1 - b.z0, b.ph), mesh = new THREE.Mesh(dropSteep(cg), new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, side: THREE.DoubleSide, ...(sn && { normalMap: sn.base, normalScale: new THREE.Vector2(2, 2) }) }));
+  const rt = bake(R, gs, b.x0, b.z0, b.x1 - b.x0, bakeMat, b.pw, b.z1 - b.z0, b.ph), mesh = new THREE.Mesh(cutUnder(dropSteep(cg), all.slice(0, i).map(q => [q.x0, q.z0, q.x1, q.z1])), new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, side: THREE.DoubleSide, ...(sn && { normalMap: sn.base, normalScale: new THREE.Vector2(2, 2) }) }));
   mesh.name = 'macroTracerBand' + i;
   tiles.push({ mesh, rt });
  });
