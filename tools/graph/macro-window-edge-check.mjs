@@ -10,7 +10,7 @@ import { sampler, pickWindow } from '../../src/macro/sample.js';
 import { windowRiver, windowRivers } from '../../src/macro/rivers.js';
 import { MF } from '../../src/macro/field.js';
 import { NV, NC } from '../../src/macro/chunkgrid.js';
-import { apronH, apronMesh, AB, ROWS, SP } from '../../src/macro/apron.js';
+import { apronH, apronMesh, APRON, AB, ROWS, SP } from '../../src/macro/apron.js';
 import { readFileSync } from 'node:fs';
 import { fillMacro } from '../../src/macro/chunkFill.js';
 import { makeTerrain, decodeSculpt, TERRAIN_DEF } from '../../src/graph/lib/terrainH.js';
@@ -35,6 +35,7 @@ for (const w of wins) {
  for (let iz = 0, p = 0; iz < N1; iz++) for (let ix = 0; ix < N1; ix++, p++) pos.set([ix * 3 - 450, t.H(ix * 3 - 450, iz * 3 - 450), iz * 3 - 450], p * 3);
  const Hg = t.Hg(pos), tCol = t.tCol(Hg), group = new THREE.Group();
  GT.build({ THREE, group, Hg, tCol, snow: new THREE.MeshBasicMaterial(), base: pos, carve() {} });
+ APRON.sink = GT.sink; /* chunks.js sets this when it builds the apron */
  const Ht = (x, z) => GT.ht(x, z, Hg) ?? Hg(x, z), M = S.M;
  /* (1) the apron's inner row: ring points every metre, linear between, against Ht at 0.5 m */
  const A = apronMesh(Ht, M, tCol), nR = ROWS.length, L = A.P.length / 3 / nR;
@@ -47,20 +48,22 @@ for (const w of wins) {
  const chunkAt = (cx, cz, size) => { const k = cx + ',' + cz + ',' + size; if (!cache.has(k)) { fillMacro(E, { x0: cx, z0: cz, size }, out); cache.set(k, out.pos.slice()); } return cache.get(k); };
  const macroY = (x, z, size) => { /* the chunk of this size that holds (x, z), vertices linear */ const cx = Math.floor(x / size) * size, cz = Math.floor(z / size) * size, P = chunkAt(cx, cz, size), c = size / (NC - 1), fi = (x - cx) / c, fj = (z - cz) / c, i = Math.min(NC - 2, Math.floor(fi)), j = Math.min(NC - 2, Math.floor(fj)), a = fi - i, b = fj - j, h = (ii, jj) => P[(jj * NC + ii) * 3 + 1]; return (h(i, j) * (1 - a) + h(i + 1, j) * a) * (1 - b) + (h(i, j + 1) * (1 - a) + h(i + 1, j + 1) * a) * b; };
  let over = 0, nOver = 0;
+ /* under a river's ribbon the apron and the band are sunk 3 m on purpose (apron.js APRON.sink): those samples are checked by the river block, not here */
+ const sk = (x, z, r = 0) => GT.sink(x, z) > 0 || (r > 0 && [[r, 0], [-r, 0], [0, r], [0, -r]].some(([a, b]) => GT.sink(x + a, z + b) > 0));
  if (process.env.DBG && w.n === 'default') { const Pm = chunkAt(-480, 240, 80), c = 2.5; for (const px of [-450, -452.5, -455, -457.5]) { const i = Math.round((px + 480) / c), j = Math.round((246 - 240) / c); console.log('DBG', px, 'vertex y', Pm[(j * NC + i) * 3 + 1], 'apron', apronH(Ht, M, px, 240 + j * c), 'M', M(px, 240 + j * c)); } }
  for (let e = 0; e < 4; e++) for (let s = 0; s < 1800; s++) {
   const a = -450 + s * 0.5, [x, z, ox, oz] = e === 0 ? [a, -450, 0, -1] : e === 1 ? [450, a, 1, 0] : e === 2 ? [-a, 450, 0, 1] : [-450, -a, -1, 0];
   const hw = Ht(Math.max(-449.999, Math.min(449.999, x)), Math.max(-449.999, Math.min(449.999, z)));
   { const d1 = Math.abs(ringY(e, a) - hw); if (d1 > m1) { m1 = d1; globalThis.M1 = [e, a, ringY(e, a), hw]; } } /* (1) */
-  m2 = Math.max(m2, Math.abs(apronH(Ht, M, x + ox * 0.25, z + oz * 0.25) - hw)); /* (2) */
+  if (!sk(x + ox * 0.25, z + oz * 0.25, 1)) m2 = Math.max(m2, Math.abs(apronH(Ht, M, x + ox * 0.25, z + oz * 0.25) - hw)); /* (2) */
   let prev = hw;
   for (const o of [0.5, 1, 2, 3, 5, 7.5, 10, 12.5, 15, 17.5, 19.5]) { /* (4) and (3) */
    const px = x + ox * o, pz = z + oz * o, ah = apronH(Ht, M, px, pz);
-   m4 = Math.max(m4, Math.abs(ah - prev) / Math.max(0.5, o - 0)); prev = ah;
-   if (s % 4 === 0 && o <= AB - 5) for (const size of [80, 160]) /* the last cell of the band is where the macro rises back through the apron's dip */ { const mm = macroY(px, pz, size); nOver++; if (mm - ah > over) { over = mm - ah; globalThis.OV = { w: w.n, size, px, pz, mm, ah }; } }
+   if (!sk(px, pz, 3)) m4 = Math.max(m4, Math.abs(ah - prev) / Math.max(0.5, o - 0)); prev = ah;
+   if (s % 4 === 0 && o <= AB - 5 && !sk(px, pz, 4)) for (const size of [80, 160]) /* the last cell of the band is where the macro rises back through the apron's dip */ { const mm = macroY(px, pz, size); nOver++; if (mm - ah > over) { over = mm - ah; globalThis.OV = { w: w.n, size, px, pz, mm, ah }; } }
   }
   minCol = Math.min(minCol, ...tCol(x, z, hw));
-  const d0 = Math.abs(hw - apronH(Ht, M, x + ox * 0.25, z + oz * 0.25));
+  const d0 = sk(x, z, 2) ? 0 : Math.abs(hw - apronH(Ht, M, x + ox * 0.25, z + oz * 0.25));
   if (d0 > worst.d) worst = { d: d0, w: w.n, x, z, Hw: hw, ox, oz, wx, wz };
  }
  ok(m1 <= MAXSTEP, `${w.n}: apron inner row follows the window ground (max ${m1.toFixed(3)} m over 0.5 m steps)` + (m1 > MAXSTEP ? ' ' + globalThis.M1 : ''));
@@ -76,9 +79,9 @@ for (const w of wins) {
   const rl = g.rl ?? [];
   const nearest = (gx, gz) => { let b = null, bd = 1e9; for (const l of rl) for (let i = 0; i + 1 < l.length; i++) { const a = l[i], c = l[i + 1], dx = c[0] - a[0], dz = c[1] - a[1], t = Math.max(0, Math.min(1, ((gx - a[0]) * dx + (gz - a[1]) * dz) / (dx * dx + dz * dz || 1))), d = Math.hypot(gx - a[0] - dx * t, gz - a[1] - dz * t); if (d < bd) { bd = d; b = [a[0] + dx * t, a[1] + dz * t, a[2] + (c[2] - a[2]) * t]; } } return b && { q: b, d: bd }; };
   for (const s of GT.rivers()) for (const end of [0, s.n - 1]) {
-   const X = s.x[end], Z = s.z[end]; if (Math.max(Math.abs(X), Math.abs(Z)) < 449) continue; /* an end that stops inside (a junction) is not a crossing */
+   const X = s.x[end], Z = s.z[end]; /* the river now runs on 26 m past the border: the crossing is where it leaves 450 */ if (Math.max(Math.abs(X), Math.abs(Z)) < 449) continue; /* an end that stops inside (a junction) is not a crossing */
    nCross++;
-   const k = end === 0 ? 3 : s.n - 4, cx = s.x[k], cz = s.z[k], m = nearest(cx + wx, cz + wz);
+   let km = end; while (km > 0 && km < s.n - 1 && Math.max(Math.abs(s.x[km]), Math.abs(s.z[km])) >= 450) km += end === 0 ? 1 : -1; const k = Math.max(0, Math.min(s.n - 1, km + (end === 0 ? 3 : -3))), cx = s.x[k], cz = s.z[k], m = nearest(cx + wx, cz + wz);
    if (!m) { ok(false, `${w.n}: a window river crossing at (${X.toFixed(0)}, ${Z.toFixed(0)}) has no macro river line`); continue; }
    const wM = m.q[2], rel = Math.abs(s.w[k] - wM) / wM, lvW = s.bed[k] + (s.open ? 0.75 : 0.09), nx = -s.tz[k], nz = s.tx[k], hw = wM / 2;
    const lvM = Math.min(M(cx, cz), M(cx + nx * hw, cz + nz * hw), M(cx - nx * hw, cz - nz * hw)) + 0.25, dl = Math.abs(lvW - lvM);
@@ -90,6 +93,36 @@ for (const w of wins) {
   ok(mc <= 0.5 && mw <= 0.1 && ml <= 0.1, `${w.n}: river continuity: centre ${mc.toFixed(2)} m, width ${(mw * 100).toFixed(1)} %, level ${ml.toFixed(2)} m`);
   const inN = windowRivers(g, wx, wz).length + (MF.riv ? 1 : 0), strN = GT.rivers().length;
   ok(strN >= inN, `${w.n}: ${strN} window rivers for ${inN} macro courses or runs in the window`);
+  /* the river across the border, 60 m inside to 60 m outside: the ribbon (stations, 1 m apart) runs on EXT m past 450 and the macro's own ribbon takes over there. Walks each river's stations; the macro side is
+     the macro level (lowest of centre and banks of M, + 0.25) and the drawn line's width. Water surface = bed + 0.75 (open) or 0.09 (ice). Fails on a gap in the stations (> 2 m), a level step over 5 cm between neighbours
+     or at the hand-over, a width change over 10 % per metre, or a ground, apron or macro-band vertex standing above the water inside the channel. */
+  for (const s of GT.rivers()) {
+   const cheb = i => Math.max(Math.abs(s.x[i]), Math.abs(s.z[i])), lvl = i => s.bed[i] + (s.open ? 0.75 : 0.09);
+   const ci = []; for (let i = 0; i + 1 < s.n; i++) if ((cheb(i) < 450) !== (cheb(i + 1) < 450)) ci.push(i);
+   for (const c of ci) {
+    const dir = cheb(c) < 450 ? 1 : -1; /* +1: the river leaves the window with growing index */
+    let gap = 0, step = 0, dw = 0, reach = 0;
+    for (let i = Math.max(0, c - 60); i < Math.min(s.n - 1, c + 60); i++) {
+     const d = Math.hypot(s.x[i + 1] - s.x[i], s.z[i + 1] - s.z[i]); gap = Math.max(gap, d);
+     if (i > Math.max(0, c - 60)) step = Math.max(step, Math.abs(lvl(i + 1) - 2 * lvl(i) + lvl(i - 1))); /* a step is a jump in the slope, not the slope itself */ dw = Math.max(dw, Math.abs(s.w[i + 1] - s.w[i]) / s.w[i] / Math.max(d, 1e-3));
+    }
+    for (let i = 0; i < s.n; i++) if (cheb(i) > 450 && Math.abs(i - c) < 60) reach = Math.max(reach, cheb(i) - 450);
+    /* the hand-over: the last station against the macro ribbon there */
+    const e = dir > 0 ? s.n - 1 : 0, hw = s.w[e] / 2, nx = -s.tz[e], nz = s.tx[e], fm = (x, z) => M(x, z), lvM = Math.min(fm(s.x[e], s.z[e]), fm(s.x[e] + nx * hw, s.z[e] + nz * hw), fm(s.x[e] - nx * hw, s.z[e] - nz * hw)) + 0.25;
+    const out = cheb(e) > 450, hand = out ? Math.abs(lvl(e) - lvM) : 0, rel = out ? (() => { const m = nearest(s.x[e] + wx, s.z[e] + wz); return m ? Math.abs(s.w[e] - m.q[2]) / m.q[2] : 0; })() : 0;
+    const endsNear = (rl => rl.some(l => [l[0], l.at(-1)].some(q => Math.hypot(q[0] - wx - s.x[e], q[1] - wz - s.z[e]) < 12)))(g.rl ?? []); /* a line that ends (a junction, a source) just beyond the border stops there */
+    if (process.env.DBG) console.log('DBGE', w.n, s.x[c].toFixed(0), s.z[c].toFixed(0), 'dir', dir, 'end', s.x[e].toFixed(1), s.z[e].toFixed(1), 'n', s.n, 'c', c);
+    ok(reach >= 20 || endsNear, `${w.n}: river at (${s.x[c].toFixed(0)}, ${s.z[c].toFixed(0)}) runs ${reach.toFixed(0)} m past the border (>= 20)`);
+    ok(gap <= 2 && step <= 0.05 && dw <= 0.1 && hand <= 0.05 && rel <= 0.1, `${w.n}: river across (${s.x[c].toFixed(0)}, ${s.z[c].toFixed(0)}): station gap ${gap.toFixed(2)} m, level step ${(step * 100).toFixed(1)} cm, width change ${(dw * 100).toFixed(1)} %/m, hand-over level ${(hand * 100).toFixed(1)} cm width ${(rel * 100).toFixed(1)} %`);
+   }
+   /* no drawn ground above the water in the channel: apron vertices and window grid vertices (sunk where GT.snk says) within the half-width of a station within 60 m of the border */
+   let up = 0, worstV = null; const sunk = new Set(GT.snk ?? []);
+   const near60 = []; for (let i = 0; i < s.n; i++) if (Math.abs(cheb(i) - 450) < 60) near60.push(i);
+   const test = (x, z, y, tag) => { let bi = -1, bd = 1e9; for (const i of near60) { const d = Math.hypot(x - s.x[i], z - s.z[i]); if (d < bd) { bd = d; bi = i; } } for (const i of bi < 0 ? [] : [bi]) { if (bd < s.w[i] / 2 - 0.3 && y > lvl(i) + 0.005) { up++; worstV = worstV ?? `${tag} (${x.toFixed(1)}, ${z.toFixed(1)}) ${(y - lvl(i)).toFixed(2)} m above`; } } };
+   for (let v = 0; v < A.P.length / 3; v++) { const x = A.P[v * 3], z = A.P[v * 3 + 2]; if (Math.max(Math.abs(x), Math.abs(z)) > 450.01) test(x, z, A.P[v * 3 + 1], 'apron'); }
+   for (let v = 0; v < N1 * N1; v++) { const x = pos[v * 3], z = pos[v * 3 + 2]; if (Math.max(Math.abs(x), Math.abs(z)) > 380) test(x, z, pos[v * 3 + 1] - (sunk.has(v) ? 3 : 0), 'window'); }
+   ok(up === 0, `${w.n}: no ground or apron vertex above the water inside the channel (${up}${worstV ? ', first: ' + worstV : ''})`);
+  }
  }
 }
 /* (5) the material's attributes exist on the geometries it is used with: window nodes read none by name (the sky comes from a texture: skyTexAt), the rest is position, normal, uv, color */

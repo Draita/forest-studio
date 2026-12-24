@@ -40,6 +40,24 @@ export function smooth(pts, passes = 4) {
  return P;
 }
 const inside = (p, h) => Math.max(Math.abs(p[0]), Math.abs(p[1])) < h;
+/* how far the run goes on past the window's edge (m): the window's ribbon runs on under the apron (apron.js AB) to meet the macro's painted river beyond it */
+export const EXT = 26;
+/* the run's ends, in order: the far end (EXT m past the border, on the same drawn line), the exact crossing of the border, then the run itself; and the same at the other end. A line that ends
+   (its source, the map's edge) just stops. */
+function capRun(run, C, a, b) {
+ const cap = (from, step) => {
+  const out = [];
+  let j = from + step, last = C[from];
+  if (j < 0 || j >= C.length) return out;
+  out.push(exitPt(C[from], C[j], WIN)); /* the exact crossing of the border */
+  while (j >= 0 && j < C.length && inside(C[j], WIN + EXT)) { out.push(C[j]); last = C[j]; j += step; }
+  if (j >= 0 && j < C.length) out.push(exitPt(last, C[j], WIN + EXT));
+  return out;
+ };
+ const front = cap(a, -1).reverse(), back = cap(b, 1);
+ run.unshift(...front);
+ run.push(...back);
+}
 /* where the segment a -> b (a inside, b outside) leaves the square |x|, |z| < h */
 function exitPt(a, b, h) {
  let t = 1;
@@ -82,8 +100,7 @@ export function windowRiver(g, wx, wz, maxPts = 200) {
  while (a > 0 && inside(C[a - 1], WIN)) a--;
  while (b < C.length - 1 && inside(C[b + 1], WIN)) b++;
  const run = C.slice(a, b + 1);
- if (a > 0) run.unshift(exitPt(C[a], C[a - 1], WIN));
- if (b < C.length - 1) run.push(exitPt(C[b], C[b + 1], WIN));
+ capRun(run, C, a, b);
  if (run.length < 3) return null;
  const step = Math.ceil(run.length / maxPts);
  const path = run.filter((_, i) => i % step === 0 || i === run.length - 1).map(q => [+q[0].toFixed(1), +q[1].toFixed(1)]);
@@ -125,8 +142,7 @@ function runs(C, minLen) {
   let a = i, b = i;
   while (b < C.length - 1 && inside(C[b + 1], WIN)) b++;
   const run = C.slice(a, b + 1);
-  if (a > 0) run.unshift(exitPt(C[a], C[a - 1], WIN));
-  if (b < C.length - 1) run.push(exitPt(C[b], C[b + 1], WIN));
+  capRun(run, C, a, b);
   let len = 0;
   for (let k = 1; k < run.length; k++) len += Math.hypot(run[k][0] - run[k - 1][0], run[k][1] - run[k - 1][1]);
   if (len >= minLen && run.length >= 3) res.push({ run, w: Math.max(...run.map(q => q[2] ?? 0)), src: a === 0 });

@@ -3,15 +3,17 @@
    its last row a little under the macro. The macro chunk vertices in that band are sunk below the apron (the lowest apron height over their cell, less a margin), so the macro never stands above the
    window edge and never pokes through the strip. Pure: Ht = the window ground, M = the macro's own height, tCol = the window's tint. tools/graph/macro-window-edge-check.mjs checks it. */
 export const AB = 20, DIP = 0.6, MARGIN = 0.5, SP = 0.5; /* band width, last row under the macro, macro under the apron, ring spacing (m) */
-export const ROWS = [0, 1.5, 4, 7.5, 12, 16, 20]; /* offsets of the rows outward (m) */
+export const ROWS = [0, 1, 2, 3, 4, 5.5, 7, 9, 11, 13, 15, 17.5, 20]; /* offsets of the rows outward (m) */
 const ss = t => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const cl = v => Math.max(-449.999, Math.min(449.999, v));
+/* the ground under a river's ribbon beyond the window: set by the owner of the ribbons (chunks.js: GT.sink); the apron and the band under it sink where it says, like the window ground does */
+export const APRON = { sink: null };
 /* the apron's height at (x, z) outside the window (offset o = Chebyshev distance - 450, 0 .. AB) */
 export const apronH = (Ht, M, x, z) => {
  const o = Math.max(Math.abs(x), Math.abs(z)) - 450;
  if (o <= 0) return Ht(cl(x), cl(z));
  const hw = Ht(cl(x), cl(z)), s = ss(o / AB), m = M(x, z);
- return hw + (m - hw) * s - DIP * s * s * s;
+ return hw + (m - hw) * s - DIP * s * s * s - (APRON.sink?.(x, z) ?? 0);
 };
 /* the macro vertex's height in the band: under the apron over its cell (c = the vertex spacing, m) */
 export const bandMacro = (Ht, M, x, z, c) => {
