@@ -297,7 +297,7 @@ export function pointsAlong(list, opt, rng) {
   if (t1 <= t0) return;
   const ys = atT(b, t0).p[1];
   const ye = atT(b, t1).p[1];
-  const place = (t, az) => {
+  const place = (t, az, k = 1) => {
    const { p, d } = atT(b, t);
    const u = ye > ys ? Math.min(1, Math.max(0, (p[1] - ys) / (ye - ys))) : t;
    const ang = (opt.angle + (opt.angleTop - opt.angle) * u ** 1.6 + (opt.angleJitter || 0) * (rng() * 2 - 1)) * D2R;
@@ -305,6 +305,7 @@ export function pointsAlong(list, opt, rng) {
    if (opt.useMask && !inRegion(opt.mask, p, dir)) return;
    if (opt.dropLimb > 0 && rng() < opt.dropLimb) return;
    let sil = crown ? silAt(b.at, b.at.reachAbs ? p[1] / ct : u) : 1;
+   sil *= k;
    if (crown && b.at.baseTaper) sil *= 0.55 + 0.45 * sstep(0, b.at.baseTaper, p[1] - cb);
    if ('top0' in b.at) sil *= topAt(b.at, heading(dir) / 360);
    if (opt.rules?.length) {
@@ -324,6 +325,8 @@ export function pointsAlong(list, opt, rng) {
     if (opt.skipRing > 0 && rng() < opt.skipRing) continue;
     if (opt.sparseRing > 0 && rng() < opt.sparseRing) nB = 1 + ((rng() * 2) | 0);
     for (let q = 0; q < nB; q++) place(s / L, az0 + (q * 6.283) / nB + (rng() - 0.5) * 1.0);
+    /* a few shorter limbs between the whorls (growConifer interwhorl shoots) */
+    if (opt.shoots > 0) for (let q = (rng() * (opt.shoots + 1)) | 0; q-- > 0; ) place(Math.min(t1, (s + sp * (0.2 + 0.5 * rng())) / L), rng() * 6.283, 0.35 + 0.35 * rng());
    }
   } else if (mode === 'spiral' || mode === 'opposite' || mode === 'alternate') {
    const opp = mode === 'opposite';

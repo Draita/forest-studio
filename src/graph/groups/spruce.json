@@ -65,13 +65,15 @@
    "v": 1,
    "params": {
     "level": 1,
-    "density": 40,
+    "density": 9.5,
     "start": 0.06,
     "angle": 52,
     "angleJitter": 20,
-    "length": 0.55,
-    "width": 0.5,
+    "length": 0.3,
+    "width": 0.25,
     "sag": 0.18,
+    "reach": 0.34,
+    "hang": 1,
     "rods": true,
     "max": 12000
    },
@@ -141,6 +143,18 @@
       [
        1,
        0.033
+      ]
+     ]
+    },
+    "top": {
+     "pts": [
+      [
+       0,
+       0.5
+      ],
+      [
+       1,
+       0.5
       ]
      ]
     }
@@ -242,6 +256,13 @@
      "a1": 360,
      "hMin": 0,
      "hMax": 100
+    },
+    "bend": {
+     "pts": []
+    },
+    "bendK": 0.6,
+    "rules": {
+     "list": []
     }
    },
    "pos": [
