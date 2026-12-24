@@ -290,8 +290,13 @@ export const groundNodes = (m, win, tr) => {
   /* the same photo read a second time, turned 37 degrees and offset, at 52 m: the mid scale (blocks of 10-50 m) that is missing at 150-600 m: tone +-20 % and relief */
   Pr = vec3(P.x.mul(0.8).sub(P.z.mul(0.6)).add(17.3), P.y, P.x.mul(0.6).add(P.z.mul(0.8)).add(41.1)),
   /* the cliff photo (5.7 m of real wall) at three sizes: 14 m by the camera, 47 m (turned 37 degrees, so the two never repeat together) for the middle distance, 160 m for the far faces */
-  tq = (sc, cond) => rd(rockT.d, P.zy.div(sc), cond).rgb.mul(nws.x).add(rd(rockT.d, P.xz.div(sc), cond).rgb.mul(nws.y)).add(rd(rockT.d, P.xy.div(sc), cond).rgb.mul(nws.z)),
-  cA = tq(14, dist.lessThan(1400)), /* cA: brk (inside 1100 m), phc (1400), ph (700) and the bump (900) are all 0 past 1400 m */
+  /* the 14 m cliff tile repeats along a wall: inside 55 m (where the repeat is plain: farther out cB's turned 47 m copy mixes in) it is read through a turned and shifted copy of the position, the turn (up to 0.55 rad about the vertical, 30 m patches) and
+     the shift (up to 11 m) varying smoothly, so there is no seam to blend and no second read; both are 0 at 55 m, where the old read is back */
+  wAng = gd(55, () => mx_noise_float(P.div(30).add(31.7)).mul(0.55).mul(fd(15, 55))),
+  wOff = wAng.mul(20), /* one noise: the shift follows the turn (up to 11 m) */
+  Pq = vec3(P.x.mul(wAng.cos()).sub(P.z.mul(wAng.sin())).add(wOff), P.y.add(wOff.mul(0.6)), P.x.mul(wAng.sin()).add(P.z.mul(wAng.cos())).sub(wOff.mul(0.8))),
+  tq = (sc, cond, Pp = P) => rd(rockT.d, Pp.zy.div(sc), cond).rgb.mul(nws.x).add(rd(rockT.d, Pp.xz.div(sc), cond).rgb.mul(nws.y)).add(rd(rockT.d, Pp.xy.div(sc), cond).rgb.mul(nws.z)),
+  cA = tq(14, dist.lessThan(1400), Pq), /* cA: brk (inside 1100 m), phc (1400), ph (700) and the bump (900) are all 0 past 1400 m */
   lich = smoothstep(0.5, 0.75, nF.y).mul(gd(700, () => smoothstep(0.35, 0.65, mx_noise_float(P.div(1.8).add(6.2))).mul(fd(30, 700)))).mul(0.5),
   dTex = nAt(3.1, dist.lessThan(900)).mul(nfa).mul(mix(0.42, 0.95, smoothstep(60, 8, dist))),
   /* the snow's own surface: a scanned wind-worn snow field (Poly Haven snow_field_aerial, 80 x 80 m) at its true size, and a second copy turned and at 19 m for the metres near the camera
@@ -345,7 +350,7 @@ export const groundNodes = (m, win, tr) => {
   /* the cliff's normal map at the albedo's 14 m size and in its projection (the same planes and weights as tq): its painted cracks catch the light. Read as a world tilt like nAt (same sign: both are GL maps);
      within 140 m of the camera, on rock only; the three reads carry the occlusion in b as well (CR.ao) */
   crCond = dist.lessThan(140).and(rk0),
-  CR = (() => { const f = uv => rd(rockT.cn, uv, crCond), x = f(P.zy.div(14)), y = f(P.xz.div(14)), z = f(P.xy.div(14)), c2 = v => v.xy.mul(2).sub(1), xn = c2(x), yn = c2(y), zn = c2(z);
+  CR = (() => { const f = uv => rd(rockT.cn, uv, crCond), x = f(Pq.zy.div(14)), y = f(Pq.xz.div(14)), z = f(Pq.xy.div(14)), c2 = v => v.xy.mul(2).sub(1), xn = c2(x), yn = c2(y), zn = c2(z);
    return { t: vec3(yn.x.mul(nws.y).add(zn.x.mul(nws.z)), xn.y.mul(nws.x).add(zn.y.mul(nws.z)), xn.x.mul(nws.x).add(yn.y.mul(nws.y))), ao: x.z.mul(nws.x).add(y.z.mul(nws.y)).add(z.z.mul(nws.z)) }; })(),
   cliffT = CR.t.mul(0.9).mul(fd(25, 140)),
   /* grain: rock_08's albedo and normal at 0.8 m, within 14 m of the camera (rock only), so 2 m from a wall still shows grit */
@@ -405,6 +410,8 @@ export const groundNodes = (m, win, tr) => {
  const toV = v => cameraViewMatrix.mul(vec4(v, 0)).xyz; /* a difference of normals must keep its length: transformNormalToView normalises, so every tilt became a unit push and a tilt that faded to 0 became NaN (no direct light on any ground past the fades) */
  const fN = toV(vec3(fs.x.negate(), 1, fs.y.negate()).normalize().sub(normalWorld)).mul(smoothstep(250, 700, dist));
  const rn0 = NOREL ? nb : nb.add(fN).sub(toV(gT).mul(rk.mul(0.4))).sub(toV(dTex.mul(rk.mul(1.5).add(0.25)).add(dBig.mul(rk)).add(cliffT.mul(rk)).add(detT.mul(rk)))).normalize();
+ /* the relief's world-space normal (the tilt terms of rn0 on the mesh normal, without the screen-space bump), a separate output for baking: m.reliefNormalNode */
+ m.reliefNormalNode = normalWorld.sub(gT.mul(rk.mul(0.4))).sub(dTex.mul(rk.mul(1.5).add(0.25)).add(dBig.mul(rk)).add(cliffT.mul(rk)).add(detT.mul(rk))).normalize();
  const snowRel = toV(dSnow).mul(smoothstep(0.74, 0.9, normalWorld.y)) /* seen from above it stretches into stripes on steep banks */.mul(rk.oneMinus()).mul(rp.oneMinus());
  const fl = floorNodes(P, tr ?? cameraPosition), /* the forest floor (floor.js): hollows and dents tilt the normal, litter and shade go into the colour */
   floorRel = toV(fl.rel).mul(rp.oneMinus()).mul(rockD.oneMinus());
