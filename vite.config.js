@@ -16,8 +16,11 @@ const cdn = { name: 'importmap-cdn', enforce: 'pre', configResolved: c => { dev 
  // the build starts at main.js (it imports home.js first): Rolldown wraps a dynamically imported main.js in a lazy init that the modules in its import cycle await, and boot deadlocks
  transformIndexHtml: { order: 'pre', handler: h => (dev ? h : h.replace('/src/home.js', '/src/main.js')) } };
 
+// GPU_DUTY=0.3 (set by the test tools): the dev page rests between frames, see tools/live-audit/gpu-limit.js; never in a build
+const limit = { name: 'gpu-limit', apply: 'serve', transformIndexHtml: h => +process.env.GPU_DUTY > 0 ? h.replace('<head>', () => '<head><script>' + readFileSync('tools/live-audit/gpu-limit.js', 'utf8').replace('(DUTY)', `(${+process.env.GPU_DUTY})`) + '</script>') : h };
+
 export default defineConfig({
-  plugins: [cdn, svelte(), viteSingleFile()],
+  plugins: [cdn, limit, svelte(), viteSingleFile()],
   optimizeDeps: { exclude: ['three', 'three-mesh-bvh', 'lil-gui', 'simplex-noise', 'oidn-webgpu', '@dgreenheck/ez-tree'], noDiscovery: true, include: ['straight-skeleton', 'earcut', 'js-angusj-clipper'] },
   build: { outDir: 'build', emptyOutDir: true, target: 'es2022', rollupOptions: { external: id => CDN.test(id) && !id.startsWith('gpt/') } },
 });

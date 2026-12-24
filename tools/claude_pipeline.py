@@ -18,7 +18,9 @@ TOKEN_FIELDS = (
 
 
 def run_render(args=()):
-    return subprocess.run(["node", "tools/render.mjs", *args], cwd=ROOT).returncode
+    # `render scene ...`: the app's own picture (hidden Edge + GPU guard); anything else: plain shapes on the CPU
+    tool = ["tools/live-audit/scene.mjs", *args[1:]] if args and args[0] == "scene" else ["tools/render.mjs", *args]
+    return subprocess.run(["node", *tool], cwd=ROOT).returncode
 
 
 def run_local(patch, motion=False, render=False):
@@ -121,16 +123,14 @@ def main():
     local.add_argument("patch", type=Path, nargs="?")
     local.add_argument("--motion", action="store_true", help="also run the Live motion regression check (browser + GPU, ~10 min)")
     local.add_argument("--render", action="store_true", help="also draw a tree, the town and terrain on the CPU (no browser or GPU, ~5 s)")
-    commands.add_parser("render", add_help=False, help="Draw generated shapes to shots/render on the CPU (options: see tools/render.mjs)")
+    commands.add_parser("render", add_help=False, help="Draw to shots/render: tree, town, terrain (CPU, tools/render.mjs) or scene <name> (as in the app, tools/live-audit/scene.mjs)")
     commands.add_parser("claude", help="Start a fresh Claude session for a scoped edit")
     audit = commands.add_parser("compare", help="Check the 100x target for equivalent tasks")
     audit.add_argument("baseline", type=Path)
     audit.add_argument("candidate", type=Path)
-    args, extra = parser.parse_known_args()
-    if args.command == "render":
-        return run_render(extra)
-    if extra:
-        parser.error("unrecognized arguments: " + " ".join(extra))
+    if sys.argv[1:2] == ["render"]:
+        return run_render(sys.argv[2:])
+    args = parser.parse_args()
     try:
         if args.command == "local":
             return run_local(args.patch, args.motion, args.render)

@@ -109,7 +109,7 @@ export function quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass, layo
    const t1 = performance.now();
    for (let i = 0; i < 3; i++) await frame();
    const ms = (performance.now() - t1) / 3;
-   if (ms > LQ.quick.slowMs) {
+   if (ms > (globalThis.__slowMs ?? LQ.quick.slowMs)) { /* __slowMs: the audit tools run throttled and still want the full picture */
     QK.q = SLOW;
     QK.k = 'slow';
     fog?.(); /* the editor haze (scene fog) stands in for the froxel fog */
