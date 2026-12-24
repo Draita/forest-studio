@@ -5,7 +5,7 @@
 import { NF, FCELL, FR, blur } from './fine.js';
 import * as THREE from 'three/webgpu';
 import { texture, attribute, vec3, vec2, uniform, positionWorld, normalWorld, cameraPosition, cameraViewMatrix, materialColor, materialNormal, materialClearcoat, float, smoothstep, mix, abs, max, step, length, vertexColor, dot, mx_noise_float, mx_worley_noise_float, mx_noise_vec3, bumpMap, transformNormalToView, dFdx, dFdy, cross, Fn, If, vec4 } from 'three/tsl';
-import { snowMat, sssN } from '../snowmat.js';
+import { snowMat, sssN, sunU } from '../snowmat.js';
 import { macro, mx, onMacro, onShade } from './world.js';
 import { MF } from './field.js';
 import { N, HALF, CELL, plain } from './height.js';
@@ -414,7 +414,15 @@ export const groundNodes = (m, win, tr) => {
  const fN = toV(vec3(fs.x.negate(), 1, fs.y.negate()).normalize().sub(normalWorld)).mul(smoothstep(250, 700, dist));
  /* the sum of the world tilts is capped (1.2 near, 0.3 from 2.5 km): a face turned from the sun must not be lit by a tilt that is only there to give it grain, and in grazing light a big tilt at a pixel flips its shade */
  const relT = gT.mul(rk.mul(0.4)).add(dTex.mul(rk.mul(1.5).add(0.25))).add(dBig.mul(rk)).add(cliffT.mul(rk)).add(detT.mul(rk)), relTc = relT.mul(float(1).min(mix(1.2, 0.3, smoothstep(300, 2500, dist)).div(length(relT).max(1e-4))));
- const rn0 = NOREL ? nb : nb.add(fN).sub(toV(relTc)).normalize();
+ const rnR = nb.add(fN).sub(toV(relTc)).normalize();
+ /* the relief may not turn a face past the terminator that the face itself does not: with g = N_geo . L and n = N_relief . L, n is cut to max(0, g) + s * smoothstep(-0.1, 0.35, g) by removing the excess along L
+    (a face turned away from the sun, g < -0.1, gets none). N_geo is the mesh's smooth normal near the camera and, from 300 to 800 m out, the 20 m slope texture's (the 5 m one carries ribs that are not the face);
+    s 0.35 near, 0.2 from 3 km. Rock only: snow and the overcast ambient keep what they had. */
+ const gG = mix(normalWorld, vec3(gr.x.negate(), 1, gr.y.negate()).normalize(), smoothstep(300, 800, dist)).normalize(),
+  Lv = cameraViewMatrix.mul(vec4(sunU, 0)).xyz.normalize(), gg = toV(gG).dot(Lv), nn = rnR.dot(Lv),
+  allow = gg.max(0).add(mix(0.35, 0.2, smoothstep(300, 3000, dist)).mul(smoothstep(-0.1, 0.35, gg))),
+  rnC = rnR.sub(Lv.mul(nn.sub(allow).max(0))).normalize();
+ const rn0 = NOREL ? nb : mix(rnR, rnC, smoothstep(0, 0.3, rk));
  /* the relief's world-space normal (the tilt terms of rn0 on the mesh normal, without the screen-space bump), a separate output for baking: m.reliefNormalNode */
  m.reliefNormalNode = normalWorld.sub(relTc).normalize();
  const snowRel = toV(dSnow).mul(smoothstep(0.74, 0.9, normalWorld.y)) /* seen from above it stretches into stripes on steep banks */.mul(rk.oneMinus()).mul(rp.oneMinus());
