@@ -8,7 +8,7 @@ import { selectChunks, NV, NC, chunkIndex } from '../../src/macro/chunkgrid.js';
 import { fillMacro } from '../../src/macro/chunkFill.js';
 import { tileWant, TILE, LATTICE } from '../../src/macro/rockTiles.js';
 import { setRockPhoto } from '../../src/macro/rockPhoto.js';
-import { buildTileSet, sinkChunks, tileTiers, TRI_CAP, TILE_ATLAS_PX } from '../../src/macro/tracerTiles.js';
+import { buildTileSet, sinkChunks, tileTiers, tileBytes, TILE_ATLAS_PX, TILE_PAGES, TILE_VIS_R } from '../../src/macro/tracerTiles.js';
 import { planSteep } from '../../src/macro/tracerSteep.js';
 import { pixelAt, HALF_W, horizonTable, cameraVis } from '../../src/macro/tracerPlan.js';
 const fails = [], ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails.push(m); };
@@ -36,21 +36,26 @@ for (const [name, x, z, up, lx, lz, lup] of CAMS) {
   const nvAll = nvC + ts.nv, P_ = new Float32Array(nvAll * 3), P = P_, N = new Float32Array(nvAll * 3); P.set(CP); N.set(CN); P.set(ts.pos, nvC * 3); N.set(ts.nor, nvC * 3);
   const nK = CI.length / 3, I_ = new Uint32Array((nK + ts.nt) * 3), I = I_; I.set(CI); for (let k = 0; k < ts.nt * 3; k++) I[nK * 3 + k] = ts.idx[k] + nvC;
   const nt = nK + ts.nt; let dmin = 1e9; for (let v = 0; v < ts.nv; v++) dmin = Math.min(dmin, Math.hypot(ts.pos[v * 3] - p.x, ts.pos[v * 3 + 1] - p.y, ts.pos[v * 3 + 2] - p.z)); /* the nearest rock tile vertex */
-  const o_ = [p.x, p.y, p.z], f_ = unit([lx - p.x, topY(lx, lz) + lup - p.y, lz - p.z]), r_ = unit(cross(f_, [0, 1, 0])), u_ = cross(r_, f_), B = { fwd: f_, right: r_, up: u_, tanH, tanV }, vis = cameraVis({ x: p.x, y: p.y, z: p.z }, B, horizonTable({ x: p.x, y: p.y, z: p.z }, S.M, { maxD: 1500 }), { widen: 1.25 });
+  const o_ = [p.x, p.y, p.z], f_ = unit([lx - p.x, topY(lx, lz) + lup - p.y, lz - p.z]), r_ = unit(cross(f_, [0, 1, 0])), u_ = cross(r_, f_), B = { fwd: f_, right: r_, up: u_, tanH, tanV }, hz = horizonTable({ x: p.x, y: p.y, z: p.z }, S.M, { maxD: 1500 }), vis = cameraVis({ x: p.x, y: p.y, z: p.z }, B, hz, { widen: 1.25 }), visT = cameraVis({ x: p.x, y: p.y, z: p.z }, B, hz, { widen: 1.25, r: TILE_VIS_R });
   t0 = performance.now();
-  const plan = planSteep(P, N, I, nt, { cx: p.x, cz: p.z, cy: p.y, back: true, vis, tiers: [[70, 24, 24, 2048], [400, 60, 6, 4096], [Infinity, 240, 0.6, 2048]], tile: { force: t => t >= nK, tiers: tileTiers(dmin, Wp), px: TILE_ATLAS_PX } }), tPlan = performance.now() - t0;
-  const at = plan.atlases[plan.atlases.length - 1];
+  const plan = planSteep(P, N, I, nt, { cx: p.x, cz: p.z, cy: p.y, back: true, vis, tiers: [[70, 24, 24, 2048], [400, 60, 6, 4096], [Infinity, 240, 0.6, 2048]], tile: { force: t => t >= nK, tiers: tileTiers(dmin, Wp), px: TILE_ATLAS_PX, pages: TILE_PAGES, vis: visT } }), tPlan = performance.now() - t0;
+  const ats = plan.atlases.filter(a => a.tile), at = { dens: ats[0].dens, patches: ats.flatMap(a => a.patches) }, GB = tileBytes(ats.length) + ts.bytes;
   let covered = 0; for (const q of at.patches) covered += q.tris.length;
   const mb = a => (a / 1048576).toFixed(0);
   console.log(`camera ${name}: ${ts.tiles} tiles of ${ts.want} wanted, ${ts.nt} triangles (${ts.nv} vertices), geometry ${mb(ts.bytes)} MB, build ${tBuild.toFixed(0)} ms; ${nSunk} chunk vertices sunk 1 m (${tDrop.toFixed(0)} ms); plan ${tPlan.toFixed(0)} ms`);
-  console.log(`  tile atlas ${at.PX} px (${mb(at.PX * at.PX * 4)} MB), ${at.patches.length} patches, ${covered} triangles (all ${ts.nt}: ${covered === ts.nt}), factor ${at.dens.toFixed(3)} (1 = every patch at its wanted density)`);
+  console.log(`  tile atlases ${ats.map(a => a.PX).join(' + ')} px (${mb(tileBytes(ats.length))} MB with the tracer's copies), ${at.patches.length} patches, ${covered} triangles (all ${ts.nt}: ${covered === ts.nt}), factor ${at.dens.toFixed(3)} (1 = every patch at its wanted density)`);
   ok(covered === ts.nt, `camera ${name}: every tile triangle is in a patch (${covered} of ${ts.nt})`);
+  ok(ats.length <= TILE_PAGES && plan.atlases.every(a => a.PX <= 4096), `camera ${name}: no atlas over 4096 px (a larger one makes every page of the tracer's atlas as large)`);
+  let over = 0; for (const a of ats) for (let i = 0; i < a.patches.length; i++) { const q = a.patches[i].rect; if (q.x < 0 || q.y < 0 || q.x + q.w > a.PX || q.y + q.h > a.PX) over++; for (let j = 0; j < i; j++) { const w = a.patches[j].rect; if (q.x < w.x + w.w && w.x < q.x + q.w && q.y < w.y + w.h && w.y < q.y + q.h) over++; } }
+  let uvBad = 0; for (const a of ats) for (const q of a.patches) for (let v = q.start * 3; v < (q.start + q.count) * 3; v++) { const u = a.uv[v * 2] * a.PX, w = a.uv[v * 2 + 1] * a.PX; if (u < q.rect.x + 1 || u > q.rect.x + q.rect.w - 1 || w < q.rect.y + 1 || w > q.rect.y + q.rect.h - 1) uvBad++; }
+  ok(over === 0 && uvBad === 0, `camera ${name}: the patches do not overlap and every vertex lies in its own patch (${over}, ${uvBad})`);
   /* the texels per metre actually reached against the pixel at the distance of each patch's nearest point */
   const rows = [], dens = {};
   for (const d of [2, 10, 40]) { let best = null; for (const q of at.patches) { let mn = 1e9; for (const t of q.tris) for (let k = 0; k < 3; k++) { const v = I[t * 3 + k]; mn = Math.min(mn, Math.hypot(P[v * 3] - p.x, P[v * 3 + 1] - p.y, P[v * 3 + 2] - p.z)); } if (mn >= d * 0.8 && mn <= d * 1.25 && (!best || q.k * at.dens > best)) best = q.k * at.dens; } dens[d] = best ? pixelAt(d, Wp) * best : 0; rows.push(best ? `${d} m: ${(1000 / best).toFixed(1)} mm texel against ${(1000 * pixelAt(d, Wp)).toFixed(1)} mm pixel (${(pixelAt(d, Wp) * best).toFixed(2)} texels per pixel)` : `${d} m: no patch`); }
   console.log('  density: ' + rows.join(' | '));
-  ok(!dens[10] || dens[10] >= 0.95, `camera ${name}: at 10 m the tile colour has at least one texel a picture pixel (${(dens[10] || 0).toFixed(2)}; the 8192 px atlas is the limit: at 2 m ${(dens[2] || 0).toFixed(2)}, at 40 m ${(dens[40] || 0).toFixed(2)})`);
-  ok(ts.bytes / 1048576 + (TILE_ATLAS_PX * TILE_ATLAS_PX * 4) / 1048576 < 330, `camera ${name}: tile geometry and atlas ${(ts.bytes / 1048576 + (TILE_ATLAS_PX * TILE_ATLAS_PX * 4) / 1048576).toFixed(0)} MB < 330 MB (the tracer's BVH comes on top)`);
+  ok(!dens[10] || dens[10] >= 0.95, `camera ${name}: at 10 m the tile colour has at least one texel a picture pixel (${(dens[10] || 0).toFixed(2)}; at 2 m ${(dens[2] || 0).toFixed(2)}, at 40 m ${(dens[40] || 0).toFixed(2)})`);
+  ok(!dens[2] || dens[2] >= 0.63, `camera ${name}: at 2 m no coarser than the single 8192 px atlas was (${(dens[2] || 0).toFixed(2)} >= 0.63)`);
+  ok(GB / 1048576 < 330, `camera ${name}: tile geometry, atlases and the tracer's copies of them ${mb(GB)} MB < 330 MB (the tracer's BVH comes on top)`);
   /* primary rays: the ground first hit (kept chunk triangles + tiles) against the bare chunk ground */
   const hsh = new Map(), CS2 = 3; const tri = (arr, k) => arr; const addTri = (id, ax, az, bx, bz, cx, cz) => { for (let gz = Math.floor(Math.min(az, bz, cz) / CS2); gz <= Math.floor(Math.max(az, bz, cz) / CS2); gz++) for (let gx = Math.floor(Math.min(ax, bx, cx) / CS2); gx <= Math.floor(Math.max(ax, bx, cx) / CS2); gx++) { const k = gx * 100003 + gz; (hsh.get(k) ?? hsh.set(k, []).get(k)).push(id); } };
   for (let t = 0; t < nt; t++) { const a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3; addTri(t, P[a], P[a + 2], P[b], P[b + 2], P[c], P[c + 2]); }

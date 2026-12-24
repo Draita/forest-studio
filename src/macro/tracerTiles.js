@@ -2,7 +2,12 @@
    Within 80 m of the render camera the same tiles as Live (rockTiles.js: 0.25 m spacing along the face to 25 m, 0.5 m to 80 m, the view and facing cull of tilesWanted, nearest first up to TRI_CAP triangles) are built
    (buildTile, the same bits as the workers') and merged into one geometry. The 1.2 m chunk under them is sunk (sinkChunks), as in Live. */
 import { TILE, tileInfo, buildTile, tilesWanted, tileG } from './rockTiles.js';
-export const TRI_CAP = 900000, TILE_ATLAS_PX = 8192; /* triangles of the tile geometry at most (about 700 k are wanted at the worst camera); the tiles' colour atlas side (256 MB RGBA8: one texel a picture pixel at 10 m, 0.6 at 2 m) */
+export const TRI_CAP = 900000; /* triangles of the tile geometry at most (about 700 k are wanted at the worst camera) */
+/* the tiles' colour goes on at most TILE_PAGES atlases of TILE_ATLAS_PX (RGBA8, 64 MB each). 4096 and not more: the tracer copies every texture into pages as large as the largest texture (vendor/gpt AtlasTexture), so one 8192 map made
+   all its pages 256 MB. TILE_VIS_R: the margin round the frame (m) in which a tile triangle still counts as seen: with the 40 m of the far ground everything near the camera did, and two thirds of the texels lay out of the picture */
+export const TILE_ATLAS_PX = 4096, TILE_PAGES = 2, TILE_VIS_R = 4;
+/* bytes on the graphics card while Render runs: the baked pages and the tracer's copies of them (the depth buffer of a bake is freed after it) */
+export const tileBytes = pages => 2 * pages * TILE_ATLAS_PX * TILE_ATLAS_PX * 4;
 
 /* E: { S, grid, world, lyr }; p: the render camera { x, y, z }; dir: { x, z } its unit heading */
 export function buildTileSet(E, p, dir, cap = TRI_CAP) {
@@ -33,11 +38,11 @@ export function sinkChunks(ts, chunks, pos, NVc, NCc, ox, oz) {
   return n;
 }
 
-/* the tiles' own atlas tiers (planSteep option tile.tiers): [slant reach m, patch cell m, texels per metre]. Seen triangles: 5 geometric tiers from the nearest rock to 90 m, each at the density of one picture pixel at its NEAR edge
+/* the tiles' own atlas tiers (planSteep option tile.tiers): [slant reach m, patch cell m, texels per metre]. Seen triangles: 18 geometric tiers from the nearest rock to 90 m, each at the density of one picture pixel at its NEAR edge
    (1 / pixelAt(edge, W), at most 600 a metre), the patch cell 0.35 of the reach so a patch spans little more than a factor 1.35 in distance (the waste of a patch is the square of that); out of view: one coarse tier (4 a metre).
    W: the picture width in pixels at a 35 mm lens (tracer.js Wp). */
 import { pixelAt } from './tracerPlan.js';
-export function tileTiers(dmin, W, dmax = 90, n = 9) {
+export function tileTiers(dmin, W, dmax = 90, n = 18) {
   const e0 = Math.max(0.6, dmin), R = Math.pow(dmax / e0, 1 / n), t = [];
   for (let i = 0, e = e0; i < n; i++, e *= R) t.push([e * R, Math.max(1, Math.min(12, e * R * 0.35)), Math.min(600, 1 / pixelAt(e, W))]);
   t.push([Infinity, 12, 4]);
