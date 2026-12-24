@@ -83,3 +83,4 @@ Pose library (tools/people/poses.py): the everyday poses are authored there; the
 Scanned closed boulders for the 10 km world's talus (src/macro/rockMesh.js), decimated here to about 3000 and 450 triangles with the 1k diffuse map and a 512 normal map embedded:
 - namaqualand_boulder_03, namaqualand_boulder_05: modelled by Jenelle van Heerden, photographed by Dario Barresi (cc0, https://polyhaven.com/a/namaqualand_boulder_03, https://polyhaven.com/a/namaqualand_boulder_05)
 - namaqualand_boulder_04: Jenelle van Heerden (cc0, https://polyhaven.com/a/namaqualand_boulder_04)
+- rock_cliff_nor_pack_2k.jpg: packed by tools/pack-rock-nor.py from Poly Haven marble_cliff_03 (Amal Kumar; OpenGL normal map and the ambient occlusion of the ARM map), CC0, https://polyhaven.com/a/marble_cliff_03; the cliff relief of the 10 km map's rock faces (src/macro/chunks.js)

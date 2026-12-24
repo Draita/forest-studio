@@ -189,7 +189,11 @@ export const rockT = (() => {
  const sn = new THREE.TextureLoader().load(`${ASSETS}textures/snow_field_aerial_nor_gl_2k.jpg`);
  sn.wrapS = sn.wrapT = THREE.RepeatWrapping;
  sn.anisotropy = 8;
- return { d, n, sn };
+ /* cn: the cliff's own normal map (marble_cliff_03 nor_gl, x and y) and its occlusion (b, mean 0.6): packed by tools/pack-rock-nor.py, one sampler. Same uv and size as the albedo in d. */
+ const cn = new THREE.TextureLoader().load(`${ASSETS}textures/rock_cliff_nor_pack_2k.jpg`);
+ cn.wrapS = cn.wrapT = THREE.RepeatWrapping;
+ cn.anisotropy = 8;
+ return { d, n, sn, cn };
 })();
 const mkMat = () => {
  /* snowMat's look (sheen, clearcoat, sss emissive, colour) without the snow normal map: it aliases at 10 km; slopes light from the vertex normals */
@@ -338,6 +342,12 @@ export const groundNodes = (m, win, tr) => {
   wF = mix(bw, mix(0.005, 0.012, smoothstep(300, 5000, dist)), kF),
   rockD = smoothstep(wF.negate(), wF, mix(xO, xN, kF)).mul(rp.oneMinus()),
   rk0 = rockD.greaterThan(0), /* the rock-only terms below are multiplied by rockD: exactly 0 where it is 0 */
+  /* the cliff's normal map at the albedo's 14 m size and in its projection (the same planes and weights as tq): its painted cracks catch the light. Read as a world tilt like nAt (same sign: both are GL maps);
+     within 140 m of the camera, on rock only; the three reads carry the occlusion in b as well (CR.ao) */
+  crCond = dist.lessThan(140).and(rk0),
+  CR = (() => { const f = uv => rd(rockT.cn, uv, crCond), x = f(P.zy.div(14)), y = f(P.xz.div(14)), z = f(P.xy.div(14)), c2 = v => v.xy.mul(2).sub(1), xn = c2(x), yn = c2(y), zn = c2(z);
+   return { t: vec3(yn.x.mul(nws.y).add(zn.x.mul(nws.z)), xn.y.mul(nws.x).add(zn.y.mul(nws.z)), xn.x.mul(nws.x).add(yn.y.mul(nws.y))), ao: x.z.mul(nws.x).add(y.z.mul(nws.y)).add(z.z.mul(nws.z)) }; })(),
+  cliffT = CR.t.mul(0.9).mul(fd(25, 140)),
   rip = gc(dist.lessThan(450).and(rk0), () => mx_noise_float(vec3(P.x.div(4.5), P.y.div(30), P.z.div(1.7)).add(2.5)).mul(fd(40, 450))),
   dBig = nAt(45, dist.lessThan(3000).and(rk0)).mul(fd(500, 3000)).mul(0.5).add(nAt(230, rk0).mul(smoothstep(80, 700, dist).mul(1.3).add(0.3))),
   gW = gc(dist.lessThan(2500).and(rk0), () => vec3(rf(5, 0).sub(rl1f()), 0, rf(0, 5).sub(rl1f())).mul(fd(120, 2500).mul(14)), vec3(0, 0, 0)),
@@ -387,7 +397,7 @@ export const groundNodes = (m, win, tr) => {
  const nb = bumpMap(hgt.add(rip.mul(0.05).mul(rk)) /* upright streaks: for rock, on a snow bank they read as a curtain */.add(cA.b.mul(0.55).mul(fd(150, 900)).add(cB.b.mul(1.6).mul(fd(700, 4000)).mul(cBw)).add(cC.b.mul(4).mul(smoothstep(300, 1500, dist)).mul(fd(4000, 9000))).mul(rk)).add(td.mul(0.22).mul(rk)), 3);
  const toV = v => cameraViewMatrix.mul(vec4(v, 0)).xyz; /* a difference of normals must keep its length: transformNormalToView normalises, so every tilt became a unit push and a tilt that faded to 0 became NaN (no direct light on any ground past the fades) */
  const fN = toV(vec3(fs.x.negate(), 1, fs.y.negate()).normalize().sub(normalWorld)).mul(smoothstep(250, 700, dist));
- const rn0 = NOREL ? nb : nb.add(fN).sub(toV(gT).mul(rk.mul(0.4))).sub(toV(dTex.mul(rk.mul(1.5).add(0.25)).add(dBig.mul(rk)))).normalize();
+ const rn0 = NOREL ? nb : nb.add(fN).sub(toV(gT).mul(rk.mul(0.4))).sub(toV(dTex.mul(rk.mul(1.5).add(0.25)).add(dBig.mul(rk)).add(cliffT.mul(rk)))).normalize();
  const snowRel = toV(dSnow).mul(smoothstep(0.74, 0.9, normalWorld.y)) /* seen from above it stretches into stripes on steep banks */.mul(rk.oneMinus()).mul(rp.oneMinus());
  const fl = floorNodes(P, tr ?? cameraPosition), /* the forest floor (floor.js): hollows and dents tilt the normal, litter and shade go into the colour */
   floorRel = toV(fl.rel).mul(rp.oneMinus()).mul(rockD.oneMinus());
