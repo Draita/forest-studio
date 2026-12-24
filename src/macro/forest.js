@@ -3,7 +3,7 @@
 // Pure logic lives in forestCore.js (tested by tools/graph/macro-forest-check.mjs); this file is the three.js and worker side.
 // Main-thread work per frame is capped at BUDGET_MS: result intake, then the culling plan (a diff against the active set).
 import * as THREE from 'three/webgpu';
-import { Fn, positionPrevious, positionGeometry, vertexColor, materialColor, normalWorld, attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, normalMap, normalize, fwidth, log2, select, normalView, screenCoordinate, hash, frameId, instanceColor } from 'three/tsl';
+import { Fn, positionPrevious, positionGeometry, vertexColor, materialColor, normalWorld, attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, normalMap, normalize, fwidth, log2, select, normalView, screenCoordinate, hash, frameId, instanceColor, mrt } from 'three/tsl';
 import { potential, thresholdFor, thresholdAt, bakeSnow, snowCard, SHARE, CLUMP, SNOW_LIN, COVER_W } from './pineSnow.js';
 import { LODK, lodGeo, noFoot, slimFoot, snowLOD } from '../gen/lod.js';
 import FW from './forestWorker.js?worker&inline';
@@ -761,7 +761,7 @@ const FOOTM = new WeakMap(),
   if (n !== undefined) return n ?? m;
   try {
    n = m.clone();
-   const ft = attribute('ft', 'vec4'), fg = attribute('fg', 'vec2'), lp = positionLocal, gl = ft.x.add(ft.y.mul(lp.x)).add(ft.z.mul(lp.z)), h = lp.y.sub(gl).mul(ft.w), rad = lp.xz.div(lp.xz.length().max(1e-3)), sl = ft.yz.length(),
+   const ft = attribute('ft', 'vec4'), fg = attribute('fg', 'vec2'), lp = positionGeometry /* not positionLocal: the instance matrix is already in that one, so the line was measured from the map's origin and whole trunks went white */, gl = ft.x.add(ft.y.mul(lp.x)).add(ft.z.mul(lp.z)), h = lp.y.sub(gl).mul(ft.w), rad = lp.xz.div(lp.xz.length().max(1e-3)), sl = ft.yz.length(),
     seed = fract(sin(ft.x.mul(127.1).add(ft.y.mul(311.7)).add(ft.z.mul(74.7))).mul(43758.5453)).mul(6.2832),
     ln = lineTSL(h, atan(lp.z, lp.x), normalWorld.x.mul(Math.cos(FWIND)).add(normalWorld.z.mul(Math.sin(FWIND))), rad.dot(ft.yz.div(sl.max(1e-3))), sl, seed, grainTSL(lp)),
     base = materialColor,
@@ -805,10 +805,14 @@ function footShade() {
  g.setAttribute('uv', new THREE.BufferAttribute(RNG.uv, 2).setUsage(THREE.DynamicDrawUsage));
  g.setAttribute('sd', new THREE.BufferAttribute(RNG.rg, 1).setUsage(THREE.DynamicDrawUsage));
  g.setIndex(new THREE.BufferAttribute(idx, 1));
- const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest: true, side: THREE.DoubleSide, blending: THREE.MultiplyBlending, toneMapped: false, fog: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
+ const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest: true, side: THREE.DoubleSide, blending: THREE.MultiplyBlending, premultipliedAlpha: true /* three refuses to multiply without it and drew white squares */, toneMapped: false, fog: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
   uu = uv().mul(2).sub(1), a = ringTSL(uu.x, uu.y, attribute('sd', 'float')).mul(float(1).sub(smoothstep(RING.near, RING.far, positionWorld.sub(cameraPosition).length())));
  m.colorNode = mix(vec3(1, 1, 1), vec3(...RING.dark), a);
  m.opacityNode = float(1);
+ /* Live draws colour, albedo, normal and motion at once: the last three are multiplied by 1 here, so the ground's own stay. Only where the pass has them: the editor's pass has the colour alone */
+ const keep = mrt({ diffuseColor: vec4(1), normal: vec4(1), velocity: vec4(1) }), mul = Object.assign(new THREE.BlendMode(THREE.MultiplyBlending), { premultipliedAlpha: true }); /* BlendMode calls it premultiplyAlpha, the WebGPU backend reads premultipliedAlpha (r187) */
+ for (const k of ['diffuseColor', 'normal', 'velocity']) keep.setBlendMode(k, mul);
+ Object.defineProperty(m, 'mrtNode', { configurable: true, get: () => (ST.R?.getMRT()?.has('diffuseColor') ? keep : null), set: () => {} });
  RNG.mesh = new THREE.Mesh(g, m);
  RNG.mesh.frustumCulled = false;
  RNG.mesh.renderOrder = 1;

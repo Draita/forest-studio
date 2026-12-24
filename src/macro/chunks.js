@@ -663,13 +663,23 @@ function on() {
 }
 
 /* the window material samples the same shadow grid (its own sun shadow only reaches Â±60 m); off restores snowMat exactly */
+/* the snow and soil along the window's rivers (gen/terrain.js build): the window ground's own look times the ribbon's vertex colours. With the plain lake skirt snow the band stood out as a smooth white strip */
+let rivM = null;
+export const riverMat = () => {
+ if (!rivM) {
+  rivM = snowMat.clone();
+  winOn = false; /* the next windowShade(true) gives it the ground's nodes */
+  if (MF.M && skirt) windowShade(true);
+ }
+ return rivM;
+};
 function windowShade(onn) {
  if (onn === winOn) return;
  winOn = onn;
  if (onn) {
   groundNodes(snowMat, true);
   /* the skirt was cloned before these nodes existed: it took snowMat's plain look. Same ground look as the window it hangs from */
-  if (skirt) { const sm = skirt.material; sm.copy(snowMat); sm.vertexColors = true; sm.side = THREE.DoubleSide; sm.lqSky = snowMat.lqSky; sm.needsUpdate = true; }
+  for (const sm of [skirt?.material, rivM]) if (sm) { sm.copy(snowMat); sm.vertexColors = true; sm.side = THREE.DoubleSide; sm.lqSky = snowMat.lqSky; sm.needsUpdate = true; if (sm === rivM) sm.userData = { ...sm.userData, shared: true }; }
  } else snowMat.colorNode = snowMat.normalNode = snowMat.clearcoatNode = snowMat.sheenNode = snowMat.aoNode = snowMat.lqSky = null;
  snowMat.needsUpdate = true;
 }
