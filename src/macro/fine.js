@@ -50,7 +50,8 @@ export const blur = (a, r) => {
    drop is divided by 2 - random instead of sqrt 2, so a plain face drains along its true fall line on average and not in 45 degree stripes). A pit that is left is a local base level (-1).
    order is receivers-first, built by walking each chain down from its springs, so neighbours in the order are neighbours in memory */
 let markA = null, markB = null;
-const route = (f, recv, order, deg, acc, join, n, s) => {
+const HEAD = 1 << 22, JOIN = 1 << 23; /* flags on the cell numbers in the order (4 004 001 cells, under 2^22) */
+const route = (f, recv, order, ao, deg, acc, n, s) => {
   if (!markA || markA.length !== n * n) { markA = new Uint8Array(n * n); markB = new Uint8Array(n * n); }
   const D = [1, -1, n, -n, n + 1, n - 1, -n + 1, -n - 1], M = n * n; recv.fill(-1); deg.fill(0);
   /* three sweeps lift the small pits. A cell is only looked at again when something in its 3 x 3 changed since it was last looked at (same result as looking at every cell: the old loop, in a faster order) */
@@ -77,8 +78,12 @@ const route = (f, recv, order, deg, acc, join, n, s) => {
   } };
   for (let j = 1; j < n - 1; j++) row(j);
   /* acc: the cells that drain through each cell, itself included; a chain goes on only when every donor of the next cell is done, so its sum is complete.
-       join: 1 where a second chain runs in */
-  acc.fill(1); join.fill(0); let o = M; for (let c = 0; c < M; c++) if (!deg[c]) { let q = c; for (; ;) { deg[q] = 255; order[--o] = q; const a = acc[q]; q = recv[q]; if (q < 0) break; acc[q] += a; if (--deg[q]) { join[q] = 1; break; } } }
+       ao is acc in that order. HEAD marks a cell whose receiver is not the one before it in the order, JOIN a cell that a second chain runs into (deg 255 or more: the bit was set in passing) */
+  acc.fill(1); let o = M;
+  for (let c = 0; c < M; c++) if (!deg[c]) {
+    let q = c; for (; ;) { const a = acc[q]; order[--o] = deg[q] ? q | JOIN : q; ao[o] = a; deg[q] = 255; q = recv[q]; if (q < 0) break; acc[q] += a; const d = deg[q] - 1; if (d & 15) { deg[q] = d | 16; break; } deg[q] = d; }
+    order[o] |= HEAD;
+  }
 };
 
 /* lattice blends use a smoothstep weight: a linear one has a gradient jump on every 20 m line, which the carve depths turn into axis-aligned scratch lines */
@@ -130,26 +135,26 @@ export function fineGrid({ h, water, lakeId, mtnH, s, wall = null }) {
   for (let j = 0; j < n; j++) { nzRow(g1, j, r1); nzRow(g2, j, r2); nzRow(g3, j, r3); row(j); }
   const act = activeCells(w), na = act.length, SW = new Float32Array(M * 4), fr = Math.fround;
   const back = k => { const d = new Float32Array(M); for (let c = 0; c < M; c++) d[c] = up[c] - f[c]; const b = blur(d, 15); for (let o = 0; o < na; o++) { const c = act[o]; f[c] += k * w[c] * b[c]; } };
-  const acc = lastAcc = new Float32Array(M), join = new Uint8Array(M);
+  const acc = lastAcc = new Float32Array(M), ao = new Float32Array(M);
   /* the four sweeps in one walk down the flow order (a receiver comes before its cells): the cells upstream read the height their receiver had after the same sweep. Along a chain those are the last
      four numbers (y0..y3), only where chains join they are kept (SW) */
   const sweeps = () => {
     let last = -1, y0 = 0, y1 = 0, y2 = 0, y3 = 0;
     for (let k = 0; k < M; k++) {
-      const c = order[k], q = recv[c], wc = w[c]; let v = f[c];
+      const e = order[k], c = e & HEAD - 1, q = e & HEAD ? recv[c] : last, wc = w[c]; let v = f[c];
       if (q >= 0 && wc) {
-        if (q !== last) { const r = q * 4; y0 = SW[r]; y1 = SW[r + 1]; y2 = SW[r + 2]; y3 = SW[r + 3]; }
-        const ac = acc[c], a = ac > 4000 ? 4000 : ac, d = c - q, F = fr(wc * K * FCELL * (SQ[a] || (SQ[a] = Math.sqrt(a))) / 100 / (d === 1 || d === -1 || d === n || d === -n ? FCELL : FCELL * 1.414)), g = 1 + F;
+        if (e & HEAD) { const r = q * 4; y0 = SW[r]; y1 = SW[r + 1]; y2 = SW[r + 2]; y3 = SW[r + 3]; }
+        const ac = ao[k], a = ac > 4000 ? 4000 : ac, d = c - q, F = fr(wc * K * FCELL * (SQ[a] || (SQ[a] = Math.sqrt(a))) / 100 / (d === 1 || d === -1 || d === n || d === -n ? FCELL : FCELL * 1.414)), g = 1 + F;
         if (F > 0) {
           if (v > y0) v = fr((v + F * y0) / g); y0 = v; if (v > y1) v = fr((v + F * y1) / g); y1 = v;
           if (v > y2) v = fr((v + F * y2) / g); y2 = v; if (v > y3) v = fr((v + F * y3) / g); y3 = v; f[c] = v;
         } else y0 = y1 = y2 = y3 = v;
       } else y0 = y1 = y2 = y3 = v;
-      last = c; if (join[c]) { const u = c * 4; SW[u] = y0; SW[u + 1] = y1; SW[u + 2] = y2; SW[u + 3] = y3; }
+      last = c; if (e & JOIN) { const u = c * 4; SW[u] = y0; SW[u + 1] = y1; SW[u + 2] = y2; SW[u + 3] = y3; }
     }
   };
   const creep = () => { const kd = .08, p = Float32Array.from(f); for (let o = 0; o < na; o++) { const c = act[o]; f[c] += kd * w[c] * (p[c - 1] + p[c + 1] + p[c - n] + p[c + n] - 4 * p[c]); } };
-  for (let r = 0; r < rounds; r++) { route(f, recv, order, deg, acc, join, n, s + r); sweeps(); back(1); creep(); for (let p = 0; p < 1 + r; p++) talus(f, w, TF, act, n, LM); }
+  for (let r = 0; r < rounds; r++) { route(f, recv, order, ao, deg, acc, n, s + r); sweeps(); back(1); creep(); for (let p = 0; p < 1 + r; p++) talus(f, w, TF, act, n, LM); }
   if (!globalThis.NOFAC) facets(f, wn, n, s);  if (!globalThis.NODOM) domes(f, wn, n, s);
   HOLD = summitHold(f, n, mtnH);
   if (!globalThis.NOFACE) faces(f, wn, n, s, mtnH);
