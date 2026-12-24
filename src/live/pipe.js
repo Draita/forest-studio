@@ -2,7 +2,7 @@
 // -> froxel fog (sun shafts, height falloff) -> DOF + motion blur -> bloom -> TRAA -> light sharpen -> overlay mix.
 import { lampGlow } from './lampGlowPass.js';
 import * as THREE from 'three/webgpu';
-import { nodeObject, Fn, step, max, min, select, If, pass, mrt, output, normalView, diffuseColor, velocity, roughness, packNormalToRGB, unpackRGBToNormal, sample, vec2, vec3, vec4, mix, smoothstep, renderOutput, screenUV, screenSize, uniform, float, exp, dot, normalize, getViewPosition, convertToTexture, hash, fract, frameId, projectionDepth, screenCoordinate, materialAlphaTest, reflect, positionView, texture, rtt, uv, materialReference } from 'three/tsl';
+import { nodeObject, Fn, max, min, select, If, pass, mrt, output, normalView, diffuseColor, velocity, roughness, packNormalToRGB, unpackRGBToNormal, sample, vec2, vec3, vec4, mix, smoothstep, renderOutput, screenUV, screenSize, uniform, float, exp, dot, normalize, getViewPosition, convertToTexture, hash, fract, frameId, projectionDepth, screenCoordinate, materialAlphaTest, reflect, positionView, texture, rtt, uv, materialReference } from 'three/tsl';
 import { ssgi } from 'three/addons/tsl/display/SSGINode.js';
 import { ssr } from 'three/addons/tsl/display/SSRNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
@@ -11,7 +11,7 @@ import { volFog } from './volfog.js';
 import { froxelFog, ambT, fogDk, FAR, FXT, fxA } from './froxel.js';
 import { contactShadow, fogBlur } from './contact.js';
 import { screenProbes } from './screenprobes.js';
-import { camFx } from './camfx.js';
+import { camFx, cocPx, dofOn } from './camfx.js';
 import { multiBounceAO, SpecularAO_Lagarde } from './filament.js';
 import { FB0, FTOP, FKK, FOGD, FOGC, FOGH, FOGK, FOGCAP, FARK, BGF, BGD, BGS } from '../fog.js';
 import { valleyOff, cloudCover, cloudTex, CLT, CLD, CLY } from '../macro/atmos.js';
@@ -77,6 +77,24 @@ const seedQ = () => {
  q.name = 'TRAA seed';
  return (SEED = { q, t, t0, k });
 };
+/* one fog grid per camera, shared by its settled and its moving pipeline: the grid has its own size (froxel.js), so the two held the same 75 MB of 3D textures
+   twice, and each kept its own fog history, which was a few hundred ms stale at every hand-over. It is freed with the last pipeline that uses it */
+const FXS = new Map(); /* camera -> (grid scale xy -> { fx, n }): the moving pipeline's smaller grid (q.fxy) is its own entry */
+const fxGet = (cam, xy, mk) => {
+ let m = FXS.get(cam);
+ if (!m) FXS.set(cam, (m = new Map()));
+ let e = m.get(xy);
+ if (!e) m.set(xy, (e = { fx: mk(), n: 0 }));
+ e.n++;
+ return e.fx;
+};
+const fxPut = (cam, xy) => {
+ const m = FXS.get(cam);
+ const e = m?.get(xy);
+ if (e && !--e.n) e.fx.dispose(), m.delete(xy), m.size || FXS.delete(cam);
+};
+/* whether this lens blurs anything at this frame width: asked every frame, the blur's passes are skipped while it says no (camfx.js) */
+const lqDof = w => dofOn(S.cam.focal, S.cam.fStop, S.cam.focus, w);
 /* the macro ground's baked sky view (macro/skybake.js): the material's node m.lqSky (1 = open sky) read into the diffuse target's alpha. Thin foliage cards write 1 there; everything else 0.49 x (1 - sky view),
    so a byte holds both (decoded below: a > 0.75 is a card). Materials without lqSky write 0. */
 class MatSky extends THREE.Node {
@@ -87,6 +105,7 @@ const matSky = nodeObject(new MatSky());
 export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, gi = null, giReady = () => false, sky: SK = null }) {
  const rp = new THREE.RenderPipeline(renderer);
  const sp = pass(scene, cam);
+ const own = [sp]; /* nodes with render targets of their own: RenderPipeline.dispose only frees its last quad, so each rebuild (lens, size, a setting) left ~20 full-size targets on the GPU */
  sp.setMRT(
   mrt({
    output,
@@ -96,6 +115,11 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   })
  );
  for (const k of ['diffuseColor', 'normal']) sp.getTexture(k).type = THREE.UnsignedByteType;
+ const rtt = n => {
+  const t = convertToTexture(n);
+  if (t !== n) own.push(t);
+  return t;
+ };
  const col = sp.getTextureNode('output');
  const depth = sp.getTextureNode('depth');
  const dif = sp.getTextureNode('diffuseColor');
@@ -161,6 +185,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  if (q.contact && ind) c = c.mul(float(1).sub(contactShadow({ cam, sun, depthP, vp, camN, camF, nrm: unpackRGBToNormal(nrm.rgb), fade: LQT.cfa, thin: thinA }).mul(sky.oneMinus()).mul(gk)));
  if (q.ssgi) {
   const g = ssgi(col, depth, normal, cam);
+  own.push(g);
   aoV = g.getAONode();
   g.sliceCount.value = q.ssgiLite ? 1 : 3; /* ssgiLite: the moving pipeline keeps the AO (dropping it brightened every move by ~4 levels and darkened every stop) at a third of the cost */
   g.stepCount.value = q.ssgiLite ? 8 : 12;
@@ -173,6 +198,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const isRoad = nrm.a.greaterThan(0.806);
   const wa = select(isRoad, nrm.a.sub(0.81).mul(0.8 / 0.19), nrm.a).max(0);
   const r = ssr(col, depth, normal, { metalnessNode: wa, roughnessNode: wa.div(0.8).oneMinus().mul(0.25).add(0.1) });
+  own.push(r);
   r.resolutionScale = q.scale * (q.full ? 1 : 0.5);
   r.maxDistance.value = 400; /* default 1 m: only reflects what touches the water; trunks and banks stand tens of metres off */
   r.thickness.value = 0.6;
@@ -256,7 +282,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  let vf = null;
  let fx = null;
  if (q.froxel) {
-  fx = froxelFog({ renderer, cam, sun, depthNode: dp, ambient: new THREE.Color(4 * Math.PI, 4 * Math.PI, 4 * Math.PI), xy: q.fxy ?? 1 });
+  fx = fxGet(cam, q.fxy ?? 1, () => froxelFog({ renderer, cam, sun, ambient: new THREE.Color(4 * Math.PI, 4 * Math.PI, 4 * Math.PI), xy: q.fxy ?? 1 })); /* the pass depth is given to fx.apply below, so the shared grid holds no pipeline's depth node */
   const fa = mix(FC, c, T);
   const fogged = mix(fa, fx.apply(vec4(c, 1), dp, vec4(fa, 1)).rgb, LQT.fxK); /* c * T + in-scatter at the pixel's depth (sun shafts, ambient), T = the editor law; fxK 0 = the editor's plain haze (A/B handle) */
   const tK = uniform(1).onRenderUpdate(() => (tK.value = S.fog.on ? FXT.tf : FARK.value ? 1 : FXT.air)); /* fog off (clear air, fog.js AIR): past the grid the height-limited law left ridges above the thin air layer dark at the horizon, where the tracer fades them out; FXT.air x on the tail only matches it (calibrated on Forest Path; nearer hills inside the grid keep the grid's fog) */
@@ -277,7 +303,9 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  let dofT = false; /* the DoF node renders into its own texture */
  if (q.dof && isCam) {
   const fd = uniform(15).onRenderUpdate(() => (fd.value = S.cam.focus));
-  const fs = uniform(8).onRenderUpdate(() => (fs.value = S.cam.fStop));
+  /* the blur circle follows the lens as a uniform: it was a number read at build, so every focal length or f-stop built a new pipeline (a shader build per step of
+     a lens slider) and a focus change did not reach it at all */
+  const coc = uniform(0).onRenderUpdate(() => (coc.value = cocPx(S.cam.focal, S.cam.fStop, S.cam.focus, renderer.domElement.width)));
   let t0 = 0;
   /* the velocity is this frame's motion: the shutter's share of it is shutter / frame time. A fixed 30 fps assumed it, and Live, slower than that while the camera moves, smeared each frame's larger motion several times longer than the shutter */
   const sh = uniform(0).onRenderUpdate(() => {
@@ -285,7 +313,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
    sh.value = S.cam.shutter / Math.max(1 / 120, (t - t0) / 1000);
    t0 = t;
   });
-  const cf = camFx({ cam, colorNode: convertToTexture(n), depthNode: dp, velocityNode: vel.sample(screenUV).xy.mul(vec2(0.5, -0.5)) /* the MRT velocity is an NDC delta (TRAA converts it the same way) */, focusDist: fd, fStop: fs, shutter: sh, fps: 1, samples: 12, focalMm: S.cam.focal, widthPx: renderer.domElement.width, s0: S.cam.focus, n0: S.cam.fStop });
+  const cf = camFx({ cam, colorNode: rtt(n), depthNode: dp, velocityNode: vel.sample(screenUV).xy.mul(vec2(0.5, -0.5)) /* the MRT velocity is an NDC delta (TRAA converts it the same way) */, focusDist: fd, shutter: sh, fps: 1, samples: 12, coc, useDof: () => lqDof(renderer.domElement.width), own });
   dofT = !!cf.getTextureNode; /* camFx returns the bare motion blur graph when the DoF gate is off */
   n = vec4(cf.rgb, col.a);
  }
@@ -295,18 +323,20 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   /* lamp glare (q.glare, the art setting 'Lamp glare' > 0): a wider, stronger bloom (the veiling halo) plus a faint 6-ray star; the default path is unchanged */
   const gA = uniform(0).onRenderUpdate(() => (gA.value = S.art.glare ?? 0));
   const bl = q.glare ? bloom(n, LQT.bloomK.add(gA.mul(LQT.glowK)), float(0.2).add(gA.mul(LQT.glowR)), LQT.bloomT.div(EXP)) : bloom(n, LQT.bloomK, 0.2, LQT.bloomT.div(EXP));
+  own.push(bl);
   bl.smoothWidth = LQT.bloomKnee.div(EXP);
   let add = bl.rgb;
   if (q.glare) add = add.add(lampStar(bl, cam).sample(screenUV).rgb.mul(gA.mul(LQT.starK)));
   n = vec4(n.rgb.add(add), n.a);
  }
  let ta = null;
- const DT = uniform(0.0005);
+ const DT = uniform(0.0005); /* the TRAA disocclusion threshold as a uniform, so a seeded frame can switch the test off without a rebuild */
  let seeded = false; /* the frame after a seed: DT is off for it */
  let ramp = 0; /* frames since a seed or restart: the current frame's weight is floored at 1/(ramp+3) for RAMP frames, a running mean, so the other pipeline's softer image (or a raw jittered restart) is gone in ~8 frames; at the fixed 5% the seed still made up 2/3 of the image 8 frames later (ghosted edges, a slow sharpen-up after every stop) */
  /* q.traa false (quick render): the app jitters the camera itself and averages the frames, TRAA would overwrite that jitter with its own */
  if (q.traa !== false) {
-  ta = n = traa(n, depth, vel, cam);
+  ta = n = traa(rtt(n), depth, vel, cam);
+  own.push(ta);
   /* three's setViewOffset sets cam.aspect to the drawing buffer's aspect, which a smaller pane kept for the rest of the frame (squeezed): put the pane's aspect back, the view offset (jitter) stays on */
   const so = ta.setViewOffset.bind(ta);
   ta.setViewOffset = (w, h) => {
@@ -332,7 +362,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const n3 = tS(vec2(0, px.y.negate()));
   const nb = n0.add(n1).add(n2).add(n3);
   const c0 = tm(t.sample(screenUV).rgb);
-  const cc = q.fogblur ? fogBlur({ tex: t, sAt: uv => fogAt(uv).T.oneMinus(), s0: T.oneMinus(), radius: LQT.fbr, taps: 8 }) : t.sample(screenUV).rgb;
+  const cc = q.fogblur ? fogBlur({ tex: t, sAt: uv => fogAt(uv).T.oneMinus(), s0: T.oneMinus(), radius: LQT.fbr, taps: 8, rot01: LQN0 /* a fixed pattern: this blur runs after TRAA, so a rotation that changed every frame was never averaged and thick fog shimmered on a still camera */ }) : t.sample(screenUV).rgb;
   const ct = tm(cc);
   /* the sharpen stays inside its 5 taps' range (AMD RCAS's limiter): unclamped below, it drew dark rims along every trunk and twig (halo p95 11-20 levels on Forest Path) that also flickered as TRAA's jitter moved the edge; the top clamp also stops y near 1 inverting to ~1e4 */
   const lo = min(min(min(n0, n1), min(n2, n3)), c0).min(ct);
@@ -340,7 +370,9 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const y = ct.add(ct.mul(4).sub(nb).mul(LQT.sharp.mul(T.mul(T)))).clamp(lo, hi);
   n = q.sharpen ? vec4(y.div(float(1).sub(y).max(1e-4)), 1) : vec4(cc, 1); /* sharpen 0.1 and fades with fog (T^2): Render (denoised) has about half Live's edge energy on Forest Path (mean |dx| 1.45 vs 2.98 at 0.25), and fogged plants read soft there */
  }
- const ov = pass(overlay, cam).getTextureNode();
+ const op = pass(overlay, cam);
+ own.push(op);
+ const ov = op.getTextureNode();
  rp.outputColorTransform = false;
  const dN = mix(LQN0, LQN, LQT.dzT);
  const dz = dN.add(fract(dN.mul(7.13).add(0.37))).sub(1).div(255); /* ~1 level of triangular dither after the sRGB encode: the 8-bit canvas stepped the smooth fog and sky gradients into visible contour bands (the tracer's noise dithers them) */
@@ -407,7 +439,14 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
     ta.minWeight.value = ramp && ramp <= RAMP ? 1 / (ramp + 3) : 0; /* the seed counts as 3 frames */
     ramp = ramp && ramp <= RAMP ? ramp + 1 : 0;
    }
-   rp.render();
+   try {
+    rp.render();
+   } catch (e) {
+    cam.clearViewOffset(); /* TRAA jitters the camera before the draw and clears it after: a draw that threw left the editor and the tracer a sub-pixel off */
+    throw e;
+   } finally {
+    if (seeded) (DT.value = 0.0005), (seeded = false); /* the seeded frame is drawn (else a failed frame left the disocclusion test off for good): the test is back on */
+   }
    /* the editor panes must not inherit Live's background fog */
    BGF.value = 1;
    BGD.value = 1;
@@ -416,16 +455,13 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
     probes.update();
     pu = true;
    } /* after the frame: it reads this frame's buffers, not the last one's (stale after a still / moving pipeline switch) */
-   if (seeded) (DT.value = 0.0005), (seeded = false); /* the seeded frame is drawn: the disocclusion test is back on */
   },
   dispose: () => {
    BGF.value = 1;
    BGD.value = 1;
    BGS.value = 0;
-   if (vf) scene.remove(vf.mesh);
-   vf?.mesh.geometry.dispose();
-   vf?.mesh.material.dispose();
-   fx?.dispose();
+   vf?.dispose();
+   if (fx) fxPut(cam, q.fxy ?? 1);
    probes?.dispose();
    rp.dispose?.();
    /* the scene / overlay passes, SSGI, SSR, bloom, DoF, TRAA and convertToTexture nodes own render targets that RenderPipeline.dispose leaves behind: every lens or canvas-width change leaked a set (render targets 60 -> 293 over 6 scene loads) */
@@ -438,6 +474,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
     if (Object.values(x).some(v => v?.isRenderTarget)) x.dispose();
     st.push(...(x.getChildren?.() ?? []));
    }
+   setTimeout(() => own.forEach(n => n.dispose())); /* a task later: seed() still reads this pipeline's last image for the frame that replaces it; the DoF's own blur targets are only reachable from here */
   }
  };
 }

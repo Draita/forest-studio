@@ -17,7 +17,7 @@
  WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 */
 import { HalfFloatType, Vector2, RenderTarget, RendererUtils, QuadMesh, NodeMaterial, Node, NodeUpdateType, Matrix4, DepthTexture } from 'three/webgpu';
-import { float, Fn, max, texture, uniform, uv, vec2, convertToTexture, passTexture, velocity, ivec2, mix, context, OnBeforeRenderPipeline, OnAfterRenderPipeline, renderGroup } from 'three/tsl';
+import { float, Fn, max, texture, uniform, uv, vec2, vec4, convertToTexture, passTexture, velocity, ivec2, mix, select, context, OnBeforeRenderPipeline, OnAfterRenderPipeline, renderGroup } from 'three/tsl';
 import { clipAABB, computeHaltonOffsets, flickerReduction, sampleCurrentDepth, samplePreviousDepth } from 'three/addons/tsl/utils/TAAUtils.js';
 
 const _quadMesh = /*@__PURE__*/ new QuadMesh();
@@ -569,8 +569,11 @@ class TRAANode extends Node {
 
 			// sample the current and previous colors
 
-			const currentColor = this.beautyNode.sample( uvNode );
-			const historyColor = historyNode.sample( historyUV );
+			// FS: NaN/Inf guard. A NaN compares false, so it falls to 0 (max() with NaN is unspecified); Inf is capped below half-float max.
+			// Else one bad pixel from an upstream pass was blended into the history and spread through the clip for good.
+			const san = ( c ) => select( c.greaterThanEqual( vec4( 0 ) ), c.min( vec4( 60000 ) ), vec4( 0 ) );
+			const currentColor = san( this.beautyNode.sample( uvNode ) );
+			const historyColor = san( historyNode.sample( historyUV ) );
 
 			// increase the weight towards the current frame under motion
 

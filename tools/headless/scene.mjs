@@ -101,6 +101,8 @@ if (mode !== 'editor') {
 }
 ctlC.enabled = false; /* it re-aims at its target every frame and would drop the roll; last, since Live lays the panes out again */
 aim();
+fs.applyCam(); /* lens and autofocus for this view */
+say(`focus ${fs.S().cam.focus} m`);
 fs.lodNow?.();
 const e = new THREE.Euler().setFromQuaternion(pcam.quaternion, 'YXZ');
 say(`camera: --pos ${(pos ?? (st.cam ?? fs.SCENES['Return Home'].cam).slice(0, 3)).map(v => +(+v).toFixed(3)).join(',')} --rot ${[e.x, e.y, e.z].map(v => +(v * R).toFixed(2)).join(',')} --focal ${fs.S().cam.focal}`);

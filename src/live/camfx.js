@@ -2,7 +2,7 @@
 // and velocity-based motion blur scaled by the shutter. Both use three.js:
 // tsl/display/DepthOfFieldNode.js (near/far CoC, 64/16-tap bokeh) and tsl/display/MotionBlur.js (here with jittered taps, see mBlur).
 // bentSky (bent-normal sky occlusion) is NOT provided: r187 GTAONode exposes only the AO term, no bent normals.
-import { float, clamp, min, perspectiveDepthToViewZ, Fn, Loop, int, uv, vec4, fract, screenCoordinate, frameId, uniform, screenSize } from 'three/tsl';
+import { float, clamp, min, mix, uniform, perspectiveDepthToViewZ, Fn, Loop, int, uv, vec4, fract, screenCoordinate, frameId, screenSize, convertToTexture } from 'three/tsl';
 import { dof } from 'three/addons/tsl/display/DepthOfFieldNode.js';
 
 /* MotionBlur.js's taps sit at fixed steps along the velocity: a fast camera move stamped n hard copies of every edge (striped walls, streaked sky).
@@ -25,21 +25,33 @@ const mBlur = (tex, vel, n) =>
 // focusDist (m), fStop, shutter (s) may be numbers or uniforms (pass uniforms to change live without rebuilding the graph).
 // depthNode = raw depth sample at the pixel; velocityNode = vec2 screen-space velocity (the pipe's MRT velocity, uv units per frame).
 // fps converts the shutter time to a fraction of the frame (180 degrees at 30 fps = 1/60 s -> 0.5); pass fps 1 with shutter = shutter time / this frame's real duration for a blur true to the shutter at any frame rate. Chain after fog, before bloom/TRAA.
-// Physical blur: circle of confusion at infinity f^2 / (N (s - f)) on a 36 mm sensor, in pixels of the frame (focalMm, widthPx plain numbers read at build).
-// Returns null for the DOF when that stays under half a pixel (a 50 mm f/8 at 15 m is ~0.2 px: nothing to draw, and the 64-tap blur is not free).
-export function camFx({ cam, colorNode, depthNode, velocityNode = null, focusDist, fStop, shutter = 0, fps = 30, samples = 8, focalMm = 50, widthPx = 1000, s0 = 15, n0 = 8 }) {
+// Physical blur: circle of confusion at infinity f^2 / (N (s - f)) on a 36 mm sensor, in pixels of the frame (cocPx).
+/* focal (mm), f-stop, focus distance (m), frame width (px) -> the blur circle at infinity in px */
+export const cocPx = (focalMm, n, s, widthPx) => ((focalMm * focalMm) / (n * Math.max(1e-3, s * 1000 - focalMm)) / 36) * widthPx;
+/* under a quarter pixel there is nothing to draw (a 50 mm f/8 at 15 m is ~0.2 px) and the 64-tap blur is not free: the caller builds the pipeline without it */
+export const dofOn = (focalMm, n, s, widthPx) => cocPx(focalMm, n, s, widthPx) >= 0.25;
+// coc: the blur circle in px, a number or a uniform (a uniform follows the lens without a rebuild).
+// useDof: false leaves the blur out of the graph; a function is asked every frame, and while it says no the blur's passes are skipped and the unblurred frame
+// goes through (the graph stays the same, so a lens that brings the blur in or out builds no shaders: that rebuild froze Live for 1-2 s on Forest Path).
+// own: an array that receives the nodes holding render targets (the blur's six and its input copy), for the caller to dispose: nothing else frees them.
+export function camFx({ cam, colorNode, depthNode, velocityNode = null, focusDist, shutter = 0, fps = 30, samples = 8, coc = 0, useDof = true, own = [] }) {
   const fd = float(focusDist);
-  const fs = float(fStop);
   let c = colorNode;
   if (velocityNode && shutter) c = mBlur(c, velocityNode.mul(clamp(float(shutter).mul(fps), 0, 1)), samples);
-  const coc = ((focalMm * focalMm) / (n0 * (s0 * 1000 - focalMm)) / 36) * widthPx;
-  if (coc < 0.25) return c;
+  if (!useDof) return c;
   /* near / far as uniforms that follow the camera: the 10 km world switches pcam.far without rebuilding the pipeline */
   const camN = uniform(cam.near).onRenderUpdate(() => (camN.value = cam.near));
   const camF = uniform(cam.far).onRenderUpdate(() => (camF.value = cam.far));
   const vz = perspectiveDepthToViewZ(depthNode, camN, camF);
   // dof(node, viewZ, focusDistance, focalLength = depth range that goes fully blurred, bokehScale)
-  /* the bokeh follows focus and fStop live (the build-time coc above only gates the DOF on or off) */
-  const bk = float(((focalMm * focalMm) / 36) * widthPx).div(fs.mul(fd.mul(1000).sub(focalMm)).max(1e-3)).mul(2);
-  return dof(c, vz, fd, fd.mul(0.6), bk);
+  const t = convertToTexture(c);
+  if (t !== c) own.push(t);
+  const d = dof(t, vz, fd, fd.mul(0.6), float(coc).mul(2));
+  own.push(d);
+  if (typeof useDof !== 'function') return d;
+  const ub = d.updateBefore.bind(d);
+  let n = 0; /* the first two frames always run the passes, so their shaders are built with the rest of the pipeline and not on the first lens that blurs */
+  d.updateBefore = (f) => (n < 2 || useDof()) && (n++, ub(f));
+  const k = uniform(0).onRenderUpdate(() => (k.value = useDof() ? 1 : 0));
+  return mix(t, d, k);
 }
