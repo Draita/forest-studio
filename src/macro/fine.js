@@ -41,9 +41,18 @@ export const blur = (a, r) => {
 /* Flow routing without a flood: a few sweeps lift the small pits the noise makes, then every cell gets its receiver by the stochastic D8 rule (Rho8, Fairfield & Leymarie 1991: a diagonal's
    drop is divided by 2 - random instead of sqrt 2, so a plain face drains along its true fall line on average and not in 45 degree stripes). A pit that is left is a local base level (-1).
    order is receivers-first, built by walking each chain down from its springs, so neighbours in the order are neighbours in memory */
+let markA = null, markB = null;
 const route = (f, recv, order, deg, n, s) => {
+  if (!markA || markA.length !== n * n) { markA = new Uint8Array(n * n); markB = new Uint8Array(n * n); }
   const D = [1, -1, n, -n, n + 1, n - 1, -n + 1, -n - 1], M = n * n; recv.fill(-1); deg.fill(0);
-  for (let p = 0; p < 3; p++) for (let j = 1; j < n - 1; j++) for (let c = j * n + 1, e = c + n - 2; c < e; c++) { const h = f[c]; if (f[c + 1] < h || f[c - 1] < h || f[c + n] < h || f[c - n] < h) continue; let m = Infinity; for (let k = 0; k < 8; k++) m = Math.min(m, f[c + D[k]]); if (m >= h) f[c] = m + .01; }
+  /* three sweeps lift the small pits. A cell is only looked at again when something in its 3 x 3 changed since it was last looked at (same result as looking at every cell: the old loop, in a faster order) */
+  { let cur = markA, nxt = markB; cur.fill(1); nxt.fill(0);
+    for (let p = 0; p < 3; p++) { let ch = 0;
+      for (let j = 1; j < n - 1; j++) for (let c = j * n + 1, e = c + n - 2; c < e; c++) {
+        if (!cur[c]) continue; const h = f[c]; if (f[c + 1] < h || f[c - 1] < h || f[c + n] < h || f[c - n] < h) continue; let m = Infinity; for (let k = 0; k < 8; k++) m = Math.min(m, f[c + D[k]]);
+        if (m >= h) { f[c] = m + .01; ch++; for (let k = 0; k < 8; k++) { const q = c + D[k]; if (q > c) cur[q] = 1; nxt[q] = 1; } nxt[c] = 1; }
+      }
+      if (!ch) break; cur.fill(0); const sw = cur; cur = nxt; nxt = sw; } }
   for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
     const c = j * n + i, h = f[c]; let r = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(s, 1274126177), b = 0, bq = -1;
     r = Math.imul(r ^ r >>> 13, 1103515245); const dg = 1 / (2 - ((r ^ r >>> 16) >>> 0) / 4294967296);
@@ -349,4 +358,5 @@ function bigWalls(f, h, w, n, s) {
   }
   for (let c = 0; c < n * n; c++) if (D[c]) f[c] += D[c];
 }
+
 
