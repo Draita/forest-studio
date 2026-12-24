@@ -121,10 +121,18 @@ const setup = async o => {
  return { pos: o.pos ?? (st.cam ?? fs.SCENES['Return Home'].cam).slice(0, 3).map(a => +a.toFixed(3)), rot: [e.x, e.y, e.z].map(a => +(a * R).toFixed(2)), focal: fs.S().cam.focal };
 };
 
+/* every Edge process on this slot's own profile, and how many are left. quickd stop matches only the unquoted path, and Edge's renderers have it quoted */
+function sweep() {
+ const ps = `$q = { Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -match 'fs-quickd-profile-${SLOT}("|\\s|$)' } }; for ($i = 0; $i -lt 10; $i++) { $p = @(& $q); if (!$p.Count) { break }; $p | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 500 }; @(& $q).Count`;
+ return +spawnSync('powershell', ['-NoProfile', '-Command', ps], { encoding: 'utf8', windowsHide: true }).stdout.trim();
+}
+
 function cleanup() {
  killTree(child);
  if (existsSync(STATE)) spawnSync(process.execPath, [join(HERE, 'quickd.mjs'), 'stop'], { cwd: ROOT, env, windowsHide: true });
- killTree(guard); /* with its nvidia-smi */
+ const left = sweep();
+ killTree(guard); /* with its nvidia-smi; last, so the card stays watched until Edge is gone */
+ if (left) console.error(`warning: ${left} Edge processes of slot ${SLOT} did not stop`);
 }
 
 let mine = false;
