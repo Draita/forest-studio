@@ -23,6 +23,7 @@ import { sstep } from '../lib/util.js';
 import { SK, skyK, skyKnum, skyTexAt, skyOcc, multiBounce, skyLitFactor, fillSkyAttr, onSkyBake } from './skybake.js';
 
 import { tracerOn, tracerFree } from './tracer.js';
+import { steepMap } from './steepMap.js';
 import { NC, NV, chunkIndex, selectChunks, baseChunks, wantWithBases, makeBook, ROOT } from './chunkgrid.js';
 import { fillMacro, inWindow } from './chunkFill.js';
 import { makeMorph } from './chunkMorph.js';
@@ -36,6 +37,7 @@ const root = new THREE.Group();
 root.name = 'macroTerrain';
 root.userData.noTrace = true;
 root.visible = false;
+let steepG = null, steepF = null;
 const wxu = uniform(0);
 const wzu = uniform(0);
 /* tune the macro ring's brightness against the window (1 = as the window) */
@@ -817,7 +819,8 @@ export function updateChunks(cam) {
   lastSel = key;
   force = true;
   const gy = macro.S.M(p.x, p.z), cx = -macro.world.wx, cz = -macro.world.wz;
-  WK.sel = selectChunks(cx, cz, p.x, p.y, p.z, POOL - 84, gy, tileWant(rockWantedList()));
+  if (steepG !== macro.grid) { steepG = macro.grid; steepF = macro.grid?.hf ? steepMap(macro.grid.hf, NF, FCELL, 5000) : null; }
+  WK.sel = selectChunks(cx, cz, p.x, p.y, p.z, POOL - 84, gy, tileWant(rockWantedList()), steepF ? steepF(cx - ROOT / 2, cz - ROOT / 2) : null); /* steep rock splits one level further (steepMap.js) */
   WK.bases = baseChunks(cx, cz, p.x, p.y, p.z, gy);
  }
  refresh(p, dir, force);
