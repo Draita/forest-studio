@@ -6,7 +6,7 @@ import fs from 'fs';
 import zlib from 'zlib';
 import path from 'path';
 import os from 'os';
-import { potential, thresholdFor, thresholdAt, bakeSnow, cover, shareOf, SHARE, SNOW_LIN, snowCard } from '../../src/macro/pineSnow.js';
+import { potential, thresholdFor, thresholdAt, bakeSnow, cover, shareOf, SHARE, CLUMP, SNOW_LIN, snowCard } from '../../src/macro/pineSnow.js';
 const out = process.argv[2] || path.join(os.tmpdir(), 'macro-pine-snow'); /* never the working directory */
 fs.mkdirSync(out, { recursive: true });
 const rnd = (() => { let s = 12345; return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296); })();
@@ -102,5 +102,9 @@ for (let i = 0; i < W * H; i++) {
 }
 const pt = nS > 100 && eS < 0.01 && eN < 0.01;
 console.log(`${pt ? 'ok  ' : 'FAIL'} Render card: ${nS} snowed texels, snow off by at most ${eS.toFixed(4)}, needles by ${eN.toFixed(4)} (linear)`);
-console.log(eq && pt ? 'ALL OK' : 'FAILED');
-process.exit(eq && pt && hi < 60 && lo > 5 ? 0 : 1);
+/* the snowiest bough (clump 1) of the most snowed tree: the needles must still show (whole boughs once turned white) */
+const bough = shareOf(pot, thrHi - CLUMP), green = bough < 0.45;
+console.log(`${green ? 'ok  ' : 'FAIL'} snowiest bough: ${(bough * 100).toFixed(0)} % of its needle texels are white (limit 45; the clump at 0.34 gave ${(shareOf(pot, thresholdFor(pot, 0.4) - 0.34) * 100).toFixed(0)})`);
+const all = eq && pt && green && hi < 60 && lo > 5;
+console.log(all ? 'ALL OK' : 'FAILED');
+process.exit(all ? 0 : 1);

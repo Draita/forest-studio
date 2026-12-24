@@ -2,28 +2,37 @@
  "pine-small": {
   "height": 7,
   "whorls": {
-   "lengthRel": 0.216
+   "lengthRel": 0.143,
+   "spacing": 0.39
   },
   "needles": {
-   "density": 130.4
+   "density": 29.3,
+   "length": 0.3,
+   "width": 0.25
   }
  },
  "pine-medium": {
   "height": 15.99,
   "whorls": {
-   "lengthRel": 0.222
+   "lengthRel": 0.174,
+   "spacing": 0.5
   },
   "needles": {
-   "density": 42
+   "density": 9.3,
+   "length": 0.3,
+   "width": 0.25
   }
  },
  "pine-large": {
   "height": 26.04,
   "whorls": {
-   "lengthRel": 0.202
+   "lengthRel": 0.168,
+   "spacing": 0.4
   },
   "needles": {
-   "density": 20
+   "density": 3.5,
+   "length": 0.5,
+   "width": 0.42
   }
  },
  "aspen-small": {
@@ -77,7 +86,7 @@
    "lengthRel": 0.155
   },
   "needles": {
-   "density": 42.6
+   "density": 45.6
   }
  },
  "bush-1": {
@@ -95,10 +104,13 @@
  "spruce-small": {
   "height": 7,
   "whorls": {
-   "lengthRel": 0.175
+   "lengthRel": 0.18,
+   "spacing": 0.351
   },
   "needles": {
-   "density": 19.6
+   "density": 17.5,
+   "length": 0.3,
+   "width": 0.25
   }
  },
  "hornbeam-small": {
@@ -314,10 +326,13 @@
  "spruce-medium": {
   "height": 15.99,
   "whorls": {
-   "lengthRel": 0.216
+   "lengthRel": 0.21,
+   "spacing": 0.45
   },
   "needles": {
-   "density": 15.1
+   "density": 5.4,
+   "length": 0.3,
+   "width": 0.25
   }
  },
  "ash-medium": {
@@ -404,10 +419,13 @@
  "spruce-large": {
   "height": 26.04,
   "whorls": {
-   "lengthRel": 0.215
+   "lengthRel": 0.203,
+   "spacing": 0.521
   },
   "needles": {
-   "density": 6.1
+   "density": 3,
+   "length": 0.421,
+   "width": 0.351
   }
  }
 }
