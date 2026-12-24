@@ -23,6 +23,7 @@ import { sstep } from '../lib/util.js';
 import { tracerOn, tracerFree } from './tracer.js';
 import { NC, NV, chunkIndex, selectChunks, baseChunks, wantWithBases, makeBook, ROOT } from './chunkgrid.js';
 import { fillMacro, inWindow } from './chunkFill.js';
+import { makeMorph } from './chunkMorph.js';
 import { updateRockTiles, rockWantedList, rockWantSig, rockLive, rockLiveEpoch } from './rockTileMesh.js';
 import { tileWant, chunkSink } from './rockTiles.js';
 import { setRockPhoto } from './rockPhoto.js';
@@ -483,6 +484,7 @@ function alloc() {
   slots.push(m);
  }
  book = makeBook(slots);
+ morph = makeMorph(book.live);
  /* window skirt: a 10 m wall around the Â±450 edge (heights Ht at the border, tint tCol), so a crack to the macro ring never shows sky */
  /* empty position and uv: the tracer's BVH pass reads geometry.attributes.position.count, snowMat reads uv */
  const g0 = new THREE.BufferGeometry();
@@ -589,6 +591,7 @@ export function fillChunk(c, o, cf, can) {
  canopyTint(cf);
  return r;
 }
+let chunkEp = 0, morph = null; /* chunkEp: counts the changes of the chunks on screen (sinkPass); morph: chunkMorph.js, made with the pool */
 const SINK = 6; /* the coarse cover lies this far under the ground, placeholders of old chunks 3 m */
 const sinkY = m => (m.userData.c.base ? -SINK : m.userData.old ? -3 : 0);
 const show = (m, c, lo, hi) => {
@@ -599,6 +602,8 @@ const show = (m, c, lo, hi) => {
  g.boundingSphere.radius = Math.hypot(c.size / 2 * 1.42, (hi - lo) / 2) + 1;
  m.position.y = sinkY(m);
  m.visible = true;
+ morph.built(m, c, performance.now());
+ chunkEp++;
 };
 /* main thread: the chunks that read the window ground (Ht is editable state) */
 function place(c) {
@@ -663,46 +668,8 @@ function refresh(p, dir, force) {
  book.live.forEach(m => (m.position.y = sinkY(m)));
  sortTodo(p, dir);
 }
-/* A chunk that replaces another level (or appears over one) starts at the shape on screen there and eases to its own over MORPH_MS (CPU geomorph: the heights of two levels of one place differ by decimetres to 5 m on cliffs,
-   in one frame that is a hollow where a slope was). From the live meshes that cover each vertex (the finest), their heights as built. */
-const MORPH_MS = 800, morphing = new Set();
-const rawH = (q, x, z) => { const c = q.userData.c, P = q.geometry.attributes.position.array, Y0 = q.userData.y0, e = c.size / (NC - 1), u = Math.min(NC - 1.001, Math.max(0, (x - c.x0) / e)), v = Math.min(NC - 1.001, Math.max(0, (z - c.z0) / e)), i = u | 0, j = v | 0, fx = u - i, fz = v - j, h = (a, b) => (Y0 ? Y0[(j + b) * NC + i + a] : P[((j + b) * NC + i + a) * 3 + 1]); return fx + fz <= 1 ? h(0, 0) + (h(1, 0) - h(0, 0)) * fx + (h(0, 1) - h(0, 0)) * fz : h(1, 1) + (h(0, 1) - h(1, 1)) * (1 - fx) + (h(1, 0) - h(1, 1)) * (1 - fz); };
-function startMorph(m, c) {
- const A = m.geometry.attributes.position, P = A.array, cov = [];
- for (const q of book.live.values()) { const d = q.userData.c; if (q === m || !d || d.base || !q.visible || d.size === c.size && d.x0 === c.x0 && d.z0 === c.z0) continue; if (d.x0 <= c.x0 + c.size && d.x0 + d.size >= c.x0 && d.z0 <= c.z0 + c.size && d.z0 + d.size >= c.z0) cov.push(q); }
- morphing.delete(m); m.userData.mo = null;
- if (!cov.length) return;
- const from = new Float32Array(NV), to = new Float32Array(NV); let mx = 0;
- for (let v = 0; v < NV; v++) {
-  const x = P[v * 3], z = P[v * 3 + 2]; let b = null; to[v] = P[v * 3 + 1];
-  for (const q of cov) { const d = q.userData.c; if (x >= d.x0 && x <= d.x0 + d.size && z >= d.z0 && z <= d.z0 + d.size && (!b || d.size < b.userData.c.size)) b = q; }
-  from[v] = b ? rawH(b, x, z) : to[v];
-  if (v < NC * NC) mx = Math.max(mx, Math.abs(from[v] - to[v]));
- }
- if (mx < 0.03) return;
- /* the skirt vertices hang below their edge vertex: keep that drop */
- const e = c.size / (NC - 1);
- for (let v = NC * NC; v < NV; v++) { const gi = Math.round((P[v * 3] - c.x0) / e), gj = Math.round((P[v * 3 + 2] - c.z0) / e), k = gj * NC + gi; if (gi >= 0 && gj >= 0 && gi < NC && gj < NC) from[v] = from[k] + (to[v] - to[k]); }
- for (let v = 0; v < NV; v++) P[v * 3 + 1] = from[v];
- A.needsUpdate = true;
- m.userData.mo = { from, to, t0: performance.now() };
- morphing.add(m);
-}
-function morphPass() {
- if (!morphing.size) return false;
- const now = performance.now();
- for (const m of [...morphing]) {
-  const o = m.userData.mo;
-  if (!o || !m.visible) { morphing.delete(m); m.userData.mo = null; continue; }
-  const t = Math.min(1, (now - o.t0) / MORPH_MS), s = t * t * (3 - 2 * t), A = m.geometry.attributes.position, P = A.array, Y0 = m.userData.y0;
-  for (let v = 0; v < NV; v++) { const y = o.from[v] + (o.to[v] - o.from[v]) * s; P[v * 3 + 1] = y; if (Y0) Y0[v] = y; }
-  A.needsUpdate = true;
-  if (t >= 1) { morphing.delete(m); m.userData.mo = null; chunkEp++; }
- }
- return true;
-}
 /* the 1.2 m chunk under the finished tiles goes down (rockTiles.js chunkSink): redone when the set of tiles on screen or of chunks changes, at most every 120 ms */
-let chunkEp = 0, sinkSig = '', sinkT = 0;
+let sinkSig = '', sinkT = 0;
 function sinkPass() {
  if (!book || !macro.world || performance.now() - sinkT < 120) return false;
  const L = rockLive(), sig = rockLiveEpoch() + ':' + chunkEp + ':' + book.live.size;
@@ -735,7 +702,6 @@ function intake() {
   a.color.array.set(r.col);
   a.uv.array.set(r.uv);
   show(m, c, r.lo, r.hi);
-  { const y0 = new Float32Array(NV), P = a.position.array; for (let v = 0; v < NV; v++) y0[v] = P[v * 3 + 1]; m.userData.y0 = y0; m.userData.sunk = false; chunkEp++; startMorph(m, c); } /* the heights as built: the chunk under finished tiles goes down from them (sinkPass) */
   WK.ms += r.ms;
   WK.n++;
   n++;
@@ -802,7 +768,9 @@ export function updateChunks(cam) {
  const got = intake();
  if (got) (refresh(p, dir), (changed = true));
  dispatch();
- if (morphPass()) changed = true;
+ const mv = morph.pass(performance.now());
+ if (mv.moved) changed = true;
+ chunkEp += mv.done;
  if (sinkPass()) changed = true;
  if (WK.photo && updateRockTiles(cam, { root, mat, workers: WK.list, ver: macro.ver, env: { S: macro.S, grid: macro.grid, world: macro.world } })) changed = true; /* the fine rock tiles (rockTileMesh.js) */
  const wc = book.want.find(c => !c.base && !book.live.has(c.k) && inWindow(c));
