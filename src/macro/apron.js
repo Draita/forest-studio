@@ -28,7 +28,7 @@ export function apronMesh(Ht, M, tCol) {
  for (const [x, z, ox, oz] of ring) for (const o of ROWS) {
   /* outward along the edge normal; the corners' normals are the sides' own, the strips overlap there and the later one is the same surface to the cm */
   const px = x + ox * o, pz = z + oz * o, y = apronH(Ht, M, px, pz);
-  P.push(px, y, pz); C.push(...tCol(px, pz, y)); U.push(px / 8, pz / 8);
+  P.push(px, y, pz); C.push(...tCol(px, pz, y)); U.push(0.5 + px / 900, 0.5 - pz / 900); /* the window ground's own planar uv (terrainField carve): same normal-map scale, no seam in the relief */
  }
  const L = ring.length;
  for (let i = 0; i < L; i++) for (let k = 0; k < nR - 1; k++) {
