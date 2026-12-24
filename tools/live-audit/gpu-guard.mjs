@@ -3,6 +3,7 @@
 // node tools/live-audit/gpu-guard.mjs kill       stop this slot's browser now (by hand)
 // node tools/live-audit/gpu-guard.mjs limit [--duty 35]   change how much the open page may work (needs a browser started with GPU_DUTY=0.3, see gpu-limit.js)
 // node tools/live-audit/gpu-guard.mjs status     the last readings
+// watch --pid N       guards one Node process (the no-browser renderer) instead of a browser
 // QUICKD_SLOT picks the browser, as in quickd.mjs. Only processes on that slot's own browser profile are ever stopped.
 import { spawnSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync, appendFileSync, rmSync } from 'node:fs';
@@ -18,6 +19,7 @@ const st = () => { try { return JSON.parse(readFileSync(STATE, 'utf8')); } catch
 export function kill(why) {
  const s = st();
  appendFileSync(LOG, `${new Date().toISOString()} KILL ${why}\n`);
+ if (A.pid) { try { process.kill(A.pid, 'SIGKILL'); } catch {} return; } /* the no-browser renderer (tools/headless/gpuSafe.mjs): one Node process, its workers are threads */
  if (!s) return;
  /* the browser process first (its children die with it): the page's own work stops at once */
  const ps = `Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like '*${basename(s.profile)} *' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
@@ -78,6 +80,7 @@ else if (cmd === 'limit') {
  smi.on('exit', () => stop('nvidia-smi ended'));
  smi.on('error', e => stop('nvidia-smi: ' + e.message));
  setInterval(() => ws?.readyState === 1 && ws.send(JSON.stringify({ id: 8, method: 'Runtime.evaluate', params: { expression: 'window.__guard&&JSON.stringify({big:__guard.big,leaks:__guard.leaks})' } })), 400);
+ if (A.pid) setInterval(() => { try { process.kill(A.pid, 0); } catch { smi.kill(); process.exit(0); } }, 500); /* the render ended */
  setInterval(() => Date.now() - last > 3000 && stop('no reading for 3 s'), 500);
  console.log(`watching slot ${SLOT}: load ${MAX} %, ${W} W, ${T} C over ${SECS} s`);
 } else console.log('usage: watch | kill | limit | status (see the header)');
