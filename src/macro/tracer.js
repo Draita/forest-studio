@@ -18,6 +18,8 @@ import { ROOT, NV, chunkIndex, selectChunks } from './chunkgrid.js';
 import LOOK from './presets/look.json' with { type: 'json' };
 import { footprint, planBands, steepTiers, pixelAt, horizonTable, cameraVis, HALF_W } from './tracerPlan.js';
 
+/* the lift of band i of n (nearest first) along its normals: 3 cm for the nearest down to 1.2 cm for the farthest. A band must lie above the coarser ones (and the top tiles), but its edge over a steep face (unlifted atlas) opens a slit as wide as the lift, which Render shows as a dark crack: 0.5 m with 3 cm a band over 17 bands */
+export const BAND_LIFT = (i, n) => 0.012 + (0.018 * (n - 1 - i)) / Math.max(1, n - 1);
 const PIC_W = 1500, DMAX = 5200, BAND_TEXELS = 32e6; /* the picture width the texels are sized for, the reach of the bands and steep tiers, the band memory (128 MB; the steep atlases add at most 176) */
 const GROUND_TIERS = [[50, 24, 40, 2048], [200, 50, 12, 4096], [600, 120, 3.5, 4096], [Infinity, 240, 0.8, 2048]];
 const CAP = 300, NEAR = 2500, SMALL = 240; /* SMALL: the sharp tile round the camera, 240 m in 4096 px = 5.9 cm a texel */
@@ -240,7 +242,7 @@ function build(R, cam) {
   }
  }
  bands?.bands.forEach((b, i, all) => {
-  const cg = clipped(gs, b.x0, b.z0, b.x1 - b.x0, b.z1, 0.03 + 0.03 * (all.length - 1 - i)); /* the finer, nearer band lies above the coarser one */
+  const cg = clipped(gs, b.x0, b.z0, b.x1 - b.x0, b.z1, BAND_LIFT(i, all.length)); /* the finer, nearer band lies above the coarser one */
   if (!cg) return;
   const rt = bake(R, gs, b.x0, b.z0, b.x1 - b.x0, bakeMat, b.pw, b.z1 - b.z0, b.ph), mesh = new THREE.Mesh(dropSteep(cg), new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, side: THREE.DoubleSide, ...(sn && { normalMap: sn.base, normalScale: new THREE.Vector2(2, 2) }) }));
   mesh.name = 'macroTracerBand' + i;
