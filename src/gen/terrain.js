@@ -467,24 +467,32 @@ export const GT = {
      return rows;
     };
     const R = side(-1).reverse().map(([o, y, t, sc]) => [-o, y, t, sc]).concat([[0, bed, 1, 0]], side(1));
+    /* soil shows only in patches (about a third of the bank): the outer side of a bend (undercut), tall banks, and a slow noise; elsewhere the snow runs down to the ice */
+    const i3 = Math.min(L - 1, i + 3), i0 = Math.max(0, i - 3), kb = (s.tx[i3] - s.tx[i0]) * nx + (s.tz[i3] - s.tz[i0]) * nz,
+     sF = [-1, 1].map(sg => .5 + .5 * n2(i / 21 + 200, sg * 3.7 + 31) + .28 * sstep(.005, .05, -sg * kb) + .14 * sstep(1.6, 3, R[sg < 0 ? 0 : R.length - 1][1] - bed) - .27);
     R.forEach(([o, y, t, sc], j) => {
      const [x, z] = at(o, 1),
       q = (i * M + j) * 3,
       hh = y - bed,
       kk = sstep(.08, .3, hh);
-     let col0 = tCol(x, z, y);
+     let col0 = tCol(x, z, y), pv = 1;
      if (t) {
       /* bank face: dark soil in strata with rusty root seams, snow draped in patches that thickens toward the cornice */
       const st = n2(i / 11 + 70, hh * 7 + o * .3),
        pt = .6 * n2(i / 4 + 20, hh * 2.5 + o) + .4 * n2(i / 1.9 + 33, hh * 4 + o * 1.5),
        rt = sstep(.55, .9, n2(i / 2 + 90, hh * 3 + o)) * .8,
-       sf = sstep(.1, .9, pt + (sc - .5) * 1.5) * kk * .8;
+       sf = sstep(.1, .9, pt + (sc - .5) * 1.5) * kk * .8,
+       PP = pv = t === 2 ? 1 : sstep(.46, .62, sF[o < 0 ? 0 : 1] + .14 * n2(i / 1.6 + 210, hh * 3.5 + o * .7)), /* 1 in a soil patch */
+       stn = sstep(.72, .86, n2(i / .8 + 230, hh * 5 + o * 2.3)), dust = sstep(.55, .85, n2(i / .9 + 240, hh * 6 + o)) * .75,
+       sn0 = col0.map((v, d) => v * [.96, .98, 1][d]); /* the snow on the wall is the ground's own snow colour, not a grey */
       col0 = [.1, .085, .07].map((v, d) => {
-       const sv = (v + kk * [.13, .08, .06][d] * (.7 + .5 * st)) * (1 - .5 * rt);
-       return t === 2 ? sv * .45 : sv + ([.5, .56, .66][d] - sv) * sf;
+       const sv = ((v + kk * [.13, .08, .06][d] * (.7 + .5 * st)) * (1 - .5 * rt)) * (1 - stn * .5) + stn * [.3, .29, .27][d] * .5;
+       if (t === 2) return sv * .45;
+       const so = sv + (sn0[d] - sv) * Math.max(sf, dust);
+       return sn0[d] * (1 - PP) * .97 + so * PP;
       });
      }
-     const wet = t ? (1 - sstep(.12, .42, Math.abs(hh - .75))) * (.55 + .45 * n2(i / 3, o * .5 + 3)) * .8 : 0,
+     const wet = t ? (1 - sstep(.12, .42, Math.abs(hh - .75))) * (.55 + .45 * n2(i / 3, o * .5 + 3)) * .8 * pv : 0,
       col = col0.map(v => v + (.04 - v) * wet);
      P.set([x, y, z], q);
      C.set(col, q);
