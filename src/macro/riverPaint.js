@@ -7,7 +7,7 @@
    of its length, and split by snow islands on the braided reaches; grey gravel bars, dusted with snow, on the inside of bends. The water is shallow brown-grey at the shelf and dark green-blue
    at the thalweg: no outline. All the noise sits behind the distance test, so ground away from a river pays one texture read. */
 import * as THREE from 'three/webgpu';
-import { Fn, If, texture, vec2, vec3, vec4, float, mix, uniform, mx_noise_float, mx_worley_noise_float, cameraPosition, smoothstep } from 'three/tsl';
+import { Fn, If, texture, vec2, vec3, vec4, float, mix, uniform, mx_noise_float, mx_worley_noise_vec2, cameraPosition, cameraProjectionMatrix, screenSize, positionWorld, smoothstep } from 'three/tsl';
 import { NF, FCELL } from './fine.js';
 import { HALF } from './height.js';
 import { macro, onMacro } from './world.js';
@@ -51,27 +51,40 @@ export const initRiverPaint = () => onMacro(() => {
  bake();
 });
 
-/* the channel at P (macro coordinates), s the baked texel: (open water 0..1, shelf ice 0..1, depth 0..1 from the shelf's edge to the thalweg, gravel bar 0..1). */
-const channel = Fn(([P, s]) => {
+/* the pixel's size in metres at this distance (the vertical field of view over the drawing buffer): the water's octaves and the pebble bed fade out as they fall under it */
+const pixelM = d => d.div(cameraProjectionMatrix.element(1).y.mul(screenSize.y).mul(0.5));
+const uvAt = (x, z) => vec2(x.add(HALF).div(FCELL).add(0.5).div(NF), z.add(HALF).div(FCELL).add(0.5).div(NF));
+
+/* the river's geometry at P (macro coordinates), s the baked texel: noise n(size, y), the half width, the distance m in from the bank (wobbled), the shelf width and the bend (+ inside) */
+const geom = (P, s) => {
+ const n = (k, y) => mx_noise_float(vec3(P.x.div(k), y, P.z.div(k)));
+ const hw = s.y.abs().sub(s.x).max(1.2); /* half width here */
+ /* the banks wander: 40-100 m swings of a couple of metres, 5-15 m ragged edges, a broken rim; in metres in from the bank */
+ const wob = n(97, 3.1).mul(2.4).add(n(41, 8.3).mul(1.5)).add(n(13, 5.7)).add(n(5, 1.9).mul(0.6)).add(n(1.7, 6.4).mul(0.3)),
+  m = s.x.add(wob.mul(hw.div(12).min(1))).negate(),
+  bend = s.z.div(1.5).clamp(-1, 1),
+  sideIn = s.y.div(hw).clamp(-1, 1).mul(bend); /* + on the inside of a bend, - on the outside */
+ /* the ice shelf: 20-40 % of the half width each side, thicker on the inside of bends where the water is slow */
+ const shelf = hw.mul(float(0.2).add(sideIn.max(0).mul(0.16)).add(n(37, 2.2).mul(0.06))).clamp(0.5, hw.mul(0.5));
+ return { n, hw, m, bend, sideIn, shelf };
+};
+
+/* the channel at P (macro coordinates), s the baked texel: (open water 0..1, shelf ice 0..1, depth 0..1 from the shelf's edge to the thalweg, gravel bar 0..1). pix: the pixel's size in metres here */
+const channel = Fn(([P, s, pix]) => {
  const o = vec4(0, 0, 0, 0).toVar();
  If(s.x.lessThan(9), () => {
-  const n = (k, y) => mx_noise_float(vec3(P.x.div(k), y, P.z.div(k)));
-  const hw = s.y.abs().sub(s.x).max(1.2); /* half width here */
-  /* the banks wander: 40-100 m swings of a couple of metres, 5-15 m ragged edges, a broken rim; in metres in from the bank */
-  const wob = n(97, 3.1).mul(2.4).add(n(41, 8.3).mul(1.5)).add(n(13, 5.7)).add(n(5, 1.9).mul(0.6)).add(n(1.7, 6.4).mul(0.3)),
-   m = s.x.add(wob.mul(hw.div(12).min(1))).negate(),
-   bend = s.z.div(1.5).clamp(-1, 1),
-   sideIn = s.y.div(hw).clamp(-1, 1).mul(bend); /* + on the inside of a bend, - on the outside */
-  /* the ice shelf: 20-40 % of the half width each side, thicker on the inside of bends where the water is slow */
-  const shelf = hw.mul(float(0.2).add(sideIn.max(0).mul(0.16)).add(n(37, 2.2).mul(0.06))).clamp(0.5, hw.mul(0.5));
+  const { n, hw, m, sideIn, shelf } = geom(P, s);
   /* ice and snow bridges close the water over about a third of the length; the braided reaches split it round snow islands */
   const br = n(83, 11.3).add(n(29, 2.2).mul(0.25)).add(n(11, 3.3).mul(0.18)).add(n(4.5, 4.4).mul(0.12)).add(n(2, 9.1).mul(0.05)),
    kb = smoothstep(3, 8, hw), /* narrow streams are rarely bridged */
    bb = smoothstep(0.35, 0.7, s.w),
    isl = n(31, 4.1).add(n(11, 6.2).mul(0.4)),
    island = bb.mul(smoothstep(0.25, 0.45, isl)).mul(smoothstep(0.75, 0.25, s.y.abs().div(hw)));
+  /* the water's edge is crisp (about 15 cm, never under a pixel) and ragged at the scale of a hand: it was a 0.9 m blur */
+  const ew = pix.mul(1.5).max(0.15),
+   rag = n(0.55, 7.7).mul(0.1).add(n(0.17, 2.9).mul(0.05)).mul(smoothstep(0.3, 0.08, pix));
   const alt = smoothstep(tl.add(100), tl, P.y),
-   water = smoothstep(shelf.sub(0.3), shelf.add(0.6), m).mul(smoothstep(mix(float(0.6), float(0.05), kb), mix(float(0.55), float(-0.02), kb), br)).mul(island.oneMinus()).mul(alt);
+   water = smoothstep(shelf.sub(ew.mul(0.4)), shelf.add(ew.mul(0.6)), m.add(rag)).mul(smoothstep(mix(float(0.6), float(0.05), kb), mix(float(0.55), float(-0.02), kb), br)).mul(island.oneMinus()).mul(alt);
   /* gravel bars on the inside of bends, in lumps, dusted with snow */
   const lump = n(9, 7.7).mul(0.6).add(n(3.3, 1.3).mul(0.4)),
    dust = smoothstep(0.0, 0.5, n(2.1, 3.3).add(n(0.7, 5.5).mul(0.3))),
@@ -80,32 +93,80 @@ const channel = Fn(([P, s]) => {
  });
  return o;
 });
-/* the surface colour: shallow pebble bed at the shelf, dark green-blue at the thalweg; gravel where a bar is */
-const waterCol = Fn(([P, c]) => {
+/* where the snow meets the water (only inside the edge zone, so only there it pays the bank noise again): x a thin crisp irregular ice rim on the snow side, y a thin wet dark line on the water side */
+const edge = Fn(([P, s, c, pix]) => {
+ const o = vec2(0, 0).toVar();
+ If(c.x.greaterThan(0.002).and(c.x.lessThan(0.998)).and(pix.lessThan(0.6)), () => {
+  const { n, m, shelf } = geom(P, s);
+  const ew = pix.mul(1.5).max(0.15), e = m.sub(shelf).add(n(0.55, 7.7).mul(0.1).add(n(0.17, 2.9).mul(0.05)).mul(smoothstep(0.3, 0.08, pix))).div(ew); /* in edge widths: < 0 snow side, > 0 water */
+  const rw = float(0.5).add(n(1.3, 4.2).mul(0.35)).add(n(0.4, 8.8).mul(0.25)).max(0.12).mul(0.1).max(pix.mul(1.1)).div(ew); /* the rim's width: 3-10 cm, irregular */
+  const fade = smoothstep(0.6, 0.15, pix); /* sub-pixel at a distance: dropped, the shelf colour carries it */
+  o.assign(vec2(smoothstep(rw.negate().sub(0.15), rw.negate(), e).mul(smoothstep(0.1, 0.0, e)).mul(fade), smoothstep(0.0, 0.2, e).mul(smoothstep(2.2, 0.6, e)).mul(fade)));
+ });
+ return o;
+});
+/* the surface colour: shallow pebble bed at the shelf, dark green-blue at the thalweg; gravel where a bar is. Pebbles of 6-20 cm with dark gaps near the camera, fading as they fall under a pixel */
+const waterCol = Fn(([P, c, pix]) => {
  const o = vec3(0.05, 0.07, 0.085).toVar();
  If(c.x.greaterThan(0.001).or(c.w.greaterThan(0.001)), () => {
-  const near = smoothstep(260, 60, P.sub(cameraPosition).length());
-  const w = mx_worley_noise_float(P.xz.div(0.75)), t = mx_noise_float(vec3(P.x.div(3.1), 2.7, P.z.div(3.1))),
-   bed = mix(vec3(0.125, 0.112, 0.092), vec3(0.18, 0.168, 0.145), t.mul(0.5).add(0.5)).mul(mix(float(1), smoothstep(0.75, 0.2, w).mul(0.8).add(0.55), near)),
+  const t = mx_noise_float(vec3(P.x.div(3.1), 2.7, P.z.div(3.1))),
+   f1 = smoothstep(0.5, 0.12, pix.div(0.14)), /* the 14 cm pebbles are resolved */
+   f2 = smoothstep(0.5, 0.12, pix.div(0.4));
+  /* the worley noise only where its pebbles are still bigger than a pixel */
+  const gap1 = float(1).toVar(), gap2 = float(1).toVar(), tint = float(0).toVar(), cell = float(0).toVar();
+  If(f1.greaterThan(0.01), () => {
+   const p1 = mx_worley_noise_vec2(P.xz.div(0.14));
+   gap1.assign(smoothstep(0.02, 0.22, p1.y.sub(p1.x)));
+   cell.assign(p1.x);
+   tint.assign(mx_noise_float(vec3(P.x.div(0.09), 4.1, P.z.div(0.09)))); /* each pebble its own grey-brown (cheap: a value, not an id) */
+  });
+  If(f2.greaterThan(0.01), () => {
+   const p2 = mx_worley_noise_vec2(P.xz.div(0.4).add(11.3));
+   gap2.assign(smoothstep(0.02, 0.18, p2.y.sub(p2.x)));
+  });
+  const peb = mix(float(1), gap1.mul(0.5).add(0.5).mul(tint.mul(0.18).add(1)), f1).mul(mix(float(1), gap2.mul(0.35).add(0.65), f2)),
+   
+   bed = mix(vec3(0.125, 0.105, 0.085), vec3(0.2, 0.18, 0.152), t.mul(0.5).add(0.5)).mul(peb),
    deep = vec3(0.034, 0.058, 0.068),
    wc = mix(bed, deep, smoothstep(0.0, 0.9, c.z.add(t.mul(0.15)))),
-   gravel = mix(vec3(0.17, 0.162, 0.15), vec3(0.26, 0.25, 0.235), t.mul(0.5).add(0.5)).mul(mix(float(1), smoothstep(0.7, 0.15, w).mul(0.7).add(0.6), near));
+   gravel = mix(vec3(0.17, 0.162, 0.15), vec3(0.26, 0.25, 0.235), t.mul(0.5).add(0.5)).mul(mix(float(1), cell.oneMinus().mul(0.5).add(0.6), f1));
   o.assign(mix(gravel, wc, c.x.div(c.x.max(c.w).max(1e-3))));
  });
  return o;
 });
-const ripple = Fn(([P, c]) => {
- const o = vec3(0, 1, 0).toVar();
+/* the river's surface: three scales (about 1.2, 0.4 and 0.15 m) of ripples stretched across the flow, stronger in the fast middle and at bends, calm by the shelf. The flow runs along the isolines of the
+   baked signed offset (G): its gradient comes from two more reads of the same texture, only inside the water. An octave that falls under about 1.5 pixels is faded out and its slope variance goes to the
+   roughness instead, so distance gives a soft vertical smear in the mirror image and no sparkle. Returns (normal, roughness) */
+const OCT = [[1.2, 0.08], [0.4, 0.065], [0.15, 0.05]];
+const ripple = Fn(([P, s, c, pix]) => {
+ const o = vec4(0, 1, 0, 0.05).toVar();
  If(c.x.greaterThan(0.001), () => {
-  const q = vec3(P.x.div(1.6), 0.3, P.z.div(1.6)), h = mx_noise_float(q);
-  o.assign(vec3(mx_noise_float(q.add(vec3(0.2, 0, 0))).sub(h), 0.2, mx_noise_float(q.add(vec3(0, 0, 0.2))).sub(h)).mul(vec3(0.05, 1, 0.05).mul(5)).normalize());
+  const rd = (x, z) => texture(tex, uvAt(x, z)).level(0).y;
+  const gx = rd(P.x.add(FCELL), P.z).sub(s.y), gz = rd(P.x, P.z.add(FCELL)).sub(s.y), gl = vec2(gx, gz).length().max(1e-4);
+  const a = vec2(gx, gz).div(gl), t = vec2(a.y.negate(), a.x); /* a across the flow, t along it */
+  const u = P.x.mul(t.x).add(P.z.mul(t.y)), v = P.x.mul(a.x).add(P.z.mul(a.y));
+  const k = mix(float(0.35), float(1), smoothstep(0.0, 0.8, c.z)).mul(float(1).add(s.z.div(1.5).clamp(-1, 1).abs().mul(0.6)));
+  const su = float(0).toVar(), sv = float(0).toVar(), lost = float(0).toVar();
+  OCT.forEach(([lam, amp], i) => {
+   const f = smoothstep(1.5, 5, float(lam).div(pix)), A = k.mul(amp);
+   lost.addAssign(f.oneMinus().mul(A.mul(A)));
+   If(f.greaterThan(0.01), () => {
+    const q = vec3(u.div(lam), 3.7 * i + 0.3, v.div(lam * 3)), h = mx_noise_float(q), e = 0.06;
+    su.addAssign(mx_noise_float(q.add(vec3(e, 0, 0))).sub(h).div(e).mul(A).mul(f));
+    sv.addAssign(mx_noise_float(q.add(vec3(0, 0, e))).sub(h).div(e).mul(A).mul(f).div(3));
+   });
+  });
+  o.assign(vec4(vec3(su.mul(t.x).add(sv.mul(a.x)).negate(), 1, su.mul(t.y).add(sv.mul(a.y)).negate()).normalize(), lost.mul(6).min(0.3).add(0.05)));
  });
  return o;
 });
-/* P: the position in macro coordinates (world + wx, wz). Returns { water, paint, ice, col, nrm } (see the top) */
+/* P: the position in macro coordinates (world + wx, wz). Returns { water, paint, ice, col, nrm, rough } (see the top) */
 export const riverNodes = P => {
  tex ??= makeTex();
- const s = texture(tex, vec2(P.x.add(HALF).div(FCELL).add(0.5).div(NF), P.z.add(HALF).div(FCELL).add(0.5).div(NF))),
-  c = channel(P, s).toVar();
- return { water: c.x, paint: c.x.max(c.w.mul(0.9)), ice: c.y, col: waterCol(P, c), nrm: ripple(P, c) };
+ const s = texture(tex, uvAt(P.x, P.z)), pix = pixelM(positionWorld.sub(cameraPosition).length()),
+  c = channel(P, s, pix).toVar(), ed = edge(P, s, c, pix).toVar(), r = ripple(P, s, c, pix).toVar();
+ const base = waterCol(P, c, pix), rimCol = vec3(0.8, 0.88, 0.96);
+ /* the rim is ice on the snow side (paints over the ground), the wet line darkens the water at its edge */
+ const col = mix(base.mul(float(1).sub(ed.y.mul(0.55))), rimCol, ed.x.mul(c.x.oneMinus()));
+ return { water: c.x, paint: c.x.max(c.w.mul(0.9)).max(ed.x), ice: c.y, col, nrm: r.xyz, rough: r.w };
 };

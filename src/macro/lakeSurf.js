@@ -29,6 +29,11 @@ function field(g) {
  for (let c = 0; c < M; c++) w[c] = lv[c] ? sstep(0.04, 0.5, a[c]) : 0;
  return cache.set(g, (F = { w, lv })), F;
 }
+/* the weight alone at a macro xz (grid g = { lakeId, lakes }) */
+export function lakeWeight(g, x, z) {
+ const { w } = field(g), u = Math.min(Math.max((x + 5000) / 20, 0), N - 1.001), v = Math.min(Math.max((z + 5000) / 20, 0), N - 1.001), i = u | 0, j = v | 0, fx = u - i, fz = v - j, c = j * N + i;
+ return (w[c] * (1 - fx) + w[c + 1] * fx) * (1 - fz) + (w[c + N] * (1 - fx) + w[c + N + 1] * fx) * fz;
+}
 /* the field at a window xz (bilinear in w, the level of the strongest corner) */
 export function lakeAt(E, x, z) {
  const { w, lv } = field(E.grid), gx = x + E.world.wx, gz = z + E.world.wz;

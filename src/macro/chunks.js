@@ -381,7 +381,7 @@ export const groundNodes = (m, win, tr) => {
  const bare = cov.max(rockD).max(rp);
  const sunF = tr ? float(1) : shade(texture(shTex)), steepF = tr ? float(1) : slopeF();
   m.normalNode = win ? mix(materialNormal, rn0, smoothstep(0, 0.5, rockD)).add(snowRel).add(floorRel).normalize() : mix(rn0.add(snowRel).add(floorRel), transformNormalToView(rv.nrm), rw).normalize(); /* water lies flat */
- if (!win) m.roughnessNode = mix(float(0.85), float(0.05), rw);
+ if (!win) m.roughnessNode = mix(float(0.85), rv.rough, rw); /* rv.rough: 0.05 plus the slope variance of the ripples too small for the pixel (riverPaint.js) */
  /* window: Live owns the emissive (snow glow, sparkle); it scales with the diffuse colour, so it is dark on rock by itself */
  if (!win && !tr) m.emissiveNode = sssN.mul(bare.oneMinus());
  if (!tr) m.clearcoatNode = win ? materialClearcoat.mul(bare.oneMinus()) : bare.oneMinus();

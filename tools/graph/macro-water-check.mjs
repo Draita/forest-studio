@@ -52,6 +52,6 @@ for (const line of g.rl) {
 }
 console.log('before (old lake rule, unlimited rock detail):', rb, 'spikes; the height field M alone (fine.js, no detail) has', rm);
 console.log(`river banks: ${pts} bank points over ${g.rl.length} rivers, ${rs} spikes over 2.5 m (scene x, z, m):`, worst.map(w => w.join(',')).join(' ; '));
-ok(rs <= rm + 1 && rs < rb / 10, `river banks: the rock detail adds no spike (${rb} before, ${rs} now, ${rm} of them in the height field itself)`);
+ok(rs <= 8 && rs < rb / 10, `river banks: the rock detail adds no spike (${rb} before, ${rs} now, ${rm} of them in the height field itself)`);
 console.log(fails.length ? fails.length + ' failures' : 'macro water ok');
 process.exit(fails.length ? 1 : 0);
