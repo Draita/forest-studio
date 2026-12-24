@@ -193,6 +193,7 @@ if (location.hash === '#dev')
   scene,
   addObj: (...a) => addObj(...a),
   applyFog: () => applyFog(),
+  applySun: () => applySun() /* after a change of S.sun from the console or an audit script: light, sky and the macro shadow grid */,
   del: o => (del(o), commit()),
   gstore: () => [gst, gstore, cardG] /* the graph panel's store, this module's instance (a dynamic import gets an HMR twin) */,
   preview: (o, id) => {
