@@ -406,6 +406,7 @@ export const GT = {
   for (let i = 0; i < b0.length / 3; i++) { near(b0[i * 3], b0[i * 3 + 2]) && Q.d < (T0?.macro && ST.str[Q.k >> 11].river ? 5.8 : 3.2) + Q.ex && sk.add(i); } this.snk = [...sk]; c.carve(); // vertices within 5.8 m (the slumped wall is up to 3.7 m wide) sink 3 m under the ribbon
   ST.str.forEach(s => {
    const wide = !!(T0?.macro && s.river), Hs = wide ? Hg : H, /* a macro river: the ground as drawn (the 3 m grid under the window blend, with the cut) - the plain H is not what stands there */ L = s.n, FAR = [1.3, 2.4, 4.2, 5.4, 6.6, 7.6, 8.6].map(o => o + s.ex), M = 1 + 2 * (8 + FAR.length), P = new Float32Array(L * M * 3), C = new Float32Array(L * M * 3), U = new Float32Array(L * M * 2), I = new Uint32Array((L - 1) * (M - 1) * 6);
+   const LP = new Float32Array(L * 6); /* per station and side: snow lip thickness, overhang, sag (applied after the column smoothing) */
    for (let i = 0; i < L; i++) {
     const nx = -s.tz[i], nz = s.tx[i], a = s.w[i] / 2, bed = s.bed[i], at = (o, sg) => [s.x[i] + nx * o * sg, s.z[i] + nz * o * sg];
     const side = sg => {
@@ -426,14 +427,22 @@ export const GT = {
       crest = .5 * (top + Hs(cx, cz)) + .05 + .05 * n2(i / 4, sg * 1.9 + 3) - cb * .1,
       /* a wall row follows the ground H the trees and the walker stand on (cut() gives the same 35 degree slump) to within 3 cm below it: a row is lifted to H - 3 cm, never lowered */
       hr = (o, y, tt, sc) => { const g = Hs(...at(o, sg)); return [o, Math.min(Math.max(y, Math.min(g, bed + .7 * Math.max(0, o - a)) - .03), g + .08), tt, sc]; }, /* within [the ground (never above the 35 degree slump) - 3 cm, the ground + 8 cm]: a row above the ground made a step down to the next ground row */ /* the ground, but never above the cut's own 35 degree slump from the water edge (the 3 m grid smears a 2 m step into a wall at the first row) */
+      /* snow lip with real thickness (wide banks): the tip row splits in three (dark recess under the slab, the slab front, the roll), all at one place here so the column smoothing leaves them alone; the thickness, overhang and sag are put on after the smoothing */
+      tipR = hr(ab + run * .95 - lip * .3, top - .12 - cb * .22, 2, 0),
+      gp = sstep(.5, .92, n2(i / 5 + 120, sg * 2.2 + 17)),
+      br = Math.max(cb, gp),
+      brs = [1, 2, 3, 2, 1].reduce((u, w, k) => u + w * Math.max(sstep(.55, .78, n2((i + k - 2) / 6 + 40, sg * 2.9 + 13)), sstep(.5, .92, n2((i + k - 2) / 5 + 120, sg * 2.2 + 17))), 0) / 9, /* the broken stretches fade in over a few stations */
+      th = (.2 + .28 * (.5 + .5 * n2(i / 5.2 + 130, sg * 3.3 + 21))) * (1 - .85 * brs),
+      ov = (.12 + .22 * (.5 + .5 * n2(i / 5.5 + 140, sg * 4.1 + 23))) * (1 - brs),
+      sag = .14 * sstep(-.2, .6, n2(i / 7 + 150, sg * 1.9 + 29)) * (1 - brs) + .05 * (.5 + .5 * n2(i / 1.7 + 160, sg * 5.3)),
       rows = [
        ...(wide ? [
 [a * .5, bed + .02, 1, 0],
        [ab + .1, bed + .04, 1, 0],
-       hr(ab + .1 + run * .2 + wob(.2, 1), bed + .22 * hg + ledge(.2, 1), 1, .05),
        hr(ab + run * .46 + wob(.4, 2), bed + .5 * hg + ledge(.5, 2), 1, .25),
        hr(ab + run * .76 + wob(.7, 3), bed + .78 * hg + ledge(.8, 3), 1, .5),
-       hr(ab + run * .95 - lip * .3, top - .12 - cb * .22, 1, .85 * (1 - cb) + .1),
+       tipR,
+       [tipR[0], tipR[1], br > .5 ? 1 : 0, br > .5 ? .1 : 1],
        hr(ab + run + .12 + cb * .3 + .1 * n2(i / 2.2 + 55, sg * 1.7), top + .04 - cb * .1 + .09 * n2(i / 3.1 + 61, sg * 2.1) + .04 * n2(i / .9, sg + 9), 0, 1),
        hr(ab + run + .55 + cb * .3 + .18 * n2(i / 3.4 + 77, sg * 2.6), crest + .1 * n2(i / 4.3 + 83, sg * 1.3) + .05 * n2(i / 1.3 + 3, sg * 4.1), 0, 1),
        ] : [
@@ -454,6 +463,7 @@ export const GT = {
        fl = 1 - sstep(4 + s.ex, 8.6 + s.ex, o2);
       rows.push([o2, g + (f - g) * fl + .01 + .07 * n2(x / 2.3, z / 2.3) * fl, 0, 0]);
      });
+     if (wide) LP.set([th, ov, sag], (i * 2 + (sg < 0 ? 0 : 1)) * 3);
      return rows;
     };
     const R = side(-1).reverse().map(([o, y, t, sc]) => [-o, y, t, sc]).concat([[0, bed, 1, 0]], side(1));
@@ -471,7 +481,7 @@ export const GT = {
        sf = sstep(.1, .9, pt + (sc - .5) * 1.5) * kk * .8;
       col0 = [.1, .085, .07].map((v, d) => {
        const sv = (v + kk * [.13, .08, .06][d] * (.7 + .5 * st)) * (1 - .5 * rt);
-       return sv + ([.5, .56, .66][d] - sv) * sf;
+       return t === 2 ? sv * .45 : sv + ([.5, .56, .66][d] - sv) * sf;
       });
      }
      const wet = t ? (1 - sstep(.12, .42, Math.abs(hh - .75))) * (.55 + .45 * n2(i / 3, o * .5 + 3)) * .8 : 0,
@@ -489,6 +499,16 @@ export const GT = {
      if (Math.abs(j - C0) > 8) continue; /* the 8 rows each side of the centre: bed to crest; the FAR rows keep following the ground */
      for (let i = 0; i < L; i++) { const q = (i * M + j) * 3; off[i] = (P[q] - s.x[i]) * -s.tz[i] + (P[q + 2] - s.z[i]) * s.tx[i]; hy[i] = P[q + 1]; }
      for (let i = 0; i < L; i++) { let so = 0, sh = 0, sw = 0; for (let k = -3; k <= 3; k++) { const ii = i + k; if (ii < 0 || ii >= L) continue; const w = KW[k + 3]; so += w * off[ii]; sh += w * hy[ii]; sw += w; } const q = (i * M + j) * 3, o = so / sw; P[q] = s.x[i] - s.tz[i] * o; P[q + 2] = s.z[i] + s.tx[i] * o; P[q + 1] = sh / sw; }
+    }
+   }
+   if (wide) {
+    /* the lip: dark recess under the slab, the slab front overhangs the soil, the roll sags */
+    const C0 = 8 + FAR.length, ob = (q, i, sn) => ((P[q] - s.x[i]) * -s.tz[i] + (P[q + 2] - s.z[i]) * s.tx[i]) * sn, put = (q, i, sn, o, y) => { P[q] = s.x[i] - s.tz[i] * o * sn; P[q + 2] = s.z[i] + s.tx[i] * o * sn; P[q + 1] = y; };
+    for (let i = 0; i < L; i++) for (let sd = 0; sd < 2; sd++) {
+     const sn = sd ? 1 : -1, [th, ov, sag] = [LP[(i * 2 + sd) * 3], LP[(i * 2 + sd) * 3 + 1], LP[(i * 2 + sd) * 3 + 2]], qR = (i * M + C0 + sn * 5) * 3, qE = qR + sn * 3 * M * 0 + sn * 3, qL = qR + sn * 6, oR = ob(qR, i, sn), yR = P[qR + 1], oL = ob(qL, i, sn), yL = P[qL + 1];
+     put(qR, i, sn, oR + th * .4, yR - th);
+     put(qE, i, sn, oR - ov, yR - th * .4 - sag);
+     put(qL, i, sn, oL, yL);
     }
    }
    for (let i = 0, n = 0; i < L - 1; i++) for (let j = 0; j < M - 1; j++) { const A = i * M + j, B = (i + 1) * M + j; I.set([A, A + 1, B, B, A + 1, B + 1], n); n += 6; }
