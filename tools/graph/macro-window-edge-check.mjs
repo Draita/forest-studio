@@ -7,7 +7,7 @@ import './_docstub.mjs';
 import * as THREE from 'three';
 import { macroGrid, HALF, CELL, N } from '../../src/macro/height.js';
 import { sampler, pickWindow } from '../../src/macro/sample.js';
-import { windowRiver } from '../../src/macro/rivers.js';
+import { windowRiver, windowRivers } from '../../src/macro/rivers.js';
 import { MF } from '../../src/macro/field.js';
 import { NV, NC } from '../../src/macro/chunkgrid.js';
 import { apronH, apronMesh, AB, ROWS, SP } from '../../src/macro/apron.js';
@@ -22,13 +22,13 @@ const N1 = 301, MAXSTEP = 0.15;
 /* the apron (src/macro/apron.js) replaces the vertical skirt: its inner row is the window's edge, 4+ rows ease to the macro's height over AB m, the macro chunk vertices there lie under it. Checks, for the default window and three moved
    ones, along all four edges at 0.5 m steps: (1) the apron's inner edge against the window ground, (2) the drawn surface across the border (window ground vs apron 0.25 m out), (3) the macro, as drawn (its vertices, linear between), never above the
    apron in the band at near levels (160 m and finer), (4) the apron's steepest step per 0.5 m, (5) every attribute the window material reads exists on the skirt and apron geometry, (6) skirt colour. */
-const W = { seed: 1, size: 10000, mtnH: 900, mtnScale: 1, erosion: 0.6 };
+const W = { seed: 1, size: 10000, mtnH: 1500, mtnScale: 1, erosion: 0.6 };
 const g = macroGrid(W), pw0 = pickWindow(g);
 const wins = [{ n: 'default', dx: 0, dz: 0 }, { n: 'moved 1', dx: 1500, dz: -900 }, { n: 'moved 2', dx: -2300, dz: 1700 }, { n: 'moved 3', dx: 640, dz: 2900 }];
 let worst = { d: 0 };
 for (const w of wins) {
  const wx = pw0.wx + w.dx, wz = pw0.wz + w.dz, L0 = sampler(g, { wx, wz, L0: 0 }).alt(0, 0), S = sampler(g, { wx, wz, L0 }), world = { wx, wz, L0 };
- MF.M = S.M; MF.key = 'edge' + w.n; MF.riv = windowRiver(g, wx, wz); MF.lyr = { treeline: 1150, snowline: 1300, cover: 0.6, L0, expo: () => 1, scree: S.scree };
+ MF.M = S.M; MF.key = 'edge' + w.n; MF.riv = windowRiver(g, wx, wz); MF.rivs = windowRivers(g, wx, wz); MF.rivs = windowRivers(g, wx, wz); MF.lyr = { treeline: 1150, snowline: 1300, cover: 0.6, L0, expo: () => 1, scree: S.scree };
  const T = { ...TERRAIN_DEF, seed: 5, stream: true, macro: true }, noise = createNoise2D(mul(T.seed * 7919)), SC = decodeSculpt('');
  GT.prep(T, noise, makeTerrain(T, { noise, SC, GT }).Hu);
  const t = makeTerrain(T, { noise, SC, GT }), pos = new Float32Array(N1 * N1 * 3);
@@ -47,6 +47,7 @@ for (const w of wins) {
  const chunkAt = (cx, cz, size) => { const k = cx + ',' + cz + ',' + size; if (!cache.has(k)) { fillMacro(E, { x0: cx, z0: cz, size }, out); cache.set(k, out.pos.slice()); } return cache.get(k); };
  const macroY = (x, z, size) => { /* the chunk of this size that holds (x, z), vertices linear */ const cx = Math.floor(x / size) * size, cz = Math.floor(z / size) * size, P = chunkAt(cx, cz, size), c = size / (NC - 1), fi = (x - cx) / c, fj = (z - cz) / c, i = Math.min(NC - 2, Math.floor(fi)), j = Math.min(NC - 2, Math.floor(fj)), a = fi - i, b = fj - j, h = (ii, jj) => P[(jj * NC + ii) * 3 + 1]; return (h(i, j) * (1 - a) + h(i + 1, j) * a) * (1 - b) + (h(i, j + 1) * (1 - a) + h(i + 1, j + 1) * a) * b; };
  let over = 0, nOver = 0;
+ if (process.env.DBG && w.n === 'default') { const Pm = chunkAt(-480, 240, 80), c = 2.5; for (const px of [-450, -452.5, -455, -457.5]) { const i = Math.round((px + 480) / c), j = Math.round((246 - 240) / c); console.log('DBG', px, 'vertex y', Pm[(j * NC + i) * 3 + 1], 'apron', apronH(Ht, M, px, 240 + j * c), 'M', M(px, 240 + j * c)); } }
  for (let e = 0; e < 4; e++) for (let s = 0; s < 1800; s++) {
   const a = -450 + s * 0.5, [x, z, ox, oz] = e === 0 ? [a, -450, 0, -1] : e === 1 ? [450, a, 1, 0] : e === 2 ? [-a, 450, 0, 1] : [-450, -a, -1, 0];
   const hw = Ht(Math.max(-449.999, Math.min(449.999, x)), Math.max(-449.999, Math.min(449.999, z)));
@@ -67,11 +68,35 @@ for (const w of wins) {
  ok(over <= 0.15, `${w.n}: macro (80 and 160 m levels, as drawn) above the apron in its band by at most ${over.toFixed(3)} m over ${nOver} samples` + (over > 0.15 ? ' ' + JSON.stringify(globalThis.OV) : ''));
  console.log(`     ${w.n}: steepest apron change ${m4.toFixed(2)} m per m (the window's own bank is steeper); skirt/apron colour min channel ${minCol.toFixed(2)}`);
  ok(minCol >= 0.15, `${w.n}: ground colour at the edge not dark (${minCol.toFixed(2)})`);
+
+ /* river continuity: every river of the window where it meets the border, the window's river 3 m inside against the macro's drawn line g.rl: centre line within 0.5 m, width within 10 %, water level
+    within 0.2 m (the window's ice / water surface, bed + 0.09 / 0.75, against the macro ribbon: the lowest M of centre and banks + 0.25) */
+ {
+  let nCross = 0, mc = 0, mw = 0, ml = 0;
+  const rl = g.rl ?? [];
+  const nearest = (gx, gz) => { let b = null, bd = 1e9; for (const l of rl) for (let i = 0; i + 1 < l.length; i++) { const a = l[i], c = l[i + 1], dx = c[0] - a[0], dz = c[1] - a[1], t = Math.max(0, Math.min(1, ((gx - a[0]) * dx + (gz - a[1]) * dz) / (dx * dx + dz * dz || 1))), d = Math.hypot(gx - a[0] - dx * t, gz - a[1] - dz * t); if (d < bd) { bd = d; b = [a[0] + dx * t, a[1] + dz * t, a[2] + (c[2] - a[2]) * t]; } } return b && { q: b, d: bd }; };
+  for (const s of GT.rivers()) for (const end of [0, s.n - 1]) {
+   const X = s.x[end], Z = s.z[end]; if (Math.max(Math.abs(X), Math.abs(Z)) < 449) continue; /* an end that stops inside (a junction) is not a crossing */
+   nCross++;
+   const k = end === 0 ? 3 : s.n - 4, cx = s.x[k], cz = s.z[k], m = nearest(cx + wx, cz + wz);
+   if (!m) { ok(false, `${w.n}: a window river crossing at (${X.toFixed(0)}, ${Z.toFixed(0)}) has no macro river line`); continue; }
+   const wM = m.q[2], rel = Math.abs(s.w[k] - wM) / wM, lvW = s.bed[k] + (s.open ? 0.75 : 0.09), nx = -s.tz[k], nz = s.tx[k], hw = wM / 2;
+   const lvM = Math.min(M(cx, cz), M(cx + nx * hw, cz + nz * hw), M(cx - nx * hw, cz - nz * hw)) + 0.25, dl = Math.abs(lvW - lvM);
+   mc = Math.max(mc, m.d); mw = Math.max(mw, rel); ml = Math.max(ml, dl);
+   if (process.env.DBG && m.d > 0.5) for (const kk of [0, 1, 3, 6, 10, 20, 40]) { const j = end === 0 ? kk : s.n - 1 - kk, mm = nearest(s.x[j] + wx, s.z[j] + wz); console.log('DBGR', end, kk, s.x[j].toFixed(1), s.z[j].toFixed(1), 'dist to macro line', mm.d.toFixed(2)); }
+   if (m.d > 0.5 || rel > 0.1 || dl > 0.1) console.log(`     crossing (${X.toFixed(0)}, ${Z.toFixed(0)}): centre ${m.d.toFixed(2)} m, width window ${s.w[k].toFixed(1)} macro ${wM.toFixed(1)}, level window ${lvW.toFixed(2)} macro ${lvM.toFixed(2)}`);
+  }
+  ok(nCross > 0, `${w.n}: ${nCross} river crossings of the border built in the window`);
+  ok(mc <= 0.5 && mw <= 0.1 && ml <= 0.2, `${w.n}: river continuity: centre ${mc.toFixed(2)} m, width ${(mw * 100).toFixed(1)} %, level ${ml.toFixed(2)} m`);
+  const inN = windowRivers(g, wx, wz).length + (MF.riv ? 1 : 0), strN = GT.rivers().length;
+  ok(strN >= inN, `${w.n}: ${strN} window rivers for ${inN} macro courses or runs in the window`);
+ }
 }
 /* (5) the material's attributes exist on the geometries it is used with: window nodes read none by name (the sky comes from a texture: skyTexAt), the rest is position, normal, uv, color */
 const src = readFileSync(new URL('../../src/macro/chunks.js', import.meta.url), 'utf8');
 const reads = [...src.matchAll(/attribute\('(\w+)'[^\n]*/g)].filter(m => !/win \?/.test(m[0])).map(m => m[1]);
 ok(reads.length === 0, `window material reads attributes by name outside the 'win ?' guard: ${reads.join(',') || 'none'}`);
+ok(!/\[x \/ 8, z \/ 8, x \/ 8, z \/ 8\]/.test(src), 'skirt uv differs between its top and bottom vertex (a zero derivative makes the normal map frame NaN: the black wall)');
 for (const a of ['position', 'color', 'uv', 'normal']) ok(new RegExp(`setAttribute\\('${a}'`).test(src.slice(src.indexOf('skirt.userData.build'))), `skirt / apron geometry sets ${a}`);
 const w = worst;
 console.log(`worst border step ${w.d.toFixed(3)} m, ${w.w} at (${w.x}, ${w.z}), window origin (${w.wx}, ${w.wz})`);

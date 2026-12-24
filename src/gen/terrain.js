@@ -109,19 +109,22 @@ function river(T, H, rnd) {
  for (let it = 0; it < 3; it++) { const Q2 = [P[0]]; for (let i = 0; i < P.length - 1; i++) { const a = P[i], b = P[i + 1]; Q2.push([.75 * a[0] + .25 * b[0], .75 * a[1] + .25 * b[1]], [.25 * a[0] + .75 * b[0], .25 * a[1] + .75 * b[1]]); } Q2.push(P.at(-1)); P = Q2; }
  }
  let R = [P[0]], acc = 0; for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]); while (acc + 1 <= l && R.length < 2040) { acc += 1; R.push([a[0] + (b[0] - a[0]) * acc / l, a[1] + (b[1] - a[1]) * acc / l]); } acc -= l; if (R.length >= 2040) break; } // 1 m steps
- const L0 = R.length; if (L0 < (T.riverPath?.length > 1 ? 45 : 80)) return null;
+ const L0 = R.length; if (L0 < (T.riverEdge ? 18 : T.riverPath?.length > 1 ? 45 : 80)) return null;
  R = R.map((q, i) => { const a = R[Math.max(0, i - 2)], b = R[Math.min(L0 - 1, i + 2)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, o = (T.riverPath?.length > 1 ? 0 : 9) * n2(i / 80, 7) * sstep(0, 50, i) * sstep(0, 50, L0 - 1 - i); return [q[0] - (b[1] - a[1]) / l * o, q[1] + (b[0] - a[0]) / l * o]; }); // meanders
- for (let it = 0; it < 6; it++) for (let i = 1; i < L0 - 1; i++) R[i] = [0, 1].map(d => R[i - 1][d] * .25 + R[i][d] * .5 + R[i + 1][d] * .25);
+ for (let it = 0; it < (T.riverEdge ? 1 : 6); it++) for (let i = 1; i < L0 - 1; i++) R[i] = [0, 1].map(d => R[i - 1][d] * .25 + R[i][d] * .5 + R[i + 1][d] * .25);
  const ev = (a, b) => { let s = 0; for (let i = a; i < b; i++) s += H(R[i][0], R[i][1]); return s / (b - a); };
- if (ev(0, 40) < ev(L0 - 40, L0)) R.reverse(); // flows from the higher end
+ { const q = Math.min(40, L0 >> 1); if (ev(0, q) < ev(L0 - q, L0)) R.reverse(); } // flows from the higher end
  const L = R.length, X = Float32Array.from(R, q => q[0]), Z = Float32Array.from(R, q => q[1]), tx = new Float32Array(L), tz = new Float32Array(L), w = new Float32Array(L), bed = new Float32Array(L), raw = Float32Array.from(R, q => H(q[0], q[1]));
  for (let i = 0; i < L; i++) { const a = Math.max(0, i - 1), b = Math.min(L - 1, i + 1), l = Math.hypot(X[b] - X[a], Z[b] - Z[a]) || 1; tx[i] = (X[b] - X[a]) / l; tz[i] = (Z[b] - Z[a]) / l; }
  let hm = 1e9, wm = 0; const lakeEnd = lk && Math.hypot(X[L - 1] - T.lakeX, Z[L - 1] - T.lakeZ) < T.lakeR * 1.5;
  for (let i = 0; i < L; i++) {
   let s = 0, c = 0; for (let o = -25; o <= 25; o++) { const j = i + o; if (j >= 0 && j < L) { s += raw[j]; c++; } } hm = Math.min(hm - .003, s / c);
-  w[i] = cl(W * (.85 + .3 * (.5 + .5 * n2(i / 60, 21))) * (.85 + .3 * i / L) * (1 + .1 * n2(i / 11, 51) + .05 * n2(i / 3.5, 52)), 3.5, 15); /* + ragged width, so the banks are never parallel */ wm = Math.max(wm, w[i]);
+  { /* a macro river: the width the macro ribbon has at each end (T.riverWE), eased by distance along; the ragged variation dies out to the edge so both sides have the same width there */
+   const dd = Math.max(Math.abs(X[i]), Math.abs(Z[i])), me = T.riverEdge ? sstep(380, 450, dd) : 0, we = T.riverWE, ds = Math.hypot(X[i] - T.riverPath?.[0]?.[0], Z[i] - T.riverPath?.[0]?.[1]), de = Math.hypot(X[i] - T.riverPath?.at(-1)?.[0], Z[i] - T.riverPath?.at(-1)?.[1]), Wi = we && ds + de > 1e-3 ? (we[0] * de + we[1] * ds) / (ds + de) : W;
+   const v = Wi * (.85 + .3 * (.5 + .5 * n2(i / 60, 21))) * (.85 + .3 * i / L) * (1 + .1 * n2(i / 11, 51) + .05 * n2(i / 3.5, 52));
+   w[i] = cl(Wi + (v - Wi) * (1 - me), 3.5, T.riverEdge ? 30 : 15); } /* + ragged width, so the banks are never parallel */ wm = Math.max(wm, w[i]);
   bed[i] = hm - (1.2 + .6 * (.5 + .5 * n2(i / 40, 41))) * (lakeEnd ? sstep(0, 12, L - 1 - i) : 1); }
- if (T.riverEdge) for (let i = 0; i < L; i++) bed[i] += (flatLake(T, X[i], Z[i], MF.M(X[i], Z[i])) + .25 - (T.riverIce ? .09 : .75) - bed[i]) * sstep(410, 450, Math.max(Math.abs(X[i]), Math.abs(Z[i]))); // macro river (3b): over the blend band the ice rises to the macro ribbon (M + 0.25 m)
+ if (T.riverEdge) for (let i = 0; i < L; i++) { const hw = w[i] / 2, nx = -tz[i], nz = tx[i], fm = (x, z) => flatLake(T, x, z, MF.M(x, z)), lv = Math.min(fm(X[i], Z[i]), fm(X[i] + nx * hw, Z[i] + nz * hw), fm(X[i] - nx * hw, Z[i] - nz * hw)); /* the macro ribbon lies .25 over the lowest of centre and both banks */ bed[i] += (lv + .25 - (T.riverIce ? .09 : .75) - bed[i]) * sstep(410, 450, Math.max(Math.abs(X[i]), Math.abs(Z[i]))); } // macro river (3b): over the blend band the ice rises to the macro ribbon (M + 0.25 m)
  return { x: X, z: Z, tx, tz, w, bed, n: L, river: true, slump: !!T.macro, open: !T.riverIce, ex: Math.max(0, wm / 2 - 1.5) };
 }
 
@@ -362,6 +365,7 @@ function rvRockGeo(TH, rocks, s, n2, y0) {
 
 export const GT = {
  snk: null, ms: 0, lens: () => ST?.str.map(s => s.n),
+ rivers: () => ST?.str.filter(q => q.river) ?? [], /* every river of the window: x, z, w, bed arrays (tools/graph/macro-window-edge-check.mjs) */
  // the river's centre line every 4 m: [x, z, normal x, normal z, half width]
  rpts() { const s = ST?.str.find(q => q.river); return s ? [...Array(s.n >> 2)].map((_, k) => [s.x[k * 4], s.z[k * 4], -s.tz[k * 4], s.tx[k * 4], s.w[k * 4] / 2]) : []; },
  // distance (m) from a point to the river's water edge (negative on the water), 99 beyond ~16 m
@@ -386,7 +390,7 @@ export const GT = {
  prep(T, noise, H) { 
   const t0 = performance.now(); T0 = T; ST = null; MF.bank = null; HFN = H; this.snk = null; EC.f = erode(T, noise); this.ms = performance.now() - t0; T = riverT(T); if (!T || !T.stream && !T.river) return; // world.on: only the macro river (3b), no auto-streams
   const str = T.stream ? trace(T, H, mul(T.seed * 977 + 13)) : [], cells = new Array(G * G);
-  if (T.river) { const rv = river(T, H, mul(T.seed * 641 + 29)); rv && str.push(rv); } str.forEach((s, k) => { const rr = s.river ? 2 : 1; for (let i = 0; i < s.n; i++) { const cx = (s.x[i] + 450) / CS | 0, cz = (s.z[i] + 450) / CS | 0; for (let b = -rr; b <= rr; b++) for (let a = -rr; a <= rr; a++) { const x = cx + a, z = cz + b; if (x < 0 || z < 0 || x >= G || z >= G) continue; (cells[z * G + x] ??= []).push(k << 11 | i); } } });
+  if (T.river) { const rv = river(T, H, mul(T.seed * 641 + 29)); rv && str.push(rv); } (T.riverMore ?? []).forEach((r, k) => { const rv = river({ ...T, riverPath: r.path, riverW: Math.min(30, Math.max(4, r.w)), riverWE: r.we }, H, mul(T.seed * 641 + 29 + 97 * (k + 1))); rv && str.push(rv); }); str.forEach((s, k) => { const rr = s.river ? 2 : 1; for (let i = 0; i < s.n; i++) { const cx = (s.x[i] + 450) / CS | 0, cz = (s.z[i] + 450) / CS | 0; for (let b = -rr; b <= rr; b++) for (let a = -rr; a <= rr; a++) { const x = cx + a, z = cz + b; if (x < 0 || z < 0 || x >= G || z >= G) continue; (cells[z * G + x] ??= []).push(k << 11 | i); } } });
   if (str.length) ST = { str, cells, on: false };
   MF.bank = ST && str.some(s => s.slump) ? (x, z) => { if (!near(x, z, 40)) return 1; const s = ST.str[Q.k]; return s.slump ? sstep(lerp(s.w[Q.i], s.w[Q.i + 1], Q.t) / 2 + 8, lerp(s.w[Q.i], s.w[Q.i + 1], Q.t) / 2 + 24, Q.d) : 1; } : null;
  },

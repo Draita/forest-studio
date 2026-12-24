@@ -571,7 +571,8 @@ function alloc() {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(ring.flatMap(([x, z]) => [x / 8, z / 8, x / 8, z / 8]), 2));
+  /* u along the ring, v down the wall: top and bottom vertex had the same uv, so the uv's derivative down the wall was 0 and the normal map's tangent frame (three derives it from dFdx / dFdy of uv) divided by 0: a NaN normal, a pitch black wall */
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(ring.flatMap(([x, z], i) => [i / 8, 0, i / 8, 1.25]), 2));
   g.setIndex(I);
   /* up, like the snow beside it: the wall's own horizontal normals lit it as a steep face in shade (pitch black where a crack showed it) */
   g.setAttribute('normal', new THREE.Float32BufferAttribute(ring.flatMap(() => [0, 1, 0, 0, 1, 0]), 3));

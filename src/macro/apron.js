@@ -2,7 +2,7 @@
    the macro has 5-80 m samples) showed as a wall. The apron is a strip of ground that leaves the window's edge exactly, at the window spacing, and eases to the macro's height over AB m,
    its last row a little under the macro. The macro chunk vertices in that band are sunk below the apron (the lowest apron height over their cell, less a margin), so the macro never stands above the
    window edge and never pokes through the strip. Pure: Ht = the window ground, M = the macro's own height, tCol = the window's tint. tools/graph/macro-window-edge-check.mjs checks it. */
-export const AB = 20, DIP = 0.6, MARGIN = 0.4, SP = 0.5; /* band width, last row under the macro, macro under the apron, ring spacing (m) */
+export const AB = 20, DIP = 0.6, MARGIN = 0.5, SP = 0.5; /* band width, last row under the macro, macro under the apron, ring spacing (m) */
 export const ROWS = [0, 1.5, 4, 7.5, 12, 16, 20]; /* offsets of the rows outward (m) */
 const ss = t => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const cl = v => Math.max(-449.999, Math.min(449.999, v));
@@ -16,8 +16,8 @@ export const apronH = (Ht, M, x, z) => {
 /* the macro vertex's height in the band: under the apron over its cell (c = the vertex spacing, m) */
 export const bandMacro = (Ht, M, x, z, c) => {
  let lo = Infinity;
- const r = Math.max(1, c * 0.75);
- for (const dz of [-r, 0, r]) for (const dx of [-r, 0, r]) lo = Math.min(lo, apronH(Ht, M, x + dx, z + dz));
+ const n = 3, r = Math.max(1, c); /* 7 x 7 taps over the cell and its neighbours: the window's 1 m bank detail between two macro vertices must not be missed */
+ for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) lo = Math.min(lo, apronH(Ht, M, x + (i * r) / n, z + (j * r) / n));
  return lo - MARGIN;
 };
 /* the strip's vertices: ring points every SP m round the edge (corners included), ROWS outward */
