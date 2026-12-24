@@ -33,7 +33,7 @@ export function planSteep(P, N, I, nt, o) {
   for (let t = 0; t < nt; t++) {
     if (!A[t] || F[t * 3 + 1] >= CUT) continue;
     const [x, z, y] = cen(t);
-    if (vis && !vis(x, y, z)) continue; // out of view: it stays in the top tiles
+    if (vis && !vis(x, y, z) && ![0, 1, 2].some(k => { const v = idx(t, k); return vis(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]); })) continue; // out of view (centroid and all three corners): it stays in the top tiles
     if (back && cy !== undefined) { const ex = cx - x, ey = cy - y, ez = cz - z, el = Math.hypot(ex, ey, ez) || 1; if ((F[t * 3] * ex + F[t * 3 + 1] * ey + F[t * 3 + 2] * ez) / el < -0.05 && el > 60) continue; } // turned away from the camera: the top tiles
     steep[t] = 1;
     const far = cy === undefined ? Math.max(Math.abs(x - cx), Math.abs(z - cz)) : Math.hypot(x - cx, z - cz, cy - y), tier = tiers.findIndex(q => far < q[0]), cell = tiers[tier][1], sec = Math.floor((Math.atan2(F[t * 3 + 2], F[t * 3]) + Math.PI * 1.25) / (Math.PI / 2)) % 4;
