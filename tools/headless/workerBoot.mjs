@@ -1,0 +1,40 @@
+/* worker_threads entry: gives the worker script a browser worker scope (self, postMessage, onmessage) and loads it through vite. */
+import { parentPort, workerData } from 'node:worker_threads';
+import { create, globals } from 'webgpu';
+import { installCommon } from './shims.mjs';
+import { createVite } from './vite.mjs';
+import { FsWorker } from './workerHost.mjs';
+
+installCommon(globals);
+globalThis.Worker = FsWorker;
+globalThis.self = globalThis;
+globalThis.caches = { open: () => Promise.reject(new Error('no Cache Storage')) };
+globalThis.WorkerGlobalScope = class WorkerGlobalScope {};
+Object.defineProperty(globalThis.WorkerGlobalScope, Symbol.hasInstance, { value: o => o === globalThis });
+globalThis.DedicatedWorkerGlobalScope = globalThis.WorkerGlobalScope;
+globalThis.window = undefined;
+const L = new EventTarget();
+let handler = null;
+const queue = [];
+const dispatch = data => {
+ const ev = Object.assign(new Event('message'), { data });
+ handler?.(ev);
+ L.dispatchEvent(ev);
+};
+Object.defineProperty(globalThis, 'onmessage', { get: () => handler, set: f => { handler = f; }, configurable: true });
+globalThis.addEventListener = (t, f, o) => L.addEventListener(t, f, o);
+globalThis.removeEventListener = (t, f) => L.removeEventListener(t, f);
+globalThis.postMessage = (m, t) => parentPort.postMessage(m, Array.isArray(t) ? t : t?.transfer ?? []);
+globalThis.close = () => process.exit(0);
+globalThis.location = new URL('http://localhost/');
+globalThis.importScripts = () => { throw new Error('importScripts is not available'); };
+let ready = false;
+parentPort.on('message', m => (ready ? dispatch(m) : queue.push(m)));
+const report = e => parentPort.postMessage({ __hlError: String(e?.stack ?? e).slice(0, 800) });
+process.on('uncaughtException', report);
+process.on('unhandledRejection', report);
+console.error = (...a) => report(a.map(String).join(' '));
+const vite = await createVite();
+await vite.ssrLoadModule(workerData.entry);
+ready = true;
+for (const m of queue.splice(0)) dispatch(m);

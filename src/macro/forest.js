@@ -8,7 +8,7 @@ import { potential, thresholdFor, thresholdAt, bakeSnow, snowCard, SHARE, CLUMP,
 import { LODK, lodGeo, noFoot, slimFoot, snowLOD } from '../gen/lod.js';
 import FW from './forestWorker.js?worker&inline';
 import { macro, onMacro } from './world.js';
-import { treeSky } from './skybake.js';
+import { treeSky, groundSky } from './skybake.js';
 import { S as AS } from '../state.js';
 import { REAL } from '../gen/trees.js';
 import { SP, SPECIES, FAR } from '../gen/forest.js';
@@ -809,10 +809,12 @@ function footShade() {
   uu = uv().mul(2).sub(1), a = ringTSL(uu.x, uu.y, attribute('sd', 'float')).mul(float(1).sub(smoothstep(RING.near, RING.far, positionWorld.sub(cameraPosition).length())));
  m.colorNode = mix(vec3(1, 1, 1), vec3(...RING.dark), a);
  m.opacityNode = float(1);
- /* Live draws colour, albedo, normal and motion at once: the last three are multiplied by 1 here, so the ground's own stay. Only where the pass has them: the editor's pass has the colour alone */
- const keep = mrt({ diffuseColor: vec4(1), normal: vec4(1), velocity: vec4(1) }), mul = Object.assign(new THREE.BlendMode(THREE.MultiplyBlending), { premultipliedAlpha: true }); /* BlendMode calls it premultiplyAlpha, the WebGPU backend reads premultipliedAlpha (r187) */
- for (const k of ['diffuseColor', 'normal', 'velocity']) keep.setBlendMode(k, mul);
- Object.defineProperty(m, 'mrtNode', { configurable: true, get: () => (ST.R?.getMRT()?.has('diffuseColor') ? keep : null), set: () => {} });
+ /* Live draws colour, albedo, normal and motion at once, and only the colour blends (three takes the blend modes from the pass, not from the material): the patch writes the snow's own albedo with an open sky
+ and the slope of its own flat faces, and nothing at all where it does not darken, so no square shows. Only where the pass has them: the editor's pass has the colour alone */
+ m.flatShading = true;
+ m.maskNode = a.greaterThan(0.02);
+ const own = mrt({ diffuseColor: vec4(...SNOWC, float(0.49).mul(float(1).sub(groundSky(positionWorld)))) }); /* a: 0.49 x (1 - sky view), as live/pipe.js writes it for the ground; an open sky here left a pale oval */
+ Object.defineProperty(m, 'mrtNode', { configurable: true, get: () => (ST.R?.getMRT()?.has('diffuseColor') ? own : null), set: () => {} });
  RNG.mesh = new THREE.Mesh(g, m);
  RNG.mesh.frustumCulled = false;
  RNG.mesh.renderOrder = 1;

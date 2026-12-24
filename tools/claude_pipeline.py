@@ -18,8 +18,8 @@ TOKEN_FIELDS = (
 
 
 def run_render(args=()):
-    # `render scene ...`: the app's own picture (hidden Edge + GPU guard); anything else: plain shapes on the CPU
-    tool = ["tools/live-audit/scene.mjs", *args[1:]] if args and args[0] == "scene" else ["tools/render.mjs", *args]
+    # `render scene ...`: the app itself in plain Node on the GPU, no browser (tools/headless); anything else: plain shapes on the CPU
+    tool = ["tools/headless/scene.mjs", *args[1:]] if args and args[0] == "scene" else ["tools/render.mjs", *args]
     return subprocess.run(["node", *tool], cwd=ROOT).returncode
 
 
@@ -123,7 +123,7 @@ def main():
     local.add_argument("patch", type=Path, nargs="?")
     local.add_argument("--motion", action="store_true", help="also run the Live motion regression check (browser + GPU, ~10 min)")
     local.add_argument("--render", action="store_true", help="also draw a tree, the town and terrain on the CPU (no browser or GPU, ~5 s)")
-    commands.add_parser("render", add_help=False, help="Draw to shots/render: tree, town, terrain (CPU, tools/render.mjs) or scene <name> (as in the app, tools/live-audit/scene.mjs)")
+    commands.add_parser("render", add_help=False, help="Draw to shots/render with no browser: tree, town, terrain (CPU, tools/render.mjs) or scene <name> (the app itself in Node, tools/headless/scene.mjs)")
     commands.add_parser("claude", help="Start a fresh Claude session for a scoped edit")
     audit = commands.add_parser("compare", help="Check the 100x target for equivalent tasks")
     audit.add_argument("baseline", type=Path)

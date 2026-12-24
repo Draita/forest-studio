@@ -93,6 +93,8 @@ export const skyLitFactor = (wxu, wzu) => {
 
 /* far trees and impostors: the sky view at the tree's base (one sample per instance, from its world position) darkens the sky share of the light, most at the base (trunk, lower crown) and not at all at the top: hv = height fraction 0..1 of the card pixel */
 const offX = uniform(0).onRenderUpdate(() => (offX.value = macro.world?.wx ?? 0)), offZ = uniform(0).onRenderUpdate(() => (offZ.value = macro.world?.wz ?? 0));
+/* the window ground's sky occlusion (chunks.js groundNodes lqSky) at a scene position, for things laid on that ground */
+export const groundSky = P => skyOcc(skyTexPoint(P.x.add(offX), P.z.add(offZ)), SK.window);
 export const treeSky = (base, hv) => {
  const s = skyOcc(skyTexAt(base.x.add(offX), base.z.add(offZ)));
  return float(1).sub(float(1).sub(s).mul(skyShare).mul(float(1).sub(hv.mul(0.7).clamp(0, 1))));
