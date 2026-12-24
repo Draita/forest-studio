@@ -545,11 +545,11 @@ export function makeCut(ST) {
  /* beside a macro river the window keeps less rock detail towards the bank (macro/field.js blend) */
  if (ST.str.some(s => s.slump)) {
   MF.bank = (x, z) => {
-   if (!near(x, z, 28)) return 1;
+   if (!near(x, z, 40)) return 1;
    const s = ST.str[Q.k];
    if (!s.slump) return 1;
    const a = lerp(s.w[Q.i], s.w[Q.i + 1], Q.t) / 2;
-   return sstep(a + 1, a + 14, Q.d);
+   return sstep(a + 8, a + 24, Q.d);
   };
  }
  return (x, z, h) => {

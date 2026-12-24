@@ -388,7 +388,7 @@ export const GT = {
   const str = T.stream ? trace(T, H, mul(T.seed * 977 + 13)) : [], cells = new Array(G * G);
   if (T.river) { const rv = river(T, H, mul(T.seed * 641 + 29)); rv && str.push(rv); } str.forEach((s, k) => { const rr = s.river ? 2 : 1; for (let i = 0; i < s.n; i++) { const cx = (s.x[i] + 450) / CS | 0, cz = (s.z[i] + 450) / CS | 0; for (let b = -rr; b <= rr; b++) for (let a = -rr; a <= rr; a++) { const x = cx + a, z = cz + b; if (x < 0 || z < 0 || x >= G || z >= G) continue; (cells[z * G + x] ??= []).push(k << 11 | i); } } });
   if (str.length) ST = { str, cells, on: false };
-  MF.bank = ST && str.some(s => s.slump) ? (x, z) => { if (!near(x, z, 28)) return 1; const s = ST.str[Q.k]; return s.slump ? sstep(lerp(s.w[Q.i], s.w[Q.i + 1], Q.t) / 2 + 1, lerp(s.w[Q.i], s.w[Q.i + 1], Q.t) / 2 + 14, Q.d) : 1; } : null;
+  MF.bank = ST && str.some(s => s.slump) ? (x, z) => { if (!near(x, z, 40)) return 1; const s = ST.str[Q.k]; return s.slump ? sstep(lerp(s.w[Q.i], s.w[Q.i + 1], Q.t) / 2 + 8, lerp(s.w[Q.i], s.w[Q.i + 1], Q.t) / 2 + 24, Q.d) : 1; } : null;
  },
  // fine meshes: snow bank ribbon (undercut cornice along both edges, the bed, blend back into the 3 m grid) and the ice strip. ctx: { THREE, group, Hg, tCol, snow (the lake-skirt snow material), carve }
  build(c) { 
