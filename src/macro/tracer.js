@@ -9,7 +9,7 @@ import { macro } from './world.js';
 import { MF } from './field.js';
 import { fillChunk, groundNodes, rockT } from './chunks.js';
 import { tangents, clipSquare, snowNear } from './tracerGround.js';
-import { planSteep, faceData, CUT, PAD } from './tracerSteep.js';
+import { planSteep, faceData, growPositions, CUT, PAD } from './tracerSteep.js';
 import { ringPT, ringBake, RSPLIT } from './ring.js';
 import { treesOn, treesOff } from './forestPT.js';
 import { rocksPT, rocksPTOff } from './rockMesh.js';
@@ -18,6 +18,7 @@ import { ROOT, NV, chunkIndex, selectChunks } from './chunkgrid.js';
 import LOOK from './presets/look.json' with { type: 'json' };
 import { footprint, planBands, steepTiers, pixelAt } from './tracerPlan.js';
 
+const GROUND_TIERS = [[50, 24, 40, 2048], [200, 50, 12, 4096], [600, 120, 3.5, 4096], [Infinity, 240, 0.8, 2048]];
 const CAP = 300, NEAR = 2500, SMALL = 240; /* SMALL: the sharp tile round the camera, 240 m in 4096 px = 5.9 cm a texel */
 const eye = uniform(new THREE.Vector3()); /* the render camera: the rule's detail fades with the distance to it, not to the top-down bake camera */
 let tiles = [], bakeMat = null, ringMat = null, win = null, key = '', snowT = null;
@@ -103,7 +104,8 @@ function steepSplit(R, gs, p, so = {}) {
  if (na) col.setRGB(acc[0] / na, acc[1] / na, acc[2] / na);
  const out = meshes.map((m, ai) => {
   if (!m) return null;
-  const { at, g, b } = m, rt = new THREE.RenderTarget(at.PX, at.PX, { generateMipmaps: false }), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 10), sc = new THREE.Scene(), me = new THREE.Mesh(b, bakeMat);
+  const { at, g, b } = m, rt = new THREE.RenderTarget(at.PX, at.PX, { generateMipmaps: false }), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 10), sc = new THREE.Scene(), me = new THREE.Mesh(b, bakeMat), pad = new THREE.BufferGeometry();
+  for (const k of K) pad.setAttribute(k, k === 'position' ? new THREE.BufferAttribute(growPositions(at, b.attributes.position.array), 3) : b.attributes[k]);
   rt.texture.colorSpace = THREE.SRGBColorSpace;
   me.frustumCulled = false;
   sc.add(me);
@@ -123,18 +125,18 @@ function steepSplit(R, gs, p, so = {}) {
    cam.lookAt(o[0], o[1], o[2]);
    cam.updateProjectionMatrix();
    cam.updateMatrixWorld();
-   b.setDrawRange(q.start * 3, q.count * 3);
    rt.viewport.set(r.x, r.y, r.w, r.h);
    rt.scissor.set(r.x, r.y, r.w, r.h);
    R.setRenderTarget(rt);
-   /* first the same faces shifted a texel and a half to all four corners, so the pad round the patch holds their own colour (the average ground colour there showed as white lines), then the faces in place */
-   for (const [e, f] of [[-1.5, -1.5], [1.5, 1.5], [-1.5, 1.5], [1.5, -1.5], [0, 0]]) {
-    cam.setViewOffset(r.w, r.h, e, f, r.w, r.h);
+   /* first the faces grown by the pad width (growPositions), so every texel a bilinear read can touch holds the face's own colour (the average ground colour there showed as white lines), then the faces in place */
+   for (const bb of [pad, b]) {
+    me.geometry = bb;
+    bb.setDrawRange(q.start * 3, q.count * 3);
     R.clearDepth();
     R.render(sc, cam);
    }
-   cam.clearViewOffset();
   }
+  pad.dispose();
   rt.scissorTest = false;
   R.autoClear = ac;
   R.setRenderTarget(prt);
@@ -211,16 +213,19 @@ function build(R, cam) {
  const air = p.y - macro.S.M(p.x, p.z) > 150;
  let bands = null, so = {};
  macro.ptPlan = null;
+ /* the steep atlases always see only the frustum (widened) and go by slant distance; in the air the tiers follow the footprint, near the ground they are fixed (nearer than 50 m 3.5 cm a texel, 200 m 8 cm, 600 m 29 cm; 160 MB) */
+ cam.updateMatrixWorld();
+ const W = new THREE.PerspectiveCamera().copy(cam);
+ W.fov = Math.min(150, air ? cam.fov * 1.2 : cam.fov * 1.6 + 12);
+ W.updateProjectionMatrix();
+ W.updateMatrixWorld();
+ const F = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(W.projectionMatrix, W.matrixWorldInverse)), sph = new THREE.Sphere(new THREE.Vector3(), 40);
+ so = { cy: p.y, vis: (x, y, z) => (sph.center.set(x, y, z), F.intersectsSphere(sph)), tiers: GROUND_TIERS };
  if (air) {
-  cam.updateMatrixWorld();
-  const rays = [], v = new THREE.Vector3(), W = new THREE.PerspectiveCamera().copy(cam);
+  const rays = [], v = new THREE.Vector3();
   for (let j = 0; j <= 32; j++) for (let i = 0; i <= 32; i++) (v.set(i / 16 - 1, j / 16 - 1, 0.5).unproject(cam).sub(p).normalize(), rays.push([v.x, v.y, v.z]));
-  W.fov = Math.min(150, cam.fov * 1.2);
-  W.updateProjectionMatrix();
-  W.updateMatrixWorld();
-  const F = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(W.projectionMatrix, W.matrixWorldInverse)), sph = new THREE.Sphere(v.clone(), 40);
   bands = planBands(footprint(p, rays, macro.S.M));
-  if (bands) so = { cy: p.y, vis: (x, y, z) => (sph.center.set(x, y, z), F.intersectsSphere(sph)), tiers: steepTiers(bands.dmin) };
+  if (bands) so.tiers = steepTiers(bands.dmin);
   macro.ptPlan = bands && { bands: bands.bands.length, texels: bands.texels, mb: (bands.texels * 4) / 1048576, ratio: bands.ratio, k: bands.k };
  }
  const sp = steepSplit(R, gs, p, so);
@@ -272,7 +277,7 @@ export function tracerOff(scene) {
 export function tracerOn(scene, cam, R) {
  tracerOff(scene);
  if (!MF.M || !macro.S) return;
- const p = cam.position, k = [macro.ver, !!macro.hz, macro.world.wx, macro.world.wz, ...[p.x, p.y, p.z].map(v => Math.round(v / 50)), ...(p.y - macro.S.M(p.x, p.z) > 150 ? [cam.quaternion.x, cam.quaternion.y, cam.quaternion.z, cam.quaternion.w, cam.fov].map(v => Math.round(v * 40)) : [])].join(); /* from the air the bands follow where the camera looks */
+ const p = cam.position, k = [macro.ver, !!macro.hz, macro.world.wx, macro.world.wz, ...[p.x, p.y, p.z].map(v => Math.round(v / 50)), ...[cam.quaternion.x, cam.quaternion.y, cam.quaternion.z, cam.quaternion.w, cam.fov].map(v => Math.round(v * (p.y - macro.S.M(p.x, p.z) > 150 ? 40 : 10)))].join(); /* the bands (air) and the steep atlases (everywhere) follow where the camera looks: the ground key turns by about 11 degrees, the frustum is widened to cover that */
  if (k !== key) {
   build(R, cam);
   key = k;
