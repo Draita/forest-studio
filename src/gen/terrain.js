@@ -137,20 +137,26 @@ function near(x, z, R = 8.6) { // nearest stream segment within R m (8.6 + a riv
 // ice strip texture: u across (-1..1 over the channel), v along. Layers: snow-covered ice (drifts, thicker at the banks), dark clear ice with two crack sets and bubbles,
 // a few open dark-water riffles with a thin grey ice rim. Plain colour / roughness / normal maps (the tracer reads no nodes).
 function iceTex(THREE, n2, L, ae) {
- const W = 64, Hh = Math.min(2048, Math.max(256, Math.ceil(L / .2))), mk = () => Object.assign(document.createElement('canvas'), { width: W, height: Hh }), [cc, rr, nn] = [0, 1, 2].map(mk), [ic, ir, inn] = [cc, rr, nn].map(c => c.getContext('2d').createImageData(W, Hh)), HI = new Float32Array(W * Hh), col = [0, 0, 0], mix = (r, g, b, f) => { col[0] += (r - col[0]) * f; col[1] += (g - col[1]) * f; col[2] += (b - col[2]) * f; };
- for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) {
-  const c = (i + .5) / W * 2 - 1, s = (1 - (j + .5) / Hh) * L, ac = Math.abs(c), o = (j * W + i) * 4;
+ /* texels of 0.1 m both ways (the strip was 64 wide and 2048 long over the whole course: 28 x 60 cm texels, which smeared into long streaks). A course over 80 m repeats one 80 m tile (the uv runs in metres, seamless: the tile end is cross-faded into its start), so memory stays about what it was */
+ const W = Math.max(32, Math.min(256, Math.round(2 * ae / .1))), TL = Math.min(L, 80), tiled = L > 80, Hh = Math.max(64, Math.ceil(TL / .1)), mk = () => Object.assign(document.createElement('canvas'), { width: W, height: Hh }), [cc, rr, nn] = [0, 1, 2].map(mk), [ic, ir, inn] = [cc, rr, nn].map(c => c.getContext('2d').createImageData(W, Hh)), HI = new Float32Array(W * Hh), col = [0, 0, 0], mix = (r, g, b, f) => { col[0] += (r - col[0]) * f; col[1] += (g - col[1]) * f; col[2] += (b - col[2]) * f; };
+ const F = (s, c) => { /* colour, roughness and height at s metres along, c across (-1..1) */
+  const ac = Math.abs(c);
   const dr = n2(s / 6 + 3, c * 1.3) * .6 + n2(s / 2.2 - 9, c * 3.5) * .3 + n2(s / 40 + 5, .5) * .35 + n2(s / 60 + 2, 7) * .3, thr = .6 - .6 * ac * ac;
   const rf = n2(s / 3.2 + 40, c * 1.6 + 4) * .7 + n2(s / 9 + 11, c * .8) * .4, th = sstep(.62, .7, rf) * sstep(1, .55, ac), rim = sstep(.57, .62, rf) * (1 - th) * sstep(1, .55, ac);
-  const sn = Math.max(sstep(thr - .05, thr + .2, dr), sstep(.86, .97, ac) * (.65 + .35 * n2(s * 3, 9))) * (1 - th), g = n2(s * 8, c * 20) * 3;
-  const k1 = n2(s * .9 + 7, c * 5), k2 = n2(s * .5 - c * 2.5 + 20, c * 7 + 1), cr = Math.max((1 - Math.abs(k1)) ** 30 * .9, (1 - Math.abs(k2)) ** 30 * .7) * (1 - sn) * (1 - th) * (.5 + .5 * sstep(-.2, .4, n2(s / 7, c))), tn = n2(s / 3 + 3, c * 3) * .6 + n2(s * 2, c * 9) * .4, bb = sstep(.82, .94, n2(s * 9, c * 30)) * .5;
+  const sn = Math.max(sstep(thr - .05, thr + .2, dr), sstep(.86, .97, ac) * (.65 + .35 * n2(s * .9 + c * 8, 9 + s * .3))) * (1 - th), g = n2(s * 3, c * 9) * 3;
+  const xm = c * ae, k1 = n2((s * .8 + xm * .45) / 1.4 + 7, (xm * .7 - s * .4) / 1.4), k2 = n2((s * .5 - xm * .6) / 2.1 + 20, (xm * .5 + s * .55) / 2.1 + 1), cr = Math.max((1 - Math.abs(k1)) ** 40 * .9, (1 - Math.abs(k2)) ** 40 * .7) * sstep(.28, .56, n2(s / 11 + 30, xm / 6 + 5)) /* cracks only in patches */ * (1 - sn) * (1 - th) * (.5 + .5 * sstep(-.2, .4, n2(s / 7, c))), tn = n2(s / 3 + 3, c * 3) * .6 + n2(s * 1.5, c * 6) * .4, bb = sstep(.82, .94, n2(s * 3.3, c * 14)) * .5;
   col[0] = 38 + 4 * tn; col[1] = 46 + 4 * tn; col[2] = 54 + 4 * tn; mix(165, 175, 184, bb * (1 - sn)); mix(205, 212, 220, cr); mix(88, 98, 106, rim); mix(8, 20, 24, th); mix(SNOW[0] * 255 + g, SNOW[1] * 255 + g, SNOW[2] * 255 + g, sn * .92);
-  let ro = (.1 + .03 * n2(s * 4, c * 10) + .3 * bb + .45 * cr) * (1 - sn) + .85 * sn; ro = ro * (1 - th) + .03 * th; ro += (.4 - ro) * rim;
-  ic.data[o] = col[0]; ic.data[o + 1] = col[1]; ic.data[o + 2] = col[2]; ic.data[o + 3] = 255; ir.data[o + 1] = ro * 255; ir.data[o + 3] = 255; HI[j * W + i] = sn * (.05 + .02 * n2(s * 3, c * 6)) - th * .02 - cr * .004 + rim * .01 + n2(s * 20, c * 40) * .001;
+  let ro = (.1 + .03 * n2(s * 2.5, c * 8) + .3 * bb + .45 * cr) * (1 - sn) + .85 * sn; ro = ro * (1 - th) + .03 * th; ro += (.4 - ro) * rim;
+  return [col[0], col[1], col[2], ro, sn * (.05 + .02 * n2(s * 2, c * 5)) - th * .02 - cr * .004 + rim * .01 + n2(s * 4, c * 12) * .001];
+ };
+ for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) {
+  const c = (i + .5) / W * 2 - 1, s = (1 - (j + .5) / Hh) * TL, o = (j * W + i) * 4, w = tiled ? sstep(.8, 1, s / TL) : 0, A = F(s, c), B = w > 0 ? F(s - TL, c) : A, V = A.map((v, k) => v + (B[k] - v) * w);
+  ic.data[o] = V[0]; ic.data[o + 1] = V[1]; ic.data[o + 2] = V[2]; ic.data[o + 3] = 255; ir.data[o + 1] = V[3] * 255; ir.data[o + 3] = 255; HI[j * W + i] = V[4];
  }
- const pa = 2 * ae / W, ps = L / Hh;
- for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) { const p = j * W + i, gx = (HI[p - (i > 0)] - HI[p + (i < W - 1)]) / (2 * pa), gy = (HI[p + W * (j < Hh - 1)] - HI[p - W * (j > 0)]) / (2 * ps), l = Math.hypot(gx, gy, 1); const d = inn.data; d[p * 4] = (gx / l * .5 + .5) * 255; d[p * 4 + 1] = (gy / l * .5 + .5) * 255; d[p * 4 + 2] = (.5 / l + .5) * 255; d[p * 4 + 3] = 255; }
- const T = [cc, rr, nn].map((c, m) => { c.getContext('2d').putImageData([ic, ir, inn][m], 0, 0); const t = new THREE.CanvasTexture(c); t.anisotropy = 8; t.colorSpace = m ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.userData.own = true; /* main.js clear(shore) frees own textures */ return t; });
+ const pa = 2 * ae / W, ps = TL / Hh, jm = j => (tiled ? (j + Hh) % Hh : Math.max(0, Math.min(Hh - 1, j)));
+ for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) { const p = j * W + i, gx = (HI[p - (i > 0)] - HI[p + (i < W - 1)]) / (2 * pa), gy = (HI[jm(j + 1) * W + i] - HI[jm(j - 1) * W + i]) / (2 * ps), l = Math.hypot(gx, gy, 1); const d = inn.data; d[p * 4] = (gx / l * .5 + .5) * 255; d[p * 4 + 1] = (gy / l * .5 + .5) * 255; d[p * 4 + 2] = (.5 / l + .5) * 255; d[p * 4 + 3] = 255; }
+ const T = [cc, rr, nn].map((c, m) => { c.getContext('2d').putImageData([ic, ir, inn][m], 0, 0); const t = new THREE.CanvasTexture(c); t.anisotropy = 8; t.colorSpace = m ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.userData.own = true; /* main.js clear(shore) frees own textures */ if (tiled) t.wrapT = THREE.RepeatWrapping; return t; });
+ T.tl = tiled ? TL : 0; /* metres of one tile along the flow, 0 = the texture covers the whole course */
  return T;
 }
 
@@ -489,8 +495,8 @@ export const GT = {
    const g = new TH.BufferGeometry(); g.setAttribute('position', new TH.BufferAttribute(P, 3)); g.setAttribute('color', new TH.BufferAttribute(C, 3)); g.setAttribute('uv', new TH.BufferAttribute(U, 2)); g.setIndex(new TH.BufferAttribute(I, 1)); g.computeVertexNormals();
    const m = new TH.Mesh(g, snow); m.castShadow = m.receiveShadow = true; group.add(m);
    // ice strip, .09 m over the bed, the full channel width
-   const wa = s.w.reduce((u, v) => u + v, 0) / L / 2, ae = wa + (s.open ? .35 : .05), rocks = s.river ? rvRocks(s, mul(T0.seed * 131 + 7)) : [], [tx, rx, nx] = s.open ? rvTex(TH, n2, L, ae, rocks) : iceTex(TH, n2, L, ae), K = 9, IP = new Float32Array(L * K * 3), IU = new Float32Array(L * K * 2), II = new Uint32Array((L - 1) * (K - 1) * 6);
-   for (let i = 0; i < L; i++) { const e = s.w[i] / 2 + (s.open ? .35 : .05); for (let j = 0; j < K; j++) { const u = j / (K - 1), o = (u * 2 - 1) * e; IP.set([s.x[i] - s.tz[i] * o, s.bed[i] + (s.open ? .75 : .09), s.z[i] + s.tx[i] * o], (i * K + j) * 3); IU.set([u, i / (L - 1)], (i * K + j) * 2); } }
+   const wa = s.w.reduce((u, v) => u + v, 0) / L / 2, ae = wa + (s.open ? .35 : .05), rocks = s.river ? rvRocks(s, mul(T0.seed * 131 + 7)) : [], TX = s.open ? rvTex(TH, n2, L, ae, rocks) : iceTex(TH, n2, L, ae), [tx, rx, nx] = TX, K = 9, IP = new Float32Array(L * K * 3), IU = new Float32Array(L * K * 2), II = new Uint32Array((L - 1) * (K - 1) * 6);
+   for (let i = 0; i < L; i++) { const e = s.w[i] / 2 + (s.open ? .35 : .05); for (let j = 0; j < K; j++) { const u = j / (K - 1), o = (u * 2 - 1) * e; IP.set([s.x[i] - s.tz[i] * o, s.bed[i] + (s.open ? .75 : .09), s.z[i] + s.tx[i] * o], (i * K + j) * 3); IU.set([u, TX.tl ? i / TX.tl : i / (L - 1)], (i * K + j) * 2); } }
    for (let i = 0, n = 0; i < L - 1; i++) for (let j = 0; j < K - 1; j++) { const A = i * K + j, B = (i + 1) * K + j; II.set([A, A + 1, B, B, A + 1, B + 1], n); n += 6; }
    const ig = new TH.BufferGeometry(); ig.setAttribute('position', new TH.BufferAttribute(IP, 3)); ig.setAttribute('uv', new TH.BufferAttribute(IU, 2)); ig.setIndex(new TH.BufferAttribute(II, 1)); ig.computeVertexNormals();
    const im = new TH.Mesh(ig, s.open ? new TH.MeshPhysicalMaterial({ map: tx, roughnessMap: rx, roughness: 1, metalness: 0, ior: 1.33, normalMap: nx, normalScale: new TH.Vector2(1.2, 1.2), polygonOffset: true, polygonOffsetFactor: -2 }) : new TH.MeshPhysicalMaterial({ map: tx, roughnessMap: rx, roughness: 1, ior: 1.31, normalMap: nx, normalScale: new TH.Vector2(1, 1), polygonOffset: true, polygonOffsetFactor: -2 })); im.receiveShadow = true; group.add(im);

@@ -8,7 +8,7 @@ import { MF, riverT } from '../../src/macro/field.js';
 import { makeTerrain, decodeSculpt, TERRAIN_DEF } from '../../src/graph/lib/terrainH.js';
 import { createNoise2D } from '../../src/graph/lib/noise.js';
 import { mul } from '../../src/lib/util.js';
-const { GT } = await import('../../src/gen/terrain.js');
+const { GT } = await import(process.env.OLD ? '../../src/gen/_terrain_old.js' : '../../src/gen/terrain.js'); /* OLD=1: the copy of the terrain before the river work (a temporary src/gen/_terrain_old.js) */
 export function e1() {
  const W = { seed: 1, size: 10000, mtnH: 1500, mtnScale: 1, erosion: 0.6 }, g = macroGrid(W), pw = pickWindow(g), sm = sampler(g, pw), L0 = sm.alt(0, 0), S2 = sampler(g, { wx: pw.wx, wz: pw.wz, L0 });
  MF.M = S2.M; MF.key = 'e1'; MF.riv = windowRiver(g, pw.wx, pw.wz); MF.rivs = windowRivers(g, pw.wx, pw.wz); MF.lyr = { treeline: 1000, snowline: 1150, cover: 0.6, L0, expo: () => 1 };
