@@ -186,8 +186,6 @@ sprayAtlas().then(map => {
   return { get: fol, P: 'Spruce', cards: 1, h: 16, parts: [fol, bark], snag: false, adult: true };
  });
 });
-/* the macro forest's own grown pine for the forest floor (floor.js: logs, stumps): its foliage and bark parts { geo, G: LOD 0-2 geometries, mat } and its height, or null before the spray atlas is in */
-export const pineKit = () => (SPR.v?.[0] ? { fol: SPR.v[0].parts[0], bark: SPR.v[0].parts[1], H: 16 } : null);
 /* the forest grows what the scene grows: a scene with pines only gets a pure pine forest (every shape a conifer), one with broadleaves too gets its mixed kinds */
 let mixed = false;
 /* the grown needles are toned for fog and dusk (albedo ~0.02): in open daylight a crown read as a black cut-out. Lifted to a real conifer's ~0.05, in the near meshes, the cutouts and Render mode alike */
