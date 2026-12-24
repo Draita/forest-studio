@@ -131,6 +131,7 @@ export function quickSetup({ renderer, PRT, S, pcam, overlay, canvas, pass, layo
    renderer.setViewport(0, 0, v.x, v.y);
    renderer.setScissorTest(false);
    outQ.render(renderer); /* one output transform (tone map, encode) */
+   await globalThis.__fsSync?.(); /* the no-browser renderer (tools/headless) copies the frame to the CPU here; in a browser this is one microtask, still the same task */
    const c = compose(canvas, true); /* same task: the canvas still holds the frame */
    const blob = await new Promise(r => c.toBlob(r, 'image/png'));
    const dt = performance.now() - t0;
