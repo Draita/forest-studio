@@ -8,6 +8,7 @@ import { potential, thresholdFor, thresholdAt, bakeSnow, snowCard, SHARE, CLUMP,
 import { LODK, lodGeo, noFoot, slimFoot } from '../gen/lod.js';
 import FW from './forestWorker.js?worker&inline';
 import { macro, onMacro } from './world.js';
+import { treeSky } from './skybake.js';
 import { S as AS } from '../state.js';
 import { REAL } from '../gen/trees.js';
 import { SP, SPECIES, FAR } from '../gen/forest.js';
@@ -163,8 +164,9 @@ function makeMat(kind) {
   vert = smoothstep(0, 0.7, v).mul(0.4).add(0.6),
   c = c0.mul(lit).mul(vert).mul(inner.mul(0.5).add(0.5)), // darkest at the rim
   mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
- mat.colorNode = mix(kind === 1 || kind === 2 ? mix(c, vec3(0.085, 0.08, 0.075).mul(clump.mul(1.2).add(0.5)), tr.greaterThan(0.5).select(0, 0.88)) : c, vec3(0.8, 0.84, 0.9), snow); // bare crowns: dark twiggy brown-grey
- mat.emissiveNode = tr.greaterThan(0.5).select(vec3(0.07, 0.06, 0.05), vec3(0, 0, 0)); // trunks never go black in shadow
+ const tsk = treeSky(attribute('inst', 'vec4'), v); // the sky view at the tree's base
+ mat.colorNode = mix(kind === 1 || kind === 2 ? mix(c, vec3(0.085, 0.08, 0.075).mul(clump.mul(1.2).add(0.5)), tr.greaterThan(0.5).select(0, 0.88)) : c, vec3(0.8, 0.84, 0.9), snow).mul(tsk); // bare crowns: dark twiggy brown-grey
+ mat.emissiveNode = tr.greaterThan(0.5).select(vec3(0.07, 0.06, 0.05).mul(tsk), vec3(0, 0, 0)); // trunks never go black in shadow
  mat.opacityNode = m.select(1, 0);
  mat.alphaTest = 0.5; /* three r187 node materials ignore alphaHash */
  mat.normalNode = cameraViewMatrix.mul(vec4(toCam().mul(0.8).add(vec3(0, 0.55, 0)), 0)).xyz.normalize(); /* the side you see, tipped up to the sky: straight up lit the shadow side in full, so a wood seen against the sun turned pale brown */
@@ -429,7 +431,7 @@ function impMatFor(s) {
   cb = kd === 0 ? cb0.mul(mix(float(1), r.mul(0.2).add(0.9), U.spr)) : cb0, // the scene's own pines (spr 0): their baked albedo as it is, snow included // the bake is the spruce's own albedo (AO included): the same colour as the near cards // dark desaturated green, a different depth per tree
   lum = kd === 0 ? lum0 : cb.dot(vec3(0.3, 0.59, 0.11)),
   sn = kd === 0 ? U.spr.mul(mix(snowAmt(nW.y, positionWorld), smoothstep(0.35, 0.95, tier.mul(0.55).add(nW.y.mul(0.6))).mul(r2.mul(0.3).add(0.35)), smoothstep(40, 260, dist))) : /* far: the averaged normal no longer reaches the threshold, so the snow lies on the upper side of each tier */ smoothstep(0.3, 0.6, lum).mul(0.7); // spruce snow lies on the upward side of the boughs (spruce.js: world normal x low-frequency noise)
- mat.colorNode = mix(cb, kd === 0 ? SNOW : vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(mix(mix(float(1), float(0.95), U.spr), float(GAIN[kd]), smoothstep(200, 800, dist)), float(1), sn));
+ mat.colorNode = mix(cb, kd === 0 ? SNOW : vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(mix(mix(float(1), float(0.95), U.spr), float(GAIN[kd]), smoothstep(200, 800, dist)), float(1), sn)).mul(treeSky(inst, uv().y));
  /* hashed alpha against the coverage: a leafless crown bakes as faint twig alpha that a plain alphaTest .5 cut to bare trunks (hashed it reads as the grey twig haze it is) */
  const fadeIn = mix(float(1), smoothstep(U.cut.mul(0.4).min(60), U.cut.min(120).max(1), dist), nearFade().mul(U.win)).greaterThan(ign());
  /* the ground hides the sunk foot (forestCore.js): the card lies in front of the snow when seen from above, so its buried part is cut here, under the trunk's near edge */

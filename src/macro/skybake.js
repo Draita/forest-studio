@@ -12,7 +12,7 @@ import * as THREE from 'three/webgpu';
 import { texture, vec2, float, uniform, mix, positionWorld, max } from 'three/tsl';
 import { skyPyramid, skyAt } from './skyview.js';
 import { HALF } from './height.js';
-import { onSky } from './world.js';
+import { onSky, macro } from './world.js';
 import { S } from '../state.js';
 
 export const SK = {
@@ -76,4 +76,11 @@ export const skyOcc = (s, strength = 1) => mix(float(1), s, skyK.mul(strength));
 export const skyLitFactor = (wxu, wzu) => {
  const gx = positionWorld.x.add(wxu), gz = positionWorld.z.add(wzu), s = skyOcc(skyTexAt(gx, gz));
  return float(1).sub(float(1).sub(s).mul(skyShare));
+};
+
+/* far trees and impostors: the sky view at the tree's base (one sample per instance, from its world position) darkens the sky share of the light, most at the base (trunk, lower crown) and not at all at the top: hv = height fraction 0..1 of the card pixel */
+const offX = uniform(0).onRenderUpdate(() => (offX.value = macro.world?.wx ?? 0)), offZ = uniform(0).onRenderUpdate(() => (offZ.value = macro.world?.wz ?? 0));
+export const treeSky = (base, hv) => {
+ const s = skyOcc(skyTexAt(base.x.add(offX), base.z.add(offZ)));
+ return float(1).sub(float(1).sub(s).mul(skyShare).mul(float(1).sub(hv.mul(0.7).clamp(0, 1))));
 };
