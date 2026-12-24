@@ -17,7 +17,11 @@ TOKEN_FIELDS = (
 )
 
 
-def run_local(patch, motion=False):
+def run_render(args=()):
+    return subprocess.run(["node", "tools/render.mjs", *args], cwd=ROOT).returncode
+
+
+def run_local(patch, motion=False, render=False):
     if patch:
         subprocess.run(["git", "apply", "--", str(patch.resolve())], cwd=ROOT, check=True)
     for args in (["git", "diff", "--check"], ["git", "diff", "--cached", "--check"]):
@@ -39,6 +43,9 @@ def run_local(patch, motion=False):
         print(build.stdout, end="", file=sys.stderr)
         print(build.stderr, end="", file=sys.stderr)
         return build.returncode
+    if render and run_render():
+        print("Shape render failed.", file=sys.stderr)
+        return 1
     graph = subprocess.run(["node", "tools/graph-check.mjs"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if graph.returncode:
         print(graph.stdout, end="", file=sys.stderr)
@@ -113,14 +120,20 @@ def main():
     local = commands.add_parser("local", help="Apply an optional patch and check locally")
     local.add_argument("patch", type=Path, nargs="?")
     local.add_argument("--motion", action="store_true", help="also run the Live motion regression check (browser + GPU, ~10 min)")
+    local.add_argument("--render", action="store_true", help="also draw a tree, the town and terrain on the CPU (no browser or GPU, ~5 s)")
+    commands.add_parser("render", add_help=False, help="Draw generated shapes to shots/render on the CPU (options: see tools/render.mjs)")
     commands.add_parser("claude", help="Start a fresh Claude session for a scoped edit")
     audit = commands.add_parser("compare", help="Check the 100x target for equivalent tasks")
     audit.add_argument("baseline", type=Path)
     audit.add_argument("candidate", type=Path)
-    args = parser.parse_args()
+    args, extra = parser.parse_known_args()
+    if args.command == "render":
+        return run_render(extra)
+    if extra:
+        parser.error("unrecognized arguments: " + " ".join(extra))
     try:
         if args.command == "local":
-            return run_local(args.patch, args.motion)
+            return run_local(args.patch, args.motion, args.render)
         if args.command == "claude":
             return run_claude()
         return compare(args.baseline, args.candidate)
