@@ -19,7 +19,14 @@ const z = positionView.z.negate(),
 export const needleCut = at => mix(float(at), mix(float(N.cut), band, near), LIVE);
 const tex = map => texture(map).bias(LIVE.mul(N.bias));
 /* the card's own colour (material colour x map) and cover. The cover goes to opacityNode and the colour's alpha stays 1: three multiplies the map's alpha by the colour node's for the shadow map, which squared it */
-export const needleRgb = m => materialReference('color', 'color').rgb.mul(tex(m.map).rgb);
+/* the colour of the material being drawn, or m's own when that has none: the shadow pass draws with a plain material without a colour, and reading it there stopped the whole frame */
+const ownColor = m => {
+ const r = materialReference('color', 'color');
+ r.updateReference = s => (r.reference = s.material?.color ? s.material : m);
+ return r;
+};
+export const needleColor = ownColor;
+export const needleRgb = m => ownColor(m).rgb.mul(tex(m.map).rgb);
 export const needleNodes = m => ({
  alphaTestNode: needleCut(m.alphaTest || m.userData.at || 0.35),
  colorNode: vec4(needleRgb(m), 1),
