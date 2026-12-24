@@ -20,7 +20,7 @@ import LOOK from './presets/look.json' with { type: 'json' };
 import LOD from './presets/lod.json' with { type: 'json' };
 import { sstep } from '../lib/util.js';
 
-import { tracerOn, tracerOff } from './tracer.js';
+import { tracerOn, tracerFree } from './tracer.js';
 import { NC, NV, chunkIndex, selectChunks, baseChunks, wantWithBases, makeBook, ROOT } from './chunkgrid.js';
 import { fillMacro, inWindow } from './chunkFill.js';
 import { updateRockTiles, rockWantedList, rockWantSig, rockLive, rockLiveEpoch } from './rockTileMesh.js';
@@ -816,7 +816,7 @@ export function updateChunks(cam) {
 
 /* the path tracer walks the scene: these raster meshes stay out of its BVH; for a real render (cam = its camera, not the Live GI build) tracer.js stands in for them */
 export const macroTrace = (tracing, cam, R) => {
- if (ctx) tracing && cam ? tracerOn(ctx.scene, cam, R) : tracerOff(ctx.scene);
+ if (ctx) tracing && cam ? tracerOn(ctx.scene, cam, R) : tracerFree(ctx.scene); /* out of Render: its colour maps go */
  root.userData.hid = tracing;
  root.visible = !tracing && !!MF.M;
  if (skirt) skirt.visible = !tracing && !!MF.M;

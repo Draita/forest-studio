@@ -36,7 +36,7 @@ export function planSteep(P, N, I, nt, o) {
     if (!A[t] || (!forced && F[t * 3 + 1] >= CUT)) continue;
     const [x, z, y] = cen(t);
     if (forced) {
-      const sl = Math.hypot(x - cx, z - cz, (cy ?? y) - y), facing = cy === undefined || (F[t * 3] * (cx - x) + F[t * 3 + 1] * (cy - y) + F[t * 3 + 2] * (cz - z)) / (sl || 1) > -0.08, seen = facing && (!vis || vis(x, y, z) || [0, 1, 2].some(k => { const v = idx(t, k); return vis(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]); })), ti = seen ? Math.max(0, tile.tiers.findIndex(q => sl < q[0])) : tile.tiers.length - 1, tq = tile.tiers[ti], cell = tq[1], sec = Math.floor((Math.atan2(F[t * 3 + 2], F[t * 3]) + Math.PI * 1.25) / (Math.PI / 2)) % 4, key = ti + ':' + Math.floor(x / cell) + ',' + Math.floor(z / cell) + ',' + Math.floor(y / cell) + ',' + sec;
+      const sl = Math.hypot(x - cx, z - cz, (cy ?? y) - y), facing = cy === undefined || (F[t * 3] * (cx - x) + F[t * 3 + 1] * (cy - y) + F[t * 3 + 2] * (cz - z)) / (sl || 1) > -0.08, tv = tile.vis ?? vis, seen = facing && (!tv || tv(x, y, z) || [0, 1, 2].some(k => { const v = idx(t, k); return tv(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]); })), ti = seen ? Math.max(0, tile.tiers.findIndex(q => sl < q[0])) : tile.tiers.length - 1, tq = tile.tiers[ti], cell = tq[1], sec = Math.floor((Math.atan2(F[t * 3 + 2], F[t * 3]) + Math.PI * 1.25) / (Math.PI / 2)) % 4, key = ti + ':' + Math.floor(x / cell) + ',' + Math.floor(z / cell) + ',' + Math.floor(y / cell) + ',' + sec;
       steep[t] = 1;
       let g = tkeys.get(key); if (!g) tkeys.set(key, (g = { atlas: -1, k: tq[2], tris: [], nx: 0, ny: 0, nz: 0 }));
       g.tris.push(t); g.nx += F[t * 3] * A[t]; g.ny += F[t * 3 + 1] * A[t]; g.nz += F[t * 3 + 2] * A[t];
@@ -51,17 +51,25 @@ export function planSteep(P, N, I, nt, o) {
     g.tris.push(t); g.nx += F[t * 3] * A[t]; g.ny += F[t * 3 + 1] * A[t]; g.nz += F[t * 3 + 2] * A[t];
   }
   const atlases = tiers.map(q => ({ PX: q[3] || PX, auto: !!q[4], dens: q[2], patches: [], tris: [] }));
-  if (tile) atlases.push({ PX: tile.px || PX, auto: false, dens: 1, tile: true, patches: [], tris: [] }); /* dens 1: each patch has its own texels per metre k, the atlas factor scales them all when it does not fit */
+  if (tile) atlases.push({ PX: tile.px || PX, auto: false, dens: 1, tile: true, patches: [], tris: [] }); /* dens 1: each patch has its own texels per metre k, a common factor scales them all when they do not fit tile.pages atlases */
   for (const g of [...keyOf.values(), ...tkeys.values()]) {
     const dir = unit([g.nx, g.ny, g.nz]); let up = [-dir[0] * dir[1], 1 - dir[1] * dir[1], -dir[2] * dir[1]]; up = unit(up);
-    const right = unit(cross(up, dir)); /* three.js: the camera's x axis is up x back, back = dir */
+    let right = unit(cross(up, dir)); /* three.js: the camera's x axis is up x back, back = dir */
     let ox = 0, oy = 0, oz = 0, cnt = 0; for (const t of g.tris) for (let k = 0; k < 3; k++) { const v = idx(t, k); ox += P[v * 3]; oy += P[v * 3 + 1]; oz += P[v * 3 + 2]; cnt++; }
-    const origin = [ox / cnt, oy / cnt, oz / cnt], b = { minR: 1e9, maxR: -1e9, minU: 1e9, maxU: -1e9, minD: 1e9, maxD: -1e9 };
+    const origin = [ox / cnt, oy / cnt, oz / cnt];
+    if (g.atlas < 0) [right, up] = tightAxes(g.tris, P, idx, origin, right, up);
+    const b = { minR: 1e9, maxR: -1e9, minU: 1e9, maxU: -1e9, minD: 1e9, maxD: -1e9 };
     for (const t of g.tris) for (let k = 0; k < 3; k++) { const v = idx(t, k), d = [P[v * 3] - origin[0], P[v * 3 + 1] - origin[1], P[v * 3 + 2] - origin[2]], r = dot(d, right), u = dot(d, up), q = dot(d, dir); b.minR = Math.min(b.minR, r); b.maxR = Math.max(b.maxR, r); b.minU = Math.min(b.minU, u); b.maxU = Math.max(b.maxU, u); b.minD = Math.min(b.minD, q); b.maxD = Math.max(b.maxD, q); }
     atlases[g.atlas < 0 ? atlases.length - 1 : g.atlas].patches.push({ tris: g.tris, dir, up, right, origin, k: g.k || 1, ...b });
   }
+  if (tile) { /* the tile patches over at most tile.pages atlases of one density: the largest that fits */
+    const all = atlases.pop(); let d = 1, fit = null;
+    for (let tries = 0; !fit && tries < 200; tries++) if (!(fit = shelfPages(all.patches, d, all.PX, tile.pages || 1))) d *= 0.97;
+    if (!fit) throw new Error('rock tile atlas does not fit');
+    for (let p = 0; p < fit.pages; p++) { const at = { PX: all.PX, auto: false, dens: d, tile: true, patches: [], tris: [], rects: [] }; all.patches.forEach((q, i) => { if (fit.rects[i].page === p) (at.patches.push(q), at.rects.push(fit.rects[i])); }); atlases.push(at); }
+  }
   for (const at of atlases) {
-    let PX = at.PX, d = at.dens, rects;
+    let PX = at.PX, d = at.dens, rects = at.rects;
     if (at.auto) for (const c of [512, 1024, 2048, 4096]) if (c <= at.PX && (rects = shelf(at.patches, d, c))) { PX = c; break; } // the smallest atlas that holds the patches at the wanted density
     if (!rects) PX = at.PX;
     for (let tries = 0; !rects && tries < 40; tries++) { rects = shelf(at.patches, d, PX); if (rects) break; d *= 0.85; }
@@ -112,6 +120,29 @@ function shelf(patches, d, PX) {
   let x = 0, y = 0, rowH = 0;
   for (const i of order) { const [w, h] = sz[i]; if (x + w > PX) { x = 0; y += rowH; rowH = 0; } if (y + h > PX) return null; rects[i] = { x, y, w, h }; x += w; rowH = Math.max(rowH, h); }
   return rects;
+}
+
+/* the same over several pages: tallest first, each patch in the first open row that takes it, else a new row, else a new page; { rects: [{ page, x, y, w, h }], pages } or null */
+function shelfPages(patches, d, PX, max) {
+  const sz = patches.map(p => [Math.ceil((p.maxR - p.minR) * d * p.k) + 2 * PAD, Math.ceil((p.maxU - p.minU) * d * p.k) + 2 * PAD]);
+  if (sz.some(s => s[0] > PX || s[1] > PX)) return null;
+  const order = sz.map((_, i) => i).sort((a, b) => sz[b][1] - sz[a][1]), rects = new Array(sz.length), rows = [], used = []; /* rows: [page, y, height, filled width]; used: the height taken on each page */
+  for (const i of order) {
+    const [w, h] = sz[i]; let row = rows.find(r => r[2] >= h && r[3] + w <= PX);
+    if (!row) { let p = used.findIndex(u => u + h <= PX); if (p < 0) { if (used.length >= max) return null; p = used.push(0) - 1; } rows.push(row = [p, used[p], h, 0]); used[p] += h; }
+    rects[i] = { page: row[0], x: row[3], y: row[1], w, h }; row[3] += w;
+  }
+  return { rects, pages: used.length };
+}
+/* the patch axes turned about its normal to the smallest bounding rectangle (15 degree steps): a patch cut by the cells and the facing sectors fills only about a third of the upright one */
+function tightAxes(tris, P, idx, o, right, up) {
+  let best = Infinity, out = [right, up];
+  for (let s = 0; s < 6; s++) {
+    const a = (s * Math.PI) / 12, c = Math.cos(a), n = Math.sin(a), R = right.map((v, k) => v * c + up[k] * n), U = up.map((v, k) => v * c - right[k] * n); let r0 = 1e9, r1 = -1e9, u0 = 1e9, u1 = -1e9;
+    for (const t of tris) for (let k = 0; k < 3; k++) { const v = idx(t, k) * 3, x = P[v] - o[0], y = P[v + 1] - o[1], z = P[v + 2] - o[2], r = x * R[0] + y * R[1] + z * R[2], u = x * U[0] + y * U[1] + z * U[2]; if (r < r0) r0 = r; if (r > r1) r1 = r; if (u < u0) u0 = u; if (u > u1) u1 = u; }
+    if ((r1 - r0) * (u1 - u0) < best * 0.999) { best = (r1 - r0) * (u1 - u0); out = [R, U]; }
+  }
+  return out;
 }
 
 /* stretch of a triangle's texture: how many square metres of surface one square metre of its map covers (>= 1; 1 = unstretched). top: the planar map (area ratio = face normal.y); atlas: the patch projection */
