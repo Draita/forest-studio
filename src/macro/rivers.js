@@ -41,7 +41,7 @@ export function smooth(pts, passes = 4) {
 }
 const inside = (p, h) => Math.max(Math.abs(p[0]), Math.abs(p[1])) < h;
 /* how far the run goes on past the window's edge (m): the window's ribbon runs on under the apron (apron.js AB) to meet the macro's painted river beyond it */
-export const EXT = 26;
+export const EXT = 38; /* past the apron (34 m) and 4 m into the painted river: the ribbon's water runs on under the apron until the macro paint takes over (the strip between was painted snow) */
 /* the run's ends, in order: the far end (EXT m past the border, on the same drawn line), the exact crossing of the border, then the run itself; and the same at the other end. A line that ends
    (its source, the map's edge) just stops. */
 function capRun(run, C, a, b) {
