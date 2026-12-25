@@ -28,7 +28,16 @@ const PAD = 6.5; // birch group radius: survivors this far outside the chunk can
 const BPAD = 5; // cells beyond the survivor pad, enough to see every blocker (7 m spacing max)
 const CELL = 2;
 const D = 8;
-const CLUMP = 0.3, KD = 1.03; // clumps and gaps: the hard-core radius is KD x (1 + CLUMP x vn), vn in -1..1: +-30 % on a 14 m scale, never below 0.7 KD (KD keeps the stand's density), so trees stand in groups with open ground between, not in an even net (Clark-Evans 1.18 -> 1.0) // clumps and gaps: the stand's density swings by +-CLUMP on a 14 m scale (mean 1), so trees stand in groups with open ground between, not in an even net
+const CLUMP = 0.45, KD = 1.08;
+/* clustered placement (a Cox process with a hard core): the chance of a candidate follows a cluster field, groups of 4-12 m radius (the 8 m term, thresholded) inside the gaps of 8-25 m (the 22 m term), floor CF.floor between;
+   inside a group the hard core is CF.core of the stand's, so neighbours' crowns touch and overlap. CF.norm keeps the mean density: the density is that of the stand model (canopy), only its pattern is clumped. */
+export const CF = { floor: 0.03, norm: 0.44, core: 0.36, seed: 600, coreOther: 1, gap: [-0.15, 0.35], grp: [0.1, 0.35] };
+const CFMAX = 1 / CF.norm;
+export const clusterAt = (x, z, s, o) => { // o = [gap share 0 in a gap .. 1 outside]; returns the density factor
+ const g = ss(CF.gap[0], CF.gap[1], vn(x / 22 + 5, z / 22, s + 81 + CF.seed)), c = ss(CF.grp[0], CF.grp[1], vn(x / 8 + 3, z / 8, s + 83 + CF.seed));
+ if (o) o[0] = g;
+ return (CF.floor + (1 - CF.floor) * g * c) / CF.norm;
+}; // clumps and gaps: the hard-core radius is KD x (1 + CLUMP x vn), vn in -1..1: +-30 % on a 14 m scale, never below 0.7 KD (KD keeps the stand's density), so trees stand in groups with open ground between, not in an even net (Clark-Evans 1.18 -> 1.0) // clumps and gaps: the stand's density swings by +-CLUMP on a 14 m scale (mean 1), so trees stand in groups with open ground between, not in an even net
 const KX = 1.7; // the most the stand, hollow and treeline factors add to the density over the clump noise (the cheap early reject needs the bound)
 
 // clump noise of forest.js:143 plus 150 m stands and 600 m patches, normalised to mean 1 (sampled once, seed-free)
@@ -163,6 +172,7 @@ export function chunkTrees(world, S, x0, z0, size) {
   SL = [0, 0, 0],
   SF = [0, 0, 0, 0],
   SQ = [0, 0, 0],
+  CG = [1],
   sv = [], // survivors in the pad: [x, z, species, pri, flags, k, shape, birchGroupSeed or -1]
   grid = new Map();
  for (let j = sj0 - ej0; j <= sj1 - ej0; j++) {
@@ -178,7 +188,7 @@ export function chunkTrees(world, S, x0, z0, size) {
     mead = meadow(x, z, s),
     mv = mead > 0.5 && uX < 2e-4; // a lone veteran in a meadow, about 1 per 2 ha
    const bb = flat ? 0 : beltAt(x, z, s, Math.cos((S.aspect(x, z) * Math.PI) / 180)), glB = gl * (1 - BELT.gl * bb), q0 = Math.max(c * dpatch * (1 - 0.97 * gl), bb * BELT.q * (1 - 0.97 * glB)), [boost, dsc] = flat ? [1, 1] : standBoost(q0);
-   if (!mv && uDen >= cover * Math.max(c * dpatch * (1 - 0.97 * gl) * 1.3, bb * KX * BELT.c) * boost * BELT.dens) continue;
+   if (!mv && uDen >= cover * Math.max(c * dpatch * (1 - 0.97 * gl) * 1.3, bb * KX * BELT.c) * boost * BELT.dens * CFMAX) continue;
    const R = S.region(x, z),
     alt = S.alt(x, z),
     slope = S.slope(x, z),
@@ -203,13 +213,14 @@ export function chunkTrees(world, S, x0, z0, size) {
    if (wt) pn *= 1 - DIS.windthrow.cut * ss(DIS.windthrow.band[0], DIS.windthrow.band[1], fbm((Math.cos(windDir) * x + Math.sin(windDir) * z) / DIS.windthrow.along, (-Math.sin(windDir) * x + Math.cos(windDir) * z) / DIS.windthrow.across, 83 + s));
    if (burn) pn *= DIS.burnDensity;
    const sh = shelter(S, x, z, alt, TL, slope, cvo, bb),
+    cfv = isK || flat ? 1 : clusterAt(x, z, s, CG),
     [extra, hol, rdg, tlb] = standFull(S, x, z, s, flat, TL, aT, slope, cvo[0], isK, dpatch, glB, SF),
-    p = cover * pn * R.density * zf * mk * (1 - mead * (1 - BELT.soft * bb)) * sh * extra * boost * (1 + (BELT.dens - 1) * bb);
+    p = cover * pn * R.density * zf * mk * (isK || flat || sp !== 0 ? 1 : cfv) * (1 - mead * (1 - BELT.soft * bb)) * sh * extra * boost * (1 + (BELT.dens - 1) * bb);
    if (mv ? mk < 0.5 : uDen >= p) continue;
    // Matern II: any candidate (passed or not) with higher priority inside this candidate's spacing blocks it
    const spc = SP[SPECIES[sp]],
     matN = 0.5 + 0.5 * cl(fbm(x / 150, z / 150, 61 + s) * 2, -1, 1),
-    d = isK ? TLZ.krumSpacing : (spc.d[0] + (spc.d[1] - spc.d[0]) * Dr[o + 5]) * (0.85 + 0.15 * matN) * dsc * KD * (1 + CLUMP * vn(x / 14, z / 14, s + 77)),
+    d = isK ? TLZ.krumSpacing : (spc.d[0] + (spc.d[1] - spc.d[0]) * Dr[o + 5]) * (0.85 + 0.15 * matN) * dsc * KD * (flat ? 1 : sp === 0 ? CF.core : CF.coreOther) * (1 + 0.2 * vn(x / 14, z / 14, s + 77)),
     pr = Dr[o + 2],
     nc = Math.ceil(d / CELL) + 1;
    let blocked = false;
@@ -246,7 +257,7 @@ export function chunkTrees(world, S, x0, z0, size) {
     const cv = (S.M(x + 8, z) + S.M(x - 8, z) + S.M(x, z + 8) + S.M(x, z - 8) - 4 * S.M(x, z)) / 64;
     snag = cv < -0.02;
    }
-   if (!snag && !isK && age > 0.45 && fr(uX * 443.1) < 0.012) snag = true; // a few standing dead
+   if (!snag && !isK && age > 0.45 && fr(uX * 443.1) < 0.03) snag = true; // a few standing dead
    if (snag) {
     flags |= FLAG.SNAG;
     shape = 15 + (u2 < 0.5 ? 0 : 1);
@@ -263,8 +274,10 @@ export function chunkTrees(world, S, x0, z0, size) {
      const a0 = fr(uX * 17.3) * TAU;
      for (let i = 0; i < FP.probes.length && pi < 0; i++) for (let q = 0; q < 4; q += i === 2 ? 2 : 1) if (tAt(x + Math.cos(a0 + q * 1.5708) * FP.probes[i], z + Math.sin(a0 + q * 1.5708) * FP.probes[i], s, SQ, S) < FP.edge) { pi = i; break; }
     }
-    if (ts < FP.weak ? u < FP.lone : pi >= 0 && u < FP.young[pi] + FP.open[pi]) {
-     if (ts >= FP.weak ? u < FP.young[pi] : fr(uX * 257.3) < FP.loneYoung) (shape = SHAPE_YOUNG), (base = FORMS.young.height), (hgt = FP.youngH[0] + (FP.youngH[1] - FP.youngH[0]) * fr(uX * 53.3));
+    // young trees where the light is: the fringe of a gap between the clusters (CG[0] small), in groups since the gap field is smooth
+    const gy = ts >= FP.weak && CG[0] < FP.gapYoung[0] && fr(uX * 173.3) < FP.gapYoung[1];
+    if (gy || (ts < FP.weak ? u < FP.lone : pi >= 0 && u < FP.young[pi] + FP.open[pi])) {
+     if (gy || (ts >= FP.weak ? u < FP.young[pi] : fr(uX * 257.3) < FP.loneYoung)) (shape = SHAPE_YOUNG), (base = FORMS.young.height), (hgt = FP.youngH[0] + (FP.youngH[1] - FP.youngH[0]) * fr(uX * 53.3));
      else shape = SHAPE_OPEN;
     } else if (ts >= FP.weak) {
      /* the stand trees take their crown base from the light: the shaded edge (variant 0, crown from 16-30 %), inside (variant 1, 34-50 %), deep inside (variant 2, 46-62 %) */
