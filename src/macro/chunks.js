@@ -28,6 +28,7 @@ import { sstep } from '../lib/util.js';
 import { SK, skyK, skyKnum, skyTexPoint, skyOcc, multiBounce, skyLitFactor, fillSkyAttr, onSkyBake } from './skybake.js';
 
 import { tracerOn, tracerFree } from './tracer.js';
+import { BUMP, BUMP_LIM } from './tracerNormal.js';
 import { steepMap } from './steepMap.js';
 import { NC, NV, chunkIndex, selectChunks, baseChunks, wantWithBases, makeBook, ROOT } from './chunkgrid.js';
 import { fillMacro, fillMacroG, inWindow } from './chunkFill.js';
@@ -248,10 +249,11 @@ const mkMat = () => {
 };
 /* the ground look (rock, snow, relief) for the macro chunks and, with win, for the 450 m window: one rule, so their edge does not show. win: snowMat keeps its own snow normal
    map, coat and glow on snow, and has no canopy tier (no cf attribute).
-   tr: colour only, for the path tracer's map (tracer.js): a uniform with the render camera's position; the light is left to the tracer (no baked sun shadow or steep-face shade) */
+   tr: for the path tracer's maps (tracer.js; the colour, and the normal as m.bakeNormalView): a uniform with the render camera's position; the light is left to the tracer (no baked sun shadow or steep-face shade) */
 /* bake prefilter means (tools/graph/macro-bakefilter-check.mjs checks them): the average of the term that fades to it when its period is under ~2 texels of the tracer's bake */
 const BF_lich = 0.0334, BF_wet = 0.0115, BF_jh = 0.3253;
-export const groundNodes = (m, win, tr, tx) => {
+export const groundNodes = (m, win, tr, tx, px) => {
+ /* px (with tx): what one pixel of the render covers at 1 m of distance: the bump's strength follows the pixel, not the bake's texel (tracerNormal.js BUMP) */
  /* tx: the bake's texel size in m (a uniform, tracer.js): a term finer than ~2 texels is one sample per texel (aliasing the denoiser then guesses at), so it fades to its mean over 2-4 texels of its period; Live has none */
  const toMean = (v, mean, per) => (tx ? mix(float(mean), v, smoothstep(tx.mul(2), tx.mul(4), float(per))) : v);
  /* bare rock (field.js layerCol: faces over ~40 deg and wind-scoured crests shed their snow): where the layer tint is rock or scree (luminance < 0.5-0.64,
@@ -559,7 +561,7 @@ export const groundNodes = (m, win, tr, tx) => {
   snowC = vc.max(0.93).div(vc.max(1e-3)); // snow is white whatever the layer tint under it
  /* the relief of the beds and joints comes and goes over 50 to 200 m of the face (sines, no noise read) */
  const bedR = P.x.div(29).add(yL.div(43).sin().mul(1.5)).sin().add(P.z.div(33).add(1).sin()).mul(0.4).add(0.6).clamp(0.3, 1);
- const nb = bumpMap(hgt.add(rip.mul(0.05).mul(rk)) /* upright streaks: for rock, on a snow bank they read as a curtain */.add(cA.b.mul(0.55).mul(fd(150, 900)).add(cB.b.mul(1.6).mul(fd(700, 4000)).mul(cBw)).add(cC.b.mul(4).mul(smoothstep(300, 1500, dist)).mul(fd(4000, 9000))).add(cM.b.mul(1.2).mul(cMw)).mul(rk).mul(bedR)).add(td.mul(0.22).mul(rk)), 3);
+ const nb = bumpMap(hgt.add(rip.mul(0.05).mul(rk)) /* upright streaks: for rock, on a snow bank they read as a curtain */.add(cA.b.mul(0.55).mul(fd(150, 900)).add(cB.b.mul(1.6).mul(fd(700, 4000)).mul(cBw)).add(cC.b.mul(4).mul(smoothstep(300, 1500, dist)).mul(fd(4000, 9000))).add(cM.b.mul(1.2).mul(cMw)).mul(rk).mul(bedR)).add(td.mul(0.22).mul(rk)), tx ? dist.mul(px).div(tx).clamp(BUMP_LIM[0], BUMP_LIM[1]).mul(BUMP) : 3);
  const toV = v => cameraViewMatrix.mul(vec4(v, 0)).xyz; /* a difference of normals must keep its length: transformNormalToView normalises, so every tilt became a unit push and a tilt that faded to 0 became NaN (no direct light on any ground past the fades) */
  const fN = toV(vec3(fs.x.negate(), 1, fs.y.negate()).normalize().sub(normalWorld)).mul(smoothstep(250, 700, dist));
  /* the sum of the world tilts is capped (1.2 near, 0.3 from 2.5 km): a face turned from the sun must not be lit by a tilt that is only there to give it grain, and in grazing light a big tilt at a pixel flips its shade */
@@ -583,6 +585,8 @@ export const groundNodes = (m, win, tr, tx) => {
  if (sunOnly) m.receivedShadowNode = sh => sh.mul(sunG(texture(shTex)));
  const sunF = tr ? float(1) : shade(texture(shTex), sunOnly).mul(farTreeShadow({ sh: texture(shTex), pm: vec2(positionWorld.x.add(wxu), positionWorld.z.add(wzu)), ps: positionWorld.xz, n: normalWorld, dist: length(positionWorld.xz.sub(cameraPosition.xz)), sunD: sunU, shadowK })), steepF = tr ? float(1) : slopeF();
   m.normalNode = win ? mix(materialNormal, rn0, smoothstep(0, 0.5, rockD)).add(snowRel).add(floorRel).normalize() : mix(rn0.add(snowRel).add(floorRel), transformNormalToView(rv.nrm), rw).normalize(); /* water lies flat */
+ /* the tracer's normal map: the same without the cut at the terminator (rnC): the tracer casts the shadow itself and the map holds no sun */
+ if (tr) m.bakeNormalView = mix((NOREL ? nb : rnR).add(snowRel).add(floorRel), transformNormalToView(rv.nrm), rw).normalize();
  if (!win) m.roughnessNode = mix(mix(float(0.85), mix(float(0.97), float(0.62), hardS), rockD.oneMinus().mul(0.7)), rv.rough, rw); /* rv.rough: 0.05 plus the slope variance of the ripples too small for the pixel (riverPaint.js) */
  /* window: Live owns the emissive (snow glow, sparkle); it scales with the diffuse colour, so it is dark on rock by itself */
  if (!win && !tr) m.emissiveNode = sssN.mul(bare.oneMinus());

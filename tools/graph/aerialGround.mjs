@@ -9,6 +9,7 @@ import path from 'path';
 import { pathToFileURL } from 'url';
 import * as THREE from 'three';
 import { tsl, input, compile, texDirty } from './tslcpu.mjs';
+import { BUMP, BUMP_LIM } from '../../src/macro/tracerNormal.js';
 const SUN0 = { azim: 300, elev: 50, intensity: 3 };
 /* photo: the rock photos themselves (linear, top row last as three.js uploads them), read with Python's Pillow, and the bump map their heights make: three.js BumpMapNode (MIT, Copyright (c) 2010-2026 three.js authors): the height's step to the
    next pixel, on tangents of length 1 */
@@ -20,7 +21,7 @@ const photoOf = (f, srgb) => {
 };
 const bump = (n, p) => (h, k = 1) => { const { dFdx, dFdy } = tsl, sx = dFdx(p).normalize(), sy = dFdy(p).normalize(), r1 = sy.cross(n), r2 = n.cross(sx), det = sx.dot(r1); return det.abs().mul(n).sub(det.sign().mul(r1.mul(dFdx(h).mul(k)).add(r2.mul(dFdy(h).mul(k))))).normalize(); };
 /* patch = [[text, other text]] to try in chunks.js. scene = a scene file (tools/headless/scene.mjs): its sun and world settings; terms = names of nodes inside groundNodes to put out as well (w.run gives them under their name) */
-export async function world(root, { con, scene, terms = [], photo = false, patch = [] } = {}) {
+export async function world(root, { con, scene, terms = [], photo = false, patch = [], view = { tanV: 0.486, h: 799 } } = {}) {
  const SUN = { ...SUN0, ...(scene?.s?.sun ?? {}) };
  const U = f => import(pathToFileURL(path.join(root, 'src/macro', f)).href), J = f => JSON.parse(fs.readFileSync(path.join(root, 'src/macro/presets', f), 'utf8'));
  const [H, SM, CV, SH, FI, RL, FC, TR, FCo] = await Promise.all(['height.js', 'sample.js', 'canopy.js', 'shadow.js', 'fine.js', 'riverLine.js', 'farShadowCore.js', 'trees.js', 'forestCore.js'].map(U)), UT = await import(pathToFileURL(path.join(root, 'src/lib/util.js')).href);
@@ -36,7 +37,7 @@ export async function world(root, { con, scene, terms = [], photo = false, patch
  const cf = path.join(os.tmpdir(), `fs-canopy-${key.toString(16)}.bin`);
  let map; if (fs.existsSync(cf)) map = new Uint8Array(fs.readFileSync(cf)); else fs.writeFileSync(cf, map = job());
  /* the camera's constants (set by view()) */
- const cam = { tanV: 0.486, h: 799 }, camP = tsl.uniform(new THREE.Vector3());
+ const cam = view, camP = tsl.uniform(new THREE.Vector3());
  const T = Object.create(THREE); T.TextureLoader = class { load(u) { const pic = photo && /rock/.test(u) && photoOf(path.join(root, 'assets', u), /cliff_pack/.test(u)); if (pic) return { image: pic, generateMipmaps: true }; return { image: null, stub: /nor_pack/.test(u) ? [0.5, 0.5, 0.6, 1] : /pack/.test(u) ? [0.277, 0.2773, 0.5, 1] : [0.5, 0.5, 1, 1] }; } };
  /* the tree shapes: height at scale 1 and half widths per tenth of it, of the grown trees */
  const SPJ = JSON.parse(fs.readFileSync(path.join(root, 'src/gen/forestSpecies.json'), 'utf8')).species, YH = JSON.parse(fs.readFileSync(path.join(root, 'src/gen/treeForms.json'), 'utf8')).young, CRJ = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../../src/macro/presets/crowns.json'), 'utf8')).shapes;
@@ -47,7 +48,7 @@ export async function world(root, { con, scene, terms = [], photo = false, patch
   macro, mx, onMacro: noop, onShade: noop, onCrowns: noop, CROWNS: CV.CROWNS, CM: CV.CM, SIDE: CV.SIDE, REACH: CV.REACH, NF: FI.NF, FCELL: FI.FCELL, FR: FI.FR, blur: FI.blur, N: H.N, HALF: H.HALF, CELL: H.CELL, plain: H.plain, bakeField: RL.bakeField, FS: FCo.FS ?? FC.FS, LOD, LOOK, sstep: UT.sstep,
   sssN: tsl.vec3(0, 0, 0), sunU: tsl.vec3(...sun), shadowK: uni(1 - (1 - LOOK.shadow) * Math.min(1, SUN.intensity)), AS: { sun: SUN, wind: { dir: 0 } }, sun: { target: { position: new THREE.Vector3() } }, MF: { lyr: null }, ASSETS: '',
   floorNodes: () => ({ rel: tsl.vec3(0, 0, 0), dk: tsl.float(0), lit: tsl.float(0) }), SK: { mean: 0.93, window: 0.5, steepCut: 0.35, ribCut: 0.5 }, skyK: uni(1), skyKnum: () => 1, skyTexAt: () => tsl.float(1), skyTexPoint: () => tsl.float(1), skyOcc: () => tsl.float(1), multiBounce: v => v, skyLitFactor: () => tsl.float(1),
-  footMul: () => tsl.vec3(1, 1, 1), localStorage: { getItem: () => null }, fetch: () => Promise.reject(new Error('no photo')), CW: null };
+  footMul: () => tsl.vec3(1, 1, 1), localStorage: { getItem: () => null }, fetch: () => Promise.reject(new Error('no photo')), CW: null, BUMP, BUMP_LIM };
  const load = (f, names, extra, cut) => {
   let s = fs.readFileSync(path.join(root, 'src/macro', f), 'utf8').replace(/\r\n/g, '\n'); if (cut) s = s.slice(0, s.indexOf(cut));
   if (f === 'chunks.js' && terms.length) s = s.replace('  m.lqSky = occ;\n }\n return m;', `  m.lqSky = occ;\n }\n m.T = { ${terms.join(', ')} };\n return m;`);
