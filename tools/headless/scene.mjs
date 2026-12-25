@@ -8,6 +8,7 @@
  *             render: the app's Render mode (path tracer), --spp samples a pixel (default 64).
  *             editor: the editor view. --w / --h are the box the picture is fitted into at the scene's aspect.
  *   --pick x,y;x,y  prints what stands at these pixels of the picture (--w x --h): object, distance, point, slope. With --preset draft
+ *   --dump dir  writes the ground as the app has it, for node tools: every plain mesh over 1000 points (world positions .f32, index .u32), the terrain and world settings (state.json, meshes.json)
  * Every frame is followed by a rest (--rest ms, default 80), so the card is never driven flat out. It uses the GPU: one run at a time.
  * Prints the camera it used, ready to paste back. Default output: shots/render/<scene>.png. Exit 1: bad input or the render failed.
  */
@@ -176,6 +177,28 @@ if (a.includes('--pick')) {
    return `${path.join('/')} [${k.object.geometry?.attributes?.position?.count} pts${k.instanceId != null ? ', instance ' + k.instanceId : ''}] at ${k.distance.toFixed(1)} m (${k.point.toArray().map(v => v.toFixed(1)).join(', ')}) slope ${n ? ((Math.acos(Math.min(1, Math.abs(n.y))) * 180) / Math.PI).toFixed(0) : '?'}`;
   }).join('\n   ') || 'nothing'));
  }
+}
+if (a.includes('--dump')) {
+ const dir = resolve(opt('dump')), list = [];
+ mkdirSync(dir, { recursive: true });
+ let root = pcam;
+ while (root.parent) root = root.parent;
+ if (!root.children.length) root = fs.scene;
+ root.updateMatrixWorld(true);
+ root.traverseVisible(o => {
+  const g = o.geometry, at = g?.attributes?.position;
+  if (!o.isMesh || o.isInstancedMesh || g.isInstancedBufferGeometry || !at?.array || at.count < 1000 || list.length > 400) return;
+  const P = new Float32Array(at.count * 3), v = new THREE.Vector3(), n = list.length, path = [];
+  for (let i = 0; i < at.count; i++) v.fromBufferAttribute(at, i).applyMatrix4(o.matrixWorld).toArray(P, i * 3);
+  for (let q = o; q; q = q.parent) path.unshift(q.name || q.userData?.kind || q.type);
+  writeFileSync(`${dir}/${n}.pos.f32`, new Uint8Array(P.buffer));
+  if (g.index) writeFileSync(`${dir}/${n}.idx.u32`, new Uint8Array(Uint32Array.from(g.index.array).buffer));
+  list.push({ n, path: path.join('/'), points: at.count, tris: (g.index?.count ?? at.count) / 3, attributes: Object.keys(g.attributes) });
+ });
+ writeFileSync(dir + '/meshes.json', JSON.stringify(list, null, 1));
+ const s = fs.S();
+ writeFileSync(dir + '/state.json', JSON.stringify({ state: s, macroWorld: fs.macro?.world ?? null, camera: pcam.position.toArray() }, null, 1));
+ say(`dumped ${list.length} meshes to ${dir}`);
 }
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, png);
