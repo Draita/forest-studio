@@ -175,6 +175,23 @@ function shadeCards(r, Q, con, snow, top, tint = [0.74, 0.76, 0.86]) {
   let cz = 0;
   for (let e = 0; e < Q; e++) (cx += P[3 * (i0 + e)] / Q), (cy += P[3 * (i0 + e) + 1] / Q), (cz += P[3 * (i0 + e) + 2] / Q);
   const c = Math.min(1, Math.hypot(cx, cz) / crownR(cx, cy));
+  if (con) {
+   /* crown-rounded normals (gen/trees.js treeGeo blends .45 own + .55 outward): a card lit by its own flat normal read as one lit or dark leaf. Here .25 own (turned to the outward side) + .75 the crown's outward-and-up direction */
+   const hr = Math.hypot(cx, cz) || 1,
+    ox = cx / hr,
+    oy = 0.3 * hr + 0.05,
+    oz = cz / hr,
+    ol = Math.hypot(ox, oy, oz);
+   for (let e = 0; e < Q; e++) {
+    const k = 3 * (i0 + e),
+     sg = NY[k] * ox + NY[k + 1] * oy + NY[k + 2] * oz < 0 ? -1 : 1,
+     nx = 0.25 * sg * NY[k] + (0.75 * ox) / ol,
+     ny = 0.25 * sg * NY[k + 1] + (0.75 * oy) / ol,
+     nz = 0.25 * sg * NY[k + 2] + (0.75 * oz) / ol,
+     nl = Math.hypot(nx, ny, nz) || 1;
+    (NY[k] = nx / nl), (NY[k + 1] = ny / nl), (NY[k + 2] = nz / nl);
+   }
+  }
   const z = con ? bough(cx, cy, cz, q, 1) : hs(q * 7 + 1);
   const br = sst(0.6, 0.3, c) * (0.3 + 0.7 * (con ? bough(cx, cy, cz, q, 9) : (z * 7.31) % 1));
   for (let e = 0; e < Q; e++) {

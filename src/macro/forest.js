@@ -4,7 +4,7 @@
 // Main-thread work per frame is capped at BUDGET_MS: result intake, then the culling plan (a diff against the active set).
 import * as THREE from 'three/webgpu';
 import { Fn, positionPrevious, positionGeometry, vertexColor, materialColor, normalWorld, attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, normalMap, normalize, fwidth, log2, select, normalView, screenCoordinate, hash, frameId, instanceColor } from 'three/tsl';
-import { potential, thresholdFor, thresholdAt, bakeSnow, snowCard, SHARE, CLUMP, SNOW_LIN, COVER_W } from './pineSnow.js';
+import { potential, thresholdFor, thresholdAt, bakeSnow, snowCard, SHARE, CLUMP, SNOW_LIN, COVER_W, knots, potMips } from './pineSnow.js';
 import { LODK, lodGeo, noFoot, slimFoot, snowLOD } from '../gen/lod.js';
 import FW from './forestWorker.js?worker&inline';
 import { macro, onMacro } from './world.js';
@@ -238,12 +238,9 @@ const snowData = map => {
   g.drawImage(im, 0, 0);
   d = g.getImageData(0, 0, w, h).data;
  }
- const pot = potential(d, w, h), pd = new Uint8Array(w * h * 4);
- for (let i = 0; i < w * h; i++) {
-  pd[i * 4] = pd[i * 4 + 1] = pd[i * 4 + 2] = Math.round(pot.P[i] * 255);
-  pd[i * 4 + 3] = 255;
- }
- e = { d, w, h, pot, hi: thresholdFor(pot, SHARE[0]), lo: thresholdFor(pot, SHARE[1]), potTex: likeMap(map, pd, w, h, THREE.NoColorSpace) };
+ const pot = potential(d, w, h), hi = thresholdFor(pot, SHARE[0]), lo = thresholdFor(pot, SHARE[1]), T = knots(hi, lo), mips = potMips(pot.P, pot.al, w, h, T);
+ e = { d, w, h, pot, hi, lo, T, potTex: likeMap(map, mips[0].data, w, h, THREE.NoColorSpace) };
+ if (im.data) Object.assign(e.potTex, { mipmaps: mips, generateMipmaps: false, minFilter: THREE.LinearMipmapLinearFilter, needsUpdate: true }); /* the potential gets its own mips (mean cover at four thresholds): without them a minified card read one texel per pixel, a white speck every 3 to 6 px */
  SNOWD.set(map, e);
  return e;
 };
@@ -280,7 +277,10 @@ export const snowCardPT = (m, geo) => {
 const coverAt = (e, thr) => {
  const p = positionGeometry, clump = sin(p.x.mul(2.3).add(p.y.mul(1.1))).add(sin(p.y.mul(3.1).sub(p.z.mul(1.7)))).add(sin(p.z.mul(2.7).add(p.x.mul(1.3)).add(2))).div(3),
   t = thr.sub(clump.mul(CLUMP));
- return smoothstep(t, t.add(COVER_W), texture(e.potTex, uv()).r);
+ /* a minified card reads the mean cover over its pixel's texels (pineSnow.js potMips): four thresholds in the channels as sqrt, this tree's between its two nearest. Mip 0 is the cover of the texel, as it was */
+ const q = texture(e.potTex, uv()), T = e.T, u = t.sub(T[0]).div(T[3] - T[0]).mul(3).clamp(0, 3), w = i => float(1).sub(u.sub(i).abs()).max(0);
+ const c = q.x.mul(w(0)).add(q.y.mul(w(1))).add(q.z.mul(w(2))).add(q.w.mul(w(3)));
+ return c.mul(c);
 };
 /* the cards' vertex colours carry the needles' green and the crown's shade: snow keeps the shade, the green is divided out (it came out teal) */
 const greyOf = m => {
