@@ -6,7 +6,7 @@
    Both are off (FVK = CLD = 0, the shaders' results unchanged) when the world is off. Pure data + uniforms; world.js publish fills them. */
 import * as THREE from 'three/webgpu';
 import { uniform, texture, vec2, float, mix, renderGroup } from 'three/tsl';
-import { makeCoverData, WAVE, buildFar, FN, FH, FB0, FB1 } from './cloudLayer.js';
+import { makeCoverData, coverMean, WAVE, WLO, WHI, buildFar, FARK, FN, FH, FB0, FB1 } from './cloudLayer.js';
 import { N, CELL, HALF } from './height.js';
 
 export const VN = 128, /* low-pass texture size over the macro world (78 m texels) */
@@ -31,16 +31,23 @@ export const FVK = rU(0), /* valley fog on (1) / off (0) */
  FVO = rU(0), /* the low-pass at the camera target (scene y): the offset there is 0, so the fog by the camera is as before */
  FVW = rU(new THREE.Vector2()), /* window centre in macro coordinates (wx, wz) */
  CLD = rU(0), /* low-cloud extinction (1/m) at full cover, 0 = off */
+ CLV = rU(new THREE.Vector4()), /* the lowest and highest low-passed land (altitude minus L0): near (x, y), far (z, w): the band's possible range */
  CLY = rU(new THREE.Vector2(1e5, 1e5)); /* the cloud band, scene y */
 
 /* the fog layer's shift (m) at a scene xz (TSL vec2), from the uniforms given (the froxel passes its mirrors) */
 export const valleyOff = (xz, u = { FVK, FVO, FVW }) => texture(valleyTex, xz.add(u.FVW).add(HALF).div(2 * HALF)).r.sub(u.FVO).mul(u.FVK);
 /* cloud cover 0..1 at a scene xz: patches, about 45 % of the sky covered */
 export const cloudCover = xz => texture(cloudTex, xz.div(CLT)).r.smoothstep(0.47, 0.62);
+export const CMEAN = coverMean(cData); /* the mean cover: a segment much longer than the cover's pattern reads this, not one sample */
+/* cover and base/top for a segment of length L (m): beyond the pattern size (1.5 - 6 km) the cover goes to its mean and the waves to zero by length */
+export const softOf = L => L.sub(1500).div(4500).clamp(0, 1).smoothstep(0, 1);
+export const cloudCoverSoft = (xz, soft) => mix(cloudCover(xz), float(CMEAN), soft);
+/* the ray's range of heights where the band can be at all (scene y): the nominal band widened by the waves' extremes and the land's low-pass range seen from the camera target (FVO) */
+export const cloudYRange = () => ({ lo: CLY.x.sub(WLO).add(CLV.x.sub(FVO).min(CLV.z.sub(FVO).mul(FARK)).min(0).mul(WAVE.vb)), hi: CLY.y.add(WHI).add(CLV.y.sub(FVO).max(CLV.w.sub(FVO).mul(FARK)).max(0).mul(WAVE.vt)) });
 /* cloud density profile across the band, 0..1 (a smooth bump, thickest in the middle) */
 /* the band's base and top at a scene xz (cloudLayer.js boundsAt): broad waves, lumps, a ragged top, and the band follows the broad land (vo = valleyOff there); u.CLY = the nominal band */
-const wv = (xz, a) => texture(cloudTex, xz.div(CLT).mul(a[2]).add(vec2(a[0], a[1]))).r.sub(0.5).mul(a[3] * 2);
-export const cloudBounds = (xz, vo, u = { CLY }) => { const b0 = u.CLY.x.add(wv(xz, WAVE.b1)).add(wv(xz, WAVE.b2)).add(vo.mul(WAVE.vb)); return { b0, b1: u.CLY.y.add(wv(xz, WAVE.t1)).add(wv(xz, WAVE.t2)).add(vo.mul(WAVE.vt)).max(b0.add(WAVE.minThick)) }; };
+const wv = (xz, a, soft = float(0)) => texture(cloudTex, xz.div(CLT).mul(a[2]).add(vec2(a[0], a[1]))).r.sub(0.5).mul(a[3] * 2).mul(float(1).sub(soft));
+export const cloudBounds = (xz, vo, u = { CLY }, soft = float(0)) => { const b0 = u.CLY.x.add(wv(xz, WAVE.b1, soft)).add(wv(xz, WAVE.b2, soft)).add(vo.mul(WAVE.vb)); return { b0, b1: u.CLY.y.add(wv(xz, WAVE.t1, soft)).add(wv(xz, WAVE.t2, soft)).add(vo.mul(WAVE.vt)).max(b0.add(WAVE.minThick)) }; };
 export const cloudBand = (y, bd) => { const t = y.sub(bd.b0).div(bd.b1.sub(bd.b0)).clamp(0, 1); return t.mul(t.oneMinus()).mul(4); };
 
 /* the far land's low-pass (the horizon ring, cloudLayer.js buildFar), altitude minus L0 like valleyTex */
@@ -52,7 +59,7 @@ farTex.needsUpdate = true;
 /* the valley offset the cloud band clings to: the near texture inside the 10 km square, the far one beyond (blended over 4.5 - 6 km from the square's centre) */
 export const cloudVo = (xz, u = { FVK, FVO, FVW }) => {
  const m = xz.add(u.FVW), t = m.abs().x.max(m.abs().y).sub(FB0).div(FB1 - FB0).clamp(0, 1), w = t.mul(t).mul(float(3).sub(t.mul(2)));
- return mix(valleyOff(xz, u), texture(farTex, m.add(FH).div(2 * FH)).r.sub(u.FVO).mul(u.FVK), w);
+ return mix(valleyOff(xz, u), texture(farTex, m.add(FH).div(2 * FH)).r.sub(u.FVO).mul(u.FVK).mul(FARK), w);
 };
 
 /* CPU side. lp = the low-passed macro heights (altitude, m) on the VN² grid, the same field the texture holds */
@@ -89,6 +96,7 @@ export const setAtmos = (g, wx = 0, wz = 0, L0 = 0, snowline = 1300, cloud = 0.5
  W0 = { wx, wz, L0 };
  if (lp) vData.set(lp.map(h => h - L0));
  if (g && hz) { fData.set(buildFar(hz, g, wx, wz).map(h => h - L0)); farTex.needsUpdate = true; } else if (g) { fData.fill(0); farTex.needsUpdate = true; }
+ if (lp) { let lo = 1e9, hi = -1e9, fl = 1e9, fh = -1e9; for (const h of lp) (lo = Math.min(lo, h - L0)), (hi = Math.max(hi, h - L0)); for (const h of fData) (fl = Math.min(fl, h)), (fh = Math.max(fh, h)); CLV.value.set(lo, hi, fl, fh); }
  valleyTex.needsUpdate = true;
  FVK.value = lp ? 1 : 0;
  FVW.value.set(wx, wz);

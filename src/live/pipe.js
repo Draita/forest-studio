@@ -14,7 +14,7 @@ import { screenProbes } from './screenprobes.js';
 import { camFx, cocPx, dofOn } from './camfx.js';
 import { multiBounceAO, SpecularAO_Lagarde } from './filament.js';
 import { FB0, FTOP, FKK, FOGD, FOGC, FOGH, FOGK, FOGCAP, FARK, BGF, BGD, BGS } from '../fog.js';
-import { valleyOff, cloudCover, cloudBounds, cloudVo, CLD, CLY } from '../macro/atmos.js';
+import { valleyOff, cloudCover, cloudBounds, cloudVo, cloudCoverSoft, softOf, cloudYRange, CLD, CLY } from '../macro/atmos.js';
 import { S } from '../state.js';
 import { FE, farForest, FOREST_TINT } from '../macro/farEdge.js';
 import { LQN, LQN0 } from './needleCut.js';
@@ -25,12 +25,15 @@ import LQ from './quality.json' with { type: 'json' }; /* Live tuning start valu
 const cloudOD = n => Fn(([cp, dir, t0, t1]) => {
  const tot = float(0).toVar(), F = t => t.mul(t).mul(2).sub(t.mul(t).mul(t).mul(4 / 3));
  If(CLD.greaterThan(0), () => {
+  /* only the ray's part inside the band's possible heights (cloudLayer.js clipBand), then the segments over that part */
+  const yr = cloudYRange(), dd = dir.y.abs().lessThan(1e-4).select(dir.y.lessThan(0).select(-1e-4, 1e-4), dir.y), u0 = yr.lo.sub(cp.y).div(dd), u1 = yr.hi.sub(cp.y).div(dd);
+  const s0 = max(t0, min(u0, u1)).toVar(), s1 = max(s0, min(t1, max(u0, u1))).toVar();
   for (let k = 0; k < n; k++) {
-   const a0 = t0.add(t1.sub(t0).mul(Math.pow(k / n, 1.5))).toVar(), b0t = t0.add(t1.sub(t0).mul(Math.pow((k + 1) / n, 1.5))).toVar(), tm = a0.add(b0t).mul(0.5).toVar(), xzm = cp.xz.add(dir.xz.mul(tm)).toVar();
+   const a0 = s0.add(s1.sub(s0).mul(Math.pow(k / n, 1.5))).toVar(), b0t = s0.add(s1.sub(s0).mul(Math.pow((k + 1) / n, 1.5))).toVar(), tm = a0.add(b0t).mul(0.5).toVar(), xzm = cp.xz.add(dir.xz.mul(tm)).toVar(), soft = softOf(b0t.sub(a0)).toVar();
    const ya = cp.y.add(dir.y.mul(a0)), yb = cp.y.add(dir.y.mul(b0t)), mm = ya.add(yb).mul(0.5).toVar(), h2 = yb.sub(ya).abs().mul(0.5).max(0.5).toVar();
-   const cb = cloudBounds(xzm, cloudVo(xzm)), c0 = cb.b0.toVar(), bw = cb.b1.sub(c0).toVar();
+   const cb = cloudBounds(xzm, cloudVo(xzm), { CLY }, soft), c0 = cb.b0.toVar(), bw = cb.b1.sub(c0).toVar();
    const ta = mm.sub(h2).sub(c0).div(bw).clamp(0, 1), tb = mm.add(h2).sub(c0).div(bw).clamp(0, 1);
-   tot.addAssign(CLD.mul(F(tb).sub(F(ta)).mul(bw).div(h2.mul(2))).mul(cloudCover(xzm)).mul(float(1).sub(tm.sub(15000).div(45000).clamp(0, 1))).mul(b0t.sub(a0)));
+   tot.addAssign(CLD.mul(F(tb).sub(F(ta)).mul(bw).div(h2.mul(2))).mul(cloudCoverSoft(xzm, soft)).mul(float(1).sub(tm.sub(15000).div(45000).clamp(0, 1))).mul(b0t.sub(a0)));
   }
  });
  return tot;
