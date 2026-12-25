@@ -7,6 +7,7 @@
  *   --preset  draft / good: the app's quick still (Live pipeline, jittered frames added up, film finish). live: one settled Live frame, no film finish.
  *             render: the app's Render mode (path tracer), --spp samples a pixel (default 64).
  *             editor: the editor view. --w / --h are the box the picture is fitted into at the scene's aspect.
+ *   --pick x,y;x,y  prints what stands at these pixels of the picture (--w x --h): object, distance, point, slope. With --preset draft
  * Every frame is followed by a rest (--rest ms, default 80), so the card is never driven flat out. It uses the GPU: one run at a time.
  * Prints the camera it used, ready to paste back. Default output: shots/render/<scene>.png. Exit 1: bad input or the render failed.
  */
@@ -153,6 +154,28 @@ if (a.includes('--debug')) { let m = [0, 0, 0, 0]; for (let i = 0; i < img.data.
 const cv = createCanvas(img.width, img.height);
 cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(img.data.buffer), img.width, img.height), 0, 0);
 png = cv.toBuffer('image/png');
+}
+if (a.includes('--pick')) {
+ const ray = new THREE.Raycaster();
+ let root = pcam;
+ while (root.parent) root = root.parent;
+ if (!root.children.length) root = fs.scene;
+ ray.layers.enableAll();
+ ray.far = 20000;
+ pcam.updateMatrixWorld();
+ for (const p of opt('pick').split(';')) {
+  const [x, y] = p.split(',').map(Number);
+  ray.setFromCamera({ x: (x / W) * 2 - 1, y: 1 - (y / H) * 2 }, pcam);
+  let h = [];
+  root.traverseVisible(o => { if (o.isMesh) try { o.raycast(ray, h); } catch {} });
+  h = h.sort((u, v) => u.distance - v.distance).slice(0, 4);
+  say(`pick ${x},${y}: ` + (h.map(k => {
+   const path = [];
+   for (let o = k.object; o; o = o.parent) path.unshift(o.name || o.userData?.kind || o.type);
+   const n = k.face?.normal.clone().transformDirection(k.object.matrixWorld);
+   return `${path.join('/')} [${k.object.geometry?.attributes?.position?.count} pts${k.instanceId != null ? ', instance ' + k.instanceId : ''}] at ${k.distance.toFixed(1)} m (${k.point.toArray().map(v => v.toFixed(1)).join(', ')}) slope ${n ? ((Math.acos(Math.min(1, Math.abs(n.y))) * 180) / Math.PI).toFixed(0) : '?'}`;
+  }).join('\n   ') || 'nothing'));
+ }
 }
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, png);
