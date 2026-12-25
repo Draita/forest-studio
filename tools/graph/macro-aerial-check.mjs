@@ -1,10 +1,11 @@
 /* node tools/graph/macro-aerial-check.mjs [root] [part] : the three faults of a picture from the air, as numbers (no GPU: aerialGround.mjs runs the ground shader's own source at the pixel's true footprint). root = another checkout (or -).
-   Parts, each a check of its own of about a minute: pits, river, tone-300, tone-500, tone-700 ... tone-2500 (the distances from there on; each starts with the last one of the part before it, for the step between them), lattice, shimmer. Without a part all of them run side by side.
+   Parts, each a check of its own of about a minute: pits, river, tone-300, tone-500, tone-700 ... tone-2500 (the distances from there on; each starts with the last one of the part before it, for the step between them), lattice, low, shimmer. Without a part all of them run side by side.
    1. no lattice: pits of the 20 m height grid that stand in rows, and the strongest regular wave in the holes of a closed painted stand on level ground (peak of the holes' power spectrum over its mean: 1 = the same
       everywhere, pure chance gives about ln(number of waves));
    2. the forest's tone: a stand as Live draws it (thinned, fading trees over the painted canopy) against the same stand with every tree and no paint, at each distance of the hand-over;
    3. the river: the water a stream shows in all has to stay the same as the pixel grows, its darkest pixel has to fall with the stream's width in pixels, and part of its length is closed;
-   4. shimmer: what one sample a pixel misses of the far ground. */
+   4. shimmer: what one sample a pixel misses of the far ground;
+   5. a low view (11 degrees, a valley from the slope above it): an open wood keeps snow between its clumps, and the clumps are not pressed into streaks. */
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -12,7 +13,7 @@ import { execFileSync } from 'child_process';
 import { world, camera, heights, march, shade, splat } from './aerialGround.mjs';
 import { texDirty } from './tslcpu.mjs';
 import { runParts } from './parts.mjs';
-const HERE = process.argv[2] && process.argv[2] !== '-' ? process.argv[2] : path.join(import.meta.dirname, '../..'), root = path.resolve(HERE), part = process.argv[3], DIST = [300, 400, 500, 600, 700, 850, 1000, 1150, 1300, 1450, 1600, 1750, 1900, 2050, 2200, 2350, 2500, 2650, 2800, 3500], TONE = Object.fromEntries(DIST.flatMap((d, i) => (i % 2 || i > 17 ? [] : [['tone-' + d, i === 16 ? DIST.slice(16) : DIST.slice(i, i + 3)]]))), PARTS = [...Object.keys(TONE), 'shimmer', 'lattice', 'river', 'pits'];
+const HERE = process.argv[2] && process.argv[2] !== '-' ? process.argv[2] : path.join(import.meta.dirname, '../..'), root = path.resolve(HERE), part = process.argv[3], DIST = [300, 400, 500, 600, 700, 850, 1000, 1150, 1300, 1450, 1600, 1750, 1900, 2050, 2200, 2350, 2500, 2650, 2800, 3500], TONE = Object.fromEntries(DIST.flatMap((d, i) => (i % 2 || i > 17 ? [] : [['tone-' + d, i === 16 ? DIST.slice(16) : DIST.slice(i, i + 3)]]))), PARTS = [...Object.keys(TONE), 'shimmer', 'lattice', 'low', 'river', 'pits'];
 if (!part) { await world(root); /* makes the canopy map all parts read */ await runParts(process.argv[1], [root], PARTS); process.exit(); }
 if (!PARTS.includes(part)) throw new Error(`no part ${part}: ${PARTS.join(', ')}`);
 const w = await world(root), M = heights(w), lum = (a, o = 0) => 0.2126 * a[o] + 0.7152 * a[o + 1] + 0.0722 * a[o + 2];
@@ -63,14 +64,15 @@ if (part.startsWith('tone')) {
  if (D[0] >= 1900) ok('forest tone at the hand-over', worst(far.filter(i => D[i] >= 1900)) < 0.1, `1900 to 2800 m within ${(worst(far.filter(i => D[i] >= 1900)) * 100).toFixed(1)} % (at most 10)`);
  ok('no ring of another tone', Math.max(...st) < 0.06, `from one distance to the next (100 to 150 m), ${D[0]} to ${Math.min(2800, D.at(-1))} m, the tone against every tree changes by at most ${(Math.max(...st) * 100).toFixed(1)} % (at most 6), at ${D[st.indexOf(Math.max(...st))]} m`);
 }
-/* 1b. level ground, a closed conifer stand everywhere, sun: only the canopy's own noise is left */
+/* 1b. level ground, a closed conifer stand everywhere, sun: only the canopy's own noise is left. Sampled as the picture shows it (the step along the view as much longer as the view shortens it): rows on the screen are the fault, and so are
+   streaks (a grain that is round on the ground lies pressed flat there); the grain itself is stretched along the view on purpose */
 if (part === 'lattice') {
  for (const k of ['grTex', 'fnTex']) { const d = w.tex[k].image.data; d.fill(d instanceof Uint8Array ? 128 : 0); texDirty(w.tex[k]); }
  const G = w.tex.shTex.image.data; for (let i = 0; i < G.length; i += 4) G[i] = 255, G[i + 1] = 190, G[i + 2] = 255, G[i + 3] = 0; texDirty(w.tex.shTex);
  const res = [];
  for (const D of [3000, 4500]) {
   w.camP.value.set(0, 1500, -D); const n = 160, st = 7, F = new Float64Array(n * n), pf = Math.hypot(D, 1500) * 2 * 0.486 / 799; let mean = 0;
-  for (let s = 0; s < n * n; s += 512) { const p = [0, 1, 2].map(() => new Float64Array(1536)), q = [0, 1, 2].map(() => new Float64Array(1536)); for (let i = 0; i < 512; i++) for (let l = 0; l < 3; l++) { const k = Math.min(n * n - 1, s + i), o = i + l * 512; p[0][o] = (k % n - n / 2) * st + (l === 1 ? pf : 0); p[2][o] = (Math.floor(k / n) - n / 2) * st + (l === 2 ? pf / 0.4 : 0); q[1][o] = 1; } const r = w.run({ p, nw: q }, 512); for (let i = 0; i < Math.min(512, n * n - s); i++) F[s + i] = lum([0, 1, 2].map(k => (r.col[k] ?? r.col[0])[i])); }
+  for (let s = 0; s < n * n; s += 512) { const p = [0, 1, 2].map(() => new Float64Array(1536)), q = [0, 1, 2].map(() => new Float64Array(1536)); for (let i = 0; i < 512; i++) for (let l = 0; l < 3; l++) { const k = Math.min(n * n - 1, s + i), o = i + l * 512; p[0][o] = (k % n - n / 2) * st + (l === 1 ? pf : 0); p[2][o] = (Math.floor(k / n) - n / 2) * st * D / 1500 + (l === 2 ? pf / 0.4 : 0); q[1][o] = 1; } const r = w.run({ p, nw: q }, 512); for (let i = 0; i < Math.min(512, n * n - s); i++) F[s + i] = lum([0, 1, 2].map(k => (r.col[k] ?? r.col[0])[i])); }
   const srt = Float64Array.from(F).sort(), thr = srt[Math.floor(n * n * 0.9)]; for (let i = 0; i < n * n; i++) mean += F[i] = F[i] > thr ? 1 : 0; mean /= n * n;
   /* power of every wave longer than 16 m, smoothed by nothing: rows of holes stand out as single tall peaks */
   const K = Math.floor(n * st / 16), row = new Float64Array(n * (K + 1) * 2); let sum = 0, cnt = 0, top = [0]; const P = [];
@@ -81,6 +83,19 @@ if (part === 'lattice') {
   res.push([D, top, Math.log(P.length)]);
  }
  ok('no lattice in the painted stands', res.every(([, t, l]) => t[0] < l * 1.8), res.map(([D, t, l]) => `${D} m: strongest wave ${t[0].toFixed(1)} x the mean (${t[1].toFixed(0)} m, ${t[2].toFixed(0)} degrees), chance ${l.toFixed(1)}`).join('; '));
+}
+/* 5. level ground, a wood that covers 30 % from above, half conifer, one sample a screen pixel. Closed to one flat tone it is the grey smear of the valley floors; streaks = how much longer the pattern holds on along a pixel row than down a column */
+if (part === 'low') {
+ for (const k of ['grTex', 'fnTex']) { const d = w.tex[k].image.data; d.fill(d instanceof Uint8Array ? 128 : 0); texDirty(w.tex[k]); }
+ const G = w.tex.shTex.image.data; for (let i = 0; i < G.length; i += 4) G[i] = 255, G[i + 1] = 77, G[i + 2] = 128, G[i + 3] = 0; texDirty(w.tex.shTex);
+ const cot = 1 / Math.tan(11 * Math.PI / 180), n = 128, res = [];
+ for (const D of [3000, 4200]) {
+  const pf = Math.hypot(D, D / cot) / 1200, F = new Float64Array(n * n); w.camP.value.set(0, D / cot, -D); /* 1200 pixels a radian: 35 mm lens */
+  for (let s = 0; s < n * n; s += 512) { const p = [0, 1, 2].map(() => new Float64Array(1536)), q = [0, 1, 2].map(() => new Float64Array(1536)); for (let i = 0; i < 512; i++) for (let l = 0; l < 3; l++) { const k = s + i, o = i + l * 512; p[0][o] = (k % n - n / 2 + (l === 1)) * pf; p[2][o] = (Math.floor(k / n) - n / 2 + (l === 2)) * pf * Math.hypot(1, cot); q[1][o] = 1; } const r = w.run({ p, nw: q }, 512); for (let i = 0; i < 512; i++) F[s + i] = lum([0, 1, 2].map(k => (r.col[k] ?? r.col[0])[i])); }
+  const m = F.reduce((a, b) => a + b, 0) / n / n, v = F.reduce((a, b) => a + (b - m) ** 2, 0) / n / n, cor = (a, b) => { let c = 0, k = 0; for (let y = 0; y < n - b; y++) for (let x = 0; x < n - a; x++) c += (F[y * n + x] - m) * (F[(y + b) * n + x + a] - m), k++; return c / k / v; }, len = f => { let i = 1; while (i < 40 && f(i) > 0.4) i++; const a = f(i - 1), b = f(i); return i - 1 + (a - 0.4) / Math.max(1e-6, a - b); };
+  res.push([D, F.filter(v => v > 0.4).length / n / n, len(i => cor(i, 0)) / len(i => cor(0, i))]);
+ }
+ ok('an open wood in a low view', res.every(([, s, r]) => s > 0.12 && r < 2), res.map(([D, s, r]) => `${D} m: snow in ${(s * 100).toFixed(0)} % of the pixels (at least 12), the pattern ${r.toFixed(1)} times as wide as high (at most 2)`).join('; '));
 }
 /* 4. shimmer: the ground of the aerial picture (macro-aerial-look.mjs, a slope of stands and clearings about 3 km away) with one sample a pixel, as the card draws it, against nine: what differs is what flickers as the camera moves */
 if (part === 'shimmer') {

@@ -318,7 +318,6 @@ export const groundNodes = (m, win, tr, tx) => {
      doubling series, cross-faded by the pixel's footprint on this slope (the mean of its length and its width: by the length alone a low view drew streaks four times as wide as high), both fixed in the world, so it is grain at any distance and does not crawl. Turned 37 degrees off the grid, cut between the noise's own lattice planes,
      where it is zero (the 38 m noise that stood here lay square on the map: rows of round holes 38 m apart), and bent by 0.4 of a cell: where one octave rules, its straight rows of cells showed as waves 16 and 32 m apart. Under it a 90 m swing (CL.edge) for the stand edges, faded out before it is a few pixels */
   farC = dCam.greaterThan(FD[0]), /* cov is exactly 0 up to FD[0]: the crown's noises are only drawn past it */
-  Qx = Pm.x.mul(0.8).sub(Pm.z.mul(0.6)), Qz = Pm.x.mul(0.6).add(Pm.z.mul(0.8)),
   sinV = dot(vec3(gr.x.negate(), 1, gr.y.negate()).normalize(), (tr ?? cameraPosition).sub(positionWorld).div(dist)).max(0.2), /* the sine of the view over the slope */
   cotV = sinV.mul(sinV).oneMinus().max(0).sqrt().div(sinV),
   pixC = tx ? float(tx) : pixelM(dist).div(sinV),
@@ -328,17 +327,23 @@ export const groundNodes = (m, win, tr, tx) => {
   /* three reads along the view, as far apart as the crowns are deep or the pixel is long there, each as wide as the pixel is across: one read wide enough for the length smeared the stands sideways, in flat streaks */
   toC = (tr ?? cameraPosition).sub(positionWorld).xz.normalize(), pixA = tx ? pixC : pixelM(dist), cmL = pixC.mul(CL.blur).max(cotV.mul(REACH[1])).div(3),
   cmR = k => texture(shTex ??= shadowTex()).sample(mapUV(Pm.x.add(toC.x.mul(cotV.mul(REACH[0]).add(cmL.mul(k)))), Pm.z.add(toC.y.mul(cotV.mul(REACH[0]).add(cmL.mul(k)))))).level(cmL.max(pixA.mul(CL.blur)).div(CM.CELL).max(1).log2()),
+  /* the grain is stretched along the line of sight by the view's cotangent, so on the screen a clump is as high as it is wide, as trees are: round on the ground, a low view pressed it into flat streaks along the slope. Direction (steps of
+     22.5 degrees) and stretch (1, 2, 4) are stepped, not smooth: inside a step the grain is fixed in the world, and at a step's border, made ragged by vW, one grain meets another */
+  vW = Pm.x.div(23).sin().mul(Pm.z.div(19).sin()).mul(0.04).add(0.5), vA = tr ? float(0) : toC.y.atan(toC.x).div(Math.PI / 8).add(vW).floor().mul(Math.PI / 8), vK = tr ? float(1) : cotV.max(1).log2().add(vW).floor().clamp(0, 2).exp2(),
+  vL = Pm.x.mul(vA.cos()).add(Pm.z.mul(vA.sin())).div(vK), vT = Pm.z.mul(vA.cos()).sub(Pm.x.mul(vA.sin())),
+  Qx = vL.mul(0.8).sub(vT.mul(0.6)), Qz = vL.mul(0.6).add(vT.mul(0.8)),
   cm3 = () => cmR(-1).add(cmR(0)).add(cmR(1)).div(3),
   cm = win ? vec4(0, 0, 0, 0) : tr ? cm3() : gc(dCam.greaterThan(CL.veil[0]), cm3, vec4(0, 0, 0, 0)), /* nearer than CL.veil[0] nothing is painted (goneT is 0): no read */
-  oct = pixC.mul(pixA).sqrt().mul(CL.grain[1] / CL.grain[0]).max(1).log2(), oI = oct.floor(), oF = oct.sub(oI), oS = CL.grain[0],
+  oct = pixC.mul(pixA).div(vK).sqrt().mul(CL.grain[1] / CL.grain[0]).max(1).log2(), oI = oct.floor(), oF = oct.sub(oI), oS = CL.grain[0],
   gO = k => gc(farC, () => { const o = oI.add(k), s = o.exp2().mul(oS); const a = Qx.div(s), b = Qz.div(s); return mx_noise_float(vec3(a.add(b.mul(1.7).sin().mul(0.4)), o.mul(7).add(0.5), b.add(a.mul(1.9).sin().mul(0.4)))); }),
   eW = smoothstep(9, 22, pixC).oneMinus().mul(CL.edge[1]),
-  cnb = gO(0).mul(oF.oneMinus()).add(gO(1).mul(oF)).div(oF.mul(oF).add(oF.oneMinus().mul(oF.oneMinus())).sqrt()).add(gc(farC, () => mx_noise_float(vec3(Qx.div(CL.edge[2]), 1.5, Qz.div(CL.edge[2])))).mul(eW)).div(eW.mul(eW).add(1).sqrt()),
+  g0 = gO(0), g1 = gO(1),
+  cnb = g0.mul(oF.oneMinus()).add(g1.mul(oF)).div(oF.mul(oF).add(oF.oneMinus().mul(oF.oneMinus())).sqrt()).add(gc(farC, () => mx_noise_float(vec3(Qx.div(CL.edge[2]), 1.5, Qz.div(CL.edge[2])))).mul(eW)).div(eW.mul(eW).add(1).sqrt()),
   cU = smoothstep(-0.557, 0.557, cnb), /* +-2.1 of the noise's 0.265 deviation: its own distribution, so U is even */
   /* the share of crown in view: the map's cover is the one from straight above (canopy.js canopyAt), and a crown hides its plan area + cot(view) x its side area, so another view has 1 - (1 - c) ^ (1 + SIDE cot(view)), SIDE = side over plan area of the grown trees. No cover
-     stays none, a closed stand is CL.full crown. The trees Live does not draw (goneT) are a power of the snow left between them, as each tree covers its share of what the others leave; Render mode's fade-in (far) is in the share, so its paint comes in crown by crown */
+     stays none, a closed stand is CL.full crown. The cotangent stops at CL.low: past it every open wood closed to one flat grey tone; real ones keep gaps, as their trees stand in clumps. The trees Live does not draw (goneT) are a power of the snow left between them, as each tree covers its share of what the others leave; Render mode's fade-in (far) is in the share, so its paint comes in crown by crown */
   sideK = mix(float(SIDE.brd), float(SIDE.con), cm.b),
-  covV = cm.g.min(0.98).oneMinus().pow(cotV.mul(sideK).add(1).mul(tr ? 1 : goneT)).oneMinus(),
+  covV = cm.g.min(0.98).oneMinus().pow(cotV.min(CL.low).mul(sideK).add(1).mul(tr ? 1 : goneT)).oneMinus(),
   covC = (tr ? covV.mul(far) : covV).mul(CL.full + 2 * CL.edge[0]).sub(CL.edge[0]),
   /* the cut is as wide as the pixel where the cover falls faster than that (the outline of a stand against snow: a slanting view closes it within a few metres), so an outline is grey over one pixel instead of a hard staircase that flickers as the camera moves */
   cF = covC.sub(cU).toVar(), cW = dFdx(cF).abs().add(dFdy(cF).abs()).mul(CL.aa).min(0.7).add(CL.edge[0]),
@@ -351,7 +356,9 @@ export const groundNodes = (m, win, tr, tx) => {
   /* per stand: the crowns' tone swings +-CL.stand[0] over CL.stand[1] m, and patches of larch / bare broadleaf (browner) over CL.brown[1] m */
   standK = float(1).add(gc(farC, () => mx_noise_float(vec3(Pm.x.div(CL.stand[1]), 9.3, Pm.z.div(CL.stand[1]))).mul(CL.stand[0] / 0.7)).mul(tr ? 1 : far)),
   brownK = smoothstep(CL.brown[2], CL.brown[2] + 0.25, gc(farC, () => mx_noise_float(vec3(Pm.x.div(CL.brown[1]), 5.7, Pm.z.div(CL.brown[1])))).mul(tr ? 1 : far).add(0.5)),
-  crown0 = mix(mix(dry(CRU.brd), dry(CRU.con), cm.b), dry(CRU.sng), cm.a).mul(gapM).mul(standK),
+  /* a clump is conifer or leafless, in the map's share: their mean everywhere was one flat grey-brown. The difference of the two octaves picks (it has nothing to do with their sum, the cut); up close, where no noise is read, the share itself */
+  conK = tr ? cm.b : mix(cm.b, smoothstep(-0.18, 0.18, cm.b.sub(smoothstep(-0.557, 0.557, g0.mul(oF).sub(g1.mul(oF.oneMinus())).div(oF.mul(oF).add(oF.oneMinus().mul(oF.oneMinus())).sqrt())))), far),
+  crown0 = mix(mix(dry(CRU.brd), dry(CRU.con), conK), dry(CRU.sng), cm.a).mul(gapM).mul(standK).mul(tr ? 1 : mix(1, CL.flank, smoothstep(CL.low, CL.low * 2, cotV))), /* CL.flank: from the side the shaded flanks and the dark between the trunks are seen, not the lit tops */
   crown = mix(crown0, crown0.mul(vec3(1.35, 1.0, 0.62)), brownK.mul(CL.brown[0])), /* browner, a little lighter in red */
   cov = cEff,
   dd = gr.negate().div(length(gr).max(1e-4)),
@@ -556,6 +563,7 @@ export const groundNodes = (m, win, tr, tx) => {
  if (!win) m.roughnessNode = mix(mix(float(0.85), mix(float(0.97), float(0.62), hardS), rockD.oneMinus().mul(0.7)), rv.rough, rw); /* rv.rough: 0.05 plus the slope variance of the ripples too small for the pixel (riverPaint.js) */
  /* window: Live owns the emissive (snow glow, sparkle); it scales with the diffuse colour, so it is dark on rock by itself */
  if (!win && !tr) m.emissiveNode = sssN.mul(bare.oneMinus());
+ if (!win && !tr) m.specularIntensityNode = cov.oneMinus(); /* crowns have no surface gloss: a reflection of sun and sky off the ground does not belong on a dark stand */
  if (!tr) m.clearcoatNode = win ? materialClearcoat.mul(bare.oneMinus()) : bare.oneMinus();
  if (!tr) m.sheenNode = vec3(m.sheenColor.r, m.sheenColor.g, m.sheenColor.b).mul(m.sheen).mul(bare.oneMinus());
  /* a snow patch keeps the albedo of snow: the cover edge is sharp (a half mix of snow and rock was putty grey on small patches high on a wall) and in open shade snow is floored at 0.55 of full light (sun-shadow grid x steep shade x rib took it to 0.3, rock level for the eye) */
