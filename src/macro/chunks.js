@@ -328,7 +328,8 @@ export const groundNodes = (m, win, tr, tx) => {
   /* three reads along the view, as far apart as the crowns are deep or the pixel is long there, each as wide as the pixel is across: one read wide enough for the length smeared the stands sideways, in flat streaks */
   toC = (tr ?? cameraPosition).sub(positionWorld).xz.normalize(), pixA = tx ? pixC : pixelM(dist), cmL = pixC.mul(CL.blur).max(cotV.mul(REACH[1])).div(3),
   cmR = k => texture(shTex ??= shadowTex()).sample(mapUV(Pm.x.add(toC.x.mul(cotV.mul(REACH[0]).add(cmL.mul(k)))), Pm.z.add(toC.y.mul(cotV.mul(REACH[0]).add(cmL.mul(k)))))).level(cmL.max(pixA.mul(CL.blur)).div(CM.CELL).max(1).log2()),
-  cm = win ? vec4(0, 0, 0, 0) : cmR(-1).add(cmR(0)).add(cmR(1)).div(3),
+  cm3 = () => cmR(-1).add(cmR(0)).add(cmR(1)).div(3),
+  cm = win ? vec4(0, 0, 0, 0) : tr ? cm3() : gc(dCam.greaterThan(CL.veil[0]), cm3, vec4(0, 0, 0, 0)), /* nearer than CL.veil[0] nothing is painted (goneT is 0): no read */
   oct = pixC.mul(pixA).sqrt().mul(CL.grain[1] / CL.grain[0]).max(1).log2(), oI = oct.floor(), oF = oct.sub(oI), oS = CL.grain[0],
   gO = k => gc(farC, () => { const o = oI.add(k), s = o.exp2().mul(oS); const a = Qx.div(s), b = Qz.div(s); return mx_noise_float(vec3(a.add(b.mul(1.7).sin().mul(0.4)), o.mul(7).add(0.5), b.add(a.mul(1.9).sin().mul(0.4)))); }),
   eW = smoothstep(9, 22, pixC).oneMinus().mul(CL.edge[1]),

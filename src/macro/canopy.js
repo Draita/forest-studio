@@ -131,7 +131,7 @@ export function canopyAt(world, S, x, z, pre, T, cell = CM.CELL) {
  if (burn || pn * R.density < 0.3) put(BIRCH * SHAPES_PER_SPECIES, n * 0.35 * 3, 0.323 * SP.birch.real ** 2, 0);
  if (kShare) put(0, LAM * P1 * kShare * KKRUM, TLZ.krumHeight[0] * TLZ.krumHeight[0] + TLZ.krumHeight[0] * TLZ.krumHeight[1] + TLZ.krumHeight[1] ** 2 / 3, 1);
  const A = a1 + VIEW * a2;
- return { n, cover: 1 - Math.exp(-A), plan: 1 - Math.exp(-a1), con: A > 0 ? ac / A : 0, snag: burn ? 0.15 : 0 };
+ return { n, cover: 1 - Math.exp(-A), plan: 1 - Math.exp(-a1), con: A > 0 ? Math.min(1, ac / A) : 0, snag: burn ? 0.15 : 0 };
 }
 
 // far crown colours as the mid-tier silhouettes draw them (gen/forestSpecies.json far.color), with their snow patches (~20 % of a conifer, more on bare crowns)
