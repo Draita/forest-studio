@@ -25,7 +25,8 @@ export function decode(c, N, T, w = -1) {
 
 /* The normals' memory: they and what the nearest steep atlas takes over 2048 px may have NRM_TEXELS (the tracer copies every texture once more, so 8 bytes a texel in all). maps: [{ n: texels, kind }]; returns for each whether its normal is stored at half the width and height (an average
    of 2 x 2 texels): the two maps of the wide ground always (only what is out of the picture or past 5.2 km wears them), then the largest band, then the largest steep atlas, until the rest fits. */
-export const NRM_TEXELS = 40e6;
+export const NRM_TEXELS = 40e6, NRM_NEAR = 58e6; /* NRM_NEAR: where a person stands on the ground (nearest band under 30 m): there the colour maps take less than they did, and the snow a few metres off wants its relief at full size */
+export const nrmBudget = dmin => (dmin < 30 ? NRM_NEAR : NRM_TEXELS);
 export function halves(maps, budget = NRM_TEXELS) {
  budget -= Math.max(0, (maps.find(m => m.kind === 'steep')?.n ?? 0) - 2048 * 2048);
  const h = maps.map(m => m.kind === 'wide'), sum = () => maps.reduce((q, m, i) => q + (h[i] ? m.n / 4 : m.n), 0);

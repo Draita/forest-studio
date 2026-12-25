@@ -215,6 +215,7 @@ const fillGrad = () => {
 /* the cliff scan's height for the rock tiles' workers (tools/pack-rock-height.py) */
 const photoP = fetch(`${ASSETS}textures/rock_cliff_height_512.bin`).then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
 export const chunkEnv = () => ({ S: macro.S, grid: macro.grid, world: macro.world, lyr: MF.lyr });
+export const windowHt = (x, z) => ctx.Ht(x, z); /* the window ground as drawn */
 export const rockT = (() => {
  const d = new THREE.TextureLoader().load(`${ASSETS}textures/rock_cliff_pack_2k.jpg`);
  d.wrapS = d.wrapT = THREE.RepeatWrapping;
@@ -249,6 +250,7 @@ const mkMat = () => {
 };
 /* the ground look (rock, snow, relief) for the macro chunks and, with win, for the 450 m window: one rule, so their edge does not show. win: snowMat keeps its own snow normal
    map, coat and glow on snow, and has no canopy tier (no cf attribute).
+   win and tr: win.normal is the snow's own normal in view space (the bake has no normal map in its material).
    tr: for the path tracer's maps (tracer.js; the colour, and the normal as m.bakeNormalView): a uniform with the render camera's position; the light is left to the tracer (no baked sun shadow or steep-face shade) */
 /* bake prefilter means (tools/graph/macro-bakefilter-check.mjs checks them): the average of the term that fades to it when its period is under ~2 texels of the tracer's bake */
 const BF_lich = 0.0334, BF_wet = 0.0115, BF_jh = 0.3253;
@@ -586,7 +588,7 @@ export const groundNodes = (m, win, tr, tx, px) => {
  const sunF = tr ? float(1) : shade(texture(shTex), sunOnly).mul(farTreeShadow({ sh: texture(shTex), pm: vec2(positionWorld.x.add(wxu), positionWorld.z.add(wzu)), ps: positionWorld.xz, n: normalWorld, dist: length(positionWorld.xz.sub(cameraPosition.xz)), sunD: sunU, shadowK })), steepF = tr ? float(1) : slopeF();
   m.normalNode = win ? mix(materialNormal, rn0, smoothstep(0, 0.5, rockD)).add(snowRel).add(floorRel).normalize() : mix(rn0.add(snowRel).add(floorRel), transformNormalToView(rv.nrm), rw).normalize(); /* water lies flat */
  /* the tracer's normal map: the same without the cut at the terminator (rnC): the tracer casts the shadow itself and the map holds no sun */
- if (tr) m.bakeNormalView = mix((NOREL ? nb : rnR).add(snowRel).add(floorRel), transformNormalToView(rv.nrm), rw).normalize();
+ if (tr) m.bakeNormalView = win ? mix(win.normal, NOREL ? nb : rnR, smoothstep(0, 0.5, rockD)).add(snowRel).add(floorRel).normalize() : mix((NOREL ? nb : rnR).add(snowRel).add(floorRel), transformNormalToView(rv.nrm), rw).normalize();
  if (!win) m.roughnessNode = mix(mix(float(0.85), mix(float(0.97), float(0.62), hardS), rockD.oneMinus().mul(0.7)), rv.rough, rw); /* rv.rough: 0.05 plus the slope variance of the ripples too small for the pixel (riverPaint.js) */
  /* window: Live owns the emissive (snow glow, sparkle); it scales with the diffuse colour, so it is dark on rock by itself */
  if (!win && !tr) m.emissiveNode = sssN.mul(bare.oneMinus());

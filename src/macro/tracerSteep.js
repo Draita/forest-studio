@@ -26,7 +26,7 @@ export function faceData(P, N, I, nt) {
   return { F, A };
 }
 
-/* o: { skip(t) (a steep triangle to leave in the top tiles: hidden under a rock tile), cx, cz (camera), cy (its height: then the tiers' reach is the slant distance, from the air), vis(x, y, z) (only triangles it accepts are patched), tiers: [reach m, patch cell m, wanted px per metre, atlas px (default PX) (the largest; a 5th element true makes it the smallest of a row of sizes that holds the patches at the wanted density)] nearest first, PX: 4096 }
+/* o: { kind(t) (a name: triangles of different names share no patch; patch.kind), skip(t) (a steep triangle to leave in the top tiles: hidden under a rock tile), cx, cz (camera), cy (its height: then the tiers' reach is the slant distance, from the air), vis(x, y, z) (only triangles it accepts are patched), tiers: [reach m, patch cell m, wanted px per metre, atlas px (default PX) (the largest; a 5th element true makes it the smallest of a row of sizes that holds the patches at the wanted density)] nearest first, PX: 4096 }
    returns { atlases: [one per tier], steep: Uint8Array per triangle (1 = steep, in a patch) }, each atlas { PX, dens, patches: [...], tris: [triangle ids in patch order], verts: n, uv, tan } */
 export function planSteep(P, N, I, nt, o) {
   const { cx, cz, cy, vis, back = false, PX = 4096, tiers = [[70, 24, 24], [400, 60, 6], [Infinity, 240, 0.6]], tile = null } = o, { F, A } = faceData(P, N, I, nt), idx = (t, k) => (I ? I[t * 3 + k] : t * 3 + k);
@@ -47,8 +47,8 @@ export function planSteep(P, N, I, nt, o) {
     if (back && cy !== undefined) { const ex = cx - x, ey = cy - y, ez = cz - z, el = Math.hypot(ex, ey, ez) || 1; if ((F[t * 3] * ex + F[t * 3 + 1] * ey + F[t * 3 + 2] * ez) / el < -0.05 && el > 60) continue; } // turned away from the camera: the top tiles
     steep[t] = 1;
     const far = cy === undefined ? Math.max(Math.abs(x - cx), Math.abs(z - cz)) : Math.hypot(x - cx, z - cz, cy - y), tier = tiers.findIndex(q => far < q[0]), cell = tiers[tier][1], sec = Math.floor((Math.atan2(F[t * 3 + 2], F[t * 3]) + Math.PI * 1.25) / (Math.PI / 2)) % 4;
-    const key = tier + ':' + Math.floor(x / cell) + ',' + Math.floor(z / cell) + ',' + sec;
-    let g = keyOf.get(key); if (!g) keyOf.set(key, (g = { atlas: tier, tris: [], nx: 0, ny: 0, nz: 0 }));
+    const kn = o.kind ? o.kind(t) : '', key = kn + tier + ':' + Math.floor(x / cell) + ',' + Math.floor(z / cell) + ',' + sec;
+    let g = keyOf.get(key); if (!g) keyOf.set(key, (g = { atlas: tier, kind: kn, tris: [], nx: 0, ny: 0, nz: 0 }));
     g.tris.push(t); g.nx += F[t * 3] * A[t]; g.ny += F[t * 3 + 1] * A[t]; g.nz += F[t * 3 + 2] * A[t];
   }
   const atlases = tiers.map(q => ({ PX: q[3] || PX, auto: !!q[4], dens: q[2], patches: [], tris: [] }));
@@ -61,7 +61,7 @@ export function planSteep(P, N, I, nt, o) {
     let fr = 1, fu = 1; if (g.atlas < 0) [right, up, fr, fu] = tightAxes(g.tris, P, idx, origin, right, up, g.seen ? foreshort(g.tris, F, A, cen, [cx, cy, cz], dir, right, up) : null);
     const b = { minR: 1e9, maxR: -1e9, minU: 1e9, maxU: -1e9, minD: 1e9, maxD: -1e9 };
     for (const t of g.tris) for (let k = 0; k < 3; k++) { const v = idx(t, k), d = [P[v * 3] - origin[0], P[v * 3 + 1] - origin[1], P[v * 3 + 2] - origin[2]], r = dot(d, right), u = dot(d, up), q = dot(d, dir); b.minR = Math.min(b.minR, r); b.maxR = Math.max(b.maxR, r); b.minU = Math.min(b.minU, u); b.maxU = Math.max(b.maxU, u); b.minD = Math.min(b.minD, q); b.maxD = Math.max(b.maxD, q); }
-    atlases[g.atlas < 0 ? atlases.length - 1 : g.atlas].patches.push({ tris: g.tris, dir, up, right, origin, k: g.k || 1, fr, fu, ...b });
+    atlases[g.atlas < 0 ? atlases.length - 1 : g.atlas].patches.push({ tris: g.tris, kind: g.kind, dir, up, right, origin, k: g.k || 1, fr, fu, ...b });
   }
   if (tile) { /* the tile patches over at most tile.pages atlases of one density: the largest that fits */
     const all = atlases.pop(); let d = SPARE, fit = null;
