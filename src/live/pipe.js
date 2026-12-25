@@ -21,6 +21,21 @@ import { LQN, LQN0 } from './needleCut.js';
 import LQ from './quality.json' with { type: 'json' }; /* Live tuning start values (lqb, lqd, lqta, lqt) */
 
 /* tuning handles (console: (await import('/src/live/pipe.js')).LQT.giMax.value = ...). volAdd only acts in the volFog fallback (q.froxel false). Lamp glare (art 'Lamp glare' > 0): glowK / glowR = extra bloom strength / radius per unit glare, starK / starL = star ray strength / length (frame heights) */
+/* the low cloud's optical depth along the ray from t0 to t1 in n segments (see fogAt); a scene without low cloud (CLD 0) skips it all */
+const cloudOD = n => Fn(([cp, dir, t0, t1]) => {
+ const tot = float(0).toVar(), F = t => t.mul(t).mul(2).sub(t.mul(t).mul(t).mul(4 / 3));
+ If(CLD.greaterThan(0), () => {
+  for (let k = 0; k < n; k++) {
+   const a0 = t0.add(t1.sub(t0).mul(Math.pow(k / n, 1.5))).toVar(), b0t = t0.add(t1.sub(t0).mul(Math.pow((k + 1) / n, 1.5))).toVar(), tm = a0.add(b0t).mul(0.5).toVar(), xzm = cp.xz.add(dir.xz.mul(tm)).toVar();
+   const ya = cp.y.add(dir.y.mul(a0)), yb = cp.y.add(dir.y.mul(b0t)), mm = ya.add(yb).mul(0.5).toVar(), h2 = yb.sub(ya).abs().mul(0.5).max(0.5).toVar();
+   const cb = cloudBounds(xzm, cloudVo(xzm)), c0 = cb.b0.toVar(), bw = cb.b1.sub(c0).toVar();
+   const ta = mm.sub(h2).sub(c0).div(bw).clamp(0, 1), tb = mm.add(h2).sub(c0).div(bw).clamp(0, 1);
+   tot.addAssign(CLD.mul(F(tb).sub(F(ta)).mul(bw).div(h2.mul(2))).mul(cloudCover(xzm)).mul(float(1).sub(tm.sub(15000).div(45000).clamp(0, 1))).mul(b0t.sub(a0)));
+  }
+ });
+ return tot;
+});
+const cloudOD6 = cloudOD(6), cloudOD2 = cloudOD(2);
 export const LQE = { env: 0 }; /* env light scale while the probe GI runs: 0, the probes carry the sky light (sky radiance on misses); the specular sky reflection comes back in the SSR blend, weighted by the probe sky visibility */
 /* per-pixel temporal noise threshold: alphaTestNode of the cards in Live, so TRAA resolves soft edges like the tracer's stochastic alpha (three r187 has no alphaHash on node materials) */
 /* white per-pixel hash + golden-ratio step per frame: interleaved-gradient noise here left its diagonal grid on far twig cards as a halftone hatch that the frame average never removed */
@@ -141,7 +156,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  const PJu = uniform(cam.projectionMatrix);
  const PIu = uniform(cam.projectionMatrixInverse); /* a live reference: the raw Matrix4 went in as a constant fixed at build */
  /* fog transmittance at a screen uv, same law as fog.js (distance, mean density over the height span), from the depth buffer: the fog blur weighs its taps with it */
- const fogAt = uv => {
+ const fogAt = (uv, rough = false) => { /* rough: the low cloud in 2 segments over the whole ray, for the fog blur's taps (they only weigh the blur) */
   const dpRaw = depth.sample(uv).r;
   const vp = getViewPosition(uv, depthP.sample(uv).r, PIu);
   const wp = camM.mul(vec4(vp, 1));
@@ -161,22 +176,10 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   /* the band's optical depth along the ray by segments (cloudLayer.js tailOD is the CPU twin): in each the exact mean profile of a planar band over the segment's height span, with the base, top, cover and valley offset
      of the place at its middle (the far land through cloudVo). Nothing depends on the ray's elevation alone. [0, tF] (the froxel's part, for the editor law T below) in 2 segments, [tF, tE] past the grid in 6;
      far segments fade out over 15 - 60 km, so a sky ray has no cap that shows as a level line */
-  const Fc = t => t.mul(t).mul(2).sub(t.mul(t).mul(t).mul(4 / 3));
   const len = vp.length();
   const dv = wp.xyz.sub(camP), dir = dv.div(dv.length().max(1e-3)), fwd = camM.mul(vec4(0, 0, -1, 0)).xyz;
   const tE = len.min(60000), tF = float(FAR).div(dot(dir, fwd).max(0.05)).min(tE);
-  const segOD = (t0, t1, n) => {
-   let tot = float(0);
-   for (let k = 0; k < n; k++) {
-    const a0 = t0.add(t1.sub(t0).mul(Math.pow(k / n, 1.5))), b0t = t0.add(t1.sub(t0).mul(Math.pow((k + 1) / n, 1.5))), tm = a0.add(b0t).mul(0.5), xzm = camP.xz.add(dir.xz.mul(tm));
-    const ya = camP.y.add(dir.y.mul(a0)), yb = camP.y.add(dir.y.mul(b0t)), mm = ya.add(yb).mul(0.5), h2 = yb.sub(ya).abs().mul(0.5).max(0.5);
-    const cb = cloudBounds(xzm, cloudVo(xzm)), bw = cb.b1.sub(cb.b0);
-    const ta = mm.sub(h2).sub(cb.b0).div(bw).clamp(0, 1), tb = mm.add(h2).sub(cb.b0).div(bw).clamp(0, 1);
-    tot = tot.add(CLD.mul(Fc(tb).sub(Fc(ta)).mul(bw).div(h2.mul(2))).mul(cloudCover(xzm)).mul(float(1).sub(tm.sub(15000).div(45000).clamp(0, 1))).mul(b0t.sub(a0)));
-   }
-   return tot;
-  };
-  const odTail = segOD(tF, tE, 6), odAll = segOD(float(0), tF, 2).add(odTail);
+  const odTail = rough ? null : cloudOD6(camP, dir, tF, tE), odAll = rough ? cloudOD2(camP, dir, float(0), tE) : cloudOD2(camP, dir, float(0), tF).add(odTail);
   const cod = odAll.div(len.min(30000).max(1)); /* per metre over the ray the editor law T covers */
   return { vp, sky, len, od, cod, odTail, T: mix(exp(len.negate().mul(FDl).mul(od)), 1, sky).mul(exp(len.min(30000).mul(cod).negate())) };
  };
@@ -377,7 +380,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const n3 = tS(vec2(0, px.y.negate()));
   const nb = n0.add(n1).add(n2).add(n3);
   const c0 = tm(t.sample(screenUV).rgb);
-  const cc = q.fogblur ? fogBlur({ tex: t, sAt: uv => fogAt(uv).T.oneMinus(), s0: T.oneMinus(), radius: LQT.fbr, taps: 8, rot01: LQN0 /* a fixed pattern: this blur runs after TRAA, so a rotation that changed every frame was never averaged and thick fog shimmered on a still camera */ }) : t.sample(screenUV).rgb;
+  const cc = q.fogblur ? fogBlur({ tex: t, sAt: uv => fogAt(uv, true).T.oneMinus(), s0: T.oneMinus(), radius: LQT.fbr, taps: 8, rot01: LQN0 /* a fixed pattern: this blur runs after TRAA, so a rotation that changed every frame was never averaged and thick fog shimmered on a still camera */ }) : t.sample(screenUV).rgb;
   const ct = tm(cc);
   /* the sharpen stays inside its 5 taps' range (AMD RCAS's limiter): unclamped below, it drew dark rims along every trunk and twig (halo p95 11-20 levels on Forest Path) that also flickered as TRAA's jitter moved the edge; the top clamp also stops y near 1 inverting to ~1e4 */
   const lo = min(min(min(n0, n1), min(n2, n3)), c0).min(ct);
