@@ -1,6 +1,7 @@
 /* River bank ribbon check (gen/terrain.js GT.build): builds the real ribbon mesh in node for a macro window (seed 1, the K frame) and for plain scenes, then measures
    wall triangle slopes, ground vertices poking through the ribbon, the ribbon's outer edge against the ground, and the ribbon against the height H the trees stand on.
    Usage: node tools/graph/macro-bank-check.mjs [--json]    env TERRAIN=path of another terrain.js to measure (the before numbers); a plain scene must build identically in both. */
+import { ribbonGround } from '../../src/macro/apron.js';
 import './_docstub.mjs';
 import * as THREE from 'three';
 import { macroGrid } from '../../src/macro/height.js';
@@ -120,7 +121,7 @@ console.log(`base triangles at the sunk edge standing above the ribbon: ${tv}, $
 { const par = new Map(), find = k => { let r = k; while (par.get(r) !== r) r = par.get(r); par.set(k, r); return r; }, uni = (a, b) => { for (const k of [a, b]) if (!par.has(k)) par.set(k, k); par.set(find(a), find(b)); }, area = new Map();
  const RB = new Map(); for (let i = 0; i < L; i++) { const k = (i * M + 15) * 3, kk = Math.floor(P[k] / 8) + ',' + Math.floor(P[k + 2] / 8); (RB.get(kk) ?? RB.set(kk, []).get(kk)).push(i); }
  const nearRiv = (x, z) => { for (let dx = -4; dx <= 4; dx++) for (let dz = -4; dz <= 4; dz++) for (const i of RB.get((Math.floor(x / 8) + dx) + ',' + (Math.floor(z / 8) + dz)) ?? []) if (Math.hypot(P[(i * M + 15) * 3] - x, P[(i * M + 15) * 3 + 2] - z)< 14) return true; return false; }; /* the bank itself (up to ~6 m past the water edge, where the carve makes the ground): rock faces further out are the terrain's own */
- const add = (keys, ar, x, z) => { if (!nearRiv(x, z)) return; for (const k of keys) if (!par.has(k)) par.set(k, k); for (let q = 1; q < keys.length; q++) uni(keys[0], keys[q]); area.set(keys[0], (area.get(keys[0]) ?? 0) + ar); };
+ const add = (keys, ar, x, z) => { if (Math.max(Math.abs(x), Math.abs(z)) > 450 || !nearRiv(x, z)) return; /* past 450 m the ribbon lies on the apron / the macro's valley (apron.js ribbonGround): macro-window-seam-check.mjs judges it */ for (const k of keys) if (!par.has(k)) par.set(k, k); for (let q = 1; q < keys.length; q++) uni(keys[0], keys[q]); area.set(keys[0], (area.get(keys[0]) ?? 0) + ar); };
  for (let k = 0; k < I.length; k += 3) { const v = [0, 1, 2].map(q => I[k + q]), p = v.map(q => [P[q * 3], P[q * 3 + 1], P[q * 3 + 2]]), u = [p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]], w = [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]], n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n) || 1; if (Math.acos(Math.abs(n[1]) / l) * 180 / Math.PI > 60) add(v.map(q => 'r' + q), l / 2, p[0][0], p[0][2]); }
  const bq = (ix, iz) => { const p = iz * N1 + ix; return [ix * 3 - 450, pos[p * 3 + 1] - (sunk.has(p) ? 3 : 0), iz * 3 - 450, sunk.has(p), 'b' + p]; };
  const bt = (a, b, c) => { const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n) || 1; if (Math.acos(Math.abs(n[1]) / l) * 180 / Math.PI <= 60) return; let share = 1; if (a[3] || b[3] || c[3]) { let vis = 0, n0 = 0; for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4 - i; j++) { const l1 = (i + .5) / 5.5, l2 = (j + .5) / 5.5, l3 = 1 - l1 - l2; if (l3 < 0) continue; const x = a[0] * l1 + b[0] * l2 + c[0] * l3, z = a[2] * l1 + b[2] * l2 + c[2] * l3, y = a[1] * l1 + b[1] * l2 + c[1] * l3, r = ribY(x, z); n0++; if (r === null || y - r > 0.03) vis++; } share = vis / n0; } if (share > 0) add([a[4], b[4], c[4]], l / 2 * share, a[0], a[2]); };
@@ -133,10 +134,10 @@ console.log(`base triangles at the sunk edge standing above the ribbon: ${tv}, $
 out.poke = { tested, pokes, worst: worstPoke };
 console.log(`ground vertices above the ribbon by > 3 cm: ${nearP.length} within 7 m of the water edge (worst ${Math.max(0, ...nearP.map(p => p[1])).toFixed(2)} m), ${pokes} of ${tested} anywhere under the ribbon (the far ones are the 3 m grid against the ribbon's cross rows, worst ${worstPoke.toFixed(2)} m)`);
 /* outer edge against the ground */
-let edge = 0;
-for (let i = 0; i < L; i++) for (const j of [0, M - 1]) { const k = (i * M + j) * 3, g0 = Hg(P[k], P[k + 2]); edge = Math.max(edge, Math.abs(P[k + 1] - g0)); }
+let edge = -1, under = 0;
+for (let i = 0; i < L; i++) for (const j of [0, M - 1]) { const k = (i * M + j) * 3, g0 = Math.max(Math.abs(P[k]), Math.abs(P[k + 2])) > 450 ? ribbonGround(Hg, MF.M, P[k], P[k + 2]) : Hg(P[k], P[k + 2]); edge = Math.max(edge, P[k + 1] - g0); under = Math.max(under, g0 - P[k + 1]); }
 out.edge = edge;
-console.log(`outer edge vs the ground: max ${edge.toFixed(3)} m`);
+console.log(`outer edge vs the ground: at most ${edge.toFixed(3)} m above, ${under.toFixed(3)} m under`);
 /* trees stand on H: bank ground between the water edge and 10 m out, ribbon height against H */
 const PC = {}; for (let i = 3; i < L - 3; i += 2) for (let j = 0; j < 31; j++) { const k = (i * M + j) * 3, d = t.H(P[k], P[k + 2]) - P[k + 1]; (PC[j] ??= []).push(d); }
 if (process.env.DBG) console.log('COLS', Object.entries(PC).map(([j, a]) => j + ':' + q(a, .1).toFixed(2) + '/' + q(a, .5).toFixed(2) + '/' + q(a, .9).toFixed(2)).join(' '));
@@ -157,7 +158,7 @@ if (process.env.HPROF) { const z = +process.env.HPROF; let s = ''; for (let x = 
 if (!process.env.TERRAIN) {
  ok(out.slopes.over50 < 0.2, `wall slope above 50 deg on ${(over * 100).toFixed(0)} % of triangles (< 20 %, was 57 %)`);
  ok(nearP.length === 0, 'no ground vertex above the ribbon within 7 m of the water edge');
- ok(edge < 0.03, 'ribbon outer edge meets the ground within 3 cm');
+ ok(edge < 0.03 && under <= 0.16, 'ribbon outer edge never ends above the ground (3 cm) and ends at most 16 cm under it: it crosses the ground');
  ok(out.steep.biggest <= 4, `no connected face steeper than 60 degrees over 4 m2 (largest ${out.steep.biggest.toFixed(1)} m2)`);
  ok((dFloat + dBury) / dn < 0.05, 'bank ground (tree base) within 50 cm of the ribbon at 95 % of the stations');
 }
