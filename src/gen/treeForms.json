@@ -24,8 +24,40 @@
    },
    "1": {
     "silhouette": {
-     "crownBase": 0.34,
-     "crownBaseTo": 0.5
+     "crownBase": 0.28,
+     "crownBaseTo": 0.38,
+     "profile": {
+      "pts": [
+       [
+        0,
+        1.08
+       ],
+       [
+        0.2,
+        0.98
+       ],
+       [
+        0.45,
+        0.74
+       ],
+       [
+        0.72,
+        0.4
+       ],
+       [
+        1,
+        0.05
+       ]
+      ]
+     },
+     "baseTaper": 0.08
+    },
+    "whorls": {
+     "stubs": 4,
+     "asymmetry": 0.34,
+     "dropLimb": 0.2,
+     "variation": 0.6,
+     "skipRing": 0.14
     }
    },
    "2": {
@@ -122,22 +154,26 @@
    7
   ],
   "emergent": [
-   0.07,
+   0.12,
    1.2,
-   0.14
+   0.3
   ],
   "suppressed": [
-   0.18,
-   0.7,
-   0.14
+   0.3,
+   0.45,
+   0.25
   ],
   "shade": [
    1,
    1,
    0.55
   ],
-  "deep": 0.5,
+  "deep": 0.15,
   "loneYoung": 0.2,
-  "low": 0.12
+  "gapYoung": [
+   0.35,
+   0.25
+  ],
+  "low": 0.1
  }
 }

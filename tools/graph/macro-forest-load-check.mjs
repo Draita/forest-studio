@@ -32,7 +32,7 @@ function view(name, o, t, f) {
  console.log(`${name.padEnd(8)} drawn ${String(drawn).padStart(6)}  fill ${(fill / 1e6).toFixed(1)} Mpx  covered ${(cov * 64 / 1e6).toFixed(2)} Mpx  quads per covered 8 x 8 block ${(layers / Math.max(1, cov)).toFixed(1)}`);
  return { drawn, fill, over: layers / Math.max(1, cov) };
 }
-const R = { K: view('K', [0, S.M(0, 0) + 60, 0], [-67, 240, -2275], 35) };
+const R = { K: view('K', [0, S.M(0, 0) + 60, 0], [-67, 240, -2275], 35), V: view('V', [0, S.M(0, 0) + 420, 0], [-800, S.M(-800, 680), 680], 35), C: view('C', [-3500, S.M(-3500, 3200) + 40, 3200], [-4380, S.M(-4380, 4160), 4160], 28) };
 for (const [x, z] of [[0, -900], [900, 0], [-600, 700]]) R[x + ',' + z] = view(x + ',' + z, [x, S.M(x, z) + 1.7, z], [x, S.M(x, z) + 1.7, z + 100], 18 / 1);
 const lim = +process.env.DRAWN || 75000; let bad = 0;
 for (const [k, r] of Object.entries(R)) if (r.drawn > lim) (console.log(`FAIL ${k}: ${r.drawn} drawn > ${lim}`), bad++);
