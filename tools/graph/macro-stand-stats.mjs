@@ -17,7 +17,7 @@ const T = [], C = 312, X0 = -1500, X1 = 1500, Z0 = -2800, Z1 = 600, base = 26;
 for (let cz = Math.floor(Z0 / C); cz * C < Z1; cz++) for (let cx = Math.floor(X0 / C); cx * C < X1; cx++) { const r = chunkTrees(world, S, cx * C, cz * C, C); for (let i = 0; i < r.length / ROW; i++) T.push({ x: r[i * ROW], z: r[i * ROW + 2], k: r[i * ROW + 4], shape: r[i * ROW + 5], sp: r[i * ROW + 6], flags: r[i * ROW + 7] }); }
 const con = T.filter(t => (t.sp === 0 && !(t.flags & 1) && t.shape < 15) || t.shape === 17 || t.shape === 18);
 /* the form's crown base (the p10 of the live crown over the height) and its trunk girth against the stand tree: from treeForms.json byVariant and the grown templates (tools/graph/macro-edge-look.mjs) */
-const CB = { v0: 0.22, v1: 0.46, v2: 0.57, open: 0.12, young: 0.11 }, GIRTH = { v0: 1, v1: 1, v2: 1, open: 1.25, young: 0.8 };
+const CB = { v0: 0.19, v1: process.env.OLDV1 ? 0.45 : 0.34, v2: 0.56, open: 0.09, young: 0.07 }, GIRTH = { v0: 1, v1: 1, v2: 1, open: 1.25, young: 0.8 };
 const form = t => (t.shape === 17 ? 'open' : t.shape === 18 ? 'young' : 'v' + (t.shape % 3));
 const CS = 8, gr = new Map(), key = (a, b) => a * 100003 + b;
 for (const t of con) { const k = key(Math.floor(t.x / CS), Math.floor(t.z / CS)); (gr.get(k) ?? gr.set(k, []).get(k)).push(t); }
@@ -44,7 +44,7 @@ for (const [c, a] of Object.entries(cls)) {
  console.log(`within 30 m (${r.length} cells with 8+ trees): height p90 / p10 median ${q(r, 0.5).toFixed(2)} (p10 ${q(r, 0.1).toFixed(2)}, p90 ${q(r, 0.9).toFixed(2)}), trunk width p90 / p10 median ${q(w, 0.5).toFixed(2)}, young share median ${(100 * q(yo, 0.5)).toFixed(0)} %`); out.cell = { h: +q(r, 0.5).toFixed(2), w: +q(w, 0.5).toFixed(2), young: +q(yo, 0.5).toFixed(3) }; }
 /* spacing in closed 240 m squares: those with the most trees */
 const SQ = 240, sq = new Map(); for (const t of con) { const k = key(Math.floor(t.x / SQ), Math.floor(t.z / SQ)); (sq.get(k) ?? sq.set(k, []).get(k)).push(t); }
-const dense = [...sq.values()].filter(a => a.length > 1100).sort((a, b) => b.length - a.length).slice(0, 12);
+const dense = [...sq.values()].filter(a => a.length > 900).sort((a, b) => b.length - a.length).slice(0, 12);
 const rng = (() => { let s = 12345; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); })();
 const stat = (P, x0, z0) => { // P [[x, z]] in the square: NN, Clark-Evans R, VMR on 10 m quadrats
  const gq = new Map(), K = (a, b) => a * 1000 + b; for (const [x, z] of P) { const k = K(Math.floor(x / 4), Math.floor(z / 4)); (gq.get(k) ?? gq.set(k, []).get(k)).push([x, z]); }
@@ -81,5 +81,22 @@ if (process.argv[2]) {
   for (const t of strip) { const f = form(t), Ht = t.k * base, b = CB[f], cx = Math.round((t.x - px0) * 4), tw = Math.max(1, Math.round(0.011 * Ht * GIRTH[f] * 4 * 1.5)), tone = 0.8 + 0.2 * (1 - (t.z - pz0 - 100) / SD), c = COL[f].map(v => v * tone), cw = Math.round(Ht * (f === 'open' ? 0.17 : f === 'young' ? 0.2 : 0.11) * 4), y0 = H - 4;
    for (let y = 0; y < Ht * 4; y++) { const hh = y / (Ht * 4), w = hh < b ? tw : Math.max(tw, Math.round(cw * (1 - hh) ** 0.7 * Math.min(1, (hh - b) * 6 + 0.3))), col = hh < b ? [80, 65, 55] : c; for (let x = -w; x <= w; x++) { const xx = cx + x, yy = y0 - y; if (xx >= 0 && xx < W && yy >= 0 && yy < H) px.set(col, (yy * W + xx) * 3); } } }
   png(path.join(dir, `stand_side_${tag}.png`), W, H, px); }
+
+ /* perspective view from camera K (60 m up at the origin, looking at (-67, 240, -2275), 35 mm on a 36 mm wide frame, 1200 x 800): every conifer a simple outline (trunk to the crown base, crown a pointed shape of its width), far to near, haze with distance */
+ { const W = 1200, H = 800, f = 600 / (18 / 35), o = [0, S.M(0, 0) + 60, 0], t = [-67, 240, -2275];
+  const un = v => { const l = Math.hypot(...v); return v.map(c => c / l); }, fw = un([t[0] - o[0], t[1] - o[1], t[2] - o[2]]), rt = un([-fw[2], 0, fw[0]]), up = [rt[1] * fw[2] - rt[2] * fw[1], rt[2] * fw[0] - rt[0] * fw[2], rt[0] * fw[1] - rt[1] * fw[0]];
+  const img = Buffer.alloc(W * H * 3); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) img.set(y < H * 0.4 ? [200, 205, 212] : [236, 240, 244], (y * W + x) * 3);
+  const pr = (p, h) => { const d = [p[0] - o[0], p[1] + h - o[1], p[2] - o[2]], z = d[0] * fw[0] + d[1] * fw[1] + d[2] * fw[2]; return z < 3 ? null : [W / 2 + (f * (d[0] * rt[0] + d[1] * rt[1] + d[2] * rt[2])) / z, H / 2 - (f * (d[0] * up[0] + d[1] * up[1] + d[2] * up[2])) / z, z]; };
+  const vis = []; for (const tr of con) { const p = [tr.x, S.M(tr.x, tr.z), tr.z], b = pr(p, 0); if (!b || b[2] > 1800) continue; vis.push({ tr, p, z: b[2] }); }
+  vis.sort((a, b) => b.z - a.z);
+  const span = (y, x0, x1, c) => { if (y < 0 || y >= H) return; x0 = Math.max(0, Math.round(x0)); x1 = Math.min(W - 1, Math.round(x1)); for (let x = x0; x <= x1; x++) img.set(c, (y * W + x) * 3); };
+  for (const { tr, p, z } of vis) {
+   const f0 = form(tr), Ht = tr.k * base, cb = CB[f0], cw = Ht * (f0 === 'open' ? 0.17 : f0 === 'young' ? 0.2 : f0 === 'v1' ? 0.15 : 0.11), gt = GIRTH[f0] * 0.011 * Ht * 1.5;
+   const hz = Math.min(1, z / 1800) ** 0.7, mix = (c, tone) => c.map((v, i) => Math.round(v * tone * (1 - hz * 0.8) + [215, 222, 230][i] * hz * 0.8));
+   const a = pr(p, 0), tp = pr(p, Ht); if (!a || !tp) continue;
+   const pxm = f / z, tone = 0.85 + 0.15 * Math.sin(tr.x * 12.9 + tr.z * 7.1);
+   for (let y = Math.round(tp[1]); y <= Math.round(a[1]); y++) { const hh = (a[1] - y) / Math.max(1, a[1] - tp[1]), w = hh < cb ? gt * pxm : Math.max(gt * pxm, cw * pxm * ((1 - hh) / (1 - cb)) ** 0.8 * Math.min(1, (hh - cb) * 8 + 0.35)); span(y, a[0] - w, a[0] + w, mix(hh < cb ? [85, 70, 60] : COL[f0], tone)); }
+  }
+  png(path.join(dir, `view_k_${tag}.png`), W, H, img); }
  console.log('written', dir);
 }
