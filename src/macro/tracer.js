@@ -57,6 +57,8 @@ function dropNormal(R, rt) {
 }
 
 /* the baked normal of a target as the tracer's normal map. half: averaged 2 x 2 into a target of half the size, and the full one freed (tracerNormal.js halves) */
+/* the ground's surface reflection: a full dielectric one adds about 0.05 of all light round it, without any drawing, on top of a rock albedo of 0.09: over half as much again, and the joints and tone bands went under in it. The albedos are those of photographs, which hold it already */
+const SPEC = 0.2;
 let quad = null;
 function normalOf(R, rt, half) {
  const t = rt.textures[1];
@@ -261,7 +263,7 @@ function steepSplit(R, gs, p, so = {}) {
   R.setClearColor(pc, pa);
   R.toneMapping = pt;
   if (at.tile) dropNormal(R, rt); /* the rock tiles' relief is in their mesh, and two pages more of 4096 px are too much memory (written all the same: one shader for every bake) */
-  const nm = at.tile ? null : normalOf(R, rt, at.half), mesh = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, side: THREE.DoubleSide, normalMap: nm && nm.tex }));
+  const nm = at.tile ? null : normalOf(R, rt, at.half), mesh = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, specularIntensity: SPEC, side: THREE.DoubleSide, normalMap: nm && nm.tex }));
   mesh.name = at.tile ? 'macroTracerRockTiles' + ai : 'macroTracerSteep' + ai;
   return { mesh, rt, nm };
  }).filter(Boolean);
@@ -363,17 +365,17 @@ function build(R, cam, W) {
  const sp = steepSplit(R, tg ? [...gs, tg] : gs, p, so), pages = sp.plan.atlases.filter(a => a.tile && a.nv).length;
  macro.ptTiles = ts && { tiles: ts.tiles, triangles: ts.nt, pages, geometryMB: ts.bytes / 1048576, atlasMB: tileBytes(pages) / 1048576 }; /* atlasMB: the baked pages and the tracer's own copies of them */
  tiles = [[nx, nz, NEAR], [ox, oz, ROOT]].map((q, i) => {
-  const { rt, nm } = bake(R, gs, ...q, bakeMat, 4096, q[2], 4096, true), mesh = new THREE.Mesh(sp.tops[i], new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, side: THREE.DoubleSide, normalMap: nm.tex }));
+  const { rt, nm } = bake(R, gs, ...q, bakeMat, 4096, q[2], 4096, true), mesh = new THREE.Mesh(sp.tops[i], new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, specularIntensity: SPEC, side: THREE.DoubleSide, normalMap: nm.tex }));
   mesh.name = 'macroTracer' + i;
   return { mesh, rt, nm };
  });
  const rects = [], maps = []; /* where the window's ground takes which maps, the nearest first */
- const skin = (rt, nm) => Object.assign(new THREE.MeshPhysicalMaterial().copy(snowMat), { color: new THREE.Color('#fff'), map: rt.texture, normalMap: nm.tex, normalScale: new THREE.Vector2(1, 1), vertexColors: false, sheen: 0, clearcoat: 0, side: THREE.DoubleSide, userData: {} }); /* the window's ground: tint and rock are in the map; sheen and coat would whiten the rock, sss (userData) would turn it blue next to the chunks */
+ const skin = (rt, nm) => Object.assign(new THREE.MeshPhysicalMaterial().copy(snowMat), { color: new THREE.Color('#fff'), map: rt.texture, normalMap: nm.tex, normalScale: new THREE.Vector2(1, 1), vertexColors: false, sheen: 0, clearcoat: 0, specularIntensity: SPEC, side: THREE.DoubleSide, userData: {} }); /* the window's ground: tint and rock are in the map; sheen and coat would whiten the rock, sss (userData) would turn it blue next to the chunks */
  /* the sharp tile: 240 m round the camera (snapped to 50 m, like the rebuild key) in 4096 px, its own cut of the near geometry */
  {
   const sx = Math.round(p.x / 50) * 50 - SMALL / 2, sz = Math.round(p.z / 50) * 50 - SMALL / 2, cg = bands ? null : clipped(gs, sx, sz, SMALL);
   if (cg || (!bands && wg)) {
-   const { rt, nm } = bake(R, gs, sx, sz, SMALL, bakeMat, 4096, SMALL, 4096, nrm.half[2]), mesh = cg && new THREE.Mesh(dropSteep(cg), new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, side: THREE.DoubleSide, normalMap: nm.tex }));
+   const { rt, nm } = bake(R, gs, sx, sz, SMALL, bakeMat, 4096, SMALL, 4096, nrm.half[2]), mesh = cg && new THREE.Mesh(dropSteep(cg), new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, specularIntensity: SPEC, side: THREE.DoubleSide, normalMap: nm.tex }));
    rects.push({ x0: sx, z0: sz, x1: sx + SMALL, z1: sz + SMALL });
    maps.push({ rt, nm, mesh, name: 'macroTracerSharp' });
   }
@@ -381,7 +383,7 @@ function build(R, cam, W) {
  bands?.bands.forEach((b, i, all) => {
   const cg = clipped(gs, b.x0, b.z0, b.x1 - b.x0, b.z1, BAND_LIFT(i, all.length)); /* the finer, nearer band lies above the coarser one */
   if (!cg && !(wg && b.x0 < WIN && b.x1 > -WIN && b.z0 < WIN && b.z1 > -WIN)) return;
-  const { rt, nm } = bake(R, gs, b.x0, b.z0, b.x1 - b.x0, bakeMat, b.pw, b.z1 - b.z0, b.ph, nrm.half[2 + i]), mesh = cg && new THREE.Mesh(dropSteep(cg, p, BAND_LIFT(i, all.length)), new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, side: THREE.DoubleSide, normalMap: nm.tex }));
+  const { rt, nm } = bake(R, gs, b.x0, b.z0, b.x1 - b.x0, bakeMat, b.pw, b.z1 - b.z0, b.ph, nrm.half[2 + i]), mesh = cg && new THREE.Mesh(dropSteep(cg, p, BAND_LIFT(i, all.length)), new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, specularIntensity: SPEC, side: THREE.DoubleSide, normalMap: nm.tex }));
   rects.push(b);
   maps.push({ rt, nm, mesh, name: 'macroTracerBand' + i });
  });
@@ -410,7 +412,7 @@ function build(R, cam, W) {
  const c = [macro.world.wx, macro.world.wz].map(v => -v), far = macro.hz ? ringPT() : null;
  ringMat ??= ringBake(eye);
  far?.forEach((g, i) => {
-  const h = i ? 60000 : RSPLIT, { rt } = bake(R, [g], c[0] - h, c[1] - h, 2 * h, ringMat), mesh = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.9, side: THREE.DoubleSide }));
+  const h = i ? 60000 : RSPLIT, { rt } = bake(R, [g], c[0] - h, c[1] - h, 2 * h, ringMat), mesh = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.9, specularIntensity: SPEC, side: THREE.DoubleSide }));
   mesh.name = 'horizonTracer' + i;
   tiles.push({ mesh, rt });
  });
