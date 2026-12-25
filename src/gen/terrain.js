@@ -377,7 +377,7 @@ export const GT = {
  /* how far (m) the ground under (x, z) is sunk where a fine ribbon lies over it: the window ground's own rule (vertices within 5.8 m of a macro river, 3.2 m of a stream sink 3 m); the apron beyond the window takes it too (apron.js) */
  sink: (x, z) => (ST && near(x, z) && Q.d < (T0?.macro && ST.str[Q.k].river ? 5.8 : 3.2) + Q.ex ? 3 : 0),
  /* the apron's own sink: the ribbon's whole footprint (its rim at 8.6 m + ex), not only the 3 m grid's 5.8 m: the drawn ribbon there is not the window's Ht, so the apron stays under it */
- sinkApron: (x, z) => (ST && near(x, z) && Q.d < 7.4 + Q.ex ? 3 * (1 - sstep(5.8 + Q.ex, 7.4 + Q.ex, Q.d)) * (1 - sstep(466, 476, Math.max(Math.abs(x), Math.abs(z)))) : 0), /* full under the water and the walls, none at the rim (so the drawn apron meets the rim), none at the river's far end */
+ sinkApron: (x, z) => (ST && near(x, z) && Q.d < 7.4 + Q.ex ? 4.6 * (1 - sstep(5.8 + Q.ex, 7.4 + Q.ex, Q.d)) * (1 - sstep(466, 476, Math.max(Math.abs(x), Math.abs(z)))) : 0), /* full under the water and the walls, none at the rim (so the drawn apron meets the rim), none at the river's far end */
  rivers: () => ST?.str.filter(q => q.river) ?? [], /* every river of the window: x, z, w, bed arrays (tools/graph/macro-window-edge-check.mjs) */
  // the river's centre line every 4 m: [x, z, normal x, normal z, half width]
  rpts() { const s = ST?.str.find(q => q.river); return s ? [...Array(s.n >> 2)].map((_, k) => [s.x[k * 4], s.z[k * 4], -s.tz[k * 4], s.tx[k * 4], s.w[k * 4] / 2]) : []; },
