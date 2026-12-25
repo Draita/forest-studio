@@ -134,10 +134,10 @@ console.log(`base triangles at the sunk edge standing above the ribbon: ${tv}, $
 out.poke = { tested, pokes, worst: worstPoke };
 console.log(`ground vertices above the ribbon by > 3 cm: ${nearP.length} within 7 m of the water edge (worst ${Math.max(0, ...nearP.map(p => p[1])).toFixed(2)} m), ${pokes} of ${tested} anywhere under the ribbon (the far ones are the 3 m grid against the ribbon's cross rows, worst ${worstPoke.toFixed(2)} m)`);
 /* outer edge against the ground */
-let edge = 0;
-for (let i = 0; i < L; i++) for (const j of [0, M - 1]) { const k = (i * M + j) * 3, g0 = Math.max(Math.abs(P[k]), Math.abs(P[k + 2])) > 450 ? ribbonGround(Hg, MF.M, P[k], P[k + 2]) : Hg(P[k], P[k + 2]); edge = Math.max(edge, Math.abs(P[k + 1] - g0)); }
+let edge = -1, under = 0;
+for (let i = 0; i < L; i++) for (const j of [0, M - 1]) { const k = (i * M + j) * 3, g0 = Math.max(Math.abs(P[k]), Math.abs(P[k + 2])) > 450 ? ribbonGround(Hg, MF.M, P[k], P[k + 2]) : Hg(P[k], P[k + 2]); edge = Math.max(edge, P[k + 1] - g0); under = Math.max(under, g0 - P[k + 1]); }
 out.edge = edge;
-console.log(`outer edge vs the ground: max ${edge.toFixed(3)} m`);
+console.log(`outer edge vs the ground: at most ${edge.toFixed(3)} m above, ${under.toFixed(3)} m under`);
 /* trees stand on H: bank ground between the water edge and 10 m out, ribbon height against H */
 const PC = {}; for (let i = 3; i < L - 3; i += 2) for (let j = 0; j < 31; j++) { const k = (i * M + j) * 3, d = t.H(P[k], P[k + 2]) - P[k + 1]; (PC[j] ??= []).push(d); }
 if (process.env.DBG) console.log('COLS', Object.entries(PC).map(([j, a]) => j + ':' + q(a, .1).toFixed(2) + '/' + q(a, .5).toFixed(2) + '/' + q(a, .9).toFixed(2)).join(' '));
@@ -158,7 +158,7 @@ if (process.env.HPROF) { const z = +process.env.HPROF; let s = ''; for (let x = 
 if (!process.env.TERRAIN) {
  ok(out.slopes.over50 < 0.2, `wall slope above 50 deg on ${(over * 100).toFixed(0)} % of triangles (< 20 %, was 57 %)`);
  ok(nearP.length === 0, 'no ground vertex above the ribbon within 7 m of the water edge');
- ok(edge < 0.03, 'ribbon outer edge meets the ground within 3 cm');
+ ok(edge < 0.03 && under <= 0.16, 'ribbon outer edge never ends above the ground (3 cm) and ends at most 16 cm under it: it crosses the ground');
  ok(out.steep.biggest <= 4, `no connected face steeper than 60 degrees over 4 m2 (largest ${out.steep.biggest.toFixed(1)} m2)`);
  ok((dFloat + dBury) / dn < 0.05, 'bank ground (tree base) within 50 cm of the ribbon at 95 % of the stations');
 }
