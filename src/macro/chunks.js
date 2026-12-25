@@ -31,7 +31,7 @@ import { tracerOn, tracerFree } from './tracer.js';
 import { BUMP, BUMP_LIM } from './tracerNormal.js';
 import { steepMap } from './steepMap.js';
 import { NC, NV, chunkIndex, selectChunks, baseChunks, wantWithBases, makeBook, ROOT } from './chunkgrid.js';
-import { fillMacro, fillMacroG, inWindow } from './chunkFill.js';
+import { fillMacro, giveGround, inWindow } from './chunkFill.js';
 import { makeMorph } from './chunkMorph.js';
 import { setRockSky, rockSkyRefill, updateRockTiles, rockWantedList, rockWantSig, rockLive, rockLiveEpoch } from './rockTileMesh.js';
 import { tileWant, chunkSink } from './rockTiles.js';
@@ -55,8 +55,7 @@ let winOn = false;
 let mat = null;
 let skirt = null, apron = null; /* the window's apron (apron.js): ground from the window's edge out over 20 m */
 const slots = [];
-let book = null,
- pend = null; /* the window chunk under way (place) */
+let book = null;
 let ver = -1;
 let lastSel = '';
 
@@ -736,7 +735,6 @@ function on() {
  skirt.visible = w;
  apron.visible = w;
  if (!w) {
-  pend = null; /* a half-built window chunk holds the old ground */
   book.reset().forEach(m => (m.visible = false));
   stopWorkers();
   windowShade(false);
@@ -821,41 +819,29 @@ const show = (m, c, lo, hi) => {
  morph.built(m, c, performance.now());
  chunkEp++;
 };
-/* main thread: the chunks that read the window ground (Ht is editable state) */
-/* a window chunk is built a few ms per frame (chunkFill.js fillMacroG, the same numbers bit for bit) into scratch arrays, and only the finished one takes a mesh: until then the coarser tile that covers the place
-   stays live and on screen, so no hole and no pop. It is finished first as long as it is wanted; new ground (book.reset) drops it. */
-const PL_MS = 4;
-function place(c) {
- if (!pend || pend.c.k !== c.k || pend.ver !== macro.ver) {
-  const o = { pos: new Float32Array(NV * 3), nor: new Float32Array(NV * 3), col: new Float32Array(NV * 3), uv: new Float32Array(NV * 2) };
-  pend = { c, ver: macro.ver, o, g: fillMacroG({ ...env(), apron: true }, c, o) };
- }
+/* the chunks on the window ground: Ht is editable state of the main thread, so their worker first sends the points it needs (chunkFill.js askGround), gets the heights back and builds the chunk: about 1 ms here per chunk
+   instead of the whole build (30 ms and more; in 4 ms slices it ran through the first 600 frames of a still camera and kept Live from settling). The coarser tile that covers the place stays on screen until then. */
+const ASK_MS = 2;
+function answer() {
  const t0 = performance.now();
- let r;
- do r = pend.g.next(); while (!r.done && performance.now() - t0 < PL_MS);
- if (!r.done) return false;
- const { o } = pend, [lo, hi] = r.value;
- pend = null;
- const m = book.take(c);
- if (!m) return false;
- const a = m.geometry.attributes;
- a.position.array.set(o.pos);
- a.normal.array.set(o.nor);
- a.color.array.set(o.col);
- a.uv.array.set(o.uv);
- canopyTint(a.cf.array);
- show(m, c, lo, hi);
- return true;
+ while (WK.asks.length && performance.now() - t0 < ASK_MS) {
+  const { w, r } = WK.asks.shift(), c = r.gen === WK.gen && book.want.find(q => q.k === r.k);
+  if (!c || book.live.has(r.k)) { if (r.gen === WK.gen) WK.inflight.delete(r.k); continue; }
+  const m = { c: { k: c.k, x0: c.x0, z0: c.z0, size: c.size }, gen: WK.gen, ...giveGround(r, ctx.Ht, APRON.sink) };
+  w.n++;
+  w.postMessage(m, [m.hv.buffer, m.sv.buffer]);
+ }
 }
 
 /* ---- the chunk workers: the macro grid once per world, then { c, gen, nowin } -> the vertex arrays (transferred). A result is dropped when its gen is stale or its chunk is no longer wanted. */
-const WK = { list: [], gen: 0, done: [], inflight: new Set(), todo: [], sel: [], bases: [], sig: '', ms: 0, n: 0 };
+const WK = { list: [], gen: 0, done: [], asks: [], inflight: new Set(), todo: [], sel: [], bases: [], sig: '', ms: 0, n: 0 };
 const NJOB = 2, UPLOADS = 6, UP_MS = 3;
 function stopWorkers() {
  WK.list.forEach(w => w.terminate());
  WK.list = [];
  WK.gen++;
  WK.done = [];
+ WK.asks = [];
  WK.inflight.clear();
  WK.todo = [];
 }
@@ -863,6 +849,7 @@ function stopWorkers() {
 function initWorkers() {
  WK.gen++;
  WK.done = [];
+ WK.asks = [];
  WK.inflight.clear();
  WK.todo = [];
  if (!WK.list.length) {
@@ -870,7 +857,7 @@ function initWorkers() {
   WK.list = [...Array(n)].map(() => {
    const w = new CW();
    w.n = 0;
-   w.onmessage = ({ data }) => (w.n--, WK.done.push(data));
+   w.onmessage = ({ data }) => (w.n--, data.ask ? WK.asks.push({ w, r: data }) : WK.done.push(data));
    return w;
   });
  }
@@ -944,11 +931,11 @@ function intake() {
 function dispatch() {
  for (const w of WK.list) {
   while (w.n < NJOB) {
-   const c = WK.todo.find(q => !book.live.has(q.k) && !WK.inflight.has(q.k) && (q.base || !inWindow(q)));
+   const c = WK.todo.find(q => !book.live.has(q.k) && !WK.inflight.has(q.k));
    if (!c) return;
    WK.inflight.add(c.k);
    w.n++;
-   w.postMessage({ c: { k: c.k, x0: c.x0, z0: c.z0, size: c.size }, gen: WK.gen, nowin: !!c.base && inWindow(c) });
+   w.postMessage({ c: { k: c.k, x0: c.x0, z0: c.z0, size: c.size }, gen: WK.gen, nowin: !!c.base && inWindow(c), ask: !c.base && inWindow(c), sink: !!APRON.sink });
   }
  }
 }
@@ -977,6 +964,7 @@ function apronDrift() {
  return m;
 }
 const _d = new THREE.Vector3();
+let again = false; /* placeholders were let go after the last refresh */
 export function updateChunks(cam) {
  if (!MF.M || !macro.S || !skirt) return false;
  let changed = false;
@@ -984,7 +972,6 @@ export function updateChunks(cam) {
  if (ver === macro.ver && (++drift % 30 === 0) && apronRef.length && apronDrift() > 0.1) { console.warn('apron: the window ground changed by', apronDrift().toFixed(2), 'm without a version bump; rebuilding'); MF.win = (MF.win ?? 0) + 1; }
  if (ver !== macro.ver || winV !== (MF.win ?? 0)) {
   ver = macro.ver;
-  pend = null; /* a half-built window chunk holds the old ground */
   book.reset().forEach(m => (m.visible = false));
   skirt.userData.build();
   initWorkers();
@@ -993,7 +980,7 @@ export function updateChunks(cam) {
  }
  canopyWork();
  if (rocksFollow(cam)) changed = true;
- floorFollow(cam);
+ if (floorFollow(cam)) changed = true;
  cam.getWorldDirection(_d);
  const dl = Math.hypot(_d.x, _d.z) || 1, dir = { x: _d.x / dl, z: _d.z / dl };
  const key = [p.x >> 4, p.y >> 4, p.z >> 4, Math.round((Math.atan2(dir.x, dir.z) * 8) / Math.PI), rockWantSig()].join();
@@ -1006,9 +993,10 @@ export function updateChunks(cam) {
   WK.sel = selectChunks(cx, cz, p.x, p.y, p.z, POOL - 84, gy, tileWant(rockWantedList()), steepF ? steepF(cx - ROOT / 2, cz - ROOT / 2) : null); /* steep rock splits one level further (steepMap.js) */
   WK.bases = baseChunks(cx, cz, p.x, p.y, p.z, gy);
  }
- refresh(p, dir, force);
- /* workers' answers, at most UP_MS; then the next jobs; the chunks on the window ground: one per frame, nearest first */
+ if (force || again) (refresh(p, dir, force), (again = false)); /* the wanted set changes with the selection and the live chunks alone: a still camera over a finished ground works out nothing */
+ /* workers' answers, at most UP_MS; the heights they ask for; then the next jobs */
  const got = intake();
+ answer();
  if (got) (refresh(p, dir), (changed = true));
  dispatch();
  const mv = morph.pass(performance.now());
@@ -1016,14 +1004,11 @@ export function updateChunks(cam) {
  chunkEp += mv.done;
  if (sinkPass()) changed = true;
  if (WK.photo && updateRockTiles(cam, { root, mat, workers: WK.list, ver: macro.ver, env: { S: macro.S, grid: macro.grid, world: macro.world } })) changed = true; /* the fine rock tiles (rockTileMesh.js) */
- const need = c => !c.base && !book.live.has(c.k) && inWindow(c),
-  wc = (pend && book.want.find(c => c.k === pend.c.k && need(c))) || book.want.find(need); /* the one under way first: while walking a nearer one kept starting it over */
- if (wc && place(wc)) (refresh(p, dir), (changed = true));
  /* placeholders whose cover is done */
  const gone = book.sweep();
  gone.forEach(m => (m.visible = false));
- if (gone.length) changed = true;
- return changed || chunksLeft() > 0 && (WK.inflight.size > 0 || WK.done.length > 0 || !!wc);
+ if (gone.length) again = changed = true;
+ return changed || chunksLeft() > 0 && (WK.inflight.size > 0 || WK.done.length > 0);
 }
 
 /* the path tracer walks the scene: these raster meshes stay out of its BVH; for a real render (cam = its camera, not the Live GI build) tracer.js stands in for them */

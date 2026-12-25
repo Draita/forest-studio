@@ -29,10 +29,10 @@ export function apronAt(Ht, M, x, z, ns = true) {
  return fu + fv <= 1 ? h00 + (h10 - h00) * fu + (h01 - h00) * fv : h11 + (h01 - h11) * (1 - fu) + (h10 - h11) * (1 - fv);
 }
 /* the macro vertex's height in the band: under the apron over its cell (c = the vertex spacing, m) */
-export const bandMacro = (Ht, M, x, z, c) => {
+export const bandMacro = (Ht, M, x, z, c, A = (px, pz) => apronH(Ht, M, px, pz)) => { /* A: the apron's height, kept per point by a chunk's build (chunkFill.js bandOf) */
  let lo = Infinity;
  const n = 3, r = Math.max(1, c); /* 7 x 7 taps over the cell and its neighbours: the window's 1 m bank detail between two macro vertices must not be missed */
- for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) lo = Math.min(lo, apronH(Ht, M, x + (i * r) / n, z + (j * r) / n));
+ for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) lo = Math.min(lo, A(x + (i * r) / n, z + (j * r) / n));
  return lo - MARGIN;
 };
 /* the strip's vertices: ring points every SP m round the edge (corners included), ROWS outward */

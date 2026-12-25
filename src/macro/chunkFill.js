@@ -1,6 +1,6 @@
 /* One macro chunk into caller arrays (chunks.js fillChunk, chunkWorker.js). Pure: no three.js, no DOM, so a worker can run it.
    E = { S: sampler, grid, world: { wx, wz, L0 }, lyr: MF.lyr, Ht }. Ht is the editable window ground (main thread only): without it a chunk must stay clear of the window (inWindow). */
-import { AB, bandMacro } from './apron.js';
+import { AB, bandMacro, apronH, APRON } from './apron.js';
 import { buildChunkG, NC } from './chunkgrid.js';
 import { COARSE } from './sample.js';
 import { N, HALF, CELL } from './height.js';
@@ -31,11 +31,11 @@ export const inWindow = c => {
    between the two (tools/graph/macro-window-edge-check.mjs); now both sides meet at the same height and the slope eases */
 export const EDGE_BAND = 70, EDGE_IN = 12; /* the tracer's way (no apron mesh there): ramp over 70 m; Live uses the apron */
 const sst = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-export const edgeGround = (Ht, x, z, m, ap, c) => {
+export const edgeGround = (Ht, x, z, m, ap, c, band = bandMacro) => {
  const d = Math.max(Math.abs(x), Math.abs(z));
  if (ap) { /* Live: the apron (apron.js) is the ground over the 20 m past the border, the macro lies under it there and 3 m under the window */
   if (d >= 450 + AB) return m;
-  if (d >= 450) { const lo = bandMacro(Ht, ap, x, z, c); return Number.isFinite(lo) ? Math.min(m, lo) : m; }
+  if (d >= 450) { const lo = band(Ht, ap, x, z, c); return Number.isFinite(lo) ? Math.min(m, lo) : m; }
   const h = Ht(x, z);
   return Number.isFinite(h) ? Math.min(m, h - 3) : m;
  }
@@ -46,30 +46,59 @@ export const edgeGround = (Ht, x, z, m, ap, c) => {
  if (d < 450) { const u = sst(450 - EDGE_IN, 450, d), lo = Math.min(m, hw - 3); return lo + (hw - lo) * u; }
  return hw + (m - hw) * sst(450, 450 + EDGE_BAND, d);
 };
+/* f(x, z) worked out once per point (the very same doubles) for as long as the caller keeps it */
+const once = f => {
+ const A = new Map(); let lx = NaN, L = null;
+ return (x, z) => {
+  if (x !== lx) { L = A.get(x); if (!L) A.set(x, L = new Map()); lx = x; }
+  let v = L.get(z); if (v === undefined) L.set(z, v = f(x, z));
+  return v;
+ };
+};
+/* bandMacro for one chunk's build: its 49 taps of the apron fall on the neighbouring vertices' taps, and the window's edge under them is one line; each is asked for once (the same numbers bit for bit) */
+const bandOf = (Ht, M, c) => { const edge = once(Ht), A = once((x, z) => apronH(edge, M, x, z)), lo = once((x, z) => bandMacro(edge, M, x, z, c, A)); return (_, m, x, z) => lo(x, z); };
 const noHt = () => { throw new Error('chunk reads the window ground without Ht'); };
 /* nowin: placeholders only (the coarse cover): the window ground is taken as not there (the macro height itself) */
 export function fillMacro(E, c, o, nowin) {
  const g = fillMacroG(E, c, o, nowin);
  for (;;) { const r = g.next(); if (r.done) return r.value; }
 }
-/* as fillMacro, a generator that yields between rows (chunks.js place: a few ms per frame); fillMacro drives it to the end, so the result is the same bit for bit */
+/* a chunk on the window ground in a worker: Ht (and the sink under a river's ribbon) live on the main thread. Which points a build asks for, and in what order, depends on the chunk alone, never on the heights, so
+   askGround runs it once with a stand-in ground and keeps the points { hp, sp } (x, z pairs), giveGround (main thread) reads them, and fillGround builds the chunk from the answers in the same order: the same numbers bit for bit */
+const asked = (E, c, Ht, sink, o) => { const s = APRON.sink; APRON.sink = sink; try { return fillMacro({ ...E, Ht, apron: true }, c, o); } finally { APRON.sink = s; } };
+export function askGround(E, c, o, sink) {
+ const h = [], s = [];
+ asked(E, c, (x, z) => (h.push(x, z), 0), sink ? (x, z) => (s.push(x, z), 0) : null, o);
+ return { hp: Float64Array.from(h), sp: Float64Array.from(s) };
+}
+export function giveGround({ hp, sp }, Ht, sink) {
+ const read = (P, f) => { const v = new Float64Array(P.length / 2); for (let i = 0; i < v.length; i++) v[i] = f(P[2 * i], P[2 * i + 1]); return v; };
+ return { hv: read(hp, Ht), sv: read(sp, (x, z) => sink?.(x, z) ?? 0) };
+}
+export function fillGround(E, c, o, { hv, sv }) {
+ let i = 0, j = 0;
+ const r = asked(E, c, () => hv[i++], sv.length ? () => sv[j++] : null, o);
+ if (i !== hv.length || j !== sv.length) throw new Error('chunk ' + c.k + ': the window ground was asked for ' + i + ' of ' + hv.length + ' heights');
+ return r;
+}
+/* as fillMacro, a generator that yields between rows (for a caller that builds a few ms at a time); fillMacro drives it to the end, so the result is the same bit for bit */
 export function* fillMacroG(E, c, o, nowin) {
  const { S } = E, dtl = c.size <= 640, dres = c.size / 32;
- const Ht = nowin ? () => Infinity : E.Ht || noHt, ap = E.apron && !nowin ? S.M : null, cell = c.size / 32;
+ const Ht = nowin ? () => Infinity : E.Ht || noHt, ap = E.apron && !nowin ? S.M : null, cell = c.size / 32, band = ap ? bandOf(Ht, ap, cell) : undefined;
  const Mice = (x, z) => {
   const m = dres > COARSE ? S.Mc(x, z) : S.M(x, z); /* cells of 6.5 m and more read the low-passed grid (no top, side, top, side on a one-cell crest) */
   const d = Math.max(Math.abs(x), Math.abs(z));
   /* under the window the macro lies 3 m below the window ground, so depth hides it: no discard (a discarded macro fragment left a sky-coloured hole over window crests) */
-  if (d < 450) return edgeGround(Ht, x, z, m, ap, cell);
+  if (d < 450) return edgeGround(Ht, x, z, m, ap, cell, band);
   const ls = lakeSurf(E, x, z, m);
-  if (ls !== m) return edgeGround(Ht, x, z, ls, ap, cell);
+  if (ls !== m) return edgeGround(Ht, x, z, ls, ap, cell, band);
   /* near chunks (<= 160 m): 5 m rock detail on steep faces, faded in over 450-520 m so it meets the window edge */
-  return edgeGround(Ht, x, z, dtl ? bankLimit(E, x, z, m, S.top(x, z, dres)) : m, ap, cell);
+  return edgeGround(Ht, x, z, dtl ? bankLimit(E, x, z, m, S.top(x, z, dres)) : m, ap, cell, band);
  };
  Mice.base = (x, z) => {
   const m = S.M(x, z), d = Math.max(Math.abs(x), Math.abs(z));
-  if (d < 450) return edgeGround(Ht, x, z, m, ap, cell);
-  return edgeGround(Ht, x, z, lakeSurf(E, x, z, m), ap, cell);
+  if (d < 450) return edgeGround(Ht, x, z, m, ap, cell, band);
+  return edgeGround(Ht, x, z, lakeSurf(E, x, z, m), ap, cell, band);
  };
  const r = yield* buildChunkG(Mice, E.lyr, c.x0, c.z0, c.size, o);
  const { pos, col } = o;

@@ -24,14 +24,16 @@ export function buildChunk(M, Y, x0, z0, size, out) {
 /* the same build as a generator that yields after every row of the height buffer and of the vertices (35 + 33 rows): chunks.js places a window chunk a few ms per frame (a pass can take 15-40 ms in one go).
    One code path: buildChunk above drives it to the end, so the numbers are the same bit for bit. Its own height buffer, as another build may run between two slices. */
 export function* buildChunkG(M, Y, x0, z0, size, out) {
-  const hbuf = new Float32Array(H2);
+  const hbuf = new Float32Array(H2), D = new Float64Array(H2); /* D: the same heights unrounded, for the normals */
   /* normals: central differences of M with the same step in every chunk, so neighbours (and LODs) agree on the shared edge */
   const c = size / (NC - 1), e = Math.min(c, 8), sk = Math.max(SKIRT, c * 0.5), { pos, nor, col, uv } = out;
   let mn = 1e9, mx = -1e9;
-  for (let j = 0; j < NC + 2; j++) { for (let i = 0; i < NC + 2; i++) hbuf[j * (NC + 2) + i] = M(x0 + (i - 1) * c, z0 + (j - 1) * c); yield; }
+  for (let j = 0; j < NC + 2; j++) { for (let i = 0; i < NC + 2; i++) hbuf[j * (NC + 2) + i] = D[j * (NC + 2) + i] = M(x0 + (i - 1) * c, z0 + (j - 1) * c); yield; }
+  /* cells up to 8 m: the normal's four taps are the neighbours' own points (the same doubles, asked for each), so their heights are not worked out again: four of five height calls less */
+  const M1 = (x, z, i, j) => (x === x0 + i * c && z === z0 + j * c ? D[(j + 1) * (NC + 2) + i + 1] : M(x, z));
   const h = (i, j) => hbuf[(j + 1) * (NC + 2) + i + 1];
   for (let j = 0; j < NC; j++) { yield; for (let i = 0; i < NC; i++) {
-    const p = j * NC + i, x = x0 + i * c, z = z0 + j * c, y = h(i, j), gx = (M(x + e, z) - M(x - e, z)) / (2 * e), gz = (M(x, z + e) - M(x, z - e)) / (2 * e), l = Math.hypot(gx, 1, gz);
+    const p = j * NC + i, x = x0 + i * c, z = z0 + j * c, y = h(i, j), gx = (M1(x + e, z, i + 1, j) - M1(x - e, z, i - 1, j)) / (2 * e), gz = (M1(x, z + e, i, j + 1) - M1(x, z - e, i, j - 1)) / (2 * e), l = Math.hypot(gx, 1, gz);
     pos[p * 3] = x; pos[p * 3 + 1] = y; pos[p * 3 + 2] = z;
     nor[p * 3] = -gx / l; nor[p * 3 + 1] = 1 / l; nor[p * 3 + 2] = -gz / l;
     const B = M.base || M, e2 = 24, sl2 = Math.hypot(B(x + e2, z) - B(x - e2, z), B(x, z + e2) - B(x, z - e2)) / (2 * e2); /* layer slope over ~50 m so 5-12 m gully detail does not flip snow/rock vertex by vertex */
