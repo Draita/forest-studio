@@ -1,7 +1,7 @@
 /* The far forest as the SSR sees it when a reflected ray leaves the frame (live/pipe.js): the screen has no data there, so the water and ice showed sky where the 10 km world's forest stands.
    chunks.js hands over the ground's world map (G = canopy cover, 8 m texels) and switches `on` while the 10 km world is shown; with it off (every other scene) the post pass is unchanged. */
 import * as THREE from 'three/webgpu';
-import { uniform, texture, vec2, vec3, float, step, max, mix, smoothstep } from 'three/tsl';
+import { uniform, texture, vec2, vec3, float, step, max, select, smoothstep } from 'three/tsl';
 import { CM } from './canopy.js';
 
 const dummy = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
@@ -13,12 +13,13 @@ export const farEdgeSet = (tex, on, wx, wz) => {
  FE.off.value.set(wx, wz);
 };
 /* forest share (0..1) met by the ray from world point p along unit direction d: 6 taps from 30 to 600 m. A tap counts where the ray is under the treetops (22 m plus a slope allowance of .12 per metre of distance, as the valley floor lies below the stands) */
-export const farForest = (p, d) => {
+export const farForest = (p, d, clip) => { /* clip(t): the clip position of the ray's point at t m; a point inside the frame does not count, the screen itself answers there */
  let f = float(0);
  for (const t of [30, 70, 130, 230, 380, 600]) {
   const q = p.xz.add(d.xz.mul(t)).add(FE.off);
-  const cov = FE.node.sample(vec2(q.x.add(CM.HALF).div(2 * CM.HALF), q.y.add(CM.HALF).div(2 * CM.HALF))).g;
-  f = max(f, smoothstep(0.35, 0.65, cov).mul(step(d.y.mul(t), 22 + 0.12 * t)));
+  const cov = FE.node.sample(vec2(q.x.add(CM.HALF).div(2 * CM.HALF), q.y.add(CM.HALF).div(2 * CM.HALF))).level(0).g,
+   c = clip(t), e = max(c.x.abs(), c.y.abs()).div(c.w.max(1e-3)), out = select(c.w.lessThan(0.01), float(1), smoothstep(0.94, 1.02, e));
+  f = max(f, smoothstep(0.35, 0.65, cov).mul(step(d.y.mul(t), 22 + 0.12 * t)).mul(out));
  }
  return f.mul(FE.on);
 };

@@ -138,6 +138,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  const camF = uniform(cam.far).onRenderUpdate(() => (camF.value = cam.far));
  const depthP = sample(uv => vec4(projectionDepth(depth.sample(uv).r, camN, camF)));
  const FDl = uniform(0).onRenderUpdate(() => (FDl.value = fdK())); /* Live extinction: the editor's FOGD scaled to the tracer's slab */
+ const PJu = uniform(cam.projectionMatrix);
  const PIu = uniform(cam.projectionMatrixInverse); /* a live reference: the raw Matrix4 went in as a constant fixed at build */
  /* fog transmittance at a screen uv, same law as fog.js (distance, mean density over the height span), from the depth buffer: the fog blur weighs its taps with it */
  const fogAt = uv => {
@@ -256,8 +257,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   })();
   const roadF = fogd(refl0, sA0);
   const rfl = select(isRoad, roadF, soft.rgb);
-  const ef = smoothstep(0, 0.12, min(min(screenUV.x, screenUV.x.oneMinus()), min(screenUV.y, screenUV.y.oneMinus()))); /* 10 km world: the SSR result fades out over the last 12 % of the frame, no line where it ends */
-  const hit = select(isRoad, hit0, soft.a.mul(mix(float(1), ef, FE.on)));
+  const hit = select(isRoad, hit0, soft.a);
   const rough = wa.div(0.8).oneMinus().mul(0.25).add(0.1);
   /* a miss reflects the sky (the env map is off in Live): sky radiance x haze along the reflected ray x sky visibility, which comes from the probes (their irradiance over the unoccluded sky irradiance) */
   let skyRefl = vec3(0);
@@ -276,9 +276,10 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
       reflected ray (their off-screen rays are BVH traced, gi.js dg_ofs) carries them, softly; ssrPr (quality.json lqt) blends it in, 0 = the sky as before */
    const skyBase = skyRefl;
    if (probes) skyRefl = mix(skyRefl, probes.radiance(Rw), LQT.ssrPr.mul(gk));
-   /* the 10 km world only (FE.on 0 elsewhere: the factors below are exactly 1 / 0, so every other scene keeps its result): a ray that left the frame meets the far forest, read from the canopy map; dark forest tone below its edge, sky above */
+   /* the 10 km world only (FE.on 0 elsewhere, the mix is then exactly skyRefl): a ray that left the frame meets the far forest, read from the canopy map: dark forest tone below its edge, sky above. A ray that stays
+      in the frame and hit nothing really sees the sky */
    const wpos = camM.mul(vec4(vp, 1)).xyz;
-   const fFor = select(isRoad, float(0), farForest(wpos, Rw));
+   const fFor = select(isRoad, float(0), farForest(wpos, Rw, t => PJu.mul(vec4(vp.add(reflect(vp.normalize(), N).mul(t)), 1))));
    skyRefl = mix(skyRefl, skyBase.mul(FOREST_TINT), fFor.mul(0.9));
   }
   const sao = q.ssgi ? SpecularAO_Lagarde(nov, aoV, rough) : float(1);
