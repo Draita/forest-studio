@@ -6,7 +6,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const NOISE = pathToFileURL(join(ROOT, 'tools/graph/simplexShim.mjs')).href; /* createSimplex2D: simplex-noise 4.0.3 (scale 70.0) */
+const NOISE = pathToFileURL(join(ROOT, 'src/graph/lib/noise.js')).href;
 const SNOW = 'data:text/javascript,export const SNOW=[0.82,0.845,0.87]';
 
 export async function resolve(specifier, context, next) {

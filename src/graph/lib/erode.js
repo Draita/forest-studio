@@ -9,7 +9,7 @@
  *   makeCut(ST)                GT.cut(x, z, h): stream bed carved into h
  *   rptsOf(ST)                 GT.rpts: river centre line every 4 m [x, z, normal x, normal z, half width]
  */
-import { createSimplex2D as createNoise2D } from './noise.js';
+import { createNoise2D } from './noise.js';
 import { mul, sstep, wrapA } from '../../lib/util.js';
 import { MF, flatLake, riverT } from '../../macro/field.js';
 
@@ -29,10 +29,10 @@ const cache = new Map();
 export function erodeGrid(T, n) {
  /* world.on: hv includes M' and the macro key joins the cache key; the window's auto-streams are off (buildStreams) */
  const mac = T.macro && MF.M;
- const key = mac ? [T.seed, T.hills, T.scale, MF.key, T.lake ? [T.lakeX, T.lakeZ, T.lakeR] : 0].join() : [T.seed, T.hills, T.scale].join();
+ const key = mac ? [T.mkNoise ? 'p' : 'g', T.seed, T.hills, T.scale, MF.key, T.lake ? [T.lakeX, T.lakeZ, T.lakeR] : 0].join() : [T.mkNoise ? 'p' : 'g', T.seed, T.hills, T.scale].join();
  if (cache.has(key)) return cache.get(key);
  const k = T.scale;
- const r = createNoise2D(mul(T.seed * 31 + 7));
+ const r = (T.mkNoise ?? createNoise2D)(mul(T.seed * 31 + 7)); /* T.mkNoise: gen/terrain.js hands in the simplex-noise package (scale 70.0); the graph keeps its own 70.148 */
  const hv = new Float32Array(NN);
  let m = 0;
  let m2 = 0;
@@ -183,7 +183,7 @@ export function dhAt(f, T, x, z) {
 
 /* ---------- streams ---------- */
 function trace(T, H, rnd) {
- const n2 = createNoise2D(rnd);
+ const n2 = (T.mkNoise ?? createNoise2D)(rnd);
  const cand = [];
  for (let c = 0; c < 160; c++) {
   const x = (rnd() - 0.5) * 560;
@@ -294,7 +294,7 @@ function crSample(pts, lim = 440) {
  */
 /* the same function as gen/terrain.js (river runs: the drawn course, its end widths, the window-edge hand-over); the earlier copy here had fallen behind it: no end widths (T.riverWE), no 30 m width cap, a 410-450 m edge rise instead of the macro ribbon's own level, so the ground under the river was cut to a different course and depth than its ribbon */
 function river(T, H, rnd) {
- const n2 = createNoise2D(rnd), CG = 12, NG = 76, NN2 = NG * NG, h = new Float32Array(NN2), W = T.riverW ?? 8, lk = T.lake, R2 = T.lakeR * 1.35, p0 = i => -450 + i * CG;
+ const n2 = (T.mkNoise ?? createNoise2D)(rnd), CG = 12, NG = 76, NN2 = NG * NG, h = new Float32Array(NN2), W = T.riverW ?? 8, lk = T.lake, R2 = T.lakeR * 1.35, p0 = i => -450 + i * CG;
  let P;
  if (T.riverPath?.length > 1) P = crSample(T.riverPath, T.riverLim); // a drawn course (S.terrain.riverPath): a smooth curve through the points, no meanders
  else {

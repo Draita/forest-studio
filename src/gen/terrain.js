@@ -275,6 +275,7 @@ export const GT = {
   if (ST?.on && ST.tri && Math.abs(x) < 450 && Math.abs(z) < 450) { /* the walking and placing height is the drawn top surface: the bank ribbon or the drawn grid (its sunk vertices included), whichever is higher */ let y = -1e9; for (const q of ST.tri.get(Math.floor(x / 2) * 4096 + Math.floor(z / 2)) ?? []) { const d = (q[5] - q[8]) * (q[0] - q[6]) + (q[6] - q[3]) * (q[2] - q[8]); if (!d) continue; const l1 = ((q[5] - q[8]) * (x - q[6]) + (q[6] - q[3]) * (z - q[8])) / d, l2 = ((q[8] - q[2]) * (x - q[6]) + (q[0] - q[6]) * (z - q[8])) / d, l3 = 1 - l1 - l2; if (l1 >= -1e-9 && l2 >= -1e-9 && l3 >= -1e-9) y = Math.max(y, l1 * q[1] + l2 * q[4] + l3 * q[7]); } return y > -1e8 ? Math.max(y, ST.drawn(x, z)) : ST.drawn(x, z); }
   if (!ST?.on || !near(x, z)) return null; const g = Hg(x, z), tg = ST.str[Q.k].slump ? Math.min(g, Q.sl) : HFN(x, z); /* a macro river's ribbon follows the drawn 3 m grid, never above the slump plane (hr() in build): that is what is drawn there, not the analytic H (it differs from the grid by up to 0.8 m on a bend) */ return g + (tg - g) * (1 - sstep(4 + Q.ex, 8.6 + Q.ex, Q.d)); },
  prep(T, noise, H) {
+  T = { ...T, mkNoise: createNoise2D }; /* the shared code of lib/erode.js makes its noise with the simplex-noise package here (70.0), the graph with its own 70.148 */
   const t0 = performance.now(); T0 = T; ST = null; CUT = (x, z, h) => h; /* no cut while the courses are traced over H */ HFN = H; this.snk = null; EC.f = erodeGrid(T, noise); this.ms = performance.now() - t0;
   const S0 = buildStreams(T, H); /* world.on: only the macro river (3b) and its other runs, no auto-streams (riverT inside) */
   if (S0?.str.length) ST = { ...S0, on: false };
@@ -319,7 +320,7 @@ export const GT = {
       rows = [
        ...(wide ? [
 [a * .5, bed + .02, 1, 0],
-       [ab + .1, bed + .04, 1, 0],
+       [ab + .1, Math.max(bed + .04, Math.min(drawnIn(...at(ab + .1, sg)) + .02, bed + .04 + .3)), 1, 0], /* the wall's foot never lies under the drawn grid: the 3 m sink is a fixed 3 m, a bed deeper than that (3.13 m at (37, 450)) let the sunk grid show through the foot */
        hr(ab + run * .46 + wob(.4, 2), bed + .5 * hg + ledge(.5, 2), 1, .25),
        hr(ab + run * .76 + wob(.7, 3), bed + .78 * hg + ledge(.8, 3), 1, .5),
        tipR,
