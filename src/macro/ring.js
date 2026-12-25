@@ -13,7 +13,7 @@ import { S } from '../state.js';
 import { sstep } from '../lib/util.js';
 import { vn } from './height.js';
 import LOOK from './presets/look.json' with { type: 'json' };
-import { canopyCol, onCrowns } from './canopy.js';
+import { canopyCol, onCrowns, farCrown, CROWNS } from './canopy.js';
 import { FOGC } from '../fog.js';
 import { sssN } from '../snowmat.js';
 import { skyK, skyShare, SK } from './skybake.js';
@@ -29,7 +29,7 @@ const { aerial: AER } = LOOK.ring;
 /* the ring's forest = the 2.5-5 km far canopy's colour (canopy.js canopyCol: mostly-conifer crowns with their snow patches at LOOK.ring.forest cover over the
    snowy forest floor), so the land past 5 km continues the canopy instead of turning near black */
 const SNOWG = [0.9, 0.93, 0.98];
-const ringForest = () => canopyCol({ ...LOOK.ring.forest, snag: 0 }, LOOK.layer.forest),
+const ringForest = () => canopyCol({ ...LOOK.ring.forest, snag: 0 }, LOOK.layer.forest, farCrown(CROWNS)),
  FOREST = ringForest();
 /* the vertex colours hold FOREST (the default crowns) with its weight in 'fw': a new crown colour (canopy.js onCrowns: the mid tier's bakes) adds fw x the change */
 const dF = uniform(new THREE.Vector3());

@@ -71,19 +71,43 @@ function exitPt(a, b, h) {
 
 /* the window's macro river: { path: [[x, z], ...] (<= 200 points, ends on the window edge; src: the first point is the river's source inside the window instead),
    w: width at the widest point inside } or null */
-/* each point of a window-coordinate path moved onto the nearest drawn macro line when that is within 3 m (the course of the widest branch and the drawn line differ a metre near a junction) */
-function snapToLines(path, rl, wx, wz) {
- if (!rl?.length) return;
- for (const p of path.slice(1, -1)) { /* the two ends stay where the course crosses the border */
-  let bd = 3, bq = null;
-  for (const l of rl) for (let i = 0; i + 1 < l.length; i++) {
-   const ax = l[i][0] - wx, az = l[i][1] - wz, dx = l[i + 1][0] - l[i][0], dz = l[i + 1][1] - l[i][1];
-   if (Math.abs(p[0] - ax) > 40 + Math.abs(dx) || Math.abs(p[1] - az) > 40 + Math.abs(dz)) continue;
-   const t = Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - az) * dz) / (dx * dx + dz * dz || 1))), qx = ax + dx * t, qz = az + dz * t, d = Math.hypot(p[0] - qx, p[1] - qz);
-   if (d < bd) { bd = d; bq = [qx, qz]; }
+/* the drawn segments (g.rl) that belong to a course [[x, z, w], ...] of raw points, each [ax, az, bx, bz, place of a, place of b] in window coordinates, the place counted along the course. A raw line belongs to it
+   only where it steps from one point of the course to the next: of a river that is joined halfway, the reach above the junction is another river's */
+function ownSegments(g, C, wx, wz) {
+ const at = new Map(C.map((p, i) => [key(p[0], p[1]), i])), out = [];
+ g.rivers.filter(l => l.length > 2).forEach((l, n) => {
+  const d = g.rl?.[n], ix = l.map(p => at.get(key(p[0], p[1])) ?? -1);
+  for (let i = 0; d && i + 1 < d.length; i++) {
+   const r = Math.min(l.length - 2, Math.floor(d[i][4])), o = ix[r];
+   if (o >= 0 && ix[r + 1] === o + 1) out.push([d[i][0] - wx, d[i][1] - wz, d[i + 1][0] - wx, d[i + 1][1] - wz, o + d[i][4] - r, o + d[i + 1][4] - r]);
   }
-  if (bq) { p[0] = +bq[0].toFixed(1); p[1] = +bq[1].toFixed(1); }
- }
+ });
+ return out;
+}
+/* each point [x, z, w, braid, place] of the window's course moved onto the drawn line of the same river, when that is within SNAP m: the smoothed whole course cuts the corner at a junction, where the drawn lines of the two
+   rivers meet at an angle. Only the drawn reach within NEAR raw points (20 m each) of the same place counts, so a point never jumps to a river beside it or to the next bend. An end on a border moves along that border */
+const SNAP = 8, NEAR = 3;
+function snapToLines(path, own) {
+ const on = path.map((p, n) => {
+  const h = Math.max(Math.abs(p[0]), Math.abs(p[1])), end = (n === 0 || n === path.length - 1) && Math.abs(h - WIN - EXT) < 0.01;
+  let bd = SNAP, bq = null;
+  for (const [ax, az, bx, bz, a, b] of own) {
+   if (b < p[4] - NEAR || a > p[4] + NEAR) continue;
+   const dx = bx - ax, dz = bz - az;
+   let t = Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - az) * dz) / (dx * dx + dz * dz || 1)));
+   if (end) {
+    const k = Math.abs(p[0]) > Math.abs(p[1]) ? 0 : 1;
+    t = (p[k] - (k ? az : ax)) / ((k ? dz : dx) || 1e-9);
+    if (t < 0 || t > 1) continue;
+   }
+   const qx = ax + dx * t, qz = az + dz * t, d = Math.hypot(p[0] - qx, p[1] - qz);
+   if (d < bd && !(end && Math.max(Math.abs(qx), Math.abs(qz)) > h + 0.01)) { bd = d; bq = [qx, qz]; }
+  }
+  if (bq) { p[0] = bq[0]; p[1] = bq[1]; }
+  return !!bq;
+ });
+ /* a point moved out past the end would turn the river back; one just out of reach between two that moved would stick out as a kink */
+ return path.filter((p, n) => n === 0 || n === path.length - 1 || (inside(p, WIN + EXT) && (on[n] || !on[n - 1] || !on[n + 1])));
 }
 export function windowRiver(g, wx, wz, maxPts = 200) {
  if (!g?.rivers?.length) return null;
@@ -92,7 +116,7 @@ export function windowRiver(g, wx, wz, maxPts = 200) {
  for (const p of P.values()) if (inside([p.x - wx, p.z - wz], WIN) && (!best || p.w > best.w)) best = p;
  if (!best) return null;
  /* the same line the painted river, the carved bed and the tree clearance use (riverLine.js), in window coordinates */
- const C = riverLine(course(best), makeHAt(g.h, g.n, g.cell, g.half)).map(q => [q[0] - wx, q[1] - wz, q[2]]);
+ const raw = course(best), C = riverLine(raw, makeHAt(g.h, g.n, g.cell, g.half)).map(q => [q[0] - wx, q[1] - wz, ...q.slice(2)]);
  /* the inside run that holds the widest point, with exact crossings on the edge */
  const i0 = C.reduce((m, q, i) => (inside(q, WIN) && (!inside(C[m], WIN) || q[2] > C[m][2]) ? i : m), 0);
  let a = i0;
@@ -103,8 +127,9 @@ export function windowRiver(g, wx, wz, maxPts = 200) {
  capRun(run, C, a, b);
  if (run.length < 3) return null;
  const step = Math.ceil(run.length / maxPts);
- const path = run.filter((_, i) => i % step === 0 || i === run.length - 1).map(q => [+q[0].toFixed(1), +q[1].toFixed(1)]);
- snapToLines(path, g.rl, wx, wz); /* the drawn lines (g.rl) are what the macro paints and carves beside the window: the same centre line to the cm on both sides of the border */
+ const cut = run.filter((_, i) => i % step === 0 || i === run.length - 1).map(q => [...q]);
+ const pts = snapToLines(cut, ownSegments(g, raw, wx, wz)); /* the drawn lines (g.rl) are what the macro paints and carves beside the window: the same centre line to the cm on both sides of the border */
+ const path = pts.map(q => [+q[0].toFixed(1), +q[1].toFixed(1)]);
  let len = 0;
  for (let i = 1; i < path.length; i++) len += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]);
  return len < 60 ? null : { path, w: best.w, src: a === 0, we: [run[0][2] ?? best.w, run.at(-1)[2] ?? best.w] };

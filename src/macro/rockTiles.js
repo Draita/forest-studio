@@ -84,8 +84,8 @@ function plan(E, i, j, nd, surf) {
   return { ox, oz, X0, Z0, a0, b0, NA, NB, LW, P, gc, kept, nk, levels, cellN, count, hFor, hOf, facet };
 }
 /* the rock weight at a position: bilinear in the tile's 2 m nodes, faded in beyond the window edge */
-/* the push, closed in smoothly where the base is concave (curvature k): about 0.12 / k at most */
-const soft = (o, k) => o / Math.sqrt(1 + (o * k / 0.04) ** 2);
+/* the push, closed in smoothly where the base is concave (curvature k): 0.1 / k at most, a tenth of the radius of the hollow (0.04 / k left the bottom of a sharp crease up to 0.3 m under the chunk's facets) */
+const soft = (o, k) => o / Math.sqrt(1 + (o * k / 0.1) ** 2);
 function Gat(nd, X0, Z0, x, z) { const d = Math.max(Math.abs(x), Math.abs(z)); return d < WIN0 ? 0 : bil(nd.g, 9, (x - X0) / GS + 2, (z - Z0) / GS + 2) * sstep(WIN0, WIN1, d); }
 
 /* null: no rock here; else { smax, nrm: mean face normal, tris: [triangles of tier 0, of tier 1] } */
@@ -112,17 +112,17 @@ export function buildTile(E, i, j, tier, dbg = false) {
   if (!pl.nk) return null;
   const { NA, NB, LW, P, Nn, kept, a0, b0 } = pl, h = pl.hFor(tier), L = pl.levels(h);
   /* vertex store (growing) */
-  const VX = [], VY = [], VZ = [], BX = [], BY = [], BZ = [], SX = [], SY = [], SZ = [], AX = [], AY = [], AZ = [], VG = [], VR = [], VO = [], VP = [], VC = [], VW = [], PA = [], PB = [], PT = [];
-  const push = (px, py, pz, bx, by, bz, sx, sy, sz, ax, ay, az, g, rv, off, peri, cap = 0) => { VC.push(cap); VW.push(1); PA.push(-1); PB.push(-1); PT.push(0); VX.push(px); VY.push(py); VZ.push(pz); BX.push(bx); BY.push(by); BZ.push(bz); SX.push(sx); SY.push(sy); SZ.push(sz); AX.push(ax); AY.push(ay); AZ.push(az); VG.push(g); VR.push(rv); VO.push(off); VP.push(peri); return VX.length - 1; };
-  /* a point of the surface at (x, z): the bicubic base, its smooth normal, the push */
-  const point = (bx, bz, peri) => {
-    const hc = pl.hOf(bx, bz), fs0 = pl.facet(bx, bz) + 0.02 - hc, by = hc, e = 0.05, hxp = pl.hOf(bx + e, bz), hxm = pl.hOf(bx - e, bz), hzp = pl.hOf(bx, bz + e), hzm = pl.hOf(bx, bz - e), gx = (hxp - hxm) / (2 * e), gz = (hzp - hzm) / (2 * e), nl = Math.hypot(gx, 1, gz), nx = -gx / nl, ny = 1 / nl, nz = -gz / nl;
-    /* concave base (a valley or a hollow): an outward push converges and folds the surface where push * curvature > 1: the push is capped at 0.15 / the largest principal curvature (shape operator of the height field), a function of the position */
+  const VX = [], VY = [], VZ = [], BX = [], BY = [], BZ = [], SX = [], SY = [], SZ = [], AX = [], AY = [], AZ = [], VG = [], VR = [], VO = [], VP = [], PA = [], PB = [], PT = [];
+  const push = (px, py, pz, bx, by, bz, sx, sy, sz, ax, ay, az, g, rv, off, peri) => { PA.push(-1); PB.push(-1); PT.push(0); VX.push(px); VY.push(py); VZ.push(pz); BX.push(bx); BY.push(by); BZ.push(bz); SX.push(sx); SY.push(sy); SZ.push(sz); AX.push(ax); AY.push(ay); AZ.push(az); VG.push(g); VR.push(rv); VO.push(off); VP.push(peri); return VX.length - 1; };
+  /* a point of the surface at (x, z): the bicubic base (dy higher: near a side drawn on its chords, below), its smooth normal, the push */
+  const point = (bx, bz, peri, dy = 0) => {
+    const hc = pl.hOf(bx, bz), by = hc + dy, fs0 = pl.facet(bx, bz) + 0.02 - by, e = 0.05, hxp = pl.hOf(bx + e, bz), hxm = pl.hOf(bx - e, bz), hzp = pl.hOf(bx, bz + e), hzm = pl.hOf(bx, bz - e), gx = (hxp - hxm) / (2 * e), gz = (hzp - hzm) / (2 * e), nl = Math.hypot(gx, 1, gz), nx = -gx / nl, ny = 1 / nl, nz = -gz / nl;
+    /* concave base (a valley or a hollow): an outward push converges and folds the surface where push * curvature > 1: the push is capped at 0.1 / the largest principal curvature (shape operator of the height field), a function of the position; taken over 0.4 m, because the bicubic's curvature jumps at every lattice line and the push with it */
     const rise = RAISE * ny * (fs0 + Math.sqrt(fs0 * fs0 + RW * RW)) / 2; /* where the curved base dips under the chunk facets (a concave crease) the push is larger by that much, along the normal */
-    const e2 = 0.2, hxx = (pl.hOf(bx + e2, bz) + pl.hOf(bx - e2, bz) - 2 * hc) / (e2 * e2), hzz = (pl.hOf(bx, bz + e2) + pl.hOf(bx, bz - e2) - 2 * hc) / (e2 * e2), hxz = (pl.hOf(bx + e2, bz + e2) - pl.hOf(bx + e2, bz - e2) - pl.hOf(bx - e2, bz + e2) + pl.hOf(bx - e2, bz - e2)) / (4 * e2 * e2), n2 = nl * nl;
+    const e2 = 0.4, hxx = (pl.hOf(bx + e2, bz) + pl.hOf(bx - e2, bz) - 2 * hc) / (e2 * e2), hzz = (pl.hOf(bx, bz + e2) + pl.hOf(bx, bz - e2) - 2 * hc) / (e2 * e2), hxz = (pl.hOf(bx + e2, bz + e2) - pl.hOf(bx + e2, bz - e2) - pl.hOf(bx - e2, bz + e2) + pl.hOf(bx - e2, bz - e2)) / (4 * e2 * e2), n2 = nl * nl;
     const m00 = ((1 - gx * gx / n2) * hxx - (gx * gz / n2) * hxz) / nl, m01 = ((1 - gx * gx / n2) * hxz - (gx * gz / n2) * hzz) / nl, m10 = (-(gx * gz / n2) * hxx + (1 - gz * gz / n2) * hxz) / nl, m11 = (-(gx * gz / n2) * hxz + (1 - gz * gz / n2) * hzz) / nl, tr2 = (m00 + m11) / 2, kappa = Math.max(0, tr2 + Math.sqrt(Math.max(0, tr2 * tr2 - (m00 * m11 - m01 * m10))));
     const g = Gat(nd, X0, Z0, bx, bz);
-    if (g <= 0) return push(bx, by, bz, bx, by, bz, nx, ny, nz, nx, ny, nz, 0, 0, 0, peri, 0);
+    if (g <= 0) return push(bx, by, bz, bx, by, bz, nx, ny, nz, nx, ny, nz, 0, 0, 0, peri);
     /* the relief: its resolution is the coarse tier's on the tile border lines and eases to this tier's over one cell (the border points are the same whatever the tier) */
     const xa = pl.ox + a0 * C8, xb = pl.ox + (a0 + NA) * C8, za = pl.oz + b0 * C8, zb = pl.oz + (b0 + NB) * C8;
     const dB = Math.min(bx - xa, xb - bx, bz - za, zb - bz), res = TIERS[1].h + (h - TIERS[1].h) * sstep(0, C8, dB);
@@ -137,7 +137,7 @@ export function buildTile(E, i, j, tier, dbg = false) {
     const psi = Math.min(1, GMAX / (Math.hypot(d1, d2) + 1e-9)), rv = floorR(r0 * psi), /* no fade at the tile border: the relief is a function of the position alone, both sides agree */ off = soft(g * (LIFT + rv + rise), kappa);
     /* the analytic normal (for the tile border points: both sides agree): the smooth normal tilted by the relief's gradient */
     let ax = nx - g * psi * (d1 * ex + d2 * fx), ay = ny - g * psi * (d1 * ey + d2 * fy), az = nz - g * psi * (d1 * ez + d2 * fz); const al = Math.hypot(ax, ay, az); ax /= al; ay /= al; az /= al;
-    return push(bx + nx * off, by + ny * off, bz + nz * off, bx, by, bz, nx, ny, nz, ax, ay, az, g, rv, off, peri, kappa);
+    return push(bx + nx * off, by + ny * off, bz + nz * off, bx, by, bz, nx, ny, nz, ax, ay, az, g, rv, off, peri);
   };
   const cornerV = new Int32Array((NA + 1) * (NB + 1)).fill(-1);
   const corner = (a, b) => { const k = b * LW + a; if (cornerV[k] < 0) cornerV[k] = point(P[k * 3], P[k * 3 + 2], a === 0 || a === NA || b === 0 || b === NB); return cornerV[k]; };
@@ -171,44 +171,52 @@ export function buildTile(E, i, j, tier, dbg = false) {
     const bot = alongH(true, a, b, lb, nu), top = alongH(true, a, b + 1, lt, nu), lef = alongH(false, a, b, ll, nv), rig = alongH(false, a + 1, b, lr, nv);
     for (let q = 0; q <= nu; q++) { G[q] = bot[q]; G[nv * W1 + q] = top[q]; }
     for (let q = 0; q <= nv; q++) { G[q * W1] = lef[q]; G[q * W1 + nu] = rig[q]; }
+    /* the extra points of a side lie on the chords of its own points, on a steep wall up to 0.3 m off the curved base; the row next to them, a few centimetres on, stood on the curve: a fold no push can take out (all the points at more than
+       75 degrees that were left had two such points). The base goes to the chords by as much, easing in over the half cell next to the side */
+    const off = sd => Float64Array.from(sd, v => (PA[v] >= 0 ? BY[v] - pl.hOf(BX[v], BZ[v]) : 0)), dBot = off(bot), dTop = off(top), dLef = off(lef), dRig = off(rig), ease = t => Math.max(0, 1 - 2 * t);
     for (let q = 1; q < nv; q++) for (let p = 1; p < nu; p++) {
       const u = p / nu, v = q / nv;
-      G[q * W1 + p] = point(P[k00 * 3] + u * C8, P[k00 * 3 + 2] + v * C8, false);
+      G[q * W1 + p] = point(P[k00 * 3] + u * C8, P[k00 * 3 + 2] + v * C8, false, dBot[p] * ease(v) + dTop[p] * ease(1 - v) + dLef[q] * ease(u) + dRig[q] * ease(1 - u));
     }
     for (let q = 0; q < nv; q++) for (let p = 0; p < nu; p++) { const v00 = G[q * W1 + p], v10 = v00 + 0, a1 = G[q * W1 + p + 1], c1 = G[(q + 1) * W1 + p], d1 = G[(q + 1) * W1 + p + 1]; idx.push(v00, c1, a1, a1, c1, d1); }
     if (!isK(a, b - 1)) sides.push(bot); if (!isK(a, b + 1)) sides.push(top); if (!isK(a - 1, b)) sides.push(lef); if (!isK(a + 1, b)) sides.push(rig);
   }
   const nreal = VX.length, ncell = idx.length / 3;
   const turn = (p, q, r) => { const ux = VX[q] - VX[p], uy = VY[q] - VY[p], uz = VZ[q] - VZ[p], wx = VX[r] - VX[p], wy = VY[r] - VY[p], wz = VZ[r] - VZ[p], cx = uy * wz - uz * wy, cy = uz * wx - ux * wz, cz = ux * wy - uy * wx, l = Math.hypot(cx, cy, cz), mx = SX[p] + SX[q] + SX[r], my = SY[p] + SY[q] + SY[r], mz = SZ[p] + SZ[q] + SZ[r]; return l > 1e-12 ? (cx * mx + cy * my + cz * mz) / l / Math.hypot(mx, my, mz) : -1; };
-  /* the relief of a point (then its lift; not on the tile border: the neighbour tile must see the same) is taken back, by halves, where it would turn a triangle more than 70 degrees from the smooth normal: the relief is sampled at 0.25 m,
-     a crack or a ledge edge that falls between two points can tilt a triangle more than the slope limit at the points says */
-  const place = v => { if (PA[v] >= 0) { const a = PA[v], b = PB[v], t = PT[v]; VX[v] = VX[a] + (VX[b] - VX[a]) * t; VY[v] = VY[a] + (VY[b] - VY[a]) * t; VZ[v] = VZ[a] + (VZ[b] - VZ[a]) * t; VO[v] = VO[a] + (VO[b] - VO[a]) * t; VR[v] = VR[a] + (VR[b] - VR[a]) * t; return; } const o = OV[v] >= 0 ? OV[v] : soft(VG[v] * (LIFT * VL[v] + VR0[v] * VW[v]), VC[v]); VO[v] = o; VR[v] = VR0[v] * VW[v]; VX[v] = BX[v] + SX[v] * o; VY[v] = BY[v] + SY[v] * o; VZ[v] = BZ[v] + SZ[v] * o; };
-  const VR0 = VR.slice(), VL = new Float64Array(nreal).fill(1), OV = new Float64Array(nreal).fill(-1);
-  const COS70 = Math.cos(60 * Math.PI / 180);
-  for (let it = 0; it < 16; it++) {
-    let any = false; const bad = new Set();
-    for (let k = 0; k < idx.length; k += 3) {
-      const p = idx[k], q = idx[k + 1], r = idx[k + 2], ux = VX[q] - VX[p], uy = VY[q] - VY[p], uz = VZ[q] - VZ[p], wx = VX[r] - VX[p], wy = VY[r] - VY[p], wz = VZ[r] - VZ[p];
-      const cx = uy * wz - uz * wy, cy = uz * wx - ux * wz, cz = ux * wy - uy * wx, l = Math.hypot(cx, cy, cz), mx = SX[p] + SX[q] + SX[r], my = SY[p] + SY[q] + SY[r], mz = SZ[p] + SZ[q] + SZ[r];
-      if (l > 1e-12 && (cx * mx + cy * my + cz * mz) / l / Math.hypot(mx, my, mz) >= COS70) continue;
-      for (const v0 of [p, q, r]) if (!VP[v0] && PA[v0] < 0) bad.add(v0);
-      for (const v0 of [p, q, r]) for (const v of PA[v0] >= 0 ? [PA[v0], PB[v0]] : [v0]) if (!VP[v] && PA[v] < 0) { if (VW[v] > 0) { VW[v] = it < 5 ? VW[v] * 0.5 : 0; any = true; } }
-    }
-    if (!any) break;
-    for (let v = 0; v < nreal; v++) place(v);
-    if (it >= 5) { /* only the lift is left: bad vertices take the mean push of their neighbours */
-      const sm = new Float64Array(nreal), sc = new Float64Array(nreal);
-      for (let k = 0; k < idx.length; k += 3) for (let q = 0; q < 3; q++) { const a = idx[k + q], b = idx[k + (q + 1) % 3]; sm[a] += VO[b]; sc[a]++; sm[b] += VO[a]; sc[b]++; }
-      for (const v of bad) if (sc[v]) OV[v] = 0.5 * VO[v] + 0.5 * sm[v] / sc[v];
-      for (let v = 0; v < nreal; v++) place(v);
-    }
-  }
-  if (globalThis.RTDBG) for (let k = 0; k < idx.length; k += 3) { const p = idx[k], q = idx[k + 1], r = idx[k + 2], ux = VX[q] - VX[p], uy = VY[q] - VY[p], uz = VZ[q] - VZ[p], wx = VX[r] - VX[p], wy = VY[r] - VY[p], wz = VZ[r] - VZ[p], cx = uy * wz - uz * wy, cy = uz * wx - ux * wz, cz = ux * wy - uy * wx, l = Math.hypot(cx, cy, cz), mx = SX[p] + SX[q] + SX[r], my = SY[p] + SY[q] + SY[r], mz = SZ[p] + SZ[q] + SZ[r]; if ((cx * mx + cy * my + cz * mz) / l / Math.hypot(mx, my, mz) < COS70) console.log('RT left', [p, q, r].map(v => `${VP[v] ? 'P' : '-'}${PA[v] >= 0 ? 's' : '-'} w${VW[v].toFixed(2)} r${VR[v].toFixed(2)}`).join(' | ')); }
   /* the diagonal of every sub-quad is the one that turns its worse triangle least from the smooth normal (a sliver on one diagonal is a good pair on the other) */
-  for (let k = 0; k < idx.length; k += 6) {
-    const v00 = idx[k], c1 = idx[k + 1], a1 = idx[k + 2], d1 = idx[k + 5];
-    if (Math.min(turn(v00, c1, a1), turn(a1, c1, d1)) >= Math.min(turn(v00, c1, d1), turn(v00, d1, a1))) continue;
-    idx[k] = v00; idx[k + 1] = c1; idx[k + 2] = d1; idx[k + 3] = v00; idx[k + 4] = d1; idx[k + 5] = a1;
+  const flip = () => { for (let k = 0; k < idx.length; k += 6) {
+    const v00 = idx[k], c1 = idx[k + 1], w = idx[k + 5], old = idx[k + 2] !== w && idx[k + 3] !== v00, a1 = old ? idx[k + 2] : w, d1 = old ? w : idx[k + 2];
+    const one = Math.min(turn(v00, c1, a1), turn(a1, c1, d1)), two = Math.min(turn(v00, c1, d1), turn(v00, d1, a1));
+    if (one >= two) { idx[k + 2] = a1; idx[k + 3] = a1; idx[k + 4] = c1; idx[k + 5] = d1; } else { idx[k + 2] = d1; idx[k + 3] = v00; idx[k + 4] = d1; idx[k + 5] = a1; }
+  } };
+  flip();
+  /* A triangle turned more than 60 degrees from the smooth normal (a crack or a ledge edge between two points, a sheared sliver, a border point whose push the neighbour tile must see the same) is put right by its free points
+     (not on the tile border; a point on a polyline follows its two ends): one at a time, each takes the push, between those of its neighbours, whose worst triangle is turned least. Only the triangles round a moved point are
+     looked at again, so a tile with nothing wrong costs one pass. */
+  const COSM = Math.cos(60 * Math.PI / 180), bad = [];
+  for (let k = 0; k < idx.length; k += 3) if (turn(idx[k], idx[k + 1], idx[k + 2]) < COSM) bad.push(k);
+  if (bad.length) {
+    const at = Array.from({ length: nreal }, () => []), kids = new Map();
+    for (let v = 0; v < nreal; v++) if (PA[v] >= 0) for (const q of [PA[v], PB[v]]) (kids.get(q) ?? kids.set(q, []).get(q)).push(v);
+    for (let k = 0; k < idx.length; k++) at[idx[k]].push(k - k % 3);
+    const lerp = v => { const a = PA[v], b = PB[v], t = PT[v]; for (const A of [VX, VY, VZ, VO, VR]) A[v] = A[a] + (A[b] - A[a]) * t; };
+    const put = (v, o) => { VR[v] += o - VO[v]; VO[v] = o; VX[v] = BX[v] + SX[v] * o; VY[v] = BY[v] + SY[v] * o; VZ[v] = BZ[v] + SZ[v] * o; for (const c of kids.get(v) ?? []) lerp(c); };
+    const ring = v => { const R = new Set(at[v]); for (const c of kids.get(v) ?? []) for (const k of at[c]) R.add(k); return [...R]; };
+    let todo = new Set(bad);
+    for (let it = 0; it < 12 && todo.size; it++) {
+      const free = new Set(), next = new Set();
+      for (const k of todo) for (let q = 0; q < 3; q++) { const v0 = idx[k + q]; for (const v of PA[v0] >= 0 ? [PA[v0], PB[v0]] : [v0]) if (!VP[v] && PA[v] < 0 && VG[v] > 0) free.add(v); }
+      for (const v of free) {
+        const R = ring(v), worst = () => { let m = 1; for (const k of R) m = Math.min(m, turn(idx[k], idx[k + 1], idx[k + 2])); return m; }, o0 = VO[v]; let lo = o0, hi = o0, bo = o0, bw = worst();
+        if (bw >= COSM) continue;
+        for (const k of R) for (let q = 0; q < 3; q++) { const o = VO[idx[k + q]]; if (o < lo) lo = o; if (o > hi) hi = o; }
+        for (let q = 0; q <= 12; q++) { const o = lo + (hi - lo) * q / 12; put(v, o); const w = worst(); if (w > bw + 1e-6) { bw = w; bo = o; } }
+        put(v, bo);
+        if (bo !== o0) for (const k of R) next.add(k);
+      }
+      todo = new Set(); for (const k of next) if (turn(idx[k], idx[k + 1], idx[k + 2]) < COSM) todo.add(k);
+    }
+    flip();
   }
   /* normals: the displaced mesh (area weighted); the points on the tile border take the analytic normal (the neighbour tile sees only its half of the triangles) */
   const NX = new Float64Array(nreal), NY = new Float64Array(nreal), NZ = new Float64Array(nreal);
@@ -341,25 +349,26 @@ export function makeTileBook(cap = CAP) {
 export function tileG(E, i, j) { const X0 = i * TILE, Z0 = j * TILE, nd = gNodes(E, X0, Z0); return nd.smax < 0 ? null : (x, z) => Gat(nd, X0, Z0, x, z); }
 export const LATTICE = C8;
 
-/* The chunk under finished tiles (chunks.js): a vertex of the 1.2 m chunk goes SINKC m down where the tile of each of the four cells round it is on screen (live: has(i, j)) and the rock weight at the vertex is >= 0.999 (every one of those
-   cells is then drawn by its tile): the chunk no longer pokes through creases and crests (it did at 5-6 % of the pixels, median 7 cm, up to 0.8 m). The cells of a vertex are the same whichever chunk asks, so two neighbouring chunks agree.
+/* The chunk under finished tiles (chunks.js): a vertex of the 1.2 m chunk goes SINKC m down, or 0.4 of the height to its highest or lowest neighbour (1 m down is nothing on a wall of 10 m a cell), where the tile of each of the four cells round it is on screen
+   (live: has(i, j)) and the rock weight at the vertex is at least GSINK: a cell with any weight at a corner is drawn by its tile, so the four cells round the vertex are. The chunk no longer pokes through creases and crests (it did at
+   5-6 % of the pixels, median 7 cm, up to 0.8 m; with a weight of 0.999 asked for, still at the rim of the rock). A vertex on the chunk's own border looks at the neighbours on that border alone, which the next chunk has too. The cells of a vertex are the same whichever chunk asks, so two neighbouring chunks agree.
    P: the chunk's positions (NC * NC grid, then the skirt vertices, which follow the grid vertex they hang from), Y0: the heights as built. Returns the number of lowered grid vertices. */
-export const SINKC = 1;
+export const SINKC = 1, GSINK = 0.1;
 export function chunkSink(c, P, Y0, ox, oz, NCv, live, gOf) {
-  const e = c.size / (NCv - 1), ia0 = Math.round((c.x0 - ox) / C8), ib0 = Math.round((c.z0 - oz) / C8), tX = ia => Math.floor((ox + ia * C8) / TILE + 1e-9), tZ = ib => Math.floor((oz + ib * C8) / TILE + 1e-9), flag = new Uint8Array(NCv * NCv);
+  const e = c.size / (NCv - 1), ia0 = Math.round((c.x0 - ox) / C8), ib0 = Math.round((c.z0 - oz) / C8), tX = ia => Math.floor((ox + ia * C8) / TILE + 1e-9), tZ = ib => Math.floor((oz + ib * C8) / TILE + 1e-9), flag = new Float32Array(NCv * NCv);
   let n = 0;
   if (Math.abs(e - C8) < 1e-3) for (let j = 0; j < NCv; j++) for (let i = 0; i < NCv; i++) {
     const ia = ia0 + i, ib = ib0 + j;
     if (!(live.has(tX(ia - 1) + ':' + tZ(ib - 1)) && live.has(tX(ia) + ':' + tZ(ib - 1)) && live.has(tX(ia - 1) + ':' + tZ(ib)) && live.has(tX(ia) + ':' + tZ(ib)))) continue;
     const g = gOf(tX(ia), tZ(ib));
-    if (g && g(ox + ia * C8, oz + ib * C8) >= 0.999) { flag[j * NCv + i] = 1; n++; }
+    if (g && g(ox + ia * C8, oz + ib * C8) >= GSINK) { const k = j * NCv + i; const ii = i > 0 && i < NCv - 1, jj = j > 0 && j < NCv - 1, nb = [...(ii ? [k - 1, k + 1] : []), ...(jj ? [k - NCv, k + NCv] : [])]; let m = 0; for (const q of nb) m = Math.max(m, Math.abs(Y0[q] - Y0[k])); flag[k] = Math.max(SINKC, m * 0.4); n++; }
   }
   const nv = P.length / 3;
   for (let v = 0; v < nv; v++) {
     let f = 0;
     if (v < NCv * NCv) f = flag[v];
     else { const gi = Math.round((P[v * 3] - c.x0) / e), gj = Math.round((P[v * 3 + 2] - c.z0) / e); if (gi >= 0 && gj >= 0 && gi < NCv && gj < NCv) f = flag[gj * NCv + gi]; }
-    P[v * 3 + 1] = Y0[v] - f * SINKC;
+    P[v * 3 + 1] = Y0[v] - f;
   }
   return n;
 }

@@ -6,7 +6,7 @@
      same point whatever line it is on), 2.8 band widths in amplitude at most, never up the banks: a sample whose displaced ground is more than 2.5 m above the old one gives the displacement up in halves;
    - a width that follows the drainage (the raw width) and swells and narrows by +-20 % on a 90 m noise; 3.6-30 m;
    - braid 0..1: how much the reach is a wide river on flat ground (a gravel-bar, split-channel stretch).
-   Points: [x, z, full width, braid]. */
+   Points: [x, z, full width, braid, place on the raw course (point number + fraction)]. */
 const ds = 5;
 const cl = (v, a, b) => Math.min(b, Math.max(a, v));
 const ss = (a, b, x) => { const t = cl((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -31,11 +31,11 @@ export function riverLine(raw, hAt) {
  const S = [];
  for (let i = 0; i < P.length - 1; i++) {
   const p0 = P[Math.max(0, i - 1)], p1 = P[i], p2 = P[i + 1], p3 = P[Math.min(P.length - 1, i + 2)], L = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]), m = Math.max(1, Math.round(L / ds));
-  for (let q = 0; q < m; q++) { const t = q / m, c = crPoint(p0, p1, p2, p3, t); S.push([c[0], c[1], p1[2] + (p2[2] - p1[2]) * t]); }
+  for (let q = 0; q < m; q++) { const t = q / m, c = crPoint(p0, p1, p2, p3, t); S.push([c[0], c[1], p1[2] + (p2[2] - p1[2]) * t, i + t]); }
  }
- S.push([...P[P.length - 1]]);
+ S.push([...P[P.length - 1], P.length - 1]);
  // 3 width and meanders, from position alone
- const out = S.map(([x, z, w]) => {
+ const out = S.map(([x, z, w, at]) => {
   const e = 40, gx = (hAt(x + e, z) - hAt(x - e, z)) / (2 * e), gz = (hAt(x, z + e) - hAt(x, z - e)) / (2 * e), sl = Math.hypot(gx, gz);
   const flat = ss(0.2, 0.05, sl), wd = cl(w, 3.6, 30) * (0.8 + 0.2 * (vn(x / 90, z / 90, 5) + 1) * 0.5 * 2 - 0.0);
   // meanders: three bands by width, wavelength 12 widths of the band
@@ -50,7 +50,7 @@ export function riverLine(raw, hAt) {
   dx *= flat; dz *= flat;
   let s = 1;
   for (let q = 0; q < 3; q++) { if (hAt(x + dx * s, z + dz * s) - hAt(x, z) <= 2.5) break; s *= 0.5; }
-  return [x + dx * s, z + dz * s, wd, flat * ss(9, 20, wd)];
+  return [x + dx * s, z + dz * s, wd, flat * ss(9, 20, wd), at];
  });
  // the displacement is smoothed along the line, the ends stay
  const sm = out.map(p => [p[0], p[1]]);

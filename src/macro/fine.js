@@ -196,7 +196,11 @@ function calmCreases(f, w, n, s, mtnH) {
   const bl = (X, r) => { let A = X; const T = new Float32Array(g * g); for (let p = 0; p < 3; p++) { const B = new Float32Array(g * g); across(A, T, r); down(T, B, r); A = B; } return A; };
   const sm = bl(lo, 12); /* the 300 m ground: its downhill is the fall line */
   for (let b = 1; b < g - 1; b++) for (let a = 1; a < g - 1; a++) { GX[b * g + a] = sm[b * g + a + 1] - sm[b * g + a - 1]; GZ[b * g + a] = sm[(b + 1) * g + a] - sm[(b - 1) * g + a]; }
-  const GXs = bl(GX, 4), GZs = bl(GZ, 4), src = Float32Array.from(f), D = new Float32Array(n * n);
+  const GXs = bl(GX, 4), GZs = bl(GZ, 4), UX = new Float32Array(g * g), UZ = new Float32Array(g * g); for (let o = 0; o < g * g; o++) { const l = hyp(GXs[o], GZs[o]) || 1; UX[o] = GXs[o] / l; UZ[o] = GZs[o] / l; }
+  /* u and v below turn with the fall line about the grid's corner, kilometres away: where it turns, the pattern is squeezed (a wavelength over q, q = the length of the gradient of v or a quarter of u's). A noise squeezed under
+     3 of its 10 m samples is no crease but a lattice of dots, so each one fades out by its size there */
+  const squeeze = (o, X, Z) => { const e = 1 / (2 * G * FCELL), ax = (UX[o + 1] - UX[o - 1]) * e, az = (UX[o + g] - UX[o - g]) * e, bx = (UZ[o + 1] - UZ[o - 1]) * e, bz = (UZ[o + g] - UZ[o - g]) * e, fx = UX[o], fz = UZ[o]; return Math.max(hyp(-fz - X * bx + Z * ax, fx - X * bz + Z * az), hyp(fx + X * ax + Z * bx, fz + X * az + Z * bz) / 4); };
+  const src = Float32Array.from(f), D = new Float32Array(n * n);
   const cr = (x, z, sd) => Math.abs(2 * vn(x, z, sd) - 1); /* 0 on the crease, 1 midway */
   const AX = Float64Array.from({ length: (n + 1) >> 1 }, (_, a) => a * G * FCELL), NG = (k, sd, o = 0) => mkg(AX.map(x => x / k + o), AX.map(z => z / k), s + sd), N0 = NG(170, 1210, 3), N1 = NG(300, 1201), N4 = NG(400, 1204), N5 = NG(250, 1205), N6 = NG(140, 1206, 9), N7 = NG(60, 1207), N9 = NG(90, 1209); /* the noises of the place, per lattice cell */
   const V = (c, wd) => Math.max(0, 1 - c / wd); /* a sharp V of relative width wd */
@@ -205,8 +209,8 @@ function calmCreases(f, w, n, s, mtnH) {
     const h = src[c], hf = h / mtnH; if (h < 330) continue;
     const gx = (src[c + 2] - src[c - 2]) / (4 * FCELL), gz = (src[c + 2 * n] - src[c - 2 * n]) / (4 * FCELL), sl = hyp(gx, gz), ca = sstep(.3, .5, sl); if (!ca) continue;
     const a = i >> 1, b = j >> 1, o = b * g + a; if (a < 1 || b < 1 || a >= g - 1 || b >= g - 1) continue;
-    let fx = GXs[o], fz = GZs[o]; const fl = hyp(fx, fz) || 1; fx /= fl; fz /= fl; /* uphill, unit */
-    const X = i * FCELL, Z = j * FCELL, u = X * fx + Z * fz, v = -X * fz + Z * fx; /* u up the fall line, v across */
+    const fx = UX[o], fz = UZ[o]; /* uphill, unit */
+    const X = i * FCELL, Z = j * FCELL, wl = 1 / squeeze(o, X, Z), u = X * fx + Z * fz, v = -X * fz + Z * fx; /* u up the fall line, v across */
     const wall = 1 - (WALL[c] ?? 0), wr = WALLR[c], crest = .35 + .65 * sstep(.35, .7, hf);
     let dw = 0;
     if (wr > .02 && sl > .5) { /* walls: gullies of three widths (110, 44 and 17 m lanes, each lane with its own width and depth), each only above a ledge of its own and ending at the next one, V floors: the ribs between differ in width and have crisp edges */
@@ -218,12 +222,12 @@ function calmCreases(f, w, n, s, mtnH) {
     const warp = 40 * (gv(N1, a, b) - .5);
     /* the coarse V gullies: across wavelength 150-250 m, long along the line; the fine ones branch off, joining downward */
     const gc = cr((v + warp) / 190, u / 520, s + 1202), g2 = cr((v + warp * .6) / 70 + 3.1, u / 190, s + 1203), g2m = sstep(.1, .5, 1 - gc * .6);
-    let dz = -(3 + 4 * gv(N4, a, b)) * V(gc, .16) - 2.6 * g2m * V(g2, .18) * (.5 + .5 * sstep(.2, .6, gv(N5, a, b)));
+    let dz = -(3 + 4 * gv(N4, a, b)) * V(gc, .16) * sstep(18, 36, 190 * wl) - 2.6 * sstep(18, 36, 70 * wl) * g2m * V(g2, .18) * (.5 + .5 * sstep(.2, .6, gv(N5, a, b)));
     /* the spurs: sharp crests between the gullies, higher where the gullies are far */
-    dz += 2.4 * V(1 - gc, .18) * crest;
+    dz += 2.4 * V(1 - gc, .18) * crest * sstep(18, 36, 190 * wl);
     /* rock ribs */
     const rm = sstep(.72, .84, gv(N6, a, b) * (.85 + .3 * crest)), rb = cr((v + 20 * (gv(N7, a, b) - .5)) / 30, u / 120, s + 1208);
-    dz += rm * (5 + 9 * gv(N9, a, b)) * V(rb, .5);
+    dz += rm * sstep(14, 26, 30 * wl) * (5 + 9 * gv(N9, a, b)) * V(rb, .5);
     D[c] = dz * CAMP * wall * wt * ca + dw;
   } };
   const CAMP = globalThis.CAMP ?? 1.7; for (let j = 2; j < n - 2; j += G) row(j);

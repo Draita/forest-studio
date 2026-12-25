@@ -52,7 +52,7 @@ export const initRiverPaint = () => onMacro(() => {
 });
 
 /* the pixel's size in metres at this distance (the vertical field of view over the drawing buffer): the water's octaves and the pebble bed fade out as they fall under it */
-const pixelM = d => d.div(cameraProjectionMatrix.element(1).y.mul(screenSize.y).mul(0.5));
+export const pixelM = d => d.div(cameraProjectionMatrix.element(1).y.mul(screenSize.y).mul(0.5));
 const uvAt = (x, z) => vec2(x.add(HALF).div(FCELL).add(0.5).div(NF), z.add(HALF).div(FCELL).add(0.5).div(NF));
 
 /* the river's geometry at P (macro coordinates), s the baked texel: noise n(size, y), the half width, the distance m in from the bank (wobbled), the shelf width and the bend (+ inside) */
@@ -60,23 +60,24 @@ const geom = (P, s) => {
  const n = (k, y) => mx_noise_float(vec3(P.x.div(k), y, P.z.div(k)));
  const hw = s.y.abs().sub(s.x).max(1.2); /* half width here */
  /* the banks wander: 40-100 m swings of a couple of metres, 5-15 m ragged edges, a broken rim; in metres in from the bank */
- const wob = n(97, 3.1).mul(2.4).add(n(41, 8.3).mul(1.5)).add(n(13, 5.7)).add(n(5, 1.9).mul(0.6)).add(n(1.7, 6.4).mul(0.3)),
+ const n97 = n(97, 3.1).toVar(), wob = n97.mul(2.4).add(n(41, 8.3).mul(1.5)).add(n(13, 5.7)).add(n(5, 1.9).mul(0.6)).add(n(1.7, 6.4).mul(0.3)),
   m = s.x.add(wob.mul(hw.div(12).min(1))).negate(),
   bend = s.z.div(1.5).clamp(-1, 1),
   sideIn = s.y.div(hw).clamp(-1, 1).mul(bend); /* + on the inside of a bend, - on the outside */
- /* the ice shelf: 20-40 % of the half width each side, thicker on the inside of bends where the water is slow */
- const shelf = hw.mul(float(0.2).add(sideIn.max(0).mul(0.16)).add(n(37, 2.2).mul(0.06))).clamp(0.5, hw.mul(0.5));
- return { n, hw, m, bend, sideIn, shelf };
+ /* the ice shelf: 15-75 % of the half width each side (the open lead swells and pinches over 40-100 m), thicker on the inside of bends where the water is slow */
+ const shelf = hw.mul(float(0.34).add(sideIn.max(0).mul(0.16)).add(n(37, 2.2).mul(0.45)).add(n97.mul(0.35))).clamp(hw.mul(0.15).min(0.5), hw.mul(0.75));
+ return { n, n97, hw, m, bend, sideIn, shelf };
 };
 
-/* the channel at P (macro coordinates), s the baked texel: (open water 0..1, shelf ice 0..1, depth 0..1 from the shelf's edge to the thalweg, gravel bar 0..1). pix: the pixel's size in metres here */
-const channel = Fn(([P, s, pix]) => {
+/* the channel at P (macro coordinates), s the baked texel: (open water 0..1, shelf ice 0..1, depth 0..1 from the shelf's edge to the thalweg, gravel bar 0..1). pix: the pixel's size in metres here, pf: its footprint on this slope */
+const channel = Fn(([P, s, pix, pf]) => {
  const o = vec4(0, 0, 0, 0).toVar();
- If(s.x.lessThan(9), () => {
-  const { n, hw, m, sideIn, shelf } = geom(P, s);
-  /* ice and snow bridges close the water over about a third of the length; the braided reaches split it round snow islands */
-  const br = n(83, 11.3).add(n(29, 2.2).mul(0.25)).add(n(11, 3.3).mul(0.18)).add(n(4.5, 4.4).mul(0.12)).add(n(2, 9.1).mul(0.05)),
-   kb = smoothstep(3, 8, hw), /* narrow streams are rarely bridged */
+ If(s.x.lessThan(pf.max(9)), () => {
+  const { n, n97, hw, m, sideIn, shelf } = geom(P, s);
+  /* ice and snow bridges close the water over about half of its length, in long closed reaches and short bridges; the braided reaches split it round snow islands. An octave under two pixels is left out */
+  const oct = (k, y) => n(k, y).mul(smoothstep(0.5, 0.25, pf.div(k))),
+   br = n(83, 11.3).add(n97.mul(0.6)).add(oct(29, 2.2).mul(0.25)).add(oct(11, 3.3).mul(0.18)).add(oct(4.5, 4.4).mul(0.12)).add(oct(2, 9.1).mul(0.05)), bw = pf.mul(0.006), /* a bridge's end is never sharper than a pixel */
+   kb = smoothstep(3, 8, hw), /* narrow streams are bridged less */
    bb = smoothstep(0.35, 0.7, s.w),
    isl = n(31, 4.1).add(n(11, 6.2).mul(0.4)),
    island = bb.mul(smoothstep(0.25, 0.45, isl)).mul(smoothstep(0.75, 0.25, s.y.abs().div(hw)));
@@ -84,12 +85,16 @@ const channel = Fn(([P, s, pix]) => {
   const ew = pix.mul(1.5).max(0.15),
    rag = n(0.55, 7.7).mul(0.1).add(n(0.17, 2.9).mul(0.05)).mul(smoothstep(0.3, 0.08, pix));
   const alt = smoothstep(tl.add(100), tl, P.y),
-   water = smoothstep(shelf.sub(ew.mul(0.4)), shelf.add(ew.mul(0.6)), m.add(rag)).mul(smoothstep(mix(float(0.6), float(0.05), kb), mix(float(0.55), float(-0.02), kb), br)).mul(island.oneMinus()).mul(alt);
+   /* the water's share of a pixel: near by the crisp edge above, from half a metre a pixel on the length of the open lead (2 (hw - shelf) wide) inside the footprint, so a stream thinner than a pixel is as dark as the part it
+      fills and not one black line of even width */
+   lead = m.sub(shelf), sat = v => v.div(pf.max(0.15)).add(0.5).clamp(0, 1),
+   part = mix(smoothstep(ew.mul(-0.4), ew.mul(0.6), lead.add(rag)), sat(lead).sub(sat(lead.sub(hw.sub(shelf).mul(2)))), smoothstep(0.3, 0.8, pf)),
+   water = part.mul(smoothstep(mix(float(0.22), float(0.05), kb).add(bw), mix(float(0.15), float(-0.02), kb).sub(bw), br)).mul(island.oneMinus()).mul(alt);
   /* gravel bars on the inside of bends, in lumps, dusted with snow */
   const lump = n(9, 7.7).mul(0.6).add(n(3.3, 1.3).mul(0.4)),
    dust = smoothstep(0.0, 0.5, n(2.1, 3.3).add(n(0.7, 5.5).mul(0.3))),
-   bar = smoothstep(0.0, 0.4, sideIn).mul(smoothstep(-0.3, 0.2, lump)).mul(smoothstep(0.3, 1.5, m)).mul(water.oneMinus()).mul(island.oneMinus()).mul(dust.mul(0.7).oneMinus()).mul(alt);
-  o.assign(vec4(water, smoothstep(-0.6, 0.8, m).mul(water.oneMinus()).mul(island.oneMinus()).mul(alt), smoothstep(shelf, hw, m), bar));
+   bar = smoothstep(0.0, 0.4, sideIn).mul(smoothstep(-0.3, 0.2, lump)).mul(smoothstep(0.3, 1.5, m)).mul(smoothstep(3, 1.2, pf)).mul(water.oneMinus()).mul(island.oneMinus()).mul(dust.mul(0.7).oneMinus()).mul(alt);
+  o.assign(vec4(water, mix(smoothstep(-0.6, 0.8, m), sat(m).sub(sat(m.sub(hw.mul(2)))), smoothstep(0.3, 0.8, pf)).mul(water.oneMinus()).mul(island.oneMinus()).mul(alt), smoothstep(shelf, hw, m), bar));
  });
  return o;
 });
@@ -162,11 +167,12 @@ const ripple = Fn(([P, s, c, pix]) => {
  });
  return o;
 });
-/* P: the position in macro coordinates (world + wx, wz). Returns { water, paint, ice, col, nrm, rough } (see the top) */
-export const riverNodes = P => {
+/* P: the position in macro coordinates (world + wx, wz), tx: the texel of a bake from above in m (the path tracer's maps: its flat camera has no pixel size of its own). Returns { water, paint, ice, col, nrm, rough } (see the top) */
+export const riverNodes = (P, tx) => {
  tex ??= makeTex();
- const s = texture(tex, uvAt(P.x, P.z)), pix = pixelM(positionWorld.sub(cameraPosition).length()),
-  c0 = channel(P, s, pix).toVar();
+ const s = texture(tex, uvAt(P.x, P.z)), eye = cameraPosition.sub(positionWorld), pix = tx ? float(tx) : pixelM(eye.length()),
+  pf = tx ? pix : pix.div(normalWorld.dot(eye.normalize()).max(0.15).sqrt()), /* the slope stretches it one way only: the mean of the two sides */
+  c0 = channel(P, s, pix, pf).toVar();
  /* gravel lies only on nearly flat ground by the water: the bar fades out over the slope of the ground under it (normal y 0.90 to 0.965, 26 to 15 degrees) */
  const c = vec4(c0.xyz, c0.w.mul(smoothstep(0.9, 0.965, normalWorld.y))).toVar(); /* not an assign: this runs outside an Fn, where it is dropped */
  const ed = edge(P, s, c, pix).toVar(), r = ripple(P, s, c, pix).toVar();
