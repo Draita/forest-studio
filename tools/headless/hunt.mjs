@@ -138,7 +138,7 @@ try {
   for (let i = 0; i + 5 <= fl.length; i++) if (fl.slice(i, i + 5).every(v => v < L.settleFlicker)) { sf = i + 1; break; }
   const parked = Math.max(...fl.slice(-9));
   { /* the worst parked pair, for a look */
-   const n = settle.length, k = n - 9 + fl.slice(-9).indexOf(parked), fk = flicker(settle[k], settle[k + 1]);
+   const k = fl.length - 9 + fl.slice(-9).indexOf(parked), fk = flicker(settle[k], settle[k + 1]);
    say(`  parked flicker ${parked.toFixed(4)} at ${fk.at} (frames ${k},${k + 1}), mean ${fk.mean.toFixed(4)} p99 ${fk.p99.toFixed(4)}`);
    if (parked > L.parkedFlicker) { for (const [nm, b] of [['a', png(settle[k])], ['b', png(settle[k + 1])], ['diff', png(settle[k], diffImage(settle[k], settle[k + 1], 8))]]) write(`${mn}_parked_${nm}.png`, b); }
   }
