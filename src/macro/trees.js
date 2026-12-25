@@ -31,7 +31,7 @@ const D = 8;
 const CLUMP = 0.45, KD = 1.08;
 /* clustered placement (a Cox process with a hard core): the chance of a candidate follows a cluster field, groups of 4-12 m radius (the 8 m term, thresholded) inside the gaps of 8-25 m (the 22 m term), floor CF.floor between;
    inside a group the hard core is CF.core of the stand's, so neighbours' crowns touch and overlap. CF.norm keeps the mean density: the density is that of the stand model (canopy), only its pattern is clumped. */
-export const CF = { floor: 0.03, norm: 0.44, core: 0.36, seed: 600, coreOther: 1, gap: [-0.15, 0.35], grp: [0.1, 0.35] };
+export const CF = { floor: 0.03, norm: 0.44, core: 0.36, seed: 600, coreOther: 1, coverK: 0.35, gap: [-0.15, 0.35], grp: [0.1, 0.35] };
 const CFMAX = 1 / CF.norm;
 export const clusterAt = (x, z, s, o) => { // o = [gap share 0 in a gap .. 1 outside]; returns the density factor
  const g = ss(CF.gap[0], CF.gap[1], vn(x / 22 + 5, z / 22, s + 81 + CF.seed)), c = ss(CF.grp[0], CF.grp[1], vn(x / 8 + 3, z / 8, s + 83 + CF.seed));
@@ -145,6 +145,10 @@ export function shelter(S, x, z, alt, TL, slope, out, b = 0) {
  return (1 - 0.92 * ss(EX.crest[0], EX.crest[1], cv)) * (1 - 0.75 * (1 - BELT.soft * b) * ss(EX.alt[0], EX.alt[1], alt - TL)) * (1 - 0.5 * ss(EX.slope[0], EX.slope[1], slope));
 }
 
+const hgtOk = (S, x, z) => { // true: the drawn ground is too steep or broken at the stem
+ const c = S.top(x, z, 1.2), r = 1.2;
+ return Math.abs(S.top(x + r, z, 1.2) - c) > r || Math.abs(S.top(x - r, z, 1.2) - c) > r || Math.abs(S.top(x, z + r, 1.2) - c) > r || Math.abs(S.top(x, z - r, 1.2) - c) > r;
+};
 export function chunkTrees(world, S, x0, z0, size) {
  const { seed, cover, treeline: TL, windDir = 0 } = world,
   s = seed & 0xffff,
@@ -220,7 +224,7 @@ export function chunkTrees(world, S, x0, z0, size) {
    // Matern II: any candidate (passed or not) with higher priority inside this candidate's spacing blocks it
    const spc = SP[SPECIES[sp]],
     matN = 0.5 + 0.5 * cl(fbm(x / 150, z / 150, 61 + s) * 2, -1, 1),
-    d = isK ? TLZ.krumSpacing : (spc.d[0] + (spc.d[1] - spc.d[0]) * Dr[o + 5]) * (0.85 + 0.15 * matN) * dsc * KD * (flat ? 1 : sp === 0 ? CF.core : CF.coreOther) * (1 + 0.2 * vn(x / 14, z / 14, s + 77)),
+    d = isK ? TLZ.krumSpacing : (spc.d[0] + (spc.d[1] - spc.d[0]) * Dr[o + 5]) * (0.85 + 0.15 * matN) * dsc * KD * (flat ? 1 : sp === 0 ? CF.core * (1 + CF.coverK * Math.max(0, cover - 0.6) / 0.3) : CF.coreOther) * (1 + 0.2 * vn(x / 14, z / 14, s + 77)),
     pr = Dr[o + 2],
     nc = Math.ceil(d / CELL) + 1;
    let blocked = false;
@@ -237,6 +241,9 @@ export function chunkTrees(world, S, x0, z0, size) {
    if (blocked) continue;
    /* no lone tree on a rock summit: the ground 24 m away lies 12 m lower on average */
    if (!flat && S.M(x, z) - (S.M(x + 24, z) + S.M(x - 24, z) + S.M(x, z + 24) + S.M(x, z - 24)) / 4 > 12) continue;
+   /* no thick conifer on snow steeper than 45 degrees or at the edge of a cut bank, on the ground that is drawn (S.top at the 1.2 m cells of the near chunks; M alone smooths a bank away): the ground 1.2 m from the stem lies
+      more than 1.2 m higher or lower in any of four directions. Only where the macro ground is already steep (the detail only matters there), and after the blocking above, so the survivors of the neighbours stay as they were. */
+   if (!flat && !isK && S.top && slope > 0.5 && hgtOk(S, x, z)) continue;
    // size: stand maturity, edge gradient (k x 0.6-1 where p is low), veterans x1.2-1.35
    let flags = isK ? FLAG.KRUM : 0,
     hgt = spc.h * (HT.base[0] + HT.base[1] * (HT.mature[0] + HT.mature[1] * 0.5) /* the old 150 m maturity noise is the stand age below */) * Math.exp(HT.jitter * (Dr[o + 6] * 2 - 1));
