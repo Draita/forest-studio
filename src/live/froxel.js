@@ -12,7 +12,7 @@
 import * as THREE from 'three/webgpu';
 import { Fn, If, uniformArray, float, vec2, vec3, vec4, ivec2, uvec3, uniform, instanceIndex, textureStore, texture, texture3D, texture3DLevel, hash, fract, exp, log, max, mix, dot, normalize, pow, Loop, select, screenUV, perspectiveDepthToViewZ, renderGroup } from 'three/tsl';
 import { FB0, FTOP, FKK, FOGD, FOGC, FARK, FPK, fogVols } from '../fog.js';
-import { valleyOff, cloudCover, cloudBand, cloudBounds, FVK, FVO, FVW, CLD, CLY } from '../macro/atmos.js';
+import { valleyOff, cloudCover, cloudBand, cloudBounds, cloudVo, FVK, FVO, FVW, CLD, CLY } from '../macro/atmos.js';
 import { S } from '../state.js';
 import { envK } from '../skyBalance.js';
 import LQ from './quality.json' with { type: 'json' }; /* fxt: Live fog handle start values */
@@ -136,7 +136,7 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
       const wp = camW.mul(vec4(vp, 1)).xyz;
       const rd = normalize(wp.sub(camPos)); // camera -> froxel; toSun = scene -> sun, so dot = 1 looking into the sun (forward lobe)
       const vo = valleyOff(wp.xz, va); /* the layer follows the low-passed macro land (0 without the world) */
-      const sigma = select(wp.y.greaterThanEqual(fb0.add(vo)).and(wp.y.lessThanEqual(ftop.add(vo))), fogD.mul(fkk.mul(wp.y.sub(fb0.add(vo))).negate().exp()), 0).add(cld.mul(cloudBand(wp.y, cloudBounds(wp.xz, vo, { CLY: cly }))).mul(cloudCover(wp.xz)));
+      const sigma = select(wp.y.greaterThanEqual(fb0.add(vo)).and(wp.y.lessThanEqual(ftop.add(vo))), fogD.mul(fkk.mul(wp.y.sub(fb0.add(vo))).negate().exp()), 0).add(cld.mul(cloudBand(wp.y, cloudBounds(wp.xz, cloudVo(wp.xz, va), { CLY: cly }))).mul(cloudCover(wp.xz)));
       const sv = float(0).toVar();
       const p4 = vec4(wp, 1);
       Loop(nV, ({ i }) => {
