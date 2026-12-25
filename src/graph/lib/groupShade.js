@@ -24,6 +24,23 @@ const vn = (a, b) => {
  return (vh(i, j) * (1 - u) + vh(i + 1, j) * u) * (1 - v) + (vh(i, j + 1) * (1 - u) + vh(i + 1, j + 1) * u) * v;
 };
 const hs = q => (Math.imul(q + 1, 2654435761) >>> 0) / 4294967296;
+/* smooth value noise at spray scale (about 1 m): neighbouring cards of one bough share a value, so brightness, browning and snow come in units of sprays and boughs, not card by card (a cloud of separate leaves) */
+const hv3 = (i, j, k) => hs(Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ Math.imul(k, 83492791));
+const coh = (x, y, z, o) => {
+ x = x / 0.9 + o;
+ y = y / 0.9 + o * 0.7;
+ z = z / 0.9 - o;
+ const i = Math.floor(x),
+  j = Math.floor(y),
+  k = Math.floor(z),
+  u = (t => t * t * (3 - 2 * t))(x - i),
+  v = (t => t * t * (3 - 2 * t))(y - j),
+  w = (t => t * t * (3 - 2 * t))(z - k),
+  L = (a, b, t) => a + (b - a) * t;
+ return L(L(L(hv3(i, j, k), hv3(i + 1, j, k), u), L(hv3(i, j + 1, k), hv3(i + 1, j + 1, k), u), v), L(L(hv3(i, j, k + 1), hv3(i + 1, j, k + 1), u), L(hv3(i, j + 1, k + 1), hv3(i + 1, j + 1, k + 1), u), v), w);
+};
+/* a bough value in 0..1 spread like a hash: the noise is bell-shaped, so it is stretched, and 30 % of the card's own hash stays in */
+const bough = (cx, cy, cz, q, o, s = 1.7) => Math.min(1, Math.max(0, 0.5 + (0.8 * coh(cx, cy, cz, o) + 0.2 * hs((q * 7 + o) | 0) - 0.5) * s));
 const cardCols = { 6: [0, 0, 0, 1, 1, 1], 4: [0, 0, 1, 1] };
 
 export function shadeGroup(geo, p, tint0, o = {}) {
@@ -158,8 +175,8 @@ function shadeCards(r, Q, con, snow, top, tint = [0.74, 0.76, 0.86]) {
   let cz = 0;
   for (let e = 0; e < Q; e++) (cx += P[3 * (i0 + e)] / Q), (cy += P[3 * (i0 + e) + 1] / Q), (cz += P[3 * (i0 + e) + 2] / Q);
   const c = Math.min(1, Math.hypot(cx, cz) / crownR(cx, cy));
-  const z = hs(q * 7 + 1);
-  const br = sst(0.6, 0.3, c) * (0.3 + 0.7 * ((z * 7.31) % 1));
+  const z = con ? bough(cx, cy, cz, q, 1) : hs(q * 7 + 1);
+  const br = sst(0.6, 0.3, c) * (0.3 + 0.7 * (con ? bough(cx, cy, cz, q, 9) : (z * 7.31) % 1));
   for (let e = 0; e < Q; e++) {
    const tp = tip[e];
    const v = (con ? 1.04 * (0.26 + 1.3 * c ** 1.8) : 0.32 + 1.4 * c ** 1.6) * (0.8 + 0.4 * z);
@@ -179,7 +196,7 @@ function shadeCards(r, Q, con, snow, top, tint = [0.74, 0.76, 0.86]) {
    const nl = Math.hypot(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]) || 1;
    const ex = sst(0.25, 0.8, Math.abs((a[2] * b[0] - a[0] * b[2]) / nl)) * (0.6 + 0.4 * Math.min(1, cy / top));
    const fp = Math.min(1, snow * 1.3) * ex * 0.33 * sst(0.12, 0.45, c);
-   const dust = hs(q) < fp ? 0.5 : 0;
+   const dust = (con ? bough(cx, cy, cz, q, 5, 2.1) : hs(q)) < fp ? 0.5 : 0;
    for (let e = 0; e < Q; e++) U[2 * (i0 + e)] = U[2 * (i0 + e)] * 0.5 + dust;
   }
  }
