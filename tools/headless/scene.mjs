@@ -195,6 +195,22 @@ if (a.includes('--dump')) {
   if (g.index) writeFileSync(`${dir}/${n}.idx.u32`, new Uint8Array(Uint32Array.from(g.index.array).buffer));
   list.push({ n, path: path.join('/'), points: at.count, tris: (g.index?.count ?? at.count) / 3, attributes: Object.keys(g.attributes) });
  });
+ /* what stands on the ground: every drawn instance's foot within 460 m, and the walking height under it */
+ const inst = [], m4 = new THREE.Matrix4(), v = new THREE.Vector3(), Ht = fs.Ht;
+ root.traverseVisible(o => {
+  if (!o.isInstancedMesh || inst.length > 60000) return;
+  for (let i = 0; i < o.count; i++) {
+   o.getMatrixAt(i, m4);
+   v.setFromMatrixPosition(m4.premultiply(o.matrixWorld));
+   if (Math.max(Math.abs(v.x), Math.abs(v.z)) < 460) inst.push([o.id, +v.x.toFixed(2), +v.y.toFixed(3), +v.z.toFixed(2), Ht ? +Ht(v.x, v.z).toFixed(3) : null]);
+  }
+ });
+ writeFileSync(dir + '/instances.json', JSON.stringify(inst));
+ if (Ht) {
+  const n = 451, q = new Float32Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) q[j * n + i] = Ht(i * 2 - 450, j * 2 - 450);
+  writeFileSync(dir + '/walk.f32', new Uint8Array(q.buffer)); /* Ht every 2 m from (-450, -450), rows along z */
+ }
  writeFileSync(dir + '/meshes.json', JSON.stringify(list, null, 1));
  const s = fs.S();
  writeFileSync(dir + '/state.json', JSON.stringify({ state: s, macroWorld: fs.macro?.world ?? null, camera: pcam.position.toArray() }, null, 1));

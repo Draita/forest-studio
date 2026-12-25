@@ -174,6 +174,7 @@ if (location.hash === '#dev')
   pcam,
   ctlE,
   ctlC,
+  Ht /* the walking height, for scripts */,
   S: () => S,
   AOP: () => AOP,
   get SCENES() {
