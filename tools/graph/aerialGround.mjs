@@ -8,13 +8,15 @@ import path from 'path';
 import { pathToFileURL } from 'url';
 import * as THREE from 'three';
 import { tsl, input, compile, texDirty } from './tslcpu.mjs';
-export const SUN = { azim: 300, elev: 50, intensity: 3 };
-export async function world(root, { con } = {}) {
+const SUN0 = { azim: 300, elev: 50, intensity: 3 };
+/* scene = a scene file (tools/headless/scene.mjs): its sun and world settings; terms = names of nodes inside groundNodes to put out as well (w.run gives them under their name) */
+export async function world(root, { con, scene, terms = [] } = {}) {
+ const SUN = { ...SUN0, ...(scene?.s?.sun ?? {}) };
  const U = f => import(pathToFileURL(path.join(root, 'src/macro', f)).href), J = f => JSON.parse(fs.readFileSync(path.join(root, 'src/macro/presets', f), 'utf8'));
  const [H, SM, CV, SH, FI, RL, FC, TR, FCo] = await Promise.all(['height.js', 'sample.js', 'canopy.js', 'shadow.js', 'fine.js', 'riverLine.js', 'farShadowCore.js', 'trees.js', 'forestCore.js'].map(U)), UT = await import(pathToFileURL(path.join(root, 'src/lib/util.js')).href);
  const LOD = J('lod.json'), LOOK = J('look.json');
  const g = H.macroGrid({ seed: 1, size: 10000, mtnH: 1500, mtnScale: 1, erosion: 0.6 }), pw = SM.pickWindow(g), L0 = SM.sampler(g, pw).alt(0, 0), S = SM.sampler(g, { wx: pw.wx, wz: pw.wz, L0 });
- const W = { seed: 1, cover: 0.6, treeline: 1000, snowline: 1150, windDir: 0, wx: pw.wx, wz: pw.wz, fill: false, L0 };
+ const W = { seed: 1, cover: 0.6, treeline: scene?.s?.world?.treeline ?? 1000, snowline: scene?.s?.world?.snowline ?? 1150, windDir: 0, wx: pw.wx, wz: pw.wz, fill: false, L0 };
  if (con) CV.CROWNS.con = con;
  const macro = { grid: g, S, world: W }, mx = { fine: null, fineN: 0, shadow: SH.sunShadow(g, SUN.azim, SUN.elev) };
  const az = SUN.azim * Math.PI / 180, el = SUN.elev * Math.PI / 180, sun = [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)];
@@ -38,6 +40,7 @@ export async function world(root, { con } = {}) {
   footMul: () => tsl.vec3(1, 1, 1), localStorage: { getItem: () => null }, fetch: () => Promise.reject(new Error('no photo')), CW: null };
  const load = (f, names, extra, cut) => {
   let s = fs.readFileSync(path.join(root, 'src/macro', f), 'utf8').replace(/\r\n/g, '\n'); if (cut) s = s.slice(0, s.indexOf(cut));
+  if (f === 'chunks.js' && terms.length) s = s.replace('  m.lqSky = occ;\n }\n return m;', `  m.lqSky = occ;\n }\n m.T = { ${terms.join(', ')} };\n return m;`);
   s = s.replace(/^import [^;]*;\n/gm, '').replace(/^export /gm, '').replace(/\.onFrameUpdate/g, '.onRenderUpdate');
   /* the stand-ins are plain arguments (a `with` over a Proxy made every loop of the source ten times slower: 30 s of start) */
   const all = { ...base, ...extra }, names0 = Object.keys(all).filter(k => /^[A-Za-z_$][\w$]*$/.test(k) && !/^(if|return|switch|default|var|let|const|function|class|new|in|do|for|while|break|continue|this|typeof|void|delete|try|catch|throw|case|else|null|true|false|enum|export|import|super|extends|yield|await|static|with)$/.test(k));
@@ -54,7 +57,7 @@ export async function world(root, { con } = {}) {
  CK.groundNodes(m);
  const rv = RP.riverNodes(PW.add(tsl.vec3(pw.wx, 0, pw.wz)));
  const river = compile({ water: rv.water }); /* the streams alone: fast */
- const run = compile({ col: m.colorNode, nrm: m.normalNode, water: rv.water, paint: rv.paint });
+ const run = compile({ col: m.colorNode, nrm: m.normalNode, water: rv.water, paint: rv.paint, ...m.T });
  return { g, S, W, cache: cf.replace('canopy', 'chunks').replace('.bin', ''), crowns, LOD, LOOK, CROWNS: CV.CROWNS, sun, map, tex, rtex, ground: CK.groundNodes, run, river, TR, FCO: FCo, camP, nodes: run.size, CM: CV.CM, wx: pw.wx, wz: pw.wz };
 }
 /* a pinhole camera as Live's (three.js PerspectiveCamera.setFocalLength on its 35 mm wide film, 3:2) */
@@ -92,6 +95,15 @@ export function shade(w, c, M, px) {
 }
 /* sun + sky light as Live's: its level set so that open snow in the sun sits at the picture's (linear 0.6) */
 export const light = (w, n) => 0.42 * Math.max(0, n[0] * w.sun[0] + n[1] * w.sun[1] + n[2] * w.sun[2]) + 0.3 * (0.5 + 0.5 * n[1]);
+/* the same as the app shows it: its sky and sun light in scene units, the air (5 % a km toward the sky's tone), a lift of open ground that does not follow its colour (rock in the open shows it as much as the painted stands; the drawn trees do not) and the picture's own display curve (AgX at exposure 1.6, state.js; three.js ToneMappingFunctions.js, MIT), fitted on the
+   rock and the snow of a Live still (sun 40 degrees high). Linear light without the curve shows a closed stand (albedo 0.08) nearly black beside snow; in the app it is a mid grey, half as bright as the snow. Returns linear display values. */
+const mul3 = (m, c) => m.map(r => r[0] * c[0] + r[1] * c[1] + r[2] * c[2]);
+const R2020 = [[0.6274, 0.3293, 0.0433], [0.0691, 0.9195, 0.0113], [0.0164, 0.088, 0.8956]], R709 = [[1.6605, -0.5876, -0.0728], [-0.1246, 1.1329, -0.0083], [-0.0182, -0.1006, 1.1187]];
+const AGX_IN = [[0.856627, 0.0951212, 0.0482516], [0.137319, 0.761242, 0.101439], [0.111898, 0.0767994, 0.811302]], AGX_OUT = [[1.1271, -0.110607, -0.0164939], [-0.14133, 1.157824, -0.0164939], [-0.14133, -0.110607, 1.251936]];
+export const agx = (c, exposure = 1.6) => mul3(R709, mul3(AGX_OUT, mul3(AGX_IN, mul3(R2020, c.map(v => v * exposure))).map(v => { const x = Math.min(1, Math.max(0, (Math.log2(Math.max(v, 1e-10)) + 12.47393) / 16.5)), q = x * x, f = q * q; return 15.5 * f * q - 40.14 * f * x + 31.96 * f - 6.868 * q * x + 0.4298 * q + 0.1191 * x - 0.00232; })).map(v => Math.max(0, v) ** 2.2)).map(v => Math.min(1, Math.max(0, v)));
+export const APP = { sun: 0, sky: 0.238, lift: 0.075, air: 0.05e-3, airCol: [0.235, 0.24, 0.245], tree: 0.22 };
+export const appLight = (w, n) => APP.sun * Math.max(0, n[0] * w.sun[0] + n[1] * w.sun[1] + n[2] * w.sun[2]) + APP.sky * (0.5 + 0.5 * n[1]);
+export const appShow = (c, t) => { const T = Math.exp(-APP.air * t); return agx(c.map((v, q) => v * T + APP.airCol[q] * (1 - T))); };
 /* the impostor stands as Live draws them: forestCore.js buildChunk and plan (thinned by distance and by the budget), the distance fade of forest.js farOut, each tree a cone. b = { x0, y0, cw, ch, img, dep } */
 export const TREE = [0.05, 0.062, 0.058]; /* a pine's drawn colour: the dark pixels of the tree stands in the Live picture (n1_m.png, linear 0.02-0.05 lit) */
 const BARE = [0.14, 0.13, 0.12]; /* a leafless crown: a thin twig mass */
