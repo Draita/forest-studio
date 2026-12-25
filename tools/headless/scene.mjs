@@ -8,6 +8,7 @@
  *             render: the app's Render mode (path tracer), --spp samples a pixel (default 64).
  *             editor: the editor view. --w / --h are the box the picture is fitted into at the scene's aspect.
  *   --pick x,y;x,y  prints what stands at these pixels of the picture (--w x --h): object, distance, point, slope. With --preset draft
+ *   --jump dx,dz  with --preset live: settles, moves the camera by dx,dz (m) and writes a CPU profile of the next 40 frames next to the picture (.cpuprofile), with the main thread's and the whole frame's ms per frame
  *   --dump dir  writes the ground as the app has it, for node tools: every plain mesh over 1000 points (world positions .f32, index .u32), the terrain and world settings (state.json, meshes.json)
  * Every frame is followed by a rest (--rest ms, default 80), so the card is never driven flat out. It uses the GPU: one run at a time.
  * Prints the camera it used, ready to paste back. Default output: shots/render/<scene>.png. Exit 1: bad input or the render failed.
@@ -150,6 +151,31 @@ if (mode === 'render') {
 if (!png) {
 if (mode !== 'render') for (let i = 0; i < N; i++) times.push(await frame());
  else step(1), await dev.queue.onSubmittedWorkDone();
+if (a.includes('--jump') && mode === 'live') {
+ const [dx, dz] = opt('jump').split(',').map(Number), { Session } = await import('node:inspector/promises'), ses = new Session(), cpu = [], all = [];
+ for (let i = 0; i < 60; i++) await frame();
+ ses.connect();
+ await ses.post('Profiler.enable');
+ await ses.post('Profiler.setSamplingInterval', { interval: 500 });
+ pcam.position.x += dx;
+ pcam.position.z += dz;
+ pcam.updateMatrixWorld();
+ await ses.post('Profiler.start');
+ for (let i = 0; i < 40; i++) {
+  const t = performance.now();
+  step(1);
+  fs.pass();
+  cpu.push(performance.now() - t);
+  await dev.queue.onSubmittedWorkDone();
+  all.push(performance.now() - t);
+  await rest(REST);
+ }
+ const { profile } = await ses.post('Profiler.stop'), f = out.replace(/\.\w+$/, '.cpuprofile');
+ mkdirSync(dirname(f), { recursive: true });
+ writeFileSync(f, JSON.stringify(profile));
+ say(`jump main thread ms: ${cpu.map(v => v.toFixed(0)).join(' ')}`);
+ say(`jump whole frame ms: ${all.map(v => v.toFixed(0)).join(' ')}`);
+}
 img = await readCanvas();
 if (a.includes('--debug')) { let m = [0, 0, 0, 0]; for (let i = 0; i < img.data.length; i += 4) for (let k = 0; k < 4; k++) m[k] += img.data[i + k]; say('mean rgba ' + m.map(v => (v / (img.data.length / 4)).toFixed(1)).join(' ') + ' | canvas ' + fs.renderer.domElement.width + 'x' + fs.renderer.domElement.height + ' | draws ' + fs.renderer.info.render.calls + ' tris ' + fs.renderer.info.render.triangles + ' | frame ' + fs.renderer.info.frame + ' | times ' + times.map(t => t.toFixed(0)).join(',')); }
 const cv = createCanvas(img.width, img.height);
