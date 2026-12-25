@@ -347,12 +347,11 @@ export const groundNodes = (m, win, tr, tx) => {
   /* the crowns' tone: snowy rims and lit tops where a clump ends, dark deep inside it */
   gapC = mix(float(CL.gap[1]), float(CL.gap[0]), smoothstep(0, 0.85, cF)),
   gapM = tr ? gapC : mix(float(CL.veil[2]), gapC, far),
-  darkK = mix(float(1), float(CL.dark), smoothstep(CL.darkFrom[0], CL.darkFrom[1], dCam)),
   dry = c => c.mul(1 - CL.snow).add(CSNOW.mul(CL.snow)), /* a dusting on the crowns (canopy.js farCrown took the bakes' snow out) */
   /* per stand: the crowns' tone swings +-CL.stand[0] over CL.stand[1] m, and patches of larch / bare broadleaf (browner) over CL.brown[1] m */
   standK = float(1).add(gc(farC, () => mx_noise_float(vec3(Pm.x.div(CL.stand[1]), 9.3, Pm.z.div(CL.stand[1]))).mul(CL.stand[0] / 0.7)).mul(tr ? 1 : far)),
   brownK = smoothstep(CL.brown[2], CL.brown[2] + 0.25, gc(farC, () => mx_noise_float(vec3(Pm.x.div(CL.brown[1]), 5.7, Pm.z.div(CL.brown[1])))).mul(tr ? 1 : far).add(0.5)),
-  crown0 = mix(mix(dry(CRU.brd), dry(CRU.con), cm.b), dry(CRU.sng), cm.a).mul(gapM).mul(darkK).mul(standK),
+  crown0 = mix(mix(dry(CRU.brd), dry(CRU.con), cm.b), dry(CRU.sng), cm.a).mul(gapM).mul(standK),
   crown = mix(crown0, crown0.mul(vec3(1.35, 1.0, 0.62)), brownK.mul(CL.brown[0])), /* browner, a little lighter in red */
   cov = cEff,
   dd = gr.negate().div(length(gr).max(1e-4)),

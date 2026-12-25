@@ -1,5 +1,5 @@
 /* node tools/graph/macro-aerial-check.mjs [root] [part] : the three faults of a picture from the air, as numbers (no GPU: aerialGround.mjs runs the ground shader's own source at the pixel's true footprint). root = another checkout (or -).
-   Parts, each a check of its own of about a minute: pits, river, tone-300 ... tone-2350 (the distances from there on; each starts with the last one of the part before it, for the step between them), lattice, shimmer. Without a part all of them run side by side.
+   Parts, each a check of its own of about a minute: pits, river, tone-300, tone-500, tone-700 ... tone-2500 (the distances from there on; each starts with the last one of the part before it, for the step between them), lattice, shimmer. Without a part all of them run side by side.
    1. no lattice: pits of the 20 m height grid that stand in rows, and the strongest regular wave in the holes of a closed painted stand on level ground (peak of the holes' power spectrum over its mean: 1 = the same
       everywhere, pure chance gives about ln(number of waves));
    2. the forest's tone: a stand as Live draws it (thinned, fading trees over the painted canopy) against the same stand with every tree and no paint, at each distance of the hand-over;
@@ -12,7 +12,7 @@ import { execFileSync } from 'child_process';
 import { world, camera, heights, march, shade, splat } from './aerialGround.mjs';
 import { texDirty } from './tslcpu.mjs';
 import { runParts } from './parts.mjs';
-const HERE = process.argv[2] && process.argv[2] !== '-' ? process.argv[2] : path.join(import.meta.dirname, '../..'), root = path.resolve(HERE), part = process.argv[3], TONE = { 'tone-300': [300, 400, 500, 600], 'tone-600': [600, 700, 850, 1000], 'tone-1000': [1000, 1150, 1300, 1450], 'tone-1450': [1450, 1600, 1750, 1900], 'tone-1900': [1900, 2050, 2200, 2350], 'tone-2350': [2350, 2500, 2650, 2800, 3500] }, PARTS = [...Object.keys(TONE), 'shimmer', 'lattice', 'river', 'pits'];
+const HERE = process.argv[2] && process.argv[2] !== '-' ? process.argv[2] : path.join(import.meta.dirname, '../..'), root = path.resolve(HERE), part = process.argv[3], DIST = [300, 400, 500, 600, 700, 850, 1000, 1150, 1300, 1450, 1600, 1750, 1900, 2050, 2200, 2350, 2500, 2650, 2800, 3500], TONE = Object.fromEntries(DIST.flatMap((d, i) => (i % 2 || i > 17 ? [] : [['tone-' + d, i === 16 ? DIST.slice(16) : DIST.slice(i, i + 3)]]))), PARTS = [...Object.keys(TONE), 'shimmer', 'lattice', 'river', 'pits'];
 if (!part) { await world(root); /* makes the canopy map all parts read */ await runParts(process.argv[1], [root], PARTS); process.exit(); }
 if (!PARTS.includes(part)) throw new Error(`no part ${part}: ${PARTS.join(', ')}`);
 const w = await world(root), M = heights(w), lum = (a, o = 0) => 0.2126 * a[o] + 0.7152 * a[o + 1] + 0.0722 * a[o + 2];
@@ -35,14 +35,14 @@ if (part === 'river') {
  const A = rows[0][1], r = rows.map(([pf, a, p]) => `${pf} m/px: area ${(a / A).toFixed(2)}, dark pixel ${p.toFixed(2)}`).join('; ');
  ok('river tone against its width in pixels', A > 500 && rows.every(([, a]) => Math.abs(a / A - 1) < 0.2) && rows[4][2] < 0.6 && rows.every((q, i) => !i || q[2] <= rows[i - 1][2] + 0.01), `${r} (area within 20 %, the dark pixels fall, under 0.6 at 24 m/px)`);
 }
-/* 2. closed stands seen under 25 degrees */
+/* 2. closed stands seen under 25 degrees. A stand of 160 m is one draw of the clumps: painted and planted differ by 17 % (one deviation), so the mean of the 9 stands that stood here went from +6 to -18 % when others were picked; 24 of them over the whole window hold it within about 4 % */
 if (part.startsWith('tone')) {
  const { N, CELL, HALF } = w.CM, map = w.map, at = (x, z) => (Math.floor((z + w.wz + HALF) / CELL) * N + Math.floor((x + w.wx + HALF) / CELL)) * 4, sites = [], G = w.tex.shTex.image.data, D = TONE[part];
- for (let z = -3200; z <= 3200 && sites.length < 60; z += 200) for (let x = -3600; x <= 3600; x += 200) {
+ for (let z = -3200; z <= 3200; z += 200) for (let x = -3600; x <= 3600; x += 200) {
   let c = 0, k = 0, b = 0; for (let v = -80; v <= 80; v += 16) for (let u = -80; u <= 80; u += 16) { const q = at(x + u, z + v); c += map[q + 1]; b += map[q + 2]; k++; }
   if (c / k > 77 /* the crowns cover 30 % from above, 85 % at the 25 degrees they are looked at here */ && Math.abs(M(x + 80, z) - M(x - 80, z)) < 70 && Math.abs(M(x, z + 80) - M(x, z - 80)) < 70) sites.push([x, z, b / k / 255]);
  }
- const use = sites.filter((s, i) => i % Math.ceil(sites.length / 9) === 0), sum = D.map(() => [0, 0]), keep = Uint8Array.from(G);
+ const use = sites.filter((s, i) => i % Math.ceil(sites.length / 24) === 0), sum = D.map(() => [0, 0]), keep = Uint8Array.from(G);
  const paint = on => { for (let i = 1; i < G.length; i += 4) G[i] = on ? keep[i] : 0; texDirty(w.tex.shTex); };
  const view = (x, z, d, full) => {
   const y = M(x, z), az = 2.4, c = camera(w, [x + Math.sin(az) * d, y + d * Math.tan(25 * Math.PI / 180), z + Math.cos(az) * d], [x, y, z], 24, 1200, 799), px = [], x0 = 572, y0 = 372, cw = 56, ch = 56, img = new Float32Array(cw * ch * 3), dep = new Float32Array(cw * ch).fill(1e9), own = [];
