@@ -92,6 +92,10 @@ export async function motion(round, scenes, settle = 60, seqs = Object.keys(SEQ)
    for (let i = 0; i < settle; i++) (fs.frame(), i % 8 || (await dev.queue.onSubmittedWorkDone()));
    await dev.queue.onSubmittedWorkDone();
    await sleep(300);
+   /* one capture first, not recorded: the first liveSnap of a scene compiled its capture path (a 15 s stall once), and the stalled frame's pair counted as a
+      14-level flicker pop in the hold sequence */
+   await fs.liveSnap();
+   await dev.queue.onSubmittedWorkDone();
    const meta = [];
    let t = performance.now();
    for (let k = 0; k < q.n; k++) {
