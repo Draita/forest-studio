@@ -529,6 +529,14 @@ export const GT = {
    if (wide) for (let i = 0; i < L; i++) { /* the hand-over to the painted river: the banks' last 10 m sink to just under the ground (the macro chunk), so the wall, lip and bed fade out instead of ending in a cut */ const fe = sstep(466, 476, Math.max(Math.abs(s.x[i]), Math.abs(s.z[i]))); if (fe > 0) for (let j = 0; j < M; j++) { const q = (i * M + j) * 3, gy = Hg(P[q], P[q + 2]) - .02; P[q + 1] += (gy - P[q + 1]) * fe; } }
    for (let i = 0, n = 0; i < L - 1; i++) for (let j = 0; j < M - 1; j++) { const A = i * M + j, B = (i + 1) * M + j; I.set([A, A + 1, B, B, A + 1, B + 1], n); n += 6; }
    const g = new TH.BufferGeometry(); g.setAttribute('position', new TH.BufferAttribute(P, 3)); g.setAttribute('color', new TH.BufferAttribute(C, 3)); g.setAttribute('uv', new TH.BufferAttribute(U, 2)); g.setIndex(new TH.BufferAttribute(I, 1)); g.computeVertexNormals();
+   { /* the last 3 m before the crossing take the ground's own shading normal (from the drawn ground), so the ribbon's rim has no lighter or darker line against the ground beside it: the outermost column fully, the next one half */
+    const Nn = g.attributes.normal.array;
+    for (let i = 0; i < L; i++) for (const [j, w] of [[0, 1], [1, .55], [M - 1, 1], [M - 2, .55]]) {
+     const q = (i * M + j) * 3, x = P[q], z = P[q + 2], hx = (Hg(x + 1.5, z) - Hg(x - 1.5, z)) / 3, hz = (Hg(x, z + 1.5) - Hg(x, z - 1.5)) / 3, l = Math.hypot(hx, 1, hz);
+     const a0 = Nn[q] * (1 - w) - hx / l * w, a1 = Nn[q + 1] * (1 - w) + 1 / l * w, a2 = Nn[q + 2] * (1 - w) - hz / l * w, ln = Math.hypot(a0, a1, a2) || 1;
+     Nn[q] = a0 / ln; Nn[q + 1] = a1 / ln; Nn[q + 2] = a2 / ln;
+    }
+   }
    const m = new TH.Mesh(g, wide && c.bank ? c.bank : snow); if (wide && c.bank) m.userData.ptMat = snow; /* the path tracer takes no node material */ m.castShadow = m.receiveShadow = true; group.add(m);
    // ice strip, .09 m over the bed, the full channel width
    const wa = s.w.reduce((u, v) => u + v, 0) / L / 2, ae = wa + (s.open ? .35 : .05), rocks = s.river ? rvRocks(s, mul(T0.seed * 131 + 7)) : [], TX = s.open ? rvTex(TH, n2, L, ae, rocks) : iceTex(TH, n2, L, ae), [tx, rx, nx] = TX, K = 9, IP = new Float32Array(L * K * 3), IU = new Float32Array(L * K * 2), IC = new Float32Array(L * K * 3), II = new Uint32Array((L - 1) * (K - 1) * 6);
