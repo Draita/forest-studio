@@ -1,14 +1,15 @@
 /* The far forest as the SSR sees it when a reflected ray leaves the frame (live/pipe.js): the screen has no data there, so the water and ice showed sky where the 10 km world's forest stands.
    chunks.js hands over the ground's world map (G = canopy cover, 8 m texels) and switches `on` while the 10 km world is shown; with it off (every other scene) the post pass is unchanged. */
 import * as THREE from 'three/webgpu';
-import { uniform, texture, vec2, vec3, float, step, max, select, smoothstep } from 'three/tsl';
+import { uniform, texture, textureLoad, ivec2, mix, vec2, vec3, float, step, max, select, smoothstep } from 'three/tsl';
 import { CM } from './canopy.js';
 
 const dummy = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
 dummy.needsUpdate = true;
 export const FE = { on: uniform(0), off: uniform(new THREE.Vector2()), node: texture(dummy) };
+FE.loads = []; /* the sampler-free reads (coverAt) of the same texture: they follow the node's texture */
 export const farEdgeSet = (tex, on, wx, wz) => {
- if (tex && FE.node.value !== tex) FE.node.value = tex;
+ if (tex && FE.node.value !== tex) (FE.node.value = tex), FE.loads.forEach(n => (n.value = tex));
  FE.on.value = tex && on ? 1 : 0;
  FE.off.value.set(wx, wz);
 };
@@ -24,3 +25,10 @@ export const farForest = (p, d, clip) => { /* clip(t): the clip position of the 
  return f.mul(FE.on);
 };
 export const FOREST_TINT = vec3(0.21, 0.29, 0.44); /* the forest's share of the sky colour: sRGB 45 55 70 against the sky 100 102 104 in the photo */
+/* the canopy cover (0..1, 8 m texels) of the stand at a scene xz, bilinear by hand from four texel loads: no sampler (the crown materials sit near the 16 limit). The closed-stand measure of the crown bounce (skybake.js) */
+export const coverAt = xz => {
+ const q = xz.add(FE.off), u = q.x.add(CM.HALF).div(CM.CELL).sub(0.5).clamp(0, CM.N - 1.001), v = q.y.add(CM.HALF).div(CM.CELL).sub(0.5).clamp(0, CM.N - 1.001),
+  i = u.floor(), j = v.floor(), fx = u.sub(i), fz = v.sub(j),
+  at = (a, b) => { const n = textureLoad(dummy, ivec2(i.add(a), j.add(b))); FE.loads.push(n); return n.g; };
+ return mix(mix(at(0, 0), at(1, 0), fx), mix(at(0, 1), at(1, 1), fx), fz);
+};
