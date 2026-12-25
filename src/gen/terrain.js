@@ -6,134 +6,15 @@ import { mul, sstep, wrapA } from '../lib/util.js';
 import { SNOW } from './snow.js';
 import { MF, flatLake, riverT } from '../macro/field.js';
 import { ribbonGround } from '../macro/apron.js';
+import { erodeGrid, dhAt, buildStreams, makeCut, rptsOf, nearest, CS, G, CO } from '../graph/lib/erode.js';
 
-const N1 = 301, NN = N1 * N1, CS = 8, G = 120, CO = 480, /* the stream cells cover the window and the 30 m round it (the river runs on under the apron) */ lerp = (a, b, t) => a + (b - a) * t, cl = (v, a, b) => Math.min(b, Math.max(a, v));
-let EC = { key: '', f: null }, T0 = null, ST = null, HFN = null;
+const N1 = 301, NN = N1 * N1, lerp = (a, b, t) => a + (b - a) * t, cl = (v, a, b) => Math.min(b, Math.max(a, v));
+let EC = { key: '', f: null }, T0 = null, ST = null, HFN = null, CUT = (x, z, h) => h;
 const Q = { d: 0, k: 0, i: 0, t: 0, ex: 0 };
 const DX = [1, -1, 0, 0, 1, 1, -1, -1], DZ = [0, 0, 1, -1, 1, -1, 1, -1], DD = [1, 1, 1, 1, 1.414, 1.414, 1.414, 1.414];
 
-// ---------- erosion ----------
-// Heights are normalised (std 8 units, 1 cell = 1 unit) so the same constants work for every hills value; the resulting change is rescaled to a soft 0.15-0.75 m amplitude at the end.
-function erode(T, n) {
- const mac = T.macro && MF.M, key = mac ? [T.seed, T.hills, T.scale, MF.key, T.lake ? [T.lakeX, T.lakeZ, T.lakeR] : 0].join() : [T.seed, T.hills, T.scale].join(); if (EC.key === key) return EC.f; /* world.on: hv includes M' (same as graph/lib/erode.js) */
- const k = T.scale, r = createNoise2D(mul(T.seed * 31 + 7)), hv = new Float32Array(NN); let m = 0, m2 = 0;
- for (let j = 0, p = 0; j < N1; j++) for (let i = 0; i < N1; i++, p++) { const x = -450 + i * 3, z = -450 + j * 3, v = (n(x * k, z * k) * .7 + n(x * k * 2.7 + 9, z * k * 2.7) * .3) * T.hills + n(x / 14 + 41, z / 14 - 9) * .06 + r(x / 45, z / 45) * .5 + r(x / 17 + 9, z / 17) * .2 + (mac ? flatLake(T, x, z, MF.M(x, z)) : 0); hv[p] = v; m += v; m2 += v * v; } // same hills formula as H(), plus a little fixed relief so a flat map still drains
- m /= NN; const sc = 8 / Math.max(Math.sqrt(m2 / NN - m * m), .05); for (let p = 0; p < NN; p++) hv[p] = (hv[p] - m) * sc;
- const h0 = hv.slice(), rc = new Int32Array(NN).fill(-1), A = new Float32Array(NN).fill(1), S = new Float32Array(NN);
- for (let j = 1; j < N1 - 1; j++) for (let i = 1; i < N1 - 1; i++) { const p = j * N1 + i; let b = 1e-5, o = -1; for (let d = 0; d < 8; d++) { const q = p + DZ[d] * N1 + DX[d], s = (hv[p] - hv[q]) / DD[d]; if (s > b) { b = s; o = q; } } rc[p] = o; } // steepest of 8 neighbours; pits and the border keep -1
- let mn = 1e9, mx = -1e9; for (let p = 0; p < NN; p++) { mn = Math.min(mn, hv[p]); mx = Math.max(mx, hv[p]); }
- const K = new Float64Array(NN); for (let p = 0; p < NN; p++) K[p] = Math.floor((hv[p] - mn) / (mx - mn || 1) * 1073741823) * 131072 + p; K.sort(); // high -> low from the end
- const ord = i => { const v = K[NN - 1 - i]; return v - Math.floor(v / 131072) * 131072; };
- for (let t = 0; t < NN; t++) { const p = ord(t), q = rc[p]; if (q >= 0) A[q] += A[p]; } // drainage area
- // stream power: erosion ~ sqrt(area) * slope, limited by the carrying capacity; sediment is passed downstream and dropped where the capacity falls (fans at the foot of slopes, in pits)
- for (let t = 0; t < NN; t++) { const p = ord(t), q = rc[p]; if (q < 0) { hv[p] += S[p]; continue; }
-  const dd = hv[p] - hv[q], sl = dd / (Math.abs(q - p) === N1 || Math.abs(q - p) === 1 ? 1 : 1.414), qa = Math.sqrt(A[p]), cap = .25 * qa * sl; let out = S[p];
-  if (out > cap) { const dp = (out - cap) * .5; hv[p] += dp; out -= dp; } else { const e = Math.min(.03 * qa * sl, cap - out, dd * .4); hv[p] -= e; out += e; }
-  S[q] += out; }
- // thermal: slopes past the talus (1.6 x the mean slope) slump into their lower neighbours, softening ridges
- let ms = 0; for (let p = N1; p < NN - N1; p++) ms += Math.abs(hv[p + 1] - hv[p]); const talus = 1.6 * ms / (NN - 2 * N1), dl = new Float32Array(NN);
- for (let it = 0; it < 6; it++) { dl.fill(0); for (let j = 1; j < N1 - 1; j++) for (let i = 1; i < N1 - 1; i++) { const p = j * N1 + i; for (let d = 0; d < 4; d++) { const q = p + DZ[d] * N1 + DX[d], df = hv[p] - hv[q] - talus; if (df > 0) { dl[p] -= df * .2; dl[q] += df * .2; } } } for (let p = 0; p < NN; p++) hv[p] += dl[p]; }
- const dv = new Float32Array(NN), ab = []; for (let p = 0; p < NN; p++) { dv[p] = hv[p] - h0[p]; if (p % 5 == 0) ab.push(Math.abs(dv[p])); } ab.sort((a, b) => a - b);
- const p98 = ab[ab.length * .98 | 0], amp = cl(.15 + .07 * T.hills, .15, .75), f = new Float32Array(NN); // metres
- if (p98 > 1e-6) for (let p = 0; p < NN; p++) f[p] = 1.6 * amp * Math.tanh(dv[p] / (1.6 * p98));
- const g = new Float32Array(NN); for (let j = 0; j < N1; j++) for (let i = 0; i < N1; i++) { let s = 0, w = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const x = i + a, z = j + b; if (x < 0 || z < 0 || x >= N1 || z >= N1) continue; const q = (2 - Math.abs(a)) * (2 - Math.abs(b)); s += f[z * N1 + x] * q; w += q; } g[j * N1 + i] = s / w * sstep(0, 12, Math.min(i, j, N1 - 1 - i, N1 - 1 - j)); } // soften, fade out at the map edge
- EC = { key, f: g }; return g;
-}
-
-// ---------- streams ----------
-function trace(T, H, rnd) {
- const n2 = createNoise2D(rnd), cand = [];
- for (let c = 0; c < 160; c++) { const x = (rnd() - .5) * 560, z = (rnd() - .5) * 560; if (T.lake && Math.hypot(x - T.lakeX, z - T.lakeZ) < T.lakeR * 1.5) continue; cand.push([x, z, H(x, z)]); }
- cand.sort((a, b) => b[2] - a[2]); const st = []; for (const c of cand) if (st.length < T.streamN && st.every(s => Math.hypot(s[0] - c[0], s[1] - c[1]) > 90)) st.push(c); // springs on the highest ground, >90 m apart
- const out = [], gr = (x, z) => [(H(x + 2, z) - H(x - 2, z)) / 4, (H(x, z + 2) - H(x, z - 2)) / 4];
- st.forEach(([x, z], q) => {
-  const P = []; let [gx, gz] = gr(x, z), hd = Math.atan2(-gz, -gx);
-  for (let s = 0; s < 380; s++) { P.push([x, z]); [gx, gz] = gr(x, z);
-   if (Math.hypot(gx, gz) > 1e-5) hd += wrapA(Math.atan2(-gz, -gx) - hd) * .06; hd += n2(s / 22, q * 7.3) * .05; x += Math.cos(hd); z += Math.sin(hd);
-   if (Math.abs(x) > 420 || Math.abs(z) > 420 || T.lake && Math.hypot(x - T.lakeX, z - T.lakeZ) < T.lakeR * 1.2) break; // map edge, the lake
-   if (s > 40 && Math.hypot(x - P[s - 40][0], z - P[s - 40][1]) < 12) break; } // circling in a pit
-  if (P.length < 50) return;
-  for (let it = 0; it < 3; it++) for (let i = 1; i < P.length - 1; i++) { P[i] = [0, 1].map(d => P[i - 1][d] * .25 + P[i][d] * .5 + P[i + 1][d] * .25); }
-  const L = P.length, X = Float32Array.from(P, p => p[0]), Z = Float32Array.from(P, p => p[1]), tx = new Float32Array(L), tz = new Float32Array(L), w = new Float32Array(L), bed = new Float32Array(L), raw = Float32Array.from(P, p => H(p[0], p[1]));
-  for (let i = 0; i < L; i++) { const a = Math.max(0, i - 1), b = Math.min(L - 1, i + 1), l = Math.hypot(X[b] - X[a], Z[b] - Z[a]) || 1; tx[i] = (X[b] - X[a]) / l; tz[i] = (Z[b] - Z[a]) / l; }
-  let hm = 1e9; for (let i = 0; i < L; i++) {
-   let s = 0, c = 0; for (let o = -10; o <= 10; o++) { const j = i + o; if (j >= 0 && j < L) { s += raw[j]; c++; } } hm = Math.min(hm - .003, s / c); // centre-line level: smoothed, never rising downstream
-   const dp = cl(.4 + .6 * (.5 + .5 * n2(i / 25, q * 3 + 33)), .4, 1) * sstep(0, 10, i) * sstep(0, 14, L - 1 - i);
-   w[i] = cl(1.5 + 1.5 * sstep(0, L * .8, i) + .35 * n2(i / 30, q * 5 + 77), 1.5, 3); bed[i] = hm - dp; }
-  out.push({ x: X, z: Z, tx, tz, w, bed, n: L });
- });
- return out;
-}
-// ---------- river ----------
-// centripetal Catmull-Rom through points [x, z] (as THREE.CatmullRomCurve3 draws it in the pen overlay), ~2 m apart, kept on the map
-function crSample(pts, lim = 440) { // lim 450 for a macro river (plan 3b), so it meets the macro ribbon on the edge
- const Pp = pts.map(p => [cl(p[0], -lim, lim), cl(p[1], -lim, lim)]), n = Pp.length, out = [Pp[0]], g = i => Pp[cl(i, 0, n - 1)];
- for (let i = 0; i < n - 1; i++) {
-  let p0 = g(i - 1), p1 = g(i), p2 = g(i + 1), p3 = g(i + 2);
-  if (i === 0) p0 = [2 * p1[0] - p2[0], 2 * p1[1] - p2[1]];
-  if (i === n - 2) p3 = [2 * p2[0] - p1[0], 2 * p2[1] - p1[1]];
-  const d = (a, b) => Math.max(1e-4, Math.hypot(a[0] - b[0], a[1] - b[1]) ** .5), t0 = 0, t1 = t0 + d(p0, p1), t2 = t1 + d(p1, p2), t3 = t2 + d(p2, p3), m = Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / 2);
-  for (let k = 1; k <= m; k++) {
-   const t = t1 + (t2 - t1) * k / m;
-   out.push([0, 1].map(c => {
-    const a1 = lerp(p0[c], p1[c], (t - t0) / (t1 - t0)), a2 = lerp(p1[c], p2[c], (t - t1) / (t2 - t1)), a3 = lerp(p2[c], p3[c], (t - t2) / (t3 - t2)), b1 = lerp(a1, a2, (t - t0) / (t2 - t0)), b2 = lerp(a2, a3, (t - t1) / (t3 - t1));
-    return lerp(b1, b2, (t - t1) / (t2 - t1));
-   }));
-  }
- }
- return out;
-}
-// One river from a map edge to the opposite edge (or, with a lake, into the lake), carved wider and deeper than a stream (T.riverW wide, 1.2-1.8 m deep; T.riverIce: ice strip or dark open water).
-// Route: Dijkstra over a 12 m grid of H. Cost = distance, climbs charged 14x, a little for height above the low ground, low-frequency noise so seeds differ. Then Chaikin-smoothed, resampled at 1 m, meandered, and given a bed that never rises downstream.
-function river(T, H, rnd) {
- const n2 = createNoise2D(rnd), CG = 12, NG = 76, NN2 = NG * NG, h = new Float32Array(NN2), W = T.riverW ?? 8, lk = T.lake, R2 = T.lakeR * 1.35, p0 = i => -450 + i * CG;
- let P;
- if (T.riverPath?.length > 1) P = crSample(T.riverPath, T.riverLim); // a drawn course (S.terrain.riverPath): a smooth curve through the points, no meanders
- else {
- for (let j = 0; j < NG; j++) for (let i = 0; i < NG; i++) h[j * NG + i] = H(p0(i), p0(j));
- const lo = Float32Array.from(h).sort()[NN2 * .2 | 0], ax = T.shape === 'valley' || T.shape === 'ridge' ? Math.abs(Math.cos(T.shapeA)) >= Math.abs(Math.sin(T.shapeA)) : rnd() < .5, t0 = (rnd() - .5) * 500, t1 = (rnd() - .5) * 500;
- const at = (a, b) => ax ? b * NG + a : a * NG + b; // a along the river's axis, b across
- const dist = new Float32Array(NN2).fill(1e9), prev = new Int32Array(NN2).fill(-1), hp = []; // binary heap of [dist, node]
- const push = (d, v) => { let i = hp.push([d, v]) - 1; while (i) { const q = i - 1 >> 1; if (hp[q][0] <= hp[i][0]) break; [hp[q], hp[i]] = [hp[i], hp[q]]; i = q; } };
- const pop = () => { const t = hp[0], e = hp.pop(); if (hp.length) { hp[0] = e; let i = 0; for (;;) { let m = i; const a = 2 * i + 1, b = a + 1; if (a < hp.length && hp[a][0] < hp[m][0]) m = a; if (b < hp.length && hp[b][0] < hp[m][0]) m = b; if (m === i) break; [hp[m], hp[i]] = [hp[i], hp[m]]; i = m; } } return t; };
- for (let b = 0; b < NG; b++) { const v = at(0, b); dist[v] = Math.abs(p0(b) - t0) * .4; push(dist[v], v); }
- while (hp.length) {
-  const [d, u] = pop(); if (d > dist[u]) continue; const ui = u % NG, uj = u / NG | 0, ux = p0(ui), uz = p0(uj);
-  for (let k = 0; k < 8; k++) { const i = ui + DX[k], j = uj + DZ[k]; if (i < 0 || j < 0 || i >= NG || j >= NG) continue; const v = j * NG + i, len = DD[k] * CG;
-   const c = len * (1 + .04 * Math.max(0, h[v] - lo) + .5 * (n2(p0(i) / 70, p0(j) / 70) * .5 + .5)) + 14 * Math.max(0, h[v] - h[u]); if (d + c < dist[v]) { dist[v] = d + c; prev[v] = u; push(d + c, v); } }
- }
- let best = -1, bd = 1e12; // goal: the lake's disc, or the far edge near a random point
- for (let v = 0; v < NN2; v++) { const i = v % NG, j = v / NG | 0, x = p0(i), z = p0(j); if (lk ? Math.hypot(x - T.lakeX, z - T.lakeZ) > R2 : (ax ? i : j) !== NG - 1) continue; const c = dist[v] + (lk ? 0 : Math.abs((ax ? z : x) - t1) * .4); if (c < bd) { bd = c; best = v; } }
- if (best < 0) return null;
- P = []; for (let v = best; v >= 0; v = prev[v]) P.push([p0(v % NG), p0(v / NG | 0)]); P.reverse();
- if (lk) { const k = P.findIndex(q => Math.hypot(q[0] - T.lakeX, q[1] - T.lakeZ) < T.lakeR * 1.22); if (k > 0) P = P.slice(0, k + 1); }
- for (let it = 0; it < 3; it++) { const Q2 = [P[0]]; for (let i = 0; i < P.length - 1; i++) { const a = P[i], b = P[i + 1]; Q2.push([.75 * a[0] + .25 * b[0], .75 * a[1] + .25 * b[1]], [.25 * a[0] + .75 * b[0], .25 * a[1] + .75 * b[1]]); } Q2.push(P.at(-1)); P = Q2; }
- }
- let R = [P[0]], acc = 0; for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]); while (acc + 1 <= l && R.length < 2040) { acc += 1; R.push([a[0] + (b[0] - a[0]) * acc / l, a[1] + (b[1] - a[1]) * acc / l]); } acc -= l; if (R.length >= 2040) break; } // 1 m steps
- const L0 = R.length; if (L0 < (T.riverEdge ? 18 : T.riverPath?.length > 1 ? 45 : 80)) return null;
- R = R.map((q, i) => { const a = R[Math.max(0, i - 2)], b = R[Math.min(L0 - 1, i + 2)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, o = (T.riverPath?.length > 1 ? 0 : 9) * n2(i / 80, 7) * sstep(0, 50, i) * sstep(0, 50, L0 - 1 - i); return [q[0] - (b[1] - a[1]) / l * o, q[1] + (b[0] - a[0]) / l * o]; }); // meanders
- for (let it = 0; it < (T.riverEdge ? 1 : 6); it++) for (let i = 1; i < L0 - 1; i++) R[i] = [0, 1].map(d => R[i - 1][d] * .25 + R[i][d] * .5 + R[i + 1][d] * .25);
- const ev = (a, b) => { let s = 0; for (let i = a; i < b; i++) s += H(R[i][0], R[i][1]); return s / (b - a); };
- { const q = Math.min(40, L0 >> 1); if (ev(0, q) < ev(L0 - q, L0)) R.reverse(); } // flows from the higher end
- const L = R.length, X = Float32Array.from(R, q => q[0]), Z = Float32Array.from(R, q => q[1]), tx = new Float32Array(L), tz = new Float32Array(L), w = new Float32Array(L), bed = new Float32Array(L), raw = Float32Array.from(R, q => H(q[0], q[1]));
- for (let i = 0; i < L; i++) { const a = Math.max(0, i - 1), b = Math.min(L - 1, i + 1), l = Math.hypot(X[b] - X[a], Z[b] - Z[a]) || 1; tx[i] = (X[b] - X[a]) / l; tz[i] = (Z[b] - Z[a]) / l; }
- let hm = 1e9, wm = 0; const lakeEnd = lk && Math.hypot(X[L - 1] - T.lakeX, Z[L - 1] - T.lakeZ) < T.lakeR * 1.5;
- for (let i = 0; i < L; i++) {
-  let s = 0, c = 0; for (let o = -25; o <= 25; o++) { const j = i + o; if (j >= 0 && j < L) { s += raw[j]; c++; } } hm = Math.min(hm - .003, s / c);
-  { /* a macro river: the width the macro ribbon has at each end (T.riverWE), eased by distance along; the ragged variation dies out to the edge so both sides have the same width there */
-   const dd = Math.max(Math.abs(X[i]), Math.abs(Z[i])), me = T.riverEdge ? sstep(380, 450, dd) : 0, we = T.riverWE, ds = Math.hypot(X[i] - T.riverPath?.[0]?.[0], Z[i] - T.riverPath?.[0]?.[1]), de = Math.hypot(X[i] - T.riverPath?.at(-1)?.[0], Z[i] - T.riverPath?.at(-1)?.[1]), Wi = we && ds + de > 1e-3 ? (we[0] * de + we[1] * ds) / (ds + de) : W;
-   const v = Wi * (.85 + .3 * (.5 + .5 * n2(i / 60, 21))) * (.85 + .3 * i / L) * (1 + .1 * n2(i / 11, 51) + .05 * n2(i / 3.5, 52));
-   w[i] = cl(Wi + (v - Wi) * (1 - me), 3.5, T.riverEdge ? 30 : 15); } /* + ragged width, so the banks are never parallel */ wm = Math.max(wm, w[i]);
-  bed[i] = hm - (1.2 + .6 * (.5 + .5 * n2(i / 40, 41))) * (lakeEnd ? sstep(0, 12, L - 1 - i) : 1); }
- if (T.riverEdge) { const LV = new Float32Array(L); for (let i = 0; i < L; i++) { const hw = w[i] / 2, nx = -tz[i], nz = tx[i], fm = (x, z) => flatLake(T, x, z, MF.M(x, z)); LV[i] = Math.min(fm(X[i], Z[i]), fm(X[i] + nx * hw, Z[i] + nz * hw), fm(X[i] - nx * hw, Z[i] - nz * hw)); } /* the macro ribbon lies .25 over the lowest of centre and both banks; its 1 m jitter is averaged over 9 stations, over fewer to both sides alike near an end (an average to one side only lies off the slope: 5.6 cm at a tributary that ends at its junction 10 m past the border), and not in the last 10 m, where the window meets the macro's own */ for (let i = 0; i < L; i++) { let sm = 0, cn = 0; const m = Math.min(4, i, L - 1 - i); for (let o = -m; o <= m; o++) { sm += LV[i + o]; cn++; } const dd = Math.max(Math.abs(X[i]), Math.abs(Z[i])), lv = LV[i] + (sm / cn - LV[i]) * (1 - sstep(478, 488, dd)); bed[i] += (lv + .25 - (T.riverIce ? .09 : .75) - bed[i]) * sstep(400, 436, Math.max(Math.abs(X[i]), Math.abs(Z[i]))); } } /* full weight 14 m before the border, so the smoothing and the 3 m grid do not pull the level off the macro's at the crossing */ // macro river (3b): over the blend band the ice rises to the macro ribbon (M + 0.25 m)
- return { x: X, z: Z, tx, tz, w, bed, n: L, river: true, slump: !!T.macro, open: !T.riverIce, ex: Math.max(0, wm / 2 - 1.5) };
-}
-
-function near(x, z, R = 8.6) { // nearest stream segment within R m (8.6 + a river's extra half-width) -> Q
- const cx = (x + CO) / CS | 0, cz = (z + CO) / CS | 0; if (cx < 0 || cz < 0 || cx >= G || cz >= G) return false; const l = ST.cells[cz * G + cx]; if (!l) return false;
- let bd = 1e9; Q.sl = 1e9; for (const c of l) { const s = ST.str[c >> 11], i = c & 2047; if (i >= s.n - 1) continue; const ax = s.x[i], az = s.z[i], dx = s.x[i + 1] - ax, dz = s.z[i + 1] - az, t = cl(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1), d = Math.hypot(x - ax - dx * t, z - az - dz * t); if (d < bd) { bd = d; Q.k = c >> 11; Q.i = i; Q.t = t; } if (s.slump) { const e = Math.max(0, d - lerp(s.w[i], s.w[i + 1], t) / 2), v = lerp(s.bed[i], s.bed[i + 1], t) + .55 * e + .4 * Math.max(0, e - 8); if (v < Q.sl) Q.sl = v; } /* the slump of every reach in range: the lowest wins, so two reaches at different heights (a meander neck) meet in a ridge, not a cliff */ }
- Q.d = bd; Q.ex = ST.str[Q.k]?.ex ?? 0; return bd < R + Q.ex; // a river's fine ribbon reaches ex further out (its half-width less a stream's)
-}
+/* The erosion field, the traced streams and rivers, the stream cells, the nearest-segment search and the bed cut are src/graph/lib/erode.js (the graph's terrain.riverCarve reads the same functions): this file used to hold its own copy of each, which fell behind (a stale river(), no tributaries, a hard 16 m slump) and carved the grid along a different river than the ribbon followed. */
+function near(x, z, R = 8.6) { return nearest(ST, Q, x, z, R); } // nearest stream segment within R m (8.6 + a river's extra half-width) -> Q
 
 // ice strip texture: u across (-1..1 over the channel), v along. Layers: snow-covered ice (drifts, thicker at the banks), dark clear ice with two crack sets and bubbles,
 // a few open dark-water riffles with a thin grey ice rim. Plain colour / roughness / normal maps (the tracer reads no nodes).
@@ -380,35 +261,25 @@ export const GT = {
  sinkApron: (x, z) => (ST && near(x, z) && Q.d < 6.4 + Q.ex + 1.7 * sstep(450, 460, Math.max(Math.abs(x), Math.abs(z))) ? 4.6 * (1 - sstep(5.8 + Q.ex, 6.4 + Q.ex + 1.7 * sstep(450, 460, Math.max(Math.abs(x), Math.abs(z))), Q.d)) * (1 - sstep(478, 488, Math.max(Math.abs(x), Math.abs(z)))) : 0), /* full under the water and the walls, none at the rim (so the drawn apron meets the rim), none at the river's far end */
  rivers: () => ST?.str.filter(q => q.river) ?? [], /* every river of the window: x, z, w, bed arrays (tools/graph/macro-window-edge-check.mjs) */
  // the river's centre line every 4 m: [x, z, normal x, normal z, half width]
- rpts() { const s = ST?.str.find(q => q.river); return s ? [...Array(s.n >> 2)].map((_, k) => [s.x[k * 4], s.z[k * 4], -s.tz[k * 4], s.tx[k * 4], s.w[k * 4] / 2]) : []; },
+ rpts() { return rptsOf(ST); },
  // distance (m) from a point to the river's water edge (negative on the water), 99 beyond ~16 m
  wd(x, z) { const cx = (x + CO) / CS | 0, cz = (z + CO) / CS | 0; if (!ST || cx < 0 || cz < 0 || cx >= G || cz >= G) return 99; let bd = 99;
   for (const c of ST.cells[cz * G + cx] ?? []) { const s = ST.str[c >> 11], i = c & 2047; if (!s.river || i >= s.n - 1) continue; const ax = s.x[i], az = s.z[i], dx = s.x[i + 1] - ax, dz = s.z[i + 1] - az, t = cl(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1); bd = Math.min(bd, Math.hypot(x - ax - dx * t, z - az - dz * t) - lerp(s.w[i], s.w[i + 1], t) / 2); }
   return bd; },
  // erosion offset (m) at a point, faded out toward the lake so it never raises ground into it
- dh(x, z) { const f = EC.f; if (!f || !T0) return 0; const gx = (x + 450) / 3, gz = (z + 450) / 3, i = Math.floor(gx), k = Math.floor(gz); if (i < 0 || k < 0 || i >= 300 || k >= 300) return 0;
-  const fx = gx - i, fz = gz - k, a = k * N1 + i, v = (f[a] * (1 - fx) + f[a + 1] * fx) * (1 - fz) + (f[a + N1] * (1 - fx) + f[a + N1 + 1] * fx) * fz; return T0.lake ? v * sstep(1.3, 2.1, Math.hypot(x - T0.lakeX, z - T0.lakeZ) / T0.lakeR) : v; },
+ dh(x, z) { return dhAt(EC.f, T0, x, z); },
  // stream bed carved into the height: a smooth bowl (width a, 0.4-1 m deep) below the centre-line level
- cut(x, z, h) {
-  if (!ST || !near(x, z, 22)) return h;
-  const s = ST.str[Q.k], i = Q.i, t = Q.t, a = lerp(s.w[i], s.w[i + 1], t) / 2, bed = lerp(s.bed[i], s.bed[i + 1], t);
-  if (!s.river && Q.d >= 8.6) return h;
-  // a river runs in a floodplain: ground within ~15 m is pulled down toward a bank plane 1.4 m over the bed that rises 9 % outward, so the water is never hidden in a slot between hills
-  if (s.river) { const f = bed + 1.4 + .09 * Math.max(0, Q.d - a); if (h > f) h += (f - h) * (1 - sstep(a + 3, 15.5, Q.d)); }
-  if (s.slump) { /* a macro river: snow does not hold a slope over about 45 degrees, so the bank slumps: a plane at 29 degrees from the water edge that steepens to 44 degrees past 8 m, joined to the hillside with a rounded shoulder (soft minimum, no crease), and handed back to the terrain over the last 10 m of the reach so there is no cut-off cliff at its end (it was a hard min(h, plane) that stopped dead at 16 m) */
-   const c = Q.sl, k = 1.2, g = Math.min(h, c) - k * Math.log(1 + Math.exp(-Math.abs(h - c) / k)); return h + (g - h) * (1 - sstep(10 + Q.ex, 22 + Q.ex, Q.d)); }
-  return bed < h ? h + (bed - h) * (1 - sstep(a * .7, a + 1.7, Q.d)) : h;
- },
+ cut(x, z, h) { return CUT(x, z, h); }, /* lib/erode.js makeCut, built by prep over the streams below */
  // height as rendered inside the fine stream ribbon (else null: the caller falls back to the 3 m grid)
  ht(x, z, Hg) {
   if (ST?.on && ST.tri && Math.abs(x) < 450 && Math.abs(z) < 450) { /* the walking and placing height is the drawn top surface: the bank ribbon or the drawn grid (its sunk vertices included), whichever is higher */ let y = -1e9; for (const q of ST.tri.get(Math.floor(x / 2) * 4096 + Math.floor(z / 2)) ?? []) { const d = (q[5] - q[8]) * (q[0] - q[6]) + (q[6] - q[3]) * (q[2] - q[8]); if (!d) continue; const l1 = ((q[5] - q[8]) * (x - q[6]) + (q[6] - q[3]) * (z - q[8])) / d, l2 = ((q[8] - q[2]) * (x - q[6]) + (q[0] - q[6]) * (z - q[8])) / d, l3 = 1 - l1 - l2; if (l1 >= -1e-9 && l2 >= -1e-9 && l3 >= -1e-9) y = Math.max(y, l1 * q[1] + l2 * q[4] + l3 * q[7]); } return y > -1e8 ? Math.max(y, ST.drawn(x, z)) : ST.drawn(x, z); }
   if (!ST?.on || !near(x, z)) return null; const g = Hg(x, z), tg = ST.str[Q.k].slump ? Math.min(g, Q.sl) : HFN(x, z); /* a macro river's ribbon follows the drawn 3 m grid, never above the slump plane (hr() in build): that is what is drawn there, not the analytic H (it differs from the grid by up to 0.8 m on a bend) */ return g + (tg - g) * (1 - sstep(4 + Q.ex, 8.6 + Q.ex, Q.d)); },
- prep(T, noise, H) { 
-  const t0 = performance.now(); T0 = T; ST = null; MF.bank = null; HFN = H; this.snk = null; EC.f = erode(T, noise); this.ms = performance.now() - t0; T = riverT(T); if (!T || !T.stream && !T.river) return; // world.on: only the macro river (3b), no auto-streams
-  const str = T.stream ? trace(T, H, mul(T.seed * 977 + 13)) : [], cells = new Array(G * G);
-  if (T.river) { const rv = river(T, H, mul(T.seed * 641 + 29)); rv && str.push(rv); } (T.riverMore ?? []).forEach((r, k) => { const rv = river({ ...T, riverPath: r.path, riverW: Math.min(30, Math.max(4, r.w)), riverWE: r.we }, H, mul(T.seed * 641 + 29 + 97 * (k + 1))); rv && str.push(rv); }); str.forEach((s, k) => { const rr = s.river ? 3 : 1; for (let i = 0; i < s.n; i++) { const cx = (s.x[i] + CO) / CS | 0, cz = (s.z[i] + CO) / CS | 0; for (let b = -rr; b <= rr; b++) for (let a = -rr; a <= rr; a++) { const x = cx + a, z = cz + b; if (x < 0 || z < 0 || x >= G || z >= G) continue; (cells[z * G + x] ??= []).push(k << 11 | i); } } });
-  if (str.length) ST = { str, cells, on: false };
-  MF.bank = ST && str.some(s => s.slump) ? (x, z) => { if (!near(x, z, 40)) return 1; const s = ST.str[Q.k]; return s.slump ? sstep(lerp(s.w[Q.i], s.w[Q.i + 1], Q.t) / 2 + 8, lerp(s.w[Q.i], s.w[Q.i + 1], Q.t) / 2 + 24, Q.d) : 1; } : null;
+ prep(T, noise, H) {
+  T = { ...T, mkNoise: createNoise2D }; /* the shared code of lib/erode.js makes its noise with the simplex-noise package here (70.0), the graph with its own 70.148 */
+  const t0 = performance.now(); T0 = T; ST = null; CUT = (x, z, h) => h; /* no cut while the courses are traced over H */ HFN = H; this.snk = null; EC.f = erodeGrid(T, noise); this.ms = performance.now() - t0;
+  const S0 = buildStreams(T, H); /* world.on: only the macro river (3b) and its other runs, no auto-streams (riverT inside) */
+  if (S0?.str.length) ST = { ...S0, on: false };
+  CUT = makeCut(ST); /* also sets MF.bank */
  },
  // fine meshes: snow bank ribbon (undercut cornice along both edges, the bed, blend back into the 3 m grid) and the ice strip. ctx: { THREE, group, Hg, tCol, snow (the lake-skirt snow material), carve }
  build(c) { 
@@ -449,7 +320,7 @@ export const GT = {
       rows = [
        ...(wide ? [
 [a * .5, bed + .02, 1, 0],
-       [ab + .1, bed + .04, 1, 0],
+       [ab + .1, Math.max(bed + .04, Math.min(drawnIn(...at(ab + .1, sg)) + .02, bed + .04 + .3)), 1, 0], /* the wall's foot never lies under the drawn grid: the 3 m sink is a fixed 3 m, a bed deeper than that (3.13 m at (37, 450)) let the sunk grid show through the foot */
        hr(ab + run * .46 + wob(.4, 2), bed + .5 * hg + ledge(.5, 2), 1, .25),
        hr(ab + run * .76 + wob(.7, 3), bed + .78 * hg + ledge(.8, 3), 1, .5),
        tipR,

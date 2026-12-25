@@ -15,8 +15,9 @@ import { MF, flatLake, riverT } from '../../macro/field.js';
 
 const N1 = 301;
 const NN = N1 * N1;
-const CS = 8;
-const G = 115;
+export const CS = 8;
+export const G = 120;
+export const CO = 480; /* the stream cells cover the window and the 30 m round it (the river runs on under the apron) */
 const lerp = (a, b, t) => a + (b - a) * t;
 const cl = (v, a, b) => Math.min(b, Math.max(a, v));
 const DX = [1, -1, 0, 0, 1, 1, -1, -1];
@@ -28,10 +29,10 @@ const cache = new Map();
 export function erodeGrid(T, n) {
  /* world.on: hv includes M' and the macro key joins the cache key; the window's auto-streams are off (buildStreams) */
  const mac = T.macro && MF.M;
- const key = mac ? [T.seed, T.hills, T.scale, MF.key, T.lake ? [T.lakeX, T.lakeZ, T.lakeR] : 0].join() : [T.seed, T.hills, T.scale].join();
+ const key = mac ? [T.mkNoise ? 'p' : 'g', T.seed, T.hills, T.scale, MF.key, T.lake ? [T.lakeX, T.lakeZ, T.lakeR] : 0].join() : [T.mkNoise ? 'p' : 'g', T.seed, T.hills, T.scale].join();
  if (cache.has(key)) return cache.get(key);
  const k = T.scale;
- const r = createNoise2D(mul(T.seed * 31 + 7));
+ const r = (T.mkNoise ?? createNoise2D)(mul(T.seed * 31 + 7)); /* T.mkNoise: gen/terrain.js hands in the simplex-noise package (scale 70.0); the graph keeps its own 70.148 */
  const hv = new Float32Array(NN);
  let m = 0;
  let m2 = 0;
@@ -182,7 +183,7 @@ export function dhAt(f, T, x, z) {
 
 /* ---------- streams ---------- */
 function trace(T, H, rnd) {
- const n2 = createNoise2D(rnd);
+ const n2 = (T.mkNoise ?? createNoise2D)(rnd);
  const cand = [];
  for (let c = 0; c < 160; c++) {
   const x = (rnd() - 0.5) * 560;
@@ -293,7 +294,7 @@ function crSample(pts, lim = 440) {
  */
 /* the same function as gen/terrain.js (river runs: the drawn course, its end widths, the window-edge hand-over); the earlier copy here had fallen behind it: no end widths (T.riverWE), no 30 m width cap, a 410-450 m edge rise instead of the macro ribbon's own level, so the ground under the river was cut to a different course and depth than its ribbon */
 function river(T, H, rnd) {
- const n2 = createNoise2D(rnd), CG = 12, NG = 76, NN2 = NG * NG, h = new Float32Array(NN2), W = T.riverW ?? 8, lk = T.lake, R2 = T.lakeR * 1.35, p0 = i => -450 + i * CG;
+ const n2 = (T.mkNoise ?? createNoise2D)(rnd), CG = 12, NG = 76, NN2 = NG * NG, h = new Float32Array(NN2), W = T.riverW ?? 8, lk = T.lake, R2 = T.lakeR * 1.35, p0 = i => -450 + i * CG;
  let P;
  if (T.riverPath?.length > 1) P = crSample(T.riverPath, T.riverLim); // a drawn course (S.terrain.riverPath): a smooth curve through the points, no meanders
  else {
@@ -355,8 +356,8 @@ export function buildStreams(T, H) {
  str.forEach((s, k) => {
   const rr = s.river ? 3 : 1;
   for (let i = 0; i < s.n; i++) {
-   const cx = ((s.x[i] + 450) / CS) | 0;
-   const cz = ((s.z[i] + 450) / CS) | 0;
+   const cx = ((s.x[i] + CO) / CS) | 0;
+   const cz = ((s.z[i] + CO) / CS) | 0;
    for (let b = -rr; b <= rr; b++)
     for (let a = -rr; a <= rr; a++) {
      const x = cx + a;
@@ -369,48 +370,51 @@ export function buildStreams(T, H) {
  return str.length ? { str, cells } : null;
 }
 
+/* nearest stream segment within R m (8.6 + a river's extra half-width) -> Q {d, k, i, t, ex, sl}: the one function gen/terrain.js and makeCut both read (they used to be two copies) */
+export function nearest(ST, Q, x, z, R) {
+
+ const cx = ((x + CO) / CS) | 0;
+ const cz = ((z + CO) / CS) | 0;
+ if (cx < 0 || cz < 0 || cx >= G || cz >= G) return false;
+ const l = ST.cells[cz * G + cx];
+ if (!l) return false;
+ let bd = 1e9;
+ Q.sl = 1e9;
+ for (const c of l) {
+  const s = ST.str[c >> 11];
+  const i = c & 2047;
+  if (i >= s.n - 1) continue;
+  const ax = s.x[i];
+  const az = s.z[i];
+  const dx = s.x[i + 1] - ax;
+  const dz = s.z[i + 1] - az;
+  const t = cl(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
+  const d = Math.hypot(x - ax - dx * t, z - az - dz * t);
+  if (d < bd) {
+   bd = d;
+   Q.k = c >> 11;
+   Q.i = i;
+   Q.t = t;
+  }
+  if (s.slump) {
+   /* the slump of every reach in range: the lowest wins, so two reaches at different heights (a meander neck) meet in a ridge, not a cliff */
+   const e = Math.max(0, d - lerp(s.w[i], s.w[i + 1], t) / 2);
+   const v = lerp(s.bed[i], s.bed[i + 1], t) + 0.55 * e + 0.4 * Math.max(0, e - 8);
+   if (v < Q.sl) Q.sl = v;
+  }
+ }
+ Q.d = bd;
+ /* a river's ribbon reaches ex further out (its half-width less a stream's) */
+ Q.ex = ST.str[Q.k]?.ex ?? 0;
+ return bd < R + Q.ex;
+}
+
 /* GT.cut: stream bed carved into the height, a smooth bowl (width a, 0.4-1 m deep) below the centre-line level */
 export function makeCut(ST) {
  MF.bank = null;
  if (!ST) return (x, z, h) => h;
- const Q = { d: 0, k: 0, i: 0, t: 0 };
- /* nearest stream segment within R m (8.6 + a river's extra half-width) -> Q */
- const near = (x, z, R) => {
-  const cx = ((x + 450) / CS) | 0;
-  const cz = ((z + 450) / CS) | 0;
-  if (cx < 0 || cz < 0 || cx >= G || cz >= G) return false;
-  const l = ST.cells[cz * G + cx];
-  if (!l) return false;
-  let bd = 1e9;
-  Q.sl = 1e9;
-  for (const c of l) {
-   const s = ST.str[c >> 11];
-   const i = c & 2047;
-   if (i >= s.n - 1) continue;
-   const ax = s.x[i];
-   const az = s.z[i];
-   const dx = s.x[i + 1] - ax;
-   const dz = s.z[i + 1] - az;
-   const t = cl(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
-   const d = Math.hypot(x - ax - dx * t, z - az - dz * t);
-   if (d < bd) {
-    bd = d;
-    Q.k = c >> 11;
-    Q.i = i;
-    Q.t = t;
-   }
-   if (s.slump) {
-    /* the slump of every reach in range: the lowest wins, so two reaches at different heights (a meander neck) meet in a ridge, not a cliff */
-    const e = Math.max(0, d - lerp(s.w[i], s.w[i + 1], t) / 2);
-    const v = lerp(s.bed[i], s.bed[i + 1], t) + 0.55 * e + 0.4 * Math.max(0, e - 8);
-    if (v < Q.sl) Q.sl = v;
-   }
-  }
-  Q.d = bd;
-  /* a river's ribbon reaches ex further out (its half-width less a stream's) */
-  const ex = ST.str[Q.k]?.ex ?? 0;
-  return bd < R + ex;
- };
+ const Q = { d: 0, k: 0, i: 0, t: 0, ex: 0, sl: 0 };
+ const near = (x, z, R) => nearest(ST, Q, x, z, R);
  /* beside a macro river the window keeps less rock detail towards the bank (macro/field.js blend) */
  if (ST.str.some(s => s.slump)) {
   MF.bank = (x, z) => {
