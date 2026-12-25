@@ -288,7 +288,7 @@ const greyOf = m => {
  const c = vertexColor().rgb.max(0.02);
  return vec3(c.dot(vec3(0.2126, 0.7152, 0.0722))).div(c);
 };
-const HV = uniform(new THREE.Vector2(0, 1)).onObjectUpdate(({ object }, self) => { const h = object.geometry.userData.hv; h ? self.value.set(h[0], h[1]) : self.value.set(0, 1); }); /* the crown height of the template being drawn (updateNear writes geo.userData.hv) */
+const HV = uniform(new THREE.Vector2(0, 1)).onObjectUpdate(({ object }, self) => { const h = object.userData.hv; h ? self.value.set(h[0], h[1]) : self.value.set(0, 1); }); /* the crown height of the template being drawn (updateNear writes im.userData.hv: per mesh, as shapes share a template's geometries and the LOD geometries are other objects) */
 /* the near mesh: the same cover function in TSL with a threshold per tree, read from the instance colour (forest.js writes LIFT.r x (1 + 0.04 (k - 0.5)), k from the tree's w; the wobble is divided out here) */
 export const snowNear = m => {
  let n = SNOWN.get(m);
@@ -1061,7 +1061,7 @@ function nearUpdate(cp, ca, changed) {
    n = (NEAR[s] ??= { ims: [], parts: null });
   /* hv: the height in the crown the far card has as its v (0 at the sunk foot's crop line, 1 at the top), for the near and middle meshes of this template: hv = y * a + b, read per object (HV). Not a vertex
      attribute: with the instance matrix, its colour and the motion pass that is a ninth vertex buffer, and WebGPU allows 8 (the draw is invalid and the whole frame is lost) */
-  for (const L of parts) L.geo.userData.hv = [1 / (ymax * (1 - cr)), -cr / (1 - cr)];
+  const hvPair = [1 / (ymax * (1 - cr)), -cr / (1 - cr)];
   if (n.parts?.length !== parts.length || n.parts.some((L, j) => L !== parts[j])) {
    n.ims.forEach(im => (im.removeFromParent(), im.dispose()));
    n.ims = [];
@@ -1116,6 +1116,7 @@ function nearUpdate(cp, ca, changed) {
      ST.scene.add(im);
      n.ims[pj * 3 + k] = im;
     }
+    im.userData.hv = hvPair; /* the pair of this shape's template: set on the mesh, not the geometry (shapes share geometries, LOD geometries are other objects) */
     im.castShadow = !LC[s]; /* a light caster stands in for it */
     if (im.userData.foot) (im.geometry.attributes.ft.array.set(FA), im.geometry.attributes.fg.array.set(FB), (im.geometry.attributes.ft.needsUpdate = im.geometry.attributes.fg.needsUpdate = true));
     im.instanceMatrix.array.set(A);
@@ -1263,4 +1264,4 @@ export const macroForest = {
  }
 };
 /* test only (tools/graph/macro-limits-check.mjs builds these materials in node to count what the graphics card limits see); the app does not use it */
-export const matProbe = { snowNear, footNear, footGeo, midMat, makeMat, quad: () => quad };
+export const matProbe = { HV, snowNear, footNear, footGeo, midMat, makeMat, quad: () => quad };

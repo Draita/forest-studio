@@ -52,6 +52,14 @@ for (const [name, mk] of pairs.filter((_, i) => !process.env.LIMONLY || String(i
 /* A pair may not exceed a limit, and with the motion pass on (Live always has it) must keep HEADROOM free vertex buffers and attribute locations: 5e63f9b put the near and middle crowns exactly on the 8-buffer
    limit (hv), the graphics card then aborted (invalid command buffer) in the app; one spare buffer is what a driver or three update needs. */
 const HEADROOM = { buffers: 1, locations: 1 };
+/* two shapes (meshes) that share one geometry keep their own crown-height pair: HV reads the mesh's userData, not the geometry's */
+{
+ const g = new THREE.BufferGeometry(), a = new THREE.Mesh(g), b = new THREE.Mesh(g), lod = new THREE.Mesh(new THREE.BufferGeometry());
+ a.userData.hv = [0.05, 0]; b.userData.hv = [0.1, -0.3]; lod.userData.hv = [0.2, 0.1];
+ const rd = o => { matProbe.HV.update({ object: o, renderer: null, material: null }); return matProbe.HV.value.toArray().join(','); };
+ const ok2 = rd(a) === '0.05,0' && rd(b) === '0.1,-0.3' && rd(a) === '0.05,0' && rd(lod) === '0.2,0.1';
+ console.log(ok2 ? 'ok   two meshes on one geometry, and a LOD geometry, keep their own crown-height pair' : 'FAIL crown-height pair is shared through the geometry'); if (!ok2) fails++;
+}
 const over = [];
 for (const r of rows) {
  const bad = Object.entries(LIMITS).filter(([k, v]) => r[k] > v).map(([k, v]) => k + ' ' + r[k] + ' > ' + v);
