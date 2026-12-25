@@ -655,7 +655,8 @@ function lodTick(t) {
  const k = active.id + '' + multi() + mode + live() + lq + '|' + Math.round((c.fov ?? 0) * 10) + '|' + (c.aspect ?? 1).toFixed(3);
  /* turn threshold: half the widened frustum's margin (applyLOD: fov * 1.35 + 12), so a long lens re-buckets before off-screen trees turn into view */
  const turn = Math.cos(Math.min(0.17, ((c.fov ?? 50) * 0.35 + 12) * Math.PI / 720));
- if (k === lodKey && lodP && p.distanceTo(lodP) < 2 && c.getWorldDirection(lodS.center).dot(lodQ) > turn && !impWait()) return;
+ const still = k === lodKey && lodP && p.distanceTo(lodP) < 2 && c.getWorldDirection(lodS.center).dot(lodQ) > turn;
+ if (still && (t - lodAt < 400 || !impWait())) return; /* a still camera re-runs the pass only for impostors baked since, at most every 400 ms (was 200: each pass walks the whole scene) */
  lodKey = k;
  lodAt = t;
  applyLOD(c);

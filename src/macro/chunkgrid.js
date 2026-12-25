@@ -14,16 +14,23 @@ export function chunkIndex() {
   return Uint16Array.from(I);
 }
 
-const H2 = (NC + 2) * (NC + 2), hbuf = new Float32Array(H2);
+const H2 = (NC + 2) * (NC + 2);
 /* M(x, z) height fn; Y = MF.lyr (layer inputs: treeline, snowline, cover, L0, expo(x, z)); out = { pos, nor, col, uv } typed arrays of NV vertices.
    Returns [minY, maxY] of the grid (skirt excluded). */
 export function buildChunk(M, Y, x0, z0, size, out) {
+  const g = buildChunkG(M, Y, x0, z0, size, out);
+  for (;;) { const r = g.next(); if (r.done) return r.value; }
+}
+/* the same build as a generator that yields after every row of the height buffer and of the vertices (35 + 33 rows): chunks.js places a window chunk a few ms per frame (a pass can take 15-40 ms in one go).
+   One code path: buildChunk above drives it to the end, so the numbers are the same bit for bit. Its own height buffer, as another build may run between two slices. */
+export function* buildChunkG(M, Y, x0, z0, size, out) {
+  const hbuf = new Float32Array(H2);
   /* normals: central differences of M with the same step in every chunk, so neighbours (and LODs) agree on the shared edge */
   const c = size / (NC - 1), e = Math.min(c, 8), sk = Math.max(SKIRT, c * 0.5), { pos, nor, col, uv } = out;
   let mn = 1e9, mx = -1e9;
-  for (let j = 0; j < NC + 2; j++) for (let i = 0; i < NC + 2; i++) hbuf[j * (NC + 2) + i] = M(x0 + (i - 1) * c, z0 + (j - 1) * c);
+  for (let j = 0; j < NC + 2; j++) { for (let i = 0; i < NC + 2; i++) hbuf[j * (NC + 2) + i] = M(x0 + (i - 1) * c, z0 + (j - 1) * c); yield; }
   const h = (i, j) => hbuf[(j + 1) * (NC + 2) + i + 1];
-  for (let j = 0; j < NC; j++) for (let i = 0; i < NC; i++) {
+  for (let j = 0; j < NC; j++) { yield; for (let i = 0; i < NC; i++) {
     const p = j * NC + i, x = x0 + i * c, z = z0 + j * c, y = h(i, j), gx = (M(x + e, z) - M(x - e, z)) / (2 * e), gz = (M(x, z + e) - M(x, z - e)) / (2 * e), l = Math.hypot(gx, 1, gz);
     pos[p * 3] = x; pos[p * 3 + 1] = y; pos[p * 3 + 2] = z;
     nor[p * 3] = -gx / l; nor[p * 3 + 1] = 1 / l; nor[p * 3 + 2] = -gz / l;
@@ -32,7 +39,7 @@ export function buildChunk(M, Y, x0, z0, size, out) {
     col[p * 3] = q[0]; col[p * 3 + 1] = q[1]; col[p * 3 + 2] = q[2];
     uv[p * 2] = .5 + x / 900; uv[p * 2 + 1] = .5 - z / 900;
     if (y < mn) mn = y; if (y > mx) mx = y;
-  }
+  } }
   const edge = [i => i, i => (NC - 1) * NC + i, i => i * NC, i => i * NC + NC - 1];
   for (let s = 0; s < 4; s++) for (let i = 0; i < NC; i++) {
     const a = edge[s](i), p = NC * NC + s * NC + i;

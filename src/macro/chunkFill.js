@@ -1,7 +1,7 @@
 /* One macro chunk into caller arrays (chunks.js fillChunk, chunkWorker.js). Pure: no three.js, no DOM, so a worker can run it.
    E = { S: sampler, grid, world: { wx, wz, L0 }, lyr: MF.lyr, Ht }. Ht is the editable window ground (main thread only): without it a chunk must stay clear of the window (inWindow). */
 import { AB, bandMacro } from './apron.js';
-import { buildChunk, NC } from './chunkgrid.js';
+import { buildChunkG, NC } from './chunkgrid.js';
 import { COARSE } from './sample.js';
 import { N, HALF, CELL } from './height.js';
 import { lakeSurf, lakeIce, bankLimit } from './lakeSurf.js';
@@ -49,6 +49,11 @@ export const edgeGround = (Ht, x, z, m, ap, c) => {
 const noHt = () => { throw new Error('chunk reads the window ground without Ht'); };
 /* nowin: placeholders only (the coarse cover): the window ground is taken as not there (the macro height itself) */
 export function fillMacro(E, c, o, nowin) {
+ const g = fillMacroG(E, c, o, nowin);
+ for (;;) { const r = g.next(); if (r.done) return r.value; }
+}
+/* as fillMacro, a generator that yields between rows (chunks.js place: a few ms per frame); fillMacro drives it to the end, so the result is the same bit for bit */
+export function* fillMacroG(E, c, o, nowin) {
  const { S } = E, dtl = c.size <= 640, dres = c.size / 32;
  const Ht = nowin ? () => Infinity : E.Ht || noHt, ap = E.apron && !nowin ? S.M : null, cell = c.size / 32;
  const Mice = (x, z) => {
@@ -66,9 +71,10 @@ export function fillMacro(E, c, o, nowin) {
   if (d < 450) return edgeGround(Ht, x, z, m, ap, cell);
   return edgeGround(Ht, x, z, lakeSurf(E, x, z, m), ap, cell);
  };
- const r = buildChunk(Mice, E.lyr, c.x0, c.z0, c.size, o);
+ const r = yield* buildChunkG(Mice, E.lyr, c.x0, c.z0, c.size, o);
  const { pos, col } = o;
  for (let p = 0; p < NC * NC; p++) {
+  if (p % NC === 0) yield;
   const x = pos[p * 3];
   const z = pos[p * 3 + 2];
   if (Math.max(Math.abs(x), Math.abs(z)) < 450) continue;

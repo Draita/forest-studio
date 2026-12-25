@@ -30,7 +30,7 @@ import { SK, skyK, skyKnum, skyTexPoint, skyOcc, multiBounce, skyLitFactor, fill
 import { tracerOn, tracerFree } from './tracer.js';
 import { steepMap } from './steepMap.js';
 import { NC, NV, chunkIndex, selectChunks, baseChunks, wantWithBases, makeBook, ROOT } from './chunkgrid.js';
-import { fillMacro, inWindow } from './chunkFill.js';
+import { fillMacro, fillMacroG, inWindow } from './chunkFill.js';
 import { makeMorph } from './chunkMorph.js';
 import { setRockSky, rockSkyRefill, updateRockTiles, rockWantedList, rockWantSig, rockLive, rockLiveEpoch } from './rockTileMesh.js';
 import { tileWant, chunkSink } from './rockTiles.js';
@@ -787,11 +787,29 @@ const show = (m, c, lo, hi) => {
  chunkEp++;
 };
 /* main thread: the chunks that read the window ground (Ht is editable state) */
+/* a window chunk is built a few ms per frame (chunkFill.js fillMacroG, the same numbers bit for bit) into scratch arrays, and only the finished one takes a mesh: until then the coarser tile that covers the place
+   stays live and on screen, so no hole and no pop. A new nearest chunk drops the unfinished one. */
+const PL_MS = 4;
+let pend = null;
 function place(c) {
+ if (!pend || pend.c.k !== c.k || pend.ver !== macro.ver) {
+  const o = { pos: new Float32Array(NV * 3), nor: new Float32Array(NV * 3), col: new Float32Array(NV * 3), uv: new Float32Array(NV * 2) };
+  pend = { c, ver: macro.ver, o, g: fillMacroG({ ...env(), apron: true }, c, o) };
+ }
+ const t0 = performance.now();
+ let r;
+ do r = pend.g.next(); while (!r.done && performance.now() - t0 < PL_MS);
+ if (!r.done) return false;
+ const { o } = pend, [lo, hi] = r.value;
+ pend = null;
  const m = book.take(c);
  if (!m) return false;
  const a = m.geometry.attributes;
- const [lo, hi] = fillChunk(c, { pos: a.position.array, nor: a.normal.array, col: a.color.array, uv: a.uv.array }, a.cf.array);
+ a.position.array.set(o.pos);
+ a.normal.array.set(o.nor);
+ a.color.array.set(o.col);
+ a.uv.array.set(o.uv);
+ canopyTint(a.cf.array);
  show(m, c, lo, hi);
  return true;
 }

@@ -6,7 +6,7 @@ import { sampler, pickWindow, COARSE } from '../../src/macro/sample.js';
 import { MF } from '../../src/macro/field.js';
 import { buildChunk, selectChunks, baseChunks, NV, NC } from '../../src/macro/chunkgrid.js';
 import { lakeAt } from '../../src/macro/lakeSurf.js';
-import { fillMacro, inWindow, edgeGround } from '../../src/macro/chunkFill.js';
+import { fillMacro, fillMacroG, inWindow, edgeGround } from '../../src/macro/chunkFill.js';
 import LOOK from '../../src/macro/presets/look.json' with { type: 'json' };
 const fails = [], ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails.push(m); };
 const seed = 1, g = macroGrid({ seed, size: 10000, mtnH: 1500, mtnScale: 1, erosion: 0.6 }), pw = pickWindow(g), L0 = sampler(g, pw).alt(0, 0), wx = pw.wx, wz = pw.wz;
@@ -79,6 +79,21 @@ ok(thr > 0, `a chunk that reads the window ground throws in a worker (${thr} of 
 ok(wins.filter(c => !wet(c)).every(c => { const a = mk(), b = mk(); fillMacro({ S, grid: g, world, lyr, Ht }, c, a); oldFill(c, b); return same(a, b); }), `main-thread path on the window ground == the pre-split code (the ones away from water)`);
 ok(nowOk === wins.filter(c => c.base).length, 'the coarse cover on the window (nowin) is the same in a worker and here');
 /* the coarse cover alone tiles the 10 km */
+/* the sliced build (chunks.js place: fillMacroG, a few ms per frame) is the one-go build bit for bit, on the window chunks too; the longest slice in ms */
+{
+ let same2 = 0, tot = 0, slMax = 0, one = 0, sl = 0, n = 0;
+ for (const c of wins) {
+  const a = mk(), b = mk(), E = { S, grid: g, world, lyr, Ht, apron: true };
+  let t = performance.now();
+  const ra = fillMacro(E, c, a); one += performance.now() - t;
+  const gen = fillMacroG(E, c, b);
+  let r; do { t = performance.now(); r = gen.next(); const d = performance.now() - t; slMax = Math.max(slMax, d); sl++; } while (!r.done);
+  tot++; n++;
+  if (same(a, b) && Object.is(ra[0], r.value[0]) && Object.is(ra[1], r.value[1])) same2++;
+ }
+ ok(same2 === tot, 'sliced build (fillMacroG) == fillMacro bit for bit on ' + tot + ' window chunks (' + sl + ' slices)');
+ console.log('window chunk build: ' + (one / n).toFixed(1) + ' ms in one go, longest single row slice ' + slMax.toFixed(2) + ' ms');
+}
 const B = baseChunks(-wx, -wz, 0, 80, 0);
 ok(B.length === 64 && Math.abs(B.reduce((s, c) => s + c.size * c.size, 0) - 1e8) < 1, 'baseChunks: 64 chunks tile the 10 km');
 console.log(fails.length ? fails.length + ' failures' : 'macro chunkfill ok');
