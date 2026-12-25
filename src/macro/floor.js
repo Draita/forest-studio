@@ -65,24 +65,27 @@ const gen = () => {
  return gw;
 };
 /* the forest's own loaded chunks (forest.js floorTrees hands them over): the litter reads the trees from them and never plants a chunk on the main thread. A chunk the forest's workers have not delivered yet
-   is left out and `lacks` makes floorFollow rebuild the field when the forest has loaded more (same result as the planting once all of them are in: the same buildChunk, the worker's, before the window fit) */
-let src = null, lacks = false, seen = -1;
-export const floorTrees = (get, size) => (src = get ? { get, size } : null);
-export function treesNear(cx, cz, R, gw) {
+   is left out and kept in `lacks`: floorFollow rebuilds the field when one of those has arrived, at most every 300 ms. Render mode (full) cannot wait and plants them itself (same result as the planting once all of them are in: the same buildChunk, the worker's, before the window fit) */
+let src = null, lacks = [], tryAt = 0;
+export const floorTrees = (get, has) => (src = get ? { get, has } : null);
+export function treesNear(cx, cz, R, gw, full) {
  const w = macro.world, world = { ...w, fill: !!gw, windDir: ((AS.wind?.dir ?? 0) * Math.PI) / 180 };
- const get = src ? (ix, iz) => { const c = src.get(ix, iz); return c && { n: c.n, data: c.o ?? c.data }; } : (ix, iz) => {
+ const get = (ix, iz) => {
+  const r = src?.get(ix, iz);
+  if (r) return { n: r.n, data: r.o ?? r.data };
+  if (src && !full) return null;
   const k = ix + ',' + iz;
   let c = cache.get(k);
   if (!c) { c = buildChunk(world, macro.S, ix, iz, E); cache.set(k, c); if (cache.size > 24) cache.delete(cache.keys().next().value); }
   return c;
  };
  const out = treesFrom(get, cx, cz, R, gw?.keep);
- lacks = out.miss > 0;
- seen = src ? src.size() : -1;
+ lacks = out.lack;
+ tryAt = performance.now();
  return out;
 }
 /* the field round (cx, cz) (scene coordinates). Call when the camera has moved MOVE m, the world changed, or Render mode starts. */
-export function floorUpdate(cx, cz) {
+export function floorUpdate(cx, cz, full) {
  const S = macro.S;
  if (!S || !macro.world?.on) return;
  if (ver !== macro.ver) { ver = macro.ver; E = riverEdge(macro.grid?.rl, macro.world.wx, macro.world.wz); }
@@ -90,7 +93,7 @@ export function floorUpdate(cx, cz) {
  cx = Math.round(cx / 8) * 8;
  cz = Math.round(cz / 8) * 8;
  at = [cx, cz];
- const trees = treesNear(cx, cz, R_TREES, gw), trunks = trees.map(([x, z, k]) => trunkOf(x, z, k)), dents = [];
+ const trees = treesNear(cx, cz, R_TREES, gw, full), trunks = trees.map(([x, z, k]) => trunkOf(x, z, k)), dents = [];
  for (const [x, z, k] of trees) if (Math.abs(x - cx) < FS / 2 + 3 && Math.abs(z - cz) < FS / 2 + 3) dents.push(...dentsOf(x, z, k));
  dents.push(...tracksIn(cx - FS / 2, cz - FS / 2, cx + FS / 2, cz + FS / 2));
  const f = buildField(trunks.filter(t => Math.abs(t[0] - cx) < FS / 2 + 5 && Math.abs(t[1] - cz) < FS / 2 + 5), dents, cx, cz);
@@ -105,7 +108,7 @@ export function floorUpdate(cx, cz) {
 export function floorFollow(cam) {
  if (!macro.S || !macro.world?.on) return false;
  const { x, z } = cam.position;
- if (at && ver === macro.ver && Math.hypot(x - at[0], z - at[1]) <= MOVE && !(lacks && src && src.size() !== seen)) return false;
+ if (at && ver === macro.ver && Math.hypot(x - at[0], z - at[1]) <= MOVE && !(lacks.length && src && performance.now() - tryAt > 300 && lacks.some(([ix, iz]) => src.has(ix, iz)))) return false;
  floorUpdate(x, z);
  return true;
 }

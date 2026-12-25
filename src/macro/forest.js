@@ -72,7 +72,7 @@ const bufs = [], /* shape s's instance buffer, 768 KB, made on first use: the 17
  dirty = new Set(),
  lru = new LRU(512),
  ST = { gen: 0, scene: null, R: null, workers: [], inflight: new Map(), q: [], qAt: -1e9, done: [], ms: 0, n: 0, last: { x: 1e9, z: 1e9 }, snags: 0 };
-floorTrees((ix, iz) => lru.get(keyOf(ix, iz)), () => lru.m.size); /* the litter on the snow reads the trees from this cache (floor.js) */
+floorTrees((ix, iz) => lru.get(keyOf(ix, iz)), (ix, iz) => lru.has(keyOf(ix, iz))); /* the litter on the snow reads the trees from this cache (floor.js) */
 const sm = new Streamer(CAP, {
  write: (s, o, a) => (buf(s).set(a, o * 4), dirty.add(s)),
  clear: (s, o, n) => (buf(s).fill(0, o * 4, (o + n) * 4), dirty.add(s))
