@@ -114,6 +114,8 @@ export function buildTile(E, i, j, tier, dbg = false) {
   /* vertex store (growing) */
   const VX = [], VY = [], VZ = [], BX = [], BY = [], BZ = [], SX = [], SY = [], SZ = [], AX = [], AY = [], AZ = [], VG = [], VR = [], VO = [], VP = [], PA = [], PB = [], PT = [];
   const push = (px, py, pz, bx, by, bz, sx, sy, sz, ax, ay, az, g, rv, off, peri) => { PA.push(-1); PB.push(-1); PT.push(0); VX.push(px); VY.push(py); VZ.push(pz); BX.push(bx); BY.push(by); BZ.push(bz); SX.push(sx); SY.push(sy); SZ.push(sz); AX.push(ax); AY.push(ay); AZ.push(az); VG.push(g); VR.push(rv); VO.push(off); VP.push(peri); return VX.length - 1; };
+  /* the shader reads the photo at the map's x and z (chunks.js P: the scene's plus the window's offset) and on the beds' own height (yL there: the one dip of the range, rockH too) */
+  const WX = E.world.wx, WZ = E.world.wz, rel = (x, y, z, w, l) => photoRel(x + WX, y + 0.16 * (x + WX) - 0.11 * (z + WZ), z + WZ, w, l);
   /* a point of the surface at (x, z): the bicubic base (dy higher: near a side drawn on its chords, below), its smooth normal, the push */
   const point = (bx, bz, peri, dy = 0) => {
     const hc = pl.hOf(bx, bz), by = hc + dy, fs0 = pl.facet(bx, bz) + 0.02 - by, e = 0.05, hxp = pl.hOf(bx + e, bz), hxm = pl.hOf(bx - e, bz), hzp = pl.hOf(bx, bz + e), hzm = pl.hOf(bx, bz - e), gx = (hxp - hxm) / (2 * e), gz = (hzp - hzm) / (2 * e), nl = Math.hypot(gx, 1, gz), nx = -gx / nl, ny = 1 / nl, nz = -gz / nl;
@@ -132,8 +134,8 @@ export function buildTile(E, i, j, tier, dbg = false) {
     ex /= el; ey /= el; ez /= el;
     const fx = ny * ez - nz * ey, fy = nz * ex - nx * ez, fz = nx * ey - ny * ex;
     /* the measured relief (rockPhoto.js) is read where the shader reads the photo: at the point displaced by the smooth push, with the same planes and weights */
-    const w = planeW(nx, ny, nz), lv = levelFor(res), o1 = soft(g * (LIFT + rise), kappa), qx = bx + nx * o1, qy = by + ny * o1, qz = bz + nz * o1, r0 = photoRel(qx, qy, qz, w, lv);
-    const d1 = (photoRel(qx + DL * ex, qy + DL * ey, qz + DL * ez, w, lv) - r0) / DL, d2 = (photoRel(qx + DL * fx, qy + DL * fy, qz + DL * fz, w, lv) - r0) / DL;
+    const w = planeW(nx, ny, nz), lv = levelFor(res), o1 = soft(g * (LIFT + rise), kappa), qx = bx + nx * o1, qy = by + ny * o1, qz = bz + nz * o1, r0 = rel(qx, qy, qz, w, lv);
+    const d1 = (rel(qx + DL * ex, qy + DL * ey, qz + DL * ez, w, lv) - r0) / DL, d2 = (rel(qx + DL * fx, qy + DL * fy, qz + DL * fz, w, lv) - r0) / DL;
     const psi = Math.min(1, GMAX / (Math.hypot(d1, d2) + 1e-9)), rv = floorR(r0 * psi), /* no fade at the tile border: the relief is a function of the position alone, both sides agree */ off = soft(g * (LIFT + rv + rise), kappa);
     /* the analytic normal (for the tile border points: both sides agree): the smooth normal tilted by the relief's gradient */
     let ax = nx - g * psi * (d1 * ex + d2 * fx), ay = ny - g * psi * (d1 * ey + d2 * fy), az = nz - g * psi * (d1 * ez + d2 * fz); const al = Math.hypot(ax, ay, az); ax /= al; ay /= al; az /= al;

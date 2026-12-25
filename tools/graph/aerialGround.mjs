@@ -4,13 +4,23 @@
 import fs from 'fs';
 import os from 'os';
 import v8 from 'v8';
+import { execFileSync } from 'child_process';
 import path from 'path';
 import { pathToFileURL } from 'url';
 import * as THREE from 'three';
 import { tsl, input, compile, texDirty } from './tslcpu.mjs';
 const SUN0 = { azim: 300, elev: 50, intensity: 3 };
-/* scene = a scene file (tools/headless/scene.mjs): its sun and world settings; terms = names of nodes inside groundNodes to put out as well (w.run gives them under their name) */
-export async function world(root, { con, scene, terms = [] } = {}) {
+/* photo: the rock photos themselves (linear, top row last as three.js uploads them), read with Python's Pillow, and the bump map their heights make: three.js BumpMapNode (MIT, Copyright (c) 2010-2026 three.js authors): the height's step to the
+   next pixel, on tangents of length 1 */
+const photoOf = (f, srgb) => {
+ const o = execFileSync('python3', ['-c', "import sys;from PIL import Image;im=Image.open(sys.argv[1]).convert('RGB').transpose(Image.FLIP_TOP_BOTTOM);sys.stdout.buffer.write(im.width.to_bytes(4,'little')+im.tobytes())", f], { maxBuffer: 1 << 28 }), w = o.readUInt32LE(0), h = (o.length - 4) / 3 / w;
+ const lin = Float32Array.from({ length: 256 }, (_, i) => { const v = i / 255; return srgb ? (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4) : v; }), data = new Float32Array(w * h * 4);
+ for (let i = 0; i < w * h; i++) { for (let c = 0; c < 3; c++) data[i * 4 + c] = lin[o[4 + i * 3 + c]]; data[i * 4 + 3] = 1; }
+ return { width: w, height: h, data };
+};
+const bump = (n, p) => (h, k = 1) => { const { dFdx, dFdy } = tsl, sx = dFdx(p).normalize(), sy = dFdy(p).normalize(), r1 = sy.cross(n), r2 = n.cross(sx), det = sx.dot(r1); return det.abs().mul(n).sub(det.sign().mul(r1.mul(dFdx(h).mul(k)).add(r2.mul(dFdy(h).mul(k))))).normalize(); };
+/* patch = [[text, other text]] to try in chunks.js. scene = a scene file (tools/headless/scene.mjs): its sun and world settings; terms = names of nodes inside groundNodes to put out as well (w.run gives them under their name) */
+export async function world(root, { con, scene, terms = [], photo = false, patch = [] } = {}) {
  const SUN = { ...SUN0, ...(scene?.s?.sun ?? {}) };
  const U = f => import(pathToFileURL(path.join(root, 'src/macro', f)).href), J = f => JSON.parse(fs.readFileSync(path.join(root, 'src/macro/presets', f), 'utf8'));
  const [H, SM, CV, SH, FI, RL, FC, TR, FCo] = await Promise.all(['height.js', 'sample.js', 'canopy.js', 'shadow.js', 'fine.js', 'riverLine.js', 'farShadowCore.js', 'trees.js', 'forestCore.js'].map(U)), UT = await import(pathToFileURL(path.join(root, 'src/lib/util.js')).href);
@@ -27,13 +37,13 @@ export async function world(root, { con, scene, terms = [] } = {}) {
  let map; if (fs.existsSync(cf)) map = new Uint8Array(fs.readFileSync(cf)); else fs.writeFileSync(cf, map = job());
  /* the camera's constants (set by view()) */
  const cam = { tanV: 0.486, h: 799 }, camP = tsl.uniform(new THREE.Vector3());
- const T = Object.create(THREE); T.TextureLoader = class { load(u) { return { image: null, stub: /nor_pack/.test(u) ? [0.5, 0.5, 0.6, 1] : /pack/.test(u) ? [0.277, 0.2773, 0.5, 1] : [0.5, 0.5, 1, 1] }; } };
+ const T = Object.create(THREE); T.TextureLoader = class { load(u) { const pic = photo && /rock/.test(u) && photoOf(path.join(root, 'assets', u), /cliff_pack/.test(u)); if (pic) return { image: pic, generateMipmaps: true }; return { image: null, stub: /nor_pack/.test(u) ? [0.5, 0.5, 0.6, 1] : /pack/.test(u) ? [0.277, 0.2773, 0.5, 1] : [0.5, 0.5, 1, 1] }; } };
  /* the tree shapes: height at scale 1 and half widths per tenth of it, of the grown trees */
  const SPJ = JSON.parse(fs.readFileSync(path.join(root, 'src/gen/forestSpecies.json'), 'utf8')).species, YH = JSON.parse(fs.readFileSync(path.join(root, 'src/gen/treeForms.json'), 'utf8')).young, CRJ = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../../src/macro/presets/crowns.json'), 'utf8')).shapes;
  const crowns = Array.from({ length: 19 }, (_, s) => ({ H: s === YH.shape ? YH.height : Object.values(SPJ)[s > 14 ? 0 : (s / 3) | 0].real, w: s === 15 || s === 16 ? CRJ[2].w.map(v => v * 0.4) : (CRJ[s] ?? CRJ[s - (s % 3)]).w }));
  const uni = tsl.uniform, nW = input('nw', 3), PW = input('p', 3), noop = () => {};
  const base = { ...tsl, THREE: T, positionWorld: PW, normalWorld: nW, cameraPosition: camP, cameraViewMatrix: { mul: v => v }, materialColor: tsl.vec3(1, 1, 1), materialNormal: nW, materialClearcoat: tsl.float(0), attribute: (n, t) => (t === 'float' ? tsl.float(1) : tsl.vec3(0, 0, 0)), vertexColor: () => tsl.vec3(1, 1, 1),
-  bumpMap: () => nW, transformNormalToView: v => v.normalize(), cameraProjectionMatrix: { element: () => tsl.vec4(0, uni(1 / cam.tanV), 0, 0) }, screenSize: tsl.vec2(cam.h * 1.5, cam.h), 
+  bumpMap: photo ? bump(nW, PW) : () => nW, transformNormalToView: v => v.normalize(), cameraProjectionMatrix: { element: () => tsl.vec4(0, uni(1 / cam.tanV), 0, 0) }, screenSize: tsl.vec2(cam.h * 1.5, cam.h), 
   macro, mx, onMacro: noop, onShade: noop, onCrowns: noop, CROWNS: CV.CROWNS, CM: CV.CM, SIDE: CV.SIDE, REACH: CV.REACH, NF: FI.NF, FCELL: FI.FCELL, FR: FI.FR, blur: FI.blur, N: H.N, HALF: H.HALF, CELL: H.CELL, plain: H.plain, bakeField: RL.bakeField, FS: FCo.FS ?? FC.FS, LOD, LOOK, sstep: UT.sstep,
   sssN: tsl.vec3(0, 0, 0), sunU: tsl.vec3(...sun), shadowK: uni(1 - (1 - LOOK.shadow) * Math.min(1, SUN.intensity)), AS: { sun: SUN, wind: { dir: 0 } }, sun: { target: { position: new THREE.Vector3() } }, MF: { lyr: null }, ASSETS: '',
   floorNodes: () => ({ rel: tsl.vec3(0, 0, 0), dk: tsl.float(0), lit: tsl.float(0) }), SK: { mean: 0.93, window: 0.5, steepCut: 0.35, ribCut: 0.5 }, skyK: uni(1), skyKnum: () => 1, skyTexAt: () => tsl.float(1), skyTexPoint: () => tsl.float(1), skyOcc: () => tsl.float(1), multiBounce: v => v, skyLitFactor: () => tsl.float(1),
@@ -41,6 +51,7 @@ export async function world(root, { con, scene, terms = [] } = {}) {
  const load = (f, names, extra, cut) => {
   let s = fs.readFileSync(path.join(root, 'src/macro', f), 'utf8').replace(/\r\n/g, '\n'); if (cut) s = s.slice(0, s.indexOf(cut));
   if (f === 'chunks.js' && terms.length) s = s.replace('  m.lqSky = occ;\n }\n return m;', `  m.lqSky = occ;\n }\n m.T = { ${terms.join(', ')} };\n return m;`);
+  if (f === 'chunks.js') for (const [a, b] of patch) { if (!s.includes(a)) throw new Error('patch: not in chunks.js: ' + a); s = s.replace(a, b); }
   s = s.replace(/^import [^;]*;\n/gm, '').replace(/^export /gm, '').replace(/\.onFrameUpdate/g, '.onRenderUpdate');
   /* the stand-ins are plain arguments (a `with` over a Proxy made every loop of the source ten times slower: 30 s of start) */
   const all = { ...base, ...extra }, names0 = Object.keys(all).filter(k => /^[A-Za-z_$][\w$]*$/.test(k) && !/^(if|return|switch|default|var|let|const|function|class|new|in|do|for|while|break|continue|this|typeof|void|delete|try|catch|throw|case|else|null|true|false|enum|export|import|super|extends|yield|await|static|with)$/.test(k));
@@ -78,9 +89,9 @@ export function march(M, o, d, far = 11000) {
  for (let t = 60, st; t < far; t += st) { st = Math.max(3, t * 0.0025); if (o[1] + d[1] * (t + st) < M(o[0] + d[0] * (t + st), o[2] + d[2] * (t + st))) { let a = t, b = t + st; for (let q = 0; q < 10; q++) { const m = (a + b) / 2; if (o[1] + d[1] * m < M(o[0] + d[0] * m, o[2] + d[2] * m)) b = m; else a = m; } return b; } }
  return 0;
 }
-/* shade pixels: list of [t (hit distance), ray, ray right, ray down]; the two neighbour lanes lie where their rays meet the tangent plane. nr(x, z) = the mesh's normal. Returns Float32Array(n * 8): colour, normal, water, paint */
-export function shade(w, c, M, px) {
- const n = px.length, out = new Float32Array(n * 8), B = 512, e = 10;
+/* shade pixels: list of [t (hit distance), ray, ray right, ray down]; the two neighbour lanes lie where their rays meet the tangent plane. The mesh's normal is taken over e m. Returns Float32Array(n * 8): colour, normal, water, paint; .cov = the share of painted crown (world() with terms: ['cov']) */
+export function shade(w, c, M, px, e = 10) {
+ const n = px.length, out = new Float32Array(n * 8), cov = (out.cov = new Float32Array(n)), B = 512;
  const N = (x, z) => { const gx = (M(x + e, z) - M(x - e, z)) / (2 * e), gz = (M(x, z + e) - M(x, z - e)) / (2 * e), l = Math.hypot(gx, 1, gz); return [-gx / l, 1 / l, -gz / l]; };
  for (let s = 0; s < n; s += B) {
   const P = [0, 1, 2].map(() => new Float64Array(3 * B)), Q = [0, 1, 2].map(() => new Float64Array(3 * B));
@@ -89,13 +100,13 @@ export function shade(w, c, M, px) {
    for (let l = 0; l < 3; l++) { const d = p[1 + l], q = l ? Math.min(p[0] * 1.2, Math.max(p[0] * 0.8, p[0] * dn / Math.min(-0.02, d[0] * nn[0] + d[1] * nn[1] + d[2] * nn[2]))) : p[0]; for (let k = 0; k < 3; k++) { P[k][i + l * B] = c.o[k] + d[k] * q; Q[k][i + l * B] = nn[k]; } }
   }
   const r = w.run({ p: P, nw: Q }, B);
-  for (let i = 0; i < Math.min(B, n - s); i++) { const o = (s + i) * 8; for (let k = 0; k < 3; k++) { out[o + k] = (r.col[k] ?? r.col[0])[i]; out[o + 3 + k] = r.nrm[k][i]; } out[o + 6] = r.water[0][i]; out[o + 7] = r.paint[0][i]; }
+  for (let i = 0; i < Math.min(B, n - s); i++) { const o = (s + i) * 8; for (let k = 0; k < 3; k++) { out[o + k] = (r.col[k] ?? r.col[0])[i]; out[o + 3 + k] = r.nrm[k][i]; } out[o + 6] = r.water[0][i]; out[o + 7] = r.paint[0][i]; if (r.cov) cov[s + i] = r.cov[0][i]; }
  }
  return out;
 }
 /* sun + sky light as Live's: its level set so that open snow in the sun sits at the picture's (linear 0.6) */
 export const light = (w, n) => 0.42 * Math.max(0, n[0] * w.sun[0] + n[1] * w.sun[1] + n[2] * w.sun[2]) + 0.3 * (0.5 + 0.5 * n[1]);
-/* the same as the app shows it: its sky and sun light in scene units, the air (5 % a km toward the sky's tone), a lift of open ground that does not follow its colour (rock in the open shows it as much as the painted stands; the drawn trees do not) and the picture's own display curve (AgX at exposure 1.6, state.js; three.js ToneMappingFunctions.js, MIT), fitted on the
+/* the same as the app shows it: its sky and sun light in scene units, the air (5 % a km toward the sky's tone), a lift of open ground that does not follow its colour (the surface's own reflection: the painted crowns have none, chunks.js specularIntensityNode) and the picture's own display curve (AgX at exposure 1.6, state.js; three.js ToneMappingFunctions.js, MIT), fitted on the
    rock and the snow of a Live still (sun 40 degrees high). Linear light without the curve shows a closed stand (albedo 0.08) nearly black beside snow; in the app it is a mid grey, half as bright as the snow. Returns linear display values. */
 const mul3 = (m, c) => m.map(r => r[0] * c[0] + r[1] * c[1] + r[2] * c[2]);
 const R2020 = [[0.6274, 0.3293, 0.0433], [0.0691, 0.9195, 0.0113], [0.0164, 0.088, 0.8956]], R709 = [[1.6605, -0.5876, -0.0728], [-0.1246, 1.1329, -0.0083], [-0.0182, -0.1006, 1.1187]];
