@@ -1262,3 +1262,5 @@ export const macroForest = {
   shadowDirty();
  }
 };
+/* test only (tools/graph/macro-limits-check.mjs builds these materials in node to count what the graphics card limits see); the app does not use it */
+export const matProbe = { snowNear, footNear, footGeo, midMat, makeMat, quad: () => quad };
