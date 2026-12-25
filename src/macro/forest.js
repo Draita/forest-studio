@@ -1013,9 +1013,9 @@ function castUpdate(s, c, l, d, place) {
  n.cast.count = l.length;
  n.cast.visible = l.length > 0 && !ST.tracing && !globalThis.fs?.noNearMesh;
 }
-function nearUpdate(cp, ca, changed, mir = null) {
+function nearUpdate(cp, ca, changed) {
  const off = !!globalThis.fs?.noMacroImp || globalThis.fs?.noNear;
- const fl = [globalThis.fs?.noNearMesh, globalThis.fs?.noNearCone, globalThis.fs?.noNearAO, ...IMP.map((e, s) => (e?.mean && shapes[s]?.visible ? e.parts.length : 0)), ...sunKey(), castersReady(), globalThis.fs?.noLightCast, mir ? 'm' + MIR.ys.join('/') : ''].join(); // console profiling switches, and which shapes are ready: a camera that stood still while the last bake came in kept the blurred cutouts right in front of it for good
+ const fl = [globalThis.fs?.noNearMesh, globalThis.fs?.noNearCone, globalThis.fs?.noNearAO, ...IMP.map((e, s) => (e?.mean && shapes[s]?.visible ? e.parts.length : 0)), ...sunKey(), castersReady(), globalThis.fs?.noLightCast].join(); // console profiling switches, and which shapes are ready: a camera that stood still while the last bake came in kept the blurred cutouts right in front of it for good
  if (!changed && !off && fl === nat.fl && Math.hypot(cp.x - nat.x, cp.z - nat.z) < NMOVE && Math.abs(ca - nat.a) < 0.08) return;
  nat.fl = fl;
  nearLimbs(cp, off);
@@ -1041,7 +1041,7 @@ function nearUpdate(cp, ca, changed, mir = null) {
  }
  /* the trees in view, then those out of view whose shadow can fall into it: a tree behind the camera with a low sun at its back */
  keepCasters(used); // a template that left the scene takes its caster along
- const sun = sunCast(), { list: C, casters, cut2 } = pickNear(Q, { x: cp.x, z: cp.z, R: NR[2], near: 30, planes: fr.planes.map(p => [p.normal.x, p.normal.y, p.normal.z, p.constant]), mirror: mir, sun, max: NMAX, maxCast: CMAX }); // the nearest NMAX trees of every shape together: the part meshes are ~100k triangles a tree
+ const sun = sunCast(), { list: C, casters, cut2 } = pickNear(Q, { x: cp.x, z: cp.z, R: NR[2], near: 30, planes: fr.planes.map(p => [p.normal.x, p.normal.y, p.normal.z, p.constant]), sun, max: NMAX, maxCast: CMAX }); // the nearest NMAX trees of every shape together: the part meshes are ~100k triangles a tree
  const lists = P.map(() => [[], [], []]), cl = P.map(() => []);
  footBegin(cp.x, cp.z, !!globalThis.fs?.noFootShade); // the contact shade of the near trees, in the ground's own colour (footTex.js)
  casters.forEach(([s, i]) => cl[s].push(i));
@@ -1166,10 +1166,6 @@ function reset() {
  ST.workers.forEach(w => ((w.busy = false), w.postMessage(m)));
  ST.on = true;
 }
-/* the planar mirrors (live/planar.js): the water levels and the boxes of the water meshes. The mirror camera is the main one reflected in the water's plane, so what the reflection shows is the main view's frustum
-   reflected (a plane [n, c] becomes [nx, -ny, nz, c + 2 h ny]): the chunks and near trees that only a mirror sees are kept as well, so a reflection does not end at the main view's edge. None while no water box is in view: no cost. */
-const MIR = { ys: [], boxes: [] };
-const mirrorPlanes = () => (MIR.ys.length && MIR.boxes.some(b => fr.intersectsBox(b)) ? MIR.ys.map(y => fr.planes.map(p => [p.normal.x, -p.normal.y, p.normal.z, p.constant + 2 * y * p.normal.y])) : null);
 const fr = new THREE.Frustum(),
  pm = new THREE.Matrix4(),
  dir = new THREE.Vector3();
@@ -1181,10 +1177,6 @@ export const macroForest = {
   ST.R = renderer;
   onMacro(reset);
   reset();
- },
- setMirrors(ys, boxes) {
-  MIR.ys = ys;
-  MIR.boxes = boxes;
  },
  /* noCull: no frustum culling (every pane draws the same instances, e.g. several views at once) */
  update(camera, noCull = false) {
@@ -1227,11 +1219,10 @@ export const macroForest = {
   camera.updateMatrixWorld();
   fr.setFromProjectionMatrix(pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), ST.R.coordinateSystem);
   const planes = noCull ? null : fr.planes.map(p => [p.normal.x, p.normal.y, p.normal.z, p.constant]);
-  const mir = noCull ? null : mirrorPlanes();
-  const sy = sm.sync(plan(lru.values(), cp, planes, undefined, mir));
+  const sy = sm.sync(plan(lru.values(), cp, planes));
   busy ||= sy.written + sy.freed > 0 || sy.compacted;
   warmNear();
-  nearUpdate(cp, Math.atan2(dir.x, dir.z), sy.written + sy.freed > 0 || sy.compacted, mir);
+  nearUpdate(cp, Math.atan2(dir.x, dir.z), sy.written + sy.freed > 0 || sy.compacted);
   busy ||= dirty.size > 0;
   busy ||= takeBakes();
   this.flush();
