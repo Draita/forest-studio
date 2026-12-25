@@ -33,9 +33,10 @@ const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
 const H2 = (x, y) => [fract(Math.sin(x * 127.1 + y * 311.7) * 43758.5453), fract(Math.sin(x * 269.5 + y * 183.3) * 43758.5453)];
 /* ---- the stochastic read (chunks.js sr): returns [g, b] */
 const SRC = 0.8, SRB = 0.08, SRY = +(process.env.RN_SY || 0.8), AW = +(process.env.RN_AW || 0);
-function sr(a, b, sc, ang, seed, fp) {
+function sr(a, b, sc, ang, seed, fp, turn) {
   const u = a / sc, v = b / sc, ca = Math.cos(ang), sa = Math.sin(ang), qx = (u * ca + v * sa) / SRC + seed, qy = (v * ca - u * sa) / SRY + seed, ix = Math.floor(qx), iy = Math.floor(qy), fx = qx - ix, fy = qy - iy;
-  const tap = (cx, cy) => { const h = H2(cx, cy), o = H2(cx + 5.7, cy + 5.7), g2 = H2(cx + 11.3, cy + 11.3), sx = h[0] < 0.5 ? -1 : 1, sy = g2[0] < 0.5 ? -1 : 1, s2 = g2[1] * 0.3 + 0.85, tu = (u * sx * s2 + o[0]) * sc, tv = (v * sy * s2 + o[1]) * sc; return [tex(MG, tu, tv, sc, fp * s2), tex(MB, tu, tv, sc, fp * s2)]; };
+  const tap = (cx, cy) => { const h = H2(cx, cy), o = H2(cx + 5.7, cy + 5.7), g2 = H2(cx + 11.3, cy + 11.3), sx = h[0] < 0.5 ? -1 : 1, sy = g2[0] < 0.5 ? -1 : 1, s2 = g2[1] * 0.3 + 0.85; let ru = u, rv = v; if (turn) { const mx = (cx + 0.5 - seed) * SRC * sc, my = (cy + 0.5 - seed) * SRY * sc, st = Math.sin((mx * ca - my * sa) / 23 + Math.sin((my * ca + mx * sa) / 37) * 1.6) > -0.1, w = st ? h[1] * 0.6 + 0.96 : (h[1] - 0.5) * 0.28; ru = u * Math.cos(w) - v * Math.sin(w); rv = v * Math.cos(w) + u * Math.sin(w); } /* steep joints in patches */
+    const tu = (ru * sx * s2 + o[0]) * sc, tv = (rv * sy * s2 + o[1]) * sc; return [tex(MG, tu, tv, sc, fp * s2), tex(MB, tu, tv, sc, fp * s2)]; };
   const ex = Math.min(fx, 1 - fx), ey = Math.min(fy, 1 - fy), e = Math.min(ex, ey), ta = tap(ix, iy);
   if (e >= SRB) return ta;
   const nx = ex < ey ? (fx < 0.5 ? -1 : 1) : 0, ny = ex < ey ? 0 : (fy < 0.5 ? -1 : 1), tb = tap(ix + nx, iy + ny), ws = ss(0, SRB, e) * 0.5 + 0.5, wa = ws * (ta[1] + 0.35), wb = (1 - ws) * (tb[1] + 0.35), sm = wa + wb, na = wa / sm, nb = wb / sm, den = Math.sqrt(na * na + nb * nb), M0 = [0.2771, 0.6152];
@@ -55,10 +56,12 @@ function photo(P, N, d, fp, mode) {
   const [x, y, z] = P, nw = mode === 'new', kB = nw ? 1 + 0.3 * ss(300, 1500, d) : 1 + 0.8 * ss(300, 1500, d), cBw = (ss(-0.45, 0.4, noise(x / 85 + 4.9, y / 85 + 4.9, z / 85 + 4.9)) * 0.75 + 0.25) * (0.55 + 0.45 * ss(40, 300, d));
   const nn = N.map(v => Math.pow(Math.abs(v), 4)), ns = nn[0] + nn[1] + nn[2], wx = nn[0] / ns, wy = nn[1] / ns, wz = nn[2] / ns;
   const xr = x * 0.8 - z * 0.6 + 17.3, zr = x * 0.6 + z * 0.8 + 41.1;
+  /* the beds' own height (chunks.js yL, yD, yW, yS) */
+  const yL = y + x * 0.16 - z * 0.11, yD = yL + Math.sin(x / 55 + Math.sin(z / 83) * 1.4) * 8 + Math.sin(z / 31 + x / 47) * 3, yP = (Math.sin(x / 90) + Math.sin(z / 71 + 1.1)) * 1.3, yS = 0.75 * (yD + Math.sin(yD / 9 + yP) * 5.4 + Math.sin(yD / 3.1 - yP) * 0.93);
   const planes = (R, Pr) => R(Pr ? zr : z, y, 0) , lin3 = (f) => f;
   const rd = (scale, rot, k, seedBase, ang, which) => { /* the three planes: zy (weight wx), xz (wy), xy (wz) */
-    const a = rot ? [zr, xr, xr] : [z, x, x], b = rot ? [y, zr, y] : [y, z, y], w = [wx, wy, wz];
-    let g = 0, h = 0; for (let p = 0; p < 3; p++) { if (w[p] < 1e-4) continue; const r = nw ? sr(a[p], b[p], scale, ang, seedBase + p * 11.3, fp * k * (p !== 1 ? KV : 1)) : [tex(MG, a[p], b[p], scale, fp * k), tex(MB, a[p], b[p], scale, fp * k)]; g += r[0] * w[p]; h += r[1] * w[p]; }
+    const a = rot ? [zr, xr, xr] : [z, x, x], yb = !nw ? y : which === 'A' ? yL : yS, b = rot ? [yb, zr, yb] : [yb, z, yb], w = [wx, wy, wz];
+    let g = 0, h = 0; for (let p = 0; p < 3; p++) { if (w[p] < 1e-4) continue; const r = nw ? sr(a[p], b[p], scale, ang, seedBase + p * 11.3, fp * k * (p !== 1 ? KV : 1), which !== 'A' && p !== 1) : [tex(MG, a[p], b[p], scale, fp * k), tex(MB, a[p], b[p], scale, fp * k)]; g += r[0] * w[p]; h += r[1] * w[p]; }
     return [g - 0.277, h];
   };
   const cA = rd(14, false, 1, 1.7, 0.05, 'A')[0], cB = rd(47, true, kB, 3.1, 0.14)[0], cC = rd(160, false, kB, 5.9, -0.17)[0], cM = nw && d >= 2600 ? 0 : rd(23, true, kB, 8.3, 0.1)[0];
@@ -72,7 +75,7 @@ const toneOf = (P, N, d, fp, mode, off = OFFS) => { const ph = photo(P, N, d, fp
 /* ---- statistics */
 const acf = a => { const n = a.length, m = a.reduce((q, v) => q + v, 0) / n, c = a.map(v => v - m), v0 = c.reduce((q, v) => q + v * v, 0); if (v0 < 1e-12) return [0, m, 0]; let best = 0, falling = true; for (let l = 1; l <= 150; l++) { let q = 0; for (let i = 0; i + l < n; i++) q += c[i] * c[i + l]; const r = (q / v0) * (n / (n - l)); if (falling && r < 0.05) falling = false; if (!falling && r > best) best = r; } return [best, m, Math.sqrt(v0 / n)]; };
 const FLAT = [0, 0, 1];
-const measure = mode => [500, 1000, 3000].map(d => { const fp = d / 1157; let pv = 0, ph = 0, m = 0, s = 0; const T = 6, N = 512; for (let t = 0; t < T; t++) { const x0 = -300 + t * 140, y0 = 900 + t * 37, col = [], row = []; for (let i = 0; i < N; i++) { col.push(toneOf([x0, y0 - i * fp, -d], FLAT, d, fp, mode)); row.push(toneOf([x0 + i * fp, y0, -d], FLAT, d, fp, mode)); } const A = acf(col), B = acf(row); pv += A[0]; ph += B[0]; m += A[1]; s += A[2]; } return { d, across: pv / T, along: ph / T, mean: m / T, sd: s / T }; });
+const measure = mode => [500, 1000, 3000].map(d => { const fp = d / 1157; let pv = 0, ph = 0, m = 0, s = 0; const T = 60, N = 512; /* 60 slabs over 180 km: six of them 140 m apart held a few cells of the photo, and their mean missed the true one by up to 3 % either way */ for (let t = 0; t < T; t++) { const x0 = -300 + t * 3100, y0 = 900 + t * 37, col = [], row = []; for (let i = 0; i < N; i++) { col.push(toneOf([x0, y0 - i * fp, -d], FLAT, d, fp, mode)); row.push(toneOf([x0 + i * fp, y0, -d], FLAT, d, fp, mode)); } const A = acf(col), B = acf(row); pv += A[0]; ph += B[0]; m += A[1]; s += A[2]; } return { d, across: pv / T, along: ph / T, mean: m / T, sd: s / T }; });
 const fmt = r => r.map(v => `${v.d} m: ${v.across.toFixed(2)}/${v.along.toFixed(2)} mean ${v.mean.toFixed(3)} sd ${v.sd.toFixed(3)}`).join(' | ');
 const old = measure('old'), nw = measure('new');
 console.log('autocorrelation peak of a flat slab (1 = a perfect repeat) across / along the beds\n  before: ' + fmt(old) + '\n  after:  ' + fmt(nw));
@@ -106,7 +109,7 @@ for (const [sc, d] of [[47, 500], [47, 1000], [160, 3000]]) { const a = motif(sc
 }
 const src = fs.readFileSync(new URL('../../src/macro/chunks.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 ok((src.match(/\bsr\(/g) || []).length === 12 && !/mx_noise_vec3\(/.test(src), 'chunks.js: twelve sr calls (A, B, C, M by three planes), no warp noise');
-ok(/kB = mix\(1, 1.3,/.test(src) && /cA = sr\(P\.zy, 14,/.test(src) && /mul\(0\.6\)\)\.add\(bedc\.mul\(0\.37\)/.test(src), 'chunks.js holds the parameters this port uses (blur 1.3, A read stochastically too, beds spacing 4.6 x)');
+ok(/kB = mix\(1, 1.3,/.test(src) && /cA = sr\(PL\.zy, 14,/.test(src) && /mul\(0\.6\)\)\.add\(bedc\.mul\(0\.37\)/.test(src) && /yS = yW\.mul\(0\.75\)/.test(src) && /greaterThan\(-0\.1\)/.test(src), 'chunks.js holds the parameters this port uses (blur 1.3, A read stochastically too, beds spacing 4.6 x, the beds\' own height, steep joints in patches)');
 /* texture reads per far rock pixel: old A 3 + B 3 + C 3 + M 3 = 12 inside 1100 m (A to 1400); new: B, C, M at 1 + the band share (0.2) per plane, A 3 only inside 420 m */
 { const band = 1 - Math.pow(1 - 2 * SRB, 2), rp = d => (d < 1400 ? 3 * (1 + band) : 0) + 3 * (1 + band) * (1 + (d < 2600 ? 1 : 0) + 1), ro = d => (d < 1400 ? 3 : 0) + 3 + 3 + (d < 2600 ? 3 : 0); /* band: the share of cell area within SRB of a seam */
   const rows = [200, 400, 800, 1500, 3000].map(d => `${d} m ${ro(d)} -> ${rp(d).toFixed(1)}`); console.log(`texture reads per far rock pixel (before -> after, seam band ${(band * 100).toFixed(0)} % of the area): ${rows.join(', ')}`);
