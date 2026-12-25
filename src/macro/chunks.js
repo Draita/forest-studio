@@ -54,7 +54,8 @@ let winOn = false;
 let mat = null;
 let skirt = null, apron = null; /* the window's apron (apron.js): ground from the window's edge out over 20 m */
 const slots = [];
-let book = null;
+let book = null,
+ pend = null; /* the window chunk under way (place) */
 let ver = -1;
 let lastSel = '';
 
@@ -702,6 +703,7 @@ function on() {
  skirt.visible = w;
  apron.visible = w;
  if (!w) {
+  pend = null; /* a half-built window chunk holds the old ground */
   book.reset().forEach(m => (m.visible = false));
   stopWorkers();
   windowShade(false);
@@ -788,9 +790,8 @@ const show = (m, c, lo, hi) => {
 };
 /* main thread: the chunks that read the window ground (Ht is editable state) */
 /* a window chunk is built a few ms per frame (chunkFill.js fillMacroG, the same numbers bit for bit) into scratch arrays, and only the finished one takes a mesh: until then the coarser tile that covers the place
-   stays live and on screen, so no hole and no pop. A new nearest chunk drops the unfinished one. */
+   stays live and on screen, so no hole and no pop. It is finished first as long as it is wanted; new ground (book.reset) drops it. */
 const PL_MS = 4;
-let pend = null;
 function place(c) {
  if (!pend || pend.c.k !== c.k || pend.ver !== macro.ver) {
   const o = { pos: new Float32Array(NV * 3), nor: new Float32Array(NV * 3), col: new Float32Array(NV * 3), uv: new Float32Array(NV * 2) };
@@ -950,6 +951,7 @@ export function updateChunks(cam) {
  if (ver === macro.ver && (++drift % 30 === 0) && apronRef.length && apronDrift() > 0.1) { console.warn('apron: the window ground changed by', apronDrift().toFixed(2), 'm without a version bump; rebuilding'); MF.win = (MF.win ?? 0) + 1; }
  if (ver !== macro.ver || winV !== (MF.win ?? 0)) {
   ver = macro.ver;
+  pend = null; /* a half-built window chunk holds the old ground */
   book.reset().forEach(m => (m.visible = false));
   skirt.userData.build();
   initWorkers();
@@ -981,7 +983,8 @@ export function updateChunks(cam) {
  chunkEp += mv.done;
  if (sinkPass()) changed = true;
  if (WK.photo && updateRockTiles(cam, { root, mat, workers: WK.list, ver: macro.ver, env: { S: macro.S, grid: macro.grid, world: macro.world } })) changed = true; /* the fine rock tiles (rockTileMesh.js) */
- const wc = book.want.find(c => !c.base && !book.live.has(c.k) && inWindow(c));
+ const need = c => !c.base && !book.live.has(c.k) && inWindow(c),
+  wc = (pend && book.want.find(c => c.k === pend.c.k && need(c))) || book.want.find(need); /* the one under way first: while walking a nearer one kept starting it over */
  if (wc && place(wc)) (refresh(p, dir), (changed = true));
  /* placeholders whose cover is done */
  const gone = book.sweep();
