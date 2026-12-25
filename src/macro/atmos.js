@@ -5,8 +5,8 @@
    Low cloud: one more layer, a band from snowline - 60 m to snowline + 140 m (scene y) with broken cover (two noise octaves, 2-3 km patches), thickest in its middle.
    Both are off (FVK = CLD = 0, the shaders' results unchanged) when the world is off. Pure data + uniforms; world.js publish fills them. */
 import * as THREE from 'three/webgpu';
-import { uniform, texture, vec2, float, renderGroup } from 'three/tsl';
-import { makeCoverData, WAVE } from './cloudLayer.js';
+import { uniform, texture, vec2, float, mix, renderGroup } from 'three/tsl';
+import { makeCoverData, WAVE, buildFar, FN, FH, FB0, FB1 } from './cloudLayer.js';
 import { N, CELL, HALF } from './height.js';
 
 export const VN = 128, /* low-pass texture size over the macro world (78 m texels) */
@@ -43,6 +43,18 @@ const wv = (xz, a) => texture(cloudTex, xz.div(CLT).mul(a[2]).add(vec2(a[0], a[1
 export const cloudBounds = (xz, vo, u = { CLY }) => { const b0 = u.CLY.x.add(wv(xz, WAVE.b1)).add(wv(xz, WAVE.b2)).add(vo.mul(WAVE.vb)); return { b0, b1: u.CLY.y.add(wv(xz, WAVE.t1)).add(wv(xz, WAVE.t2)).add(vo.mul(WAVE.vt)).max(b0.add(WAVE.minThick)) }; };
 export const cloudBand = (y, bd) => { const t = y.sub(bd.b0).div(bd.b1.sub(bd.b0)).clamp(0, 1); return t.mul(t.oneMinus()).mul(4); };
 
+/* the far land's low-pass (the horizon ring, cloudLayer.js buildFar), altitude minus L0 like valleyTex */
+const fData = new Float32Array(FN * FN);
+export const farTex = new THREE.DataTexture(fData, FN, FN, THREE.RedFormat, THREE.FloatType);
+farTex.minFilter = farTex.magFilter = THREE.LinearFilter;
+farTex.wrapS = farTex.wrapT = THREE.ClampToEdgeWrapping;
+farTex.needsUpdate = true;
+/* the valley offset the cloud band clings to: the near texture inside the 10 km square, the far one beyond (blended over 4.5 - 6 km from the square's centre) */
+export const cloudVo = (xz, u = { FVK, FVO, FVW }) => {
+ const m = xz.add(u.FVW), t = m.abs().x.max(m.abs().y).sub(FB0).div(FB1 - FB0).clamp(0, 1), w = t.mul(t).mul(float(3).sub(t.mul(2)));
+ return mix(valleyOff(xz, u), texture(farTex, m.add(FH).div(2 * FH)).r.sub(u.FVO).mul(u.FVK), w);
+};
+
 /* CPU side. lp = the low-passed macro heights (altitude, m) on the VN² grid, the same field the texture holds */
 let lp = null, W0 = { wx: 0, wz: 0, L0: 0 };
 export const lowPass = g => {
@@ -72,10 +84,11 @@ export const valleyAt = (x, z) => {
  return (lp[q] * (1 - fx) + lp[q + 1] * fx) * (1 - fz) + (lp[q + VN] * (1 - fx) + lp[q + VN + 1] * fx) * fz - W0.L0;
 };
 /* world.js publish: g = macro grid (null = world off), the window and the snowline */
-export const setAtmos = (g, wx = 0, wz = 0, L0 = 0, snowline = 1300, cloud = 0.5) => {
+export const setAtmos = (g, wx = 0, wz = 0, L0 = 0, snowline = 1300, cloud = 0.5, hz = null) => {
  lp = g ? lowPass(g) : null;
  W0 = { wx, wz, L0 };
  if (lp) vData.set(lp.map(h => h - L0));
+ if (g && hz) { fData.set(buildFar(hz, g, wx, wz).map(h => h - L0)); farTex.needsUpdate = true; } else if (g) { fData.fill(0); farTex.needsUpdate = true; }
  valleyTex.needsUpdate = true;
  FVK.value = lp ? 1 : 0;
  FVW.value.set(wx, wz);

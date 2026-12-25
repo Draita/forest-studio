@@ -135,7 +135,7 @@ const publish = (g, W, wx, wz, L0, hz) => {
   windthrow: (x, z) => { const r = SS.region(x, z); return r.kind === 'windthrow' ? r.disturbance : 0; },
   downwind: () => (S.wind.dir * Math.PI) / 180 + Math.PI
  };
- setAtmos(g, wx, wz, L0, W.snowline, W.lowCloud ?? 0.3); /* phase 5: valley fog base + low cloud band */
+ setAtmos(g, wx, wz, L0, W.snowline, W.lowCloud ?? 0.3, hz); /* phase 5: valley fog base + low cloud band */
  MF.riv = windowRiver(g, wx, wz); MF.rivs = windowRivers(g, wx, wz); /* the other runs and courses in the window (rivers.js windowRivers) */ /* 3b: the macro river the window carves (its riverPath), null when none crosses it */
  MF.M = M; /* last: every height path reads M only once the layers are there */
  macro.ver = ++MF.ver;

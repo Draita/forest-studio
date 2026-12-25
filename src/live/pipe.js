@@ -14,7 +14,7 @@ import { screenProbes } from './screenprobes.js';
 import { camFx, cocPx, dofOn } from './camfx.js';
 import { multiBounceAO, SpecularAO_Lagarde } from './filament.js';
 import { FB0, FTOP, FKK, FOGD, FOGC, FOGH, FOGK, FOGCAP, FARK, BGF, BGD, BGS } from '../fog.js';
-import { valleyOff, cloudCover, cloudTex, cloudBounds, CLT, CLD, CLY } from '../macro/atmos.js';
+import { valleyOff, cloudCover, cloudBounds, cloudVo, CLD, CLY } from '../macro/atmos.js';
 import { S } from '../state.js';
 import { FE, farForest, FOREST_TINT } from '../macro/farEdge.js';
 import { LQN, LQN0 } from './needleCut.js';
@@ -158,23 +158,30 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const od = exp(a.sub(b0).mul(FKK).negate()).mul(b.sub(a)).mul(float(1).sub(exp(xx.negate())).div(xx)).div(hh.mul(2));
   const sky = dpRaw.greaterThanEqual(0.9999).select(1, 0);
   /* phase 5 low cloud: extinction per metre of ray = CLD x the band's mean profile 4t(1-t) over the height span the ray crosses (exact: F(t) = 2t^2 - 4t^3/3) x the cover where the ray crosses the band's middle. Sky rays too, capped at 30 km */
-  const tc = CLY.x.add(CLY.y).mul(0.5).sub(camP.y).div(wy.sub(camP.y).abs().max(1e-3).mul(wy.sub(camP.y).sign().add(0.5).sign())).clamp(0, 1);
-  const xzc = camP.xz.add(wp.xz.sub(camP.xz).mul(tc)); /* where the ray crosses the band's middle */
-  const cb = cloudBounds(xzc, valleyOff(xzc)), bw = cb.b1.sub(cb.b0); /* the band's base and top there (they vary with place: no two planes seen edge-on) */
-  const ta = m.sub(hh).sub(cb.b0).div(bw).clamp(0, 1);
-  const tb = m.add(hh).sub(cb.b0).div(bw).clamp(0, 1);
+  /* the band's optical depth along the ray by segments (cloudLayer.js tailOD is the CPU twin): in each the exact mean profile of a planar band over the segment's height span, with the base, top, cover and valley offset
+     of the place at its middle (the far land through cloudVo). Nothing depends on the ray's elevation alone. [0, tF] (the froxel's part, for the editor law T below) in 2 segments, [tF, tE] past the grid in 6;
+     far segments fade out over 15 - 60 km, so a sky ray has no cap that shows as a level line */
   const Fc = t => t.mul(t).mul(2).sub(t.mul(t).mul(t).mul(4 / 3));
-  const cod0 = CLD.mul(Fc(tb).sub(Fc(ta)).mul(bw).div(hh.mul(2))).mul(cloudCover(xzc));
-  /* a sky ray capped at 30 km carries the whole band's optical depth, a ray that ends on the far terrain almost none: the cloud stopped in a straight line at the horizon (the terrain's edge). The sky rays' cloud now fades in over
-     5 % of elevation (sin) above a threshold that wanders with the azimuth (a second look-up of the cover texture 9 km out, 0.37 of its tiling), so the base is soft and uneven */
-  const dv = wp.sub(camP), sinE = dv.y.div(dv.length().max(1e-3)), farP = camP.xz.add(dv.xz.div(dv.xz.length().max(1e-3)).mul(9000)),
-   e0 = mix(float(-0.01), float(0.06), texture(cloudTex, farP.div(CLT * 0.37)).r), fe = smoothstep(e0, e0.add(0.05), sinE),
-   cod = mix(cod0, cod0.mul(fe), sky);
   const len = vp.length();
-  return { vp, sky, len, od, cod, T: mix(exp(len.negate().mul(FDl).mul(od)), 1, sky).mul(exp(len.min(30000).mul(cod).negate())) };
+  const dv = wp.xyz.sub(camP), dir = dv.div(dv.length().max(1e-3)), fwd = camM.mul(vec4(0, 0, -1, 0)).xyz;
+  const tE = len.min(60000), tF = float(FAR).div(dot(dir, fwd).max(0.05)).min(tE);
+  const segOD = (t0, t1, n) => {
+   let tot = float(0);
+   for (let k = 0; k < n; k++) {
+    const a0 = t0.add(t1.sub(t0).mul(Math.pow(k / n, 1.5))), b0t = t0.add(t1.sub(t0).mul(Math.pow((k + 1) / n, 1.5))), tm = a0.add(b0t).mul(0.5), xzm = camP.xz.add(dir.xz.mul(tm));
+    const ya = camP.y.add(dir.y.mul(a0)), yb = camP.y.add(dir.y.mul(b0t)), mm = ya.add(yb).mul(0.5), h2 = yb.sub(ya).abs().mul(0.5).max(0.5);
+    const cb = cloudBounds(xzm, cloudVo(xzm)), bw = cb.b1.sub(cb.b0);
+    const ta = mm.sub(h2).sub(cb.b0).div(bw).clamp(0, 1), tb = mm.add(h2).sub(cb.b0).div(bw).clamp(0, 1);
+    tot = tot.add(CLD.mul(Fc(tb).sub(Fc(ta)).mul(bw).div(h2.mul(2))).mul(cloudCover(xzm)).mul(float(1).sub(tm.sub(15000).div(45000).clamp(0, 1))).mul(b0t.sub(a0)));
+   }
+   return tot;
+  };
+  const odTail = segOD(tF, tE, 6), odAll = segOD(float(0), tF, 2).add(odTail);
+  const cod = odAll.div(len.min(30000).max(1)); /* per metre over the ray the editor law T covers */
+  return { vp, sky, len, od, cod, odTail, T: mix(exp(len.negate().mul(FDl).mul(od)), 1, sky).mul(exp(len.min(30000).mul(cod).negate())) };
  };
  const dp = depthP.sample(screenUV).r;
- const { vp, sky, len, od, cod, T } = fogAt(screenUV);
+ const { vp, sky, len, od, cod, odTail, T } = fogAt(screenUV);
  let c = col.rgb;
  let aoV = float(1);
  let probes = null;
@@ -295,9 +302,8 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const fa = mix(FC, c, T);
   const fogged = mix(fa, fx.apply(vec4(c, 1), dp, vec4(fa, 1)).rgb, LQT.fxK); /* c * T + in-scatter at the pixel's depth (sun shafts, ambient), T = the editor law; fxK 0 = the editor's plain haze (A/B handle) */
   const tK = uniform(1).onRenderUpdate(() => (tK.value = S.fog.on ? FXT.tf : FARK.value ? 1 : FXT.air)); /* fog off (clear air, fog.js AIR): past the grid the height-limited law left ridges above the thin air layer dark at the horizon, where the tracer fades them out; FXT.air x on the tail only matches it (calibrated on Forest Path; nearer hills inside the grid keep the grid's fog) */
-  const past = len.min(30000).mul(float(1).sub(float(FAR).div(vp.z.negate().max(1e-3)))).max(0); /* ray length past the grid (sky rays capped at 30 km for the cloud) */
   const te = exp(len.mul(float(1).sub(float(FAR).div(vp.z.negate().max(1e-3)))).max(0).negate().mul(FDl).mul(od).mul(tK));
-  const tc = exp(past.mul(cod).negate()); /* phase 5 low cloud past the grid (the froxel holds the near part); 1 without the world */ /* the grid ends at view depth FAR (the ray's length past that plane): past it the old law carries on, so far hills melt into the haze as in the editor */
+  const tc = exp(odTail.negate()); /* phase 5 low cloud past the grid (the froxel holds the near part); 1 without the world */ /* the grid ends at view depth FAR (the ray's length past that plane): past it the old law carries on, so far hills melt into the haze as in the editor */
   const skF = uniform(1).onRenderUpdate(() => (skF.value = FXT.sky)); /* sky pixels go through the froxel fog too: the tracer's view rays cross the fog layer on the way to the sky, so the sky above the haze dims toward the fog's own light (FXT.sky 0 = the old unfogged sky) */
   /* past the grid, fade to the grid's own fog radiance on this ray, not FC: FC came out brighter than the froxel fog around it, so snowy far hills (.5-2.5 km) showed as white bars on the horizon */
   c = mix(mix(fogged, fx.farFog(FC), float(1).sub(te).mul(sky.oneMinus())), c, sky.mul(skF.oneMinus()));
