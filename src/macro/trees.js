@@ -173,6 +173,9 @@ const hgtOk = (S, x, z) => { // true: the drawn ground is too steep or broken at
  const c = S.top(x, z, 1.2), r = 1.2;
  return Math.abs(S.top(x + r, z, 1.2) - c) > r || Math.abs(S.top(x - r, z, 1.2) - c) > r || Math.abs(S.top(x, z + r, 1.2) - c) > r || Math.abs(S.top(x, z - r, 1.2) - c) > r;
 };
+/* the share of trees hgtOk leaves standing on macro ground of this slope, for the far canopy (canopy.js), which cannot read the fine ground per texel: measured on 270 000 trees of seeds 1, 7 and 42, within 0.06 of each other (the rock detail comes in over
+   slope 0.7 to 1; curvature, rock and the slope 10 m around explain no more). macro-canopy-check holds it against the planted trees */
+export const standShare = slope => (slope > 0.5 ? 0.97 - 0.82 * ss(0.7, 1, slope) - 0.1 * ss(1, 1.4, slope) : 1);
 export function chunkTrees(world, S, x0, z0, size) {
  const { seed, cover, treeline: TL, windDir = 0 } = world,
   s = seed & 0xffff,

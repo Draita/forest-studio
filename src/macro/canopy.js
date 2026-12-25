@@ -6,7 +6,7 @@ import SPZ from './presets/species.json' with { type: 'json' };
 import REG from './presets/regions.json' with { type: 'json' };
 import FORMS from '../gen/treeForms.json' with { type: 'json' };
 import CR from './presets/crowns.json' with { type: 'json' };
-import { cl, ss, fbm, clump, meadow, shelter, standLite, standFull, standBoost, beltAt, groundOk, trackAt, slopeSm, BELT, SHAPES_PER_SPECIES, clusterAt, clustered, coreOf, standHeight, formOdds, probeRing, tAt, HJIT, SHAPE_YOUNG } from './trees.js';
+import { cl, ss, fbm, clump, meadow, shelter, standLite, standFull, standBoost, beltAt, groundOk, trackAt, slopeSm, BELT, SHAPES_PER_SPECIES, clusterAt, clustered, coreOf, standShare, standHeight, formOdds, probeRing, tAt, HJIT, SHAPE_YOUNG } from './trees.js';
 
 const ZN = SPZ.zones,
  ALT = SPZ.altitude,
@@ -120,9 +120,10 @@ export function canopyAt(world, S, x, z, pre, T, cell = CM.CELL) {
  }
  if (flat) forms[1][1] = pc * h0 * h0 * E2;
  let n = 0, a1 = 0, a2 = 0, ac = 0;
+ const stand = flat || !S.top ? 1 : standShare(slope); // steep drawn ground carries no thick tree
  const put = (shape, k, h2, con) => { const [u, v] = CRN[shape]; n += k; a1 += k * h2 * u; a2 += k * h2 * v; if (con) ac += k * h2 * (u + VIEW * v); };
  for (let sp = 0; sp < NSP; sp++) {
-  const w = (1 - kShare) * ((1 - pB) * (pLow * LOW[sp] + pMid * MID[sp] + pHigh * HIGH[sp]) + pB * BURN[sp]) * LAM * at(keepOf(cover)[sp], dsc);
+  const w = stand * (1 - kShare) * ((1 - pB) * (pLow * LOW[sp] + pMid * MID[sp] + pHigh * HIGH[sp]) + pB * BURN[sp]) * LAM * at(keepOf(cover)[sp], dsc);
   if (!w) continue;
   if (clustered(sp, false)) { for (let i = 0; i < CRN.length; i++) if (forms[0][i]) put(i, w * forms[0][i], forms[1][i] / forms[0][i], CONIF[sp]); }
   else put(sp * SHAPES_PER_SPECIES, w * P1, (standHeight(SP[SPECIES[sp]], pn * R.density, age, hol, rdg, tlb, gl) ** 2) * E2, CONIF[sp]);
