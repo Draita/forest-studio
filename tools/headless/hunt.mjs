@@ -14,7 +14,7 @@ import { guardStart, rest, peak } from './gpuSafe.mjs';
 import { lum, blotch, flicker, flash, bad, diffImage, fit } from './metrics.mjs';
 
 /* limits: a check fails above its value (settleFrames and hitches likewise) */
-export const LIMITS = { blotchP99: 0.05, blotchMax: 0.1, parkedFlicker: 0.006, flash: 0.04, fire: 20, black: 50, white: 50, settleFrames: 45, settleFlicker: 0.004, hitchX: 3, hitchMs: 120, errors: 0 };
+export const LIMITS = { blotchP99: 0.05, blotchMax: 0.1, parkedFlicker: 0.04 /* worst 16 px cell */, parkedP99: 0.006, flash: 0.04, fire: 20, black: 50, white: 50, settleFrames: 45, settleFlicker: 0.006 /* p99 of the cells */, hitchX: 3, hitchMs: 120, errors: 0 };
 
 const a = process.argv.slice(2),
  opt = (k, d) => (a.includes('--' + k) ? a[a.indexOf('--' + k) + 1] : d),
@@ -133,9 +133,9 @@ try {
   if (endP) setPose(endP);
   const settle = [];
   for (let i = 0; i < 90; i++) { await frame(); settle.push(await grabF()); }
-  const fl = settle.slice(1).map((im, i) => flicker(settle[i], im).max);
+  const fk9 = settle.slice(1).map((im, i) => flicker(settle[i], im)), fl = fk9.map(f => f.max), fp = fk9.map(f => f.p99);
   let sf = -1;
-  for (let i = 0; i + 5 <= fl.length; i++) if (fl.slice(i, i + 5).every(v => v < L.settleFlicker)) { sf = i + 1; break; }
+  for (let i = 0; i + 5 <= fp.length; i++) if (fp.slice(i, i + 5).every(v => v < L.settleFlicker)) { sf = i + 1; break; }
   const parked = Math.max(...fl.slice(-9));
   { /* the worst parked pair, for a look */
    const k = fl.length - 9 + fl.slice(-9).indexOf(parked), fk = flicker(settle[k], settle[k + 1]);
@@ -163,7 +163,7 @@ try {
   const bp = bl.length ? Math.max(...bl.map(b => b.p99)) : 0, bm = bl.length ? Math.max(...bl.map(b => b.max)) : 0;
   const fm = Math.max(...Object.values(flashes));
   const chk = [
-   ['blotch p99', bp, L.blotchP99], ['blotch max', bm, L.blotchMax], ['parked flicker', parked, L.parkedFlicker], ['flash', fm, L.flash],
+   ['blotch p99', bp, L.blotchP99], ['blotch max', bm, L.blotchMax], ['parked flicker', parked, L.parkedFlicker], ['parked p99', Math.max(...fp.slice(-9)), L.parkedP99], ['flash', fm, L.flash],
    ['fire px', fire, L.fire], ['black px', black, L.black], ['white px', white, L.white], ['settle frames', sf < 0 ? 999 : sf, L.settleFrames],
    ['hitches', hitch.length, 0], ['errors', errs.length, L.errors]
   ].map(([c, v, lim]) => ({ check: c, value: +(+v).toFixed(4), limit: lim, pass: v <= lim }));

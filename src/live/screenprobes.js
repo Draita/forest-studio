@@ -104,7 +104,8 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
   const passA = (r, w) =>
     Fn(() => {
       const [, px, py] = probe();
-      const pix = vec2(px, py).add(vec2(hash(seed(0)), hash(seed(1))).mul(0.8).add(0.1)).mul(cell);
+      /* fixed sub-cell position per probe (no frame in the seed): a re-rolled spot let a probe at a depth edge land on foliage one frame and snow the next, its history was rejected and it came back as one noisy sample = a one-frame block */
+      const pix = vec2(px, py).add(vec2(hash(instanceIndex.mul(uint(4))), hash(instanceIndex.mul(uint(4)).add(uint(1)))).mul(0.8).add(0.1)).mul(cell);
       const uv = min(pix.div(res), vec2(0.9999));
       const ok = pix.x.lessThan(res.x).and(pix.y.lessThan(res.y)).and(isSky(D(uv)).not());
       const vp = vpos(uv);
@@ -133,7 +134,8 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
           tot.addAssign(wgt(dot(n, octDec(texC(t))), ld(rad[r], tx, ty).rgb));
         });
       });
-      textureStore(meta[w], uvec2(px.mul(3), py), vec4(pos, select(ok, float(1), float(0))));
+      /* w = 0 invalid, else 1 + age in frames (max 8): the gather and filter weight a probe by age, so a fresh one-sample probe barely counts */
+      textureStore(meta[w], uvec2(px.mul(3), py), vec4(pos, select(ok, select(hv, min(m0.w, 8).add(1), float(1)), float(0))));
       textureStore(meta[w], uvec2(px.mul(3).add(1), py), vec4(n, vd));
       textureStore(meta[w], uvec2(px.mul(3).add(2), py), vec4(cx, cy, select(hv, float(1), float(0)), tot));
     })();
@@ -242,7 +244,7 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
           const a0 = ld(meta[w], cx.mul(3), cy);
           const a1 = ld(meta[w], cx.mul(3).add(1), cy);
           const q = abs(dot(m1.xyz, a0.xyz.sub(m0.xyz))).div(m1.w.mul(0.03).add(0.05));
-          const wt = select(inGrid(qx, qy).and(a0.w.greaterThan(0.5)), exp(q.mul(q).negate()).mul(pow(max(dot(m1.xyz, a1.xyz), 0), 8)), float(0)).toVar();
+          const wt = select(inGrid(qx, qy).and(a0.w.greaterThan(0.5)), exp(q.mul(q).negate()).mul(pow(max(dot(m1.xyz, a1.xyz), 0), 8)).mul(a0.w.div(9)), float(0)).toVar();
           ws.addAssign(wt);
           If(wt.greaterThan(0), () => {
             Loop(NT, ({ i: k }) => {
@@ -317,8 +319,9 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
       const bw = mix(fr.x.oneMinus(), fr.x, o.x).mul(mix(fr.y.oneMinus(), fr.y, o.y));
       const okp = inGrid(qx, qy).and(a0.w.greaterThan(0.5));
       const cs = max(dot(n, a1.xyz), 0);
-      const wt = bw.mul(select(okp, exp(q.mul(q).negate()).mul(pow(cs, 4)), float(0)));
-      const wt2 = bw.mul(select(okp, cs, float(0)));
+      const cf = a0.w.div(9); /* age confidence: 1/9 for a probe that restarted this frame, 1 once it has 8 frames */
+      const wt = bw.mul(select(okp, exp(q.mul(q).negate()).mul(pow(cs, 4)).mul(cf), float(0)));
+      const wt2 = bw.mul(select(okp, cs.mul(cf).mul(exp(q.mul(q).mul(-0.1))), float(0))); /* soft depth weight: bright snow probes must not light dark foliage */
       const c0 = ld(sh, cx.mul(6), cy).rgb;
       const c1 = ld(sh, cx.mul(6).add(1), cy).rgb;
       const c2 = ld(sh, cx.mul(6).add(2), cy).rgb;
