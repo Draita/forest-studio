@@ -6,7 +6,7 @@
    Both are off (FVK = CLD = 0, the shaders' results unchanged) when the world is off. Pure data + uniforms; world.js publish fills them. */
 import * as THREE from 'three/webgpu';
 import { uniform, texture, vec2, float, renderGroup } from 'three/tsl';
-import { createNoise2D } from 'simplex-noise';
+import { makeCoverData, WAVE } from './cloudLayer.js';
 import { N, CELL, HALF } from './height.js';
 
 export const VN = 128, /* low-pass texture size over the macro world (78 m texels) */
@@ -20,16 +20,7 @@ export const valleyTex = new THREE.DataTexture(vData, VN, VN, THREE.RedFormat, T
 valleyTex.minFilter = valleyTex.magFilter = THREE.LinearFilter;
 valleyTex.wrapS = valleyTex.wrapT = THREE.ClampToEdgeWrapping;
 valleyTex.needsUpdate = true;
-const cData = new Float32Array(CLN * CLN);
-{
- /* tiling cover noise: two octaves on a torus (4D-free trick: sum of the noise at the 4 wrapped corners, blended) */
- const n2 = createNoise2D(((s => () => ((s = (s * 16807) % 2147483647) / 2147483647))(9871)));
- const f = (x, y) => 0.65 * n2(x * 3, y * 3) + 0.35 * n2(x * 7 + 11, y * 7 - 5);
- for (let j = 0; j < CLN; j++) for (let i = 0; i < CLN; i++) {
-  const u = i / CLN, v = j / CLN;
-  cData[j * CLN + i] = 0.5 + 0.5 * (f(u, v) * (1 - u) * (1 - v) + f(u - 1, v) * u * (1 - v) + f(u, v - 1) * (1 - u) * v + f(u - 1, v - 1) * u * v);
- }
-}
+const cData = makeCoverData(); /* macro/cloudLayer.js: the one definition (the CPU picture in tools/graph/cloud-edge-check.mjs reads it too) */
 export const cloudTex = new THREE.DataTexture(cData, CLN, CLN, THREE.RedFormat, THREE.FloatType);
 cloudTex.minFilter = cloudTex.magFilter = THREE.LinearFilter;
 cloudTex.wrapS = cloudTex.wrapT = THREE.RepeatWrapping;
@@ -47,7 +38,10 @@ export const valleyOff = (xz, u = { FVK, FVO, FVW }) => texture(valleyTex, xz.ad
 /* cloud cover 0..1 at a scene xz: patches, about 45 % of the sky covered */
 export const cloudCover = xz => texture(cloudTex, xz.div(CLT)).r.smoothstep(0.47, 0.62);
 /* cloud density profile across the band, 0..1 (a smooth bump, thickest in the middle) */
-export const cloudBand = (y, u = { CLY }) => { const t = y.sub(u.CLY.x).div(u.CLY.y.sub(u.CLY.x)).clamp(0, 1); return t.mul(t.oneMinus()).mul(4); };
+/* the band's base and top at a scene xz (cloudLayer.js boundsAt): broad waves, lumps, a ragged top, and the band follows the broad land (vo = valleyOff there); u.CLY = the nominal band */
+const wv = (xz, a) => texture(cloudTex, xz.div(CLT).mul(a[2]).add(vec2(a[0], a[1]))).r.sub(0.5).mul(a[3] * 2);
+export const cloudBounds = (xz, vo, u = { CLY }) => { const b0 = u.CLY.x.add(wv(xz, WAVE.b1)).add(wv(xz, WAVE.b2)).add(vo.mul(WAVE.vb)); return { b0, b1: u.CLY.y.add(wv(xz, WAVE.t1)).add(wv(xz, WAVE.t2)).add(vo.mul(WAVE.vt)).max(b0.add(WAVE.minThick)) }; };
+export const cloudBand = (y, bd) => { const t = y.sub(bd.b0).div(bd.b1.sub(bd.b0)).clamp(0, 1); return t.mul(t.oneMinus()).mul(4); };
 
 /* CPU side. lp = the low-passed macro heights (altitude, m) on the VN² grid, the same field the texture holds */
 let lp = null, W0 = { wx: 0, wz: 0, L0: 0 };

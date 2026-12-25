@@ -14,7 +14,7 @@ import { screenProbes } from './screenprobes.js';
 import { camFx, cocPx, dofOn } from './camfx.js';
 import { multiBounceAO, SpecularAO_Lagarde } from './filament.js';
 import { FB0, FTOP, FKK, FOGD, FOGC, FOGH, FOGK, FOGCAP, FARK, BGF, BGD, BGS } from '../fog.js';
-import { valleyOff, cloudCover, cloudTex, CLT, CLD, CLY } from '../macro/atmos.js';
+import { valleyOff, cloudCover, cloudTex, cloudBounds, CLT, CLD, CLY } from '../macro/atmos.js';
 import { S } from '../state.js';
 import { FE, farForest, FOREST_TINT } from '../macro/farEdge.js';
 import { LQN, LQN0 } from './needleCut.js';
@@ -158,12 +158,13 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const od = exp(a.sub(b0).mul(FKK).negate()).mul(b.sub(a)).mul(float(1).sub(exp(xx.negate())).div(xx)).div(hh.mul(2));
   const sky = dpRaw.greaterThanEqual(0.9999).select(1, 0);
   /* phase 5 low cloud: extinction per metre of ray = CLD x the band's mean profile 4t(1-t) over the height span the ray crosses (exact: F(t) = 2t^2 - 4t^3/3) x the cover where the ray crosses the band's middle. Sky rays too, capped at 30 km */
-  const bw = CLY.y.sub(CLY.x);
-  const ta = m.sub(hh).sub(CLY.x).div(bw).clamp(0, 1);
-  const tb = m.add(hh).sub(CLY.x).div(bw).clamp(0, 1);
-  const Fc = t => t.mul(t).mul(2).sub(t.mul(t).mul(t).mul(4 / 3));
   const tc = CLY.x.add(CLY.y).mul(0.5).sub(camP.y).div(wy.sub(camP.y).abs().max(1e-3).mul(wy.sub(camP.y).sign().add(0.5).sign())).clamp(0, 1);
-  const cod0 = CLD.mul(Fc(tb).sub(Fc(ta)).mul(bw).div(hh.mul(2))).mul(cloudCover(camP.xz.add(wp.xz.sub(camP.xz).mul(tc))));
+  const xzc = camP.xz.add(wp.xz.sub(camP.xz).mul(tc)); /* where the ray crosses the band's middle */
+  const cb = cloudBounds(xzc, valleyOff(xzc)), bw = cb.b1.sub(cb.b0); /* the band's base and top there (they vary with place: no two planes seen edge-on) */
+  const ta = m.sub(hh).sub(cb.b0).div(bw).clamp(0, 1);
+  const tb = m.add(hh).sub(cb.b0).div(bw).clamp(0, 1);
+  const Fc = t => t.mul(t).mul(2).sub(t.mul(t).mul(t).mul(4 / 3));
+  const cod0 = CLD.mul(Fc(tb).sub(Fc(ta)).mul(bw).div(hh.mul(2))).mul(cloudCover(xzc));
   /* a sky ray capped at 30 km carries the whole band's optical depth, a ray that ends on the far terrain almost none: the cloud stopped in a straight line at the horizon (the terrain's edge). The sky rays' cloud now fades in over
      5 % of elevation (sin) above a threshold that wanders with the azimuth (a second look-up of the cover texture 9 km out, 0.37 of its tiling), so the base is soft and uneven */
   const dv = wp.sub(camP), sinE = dv.y.div(dv.length().max(1e-3)), farP = camP.xz.add(dv.xz.div(dv.xz.length().max(1e-3)).mul(9000)),
