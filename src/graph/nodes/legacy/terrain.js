@@ -70,7 +70,9 @@ export default defineNode({
   /* triangles as PlaneGeometry orders them; fully drowned ones (all corners below -0.8) go last, in their own group (silt bed material) */
   const A = [];
   const B = [];
-  const tri = (a, b, c) => (Math.max(pos[a * 3 + 1], pos[b * 3 + 1], pos[c * 3 + 1]) < -0.8 ? B : A).push(a, b, c);
+  /* no window lake: the ground can dip below -0.8 without any water (macro valley floor), so nothing is a drowned silt bed (as in terrain/mesh.js; this reference had kept the old split) */
+  const dry = !Ts.lake;
+  const tri = (a, b, c) => (!dry && Math.max(pos[a * 3 + 1], pos[b * 3 + 1], pos[c * 3 + 1]) < -0.8 ? B : A).push(a, b, c);
   for (let iz = 0; iz < 300; iz++) {
    for (let ix = 0; ix < 300; ix++) {
     const a = ix + N1 * iz;

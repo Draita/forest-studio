@@ -9,14 +9,15 @@
  *   makeCut(ST)                GT.cut(x, z, h): stream bed carved into h
  *   rptsOf(ST)                 GT.rpts: river centre line every 4 m [x, z, normal x, normal z, half width]
  */
-import { createNoise2D } from './noise.js';
+import { createSimplex2D as createNoise2D } from './noise.js';
 import { mul, sstep, wrapA } from '../../lib/util.js';
 import { MF, flatLake, riverT } from '../../macro/field.js';
 
 const N1 = 301;
 const NN = N1 * N1;
-const CS = 8;
-const G = 115;
+export const CS = 8;
+export const G = 120;
+export const CO = 480; /* the stream cells cover the window and the 30 m round it (the river runs on under the apron) */
 const lerp = (a, b, t) => a + (b - a) * t;
 const cl = (v, a, b) => Math.min(b, Math.max(a, v));
 const DX = [1, -1, 0, 0, 1, 1, -1, -1];
@@ -355,8 +356,8 @@ export function buildStreams(T, H) {
  str.forEach((s, k) => {
   const rr = s.river ? 3 : 1;
   for (let i = 0; i < s.n; i++) {
-   const cx = ((s.x[i] + 450) / CS) | 0;
-   const cz = ((s.z[i] + 450) / CS) | 0;
+   const cx = ((s.x[i] + CO) / CS) | 0;
+   const cz = ((s.z[i] + CO) / CS) | 0;
    for (let b = -rr; b <= rr; b++)
     for (let a = -rr; a <= rr; a++) {
      const x = cx + a;
@@ -369,48 +370,51 @@ export function buildStreams(T, H) {
  return str.length ? { str, cells } : null;
 }
 
+/* nearest stream segment within R m (8.6 + a river's extra half-width) -> Q {d, k, i, t, ex, sl}: the one function gen/terrain.js and makeCut both read (they used to be two copies) */
+export function nearest(ST, Q, x, z, R) {
+
+ const cx = ((x + CO) / CS) | 0;
+ const cz = ((z + CO) / CS) | 0;
+ if (cx < 0 || cz < 0 || cx >= G || cz >= G) return false;
+ const l = ST.cells[cz * G + cx];
+ if (!l) return false;
+ let bd = 1e9;
+ Q.sl = 1e9;
+ for (const c of l) {
+  const s = ST.str[c >> 11];
+  const i = c & 2047;
+  if (i >= s.n - 1) continue;
+  const ax = s.x[i];
+  const az = s.z[i];
+  const dx = s.x[i + 1] - ax;
+  const dz = s.z[i + 1] - az;
+  const t = cl(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
+  const d = Math.hypot(x - ax - dx * t, z - az - dz * t);
+  if (d < bd) {
+   bd = d;
+   Q.k = c >> 11;
+   Q.i = i;
+   Q.t = t;
+  }
+  if (s.slump) {
+   /* the slump of every reach in range: the lowest wins, so two reaches at different heights (a meander neck) meet in a ridge, not a cliff */
+   const e = Math.max(0, d - lerp(s.w[i], s.w[i + 1], t) / 2);
+   const v = lerp(s.bed[i], s.bed[i + 1], t) + 0.55 * e + 0.4 * Math.max(0, e - 8);
+   if (v < Q.sl) Q.sl = v;
+  }
+ }
+ Q.d = bd;
+ /* a river's ribbon reaches ex further out (its half-width less a stream's) */
+ Q.ex = ST.str[Q.k]?.ex ?? 0;
+ return bd < R + Q.ex;
+}
+
 /* GT.cut: stream bed carved into the height, a smooth bowl (width a, 0.4-1 m deep) below the centre-line level */
 export function makeCut(ST) {
  MF.bank = null;
  if (!ST) return (x, z, h) => h;
- const Q = { d: 0, k: 0, i: 0, t: 0 };
- /* nearest stream segment within R m (8.6 + a river's extra half-width) -> Q */
- const near = (x, z, R) => {
-  const cx = ((x + 450) / CS) | 0;
-  const cz = ((z + 450) / CS) | 0;
-  if (cx < 0 || cz < 0 || cx >= G || cz >= G) return false;
-  const l = ST.cells[cz * G + cx];
-  if (!l) return false;
-  let bd = 1e9;
-  Q.sl = 1e9;
-  for (const c of l) {
-   const s = ST.str[c >> 11];
-   const i = c & 2047;
-   if (i >= s.n - 1) continue;
-   const ax = s.x[i];
-   const az = s.z[i];
-   const dx = s.x[i + 1] - ax;
-   const dz = s.z[i + 1] - az;
-   const t = cl(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
-   const d = Math.hypot(x - ax - dx * t, z - az - dz * t);
-   if (d < bd) {
-    bd = d;
-    Q.k = c >> 11;
-    Q.i = i;
-    Q.t = t;
-   }
-   if (s.slump) {
-    /* the slump of every reach in range: the lowest wins, so two reaches at different heights (a meander neck) meet in a ridge, not a cliff */
-    const e = Math.max(0, d - lerp(s.w[i], s.w[i + 1], t) / 2);
-    const v = lerp(s.bed[i], s.bed[i + 1], t) + 0.55 * e + 0.4 * Math.max(0, e - 8);
-    if (v < Q.sl) Q.sl = v;
-   }
-  }
-  Q.d = bd;
-  /* a river's ribbon reaches ex further out (its half-width less a stream's) */
-  const ex = ST.str[Q.k]?.ex ?? 0;
-  return bd < R + ex;
- };
+ const Q = { d: 0, k: 0, i: 0, t: 0, ex: 0, sl: 0 };
+ const near = (x, z, R) => nearest(ST, Q, x, z, R);
  /* beside a macro river the window keeps less rock detail towards the bank (macro/field.js blend) */
  if (ST.str.some(s => s.slump)) {
   MF.bank = (x, z) => {

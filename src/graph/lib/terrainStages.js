@@ -9,7 +9,7 @@
  * Terrain settings travel with the HeightField as `hf.tp` (hills, scale, seed, shape, lake*, ...), so a node only owns the sliders of its own stage.
  */
 import { sstep, mul } from '../../lib/util.js';
-import { createNoise2D } from './noise.js';
+import { createSimplex2D as createNoise2D } from './noise.js';
 import { TERRAIN_DEF, N1 } from './terrainH.js';
 import { HeightField } from './heightField.js';
 import { MF, flatLake } from '../../macro/field.js';
