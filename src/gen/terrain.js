@@ -437,7 +437,7 @@ export const GT = {
       [cx, cz] = at(ab + run + .55 + cb * .3, sg),
       crest = .5 * (top + Hs(cx, cz)) + .05 + .05 * n2(i / 4, sg * 1.9 + 3) - cb * .1,
       /* a wall row follows the ground H the trees and the walker stand on (cut() gives the same 35 degree slump) to within 3 cm below it: a row is lifted to H - 3 cm, never lowered */
-      hr = (o, y, tt, sc) => { const g = Hs(...at(o, sg)); return [o, Math.min(Math.max(y, Math.min(g, bed + .55 * Math.max(0, o - a) + .4 * Math.max(0, o - a - 8)) - .03), g + .08), tt, sc]; }, /* within [the ground (never above the 35 degree slump) - 3 cm, the ground + 8 cm]: a row above the ground made a step down to the next ground row */ /* the ground, but never above the cut's own 35 degree slump from the water edge (the 3 m grid smears a 2 m step into a wall at the first row) */
+      hr = (o, y, tt, sc) => { const g = Hs(...at(o, sg)); return [o, Math.min(Math.max(y, (pl => pl + Math.max(0, g - pl) /* the drawn grid is the chord of the 3 m cells: over the slump's rounded shoulder it lies up to 0.3 m above the plane, and a ribbon on the plane lay under it (the grey teeth along the bank); from 2-5 m off the water edge the ribbon follows the drawn ground */ * sstep(1, 2.5, o - a))(bed + .55 * Math.max(0, o - a) + .4 * Math.max(0, o - a - 8)) - .03), g + .08), tt, sc]; }, /* within [the ground (never above the 35 degree slump) - 3 cm, the ground + 8 cm]: a row above the ground made a step down to the next ground row */ /* the ground, but never above the cut's own 35 degree slump from the water edge (the 3 m grid smears a 2 m step into a wall at the first row) */
       /* snow lip with real thickness (wide banks): the tip row splits in three (dark recess under the slab, the slab front, the roll), all at one place here so the column smoothing leaves them alone; the thickness, overhang and sag are put on after the smoothing */
       tipR = hr(ab + run * .95 - lip * .3, top - .12 - cb * .22, 2, 0),
       gp = sstep(.5, .92, n2(i / 5 + 120, sg * 2.2 + 17)),
@@ -541,9 +541,9 @@ export const GT = {
      Nn[q] = a0 / ln; Nn[q + 1] = a1 / ln; Nn[q + 2] = a2 / ln;
     }
    }
-   if (wide) { /* the lip's rolled edge folds back over itself by up to 0.3 m (the slab overhang), which put a 40-58 degree crease between neighbouring columns in the normals: the thin wavy line along every bank. The geometry stays; the normals of the lip columns (3 each side of the roll) are smoothed across the columns, four passes (mean angle 51 to 11 degrees) */
+   if (wide) { /* the lip's rolled edge folds back over itself by up to 0.3 m (the slab overhang), which put a 40-58 degree crease between neighbouring columns in the normals: the thin wavy line along every bank. The geometry stays; the normals of the lip columns (3 each side of the roll) are smoothed across the columns, eight passes (mean angle 51 to 6 degrees) */
     const Nn = g.attributes.normal.array, C0 = 8 + FAR.length;
-    for (let pass = 0; pass < (globalThis.LIPPASS ?? 4); pass++) for (let i = 0; i < L; i++) for (const sn of [-1, 1]) { const js = [3, 4, 5, 6, 7, 8].map(k => C0 + sn * k), old = js.concat([C0 + sn * 2, C0 + sn * 9]).map(j => Nn.slice((i * M + j) * 3, (i * M + j) * 3 + 3)), at = j => old[js.indexOf(j) >= 0 ? js.indexOf(j) : j === C0 + sn * 2 ? 6 : 7];
+    for (let pass = 0; pass < (globalThis.LIPPASS ?? 8); pass++) for (let i = 0; i < L; i++) for (const sn of [-1, 1]) { const js = [3, 4, 5, 6, 7, 8].map(k => C0 + sn * k), old = js.concat([C0 + sn * 2, C0 + sn * 9]).map(j => Nn.slice((i * M + j) * 3, (i * M + j) * 3 + 3)), at = j => old[js.indexOf(j) >= 0 ? js.indexOf(j) : j === C0 + sn * 2 ? 6 : 7];
      for (const j of js) { const a = at(j - sn), b = at(j), d = at(j + sn), v = [0, 1, 2].map(k => .25 * a[k] + .5 * b[k] + .25 * d[k]), l = Math.hypot(...v) || 1, q = (i * M + j) * 3; Nn[q] = v[0] / l; Nn[q + 1] = v[1] / l; Nn[q + 2] = v[2] / l; } }
    }
    const m = new TH.Mesh(g, wide && c.bank ? c.bank : snow); if (wide && c.bank) m.userData.ptMat = snow; /* the path tracer takes no node material */ m.castShadow = m.receiveShadow = true; group.add(m);
