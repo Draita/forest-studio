@@ -24,3 +24,8 @@ export const farForest = (p, d, clip) => { /* clip(t): the clip position of the 
  return f.mul(FE.on);
 };
 export const FOREST_TINT = vec3(0.21, 0.29, 0.44); /* the forest's share of the sky colour: sRGB 45 55 70 against the sky 100 102 104 in the photo */
+/* the canopy cover (0..1, 8 m texels, mip filtered) of the stand at a scene xz: the closed-stand measure of the crown bounce (skybake.js crownBounce) */
+export const coverAt = xz => {
+ const q = xz.add(FE.off);
+ return FE.node.sample(vec2(q.x.add(CM.HALF).div(2 * CM.HALF), q.y.add(CM.HALF).div(2 * CM.HALF))).g;
+};
