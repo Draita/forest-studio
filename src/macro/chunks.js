@@ -15,6 +15,7 @@ import { rockTrace, rocksFollow } from './rockMesh.js';
 import { floorNodes, floorFollow } from './floor.js';
 import { canopyJob, CM, CMJ, CROWNS, onCrowns, farCrown, SIDE, REACH } from './canopy.js';
 import { S as AS } from '../state.js';
+import { farEdgeSet } from './farEdge.js';
 import { farTreeShadow } from './farShadow.js';
 import { apronMesh, APRON } from './apron.js';
 import { footMul } from './footTex.js';
@@ -708,6 +709,7 @@ function on() {
  }
  wxu.value = macro.world.wx;
  wzu.value = macro.world.wz;
+ farEdgeSet(shTex, true, macro.world.wx, macro.world.wz);
  refill();
  canopyStart();
  grTex ??= gradTex();

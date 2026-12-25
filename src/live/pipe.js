@@ -16,6 +16,7 @@ import { multiBounceAO, SpecularAO_Lagarde } from './filament.js';
 import { FB0, FTOP, FKK, FOGD, FOGC, FOGH, FOGK, FOGCAP, FARK, BGF, BGD, BGS } from '../fog.js';
 import { valleyOff, cloudCover, cloudTex, CLT, CLD, CLY } from '../macro/atmos.js';
 import { S } from '../state.js';
+import { FE, farForest, FOREST_TINT } from '../macro/farEdge.js';
 import { LQN, LQN0 } from './needleCut.js';
 import LQ from './quality.json' with { type: 'json' }; /* Live tuning start values (lqb, lqd, lqta, lqt) */
 
@@ -255,7 +256,8 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   })();
   const roadF = fogd(refl0, sA0);
   const rfl = select(isRoad, roadF, soft.rgb);
-  const hit = select(isRoad, hit0, soft.a);
+  const ef = smoothstep(0, 0.12, min(min(screenUV.x, screenUV.x.oneMinus()), min(screenUV.y, screenUV.y.oneMinus()))); /* 10 km world: the SSR result fades out over the last 12 % of the frame, no line where it ends */
+  const hit = select(isRoad, hit0, soft.a.mul(mix(float(1), ef, FE.on)));
   const rough = wa.div(0.8).oneMinus().mul(0.25).add(0.1);
   /* a miss reflects the sky (the env map is off in Live): sky radiance x haze along the reflected ray x sky visibility, which comes from the probes (their irradiance over the unoccluded sky irradiance) */
   let skyRefl = vec3(0);
@@ -272,7 +274,12 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
    skyRefl = mix(skyAt(Rw), FC, haze).mul(vis);
    /* off screen: the sky alone left out every tree, bank or wall just outside the frame (the SSR only sees the frame). The screen probes' radiance towards the
       reflected ray (their off-screen rays are BVH traced, gi.js dg_ofs) carries them, softly; ssrPr (quality.json lqt) blends it in, 0 = the sky as before */
+   const skyBase = skyRefl;
    if (probes) skyRefl = mix(skyRefl, probes.radiance(Rw), LQT.ssrPr.mul(gk));
+   /* the 10 km world only (FE.on 0 elsewhere: the factors below are exactly 1 / 0, so every other scene keeps its result): a ray that left the frame meets the far forest, read from the canopy map; dark forest tone below its edge, sky above */
+   const wpos = camM.mul(vec4(vp, 1)).xyz;
+   const fFor = select(isRoad, float(0), farForest(wpos, Rw));
+   skyRefl = mix(skyRefl, skyBase.mul(FOREST_TINT), fFor.mul(0.9));
   }
   const sao = q.ssgi ? SpecularAO_Lagarde(nov, aoV, rough) : float(1);
   const wf = fr.mul(wa.div(0.8)).mul(LQT.ssrK).mul(sao).clamp(0, 1);
