@@ -59,4 +59,5 @@ ok(/footBegin\(cp\.x, cp\.z, !!globalThis\.fs\?\.noFootShade\)/.test(fo) && /foo
 const base = (() => { try { return execFileSync('git', ['show', (process.env.BASE ?? 'mtn-mix') + ':src/macro/chunks.js'], { cwd: new URL('../../', import.meta.url), encoding: 'utf8', maxBuffer: 1 << 26 }).replace(/\r\n/g, '\n'); } catch { return null; } })(),
  cnt = s => (code(s).match(/\btexture(Load)?\(|\.sample\(/g) ?? []).length;
 if (base) ok(cnt(ck) === cnt(base) + 0, `chunks.js reads no more textures than ${process.env.BASE ?? 'mtn-mix'}: ${cnt(ck)} against ${cnt(base)} (the foot texture is read in footTex.js, one textureLoad texture and no sampler)`);
+ok(!/macro\.world\??\.fill/.test(code(fo)) && /return fill \? \(x, z\) =>/.test(fo), 'the snow line in the window reads the window ground Ht (the flag fill of forest.js; macro.world has no such field)');
 process.exit(bad.length ? 1 : 0);

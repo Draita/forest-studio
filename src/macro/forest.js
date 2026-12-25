@@ -792,7 +792,7 @@ const FOOTM = new WeakMap(),
  };
 /* the drawn ground under (x, z): the snow top; inside the editable window the window's own ground (forestCore.js fits the trees to it the same way) */
 const groundOf = () => {
- const S = macro.S, T = S.top ? (x, z) => S.top(x, z, 1.2) /* the fine ground the near chunks draw (their 5 m default smooths a bank away) */ : S.M, fill = macro.world?.fill;
+ const S = macro.S, T = S.top ? (x, z) => S.top(x, z, 1.2) /* the fine ground the near chunks draw (their 5 m default smooths a bank away) */ : S.M; // fill: this file's own flag (macro.world has none: the trunks in the window took the uncut mountain as their ground and went white up to 2 m above the snow)
  return fill ? (x, z) => (Math.max(Math.abs(x), Math.abs(z)) < WIN ? Ht(x, z) : T(x, z)) : T;
 };
 const nearMeshes = n => (n?.cast ? [...n.ims, n.cast] : n?.ims ?? []);
