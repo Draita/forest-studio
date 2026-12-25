@@ -131,7 +131,7 @@ function river(T, H, rnd) {
 
 function near(x, z, R = 8.6) { // nearest stream segment within R m (8.6 + a river's extra half-width) -> Q
  const cx = (x + CO) / CS | 0, cz = (z + CO) / CS | 0; if (cx < 0 || cz < 0 || cx >= G || cz >= G) return false; const l = ST.cells[cz * G + cx]; if (!l) return false;
- let bd = 1e9; Q.sl = 1e9; for (const c of l) { const s = ST.str[c >> 11], i = c & 2047; if (i >= s.n - 1) continue; const ax = s.x[i], az = s.z[i], dx = s.x[i + 1] - ax, dz = s.z[i + 1] - az, t = cl(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1), d = Math.hypot(x - ax - dx * t, z - az - dz * t); if (d < bd) { bd = d; Q.k = c >> 11; Q.i = i; Q.t = t; } if (s.slump) { const v = lerp(s.bed[i], s.bed[i + 1], t) + .7 * Math.max(0, d - lerp(s.w[i], s.w[i + 1], t) / 2); if (v < Q.sl) Q.sl = v; } /* the slump of every reach in range: the lowest wins, so two reaches at different heights (a meander neck) meet in a ridge, not a cliff */ }
+ let bd = 1e9; Q.sl = 1e9; for (const c of l) { const s = ST.str[c >> 11], i = c & 2047; if (i >= s.n - 1) continue; const ax = s.x[i], az = s.z[i], dx = s.x[i + 1] - ax, dz = s.z[i + 1] - az, t = cl(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1), d = Math.hypot(x - ax - dx * t, z - az - dz * t); if (d < bd) { bd = d; Q.k = c >> 11; Q.i = i; Q.t = t; } if (s.slump) { const e = Math.max(0, d - lerp(s.w[i], s.w[i + 1], t) / 2), v = lerp(s.bed[i], s.bed[i + 1], t) + .55 * e + .4 * Math.max(0, e - 8); if (v < Q.sl) Q.sl = v; } /* the slump of every reach in range: the lowest wins, so two reaches at different heights (a meander neck) meet in a ridge, not a cliff */ }
  Q.d = bd; Q.ex = ST.str[Q.k]?.ex ?? 0; return bd < R + Q.ex; // a river's fine ribbon reaches ex further out (its half-width less a stream's)
 }
 
@@ -390,12 +390,13 @@ export const GT = {
   const fx = gx - i, fz = gz - k, a = k * N1 + i, v = (f[a] * (1 - fx) + f[a + 1] * fx) * (1 - fz) + (f[a + N1] * (1 - fx) + f[a + N1 + 1] * fx) * fz; return T0.lake ? v * sstep(1.3, 2.1, Math.hypot(x - T0.lakeX, z - T0.lakeZ) / T0.lakeR) : v; },
  // stream bed carved into the height: a smooth bowl (width a, 0.4-1 m deep) below the centre-line level
  cut(x, z, h) {
-  if (!ST || !near(x, z, 16)) return h;
+  if (!ST || !near(x, z, 22)) return h;
   const s = ST.str[Q.k], i = Q.i, t = Q.t, a = lerp(s.w[i], s.w[i + 1], t) / 2, bed = lerp(s.bed[i], s.bed[i + 1], t);
   if (!s.river && Q.d >= 8.6) return h;
   // a river runs in a floodplain: ground within ~15 m is pulled down toward a bank plane 1.4 m over the bed that rises 9 % outward, so the water is never hidden in a slot between hills
   if (s.river) { const f = bed + 1.4 + .09 * Math.max(0, Q.d - a); if (h > f) h += (f - h) * (1 - sstep(a + 3, 15.5, Q.d)); }
-  if (s.slump) return Math.min(h, Q.sl); /* a macro river: the bank slumps at 35 degrees from the water edge (the ribbon's wall in build() follows it) */
+  if (s.slump) { /* a macro river: snow does not hold a slope over about 45 degrees, so the bank slumps: a plane at 29 degrees from the water edge that steepens to 44 degrees past 8 m, joined to the hillside with a rounded shoulder (soft minimum, no crease), and handed back to the terrain over the last 10 m of the reach so there is no cut-off cliff at its end (it was a hard min(h, plane) that stopped dead at 16 m) */
+   const c = Q.sl, k = 1.2, g = Math.min(h, c) - k * Math.log(1 + Math.exp(-Math.abs(h - c) / k)); return h + (g - h) * (1 - sstep(10 + Q.ex, 22 + Q.ex, Q.d)); }
   return bed < h ? h + (bed - h) * (1 - sstep(a * .7, a + 1.7, Q.d)) : h;
  },
  // height as rendered inside the fine stream ribbon (else null: the caller falls back to the 3 m grid)
@@ -403,7 +404,7 @@ export const GT = {
  prep(T, noise, H) { 
   const t0 = performance.now(); T0 = T; ST = null; MF.bank = null; HFN = H; this.snk = null; EC.f = erode(T, noise); this.ms = performance.now() - t0; T = riverT(T); if (!T || !T.stream && !T.river) return; // world.on: only the macro river (3b), no auto-streams
   const str = T.stream ? trace(T, H, mul(T.seed * 977 + 13)) : [], cells = new Array(G * G);
-  if (T.river) { const rv = river(T, H, mul(T.seed * 641 + 29)); rv && str.push(rv); } (T.riverMore ?? []).forEach((r, k) => { const rv = river({ ...T, riverPath: r.path, riverW: Math.min(30, Math.max(4, r.w)), riverWE: r.we }, H, mul(T.seed * 641 + 29 + 97 * (k + 1))); rv && str.push(rv); }); str.forEach((s, k) => { const rr = s.river ? 2 : 1; for (let i = 0; i < s.n; i++) { const cx = (s.x[i] + CO) / CS | 0, cz = (s.z[i] + CO) / CS | 0; for (let b = -rr; b <= rr; b++) for (let a = -rr; a <= rr; a++) { const x = cx + a, z = cz + b; if (x < 0 || z < 0 || x >= G || z >= G) continue; (cells[z * G + x] ??= []).push(k << 11 | i); } } });
+  if (T.river) { const rv = river(T, H, mul(T.seed * 641 + 29)); rv && str.push(rv); } (T.riverMore ?? []).forEach((r, k) => { const rv = river({ ...T, riverPath: r.path, riverW: Math.min(30, Math.max(4, r.w)), riverWE: r.we }, H, mul(T.seed * 641 + 29 + 97 * (k + 1))); rv && str.push(rv); }); str.forEach((s, k) => { const rr = s.river ? 3 : 1; for (let i = 0; i < s.n; i++) { const cx = (s.x[i] + CO) / CS | 0, cz = (s.z[i] + CO) / CS | 0; for (let b = -rr; b <= rr; b++) for (let a = -rr; a <= rr; a++) { const x = cx + a, z = cz + b; if (x < 0 || z < 0 || x >= G || z >= G) continue; (cells[z * G + x] ??= []).push(k << 11 | i); } } });
   if (str.length) ST = { str, cells, on: false };
   MF.bank = ST && str.some(s => s.slump) ? (x, z) => { if (!near(x, z, 40)) return 1; const s = ST.str[Q.k]; return s.slump ? sstep(lerp(s.w[Q.i], s.w[Q.i + 1], Q.t) / 2 + 8, lerp(s.w[Q.i], s.w[Q.i + 1], Q.t) / 2 + 24, Q.d) : 1; } : null;
  },
@@ -433,7 +434,7 @@ export const GT = {
       [cx, cz] = at(ab + run + .55 + cb * .3, sg),
       crest = .5 * (top + Hs(cx, cz)) + .05 + .05 * n2(i / 4, sg * 1.9 + 3) - cb * .1,
       /* a wall row follows the ground H the trees and the walker stand on (cut() gives the same 35 degree slump) to within 3 cm below it: a row is lifted to H - 3 cm, never lowered */
-      hr = (o, y, tt, sc) => { const g = Hs(...at(o, sg)); return [o, Math.min(Math.max(y, Math.min(g, bed + .7 * Math.max(0, o - a)) - .03), g + .08), tt, sc]; }, /* within [the ground (never above the 35 degree slump) - 3 cm, the ground + 8 cm]: a row above the ground made a step down to the next ground row */ /* the ground, but never above the cut's own 35 degree slump from the water edge (the 3 m grid smears a 2 m step into a wall at the first row) */
+      hr = (o, y, tt, sc) => { const g = Hs(...at(o, sg)); return [o, Math.min(Math.max(y, Math.min(g, bed + .55 * Math.max(0, o - a) + .4 * Math.max(0, o - a - 8)) - .03), g + .08), tt, sc]; }, /* within [the ground (never above the 35 degree slump) - 3 cm, the ground + 8 cm]: a row above the ground made a step down to the next ground row */ /* the ground, but never above the cut's own 35 degree slump from the water edge (the 3 m grid smears a 2 m step into a wall at the first row) */
       /* snow lip with real thickness (wide banks): the tip row splits in three (dark recess under the slab, the slab front, the roll), all at one place here so the column smoothing leaves them alone; the thickness, overhang and sag are put on after the smoothing */
       tipR = hr(ab + run * .95 - lip * .3, top - .12 - cb * .22, 2, 0),
       gp = sstep(.5, .92, n2(i / 5 + 120, sg * 2.2 + 17)),
@@ -476,7 +477,7 @@ export const GT = {
     const R = side(-1).reverse().map(([o, y, t, sc]) => [-o, y, t, sc]).concat([[0, bed, 1, 0]], side(1));
     /* soil shows only in patches (about a third of the bank): the outer side of a bend (undercut), tall banks, and a slow noise; elsewhere the snow runs down to the ice */
     const i3 = Math.min(L - 1, i + 3), i0 = Math.max(0, i - 3), kb = (s.tx[i3] - s.tx[i0]) * nx + (s.tz[i3] - s.tz[i0]) * nz,
-     sF = [-1, 1].map(sg => .5 + .5 * n2(i / 21 + 200, sg * 3.7 + 31) + .28 * sstep(.005, .05, -sg * kb) + .14 * sstep(1.6, 3, R[sg < 0 ? 0 : R.length - 1][1] - bed) - .27);
+     sF = [-1, 1].map(sg => .5 + .5 * n2(i / 21 + 200, sg * 3.7 + 31) + .28 * sstep(.005, .05, -sg * kb) + .14 * sstep(1.6, 3, R[sg < 0 ? 0 : R.length - 1][1] - bed) - .45); /* soil only on the tall or undercut banks: snow banks are soft and run down to the water */
     R.forEach(([o, y, t, sc], j) => {
      const [x, z] = at(o, 1),
       q = (i * M + j) * 3,
