@@ -28,7 +28,7 @@ const t = makeTerrain(T, { noise, SC, GT }), pos = new Float32Array(N1 * N1 * 3)
 for (let iz = 0, p = 0; iz < N1; iz++) for (let ix = 0; ix < N1; ix++, p++) pos.set([ix * 3 - 450, t.H(ix * 3 - 450, iz * 3 - 450), iz * 3 - 450], p * 3);
 const Hg = t.Hg(pos), tCol = t.tCol(Hg), group = new THREE.Group(), snowM = new THREE.MeshBasicMaterial();
 GT.build({ THREE, group, Hg, tCol, snow: snowM, base: pos, carve() {} });
-APRON.sink = GT.sink;
+APRON.sink = GT.sinkApron ?? GT.sink;
 const Ht = (x, z) => GT.ht(x, z, Hg) ?? Hg(x, z);
 const tris = [];
 const add = (P, I, col) => { for (let k = 0; k < I.length; k += 3) { const a = I[k] * 3, b = I[k + 1] * 3, c = I[k + 2] * 3; tris.push([P[a], P[a + 1], P[a + 2], P[b], P[b + 1], P[b + 2], P[c], P[c + 1], P[c + 2], ...col]); } };
