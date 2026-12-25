@@ -273,9 +273,12 @@ export const groundNodes = (m, win, tr, tx) => {
        bedding runs out over a part of a face, and cracks cross it */
     tap = cid => {
      const h = SRH(cid), o = SRH(cid.add(5.7)), sx = h.x.lessThan(0.5).select(float(-1), float(1));
-     if (!turn) return texture(T, vec2(u.x.mul(sx).add(o.x), u.y.add(o.y))).grad(vec2(gx.x.mul(sx), gx.y).mul(k), vec2(gy.x.mul(sx), gy.y).mul(k)).rgb;
-     const qc = cid.add(0.5 - seed).mul(SRC * sc), pa = qc.x.mul(ca).sub(qc.y.mul(sa)), pb = qc.y.mul(ca).add(qc.x.mul(sa)), st = pa.div(23).add(pb.div(37).sin().mul(1.6)).sin().greaterThan(-0.1),
-      w = st.select(h.y.mul(0.6).add(0.96), h.y.sub(0.5).mul(0.28)).toVar(), c = w.cos().toVar(), s = w.sin().toVar(), R = v => vec2(v.x.mul(c).sub(v.y.mul(s)).mul(sx), v.y.mul(c).add(v.x.mul(s)));
+     let R = v => vec2(v.x.mul(sx), v.y);
+     if (turn) {
+      const qc = cid.add(0.5 - seed).mul(SRC * sc), pa = qc.x.mul(ca).sub(qc.y.mul(sa)), pb = qc.y.mul(ca).add(qc.x.mul(sa)), st = pa.div(23).add(pb.div(37).sin().mul(1.6)).sin().greaterThan(-0.1),
+       w = st.select(h.y.mul(0.6).add(0.96), h.y.sub(0.5).mul(0.28)).toVar(), c = w.cos().toVar(), s = w.sin().toVar();
+      R = v => vec2(v.x.mul(c).sub(v.y.mul(s)).mul(sx), v.y.mul(c).add(v.x.mul(s)));
+     }
      return texture(T, R(u).add(o)).grad(R(gx).mul(k), R(gy).mul(k)).rgb;
     };
    If(cond, () => {
