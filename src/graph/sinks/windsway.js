@@ -105,9 +105,15 @@ const barkDisp = (pl, T) => {
   m = m.mul(U.sway);
   return vec3(U.dx.mul(m), 0, U.dz.mul(m));
 };
+/* three keeps last frame's instance matrix per slot; where the pack is rewritten (tree LODs, re-bucketing) slot i is another tree, so velocity was the distance between two trees.
+   Trees stand still but for the sway: last frame's position is this frame's instanced position (plus last frame's sway below). Camera motion still counts. */
+const prevIsNow = builder => builder.needsPreviousData() && positionPrevious.assign(positionLocal.toVar());
+let still;
+export const stillNode = () => (still ??= Fn(builder => (prevIsNow(builder), positionLocal))());
 let node;
 export const swayNode = () =>
  (node ??= Fn(builder => {
+  prevIsNow(builder);
   if (builder.needsPreviousData()) positionPrevious.addAssign(barkDisp(positionPrevious, windPrev));
   return positionLocal.add(barkDisp(positionLocal, windTime));
  })());
@@ -157,7 +163,7 @@ export function registerGrassSway(mat) {
 /* sway on or off for a material (and its far twin): off restores the plain material */
 export function applySway(mat, on) {
  if (!mat) return;
- const want = on ? swayNode() : null;
+ const want = on ? swayNode() : stillNode();
  if (mat.positionNode !== want) {
   mat.positionNode = want;
   mat.needsUpdate = true;

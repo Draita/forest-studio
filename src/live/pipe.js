@@ -319,17 +319,21 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   dofT = !!cf.getTextureNode; /* camFx returns the bare motion blur graph when the DoF gate is off */
   n = vec4(cf.rgb, col.a);
  }
- if (q.bloom) {
-  if (!dofT) n = convertToTexture(n); /* perf-live: without the camera effects n is still the whole composite graph, which the bloom's bright pass re-ran at half size next to TRAA's full-size copy: evaluate it once */
+ /* bloom + lamp glare: with TRAA on they read the RESOLVED frame (below, after sharpen / fog blur): on the jittered frame a sub-pixel lamp was hit in only some jitter frames and its whole halo pulsed, which TRAA's small variance box could not hold. TRAA off (quick render): in the unresolved frame as before */
+ const addBloom = src => {
   /* only true highlights (sun disk and glints, ice / water speculars): the threshold is a post-exposure luminance (LQT.bloomT), well above exposed snow white, with a wide soft knee */
   /* lamp glare (q.glare, the art setting 'Lamp glare' > 0): a wider, stronger bloom (the veiling halo) plus a faint 6-ray star; the default path is unchanged */
   const gA = uniform(0).onRenderUpdate(() => (gA.value = S.art.glare ?? 0));
-  const bl = q.glare ? bloom(n, LQT.bloomK.add(gA.mul(LQT.glowK)), float(0.2).add(gA.mul(LQT.glowR)), LQT.bloomT.div(EXP)) : bloom(n, LQT.bloomK, 0.2, LQT.bloomT.div(EXP));
+  const bl = q.glare ? bloom(src, LQT.bloomK.add(gA.mul(LQT.glowK)), float(0.2).add(gA.mul(LQT.glowR)), LQT.bloomT.div(EXP)) : bloom(src, LQT.bloomK, 0.2, LQT.bloomT.div(EXP));
   own.push(bl);
   bl.smoothWidth = LQT.bloomKnee.div(EXP);
   let add = bl.rgb;
   if (q.glare) add = add.add(lampStar(bl, cam).sample(screenUV).rgb.mul(gA.mul(LQT.starK)));
-  n = vec4(n.rgb.add(add), n.a);
+  return add;
+ };
+ if (q.bloom && q.traa === false) {
+  if (!dofT) n = convertToTexture(n); /* perf-live: without the camera effects n is still the whole composite graph, which the bloom's bright pass re-ran at half size: evaluate it once */
+  n = vec4(n.rgb.add(addBloom(n)), n.a);
  }
  let ta = null;
  const DT = uniform(0.0005); /* the TRAA disocclusion threshold as a uniform, so a seeded frame can switch the test off without a rebuild */
@@ -351,6 +355,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   n.useSubpixelCorrection = LQTA.sub;
   n.maxVelocityLength = LQTA.maxV;
  }
+ const SHC = 8; /* sharpen Laplacian compression: lap / (1 + |lap| * SHC) */
  if (q.sharpen || q.fogblur) {
   /* one texture for both: thick fog spreads a far object's image as well as fading it (the blur's own copy of the frame cost ~48 ms on Hill Line, as the extra pass re-ran upstream work), then a light sharpen that fades with fog */
   const t = n === ta ? ta.getTextureNode() : convertToTexture(n); /* perf-live: TRAA already resolves into a texture; convertToTexture copied it into another full-size one first */
@@ -369,9 +374,11 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   /* the sharpen stays inside its 5 taps' range (AMD RCAS's limiter): unclamped below, it drew dark rims along every trunk and twig (halo p95 11-20 levels on Forest Path) that also flickered as TRAA's jitter moved the edge; the top clamp also stops y near 1 inverting to ~1e4 */
   const lo = min(min(min(n0, n1), min(n2, n3)), c0).min(ct);
   const hi = max(max(max(n0, n1), max(n2, n3)), c0).max(ct);
-  const y = ct.add(ct.mul(4).sub(nb).mul(LQT.sharp.mul(T.mul(T)))).clamp(lo, hi);
+  const lap = ct.mul(4).sub(nb); /* the Laplacian is compressed (SHC): a thin bright edge has a huge one, and amplified it flickered with TRAA's jitter */
+  const y = ct.add(lap.mul(LQT.sharp.mul(T.mul(T))).div(lap.abs().mul(SHC).add(1))).clamp(lo, hi);
   n = q.sharpen ? vec4(y.div(float(1).sub(y).max(1e-4)), 1) : vec4(cc, 1); /* sharpen 0.1 and fades with fog (T^2): Render (denoised) has about half Live's edge energy on Forest Path (mean |dx| 1.45 vs 2.98 at 0.25), and fogged plants read soft there */
  }
+ if (q.bloom && q.traa !== false) n = vec4(n.rgb.add(addBloom(ta.getTextureNode())), n.a); /* resolved frame in, added once after sharpen / fog blur: the tone map, exposure and the lin() output all come after it, as before */
  const op = pass(overlay, cam);
  own.push(op);
  const ov = op.getTextureNode();

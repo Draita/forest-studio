@@ -45,12 +45,13 @@ function cells(A, B, sub, f = 16) {
  for (let i = 0; i < n; i++) { v[i] = Math.abs(A.d[i] - B.d[i] - sh); m += v[i]; if (v[i] > mx) (mx = v[i]), (at = i); }
  return { max: mx, p99: q99(v), mean: m / n, at: [(at % A.w) * f + f / 2, Math.floor(at / A.w) * f + f / 2], shift: sh };
 }
-const grid = (a, b) => {
+const grid = (a, b, f = 16) => {
  if (a.width !== b.width || a.height !== b.height) throw new Error('frame sizes differ');
- return [down(lum(a), a.width, a.height), down(lum(b), b.width, b.height)];
+ return [down(lum(a), a.width, a.height, f), down(lum(b), b.width, b.height, f)];
 };
 /* low-frequency difference of two frames with the overall exposure offset removed: blotches */
-export function blotch(a, b) { const [A, B] = grid(a, b); return cells(A, B, true); }
+/* cells of 1/20 of the width (>= 16 px): a blotch is larger than an edge that sits a few pixels off */
+export function blotch(a, b) { const f = Math.max(16, Math.round(a.width / 20)); const [A, B] = grid(a, b, f); return cells(A, B, true, f); }
 /* frame to frame change on the same grid, nothing removed */
 export function flicker(prev, cur) { const [A, B] = grid(prev, cur); const r = cells(A, B, false); return { max: r.max, p99: r.p99, mean: r.mean, at: r.at }; }
 const meanL = img => { const l = lum(img); let s = 0; for (let i = 0; i < l.length; i++) s += l[i]; return s / l.length; };

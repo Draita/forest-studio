@@ -26,6 +26,7 @@ import { S, clampS } from './state.js';
 import { pcam, ctlC, scene, sky } from './view.js';
 import { H, Ht } from './terrainField.js';
 import { ampAt } from './graph/lib/windstate.js';
+import { stillNode } from './graph/sinks/windsway.js';
 import { dirty, V3, terrain, traced, active } from './main.js';
 import { MF } from './macro/field.js';
 import { valleyOff, setValleyRef } from './macro/atmos.js';
@@ -205,6 +206,7 @@ const fogBoxes = [0].map(() => {
 // flakes: camera-facing quads with a soft gaussian alpha (no hard edges), so near ones read as soft specks/streaks, not opaque chips
 import WX from './gen/weather.json' with { type: 'json' };
 const FK = WX.flake; /* near-flake size / stretch / tone: gen/weather.json flake */
+/* flakes are re-anchored to the camera every frame: their last-frame instance matrix is another place, so velocity (TRAA, motion blur) must take this frame's */
 export const flakeMat = new THREE.MeshStandardMaterial({
  color: '#ffffff',
  emissive: '#c8d0dc',
@@ -232,6 +234,7 @@ export const flakeMat = new THREE.MeshStandardMaterial({
   return t;
  })()
 });
+flakeMat.positionNode = stillNode();
 export let snowMesh = null;
 export function buildSnow() {
  if (snowMesh) {
