@@ -18,7 +18,7 @@ import { setCrowns, CMJ } from './canopy.js';
 import { buildSpruce, spruceMats, sprayAtlas, snowAmt, SNOW, NV } from './spruce.js';
 import LOD from './presets/lod.json' with { type: 'json' };
 import FORMS from '../gen/treeForms.json' with { type: 'json' };
-import { SHAPE_OPEN, SHAPE_YOUNG, SLEND, LEAN, TONE } from './trees.js';
+import { SHAPE_OPEN, SHAPE_YOUNG, SLEND, LEAN, TONE, TONEB } from './trees.js';
 import { pickNear } from './nearPick.js';
 import { needleNodes, needleRgb } from '../live/needleCut.js';
 import { OFFSET } from './shadowTree.js';
@@ -303,7 +303,7 @@ export const snowNear = m => {
    thr = mix(float(e.hi), float(e.lo), k),
    cov = coverAt(e, thr),
    snow = vec3(SNOW_LIN[0] / LIFT.r, SNOW_LIN[1] / LIFT.g, SNOW_LIN[2] / LIFT.b).mul(greyOf(m));
-  n.colorNode = vec4(mix(base, snow, cov).div(vec3(f, 1, 1)), 1);
+  n.colorNode = vec4(mix(base, snow, cov).mul(vec3(instanceColor.y.div(LIFT.g).div(f), 1, 1)), 1); /* red takes the tree's tone as green and blue do (the instance colour multiplies them): lightness varies, the hue does not shift to green */
  } catch {
   n = null;
  }
@@ -1114,7 +1114,7 @@ function nearUpdate(cp, ca, changed) {
     shadowDirty();
     const tn = leafy(L) ? LIFT : !L.own && L.vox?.d && kindOf(s) === 0 ? PINE_BARK : null;
     if (tn) for (let j = 0; j < nn; j++) tn.toArray(im.instanceColor.array, j * 3);
-    if (tn === LIFT && kindOf(s) === 0 && !L.own) for (let j = 0; j < nn; j++) ((im.instanceColor.array[j * 3] = LIFT.r * (1 + 0.04 * ((((b[l[j] * 4 + 3] * 0.7548776662) % 1) + 1) % 1 - 0.5))), (im.instanceColor.array[j * 3 + 1] = LIFT.g * TONE(b[l[j] * 4 + 3] % 512)), (im.instanceColor.array[j * 3 + 2] = LIFT.b * TONE(b[l[j] * 4 + 3] % 512))); // the snow amount of this tree, read by snowNear
+    if (tn === LIFT && kindOf(s) === 0 && !L.own) for (let j = 0; j < nn; j++) ((im.instanceColor.array[j * 3] = LIFT.r * (1 + 0.04 * ((((b[l[j] * 4 + 3] * 0.7548776662) % 1) + 1) % 1 - 0.5))), (im.instanceColor.array[j * 3 + 1] = LIFT.g * TONE(b[l[j] * 4 + 3] % 512)), (im.instanceColor.array[j * 3 + 2] = LIFT.b * TONE(b[l[j] * 4 + 3] % 512) * TONEB(b[l[j] * 4 + 3] % 512))); // the snow amount of this tree, read by snowNear
     else im.instanceColor.array.set(Cc);
     im.instanceMatrix.needsUpdate = im.instanceColor.needsUpdate = true;
     // first time: one far-away, tiny instance is drawn so the pipeline compiles now, not at the first near view
