@@ -504,6 +504,11 @@ function lodRec(L, cp) {
   if ((l === 2 && L.thin && ((i * 2654435761) >>> 0) / 4294967296 >= 0.4) || (l > 2 && !L.vox.d)) return;
   B[l].push(i);
  });
+ /* the shadow map only changes when the SET of caster instances (levels 0+1) changes: a 0 <-> 1 swap (full tree to its 30 % mesh) casts the same shadow, and used to redraw the 4096 VSM map + 2 blur passes */
+ let ch = 0;
+ for (const l of [0, 1]) for (const i of B[l]) ch = (ch + Math.imul(i + 1, 2654435761)) | 0;
+ ch += ':' + (B[0].length + B[1].length);
+ if (L.ms[0].castShadow && L.ch !== ch) (L.ch = ch), (lodSh = true);
  L.ms.forEach((im, l) => {
   const b = B[l];
   if (l === 1 && L.tb) im.material = tb || (L.mats?.[1] ?? L.mat);
@@ -518,14 +523,15 @@ function lodRec(L, cp) {
   const pb = (L.pb ??= [])[l];
   L.pb[l] = { b, M: L.M, C: L.C, g: im.geometry };
   if (!iv && pb && pb.M === L.M && pb.C === L.C && pb.g === im.geometry && pb.b.length === b.length && b.every((v, j) => v === pb.b[j])) return (im.count = b.length), (im.visible = !!b.length);
-  if (im.castShadow) lodSh = true; /* perf-live: a caster level changed, the shadow map redraws */
   b.forEach((i, j) => {
    iv ? ((iv.array[j] = I.bill(L.M[i], cpl, lodIM)), im.setMatrixAt(j, lodIM)) : im.setMatrixAt(j, L.M[i]);
    L.C && im.setColorAt(j, L.C[i]);
   });
-  im.instanceMatrix.needsUpdate = true;
-  if (iv) iv.needsUpdate = true;
-  if (im.instanceColor) im.instanceColor.needsUpdate = true;
+  /* upload only the filled part: the buffer holds spare room for every instance of the layer */
+  const rng = (a, n) => (a.clearUpdateRanges(), a.addUpdateRange(0, b.length * n), (a.needsUpdate = true));
+  rng(im.instanceMatrix, 16);
+  if (iv) rng(iv, 1);
+  if (im.instanceColor) rng(im.instanceColor, 3);
   im.count = b.length;
   im.visible = !!b.length;
   im.computeBoundingSphere();
@@ -3154,11 +3160,33 @@ const lqGi = () => (giObj ??= ddgi({ renderer, scene, sun, sky: LQSKY, ground: H
   scene.fogNode = w;
   scene.traverse(o => o.material && [o.material].flat().forEach(m => (m.needsUpdate = true)));
  };
+/* three frees a compiled shader and its pipeline the moment nothing uses them. A Live switch swaps the materials' nodes, so the editor's pipelines were freed on Live on and all built again on Live off
+   (measured: 28 pipelines, 2.1 of a 3.0 s frozen frame in Fog Grove; 54 s on the 10 km map). Freed ones now stay in three's caches, the oldest go once more than 600 wait */
+let pipeKept = null;
+function keepPipes() {
+ const P = renderer._pipelines;
+ if (pipeKept || !P) return;
+ pipeKept = new Set();
+ const rp = P._releasePipeline.bind(P),
+  rg = P._releaseProgram.bind(P),
+  hold = x => {
+   pipeKept.delete(x);
+   pipeKept.add(x);
+   for (const o of pipeKept) {
+    if (pipeKept.size <= 600) break;
+    pipeKept.delete(o);
+    if (o.usedTimes === 0) o.cacheKey !== undefined ? rp(o) : rg(o);
+   }
+  };
+ P._releasePipeline = x => (x.isComputePipeline ? rp(x) : hold(x));
+ P._releaseProgram = x => (x.stage === 'compute' ? rg(x) : hold(x));
+}
 function lqSync() {
  const on = lq && mode === 'edit';
  lqUI();
  if (on === lqWas) return;
  lqWas = on;
+ keepPipes();
  needleLive(on);
  lqFog();
  if (on && lqQ().gi !== false) {
@@ -7872,9 +7900,19 @@ function lqWarm() {
  const lv = PR.filter(q => q.sh === 'live');
  if (lqWarming || !lv.length || !lqWas || mode !== 'edit' || lqBuild || QK.on || wantCap || traced() || lqZ || (lqQ().gi !== false && !lqGiOk)) return;
  lqWarming = true;
+ lodKey = '';
+ lodAt = 0;
+ lodTick(performance.now()); /* the first re-bucket from the Live camera (fills the impostor level, bakes it) happens here, not in the first frame of a camera move */
  const F = [],
+  G = [],
   sc = renderer.getScissorTest(),
   Lr = live() && pt;
+ /* an empty impostor level holds the plain material: force the baked quad + impostor material now, so its pipeline compiles here and not when the level first fills (150-245 ms frame) */
+ scene.traverse(o => {
+  const L = o.userData.lod,
+   I = L?.vox && !noImp && L.vox.get(renderer);
+  I && L.ms.forEach((im, l) => l > 2 && !im.count && im.instanceMatrix.count > 0 && G.push([im, im.geometry, im.material, (im.geometry = impGeo(im, I)), (im.material = I.mat)]));
+ });
  scene.traverse(o => o.userData.lod?.ms?.forEach(im => im.instanceMatrix.count > 0 && !(im.visible && im.count) && F.push([im, im.count, im.visible, im.frustumCulled, im.instanceMatrix.array.slice(0, 16)])));
  F.forEach(([im]) => ((im.count = 1), (im.visible = true), (im.frustumCulled = false), im.instanceMatrix.array.fill(0, 0, 16), (im.instanceMatrix.needsUpdate = true)));
  LQF.dof = true;
@@ -7900,6 +7938,7 @@ function lqWarm() {
   lqWM = null;
   LQF.dof = false;
   lqWarming = false;
+  G.forEach(([im, g, m]) => ((im.geometry = g), (im.material = m)));
   F.forEach(([im, c, v, fc, a]) => ((im.count = c), (im.visible = v), (im.frustumCulled = fc), im.instanceMatrix.array.set(a), (im.instanceMatrix.needsUpdate = true)));
   if (Lr) fogVis();
   renderer.setScissorTest(sc);

@@ -26,6 +26,7 @@ const a = process.argv.slice(2),
  REST = +opt('rest', 80),
  tag = opt('tag', 'r1'),
  save = opt('save', 'fail'),
+ PROF = opt('prof', ''), /* --prof 120: CPU profile of every frame slower than this many ms */
  EVAL = opt('eval', ''), /* JS run after the scene is up, with fs in scope: an experiment switch, e.g. "fs.S().render.lq.gi=false; fs.lqReset()" */
  ALL = ['orbit', 'pan', 'dolly', 'strafe', 'tilt', 'stopgo', 'lens', 'relive'],
  want = opt('moves', 'all') === 'all' ? ALL : opt('moves').split(','),
@@ -36,6 +37,8 @@ if (!src || want.some(m => ![...ALL, 'park'].includes(m))) {
  process.exit(1);
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+let insp, gpuT, gpuL;
+const prof = async m => { if (!insp) { insp = new (await import('node:inspector/promises')).Session(); insp.connect(); await insp.post('Profiler.enable'); await insp.post('Profiler.setSamplingInterval', { interval: 500 }); } return insp.post(m); };
 try {
  await guardStart();
  globalThis.__streamMs = 240000;
@@ -75,7 +78,8 @@ try {
  const lerpTri = (i, n) => 1 - Math.abs((2 * i) / n - 1); /* 0 -> 1 -> 0 */
  const SG = i => (i < 12 ? i : i < 32 ? 12 : i < 44 ? i - 20 : 24); /* stopgo: moving frames so far */
  const MOVES = {
-  orbit: { n: 48, pose: i => { const q = yaw(P0.q, 0.5 * i), p = P0.t.clone().add(P0.p.clone().sub(P0.t).applyAxisAngle(Y, 0.5 * i * RAD)); return { p, q, t: P0.t.clone(), f: F0 }; } },
+  /* out 12 degrees and back: it ends at the scene's own camera, a one-way 24 degree arc ended inside a wall in Snowy old town */
+  orbit: { n: 48, pose: i => { const a = 12 * lerpTri(i, 47), q = yaw(P0.q, a), p = P0.t.clone().add(P0.p.clone().sub(P0.t).applyAxisAngle(Y, a * RAD)); return { p, q, t: P0.t.clone(), f: F0 }; } },
   pan: { n: 30, pose: i => mk(P0.p.clone(), yaw(P0.q, 3 * i)) },
   dolly: { n: 40, pose: i => mk(P0.p.clone().add(fwd(P0.q).multiplyScalar((20 * i) / 39)), P0.q) },
   strafe: { n: 40, pose: i => mk(P0.p.clone().add(side(P0.q).multiplyScalar((8 * i) / 39)), P0.q) },
@@ -102,6 +106,19 @@ try {
  const L = LIMITS, report = { scene: name, w: W, h: H, rest: REST, limits: L, moves: {} }, rows = [];
  const write = (f, buf) => writeFileSync(resolve(outDir, f), buf);
 
+ /* the 10 km forest streams in while frames are drawn: wait until the picture stops changing, or its trees pop in during the first move (Mountain Valley: "blotch" 0.39) */
+ if (fs.S().world?.on) {
+  let prev = lum(await readCanvas()), calm = 0;
+  for (let k = 0; k < 90 && calm < 3; k++) {
+   await run(20);
+   const cur = lum(await readCanvas());
+   let d = 0;
+   for (let i = 0; i < cur.length; i++) d += Math.abs(cur[i] - prev[i]);
+   calm = d / cur.length < 0.0015 ? calm + 1 : 0;
+   prev = cur;
+  }
+  say('forest settled');
+ }
  if (EVAL) { await new Function('fs', `return (async () => { ${EVAL} })()`)(fs); await sleep(1500); await Promise.race([fs.lqReady?.(), sleep(90000)]); await run(40); say('eval done: ' + EVAL); }
  for (const mn of want) {
   const M = MOVES[mn], e0 = issues.length;
@@ -115,12 +132,44 @@ try {
   const ms = [], imgs = [], bads = [];
   const t0 = performance.now();
   for (let i = 0; i < M.n; i++) {
+   if (PROF) {
+    if (!gpuT) {
+     /* time spent inside the graphics calls themselves (shader and pipeline builds, uploads): the CPU profile only shows them as native time */
+     gpuT = {};
+     const wrap = (o, k) => { const f = o[k]; o[k] = function (...A) { const t = performance.now(), r = f.apply(this, A), g = (gpuT[k] ??= [0, 0, 0]); g[0]++; g[1] += performance.now() - t; if (k === 'writeBuffer') g[2] += A[4] ?? A[2]?.byteLength ?? 0; if (k === 'createRenderPipeline') (gpuL ??= []).push(A[0]?.label + ' ' + (A[0]?.fragment?.targets?.length ?? 0) + 't ' + (A[0]?.fragment?.module?.label ?? '')); return r; }; };
+     for (const k of ['createRenderPipeline', 'createComputePipeline', 'createShaderModule', 'createBindGroup', 'createTexture', 'createBuffer', 'createBindGroupLayout', 'createPipelineLayout', 'createSampler']) wrap(dev, k);
+     for (const k of ['submit', 'writeBuffer', 'writeTexture']) wrap(dev.queue, k);
+    }
+    for (const k in gpuT) gpuT[k] = [0, 0, 0];
+    gpuL = [];
+    await prof('Profiler.start');
+   }
    M.hook?.(i);
    const o = M.pose(i);
    if (o) setPose(o);
    ctlC.enabled = false;
    if (mn === 'relive' && (i === 0 || i === 5)) await sleep(i === 5 ? 3000 : 0);
    ms.push(await frame());
+   if (PROF) {
+    const { profile: P } = await prof('Profiler.stop');
+    if (ms.at(-1) > +PROF) {
+     /* where a slow frame spent its CPU time: self time per function, with the callers of the top one */
+     const dt = {}, par = {};
+     P.samples.forEach((id, k) => (dt[id] = (dt[id] ?? 0) + (P.timeDeltas[k] ?? 0)));
+     P.nodes.forEach(n => n.children?.forEach(c => (par[c] = n)));
+     const by = {}, tot = {};
+     for (const n of P.nodes) {
+      const f = n.callFrame, key = `${f.functionName || '(anon)'} ${f.url.replace(/^.*[\\/]/, '')}:${f.lineNumber + 1}`, t = (dt[n.id] ?? 0) / 1000;
+      by[key] = (by[key] ?? 0) + t;
+      const seen = new Set();
+      for (let q = n; q; q = par[q.id]) { const g = q.callFrame, k2 = `${g.functionName || '(anon)'} ${g.url.replace(/^.*[\\/]/, '')}:${g.lineNumber + 1}`; if (/main\.js|live[\\/]|view\.js/.test(g.url) && !seen.has(k2)) (seen.add(k2), (tot[k2] = (tot[k2] ?? 0) + t)); }
+     }
+     const top = o2 => Object.entries(o2).sort((x, y) => y[1] - x[1]).slice(0, 14).map(([k, v]) => `    ${Math.round(v)} ms  ${k}`).join('\n');
+     if (gpuL.length) say('   pipelines: ' + gpuL.slice(0, 12).join(' | '));
+     say('   gpu calls: ' + Object.entries(gpuT).filter(([, v]) => v[0]).map(([k, v]) => `${k} ${v[0]}x ${Math.round(v[1])} ms${v[2] ? ' ' + Math.round(v[2] / 1024) + ' KB' : ''}`).join(', '));
+     say(`  profile ${mn} frame ${i} (${Math.round(ms.at(-1))} ms)\n   self:\n${top(by)}\n   app functions, with callees:\n${top(tot)}`);
+    }
+   }
    const im = await grabF();
    imgs.push(im);
    bads.push(bad(im));
