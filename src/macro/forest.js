@@ -686,7 +686,7 @@ const matOf = s => (IMP[s] && !globalThis.fs?.noMacroImp ? IMP[s].mat : silMat(s
 function makeMesh(s) {
  const mat = matOf(s),
   g = new THREE.InstancedBufferGeometry(),
-  a = new THREE.InstancedBufferAttribute(buf(s), 4).setUsage(THREE.DynamicDrawUsage);
+  a = new THREE.InstancedBufferAttribute(buf(s), 4); /* not DynamicDrawUsage: three uploads such a buffer in every frame it is drawn, changed or not (19 of 768 KB = 14.6 MB a frame); flush() marks what changed */
  for (const n of ['position', 'uv', 'normal']) g.setAttribute(n, quad.attributes[n]);
  g.setIndex(quad.index);
  g.setAttribute('inst', a);
@@ -1249,9 +1249,12 @@ export const macroForest = {
   if (!ST.scene) return;
   for (const s of dirty) {
    const h = shapes[s] ?? makeMesh(s);
-   h.geometry.attributes.inst.needsUpdate = true;
-   h.geometry.instanceCount = sm.slots[s].end;
-   h.visible = !ST.tracing && sm.slots[s].end > 0;
+   const A = h.geometry.attributes.inst, end = sm.slots[s].end;
+   A.clearUpdateRanges();
+   if (end) A.addUpdateRange(0, end * 4); /* the drawn part; what lies past the end is not drawn, and comes along when the end grows over it */
+   A.needsUpdate = true;
+   h.geometry.instanceCount = end;
+   h.visible = !ST.tracing && end > 0;
   }
   dirty.clear();
  },
