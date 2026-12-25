@@ -35,12 +35,12 @@ for (const w of wins) {
  for (let iz = 0, p = 0; iz < N1; iz++) for (let ix = 0; ix < N1; ix++, p++) pos.set([ix * 3 - 450, t.H(ix * 3 - 450, iz * 3 - 450), iz * 3 - 450], p * 3);
  const Hg = t.Hg(pos), tCol = t.tCol(Hg), group = new THREE.Group();
  GT.build({ THREE, group, Hg, tCol, snow: new THREE.MeshBasicMaterial(), base: pos, carve() {} });
- APRON.sink = GT.sink; /* chunks.js sets this when it builds the apron */
+ APRON.sink = GT.sinkApron; /* chunks.js sets this when it builds the apron */
  const Ht = (x, z) => GT.ht(x, z, Hg) ?? Hg(x, z), M = S.M;
  /* (1) the apron's inner row: ring points every metre, linear between, against Ht at 0.5 m */
  const A = apronMesh(Ht, M, tCol), nR = ROWS.length, L = A.P.length / 3 / nR;
  ok(ROWS.length >= 4 && ROWS[ROWS.length - 1] === AB, `${w.n}: apron has ${ROWS.length} rows out to ${AB} m`);
- const ringY = (e, a) => { const per = 900 / SP, u = (a + 450) / SP, i0 = Math.min(per - 1, Math.floor(u)) + e * per, i1 = (i0 + 1) % (4 * per), f = u - Math.floor(u); return A.P[(i0 * nR) * 3 + 1] * (1 - f) + A.P[(i1 * nR) * 3 + 1] * f; };
+ const ringY = (e, a) => { const per = 900 / SP, u = (a + 450) / SP, i0 = Math.min(per - 1, Math.floor(u)) + e * per, i1 = (i0 + 1) % (4 * per), f = u - Math.floor(u); return A.P[(i0 * nR + 1) * 3 + 1] * (1 - f) + A.P[(i1 * nR + 1) * 3 + 1] * f; /* row 0 is the overlap strip 6 cm inside the window, 5 cm under it; row 1 is the border */ };
  let m1 = 0, m2 = 0, m3 = 0, m4 = 0, minCol = 9;
  const E = { S, grid: g, world, lyr: MF.lyr, Ht, apron: true };
  const out = { pos: new Float32Array(NV * 3), nor: new Float32Array(NV * 3), col: new Float32Array(NV * 3), uv: new Float32Array(NV * 2) };
@@ -49,12 +49,12 @@ for (const w of wins) {
  const macroY = (x, z, size) => { /* the chunk of this size that holds (x, z), vertices linear */ const cx = Math.floor(x / size) * size, cz = Math.floor(z / size) * size, P = chunkAt(cx, cz, size), c = size / (NC - 1), fi = (x - cx) / c, fj = (z - cz) / c, i = Math.min(NC - 2, Math.floor(fi)), j = Math.min(NC - 2, Math.floor(fj)), a = fi - i, b = fj - j, h = (ii, jj) => P[(jj * NC + ii) * 3 + 1]; return (h(i, j) * (1 - a) + h(i + 1, j) * a) * (1 - b) + (h(i, j + 1) * (1 - a) + h(i + 1, j + 1) * a) * b; };
  let over = 0, nOver = 0;
  /* under a river's ribbon the apron and the band are sunk 3 m on purpose (apron.js APRON.sink): those samples are checked by the river block, not here */
- const sk = (x, z, r = 0) => GT.sink(x, z) > 0 || (r > 0 && [[r, 0], [-r, 0], [0, r], [0, -r]].some(([a, b]) => GT.sink(x + a, z + b) > 0));
+ const sk = (x, z, r = 0) => GT.sinkApron(x, z) > 0 || (r > 0 && [[r, 0], [-r, 0], [0, r], [0, -r]].some(([a, b]) => GT.sinkApron(x + a, z + b) > 0));
  if (process.env.DBG && w.n === 'default') { const Pm = chunkAt(-480, 240, 80), c = 2.5; for (const px of [-450, -452.5, -455, -457.5]) { const i = Math.round((px + 480) / c), j = Math.round((246 - 240) / c); console.log('DBG', px, 'vertex y', Pm[(j * NC + i) * 3 + 1], 'apron', apronH(Ht, M, px, 240 + j * c), 'M', M(px, 240 + j * c)); } }
  for (let e = 0; e < 4; e++) for (let s = 0; s < 1800; s++) {
   const a = -450 + s * 0.5, [x, z, ox, oz] = e === 0 ? [a, -450, 0, -1] : e === 1 ? [450, a, 1, 0] : e === 2 ? [-a, 450, 0, 1] : [-450, -a, -1, 0];
   const hw = Ht(Math.max(-449.999, Math.min(449.999, x)), Math.max(-449.999, Math.min(449.999, z)));
-  { const d1 = Math.abs(ringY(e, a) - hw); if (d1 > m1) { m1 = d1; globalThis.M1 = [e, a, ringY(e, a), hw]; } } /* (1) */
+  if (!sk(x, z, 1)) { const d1 = Math.abs(ringY(e, a) - hw); if (d1 > m1) { m1 = d1; globalThis.M1 = [e, a, ringY(e, a), hw]; } } /* (1) */
   if (!sk(x + ox * 0.25, z + oz * 0.25, 1)) m2 = Math.max(m2, Math.abs(apronH(Ht, M, x + ox * 0.25, z + oz * 0.25) - hw)); /* (2) */
   let prev = hw;
   for (const o of [0.5, 1, 2, 3, 5, 7.5, 10, 12.5, 15, 17.5, 19.5]) { /* (4) and (3) */
@@ -118,7 +118,7 @@ for (const w of wins) {
    /* no drawn ground above the water in the channel: apron vertices and window grid vertices (sunk where GT.snk says) within the half-width of a station within 60 m of the border */
    let up = 0, worstV = null; const sunk = new Set(GT.snk ?? []);
    const near60 = []; for (let i = 0; i < s.n; i++) if (Math.abs(cheb(i) - 450) < 60) near60.push(i);
-   const test = (x, z, y, tag) => { let bi = -1, bd = 1e9; for (const i of near60) { const d = Math.hypot(x - s.x[i], z - s.z[i]); if (d < bd) { bd = d; bi = i; } } for (const i of bi < 0 ? [] : [bi]) { if (bd < s.w[i] / 2 - 0.3 && y > lvl(i) + 0.005) { up++; worstV = worstV ?? `${tag} (${x.toFixed(1)}, ${z.toFixed(1)}) ${(y - lvl(i)).toFixed(2)} m above`; } } };
+   const test = (x, z, y, tag) => { let bi = -1, bd = 1e9; for (const i of near60) { const d = Math.hypot(x - s.x[i], z - s.z[i]); if (d < bd) { bd = d; bi = i; } } for (const i of bi < 0 ? [] : [bi]) { if (Math.max(Math.abs(x), Math.abs(z)) < 466 /* from 466 m the water dives under the ground on purpose (the end fade) */ && bd < s.w[i] / 2 - 0.3 && y > lvl(i) + 0.005) { up++; if (process.env.DBGE) console.log('DBGE', tag, x.toFixed(1), z.toFixed(1), 'y', y.toFixed(3), 'lvl', lvl(i).toFixed(3), 'w', s.w[i].toFixed(2), 'bd', bd.toFixed(2), 'sink', GT.sinkApron(x, z).toFixed(2)); worstV = worstV ?? `${tag} (${x.toFixed(1)}, ${z.toFixed(1)}) ${(y - lvl(i)).toFixed(2)} m above`; } } };
    for (let v = 0; v < A.P.length / 3; v++) { const x = A.P[v * 3], z = A.P[v * 3 + 2]; if (Math.max(Math.abs(x), Math.abs(z)) > 450.01) test(x, z, A.P[v * 3 + 1], 'apron'); }
    for (let v = 0; v < N1 * N1; v++) { const x = pos[v * 3], z = pos[v * 3 + 2]; if (Math.max(Math.abs(x), Math.abs(z)) > 380) test(x, z, pos[v * 3 + 1] - (sunk.has(v) ? 3 : 0), 'window'); }
    ok(up === 0, `${w.n}: no ground or apron vertex above the water inside the channel (${up}${worstV ? ', first: ' + worstV : ''})`);
