@@ -8,7 +8,7 @@ import { potential, thresholdFor, thresholdAt, bakeSnow, snowCard, SHARE, CLUMP,
 import { LODK, lodGeo, noFoot, slimFoot, snowLOD } from '../gen/lod.js';
 import FW from './forestWorker.js?worker&inline';
 import { macro, onMacro } from './world.js';
-import { treeSky } from './skybake.js';
+import { treeSky, crownBounce } from './skybake.js';
 import { S as AS } from '../state.js';
 import { REAL } from '../gen/trees.js';
 import { SP, SPECIES, FAR } from '../gen/forest.js';
@@ -304,6 +304,7 @@ export const snowNear = m => {
    cov = coverAt(e, thr),
    snow = vec3(SNOW_LIN[0] / LIFT.r, SNOW_LIN[1] / LIFT.g, SNOW_LIN[2] / LIFT.b).mul(greyOf(m));
   n.colorNode = vec4(mix(base, snow, cov).mul(vec3(instanceColor.y.div(LIFT.g).div(f), 1, 1)), 1); /* red takes the tree's tone as green and blue do (the instance colour multiplies them): lightness varies, the hue does not shift to green */
+  n.emissiveNode = crownBounce(mix(base, snow, cov).mul(instanceColor.y)); /* the crown's own albedo (the instance colour's green carries LIFT x the tree's tone) */
  } catch {
   n = null;
  }
@@ -438,6 +439,7 @@ function impMatFor(s) {
   lum = kd === 0 ? lum0 : cb.dot(vec3(0.3, 0.59, 0.11)),
   sn = kd === 0 ? U.spr.mul(mix(snowAmt(nW.y, positionWorld), smoothstep(0.25, 0.85, tier.mul(0.55).add(nW.y.mul(0.6))).mul(r2.mul(0.3).add(0.45)), smoothstep(40, 260, dist))) : /* far: the averaged normal no longer reaches the threshold, so the snow lies on the upper side of each tier */ smoothstep(0.3, 0.6, lum).mul(0.7); // spruce snow lies on the upward side of the boughs (spruce.js: world normal x low-frequency noise)
  mat.colorNode = mix(cb, kd === 0 ? SNOW : vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(mix(mix(float(1), float(0.95), U.spr), float(GAIN[kd]), smoothstep(200, 800, dist)), float(1), sn)).mul(treeSky(inst, uv().y));
+ mat.emissiveNode = crownBounce(mat.colorNode); /* the snow's bounce, as the near meshes have it */
  /* hashed alpha against the coverage: a leafless crown bakes as faint twig alpha that a plain alphaTest .5 cut to bare trunks (hashed it reads as the grey twig haze it is) */
  const fadeIn = mix(float(1), smoothstep(U.cut.mul(0.4).min(60), U.cut.min(120).max(1), dist), nearFade().mul(U.win)).greaterThan(ign());
  /* the ground hides the sunk foot (forestCore.js): the card lies in front of the snow when seen from above, so its buried part is cut here, under the trunk's near edge */
