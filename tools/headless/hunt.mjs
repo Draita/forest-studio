@@ -26,11 +26,12 @@ const a = process.argv.slice(2),
  REST = +opt('rest', 80),
  tag = opt('tag', 'r1'),
  save = opt('save', 'fail'),
+ EVAL = opt('eval', ''), /* JS run after the scene is up, with fs in scope: an experiment switch, e.g. "fs.S().render.lq.gi=false; fs.lqReset()" */
  ALL = ['orbit', 'pan', 'dolly', 'strafe', 'tilt', 'stopgo', 'lens', 'relive'],
  want = opt('moves', 'all') === 'all' ? ALL : opt('moves').split(','),
  outDir = resolve(opt('out', `shots/hunt/${tag}`), (name ?? '').replace(/[^\w.-]+/g, '_'));
 const say = s => process.stdout.write(s + '\n');
-if (!src || want.some(m => !ALL.includes(m))) {
+if (!src || want.some(m => ![...ALL, 'park'].includes(m))) {
  say('usage: node tools/headless/hunt.mjs "<scene or file>" [--moves ' + ALL.join(',') + '|all] [--w 640] [--h 400] [--rest 80] [--out dir] [--tag r1] [--save all|fail]');
  process.exit(1);
 }
@@ -79,6 +80,7 @@ try {
   dolly: { n: 40, pose: i => mk(P0.p.clone().add(fwd(P0.q).multiplyScalar((20 * i) / 39)), P0.q) },
   strafe: { n: 40, pose: i => mk(P0.p.clone().add(side(P0.q).multiplyScalar((8 * i) / 39)), P0.q) },
   tilt: { n: 40, pose: i => mk(P0.p.clone(), P0.q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 25 * RAD * lerpTri(i, 39)))) },
+  park: { n: 4, pose: () => mk(P0.p.clone(), P0.q.clone()) }, /* no move: only the parked checks */
   stopgo: { n: 44, pose: i => mk(P0.p.clone(), yaw(P0.q, 1.5 * SG(i))) },
   lens: { n: 80, pose: i => mk(P0.p.clone(), P0.q.clone(), [35, 85, 135, F0][Math.min(3, Math.floor(i / 20))]) },
   relive: { n: 36, pose: () => null, hook: i => { if (i === 0) fs.setLq(false); if (i === 5) fs.setLq(true); } }
@@ -100,6 +102,7 @@ try {
  const L = LIMITS, report = { scene: name, w: W, h: H, rest: REST, limits: L, moves: {} }, rows = [];
  const write = (f, buf) => writeFileSync(resolve(outDir, f), buf);
 
+ if (EVAL) { await new Function('fs', `return (async () => { ${EVAL} })()`)(fs); await sleep(1500); await Promise.race([fs.lqReady?.(), sleep(90000)]); await run(40); say('eval done: ' + EVAL); }
  for (const mn of want) {
   const M = MOVES[mn], e0 = issues.length;
   say(`move ${mn} ...`);
@@ -148,6 +151,9 @@ try {
    for (const [k, ix] of idx.entries()) {
     let ref = settle[settle.length - 1];
     if (k < 2) { setPose(M.pose(ix)); await run(59); await frame(); ref = await grabF(); }
+    /* the moving picture is drawn small and stretched: give the reference the same softness, or every edge counts as a blotch */
+    const fr = imgs[ix].from;
+    if (fr) ref = fit(fit(ref, fr[0], fr[1]), ref.width, ref.height);
     bl.push({ at: [25, 60, 100][k], ref, ...blotch(imgs[ix], ref), ix });
    }
   }

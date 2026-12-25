@@ -294,13 +294,17 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
     const uv = screenUV;
     const vp = getViewPosition(uv, D(uv), PI);
     const pos = toW(vp);
-    const n = nW(uv);
+    const n = nW(uv).add(1e-6); /* sky pixels: a zero normal would NaN downstream */
     const vd = vp.z.negate();
-    const f = uv.mul(res).div(cell).sub(0.5);
+    /* the store was written after the previous frame's draw, so it is indexed by that frame's screen cells: look up at this pixel's previous position (passA's convention) */
+    const v = velocityNode.sample(uv).xy;
+    const f = uv.sub(vec2(v.x, v.y.negate()).mul(0.5)).mul(res).div(cell).sub(0.5);
     const b = floor(f);
     const fr = f.sub(b);
     const acc = vec3(0).toVar();
     const ws = float(0).toVar();
+    const acc2 = vec3(0).toVar(); /* relaxed set: bilinear x cosine only, so a failed plane test falls back to nearby light, not a fixed colour */
+    const ws2 = float(0).toVar();
     Loop(4, ({ i: k }) => {
       const o = vec2(k.toFloat().mod(2), floor(k.toFloat().div(2)));
       const qx = b.x.add(o.x);
@@ -310,17 +314,23 @@ export function screenProbes({ renderer, cam, depthNode, normalNode, colorNode, 
       const a0 = ld(sh, cx.mul(6).add(4), cy);
       const a1 = ld(sh, cx.mul(6).add(5), cy);
       const q = abs(dot(a1.xyz, pos.sub(a0.xyz))).div(vd.mul(0.04).add(0.04));
-      const wt = mix(fr.x.oneMinus(), fr.x, o.x)
-        .mul(mix(fr.y.oneMinus(), fr.y, o.y))
-        .mul(select(inGrid(qx, qy).and(a0.w.greaterThan(0.5)), exp(q.mul(q).negate()).mul(pow(max(dot(n, a1.xyz), 0), 4)), float(0)));
+      const bw = mix(fr.x.oneMinus(), fr.x, o.x).mul(mix(fr.y.oneMinus(), fr.y, o.y));
+      const okp = inGrid(qx, qy).and(a0.w.greaterThan(0.5));
+      const cs = max(dot(n, a1.xyz), 0);
+      const wt = bw.mul(select(okp, exp(q.mul(q).negate()).mul(pow(cs, 4)), float(0)));
+      const wt2 = bw.mul(select(okp, cs, float(0)));
       const c0 = ld(sh, cx.mul(6), cy).rgb;
       const c1 = ld(sh, cx.mul(6).add(1), cy).rgb;
       const c2 = ld(sh, cx.mul(6).add(2), cy).rgb;
       const c3 = ld(sh, cx.mul(6).add(3), cy).rgb;
-      acc.addAssign(max(ev(c0, c1, c2, c3, n), 0).mul(wt));
+      const e = max(ev(c0, c1, c2, c3, n), 0);
+      acc.addAssign(e.mul(wt));
       ws.addAssign(wt);
+      acc2.addAssign(e.mul(wt2));
+      ws2.addAssign(wt2);
     });
-    return mix(ambient, acc.div(max(ws, 1e-4)), smoothstep(0, 0.05, ws));
+    const g2 = mix(ambient, acc2.div(max(ws2, 1e-4)), smoothstep(0, 0.05, ws2));
+    return mix(g2, acc.div(max(ws, 1e-4)), smoothstep(0, 0.15, ws));
   })();
   /* L1 irradiance / PI: c0*Y0 + 2/3 * sum c1m*Y1m(n); a thin card: (1-k) E(n) + k E(-n) = c0 Y0 + (1-2k) odd */
   const node = gather((c0, c1, c2, c3, n) =>

@@ -7578,7 +7578,7 @@ const LQP = new Map(),
   for (const [k2, v] of LQPS) if (!v.refs && k2 !== k) LQPS.delete(k2);
   return LQPS.get(k) ?? (LQPS.set(k, {}), LQPS.get(k));
  },
- lqPipeNew = (cam, mv, qk, sc = LQM.scale, pk = '0:' + cam.uuid) => lqPipe({ renderer, scene, overlay, cam, sun, isCam: cam === pcam, gi: lqQ().gi !== false ? lqGi() : null, giReady: () => lqGiOk, sky: LQSKY, q: { gi: true, froxel: true, dof: true, sharpen: true, contact: true, fogblur: true, glare: S.art.glare > 0, ...lqQ(), ...(mv ? { fxy: sc, ...LQM.q } : {}), probeStore: qk ? null : lqStore(pk), scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)), ...(qk ? { traa: false, full: true, ...QK.q } : {}) } });
+ lqPipeNew = (cam, mv, qk, sc = LQM.scale, pk = '0:' + cam.uuid) => lqPipe({ renderer, scene, overlay, cam, sun, shot: () => anim.playing || anim.busy, isCam: cam === pcam, gi: lqQ().gi !== false ? lqGi() : null, giReady: () => lqGiOk, sky: LQSKY, q: { gi: true, froxel: true, dof: true, sharpen: true, contact: true, fogblur: true, glare: S.art.glare > 0, ...lqQ(), ...(mv ? { fxy: sc, ...LQM.q } : {}), probeStore: qk ? null : lqStore(pk), scale: Math.min(1, Math.max(0.5, S.render.lq.scale || 1)), ...(qk ? { traa: false, full: true, ...QK.q } : {}) } });
 function lqReset() {
  lqKey0 = JSON.stringify(S.render.lq);
  lqFog();

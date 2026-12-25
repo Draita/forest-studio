@@ -102,7 +102,7 @@ class MatSky extends THREE.Node {
  setup(builder) { return builder.material?.lqSky ?? float(1); }
 }
 const matSky = nodeObject(new MatSky());
-export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, gi = null, giReady = () => false, sky: SK = null }) {
+export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, gi = null, giReady = () => false, sky: SK = null, shot = () => true }) {
  const rp = new THREE.RenderPipeline(renderer);
  const sp = pass(scene, cam);
  const own = [sp]; /* nodes with render targets of their own: RenderPipeline.dispose only frees its last quad, so each rebuild (lens, size, a setting) left ~20 full-size targets on the GPU */
@@ -310,7 +310,9 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   /* the velocity is this frame's motion: the shutter's share of it is shutter / frame time. A fixed 30 fps assumed it, and Live, slower than that while the camera moves, smeared each frame's larger motion several times longer than the shutter */
   const sh = uniform(0).onRenderUpdate(() => {
    const t = performance.now();
-   sh.value = S.cam.shutter / Math.max(1 / 120, (t - t0) / 1000);
+   if (t - t0 < 4) return; /* a second draw of this graph in the same frame (warm-up, a mirror) measured a near-zero frame time: full blur */
+   /* shot(): the shutter belongs to the shot, so it shows while the timeline plays. A camera moved by hand smeared every frame: snow dragged through the trees, streaks along the move */
+   sh.value = shot() && S.cam.mbPrev !== false ? S.cam.shutter / Math.max(1 / 120, (t - t0) / 1000) : 0;
    t0 = t;
   });
   const cf = camFx({ cam, colorNode: rtt(n), depthNode: dp, velocityNode: vel.sample(screenUV).xy.mul(vec2(0.5, -0.5)) /* the MRT velocity is an NDC delta (TRAA converts it the same way) */, focusDist: fd, shutter: sh, fps: 1, samples: 12, coc, useDof: () => lqDof(renderer.domElement.width), own });

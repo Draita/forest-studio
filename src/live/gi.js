@@ -194,7 +194,7 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
   bilD = bil('dg_bilD', depRO, 'vec2f', '');
  // trilinear over the 8 probes around the biased point, weighted by facing, Chebyshev visibility and a crush of low weights (the paper's section 3.2)
  const sc = W`
-  fn dg_sc( c: u32, p: vec3f, n: vec3f, v: vec3f ) -> vec3f {
+  fn dg_sc( c: u32, p: vec3f, n: vec3f, v: vec3f ) -> vec4f {
    let k = ${cas}( c );
    let s = k.w;
    let b = vec3i( k.xyz );
@@ -205,6 +205,7 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
    let a = r - floor( r );
    var sum = vec3f( 0.0 );
    var ws = 0.0;
+   var tv = 0.0; /* share of the 8 corners that hold light: after a scroll the fresh slice is empty for some frames */
    for ( var q = 0; q < 8; q = q + 1 ) {
     let o = vec3i( q & 1, ( q >> 1 ) & 1, q >> 2 );
     let cell = b + clamp( i0 + o, vec3i( 0 ), d - vec3i( 1 ) );
@@ -229,10 +230,12 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
     w = max( w, 1e-6 );
     if ( w < 0.2 ) { w = w * w * w * 25.0; }
     w = w * tw;
+    tv = tv + tw;
     sum = sum + w * ${bilI}( pid * ${IRN * IRN}u, ${oe}( n ), ${IRN} );
     ws = ws + w;
    }
-   return sum / max( ws, 1e-4 );
+   /* w: how far to trust it. With every corner empty the sum is 0 (a black patch while the camera moves); with one or two left, a probe behind a wall decides alone */
+   return vec4f( sum / max( ws, 1e-4 ), smoothstep( 0.0, 0.5, tv ) );
   }
  `;
  // the finest cascade that holds the point one cell inside its edge, faded into the next coarser one over the last 2 cells
@@ -256,8 +259,16 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
      break;
     }
    }
-   var o = ${sc}( c, pos, n, view );
-   if ( c < 2u && f < 1.0 ) { o = mix( ${sc}( c + 1u, pos, n, view ), o, f ); }
+   let o4 = ${sc}( c, pos, n, view );
+   var o = o4.xyz;
+   /* a cascade whose probes here are not filled yet hands over to the next coarser one, and that one to the open sky */
+   if ( c < 2u ) {
+    let g = f * o4.w;
+    if ( g < 1.0 ) {
+     let b4 = ${sc}( c + 1u, pos, n, view );
+     o = mix( mix( open, b4.xyz, b4.w ), o, g );
+    }
+   } else { o = mix( open, o, o4.w ); }
    /* past the coarsest cascade (the 10 km world's far terrain, ~250 m+ out) no probe holds the point: fade to the open sky's irradiance for this normal instead of clamped edge probes (black) */
    if ( c == 2u ) { o = mix( open, o, smoothstep( -1.0, 1.0, mo ) ); }
    return mix( o, open, out );
@@ -416,8 +427,12 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
     a = a + select( vec3f( d, d * d, 0.0 ), rv.xyz, k < ${IRN * IRN}u ) * w;
     ws = ws + w;
    }
-   let res = a / max( ws, 1e-4 );
-   if ( any( res != res ) ) { return; }
+   var res = a / max( ws, 1e-4 );
+   if ( any( res != res ) ) {
+    if ( !h0 ) { return; }
+    /* a slot that just scrolled in must not keep the old cell's texel: dark and open instead */
+    res = select( vec3f( ms, ms * ms, 0.0 ), vec3f( 0.0 ), k < ${IRN * IRN}u );
+   }
    if ( k < ${IRN * IRN}u ) {
     let i = p * ${IRN * IRN}u + k;
     ${irrRW}[ i ] = vec4f( select( mix( res, ${irrRW}[ i ].xyz, h ), res, h0 ), 1.0 );

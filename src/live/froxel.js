@@ -180,7 +180,10 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
     return [[pass1(scat[1], scat[0]), pass2(scat[0])], [pass1(scat[0], scat[1]), pass2(scat[1])]];
   };
 
-  const prev = new THREE.Matrix4();
+  const prev = new THREE.Matrix4(); // this frame's view-projection
+  const prevM = new THREE.Matrix4(); // the one of this grid's last update
+  const COLD = 5;
+  let lastT = 0;
   const vpM = new THREE.Matrix4();
   const fr = new THREE.Frustum();
   const update = (c = cam) => {
@@ -227,14 +230,25 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
     sunCol.value.copy(sun.color).multiplyScalar(sun.intensity);
     shM.value.copy(shadow.shadow.matrix);
     shOn.value = +(shadow.castShadow && sun.visible);
-    prevVP.value.copy(prev);
-    ready.value = frame.value > 0 ? 1 : 0;
-    const [a, b] = cs[frame.value & 1];
-    renderer.compute(a);
-    renderer.compute(b);
-    first.value = 0; /* history off only for the first frame and the frame after a rebuild (first = 1 there): resetting it from frame === 0 above undid the rebuild's reset */
+    /* cold: a rebuilt grid or one idle for > 250 ms (the other pipeline drew meanwhile, xy differs so the two cannot share a grid): its history and prev matrix are stale, so a 0.9 blend of it flashed the fog at every hand-over.
+       Drop the history for the first pass, then run COLD-1 more with prev = this view (identity reprojection) so the jitter sequence averages in before the grid is shown. Cost: COLD compute pairs once per hand-over, never per frame */
+    const now = performance.now();
+    const cold = first.value > 0 || now - lastT > 250;
+    lastT = now;
     prev.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
-    frame.value++;
+    if (cold) {
+      first.value = 1;
+      prevVP.value.copy(prev);
+    } else prevVP.value.copy(prevM);
+    ready.value = frame.value > 0 ? 1 : 0;
+    for (let i = 0, n = cold ? COLD : 1; i < n; i++) {
+      const [a, b] = cs[frame.value & 1];
+      renderer.compute(a);
+      renderer.compute(b);
+      first.value = 0; /* history off only for the first frame and the frame after a rebuild (first = 1 there): resetting it from frame === 0 above undid the rebuild's reset */
+      frame.value++;
+    }
+    prevM.copy(prev);
   };
 
   // apply(colorNode, rawDepth?) -> fogged colour; rawDepth = non-linear depth at the pixel (lqPipe: depth.sample(screenUV)).

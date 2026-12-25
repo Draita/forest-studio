@@ -141,6 +141,9 @@ class TRAANode extends Node {
 		/* FS: drawing buffer size / frame size: a buffer a little larger than the frame (Live's moving pipeline, an exact half grid of the
 		   full one) extends the frustum past it instead of squeezing the frame into it */
 		this.fit = [ 1, 1 ];
+		/* FS: variance-clip gamma of a fully static pixel, and the pixel velocity at which that widening has faded out */
+		this.staticGamma = 3;
+		this.staticPx = 1;
 
 		this.useSubpixelCorrection = true;
 
@@ -591,7 +594,13 @@ class TRAANode extends Node {
 
 			// Perform neighborhood clipping/clamping. We use variance clipping here.
 
-			const varianceGamma = mix( 0.5, 1, motionFactor.oneMinus().pow2() ); // Reasonable gamma range is [0.75, 2]
+			let varianceGamma = mix( 0.5, 1, motionFactor.oneMinus().pow2() ); // Reasonable gamma range is [0.75, 2]
+			/* FS: parked camera: the box is built from the jittered 3x3, so a sub-pixel bright feature (strip, sign, snow edge) is in the box in
+			   some jitter frames only; at gamma 1 the converged history was clipped away whenever it was not, and the pixel followed the jitter
+			   forever. Widen the box with how static the pixel is (velocity under ~1 px, valid history); motionFactor is /128 so it cannot see this. */
+			const velPx = uvNode.sub( historyUV ).mul( textureSize ).length();
+			const staticAmt = velPx.mul( 1 / this.staticPx ).oneMinus().saturate().mul( hasValidHistory.select( 1, 0 ) );
+			varianceGamma = mix( varianceGamma, this.staticGamma, staticAmt );
 			const clippedHistoryColor = varianceClipping( positionTexel, currentColor, historyColor, varianceGamma );
 
 			// flicker reduction based on luminance weighing
