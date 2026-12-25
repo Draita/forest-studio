@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { cvs } from './lib/dom.js';
 import { uniform as tUni } from 'three/tsl';
-import { diffuseColor as tDiff, normalWorld as tNW, max as tMax, dot as tDot, float as tFloat, vec3 as tV3, materialRoughness, positionWorld, fwidth, length as tLen, smoothstep as tSS } from 'three/tsl';
+import { nodeObject as tNode, diffuseColor as tDiff, normalWorld as tNW, max as tMax, dot as tDot, float as tFloat, vec3 as tV3, materialRoughness, positionWorld, fwidth, length as tLen, smoothstep as tSS } from 'three/tsl';
 import { pinGlint } from './live/sparkle.js';
 import PAVE from './lib/paving.json' with { type: 'json' };
 import { bakeGroundNormal, GT_TILE } from './gen/terrain.js';
@@ -64,14 +64,20 @@ export const snowMat = new THREE.MeshPhysicalMaterial({
 const SSS = SN.sss;
 export const sunU = tUni(new THREE.Vector3(0, 1, 0));
 export const sunC = tUni(new THREE.Color());
-const sssW = tUni(new THREE.Vector3(...SN.sssWrap).multiplyScalar(SSS));
+/* Live's glow has one profile and one colour: with a wrap per channel (as Render has it, where light really scatters) the glow lost its red, then its green, then its blue as a slope turned from the sun, so shaded snow at 10 m stood in lilac and
+   blue-green patches with pale veins on every small ridge. The profile is their luminance: in the sun what the wrapped light has over the plain one, past the terminator a smooth tail. SN.glowTint: the hue of snow in open shade, luminance 1 */
+const sssK = SN.sssWrap.reduce((s, w, i) => s + ([0.2126, 0.7152, 0.0722][i] * w * SSS) / (1 + w * SSS), 0), sssE = Math.max(...SN.sssWrap) * SSS;
+/* the sun's visibility for the glow: a material may carry it as sssGate (the macro ground: the mountains' shadow grid, chunks.js). No sun, no glow */
+class SunGate extends THREE.Node {
+ static get type() { return 'SunGate'; }
+ constructor() { super('float'); }
+ setup(builder) { return builder.material.sssGate ?? tFloat(1); }
+}
 export const sssN = tDiff.rgb
   .mul(sunC)
-  .mul(
-   tMax(tDot(tNW, sunU).add(sssW), 0)
-    .div(sssW.add(1))
-    .sub(tMax(tDot(tNW, sunU), 0))
-  )
+  .mul(tV3(...SN.glowTint))
+  .mul(tMax(tDot(tNW, sunU), 0).oneMinus().mul(tMax(tDot(tNW, sunU).min(0).div(sssE).add(1), 0).pow(2)).mul(sssK))
+  .mul(tNode(new SunGate()))
   .div(Math.PI);
 const sssMat = m => ((m.userData.sss = SSS), (m.emissiveNode = sssN), m);
 /* Live sparkle on roof / prop snow (propmats.js snowClone, main.js lqMats): the terrain's glint (live/sparkle.js) at full density and 1.2 strength turned whole tilted roofs into

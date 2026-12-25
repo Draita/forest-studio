@@ -21,7 +21,7 @@ const photoOf = (f, srgb) => {
 };
 const bump = (n, p) => (h, k = 1) => { const { dFdx, dFdy } = tsl, sx = dFdx(p).normalize(), sy = dFdy(p).normalize(), r1 = sy.cross(n), r2 = n.cross(sx), det = sx.dot(r1); return det.abs().mul(n).sub(det.sign().mul(r1.mul(dFdx(h).mul(k)).add(r2.mul(dFdy(h).mul(k))))).normalize(); };
 /* patch = [[text, other text]] to try in chunks.js. scene = a scene file (tools/headless/scene.mjs): its sun and world settings; terms = names of nodes inside groundNodes to put out as well (w.run gives them under their name) */
-export async function world(root, { con, scene, terms = [], photo = false, patch = [], view = { tanV: 0.486, h: 799 } } = {}) {
+export async function world(root, { con, scene, terms = [], photo = false, patch = [], view = { tanV: 0.486, h: 799 }, vc = false } = {}) { /* vc: the mesh's vertex colour is an input (run({ vc })), else white */
  const SUN = { ...SUN0, ...(scene?.s?.sun ?? {}) };
  const U = f => import(pathToFileURL(path.join(root, 'src/macro', f)).href), J = f => JSON.parse(fs.readFileSync(path.join(root, 'src/macro/presets', f), 'utf8'));
  const [H, SM, CV, SH, FI, RL, FC, TR, FCo] = await Promise.all(['height.js', 'sample.js', 'canopy.js', 'shadow.js', 'fine.js', 'riverLine.js', 'farShadowCore.js', 'trees.js', 'forestCore.js'].map(U)), UT = await import(pathToFileURL(path.join(root, 'src/lib/util.js')).href);
@@ -43,7 +43,7 @@ export async function world(root, { con, scene, terms = [], photo = false, patch
  const SPJ = JSON.parse(fs.readFileSync(path.join(root, 'src/gen/forestSpecies.json'), 'utf8')).species, YH = JSON.parse(fs.readFileSync(path.join(root, 'src/gen/treeForms.json'), 'utf8')).young, CRJ = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../../src/macro/presets/crowns.json'), 'utf8')).shapes;
  const crowns = Array.from({ length: 19 }, (_, s) => ({ H: s === YH.shape ? YH.height : Object.values(SPJ)[s > 14 ? 0 : (s / 3) | 0].real, w: s === 15 || s === 16 ? CRJ[2].w.map(v => v * 0.4) : (CRJ[s] ?? CRJ[s - (s % 3)]).w }));
  const uni = tsl.uniform, nW = input('nw', 3), PW = input('p', 3), noop = () => {};
- const base = { ...tsl, THREE: T, positionWorld: PW, normalWorld: nW, cameraPosition: camP, cameraViewMatrix: { mul: v => v }, materialColor: tsl.vec3(1, 1, 1), materialNormal: nW, materialClearcoat: tsl.float(0), attribute: (n, t) => (t === 'float' ? tsl.float(1) : tsl.vec3(0, 0, 0)), vertexColor: () => tsl.vec3(1, 1, 1),
+ const base = { ...tsl, THREE: T, positionWorld: PW, normalWorld: nW, cameraPosition: camP, cameraViewMatrix: { mul: v => v }, materialColor: tsl.vec3(1, 1, 1), materialNormal: nW, materialClearcoat: tsl.float(0), attribute: (n, t) => (t === 'float' ? tsl.float(1) : tsl.vec3(0, 0, 0)), vertexColor: () => (vc ? input('vc', 3) : tsl.vec3(1, 1, 1)),
   bumpMap: photo ? bump(nW, PW) : () => nW, transformNormalToView: v => v.normalize(), cameraProjectionMatrix: { element: () => tsl.vec4(0, uni(1 / cam.tanV), 0, 0) }, screenSize: tsl.vec2(cam.h * 1.5, cam.h), 
   macro, mx, onMacro: noop, onShade: noop, onCrowns: noop, CROWNS: CV.CROWNS, CM: CV.CM, SIDE: CV.SIDE, REACH: CV.REACH, NF: FI.NF, FCELL: FI.FCELL, FR: FI.FR, blur: FI.blur, N: H.N, HALF: H.HALF, CELL: H.CELL, plain: H.plain, bakeField: RL.bakeField, FS: FCo.FS ?? FC.FS, LOD, LOOK, sstep: UT.sstep,
   sssN: tsl.vec3(0, 0, 0), sunU: tsl.vec3(...sun), shadowK: uni(1 - (1 - LOOK.shadow) * Math.min(1, SUN.intensity)), AS: { sun: SUN, wind: { dir: 0 } }, sun: { target: { position: new THREE.Vector3() } }, MF: { lyr: null }, ASSETS: '',
@@ -86,8 +86,8 @@ export function heights(w) {
  const n = 2001, h = w.g.hf, L0 = w.W.L0;
  return (x, z) => { const u = (x + w.wx + 5000) / 5, v = (z + w.wz + 5000) / 5; if (u < 0 || v < 0 || u >= n - 1 || v >= n - 1) return -1e9; const i = u | 0, j = v | 0, a = u - i, b = v - j, c = j * n + i; return (h[c] * (1 - a) + h[c + 1] * a) * (1 - b) + (h[c + n] * (1 - a) + h[c + n + 1] * a) * b - L0; };
 }
-export function march(M, o, d, far = 11000) {
- for (let t = 60, st; t < far; t += st) { st = Math.max(3, t * 0.0025); if (o[1] + d[1] * (t + st) < M(o[0] + d[0] * (t + st), o[2] + d[2] * (t + st))) { let a = t, b = t + st; for (let q = 0; q < 10; q++) { const m = (a + b) / 2; if (o[1] + d[1] * m < M(o[0] + d[0] * m, o[2] + d[2] * m)) b = m; else a = m; } return b; } }
+export function march(M, o, d, far = 11000, from = 60) {
+ for (let t = from, st; t < far; t += st) { st = Math.max(3, t * 0.0025); if (o[1] + d[1] * (t + st) < M(o[0] + d[0] * (t + st), o[2] + d[2] * (t + st))) { let a = t, b = t + st; for (let q = 0; q < 10; q++) { const m = (a + b) / 2; if (o[1] + d[1] * m < M(o[0] + d[0] * m, o[2] + d[2] * m)) b = m; else a = m; } return b; } }
  return 0;
 }
 /* shade pixels: list of [t (hit distance), ray, ray right, ray down]; the two neighbour lanes lie where their rays meet the tangent plane. The mesh's normal is taken over e m. Returns Float32Array(n * 8): colour, normal, water, paint; .cov = the share of painted crown (world() with terms: ['cov']) */
