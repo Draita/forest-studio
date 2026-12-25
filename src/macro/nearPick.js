@@ -9,7 +9,7 @@ const SLACK = 8; /* m: the camera moves up to 8 m or turns 0.08 rad (6 m at the 
 const byD = (a, c) => a[2] - c[2];
 export function pickNear(shapes, o) {
  const { x: cx, z: cz, planes, sun, max, maxCast = 0 } = o, R2 = o.R * o.R, N2 = o.near * o.near, seen = [], cast = [], light = [], S = sun && sun.d[1] > 0.02 ? sun : null;
- const inside = (x, y, z, r) => planes.every(p => p[0] * x + p[1] * y + p[2] * z + p[3] >= -r);
+ const inside = (x, y, z, r) => planes.every(p => p[0] * x + p[1] * y + p[2] * z + p[3] >= -r), mir = o.mirror ?? null; // mir: the reflected views of the water in view (forest.js): a tree only a mirror sees is taken like a caster: the cheapest mesh
  for (const { s, b, end, h, light: li } of shapes)
   for (let i = 0; i < end; i++) {
    const w = b[i * 4 + 3];
@@ -18,8 +18,10 @@ export function pickNear(shapes, o) {
    if (d2 > R2) continue;
    const see = d2 <= N2 || inside(x, y + 10, z, 48);
    if (see) seen.push([s, i, d2, false]);
+   const ms = !see && mir && mir.some(m => m.every(p => p[0] * x + p[1] * (y + 10) + p[2] * z + p[3] >= -48));
+   if (ms) cast.push([s, i, d2, true, true]);
    if (li) { if (S && casts(x, y, z, h(w), S, planes)) light.push([s, i, d2]); continue; }
-   if (!see && S && casts(x, y, z, h(w), S, planes)) cast.push([s, i, d2, true]);
+   if (!see && !ms && S && casts(x, y, z, h(w), S, planes)) cast.push([s, i, d2, true]);
   }
  const cut = seen.length >= max;
  if (seen.length > max) seen.sort(byD).length = max;

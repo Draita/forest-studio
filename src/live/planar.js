@@ -8,6 +8,7 @@ import { fcK, fdK } from './pipe.js';
 import { scene } from '../view.js';
 import { S } from '../state.js';
 import { LK, LKG } from '../water.js';
+import { macroForest } from '../macro/forest.js';
 
 let REF = [];
 const hid = []; /* the meshes hidden for the mirrors' draws, found once a frame */
@@ -21,6 +22,7 @@ export function planarSet(on, mat) {
   r.dispose();
  });
  REF = [];
+ macroForest.setMirrors([], []); /* the macro forest keeps what the mirrors see only while they are on and their water is in view */
  EM = new Set();
  ICE.forEach(m => {
   m.emissiveNode = null;
@@ -28,12 +30,14 @@ export function planarSet(on, mat) {
   m.needsUpdate = true;
  });
  ICE = [];
- const hs = new Map();
+ const hs = new Map(),
+  wb = []; /* the boxes of the water meshes: the mirror's trees are kept only while one of them is in the main view */
  if (on)
   scene.traverse(o => {
    if (o.isMesh && o.visible && o.material === mat) {
     /* weight = water area (m2): the painted lakes are one mesh over all their levels, so each lake counts at its own level */
     const b = new THREE.Box3().setFromObject(o);
+    wb.push(b);
     const L = o.parent === LKG ? LK.lakes.map(l => [l.y, l.cells.length * 9]) : [[b.max.y, (b.max.x - b.min.x) * (b.max.z - b.min.z)]];
     L.forEach(([h, w]) => {
      const y = Math.round(h * 20) / 20;
@@ -52,6 +56,7 @@ export function planarSet(on, mat) {
  delete mat.lqSSR;
  mat.needsUpdate = true;
  if (!H.length) return;
+ macroForest.setMirrors(H, wb);
  const rk = uniform(0.06).onRenderUpdate(() => (rk.value = mat.normalScale.x * 3)); /* follows the Ripples slider (normalScale .02 -> .06) */
  const ripple = texture(mat.normalMap).xy.sub(0.5).mul(rk); /* the example's floorNormalOffset: normal map nudges the mirror uv */
  const R = H.map(h => {
