@@ -7,7 +7,7 @@
 import * as THREE from 'three/webgpu';
 import { Fn, If, vec2, vec3, vec4, float, mix, smoothstep, texture, uniform, mx_noise_float, sqrt, cameraPosition, normalWorld, positionWorld, vertexColor, materialColor } from 'three/tsl';
 import { macro, onMacro } from './world.js';
-import { CHUNK, buildChunk } from './forestCore.js';
+import { buildChunk, treesFrom } from './forestCore.js';
 import { riverEdge } from './riverNear.js';
 import { S as AS } from '../state.js';
 import { winOpt } from './rockMesh.js';
@@ -64,18 +64,21 @@ const gen = () => {
  if (key !== cacheKey) { cache = new Map(); cacheKey = key; }
  return gw;
 };
-function treesNear(cx, cz, R, gw) {
- const w = macro.world, world = { ...w, fill: !!gw, windDir: ((AS.wind?.dir ?? 0) * Math.PI) / 180 }, out = [];
- for (let ix = Math.floor((cx - R) / CHUNK); ix <= Math.floor((cx + R) / CHUNK); ix++)
-  for (let iz = Math.floor((cz - R) / CHUNK); iz <= Math.floor((cz + R) / CHUNK); iz++) {
-   const k = ix + ',' + iz;
-   let c = cache.get(k);
-   if (!c) { c = buildChunk(world, macro.S, ix, iz, E); cache.set(k, c); if (cache.size > 24) cache.delete(cache.keys().next().value); }
-   for (let i = 0; i < c.n; i++) {
-    const x = c.data[i * 4], z = c.data[i * 4 + 2], kk = Math.floor(c.data[i * 4 + 3] / 512) / 600;
-    if (Math.abs(x - cx) < R && Math.abs(z - cz) < R && (!gw || !gw.keep.some(([a, b, r]) => (x - a) ** 2 + (z - b) ** 2 < r * r))) out.push([x, z, kk]);
-   }
-  }
+/* the forest's own loaded chunks (forest.js floorTrees hands them over): the litter reads the trees from them and never plants a chunk on the main thread. A chunk the forest's workers have not delivered yet
+   is left out and `lacks` makes floorFollow rebuild the field when the forest has loaded more (same result as the planting once all of them are in: the same buildChunk, the worker's, before the window fit) */
+let src = null, lacks = false, seen = -1;
+export const floorTrees = (get, size) => (src = get ? { get, size } : null);
+export function treesNear(cx, cz, R, gw) {
+ const w = macro.world, world = { ...w, fill: !!gw, windDir: ((AS.wind?.dir ?? 0) * Math.PI) / 180 };
+ const get = src ? (ix, iz) => { const c = src.get(ix, iz); return c && { n: c.n, data: c.o ?? c.data }; } : (ix, iz) => {
+  const k = ix + ',' + iz;
+  let c = cache.get(k);
+  if (!c) { c = buildChunk(world, macro.S, ix, iz, E); cache.set(k, c); if (cache.size > 24) cache.delete(cache.keys().next().value); }
+  return c;
+ };
+ const out = treesFrom(get, cx, cz, R, gw?.keep);
+ lacks = out.miss > 0;
+ seen = src ? src.size() : -1;
  return out;
 }
 /* the field round (cx, cz) (scene coordinates). Call when the camera has moved MOVE m, the world changed, or Render mode starts. */
@@ -102,7 +105,7 @@ export function floorUpdate(cx, cz) {
 export function floorFollow(cam) {
  if (!macro.S || !macro.world?.on) return false;
  const { x, z } = cam.position;
- if (at && ver === macro.ver && Math.hypot(x - at[0], z - at[1]) <= MOVE) return false;
+ if (at && ver === macro.ver && Math.hypot(x - at[0], z - at[1]) <= MOVE && !(lacks && src && src.size() !== seen)) return false;
  floorUpdate(x, z);
  return true;
 }

@@ -280,3 +280,20 @@ export function freezeWindowTrees(world, S, objs = [], cap = 6000) {
  }
  return out;
 }
+
+/* the trees [x, z, size] within R of (cx, cz) from the chunks get(ix, iz) hands over (a record { n, data } or falsy = not loaded: left out, `miss` counts them), minus those inside a keep circle [a, b, r] (floor.js) */
+export function treesFrom(get, cx, cz, R, keep) {
+ const out = [];
+ let miss = 0;
+ for (let ix = Math.floor((cx - R) / CHUNK); ix <= Math.floor((cx + R) / CHUNK); ix++)
+  for (let iz = Math.floor((cz - R) / CHUNK); iz <= Math.floor((cz + R) / CHUNK); iz++) {
+   const c = get(ix, iz);
+   if (!c) { miss++; continue; }
+   for (let i = 0; i < c.n; i++) {
+    const x = c.data[i * 4], z = c.data[i * 4 + 2], kk = Math.floor(c.data[i * 4 + 3] / 512) / 600;
+    if (Math.abs(x - cx) < R && Math.abs(z - cz) < R && (!keep || !keep.some(([a, b, r]) => (x - a) ** 2 + (z - b) ** 2 < r * r))) out.push([x, z, kk]);
+   }
+  }
+ out.miss = miss;
+ return out;
+}
