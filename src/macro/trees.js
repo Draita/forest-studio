@@ -23,7 +23,8 @@ export const SHAPE_OPEN = FORMS.open.shape,
 export const variantOf = shape => (shape === SHAPE_OPEN ? FORMS.open.variant : shape === SHAPE_YOUNG ? FORMS.young.variant : shape % SHAPES_PER_SPECIES); // the shape's index in its window layer (pts[6])
 export const SLEND = yi => 0.88 + 0.24 * fr(yi * 0.6180339 + 0.31); // slenderness of a tree from its quantised yaw (0-511): the width factor of its crown, the same in the chunk instances, the impostors and the window layers
 export const LEAN = yi => (fr(yi * 0.5698402909 + 0.43) - 0.5) * 0.1; // the lean of a tree in rad (+-2.9 deg) towards (-sin yaw, cos yaw), yaw = yi / 512 x TAU: the window layers' pts[5], the near meshes and the impostors
-export const TONE = yi => 0.95 + 0.1 * fr(yi * 0.7548776662 + 0.17); // the tone of a tree's crown, +-5 %
+export const TONE = yi => 0.88 + 0.24 * fr(yi * 0.7548776662 + 0.17); // the tone (lightness) of a tree's crown, +-12 %: neighbours differ, a stand does not read as one mass
+export const TONEB = yi => 0.97 + 0.06 * fr(yi * 0.3819660113 + 0.61); // a little hue: the blue share of a crown, +-3 %
 const PAD = 6.5; // birch group radius: survivors this far outside the chunk can still spawn children inside it
 const BPAD = 5; // cells beyond the survivor pad, enough to see every blocker (7 m spacing max)
 const CELL = 2;
@@ -131,6 +132,7 @@ export const trackAt = (x, z, s, aspDeg, slope) => {
 };
 /* the slope the forest mask reads: over 60 m (a 20 m grid's slope jumps from cell to cell where the ground sits at one angle, and the threshold then flipped per cell: a lattice of dots) */
 export const slopeSm = (S, x, z) => Math.hypot(S.M(x + 30, z) - S.M(x - 30, z), S.M(x, z + 30) - S.M(x, z - 30)) / 60;
+const BANKJ = 5; // m: the bank's stand edge wanders by this much (low-frequency noise on the water distance), else a straight bank gave a ruler-straight stand edge
 export const groundOk = (water, slope, rock, av, b, alder, tr = 0) => {
  const m = (alder ? ss(1, 2.5, water) : ss(2, 5.5, water)) * (1 - ss(0.75 + BELT.slope[0] * b, 0.97 + BELT.slope[1] * b, slope)) * (1 - ss(0.4 + BELT.rock * b, 0.7 + BELT.rock * b, rock)) * (1 - ss(0.3 + BELT.av * b, 0.6 + BELT.av * b, av));
  // in a belt broken rock and short steep pitches between the trees do not end the forest: a floor under the water, true cliff and track tests
@@ -142,7 +144,7 @@ export const tAt = (x, z, s, o, S) => {
  standLite(x, z, s, false, o);
  const asp = S ? S.aspect(x, z) : 0, sl = S ? slopeSm(S, x, z) : 0, b = S ? beltAt(x, z, s, Math.cos((asp * Math.PI) / 180)) : 0, t = ss(STB[0], STB[1], Math.max(clump(x, z, s) * o[1] * (1 - 0.97 * o[2]), b * BELT.q * (1 - BELT.gl * o[2])));
  // the ground the forest stops at as well: water, rock and steep faces end a stand as sharply as a glade (chunkTrees mk)
- return S ? t * groundOk(S.water(x, z), sl, S.rock(x, z), 0, b, false, trackAt(x, z, s, asp, sl)) : t;
+ return S ? t * groundOk(S.water(x, z) + BANKJ * vn(x / 20 + 5, z / 20, s + 31), sl, S.rock(x, z), 0, b, false, trackAt(x, z, s, asp, sl)) : t;
 };
 // the rest of the stand density factor (extra, <= KX): gullies (concave channels on steep ground), hollows denser, the treeline dissolving into clumps; cv: shelter()'s curvature at 70 m
 export function standFull(S, x, z, s, flat, TL, aT, slope, cv, isK, dpatch, gl, o) { // o = [extra, hollow, ridge, treeline share]
@@ -239,7 +241,7 @@ export function chunkTrees(world, S, x0, z0, size) {
    const isK = fr(uSp * 53.1) * zf < kr * TLZ.krummholz * fade;
    const sp = isK ? 0 : pickSpecies(uSp, aEff, water, burn);
    // edges of contrast: water, rock/steep and avalanche gullies cut p to 0 over 3-6 m; meadows by noise
-   const slm = flat ? slope : slopeSm(S, x, z), mk = groundOk(water, slm, rock, av, bb, sp === 4, flat ? 0 : trackAt(x, z, s, asp, slm));
+   const slm = flat ? slope : slopeSm(S, x, z), mk = groundOk(water + BANKJ * vn(x / 20 + 5, z / 20, s + 31), slm, rock, av, bb, sp === 4, flat ? 0 : trackAt(x, z, s, asp, slm));
    // gullies: concave channels on steep ground carry no trees (snow slides down them); hollows and lower slopes are denser, ridges thinner
    let pn = Math.max(c, BELT.c * bb);
    if (wt) pn *= 1 - DIS.windthrow.cut * ss(DIS.windthrow.band[0], DIS.windthrow.band[1], fbm((Math.cos(windDir) * x + Math.sin(windDir) * z) / DIS.windthrow.along, (-Math.sin(windDir) * x + Math.cos(windDir) * z) / DIS.windthrow.across, 83 + s));

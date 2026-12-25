@@ -9,11 +9,12 @@
    skyK fades in over FADE ms once the worker has the grid (1 until then = no occlusion) and is 0 with globalThis.fs.noSkyBake (the before / after pictures).
    Never in the path tracer (tr): it traces the sky itself. */
 import * as THREE from 'three/webgpu';
-import { texture, vec2, float, uniform, mix, positionWorld, max, textureLoad, ivec2 } from 'three/tsl';
+import { texture, vec2, vec3, float, uniform, mix, positionWorld, max, textureLoad, ivec2 } from 'three/tsl';
 import { skyPyramid, skyAt } from './skyview.js';
 import { HALF } from './height.js';
 import { onSky, macro } from './world.js';
 import { S } from '../state.js';
+import { FE } from './farEdge.js';
 
 export const SK = {
  mean: 0.93, /* the world's mean sky view (macro-skyview-check: 0.929), what the ring past 5 km uses */
@@ -98,4 +99,14 @@ export const groundSky = P => skyOcc(skyTexPoint(P.x.add(offX), P.z.add(offZ)), 
 export const treeSky = (base, hv) => {
  const s = skyOcc(skyTexAt(base.x.add(offX), base.z.add(offZ)));
  return float(1).sub(float(1).sub(s).mul(skyShare).mul(float(1).sub(hv.mul(0.7).clamp(0, 1))));
+};
+
+/* The snow's bounce on a conifer crown (the same in the near meshes, the middle level and the far cards, so nothing jumps at the hand-over). A needle on a vertical surface sees half sky and half snow lit by that sky:
+   the snow adds snowAlbedo x 0.5 x the sky light x the sky view there, as an emissive term of the crown's own albedo (no sun in it: the sunlit side gains only this much). 0 outside the 10 km world (FE.on): the city, other scenes and bare ground
+   keep their result exactly. Part of it is neutral (needles scatter grey off their sheen, so the green of the lit crown thins towards the traced picture's grey). */
+const BOUNCE = 0.8 * 0.5, GREY = 0.35;
+const bounceK = uniform(0).onRenderUpdate(() => (bounceK.value = FE.on.value * BOUNCE * S.sky.intensity));
+export const crownBounce = alb => {
+ const l = alb.dot(vec3(0.2126, 0.7152, 0.0722));
+ return mix(alb, vec3(l), GREY).mul(skyTexAt(positionWorld.x.add(offX), positionWorld.z.add(offZ)).mul(bounceK));
 };
