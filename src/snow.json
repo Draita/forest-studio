@@ -3,6 +3,7 @@
  "material": { "color": "#fbfcfd", "roughness": 0.85, "sheen": 0.35, "sheenRoughness": 0.7, "sheenColor": "#dde8f3", "clearcoat": 1, "clearcoatRoughness": 1 },
  "sss": 0.6,
  "sssWrap": [0.2, 0.45, 0.8],
+ "glowTint": [0.893, 1.012, 1.191],
  "repeat": { "normal": 75, "crystal": 600, "albedo": 20 },
  "relief": { "ripple": 0.0003, "sastrugi": 0.02, "sastrugiFine": 0.004, "drifts": 0.03, "norm": 0.055 }
 }
