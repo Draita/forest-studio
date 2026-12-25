@@ -32,32 +32,42 @@ export const tex = (d, u, v) => {
 const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 export const coverAt = (d, x, z) => sstep(0.47, 0.62, tex(d, x / CLT, z / CLT));
 /* base and top (scene y) at a scene xz; c0, c1 = the nominal band, vo = the valley offset there; flat = the old two planes */
-export const boundsAt = (d, x, z, c0, c1, vo = 0, flat = false) => {
+export const boundsAt = (d, x, z, c0, c1, vo = 0, flat = false, soft = 0) => {
  if (flat) return [c0, c1];
- const w = (_, a) => (tex(d, (x / CLT) * a[2] + a[0], (z / CLT) * a[2] + a[1]) - 0.5) * a[3] * 2;
+ const w = (_, a) => (tex(d, (x / CLT) * a[2] + a[0], (z / CLT) * a[2] + a[1]) - 0.5) * a[3] * 2 * (1 - soft);
  const b0 = c0 + w(0, WAVE.b1) + w(0, WAVE.b2) + WAVE.vb * vo, b1 = Math.max(b0 + WAVE.minThick, c1 + w(0, WAVE.t1) + w(0, WAVE.t2) + WAVE.vt * vo);
  return [b0, b1];
 };
 
-/* The optical depth of the band along a ray from t = tF to tE (m), by NSEG segments spaced as ((k / n) ^ 1.5): in each, the exact mean profile of a planar band (F(t) = 2t^2 - 4t^3/3 over the segment's height span)
-   with the base and top, the cover and the valley offset taken at the segment's middle. No term depends on the ray's elevation alone: where the ray meets the terrain or leaves the band is read from the
-   place's own base and top. Far segments fade out over 15 - 60 km (a ray past 60 km carries nothing), so a sky ray has no cap that would show as a line at one elevation. src/live/pipe.js has the TSL twin. */
-export const NSEG = 6, FADE0 = 15000, FADE1 = 60000;
+export const NSEG = 6, FADE0 = 15000, FADE1 = 60000, PAT0 = 1500, PAT1 = 6000, WLO = 430, WHI = 580;
 const Fc = t => 2 * t * t - (4 / 3) * t * t * t, cl = (v, a, b) => Math.min(b, Math.max(a, v));
-export const tailOD = (D, cam, d, tF, tE, c0, c1, voAt, CLD, flat = false) => {
+const sst = (a, b, x) => { const t = cl((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+export const coverMean = d => { let s = 0; for (const v of d) s += sst(0.47, 0.62, v); return s / d.length; };
+/* the lowest base and highest top the band can have anywhere (scene y): the nominal band, the waves' extremes (WLO, WHI) and the land's low-pass range (voLo, voHi = lowest / highest low-pass minus the one at the camera target) */
+export const bandRange = (c0, c1, voLo, voHi) => [c0 - WLO + WAVE.vb * Math.min(voLo, 0), c1 + WHI + WAVE.vt * Math.max(voHi, 0)];
+/* a ray's part inside [lo, hi] (scene y), clipped to [t0, t1]: [s0, s1], s1 = s0 when it never meets the range */
+export const clipBand = (camY, dy, t0, t1, lo, hi) => {
+ const dd = Math.abs(dy) < 1e-4 ? (dy < 0 ? -1e-4 : 1e-4) : dy, u0 = (lo - camY) / dd, u1 = (hi - camY) / dd, s0 = Math.max(t0, Math.min(u0, u1)), s1 = Math.max(s0, Math.min(t1, Math.max(u0, u1)));
+ return [s0, s1];
+};
+/* The optical depth of the band along a ray from tF to tE (m): first the ray's part inside the band's highest and lowest possible place (clipBand), then NSEG segments over that part only ((k / n) ^ 1.5), each with the exact
+   mean profile of a planar band over its height span, the base, top, cover and valley offset at its middle. A segment much longer than the cover's pattern (PAT0 .. PAT1, ~1.5 - 6 km) must not let one sample decide:
+   its cover goes to the mean cover and its waves to zero by length. Far segments fade out over 15 - 60 km. src/live/pipe.js has the TSL twin (cloudOD). */
+export const tailOD = (D, cam, d, tF, tE, c0, c1, voAt, CLD, yr, flat = false, cmean = 0.33, legacy = false) => {
+ const [s0, s1] = clipBand(cam[1], d[1], tF, tE, yr[0], yr[1]);
  let od = 0;
  for (let k = 0; k < NSEG; k++) {
-  const ta0 = tF + (tE - tF) * Math.pow(k / NSEG, 1.5), tb0 = tF + (tE - tF) * Math.pow((k + 1) / NSEG, 1.5), tm = (ta0 + tb0) / 2, x = cam[0] + d[0] * tm, z = cam[2] + d[2] * tm;
+  const ta0 = s0 + (s1 - s0) * Math.pow(k / NSEG, 1.5), tb0 = s0 + (s1 - s0) * Math.pow((k + 1) / NSEG, 1.5), tm = (ta0 + tb0) / 2, x = cam[0] + d[0] * tm, z = cam[2] + d[2] * tm, soft = legacy ? 0 : sst(PAT0, PAT1, tb0 - ta0);
   const ya = cam[1] + d[1] * ta0, yb = cam[1] + d[1] * tb0, m = (ya + yb) / 2, hh = Math.max(Math.abs(yb - ya) / 2, 0.5);
-  const [b0, b1] = boundsAt(D, x, z, c0, c1, voAt(x, z), flat), bw = b1 - b0, ta = cl((m - hh - b0) / bw, 0, 1), tb = cl((m + hh - b0) / bw, 0, 1);
-  const fade = 1 - cl((tm - FADE0) / (FADE1 - FADE0), 0, 1);
-  od += CLD * (Fc(tb) - Fc(ta)) * bw / (hh * 2) * coverAt(D, x, z) * fade * (tb0 - ta0);
+  const [b0, b1] = boundsAt(D, x, z, c0, c1, voAt(x, z), flat, soft), bw = b1 - b0, ta = cl((m - hh - b0) / bw, 0, 1), tb = cl((m + hh - b0) / bw, 0, 1);
+  const fade = 1 - cl((tm - FADE0) / (FADE1 - FADE0), 0, 1), cov = coverAt(D, x, z) * (1 - soft) + cmean * soft;
+  od += CLD * (Fc(tb) - Fc(ta)) * bw / (hh * 2) * cov * fade * (tb0 - ta0);
  }
  return od;
 };
-
 /* The land beyond the 10 km square (the horizon ring, macro/horizon.js ringH) as a low-pass on a coarse grid, so the band clings to the far ranges too (the near valley texture is clamped at the square's edge:
    there the base was a plane again and showed as a level line across every far range). FN^2 texels over +-FH, two box passes of radius 2 (about 4 km). Altitude (not minus L0). */
+export const FARK = 0.4; /* the far land lifts the band 0.4 x as much as the near land: with the full lift the base stood 1 - 2 km above the nominal over the far ranges and cloud showed high in the sky */
 export const FN = 128, FH = 60000, FB0 = 4500, FB1 = 6000;
 export const buildFar = (hz, g, wx, wz) => {
  const o = new Float32Array(FN * FN), t = new Float32Array(FN * FN), c = FH * 2 / FN;
