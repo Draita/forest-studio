@@ -170,7 +170,7 @@ for (const cov of [0.6, 0.3, 0.9]) {
  const g = { N: 60, CELL: 40, HALF: 1200, STRIDE: 5 }, data = new Uint8Array(60 * 60 * 4), w2 = { ...W, wx: 0, wz: 0 }, job = canopyJob(data, g);
  for (const [st, j0, j1] of job.q) job.put(st, j0, canopyRows(w2, Sm, st, j0, j1, g));
  let mism = 0;
- for (let j = 0; j < 60; j += 7) for (let i = 0; i < 60; i += 7) { const c = canopyAt(w2, Sm, -1200 + (i + 0.5) * 40, -1200 + (j + 0.5) * 40), o = (j * 60 + i) * 4; if (Math.abs(data[o + 1] - Math.round(c.cover * 255)) > 1 || Math.abs(data[o + 2] - Math.round(c.con * 255)) > 1) mism++; }
+ for (let j = 0; j < 60; j += 7) for (let i = 0; i < 60; i += 7) { const c = canopyAt(w2, Sm, -1200 + (i + 0.5) * 40, -1200 + (j + 0.5) * 40), o = (j * 60 + i) * 4; if (Math.abs(data[o + 1] - Math.round(c.plan * 255)) > 1 || Math.abs(data[o + 2] - Math.round(c.con * 255)) > 1) mism++; }
  ok(job.left === 0 && mism === 0 && data.some((v, i) => i % 4 === 1 && v > 100) && data.every((v, i) => i % 4 !== 0 || v === 0), `canopy map job: ${mism} texels differ from canopyAt, R channel untouched`);
 }
 const bare = canopyAt({ ...W, treeline: 300 }, Sm, 100, 100);
