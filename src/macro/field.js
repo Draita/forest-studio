@@ -24,7 +24,7 @@ export const blend = (T, x, z, hd) => {
   const gm = (px, pz) => [(MF.M(px + 8, pz) - MF.M(px - 8, pz)) / 16, (MF.M(px, pz + 8) - MF.M(px, pz - 8)) / 16];
   const dm = detailH(x, z, m, Math.hypot(gx, gz), (T.seed | 0) + 5, gx, gz, 8, 1, gm, 120, 30, 0.08, 0.4); /* 50-170 m spurs and gullies on the gentle slopes the rock detail skips (the foreground was one smooth pillow) */
   /* on gentle ground the spurs and gullies stay within about 4 m of M (they were up to 15 m: round pillows 10 m over the macro ground at the window); steeper ground keeps them whole */
-  const gen = 1 - sstep(.3, .5, Math.hypot(gx, gz)), dmc = dm + gen * (4.2 * Math.tanh(dm / 4.2) - dm);
+  const gen = 1 - sstep(.9, 1.2, Math.hypot(gx, gz)), dmc = dm + gen * (2 * Math.tanh(dm / 2) - dm); /* snow ground (under 42 degrees) stays within about 3 m of M (spurs 2 m, gullies 3 m): the world's chunks do not carry this term, and above 4 m it stood as 12-17 m humps with 70 degree walls on the valley sides (K export, (-6,-222)); only faces steeper than 50 degrees (rock) keep it whole */
   dt += dmc + gulleyH(x, z, Math.hypot(gx, gz), (T.seed | 0) + 11, gm, 50, 3);
   if (w <= 0) return m;
   /* beside a macro river the rock detail fades out towards the bank: the carve's 35 degree slump from the water edge is the bank, and detail added on top of it stood up as a 2-6 m wall (the cut cube at the K bend) */
