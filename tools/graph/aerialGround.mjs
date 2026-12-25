@@ -3,6 +3,7 @@
    Left out: the rock and snow photos (their mean), the forest floor near the camera (floor.js), the baked sky view (1), snow glow, coat and sheen. */
 import fs from 'fs';
 import os from 'os';
+import v8 from 'v8';
 import path from 'path';
 import { pathToFileURL } from 'url';
 import * as THREE from 'three';
@@ -19,24 +20,28 @@ export async function world(root, { con } = {}) {
  const az = SUN.azim * Math.PI / 180, el = SUN.elev * Math.PI / 180, sun = [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)];
  /* the canopy map: 25 s of work, kept in the temp folder by the code that makes it */
  const job = () => { const a = new Uint8Array(CV.CM.N * CV.CM.N * 4), j = CV.canopyJob(a); for (const [st, a0, a1] of j.q) if (st === 1) j.put(st, a0, CV.canopyRows(W, S, st, a0, a1)); return a; };
- const key = [...['canopy.js', 'trees.js', 'presets/species.json', 'presets/regions.json', 'fine.js', 'height.js', 'detail.js', 'riverLine.js', 'riverBed.js'].map(f => { try { return fs.readFileSync(path.join(root, 'src/macro', f), 'utf8'); } catch { return ''; } }).join('')].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7) >>> 0;
+ const key = [...['canopy.js', 'trees.js', 'presets/species.json', 'presets/regions.json', 'presets/crowns.json', '../gen/treeForms.json', '../gen/forestSpecies.json', 'fine.js', 'height.js', 'detail.js', 'riverLine.js', 'riverBed.js', 'sample.js', 'forestCore.js'].map(f => { try { return fs.readFileSync(path.join(root, 'src/macro', f), 'utf8'); } catch { return ''; } }).join('')].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7) >>> 0;
  const cf = path.join(os.tmpdir(), `fs-canopy-${key.toString(16)}.bin`);
  let map; if (fs.existsSync(cf)) map = new Uint8Array(fs.readFileSync(cf)); else fs.writeFileSync(cf, map = job());
  /* the camera's constants (set by view()) */
  const cam = { tanV: 0.486, h: 799 }, camP = tsl.uniform(new THREE.Vector3());
  const T = Object.create(THREE); T.TextureLoader = class { load(u) { return { image: null, stub: /nor_pack/.test(u) ? [0.5, 0.5, 0.6, 1] : /pack/.test(u) ? [0.277, 0.2773, 0.5, 1] : [0.5, 0.5, 1, 1] }; } };
+ /* the tree shapes: height at scale 1 and half widths per tenth of it, of the grown trees */
+ const SPJ = JSON.parse(fs.readFileSync(path.join(root, 'src/gen/forestSpecies.json'), 'utf8')).species, YH = JSON.parse(fs.readFileSync(path.join(root, 'src/gen/treeForms.json'), 'utf8')).young, CRJ = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../../src/macro/presets/crowns.json'), 'utf8')).shapes;
+ const crowns = Array.from({ length: 19 }, (_, s) => ({ H: s === YH.shape ? YH.height : Object.values(SPJ)[s > 14 ? 0 : (s / 3) | 0].real, w: s === 15 || s === 16 ? CRJ[2].w.map(v => v * 0.4) : (CRJ[s] ?? CRJ[s - (s % 3)]).w }));
  const uni = tsl.uniform, nW = input('nw', 3), PW = input('p', 3), noop = () => {};
  const base = { ...tsl, THREE: T, positionWorld: PW, normalWorld: nW, cameraPosition: camP, cameraViewMatrix: { mul: v => v }, materialColor: tsl.vec3(1, 1, 1), materialNormal: nW, materialClearcoat: tsl.float(0), attribute: (n, t) => (t === 'float' ? tsl.float(1) : tsl.vec3(0, 0, 0)), vertexColor: () => tsl.vec3(1, 1, 1),
   bumpMap: () => nW, transformNormalToView: v => v.normalize(), cameraProjectionMatrix: { element: () => tsl.vec4(0, uni(1 / cam.tanV), 0, 0) }, screenSize: tsl.vec2(cam.h * 1.5, cam.h), 
-  macro, mx, onMacro: noop, onShade: noop, onCrowns: noop, CROWNS: CV.CROWNS, CM: CV.CM, NF: FI.NF, FCELL: FI.FCELL, FR: FI.FR, blur: FI.blur, N: H.N, HALF: H.HALF, CELL: H.CELL, plain: H.plain, bakeField: RL.bakeField, FS: FCo.FS ?? FC.FS, LOD, LOOK, sstep: UT.sstep,
+  macro, mx, onMacro: noop, onShade: noop, onCrowns: noop, CROWNS: CV.CROWNS, CM: CV.CM, SIDE: CV.SIDE, REACH: CV.REACH, NF: FI.NF, FCELL: FI.FCELL, FR: FI.FR, blur: FI.blur, N: H.N, HALF: H.HALF, CELL: H.CELL, plain: H.plain, bakeField: RL.bakeField, FS: FCo.FS ?? FC.FS, LOD, LOOK, sstep: UT.sstep,
   sssN: tsl.vec3(0, 0, 0), sunU: tsl.vec3(...sun), shadowK: uni(1 - (1 - LOOK.shadow) * Math.min(1, SUN.intensity)), AS: { sun: SUN, wind: { dir: 0 } }, sun: { target: { position: new THREE.Vector3() } }, MF: { lyr: null }, ASSETS: '',
   floorNodes: () => ({ rel: tsl.vec3(0, 0, 0), dk: tsl.float(0), lit: tsl.float(0) }), SK: { mean: 0.93, window: 0.5, steepCut: 0.35, ribCut: 0.5 }, skyK: uni(1), skyKnum: () => 1, skyTexAt: () => tsl.float(1), skyTexPoint: () => tsl.float(1), skyOcc: () => tsl.float(1), multiBounce: v => v, skyLitFactor: () => tsl.float(1),
   footMul: () => tsl.vec3(1, 1, 1), localStorage: { getItem: () => null }, fetch: () => Promise.reject(new Error('no photo')), CW: null };
  const load = (f, names, extra, cut) => {
   let s = fs.readFileSync(path.join(root, 'src/macro', f), 'utf8').replace(/\r\n/g, '\n'); if (cut) s = s.slice(0, s.indexOf(cut));
   s = s.replace(/^import [^;]*;\n/gm, '').replace(/^export /gm, '').replace(/\.onFrameUpdate/g, '.onRenderUpdate');
-  const miss = k => { throw new Error(`${f}: ${k} has no stand-in`); };
-  return new Function('sc', `with (sc) { ${s}\n return { ${names} }; }`)(new Proxy({ ...base, ...extra }, { has: (t, k) => typeof k === 'string' && (k in t || !(k in globalThis)), get: (t, k) => (k === Symbol.unscopables ? undefined : k in t ? t[k] : miss(String(k))) }));
+  /* the stand-ins are plain arguments (a `with` over a Proxy made every loop of the source ten times slower: 30 s of start) */
+  const all = { ...base, ...extra }, names0 = Object.keys(all).filter(k => /^[A-Za-z_$][\w$]*$/.test(k) && !/^(if|return|switch|default|var|let|const|function|class|new|in|do|for|while|break|continue|this|typeof|void|delete|try|catch|throw|case|else|null|true|false|enum|export|import|super|extends|yield|await|static|with)$/.test(k));
+  try { return new Function(...names0, `return (() => { ${s}\n return { ${names} }; })();`)(...names0.map(k => all[k])); } catch (e) { throw e instanceof ReferenceError ? new Error(`${f}: ${e.message} (no stand-in?)`) : e; }
  };
  const RP = load('riverPaint.js', 'riverNodes, pixelM, prep: () => { tex ??= makeTex(); bake(); return tex; }', {});
  const rtex = RP.prep();
@@ -50,7 +55,7 @@ export async function world(root, { con } = {}) {
  const rv = RP.riverNodes(PW.add(tsl.vec3(pw.wx, 0, pw.wz)));
  const river = compile({ water: rv.water }); /* the streams alone: fast */
  const run = compile({ col: m.colorNode, nrm: m.normalNode, water: rv.water, paint: rv.paint });
- return { g, S, W, LOD, LOOK, CROWNS: CV.CROWNS, sun, map, tex, rtex, ground: CK.groundNodes, run, river, TR, FCO: FCo, camP, nodes: run.size, CM: CV.CM, wx: pw.wx, wz: pw.wz };
+ return { g, S, W, cache: cf.replace('canopy', 'chunks').replace('.bin', ''), crowns, LOD, LOOK, CROWNS: CV.CROWNS, sun, map, tex, rtex, ground: CK.groundNodes, run, river, TR, FCO: FCo, camP, nodes: run.size, CM: CV.CM, wx: pw.wx, wz: pw.wz };
 }
 /* a pinhole camera as Live's (three.js PerspectiveCamera.setFocalLength on its 35 mm wide film, 3:2) */
 export function camera(w, o, t, focal, W, H) {
@@ -90,22 +95,37 @@ export const light = (w, n) => 0.42 * Math.max(0, n[0] * w.sun[0] + n[1] * w.sun
 /* the impostor stands as Live draws them: forestCore.js buildChunk and plan (thinned by distance and by the budget), the distance fade of forest.js farOut, each tree a cone. b = { x0, y0, cw, ch, img, dep } */
 export const TREE = [0.05, 0.062, 0.058]; /* a pine's drawn colour: the dark pixels of the tree stands in the Live picture (n1_m.png, linear 0.02-0.05 lit) */
 const BARE = [0.14, 0.13, 0.12]; /* a leafless crown: a thin twig mass */
+/* a forest chunk (0.2 s to plant) from the temp folder, where every part of a check finds it; the folder's name holds the sources it comes from */
+const stored = (f, make) => {
+ if (fs.existsSync(f)) return v8.deserialize(fs.readFileSync(f));
+ const r = make(), t = f + '.' + process.pid;
+ fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(t, v8.serialize(r)); try { fs.renameSync(t, f); } catch { fs.rmSync(t, { force: true }); }
+ return r;
+};
 /* b.full: every tree of the chunks, no thinning and no fade (the stand as it is, the reference of macro-aerial-check.mjs); lit = the light on them */
+const SR = 4, hs = new Float64Array(SR);
 export function splat(w, c, M, b, lit = 0.62) {
  const { buildChunk, plan, CHUNK: C } = w.FCO, F = w.LOD.fade, R = b.R ?? F[1] + C, recs = (w.recs ??= new Map()), use = [];
  for (let iz = Math.floor((c.o[2] - R) / C); iz <= (c.o[2] + R) / C; iz++) for (let ix = Math.floor((c.o[0] - R) / C); ix <= (c.o[0] + R) / C; ix++) {
   const mx = (ix + 0.5) * C, mz = (iz + 0.5) * C, q = c.proj([mx, M(mx, mz), mz]);
   if (Math.hypot(mx - c.o[0], mz - c.o[2]) > R || q[2] < 200 || q[0] < -300 || q[0] > c.W + 300 || q[1] < -400 || q[1] > c.H + 400) continue;
-  const k = ix + ',' + iz; if (!recs.has(k)) recs.set(k, buildChunk(w.W, w.S, ix, iz)); use.push(recs.get(k));
+  const k = ix + ',' + iz; if (!recs.has(k)) recs.set(k, stored(path.join(w.cache, k), () => buildChunk(w.W, w.S, ix, iz))); use.push(recs.get(k));
  }
  let nt = 0;
  for (const { rec, frac } of b.full ? use.map(rec => ({ rec, frac: 1 })) : plan(use, { x: c.o[0], z: c.o[2] }, null).values()) for (let s = 0; s < rec.counts.length; s++) { const con = s < 3 || s > 16, al = con ? 0.9 : 0.45, col = con ? TREE : BARE; for (let i = rec.start[s], e = i + Math.ceil(rec.counts[s] * frac); i < e; i++) {
   const X = rec.data[i * 4], Y = rec.data[i * 4 + 1], Z = rec.data[i * 4 + 2], d = Math.hypot(X - c.o[0], Z - c.o[2]); if (d > F[1] && !b.full) continue;
-  const t = Math.min(1, Math.max(0, (d - F[0]) / (F[1] - F[0]))), fade = b.full ? 1 : 1 - t * t * (3 - 2 * t), h = Math.floor(rec.data[i * 4 + 3] / 512) / 600 * (con ? 26 : 21) * 0.85, r = h * (con ? 0.14 : 0.25), a = c.proj([X, Y, Z]), p = c.proj([X, Y + h, Z]), pw = r / c.pix(a[2]);
+  const t = Math.min(1, Math.max(0, (d - F[0]) / (F[1] - F[0]))), fade = b.full ? 1 : 1 - t * t * (3 - 2 * t), T = w.crowns[s], h = Math.floor(rec.data[i * 4 + 3] / 512) / 600 * T.H, a = c.proj([X, Y, Z]), p = c.proj([X, Y + h * T.w.length / 10, Z]), px = c.pix(a[2]), sl = 0.88 + 0.24 * (((rec.data[i * 4 + 3] % 512) * 0.6180339 + 0.31) % 1), el = (c.o[1] - Y) / Math.hypot(d, c.o[1] - Y), wp = T.w.map(v => (v * sl * h) / px), mw = Math.max(...wp);
   if (a[0] < b.x0 - 9 || a[0] > b.x0 + b.cw + 9 || a[1] < b.y0 - 9 || p[1] > b.y0 + b.ch + 9) continue; nt++;
-  for (let y = Math.max(b.y0, Math.floor(p[1])); y <= Math.min(b.y0 + b.ch - 1, a[1]); y++) for (let x = Math.max(b.x0, Math.floor(a[0] - pw - 1)); x <= Math.min(b.x0 + b.cw - 1, a[0] + pw + 1); x++) {
-   const u = Math.min(1, Math.max(0, (y + 0.5 - p[1]) / (a[1] - p[1] || 1))), cv = Math.min(1, Math.max(0, pw * Math.min(1, 0.15 + u) - Math.abs(x + 0.5 - a[0]) + 0.5)) * Math.min(1, 2 * pw) * fade * al, k = (y - b.y0) * b.cw + x - b.x0;
-   if (b.dep[k] < a[2] * 0.98) continue; for (let q = 0; q < 3; q++) b.img[k * 3 + q] += (col[q] * lit - b.img[k * 3 + q]) * cv;
+  /* each tenth of the height is a disc seen under the view's elevation: the outline is the widest of the ellipses that cross the pixel row */
+  const n = wp.length, dy = (a[1] - p[1]) / n;
+  for (let y = Math.max(b.y0, Math.floor(p[1] - mw * el)); y <= Math.min(b.y0 + b.ch - 1, a[1] + mw * el); y++) {
+   /* SR lines a row: a far tree is 3 or 4 pixels high, half a pixel more at each end would be a quarter more forest */
+   let mx = 0; for (let r = 0; r < SR; r++) { const yy = y + (r + 0.5) / SR; hs[r] = 0; for (let q = 0; q < n; q++) { if (!wp[q]) continue; const e = Math.max(0, Math.abs(yy - (a[1] - (q + 0.5) * dy)) - dy / 2), ry = wp[q] * el; if (e < ry || !e) hs[r] = Math.max(hs[r], e ? wp[q] * Math.sqrt(1 - (e / ry) ** 2) : wp[q]); } mx = Math.max(mx, hs[r]); }
+   if (!mx) continue;
+   for (let x = Math.max(b.x0, Math.floor(a[0] - mx - 1)); x <= Math.min(b.x0 + b.cw - 1, a[0] + mx + 1); x++) {
+    let cv = 0; for (let r = 0; r < SR; r++) cv += Math.min(1, 2 * hs[r], Math.max(0, hs[r] - Math.abs(x + 0.5 - a[0]) + 0.5)); cv *= (fade * al) / SR; const k = (y - b.y0) * b.cw + x - b.x0;
+    if (b.dep[k] < a[2] * 0.98) continue; for (let q = 0; q < 3; q++) b.img[k * 3 + q] += (col[q] * lit - b.img[k * 3 + q]) * cv;
+   }
   }
  } }
  return nt;

@@ -14,9 +14,12 @@ export const RING = { R: 1.5, rho0: 0.25, dark: [0.74, 0.77, 0.84], near: 30, fa
 
 /* the ground plane under a tree in the tree's own frame: local ground height = g0 + gx * x + gz * z (local units), sc the tree's scale; out[4], out[5]: the ground's slope in the world (x, z).
    T(x, z): the drawn ground (snow top), yaw: the instance's turn about Y, (ox, oy, oz): its origin */
-export function footData(T, ox, oy, oz, sc, yaw, out = [0, 0, 0, 0, 0, 0]) {
- const d = 1.5, wx = (T(ox + d, oz) - T(ox - d, oz)) / (2 * d), wz = (T(ox, oz + d) - T(ox, oz - d)) / (2 * d), c = Math.cos(yaw), s = Math.sin(yaw);
- out[0] = (T(ox, oz) - oy) / sc; out[1] = wx * c - wz * s; out[2] = wx * s + wz * c; out[3] = sc; out[4] = wx; out[5] = wz;
+export function footData(T, ox, oy, oz, sc, yaw, out = [0, 0, 0, 0, 0, 0, 0]) {
+ /* the plane is fitted over the trunk's own radius (0.5 m x scale, not 1.5 m: a bank edge or a steep step is smoothed away by a wide stencil, the plane then stands above the ground beside the stem and the bark
+    below it went white, up to the bank's height), and lowered to the lowest ground of the ring: on a convex edge the plane lies on the downhill ground, the uphill side may stand higher (FOOT.up) */
+ const d = Math.max(0.2, 0.5 * sc), c = T(ox, oz), e = T(ox + d, oz), w = T(ox - d, oz), n = T(ox, oz + d), s = T(ox, oz - d),
+  wx = (e - w) / (2 * d), wz = (n - s) / (2 * d), g0 = c + Math.min(0, (e + w) / 2 - c, (n + s) / 2 - c), co = Math.cos(yaw), si = Math.sin(yaw);
+ out[0] = (g0 - oy) / sc; out[1] = wx * co - wz * si; out[2] = wx * si + wz * co; out[3] = sc; out[4] = wx; out[5] = wz; out[6] = g0;
  return out;
 }
 /* fine grain, +-1, cells of about 1 cm, from the point on the trunk (the tree's frame, m) */

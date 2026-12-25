@@ -436,7 +436,7 @@ function impMatFor(s) {
   /* the spruce bake is pale (needle card x snow, mean lum 0.8) where the window's trees read dark green: its tone is kept as the shading only, over the window's green; snow only on the brightest texels */
   cb = kd === 0 ? cb0.mul(mix(float(1), r.mul(0.2).add(0.9), U.spr)) : cb0, // the scene's own pines (spr 0): their baked albedo as it is, snow included // the bake is the spruce's own albedo (AO included): the same colour as the near cards // dark desaturated green, a different depth per tree
   lum = kd === 0 ? lum0 : cb.dot(vec3(0.3, 0.59, 0.11)),
-  sn = kd === 0 ? U.spr.mul(mix(snowAmt(nW.y, positionWorld), smoothstep(0.35, 0.95, tier.mul(0.55).add(nW.y.mul(0.6))).mul(r2.mul(0.3).add(0.35)), smoothstep(40, 260, dist))) : /* far: the averaged normal no longer reaches the threshold, so the snow lies on the upper side of each tier */ smoothstep(0.3, 0.6, lum).mul(0.7); // spruce snow lies on the upward side of the boughs (spruce.js: world normal x low-frequency noise)
+  sn = kd === 0 ? U.spr.mul(mix(snowAmt(nW.y, positionWorld), smoothstep(0.25, 0.85, tier.mul(0.55).add(nW.y.mul(0.6))).mul(r2.mul(0.3).add(0.45)), smoothstep(40, 260, dist))) : /* far: the averaged normal no longer reaches the threshold, so the snow lies on the upper side of each tier */ smoothstep(0.3, 0.6, lum).mul(0.7); // spruce snow lies on the upward side of the boughs (spruce.js: world normal x low-frequency noise)
  mat.colorNode = mix(cb, kd === 0 ? SNOW : vec3(lum.mul(1.1).add(0.1)), sn).mul(mix(mix(mix(float(1), float(0.95), U.spr), float(GAIN[kd]), smoothstep(200, 800, dist)), float(1), sn)).mul(treeSky(inst, uv().y));
  /* hashed alpha against the coverage: a leafless crown bakes as faint twig alpha that a plain alphaTest .5 cut to bare trunks (hashed it reads as the grey twig haze it is) */
  const fadeIn = mix(float(1), smoothstep(U.cut.mul(0.4).min(60), U.cut.min(120).max(1), dist), nearFade().mul(U.win)).greaterThan(ign());
@@ -792,7 +792,7 @@ const FOOTM = new WeakMap(),
  };
 /* the drawn ground under (x, z): the snow top; inside the editable window the window's own ground (forestCore.js fits the trees to it the same way) */
 const groundOf = () => {
- const S = macro.S, T = S.top ?? S.M, fill = macro.world?.fill;
+ const S = macro.S, T = S.top ? (x, z) => S.top(x, z, 1.2) /* the fine ground the near chunks draw (their 5 m default smooths a bank away) */ : S.M; // fill: this file's own flag (macro.world has none: the trunks in the window took the uncut mountain as their ground and went white up to 2 m above the snow)
  return fill ? (x, z) => (Math.max(Math.abs(x), Math.abs(z)) < WIN ? Ht(x, z) : T(x, z)) : T;
 };
 const nearMeshes = n => (n?.cast ? [...n.ims, n.cast] : n?.ims ?? []);
@@ -1087,7 +1087,7 @@ function nearUpdate(cp, ca, changed) {
     if (FT) {
      footData(FT, nv.x, nv.y, nv.z, ns.y, ((w % 512) / 512) * TAU, FTMP);
      FTMP[1] *= ns.x / ns.y; FTMP[2] *= ns.x / ns.y;
-     FA.set(FTMP.slice(0, 4), j * 4); FB.set(FTMP.slice(4), j * 2);
+     FA.set(FTMP.slice(0, 4), j * 4); FB.set(FTMP.slice(4, 6), j * 2);
      const dx = nv.x - cp.x, dz = nv.z - cp.z;
      if (k < 2 && dx * dx + dz * dz < RING.far * RING.far && !globalThis.fs?.noFootShade) footAdd(b[i * 4], b[i * 4 + 2], ns.y, ((w % 512) / 512) * TAU);
     }

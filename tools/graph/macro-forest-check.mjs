@@ -150,17 +150,27 @@ for (let i = 0; i < 400; i++) {
  cOk &&= JSON.stringify(a) === JSON.stringify(b) && JSON.stringify(a) === JSON.stringify(q) && a.cover >= 0 && a.cover <= 1 && a.con >= 0 && a.con <= 1 && a.n >= 0 && col.every(v => v > 0 && v <= 1);
 }
 ok(cOk, 'canopyAt deterministic, in range, pre = sampler');
-for (const [cov, x0, z0] of [[0.6, 600, 0], [0.6, 2000, 800], [0.3, -1500, 3000], [0.9, 2000, 800]]) {
- const w = { ...W, cover: cov }, real = chunkTrees(w, Sm, x0, z0, 200).length / ROW / 40000;
- let e = 0, k = 0;
- for (let z = z0 + 2.5; z < z0 + 200; z += 5) for (let x = x0 + 2.5; x < x0 + 200; x += 5) (e += canopyAt(w, Sm, x, z).n), k++;
- ok(Math.abs(e / k / real - 1) < 0.15, `canopy trees/m2 ${(e / k).toFixed(4)} vs chunkTrees ${real.toFixed(4)} (cover ${cov}, ${x0}, ${z0})`);
+/* the density is judged on the mean over 12 blocks of 200 m a cover (the ratio of the sums: one block moves by +-20 % with where the groups and gaps of the placement fall, that was luck), with the tolerance of 15 % on the mean; the
+   spread of the single blocks is printed. CFSEED=n tries another offset of the cluster noise (trees.js CF.seed) for the numbers in the notes. */
+if (process.env.CFSEED) (await import('../../src/macro/trees.js')).CF.seed = +process.env.CFSEED;
+const BLK = [[600, 0], [2000, 800], [-1500, 3000], [-300, 150], [900, -900], [0, 1500], [-2500, -1000], [1200, 2200], [-800, -2200], [3000, -500], [-3500, 1500], [500, 3500]];
+for (const cov of [0.6, 0.3, 0.9]) {
+ const w = { ...W, cover: cov }, per = []; let se = 0, sr = 0;
+ for (const [x0, z0] of BLK) {
+  const real = chunkTrees(w, Sm, x0, z0, 200).length / ROW / 40000;
+  let e = 0, k = 0;
+  for (let z = z0 + 2.5; z < z0 + 200; z += 5) for (let x = x0 + 2.5; x < x0 + 200; x += 5) (e += canopyAt(w, Sm, x, z).n), k++;
+  per.push(e / k / real); se += e / k; sr += real;
+ }
+ const m = se / sr; per.sort((a, b) => a - b);
+ console.log(`density mean of ${BLK.length} blocks, cover ${cov}: canopy / chunkTrees ${m.toFixed(3)} (single blocks ${per[0].toFixed(2)} .. ${per[per.length - 1].toFixed(2)})`);
+ ok(Math.abs(m - 1) < 0.15, `canopy trees/m2 over chunkTrees, mean of ${BLK.length} blocks (cover ${cov}): ${m.toFixed(3)} (single blocks ${per[0].toFixed(2)} .. ${per[per.length - 1].toFixed(2)})`);
 }
 { // the canopy map job: a small grid (N 60, 40 m texels), the coarse pass first, then every texel; each texel = canopyAt at its centre
  const g = { N: 60, CELL: 40, HALF: 1200, STRIDE: 5 }, data = new Uint8Array(60 * 60 * 4), w2 = { ...W, wx: 0, wz: 0 }, job = canopyJob(data, g);
  for (const [st, j0, j1] of job.q) job.put(st, j0, canopyRows(w2, Sm, st, j0, j1, g));
  let mism = 0;
- for (let j = 0; j < 60; j += 7) for (let i = 0; i < 60; i += 7) { const c = canopyAt(w2, Sm, -1200 + (i + 0.5) * 40, -1200 + (j + 0.5) * 40), o = (j * 60 + i) * 4; if (Math.abs(data[o + 1] - Math.round(c.cover * 255)) > 1 || Math.abs(data[o + 2] - Math.round(c.con * 255)) > 1) mism++; }
+ for (let j = 0; j < 60; j += 7) for (let i = 0; i < 60; i += 7) { const c = canopyAt(w2, Sm, -1200 + (i + 0.5) * 40, -1200 + (j + 0.5) * 40), o = (j * 60 + i) * 4; if (Math.abs(data[o + 1] - Math.round(c.plan * 255)) > 1 || Math.abs(data[o + 2] - Math.round(c.con * 255)) > 1) mism++; }
  ok(job.left === 0 && mism === 0 && data.some((v, i) => i % 4 === 1 && v > 100) && data.every((v, i) => i % 4 !== 0 || v === 0), `canopy map job: ${mism} texels differ from canopyAt, R channel untouched`);
 }
 const bare = canopyAt({ ...W, treeline: 300 }, Sm, 100, 100);

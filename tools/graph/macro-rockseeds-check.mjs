@@ -1,8 +1,10 @@
-/* node tools/graph/macro-rockseeds-check.mjs [root] [seeds, default 1,2,7,1234] : the rock tiles on other terrains. macro-rocktiles-check and macro-tracer-tiles-check look at three cameras of seed 1, and a small change of the
+/* node tools/graph/macro-rockseeds-check.mjs [root] [seeds, default 1,2,7,1234, or one part, seed:face as 7:2] : every face of every seed is a part of about a minute, they run side by side (parts.mjs); the rock tiles on other terrains. macro-rocktiles-check and macro-tracer-tiles-check look at three cameras of seed 1, and a small change of the
    terrain could trip them; here the same limits hold at the three steepest rock faces (at least 900 m apart) of every seed, seen from 25, 8 and 45 m: turned triangles, the tile over the sunk chunk, the tile atlas's texels per picture
    pixel, back faces met first. root = another checkout. */
-import fs from 'node:fs'; import path from 'node:path'; import { pathToFileURL } from 'node:url';
-const root = path.resolve(process.argv[2] ?? path.join(import.meta.dirname, '../..')), seeds = (process.argv[3] ?? '1,2,7,1234').split(',').map(Number), U = f => import(pathToFileURL(root + '/src/macro/' + f).href);
+import fs from 'node:fs'; import path from 'node:path'; import { pathToFileURL } from 'node:url'; import { runParts } from './parts.mjs';
+const root = path.resolve(process.argv[2] ?? path.join(import.meta.dirname, '../..')), arg = process.argv[3] ?? '1,2,7,1234', U = f => import(pathToFileURL(root + '/src/macro/' + f).href);
+if (!arg.includes(':')) { await runParts(process.argv[1], [root], arg.split(',').flatMap(s => [0, 1, 2].map(f => s + ':' + f))); process.exit(); }
+const [seed, face] = arg.split(':').map(Number);
 const { macroGrid } = await U('height.js'), { sampler, pickWindow } = await U('sample.js'), R = await U('rockTiles.js'), RP = await U('rockPhoto.js'), TT = await U('tracerTiles.js'), TS = await U('tracerSteep.js'), TP = await U('tracerPlan.js'), CG = await U('chunkgrid.js'), { fillMacro } = await U('chunkFill.js');
 RP.setRockPhoto(new Uint8Array(fs.readFileSync(root + '/assets/textures/rock_cliff_height_512.bin')));
 const fails = [], ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails.push(m); }, unit = v => { const l = Math.hypot(...v); return v.map(c => c / l); }, cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -10,7 +12,7 @@ const NV = CG.NV, NC = CG.NC, IDX = CG.chunkIndex(), ni = IDX.length, C8 = R.LAT
 /* every cell of a 3 m hash a ray crosses, with the distance at which it enters it */
 const CS = 3, key = (i, j) => i * 100003 + j;
 const cellsOf = (o, d, far) => { let i = Math.floor(o[0] / CS), j = Math.floor(o[2] / CS), s = 0; const L = [], sx = d[0] > 0 ? 1 : -1, sz = d[2] > 0 ? 1 : -1, dx = CS / Math.max(1e-12, Math.abs(d[0])), dz = CS / Math.max(1e-12, Math.abs(d[2])); let tx = ((i + (sx > 0)) * CS - o[0]) / (d[0] || 1e-12 * sx), tz = ((j + (sz > 0)) * CS - o[2]) / (d[2] || 1e-12 * sz); while (s < far) { L.push([key(i, j), s]); if (tx < tz) { s = tx; tx += dx; i += sx; } else { s = tz; tz += dz; j += sz; } } return L; };
-for (const seed of seeds) {
+{
   const g = macroGrid({ seed, size: 10000, mtnH: 1500, mtnScale: 1, erosion: 0.6 }), { wx, wz } = pickWindow(g), L0 = sampler(g, { wx, wz }).alt(0, 0), S = sampler(g, { wx, wz, L0 }), E = { S, grid: g, world: { wx, wz, L0 }, lyr: { treeline: 1000, snowline: 1150, cover: 0.6, L0, expo: () => 0.5, scree: S.scree } }, topY = (x, z) => S.top(x, z, 1.2);
   /* the steepest faces on a 60 m net: the slope summed over five points 12 m apart */
   const net = [], faces = [];
@@ -21,7 +23,9 @@ for (const seed of seeds) {
   }
   net.sort((a, b) => b[0] - a[0]);
   for (const f of net) if (faces.every(p => Math.hypot(p[1] - f[1], p[2] - f[2]) > 900) && faces.push(f) > 2) break;
+  ok(faces.length === 3, `seed ${seed}: ${faces.length} of 3 faces found`);
   faces.forEach(([, lx, lz, gx, gz], ci) => {
+    if (ci !== face) return;
     const l = Math.hypot(gx, gz), q = [25, 8, 45][ci], x = lx - gx / l * q, z = lz - gz / l * q, p = { x, z, y: topY(x, z) + [40, 7, 30][ci] }, dl = Math.hypot(lx - x, lz - z), name = `seed ${seed}, face ${lx} ${lz} from ${q} m`;
     const ts = TT.buildTileSet(E, p, { x: (lx - x) / dl, z: (lz - z) / dl }), sel = CG.selectChunks(-wx, -wz, p.x, p.y, p.z, 300, S.M(p.x, p.z), R.tileWant(ts.list)).filter(c => c.d < 400), nvC = sel.length * NV, nK = sel.length * ni / 3, nt = nK + ts.nt;
     const P = new Float32Array((nvC + ts.nv) * 3), N = new Float32Array((nvC + ts.nv) * 3), I = new Uint32Array(nt * 3);

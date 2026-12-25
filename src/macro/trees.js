@@ -31,13 +31,37 @@ const D = 8;
 const CLUMP = 0.45, KD = 1.08;
 /* clustered placement (a Cox process with a hard core): the chance of a candidate follows a cluster field, groups of 4-12 m radius (the 8 m term, thresholded) inside the gaps of 8-25 m (the 22 m term), floor CF.floor between;
    inside a group the hard core is CF.core of the stand's, so neighbours' crowns touch and overlap. CF.norm keeps the mean density: the density is that of the stand model (canopy), only its pattern is clumped. */
-export const CF = { floor: 0.03, norm: 0.44, core: 0.36, seed: 600, coreOther: 1, gap: [-0.15, 0.35], grp: [0.1, 0.35] };
+export const CF = { floor: 0.03, norm: 0.44, core: 0.36, seed: 600, coreOther: 1, coverK: 0.35, gap: [-0.15, 0.35], grp: [0.1, 0.35] };
 const CFMAX = 1 / CF.norm;
 export const clusterAt = (x, z, s, o) => { // o = [gap share 0 in a gap .. 1 outside]; returns the density factor
  const g = ss(CF.gap[0], CF.gap[1], vn(x / 22 + 5, z / 22, s + 81 + CF.seed)), c = ss(CF.grp[0], CF.grp[1], vn(x / 8 + 3, z / 8, s + 83 + CF.seed));
  if (o) o[0] = g;
  return (CF.floor + (1 - CF.floor) * g * c) / CF.norm;
 }; // clumps and gaps: the hard-core radius is KD x (1 + CLUMP x vn), vn in -1..1: +-30 % on a 14 m scale, never below 0.7 KD (KD keeps the stand's density), so trees stand in groups with open ground between, not in an even net (Clark-Evans 1.18 -> 1.0) // clumps and gaps: the stand's density swings by +-CLUMP on a 14 m scale (mean 1), so trees stand in groups with open ground between, not in an even net
+/* the rules chunkTrees and the far canopy (canopy.js canopyAt, the same forest in expectation) share, so a change here reaches both */
+export const coreOf = (sp, cover = 0.6) => KD * (sp === 0 ? CF.core * (1 + (CF.coverK * Math.max(0, cover - 0.6)) / 0.3) : CF.coreOther); // the hard core of a species as a share of its spacing; wider for spruce in a denser world (cover over 0.6)
+export const clustered = (sp, isK) => sp === 0 && !isK; // whose density follows clusterAt
+/* the height (m) of a tree before its own random factors: pnR = its density, then stand age, hollow, ridge, the treeline's dwarfing, the rim of a glade (gl). HJIT: the ranges of the two random factors exp(+-a) */
+export const HJIT = [SPZ.height.jitter, 0.16];
+export const standHeight = (spc, pnR, age, hol, rdg, tlb, gl) =>
+ spc.h * (HT.base[0] + HT.base[1] * (HT.mature[0] + HT.mature[1] * 0.5)) * /* the old 150 m maturity noise is the stand age below */
+ (HT.edge[0] + HT.edge[1] * ss(HT.edgeBand[0], HT.edgeBand[1], pnR)) *
+ // stand age (young stands low, old ones tall), taller in hollows, shorter on ridges and wind-exposed crests, dwarfed toward the treeline, young regrowth round glades
+ (1.2 * (0.58 + 0.62 * age) * (1 + 0.18 * hol - 0.3 * rdg) * (1 - 0.55 * tlb) * (gl > 0.02 && gl < 0.98 ? 0.6 : 1));
+/* the growth forms of the spruces at a point in expectation (chunkTrees picks one by the same odds, FORMS.pick): ts = the stand strength, pi = the first probe ring on weak ground (-1 none), cg = clusterAt's gap share.
+   add(shape, share of w, mean square of the height factor, or for the young trees, which have a height of their own, 0 and their mean squared height in m2) */
+export function formOdds(ts, pi, cg, w, add) {
+ const FP = FORMS.pick, y2 = (FP.youngH[0] ** 2 + FP.youngH[0] * FP.youngH[1] + FP.youngH[1] ** 2) / 3, sq = (a, b) => a * a + a * b + (b * b) / 3; // mean of (a + b u)^2
+ if (ts < FP.weak) return add(SHAPE_YOUNG, w * FP.lone * FP.loneYoung, 0, y2), add(SHAPE_OPEN, w * FP.lone * (1 - FP.loneYoung), 1, 0), add(0, w * (1 - FP.lone), 1, 0);
+ const gy = cg < FP.gapYoung[0] ? FP.gapYoung[1] : 0, yo = pi >= 0 ? FP.young[pi] : 0, op = pi >= 0 ? FP.open[pi] : 0, st = w * (1 - gy) * (1 - yo - op);
+ add(SHAPE_YOUNG, w * (gy + (1 - gy) * yo), 0, y2);
+ if (op) add(SHAPE_OPEN, w * (1 - gy) * op, 1, 0);
+ if (pi >= 0) return add(0, st * FP.shade[pi], 1, 0), add(1, st * (1 - FP.shade[pi]), 1, 0);
+ const h2 = FP.emergent[0] * sq(FP.emergent[1], FP.emergent[2]) + FP.suppressed[0] * sq(FP.suppressed[1], FP.suppressed[2]) + 1 - FP.emergent[0] - FP.suppressed[0];
+ add(2, st * FP.deep, h2, 0), add(0, st * FP.low, h2, 0), add(1, st * (1 - FP.deep - FP.low), h2, 0);
+}
+/* the probe ring of chunkTrees for one turn a0 of the probes: t(x, z) = the stand strength */
+export const probeRing = (x, z, a0, t) => { const FP = FORMS.pick; for (let i = 0; i < FP.probes.length; i++) for (let q = 0; q < 4; q += i === 2 ? 2 : 1) if (t(x + Math.cos(a0 + q * 1.5708) * FP.probes[i], z + Math.sin(a0 + q * 1.5708) * FP.probes[i]) < FP.edge) return i; return -1; };
 const KX = 1.7; // the most the stand, hollow and treeline factors add to the density over the clump noise (the cheap early reject needs the bound)
 
 // clump noise of forest.js:143 plus 150 m stands and 600 m patches, normalised to mean 1 (sampled once, seed-free)
@@ -114,11 +138,11 @@ export const groundOk = (water, slope, rock, av, b, alder, tr = 0) => {
  return (1 - tr) * open * (b > 0 ? Math.max(m, BELT.floor * b * (alder ? ss(1, 2.5, water) : ss(2, 5.5, water)) * (1 - ss(1, 1.35, slope)) * (1 - ss(0.8, 0.95, rock)) * (1 - ss(0.55, 0.85, av))) : m);
 };
 // the stand strength 0..1 (smoothstep of q0) at a point: the growth form of a tree follows it (gen/treeForms.json pick)
-const tAt = (x, z, s, o, S) => {
+export const tAt = (x, z, s, o, S) => {
  standLite(x, z, s, false, o);
- const b = S ? beltAt(x, z, s, Math.cos((S.aspect(x, z) * Math.PI) / 180)) : 0, t = ss(STB[0], STB[1], Math.max(clump(x, z, s) * o[1] * (1 - 0.97 * o[2]), b * BELT.q * (1 - BELT.gl * o[2])));
+ const asp = S ? S.aspect(x, z) : 0, sl = S ? slopeSm(S, x, z) : 0, b = S ? beltAt(x, z, s, Math.cos((asp * Math.PI) / 180)) : 0, t = ss(STB[0], STB[1], Math.max(clump(x, z, s) * o[1] * (1 - 0.97 * o[2]), b * BELT.q * (1 - BELT.gl * o[2])));
  // the ground the forest stops at as well: water, rock and steep faces end a stand as sharply as a glade (chunkTrees mk)
- return S ? t * groundOk(S.water(x, z), slopeSm(S, x, z), S.rock(x, z), 0, b, false, trackAt(x, z, s, S.aspect(x, z), slopeSm(S, x, z))) : t;
+ return S ? t * groundOk(S.water(x, z), sl, S.rock(x, z), 0, b, false, trackAt(x, z, s, asp, sl)) : t;
 };
 // the rest of the stand density factor (extra, <= KX): gullies (concave channels on steep ground), hollows denser, the treeline dissolving into clumps; cv: shelter()'s curvature at 70 m
 export function standFull(S, x, z, s, flat, TL, aT, slope, cv, isK, dpatch, gl, o) { // o = [extra, hollow, ridge, treeline share]
@@ -145,6 +169,13 @@ export function shelter(S, x, z, alt, TL, slope, out, b = 0) {
  return (1 - 0.92 * ss(EX.crest[0], EX.crest[1], cv)) * (1 - 0.75 * (1 - BELT.soft * b) * ss(EX.alt[0], EX.alt[1], alt - TL)) * (1 - 0.5 * ss(EX.slope[0], EX.slope[1], slope));
 }
 
+const hgtOk = (S, x, z) => { // true: the drawn ground is too steep or broken at the stem
+ const c = S.top(x, z, 1.2), r = 1.2;
+ return Math.abs(S.top(x + r, z, 1.2) - c) > r || Math.abs(S.top(x - r, z, 1.2) - c) > r || Math.abs(S.top(x, z + r, 1.2) - c) > r || Math.abs(S.top(x, z - r, 1.2) - c) > r;
+};
+/* the share of trees hgtOk leaves standing on macro ground of this slope, for the far canopy (canopy.js), which cannot read the fine ground per texel: measured on 270 000 trees of seeds 1, 7 and 42, within 0.06 of each other (the rock detail comes in over
+   slope 0.7 to 1; curvature, rock and the slope 10 m around explain no more). macro-canopy-check holds it against the planted trees */
+export const standShare = slope => (slope > 0.5 ? 0.97 - 0.82 * ss(0.7, 1, slope) - 0.1 * ss(1, 1.4, slope) : 1);
 export function chunkTrees(world, S, x0, z0, size) {
  const { seed, cover, treeline: TL, windDir = 0 } = world,
   s = seed & 0xffff,
@@ -187,7 +218,8 @@ export function chunkTrees(world, S, x0, z0, size) {
     [age, dpatch, gl] = standLite(x, z, s, flat, SL),
     mead = meadow(x, z, s),
     mv = mead > 0.5 && uX < 2e-4; // a lone veteran in a meadow, about 1 per 2 ha
-   const bb = flat ? 0 : beltAt(x, z, s, Math.cos((S.aspect(x, z) * Math.PI) / 180)), glB = gl * (1 - BELT.gl * bb), q0 = Math.max(c * dpatch * (1 - 0.97 * gl), bb * BELT.q * (1 - 0.97 * glB)), [boost, dsc] = flat ? [1, 1] : standBoost(q0);
+   const asp = S.aspect(x, z); // four heights of the ground: once a candidate
+   const bb = flat ? 0 : beltAt(x, z, s, Math.cos((asp * Math.PI) / 180)), glB = gl * (1 - BELT.gl * bb), q0 = Math.max(c * dpatch * (1 - 0.97 * gl), bb * BELT.q * (1 - 0.97 * glB)), [boost, dsc] = flat ? [1, 1] : standBoost(q0);
    if (!mv && uDen >= cover * Math.max(c * dpatch * (1 - 0.97 * gl) * 1.3, bb * KX * BELT.c) * boost * BELT.dens * CFMAX) continue;
    const R = S.region(x, z),
     alt = S.alt(x, z),
@@ -198,7 +230,7 @@ export function chunkTrees(world, S, x0, z0, size) {
     rock = S.rock(x, z),
     av = S.avalanche(x, z);
    const wob = ALT.wobble * vn(x / ALT.wobbleScale, z / ALT.wobbleScale, s + 5),
-    aEff = alt + ALT.aspect * Math.cos((S.aspect(x, z) * Math.PI) / 180) * Math.min(1, slope / ALT.aspectSlope) + wob,
+    aEff = alt + ALT.aspect * Math.cos((asp * Math.PI) / 180) * Math.min(1, slope / ALT.aspectSlope) + wob,
     aT = aEff + ALT.treelineWobble * vn(x / ALT.treelineWobbleScale, z / ALT.treelineWobbleScale, s + 9) - wob;
    const kr = ss(TL + TLZ.edge[0], TL + TLZ.edge[1], aT),
     fade = 1 - ss(TL + TLZ.fade[0], TL + TLZ.fade[1], aT),
@@ -207,7 +239,7 @@ export function chunkTrees(world, S, x0, z0, size) {
    const isK = fr(uSp * 53.1) * zf < kr * TLZ.krummholz * fade;
    const sp = isK ? 0 : pickSpecies(uSp, aEff, water, burn);
    // edges of contrast: water, rock/steep and avalanche gullies cut p to 0 over 3-6 m; meadows by noise
-   const slm = flat ? slope : slopeSm(S, x, z), mk = groundOk(water, slm, rock, av, bb, sp === 4, flat ? 0 : trackAt(x, z, s, S.aspect(x, z), slm));
+   const slm = flat ? slope : slopeSm(S, x, z), mk = groundOk(water, slm, rock, av, bb, sp === 4, flat ? 0 : trackAt(x, z, s, asp, slm));
    // gullies: concave channels on steep ground carry no trees (snow slides down them); hollows and lower slopes are denser, ridges thinner
    let pn = Math.max(c, BELT.c * bb);
    if (wt) pn *= 1 - DIS.windthrow.cut * ss(DIS.windthrow.band[0], DIS.windthrow.band[1], fbm((Math.cos(windDir) * x + Math.sin(windDir) * z) / DIS.windthrow.along, (-Math.sin(windDir) * x + Math.cos(windDir) * z) / DIS.windthrow.across, 83 + s));
@@ -215,12 +247,12 @@ export function chunkTrees(world, S, x0, z0, size) {
    const sh = shelter(S, x, z, alt, TL, slope, cvo, bb),
     cfv = isK || flat ? 1 : clusterAt(x, z, s, CG),
     [extra, hol, rdg, tlb] = standFull(S, x, z, s, flat, TL, aT, slope, cvo[0], isK, dpatch, glB, SF),
-    p = cover * pn * R.density * zf * mk * (isK || flat || sp !== 0 ? 1 : cfv) * (1 - mead * (1 - BELT.soft * bb)) * sh * extra * boost * (1 + (BELT.dens - 1) * bb);
+    p = cover * pn * R.density * zf * mk * (flat || !clustered(sp, isK) ? 1 : cfv) * (1 - mead * (1 - BELT.soft * bb)) * sh * extra * boost * (1 + (BELT.dens - 1) * bb);
    if (mv ? mk < 0.5 : uDen >= p) continue;
    // Matern II: any candidate (passed or not) with higher priority inside this candidate's spacing blocks it
    const spc = SP[SPECIES[sp]],
     matN = 0.5 + 0.5 * cl(fbm(x / 150, z / 150, 61 + s) * 2, -1, 1),
-    d = isK ? TLZ.krumSpacing : (spc.d[0] + (spc.d[1] - spc.d[0]) * Dr[o + 5]) * (0.85 + 0.15 * matN) * dsc * KD * (flat ? 1 : sp === 0 ? CF.core : CF.coreOther) * (1 + 0.2 * vn(x / 14, z / 14, s + 77)),
+    d = isK ? TLZ.krumSpacing : (spc.d[0] + (spc.d[1] - spc.d[0]) * Dr[o + 5]) * (0.85 + 0.15 * matN) * dsc * (flat ? KD : coreOf(sp, cover)) * (1 + 0.2 * vn(x / 14, z / 14, s + 77)),
     pr = Dr[o + 2],
     nc = Math.ceil(d / CELL) + 1;
    let blocked = false;
@@ -237,12 +269,12 @@ export function chunkTrees(world, S, x0, z0, size) {
    if (blocked) continue;
    /* no lone tree on a rock summit: the ground 24 m away lies 12 m lower on average */
    if (!flat && S.M(x, z) - (S.M(x + 24, z) + S.M(x - 24, z) + S.M(x, z + 24) + S.M(x, z - 24)) / 4 > 12) continue;
+   /* no thick conifer on snow steeper than 45 degrees or at the edge of a cut bank, on the ground that is drawn (S.top at the 1.2 m cells of the near chunks; M alone smooths a bank away): the ground 1.2 m from the stem lies
+      more than 1.2 m higher or lower in any of four directions. Only where the macro ground is already steep (the detail only matters there), and after the blocking above, so the survivors of the neighbours stay as they were. */
+   if (!flat && !isK && S.top && slope > 0.5 && hgtOk(S, x, z)) continue;
    // size: stand maturity, edge gradient (k x 0.6-1 where p is low), veterans x1.2-1.35
    let flags = isK ? FLAG.KRUM : 0,
-    hgt = spc.h * (HT.base[0] + HT.base[1] * (HT.mature[0] + HT.mature[1] * 0.5) /* the old 150 m maturity noise is the stand age below */) * Math.exp(HT.jitter * (Dr[o + 6] * 2 - 1));
-   hgt *= HT.edge[0] + HT.edge[1] * ss(HT.edgeBand[0], HT.edgeBand[1], pn * R.density);
-   // stand age (young stands low, old ones tall), taller in hollows, shorter on ridges and wind-exposed crests, dwarfed toward the treeline, young regrowth round glades
-   hgt *= 1.2 * (0.58 + 0.62 * age) * (1 + 0.18 * hol - 0.3 * rdg) * (1 - 0.55 * tlb) * (gl > 0.02 && gl < 0.98 ? 0.6 : 1) * Math.exp(0.16 * (fr(uX * 61.3) * 2 - 1));
+    hgt = standHeight(spc, pn * R.density, age, hol, rdg, tlb, gl) * Math.exp(HJIT[0] * (Dr[o + 6] * 2 - 1)) * Math.exp(HJIT[1] * (fr(uX * 61.3) * 2 - 1));
    if (isK) hgt = TLZ.krumHeight[0] + TLZ.krumHeight[1] * fr(uX * 91.7);
    const u2 = fr(uX * 997.13),
     u3 = fr(uX * 7717.7);
@@ -272,7 +304,7 @@ export function chunkTrees(world, S, x0, z0, size) {
     let pi = -1;
     if (ts >= FP.weak) {
      const a0 = fr(uX * 17.3) * TAU;
-     for (let i = 0; i < FP.probes.length && pi < 0; i++) for (let q = 0; q < 4; q += i === 2 ? 2 : 1) if (tAt(x + Math.cos(a0 + q * 1.5708) * FP.probes[i], z + Math.sin(a0 + q * 1.5708) * FP.probes[i], s, SQ, S) < FP.edge) { pi = i; break; }
+     pi = probeRing(x, z, a0, (a, b) => tAt(a, b, s, SQ, S));
     }
     // young trees where the light is: the fringe of a gap between the clusters (CG[0] small), in groups since the gap field is smooth
     const gy = ts >= FP.weak && CG[0] < FP.gapYoung[0] && fr(uX * 173.3) < FP.gapYoung[1];
