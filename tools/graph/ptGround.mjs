@@ -41,26 +41,27 @@ function windowMesh(g, S, pw, L0) {
  GT.prep(T, noise, makeTerrain(T, { noise, SC, GT }).Hu);
  const t = makeTerrain(T, { noise, SC, GT }), pos = new Float32Array(N1 * N1 * 3), HA = appGrid(T, noise, SC, GT);
  for (let iz = 0, p = 0; iz < N1; iz++) for (let ix = 0; ix < N1; ix++, p++) pos.set([ix * 3 - 450, HA(ix * 3 - 450, iz * 3 - 450), iz * 3 - 450], p * 3);
- const Hg = t.Hg(pos), group = new THREE.Group(), bank = new THREE.MeshBasicMaterial();
- GT.build({ THREE, group, Hg, tCol: t.tCol(Hg), snow: new THREE.MeshBasicMaterial(), bank, base: pos, carve() {} });
+ const Hg = t.Hg(pos), tc = t.tCol(Hg), color = new Float32Array(pos.length), group = new THREE.Group(), bank = new THREE.MeshBasicMaterial(), snow = new THREE.MeshBasicMaterial();
+ GT.build({ THREE, group, Hg, tCol: tc, snow, bank, base: pos, carve() {} });
  const geo = new THREE.BufferGeometry(), index = [];
  for (let j = 0; j < N1 - 1; j++) for (let i = 0; i < N1 - 1; i++) { const a = j * N1 + i; index.push(a, a + N1, a + 1, a + 1, a + N1, a + N1 + 1); }
  geo.setAttribute('position', new THREE.BufferAttribute(pos.slice(), 3)); geo.setIndex(index); geo.computeVertexNormals(); /* from the unsunk grid, as terrainField.js carve */
+ for (let i = 0; i < pos.length; i += 3) color.set(tc(pos[i], pos[i + 2], pos[i + 1]), i);
  const sunk = pos.slice(); for (const i of GT.snk ?? []) sunk[i * 3 + 1] -= 3;
- const banks = group.children.filter(m => m.userData.ptMat).map(m => ({ position: m.geometry.attributes.position.array, normal: m.geometry.attributes.normal.array, index: m.geometry.index.array }));
- return { win: joinMeshes([{ position: sunk, normal: geo.attributes.normal.array, index: Uint32Array.from(index) }, ...banks]), banks: banks.length, gridTris: index.length / 3, Ht: (x, z) => GT.ht(x, z, Hg) ?? Hg(x, z) };
+ const banks = group.children.filter(m => m.userData.ptMat).map(m => ({ position: m.geometry.attributes.position.array, normal: m.geometry.attributes.normal.array, color: m.geometry.attributes.color.array, index: m.geometry.index.array }));
+ return { win: joinMeshes([{ position: sunk, normal: geo.attributes.normal.array, color, index: Uint32Array.from(index) }, ...banks]), banks, river: group.children, snow, bank, gridTris: index.length / 3, Ht: (x, z) => GT.ht(x, z, Hg) ?? Hg(x, z) };
 }
 export function ptGround(o, t, focal) {
  const w = groundWorld(), { S, wx, wz, win, Ht } = w, E = { ...w.E, Ht }, inW = (x, z) => Math.max(Math.abs(x), Math.abs(z)) < WIN; [o, t] = [o, t].map(v => [v[0], v[1] + (inW(v[0], v[2]) ? Ht(v[0], v[2]) : S.top(v[0], v[2], 1.2)), v[2]]);
  const p = { x: o[0], y: o[1], z: o[2] }, fwd = unit(t.map((v, i) => v - o[i])), right = unit(cross(fwd, [0, 1, 0])), up = cross(right, fwd), tanV = (0.5 * 35) / 1.5 / focal, tanH = tanV * 1.5, B = { fwd, right, up, tanV, tanH }, Wp = (PIC_W * HALF_W) / tanH;
  const { bands, tiers: vt } = viewPlan(p, B, Wp, (x, z) => (inW(x, z) ? Ht(x, z) : S.M(x, z)));
  const hz = horizonTable(p, S.M, { maxD: DMAX }), vis = cameraVis(p, B, hz, { widen: 1.25 });
- const fl = Math.hypot(fwd[0], fwd[2]), T0 = buildTileSet(E, p, { x: fwd[0] / fl, z: fwd[2] / fl }), ts = T0.tiles ? T0 : null, sel = selectChunks(-wx, -wz, p.x, p.y, p.z, CAP, S.M(p.x, p.z), ts ? tileWant(ts.list) : null), IDX = chunkIndex(), nc = sel.length * NV, nC = (sel.length * IDX.length) / 3, n = nc + win.position.length / 3, nK = nC + win.index.length / 3, P = new Float32Array((n + (ts?.nv ?? 0)) * 3), N = new Float32Array(P.length), I = new Uint32Array((nK + (ts?.nt ?? 0)) * 3), cell = new Float32Array(sel.length);
- P.set(win.position, nc * 3); N.set(win.normal, nc * 3); for (let i = 0; i < win.index.length; i++) I[nC * 3 + i] = win.index[i] + nc;
- sel.forEach((c, s) => { const at = (A, k) => A.subarray(s * NV * k, (s + 1) * NV * k); fillMacro(E, c, { pos: at(P, 3), nor: at(N, 3), col: new Float32Array(NV * 3), uv: new Float32Array(NV * 2) }); for (let i = 0; i < IDX.length; i++) I[s * IDX.length + i] = IDX[i] + s * NV; cell[s] = c.size / 32; });
+ const fl = Math.hypot(fwd[0], fwd[2]), T0 = buildTileSet(E, p, { x: fwd[0] / fl, z: fwd[2] / fl }), ts = T0.tiles ? T0 : null, sel = selectChunks(-wx, -wz, p.x, p.y, p.z, CAP, S.M(p.x, p.z), ts ? tileWant(ts.list) : null), IDX = chunkIndex(), nc = sel.length * NV, nC = (sel.length * IDX.length) / 3, n = nc + win.position.length / 3, nK = nC + win.index.length / 3, P = new Float32Array((n + (ts?.nv ?? 0)) * 3), N = new Float32Array(P.length), C = new Float32Array(P.length).fill(1) /* the vertex colours */, I = new Uint32Array((nK + (ts?.nt ?? 0)) * 3), cell = new Float32Array(sel.length);
+ P.set(win.position, nc * 3); N.set(win.normal, nc * 3); C.set(win.color, nc * 3); for (let i = 0; i < win.index.length; i++) I[nC * 3 + i] = win.index[i] + nc;
+ sel.forEach((c, s) => { const at = (A, k) => A.subarray(s * NV * k, (s + 1) * NV * k); fillMacro(E, c, { pos: at(P, 3), nor: at(N, 3), col: at(C, 3), uv: new Float32Array(NV * 2) }); for (let i = 0; i < IDX.length; i++) I[s * IDX.length + i] = IDX[i] + s * NV; cell[s] = c.size / 32; });
  const y = Float32Array.from({ length: nc }, (_, v) => P[v * 3 + 1]); sinkChunks(ts, sel, P, NV, NC, -wx - 5000, -wz - 5000);
  const sunk = y.map((h, v) => +(h - P[v * 3 + 1] > 0.5)), skip = k => k < nC && ((sunk[I[k * 3]] && sunk[I[k * 3 + 1]] && sunk[I[k * 3 + 2]]) || underWindow(P, I[k * 3], I[k * 3 + 1], I[k * 3 + 2]));
- if (ts) { P.set(ts.pos, n * 3); N.set(ts.nor, n * 3); for (let i = 0; i < ts.nt * 3; i++) I[nK * 3 + i] = ts.idx[i] + n; }
+ if (ts) { P.set(ts.pos, n * 3); N.set(ts.nor, n * 3); C.set(ts.col, n * 3); for (let i = 0; i < ts.nt * 3; i++) I[nK * 3 + i] = ts.idx[i] + n; }
  const tiers = vt ?? GROUND_TIERS, nt = I.length / 3, plan = planSteep(P, N, I, nt, { cx: p.x, cz: p.z, cy: p.y, back: true, vis, tiers, skip, kind: k => (k >= nC && k < nK ? 'w' : ''), ...(ts && { tile: { force: k => k >= nK, tiers: tileTiers(ts.dmin, Wp), px: TILE_ATLAS_PX, pages: TILE_PAGES, vis: cameraVis(p, B, hz, { widen: 1.25, r: TILE_VIS_R }) } }) }), pages = plan.atlases.filter(a => a.tile && a.nv).length;
- return { ...w, p, ts, nC, nK, skip, tileMB: ts ? tileBytes(pages) / 1048576 : 0, B, Wp, bands, vis, sel, P, N, I, nt, cell, perChunk: IDX.length / 3, tiers, plan, pixRad: (2 * tanH) / PIC_W };
+ return { ...w, p, ts, nC, nK, skip, tileMB: ts ? tileBytes(pages) / 1048576 : 0, B, Wp, bands, vis, sel, P, N, C, I, nt, cell, perChunk: IDX.length / 3, tiers, plan, pixRad: (2 * tanH) / PIC_W };
 }
