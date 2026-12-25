@@ -1,10 +1,11 @@
 /*
  * scene - one still of a whole scene, drawn by the app itself in plain Node (tools/headless/app.mjs): no browser of any kind.
- *   node tools/headless/scene.mjs "Fog Grove" [--pos x,y,z] [--rot x,y,z] [--focal 35] [--preset draft|good|live|editor] [--w 960] [--h 600] [--out file.png]
+ *   node tools/headless/scene.mjs "Fog Grove" [--pos x,y,z] [--rot x,y,z] [--focal 35] [--preset draft|good|live|editor|render] [--spp 64] [--w 960] [--h 600] [--out file.png]
  * The scene is a preset name or a .json / .forest file.
  *   --pos  metres, y above the ground (as in the scene files). Default: the scene's camera
  *   --rot  degrees: x tilt (+ up), y heading (+ left, 0 looks along -z), z roll. Default: the scene's camera, or its target when --pos moves it
  *   --preset  draft / good: the app's quick still (Live pipeline, jittered frames added up, film finish). live: one settled Live frame, no film finish.
+ *             render: the app's Render mode (path tracer), --spp samples a pixel (default 64).
  *             editor: the editor view. --w / --h are the box the picture is fitted into at the scene's aspect.
  * Every frame is followed by a rest (--rest ms, default 80), so the card is never driven flat out. It uses the GPU: one run at a time.
  * Prints the camera it used, ready to paste back. Default output: shots/render/<scene>.png. Exit 1: bad input or the render failed.
@@ -30,8 +31,8 @@ const a = process.argv.slice(2),
  rot = vec('rot'),
  focal = +opt('focal', 0),
  out = resolve(opt('out', `shots/render/${(name ?? '').replace(/[^\w.-]+/g, '_')}.png`));
-if (!src || !['draft', 'good', 'live', 'editor'].includes(mode) || [pos, rot].some(v => v && (v.length !== 3 || v.some(isNaN)))) {
- process.stdout.write('usage: node tools/headless/scene.mjs "<scene or file>" [--pos x,y,z] [--rot x,y,z] [--focal mm] [--preset draft|good|live|editor] [--w px] [--h px] [--out file.png]\n');
+if (!src || !['draft', 'good', 'live', 'editor', 'render'].includes(mode) || [pos, rot].some(v => v && (v.length !== 3 || v.some(isNaN)))) {
+ process.stdout.write('usage: node tools/headless/scene.mjs "<scene or file>" [--pos x,y,z] [--rot x,y,z] [--focal mm] [--preset draft|good|live|editor|render] [--spp n] [--w px] [--h px] [--out file.png]\n');
  process.exit(1);
 }
 const DBG = process.argv.includes('--debug');
@@ -107,21 +108,46 @@ fs.lodNow?.();
 const e = new THREE.Euler().setFromQuaternion(pcam.quaternion, 'YXZ');
 say(`camera: --pos ${(pos ?? (st.cam ?? fs.SCENES['Return Home'].cam).slice(0, 3)).map(v => +(+v).toFixed(3)).join(',')} --rot ${[e.x, e.y, e.z].map(v => +(v * R).toFixed(2)).join(',')} --focal ${fs.S().cam.focal}`);
 let png = null;
-if (mode === 'draft' || mode === 'good') {
+if (mode === 'draft' || mode === 'good' || mode === 'render') {
  /* the app's quick still drives its own frames, one after the other: give each the same rest */
  const q = dev.queue,
   done = q.onSubmittedWorkDone.bind(q);
  q.onSubmittedWorkDone = async () => (await done(), await rest(REST));
  globalThis.__fsSync = syncPage; /* quick.js copies the finished frame to the CPU before its film finish (src/live/quick.js) */
  globalThis.__slowMs = 1e9; /* the rests are not a slow card: keep GI, fog volume and SSGI */
- const blob = await fs.quick({ preset: mode });
+ const blob = await fs.quick({ preset: mode === 'render' ? 'draft' : mode }); /* before a path trace too: it waits until the 10 km forest has streamed in */
  q.onSubmittedWorkDone = done;
- png = Buffer.from(await blob.arrayBuffer());
+ if (mode !== 'render') png = Buffer.from(await blob.arrayBuffer());
  say(`quick ${mode}: ${(blob.ms / 1000).toFixed(1)} s, ${blob.frameMs} ms a frame`);
 }
 let img = { width: 0, height: 0 };
+if (mode === 'render') {
+ const rs = fs.S().render;
+ rs.samples = +opt('spp', 64);
+ rs.noise = 0;
+ rs.denoise = a.includes('--denoise'); /* off: the noise filter does not finish in Node yet, use more samples */
+ fs.setLq(false);
+ await fs.setMode('render');
+ say(`render scene built ${sec()}`);
+ let told = 0;
+ for (const t = performance.now(), max = +opt('max', 900) * 1000; !fs.pt()?.complete; ) {
+  if (performance.now() - t > max) { say(`stopped at the time limit (--max ${max / 1000} s), not all samples are in`); break; }
+  step(1); /* the app's own loop: one tracer step */
+  await dev.queue.onSubmittedWorkDone();
+  await rest(REST);
+  if (performance.now() - told > 5000) {
+   told = performance.now();
+   const c = await fs.pt()?.getSampleCountsAsync?.().catch(() => null);
+   if (c) say(`${sec()}: ${Math.floor(c.avg)} / ${rs.samples} samples`);
+   if (c?.finished >= 1 && c.min >= rs.samples) break; /* 'complete' also waits for the noise filter, which does not finish in Node yet */
+  }
+ }
+ if (rs.denoise) for (let i = 0; i < 240 && !fs.pt()._denoiser?.complete; i++) step(1), await dev.queue.onSubmittedWorkDone(), await sleep(250);
+ say(`traced ${sec()}, denoised: ${!!fs.pt()._denoiser?.complete}`);
+}
 if (!png) {
-for (let i = 0; i < N; i++) times.push(await frame());
+if (mode !== 'render') for (let i = 0; i < N; i++) times.push(await frame());
+ else step(1), await dev.queue.onSubmittedWorkDone();
 img = await readCanvas();
 if (a.includes('--debug')) { let m = [0, 0, 0, 0]; for (let i = 0; i < img.data.length; i += 4) for (let k = 0; k < 4; k++) m[k] += img.data[i + k]; say('mean rgba ' + m.map(v => (v / (img.data.length / 4)).toFixed(1)).join(' ') + ' | canvas ' + fs.renderer.domElement.width + 'x' + fs.renderer.domElement.height + ' | draws ' + fs.renderer.info.render.calls + ' tris ' + fs.renderer.info.render.triangles + ' | frame ' + fs.renderer.info.frame + ' | times ' + times.map(t => t.toFixed(0)).join(',')); }
 const cv = createCanvas(img.width, img.height);
