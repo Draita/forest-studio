@@ -94,7 +94,8 @@ const fxPut = (cam, xy) => {
  if (e && !--e.n) e.fx.dispose(), m.delete(xy), m.size || FXS.delete(cam);
 };
 /* whether this lens blurs anything at this frame width: asked every frame, the blur's passes are skipped while it says no (camfx.js) */
-const lqDof = w => dofOn(S.cam.focal, S.cam.fStop, S.cam.focus, w);
+export const LQF = { dof: false }; /* main.js lqWarm: true for the start-up warm draws, so the blur's quads (CoC, Blur64, Blur16, Composite) compile before the first long lens */
+const lqDof = w => LQF.dof || dofOn(S.cam.focal, S.cam.fStop, S.cam.focus, w);
 /* the macro ground's baked sky view (macro/skybake.js): the material's node m.lqSky (1 = open sky) read into the diffuse target's alpha. Thin foliage cards write 1 there; everything else 0.49 x (1 - sky view),
    so a byte holds both (decoded below: a > 0.75 is a card). Materials without lqSky write 0. */
 class MatSky extends THREE.Node {

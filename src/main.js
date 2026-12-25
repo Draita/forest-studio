@@ -35,7 +35,7 @@ import {
 import { float as tFloat, attribute as tAttr, texture as tTex, uv as tUv, positionLocal as tPos, sin as tSin, atan as tAtan, smoothstep as tSm, abs as tAbs } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { needleLive, needleNodes, isNeedle } from './live/needleCut.js';
-import { lqPipe, LQE, LQT, LQA, LQB, LQD, LQTA } from './live/pipe.js';
+import { lqPipe, LQF, LQE,LQT, LQA, LQB, LQD, LQTA } from './live/pipe.js';
 import { QK, quickSetup, finalOk } from './live/quick.js';
 import { FXT, ambT, fogDk } from './live/froxel.js';
 import { planarSet } from './live/planar.js';
@@ -3122,6 +3122,7 @@ const lqGi = () => (giObj ??= ddgi({ renderer, scene, sun, sky: LQSKY, ground: H
     lodTr = false;
     lodP = null;
     wake = performance.now();
+    lqWarm(); /* pipelines, tree levels and DoF built now, while the app waits for lqReady (a no-op when the build failed) */
    }
   })),
  /* 'mat' in Live with GI: the tracer re-reads the materials (vendor/gpt updateMaterials), with its card / impostor materials on like setScene; after any queued build */
@@ -7776,19 +7777,19 @@ function pass(cam, r, trc, lv, pi = 0) {
   bounce.visible = !gOn;
   const sub = multi() || QK.on,
    mvd = lqMoving(cam), /* asked in every layout, so its last-seen matrix is not stale when a split view goes back to one pane */
-   mv = !sub && (!wantCap || capMv) && mvd;
+   mv = !sub && (lqWM ?? ((!wantCap || capMv) && mvd)); /* lqWM: the start-up warm (lqWarm) forces a pipeline variant */
   lqMovingNow = mv;
-  if (!sub) lqGovTick(performance.now(), mv);
+  if (!sub && lqWM === null) lqGovTick(performance.now(), mv);
   const sc = mv ? lqScale() : 1; /* LQG: the moving pipeline's resolution scale for this move */
   /* moving: the probes a move scrolls in are traced on every other frame (their 16 traces spread over twice the time) */
   const giCam = giCamOf(cam); /* one cache: snapped to every Live pane's camera in turn it never froze (no idle) and flickered */
-  if (gOn && cam === giCam && !(((mv && LQM.gi) || (!sub && LQG.on && LQG.slow)) && ++lqGiN % 2)) giObj?.update(cam, pt); /* LQG.slow: a settled frame over budget */
+  if (lqWM === null && gOn && cam === giCam && !(((mv && LQM.gi) || (!sub && LQG.on && LQG.slow)) && ++lqGiN % 2)) giObj?.update(cam, pt); /* LQG.slow: a settled frame over budget */
   const pk = pi + ':' + cam.uuid;
   /* the moving pipeline is built here, two frames after its settled twin first drew, by drawing it twice (its probe passes come in two alternating sets) before
      this frame's own draw replaces the picture. It used to be built on the first camera move after Live came on, a resize or a setting change: 1.6 s of
      frozen frames at the start of that drag (818, 397 and 398 ms, Forest Path). The settled pipeline does not draw in between, so its history is untouched (cur.mvb: once) */
   const cur = lqLast.get(pk);
-  if (LQM.on && LQM.warm && !mv && !sub && !wantCap && cur && !cur.mv && !cur.mvb && cur.n >= 2) {
+  if (lqWM === null && LQM.on && LQM.warm && !mv && !sub && !wantCap && cur && !cur.mv && !cur.mvb && cur.n >= 2) {
    cur.mvb = true;
    const w = lqDraw(cam, r, true, false, lqScale(), pk);
    w.lin(false);
@@ -7854,6 +7855,65 @@ function pass(cam, r, trc, lv, pi = 0) {
  if (A) return aoPipe(cam).render();
  renderer.clearDepth();
  renderer.render(overlay, cam);
+}
+
+/* Live warm-up: the first camera move, the first long lens and a first look at far trees each cost one 170-400 ms frame (shaders and render objects built on first use).
+   Here each Live pane draws its settled and its moving pipeline (at the governor's scale) a few times through pass() with (a) every tree level shown (an empty level is
+   visible=false: no render object, so its pipeline built on first fill; here count 1 at a zero matrix, culling off) and (b) the DoF forced on (LQF.dof: its CoC / Blur64 / Blur16 /
+   Composite quads). Run at the end of the Live build (before lqReady resolves), and from the loop once the canvas size or the Live quality key has held 400 ms. The warm skips the
+   governor, the GI update and the mvb pre-build (lqWM); its pipelines end settled with a restarted history, as after any pipeline change */
+let lqWM = null /* null: a normal frame; else the variant pass() must draw (true: moving) */,
+ lqWK = '' /* the key the pipelines were last warmed for */,
+ lqWK0 = '',
+ lqWT = 0,
+ lqWarming = false;
+const lqWKey = () => [renderer.domElement.width, renderer.domElement.height, multi(), PR.map(q => q.sh).join(), JSON.stringify(lqQ()), S.art.glare > 0, LOW.on].join();
+function lqWarm() {
+ const lv = PR.filter(q => q.sh === 'live');
+ if (lqWarming || !lv.length || !lqWas || mode !== 'edit' || lqBuild || QK.on || wantCap || traced() || lqZ || (lqQ().gi !== false && !lqGiOk)) return;
+ lqWarming = true;
+ const F = [],
+  sc = renderer.getScissorTest(),
+  Lr = live() && pt;
+ scene.traverse(o => o.userData.lod?.ms?.forEach(im => im.instanceMatrix.count > 0 && !(im.visible && im.count) && F.push([im, im.count, im.visible, im.frustumCulled, im.instanceMatrix.array.slice(0, 16)])));
+ F.forEach(([im]) => ((im.count = 1), (im.visible = true), (im.frustumCulled = false), im.instanceMatrix.array.fill(0, 0, 16), (im.instanceMatrix.needsUpdate = true)));
+ LQF.dof = true;
+ try {
+  renderer.setScissorTest(true);
+  for (const [mv, n] of [[false, 2], [true, 1], [false, 1]])
+   for (let i = 0; i < n && (!mv || (!multi() && LQM.on)); i++)
+    for (const q of lv) {
+     nfTick(); /* the passes and TRAA step once per node frame */
+     sun.shadow.needsUpdate = true; /* the shadow pass draws the forced levels too */
+     fitCam(q);
+     renderer.clearDepth();
+     renderer.setViewport(...q.r);
+     renderer.setScissor(...q.r);
+     if (Lr) fogVis(false);
+     lqWM = mv;
+     pass(q.cam, q.r, false, true, PR.indexOf(q));
+     if (q.cam.view?.enabled) q.cam.clearViewOffset();
+    }
+ } catch (e) {
+  console.warn('lq warm', e);
+ } finally {
+  lqWM = null;
+  LQF.dof = false;
+  lqWarming = false;
+  F.forEach(([im, c, v, fc, a]) => ((im.count = c), (im.visible = v), (im.frustumCulled = fc), im.instanceMatrix.array.set(a), (im.instanceMatrix.needsUpdate = true)));
+  if (Lr) fogVis();
+  renderer.setScissorTest(sc);
+  const z = renderer.getSize(new THREE.Vector2());
+  renderer.setViewport(0, 0, z.x, z.y);
+  renderer.setScissor(0, 0, z.x, z.y);
+  lv.forEach(q => {
+   const p = lqLast.get(PR.indexOf(q) + ':' + q.cam.uuid);
+   if (p) (p.mvb = true), p.restart(); /* the moving twin is built: no mvb pre-build; the history starts fresh from the next real frame */
+  });
+  shadowDirty();
+  lqWK = lqWK0 = lqWKey();
+  wake = performance.now();
+ }
 }
 
 // ---------- loop ----------
@@ -7944,6 +8004,10 @@ const loopFn = t => {
  camProxy.fov = pcam.fov;
  camProxy.aspect = pcam.aspect;
  renderer.clear();
+ if (lqWas && !lqBuild && !lqZ && !wantCap && PR.some(q => q.sh === 'live')) {
+  const k = lqWKey(); /* canvas size or Live quality changed (pipelines rebuild): warm again once it holds 400 ms */
+  if (k !== lqWK) k !== lqWK0 ? ((lqWK0 = k), (lqWT = t)) : t - lqWT > 400 && lqWarm();
+ }
  // GPU budget: the Render pane stops sampling (keeps its image) while you work in another pane, then resumes
  if (L) pt.pause = multi() && (t - inT < 400 || !!drag || !!tween) && PR[hovI]?.sh !== 'render';
  else if (pt?.pause && mode === 'edit') pt.pause = false;

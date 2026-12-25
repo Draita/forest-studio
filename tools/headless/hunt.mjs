@@ -161,7 +161,8 @@ try {
   const errs = issues.slice(e0).filter(i => i.kind === 'error');
   const fire = Math.max(...bads.map(b => b.fire)), black = Math.max(...bads.map(b => b.black)), white = Math.max(...bads.map(b => b.white));
   const bp = bl.length ? Math.max(...bl.map(b => b.p99)) : 0, bm = bl.length ? Math.max(...bl.map(b => b.max)) : 0;
-  const fm = Math.max(...Object.values(flashes));
+  /* judged at the stop only: the first moving frames show another view (start), and Live off / on is another look */
+  const fm = mn === 'relive' ? 0 : Math.max(flashes.stop2, flashes.stop6, flashes.stop20);
   const chk = [
    ['blotch p99', bp, L.blotchP99], ['blotch max', bm, L.blotchMax], ['parked flicker', parked, L.parkedFlicker], ['parked p99', Math.max(...fp.slice(-9)), L.parkedP99], ['flash', fm, L.flash],
    ['fire px', fire, L.fire], ['black px', black, L.black], ['white px', white, L.white], ['settle frames', sf < 0 ? 999 : sf, L.settleFrames],
