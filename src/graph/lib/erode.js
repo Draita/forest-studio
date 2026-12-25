@@ -291,185 +291,48 @@ function crSample(pts, lim = 440) {
  * One river from a map edge to the opposite edge (or, with a lake, into the lake), carved wider and deeper than a stream (T.riverW wide, 1.2-1.8 m deep; T.riverIce: ice strip or dark open water).
  * Route: Dijkstra over a 12 m grid of H. Cost = distance, climbs charged 14x, a little for height above the low ground, low-frequency noise so seeds differ. Then Chaikin-smoothed, resampled at 1 m, meandered, and given a bed that never rises downstream.
  */
+/* the same function as gen/terrain.js (river runs: the drawn course, its end widths, the window-edge hand-over); the earlier copy here had fallen behind it: no end widths (T.riverWE), no 30 m width cap, a 410-450 m edge rise instead of the macro ribbon's own level, so the ground under the river was cut to a different course and depth than its ribbon */
 function river(T, H, rnd) {
- const n2 = createNoise2D(rnd);
- const CG = 12;
- const NG = 76;
- const NN2 = NG * NG;
- const h = new Float32Array(NN2);
- const W = T.riverW ?? 8;
- const lk = T.lake;
- const R2 = T.lakeR * 1.35;
- const p0 = i => -450 + i * CG;
- const drawn = T.riverPath?.length > 1;
+ const n2 = createNoise2D(rnd), CG = 12, NG = 76, NN2 = NG * NG, h = new Float32Array(NN2), W = T.riverW ?? 8, lk = T.lake, R2 = T.lakeR * 1.35, p0 = i => -450 + i * CG;
  let P;
- if (drawn) P = crSample(T.riverPath, T.riverLim);
+ if (T.riverPath?.length > 1) P = crSample(T.riverPath, T.riverLim); // a drawn course (S.terrain.riverPath): a smooth curve through the points, no meanders
  else {
-  for (let j = 0; j < NG; j++) for (let i = 0; i < NG; i++) h[j * NG + i] = H(p0(i), p0(j));
-  const lo = Float32Array.from(h).sort()[(NN2 * 0.2) | 0];
-  const ax = T.shape === 'valley' || T.shape === 'ridge' ? Math.abs(Math.cos(T.shapeA)) >= Math.abs(Math.sin(T.shapeA)) : rnd() < 0.5;
-  const t0 = (rnd() - 0.5) * 500;
-  const t1 = (rnd() - 0.5) * 500;
-  /* a along the river's axis, b across */
-  const at = (a, b) => (ax ? b * NG + a : a * NG + b);
-  const dist = new Float32Array(NN2).fill(1e9);
-  const prev = new Int32Array(NN2).fill(-1);
-  /* binary heap of [dist, node] */
-  const hp = [];
-  const push = (d, v) => {
-   let i = hp.push([d, v]) - 1;
-   while (i) {
-    const q = (i - 1) >> 1;
-    if (hp[q][0] <= hp[i][0]) break;
-    [hp[q], hp[i]] = [hp[i], hp[q]];
-    i = q;
-   }
-  };
-  const pop = () => {
-   const t = hp[0];
-   const e = hp.pop();
-   if (hp.length) {
-    hp[0] = e;
-    let i = 0;
-    for (;;) {
-     let m = i;
-     const a = 2 * i + 1;
-     const b = a + 1;
-     if (a < hp.length && hp[a][0] < hp[m][0]) m = a;
-     if (b < hp.length && hp[b][0] < hp[m][0]) m = b;
-     if (m === i) break;
-     [hp[m], hp[i]] = [hp[i], hp[m]];
-     i = m;
-    }
-   }
-   return t;
-  };
-  for (let b = 0; b < NG; b++) {
-   const v = at(0, b);
-   dist[v] = Math.abs(p0(b) - t0) * 0.4;
-   push(dist[v], v);
-  }
-  while (hp.length) {
-   const [d, u] = pop();
-   if (d > dist[u]) continue;
-   const ui = u % NG;
-   const uj = (u / NG) | 0;
-   for (let k = 0; k < 8; k++) {
-    const i = ui + DX[k];
-    const j = uj + DZ[k];
-    if (i < 0 || j < 0 || i >= NG || j >= NG) continue;
-    const v = j * NG + i;
-    const len = DD[k] * CG;
-    const c = len * (1 + 0.04 * Math.max(0, h[v] - lo) + 0.5 * (n2(p0(i) / 70, p0(j) / 70) * 0.5 + 0.5)) + 14 * Math.max(0, h[v] - h[u]);
-    if (d + c < dist[v]) {
-     dist[v] = d + c;
-     prev[v] = u;
-     push(d + c, v);
-    }
-   }
-  }
-  /* goal: the lake's disc, or the far edge near a random point */
-  let best = -1;
-  let bd = 1e12;
-  for (let v = 0; v < NN2; v++) {
-   const i = v % NG;
-   const j = (v / NG) | 0;
-   const x = p0(i);
-   const z = p0(j);
-   if (lk ? Math.hypot(x - T.lakeX, z - T.lakeZ) > R2 : (ax ? i : j) !== NG - 1) continue;
-   const c = dist[v] + (lk ? 0 : Math.abs((ax ? z : x) - t1) * 0.4);
-   if (c < bd) {
-    bd = c;
-    best = v;
-   }
-  }
-  if (best < 0) return null;
-  P = [];
-  for (let v = best; v >= 0; v = prev[v]) P.push([p0(v % NG), p0((v / NG) | 0)]);
-  P.reverse();
-  if (lk) {
-   const k = P.findIndex(q => Math.hypot(q[0] - T.lakeX, q[1] - T.lakeZ) < T.lakeR * 1.22);
-   if (k > 0) P = P.slice(0, k + 1);
-  }
-  for (let it = 0; it < 3; it++) {
-   const Q2 = [P[0]];
-   for (let i = 0; i < P.length - 1; i++) {
-    const a = P[i];
-    const b = P[i + 1];
-    Q2.push([0.75 * a[0] + 0.25 * b[0], 0.75 * a[1] + 0.25 * b[1]], [0.25 * a[0] + 0.75 * b[0], 0.25 * a[1] + 0.75 * b[1]]);
-   }
-   Q2.push(P.at(-1));
-   P = Q2;
-  }
+ for (let j = 0; j < NG; j++) for (let i = 0; i < NG; i++) h[j * NG + i] = H(p0(i), p0(j));
+ const lo = Float32Array.from(h).sort()[NN2 * .2 | 0], ax = T.shape === 'valley' || T.shape === 'ridge' ? Math.abs(Math.cos(T.shapeA)) >= Math.abs(Math.sin(T.shapeA)) : rnd() < .5, t0 = (rnd() - .5) * 500, t1 = (rnd() - .5) * 500;
+ const at = (a, b) => ax ? b * NG + a : a * NG + b; // a along the river's axis, b across
+ const dist = new Float32Array(NN2).fill(1e9), prev = new Int32Array(NN2).fill(-1), hp = []; // binary heap of [dist, node]
+ const push = (d, v) => { let i = hp.push([d, v]) - 1; while (i) { const q = i - 1 >> 1; if (hp[q][0] <= hp[i][0]) break; [hp[q], hp[i]] = [hp[i], hp[q]]; i = q; } };
+ const pop = () => { const t = hp[0], e = hp.pop(); if (hp.length) { hp[0] = e; let i = 0; for (;;) { let m = i; const a = 2 * i + 1, b = a + 1; if (a < hp.length && hp[a][0] < hp[m][0]) m = a; if (b < hp.length && hp[b][0] < hp[m][0]) m = b; if (m === i) break; [hp[m], hp[i]] = [hp[i], hp[m]]; i = m; } } return t; };
+ for (let b = 0; b < NG; b++) { const v = at(0, b); dist[v] = Math.abs(p0(b) - t0) * .4; push(dist[v], v); }
+ while (hp.length) {
+  const [d, u] = pop(); if (d > dist[u]) continue; const ui = u % NG, uj = u / NG | 0, ux = p0(ui), uz = p0(uj);
+  for (let k = 0; k < 8; k++) { const i = ui + DX[k], j = uj + DZ[k]; if (i < 0 || j < 0 || i >= NG || j >= NG) continue; const v = j * NG + i, len = DD[k] * CG;
+   const c = len * (1 + .04 * Math.max(0, h[v] - lo) + .5 * (n2(p0(i) / 70, p0(j) / 70) * .5 + .5)) + 14 * Math.max(0, h[v] - h[u]); if (d + c < dist[v]) { dist[v] = d + c; prev[v] = u; push(d + c, v); } }
  }
- /* 1 m steps */
- let R = [P[0]];
- let acc = 0;
- for (let i = 1; i < P.length; i++) {
-  const a = P[i - 1];
-  const b = P[i];
-  const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  while (acc + 1 <= l && R.length < 2040) {
-   acc += 1;
-   R.push([a[0] + ((b[0] - a[0]) * acc) / l, a[1] + ((b[1] - a[1]) * acc) / l]);
-  }
-  acc -= l;
-  if (R.length >= 2040) break;
+ let best = -1, bd = 1e12; // goal: the lake's disc, or the far edge near a random point
+ for (let v = 0; v < NN2; v++) { const i = v % NG, j = v / NG | 0, x = p0(i), z = p0(j); if (lk ? Math.hypot(x - T.lakeX, z - T.lakeZ) > R2 : (ax ? i : j) !== NG - 1) continue; const c = dist[v] + (lk ? 0 : Math.abs((ax ? z : x) - t1) * .4); if (c < bd) { bd = c; best = v; } }
+ if (best < 0) return null;
+ P = []; for (let v = best; v >= 0; v = prev[v]) P.push([p0(v % NG), p0(v / NG | 0)]); P.reverse();
+ if (lk) { const k = P.findIndex(q => Math.hypot(q[0] - T.lakeX, q[1] - T.lakeZ) < T.lakeR * 1.22); if (k > 0) P = P.slice(0, k + 1); }
+ for (let it = 0; it < 3; it++) { const Q2 = [P[0]]; for (let i = 0; i < P.length - 1; i++) { const a = P[i], b = P[i + 1]; Q2.push([.75 * a[0] + .25 * b[0], .75 * a[1] + .25 * b[1]], [.25 * a[0] + .75 * b[0], .25 * a[1] + .75 * b[1]]); } Q2.push(P.at(-1)); P = Q2; }
  }
- const L0 = R.length;
- if (L0 < (drawn ? 45 : 80)) return null;
- /* meanders */
- R = R.map((q, i) => {
-  const a = R[Math.max(0, i - 2)];
-  const b = R[Math.min(L0 - 1, i + 2)];
-  const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-  const o = (drawn ? 0 : 9) * n2(i / 80, 7) * sstep(0, 50, i) * sstep(0, 50, L0 - 1 - i);
-  return [q[0] - ((b[1] - a[1]) / l) * o, q[1] + ((b[0] - a[0]) / l) * o];
- });
- for (let it = 0; it < 6; it++) for (let i = 1; i < L0 - 1; i++) R[i] = [0, 1].map(d => R[i - 1][d] * 0.25 + R[i][d] * 0.5 + R[i + 1][d] * 0.25);
- const ev = (a, b) => {
-  let s = 0;
-  for (let i = a; i < b; i++) s += H(R[i][0], R[i][1]);
-  return s / (b - a);
- };
- /* flows from the higher end */
- if (ev(0, 40) < ev(L0 - 40, L0)) R.reverse();
- const L = R.length;
- const X = Float32Array.from(R, q => q[0]);
- const Z = Float32Array.from(R, q => q[1]);
- const tx = new Float32Array(L);
- const tz = new Float32Array(L);
- const w = new Float32Array(L);
- const bed = new Float32Array(L);
- const raw = Float32Array.from(R, q => H(q[0], q[1]));
+ let R = [P[0]], acc = 0; for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]); while (acc + 1 <= l && R.length < 2040) { acc += 1; R.push([a[0] + (b[0] - a[0]) * acc / l, a[1] + (b[1] - a[1]) * acc / l]); } acc -= l; if (R.length >= 2040) break; } // 1 m steps
+ const L0 = R.length; if (L0 < (T.riverEdge ? 18 : T.riverPath?.length > 1 ? 45 : 80)) return null;
+ R = R.map((q, i) => { const a = R[Math.max(0, i - 2)], b = R[Math.min(L0 - 1, i + 2)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, o = (T.riverPath?.length > 1 ? 0 : 9) * n2(i / 80, 7) * sstep(0, 50, i) * sstep(0, 50, L0 - 1 - i); return [q[0] - (b[1] - a[1]) / l * o, q[1] + (b[0] - a[0]) / l * o]; }); // meanders
+ for (let it = 0; it < (T.riverEdge ? 1 : 6); it++) for (let i = 1; i < L0 - 1; i++) R[i] = [0, 1].map(d => R[i - 1][d] * .25 + R[i][d] * .5 + R[i + 1][d] * .25);
+ const ev = (a, b) => { let s = 0; for (let i = a; i < b; i++) s += H(R[i][0], R[i][1]); return s / (b - a); };
+ { const q = Math.min(40, L0 >> 1); if (ev(0, q) < ev(L0 - q, L0)) R.reverse(); } // flows from the higher end
+ const L = R.length, X = Float32Array.from(R, q => q[0]), Z = Float32Array.from(R, q => q[1]), tx = new Float32Array(L), tz = new Float32Array(L), w = new Float32Array(L), bed = new Float32Array(L), raw = Float32Array.from(R, q => H(q[0], q[1]));
+ for (let i = 0; i < L; i++) { const a = Math.max(0, i - 1), b = Math.min(L - 1, i + 1), l = Math.hypot(X[b] - X[a], Z[b] - Z[a]) || 1; tx[i] = (X[b] - X[a]) / l; tz[i] = (Z[b] - Z[a]) / l; }
+ let hm = 1e9, wm = 0; const lakeEnd = lk && Math.hypot(X[L - 1] - T.lakeX, Z[L - 1] - T.lakeZ) < T.lakeR * 1.5;
  for (let i = 0; i < L; i++) {
-  const a = Math.max(0, i - 1);
-  const b = Math.min(L - 1, i + 1);
-  const l = Math.hypot(X[b] - X[a], Z[b] - Z[a]) || 1;
-  tx[i] = (X[b] - X[a]) / l;
-  tz[i] = (Z[b] - Z[a]) / l;
- }
- let hm = 1e9;
- let wm = 0;
- const lakeEnd = lk && Math.hypot(X[L - 1] - T.lakeX, Z[L - 1] - T.lakeZ) < T.lakeR * 1.5;
- for (let i = 0; i < L; i++) {
-  let s = 0;
-  let c = 0;
-  for (let o = -25; o <= 25; o++) {
-   const j = i + o;
-   if (j >= 0 && j < L) {
-    s += raw[j];
-    c++;
-   }
-  }
-  hm = Math.min(hm - 0.003, s / c);
-  /* ragged width, so the banks are never parallel */
-  w[i] = cl(W * (0.85 + 0.3 * (0.5 + 0.5 * n2(i / 60, 21))) * (0.85 + (0.3 * i) / L) * (1 + 0.1 * n2(i / 11, 51) + 0.05 * n2(i / 3.5, 52)), 3.5, 15);
-  wm = Math.max(wm, w[i]);
-  bed[i] = hm - (1.2 + 0.6 * (0.5 + 0.5 * n2(i / 40, 41))) * (lakeEnd ? sstep(0, 12, L - 1 - i) : 1);
- }
- /* a macro river (3b): over the 410-450 m blend band the ice rises to the macro ribbon's level, M' + 0.25 m (the window height on its edge), so the two meet on the window edge */
- if (T.riverEdge) for (let i = 0; i < L; i++) bed[i] += (flatLake(T, X[i], Z[i], MF.M(X[i], Z[i])) + 0.25 - (T.riverIce ? 0.09 : 0.75) - bed[i]) * sstep(410, 450, Math.max(Math.abs(X[i]), Math.abs(Z[i])));
+  let s = 0, c = 0; for (let o = -25; o <= 25; o++) { const j = i + o; if (j >= 0 && j < L) { s += raw[j]; c++; } } hm = Math.min(hm - .003, s / c);
+  { /* a macro river: the width the macro ribbon has at each end (T.riverWE), eased by distance along; the ragged variation dies out to the edge so both sides have the same width there */
+   const dd = Math.max(Math.abs(X[i]), Math.abs(Z[i])), me = T.riverEdge ? sstep(380, 450, dd) : 0, we = T.riverWE, ds = Math.hypot(X[i] - T.riverPath?.[0]?.[0], Z[i] - T.riverPath?.[0]?.[1]), de = Math.hypot(X[i] - T.riverPath?.at(-1)?.[0], Z[i] - T.riverPath?.at(-1)?.[1]), Wi = we && ds + de > 1e-3 ? (we[0] * de + we[1] * ds) / (ds + de) : W;
+   const v = Wi * (.85 + .3 * (.5 + .5 * n2(i / 60, 21))) * (.85 + .3 * i / L) * (1 + .1 * n2(i / 11, 51) + .05 * n2(i / 3.5, 52));
+   w[i] = cl(Wi + (v - Wi) * (1 - me), 3.5, T.riverEdge ? 30 : 15); } /* + ragged width, so the banks are never parallel */ wm = Math.max(wm, w[i]);
+  bed[i] = hm - (1.2 + .6 * (.5 + .5 * n2(i / 40, 41))) * (lakeEnd ? sstep(0, 12, L - 1 - i) : 1); }
+ if (T.riverEdge) { const LV = new Float32Array(L); for (let i = 0; i < L; i++) { const hw = w[i] / 2, nx = -tz[i], nz = tx[i], fm = (x, z) => flatLake(T, x, z, MF.M(x, z)); LV[i] = Math.min(fm(X[i], Z[i]), fm(X[i] + nx * hw, Z[i] + nz * hw), fm(X[i] - nx * hw, Z[i] - nz * hw)); } /* the macro ribbon lies .25 over the lowest of centre and both banks; its 1 m jitter is averaged over 9 stations, over fewer to both sides alike near an end (an average to one side only lies off the slope: 5.6 cm at a tributary that ends at its junction 10 m past the border), and not in the last 10 m, where the window meets the macro's own */ for (let i = 0; i < L; i++) { let sm = 0, cn = 0; const m = Math.min(4, i, L - 1 - i); for (let o = -m; o <= m; o++) { sm += LV[i + o]; cn++; } const dd = Math.max(Math.abs(X[i]), Math.abs(Z[i])), lv = LV[i] + (sm / cn - LV[i]) * (1 - sstep(478, 488, dd)); bed[i] += (lv + .25 - (T.riverIce ? .09 : .75) - bed[i]) * sstep(400, 436, Math.max(Math.abs(X[i]), Math.abs(Z[i]))); } } /* full weight 14 m before the border, so the smoothing and the 3 m grid do not pull the level off the macro's at the crossing */ // macro river (3b): over the blend band the ice rises to the macro ribbon (M + 0.25 m)
  return { x: X, z: Z, tx, tz, w, bed, n: L, river: true, slump: !!T.macro, open: !T.riverIce, ex: Math.max(0, wm / 2 - 1.5) };
 }
 
@@ -484,8 +347,13 @@ export function buildStreams(T, H) {
   const rv = river(T, H, mul(T.seed * 641 + 29));
   rv && str.push(rv);
  }
+ /* the window's other river runs and courses (rivers.js windowRivers, handed in by riverT): carved like the first, as gen/terrain.js prep does; without them the ground under their ribbons stood uncut */
+ (T.riverMore ?? []).forEach((r, k) => {
+  const rv = river({ ...T, riverPath: r.path, riverW: Math.min(30, Math.max(4, r.w)), riverWE: r.we }, H, mul(T.seed * 641 + 29 + 97 * (k + 1)));
+  rv && str.push(rv);
+ });
  str.forEach((s, k) => {
-  const rr = s.river ? 2 : 1;
+  const rr = s.river ? 3 : 1;
   for (let i = 0; i < s.n; i++) {
    const cx = ((s.x[i] + 450) / CS) | 0;
    const cz = ((s.z[i] + 450) / CS) | 0;
@@ -533,7 +401,8 @@ export function makeCut(ST) {
    }
    if (s.slump) {
     /* the slump of every reach in range: the lowest wins, so two reaches at different heights (a meander neck) meet in a ridge, not a cliff */
-    const v = lerp(s.bed[i], s.bed[i + 1], t) + 0.7 * Math.max(0, d - lerp(s.w[i], s.w[i + 1], t) / 2);
+    const e = Math.max(0, d - lerp(s.w[i], s.w[i + 1], t) / 2);
+    const v = lerp(s.bed[i], s.bed[i + 1], t) + 0.55 * e + 0.4 * Math.max(0, e - 8);
     if (v < Q.sl) Q.sl = v;
    }
   }
@@ -553,7 +422,7 @@ export function makeCut(ST) {
   };
  }
  return (x, z, h) => {
-  if (!near(x, z, 16)) return h;
+  if (!near(x, z, 22)) return h;
   const s = ST.str[Q.k];
   const i = Q.i;
   const t = Q.t;
@@ -565,7 +434,13 @@ export function makeCut(ST) {
    const f = bed + 1.4 + 0.09 * Math.max(0, Q.d - a);
    if (h > f) h += (f - h) * (1 - sstep(a + 3, 15.5, Q.d));
   }
-  if (s.slump) return Math.min(h, Q.sl); /* a macro river: the bank slumps at 35 degrees from the water edge (gen/terrain.js build follows it) */
+  if (s.slump) {
+   /* a macro river: snow does not hold a slope over about 45 degrees, so the bank slumps: a plane at 29 degrees from the water edge that steepens to 44 degrees past 8 m, joined to the hillside with a rounded shoulder (soft minimum, no crease), and handed back to the terrain over the last 10 m of the reach (gen/terrain.js build follows it; same numbers as GT.cut) */
+   const c = Q.sl;
+   const k = 1.2;
+   const g = Math.min(h, c) - k * Math.log(1 + Math.exp(-Math.abs(h - c) / k));
+   return h + (g - h) * (1 - sstep(10 + (s.ex ?? 0), 22 + (s.ex ?? 0), Q.d));
+  }
   return bed < h ? h + (bed - h) * (1 - sstep(a * 0.7, a + 1.7, Q.d)) : h;
  };
 }
