@@ -2484,7 +2484,7 @@ const openQueue = v => {
   setTimeout(openPump);
  }
 };
-export const ground = o => (flyingBirds(o) && o.userData.p.org ? o.position.y : (o.position.y = H(o.position.x, o.position.z)));
+export const ground = o => (flyingBirds(o) && o.userData.p.org ? o.position.y : (o.position.y = Ht(o.position.x, o.position.z))); /* Ht: the drawn ground (bank ribbon, drawn grid); H is the analytic height, which differs from it by up to 2 m beside a river */
 export function addObj(kind, p = {}, pos = [0, 0, -10], rot = 0, scale = 1, uid = ++uidN) {
  if (kind === 'figure') {
   const h = p.height ?? 1.75,
@@ -4869,10 +4869,10 @@ export const dup = o => {
 /* camera on the ground H (pcam/ecam heights are relative); re-run once the world publishes, since H changes then */
 function placeCam(cam) {
  const [x, y, z, tx, ty, tz] = cam;
- pcam.position.set(x, y + H(x, z), z);
- ctlC.target.set(tx, ty + H(tx, tz), tz);
+ pcam.position.set(x, y + Ht(x, z), z);
+ ctlC.target.set(tx, ty + Ht(tx, tz), tz);
  pcam.lookAt(ctlC.target);
- ecam.position.set(x + 25, y + 18 + H(x, z), z + 30);
+ ecam.position.set(x + 25, y + 18 + Ht(x, z), z + 30);
  ctlE.target.copy(ctlC.target);
 }
 let pendScene = null, /* the last loaded scene, until the macro world publishes (the world is built 600 ms later) */
@@ -4977,7 +4977,7 @@ const serialize = () => ({
  s: { ...structuredClone(S), graph: '' },
  graph: GW?.pack(),
  cam: [...pcam.position.toArray(), ...ctlC.target.toArray()].map((v, i) =>
-  i % 3 === 1 ? v - H(i < 3 ? pcam.position.x : ctlC.target.x, i < 3 ? pcam.position.z : ctlC.target.z) : v
+  i % 3 === 1 ? v - Ht(i < 3 ? pcam.position.x : ctlC.target.x, i < 3 ? pcam.position.z : ctlC.target.z) : v
  ),
  objs: objs.children.map(o => [o.userData.kind, o.userData.p, o.position.toArray(), o.rotation.y, o.scale.x])
 });
