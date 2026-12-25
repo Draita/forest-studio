@@ -288,6 +288,7 @@ const greyOf = m => {
  const c = vertexColor().rgb.max(0.02);
  return vec3(c.dot(vec3(0.2126, 0.7152, 0.0722))).div(c);
 };
+const HV = uniform(new THREE.Vector2(0, 1)).onObjectUpdate(({ object }, self) => { const h = object.geometry.userData.hv; h ? self.value.set(h[0], h[1]) : self.value.set(0, 1); }); /* the crown height of the template being drawn (updateNear writes geo.userData.hv) */
 /* the near mesh: the same cover function in TSL with a threshold per tree, read from the instance colour (forest.js writes LIFT.r x (1 + 0.04 (k - 0.5)), k from the tree's w; the wobble is divided out here) */
 export const snowNear = m => {
  let n = SNOWN.get(m);
@@ -306,7 +307,7 @@ export const snowNear = m => {
    cov = coverAt(e, thr),
    snow = vec3(SNOW_LIN[0] / LIFT.r, SNOW_LIN[1] / LIFT.g, SNOW_LIN[2] / LIFT.b).mul(greyOf(m));
   n.colorNode = vec4(mix(base, snow, cov).mul(vec3(instanceColor.y.div(LIFT.g).div(f), 1, 1)), 1); /* red takes the tree's tone as green and blue do (the instance colour multiplies them): lightness varies, the hue does not shift to green */
-  n.emissiveNode = crownBounce(mix(base, snow, cov).mul(instanceColor.y), attribute('hv', 'float')); /* the crown's own albedo (the instance colour's green carries LIFT x the tree's tone) */
+  n.emissiveNode = crownBounce(mix(base, snow, cov).mul(instanceColor.y), positionGeometry.y.mul(HV.x).add(HV.y).clamp(0, 1)); /* the crown's own albedo (the instance colour's green carries LIFT x the tree's tone) */
  } catch {
   n = null;
  }
@@ -1058,15 +1059,9 @@ function nearUpdate(cp, ca, changed) {
    cr = CROP[kindOf(s)],
    ymax = parts.reduce((m, L) => Math.max(m, (L.geo.boundingBox ?? (L.geo.computeBoundingBox(), L.geo.boundingBox)).max.y), 0) || 1,
    n = (NEAR[s] ??= { ims: [], parts: null });
-  /* hv: the height in the crown the far card has as its v (0 at the sunk foot's crop line, 1 at the top): written per vertex next to the geometry, so the near and middle meshes of this template read the same value */
-  for (const L of parts) {
-   const g = L.geo, P = g.attributes.position;
-   if (g.userData.hvY === ymax * 1e3 + cr) continue;
-   const a = new Float32Array(P.count);
-   for (let q = 0; q < P.count; q++) a[q] = Math.min(1, Math.max(0, (P.getY(q) - cr * ymax) / (ymax * (1 - cr))));
-   g.setAttribute('hv', new THREE.BufferAttribute(a, 1));
-   g.userData.hvY = ymax * 1e3 + cr;
-  }
+  /* hv: the height in the crown the far card has as its v (0 at the sunk foot's crop line, 1 at the top), for the near and middle meshes of this template: hv = y * a + b, read per object (HV). Not a vertex
+     attribute: with the instance matrix, its colour and the motion pass that is a ninth vertex buffer, and WebGPU allows 8 (the draw is invalid and the whole frame is lost) */
+  for (const L of parts) L.geo.userData.hv = [1 / (ymax * (1 - cr)), -cr / (1 - cr)];
   if (n.parts?.length !== parts.length || n.parts.some((L, j) => L !== parts[j])) {
    n.ims.forEach(im => (im.removeFromParent(), im.dispose()));
    n.ims = [];
