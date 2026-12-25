@@ -83,14 +83,15 @@ export function order(cx, cz, fx, fz, have, R = MID + CHUNK) {
 // bounding box vs frustum planes [[nx, ny, nz, d] ...] (inside: n.p + d >= 0), 30 m slack
 const boxIn = (bb, planes) => planes.every(([a, b, c, d]) => (a > 0 ? bb[3] : bb[0]) * a + (b > 0 ? bb[4] : bb[1]) * b + (c > 0 ? bb[5] : bb[2]) * c + d >= -30);
 // what should be drawn now: Map key -> { rec, frac } of the in-reach, in-view chunks. Beyond FAR a chunk keeps 50 %; when the total is over the budget every chunk thins by one common step.
-export function plan(recs, cam, planes, budget = BUDGET) {
+/* alt: more plane sets (the mirrors' reflected views of the water in view): a chunk is kept when any set sees it, so the reflection does not end at the main view's edge */
+export function plan(recs, cam, planes, budget = BUDGET, alt = null) {
  const cand = [];
  let tot = 0;
  for (const rec of recs) {
   if (!rec.n) continue;
   const b = rec.bb,
    d = Math.hypot(Math.max(b[0] - cam.x, 0, cam.x - b[3]), Math.max(b[2] - cam.z, 0, cam.z - b[5]));
-  if (d > MID || (planes && !boxIn(b, planes))) continue;
+  if (d > MID || (planes && !boxIn(b, planes) && !(alt && alt.some(p => boxIn(b, p))))) continue;
   const t = 1 + (LOD.farKeep - 1) * Math.min(1, Math.max(0, (d - LOD.keepFrom) / (FAR - LOD.keepFrom))) ** LOD.keepPow; // thins from keepFrom to FAR (the painted canopy fades in over the same stretch), then keeps farKeep
   cand.push([rec, t, d]);
   tot += rec.n * t;
