@@ -327,6 +327,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const gA = uniform(0).onRenderUpdate(() => (gA.value = S.art.glare ?? 0));
   const bl = q.glare ? bloom(src, LQT.bloomK.add(gA.mul(LQT.glowK)), float(0.2).add(gA.mul(LQT.glowR)), LQT.bloomT.div(EXP)) : bloom(src, LQT.bloomK, 0.2, LQT.bloomT.div(EXP));
   own.push(bl);
+  bl.setResolutionScale(Math.min(1, 0.5 / (q.fxy ?? 1))); /* the bloom keeps the settled size in pixels: its blur widths are texel counts, so on the smaller moving frame the halo had another size on screen and changed when the camera stopped */
   bl.smoothWidth = LQT.bloomKnee.div(EXP);
   let add = bl.rgb;
   if (q.glare) add = add.add(lampStar(bl, cam).sample(screenUV).rgb.mul(gA.mul(LQT.starK)));

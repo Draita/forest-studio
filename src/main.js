@@ -7822,6 +7822,7 @@ function pass(cam, r, trc, lv, pi = 0) {
   const lp = lqDraw(cam, r, mv, sub, sc, pk);
   lp.n = (lp.n ?? 0) + 1;
   if (sub) {
+   if (mvd) lqMvT = performance.now();
    const m = mvd;
    if (m && !lqMv.get(pk)) (lp.cut ?? lp.restart).call(lp), (lp.age = 0); /* a pane's camera cut or started moving: its history (TRAA and froxel) is from the old view */
    lqMv.set(pk, m);
@@ -7890,7 +7891,9 @@ let lqWM = null /* null: a normal frame; else the variant pass() must draw (true
  lqWK0 = '',
  lqWT = 0,
  lqWarming = false;
-const lqWKey = () => [renderer.domElement.width, renderer.domElement.height, multi(), PR.map(q => q.sh).join(), JSON.stringify(lqQ()), S.art.glare > 0, LOW.on].join();
+/* the pipeline count is in the key: a material that first shows up after the warm (terrain or buildings still loading) has no moving variant yet, and the first move then built it (9 s for the mountain terrain) */
+let lqMvT = 0; /* when a Live camera last moved: no warm in the middle of a move */
+const lqWKey = () => [renderer.domElement.width, renderer.domElement.height, multi(), PR.map(q => q.sh).join(), JSON.stringify(lqQ()), S.art.glare > 0, LOW.on, renderer._pipelines?.caches?.size ?? 0].join();
 function lqWarm() {
  const lv = PR.filter(q => q.sh === 'live');
  if (lqWarming || !lv.length || !lqWas || mode !== 'edit' || lqBuild || QK.on || wantCap || traced() || lqZ || (lqQ().gi !== false && !lqGiOk)) return;
@@ -8044,7 +8047,7 @@ const loopFn = t => {
  renderer.clear();
  if (lqWas && !lqBuild && !lqZ && !wantCap && PR.some(q => q.sh === 'live')) {
   const k = lqWKey(); /* canvas size or Live quality changed (pipelines rebuild): warm again once it holds 400 ms */
-  if (k !== lqWK) k !== lqWK0 ? ((lqWK0 = k), (lqWT = t)) : t - lqWT > 400 && lqWarm();
+  if (k !== lqWK) k !== lqWK0 ? ((lqWK0 = k), (lqWT = t)) : t - lqWT > 400 && performance.now() - lqMvT > 400 && lqWarm();
  }
  // GPU budget: the Render pane stops sampling (keeps its image) while you work in another pane, then resumes
  if (L) pt.pause = multi() && (t - inT < 400 || !!drag || !!tween) && PR[hovI]?.sh !== 'render';

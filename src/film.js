@@ -219,16 +219,16 @@ function softNoise(w, h, r) {
  return a;
 }
 /* the noise fields depend only on the size (fixed seed): built once per size, they were three blurs of the whole frame every 1.5 s (a ~600 ms stall in Live) */
-/* two sizes kept: Live's moving half-res toggles between full and half size on every move start / stop */
+/* several sizes kept: Live's moving frames toggle between full size and the governor's scales on every move start / stop */
 const gN = new Map();
 const grainNoise = (w, h) => {
  const key = w + '|' + h;
  const hit = gN.get(key);
- if (hit) return hit;
+ if (hit) return gN.delete(key), gN.set(key, hit), hit; /* most recently used last */
  const r = mul(w * 7919 + h),
   cw = (w >> 1) + 2;
  const n = { w, h, cw, co: Float32Array.from({ length: cw * ((h >> 1) + 2) }, () => r() + r() + r() - 1.5), nl: softNoise(w, h, r), nr: softNoise(w, h, r), nb: softNoise(w, h, r) };
- if (gN.size >= 2) gN.delete(gN.keys().next().value);
+ if (gN.size >= 6) gN.delete(gN.keys().next().value); /* editor size, Live full size and the governor's three moving scales: with two kept, each Live on / off and scale change rebuilt the fields (115 ms) */
  gN.set(key, n);
  return n;
 };
