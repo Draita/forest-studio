@@ -3194,12 +3194,6 @@ function lqSync() {
   sched.request('tracer', () => lqScene().catch(lqErr), 'rebuild', 100);
  }
  if (!on) lqGiOk = false;
- shadow0 ??= renderer.shadowMap.type;
- renderer.shadowMap.type = on ? THREE.VSMShadowMap : shadow0;
- /* three caches built shaders by material settings, which leave out the shadow type: the first material rebuilt made a new shadow map and destroyed the old one,
-    and the rest reused cached shaders still bound to it ("Destroyed texture ShadowDepthTexture used in a submit", shown as a path tracer error). A leftover draw or two still can: ensurePT's error handler lets that one pass */
- renderer._nodes?.nodeBuilderCache?.clear();
- scene.traverse(o => o.material && [o.material].flat().forEach(m => (m.needsUpdate = true)));
  lqMats();
  lqCards();
  applyArt(); /* Live shows the art grade like Render: the look is part of the final image */
@@ -7808,7 +7802,7 @@ function pass(cam, r, trc, lv, pi = 0) {
    mv = !sub && (lqWM ?? ((!wantCap || capMv) && mvd)); /* lqWM: the start-up warm (lqWarm) forces a pipeline variant */
   lqMovingNow = mv;
   if (!sub && lqWM === null) lqGovTick(performance.now(), mv);
-  const sc = mv ? lqScale() : 1; /* LQG: the moving pipeline's resolution scale for this move */
+  const sc = mv ? (lqWS ?? lqScale()) : 1; /* LQG: the moving pipeline's resolution scale for this move (lqWS: the warm-up's scale) */
   /* moving: the probes a move scrolls in are traced on every other frame (their 16 traces spread over twice the time) */
   const giCam = giCamOf(cam); /* one cache: snapped to every Live pane's camera in turn it never froze (no idle) and flickered */
   if (lqWM === null && gOn && cam === giCam && !(((mv && LQM.gi) || (!sub && LQG.on && LQG.slow)) && ++lqGiN % 2)) giObj?.update(cam, pt); /* LQG.slow: a settled frame over budget */
@@ -7891,6 +7885,7 @@ function pass(cam, r, trc, lv, pi = 0) {
    Composite quads). Run at the end of the Live build (before lqReady resolves), and from the loop once the canvas size or the Live quality key has held 400 ms. The warm skips the
    governor, the GI update and the mvb pre-build (lqWM); its pipelines end settled with a restarted history, as after any pipeline change */
 let lqWM = null /* null: a normal frame; else the variant pass() must draw (true: moving) */,
+ lqWS = null /* the moving scale the warm draws (null: the governor's) */,
  lqWK = '' /* the key the pipelines were last warmed for */,
  lqWK0 = '',
  lqWT = 0,
@@ -7918,9 +7913,12 @@ function lqWarm() {
  LQF.dof = true;
  try {
   renderer.setScissorTest(true);
-  for (const [mv, n] of [[false, 2], [true, 1], [false, 1]])
+  /* every scale the governor can pick has its own moving pipeline (own SSGI / SSR nodes: 107-132 ms to build): all are drawn here, or the first move at a new scale built one */
+  const scs = LQG.on ? LQG.steps : [null];
+  for (const [mv, n, sw] of [[false, 2], ...scs.map(s => [true, 2, s]), [false, 1]])
    for (let i = 0; i < n && (!mv || (!multi() && LQM.on)); i++)
     for (const q of lv) {
+     lqWS = sw ?? null;
      nfTick(); /* the passes and TRAA step once per node frame */
      sun.shadow.needsUpdate = true; /* the shadow pass draws the forced levels too */
      fitCam(q);
@@ -7936,6 +7934,7 @@ function lqWarm() {
   console.warn('lq warm', e);
  } finally {
   lqWM = null;
+  lqWS = null;
   LQF.dof = false;
   lqWarming = false;
   G.forEach(([im, g, m]) => ((im.geometry = g), (im.material = m)));

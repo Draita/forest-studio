@@ -400,6 +400,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  };
  /* copy the other pipeline's resolved TRAA history, resampled to this buffer and frame fit, into this one's (one frame with the disocclusion test off: the
     history depth is from the other size; the velocity reprojects it and the variance clip keeps it honest) */
+ let dead = false;
  const seedFrom = from => {
   const z = renderer.getDrawingBufferSize(new THREE.Vector2());
   ta.setSize(z.x, z.y);
@@ -429,7 +430,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   /* a still / moving pipeline switch (main.js LQM.seed): start this pipeline's TRAA history from the image the other one just showed (see seedQ), not from
      its own raw jittered frame. No TRAA (quick render) or no usable source: restart */
   seed: from => {
-   if (!ta || !(from?.ta?._historyRenderTarget?.width >= 4)) return restart();
+   if (!ta || from?.dead || !(from?.ta?._historyRenderTarget?.width >= 4)) return restart(); /* a disposed source's history targets are freed (dead): start from the own one */
    seedFrom(from);
    pu = !!(q.probeStore && probes?.warm()); /* shared probes (q.probeStore) hold the other pipeline's last frame: warm, no refill. Own probes are from the last time this one drew, at another view: they refill after this frame, as on a restart */
    sf = from; /* and the history drop that refill asks for (pr) re-seeds from the same image instead, else the seed lasted one frame */
@@ -456,17 +457,21 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
     throw e;
    } finally {
     if (seeded) (DT.value = 0.0005), (seeded = false); /* the seeded frame is drawn (else a failed frame left the disocclusion test off for good): the test is back on */
+    /* the editor panes must not inherit Live's background fog (in finally: a throwing draw left it on them) */
+    BGF.value = 1;
+    BGD.value = 1;
+    BGS.value = 0;
    }
-   /* the editor panes must not inherit Live's background fog */
-   BGF.value = 1;
-   BGD.value = 1;
-   BGS.value = 0;
    if (probes && giReady()) {
     probes.update();
     pu = true;
    } /* after the frame: it reads this frame's buffers, not the last one's (stale after a still / moving pipeline switch) */
   },
+  get dead() {
+   return dead;
+  },
   dispose: () => {
+   dead = true;
    BGF.value = 1;
    BGD.value = 1;
    BGS.value = 0;

@@ -68,6 +68,7 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
   const frame = uniform(0, 'uint');
   const ready = uniform(0).setGroup(renderGroup); // read by apply() in the pipeline's output quad: an object-group uniform set from update() never reached it (stuck at 0 = the fog never showed), render-group ones are written every render call
   const first = uniform(1);
+  const hw = uniform(0.9); /* history weight: 0.9 normally, k/(k+1) in cold pass k (an even average of the cold passes) */
   const camW = uniform(new THREE.Matrix4());
   const projInv = uniform(new THREE.Matrix4());
   const prevVP = uniform(new THREE.Matrix4());
@@ -155,9 +156,11 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
       const cur = vec4(L.mul(sigmaT), sigmaT);
       const pc = prevVP.mul(vec4(wp, 1)); // where this world point was last frame
       const pn = pc.xyz.div(pc.w);
-      const puv = vec3(pn.x.mul(0.5).add(0.5), pn.y.mul(0.5).add(0.5), log(max(pc.w, NEAR).div(NEAR)).div(LR));
-      const ok = puv.x.greaterThan(0).and(puv.x.lessThan(1)).and(puv.y.greaterThan(0)).and(puv.y.lessThan(1)).and(puv.z.greaterThan(0)).and(puv.z.lessThan(1)).and(pc.w.greaterThan(0)).and(first.lessThan(0.5));
-      textureStore(out, uvec3(x, y, z), select(ok, mix(cur, texture3DLevel(hist, puv, 0), 0.9), cur)).toWriteOnly();
+      const puv0 = vec3(pn.x.mul(0.5).add(0.5), pn.y.mul(0.5).add(0.5), log(max(pc.w, NEAR).div(NEAR)).div(LR));
+      const inXY = puv0.x.greaterThan(0).and(puv0.x.lessThan(1)).and(puv0.y.greaterThan(0)).and(puv0.y.lessThan(1));
+      const puv = vec3(puv0.x.clamp(0, 1), puv0.y.clamp(0, 1), puv0.z); /* froxels entering at the screen border: the edge texel of the history at half weight instead of a single jittered sample */
+      const ok = puv0.z.greaterThan(0).and(puv0.z.lessThan(1)).and(pc.w.greaterThan(0)).and(first.lessThan(0.5));
+      textureStore(out, uvec3(x, y, z), select(ok, mix(cur, texture3DLevel(hist, puv, 0), hw.mul(select(inXY, 1, 0.5))), cur)).toWriteOnly();
     })().compute(W * H * D, [64]);
     const pass2 = (src) => Fn(() => {
       const id = instanceIndex;
@@ -182,7 +185,7 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
 
   const prev = new THREE.Matrix4(); // this frame's view-projection
   const prevM = new THREE.Matrix4(); // the one of this grid's last update
-  const COLD = 5;
+  const COLD = 8; /* cold passes: the jitter sequence averages in evenly (hw = k/(k+1)) */
   let lastT = 0;
   const vpM = new THREE.Matrix4();
   const fr = new THREE.Frustum();
@@ -242,6 +245,7 @@ export function froxelFog({ renderer, cam, sun, depthNode = null, shadow = sun, 
     } else prevVP.value.copy(prevM);
     ready.value = frame.value > 0 ? 1 : 0;
     for (let i = 0, n = cold ? COLD : 1; i < n; i++) {
+      hw.value = cold ? i / (i + 1) : 0.9;
       const [a, b] = cs[frame.value & 1];
       renderer.compute(a);
       renderer.compute(b);

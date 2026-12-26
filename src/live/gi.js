@@ -86,7 +86,7 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
   nR: storage(ofsNA, 'uint', 1).toReadOnly()
  };
  const u = {
-  cas: SP.map(() => uniform(new THREE.Vector4())) /* xyz: min-corner cell of the cascade, w: spacing */,
+  cas: SP.map(s => uniform(new THREE.Vector4(0, 0, 0, s))) /* w starts at the spacing: 0 divided before the first update */ /* xyz: min-corner cell of the cascade, w: spacing */,
   batch: uniform(0, 'uint'),
   frame: uniform(0, 'uint'),
   rot: uniform(new THREE.Matrix3()),
@@ -482,6 +482,7 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
    colH[col] = Math.min(ground(x, z), ground(x - s, z - s), ground(x + s, z - s), ground(x - s, z + s), ground(x + s, z + s));
   }
   const d = +(cy * s < colH[col] - 1.5 * s);
+  if (!d && deadA.array[c * PP + i]) (stampA.array[c * PP + i]++, (work += FRESH), (stampA.needsUpdate = true)); /* dead -> alive: its texels hold the old scene's light and passed the filled test, so restamp and trace it fresh */
   dead += d - deadA.array[c * PP + i];
   deadA.array[c * PP + i] = d;
  };
@@ -625,6 +626,7 @@ export function ddgi({ renderer, scene, sun, sky, ground = null }) {
    for (let i = 0; i < NP; i++) stampA.array[i]++;
    stampA.needsUpdate = true;
    still = 0;
+   (work = NP * FRESH), (scrolled = true); /* as the first fill: spread over FILL a frame instead of all probes due at once for ~16 frames */
   },
   /* bake again at the normal rate (a change the signature does not see) */
   thaw() {

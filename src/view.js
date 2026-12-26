@@ -23,6 +23,9 @@ renderer.backend?.device?.lost?.then(i => {
  fail('The GPU connection was lost' + (i.message ? ': ' + i.message : '') + '. Your scene is autosaved: reload the page to continue.');
 });
 renderer.shadowMap.enabled = true;
+/* one shadow type for the editor and Live. Switching it on every Live on/off rebuilt every lit shader and left draws bound to the destroyed shadow texture
+   ("Destroyed texture ShadowDepthTexture used in a submit"; the second Live off in a row crashed the no-browser renderer) */
+renderer.shadowMap.type = THREE.VSMShadowMap;
 renderer.autoClear = false;
 export const scene = new THREE.Scene(),
  overlay = new THREE.Scene(),

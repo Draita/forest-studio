@@ -17,8 +17,49 @@
  WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 */
 import { HalfFloatType, Vector2, RenderTarget, RendererUtils, QuadMesh, NodeMaterial, Node, NodeUpdateType, Matrix4, DepthTexture } from 'three/webgpu';
-import { float, Fn, max, texture, uniform, uv, vec2, vec4, convertToTexture, passTexture, velocity, ivec2, mix, select, context, OnBeforeRenderPipeline, OnAfterRenderPipeline, renderGroup } from 'three/tsl';
-import { clipAABB, computeHaltonOffsets, flickerReduction, sampleCurrentDepth, samplePreviousDepth } from 'three/addons/tsl/utils/TAAUtils.js';
+import { float, Fn, If, struct, logarithmicDepthToViewZ, viewZToPerspectiveDepth, max, texture, uniform, uv, vec2, vec4, convertToTexture, passTexture, velocity, ivec2, mix, select, context, OnBeforeRenderPipeline, OnAfterRenderPipeline, renderGroup } from 'three/tsl';
+import { clipAABB, computeHaltonOffsets, flickerReduction, samplePreviousDepth } from 'three/addons/tsl/utils/TAAUtils.js';
+
+/* FS: copy of three.js r187 TAAUtils.js sampleCurrentDepth (MIT, Copyright 2010-2025 three.js authors, notice above) with one change: the 3x3 neighbour texel is
+   clamped to 0..size-1. Unclamped, the border pixels read out-of-bounds texels (0) and took velocity from them: a thin strip at the top edge and a dashed line
+   at the bottom while the camera moved. */
+const currentDepthStruct = /*@__PURE__*/ struct( { closestDepth: 'float', closestPositionTexel: 'vec2', farthestDepth: 'float' } );
+const sampleCurrentDepth = /*@__PURE__*/ Fn( ( [ depthNode, positionTexel, cameraNearFar, maxTexel ], builder ) => {
+
+	const closestDepth = float( 2 ).toVar();
+	const closestPositionTexel = vec2( 0 ).toVar();
+	const farthestDepth = float( - 1 ).toVar();
+
+	for ( let x = - 1; x <= 1; ++ x ) {
+
+		for ( let y = - 1; y <= 1; ++ y ) {
+
+			const neighbor = positionTexel.add( vec2( x, y ) ).clamp( vec2( 0 ), maxTexel ).toVar();
+			let depth = depthNode.load( neighbor ).r;
+			if ( builder.renderer.reversedDepthBuffer ) depth = depth.oneMinus();
+			if ( builder.renderer.logarithmicDepthBuffer ) depth = viewZToPerspectiveDepth( logarithmicDepthToViewZ( depth, cameraNearFar.x, cameraNearFar.y ), cameraNearFar.x, cameraNearFar.y );
+			depth = depth.toVar();
+
+			If( depth.lessThan( closestDepth ), () => {
+
+				closestDepth.assign( depth );
+				closestPositionTexel.assign( neighbor );
+
+			} );
+
+			If( depth.greaterThan( farthestDepth ), () => {
+
+				farthestDepth.assign( depth );
+
+			} );
+
+		}
+
+	}
+
+	return currentDepthStruct( closestDepth, closestPositionTexel, farthestDepth );
+
+} );
 
 const _quadMesh = /*@__PURE__*/ new QuadMesh();
 const _size = /*@__PURE__*/ new Vector2();
@@ -513,7 +554,8 @@ class TRAANode extends Node {
 			for ( const [ x, y ] of offsets ) {
 
 				// Use max() to prevent NaN values from propagating.
-				const neighbor = this.beautyNode.offset( ivec2( x, y ) ).load( positionTexel ).max( 0 );
+				/* FS: tap clamped to the buffer (the offset load read out-of-bounds texels at the border) */
+				const neighbor = this.beautyNode.load( positionTexel.add( vec2( x, y ) ).clamp( vec2( 0 ), vec2( this.beautyNode.size() ).sub( 1 ) ) ).max( 0 );
 				moment1.addAssign( neighbor );
 				moment2.addAssign( neighbor.pow2() );
 
@@ -549,7 +591,7 @@ class TRAANode extends Node {
 
 			// sample the closest and farthest depths in the current buffer
 
-			const currentDepth = sampleCurrentDepth( this.depthNode, positionTexel, this._cameraNearFar );
+			const currentDepth = sampleCurrentDepth( this.depthNode, positionTexel, this._cameraNearFar, vec2( textureSize ).sub( 1 ) );
 			const closestDepth = currentDepth.get( 'closestDepth' );
 			const closestPositionTexel = currentDepth.get( 'closestPositionTexel' );
 			const farthestDepth = currentDepth.get( 'farthestDepth' );
