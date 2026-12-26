@@ -3,7 +3,7 @@ import { uniform, storage, globalId } from 'three/tsl';
 import { ComputeKernel } from '../ComputeKernel.js';
 import { wgslTagFn } from 'three-mesh-bvh/webgpu';
 import { rngInit, rand2, RNG_INDEX_MEDIUM_DISTANCE } from '../../nodes/random.wgsl.js';
-import { getCombinedMediumFn, getEmptyMediumStackFn, getMediumStackAtPointFn, sampleFogDistanceFn, setMediumRayFn } from '../../nodes/medium.wgsl.js';
+import { getCombinedMediumFn, getEmptyMediumStackFn, getMediumStackAtPointFn, sampleFogDistanceFn, setMediumRayFn, clearCameraFogFn } from '../../nodes/medium.wgsl.js';
 import { rayDataStruct, traceQueuedRayStruct, RAY_QUEUE_LENGTH } from './structs.js';
 import { ifFeature } from '../../nodes/features.js';
 
@@ -63,6 +63,7 @@ export class CameraMediumKernel extends ComputeKernel {
 				// a whole struct is written to the buffer, not through the pointer alias, which Safari fails to compile
 				var medium = ${ getCombinedMediumFn }( cameraStack );
 				${ setMediumRayFn }( &medium, input.origin, input.direction );
+				${ clearCameraFogFn }( &medium );
 				${ params.rayDataStorage }[ index ].medium = medium;
 
 				let indexUV = vec2u( input.pixelIndex >> 16, input.pixelIndex & 0xFFFF );

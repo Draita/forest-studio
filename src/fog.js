@@ -567,11 +567,12 @@ export const fogVis = (t = traced()) => {
  });
  syncFogMain(t); /* with the mesh: hidden here without the uniforms switched on, Render had no main layer at all */
 }; // editor preview: slabs only, the tracer adds the pockets (t: per pane, so Live / editor panes beside a Render pane keep the raster fog)
-/* the main layer's material as the kernels derive it (GLTFShadingModel writeMaterialsBuffer / getMaterialMedium): extinction = density, falloff and base height, albedo = colour, anisotropy; its height range is the mesh's */
+/* the main layer's material as the kernels derive it (GLTFShadingModel writeMaterialsBuffer / getMaterialMedium): extinction = density, falloff and base height, albedo = colour, anisotropy; its height range is the mesh's.
+   Fog off: no layer, as in Live (froxel.js fogDk is 0 there): the 12 km clear air, flat and up to 4 x denser on the valley floor, put 28 % haze on the forest 1.5 km away. Camera rays never sample it (b.w): they get Live's own layer, macro/cloudRender.js */
 export const syncFogMain = (t = traced()) => {
- const b = fogBoxes[0], m = b.userData.trace, on = fogAnalytic(t) && b.scale.y > 1;
+ const b = fogBoxes[0], m = b.userData.trace, on = fogAnalytic(t) && S.fog.on && b.scale.y > 1;
  fogMain.a.value.set(m.density, m.density, m.density, m.heightFalloff ?? 0);
- fogMain.b.value.set(m.heightBase ?? 0, b.position.y + b.scale.y / 2, on ? 1 : 0, 0);
+ fogMain.b.value.set(m.heightBase ?? 0, b.position.y + b.scale.y / 2, on ? 1 : 0, 1);
  fogMain.c.value.set(m.color.r, m.color.g, m.color.b, m.scatterAnisotropy ?? 0);
 };
 /* Render: the light of the fog bounces a path no longer makes (fog albedo .995, S.render.fogBounces of them): the sky's mean radiance, a third zenith and two thirds horizon, times how much a thick fog returns of it */

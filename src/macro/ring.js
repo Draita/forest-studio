@@ -25,7 +25,7 @@ RAD.push(HH);
 const K = RAD.length;
 const SIDE = 260;
 const P = SIDE * 4;
-const { aerial: AER } = LOOK.ring;
+export const { aerial: AER } = LOOK.ring;
 /* the ring's forest = the 2.5-5 km far canopy's colour (canopy.js canopyCol: mostly-conifer crowns with their snow patches at LOOK.ring.forest cover over the
    snowy forest floor), so the land past 5 km continues the canopy instead of turning near black */
 const SNOWG = [0.9, 0.93, 0.98];
@@ -188,7 +188,7 @@ function ringLook(tr) {
   /* rock turned from the sun, as chunks.js reliefK: the ring's mesh is 80 m and coarser and has no normal map in the tracer, so the bake holds what the light on the shader's own relief (nW) is of the light on the mesh */
   const a1 = float(1).sub(shadowK).div(1 - LOOK.shadow), sh = attribute('shade'), nl = normalWorld.dot(sunU), g = a1.mul(3.1),
    k = tMix(tMix(shadowK, float(1), sh).mul(g.mul(nW.dot(sunU).max(0)).add(tMix(1, 0.8, a1))), g.mul(nW.dot(sunU).max(0)).add(1).div(g.mul(nl.max(0)).add(1)), sh.mul(smoothstep(0, 0.12, nl)));
-  return (m.colorNode = c.mul(tMix(float(1), k, rock))), m;
+  return (m.colorNode = tMix(c.mul(tMix(float(1), k, rock)), haze.mul(0.75), a.mul(AER.k))), m; /* the haze's own light is added by clouds.wgsl.js getCloudVeil (macro/cloudRender.js) */
  }
  m.normalNode = cameraViewMatrix.mul(vec4(nW, 0)).xyz.normalize();
  /* the sky view past 5 km: the mean of the baked world (SK.mean 0.93) on the sky share of the light, so the chunks' fade to their baked value meets the ring without a step */

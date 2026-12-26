@@ -201,7 +201,7 @@ export class LogicKernel extends ComputeKernel {
 					// forest-studio: the low clouds between the camera and what it sees. A miss is overwritten by the background below, which adds them there
 					if ( input.hit.bounce == 0u && didHit ) {
 
-						let veil = ${ getCloudVeilFn }( input.direction, input.rayStart, input.rayStart + segmentDist );
+						let veil = ${ getCloudVeilFn }( input.origin, input.direction, input.rayStart, input.rayStart + segmentDist, false );
 						resultColor += vec4f( veil.rgb * throughputColor, 0.0 );
 						throughputColor *= veil.a;
 
@@ -291,7 +291,7 @@ export class LogicKernel extends ComputeKernel {
 							if ( input.hit.bounce == 0u ) {
 
 								// sample the background directly if this is the primary ray
-								let veil = ${ getCloudVeilFn }( input.direction, 0.0, ${ LIGHT_FAR_DISTANCE } );
+								let veil = ${ getCloudVeilFn }( input.origin, input.direction, 0.0, ${ LIGHT_FAR_DISTANCE }, true );
 								let background = ${ clampPathContributionFunc }( bg.a * bg.rgb * veil.a + veil.rgb, input.hit.bounce );
 								resultColor = vec4f( background, max( bg.a, 1.0 - veil.a ) );
 

@@ -108,6 +108,8 @@ export const setAtmos = (g, wx = 0, wz = 0, L0 = 0, snowline = 1300, cloud = 0.5
 export const setCloud = k => (CLD.value = lp ? 0.0025 * k : 0);
 /* fog.js applyFog: the reference at the camera target */
 export const setValleyRef = (x, z) => (FVO.value = lp ? valleyAt(x, z) : 0);
+/* the low-passed land (scene heights, VN x VN over the 10 km square), its reference and reach, for Render's height fog (macro/cloudRender.js); null = world off */
+export const valleyNow = () => (lp ? { data: vData, vo0: FVO.value, wx: W0.wx, wz: W0.wz, lo: CLV.value.x - FVO.value, hi: CLV.value.y - FVO.value, land } : null);
 /* the band as cloudLayer.js functions take it, with the values the shaders read now (macro/cloudVeil.js: Render's map of it); null = no low cloud. land = a counter that moves with the terrain */
 let land = 0;
 export const bandNow = () => {
