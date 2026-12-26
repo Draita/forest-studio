@@ -4,7 +4,7 @@
 // Main-thread work per frame is capped at BUDGET_MS: result intake, then the culling plan (a diff against the active set).
 import * as THREE from 'three/webgpu';
 import { Fn, positionPrevious, positionGeometry, vertexColor, materialColor, normalWorld, attribute, uv, vec2, vec3, vec4, float, fract, sin, cos, mix, smoothstep, cameraPosition, cameraViewMatrix, positionLocal, positionWorld, atan, clamp, texture, uniform, normalMap, normalize, fwidth, log2, select, normalView, screenCoordinate, hash, frameId, instanceColor } from 'three/tsl';
-import { potential, thresholdFor, thresholdAt, bakeSnow, snowCard, SHARE, CLUMP, SNOW_LIN, COVER_W, knots, potMips } from './pineSnow.js';
+import { potential, thresholdFor, thresholdAt, bakeSnow, snowCard, SHARE, CLUMP, SNOW_LIN, COVER_W, knots, potMips, meanTexels, FAR_TX } from './pineSnow.js';
 import { LODK, lodGeo, noFoot, slimFoot, snowLOD } from '../gen/lod.js';
 import FW from './forestWorker.js?worker&inline';
 import { macro, onMacro } from './world.js';
@@ -212,7 +212,7 @@ export const LIFT = new THREE.Color(5, 5, 4.9);
 export const PINE_BARK = new THREE.Color(0.6, 0.6, 0.6);
 /* ---- snow on the grown pines (pineSnow.js): the rule lives in the card texture's snow potential; the near mesh reads the potential in its material with a threshold per tree, the cutout bake and Render mode
    (forestPT.js) use the card texture with the snow baked in at the middle threshold, so all three show the same amount */
-const SNOWD = new WeakMap(), SNOWB = new WeakMap(), SNOWN = new WeakMap();
+const SNOWD = new WeakMap(), SNOWB = new WeakMap(), SNOWF = new WeakMap(), SNOWN = new WeakMap();
 /* a texture like `map` over other pixels, in the map's own form: the grown pines' needles are raw data (gen/trees.js), a canvas would refuse them */
 const likeMap = (map, px, w, h, cs) => {
  let t;
@@ -252,24 +252,25 @@ const meanTint = g => {
  const l = 0.2126 * t[0] + 0.7152 * t[1] + 0.0722 * t[2] || 1;
  return t.map(v => Math.max(0.05, v / l));
 };
-export const snowBaked = (m, geo) => {
+export const snowBaked = (m, geo, far) => {
  const e = snowData(m.map);
  if (!e) return null;
- let r = SNOWB.get(m);
+ const B = far ? SNOWF : SNOWB; /* far: the card for trees past forestPT.js FULL, its colour averaged (pineSnow.js meanTexels) */
+ let r = B.get(m);
  if (r) return r;
  const g = m.vertexColors ? meanTint(geo) : [1, 1, 1], /* a plain texture has no vertex colour to divide by: the crown's mean green instead */
   k = snowCard(m.color.toArray(), [LIFT.r * g[0], LIFT.g * g[1], LIFT.b * g[2]]),
   o = bakeSnow(e.d, e.pot, thresholdAt(e.hi, e.lo, 0.5), SNOW_LIN, k.mul);
- r = { map: likeMap(m.map, new Uint8Array(o.buffer), e.w, e.h, m.map.colorSpace), color: new THREE.Color(...k.color) };
- SNOWB.set(m, r);
+ r = { map: likeMap(m.map, new Uint8Array((far ? meanTexels(o, e.w, e.h, FAR_TX) : o).buffer), e.w, e.h, m.map.colorSpace), color: new THREE.Color(...k.color) };
+ B.set(m, r);
  return r;
 };
 /* Render mode: a clone of the pine card material over the baked texture */
-export const snowCardPT = (m, geo) => {
- const t = snowBaked(m, geo);
+export const snowCardPT = (m, geo, far) => {
+ const t = snowBaked(m, geo, far), B = far ? SNOWF : SNOWB;
  if (!t) return m;
- let c = SNOWB.get(m.userData);
- if (!c) (c = Object.assign(m.clone(), { ...t, alphaTest: 0, transparent: true, transmission: 0.2, ior: 1, thickness: 0 })), SNOWB.set(m.userData, c); /* soft edges and a little light through, as main.js cardMats gives the scene's own cards */
+ let c = B.get(m.userData);
+ if (!c) (c = Object.assign(m.clone(), { ...t, alphaTest: 0, transparent: true, transmission: 0.2, ior: 1, thickness: 0 })), B.set(m.userData, c); /* soft edges and a little light through, as main.js cardMats gives the scene's own cards */
  return c;
 };
 /* cover of a card texel at threshold thr, moved a little by clumps in the tree's own metres (CLUMP): more snow on some boughs, no bough all white; near mesh

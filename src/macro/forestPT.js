@@ -50,7 +50,7 @@ export function treesOn(scene, cam) {
  for (const [key, M] of L) {
   const v = +key.slice(1);
   if (key[0] === 'b') add(limb(v), barkM, M);
-  else G[v].parts.forEach(P => add(key[0] === 'n' ? P.geo : (P.G[2] ??= (P.lod ?? lodGeo)(P.geo, LODK[2], P.thin)), leafy(P) && !P.own ? snowCardPT(P.mat, P.geo) : P.mat, M, leafy(P) ? LIFT : P.vox?.d && PINE_BARK));
+  else G[v].parts.forEach(P => add(key[0] === 'n' ? P.geo : (P.G[2] ??= (P.lod ?? lodGeo)(P.geo, LODK[2], P.thin)), leafy(P) && !P.own ? snowCardPT(P.mat, P.geo, key[0] === 'f') : P.mat, M, leafy(P) ? LIFT : P.vox?.d && PINE_BARK));
  }
  return T.length;
 }

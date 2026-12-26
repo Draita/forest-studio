@@ -101,5 +101,21 @@ export function bakeSnow(d, pot, thr, lift, mul = null) {
  }
  return o;
 }
+/* Render mode's mips. The path tracer copies each texture into its own atlas and reads the full size texels of it whatever the distance (vendor/gpt sampleTexel), so mip levels on the texture are never looked at: a ray
+   to a far tree hits one texel, white or dark, and few rays a pixel leave white specks. So the far trees' card (forestPT.js, past FULL) carries what a mip would hold: every n x n texels the mean of their
+   linear colour, weighted by alpha. Alpha itself stays as it is, so the crown keeps its outline, and the mean colour is the same */
+export const FAR_TX = 16; /* texels averaged each way: a needle atlas texel is 0.3-0.7 mm on the tree, so 1 cm, a fraction of a pixel at 70 m */
+export function meanTexels(d, w, h, n) {
+ const o = new Uint8ClampedArray(d);
+ for (let y0 = 0; y0 < h; y0 += n) for (let x0 = 0; x0 < w; x0 += n) {
+  const s = [0, 0, 0], x1 = Math.min(w, x0 + n), y1 = Math.min(h, y0 + n);
+  let a = 0;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * w + x) * 4, q = d[i + 3]; if (q) { a += q; for (let k = 0; k < 3; k++) s[k] += dec(d[i + k]) * q; } }
+  if (!a) continue;
+  const m = s.map(v => enc(v / a));
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * w + x) * 4; if (d[i + 3]) for (let k = 0; k < 3; k++) o[i + k] = m[k]; }
+ }
+ return o;
+}
 /* share of the opaque texels that carry snow over half (the measure the node check prints) */
 export const shareOf = (pot, thr) => { let a = 0, s = 0; for (let i = 0; i < pot.P.length; i++) if (pot.al[i] >= 0.5) (a++, cover(pot.P[i], thr) > 0.5 && s++); return a ? s / a : 0; };
