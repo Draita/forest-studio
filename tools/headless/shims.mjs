@@ -1,7 +1,7 @@
 /* Shared Node shims for the headless app (main thread and worker threads): 2D canvas on @napi-rs/canvas, Image, createImageBitmap, OffscreenCanvas,
    a file-backed fetch and an image-aware copyExternalImageToTexture for Dawn. No DOM here: the main thread adds happy-dom on top (app.mjs). */
 import { Canvas, createCanvas, loadImage, Image as NImage, ImageData as NImageData } from '@napi-rs/canvas';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -33,6 +33,21 @@ export function localFile(u) {
  return null;
 }
 
+/* the one thing read from the network: the weights of the noise filter (Intel Open Image Denoise, Apache-2.0, 1.8 MB), from the address src/film.js has, once: then from node_modules/.cache. Without them Render's filter failed
+   without a word and never finished */
+const OIDN = /^https:\/\/cdn\.jsdelivr\.net\/npm\/oidn-weights@([\d.-]+)\/(\w+\.tza)$/;
+export async function oidnWeights(u, real, dir = join(ROOT, 'node_modules', '.cache', 'oidn-weights')) {
+ const [, v, n] = OIDN.exec(u) ?? [], f = n && join(dir, v + '-' + n), good = b => b.length > 1e5 && b[0] === 0xd7 && b[1] === 0x41; /* the file's own mark */
+ if (!n) return null;
+ if (existsSync(f)) { const b = readFileSync(f); if (good(b)) return b; }
+ const r = await real(u), b = Buffer.from(await r.arrayBuffer());
+ if (!r.ok || !good(b)) throw new TypeError('headless: no noise filter weights from ' + u + ' (' + r.status + ')');
+ mkdirSync(dir, { recursive: true });
+ writeFileSync(f + '.part', b);
+ renameSync(f + '.part', f);
+ return b;
+}
+
 const MIME = { json: 'application/json', js: 'text/javascript', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', glb: 'model/gltf-binary', gltf: 'model/gltf+json', hdr: 'image/vnd.radiance', exr: 'image/x-exr', bin: 'application/octet-stream', txt: 'text/plain', svg: 'image/svg+xml', wasm: 'application/wasm', gz: 'application/gzip' };
 export function installFetch() {
  const real = globalThis.fetch;
@@ -50,7 +65,9 @@ export function installFetch() {
    stats.missing.push(u);
    return new Response('not found', { status: 404, statusText: 'Not Found' });
   }
-  stats.missing.push(u); /* the network is off: nothing is downloaded */
+  const w = await oidnWeights(u, real);
+  if (w) return new Response(w, { status: 200, headers: { 'content-type': 'application/octet-stream' } });
+  stats.missing.push(u); /* the network is off: nothing else is downloaded */
   throw new TypeError('headless: network access is off (' + u + ')');
  };
 }

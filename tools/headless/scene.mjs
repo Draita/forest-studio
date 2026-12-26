@@ -128,7 +128,7 @@ if (mode === 'render') {
  const rs = fs.S().render;
  rs.samples = +opt('spp', 64);
  rs.noise = 0;
- rs.denoise = a.includes('--denoise'); /* off: the noise filter does not finish in Node yet, use more samples */
+ rs.denoise = a.includes('--denoise'); /* the noise filter over the finished picture (its weights are fetched once, shims.mjs oidnWeights); off: the bare samples */
  fs.setLq(false);
  await fs.setMode('render');
  say(`render scene built ${sec()}`);
@@ -142,11 +142,11 @@ if (mode === 'render') {
    told = performance.now();
    const c = await fs.pt()?.getSampleCountsAsync?.().catch(() => null);
    if (c) say(`${sec()}: ${Math.floor(c.avg)} / ${rs.samples} samples`);
-   if (c?.finished >= 1 && c.min >= rs.samples) break; /* 'complete' also waits for the noise filter, which does not finish in Node yet */
+   if (c?.finished >= 1 && c.min >= rs.samples) break; /* 'complete' also waits for the noise filter, which gets its own steps below */
   }
  }
- if (rs.denoise) for (let i = 0; i < 240 && !fs.pt()._denoiser?.complete; i++) step(1), await dev.queue.onSubmittedWorkDone(), await sleep(250);
- say(`traced ${sec()}, denoised: ${!!fs.pt()._denoiser?.complete}`);
+ if (rs.denoise) for (let i = 0; i < 240 && !fs.pt()._denoiser?.complete && !fs.pt()._denoiser?._failed; i++) step(1), await dev.queue.onSubmittedWorkDone(), await sleep(250);
+ say(`traced ${sec()}, denoised: ${!!fs.pt()._denoiser?.complete}${fs.pt()._denoiser?._failed ? ' (the filter failed)' : ''}`);
 }
 if (!png) {
 if (mode !== 'render') for (let i = 0; i < N; i++) times.push(await frame());
