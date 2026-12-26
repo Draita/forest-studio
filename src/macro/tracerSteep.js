@@ -26,7 +26,7 @@ export function faceData(P, N, I, nt) {
   return { F, A };
 }
 
-/* o: { cx, cz (camera), cy (its height: then the tiers' reach is the slant distance, from the air), vis(x, y, z) (only triangles it accepts are patched), tiers: [reach m, patch cell m, wanted px per metre, atlas px (default PX) (the largest; a 5th element true makes it the smallest power of two that holds the patches at the wanted density)] nearest first, PX: 4096 }
+/* o: { kind(t) (a name: triangles of different names share no patch; patch.kind), skip(t) (a steep triangle to leave in the top tiles: hidden under a rock tile), cx, cz (camera), cy (its height: then the tiers' reach is the slant distance, from the air), vis(x, y, z) (only triangles it accepts are patched), tiers: [reach m, patch cell m, wanted px per metre, atlas px (default PX) (the largest; a 5th element true makes it the smallest of a row of sizes that holds the patches at the wanted density)] nearest first, PX: 4096 }
    returns { atlases: [one per tier], steep: Uint8Array per triangle (1 = steep, in a patch) }, each atlas { PX, dens, patches: [...], tris: [triangle ids in patch order], verts: n, uv, tan } */
 export function planSteep(P, N, I, nt, o) {
   const { cx, cz, cy, vis, back = false, PX = 4096, tiers = [[70, 24, 24], [400, 60, 6], [Infinity, 240, 0.6]], tile = null } = o, { F, A } = faceData(P, N, I, nt), idx = (t, k) => (I ? I[t * 3 + k] : t * 3 + k);
@@ -34,7 +34,7 @@ export function planSteep(P, N, I, nt, o) {
   const tkeys = new Map(); /* the rock tiles' own patches (tile: { force(t), tiers: [[reach m, patch cell m, texels per metre]], px }): every forced triangle is patched, seen or not (the chunk under it is gone), at the density of its distance; out of view at the coarsest */
   for (let t = 0; t < nt; t++) {
     const forced = tile && tile.force(t);
-    if (!A[t] || (!forced && F[t * 3 + 1] >= CUT)) continue;
+    if (!A[t] || (!forced && (F[t * 3 + 1] >= CUT || (o.skip && o.skip(t))))) continue;
     const [x, z, y] = cen(t);
     if (forced) {
       const sl = Math.hypot(x - cx, z - cz, (cy ?? y) - y), facing = cy === undefined || (F[t * 3] * (cx - x) + F[t * 3 + 1] * (cy - y) + F[t * 3 + 2] * (cz - z)) / (sl || 1) > -0.08, tv = tile.vis ?? vis, seen = facing && (!tv || tv(x, y, z) || [0, 1, 2].some(k => { const v = idx(t, k); return tv(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]); })), ti = seen ? Math.max(0, tile.tiers.findIndex(q => sl < q[0])) : tile.tiers.length - 1, tq = tile.tiers[ti], cell = tq[1], sec = Math.floor((Math.atan2(F[t * 3 + 2], F[t * 3]) + Math.PI * 1.25) / (Math.PI / 2)) % 4, key = ti + ':' + Math.floor(x / cell) + ',' + Math.floor(z / cell) + ',' + Math.floor(y / cell) + ',' + sec;
@@ -47,8 +47,8 @@ export function planSteep(P, N, I, nt, o) {
     if (back && cy !== undefined) { const ex = cx - x, ey = cy - y, ez = cz - z, el = Math.hypot(ex, ey, ez) || 1; if ((F[t * 3] * ex + F[t * 3 + 1] * ey + F[t * 3 + 2] * ez) / el < -0.05 && el > 60) continue; } // turned away from the camera: the top tiles
     steep[t] = 1;
     const far = cy === undefined ? Math.max(Math.abs(x - cx), Math.abs(z - cz)) : Math.hypot(x - cx, z - cz, cy - y), tier = tiers.findIndex(q => far < q[0]), cell = tiers[tier][1], sec = Math.floor((Math.atan2(F[t * 3 + 2], F[t * 3]) + Math.PI * 1.25) / (Math.PI / 2)) % 4;
-    const key = tier + ':' + Math.floor(x / cell) + ',' + Math.floor(z / cell) + ',' + sec;
-    let g = keyOf.get(key); if (!g) keyOf.set(key, (g = { atlas: tier, tris: [], nx: 0, ny: 0, nz: 0 }));
+    const kn = o.kind ? o.kind(t) : '', key = kn + tier + ':' + Math.floor(x / cell) + ',' + Math.floor(z / cell) + ',' + sec;
+    let g = keyOf.get(key); if (!g) keyOf.set(key, (g = { atlas: tier, kind: kn, tris: [], nx: 0, ny: 0, nz: 0 }));
     g.tris.push(t); g.nx += F[t * 3] * A[t]; g.ny += F[t * 3 + 1] * A[t]; g.nz += F[t * 3 + 2] * A[t];
   }
   const atlases = tiers.map(q => ({ PX: q[3] || PX, auto: !!q[4], dens: q[2], patches: [], tris: [] }));
@@ -61,7 +61,7 @@ export function planSteep(P, N, I, nt, o) {
     let fr = 1, fu = 1; if (g.atlas < 0) [right, up, fr, fu] = tightAxes(g.tris, P, idx, origin, right, up, g.seen ? foreshort(g.tris, F, A, cen, [cx, cy, cz], dir, right, up) : null);
     const b = { minR: 1e9, maxR: -1e9, minU: 1e9, maxU: -1e9, minD: 1e9, maxD: -1e9 };
     for (const t of g.tris) for (let k = 0; k < 3; k++) { const v = idx(t, k), d = [P[v * 3] - origin[0], P[v * 3 + 1] - origin[1], P[v * 3 + 2] - origin[2]], r = dot(d, right), u = dot(d, up), q = dot(d, dir); b.minR = Math.min(b.minR, r); b.maxR = Math.max(b.maxR, r); b.minU = Math.min(b.minU, u); b.maxU = Math.max(b.maxU, u); b.minD = Math.min(b.minD, q); b.maxD = Math.max(b.maxD, q); }
-    atlases[g.atlas < 0 ? atlases.length - 1 : g.atlas].patches.push({ tris: g.tris, dir, up, right, origin, k: g.k || 1, fr, fu, ...b });
+    atlases[g.atlas < 0 ? atlases.length - 1 : g.atlas].patches.push({ tris: g.tris, kind: g.kind, dir, up, right, origin, k: g.k || 1, fr, fu, ...b });
   }
   if (tile) { /* the tile patches over at most tile.pages atlases of one density: the largest that fits */
     const all = atlases.pop(); let d = SPARE, fit = null;
@@ -71,7 +71,7 @@ export function planSteep(P, N, I, nt, o) {
   }
   for (const at of atlases) {
     let PX = at.PX, d = at.dens, rects = at.rects;
-    if (at.auto) for (const c of [512, 1024, 2048, 4096]) if (c <= at.PX && (rects = shelf(at.patches, d, c))) { PX = c; break; } // the smallest atlas that holds the patches at the wanted density
+    if (at.auto) for (const c of [512, 768, 1024, 1280, 1536, 1792, 2048, 2304, 2560, 3072, 3584, 4096]) if (c <= at.PX && (rects = shelf(at.patches, d, c))) { PX = c; break; } // the smallest atlas that holds the patches at the wanted density
     if (!rects) PX = at.PX;
     for (let tries = 0; !rects && tries < 40; tries++) { rects = shelf(at.patches, d, PX); if (rects) break; d *= 0.85; }
     at.PX = PX;
@@ -113,9 +113,10 @@ export function growPositions(at, pos, G = PAD) {
   return out;
 }
 
-/* shelf packing: rect sizes from the patch extents at density d, tallest first; returns the rects in patch order or null when it does not fit */
+/* shelf packing: rect sizes from the patch extents at density d (even: a normal map of half the size, tracerNormal.js halves, has whole texels of one patch), tallest first; returns the rects in patch order or null when it does not fit */
+const even = v => Math.ceil(v / 2) * 2;
 function shelf(patches, d, PX) {
-  const sz = patches.map(p => [Math.ceil((p.maxR - p.minR) * d * p.k * p.fr) + 2 * PAD, Math.ceil((p.maxU - p.minU) * d * p.k * p.fu) + 2 * PAD]);
+  const sz = patches.map(p => [even((p.maxR - p.minR) * d * p.k * p.fr) + 2 * PAD, even((p.maxU - p.minU) * d * p.k * p.fu) + 2 * PAD]);
   if (sz.some(s => s[0] > PX || s[1] > PX)) return null;
   const order = sz.map((_, i) => i).sort((a, b) => sz[b][1] - sz[a][1]), rects = new Array(sz.length);
   let x = 0, y = 0, rowH = 0;

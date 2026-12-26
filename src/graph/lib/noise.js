@@ -37,7 +37,7 @@ const permTable = random => {
  for (let i = 256; i < 512; i++) p[i] = p[i - 256];
  return p;
 };
-export function createNoise2D(random = Math.random) {
+export function createNoise2D(random = Math.random, scale = 70.14805770653952) {
  const perm = permTable(random);
  const gx = new Float64Array(perm).map(v => GRAD2[(v % 12) * 2]);
  const gy = new Float64Array(perm).map(v => GRAD2[(v % 12) * 2 + 1]);
@@ -77,6 +77,9 @@ export function createNoise2D(random = Math.random) {
    t2 *= t2;
    n2 = t2 * t2 * (gx[g] * x2 + gy[g] * y2);
   }
-  return 70.14805770653952 * (n0 + n1 + n2);
+  return scale * (n0 + n1 + n2);
  };
 }
+
+/* simplex-noise 4.0.3 itself (scale 70.0, not the exact 70.148 above, which is 0.2 % louder): what the terrain height, gen/terrain.js and main.js use, so the graph terrain stands on the same ground as the legacy H beside it */
+export const createSimplex2D = random => createNoise2D(random, 70);

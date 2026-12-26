@@ -39,6 +39,7 @@ export function apply(outputs, ctx) {
  for (let k = 0; k < gr.length; k += 3) g.addGroup(gr[k], gr[k + 1], gr[k + 2]);
  ctx.buildFar(T.seed);
  g.userData.base = Float32Array.from(g.attributes.position.array);
+ ctx.GT.fairBanks?.(g.userData.base); /* a macro river's banks (none: nothing changes), smoothed along the water (carve() copies base into the drawn grid) */
  terrain.geometry.dispose();
  terrain.geometry = g;
  ctx.carve();

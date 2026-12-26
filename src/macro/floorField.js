@@ -10,7 +10,11 @@ export const DENT_R = 0.6;
 const cell = FS / FN;
 
 /* trunks: [x, z, r, hollowR]; dents: [x, z, radius]; (cx, cz) the field's centre. Returns { A, B } Uint8Array(FN * FN * 4) */
-export function buildField(trunks, dents, cx, cz) {
+export function buildField(...a) {
+ for (const g = buildFieldG(...a); ;) { const r = g.next(); if (r.done) return r.value; }
+}
+/* the same, a generator that yields between trunks and between dents: floor.js builds it a few ms per frame (a dense stand takes 40 ms and more in one go) */
+export function* buildFieldG(trunks, dents, cx, cz) {
  const A = new Uint8Array(FN * FN * 4), B = new Uint8Array(FN * FN * 4), x0 = cx - FS / 2, z0 = cz - FS / 2;
  const bestA = new Float32Array(FN * FN).fill(1e9), bestB = new Float32Array(FN * FN).fill(1e9);
  for (let i = 0; i < FN * FN; i++) { A[i * 4] = 255; A[i * 4 + 1] = 128; A[i * 4 + 2] = 128; B[i * 4] = 255; B[i * 4 + 1] = 128; B[i * 4 + 2] = 128; }
@@ -33,11 +37,13 @@ export function buildField(trunks, dents, cx, cz) {
   const fn = d => Math.max(0, d - r);
   fn.write = (out, o, d) => { out[o] = Math.min(255, Math.round((Math.max(0, d - r) / 4) * 255)); out[o + 3] = Math.round(((Rh - HOLLOW[0]) / (HOLLOW[1] - HOLLOW[0])) * 255); };
   stamp(X, Z, reach, bestA, A, fn);
+  yield;
  }
  for (const [X, Z, rd] of dents) {
   const fn = d => d / rd;
   fn.write = (out, o, d) => { out[o] = Math.min(255, Math.round((Math.min(1.3, d / rd) / 1.3) * 255)); out[o + 3] = Math.round((rd / DENT_R) * 255); };
   stamp(X, Z, rd * 1.3, bestB, B, fn);
+  yield;
  }
  return { A, B };
 }

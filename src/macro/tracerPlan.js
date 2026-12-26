@@ -9,13 +9,13 @@ export const K_TEXEL = 1.0; // the widest a ground texel may be, in pixels
 export const TILE_MAX = 4096;
 
 /* the ground the camera sees: rays (unit vectors from o) marched against ground(x, z); [{ x, z, d (slant) }] for the rays that hit within maxT */
-export function footprint(o, rays, ground, maxT = 3300) {
+export function footprint(o, rays, ground, maxT = 3300, fine = false) { /* fine: short first steps, for ground at a person's feet */
  const pts = [];
  for (const r of rays) {
   let t = 0, y0 = o.y - ground(o.x, o.z), hit = -1;
   if (y0 <= 0) continue;
   for (let step = 8; t < maxT; ) {
-   const t2 = t + Math.max(step, t * 0.012), x = o.x + r[0] * t2, z = o.z + r[2] * t2, y = o.y + r[1] * t2 - ground(x, z);
+   const t2 = t + Math.max(fine ? Math.min(step, 1 + t * 0.1) : step, t * 0.012), x = o.x + r[0] * t2, z = o.z + r[2] * t2, y = o.y + r[1] * t2 - ground(x, z);
    if (y <= 0) { let a = t, b = t2; for (let i = 0; i < 12; i++) { const m = (a + b) / 2; if (o.y + r[1] * m - ground(o.x + r[0] * m, o.z + r[2] * m) <= 0) b = m; else a = m; } hit = (a + b) / 2; break; }
    t = t2;
   }
@@ -26,15 +26,16 @@ export function footprint(o, rays, ground, maxT = 3300) {
 
 /* bands of the footprint by slant distance: edges dmin, dmin R, dmin R^2 ...; per band the bounding rectangle of its points (padded), the texel K x pixel(its nearest distance) (coarser if the rectangle would
    need over TILE_MAX texels a side), rounded up to a multiple of 8 px. The smallest R (1.25 up to 3) and then K (up from 1.2) that keep the total under the budget (texels). */
-export function planBands(pts, { W = 1920, k = K_TEXEL, budget = 16.7e6, pad = 30, dmaxCap = 3300 } = {}) {
+export function planBands(pts, { W = 1920, k = K_TEXEL, budget = 16.7e6, pad = 30, dmaxCap = 3300, near = 20, padK = Infinity } = {}) { /* near: the nearest band starts there at the least; the pad is padK of the band's distance at most */
  if (!pts.length) return { bands: [], texels: 0, ratio: 1, k };
- const dmin = Math.max(20, Math.min(...pts.map(p => p.d)) * 0.98);
+ const dmin = Math.max(near, Math.min(...pts.map(p => p.d)) * 0.98);
  for (let kk = k; kk <= k * 4; kk *= 1.15) for (let R = 1.25; R <= 3.01; R += 0.125) {
   const bands = [];
   for (let e = dmin, i = 0; e < dmaxCap; e *= R, i++) {
    const e1 = e * R, P = pts.filter(p => p.d >= e && p.d < e1);
    if (!P.length) continue;
-   let x0 = Math.min(...P.map(p => p.x)) - pad, x1 = Math.max(...P.map(p => p.x)) + pad, z0 = Math.min(...P.map(p => p.z)) - pad, z1 = Math.max(...P.map(p => p.z)) + pad;
+   const w = Math.min(pad, e * padK);
+   let x0 = Math.min(...P.map(p => p.x)) - w, x1 = Math.max(...P.map(p => p.x)) + w, z0 = Math.min(...P.map(p => p.z)) - w, z1 = Math.max(...P.map(p => p.z)) + w;
    let tex = kk * pixelAt(e, W);
    const need = Math.max((x1 - x0) / tex, (z1 - z0) / tex);
    if (need > TILE_MAX) tex = Math.max(x1 - x0, z1 - z0) / TILE_MAX;

@@ -166,21 +166,37 @@ let gw = null; /* the window's ground (Ht) while rocks stand in it */
 const ground = (x, z) => (gw && Math.max(Math.abs(x), Math.abs(z)) < 460 ? gw.Ht(x, z) : macro.S.top(x, z));
 const matrixOf = (s, out) => rockPose(s, ground, rocks[s.v % rocks.length].hy, out);
 
-function place(cx, cz) {
- at = [cx, cz];
- const n = meshes.map(() => [0, 0]);
+/* the poses are made a few ms per frame (rockPose reads S.top at five or more points per boulder: 70 ms for a whole set in one go): into spare buffers, in the sites' own order (so the per-variant MAX cut keeps the
+   same boulders), and the finished set replaces the old one in one step, so the old boulders stay until the new ones are ready. The poses are the same bit for bit as with place(). */
+const ROCK_MS = 4;
+let job = null;
+function startPlace(cx, cz) {
  const sites = rockSites(macro.grid, { ...macro.S, M: macro.S.top }, macro.world.wx, macro.world.wz, cx, cz, 400, (gw = winOpt()));
- for (const s of sites) {
-  const v = s.v % rocks.length, l = (s.x - cx) ** 2 + (s.z - cz) ** 2 < LOD0_D * LOD0_D ? 0 : 1;
+ job = { cx, cz, sites, i: 0, n: meshes.map(() => [0, 0]), buf: meshes.map(() => [new Float32Array(MAX * 16), new Float32Array(MAX * 16)]), ver: macro.ver };
+}
+/* true when the set is finished (and swapped in) */
+function stepPlace(ms) {
+ const t0 = performance.now(), { sites, n, buf, cx, cz } = job;
+ while (job.i < sites.length && (ms <= 0 || performance.now() - t0 < ms)) {
+  const s = sites[job.i++], v = s.v % rocks.length, l = (s.x - cx) ** 2 + (s.z - cz) ** 2 < LOD0_D * LOD0_D ? 0 : 1;
   if (n[v][l] >= MAX) continue;
-  if (matrixOf(s, m4)) meshes[v][l].setMatrixAt(n[v][l]++, m4);
+  if (matrixOf(s, m4)) m4.toArray(buf[v][l], 16 * n[v][l]++);
  }
- meshes.forEach((ms, v) =>
-  ms.forEach((m, l) => {
+ if (job.i < sites.length) return false;
+ at = [cx, cz];
+ meshes.forEach((mm, v) =>
+  mm.forEach((m, l) => {
+   m.instanceMatrix.array.set(buf[v][l].subarray(0, 16 * n[v][l]));
    m.count = n[v][l];
    m.instanceMatrix.needsUpdate = true;
   })
  );
+ job = null;
+ return true;
+}
+function place(cx, cz) {
+ startPlace(cx, cz);
+ stepPlace(0);
 }
 
 export function initRocks(scene) {
@@ -188,6 +204,7 @@ export function initRocks(scene) {
  root.visible = false;
  onMacro(() => {
   at = null;
+  job = null;
   root.visible = !!macro.S && !tracing;
   if (macro.S && !meshes) rocks ? (meshes = build()) : load();
  });
@@ -195,10 +212,11 @@ export function initRocks(scene) {
 /* per frame from chunks.js updateChunks: true when the blocks were re-placed */
 export function rocksFollow(cam) {
  if (!macro.S || !meshes) return false;
+ if (job) return stepPlace(ROCK_MS);
  const { x, z } = cam.position;
  if (at && Math.hypot(x - at[0], z - at[1]) <= 30) return false;
- place(x, z);
- return true;
+ startPlace(x, z);
+ return stepPlace(ROCK_MS);
 }
 export const rockTrace = t => {
  tracing = t;

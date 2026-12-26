@@ -1,12 +1,13 @@
 /* node tools/graph/macro-chunkfill-check.mjs : the chunk worker (src/macro/chunkWorker.js, run here through its onmessage on a structured clone of the grid, as a real worker gets it) builds the same vertex arrays as the
    main-thread path (chunkFill.js with the live sampler) and as the code chunks.js had before the split (Mice, lakeLevel, iceTint copied below): bit-identical outside the window; a chunk on the window ground
-   throws in a worker (it stays on the main thread); the coarse cover (nowin) differs from the exact chunk only on the window ground. Also: bytes of the worker's module graph (no three.js). */
+   throws in a worker that lacks its heights, and is the same bit for bit once it asked for them (ask); the coarse cover (nowin) differs from the exact chunk only on the window ground. Also: bytes of the worker's module graph (no three.js). */
 import { macroGrid, plain, withAt, N, HALF, CELL } from '../../src/macro/height.js';
 import { sampler, pickWindow, COARSE } from '../../src/macro/sample.js';
 import { MF } from '../../src/macro/field.js';
 import { buildChunk, selectChunks, baseChunks, NV, NC } from '../../src/macro/chunkgrid.js';
 import { lakeAt } from '../../src/macro/lakeSurf.js';
-import { fillMacro, inWindow, edgeGround } from '../../src/macro/chunkFill.js';
+import { fillMacro, fillMacroG, giveGround, inWindow, edgeGround } from '../../src/macro/chunkFill.js';
+import { APRON } from '../../src/macro/apron.js';
 import LOOK from '../../src/macro/presets/look.json' with { type: 'json' };
 const fails = [], ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails.push(m); };
 const seed = 1, g = macroGrid({ seed, size: 10000, mtnH: 1500, mtnScale: 1, erosion: 0.6 }), pw = pickWindow(g), L0 = sampler(g, pw).alt(0, 0), wx = pw.wx, wz = pw.wz;
@@ -75,10 +76,34 @@ for (const c of wins) {
  let t = false; try { inWorker(c, false); } catch { t = true; } if (t) thr++;
  if (c.base) { const r = inWorker(c, true), a = mk(); fillMacro({ S, grid: g, world, lyr, Ht: null }, c, a, true); if (same(a, r)) nowOk++; }
 }
-ok(thr > 0, `a chunk that reads the window ground throws in a worker (${thr} of ${wins.length} near it; the rest never sample inside): the main thread keeps them`);
+ok(thr > 0, `a chunk that reads the window ground throws in a worker that was not given its heights (${thr} of ${wins.length} near it; the rest never sample inside)`);
 ok(wins.filter(c => !wet(c)).every(c => { const a = mk(), b = mk(); fillMacro({ S, grid: g, world, lyr, Ht }, c, a); oldFill(c, b); return same(a, b); }), `main-thread path on the window ground == the pre-split code (the ones away from water)`);
+/* the same chunks with their heights: the worker asks for the points, the main thread reads them (giveGround), the worker builds; with and without a sink under a river's ribbon. Equal to the main thread's own build, bit for bit */
+let nAsk = 0, pts = 0, mainMs = 0; const W2 = wins.filter(c => !c.base), send = d => { posted.length = 0; self.onmessage({ data: structuredClone(d) }); return posted[0]; };
+for (const sink of [null, (x, z) => 0.3 + 0.2 * Math.sin(x / 11 + z / 7)]) for (const c of W2) {
+ const cc = { k: c.k, x0: c.x0, z0: c.z0, size: c.size }, a = mk(), q = send({ c: cc, gen: 1, ask: true, sink: !!sink }), t = performance.now(), v = giveGround(q, Ht, sink);
+ mainMs += performance.now() - t; pts += q.hp.length / 2;
+ const r = send({ c: cc, gen: 1, ...v }); APRON.sink = sink; const ra = fillMacro({ S, grid: g, world, lyr, Ht, apron: true }, c, a); APRON.sink = null;
+ if (q.ask && q.k === c.k && same(a, r) && Object.is(ra[0], r.lo) && Object.is(ra[1], r.hi)) nAsk++; else console.log('asked chunk differs', c.k);
+}
+ok(nAsk === 2 * W2.length && nAsk > 10, `window chunks built in a worker from the heights it asks for == the main thread's build, bit for bit (${nAsk}/${2 * W2.length}; ${(pts / nAsk).toFixed(0)} heights and ${(mainMs / nAsk).toFixed(2)} ms here per chunk)`);
 ok(nowOk === wins.filter(c => c.base).length, 'the coarse cover on the window (nowin) is the same in a worker and here');
 /* the coarse cover alone tiles the 10 km */
+/* the sliced build (chunks.js place: fillMacroG, a few ms per frame) is the one-go build bit for bit, on the window chunks too; the longest slice in ms */
+{
+ let same2 = 0, tot = 0, slMax = 0, one = 0, sl = 0, n = 0;
+ for (const c of wins) {
+  const a = mk(), b = mk(), E = { S, grid: g, world, lyr, Ht, apron: true };
+  let t = performance.now();
+  const ra = fillMacro(E, c, a); one += performance.now() - t;
+  const gen = fillMacroG(E, c, b);
+  let r; do { t = performance.now(); r = gen.next(); const d = performance.now() - t; slMax = Math.max(slMax, d); sl++; } while (!r.done);
+  tot++; n++;
+  if (same(a, b) && Object.is(ra[0], r.value[0]) && Object.is(ra[1], r.value[1])) same2++;
+ }
+ ok(same2 === tot, 'sliced build (fillMacroG) == fillMacro bit for bit on ' + tot + ' window chunks (' + sl + ' slices)');
+ console.log('window chunk build: ' + (one / n).toFixed(1) + ' ms in one go, longest single row slice ' + slMax.toFixed(2) + ' ms');
+}
 const B = baseChunks(-wx, -wz, 0, 80, 0);
 ok(B.length === 64 && Math.abs(B.reduce((s, c) => s + c.size * c.size, 0) - 1e8) < 1, 'baseChunks: 64 chunks tile the 10 km');
 console.log(fails.length ? fails.length + ' failures' : 'macro chunkfill ok');

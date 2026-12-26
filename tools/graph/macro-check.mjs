@@ -37,6 +37,10 @@ console.log(`mask coverage: scree ${cov(g.masks.scree)} avalanche ${cov(g.masks.
   let big = 0; for (let c0 = 0; c0 < n * n; c0++) { if (!flat[c0]) continue; const st = [c0]; flat[c0] = 0; let sz = 0; while (st.length) { const c = st.pop(); sz++; for (const q of [c + 1, c - 1, c + n, c - n]) if (flat[q]) { flat[q] = 0; st.push(q); } } big = Math.max(big, sz); }
   ok(big <= 150, `largest flat (range < 0.5 m) non-lake area: ${big} cells (<= ~100)`);
 }
+/* no pins on the 5 m grid: tops that stand over 25 m above all the ground 25 m round them drew single black triangles on the skyline (seed 1 had 45); one or two may be left on a cliff's lip */
+for (const [seed, erosion] of [[12345, .5], [1, .6]]) { const f = (seed === 12345 ? g : macroGrid({ ...W, seed, erosion })).hf, n = Math.round(Math.sqrt(f.length)); let pins = 0; const ring = Array.from({ length: 16 }, (_, q) => Math.round(5 * Math.sin(q * Math.PI / 8)) * n + Math.round(5 * Math.cos(q * Math.PI / 8)));
+  for (let j = 6; j < n - 6; j++) for (let i = 6; i < n - 6; i++) { const c = j * n + i, v = f[c]; if (v < f[c + 1] || v < f[c - 1] || v < f[c + n] || v < f[c - n]) continue; if (ring.every(o => v - f[c + o] > 25)) pins++; }
+  ok(pins <= 2, `seed ${seed}: pins over 25 m on the 5 m grid: ${pins} (<= 2)`); }
 /* region determinism + neighbour contrast: adjacent grid regions differ in density */
 const dens = g.regions.list.filter(r => r.gi >= 0 && r.gi < 7 && r.gj >= 0 && r.gj < 7); let low = 0, cnt = 0;
 for (const r of dens) for (const q of dens) if (Math.abs(r.gi - q.gi) + Math.abs(r.gj - q.gj) === 1) { cnt++; if (Math.abs(r.density - q.density) >= .1) low++; }

@@ -14,6 +14,27 @@ const hs = (a, b) => { const n = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; r
 const vnoise = (a, b) => { const i = Math.floor(a), j = Math.floor(b), fa = a - i, fb = b - j, u = fa * fa * (3 - 2 * fa), v = fb * fb * (3 - 2 * fb); return (hs(i, j) * (1 - u) + hs(i + 1, j) * u) * (1 - v) + (hs(i, j + 1) * (1 - u) + hs(i + 1, j + 1) * u) * v; };
 export const smooth = (a, b, x) => { const t = cl((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 export const cover = (p, thr) => smooth(thr, thr + COVER_W, p); // the one cover function (the TSL material repeats exactly this)
+/* a pixel that covers many texels sees the MEAN cover of them, not the cover of one texel (a hard threshold on one texel of a minified potential is one white pixel in every 3 to 6). So the potential texture
+   keeps, per mip, the mean cover at four thresholds (KNOTS, from the most snowed tree's threshold minus KNOT_PAD to the least snowed one's plus KNOT_PAD: the clumps move a tree's threshold by CLUMP), one per channel, as
+   sqrt (a few per cent of cover would fall below one 8-bit step otherwise). A tree's threshold is read between its two nearest knots. Mip 0 is the cover of one texel, as before, so close up nothing changes */
+export const KNOT_PAD = 0.05;
+export const knots = (hi, lo) => [0, 1, 2, 3].map(i => hi - KNOT_PAD + ((lo + KNOT_PAD - (hi - KNOT_PAD)) * i) / 3);
+export const coverKnots = (q, thr, T) => { const t = cl(((thr - T[0]) / (T[3] - T[0])) * 3, 0, 3); let c = 0; for (let i = 0; i < 4; i++) c += q[i] * Math.max(0, 1 - Math.abs(t - i)); return c * c; }; // q: the four decoded channels 0..1
+export function potMips(P, al, w, h, T) {
+ const lv = [];
+ let m = new Float32Array(w * h * 4);
+ for (let i = 0; i < w * h; i++) if (al[i] >= 0.5) for (let k = 0; k < 4; k++) m[i * 4 + k] = cover(P[i], T[k]);
+ const q = (m, W, H) => { const d = new Uint8Array(W * H * 4); for (let i = 0; i < W * H * 4; i++) d[i] = Math.round(Math.sqrt(cl(m[i], 0, 1)) * 255); return { data: d, width: W, height: H }; };
+ let W = w, H = h;
+ lv.push(q(m, W, H));
+ while (W > 1 || H > 1) {
+  const nW = Math.max(1, W >> 1), nH = Math.max(1, H >> 1), nm = new Float32Array(nW * nH * 4);
+  for (let y = 0; y < nH; y++) for (let x = 0; x < nW; x++) for (let k = 0; k < 4; k++) { let a = 0; for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) a += m[(Math.min(H - 1, 2 * y + j) * W + Math.min(W - 1, 2 * x + i)) * 4 + k]; nm[(y * nW + x) * 4 + k] = a / 4; }
+  m = nm; W = nW; H = nH;
+  lv.push(q(m, W, H));
+ }
+ return lv;
+}
 const dec = v => ((v /= 255), v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 const enc = v => Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055));
 
@@ -77,6 +98,22 @@ export function bakeSnow(d, pot, thr, lift, mul = null) {
    const base = dec(d[i * 4 + k]) * (mul ? mul[k] : 1), snow = SNOW_LIN[k] / lift[k];
    o[i * 4 + k] = enc(base + (snow - base) * c);
   }
+ }
+ return o;
+}
+/* Render mode's mips. The path tracer copies each texture into its own atlas and reads the full size texels of it whatever the distance (vendor/gpt sampleTexel), so mip levels on the texture are never looked at: a ray
+   to a far tree hits one texel, white or dark, and few rays a pixel leave white specks. So the far trees' card (forestPT.js, past FULL) carries what a mip would hold: every n x n texels the mean of their
+   linear colour, weighted by alpha. Alpha itself stays as it is, so the crown keeps its outline, and the mean colour is the same */
+export const FAR_TX = 16; /* texels averaged each way: a needle atlas texel is 0.3-0.7 mm on the tree, so 1 cm, a fraction of a pixel at 70 m */
+export function meanTexels(d, w, h, n) {
+ const o = new Uint8ClampedArray(d);
+ for (let y0 = 0; y0 < h; y0 += n) for (let x0 = 0; x0 < w; x0 += n) {
+  const s = [0, 0, 0], x1 = Math.min(w, x0 + n), y1 = Math.min(h, y0 + n);
+  let a = 0;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * w + x) * 4, q = d[i + 3]; if (q) { a += q; for (let k = 0; k < 3; k++) s[k] += dec(d[i + k]) * q; } }
+  if (!a) continue;
+  const m = s.map(v => enc(v / a));
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * w + x) * 4; if (d[i + 3]) for (let k = 0; k < 3; k++) o[i + k] = m[k]; }
  }
  return o;
 }

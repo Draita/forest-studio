@@ -290,9 +290,12 @@ function grainMap(src, w, h, out = document.createElement('canvas'), f = 'none')
 }
 // grain + halation are rebuilt from the shown frame every 1.5 s, so they sit on top of the denoised image (luminance-only grain, 1 grain ≈ 1 px up to 2400 px)
 let gT = -1e9;
+let pT = 0;
 export const grainTick = t => {
- const F = film(S.art);
- if (!(F.g || F.l) || !artOn() || t - gT < 1500) return;
+ const F = film(S.art),
+  slow = t - pT > 45; /* frames longer than 45 ms: a jump's chunk builds are running, the 50 ms grain rebuild would add to them */
+ pT = t;
+ if (!(F.g || F.l) || !artOn() || t - gT < (slow ? 6000 : 1500)) return;
  gT = t;
  const k = Math.min(1, 2400 / Math.max(canvas.width, canvas.height));
  if (F.g) grainMap(canvas, (canvas.width * k) | 0, (canvas.height * k) | 0, $('grain'), filt(false));

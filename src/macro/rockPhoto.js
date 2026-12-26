@@ -1,5 +1,5 @@
 /* The measured relief of the rock tiles (rockTiles.js): the height of the very cliff scan the ground material shows (Poly Haven marble_cliff_03 displacement, CC0, Amal Kumar; the blue channel of rock_cliff_pack_2k.jpg,
-   packed to 512 x 512 raw by tools/pack-rock-height.py). groundNodes (chunks.js) reads that jpg triplanar at 14 m per tile: u = z, v = y for the x axis; u = x, v = z for y; u = x, v = y for z, uv = P / 14, three.js flipY
+   packed to 512 x 512 raw by tools/pack-rock-height.py). groundNodes (chunks.js) reads that jpg triplanar at 14 m per tile: u = z, v = y for the x axis; u = x, v = z for y; u = x, v = y for z (y = the height across the beds, yL there; the caller gives it), uv = P / 14, three.js flipY
    (v = 1 is the top row of the file) and RepeatWrapping. photoRel reads the same file in the same planes with the same weights (|n|^WPOW, sharper than the shader's 4 so two projections rarely mix), so the ledges, blocks and cracks of
    the mesh lie under those of the photo. Pure (no DOM): workers, main thread and node checks all call it after setRockPhoto(bytes).
    A mip chain (2 x 2 boxes) stands for the blur to a tier's cell size: a sample at spacing h reads the level whose texel is BLUR * h (trilinear), or the 8 bit steps and the 2.7 cm crack edges alias. */

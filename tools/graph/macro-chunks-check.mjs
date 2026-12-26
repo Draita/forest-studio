@@ -77,7 +77,7 @@ for (let step = 0; step < 300; step++) {
   build(q, { k: 'half2', x0: 460, z0: 0, size: E8 * 2 }, 150, 6000); ok(!near(ys(q), 150), 'it starts at the old shape'); M.pass(6000 + MORPH_MS + 1); ok(near(ys(q), 150), 'and ends at its own');
   /* chunks.js needs a browser: its one way to put a shape on screen must be the one tested here */
   const src = fs.readFileSync(new URL('../../src/macro/chunks.js', import.meta.url), 'utf8').replace(/\r/g, ''), body = h => src.slice(src.indexOf(h), src.indexOf('\n}', src.indexOf(h)));
-  ok(/morph\.built\(m, c/.test(body('const show = (m, c, lo, hi)')) && /\bshow\(m, c/.test(body('function place(c)')) && /\bshow\(m, c/.test(body('function intake()')) && (src.match(/book\.take\(/g) || []).length === 2, 'both ways a chunk is built go through show() and morph.built()');
+  ok(/morph\.built\(m, c/.test(body('const show = (m, c, lo, hi)')) && /\bshow\(m, c/.test(body('function intake()')) && (src.match(/book\.take\(/g) || []).length === 1, 'the one way a chunk comes on screen (intake) goes through show() and morph.built()');
 }
 console.log(bad ? bad + ' failures' : 'macro chunks ok');
 process.exit(bad ? 1 : 0);

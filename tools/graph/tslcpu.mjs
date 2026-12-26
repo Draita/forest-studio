@@ -1,7 +1,7 @@
 /* A numeric stand-in for three.js TSL: the node functions the macro ground shader uses (chunks.js groundNodes, riverPaint.js, farShadow.js), evaluated on the CPU over blocks of pixels, so a check or a picture runs the
    shader's own source and not a copy of its formulas. No GPU, no browser.
    Three lanes per pixel (the pixel, its right and its lower neighbour) give dFdx / dFdy and the texture footprint: reads are trilinear and anisotropic as on the card. If() branches are evaluated and selected (no gating).
-   Not modelled: bumpMap (three's BumpMapNode shifts only texture uvs, so noise heights add nothing; the rock photo is a constant here), nor anything a stub in the caller leaves out.
+   Not modelled: bumpMap (three's BumpMapNode shifts only texture uvs, so noise heights add nothing; aerialGround.mjs has it for the rock photo), nor anything a stub in the caller leaves out.
    mxNoise is a CPU twin of three.js' mx_perlin_noise_float (src/nodes/materialx/MaterialXNoise.js, MIT, Copyright (c) 2010-2026 three.js authors), itself converted from MaterialX (Apache-2.0, Copyright Contributors to the
    MaterialX Project), which takes its hash from Bob Jenkins' public domain lookup3. */
 import * as T3 from 'three';
@@ -96,8 +96,9 @@ const mips = T => {
  return m;
 };
 export const texDirty = T => pyr.delete(T);
+const REP = T3.RepeatWrapping, wrap01 = v => v - Math.floor(v);
 const bil = (m, u, v, o, k) => { const x = Math.min(m.w - 1, Math.max(0, u * m.w - 0.5)), y = Math.min(m.h - 1, Math.max(0, v * m.h - 0.5)), i = Math.min(m.w - 2, x | 0), j = Math.min(m.h - 2, y | 0), a = m.w > 1 ? x - i : 0, b = m.h > 1 ? y - j : 0, p = (Math.max(0, j) * m.w + Math.max(0, i)) * m.C, q = m.w > 1 ? m.C : 0, r = m.h > 1 ? m.w * m.C : 0; for (let c = 0; c < m.C; c++) o[c] += k * ((m.a[p + c] * (1 - a) + m.a[p + q + c] * a) * (1 - b) + (m.a[p + r + c] * (1 - a) + m.a[p + r + q + c] * a) * b); };
-const tri = (M, l, u, v, o, k) => { l = Math.min(M.length - 1, Math.max(0, l)); const i = Math.floor(l), f = l - i; bil(M[i], u, v, o, k * (1 - f)); if (f > 0) bil(M[i + 1], u, v, o, k * f); };
+const tri0 = (M, l, u, v, o, k) => { l = Math.min(M.length - 1, Math.max(0, l)); const i = Math.floor(l), f = l - i; bil(M[i], u, v, o, k * (1 - f)); if (f > 0) bil(M[i + 1], u, v, o, k * f); };
 /* ---- evaluation: outs = { name: node }, ins = { name: [Float64Array(3 B) per component] }; lanes laid out B pixels, B right neighbours, B lower neighbours */
 export function compile(outs) {
  const order = [], seen = new Map(), visit = r => { const st = [[r, 0]]; while (st.length) { const t = st.at(-1), [q, i] = t; if (i === 0 && seen.has(q)) { st.pop(); continue; } if (i < q.a.length) { t[1]++; if (!seen.has(q.a[i])) st.push([q.a[i], 0]); } else { st.pop(); if (!seen.has(q)) { seen.set(q, order.length); order.push(q); } } } };
@@ -131,6 +132,7 @@ export function compile(outs) {
      case 'worley': { const [x, y] = A[0]; for (let e = 0; e < L; e++) { const d = worley2(x[e], y[e]); for (let i = 0; i < nn; i++) R[i][e] = d[i]; } break; }
      case 'tex': {
       if (!q.T.image?.data) { const k = q.T.stub ?? [0.5, 0.5, 0.5, 1]; for (let i = 0; i < 4; i++) R[i].fill(k[i]); break; }
+      const rep = q.T.wrapS === REP, tri = rep ? (M, l, u, v, o, k) => tri0(M, l, wrap01(u), wrap01(v), o, k) : tri0; /* a repeating photo: only the half texel at its rim is not blended round */
       const M = mips(q.T), [u, v] = A[0], o = [0, 0, 0, 0], w = M[0].w, h = M[0].h, an = q.T.anisotropy ?? 1;
       for (let e = 0; e < L; e++) {
        o.fill(0);

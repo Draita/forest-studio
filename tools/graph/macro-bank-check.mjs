@@ -23,6 +23,7 @@ function build(T) {
  const t = makeTerrain(T, { noise, SC, GT });
  const pos = new Float32Array(N1 * N1 * 3);
  for (let iz = 0, p = 0; iz < N1; iz++) for (let ix = 0; ix < N1; ix++, p++) { const x = ix * 3 - 450, z = iz * 3 - 450; pos.set([x, t.H(x, z), z], p * 3); }
+ GT.fairBanks(pos); /* as graph/sinks/terrain.js does on the app's grid */
  const Hg = t.Hg(pos), tCol = t.tCol(Hg), group = new THREE.Group();
  GT.build({ THREE, group, Hg, tCol: tCol, snow: new THREE.MeshBasicMaterial(), base: pos, carve() {} });
  return { t, pos, Hg, group, snk: GT.snk ?? [] };

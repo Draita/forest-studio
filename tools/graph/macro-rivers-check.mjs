@@ -61,7 +61,8 @@ for (const seed of GOLD.seeds) {
    if (Math.max(Math.abs(x), Math.abs(s.z[i])) < WIN - 15) continue; /* a source inside the window: no ribbon to meet */
    const z = s.z[i];
    const ice = s.bed[i] + 0.09;
-   const rb = S2.M(x, z) + 0.25;
+   /* the macro ribbon lies .25 over the lowest of the centre and both banks (gen/terrain.js river(), now also what the window carve uses: lib/erode.js is the same function); the centre alone was the old copy's level, 0.9 m off on a sloping bank (seed 7) */
+   const hw = s.w[i] / 2, nx = -s.tz[i], nz = s.tx[i], rb = Math.min(S2.M(x, z), S2.M(x + nx * hw, z + nz * hw), S2.M(x - nx * hw, z - nz * hw)) + 0.25;
    worst = Math.max(worst, Math.abs(ice - rb));
   }
   ok(worst < 0.3, `seed ${seed}: window ice meets the macro ribbon on the edge (max step ${worst.toFixed(3)} m < 0.3)`);

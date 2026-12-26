@@ -25,6 +25,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..', '..');
 
 export const issues = [];
+export const vs = () => state.vite; /* the vite server: ssrLoadModule('/src/...') gives the app's own module */
 let LOG = false;
 let state = null;
 
@@ -108,7 +109,7 @@ export async function boot({ width = 960, height = 600, log = false } = {}) {
 
  /* WebGPU on Dawn */
  const { create, globals } = await import('webgpu');
- const gpu = create(['backend=d3d12', 'adapter=NVIDIA']);
+ const gpu = process.env.FS_GPU === 'count' ? (await import('./countGpu.mjs')).gpu : create(['backend=d3d12', 'adapter=NVIDIA']); /* count: no graphics card, no pictures, only counts (countGpu.mjs) */
  Object.defineProperty(globalThis, 'navigator', { value: ({ gpu, userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) FsHeadless/1', platform: 'Win32', hardwareConcurrency: 8, language: 'en-US', languages: ['en-US'], maxTouchPoints: 0, serviceWorker: undefined, clipboard: {}, mediaDevices: undefined }), configurable: true, writable: true });
  if (LOG) { const ra = gpu.requestAdapter.bind(gpu); gpu.requestAdapter = async o => { state.out('[gpu] requestAdapter'); const a = await ra(o); state.out('[gpu] adapter ' + !!a); if (a) { const rd = a.requestDevice.bind(a); a.requestDevice = async d => { state.out('[gpu] requestDevice'); try { const r = await rd(d); state.out('[gpu] device ok'); return r; } catch (e) { state.out('[gpu] device fail ' + e); throw e; } }; } return a; }; }
  if (LOG) { const T = await import('three/webgpu'); const B = T.WebGPUBackend.prototype; for (const k of ['init', 'updateSize', 'createDefaultTexture', 'getContext', 'initTimestampQuery', 'hasFeatureAsync']) { const f = B[k]; if (typeof f !== 'function') continue; B[k] = function (...a) { state.out('[three] ' + k); const r = f.apply(this, a); r?.then?.(() => state.out('[three] ' + k + ' done'), e => state.out('[three] ' + k + ' failed ' + e)); return r; }; } }

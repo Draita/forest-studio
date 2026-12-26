@@ -1,6 +1,6 @@
 /* node tools/graph/macro-tracer-ground-check.mjs : the Render-mode ground helpers (src/macro/tracerGround.js): the clip of a tile to a square keeps exactly the square's share of the area, interpolates attributes and lifts along the normal;
-   tangents are unit, perpendicular to the normal, +x leaning, off on steep faces; the combined snow normal map stays in range and is periodic */
-import { tangents, clipSquare, snowNear, STEEP } from '../../src/macro/tracerGround.js';
+   tangents are unit, perpendicular to the normal, +x leaning, off on steep faces, except for a baked normal */
+import { tangents, clipSquare, STEEP } from '../../src/macro/tracerGround.js';
 const fails = [], ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails.push(m); };
 // a 40 x 40 vertex grid over [-100, 100]^2 with hilly heights and normals from them
 const n = 40, P = new Float32Array(n * n * 3), N = new Float32Array(n * n * 3), U = new Float32Array(n * n * 2), I = [];
@@ -31,12 +31,8 @@ const T = tangents(P, N, n * n, -1);
 let tOk = true, off = 0, on = 0;
 for (let i = 0; i < n * n; i++) { const l = Math.hypot(T[i * 4], T[i * 4 + 1], T[i * 4 + 2]); if (N[i * 3 + 1] < STEEP) { off++; if (l !== 0) tOk = false; continue; } on++; const d = T[i * 4] * N[i * 3] + T[i * 4 + 1] * N[i * 3 + 1] + T[i * 4 + 2] * N[i * 3 + 2]; if (Math.abs(l - 1) > 1e-4 || Math.abs(d) > 1e-4 || T[i * 4] <= 0 || T[i * 4 + 3] !== -1) tOk = false; }
 ok(tOk && on > 0, `tangents: ${on} unit and perpendicular, ${off} switched off on faces steeper than ${STEEP}`);
-// the combined snow normal map on a synthetic 64 x 64 source
-const W = 64, src = new Uint8ClampedArray(W * W * 4);
-for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) { const i = (y * W + x) * 4; src[i] = Math.round(127.5 + 40 * Math.sin(x * 0.3 + y * 0.1)); src[i + 1] = Math.round(127.5 + 40 * Math.cos(y * 0.25)); src[i + 2] = 240; src[i + 3] = 255; }
-const o = snowNear(src, W, W);
-let rangeOk = true, mn = 255, mx = 0;
-for (let i = 0; i < W * W; i++) { if (o[i * 4 + 2] !== 255 || o[i * 4 + 3] !== 255) rangeOk = false; mn = Math.min(mn, o[i * 4]); mx = Math.max(mx, o[i * 4]); }
-ok(rangeOk && mn > 0 && mx < 255, `combined normal map in range (x ${mn}..${mx}), z = 1`);
+const Ta = tangents(P, N, n * n, -1, true); let aOk = true;
+for (let i = 0; i < n * n; i++) { const t = [0, 1, 2].map(k => Ta[i * 4 + k]), d = t.reduce((q, v, k) => q + v * N[i * 3 + k], 0); if (Math.abs(Math.hypot(...t) - 1) > 1e-4 || Math.abs(d) > 1e-4 || Ta[i * 4 + 3] !== -1) aOk = false; }
+ok(aOk, 'for a baked normal every face has a tangent, the steep ones too');
 console.log(fails.length ? 'FAILED: ' + fails.length : 'ALL OK');
 process.exit(fails.length ? 1 : 0);

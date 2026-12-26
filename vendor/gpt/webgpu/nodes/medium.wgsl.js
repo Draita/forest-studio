@@ -96,7 +96,7 @@ const getSingleScatterAlbedoFn = wgslTagFn/* wgsl */`
 // mesh: a plain height range [y0, y1] that covers everything, so a ray is inside it by its height alone. It was a cylinder whose
 // boundary hits cost a shapecast each (camera rays: up to 8 to find the layer they start in, shadow rays: every crossing) and
 // were a transparent bounce each. Off (b.z = 0) every kernel behaves as before.
-//   a = ( extinction r, g, b at the base height, height falloff per metre ), b = ( base height y0, top y1, on, 0 ), c = ( single scatter albedo r, g, b, anisotropy )
+//   a = ( extinction r, g, b at the base height, height falloff per metre ), b = ( base height y0, top y1, on, 1 = camera segments leave it to the veil of clouds.wgsl.js ), c = ( single scatter albedo r, g, b, anisotropy )
 export const fogMain = { a: uniform( new Vector4() ), b: uniform( new Vector4() ), c: uniform( new Vector4() ) };
 // forest-studio: the fog's lost multiple scattering. A path out of fog bounces ends at its last vertex, which cut the light that fog of albedo 0.995
 // scatters on many more times (low fog rendered darker than Live's, which is the sky's own colour). xyz = the sky's mean radiance, w = the share of
@@ -175,6 +175,23 @@ export const setMediumRayFn = wgslTagFn/* wgsl */`
 			let w = ${ getFogMainWindowFn }( origin.y, direction.y );
 			medium.mta = w.x;
 			medium.mtb = w.y;
+
+		}
+
+	}
+
+`;
+
+// forest-studio: on a camera segment the main layer is not sampled: the veil (nodes/clouds.wgsl.js getCloudVeil) puts it in front of what
+// the ray meets, by Live's law and without noise. An empty window takes it out of the segment, and any later segment has it again
+export const clearCameraFogFn = wgslTagFn/* wgsl */`
+
+	fn clearCameraFog( medium: ptr<function, ${ mediumStruct }> ) -> void {
+
+		if ( ${ fogMain.b }.w > 0.5 ) {
+
+			medium.mta = 0.0;
+			medium.mtb = - 1.0;
 
 		}
 

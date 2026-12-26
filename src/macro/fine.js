@@ -166,6 +166,7 @@ export function fineGrid({ h, water, lakeId, mtnH, s, wall = null }) {
   if (!globalThis.NOARETE) summitAretes(f, n, s, mtnH, WAR);
   if (!globalThis.NORK) rockify(f, wn, n, s);
   if (!globalThis.NOCAP) capBumps(f, wn, n);
+  if (!globalThis.NOPIN) bluntPins(f, n);
   for (let c = 0; c < M; c++) f[c] = Math.min(f[c], mtnH);
   return f;
 }
@@ -313,7 +314,9 @@ function summitAretes(f, n, s, mtnH, WAR) {
       if (br < 22) for (const [rg, pw, gh] of GEN[bi]) if (Math.abs(r - rg) < pw * 1.5) dep -= gh * Math.max(0, 1 - Math.abs(r - rg) / pw) * Math.max(0, 1 - br / 14) * rel;
       f[c] = Math.min(f[c], src[c]) - dep * ks * prot[c];
       /* the second summit: on the arête with the col, beyond it, a tower that stands 12 to 30 m under the top */
-      if (bi === colK) { const rs = colR + 50, bmp = Math.max(0, 1 - Math.abs(r - rs) / 38) * Math.max(0, 1 - best * r / 30); if (bmp > 0) { const tp = tpC, rz = Math.min(110, Math.max(0, tp - src[c])) * bmp * bmp * (3 - 2 * bmp) * rel; if (src[c] + rz > f[c]) f[c] = src[c] + rz; } }
+      if (bi === colK && !globalThis.NO2ND) { const rs = colR + 65, al = 1 - Math.abs(r - rs) / 85, ac = 1 - best * r / 62;
+        /* a block with a roof ridge along the arête, 170 m long and 120 m wide, at most 52 m high (it was up to 110 m on a base of 60 m: a black pin on the skyline); the ridge is broken into uneven teeth of 4-14 m */
+        if (al > 0 && ac > 0) { const h = Math.min(1, 1.35 * Math.min(al, ac)), bmp = h * h * (3 - 2 * h) * .5 + h * .5, tp = tpC, rz = (Math.min(52, Math.max(0, tp - src[c])) * bmp - 14 * h * h * vn(r / 17 + pn * 3.7, best * r / 40, s + 1316)) * rel, up = src[c] + rz - f[c]; if (up > 0) f[c] += up * sstep(0, .6, h); /* the arête's cut under the block fades out: no wall round its foot */ } }
       /* the fans at the foot of the gullies and faces: material comes down a face and lies in a cone 350-480 m out */
       if (r > 330 && r < 520 && mid < 60) { const rr = (r - 420) / 90, fh = Math.max(0, 1 - rr * rr) * Math.max(0, 1 - mid / 55) * 16 * rel * (sector === steep ? .6 : 1) * (1 - sstep(.5, .9, hyp(f[c + 1] - f[c - 1], f[c + n] - f[c - n]) / (2 * FCELL))); if (fh > 0) f[c] += fh * prot[c]; }
     }
@@ -360,6 +363,19 @@ function summitAretes(f, n, s, mtnH, WAR) {
   /* the arêtes, shoulders and fans keep off the rivers: their cut fades out within 75 m of the water (the river bed is carved afterwards into whatever the field holds: a gully or an arête that ends in the bank was a 6-9 m spike) */
   if (WAR ) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const c = j * n + i; if (f[c] === src[c]) continue; const wa = bl2(WAR, IA[j] * N + IA[i], FX[i], FX[j]); if (wa < 1) f[c] = src[c] + (f[c] - src[c]) * wa; }
   if (globalThis.ALAP) console.log('cone list', JSON.stringify(report));
+}
+
+/* No pins: a top that stands over 20 m above ALL the ground 25 m round it (a stack of rock 40 m wide and 25-55 m high, where a tower, a notch and a cut face of different steps meet) keeps its lowest 14 m,
+   and 30 % of what is over them: a blunt, broken block. The ring itself is lower than where the cut starts, so nothing outside it moves and there is no step. The summits (HOLD) count too: capBumps leaves them alone. */
+const PINR = Array.from({ length: 16 }, (_, q) => [Math.round(5 * Math.cos(q * Math.PI / 8)), Math.round(5 * Math.sin(q * Math.PI / 8))]);
+function bluntPins(f, n) {
+  const ring = PINR.map(([a, b]) => b * n + a), pins = [];
+  for (let j = 6; j < n - 6; j++) for (let i = 6; i < n - 6; i++) {
+    const c = j * n + i, v = f[c]; if (v < f[c + 1] || v < f[c - 1] || v < f[c + n] || v < f[c - n] || v - f[c + 5] <= 20) continue;
+    let m = -1e9; for (const o of ring) m = Math.max(m, f[c + o]);
+    if (v - m > 20) pins.push(c, m + 14);
+  }
+  for (let q = 0; q < pins.length; q += 2) { const c = pins[q], L = pins[q + 1]; for (let b = -5; b <= 5; b++) for (let a = -5; a <= 5; a++) if (a * a + b * b <= 27) { const k = c + b * n + a; if (f[k] > L) f[k] = L + (f[k] - L) * .3; } }
 }
 
 /* Directional opening: a bump shorter than 60 m in every direction (a saw tooth on a ridge, a cone) is cut toward the lowest ground that still joins it along some line.

@@ -179,6 +179,12 @@ for (const pass of argv.includes('--macro-only') ? [1] : [0, 1]) {
    setLegacyHost(host);
   }
   const te = run('legacy.terrain', Ts);
+  /* no window lake: terrain/mesh.js builds no drowned silt group (a dry valley floor below -0.8 m is ground, not a bed); the legacy reference node still splits the triangles below -0.8 m, so its index is put in the natural order here (the node is left as it is: saved scenes may use it) */
+  if (!Ts.lake) {
+   const o = [];
+   for (let iz = 0; iz < 300; iz++) for (let ix0 = 0; ix0 < 300; ix0++) { const a0 = ix0 + 301 * iz, b0 = a0 + 301, c0 = b0 + 1, d0 = a0 + 1; o.push(a0, b0, d0, b0, c0, d0); }
+   te.mesh = { ...te.mesh, index: Uint32Array.from(o), attrs: { ...te.mesh.attrs, groups: Uint32Array.of(0, o.length, 0, o.length, 0, 1) } };
+  }
   const er = run('legacy.erosion', { terrain: Ts });
   const wa = run('legacy.water', { terrain: Ts });
   const fogS = sec(S, 'fog');

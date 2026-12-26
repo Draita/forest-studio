@@ -14,12 +14,31 @@ import { screenProbes } from './screenprobes.js';
 import { camFx, cocPx, dofOn } from './camfx.js';
 import { multiBounceAO, SpecularAO_Lagarde } from './filament.js';
 import { FB0, FTOP, FKK, FOGD, FOGC, FOGH, FOGK, FOGCAP, FARK, BGF, BGD, BGS } from '../fog.js';
-import { valleyOff, cloudCover, cloudTex, CLT, CLD, CLY } from '../macro/atmos.js';
+import { valleyOff, cloudCover, cloudBounds, cloudVo, cloudCoverSoft, softOf, cloudYRange, CLD, CLY } from '../macro/atmos.js';
 import { S } from '../state.js';
+import { FE, farForest, FOREST_TINT } from '../macro/farEdge.js';
 import { LQN, LQN0 } from './needleCut.js';
 import LQ from './quality.json' with { type: 'json' }; /* Live tuning start values (lqb, lqd, lqta, lqt) */
 
 /* tuning handles (console: (await import('/src/live/pipe.js')).LQT.giMax.value = ...). volAdd only acts in the volFog fallback (q.froxel false). Lamp glare (art 'Lamp glare' > 0): glowK / glowR = extra bloom strength / radius per unit glare, starK / starL = star ray strength / length (frame heights) */
+/* the low cloud's optical depth along the ray from t0 to t1 in n segments (see fogAt); a scene without low cloud (CLD 0) skips it all */
+const cloudOD = n => Fn(([cp, dir, t0, t1]) => {
+ const tot = float(0).toVar(), F = t => t.mul(t).mul(2).sub(t.mul(t).mul(t).mul(4 / 3));
+ If(CLD.greaterThan(0), () => {
+  /* only the ray's part inside the band's possible heights (cloudLayer.js clipBand), then the segments over that part */
+  const yr = cloudYRange(), dd = dir.y.abs().lessThan(1e-4).select(dir.y.lessThan(0).select(-1e-4, 1e-4), dir.y), u0 = yr.lo.sub(cp.y).div(dd), u1 = yr.hi.sub(cp.y).div(dd);
+  const s0 = max(t0, min(u0, u1)).toVar(), s1 = max(s0, min(t1, max(u0, u1))).toVar();
+  for (let k = 0; k < n; k++) {
+   const a0 = s0.add(s1.sub(s0).mul(Math.pow(k / n, 1.5))).toVar(), b0t = s0.add(s1.sub(s0).mul(Math.pow((k + 1) / n, 1.5))).toVar(), tm = a0.add(b0t).mul(0.5).toVar(), xzm = cp.xz.add(dir.xz.mul(tm)).toVar(), soft = softOf(b0t.sub(a0)).toVar();
+   const ya = cp.y.add(dir.y.mul(a0)), yb = cp.y.add(dir.y.mul(b0t)), mm = ya.add(yb).mul(0.5).toVar(), h2 = yb.sub(ya).abs().mul(0.5).max(0.5).toVar();
+   const cb = cloudBounds(xzm, cloudVo(xzm), { CLY }, soft), c0 = cb.b0.toVar(), bw = cb.b1.sub(c0).toVar();
+   const ta = mm.sub(h2).sub(c0).div(bw).clamp(0, 1), tb = mm.add(h2).sub(c0).div(bw).clamp(0, 1);
+   tot.addAssign(CLD.mul(F(tb).sub(F(ta)).mul(bw).div(h2.mul(2))).mul(cloudCoverSoft(xzm, soft)).mul(float(1).sub(tm.sub(15000).div(45000).clamp(0, 1))).mul(b0t.sub(a0)));
+  }
+ });
+ return tot;
+});
+const cloudOD6 = cloudOD(6), cloudOD2 = cloudOD(2);
 export const LQE = { env: 0 }; /* env light scale while the probe GI runs: 0, the probes carry the sky light (sky radiance on misses); the specular sky reflection comes back in the SSR blend, weighted by the probe sky visibility */
 /* per-pixel temporal noise threshold: alphaTestNode of the cards in Live, so TRAA resolves soft edges like the tracer's stochastic alpha (three r187 has no alphaHash on node materials) */
 /* white per-pixel hash + golden-ratio step per frame: interleaved-gradient noise here left its diagonal grid on far twig cards as a halftone hatch that the frame average never removed */
@@ -138,9 +157,10 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
  const camF = uniform(cam.far).onRenderUpdate(() => (camF.value = cam.far));
  const depthP = sample(uv => vec4(projectionDepth(depth.sample(uv).r, camN, camF)));
  const FDl = uniform(0).onRenderUpdate(() => (FDl.value = fdK())); /* Live extinction: the editor's FOGD scaled to the tracer's slab */
+ const PJu = uniform(cam.projectionMatrix);
  const PIu = uniform(cam.projectionMatrixInverse); /* a live reference: the raw Matrix4 went in as a constant fixed at build */
  /* fog transmittance at a screen uv, same law as fog.js (distance, mean density over the height span), from the depth buffer: the fog blur weighs its taps with it */
- const fogAt = uv => {
+ const fogAt = (uv, rough = false) => { /* rough: the low cloud in 2 segments over the whole ray, for the fog blur's taps (they only weigh the blur) */
   const dpRaw = depth.sample(uv).r;
   const vp = getViewPosition(uv, depthP.sample(uv).r, PIu);
   const wp = camM.mul(vec4(vp, 1));
@@ -157,22 +177,18 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const od = exp(a.sub(b0).mul(FKK).negate()).mul(b.sub(a)).mul(float(1).sub(exp(xx.negate())).div(xx)).div(hh.mul(2));
   const sky = dpRaw.greaterThanEqual(0.9999).select(1, 0);
   /* phase 5 low cloud: extinction per metre of ray = CLD x the band's mean profile 4t(1-t) over the height span the ray crosses (exact: F(t) = 2t^2 - 4t^3/3) x the cover where the ray crosses the band's middle. Sky rays too, capped at 30 km */
-  const bw = CLY.y.sub(CLY.x);
-  const ta = m.sub(hh).sub(CLY.x).div(bw).clamp(0, 1);
-  const tb = m.add(hh).sub(CLY.x).div(bw).clamp(0, 1);
-  const Fc = t => t.mul(t).mul(2).sub(t.mul(t).mul(t).mul(4 / 3));
-  const tc = CLY.x.add(CLY.y).mul(0.5).sub(camP.y).div(wy.sub(camP.y).abs().max(1e-3).mul(wy.sub(camP.y).sign().add(0.5).sign())).clamp(0, 1);
-  const cod0 = CLD.mul(Fc(tb).sub(Fc(ta)).mul(bw).div(hh.mul(2))).mul(cloudCover(camP.xz.add(wp.xz.sub(camP.xz).mul(tc))));
-  /* a sky ray capped at 30 km carries the whole band's optical depth, a ray that ends on the far terrain almost none: the cloud stopped in a straight line at the horizon (the terrain's edge). The sky rays' cloud now fades in over
-     5 % of elevation (sin) above a threshold that wanders with the azimuth (a second look-up of the cover texture 9 km out, 0.37 of its tiling), so the base is soft and uneven */
-  const dv = wp.sub(camP), sinE = dv.y.div(dv.length().max(1e-3)), farP = camP.xz.add(dv.xz.div(dv.xz.length().max(1e-3)).mul(9000)),
-   e0 = mix(float(-0.01), float(0.06), texture(cloudTex, farP.div(CLT * 0.37)).r), fe = smoothstep(e0, e0.add(0.05), sinE),
-   cod = mix(cod0, cod0.mul(fe), sky);
+  /* the band's optical depth along the ray by segments (cloudLayer.js tailOD is the CPU twin): in each the exact mean profile of a planar band over the segment's height span, with the base, top, cover and valley offset
+     of the place at its middle (the far land through cloudVo). Nothing depends on the ray's elevation alone. [0, tF] (the froxel's part, for the editor law T below) in 2 segments, [tF, tE] past the grid in 6;
+     far segments fade out over 15 - 60 km, so a sky ray has no cap that shows as a level line */
   const len = vp.length();
-  return { vp, sky, len, od, cod, T: mix(exp(len.negate().mul(FDl).mul(od)), 1, sky).mul(exp(len.min(30000).mul(cod).negate())) };
+  const dv = wp.xyz.sub(camP), dir = dv.div(dv.length().max(1e-3)), fwd = camM.mul(vec4(0, 0, -1, 0)).xyz;
+  const tE = len.min(60000), tF = float(FAR).div(dot(dir, fwd).max(0.05)).min(tE);
+  const odTail = rough ? null : cloudOD6(camP, dir, tF, tE), odAll = rough ? cloudOD2(camP, dir, float(0), tE) : cloudOD2(camP, dir, float(0), tF).add(odTail);
+  const cod = odAll.div(len.min(30000).max(1)); /* per metre over the ray the editor law T covers */
+  return { vp, sky, len, od, cod, odTail, T: mix(exp(len.negate().mul(FDl).mul(od)), 1, sky).mul(exp(len.min(30000).mul(cod).negate())) };
  };
  const dp = depthP.sample(screenUV).r;
- const { vp, sky, len, od, cod, T } = fogAt(screenUV);
+ const { vp, sky, len, od, cod, odTail, T } = fogAt(screenUV);
  let c = col.rgb;
  let aoV = float(1);
  let probes = null;
@@ -273,7 +289,13 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
    skyRefl = mix(skyAt(Rw), FC, haze).mul(vis);
    /* off screen: the sky alone left out every tree, bank or wall just outside the frame (the SSR only sees the frame). The screen probes' radiance towards the
       reflected ray (their off-screen rays are BVH traced, gi.js dg_ofs) carries them, softly; ssrPr (quality.json lqt) blends it in, 0 = the sky as before */
+   const skyBase = skyRefl;
    if (probes) skyRefl = mix(skyRefl, probes.radiance(Rw), LQT.ssrPr.mul(gk));
+   /* the 10 km world only (FE.on 0 elsewhere, the mix is then exactly skyRefl): a ray that left the frame meets the far forest, read from the canopy map: dark forest tone below its edge, sky above. A ray that stays
+      in the frame and hit nothing really sees the sky */
+   const wpos = camM.mul(vec4(vp, 1)).xyz;
+   const fFor = select(isRoad, float(0), farForest(wpos, Rw, t => PJu.mul(vec4(vp.add(reflect(vp.normalize(), N).mul(t)), 1))));
+   skyRefl = mix(skyRefl, skyBase.mul(FOREST_TINT), fFor.mul(0.9));
   }
   const sao = q.ssgi ? SpecularAO_Lagarde(nov, aoV, rough) : float(1);
   const wf = fr.mul(wa.div(0.8)).mul(LQT.ssrK).mul(sao).clamp(0, 1);
@@ -287,9 +309,8 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const fa = mix(FC, c, T);
   const fogged = mix(fa, fx.apply(vec4(c, 1), dp, vec4(fa, 1)).rgb, LQT.fxK); /* c * T + in-scatter at the pixel's depth (sun shafts, ambient), T = the editor law; fxK 0 = the editor's plain haze (A/B handle) */
   const tK = uniform(1).onRenderUpdate(() => (tK.value = S.fog.on ? FXT.tf : FARK.value ? 1 : FXT.air)); /* fog off (clear air, fog.js AIR): past the grid the height-limited law left ridges above the thin air layer dark at the horizon, where the tracer fades them out; FXT.air x on the tail only matches it (calibrated on Forest Path; nearer hills inside the grid keep the grid's fog) */
-  const past = len.min(30000).mul(float(1).sub(float(FAR).div(vp.z.negate().max(1e-3)))).max(0); /* ray length past the grid (sky rays capped at 30 km for the cloud) */
   const te = exp(len.mul(float(1).sub(float(FAR).div(vp.z.negate().max(1e-3)))).max(0).negate().mul(FDl).mul(od).mul(tK));
-  const tc = exp(past.mul(cod).negate()); /* phase 5 low cloud past the grid (the froxel holds the near part); 1 without the world */ /* the grid ends at view depth FAR (the ray's length past that plane): past it the old law carries on, so far hills melt into the haze as in the editor */
+  const tc = exp(odTail.negate()); /* phase 5 low cloud past the grid (the froxel holds the near part); 1 without the world */ /* the grid ends at view depth FAR (the ray's length past that plane): past it the old law carries on, so far hills melt into the haze as in the editor */
   const skF = uniform(1).onRenderUpdate(() => (skF.value = FXT.sky)); /* sky pixels go through the froxel fog too: the tracer's view rays cross the fog layer on the way to the sky, so the sky above the haze dims toward the fog's own light (FXT.sky 0 = the old unfogged sky) */
   /* past the grid, fade to the grid's own fog radiance on this ray, not FC: FC came out brighter than the froxel fog around it, so snowy far hills (.5-2.5 km) showed as white bars on the horizon */
   c = mix(mix(fogged, fx.farFog(FC), float(1).sub(te).mul(sky.oneMinus())), c, sky.mul(skF.oneMinus()));
@@ -371,7 +392,7 @@ export function lqPipe({ renderer, scene, overlay, cam, sun, q, isCam = false, g
   const n3 = tS(vec2(0, px.y.negate()));
   const nb = n0.add(n1).add(n2).add(n3);
   const c0 = tm(t.sample(screenUV).rgb);
-  const cc = q.fogblur ? fogBlur({ tex: t, sAt: uv => fogAt(uv).T.oneMinus(), s0: T.oneMinus(), radius: LQT.fbr, taps: 8, rot01: LQN0 /* a fixed pattern: this blur runs after TRAA, so a rotation that changed every frame was never averaged and thick fog shimmered on a still camera */ }) : t.sample(screenUV).rgb;
+  const cc = q.fogblur ? fogBlur({ tex: t, sAt: uv => fogAt(uv, true).T.oneMinus(), s0: T.oneMinus(), radius: LQT.fbr, taps: 8, rot01: LQN0 /* a fixed pattern: this blur runs after TRAA, so a rotation that changed every frame was never averaged and thick fog shimmered on a still camera */ }) : t.sample(screenUV).rgb;
   const ct = tm(cc);
   /* the sharpen stays inside its 5 taps' range (AMD RCAS's limiter): unclamped below, it drew dark rims along every trunk and twig (halo p95 11-20 levels on Forest Path) that also flickered as TRAA's jitter moved the edge; the top clamp also stops y near 1 inverting to ~1e4 */
   const lo = min(min(min(n0, n1), min(n2, n3)), c0).min(ct);

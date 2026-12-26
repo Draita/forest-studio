@@ -6,7 +6,7 @@ import fs from 'fs';
 import zlib from 'zlib';
 import path from 'path';
 import os from 'os';
-import { potential, thresholdFor, thresholdAt, bakeSnow, cover, shareOf, SHARE, CLUMP, SNOW_LIN, snowCard } from '../../src/macro/pineSnow.js';
+import { potential, thresholdFor, thresholdAt, bakeSnow, cover, shareOf, SHARE, CLUMP, SNOW_LIN, snowCard, meanTexels, FAR_TX } from '../../src/macro/pineSnow.js';
 const out = process.argv[2] || path.join(os.tmpdir(), 'macro-pine-snow'); /* never the working directory */
 fs.mkdirSync(out, { recursive: true });
 const rnd = (() => { let s = 12345; return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296); })();
@@ -105,6 +105,20 @@ console.log(`${pt ? 'ok  ' : 'FAIL'} Render card: ${nS} snowed texels, snow off 
 /* the snowiest bough (clump 1) of the most snowed tree: the needles must still show (whole boughs once turned white) */
 const bough = shareOf(pot, thrHi - CLUMP), green = bough < 0.45;
 console.log(`${green ? 'ok  ' : 'FAIL'} snowiest bough: ${(bough * 100).toFixed(0)} % of its needle texels are white (limit 45; the clump at 0.34 gave ${(shareOf(pot, thresholdFor(pot, 0.4) - 0.34) * 100).toFixed(0)})`);
-const all = eq && pt && green && hi < 60 && lo > 5;
+/* Render mode's far card (meanTexels): a pixel on a far tree covers S x S texels and gets n random rays, each reading one full size texel, as the path tracer does. A speck = a pixel at least 0.2 (linear) brighter than what
+   the same pixel converges to. Same mean colour and same alpha, fewer specks */
+const fd = meanTexels(rd, W, H, FAR_TX), lum = (d, i) => 0.2126 * lin8(d[i * 4]) * sc.color[0] * LIFT[0] + 0.7152 * lin8(d[i * 4 + 1]) * sc.color[1] * LIFT[1] + 0.0722 * lin8(d[i * 4 + 2]) * sc.color[2] * LIFT[2];
+let same = true; for (let i = 0; i < W * H; i++) if (fd[i * 4 + 3] !== rd[i * 4 + 3]) same = false;
+const meanOf = d => { let a = 0, s = 0; for (let i = 0; i < W * H; i++) { const q = d[i * 4 + 3]; a += q; s += lum(d, i) * q; } return s / a; }, m0 = meanOf(rd), m1 = meanOf(fd);
+const specks = (d, S, n) => { let c = 0, t = 0; const r = (() => { let s = 99; return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296); })();
+ for (let y = 0; y + S <= H; y += S) for (let x = 0; x + S <= W; x += S) { const op = []; for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const p = (y + j) * W + x + i; if (d[p * 4 + 3] > 127) op.push(p); } if (op.length < S * S * 0.3) continue;
+  let ref = 0; for (const p of op) ref += lum(rd, p); ref /= op.length;
+  for (let k = 0; k < 64; k++) { let v = 0; for (let q = 0; q < n; q++) v += lum(d, op[Math.floor(r() * op.length)]); t++; v / n - ref > 0.2 && c++; } }
+ return (100 * c) / t; };
+let better = true;
+for (const S of [16, 32]) for (const n of [1, 4, 16, 64]) { const a = specks(rd, S, n), b = specks(fd, S, n); if (b > a) better = false; console.log(`     pixel of ${S} x ${S} texels, ${n} rays: specks ${a.toFixed(2)} % -> ${b.toFixed(2)} % of the pixels`); }
+const farOk = same && better && Math.abs(m1 / m0 - 1) < 0.01;
+console.log(`${farOk ? 'ok  ' : 'FAIL'} Render far card: mean ${m0.toFixed(4)} -> ${m1.toFixed(4)} (linear), alpha ${same ? 'unchanged' : 'CHANGED'}`);
+const all = farOk && eq && pt && green && hi < 60 && lo > 5;
 console.log(all ? 'ALL OK' : 'FAILED');
 process.exit(all ? 0 : 1);

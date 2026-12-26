@@ -8,6 +8,8 @@
  *             render: the app's Render mode (path tracer), --spp samples a pixel (default 64).
  *             editor: the editor view. --w / --h are the box the picture is fitted into at the scene's aspect.
  *   --pick x,y;x,y  prints what stands at these pixels of the picture (--w x --h): object, distance, point, slope. With --preset draft
+ *   --jump dx,dz  with --preset live: settles, moves the camera by dx,dz (m) and writes a CPU profile of the next 40 frames next to the picture (.cpuprofile), with the main thread's and the whole frame's ms per frame
+ *   --dump dir  writes the ground as the app has it, for node tools: every plain mesh over 1000 points (world positions .f32, index .u32), the terrain and world settings (state.json, meshes.json)
  * Every frame is followed by a rest (--rest ms, default 80), so the card is never driven flat out. It uses the GPU: one run at a time.
  * Prints the camera it used, ready to paste back. Default output: shots/render/<scene>.png. Exit 1: bad input or the render failed.
  */
@@ -126,7 +128,7 @@ if (mode === 'render') {
  const rs = fs.S().render;
  rs.samples = +opt('spp', 64);
  rs.noise = 0;
- rs.denoise = a.includes('--denoise'); /* off: the noise filter does not finish in Node yet, use more samples */
+ rs.denoise = a.includes('--denoise'); /* the noise filter over the finished picture (its weights are fetched once, shims.mjs oidnWeights); off: the bare samples */
  fs.setLq(false);
  await fs.setMode('render');
  say(`render scene built ${sec()}`);
@@ -140,15 +142,40 @@ if (mode === 'render') {
    told = performance.now();
    const c = await fs.pt()?.getSampleCountsAsync?.().catch(() => null);
    if (c) say(`${sec()}: ${Math.floor(c.avg)} / ${rs.samples} samples`);
-   if (c?.finished >= 1 && c.min >= rs.samples) break; /* 'complete' also waits for the noise filter, which does not finish in Node yet */
+   if (c?.finished >= 1 && c.min >= rs.samples) break; /* 'complete' also waits for the noise filter, which gets its own steps below */
   }
  }
- if (rs.denoise) for (let i = 0; i < 240 && !fs.pt()._denoiser?.complete; i++) step(1), await dev.queue.onSubmittedWorkDone(), await sleep(250);
- say(`traced ${sec()}, denoised: ${!!fs.pt()._denoiser?.complete}`);
+ if (rs.denoise) for (let i = 0; i < 240 && !fs.pt()._denoiser?.complete && !fs.pt()._denoiser?._failed; i++) step(1), await dev.queue.onSubmittedWorkDone(), await sleep(250);
+ say(`traced ${sec()}, denoised: ${!!fs.pt()._denoiser?.complete}${fs.pt()._denoiser?._failed ? ' (the filter failed)' : ''}`);
 }
 if (!png) {
 if (mode !== 'render') for (let i = 0; i < N; i++) times.push(await frame());
  else step(1), await dev.queue.onSubmittedWorkDone();
+if (a.includes('--jump') && mode === 'live') {
+ const [dx, dz] = opt('jump').split(',').map(Number), { Session } = await import('node:inspector/promises'), ses = new Session(), cpu = [], all = [];
+ for (let i = 0; i < 60; i++) await frame();
+ ses.connect();
+ await ses.post('Profiler.enable');
+ await ses.post('Profiler.setSamplingInterval', { interval: 500 });
+ pcam.position.x += dx;
+ pcam.position.z += dz;
+ pcam.updateMatrixWorld();
+ await ses.post('Profiler.start');
+ for (let i = 0; i < 40; i++) {
+  const t = performance.now();
+  step(1);
+  fs.pass();
+  cpu.push(performance.now() - t);
+  await dev.queue.onSubmittedWorkDone();
+  all.push(performance.now() - t);
+  await rest(REST);
+ }
+ const { profile } = await ses.post('Profiler.stop'), f = out.replace(/\.\w+$/, '.cpuprofile');
+ mkdirSync(dirname(f), { recursive: true });
+ writeFileSync(f, JSON.stringify(profile));
+ say(`jump main thread ms: ${cpu.map(v => v.toFixed(0)).join(' ')}`);
+ say(`jump whole frame ms: ${all.map(v => v.toFixed(0)).join(' ')}`);
+}
 img = await readCanvas();
 if (a.includes('--debug')) { let m = [0, 0, 0, 0]; for (let i = 0; i < img.data.length; i += 4) for (let k = 0; k < 4; k++) m[k] += img.data[i + k]; say('mean rgba ' + m.map(v => (v / (img.data.length / 4)).toFixed(1)).join(' ') + ' | canvas ' + fs.renderer.domElement.width + 'x' + fs.renderer.domElement.height + ' | draws ' + fs.renderer.info.render.calls + ' tris ' + fs.renderer.info.render.triangles + ' | frame ' + fs.renderer.info.frame + ' | times ' + times.map(t => t.toFixed(0)).join(',')); }
 const cv = createCanvas(img.width, img.height);
@@ -176,6 +203,44 @@ if (a.includes('--pick')) {
    return `${path.join('/')} [${k.object.geometry?.attributes?.position?.count} pts${k.instanceId != null ? ', instance ' + k.instanceId : ''}] at ${k.distance.toFixed(1)} m (${k.point.toArray().map(v => v.toFixed(1)).join(', ')}) slope ${n ? ((Math.acos(Math.min(1, Math.abs(n.y))) * 180) / Math.PI).toFixed(0) : '?'}`;
   }).join('\n   ') || 'nothing'));
  }
+}
+if (a.includes('--dump')) {
+ const dir = resolve(opt('dump')), list = [];
+ mkdirSync(dir, { recursive: true });
+ let root = pcam;
+ while (root.parent) root = root.parent;
+ if (!root.children.length) root = fs.scene;
+ root.updateMatrixWorld(true);
+ root.traverseVisible(o => {
+  const g = o.geometry, at = g?.attributes?.position;
+  if (!o.isMesh || o.isInstancedMesh || g.isInstancedBufferGeometry || !at?.array || at.count < 1000 || list.length > 400) return;
+  const P = new Float32Array(at.count * 3), v = new THREE.Vector3(), n = list.length, path = [];
+  for (let i = 0; i < at.count; i++) v.fromBufferAttribute(at, i).applyMatrix4(o.matrixWorld).toArray(P, i * 3);
+  for (let q = o; q; q = q.parent) path.unshift(q.name || q.userData?.kind || q.type);
+  writeFileSync(`${dir}/${n}.pos.f32`, new Uint8Array(P.buffer));
+  if (g.index) writeFileSync(`${dir}/${n}.idx.u32`, new Uint8Array(Uint32Array.from(g.index.array).buffer));
+  list.push({ n, path: path.join('/'), points: at.count, tris: (g.index?.count ?? at.count) / 3, attributes: Object.keys(g.attributes) });
+ });
+ /* what stands on the ground: every drawn instance's foot within 460 m, and the walking height under it */
+ const inst = [], m4 = new THREE.Matrix4(), v = new THREE.Vector3(), Ht = fs.Ht;
+ root.traverseVisible(o => {
+  if (!o.isInstancedMesh || inst.length > 60000) return;
+  for (let i = 0; i < o.count; i++) {
+   o.getMatrixAt(i, m4);
+   v.setFromMatrixPosition(m4.premultiply(o.matrixWorld));
+   if (Math.max(Math.abs(v.x), Math.abs(v.z)) < 460) inst.push([o.id, +v.x.toFixed(2), +v.y.toFixed(3), +v.z.toFixed(2), Ht ? +Ht(v.x, v.z).toFixed(3) : null]);
+  }
+ });
+ writeFileSync(dir + '/instances.json', JSON.stringify(inst));
+ if (Ht) {
+  const n = 451, q = new Float32Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) q[j * n + i] = Ht(i * 2 - 450, j * 2 - 450);
+  writeFileSync(dir + '/walk.f32', new Uint8Array(q.buffer)); /* Ht every 2 m from (-450, -450), rows along z */
+ }
+ writeFileSync(dir + '/meshes.json', JSON.stringify(list, null, 1));
+ const s = fs.S();
+ writeFileSync(dir + '/state.json', JSON.stringify({ state: s, macroWorld: fs.macro?.world ?? null, camera: pcam.position.toArray() }, null, 1));
+ say(`dumped ${list.length} meshes to ${dir}`);
 }
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, png);
