@@ -5,8 +5,9 @@
 export const CAP = 300, PIC_W = 1500, DMAX = 5200, BAND_TEXELS = 32e6; /* the chunks at most, the picture width the texels are sized for, the reach of the bands and steep tiers, the band memory (128 MB; the steep atlases add at most 180) */
 /* the steep atlases' largest sizes, nearest first (each is as small as its patches allow). The nearest one was 2048: rock 60 to 450 m off had 2 to 4 pixels of the picture to a texel */
 export const STEEP_PX = [3072, 4096, 4096, 2048], GROUND_TIERS = [[50, 24, 40, 2048], [200, 50, 12, 4096], [600, 120, 3.5, 4096], [Infinity, 240, 0.8, 2048]];
-/* the bump follows the height's step from one pixel to the next (three.js bumpMap: the tilt goes by the difference, not by the slope): a bake whose texel is not the picture's pixel scales it by pixel / texel, in these limits */
-export const BUMP = 3, BUMP_LIM = [0.25, 1.5];
+/* the bump follows the height's step from one pixel to the next (three.js bumpMap: the tilt goes by the difference, not by the slope): a bake whose texel is not the picture's pixel scales it by pixel / texel, in these limits.
+   The upper one was 1.5: far steep rock has 2 to 3.5 texels to a pixel, so its relief came out 10 to 16 % too weak (walls at 1 km), and the mean normal turned by 6 degrees where a steep atlas meets a coarser band (macro-tracer-bump-check.mjs) */
+export const BUMP = 3, BUMP_LIM = [0.25, 4];
 
 const unit = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; }, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 /* n: the world normal, N, T: the interpolated vertex normal and tangent (any length), w: the tangent's w. c, of unit length (tracer.js packNormal is the same in TSL) */
