@@ -459,7 +459,7 @@ function impMatFor(s) {
  }
  /* per tree, on the map: a card tilted at the camera has pixels nearer and farther than its tree, and drew half of itself over the real mesh */
  const dT = inst.xz.sub(cameraPosition.xz).length();
- mat.opacityNode = fadeIn.and(above).and(mix(float(2), smoothstep(8, 30, dist), U.win).greaterThan(ign())).and(dT.greaterThan(U.cut)).and(cov.mul(farOut()).greaterThan(kd === 0 ? ign() : /* a conifer: its baked alpha is the coverage (the mips keep it), hashed at every distance: a fixed cut of a lifted alpha made the crown hard-edged balls */ mix(float(0.3), ign(), smoothstep(300, 1000, dist)))).select(1, 0); // spruce: the bake alpha is the spray coverage (MSAA), so it is a probability at every distance (a fixed 0.3 cut kept only the solid trunk)
+ mat.maskNode = fadeIn.and(above).and(mix(float(2), smoothstep(8, 30, dist), U.win).greaterThan(ign())).and(dT.greaterThan(U.cut)).and(cov.mul(farOut()).greaterThan(kd === 0 ? ign() : /* a conifer: its baked alpha is the coverage (the mips keep it), hashed at every distance: a fixed cut of a lifted alpha made the crown hard-edged balls */ mix(float(0.3), ign(), smoothstep(300, 1000, dist)))); // spruce: the bake alpha is the spray coverage (MSAA), so it is a probability at every distance (a fixed 0.3 cut kept only the solid trunk)
  mat.alphaTest = 0.5;
  mat.normalNode = cameraViewMatrix.mul(vec4(kd === 0 ? nW.add(toCam().mul(0.35)) : nW.mul(0.3).add(toCam().mul(0.7)).add(vec3(0, 0.25, 0)), 0)).xyz.normalize(); /* twigs average to a normal that says nothing: bare crowns take the side you see */
  mat.name = 'macroTreesImp';

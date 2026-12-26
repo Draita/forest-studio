@@ -122,8 +122,8 @@ export function standsMat(D, tC, tN) {
  mat.emissiveNode = crownBounce(mat.colorNode, hv);
  mat.normalNode = cameraViewMatrix.mul(vec4(nW.add(vec3(vw.x, 0, vw.z).mul(0.35)), 0)).xyz.normalize();
  /* inside a group everything is whole; its outline goes from nothing to whole within about a pixel */
- mat.opacityNode = A.a.sub(0.5).mul(SD.edge).add(0.5).mul(a.w).greaterThan(r).select(1, 0);
- mat.alphaTest = 0.5;
+ mat.maskNode = A.a.sub(0.5).mul(SD.edge).add(0.5).mul(a.w).greaterThan(r);
+ mat.alphaTest = 0.5; /* the mask has cut: this only tells Live's G-buffer that it is a thin foliage card */
  mat.name = 'macroFarStands';
  return mat;
 }
