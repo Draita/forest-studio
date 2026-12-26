@@ -14,6 +14,7 @@ import {
 import { proxy, proxyFn, contextProxy, contextProxyFn, wgslTagFn, rayStruct } from 'three-mesh-bvh/webgpu';
 import { clampPathContributionFunc, isTerminatingScatterFunc, offsetRayOriginFunc } from '../nodes/utils.wgsl.js';
 import { lightRecordStruct, hitRecordStruct, scatterRecordStruct } from '../nodes/structs.wgsl.js';
+import { getCloudVeilFn } from '../nodes/clouds.wgsl.js';
 import { ifFeature } from '../nodes/features.js';
 import { LIGHT_FAR_DISTANCE, getShadowRayFn } from '../nodes/lights.wgsl.js';
 import { dispersionColorWeightFunc, sampleDispersionWavelengthFunc } from '../nodes/material.wgsl.js';
@@ -334,6 +335,15 @@ export class PathTracerMegaKernel extends ComputeKernel {
 					lightHitColor += segmentLightHits.rgb;
 					cameraHitLight = cameraHitLight || ( bounce == 0u && segmentLightHits.a > 0.0 );
 
+					// forest-studio: the low clouds between the camera and what it sees. A miss is overwritten by the background below, which adds them there
+					if ( bounce == 0u && didHit ) {
+
+						let veil = ${ getCloudVeilFn }( ray.direction, rayStart, rayStart + segmentDist );
+						resultColor += vec4f( veil.rgb * throughputColor, 0.0 );
+						throughputColor *= veil.a;
+
+					}
+
 					// next event estimation. The vertex below evaluates the bsdf or phase function toward the light. A fog
 					// scatter has no surface, its position is measured along the ray from the origin
 					var position = traceOrigin + ray.direction * segmentDist;
@@ -388,8 +398,9 @@ export class PathTracerMegaKernel extends ComputeKernel {
 							if ( bounce == 0u ) {
 
 								// camera ray
-								let background = ${ clampPathContributionFunc }( bg.a * bg.rgb, bounce );
-								resultColor = vec4f( background, bg.a );
+								let veil = ${ getCloudVeilFn }( ray.direction, 0.0, ${ LIGHT_FAR_DISTANCE } );
+								let background = ${ clampPathContributionFunc }( bg.a * bg.rgb * veil.a + veil.rgb, bounce );
+								resultColor = vec4f( background, max( bg.a, 1.0 - veil.a ) );
 
 							} else {
 

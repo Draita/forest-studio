@@ -6,7 +6,7 @@
    Both are off (FVK = CLD = 0, the shaders' results unchanged) when the world is off. Pure data + uniforms; world.js publish fills them. */
 import * as THREE from 'three/webgpu';
 import { uniform, texture, vec2, float, mix, renderGroup } from 'three/tsl';
-import { makeCoverData, coverMean, WAVE, WLO, WHI, buildFar, FARK, FN, FH, FB0, FB1 } from './cloudLayer.js';
+import { makeCoverData, coverMean, WAVE, WLO, WHI, buildFar, farAt, farW, bandRange, FARK, FN, FH, FB0, FB1 } from './cloudLayer.js';
 import { N, CELL, HALF } from './height.js';
 
 export const VN = 128, /* low-pass texture size over the macro world (78 m texels) */
@@ -93,6 +93,7 @@ export const valleyAt = (x, z) => {
 /* world.js publish: g = macro grid (null = world off), the window and the snowline */
 export const setAtmos = (g, wx = 0, wz = 0, L0 = 0, snowline = 1300, cloud = 0.5, hz = null) => {
  lp = g ? lowPass(g) : null;
+ land++;
  W0 = { wx, wz, L0 };
  if (lp) vData.set(lp.map(h => h - L0));
  if (g && hz) { fData.set(buildFar(hz, g, wx, wz).map(h => h - L0)); farTex.needsUpdate = true; } else if (g) { fData.fill(0); farTex.needsUpdate = true; }
@@ -107,3 +108,14 @@ export const setAtmos = (g, wx = 0, wz = 0, L0 = 0, snowline = 1300, cloud = 0.5
 export const setCloud = k => (CLD.value = lp ? 0.0025 * k : 0);
 /* fog.js applyFog: the reference at the camera target */
 export const setValleyRef = (x, z) => (FVO.value = lp ? valleyAt(x, z) : 0);
+/* the band as cloudLayer.js functions take it, with the values the shaders read now (macro/cloudVeil.js: Render's map of it); null = no low cloud. land = a counter that moves with the terrain */
+let land = 0;
+export const bandNow = () => {
+ if (!lp || !(CLD.value > 0)) return null;
+ const vo0 = FVO.value, near = (x, z) => valleyAt(x, z) - vo0;
+ return {
+  D: cData, cld: CLD.value, c0: CLY.value.x, c1: CLY.value.y, cmean: CMEAN, land, vo0, wx: W0.wx, wz: W0.wz,
+  voAt: (x, z) => { const X = x + W0.wx, Z = z + W0.wz, w = farW(X, Z); return (w < 1 ? near(x, z) * (1 - w) : 0) + (w > 0 ? (farAt(fData, X, Z) - vo0) * FARK * w : 0); },
+  yr: bandRange(CLY.value.x, CLY.value.y, Math.min(CLV.value.x - vo0, (CLV.value.z - vo0) * FARK), Math.max(CLV.value.y - vo0, (CLV.value.w - vo0) * FARK))
+ };
+};

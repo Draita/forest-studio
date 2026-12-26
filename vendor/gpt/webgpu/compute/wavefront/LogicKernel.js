@@ -17,6 +17,7 @@ import { LIGHT_FAR_DISTANCE } from '../../nodes/lights.wgsl.js';
 import { scatterRecordStruct } from '../../nodes/structs.wgsl.js';
 import { rayDataStruct, intersectionResultStruct, shadowTraceResultStruct, NO_PIXEL } from './structs.js';
 import { getMediumSegmentWeightFn } from '../../nodes/medium.wgsl.js';
+import { getCloudVeilFn } from '../../nodes/clouds.wgsl.js';
 import { ifFeature } from '../../nodes/features.js';
 import { SAMPLE_COUNT_MASK, SAMPLE_DISPATCHED_FLAG } from '../../constants.js';
 
@@ -197,6 +198,15 @@ export class LogicKernel extends ComputeKernel {
 					lightHitColor += segmentLightHits.rgb;
 					cameraHitLight = cameraHitLight || ( input.hit.bounce == 0u && segmentLightHits.a > 0.0 );
 
+					// forest-studio: the low clouds between the camera and what it sees. A miss is overwritten by the background below, which adds them there
+					if ( input.hit.bounce == 0u && didHit ) {
+
+						let veil = ${ getCloudVeilFn }( input.direction, input.rayStart, input.rayStart + segmentDist );
+						resultColor += vec4f( veil.rgb * throughputColor, 0.0 );
+						throughputColor *= veil.a;
+
+					}
+
 					if ( didHit ) {
 
 						// stage the hit for MaterialKernel
@@ -281,8 +291,9 @@ export class LogicKernel extends ComputeKernel {
 							if ( input.hit.bounce == 0u ) {
 
 								// sample the background directly if this is the primary ray
-								let background = ${ clampPathContributionFunc }( bg.a * bg.rgb, input.hit.bounce );
-								resultColor = vec4f( background, bg.a );
+								let veil = ${ getCloudVeilFn }( input.direction, 0.0, ${ LIGHT_FAR_DISTANCE } );
+								let background = ${ clampPathContributionFunc }( bg.a * bg.rgb * veil.a + veil.rgb, input.hit.bounce );
+								resultColor = vec4f( background, max( bg.a, 1.0 - veil.a ) );
 
 							} else {
 

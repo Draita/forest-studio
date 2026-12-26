@@ -127,6 +127,7 @@ import { groupVariant, groupShape, treeWorkers, treesAsync, treeNeed, treesWaiti
 import { MF } from './macro/field.js';
 import { worldChanged, macro, onMacro, onShade, buildWorld } from './macro/world.js';
 import { updateChunks, macroTrace, drawnH, riverMat } from './macro/chunks.js';
+import { cloudSync } from './macro/cloudRender.js';
 import { wireMacro, worldGui, topY, groundH, groundFar, traceFar } from './macro/wire.js';
 import { spawnTreeWorker } from './graph/lib/treeSpawn.js';
 import { wireGraph } from './graph/ui/wire.js';
@@ -7743,6 +7744,7 @@ function pass(cam, r, trc, lv, pi = 0) {
   scene.environmentIntensity = S.sky.intensity * envK(S);
   bounce.visible = true;
  }
+ if (trc) cloudSync(pt, pcam);
  trc ? pt.renderSample() : A || Q || renderer.render(scene, cam);
  if (wantCap && !multi() && !Q) {
   const f = wantCap;
@@ -7916,6 +7918,7 @@ const loopFn = t => {
  crowdLodTick(viewCam());
  if (tool?.type === 'sculpt' && tool.on) sculptAt(dt);
  if (mode === 'render' && pt) {
+  cloudSync(pt, pcam);
   pt.renderSample();
   grainTick(t);
   if (wantCap) {

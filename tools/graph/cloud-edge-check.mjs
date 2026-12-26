@@ -32,7 +32,7 @@ if (MODE === '249') Object.assign(WAVE, { vb: 0.6, vt: 0.4 }); /* the wavy plane
 const view = (cam, yawDeg, pitchDeg, W = 300, H = 200) => {
  const yaw = yawDeg * Math.PI / 180, pit = pitchDeg * Math.PI / 180, fx = 1200 / 36 * 35 * (W / 1200);
  const fwd = [Math.sin(yaw) * Math.cos(pit), Math.sin(pit), -Math.cos(yaw) * Math.cos(pit)], right = [Math.cos(yaw), 0, Math.sin(yaw)], up = [-Math.sin(yaw) * Math.sin(pit), Math.cos(pit), Math.cos(yaw) * Math.sin(pit)];
- const vo0 = (VO0 = lowp(cam[0], cam[2])), yr = bandRange(c0, c1, Math.min(NLO - vo0, (FLO - vo0) * FARK), Math.max(NHI - vo0, (FHI - vo0) * FARK)), /* FVO: the near low-pass at the camera */ img = new Float32Array(W * H), mask = new Uint8Array(W * H), tl = new Float32Array(W * H), elev = new Float32Array(W * H);
+ const vo0 = (VO0 = lowp(cam[0], cam[2])), yr = bandRange(c0, c1, Math.min(NLO - vo0, (FLO - vo0) * FARK), Math.max(NHI - vo0, (FHI - vo0) * FARK)), /* FVO: the near low-pass at the camera */ img = new Float32Array(W * H), mask = new Uint8Array(W * H), tl = new Float32Array(W * H), dist = new Float32Array(W * H), elev = new Float32Array(W * H);
  for (let py = 0; py < H; py++) for (let px = 0; px < W; px++) {
   const a = (px + 0.5 - W / 2) / fx, b = (H / 2 - py - 0.5) / fx;
   let d = [fwd[0] + right[0] * a + up[0] * b, fwd[1] + up[1] * b, fwd[2] + right[2] * a + up[2] * b]; const dl = Math.hypot(...d); d = d.map(v => v / dl);
@@ -55,10 +55,10 @@ const view = (cam, yawDeg, pitchDeg, W = 300, H = 200) => {
    if (sky) { const hd = Math.hypot(d[0], d[2]), fx0 = cam[0] + d[0] / hd * 9000, fz0 = cam[2] + d[2] / hd * 9000, e0 = -0.01 + 0.07 * tex(D, fx0 / (CLT * 0.37), fz0 / (CLT * 0.37)); cod *= sstep(e0, e0 + 0.05, d[1]); }
    tail = (sky ? 30000 : Math.max(0, t - lenF)) * cod;
   }
-  img[py * W + px] = 1 - Math.exp(-(fod + tail)); mask[py * W + px] = sky ? 0 : 1; tl[py * W + px] = 1 - Math.exp(-tail);
+  img[py * W + px] = 1 - Math.exp(-(fod + tail)); mask[py * W + px] = sky ? 0 : 1; dist[py * W + px] = sky ? 60000 : t; tl[py * W + px] = 1 - Math.exp(-tail);
   elev[py * W + px] = Math.asin(d[1]) * 180 / Math.PI;
  }
- return { img, W, H, elev, mask, tl };
+ return { img, W, H, elev, mask, tl, dist, band: { D, cld: CLD, c0, c1, voAt: (x, z) => voAbs(x, z) - vo0, yr, cmean: CMEAN } };
 };
 const rowStats = ({ img, W, H }) => { /* a ruler line: one row whose mean vertical gradient stands out from the rows around it */
  const rg = new Float32Array(H); for (let py = 1; py < H - 1; py++) { let a = 0, n = 0; for (let px = 0; px < W; px++) { const v = Math.abs(img[(py + 1) * W + px] - img[(py - 1) * W + px]) / 2; if (v === v) (a += v), n++; } rg[py] = n > W / 4 ? a / n : 0; }
