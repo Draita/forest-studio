@@ -51,7 +51,7 @@ export { SPS, SPT, SPL, SPU };
 let lakeH = (x, z, h) => h;
 export const setLakeH = f => (lakeH = f);
 export function H(x, z) {
- return th().H(x, z);
+ return th().H(x, z) + (GT.fd ? (bil(GT.fd, x, z) ?? 0) : 0); /* the faired river banks (GT.fairBanks): trees, brushes and gizmos stand on the drawn grid */
 }
 // terrain vertex tint, see terrainH.tCol (Ht = the rendered height below)
 export const tCol = (x, z, h0) => (th().tc ||= th().tCol(Ht))(x, z, h0);

@@ -281,13 +281,51 @@ export const GT = {
   if (S0?.str.length) ST = { ...S0, on: false };
   CUT = makeCut(ST); /* also sets MF.bank */
  },
+ /* the banks of a macro river, faired along the water: the window's relief (spurs and rills of up to 2 m, 5 to 10 m apart) ran straight into the bank, and a 3 m grid turns that into a row of teeth along the ribbon's rim.
+    b0 = the 301 x 301 grid as it comes from the graph (x, y, z per vertex), changed in place: a vertex near the water takes the height its neighbours within some FAIR m have at the same distance from the water
+    (a weighted line fit over that distance, so the bank's cross profile stays and only its change along the river is smoothed). Full up to R0 m from the water, none at R1 m, none on the window's border (the fade starts at 444 m). After prep; graph/sinks/terrain.js calls it on every new grid. */
+ fairBanks(b0, FAIR = 14, BL = 2.5, R0 = 21, R1 = 32) {
+  const RV = ST?.str.filter(s => s.slump) ?? [], N = 301, V = N * N;
+  this.fd = null; /* what it added per vertex (m), for the app's H (terrainField.js) */
+  if (!RV.length) return b0;
+  const B0 = Float32Array.from({ length: V }, (_, v) => b0[v * 3 + 1]);
+  const D = new Float32Array(V).fill(1e3), Y = new Float32Array(V), WT = new Float32Array(V), n = Math.ceil(FAIR * 2.2 / 3);
+  for (let v = 0; v < V; v++) Y[v] = b0[v * 3 + 1];
+  for (const s of RV) for (let i = 0; i < s.n; i++) {
+   const hw = s.ex + 1.5 /* one half-width per river (its widest): the edge's own raggedness must not reach the rim, which runs at one distance from the centre line */, R = hw + R1 + 6, i0 = Math.max(0, Math.ceil((s.x[i] - R + 450) / 3)), i1 = Math.min(N - 1, Math.floor((s.x[i] + R + 450) / 3)), j0 = Math.max(0, Math.ceil((s.z[i] - R + 450) / 3)), j1 = Math.min(N - 1, Math.floor((s.z[i] + R + 450) / 3));
+   for (let j = j0; j <= j1; j++) for (let q = i0; q <= i1; q++) { const d = Math.hypot(q * 3 - 450 - s.x[i], j * 3 - 450 - s.z[i]) - hw, v = j * N + q; if (d < D[v]) D[v] = d; }
+  }
+  const KX = Float32Array.from({ length: n + 1 }, (_, k) => Math.exp(-.5 * (k * 3 / FAIR) ** 2));
+  for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) {
+   const v = j * N + i, W = sstep(1, 5, D[v]) * (1 - sstep(R0, R1, D[v])) * (1 - sstep(444, 450, Math.max(Math.abs(i * 3 - 450), Math.abs(j * 3 - 450))));
+   if (!W) continue;
+   let w0 = 0, w1 = 0, w2 = 0, h0 = 0, h1 = 0;
+   for (let b = Math.max(-n, -j); b <= Math.min(n, N - 1 - j); b++) for (let a = Math.max(-n, -i); a <= Math.min(n, N - 1 - i); a++) {
+    const q = v + b * N + a, e = D[q] - D[v]; if (Math.abs(e) > 5) continue;
+    const w = KX[Math.abs(a)] * KX[Math.abs(b)] * Math.exp(-.5 * (e / 1.7) ** 2);
+    w0 += w; w1 += w * e; w2 += w * e * e; h0 += w * Y[q]; h1 += w * e * Y[q];
+   }
+   const dt = w0 * w2 - w1 * w1, h = dt > 1e-3 * w0 * w0 ? (w2 * h0 - w1 * h1) / dt : h0 / w0;
+   b0[v * 3 + 1] = Y[v] + (h - Y[v]) * W; WT[v] = W;
+  }
+  /* the inside of a bend and a neck between two reaches keep a crease (the distance has a ridge there): a plain blur of BL m, same fade */
+  const nb = Math.ceil(BL * 2.2 / 3), KB = Float32Array.from({ length: nb + 1 }, (_, k) => Math.exp(-.5 * (k * 3 / BL) ** 2));
+  for (let v = 0; v < V; v++) Y[v] = b0[v * 3 + 1];
+  for (let j = nb; j < N - nb; j++) for (let i = nb; i < N - nb; i++) {
+   const v = j * N + i; if (!WT[v]) continue;
+   let w0 = 0, h0 = 0; for (let b = -nb; b <= nb; b++) for (let a = -nb; a <= nb; a++) { const w = KB[Math.abs(a)] * KB[Math.abs(b)]; w0 += w; h0 += w * Y[v + b * N + a]; }
+   b0[v * 3 + 1] = Y[v] + (h0 / w0 - Y[v]) * WT[v];
+  }
+  this.fd = B0.map((h, v) => b0[v * 3 + 1] - h);
+  return b0;
+ },
  // fine meshes: snow bank ribbon (undercut cornice along both edges, the bed, blend back into the 3 m grid) and the ice strip. ctx: { THREE, group, Hg, tCol, snow (the lake-skirt snow material), carve }
  build(c) { 
   if (!ST) return; const { THREE: TH, group, Hg: Hw, tCol, snow } = c, Hg = (x, z) => (Math.max(Math.abs(x), Math.abs(z)) > 450 && MF.M ? ribbonGround(Hw, MF.M, x, z, true) : Hw(x, z)) /* the rim row's ground: past the dents of the sunk vertices it is the plain grid inside and the apron's drawn surface outside */, HgN = (x, z) => (Math.max(Math.abs(x), Math.abs(z)) > 450 && MF.M ? ribbonGround(Hw, MF.M, x, z, true) : Hw(x, z)) /* without the sink: the ground the banks rise to */, H = HFN, n2 = createNoise2D(mul(T0.seed * 5 + 3)), b0 = c.base; this.snk = []; const sk = new Set(), drawnIn = (x, z) => { const gx = (x + 450) / 3, gz = (z + 450) / 3, ix = Math.max(0, Math.min(299, Math.floor(gx))), iz = Math.max(0, Math.min(299, Math.floor(gz))), fx = gx - ix, fz = gz - iz, h = (i, k) => b0[(k * 301 + i) * 3 + 1] - (sk.has(k * 301 + i) ? 3 : 0); return fx + fz <= 1 ? h(ix, iz) + (h(ix + 1, iz) - h(ix, iz)) * fx + (h(ix, iz + 1) - h(ix, iz)) * fz : h(ix + 1, iz + 1) + (h(ix, iz + 1) - h(ix + 1, iz + 1)) * (1 - fx) + (h(ix + 1, iz) - h(ix + 1, iz + 1)) * (1 - fz); }; /* the 3 m grid as rendered: the vertices under the ribbon are sunk 3 m, so the triangles beside the ribbon dip */
   for (let i = 0; i < b0.length / 3; i++) { near(b0[i * 3], b0[i * 3 + 2]) && Q.d < (T0?.macro && ST.str[Q.k >> 11].river ? 5.8 : 3.2) + Q.ex && sk.add(i); } this.snk = [...sk]; c.carve(); // vertices within 5.8 m (the slumped wall is up to 3.7 m wide) sink 3 m under the ribbon
   ST.tri = new Map(); ST.drawn = drawnIn; /* the bank ribbons' triangles by 2 m cell: ht() reads the drawn surface itself */
   ST.str.forEach(s => {
-   const wide = !!(T0?.macro && s.river), Hs = wide ? HgN : H, /* a macro river: the ground as drawn (the 3 m grid under the window blend, with the cut) - the plain H is not what stands there */ L = s.n, FAR = [1.3, 2.4, 4.2, 5.6, 8, 10.2, 12.5].map(o => o + s.ex) /* the rim lies past the 3 m grid's dents beside the ribbon (the sunk vertices reach 5.8 m, their triangles 4.3 m further): 10.4 m, where the ground is the plain grid again */, M = 1 + 2 * (8 + FAR.length), P = new Float32Array(L * M * 3), C = new Float32Array(L * M * 3), U = new Float32Array(L * M * 2), I = new Uint32Array((L - 1) * (M - 1) * 6);
+   const SM = 12, wide = !!(T0?.macro && s.river), Hs = wide ? HgN : H, /* a macro river: the ground as drawn (the 3 m grid under the window blend, with the cut) - the plain H is not what stands there */ L = s.n, FAR = [1.3, 2.4, 4.2, 5.6, 8, 10.2, 12.5].map(o => o + s.ex) /* the rim lies past the 3 m grid's dents beside the ribbon (the sunk vertices reach 5.8 m, their triangles 4.3 m further): 10.4 m, where the ground is the plain grid again */, M = 1 + 2 * (8 + FAR.length), P = new Float32Array(L * M * 3), C = new Float32Array(L * M * 3), U = new Float32Array(L * M * 2), I = new Uint32Array((L - 1) * (M - 1) * 6);
    const LP = new Float32Array(L * 6); /* per station and side: snow lip thickness, overhang, sag (applied after the column smoothing) */
    for (let i = 0; i < L; i++) {
     const nx = -s.tz[i], nz = s.tx[i], a = s.w[i] / 2, bed = s.bed[i], at = (o, sg) => [s.x[i] + nx * o * sg, s.z[i] + nz * o * sg];
@@ -339,21 +377,22 @@ export const GT = {
        ])]; /* bed, toe, three undercut wall rows, cornice tip (overhangs the water edge), roll, crest. The 4th value is the snow cover on the wall */
      FAR.forEach((o, fi) => {
       const o2 = Math.max(o, ab + run + .85 + fi * .3),
-       [x, z] = at(o2, sg),
+       /* inside a hairpin the rim path (one offset along every station's normal) folds into cusps that reach the bank of the river's other leg (0.6 m teeth): the outer rows' places are averaged along the stations, the rim's over 2 SM + 1 of them */
+       [x, z] = (n => { let u = 0, v = 0, c = 0; for (let k = Math.max(0, i - n); k <= Math.min(L - 1, i + n); k++) { u += s.x[k] - s.tz[k] * o2 * sg; v += s.z[k] + s.tx[k] * o2 * sg; c++; } return [u / c, v / c]; })(wide ? Math.round(SM * Math.max(0, fi - 2) / (FAR.length - 3)) : 0),
        g = Hg(x, z),
        f = Hs(x, z),
        fl = 1 - sstep(4 + s.ex, 8.6 + s.ex, o2);
-      rows.push([o2, fi >= FAR.length - 2 ? g - (fi === FAR.length - 1 ? .15 : .04) : g + (f - g) * fl + .01 - .03 * (1 - fl), 0, 0]); /* the last two rows run from just under the drawn ground to 15 cm under it: the ribbon crosses the ground at a shallow angle instead of ending above it (no step, no slit) */ /* the outer rim ends 2 cm under the ground (the bank check wants it within 3 cm): overlap, not a lip or a slit */
+      rows.push([o2, fi >= FAR.length - 2 ? g - (fi === FAR.length - 1 ? .15 : .04) : g + (f - g) * fl + .01 - .03 * (1 - fl), 0, 0, [x, z]]); /* the last two rows run from just under the drawn ground to 15 cm under it: the ribbon crosses the ground at a shallow angle instead of ending above it (no step, no slit) */ /* the outer rim ends 2 cm under the ground (the bank check wants it within 3 cm): overlap, not a lip or a slit */
      });
      if (wide) LP.set([th, ov, sag], (i * 2 + (sg < 0 ? 0 : 1)) * 3);
      return rows;
     };
-    const R = side(-1).reverse().map(([o, y, t, sc]) => [-o, y, t, sc]).concat([[0, bed, 1, 0]], side(1));
+    const R = side(-1).reverse().map(([o, y, t, sc, xz]) => [-o, y, t, sc, xz]).concat([[0, bed, 1, 0]], side(1));
     /* soil shows only in patches (about a third of the bank): the outer side of a bend (undercut), tall banks, and a slow noise; elsewhere the snow runs down to the ice */
     const i3 = Math.min(L - 1, i + 3), i0 = Math.max(0, i - 3), kb = (s.tx[i3] - s.tx[i0]) * nx + (s.tz[i3] - s.tz[i0]) * nz,
      sF = [-1, 1].map(sg => .5 + .5 * n2(i / 21 + 200, sg * 3.7 + 31) + .28 * sstep(.005, .05, -sg * kb) + .14 * sstep(1.6, 3, R[sg < 0 ? 0 : R.length - 1][1] - bed) - .45); /* soil only on the tall or undercut banks: snow banks are soft and run down to the water */
-    R.forEach(([o, y, t, sc], j) => {
-     const [x, z] = at(o, 1),
+    R.forEach(([o, y, t, sc, xz], j) => {
+     const [x, z] = xz ?? at(o, 1),
       q = (i * M + j) * 3,
       hh = y - bed,
       kk = sstep(.08, .3, hh);

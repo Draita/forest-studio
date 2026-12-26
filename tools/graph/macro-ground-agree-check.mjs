@@ -32,6 +32,7 @@ for (const w of (process.env.ALL ? [{ n: "default", dx: 0, dz: 0 }, { n: "moved 
  GT.prep(T, noise, makeTerrain(T, { noise, SC, GT }).Hu);
  const t = makeTerrain(T, { noise, SC, GT }), pos = new Float32Array(N1 * N1 * 3);
  for (let iz = 0, p = 0; iz < N1; iz++) for (let ix = 0; ix < N1; ix++, p++) pos.set([ix * 3 - 450, t.H(ix * 3 - 450, iz * 3 - 450), iz * 3 - 450], p * 3);
+ GT.fairBanks(pos); /* as graph/sinks/terrain.js does on the app's grid */
  const Hg = t.Hg(pos), tCol = t.tCol(Hg), group = new THREE.Group(), snowM = new THREE.MeshBasicMaterial();
  GT.build({ THREE, group, Hg, tCol, snow: snowM, base: pos, carve() {} });
  APRON.sink = GT.sinkApron ?? GT.sink;
