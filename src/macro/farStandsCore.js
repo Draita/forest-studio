@@ -123,6 +123,12 @@ export function coverSlice(data, ix, iz, g = CM) {
    diffusion along the rows, from a random start, and to the next row), so cover, clearings and ragged edges are the map's at every size and no row or grid shows (each card lies anywhere in its place). What a refused place (rock, water, a cliff) would have had goes to its neighbour. */
 /* two noises turned against the map's axes and each other, so that their own grid does not show, -1..1 or so */
 const swell = (x, z, s) => vn((x * 0.79 + z * 0.61) / SD.tone, (z * 0.79 - x * 0.61) / SD.tone, s) + 0.6 * vn((x * 0.42 - z * 0.91) / SD.tone / 0.37, (z * 0.42 + x * 0.91) / SD.tone / 0.37, s + 9);
+/* the ground as the chunks far away draw it (chunkgrid.js: 33 vertices a side, FAR m apart from about 3 to 6 km, each the mean of four points: chunkFill.js): a sharp top is cut off there, and a stand on it would hang in the air */
+const FAR = CM.HALF / 128;
+export const farGround = (S, mx, mz, wx, wz) => {
+ const i = Math.floor(mx / FAR) * FAR, j = Math.floor(mz / FAR) * FAR, a = (mx - i) / FAR, b = (mz - j) / FAR, o = FAR * 0.35, M = S.Mc ?? S.M, m = (x, z) => (M(x - o, z - o) + M(x + o, z - o) + M(x - o, z + o) + M(x + o, z + o)) / 4, h = (u, v) => m(i + u * FAR - wx, j + v * FAR - wz);
+ return (h(0, 0) * (1 - a) + h(1, 0) * a) * (1 - b) + (h(0, 1) * (1 - a) + h(1, 1) * a) * b;
+};
 export function buildTile(world, S, edge, slice, ix, iz) {
  const { wx, wz, seed, treeline: TL } = world, x0 = -CM.HALF + ix * TILE, z0 = -CM.HALF + iz * TILE, NC = TILE / CELL, sx = CELL / SUB[0], sz = CELL / SUB[1], out = [], c = [0, 0];
  const at = (mx, mz) => {
@@ -160,7 +166,7 @@ export function buildTile(world, S, edge, slice, ix, iz) {
     again = true;
     if (S.rock(x, z) > SD.rock || S.water(x, z) < SD.bank || (edge && edge(x, z) < SD.bank)) continue;
     const gx = (S.M(x + 8, z) - S.M(x - 8, z)) / 16, gz = (S.M(x, z + 8) - S.M(x, z - 8)) / 16, sl = Math.hypot(gx, gz);
-    if (sl > SD.steep || S.slope(x, z) > SD.steep * 1.2) continue;
+    if (sl > SD.steep || S.slope(x, z) > SD.steep * 1.2 || T(x, z) - farGround(S, x + wx, z + wz, wx, wz) > SD.crest) continue;
     owe -= one;
     acc = owe / one;
     again = acc >= 1;

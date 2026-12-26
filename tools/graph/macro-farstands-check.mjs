@@ -1,8 +1,8 @@
-/* node tools/graph/macro-farstands-check.mjs [--break cover|foot|river|gap|rank|bare|box|clump|tone] : the far stands' cards (src/macro/farStandsCore.js) on the Mountain Valley map, no GPU (aerialGround.mjs builds the world, standCards.mjs runs the app's own plan and vertex nodes).
+/* node tools/graph/macro-farstands-check.mjs [--break cover|foot|river|gap|rank|bare|box|hang|clump|tone] : the far stands' cards (src/macro/farStandsCore.js) on the Mountain Valley map, no GPU (aerialGround.mjs builds the world, standCards.mjs runs the app's own plan and vertex nodes).
    1. the same tiles twice; 2. the cards of four views under the cap; 3. their crowns against the canopy map over 300 m cells of mixed terrain; 4. none on rock or in a river; 5. feet on the ground; 6. single trees + cards + paint across the hand-over;
    7. the plan (which cards are sent) covers every card the shader shows.
    8. the atlas, composed from the real pines baked on the processor (pineBake.mjs): the groups are whole, as bright as the trees they are made of, and inside their cards.
-   9. little cover stands as a few trees, not as a closed clump; 10. the tone at the hand-over, from photographs on the graphics card.
+   9. no stand hangs over a top that the far ground's coarse mesh cuts off; 10. little cover stands as a few trees, not as a closed clump; 11. the tone at the hand-over, from photographs on the graphics card.
    --break spoils one thing on purpose: the check has to fail then. */
 import { world, camera, heights, appShow, APP } from './aerialGround.mjs';
 import { tilesOf, planesOf, cards, realFrame, pines } from './standCards.mjs';
@@ -104,17 +104,19 @@ const VIEWS = { k: [[0, 60, 0], [-67, 240, -2275], 35], v: [[0, 420, 0], [-800, 
  ok('as bright as the single trees', Math.abs(tone - 1) <= 0.1, `closed stands ${((tone - 1) * 100).toFixed(1)} % from the baked pines' mean (10)`);
  ok('inside their cards', out[0] <= 0.005, `at most ${(out[0] * 100).toFixed(2)} % of a group${out[1]} lies outside the card (0.5)`);
 }
-/* 9 */
+/* 9, 10 */
 {
- let thin = 0, few = 0, dense = 0, shut = 0;
- for (const [x, , z, u] of all) {
+ let over = 0, thin = 0, few = 0, dense = 0, shut = 0;
+ for (const [x, y, z, u] of all) {
+  over = Math.max(over, y + (broken === 'hang' ? 10 : 0) - F.farGround(w.S, x + w.wx, z + w.wz, w.wx, w.wz));
   const cov = w.map[(Math.min(CM.N - 1, Math.floor((z + w.wz + CM.HALF) / CM.CELL)) * CM.N + Math.min(CM.N - 1, Math.floor((x + w.wx + CM.HALF) / CM.CELL))) * 4 + 1] / 255, slim = broken === 'clump' ? 0 : F.GROUPS[u.v].length < 5;
   if (cov < 0.15) (thin++, (few += slim));
   if (cov > 0.6) (dense++, (shut += !slim));
  }
+ ok('none hangs over a cut-off top', over <= SD.crest, `at most ${over.toFixed(1)} m over the far ground (${SD.crest})`);
  ok('few trees where little stands', few / thin >= 0.75 && shut / dense >= 0.9, `${((few / thin) * 100).toFixed(0)} % of the cards on less than 15 % cover are one to four trees (at least 75), ${((shut / dense) * 100).toFixed(0)} % of those on more than 60 % closed groups (at least 90)`);
 }
-/* 10: what the photographs of the first closed groups showed (scenes k and v, linear, on the screen): cards without SD.light, single trees beside them. Another light or bake needs new photographs */
+/* 11: what the photographs of the first closed groups showed (scenes k and v, linear, on the screen): cards without SD.light, single trees beside them. Another light or bake needs new photographs */
 {
  APP.air = 0;
  const f = x => appShow([x, x, x], 0)[1], inv = y => { let a = 0, b = 1; for (let i = 0; i < 40; i++) { const m = (a + b) / 2; if (f(m) < y) a = m; else b = m; } return a; },
