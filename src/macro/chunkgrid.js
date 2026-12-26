@@ -28,9 +28,9 @@ export function* buildChunkG(M, Y, x0, z0, size, out) {
   /* normals: central differences of M with the same step in every chunk, so neighbours (and LODs) agree on the shared edge */
   const c = size / (NC - 1), e = Math.min(c, 8), sk = Math.max(SKIRT, c * 0.5), { pos, nor, col, uv } = out;
   let mn = 1e9, mx = -1e9;
-  for (let j = 0; j < NC + 2; j++) { for (let i = 0; i < NC + 2; i++) hbuf[j * (NC + 2) + i] = D[j * (NC + 2) + i] = M(x0 + (i - 1) * c, z0 + (j - 1) * c); yield; }
+  for (let j = 0; j < NC + 2; j++) { for (let i = 0; i < NC + 2; i++) { const q = j * (NC + 2) + i; hbuf[q] = D[q] = M(x0 + (i - 1) * c, z0 + (j - 1) * c); if (M.nor) D[q] = M.raw; } yield; }
   /* cells up to 8 m: the normal's four taps are the neighbours' own points (the same doubles, asked for each), so their heights are not worked out again: four of five height calls less */
-  const M1 = (x, z, i, j) => (x === x0 + i * c && z === z0 + j * c ? D[(j + 1) * (NC + 2) + i + 1] : M(x, z));
+  const M1 = (x, z, i, j) => (x === x0 + i * c && z === z0 + j * c ? D[(j + 1) * (NC + 2) + i + 1] : (M.nor ?? M)(x, z)); /* M.nor: the heights the normals follow, where they are not the drawn ones (chunkFill.js, under the window's strip) */
   const h = (i, j) => hbuf[(j + 1) * (NC + 2) + i + 1];
   for (let j = 0; j < NC; j++) { yield; for (let i = 0; i < NC; i++) {
     const p = j * NC + i, x = x0 + i * c, z = z0 + j * c, y = h(i, j), gx = (M1(x + e, z, i + 1, j) - M1(x - e, z, i - 1, j)) / (2 * e), gz = (M1(x, z + e, i, j + 1) - M1(x, z - e, i, j - 1)) / (2 * e), l = Math.hypot(gx, 1, gz);

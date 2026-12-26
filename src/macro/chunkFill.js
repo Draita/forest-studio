@@ -85,16 +85,19 @@ export function fillGround(E, c, o, { hv, sv }) {
 export function* fillMacroG(E, c, o, nowin) {
  const { S } = E, dtl = c.size <= 640, dres = c.size / 32;
  const Ht = nowin ? () => Infinity : E.Ht || noHt, ap = E.apron && !nowin ? S.M : null, cell = c.size / 32, band = ap ? bandOf(Ht, ap, cell) : undefined;
- const Mice = (x, z) => {
+ const own = (x, z) => {
   const m = dres > COARSE ? S.Mc(x, z) : S.M(x, z); /* cells of 6.5 m and more read the low-passed grid (no top, side, top, side on a one-cell crest) */
   const d = Math.max(Math.abs(x), Math.abs(z));
   /* under the window the macro lies 3 m below the window ground, so depth hides it: no discard (a discarded macro fragment left a sky-coloured hole over window crests) */
-  if (d < 450) return edgeGround(Ht, x, z, m, ap, cell, band);
+  if (d < 450) return m;
   const ls = lakeSurf(E, x, z, m);
-  if (ls !== m) return edgeGround(Ht, x, z, ls, ap, cell, band);
+  if (ls !== m) return ls;
   /* near chunks (<= 160 m): 5 m rock detail on steep faces, faded in over 450-520 m so it meets the window edge */
-  return edgeGround(Ht, x, z, dtl ? bankLimit(E, x, z, m, S.top(x, z, dres)) : m, ap, cell, band);
+  return dtl ? bankLimit(E, x, z, m, S.top(x, z, dres)) : m;
  };
+ const Mice = (x, z) => edgeGround(Ht, x, z, (Mice.raw = own(x, z)), ap, cell, band);
+ /* Live's strip: the vertices under it are sunk out of sight, and normals taken from the sunk heights lit the first cells past it as a wall that is not there. The normals read the ground's own heights */
+ if (ap) Mice.nor = own;
  Mice.base = (x, z) => {
   const m = S.M(x, z), d = Math.max(Math.abs(x), Math.abs(z));
   if (d < 450) return edgeGround(Ht, x, z, m, ap, cell, band);

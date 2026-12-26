@@ -17,10 +17,10 @@ import { canopyJob, CM, CMJ, CROWNS, onCrowns, farCrown, SIDE, REACH } from './c
 import { S as AS } from '../state.js';
 import { farEdgeSet } from './farEdge.js';
 import { farTreeShadow } from './farShadow.js';
-import { apronMesh, APRON } from './apron.js';
+import { apronMesh, edgeNormals, APRON } from './apron.js';
 import { footMul } from './footTex.js';
 import { GT } from '../gen/terrain.js';
-import { bumpN, Hg as HgGrid } from '../terrainField.js';
+import { bumpN, groundN, Hg as HgGrid } from '../terrainField.js';
 import { AS as ASSETS } from '../lib/tex.js';
 import LOOK from './presets/look.json' with { type: 'json' };
 import LOD from './presets/lod.json' with { type: 'json' };
@@ -705,7 +705,7 @@ function alloc() {
   ag.setIndex(A.I);
   ag.computeVertexNormals();
   /* the same settling relief the window ground gets (carve): by world position, so both sides of the border carry one surface */
-  { const N = ag.attributes.normal.array; for (let i = 0; i < A.P.length / 3; i++) bumpN(N, i, A.P[i * 3], A.P[i * 3 + 2], A.P[i * 3 + 1]); }
+  { const N = ag.attributes.normal.array; for (let i = 0; i < A.P.length / 3; i++) bumpN(N, i, A.P[i * 3], A.P[i * 3 + 2], A.P[i * 3 + 1]); edgeNormals(N, groundN(), (x, z) => macro.S.top(x, z, 2.5) /* with the near chunks' rock detail */); /* last: carve has put the relief in the window's normals already */ }
   /* what the strip was built from: a few inner-row heights, checked against the live Ht (apronDrift) */
   apronRef = []; for (let k = 0; k < 64; k++) { const t = -450 + (900 * k) / 63, q = [[t, -449.9], [449.9, t], [t, 449.9], [-449.9, t]][k & 3]; apronRef.push([q[0], q[1], HgGrid(q[0], q[1])]); }
   winV = MF.win ?? 0;

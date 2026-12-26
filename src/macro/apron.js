@@ -48,7 +48,28 @@ export function apronMesh(Ht, M, tCol) {
  const L = ring.length;
  for (let i = 0; i < L; i++) for (let k = 0; k < nR - 1; k++) {
   const a = i * nR + k, b = ((i + 1) % L) * nR + k;
-  I.push(a, a + 1, b, b, a + 1, b + 1);
+  I.push(a, b, a + 1, b, b + 1, a + 1); /* counter-clockwise from above: the normals point up */
  }
  return { P, C, U, I };
+}
+/* the strip's shading at its two ends. Each mesh works its normals out from its own triangles, so on the border the window's 3 m grid and this 0.5 m strip had one height and two normals (10 degrees apart in the middle,
+   up to 59): a crease in the light all round the window. The first rows take the window's own border normals (gN: the 301 x 301 grid's), easing to the strip's over EN m; the last ones the macro ground's slope (M).
+   N: the strip's normals (apronMesh order), changed in place. tools/graph/macro-window-move-check.mjs */
+const EN = 6;
+export function edgeNormals(N, gN, M) {
+ const nR = ROWS.length, per = 900 / SP, W = ROWS.map(o => ss(1 - Math.max(0, o) / EN)), Q = ROWS.map(o => ss((o - 17.5) / 12.5));
+ for (let r = 0; r < 4 * per; r++) {
+  const s = Math.floor(r / per), t = -450 + (r % per) * SP, [x, z, ox, oz] = s === 0 ? [t, -450, 0, -1] : s === 1 ? [450, t, 1, 0] : s === 2 ? [-t, 450, 0, 1] : [-450, -t, -1, 0];
+  const u = ((ox ? z : x) + 450) / 3, i = Math.min(299, Math.floor(u)), f = u - i, v = k => (ox ? k * 301 + (ox > 0 ? 300 : 0) : (oz > 0 ? 300 : 0) * 301 + k) * 3, a = v(i), b = v(i + 1);
+  for (let k = 0; k < nR; k++) {
+   const w = W[k], q = Q[k];
+   if (!w && !q) continue;
+   const p = (r * nR + k) * 3;
+   let T;
+   if (w) T = [0, 1, 2].map(c => gN[a + c] * (1 - f) + gN[b + c] * f);
+   else { const px = x + ox * ROWS[k], pz = z + oz * ROWS[k], e = 2.5; T = [M(px - e, pz) - M(px + e, pz), 2 * e, M(px, pz - e) - M(px, pz + e)]; }
+   const l = Math.hypot(...T) || 1, g = w || q, n = T.map((h, c) => N[p + c] * (1 - g) + (h / l) * g), m = Math.hypot(...n) || 1;
+   N[p] = n[0] / m; N[p + 1] = n[1] / m; N[p + 2] = n[2] / m;
+  }
+ }
 }

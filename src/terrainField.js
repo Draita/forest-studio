@@ -68,6 +68,7 @@ export const setNoise = n => (noise = n),
 export function Ht(x, z) {
  return BANK?.(x, z) ?? GT.ht(x, z, Hg) ?? Hg(x, z);
 }
+export const groundN = () => terrain.geometry.attributes.normal.array; /* the drawn window ground's normals, relief included */
 export function Hg(x, z) {
  const gx = (x + 450) / 3,
   gz = (z + 450) / 3,
