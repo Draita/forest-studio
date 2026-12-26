@@ -30,7 +30,7 @@ class Device extends EventTarget {
    writeTexture: (t, src) => { add('texWrites'); add('texBytes', src.byteLength); GPU.tex?.(t, src.byteLength); }, copyExternalImageToTexture: (s, t, z) => { const [w, h = 1] = dim(z); add('texWrites'); add('texBytes', w * h * 4); GPU.tex?.(t, w * h * 4); } }; }
  createBuffer(d) { add('newBufs'); return new Buf(d); } createTexture(d) { add('newTex'); return new Tex(d); } createSampler() { return {}; }
  createBindGroupLayout(d) { return entries(d); } createPipelineLayout(d) { return entries(d); } createBindGroup() { add('newGroups'); return {}; }
- createShaderModule() { add('newShaders'); return { getCompilationInfo: async () => ({ messages: [] }) }; }
+ createShaderModule(d) { add('newShaders'); GPU.shader?.(d); return { label: d?.label, getCompilationInfo: async () => ({ messages: [] }) }; } /* GPU.shader(descriptor): tools take the generated WGSL (macro-wgsl-check.mjs compiles it on Dawn's null backend) */
  pipe(d) { add('newPipes'); GPU.pipe?.(d); return { topology: d.primitive?.topology, label: d.label, getBindGroupLayout: () => ({}) }; }
  createRenderPipeline(d) { return this.pipe(d); } createComputePipeline(d) { return this.pipe(d); } createRenderPipelineAsync(d) { return later(this.pipe(d)); } createComputePipelineAsync(d) { return later(this.pipe(d)); }
  createCommandEncoder() { return new Enc(); } createRenderBundleEncoder() { return new Bundle(); } createQuerySet(d) { return { ...d, destroy: nop }; } pushErrorScope() {} popErrorScope() { return later(null); } destroy() {} importExternalTexture() { return {}; }
