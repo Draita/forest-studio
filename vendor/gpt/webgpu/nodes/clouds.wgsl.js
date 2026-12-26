@@ -192,3 +192,53 @@ export const getCloudVeilFn = wgslTagFn/* wgsl */`
 	}
 
 `;
+
+// a ray with bounces behind it that leaves the scene as a mirror or a clear pane sends it: the clouds in front of the sky, seen from the camera's place. No fog: the segments after
+// the first meet the fog layer in the medium itself. Rough surfaces do not ask: their sky light is balanced to Live's without the clouds, and a second dimming would count twice
+export const MIRROR_PDF = 30; // a lobe of some 6 degrees or narrower: water, ice, glass
+export const getMirrorVeilFn = wgslTagFn/* wgsl */`
+
+	fn getMirrorVeil( origin: vec3f, direction: vec3f, light: vec4f ) -> vec4f {
+
+		if ( ${ cloudVeil.sky }.w < 0.5 ) {
+
+			return light;
+
+		}
+
+		let d = normalize( direction );
+		let el = asin( clamp( d.y, - 1.0, 1.0 ) ) / 1.5707963;
+		let u = atan2( d.z, d.x ) / 6.2831853 + 0.5;
+		let v = clamp( 0.5 + 0.5 * sign( el ) * sqrt( abs( el ) ), 0.5 / ${ H }.0, 1.0 - 0.5 / ${ H }.0 );
+		let a = textureSampleLevel( ${ mapNode }, ${ mapSampler }, vec2f( u, v * ${ H }.0 / ${ 2 * H + VN }.0 ), 0 );
+		let b = textureSampleLevel( ${ mapNode }, ${ mapSampler }, vec2f( u, ( v + 1.0 ) * ${ H }.0 / ${ 2 * H + VN }.0 ), 0 );
+
+		let dy = select( d.y, select( 1e-4, - 1e-4, d.y < 0.0 ), abs( d.y ) < 1e-4 );
+		let u0 = ( ${ cloudVeil.band }.y - ${ cloudVeil.band }.x ) / dy;
+		let u1 = ( ${ cloudVeil.band }.z - ${ cloudVeil.band }.x ) / dy;
+		let span = vec2f( max( min( u0, u1 ), 0.0 ), min( max( u0, u1 ), 60000.0 ) );
+		let near = ${ cloudDepthFn }( a, b, span, 1500.0 );
+		let through = exp( - ${ cloudDepthFn }( a, b, span, 1e9 ) );
+
+		let c = dot( d, ${ cloudVeil.dir }.xyz );
+		var phase = 0.0;
+		var f = 1.0;
+		for ( var i = 0u; i < 3u; i ++ ) {
+
+			phase += ( ${ cloudHgFn }( c, 0.7 * f ) * 0.7 + ${ cloudHgFn }( c, - 0.3 * f ) * 0.3 ) * f;
+			f *= 0.5;
+
+		}
+
+		let nearLight = ${ cloudVeil.sky }.xyz + ${ cloudVeil.sun }.xyz * phase;
+		let farLight = mix( ${ cloudVeil.haze }.xyz, nearLight, smoothstep( 0.02, 0.08, 1.0 - exp( - near ) ) );
+		let throughNear = exp( - near );
+		let cloud = nearLight * ( 1.0 - throughNear ) + farLight * max( throughNear - through, 0.0 );
+
+		// light: the sky behind, its opacity in alpha
+		let alpha = max( light.a, 1.0 - through );
+		return vec4f( ( light.rgb * light.a * through + cloud ) / max( alpha, 1e-4 ), alpha );
+
+	}
+
+`;

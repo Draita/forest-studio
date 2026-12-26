@@ -17,7 +17,7 @@ import { LIGHT_FAR_DISTANCE } from '../../nodes/lights.wgsl.js';
 import { scatterRecordStruct } from '../../nodes/structs.wgsl.js';
 import { rayDataStruct, intersectionResultStruct, shadowTraceResultStruct, NO_PIXEL } from './structs.js';
 import { getMediumSegmentWeightFn } from '../../nodes/medium.wgsl.js';
-import { getCloudVeilFn } from '../../nodes/clouds.wgsl.js';
+import { getCloudVeilFn, getMirrorVeilFn, MIRROR_PDF } from '../../nodes/clouds.wgsl.js';
 import { ifFeature } from '../../nodes/features.js';
 import { SAMPLE_COUNT_MASK, SAMPLE_DISPATCHED_FLAG } from '../../constants.js';
 
@@ -278,7 +278,15 @@ export class LogicKernel extends ComputeKernel {
 
 							}
 
-							let environment = ${ sampleEnvColor }( input.direction ).rgb * throughputColor * misWeight;
+							// forest-studio: a mirror (water, ice) shows the low clouds too
+							var skyLight = ${ sampleEnvColor }( input.direction );
+							if ( input.misPdf > ${ MIRROR_PDF }.0 ) {
+
+								skyLight = ${ getMirrorVeilFn }( input.origin, input.direction, vec4f( skyLight.rgb, 1.0 ) );
+
+							}
+
+							let environment = skyLight.rgb * throughputColor * misWeight;
 							let environmentLight = ${ clampPathContributionFunc }( environment, input.hit.bounce );
 							resultColor += vec4f( environmentLight, 0.0 );
 
@@ -287,7 +295,7 @@ export class LogicKernel extends ComputeKernel {
 							// hit the background
 							// support multiple transparent background blending techniques
 							let rng = ${ rand2 }( ${ RNG_INDEX_BACKGROUND_SAMPLE } );
-							let bg = ${ sampleBackground }( input.direction, rng );
+							var bg = ${ sampleBackground }( input.direction, rng );
 							if ( input.hit.bounce == 0u ) {
 
 								// sample the background directly if this is the primary ray
@@ -298,7 +306,8 @@ export class LogicKernel extends ComputeKernel {
 							} else {
 
 								// transmissive ray handling
-								let env = ${ sampleEnvColor }( input.direction );
+								let env = ${ getMirrorVeilFn }( input.origin, input.direction, vec4f( ${ sampleEnvColor }( input.direction ).rgb, 1.0 ) );
+								bg = ${ getMirrorVeilFn }( input.origin, input.direction, bg );
 								let avg = saturate( dot( throughputColor, vec3f( 1.0 / 3.0 ) ) );
 								let transparency = ( 1.0 - bg.a ) * avg;
 
