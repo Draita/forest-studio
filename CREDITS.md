@@ -44,6 +44,7 @@ Rigged figures built with Blender 5.0 + MPFB 2.0.13 (MakeHuman plugin, GPL-3.0 c
 Pose library (tools/people/poses.py): the everyday poses are authored there; the rest are converted from the CC0 MakeHuman pose packs makehuman_system_poses, poses01 (sitting) and poses03 (standing), by the MakeHuman community (callharvey3d, anrico, sohh and others), http://static.makehumancommunity.org/assets/assetpacks.html.
 
 - **three-gpu-pathtracer** 0.0.30 (MIT, Garrett Johnson): vendored in `vendor/gpt/` and modified so fog volumes can fade with height (`heightFalloff` / `heightBase` on FogVolumeMaterial), nested fog volumes sum in the medium stack (4 deep), and snow gets a subsurface wrap term in the shading model. License in `vendor/gpt/LICENSE`.
+- **Intel Open Image Denoise** (Apache-2.0, https://github.com/RenderKit/oidn), through **oidn-webgpu** (MIT, pissang, https://github.com/pissang/oidn-webgpu): the noise filter of Render mode. `tools/graph/oidnCpu.mjs` runs the same network and its transfer function on the processor, for checks; the weights are downloaded once, not stored in the repo.
 
 - forest floor (src/gen/floor.js: fallen logs, stumps, moss, mushrooms, ferns, and the density-rule + spatial-hash placement) after the tree-floor scatter of infinigen (Princeton, BSD-3-Clause, https://github.com/princeton-vl/infinigen)
 - terrain erosion and frozen streams (src/gen/terrain.js) adapted from infinigen's terrain erosion and river / ice-water surfaces (BSD-3-Clause, https://github.com/princeton-vl/infinigen)

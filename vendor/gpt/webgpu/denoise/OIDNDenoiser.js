@@ -1,5 +1,6 @@
 import { EventDispatcher, ExternalTexture } from 'three/webgpu';
 import { UnpackAuxKernel } from '../compute/UnpackAuxKernel.js';
+import { restoreDetailWGSL } from './restoreDetail.wgsl.js';
 import { createAuxImageTarget } from '../compute/targets.js';
 
 /** @import { StorageArrayTexture, Texture, WebGPURenderer } from 'three/webgpu' */
@@ -124,6 +125,7 @@ export class OIDNDenoiser extends EventDispatcher {
 		this._unets = { aux: null, color: null };
 
 		this._resultPipeline = null;
+		this._restorePipeline = null;
 		this._rawTexture = null;
 
 		// the albedo and normal unpacked from the path tracer's auxiliary target for a pass
@@ -245,6 +247,8 @@ export class OIDNDenoiser extends EventDispatcher {
 			},
 			done: output => {
 
+				// the detail the network took and the guides still have goes back in
+				if ( useAux ) this._copyOutputToTexture( output, width, height, [ inputs.color.data, inputs.albedo.data, inputs.normal.data ] );
 				this._running = false;
 				this._complete = true;
 				this._abort = null;
@@ -364,7 +368,8 @@ export class OIDNDenoiser extends EventDispatcher {
 	// Copies the denoiser's packed output buffer into a sampleable texture, using a compute pass
 	// since copyBufferToTexture requires 256 byte row alignment.
 	// TODO: remove the copy once oidn-webgpu can write into a caller-provided storage texture.
-	_copyOutputToTexture( output, width, height ) {
+	// With the raw color, albedo and normal textures, it also restores the detail they show, see "restoreDetail.wgsl.js".
+	_copyOutputToTexture( output, width, height, guides = null ) {
 
 		const device = this.renderer.backend.device;
 
@@ -398,6 +403,17 @@ export class OIDNDenoiser extends EventDispatcher {
 
 		}
 
+		if ( guides && ! this._restorePipeline ) {
+
+			this._restorePipeline = device.createComputePipeline( {
+				layout: 'auto',
+				compute: { module: device.createShaderModule( { code: restoreDetailWGSL } ), entryPoint: 'main' },
+			} );
+
+		}
+
+		const pipeline = guides ? this._restorePipeline : this._resultPipeline;
+
 		if ( ! this._rawTexture || this._rawTexture.width !== width || this._rawTexture.height !== height ) {
 
 			this._rawTexture?.destroy();
@@ -416,16 +432,17 @@ export class OIDNDenoiser extends EventDispatcher {
 		}
 
 		const bindGroup = device.createBindGroup( {
-			layout: this._resultPipeline.getBindGroupLayout( 0 ),
+			layout: pipeline.getBindGroupLayout( 0 ),
 			entries: [
 				{ binding: 0, resource: { buffer: output.data } },
 				{ binding: 1, resource: this._rawTexture.createView() },
+				...( guides ?? [] ).map( ( texture, i ) => ( { binding: i + 2, resource: texture.createView() } ) ),
 			],
 		} );
 
 		const encoder = device.createCommandEncoder();
 		const pass = encoder.beginComputePass();
-		pass.setPipeline( this._resultPipeline );
+		pass.setPipeline( pipeline );
 		pass.setBindGroup( 0, bindGroup );
 		pass.dispatchWorkgroups( Math.ceil( width / 8 ), Math.ceil( height / 8 ) );
 		pass.end();
