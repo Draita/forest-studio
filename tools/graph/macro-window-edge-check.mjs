@@ -113,7 +113,8 @@ for (const w of wins) {
     const out = cheb(e) > 450, hand = out ? Math.abs(lvl(e) - lvM) : 0, rel = out ? (() => { const m = nearest(s.x[e] + wx, s.z[e] + wz); return m ? Math.abs(s.w[e] - m.q[2]) / m.q[2] : 0; })() : 0;
     const endsNear = (rl => rl.some(l => [l[0], l.at(-1)].some(q => Math.hypot(q[0] - wx - s.x[e], q[1] - wz - s.z[e]) < 12)))(g.rl ?? []); /* a line that ends (a junction, a source) just beyond the border stops there */
     if (process.env.DBG) console.log('DBGE', w.n, s.x[c].toFixed(0), s.z[c].toFixed(0), 'dir', dir, 'end', s.x[e].toFixed(1), s.z[e].toFixed(1), 'n', s.n, 'c', c);
-    ok(reach >= 20 || endsNear, `${w.n}: river at (${s.x[c].toFixed(0)}, ${s.z[c].toFixed(0)}) runs ${reach.toFixed(0)} m past the border (>= 20)`);
+    const o = ci[ci.indexOf(c) + dir], comesBack = o !== undefined && Array.from({ length: Math.abs(o - c) }, (_, k) => Math.min(o, c) + 1 + k).every(i => cheb(i) >= 450 && cheb(i) < 484); /* a bend that leaves and returns within the 34 m strip hands nothing over to the macro: this river's own stations carry it all the way */
+    ok(reach >= 20 || endsNear || comesBack, `${w.n}: river at (${s.x[c].toFixed(0)}, ${s.z[c].toFixed(0)}) runs ${reach.toFixed(0)} m past the border (>= 20)`);
     ok(gap <= 2 && step <= 0.05 && dw <= 0.1 && hand <= 0.05 && rel <= 0.1, `${w.n}: river across (${s.x[c].toFixed(0)}, ${s.z[c].toFixed(0)}): station gap ${gap.toFixed(2)} m, level step ${(step * 100).toFixed(1)} cm, width change ${(dw * 100).toFixed(1)} %/m, hand-over level ${(hand * 100).toFixed(1)} cm width ${(rel * 100).toFixed(1)} %`);
    }
    /* no drawn ground above the water in the channel: apron vertices and window grid vertices (sunk where GT.snk says) within the half-width of a station within 60 m of the border */
