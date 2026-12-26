@@ -601,7 +601,9 @@ export const groundNodes = (m, win, tr, tx, px) => {
  if (!tr) m.clearcoatNode = win ? materialClearcoat.mul(bare.oneMinus()) : bare.oneMinus();
  if (!tr) m.sheenNode = vec3(m.sheenColor.r, m.sheenColor.g, m.sheenColor.b).mul(m.sheen).mul(bare.oneMinus());
  /* a snow patch keeps the albedo of snow: the cover edge is sharp (a half mix of snow and rock was putty grey on small patches high on a wall) and in open shade snow is floored at 0.55 of full light (sun-shadow grid x steep shade x rib took it to 0.3, rock level for the eye) */
- const rockC = smoothstep(0.3, 0.7, rockD), sunS = mix(sunF.max(0.55), sunF, rockC);
+ const rockC = smoothstep(0.3, 0.7, rockD), awayK = tr ? 1 : smoothstep(0, 0.45, normalWorld.dot(sunU)).mul(0.88).add(0.12),
+  /* snow turned from the sun has no sunlight to lose: the baked shadow (a factor on ALL the light) took its sky light down to 0.55 a second time, a grey oval with the shadow's outline on a smooth steep bowl (view k). There it counts for 0.12 of itself (0.95), and more as the sun meets the ground, whole from n.l 0.45 */
+  sunS = mix(sunF.max(0.55).oneMinus().mul(awayK).oneMinus(), sunF, rockC);
  /* sun-shadow grid x steep-face shade x gully (rib) shade: the product reached 0.22 on snow on a steep face in shade (0.04 for rock there), 5x rock but, with the cover edge and the dust, near rock's tone to the eye: snow's is floored at 0.5 */
  const lightK = sunS.mul(mix(mix(1, steepF, 0.55), steepF, rockD)).mul(mix(mix(mix(0.74, 0.76, rockD), mix(1.04, 1.06, rockD), smoothstep(-1.1, 0.9, rib)), 1, skyK.mul(tr ? 0 : SK.ribCut)));
  const gcol = materialColor.mul(tint).mul(mix(snowC, rockCol.div(vc.max(1e-3)), rockC)).mul(mix(vec3(1), crown.div(vc.max(1e-3)), cov)).mul(mix(1, mix(0.86, 1.06, smoothstep(-0.7, 0.7, cvx)), rockD.oneMinus())).mul(mix(1, mix(0.974, 1, smoothstep(-0.8, 0.3, cvx)), rockD.oneMinus())).mul(tr ? sunS.mul(mix(1, TR_ROCK, rockD)).mul(mix(mix(0.74, 0.76, rockD), mix(1.04, 1.06, rockD), smoothstep(-1.1, 0.9, rib))) : mix(lightK.max(0.5), lightK, rockC)).mul(tr ? 1 : macroBright); // rib: less sky seen from a gully floor than from a crest
