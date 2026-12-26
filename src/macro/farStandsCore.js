@@ -26,8 +26,8 @@ const group = (seed, con, brd, wide, lo, hi) => {
  }
  return out.sort((a, b) => a.z - b.z); /* back to front */
 };
-/* 0-2 closed spruce stands, 3 a few spruces (thin cover), 4 mixed, 5 broadleaf */
-export const GROUPS = [group(3, 14, 0, 12, 13, 29), group(11, 13, 0, 12, 12, 28), group(23, 16, 0, 12, 10, 26), group(37, 5, 0, 10, 9, 25), group(41, 5, 6, 11, 11, 25), group(59, 2, 6, 10, 12, 20)];
+/* 0-2 closed spruce stands, 4 mixed, 5 broadleaf; 3, 6, 7 a few slim trees apart from each other, for thin cover and the woods' edges (7 with broadleaf trees) */
+export const GROUPS = [group(3, 17, 0, 12, 13, 29), group(11, 16, 0, 12, 12, 28), group(23, 19, 0, 12, 10, 26), group(37, 3, 0, 11, 12, 30), group(41, 7, 8, 12, 12, 26), group(59, 2, 7, 10, 12, 20), group(71, 3, 0, 11, 13, 31), group(83, 1, 2, 10, 17, 28)];
 /* the ground the crowns of a group cover from straight above, m2, as canopy.js counts a tree */
 export const AREA = GROUPS.map(g => g.reduce((a, t) => a + CRN[t.s][0] * t.h * t.h, 0));
 /* the broadleaf trees' part of that */
@@ -60,9 +60,10 @@ export function groupTrees(v, e, { bake, near, HG }) {
    d = (1 - M.back + (M.back * (t.z / SD.deep + 1)) / 2) * (1 + M.tone * (2 * r() - 1)),
    put = (x, y, u, w, tint, n, m) => (o.pos.push(x, y), o.uv.push(u, w), o.tint.push(tint), o.nrm.push(...n.map(q => q * 0.5 + 0.5)), o.mass.push(m)) && o.pos.length / 2 - 1;
   if (!kd || !B) {
+   const slim = GROUPS[v].length < 5 ? M.slim : 1;
    const N = Math.min(14, Math.max(5, Math.round(t.h / M.tier))), K = 14;
    for (let i = 0; i < N; i++) {
-    const q = i / N, w = wide(s, q + 0.5 / N) * t.h * M.wide * (0.8 + 0.4 * r()) * (0.5 + 0.5 * ss(0, 0.4, q)); /* narrower at the foot: a stand is no hedge */
+    const q = i / N, w = wide(s, q + 0.5 / N) * t.h * M.wide * slim * (0.8 + 0.4 * r()) * (0.5 + 0.5 * ss(0, 0.4, q)); /* narrower at the foot: a stand is no hedge */
     if (w < 0.45) continue; /* the bare stem */
     const y = y0 + (q + 0.05 * (1 - q)) * t.h * ce, H = (t.h / N) * ce, lit = d * (M.foot + (M.top - M.foot) * q), mid = put(cx, y + H * (i === N - 1 ? 1.15 : 1.9), 0, 0, lit * M.gap, [0, 0.35 * ce, 0.9], 1);
     for (let k = 0; k < K; k++) {
@@ -119,7 +120,7 @@ export function coverSlice(data, ix, iz, g = CM) {
 }
 
 /* one tile -> { ix, iz, n, data: Float32Array(n x 4) by rank, bb }, in scene coordinates. The cards' crowns add up to the map's: each place of the grid adds the crown area of its own ground, and a card is put down when there is enough for one (error
-   diffusion along the rows, from a random start), so cover, clearings and ragged edges are the map's at every size and no row or grid shows (each card lies anywhere in its place). What a refused place (rock, water, a cliff) would have had goes to its neighbour. */
+   diffusion along the rows, from a random start, and to the next row), so cover, clearings and ragged edges are the map's at every size and no row or grid shows (each card lies anywhere in its place). What a refused place (rock, water, a cliff) would have had goes to its neighbour. */
 /* two noises turned against the map's axes and each other, so that their own grid does not show, -1..1 or so */
 const swell = (x, z, s) => vn((x * 0.79 + z * 0.61) / SD.tone, (z * 0.79 - x * 0.61) / SD.tone, s) + 0.6 * vn((x * 0.42 - z * 0.91) / SD.tone / 0.37, (z * 0.42 + x * 0.91) / SD.tone / 0.37, s + 9);
 export function buildTile(world, S, edge, slice, ix, iz) {
@@ -129,7 +130,7 @@ export function buildTile(world, S, edge, slice, ix, iz) {
   for (let k = 0; k < 2; k++) c[k] = ((slice[o + k] * (1 - a) + slice[o + 2 + k] * a) * (1 - b) + (slice[o + SL * 2 + k] * (1 - a) + slice[o + SL * 2 + 2 + k] * a) * b) / 255;
   return c;
  };
- const T = S.top ?? S.M;
+ const T = S.top ?? S.M, below = new Float32Array(NC * SUB[0]); /* what each place left for the one in the next row */
  for (let j = 0; j < NC * SUB[1]; j++) {
   /* owe: the crown area not yet put down, m2; the next card comes when it holds `start` of that card (0.5: as often too early as too late) */
   const start = 0.5;
@@ -137,19 +138,21 @@ export function buildTile(world, S, edge, slice, ix, iz) {
   for (let i = 0; i < NC * SUB[0]; i++) {
    const r = mul(seed ^ Math.imul(ix * 4096 + i + 7, 73856093) ^ Math.imul(iz * 4096 + j + 7, 19349663));
    let again = true;
+   owe += below[i];
    /* small groups cover little: up to three of them stand in one place; and a refused spot is tried again beside it */
-   for (let q = 0; q < 4 && again; q++) {
+   for (let q = 0; q < 6 && again; q++) {
     const mx = x0 + (i + r()) * sx, mz = z0 + (j + r()) * sz, rk = r(), rt = r(), rv = r(), rs = r(), rm = r(), rb = r();
     again = false;
     if (Math.max(Math.abs(mx), Math.abs(mz)) >= CM.HALF - 12) continue;
-    const [cov, con] = at(mx, mz);
+    /* the cover is read a few metres beside the place: a wood's edge breaks up into groups and single trees instead of following the map's line */
+    const [cov, con] = at(mx + (r() + r() - 1) * SD.ragged, mz + (r() + r() - 1) * SD.ragged), few = cov * (0.6 + 0.8 * r()) < SD.thin;
     if (cov < SD.least) continue;
     /* the tone: a swing per stand (another age, more or less snow on the boughs) and one per group. It and the rank go in the low bits, and the ground is read at the very place that is stored */
     const tone = Math.min(1, Math.max(0, 0.5 + 0.4 * swell(mx, mz, (seed & 0xffff) + 41) + 0.8 * (rt - 0.5))),
      x = Math.fround((Math.floor((mx - wx) * pack.q) + tone * 0.98 + 0.01) / pack.q), z = Math.fround((Math.floor((mz - wz) * pack.q) + rk * 0.98 + 0.01) / pack.q);
     /* the stand's height: lower towards the treeline */
     const k = Math.min(pack.k1, Math.max(pack.k0, (SD.size[0] + (SD.size[1] - SD.size[0]) * rs) * (1 - SD.high * ss(TL - 220, TL + 40, S.alt(x, z)))));
-    const m = con > 1 - BROAD[4] ? 4 : 5, /* as often as brings the crowns of broadleaf trees to their share of the map */ broad = rb * BROAD[m] < 1 - con, v = broad ? m : cov < SD.thin ? 3 : Math.floor(rv * 3), one = AREA[v] * k * k;
+    const m = few ? 7 : con > 1 - BROAD[4] ? 4 : 5, /* as often as brings the crowns of broadleaf trees to their share of the map */ broad = rb * BROAD[m] < 1 - con, v = broad ? m : few ? (rv < 0.5 ? 3 : 6) : Math.floor(rv * 3), one = AREA[v] * k * k;
     if (!q) owe = Math.min(SD.debt, owe - Math.log(1 - Math.min(0.95, cov)) * SD.lap * sx * sz);
     acc = owe / one;
     if (acc < start) continue;
@@ -163,6 +166,8 @@ export function buildTile(world, S, edge, slice, ix, iz) {
     again = acc >= 1;
     out.push([x, T(x, z) - 0.1 - 0.3 * Math.min(1, sl) /* a little into the snow */, z, packW(k, rm > 0.5, v, gx, gz), rk]);
    }
+   below[i] = owe * 0.4;
+   owe *= 0.6;
   }
  }
  out.sort((a, b) => a[4] - b[4]);
