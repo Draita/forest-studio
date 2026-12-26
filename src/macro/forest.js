@@ -27,6 +27,7 @@ import { footData, lineTSL, grainTSL, WIND as FWIND, SNOWC, RING } from './treeF
 import { casterOf, castersReady, castSun, keep as keepCasters, CAST_LAYER } from './shadowCast.js';
 import { floorTrees } from './floor.js';
 import { farStands, standsMat } from './farStands.js';
+import { CardMaterial, ORDER } from './cardMat.js';
 import { NS, keyOf, order, plan, LRU, Streamer, freezeWindowTrees as freeze } from './forestCore.js';
 
 const CAP = 48000, // instances per shape buffer (16 B each)
@@ -434,7 +435,7 @@ function impMatFor(s) {
   tierAmt = smoothstep(0.9, 0.5, vw.y).mul(smoothstep(0.22, 0.55, ax)), // the V cut is for a side view: it fades out looking down, and never crosses the crown's middle
   cov = cov0, // spruce: the bake of the real tree already has its gaps
   tint = kd === 0 ? mix(tone, r.mul(0.3).add(0.85), U.spr).mul(vec3(1, 1, 1)) : r.mul(0.3).add(0.85).mul(vec3(r2.mul(0.08).add(0.96), 1, float(1.04).sub(r2.mul(0.08)))), // per-tree tint, like the window's instance colours
-  mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
+  mat = new CardMaterial();
  // spruce: the 128 px bake cell loses about 7 % of the crown's width at the twig tips (measured near 44.3 vs impostor 41 of 128), so the card is 7 % wider
  mat.positionNode = placed(ctr.add(rw.mul(positionLocal.x.mul(U.Rw).mul(2).mul(sc).mul(slend).mul(kd === 0 ? mix(float(1), float(1.07), U.spr) : 1))).add(uw.mul(positionLocal.y.sub(0.5).mul(U.R).mul(2).mul(sc))).add(vec3(sin(yaw).negate(), 0, cos(yaw)).mul(sin(leanA)).mul(positionLocal.y.sub(0.5).mul(U.R).mul(2).mul(sc).mul(uw.y).add(U.yc.mul(sc)).max(0))));
  const cb0 = A.rgb.div(A.a.max(1e-3)).mul(tint),
@@ -701,6 +702,7 @@ function makeMesh(s) {
  const m = new THREE.Mesh(g, mat);
  m.frustumCulled = false; // culling is per chunk, on the CPU
  m.userData.noTrace = true; // raster only: the path tracer never sees macro trees
+ m.renderOrder = ORDER.trees;
  m.name = 'macro-trees-' + s;
  ST.scene.add(m);
  return (shapes[s] = m);

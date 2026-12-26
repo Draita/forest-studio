@@ -8,9 +8,10 @@ import { CM, CMJ } from './canopy.js';
 import { FE, worldAt } from './farEdge.js';
 import { treeSky, crownBounce } from './skybake.js';
 import { shadowK } from './ring.js';
+import { CardMaterial, ORDER } from './cardMat.js';
 import LOD from './presets/lod.json' with { type: 'json' };
 
-const { attribute, uv, vec2, vec3, vec4, float, mix, smoothstep, fract, texture, varying, cameraPosition, cameraViewMatrix, fwidth, log2, select } = T;
+const { attribute, uv, vec2, vec3, vec4, float, mix, smoothstep, fract, texture, varying, cameraPosition, cameraViewMatrix, fwidth, log2 } = T;
 const ON = (() => { try { return localStorage.getItem('noFarStands') !== '1'; } catch { return true; } })();
 const PPM = 5, /* atlas texels a metre: a card at its nearest (LOD.stands.in[0]) is drawn at about 2 to 4 pixels a metre */
  CW = FRAME.w * PPM,
@@ -115,13 +116,13 @@ export function standsMat(D, tC, tN) {
   n = M.xyz.div(M.a.max(1e-3)).mul(2).sub(1),
   nW = rw.mul(n.x.mul(b.w)).add(uw.mul(n.y)).add(vw.mul(n.z)),
   hv = q.y.mul(FRAME.h).sub(FRAME.y).div(26).clamp(0, 1), /* height in the crowns */
-  mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
+  mat = new CardMaterial();
  mat.positionNode = D.placed(N.pos);
  mat.colorNode = A.rgb.div(A.a.max(1e-3)).mul(c.x.mul(2).sub(1).mul(SD.swing).add(1)).mul(0.9 * SD.lift).mul(tone).mul(treeSky(inst, hv)); /* 0.9: forest.js GAIN of the far impostors */
  mat.emissiveNode = crownBounce(mat.colorNode, hv);
  mat.normalNode = cameraViewMatrix.mul(vec4(nW.add(vec3(vw.x, 0, vw.z).mul(0.35)), 0)).xyz.normalize();
  /* inside a group everything is whole; its outline goes from nothing to whole within about a pixel */
- mat.opacityNode = select(A.a.sub(0.5).mul(SD.edge).add(0.5).mul(a.w).greaterThan(r), float(1), float(0));
+ mat.opacityNode = A.a.sub(0.5).mul(SD.edge).add(0.5).mul(a.w).greaterThan(r).select(1, 0);
  mat.alphaTest = 0.5;
  mat.name = 'macroFarStands';
  return mat;
@@ -139,6 +140,7 @@ function build() {
  S.mesh = new THREE.Mesh(g, standsMat(D, texture(S.rts[0].texture), texture(S.rts[1].texture)));
  S.mesh.frustumCulled = false; /* culling is per tile, on the CPU */
  S.mesh.userData.noTrace = true;
+ S.mesh.renderOrder = ORDER.stands;
  S.mesh.name = 'macro-far-stands';
  S.mesh.visible = false;
  D.scene.add(S.mesh);
