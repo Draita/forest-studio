@@ -71,7 +71,7 @@ export function planSteep(P, N, I, nt, o) {
   }
   for (const at of atlases) {
     let PX = at.PX, d = at.dens, rects = at.rects;
-    if (at.auto) for (const c of [512, 768, 1024, 1536, 2048, 3072, 4096]) if (c <= at.PX && (rects = shelf(at.patches, d, c))) { PX = c; break; } // the smallest atlas that holds the patches at the wanted density
+    if (at.auto) for (const c of [512, 768, 1024, 1280, 1536, 1792, 2048, 2304, 2560, 3072, 3584, 4096]) if (c <= at.PX && (rects = shelf(at.patches, d, c))) { PX = c; break; } // the smallest atlas that holds the patches at the wanted density
     if (!rects) PX = at.PX;
     for (let tries = 0; !rects && tries < 40; tries++) { rects = shelf(at.patches, d, PX); if (rects) break; d *= 0.85; }
     at.PX = PX;

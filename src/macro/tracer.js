@@ -12,9 +12,10 @@ import { fillChunk, groundNodes, chunkEnv, windowHt } from './chunks.js';
 import { photoReady } from './rockPhoto.js';
 import { tileWant } from './rockTiles.js';
 import { buildTileSet, sinkChunks, tileTiers, tileBytes, TILE_ATLAS_PX, TILE_PAGES, TILE_VIS_R } from './tracerTiles.js';
-import { tangents, clipSquare } from './tracerGround.js';
+import { tangents, clipSquare, shareVerts } from './tracerGround.js';
 import { CAP, PIC_W, DMAX, GROUND_TIERS, nrmBudget, halves } from './tracerNormal.js';
 import { viewPlan, splitRects, joinMeshes, meshHash, underWindow, WIN } from './tracerWindow.js';
+import { splitSeen } from './tracerCells.js';
 import { planSteep, faceData, growPositions, CUT, PAD } from './tracerSteep.js';
 import { ringPT, ringBake, RSPLIT } from './ring.js';
 import { treesOn, treesOff } from './forestPT.js';
@@ -171,6 +172,15 @@ function standIn(W) {
  }
 }
 
+/* the same triangles in the same order, equal vertices one (tracerGround.js shareVerts) */
+function shared(g) {
+ const keys = Object.keys(g.attributes), n = g.attributes.position.count, { from, index } = shareVerts(keys.map(k => [g.attributes[k].array, g.attributes[k].itemSize]), g.index?.array ?? Uint32Array.from({ length: n }, (_, i) => i)), o = new THREE.BufferGeometry();
+ for (const k of keys) { const { array: A, itemSize: w } = g.attributes[k], B = new Float32Array(from.length * w); for (let i = 0; i < from.length; i++) for (let c = 0; c < w; c++) B[i * w + c] = A[from[i] * w + c]; o.setAttribute(k, new THREE.BufferAttribute(B, w)); }
+ o.setIndex(new THREE.BufferAttribute(index, 1));
+ o.userData = g.userData;
+ return o;
+}
+
 /* the near tile's triangles cut to a square (see tracerGround.js clipSquare), lifted 3 cm so they lie over the big tile */
 function clipped(gs, x0, z0, size, z1 = z0 + size, lift = 0.03, x1 = x0 + size) {
  const parts = gs.filter(g => !g.userData.window).map(g => {
@@ -224,7 +234,8 @@ function steepSplit(R, gs, p, so = {}) {
  if (na) col.setRGB(acc[0] / na, acc[1] / na, acc[2] / na);
  const out = meshes.map((m, ai) => {
   if (!m) return null;
-  const { at, g, b } = m, { rt, free } = target(at.PX, at.PX, true), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 10), sc = new THREE.Scene(), me = new THREE.Mesh(b, bakeMat), pad = new THREE.BufferGeometry();
+  const { at, g, b } = m, tg = target(at.PX, at.PX, true), { free } = tg, cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 10), sc = new THREE.Scene(), me = new THREE.Mesh(b, bakeMat), pad = new THREE.BufferGeometry();
+  let { rt } = tg;
   for (const k of [...K, 'tangent']) pad.setAttribute(k, k === 'position' ? new THREE.BufferAttribute(growPositions(at, b.attributes.position.array), 3) : b.attributes[k]);
   me.frustumCulled = false;
   sc.add(me);
@@ -287,7 +298,8 @@ function dropSteep(g, cam = null, L = 0) {
 /* the ground colour of these geometries over the square (x0, z0, size), from above */
 function bake(R, geos, x0, z0, size, mat = bakeMat, PX = 4096, sizeZ = size, PXz = PX, half = false) {
  texel.value = size / PX;
- const { rt, free } = target(PX, PXz, mat === bakeMat);
+ const tg = target(PX, PXz, mat === bakeMat), { free } = tg;
+ let { rt } = tg;
  const cam = new THREE.OrthographicCamera(-size / 2, size / 2, sizeZ / 2, -sizeZ / 2, 1, 20000), sc = new THREE.Scene();
  cam.position.set(x0 + size / 2, 10000, z0 + sizeZ / 2);
  cam.rotation.x = -Math.PI / 2; /* up = -z */
@@ -331,7 +343,11 @@ function build(R, cam, W) {
   /* the rock tiles within 80 m (tracerTiles.js): built first, the 1.2 m chunks follow them as in Live */
   let ts = null;
   if (photoReady() && !localStorage.getItem('noRockTiles')) { cam.updateMatrixWorld(); const e = cam.matrixWorld.elements, dl = Math.hypot(e[8], e[10]) || 1; ts = buildTileSet(chunkEnv(), p, { x: -e[8] / dl, z: -e[10] / dl }); if (!ts.tiles) ts = null; }
-  const sel = selectChunks(-w.wx, -w.wz, p.x, p.y, p.z, CAP, macro.S.M(p.x, p.z), ts ? tileWant(ts.list) : null), near = c => c.x0 >= nx && c.z0 >= nz && c.x0 + c.size <= nx + NEAR && c.z0 + c.size <= nz + NEAR;
+  /* the camera's frame and what a ridge hides from it */
+  cam.updateMatrixWorld();
+  const E = cam.matrixWorld.elements, tanV = Math.tan((cam.fov * Math.PI) / 360), B = { fwd: [-E[8], -E[9], -E[10]], right: [E[0], E[1], E[2]], up: [E[4], E[5], E[6]], tanV, tanH: tanV * cam.aspect }, Wp = (PIC_W * HALF_W) / B.tanH /* pixelAt assumes a 35 mm lens */, hz = horizonTable(p, macro.S.M, { maxD: DMAX }), vis = cameraVis(p, B, hz, { widen: 1.25 });
+  pix.value = (2 * B.tanH) / PIC_W;
+  const split = splitSeen(selectChunks(-w.wx, -w.wz, p.x, p.y, p.z, CAP, macro.S.M(p.x, p.z), ts ? tileWant(ts.list) : null), { cx: -w.wx, cz: -w.wz, M: macro.S.M, p, vis, pix: pix.value }), sel = split.sel, near = c => c.x0 >= nx && c.z0 >= nz && c.x0 + c.size <= nx + NEAR && c.z0 + c.size <= nz + NEAR;
  const lists = [sel.filter(near), sel.filter(c => !near(c))], gs = lists.map(geometry);
  const sunk = [];
  if (ts) lists.forEach((l, i) => { const P = gs[i].attributes.position.array, y = Float32Array.from({ length: P.length / 3 }, (_, v) => P[v * 3 + 1]); sinkChunks(ts, l, P, NV, NC, ox, oz); sunk.push(y.map((h, v) => h - P[v * 3 + 1] > 0.5)); }); /* the chunk under a tile goes 1 m down, as in Live */
@@ -340,14 +356,10 @@ function build(R, cam, W) {
     by slant distance only for faces that are in view, turned towards the camera and not hidden behind a nearer ridge (a horizon table): about one picture pixel (PIC_W wide) a texel to 5.2 km. Without a plan (the
     footprint does not fit its memory) the fixed tiers of the ground view stay. */
  let bands = null, so = {};
- cam.updateMatrixWorld();
- const E = cam.matrixWorld.elements, tanV = Math.tan((cam.fov * Math.PI) / 360), B = { fwd: [-E[8], -E[9], -E[10]], right: [E[0], E[1], E[2]], up: [E[4], E[5], E[6]], tanV, tanH: tanV * cam.aspect }, Wp = (PIC_W * HALF_W) / B.tanH; /* pixelAt assumes a 35 mm lens */
  const vp = viewPlan(p, B, Wp, (x, z) => (Math.max(Math.abs(x), Math.abs(z)) < WIN ? windowHt(x, z) : macro.S.M(x, z)));
  bands = vp.bands;
  step = bands ? Math.min(50, Math.max(0.25, bands.dmin * 0.15)) : 50;
- const hz = horizonTable(p, macro.S.M, { maxD: DMAX });
- so = { cy: p.y, back: true, vis: cameraVis(p, B, hz, { widen: 1.25 }), tiers: vp.tiers ?? GROUND_TIERS };
- pix.value = (2 * B.tanH) / PIC_W;
+ so = { cy: p.y, back: true, vis, tiers: vp.tiers ?? GROUND_TIERS };
  let tg = null;
  if (ts) { tg = new THREE.BufferGeometry(); for (const [k, w2] of [['position', 3], ['normal', 3], ['color', 3], ['uv', 2], ['cf', 3]]) tg.setAttribute(k, new THREE.BufferAttribute(ts[k === 'position' ? 'pos' : k === 'normal' ? 'nor' : k === 'color' ? 'col' : k], w2)); tg.setIndex(new THREE.BufferAttribute(ts.idx, 1)); so.tile = { tiers: tileTiers(ts.dmin, Wp), px: TILE_ATLAS_PX, pages: TILE_PAGES, vis: cameraVis(p, B, hz, { widen: 1.25, r: TILE_VIS_R }) }; const a = sunk[0], b = sunk[1], I0 = gs[0].index.array, I1 = gs[1].index.array, n0 = I0.length / 3; so.skip = t => (t < n0 ? a[I0[t * 3]] && a[I0[t * 3 + 1]] && a[I0[t * 3 + 2]] : b[I1[(t - n0) * 3]] && b[I1[(t - n0) * 3 + 1]] && b[I1[(t - n0) * 3 + 2]]); /* what lies under a tile needs no patch */ }
  /* the window ground: a part of its own. The chunks under it are hidden: no patch and no band for them, the wide maps' meshes keep them */
@@ -419,10 +431,11 @@ function build(R, cam, W) {
   mesh.name = 'horizonTracer' + i;
   tiles.push({ mesh, rt });
  });
+ for (const { mesh } of tiles) mesh.geometry = shared(mesh.geometry); /* the tracer keeps 48 bytes a vertex: the bands, the window's ground and the steep patches had three to a triangle */
  gs.forEach(g => g.dispose()); /* the bakes are done: their vertex buffers on the graphics card go, the tracer reads the arrays */
  /* for the checks and the log: the colour texels, the normals' memory with the tracer's own copy of them, and the time the call took (the card works on after it) */
- macro.ptPlan = { ...(bands ? { bands: bands.bands.length, texels: bands.texels, mb: (bands.texels * 4) / 1048576, ratio: bands.ratio, k: bands.k } : { bands: 0 }), normalMB: (nrm.texels * 8) / 1048576, halved: nrm.half.filter(Boolean).length, ms: performance.now() - t0 };
- console.info(`macro render ground: ${macro.ptPlan.bands} bands, normals ${macro.ptPlan.normalMB.toFixed(0)} MB with the tracer's copy (${macro.ptPlan.halved} at half size), ${(macro.ptPlan.ms / 1000).toFixed(1)} s`);
+ macro.ptPlan = { ...(bands ? { bands: bands.bands.length, texels: bands.texels, mb: (bands.texels * 4) / 1048576, ratio: bands.ratio, k: bands.k } : { bands: 0 }), normalMB: (nrm.texels * 8) / 1048576, halved: nrm.half.filter(Boolean).length, chunks: sel.length, splits: split.splits, ms: performance.now() - t0 };
+ console.info(`macro render ground: ${sel.length} chunks (${split.splits} split for steep rock in view), ${macro.ptPlan.bands} bands, normals ${macro.ptPlan.normalMB.toFixed(0)} MB with the tracer's copy (${macro.ptPlan.halved} at half size), ${(macro.ptPlan.ms / 1000).toFixed(1)} s`);
 }
 
 export function tracerOff(scene) {
