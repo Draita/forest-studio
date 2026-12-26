@@ -4,8 +4,9 @@
    The far ring (ring.js) gets two maps of its own the same way; the forest is real instanced trees (forestPT.js) to the canopy's edge, forest colour on the ground past it. Not drawn: the rock blocks. Only for a real render: the Live GI build also runs cardMats(true) and must not pay for this. */
 import * as THREE from 'three/webgpu';
 import { uniform, attribute, cameraViewMatrix, cameraWorldMatrix, faceDirection, mrt, normalWorld, normalWorldGeometry, output, texture, vec3, vec4 } from 'three/tsl';
-import { snowMat } from '../snowmat.js';
-import { macro } from './world.js';
+import { snowMat, sunU } from '../snowmat.js';
+import { S } from '../state.js';
+import { macro, onShade } from './world.js';
 import { MF } from './field.js';
 import { fillChunk, groundNodes, chunkEnv, windowHt } from './chunks.js';
 import { photoReady } from './rockPhoto.js';
@@ -29,6 +30,8 @@ const NEAR = 2500, SMALL = 240; /* SMALL: the sharp tile round the camera, 240 m
 const texel = uniform(1); /* the bake's texel size in m: groundNodes fades terms finer than ~2 texels to their mean (chunks.js toMean) */
 const eye = uniform(new THREE.Vector3()); /* the render camera: the rule's detail fades with the distance to it, not to the top-down bake camera */
 const pix = uniform(0.001); /* what one pixel of a PIC_W wide picture covers at 1 m of distance */
+let shadeN = 0;
+onShade(() => shadeN++); /* the mountains' sun shadow was made anew */
 let tiles = [], bakeMat = null, winMat = null, ringMat = null, key = '', step = 50; /* step: how far (m) the camera may move before the maps are baked anew: a share of the nearest ground's distance */
 const held = []; /* what puts the window's meshes back (tracerOff) */
 
@@ -432,7 +435,7 @@ export function tracerOff(scene) {
 export function tracerOn(scene, cam, R) {
  tracerOff(scene);
  if (!MF.M || !macro.S) return freeTiles(); /* the world is off */
- const p = cam.position, W = windowMeshes(scene), keyOf = () => [macro.ver, W?.hash, snowMat.map?.uuid, snowMat.normalMap?.uuid, snowMat.normalScale.x, !!macro.hz, macro.world.wx, macro.world.wz, ...[p.x, p.y, p.z].map(v => Math.round(v / (macro.ptTiles ? Math.min(10, step) : step))), ...[cam.quaternion.x, cam.quaternion.y, cam.quaternion.z, cam.quaternion.w, cam.fov].map(v => Math.round(v * 40))].join(); /* the bands and the steep atlases follow where the camera looks (about 3 degrees a step) */
+ const p = cam.position, W = windowMeshes(scene), keyOf = () => [macro.ver, W?.hash, snowMat.map?.uuid, snowMat.normalMap?.uuid, snowMat.normalScale.x, ...[sunU.value.x, sunU.value.y, sunU.value.z, Math.min(1, S.sun?.intensity ?? 1)].map(v => Math.round(v * 50)), shadeN /* the far rock's relief light (chunks.js reliefK) goes with the sun and the mountains' shadow */, !!macro.hz, macro.world.wx, macro.world.wz, ...[p.x, p.y, p.z].map(v => Math.round(v / (macro.ptTiles ? Math.min(10, step) : step))), ...[cam.quaternion.x, cam.quaternion.y, cam.quaternion.z, cam.quaternion.w, cam.fov].map(v => Math.round(v * 40))].join(); /* the bands and the steep atlases follow where the camera looks (about 3 degrees a step) */
  if (keyOf() !== key) {
   build(R, cam, W);
   key = keyOf(); /* after the build: with rock tiles near the camera the step is 10 m, their texels go by the distance and the view */

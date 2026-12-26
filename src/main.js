@@ -125,7 +125,7 @@ import { isConifer, isBroadleaf, SPECIES as TREE_SP, speciesOf } from './graph/l
 import { registry as nodeReg } from './graph/core/registry.js';
 import { groupVariant, groupShape, treeWorkers, treesAsync, treeNeed, treesWaiting, shapesFrom, shapesPrune } from './graph/sinks/groupGeo.js';
 import { MF } from './macro/field.js';
-import { worldChanged, macro, onMacro, buildWorld } from './macro/world.js';
+import { worldChanged, macro, onMacro, onShade, buildWorld } from './macro/world.js';
 import { updateChunks, macroTrace, drawnH, riverMat } from './macro/chunks.js';
 import { wireMacro, worldGui, topY, groundH, groundFar, traceFar } from './macro/wire.js';
 import { spawnTreeWorker } from './graph/lib/treeSpawn.js';
@@ -7320,6 +7320,7 @@ GW = wireGraph({
 GW.synced();
 fieldPreview.attach(scene, Ht);
 wireMacro({ scene, Ht, tCol, farHills, rebuild: buildTerrain, refog: () => world.atmosphere('fog'), dirty });
+onShade(() => traced() && dirty('scene')); /* Render's far rock holds the light of the sun on its relief (macro/chunks.js reliefK): made anew with the mountains' shadow */
 onMacro(() => {
  reseatScene(); /* after wireMacro's own handler: the terrain is rebuilt first */
  aimSun(); /* the macro world moved the ground: the shadow box re-aims */

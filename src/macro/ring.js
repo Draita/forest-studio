@@ -3,7 +3,7 @@
    Render mode draws the same rule into maps (tracer.js). Rebuilt on onHorizon (new grid or window). */
 import LOD from './presets/lod.json' with { type: 'json' };
 import * as THREE from 'three/webgpu';
-import { attribute, mix as tMix, float, vec2, vec3, vec4, positionWorld, cameraPosition, cameraViewMatrix, exp, uniform, smoothstep, mx_noise_float, texture, dot, length } from 'three/tsl';
+import { attribute, mix as tMix, float, vec2, vec3, vec4, positionWorld, cameraPosition, cameraViewMatrix, exp, uniform, smoothstep, mx_noise_float, normalWorld, texture, dot, length } from 'three/tsl';
 import { macro, onHorizon, onShade } from './world.js';
 import { ringH, ringMix, ringShadow, TILE, RIN, HH } from './horizon.js';
 import { fineT, rockT, macroBright, topU, TR_ROCK } from './chunks.js';
@@ -15,7 +15,7 @@ import { vn } from './height.js';
 import LOOK from './presets/look.json' with { type: 'json' };
 import { canopyCol, onCrowns, farCrown, CROWNS } from './canopy.js';
 import { FOGC } from '../fog.js';
-import { sssN } from '../snowmat.js';
+import { sssN, sunU } from '../snowmat.js';
 import { skyK, skyShare, SK } from './skybake.js';
 
 /* ring radii: 1.8 % steps, at most 350 m apart (wider steps sampled a distant crest into evenly spaced teeth) */
@@ -184,7 +184,12 @@ function ringLook(tr) {
   rockK = tMix(rk0, rk1, smoothstep(5000, 7000, P.x.abs().max(P.z.abs()))),
   c = tMix(gnd, rockC.mul(rockK), rock).mul(tMix(0.8, 1.05, smoothstep(-1.1, 0.9, rib)));
  /* aerial perspective: lighter and bluer with distance (1 - e^(-d / AER.dist), counted from the 5 km edge: the ground inside it has none, so a start at the camera drew a tone step there), under the pipeline's own height fog */
- if (tr) return (m.colorNode = c), m;
+ if (tr) {
+  /* rock turned from the sun, as chunks.js reliefK: the ring's mesh is 80 m and coarser and has no normal map in the tracer, so the bake holds what the light on the shader's own relief (nW) is of the light on the mesh */
+  const a1 = float(1).sub(shadowK).div(1 - LOOK.shadow), sh = attribute('shade'), nl = normalWorld.dot(sunU), g = a1.mul(3.1),
+   k = tMix(tMix(shadowK, float(1), sh).mul(g.mul(nW.dot(sunU).max(0)).add(tMix(1, 0.8, a1))), g.mul(nW.dot(sunU).max(0)).add(1).div(g.mul(nl.max(0)).add(1)), sh.mul(smoothstep(0, 0.12, nl)));
+  return (m.colorNode = c.mul(tMix(float(1), k, rock))), m;
+ }
  m.normalNode = cameraViewMatrix.mul(vec4(nW, 0)).xyz.normalize();
  /* the sky view past 5 km: the mean of the baked world (SK.mean 0.93) on the sky share of the light, so the chunks' fade to their baked value meets the ring without a step */
  const ringSky = float(1).sub(float(1 - SK.mean).mul(skyK).mul(skyShare));
@@ -202,7 +207,7 @@ export const ringPT = () => {
  const uvA = new THREE.BufferAttribute(w, 2);
  return [I.subarray(0, k), I.subarray(k)].map(ix => {
   const q = new THREE.BufferGeometry();
-  for (const n of ['position', 'normal', 'amp', 'fw']) q.setAttribute(n, g.attributes[n]);
+  for (const n of ['position', 'normal', 'amp', 'fw', 'shade']) q.setAttribute(n, g.attributes[n]);
   q.setAttribute('uv', uvA);
   q.setIndex(new THREE.BufferAttribute(new Uint32Array(ix), 1));
   return q;
