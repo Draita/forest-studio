@@ -3,7 +3,7 @@
    NEAR m round the camera and the whole 10 km. The same pass writes the ground rule's normal into a second map (packNormal, tracerNormal.js), so the beds, joints and snow forms of Live reach the tracer too. The maps share the chunks' uv (0.5 + x / 900, 0.5 - z / 900), which the window ground and the river's banks also have: they are cut along the bands' borders and wear the same maps (tracerWindow.js).
    The far ring (ring.js) gets two maps of its own the same way; the forest is real instanced trees (forestPT.js) to the canopy's edge, forest colour on the ground past it. Not drawn: the rock blocks. Only for a real render: the Live GI build also runs cardMats(true) and must not pay for this. */
 import * as THREE from 'three/webgpu';
-import { uniform, attribute, cameraViewMatrix, cameraWorldMatrix, faceDirection, mrt, normalWorld, normalWorldGeometry, output, texture, vec3, vec4 } from 'three/tsl';
+import { uniform, attribute, cameraViewMatrix, cameraWorldMatrix, faceDirection, mrt, normalWorld, normalWorldGeometry, output, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { snowMat, sunU } from '../snowmat.js';
 import { S } from '../state.js';
 import { macro, onShade } from './world.js';
@@ -16,6 +16,7 @@ import { tangents, clipSquare, shareVerts } from './tracerGround.js';
 import { CAP, PIC_W, DMAX, GROUND_TIERS, nrmBudget, halves } from './tracerNormal.js';
 import { viewPlan, splitRects, joinMeshes, meshHash, underWindow, WIN } from './tracerWindow.js';
 import { splitSeen } from './tracerCells.js';
+import { sharpRule } from './bakeSharp.js';
 import { planSteep, faceData, growPositions, CUT, PAD } from './tracerSteep.js';
 import { ringPT, ringBake, RSPLIT } from './ring.js';
 import { treesOn, treesOff } from './forestPT.js';
@@ -58,6 +59,32 @@ function dropNormal(R, rt) {
  const [t] = rt.textures.splice(1);
  if (t && R._textures?._destroyTexture) R._textures._destroyTexture(t);
  else if (t) rt.textures.push(t); /* it stays until rt goes */
+}
+
+/* a baked target (colour and normal) pre-filtered against the tracer's bilinear read (bakeSharp.js), into a new one; the old one is freed. The depth texture must be gone already */
+let sharpQuad = null;
+function sharpened(R, rt) {
+ const o = new THREE.RenderTarget(rt.width, rt.height, { generateMipmaps: false, count: 2, depthBuffer: false }), prt = R.getRenderTarget(), pt = R.toneMapping;
+ o.texture.colorSpace = THREE.SRGBColorSpace;
+ o.texture.name = 'output';
+ o.textures[1].name = 'bakeNormal';
+ if (!sharpQuad) {
+  const c = texture(rt.textures[0]), n = texture(rt.textures[1]), px = uniform(new THREE.Vector2()), at = (t, x, y) => t.sample(uv().add(px.mul(vec2(x, y)))).level(0).xyz, get = (x, y) => [at(c, x, y), at(n, x, y).mul(2).sub(1)], m = new THREE.MeshBasicNodeMaterial({ blending: THREE.NoBlending, depthTest: false, depthWrite: false });
+  const r = sharpRule(...get(0, 0), [get(1, 0), get(-1, 0), get(0, 1), get(0, -1)]);
+  m.colorNode = vec4(r.color, 1);
+  m.mrtNode = mrt({ output, bakeNormal: vec4(r.normal.mul(0.5).add(0.5), 1) });
+  sharpQuad = Object.assign(new THREE.QuadMesh(m), { c, n, px });
+ }
+ sharpQuad.c.value = rt.textures[0];
+ sharpQuad.n.value = rt.textures[1];
+ sharpQuad.px.value.set(1 / rt.width, 1 / rt.height);
+ R.toneMapping = THREE.NoToneMapping;
+ R.setRenderTarget(o);
+ sharpQuad.render(R);
+ R.setRenderTarget(prt);
+ R.toneMapping = pt;
+ rt.dispose();
+ return o;
 }
 
 /* the baked normal of a target as the tracer's normal map. half: averaged 2 x 2 into a target of half the size, and the full one freed (tracerNormal.js halves) */
@@ -272,6 +299,7 @@ function steepSplit(R, gs, p, so = {}) {
   b.dispose();
   free();
   rt.scissorTest = false;
+  rt = sharpened(R, rt);
   R.autoClear = ac;
   R.setRenderTarget(prt);
   R.setClearColor(pc, pa);
@@ -296,7 +324,7 @@ function dropSteep(g, cam = null, L = 0) {
 }
 
 /* the ground colour of these geometries over the square (x0, z0, size), from above */
-function bake(R, geos, x0, z0, size, mat = bakeMat, PX = 4096, sizeZ = size, PXz = PX, half = false) {
+function bake(R, geos, x0, z0, size, mat = bakeMat, PX = 4096, sizeZ = size, PXz = PX, half = false, sharp = false) { /* sharp: the maps of what is in the picture (sharpened) */
  texel.value = size / PX;
  const tg = target(PX, PXz, mat === bakeMat), { free } = tg;
  let { rt } = tg;
@@ -330,6 +358,7 @@ function bake(R, geos, x0, z0, size, mat = bakeMat, PX = 4096, sizeZ = size, PXz
  R.setClearColor(pc, pa);
  R.toneMapping = pt;
  free();
+ if (sharp) rt = sharpened(R, rt);
  const nm = mat === bakeMat ? normalOf(R, rt, half) : null;
  for (const t of [rt.texture, nm?.tex]) if (t) (t.repeat.set(900 / size, -900 / sizeZ) /* row 0 = z0 (north) */, t.offset.set((-450 - x0) / size, (450 - z0) / sizeZ));
  return { rt, nm };
@@ -390,7 +419,7 @@ function build(R, cam, W) {
  {
   const sx = Math.round(p.x / 50) * 50 - SMALL / 2, sz = Math.round(p.z / 50) * 50 - SMALL / 2, cg = bands ? null : clipped(gs, sx, sz, SMALL);
   if (cg || (!bands && wg)) {
-   const { rt, nm } = bake(R, gs, sx, sz, SMALL, bakeMat, 4096, SMALL, 4096, nrm.half[2]), mesh = cg && new THREE.Mesh(dropSteep(cg), new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, specularIntensity: SPEC, side: THREE.DoubleSide, normalMap: nm.tex }));
+   const { rt, nm } = bake(R, gs, sx, sz, SMALL, bakeMat, 4096, SMALL, 4096, nrm.half[2], true), mesh = cg && new THREE.Mesh(dropSteep(cg), new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, specularIntensity: SPEC, side: THREE.DoubleSide, normalMap: nm.tex }));
    rects.push({ x0: sx, z0: sz, x1: sx + SMALL, z1: sz + SMALL });
    maps.push({ rt, nm, mesh, name: 'macroTracerSharp' });
   }
@@ -398,7 +427,7 @@ function build(R, cam, W) {
  bands?.bands.forEach((b, i, all) => {
   const cg = clipped(gs, b.x0, b.z0, b.x1 - b.x0, b.z1, BAND_LIFT(i, all.length)); /* the finer, nearer band lies above the coarser one */
   if (!cg && !(wg && b.x0 < WIN && b.x1 > -WIN && b.z0 < WIN && b.z1 > -WIN)) return;
-  const { rt, nm } = bake(R, gs, b.x0, b.z0, b.x1 - b.x0, bakeMat, b.pw, b.z1 - b.z0, b.ph, nrm.half[2 + i]), mesh = cg && new THREE.Mesh(dropSteep(cg, p, BAND_LIFT(i, all.length)), new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, specularIntensity: SPEC, side: THREE.DoubleSide, normalMap: nm.tex }));
+  const { rt, nm } = bake(R, gs, b.x0, b.z0, b.x1 - b.x0, bakeMat, b.pw, b.z1 - b.z0, b.ph, nrm.half[2 + i], true), mesh = cg && new THREE.Mesh(dropSteep(cg, p, BAND_LIFT(i, all.length)), new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, specularIntensity: SPEC, side: THREE.DoubleSide, normalMap: nm.tex }));
   rects.push(b);
   maps.push({ rt, nm, mesh, name: 'macroTracerBand' + i });
  });
