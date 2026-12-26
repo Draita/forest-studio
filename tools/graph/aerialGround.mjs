@@ -10,6 +10,7 @@ import { pathToFileURL } from 'url';
 import * as THREE from 'three';
 import { tsl, input, compile, texDirty } from './tslcpu.mjs';
 import { BUMP, BUMP_LIM } from '../../src/macro/tracerNormal.js';
+import { drawCards, drawPine } from './standCards.mjs';
 const SUN0 = { azim: 300, elev: 50, intensity: 3 };
 /* photo: the rock photos themselves (linear, top row last as three.js uploads them), read with Python's Pillow, and the bump map their heights make: three.js BumpMapNode (MIT, Copyright (c) 2010-2026 three.js authors): the height's step to the
    next pixel, on tangents of length 1 */
@@ -25,6 +26,8 @@ export async function world(root, { con, scene, terms = [], photo = false, patch
  const SUN = { ...SUN0, ...(scene?.s?.sun ?? {}) };
  const U = f => import(pathToFileURL(path.join(root, 'src/macro', f)).href), J = f => JSON.parse(fs.readFileSync(path.join(root, 'src/macro/presets', f), 'utf8'));
  const [H, SM, CV, SH, FI, RL, FC, TR, FCo] = await Promise.all(['height.js', 'sample.js', 'canopy.js', 'shadow.js', 'fine.js', 'riverLine.js', 'farShadowCore.js', 'trees.js', 'forestCore.js'].map(U)), UT = await import(pathToFileURL(path.join(root, 'src/lib/util.js')).href);
+ /* the far stands: a root from before them has none */
+ const FS = !process.env.NOSTANDS && fs.existsSync(path.join(root, 'src/macro/farStandsCore.js')) ? await U('farStandsCore.js') : null, RN = await U('riverNear.js');
  const LOD = J('lod.json'), LOOK = J('look.json');
  const g = H.macroGrid({ seed: 1, size: 10000, mtnH: 1500, mtnScale: 1, erosion: 0.6 }), pw = SM.pickWindow(g), L0 = SM.sampler(g, pw).alt(0, 0), S = SM.sampler(g, { wx: pw.wx, wz: pw.wz, L0 });
  const W = { seed: 1, cover: 0.6, treeline: scene?.s?.world?.treeline ?? 1000, snowline: scene?.s?.world?.snowline ?? 1150, windDir: 0, wx: pw.wx, wz: pw.wz, fill: false, L0 };
@@ -48,11 +51,12 @@ export async function world(root, { con, scene, terms = [], photo = false, patch
   macro, mx, onMacro: noop, onShade: noop, onCrowns: noop, CROWNS: CV.CROWNS, CM: CV.CM, SIDE: CV.SIDE, REACH: CV.REACH, NF: FI.NF, FCELL: FI.FCELL, FR: FI.FR, blur: FI.blur, N: H.N, HALF: H.HALF, CELL: H.CELL, plain: H.plain, bakeField: RL.bakeField, FS: FCo.FS ?? FC.FS, LOD, LOOK, sstep: UT.sstep,
   sssN: tsl.vec3(0, 0, 0), sunU: tsl.vec3(...sun), shadowK: uni(1 - (1 - LOOK.shadow) * Math.min(1, SUN.intensity)), AS: { sun: SUN, wind: { dir: 0 } }, sun: { target: { position: new THREE.Vector3() } }, MF: { lyr: null }, ASSETS: '',
   floorNodes: () => ({ rel: tsl.vec3(0, 0, 0), dk: tsl.float(0), lit: tsl.float(0) }), SK: { mean: 0.93, window: 0.5, steepCut: 0.35, ribCut: 0.5 }, skyK: uni(1), skyKnum: () => 1, skyTexAt: () => tsl.float(1), skyTexPoint: () => tsl.float(1), skyOcc: () => tsl.float(1), multiBounce: v => v, skyLitFactor: () => tsl.float(1),
-  footMul: () => tsl.vec3(1, 1, 1), localStorage: { getItem: () => null }, fetch: () => Promise.reject(new Error('no photo')), CW: null, BUMP, BUMP_LIM };
- const load = (f, names, extra, cut) => {
+  footMul: () => tsl.vec3(1, 1, 1), localStorage: { getItem: k => (k === 'noFarStands' && !FS ? '1' : null) }, fetch: () => Promise.reject(new Error('no photo')), CW: null, BUMP, BUMP_LIM };
+ const load = (f, names, extra, cut, own = []) => {
   let s = fs.readFileSync(path.join(root, 'src/macro', f), 'utf8').replace(/\r\n/g, '\n'); if (cut) s = s.slice(0, s.indexOf(cut));
   if (f === 'chunks.js' && terms.length) s = s.replace('  m.lqSky = occ;\n }\n return m;', `  m.lqSky = occ;\n }\n m.T = { ${terms.join(', ')} };\n return m;`);
   if (f === 'chunks.js') for (const [a, b] of patch) { if (!s.includes(a)) throw new Error('patch: not in chunks.js: ' + a); s = s.replace(a, b); }
+  for (const [a, b] of own) { if (!s.includes(a)) throw new Error('patch: not in ' + f + ': ' + a); s = s.replace(a, b); }
   s = s.replace(/^import [^;]*;\n/gm, '').replace(/^export /gm, '').replace(/\.onFrameUpdate/g, '.onRenderUpdate');
   /* the stand-ins are plain arguments (a `with` over a Proxy made every loop of the source ten times slower: 30 s of start) */
   const all = { ...base, ...extra }, names0 = Object.keys(all).filter(k => /^[A-Za-z_$][\w$]*$/.test(k) && !/^(if|return|switch|default|var|let|const|function|class|new|in|do|for|while|break|continue|this|typeof|void|delete|try|catch|throw|case|else|null|true|false|enum|export|import|super|extends|yield|await|static|with)$/.test(k));
@@ -61,7 +65,7 @@ export async function world(root, { con, scene, terms = [], photo = false, patch
  const RP = load('riverPaint.js', 'riverNodes, pixelM, prep: () => { tex ??= makeTex(); bake(); return tex; }', {});
  const rtex = RP.prep();
  const FT = load('farShadow.js', 'farTreeShadow', {});
- const CK = load('chunks.js', 'groundNodes, prep: () => { wxu.value = macro.world.wx; wzu.value = macro.world.wz; shTex ??= shadowTex(); fillShadow(shTex.image.data); grTex ??= gradTex(); fillGrad(); fnTex ??= fineTex(); fillFine(); return { shTex, grTex, fnTex }; }', { riverNodes: RP.riverNodes, pixelM: RP.pixelM, farTreeShadow: FT.farTreeShadow, farCrown: CV.farCrown }, '\nlet ctx = null;');
+ const CK = load('chunks.js', 'groundNodes, prep: () => { wxu.value = macro.world.wx; wzu.value = macro.world.wz; shTex ??= shadowTex(); fillShadow(shTex.image.data); grTex ??= gradTex(); fillGrad(); fnTex ??= fineTex(); fillFine(); return { shTex, grTex, fnTex }; }, fineT, rockT, topU, macroBright, TR_ROCK', { riverNodes: RP.riverNodes, pixelM: RP.pixelM, farTreeShadow: FT.farTreeShadow, farCrown: CV.farCrown }, '\nlet ctx = null;');
  const tex = CK.prep();
  for (let i = 0; i < map.length; i++) if (i & 3) tex.shTex.image.data[i] = map[i];
  texDirty(tex.shTex);
@@ -70,7 +74,13 @@ export async function world(root, { con, scene, terms = [], photo = false, patch
  const rv = RP.riverNodes(PW.add(tsl.vec3(pw.wx, 0, pw.wz)));
  const river = compile({ water: rv.water }); /* the streams alone: fast */
  const run = compile({ col: m.colorNode, nrm: m.normalNode, water: rv.water, paint: rv.paint, ...m.T });
- return { g, S, W, cache: cf.replace('canopy', 'chunks').replace('.bin', ''), crowns, LOD, LOOK, CROWNS: CV.CROWNS, sun, map, tex, rtex, ground: CK.groundNodes, run, river, TR, FCO: FCo, camP, nodes: run.size, CM: CV.CM, wx: pw.wx, wz: pw.wz };
+ /* the far ring (ring.js): its mesh and look() from its own source; hz: horizon.js horizonGrid; patch as above, in ring.js */
+ const ring = async (hz, rp = []) => {
+  const HZ = await U('horizon.js'), TG = await U('tracerGround.js'), mac = { ...macro, hz }, V = Object.assign(Object.create(T), { Mesh: class extends THREE.Mesh { constructor(q) { super(q); } } }), mat = class { constructor(o) { Object.assign(this, o); } };
+  V.MeshBasicNodeMaterial = V.MeshPhysicalNodeMaterial = mat;
+  return load('ring.js', 'ringLook, ringPT, made: () => { sc = { add() {} }; build(); return mesh.geometry; }, RAD', { THREE: V, macro: mac, tMix: tsl.mix, onHorizon: noop, ...HZ, fineT: CK.fineT, rockT: CK.rockT, topU: CK.topU, macroBright: CK.macroBright, TR_ROCK: CK.TR_ROCK, vn: H.vn, canopyCol: CV.canopyCol, farCrown: CV.farCrown, FOGC: uni(1), S: { sun: SUN, world: W }, tangents: TG.tangents, skyShare: uni(1), attribute: (n, t) => input(n, +t?.at(-1) || 1) }, null, rp);
+ };
+ return { ring, g, S, W, FS, edge: RN.riverEdge(g.rl, pw.wx, pw.wz), cache: cf.replace('canopy', 'chunks').replace('.bin', ''), crowns, LOD, LOOK, CROWNS: CV.CROWNS, sun, map, tex, rtex, ground: CK.groundNodes, run, river, TR, FCO: FCo, camP, nodes: run.size, CM: CV.CM, wx: pw.wx, wz: pw.wz };
 }
 /* a pinhole camera as Live's (three.js PerspectiveCamera.setFocalLength on its 35 mm wide film, 3:2) */
 export function camera(w, o, t, focal, W, H) {
@@ -136,10 +146,14 @@ export function splat(w, c, M, b, lit = 0.62) {
   const k = ix + ',' + iz; if (!recs.has(k)) recs.set(k, stored(path.join(w.cache, k), () => buildChunk(w.W, w.S, ix, iz))); use.push(recs.get(k));
  }
  let nt = 0;
+ if (w.FS && !b.full && !b.noCards) nt += drawCards(w, w.FS, c, b, lit); /* the far stands, under the single trees */
+ if (b.noTrees) return nt;
  for (const { rec, frac } of b.full ? use.map(rec => ({ rec, frac: 1 })) : plan(use, { x: c.o[0], z: c.o[2] }, null).values()) for (let s = 0; s < rec.counts.length; s++) { const con = s < 3 || s > 16, al = con ? 0.9 : 0.45, col = con ? TREE : BARE; for (let i = rec.start[s], e = i + Math.ceil(rec.counts[s] * frac); i < e; i++) {
   const X = rec.data[i * 4], Y = rec.data[i * 4 + 1], Z = rec.data[i * 4 + 2], d = Math.hypot(X - c.o[0], Z - c.o[2]); if (d > F[1] && !b.full) continue;
   const t = Math.min(1, Math.max(0, (d - F[0]) / (F[1] - F[0]))), fade = b.full ? 1 : 1 - t * t * (3 - 2 * t), T = w.crowns[s], h = Math.floor(rec.data[i * 4 + 3] / 512) / 600 * T.H, a = c.proj([X, Y, Z]), p = c.proj([X, Y + h * T.w.length / 10, Z]), px = c.pix(a[2]), sl = 0.88 + 0.24 * (((rec.data[i * 4 + 3] % 512) * 0.6180339 + 0.31) % 1), el = (c.o[1] - Y) / Math.hypot(d, c.o[1] - Y), wp = T.w.map(v => (v * sl * h) / px), mw = Math.max(...wp);
   if (a[0] < b.x0 - 9 || a[0] > b.x0 + b.cw + 9 || a[1] < b.y0 - 9 || p[1] > b.y0 + b.ch + 9) continue; nt++;
+  if (w.real && !con) { nt--; continue; } /* a scene with pines alone has no bake for the others: they are not drawn there */
+  if (w.real) { drawPine(w, b, s, a, p, h, (rec.data[i * 4 + 3] % 512) / 512, el, d, fade, lit); continue; } /* w.real: the bakes themselves, not cones (standCards.mjs) */
   /* each tenth of the height is a disc seen under the view's elevation: the outline is the widest of the ellipses that cross the pixel row */
   const n = wp.length, dy = (a[1] - p[1]) / n;
   for (let y = Math.max(b.y0, Math.floor(p[1] - mw * el)); y <= Math.min(b.y0 + b.ch - 1, a[1] + mw * el); y++) {
@@ -148,7 +162,7 @@ export function splat(w, c, M, b, lit = 0.62) {
    if (!mx) continue;
    for (let x = Math.max(b.x0, Math.floor(a[0] - mx - 1)); x <= Math.min(b.x0 + b.cw - 1, a[0] + mx + 1); x++) {
     let cv = 0; for (let r = 0; r < SR; r++) cv += Math.min(1, 2 * hs[r], Math.max(0, hs[r] - Math.abs(x + 0.5 - a[0]) + 0.5)); cv *= (fade * al) / SR; const k = (y - b.y0) * b.cw + x - b.x0;
-    if (b.dep[k] < a[2] * 0.98) continue; for (let q = 0; q < 3; q++) b.img[k * 3 + q] += (col[q] * lit - b.img[k * 3 + q]) * cv;
+    if (b.dep[k] < a[2] * 0.98) continue; if (b.sky && b.dep[k] > 1e8) { b.sky[k * 2] = 1 - (1 - b.sky[k * 2]) * (1 - cv); b.sky[k * 2 + 1] = a[2]; } for (let q = 0; q < 3; q++) b.img[k * 3 + q] += (col[q] * lit - b.img[k * 3 + q]) * cv;
    }
   }
  } }

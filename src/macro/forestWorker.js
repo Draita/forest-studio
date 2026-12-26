@@ -4,6 +4,7 @@ import { withAt } from './height.js';
 import { riverEdge } from './riverNear.js';
 import { buildChunk } from './forestCore.js';
 import { canopyRows } from './canopy.js';
+import { buildTile } from './farStandsCore.js';
 
 let W, S, E;
 self.onmessage = ({ data: m }) => {
@@ -16,6 +17,11 @@ self.onmessage = ({ data: m }) => {
  if (m.st) {
   const canopy = canopyRows(W, S, m.st, m.j0, m.j1);
   self.postMessage({ canopy, st: m.st, j0: m.j0, gen: m.gen }, [canopy.buffer]);
+  return;
+ }
+ if (m.stand) {
+  const stand = buildTile(W, S, E, m.slice, m.ix, m.iz);
+  self.postMessage({ stand, gen: m.gen }, [stand.data.buffer]);
   return;
  }
  const r = buildChunk(W, S, m.ix, m.iz, E);

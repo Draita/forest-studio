@@ -26,9 +26,11 @@ export const farForest = (p, d, clip) => { /* clip(t): the clip position of the 
 };
 export const FOREST_TINT = vec3(0.21, 0.29, 0.44); /* the forest's share of the sky colour: sRGB 45 55 70 against the sky 100 102 104 in the photo */
 /* the canopy cover (0..1, 8 m texels) of the stand at a scene xz, bilinear by hand from four texel loads: no sampler (the crown materials sit near the 16 limit). The closed-stand measure of the crown bounce (skybake.js) */
-export const coverAt = xz => {
+export const coverAt = xz => worldAt(xz).g;
+/* the same for all of the map (R the mountains' sun shadow, G cover) */
+export const worldAt = xz => {
  const q = xz.add(FE.off), u = q.x.add(CM.HALF).div(CM.CELL).sub(0.5).clamp(0, CM.N - 1.001), v = q.y.add(CM.HALF).div(CM.CELL).sub(0.5).clamp(0, CM.N - 1.001),
   i = u.floor(), j = v.floor(), fx = u.sub(i), fz = v.sub(j),
-  at = (a, b) => { const n = textureLoad(dummy, ivec2(i.add(a), j.add(b))); FE.loads.push(n); return n.g; };
+  at = (a, b) => { const n = textureLoad(dummy, ivec2(i.add(a), j.add(b))); FE.loads.push(n); return n; };
  return mix(mix(at(0, 0), at(1, 0), fx), mix(at(0, 1), at(1, 1), fx), fz);
 };

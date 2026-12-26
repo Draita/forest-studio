@@ -40,7 +40,7 @@ scope.positionWorld = Mk('positionWorld', []);
 for (const k of ['normalWorld', 'cameraPosition', 'cameraViewMatrix', 'materialColor', 'materialNormal', 'materialClearcoat']) scope[k] = Mk(k, []);
 scope.Fn = f => (...args) => { const out = f(...args); return out; };
 scope.If = (cond, f) => { gates.push(cond); try { f(); } finally { gates.pop(); } return { ElseIf() { return this; }, Else() {} }; };
-scope.FAR = LOD.canopy; scope.CL = LOD.canopyLook; scope.TR_ROCK = 0.5; scope.NOREL = false; scope.HALF = 5000; scope.CELL = 20; scope.FCELL = 5; scope.NF = 2001; scope.N = 501;
+scope.FAR = LOD.canopy; scope.CL = LOD.canopyLook; scope.TR_ROCK = 0.5; scope.NOREL = false; scope.STANDS = !process.env.NOSTANDS; scope.LOD = LOD; scope.HALF = 5000; scope.CELL = 20; scope.FCELL = 5; scope.NF = 2001; scope.N = 501;
 scope.THREE = new Proxy({}, { get: () => function () { return Mk('three', []); } });
 const ext = ['wxu', 'wzu', 'rockT', 'grTex', 'fnTex', 'topU', 'shTex', 'shadowTex', 'gradTex', 'fineTex', 'riverNodes', 'floorNodes', 'shade', 'slopeF', 'mapUV', 'CRU', 'CSNOW', 'SNOWT', 'sssN', 'groundNodes'];
 scope.riverNodes = () => ({ water: Mk('river', []), ice: Mk('river', []), paint: Mk('river', []), nrm: Mk('river', []), rough: Mk('river', []), col: Mk('river', []) });

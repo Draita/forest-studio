@@ -26,6 +26,8 @@ import { footBegin, footAdd, footEnd } from './footTex.js';
 import { footData, lineTSL, grainTSL, WIND as FWIND, SNOWC, RING } from './treeFoot.js';
 import { casterOf, castersReady, castSun, keep as keepCasters, CAST_LAYER } from './shadowCast.js';
 import { floorTrees } from './floor.js';
+import { farStands, standsMat } from './farStands.js';
+import { CardMaterial, ORDER } from './cardMat.js';
 import { NS, keyOf, order, plan, LRU, Streamer, freezeWindowTrees as freeze } from './forestCore.js';
 
 const CAP = 48000, // instances per shape buffer (16 B each)
@@ -433,7 +435,7 @@ function impMatFor(s) {
   tierAmt = smoothstep(0.9, 0.5, vw.y).mul(smoothstep(0.22, 0.55, ax)), // the V cut is for a side view: it fades out looking down, and never crosses the crown's middle
   cov = cov0, // spruce: the bake of the real tree already has its gaps
   tint = kd === 0 ? mix(tone, r.mul(0.3).add(0.85), U.spr).mul(vec3(1, 1, 1)) : r.mul(0.3).add(0.85).mul(vec3(r2.mul(0.08).add(0.96), 1, float(1.04).sub(r2.mul(0.08)))), // per-tree tint, like the window's instance colours
-  mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
+  mat = new CardMaterial();
  // spruce: the 128 px bake cell loses about 7 % of the crown's width at the twig tips (measured near 44.3 vs impostor 41 of 128), so the card is 7 % wider
  mat.positionNode = placed(ctr.add(rw.mul(positionLocal.x.mul(U.Rw).mul(2).mul(sc).mul(slend).mul(kd === 0 ? mix(float(1), float(1.07), U.spr) : 1))).add(uw.mul(positionLocal.y.sub(0.5).mul(U.R).mul(2).mul(sc))).add(vec3(sin(yaw).negate(), 0, cos(yaw)).mul(sin(leanA)).mul(positionLocal.y.sub(0.5).mul(U.R).mul(2).mul(sc).mul(uw.y).add(U.yc.mul(sc)).max(0))));
  const cb0 = A.rgb.div(A.a.max(1e-3)).mul(tint),
@@ -457,7 +459,7 @@ function impMatFor(s) {
  }
  /* per tree, on the map: a card tilted at the camera has pixels nearer and farther than its tree, and drew half of itself over the real mesh */
  const dT = inst.xz.sub(cameraPosition.xz).length();
- mat.opacityNode = fadeIn.and(above).and(mix(float(2), smoothstep(8, 30, dist), U.win).greaterThan(ign())).and(dT.greaterThan(U.cut)).and(cov.mul(farOut()).greaterThan(kd === 0 ? ign() : /* a conifer: its baked alpha is the coverage (the mips keep it), hashed at every distance: a fixed cut of a lifted alpha made the crown hard-edged balls */ mix(float(0.3), ign(), smoothstep(300, 1000, dist)))).select(1, 0); // spruce: the bake alpha is the spray coverage (MSAA), so it is a probability at every distance (a fixed 0.3 cut kept only the solid trunk)
+ mat.maskNode = fadeIn.and(above).and(mix(float(2), smoothstep(8, 30, dist), U.win).greaterThan(ign())).and(dT.greaterThan(U.cut)).and(cov.mul(farOut()).greaterThan(kd === 0 ? ign() : /* a conifer: its baked alpha is the coverage (the mips keep it), hashed at every distance: a fixed cut of a lifted alpha made the crown hard-edged balls */ mix(float(0.3), ign(), smoothstep(300, 1000, dist)))); // spruce: the bake alpha is the spray coverage (MSAA), so it is a probability at every distance (a fixed 0.3 cut kept only the solid trunk)
  mat.alphaTest = 0.5;
  mat.normalNode = cameraViewMatrix.mul(vec4(kd === 0 ? nW.add(toCam().mul(0.35)) : nW.mul(0.3).add(toCam().mul(0.7)).add(vec3(0, 0.25, 0)), 0)).xyz.normalize(); /* twigs average to a normal that says nothing: bare crowns take the side you see */
  mat.name = 'macroTreesImp';
@@ -683,6 +685,11 @@ function silMat(s) {
  mat.visible = !pines;
  return mat;
 }
+/* the bake a tree of a far group is drawn from (farStands.js): its own shape's, else another of its kind, else any conifer's */
+const standTree = s => {
+ const e = IMP[s] ?? IMP.find((o, i) => o && kindOf(i) === kindOf(s)) ?? IMP.find((o, i) => o && kindOf(i) === 0);
+ return e ? { rt: e.rt, U: e.mat.userData.U, kd: e.mat.userData.kd } : null;
+};
 const matOf = s => (IMP[s] && !globalThis.fs?.noMacroImp ? IMP[s].mat : silMat(s)); // fs.noMacroImp (console): the old silhouettes, for before / after views
 function makeMesh(s) {
  const mat = matOf(s),
@@ -695,6 +702,7 @@ function makeMesh(s) {
  const m = new THREE.Mesh(g, mat);
  m.frustumCulled = false; // culling is per chunk, on the CPU
  m.userData.noTrace = true; // raster only: the path tracer never sees macro trees
+ m.renderOrder = ORDER.trees;
  m.name = 'macro-trees-' + s;
  ST.scene.add(m);
  return (shapes[s] = m);
@@ -1153,6 +1161,7 @@ function reset() {
  ST.done = [];
  for (const k of [...sm.act.keys()]) sm.drop(k);
  lru.clear();
+ farStands.reset();
  const S = macro.S;
  if (!S || !macro.world?.on) {
   /* world off: the workers (each holds a sampler over the grid) go; the next publish starts new ones */
@@ -1168,7 +1177,7 @@ function reset() {
   const n = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 4) - 2));
   ST.workers = [...Array(n)].map(() => {
    const w = new FW();
-   w.onmessage = ({ data }) => ((w.busy = false), !data.canopy ? ST.done.push(data) : data.gen === CMJ.gen && CMJ.job?.put(data.st, data.j0, data.canopy));
+   w.onmessage = ({ data }) => ((w.busy = false), data.stand ? data.gen === ST.gen && farStands.put(data.stand) : !data.canopy ? ST.done.push(data) : data.gen === CMJ.gen && CMJ.job?.put(data.st, data.j0, data.canopy));
    return w;
   });
  }
@@ -1185,6 +1194,7 @@ export const macroForest = {
  init(scene, renderer) {
   ST.scene = scene;
   ST.R = renderer;
+  farStands.init({ scene, R: renderer, quad, placed, ign, kindOf, HG, fig: FIG, dirs: [...Array(HG * HG)].map((_, k) => [k % HG, (k / HG) | 0, hemiDir(k % HG, (k / HG) | 0).y]), treeOf: standTree, sig: () => 'a' + [0, 1, 17, 3, 6, 9].map(s => standTree(s)?.rt[0].texture.id ?? '-').join() });
   onMacro(reset);
   reset();
  },
@@ -1219,6 +1229,13 @@ export const macroForest = {
     w.postMessage({ st, j0, j1, gen: CMJ.gen });
     continue;
    }
+   /* the far stands' tiles, once the map is whole: when no chunk waits, or every third job */
+   const F = !ST.q.length || ++ST.n % 3 === 0 ? farStands.next() : null;
+   if (F) {
+    w.busy = true;
+    w.postMessage({ ...F, gen: ST.gen }, [F.slice.buffer]);
+    continue;
+   }
    if (!ST.q.length) continue;
    const c = ST.q.shift();
    ST.inflight.set(keyOf(c.ix, c.iz), ST.gen);
@@ -1235,6 +1252,7 @@ export const macroForest = {
   nearUpdate(cp, Math.atan2(dir.x, dir.z), sy.written + sy.freed > 0 || sy.compacted);
   busy ||= dirty.size > 0;
   busy ||= takeBakes();
+  if (farStands.update(cp, planes, macro.world.wx, macro.world.wz, busy)) busy = true; /* their picture waits for the bakes */
   this.flush();
   this.ms = performance.now() - t0;
   return busy || ST.inflight.size > 0 || ST.q.length > 0 || !!CMJ.job;
@@ -1262,10 +1280,11 @@ export const macroForest = {
  /* the path tracer walks the scene: impostors stay out of its BVH (hidden while it builds) */
  trace(on) {
   ST.tracing = on;
+  farStands.trace(on);
   shapes.forEach((h, s) => (h.visible = !on && sm.slots[s].end > 0));
   NEAR.forEach(n => nearMeshes(n).forEach(im => (im.visible = !on && im.count > 0)));
   shadowDirty();
  }
 };
 /* test only (tools/graph/macro-limits-check.mjs builds these materials in node to count what the graphics card limits see); the app does not use it */
-export const matProbe = { HV, snowNear, footNear, footGeo, midMat, makeMat, quad: () => quad };
+export const matProbe = { HV, snowNear, footNear, footGeo, midMat, makeMat, quad: () => quad, standsMat: () => standsMat({ placed, ign }, texture(new THREE.Texture()), texture(new THREE.Texture())) };

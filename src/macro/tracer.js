@@ -1,7 +1,7 @@
 /* The macro world in Render mode. The raster meshes (chunks.js pool, ring.js) stay out of the tracer: compiled into its kernels, their ground rule (~100 noise calls) took minutes and ran the GPU
    out of memory. While it traces, the same camera quadtree stands in as two plain meshes, with the ground colour (snow, rock, rivers, far canopy) drawn top-down by the rasterizer into two maps:
    NEAR m round the camera and the whole 10 km. The same pass writes the ground rule's normal into a second map (packNormal, tracerNormal.js), so the beds, joints and snow forms of Live reach the tracer too. The maps share the chunks' uv (0.5 + x / 900, 0.5 - z / 900), which the window ground and the river's banks also have: they are cut along the bands' borders and wear the same maps (tracerWindow.js).
-   The far ring (ring.js) gets two maps of its own the same way; the forest is real instanced trees (forestPT.js) to the canopy's edge, forest colour on the ground past it. Not drawn: the rock blocks. Only for a real render: the Live GI build also runs cardMats(true) and must not pay for this. */
+   The far ring (ring.js) gets maps of its own the same way, by distance where it is seen (ringPlan.js); the forest is real instanced trees (forestPT.js) to the canopy's edge, forest colour on the ground past it. Not drawn: the rock blocks. Only for a real render: the Live GI build also runs cardMats(true) and must not pay for this. */
 import * as THREE from 'three/webgpu';
 import { uniform, attribute, cameraViewMatrix, cameraWorldMatrix, faceDirection, mrt, normalWorld, normalWorldGeometry, output, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { snowMat, sunU } from '../snowmat.js';
@@ -19,6 +19,7 @@ import { splitSeen } from './tracerCells.js';
 import { sharpRule } from './bakeSharp.js';
 import { planSteep, faceData, growPositions, CUT, PAD } from './tracerSteep.js';
 import { ringPT, ringBake, RSPLIT } from './ring.js';
+import { ringPlan, REST_PX } from './ringPlan.js';
 import { treesOn, treesOff } from './forestPT.js';
 import { rocksPT, rocksPTOff } from './rockMesh.js';
 import { floorUpdate } from './floor.js';
@@ -324,9 +325,9 @@ function dropSteep(g, cam = null, L = 0) {
 }
 
 /* the ground colour of these geometries over the square (x0, z0, size), from above */
-function bake(R, geos, x0, z0, size, mat = bakeMat, PX = 4096, sizeZ = size, PXz = PX, half = false, sharp = false) { /* sharp: the maps of what is in the picture (sharpened) */
+function bake(R, geos, x0, z0, size, mat = bakeMat, PX = 4096, sizeZ = size, PXz = PX, half = false, sharp = false) { /* half: the normal at half the size, null: none is kept; sharp: the maps of what is in the picture (sharpened) */
  texel.value = size / PX;
- const tg = target(PX, PXz, mat === bakeMat), { free } = tg;
+ const tg = target(PX, PXz, true), { free } = tg;
  let { rt } = tg;
  const cam = new THREE.OrthographicCamera(-size / 2, size / 2, sizeZ / 2, -sizeZ / 2, 1, 20000), sc = new THREE.Scene();
  cam.position.set(x0 + size / 2, 10000, z0 + sizeZ / 2);
@@ -341,7 +342,7 @@ function bake(R, geos, x0, z0, size, mat = bakeMat, PX = 4096, sizeZ = size, PXz
  R.toneMapping = THREE.NoToneMapping;
  R.setClearColor(0xffffff, 1);
  /* in small tiles, each its own submit: one 16 Mpx pass of this rule can outlast the GPU watchdog (device lost) */
- const T = 8, q = PX / T, qz = PXz / T, ac = R.autoClear;
+ const T = [1, 2, 4].find(t => PX * PXz <= t * t * 262144) ?? 8, q = PX / T, qz = PXz / T, ac = R.autoClear;
  R.autoClear = false;
  rt.scissorTest = true;
  for (let i = 0; i < T * T; i++) {
@@ -359,7 +360,8 @@ function bake(R, geos, x0, z0, size, mat = bakeMat, PX = 4096, sizeZ = size, PXz
  R.toneMapping = pt;
  free();
  if (sharp) rt = sharpened(R, rt);
- const nm = mat === bakeMat ? normalOf(R, rt, half) : null;
+ if (half === null) dropNormal(R, rt);
+ const nm = half === null ? null : normalOf(R, rt, half);
  for (const t of [rt.texture, nm?.tex]) if (t) (t.repeat.set(900 / size, -900 / sizeZ) /* row 0 = z0 (north) */, t.offset.set((-450 - x0) / size, (450 - z0) / sizeZ));
  return { rt, nm };
 }
@@ -452,18 +454,26 @@ function build(R, cam, W) {
   if (far) tiles.push({ mesh: far });
  }
  tiles.push(...sp.out); /* the steep patches */
- /* the ring: 8 m texels to 16 km, 29 m past it */
- const c = [macro.world.wx, macro.world.wz].map(v => -v), far = macro.hz ? ringPT() : null;
- ringMat ??= ringBake(eye);
- far?.forEach((g, i) => {
-  const h = i ? 60000 : RSPLIT, { rt } = bake(R, [g], c[0] - h, c[1] - h, 2 * h, ringMat), mesh = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.9, specularIntensity: SPEC, side: THREE.DoubleSide }));
-  mesh.name = 'horizonTracer' + i;
-  tiles.push({ mesh, rt });
- });
+ /* the ring past 5 km: what is seen in bands of distance with a normal and about a texel a pixel, the rest in two small maps (ringPlan.js) */
+ const rg = macro.hz ? ringPT() : null, cx = -macro.world.wx, cz = -macro.world.wz;
+ let ringT = null;
+ if (rg) {
+  ringMat ??= packNormal(ringBake(eye));
+  const P = rg.attributes.position.array, rp = (ringT = ringPlan(P, rg.attributes.normal.array, rg.index.array, p, vis, Wp, { split: RSPLIT, cx, cz, fwd: B.fwd })), add = (index, q, name) => {
+   const g = new THREE.BufferGeometry();
+   for (const k of ['position', 'normal', 'uv', 'tangent']) g.setAttribute(k, rg.attributes[k]);
+   g.setIndex(new THREE.BufferAttribute(index, 1));
+   const mesh = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ map: q.rt.texture, normalMap: q.nm?.tex ?? null, roughness: 0.9, specularIntensity: SPEC, side: THREE.DoubleSide }));
+   mesh.name = name;
+   tiles.push({ mesh, ...q });
+  };
+  rp.bands.forEach((b, i) => add(b.index, bake(R, [rg], b.x0, b.z0, b.x1 - b.x0, ringMat, b.pw, b.z1 - b.z0, b.ph, false, true), 'horizonTracerBand' + i));
+  rp.rest.forEach((ix, i) => { const h = i ? 60000 : RSPLIT; if (ix.length) add(ix, bake(R, [rg], cx - h, cz - h, 2 * h, ringMat, REST_PX[i], 2 * h, REST_PX[i], null), 'horizonTracer' + i); });
+ }
  for (const { mesh } of tiles) mesh.geometry = shared(mesh.geometry); /* the tracer keeps 48 bytes a vertex: the bands, the window's ground and the steep patches had three to a triangle */
  gs.forEach(g => g.dispose()); /* the bakes are done: their vertex buffers on the graphics card go, the tracer reads the arrays */
  /* for the checks and the log: the colour texels, the normals' memory with the tracer's own copy of them, and the time the call took (the card works on after it) */
- macro.ptPlan = { ...(bands ? { bands: bands.bands.length, texels: bands.texels, mb: (bands.texels * 4) / 1048576, ratio: bands.ratio, k: bands.k } : { bands: 0 }), normalMB: (nrm.texels * 8) / 1048576, halved: nrm.half.filter(Boolean).length, chunks: sel.length, splits: split.splits, ms: performance.now() - t0 };
+ macro.ptPlan = { ...(bands ? { bands: bands.bands.length, texels: bands.texels, mb: (bands.texels * 4) / 1048576, ratio: bands.ratio, k: bands.k } : { bands: 0 }), normalMB: (nrm.texels * 8) / 1048576, halved: nrm.half.filter(Boolean).length, chunks: sel.length, splits: split.splits, ring: ringT && { bands: ringT.bands.length, mb: (ringT.texels * 16) / 1048576, k: ringT.k }, ms: performance.now() - t0 };
  console.info(`macro render ground: ${sel.length} chunks (${split.splits} split for steep rock in view), ${macro.ptPlan.bands} bands, normals ${macro.ptPlan.normalMB.toFixed(0)} MB with the tracer's copy (${macro.ptPlan.halved} at half size), ${(macro.ptPlan.ms / 1000).toFixed(1)} s`);
 }
 
