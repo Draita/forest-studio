@@ -1,9 +1,10 @@
-/* node tools/graph/macro-farstands-check.mjs [--break cover|foot|river|gap|rank|bare|box] : the far stands' cards (src/macro/farStandsCore.js) on the Mountain Valley map, no GPU (aerialGround.mjs builds the world, standCards.mjs runs the app's own plan and vertex nodes).
+/* node tools/graph/macro-farstands-check.mjs [--break cover|foot|river|gap|rank|bare|box|tone] : the far stands' cards (src/macro/farStandsCore.js) on the Mountain Valley map, no GPU (aerialGround.mjs builds the world, standCards.mjs runs the app's own plan and vertex nodes).
    1. the same tiles twice; 2. the cards of four views under the cap; 3. their crowns against the canopy map over 300 m cells of mixed terrain; 4. none on rock or in a river; 5. feet on the ground; 6. single trees + cards + paint across the hand-over;
    7. the plan (which cards are sent) covers every card the shader shows.
    8. the atlas, composed from the real pines baked on the processor (pineBake.mjs): the groups are whole, as bright as the trees they are made of, and inside their cards.
+   9. the tone at the hand-over, from photographs on the graphics card.
    --break spoils one thing on purpose: the check has to fail then. */
-import { world, camera, heights } from './aerialGround.mjs';
+import { world, camera, heights, appShow, APP } from './aerialGround.mjs';
 import { tilesOf, planesOf, cards, realFrame, pines } from './standCards.mjs';
 const broken = process.argv.includes('--break') ? process.argv[process.argv.indexOf('--break') + 1] : null;
 const w = await world(new URL('../..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'), { terms: ['paintT'] }), F = w.FS, M = heights(w), { CM } = w, SD = F.SD;
@@ -102,6 +103,13 @@ const VIEWS = { k: [[0, 60, 0], [-67, 240, -2275], 35], v: [[0, 420, 0], [-800, 
  ok('the groups are whole', whole[0] >= 0.5 && whole[1] >= 0.25, `at least ${(whole[0] * 100).toFixed(0)} % of a group's pixels are opaque in the atlas (50), ${(whole[1] * 100).toFixed(0)} % at a quarter of its size (25)`);
  ok('as bright as the single trees', Math.abs(tone - 1) <= 0.1, `closed stands ${((tone - 1) * 100).toFixed(1)} % from the baked pines' mean (10)`);
  ok('inside their cards', out[0] <= 0.005, `at most ${(out[0] * 100).toFixed(2)} % of a group${out[1]} lies outside the card (0.5)`);
+}
+/* 9: what the photographs of the first closed groups showed (scenes k and v, linear, on the screen): cards without SD.light, single trees beside them. Another light or bake needs new photographs */
+{
+ APP.air = 0;
+ const f = x => appShow([x, x, x], 0)[1], inv = y => { let a = 0, b = 1; for (let i = 0; i < 40; i++) { const m = (a + b) / 2; if (f(m) < y) a = m; else b = m; } return a; },
+  l = d => (broken === 'tone' ? 1 : F.farTone(d)[1]), r = [[0.0398, 0.0659], [0.0363, 0.0592]].map(([c, s]) => [f(inv(c) * l(1900)) / s - 1, f(inv(c) * l(5000)) / s - 1]);
+ ok('the tone of the hand-over', r.every(q => Math.abs(q[0]) <= 0.05 && q[1] >= q[0]), `the cards against the single trees on the screen: k ${(r[0][0] * 100).toFixed(1)} %, v ${(r[1][0] * 100).toFixed(1)} % (5); 5 km off k ${(r[0][1] * 100).toFixed(1)} %, v ${(r[1][1] * 100).toFixed(1)} % (no darker)`);
 }
 console.log(bad ? `${bad} FAILED` : 'macro-farstands ok');
 process.exitCode = bad ? 1 : 0;

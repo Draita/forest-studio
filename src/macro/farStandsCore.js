@@ -81,6 +81,12 @@ export function groupTrees(v, e, { bake, near, HG }) {
  });
 }
 
+/* the cards' light against the single trees': SD.light [at the hand-over, far off, from m, to m]; SD.haze = the colour of the far end. dist: a number or a node (T = three/tsl) */
+export const farTone = (d, T) => {
+ const [a, b, m0, m1] = SD.light;
+ if (T) return T.mix(T.vec3(a), T.vec3(...SD.haze.map(c => c * b)), T.smoothstep(m0, m1, d));
+ return SD.haze.map(c => a + (c * b - a) * ss(m0, m1, d));
+};
 /* ---- a card: [x, y, z, w]. x and z in quarters of a metre, their rest (0..1 over a quarter metre) carries two random numbers: x a tone, z the rank (cards leave by rank as the distance grows). w, an integer below 2^23: size 5 bits | mirrored 1 |
    group 3 | slope along x 7 | slope along z 7 */
 export const pack = { q: 4, k0: SD.scale[0], k1: SD.scale[1], g: 1.27 };

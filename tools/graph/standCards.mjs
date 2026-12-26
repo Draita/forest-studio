@@ -53,6 +53,8 @@ const halves = l => { while (l.at(-1).W > 4 && l.at(-1).H > 4) { const p = l.at(
 /* ---- the real thing: the pines the app bakes (pineBake.mjs, a few seconds, kept in the temp folder under its sources' hash) */
 const PINE = ['Pine Medium', '0.45'];
 /* the share of the bakes' cover that is left in a Live picture: fitted on the far slopes of two photographs of the first version (bare trees on the cards). The needles of this bake close better than the app's do on the screen */
+/* what a card is darker on the graphics card than here, against single trees equal here: dense stands in the photographs of the first closed groups (0.040 on the screen against 0.066; 1.5 before the tone curve) */
+const CARD = 1 / 1.5;
 const THIN = +(process.env.THIN ?? 0.4);
 let baked = null;
 export function pines() {
@@ -128,14 +130,14 @@ export function drawCards(w, F, c, b, lit) {
   if (X0 > X1 || Y0 > Y1 || Math.abs(det) < 1e-6) continue;
   nt++;
   area += Math.abs(det);
-  const f0 = Math.min(1, Math.floor(L.f[i])), ft = L.f[i] - f0, A = [atlas[f0][L.v[i]], atlas[f0 + 1][L.v[i]]], lod = Math.min(A[0].length - 1, Math.max(0, Math.log2(Math.abs(L.box[i * 4 + 1] - L.box[i * 4]) * F.FRAME.w * PPM / Math.hypot(ax, ay)) - (w.real && !old ? 0.5 : 0))), l0 = Math.floor(lod), l1 = Math.min(A[0].length - 1, l0 + 1), lt = lod - l0, tone = F.SD.lift * (1 + F.SD.swing * (2 * L.tone[i] - 1));
+  const f0 = Math.min(1, Math.floor(L.f[i])), ft = L.f[i] - f0, A = [atlas[f0][L.v[i]], atlas[f0 + 1][L.v[i]]], lod = Math.min(A[0].length - 1, Math.max(0, Math.log2(Math.abs(L.box[i * 4 + 1] - L.box[i * 4]) * F.FRAME.w * PPM / Math.hypot(ax, ay)) - (w.real && !old ? 0.5 : 0))), l0 = Math.floor(lod), l1 = Math.min(A[0].length - 1, l0 + 1), lt = lod - l0, far = w.real && !old ? F.farTone(L.dist[i]).map(q => q * CARD) : [1, 1, 1], tone = F.SD.lift * (1 + F.SD.swing * (2 * L.tone[i] - 1));
   for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) {
    const k = (y - b.y0) * b.cw + x - b.x0; if (b.dep[k] < p[2] * 0.995) continue;
    const dx = x + 0.5 - p[0], dy = y + 0.5 - p[1]; let u = (dx * by - dy * bx) / det, v = (ax * dy - ay * dx) / det; if (u < 0 || v < 0 || u > 1 || v > 1) continue; u = L.box[i * 4] + u * (L.box[i * 4 + 1] - L.box[i * 4]); v = L.box[i * 4 + 2] + v * (L.box[i * 4 + 3] - L.box[i * 4 + 2]);
    o[0] = o[1] = o[2] = o[3] = 0;
    for (const [a, g] of [[A[0], 1 - ft], [A[1], ft]]) if (g > 0.01) { read(a[l0], u, v, o, g * (1 - lt)); if (lt) read(a[l1], u, v, o, g * lt); }
    if (sharp !== 1 && o[3] > 1e-3) { const a = Math.min(1, Math.max(0, (o[3] - 0.5) * sharp + 0.5)) / o[3]; for (let q = 0; q < 4; q++) o[q] *= a; } /* farStands.js opacityNode */
-   const s = L.show[i]; for (let q = 0; q < 3; q++) b.img[k * 3 + q] = b.img[k * 3 + q] * (1 - o[3] * s) + o[q] * s * tone * lit;
+   const s = L.show[i]; for (let q = 0; q < 3; q++) b.img[k * 3 + q] = b.img[k * 3 + q] * (1 - o[3] * s) + o[q] * s * tone * far[q] * lit;
    if (b.sky && b.dep[k] > 1e8) { b.sky[k * 2] = 1 - (1 - b.sky[k * 2]) * (1 - o[3] * s); b.sky[k * 2 + 1] = p[2]; } /* against the sky: how much, how far (the air in front of it) */
    if (b.own) b.own[k] = 1 - (1 - b.own[k]) * (1 - o[3] * s);
   }

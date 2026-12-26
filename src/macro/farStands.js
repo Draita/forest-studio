@@ -3,7 +3,7 @@
    Live only: hidden while the path tracer has the scene. localStorage noFarStands = 1 and a reload: no cards, the painted clumps instead (chunks.js STANDS) */
 import * as THREE from 'three/webgpu';
 import * as T from 'three/tsl';
-import { SD, GROUPS, ELEV, FRAME, MASS_HUE, groupTrees, cardNodes, planStands, tileOrder, coverSlice } from './farStandsCore.js';
+import { SD, GROUPS, ELEV, FRAME, MASS_HUE, groupTrees, cardNodes, planStands, tileOrder, coverSlice, farTone } from './farStandsCore.js';
 import { CM, CMJ } from './canopy.js';
 import { FE, worldAt } from './farEdge.js';
 import { treeSky, crownBounce } from './skybake.js';
@@ -98,7 +98,8 @@ export function standsMat(D, tC, tN) {
   a = varying(vec4(N.u, N.t, N.f, N.show)),
   b = varying(vec4(N.vw, N.side)),
   /* the sun shadow of the mountains, as the ground under the card has it (chunks.js shade), at the foot: a texel load, no sampler */
-  c = varying(vec3(N.tone, N.v, mix(shadowK, float(1), worldAt(inst.xz).r))),
+  c = varying(vec2(N.tone, N.v)),
+  tone = varying(farTone(N.dist, T).mul(mix(shadowK, float(1), worldAt(inst.xz).r))),
   q = a.xy,
   vw = b.xyz.normalize(),
   hd = vec2(vw.x, vw.z).length().max(1e-3),
@@ -116,7 +117,7 @@ export function standsMat(D, tC, tN) {
   hv = q.y.mul(FRAME.h).sub(FRAME.y).div(26).clamp(0, 1), /* height in the crowns */
   mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
  mat.positionNode = D.placed(N.pos);
- mat.colorNode = A.rgb.div(A.a.max(1e-3)).mul(c.x.mul(2).sub(1).mul(SD.swing).add(1)).mul(0.9 * SD.lift).mul(c.z).mul(treeSky(inst, hv)); /* 0.9: forest.js GAIN of the far impostors */
+ mat.colorNode = A.rgb.div(A.a.max(1e-3)).mul(c.x.mul(2).sub(1).mul(SD.swing).add(1)).mul(0.9 * SD.lift).mul(tone).mul(treeSky(inst, hv)); /* 0.9: forest.js GAIN of the far impostors */
  mat.emissiveNode = crownBounce(mat.colorNode, hv);
  mat.normalNode = cameraViewMatrix.mul(vec4(nW.add(vec3(vw.x, 0, vw.z).mul(0.35)), 0)).xyz.normalize();
  /* inside a group everything is whole; its outline goes from nothing to whole within about a pixel */
