@@ -38,7 +38,7 @@ export async function world(root, { con, scene, terms = [], photo = false, patch
  let map; if (fs.existsSync(cf)) map = new Uint8Array(fs.readFileSync(cf)); else fs.writeFileSync(cf, map = job());
  /* the camera's constants (set by view()) */
  const cam = view, camP = tsl.uniform(new THREE.Vector3());
- const T = Object.create(THREE); T.TextureLoader = class { load(u) { const pic = photo && /rock/.test(u) && photoOf(path.join(root, 'assets', u), /cliff_pack/.test(u)); if (pic) return { image: pic, generateMipmaps: true }; return { image: null, stub: /nor_pack/.test(u) ? [0.5, 0.5, 0.6, 1] : /pack/.test(u) ? [0.277, 0.2773, 0.5, 1] : [0.5, 0.5, 1, 1] }; } };
+ const T = Object.create(THREE); T.TextureLoader = class { load(u) { const pic = photo && (photo === 'all' ? /rock|snow_field/ : /rock/).test(u) && photoOf(path.join(root, 'assets', u), /cliff_pack/.test(u)); if (pic) return { image: pic, generateMipmaps: true }; return { image: null, stub: /nor_pack/.test(u) ? [0.5, 0.5, 0.6, 1] : /pack/.test(u) ? [0.277, 0.2773, 0.5, 1] : [0.5, 0.5, 1, 1] }; } };
  /* the tree shapes: height at scale 1 and half widths per tenth of it, of the grown trees */
  const SPJ = JSON.parse(fs.readFileSync(path.join(root, 'src/gen/forestSpecies.json'), 'utf8')).species, YH = JSON.parse(fs.readFileSync(path.join(root, 'src/gen/treeForms.json'), 'utf8')).young, CRJ = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../../src/macro/presets/crowns.json'), 'utf8')).shapes;
  const crowns = Array.from({ length: 19 }, (_, s) => ({ H: s === YH.shape ? YH.height : Object.values(SPJ)[s > 14 ? 0 : (s / 3) | 0].real, w: s === 15 || s === 16 ? CRJ[2].w.map(v => v * 0.4) : (CRJ[s] ?? CRJ[s - (s % 3)]).w }));

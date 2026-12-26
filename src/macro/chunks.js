@@ -473,10 +473,18 @@ export const groundNodes = (m, win, tr, tx, px) => {
   cB = sr(Pd.zy, 47, 0.14, 3.1, cBC, kB, true).mul(nws.x).add(sr(Pr.xz, 47, 0.14, 14.7, cBC, kB).mul(nws.y)).add(sr(Pd.xy, 47, 0.14, 26.3, cBC, kB, true).mul(nws.z)),
   cC = sr(Pc.zy, 160, -0.17, 5.9, cBC, kB, true).mul(nws.x).add(sr(P.xz, 160, -0.17, 19.2, cBC, kB).mul(nws.y)).add(sr(Pc.xy, 160, -0.17, 31.8, cBC, kB, true).mul(nws.z)),
   brk = cA.g.sub(0.2773).mul(fd(500, 3000)).mul(0.6).add(cB.g.sub(0.2773)).mul(0.579).add(cC.g.sub(0.2773).mul(mix(0.35, 1.5, smoothstep(80, 700, dist)))),
- xO0 = t.add(brk).add(r3.mul(0.02)).add(gd(1100, () => mx_noise_float(P.div(5.5).add(13.1)).mul(0.045).add(mx_noise_float(P.div(1.7).add(2.7)).mul(0.04)).mul(fd(250, 2800)))).add(gd(90, () => mx_noise_float(P.div(0.8)).mul(0.012).mul(fd(15, 90)))).sub(0.338),
- xO = xO0,
+ n17 = gd(1100, () => mx_noise_float(P.div(1.7).add(2.7))), n08 = gd(90, () => mx_noise_float(P.div(0.8)).mul(fd(15, 90))),
+ xO0 = t.add(brk).add(r3.mul(0.02)).add(gd(1100, () => mx_noise_float(P.div(5.5).add(13.1)).mul(0.045)).add(n17.mul(0.04)).mul(fd(250, 2800))).add(n08.mul(0.012)).sub(0.338),
+ /* the snow near the camera. xO0 knows the 5 m slope only, so snow lay on every steep bit of a face that is gentle on average, and the photo's tone, cut hard, tore its edge into flakes. Here the surface that is drawn decides (nyE: the mesh with
+    its rock tiles, tilted by the photo's relief): bare from about 60 degrees on, snow on every ledge and bench, the line of 5 m only moves it (deep hollows keep more). micE: the photo's dark joints hold snow, its raised grain comes through first,
+    so the edge thins out as a dusting. nS: whole to 120 m, gone at 400 m. nE: what is drawn only where the pixel is small enough for it (4 cm, gone at 12 cm or 150 m): the taper, the lip, the gap and the snow's relief; from farther the edge is the
+    sharp one (a half tone over whole patches is putty grey) */
+ nS = fd(120, 400), nE = smoothstep(0.12, 0.04, px ? dist.mul(px) : pixP).mul(fd(100, 150)),
+ nyE = normalWorld.y.sub(dTex.y.mul(0.8)), micE = cA.g.sub(0.2773).add(n08.mul(0.05)),
+ xE = float(0.51).sub(nyE).mul(0.6).add(xO0.sub(brk).add(smoothstep(0.62, 0.86, normalWorld.y).mul(0.2)).clamp(-0.25, 0.25).mul(0.5)).add(n17.mul(0.05)).add(micE.mul(0.5)),
+ xO = mix(xO0, xE, nS),
   kF = smoothstep(400, 1100, dist),
-  wF = mix(bw, mix(0.005, 0.012, smoothstep(300, 5000, dist)), kF),
+  wF = mix(mix(bw, smoothstep(-0.4, 0.4, n17).mul(0.05).add(0.03), nE) /* the taper's width comes and goes: 5 to 30 cm on a rounded ledge */, mix(0.005, 0.012, smoothstep(300, 5000, dist)), kF),
   rockD = smoothstep(wF.negate(), wF, mix(xO, xN, kF)).mul(rp.oneMinus()),
   rk0 = rockD.greaterThan(0), /* the rock-only terms below are multiplied by rockD: exactly 0 where it is 0 */
   /* the cliff's normal map at the albedo's 14 m size and in its projection (the same planes and weights as tq): its painted cracks catch the light. Read as a world tilt like nAt (same sign: both are GL maps);
@@ -550,7 +558,7 @@ export const groundNodes = (m, win, tr, tx, px) => {
   facN = gd(9000, () => mx_noise_float(vec3(P.x.div(38), P.y.div(22), P.z.div(38)).add(21.7)), float(0)),
   facT = facS.mul(1.3).add(facN.mul(0.6)).clamp(-1, 1),
   facC = vec3(facT.mul(0.025).add(1), facT.mul(0.005).add(1), float(1).sub(facT.mul(0.025))).mul(facS.mul(0.3).add(facN.mul(0.12)).add(1)).mul(float(1).sub(smoothstep(0.05, 0.8, cI.negate()).mul(0.24))).mul(1.1).sub(1).mul(smoothstep(40, 250, dist)).add(1), /* none inside 40 m (the near look), full from 250 m */
-  rockCol = mix(vec3(0.185, 0.178, 0.168).mul(facC).mul(mix(vec3(1.02, 1, 0.98), vec3(0.98, 1, 1.02), smoothstep(-0.5, 0.5, cvx))).mul(phc).mul(grain).mul(occ).mul(mix(vec3(1), vec3(1.22, 1.2, 1.02), lich)).mul(mix(0.92, 1.1, smoothstep(-0.6, 0.7, cvx))).mul(bedO.rgb).mul(rockD.mul(rockD.oneMinus()).mul(1.2).add(1)).mul(tr ? phc.min(1).pow(TR_CAV) : 1), vec3(0.62, 0.65, 0.7), bedO.a.mul(smoothstep(0.31, 0.2, ph)) /* snow dust on the ledges, only in the photo's cracks and hollows: a whole band read as a smooth pale strip */.max(smoothstep(0.372, 0.358, t).mul(smoothstep(150, 500, dist)).mul(tr ? smoothstep(0.29, 0.23, ph).mul(0.7) : 0.4)).mul(0.85)), /* tr: the same dust, but only in the photo's cracks: spread evenly it was a grey band 5 to 10 pixels wide along every edge of the snow once the tracer had lit it */
+  rockCol = mix(vec3(0.185, 0.178, 0.168).mul(facC).mul(mix(vec3(1.02, 1, 0.98), vec3(0.98, 1, 1.02), smoothstep(-0.5, 0.5, cvx))).mul(phc).mul(grain).mul(occ).mul(mix(vec3(1), vec3(1.22, 1.2, 1.02), lich)).mul(mix(0.92, 1.1, smoothstep(-0.6, 0.7, cvx))).mul(bedO.rgb).mul(rockD.mul(rockD.oneMinus()).mul(1.2).add(1)).mul(tr ? phc.min(1).pow(TR_CAV) : 1).mul(smoothstep(0, 0.03, xO).mul(smoothstep(0.11, 0.03, xO)).mul(nE).mul(0.6).oneMinus()) /* the dark line where the snow has melted back from the rock and shades it */, vec3(0.62, 0.65, 0.7), bedO.a.mul(smoothstep(0.31, 0.2, ph)) /* snow dust on the ledges, only in the photo's cracks and hollows: a whole band read as a smooth pale strip */.max(smoothstep(0.372, 0.358, t).mul(smoothstep(150, 500, dist)).mul(tr ? smoothstep(0.29, 0.23, ph).mul(0.7) : 0.4)).mul(0.85)), /* tr: the same dust, but only in the photo's cracks: spread evenly it was a grey band 5 to 10 pixels wide along every edge of the snow once the tracer had lit it */
   rk = rockD,
   /* snow as it lies: ripples and drifts along the wind (on steep slopes along the fall line: old slide and roll tracks), scoured thin and hard on convex ground and ridges, loaded soft in hollows and on lee slopes,
      slow tone patches of 20-200 m. One new noise read for the ripples (gated 500 m) and one for the patches (2.5 km); the rest is the curvature, the fall line and r1 already there */
@@ -563,10 +571,16 @@ export const groundNodes = (m, win, tr, tx, px) => {
   scour = smoothstep(0.08, 0.55, cvx), load = smoothstep(-0.05, -0.5, cvx).max(smoothstep(0.2, 0.7, dot(dd, windU)).mul(0.6)),
   hardS = scour.mul(0.8).add(sdt.mul(0.35)).add(0.25).sub(load.mul(0.5)).clamp(0, 1),
   snowTone = float(1).add(sdt.mul(0.045)).sub(scour.mul(0.05)).add(load.mul(0.025)).sub(smoothstep(0.35, 0.8, snRip).mul(stp).mul(0.05)).sub(r1.mul(0.012)),
-  tint = mix(SNOWT.mul(r1.mul(1.4).clamp(0, 1).mul(0.08).add(0.92)).mul(snowTone).mul(mix(1, 0.973, scour.mul(0.7))), vec3(1), rockD), /* the snow's hue is SNOWT everywhere: scour, load and hollows change its lightness only, the light its colour */
+  tint = mix(SNOWT.mul(r1.mul(1.4).clamp(0, 1).mul(0.08).add(0.92)).mul(snowTone).mul(mix(1, 0.973, scour.mul(0.7))).mul(win ? 1 : n17.mul(0.2).add(n08.mul(0.12)).add(sN2.x.add(sN2.y).mul(0.12)).mul(nE).add(1)) /* hollows see less sky: the only thing that shows the snow's relief in shade (the window has its own) */, vec3(1), rockD), /* the snow's hue is SNOWT everywhere: scour, load and hollows change its lightness only, the light its colour */
   snowC = vec3(vc.y.max(0.93)).div(vc.max(1e-3)); // snow is white whatever the layer tint under it: one number for the three channels (each with its own floor let the blue of a river bed through, a tinted line along the bank)
  /* the relief of the beds and joints comes and goes over 50 to 200 m of the face (sines, no noise read) */
  const bedR = P.x.div(29).add(yL.div(43).sin().mul(1.5)).sin().add(P.z.div(33).add(1).sin()).mul(0.4).add(0.6).clamp(0.3, 1);
+ /* near by, in metres: the snow's soft hollows (1.7 and 0.8 m, the noises of the snow line), low ridges along the wind 0.4 m apart, and the snow's own thickness, 10 cm over the edge: its lip. The slope
+    is taken over the real step between two pixels (bumpMap takes every step as 1 long), so it is the same at every distance and angle, and in the tracer's bake. The window's snow has its own normal */
+ const sasE = win ? float(0) : gc(dist.lessThan(150).and(rockD.lessThan(1)), () => mx_noise_float(vec3(dot(P.xz, windU).div(1.6), dot(P.xz, wp).div(0.42), P.y.div(0.9)).add(5.2)));
+ const snH = (win ? float(0) : n17.mul(0.16).add(n08.mul(0.035)).add(sasE.mul(0.045)).mul(rockD.oneMinus())).add(smoothstep(0.04, -0.07, xO).mul(0.1).mul(smoothstep(0.05, 0.02, pixP)));
+ const stX = dFdx(positionWorld), stY = dFdy(positionWorld), acX = cross(stY, normalWorld), acY = cross(normalWorld, stX), arE = dot(stX, acX),
+  snG = acX.mul(dFdx(snH)).add(acY.mul(dFdy(snH))).mul(arE.sign()).div(arE.abs().max(1e-9)), snT = snG.div(length(snG).max(1)).mul(nE).mul(rp.oneMinus());
  const nb = bumpMap(hgt.add(rip.mul(0.05).mul(rk)) /* upright streaks: for rock, on a snow bank they read as a curtain */.add(cA.b.mul(0.55).mul(fd(150, 900)).add(cB.b.mul(1.6).mul(fd(700, 4000)).mul(cBw)).add(cC.b.mul(4).mul(smoothstep(300, 1500, dist)).mul(fd(4000, 9000))).add(cM.b.mul(1.2).mul(cMw)).mul(rk).mul(bedR)).add(td.mul(0.22).mul(rk)), tx ? dist.mul(px).div(tx).clamp(BUMP_LIM[0], BUMP_LIM[1]).mul(BUMP) : 3);
  const toV = v => cameraViewMatrix.mul(vec4(v, 0)).xyz; /* a difference of normals must keep its length: transformNormalToView normalises, so every tilt became a unit push and a tilt that faded to 0 became NaN (no direct light on any ground past the fades) */
  const fN = toV(vec3(fs.x.negate(), 1, fs.y.negate()).normalize().sub(normalWorld)).mul(smoothstep(250, 700, dist));
@@ -583,7 +597,7 @@ export const groundNodes = (m, win, tr, tx, px) => {
  const rn0 = NOREL ? nb : mix(rnR, rnC, smoothstep(0, 0.3, rk));
  /* the relief's world-space normal (the tilt terms of rn0 on the mesh normal, without the screen-space bump), a separate output for baking: m.reliefNormalNode */
  m.reliefNormalNode = normalWorld.sub(relTc).normalize();
- const snowRel = toV(dSnow.mul(smoothstep(0.74, 0.9, normalWorld.y)).add(vec3(sp2.x, 0, sp2.y).mul(snRip).mul(mix(0.55, 0.3, stp)).mul(smoothstep(0.35, 0.6, normalWorld.y)))) /* seen from above it stretches into stripes on steep banks */.mul(rk.oneMinus()).mul(rp.oneMinus());
+ const snowRel = toV(dSnow.mul(mix(smoothstep(0.74, 0.9, normalWorld.y), smoothstep(0.3, 0.6, normalWorld.y).mul(1.4), nE)).add(vec3(sp2.x, 0, sp2.y).mul(snRip).mul(mix(0.55, 0.3, stp)).mul(smoothstep(0.35, 0.6, normalWorld.y)))) /* seen from above it stretches into stripes on steep banks */.mul(rk.oneMinus()).mul(rp.oneMinus()).sub(toV(snT));
  const fl = floorNodes(P, tr ?? cameraPosition), /* the forest floor (floor.js): hollows and dents tilt the normal, litter and shade go into the colour */
   floorRel = toV(fl.rel).mul(rp.oneMinus()).mul(rockD.oneMinus());
  const bare = cov.max(rockD).max(rp);
@@ -601,7 +615,7 @@ export const groundNodes = (m, win, tr, tx, px) => {
  if (!tr) m.clearcoatNode = win ? materialClearcoat.mul(bare.oneMinus()) : bare.oneMinus();
  if (!tr) m.sheenNode = vec3(m.sheenColor.r, m.sheenColor.g, m.sheenColor.b).mul(m.sheen).mul(bare.oneMinus());
  /* a snow patch keeps the albedo of snow: the cover edge is sharp (a half mix of snow and rock was putty grey on small patches high on a wall) and in open shade snow is floored at 0.55 of full light (sun-shadow grid x steep shade x rib took it to 0.3, rock level for the eye) */
- const rockC = smoothstep(0.3, 0.7, rockD), awayK = tr ? 1 : smoothstep(0, 0.45, normalWorld.dot(sunU)).mul(0.88).add(0.12),
+ const rockC = mix(smoothstep(0.3, 0.7, rockD), rockD, nE), awayK = tr ? 1 : smoothstep(0, 0.45, normalWorld.dot(sunU)).mul(0.88).add(0.12),
   /* snow turned from the sun has no sunlight to lose: the baked shadow (a factor on ALL the light) took its sky light down to 0.55 a second time, a grey oval with the shadow's outline on a smooth steep bowl (view k). There it counts for 0.12 of itself (0.95), and more as the sun meets the ground, whole from n.l 0.45 */
   sunS = mix(sunF.max(0.55).oneMinus().mul(awayK).oneMinus(), sunF, rockC);
  /* sun-shadow grid x steep-face shade x gully (rib) shade: the product reached 0.22 on snow on a steep face in shade (0.04 for rock there), 5x rock but, with the cover edge and the dust, near rock's tone to the eye: snow's is floored at 0.5 */
