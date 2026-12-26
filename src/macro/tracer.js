@@ -3,7 +3,7 @@
    NEAR m round the camera and the whole 10 km. The same pass writes the ground rule's normal into a second map (packNormal, tracerNormal.js), so the beds, joints and snow forms of Live reach the tracer too. The maps share the chunks' uv (0.5 + x / 900, 0.5 - z / 900), which the window ground and the river's banks also have: they are cut along the bands' borders and wear the same maps (tracerWindow.js).
    The far ring (ring.js) gets two maps of its own the same way; the forest is real instanced trees (forestPT.js) to the canopy's edge, forest colour on the ground past it. Not drawn: the rock blocks. Only for a real render: the Live GI build also runs cardMats(true) and must not pay for this. */
 import * as THREE from 'three/webgpu';
-import { uniform, attribute, cameraViewMatrix, cameraWorldMatrix, faceDirection, mrt, normalWorld, normalWorldGeometry, output, texture, vec3, vec4 } from 'three/tsl';
+import { uniform, attribute, cameraViewMatrix, cameraWorldMatrix, faceDirection, mrt, normalWorld, normalWorldGeometry, output, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { snowMat, sunU } from '../snowmat.js';
 import { S } from '../state.js';
 import { macro, onShade } from './world.js';
@@ -12,9 +12,11 @@ import { fillChunk, groundNodes, chunkEnv, windowHt } from './chunks.js';
 import { photoReady } from './rockPhoto.js';
 import { tileWant } from './rockTiles.js';
 import { buildTileSet, sinkChunks, tileTiers, tileBytes, TILE_ATLAS_PX, TILE_PAGES, TILE_VIS_R } from './tracerTiles.js';
-import { tangents, clipSquare } from './tracerGround.js';
+import { tangents, clipSquare, shareVerts } from './tracerGround.js';
 import { CAP, PIC_W, DMAX, GROUND_TIERS, nrmBudget, halves } from './tracerNormal.js';
 import { viewPlan, splitRects, joinMeshes, meshHash, underWindow, WIN } from './tracerWindow.js';
+import { splitSeen } from './tracerCells.js';
+import { sharpRule } from './bakeSharp.js';
 import { planSteep, faceData, growPositions, CUT, PAD } from './tracerSteep.js';
 import { ringPT, ringBake, RSPLIT } from './ring.js';
 import { treesOn, treesOff } from './forestPT.js';
@@ -57,6 +59,32 @@ function dropNormal(R, rt) {
  const [t] = rt.textures.splice(1);
  if (t && R._textures?._destroyTexture) R._textures._destroyTexture(t);
  else if (t) rt.textures.push(t); /* it stays until rt goes */
+}
+
+/* a baked target (colour and normal) pre-filtered against the tracer's bilinear read (bakeSharp.js), into a new one; the old one is freed. The depth texture must be gone already */
+let sharpQuad = null;
+function sharpened(R, rt) {
+ const o = new THREE.RenderTarget(rt.width, rt.height, { generateMipmaps: false, count: 2, depthBuffer: false }), prt = R.getRenderTarget(), pt = R.toneMapping;
+ o.texture.colorSpace = THREE.SRGBColorSpace;
+ o.texture.name = 'output';
+ o.textures[1].name = 'bakeNormal';
+ if (!sharpQuad) {
+  const c = texture(rt.textures[0]), n = texture(rt.textures[1]), px = uniform(new THREE.Vector2()), at = (t, x, y) => t.sample(uv().add(px.mul(vec2(x, y)))).level(0).xyz, get = (x, y) => [at(c, x, y), at(n, x, y).mul(2).sub(1)], m = new THREE.MeshBasicNodeMaterial({ blending: THREE.NoBlending, depthTest: false, depthWrite: false });
+  const r = sharpRule(...get(0, 0), [get(1, 0), get(-1, 0), get(0, 1), get(0, -1)]);
+  m.colorNode = vec4(r.color, 1);
+  m.mrtNode = mrt({ output, bakeNormal: vec4(r.normal.mul(0.5).add(0.5), 1) });
+  sharpQuad = Object.assign(new THREE.QuadMesh(m), { c, n, px });
+ }
+ sharpQuad.c.value = rt.textures[0];
+ sharpQuad.n.value = rt.textures[1];
+ sharpQuad.px.value.set(1 / rt.width, 1 / rt.height);
+ R.toneMapping = THREE.NoToneMapping;
+ R.setRenderTarget(o);
+ sharpQuad.render(R);
+ R.setRenderTarget(prt);
+ R.toneMapping = pt;
+ rt.dispose();
+ return o;
 }
 
 /* the baked normal of a target as the tracer's normal map. half: averaged 2 x 2 into a target of half the size, and the full one freed (tracerNormal.js halves) */
@@ -171,6 +199,15 @@ function standIn(W) {
  }
 }
 
+/* the same triangles in the same order, equal vertices one (tracerGround.js shareVerts) */
+function shared(g) {
+ const keys = Object.keys(g.attributes), n = g.attributes.position.count, { from, index } = shareVerts(keys.map(k => [g.attributes[k].array, g.attributes[k].itemSize]), g.index?.array ?? Uint32Array.from({ length: n }, (_, i) => i)), o = new THREE.BufferGeometry();
+ for (const k of keys) { const { array: A, itemSize: w } = g.attributes[k], B = new Float32Array(from.length * w); for (let i = 0; i < from.length; i++) for (let c = 0; c < w; c++) B[i * w + c] = A[from[i] * w + c]; o.setAttribute(k, new THREE.BufferAttribute(B, w)); }
+ o.setIndex(new THREE.BufferAttribute(index, 1));
+ o.userData = g.userData;
+ return o;
+}
+
 /* the near tile's triangles cut to a square (see tracerGround.js clipSquare), lifted 3 cm so they lie over the big tile */
 function clipped(gs, x0, z0, size, z1 = z0 + size, lift = 0.03, x1 = x0 + size) {
  const parts = gs.filter(g => !g.userData.window).map(g => {
@@ -224,7 +261,8 @@ function steepSplit(R, gs, p, so = {}) {
  if (na) col.setRGB(acc[0] / na, acc[1] / na, acc[2] / na);
  const out = meshes.map((m, ai) => {
   if (!m) return null;
-  const { at, g, b } = m, { rt, free } = target(at.PX, at.PX, true), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 10), sc = new THREE.Scene(), me = new THREE.Mesh(b, bakeMat), pad = new THREE.BufferGeometry();
+  const { at, g, b } = m, tg = target(at.PX, at.PX, true), { free } = tg, cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 10), sc = new THREE.Scene(), me = new THREE.Mesh(b, bakeMat), pad = new THREE.BufferGeometry();
+  let { rt } = tg;
   for (const k of [...K, 'tangent']) pad.setAttribute(k, k === 'position' ? new THREE.BufferAttribute(growPositions(at, b.attributes.position.array), 3) : b.attributes[k]);
   me.frustumCulled = false;
   sc.add(me);
@@ -261,6 +299,7 @@ function steepSplit(R, gs, p, so = {}) {
   b.dispose();
   free();
   rt.scissorTest = false;
+  rt = sharpened(R, rt);
   R.autoClear = ac;
   R.setRenderTarget(prt);
   R.setClearColor(pc, pa);
@@ -285,9 +324,10 @@ function dropSteep(g, cam = null, L = 0) {
 }
 
 /* the ground colour of these geometries over the square (x0, z0, size), from above */
-function bake(R, geos, x0, z0, size, mat = bakeMat, PX = 4096, sizeZ = size, PXz = PX, half = false) {
+function bake(R, geos, x0, z0, size, mat = bakeMat, PX = 4096, sizeZ = size, PXz = PX, half = false, sharp = false) { /* sharp: the maps of what is in the picture (sharpened) */
  texel.value = size / PX;
- const { rt, free } = target(PX, PXz, mat === bakeMat);
+ const tg = target(PX, PXz, mat === bakeMat), { free } = tg;
+ let { rt } = tg;
  const cam = new THREE.OrthographicCamera(-size / 2, size / 2, sizeZ / 2, -sizeZ / 2, 1, 20000), sc = new THREE.Scene();
  cam.position.set(x0 + size / 2, 10000, z0 + sizeZ / 2);
  cam.rotation.x = -Math.PI / 2; /* up = -z */
@@ -318,6 +358,7 @@ function bake(R, geos, x0, z0, size, mat = bakeMat, PX = 4096, sizeZ = size, PXz
  R.setClearColor(pc, pa);
  R.toneMapping = pt;
  free();
+ if (sharp) rt = sharpened(R, rt);
  const nm = mat === bakeMat ? normalOf(R, rt, half) : null;
  for (const t of [rt.texture, nm?.tex]) if (t) (t.repeat.set(900 / size, -900 / sizeZ) /* row 0 = z0 (north) */, t.offset.set((-450 - x0) / size, (450 - z0) / sizeZ));
  return { rt, nm };
@@ -331,7 +372,11 @@ function build(R, cam, W) {
   /* the rock tiles within 80 m (tracerTiles.js): built first, the 1.2 m chunks follow them as in Live */
   let ts = null;
   if (photoReady() && !localStorage.getItem('noRockTiles')) { cam.updateMatrixWorld(); const e = cam.matrixWorld.elements, dl = Math.hypot(e[8], e[10]) || 1; ts = buildTileSet(chunkEnv(), p, { x: -e[8] / dl, z: -e[10] / dl }); if (!ts.tiles) ts = null; }
-  const sel = selectChunks(-w.wx, -w.wz, p.x, p.y, p.z, CAP, macro.S.M(p.x, p.z), ts ? tileWant(ts.list) : null), near = c => c.x0 >= nx && c.z0 >= nz && c.x0 + c.size <= nx + NEAR && c.z0 + c.size <= nz + NEAR;
+  /* the camera's frame and what a ridge hides from it */
+  cam.updateMatrixWorld();
+  const E = cam.matrixWorld.elements, tanV = Math.tan((cam.fov * Math.PI) / 360), B = { fwd: [-E[8], -E[9], -E[10]], right: [E[0], E[1], E[2]], up: [E[4], E[5], E[6]], tanV, tanH: tanV * cam.aspect }, Wp = (PIC_W * HALF_W) / B.tanH /* pixelAt assumes a 35 mm lens */, hz = horizonTable(p, macro.S.M, { maxD: DMAX }), vis = cameraVis(p, B, hz, { widen: 1.25 });
+  pix.value = (2 * B.tanH) / PIC_W;
+  const split = splitSeen(selectChunks(-w.wx, -w.wz, p.x, p.y, p.z, CAP, macro.S.M(p.x, p.z), ts ? tileWant(ts.list) : null), { cx: -w.wx, cz: -w.wz, M: macro.S.M, p, vis, pix: pix.value }), sel = split.sel, near = c => c.x0 >= nx && c.z0 >= nz && c.x0 + c.size <= nx + NEAR && c.z0 + c.size <= nz + NEAR;
  const lists = [sel.filter(near), sel.filter(c => !near(c))], gs = lists.map(geometry);
  const sunk = [];
  if (ts) lists.forEach((l, i) => { const P = gs[i].attributes.position.array, y = Float32Array.from({ length: P.length / 3 }, (_, v) => P[v * 3 + 1]); sinkChunks(ts, l, P, NV, NC, ox, oz); sunk.push(y.map((h, v) => h - P[v * 3 + 1] > 0.5)); }); /* the chunk under a tile goes 1 m down, as in Live */
@@ -340,14 +385,10 @@ function build(R, cam, W) {
     by slant distance only for faces that are in view, turned towards the camera and not hidden behind a nearer ridge (a horizon table): about one picture pixel (PIC_W wide) a texel to 5.2 km. Without a plan (the
     footprint does not fit its memory) the fixed tiers of the ground view stay. */
  let bands = null, so = {};
- cam.updateMatrixWorld();
- const E = cam.matrixWorld.elements, tanV = Math.tan((cam.fov * Math.PI) / 360), B = { fwd: [-E[8], -E[9], -E[10]], right: [E[0], E[1], E[2]], up: [E[4], E[5], E[6]], tanV, tanH: tanV * cam.aspect }, Wp = (PIC_W * HALF_W) / B.tanH; /* pixelAt assumes a 35 mm lens */
  const vp = viewPlan(p, B, Wp, (x, z) => (Math.max(Math.abs(x), Math.abs(z)) < WIN ? windowHt(x, z) : macro.S.M(x, z)));
  bands = vp.bands;
  step = bands ? Math.min(50, Math.max(0.25, bands.dmin * 0.15)) : 50;
- const hz = horizonTable(p, macro.S.M, { maxD: DMAX });
- so = { cy: p.y, back: true, vis: cameraVis(p, B, hz, { widen: 1.25 }), tiers: vp.tiers ?? GROUND_TIERS };
- pix.value = (2 * B.tanH) / PIC_W;
+ so = { cy: p.y, back: true, vis, tiers: vp.tiers ?? GROUND_TIERS };
  let tg = null;
  if (ts) { tg = new THREE.BufferGeometry(); for (const [k, w2] of [['position', 3], ['normal', 3], ['color', 3], ['uv', 2], ['cf', 3]]) tg.setAttribute(k, new THREE.BufferAttribute(ts[k === 'position' ? 'pos' : k === 'normal' ? 'nor' : k === 'color' ? 'col' : k], w2)); tg.setIndex(new THREE.BufferAttribute(ts.idx, 1)); so.tile = { tiers: tileTiers(ts.dmin, Wp), px: TILE_ATLAS_PX, pages: TILE_PAGES, vis: cameraVis(p, B, hz, { widen: 1.25, r: TILE_VIS_R }) }; const a = sunk[0], b = sunk[1], I0 = gs[0].index.array, I1 = gs[1].index.array, n0 = I0.length / 3; so.skip = t => (t < n0 ? a[I0[t * 3]] && a[I0[t * 3 + 1]] && a[I0[t * 3 + 2]] : b[I1[(t - n0) * 3]] && b[I1[(t - n0) * 3 + 1]] && b[I1[(t - n0) * 3 + 2]]); /* what lies under a tile needs no patch */ }
  /* the window ground: a part of its own. The chunks under it are hidden: no patch and no band for them, the wide maps' meshes keep them */
@@ -378,7 +419,7 @@ function build(R, cam, W) {
  {
   const sx = Math.round(p.x / 50) * 50 - SMALL / 2, sz = Math.round(p.z / 50) * 50 - SMALL / 2, cg = bands ? null : clipped(gs, sx, sz, SMALL);
   if (cg || (!bands && wg)) {
-   const { rt, nm } = bake(R, gs, sx, sz, SMALL, bakeMat, 4096, SMALL, 4096, nrm.half[2]), mesh = cg && new THREE.Mesh(dropSteep(cg), new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, specularIntensity: SPEC, side: THREE.DoubleSide, normalMap: nm.tex }));
+   const { rt, nm } = bake(R, gs, sx, sz, SMALL, bakeMat, 4096, SMALL, 4096, nrm.half[2], true), mesh = cg && new THREE.Mesh(dropSteep(cg), new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, specularIntensity: SPEC, side: THREE.DoubleSide, normalMap: nm.tex }));
    rects.push({ x0: sx, z0: sz, x1: sx + SMALL, z1: sz + SMALL });
    maps.push({ rt, nm, mesh, name: 'macroTracerSharp' });
   }
@@ -386,7 +427,7 @@ function build(R, cam, W) {
  bands?.bands.forEach((b, i, all) => {
   const cg = clipped(gs, b.x0, b.z0, b.x1 - b.x0, b.z1, BAND_LIFT(i, all.length)); /* the finer, nearer band lies above the coarser one */
   if (!cg && !(wg && b.x0 < WIN && b.x1 > -WIN && b.z0 < WIN && b.z1 > -WIN)) return;
-  const { rt, nm } = bake(R, gs, b.x0, b.z0, b.x1 - b.x0, bakeMat, b.pw, b.z1 - b.z0, b.ph, nrm.half[2 + i]), mesh = cg && new THREE.Mesh(dropSteep(cg, p, BAND_LIFT(i, all.length)), new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, specularIntensity: SPEC, side: THREE.DoubleSide, normalMap: nm.tex }));
+  const { rt, nm } = bake(R, gs, b.x0, b.z0, b.x1 - b.x0, bakeMat, b.pw, b.z1 - b.z0, b.ph, nrm.half[2 + i], true), mesh = cg && new THREE.Mesh(dropSteep(cg, p, BAND_LIFT(i, all.length)), new THREE.MeshPhysicalMaterial({ map: rt.texture, roughness: 0.85, specularIntensity: SPEC, side: THREE.DoubleSide, normalMap: nm.tex }));
   rects.push(b);
   maps.push({ rt, nm, mesh, name: 'macroTracerBand' + i });
  });
@@ -419,10 +460,11 @@ function build(R, cam, W) {
   mesh.name = 'horizonTracer' + i;
   tiles.push({ mesh, rt });
  });
+ for (const { mesh } of tiles) mesh.geometry = shared(mesh.geometry); /* the tracer keeps 48 bytes a vertex: the bands, the window's ground and the steep patches had three to a triangle */
  gs.forEach(g => g.dispose()); /* the bakes are done: their vertex buffers on the graphics card go, the tracer reads the arrays */
  /* for the checks and the log: the colour texels, the normals' memory with the tracer's own copy of them, and the time the call took (the card works on after it) */
- macro.ptPlan = { ...(bands ? { bands: bands.bands.length, texels: bands.texels, mb: (bands.texels * 4) / 1048576, ratio: bands.ratio, k: bands.k } : { bands: 0 }), normalMB: (nrm.texels * 8) / 1048576, halved: nrm.half.filter(Boolean).length, ms: performance.now() - t0 };
- console.info(`macro render ground: ${macro.ptPlan.bands} bands, normals ${macro.ptPlan.normalMB.toFixed(0)} MB with the tracer's copy (${macro.ptPlan.halved} at half size), ${(macro.ptPlan.ms / 1000).toFixed(1)} s`);
+ macro.ptPlan = { ...(bands ? { bands: bands.bands.length, texels: bands.texels, mb: (bands.texels * 4) / 1048576, ratio: bands.ratio, k: bands.k } : { bands: 0 }), normalMB: (nrm.texels * 8) / 1048576, halved: nrm.half.filter(Boolean).length, chunks: sel.length, splits: split.splits, ms: performance.now() - t0 };
+ console.info(`macro render ground: ${sel.length} chunks (${split.splits} split for steep rock in view), ${macro.ptPlan.bands} bands, normals ${macro.ptPlan.normalMB.toFixed(0)} MB with the tracer's copy (${macro.ptPlan.halved} at half size), ${(macro.ptPlan.ms / 1000).toFixed(1)} s`);
 }
 
 export function tracerOff(scene) {

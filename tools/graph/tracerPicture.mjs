@@ -7,9 +7,9 @@ import { tsl, compile, input } from './tslcpu.mjs';
 import { ptGround } from './ptGround.mjs';
 const unit = v => { const l = Math.hypot(...v) || 1; return v.map(c => c / l); }, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], W = 1200, H = 800;
 /* cam = [eye, target (heights over the ground), focal]; crop = [x0, y0, x1, y1]; step 2: every second pixel; terms = nodes of groundNodes to put out (T). Returns { G, w, M, res: Map(pixel -> { n, p, k: triangle, kind, vc, fn, z, col, nrm, T }) } */
-export async function picture(cam, [x0, y0, x1, y1], { root = path.resolve(import.meta.dirname, '../..'), scene = null, step: ST = 1, terms = [], live = true, patch = [] } = {}) {
+export async function picture(cam, [x0, y0, x1, y1], { root = path.resolve(import.meta.dirname, '../..'), scene = null, step: ST = 1, terms = [], live = true, patch = [], splits } = {}) {
 const cw = x1 - x0, ch = y1 - y0;
-const G = ptGround(...cam), { P, N, I, B, p } = G, o = [p.x, p.y, p.z], w = await world(root, { scene, terms, photo: true, vc: true, patch, view: { tanV: B.tanV, h: H } }), eye = tsl.uniform(new THREE.Vector3(...o)), px = tsl.uniform((2 * B.tanH) / 1500), txn = input('tx', 1);
+const G = ptGround(...cam, { splits }), { P, N, I, B, p } = G, o = [p.x, p.y, p.z], w = await world(root, { scene, terms, photo: true, vc: true, patch, view: { tanV: B.tanV, h: H } }), eye = tsl.uniform(new THREE.Vector3(...o)), px = tsl.uniform((2 * B.tanH) / 1500), txn = input('tx', 1);
 w.camP.value.set(...o);
 const mk = (win, ...a) => { const m = { color: { set() {} }, sheenColor: { r: 0, g: 0, b: 0 }, sheen: 0 }; w.ground(m, win, ...a); return compile({ col: m.colorNode, nrm: a.length ? m.bakeNormalView : m.normalNode, ...Object.fromEntries(Object.entries(m.T ?? {}).map(([k, v]) => [k, v ?? tsl.float(0)])) }); /* a node only Live has is 0 in the bake */ }, runs = [[mk(false), mk(false, eye, txn, px)], [mk(true), mk({ normal: input('nw', 3) }, eye, txn, px)]];
 /* the pixels */

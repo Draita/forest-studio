@@ -4,7 +4,7 @@
    Plain data, no three.js: tools/graph/macro-tracer-cloud-check.mjs draws with it. */
 import { clipBand, boundsAt, coverAt, tailOD, FADE0, FADE1 } from './cloudLayer.js';
 
-export const VW = 512, VH = 256, /* directions: azimuth x elevation; two tiles of VH rows above each other hold 4 distances each (RGBA) */
+export const VW = 512, VH = 256, VAL = 128 /* the valley land (atmos.js low-pass) in the last rows: VAL x VAL */, /* directions: azimuth x elevation; two tiles of VH rows above each other hold 4 distances each (RGBA) */
  FARD = 60000, NEARD = 1500 /* the froxel grid's reach: up to here the density itself, past it Live's segments */;
 /* the 8 distances of a ray: from where it can first be in the band (s0) to where it last can (s1), close together at the start */
 export const nodeT = (s0, s1, k) => s0 + (s1 - s0) * ((k + 1) / 8) ** 2;
@@ -50,6 +50,20 @@ export const veilAt = (map, d, t, camY, yr) => {
  const at = k => { const o = k > 3 ? T + k - 4 : k, g = (a, c) => map[(c * VW + w(a)) * 4 + o]; return (g(i, j) * (1 - fx) + g(i + 1, j) * fx) * (1 - fy) + (g(i, j + 1) * (1 - fx) + g(i + 1, j + 1) * fx) * fy; };
  const [s0, s1] = clipBand(camY, d[1], 0, FARD, yr[0], yr[1]), q = 8 * Math.sqrt(Math.min(1, Math.max(0, (t - s0) / Math.max(s1 - s0, 1)))), k = Math.min(7, Math.floor(q)), a = k ? at(k - 1) : 0;
  return s1 > s0 ? a + (at(k) - a) * (q - k) : 0;
+};
+/* the main height fog between two distances of a ray, as clouds.wgsl.js fogDepth: f = { s density at the base, k falloff, y0, y1, amb how much fog above dims the sky, lo, hi the land's reach, voAt(x, z) }.
+   Returns [optical depth, the same times the share of the sky's light that gets down to it] */
+export const FOGN = 32;
+export const fogOD = (f, cam, d, t0, t1, n = FOGN) => {
+ const dy = Math.abs(d[1]) < 1e-5 ? (d[1] < 0 ? -1e-5 : 1e-5) : d[1], u0 = (f.y0 + f.lo - cam[1]) / dy, u1 = (f.y1 + f.hi - cam[1]) / dy, a = Math.max(Math.min(u0, u1), t0), e = Math.min(Math.max(u0, u1), t1), H = f.y1 - f.y0, cl = v => Math.min(H, Math.max(0, v));
+ if (!(f.s > 0) || e <= a) return [0, 0];
+ let od = 0, dim = 0, p = a;
+ for (let i = 1; i <= n; i++) {
+  const q = a + (e - a) * (i / n) ** 1.5, m = (p + q) / 2, y = cam[1] + d[1] * m, up = f.voAt(cam[0] + d[0] * m, cam[2] + d[2] * m), h = Math.max(Math.abs(d[1]) * (q - p) / 2, 0.5);
+  const o = f.s * (Math.exp(-f.k * cl(y - h - up - f.y0)) - Math.exp(-f.k * cl(y + h - up - f.y0))) / (f.k * 2 * h) * (q - p);
+  (od += o), (dim += o / (1 + f.amb * f.s * (Math.exp(-f.k * cl(y - f.y0)) - Math.exp(-f.k * H)) / f.k)), (p = q);
+ }
+ return [od, dim];
 };
 /* the cloud's own light toward the camera (live/froxel.js L: the sun through its two-lobe phase in three scattering orders, and the sky from all sides) */
 const hg = (c, g) => (1 - g * g) / Math.max(1e-3, 1 + g * g - 2 * g * c) ** 1.5 * 0.0795775;

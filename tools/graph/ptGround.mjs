@@ -5,6 +5,7 @@ import { macroGrid } from '../../src/macro/height.js';
 import { sampler, pickWindow } from '../../src/macro/sample.js';
 import { selectChunks, NV, NC, chunkIndex } from '../../src/macro/chunkgrid.js';
 import { fillMacro } from '../../src/macro/chunkFill.js';
+import { splitSeen } from '../../src/macro/tracerCells.js';
 import { planSteep } from '../../src/macro/tracerSteep.js';
 import { horizonTable, cameraVis, HALF_W } from '../../src/macro/tracerPlan.js';
 import { viewPlan, joinMeshes, underWindow, WIN } from '../../src/macro/tracerWindow.js';
@@ -51,12 +52,12 @@ function windowMesh(g, S, pw, L0) {
  const banks = group.children.filter(m => m.userData.ptMat).map(m => ({ position: m.geometry.attributes.position.array, normal: m.geometry.attributes.normal.array, color: m.geometry.attributes.color.array, index: m.geometry.index.array }));
  return { win: joinMeshes([{ position: sunk, normal: geo.attributes.normal.array, color, index: Uint32Array.from(index) }, ...banks]), banks, river: group.children, snow, bank, gridTris: index.length / 3, Ht: (x, z) => GT.ht(x, z, Hg) ?? Hg(x, z) };
 }
-export function ptGround(o, t, focal) {
+export function ptGround(o, t, focal, { splits } = {}) { /* splits: 0 = without the finer cells on steep rock (tracerCells.js) */
  const w = groundWorld(), { S, wx, wz, win, Ht } = w, E = { ...w.E, Ht }, inW = (x, z) => Math.max(Math.abs(x), Math.abs(z)) < WIN; [o, t] = [o, t].map(v => [v[0], v[1] + (inW(v[0], v[2]) ? Ht(v[0], v[2]) : S.top(v[0], v[2], 1.2)), v[2]]);
  const p = { x: o[0], y: o[1], z: o[2] }, fwd = unit(t.map((v, i) => v - o[i])), right = unit(cross(fwd, [0, 1, 0])), up = cross(right, fwd), tanV = (0.5 * 35) / 1.5 / focal, tanH = tanV * 1.5, B = { fwd, right, up, tanV, tanH }, Wp = (PIC_W * HALF_W) / tanH;
  const { bands, tiers: vt } = viewPlan(p, B, Wp, (x, z) => (inW(x, z) ? Ht(x, z) : S.M(x, z)));
  const hz = horizonTable(p, S.M, { maxD: DMAX }), vis = cameraVis(p, B, hz, { widen: 1.25 });
- const fl = Math.hypot(fwd[0], fwd[2]), T0 = buildTileSet(E, p, { x: fwd[0] / fl, z: fwd[2] / fl }), ts = T0.tiles ? T0 : null, sel = selectChunks(-wx, -wz, p.x, p.y, p.z, CAP, S.M(p.x, p.z), ts ? tileWant(ts.list) : null), IDX = chunkIndex(), nc = sel.length * NV, nC = (sel.length * IDX.length) / 3, n = nc + win.position.length / 3, nK = nC + win.index.length / 3, P = new Float32Array((n + (ts?.nv ?? 0)) * 3), N = new Float32Array(P.length), C = new Float32Array(P.length).fill(1) /* the vertex colours */, I = new Uint32Array((nK + (ts?.nt ?? 0)) * 3), cell = new Float32Array(sel.length);
+ const fl = Math.hypot(fwd[0], fwd[2]), T0 = buildTileSet(E, p, { x: fwd[0] / fl, z: fwd[2] / fl }), ts = T0.tiles ? T0 : null, sel = splitSeen(selectChunks(-wx, -wz, p.x, p.y, p.z, CAP, S.M(p.x, p.z), ts ? tileWant(ts.list) : null), { cx: -wx, cz: -wz, M: S.M, p, vis, pix: (2 * tanH) / PIC_W, splits }).sel, IDX = chunkIndex(), nc = sel.length * NV, nC = (sel.length * IDX.length) / 3, n = nc + win.position.length / 3, nK = nC + win.index.length / 3, P = new Float32Array((n + (ts?.nv ?? 0)) * 3), N = new Float32Array(P.length), C = new Float32Array(P.length).fill(1) /* the vertex colours */, I = new Uint32Array((nK + (ts?.nt ?? 0)) * 3), cell = new Float32Array(sel.length);
  P.set(win.position, nc * 3); N.set(win.normal, nc * 3); C.set(win.color, nc * 3); for (let i = 0; i < win.index.length; i++) I[nC * 3 + i] = win.index[i] + nc;
  sel.forEach((c, s) => { const at = (A, k) => A.subarray(s * NV * k, (s + 1) * NV * k); fillMacro(E, c, { pos: at(P, 3), nor: at(N, 3), col: at(C, 3), uv: new Float32Array(NV * 2) }); for (let i = 0; i < IDX.length; i++) I[s * IDX.length + i] = IDX[i] + s * NV; cell[s] = c.size / 32; });
  const y = Float32Array.from({ length: nc }, (_, v) => P[v * 3 + 1]); sinkChunks(ts, sel, P, NV, NC, -wx - 5000, -wz - 5000);

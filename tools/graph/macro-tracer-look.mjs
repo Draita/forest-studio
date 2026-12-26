@@ -1,13 +1,13 @@
 /* node tools/graph/macro-tracer-look.mjs <view | scene.json> <x0,y0,x1,y1> <out.png> [root] : Render mode's ground beside Live's, without a graphics card (tracerPicture.mjs): left as Live draws it (no light terms of its own), right as the bake writes it; the same sun
    (with the mountains' shadow), sky and display curve on both. Trees, water and bounced light are missing.
-   Env: TERMS=a,b more pictures of those nodes of groundNodes (left / right), STEP=2 every second pixel, IDS=1 which mesh a pixel shows (chunk grey, window blue, river bank orange, rock tile green), JSON=file the numbers. */
+   Env: TERMS=a,b more pictures of those nodes of groundNodes (left / right), STEP=2 every second pixel, IDS=1 which mesh a pixel shows (chunk grey, window blue, river bank orange, rock tile green), JSON=file the numbers, SPLITS=0 without the finer cells on steep rock (tracerCells.js). */
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { march, agx } from './aerialGround.mjs';
 import { CAMS, NEAR_CAMS } from './ptGround.mjs';
 import { picture } from './tracerPicture.mjs';
 const [sf, crop, out, root] = process.argv.slice(2), scene = sf.endsWith('.json') ? JSON.parse(fs.readFileSync(sf, 'utf8')) : null, cam = scene ? [scene.cam.slice(0, 3), scene.cam.slice(3), scene.s.cam.focal] : { ...CAMS, ...NEAR_CAMS }[sf], ST = +(process.env.STEP || 1), terms = (process.env.TERMS || '').split(',').filter(Boolean);
-const unit = v => { const l = Math.hypot(...v) || 1; return v.map(c => c / l); }, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], { G, w, M, res, cw, ch } = await picture(cam, crop.split(',').map(Number), { root, scene, step: ST, terms }), { N, I } = G, IDC = { chunk: [130, 130, 130], window: [90, 130, 220], bank: [230, 140, 50], tile: [80, 180, 90] };
+const unit = v => { const l = Math.hypot(...v) || 1; return v.map(c => c / l); }, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], { G, w, M, res, cw, ch } = await picture(cam, crop.split(',').map(Number), { root, scene, step: ST, terms, splits: process.env.SPLITS ? +process.env.SPLITS : undefined }), { N, I } = G, IDC = { chunk: [130, 130, 130], window: [90, 130, 220], bank: [230, 140, 50], tile: [80, 180, 90] };
 /* light: the sun with the mountains' own shadow, the sky, a share thrown back by the snow around */
 const srgb = v => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055), rowW = Math.ceil(cw / ST), rowH = Math.ceil(ch / ST), Z = Math.max(1, Math.floor(700 / rowW)), LX = rowW * Z, LY = rowH * Z, rows = 1 + terms.length + !!process.env.IDS, img = new Uint8Array((2 * LX + 6) * (LY + 6) * rows * 3).fill(140), IW = 2 * LX + 6;
 const put = (row, side, n, c) => { const X = ((n % cw) / ST) * Z + side * (LX + 6), Y = (((n / cw) | 0) / ST) * Z + row * (LY + 6); for (let b = 0; b < Z; b++) for (let a = 0; a < Z; a++) for (let m = 0; m < 3; m++) img[((Y + b) * IW + X + a) * 3 + m] = Math.min(255, Math.max(0, c[m])); };

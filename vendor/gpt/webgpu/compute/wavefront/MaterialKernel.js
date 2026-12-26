@@ -6,7 +6,7 @@ import { rngInit, rand1, rand2, RNG_INDEX_RUSSIAN_ROULETTE, RNG_INDEX_MEDIUM_DIR
 import { rayDataStruct, traceQueuedRayStruct, RAY_QUEUE_LENGTH, SHADOW_RAY_QUEUE_LENGTH } from './structs.js';
 import {
 	mediumStruct, mediumStackStruct, addToMediumStackFn, removeFromMediumStackFn, getCombinedMediumFn, getSubsurfaceMediumFn,
-	isSubsurfaceMaterialFn, getShadowMediumStackFn, getShadowMediumDepthFn, sampleFogDistanceFn, setMediumRayFn, fogEnergy,
+	isSubsurfaceMaterialFn, getShadowMediumStackFn, getShadowMediumDepthFn, sampleFogDistanceFn, setMediumRayFn, clearCameraFogFn, fogEnergy,
 } from '../../nodes/medium.wgsl.js';
 import { sampleHenyeyGreensteinFn, henyeyGreensteinPdfFn } from '../../nodes/sampling.wgsl.js';
 import { dispersionColorWeightFunc } from '../../nodes/material.wgsl.js';
@@ -80,7 +80,7 @@ export class MaterialKernel extends ComputeKernel {
 		const queueRayFn = wgslTagFn/* wgsl */`
 			fn queueRay(
 				index: u32, input: ${ rayDataStruct }, origin: vec3f, direction: vec3f, rngIndex: u32, maxDist: f32,
-				medium: ${ mediumStruct }, throughput: vec3f,
+				medium: ${ mediumStruct }, throughput: vec3f, isCamera: bool,
 			) -> void {
 
 				let indexUV = vec2u( input.pixelIndex >> 16, input.pixelIndex & 0xFFFF );
@@ -90,6 +90,12 @@ export class MaterialKernel extends ComputeKernel {
 					// forest-studio: the segment's height factors and the main fog layer's window, stored with the medium LogicKernel weights it by
 					var segMedium = medium;
 					${ setMediumRayFn }( &segMedium, origin, direction );
+					if ( isCamera ) {
+
+						${ clearCameraFogFn }( &segMedium );
+
+					}
+
 					${ params.rayDataStorage }[ index ].medium.hs = segMedium.hs;
 					${ params.rayDataStorage }[ index ].medium.hb = segMedium.hb;
 					${ params.rayDataStorage }[ index ].medium.mta = segMedium.mta;
@@ -294,7 +300,7 @@ export class MaterialKernel extends ComputeKernel {
 								let maxDist = max( input.maxDist - input.hit.dist, 0.0 );
 								${ queueRayFn }(
 									index, input, alphaOrigin, input.direction, input.hit.bounce + input.alphaDepth + 1u + input.subsurfaceBounces,
-									maxDist, medium, throughputColor,
+									maxDist, medium, throughputColor, input.hit.bounce == 0u,
 								);
 								rayDataStorage[ index ].rayStart = input.rayStart + input.hit.dist;
 								rayDataStorage[ index ].maxDist = maxDist;
@@ -462,7 +468,7 @@ export class MaterialKernel extends ComputeKernel {
 
 							${ queueRayFn }(
 								index, input, bounceOrigin, scatterRec.direction, newBounce + input.alphaDepth + input.subsurfaceBounces,
-								0.0, medium, throughputColor * scatterRec.color / scatterRec.pdf,
+								0.0, medium, throughputColor * scatterRec.color / scatterRec.pdf, false,
 							);
 
 						}

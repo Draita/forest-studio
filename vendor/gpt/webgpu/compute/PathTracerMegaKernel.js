@@ -9,12 +9,12 @@ import { misHeuristicFn, weightedAlphaBlendFn, sampleHenyeyGreensteinFn, henyeyG
 import {
 	mediumStackStruct, addToMediumStackFn, removeFromMediumStackFn, getCombinedMediumFn, getSubsurfaceMediumFn, isSubsurfaceMaterialFn,
 	getEmptyMediumStackFn, getMediumStackAtPointFn, getShadowMediumStackFn, getShadowMediumDepthFn, getShadowTransmittanceFn, sampleFogDistanceFn,
-	getMediumSegmentWeightFn, walkMediumStepFn, setMediumRayFn, MEDIUM_WALK_SURFACE, MEDIUM_WALK_TERMINATED,
+	getMediumSegmentWeightFn, walkMediumStepFn, clearCameraFogFn, setMediumRayFn, MEDIUM_WALK_SURFACE, MEDIUM_WALK_TERMINATED,
 } from '../nodes/medium.wgsl.js';
 import { proxy, proxyFn, contextProxy, contextProxyFn, wgslTagFn, rayStruct } from 'three-mesh-bvh/webgpu';
 import { clampPathContributionFunc, isTerminatingScatterFunc, offsetRayOriginFunc } from '../nodes/utils.wgsl.js';
 import { lightRecordStruct, hitRecordStruct, scatterRecordStruct } from '../nodes/structs.wgsl.js';
-import { getCloudVeilFn } from '../nodes/clouds.wgsl.js';
+import { getCloudVeilFn, getMirrorVeilFn, MIRROR_PDF } from '../nodes/clouds.wgsl.js';
 import { ifFeature } from '../nodes/features.js';
 import { LIGHT_FAR_DISTANCE, getShadowRayFn } from '../nodes/lights.wgsl.js';
 import { dispersionColorWeightFunc, sampleDispersionWavelengthFunc } from '../nodes/material.wgsl.js';
@@ -261,6 +261,12 @@ export class PathTracerMegaKernel extends ComputeKernel {
 
 						${ ifFeature( 'FOG' )/* wgsl */`
 							${ setMediumRayFn }( &medium, traceOrigin, ray.direction );
+							if ( bounce == 0u ) {
+
+								${ clearCameraFogFn }( &medium );
+
+							}
+
 							scatterDist = ${ sampleFogDistanceFn }( medium, throughputColor, ${ rand2 }( ${ RNG_INDEX_MEDIUM_DISTANCE } ) );
 						` }
 						traceRay.maxDist = select( maxDist, select( scatterDist, min( maxDist, scatterDist ), maxDist > 0.0 ), scatterDist > 0.0 );
@@ -338,7 +344,7 @@ export class PathTracerMegaKernel extends ComputeKernel {
 					// forest-studio: the low clouds between the camera and what it sees. A miss is overwritten by the background below, which adds them there
 					if ( bounce == 0u && didHit ) {
 
-						let veil = ${ getCloudVeilFn }( ray.direction, rayStart, rayStart + segmentDist );
+						let veil = ${ getCloudVeilFn }( ray.origin, ray.direction, rayStart, rayStart + segmentDist, false );
 						resultColor += vec4f( veil.rgb * throughputColor, 0.0 );
 						throughputColor *= veil.a;
 
@@ -386,7 +392,15 @@ export class PathTracerMegaKernel extends ComputeKernel {
 
 							}
 
-							let environment = ${ sampleEnvColor }( ray.direction ).rgb * throughputColor * misWeight;
+							// forest-studio: a mirror (water, ice) shows the low clouds too
+							var skyLight = ${ sampleEnvColor }( ray.direction );
+							if ( scatterPdf > ${ MIRROR_PDF }.0 ) {
+
+								skyLight = ${ getMirrorVeilFn }( ray.origin, ray.direction, vec4f( skyLight.rgb, 1.0 ) );
+
+							}
+
+							let environment = skyLight.rgb * throughputColor * misWeight;
 							let environmentLight = ${ clampPathContributionFunc }( environment, bounce );
 							resultColor += vec4f( environmentLight, 0.0 );
 
@@ -394,18 +408,19 @@ export class PathTracerMegaKernel extends ComputeKernel {
 
 							// the background, blended by the transmissive background mode
 							let rng = ${ rand2 }( ${ RNG_INDEX_BACKGROUND_SAMPLE } );
-							let bg = ${ sampleBackground }( ray.direction, rng );
+							var bg = ${ sampleBackground }( ray.direction, rng );
 							if ( bounce == 0u ) {
 
 								// camera ray
-								let veil = ${ getCloudVeilFn }( ray.direction, 0.0, ${ LIGHT_FAR_DISTANCE } );
+								let veil = ${ getCloudVeilFn }( ray.origin, ray.direction, 0.0, ${ LIGHT_FAR_DISTANCE }, true );
 								let background = ${ clampPathContributionFunc }( bg.a * bg.rgb * veil.a + veil.rgb, bounce );
 								resultColor = vec4f( background, max( bg.a, 1.0 - veil.a ) );
 
 							} else {
 
 								// seen through transmissive surfaces
-								let env = ${ sampleEnvColor }( ray.direction );
+								let env = ${ getMirrorVeilFn }( ray.origin, ray.direction, vec4f( ${ sampleEnvColor }( ray.direction ).rgb, 1.0 ) );
+								bg = ${ getMirrorVeilFn }( ray.origin, ray.direction, bg );
 								let avg = saturate( dot( throughputColor, vec3f( 1.0 / 3.0 ) ) );
 								let transparency = ( 1.0 - bg.a ) * avg;
 
