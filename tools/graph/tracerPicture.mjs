@@ -6,8 +6,8 @@ import { world } from './aerialGround.mjs';
 import { tsl, compile, input } from './tslcpu.mjs';
 import { ptGround } from './ptGround.mjs';
 const unit = v => { const l = Math.hypot(...v) || 1; return v.map(c => c / l); }, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], W = 1200, H = 800;
-/* cam = [eye, target (heights over the ground), focal]; crop = [x0, y0, x1, y1]; step 2: every second pixel; terms = nodes of groundNodes to put out (T). Returns { G, w, M, res: Map(pixel -> { n, p, k: triangle, kind, vc, fn, z, col, nrm, T }) } */
-export async function picture(cam, [x0, y0, x1, y1], { root = path.resolve(import.meta.dirname, '../..'), scene = null, step: ST = 1, terms = [], live = true, patch = [], splits } = {}) {
+/* cam = [eye, target (heights over the ground), focal]; crop = [x0, y0, x1, y1]; step 2: every second pixel; texel = the bake's texel in pixels of the 1500 px picture; terms = nodes of groundNodes to put out (T). Returns { G, w, M, res: Map(pixel -> { n, p, k: triangle, kind, vc, fn, z, col, nrm, T }) } */
+export async function picture(cam, [x0, y0, x1, y1], { root = path.resolve(import.meta.dirname, '../..'), scene = null, step: ST = 1, terms = [], live = true, patch = [], splits, texel = 1 } = {}) {
 const cw = x1 - x0, ch = y1 - y0;
 const G = ptGround(...cam, { splits }), { P, N, I, B, p } = G, o = [p.x, p.y, p.z], w = await world(root, { scene, terms, photo: true, vc: true, patch, view: { tanV: B.tanV, h: H } }), eye = tsl.uniform(new THREE.Vector3(...o)), px = tsl.uniform((2 * B.tanH) / 1500), txn = input('tx', 1);
 w.camP.value.set(...o);
@@ -35,7 +35,7 @@ for (const f of [0, 1]) for (let s = 0; s < sets[f].length; s += BN) {
  const A = () => [0, 1, 2].map(() => new Float64Array(3 * BN)), PL = A(), PB = A(), Q = A(), C = A(), TX = [new Float64Array(3 * BN)], info = [];
  for (let i = 0; i < BN; i++) {
   const n = sets[f][Math.min(sets[f].length - 1, s + i)], k = hit[n], v = [0, 1, 2].map(m => I[k * 3 + m]), W3 = [1 - bar[n * 2] - bar[n * 2 + 1], bar[n * 2], bar[n * 2 + 1]], mix = a => [0, 1, 2].map(c => v.reduce((q, e, m) => q + W3[m] * a[e * 3 + c], 0)), pp = mix(P), nn = unit(mix(N)), e1 = [0, 1, 2].map(c => P[v[1] * 3 + c] - P[v[0] * 3 + c]), e2 = [0, 1, 2].map(c => P[v[2] * 3 + c] - P[v[0] * 3 + c]), fn = unit([e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]), vc = mix(G.C);
-  const d = Math.hypot(...pp.map((q, m) => q - o[m])), tx = d * px.value, st = Math.abs(fn[1]) < 0.64, hl = Math.hypot(fn[0], fn[2]) || 1, rt = st ? [fn[2] / hl, 0, -fn[0] / hl] : [1, -fn[0] / fn[1], 0], dn = st ? [fn[1] * rt[2], fn[2] * rt[0] - fn[0] * rt[2], -fn[1] * rt[0]] : [0, -fn[2] / fn[1], 1], X = x0 + (n % cw) + 0.5, Y = y0 + ((n / cw) | 0) + 0.5;
+  const d = Math.hypot(...pp.map((q, m) => q - o[m])), tx = d * px.value * texel, st = Math.abs(fn[1]) < 0.64, hl = Math.hypot(fn[0], fn[2]) || 1, rt = st ? [fn[2] / hl, 0, -fn[0] / hl] : [1, -fn[0] / fn[1], 0], dn = st ? [fn[1] * rt[2], fn[2] * rt[0] - fn[0] * rt[2], -fn[1] * rt[0]] : [0, -fn[2] / fn[1], 1], X = x0 + (n % cw) + 0.5, Y = y0 + ((n / cw) | 0) + 0.5;
   info.push({ n, p: pp, k, vc, fn, mesh: nn, kind: k < G.nC ? 'chunk' : k < gridT ? 'window' : k < G.nK ? 'bank' : 'tile' });
   for (let l = 0; l < 3; l++) {
    let q = pp; if (l) { const a = (2 * (X + (l === 1)) / W - 1) * B.tanH, b = (1 - 2 * (Y + (l === 2)) / H) * B.tanV, r = B.fwd.map((c, m) => c + B.right[m] * a + B.up[m] * b), t = dot(pp.map((c, m) => c - o[m]), fn) / (dot(r, fn) || 1e-6); q = r.map((c, m) => o[m] + c * t); }
