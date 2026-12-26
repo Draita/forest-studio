@@ -42,7 +42,7 @@ try {
  const { create, globals } = await import('webgpu'); Object.assign(globalThis, globals);
  const gpu = create(['backend=null']), dev = await (await gpu.requestAdapter()).requestDevice(), info = await dev.createShaderModule({ code }).getCompilationInfo(), er = info.messages.filter(m => m.type === 'error'), er2 = (await dev.createShaderModule({ code: code.replace('fn getCloudVeil(', 'fn getCloudVeil( x: f33,') }).getCompilationInfo()).messages.filter(m => m.type === 'error');
  er.slice(0, 4).forEach(m => console.log('     ' + m.lineNum + ': ' + m.message + ' | ' + code.split('\n')[m.lineNum - 1]));
- ok(text.length === 5 && !er.length && er2.length > 0, `the shader text compiles (${text.length} functions, ${code.split('\n').length} lines; a broken copy is refused)`);
+ ok(text.length === 6 && !er.length && er2.length > 0, `the shader text compiles (${text.length} functions, ${code.split('\n').length} lines; a broken copy is refused)`);
 } catch (e) { ok(false, 'WGSL compiler: ' + e.message); }
 if (bad) console.error('macro-tracer-fog-check: ' + bad + ' failure(s)'); else console.log('macro-tracer-fog-check: ok');
 process.exit(bad ? 1 : 0);
