@@ -10,7 +10,7 @@ import { pathToFileURL } from 'url';
 import * as THREE from 'three';
 import { tsl, input, compile, texDirty } from './tslcpu.mjs';
 import { BUMP, BUMP_LIM } from '../../src/macro/tracerNormal.js';
-import { drawCards } from './standCards.mjs';
+import { drawCards, drawPine } from './standCards.mjs';
 const SUN0 = { azim: 300, elev: 50, intensity: 3 };
 /* photo: the rock photos themselves (linear, top row last as three.js uploads them), read with Python's Pillow, and the bump map their heights make: three.js BumpMapNode (MIT, Copyright (c) 2010-2026 three.js authors): the height's step to the
    next pixel, on tangents of length 1 */
@@ -145,6 +145,8 @@ export function splat(w, c, M, b, lit = 0.62) {
   const X = rec.data[i * 4], Y = rec.data[i * 4 + 1], Z = rec.data[i * 4 + 2], d = Math.hypot(X - c.o[0], Z - c.o[2]); if (d > F[1] && !b.full) continue;
   const t = Math.min(1, Math.max(0, (d - F[0]) / (F[1] - F[0]))), fade = b.full ? 1 : 1 - t * t * (3 - 2 * t), T = w.crowns[s], h = Math.floor(rec.data[i * 4 + 3] / 512) / 600 * T.H, a = c.proj([X, Y, Z]), p = c.proj([X, Y + h * T.w.length / 10, Z]), px = c.pix(a[2]), sl = 0.88 + 0.24 * (((rec.data[i * 4 + 3] % 512) * 0.6180339 + 0.31) % 1), el = (c.o[1] - Y) / Math.hypot(d, c.o[1] - Y), wp = T.w.map(v => (v * sl * h) / px), mw = Math.max(...wp);
   if (a[0] < b.x0 - 9 || a[0] > b.x0 + b.cw + 9 || a[1] < b.y0 - 9 || p[1] > b.y0 + b.ch + 9) continue; nt++;
+  if (w.real && !con) { nt--; continue; } /* a scene with pines alone has no bake for the others: they are not drawn there */
+  if (w.real) { drawPine(w, b, s, a, p, h, (rec.data[i * 4 + 3] % 512) / 512, el, d, fade, lit); continue; } /* w.real: the bakes themselves, not cones (standCards.mjs) */
   /* each tenth of the height is a disc seen under the view's elevation: the outline is the widest of the ellipses that cross the pixel row */
   const n = wp.length, dy = (a[1] - p[1]) / n;
   for (let y = Math.max(b.y0, Math.floor(p[1] - mw * el)); y <= Math.min(b.y0 + b.ch - 1, a[1] + mw * el); y++) {

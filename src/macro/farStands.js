@@ -3,7 +3,7 @@
    Live only: hidden while the path tracer has the scene. localStorage noFarStands = 1 and a reload: no cards, the painted clumps instead (chunks.js STANDS) */
 import * as THREE from 'three/webgpu';
 import * as T from 'three/tsl';
-import { SD, GROUPS, ELEV, FRAME, cardNodes, planStands, tileOrder, coverSlice } from './farStandsCore.js';
+import { SD, GROUPS, ELEV, FRAME, MASS_HUE, groupTrees, cardNodes, planStands, tileOrder, coverSlice } from './farStandsCore.js';
 import { CM, CMJ } from './canopy.js';
 import { FE, worldAt } from './farEdge.js';
 import { treeSky, crownBounce } from './skybake.js';
@@ -25,21 +25,22 @@ const target = (w, h, cs, mips) => {
  return t;
 };
 const CS = [THREE.SRGBColorSpace, THREE.NoColorSpace];
-/* one tree of a group: a quad with the baked frame that looks at it from the wanted height. e: its bake { rt, U, kd } or null (nothing baked yet for its kind: a plain cone, forest.js FIG colour) */
+/* a tree of a group (farStandsCore.js groupTrees): the closed mass of its crown and the baked tree over it. e: its bake { rt, U, kd } or null (nothing baked yet for its kind: the mass alone, in the colour of forest.js FIG). w: 0 colour, 1 normals */
 function treeMat(e, w, col) {
  const m = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false, fog: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }),
-  tint = attribute('tint', 'float');
+  tint = attribute('tint', 'float'),
+  nrm = attribute('nrm', 'vec3');
  if (!e) {
-  const x = uv().x.sub(0.5).abs(), v = uv().y, tier = fract(v.mul(11).add(x.mul(1.5))),
-   hw = float(0.2).mul(v.oneMinus()).mul(tier.oneMinus().mul(0.45).add(0.6)),
-   a = smoothstep(-0.012, 0.012, hw.sub(x));
-  m.fragmentNode = w ? vec4(vec3(0.5, 0.5, 1).mul(a), a) : vec4(mix(vec3(...col), vec3(0.8, 0.84, 0.9), smoothstep(0.75, 0.95, tier).mul(0.25)).mul(tint).mul(a), a);
+  m.fragmentNode = vec4(w ? nrm : vec3(...col).mul(tint), 1);
   return m;
  }
- const A = texture(e.rt[0].texture, uv()),
+ const mass = attribute('mass', 'float'),
+  A = texture(e.rt[0].texture, uv()),
+  /* the last mip holds the whole bake: its mean colour, stems and snow included */
+  E = texture(e.rt[0].texture, uv()).level(12),
   /* the far lift of the impostors' thin needles and twigs (forest.js cov0), so that a group closes as its trees do */
-  a = e.kd ? smoothstep(0.03, 0.3, A.a.mul(1.4)).mul(0.92) : A.a.mul(1.5).min(1),
-  c = w ? (n => n.rgb.div(n.a.max(1e-3)))(texture(e.rt[1].texture, uv())) : A.rgb.div(A.a.max(1e-3)).mul(tint);
+  a = mix(e.kd ? smoothstep(0.03, 0.3, A.a.mul(1.4)).mul(0.92) : A.a.mul(1.5).min(1), float(1), mass),
+  c = w ? mix((n => n.rgb.div(n.a.max(1e-3)))(texture(e.rt[1].texture, uv())), nrm, mass) : mix(A.rgb.div(A.a.max(1e-3)), E.rgb.div(E.a.max(1e-3)).mul(vec3(...MASS_HUE)), mass).mul(tint);
  m.fragmentNode = vec4(c.mul(a), a);
  return m;
 }
@@ -49,22 +50,21 @@ function* compose(D, out) {
  for (const w of [0, 1]) {
   const tmp = target(W, H, CS[w], false), mats = new Map(), scs = [];
   for (let e = 0; e < NE; e++) {
-   const sc = new THREE.Scene(), el = ELEV[e] * Math.PI / 180, ce = Math.cos(el), se = Math.sin(el);
+   const sc = new THREE.Scene(), el = ELEV[e] * Math.PI / 180;
    scs.push(sc);
    /* the baked frames nearest to this elevation: a tree takes one of them by its yaw */
    const near = D.dirs.map(([i, j, y]) => [i, j, Math.abs(Math.asin(y) - el)]).sort((a, b) => a[2] - b[2]).filter((f, _, l) => f[2] < l[0][2] + 0.06);
-   GROUPS.forEach((g, v) => g.forEach((t, n) => {
-    const I = D.treeOf(t.s), U = I?.U, key = I ? I.rt[0] : D.kindOf(t.s);
-    if (!mats.has(key)) mats.set(key, treeMat(I, w, D.fig[D.kindOf(t.s)]));
-    const s = I ? t.h / U.hc.value : t.h, hw = I ? U.Rw.value * s : t.h / 2, hh = I ? U.R.value * s : (t.h * ce) / 2, yc = I ? U.yc.value * s : t.h / 2,
-     x = (v * FRAME.w + FRAME.w / 2 + t.x) * PPM, y = ((NE - 1 - e) * FRAME.h + FRAME.y + t.dy * ce - t.z * se + yc * ce) * PPM,
-     [i, j] = near[Math.floor((t.yaw / (Math.PI * 2)) * near.length) % near.length], u0 = I ? i / HG : 0, u1 = I ? (i + 1) / HG : 1, v0 = I ? (j + 1) / HG : 0, v1 = I ? j / HG : 1,
-     /* the trees at the back stand in the shade of those before them, and the foot of every tree in a stand is darker than its top */
-     d = 0.8 + 0.2 * (t.z / SD.deep + 1) / 2, geo = new THREE.BufferGeometry(), X = hw * PPM, Y = hh * PPM;
-    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([x - X, y - Y, 0, x + X, y - Y, 0, x + X, y + Y, 0, x - X, y + Y, 0]), 3));
-    geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([u0, v0, u1, v0, u1, v1, u0, v1]), 2));
-    geo.setAttribute('tint', new THREE.BufferAttribute(new Float32Array([d * 0.8, d * 0.8, d * 1.1, d * 1.1]), 1));
-    geo.setIndex([0, 1, 2, 0, 2, 3]);
+   const bake = s => D.treeOf(s);
+   GROUPS.forEach((_, v) => groupTrees(v, e, { bake, near, HG }).forEach((t, n) => {
+    const key = t.bake ? t.bake.rt[0] : D.kindOf(t.s), geo = new THREE.BufferGeometry(), at = (l, k) => new THREE.BufferAttribute(new Float32Array(l), k), pos = [];
+    if (!mats.has(key)) mats.set(key, treeMat(t.bake, w, D.fig[D.kindOf(t.s)]));
+    for (let i = 0; i < t.pos.length; i += 2) pos.push((v * FRAME.w + t.pos[i]) * PPM, ((NE - 1 - e) * FRAME.h + t.pos[i + 1]) * PPM, 0);
+    geo.setAttribute('position', at(pos, 3));
+    geo.setAttribute('uv', at(t.uv, 2));
+    geo.setAttribute('tint', at(t.tint, 1));
+    geo.setAttribute('nrm', at(t.nrm, 3));
+    geo.setAttribute('mass', at(t.mass, 1));
+    geo.setIndex(t.idx);
     const q = new THREE.Mesh(geo, mats.get(key));
     q.renderOrder = v * 100 + n;
     q.frustumCulled = false;
@@ -108,7 +108,7 @@ export function standsMat(D, tC, tN) {
   /* one of the two elevations round the view's own, picked per pixel in their shares: one read instead of two */
   row = a.z.add(fract(r.mul(61.7))).floor().clamp(0, NE - 1),
   p = vec2(c.y.add(0.5).floor().add(q.x.clamp(0.002, 0.998)).div(NV), row.add(q.y.oneMinus()).div(NE)),
-  lv = log2(fwidth(q.x).mul(CW).max(fwidth(q.y).mul(CH)).max(1)).min(4),
+  lv = log2(fwidth(q.x).mul(CW).max(fwidth(q.y).mul(CH)).max(1)).sub(0.5).max(0).min(4),
   A = tC.sample(p).level(lv),
   M = tN.sample(p).level(lv),
   n = M.xyz.div(M.a.max(1e-3)).mul(2).sub(1),
@@ -119,7 +119,8 @@ export function standsMat(D, tC, tN) {
  mat.colorNode = A.rgb.div(A.a.max(1e-3)).mul(c.x.mul(2).sub(1).mul(SD.swing).add(1)).mul(0.9 * SD.lift).mul(c.z).mul(treeSky(inst, hv)); /* 0.9: forest.js GAIN of the far impostors */
  mat.emissiveNode = crownBounce(mat.colorNode, hv);
  mat.normalNode = cameraViewMatrix.mul(vec4(nW.add(vec3(vw.x, 0, vw.z).mul(0.35)), 0)).xyz.normalize();
- mat.opacityNode = select(A.a.mul(a.w).greaterThan(r), float(1), float(0));
+ /* inside a group everything is whole; its outline goes from nothing to whole within about a pixel */
+ mat.opacityNode = select(A.a.sub(0.5).mul(SD.edge).add(0.5).mul(a.w).greaterThan(r), float(1), float(0));
  mat.alphaTest = 0.5;
  mat.name = 'macroFarStands';
  return mat;

@@ -4,6 +4,7 @@ import { mul } from '../lib/util.js';
 import { CM, CRN } from './canopy.js';
 import { vn } from '../gen/forest.js';
 import LOD from './presets/lod.json' with { type: 'json' };
+import CR from './presets/crowns.json' with { type: 'json' };
 
 export const SD = LOD.stands;
 const { cell: CELL, tile: TILE } = SD;
@@ -19,7 +20,7 @@ const group = (seed, con, brd, wide, lo, hi) => {
  for (let i = 0; i < n; i++) {
   /* across: one tree in each of n strips, the strips taken in a jumbled order in depth */
   const x = ((i + 0.15 + 0.7 * r()) / n - 0.5) * 2 * wide, broad = (i * 7 + seed) % n < brd, side = Math.abs(x) / wide;
-  const h = broad ? 11 + 7 * r() : lo + (hi - lo) * r() ** 1.2 * (1 - 0.25 * side * side);
+  const h = broad ? 11 + 7 * r() : lo + (hi - lo) * r() ** 1.2 * (1 - 0.45 * side * side);
   const list = SHAPES[broad ? 1 : 0];
   out.push({ x, z: (r() - 0.5) * 2 * SD.deep, h, dy: (r() - 0.5) * 1.2, s: list[Math.floor(r() * list.length)], yaw: r() * Math.PI * 2 });
  }
@@ -31,8 +32,54 @@ export const GROUPS = [group(3, 14, 0, 12, 13, 29), group(11, 13, 0, 12, 12, 28)
 export const AREA = GROUPS.map(g => g.reduce((a, t) => a + CRN[t.s][0] * t.h * t.h, 0));
 /* the broadleaf trees' part of that */
 const BROAD = GROUPS.map((g, v) => g.reduce((a, t) => a + (t.s >= 3 && t.s < 15 ? CRN[t.s][0] * t.h * t.h : 0), 0) / g.reduce((a, t) => a + CRN[t.s][0] * t.h * t.h, 0));
+/* the part of its frame a group fills: [half its width, its top] in shares of the frame. A card is no larger than that, the rest of the frame would only be discarded pixels (macro-farstands-check `outside the card`) */
+export const BOX = GROUPS.map(g => [
+ Math.min(0.5, Math.max(...g.map(t => Math.abs(t.x) + 1.15 * t.h * Math.max(...CR.shapes[t.s].w) + 1.2)) / FRAME.w),
+ Math.min(1, (FRAME.y + Math.max(...g.map(t => t.h * 1.02 + t.dy)) + 0.4) / FRAME.h)
+]);
 /* the elevations of the atlas' frames, degrees */
 export const ELEV = [0, 25, 55];
+
+/* ---- the picture of a group, one row of the atlas (elevation ELEV[e]): its trees from back to front, each as triangles in metres on the frame (0, 0 = its lower left corner). farStands.js draws them on the graphics card, tools/graph/standCards.mjs on the processor.
+   A tree is two things. Its MASS: the crown its shape has (crowns.json, the same that the cover map counts), as ragged tiers without a hole in them. And over it the tree itself, as it was baked. The grown pines are open: a stem, a few boughs and the sky between. In a stand that sky is
+   the dark of the trees behind, so a group of such trees alone came out as a third snow and two thirds twigs, and in the distance as pale smoke.
+   bake(s): { U: { hc, Rw, R, yc }, kd } of the impostor a shape is drawn from, or null: only the mass. near: the baked frames [i, j] round this elevation, HG frames a side.
+   Per corner: pos 2, uv 2, tint 1 (light tops, dark feet and gaps, a tone per tree), nrm 3 (0..1, the mass' own), mass 1 (1 = the mass, in the bake's mean colour). Returns [{ bake, s, pos, uv, tint, nrm, mass, idx }] */
+const wide = (s, v) => {
+ const w = CR.shapes[s].w, a = Math.min(9, Math.max(0, v * 10 - 0.5)), i = a | 0;
+ return w[i] + ((w[i + 1] ?? 0) - w[i]) * (a - i);
+};
+/* the mass' colour in shares of the bake's mean: that holds stems and snow, the inside of a stand is needles */
+export const MASS_HUE = [0.84, 0.97, 0.93];
+export function groupTrees(v, e, { bake, near, HG }) {
+ const el = (ELEV[e] * Math.PI) / 180, ce = Math.cos(el), se = Math.sin(el), M = SD.mass, r = mul(v * 131 + 5);
+ return GROUPS[v].map(t => {
+  const B = bake(t.s), kd = B?.kd ?? (t.s >= 3 && t.s < 15 ? 1 : 0), s = kd ? t.s : t.s === 0 || t.s === 1 ? t.s : 17, o = { bake: B, s: t.s, pos: [], uv: [], tint: [], nrm: [], mass: [], idx: [] },
+   cx = FRAME.w / 2 + t.x, y0 = FRAME.y + t.dy * ce - t.z * se,
+   /* the trees at the back stand in the shade of those before them */
+   d = (1 - M.back + (M.back * (t.z / SD.deep + 1)) / 2) * (1 + M.tone * (2 * r() - 1)),
+   put = (x, y, u, w, tint, n, m) => (o.pos.push(x, y), o.uv.push(u, w), o.tint.push(tint), o.nrm.push(...n.map(q => q * 0.5 + 0.5)), o.mass.push(m)) && o.pos.length / 2 - 1;
+  if (!kd || !B) {
+   const N = Math.min(14, Math.max(5, Math.round(t.h / M.tier))), K = 14;
+   for (let i = 0; i < N; i++) {
+    const q = i / N, w = wide(s, q + 0.5 / N) * t.h * M.wide * (0.8 + 0.4 * r()) * (0.5 + 0.5 * ss(0, 0.4, q)); /* narrower at the foot: a stand is no hedge */
+    if (w < 0.45) continue; /* the bare stem */
+    const y = y0 + (q + 0.05 * (1 - q)) * t.h * ce, H = (t.h / N) * ce, lit = d * (M.foot + (M.top - M.foot) * q), mid = put(cx, y + H * (i === N - 1 ? 1.15 : 1.9), 0, 0, lit * M.gap, [0, 0.35 * ce, 0.9], 1);
+    for (let k = 0; k < K; k++) {
+     const a = (k / K) * Math.PI * 2, c = Math.cos(a), f = Math.sin(a), jag = 0.68 + 0.5 * r(); /* f: -1 = toward the viewer */
+     put(cx + c * w * jag, y + f * w * jag * se - H * (0.15 + 0.7 * r()), 0, 0, lit, [c * 0.8, 0.35 * ce - 0.45 * se, 0.45], 1);
+    }
+    for (let k = 0; k < K; k++) o.idx.push(mid, mid + 1 + k, mid + 1 + ((k + 1) % K));
+   }
+  }
+  if (B) {
+   const { U } = B, S = t.h / U.hc.value, X = U.Rw.value * S, Y = U.R.value * S, yc = y0 + U.yc.value * S * ce, [i, j] = near[Math.floor((t.yaw / (Math.PI * 2)) * near.length) % near.length], a = o.pos.length / 2;
+   for (const [x, y] of [[0, 0], [1, 0], [1, 1], [0, 1]]) put(cx + (2 * x - 1) * X, yc + (2 * y - 1) * Y, (i + x) / HG, (j + 1 - y) / HG, d * (y ? M.crown[1] : M.crown[0]), [0, 0, 1], 0);
+   o.idx.push(a, a + 1, a + 2, a, a + 2, a + 3);
+  }
+  return o;
+ });
+}
 
 /* ---- a card: [x, y, z, w]. x and z in quarters of a metre, their rest (0..1 over a quarter metre) carries two random numbers: x a tone, z the rank (cards leave by rank as the distance grows). w, an integer below 2^23: size 5 bits | mirrored 1 |
    group 3 | slope along x 7 | slope along z 7 */
@@ -182,9 +229,12 @@ export function cardNodes(T, inst, cam, q) {
   show = part.mul(1 + SD.soft).sub(rnd(inst.z)).div(SD.soft).clamp(0, 1),
   on = T.step(1e-4, show), /* a card that is not there has no size */
   lo = f.mul(0.1).oneMinus().sub(0.85).max(0), /* the frame's lower strip is empty in a level view (FRAME.y is for the feet of a view from above): not drawn */
-  qy = mix(lo, float(1), q.y),
-  px = q.x.sub(0.5).mul(FRAME.w).mul(k).mul(on),
+  /* BOX of this group */
+  box = i => BOX.slice(1).reduce((a, b, n) => a.add(T.step(n + 0.5, v).mul(b[i] - BOX[n][i])), float(BOX[0][i])),
+  qx = q.x.sub(0.5).mul(2).mul(box(0)).add(0.5),
+  qy = mix(lo, box(1), q.y),
+  px = qx.sub(0.5).mul(FRAME.w).mul(k).mul(on),
   py = qy.mul(FRAME.h).sub(FRAME.y).mul(k).mul(on),
   pos = foot.add(rw.mul(px)).add(uw.mul(py)).add(vec3(0, gx.mul(rw.x).add(gz.mul(rw.z)).mul(px), 0)).add(vw.mul(k.mul(SD.front)));
- return { pos, show, f, v, k, vw, rw, uw, tone: rnd(inst.x), u: mix(q.x, q.x.oneMinus(), mir), t: qy, side: mir.mul(-2).add(1), dist };
+ return { pos, show, f, v, k, vw, rw, uw, tone: rnd(inst.x), u: mix(qx, qx.oneMinus(), mir), t: qy, side: mir.mul(-2).add(1), dist };
 }

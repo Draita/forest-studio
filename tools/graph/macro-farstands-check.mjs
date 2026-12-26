@@ -1,9 +1,10 @@
-/* node tools/graph/macro-farstands-check.mjs [--break cover|foot|river|gap|rank] : the far stands' cards (src/macro/farStandsCore.js) on the Mountain Valley map, no GPU (aerialGround.mjs builds the world, standCards.mjs runs the app's own plan and vertex nodes).
+/* node tools/graph/macro-farstands-check.mjs [--break cover|foot|river|gap|rank|bare|box] : the far stands' cards (src/macro/farStandsCore.js) on the Mountain Valley map, no GPU (aerialGround.mjs builds the world, standCards.mjs runs the app's own plan and vertex nodes).
    1. the same tiles twice; 2. the cards of four views under the cap; 3. their crowns against the canopy map over 300 m cells of mixed terrain; 4. none on rock or in a river; 5. feet on the ground; 6. single trees + cards + paint across the hand-over;
    7. the plan (which cards are sent) covers every card the shader shows.
+   8. the atlas, composed from the real pines baked on the processor (pineBake.mjs): the groups are whole, as bright as the trees they are made of, and inside their cards.
    --break spoils one thing on purpose: the check has to fail then. */
 import { world, camera, heights } from './aerialGround.mjs';
-import { tilesOf, planesOf, cards } from './standCards.mjs';
+import { tilesOf, planesOf, cards, realFrame, pines } from './standCards.mjs';
 const broken = process.argv.includes('--break') ? process.argv[process.argv.indexOf('--break') + 1] : null;
 const w = await world(new URL('../..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'), { terms: ['paintT'] }), F = w.FS, M = heights(w), { CM } = w, SD = F.SD;
 let bad = 0;
@@ -51,6 +52,13 @@ const VIEWS = { k: [[0, 60, 0], [-67, 240, -2275], 35], v: [[0, 420, 0], [-800, 
  }
  /* mixed terrain: forest and clearings, 8 to 60 % covered */
  const e = cells.filter(q => !q.skip && q.want / q.m > 0.08 && q.want / q.m < 0.6), rel = e.map(q => q.got / q.want - 1).sort((a, b) => Math.abs(a) - Math.abs(b)), sum = e.reduce((a, q) => a + q.got, 0) / e.reduce((a, q) => a + q.want, 0), in12 = rel.filter(v => Math.abs(v) <= 0.12).length / rel.length;
+ if (process.argv.includes('--table')) {
+  for (const z of [...e].sort((a, b) => Math.abs(b.got / b.want - 1) - Math.abs(a.got / a.want - 1)).slice(0, 4)) {
+   const k = cells.indexOf(z), x0 = -HALF + (k % n) * C - w.wx, z0 = -HALF + Math.floor(k / n) * C - w.wz, m = { rock: 0, steep: 0, water: 0, open: 0 };
+   for (let j = 0; j < 30; j++) for (let i = 0; i < 30; i++) { const x = x0 + i * 10 + 5, y = z0 + j * 10 + 5; w.S.rock(x, y) > SD.rock ? m.rock++ : w.S.slope(x, y) > SD.steep ? m.steep++ : Math.min(w.S.water(x, y), w.edge(x, y)) < SD.bank ? m.water++ : m.open++; }
+   console.log(`     worst cells: 300 m from ${x0.toFixed(0)}, ${z0.toFixed(0)}: cover asked ${(z.want / z.m).toFixed(3)}, on cards ${(z.got / z.m).toFixed(3)}; its ground: ${Object.entries(m).map(([a, b]) => a + ' ' + (b / 9).toFixed(0) + ' %').join(', ')}`);
+  }
+ }
  if (process.argv.includes('--table')) for (const f of [0.08, 0.2, 0.3, 0.4, 0.5]) { const l = e.filter(q => q.want / q.m >= f && q.want / q.m < f + 0.1); console.log(`     cover ${f}: ${l.length} cells, mean ${((l.reduce((a, q) => a + q.got / q.want, 0) / l.length - 1) * 100).toFixed(1)} %`); }
  ok('cover of the cards against the map', Math.abs(sum - 1) < 0.05 && in12 >= 0.9, `${e.length} cells of 300 m: together ${((sum - 1) * 100).toFixed(1)} % (at most 5), ${(in12 * 100).toFixed(1)} % of them within 12 % (at least 90), median ${(Math.abs(rel[rel.length >> 1]) * 100).toFixed(1)} %, worst ${(rel.at(-1) * 100).toFixed(0)} %`);
 }
@@ -72,6 +80,28 @@ const VIEWS = { k: [[0, 60, 0], [-67, 240, -2275], 35], v: [[0, 420, 0], [-800, 
  const p = [0, 1, 2].map(() => new Float64Array(1536)), q = [0, 1, 2].map(() => new Float64Array(1536)); for (let i = 0; i < 1536; i++) { p[0][i] = D[Math.min(D.length - 1, i % 512)] * Math.SQRT1_2; p[2][i] = p[0][i]; q[1][i] = 1; }
  const r = w.run({ p, nw: q }, 512).paintT[0], sum = D.map((d, i) => F.singles(d) + (broken === 'gap' && d < 2600 ? 0 : F.share(d)) + r[i]), lo = sum.indexOf(Math.min(...sum)), hi = sum.indexOf(Math.max(...sum)), step = sum.reduce((a, v, i) => (i ? Math.max(a, Math.abs(v - sum[i - 1])) : 0), 0);
  ok('no gap across the hand-over', sum[lo] >= 0.95 && sum[hi] <= 1.5 && step < 0.1, `900 to 8000 m: single trees + cards + paint stand for ${sum[lo].toFixed(2)} (at ${D[lo]} m) to ${sum[hi].toFixed(2)} (at ${D[hi]} m) of a stand's crowns (0.95 to 1.5), at most ${step.toFixed(3)} more or less from one 50 m to the next (0.1)`);
+}
+/* 8. bare = the first version: the open pines alone, pale smoke in the distance */
+{
+ const mt = pines().map(b => b.mean), Y = c => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2], bake = (Y(mt[0]) + Y(mt[1])) / 2, whole = [1, 1], out = [0, ''];
+ let sum = 0, cov = 0;
+ for (let e = 0; e < F.ELEV.length; e++) for (let v = 0; v < F.GROUPS.length; v++) {
+  const l = realFrame(F, v, e, 0, broken === 'bare');
+  /* the share of the group's pixels that nothing shines through, at 5 texels a metre and at 1.25 (about 1 and 3 km off) */
+  for (const [i, k] of [[0, 0], [1, 2]]) { let any = 0, op = 0; for (let q = 3; q < l[k].px.length; q += 4) (any += l[k].px[q] > 0.05), (op += l[k].px[q] > 0.9); whole[i] = Math.min(whole[i], op / any); }
+  const { W, H, px } = l[0], [hw, top] = F.BOX[v].map(b => (broken === 'box' ? b * 0.85 : b)); let all = 0, off = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+   const q = (y * W + x) * 4, a = px[q + 3];
+   all += a;
+   if (Math.abs((x + 0.5) / W - 0.5) > hw || (y + 0.5) / H > top) off += a;
+   if (v < 3 && e < 2) (sum += Y([px[q], px[q + 1], px[q + 2]])), (cov += a);
+  }
+  if (off / all > out[0]) (out[0] = off / all), (out[1] = ` (group ${v} from ${F.ELEV[e]} degrees)`);
+ }
+ const tone = (sum / cov / bake) * SD.lift;
+ ok('the groups are whole', whole[0] >= 0.5 && whole[1] >= 0.25, `at least ${(whole[0] * 100).toFixed(0)} % of a group's pixels are opaque in the atlas (50), ${(whole[1] * 100).toFixed(0)} % at a quarter of its size (25)`);
+ ok('as bright as the single trees', Math.abs(tone - 1) <= 0.1, `closed stands ${((tone - 1) * 100).toFixed(1)} % from the baked pines' mean (10)`);
+ ok('inside their cards', out[0] <= 0.005, `at most ${(out[0] * 100).toFixed(2)} % of a group${out[1]} lies outside the card (0.5)`);
 }
 console.log(bad ? `${bad} FAILED` : 'macro-farstands ok');
 process.exitCode = bad ? 1 : 0;
