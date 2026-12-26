@@ -5,7 +5,8 @@
    2. the forest's tone: a stand as Live draws it (thinned, fading trees over the painted canopy) against the same stand with every tree and no paint, at each distance of the hand-over;
    3. the river: the water a stream shows in all has to stay the same as the pixel grows, its darkest pixel has to fall with the stream's width in pixels, and part of its length is closed;
    4. shimmer: what one sample a pixel misses of the far ground;
-   5. a low view (11 degrees, a valley from the slope above it): an open wood keeps snow between its clumps, and the clumps are not pressed into streaks. */
+   5. a low view (11 degrees, a valley from the slope above it): an open wood keeps snow between its clumps, and the clumps are not pressed into streaks; low = the painted clumps (localStorage noFarStands), low-cards = the far stands' cards.
+   The far stands' cards (standCards.mjs) are in the lattice, tone and low-cards parts, as they stand where those look. */
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -13,9 +14,13 @@ import { execFileSync } from 'child_process';
 import { world, camera, heights, march, shade, splat } from './aerialGround.mjs';
 import { texDirty } from './tslcpu.mjs';
 import { runParts } from './parts.mjs';
-const HERE = process.argv[2] && process.argv[2] !== '-' ? process.argv[2] : path.join(import.meta.dirname, '../..'), root = path.resolve(HERE), part = process.argv[3], DIST = [300, 400, 500, 600, 700, 850, 1000, 1150, 1300, 1450, 1600, 1750, 1900, 2050, 2200, 2350, 2500, 2650, 2800, 3500], TONE = Object.fromEntries(DIST.flatMap((d, i) => (i % 2 || i > 17 ? [] : [['tone-' + d, i === 16 ? DIST.slice(16) : DIST.slice(i, i + 3)]]))), PARTS = [...Object.keys(TONE), 'shimmer', 'lattice', 'low', 'river', 'pits'];
+import { flatWorld, drawCards } from './standCards.mjs';
+import { CRN } from '../../src/macro/canopy.js';
+import { mul } from '../../src/lib/util.js';
+const HERE = process.argv[2] && process.argv[2] !== '-' ? process.argv[2] : path.join(import.meta.dirname, '../..'), root = path.resolve(HERE), part = process.argv[3], DIST = [300, 400, 500, 600, 700, 850, 1000, 1150, 1300, 1450, 1600, 1750, 1900, 2050, 2200, 2350, 2500, 2650, 2800, 3500], TONE = Object.fromEntries(DIST.flatMap((d, i) => (i % 2 || i > 17 ? [] : [['tone-' + d, i === 16 ? DIST.slice(16) : DIST.slice(i, i + 3)]]))), PARTS = [...Object.keys(TONE), 'shimmer', 'lattice', 'low', 'low-cards', 'river', 'pits'];
 if (!part) { await world(root); /* makes the canopy map all parts read */ await runParts(process.argv[1], [root], PARTS); process.exit(); }
 if (!PARTS.includes(part)) throw new Error(`no part ${part}: ${PARTS.join(', ')}`);
+if (part === 'low') process.env.NOSTANDS = '1'; /* the painted clumps, which the app still has with noFarStands; the cards: low-cards */
 const w = await world(root), M = heights(w), lum = (a, o = 0) => 0.2126 * a[o] + 0.7152 * a[o + 1] + 0.0722 * a[o + 2];
 let bad = 0, t0 = performance.now();
 const ok = (n, c, t) => { if (!c) bad++; console.log(`${c ? 'ok  ' : 'FAIL'} ${n}: ${t} [${((performance.now() - t0) / 1000).toFixed(0)} s]`); };
@@ -64,19 +69,32 @@ if (part.startsWith('tone')) {
  if (D[0] >= 1900) ok('forest tone at the hand-over', worst(far.filter(i => D[i] >= 1900)) < 0.1, `1900 to 2800 m within ${(worst(far.filter(i => D[i] >= 1900)) * 100).toFixed(1)} % (at most 10)`);
  ok('no ring of another tone', Math.max(...st) < 0.06, `from one distance to the next (100 to 150 m), ${D[0]} to ${Math.min(2800, D.at(-1))} m, the tone against every tree changes by at most ${(Math.max(...st) * 100).toFixed(1)} % (at most 6), at ${D[st.indexOf(Math.max(...st))]} m`);
 }
+/* the far stands' cards on the check's level ground: painted ground alone is no picture of the forest where they stand (from LOD.stands.in on). F: the sampled ground, n x n pixels, row 0 nearest; its picture with the cards drawn over it by a camera that sees the same pixels */
+const withCards = (F, n, cov, con, o, pf, own = new Float32Array(n * n)) => {
+ if (!w.FS) return F;
+ const f = flatWorld(w, w.FS, cov, con), D = Math.hypot(...o), tanV = (pf * n) / 2 / D, c = camera(f, o, [0, 0, 0], 0.5 * 35 / 1.5 / tanV, n, n), img = new Float32Array(n * n * 3), dep = new Float32Array(n * n);
+ for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const d = c.ray(x + 0.5, y + 0.5), k = y * n + x; dep[k] = d[1] < 0 ? -o[1] / d[1] : 1e9; img.fill(F[(n - 1 - y) * n + x], k * 3, k * 3 + 3); }
+ drawCards(f, w.FS, c, { x0: 0, y0: 0, cw: n, ch: n, img, dep, own }, 1);
+ return Float64Array.from({ length: n * n }, (_, k) => lum(img, k * 3));
+};
 /* 1b. level ground, a closed conifer stand everywhere, sun: only the canopy's own noise is left. Sampled as the picture shows it (the step along the view as much longer as the view shortens it): rows on the screen are the fault, and so are
    streaks (a grain that is round on the ground lies pressed flat there); the grain itself is stretched along the view on purpose */
 if (part === 'lattice') {
  for (const k of ['grTex', 'fnTex']) { const d = w.tex[k].image.data; d.fill(d instanceof Uint8Array ? 128 : 0); texDirty(w.tex[k]); }
  const G = w.tex.shTex.image.data; for (let i = 0; i < G.length; i += 4) G[i] = 255, G[i + 1] = 190, G[i + 2] = 255, G[i + 3] = 0; texDirty(w.tex.shTex);
+ if (w.FS) w.FS.SD.swing = 0; /* as the two noises above: the tone of whole stands is no part of the pattern */
  const res = [];
  for (const D of [3000, 4500]) {
-  w.camP.value.set(0, 1500, -D); const n = 160, st = 7, F = new Float64Array(n * n), pf = Math.hypot(D, 1500) * 2 * 0.486 / 799; let mean = 0;
-  for (let s = 0; s < n * n; s += 512) { const p = [0, 1, 2].map(() => new Float64Array(1536)), q = [0, 1, 2].map(() => new Float64Array(1536)); for (let i = 0; i < 512; i++) for (let l = 0; l < 3; l++) { const k = Math.min(n * n - 1, s + i), o = i + l * 512; p[0][o] = (k % n - n / 2) * st + (l === 1 ? pf : 0); p[2][o] = (Math.floor(k / n) - n / 2) * st * D / 1500 + (l === 2 ? pf / 0.4 : 0); q[1][o] = 1; } const r = w.run({ p, nw: q }, 512); for (let i = 0; i < Math.min(512, n * n - s); i++) F[s + i] = lum([0, 1, 2].map(k => (r.col[k] ?? r.col[0])[i])); }
+  w.camP.value.set(0, 1500, -D); const n = 160, st = 7, F0 = new Float64Array(n * n), pf = Math.hypot(D, 1500) * 2 * 0.486 / 799; let mean = 0;
+  for (let s = 0; s < n * n; s += 512) { const p = [0, 1, 2].map(() => new Float64Array(1536)), q = [0, 1, 2].map(() => new Float64Array(1536)); for (let i = 0; i < 512; i++) for (let l = 0; l < 3; l++) { const k = Math.min(n * n - 1, s + i), o = i + l * 512; p[0][o] = (k % n - n / 2) * st + (l === 1 ? pf : 0); p[2][o] = (Math.floor(k / n) - n / 2) * st * D / 1500 + (l === 2 ? pf / 0.4 : 0); q[1][o] = 1; } const r = w.run({ p, nw: q }, 512); for (let i = 0; i < Math.min(512, n * n - s); i++) F0[s + i] = lum([0, 1, 2].map(k => (r.col[k] ?? r.col[0])[i])); }
+  const F = withCards(F0, n, 190, 255, [0, 1500, -D], st);
   const srt = Float64Array.from(F).sort(), thr = srt[Math.floor(n * n * 0.9)]; for (let i = 0; i < n * n; i++) mean += F[i] = F[i] > thr ? 1 : 0; mean /= n * n;
+  /* the cards are a real view: more gaps show in the near rows than in the far ones. That slow change (a curve of the 2nd degree through the rows' means) ends abruptly at the picture's edge, which would read as waves along the rows */
+  const c2 = [0, 0, 0], leg = [() => 1, t => t, t => 1.5 * t * t - 0.5]; if (w.FS) for (let j = 0; j < n; j++) { const t = (2 * j + 1) / n - 1; let m = 0; for (let i = 0; i < n; i++) m += (F[j * n + i] - mean) / n; leg.forEach((f, q) => (c2[q] += m * f(t) * (2 * q + 1) / n)); }
+  const slow = j => leg.reduce((a, f, q) => a + c2[q] * f((2 * j + 1) / n - 1), 0);
   /* power of every wave longer than 16 m, smoothed by nothing: rows of holes stand out as single tall peaks */
   const K = Math.floor(n * st / 16), row = new Float64Array(n * (K + 1) * 2); let sum = 0, cnt = 0, top = [0]; const P = [];
-  for (let j = 0; j < n; j++) for (let a = 0; a <= K; a++) for (let i = 0; i < n; i++) { const f = -2 * Math.PI * a * i / n, v = F[j * n + i] - mean; row[(j * (K + 1) + a) * 2] += v * Math.cos(f); row[(j * (K + 1) + a) * 2 + 1] += v * Math.sin(f); }
+  for (let j = 0; j < n; j++) for (let a = 0; a <= K; a++) for (let i = 0; i < n; i++) { const f = -2 * Math.PI * a * i / n, v = F[j * n + i] - mean - slow(j); row[(j * (K + 1) + a) * 2] += v * Math.cos(f); row[(j * (K + 1) + a) * 2 + 1] += v * Math.sin(f); }
   for (let a = 0; a <= K; a++) for (let b = -K; b <= K; b++) { if (a * a + b * b < 9 || a * a + b * b > K * K || (!a && b < 0)) continue; let re = 0, im = 0; for (let j = 0; j < n; j++) { const f = -2 * Math.PI * b * j / n, u = row[(j * (K + 1) + a) * 2], v = row[(j * (K + 1) + a) * 2 + 1]; re += u * Math.cos(f) - v * Math.sin(f); im += u * Math.sin(f) + v * Math.cos(f); } P.push([re * re + im * im, a, b, Math.hypot(a, b)]); }
   /* against the mean of the waves of the same length (the noise has its own size: a ring, no fault) */
   for (const p of P) { let s = 0, k = 0; for (const q of P) if (Math.abs(q[3] - p[3]) < 2.5) s += q[0], k++; const r = p[0] / (s / k); if (r > top[0]) top = [r, n * st / p[3], Math.atan2(p[2], p[1]) * 180 / Math.PI]; }
@@ -85,17 +103,25 @@ if (part === 'lattice') {
  ok('no lattice in the painted stands', res.every(([, t, l]) => t[0] < l * 1.8), res.map(([D, t, l]) => `${D} m: strongest wave ${t[0].toFixed(1)} x the mean (${t[1].toFixed(0)} m, ${t[2].toFixed(0)} degrees), chance ${l.toFixed(1)}`).join('; '));
 }
 /* 5. level ground, a wood that covers 30 % from above, half conifer, one sample a screen pixel. Closed to one flat tone it is the grey smear of the valley floors; streaks = how much longer the pattern holds on along a pixel row than down a column */
-if (part === 'low') {
+if (part === 'low' || (part === 'low-cards' && w.FS)) {
  for (const k of ['grTex', 'fnTex']) { const d = w.tex[k].image.data; d.fill(d instanceof Uint8Array ? 128 : 0); texDirty(w.tex[k]); }
  const G = w.tex.shTex.image.data; for (let i = 0; i < G.length; i += 4) G[i] = 255, G[i + 1] = 77, G[i + 2] = 128, G[i + 3] = 0; texDirty(w.tex.shTex);
- const cot = 1 / Math.tan(11 * Math.PI / 180), n = 128, res = [];
+ const cot = 1 / Math.tan(11 * Math.PI / 180), n = 128, res = [], { N, CELL } = w.CM, wood = new Float32Array(N * N), rnd = mul(5);
+ /* the same wood in the canopy map as canopy.js would write it: trees of 20 m2 at random, together 30 % */
+ for (let k = (-Math.log(1 - 77 / 255) * (N * CELL) ** 2) / 20; k > 0; k--) wood[Math.floor(rnd() * N) * N + Math.floor(rnd() * N)] += 20 / CELL ** 2;
+ wood.forEach((a, k) => (wood[k] = 255 * (1 - Math.exp(-a))));
  for (const D of [3000, 4200]) {
-  const pf = Math.hypot(D, D / cot) / 1200, F = new Float64Array(n * n); w.camP.value.set(0, D / cot, -D); /* 1200 pixels a radian: 35 mm lens */
-  for (let s = 0; s < n * n; s += 512) { const p = [0, 1, 2].map(() => new Float64Array(1536)), q = [0, 1, 2].map(() => new Float64Array(1536)); for (let i = 0; i < 512; i++) for (let l = 0; l < 3; l++) { const k = s + i, o = i + l * 512; p[0][o] = (k % n - n / 2 + (l === 1)) * pf; p[2][o] = (Math.floor(k / n) - n / 2 + (l === 2)) * pf * Math.hypot(1, cot); q[1][o] = 1; } const r = w.run({ p, nw: q }, 512); for (let i = 0; i < 512; i++) F[s + i] = lum([0, 1, 2].map(k => (r.col[k] ?? r.col[0])[i])); }
+  const pf = Math.hypot(D, D / cot) / 1200, F0 = new Float64Array(n * n); w.camP.value.set(0, D / cot, -D); /* 1200 pixels a radian: 35 mm lens */
+  for (let s = 0; s < n * n; s += 512) { const p = [0, 1, 2].map(() => new Float64Array(1536)), q = [0, 1, 2].map(() => new Float64Array(1536)); for (let i = 0; i < 512; i++) for (let l = 0; l < 3; l++) { const k = s + i, o = i + l * 512; p[0][o] = (k % n - n / 2 + (l === 1)) * pf; p[2][o] = (Math.floor(k / n) - n / 2 + (l === 2)) * pf * Math.hypot(1, cot); q[1][o] = 1; } const r = w.run({ p, nw: q }, 512); for (let i = 0; i < 512; i++) F0[s + i] = lum([0, 1, 2].map(k => (r.col[k] ?? r.col[0])[i])); }
+  const own = new Float32Array(n * n), F = withCards(F0, n, wood, 128, [0, D / cot, -D], pf, own);
   const m = F.reduce((a, b) => a + b, 0) / n / n, v = F.reduce((a, b) => a + (b - m) ** 2, 0) / n / n, cor = (a, b) => { let c = 0, k = 0; for (let y = 0; y < n - b; y++) for (let x = 0; x < n - a; x++) c += (F[y * n + x] - m) * (F[(y + b) * n + x + a] - m), k++; return c / k / v; }, len = f => { let i = 1; while (i < 40 && f(i) > 0.4) i++; const a = f(i - 1), b = f(i); return i - 1 + (a - 0.4) / Math.max(1e-6, a - b); };
-  res.push([D, F.filter(v => v > 0.4).length / n / n, len(i => cor(i, 0)) / len(i => cor(0, i))]);
+  res.push([D, part === 'low' ? F.filter(v => v > 0.4).length / n / n : own.reduce((a, b) => a + 1 - b, 0) / n / n, len(i => cor(i, 0)) / len(i => cor(0, i))]);
  }
- ok('an open wood in a low view', res.every(([, s, r]) => s > 0.12 && r < 2), res.map(([D, s, r]) => `${D} m: snow in ${(s * 100).toFixed(0)} % of the pixels (at least 12), the pattern ${r.toFixed(1)} times as wide as high (at most 2)`).join('; '));
+ if (part === 'low-cards') {
+  /* standing trees hide more of the ground at 11 degrees than a pattern painted on it: single trees put down at random (the groups' own sizes, as full cones) leave open what no crown nor its shadow along the view covers. The cards' groups stand closer together, so more has to be left */
+  const { GROUPS, SD } = w.FS, k = (SD.size[0] + SD.size[1]) / 2, sum = f => [3, 4, 5].reduce((a, v) => a + GROUPS[v].reduce((b, t) => b + f(t, Math.sqrt(CRN[t.s][0] / Math.PI) * t.h * k), 0), 0), open = Math.exp(Math.log(1 - 77 / 255) * sum((t, r) => r * t.h * k * cot + Math.PI * r * r / 2) / sum((t, r) => Math.PI * r * r));
+  ok('an open wood of cards in a low view', res.every(([, s, r]) => s >= open && s < 0.5 && r < 2), res.map(([D, s, r]) => `${D} m: ${(s * 100).toFixed(1)} % of the picture between the crowns (at least the ${(open * 100).toFixed(1)} that single trees at random leave), the pattern ${r.toFixed(1)} times as wide as high (at most 2)`).join('; '));
+ } else ok('an open wood in a low view', res.every(([, s, r]) => s > 0.12 && r < 2), res.map(([D, s, r]) => `${D} m: snow in ${(s * 100).toFixed(0)} % of the pixels (at least 12), the pattern ${r.toFixed(1)} times as wide as high (at most 2)`).join('; '));
 }
 /* 4. shimmer: the ground of the aerial picture (macro-aerial-look.mjs, a slope of stands and clearings about 3 km away) with one sample a pixel, as the card draws it, against nine: what differs is what flickers as the camera moves */
 if (part === 'shimmer') {

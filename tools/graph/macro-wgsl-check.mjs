@@ -35,7 +35,7 @@ if (process.argv[2] === '--compile') {
  const VIEWS = { k: { azim: 200, cam: [0, 60, 0, -67, 240, -2275] }, v: { azim: 300, cam: [0, 420, 0, -800, 0, 680] } };
  const fs = await boot({ width: 1240, height: 840 }).catch(e => { say('boot: ' + (e.stack ?? e)); exit(1); });
  hookRenderer(fs.renderer, c => (c.camera?.isPerspectiveCamera && c.textures?.length > 2 ? 'main' : c.textures?.[0]?.name || 'other'));
- const C = await vs().ssrLoadModule('/src/macro/chunks.js'), F = await vs().ssrLoadModule('/src/macro/forest.js');
+ const C = await vs().ssrLoadModule('/src/macro/chunks.js'), F = await vs().ssrLoadModule('/src/macro/forest.js'), { farStands } = await vs().ssrLoadModule('/src/macro/farStands.js'), cards = [];
  for (const n of process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(VIEWS)) {
   const V = VIEWS[n];
   await fs.setMode('edit');
@@ -51,7 +51,8 @@ if (process.argv[2] === '--compile') {
   const t0 = performance.now(), busy = () => C.updateChunks(fs.pcam) || C.chunksLeft() > 0 || F.macroForest.update(fs.pcam) || busyWorkers() > 0;
   let quiet = 0;
   while (quiet < 40 && performance.now() - t0 < 300000) { GPU.take(); step(1); fs.pass(); const L = GPU.take(); quiet = !busy() && ![...L.values()].some(r => r.newShaders) ? quiet + 1 : 0; await sleep(5); }
-  say(`view ${n}: ${mods.size} shader modules so far`);
+  cards.push(farStands.state.mesh?.visible ? farStands.state.n : 0);
+  say(`view ${n}: ${mods.size} shader modules so far, ${cards.at(-1)} far cards`);
  }
  const file = path.join(os.tmpdir(), 'wgsl-' + process.pid + '.json');
  nodefs.writeFileSync(file, JSON.stringify([...mods]));
@@ -63,6 +64,7 @@ if (process.argv[2] === '--compile') {
  if (!process.env.WGSL_KEEP) nodefs.rmSync(file);
  const TEX = 48; /* the app asks the device for 48 sampled textures a stage (countGpu LIM, as the card gives) and the 16 samplers of the default limit */
  const fails = [], ok = (c, m) => { say((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails.push(m); };
+ ok(cards.every(n => n > 0) && all.some(o => /macroFarStands/.test(o.label)), `the far stands' cards are drawn (${cards.join(', ')}) and their shader is among the modules`);
  for (const o of all) {
   if (o.n) say(`FAIL ${o.label || '(no label)'}: ${o.n} compile errors, first: ${o.err[0]}`);
   if (o.nan) say(`FAIL ${o.label || '(no label)'}: NaN or Infinity in the shader text: ${o.nan}`);

@@ -26,6 +26,7 @@ import { footBegin, footAdd, footEnd } from './footTex.js';
 import { footData, lineTSL, grainTSL, WIND as FWIND, SNOWC, RING } from './treeFoot.js';
 import { casterOf, castersReady, castSun, keep as keepCasters, CAST_LAYER } from './shadowCast.js';
 import { floorTrees } from './floor.js';
+import { farStands, standsMat } from './farStands.js';
 import { NS, keyOf, order, plan, LRU, Streamer, freezeWindowTrees as freeze } from './forestCore.js';
 
 const CAP = 48000, // instances per shape buffer (16 B each)
@@ -683,6 +684,11 @@ function silMat(s) {
  mat.visible = !pines;
  return mat;
 }
+/* the bake a tree of a far group is drawn from (farStands.js): its own shape's, else another of its kind, else any conifer's */
+const standTree = s => {
+ const e = IMP[s] ?? IMP.find((o, i) => o && kindOf(i) === kindOf(s)) ?? IMP.find((o, i) => o && kindOf(i) === 0);
+ return e ? { rt: e.rt, U: e.mat.userData.U, kd: e.mat.userData.kd } : null;
+};
 const matOf = s => (IMP[s] && !globalThis.fs?.noMacroImp ? IMP[s].mat : silMat(s)); // fs.noMacroImp (console): the old silhouettes, for before / after views
 function makeMesh(s) {
  const mat = matOf(s),
@@ -1153,6 +1159,7 @@ function reset() {
  ST.done = [];
  for (const k of [...sm.act.keys()]) sm.drop(k);
  lru.clear();
+ farStands.reset();
  const S = macro.S;
  if (!S || !macro.world?.on) {
   /* world off: the workers (each holds a sampler over the grid) go; the next publish starts new ones */
@@ -1168,7 +1175,7 @@ function reset() {
   const n = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 4) - 2));
   ST.workers = [...Array(n)].map(() => {
    const w = new FW();
-   w.onmessage = ({ data }) => ((w.busy = false), !data.canopy ? ST.done.push(data) : data.gen === CMJ.gen && CMJ.job?.put(data.st, data.j0, data.canopy));
+   w.onmessage = ({ data }) => ((w.busy = false), data.stand ? data.gen === ST.gen && farStands.put(data.stand) : !data.canopy ? ST.done.push(data) : data.gen === CMJ.gen && CMJ.job?.put(data.st, data.j0, data.canopy));
    return w;
   });
  }
@@ -1185,6 +1192,7 @@ export const macroForest = {
  init(scene, renderer) {
   ST.scene = scene;
   ST.R = renderer;
+  farStands.init({ scene, R: renderer, quad, placed, ign, kindOf, HG, fig: FIG, dirs: [...Array(HG * HG)].map((_, k) => [k % HG, (k / HG) | 0, hemiDir(k % HG, (k / HG) | 0).y]), treeOf: standTree, sig: () => 'a' + [0, 1, 17, 3, 6, 9].map(s => standTree(s)?.rt[0].texture.id ?? '-').join() });
   onMacro(reset);
   reset();
  },
@@ -1219,6 +1227,13 @@ export const macroForest = {
     w.postMessage({ st, j0, j1, gen: CMJ.gen });
     continue;
    }
+   /* the far stands' tiles, once the map is whole: when no chunk waits, or every third job */
+   const F = !ST.q.length || ++ST.n % 3 === 0 ? farStands.next() : null;
+   if (F) {
+    w.busy = true;
+    w.postMessage({ ...F, gen: ST.gen }, [F.slice.buffer]);
+    continue;
+   }
    if (!ST.q.length) continue;
    const c = ST.q.shift();
    ST.inflight.set(keyOf(c.ix, c.iz), ST.gen);
@@ -1235,6 +1250,7 @@ export const macroForest = {
   nearUpdate(cp, Math.atan2(dir.x, dir.z), sy.written + sy.freed > 0 || sy.compacted);
   busy ||= dirty.size > 0;
   busy ||= takeBakes();
+  if (farStands.update(cp, planes, macro.world.wx, macro.world.wz, busy)) busy = true; /* their picture waits for the bakes */
   this.flush();
   this.ms = performance.now() - t0;
   return busy || ST.inflight.size > 0 || ST.q.length > 0 || !!CMJ.job;
@@ -1262,10 +1278,11 @@ export const macroForest = {
  /* the path tracer walks the scene: impostors stay out of its BVH (hidden while it builds) */
  trace(on) {
   ST.tracing = on;
+  farStands.trace(on);
   shapes.forEach((h, s) => (h.visible = !on && sm.slots[s].end > 0));
   NEAR.forEach(n => nearMeshes(n).forEach(im => (im.visible = !on && im.count > 0)));
   shadowDirty();
  }
 };
 /* test only (tools/graph/macro-limits-check.mjs builds these materials in node to count what the graphics card limits see); the app does not use it */
-export const matProbe = { HV, snowNear, footNear, footGeo, midMat, makeMat, quad: () => quad };
+export const matProbe = { HV, snowNear, footNear, footGeo, midMat, makeMat, quad: () => quad, standsMat: () => standsMat({ placed, ign }, texture(new THREE.Texture()), texture(new THREE.Texture())) };

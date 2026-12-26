@@ -32,6 +32,7 @@ const pairs = [
  ['middle crown (snowNear(midMat))', () => { const m = matProbe.snowNear(matProbe.midMat(srcMat(needleMap))); return inst(give(cards()), m); }],
  ['near trunk with the foot line (footNear)', () => { const m = matProbe.footNear(srcMat(barkMap, { alphaTest: 0 })); return inst(give(matProbe.footGeo(trunk())), m); }],
  ['far card (makeMat 0, instanced quad)', () => { const g = new THREE.InstancedBufferGeometry(); for (const n of ['position', 'uv', 'normal']) g.setAttribute(n, matProbe.quad().attributes[n]); g.setIndex(matProbe.quad().index); g.setAttribute('inst', new THREE.InstancedBufferAttribute(new Float32Array(16), 4)); g.instanceCount = 4; return new THREE.Mesh(g, matProbe.makeMat(0)); }],
+ ['far stands (standsMat, instanced quad)', () => { const g = new THREE.InstancedBufferGeometry(); for (const n of ['position', 'uv', 'normal']) g.setAttribute(n, matProbe.quad().attributes[n]); g.setIndex(matProbe.quad().index); g.setAttribute('inst', new THREE.InstancedBufferAttribute(new Float32Array(16), 4)); g.instanceCount = 4; return new THREE.Mesh(g, matProbe.standsMat()); }],
 ];
 const fix = (mesh) => { /* attributes the material reads but the synthetic geometry lacks (written by the code to the template geometry: hv) */ return mesh; };
 for (const [name, mk] of pairs.filter((_, i) => !process.env.LIMONLY || String(i) === process.env.LIMONLY)) {

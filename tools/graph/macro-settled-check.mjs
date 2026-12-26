@@ -18,7 +18,7 @@ const VIEWS = {
 const BYTES = 32768, GROUND = 400, WAIT = 300000; /* buffer bytes per drawn frame (8 kB now); drawn frames until the ground is complete (90 now, 600 when the main thread built the window's chunks); the longest wait for the loaders, ms */
 const fs = await boot({ width: 1240, height: 840 }).catch(e => { say('boot: ' + (e.stack ?? e)); exit(1); });
 hookRenderer(fs.renderer, c => (c.camera?.isPerspectiveCamera && c.textures?.length > 2 ? 'main' : c.textures?.[0]?.name || 'other'));
-const C = await vs().ssrLoadModule('/src/macro/chunks.js'), F = await vs().ssrLoadModule('/src/macro/forest.js');
+const C = await vs().ssrLoadModule('/src/macro/chunks.js'), F = await vs().ssrLoadModule('/src/macro/forest.js'), { farStands } = await vs().ssrLoadModule('/src/macro/farStands.js');
 const sum = (L, k) => [...L.values()].reduce((t, r) => t + r[k], 0);
 for (const n of process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(VIEWS)) {
  const V = VIEWS[n];
@@ -45,6 +45,7 @@ for (const n of process.argv.slice(2).length ? process.argv.slice(2) : Object.ke
  }
  ok(quiet >= 40, `${n}: every loader stops (${i} frames, ${((performance.now() - t0) / 1000).toFixed(0)} s here; ${n === 'k' ? 'low' : 'high'} view)`);
  ok(ground <= GROUND, `${n}: the ground is complete after ${ground} drawn frames (limit ${GROUND})`);
+ { const q = farStands.state, g = q.mesh?.geometry; ok(q.mesh?.visible && q.sig && !q.left && g.instanceCount > 1000 && g.instanceCount === q.n, `${n}: the far stands are drawn: ${g?.instanceCount ?? 0} cards from ${q.tiles.length} tiles, picture ${q.sig || 'none'}`); }
  /* 32 settled frames */
  GPU.take();
  const N = 32; let work = 0;

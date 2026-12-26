@@ -59,6 +59,7 @@ const NF = 20,
    from above. The map holds plan (it averages well over a texel's neighbours, the low view's cover is near 1 almost everywhere); the ground shader turns it to its own view with SIDE, the side area over the plan area of a conifer and
    of a broadleaf crown. A tree stands in front of the ground behind it: seen from the side the crowns that hide a point stand REACH[0] x cotangent m nearer to the camera, spread over REACH[1] x cotangent m (the middle and the depth of the
    crowns of a middle-aged stand, from their side views and trees.js standHeight) */
+export { CRN }; /* farStandsCore.js counts its groups the same way */
 export const VIEW = 2;
 const ratio = l => l.reduce((a, s) => a + CRN[s][1] / CRN[s][0], 0) / l.length;
 export const SIDE = { con: ratio([0, 1, SHAPE_YOUNG]), brd: ratio([3, 6, 9]) };
