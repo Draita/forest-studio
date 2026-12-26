@@ -11,7 +11,8 @@ const say = s => nodefs.writeSync(1, s + '\n');
 if (process.argv[2] === '--compile') {
  const mods = JSON.parse(nodefs.readFileSync(process.argv[3], 'utf8')).slice(+process.argv[4], +process.argv[5]);
  const { create } = await import('webgpu');
- const ad = await create(['backend=null']).requestAdapter(), dev = await ad.requestDevice({ requiredFeatures: ['subgroups', 'shader-f16'].filter(f => ad.features.has(f)) });
+ const gpu = create(['backend=null']), ad = await gpu.requestAdapter(), dev = await ad.requestDevice({ requiredFeatures: ['subgroups', 'shader-f16'].filter(f => ad.features.has(f)) });
+ globalThis.__held = [gpu, ad, dev]; /* referenced to the end: when node collected the instance in the middle of a batch, the next call into Dawn crashed (0xC0000005) */
  const texOf = c => new Set([...c.matchAll(/var\s+(\w+)\s*:\s*texture_(?!storage)\w+/g)].map(x => x[1])).size, smpOf = c => new Set([...c.matchAll(/var\s+(\w+)\s*:\s*sampler\w*/g)].map(x => x[1])).size;
  const out = [], keep = []; /* the modules stay referenced: a collected one crashed Dawn */
  for (const [code, label] of mods) {
