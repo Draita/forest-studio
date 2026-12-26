@@ -381,7 +381,8 @@ export const groundNodes = (m, win, tr, tx, px) => {
   gapM = tr ? gapC : stN ? float(CL.veil[2]) : mix(float(CL.veil[2]), gapC, far),
   dry = c => c.mul(1 - CL.snow).add(CSNOW.mul(CL.snow)), /* a dusting on the crowns (canopy.js farCrown took the bakes' snow out) */
   /* per stand: the crowns' tone swings +-CL.stand[0] over CL.stand[1] m, and patches of larch / bare broadleaf (browner) over CL.brown[1] m */
-  standK = float(1).add(gc(farC, () => mx_noise_float(vec3(Pm.x.div(CL.stand[1]), 9.3, Pm.z.div(CL.stand[1]))).mul(CL.stand[0] / 0.7)).mul(tr ? 1 : far)),
+  /* with the far stands' cards the paint is evenC alone, exactly 0 where the map holds no stand: no noise is read for its tone there (gate) */
+  standK = float(1).add(gc(stN ? farC.and(cm.g.greaterThan(CL.veil[6])) : farC, () => mx_noise_float(vec3(Pm.x.div(CL.stand[1]), 9.3, Pm.z.div(CL.stand[1]))).mul(CL.stand[0] / 0.7)).mul(tr ? 1 : far)),
   brownK = stN ? float(0) : smoothstep(CL.brown[2], CL.brown[2] + 0.25, gc(farC, () => mx_noise_float(vec3(Pm.x.div(CL.brown[1]), 5.7, Pm.z.div(CL.brown[1])))).mul(tr ? 1 : far).add(0.5)),
   /* a clump is conifer or leafless, in the map's share: their mean everywhere was one flat grey-brown. The difference of the two octaves picks (it has nothing to do with their sum, the cut); up close, where no noise is read, the share itself */
   conK = stN ? cm.b : mix(cm.b, smoothstep(-0.18, 0.18, cm.b.sub(smoothstep(-0.557, 0.557, g0.mul(oF).sub(g1.mul(oF.oneMinus())).div(oF.mul(oF).add(oF.oneMinus().mul(oF.oneMinus())).sqrt())))), far),
