@@ -49,10 +49,11 @@ export async function world(root, { con, scene, terms = [], photo = false, patch
   sssN: tsl.vec3(0, 0, 0), sunU: tsl.vec3(...sun), shadowK: uni(1 - (1 - LOOK.shadow) * Math.min(1, SUN.intensity)), AS: { sun: SUN, wind: { dir: 0 } }, sun: { target: { position: new THREE.Vector3() } }, MF: { lyr: null }, ASSETS: '',
   floorNodes: () => ({ rel: tsl.vec3(0, 0, 0), dk: tsl.float(0), lit: tsl.float(0) }), SK: { mean: 0.93, window: 0.5, steepCut: 0.35, ribCut: 0.5 }, skyK: uni(1), skyKnum: () => 1, skyTexAt: () => tsl.float(1), skyTexPoint: () => tsl.float(1), skyOcc: () => tsl.float(1), multiBounce: v => v, skyLitFactor: () => tsl.float(1),
   footMul: () => tsl.vec3(1, 1, 1), localStorage: { getItem: () => null }, fetch: () => Promise.reject(new Error('no photo')), CW: null, BUMP, BUMP_LIM };
- const load = (f, names, extra, cut) => {
+ const load = (f, names, extra, cut, own = []) => {
   let s = fs.readFileSync(path.join(root, 'src/macro', f), 'utf8').replace(/\r\n/g, '\n'); if (cut) s = s.slice(0, s.indexOf(cut));
   if (f === 'chunks.js' && terms.length) s = s.replace('  m.lqSky = occ;\n }\n return m;', `  m.lqSky = occ;\n }\n m.T = { ${terms.join(', ')} };\n return m;`);
   if (f === 'chunks.js') for (const [a, b] of patch) { if (!s.includes(a)) throw new Error('patch: not in chunks.js: ' + a); s = s.replace(a, b); }
+  for (const [a, b] of own) { if (!s.includes(a)) throw new Error('patch: not in ' + f + ': ' + a); s = s.replace(a, b); }
   s = s.replace(/^import [^;]*;\n/gm, '').replace(/^export /gm, '').replace(/\.onFrameUpdate/g, '.onRenderUpdate');
   /* the stand-ins are plain arguments (a `with` over a Proxy made every loop of the source ten times slower: 30 s of start) */
   const all = { ...base, ...extra }, names0 = Object.keys(all).filter(k => /^[A-Za-z_$][\w$]*$/.test(k) && !/^(if|return|switch|default|var|let|const|function|class|new|in|do|for|while|break|continue|this|typeof|void|delete|try|catch|throw|case|else|null|true|false|enum|export|import|super|extends|yield|await|static|with)$/.test(k));
@@ -61,7 +62,7 @@ export async function world(root, { con, scene, terms = [], photo = false, patch
  const RP = load('riverPaint.js', 'riverNodes, pixelM, prep: () => { tex ??= makeTex(); bake(); return tex; }', {});
  const rtex = RP.prep();
  const FT = load('farShadow.js', 'farTreeShadow', {});
- const CK = load('chunks.js', 'groundNodes, prep: () => { wxu.value = macro.world.wx; wzu.value = macro.world.wz; shTex ??= shadowTex(); fillShadow(shTex.image.data); grTex ??= gradTex(); fillGrad(); fnTex ??= fineTex(); fillFine(); return { shTex, grTex, fnTex }; }', { riverNodes: RP.riverNodes, pixelM: RP.pixelM, farTreeShadow: FT.farTreeShadow, farCrown: CV.farCrown }, '\nlet ctx = null;');
+ const CK = load('chunks.js', 'groundNodes, prep: () => { wxu.value = macro.world.wx; wzu.value = macro.world.wz; shTex ??= shadowTex(); fillShadow(shTex.image.data); grTex ??= gradTex(); fillGrad(); fnTex ??= fineTex(); fillFine(); return { shTex, grTex, fnTex }; }, fineT, rockT, topU, macroBright, TR_ROCK', { riverNodes: RP.riverNodes, pixelM: RP.pixelM, farTreeShadow: FT.farTreeShadow, farCrown: CV.farCrown }, '\nlet ctx = null;');
  const tex = CK.prep();
  for (let i = 0; i < map.length; i++) if (i & 3) tex.shTex.image.data[i] = map[i];
  texDirty(tex.shTex);
@@ -70,7 +71,13 @@ export async function world(root, { con, scene, terms = [], photo = false, patch
  const rv = RP.riverNodes(PW.add(tsl.vec3(pw.wx, 0, pw.wz)));
  const river = compile({ water: rv.water }); /* the streams alone: fast */
  const run = compile({ col: m.colorNode, nrm: m.normalNode, water: rv.water, paint: rv.paint, ...m.T });
- return { g, S, W, cache: cf.replace('canopy', 'chunks').replace('.bin', ''), crowns, LOD, LOOK, CROWNS: CV.CROWNS, sun, map, tex, rtex, ground: CK.groundNodes, run, river, TR, FCO: FCo, camP, nodes: run.size, CM: CV.CM, wx: pw.wx, wz: pw.wz };
+ /* the far ring (ring.js): its mesh and look() from its own source; hz: horizon.js horizonGrid; patch as above, in ring.js */
+ const ring = async (hz, rp = []) => {
+  const HZ = await U('horizon.js'), TG = await U('tracerGround.js'), mac = { ...macro, hz }, V = Object.assign(Object.create(T), { Mesh: class extends THREE.Mesh { constructor(q) { super(q); } } }), mat = class { constructor(o) { Object.assign(this, o); } };
+  V.MeshBasicNodeMaterial = V.MeshPhysicalNodeMaterial = mat;
+  return load('ring.js', 'ringLook, ringPT, made: () => { sc = { add() {} }; build(); return mesh.geometry; }, RAD', { THREE: V, macro: mac, tMix: tsl.mix, onHorizon: noop, ...HZ, fineT: CK.fineT, rockT: CK.rockT, topU: CK.topU, macroBright: CK.macroBright, TR_ROCK: CK.TR_ROCK, vn: H.vn, canopyCol: CV.canopyCol, farCrown: CV.farCrown, FOGC: uni(1), S: { sun: SUN, world: W }, tangents: TG.tangents, skyShare: uni(1), attribute: (n, t) => input(n, +t?.at(-1) || 1) }, null, rp);
+ };
+ return { ring, g, S, W, cache: cf.replace('canopy', 'chunks').replace('.bin', ''), crowns, LOD, LOOK, CROWNS: CV.CROWNS, sun, map, tex, rtex, ground: CK.groundNodes, run, river, TR, FCO: FCo, camP, nodes: run.size, CM: CV.CM, wx: pw.wx, wz: pw.wz };
 }
 /* a pinhole camera as Live's (three.js PerspectiveCamera.setFocalLength on its 35 mm wide film, 3:2) */
 export function camera(w, o, t, focal, W, H) {

@@ -17,6 +17,7 @@ import { canopyCol, onCrowns, farCrown, CROWNS } from './canopy.js';
 import { FOGC } from '../fog.js';
 import { sssN, sunU } from '../snowmat.js';
 import { skyK, skyShare, SK } from './skybake.js';
+import { tangents } from './tracerGround.js';
 
 /* ring radii: 1.8 % steps, at most 350 m apart (wider steps sampled a distant crest into evenly spaced teeth) */
 const RAD = [];
@@ -185,9 +186,10 @@ function ringLook(tr) {
   c = tMix(gnd, rockC.mul(rockK), rock).mul(tMix(0.8, 1.05, smoothstep(-1.1, 0.9, rib)));
  /* aerial perspective: lighter and bluer with distance (1 - e^(-d / AER.dist), counted from the 5 km edge: the ground inside it has none, so a start at the camera drew a tone step there), under the pipeline's own height fog */
  if (tr) {
-  /* rock turned from the sun, as chunks.js reliefK: the ring's mesh is 80 m and coarser and has no normal map in the tracer, so the bake holds what the light on the shader's own relief (nW) is of the light on the mesh */
+  /* rock turned from the sun, as chunks.js reliefK: the ring's mesh is 80 m and coarser and shades itself there whatever its normal map says, so the bake holds what the light on the shader's own relief (nW) is of the sky light left; where the mesh is in the sun the normal map does it */
   const a1 = float(1).sub(shadowK).div(1 - LOOK.shadow), sh = attribute('shade'), nl = normalWorld.dot(sunU), g = a1.mul(3.1),
-   k = tMix(tMix(shadowK, float(1), sh).mul(g.mul(nW.dot(sunU).max(0)).add(tMix(1, 0.8, a1))), g.mul(nW.dot(sunU).max(0)).add(1).div(g.mul(nl.max(0)).add(1)), sh.mul(smoothstep(0, 0.12, nl)));
+   k = tMix(tMix(shadowK, float(1), sh).mul(g.mul(nW.dot(sunU).max(0)).add(tMix(1, 0.8, a1))), float(1), sh.mul(smoothstep(0, 0.12, nl)));
+  m.bakeNormalView = cameraViewMatrix.mul(vec4(nW, 0)).xyz;
   return (m.colorNode = tMix(c.mul(tMix(float(1), k, rock)), haze.mul(0.75), a.mul(AER.k))), m; /* the haze's own light is added by clouds.wgsl.js getCloudVeil (macro/cloudRender.js) */
  }
  m.normalNode = cameraViewMatrix.mul(vec4(nW, 0)).xyz.normalize();
@@ -198,20 +200,17 @@ function ringLook(tr) {
  m.emissiveNode = FOGC.mul(haze).mul(a.mul(AER.k * 0.5)).add(sssN.mul(rock.oneMinus()).mul(wood.oneMinus())); /* the near snow's own glow */
  return m;
 }
-/* the ring for the path tracer (tracer.js): two plain geometries, inside and outside `split` metres, with the uv of the ground maps; mat(eye) draws their colour from above */
+/* the ring for the path tracer (tracer.js): its geometry with the uv of the ground maps and the tangents their normals are written in; ringPlan.js cuts it up. ringBake(eye) draws its colour and normal from above */
 export const RSPLIT = 16000;
 export const ringPT = () => {
  if (!mesh || !macro.hz) return null;
- const g = mesh.geometry, p = g.attributes.position.array, w = new Float32Array((p.length / 3) * 2), k = Math.max(1, RAD.findIndex(r => r > RSPLIT - 1000) - 1) * P * 6, I = g.index.array;
- for (let i = 0; i < w.length / 2; i++) (w[i * 2] = 0.5 + p[i * 3] / 900), (w[i * 2 + 1] = 0.5 - p[i * 3 + 2] / 900);
- const uvA = new THREE.BufferAttribute(w, 2);
- return [I.subarray(0, k), I.subarray(k)].map(ix => {
-  const q = new THREE.BufferGeometry();
-  for (const n of ['position', 'normal', 'amp', 'fw', 'shade']) q.setAttribute(n, g.attributes[n]);
-  q.setAttribute('uv', uvA);
-  q.setIndex(new THREE.BufferAttribute(new Uint32Array(ix), 1));
-  return q;
- });
+ const g = mesh.geometry, p = g.attributes.position.array, n = p.length / 3, w = new Float32Array(n * 2), q = new THREE.BufferGeometry();
+ for (let i = 0; i < n; i++) (w[i * 2] = 0.5 + p[i * 3] / 900), (w[i * 2 + 1] = 0.5 - p[i * 3 + 2] / 900);
+ for (const k of ['position', 'normal', 'amp', 'fw', 'shade']) q.setAttribute(k, g.attributes[k]);
+ q.setAttribute('uv', new THREE.BufferAttribute(w, 2));
+ q.setAttribute('tangent', new THREE.BufferAttribute(tangents(p, g.attributes.normal.array, n, -1, true), 4));
+ q.setIndex(g.index);
+ return q;
 };
 export const ringBake = eye => ringLook(eye);
 /* 2g: the ring's sun shadow (horizon.js ringShadow over the ring and the macro grid), again when the sun moves */
