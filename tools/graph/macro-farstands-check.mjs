@@ -1,8 +1,9 @@
-/* node tools/graph/macro-farstands-check.mjs [--break cover|foot|river|gap|rank|bare|box|hang|clump|tone] : the far stands' cards (src/macro/farStandsCore.js) on the Mountain Valley map, no GPU (aerialGround.mjs builds the world, standCards.mjs runs the app's own plan and vertex nodes).
+/* node tools/graph/macro-farstands-check.mjs [--break cover|foot|river|gap|rank|bare|box|hang|clump|tone|depth] : the far stands' cards (src/macro/farStandsCore.js) on the Mountain Valley map, no GPU (aerialGround.mjs builds the world, standCards.mjs runs the app's own plan and vertex nodes).
    1. the same tiles twice; 2. the cards of four views under the cap; 3. their crowns against the canopy map over 300 m cells of mixed terrain; 4. none on rock or in a river; 5. feet on the ground; 6. single trees + cards + paint across the hand-over;
    7. the plan (which cards are sent) covers every card the shader shows.
    8. the atlas, composed from the real pines baked on the processor (pineBake.mjs): the groups are whole, as bright as the trees they are made of, and inside their cards.
    9. no stand hangs over a top that the far ground's coarse mesh cuts off; 10. little cover stands as a few trees, not as a closed clump; 11. the tone at the hand-over, from photographs on the graphics card.
+   12. the cards' depth, worked out at their corners alone (cardMat.js), is that of each pixel.
    --break spoils one thing on purpose: the check has to fail then. */
 import { world, camera, heights, appShow, APP } from './aerialGround.mjs';
 import { tilesOf, planesOf, cards, realFrame, pines } from './standCards.mjs';
@@ -122,6 +123,20 @@ const VIEWS = { k: [[0, 60, 0], [-67, 240, -2275], 35], v: [[0, 420, 0], [-800, 
  const f = x => appShow([x, x, x], 0)[1], inv = y => { let a = 0, b = 1; for (let i = 0; i < 40; i++) { const m = (a + b) / 2; if (f(m) < y) a = m; else b = m; } return a; },
   l = d => (broken === 'tone' ? 1 : F.farTone(d)[1]), r = [[0.0398, 0.0659], [0.0363, 0.0592]].map(([c, s]) => [f(inv(c) * l(1900)) / s - 1, f(inv(c) * l(5000)) / s - 1]);
  ok('the tone of the hand-over', r.every(q => Math.abs(q[0]) <= 0.05 && q[1] >= q[0]), `the cards against the single trees on the screen: k ${(r[0][0] * 100).toFixed(1)} %, v ${(r[1][0] * 100).toFixed(1)} % (5); 5 km off k ${(r[0][1] * 100).toFixed(1)} %, v ${(r[1][1] * 100).toFixed(1)} % (no darker)`);
+}
+/* 12: the logarithm of the depth runs straight over the screen from corner to corner; the card itself does not. The error half way along its edges and its diagonal, in m, for the cards of two views and for a tree of 30 m at 60 m in the picture's corner */
+{
+ const err = (a, b) => { const t = b / (a + b), d = (a + b) / 2; return Math.abs(Math.exp((1 - t) * Math.log(a) + t * Math.log(b)) - d); }, big = broken === 'depth' ? 12 : 1; let worst = 0, n = 0;
+ for (const name of ['k', 'v']) {
+  const [o, t, f] = VIEWS[name], c = camera(w, [o[0], M(o[0], o[2]) + o[1], o[2]], [t[0], M(t[0], t[2]) + t[1], t[2]], f, 1200, 800), L = cards(w, F, c, F.planStands(T, { x: c.o[0], y: c.o[1], z: c.o[2] }, planesOf(c)));
+  for (let i = 0; i < L.n; i++) {
+   if (!(L.show[i] > 0)) continue;
+   const [p, q, r] = [0, 1, 2].map(k => c.proj([L.pos[i * 9 + k * 3], L.pos[i * 9 + k * 3 + 1], L.pos[i * 9 + k * 3 + 2]])[2]); if (p < 50) continue;
+   n++; for (const [a, b] of [[p, q], [p, r], [q, r]]) worst = Math.max(worst, err(a, a + (b - a) * big));
+  }
+ }
+ const tree = err(60 * Math.cos(0.55) - 15 * Math.sin(0.55) * big, 60 * Math.cos(0.55) + 15 * Math.sin(0.55) * big);
+ ok('depth from the corners', worst <= 0.5 && tree <= 1.5, `at most ${worst.toFixed(2)} m off on ${n} cards (0.5), ${tree.toFixed(2)} m on a tree of 30 m at 60 m (1.5)`);
 }
 console.log(bad ? `${bad} FAILED` : 'macro-farstands ok');
 process.exitCode = bad ? 1 : 0;

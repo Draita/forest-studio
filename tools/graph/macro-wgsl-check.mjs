@@ -65,6 +65,10 @@ if (process.argv[2] === '--compile') {
  const TEX = 48; /* the app asks the device for 48 sampled textures a stage (countGpu LIM, as the card gives) and the 16 samplers of the default limit */
  const fails = [], ok = (c, m) => { say((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails.push(m); };
  ok(cards.every(n => n > 0) && all.some(o => /macroFarStands/.test(o.label)), `the far stands' cards are drawn (${cards.join(', ')}) and their shader is among the modules`);
+ /* the far quads (cardMat.js): a shader that writes its own depth is run for every hidden pixel, and what does not decide whether a pixel stays belongs after the first discard */
+ const quads = [...mods].filter(([c, l]) => /@fragment/.test(c) && /macroFarStands|macroTreesImp/.test(l)).map(([c]) => c), reads = quads.map(c => (c.slice(c.lastIndexOf('@fragment'), c.indexOf('discard')).match(/textureSample|textureLoad/g) ?? []).length);
+ ok(quads.length > 1 && quads.every(c => !/frag_depth/.test(c)), `the shaders of the far trees and stands (${quads.length}) leave the depth to the card's early test`);
+ ok(quads.every(c => c.includes('discard')) && Math.max(...reads) <= 3, `they read at most ${Math.max(...reads)} textures before a pixel is dropped (at most 3)`);
  for (const o of all) {
   if (o.n) say(`FAIL ${o.label || '(no label)'}: ${o.n} compile errors, first: ${o.err[0]}`);
   if (o.nan) say(`FAIL ${o.label || '(no label)'}: NaN or Infinity in the shader text: ${o.nan}`);
