@@ -253,6 +253,19 @@ function rvRockGeo(TH, rocks, s, n2, y0) {
  return g;
 }
 
+/* the height y0 of river k's bank at (x, z), no higher than the bank slope of any other river there (the slope makeCut carves, lib/erode.js nearest), 15 cm under the bed on that river's water */
+function otherBank(k, x, z, y0) {
+ const cx = ((x + CO) / CS) | 0, cz = ((z + CO) / CS) | 0; let y = y0; if (cx < 0 || cz < 0 || cx >= G || cz >= G) return y;
+ for (const c of ST.cells[cz * G + cx] ?? []) {
+  const s = ST.str[c >> 11], i = c & 2047; if (c >> 11 === k || !s.slump || i >= s.n - 1) continue;
+  const dx = s.x[i + 1] - s.x[i], dz = s.z[i + 1] - s.z[i], u = ((x - s.x[i]) * dx + (z - s.z[i]) * dz) / (dx * dx + dz * dz), t = cl(u, 0, 1);
+  if ((i === 0 && u < 0) || (i === s.n - 2 && u > 1)) continue; /* past its end there is no other river */
+  const d = Math.hypot(x - s.x[i] - dx * t, z - s.z[i] - dz * t), e = d - lerp(s.w[i], s.w[i + 1], t) / 2, pl = lerp(s.bed[i], s.bed[i + 1], t) + (e <= 0 ? -.15 : .55 * e + .4 * Math.max(0, e - 8) - .15 * (1 - Math.min(1, e)));
+  if (pl < y0) y = Math.min(y, y0 + (pl - y0) * (1 - sstep(6.5 + s.ex, 10.5 + s.ex, d))); /* none past its own ribbon: there the ground is the hillside again */
+ }
+ return y;
+}
+
 export const GT = {
  snk: null, ms: 0, lens: () => ST?.str.map(s => s.n),
  /* how far (m) the ground under (x, z) is sunk where a fine ribbon lies over it: the window ground's own rule (vertices within 5.8 m of a macro river, 3.2 m of a stream sink 3 m); the apron beyond the window takes it too (apron.js) */
@@ -329,6 +342,8 @@ export const GT = {
    const LP = new Float32Array(L * 6); /* per station and side: snow lip thickness, overhang, sag (applied after the column smoothing) */
    for (let i = 0; i < L; i++) {
     const nx = -s.tz[i], nz = s.tx[i], a = s.w[i] / 2, bed = s.bed[i], at = (o, sg) => [s.x[i] + nx * o * sg, s.z[i] + nz * o * sg];
+    /* on the outside of a sharp bend that average pulls the rim in over the grid's sunk vertices (it hung up to 40 cm in the air): the last two rows keep R m (+ ex) from the course */
+    const clear = (i, R, p) => { if (!R) return p; let b = 1e9, k = i; for (let q = Math.max(0, i - 16); q <= Math.min(L - 1, i + 16); q++) { const d = Math.hypot(p[0] - s.x[q], p[1] - s.z[q]); if (d < b) b = d, k = q; } const f = (R + s.ex) / (b || 1); return f > 1 ? [s.x[k] + (p[0] - s.x[k]) * f, s.z[k] + (p[1] - s.z[k]) * f] : p; };
     const side = sg => {
      /* ragged bank: the edge wanders in and out, mostly inward so the snow lip overhangs the water. cb breaks the cornice in places: the snow has fallen away and dark soil shows */
      const bn = n2(i / 9, sg * 7.3 + 2) * .5 + n2(i / 2.7, sg * 3.1 + 4) * .2,
@@ -378,7 +393,7 @@ export const GT = {
      FAR.forEach((o, fi) => {
       const o2 = Math.max(o, ab + run + .85 + fi * .3),
        /* inside a hairpin the rim path (one offset along every station's normal) folds into cusps that reach the bank of the river's other leg (0.6 m teeth): the outer rows' places are averaged along the stations, the rim's over 2 SM + 1 of them */
-       [x, z] = (n => { let u = 0, v = 0, c = 0; for (let k = Math.max(0, i - n); k <= Math.min(L - 1, i + n); k++) { u += s.x[k] - s.tz[k] * o2 * sg; v += s.z[k] + s.tx[k] * o2 * sg; c++; } return [u / c, v / c]; })(wide ? Math.round(SM * Math.max(0, fi - 2) / (FAR.length - 3)) : 0),
+       [x, z] = clear(i, wide ? [0, 9, 10.4][Math.max(0, fi + 3 - FAR.length)] : 0, (n => { let u = 0, v = 0, c = 0; for (let k = Math.max(0, i - n); k <= Math.min(L - 1, i + n); k++) { u += s.x[k] - s.tz[k] * o2 * sg; v += s.z[k] + s.tx[k] * o2 * sg; c++; } return [u / c, v / c]; })(wide ? Math.round(SM * Math.max(0, fi - 2) / (FAR.length - 3)) : 0)),
        g = Hg(x, z),
        f = Hs(x, z),
        fl = 1 - sstep(4 + s.ex, 8.6 + s.ex, o2);
@@ -441,7 +456,27 @@ export const GT = {
     }
    }
    if (wide) for (let i = 0; i < L; i++) { /* the hand-over to the painted river: the banks' last 10 m sink to just under the ground (the macro chunk), so the wall, lip and bed fade out instead of ending in a cut */ const fe = sstep(478, 488, Math.max(Math.abs(s.x[i]), Math.abs(s.z[i]))); if (fe > 0) for (let j = 0; j < M; j++) { const q = (i * M + j) * 3, off = Math.abs((P[q] - s.x[i]) * -s.tz[i] + (P[q + 2] - s.z[i]) * s.tx[i]); if (off < s.w[i] / 2 + .3) { P[q + 1] -= .35 * fe; continue; } /* the bed dives with the water (.35 m, the ice mesh below) and stays under it */ /* the channel columns stay down: the bed rising to the ground put a strip of snow over the water before the painted river begins (K export: ribbon over water at 467-476 m) */ const gy = Hg(P[q], P[q + 2]) - .02; P[q + 1] += (gy - P[q + 1]) * fe; } }
-   for (let i = 0, n = 0; i < L - 1; i++) for (let j = 0; j < M - 1; j++) { const A = i * M + j, B = (i + 1) * M + j; I.set([A, A + 1, B, B, A + 1, B + 1], n); n += 6; }
+   if (wide && ST.str.length > 1) { const k = ST.str.indexOf(s); for (let q = 0; q < P.length; q += 3) P[q + 1] = otherBank(k, P[q], P[q + 2], P[q + 1]); } /* where two rivers meet, neither one's bank stands in the other's water or over its bank */
+   if (wide) for (let i = 0; i < L; i++) {
+    /* a river that runs along the border: the row nearest to it (within half a row) moves onto it, or the ribbon cuts the corner of the ground's bend there (a step of up to 12 cm) */
+    if (Math.abs(Math.abs(s.x[i]) > Math.abs(s.z[i]) ? s.tz[i] : s.tx[i]) > .85) for (const sg of [-1, 1]) for (let k = 9; k < 7 + FAR.length; k++) {
+     const j0 = 8 + FAR.length + sg * k, q0 = (i * M + j0) * 3, q1 = q0 + sg * 3, e0 = Math.max(Math.abs(P[q0]), Math.abs(P[q0 + 2])) - 450, e1 = Math.max(Math.abs(P[q1]), Math.abs(P[q1 + 2])) - 450;
+     if (e0 * e1 >= 0) continue; const t = e0 / (e0 - e1), q = t < .5 ? q0 : q1, x = P[q0] + (P[q1] - P[q0]) * t, z = P[q0 + 2] + (P[q1 + 2] - P[q0 + 2]) * t; P[q] = x; P[q + 2] = z; P[q + 1] = HgN(cl(x, -450, 450), cl(z, -450, 450)) + .01; break;
+    }
+    /* past the sunk vertices the bank lies on the drawn 3 m grid, not up to 60 cm under it (the crest of a high wall stands further out than they reach) */
+    for (let j = 2; j < M - 2; j++) { const q = (i * M + j) * 3, x = P[q], z = P[q + 2], ch = Math.max(Math.abs(x), Math.abs(z)), of = Math.hypot(x - s.x[i], z - s.z[i]); if (ch > 470 || of < (ch > 450 ? 6.4 + 1.7 * sstep(450, 460, ch) : 4) + s.ex) continue; const y = (ch > 450 ? HgN(x, z) /* the strip past the border, where it is not sunk (sinkApron) */ : drawnIn(x, z)) + .01; if (P[q + 1] < y && y - P[q + 1] < 1.5) P[q + 1] = y; }
+   }
+   /* and halfway to the next row, the next station and across the quad, where steep ground bends between them */
+   if (wide) for (const [di, dj] of [[0, 1], [1, 0], [1, 1], [1, -1]]) for (let i = 0; i < L - di; i++) for (let j = 1; j < M - 1; j++) {
+    if (Math.abs(j - 8 - FAR.length) < 9 || j + dj > M - 2 || j + dj < 1) continue; const eq = j < 2 || j > M - 3, er = j + dj < 2 || j + dj > M - 3; if (eq && er) continue; /* the last rows stay just under the grid: there only the inner end rises */ const q = (i * M + j) * 3, r = q + (di * M + dj) * 3, x = (P[q] + P[r]) / 2, z = (P[q + 2] + P[r + 2]) / 2, ch = Math.max(Math.abs(x), Math.abs(z));
+    if (ch > (eq || er ? 446 : 460) || Math.hypot(x - s.x[i], z - s.z[i]) < 5.8 + s.ex) continue; const d = (ch > 450 ? HgN(x, z) : drawnIn(x, z)) - (P[q + 1] + P[r + 1]) / 2; if (d > (eq || er ? .04 : .02) && d < 1.5) { if (!eq) P[q + 1] += er ? 2 * d : d; if (!er) P[r + 1] += eq ? 2 * d : d; }
+   }
+   for (let i = 0, n = 0; i < L - 1; i++) for (let j = 0; j < M - 1; j++) { const A = i * M + j, B = (i + 1) * M + j; let o = 0;
+    if (wide && Math.abs(j + .5 - 8 - FAR.length) > 8) { /* the bank's quads fold along the diagonal that lies nearer to the drawn ground: on a ridge or a gully across the bank the fixed one cut up to 1 m under the strip beside it */
+     const e = (a, b) => { const x = (P[a * 3] + P[b * 3]) / 2, z = (P[a * 3 + 2] + P[b * 3 + 2]) / 2; return Math.abs((P[a * 3 + 1] + P[b * 3 + 1]) / 2 - (Math.max(Math.abs(x), Math.abs(z)) > 450 ? HgN(x, z) : Math.max(drawnIn(x, z), HgN(x, z)))); };
+     o = e(A, B + 1) < e(A + 1, B) - .05;
+    }
+    I.set(o ? [A, A + 1, B + 1, A, B + 1, B] : [A, A + 1, B, B, A + 1, B + 1], n); n += 6; }
    const g = new TH.BufferGeometry(); g.setAttribute('position', new TH.BufferAttribute(P, 3)); g.setAttribute('color', new TH.BufferAttribute(C, 3)); g.setAttribute('uv', new TH.BufferAttribute(U, 2)); g.setIndex(new TH.BufferAttribute(I, 1)); g.computeVertexNormals();
    { /* the last 3 m before the crossing take the ground's own shading normal (from the drawn ground), so the ribbon's rim has no lighter or darker line against the ground beside it: the outermost column fully, the next one half */
     const Nn = g.attributes.normal.array;

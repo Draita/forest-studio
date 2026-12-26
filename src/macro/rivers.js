@@ -138,6 +138,7 @@ export function windowRiver(g, wx, wz, maxPts = 200) {
 /* every other piece of a macro course inside the window: the pieces of the widest course besides the one windowRiver carries (a bend that leaves and comes back), and the other courses
    (a second river, a tributary up to where it joins, one that only clips a corner). window coordinates, each [{ path, w, src }] a run of 20 m or more inside |x|, |z| < 450 with exact crossings on the edge.
    Without them the macro paints and carves its river outside the border and the window ground there is plain snow: a river that stops dead along the edge. */
+const JOIN = 3; /* m from the other course's line: on it */
 export function windowRivers(g, wx, wz, maxPts = 200) {
  const lines = g?.rl ?? [];
  if (!lines.length) return [];
@@ -154,6 +155,9 @@ export function windowRivers(g, wx, wz, maxPts = 200) {
  for (const k of out) {
   const tol = Math.max(6, k.w * 0.6), near = k.path.filter(p => keep.some(q => dist2(p, q) < tol)).length;
   if (near > k.path.length * 0.6) continue;
+  /* where it has run into a course already kept and stays on it to its end, it stops: two waters and two pairs of banks lay on top of each other for up to 170 m (window moved by (640, 2900)) */
+  let e = k.path.length; while (e > 0 && keep.some(q => dist2(k.path[e - 1], q) < JOIN)) e--;
+  if (e < k.path.length - 1) { if (e < 2) continue; k.we = [k.we[0], k.we[0] + (k.we[1] - k.we[0]) * e / (k.path.length - 1)]; k.path = k.path.slice(0, e + 1); }
   res.push(k); keep.push(k.path);
  }
  return res;
