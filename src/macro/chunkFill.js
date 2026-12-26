@@ -83,10 +83,11 @@ export function fillGround(E, c, o, { hv, sv }) {
 }
 /* as fillMacro, a generator that yields between rows (for a caller that builds a few ms at a time); fillMacro drives it to the end, so the result is the same bit for bit */
 export function* fillMacroG(E, c, o, nowin) {
- const { S } = E, dtl = c.size <= 640, dres = c.size / 32;
+ const { S } = E, dtl = c.size <= 640, dres = c.size / 32, wide = dres > 30, hw = dres * .35;
  const Ht = nowin ? () => Infinity : E.Ht || noHt, ap = E.apron && !nowin ? S.M : null, cell = c.size / 32, band = ap ? bandOf(Ht, ap, cell) : undefined;
  const own = (x, z) => {
-  const m = dres > COARSE ? S.Mc(x, z) : S.M(x, z); /* cells of 6.5 m and more read the low-passed grid (no top, side, top, side on a one-cell crest) */
+  const m = wide ? (S.Mc(x - hw, z - hw) + S.Mc(x + hw, z - hw) + S.Mc(x - hw, z + hw) + S.Mc(x + hw, z + hw)) * .25 /* cells of 39 m (3-5 km away): the mean over the cell. One point per 39 m of a blunt summit block 60 m wide drew a row of black saw teeth on the skyline */
+   : dres > COARSE ? S.Mc(x, z) : S.M(x, z); /* cells of 6.5 m and more read the low-passed grid (no top, side, top, side on a one-cell crest) */
   const d = Math.max(Math.abs(x), Math.abs(z));
   /* under the window the macro lies 3 m below the window ground, so depth hides it: no discard (a discarded macro fragment left a sky-coloured hole over window crests) */
   if (d < 450) return m;
